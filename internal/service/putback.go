@@ -9,10 +9,17 @@ import (
 	"github.com/barancezayirli/formward/internal/dbconn"
 )
 
+// MonthTally is what was counted in one month.
+type MonthTally struct {
+	Month string
+	Tally
+}
+
 // PutBack is the main database's side of an organization that is put back from a copy. It
-// has the turn to write from BeginPutBack until Addresses or Close, which is while the
-// organization's own database is written: nobody is taken out of it meanwhile, and a copy
-// of the service that is made at the same time waits for the addresses (AfterOthers).
+// has the turn to write from BeginPutBack until Commit or Close, which is while the write to
+// the organization's own database ends: nobody is taken out of it meanwhile, and a copy of
+// the service that is made at the same time waits for the addresses (AfterOthers). Nobody
+// waits for it while that database's rows are written.
 type PutBack struct {
 	m            *Main
 	tx           *sql.Tx
@@ -45,11 +52,11 @@ func (m *Main) BeginPutBack(organization string) (*PutBack, error) {
 }
 
 // Addresses notes that the forms and waitlists of present answer under their addresses, and
-// that those of gone lead to nothing, in one write, and gives the turn on. No plan is asked:
+// that those of gone lead to nothing. It is kept by Commit, and whatever refuses it does so
+// here, before the organization's own write ends. No plan is asked:
 // all that was there comes back. An address that is another organization's stays theirs:
 // taken names those of present for which that is so.
 func (p *PutBack) Addresses(present []Address, gone []string) (taken []Address, err error) {
-	defer p.Close()
 	for _, a := range present {
 		if _, err := p.tx.Exec("INSERT INTO addresses (id, organization_id, kind, added_at) VALUES (?, ?, ?, ?) "+
 			"ON CONFLICT (id) DO UPDATE SET gone = 0 WHERE organization_id = excluded.organization_id",
@@ -69,13 +76,30 @@ func (p *PutBack) Addresses(present []Address, gone []string) (taken []Address, 
 			return nil, fmt.Errorf("note that the address %s is gone: %w", id, err)
 		}
 	}
-	if err := p.tx.Commit(); err != nil {
-		return nil, fmt.Errorf("note the addresses: %w", err)
-	}
 	return taken, nil
 }
 
-// Close gives the turn on. After Addresses it does nothing.
+// Counted are the counts of the months that the main database has of the organization.
+func (p *PutBack) Counted() ([]MonthTally, error) {
+	out, err := all(p.tx, func(sc dbconn.RowScanner) (t MonthTally, err error) {
+		return t, sc.Scan(&t.Month, &t.Accepted, &t.Held)
+	},
+		"SELECT month, accepted, held FROM usage WHERE organization_id = ? ORDER BY month", p.organization)
+	if err != nil {
+		return nil, fmt.Errorf("the counts of organization %s: %w", p.organization, err)
+	}
+	return out, nil
+}
+
+// Commit keeps what Addresses noted, and gives the turn on.
+func (p *PutBack) Commit() error {
+	if err := p.tx.Commit(); err != nil {
+		return fmt.Errorf("note the addresses: %w", err)
+	}
+	return nil
+}
+
+// Close gives the turn on. After Commit it does nothing.
 func (p *PutBack) Close() {
 	if err := p.tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
 		log.Printf("put back organization %s: rollback: %v", p.organization, err)

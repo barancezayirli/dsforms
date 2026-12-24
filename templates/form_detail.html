@@ -17,11 +17,19 @@
 {{- with .CameIn}}
 {{template "notice" .}}{{end}}
 <div class="split inbox-head">
+  {{- if .Addresses.Has .Form.ID}}
   {{template "page-head" (dict "Title" .Form.Name "Tag" (print "/f/" .Form.ID))}}
+  {{- else}}
+  {{template "page-head" (dict "Title" .Form.Name)}}
+  {{- end}}
   <form method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/read-all">
     <button class="btn btn-secondary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-envelope-open"/></svg>Mark all read</button>
   </form>
 </div>
+
+{{- if not (.Addresses.Has .Form.ID)}}
+{{template "notice" (dict "Kind" "warning" "Text" (.Addresses.Missing "form"))}}
+{{- end}}
 
 <div class="number-strip number-strip-3" data-live="numbers">
   {{template "number" (dict "Label" "Total" "Value" .Total "Sub" "all time")}}
@@ -123,7 +131,9 @@
 
 {{else}}
 <div class="card">
-  {{- if .Can "forms"}}
+  {{- if not (.Addresses.Has .Form.ID)}}
+  {{template "empty" (dict "Under" true "Icon" "tray" "Title" "No submissions yet" "Text" "None is here.")}}
+  {{- else if .Can "forms"}}
   {{template "empty" (dict "Under" true "Icon" "tray" "Title" "No submissions yet" "Text" "Paste the snippet into your site." "Link" (print $.Root "/admin/forms/" .Form.ID "/edit") "LinkText" "Get the snippet")}}
   {{- else}}
   {{template "empty" (dict "Under" true "Icon" "tray" "Title" "No submissions yet" "Text" "They show here as they arrive.")}}

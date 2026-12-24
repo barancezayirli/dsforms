@@ -132,6 +132,12 @@ func removeOldSnapshots() {
 // What is younger may still be written. failed says what stayed, err that dir
 // could not be read.
 func RemoveOld(dir string, name *regexp.Regexp, kind fs.FileMode) (failed []error, err error) {
+	return RemoveOlder(dir, name, kind, 24*time.Hour)
+}
+
+// RemoveOlder is RemoveOld for what was written to more than age ago, where the caller knows
+// that nobody is at work on it.
+func RemoveOlder(dir string, name *regexp.Regexp, kind fs.FileMode, age time.Duration) (failed []error, err error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
@@ -141,7 +147,7 @@ func RemoveOld(dir string, name *regexp.Regexp, kind fs.FileMode) (failed []erro
 			continue
 		}
 		info, err := entry.Info()
-		if err == nil && time.Since(info.ModTime()) < 24*time.Hour {
+		if err == nil && time.Since(info.ModTime()) < age {
 			continue
 		}
 		if err == nil {

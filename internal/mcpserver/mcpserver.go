@@ -125,6 +125,10 @@ type Options struct {
 	// SaysHidden is set where the text of a held message can be kept back, which the hosted
 	// service alone does: its list_quarantine has the field text_hidden.
 	SaysHidden bool
+
+	// Answering are, on the hosted service, the ids of the forms and waitlists that answer
+	// under their public address. nil on an install, where each has its own.
+	Answering func() (map[string]bool, error)
 }
 
 // Limits is what an organization may do now, asked at each call.

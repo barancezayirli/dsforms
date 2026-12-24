@@ -14,28 +14,19 @@ import (
 // until all of it is done. Whether the organization's database was written is not in the
 // note but in the database: the one write notes the mark of its entry there.
 
-// cutNote is what is noted: an entry for a write that may have been made.
+// cutNote is what is noted: nothing, until every row is in and only the end of the write is
+// to come.
 type cutNote struct {
-	Entries []cutEntry `json:"entries"`
+	Mark int32    `json:"mark,omitempty"` // of that write
+	Gone []string `json:"gone,omitempty"` // the forms and waitlists whose addresses lead to nothing with it
+	Kept string   `json:"kept,omitempty"` // the copy of what it replaced
 }
 
-type cutEntry struct {
-	Mark int32    `json:"mark"`
-	Gone []string `json:"gone"` // the forms and waitlists whose addresses lead to nothing with it
-}
-
-// made is the entry whose write was made, by the mark that the database has.
-func (n cutNote) made(mark int32) (cutEntry, bool) {
-	for _, e := range n.Entries {
-		if e.Mark != 0 && e.Mark == mark {
-			return e, true
-		}
-	}
-	return cutEntry{}, false
-}
+// cutPrefix begins the name of a note, before the id of the organization.
+const cutPrefix = "restoring-"
 
 func cutPath(dir, organization string) string {
-	return filepath.Join(dir, "restoring-"+organization)
+	return filepath.Join(dir, cutPrefix+organization)
 }
 
 // readCut is the note of an organization, and false when there is none. One that can't be

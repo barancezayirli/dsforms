@@ -68,6 +68,7 @@ type WaitlistHandler struct {
 type waitlistListData struct {
 	PageData
 	Waitlists []store.WaitlistSummary
+	Addresses Addresses
 }
 
 // Line counts the waitlists and everyone on them.
@@ -81,6 +82,7 @@ func (d waitlistListData) Line() string {
 
 type waitlistFormData struct {
 	PageData
+	Addresses Addresses
 	// Waitlist is what the fields show.
 	Waitlist store.Waitlist
 	// Saved is the waitlist as it is stored, when the fields show something
@@ -170,7 +172,7 @@ func (h *WaitlistHandler) List(w http.ResponseWriter, r *http.Request) {
 		h.broke(w, fmt.Errorf("waitlist list: %w", err))
 		return
 	}
-	h.Render(w, "waitlists.html", waitlistListData{PageData: h.Shell(w, r, "Waitlists", "waitlists"), Waitlists: wls})
+	h.Render(w, "waitlists.html", waitlistListData{PageData: h.Shell(w, r, "Waitlists", "waitlists"), Waitlists: wls, Addresses: h.addresses()})
 }
 
 // NewPage renders the create-waitlist form.
@@ -249,6 +251,7 @@ func (h *WaitlistHandler) settings(w http.ResponseWriter, r *http.Request, typed
 		title = "Waitlist settings"
 	}
 	data.PageData = h.Shell(w, r, title, "waitlists")
+	data.Addresses = h.addresses()
 	data.People = h.people(typed.ID)
 	waiting, err := h.waiting(typed.ID)
 	if err != nil {

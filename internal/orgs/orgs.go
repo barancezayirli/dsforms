@@ -148,6 +148,17 @@ func (a *Orgs) Make(id string) error {
 	return nil
 }
 
+// Build makes a database of an organization in the file path, which is no organization's,
+// has do fill it, and closes it: what was written is then in that one file. It is how one is
+// made whole before it is given its place.
+func Build(path string, do func(*store.Store) error) error {
+	s, err := store.OpenWork(path)
+	if err != nil {
+		return err
+	}
+	return errors.Join(do(s), s.Close())
+}
+
 // Use does something with an organization's database, which is open until do has returned.
 // It is the only way to one. The error is do's own, or why the database can't be opened: it
 // names the organization. A database that is not there is an error, and none is made, but

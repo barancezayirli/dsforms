@@ -182,7 +182,11 @@ func writing() map[string]dbfail.Method[*filled] {
 			if err != nil {
 				return err
 			}
-			return second(p.Addresses([]service.Address{{ID: "f2", Of: service.AForm}}, []string{"f1"}))
+			defer p.Close()
+			if _, err := p.Addresses([]service.Address{{ID: "f2", Of: service.AForm}}, []string{"f1"}); err != nil {
+				return err
+			}
+			return p.Commit()
 		},
 		"SetPlan": func(f *filled) error {
 			return second(f.SetPlan(big, service.PlanChange{Change: plan.Change{Forms: ptr(8)}, First: true}))

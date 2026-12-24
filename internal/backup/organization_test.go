@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/iotest"
 
 	"github.com/barancezayirli/formward/internal/backup"
 	"github.com/barancezayirli/formward/internal/store"
@@ -70,24 +71,20 @@ func TestACopyIsForItsOwnerAlone(t *testing.T) {
 
 func TestAStagedCopyIsItsOwnFile(t *testing.T) {
 	t.Parallel()
-	given := filepath.Join(t.TempDir(), "given")
-	if err := os.WriteFile(given, []byte("content"), 0o400); err != nil {
-		t.Fatal(err)
-	}
-	staged, err := backup.Stage(given)
+	staged, err := backup.Stage(strings.NewReader("content"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer backup.Discard(staged)
 	content, err := os.ReadFile(staged)
 	info, statErr := os.Stat(staged)
-	if err != nil || statErr != nil || string(content) != "content" || info.Mode().Perm() != 0o600 || staged == given {
+	if err != nil || statErr != nil || string(content) != "content" || info.Mode().Perm() != 0o600 ||
+		!backup.StagedFolder.MatchString(filepath.Base(filepath.Dir(staged))) {
 		t.Errorf("staged is %s with %q, %v, %v", staged, content, err, statErr)
 	}
-	for name, path := range map[string]string{"nothing": given + "-not", "a folder": t.TempDir()} {
-		if _, err := backup.Stage(path); err == nil {
-			t.Errorf("%s is staged", name)
-		}
+	unread := errors.New("zz-unread")
+	if staged, err := backup.Stage(iotest.ErrReader(unread)); !errors.Is(err, unread) || staged != "" {
+		t.Errorf("what can't be read is staged as %q, %v", staged, err)
 	}
 }
 

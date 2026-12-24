@@ -17,13 +17,21 @@
 {{- with .CameIn}}
 {{template "notice" .}}{{end}}
 <div class="split inbox-head">
+  {{- if .Addresses.Has .Waitlist.ID}}
   {{template "page-head" (dict "Title" .Waitlist.Name "Tag" (print "/w/" .Waitlist.ID))}}
+  {{- else}}
+  {{template "page-head" (dict "Title" .Waitlist.Name)}}
+  {{- end}}
   {{- if .Can "waitlists"}}
   <a class="btn btn-secondary" href="{{$.Root}}/admin/waitlists/{{.Waitlist.ID}}/edit">
     <svg class="i" aria-hidden="true"><use href="#ph-gear-six"/></svg>Settings
   </a>
   {{- end}}
 </div>
+
+{{- if not (.Addresses.Has .Waitlist.ID)}}
+{{template "notice" (dict "Kind" "warning" "Text" (.Addresses.Missing "waitlist"))}}
+{{- end}}
 
 {{if .Entries}}
 <div class="number-strip">
@@ -72,7 +80,9 @@
 {{else}}{{with .Box}}
 {{template "notice" .}}{{end}}
 <div class="card">
-  {{- if .Can "waitlists"}}
+  {{- if not (.Addresses.Has .Waitlist.ID)}}
+  {{template "empty" (dict "Under" true "Icon" "list-numbers" "Title" "Nobody yet" "Text" "Nobody is on it.")}}
+  {{- else if .Can "waitlists"}}
   {{template "empty" (dict "Under" true "Icon" "list-numbers" "Title" "Nobody yet" "Text" "Put the form on your site, and people show here from number 1." "Link" (print $.Root "/admin/waitlists/" .Waitlist.ID "/edit") "LinkText" "Get the form")}}
   {{- else}}
   {{template "empty" (dict "Under" true "Icon" "list-numbers" "Title" "Nobody yet" "Text" "People show here from number 1 as they join.")}}

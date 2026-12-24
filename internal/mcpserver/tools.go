@@ -496,7 +496,8 @@ type formOut struct {
 	Unread    int    `json:"unread"`
 	Received  int    `json:"received"`
 	Held      int    `json:"held"`
-	SubmitURL string `json:"submit_path" jsonschema:"the path a website posts this form to"`
+	SubmitURL string `json:"submit_path,omitempty" jsonschema:"the path a website posts this form to"`
+	Address   string `json:"address,omitempty" jsonschema:"why there is no submit_path, where there is none"`
 	EmailTo   string `json:"email_to,omitempty"`
 	// Who has a webhook's address can post to its chat, so an agent is told
 	// that there is one and never where it goes.
@@ -650,6 +651,7 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 		if err := requireScope(req, ScopeRead); err != nil {
 			return nil, listFormsOut{}, err
 		}
+		answers, why := s.answering()
 		forms, err := s.store.ListForms(tokenForms(req))
 		if err != nil {
 			return nil, listFormsOut{}, fmt.Errorf("listing forms: %w", err)
@@ -679,10 +681,14 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 				Unread:      f.UnreadCount,
 				Received:    st.Received,
 				Held:        st.Held,
-				SubmitURL:   "/f/" + f.ID,
 				EmailTo:     shown.EmailTo,
 				CreatedAt:   rfc3339(f.CreatedAt),
 				ThresholdOv: f.SpamThreshold,
+			}
+			if answers == nil || answers[f.ID] {
+				one.SubmitURL = "/f/" + f.ID
+			} else {
+				one.Address = why
 			}
 			if f.WebhookURL != "" {
 				one.WebhookSet, one.WebhookFormat = true, f.SentAs()
@@ -1318,4 +1324,18 @@ func addListQuarantine[T any](s *Server, srv *mcp.Server, said func(store.Submis
 		}
 		return guarded(out)
 	})
+}
+
+// answering are the ids of the forms that have their address, asked once for all of a list:
+// nil where each has. missing is what is said of one that is not among them.
+func (s *Server) answering() (ids map[string]bool, missing string) {
+	if s.opts.Answering == nil {
+		return nil, ""
+	}
+	ids, err := s.opts.Answering()
+	if err != nil {
+		log.Printf("list_forms: which forms have an address: %v", err)
+		return map[string]bool{}, "Its address can't be shown right now."
+	}
+	return ids, "This form has no address any more. A new form gets a new one."
 }

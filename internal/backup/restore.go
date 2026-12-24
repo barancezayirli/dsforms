@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
@@ -108,13 +109,12 @@ func onlyData(db *sql.DB, pageSize int) error {
 	return nil
 }
 
-// Stage copies the file at path into a folder of the computer's temporary one, which only
-// this account reads, and gives the copy: what is done to make it ready is done to that,
-// and path is only read. Discard removes it. A stopped program's is removed like a
-// snapshot (see Export).
-func Stage(path string) (staged string, err error) {
-	removeOldSnapshots()
-	dir, err := os.MkdirTemp("", "formward-backup-*")
+// Stage copies the open file into a folder of the computer's temporary one, which only this
+// account reads, and gives the copy: what is done to make it ready is done to that, and the
+// file is only read. Discard removes it. One that a stopped program left is for whoever
+// stages to remove (StagedFolder).
+func Stage(in io.Reader) (staged string, err error) {
+	dir, err := os.MkdirTemp("", "formward-staged-*")
 	if err != nil {
 		return "", fmt.Errorf("stage: create temp folder: %w", err)
 	}
@@ -127,11 +127,6 @@ func Stage(path string) (staged string, err error) {
 	if err := dbconn.CreatePrivate(to); err != nil {
 		return "", err
 	}
-	in, err := os.Open(path)
-	if err != nil {
-		return "", fmt.Errorf("stage: %w", err)
-	}
-	defer in.Close()
 	out, err := os.OpenFile(to, os.O_WRONLY, 0o600)
 	if err != nil {
 		return "", fmt.Errorf("stage: %w", err)
@@ -142,3 +137,6 @@ func Stage(path string) (staged string, err error) {
 	}
 	return to, nil
 }
+
+// StagedFolder is what Stage calls its folders.
+var StagedFolder = regexp.MustCompile(`^formward-staged-[0-9]+$`)

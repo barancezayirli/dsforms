@@ -323,6 +323,9 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   An organization put back (`formward org restore`) is `backup.RestoreOrganization`,
   whose one write (`store.Restoring.Replace`) takes the rows out and puts the copy's
   in: it makes and drops no table, index or trigger in the file in service.
+  The main database's turn is taken only once those rows are in. A database whose file
+  is gone is made beside its place (`orgs.Build`) and given it by a link, which never
+  takes the place of a file.
 - **Nothing opens the data file beside SQLite.** Closing such a handle drops
   every lock the program has on the file (`own_file_test.go` lists who may open a
   file).

@@ -1,6 +1,8 @@
 package store
 
 import (
+	"github.com/barancezayirli/formward/internal/sqlfile"
+
 	"database/sql"
 	"errors"
 	"os"
@@ -88,7 +90,7 @@ func TestReplacePutsInWhatOwesNothing(t *testing.T) {
 	r := Restoring{Store: mine}
 	r.Put = func(path string) error {
 		var here, comes []Named
-		holds, err := r.Replace(path, func(h, c []Named) (Replacement, error) {
+		holds, err := r.Replace(path, func() error { return nil }, func(h, c []Named) (Replacement, error) {
 			here, comes = h, c
 			return Replacement{Stop: []string{"gone@example.com"}, Mark: 41}, nil
 		})
@@ -128,11 +130,73 @@ func TestReplacePutsInWhatOwesNothing(t *testing.T) {
 		t.Errorf("the mark is %d, %v", mark, err)
 	}
 	refused := errors.New("no")
-	if _, err := r.Replace(given, func(_, _ []Named) (Replacement, error) { return Replacement{Mark: 9}, refused }); !errors.Is(err, refused) {
+	if _, err := r.Replace(given, func() error { return nil }, func(_, _ []Named) (Replacement, error) { return Replacement{Mark: 9}, refused }); !errors.Is(err, refused) {
 		t.Errorf("a refused write: %v", err)
 	}
 	var mark sql.NullInt64
 	if err := mine.DB().QueryRow("PRAGMA user_version").Scan(&mark); err != nil || mark.Int64 != 41 {
 		t.Errorf("after it the mark is %v, %v", mark, err)
+	}
+}
+
+// TestAValueThatIsNotOneOfItsColumnIsRefused: by the columns of this version's own tables.
+func TestAValueThatIsNotOneOfItsColumnIsRefused(t *testing.T) {
+	t.Parallel()
+	for what, statement := range map[string]string{
+		"a word for a number":   "UPDATE forms SET spam_threshold = 'zz'",
+		"bytes for a text":      "UPDATE forms SET name = x'00ff'",
+		"no date":               "UPDATE forms SET created_at = 'zz'",
+		"a state there is not":  "UPDATE submissions SET notified = 2",
+		"an empty date is none": "UPDATE submissions SET held_at = ''",
+	} {
+		path := filepath.Join(t.TempDir(), "given.db")
+		s, err := OpenWork(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, one := range []string{
+			"INSERT INTO forms (id, name) VALUES ('f', 'f')",
+			"INSERT INTO submissions (id, form_id, data) VALUES ('m', 'f', '{}')",
+			statement,
+		} {
+			if _, err := s.DB().Exec(one); err != nil {
+				t.Fatal(one, err)
+			}
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+		err = Restoring{}.Usable(path)
+		if sound := what == "an empty date is none"; sound != (err == nil) || !sound && !errors.Is(err, sqlfile.ErrWrongValue) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+}
+
+// TestAlsoIsAWriteOfItsOwn: counts where there are none, the addresses that are told nothing,
+// and the mark, all or none.
+func TestAlsoIsAWriteOfItsOwn(t *testing.T) {
+	t.Parallel()
+	s := openWork(t, filepath.Join(t.TempDir(), "made.db"))
+	r := Restoring{Store: s}
+	if err := s.CreateForm(Form{ID: "f", Name: "f", EmailTo: "gone@example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	months := []Month{{Month: "2027-03", Tally: Tally{Accepted: 8, Held: 2}}}
+	if err := r.Also(Replacement{Stop: []string{"gone@example.com"}, Mark: 5, Months: months}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Also(Replacement{Mark: 6, Months: months}); err == nil {
+		t.Error("a month is counted twice")
+	}
+	f, formErr := s.GetForm("f")
+	got, tallyErr := s.Tally("2027-03")
+	mark, markErr := r.Mark()
+	named, namedErr := r.Named()
+	if err := errors.Join(formErr, tallyErr, markErr, namedErr); err != nil {
+		t.Fatal(err)
+	}
+	if f.EmailTo != "" || got != (Tally{Accepted: 8, Held: 2}) || mark != 5 || !slices.Equal(named, []Named{{ID: "f"}}) {
+		t.Errorf("%q, %+v, %d, %+v", f.EmailTo, got, mark, named)
 	}
 }

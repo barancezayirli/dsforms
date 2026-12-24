@@ -20,7 +20,7 @@ var boxHas = []struct {
 }{
 	{"forms", []record{
 		{"id": "f-stays", "name": "zz-stays", "email_to": "eve@people.example", "redirect": "https://zz.example/thanks", "webhook_url": "https://hook.example/zz",
-			"webhook_format": "slack", "created_at": "2027-01-02 03:04:05", "spam_threshold": "7"},
+			"webhook_format": "slack", "created_at": "2027-01-02 03:04:05", "spam_threshold": "7", "came_in": `{"in":2}`},
 		{"id": "f-back", "name": "zz-back", "email_to": "ada@people.example", "created_at": "2027-01-03 03:04:05"},
 		{"id": "f-lost", "name": "zz-lost", "email_to": "shop@elsewhere.example", "created_at": "2027-01-04 03:04:05"},
 		{"id": "f-half", "name": "zz-half", "created_at": "2027-01-05 03:04:05"},
@@ -39,7 +39,7 @@ var boxHas = []struct {
 	{"spam_signals", []record{{"id": "41", "submission_id": "m-held", "rule": "keyword", "field": "message", "match_text": "zz-casino", "weight": "9"}}},
 	{"filter_rules", []record{{"id": "r1", "kind": "block", "type": "keyword", "value": "zz-casino", "note": "zz-note", "hits": "3", "created_at": "2027-01-06 03:04:05"}}},
 	{"waitlists", []record{
-		{"id": "w-stays", "name": "zz-list", "redirect": "https://zz.example/in", "confirm_subject": "zz-hello", "confirm_body": "zz-body", "created_at": "2027-01-07 03:04:05"},
+		{"id": "w-stays", "name": "zz-list", "redirect": "https://zz.example/in", "confirm_subject": "zz-hello", "confirm_body": "zz-body", "created_at": "2027-01-07 03:04:05", "came_in": `{"in":2}`},
 		{"id": "w-back", "name": "zz-list-back", "created_at": "2027-01-08 03:04:05"},
 	}},
 	{"waitlist_entries", []record{
@@ -144,7 +144,12 @@ func same(was, is string) bool { return was == is }
 // settled is what each other column is allowed to be, where it was so in the copy.
 var settled = map[string]map[string]func(was record, is string) bool{
 	// Whoever is out of the organization is told nothing any more.
-	"forms": {"email_to": func(was record, is string) bool { return same(was["email_to"], is) }},
+	// What came in before the copy is news to nobody.
+	"forms": {
+		"email_to": func(was record, is string) bool { return same(was["email_to"], is) },
+		"came_in":  func(_ record, is string) bool { return is == "" },
+	},
+	"waitlists": {"came_in": func(_ record, is string) bool { return is == "" }},
 	"submissions": {
 		// What waits or is held is told of when somebody lets it in, as ever.
 		"notified": func(was record, is string) bool {

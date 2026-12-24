@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/backup"
@@ -38,9 +39,10 @@ const (
 var unfinishedCopy = regexp.MustCompile(`^\.unfinished-[0-9]+-formward-backup-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}$`)
 
 // removeOld removes what commands which were stopped left in the folder of the copies.
-func (c command) removeOld(dir string, name *regexp.Regexp, kind fs.FileMode) {
-	failed, err := backup.RemoveOld(dir, name, kind)
-	if err != nil {
+func (c command) removeOld(dir string, name *regexp.Regexp, kind fs.FileMode, age time.Duration) {
+	failed, err := backup.RemoveOlder(dir, name, kind, age)
+	// Where there is no folder there is nothing left in it: whoever writes there says so.
+	if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
 		fmt.Fprintf(c.errOut, "Warning: cannot look for unfinished copies in %s: %v\n", dir, err)
 	}
 	for _, err := range failed {
@@ -91,7 +93,16 @@ func (c command) copyService(m *service.Main, dir, backups string) int {
 	if err := os.MkdirAll(backups, 0o700); err != nil {
 		return c.fail("Error creating backup directory: %v", err)
 	}
-	c.removeOld(backups, unfinishedCopy, fs.ModeDir)
+	c.removeOld(backups, unfinishedCopy, fs.ModeDir, 24*time.Hour)
+	// What a restore left is cleared only while none is at work.
+	unlock, held, err := lockService(dir, syscall.LOCK_EX|syscall.LOCK_NB)
+	if err != nil {
+		return c.fail("Error creating backup: %v", err)
+	}
+	if held {
+		c.clearLeftovers(dir, backups, leftFor)
+		unlock()
+	}
 	name := wholeCopy + now().Format(stamp)
 	folder := filepath.Join(backups, fmt.Sprintf("%s%d-%s", unfinished, os.Getpid(), name))
 	if err := os.Mkdir(folder, 0o700); err != nil {
@@ -116,7 +127,12 @@ func (c command) copyService(m *service.Main, dir, backups string) int {
 		return c.fail("Error creating backup: %s", oneLine(err))
 	}
 	missing = slices.DeleteFunc(missing, func(id string) bool { _, failed := unread[id]; return failed })
-	if len(unread) > 0 {
+	cut, err := cutOff(dir)
+	if err != nil {
+		return c.fail("Error creating backup: %s", oneLine(err))
+	}
+	whole := len(unread) == 0 && len(cut) == 0
+	if !whole {
 		name = notWholeCopy + name
 	}
 	to := filepath.Join(backups, name)
@@ -134,84 +150,96 @@ func (c command) copyService(m *service.Main, dir, backups string) int {
 	for _, id := range missing {
 		fmt.Fprintf(c.out, "The database of organization %s, made meanwhile, is not in this copy.\n", id)
 	}
-	if len(unread) > 0 {
+	if !whole {
 		for _, id := range slices.Sorted(maps.Keys(unread)) {
 			fmt.Fprintf(c.errOut, "Error: the database of organization %s could not be copied: %s\n", id, oneLine(unread[id]))
 		}
-		return c.fail("Error: the copy is not whole. The others are in %s, which stays until you remove it.", to)
+		for _, id := range cut {
+			fmt.Fprintf(c.errOut, "Error: a restore of organization %s was cut off. Finish it first: formward org restore %s <folder or file>\n", id, id)
+		}
+		return c.fail("Error: the copy is not whole. What could be copied is in %s, which stays until you remove it.", to)
 	}
 	fmt.Fprintf(c.out, "Backup created: %s\n", to)
 	return 0
 }
 
+// cutOff are the organizations of which a restore was cut off: one may be without the
+// addresses of its forms, or be what its owner wants to have replaced. While a restore is at
+// work its note is not that of a cut off one, and none is said.
+func cutOff(dir string) (ids []string, err error) {
+	unlock, held, err := lockService(dir, syscall.LOCK_EX|syscall.LOCK_NB)
+	if err != nil || !held {
+		return nil, err
+	}
+	defer unlock()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range entries {
+		// One that ends in .next is a note that was being written, beside its note or alone.
+		if id, is := strings.CutPrefix(entry.Name(), cutPrefix); is && !strings.HasSuffix(id, ".next") {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
+}
+
 // copyOrganizations copies the database of each organization that has one into folder.
-// unread is those that could not be read, with why. err is what keeps the computer from
-// making any copy.
+// unread is those that could not be read, each with why. err is what keeps the place that is
+// written to from taking any copy.
 func copyOrganizations(m *service.Main, dir, folder string) (unread map[string]error, err error) {
-	if err := os.Mkdir(filepath.Join(folder, "orgs"), 0o700); err != nil {
+	databases := filepath.Join(folder, "orgs")
+	if err := os.Mkdir(databases, 0o700); err != nil {
 		return nil, err
 	}
 	all, err := m.Organizations()
 	if err != nil {
 		return nil, err
 	}
-	var ids []string
-	for _, o := range all {
-		// One whose database was never opened has none to copy.
-		if _, err := os.Stat(organizationFile(dir, o.ID)); o.DatabaseToMake && errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		ids = append(ids, o.ID)
-	}
-	open := organizationsOf(dir, func() ([]string, error) { return ids, nil })
+	open := organizationsOf(dir, nil)
 	defer func() { err = errors.Join(err, open.Close()) }()
-	ctx, stop := context.WithCancel(context.Background())
-	defer stop()
 	unread = map[string]error{}
-	var computer error
-	done := map[string]bool{}
-	failed := open.Each(ctx, func(o *orgs.Org) error {
-		to := organizationFile(folder, o.ID)
-		err := backup.CopyTo(o.Store.DB(), to)
-		if err == nil {
-			err = backup.ValidateWork(to)
-		}
-		if err == nil {
-			err = store.SetLabel(to, store.Label{Organization: o.ID, Made: now()})
-		}
-		if err == nil {
-			err = onDisk(to)
-		}
-		switch {
-		case err == nil:
-			done[o.ID] = true
-		case backup.OfTheMachine(err):
-			computer = err
-			stop()
-		default:
-			unread[o.ID] = err
-		}
-		return nil
-	})
-	if computer != nil {
-		return nil, computer
-	}
-	if failed != nil && backup.OfTheMachine(failed) {
-		return nil, failed
-	}
-	for _, id := range ids {
-		if done[id] {
+	for _, one := range all {
+		// One whose database was never opened has none to copy.
+		if _, err := os.Stat(organizationFile(dir, one.ID)); one.DatabaseToMake && errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
-		if unread[id] == nil {
-			// Its database could not be opened.
-			unread[id] = failed
+		to, copying := organizationFile(folder, one.ID), false
+		err := open.UseBehind(context.Background(), one.ID, func(o *orgs.Org) error {
+			copying = true
+			if err := backup.CopyTo(o.Store.DB(), to); err != nil {
+				return err
+			}
+			if err := backup.ValidateWork(to); err != nil {
+				return err
+			}
+			if err := store.SetLabel(to, store.Label{Organization: o.ID, Made: now()}); err != nil {
+				return err
+			}
+			return onDisk(to)
+		})
+		if err == nil {
+			continue
 		}
-		if err := os.Remove(organizationFile(folder, id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if copying && backup.OfTheMachine(err) || !takesFiles(databases) {
+			return nil, err
+		}
+		unread[one.ID] = err
+		if err := os.Remove(to); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, err
 		}
 	}
 	return unread, nil
+}
+
+// takesFiles says whether a file can be made in dir.
+func takesFiles(dir string) bool {
+	f, err := os.CreateTemp(dir, ".probe-*")
+	if err != nil {
+		return false
+	}
+	return errors.Join(f.Close(), os.Remove(f.Name())) == nil
 }
 
 // copyMain copies the main database into folder, and says which organizations it has a
