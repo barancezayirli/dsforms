@@ -49,6 +49,8 @@ type Store interface {
 	Organization(id string) (service.Organization, error)
 	HasFreeOne(userID string) (bool, error)
 	CreateOrganization(name, userID string) (service.Organization, error)
+	// FirstPlan is the plan of who is new, without which nobody signs up.
+	FirstPlan() (service.Plan, error)
 	// LastUsed is where whoever leaves an organization is led.
 	LastUsed(userID string) (string, error)
 
@@ -109,6 +111,27 @@ type Accounts struct {
 	// sent is what became of the last email of each invite, by organization and address,
 	// until the invite's time is over.
 	sent map[string]*inviteSent
+}
+
+// notOpen is the page of a service that has no plan yet to give to somebody new.
+func (a *Accounts) notOpen(w http.ResponseWriter) {
+	a.state(w, http.StatusOK, handler.StateData{Root: a.root, Tab: "Not open yet", Icon: "hourglass-medium",
+		Title: "Formward isn't open for new accounts yet.", Link: a.root + "/admin/login", LinkText: "Sign in"})
+}
+
+// closed answers where nobody new is taken yet. It is asked at each request, so that the
+// first plan opens the service without a restart. Where that can't be read nobody is turned
+// away here: the page then answers as it does when nothing can be read.
+func (a *Accounts) closed(w http.ResponseWriter) bool {
+	_, err := a.Store.FirstPlan()
+	if errors.Is(err, service.ErrNotOpen) {
+		a.notOpen(w)
+		return true
+	}
+	if err != nil {
+		log.Print(err)
+	}
+	return false
 }
 
 // New makes the pages and starts what is done for them in the background.

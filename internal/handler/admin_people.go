@@ -113,8 +113,12 @@ type NameData struct {
 	NoticeKind, NoticeIcon string
 	Box                    map[string]any
 	Typed                  string
+	Invites                []WaitingInvite // that wait for whoever is here, to join instead
 	Mistakes
 }
+
+// WaitingInvite is an invite as the page of who names their first organization has it.
+type WaitingInvite struct{ Organization, By, Href string }
 
 // InviteData is invite.html: an invite that somebody can act on.
 type InviteData struct {

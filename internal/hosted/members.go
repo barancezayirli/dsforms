@@ -198,7 +198,7 @@ func (o *Organization) invite(r *http.Request, email string, role service.Role, 
 	case errors.Is(err, service.ErrOwnersInvite), errors.Is(err, service.ErrMayNotInvite) && role == service.Owner:
 		return ownersOnly(owners), false, nil
 	case errors.Is(err, service.ErrMayNotInvite):
-		return "Nobody was invited.", false, nil
+		return handler.NotWithPeople(r.URL.Path, organization.Name), false, nil
 	case err != nil:
 		return "", false, err
 	}
@@ -347,7 +347,12 @@ func (o *Organization) refusedChange(w http.ResponseWriter, r *http.Request, own
 	case errors.Is(err, service.ErrNotFound):
 		o.NotFound(w, r)
 	case errors.Is(err, service.ErrMayNot):
-		o.back(w, r, o.Root+"/admin", "error", "Nothing was changed.")
+		organization, err := o.Main.Organization(o.ID)
+		if err != nil {
+			o.broke(w, err)
+			return
+		}
+		o.back(w, r, o.Root+"/admin", "error", handler.NotWithPeople(r.URL.Path, organization.Name))
 	default:
 		o.broke(w, err)
 	}

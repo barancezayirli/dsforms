@@ -85,6 +85,11 @@ func serveHosted(cfg config.Config) {
 		log.Fatalf("failed to parse templates: %v", err)
 	}
 	sweepSignIns(work, db.Accounts)
+	if _, err := db.FirstPlan(); errors.Is(err, service.ErrNotOpen) {
+		log.Print(`there is no first plan yet, so nobody can sign up: make one with "formward plan set <plan> <setting=value>... first=yes"`)
+	} else if err != nil {
+		log.Print(err)
+	}
 
 	sending, cutSending := context.WithCancel(context.Background())
 	defer cutSending()

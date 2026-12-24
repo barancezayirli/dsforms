@@ -100,5 +100,5 @@ func inviteLetter(by, organization string, role service.Role, url string) email 
 func (a *Accounts) addressChanged(now, before string) email {
 	return written("Your address was changed", "Your address was changed",
 		"You sign in with "+now+" from now on. This is the last email to "+before+".", "", "",
-		"It was not you? Then write to us at once, and reply to this email.")
+		"It was not you? Then write to "+a.Contact+" at once.")
 }

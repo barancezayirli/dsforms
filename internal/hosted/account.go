@@ -44,7 +44,7 @@ func (a *Accounts) ChangeEmail(page *handler.UsersHandler) http.HandlerFunc {
 		}
 		switch {
 		case errors.Is(err, access.ErrWrongPassword):
-			wrong = append(wrong, handler.Mistake{Field: "email_password", Text: "This is not your current password."})
+			wrong = append(wrong, handler.Mistake{Field: "email_password", Text: handler.NotCurrentPassword})
 			// Nothing typed is nothing tried.
 			if password == "" {
 				back()
@@ -64,21 +64,36 @@ func (a *Accounts) ChangeEmail(page *handler.UsersHandler) http.HandlerFunc {
 			refuse(http.StatusTooManyRequests, handler.AccountState{Error: refusal})
 			return
 		}
+		done, failed := make(chan struct{}), false // failed is read only once done is closed
 		a.Work.Go("email", func() {
+			defer close(done)
 			if err := a.emailChange(me.ID, email); err != nil {
 				log.Printf("user %s was not sent a link to their new email: %v", me.ID, err)
+				failed = true
 			}
 		})
-		flash.Set(w, a.SecretKey, page.Root, "success", fmt.Sprintf("Open the link we sent to %s to finish.", email))
+		kind, said := "success", fmt.Sprintf("We are sending a link to %s.", email)
+		if a.await(r, done) {
+			said = fmt.Sprintf("Open the link we sent to %s to finish.", email)
+			if failed {
+				kind, said = "error", "The email to "+email+couldNotBeSent
+			}
+		}
+		flash.Set(w, a.SecretKey, page.Root, kind, said)
 		http.Redirect(w, r, page.Root+"/admin/account", http.StatusFound)
 	}
 }
 
-// emailChange sends the link to the new address, unless a verified account has that one.
+// emailChange sends the link to the new address. Where a verified account has that one, its
+// owner is told instead: either way an email goes out, and can fail alike.
 func (a *Accounts) emailChange(userID, email string) error {
 	link, err := a.Store.CreateLink(service.Link{UserID: userID, For: service.ChangeEmail, Email: email, Until: a.Now().Add(verifyFor)})
 	if errors.Is(err, service.ErrEmailTaken) {
-		return nil
+		u, err := a.Store.GetUserByUsername(email)
+		if err != nil {
+			return err
+		}
+		return a.mail(u.Username, a.accountAlready(u.Username), "user "+u.ID)
 	}
 	if err != nil {
 		return err

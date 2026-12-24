@@ -14,6 +14,8 @@ type Piece struct {
 
 // SignUpData is signup.html.
 type SignUpData struct {
+	// Again says that a link that was too old led here.
+	Again    bool
 	AssetVer string
 	Root     string
 	Email    string

@@ -32,7 +32,7 @@
       {{template "field" (dict "Name" "email" "Label" "Email" "Type" "email" "Value" .Email "Readonly" true "Autocomplete" "username")}}
       {{$password := ""}}{{$terms := ""}}{{$atPassword := true}}{{$atTerms := false}}
       {{with .Mistakes}}{{$password = .At "password"}}{{$terms = .At "terms"}}{{$atPassword = .FirstOrNone "password"}}{{$atTerms = .First "terms"}}{{end}}
-      {{$hint := print "At least " minPassword " characters."}}{{if $password}}{{$hint = ""}}{{end}}
+      {{$hint := passwordHint}}{{if $password}}{{$hint = ""}}{{end}}
       {{template "field" (dict "Name" "password" "Label" "Password" "Type" "password" "Required" true "Autofocus" $atPassword "Autocomplete" "new-password" "Hint" $hint "Error" $password)}}
       {{template "field" (dict "Name" "terms" "Type" "tick" "Words" .Terms "Value" .Ticked "Required" true "Autofocus" $atTerms "Error" $terms)}}
     </div>

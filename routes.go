@@ -180,7 +180,7 @@ func routes(d serverDeps) *chi.Mux {
 	limiter := ratelimit.NewLimiter(d.cfg.RateBurst, d.cfg.RatePerMinute, time.Now)
 	limiter.StartCleanup(d.work, 10*time.Minute, 30*time.Minute)
 
-	loginGuard := ratelimit.NewLoginGuard(5, 15*time.Minute, time.Now)
+	loginGuard := ratelimit.NewLoginGuard(handler.SignInTries, handler.SignInLockout, time.Now)
 	loginGuard.StartCleanup(d.work, 30*time.Minute, 30*time.Minute)
 
 	// Every admin handler shares the same secret, templates and shell state, so

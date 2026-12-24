@@ -119,7 +119,7 @@ func (a *Accounts) reset(w http.ResponseWriter, r *http.Request) {
 		wrong = append(wrong, handler.Mistake{Field: "new_password", Text: problem})
 	}
 	if password != r.PostFormValue("confirm_password") {
-		wrong = append(wrong, handler.Mistake{Field: "confirm_password", Text: "The two passwords are not the same."})
+		wrong = append(wrong, handler.Mistake{Field: "confirm_password", Text: handler.PasswordsDiffer})
 	}
 	if len(wrong) > 0 {
 		a.showReset(w, l.secret, wrong)

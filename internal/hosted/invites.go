@@ -347,7 +347,7 @@ func (a *Accounts) joinAnew(w http.ResponseWriter, r *http.Request, o opened) {
 		wrong = append(wrong, handler.Mistake{Field: "password", Text: problem})
 	}
 	if !ticked {
-		wrong = append(wrong, handler.Mistake{Field: "terms", Text: "Accept the terms to go on."})
+		wrong = append(wrong, handler.Mistake{Field: "terms", Text: acceptTheTerms})
 	}
 	if len(wrong) > 0 {
 		a.showInvite(w, r, o, ticked, wrong)

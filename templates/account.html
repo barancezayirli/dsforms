@@ -23,7 +23,7 @@
     <span class="card-title">Password</span>
     <p class="card-body">A new password signs you out on every other device. This one stays signed in.</p>
     {{template "field" (dict "Name" "current_password" "Label" "Current password" "Type" "password" "Required" true "Autofocus" (.First "current_password") "Autocomplete" "current-password" "Error" (.At "current_password"))}}
-    {{template "field" (dict "Name" "new_password" "Label" "New password" "Type" "password" "Required" true "Autofocus" (.First "new_password") "Autocomplete" "new-password" "Strength" minPassword "Hint" (print "At least " minPassword " characters.") "Error" (.At "new_password"))}}
+    {{template "field" (dict "Name" "new_password" "Label" "New password" "Type" "password" "Required" true "Autofocus" (.First "new_password") "Autocomplete" "new-password" "Strength" minPassword "Hint" passwordHint "Error" (.At "new_password"))}}
     {{template "field" (dict "Name" "confirm_password" "Label" "The same password again" "Type" "password" "Required" true "Autofocus" (.First "confirm_password") "Autocomplete" "new-password" "Error" (.At "confirm_password"))}}
     <div class="cluster">
       <button class="btn btn-primary" type="submit">Save password</button>

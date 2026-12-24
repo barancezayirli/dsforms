@@ -145,7 +145,7 @@ func (h *UsersHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
 		wrong = append(wrong, mistake{"password", problem})
 	}
 	if password != r.FormValue("confirm_password") {
-		wrong = append(wrong, mistake{"confirm_password", passwordsDiffer})
+		wrong = append(wrong, mistake{"confirm_password", PasswordsDiffer})
 	}
 	if len(wrong) > 0 {
 		h.Render(w, "users_new.html", page(wrong))
@@ -167,10 +167,21 @@ func (h *UsersHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-const passwordsDiffer = "Passwords do not match."
+// PasswordsDiffer and NotCurrentPassword are said by the pages of installs and of the hosted
+// service alike.
+const (
+	PasswordsDiffer    = "The two passwords are not the same."
+	NotCurrentPassword = "This is not your current password."
+)
 
-// TooManyTries is what a page of the account says when the passwords typed for it are used up.
-const TooManyTries = "Too many failed attempts. Try again in 15 minutes."
+// Wrong passwords before a wait, and how long it is: what is counted, and what is said.
+const (
+	SignInTries   = 5
+	SignInLockout = 15 * time.Minute
+)
+
+// TooManyTries is what a page says when the passwords typed for it are used up.
+var TooManyTries = fmt.Sprintf("Too many failed attempts. Try again in %d minutes.", int(SignInLockout.Minutes()))
 
 // PasswordProblem is passwordProblem, for the pages of the hosted service.
 func PasswordProblem(password string) string { return passwordProblem(password) }
@@ -261,7 +272,7 @@ func (h *UsersHandler) UpdatePassword(w http.ResponseWriter, r *http.Request) {
 		}
 		h.ShowAccount(w, r, http.StatusInternalServerError, AccountState{Error: words})
 	}
-	notCurrent := mistake{"current_password", "This is not your current password."}
+	notCurrent := mistake{"current_password", NotCurrentPassword}
 
 	var wrong mistakes
 	user, err := h.Store.CheckPassword(currentUser.Username, currentPassword)
@@ -287,7 +298,7 @@ func (h *UsersHandler) UpdatePassword(w http.ResponseWriter, r *http.Request) {
 		wrong = append(wrong, mistake{"new_password", problem})
 	}
 	if newPassword != r.FormValue("confirm_password") {
-		wrong = append(wrong, mistake{"confirm_password", passwordsDiffer})
+		wrong = append(wrong, mistake{"confirm_password", PasswordsDiffer})
 	}
 	if len(wrong) == 0 {
 		user, err = h.Store.ChangePassword(user, newPassword)

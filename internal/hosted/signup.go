@@ -78,13 +78,30 @@ func (a *Accounts) signUpData() handler.SignUpData {
 		{Text: "I accept the "}, {Text: "terms", Href: a.TermsURL}, {Text: " and the "}, {Text: "privacy policy", Href: a.PrivacyURL}}}
 }
 
+// signUpAgain is where the button of a link that is too old leads a browser that waits for
+// nothing: the form, with what to do there.
+const signUpAgain = "/signup?again=1"
+
 func (a *Accounts) signUpPage(w http.ResponseWriter, r *http.Request) {
-	a.page(w, "signup.html", http.StatusOK, a.signUpData())
+	if a.closed(w) {
+		return
+	}
+	data := a.signUpData()
+	data.Again = r.URL.Query().Has("again")
+	a.page(w, "signup.html", http.StatusOK, data)
 }
 
 const notAnEmail = "This is not an email address."
 
+const acceptTheTerms = "Accept the terms to go on."
+
+// couldNotBeSent follows the address of an email that did not go out.
+const couldNotBeSent = " could not be sent. Try again in a moment."
+
 func (a *Accounts) createAccount(w http.ResponseWriter, r *http.Request) {
+	if a.closed(w) {
+		return
+	}
 	typed, password := r.PostFormValue("email"), r.PostFormValue("password")
 	data := a.signUpData()
 	data.Email, data.Ticked = typed, r.PostFormValue("terms") != ""
@@ -97,7 +114,7 @@ func (a *Accounts) createAccount(w http.ResponseWriter, r *http.Request) {
 		data.Mistakes = append(data.Mistakes, handler.Mistake{Field: "password", Text: problem})
 	}
 	if !data.Ticked {
-		data.Mistakes = append(data.Mistakes, handler.Mistake{Field: "terms", Text: "Accept the terms to go on."})
+		data.Mistakes = append(data.Mistakes, handler.Mistake{Field: "terms", Text: acceptTheTerms})
 	}
 	if len(data.Mistakes) > 0 {
 		a.page(w, "signup.html", http.StatusOK, data)
@@ -158,18 +175,24 @@ func (a *Accounts) waitingPage(w http.ResponseWriter, r *http.Request) {
 func (a *Accounts) awaitEmail(r *http.Request, token string) {
 	var done <-chan struct{}
 	a.about(token, func(s *signUp) { done = s.sending })
-	if done == nil {
-		return
+	if done != nil {
+		a.await(r, done)
 	}
+}
+
+// await waits a while for what is being done, and says whether it is over.
+func (a *Accounts) await(r *http.Request, done <-chan struct{}) bool {
 	// The time of the request, not a.Now: this is how long a browser is kept.
 	timer := time.NewTimer(waitFor)
 	defer timer.Stop()
 	select {
 	case <-done:
+		return true
 	case <-timer.C:
 	case <-a.Work.Stopping():
 	case <-r.Context().Done():
 	}
+	return false
 }
 
 // onItsWay says whether it isn't known yet what became of the last email.
@@ -197,7 +220,7 @@ func (a *Accounts) showWaiting(w http.ResponseWriter, status int, b waiting, pro
 		Foot: "Wrong address?", FootLink: "/signup", FootLinkText: "Start again"}
 	if s.failed {
 		d.Tab, d.Title = "Email not sent", "The email was not sent"
-		d.Words = []handler.Piece{{Text: "The email to "}, address, {Text: " could not be sent. Try again in a moment."}}
+		d.Words = []handler.Piece{{Text: "The email to "}, address, {Text: couldNotBeSent}}
 		a.state(w, status, d)
 		return
 	}
@@ -226,7 +249,7 @@ const anotherSignUp = "Another sign-up was started in this browser meanwhile. No
 func (a *Accounts) sendAgain(w http.ResponseWriter, r *http.Request) {
 	b, ok := a.waitingIn(r)
 	if !ok {
-		http.Redirect(w, r, "/signup", http.StatusFound)
+		http.Redirect(w, r, signUpAgain, http.StatusFound)
 		return
 	}
 	// The page names an address: the cookie can be that of another sign-up by now.

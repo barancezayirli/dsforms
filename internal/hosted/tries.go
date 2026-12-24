@@ -20,9 +20,9 @@ import (
 const (
 	// Wrong passwords before a wait: from one place, as on an install, and for one email
 	// from anywhere, which is more, so that whoever mistypes elsewhere shuts nobody out.
-	wrongFromPlace = 5
+	wrongFromPlace = handler.SignInTries
 	wrongForEmail  = 20
-	lockout        = 15 * time.Minute
+	lockout        = handler.SignInLockout
 )
 
 const (

@@ -1,3 +1,5 @@
 {{template "bare-start" (dict "Title" "Page not found — Formward" "AssetVer" .AssetVer)}}
-{{template "empty" (dict "Icon" "question" "Title" "Page not found" "Text" "That page does not exist, or the form endpoint has been deleted." "Link" (print $.Root "/admin") "LinkText" "Back to the admin")}}
+{{$text := "That page does not exist, or the form endpoint has been deleted."}}{{$back := "Back to the admin"}}
+{{if onService}}{{$text = "That page does not exist, or what was there has been deleted."}}{{$back = "Back to Home"}}{{end}}
+{{template "empty" (dict "Icon" "question" "Title" "Page not found" "Text" $text "Link" (print $.Root "/admin") "LinkText" $back)}}
 {{template "bare-end"}}
