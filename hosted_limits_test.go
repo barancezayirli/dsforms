@@ -437,7 +437,7 @@ func TestTheServiceKnowsWhatWasCounted(t *testing.T) { // ORG-AC19, ORG-R12, E4
 
 // goesOut is the service with a form and a waitlist of Acme that have everything there is to
 // send sent: the emails arrive in the box, and said is what the chat is told.
-func goesOut(t *testing.T, messages int) (h *hosted, box *postbox.Box, said func() string) {
+func goesOut(t *testing.T, messages int, more ...func(*hostedDeps)) (h *hosted, box *postbox.Box, said func() string) {
 	t.Helper()
 	box = postbox.Open(t)
 	chat := ownnet.New(t)
@@ -459,6 +459,9 @@ func goesOut(t *testing.T, messages int) (h *hosted, box *postbox.Box, said func
 		withContact(d)
 		d.guard.Lookup, d.guard.Connect = chat.Lookup, chat.Connect
 		d.guard.Here = func() ([]net.Addr, error) { return nil, nil }
+		for _, change := range more {
+			change(d)
+		}
 	})
 	h.addsForm(h.acme, store.Form{ID: "f1", Name: "Contact", EmailTo: "one@people.example", WebhookURL: "http://hook.example/x", WebhookFormat: "slack"})
 	h.addsWaitlist(h.acme, store.Waitlist{ID: "w1", Name: "Spring", ConfirmSubject: "You are in", ConfirmBody: "Thank you."})

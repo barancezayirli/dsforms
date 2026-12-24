@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -111,6 +112,44 @@ func TestAsMuchAsThereIsRoomFor(t *testing.T) { // ORG-AC20, E9
 		f.is(fmt.Sprintf("ORG-AC20 with %d messages a month there is", step.messages), f.where(0), step.want)
 	}
 	f.hasTold("ORG-AC20 of all", append(both(0, "m1", "m2", "m3"), welcomed("s1")...)...)
+}
+
+// TestWhatIsLetInAtOnceIsOneRelease, however many pieces it takes and however long: the clock goes
+// on between them. It is news as one, and the next release is another. By a change, and by night.
+func TestWhatIsLetInAtOnceIsOneRelease(t *testing.T) { // ORG-AC20, ORG-R13
+	t.Parallel()
+	for how, does := range map[string]func(r *running){"a change": (*running).looks, "the round": (*running).round} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			f := waiting(t, "m1", "s1")
+			f.many(0, 4*store.Piece, "m1")
+			f.many(0, 2*store.Piece, "s1")
+			var asked atomic.Int64
+			r := f.starts(setup{noMail: true, clock: func() time.Time { return f.now().Add(time.Duration(asked.Add(1)) * 37 * time.Millisecond) }})
+			releases := func(when string, want ...int) {
+				t.Helper()
+				for _, table := range []string{"forms", "waitlists"} {
+					got := f.list(0, "SELECT json_extract(one.value, '$.in') FROM "+table+", json_each(came_in, '$.releases') AS one")
+					total := map[string]int{"forms": 4*store.Piece + 1, "waitlists": 2*store.Piece + 1}[table]
+					var all []string
+					for _, n := range want {
+						all = append(all, fmt.Sprint(total+n))
+					}
+					f.is("ORG-AC20 "+when+", how many had come in after each release, of "+table, got, strings.Join(all, ", "))
+				}
+			}
+			f.allows(0, 10*store.Piece)
+			does(r)
+			releases("after one release", 0)
+
+			f.allows(0, 6*store.Piece+2) // what is there now, so that two more wait
+			f.comes(0, 6*store.Piece+2, f.now().Add(time.Hour), "m2", "s2")
+			f.later(night.Add(2 * time.Hour))
+			f.allows(0, 10*store.Piece)
+			does(r)
+			releases("after the next one", 0, 1)
+		})
+	}
 }
 
 // TestWithinAMinuteOfTheChange: a command beside the service gives more, and nobody opens a
