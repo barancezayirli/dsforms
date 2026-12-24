@@ -165,11 +165,12 @@ func (p *process) said() (out, errOut string, code int) {
 // asked of each holds for all.
 const slice = 100 * time.Microsecond
 
-// halts has the command go on in slices. each is called while it is halted, whenever anything
-// in these folders is not as it was at the halt before, until it says that this is enough.
+// halts has the command go on in slices. each is called while it is halted: once as it starts,
+// and whenever anything in these folders is not as it was at the halt before, until it says that
+// this is enough.
 func (p *process) halts(folders []string, each func() (goOn bool)) {
 	p.t.Helper()
-	last := seen(p.t, folders)
+	last := "nothing yet"
 	for over := time.Now().Add(support.Hangs); !p.ended; {
 		if time.Now().After(over) {
 			p.t.Fatalf("after %v %q has not ended; it holds %s", support.Hangs, p.args, last)

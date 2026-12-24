@@ -269,6 +269,14 @@ func TestACopyIsForTheAccountOfTheServiceAlone(t *testing.T) { // ORG-AC31
 // free fails when somebody who writes to a file would have to wait now.
 func free(t *testing.T, what, path string) {
 	t.Helper()
+	if err := turnAt(t, path); err != nil {
+		t.Errorf("ORG-AC31 whoever writes to %s would wait for the copy: %v", what, err)
+	}
+}
+
+// turnAt is why nobody could write to a database at this moment, or nil.
+func turnAt(t *testing.T, path string) error {
+	t.Helper()
 	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(0)&_txlock=immediate&mode=rw")
 	if err != nil {
 		t.Fatal(err)
@@ -276,15 +284,15 @@ func free(t *testing.T, what, path string) {
 	defer db.Close()
 	tx, err := db.Begin()
 	if err != nil {
-		t.Errorf("ORG-AC31 whoever writes to %s would wait for the copy: %v", what, err)
-		return
+		return err
 	}
-	_ = tx.Rollback()
+	return tx.Rollback()
 }
 
 // TestACopyIsMadeBesideTheOpenService: whenever it is looked at, a visitor's message could be
-// written, and nothing has a copy's name that is not whole. Forms and an organization are made meanwhile: every form in the copy has its
-// address in it, and an organization that is not in it is named.
+// written, and nothing has a copy's name that is not whole. Forms and organizations are made
+// meanwhile: every form in the copy has its address in it, and an organization whose database is
+// not in it is named.
 func TestACopyIsMadeBesideTheOpenService(t *testing.T) { // ORG-AC31, ORG-R19
 	o := newOffices(t)
 	ids := []string{o.box, o.acme, o.pub}
@@ -308,18 +316,21 @@ func TestACopyIsMadeBesideTheOpenService(t *testing.T) { // ORG-AC31, ORG-R19
 				t.Errorf("ORG-AC31 while it is made %s has the rights %v", name, info.Mode())
 			}
 		}
+		if turnAt(t, o.main()) != nil {
+			return true // it was halted in a write of a moment, and nobody waits for that here
+		}
 		// As a page does it: the address, then the form. Each organization in turn.
 		id := ids[forms%len(ids)]
 		forms++
 		form := fmt.Sprint("n", forms)
 		o.adds(id, service.AForm, form)
 		o.puts(o.file(id), "forms", record{"id": form, "name": "zz"})
-		if len(made) < 1 {
+		if len(made) < 4 { // some of them come after it asked who there is
 			one, err := o.CreateOrganization("Late zz", owner.ID)
 			o.must(err)
 			s := o.opens(one.ID)
 			o.must(s.Close())
-			o.does(o.main(), "UPDATE organizations SET to_make = 0")
+			o.does(o.main(), "UPDATE organizations SET to_make = 0, made_by = id WHERE id = '"+one.ID+"'") // or she can make no other
 			made = append(made, one.ID)
 		}
 		return true
@@ -345,10 +356,12 @@ func TestACopyIsMadeBesideTheOpenService(t *testing.T) { // ORG-AC31, ORG-R19
 			}
 		}
 	}
+	has := strings.Fields(o.says(filepath.Join(folder, "service.db"), "SELECT id FROM organizations"))
 	for _, id := range made {
 		_, err := os.Stat(filepath.Join(folder, "orgs", id+".db"))
-		if there := err == nil; there == strings.Contains(out+errOut, id) {
-			t.Errorf("ORG-AC31 the organization made meanwhile is in the copy: %v, and it says %q %q", there, out, errOut)
+		// One that the copy of the main database has not either is not of this copy at all.
+		if missing := err != nil && slices.Contains(has, id); missing != strings.Contains(out+errOut, id) {
+			t.Errorf("ORG-AC31 the database of an organization made meanwhile is missing: %v, and it says %q %q", missing, out, errOut)
 		}
 	}
 	holdsWords(t, "what it says", out+errOut)
@@ -553,8 +566,8 @@ func TestACopyThatCanNotBeWritten(t *testing.T) { // ORG-AC31
 		o.does(o.file(o.pub), "PRAGMA wal_checkpoint(TRUNCATE)")
 		limits(t, 200<<10)
 		fails(t, o, "")
-		if got := o.whole(); len(got) > 0 {
-			t.Errorf("ORG-AC31 with no room for it there is %q", got)
+		if got := o.inBackups(); len(got) > 0 {
+			t.Errorf("ORG-AC31 with no room for it there is %q, which takes what is left", got)
 		}
 	})
 }

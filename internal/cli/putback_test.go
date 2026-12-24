@@ -211,18 +211,25 @@ func TestAnAddressOfSomebodyElseIsNotTaken(t *testing.T) { // ORG-AC31, ORG-AC10
 	given := o.copies()
 	o.goesOn()
 	o.adds(o.acme, service.AForm, "f-lost") // it was free
+	// Another of theirs is gone by now, and stays gone.
+	o.does(o.main(), "UPDATE addresses SET organization_id = '"+o.acme+"', gone = 1 WHERE id = 'f-back'")
 	said := o.putsBack(given)
 	if diff := isBack(was, o.kept(o.file(o.box)), monthsNow); diff != "" {
 		t.Errorf("ORG-AC31 Boxworks is not what the copy has:\n%s", diff)
 	}
-	if whose := o.says(o.main(), "SELECT organization_id || ' ' || gone FROM addresses WHERE id = 'f-lost'"); whose != o.acme+" 0" {
-		t.Errorf("ORG-AC31 the address is of %s, want %s", whose, o.acme)
+	for form, want := range map[string]string{"f-lost": o.acme + " 0", "f-back": o.acme + " 1"} {
+		if whose := o.says(o.main(), "SELECT organization_id || ' ' || gone FROM addresses WHERE id = ?", form); whose != want {
+			t.Errorf("ORG-AC31 the address %s is %s, want %s", form, whose, want)
+		}
+		if !regexp.MustCompile(`(?m)^.*\b` + form + `\b.*\baddress\b.*$`).MatchString(said) {
+			t.Errorf("ORG-AC31 it says %q, and not that %s has no address", said, form)
+		}
 	}
-	if got, want := o.addresses(), strings.ReplaceAll(addressesThen, "f-lost:0 ", ""); got != want {
+	if got, want := o.addresses(), strings.NewReplacer("f-lost:0 ", "", "f-back:0 ", "").Replace(addressesThen); got != want {
 		t.Errorf("ORG-AC31 its addresses are %s, want %s", got, want)
 	}
-	if !regexp.MustCompile(`(?m)^.*\bf-lost\b.*\baddress\b.*$`).MatchString(said) || strings.Contains(said, "f-back") || strings.Contains(said, o.acme) {
-		t.Errorf("ORG-AC31 it says %q, want that f-lost has no address, and nothing of whose it is", said)
+	if strings.Contains(said, "f-stays") || strings.Contains(said, o.acme) {
+		t.Errorf("ORG-AC31 it says %q, want nothing of the others, nor of whose the address is", said)
 	}
 }
 
