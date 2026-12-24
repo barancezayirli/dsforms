@@ -1,6 +1,7 @@
 package hosted
 
 import (
+	"database/sql"
 	"fmt"
 	"html"
 	"regexp"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/dbfail"
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
@@ -570,49 +572,61 @@ func TestAChangeIsThereAtTheNextLook(t *testing.T) { // ORG-AC17, ORG-D6
 // and what can be read stays. The page may break altogether, and never says what is not so.
 func TestANumberThatCantBeReadIsNoZero(t *testing.T) { // ORG-AC17
 	t.Parallel()
-	o := newTeam(t)
-	o.on("2026-12-22T09:00:00Z")
-	o.has("Small", small(5, 3, 1000))
-	o.makesForms(2)
-	o.counted("2026-12", 214)
-	o.waits("2026-12-20", 4)
-	right := map[string]string{thisMonth: "214 of 1,000", "Forms": "2 of 5", "Users": "2 of 3"}
-	some := false
-	for where, db := range map[string]*dbfail.Queries{"the main database": dbfail.Watch(t, o.main.DB()), "the file of messages": dbfail.Watch(t, o.forms.DB())} {
-		var code int
-		var body string
-		db.Each(t, func() { code, body = o.asAda("/plan") }, func(refused string) {
-			if code == 500 {
+	const parts = 3 // of the many questions to the main database
+	for part := range parts + 1 {
+		where, of := "the main database", parts
+		if part == parts {
+			where, part, of = "the file of messages", 0, 1
+		}
+		t.Run(fmt.Sprintf("%s, part %d of %d", where, part+1, of), func(t *testing.T) {
+			t.Parallel()
+			if !ownprocess.Is(t) {
 				return
 			}
-			p, known, dashes := planPage{body, readable(mainOf.FindString(body))}, 0, 0
-			for of, want := range right {
-				switch is := p.row(of); {
-				case is == want:
-					known++
-				case strings.HasPrefix(is, "—"):
-					dashes++
-				default:
-					t.Errorf("ORG-AC17 %s, %s, %s: %s, want %s or a dash", where, refused, of, is, want)
+			right := map[string]string{thisMonth: "214 of 1,000", "Forms": "2 of 5", "Users": "2 of 3"}
+			some := false
+			o := newTeam(t)
+			o.on("2026-12-22T09:00:00Z")
+			o.has("Small", small(5, 3, 1000))
+			o.makesForms(2)
+			o.counted("2026-12", 214)
+			o.waits("2026-12-20", 4)
+			db := dbfail.Watch(t, map[string]*sql.DB{"the main database": o.main.DB(), "the file of messages": o.forms.DB()}[where])
+			var code int
+			var body string
+			db.EachOf(t, part, of, func() { code, body = o.asAda("/plan") }, func(refused string) {
+				if code == 500 {
+					return
 				}
+				p, known, dashes := planPage{body, readable(mainOf.FindString(body))}, 0, 0
+				for of, want := range right {
+					switch is := p.row(of); {
+					case is == want:
+						known++
+					case strings.HasPrefix(is, "—"):
+						dashes++
+					default:
+						t.Errorf("ORG-AC17 %s, %s, %s: %s, want %s or a dash", where, refused, of, is, want)
+					}
+				}
+				waits := strings.Contains(p.words, "4 messages are waiting")
+				if (dashes > 0 || !waits) && !strings.Contains(readable(body), unsure) {
+					t.Errorf("ORG-AC17 %s, %s: %d numbers are missing, what waits is said: %v, and nothing says so: %s", where, refused, dashes, waits, p.words)
+				}
+				// The box of what waits has the button, and the card of the plan has it too.
+				if asks := strings.Count(p.body, `mailto:hello@forms.example?subject=Acme"`); asks != 2 && !strings.Contains(readable(body), unsure) {
+					t.Errorf("ORG-R12 %s, %s: %d buttons lead to more, want 2, and nothing says that something is missing: %s", where, refused, asks, p.words)
+				}
+				if strings.Contains(p.words, " 0 ") {
+					t.Errorf("ORG-AC17 %s, %s: the page says 0: %s", where, refused, p.words)
+				}
+				some = some || dashes > 0 && known > 0
+				p.bars(t)
+			})
+			if !some {
+				t.Errorf("ORG-AC17 %s: with one number that can't be read, the others are never shown", where)
 			}
-			waits := strings.Contains(p.words, "4 messages are waiting")
-			if (dashes > 0 || !waits) && !strings.Contains(readable(body), unsure) {
-				t.Errorf("ORG-AC17 %s, %s: %d numbers are missing, what waits is said: %v, and nothing says so: %s", where, refused, dashes, waits, p.words)
-			}
-			// The box of what waits has the button, and the card of the plan has it too.
-			if asks := strings.Count(p.body, `mailto:hello@forms.example?subject=Acme"`); asks != 2 && !strings.Contains(readable(body), unsure) {
-				t.Errorf("ORG-R12 %s, %s: %d buttons lead to more, want 2, and nothing says that something is missing: %s", where, refused, asks, p.words)
-			}
-			if strings.Contains(p.words, " 0 ") {
-				t.Errorf("ORG-AC17 %s, %s: the page says 0: %s", where, refused, p.words)
-			}
-			some = some || dashes > 0 && known > 0
-			p.bars(t)
 		})
-	}
-	if !some {
-		t.Error("ORG-AC17 with one number that can't be read, the others are never shown")
 	}
 }
 
