@@ -40,6 +40,8 @@ type Queries struct {
 	// Nor is what a request leaves to the background, see OfTheRequestAlone.
 	alone bool
 
+	with error // what a refused query answers, when not errRefused
+
 	wait   int   // if set, how many milliseconds a new connection waits for a lock
 	waited []int // how many each connection was opened with
 }
@@ -72,6 +74,9 @@ func init() {
 		}
 		q.n++
 		if q.fail != nil && q.fail(q.n) {
+			if q.with != nil {
+				return q.with
+			}
 			return errRefused
 		}
 		wait, err := waitOf(conn)

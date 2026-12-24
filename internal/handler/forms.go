@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
@@ -513,6 +514,11 @@ func (h *AdminHandler) TestWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	case err != nil:
 		log.Printf("test webhook: get form %s: %v", id, err)
+		if dbconn.Busy(err) {
+			w.Header().Set("Retry-After", "30")
+			answer(http.StatusServiceUnavailable, false, "busy, try again")
+			return
+		}
 		answer(http.StatusInternalServerError, false, "internal error")
 		return
 	}

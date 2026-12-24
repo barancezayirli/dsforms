@@ -310,6 +310,9 @@ func TestACopyIsMadeBesideTheOpenService(t *testing.T) { // ORG-AC31, ORG-R19
 	p := begins(t, "backup", "create")
 	looks := 0
 	p.halts([]string{o.backups}, func() bool {
+		if p.midway(o.main(), o.file(o.box), o.file(o.acme), o.file(o.pub)) {
+			return true
+		}
 		looks++
 		for _, id := range ids {
 			free(t, "an organization", o.file(id))

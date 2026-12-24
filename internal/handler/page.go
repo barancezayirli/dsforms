@@ -13,6 +13,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/sqlfile"
@@ -450,10 +451,16 @@ func (b *Base) NotFound(w http.ResponseWriter, r *http.Request) {
 	ErrorPage(w, b.Templates, "404.html", http.StatusNotFound, "Page not found", b.AssetVer, b.Root)
 }
 
-// broke answers when a page can't be made. The reason is logged, not shown.
+// broke answers when a page can't be made. The reason is logged, not shown. A busy
+// database is no fault: what was asked for may well be there a moment later.
 func (b *Base) broke(w http.ResponseWriter, err error) {
 	log.Print(err)
-	ErrorPage(w, b.Templates, "500.html", http.StatusInternalServerError, "internal error", b.AssetVer, b.Root)
+	status, words := http.StatusInternalServerError, "internal error"
+	if dbconn.Busy(err) {
+		status, words = http.StatusServiceUnavailable, "busy, try again"
+		w.Header().Set("Retry-After", "30")
+	}
+	ErrorPage(w, b.Templates, "500.html", status, words, b.AssetVer, b.Root)
 }
 
 // send makes one template of a page's file and sends it, whole or not at all.

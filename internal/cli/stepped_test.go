@@ -23,6 +23,12 @@ import (
 const commandAt = "CLI_TEST_COMMAND_AT"
 
 func TestMain(m *testing.M) {
+	if lock := os.Getenv(holdsLock); lock != "" {
+		if err := holds(lock, os.Args[1]); err != nil {
+			panic(err)
+		}
+		return
+	}
 	if at := os.Getenv(commandAt); at != "" {
 		second, err := strconv.ParseInt(at, 10, 64)
 		if err != nil {
@@ -65,6 +71,9 @@ type process struct {
 	out, err string // the files it writes to
 	ended    bool
 	code     int // -1 for one that was killed
+
+	asked map[string][]*lockable // by path, the files whose locks were asked for
+	again bool                   // what is called while it is halted wants to be called again
 }
 
 // begins starts a command with the settings of the test. It goes on until it is halted.
@@ -167,7 +176,8 @@ const slice = 100 * time.Microsecond
 
 // halts has the command go on in slices. each is called while it is halted: once as it starts,
 // and whenever anything in these folders is not as it was at the halt before, until it says that
-// this is enough.
+// this is enough. It is never left halted where nobody could read a database of the service, or
+// one in these folders: it goes on a little then, and each is asked again.
 func (p *process) halts(folders []string, each func() (goOn bool)) {
 	p.t.Helper()
 	last := "nothing yet"
@@ -177,9 +187,9 @@ func (p *process) halts(folders []string, each func() (goOn bool)) {
 		}
 		p.signal(syscall.SIGSTOP)
 		p.awaits(syscall.WUNTRACED)
-		if is := seen(p.t, folders); is != last {
-			last = is
-			if !each() {
+		if is := seen(p.t, folders); is != last || p.again {
+			last, p.again = is, false
+			if !each() && !p.midway(p.databasesIn(folders)...) {
 				return // halted
 			}
 			last = seen(p.t, folders) // each may write too

@@ -313,6 +313,7 @@ func machineFault(err error) bool {
 	// only ever refines one of these.
 	switch coded.Code() & 0xff {
 	case 5, // SQLITE_BUSY: something else holds the file
+		15, // SQLITE_PROTOCOL: something else held its log for ten seconds
 		6,  // SQLITE_LOCKED
 		7,  // SQLITE_NOMEM
 		8,  // SQLITE_READONLY: the staging directory, which Formward chose

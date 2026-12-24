@@ -92,11 +92,10 @@ type refusal struct{ sentence, cause error }
 func (r refusal) Error() string   { return r.sentence.Error() }
 func (r refusal) Unwrap() []error { return []error{r.sentence, r.cause} }
 
-// why puts a sentence in the place of SQLite's own error for a write that was not
-// done.
+// why puts a sentence in the place of SQLite's own error for what was not done
+// because the database was busy.
 func why(err error) error {
-	var coded interface{ Code() int }
-	if errors.As(err, &coded) && coded.Code()&0xff == 5 { // SQLITE_BUSY
+	if Busy(err) {
 		return refusal{errBusy, err}
 	}
 	return err
@@ -112,6 +111,12 @@ func (g *Guarded) ExecContext(ctx context.Context, query string, args []driver.N
 	}
 	result, err := g.driverConn.ExecContext(ctx, query, args)
 	return result, why(err)
+}
+
+// QueryContext is a read, which waits in no queue.
+func (g *Guarded) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+	rows, err := g.driverConn.QueryContext(ctx, query, args)
+	return rows, why(err)
 }
 
 func (g *Guarded) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {

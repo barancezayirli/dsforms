@@ -5,6 +5,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -124,7 +125,7 @@ func TestAFaultOfTheComputerIsNotBlamedOnTheCopy(t *testing.T) { // ORG-AC31
 		opened := 0
 		var out, errOut string
 		var code int
-		failsToOpen(func(path string) bool {
+		failsToOpen(cannotRead, func(path string) bool {
 			if !strings.HasPrefix(path, work) && !strings.HasPrefix(path, os.Getenv("TMPDIR")) {
 				return false
 			}
@@ -148,6 +149,52 @@ func TestAFaultOfTheComputerIsNotBlamedOnTheCopy(t *testing.T) { // ORG-AC31
 		}
 		if diff := s.changedSince(before); diff != "" || len(s.inBackups()) != len(copies) || len(namesIn(t, work)) > 0 {
 			t.Fatalf("ORG-AC31 %s it leaves %q and %q, and changed:\n%s", when, s.inBackups(), namesIn(t, work), diff)
+		}
+	}
+}
+
+// TestARestoreThatSomebodyHoldsUp: another program was halted where nobody can begin to read a
+// database of the service, and SQLite gives up after ten seconds. That is a busy database like
+// any other: it is asked again, and whoever is refused is told so, in words that say what to do,
+// and nothing was changed.
+func TestARestoreThatSomebodyHoldsUp(t *testing.T) { // ORG-AC31
+	for n := 1; ; n++ {
+		s := newStory(t)
+		s.must(s.Close())
+		before, copies := s.everything(), s.inBackups()
+		opened, of := 0, ""
+		var out, errOut string
+		var code int
+		failsToOpen(heldUp, func(path string) bool {
+			if path != s.main() && path != s.file(s.box) {
+				return false
+			}
+			if opened++; opened == n {
+				of = filepath.Base(path)
+			}
+			return opened == n
+		}, func() { out, errOut, code = run("org", "restore", s.box, s.given) })
+		if opened < n {
+			if n < 4 {
+				t.Fatalf("they were opened %d times: this does not reach it", opened)
+			}
+			return
+		}
+		when := fmt.Sprintf("held up as it opens %s, the time %d,", of, n)
+		if strings.Contains(out+errOut, heldUp.Error()) {
+			t.Errorf("ORG-AC31 %s it says %q, which tells nobody what to do", when, out+errOut)
+		}
+		if code == 0 {
+			if diff := isBack(s.was, s.kept(s.file(s.box)), monthsNow); diff != "" {
+				t.Errorf("ORG-AC31 %s it ended well, and Boxworks is not what the copy has:\n%s", when, diff)
+			}
+			continue
+		}
+		if code != 1 || !strings.Contains(errOut, "busy") || !strings.Contains(errOut, "try again") {
+			t.Errorf("ORG-AC31 %s it ended with %d, %q and %q; want that the database is busy", when, code, out, errOut)
+		}
+		if diff := s.changedSince(before); diff != "" || !slices.Equal(s.inBackups(), copies) || s.noted() {
+			t.Errorf("ORG-AC31 %s it leaves %q, is noted: %v, and changed:\n%s", when, s.inBackups(), s.noted(), diff)
 		}
 	}
 }

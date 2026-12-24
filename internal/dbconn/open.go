@@ -67,7 +67,7 @@ var registered = func() driver.Driver {
 func (c *Connector) Connect(ctx context.Context) (driver.Conn, error) {
 	conn, err := registered.Open(c.address)
 	if err != nil {
-		return nil, err
+		return nil, why(err)
 	}
 	g, err := c.guard(ctx, conn)
 	if err != nil {
@@ -130,7 +130,7 @@ func OpenToLook(path string) (*sql.DB, error) {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
 	if err := ping(db, turnWait); err != nil {
-		return nil, errors.Join(fmt.Errorf("open database: %w", err), db.Close())
+		return nil, errors.Join(fmt.Errorf("open database: %w", why(err)), db.Close())
 	}
 	return db, nil
 }

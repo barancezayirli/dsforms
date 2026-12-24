@@ -1,11 +1,18 @@
 package dbconn
 
 import (
+	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/sqlfile"
+	"modernc.org/sqlite"
 )
 
 // Writers of one program wait in a queue of ours. Who gives up there never asked
@@ -45,6 +52,8 @@ func TestBusyIsEveryKindOfBusyAndNothingElse(t *testing.T) { // T14-1
 		{"SQLITE_BUSY_RECOVERY", coded(261), true},
 		{"SQLITE_BUSY_SNAPSHOT", coded(517), true},
 		{"SQLITE_BUSY_TIMEOUT", coded(773), true},
+		// SQLite gives up after ten seconds in which another kept it from beginning to read.
+		{"SQLITE_PROTOCOL", coded(15), true},
 		{"one with words before it", fmt.Errorf("create entry: %w", coded(517)), true},
 		{"nothing", nil, false},
 		{"no error of SQLite", sql.ErrNoRows, false},
@@ -95,5 +104,72 @@ func TestBusyKnowsTheErrorOfTheDriver(t *testing.T) { // T14-1
 	}
 	if !Busy(err) {
 		t.Errorf("T14-1 %v is not busy", err)
+	}
+}
+
+// opening is the error that the next connection to a file is refused with, by its path.
+var opening sync.Map
+
+func init() {
+	sqlite.RegisterConnectionHook(func(_ sqlite.ExecQuerierContext, dsn string) error {
+		path, _, _ := sqlfile.Parse(dsn)
+		if err, ok := opening.LoadAndDelete(path); ok {
+			return err.(error)
+		}
+		return nil
+	})
+}
+
+// TestWhoeverMeetsABusyDatabaseIsToldWhatToDo: as it is opened and as it is written, of whatever
+// kind of busy it is. Another error keeps its own words, and the cause is kept beside ours.
+func TestWhoeverMeetsABusyDatabaseIsToldWhatToDo(t *testing.T) { // ORG-AC31, F3
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "busy.db")
+	if err := Create(path); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		is   coded
+		busy bool
+	}{{5, true}, {261, true}, {15, true}, {10, false}, {26, false}} {
+		opening.Store(path, tt.is)
+		_, opened := (&Connector{address: openedWith(path, "")}).Connect(context.Background())
+		for when, err := range map[string]error{"opened": opened, "written": why(tt.is)} {
+			if !errors.Is(err, tt.is) {
+				t.Errorf("ORG-AC31 %v as it is %s: %v has lost its cause", tt.is, when, err)
+			}
+			if told := strings.HasSuffix(fmt.Sprint(err), "Wait and try again."); told != tt.busy {
+				t.Errorf("ORG-AC31 %v as it is %s says %q; to say it is busy: %v", tt.is, when, err, tt.busy)
+			}
+		}
+	}
+}
+
+// TestAnOpeningThatIsHeldUpAsksAgain, like one that finds the database busy.
+func TestAnOpeningThatIsHeldUpAsksAgain(t *testing.T) { // ORG-AC31, ORG-AC29
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "held.db")
+	if err := Create(path); err != nil {
+		t.Fatal(err)
+	}
+	for _, open := range []func(string) (*sql.DB, error){
+		OpenToLook,
+		func(path string) (*sql.DB, error) {
+			db, _, err := OpenFile(path)
+			return db, err
+		},
+	} {
+		opening.Store(path, coded(15))
+		db, err := open(path)
+		if err != nil {
+			t.Errorf("ORG-AC31 held up once it says %v", err)
+			continue
+		}
+		if _, left := opening.Load(path); left {
+			t.Error("it was not held up, so this tests nothing")
+		}
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
 	}
 }
