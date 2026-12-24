@@ -32,9 +32,9 @@ const (
 )
 
 const (
-	// sendingFor is how long a claim lasts, far above what a mail server and a chat are
+	// SendingFor is how long a claim lasts, far above what a mail server and a chat are
 	// waited for.
-	sendingFor = 10 * time.Minute
+	SendingFor = 10 * time.Minute
 	// SendTries is after how many failed attempts a way is given up.
 	SendTries = 3
 )
@@ -91,7 +91,7 @@ func owed(what string, after int, rows *sql.Rows, err error) ([]string, int, err
 // failed no more than tried times, and reads the message as it is now. It says false when
 // there is no such one, or somebody else has it.
 func (s *Store) ClaimMessage(id string, way Way, now time.Time, tried int) (sub Submission, ok bool, err error) {
-	until, at := dbconn.Timestamp(now.Add(sendingFor)), dbconn.Timestamp(now)
+	until, at := dbconn.Timestamp(now.Add(SendingFor)), dbconn.Timestamp(now)
 	err = s.write("claim message", func(tx *sql.Tx) error {
 		// Claimed where it is owed, failed no more than tried times, and no claim lasts.
 		var row dbconn.RowScanner
@@ -179,7 +179,7 @@ func (s *Store) ClaimEntry(id string, now time.Time, tried int) (e WaitlistEntry
 		var waitlist string
 		err := tx.QueryRow("UPDATE waitlist_entries SET sending_until = ? WHERE id = ? AND "+entryOwed+
 			" AND send_tries <= ? AND sending_until < ? RETURNING waitlist_id",
-			dbconn.Timestamp(now.Add(sendingFor)), id, tried, dbconn.Timestamp(now)).Scan(&waitlist)
+			dbconn.Timestamp(now.Add(SendingFor)), id, tried, dbconn.Timestamp(now)).Scan(&waitlist)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -194,6 +194,23 @@ func (s *Store) ClaimEntry(id string, now time.Time, tried int) (e WaitlistEntry
 		return WaitlistEntry{}, false, err
 	}
 	return e, ok, nil
+}
+
+// OweEmail has a message that was stored as told of owed its email after all: whether one
+// may go out could not be said when it was to be sent.
+func (s *Store) OweEmail(id string) error {
+	if _, err := s.conn().Exec("UPDATE submissions SET notified = 0 WHERE id = ? AND "+arrived, id); err != nil {
+		return fmt.Errorf("owe the email of a message: %w", err)
+	}
+	return nil
+}
+
+// OweConfirmation is OweEmail for the confirmation of a sign-up.
+func (s *Store) OweConfirmation(id string) error {
+	if _, err := s.conn().Exec("UPDATE waitlist_entries SET confirm_owed = 1 WHERE id = ? AND "+onList, id); err != nil {
+		return fmt.Errorf("owe a confirmation: %w", err)
+	}
+	return nil
 }
 
 // EntrySent notes that a sign-up is owed no confirmation any more.
