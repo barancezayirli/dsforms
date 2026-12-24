@@ -124,8 +124,11 @@ func TestWhatGoesOutIsOfOneAlone(t *testing.T) { // ORG-AC9, ORG-AC10, ORG-R6, E
 		}
 		return all
 	}
-	inChats := map[string]int{}
+	inChats, missing := map[string]int{}, false
 	for n, step := range theDayOf {
+		if missing {
+			break // what went out says why
+		}
 		for i, one := range sides {
 			step.do(h, one, 100*n+50*i)
 			emails[one.mark] += step.emails
@@ -138,6 +141,8 @@ func TestWhatGoesOutIsOfOneAlone(t *testing.T) { // ORG-AC9, ORG-AC10, ORG-R6, E
 				return e >= emails[one.mark] && c >= inChats[one.mark], fmt.Sprintf("%d and %d", e, c), nil
 			}); err != nil {
 				t.Error(err)
+				missing = true
+				break
 			}
 		}
 	}

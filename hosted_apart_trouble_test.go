@@ -7,6 +7,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -29,6 +30,7 @@ var troubles = map[string]struct {
 	"it is missing":     {false, false, 0, func(t *testing.T, w *twins) func() { return spoiled(t, w, "it is missing") }},
 	"it is no database": {false, false, 1, func(t *testing.T, w *twins) func() { return spoiled(t, w, "it is no database") }},
 	"it is being closed": {true, false, 2, func(t *testing.T, w *twins) func() {
+		closesBoxworks(w) // or it is the one whose work twoApart ended, which has no stop to come
 		began, letGo := make(chan struct{}), make(chan struct{})
 		if err := w.orgs.Use(context.Background(), w.box, func(o *orgs.Org) error {
 			o.Work.AtStop("email", func() { close(began); <-letGo })
@@ -43,7 +45,7 @@ var troubles = map[string]struct {
 		case <-time.After(support.Hangs):
 			t.Fatal("nobody began to close it")
 		}
-		w.held = map[string]int{"email": 1} // work without a name is not told of
+		w.held = map[string]int{"": 1, "email": 1} // the closing, and what it waits for
 		return func() { w.held = nil; close(letGo); <-closed }
 	}},
 	"it is being put back": {false, true, 0, func(t *testing.T, w *twins) func() {
@@ -123,7 +125,8 @@ func TestOneNoticesNothingOfTheTroubleOfAnother(t *testing.T) { // ORG-AC9, ORG-
 	for what, trouble := range troubles {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
-			w := twoApart(t, false)
+			var ben *visitor
+			w := twoApart(t, false, func(w *twins) { ben = w.as(w.ben, w.box) })
 			var names []string
 			changing := 0
 			for _, name := range w.everyRoute() {
@@ -147,7 +150,9 @@ func TestOneNoticesNothingOfTheTroubleOfAnother(t *testing.T) { // ORG-AC9, ORG-
 						continue
 					}
 					method, _, _ := strings.Cut(name, " ")
-					do(name, w.sends(method, w.fill(callsOfRoute(name)[0], name, everywhere("own")), root, ""))
+					do(name, soonAnswered(t, name, func() answer {
+						return w.sends(method, w.fill(callsOfRoute(name)[0], name, everywhere("own")), root, "")
+					}))
 				}
 			}
 			begun := false
@@ -191,8 +196,13 @@ func TestOneNoticesNothingOfTheTroubleOfAnother(t *testing.T) { // ORG-AC9, ORG-
 			writes(t, w, 1, "/f/zz-acme-f", chrome, "message=zz-first") // so that Home knows the visitor
 			back()
 			before := ada()
-			end := trouble.begin(t, w)
+			end := sync.OnceFunc(trouble.begin(t, w))
+			defer end() // or nothing can be closed after a failure
 			begun = true
+			answers := make(chan answer, 1)
+			if trouble.waits { // from here on, through all that the first is asked
+				go func() { answers <- ben.get(ben.root + "/admin/forms/zz-box-f") }()
+			}
 			for name, is := range ada() {
 				if differs := w.differ(is, before[name], nil); differs != "" {
 					t.Errorf("ORG-AC19 for the first %s is otherwise than before: %s", name, differs)
@@ -206,10 +216,7 @@ func TestOneNoticesNothingOfTheTroubleOfAnother(t *testing.T) { // ORG-AC9, ORG-
 			}
 
 			// Whoever is in it is told, or waits for the end of it.
-			ben := w.as(w.ben, w.box)
-			answers := make(chan answer, 1)
 			if trouble.waits {
-				go func() { answers <- ben.get(ben.root + "/admin/forms/zz-box-f") }()
 				select {
 				case a := <-answers:
 					t.Errorf("E3 whoever is in it is answered %d %.200q before it is closed, so nothing was wrong with it", a.status, a.words)

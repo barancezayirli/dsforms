@@ -12,6 +12,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
@@ -121,9 +122,9 @@ func TestEachOfTwoThatAreAlikeShowsItsOwn(t *testing.T) { // ORG-AC9, ORG-AC10, 
 				t.Errorf("no page of %s leads to %s, so nobody looked at it", one.mark, name)
 			}
 		}
-		plan := must(t, v.get(v.root+"/admin/plan"), http.StatusOK)
+		itsPlan := must(t, v.get(v.root+"/admin/plan"), http.StatusOK)
 		users := map[string]string{"zz-acme": "5 of 100, 1 invite", "zz-box": "4 of 100, 1 invite"}[one.mark]
-		plan.saysAll(t, "ORG-AC9 the plan of "+one.mark, fmt.Sprintf("Submissions this month %d of 100", extra[one.mark]), "Forms 2 of 100", "Users "+users)
+		itsPlan.saysAll(t, "ORG-AC9 the plan of "+one.mark, fmt.Sprintf("Submissions this month %d of 100", extra[one.mark]), "Forms 2 of 100", "Users "+users)
 		w.settled() // whoever looks at a message has read it
 		w.ofOwn.Back()
 		w.ofOther.Back()
@@ -154,6 +155,21 @@ func TestEachOfTwoThatAreAlikeShowsItsOwn(t *testing.T) { // ORG-AC9, ORG-AC10, 
 			t.Errorf("an agent of %s is told its message: %v, and its rule: %v", one.mark, strings.Contains(told, "The same words, "+one.mark), strings.Contains(told, "noted by "+one.mark))
 		}
 	}
+	// The month of one is full, and a message to each comes in: only that one is told of it.
+	w.except(w.acme, plan.Change{Messages: number(extra["zz-acme"])})
+	for n, one := range sides {
+		thanked(t, "a message", writes(t, w, 900+n, "/f/"+one.mark+"-g", chrome, "message=the+last,+"+one.mark))
+	}
+	w.settled()
+	for _, one := range sides {
+		v, full, said := w.as(one.who, one.id), one.id == w.acme, ""
+		for _, path := range []string{"", "/forms", "/forms/" + one.mark + "-g", "/quarantine", "/waitlists"} {
+			said += strings.Join(aboutLimits.FindAllString(withoutUnread(v.at(path)), -1), " ")
+		}
+		if itsPlan := v.at("/plan"); strings.Contains(itsPlan.words, "instead of 100") != full || (said != "") != full {
+			t.Errorf("ORG-AC9 only the month of zz-acme is full, and %s is told %q, and of its plan %.300q", one.mark, said, mainOf(itsPlan).words)
+		}
+	}
 }
 
 // TestWhatIsDoneInOneTabStaysThere: somebody who owns both has a page of each open in one
@@ -171,7 +187,10 @@ func TestWhatIsDoneInOneTabStaysThere(t *testing.T) { // ORG-AC10, ORG-AC9, E1
 
 func inTwoTabs(t *testing.T, part, parts int) {
 	t.Helper()
-	w := twoApart(t, true)
+	w := twoApart(t, true, func(w *twins) { // whose role is changed in one, or who is put out of it, is in the other too
+		w.joinsAs(w.ada, w.box, w.ben, service.Admin)
+		w.joinsAs(w.ben, w.acme, w.ada, service.Admin)
+	})
 	v := w.browser()
 	type tab struct {
 		root   string
