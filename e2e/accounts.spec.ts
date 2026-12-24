@@ -365,6 +365,12 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
   await field(page, 'Email').fill(ada);
   await field(page, 'Password').fill(chosen);
   await button(page, 'Sign in').click();
+  // Whoever is signed in and meets the service before it is open is led Home.
+  hosted.isOpen(false);
+  await page.goto('/signup');
+  await expect(main(page).getByRole('link', { name: 'Back to Home' })).toBeVisible();
+  await state();
+  hosted.isOpen(true);
   await page.goto(hosted.at('Acme', '/admin/account'));
   await look('account.html');
   await sentAsItIs(page);
