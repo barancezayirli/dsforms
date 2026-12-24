@@ -199,15 +199,16 @@ func callsOfRoute(name string) []call {
 	return callsOf["* "+path]
 }
 
-// theShares are the parts of the walk, which go side by side: a route is in the first that its
-// address fits, and one that is added later is in the last of all.
+// theShares are the parts of the walk, which go side by side: a call is in the first that its
+// address fits, with what it does to picked ones, and one that is added later is in the last.
 var theShares = []struct {
 	name string
 	of   *regexp.Regexp
 }{
 	{"forms", regexp.MustCompile(`^/admin/forms(/new|/\{id\}(/edit|/delete|/export|/test-webhook)?)?$`)},
 	{"messages", regexp.MustCompile(`^/admin/(forms|submissions|search)\b`)},
-	{"picked ones", regexp.MustCompile(`^/admin/quarantine/picked$`)},
+	{"picked ones to restore", regexp.MustCompile(`^/admin/quarantine/picked restore$`)},
+	{"picked ones", regexp.MustCompile(`^/admin/quarantine/picked `)},
 	{"picked ones to delete", regexp.MustCompile(`^/admin/quarantine/delete$`)},
 	{"held ones and rules", regexp.MustCompile(`^/admin/(quarantine|rules)\b`)},
 	{"waitlists", regexp.MustCompile(`^/admin/waitlists\b`)},
@@ -217,8 +218,11 @@ var theShares = []struct {
 	{"the door", regexp.MustCompile(``)},
 }
 
-func shareOf(name string) string {
+func shareOf(name string, c call) string {
 	_, path, _ := strings.Cut(name, " ")
+	if do := c.fields.Get("do"); do != "" {
+		path += " " + do
+	}
 	for _, one := range theShares {
 		if one.of.MatchString(path) {
 			return one.name
@@ -785,11 +789,10 @@ func TestNoRouteTellsWhetherAnothersIsThere(t *testing.T) { // ORG-AC9, ORG-R6, 
 				t.Parallel()
 				w := twoApart(t, both)
 				for _, name := range w.everyRoute() {
-					if shareOf(name) != share.name || strings.HasPrefix(name, "CONNECT ") {
-						continue
-					}
 					for _, c := range callsOfRoute(name) {
-						w.walks(name, c)
+						if shareOf(name, c) == share.name && !strings.HasPrefix(name, "CONNECT ") {
+							w.walks(name, c)
+						}
 					}
 				}
 				if w.asked < 20 {
@@ -1011,13 +1014,10 @@ func asksForAsMuch(t *testing.T, share string) {
 	type asked struct{ own, main, other int }
 	compared, most := 0, asked{}
 	for _, name := range w.everyRoute() {
-		if shareOf(name) != share {
-			continue
-		}
 		method, _, _ := strings.Cut(name, " ")
 		for _, c := range callsOfRoute(name) {
 			kinds := c.kinds()
-			if len(kinds) == 0 {
+			if len(kinds) == 0 || shareOf(name, c) != share {
 				continue
 			}
 			count := func(whose string) (n asked) {

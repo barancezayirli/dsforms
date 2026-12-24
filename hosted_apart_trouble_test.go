@@ -51,7 +51,11 @@ var troubles = map[string]struct {
 		support.Within(t, support.Hangs, began, "the closing")
 		w.clock.Store(now)
 		w.held = map[string]int{"": 1, "email": 1} // the closing, and what it waits for
-		return func() { w.held = nil; close(letGo); <-closed }
+		return func() {
+			w.held = nil
+			close(letGo)
+			support.Within(t, support.Hangs, closed, "the end of the closing")
+		}
 	}},
 	"it is being put back": {false, true, 0, func(t *testing.T, w *twins) func() {
 		p, backups := w.hosted.beside()
@@ -81,7 +85,7 @@ var troubles = map[string]struct {
 		}()
 		return func() {
 			close(ended)
-			if err := <-done; err != nil {
+			if err := support.Within(t, support.Hangs, done, "the end of the restore"); err != nil {
 				t.Errorf("the restore: %v", err)
 			}
 		}
@@ -266,7 +270,7 @@ func TestOneNoticesNothingOfTheTroubleOfAnother(t *testing.T) { // ORG-AC9, ORG-
 				}
 				end()
 				if trouble.waits {
-					must(t, <-answers, http.StatusOK)
+					must(t, support.Within(t, support.Hangs, answers, "the page that waited for the closing"), http.StatusOK)
 				}
 				must(t, ben.get(ben.root+"/admin/forms/zz-box-f"), http.StatusOK)
 				if len(names) < 20/parts {
