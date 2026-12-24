@@ -240,7 +240,7 @@ func TestADatabaseWhoseRowsAreInItsLogGetsNoPlace(t *testing.T) { // ORG-AC31
 					making = filepath.Join(filepath.Dir(s.file(s.box)), name)
 				}
 			}
-			return making == "" || !s.hasTables(making)
+			return making == "" || p.midway(making) || !s.hasTables(making)
 		})
 		if p.ended {
 			return "it was not seen while it made the database"

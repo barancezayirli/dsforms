@@ -89,6 +89,7 @@ func TestMachineFaultClaimsNothingItDoesNotKnow(t *testing.T) {
 		want bool
 	}{
 		{"busy is the machine", coded(5), true},
+		{"another that is in the way is the machine", coded(15), true},
 		{"disk full is the machine", coded(13), true},
 		{"io error is the machine", coded(10), true},
 		// The extended codes SQLite actually returns, not the bare primaries.

@@ -91,27 +91,6 @@ func untilEnough(t *testing.T, do func(s *story) (missed string)) {
 	t.Fatalf("five times %s, so this tests little", missed)
 }
 
-// midway is whether the command was halted within a write to one of these, where a reader waits
-// for the end of it: of a program that goes on that is a moment, and nothing is asked of it.
-func midway(t *testing.T, paths ...string) bool {
-	t.Helper()
-	for _, path := range paths {
-		db, err := sql.Open("sqlite", "file:"+path+"?mode=rw&_pragma=busy_timeout(0)")
-		if err != nil {
-			t.Fatal(err)
-		}
-		var n int
-		err = errors.Join(db.QueryRow("SELECT count(*) FROM sqlite_master").Scan(&n), db.Close())
-		var coded interface{ Code() int }
-		if errors.As(err, &coded) && (dbconn.Busy(err) || coded.Code() == 15) { // SQLITE_PROTOCOL
-			return true
-		} else if err != nil {
-			t.Fatal(err)
-		}
-	}
-	return false
-}
-
 // without leaves one message out.
 func without(k kept, message string) kept {
 	out := content(k)
@@ -320,7 +299,7 @@ func TestAVisitorWhileAnOrganizationIsPutBack(t *testing.T) { // ORG-AC31
 		n, refused, put := 0, 0, false
 		p := begins(t, "org", "restore", s.box, s.given)
 		p.halts([]string{s.dir, s.backups}, func() bool {
-			if midway(t, s.file(s.box)) {
+			if p.midway(s.file(s.box)) {
 				return true
 			}
 			n++
@@ -621,7 +600,7 @@ func TestACopyOfTheServiceWhileAnOrganizationIsPutBack(t *testing.T) { // ORG-AC
 		names := ""
 		p := begins(t, "org", "restore", s.box, s.given)
 		p.halts([]string{s.dir, s.backups}, func() bool {
-			if midway(t, s.main(), s.file(s.box)) {
+			if p.midway(s.main(), s.file(s.box)) {
 				return true
 			}
 			// One each time that it has done something with the addresses or the folder.

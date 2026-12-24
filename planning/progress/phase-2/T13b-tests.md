@@ -57,6 +57,8 @@
 - What a killed restore left in the folder of the copies goes after an hour, and never from one at work: the lock tells. In the temporary folder it goes after a day, whose service ever it is of: TestWhatAKilledRestoreLeftIsCleared, red until `clearLeftovers` does so.
 - A `-wal` or `-journal` without its database: TestALogWithoutItsDatabaseIsNotTouched. The look at the log of the file that was made: TestADatabaseWhoseRowsAreInItsLogGetsNoPlace.
 - `list_forms` asks five questions, always; the note of the token's use goes on beside them and comes fourth, fifth or sixth. `Queries.OfTheRequestAlone` in `internal/dbfail` leaves out what `underway.Work` does, for a sweep that refuses one question after another.
+- A halted command keeps its locks. In about one halt of fifty nobody can begin to read one of the databases, and SQLite says "locking protocol (15)" after ten seconds. `halts` leaves none there, and what reads a database beside a halted one asks `midway` first (`locks_test.go`: TestAProgramIsNotHaltedWhereNobodyCanRead).
+- Code 15 is a busy database: asked again as it is opened, and told in the same words. TestARestoreThatSomebodyHoldsUp, and `internal/dbconn/busy_test.go`.
 - Dead: the sentence about an earlier restore that was made; the exception for the search tables in `Usable`; the look at the mark after a write that failed, where the mark is there (no way was found to a commit that reports an error and is made: a guard, if it stays); a sweep in `Stage` once the command has its own.
 
 ## No test notices

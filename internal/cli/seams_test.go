@@ -68,16 +68,21 @@ func refusesCommits(refuse func(path string) bool, do func()) { moments{commit: 
 // coded is an error as SQLite gives one, by its number.
 type coded int
 
-const cannotRead coded = 10 // SQLITE_IOERR
+const (
+	cannotRead coded = 10 // SQLITE_IOERR
+	heldUp     coded = 15 // SQLITE_PROTOCOL: another was in the way for ten seconds
+)
 
-func (c coded) Error() string { return "disk I/O error" }
-func (c coded) Code() int     { return int(c) }
+func (c coded) Error() string {
+	return map[coded]string{cannotRead: "disk I/O error", heldUp: "locking protocol"}[c]
+}
+func (c coded) Code() int { return int(c) }
 
-// failsToOpen gives the error of a file that can't be read while do runs, where which says so.
-func failsToOpen(which func(path string) bool, do func()) {
+// failsToOpen gives an error of SQLite while do runs, where which says so.
+func failsToOpen(with coded, which func(path string) bool, do func()) {
 	moments{open: func(path string) error {
 		if which(path) {
-			return cannotRead
+			return with
 		}
 		return nil
 	}}.during(do)
