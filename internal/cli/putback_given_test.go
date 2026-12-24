@@ -56,7 +56,9 @@ func TestWhatIsGivenIsOpenedOnce(t *testing.T) { // ORG-AC31
 		"a pipe":            func(_ *story, path, _ string) error { return syscall.Mkfifo(path, 0o600) },
 	} {
 		t.Run(name, func(t *testing.T) {
-			for range 3 { // on a busy computer it can have been read by the first look
+			// Once it was read whole, for certain; and as early as a look from outside sees that it was
+			// opened, which on a busy computer can be after the end.
+			for _, early := range []bool{false, true, true} {
 				s := newStory(t)
 				given := inside(t, s.given, s.box+".db")
 				bytes, err := os.ReadFile(given)
@@ -65,14 +67,25 @@ func TestWhatIsGivenIsOpenedOnce(t *testing.T) { // ORG-AC31
 				s.must(os.WriteFile(evil, bytes, 0o600))
 				s.puts(evil, "forms", record{"id": "f-evil", "name": "zz-evil"})
 				work := os.Getenv("TMPDIR")
-				p := begins(t, "org", "restore", s.box, s.given)
-				p.halts([]string{work}, func() bool { return len(namesIn(t, work)) == 0 })
-				if p.ended {
-					continue
+				staged := filepath.Join(work, "*", "staged.db")
+				var p *process
+				if early {
+					p = begins(t, "org", "restore", s.box, s.given)
+					p.halts([]string{work}, func() bool { return len(namesIn(t, work)) == 0 })
+					if p.ended {
+						continue
+					}
+				} else {
+					p = beginsTo(t, point{there: staged, in: staged}, "org", "restore", s.box, s.given)
+					p.arrives()
 				}
 				s.must(os.Remove(given))
 				s.must(becomes(s, given, evil))
-				p.signal(syscall.SIGCONT)
+				if early {
+					p.signal(syscall.SIGCONT)
+				} else {
+					p.goesOn()
+				}
 				p.endsSoon(10 * time.Second)
 				if !p.ended {
 					p.kill()

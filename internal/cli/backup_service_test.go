@@ -535,25 +535,20 @@ func TestEachThatCanNotBeReadHasItsOwnReason(t *testing.T) { // ORG-AC31
 
 // TestACopyWhosePlaceGoesAway ends there: that no organization can be written is not said of each.
 func TestACopyWhosePlaceGoesAway(t *testing.T) { // ORG-AC31
-	for name, among := range map[string]bool{"at the start": false, "between two organizations": true} {
+	for name, at := range map[string]func(o *offices) point{
+		"at the start": func(o *offices) point { return point{there: filepath.Join(o.backups, "*")} },
+		"between two organizations": func(o *offices) point {
+			return point{there: filepath.Join(o.backups, "*", "orgs", "*.db"), in: filepath.Join(o.dir, "orgs", "*.db")}
+		},
+	} {
 		t.Run(name, func(t *testing.T) {
 			o := newOffices(t)
-			p := begins(t, "backup", "create")
-			p.halts([]string{o.backups}, func() bool {
-				if !among {
-					return len(o.inBackups()) == 0
-				}
-				in, err := filepath.Glob(filepath.Join(o.backups, "*", "orgs", "*.db"))
-				o.must(err)
-				return len(in) == 0
-			})
-			if p.ended {
-				t.Fatal("it ended before it was seen")
-			}
+			p := beginsTo(t, at(o), "backup", "create")
+			p.arrives()
 			for _, name := range o.inBackups() {
 				o.must(os.RemoveAll(filepath.Join(o.backups, name)))
 			}
-			p.signal(syscall.SIGCONT)
+			p.goesOn()
 			out, errOut, code := p.ends()
 			if code != 1 || out != "" || !strings.HasPrefix(errOut, "Error") {
 				t.Errorf("ORG-AC31 it ended with %d, %q and %q; want an error of the place", code, out, errOut)
@@ -576,11 +571,8 @@ func TestACopyWhosePlaceGoesAway(t *testing.T) { // ORG-AC31
 func TestACopyWaitsForTheAddressesOfARestore(t *testing.T) { // ORG-AC31
 	s := newStory(t)
 	s.at(later.Add(time.Minute))
-	beside := begins(t, "backup", "create")
-	beside.halts([]string{s.backups}, func() bool { return len(s.inBackups()) == len(s.whole()) })
-	if beside.ended {
-		t.Fatal("it ended before it was seen")
-	}
+	beside := beginsTo(t, point{there: filepath.Join(s.backups, unfinished+"*")}, "backup", "create")
+	beside.arrives()
 	copies, met := s.inBackups(), false
 	var errOut string
 	var code int
@@ -589,7 +581,7 @@ func TestACopyWaitsForTheAddressesOfARestore(t *testing.T) { // ORG-AC31
 			return false
 		}
 		met = true
-		beside.signal(syscall.SIGCONT)
+		beside.goesOn()
 		has := func(name string) bool {
 			for _, one := range s.inBackups() {
 				if _, err := os.Stat(filepath.Join(s.backups, one, name)); err == nil && !slices.Contains(s.whole(), one) {
@@ -605,7 +597,7 @@ func TestACopyWaitsForTheAddressesOfARestore(t *testing.T) { // ORG-AC31
 		}); err != nil {
 			t.Error(err)
 		}
-		beside.endsSoon(time.Second)
+		beside.waitsOrEnds()
 		return false
 	}, func() { _, errOut, code = run("org", "restore", s.box, s.given) })
 	if code != 0 || !met {
@@ -636,7 +628,8 @@ func TestACopyThatIsKilled(t *testing.T) { // ORG-AC31
 	ids := []string{o.box, o.acme, o.pub}
 	unfinished := map[string]bool{}
 	steps := 0
-	p := begins(t, "backup", "create")
+	last := filepath.Join(o.backups, "*", "orgs", ids[2]+".db")
+	p := beginsTo(t, point{there: last}, "backup", "create")
 	p.halts([]string{o.dir, o.backups}, func() bool {
 		steps++
 		open := 0
@@ -656,8 +649,9 @@ func TestACopyThatIsKilled(t *testing.T) { // ORG-AC31
 				unfinished[name] = true
 			}
 		}
-		_, err := os.Stat(filepath.Join(o.backups, slices.Concat(o.inBackups(), []string{""})[0], "orgs", ids[2]+".db"))
-		return err != nil || steps < 5 // it is killed once some of it is there
+		there, err := filepath.Glob(last)
+		o.must(err)
+		return len(there) == 0 // it is killed once some of it is there, and goes no further by itself
 	})
 	p.kill()
 	left := o.inBackups()

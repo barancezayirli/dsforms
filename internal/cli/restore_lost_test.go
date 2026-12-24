@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -186,16 +185,6 @@ func TestARefusedCopyMakesNoDatabaseOfALostOne(t *testing.T) { // ORG-AC31
 	}
 }
 
-// hasTables is whether a database that a halted command makes has its tables, and can be read.
-func (s *story) hasTables(path string) bool {
-	s.t.Helper()
-	db, err := sql.Open("sqlite", sqlfile.Address(path, "mode=ro"))
-	s.must(err)
-	defer db.Close()
-	var n int
-	return db.QueryRow("SELECT count(*) FROM filter_rules").Scan(&n) == nil
-}
-
 // TestALogWithoutItsDatabaseIsNotTouched: SQLite would take what it holds for the new
 // database's, and it can be all that there still is of the lost one.
 func TestALogWithoutItsDatabaseIsNotTouched(t *testing.T) { // ORG-AC31
@@ -229,45 +218,39 @@ func TestALogWithoutItsDatabaseIsNotTouched(t *testing.T) { // ORG-AC31
 // that looks through all files for one, and then a part of it stays in its log. The file alone,
 // at the place of the lost one, would be a database without its rows.
 func TestADatabaseWhoseRowsAreInItsLogGetsNoPlace(t *testing.T) { // ORG-AC31
-	untilEnough(t, func(s *story) string {
-		s.lose()
-		names := s.orgsFolder()
-		p := begins(t, "org", "restore", s.box, s.given)
-		making := ""
-		p.halts([]string{filepath.Dir(s.file(s.box))}, func() bool {
-			for _, name := range s.orgsFolder() {
-				if !slices.Contains(names, name) && strings.HasSuffix(name, ".db") {
-					making = filepath.Join(filepath.Dir(s.file(s.box)), name)
-				}
-			}
-			return making == "" || p.midway(making) || !s.hasTables(making)
-		})
-		if p.ended {
-			return "it was not seen while it made the database"
-		}
-		reads, err := sql.Open("sqlite", sqlfile.Address(making, "mode=ro"))
-		s.must(err)
-		defer reads.Close()
-		tx, err := reads.Begin()
-		s.must(err)
-		defer tx.Rollback()
-		var n int
-		s.must(tx.QueryRow("SELECT count(*) FROM forms").Scan(&n))
-		if n != 0 {
-			return "every row was in it already"
-		}
-		p.signal(syscall.SIGCONT)
-		out, errOut, code := p.ends()
-		if code != 1 || out != "" || !strings.Contains(errOut, "nothing was changed") {
-			t.Errorf("ORG-AC31 what was made has a part in its log, and it ended with %d, %q and %q", code, out, errOut)
-		}
-		if got := s.orgsFolder(); !slices.Equal(got, names) {
-			t.Errorf("ORG-AC31 it leaves %q, want %q", got, names)
-		}
-		s.must(errors.Join(tx.Rollback(), reads.Close()))
-		s.isPutBackLost(names)
-		return ""
-	})
+	s := newStory(t)
+	s.lose()
+	names := s.orgsFolder()
+	// It is noted once its tables are there, and before the first row.
+	building := filepath.Join(filepath.Dir(s.file(s.box)), unfinished+"*.db")
+	p := beginsTo(t, point{there: cutPath(s.dir, s.box), in: building}, "org", "restore", s.box, s.given)
+	p.arrives()
+	making, err := filepath.Glob(building)
+	s.must(err)
+	if len(making) != 1 {
+		t.Fatalf("it makes %q, want one database", making)
+	}
+	reads, err := sql.Open("sqlite", sqlfile.Address(making[0], "mode=ro"))
+	s.must(err)
+	defer reads.Close()
+	tx, err := reads.Begin()
+	s.must(err)
+	defer tx.Rollback()
+	var n int
+	s.must(tx.QueryRow("SELECT count(*) FROM forms").Scan(&n))
+	if n != 0 {
+		t.Fatalf("%d forms are in it already", n)
+	}
+	p.goesOn()
+	out, errOut, code := p.ends()
+	if code != 1 || out != "" || !strings.Contains(errOut, "nothing was changed") {
+		t.Errorf("ORG-AC31 what was made has a part in its log, and it ended with %d, %q and %q", code, out, errOut)
+	}
+	if got := s.orgsFolder(); !slices.Equal(got, names) {
+		t.Errorf("ORG-AC31 it leaves %q, want %q", got, names)
+	}
+	s.must(errors.Join(tx.Rollback(), reads.Close()))
+	s.isPutBackLost(names)
 }
 
 // mains is the files of the main database.
