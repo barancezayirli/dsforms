@@ -54,12 +54,13 @@ func openersIn(f *ast.File) (out []string) {
 func TestNothingOpensTheDataFileBesideSQLite(t *testing.T) {
 	t.Parallel()
 	allowed := map[string]string{
-		"internal/dbconn/open.go create":     "makes the file, and only where there is none",
-		"internal/handler/backup.go Export":  "a finished snapshot, in the temporary folder",
-		"internal/handler/backup.go Import":  "the upload as it arrives, closed before SQLite opens it",
-		"internal/cli/backup.go copyWhole":   "a finished snapshot, and the copy made of it",
-		"internal/dirstate/dirstate.go Of":   "for tests",
-		"internal/dirstate/halfwritten.go -": "for tests",
+		"internal/dbconn/open.go create":       "makes the file, and only where there is none",
+		"internal/handler/backup.go Export":    "a finished snapshot, in the temporary folder",
+		"internal/handler/backup.go Import":    "the upload as it arrives, closed before SQLite opens it",
+		"internal/cli/backup.go copyWhole":     "a finished snapshot, and the copy made of it",
+		"internal/cli/hosted_backup.go onDisk": "a finished copy and its folder, which no connection has open",
+		"internal/dirstate/dirstate.go Of":     "for tests",
+		"internal/dirstate/halfwritten.go -":   "for tests",
 	}
 	shown := astcheck.Detector{
 		Name:  "a function that opens a file by itself",

@@ -181,7 +181,7 @@ main.go        config, store, start — no logic; routes.go builds the handlers
   │            who may, and has orgs open that organization's routes()
   └── handler  HTTP: request → store/domain calls → template
         ├── auth                        sessions, on top of access
-        ├── backup                      imports sqlfile alone
+        ├── backup                      copies and restores a database; on dbconn and sqlfile
         ├── store                       forms, messages, waitlists: their SQL; a data file whole
         │     ├── access                people, sessions, tokens, connected apps: their SQL
         │     └── dbconn                opening a database, its queue of writers
@@ -208,7 +208,7 @@ Nothing else crosses that edge, and `mcpserver` imports no handler.
 Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 
 - `handler` → access, auth, backup, dbconn, flash, letter, mcpserver, oauth, plan, ratelimit, redact, roles, safe, screen, sender, sqlfile, store, underway, urlsafe
-- `cli` → access, backup, config, mcpserver, plan, sender, service, store
+- `cli` → access, backup, config, mcpserver, orgs, plan, sender, service, store, underway
 - `orgs` (opens, keeps and closes the databases of organizations; no page, no HTTP) → store, underway, urlsafe
 - `service` (the main database of the hosted service) → access, dbconn, plan, roles, sender, sqlfile, underway
 - `hosted` (the hosted service's own pages, an organization's limits between its two
@@ -219,7 +219,7 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `screen` → sender · `config` → screen, sender, sqlfile, urlsafe · `broadcaster` → letter, safe, store, underway
 - `mcpserver` → access, plan, redact, roles, screen, store
 - `auth` → access, store · `webhook` → sender, store · `mail` → letter, sender, store · `ratelimit` → underway · `underway` → safe
-- `backup` → sqlfile
+- `backup` → dbconn, sqlfile
 - `letter` → sender
 - `flash`, `oauth`, `plan` (what a plan of the hosted service allows), `redact`, `roles`, `safe`, `sender`, `sqlfile` and `urlsafe` import nothing from `internal/`
 
@@ -285,7 +285,7 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   data needs a method.
 - **What only the hosted service has stands apart** (decision 0006). An install
   runs nothing of `internal/service`, `internal/orgs` or `internal/hosted`; `cli`
-  imports the first for the commands that are there when `HOSTED_DIR` is set, and
+  imports the first two for the commands that are there when `HOSTED_DIR` is set, and
   of the rest only `hosted.go` and `internal/hosted` import them. Its rules are kept by the database (constraints
   and triggers in `service/schema.go`), and the sentence a person reads is made
   from the refusal, not from a look before the write.

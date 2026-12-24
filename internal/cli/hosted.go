@@ -21,6 +21,7 @@ Usage:
   formward                      start the server
   formward plan <cmd> [args]    list, set
   formward org <cmd> [args]     list, plan, extra
+  formward backup <cmd>         create: a copy of the whole service
 `
 
 const (
@@ -41,7 +42,9 @@ func (c command) hosted(dir, name string, args []string) int {
 		return c.organizations(dir, args)
 	case "token":
 		return c.fail("Error: formward token does not work on the hosted service: a token is made on the page \"API tokens\" of an organization.")
-	case "user", "backup":
+	case "backup":
+		return c.hostedBackup(dir, args)
+	case "user":
 		// Their data is not in an install's file here, and opening one would make it.
 		return c.fail("Error: formward %s does not work on the hosted service yet.", name)
 	default:

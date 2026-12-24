@@ -29,8 +29,15 @@ type Store interface {
 //
 // All that can fail for a reason of the upload is done on that file, before the one
 // write into s. A restore that is stopped at any moment leaves s as it was.
-func Restore(s Store, uploadedPath string) error {
-	if err := ready(s, uploadedPath); err != nil {
+func Restore(s Store, uploadedPath string) error { return restore(s, uploadedPath, Validate) }
+
+// RestoreOrganization is Restore for the database of an organization.
+func RestoreOrganization(s Store, stagedPath string) error {
+	return restore(s, stagedPath, ValidateWork)
+}
+
+func restore(s Store, uploadedPath string, valid func(string) error) error {
+	if err := ready(s, uploadedPath, valid); err != nil {
 		return rejected(err)
 	}
 	if err := s.CopyFrom(uploadedPath); err != nil {
@@ -50,8 +57,8 @@ func Restore(s Store, uploadedPath string) error {
 // carries credentials, and operations.md explicitly tells people they can drop in
 // a raw copy of the database file. Either would walk a revoked token or a
 // logged-out session straight back into a live instance.
-func ready(s Store, uploadedPath string) error {
-	if err := Validate(uploadedPath); err != nil {
+func ready(s Store, uploadedPath string, valid func(string) error) error {
+	if err := valid(uploadedPath); err != nil {
 		return err
 	}
 	// The copy goes page by page, so both have pages of the same size.
