@@ -547,7 +547,7 @@ Produces: the emails near and over; what a plan without emails sends and says
 - [x] ORG-AC32
 
 ### T15 · Proof: two organizations never meet
-Status: todo
+Status: done
 Covers: ORG-R6, ORG-AC9, ORG-AC10, ORG-AC12, ORG-AC29, ORG-AC30
 Depends on: T1 to T14
 Touches: tests only
@@ -577,13 +577,13 @@ Produces: nothing
 - ORG-AC30: a round goes through 3,000 organizations while visitors write, on a slow disk too → the files that are open stay under the number of the design, with those that are just being closed; if not, an opening waits once too many are closing (tests of T5, E12)
 
 #### Criteria
-- [ ] ORG-AC9
-- [ ] ORG-AC10
-- [ ] ORG-AC12
-- [ ] ORG-AC30
+- [x] ORG-AC9
+- [x] ORG-AC10
+- [x] ORG-AC12
+- [x] ORG-AC30
 
 ### T16 · Every new page at every width, by keyboard and without a script
-Status: todo
+Status: done
 Covers: ORG-R18, ORG-AC29, ORG-AC33
 Depends on: T15
 Touches: templates, static/app.css, docs, e2e/support/pages.ts
@@ -611,5 +611,5 @@ Produces: nothing
 - ORG-AC29: all tests of phase 1 on a self-hosted build → pass unchanged (design §5)
 
 #### Criteria
-- [ ] ORG-AC29
-- [ ] ORG-AC33
+- [x] ORG-AC29
+- [x] ORG-AC33
