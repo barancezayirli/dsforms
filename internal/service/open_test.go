@@ -333,6 +333,23 @@ func TestTheServerAndACommandCanOpenItForTheFirstTime(t *testing.T) { // ORG-AC2
 	}
 }
 
+// TestACommandBesideTheServerLeavesItsRulesAsTheyAre: every command opens the main database that
+// the server has open. Where all is of this version, that changes nothing of its tables and
+// rules: a request that meets such a change twice in a row is refused by SQLite.
+func TestACommandBesideTheServerLeavesItsRulesAsTheyAre(t *testing.T) { // ORG-AC19, E3
+	t.Parallel()
+	w := newWorld(t)
+	changes := func() (n int) {
+		w.must(w.DB().QueryRow("PRAGMA schema_version").Scan(&n))
+		return n
+	}
+	before := changes()
+	w.must(w.opened().Close())
+	if n := changes() - before; n != 0 {
+		t.Errorf("E3 one more that opens it changes its tables and rules %d times, want never", n)
+	}
+}
+
 // definitions is what the database keeps its rules by, and its indexes, as text.
 func definitions(t testing.TB, db *sql.DB) string {
 	t.Helper()

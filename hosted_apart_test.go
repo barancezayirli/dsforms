@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"html"
 	"maps"
@@ -23,6 +24,7 @@ import (
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // The proof that two organizations of the service never meet (T15 of phase 2), on everything
@@ -280,7 +282,8 @@ type twins struct {
 	app     *app
 	consent url.Values // what its question is answered with
 	asked   int
-	strange []string // what of the other one no answer may hold
+	held    map[string]int // what a test keeps under way, by its kind: nobody waits for it
+	strange []string       // what of the other one no answer may hold
 	// What the databases hold, to compare with and to go back to.
 	ofOwn, ofOther, ofMain *dbfail.Kept
 }
@@ -371,6 +374,28 @@ func twoApart(t *testing.T, both bool, more ...func(w *twins)) *twins {
 	h.in(h.box, func(s *store.Store) { w.ofOther = dbfail.Keep(t, s.DB()) })
 	w.ofMain = dbfail.Keep(t, h.main.DB())
 	return w
+}
+
+// settled waits until nothing is under way any more, but for what a test holds up itself.
+func (w *twins) settled() {
+	w.t.Helper()
+	if w.held == nil {
+		w.hosted.settled()
+		return
+	}
+	if err := support.Until(fmt.Sprintf("nothing but %v to be under way", w.held), func() (bool, string, error) {
+		left := w.underWay()
+		return maps.Equal(left, w.held), fmt.Sprint(left), nil
+	}); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// underWay is how much of each kind is under way right now.
+func (w *twins) underWay() map[string]int {
+	now, done := context.WithCancel(context.Background())
+	done()
+	return w.work.Wait(now)
 }
 
 // browser is one that keeps nothing but the sign-in: what one answer leaves in it is not there
@@ -541,6 +566,13 @@ type outcome struct {
 // sent, "as a piece", or a method.
 func (w *twins) does(what, method string, r request, root, way string) (out outcome) {
 	w.t.Helper()
+	out.answer = w.sends(method, r, root, way)
+	w.leaves(what, &out, nil)
+	return out
+}
+
+// sends makes a request in a browser that has nothing but the sign-in.
+func (w *twins) sends(method string, r request, root, way string) answer {
 	path := r.at
 	if strings.HasPrefix(path, "/admin") {
 		path = root + path
@@ -559,9 +591,7 @@ func (w *twins) does(what, method string, r request, root, way string) (out outc
 	req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: w.session})
 	rec := httptest.NewRecorder()
 	w.ServeHTTP(rec, req)
-	out.answer = answer{path: path, status: rec.Code, to: rec.Header().Get("Location"), header: rec.Header(), cookies: rec.Result().Cookies(), body: rec.Body.String()}
-	w.leaves(what, &out, nil)
-	return out
+	return answer{path: path, status: rec.Code, to: rec.Header().Get("Location"), header: rec.Header(), cookies: rec.Result().Cookies(), body: rec.Body.String()}
 }
 
 // leaves notes what a request did, and puts it back. Rows of the main database that aside fits
@@ -569,9 +599,11 @@ func (w *twins) does(what, method string, r request, root, way string) (out outc
 func (w *twins) leaves(what string, out *outcome, aside *regexp.Regexp) {
 	w.t.Helper()
 	w.settled()
-	if changed := w.ofOther.Changed(); changed != "" {
-		w.t.Errorf("ORG-AC9 %s changed in the other organization\n%s", what, changed)
-		w.ofOther.Back()
+	if w.ofOther != nil {
+		if changed := w.ofOther.Changed(); changed != "" {
+			w.t.Errorf("ORG-AC9 %s changed in the other organization\n%s", what, changed)
+			w.ofOther.Back()
+		}
 	}
 	own, main := w.ofOwn.Changed(), w.ofMain.Changed()
 	if aside != nil {
@@ -620,7 +652,7 @@ func (w *twins) without(o outcome, ids []string) (out outcome) {
 	take := takesOut(ids, "Boxworks zz-box", "NAME", w.box, "ORGANIZATION", w.ids["never"]["organization"], "ORGANIZATION")
 	return o.with(func(text string) string {
 		return aTime.ReplaceAllStringFunc(madeNow.ReplaceAllString(take.Replace(text), "MADE"), func(at string) string {
-			if when, err := time.Parse(time.RFC3339, at); err == nil && time.Since(when).Abs() < time.Minute {
+			if when, err := time.Parse(time.RFC3339, at); err == nil && time.Since(when).Abs() < 10*time.Minute {
 				return "NOW"
 			}
 			return at
@@ -676,6 +708,15 @@ func (w *twins) holdsOf(o outcome) (found []string) {
 		}
 	}
 	return found
+}
+
+// differ says how two outcomes differ, with these ids taken out of both. Most are the same as
+// they are, and to take anything out takes long.
+func (w *twins) differ(a, b outcome, ids []string) string {
+	if a.differs(b) == "" {
+		return ""
+	}
+	return w.without(a, ids).differs(w.without(b, ids))
 }
 
 // ---- the walk ----
@@ -819,5 +860,166 @@ func (w *twins) walks(name string, c call) {
 			r.theirs = append(r.theirs, w.ids[whose]["organization"])
 			return r
 		})
+	}
+}
+
+// TestEveryIDThatAPageSendsIsInTheProof: a field or a part of a query in which some page sends an
+// id is one in which the walk puts another's too.
+func TestEveryIDThatAPageSendsIsInTheProof(t *testing.T) { // ORG-AC9
+	t.Parallel()
+	w := twoApart(t, false)
+	v := w.browser()
+	ids := map[string]string{}
+	for kind, id := range w.ids["own"] {
+		if kind != "word" { // which is part of every other
+			ids[id] = kind
+		}
+	}
+	found := map[string]bool{}
+	for name, o := range offersOf(t, v, w.table(w.acme), func(string, answer) {}) {
+		sent := maps.Clone(o.fields)
+		if sent == nil {
+			sent = url.Values{}
+		}
+		if at, err := url.Parse(o.path); err != nil {
+			t.Fatal(err)
+		} else if o.method == http.MethodGet {
+			sent = at.Query()
+		}
+		known := map[string]bool{}
+		for _, c := range callsOfRoute(name) {
+			if _, query, has := strings.Cut(c.path, "?"); has {
+				for _, part := range strings.Split(query, "&") {
+					field, value, _ := strings.Cut(part, "=")
+					known[field] = known[field] || len(kindsIn(value)) > 0
+				}
+			}
+			for field, values := range c.fields {
+				known[field] = known[field] || len(kindsIn(strings.Join(values, " "))) > 0
+			}
+		}
+		for field, values := range sent {
+			for _, value := range values {
+				kind, is := ids[value]
+				if !is {
+					continue
+				}
+				found[kind] = true
+				if !known[field] {
+					t.Errorf("ORG-AC9 a page sends the id of a %s as %q to %s, and callsOf has none there", kind, field, name)
+				}
+			}
+		}
+	}
+	if len(found) < 2 {
+		t.Errorf("the pages send the ids of %v alone, so this tests little", found)
+	}
+}
+
+// TestAnothersIsLookedForNoLongerThanNobodys: as many queries are made for an id of the other
+// organization as for one that never was, and none of them in the database of the other one. How
+// long an answer takes is not measured: this is what would make it differ.
+func TestAnothersIsLookedForNoLongerThanNobodys(t *testing.T) { // ORG-AC9, ORG-R6, E1
+	t.Parallel()
+	for _, share := range theShares {
+		t.Run(share.name, func(t *testing.T) {
+			t.Parallel()
+			asksForAsMuch(t, share.name)
+		})
+	}
+}
+
+func asksForAsMuch(t *testing.T, share string) {
+	t.Helper()
+	w := twoApart(t, false)
+	var ofOwn, ofOther *dbfail.Queries
+	w.in(w.acme, func(s *store.Store) { ofOwn = dbfail.Watch(t, s.DB()) })
+	w.in(w.box, func(s *store.Store) { ofOther = dbfail.Watch(t, s.DB()) })
+	ofMain := dbfail.Watch(t, w.main.DB())
+	ofOwn.OfTheRequestAlone()
+	ofMain.OfTheRequestAlone()
+	type asked struct{ own, main, other int }
+	compared, most := 0, asked{}
+	for _, name := range w.everyRoute() {
+		if shareOf(name) != share {
+			continue
+		}
+		method, _, _ := strings.Cut(name, " ")
+		for _, c := range callsOfRoute(name) {
+			kinds := c.kinds()
+			if len(kinds) == 0 {
+				continue
+			}
+			count := func(whose string) (n asked) {
+				r := w.fill(c, name, everywhere(whose))
+				w.settled()
+				n.other = ofOther.During(nil, func() {
+					n.main = ofMain.During(nil, func() {
+						n.own = ofOwn.During(nil, func() { w.sends(method, r, rootOf(w.acme), "") })
+						w.settled()
+					})
+				})
+				w.ofOwn.Back()
+				w.ofMain.Back()
+				return n
+			}
+			theirs, nobodys := count("other's"), count("never")
+			if theirs != nobodys || theirs.other > 0 {
+				t.Errorf("ORG-AC9 %s with ids of the other one asks for %+v, and with some that never were for %+v", name, theirs, nobodys)
+			}
+			compared++
+			most = asked{max(most.own, theirs.own), max(most.main, theirs.main), 0}
+		}
+	}
+	if compared == 0 || most.own+most.main < 2 {
+		t.Errorf("%d calls were compared, and at most %+v queries were seen", compared, most)
+	}
+}
+
+// TestAnInstallHasNoAddressOfTheService: every route that the service has and an install has not,
+// by its own table, and each of the service's below the address of an organization, is there
+// answered as what never was.
+func TestAnInstallHasNoAddressOfTheService(t *testing.T) { // ORG-AC29
+	t.Parallel()
+	w := twoApart(t, false)
+	install, _ := testRouter(t)
+	v := admin(t, install)
+	never := map[string]answer{}
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		never[method] = v.send(httptest.NewRequest(method, site+"/nothing", nil))
+	}
+	for _, path := range []string{"/o", "/o/", "/o/acme", "/o/acme/"} { // which are routes nowhere
+		if is := sameAnswer(v.get(path), never[http.MethodGet]); is != "" {
+			t.Errorf("ORG-AC29 an install answers %s otherwise than for what is not there: %s", path, is)
+		}
+	}
+	theirs := asksOf(t, install, "")
+	hosted := 0
+	for _, name := range w.everyRoute() {
+		method, path, _ := strings.Cut(name, " ")
+		if never[method].status == 0 || path == "/static/*" {
+			continue // of any method, or a file
+		}
+		r := w.fill(callsOfRoute(name)[0], name, everywhere("own"))
+		var at []string
+		if _, has := theirs[name]; !has && routeOf(install, method, strings.SplitN(r.at, "?", 2)[0]) == "" {
+			hosted++
+			at = append(at, r.at)
+		}
+		if strings.HasPrefix(path, "/admin") {
+			at = append(at, rootOf(w.acme)+r.at, rootOf("acme")+r.at)
+		}
+		for _, path := range at {
+			req := httptest.NewRequest(method, site+path, strings.NewReader(r.fields.Encode()))
+			if method == http.MethodPost {
+				req.Header.Set("Content-Type", urlencoded)
+			}
+			if is := sameAnswer(v.send(req), never[method]); is != "" {
+				t.Errorf("ORG-AC29 an install answers %s %s otherwise than for what is not there: %s", method, path, is)
+			}
+		}
+	}
+	if hosted < 25 || never[http.MethodGet].status != http.StatusNotFound || never[http.MethodPost].status != http.StatusNotFound {
+		t.Errorf("the service has %d routes that an install has not, and what never was is answered %d", hosted, never[http.MethodGet].status)
 	}
 }

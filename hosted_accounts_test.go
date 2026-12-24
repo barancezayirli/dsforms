@@ -161,16 +161,6 @@ func TestAnInstallHasNothingOfTheService(t *testing.T) { // ORG-AC29
 	t.Parallel()
 	r, _ := testRouter(t)
 	v := admin(t, r)
-	nothing := must(t, v.get("/nothing"), http.StatusNotFound)
-	for _, path := range []string{"/o", "/o/", "/o/acme", "/o/acme/admin", "/o/acme/admin/login", "/signup", "/sign-up", "/forgot", "/reset", "/reset/abc", "/verify", "/verify/abc", "/address", "/address/abc",
-		"/admin/signup", "/admin/forgot", "/admin/account/email", "/admin/organizations", "/admin/organization", "/admin/members", "/admin/plan", "/invite", "/invite/abc"} {
-		if is := sameAnswer(v.get(path), nothing); is != "" {
-			t.Errorf("ORG-AC29 an install answers %s otherwise than for what is not there: %s", path, is)
-		}
-		if a := v.post(path, url.Values{"email": {"new@people.example"}, "password": {theirPassphrase}, "terms": {"on"}}); a.status != http.StatusNotFound || len(a.cookies) > 0 {
-			t.Errorf("ORG-AC29 an install answers %d to what is sent to %s, with the cookies %v", a.status, path, a.cookies)
-		}
-	}
 	login := must(t, newVisitor(t, r).get("/admin/login"), http.StatusOK)
 	login.saysAll(t, "ORG-AC29", "Username", "self-hosted")
 	login.saysNone(t, "ORG-AC29", "Forgot your password?", "Create an account", "Email")

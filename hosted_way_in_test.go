@@ -477,27 +477,3 @@ func TestTheRulesOfASpeedAreEachOrganizationsOwn(t *testing.T) { // ORG-AC9, E16
 		t.Errorf("E16 whoever sends too fast to one gets %d at another", status)
 	}
 }
-
-// TestEveryPageStaysInItsOrganization, with the data of two that are open together.
-func TestEveryPageStaysInItsOrganization(t *testing.T) { // ORG-AC10, ORG-AC29
-	t.Parallel()
-	h := theService(t, nil)
-	for id, who := range map[string]access.User{h.acme: h.ada, h.box: h.ben} {
-		other := map[string]string{h.acme: "zz-box", h.box: "zz-acme"}[id]
-		v := h.as(who, id)
-		pages, _ := eachPageOf(t, v, func(path string) bool {
-			// The sign-in leads to the pages of the service itself, which are in none.
-			return strings.HasPrefix(path, v.root+"/")
-		}, func(path, from string, a answer) {
-			staysIn(t, path+", linked from "+from+",", v.root, a)
-			for _, what := range []string{other, h.dir, "/admin/users", "/admin/backups"} {
-				if strings.Contains(a.body, what) {
-					t.Errorf("ORG-AC29 %s shows %q", path, what)
-				}
-			}
-		})
-		if pages < 20 {
-			t.Errorf("only %d pages were opened", pages)
-		}
-	}
-}

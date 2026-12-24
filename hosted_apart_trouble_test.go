@@ -1,0 +1,233 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/orgs"
+	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
+)
+
+// While something is wrong with the database of one organization, the other is as ever, and a
+// stranger learns nothing of it.
+
+// troubles are what can be wrong with Boxworks. Each begins it, and gives what ends it. waits
+// says that whoever asks for Boxworks waits until then, instead of being told, and writes that it
+// writes to the main database all the time, so that nothing can be put back there.
+var troubles = map[string]struct {
+	waits, writes bool
+	third         int // which of the routes that change something are asked for with it: together all
+	begin         func(t *testing.T, w *twins) (end func())
+}{
+	"it is missing":     {false, false, 0, func(t *testing.T, w *twins) func() { return spoiled(t, w, "it is missing") }},
+	"it is no database": {false, false, 1, func(t *testing.T, w *twins) func() { return spoiled(t, w, "it is no database") }},
+	"it is being closed": {true, false, 2, func(t *testing.T, w *twins) func() {
+		began, letGo := make(chan struct{}), make(chan struct{})
+		if err := w.orgs.Use(context.Background(), w.box, func(o *orgs.Org) error {
+			o.Work.AtStop("email", func() { close(began); <-letGo })
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		closed := make(chan struct{})
+		go func() { defer close(closed); closesBoxworks(w) }()
+		select {
+		case <-began:
+		case <-time.After(support.Hangs):
+			t.Fatal("nobody began to close it")
+		}
+		w.held = map[string]int{"email": 1} // work without a name is not told of
+		return func() { w.held = nil; close(letGo); <-closed }
+	}},
+	"it is being put back": {false, true, 0, func(t *testing.T, w *twins) func() {
+		p, backups := w.hosted.beside()
+		w.in(w.box, func(s *store.Store) { // a copy with the tables of dbfail.Keep is of no version
+			for _, table := range strings.Fields(value(t, s.DB(), "SELECT group_concat(name, ' ') FROM sqlite_master WHERE name LIKE 'zz!_kept!_%' ESCAPE '!'")) {
+				if _, err := s.DB().Exec("DROP TABLE " + table); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+		given := w.copies(p, backups)
+		ended, done := make(chan struct{}), make(chan error, 1)
+		go func() { // again and again: one alone may be over before anybody asks
+			for {
+				said, err := p.run(nil, "org", "restore", w.box, given).CombinedOutput()
+				if err != nil {
+					done <- fmt.Errorf("%w\n%s", err, said)
+					return
+				}
+				select {
+				case <-ended:
+					done <- nil
+					return
+				default:
+				}
+			}
+		}()
+		return func() {
+			close(ended)
+			if err := <-done; err != nil {
+				t.Errorf("the restore: %v", err)
+			}
+		}
+	}},
+}
+
+// closesBoxworks has it closed, as one that nobody used for long, and leaves Acme open.
+func closesBoxworks(w *twins) {
+	w.later(11 * time.Minute)
+	w.in(w.acme, func(*store.Store) {})
+	w.orgs.CloseIdle()
+}
+
+// spoiled does to the file of Boxworks what spoils says, and gives what puts it back.
+func spoiled(t *testing.T, w *twins, how string) (mended func()) {
+	t.Helper()
+	w.settled()
+	closesBoxworks(w)
+	path := w.file(w.box)
+	whole, err := os.ReadFile(path)
+	if err == nil {
+		err = spoils[how](path)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		for _, beside := range []string{"", "-wal", "-shm"} {
+			if err := os.RemoveAll(path + beside); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(path, whole, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// ofAVisitor is how often one computer has sent something, which goes up here from time to time.
+var ofAVisitor = regexp.MustCompile(`<span class="muted nowrap">\d+</span>`)
+
+// TestOneNoticesNothingOfTheTroubleOfAnother: every page, form, visitor and agent of the first
+// is answered to the byte as before, whatever is wrong with the other one.
+func TestOneNoticesNothingOfTheTroubleOfAnother(t *testing.T) { // ORG-AC9, ORG-AC19, E1, E3
+	t.Parallel()
+	for what, trouble := range troubles {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			w := twoApart(t, false)
+			var names []string
+			changing := 0
+			for _, name := range w.everyRoute() {
+				_, path, _ := strings.Cut(name, " ")
+				if !strings.HasPrefix(path, "/admin") || path == "/admin/login" || path == "/admin/logout" {
+					continue
+				}
+				if !strings.HasPrefix(name, "GET ") {
+					// The email of an invite fails here, which a later page says.
+					if changing++; trouble.writes || changing%3 != trouble.third || strings.HasPrefix(path, "/admin/members/invite") {
+						continue
+					}
+				}
+				names = append(names, name)
+			}
+			// each asks for every route once, below the address of an organization, or for a third of
+			// them.
+			each := func(root string, third int, do func(name string, a answer)) {
+				for n, name := range names {
+					if third >= 0 && n%3 != third {
+						continue
+					}
+					method, _, _ := strings.Cut(name, " ")
+					do(name, w.sends(method, w.fill(callsOfRoute(name)[0], name, everywhere("own")), root, ""))
+				}
+			}
+			begun := false
+			back := func() {
+				w.settled()
+				w.ofOwn.Back()
+				if !begun || !trouble.writes {
+					w.ofMain.Back()
+				}
+			}
+			ada := func() map[string]outcome {
+				all := map[string]outcome{}
+				each(rootOf(w.acme), -1, func(name string, a answer) {
+					a.body = ofAVisitor.ReplaceAllString(a.body, "")
+					all[name] = outcome{answer: withOpenCookies(a)}
+					back()
+				})
+				for tool, calls := range callsOfTools {
+					if trouble.writes && !strings.HasPrefix(tool, "list_") && !strings.HasPrefix(tool, "get_") {
+						continue
+					}
+					all[tool] = outcome{answer: w.usesATool(w.token, tool, w.fill(calls[0], tool, everywhere("own")).args)}
+					back()
+				}
+				for path, fields := range map[string]string{"/f/zz-acme-f": "message=zz-a+question", "/w/zz-acme-w": "email=zz-new@example.org"} {
+					for _, accept := range []string{chrome, asJSON} {
+						all[path+accept] = outcome{answer: withOpenCookies(writes(t, w, 1, path, accept, fields))}
+						back()
+					}
+				}
+				return all
+			}
+			stranger := func(root string) map[string]outcome {
+				all := map[string]outcome{}
+				each(root, trouble.third, func(name string, a answer) {
+					all[name] = outcome{answer: a}
+				})
+				return all
+			}
+			w.ofOther = nil                                             // it can't be read all the time
+			writes(t, w, 1, "/f/zz-acme-f", chrome, "message=zz-first") // so that Home knows the visitor
+			back()
+			before := ada()
+			end := trouble.begin(t, w)
+			begun = true
+			for name, is := range ada() {
+				if differs := w.differ(is, before[name], nil); differs != "" {
+					t.Errorf("ORG-AC19 for the first %s is otherwise than before: %s", name, differs)
+				}
+			}
+			nobodys := stranger(rootOf(neverWas))
+			for name, is := range stranger(rootOf(w.box)) {
+				if differs := w.differ(is, nobodys[name], []string{w.box, neverWas}); differs != "" || is.status != http.StatusNotFound {
+					t.Errorf("ORG-AC9 a stranger is told %d for %s, and otherwise than where nothing ever was: %s", is.status, name, differs)
+				}
+			}
+
+			// Whoever is in it is told, or waits for the end of it.
+			ben := w.as(w.ben, w.box)
+			answers := make(chan answer, 1)
+			if trouble.waits {
+				go func() { answers <- ben.get(ben.root + "/admin/forms/zz-box-f") }()
+				select {
+				case a := <-answers:
+					t.Errorf("E3 whoever is in it is answered %d %.200q before it is closed, so nothing was wrong with it", a.status, a.words)
+				default:
+				}
+			} else if !trouble.writes { // put back, it can be read all the time
+				for _, path := range []string{"/admin", "/admin/forms/zz-box-f", "/admin/quarantine", "/admin/rules", "/admin/waitlists/zz-box-w"} {
+					broke(t, path+" of whoever is in it", ben.get(ben.root+path))
+				}
+			}
+			end()
+			if trouble.waits {
+				must(t, <-answers, http.StatusOK)
+			}
+			must(t, ben.get(ben.root+"/admin/forms/zz-box-f"), http.StatusOK)
+			if len(names) < 20 {
+				t.Errorf("only %d routes were asked for", len(names))
+			}
+		})
+	}
+}

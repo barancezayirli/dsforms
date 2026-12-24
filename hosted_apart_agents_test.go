@@ -73,6 +73,12 @@ func TestEveryToolIsCalledInTheProof(t *testing.T) { // ORG-AC9
 // asksATool has an agent use a tool, and gives all that it is told.
 func (w *twins) asksATool(token, tool, args string) (out outcome) {
 	w.t.Helper()
+	out.answer = w.usesATool(token, tool, args)
+	w.leaves(tool, &out, itsLastUse)
+	return out
+}
+
+func (w *twins) usesATool(token, tool, args string) answer {
 	n := w.hosted.asked.Add(1) // each comes from a computer of its own, or it asks too often
 	req := mcpRequest(fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":%q,"arguments":%s}}`, tool, args), token)
 	req.Header.Set("MCP-Protocol-Version", "2025-06-18")
@@ -85,9 +91,7 @@ func (w *twins) asksATool(token, tool, args string) (out outcome) {
 		slices.Sort(all)
 		return fmt.Sprint(all)
 	})
-	out.answer = answer{path: tool, status: rec.Code, header: rec.Header(), body: body}
-	w.leaves(tool, &out, itsLastUse)
-	return out
+	return answer{path: tool, status: rec.Code, header: rec.Header(), body: body}
 }
 
 var notTaken = regexp.MustCompile(`\[(\\+"[a-z_]+\\+" ?)+\]`)
