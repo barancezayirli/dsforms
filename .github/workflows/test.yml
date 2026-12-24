@@ -155,3 +155,15 @@ jobs:
 
       - name: browser tests
         run: make e2e
+
+      # What the page of each failed test showed, which the log does not say. The
+      # people in it are made up, and the program is started with none of the
+      # runner's own settings. Only these files: watch.spec.ts leaves a report of a
+      # run in the same folder, which names whoever made the commit.
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: failed-browser-tests
+          path: e2e/test-results/*/error-context.md
+          if-no-files-found: ignore
+          retention-days: 3
