@@ -101,7 +101,7 @@ type Telling struct {
 	Webhook  WebhookSender
 	Notes    Notes
 	Count    *Count
-	Now      func() time.Time // nil is time.Now
+	now      func() time.Time // the clock that claims go by: NewTelling takes it
 
 	// Hosted says that a night sends again what failed: an attempt is counted, a way
 	// that nobody can be told by is not told later, and of a panic the log has the type
@@ -111,6 +111,13 @@ type Telling struct {
 
 	// Trouble is told what the data could not do. Nil writes it to the log.
 	Trouble func(error)
+}
+
+// NewTelling is t, with the clock that its claims go by. It is the one way to make a
+// Telling that can send, so that none goes by another clock than the night that sends again.
+func NewTelling(now func() time.Time, t Telling) Telling {
+	t.now = now
+	return t
 }
 
 // way is one of the ways in which a message is told of.
@@ -162,11 +169,7 @@ func (t Telling) Owed(form store.Form, sub store.Submission) (out []Outbound) {
 }
 
 func (t Telling) claim(w way, id string) (sub store.Submission, mine bool) {
-	now := time.Now
-	if t.Now != nil {
-		now = t.Now
-	}
-	sub, mine, err := t.Notes.ClaimMessage(id, w.of, now(), t.Tries)
+	sub, mine, err := t.Notes.ClaimMessage(id, w.of, t.now(), t.Tries)
 	if err != nil {
 		t.trouble(fmt.Errorf("claim the %s of submission %s: %w", w.called, id, err))
 	}

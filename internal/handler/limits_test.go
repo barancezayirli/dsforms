@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/url"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -12,6 +13,7 @@ import (
 type unread struct{}
 
 func (unread) Allowance() store.Allowance                 { return store.Allowance{} }
+func (unread) Now() time.Time                             { return time.Now() }
 func (unread) Counted()                                   {}
 func (unread) HeldDays(int) (int, bool)                   { return 0, false }
 func (unread) Make(bool, string, func() error) error      { return errors.New("the plan can't be read") }

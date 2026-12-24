@@ -97,8 +97,8 @@ func (h *QuarantineHandler) release(ids []string, forms map[string]store.Form) (
 		return out, nil, err
 	}
 	h.Limits.Counted()
-	telling := Telling{Work: h.Work, Log: "quarantine: restore", Notifier: h.Notifier, Webhook: h.Webhook,
-		Notes: h.Store, Hosted: h.Hosted, Tries: store.SendTries}
+	telling := NewTelling(h.Limits.Now, Telling{Work: h.Work, Log: "quarantine: restore", Notifier: h.Notifier,
+		Webhook: h.Webhook, Notes: h.Store, Hosted: h.Hosted, Tries: store.SendTries})
 	for _, sub := range out.In {
 		form, ok := forms[sub.FormID]
 		if !ok {
