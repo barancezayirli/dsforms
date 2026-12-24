@@ -51,27 +51,25 @@ const (
 // Of those of every place together, all are kept at once: room is made from the place that has
 // the most, and a place with room of its own is never refused.
 func RegisterFrom(s *Accounts, place, name string, redirectURIs, grantTypes []string, most, all int) (OAuthClient, error) {
-	tx, err := s.conn().Begin()
+	var c OAuthClient
+	err := dbconn.Write(s.conn(), "register an app", func(tx *sql.Tx) (err error) {
+		if err := roomInPlace(tx, place, most); err != nil {
+			return fmt.Errorf("register an app: %w", err)
+		}
+		if err := roomInAll(tx, all); err != nil {
+			return fmt.Errorf("register an app: %w", err)
+		}
+		c, err = insertOAuthClient(tx, name, redirectURIs, grantTypes)
+		if err != nil {
+			return fmt.Errorf("register an app: %w", err)
+		}
+		if _, err := tx.Exec("UPDATE oauth_clients SET place = ? WHERE id = ?", place, c.ID); err != nil {
+			return fmt.Errorf("register an app: %w", err)
+		}
+		return nil
+	})
 	if err != nil {
-		return OAuthClient{}, fmt.Errorf("register an app: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // no-op once Commit succeeds
-
-	if err := roomInPlace(tx, place, most); err != nil {
-		return OAuthClient{}, fmt.Errorf("register an app: %w", err)
-	}
-	if err := roomInAll(tx, all); err != nil {
-		return OAuthClient{}, fmt.Errorf("register an app: %w", err)
-	}
-	c, err := insertOAuthClient(tx, name, redirectURIs, grantTypes)
-	if err != nil {
-		return OAuthClient{}, fmt.Errorf("register an app: %w", err)
-	}
-	if _, err := tx.Exec("UPDATE oauth_clients SET place = ? WHERE id = ?", place, c.ID); err != nil {
-		return OAuthClient{}, fmt.Errorf("register an app: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return OAuthClient{}, fmt.Errorf("register an app: %w", err)
+		return OAuthClient{}, err
 	}
 	return c, nil
 }
@@ -86,16 +84,12 @@ func roomInPlace(tx *sql.Tx, place string, most int) error {
 	if over <= 0 {
 		return nil
 	}
-	res, err := tx.Exec("DELETE FROM oauth_clients WHERE id IN (SELECT id FROM oauth_clients WHERE place = ? AND "+
-		waitsToBeLetIn+" AND "+notLookedAt+" ORDER BY created_at, id LIMIT ?)", place, over)
+	gone, err := dbconn.Changed(tx.Exec("DELETE FROM oauth_clients WHERE id IN (SELECT id FROM oauth_clients WHERE place = ? AND "+
+		waitsToBeLetIn+" AND "+notLookedAt+" ORDER BY created_at, id LIMIT ?)", place, over))
 	if err != nil {
 		return fmt.Errorf("make room: %w", err)
 	}
-	gone, err := res.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("make room: %w", err)
-	}
-	if gone < int64(over) {
+	if gone < over {
 		return ErrPlaceFull
 	}
 	return nil
@@ -125,26 +119,19 @@ func roomInAll(tx *sql.Tx, all int) error {
 // then, so that the app stays as long: an hour from its registering at most, and only while it
 // is one of the last that they opened.
 func LookedAt(s *Accounts, clientID, userID string, until time.Time) error {
-	tx, err := s.conn().Begin()
-	if err != nil {
-		return fmt.Errorf("note that an app is looked at: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // no-op once Commit succeeds
-
-	// Replacing gives the row a new rowid, so that the rows are in the order of opening.
-	if _, err := tx.Exec("INSERT OR REPLACE INTO oauth_looks (client_id, user_id, until) "+
-		"SELECT id, ?, min(?, datetime(created_at, ?)) FROM oauth_clients WHERE id = ?",
-		userID, dbconn.Timestamp(until), fmt.Sprintf("+%d seconds", int(UnusedClientTTL.Seconds())), clientID); err != nil {
-		return fmt.Errorf("note that an app is looked at: %w", err)
-	}
-	if _, err := tx.Exec("DELETE FROM oauth_looks WHERE user_id = ? AND rowid NOT IN "+
-		"(SELECT rowid FROM oauth_looks WHERE user_id = ? ORDER BY rowid DESC LIMIT ?)", userID, userID, looksHeld); err != nil {
-		return fmt.Errorf("note that an app is looked at: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("note that an app is looked at: %w", err)
-	}
-	return nil
+	return dbconn.Write(s.conn(), "note that an app is looked at", func(tx *sql.Tx) error {
+		// Replacing gives the row a new rowid, so that the rows are in the order of opening.
+		if _, err := tx.Exec("INSERT OR REPLACE INTO oauth_looks (client_id, user_id, until) "+
+			"SELECT id, ?, min(?, datetime(created_at, ?)) FROM oauth_clients WHERE id = ?",
+			userID, dbconn.Timestamp(until), fmt.Sprintf("+%d seconds", int(UnusedClientTTL.Seconds())), clientID); err != nil {
+			return fmt.Errorf("note that an app is looked at: %w", err)
+		}
+		if _, err := tx.Exec("DELETE FROM oauth_looks WHERE user_id = ? AND rowid NOT IN "+
+			"(SELECT rowid FROM oauth_looks WHERE user_id = ? ORDER BY rowid DESC LIMIT ?)", userID, userID, looksHeld); err != nil {
+			return fmt.Errorf("note that an app is looked at: %w", err)
+		}
+		return nil
+	})
 }
 
 // LetGo says that a person looks at the question of an app no more.
