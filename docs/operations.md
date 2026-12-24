@@ -220,7 +220,8 @@ place, and does what is left.
 
 If an organization's database file is damaged and the command can't copy what is
 there, stop the service, move that file and what is beside it (`-wal`, `-shm`) to
-another folder, and run the restore again.
+another folder, and run the restore again. The counts of the months in the new
+file begin at nothing.
 
 ## What happens if a restore fails
 
