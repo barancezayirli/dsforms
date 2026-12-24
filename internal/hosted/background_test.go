@@ -243,6 +243,7 @@ func newFolder(t testing.TB, n int) *folder {
 		f.must(main.AddAddress(one.ID, service.AForm, form.ID))
 		f.must(main.AddAddress(one.ID, service.AWaitlist, list.ID))
 		f.must(errors.Join(own.CreateForm(form), own.CreateWaitlist(list), own.Close()))
+		f.must(hadBefore(main, one.ID, form.EmailTo))
 	}
 	// That they were put on a plan is no news.
 	looks, err := main.ToLookAt()
@@ -252,6 +253,19 @@ func newFolder(t testing.TB, n int) *folder {
 	}
 	f.must(main.Close())
 	return f
+}
+
+// hadBefore makes these addresses ones that an owner of an organization had before: its forms
+// write to them without a yes there (T17 of phase 2), and nothing else of the organization is
+// different for it.
+func hadBefore(main *service.Main, organization string, addresses ...string) error {
+	for _, address := range addresses {
+		if _, err := main.DB().Exec("INSERT OR IGNORE INTO former_emails (organization_id, user_id, email) "+
+			"SELECT organization_id, user_id, ? FROM members WHERE organization_id = ? AND role = 'owner' LIMIT 1", address, organization); err != nil {
+			return fmt.Errorf("an owner had %s before: %w", address, err)
+		}
+	}
+	return nil
 }
 
 // copied is the same folder again, for another life, with nothing outside.
