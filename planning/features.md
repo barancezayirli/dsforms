@@ -63,6 +63,7 @@ Every feature is in the self-hosted version, with no limits, unless it says **ho
 ### Phase 3: payments (hosted only)
 - **F34** Paying: upgrade, downgrade and cancel, see invoices, and fix a failed payment. (FW-2) · screens: choose a plan, billing and invoices, payment failed
 - **F35** Your data: export everything an organization has, delete the organization, and delete your own account. (FW-2) · screens: export, delete an organization, delete your account
+- **F62** Extras: add something to any plan for its own monthly price; emails about new messages and to waitlists are the first. (owner, 2026-12-24) · screens: extras on the plan page, a form without email
 
 ### Phase 4: after-submit actions
 - **F36** Actions: choose what happens after a submit, per form, one step after another, the page visitors land on included, only for messages that pass the spam checks. (FW-10) · screens: a form's actions, add and edit an action
