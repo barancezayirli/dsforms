@@ -10,5 +10,5 @@ type Latest[V any] struct{ each waiting[string, struct{}, V] }
 func (l *Latest[V]) Later(work *Work, kind, key string, value V, write func(take func() V)) {
 	l.each.later(work, kind, key, struct{}{}, value, func(take func() map[struct{}]V) {
 		write(func() V { return take()[struct{}{}] })
-	})
+	}, false)
 }

@@ -19,8 +19,7 @@ type Gathered[K comparable, V any] struct{ all waiting[struct{}, K, V] }
 // write takes out of what take gave each value that it has written, or that can never be
 // written. What it leaves there is kept, unless a newer value of that key has come meanwhile.
 func (g *Gathered[K, V]) Later(work *Work, kind string, key K, value V, write func(take func() map[K]V)) {
-	g.all.keeps = true
-	g.all.later(work, kind, struct{}{}, key, value, write)
+	g.all.later(work, kind, struct{}{}, key, value, write, true)
 }
 
 // waiting is what Gathered and Latest are made of: at most one write of each group waits,
@@ -30,7 +29,6 @@ type waiting[G, K comparable, V any] struct {
 	next map[G]map[K]V // of each write that has not taken its values
 
 	// The rest is for Gathered alone, which has one group.
-	keeps   bool
 	kept    map[K]V             // what could not be written
 	flights map[*flight[K]]bool // the writes that have taken their values
 	atStop  bool                // a stop has kept tried once more
@@ -39,7 +37,8 @@ type waiting[G, K comparable, V any] struct {
 // flight is one write: newer are the keys that got a value after it took its own.
 type flight[K comparable] struct{ newer map[K]bool }
 
-func (w *waiting[G, K, V]) later(work *Work, kind string, group G, key K, value V, write func(take func() map[K]V)) {
+// keeps says that what a write leaves is kept.
+func (w *waiting[G, K, V]) later(work *Work, kind string, group G, key K, value V, write func(take func() map[K]V), keeps bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	delete(w.kept, key)
@@ -59,13 +58,13 @@ func (w *waiting[G, K, V]) later(work *Work, kind string, group G, key K, value 
 			all := w.next[group]
 			delete(w.next, group)
 			return all
-		}, false)
+		}, keeps, false)
 	})
 }
 
 // run is one write of what pick gives, which is called with mu held. last says that it is
 // the one try of a stop: what it can't write is not kept.
-func (w *waiting[G, K, V]) run(work *Work, kind string, write func(take func() map[K]V), pick func() map[K]V, last bool) {
+func (w *waiting[G, K, V]) run(work *Work, kind string, write func(take func() map[K]V), pick func() map[K]V, keeps, last bool) {
 	var all map[K]V
 	var mine *flight[K]
 	take := func() map[K]V {
@@ -76,7 +75,7 @@ func (w *waiting[G, K, V]) run(work *Work, kind string, write func(take func() m
 		}
 		all = pick()
 		mine = &flight[K]{map[K]bool{}}
-		if !w.keeps {
+		if !keeps {
 			return all
 		}
 		// A key that was given again has left kept.
@@ -102,7 +101,7 @@ func (w *waiting[G, K, V]) run(work *Work, kind string, write func(take func() m
 	defer func() { take(); over() }()
 	write(take)
 	take()
-	if !w.keeps || len(all) == 0 {
+	if !keeps || len(all) == 0 {
 		return
 	}
 	all = maps.Clone(all) // the map that take gave stays the write's own
@@ -127,7 +126,7 @@ func (w *waiting[G, K, V]) run(work *Work, kind string, write func(take func() m
 	case again: // not under mu: a stop that has begun does it at once
 		work.AtStop(kind, func() { w.flush(work, kind, write) })
 	case stops && !last && len(all) > 0:
-		w.run(work, kind, write, func() map[K]V { return all }, true)
+		w.run(work, kind, write, func() map[K]V { return all }, true, true)
 	}
 }
 
@@ -137,6 +136,6 @@ func (w *waiting[G, K, V]) flush(work *Work, kind string, write func(take func()
 	none := len(w.kept) == 0
 	w.mu.Unlock()
 	if !none {
-		w.run(work, kind, write, func() map[K]V { return nil }, true)
+		w.run(work, kind, write, func() map[K]V { return nil }, true, true)
 	}
 }
