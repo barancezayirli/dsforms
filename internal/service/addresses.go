@@ -69,6 +69,24 @@ func (m *Main) AddressGone(organization, id string) error {
 	return nil
 }
 
+// AddressLost is AddressGone for one that was found to lead nowhere. stillLost looks once
+// more with the turn to write taken: an organization may have been put back since the
+// first look, and the form that is there again keeps its address.
+func (m *Main) AddressLost(organization, id string, stillLost func() (bool, error)) error {
+	err := m.write(func(tx *sql.Tx) error {
+		lost, err := stillLost()
+		if err != nil || !lost {
+			return err
+		}
+		res, err := tx.Exec("UPDATE addresses SET gone = 1 WHERE id = ? AND organization_id = ?", id, organization)
+		return changed(res, err, ErrNotFound)
+	})
+	if err != nil {
+		return fmt.Errorf("address lost: %w", err)
+	}
+	return nil
+}
+
 // OrganizationAt is whose a form or a waitlist is or was.
 func (m *Main) OrganizationAt(id string) (organization string, err error) {
 	if err := m.db.QueryRow("SELECT organization_id FROM addresses WHERE id = ?", id).Scan(&organization); err != nil {

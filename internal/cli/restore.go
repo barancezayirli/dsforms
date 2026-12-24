@@ -229,7 +229,7 @@ func (r *restoring) replace(s *store.Store, staged string) error {
 	if err != nil {
 		return err
 	}
-	before, err := s.Mark()
+	before, err := store.Restoring{Store: s}.Mark()
 	if err != nil {
 		return err
 	}
@@ -303,7 +303,7 @@ type write struct {
 // put is all that changes something: the organization's database in one write, and then
 // its addresses in the main database.
 func (w *write) put(staged string) (err error) {
-	w.holds, err = w.store.Replace(staged, w.meanwhile)
+	w.holds, err = store.Restoring{Store: w.store}.Replace(staged, w.meanwhile)
 	if err != nil {
 		return err
 	}
@@ -409,7 +409,7 @@ func (w *write) afterFailure(failed error) error {
 	if w.inPlace {
 		return failed
 	}
-	mark, err := w.store.Mark()
+	mark, err := store.Restoring{Store: w.store}.Mark()
 	if err != nil {
 		return fmt.Errorf("%w; whether the copy was put back could not be read, and the same command says which: %w", failed, err)
 	}

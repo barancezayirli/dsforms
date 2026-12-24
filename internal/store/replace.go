@@ -130,8 +130,8 @@ type Replacement struct {
 type Holds struct{ Forms, Messages int }
 
 // Mark is what the last Replace noted, and 0 before the first.
-func (s *Store) Mark() (mark int32, err error) {
-	if err := s.conn().QueryRow("PRAGMA user_version").Scan(&mark); err != nil {
+func (r Restoring) Mark() (mark int32, err error) {
+	if err := r.conn().QueryRow("PRAGMA user_version").Scan(&mark); err != nil {
 		return 0, fmt.Errorf("the mark of the last restore: %w", err)
 	}
 	return mark, nil
@@ -141,9 +141,9 @@ func (s *Store) Mark() (mark int32, err error) {
 // which is ready for it, in the place of those here, in one write. The counts stay as they
 // are. meanwhile is called with the turn to write taken and before anything is changed, with
 // the forms and waitlists that are here and those that come.
-func (s *Store) Replace(path string, meanwhile func(here, comes []Named) (Replacement, error)) (Holds, error) {
+func (r Restoring) Replace(path string, meanwhile func(here, comes []Named) (Replacement, error)) (Holds, error) {
 	var holds Holds
-	err := s.conn().Attached(sqlfile.Address(path, "mode=rw"), func(tx *sql.Tx) error {
+	err := r.conn().Attached(sqlfile.Address(path, "mode=rw"), func(tx *sql.Tx) error {
 		here, err := named(tx, "main")
 		if err != nil {
 			return err
