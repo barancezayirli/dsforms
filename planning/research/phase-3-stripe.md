@@ -40,6 +40,20 @@ Tried on 2026-12-24 in a Stripe test account, API 2026-09-30.endive, with Manage
 - `[RAN]` Three requests at once with one key: one is done, the others get 409 `idempotency_key_in_use`. The same key with other values: 400 `idempotency_error`.
 - `[RAN]` News carries the API version of the account unless its address was made with one. We read only the id and ask.
 
+## Recorded for the tests (2026-12-24, API 2026-12-16.endive)
+The answers are in internal/stripepay/stripetest/testdata, with made-up names in the place of ours.
+- `[RAN]` **The sums.** The first payment is a share of one month counted from its own start: of 28 days for somebody who comes on 31 January. A change is a share of the month that ends on the 1st, and what is credited is a share of what was charged, not of the price. Each line is rounded by itself.
+- `[RAN]` **A page over the 1st can still be paid**, and is then for the whole new month: 21 was shown when it was opened, 1000 was taken, and the subscription runs from 1 February 10:00 to 1 March 10:00. So E26 holds only if we end the page ourselves: `expires_at` takes any time from 30 minutes after opening on.
+- `[RAN]` **Too small to take, also in the middle of a month:** an extra for 15 begins at once, its invoice is paid with 0, and the 15 are on the balance. But the preview says `amount_due` 15: it doesn't say that nothing is taken today.
+- `[RAN]` **The moment of a sum:** `proration_date` an hour back gives the same sum in the preview and in the change.
+- `[RAN]` **Several things noted.** A second schedule: 400. An item changed while one is on: accepted, and an extra that is added then is also in what is noted (this one was tried by itself and is not in testdata). An end while one is on: 400, also in the month after its change has begun. A schedule made while the end is noted: **accepted**, and `cancel_at_period_end` then says false although the subscription still ends. Only `cancel_at` tells.
+- `[RAN]` **The bank asks.** `pending_update` names only the items that change. Any other change drops it, also one that is refused itself: its invoice is void. A monthly payment that waits: our own `pay` answers 402 `invoice_payment_intent_requires_action`, and the number of tries stays 0.
+- `[RAN]` **An open invoice paid on its page with another card:** paid, active again. But the plan keeps its old card, and so does the customer; the next month was refused again.
+- `[RAN]` A subscription that is late can be cancelled for the end.
+- `[RAN]` **Asked twice.** The search for a customer finds one only about a minute after it was made. A refusal of the card (402) is kept for its key like a 500; what is refused for its form isn't.
+- `[DOC]` Stripe's library writes a log of its own to stderr unless it is told not to, and tries again by itself with pauses (read in its code, v87.3.0).
+- `[RAN]` **News** was read from the list of events. It has the version of the account (2024-06-20 here), where an invoice names its subscription in other fields. The news of a dispute names the payment and no customer.
+
 ## Tried after the review
 - `[RAN]` A card that is refused has more codes than `card_declined`: `expired_card`, `processing_error` and `incorrect_cvc` came back too. All are 402 with the type `card_error`.
 - `[RAN]` Paying back a payment that is disputed says `succeeded` and gives back only what isn't disputed: 9 of 234.
@@ -47,9 +61,21 @@ Tried on 2026-12-24 in a Stripe test account, API 2026-09-30.endive, with Manage
 - `[RAN]` For about an hour after the 1st at 10:00 the month's invoice is a draft. A subscription ended in that hour leaves it a draft: nothing was charged in the three hours that followed.
 - `[RAN]` A setting taken off a product: the news names only what is left, and what was there before in `previous_attributes.metadata`.
 - `[RAN]` `charges` by customer says in one list which payments were paid back or disputed, and `invoice_payments` finds the invoice of one.
+- `[RAN]` `billing_cycle_anchor_config` with an hour alone: a sign-up at 12:58:17 made every month turn at 10:58:17. Minute and second 0 have to be sent too.
+- `[RAN]` `proration_date` before the month that runs now, such as from a page that was opened before the 1st: 400, without a code or a field.
+- `[RAN]` A change that the bank refuses leaves a failed charge in the customer's list of charges, but no invoice.
+- `[RAN]` An invoice has ten lines in itself and says `has_more`; the rest is at `invoices/<id>/lines`. The twelve items of a subscription came whole, also in the list.
+- `[RAN]` A price with parts of a cent has no `unit_amount` at all, only `unit_amount_decimal`. One in steps has neither.
+- `[RAN]` A refund can answer `pending` and stay so, while the charge counts it as given back at once. Paying back a disputed payment a second time: 400 `charge_disputed`.
+- `[RAN]` `previous_attributes.metadata` has a setting that is new as `null`.
+- `[RAN]` The time of a charge is the real one, also for a customer in a test clock.
 - `[DOC]` The smallest sum of a payment depends on the currency of the bank account that is paid out to, not only on the price's own (https://docs.stripe.com/currencies). So a page can't know it exactly.
+- `[RAN]` A change can carry a mark of ours. With `error_if_incomplete`, `metadata` in the same request is on the subscription only if the change went through, and each invoice from then on keeps it as it was (`parent.subscription_details.metadata`). With `pending_if_incomplete` the mark is not on the subscription yet, but in `pending_update.metadata` and on the open invoice in the same place. The subscription gets it when the bank has confirmed; closing the invoice drops it (recorded: `mark.json`, `markbank.json`; the same with API 2026-09-30 and 2026-12-16). An invoice also takes metadata of its own. So "was this change made?" is answered by a paid invoice with its mark, not by comparing prices.
+- `[RAN]` A preview where nothing changes, with the same prices or with none named, is the invoice of the next month (`period_end` and `created` are the 1st), and not of today. With less noted for the 1st it is that smaller sum. With an end noted: 404 `invoice_upcoming_none`. A smaller plan, or an extra taken away, gives a credit with nothing due (recorded: `same.json`; the extra that is taken away was only looked at).
 
 ## Not checked
 - `[⚠]` What a customer can change with Link outside of our pages. The design doesn't count on it (E25: the next look writes down what Stripe says).
-- `[⚠]` Whether paying an open invoice with another card on its page also makes that the plan's card.
-- `[⚠]` News itself, sent by Stripe to an address of ours. Tried when `News` is built.
+- `[DOC]` The header of signed news. The `stripe` command would have used a login of its own, so it wasn't used. The proof is made as Stripe documents it, and is the same that its own library makes.
+- `[⚠]` What Stripe's message about a wrong key shows of it. The tests take it that its first and last letters are there, so none of the message goes into our log.
+- `[DOC]` A dispute that is won or lost.
+- `[⚠]` The smallest sum in another currency than ours.

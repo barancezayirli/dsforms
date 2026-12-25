@@ -21,7 +21,7 @@ T19, T28 and T30 need nothing of Stripe and can be built before there is a test 
 - W8: T31
 
 ### T18 · Stripe: every call we need, tried and recorded
-Status: todo
+Status: done
 Covers: PAY-R15, PAY-R16, PAY-AC10, PAY-AC31
 Depends on: none
 Touches: internal/stripepay (new), internal/stripepay/stripetest (new), internal/config, go.mod, AGENTS.md §3 and §4
@@ -56,11 +56,11 @@ Produces: `stripepay.Client` with every call of `Till` (design §3); `News(body 
 - PAY-R15: a made-up key and secret, with each of the failures above and with Stripe's own message about a wrong key → neither, nor a part of one, is in a log or an error; a test that would reach the real Stripe fails (design §5)
 
 #### Criteria
-- [ ] PAY-AC10
-- [ ] PAY-AC31
+- [x] PAY-AC10
+- [x] PAY-AC31
 
 ### T19 · Email is a number, and an extra adds to a plan
-Status: todo
+Status: done
 Covers: PAY-R17, PAY-R18, PAY-AC17, PAY-AC18, PAY-AC19, PAY-AC20, PAY-AC22
 Depends on: none
 Touches: internal/plan, internal/service, internal/hosted, internal/broadcaster, internal/handler, internal/cli, e2e/support/hostedfolder, docs/hosted.md
@@ -95,11 +95,11 @@ Produces: `plan.Plan.Emails`, `plan.Extra`, `plan.Effective(plan, extras, except
 - PAY-R18: held by the cases of PAY-AC18, PAY-AC19, PAY-AC20
 
 #### Criteria
-- [ ] PAY-AC17
-- [ ] PAY-AC18
-- [ ] PAY-AC19
-- [ ] PAY-AC20
-- [ ] PAY-AC22
+- [x] PAY-AC17
+- [x] PAY-AC18
+- [x] PAY-AC19
+- [x] PAY-AC20
+- [x] PAY-AC22
 
 ### T20 · Plans and extras come from Stripe
 Status: todo
@@ -224,7 +224,7 @@ Produces: the pages under `/o/{org}/admin/plan`; the guard of `roles.ChangePlan`
 - [ ] PAY-AC7
 - [ ] PAY-AC8
 - [ ] PAY-AC9
-- [ ] PAY-AC10
+- [x] PAY-AC10
 - [ ] PAY-AC11
 - [ ] PAY-AC12
 - [ ] PAY-AC15
@@ -324,7 +324,7 @@ Produces: the extras on the plan page
 
 #### Criteria
 - [ ] PAY-AC16
-- [ ] PAY-AC17
+- [x] PAY-AC17
 - [ ] PAY-AC21
 
 ### T26 · Invoices, card, cancel

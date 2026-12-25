@@ -200,6 +200,7 @@ main.go        config, store, start — no logic; routes.go builds the handlers
         ├── underway                    what goes on in the background, for a stop to wait for
         ├── oauth                       the OAuth protocol rules: PKCE, redirects,
         │                               registration, consent signature, metadata
+        ├── pay                         the words of paying: what is sold and bought
         └── ratelimit · flash · safe
 ```
 
@@ -227,7 +228,9 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `auth` → access, store · `webhook` → sender, store · `mail` → letter, sender, store · `ratelimit` → underway · `underway` → safe, sender
 - `backup` → dbconn, sqlfile
 - `letter` → sender
-- `flash`, `oauth`, `plan` (what a plan of the hosted service allows), `redact`, `roles`, `safe`, `sender`, `sqlfile` and `urlsafe` import nothing from `internal/`
+- `stripepay` (alone knows Stripe, and alone imports its library; decision record 0007) → pay.
+  The program doesn't use it yet: `hosted` will declare the interface it fills
+- `flash`, `oauth`, `pay`, `plan` (what a plan of the hosted service allows), `redact`, `roles`, `safe`, `sender`, `sqlfile` and `urlsafe` import nothing from `internal/`
 
 `backup` used to import `store`, for the one parameter of a restore, which called
 methods on it. Naming those in an interface `backup` declares itself dropped the
@@ -377,8 +380,8 @@ The signal is duplicated *shape*, not duplicated text.
 
 ## 4. Go rules
 
-**Dependencies — only these five.** They are the direct block in `go.mod`;
-everything else there is transitive. Adding a sixth is a discussion. One more
+**Dependencies — only these six.** They are the direct block in `go.mod`;
+everything else there is transitive. Adding a seventh is a discussion. One more
 stands in that block for tests only (owner, 2026-12-24): `modernc.org/libc`, which
 `internal/dbfail` needs for a disk that is slow, and which the driver brings along
 anyway. Nothing of the program imports it.
@@ -389,6 +392,7 @@ modernc.org/sqlite               (pure Go — the build is CGO_ENABLED=0)
 golang.org/x/crypto
 github.com/google/uuid
 github.com/modelcontextprotocol/go-sdk
+github.com/stripe/stripe-go       (in internal/stripepay alone)
 ```
 
 The fifth was a discussion, and this paragraph is its record. The MCP server in
@@ -406,6 +410,10 @@ dependency became seven transitive ones. All are pure Go, so `CGO_ENABLED=0`
 still holds and the binary is still one file with no runtime dependency, which
 was the constraint this rule exists to protect. Nothing else in the project may
 import it: it is reached only through `internal/mcpserver`.
+
+The sixth is Stripe's own library (owner, 2026-12-24, decision record 0007): this
+is money, and the protocol is not ours. It adds about 2.5 MB to the program.
+Only `internal/stripepay` imports it.
 
 **Errors.** Wrap with context: `fmt.Errorf("descriptive context: %w", err)`.
 Never `_` an error on a path where the result is shown to someone — a discarded
@@ -786,6 +794,9 @@ internal/
                          email, their letters) and an organization's limits
   takeout/               everything of an organization as one zip
   plan/                  what a plan of the hosted service allows
+  pay/                   the words of paying: what is sold, bought and paid
+  stripepay/             the calls to Stripe and its news; stripetest/ is a
+                         Stripe for tests, used by tests only
   roles/                 what each role may do in an organization
   auth/ flash/           sessions, one-time messages
   screen/                the hold/accept decision; implementation sealed

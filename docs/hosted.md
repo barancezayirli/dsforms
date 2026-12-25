@@ -24,6 +24,18 @@ The other settings of an install hold too, but for `DIGEST_TO`, which is left ou
 would send what every organization holds to one address. Agents need `MCP_ENABLED=true`, and a
 `BASE_URL` with `https://`.
 
+Payments through Stripe take two more, both or neither. Without them the service runs
+as before, with plans set by command.
+
+| Setting | What it is |
+|---|---|
+| `STRIPE_KEY` | Stripe's secret or restricted key: it starts with `sk_` or `rk_`, then `test_` or `live_` |
+| `STRIPE_WEBHOOK_SECRET` | The secret Stripe signs its news with: it starts with `whsec_` |
+
+With only one of them, a value that isn't such a key or secret, or a blank anywhere in
+one, the service does not start. It names the setting and never the value. Nothing is
+sold yet: the pages for choosing and paying are still to come.
+
 ## The first start
 
 New organizations get the plan that is marked as the first one. Until there is one, the

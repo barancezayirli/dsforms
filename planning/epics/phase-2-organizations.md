@@ -616,7 +616,7 @@ Produces: nothing
 - [x] ORG-AC33
 
 ### T17 · Emails about new messages: a stranger says yes first
-Status: ready
+Status: done
 Covers: ORG-R20, ORG-AC36, ORG-AC29
 Depends on: T14, T16
 Touches: internal/service, internal/hosted, internal/handler, templates, e2e/support/pages.ts
@@ -652,4 +652,4 @@ Produces: whether an address may get an organization's messages
 - ORG-AC29: an install → an address counts at once, as before; no page, email or table of this
 
 #### Criteria
-- [ ] ORG-AC36
+- [x] ORG-AC36
