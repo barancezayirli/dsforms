@@ -109,7 +109,7 @@ func (p planned) count(emails int) (after func(err error) (handed bool), err err
 func (b *Background) tellCounted(id string, one handler.Waiting) {
 	b.mu.Lock()
 	// Beyond so many, one is left for the next change or night.
-	if of := b.uncounted[id]; len(of) < mostUncounted {
+	if of := b.uncounted[id]; len(of) < b.o.Uncounted {
 		if of == nil {
 			of = map[handler.Waiting]bool{}
 			b.uncounted[id] = of
@@ -131,8 +131,8 @@ func (b *Background) tellCounted(id string, one handler.Waiting) {
 	})
 }
 
-// mostUncounted bounds what is kept of one organization while the main database is busy.
-const mostUncounted = 1000
+// usualUncounted bounds what is kept of one organization while the main database is busy.
+const usualUncounted = 1000
 
 // Mail sends the emails of an organization by m, for its pages and for what goes on when
 // nobody asks. It gives nil for nil.

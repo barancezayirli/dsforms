@@ -69,6 +69,9 @@ type BackgroundOptions struct {
 	// AtOnce is how many emails to waitlists are under way at one moment, of all
 	// organizations together. 0 is the usual number.
 	AtOnce int
+	// Uncounted is how many emails of one organization that wait to be counted are kept one by
+	// one. 0 is the usual number.
+	Uncounted int
 }
 
 const (
@@ -180,6 +183,9 @@ func NewBackground(o BackgroundOptions) *Background {
 	}
 	if o.AtOnce <= 0 {
 		o.AtOnce = usualAtOnce
+	}
+	if o.Uncounted <= 0 {
+		o.Uncounted = usualUncounted
 	}
 	b := &Background{now: func() time.Time { return o.Now().UTC() }, turns: broadcaster.NewTurns(o.AtOnce),
 		leaving: make(chan struct{}, 1),

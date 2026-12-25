@@ -33,11 +33,17 @@ func (r *running) takesEveryPlace(n, places, messages int) {
 	for range messages {
 		r.writesIn(n, "zz-new")
 	}
+	r.hasUnderWay(places)
+}
+
+// hasUnderWay waits until so many emails are under way: every other went, or came back.
+func (r *running) hasUnderWay(emails int) {
+	r.t.Helper()
 	now, done := context.WithCancel(context.Background())
 	done()
-	support.Comes(r.t, fmt.Sprintf("%d of %d emails to have no place", messages-places, messages), func() (any, bool) {
+	support.Comes(r.t, fmt.Sprintf("%d emails to be under way", emails), func() (any, bool) {
 		left := r.work.Wait(now)
-		return left, left["email"] == places
+		return left, left["email"] == emails
 	})
 }
 
@@ -502,6 +508,110 @@ func TestAPlaceLostToVisitorsAgainAndAgainHoldsUpNoOther(t *testing.T) { // PAY-
 	}
 	r.stops()
 	f.countsEmails("PAY-AC18 then", 0, 1)
+}
+
+// TestMoreEmailsThanAreKeptGoOnceThereIsAPlace: so many are kept one by one, and more than that
+// come while the main database is busy. All go once there is a place, each once, with no change and
+// no night in between: also those that come while the ones before them are being told.
+func TestMoreEmailsThanAreKeptGoOnceThereIsAPlace(t *testing.T) { // PAY-AC18, ORG-AC20, ORG-AC30, T31
+	t.Parallel()
+	const open, places = 4, 2
+	for what, tc := range map[string]struct {
+		keeps, messages, signUps int
+		meanwhile                int // messages that come while one that was kept is handed over
+	}{
+		"messages":              {2, 7, 0, 0},
+		"sign-ups after them":   {1, 3, 2, 0},
+		"while one is told of":  {1, 3, 0, 4},
+		"with none beyond them": {5, 7, 0, 0},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			f := newFolder(t, 1)
+			f.sql(0, "UPDATE forms SET webhook_url = ''")
+			f.hasEmails(0, 50)
+			r := f.starts(setup{open: open, keeps: tc.keeps})
+			letGo := dbfail.HoldTurn(t, f.file(-1))
+			r.takesEveryPlace(0, places, tc.messages)
+			for n := range tc.signUps {
+				r.signsUp(0, fmt.Sprint("zz-", n))
+				r.hasUnderWay(places)
+			}
+			if tc.meanwhile > 0 {
+				kept := byEmail(0, f.list(0, "SELECT id FROM submissions WHERE notified = 0"))[0]
+				at, goOn := make(chan struct{}), make(chan struct{})
+				goesOn := sync.OnceFunc(func() { close(goOn) })
+				t.Cleanup(goesOn)
+				f.answers(func(line string) error {
+					if line == kept {
+						close(at)
+						<-goOn
+					}
+					return nil
+				})
+				letGo()
+				support.Within(t, support.Hangs, at, "the one that was kept to be handed over")
+				r.hasUnderWay(1)
+				letGo = dbfail.HoldTurn(t, f.file(-1))
+				r.takesEveryPlace(0, places+1, tc.meanwhile) // and the one that is handed over is under way too
+				goesOn()
+			}
+			letGo()
+			r.settled()
+			want := tc.messages + tc.signUps + tc.meanwhile
+			got := f.emailsOut()
+			slices.Sort(got)
+			if once := slices.Compact(slices.Clone(got)); len(got) != want || len(once) != want {
+				t.Errorf("PAY-AC18, ORG-AC20 with %d kept, %d emails went out, %d of them different, want %d, each once", tc.keeps, len(got), len(once), want)
+			}
+			r.stops()
+			f.countsEmails("PAY-AC18 then", 0, want)
+		})
+	}
+}
+
+// TestTheOldestThatWaitForAPlaceHaveTheLastEmailsOfTheMonth: fewer are left than wait to be
+// counted. One that was held and is given back last is older than those that came since.
+func TestTheOldestThatWaitForAPlaceHaveTheLastEmailsOfTheMonth(t *testing.T) { // PAY-AC18, ORG-AC20, T31
+	t.Parallel()
+	const open, places, waits, left = 4, 2, 12, 3 // so many that they are in order by chance never
+	for what, givesBack := range map[string]bool{"as they came": false, "with one that is given back": true} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			f := newFolder(t, 1)
+			f.sql(0, "UPDATE forms SET webhook_url = ''")
+			f.holds(0, f.now(), store.Allow(f.now(), 99, 99, theirDays), "h1")
+			f.sql(0, "UPDATE submissions SET created_at = replace(created_at, '2027', '2026')") // a page has the clock of the computer
+			f.hasEmails(0, places+left)
+			r := f.starts(setup{open: open})
+			letGo := dbfail.HoldTurn(t, f.file(-1))
+			r.takesEveryPlace(0, places, places+1)
+			for range waits - 1 {
+				r.writesIn(0, "zz-new")
+				r.hasUnderWay(places)
+			}
+			if givesBack {
+				r.meets(0, "/picked", url.Values{"do": {"restore"}, "ids": {"h1"}})
+				r.hasUnderWay(places)
+			}
+			waiting := strings.Split(f.list(0, "SELECT id FROM submissions WHERE notified = 0 AND is_held = 0 ORDER BY created_at, rowid"), ", ")
+			if len(waiting) < waits || givesBack != (waiting[0] == "h1") {
+				t.Fatalf("%q wait for a place, so this tests nothing", waiting)
+			}
+			letGo()
+			r.settled()
+			var got []string
+			for _, line := range f.emailsOut() {
+				if id := strings.TrimPrefix(line, "email 0@people.example "); slices.Contains(waiting, id) {
+					got = append(got, id)
+				}
+			}
+			slices.SortFunc(got, func(a, b string) int { return slices.Index(waiting, a) - slices.Index(waiting, b) })
+			f.is("PAY-AC18 the last emails of the month went out about", fmt.Sprint(got), fmt.Sprint(waiting[:left]))
+			r.stops()
+			f.countsEmails("PAY-AC18 then", 0, places+left)
+		})
+	}
 }
 
 // TestAWaitlistsEmailWithoutAPlaceOpensNothingToTellOfMessages: it is noted that it is due, and

@@ -505,6 +505,7 @@ type setup struct {
 	open    int // databases at most
 	nightly []hosted.Nightly
 	atOnce  int
+	keeps   int // emails that wait to be counted, one by one of an organization, 0 is as usual
 	noMail  bool
 	ends    int // the step at which it is killed, -1 for one that counts them alone
 	letters broadcaster.Mailer
@@ -591,7 +592,7 @@ func (f *folder) starts(s setup) *running {
 		o.Main, o.Orgs, o.Work, o.Dir, o.Accounts = r.base, r.orgs, r.work, f.dir, accounts
 		r.files = hosted.NewExports(o)
 	}
-	r.Background = hosted.NewBackground(hosted.BackgroundOptions{Main: r.base, Orgs: r.orgs, Work: r.work, Now: s.clock, Exports: r.files, Nightly: s.nightly, AtOnce: s.atOnce,
+	r.Background = hosted.NewBackground(hosted.BackgroundOptions{Main: r.base, Orgs: r.orgs, Work: r.work, Now: s.clock, Exports: r.files, Nightly: s.nightly, AtOnce: s.atOnce, Uncounted: s.keeps,
 		Webhook: chats{f.outside}, Accounts: accounts, Till: s.till,
 		Emails: func(string) hosted.Emails {
 			if s.noMail {
