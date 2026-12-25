@@ -228,7 +228,7 @@ func (r *replay) same(what, at string, want, got any) {
 }
 
 // scenes are the recordings that begin with a customer of their own.
-var scenes = []string{"month", "over", "small", "dispute", "bank", "refused", "days", "hour", "draft", "wait", "many"}
+var scenes = []string{"month", "over", "small", "dispute", "bank", "refused", "days", "hour", "draft", "wait", "many", "mark", "markbank"}
 
 func (r *replay) all(name string) *replay {
 	r.t.Helper()

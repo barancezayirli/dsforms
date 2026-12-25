@@ -1,11 +1,13 @@
 package stripepay_test
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -296,6 +298,13 @@ func (s *shop) neverCame(t *testing.T) (send func() (pay.Result, error)) {
 	send = func() (pay.Result, error) {
 		return s.client.Change(t.Context(), aKey, s.subscription, []string{s.big, s.extra}, s.at)
 	}
+	isCutOff(t, s, send)
+	return send
+}
+
+// isCutOff sends a change that is lost on its way to Stripe.
+func isCutOff(t *testing.T, s *shop, send func() (pay.Result, error)) {
+	t.Helper()
 	before := s.has()
 	s.between.from(func(_ int, r *http.Request) (*http.Response, error, bool) {
 		return nil, errCut, r.Method == http.MethodPost
@@ -307,7 +316,6 @@ func (s *shop) neverCame(t *testing.T) (send func() (pay.Result, error)) {
 	if after := s.has(); after != before {
 		t.Fatalf("Stripe has\n%s\nso the change came to it", after)
 	}
-	return send
 }
 
 // thenKept is what somebody chooses and takes back, which leaves no trace at Stripe.
@@ -421,5 +429,194 @@ func TestAChangeThatWasMadeSaysSoAtAnyAge(t *testing.T) { // PAY-AC10, design E5
 				})
 			}
 		}
+	}
+}
+
+// confirms has the customer confirm a change at the bank, where the card asks for it.
+func (s *shop) confirms(t *testing.T, got pay.Result, err error) {
+	t.Helper()
+	if err == nil && got.Outcome == pay.ToConfirm {
+		err = s.Pays(got.Page, "")
+	} else if got.Outcome != pay.Done {
+		t.Errorf("it ends with %+v", got)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// notMade is each way in which a bigger plan with an extra comes to nothing.
+var notMade = []struct {
+	name string
+	card stripetest.Card
+	does func(t *testing.T, s *shop, send func() (pay.Result, error))
+}{
+	{"it never came", stripetest.Good, isCutOff},
+	{"it never came, and the bank asks about the next one", stripetest.Asks, isCutOff},
+	{"the bank said no", stripetest.Good, func(t *testing.T, s *shop, send func() (pay.Result, error)) {
+		s.picks(stripetest.Refused)
+		if got, err := send(); err != nil || got.Outcome != pay.Refused {
+			t.Fatalf("refused, it ends with %+v, %v", got, err)
+		}
+		s.picks(stripetest.Good)
+	}},
+	{"nobody confirmed it", stripetest.Asks, func(t *testing.T, s *shop, send func() (pay.Result, error)) {
+		if got, err := send(); err != nil || got.Outcome != pay.ToConfirm {
+			t.Fatalf("it ends with %+v, %v, want that it waits", got, err)
+		}
+	}},
+}
+
+// TestAChangeIsNotTakenForAnother: a bigger plan with an extra came to nothing, and the plan
+// alone was paid after it. All that was paid is a part of the first wish, which doesn't make it
+// done: the organization would have an extra that nobody pays.
+func TestAChangeIsNotTakenForAnother(t *testing.T) { // PAY-AC10, design E5 and E34
+	t.Parallel()
+	for _, one := range notMade {
+		for _, later := range []time.Duration{time.Minute, 2 * time.Hour, 25 * time.Hour} {
+			t.Run(one.name+", sent again after "+later.String(), func(t *testing.T) {
+				t.Parallel()
+				s := opened(t)
+				s.bought(one.card, s.small)
+				send := func() (pay.Result, error) {
+					return s.client.Change(t.Context(), aKey, s.subscription, []string{s.big, s.extra}, s.at)
+				}
+				one.does(t, s, send)
+				s.Advance(s.Now().Add(10 * time.Minute))
+				got, err := s.client.Change(t.Context(), "the plan alone", s.subscription, []string{s.big}, s.Now())
+				s.confirms(t, got, err)
+				s.Advance(s.Now().Add(later))
+				s.staysChanged(t, send, s.big)
+			})
+		}
+	}
+}
+
+// staysChanged sends an old change again, which finds that things have changed and does nothing.
+func (s *shop) staysChanged(t *testing.T, send func() (pay.Result, error), prices ...string) {
+	t.Helper()
+	before := s.has()
+	if got, err := send(); !errors.Is(err, pay.ErrChanged) || errors.Is(err, pay.ErrAway) || got != (pay.Result{}) {
+		t.Errorf("the old one ends with %+v, %v, want that things have changed", got, err)
+	}
+	if after := s.has(); after != before {
+		t.Errorf("Stripe has\n%s\nwant what it had:\n%s", after, before)
+	}
+	if got := s.stands(t); !slices.Equal(ids(got.Prices), sorted(prices...)) {
+		t.Errorf("it stands as %+v", got)
+	}
+}
+
+// TestAChangeConfirmedOnItsPageIsMade: Stripe finishes it, and we weren't there.
+func TestAChangeConfirmedOnItsPageIsMade(t *testing.T) { // PAY-AC10, design E33
+	t.Parallel()
+	for _, one := range []struct {
+		name  string
+		next  bool // an extra is bought after it
+		later time.Duration
+		done  bool
+	}{
+		{"soon", false, time.Minute, true},
+		{"the next day", false, 25 * time.Hour, true},
+		{"in the next month", false, 20 * 24 * time.Hour, true},
+		{"soon, with an extra bought since", true, time.Minute, true},
+		{"the next day, with an extra bought since", true, 25 * time.Hour, false},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			t.Parallel()
+			s := opened(t)
+			s.bought(stripetest.Asks, s.small)
+			send := func() (pay.Result, error) {
+				return s.client.Change(t.Context(), aKey, s.subscription, []string{s.big}, s.at)
+			}
+			got, err := send()
+			if got.Outcome != pay.ToConfirm {
+				t.Fatalf("it ends with %+v, %v, want that it waits", got, err)
+			}
+			s.Advance(s.Now().Add(10 * time.Minute))
+			s.confirms(t, got, err)
+			s.picks(stripetest.Good) // this bank would ask about the next month too
+			has := []string{s.big}
+			if one.next {
+				s.Advance(s.Now().Add(10 * time.Minute))
+				has = append(has, s.extra)
+				got, err := s.client.Change(t.Context(), "an extra", s.subscription, has, s.Now())
+				s.confirms(t, got, err)
+			}
+			s.Advance(s.Now().Add(one.later))
+			if !one.done {
+				s.staysChanged(t, send, has...)
+				return
+			}
+			before := s.has()
+			if got, err := send(); err != nil || got != (pay.Result{Outcome: pay.Done}) {
+				t.Errorf("sent again it ends with %+v, %v, want that it is done", got, err)
+			}
+			if after := s.has(); after != before {
+				t.Errorf("Stripe has\n%s\nwant what it had:\n%s", after, before)
+			}
+		})
+	}
+}
+
+// TestTwoChangesAreToldApartByTheWholeKey, and not by how it begins.
+func TestTwoChangesAreToldApartByTheWholeKey(t *testing.T) { // PAY-AC10, design E5
+	t.Parallel()
+	long := strings.Repeat("a-wish-", 30) // 210 letters
+	for _, keys := range [][2]string{{"wish-1", "wish-10"}, {"wish-10", "wish-1"}, {"wish-1", "wish-1/0"}, {"wish-1", "Wish-1"}, {"wish-1", "a wish-1"}, {long + "1", long + "2"}} {
+		for _, card := range []stripetest.Card{stripetest.Good, stripetest.Asks} {
+			t.Run(fmt.Sprintf("%.12s (%d) and %.12s (%d), with the card %s", keys[0], len(keys[0]), keys[1], len(keys[1]), card), func(t *testing.T) {
+				t.Parallel()
+				s := opened(t)
+				s.bought(card, s.small)
+				s.Advance(s.Now().Add(10 * time.Minute))
+				made := func() (pay.Result, error) {
+					return s.client.Change(t.Context(), keys[1], s.subscription, []string{s.big}, s.at.Add(10*time.Minute))
+				}
+				got, err := made()
+				s.confirms(t, got, err)
+				s.Advance(s.Now().Add(2 * time.Hour))
+				if got, err := made(); err != nil || got != (pay.Result{Outcome: pay.Done}) {
+					t.Errorf("the one that was made ends with %+v, %v, want that it is done", got, err)
+				}
+				s.staysChanged(t, func() (pay.Result, error) {
+					return s.client.Change(t.Context(), keys[0], s.subscription, []string{s.big, s.extra}, s.at)
+				}, s.big)
+			})
+		}
+	}
+}
+
+// TestWhatAChangeLeavesAtStripeHoldsNoSecret, and takes nothing away that we need there.
+func TestWhatAChangeLeavesAtStripeHoldsNoSecret(t *testing.T) { // PAY-R15
+	t.Parallel()
+	for _, card := range []stripetest.Card{stripetest.Good, stripetest.Asks} {
+		t.Run("with the card "+string(card), func(t *testing.T) {
+			t.Parallel()
+			s := opened(t)
+			s.bought(card, s.small)
+			looks := func(when string) {
+				for _, where := range []string{"subscriptions", "invoices", "customers"} {
+					all, err := json.Marshal(s.all(where))
+					if err != nil {
+						t.Fatal(err)
+					}
+					for _, secret := range []string{stripetest.Key, stripetest.Secret} {
+						for _, part := range []string{secret[:12], secret[len(secret)-8:]} {
+							if strings.Contains(string(all), part) {
+								t.Errorf("%s, the %s hold a part of a secret", when, where)
+							}
+						}
+					}
+				}
+				if got := s.stands(t); got.Organization != "org-1" {
+					t.Errorf("%s, it is of the organization %q", when, got.Organization)
+				}
+			}
+			got, err := s.client.Change(t.Context(), aKey, s.subscription, []string{s.big}, s.at)
+			looks("asked for")
+			s.confirms(t, got, err)
+			looks("made")
+		})
 	}
 }

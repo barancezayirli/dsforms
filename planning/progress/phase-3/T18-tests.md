@@ -58,3 +58,11 @@ A test for each finding, named `review 0`, `I1` to `I7` and `M1` to `M8` beside 
 
 - **A `Change` that was never made is `ErrChanged` once its moment is more than an hour old**: something noted and taken back since leaves no trace at Stripe, so its age has to decide. An hour itself is still allowed. One that was made, or waits for the bank, answers as before at any age. `TestWhatWasDoneIsNotDoneTwice` wanted an unmade one done after 25 hours; now it wants `ErrChanged`.
 - **A 400 `resource_missing` for something beside** stays `ErrAway`, with the field and the code as `ErrRequest` names them.
+
+## A change has a mark
+
+- **Recorded anew**: `mark.json` (two changes that are paid, then the 1st) and `markbank.json` (one that waits and is confirmed). In the other files only `metadata` of invoices and of `pending_update` is new. The test Stripe does as they say.
+- **With `pending_if_incomplete` the mark needs no second request**: Stripe keeps it with the waiting change and on its open invoice, and puts it on the subscription once that is paid. The first try had only looked at the subscription.
+- **The invoice of a month has the last mark too**, and a closed or open invoice has its mark: only a paid one says "made".
+- A change that wasn't made, with another one paid after it, is `ErrChanged` at any age, also within the hour.
+- The tests don't say where the mark is or how it is written: only that whole keys are told apart (210 letters were tried), that it holds no part of a secret, and that the organization stays on the subscription.

@@ -127,13 +127,10 @@ func changeSubscription(r request) (any, *refusal) {
 			sub["cancel_at"], sub["canceled_at"] = sub["_until"], s.unix()
 		}
 	}
-	for k, v := range r.settings("metadata") {
-		sub["metadata"].(obj)[k] = v
-	}
-	if len(r.rows("items")) > 0 {
-		if no := r.changeItems(sub); no != nil {
-			return nil, no
-		}
+	if len(r.rows("items")) == 0 {
+		r.marks(sub)
+	} else if no := r.changeItems(sub); no != nil {
+		return nil, no
 	}
 	s.tell("customer.subscription.updated", sub)
 	return sub, nil
@@ -146,6 +143,7 @@ func (r request) changeItems(sub obj) *refusal {
 		return no
 	}
 	if len(lines) == 0 {
+		r.marks(sub)
 		return nil
 	}
 	cost := int64(0)
@@ -178,19 +176,27 @@ func (r request) changeItems(sub obj) *refusal {
 			return refuse(402, "card_error", "subscription_payment_intent_requires_action", "Payment for this subscription requires additional user action, but the requested payment behavior doesn't save the invoice or PaymentIntent.")
 		}
 	}
+	// The invoice has the settings of the request at once, the subscription only when it is paid.
+	had, settings := sub["metadata"], r.settings("metadata")
+	r.marks(sub)
 	i := s.invoice(sub, "subscription_update", lines)
-	i["_then"] = rows
+	sub["metadata"] = had
+	i["_then"], i["_settings"] = rows, settings
 	if s.charges(i, card, false) == paid {
 		return nil
 	}
 	// It names what is to change, and not what stays.
-	had := items(sub)
+	was := items(sub)
 	changed := slices.DeleteFunc(slices.Clone(rows), func(o obj) bool {
-		return slices.ContainsFunc(had, func(was obj) bool {
-			return was["id"] == o["id"] && was["price"].(obj)["id"] == o["price"].(obj)["id"]
+		return slices.ContainsFunc(was, func(w obj) bool {
+			return w["id"] == o["id"] && w["price"].(obj)["id"] == o["price"].(obj)["id"]
 		})
 	})
-	sub["pending_update"] = obj{"expires_at": s.now.Add(23 * time.Hour).Unix(), "subscription_items": changed}
+	waits := obj{"expires_at": s.now.Add(23 * time.Hour).Unix(), "subscription_items": changed, "metadata": nil}
+	if len(settings) > 0 {
+		waits["metadata"] = settings
+	}
+	sub["pending_update"] = waits
 	if _, no := refusals[with]; no { // it leaves an invoice that is tried again: never use it for that
 		i["attempt_count"], i["next_payment_attempt"] = int64(1), s.now.Add(47*time.Hour).Unix()
 	}
