@@ -204,6 +204,12 @@ CREATE TABLE IF NOT EXISTS subscription_extras (
 );
 CREATE INDEX IF NOT EXISTS idx_subscription_extras_extra ON subscription_extras(extra);
 
+-- The organizations that an owner deleted (deleted.go). Kept when the rest of them is gone.
+CREATE TABLE IF NOT EXISTS deleted_organizations (
+    id         TEXT PRIMARY KEY,
+    deleted_at DATETIME NOT NULL
+);
+
 -- How the subscription of an organization stands, as Stripe said when it was asked
 -- (standing.go). Times are nanoseconds, 0 for none.
 CREATE TABLE IF NOT EXISTS subscriptions (

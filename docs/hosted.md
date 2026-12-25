@@ -198,9 +198,11 @@ setting and the value. It changes nothing and needs no database.
 - Where Stripe says that it doesn't have a subscription, it is asked again an hour
   later or more before anything changes. Where it says so of several organizations,
   nothing changes and you are written to: see that `STRIPE_KEY` is of the right account.
-- A subscription of an organization that is no more is ended, without paying back.
-  Where there are several, none is ended and you are written to: see that
-  `HOSTED_DIR` is the right folder.
+- A subscription of an organization that its owner deleted is ended, without paying
+  back. No other one is ended for having no organization here. For one with your plans
+  or extras you are written to: see that `HOSTED_DIR` is the right folder, and cancel
+  in Stripe what has no organization any more. What another business sells on the same
+  account is left alone.
 
 ## Emails of a month
 

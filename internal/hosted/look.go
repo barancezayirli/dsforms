@@ -3,7 +3,9 @@ package hosted
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -11,6 +13,7 @@ import (
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/pay"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
 )
 
@@ -26,8 +29,8 @@ const (
 	// secondKind is the kind of the note that a second subscription is being ended. It is
 	// written before the first step, and stays until the last one is done.
 	secondKind = "formward.second"
-	// goneKind and leftKind are of the troubles: Stripe has no such thing for several, and
-	// subscriptions go on for several organizations that are no more.
+	// goneKind and leftKind are of the troubles: Stripe has no such thing for what was paid,
+	// and subscriptions go on for organizations that this database doesn't have.
 	goneKind, leftKind = "formward.gone", "formward.left"
 	// believedGone is how long after the first answer that Stripe has no such subscription
 	// a second one is believed.
@@ -139,7 +142,7 @@ func (b *Background) look(ctx context.Context, organization string, reason why) 
 func (b *Background) ask(ctx context.Context, organization string, reason why) error {
 	kept, err := b.o.Main.Standing(organization)
 	if errors.Is(err, service.ErrNotFound) {
-		return nil // what goes on for one that is gone is ended by leftOver
+		return nil // what goes on for one that isn't here is for leftOver
 	}
 	if err != nil {
 		return err
@@ -413,46 +416,57 @@ func (b *Background) judge(ctx context.Context, all []unfound, ours bool) {
 	}
 }
 
-// leftOver ends what goes on for an organization that is no more, without paying back: one of
-// them. Where there are several, this is more likely an empty or an old database, and none is
-// ended.
+// leftOver ends what goes on for an organization that an owner deleted, without paying back
+// and without a word. Nothing else is ended for having no organization here: one that this
+// database never had may be a customer all the same, with an older folder put back, or another
+// business's on the same account. For those that are for something of ours whoever runs the
+// service is told, once.
 func (b *Background) leftOver(ctx context.Context, all []pay.Subscription) error {
-	var left []pay.Subscription
-	gone := map[string]bool{}
-	there := map[string]bool{}
+	deleted, there := map[string]bool{}, map[string]bool{} // of each organization, asked once
+	var unknown []string
+	var failed []error
 	for _, one := range all {
 		of := one.Organization
-		if of == "" || one.State == pay.Ended || there[of] {
+		if of == "" || one.State == pay.Ended {
 			continue
 		}
-		if !gone[of] {
-			_, err := b.o.Main.Standing(of)
-			switch {
-			case errors.Is(err, service.ErrNotFound):
-				gone[of] = true
-			case err != nil:
+		was, asked := deleted[of]
+		if !asked {
+			var err error
+			if was, err = b.o.Main.WasDeleted(of); err != nil {
 				return err
-			default:
-				there[of] = true
-				continue
 			}
+			deleted[of] = was
 		}
-		left = append(left, one)
-	}
-	switch {
-	case len(gone) == 0:
-		b.mended(leftKind)
-	case len(gone) > 1:
-		b.warn(leftKind, leftEmail())
-	default:
-		for _, one := range left {
+		if was {
 			err := b.o.Till.EndNow(ctx, "left/"+one.ID, one.ID)
 			if err != nil && !errors.Is(err, pay.ErrMissing) {
-				return err
+				failed = append(failed, err)
 			}
+			continue
+		}
+		ours, _, err := b.o.Main.Sold(one.Prices)
+		if err != nil {
+			return err
+		}
+		if !ours || there[of] || slices.Contains(unknown, of) {
+			continue
+		}
+		switch _, err := b.o.Main.Standing(of); {
+		case errors.Is(err, service.ErrNotFound):
+			unknown = append(unknown, of)
+		case err != nil:
+			return err
+		default:
+			there[of] = true
 		}
 	}
-	return nil
+	if len(unknown) == 0 {
+		b.mended(leftKind)
+	} else {
+		b.warn(leftKind, leftEmail(unknown))
+	}
+	return errors.Join(failed...)
 }
 
 // lookAtCustomers looks at whoever Stripe told something of, once for each organization. What
@@ -648,8 +662,19 @@ func goneEmail() email {
 		"", "", "What organizations have stays as it is until Stripe knows them again, or their subscriptions are ended there.")
 }
 
-func leftEmail() email {
-	return written("Subscriptions of organizations that are not there", "Subscriptions of organizations that are not there",
-		"Stripe has subscriptions that go on for more than one organization that this service doesn't have. None was ended. Was the service started on an empty or an old data folder?",
-		"", "", "What is there at Stripe stays as it is.")
+// leftEmail names the organizations by our ids of them, which were read back from Stripe,
+// where somebody may have typed anything.
+func leftEmail(organizations []string) email {
+	e := written("Subscriptions of organizations that are not there", "Subscriptions of organizations that are not there",
+		"Stripe has subscriptions that go on for organizations that this service doesn't have, and that no owner deleted here. None was ended, and nothing was paid back. Was the service started on an empty or an older data folder?",
+		"", "", "Start it on the right data folder. A subscription that has no organization any more can be cancelled in Stripe. The organizations are these:")
+	var lines []string
+	for _, one := range organizations[:min(len(organizations), mostNamed)] {
+		lines = append(lines, sender.OneLine(one, sender.BreaksOrTurns))
+	}
+	if more := len(organizations) - len(lines); more > 0 {
+		lines = append(lines, fmt.Sprintf("and %d more", more))
+	}
+	e.Body = []letter.Span{{Text: strings.Join(lines, "\n")}}
+	return e
 }
