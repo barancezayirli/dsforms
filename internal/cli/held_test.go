@@ -32,7 +32,17 @@ const (
 	arrived    = "arrived"
 	goOn       = "go-on"
 	waits      = "waits"
+
+	haltsItself = "CLI_TEST_HALTS_ITSELF"
 )
+
+// beginsInSteps is begins for a command that halts itself too, as it opens a database and as it
+// commits: a busy computer can have it come to its end between two looks from outside, and each
+// of those moments is waited for. halts lets it go on.
+func beginsInSteps(t *testing.T, args ...string) *process {
+	t.Helper()
+	return beginsWith(t, []string{haltsItself + "=1"}, args...)
+}
 
 // beginsTo is begins for a command that holds at a point, and says when it waits for somebody.
 func beginsTo(t *testing.T, at point, args ...string) *process {
@@ -91,6 +101,20 @@ func (p *process) goesOn() {
 
 // holdsAsTold is the command's side of it.
 func holdsAsTold() {
+	if os.Getenv(haltsItself) != "" {
+		halt := func() {
+			if err := syscall.Kill(os.Getpid(), syscall.SIGSTOP); err != nil {
+				panic(err)
+			}
+		}
+		watching.Lock()
+		defer watching.Unlock()
+		watching.moments = moments{
+			open:   func(string) error { halt(); return nil },
+			commit: func(string) bool { halt(); return false },
+		}
+		return
+	}
 	here := os.Getenv(saysHere)
 	if here == "" {
 		return

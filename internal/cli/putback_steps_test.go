@@ -139,7 +139,7 @@ func TestARestoreThatIsKilled(t *testing.T) { // ORG-AC31
 		images = nil
 		known := map[string]bool{}
 		looks := 0
-		p := begins(t, "org", "restore", s.box, s.given)
+		p := beginsInSteps(t, "org", "restore", s.box, s.given)
 		p.halts([]string{s.dir, s.backups}, func() bool {
 			looks++
 			// It is looked at in a copy, as the next program finds it: a halted one keeps its locks.
@@ -297,7 +297,7 @@ func TestAVisitorWhileAnOrganizationIsPutBack(t *testing.T) { // ORG-AC31
 		rowsOf(t, db) // it stays open, as the service has it: whoever comes first makes its log ready
 		var thanked []string
 		n, refused, put := 0, 0, false
-		p := begins(t, "org", "restore", s.box, s.given)
+		p := beginsInSteps(t, "org", "restore", s.box, s.given)
 		p.halts([]string{s.dir, s.backups}, func() bool {
 			if p.midway(s.file(s.box)) {
 				return true
@@ -604,7 +604,7 @@ func TestACopyOfTheServiceWhileAnOrganizationIsPutBack(t *testing.T) { // ORG-AC
 		defer open.Close()
 		var beside []*process
 		names := ""
-		p := begins(t, "org", "restore", s.box, s.given)
+		p := beginsInSteps(t, "org", "restore", s.box, s.given)
 		p.halts([]string{s.dir, s.backups}, func() bool {
 			if p.midway(s.main(), s.file(s.box)) {
 				return true
