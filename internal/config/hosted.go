@@ -20,6 +20,9 @@ type Hosted struct {
 	Terms      string         // TERMS_VERSION, which version of both: kept with each account
 	Own        []netip.Prefix // OWN_ADDRESSES, the service's own network: no webhook goes there
 	Contact    string         // CONTACT_EMAIL, where an owner asks for more
+
+	StripeKey           string // STRIPE_KEY, empty where nobody can pay
+	StripeWebhookSecret string // STRIPE_WEBHOOK_SECRET, what Stripe signs its news with
 }
 
 // loadHosted reads what the hosted service needs besides the settings of an install; without

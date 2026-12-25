@@ -1,0 +1,424 @@
+// Package stripetest is a Stripe that runs in a test, on this computer. It answers over HTTP
+// what the real one answered to the same requests, which is recorded in testdata and held to
+// it by the tests here, also where that is unexpected: a payment that was paid back leaves the
+// subscription active, one that ended leaves its invoice open, and a sum too small to take waits
+// on the customer's balance.
+//
+// What was not tried with the real one fails the test that asks for it, so that nothing is built
+// on a guess. Try it there first (planning/research/phase-3-stripe.md), then add it.
+package stripetest
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"path"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// Key and Secret are what a Stripe of the tests is asked with, and what it signs its news with.
+const (
+	Key    = "sk_" + "test_made_up_0123456789abcdef"
+	Secret = "whsec_" + "made_up_0123456789abcdef"
+)
+
+// Card is how somebody pays. The four digits are those of the cards that Stripe gives for tests.
+type Card string
+
+const (
+	Good     Card = "4242" // is always charged
+	Refused  Card = "0341" // can be kept, and is refused at each payment
+	Asks     Card = "3184" // the bank wants a confirmation of each payment
+	Disputed Card = "0259" // is charged, and then disputed
+	ByLink   Card = "link" // no card: it has neither a brand nor last four digits
+)
+
+// ErrRefused is a payment that the bank refused.
+var ErrRefused = errors.New("the card was refused")
+
+// Trouble is what goes wrong with a request.
+type Trouble int
+
+const (
+	Away    Trouble = iota // no answer at all, and nothing is done
+	Never                  // no answer until whoever asked gives up, and nothing is done
+	Lost                   // it is done, and the answer is lost
+	Fails                  // 500, nothing is done, and the same key gets the same 500 for a day
+	Busy                   // 429, and nothing is done
+	Garbled                // it is done, and half of the answer comes
+)
+
+// Asked is one request that came.
+type Asked struct {
+	Method, Path, Key string
+	Form              url.Values
+	Status            int // 0 where no answer went out
+}
+
+// News is one thing that Stripe tells. It is sent by the test: once, twice, late or never.
+type News struct {
+	ID, Kind string
+	Body     []byte
+}
+
+// Stripe is one account in test mode.
+type Stripe struct {
+	URL string // where it answers
+
+	t    testing.TB
+	over chan struct{} // the test has ended
+
+	mu       sync.Mutex
+	now      time.Time
+	made     int
+	objects  map[string]obj
+	order    []string // the ids, in the order they were made
+	news     []News
+	asked    []Asked
+	kept     map[string]kept // answers by their key
+	underWay map[string]bool // keys whose request is being worked on
+	troubles []*trouble
+}
+
+type kept struct {
+	of     string // the request
+	status int
+	body   []byte
+	at     time.Time
+}
+
+type trouble struct {
+	match string
+	how   Trouble
+	once  bool
+	holds func() // instead of how
+	met   bool
+	over  bool
+}
+
+// New is a Stripe with nothing in it. Its clock stands still, on a day in the middle of a month.
+func New(t testing.TB) *Stripe {
+	t.Helper()
+	s := &Stripe{t: t, over: make(chan struct{}), now: time.Date(2027, 1, 20, 12, 0, 0, 0, time.UTC),
+		objects: map[string]obj{}, kept: map[string]kept{}, underWay: map[string]bool{}}
+	t.Cleanup(func() {
+		close(s.over)
+		for _, one := range s.troubles {
+			if !one.met {
+				t.Errorf("stripetest: nothing asked %q, which was to go wrong", one.match)
+			}
+		}
+	})
+	return s
+}
+
+// Serve has it answer at URL too, for a program or a browser. Transport is the way without a
+// network, which also works while a test holds the clock (testing/synctest).
+func (s *Stripe) Serve() *Stripe {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got, err := s.answer(r)
+		if err != nil {
+			panic(http.ErrAbortHandler) // the connection is cut
+		}
+		defer got.Body.Close()
+		for name, all := range got.Header {
+			w.Header()[name] = all
+		}
+		w.WriteHeader(got.StatusCode)
+		_, _ = io.Copy(w, got.Body)
+	}))
+	s.URL = server.URL
+	s.t.Cleanup(server.Close)
+	return s
+}
+
+type direct struct{ s *Stripe }
+
+func (d direct) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Body != nil {
+		defer r.Body.Close()
+	}
+	return d.s.answer(r)
+}
+
+// Transport answers every request by itself, whatever address it is for.
+func (s *Stripe) Transport() http.RoundTripper { return direct{s} }
+
+// Now is its time.
+func (s *Stripe) Now() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.now
+}
+
+// Advance moves its time forward, and does on the way what falls due: months are charged,
+// what was noted begins, pages run out.
+func (s *Stripe) Advance(to time.Time) {
+	s.t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if to.Before(s.now) {
+		s.t.Fatalf("stripetest: it is %v, and %v is before", s.now, to)
+	}
+	for {
+		at, do := s.nextDue()
+		if do == nil || at.After(to) {
+			break
+		}
+		if at.After(s.now) {
+			s.now = at
+		}
+		do()
+	}
+	s.now = to
+}
+
+// Sells makes a product with a price for each month, tax included, as somebody does in Stripe.
+func (s *Stripe) Sells(name string, cents int, settings map[string]string) (product, price string) {
+	s.t.Helper()
+	form := []string{"name", name}
+	for k, v := range settings {
+		form = append(form, "metadata["+k+"]", v)
+	}
+	product, _ = s.Does("POST", "products", form...)["id"].(string)
+	price, _ = s.Does("POST", "prices", "product", product, "currency", "usd", "unit_amount", fmt.Sprint(cents), "recurring[interval]", "month", "tax_behavior", "inclusive")["id"].(string)
+	return product, price
+}
+
+// Bought is an organization that has paid for the days left on a payment page, as our own opens it.
+func (s *Stripe) Bought(organization string, with Card, prices ...string) (customer, subscription string) {
+	s.t.Helper()
+	customer, _ = s.Does("POST", "customers", "email", "owner@example.com", "metadata[organization]", organization)["id"].(string)
+	const more = "subscription_data"
+	form := []string{"mode", "subscription", "customer", customer, "managed_payments[enabled]", "true",
+		more + "[billing_cycle_anchor_config][day_of_month]", "1", more + "[billing_cycle_anchor_config][hour]", "10", more + "[proration_behavior]", "create_prorations",
+		more + "[metadata][organization]", organization, "metadata[organization]", organization, "success_url", "https://forms.example/ok"}
+	for n, price := range prices {
+		form = append(form, fmt.Sprintf("line_items[%d][price]", n), price, fmt.Sprintf("line_items[%d][quantity]", n), "1")
+	}
+	page := s.Does("POST", "checkout/sessions", form...)
+	at, _ := page["url"].(string)
+	if err := s.Pays(at, with); err != nil {
+		s.t.Fatalf("stripetest: %v, for %v", err, page)
+	}
+	id, _ := page["id"].(string)
+	subscription, _ = s.Does("GET", "checkout/sessions/"+id)["subscription"].(string)
+	return customer, subscription
+}
+
+// Does is one request of somebody who works in Stripe itself, or of a customer at Link: a
+// product is changed, a payment paid back, a subscription ended. No trouble meets it, and
+// it isn't among what was Asked. It gives the answer, which has "error" where it was refused.
+func (s *Stripe) Does(method, where string, form ...string) map[string]any {
+	s.t.Helper()
+	if len(form)%2 != 0 {
+		s.t.Fatalf("stripetest: a name without its value: %q", form)
+	}
+	all := url.Values{}
+	for n := 0; n < len(form); n += 2 {
+		all.Add(form[n], form[n+1])
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, body := s.does(method, "/v1/"+where, all)
+	var out map[string]any
+	if err := json.Unmarshal(body, &out); err != nil {
+		s.t.Fatal(err)
+	}
+	return out
+}
+
+// Meets has one request go wrong: the next that matches, such as "POST /v1/refunds" or
+// "GET /v1/invoices/*". A test fails where none came.
+func (s *Stripe) Meets(match string, how Trouble) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.troubles = append(s.troubles, &trouble{match: match, how: how, once: true})
+}
+
+// Breaks has every request that matches go wrong until mended is called. "* *" is all.
+func (s *Stripe) Breaks(match string, how Trouble) (mended func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	one := &trouble{match: match, how: how}
+	s.troubles = append(s.troubles, one)
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		one.over = true
+	}
+}
+
+// Holds does the next request that matches and keeps its answer back until letGo is called.
+// done is closed once it is done.
+func (s *Stripe) Holds(match string) (done <-chan struct{}, letGo func()) {
+	is, free := make(chan struct{}), make(chan struct{})
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.troubles = append(s.troubles, &trouble{match: match, once: true, holds: func() {
+		close(is)
+		select {
+		case <-free:
+		case <-s.over:
+		}
+	}})
+	return is, sync.OnceFunc(func() { close(free) })
+}
+
+// Asked is every request that came so far.
+func (s *Stripe) Asked() []Asked {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.asked)
+}
+
+// News is everything it had to tell so far, in the order it happened.
+func (s *Stripe) News() []News {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.news)
+}
+
+// Proof is the header "Stripe-Signature" of news that is sent at a moment.
+func Proof(body []byte, secret string, at time.Time) string {
+	sum := hmac.New(sha256.New, []byte(secret))
+	fmt.Fprintf(sum, "%d.%s", at.Unix(), body)
+	return fmt.Sprintf("t=%d,v1=%s", at.Unix(), hex.EncodeToString(sum.Sum(nil)))
+}
+
+// meets is the trouble of a request, if there is any.
+func (s *Stripe) meets(what string) *trouble {
+	for _, one := range s.troubles {
+		method, where, _ := strings.Cut(one.match, " ")
+		gotMethod, got, _ := strings.Cut(what, " ")
+		if one.over || method != "*" && method != gotMethod {
+			continue
+		}
+		if ok, err := path.Match(where, got); where != "*" && (err != nil || !ok) {
+			continue
+		}
+		one.met, one.over = true, one.once
+		return one
+	}
+	return nil
+}
+
+var errCut = errors.New("the connection was cut")
+
+// answer is what a request gets, and an error where it gets nothing.
+func (s *Stripe) answer(r *http.Request) (*http.Response, error) {
+	form := r.URL.Query()
+	if r.Body != nil {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			return nil, err
+		}
+		if form, err = url.ParseQuery(string(body)); err != nil {
+			return nil, err
+		}
+		for name, all := range r.URL.Query() {
+			form[name] = append(form[name], all...)
+		}
+	}
+	key := r.Header.Get("Idempotency-Key")
+	if r.Method != http.MethodPost {
+		key = ""
+	}
+	s.mu.Lock()
+	one := s.meets(r.Method + " " + r.URL.Path)
+	mine := len(s.asked)
+	s.asked = append(s.asked, Asked{Method: r.Method, Path: r.URL.Path, Key: key, Form: form})
+	how := Trouble(-1)
+	if one != nil && one.holds == nil {
+		how = one.how
+	}
+	respond := func(status int, body []byte, again bool) *http.Response {
+		s.asked[mine].Status = status
+		h := http.Header{"Content-Type": {"application/json"}, "Request-Id": {fmt.Sprint("req_", mine)}}
+		if again {
+			h.Set("Idempotent-Replayed", "true")
+		}
+		return &http.Response{StatusCode: status, Status: fmt.Sprint(status, " ", http.StatusText(status)), Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
+			Header: h, Body: io.NopCloser(strings.NewReader(string(body))), ContentLength: int64(len(body)), Request: r}
+	}
+	defer s.mu.Unlock()
+
+	switch how {
+	case Away:
+		return nil, errCut
+	case Never:
+		s.mu.Unlock()
+		defer s.mu.Lock()
+		select {
+		case <-r.Context().Done():
+			return nil, context.Cause(r.Context())
+		case <-s.over:
+			return nil, errCut
+		}
+	case Busy:
+		return respond(refuse(429, "invalid_request_error", "rate_limit", "Too many requests hit the API too quickly.").json(false)), nil
+	}
+	if got := r.Header.Get("Authorization"); got != "Bearer "+Key {
+		return respond(wrongKey(strings.TrimPrefix(got, "Bearer ")).json(false)), nil
+	}
+	if v := r.Header.Get("Stripe-Version"); !strings.HasSuffix(v, ".endive") {
+		s.t.Errorf("stripetest: asked with version %q, and the answers were recorded with another", v)
+	}
+	of := r.Method + " " + r.URL.Path + "?" + form.Encode()
+	if key != "" {
+		if s.underWay[key] {
+			return respond(refuse(409, "invalid_request_error", "idempotency_key_in_use", "There is currently another in-progress request using this Idempotent Key.").json(false)), nil
+		}
+		if was, ok := s.kept[key]; ok && s.now.Sub(was.at) < 24*time.Hour {
+			if was.of != of {
+				return respond(refuse(400, "idempotency_error", "", "Keys for idempotent requests can only be used with the same parameters they were first used with.").json(false)), nil
+			}
+			return respond(was.status, was.body, true), nil
+		}
+		s.underWay[key] = true
+		defer delete(s.underWay, key)
+	}
+	var status int
+	var body []byte
+	if how == Fails {
+		status, body, _ = refuse(500, "api_error", "", "An unknown error occurred.").json(false)
+	} else {
+		status, body = s.does(r.Method, r.URL.Path, form)
+	}
+	// What is refused before anything was tried is not kept.
+	if key != "" && (status < 400 || status == 402 || status >= 500) {
+		s.kept[key] = kept{of, status, body, s.now}
+	}
+	if one != nil && one.holds != nil {
+		s.mu.Unlock()
+		one.holds()
+		s.mu.Lock()
+	}
+	switch how {
+	case Lost:
+		return nil, errCut
+	case Garbled:
+		return respond(status, body[:len(body)/2], false), nil
+	}
+	return respond(status, body, false), nil
+}
+
+func wrongKey(got string) *refusal {
+	shown := got
+	if n := len(got); n > 12 {
+		shown = got[:8] + strings.Repeat("*", n-12) + got[n-4:] // not tried: taken as the worst it could show
+	}
+	return refuse(401, "invalid_request_error", "", "Invalid API Key provided: "+shown)
+}

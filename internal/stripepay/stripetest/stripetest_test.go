@@ -1,0 +1,323 @@
+package stripetest
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+)
+
+// watched is a test that notes what would have failed it.
+type watched struct {
+	testing.TB
+	said []string
+	end  []func()
+}
+
+func (w *watched) Errorf(f string, a ...any) { w.said = append(w.said, fmt.Sprintf(f, a...)) }
+func (w *watched) Cleanup(f func())          { w.end = append(w.end, f) }
+func (w *watched) ends() {
+	for _, f := range w.end {
+		f()
+	}
+}
+
+// try is one request by itself.
+func try(ctx context.Context, s *Stripe, method, path, key string, form ...string) (int, string, error) {
+	all := url.Values{}
+	for n := 0; n+1 < len(form); n += 2 {
+		all.Add(form[n], form[n+1])
+	}
+	r, err := http.NewRequestWithContext(ctx, method, "https://stripe.invalid"+path, strings.NewReader(all.Encode()))
+	if err != nil {
+		return 0, "", err
+	}
+	r.Header.Set("Authorization", "Bearer "+Key)
+	r.Header.Set("Stripe-Version", "2026-12-16.endive")
+	if key != "" {
+		r.Header.Set("Idempotency-Key", key)
+	}
+	got, err := s.Transport().RoundTrip(r)
+	if err != nil {
+		return 0, "", err
+	}
+	defer got.Body.Close()
+	body, err := io.ReadAll(got.Body)
+	return got.StatusCode, string(body), err
+}
+
+func customers(s *Stripe) int {
+	return len(s.Does("GET", "customers", "limit", "100")["data"].([]any))
+}
+
+func TestEachTroubleDoesWhatItSays(t *testing.T) { // PAY-AC10, PAY-E5, PAY-E7
+	t.Parallel()
+	for _, one := range []struct {
+		name    string
+		how     Trouble
+		status  int // of the answer, 0 for none
+		done    int // customers there are after the first try
+		again   int // the status of a second try with the same key
+		already bool
+	}{
+		{"away", Away, 0, 0, 200, false},
+		{"the answer is lost", Lost, 0, 1, 200, true},
+		{"it fails, and the key keeps the failure", Fails, 500, 0, 500, false},
+		{"too many requests", Busy, 429, 0, 200, false},
+		{"half of the answer", Garbled, 200, 1, 200, true},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			t.Parallel()
+			s := New(t)
+			s.Meets("POST /v1/customers", one.how)
+			status, body, err := try(t.Context(), s, "POST", "/v1/customers", "a key", "email", "ada@example.com")
+			if status != one.status || (status == 0) != (err != nil) || customers(s) != one.done {
+				t.Errorf("it is %d %v with %d customers, want %d and %d", status, err, customers(s), one.status, one.done)
+			}
+			if one.how == Garbled && strings.HasSuffix(body, "}") {
+				t.Errorf("the whole answer came: %s", body)
+			}
+			if status, _, _ = try(t.Context(), s, "POST", "/v1/customers", "a key", "email", "ada@example.com"); status != one.again {
+				t.Errorf("once more it is %d, want %d", status, one.again)
+			}
+			if want := min(one.done+1, 1); one.again == 200 && customers(s) != want {
+				t.Errorf("%d customers after the second try, want %d", customers(s), want)
+			}
+			if got := s.Asked(); len(got) != 2 || got[0].Status != one.status || got[1].Key != "a key" {
+				t.Errorf("asked was %+v", got)
+			}
+		})
+	}
+}
+
+func TestOneThatNeverAnswersEndsWithWhoeverAsked(t *testing.T) { // PAY-E7
+	t.Parallel()
+	s := New(t)
+	s.Meets("* *", Never)
+	ctx, cancel := context.WithCancelCause(t.Context())
+	gone := errors.New("gave up")
+	time.AfterFunc(20*time.Millisecond, func() { cancel(gone) })
+	if _, _, err := try(ctx, s, "POST", "/v1/customers", ""); !errors.Is(err, gone) {
+		t.Errorf("it ended with %v", err)
+	}
+	if customers(s) != 0 {
+		t.Error("it was done")
+	}
+}
+
+func TestAKeyIsKeptForADay(t *testing.T) { // PAY-AC10
+	t.Parallel()
+	s := New(t)
+	for _, one := range []struct {
+		after time.Duration
+		want  int
+	}{{0, 1}, {24*time.Hour - time.Second, 1}, {time.Second, 2}} {
+		s.Advance(s.Now().Add(one.after))
+		if status, _, err := try(t.Context(), s, "POST", "/v1/customers", "a key"); status != 200 || err != nil || customers(s) != one.want {
+			t.Errorf("%v later it is %d %v with %d customers, want %d", one.after, status, err, customers(s), one.want)
+		}
+	}
+}
+
+func TestTwoAtOnceWithOneKeyAreDoneOnce(t *testing.T) { // PAY-AC10, as recorded in keys.json
+	t.Parallel()
+	s := New(t)
+	done, letGo := s.Holds("POST /v1/customers")
+	first := make(chan int, 1)
+	go func() {
+		status, _, _ := try(t.Context(), s, "POST", "/v1/customers", "a key")
+		first <- status
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the first was not done in 5 seconds")
+	}
+	var want step
+	for _, one := range recorded(t, "keys") {
+		if one.Status == 409 {
+			want = one
+		}
+	}
+	code := want.Answer["error"].(map[string]any)["code"].(string)
+	if status, body, err := try(t.Context(), s, "POST", "/v1/customers", "a key"); status != 409 || err != nil || !strings.Contains(body, code) {
+		t.Errorf("the second is answered %d %v %s, want 409 with %q", status, err, body, code)
+	}
+	letGo()
+	if got := <-first; got != 200 || customers(s) != 1 {
+		t.Errorf("the first is answered %d, with %d customers", got, customers(s))
+	}
+}
+
+func TestWhatWasNotTriedWithStripeFailsTheTest(t *testing.T) {
+	t.Parallel()
+	for _, one := range []struct{ name, method, path, form string }{
+		{"an address", "GET", "/v1/tokens", ""},
+		{"a name", "POST", "/v1/customers", "phone"},
+		{"another way to pay a change", "POST", "/v1/subscriptions/SUB", "items[0][price]"},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			t.Parallel()
+			w := &watched{TB: t}
+			s := New(w)
+			_, small := s.Sells("A plan (made up)", 1000, nil)
+			_, price := s.Sells("Another (made up)", 3000, nil)
+			_, sub := s.Bought("an organization", Good, small)
+			if len(w.said) != 0 {
+				t.Fatalf("it said %q before", w.said)
+			}
+			_, _, err := try(t.Context(), s, one.method, strings.ReplaceAll(one.path, "SUB", sub), "", one.form, price)
+			if err != nil || len(w.said) == 0 {
+				t.Errorf("it is %v, and nothing was said", err)
+			}
+		})
+	}
+	w := &watched{TB: t}
+	New(w).Meets("POST /v1/refunds", Lost)
+	if w.ends(); len(w.said) != 1 || !strings.Contains(w.said[0], "POST /v1/refunds") {
+		t.Errorf("a trouble that met nothing says %q", w.said)
+	}
+}
+
+func pageFor(s *Stripe, price string) map[string]any {
+	const anchor = "subscription_data[billing_cycle_anchor_config]"
+	customer := s.Does("POST", "customers", "email", "ada@example.com")["id"].(string)
+	return s.Does("POST", "checkout/sessions", "mode", "subscription", "customer", customer, "line_items[0][price]", price, "line_items[0][quantity]", "1", "managed_payments[enabled]", "true",
+		anchor+"[day_of_month]", "1", anchor+"[hour]", "10", "subscription_data[proration_behavior]", "create_prorations", "success_url", "https://forms.example/ok")
+}
+
+func TestAPaymentPageRunsOutAndIsPaidOnce(t *testing.T) { // PAY-E27
+	t.Parallel()
+	s := New(t)
+	_, price := s.Sells("A plan (made up)", 1000, nil)
+	page := pageFor(s, price)
+	at, id := page["url"].(string), page["id"].(string)
+	if err := s.Pays(at, Refused); !errors.Is(err, ErrRefused) {
+		t.Errorf("a refused card is %v", err)
+	}
+	if got := s.Does("GET", "checkout/sessions/"+id); got["status"] != "open" || got["subscription"] != nil {
+		t.Errorf("after a refusal it is %v", got)
+	}
+	s.Advance(s.Now().Add(24*time.Hour - time.Second))
+	if got := s.Does("GET", "checkout/sessions/"+id)["status"]; got != "open" {
+		t.Errorf("a second before a day is over it is %v", got)
+	}
+	s.Advance(s.Now().Add(time.Second))
+	if got := s.Does("GET", "checkout/sessions/"+id); got["status"] != "expired" || got["url"] != nil {
+		t.Errorf("after a day it is %v", got)
+	}
+	if err := s.Pays(at, Good); err == nil {
+		t.Error("one that ran out was paid")
+	}
+	next := pageFor(s, price)["url"].(string)
+	if err := s.Pays(next, ByLink); err != nil {
+		t.Error(err)
+	}
+	if err := s.Pays(next, Good); err == nil {
+		t.Error("one was paid twice")
+	}
+}
+
+func TestItsSearchIsAMinuteBehind(t *testing.T) { // as recorded in month.json
+	t.Parallel()
+	s := New(t)
+	s.Does("POST", "customers", "metadata[organization]", "an organization")
+	for _, one := range []struct {
+		after time.Duration
+		want  int
+	}{{59 * time.Second, 0}, {time.Second, 1}} {
+		s.Advance(s.Now().Add(one.after))
+		if got := s.Does("GET", "customers/search", "query", "metadata['organization']:'an organization'")["data"].([]any); len(got) != one.want {
+			t.Errorf("it finds %d, want %d", len(got), one.want)
+		}
+	}
+}
+
+func TestItAnswersOverHTTP(t *testing.T) { // design §5
+	t.Parallel()
+	s := New(t).Serve()
+	s.Meets("POST /v1/customers", Lost)
+	for n, one := range []struct {
+		key  string
+		want int
+	}{{Key, 0}, {Key, 200}, {"another", 401}} {
+		r, err := http.NewRequest("POST", s.URL+"/v1/customers", strings.NewReader("email=ada%40example.com"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header.Set("Authorization", "Bearer "+one.key)
+		r.Header.Set("Stripe-Version", "2026-12-16.endive")
+		got, err := http.DefaultClient.Do(r)
+		if (err != nil) != (one.want == 0) {
+			t.Fatalf("request %d ends with %v", n, err)
+		}
+		if err == nil {
+			got.Body.Close()
+			if got.StatusCode != one.want || got.Header.Get("Request-Id") == "" {
+				t.Errorf("request %d is answered %d, want %d", n, got.StatusCode, one.want)
+			}
+		}
+	}
+	if customers(s) != 2 {
+		t.Errorf("%d customers, want both that were done", customers(s))
+	}
+}
+
+// What would name the account whose answers these are, or open it.
+var secret = regexp.MustCompile(`(?i)(?:sk|rk|pk)_(?:test|live)_\w{8,}|whsec_\w{8,}|acct_\w+|client_secret|_secret_|https?://[\w.]*stripe\.com/\S*(?:secret|key|acct|/c/|/i/|/p/|req_)|https?://(?:checkout|invoice|billing|dashboard|pay|files)\.stripe\.com|\bcur_|\b(?:\d{1,3}\.){3}\d{1,3}\b`)
+
+var idLike = regexp.MustCompile(`\b[a-z]+(?:_[a-z]+)*_[A-Za-z0-9]{8,}\b`)
+var mail = regexp.MustCompile(`[\w.+-]+@[\w.-]+`)
+
+// names is what is wrong with a recorded answer.
+func names(body string) (out []string) {
+	out = secret.FindAllString(body, -1)
+	for _, id := range idLike.FindAllString(body, -1) {
+		if own := id[strings.LastIndex(id, "_")+1:]; own != strings.ToLower(own) && !anID.MatchString(id) && !strings.Contains(id, "_madeup") {
+			out = append(out, id)
+		}
+	}
+	for _, one := range mail.FindAllString(body, -1) {
+		if !strings.HasSuffix(one, "@example.com") {
+			out = append(out, one)
+		}
+	}
+	return out
+}
+
+func TestTheRecordedAnswersNameNoAccountAndNoSecret(t *testing.T) { // PAY-R15
+	t.Parallel()
+	all, err := os.ReadDir("testdata")
+	if err != nil || len(all) < 10 {
+		t.Fatalf("%d files: %v", len(all), err)
+	}
+	for _, one := range all {
+		body, err := os.ReadFile("testdata/" + one.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := names(string(body)); len(got) != 0 {
+			t.Errorf("%s holds %d words that belong to somebody: replace them as testdata's others are", one.Name(), len(got))
+		}
+	}
+	for _, bad := range []string{
+		"sk_" + "test_0123456789abcdef", "rk_" + "live_0123456789abcdef", "whsec_" + "0123456789abcdef", "acct_" + "1AbCdEfGh", "sub_1Q2w3E4r5T6y7U8i", "si_AbCdEfGhIjKlMn",
+		"cs_test_a1B2c3D4e5F6g7H8", "pi_1AbCdEfGhIjKl_" + "secret_AbCd", "https://checkout.stripe.com/c/pay/x", "https://dashboard.stripe.com/x", "somebody@mail.example", "203.0.113.7",
+	} {
+		if len(names(`{"a":"`+bad+`"}`)) == 0 {
+			t.Errorf("%q would not be found", bad)
+		}
+	}
+	for _, good := range []string{"sub_1MadeUp00000000000000001", "https://stripe.com/docs/api/idempotent_requests", "ada@example.com", "subscription_payment_intent_requires_action"} {
+		if got := names(`{"a":"` + good + `"}`); len(got) != 0 {
+			t.Errorf("%q is taken for %q", good, got)
+		}
+	}
+}

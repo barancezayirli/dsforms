@@ -1,0 +1,434 @@
+package stripetest
+
+import (
+	"fmt"
+	"slices"
+	"time"
+)
+
+// The subscription.
+
+func listSubscriptions(r request) (any, *refusal) {
+	return r.page("subscriptions", r.s.all("subscription", func(o obj) bool {
+		status := r.get("status")
+		return r.matches(o, "customer") && (status == "all" || status == "" && o["status"] != "canceled" || o["status"] == status)
+	}))
+}
+
+// change is what a request makes of the items, and what it costs today.
+func (r request) change(sub obj, under string) (rows, lines []obj, no *refusal) {
+	s, named := r.s, func(name string) string {
+		if under == "" {
+			return name
+		}
+		return under + "[" + name + "]"
+	}
+	end, at := time.Unix(whole(sub["_until"]), 0).UTC(), s.now
+	if r.form.Has(named("proration_date")) {
+		at = time.Unix(r.number(named("proration_date")), 0).UTC()
+		if at.Unix() < whole(sub["_from"]) || at.After(end) {
+			return nil, nil, bad("Invalid proration_date: it is outside of the current period.")
+		}
+	}
+	costs := func(price obj) int64 {
+		return share(whole(price["unit_amount"]), at, end, end.Sub(end.AddDate(0, -1, 0)))
+	}
+	rows = slices.Clone(items(sub))
+	for _, row := range r.rows(named("items")) {
+		price, no := s.one("price", row["price"], "price")
+		if no != nil {
+			no.status = 400
+			return nil, nil, no
+		}
+		more := func(old obj, cents int64, says string, of obj) {
+			line := s.line(sub, old, of, cents, true, at, end)
+			line["description"] = says + " time on " + s.called(of) + " after " + at.Format("02 Jan 2006")
+			lines = append(lines, line)
+		}
+		if row["id"] == "" {
+			added := s.item(sub, row["price"])
+			rows = append(rows, added)
+			more(added, costs(price), "Remaining", price)
+			added["_paid"] = lines[len(lines)-1]
+			continue
+		}
+		n := slices.IndexFunc(rows, func(o obj) bool { return o["id"] == row["id"] })
+		if n < 0 {
+			return nil, nil, missing("subscription_item", row["id"])
+		}
+		was, _ := rows[n]["price"].(obj)
+		if was["id"] == price["id"] {
+			continue
+		}
+		next := obj{}
+		for k, v := range rows[n] {
+			next[k] = v
+		}
+		next["price"] = price
+		rows[n] = next
+		more(next, -unused(next, at, end), "Unused", was)
+		more(next, costs(price), "Remaining", price)
+		next["_paid"] = lines[len(lines)-1]
+	}
+	return rows, lines, nil
+}
+
+// unused is the part of what was paid for a row that is still to come. It is of the sum that
+// was charged, which isn't always that share of the price.
+func unused(row obj, at, end time.Time) int64 {
+	line, _ := row["_paid"].(obj)
+	over, _ := line["period"].(obj)
+	return share(whole(line["amount"]), at, end, time.Duration(whole(over["end"])-whole(over["start"]))*time.Second)
+}
+
+func preview(r request) (any, *refusal) {
+	sub, no := r.s.one("subscription", r.get("subscription"), "subscription")
+	if no != nil {
+		return nil, no
+	}
+	const under = "subscription_details"
+	if r.get(under+"[proration_behavior]") != "always_invoice" {
+		r.s.t.Errorf("stripetest: a preview was only tried with always_invoice")
+	}
+	_, lines, no := r.change(sub, under)
+	if no != nil {
+		return nil, no
+	}
+	out := r.s.bill(sub, "upcoming", lines)
+	r.s.made++
+	out["id"], out["object"], out["livemode"] = fmt.Sprintf("upcoming_in_%014d", r.s.made), "invoice", false
+	out["status_transitions"] = obj{"finalized_at": nil, "paid_at": nil, "voided_at": nil}
+	out["number"], out["hosted_invoice_url"], out["invoice_pdf"] = nil, nil, nil
+	at := r.s.unix()
+	if r.form.Has(under + "[proration_date]") {
+		at = r.number(under + "[proration_date]")
+	}
+	out["parent"].(obj)["subscription_details"].(obj)["subscription_proration_date"] = at
+	return out, nil
+}
+
+func changeSubscription(r request) (any, *refusal) {
+	s := r.s
+	sub, no := s.one("subscription", r.id, "subscription")
+	if no != nil {
+		return nil, no
+	}
+	if sub["status"] == "canceled" {
+		return nil, refuse(400, "invalid_request_error", "invalid_canceled_subscription_fields", "A canceled subscription can only update its cancellation_details and metadata.")
+	}
+	if r.form.Has("cancel_at_period_end") {
+		if sub["schedule"] != nil {
+			return nil, bad("The subscription is managed by the subscription schedule `%s`, and updating any cancelation behavior directly is not allowed.", sub["schedule"])
+		}
+		end := r.yes("cancel_at_period_end")
+		sub["cancel_at_period_end"], sub["cancel_at"], sub["canceled_at"] = end, nil, nil
+		if end {
+			sub["cancel_at"], sub["canceled_at"] = sub["_until"], s.unix()
+		}
+	}
+	for k, v := range r.settings("metadata") {
+		sub["metadata"].(obj)[k] = v
+	}
+	if len(r.rows("items")) > 0 {
+		if no := r.changeItems(sub); no != nil {
+			return nil, no
+		}
+	}
+	s.tell("customer.subscription.updated", sub)
+	return sub, nil
+}
+
+func (r request) changeItems(sub obj) *refusal {
+	s, how := r.s, r.get("payment_behavior")
+	rows, lines, no := r.change(sub, "")
+	if no != nil {
+		return no
+	}
+	if len(lines) == 0 {
+		return nil
+	}
+	cost := int64(0)
+	for _, one := range lines {
+		cost += whole(one["amount"])
+	}
+	switch {
+	case r.get("proration_behavior") != "always_invoice" || how != "error_if_incomplete" && how != "pending_if_incomplete":
+		s.t.Errorf("stripetest: a change was only tried that is paid at once, not with %v", r.form)
+	case sub["schedule"] != nil:
+		s.t.Errorf("stripetest: something is noted for the end of the month: release it first, or it comes back on the 1st")
+	case sub["status"] != "active":
+		s.t.Errorf("stripetest: a change of a subscription that is %s was not tried", sub["status"])
+	case cost <= 0:
+		s.t.Errorf("stripetest: a change that costs %d today was not tried: less begins on the 1st, with a schedule", cost)
+	}
+	// Another change takes the place of one that waits for the bank, also where it fails itself.
+	if sub["pending_update"] != nil {
+		s.drops(sub)
+	}
+	card := s.objects[text(sub["default_payment_method"])]
+	with, _ := card["_card"].(Card)
+	taken := cost+whole(s.objects[text(sub["customer"])]["balance"]) >= smallest
+	if how == "error_if_incomplete" && taken {
+		switch with {
+		case Refused:
+			return declined()
+		case Asks:
+			return refuse(402, "card_error", "subscription_payment_intent_requires_action", "Payment for this subscription requires additional user action, but the requested payment behavior doesn't save the invoice or PaymentIntent.")
+		}
+	}
+	i := s.invoice(sub, "subscription_update", lines)
+	i["_then"] = rows
+	if s.charges(i, card, false) == paid {
+		return nil
+	}
+	// It names what is to change, and not what stays.
+	had := items(sub)
+	changed := slices.DeleteFunc(slices.Clone(rows), func(o obj) bool {
+		return slices.ContainsFunc(had, func(was obj) bool {
+			return was["id"] == o["id"] && was["price"].(obj)["id"] == o["price"].(obj)["id"]
+		})
+	})
+	sub["pending_update"] = obj{"expires_at": s.now.Add(23 * time.Hour).Unix(), "subscription_items": changed}
+	if with == Refused { // it leaves an invoice that is tried again: never use it for that
+		i["attempt_count"], i["next_payment_attempt"] = int64(1), s.now.Add(47*time.Hour).Unix()
+	}
+	return nil
+}
+
+// drops takes away a change that waited for the bank.
+func (s *Stripe) drops(sub obj) {
+	sub["pending_update"] = nil
+	for _, i := range s.all("invoice", func(o obj) bool { return o["_subscription"] == sub["id"] && o["status"] == "open" && has(o, "_then") }) {
+		s.voids(i)
+	}
+}
+
+func endSubscription(r request) (any, *refusal) {
+	sub, no := r.s.one("subscription", r.id, "subscription")
+	if no != nil {
+		return nil, no
+	}
+	if sub["status"] == "canceled" {
+		return nil, missing("subscription", r.id)
+	}
+	if r.yes("prorate") || r.yes("invoice_now") {
+		r.s.t.Errorf("stripetest: to end a subscription with an invoice was not tried")
+	}
+	r.s.ends(sub)
+	return sub, nil
+}
+
+// ends leaves an open invoice as it is, but Stripe tries it no more.
+func (s *Stripe) ends(sub obj) {
+	if sub["pending_update"] != nil {
+		s.drops(sub)
+	}
+	if k := s.objects[text(sub["schedule"])]; k != nil {
+		k["status"], k["current_phase"], sub["schedule"] = "canceled", nil, nil
+	}
+	sub["status"], sub["ended_at"] = "canceled", s.unix()
+	if sub["canceled_at"] == nil {
+		sub["canceled_at"] = s.unix()
+	}
+	for _, i := range s.all("invoice", func(o obj) bool { return o["_subscription"] == sub["id"] && o["status"] == "open" }) {
+		i["auto_advance"], i["next_payment_attempt"] = false, nil
+	}
+	s.tell("customer.subscription.deleted", sub)
+}
+
+// What is noted for the end of the month.
+
+func makeSchedule(r request) (any, *refusal) {
+	s := r.s
+	sub, no := s.one("subscription", r.get("from_subscription"), "subscription")
+	if no != nil {
+		return nil, no
+	}
+	if sub["schedule"] != nil {
+		return nil, bad("You cannot migrate a subscription that is already attached to a schedule: `%s`.", sub["schedule"])
+	}
+	if sub["status"] != "active" {
+		s.t.Errorf("stripetest: to note something for a subscription that is %s was not tried", sub["status"])
+	}
+	var now []obj
+	for _, one := range items(sub) {
+		now = append(now, obj{"price": one["price"].(obj)["id"], "quantity": int64(1)})
+	}
+	// Over a cancellation it goes on to the end, and only cancel_at still says so.
+	end, phase := "release", func(from, until any) obj {
+		return obj{"start_date": from, "end_date": until, "items": now, "proration_behavior": "create_prorations"}
+	}
+	phases := []obj{phase(sub["_from"], sub["_until"])}
+	if sub["cancel_at"] != nil {
+		end, sub["cancel_at_period_end"] = "cancel", false
+	} else {
+		phases = append(phases, phase(sub["_until"], time.Unix(whole(sub["_until"]), 0).UTC().AddDate(0, 1, 0).Unix()))
+	}
+	k := s.make("sub_sched", "subscription_schedule", obj{"status": "active", "subscription": sub["id"], "released_subscription": nil, "customer": sub["customer"], "end_behavior": end,
+		"current_phase": obj{"start_date": sub["_from"], "end_date": sub["_until"]},
+		"phases":        phases})
+	sub["schedule"] = k["id"]
+	return k, nil
+}
+
+func changeSchedule(r request) (any, *refusal) {
+	s := r.s
+	k, no := s.one("subscription_schedule", r.id, "subscription schedule")
+	if no != nil {
+		return nil, no
+	}
+	if k["status"] != "active" {
+		return nil, bad("You cannot update a subscription schedule that is currently in the `%s` status.", k["status"])
+	}
+	first := k["phases"].([]obj)[0]
+	var phases []obj
+	for n := 0; r.form.Has(fmt.Sprintf("phases[%d][items][0][price]", n)); n++ {
+		of := fmt.Sprintf("phases[%d]", n)
+		one := obj{"start_date": r.number(of + "[start_date]"), "end_date": r.number(of + "[end_date]"), "proration_behavior": r.get(of + "[proration_behavior]")}
+		if n > 0 {
+			one["start_date"] = phases[n-1]["end_date"]
+			one["end_date"] = time.Unix(whole(one["start_date"]), 0).UTC().AddDate(0, 1, 0).Unix()
+			if r.get(of+"[duration][interval]") != "month" {
+				s.t.Errorf("stripetest: a phase was only tried for one month")
+			}
+		}
+		var now []obj
+		for _, row := range r.rows(of + "[items]") {
+			price, no := s.one("price", row["price"], "price")
+			if no != nil {
+				no.status = 400
+				return nil, no
+			}
+			now = append(now, obj{"price": price["id"], "quantity": int64(1)})
+		}
+		one["items"] = now
+		phases = append(phases, one)
+	}
+	if len(phases) != 2 || phases[0]["start_date"] != first["start_date"] || phases[0]["end_date"] != first["end_date"] || phases[1]["proration_behavior"] != "none" || r.get("end_behavior") != "release" {
+		s.t.Errorf("stripetest: a schedule was only tried with this month as it is, then one month more, nothing to pay between them, and released after it. Asked was %v", r.form)
+	}
+	k["phases"], k["end_behavior"] = phases, r.get("end_behavior")
+	return k, nil
+}
+
+func release(r request) (any, *refusal) {
+	k, no := r.s.one("subscription_schedule", r.id, "subscription schedule")
+	if no != nil {
+		return nil, no
+	}
+	if k["status"] != "active" {
+		return nil, bad("You cannot release a subscription schedule that is currently in the `%s` status. It must be in `not_started, active` status to be released.", k["status"])
+	}
+	r.s.releases(k)
+	return k, nil
+}
+
+func (s *Stripe) releases(k obj) {
+	sub := s.objects[text(k["subscription"])]
+	k["status"], k["released_subscription"], k["subscription"], k["current_phase"], sub["schedule"] = "released", sub["id"], nil, nil, nil
+	s.tell("customer.subscription.updated", sub)
+}
+
+// nextDue is the next thing that time brings, and nil where nothing is on its way.
+func (s *Stripe) nextDue() (at time.Time, do func()) {
+	is := func(when int64, what func()) {
+		if t := time.Unix(when, 0).UTC(); do == nil || t.Before(at) {
+			at, do = t, what
+		}
+	}
+	for _, id := range s.order {
+		o := s.objects[id]
+		switch o["object"] {
+		case "checkout.session":
+			if o["status"] == "open" {
+				is(whole(o["expires_at"]), func() { s.runsOut(o) })
+			}
+		case "subscription":
+			if o["status"] == "canceled" {
+				continue
+			}
+			if wait, ok := o["pending_update"].(obj); ok {
+				is(whole(wait["expires_at"]), func() { s.drops(o); s.tell("customer.subscription.updated", o) })
+			}
+			is(whole(o["_until"]), func() { s.turns(o) })
+		case "invoice":
+			if o["status"] == "draft" { // a month is charged an hour after it began
+				is(whole(o["created"])+3600, func() { s.takesMonth(o) })
+			} else if next := whole(o["next_payment_attempt"]); o["status"] == "open" && next > 0 {
+				is(next, func() { s.tries(o) })
+			}
+		}
+	}
+	return at, do
+}
+
+// turns begins a new month, or ends what was to end.
+func (s *Stripe) turns(sub obj) {
+	from := time.Unix(whole(sub["_until"]), 0).UTC()
+	if at := whole(sub["cancel_at"]); at != 0 && at <= from.Unix() {
+		s.ends(sub)
+		return
+	}
+	next, before := from.AddDate(0, 1, 0), sub["_from"]
+	sub["_from"], sub["_until"] = from.Unix(), next.Unix()
+	had := items(sub)
+	rows := slices.Clone(had)
+	if k := s.objects[text(sub["schedule"])]; k != nil {
+		phases := k["phases"].([]obj)
+		n := slices.IndexFunc(phases, func(o obj) bool { return whole(o["start_date"]) == from.Unix() })
+		if n < 0 { // its last month is over
+			s.releases(k)
+		} else {
+			k["current_phase"] = obj{"start_date": phases[n]["start_date"], "end_date": phases[n]["end_date"]}
+			rows = nil
+			for _, one := range phases[n]["items"].([]obj) {
+				same := slices.IndexFunc(had, func(o obj) bool { return o["price"].(obj)["id"] == one["price"] })
+				if same >= 0 {
+					rows = append(rows, had[same])
+				} else {
+					rows = append(rows, s.item(sub, text(one["price"])))
+				}
+			}
+		}
+	}
+	var lines []obj
+	for _, row := range rows {
+		row["current_period_start"], row["current_period_end"] = sub["_from"], sub["_until"]
+		price := row["price"].(obj)
+		cents := whole(price["unit_amount"])
+		line := s.line(sub, row, price, cents, false, from, next)
+		line["description"] = fmt.Sprintf("1 × %s (at $%d.%02d / month)", s.called(price), cents/100, cents%100)
+		row["_paid"] = line
+		lines = append(lines, line)
+	}
+	s.setItems(sub, rows)
+	i := s.invoice(sub, "subscription_cycle", lines)
+	i["period_start"] = before
+	i["status"], i["status_transitions"].(obj)["finalized_at"] = "draft", nil
+	s.tell("invoice.created", i)
+	s.tell("customer.subscription.updated", sub)
+}
+
+func (s *Stripe) takesMonth(i obj) {
+	i["status"], i["status_transitions"].(obj)["finalized_at"] = "open", s.unix()
+	s.tries(i)
+}
+
+// tries is a payment that Stripe takes by itself.
+func (s *Stripe) tries(i obj) {
+	sub := s.objects[text(i["_subscription"])]
+	i["next_payment_attempt"] = nil
+	switch s.charges(i, s.objects[text(sub["default_payment_method"])], false) {
+	case paid:
+		return
+	case refused:
+		n := whole(i["attempt_count"]) + 1
+		if i["attempt_count"] = n; n < 4 {
+			i["next_payment_attempt"] = s.now.Add(46 * time.Hour).Unix()
+		}
+	}
+	if i["billing_reason"] == "subscription_cycle" {
+		sub["status"] = "past_due"
+	}
+	s.tell("customer.subscription.updated", sub)
+}
