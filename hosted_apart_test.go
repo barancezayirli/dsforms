@@ -152,6 +152,9 @@ var callsOf = map[string][]call{
 	"GET /admin/organization/data":           {{no: noID}},
 	"POST /admin/organization/data":          {{no: noID}},
 	"GET /admin/organization/data/file":      {{no: noID}},
+	"GET /admin/organization/delete":         {{no: noID}},
+	"POST /admin/organization/delete":        {{fields: fieldsWith("name", "zz-new"), no: noID}}, // which is not its name
+	"GET /organization/deleted":              {{no: ofTheDoor}},
 
 	"* /f/{formID}":     {{path: "/f/<own form>", fields: fieldsWith("message", "zz-new"), no: ofVisitors}},
 	"* /w/{waitlistID}": {{path: "/w/<own waitlist>", fields: fieldsWith("email", "zz-new@example.org"), no: ofVisitors}},

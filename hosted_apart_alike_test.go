@@ -234,7 +234,8 @@ func inTwoTabs(t *testing.T, part, parts int) {
 	w.mainBack()
 	sent := 0
 	for n, name := range slices.Sorted(maps.Keys(tabs[0].offers)) {
-		if n%parts != part || !strings.HasPrefix(name, "POST /admin/") || name == "POST /admin/logout" || name == "POST /admin/login" {
+		if n%parts != part || !strings.HasPrefix(name, "POST /admin/") || name == "POST /admin/logout" || name == "POST /admin/login" ||
+			name == "POST /admin/organization/delete" { // with no name typed it does nothing, and else there is nothing left to compare
 			continue
 		}
 		if _, both := tabs[1].offers[name]; !both {
