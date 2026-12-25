@@ -89,6 +89,7 @@ func aFilledOne(t *testing.T) *filled {
 		t.Fatal("no email is left")
 	}
 	w.must(w.RoundDone(noon))
+	w.must(w.KeepCustomer(f.id, "cus_1"))
 	w.must(w.NoteNews(pay.News{ID: "evt_1", Kind: "product.updated", About: pay.TheProducts, At: noon}))
 	_, err = w.KeepMistakes([]pay.Mistake{{Why: "made up"}})
 	w.must(err)
@@ -143,6 +144,7 @@ func reading() map[string]dbfail.Method[*filled] {
 		"OrganizationAt":      func(f *filled) error { return second(f.OrganizationAt("f1")) },
 		"Plans":               func(f *filled) error { return second(f.Plans()) },
 		"FirstPlan":           func(f *filled) error { return second(f.FirstPlan()) },
+		"Standing":            func(f *filled) error { return second(f.Standing(f.id)) },
 		"OnSale":              func(f *filled) error { return third(f.OnSale()) },
 		"NewsToLookAt":        func(f *filled) error { return second(f.NewsToLookAt(pay.TheProducts)) },
 		"Over":                func(f *filled) error { return second(f.Over(big)) },
@@ -227,6 +229,12 @@ func writing() map[string]dbfail.Method[*filled] {
 		},
 		"SetPlan, a new one": func(f *filled) error {
 			return second(f.SetPlan("new", service.PlanChange{Name: ptr("New"), Change: settings(1, 1, 1, 1, 1, true), First: true}))
+		},
+		"KeepCustomer": func(f *filled) error { return f.KeepCustomer(f.id, "cus_2") },
+		"Settle": func(f *filled) error {
+			s := f.paid()
+			s.State = pay.Ended
+			return f.Settle(f.id, s)
 		},
 		"TakeCatalogue": func(f *filled) error { return f.TakeCatalogue(catalogue()) },
 		"NoteNews": func(f *filled) error {

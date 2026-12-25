@@ -1,0 +1,43 @@
+# T21 · tests stage
+
+The commit with `Tests: T21`. Red: `tdd.sh red -- go test <package> -run '^Name$'`, one test at a time (a stub ends the whole run). Green from the start: what a customer's news is no reason for, and what the test Stripe forgets. Gone over against a rough build that makes all of them green, with -race too, and against 34 wrong ones: 31 are caught, and the other three alone make no difference there, since another place does the same.
+
+| Item | Tests |
+|---|---|
+| E1, E2, E3: same news twice, a hundred times, in the wrong order; none; not to be noted; Stripe away | `internal/hosted/look_test.go` |
+| E4: two looks, the older answer last, many at once; two organizations apart | `look_test.go`, `internal/service/standing_test.go` |
+| E23: not ours, nobody's, another organization's, one that is gone, many that are gone | `look_test.go`, `look_odd_test.go` |
+| E24, E25: a copy put back, Stripe's list of several pages, changed or ended without us | `look_test.go` |
+| "No such thing": once, twice, again there, several, another account, a refused key | `look_odd_test.go` |
+| AC32: stopped after each step, by the database, by Stripe and in between; a killed program | `look_stops_test.go`, `hosted_paid_test.go` |
+| E6: a second subscription | `look_odd_test.go`, `look_stops_test.go` |
+| R7: open, left, run out, refused, still thinking (E33); what waits comes in; AC17 a sending goes on | `look_test.go`, `look_days_test.go` |
+| R14, E9, E22: the turn of a month, a year and two Februaries, Stripe there and away | `internal/pay/standing_test.go`, `standing_test.go`, `look_days_test.go` |
+| D11, E14, AC4, AC5: falling back, an exception, off sale, a plan that was given | `standing_test.go`, `look_days_test.go` |
+| R15, R16: what nobody expects, and what the log says of it | `look_test.go`, `standing_test.go` |
+| R4: no Stripe, no customer | `look_test.go` |
+| Only a look writes | `hosted_paid_test.go` |
+
+## For the builder
+
+- Stubs: `pay.Stands`; `service.Settle`, `Standing`, `KeepCustomer`; `hosted.Look`. `Till` has five more calls. `LookAtStripe` and `Round` do the rest: the guard wants `Settle` called in `internal/hosted/look.go` alone, and the SQL that writes `subscriptions` and `subscription_extras` in `internal/service/standing.go` alone.
+- What is noted for later begins by the clock, with no write: `InForce` and `Agreed` both have to know it, in one read. "The first plan" is the one that is first then.
+- The rule of one free organization stays in the database (older tests write past the program): let the trigger pass a fall-back only.
+- Turns are channels, not a `sync.Mutex`: tests hold the clock there. Take the moment before the first question.
+- News that names only a payment: `Payer`. Several news of one organization are one look, with one question of how it stands.
+- A stop between ending a second subscription and paying it back needs a note that was written before the first of the two. One that ended before the other began is no second one.
+- "No such thing" is judged after the whole round, or the one that is looked at first falls. A table of your own goes into the lists of `open_test.go` and `backup_service_test.go`, a method of `service.Main` into `failing_test.go`.
+- Only what this program can't know is an error of `Look`; the log says it once (`say`), with our id of the organization at most.
+- `Forgets` of the test Stripe is new. `shop.at` moves both clocks.
+
+## My choices
+
+- What is noted for a 1st begins at 00:00 UTC of it; an end on another day keeps its time.
+- A plan that was given by hand and never paid stays, also when an extra beside it ends.
+- An answer of the same moment counts; one from a clock that was ahead gives way.
+- Late counts like paid here. What comes of it is T27's.
+- "No such thing" for several stays so, night after night, also where Stripe knows others of ours: somebody has to look. Where one alone pays, an account with nothing of ours in it counts for nothing either.
+- An organization that is gone: its subscription is ended, and not paid back. More than one of them in a round: none is ended, and whoever runs the service is told once. That is an empty or old data folder rather than customers who left.
+- An email that whoever runs the service didn't get, since the mail server refused, goes out later.
+- `org plan` by command still writes a plan. The next look has the last word for whoever pays.
+- T20's test of a customer's news said that it waits; now it is looked at, so that part is gone. Its card may be written down, and nothing else.

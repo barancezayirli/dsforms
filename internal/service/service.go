@@ -33,6 +33,7 @@ var (
 	ErrNotVerified     = errors.New("the email of this account is not verified yet")
 	ErrNotAnEmail      = errors.New("this is not an email address")
 	ErrNotOpen         = errors.New("there is no plan for new organizations yet")
+	ErrNotSold         = errors.New("what is paid is no product that is known here")
 	ErrOneOnFirstPlan  = errors.New("whoever made this organization has another free one, from the first plan")
 	ErrLastOwner       = errors.New("an organization always has an owner")
 	ErrMayNotInvite    = errors.New("this person may not invite somebody with this role")

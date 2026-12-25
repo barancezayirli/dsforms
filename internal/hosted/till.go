@@ -20,6 +20,14 @@ import (
 type Till interface {
 	Catalogue(ctx context.Context) ([]pay.Product, error)
 	News(body io.Reader, signature string) (pay.News, error)
+	// Subscription is how one stands, and Subscriptions those of a customer, or of all where it
+	// is "": one page of Stripe's list, with where the next one begins.
+	Subscription(ctx context.Context, id string) (pay.Subscription, error)
+	Subscriptions(ctx context.Context, customer, after string) (some []pay.Subscription, next string, err error)
+	// Payer is the customer of a payment, for news that names nothing else.
+	Payer(ctx context.Context, payment string) (string, error)
+	EndNow(ctx context.Context, key, subscription string) error
+	PayBack(ctx context.Context, key, invoice string) (pay.Money, error)
 }
 
 // atTill is what a Background knows of its own of Stripe.

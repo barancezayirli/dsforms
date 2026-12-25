@@ -338,3 +338,22 @@ func TestTheRecordedAnswersNameNoAccountAndNoSecret(t *testing.T) { // PAY-R15
 		}
 	}
 }
+
+func TestWhatItForgetsIsNotThereAnyMore(t *testing.T) { // PAY-AC30, design E25
+	t.Parallel()
+	s := New(t)
+	_, price := s.Sells("Made up", 1100, nil)
+	gone, subscription := s.Bought("org-1", Good, price)
+	kept, other := s.Bought("org-2", Good, price)
+	s.Forgets(gone, subscription)
+	for where, there := range map[string]bool{"customers/" + gone: false, "subscriptions/" + subscription: false, "customers/" + kept: true, "subscriptions/" + other: true} {
+		if got := s.Does("GET", where); (got["error"] == nil) != there {
+			t.Errorf("%s is there is %v, want %v", where, !there, there)
+		}
+	}
+	for _, list := range []string{"customers", "subscriptions"} {
+		if got, _ := s.Does("GET", list)["data"].([]any); len(got) != 1 {
+			t.Errorf("of two %s and one forgotten the list has %d", list, len(got))
+		}
+	}
+}

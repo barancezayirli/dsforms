@@ -268,6 +268,23 @@ func (s *Stripe) Does(method, where string, form ...string) map[string]any {
 	return out
 }
 
+// Forgets has these be no more, as if they had never been here. The real Stripe does that to
+// nothing that was paid: it is what somebody sees who asks with the key of another account.
+func (s *Stripe) Forgets(ids ...string) {
+	s.t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, id := range ids {
+		o := s.objects[id]
+		if o == nil {
+			s.t.Fatalf("stripetest: there is no %q to forget", id)
+		}
+		delete(s.objects, id)
+		s.order = slices.DeleteFunc(s.order, func(one string) bool { return one == id })
+		s.kinds[o["object"]] = slices.DeleteFunc(s.kinds[o["object"]], func(one obj) bool { return one["id"] == id })
+	}
+}
+
 // Meets has one request go wrong: the next that matches, such as "POST /v1/refunds" or
 // "GET /v1/invoices/*". A test fails where none came.
 func (s *Stripe) Meets(match string, how Trouble) {
