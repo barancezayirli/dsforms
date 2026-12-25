@@ -537,7 +537,9 @@ func TestOnlyTheThingItselfIsMissing(t *testing.T) { // PAY-AC10, PAY-R16
 	for _, name := range []string{"PayAgain", "StopTries", "PayBack"} {
 		about[name] = func(s *shop) string { return "/v1/invoices/" + s.invoice }
 	}
-	about["EndCheckout"] = func(s *shop) string { return "/v1/checkout/sessions/" + s.page }
+	for _, name := range []string{"EndCheckout", "ReadCheckout"} {
+		about[name] = func(s *shop) string { return "/v1/checkout/sessions/" + s.page }
+	}
 	for _, one := range everyCall() {
 		t.Run(one.name, func(t *testing.T) {
 			t.Parallel()

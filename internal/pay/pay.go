@@ -186,16 +186,17 @@ type Page struct {
 	Until   time.Time
 }
 
-// PageState is how a payment page ended.
+// PageState is how a payment page stands, or ended.
 type PageState int
 
 const (
 	PageUnsure PageState = iota
 	PageEnded            // it can't be paid any more
 	PagePaid             // it was paid before it could be ended
+	PageOpen             // it can still be paid, and nothing was paid on it until now
 )
 
-// PageEnd is a payment page that is over, with the subscription that began on it.
+// PageEnd is how a payment page stands, with the subscription that began on it.
 type PageEnd struct {
 	State        PageState
 	Subscription string
