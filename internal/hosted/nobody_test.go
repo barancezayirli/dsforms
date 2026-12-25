@@ -8,7 +8,7 @@ import (
 	"github.com/barancezayirli/formward/internal/pay"
 )
 
-// What a look at Stripe does with a subscription of an organization that isn't there
+// What a look at Stripe does with a subscription of an organization that was deleted
 // (design, E23). The look itself is tested in look_odd_test.go and removing_test.go.
 
 // ofNobody is a subscription as a look would find it, for organization n.
@@ -21,7 +21,7 @@ func TestASubscriptionForNobodyIsEndedAndToldOnce(t *testing.T) { // PAY-AC30, d
 	s, r := opensAt(t, 2, march)
 	_, one := s.buys(0, "small")
 	found := s.ofNobody(0, one)
-	s.isGone(0)
+	s.isDeleted(0)
 	s.answers(func(string) error { return fmt.Errorf("zz the mail server is away") })
 	s.must(r.EndForNobody(context.Background(), found))
 	r.settled()
@@ -44,8 +44,10 @@ func TestNothingIsDoneForASubscriptionThatIsSomebodys(t *testing.T) { // design 
 	ended.State = pay.Ended
 	s.must(r.EndForNobody(context.Background(), s.ofNobody(0, one))) // it is there
 	s.isGone(1)
+	s.must(r.EndForNobody(context.Background(), s.ofNobody(1, one))) // nobody deleted it here
+	s.isDeleted(1)
 	s.must(r.EndForNobody(context.Background(), ended))
 	r.settled()
 	s.is("design E23 it is", s.status(one), "active")
-	s.hasWritten("of one that is there, and of one that has ended", 0)
+	s.hasWritten("of one that is there, that nobody deleted, and that has ended", 0)
 }

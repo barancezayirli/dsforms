@@ -3,35 +3,35 @@ package hosted
 import (
 	"context"
 	"errors"
-	"log"
 	"slices"
 
-	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/service"
 )
 
-// A subscription of an organization that isn't there, and that nobody deleted here: an older
-// copy of the service was put back, or somebody paid on a page that was still open (design, E23).
-// It is ended, and whoever runs the service is told of it once, by its id at Stripe, to pay back
-// what they see fit. Until they are told it is noted as news that nobody has looked at.
+// A subscription of an organization that an owner deleted here: somebody paid on a page that was
+// still open, say (design, E23). It is ended, and whoever runs the service is told of it once, by
+// its id at Stripe, to pay back what they see fit. It is noted first, with the second
+// subscriptions, so that a stop anywhere loses neither. Of any other organization that isn't
+// here nothing is ended (leftOver).
 
-// EndForNobody is for a look at Stripe that found s: nothing happens where its organization is
-// there or is being deleted, or where it has ended. It returns once it is noted and was tried;
-// what failed is tried again by LookAtStripe.
+// EndForNobody is for a look at Stripe that found s: nothing happens unless an owner deleted its
+// organization and that is done, and nothing where s has ended. It returns once it is noted and
+// was tried; what failed is tried again by LookAtStripe.
 func (b *Background) EndForNobody(ctx context.Context, s pay.Subscription) error {
 	if s.State == pay.Ended || s.Organization == "" {
 		return nil
 	}
+	if deleted, err := b.o.Main.WasDeleted(s.Organization); err != nil || !deleted {
+		return err
+	}
 	switch there, err := b.isThere(s.Organization); {
 	case err != nil:
 		return err
-	case there:
+	case there: // the deletion ends it
 		return nil
 	}
-	err := b.o.Main.NoteNews(pay.News{ID: "nobody:" + s.ID, Kind: "paid for nobody", About: pay.ASubscriptionForNobody,
-		Subscription: s.ID, At: b.now()})
-	if err != nil {
+	if err := b.o.Main.NoteSecond(service.Second{Subscription: s.ID, Customer: s.Customer, Since: s.Began}); err != nil {
 		return err
 	}
 	b.endForNobody(ctx)
@@ -61,40 +61,33 @@ func (b *Background) endForNobody(ctx context.Context) {
 		return
 	}
 	defer func() { <-b.till.nobody }()
-	all, err := b.o.Main.NewsToLookAt(pay.ASubscriptionForNobody)
-	if err != nil {
-		log.Printf("Stripe: %v", err)
-		return
-	}
-	for _, one := range all {
+	all, err := b.o.Main.Seconds()
+	b.say("the notes of subscriptions for nobody", "", err)
+	for _, note := range all {
 		if ctx.Err() != nil {
 			return
 		}
-		err := b.endSubscription(ctx, one.ID, one.Subscription)
-		if err == nil {
-			err = b.tellOfNobody(one.Subscription)
-		}
-		b.say("Stripe: subscription "+one.Subscription+" pays for no organization", "", err)
-		if err != nil {
+		if note.Organization != "" {
 			continue
 		}
-		if err := b.o.Main.NewsLookedAt(one.ID); err != nil {
-			log.Printf("Stripe: %v", err)
+		if !note.PaidBack {
+			err := b.endSubscription(ctx, "left/"+note.Subscription, note.Subscription)
+			if err == nil {
+				err = b.o.Main.SecondPaidBack(note.Subscription)
+			}
+			b.say("Stripe: subscription "+note.Subscription+" pays for no organization", "", err)
+			if err != nil {
+				continue
+			}
+		}
+		if b.toRunner("the email about a payment for nobody", nobodyEmail(note.Subscription)) {
+			b.say("the note of a subscription for nobody", "", b.o.Main.SecondTold(note.Subscription))
 		}
 	}
 }
 
-func (b *Background) tellOfNobody(subscription string) error {
-	if b.o.Accounts == nil {
-		return errors.New("there is no mail server to tell of it: see in Stripe whether to pay it back")
-	}
-	done := b.o.Work.Begin("email")
-	defer done()
-	err := b.o.Accounts.mail(b.o.Accounts.Contact, written("A payment for nobody", "A payment for nobody",
-		"A subscription at Stripe paid for an organization that isn't there. It is ended now. Nothing was paid back: see in Stripe whether to do that.",
-		"", "", "Its id at Stripe: "+subscription), "whoever runs the service")
-	if handler.Unsure(err) { // it may have arrived, so it is not sent again
-		return nil
-	}
-	return err
+func nobodyEmail(subscription string) email {
+	return written("A payment for nobody", "A payment for nobody",
+		"A subscription at Stripe paid for an organization that its owner deleted. It is ended now. Nothing was paid back: see in Stripe whether to do that.",
+		"", "", "Its id at Stripe: "+subscription)
 }

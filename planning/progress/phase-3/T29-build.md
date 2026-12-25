@@ -2,32 +2,33 @@
 
 ## Built
 - `orgs.Remove`: nobody gets in, who is in it ends first, its database files go.
-- `service`: `organizations.leaving_at`; the first step deletes all that leads to it in the same write.
-- `hosted`: `Delete`, finished behind, at every start and night; `EndForNobody` (design E23).
-- Pages: a card on the tab Data, the question (plain, the box is the screen-builder's), `/organization/deleted`
-  (the page of `done`/`after`). `organization.html` and `account_state.html`: no new template.
+- `service`: `organizations.leaving_at`; the first step notes it as deleted and deletes all that leads to it
+  in one write. `Settle` and `KeepCustomer` refuse one that is leaving, `Standing` answers.
+- `hosted`: `Delete`, finished behind, at every start and night. A subscription that Stripe doesn't have is done with.
+- Pages: a card on the tab Data, the question (plain, the box is the screen-builder's), `/organization/deleted`.
 
-## For the merge of T21 (needed, nothing fails to compile without it)
-1. `Settle` and `KeepCustomer` refuse an organization with `leaving_at` set. `Standing` must go on answering for
-   one: `BeingDeleted` reads the customer and the subscription from it.
-2. The look calls `b.EndForNobody(ctx, subscription)` for a subscription whose organization is not there.
-3. `pay.ASubscriptionForNobody` is a new `About`, kept as news that nobody looked at yet: no new table.
+## Joined with T21 (merged at 68a961ff)
+- Ended for being nobody's: only where `WasDeleted` says yes, told once, by `EndForNobody`, which `leftOver`
+  calls. Every other unknown one is T21's: told, nothing ended.
+- Its note is a row of `second_subscriptions` with no organization. No new table.
+- `OrganizationGone` takes the notes of second subscriptions that are paid back and told; unfinished ones stay.
 
-## Red until T21 is in
-Everything that deletes asks `Standing`: the deletion tests of `internal/service/removing_test.go`,
-`internal/hosted/removing_test.go` and `hosted_removing_test.go`, and what walks every address with an owner.
-They were run in a throwaway copy with a small stand-in for `Settle`, `Standing`, `KeepCustomer`, `Look` and the
-news: all of T29's passed there, but `TestTheOnlyOwnerIsLedToDeletingIt` (T30).
-`e2e/organization-delete.spec.ts` was not run.
+## Lines the tests want (not changed); with them `internal/hosted` passes whole
+- `internal/service/removing_test.go`: `fills` writes `NoteSecond` for `id` (names by `mark`, not by the id);
+  what is left leaves out `deleted_organizations.id` and `second_subscriptions.organization`;
+  `byItsID` gets `"Warned", "Seconds", "WasDeleted"`.
+- `internal/hosted/removing_test.go` `leftOf` and `hosted_removing_test.go:450,681`: leave out `deleted_organizations.id`.
+- `internal/hosted/removing_test.go` from `TestWhoeverRunsTheServiceIsToldOfAPaymentForNobody` on:
+  `s.isGone(0)` is `s.isDeleted(0)`.
+- `internal/hosted/look_odd_test.go:769`: `many`, not 0. `:838`: `1+len(tc.deleted)`, not 1.
+- `hosted_apart_trouble_test.go`: the `send-link` line (the test author's).
+
+## Red that is T21's
+- `Sold` is not in `internal/service/failing_test.go`.
+- `hosted_stripe_test.go:73,75`: `...GuardsForms` reads as the old name to `internal/oldname`.
+- `TestALookLetsInWhatWaitsAtOnce/night` fails about half the time, also at 68a961ff.
+`TestTheOnlyOwnerIsLedToDeletingIt` comes with T30. `e2e/organization-delete.spec.ts` was not run.
 
 ## Choices
 - A name in the question, the end page and the refusal is not wrapped in isolation marks: the tests read plain.
 - The card is on the tab Data (tests), the drawing has it under General.
-- A subscription that Stripe no longer has at all would be tried every night, with a line each time.
-
-## One line a test wants (not changed)
-`hosted_apart_trouble_test.go`, in `TestOneNoticesNothingOfTheTroubleOfAnother`: beside
-`strings.HasPrefix(path, "/admin/members/invite")` add `|| strings.HasSuffix(path, "/send-link")`.
-The test takes a part of the `POST` routes by their place in the sorted list. The two new routes move the
-places, so `send-link` is now walked where it was not. The fixture has no mail server, the send fails, and the
-page says so from memory, which putting the databases back does not undo. It passes with the line.

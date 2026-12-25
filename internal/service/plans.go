@@ -278,9 +278,9 @@ func (m *Main) Agreed(organization string) (plan.Plan, time.Time, error) {
 	var p Plan
 	var day, had string
 	now := m.now()
-	err := m.db.QueryRow("SELECT "+planColumns+", COALESCE(e.last_day, ''), "+hadExtras+" FROM organizations o JOIN plans p ON p.id = o.plan "+
-		"LEFT JOIN exceptions e ON e.organization_id = o.id WHERE o.id = ?",
-		dbconn.Timestamp(now), organization).Scan(append(p.into(), &day, &had)...)
+	err := m.db.QueryRow("SELECT "+planColumns+", COALESCE(e.last_day, ''), "+extrasNow+" FROM organizations o"+planNow+
+		" LEFT JOIN exceptions e ON e.organization_id = o.id WHERE o.id = ?",
+		dbconn.Timestamp(now), inNanos(now), organization).Scan(append(p.into(), &day, &had)...)
 	if err == nil {
 		err = p.sound()
 	}
@@ -311,9 +311,9 @@ func (m *Main) inForce(row func(string, ...any) *sql.Row, organization string) (
 	var excepted bool
 	var had string
 	now := m.now()
-	err := row("SELECT "+planColumns+", "+hadExtras+", e.organization_id IS NOT NULL, "+exceptionColumns+
-		" FROM organizations o JOIN plans p ON p.id = o.plan LEFT JOIN exceptions e ON e.organization_id = o.id WHERE o.id = ?",
-		dbconn.Timestamp(now), organization).Scan(append(append(p.into(), &had, &excepted), kept.into()...)...)
+	err := row("SELECT "+planColumns+", "+extrasNow+", e.organization_id IS NOT NULL, "+exceptionColumns+
+		" FROM organizations o"+planNow+" LEFT JOIN exceptions e ON e.organization_id = o.id WHERE o.id = ?",
+		dbconn.Timestamp(now), inNanos(now), organization).Scan(append(append(p.into(), &had, &excepted), kept.into()...)...)
 	if err != nil {
 		return plan.InForce{}, fmt.Errorf("what is in force for organization %q: %w", organization, err)
 	}

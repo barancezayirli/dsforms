@@ -25,7 +25,7 @@ The commit with `Tests: T21`. Red: `tdd.sh red -- go test <package> -run '^Name$
 - The rule of one free organization stays in the database (older tests write past the program): let the trigger pass a fall-back only.
 - Turns are channels, not a `sync.Mutex`: tests hold the clock there. Take the moment before the first question.
 - News that names only a payment: `Payer`. Several news of one organization are one look, with one question of how it stands.
-- A stop between ending a second subscription and paying it back needs a note that was written before the first of the two. One that ended before the other began is no second one.
+- A stop between ending a second subscription and paying it back needs a note that was written before the first of the two. One that ended before the other began is no second one. Which of two stands: see the review below.
 - "No such thing" is judged after the whole round, or the one that is looked at first falls. A table of your own goes into the lists of `open_test.go` and `backup_service_test.go`, a method of `service.Main` into `failing_test.go`.
 - Only what this program can't know is an error of `Look`; the log says it once (`say`), with our id of the organization at most.
 - `Forgets` of the test Stripe is new. `shop.at` moves both clocks.
@@ -36,8 +36,51 @@ The commit with `Tests: T21`. Red: `tdd.sh red -- go test <package> -run '^Name$
 - A plan that was given by hand and never paid stays, also when an extra beside it ends.
 - An answer of the same moment counts; one from a clock that was ahead gives way.
 - Late counts like paid here. What comes of it is T27's.
-- "No such thing" for several stays so, night after night, also where Stripe knows others of ours: somebody has to look. Where one alone pays, an account with nothing of ours in it counts for nothing either.
-- An organization that is gone: its subscription is ended, and not paid back. More than one of them in a round: none is ended, and whoever runs the service is told once. That is an empty or old data folder rather than customers who left.
+- "No such thing" for several stays so, night after night, also where Stripe knows others of ours: somebody has to look. Where one alone pays, an account with nothing of ours in it counts for nothing either, and whoever runs the service is told (review).
+- An organization that isn't there: changed by the review, see below.
 - An email that whoever runs the service didn't get, since the mail server refused, goes out later.
 - `org plan` by command still writes a plan. The next look has the last word for whoever pays.
 - T20's test of a customer's news said that it waits; now it is looked at, so that part is gone. Its card may be written down, and nothing else.
+
+## After the review: C1, I1, I3, I5
+
+| Finding | Tests |
+|---|---|
+| C1: deleted by an owner, never here, another business's, one that has ended | `look_odd_test.go` (`TestWhatADeletedOrganization…`, `TestADatabaseThatNeverHadThem…`, `TestAnotherBusiness…`, `TestOneThatHasEndedForSomebody…`), `internal/service/deleted_test.go`, the lists of tables |
+| I1: looks alone never believe it, also where one pays | `TestOneAnswerThatItIsGoneIsNotBelieved`, `TestTheKeyOfAnotherAccount…` |
+| I3: paid and going on before late or ending, one that isn't ours, written down before the other is ended | `TestTheOneThatIsPaidAndGoesOnStands`, `TestOneThatIsNotOursStandsForNothing`, `TestNothingIsEndedBeforeTheOtherIsWrittenDown` |
+| I5: the real answers for a customer that never was or was deleted | `stripetest_test.go`, `internal/stripepay/calls_test.go`, `TestACustomerOfAnotherAccountIsNoTrouble` |
+
+- Changed tests: one that is gone was ended when it was the only one; now it is ended where it was noted as deleted, however many there are. A look an hour later believed "no such thing"; now only the round does. With one payer and a wrong key no email was fine; now there has to be one.
+- Stubs in `internal/service/deleted.go`, for the table `deleted_organizations` (id, when), which is in a copy. **T29 calls `noteDeleted(tx, id, m.now())` in the write of `DeleteOrganization`**, where it sets `leaving_at`: from then on nobody finds the organization, and a stop before the rest goes loses nothing. `NoteDeleted` is the same in a write of its own, and `WasDeleted` asks.
+- A list of a customer that never was is `ErrMissing` only where the field is `customer`; any other missing field stays `ErrAway`.
+- The email about an unknown one names our id of the organization and says "data folder".
+
+My choices:
+
+- What is paid back of the one that is ended: the month that both were there in, and later. A month that was over before the other began stays paid, as it was used. With the earlier rule nobody noticed, since the later one was always ended.
+- One that is for a product that was never sold here isn't ended either beside one of ours, also where it names one of our organizations.
+- An open invoice of the one that is ended is closed with T27 (E11), not here.
+
+## After the review: I2, I4, M1 to M5, L1
+
+| Finding | Tests |
+|---|---|
+| I2: a mark is of one night | `TestAMarkIsOfOneNightAlone` |
+| I4: a quiet night, Stripe away or busy or hanging, the rest beside it | `internal/hosted/look_night_test.go`; "noted for the 1st" in `TestWhatChangesAtStripeWithoutUs` holds already and has to go on |
+| M1: ended only while another one stands | `TestASecondOneThatIsAloneMeanwhileStands` |
+| M2: an email that is still to go out asks nothing of Stripe | `TestAMailServerThatRefuses…`, `internal/service/outlives_test.go` |
+| M3: Stripe's own start | `TestTheOneThatBeganEarlierStands`, `TestASubscriptionSaysWhenItBegan` |
+| M4: tables of their own, in a copy | `TestOnlyStripesNewsIsKeptAsNews`, `outlives_test.go`, the lists of tables |
+| M5: the guide says what of a card is in a copy | `hosted_stripe_test.go` |
+| L1: a look lets in what waits at once | `TestALookLetsInWhatWaitsAtOnce` |
+
+- Stubs: `internal/service/outlives.go` with its two tables, `second_subscriptions` and `stripe_warnings`; `pay.Subscription.Began`, which `Subscription` and `Subscriptions` both fill.
+- What is noted for the 1st has to show in Stripe's list, or a quiet night doesn't see that somebody changed it there.
+- Which seventh it is may not depend on what the program remembers: it can start anew each day.
+
+My choices:
+
+- Two tables and not one: the two have no column in common.
+- After one 429 the comparison stops; after "away" five organizations at most were asked about. A quiet night with 40 who pay asks about ten at most, with 40 requests at most.
+- The log's line for it is the one there is: "Stripe: its subscriptions couldn't be compared".

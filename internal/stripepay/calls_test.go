@@ -1112,3 +1112,60 @@ func TestASumNearTheSmallestMayComeLater(t *testing.T) { // design E27, review M
 		})
 	}
 }
+
+// TestACustomerThatNeverWasHasNothingThere: a customer that is kept from another account isn't
+// "Stripe is away". One that was deleted has nothing, and that is no error.
+func TestACustomerThatNeverWasHasNothingThere(t *testing.T) { // PAY-AC30, PAY-R16, review I5
+	t.Parallel()
+	s := opened(t)
+	s.bought(stripetest.Good, s.small)
+	deleted, _ := s.Bought("org-2", stripetest.Good, s.big)
+	s.Deletes(deleted)
+	for what, one := range map[string]func(customer string) (int, error){
+		"subscriptions": func(customer string) (int, error) {
+			got, next, err := s.client.Subscriptions(t.Context(), customer, "")
+			if next != "" {
+				t.Errorf("after %q there is more", customer)
+			}
+			return len(got), err
+		},
+		"invoices": func(customer string) (int, error) {
+			got, err := s.client.Invoices(t.Context(), customer)
+			return len(got), err
+		},
+	} {
+		if n, err := one("cus_never_was"); !errors.Is(err, pay.ErrMissing) || errors.Is(err, pay.ErrAway) || n != 0 {
+			t.Errorf("the %s of a customer that never was are %d, %v, want that there is no such thing", what, n, err)
+		}
+		if n, err := one(deleted); err != nil || n != 0 {
+			t.Errorf("the %s of a customer that was deleted are %d, %v, want none", what, n, err)
+		}
+	}
+	// What is missing beside the customer is no word about them.
+	if _, _, err := s.client.Subscriptions(t.Context(), "", "sub_never_was"); !errors.Is(err, pay.ErrAway) || errors.Is(err, pay.ErrMissing) {
+		t.Errorf("the list after one that never was ends with %v, want that Stripe is away", err)
+	}
+}
+
+// TestASubscriptionSaysWhenItBegan: Stripe's own start of it, by itself and in the list, and not
+// that of a month or a change.
+func TestASubscriptionSaysWhenItBegan(t *testing.T) { // PAY-AC32, design E6, review M3
+	t.Parallel()
+	s := opened(t)
+	began := s.Now()
+	s.bought(stripetest.Good, s.small)
+	for _, later := range []time.Duration{0, 24 * time.Hour, 70 * 24 * time.Hour} {
+		s.Advance(began.Add(later))
+		if later == 24*time.Hour {
+			if _, err := s.client.Change(t.Context(), "1", s.subscription, []string{s.big}, s.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := s.stands(t).Began; !got.Equal(began) {
+			t.Errorf("after %v it began at %v, want %v", later, got, began)
+		}
+		if all, err := s.subscriptions(t.Context(), s.customer); err != nil || len(all) != 1 || !all[0].Began.Equal(began) {
+			t.Errorf("after %v the list says %+v, %v, want one that began at %v", later, all, err, began)
+		}
+	}
+}

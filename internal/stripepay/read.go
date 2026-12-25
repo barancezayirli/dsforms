@@ -129,7 +129,7 @@ func paidUntil(s *stripe.Subscription) time.Time {
 // change that waits.
 func summary(s *stripe.Subscription) pay.Subscription {
 	out := pay.Subscription{ID: s.ID, Organization: s.Metadata[metaOrganization], State: state(s.Status), Word: string(s.Status),
-		PaidUntil: paidUntil(s), EndsAt: moment(s.CancelAt), EndedAt: moment(s.EndedAt)}
+		Began: moment(s.StartDate), PaidUntil: paidUntil(s), EndsAt: moment(s.CancelAt), EndedAt: moment(s.EndedAt)}
 	if s.Customer != nil {
 		out.Customer = s.Customer.ID
 	}
@@ -459,7 +459,8 @@ func (c *Client) paid(ctx context.Context, have known, customer, subscription st
 // Subscriptions are those of a customer, and with "" all of ours there are, the ended ones too:
 // one page of Stripe's list, and in next where the one after it begins, "" after the last.
 // after is "" for the first page. A page can be empty and have a next: Stripe's list has those of
-// others on the account too. Payments, Open, Next and Card are left out: Subscription has them.
+// others on the account too. Payments, Open and Card are left out, and of a price in Next all but
+// its id: Subscription has them.
 func (c *Client) Subscriptions(ctx context.Context, customer, after string) (some []pay.Subscription, next string, err error) {
 	ctx, done := within(ctx)
 	defer done()
@@ -475,23 +476,35 @@ func (c *Client) Subscriptions(ctx context.Context, customer, after string) (som
 	}
 	params.Limit, params.Single = stripe.Int64(pageSize), true
 	params.AddExpand("data.latest_invoice")
+	params.AddExpand("data.schedule")
 	list := c.sc.V1Subscriptions.List(ctx, params)
 	all, err := whole(ctx, list)
 	if err != nil {
-		return nil, "", failed(ctx, "reading the subscriptions", err)
+		return nil, "", ofCustomer(ctx, "reading the subscriptions", err)
 	}
 	for _, one := range all {
 		if err := entire(ctx, one); err != nil {
 			return nil, "", err
 		}
 		if one.Metadata[metaOrganization] != "" {
-			some = append(some, summary(one))
+			some = append(some, listed(one))
 		}
 	}
 	if list.Meta().HasMore && len(all) > 0 {
 		next = all[len(all)-1].ID
 	}
 	return some, next, nil
+}
+
+// listed is a summary with what is noted for later: of those prices the id alone is known.
+func listed(s *stripe.Subscription) pay.Subscription {
+	out := summary(s)
+	ids, at := noted(s)
+	out.NextAt = at
+	for _, id := range ids {
+		out.Next = append(out.Next, pay.Price{ID: id})
+	}
+	return out
 }
 
 func invoice(i *stripe.Invoice) pay.Invoice {
@@ -519,7 +532,7 @@ func (c *Client) Invoices(ctx context.Context, customer string) ([]pay.Invoice, 
 	params.Limit = stripe.Int64(pageSize)
 	all, err := whole(ctx, c.sc.V1Invoices.List(ctx, params))
 	if err != nil {
-		return nil, failed(ctx, "reading the invoices", err)
+		return nil, ofCustomer(ctx, "reading the invoices", err)
 	}
 	var out []pay.Invoice
 	for _, one := range all {

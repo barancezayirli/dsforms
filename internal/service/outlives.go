@@ -1,0 +1,97 @@
+package service
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/dbconn"
+)
+
+// What has to outlive a stop, and a restore too: a second subscription that is being ended and
+// paid back, in the table second_subscriptions, and which troubles with Stripe whoever runs the
+// service was told of, in stripe_warnings. Neither is news of Stripe, and both are in a copy.
+
+// Second is a subscription that an organization paid for beside another one. Without an
+// Organization it is one that paid for an organization that was deleted: PaidBack then says that
+// nothing is left to do at Stripe, where nothing is paid back by itself.
+type Second struct {
+	Subscription, Customer, Organization string
+	Since                                time.Time // when the one that stands beside it began
+	At                                   time.Time // when it was noted first
+	PaidBack, Told                       bool
+}
+
+// NoteSecond keeps that one is to be ended, before anything is done. Noted again it stays as it
+// is, with what was done of it.
+func (m *Main) NoteSecond(s Second) error {
+	_, err := m.db.Exec("INSERT INTO second_subscriptions (subscription, customer, organization, since, noted_at) "+
+		"VALUES (?, ?, ?, ?, ?) ON CONFLICT (subscription) DO NOTHING",
+		s.Subscription, s.Customer, s.Organization, inNanos(s.Since), dbconn.Timestamp(m.now()))
+	if err != nil {
+		return fmt.Errorf("note a second subscription: %w", err)
+	}
+	return nil
+}
+
+// Seconds are those that aren't both paid back and told of, the longest noted first.
+func (m *Main) Seconds() ([]Second, error) {
+	out, err := dbconn.All(m.db, func(sc dbconn.RowScanner) (s Second, err error) {
+		var since int64
+		err = sc.Scan(&s.Subscription, &s.Customer, &s.Organization, &since, &s.At, &s.PaidBack, &s.Told)
+		s.Since = fromNanos(since)
+		return s, err
+	}, "SELECT subscription, customer, organization, since, noted_at, paid_back, told FROM second_subscriptions "+
+		"WHERE paid_back = 0 OR told = 0 ORDER BY noted_at, rowid LIMIT ?", mostNews)
+	if err != nil {
+		return nil, fmt.Errorf("list the second subscriptions: %w", err)
+	}
+	return out, nil
+}
+
+// SecondPaidBack says that it is ended and nothing is left to give back.
+func (m *Main) SecondPaidBack(subscription string) error {
+	return m.ofSecond("UPDATE second_subscriptions SET paid_back = 1 WHERE subscription = ?", subscription)
+}
+
+// SecondTold says that whoever runs the service knows of it.
+func (m *Main) SecondTold(subscription string) error {
+	return m.ofSecond("UPDATE second_subscriptions SET told = 1 WHERE subscription = ?", subscription)
+}
+
+// NoSecond takes the note back: the other one is gone, and this one stands.
+func (m *Main) NoSecond(subscription string) error {
+	return m.ofSecond("DELETE FROM second_subscriptions WHERE subscription = ?", subscription)
+}
+
+func (m *Main) ofSecond(query, subscription string) error {
+	if _, err := m.db.Exec(query, subscription); err != nil {
+		return fmt.Errorf("write what was done of a second subscription: %w", err)
+	}
+	return nil
+}
+
+// Warned says whether whoever runs the service was told of a trouble that isn't over.
+func (m *Main) Warned(trouble string) (bool, error) {
+	var warned bool
+	if err := m.db.QueryRow("SELECT EXISTS (SELECT 1 FROM stripe_warnings WHERE trouble = ?)", trouble).Scan(&warned); err != nil {
+		return false, fmt.Errorf("whether a trouble with Stripe was told of: %w", err)
+	}
+	return warned, nil
+}
+
+// NoteWarned says that they were told, and WarningOver that the trouble is over.
+func (m *Main) NoteWarned(trouble string) error {
+	if _, err := m.db.Exec("INSERT INTO stripe_warnings (trouble, told_at) VALUES (?, ?) ON CONFLICT (trouble) DO NOTHING",
+		trouble, dbconn.Timestamp(m.now())); err != nil {
+		return fmt.Errorf("note that a trouble with Stripe was told of: %w", err)
+	}
+	return nil
+}
+
+// WarningOver says that the trouble is over, so that it is told of when it comes back.
+func (m *Main) WarningOver(trouble string) error {
+	if _, err := m.db.Exec("DELETE FROM stripe_warnings WHERE trouble = ?", trouble); err != nil {
+		return fmt.Errorf("note that a trouble with Stripe is over: %w", err)
+	}
+	return nil
+}

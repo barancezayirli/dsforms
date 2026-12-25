@@ -27,8 +27,9 @@ func (s *shop) buysAgain(n int, customer string, products ...string) (subscripti
 	return fmt.Sprint(s.stripe.Does("GET", "checkout/sessions/"+page.ID)["subscription"])
 }
 
-// TestASecondSubscriptionIsEndedAndPaidBack: the earlier one stands, whichever is bigger and
-// whichever was known here first. Whoever runs the service is told once.
+// TestASecondSubscriptionIsEndedAndPaidBack: of two that are both paid and go on the earlier one
+// stands, whichever is bigger and whichever was known here first. Whoever runs the service is told
+// once. Two that aren't alike are in TestTheOneThatIsPaidAndGoesOnStands.
 func TestASecondSubscriptionIsEndedAndPaidBack(t *testing.T) { // PAY-AC32, design E6
 	t.Parallel()
 	for what, tc := range map[string]struct {
@@ -84,6 +85,251 @@ func TestASecondSubscriptionIsEndedAndPaidBack(t *testing.T) { // PAY-AC32, desi
 			}
 		})
 	}
+}
+
+// TestTheOneThatIsPaidAndGoesOnStands, though it began later: whoever pays anew because the first
+// one is unpaid or was cancelled wants the new one. The other is ended. Of what was paid for it a
+// month that is over isn't given back, and the one that both were there in is.
+func TestTheOneThatIsPaidAndGoesOnStands(t *testing.T) { // PAY-AC32, PAY-R14, design E6, review I3
+	t.Parallel()
+	april := time.Date(2027, 4, 2, 12, 0, 0, 0, time.UTC)
+	for what, tc := range map[string]struct {
+		first func(s *shop, customer, subscription string)
+		at    time.Time // when the second one is paid
+		money string
+	}{
+		"the first is unpaid": {func(s *shop, customer, _ string) { s.paysWith(customer, stripetest.Refused) }, april, "2 taken, 0 back"},
+		"the first was cancelled for the 1st": {func(s *shop, _, subscription string) {
+			s.must(s.client.CancelAtEnd(context.Background(), "zz", subscription))
+		}, march.Add(time.Hour), "2 taken, 1 back"},
+		"the first was cancelled, after months": {func(s *shop, _, subscription string) {
+			s.at(april.AddDate(0, 1, 0))
+			s.must(s.client.CancelAtEnd(context.Background(), "zz", subscription))
+		}, april.AddDate(0, 1, 1), "4 taken, 1 back"},
+	} {
+		for _, news := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, by news %v", what, news), func(t *testing.T) {
+				t.Parallel()
+				s, r := opensAt(t, 1, march)
+				customer, first := s.buys(0, "small")
+				s.hears(r)
+				r.catchesUp()
+				tc.first(s, customer, first)
+				s.at(tc.at)
+				s.hears(r)
+				r.catchesUp()
+				second := s.buysAgain(0, customer, "big")
+				if news {
+					s.hears(r)
+					r.catchesUp()
+				} else {
+					s.unheard()
+					s.sleeps(r)
+				}
+				check := func(when string) {
+					t.Helper()
+					s.is("PAY-AC32 "+when+" it has", s.gets(0), onBig)
+					s.is("PAY-AC32 "+when+" the one that is paid and goes on is", s.status(second), "active")
+					s.is("PAY-AC32 "+when+" the other one is", s.status(first), "canceled")
+					s.is("PAY-AC32 "+when+" there are", s.money(customer), tc.money)
+					s.hasWritten("with a second subscription, "+when, 1)
+				}
+				check("at once")
+				for range 2 {
+					s.sleeps(r)
+					_ = s.lookedAt(r, 0)
+				}
+				check("two nights later")
+			})
+		}
+	}
+}
+
+// TestOneThatIsNotOursStandsForNothing: it names the organization, and is for a product that was
+// never sold here. It says nothing of the plan, and it isn't ours to end.
+func TestOneThatIsNotOursStandsForNothing(t *testing.T) { // PAY-AC30, PAY-AC31, design E23, review I3, C1
+	t.Parallel()
+	for _, earlier := range []bool{true, false} {
+		t.Run(fmt.Sprint("the earlier one ", earlier), func(t *testing.T) {
+			t.Parallel()
+			s, r := opensAt(t, 1, march)
+			_, price := s.stripe.Sells("Of another shop", 900, nil)
+			var foreign, other, customer, ours string
+			buys := []func(){
+				func() { other, foreign = s.stripe.Bought(s.ids[0], stripetest.Good, price) },
+				func() { customer, ours = s.buys(0, "big") },
+			}
+			if !earlier {
+				slices.Reverse(buys)
+			}
+			for n, one := range buys {
+				s.at(march.Add(time.Duration(n) * time.Hour))
+				one()
+			}
+			s.hears(r)
+			for range 3 {
+				r.catchesUp()
+				s.sleeps(r)
+			}
+			s.is("PAY-AC30 beside one that isn't ours it has", s.gets(0), onBig)
+			s.is("PAY-AC30 ours is", s.status(ours), "active")
+			s.is("PAY-AC30 of ours there are", s.money(customer), "1 taken, 0 back")
+			s.is("design E23 the one that isn't ours is", s.status(foreign), "active")
+			s.is("design E23 of the one that isn't ours there are", s.money(other), "1 taken, 0 back")
+			s.hasWritten("with one that isn't ours", 0)
+		})
+	}
+}
+
+// TestNothingIsEndedBeforeTheOtherIsWrittenDown: else a database that is full would have the
+// organization with neither of the two.
+func TestNothingIsEndedBeforeTheOtherIsWrittenDown(t *testing.T) { // PAY-AC32, PAY-R16, review I3
+	t.Parallel()
+	s, r := opensAt(t, 1, march)
+	customer, first := s.buys(0, "small")
+	s.at(march.Add(time.Hour))
+	second := s.buysAgain(0, customer, "big")
+	s.sql(-1, "CREATE TRIGGER zz BEFORE INSERT ON subscriptions BEGIN SELECT RAISE(ABORT, 'zz'); END")
+	s.hears(r)
+	r.catchesUp()
+	for _, one := range []string{first, second} {
+		s.is("PAY-AC32 with nothing written down one of the two is", s.status(one), "active")
+	}
+	s.is("PAY-AC32 with nothing written down there are", s.money(customer), "2 taken, 0 back")
+	s.sql(-1, "DROP TRIGGER zz")
+	r.catchesUp()
+	s.sleeps(r)
+	s.is("PAY-AC32 then it has", s.gets(0), onSmall)
+	s.is("PAY-AC32 then the later one is", s.status(second), "canceled")
+	s.is("PAY-AC32 then there are", s.money(customer), "2 taken, 1 back")
+}
+
+// TestTheOneThatBeganEarlierStands by Stripe's own start of it, also where its first payment is
+// named later or not at all.
+func TestTheOneThatBeganEarlierStands(t *testing.T) { // PAY-AC32, design E6, review M3
+	t.Parallel()
+	s, r := opensAt(t, 1, march)
+	r.stops()
+	customer, first := s.buys(0, "small")
+	s.at(march.Add(time.Hour))
+	second := s.buysAgain(0, customer, "big")
+	r = s.starts(setup{till: bent{s.client, func(one *pay.Subscription) {
+		if one.ID == first {
+			one.Payments = nil
+		}
+	}}})
+	s.hears(r)
+	r.catchesUp()
+	s.is("PAY-AC32 it has", s.gets(0), onSmall)
+	s.is("PAY-AC32 the one that began earlier is", s.status(first), "active")
+	s.is("PAY-AC32 the other one is", s.status(second), "canceled")
+	s.is("PAY-AC32 there are", s.money(customer), "2 taken, 1 back")
+}
+
+// TestASecondOneThatIsAloneMeanwhileStands: it couldn't be ended at once, and then the other one
+// ended. One that is ended already is only paid back.
+func TestASecondOneThatIsAloneMeanwhileStands(t *testing.T) { // PAY-AC32, PAY-R14, design E6, review M1
+	t.Parallel()
+	for what, tc := range map[string]struct{ fails, has, second, money string }{
+		"it isn't ended yet":       {"DELETE /v1/subscriptions/*", onBig, "active", "2 taken, 0 back"},
+		"it is only not paid back": {"POST /v1/refunds", onStart, "canceled", "2 taken, 1 back"},
+	} {
+		for _, starts := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, started again %v", what, starts), func(t *testing.T) {
+				t.Parallel()
+				s, r := opensAt(t, 1, march)
+				customer, first := s.buys(0, "small")
+				s.hears(r)
+				r.catchesUp()
+				s.at(march.Add(time.Hour))
+				second := s.buysAgain(0, customer, "big")
+				mended := s.stripe.Breaks(tc.fails, stripetest.Fails)
+				s.hears(r)
+				r.catchesUp()
+				s.is("design E6 before the other one ends there are", s.money(customer), "2 taken, 0 back")
+				mended()
+				s.stripe.Does("DELETE", "subscriptions/"+first)
+				s.unheard()
+				if starts {
+					r.stops()
+					r = s.opens()
+				}
+				for range 2 {
+					r.catchesUp()
+					s.sleeps(r)
+				}
+				s.is("PAY-R14 "+what+", and the other one has ended: it has", s.gets(0), tc.has)
+				s.is("PAY-AC32 "+what+", and the other one has ended: it is", s.status(second), tc.second)
+				s.is("PAY-AC32 "+what+", and the other one has ended: there are", s.money(customer), tc.money)
+				if tc.second == "active" {
+					s.hasWritten("where none was ended", 0)
+				}
+			})
+		}
+	}
+}
+
+// TestAMailServerThatRefusesAsksNothingOfStripe: that the email is still to go out is no reason to
+// ask again whether the money is back.
+func TestAMailServerThatRefusesAsksNothingOfStripe(t *testing.T) { // PAY-AC32, PAY-R16, review M2
+	t.Parallel()
+	s, r := opensAt(t, 1, march)
+	customer, _ := s.buys(0, "small")
+	s.hears(r)
+	r.catchesUp()
+	s.at(march.Add(time.Hour))
+	s.buysAgain(0, customer, "big")
+	s.answers(func(string) error { return fmt.Errorf("zz the mail server is away") })
+	s.hears(r)
+	r.catchesUp()
+	s.is("PAY-AC32 while the mail server refuses there are", s.money(customer), "2 taken, 1 back")
+	s.unheard()
+	for _, starts := range []bool{false, false, true} {
+		if starts { // the first turn of a program reads what is sold
+			r.stops()
+			r = s.opens()
+		}
+		before := s.asks("/v1/subscriptions") + s.asks("/v1/invoices") + s.asks("/v1/refunds")
+		r.catchesUp()
+		if n := s.asks("/v1/subscriptions") + s.asks("/v1/invoices") + s.asks("/v1/refunds") - before; n != 0 {
+			t.Errorf("PAY-AC32 a turn that only has an email to send, after a start %v, asks Stripe %d times", starts, n)
+		}
+	}
+	s.answers(nil)
+	r.catchesUp()
+	s.hasWritten("when the mail server is back", 1)
+}
+
+// TestOnlyStripesNewsIsKeptAsNews: a copy has none of it, so nothing that has to outlive a
+// restore may stand there.
+func TestOnlyStripesNewsIsKeptAsNews(t *testing.T) { // PAY-AC32, review M4
+	t.Parallel()
+	s, r := opensAt(t, 3, march)
+	customer, _ := s.buys(0, "small")
+	s.buys(1, "small")
+	s.buys(2, "small")
+	s.hears(r)
+	r.catchesUp()
+	s.at(march.Add(time.Hour))
+	s.buysAgain(0, customer, "big")
+	mended := s.stripe.Breaks("POST /v1/refunds", stripetest.Fails)
+	s.isGone(1) // and nobody noted why
+	s.hears(r)
+	r.catchesUp()
+	s.sleeps(r)
+	known := map[string]bool{}
+	for _, one := range s.stripe.News() {
+		known[one.Kind] = true
+	}
+	for _, kind := range strings.Split(s.list(-1, "SELECT DISTINCT kind FROM stripe_news ORDER BY 1"), ", ") {
+		if !known[kind] {
+			t.Errorf("PAY-AC32 among the news of Stripe there is %q, which Stripe never told", kind)
+		}
+	}
+	mended()
+	r.catchesUp()
+	s.sleeps(r)
+	s.is("PAY-AC32 then there are", s.money(customer), "2 taken, 1 back")
 }
 
 // TestTheSecondOneIsFoundByItsNews, within a minute and not only at night.
@@ -152,7 +398,8 @@ func TestWhoeverRunsTheServiceIsToldLater(t *testing.T) { // PAY-AC32, design E6
 	s.is("PAY-AC32 then there are", s.money(customer), "2 taken, 1 back")
 }
 
-// TestOneAnswerThatItIsGoneIsNotBelieved. It takes a second one, asked at least an hour later.
+// TestOneAnswerThatItIsGoneIsNotBelieved, nor are several to looks by themselves. It takes the
+// round of a night, at least an hour later, which sees that the account has others of ours.
 func TestOneAnswerThatItIsGoneIsNotBelieved(t *testing.T) { // PAY-AC30, design E25
 	t.Parallel()
 	s, r := opensAt(t, 2, march)
@@ -165,7 +412,7 @@ func TestOneAnswerThatItIsGoneIsNotBelieved(t *testing.T) { // PAY-AC30, design 
 	for _, tc := range []struct {
 		after time.Duration
 		has   string
-	}{{0, has}, {time.Minute, has}, {59 * time.Minute, has}, {61 * time.Minute, onStart}, {day, onStart}} {
+	}{{0, has}, {time.Minute, has}, {59 * time.Minute, has}, {61 * time.Minute, has}, {day, has}} {
 		s.at(march.Add(tc.after))
 		_ = s.lookedAt(r, 0)
 		s.is(fmt.Sprintf("design E25 gone at Stripe, %v after the first answer, it has", tc.after), s.gets(0), tc.has)
@@ -173,6 +420,8 @@ func TestOneAnswerThatItIsGoneIsNotBelieved(t *testing.T) { // PAY-AC30, design 
 			t.Errorf("design E25 the other one: %v", err)
 		}
 	}
+	s.sleeps(r)
+	s.is("design E25 gone at Stripe, after the night it has", s.gets(0), onStart)
 	s.is("design E25 the other one has", s.gets(1), onBig)
 	s.hasWritten("with one that is gone", 0)
 }
@@ -243,6 +492,63 @@ func TestOneThatIsThereAgainCountsAnew(t *testing.T) { // PAY-AC30, design E25
 	s.is("design E25 three times gone for a moment it has", s.gets(0), onSmall)
 }
 
+// TestAMarkIsOfOneNightAlone: that one was gone before says nothing of another one that is gone
+// now, neither when that organization went too nor when it was there again.
+func TestAMarkIsOfOneNightAlone(t *testing.T) { // PAY-AC30, design E25, review I2
+	t.Parallel()
+	for _, again := range []bool{false, true} {
+		t.Run(fmt.Sprint("there again ", again), func(t *testing.T) {
+			t.Parallel()
+			s, r := opensAt(t, 3, march)
+			c0, a := s.buys(0, "small")
+			c1, b := s.buys(1, "small")
+			s.buys(2, "small")
+			s.hears(r)
+			r.catchesUp()
+			r.stops()
+			away := true
+			r = s.starts(setup{till: goneWhile{gone{s.client, s.otherAccount(), a, c0}, &away}})
+			s.sleeps(r)
+			s.is("design E25 gone for one night it has", s.gets(0), onSmall)
+			away = !again
+			if !again {
+				s.isGone(0)
+			}
+			s.stripe.Forgets(b, c1)
+			s.sleeps(r)
+			s.is("design E25 the other one, gone for one night, has", s.gets(1), onSmall)
+			s.sleeps(r)
+			s.is("design E25 the other one, gone for two nights, has", s.gets(1), onStart)
+			s.is("design E25 a third one has", s.gets(2), onSmall)
+			if again {
+				away = true
+				s.sleeps(r)
+				s.is("design E25 gone for a night, and days later for another, it has", s.gets(0), onSmall)
+			}
+		})
+	}
+}
+
+// goneWhile is gone, and only while away says so.
+type goneWhile struct {
+	gone
+	away *bool
+}
+
+func (g goneWhile) Subscription(ctx context.Context, id string) (pay.Subscription, error) {
+	if !*g.away {
+		return g.Till.Subscription(ctx, id)
+	}
+	return g.gone.Subscription(ctx, id)
+}
+
+func (g goneWhile) Subscriptions(ctx context.Context, customer, after string) ([]pay.Subscription, string, error) {
+	if !*g.away {
+		return g.Till.Subscriptions(ctx, customer, after)
+	}
+	return g.gone.Subscriptions(ctx, customer, after)
+}
+
 // otherAccount is a client of another account at Stripe, where nothing of ours is.
 func (s *shop) otherAccount() *stripepay.Client {
 	s.t.Helper()
@@ -254,7 +560,8 @@ func (s *shop) otherAccount() *stripepay.Client {
 }
 
 // TestTheKeyOfAnotherAccountTakesNothingFromAnybody: Stripe says of each one that there is no
-// such thing, night after night. Nothing is written, and whoever runs the service is told once.
+// such thing, night after night. Nothing is written, and whoever runs the service is told once,
+// also where one alone pays: it is the account that has nothing of ours, however many there are.
 func TestTheKeyOfAnotherAccountTakesNothingFromAnybody(t *testing.T) { // PAY-AC30, PAY-R16, design E25
 	t.Parallel()
 	for what, tc := range map[string]struct {
@@ -263,6 +570,14 @@ func TestTheKeyOfAnotherAccountTakesNothingFromAnybody(t *testing.T) { // PAY-AC
 	}{
 		"by the nights":                 {3, func(s *shop, r *running) { s.sleeps(r) }},
 		"by the nights, where one pays": {1, func(s *shop, r *running) { s.sleeps(r) }},
+		"by looks, where one pays": {1, func(s *shop, r *running) {
+			for range 3 {
+				s.at(s.now().Add(2 * time.Hour))
+				_ = s.lookedAt(r, 0)
+				s.is("PAY-AC30 with the key of another account, after a look by itself it has", s.gets(0), "Small with 470 emails")
+			}
+			s.sleeps(r)
+		}},
 		"one by one": {3, func(s *shop, r *running) {
 			s.at(s.now().Add(2 * time.Hour))
 			for n := range s.ids {
@@ -302,7 +617,7 @@ func TestTheKeyOfAnotherAccountTakesNothingFromAnybody(t *testing.T) { // PAY-AC
 					about++
 				}
 			}
-			if about > 1 || about == 0 && tc.pay > 1 {
+			if about != 1 {
 				t.Errorf("PAY-AC30 with the key of another account whoever runs the service has %d emails about who pays, want one:\n%s", about, strings.Join(s.written(), "\n---\n"))
 			}
 
@@ -393,78 +708,226 @@ func TestAKeyThatStripeRefusesTakesNothingFromAnybody(t *testing.T) { // PAY-R16
 	s.is("PAY-R16 with a key that Stripe refuses the other one has", s.gets(1), onBig)
 }
 
-// isGone takes an organization away, as T29 will.
+// isDeleted is an organization that its owner deleted, as T29 will have it: noted in the write.
+func (s *shop) isDeleted(n int) {
+	s.t.Helper()
+	s.by(func(m *service.Main) error { return m.NoteDeleted(s.ids[n]) })
+	s.isGone(n)
+}
+
+// isGone is a database that doesn't have an organization, and nobody noted why.
 func (s *shop) isGone(n int) {
 	s.t.Helper()
 	s.sql(-1, "DELETE FROM organizations WHERE id = '"+s.ids[n]+"'")
 }
 
-// TestASubscriptionOfAnOrganizationThatIsGoneIsEnded, by its news or in the night.
-func TestASubscriptionOfAnOrganizationThatIsGoneIsEnded(t *testing.T) { // PAY-AC30, design E23
+// TestWhatADeletedOrganizationPaidForIsEnded, by its news or in the night, once and quietly, and
+// however many there are. Nothing is paid back.
+func TestWhatADeletedOrganizationPaidForIsEnded(t *testing.T) { // PAY-AC30, PAY-AC36, design E23, review C1
 	t.Parallel()
 	for _, news := range []bool{true, false} {
-		t.Run(fmt.Sprint("with news ", news), func(t *testing.T) {
-			t.Parallel()
-			s, r := opensAt(t, 3, march)
-			_, one := s.buys(0, "small")
-			_, other := s.buys(1, "small")
-			s.hears(r)
-			r.catchesUp()
-			s.isGone(0)
-			if news {
-				s.changesTo(one, "big") // anything
+		for _, many := range []int{1, 2, 3} {
+			t.Run(fmt.Sprintf("%d of four, with news %v", many, news), func(t *testing.T) {
+				t.Parallel()
+				s, r := opensAt(t, 4, march)
+				var customers, all []string
+				for n := range 4 {
+					customer, one := s.buys(n, "small")
+					customers, all = append(customers, customer), append(all, one)
+				}
 				s.hears(r)
 				r.catchesUp()
-			} else {
+				for n := range many {
+					s.isDeleted(n)
+				}
+				if news {
+					for n := range many {
+						s.changesTo(all[n], "big") // anything
+					}
+					s.hears(r)
+					r.catchesUp()
+				} else {
+					s.sleeps(r)
+				}
+				check := func(when string) {
+					t.Helper()
+					for n, one := range all {
+						want := "active"
+						if n < many {
+							want = "canceled"
+							if asked := s.asks("DELETE /v1/subscriptions/" + one); asked != 1 {
+								t.Errorf("design E23 %s Stripe was asked to end number %d %d times, want once", when, n, asked)
+							}
+						} else {
+							s.is(fmt.Sprintf("design E23 %s number %d has", when, n), s.gets(n), onSmall)
+						}
+						s.is(fmt.Sprintf("design E23 %s the subscription of number %d is", when, n), s.status(one), want)
+						if is := s.money(customers[n]); !strings.HasSuffix(is, " 0 back") {
+							t.Errorf("design E23 %s of number %d there are %s", when, n, is)
+						}
+					}
+					s.hasWritten("with "+fmt.Sprint(many)+" deleted, "+when, 0)
+					if n := s.waits(pay.ACustomer); n != 0 {
+						t.Errorf("design E23 %s %d news still wait", when, n)
+					}
+				}
+				check("at once")
+				s.hears(r) // that they ended
+				r.catchesUp()
+				r.stops()
+				r = s.opens()
+				for range 2 {
+					s.sleeps(r)
+				}
+				check("nights later")
+			})
+		}
+	}
+}
+
+// TestADatabaseThatNeverHadThemEndsNothing: the program was started on an empty or an older
+// folder, with the right key, and somebody has signed up and paid since. That it is only one, and
+// that others were deleted by their owners, makes no difference. Whoever runs the service is told
+// once, which organization it is about and what to do.
+func TestADatabaseThatNeverHadThemEndsNothing(t *testing.T) { // PAY-AC30, design E23, E24, review C1
+	t.Parallel()
+	for what, tc := range map[string]struct{ unknown, deleted []int }{
+		"none of them is there":     {[]int{0, 1, 2, 3}, nil},
+		"one of them is there":      {[]int{1, 2, 3}, nil},
+		"one of them is not":        {[]int{3}, nil},
+		"one, and two were deleted": {[]int{3}, []int{0, 1}},
+		"two, and one was deleted":  {[]int{2, 3}, []int{0}},
+	} {
+		for _, news := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, with news %v", what, news), func(t *testing.T) {
+				t.Parallel()
+				s, r := opensAt(t, 4, march)
+				var customers, all []string
+				for n := range 4 {
+					customer, one := s.buys(n, "small")
+					customers, all = append(customers, customer), append(all, one)
+				}
+				s.hears(r)
+				r.catchesUp()
+				for _, n := range tc.unknown {
+					s.isGone(n)
+				}
+				for _, n := range tc.deleted {
+					s.isDeleted(n)
+				}
+				if news {
+					s.changesTo(all[3], "big") // anything that Stripe tells of
+					s.hears(r)
+					r.catchesUp()
+				}
+				for range 3 {
+					s.sleeps(r)
+				}
+				r.stops()
+				r = s.opens()
+				s.sleeps(r)
+				for n, one := range all {
+					want := "active"
+					if slices.Contains(tc.deleted, n) {
+						want = "canceled"
+					}
+					s.is(fmt.Sprintf("design E23 the subscription of number %d is", n), s.status(one), want)
+					if is := s.money(customers[n]); !strings.HasSuffix(is, " 0 back") {
+						t.Errorf("design E23 of number %d there are %s", n, is)
+					}
+				}
+				mail := s.hasWritten("with some that it doesn't have", 1)
+				if !strings.Contains(mail, "data folder") || !strings.Contains(mail, s.ids[3]) {
+					t.Errorf("PAY-AC30 the email doesn't say that the data folder may be an old one, or not which organization it is about:\n%s", mail)
+				}
+				if n := s.waits(pay.ACustomer); n != 0 {
+					t.Errorf("design E23 %d news still wait", n)
+				}
+				s.by(func(m *service.Main) error {
+					orgs, err := m.Organizations()
+					s.is("design E23 left are", fmt.Sprint(len(orgs)), fmt.Sprint(4-len(tc.unknown)-len(tc.deleted)))
+					return err
+				})
+			})
+		}
+	}
+}
+
+// TestAnotherBusinessOnTheSameAccountIsLeftAlone: its own program writes an "organization" at its
+// subscriptions too. Nothing is ended, and nobody is told, night after night.
+func TestAnotherBusinessOnTheSameAccountIsLeftAlone(t *testing.T) { // PAY-AC31, design E23, review C1
+	t.Parallel()
+	for _, many := range []int{1, 3} {
+		t.Run(fmt.Sprint(many), func(t *testing.T) {
+			t.Parallel()
+			s, r := opensAt(t, 1, march)
+			_, price := s.stripe.Sells("Of another shop", 900, nil)
+			var customers, all []string
+			for n := range many {
+				customer, one := s.stripe.Bought(fmt.Sprint("zz-acme-", n), stripetest.Good, price)
+				customers, all = append(customers, customer), append(all, one)
+			}
+			s.hears(r)
+			for range 3 {
+				r.catchesUp()
 				s.sleeps(r)
 			}
-			s.is("design E23 the one of the organization that is gone is", s.status(one), "canceled")
-			s.is("design E23 the other one is", s.status(other), "active")
+			for n, one := range all {
+				s.is("design E23 another business's subscription is", s.status(one), "active")
+				s.is("design E23 for another business there are", s.money(customers[n]), "1 taken, 0 back")
+			}
+			s.hasWritten("beside another business", 0)
 			if n := s.waits(pay.ACustomer); n != 0 {
 				t.Errorf("design E23 %d news still wait", n)
 			}
-			s.sleeps(r)
-			s.is("design E23 the other one has", s.gets(1), onSmall)
 		})
 	}
 }
 
-// TestADatabaseThatKnowsNobodyEndsNothing: the program was started on an empty or an old folder,
-// with the right key. Everybody who pays would be gone at once.
-func TestADatabaseThatKnowsNobodyEndsNothing(t *testing.T) { // PAY-AC30, design E23
+// TestOneThatHasEndedForSomebodyUnknownIsNoTrouble.
+func TestOneThatHasEndedForSomebodyUnknownIsNoTrouble(t *testing.T) { // PAY-AC30, design E23, review C1
 	t.Parallel()
-	for _, left := range []int{0, 1} {
-		t.Run(fmt.Sprint(left, " left"), func(t *testing.T) {
+	s, r := opensAt(t, 1, march)
+	_, one := s.stripe.Bought("zz-long-gone", stripetest.Good, s.price["small"])
+	s.stripe.Does("DELETE", "subscriptions/"+one)
+	s.hears(r)
+	r.catchesUp()
+	s.sleeps(r)
+	s.hasWritten("with one that has ended", 0)
+}
+
+// TestACustomerOfAnotherAccountIsNoTrouble: the one that is kept is of the test account, or was
+// deleted at Stripe, and then the organization pays. It has its plan after one turn.
+func TestACustomerOfAnotherAccountIsNoTrouble(t *testing.T) { // PAY-AC30, PAY-R14, design E1, review I5
+	t.Parallel()
+	for _, deleted := range []bool{false, true} {
+		t.Run(fmt.Sprint("deleted ", deleted), func(t *testing.T) {
 			t.Parallel()
-			s, r := opensAt(t, 4, march)
-			var all []string
-			for n := range 4 {
-				_, one := s.buys(n, "small")
-				all = append(all, one)
+			s, r := opensAt(t, 1, march)
+			before, old := s.gets(0), "cus_ofthesandbox"
+			if deleted {
+				var err error
+				old, err = s.client.Customer(context.Background(), "", s.ids[0], "zz-0@people.example")
+				s.must(err)
+				s.stripe.Deletes(old)
 			}
+			s.customerIs(0, old)
+			if err := s.lookedAt(r, 0); err != nil {
+				t.Errorf("PAY-AC30 with a customer that has nothing a look ends with %v", err)
+			}
+			s.is("PAY-AC30 with a customer that has nothing it has", s.gets(0), before)
+			customer, one := s.buys(0, "big")
 			s.hears(r)
 			r.catchesUp()
-			for n := left; n < 4; n++ {
-				s.isGone(n)
+			s.is("PAY-AC30 paid, after one turn it has", s.gets(0), onBig)
+			s.is("PAY-AC30 kept is the customer", s.standing(0).Customer, customer)
+			if n := s.waits(pay.ACustomer); n != 0 {
+				t.Errorf("PAY-AC30 after one turn %d news still wait", n)
 			}
-			s.changesTo(all[3], "big") // anything that Stripe tells of
-			s.hears(r)
-			r.catchesUp()
-			for range 3 {
-				s.sleeps(r)
-			}
-			r.stops()
-			r = s.opens()
 			s.sleeps(r)
-			for n, one := range all {
-				s.is(fmt.Sprintf("design E23 with many gone at once the subscription of number %d is", n), s.status(one), "active")
-			}
-			s.hasWritten("with many gone at once", 1)
-			s.by(func(m *service.Main) error {
-				orgs, err := m.Organizations()
-				s.is("design E23 left are", fmt.Sprint(len(orgs)), fmt.Sprint(left))
-				return err
-			})
+			s.is("PAY-AC30 after the night it has", s.gets(0), onBig)
+			s.is("PAY-AC30 after the night it is", s.status(one), "active")
+			s.hasWritten("with a customer that has nothing", 0)
 		})
 	}
 }

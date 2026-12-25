@@ -85,6 +85,10 @@ func (m *Main) DeleteOrganization(id, typed, by string) error {
 		if _, err := tx.Exec("UPDATE organizations SET leaving_at = ? WHERE id = ?", dbconn.Timestamp(m.now()), id); err != nil {
 			return err
 		}
+		// From here on what Stripe has for it may be ended for being nobody's.
+		if err := noteDeleted(tx, id, m.now()); err != nil {
+			return err
+		}
 		for _, statement := range atTheFirstStep {
 			if _, err := tx.Exec(statement, id); err != nil {
 				return err
@@ -128,7 +132,11 @@ func (m *Main) OrganizationGone(id string) error {
 			return err
 		}
 		// What Stripe told names it too, and has nothing to have looked at any more.
-		_, err = tx.Exec("DELETE FROM stripe_news WHERE organization = ?", id)
+		if _, err = tx.Exec("DELETE FROM stripe_news WHERE organization = ?", id); err != nil {
+			return err
+		}
+		// A note of money that is still to be given back, or to be told of, stays.
+		_, err = tx.Exec("DELETE FROM second_subscriptions WHERE organization = ? AND paid_back = 1 AND told = 1", id)
 		return err
 	})
 	if err != nil {

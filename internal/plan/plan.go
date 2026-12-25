@@ -31,10 +31,10 @@ type Change struct {
 	Agents                           *bool
 }
 
-// maxHeldDays is the longest a held message may be kept: ten years.
-const maxHeldDays = 3650
+// MostHeldDays is the longest a held message may be kept: ten years.
+const MostHeldDays = 3650
 
-// Check refuses a number below zero, or more days than maxHeldDays, and names
+// Check refuses a number below zero, or more days than MostHeldDays, and names
 // its setting.
 func (c Change) Check() error {
 	for _, s := range c.settings() {
@@ -42,8 +42,8 @@ func (c Change) Check() error {
 			return fmt.Errorf("%s: below zero", s.name)
 		}
 	}
-	if c.HeldDays != nil && *c.HeldDays > maxHeldDays {
-		return fmt.Errorf("held days: more than %d", maxHeldDays)
+	if c.HeldDays != nil && *c.HeldDays > MostHeldDays {
+		return fmt.Errorf("held days: more than %d", MostHeldDays)
 	}
 	return nil
 }

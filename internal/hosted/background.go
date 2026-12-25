@@ -178,7 +178,9 @@ func NewBackground(o BackgroundOptions) *Background {
 		welcomes:      slowly(welcomesToOne, 24*time.Hour/welcomesToOne, o.Now, o.Work),
 		welcomesOfOne: slowly(welcomesOfOne, 24*time.Hour/welcomesOfOne, o.Now, o.Work),
 		counting:      broadcaster.NewTurns(o.Orgs.Limit() / 2)}
-	b.till.turn, b.till.nobody = make(chan struct{}, 1), make(chan struct{}, 1)
+	b.till.turn, b.till.news, b.till.warning = make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
+	b.till.nobody = make(chan struct{}, 1)
+	b.till.looks, b.till.lostSince = map[string]*orgTurn{}, map[string]time.Time{}
 	// Without a mail server a night does none of the work of it.
 	if o.Accounts != nil {
 		o.Nightly = append(slices.Clip(o.Nightly), Nightly{Name: "limits", Do: func(_ context.Context, one *orgs.Org) error {
@@ -254,9 +256,19 @@ func (b *Background) Round(ctx context.Context) {
 	}
 	defer done()
 	ctx = untilStop{ctx, b.o.Work}
-	b.finishDeletions(ctx)
-	// First, so that what waits is let in by the limits that are sold now.
-	b.atStripe(ctx, true)
+	// First, so that what waits is let in by the limits that are sold now. What Stripe says of
+	// each customer goes on beside the night: a Stripe that hangs holds up nothing of it.
+	b.soldAtStripe(ctx, true)
+	var stripe sync.WaitGroup
+	defer stripe.Wait()
+	stripe.Add(1)
+	b.o.Work.Go("", func() {
+		defer stripe.Done()
+		// A deletion that was cut off asks Stripe too.
+		b.finishDeletions(ctx)
+		b.newsAtStripe(ctx)
+		b.compare(ctx)
+	})
 	began := b.now()
 	last, err := b.o.Main.LastRound()
 	if err != nil {
@@ -695,20 +707,47 @@ func (b *Background) LookAtChanges(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		err := b.o.Orgs.UseBehind(ctx, look.Organization, func(o *orgs.Org) error {
-			return safe.Error(func() error {
-				limits := NewLimits(b.o.Main, o.ID, o.Store, o.Work, b.o.Now)
-				_, err := b.letIn(ctx, limits, limits.copyTally)
-				return err
-			})
-		})
-		var f failures
-		f.add("", err)
-		b.say("changes", look.Organization, f.err())
-		if err == nil {
-			b.tellLook(ctx, look)
-		}
+		b.lookAtChange(ctx, look)
 	}
+}
+
+// lookAtChange lets in what waits in one organization that may do more, or less.
+func (b *Background) lookAtChange(ctx context.Context, look service.Look) {
+	err := b.o.Orgs.UseBehind(ctx, look.Organization, func(o *orgs.Org) error {
+		return safe.Error(func() error {
+			limits := NewLimits(b.o.Main, o.ID, o.Store, o.Work, b.o.Now)
+			_, err := b.letIn(ctx, limits, limits.copyTally)
+			return err
+		})
+	})
+	var f failures
+	f.add("", err)
+	b.say("changes", look.Organization, f.err())
+	if err == nil {
+		b.tellLook(ctx, look)
+	}
+}
+
+// letInNow is LookAtChanges for one organization, beside whoever asks: what a look at Stripe
+// gave room for is let in at once, and not at the next turn.
+func (b *Background) letInNow(organization string) {
+	looks, err := b.o.Main.ToLookAt()
+	if err != nil {
+		log.Printf("changes: %v", err)
+		return
+	}
+	i := slices.IndexFunc(looks, func(l service.Look) bool { return l.Organization == organization })
+	if i < 0 {
+		return
+	}
+	b.o.Work.Go("", func() {
+		done, ok := b.o.Work.Round("")
+		if !ok {
+			return
+		}
+		defer done()
+		b.lookAtChange(untilStop{context.Background(), b.o.Work}, looks[i])
+	})
 }
 
 // tellLook tells, beside all else, what a change let in, unless a look is at it already. The

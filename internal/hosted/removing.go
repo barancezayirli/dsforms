@@ -117,18 +117,15 @@ func (b *Background) endAtStripe(ctx context.Context, one service.Deleted) error
 	if one.Subscription != "" {
 		all = append(all, one.Subscription)
 	}
-	for after := ""; one.Customer != ""; {
-		some, next, err := b.o.Till.Subscriptions(ctx, one.Customer, after)
+	if one.Customer != "" {
+		theirs, err := b.theirs(ctx, one.Customer)
 		if err != nil {
 			return err
 		}
-		for _, s := range some {
+		for _, s := range theirs {
 			if s.State != pay.Ended && !slices.Contains(all, s.ID) {
 				all = append(all, s.ID)
 			}
-		}
-		if after = next; after == "" {
-			break
 		}
 	}
 	for _, id := range all {
@@ -140,10 +137,10 @@ func (b *Background) endAtStripe(ctx context.Context, one service.Deleted) error
 }
 
 // endSubscription ends one now. One that Stripe has as ended is done, also one that never began
-// and so can't be cancelled.
+// and so can't be cancelled, and one that Stripe doesn't have at all.
 func (b *Background) endSubscription(ctx context.Context, key, subscription string) error {
 	err := b.o.Till.EndNow(ctx, key, subscription)
-	if err == nil {
+	if err == nil || errors.Is(err, pay.ErrMissing) {
 		return nil
 	}
 	if s, read := b.o.Till.Subscription(ctx, subscription); read == nil && s.State == pay.Ended {
