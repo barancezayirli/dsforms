@@ -159,7 +159,14 @@ func TestAPressThatWaitedIsAskedForAnew(t *testing.T) { // PAY-AC11, PAY-AC37, P
 						to, sends := one.presses(c, ada)
 						begins = func() { ada.post(to, sends) }
 					}
+					// What the plan changed is noted, and the next look at Stripe does what is noted: also the
+					// one that a press has before it asks who is there. It is done by now, or it would look
+					// as if the press had written it.
+					c.behind.LookAtChanges(t.Context())
 					c.settled()
+					if left, err := c.main.ToLookAt(); err != nil || len(left) > 0 {
+						t.Fatalf("%d changes are still to be looked at (%v)", len(left), err)
+					}
 					first.armed.Store(true)
 					over := make(chan struct{})
 					go func() { defer close(over); begins() }()
