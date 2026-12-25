@@ -435,13 +435,14 @@ func (o *Organization) addAtOnce(ctx context.Context, w http.ResponseWriter, r *
 	if !samePrices(then, prices) {
 		change.After = then
 	}
-	o.buy(ctx, w, r, t, change, time.Unix(made.At, 0).UTC(), []service.Extra{x}, func(says changeShows) {
+	o.buy(ctx, w, r, t, change, time.Unix(made.At, 0).UTC(), []service.Extra{x}, func(says changeShows) bool {
 		now, err := o.terms()
 		if err != nil {
 			o.Broke(w, err)
-			return
+			return false
 		}
 		show(now, says)
+		return true
 	})
 }
 

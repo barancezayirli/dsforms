@@ -145,21 +145,29 @@ func TestAChoiceThatStripeHearsOfTooLate(t *testing.T) { // PAY-AC14, PAY-R16, d
 }
 
 // TestAPlanThatIsKeptTooLate: what was noted before has begun at Stripe meanwhile. Each owner is told
-// once which plan it is now, and where to choose again, and so is whoever runs the service.
+// once which plan it is now, and where to choose again, and so is whoever runs the service. The same
+// holds for another plan that was chosen in the place of an end.
 func TestAPlanThatIsKeptTooLate(t *testing.T) { // PAY-AC14, PAY-AC25, PAY-R16, design E7, E22
 	t.Parallel()
-	for noted, one := range map[string]struct{ is, stripe, runner string }{
-		"small":   {"it is on the Small plan now.", "small", "Nothing is paid back by itself."},
-		"nothing": {"your plan has ended and it is on the Start plan now.", "nothing", "Nothing is paid back by itself. The plan has ended."},
+	const ended, gone = "your plan has ended and it is on the Start plan now.", "Nothing is paid back by itself. The plan has ended."
+	for what, one := range map[string]struct{ noted, chooses, is, stripe, runner string }{ // chooses is "" for whoever keeps it
+		"small":                     {"small", "", "it is on the Small plan now.", "small", "Nothing is paid back by itself."},
+		"nothing":                   {"nothing", "", ended, "nothing", gone},
+		"nothing, and a new choice": {"nothing", "small", ended, "nothing", gone},
 	} {
-		t.Run(noted, func(t *testing.T) {
+		t.Run(what, func(t *testing.T) {
 			t.Parallel()
 			whoPays(t, "big", func(t *testing.T, b *buyer) {
-				b.hasNoted(noted)
+				b.hasNoted(one.noted)
 				b.itIs(marchThe(31, 23, 50))
+				presses := func() got { return b.keeps(ada) }
+				if one.chooses != "" {
+					_, form, _ := b.offered(ada, one.chooses)
+					presses = func() got { return b.sends(ada, one.chooses, form) }
+				}
 				mended := b.stripe.Breaks("* *", stripetest.Away)
 				defer mended()
-				b.reads("design E7", b.keeps(ada), stillAsked)
+				b.reads("design E7", presses(), stillAsked)
 				b.goes(time.Until(aprilThe(1, 12, 0)))
 				mended()
 				b.hearsAll()

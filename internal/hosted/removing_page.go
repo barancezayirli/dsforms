@@ -11,6 +11,7 @@ import (
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/pay"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
@@ -56,6 +57,10 @@ func (o *Organization) question(w http.ResponseWriter, r *http.Request, wrong ha
 		Label: "Type " + organization.Name + " to go on", Mistakes: wrong}
 	if err := o.paying(r, box, organization.Name); err != nil {
 		o.Broke(w, err)
+		return
+	}
+	r, ok := o.anew(w, r, roles.DeleteOrganization) // Stripe may just have been asked
+	if !ok {
 		return
 	}
 	if box.Paid == "" {

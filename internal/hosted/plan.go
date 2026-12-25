@@ -21,7 +21,7 @@ const unread = "—"
 func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 	// Before all else is read: what is paid may have been confirmed just now.
 	var d handler.PlanData
-	said, done := o.confirming(w, r, &d)
+	r, said, done := o.confirming(w, r, &d)
 	if done {
 		return
 	}
