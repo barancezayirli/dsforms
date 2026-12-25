@@ -205,6 +205,7 @@ test('GRD-R11: every address and every sentence of an extra is come to', async (
   await button(page, 'Confirm the payment').click();
   await pays(page, 'is charged', 'invoice');
   await expect(page.locator('main')).toContainText('was paid');
+  await stripe.tells(hosted); // a page that is opened asks Stripe nothing
   await page.goto(hosted.at('Acme', '/admin/plan'));
   await expect(stop(page)).toBeVisible({ timeout: 45_000 });
   await look();

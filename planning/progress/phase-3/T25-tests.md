@@ -52,3 +52,4 @@ The commit with `Tests: T25`. Red: `tdd.sh red -- go test . -run '^Name$'`, one 
 - The helpers for a row, for whoever may not, for the end of questions and for what a form sends are shared with T24's tests. New for both: a long value of a form is changed in some sixty places.
 - A program that is killed needs two steps to be tested, not four: a note alone is one request.
 - `beside`, `tabsTo`, `fitsAcross`, `cents` and `paid` stood in two specs and are in `e2e/support` now.
+- After T22's findings: a page that is opened asks Stripe nothing. `extras.spec.ts` has the news told after the payment is confirmed at the bank.
