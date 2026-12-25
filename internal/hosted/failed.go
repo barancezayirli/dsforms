@@ -18,6 +18,9 @@ import (
 // the plan ends. And about money that went back. All of it is done by the look, in the
 // organization's turn, from what Settle kept, so that a stop at any step loses nothing.
 
+// endRefused begins the note that Stripe refuses to end a plan whose month went back.
+const endRefused = "end refused/"
+
 // whatIsMissing does what is due, after how the organization stands was read. chosen is the
 // subscription that says it, the zero one where Stripe has none. It says whether something
 // was done at Stripe, so that it is read anew.
@@ -37,9 +40,15 @@ func (b *Background) whatIsMissing(ctx context.Context, organization string, cho
 			}
 			return true, b.giveBackLate(ctx, organization, service.Missing{Subscription: chosen.ID, Since: month.At})
 		}
+		// What was refused for good is not asked again.
+		if told, err := b.o.Main.Warned(endRefused + chosen.ID); err != nil || told {
+			return false, err
+		}
 		err := b.endUnpaid(ctx, chosen.ID)
 		if refused(err) {
-			err = b.byHand(organization, chosen.ID, paidBackLeftOpen)
+			if err = b.byHand(organization, chosen.ID, paidBackLeftOpen); err == nil {
+				err = b.o.Main.NoteWarned(endRefused + chosen.ID)
+			}
 		}
 		return true, err
 	}
@@ -116,7 +125,7 @@ func (b *Background) tryAgain(ctx context.Context, organization string, kept ser
 		return false, nil
 	}
 	now := b.now()
-	other := service.CardKey(sub.Card) != kept.Tried
+	other := service.WayKey(sub.Method, sub.Card) != kept.Tried
 	seventh := !now.Before(pay.TriesAgain(kept.Since))
 	if !other && (kept.Seventh || !seventh) {
 		return false, nil
@@ -124,7 +133,7 @@ func (b *Background) tryAgain(ctx context.Context, organization string, kept ser
 	// A key of its own for each card: asked twice with one, the bank is asked once.
 	key := "seventh/" + sub.Open.ID
 	if other {
-		key = fixKey(sub.Open.ID, sub.Card)
+		key = fixKey(sub.Open.ID, service.WayKey(sub.Method, sub.Card))
 	}
 	got, err := b.o.Till.PayAgain(ctx, key, sub.Open.ID)
 	switch {
@@ -150,9 +159,7 @@ func putsOff(ctx context.Context, err error) bool {
 
 // fixKey is the key with which an open payment is tried with another card, by the look and by
 // whoever comes back from Stripe's page of the card.
-func fixKey(invoice string, card pay.Card) string {
-	return "fix/" + invoice + "/" + service.CardKey(card)
-}
+func fixKey(invoice, way string) string { return "fix/" + invoice + "/" + way }
 
 // endUnpaid ends a subscription at once and closes what is open of it.
 func (b *Background) endUnpaid(ctx context.Context, subscription string) error {

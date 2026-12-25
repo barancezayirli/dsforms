@@ -329,7 +329,7 @@ var ofAPerson = map[string]string{
 
 // ofNobody is every other column, which can hold neither.
 var ofNobody = map[string]string{
-	"missing_payments":      "organization_id subscription since invoice disputed confirm open_cents open_currency tried refused_kind refused_brand refused_last4 seventh ending due",
+	"missing_payments":      "organization_id subscription since invoice disputed confirm open_cents open_currency method tried refused_kind refused_brand refused_last4 seventh ending due",
 	"payment_emails":        "organization_id since claimed_until tries settled sent",
 	"addresses":             "id organization_id kind added_at gone",
 	"api_tokens":            "id name token_hash scopes form_ids created_at last_used_at expires_at grant_id organization_id",

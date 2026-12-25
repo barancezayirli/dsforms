@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/stripe/stripe-go/v87"
@@ -325,7 +326,7 @@ func (c *Client) Subscription(ctx context.Context, id string) (pay.Subscription,
 	// A card that was removed is still named by the subscription, with nobody whose it is
 	// (tried at the test account on 2026-12-25).
 	if m := s.DefaultPaymentMethod; m != nil && m.Customer != nil {
-		out.Card.Kind = string(m.Type)
+		out.Card.Kind, out.Method = string(m.Type), m.ID
 		if m.Card != nil {
 			out.Card.Brand, out.Card.Last4 = string(m.Card.Brand), m.Card.Last4
 		}
@@ -343,7 +344,7 @@ func (c *Client) Subscription(ctx context.Context, id string) (pay.Subscription,
 	}
 	// How often it was tried says nothing of that: a payment without a card is counted too.
 	if out.State == pay.Late && out.Open != nil {
-		if out.Open.Confirm, err = c.asks(ctx, out.Open.ID); err != nil {
+		if err := c.tried(ctx, out.Open); err != nil {
 			return pay.Subscription{}, err
 		}
 	}
@@ -374,19 +375,35 @@ func (c *Client) invoicesOf(ctx context.Context, subscription string, status str
 	return out, nil
 }
 
-// asks says whether the bank waits for the payment of an invoice to be confirmed: the payment
-// itself says so (tried at the test account on 2026-12-25).
-func (c *Client) asks(ctx context.Context, invoice string) (bool, error) {
-	params := &stripe.InvoicePaymentListParams{Invoice: stripe.String(invoice)}
+// tried reads what became of the payment of an open invoice: whether the bank waits for it to be
+// confirmed, which the payment itself says (tried at the test account on 2026-12-25), and what
+// the bank last said no to, which its last charge says
+// (https://docs.stripe.com/api/charges/object#charge_object-payment_method).
+func (c *Client) tried(ctx context.Context, open *pay.Invoice) error {
+	params := &stripe.InvoicePaymentListParams{Invoice: stripe.String(open.ID)}
 	params.Limit = stripe.Int64(pageSize)
-	params.AddExpand("data.payment.payment_intent")
+	params.AddExpand("data.payment.payment_intent.latest_charge")
 	all, err := whole(ctx, c.sc.V1InvoicePayments.List(ctx, params))
 	if err != nil {
-		return false, failed(ctx, "reading the payment of an invoice", err)
+		return failed(ctx, "reading the payment of an invoice", err)
 	}
-	return slices.ContainsFunc(all, func(one *stripe.InvoicePayment) bool {
-		return one.Payment != nil && one.Payment.PaymentIntent != nil && one.Payment.PaymentIntent.Status == stripe.PaymentIntentStatusRequiresAction
-	}), nil
+	for _, one := range all {
+		if one.Payment == nil || one.Payment.PaymentIntent == nil {
+			continue
+		}
+		intent := one.Payment.PaymentIntent
+		open.Confirm = open.Confirm || intent.Status == stripe.PaymentIntentStatusRequiresAction
+		charge := intent.LatestCharge
+		if charge == nil || charge.Status != stripe.ChargeStatusFailed || charge.PaymentMethodDetails == nil {
+			continue
+		}
+		open.RefusedMethod = charge.PaymentMethod
+		open.Refused = pay.Card{Kind: string(charge.PaymentMethodDetails.Type)}
+		if card := charge.PaymentMethodDetails.Card; card != nil {
+			open.Refused.Brand, open.Refused.Last4 = string(card.Brand), card.Last4
+		}
+	}
+	return nil
 }
 
 // money is what became of one payment of an invoice.
@@ -461,13 +478,13 @@ func (c *Client) payment(ctx context.Context, have known, i *stripe.Invoice) (pa
 // once the bank keeps the money.
 type dispute struct {
 	open, lost bool
-	since      time.Time // of the oldest open one
+	since      time.Time // when the bank took the money of the oldest open one
 }
 
 // disputed reads the disputes of a charge that is marked as disputed. The charge keeps its mark
 // when the dispute was won, so it is each dispute's own state that says
-// (planning/research/phase-3-stripe.md): one that was won, and a warning that was closed, take
-// nothing. A marked charge of which Stripe lists none counts as open.
+// (planning/research/phase-3-stripe.md): one that was won takes nothing, and neither does an
+// inquiry, whose state begins with "warning_", while the charge is marked all the same. A marked charge of which Stripe lists none counts as open.
 func (c *Client) disputed(ctx context.Context, charge *stripe.Charge) (dispute, error) {
 	params := &stripe.DisputeListParams{Charge: stripe.String(charge.ID)}
 	params.Limit = stripe.Int64(pageSize)
@@ -480,17 +497,31 @@ func (c *Client) disputed(ctx context.Context, charge *stripe.Charge) (dispute, 
 	}
 	var out dispute
 	for _, one := range all {
-		switch one.Status {
-		case stripe.DisputeStatusWon, stripe.DisputeStatusWarningClosed:
-		case stripe.DisputeStatusLost:
+		switch {
+		case one.Status == stripe.DisputeStatusWon || strings.HasPrefix(string(one.Status), "warning_"):
+		case one.Status == stripe.DisputeStatusLost:
 			out.lost = true
 		default:
-			if since := moment(one.Created); !out.open || since.Before(out.since) {
+			if since := takenAt(one); !out.open || since.Before(out.since) {
 				out.open, out.since = true, since
 			}
 		}
 	}
 	return out, nil
+}
+
+// takenAt is when the bank took the money of a dispute: an inquiry that became one is older than
+// that. Where no such movement is named, it is when the dispute was made.
+func takenAt(d *stripe.Dispute) (first time.Time) {
+	for _, one := range d.BalanceTransactions {
+		if at := moment(one.Created); one.Amount < 0 && (first.IsZero() || at.Before(first)) {
+			first = at
+		}
+	}
+	if first.IsZero() {
+		return moment(d.Created)
+	}
+	return first
 }
 
 // gone is how much of a charge went back for good, with what its disputes say: all of it once

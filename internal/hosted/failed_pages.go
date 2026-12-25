@@ -27,6 +27,9 @@ const (
 
 	received   = "Payment received. Thank you, nothing else to do."
 	outOfReach = "We could not reach our payment provider right now. Try again in a few minutes."
+	planEnded  = "Your plan has ended."
+	noCardAny  = "There is no card for this plan any more."
+	isDisputed = "Your payment is disputed"
 )
 
 // missing says that a payment is missing of a plan that holds at now.
@@ -49,7 +52,7 @@ func (b *Background) Owed(organization string) func(root string) (map[string]any
 		says, link := "The payment of "+since+" did not go through. Fix it before "+ends+".", "Fix payment"
 		switch {
 		case s.Disputed:
-			says, link = "The payment of "+since+" is disputed. All works until "+ends+".", "See your payment"
+			says, link = "The payment of "+since+" is disputed. All works until "+ends+".", "See what happens"
 		case s.Confirm:
 			says = "Confirm the payment of " + since + " before " + ends + "."
 		}
@@ -75,6 +78,11 @@ func (o *Organization) owing(w http.ResponseWriter, r *http.Request) (standing p
 
 func (o *Organization) toFix(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, o.Root+fixPage, http.StatusSeeOther)
+}
+
+// over leads to the page of the plan, which says that it has ended.
+func (o *Organization) over(w http.ResponseWriter, r *http.Request) {
+	o.back(w, r, o.Root+"/admin/plan", "error", planEnded)
 }
 
 // paidAgain leads to the page of the payments, which says that it is received.
@@ -127,6 +135,8 @@ func (o *Organization) cameBack(w http.ResponseWriter, r *http.Request, mark str
 	switch standing = standing.At(now); {
 	case missing(standing, now):
 		o.toFix(w, r)
+	case !paid(standing, now):
+		o.over(w, r)
 	// Also where the news of the card was first. A mark that is old says nothing.
 	case standing.State == pay.Active && now.Before(pay.EndsUnpaid(time.Unix(since, 0))):
 		o.paidAgain(w, r)
@@ -158,7 +168,12 @@ func (o *Organization) fixData(w http.ResponseWriter, r *http.Request, standing 
 	if err != nil {
 		return d, err
 	}
-	d = handler.FixData{PageData: o.Shell(w, r, "Fix your payment", "plan"), Heading: "Fix your payment", Press: uuid.NewString()}
+	heading := "Fix your payment"
+	if standing.Disputed { // there is nothing to fix: it was paid, and the bank decides
+		heading = isDisputed
+	}
+	d = handler.FixData{PageData: o.Shell(w, r, heading, "plan"), Heading: heading, Press: uuid.NewString()}
+	noCard := !standing.Disputed && !standing.Confirm && standing.Card.Kind == ""
 	begins := "The payment failed. Everything still works."
 	switch {
 	case standing.Disputed:
@@ -166,7 +181,10 @@ func (o *Organization) fixData(w http.ResponseWriter, r *http.Request, standing 
 		begins = "The payment was disputed. Everything still works."
 	case standing.Confirm:
 		d.Says = "Your bank wants you to confirm the payment of " + handler.Day(since) + "."
+		begins = "The bank asks you to confirm the payment. Everything still works."
 		d.Pay, d.Confirm = true, true
+	case noCard:
+		d.Says, d.Pay = noCardAny, true
 	default:
 		to := ""
 		if c := kept.Refused; c.Kind != "" {
@@ -185,7 +203,7 @@ func (o *Organization) fixData(w http.ResponseWriter, r *http.Request, standing 
 		}
 	}
 	d.Next = []handler.FixStep{{Day: handler.Day(since), Says: begins}}
-	if again := pay.TriesAgain(since); !standing.Disputed && !standing.Confirm && !kept.Seventh && now.Before(again) {
+	if again := pay.TriesAgain(since); !standing.Disputed && !standing.Confirm && !noCard && !kept.Seventh && now.Before(again) {
 		d.Next = append(d.Next, handler.FixStep{Day: handler.Day(again), Says: "We try again."})
 	}
 	goes := handler.Isolate(organization.Name) + " goes to the " + handler.Unmarked(first.Name) + " plan"
@@ -199,6 +217,11 @@ func (o *Organization) fixData(w http.ResponseWriter, r *http.Request, standing 
 // Press has the bank asked again with the card there is, or leads to where it is confirmed. One
 // press of a page asks once, however often it arrives.
 func (o *Organization) Press(w http.ResponseWriter, r *http.Request) {
+	// The page of the button can be older than the end of the plan.
+	if had, err := o.Main.Standing(o.ID); err == nil && !paid(had.At(o.Behind.now()), o.Behind.now()) {
+		o.over(w, r)
+		return
+	}
 	standing, ok := o.owing(w, r)
 	if !ok {
 		return
@@ -240,6 +263,8 @@ func (o *Organization) Press(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case !paid(now.At(o.Behind.now()), o.Behind.now()):
+		o.over(w, r)
 	case !missing(now.At(o.Behind.now()), o.Behind.now()):
 		o.paidAgain(w, r)
 	case unsure || looked != nil:

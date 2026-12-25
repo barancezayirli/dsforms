@@ -140,10 +140,11 @@ func (b *Background) TakeNews(w http.ResponseWriter, r *http.Request) {
 // it started, or news came of it since, or the last look found something wrong that was new.
 // And it tells whoever runs the service of each mistake that two looks found and they weren't
 // told of yet. Then it looks at each organization that news of a customer is about. It does
-// nothing where Stripe isn't set up.
+// nothing where Stripe isn't set up. Last it sends what is owed to whoever runs the service.
 func (b *Background) LookAtStripe(ctx context.Context) {
 	b.soldAtStripe(ctx, false)
 	b.newsAtStripe(ctx)
+	b.tellByHand() // not of the round, which reads the notes once
 }
 
 // soldAtStripe is the first half of LookAtStripe, which with anyway reads without a reason, as

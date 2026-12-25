@@ -176,6 +176,7 @@ func reading() map[string]dbfail.Method[*filled] {
 		"Seconds":             func(f *filled) error { return second(f.Seconds()) },
 		"Warned":              func(f *filled) error { return second(f.Warned("one")) },
 		"Warnings":            func(f *filled) error { return second(f.Warnings()) },
+		"WarningsFrom":        func(f *filled) error { return second(f.WarningsFrom("trouble")) },
 		"NamedInNews":         func(f *filled) error { return second(f.NamedInNews(f.id, "cus_1", "sub_1")) },
 		"Sold":                func(f *filled) error { return third(f.Sold([]pay.Price{{ID: "price_1", Product: "prod_1"}})) },
 		"WasDeleted":          func(f *filled) error { return second(f.WasDeleted("org-gone")) },
@@ -293,6 +294,7 @@ func writing() map[string]dbfail.Method[*filled] {
 		"MissingNext":   func(f *filled) error { return f.MissingNext(f.id, noon) },
 		"MissingEnding": func(f *filled) error { return f.MissingEnding(f.id) },
 		"MissingOver":   func(f *filled) error { return f.MissingOver(f.id) },
+		"MissingGone":   func(f *filled) error { return f.MissingGone(f.id, "sub_1", noon) },
 		"NotePayment":   func(f *filled) error { return f.NotePayment(f.id, noon.Add(time.Hour), []string{f.ada.ID}) },
 		"ClaimPayment": func(f *filled) error {
 			return second(f.ClaimPayment(f.payment, noon.Add(time.Hour), 2))

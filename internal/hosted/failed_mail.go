@@ -3,6 +3,7 @@ package hosted
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/handler"
@@ -87,6 +88,8 @@ func failedEmail(organization string, what failure, fix string) email {
 	case what.confirm:
 		title = "Confirm your payment"
 		says = "Your bank wants you to confirm the payment. "
+	case what.noCard:
+		says = noCardAny + " "
 	case !what.tries.IsZero():
 		says += "We try again on " + handler.Day(what.tries) + ". "
 	}
@@ -97,6 +100,7 @@ func failedEmail(organization string, what failure, fix string) email {
 // failure is what a page and an email say of a payment that is missing.
 type failure struct {
 	disputed, confirm bool
+	noCard            bool      // none is there to take it from, so that no bank says anything
 	card              pay.Card  // the one that the bank said no to
 	tries             time.Time // when we try again, zero once that is past
 	ends              time.Time
@@ -125,7 +129,12 @@ func (b *Background) failureOf(organization string) (f failure, err error) {
 			f.first = one.Name
 		}
 	}
+	standing, err := b.o.Main.Standing(organization)
+	if err != nil {
+		return f, err
+	}
 	f.disputed, f.confirm, f.card = kept.Disputed, kept.Confirm, kept.Refused
+	f.noCard = !f.disputed && !f.confirm && standing.Card.Kind == ""
 	f.ends = pay.EndsUnpaid(kept.Since).UTC()
 	if at := pay.TriesAgain(kept.Since); !kept.Seventh && b.now().Before(at) {
 		f.tries = at.UTC()
@@ -139,19 +148,46 @@ const (
 	lateLeftOver     = "A plan has ended. What was paid for it since was not all given back, or an open invoice not closed."
 )
 
-// byHand tells whoever runs the service, once for a subscription, of what Stripe refuses to do
-// for an organization. Where the email doesn't go out, it is an error, and all is tried again.
+// byHandOwed begins the note of an email that whoever runs the service is still to have.
+const byHandOwed = "owed by hand/"
+
+// byHand notes that Stripe refuses something for good, so that whoever runs the service is told
+// once for a subscription. The note comes first and the email is owed: with the mail server away
+// nothing of it is asked of Stripe again.
 func (b *Background) byHand(organization, subscription, what string) error {
-	o, err := b.o.Main.Organization(organization)
-	if err != nil && !errors.Is(err, service.ErrNotFound) {
+	note := strings.Join([]string{byHandOwed + subscription, organization, what}, "\n")
+	if err := b.o.Main.NoteWarned(note); err != nil {
 		return err
 	}
-	if !b.once("refused/"+subscription, func() bool {
-		return b.toRunner("the email about what Stripe refuses", refusedEmail(o.Name, organization, what))
-	}) {
-		return errors.New("whoever runs the service isn't told yet of what Stripe refused")
-	}
+	b.tellByHand()
 	return nil
+}
+
+// tellByHand sends the emails of byHand that are owed, until one doesn't go.
+func (b *Background) tellByHand() {
+	owed, err := b.o.Main.WarningsFrom(byHandOwed)
+	if err != nil {
+		b.say("the emails about what Stripe refuses", "", err)
+		return
+	}
+	for _, note := range owed {
+		parts := strings.SplitN(strings.TrimPrefix(note, byHandOwed), "\n", 3)
+		if len(parts) != 3 {
+			continue
+		}
+		subscription, organization, what := parts[0], parts[1], parts[2]
+		o, err := b.o.Main.Organization(organization)
+		if err != nil && !errors.Is(err, service.ErrNotFound) {
+			b.say("the emails about what Stripe refuses", "", err)
+			return
+		}
+		if !b.once("refused/"+subscription, func() bool {
+			return b.toRunner("the email about what Stripe refuses", refusedEmail(o.Name, organization, what))
+		}) {
+			return
+		}
+		b.say("the note of an email about what Stripe refuses", "", b.o.Main.WarningOver(note))
+	}
 }
 
 func refusedEmail(name, organization, what string) email {
