@@ -35,7 +35,24 @@ func (r request) change(sub obj, under string) (rows, lines []obj, no *refusal) 
 		return share(whole(price["unit_amount"]), at, end, end.Sub(end.AddDate(0, -1, 0)))
 	}
 	rows = slices.Clone(items(sub))
+	// With "none" nothing is asked or credited, and Stripe goes on counting what was paid for the
+	// row before as paid for it: the way back up costs nothing then (tried on 2026-12-25).
+	quiet := r.get(named("proration_behavior")) == "none"
 	for _, row := range r.rows(named("items")) {
+		if row["deleted"] == "true" {
+			n := slices.IndexFunc(rows, func(o obj) bool { return o["id"] == row["id"] })
+			if n < 0 {
+				return nil, nil, missing("subscription_item", row["id"])
+			}
+			gone := rows[n]
+			rows = slices.Delete(slices.Clone(rows), n, n+1)
+			if was, _ := gone["price"].(obj); !quiet {
+				line := s.line(sub, gone, was, -unused(gone, at, end), true, at, end)
+				line["description"] = "Unused time on " + s.called(was) + " after " + at.Format("02 Jan 2006")
+				lines = append(lines, line)
+			}
+			continue
+		}
 		price, no := s.one("price", row["price"], "price")
 		if no != nil {
 			no.status = 400
@@ -46,9 +63,18 @@ func (r request) change(sub obj, under string) (rows, lines []obj, no *refusal) 
 			line["description"] = says + " time on " + s.called(of) + " after " + at.Format("02 Jan 2006")
 			lines = append(lines, line)
 		}
+		// It takes none that is not sold any more, but for the one that is there already. A
+		// schedule does take it.
+		is := func(o obj) bool { return o["id"] == row["id"] && o["price"].(obj)["id"] == price["id"] }
+		if of := s.objects[text(price["product"])]; !slices.ContainsFunc(rows, is) && (price["active"] == false || of["active"] == false) {
+			return nil, nil, bad("The price specified is inactive. This field only accepts active prices.")
+		}
 		if row["id"] == "" {
 			added := s.item(sub, row["price"])
 			rows = append(rows, added)
+			if quiet {
+				continue
+			}
 			more(added, costs(price), "Remaining", price)
 			added["_paid"] = lines[len(lines)-1]
 			continue
@@ -67,6 +93,9 @@ func (r request) change(sub obj, under string) (rows, lines []obj, no *refusal) 
 		}
 		next["price"] = price
 		rows[n] = next
+		if quiet {
+			continue
+		}
 		more(next, -unused(next, at, end), "Unused", was)
 		more(next, costs(price), "Remaining", price)
 		next["_paid"] = lines[len(lines)-1]
@@ -79,6 +108,9 @@ func (r request) change(sub obj, under string) (rows, lines []obj, no *refusal) 
 func unused(row obj, at, end time.Time) int64 {
 	line, _ := row["_paid"].(obj)
 	over, _ := line["period"].(obj)
+	if over == nil { // it was added with "none", so nothing was paid for it
+		return 0
+	}
 	return share(whole(line["amount"]), at, end, time.Duration(whole(over["end"])-whole(over["start"]))*time.Second)
 }
 
@@ -106,6 +138,7 @@ func preview(r request) (any, *refusal) {
 		rows, _ := r.s.next(sub)
 		lines = r.s.month(sub, rows, time.Unix(whole(sub["_until"]), 0).UTC())
 	}
+	lines = append(r.s.linesOf(r.s.waiting(sub)), lines...)
 	out := r.s.bill(sub, "upcoming", lines)
 	r.s.made++
 	out["id"], out["object"], out["livemode"] = fmt.Sprintf("upcoming_in_%014d", r.s.made), "invoice", false
@@ -158,6 +191,15 @@ func (r request) changeItems(sub obj) *refusal {
 	if no != nil {
 		return no
 	}
+	if kind := r.get("proration_behavior"); how == "" && (kind == "none" || kind == "create_prorations") {
+		if kind != "none" && (sub["schedule"] != nil || sub["pending_update"] != nil) {
+			s.t.Errorf("stripetest: to put something back was only tried where nothing is noted and nothing waits for the bank")
+		}
+		s.setItems(sub, rows)
+		s.waits(sub, lines)
+		r.marks(sub)
+		return nil
+	}
 	if len(lines) == 0 {
 		r.marks(sub)
 		return nil
@@ -168,13 +210,16 @@ func (r request) changeItems(sub obj) *refusal {
 	}
 	switch {
 	case r.get("proration_behavior") != "always_invoice" || how != "error_if_incomplete" && how != "pending_if_incomplete":
-		s.t.Errorf("stripetest: a change was only tried that is paid at once, not with %v", r.form)
+		s.t.Errorf("stripetest: a change was only tried that is paid at once, or put back without a payment, not with %v", r.form)
 	case sub["schedule"] != nil:
 		s.t.Errorf("stripetest: something is noted for the end of the month: release it first, or it comes back on the 1st")
 	case sub["status"] != "active":
 		s.t.Errorf("stripetest: a change of a subscription that is %s was not tried", sub["status"])
 	case cost <= 0:
 		s.t.Errorf("stripetest: a change that costs %d today was not tried: less begins on the 1st, with a schedule", cost)
+	}
+	for _, one := range s.waiting(sub) {
+		cost += whole(one["amount"])
 	}
 	card := s.cardOf(sub)
 	if card == nil { // tried on 2026-12-25: with no param; the words are made up

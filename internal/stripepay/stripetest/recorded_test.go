@@ -168,9 +168,10 @@ func (r *replay) does(one step) {
 }
 
 // leftOut says that a field of a recorded object was left out when it was cleaned, and is there
-// all the same: when a dispute began (https://docs.stripe.com/api/disputes/object).
+// all the same: when a dispute began, and when something was paid back
+// (https://docs.stripe.com/api/disputes/object, https://docs.stripe.com/api/refunds/object).
 func leftOut(of map[string]any, field string) bool {
-	return of["object"] == "dispute" && field == "created"
+	return (of["object"] == "dispute" || of["object"] == "refund") && field == "created"
 }
 
 // same fails for each field that isn't as the real one had it.

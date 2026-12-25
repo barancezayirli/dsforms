@@ -32,11 +32,8 @@ func TestWhoseMoneyWentBack(t *testing.T) { // PAY-AC29, PAY-R13
 			if err != nil || !slices.Equal(got, want) {
 				t.Errorf("GoneBack = %q, %v; want %q", got, err, want)
 			}
-			// The test's refunds don't say when they were made, and count as new. A dispute does.
-			if what == "disputed" {
-				if got, err := s.client.GoneBack(t.Context(), s.Now().Add(time.Hour)); err != nil || len(got) != 0 {
-					t.Errorf("GoneBack since later = %q, %v; want none", got, err)
-				}
+			if got, err := s.client.GoneBack(t.Context(), s.Now().Add(time.Hour)); err != nil || len(got) != 0 {
+				t.Errorf("GoneBack since later = %q, %v; want none", got, err)
 			}
 		})
 	}
