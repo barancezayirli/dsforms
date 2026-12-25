@@ -2,6 +2,8 @@ package orgs_test
 
 import (
 	"context"
+	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -13,6 +15,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/dirstate"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
@@ -376,5 +379,59 @@ func TestOneThatIsDamagedIsRemoved(t *testing.T) { // PAY-AC37, ORG-AC19, E14
 				t.Errorf("PAY-AC37 its file is there: %v, and it says %v", left, err)
 			}
 		})
+	}
+}
+
+// TestAConnectionThatIsBeingOpenedEndsFirst: database/sql opens one by itself where somebody waited
+// for it, and goes on with that when nobody waits any more. Until it is closed the database is open:
+// SQLite writes back nothing, and has files of its own beside the place.
+func TestAConnectionThatIsBeingOpenedEndsFirst(t *testing.T) { // PAY-AC37, design E18
+	t.Parallel()
+	w, g := newWorld(t, nil, "acme"), newGate()
+	var db *sql.DB
+	t.Cleanup(g.letGo)
+	w.must(w.use("acme", func(o *orgs.Org) error {
+		db = o.Store.DB()
+		ctx, done := context.WithTimeout(context.Background(), soon)
+		defer done()
+		one, err := db.Conn(ctx)
+		w.must(err)
+		two, err := db.Conn(ctx)
+		w.must(err)
+		third := begin(func() error {
+			three, err := db.Conn(ctx)
+			if err != nil {
+				return err
+			}
+			return three.Close()
+		})
+		w.must(support.Until("somebody to wait for a connection", func() (bool, string, error) {
+			return db.Stats().WaitCount == 1, fmt.Sprintf("%+v", db.Stats()), nil
+		}))
+		q, watched := dbfail.WatchFile(t, filepath.Join(w.dir, "orgs", "acme.db")), make(chan struct{})
+		go q.During(func(int) bool { g.wait(); return false }, func() { close(watched); <-g.open })
+		happens(t, "the test to see the next connection", watched)
+		_ = one.Raw(func(any) error { return driver.ErrBadConn }) // it is of no use any more
+		happens(t, "another one to be being opened", g.came)
+		w.must(two.Close())
+		w.must(ends(t, "who waited", third))
+		return nil
+	}))
+	left := make(chan int, 1)
+	removed := begin(func() error {
+		defer func() { left <- db.Stats().OpenConnections }()
+		return w.Remove("acme")
+	})
+	w.must(support.Until("its database to be closed", func() (bool, string, error) {
+		err := db.PingContext(context.Background())
+		return err != nil, fmt.Sprint(err), nil
+	}))
+	g.letGo()
+	w.must(ends(t, "the removing", removed))
+	if n := <-left; n != 0 {
+		t.Errorf("PAY-AC37 it is removed, and %d connections to it are open", n)
+	}
+	if all := w.filesOf(); len(all) != 0 {
+		t.Errorf("PAY-AC37 the folder has %q", all)
 	}
 }

@@ -171,7 +171,8 @@ func (r *replay) does(one step) {
 // all the same: when a dispute began and what it took, and when something was paid back
 // (https://docs.stripe.com/api/disputes/object, https://docs.stripe.com/api/refunds/object).
 func leftOut(of map[string]any, field string) bool {
-	return (of["object"] == "dispute" || of["object"] == "refund") && field == "created" || of["object"] == "dispute" && field == "balance_transactions"
+	return (of["object"] == "dispute" || of["object"] == "refund") && field == "created" || of["object"] == "dispute" && field == "balance_transactions" ||
+		of["object"] == "charge" && field == "payment_method" // which each has: tried on 2026-12-25, after these were pared
 }
 
 // same fails for each field that isn't as the real one had it.

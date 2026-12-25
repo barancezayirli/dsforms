@@ -36,24 +36,25 @@ func (x ready) cancels() ready {
 }
 
 // deletedWhile are the moments: each is cancelled, and what has just gone back isn't known here.
-// With all, nobody keeps any money of it.
+// With all, nobody keeps any money of it, and with last the last payment is owed.
 var deletedWhile = map[string]struct {
 	makes func(t *testing.T) ready
 	open  int // the invoices that somebody could pay
 	all   bool
+	last  bool
 }{
-	"a payment is missing": {func(t *testing.T) ready { return owingUntil(firstTry.Add(2 * day))(t).cancels() }, 1, false},
-	"it is disputed":       {func(t *testing.T) ready { return disputedIn(t, march.Add(day), stripetest.Good).cancels() }, 0, false},
+	"a payment is missing": {func(t *testing.T) ready { return owingUntil(firstTry.Add(2 * day))(t).cancels() }, 1, false, false},
+	"it is disputed":       {func(t *testing.T) ready { return disputedIn(t, march.Add(day), stripetest.Good).cancels() }, 0, false, false},
 	"it is disputed, and the next month is missing": {func(t *testing.T) ready {
 		x := disputedIn(t, time.Date(2027, time.March, 25, 12, 0, 0, 0, time.UTC), stripetest.Refused)
 		x.leapsTo(x.r, time.Date(2027, time.April, 2, 12, 0, 0, 0, time.UTC))
 		return x.cancels()
-	}, 1, false},
+	}, 1, false, false},
 	"its month has just gone back": {func(t *testing.T) ready {
 		x := paying(t, march.Add(day), stripetest.Good, "small", "mail").cancels()
 		x.paysBack(x.customer, 0, 0)
 		return x
-	}, 0, true},
+	}, 0, true, false},
 	"a change of it has just gone back": {func(t *testing.T) ready {
 		x := paying(t, march.Add(day), stripetest.Good, "small")
 		x.changesTo(x.subscription, "small", "mail")
@@ -61,8 +62,17 @@ var deletedWhile = map[string]struct {
 		x.cancels()
 		x.paysBack(x.customer, 0, 0)
 		return x
-	}, 0, false},
-	"its month has just gone back, and a change was paid": {changedAndBack, 0, true},
+	}, 0, false, false},
+	"its month has just gone back, and a change was paid": {changedAndBack, 0, true, false},
+	"it is over, and April is owed": {func(t *testing.T) ready { // Stripe took no refund as the two weeks ended
+		x := disputedOverTheFirst(t)
+		mended := x.stripe.Breaks(backTo, stripetest.Away)
+		x.r.minute()
+		mended()
+		x.is("PAY-D10 after two weeks it has", x.gets(0), onStart)
+		x.is("the money is", x.money(x.customer), "2 taken, 0 back")
+		return x
+	}, 0, false, true},
 }
 
 // changedAndBack has a month that went back, and a change of it that was paid and is owed.
@@ -70,6 +80,19 @@ func changedAndBack(t *testing.T) ready {
 	x := monthAndChanges(t)
 	x.cancelsIt(x.subscription)
 	return x
+}
+
+// keeps is how much is kept of what was taken, once all that is owed has gone back.
+func (x ready) keeps(all, last bool) int {
+	x.t.Helper()
+	sums := x.sums(x.customer)
+	switch {
+	case all:
+		return 0
+	case last:
+		return x.kept(x.customer) - sums[len(sums)-1]
+	}
+	return x.kept(x.customer)
 }
 
 // isGone fails unless nothing of it is left here, nobody can pay an invoice of it, and nobody is
@@ -101,12 +124,9 @@ func TestDeletedWhileAPaymentIsMissing(t *testing.T) { // PAY-AC37, PAY-R21, PAY
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			x := tc.makes(t)
-			pages, told, kept := x.invoices(x.customer, "open"), x.toOwners(), x.kept(x.customer)
+			pages, told, kept := x.invoices(x.customer, "open"), x.toOwners(), x.keeps(tc.all, tc.last)
 			if len(pages) != tc.open {
 				t.Fatalf("%d invoices can be paid before, want %d", len(pages), tc.open)
-			}
-			if tc.all {
-				kept = 0
 			}
 			x.must(x.r.deletes(0))
 			x.r.settled()
@@ -121,7 +141,7 @@ func TestDeletedWhileAPaymentIsMissing(t *testing.T) { // PAY-AC37, PAY-R21, PAY
 // closes its bill and gives back what is owed, with the rest.
 func TestKilledWhileItIsDeletedWithAPaymentMissing(t *testing.T) { // PAY-AC37, PAY-AC32, PAY-R14, T27 H12
 	t.Parallel()
-	for _, name := range []string{"a payment is missing", "its month has just gone back, and a change was paid"} {
+	for _, name := range []string{"a payment is missing", "its month has just gone back, and a change was paid", "a change of it has just gone back", "it is over, and April is owed"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			type was struct {
@@ -133,10 +153,7 @@ func TestKilledWhileItIsDeletedWithAPaymentMissing(t *testing.T) { // PAY-AC37, 
 			killedAnywhere(t, func(t *testing.T) *shop {
 				tc := deletedWhile[name]
 				x := tc.makes(t)
-				w := was{x, x.invoices(x.customer, "open"), x.toOwners(), x.kept(x.customer)}
-				if tc.all {
-					w.kept = 0
-				}
+				w := was{x, x.invoices(x.customer, "open"), x.toOwners(), x.keeps(tc.all, tc.last)}
 				x.r.stops()
 				all.Store(x.shop, w)
 				return x.shop

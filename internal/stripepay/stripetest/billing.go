@@ -231,7 +231,7 @@ func (s *Stripe) charges(i, card obj, present bool) outcome {
 func (s *Stripe) charge(pay, card obj) obj {
 	due := pay["amount"]
 	charge := s.make("ch", "charge", obj{"amount": due, "amount_captured": due, "amount_refunded": int64(0), "refunded": false, "disputed": false, "paid": true, "status": "succeeded", "currency": pay["currency"], "customer": pay["customer"], "created": s.unix(),
-		"payment_intent": pay["id"], "failure_code": nil, "payment_method_details": obj{"type": card["type"]}, "_paid_with": card["id"]})
+		"payment_intent": pay["id"], "failure_code": nil, "payment_method": card["id"], "payment_method_details": obj{"type": card["type"]}})
 	if card["card"] != nil {
 		charge["payment_method_details"] = obj{"type": "card", "card": card["card"]}
 	}
@@ -478,7 +478,7 @@ func payBack(r request) (any, *refusal) {
 		return nil, bad("Refund amount is greater than unrefunded amount on charge")
 	}
 	o := s.make("re", "refund", obj{"amount": cents, "created": s.unix(), "status": "succeeded", "payment_intent": charge["payment_intent"], "charge": id, "currency": charge["currency"]})
-	if card := s.objects[text(charge["_paid_with"])]; card != nil && card["_card"] == Slow { // the charge counts it all the same
+	if card := s.objects[text(charge["payment_method"])]; card != nil && card["_card"] == Slow { // the charge counts it all the same
 		o["status"] = "pending"
 	}
 	charge["amount_refunded"] = whole(charge["amount_refunded"]) + cents

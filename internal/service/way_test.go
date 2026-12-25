@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/pay"
 )
@@ -18,6 +19,7 @@ func TestWhatWasRefusedCountsAsTried(t *testing.T) { // T27 H6, H9
 		tried   string
 	}{
 		"Stripe's id of it":                 {refused: visa, method: "pm_old", tried: "pm_old"},
+		"the one that is there":             {refused: visa, method: "pm_new", tried: "pm_new"},
 		"the card that is there, by looks":  {refused: visa, tried: "pm_new"},
 		"another than the one there":        {refused: other, tried: "card/visa/7726"},
 		"none is known":                     {tried: ""},
@@ -30,6 +32,12 @@ func TestWhatWasRefusedCountsAsTried(t *testing.T) { // T27 H6, H9
 			s.State, s.Failed, s.Invoice, s.Confirm = pay.Late, w.now, "in_1", tc.confirm
 			s.Card, s.Method, s.Refused, s.RefusedMethod = visa, "pm_new", tc.refused, tc.method
 			w.standsAs(id, s)
+			if tc.method != "" { // a later look, to which the bank's answer isn't known, forgets none of it
+				s.Refused, s.RefusedMethod = pay.Card{}, ""
+				w.now = w.now.Add(time.Hour)
+				s.Asked = w.now
+				w.standsAs(id, s)
+			}
 			kept, err := w.Missing(id)
 			w.must(err)
 			if kept.Tried != tc.tried || kept.Refused != tc.refused {
