@@ -192,7 +192,7 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 		o.showChange(ctx, w, r, changeShows{})
 		return
 	}
-	change := service.PaidChange{Key: made.Key, Kind: service.ChangeLess, Plan: chosen.ID, Turn: t.standing.PaidUntil, Before: t.note, After: then, Held: t.current()}
+	change := service.PaidChange{Key: made.Key, Kind: service.ChangeLess, Plan: chosen.ID, Turn: turnOf(t.standing, o.Behind.now()), Before: t.note, After: then, Held: t.current()}
 	if more {
 		change.Kind, change.Prices = service.ChangeMore, []pay.Price{*price}
 		for _, one := range t.extras {
@@ -549,18 +549,33 @@ func (o *Organization) Keep(w http.ResponseWriter, r *http.Request) {
 	// look does it.
 	release, _ := o.looked(ctx)
 	defer release()
-	to := func() { http.Redirect(w, r, o.Root+"/admin/plan", http.StatusSeeOther) }
+	// Pressed on the page of payment, it leads back there.
+	billing := r.PostFormValue("from") == "payment"
+	to := func() {
+		page := "/admin/plan"
+		if billing {
+			page = billingPage
+		}
+		http.Redirect(w, r, o.Root+page, http.StatusSeeOther)
+	}
 	t, err := o.terms()
 	if err != nil {
 		o.Broke(w, err)
 		return
 	}
+	if billing && t.standing.Subscription != "" && !t.live() {
+		o.back(w, r, o.Root+billingPage, "error", "Your plan has ended.")
+		return
+	}
 	// While a bigger plan isn't finished there is nothing to keep: the page of the plan says so.
-	if _, is := t.noted(); !is || t.standing.State != pay.Active || pending(t.change) && t.change.Kind == service.ChangeMore {
+	// The page of payment takes back the end of an extra alone too, where no plan is noted.
+	_, is := t.noted()
+	is = is || billing && t.note != nil && len(t.note) == 0
+	if !is || t.standing.State != pay.Active || pending(t.change) && t.change.Kind == service.ChangeMore {
 		to()
 		return
 	}
-	change := service.PaidChange{Key: uuid.NewString(), Kind: service.ChangeKeep, Turn: t.standing.PaidUntil, Before: t.note, After: t.then(t.price), Held: t.current()}
+	change := service.PaidChange{Key: uuid.NewString(), Kind: service.ChangeKeep, Turn: turnOf(t.standing, o.Behind.now()), Before: t.note, After: t.then(t.price), Held: t.current()}
 	if samePrices(change.After, t.current()) {
 		change.After = nil
 	}
@@ -608,7 +623,7 @@ func (o *Organization) changing(r *http.Request, d *handler.PlanData) {
 		if t.change.Kind == service.ChangeMore {
 			d.Waits = true
 		} else {
-			d.Changing = "Your change is being confirmed. It usually takes a few seconds, and you can leave this page."
+			d.Changing = beingConfirmed
 		}
 	}
 	noted, is := t.noted()

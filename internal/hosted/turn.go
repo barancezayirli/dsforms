@@ -229,12 +229,16 @@ func (b *Background) tellLost(change service.PaidChange, organization string, ke
 	}
 	const title = "Your plan could not be kept"
 	name := handler.Isolate(letter.NameInASentence(of.Name))
-	says := name + " chose before " + handler.Day(change.Turn) + " to go on with a plan. We could not reach our payment provider in time, so it is on the " +
+	ended, gone := "", ""
+	if kept.State == pay.Ended {
+		ended, gone = "your plan has ended and ", " The plan has ended."
+	}
+	says := name + " chose before " + handler.Day(change.Turn) + " to go on with a plan. We could not reach our payment provider in time, so " + ended + "it is on the " +
 		handler.Unmarked(terms{plans: plans}.planOf(kept.At(b.now()).Prices).Name) + " plan now. You can choose a plan again on the page of your plan."
 	e := written(title, title, says, "See your plan", b.o.Accounts.at(root+"/admin/plan"), "")
 	key := "formward.lost/" + organization + "/" + strconv.FormatInt(change.Turn.Unix(), 10)
 	done = b.once(key, func() bool {
-		return b.toRunner("the email about a plan that was not kept", lostRunnerEmail(organization, of.Name, change.Turn))
+		return b.toRunner("the email about a plan that was not kept", lostRunnerEmail(organization, of.Name, change.Turn, gone))
 	})
 	for _, one := range owners(members) {
 		done = b.once(key+"/"+one.UserID, func() bool {
@@ -244,9 +248,9 @@ func (b *Background) tellLost(change service.PaidChange, organization string, ke
 	return done, nil
 }
 
-func lostRunnerEmail(organization, name string, missed time.Time) email {
+func lostRunnerEmail(organization, name string, missed time.Time, gone string) email {
 	e := written("A plan was not kept in time", "A plan was not kept in time",
-		"Stripe could not be reached before the month turned there. What had been noted before has begun, though an owner had chosen to go on. Nothing is paid back by itself.",
+		"Stripe could not be reached before the month turned there. What had been noted before has begun, though an owner had chosen to go on. Nothing is paid back by itself."+gone,
 		"", "", "The organization, and the day:")
 	e.Body = []letter.Span{{Text: organization + "\n" + sender.OneLine(name, sender.BreaksOrTurns) + "\n" + handler.Day(missed)}}
 	return e

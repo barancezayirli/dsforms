@@ -16,6 +16,7 @@ import (
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/dbfail"
+	ofservice "github.com/barancezayirli/formward/internal/hosted"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/roles"
@@ -199,13 +200,22 @@ func (c *counter) paysBack(invoice string, cents int) {
 	c.inStripe("POST", "refunds", form...)
 }
 
-// tillWithBills is a tillBefore that can answer with a list of invoices of its own.
-type tillWithBills struct {
-	tillBefore
+// tillBills is asked in the place of the till for what the page of payment needs. before can
+// answer with an error of its own, and invoices with a list.
+type tillBills struct {
+	ofservice.Till
+	before   func(ctx context.Context, call string) error
 	invoices func() []pay.Invoice
 }
 
-func (w tillWithBills) Invoices(ctx context.Context, customer string) ([]pay.Invoice, error) {
+func (w tillBills) asks(ctx context.Context, call string) error {
+	if w.before == nil {
+		return nil
+	}
+	return w.before(ctx, call)
+}
+
+func (w tillBills) Invoices(ctx context.Context, customer string) ([]pay.Invoice, error) {
 	if err := w.asks(ctx, "Invoices"); err != nil {
 		return nil, err
 	}
@@ -215,35 +225,35 @@ func (w tillWithBills) Invoices(ctx context.Context, customer string) ([]pay.Inv
 	return w.Till.Invoices(ctx, customer)
 }
 
-func (w tillBefore) Receipts(ctx context.Context, customer string) (string, error) {
+func (w tillBills) Receipts(ctx context.Context, customer string) (string, error) {
 	if err := w.asks(ctx, "Receipts"); err != nil {
 		return "", err
 	}
 	return w.Till.Receipts(ctx, customer)
 }
 
-func (w tillBefore) SendReceipts(ctx context.Context, customer, email string) error {
+func (w tillBills) SendReceipts(ctx context.Context, customer, email string) error {
 	if err := w.asks(ctx, "SendReceipts"); err != nil {
 		return err
 	}
 	return w.Till.SendReceipts(ctx, customer, email)
 }
 
-func (w tillBefore) CardPage(ctx context.Context, customer, back string) (string, error) {
+func (w tillBills) CardPage(ctx context.Context, customer, back string) (string, error) {
 	if err := w.asks(ctx, "CardPage"); err != nil {
 		return "", err
 	}
 	return w.Till.CardPage(ctx, customer, back)
 }
 
-func (w tillBefore) CancelAtEnd(ctx context.Context, key, subscription string) error {
+func (w tillBills) CancelAtEnd(ctx context.Context, key, subscription string) error {
 	if err := w.asks(ctx, "CancelAtEnd"); err != nil {
 		return err
 	}
 	return w.Till.CancelAtEnd(ctx, key, subscription)
 }
 
-func (w tillBefore) KeepAsIs(ctx context.Context, key, subscription string) error {
+func (w tillBills) KeepAsIs(ctx context.Context, key, subscription string) error {
 	if err := w.asks(ctx, "KeepAsIs"); err != nil {
 		return err
 	}
@@ -319,7 +329,7 @@ func TestAnInvoiceInAnotherCurrencyAndAnotherState(t *testing.T) { // PAY-AC23, 
 		{ID: "in_made_up_2", Number: "MADEUP-2", At: utc(time.January, 1, 0, 0).AddDate(-1, 0, 0), Sum: in("usd", 0), PaidBack: in("usd", 0), State: pay.InvoicePaid}, // without a file
 	}
 	c := aCounter(t, aMarchDay, func(d *hostedDeps) {
-		d.till = tillWithBills{tillBefore{Till: d.till}, func() []pay.Invoice { return slices.Clone(odd) }}
+		d.till = tillBills{Till: d.till, invoices: func() []pay.Invoice { return slices.Clone(odd) }}
 	})
 	c.beginsToPay(stripetest.Good, "small")
 	a := c.bill(c.owner())
@@ -361,7 +371,7 @@ func TestEveryInvoiceCanBeReached(t *testing.T) { // PAY-AC23
 				want = append(want, at.Format("January 2, 2006")+" "+dollars(int64(1000+n))+" paid")
 			}
 			c := aCounter(t, aMarchDay, func(d *hostedDeps) {
-				d.till = tillWithBills{tillBefore{Till: d.till}, func() []pay.Invoice { return slices.Clone(there) }}
+				d.till = tillBills{Till: d.till, invoices: func() []pay.Invoice { return slices.Clone(there) }}
 			})
 			c.beginsToPay(stripetest.Good, "small")
 			ada := c.forYears(c.ada)
@@ -520,7 +530,7 @@ func TestThePageWaitsTenSecondsAtMost(t *testing.T) { // PAY-AC10, PAY-AC23, des
 	var mu sync.Mutex
 	ends := map[string]time.Time{}
 	c := aCounter(t, aMarchDay, func(d *hostedDeps) {
-		d.till = tillBefore{Till: d.till, before: func(ctx context.Context, call string) error {
+		d.till = tillBills{Till: d.till, before: func(ctx context.Context, call string) error {
 			end, is := ctx.Deadline()
 			if !is {
 				t.Errorf("design E7 %s is asked without an end", call)
