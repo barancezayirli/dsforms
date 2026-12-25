@@ -90,6 +90,8 @@ func aFilledOne(t *testing.T) *filled {
 	}
 	w.must(w.RoundDone(noon))
 	w.must(w.NoteNews(pay.News{ID: "evt_1", Kind: "product.updated", About: pay.TheProducts, At: noon}))
+	_, err = w.KeepMistakes([]pay.Mistake{{Why: "made up"}})
+	w.must(err)
 	w.must(w.MailDue(f.id, noon))
 	looks, err := w.ToLookAt()
 	w.must(err)
@@ -231,6 +233,10 @@ func writing() map[string]dbfail.Method[*filled] {
 			return f.NoteNews(pay.News{ID: "evt_2", Kind: "price.updated", About: pay.TheProducts, At: noon})
 		},
 		"NewsLookedAt": func(f *filled) error { return f.NewsLookedAt("evt_1") },
+		"KeepMistakes": func(f *filled) error {
+			return second(f.KeepMistakes([]pay.Mistake{{Product: "prod_x", Setting: "forms", Why: "made up"}}))
+		},
+		"MistakesTold": func(f *filled) error { return f.MistakesTold([]pay.Mistake{{Why: "made up"}}) },
 		"SetException": func(f *filled) error {
 			return f.SetException(service.Exception{Organization: f.id, Exception: plan.Exception{Change: planForms(5), LastDay: noon}, Why: "x"})
 		},

@@ -30,9 +30,16 @@ func (m *Main) LastRound() (time.Time, error) {
 // earlier. But one that is noted as later than it is now was left by a clock that was
 // ahead, and gives way.
 func (m *Main) RoundDone(at time.Time) error {
-	_, err := m.db.Exec("INSERT INTO rounds (id, done_at) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET done_at = "+
-		"CASE WHEN done_at > ? THEN excluded.done_at ELSE max(done_at, excluded.done_at) END",
-		dbconn.Timestamp(at), dbconn.Timestamp(m.now()))
+	err := m.write(func(tx *sql.Tx) error {
+		if _, err := tx.Exec("INSERT INTO rounds (id, done_at) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET done_at = "+
+			"CASE WHEN done_at > ? THEN excluded.done_at ELSE max(done_at, excluded.done_at) END",
+			dbconn.Timestamp(at), dbconn.Timestamp(m.now())); err != nil {
+			return err
+		}
+		// News of Stripe that was looked at is forgotten after a month.
+		_, err := tx.Exec("DELETE FROM stripe_news WHERE looked = 1 AND noted_at < ?", dbconn.Timestamp(at.Add(-newsKept)))
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("note the round: %w", err)
 	}

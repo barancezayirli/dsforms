@@ -33,11 +33,13 @@ type PlanChange struct {
 var planID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 // planColumns are of a table that is named p.
-const planColumns = "p.id, p.name, p.forms, p.users, p.messages, p.held_days, p.emails, p.agents, p.first"
+const planColumns = "p.id, p.name, p.forms, p.users, p.messages, p.held_days, p.emails, p.agents, p.first, " +
+	"p.product, p.price, p.cents, p.currency, p.place, p.on_sale"
 
 // into is where planColumns are read to.
 func (p *Plan) into() []any {
-	return []any{&p.ID, &p.Name, &p.Forms, &p.Users, &p.Messages, &p.HeldDays, &p.Emails, &p.Agents, &p.First}
+	return append([]any{&p.ID, &p.Name, &p.Forms, &p.Users, &p.Messages, &p.HeldDays, &p.Emails, &p.Agents, &p.First},
+		offerInto(&p.Offer)...)
 }
 
 // sound refuses a plan as it was read, when a number of it is none that can be set.
