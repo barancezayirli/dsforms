@@ -23,3 +23,38 @@
 - `internal/pay` may import nothing of ours but `internal/plan`, so `Money.Shown` has its own
   commas, the same as `sender.Count`.
 - While a payment is being confirmed the page is loaded again every 5 seconds by the script.
+
+## Guards' lists that want a line
+
+Each was tried with its line and passed; the test files are not changed here.
+
+- `internal/handler/templates_test.go`: `plan_choose.html` and `plan_pay.html` in
+  `populatedPageDataAt` (their addresses written with `root +`) and in `pageMarkers`
+  (`{"/admin/plan/choose/p1", "Nothing was paid"}`, `{"Go on to payment", "April 1, 2027"}`).
+- `look_test.go`, the parts of `parts.html`: `"plan-has"`.
+- `question_test.go`, `needNoQuestion`: `"plan_pay.html *": "leads to the payment page, which is where it is asked"`.
+- `visit_test.go`: the addresses that show `plan_choose.html` and `plan_pay.html`; its service needs a Stripe.
+- `layout_test.go`, `normallyReviewed`: `internal/handler/pay_page.go` (words and view data).
+- `hosted_look_test.go`: nothing (a size was changed to one that is there).
+- `e2e/support/actions.ts`, `hooks`: `again: 'a page that waits is loaded anew by hand (pay.spec.ts, without a script)'`.
+
+## Red before this task
+
+- `TestOneNumberOfTriesForEveryEmail` (`internal/service/exports.go`).
+- `TestAWriteThatTheMainDatabaseRefusesChangesNothing`, the four export calls.
+
+## Copy that no drawing gives
+
+- "An extra that you ticked is not sold any more."
+- "Your 1 waiting message is in the inbox." is as T22-tests.md has it.
+- On the page of the plans "Added to any plan." stands without "Add or stop one at any time." until T25.
+
+## The browser tests cannot reach their Stripe
+
+`e2e/support/build.ts` links the program with `-X main.stripeAt=…`, and
+`TestTheProgramAloneSaysWhereStripeIs` (`one_place_test.go`) allows no way for the program to
+ask another address than Stripe's own. So there is no variable for it here, and the program
+of the browser tests asks the real Stripe with a made-up key, which refuses it. Whoever
+writes the tests decides which of the two gives way. With a variable in `hosted.go` tried
+for one run, `pay.spec.ts` and `plan.spec.ts` passed (19), and the states of
+`every-service-page`, `pages` and `no-script` passed but for the two lines named here.
