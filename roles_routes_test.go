@@ -453,7 +453,7 @@ func TestEachRoleAtEveryAddress(t *testing.T) { // ORG-AC12, ORG-R7
 			var idle []string // what a role may do, and changes nothing
 			for _, name := range slices.Sorted(maps.Keys(all)) {
 				asks := all[name]
-				if asks.none != "" {
+				if _, path, _ := strings.Cut(name, " "); asks.none != "" || onlyWithStripe(path) {
 					continue
 				}
 				o, ok := offers[name]

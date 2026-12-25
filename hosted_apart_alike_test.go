@@ -137,7 +137,7 @@ func showsItsOwn(t *testing.T, both bool) {
 			}
 		}
 		for name := range asksOf(t, table, v.root) {
-			if method, route, _ := strings.Cut(name, " "); method == "GET" && strings.HasPrefix(route, "/admin") && seen[name] == "" {
+			if method, route, _ := strings.Cut(name, " "); method == "GET" && strings.HasPrefix(route, "/admin") && !onlyWithStripe(route) && seen[name] == "" {
 				t.Errorf("no page of %s leads to %s, so nobody looked at it", one.mark, name)
 			}
 		}

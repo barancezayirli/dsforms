@@ -166,7 +166,7 @@ func TestOneNoticesNothingOfTheTroubleOfAnother(t *testing.T) { // ORG-AC9, ORG-
 				changing, asked := 0, 0
 				for _, name := range w.everyRoute() {
 					_, path, _ := strings.Cut(name, " ")
-					if !strings.HasPrefix(path, "/admin") || path == "/admin/login" || path == "/admin/logout" {
+					if !strings.HasPrefix(path, "/admin") || path == "/admin/login" || path == "/admin/logout" || onlyWithStripe(path) {
 						continue
 					}
 					if !strings.HasPrefix(name, "GET ") {

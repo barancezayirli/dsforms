@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/sha256"
+	"database/sql"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -40,21 +41,10 @@ func TestAnInstallIsTheSameWithTheSettingsOfStripe(t *testing.T) { // PAY-AC42, 
 	sells := &build{name: "an-install-that-could-sell", set: map[string]string{"stripeAt": stripe.URL}}
 	old, before, _ := upgraded(t)
 	db := openOld(t, before)
-	if _, err := db.Exec("INSERT INTO sessions (token_hash, user_id, expires_at) SELECT ?, id, datetime('now', '+1 hour') FROM users WHERE username = 'admin'",
-		fmt.Sprintf("%x", sha256.Sum256([]byte("open")))); err != nil {
-		t.Fatal(err)
-	}
+	signsIn(t, db)
 	inOneFile(t, db)
 
-	c := aCounter(t, aMarchDay)
-	var paying []string
-	for name := range c.addressesOfPaying() {
-		paying = append(paying, name)
-	}
-	if len(paying) < 3 {
-		t.Fatalf("PAY-AC42 only %q are addresses of paying", paying)
-	}
-
+	paying := addressesOnlyTheServiceHas(t)
 	run := func(t *testing.T, set ...string) (pages map[string]string, tables map[string][]string) {
 		p := newProgram(t, sells.path(t))
 		box := postbox.Open(t)
@@ -64,12 +54,7 @@ func TestAnInstallIsTheSameWithTheSettingsOfStripe(t *testing.T) { // PAY-AC42, 
 			t.Fatal(err)
 		}
 		addr := p.startOld(t, old)
-		to := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
-			r.SetURL(&url.URL{Scheme: "http", Host: addr})
-			r.Out.Host = r.In.Host
-		}}
-		v := newVisitor(t, to)
-		v.hold(auth.CookieName, "open")
+		v := signedInAt(t, addr)
 		pages = map[string]string{}
 		seen := map[string]bool{}
 		one := func(path string) bool { // of many messages one, and no file of the look
@@ -84,21 +69,9 @@ func TestAnInstallIsTheSameWithTheSettingsOfStripe(t *testing.T) { // PAY-AC42, 
 				pages[path] += ofEachAnswer.ReplaceAllString(a.body, "")
 			}
 		})
-		for _, name := range append(paying, "POST "+newsAt) {
-			method, path, _ := strings.Cut(name, " ")
-			path = strings.NewReplacer("{plan}", c.product["small"], "/*", "/any").Replace(path)
-			is, never := v.send(httptest.NewRequest(method, site+path, nil)), v.send(httptest.NewRequest(method, site+"/admin/never", nil))
-			if is.status != http.StatusNotFound || sameAnswer(is, never) != "" {
-				t.Errorf("PAY-AC42 an install with %d settings of Stripe answers %s with %d, to %q; and what never was with %d", len(set), name, is.status, is.to, never.status)
-			}
-		}
-		said := p.logged()
-		for _, word := range []string{"Stripe", "STRIPE", stripetest.Key, stripetest.Secret} {
-			if strings.Contains(said, word) {
-				t.Errorf("PAY-AC42 the log of an install with %d settings of Stripe speaks of it:\n%s", len(set), said)
-				break
-			}
-		}
+		what := fmt.Sprintf("an install with %d settings of Stripe", len(set))
+		noneAnswer(t, what, v, paying)
+		saysNothingOfStripe(t, what, p.logged())
 		if got := len(box.Got()); got == 0 {
 			t.Error("PAY-AC42 the email that was cut off is not finished")
 		}
@@ -140,6 +113,61 @@ func TestAnInstallIsTheSameWithTheSettingsOfStripe(t *testing.T) { // PAY-AC42, 
 	}
 	if n := stripe.Asked()[asked:]; len(n) != 0 {
 		t.Errorf("PAY-AC42 an install asked Stripe %d times, first %+v", len(n), n[0])
+	}
+}
+
+// signsIn has the admin of an old install signed in, for months.
+func signsIn(t *testing.T, db *sql.DB) {
+	t.Helper()
+	if _, err := db.Exec("INSERT INTO sessions (token_hash, user_id, expires_at) SELECT ?, id, datetime('now', '+200 days') FROM users WHERE username = 'admin'",
+		fmt.Sprintf("%x", sha256.Sum256([]byte("open")))); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// signedInAt is that admin, at a program that runs there.
+func signedInAt(t *testing.T, addr string) *visitor {
+	t.Helper()
+	v := newVisitor(t, &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+		r.SetURL(&url.URL{Scheme: "http", Host: addr})
+		r.Out.Host = r.In.Host
+	}})
+	v.hold(auth.CookieName, "open")
+	return v
+}
+
+// addressesOnlyTheServiceHas are those of paying, and the one that Stripe sends its news to.
+func addressesOnlyTheServiceHas(t *testing.T) (all []string) {
+	t.Helper()
+	c := aCounter(t, aMarchDay)
+	for name := range c.addressesOfPaying() {
+		all = append(all, strings.NewReplacer("{plan}", c.product["small"], "/*", "/any").Replace(name))
+	}
+	if len(all) < 3 {
+		t.Fatalf("PAY-AC42 only %q are addresses of paying", all)
+	}
+	return append(all, "POST "+newsAt)
+}
+
+// noneAnswer holds that each of these addresses is as one that never was.
+func noneAnswer(t *testing.T, what string, v *visitor, addresses []string) {
+	t.Helper()
+	for _, name := range addresses {
+		method, path, _ := strings.Cut(name, " ")
+		is, never := v.send(httptest.NewRequest(method, site+path, nil)), v.send(httptest.NewRequest(method, site+"/admin/never", nil))
+		if is.status != http.StatusNotFound || sameAnswer(is, never) != "" {
+			t.Errorf("PAY-AC42 %s answers %s with %d, to %q; and what never was with %d", what, name, is.status, is.to, never.status)
+		}
+	}
+}
+
+func saysNothingOfStripe(t *testing.T, what, said string) {
+	t.Helper()
+	for _, word := range []string{"Stripe", "STRIPE", stripetest.Key, stripetest.Secret} {
+		if strings.Contains(said, word) {
+			t.Errorf("PAY-AC42 the log of %s speaks of Stripe:\n%s", what, said)
+			return
+		}
 	}
 }
 

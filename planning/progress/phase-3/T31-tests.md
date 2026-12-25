@@ -7,6 +7,7 @@ The commits with `Tests: T31`. Written while T24 to T27, T29 and T30 are being b
 | AC42: words of prices and payments in emails, tools, commands and guides | `install_words_test.go` (the list has them now) |
 | AC42: the same in every page of an install | `e2e/pages.spec.ts`, `ofTheServiceAlone` in `e2e/support/program.ts` |
 | AC42: data of 1.3.0, with and without the two settings: the same pages and rows, no table more, the payment addresses are none, no word in the log, no request to Stripe; the first start does the work of a night | `install_paid_test.go` |
+| AC42: an install that runs from the evening of the last day to the 2nd, by a clock of the test, with the two settings and without | `install_turn_test.go` (slow), below |
 | AC42: no table and no column beside the named ones after the upgrade | held already, `TestAnUpgradeGainsOnlyWhatTheDesignNames` |
 | AC42: the tests of phase 2 with Stripe beside each service | a command, below |
 | R5: an admin, a member, another owner, somebody of none, nobody | held already, `hosted_pay_who_test.go`: the addresses are read off the program |
@@ -19,9 +20,19 @@ The commits with `Tests: T31`. Written while T24 to T27, T29 and T30 are being b
 
 ## Red
 
-`tdd.sh red -- go test . -run 'TestWhoeverIsOnNoPaidPlanAnyMoreCanBuy'` (T22): on the 1st the plan that was ended is over at 00:00, and Stripe ends it at 10:00. Until then, or until the next night when that news is lost, the page before the payment page sends the owner back without a word. My pick: they can buy, and the night leaves the new one. J1, J2 and J3 in the same file were red and are green since the builds of T21 and T22.
+J4 (T22) is in `hosted_buys_anew_test.go`, which came with phase-3/J4: on the 1st the plan that was ended is over at 00:00, and Stripe ends it at 10:00; whoever wants to buy in between is sent back. It is red until its build is merged. J1, J2 and J3 were red and are green since the builds of T21 and T22.
 
 The rest is green from the start. Each was held against a broken program: one customer for all, no look at Stripe's list at night, a setting that is logged, a token that opens a page, no guard against other sites, Stripe's answer in the log, a gap on the 1st.
+
+## An install over the turn of a month
+
+`go test . -run '^TestSlow_AnInstallLivesThroughTheTurnOfAMonth$'`: 21 s with the building of the program, at a load of 60 to 70.
+
+- It is the whole program, as `main` starts it. `program_clock_test.go` builds it with `testdata/heldclock` in the place of the clock, in each file of the program that reads it, by `go build -overlay`; no file of the program is changed for it. The test then moves the clock on by the hour.
+- That the clock counts is seen in the install's own work: what is held for 30 days on the 1st goes with the work of that day, and not before; what is due on the 3rd stays.
+- That the test Stripe would hear of it is seen in the service: the same program over the same hours asks it in the night of the 1st.
+- Held against an install that asks Stripe each hour of the 1st: this one is red, and `install_paid_test.go`, with a first start alone, isn't.
+- SQLite's own `datetime('now')` stays with the clock of the computer, so sessions and what is left of OAuth aren't deleted by it here.
 
 ## The journey
 
@@ -35,7 +46,9 @@ The rest is green from the start. Each was held against a broken program: one cu
 
 ## With Stripe beside the tests of phase 2
 
-`WITH_STRIPE=1 go test . -skip '^TestSlow_|WithoutStripe|^TestEveryAddressOfPayingAsksForAnOwner$|^TestEveryRouteIsCalledInTheProof$|^TestAnInstallHasNoAddressOfTheService$'`: each service of the tests sells plans. Left out are those that compare with a service without Stripe. The others passed.
+`WITH_STRIPE=1 go test . -skip '^TestSlow_|WithoutStripe|^TestEveryAddressOfPayingAsksForAnOwner$|^TestEveryRouteIsCalledInTheProof$|^TestAnInstallHasNoAddressOfTheService$|^TestAnInstallIsTheSameWithTheSettingsOfStripe$'`: each service of the tests sells plans. Left out are those that compare with a service without Stripe.
+
+Run on December 25 with phase-3/J4 merged, 4 minutes at a load of 70 to 100: all pass but the two of J4, which are red without Stripe too (`TestEachOfTwoThatAreAlikeShowsItsOwn` was mended after that run and then run by itself). As this note had the command before, it did not hold: the install test compares with a service without Stripe, and three walks (`TestEachRoleAtEveryAddress`, `TestOneNoticesNothingOfTheTroubleOfAnother`, `TestEachOfTwoThatAreAlikeShowsItsOwn`) met the addresses of paying, for which they have no call. They leave those out now (`onlyWithStripe`): who may ask there is held in `hosted_pay_who_test.go`, and without Stripe no such address exists, so the usual run asks for as much as before. None of it was a fault of the program.
 
 ## Changed on the way
 
