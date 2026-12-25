@@ -224,11 +224,17 @@ func TestAWaitingInviteHasAPlace(t *testing.T) { // ORG-AC18, ORG-R11
 // days ago.
 func (h *hosted) waitsSince(days int, form, list string, n int) {
 	h.t.Helper()
-	at := h.now().Add(-time.Duration(days) * 24 * time.Hour)
-	h.in(h.acme, func(s *store.Store) {
+	h.waitsAt(h.acme, h.now().Add(-time.Duration(days)*24*time.Hour), fmt.Sprintf("qq-%s%s-%d", form, list, days), form, list, n)
+}
+
+// waitsAt is waitsSince for any organization, with messages that came at a moment, and whose
+// ids begin as called says.
+func (h *hosted) waitsAt(organization string, at time.Time, called, form, list string, n int) {
+	h.t.Helper()
+	h.in(organization, func(s *store.Store) {
 		for i := range n {
 			var err error
-			if id := fmt.Sprintf("qq-%s%s-%d-%d", form, list, days, i); form != "" {
+			if id := fmt.Sprintf("%s-%d", called, i); form != "" {
 				_, err = s.TakeSubmission(store.Submission{ID: id, FormID: form, CreatedAt: at, RawData: `{"name":"qq-wanda"}`}, store.Allow(at, 0, 0, 14))
 			} else {
 				_, err = s.TakeEntry(store.WaitlistEntry{ID: id, WaitlistID: list, Email: id + "@waits.example", CreatedAt: at}, store.Allow(at, 0, 0, 14))

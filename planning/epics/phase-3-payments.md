@@ -298,7 +298,7 @@ Produces: the page that names a sum and then takes exactly it, for T25
 - [x] PAY-AC14
 
 ### T25 · Extras: add email, stop it
-Status: todo
+Status: done
 Covers: PAY-R19, PAY-AC16, PAY-AC17, PAY-AC21
 Depends on: T24
 Touches: internal/hosted, internal/handler, templates, e2e
@@ -325,12 +325,12 @@ Produces: the extras on the plan page
 - PAY-R19: held by the cases of PAY-AC21
 
 #### Criteria
-- [ ] PAY-AC16
+- [x] PAY-AC16
 - [x] PAY-AC17
-- [ ] PAY-AC21
+- [x] PAY-AC21
 
 ### T26 · Invoices, card, cancel
-Status: todo
+Status: done
 Covers: PAY-R11, PAY-AC23, PAY-AC24, PAY-AC25
 Depends on: T22
 Touches: internal/hosted, templates, e2e
@@ -364,9 +364,9 @@ Produces: the page of payment and invoices
 - PAY-R11: the owner whose card and address are at Stripe leaves the organization or is made an admin → the organization goes on paying; the other owners see which card and where receipts go, and can change both; the former owner can open nothing any more (design E17)
 
 #### Criteria
-- [ ] PAY-AC23
-- [ ] PAY-AC24
-- [ ] PAY-AC25
+- [x] PAY-AC23
+- [x] PAY-AC24
+- [x] PAY-AC25
 
 ### T27 · A payment fails, or is paid back
 Status: todo

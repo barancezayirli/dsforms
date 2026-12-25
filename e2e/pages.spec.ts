@@ -68,7 +68,7 @@ test.describe('GRD-R11: every state a template can be in is on the list', () => 
       for (const state of looks) seen += await wordsIn(browser, await at(state), state, allowStatus);
       const there = onlyOnTheService.partsOf[file];
       const missing = wordsOf(file).filter((words) => !seen.includes(words) && !(words in unseen) && !there?.says.includes(words) && !emptyForAMember.some((e) => e.template === file && e.says.includes(words)));
-      expect.soft(speaksOf(ofTheServiceAlone, seen), 'ORG-AC29: an install names no organization, member, plan, upgrade or invite').toEqual([]);
+      expect.soft(speaksOf(ofTheServiceAlone, seen), 'ORG-AC29, PAY-AC42: an install names no organization, member, plan, upgrade or invite, and no price, payment or Stripe').toEqual([]);
       expect(missing, `words of templates/${file} that no state on the list shows: add the state to support/pages.ts`).toEqual([]);
       const wrong = canBeWrong(file).filter((name) => !seen.includes(`${name}-error`) && !there?.wrong?.includes(name));
       expect(wrong, 'fields that can be wrong, and are in no state on the list').toEqual([]);

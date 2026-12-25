@@ -1,0 +1,44 @@
+{{template "base" .}}
+
+{{define "content"}}
+{{template "page-head" (dict "Title" .Title "Dir" "ltr")}}
+
+{{with .Said}}{{template "notice" (dict "Kind" "info" "Icon" "warning" "Text" .)}}{{end}}
+{{if .Closed}}
+{{if .New}}
+{{$said := "The payment page does not open right now."}}
+{{if not .WasOpen}}{{$said = print $said " Nothing was paid."}}{{end}}
+{{template "notice" (dict "Kind" "info" "Icon" "warning" "Text" (print $said " Try again in a few minutes."))}}
+{{else}}{{template "notice" (dict "Kind" "info" "Icon" "warning" "Text" "We cannot say what it costs right now. Try again in a few minutes.")}}{{end}}
+{{end}}
+{{if .Confirm}}{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" (print "Your bank wants you to confirm the payment. " .ConfirmBy))}}{{end}}
+
+<div class="stack narrow">
+  {{if .Extra}}
+  <div class="card">
+    <div class="field-grid field-beside">
+      <div class="field-key">Extra</div><div class="field-val" dir="auto">{{.Extra}}</div>
+      <div class="field-key">Every month</div><div class="field-val">{{.Every}}, tax included</div>
+      {{with .Today}}<div class="field-key">Today</div><div class="field-val">{{.}}</div>{{end}}
+      {{with .Next}}<div class="field-key">Next payment</div><div class="field-val">{{.}}</div>{{end}}
+      {{with .Card}}<div class="field-key">Card</div><div class="field-val">{{.}}</div>{{end}}
+    </div>
+    {{if and .New (not .Closed)}}<p class="muted">You type your card on the page of Stripe, our payment service, which may show the sum in your own currency. The receipt comes from Link, a part of Stripe, which sells Formward for us.</p>{{end}}
+  </div>
+  {{end}}
+  <div class="cluster">
+    {{if .Pay}}
+    <form method="post" action="{{.Action}}">
+      {{with .Offer}}<input type="hidden" name="offer" value="{{.}}">{{end}}
+      <button class="btn btn-primary" type="submit">{{.Pay}}</button>
+    </form>
+    {{end}}
+    {{with .KeepPlan}}<form method="post" action="{{.}}"><button class="btn btn-primary" type="submit">Keep my plan</button></form>{{end}}
+    {{with .Keep}}<form method="post" action="{{.}}"><button class="btn btn-primary" type="submit">Keep it</button></form>{{end}}
+    {{if .Declined}}<form method="post" action="{{.CardAction}}"><button class="btn btn-secondary" type="submit">Use another card</button></form>{{end}}
+    {{if .Confirm}}<form method="post" action="{{.Action}}"><button class="btn btn-primary" type="submit">Confirm the payment</button></form>{{end}}
+    {{if and .Closed (not .New)}}<a class="btn btn-primary" href="{{.Action}}">Try again</a>{{end}}
+    <a class="btn btn-secondary" href="{{.Cancel}}">Cancel</a>
+  </div>
+</div>
+{{end}}

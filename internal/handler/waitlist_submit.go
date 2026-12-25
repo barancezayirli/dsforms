@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/sender"
@@ -138,7 +139,8 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 
 	// One who waits gets the confirmation when they are let in.
 	if !joined.Already && !joined.Waits && wl.ConfirmSubject != "" && h.Mailer != nil {
-		h.Work.Go("email", func() { h.sendConfirmation(wl, entry.ID, email, sender.NameTyped(data), joined.Position) })
+		came := time.Now()
+		h.Work.Go("email", func() { h.sendConfirmation(wl, entry.ID, email, sender.NameTyped(data), joined.Position, came) })
 	}
 
 	respondJoined(w, r, redirectURL, joined.Position, joined.Already)
@@ -160,7 +162,7 @@ func respondJoined(w http.ResponseWriter, r *http.Request, redirectURL string, p
 }
 
 // sendConfirmation sends the confirmation email, recovering from any panic.
-func (h *WaitlistSubmitHandler) sendConfirmation(wl store.Waitlist, id, email, name string, position int) {
+func (h *WaitlistSubmitHandler) sendConfirmation(wl store.Waitlist, id, email, name string, position int, came time.Time) {
 	// Where the log has nobody's address, the sign-up is named by its id.
 	whom := email
 	if h.Work.Hides() {
@@ -170,7 +172,7 @@ func (h *WaitlistSubmitHandler) sendConfirmation(wl store.Waitlist, id, email, n
 		switch err := Confirm(h.Mailer, wl, email, name, position); {
 		case err == nil, errors.Is(err, ErrLeftOut):
 		case errors.Is(err, ErrHeldBack):
-			if err := h.Store.OweConfirmation(id); err != nil {
+			if err := HeldBack(err, Waiting{Entry: true, ID: id, Came: came}, func() error { return h.Store.OweConfirmation(id) }); err != nil {
 				log.Printf("waitlist submit: %v", err)
 			}
 		default:

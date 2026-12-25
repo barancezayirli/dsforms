@@ -44,7 +44,6 @@ var namesNoWay = map[string]string{
 	"internal/store/schema.go schema":                     "a note in the source of the database",
 	"internal/hosted/turn.go owedEmail":                   "to whoever runs the service, of a note that Stripe does not take",
 	"internal/hosted/change_pages.go showChange":          "a line of the log",
-	"internal/hosted/change_pages.go change":              "a line of the log",
 	"internal/hosted/change_pages.go bankSaidNo":          "of the card that pays for a plan, and no limit",
 	"internal/hosted/failed_pages.go noCardAny":           "of the card that pays for a plan, and no limit",
 	"internal/service/organizations.go HasFreeOne":        "what an error in the log is about",
@@ -134,6 +133,7 @@ var learnsOfALimit = map[string]string{
 	"internal/hosted/members.go invite":          "shows the page with the box of noPlace again",
 	"internal/hosted/invites.go joined":          "tells whoever was invited: on namesNoWay",
 	"internal/hosted/plan.go fill":               "how full a row of the page of the plan is, beside that page's own way to more",
+	"internal/hosted/extra.go usedEmails":        "how full the emails of the month are on the page of the plan, beside that page's own way to more",
 	"internal/hosted/plan_mail.go oneEmail":      "has the owners told by an email of limit_mail.go",
 	"internal/hosted/background.go SendMail":     "leaves out who may send none now",
 	"internal/hosted/limit_mail.go noteMessages": "notes the emails of limit_mail.go",
@@ -188,12 +188,13 @@ func TestWhoeverLearnsOfALimitIsKnown(t *testing.T) { // PAY-R23, PAY-AC40
 // in one place each, for the pages, the emails and the agents.
 func TestWhatToDoAboutALimitIsWrittenOnce(t *testing.T) { // PAY-R23, PAY-AC40
 	t.Parallel()
-	for _, words := range []string{seePlans, askUs, "can change the plan."} {
+	for _, words := range []string{seePlans, askUs, "can change the plan"} {
 		var stands []string
 		for path, f := range everyFile(t) {
 			for name, texts := range textsOf(f) {
 				for _, text := range texts {
-					if strings.Contains(text, words) {
+					// An owner is told when they can do it again: no limit, and nobody else is named.
+					if strings.Contains(strings.ReplaceAll(text, "You can change the plan again", ""), words) {
 						stands = append(stands, path+" "+name)
 					}
 				}

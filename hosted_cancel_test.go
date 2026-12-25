@@ -63,7 +63,7 @@ func (c *counter) saysTheSame(what string, v *visitor) answer {
 	case !end.IsZero():
 		last := turn.AddDate(0, 0, -1)
 		a.saysAll(c.t, "plan.billing.cancelled "+what, "plan until "+last.Format("January 2, 2006")+".",
-			"Your plan ends on "+last.Format("January 2")+". After that Acme zz-acme is on Start, and nothing is deleted.")
+			"Your plan ends on "+last.Format("January 2")+". After that "+c.nameOf(c.acme)+" is on Start, and nothing is deleted.")
 		a.saysNone(c.t, "plan.billing.cancelled "+what, "every month")
 		c.is("plan.billing.cancelled "+what+" the next payment is", a.said(c.t, "Next payment"), "None")
 		buttons(false, true)
@@ -106,9 +106,9 @@ func (c *counter) lands(v *visitor, a answer) answer {
 	return plainly(mainOf(must(c.t, v.lands(a), http.StatusOK)))
 }
 
-// toCancel and toKeep send what the yes and the button send, from whatever page is open.
+// toCancel and toStay send what the yes and the button send, from whatever page is open.
 func toCancel(v *visitor) answer { return v.post(v.root+"/admin"+cancelAt, nil) }
-func toKeep(v *visitor) answer   { return v.post(v.root+"/admin"+stayAt, nil) }
+func toStay(v *visitor) answer   { return v.post(v.root+"/admin"+stayAt, nil) }
 
 // changesThere is how often something was made or changed at Stripe.
 func (c *counter) changesThere() (n int) {
@@ -548,7 +548,7 @@ func TestCancelBesideAnotherChange(t *testing.T) { // PAY-AC25, design E4, E30
 func TestTwoOwnersPressAtOnce(t *testing.T) { // PAY-AC25, design E4, E5
 	t.Parallel()
 	for what, both := range map[string][2]func(*visitor) answer{
-		"both cancel": {toCancel, toCancel}, "both keep": {toKeep, toKeep}, "one cancels and one keeps": {toCancel, toKeep},
+		"both cancel": {toCancel, toCancel}, "both keep": {toStay, toStay}, "one cancels and one keeps": {toCancel, toStay},
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
@@ -582,7 +582,7 @@ func TestTwoOwnersPressAtOnce(t *testing.T) { // PAY-AC25, design E4, E5
 // again it is the same. That it is done without that is in hosted_cancel_days_test.go.
 func TestStripeIsAwayWhenSomebodyCancels(t *testing.T) { // PAY-AC25, PAY-R16, design E5, E7
 	t.Parallel()
-	for name, press := range map[string]func(*visitor) answer{"cancel": toCancel, "keep": toKeep} {
+	for name, press := range map[string]func(*visitor) answer{"cancel": toCancel, "keep": toStay} {
 		for how, trouble := range awayFor {
 			t.Run(name+", Stripe "+how, func(t *testing.T) {
 				t.Parallel()

@@ -28,9 +28,9 @@ const (
 // theAprilTry is five minutes after Stripe tried to take the payment of April 1.
 var theAprilTry = time.Date(2027, time.April, 1, 11, 5, 0, 0, time.UTC)
 
-// goesTo is a later day, on which the service is started again. It doesn't run in between: weeks of
+// comesBackOn is a later day, on which the service is started again. It doesn't run in between: weeks of
 // it, minute by minute, take longer than all the rest of these tests.
-func (b *buyer) goesTo(at time.Time) {
+func (b *buyer) comesBackOn(at time.Time) {
 	b.t.Helper()
 	b.r.stops()
 	b.goes(at.Sub(b.now()))
@@ -49,7 +49,7 @@ func owingAt(t *testing.T, card stripetest.Card, do func(t *testing.T, b *buyer,
 		b.opens(ada, thePlan) // so that what is said once is said
 		customer := b.standing(0).Customer
 		b.paysWith(customer, card)
-		b.goesTo(theAprilTry)
+		b.comesBackOn(theAprilTry)
 		b.hears(b.r)
 		b.r.catchesUp()
 		b.is("PAY-R14 at first it has", b.gets(0), hadAll)
@@ -197,7 +197,7 @@ func TestPressingAsksTheBankOnce(t *testing.T) { // PAY-AC28, PAY-R14, design E1
 	t.Run("once it is over", func(t *testing.T) {
 		t.Parallel()
 		owingAt(t, stripetest.Refused, func(t *testing.T, b *buyer, _ string) {
-			b.goesTo(theAprilTry.Add(14*day - time.Minute))
+			b.comesBackOn(theAprilTry.Add(14*day - time.Minute))
 			b.goes(time.Minute)
 			if g := b.fix(ada, uuid.NewString()); g.code != http.StatusSeeOther {
 				t.Fatalf("T27 H2 it is answered %d", g.code)
@@ -267,7 +267,7 @@ func TestBackFromThePageOfTheCard(t *testing.T) { // PAY-AC28, design E11
 			b.is("PAY-AC28 the cards were", b.cards(customer), "4242, 0341 no, 7726")
 			b.is("PAY-AC28 it has", b.gets(0), hadAll)
 			// The same address again, by whoever has it: weeks later it says nothing of it.
-			b.goesTo(theAprilTry.Add(20 * day))
+			b.comesBackOn(theAprilTry.Add(20 * day))
 			for _, old := range []string{back, strings.Split(back, "=")[0] + "=zz"} {
 				b.is("PAY-AC28 weeks later "+old+" leads to", b.follows(mia, old).to, thePlan)
 			}
@@ -285,7 +285,7 @@ func TestBackFromThePageOfTheCard(t *testing.T) { // PAY-AC28, design E11
 				t.Errorf("PAY-R16 back while Stripe is away it reads %s", g.words)
 			}
 			mended()
-			b.goesTo(theAprilTry.Add(15 * day))
+			b.comesBackOn(theAprilTry.Add(15 * day))
 			b.is("PAY-AC27 back after the end it leads to", b.follows(ada, back).to, thePlan)
 			b.is("PAY-AC27 it has", b.gets(0), onStart)
 		})

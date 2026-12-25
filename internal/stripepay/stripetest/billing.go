@@ -100,6 +100,15 @@ func first(cents int64, from, end time.Time) int64 {
 	return share(cents, from, end, monthLater(from).Sub(from))
 }
 
+// HalfACent says whether what the days until end cost, of a price of so much a month, is exactly so
+// many cents and a half. The real Stripe counts such a half up at some moments and down at others,
+// by no rule that was found: of 1100, 379.5 is 380 and 896.5 is 896 (tried on 2026-12-25). Here it
+// is always counted up, so whoever compares a sum with one of these allows a cent then.
+func HalfACent(monthly int64, from, end time.Time) bool {
+	left, whole := int64(end.Sub(from)/time.Second), int64(monthLater(from).Sub(from)/time.Second)
+	return monthly*left%whole != 0 && 2*monthly*left%whole == 0
+}
+
 // monthLater is the same day a month later, or the last one of a month that is too short.
 func monthLater(t time.Time) time.Time {
 	at := t.AddDate(0, 1, 0)

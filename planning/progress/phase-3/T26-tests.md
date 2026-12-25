@@ -52,3 +52,17 @@ The commit with `Tests: T26`. Red: `tdd.sh red -- go test <package> -run '^Name$
   - What waits doesn't count as noted: cancelled and then kept while Stripe is away, `Keep` finds nothing to keep and the plan ends all the same; the other way round it goes on. The later press has to hold (`TestCancelledAndKeptWhileStripeIsAway`).
 - My choice: kept in time and Stripe away until the plan is over there, each owner and whoever runs the service are told once that it has ended. The words are the builder's.
 - The receipts have no such step: nothing is written down, and the page asks Stripe each time.
+
+## The table around the turn of a month, with T25
+
+`hosted_change_grid_test.go`, on the builds of T25 and T26 together: cancel, keep the plan, stop, keep and add an extra × 23:59, 00:01, 05:00, 09:59, 10:01 × nothing, an end, a smaller plan or the stop of the extra noted × Stripe there, away until 04:00, away until 13:00. `TestWhatIsChosenBesideThePlanHoldsAroundTheTurn` has 25 of the 300 cells, in which any two of the four sides meet; `TestSlow_WhatIsChosenBesideThePlanHoldsAroundTheTurn` has the others. What a cell expects is worked out in the test from what T24, T25 and T26 decided. The walk over the turn and the last questions are those of T24's table (`hosted_change_sweep_test.go`).
+
+Red on the built code, 185 cells of two causes; with both put right in a throwaway copy all 300 are green:
+
+- The page of payment, from 00:00 to 10:00 of a 1st: "You keep the plan … until March 31." beside "Cancel", though the question behind it says that the plan ends at once.
+- The page of an extra in those hours, for whoever's plan has ended: "Your new month is just beginning", where a plan can be bought already (T24, N9).
+
+My choices, where nothing was decided:
+
+- To cancel and to stop an extra work in the first hours also where something was noted, and at once.
+- "Keep my plan" that comes too late may say that the plan has ended or that the new month has begun.
