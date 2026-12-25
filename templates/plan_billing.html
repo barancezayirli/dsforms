@@ -2,11 +2,12 @@
 
 {{define "content"}}
 {{template "page-head" (dict "Title" "Payment and invoices" "Dir" "ltr" "Text" .Says)}}
-
+{{with .Then}}<p class="muted">{{.}}</p>{{end}}
+{{if .Confirm}}{{template "bank-waits" .}}{{end}}
 {{with .Changing}}<div data-again="5">{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" .)}}</div>{{end}}
 {{if .Ends}}
 {{template "notice" (dict "Kind" "info" "Icon" "clock" "Text" .Ends "Open" true)}}
-  <button class="notice-link" type="submit" form="keep-plan">Keep the plan</button>
+  {{if not .KeepHidden}}<button class="notice-link" type="submit" form="keep-plan">Keep the plan</button>{{end}}
 </div>
 <form id="keep-plan" method="post" action="{{$.Root}}/admin/plan/keep"><input type="hidden" name="from" value="payment"></form>
 {{end}}
@@ -51,6 +52,7 @@
       <span class="card-title">Payment</span>
       <div class="field-grid field-beside">
         {{with .Card}}<div class="field-key">Card</div><div class="field-val">{{.}}</div>{{end}}
+        {{with .Open}}<div class="field-key">Open</div><div class="field-val">{{.}}</div>{{end}}
         {{with .Next}}<div class="field-key">Next payment</div><div class="field-val">{{.}}</div>{{end}}
         {{with .Receipts}}<div class="field-key">Receipts to</div><div class="field-val" dir="auto">{{breakable .}}</div>{{end}}
       </div>

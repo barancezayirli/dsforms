@@ -26,6 +26,11 @@
      what is not in a plan has a Title over its Text, Words after it (names
      Strong), and its link is a Button. Open, for a box that the page closes itself, after a button of one of its own
      forms (class notice-link, naming the form) */}}
+{{define "bank-waits"}}
+{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" (print "Your bank wants you to confirm the payment. " .ConfirmBy))}}
+<form method="post" action="{{.Confirm}}"><button class="btn btn-primary" type="submit">Confirm the payment</button></form>
+{{end}}
+
 {{define "notice"}}
 <div class="notice notice-{{.Kind}}" {{with .ID}}id="{{.}}"{{end}} {{if eq .Kind "error"}}role="alert"{{else}}role="status"{{end}} {{if .Focus}}tabindex="-1" autofocus{{end}}>
   <svg class="i" aria-hidden="true"><use href="#ph-{{if .Icon}}{{.Icon}}{{else if eq .Kind "info"}}check-circle{{else if eq .Kind "warning"}}shield-warning{{else}}warning{{end}}"/></svg>

@@ -224,6 +224,7 @@ func everyCall() []call {
 		}, func(ctx context.Context, s *shop) (any, error) { return s.client.ReadCheckout(ctx, s.page) }, false},
 		{"Subscription", paying, func(ctx context.Context, s *shop) (any, error) { return s.client.Subscription(ctx, s.subscription) }, false},
 		{"Subscriptions", paying, func(ctx context.Context, s *shop) (any, error) { return s.subscriptions(ctx, "") }, false},
+		{"Unnamed", paying, func(ctx context.Context, s *shop) (any, error) { return s.client.Unnamed(ctx, s.customer) }, false},
 		{"Preview", paying, func(ctx context.Context, s *shop) (any, error) {
 			return s.client.Preview(ctx, s.subscription, []string{s.big, s.extra})
 		}, false},

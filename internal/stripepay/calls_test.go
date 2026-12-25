@@ -1544,6 +1544,26 @@ func TestACustomerThatNeverWasHasNothingThere(t *testing.T) { // PAY-AC30, PAY-R
 	}
 }
 
+// TestOnlyWhatNamesNoOrganizationIsUnnamed: of one customer, the other side of what a list of theirs
+// has. For no customer in particular they are those of all, and one that isn't there has none.
+func TestOnlyWhatNamesNoOrganizationIsUnnamed(t *testing.T) { // PAY-R2
+	t.Parallel()
+	s := opened(t)
+	s.bought(stripetest.Good, s.small)
+	named := s.subscription
+	foreign, byHand := s.Bought("", stripetest.Good, s.big)
+	for customer, want := range map[string][]string{foreign: {byHand}, "": {byHand}, "cus_never_was": nil} {
+		got, err := s.client.Unnamed(t.Context(), customer)
+		var ids []string
+		for _, one := range got {
+			ids = append(ids, one.ID)
+		}
+		if err != nil || !slices.Equal(ids, want) || slices.Contains(ids, named) {
+			t.Errorf("the unnamed ones of %q are %v, %v, want %v", customer, ids, err, want)
+		}
+	}
+}
+
 // TestASubscriptionSaysWhenItBegan: Stripe's own start of it, by itself and in the list, and not
 // that of a month or a change.
 func TestASubscriptionSaysWhenItBegan(t *testing.T) { // PAY-AC32, design E6, review M3
