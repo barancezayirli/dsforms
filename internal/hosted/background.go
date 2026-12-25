@@ -753,14 +753,41 @@ func (b *Background) letInNow(organization string) {
 	if i < 0 {
 		return
 	}
-	b.o.Work.Go("", func() {
-		done, ok := b.o.Work.Round("")
-		if !ok {
+	// A few at a time, however many there are: opening a database can have to wait.
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if slices.ContainsFunc(b.till.letting, func(l service.Look) bool { return l.Organization == organization }) {
+		return
+	}
+	b.till.letting = append(b.till.letting, looks[i])
+	if b.till.lettingIn < lettingAtOnce {
+		b.till.lettingIn++
+		b.o.Work.Go("", b.letThemIn)
+	}
+}
+
+// lettingAtOnce is how many organizations are let in at once after a look at Stripe.
+const lettingAtOnce = 4
+
+func (b *Background) letThemIn() {
+	for {
+		b.mu.Lock()
+		if len(b.till.letting) == 0 {
+			b.till.lettingIn--
+			b.mu.Unlock()
 			return
 		}
-		defer done()
-		b.lookAtChange(untilStop{context.Background(), b.o.Work}, looks[i])
-	})
+		look := b.till.letting[0]
+		b.till.letting = b.till.letting[1:]
+		b.mu.Unlock()
+		// Not between two of a program that ends: what is left is for the next turn after it.
+		done, ok := b.o.Work.Round("")
+		if !ok {
+			continue
+		}
+		b.lookAtChange(untilStop{context.Background(), b.o.Work}, look)
+		done()
+	}
 }
 
 // tellLook tells, beside all else, what a change let in, unless a look is at it already. The

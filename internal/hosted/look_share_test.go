@@ -279,3 +279,69 @@ func TestOneThatIsPaidStandsBeforeOneThatIsNot(t *testing.T) { // PAY-AC32, PAY-
 		})
 	}
 }
+
+// backByHand is what somebody at Stripe gives back of the last payment of a customer.
+func (s *shop) backByHand(customer string, cents int) {
+	s.t.Helper()
+	all, _ := s.stripe.Does("GET", "charges", "customer", customer)["data"].([]any)
+	s.stripe.Does("POST", "refunds", "charge", fmt.Sprint(all[0].(map[string]any)["id"]), "amount", fmt.Sprint(cents))
+}
+
+// TestOnlyWhatTheOtherOneKeepsWasPaidTwice: the first one is paid for April, the other one from the
+// 10th on, and it is seen on the 20th. Of the 1100 for 30 days there go back those that the other
+// one paid for and keeps, and those after the first one is ended.
+func TestOnlyWhatTheOtherOneKeepsWasPaidTwice(t *testing.T) { // PAY-AC32, design E6, E28, E32, second review S2
+	t.Parallel()
+	paidTwice := func(t *testing.T, card stripetest.Card) (s *shop, r *running, customer string) {
+		s, r, customer, first := inTheMonth(t, "small")
+		s.cancels(first)
+		s.at(inApril(10, 10))
+		page := s.page(0, customer, "small")
+		s.must(s.stripe.Pays(page.URL, card))
+		return s, r, customer
+	}
+	for what, tc := range map[string]struct {
+		card stripetest.Card
+		hand int // cents that came back of the other one's 770
+		back string
+	}{
+		"it keeps all":           {stripetest.Good, 0, "0 770 0"},     // 21 days
+		"it is disputed":         {stripetest.Disputed, 0, "0 404 0"}, // the 11 days from the 20th on
+		"it was paid back":       {stripetest.Good, 770, "0 404 770"}, // the same
+		"a part of it came back": {stripetest.Good, 550, "0 624 550"}, // the 6 days that it keeps, and those 11
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			s, r, customer := paidTwice(t, tc.card)
+			if tc.hand > 0 {
+				s.backByHand(customer, tc.hand)
+			}
+			s.at(inApril(20, 10))
+			s.hears(r)
+			for range 2 {
+				r.catchesUp()
+			}
+			s.is("PAY-AC32 of each payment there came back", s.back(customer), tc.back)
+		})
+	}
+	for _, starts := range []bool{false, true} {
+		t.Run(fmt.Sprint("its money comes back between two tries, started again ", starts), func(t *testing.T) {
+			t.Parallel()
+			s, r, customer := paidTwice(t, stripetest.Good)
+			s.at(inApril(20, 10))
+			s.hears(r)
+			mended := s.stripe.Breaks("POST /v1/refunds", stripetest.Fails)
+			r.catchesUp() // the first one is ended, and how much goes back is known
+			mended()
+			s.backByHand(customer, 770)
+			if starts {
+				r.stops()
+				r = s.opens()
+			}
+			for range 2 {
+				r.catchesUp()
+			}
+			s.is("PAY-AC32 of each payment there came back", s.back(customer), "0 770 770")
+		})
+	}
+}
