@@ -329,6 +329,10 @@ func notThere() map[string]func(f *filled) error {
 			all, err := f.Exceptions()
 			return none(len(slices.DeleteFunc(all, func(e service.Exception) bool { return e.Organization != f.id })), err)
 		},
+		"ChangesDue": func(f *filled) error {
+			all, err := f.ChangesDue(noon)
+			return none(len(slices.DeleteFunc(all, func(id string) bool { return id != f.id })), err)
+		},
 		// What somebody would do to it or in it.
 		"RenameOrganization": func(f *filled) error { return refused(f.RenameOrganization(f.id, "Another")) },
 		"PutOnPlan":          func(f *filled) error { return refused(f.PutOnPlan(f.id, small)) },
@@ -392,7 +396,7 @@ var byItsID = []string{"GoneAddresses", "AcceptedTerms", "Waits", "LookAtLink", 
 	"AddressesOf", "NoticeAddress", "Plans", "FirstPlan", "Standing", "OnSale", "NewsToLookAt", "Over", "InForce", "Usage", "Forms",
 	"People", "Agreed", "Addresses", "LastRound", "AfterOthers", "MailNote", "HasFreeOne", "Exports", "BeingDeleted",
 	"Warned", "Seconds", "WasDeleted", "Sold", "GetUserByUsername", "CheckPassword",
-	"Warnings", "NamedInNews", "Checkout", "FreeOneOwned", "WithEachPlan"}
+	"Warnings", "NamedInNews", "Checkout", "FreeOneOwned", "WithEachPlan", "PaidChange", "Extras", "ThenInForce"}
 
 // TestAnotherFreeOneCanBeMadeAtOnce, by whoever made the one that is being deleted, whoever
 // deleted it.
