@@ -181,6 +181,47 @@ test('PAY-AC12: no page of payment has a field to type in', async ({ paying }) =
   await expect(main(page).locator('input:not([type=hidden]), textarea, select, iframe')).toHaveCount(0);
 });
 
+for (const [where, path] of Object.entries({ plan: '/admin/plan', payment: '/admin/plan/payment' })) {
+  test(`PAY-AC13, design E33: the page of the ${where} shows by itself that the bank was answered in another tab, and takes nobody out of what they are at`, async ({ paying, stripe, hosted }) => {
+    const page = await paying();
+    await button(page, change).click();
+    await picks(page, 'the bank asks');
+    await leaves(page);
+    await page.goto(hosted.at('Acme', '/admin/plan/choose'));
+    await main(page).getByRole('link', { name: 'Upgrade' }).first().click();
+    await button(page, /^Upgrade and pay /).click();
+    await expect(atStripe(page, 'invoice')).toBeVisible();
+    const theirs = page.url();
+
+    // The page stays open for two minutes by its own clock, which nobody waits for.
+    await page.clock.install();
+    await page.goto(hosted.at('Acme', path));
+    await says(page, 'Your bank wants you to confirm the payment.');
+    const confirms = button(page, 'Confirm the payment');
+    await confirms.focus();
+    for (let n = 0; n < 8; n++) await page.clock.runFor(15_000);
+    await expect(confirms, 'whoever is at a button by the keyboard stays there while nothing has changed').toBeFocused();
+    if (where === 'payment') {
+      await button(page, cancel).click();
+      for (let n = 0; n < 8; n++) await page.clock.runFor(15_000);
+      await expect(page.getByRole('dialog'), 'a question that is open stays').toBeVisible();
+      await page.getByRole('dialog').getByRole('button', { name: keep, exact: true }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    }
+
+    const tab = await page.context().newPage();
+    await tab.goto(theirs);
+    await pays(tab, 'is charged', 'invoice');
+    await expect(tab.locator('main')).toContainText('was paid');
+    await stripe.tells(hosted);
+    await expect.poll(async () => {
+      await page.clock.runFor(5_000);
+      return main(page).innerText();
+    }, { message: 'the page shows it, and nobody pressed anything', timeout: 45_000 }).toContain('Large');
+    await expect(confirms).toHaveCount(0);
+  });
+}
+
 test('GRD-R11: every address and every sentence of payment and invoices is come to', async ({ paying, opens, hosted, stripe, allowStatus }) => {
   test.slow();
   for (const status of [502, 503]) allowStatus(status);
@@ -210,6 +251,10 @@ test('GRD-R11: every address and every sentence of payment and invoices is come 
   await own.goto(payment);
   await says(own, /from [A-Z][a-z]+ 1, \$/);
   await look(own);
+  await button(own, cancel).click();
+  await expect(own.getByRole('dialog')).toContainText(/The change to the .* plan is dropped\./);
+  seen += await own.getByRole('dialog').innerText();
+  await own.getByRole('dialog').getByRole('button', { name: keep, exact: true }).click();
   await own.goto(hosted.at('Acme', '/admin/plan'));
   await button(own, 'Keep my plan').click();
   await expect(button(own, 'Keep my plan')).toHaveCount(0);
@@ -262,7 +307,10 @@ test('GRD-R11: every address and every sentence of payment and invoices is come 
   await look(own);
   await stripe.mends('* *');
 
+  // What was pressed meanwhile is written down, and shows.
   await own.goto(payment);
+  await button(own, keep).click();
+  await expect(button(own, cancel)).toBeVisible();
   await button(own, cancel).click();
   await own.getByRole('dialog').getByRole('button', { name: cancel, exact: true }).click();
   await says(own, 'Your plan ends on');
@@ -279,8 +327,11 @@ test('GRD-R11: every address and every sentence of payment and invoices is come 
   await expect(own.getByRole('dialog'), 'nothing is left to be kept until a day').not.toContainText('until');
   await own.getByRole('dialog').getByRole('button', { name: keep, exact: true }).click();
   await stripe.turnsTo(new Date(Date.UTC(year, month + 1, 12, 12)));
-  await own.reload();
-  await expect(main(own).getByText('Open', { exact: true }), 'the bank was never answered, so the month is open').toBeVisible();
+  await stripe.tells(hosted);
+  await expect.poll(async () => {
+    await own.goto(payment);
+    return main(own).getByText('Open', { exact: true }).count();
+  }, 'the bank was never answered, so the month is open').toBe(1);
   await look(own);
   await button(own, cancel).click();
   await own.getByRole('dialog').getByRole('button', { name: cancel, exact: true }).click();
