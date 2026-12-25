@@ -122,6 +122,8 @@ type Orgs struct {
 
 	mu   sync.Mutex // never held while a database is opened, used or closed
 	held map[string]*held
+	// removing is those that Remove is at work on. Nobody gets into them.
+	removing map[string]*removal
 	// changed is closed, and made anew, when a place may have come free.
 	changed chan struct{}
 	opened  int
@@ -167,7 +169,7 @@ func New(o Options) *Orgs {
 	if o.Limits.Wait == 0 {
 		o.Limits.Wait = patience
 	}
-	a := &Orgs{o: o, own: o.Work.Part(), held: map[string]*held{}, changed: make(chan struct{})}
+	a := &Orgs{o: o, own: o.Work.Part(), held: map[string]*held{}, removing: map[string]*removal{}, changed: make(chan struct{})}
 	// Counted under no name: a stop waits for a round, and has nothing to say of it.
 	a.own.Every("", max(min(o.Limits.Idle, time.Minute), time.Millisecond), func() { a.closeUnused() })
 	return a
@@ -282,6 +284,10 @@ func (a *Orgs) take(ctx context.Context, id, path string, by who) (*held, error)
 		if a.closed {
 			a.mu.Unlock()
 			return nil, ErrClosed
+		}
+		if a.removing[id] != nil {
+			a.mu.Unlock()
+			return nil, ErrRemoved
 		}
 		h := a.held[id]
 		if h != nil && h.closing == nil {
