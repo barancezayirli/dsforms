@@ -35,6 +35,7 @@ import (
 // Each journey has a number, and the same number is the same journey. One alone, or many:
 //
 //	JOURNEY=17 go test . -run '^TestAJourneyByChance$' -v
+//	JOURNEY=301 JOURNEYS=300 go test . -run '^TestAJourneyByChance$' (301 to 600)
 //	JOURNEYS=2000 go test . -run '^TestAJourneyByChance$' -timeout 60m
 
 const (
@@ -539,8 +540,10 @@ func (j *journey) goes() {
 		j.hears(one)
 	}
 	j.quiet(26 * time.Hour)
-	if now := j.now().UTC(); now.Day() == 1 { // Stripe turns a month ten hours after us, and then comes a night
-		j.quiet(time.Date(now.Year(), now.Month(), 2, 4, 0, 0, 0, time.UTC).Sub(now))
+	// Stripe turns a month ten hours after us, and only then comes the night that sees it.
+	now := j.now().UTC()
+	if seen := time.Date(now.Year(), now.Month(), 2, 4, 0, 0, 0, time.UTC); now.Before(seen) {
+		j.quiet(seen.Sub(now))
 	}
 	if !j.t.Failed() {
 		j.isTrue()
