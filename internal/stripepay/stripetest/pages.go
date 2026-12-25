@@ -1,0 +1,308 @@
+package stripetest
+
+import (
+	"cmp"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// What is sold.
+
+func makeProduct(r request) (any, *refusal) {
+	o := r.s.make("prod", "product", obj{"name": r.get("name"), "active": true, "metadata": r.settings("metadata")})
+	r.s.tell("product.created", o)
+	return o, nil
+}
+
+func makePrice(r request) (any, *refusal) {
+	if _, no := r.s.one("product", r.get("product"), "product"); no != nil {
+		return nil, no
+	}
+	o := r.s.make("price", "price", obj{"product": r.get("product"), "currency": r.get("currency"), "unit_amount": nil, "unit_amount_decimal": nil, "active": true, "type": "one_time", "recurring": nil,
+		"billing_scheme": cmp.Or(r.get("billing_scheme"), "per_unit"), "tiers_mode": opt(r.get("tiers_mode")), "transform_quantity": nil,
+		"tax_behavior": cmp.Or(r.get("tax_behavior"), "unspecified"), "metadata": r.settings("metadata")})
+	if sum := cmp.Or(r.get("unit_amount_decimal"), r.get("unit_amount")); sum != "" {
+		o["unit_amount_decimal"] = sum
+		if cents, err := strconv.ParseInt(sum, 10, 64); err == nil { // there is no whole sum for parts of a cent
+			o["unit_amount"] = cents
+		}
+	}
+	if every := r.get("recurring[interval]"); every != "" {
+		o["type"], o["recurring"] = "recurring", obj{"interval": every, "interval_count": max(r.number("recurring[interval_count]"), 1), "usage_type": cmp.Or(r.get("recurring[usage_type]"), "licensed")}
+	}
+	if by := r.number("transform_quantity[divide_by]"); by > 0 {
+		o["transform_quantity"] = obj{"divide_by": by, "round": r.get("transform_quantity[round]")}
+	}
+	r.s.tell("price.created", o)
+	return o, nil
+}
+
+// changes sets what is simply written down: a name, whether it is sold, its settings.
+func changes(object, called string) func(r request) (any, *refusal) {
+	return func(r request) (any, *refusal) {
+		o, no := r.s.one(object, r.id, called)
+		if no != nil {
+			return nil, no
+		}
+		for _, name := range []string{"name", "email"} {
+			if r.form.Has(name) {
+				o[name] = r.get(name)
+			}
+		}
+		if r.form.Has("active") {
+			o["active"] = r.yes("active")
+		}
+		had, _ := o["metadata"].(obj)
+		before := obj{}
+		for k, v := range r.settings("metadata") {
+			if had[k] != v {
+				before[k] = had[k] // null where it is new
+			}
+			if had[k] = v; v == "" {
+				delete(had, k)
+			}
+		}
+		r.s.tellFrom(object+".updated", o, before)
+		return o, nil
+	}
+}
+
+// The customer.
+
+func makeCustomer(r request) (any, *refusal) {
+	o := r.s.make("cus", "customer", obj{"email": opt(r.get("email")), "name": opt(r.get("name")), "metadata": r.settings("metadata"), "balance": int64(0),
+		"invoice_settings": obj{"default_payment_method": nil}, "_made": r.s.unix()})
+	r.s.tell("customer.created", o)
+	return o, nil
+}
+
+var bySetting = regexp.MustCompile(`^metadata\['([^']+)'\]:'([^']*)'$`)
+
+// searchCustomers doesn't find what was made in the last minute, as Stripe says of its search.
+func searchCustomers(r request) (any, *refusal) {
+	m := bySetting.FindStringSubmatch(strings.ReplaceAll(r.get("query"), `"`, "'"))
+	if m == nil {
+		r.s.t.Errorf("stripetest: a search for %q was not tried with the real Stripe", r.get("query"))
+		return nil, bad("Invalid query")
+	}
+	found := r.s.all("customer", func(o obj) bool {
+		settings, _ := o["metadata"].(obj)
+		return settings[m[1]] == m[2] && r.s.unix()-whole(o["_made"]) >= 60
+	})
+	return obj{"object": "search_result", "data": found, "has_more": false, "url": "/v1/customers/search"}, nil
+}
+
+// The payment page.
+
+func makePage(r request) (any, *refusal) {
+	s := r.s
+	if _, no := s.one("customer", r.get("customer"), "customer"); no != nil {
+		no.status = 400
+		return nil, no
+	}
+	var prices []string
+	const anchor = "subscription_data[billing_cycle_anchor_config]"
+	past := func(from time.Time) time.Duration { // what isn't said of the hour is as it was at the sign-up
+		minute, second := int64(from.Minute()), int64(from.Second())
+		if r.form.Has(anchor + "[minute]") {
+			minute = r.number(anchor + "[minute]")
+		}
+		if r.form.Has(anchor + "[second]") {
+			second = r.number(anchor + "[second]")
+		}
+		return time.Duration(minute)*time.Minute + time.Duration(second)*time.Second
+	}
+	total, currency := int64(0), ""
+	for _, row := range r.rows("line_items") {
+		price, no := s.one("price", row["price"], "price")
+		if no != nil {
+			no.status = 400
+			return nil, no
+		}
+		if price["active"] != true || s.objects[text(price["product"])]["active"] != true {
+			return nil, bad("The price specified is inactive. This field only accepts active prices.")
+		}
+		prices = append(prices, row["price"])
+		if price["unit_amount"] == nil || price["recurring"] == nil || price["transform_quantity"] != nil || currency != "" && price["currency"] != currency {
+			s.t.Errorf("stripetest: a payment page was only tried with whole sums for each month, in one currency")
+		}
+		currency = text(price["currency"])
+		total += first(whole(price["unit_amount"]), s.now, turn(s.now, past(s.now)))
+	}
+	if r.get("mode") != "subscription" || !r.yes("managed_payments[enabled]") || r.get(anchor+"[day_of_month]") != "1" || r.get(anchor+"[hour]") != "10" || r.get("subscription_data[proration_behavior]") != "create_prorations" {
+		s.t.Errorf("stripetest: a payment page is for a subscription with Stripe as the seller, from the 1st at 10:00 UTC, for the days left. Asked was %v", r.form)
+	}
+	until := s.now.Add(24 * time.Hour)
+	if r.form.Has("expires_at") {
+		if until = time.Unix(r.number("expires_at"), 0); until.Before(s.now.Add(30 * time.Minute)) {
+			return nil, bad("The `expires_at` timestamp must be at least 30 minutes from Checkout Session creation.")
+		}
+	}
+	o := s.make("cs_test", "checkout.session", obj{"mode": "subscription", "status": "open", "payment_status": "unpaid", "customer": r.get("customer"), "subscription": nil, "invoice": nil,
+		"client_reference_id": opt(r.get("client_reference_id")), "metadata": r.settings("metadata"), "amount_total": total, "amount_subtotal": total, "currency": currency,
+		"expires_at": until.Unix(), "created": s.unix(), "success_url": r.get("success_url"), "cancel_url": r.get("cancel_url"), "managed_payments": obj{"enabled": true},
+		"_prices": prices, "_settings": r.settings("subscription_data[metadata]"), "_opened": s.now, "_past": past})
+	o["url"] = "https://pay.example/c/" + text(o["id"])
+	return o, nil
+}
+
+func endPage(r request) (any, *refusal) {
+	o, no := r.s.one("checkout.session", r.id, "checkout.session")
+	if no != nil {
+		return nil, no
+	}
+	if o["status"] != "open" {
+		return nil, bad("Only Checkout Sessions with a status in [\"open\"] can be expired. This Checkout Session has a status of `%s`.", o["status"])
+	}
+	r.s.runsOut(o)
+	return o, nil
+}
+
+func (s *Stripe) runsOut(o obj) {
+	o["status"], o["url"] = "expired", nil
+	s.tell("checkout.session.expired", o)
+}
+
+// Pays is a customer who pays: at the address of a payment page, or at that of an open invoice.
+// There the card "" is the one the plan is paid with, and the bank gets the confirmation that
+// it waits for. A card that is typed there pays this invoice alone, and the plan keeps its own.
+func (s *Stripe) Pays(at string, with Card) error {
+	s.t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	o := s.objects[at[strings.LastIndex(at, "/")+1:]]
+	switch {
+	case o != nil && o["object"] == "checkout.session":
+		return s.paysPage(o, with)
+	case o != nil && o["object"] == "invoice":
+		return s.paysInvoice(o, with)
+	}
+	s.t.Fatalf("stripetest: %q is no page to pay at", at)
+	return nil
+}
+
+func (s *Stripe) paysPage(o obj, with Card) error {
+	if o["status"] != "open" {
+		return fmt.Errorf("the payment page is %s", o["status"])
+	}
+	if _, no := refusals[with]; no {
+		return ErrRefused
+	}
+	// One that was opened before the 1st is for the whole new month after it.
+	past := o["_past"].(func(time.Time) time.Duration)(s.now)
+	from, next := s.now, turn(s.now, past)
+	if s.now.Sub(next.AddDate(0, -1, 0)) < s.now.Sub(o["_opened"].(time.Time)) {
+		from = next.AddDate(0, -1, 0)
+	}
+	customer := text(o["customer"])
+	card := s.keeps(customer, with)
+	sub := s.make("sub", "subscription", obj{"status": "active", "customer": customer, "metadata": o["_settings"], "cancel_at_period_end": false, "cancel_at": nil, "canceled_at": nil, "ended_at": nil,
+		"billing_cycle_anchor": next.Unix(), "created": s.unix(), "start_date": from.Unix(), "currency": o["currency"], "default_payment_method": card["id"], "latest_invoice": nil, "schedule": nil,
+		"collection_method": "charge_automatically", "pending_update": nil, "managed_payments": obj{"enabled": true}, "_from": from.Unix(), "_until": next.Unix()})
+	var rows, lines []obj
+	prices, _ := o["_prices"].([]string)
+	for _, price := range prices {
+		row := s.item(sub, price)
+		rows = append(rows, row)
+		p := s.objects[price]
+		line := s.line(sub, row, p, first(whole(p["unit_amount"]), from, next), true, from, next)
+		if line["description"] = "Time on " + s.called(p) + " after " + from.Format("02 Jan 2006"); from.Before(s.now) {
+			line["description"] = "Time on " + s.called(p) + " from " + from.Format("02 Jan 2006") + " until " + next.Format("02 Jan 2006")
+		}
+		row["_paid"] = line
+		lines = append(lines, line)
+	}
+	s.setItems(sub, rows)
+	i := s.invoice(sub, "subscription_create", lines)
+	i["period_start"], i["period_end"] = min(s.unix(), from.Unix()), min(s.unix(), from.Unix())
+	s.charges(i, card, true)
+	i["attempt_count"] = int64(0)
+	o["status"], o["payment_status"], o["subscription"], o["invoice"], o["url"] = "complete", "paid", sub["id"], i["id"], nil
+	o["amount_total"], o["amount_subtotal"] = i["total"], i["total"]
+	s.tell("customer.subscription.created", sub)
+	s.tell("checkout.session.completed", o)
+	return nil
+}
+
+func (s *Stripe) paysInvoice(i obj, with Card) error {
+	if i["status"] != "open" {
+		return fmt.Errorf("the invoice is %s", i["status"])
+	}
+	sub := s.objects[text(i["_subscription"])]
+	card := s.objects[text(sub["default_payment_method"])]
+	if with != "" {
+		card = s.keeps(text(sub["customer"]), with)
+	}
+	if s.charges(i, card, true) != paid {
+		return ErrRefused
+	}
+	return nil
+}
+
+// keeps is a new way of paying of a customer.
+func (s *Stripe) keeps(customer string, with Card) obj {
+	o := obj{"type": "card", "customer": customer, "card": obj{"brand": "visa", "last4": string(with)}, "_card": with}
+	if with == ByLink {
+		o["type"] = "link"
+		delete(o, "card")
+	}
+	return s.make("pm", "payment_method", o)
+}
+
+// Picks is a customer on Stripe's page of their card. It types a new one, chooses it for the
+// plan and saves. On the short form of that page (payment_method_update) it is the
+// customer's from then on, and the plan keeps the one it is paid with.
+func (s *Stripe) Picks(at string, with Card) {
+	s.t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	o := s.objects[at[strings.LastIndex(at, "/")+1:]]
+	if o == nil || o["object"] != "billing_portal.session" {
+		s.t.Fatalf("stripetest: %q is no page of a customer's card", at)
+	}
+	customer := s.objects[text(o["customer"])]
+	card := s.keeps(text(customer["id"]), with)
+	customer["invoice_settings"] = obj{"default_payment_method": card["id"]}
+	if o["_short"] != true {
+		for _, sub := range s.all("subscription", func(sub obj) bool { return sub["customer"] == customer["id"] && sub["status"] != "canceled" }) {
+			sub["default_payment_method"] = card["id"]
+			s.tell("customer.subscription.updated", sub)
+		}
+	}
+	s.tell("customer.updated", customer)
+}
+
+// The page of the card.
+
+func makePortal(r request) (any, *refusal) {
+	may := obj{}
+	for _, one := range []string{"payment_method_update", "invoice_history", "customer_update", "subscription_cancel", "subscription_update"} {
+		may[one] = obj{"enabled": r.yes("features[" + one + "][enabled]")}
+	}
+	return r.s.make("bpc", "billing_portal.configuration", obj{"active": true, "is_default": false, "features": may, "metadata": r.settings("metadata")}), nil
+}
+
+func openPortal(r request) (any, *refusal) {
+	s := r.s
+	if _, no := s.one("customer", r.get("customer"), "customer"); no != nil {
+		no.status = 400
+		return nil, no
+	}
+	by, no := s.one("billing_portal.configuration", r.get("configuration"), "configuration")
+	if no != nil { // without one it is that of the account, which can pause and cancel
+		s.t.Errorf("stripetest: the page of the card is opened with %q, and not with a setting of our own", r.get("configuration"))
+		return nil, no
+	}
+	may, _ := by["features"].(obj)
+	for name, want := range map[string]bool{"payment_method_update": true, "subscription_cancel": false, "subscription_update": false} {
+		if may[name].(obj)["enabled"] != want {
+			s.t.Errorf("stripetest: on the page of the card %s is %v, want %v", name, !want, want)
+		}
+	}
+	o := s.make("bps", "billing_portal.session", obj{"customer": r.get("customer"), "configuration": by["id"], "return_url": opt(r.get("return_url")), "_short": r.form.Has("flow_data[type]")})
+	o["url"] = "https://card.example/p/" + text(o["id"])
+	return o, nil
+}
