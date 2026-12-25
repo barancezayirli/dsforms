@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
@@ -260,7 +259,7 @@ func (b *Base) Shell(w http.ResponseWriter, r *http.Request, title, active strin
 	}
 
 	// The page that puts it right says it all itself.
-	if b.Owed != nil && b.Can(r, roles.ChangePlan) && !strings.HasSuffix(r.URL.Path, "/admin/plan/fix") {
+	if b.Owed != nil && b.Can(r, roles.ChangePlan) && r.URL.Path != b.Root+"/admin/plan/fix" {
 		owed, err := b.Owed(b.Root)
 		if err != nil {
 			log.Printf("page: the payment that is missing: %v", err)

@@ -20,7 +20,6 @@ import (
 // Stripe's page of the card asks once, by the same look as everything else.
 
 const (
-	fixPage = "/admin/plan/fix"
 	// cameFrom marks the way back from Stripe's page of the card, with the moment since which
 	// the payment was missing.
 	cameFrom = "back"
@@ -37,6 +36,9 @@ const (
 func holds(s pay.Standing, now time.Time) bool {
 	return !s.Over(now) && paid(s.At(now), now)
 }
+
+// fixPage is the address of the page on which a payment is put right.
+func fixPage(root string) string { return root + "/admin/plan/fix" }
 
 // missing says that a payment is missing of a plan that holds at now. s is as for holds.
 func missing(s pay.Standing, now time.Time) bool {
@@ -64,7 +66,7 @@ func (b *Background) Owed(organization string) func(root string) (map[string]any
 		case s.Confirm:
 			says = "Confirm the payment of " + since + " before " + ends + "."
 		}
-		return handler.OwedNotice(says, link, root+fixPage), nil
+		return handler.OwedNotice(says, link, fixPage(root)), nil
 	}
 }
 
@@ -85,7 +87,7 @@ func (o *Organization) owing(w http.ResponseWriter, r *http.Request) (standing p
 }
 
 func (o *Organization) toFix(w http.ResponseWriter, r *http.Request) {
-	http.Redirect(w, r, o.Root+fixPage, http.StatusSeeOther)
+	http.Redirect(w, r, fixPage(o.Root), http.StatusSeeOther)
 }
 
 // over leads to the page of the plan, which says that it has ended.
@@ -247,7 +249,7 @@ func (o *Organization) Press(w http.ResponseWriter, r *http.Request) {
 	release, held, looked := o.looked(ctx)
 	defer release()
 	if !held {
-		o.back(w, r, o.Root+fixPage, "error", outOfReach)
+		o.back(w, r, fixPage(o.Root), "error", outOfReach)
 		return
 	}
 	unsure := looked != nil
@@ -276,7 +278,7 @@ func (o *Organization) Press(w http.ResponseWriter, r *http.Request) {
 	case !missing(now, o.Behind.now()):
 		o.paidAgain(w, r)
 	case unsure || looked != nil:
-		o.back(w, r, o.Root+fixPage, "error", outOfReach)
+		o.back(w, r, fixPage(o.Root), "error", outOfReach)
 	default:
 		o.toFix(w, r)
 	}
@@ -320,11 +322,11 @@ func (o *Organization) FixCard(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, done := o.forStripe(r, payTime)
 	defer done()
-	back := strings.TrimRight(o.BaseURL, "/") + o.Root + fixPage + "?" + cameFrom + "=" + strconv.FormatInt(standing.Failed.Unix(), 10)
+	back := strings.TrimRight(o.BaseURL, "/") + fixPage(o.Root) + "?" + cameFrom + "=" + strconv.FormatInt(standing.Failed.Unix(), 10)
 	url, err := o.till().CardPage(ctx, standing.Customer, back)
 	if err != nil {
 		o.unanswered("the page of the card", err)
-		o.back(w, r, o.Root+fixPage, "error", "The payment page does not open right now. Try again in a few minutes.")
+		o.back(w, r, fixPage(o.Root), "error", "The payment page does not open right now. Try again in a few minutes.")
 		return
 	}
 	http.Redirect(w, r, url, http.StatusSeeOther)

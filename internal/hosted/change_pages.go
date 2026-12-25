@@ -345,7 +345,7 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !samePrices(standing.Prices, change.Prices) { // nothing was done
-			o.showChange(ctx, w, r, changeShows{away: unsure != nil && !errors.Is(unsure, pay.ErrChanged) && !errors.Is(unsure, pay.ErrNotActive)})
+			o.showChange(ctx, w, r, changeShows{away: unsure != nil && !refused(unsure) && !errors.Is(unsure, pay.ErrChanged) && !errors.Is(unsure, pay.ErrNotActive)})
 			return
 		}
 		said, err := o.confirmed(r, notedWay{since: began})
@@ -359,7 +359,7 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 }
 
 // changeShows is what the page of another plan says beside what it names.
-type changeShows struct{ away, refused bool }
+type changeShows struct{ away, refused, reread bool }
 
 // showChange is the page of a bigger or a smaller plan, in the organization's turn.
 func (o *Organization) showChange(ctx context.Context, w http.ResponseWriter, r *http.Request, says changeShows) {
@@ -459,6 +459,13 @@ func (o *Organization) showChange(ctx context.Context, w http.ResponseWriter, r 
 			prices = append(prices, one.price.ID)
 		}
 		preview, err := o.till().Preview(ctx, t.standing.Subscription, prices)
+		// A price that is off sale is refused. What is sold is read again, once, and the page
+		// names what it costs now.
+		if refused(err) && !says.reread && o.Behind.readAgain(ctx) == nil {
+			says.reread = true
+			o.showChange(ctx, w, r, says)
+			return
+		}
 		if err != nil {
 			log.Printf("organization %s: what a bigger plan costs: %v", o.ID, err)
 			o.showAway(w, r, title, chosen, cancel)
