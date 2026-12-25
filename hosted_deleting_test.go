@@ -301,9 +301,13 @@ func TestTwoOwnersDeleteTheirAccountsAtOnce(t *testing.T) { // PAY-AC38, ORG-R8
 	h := theService(t, withContact)
 	h.becomes(h.mia, h.acme, roles.Owner)
 	got := make(chan answer, 2)
+	var presses []func()
 	for _, v := range []*visitor{h.as(h.ada, h.acme), h.as(h.mia, h.acme)} {
-		page := v.asksToDelete()
-		go func() { got <- plainly(v.lands(v.press(page, deleteMine, typing{herPassword: theirPassphrase}))) }()
+		at, form := v.fills(v.asksToDelete(), deleteMine, typing{herPassword: theirPassphrase})
+		presses = append(presses, func() { got <- plainly(v.lands(v.post(at, form))) })
+	}
+	for _, press := range presses { // when both have the question open: after one is gone it is no question any more
+		go press()
 	}
 	gone, stays := 0, 0
 	for range 2 {
