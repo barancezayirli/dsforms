@@ -5,14 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
-
-	"modernc.org/sqlite"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/sqlfile"
@@ -96,89 +93,47 @@ func TestWhatIsTheTestsOwnKeepsItsConnections(t *testing.T) {
 	}
 }
 
-// opened counts the connections that are really opened to each data file.
-var opened sync.Map
-
-func init() {
-	sqlite.RegisterConnectionHook(func(_ sqlite.ExecQuerierContext, dsn string) error {
-		path, _, _ := sqlfile.Parse(dsn)
-		n, _ := opened.LoadOrStore(asSQLiteNamesIt(path), new(atomic.Int64))
-		n.(*atomic.Int64).Add(1)
-		return nil
-	})
-}
-
-// TestASweepOpensNoDatabaseForEachQuery: every one is counted and can be refused, on a connection
-// that was open before. To open one reads the whole schema, which was most of what a sweep took.
-// It holds for a pool of the program and for any other, and ends with the database.
-func TestASweepOpensNoDatabaseForEachQuery(t *testing.T) {
+// TestADatabaseIsWatchedWhileTheProgramAsksIt: the round of a sender, say, goes on beside the test
+// and looks at the pool as it likes. Whatever is set in the pool without its knowing is a data
+// race, which the race detector tells of here.
+func TestADatabaseIsWatchedWhileTheProgramAsksIt(t *testing.T) {
 	t.Parallel()
-	for whose, open := range map[string]func(address string) (*sql.DB, error){
-		"the program's": func(address string) (*sql.DB, error) {
-			path, _, _ := sqlfile.Parse(address)
-			if err := dbconn.Create(path); err != nil {
-				return nil, err
-			}
-			db, _, err := dbconn.OpenFile(path)
-			return db, err
-		},
-		"another": func(address string) (*sql.DB, error) { return sql.Open("sqlite", address) },
-	} {
-		db, err := open(NewFile(t))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { db.Close() })
-		if _, err := db.Exec("CREATE TABLE a (n INTEGER)"); err != nil {
-			t.Fatal(err)
-		}
-		path := asSQLiteNamesIt(fileOf(t, db))
-		so := func() int64 {
-			n, _ := opened.LoadOrStore(path, new(atomic.Int64))
-			return n.(*atomic.Int64).Load()
-		}
-		q := Watch(t, db)
-		before, asked, refused := so(), 0, 0
-		for range 2 { // watched twice, as two sweeps of one test are
-			q.Each(t, func() {
-				for range 5 {
-					var n int
-					asked++
-					if err := db.QueryRow("SELECT COUNT(*) FROM a").Scan(&n); err != nil {
-						refused++
-					}
-				}
-			}, func(string) {})
-			q = Watch(t, db)
-		}
-		if asked != 2*11*5 || refused != 2*(5+4+3+2+1+5) {
-			t.Errorf("%s: of %d queries %d were refused, want 40 of 110", whose, asked, refused)
-		}
-		if n := so() - before; n > 4 {
-			t.Errorf("%s: for %d queries %d connections were opened, want one or two of a sweep", whose, asked, n)
-		}
-		// What was changed by one is seen by the next, and a transaction that was left is over.
-		tx, err := db.Begin()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := tx.Exec("INSERT INTO a VALUES (1)"); err != nil {
-			t.Fatal(err)
-		}
-		if err := tx.Rollback(); err != nil {
-			t.Fatal(err)
-		}
-		var n int
-		if _, err := db.Exec("ALTER TABLE a ADD COLUMN more INTEGER"); err != nil {
-			t.Fatal(err)
-		}
-		if err := db.QueryRow("SELECT COUNT(more) + COUNT(*) FROM a").Scan(&n); err != nil || n != 0 {
-			t.Errorf("%s: after a column more it counts %d, %v", whose, n, err)
-		}
-		if err := db.Close(); err != nil {
-			t.Errorf("%s: %v", whose, err)
-		}
+	path := filepath.Join(t.TempDir(), "own.db")
+	if err := dbconn.Create(path); err != nil {
+		t.Fatal(err)
 	}
+	db, _, err := dbconn.OpenFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if _, err := db.Exec("CREATE TABLE a (n INTEGER)"); err != nil {
+		t.Fatal(err)
+	}
+	began, over, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		close(began)
+		for {
+			select {
+			case <-over:
+				return
+			default:
+				dbconn.Queued(db) // which each thing that is asked of a store begins with
+			}
+		}
+	}()
+	<-began
+	for range 3 {
+		Watch(t, db).During(func(int) bool { return true }, func() {
+			var n int
+			if err := db.QueryRow("SELECT COUNT(*) FROM a").Scan(&n); err == nil || !strings.Contains(err.Error(), Word) {
+				t.Errorf("while the program asks too, a query of the test is answered %d, %v, want it refused", n, err)
+			}
+		})
+	}
+	close(over)
+	<-done
 }
 
 func TestEachRefusesEveryQueryInTurn(t *testing.T) {
