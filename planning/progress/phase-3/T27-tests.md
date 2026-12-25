@@ -89,13 +89,15 @@ Against the build this one and `TestThatTheBankAsksIsToldByItsOwnSigns` are red,
 
 ## The table of what is chosen meanwhile
 
-`hosted_failed_grid_test.go`: 7 choices, 8 states, 3 notes, the middle of the month and the five moments around the next turn, Stripe there or away: 824 cells, of which 47 always run (any two kinds meet) and the others in `TestSlow_`. Each is held against what was decided: what is taken, what the pages say, who is told, what is there in the end, and what was paid by month, so that a month that is paid twice shows as two.
+`hosted_failed_grid_test.go`: 7 choices, 8 states, 3 notes, the middle of the month and the five moments around the next turn, Stripe there or away: 824 cells, of which 50 always run (any two kinds meet) and the others in `TestSlow_`. Each is held against what was decided: what is taken, what the pages say, who is told, what is there in the end, and what was paid by month, so that a month that is paid twice shows as two.
 
 Left out, since it can't come together: a payment that failed on a 1st and the next turn (it is over or paid on the 15th; only a dispute goes over it); a smaller plan that is noted beside a failed month; giving back a month that isn't paid, is disputed or is lost. There it is given back after another card or a dispute that was won.
 
-Red on the builds of T26 and T27 together, both only by joining them:
+Red on the builds of T26 and T27 together:
 
 - The notice of a payment that is missing stays from midnight on, though an end that was noted has come: `Owed` asks after `At`, which forgets what `Over` reads.
 - "Keep the plan" and "Keep my plan" stand on the pages while a month is unpaid, and `Keep` does nothing then and says nothing.
 
-Not decided, and either is accepted here: whether "keep" works while a month is unpaid or its button isn't there (my pick: it works, since it brings no debt); and a March that is given back in March and heard of in April only, because Stripe was away or its news was lost (my pick: the day on which it went back counts, so that the plan ends and April is not taken).
+- A March that is given back in March and heard of in April only: the plan goes on, and April is kept.
+
+Decided since, and held here: "keep" works while a month is unpaid, and the day on which money went back counts, so that the plan ends and April isn't kept.

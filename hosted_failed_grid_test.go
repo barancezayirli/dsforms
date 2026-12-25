@@ -24,7 +24,9 @@ import (
 //   - A dispute counts the same and has nothing to pay. Won, all goes on; lost, the running month is
 //     as paid back, and an earlier one changes nothing. Where the 14 days end in the next month, that
 //     one is given back.
-//   - The running month paid back ends it at once.
+//   - The running month paid back ends it at once. The day on which it went back counts, and not the one
+//     on which that is heard of: what was taken for the next month meanwhile goes back too.
+//   - To keep the plan works also while a month is unpaid.
 //   - What was noted comes on the 1st all the same, and what is chosen in its first ten hours holds
 //     from then on (hosted_change_sweep_test.go).
 //   - Whose plan has ended with what was noted buys as whoever never had one, whatever becomes of the
@@ -256,20 +258,19 @@ func monthOf(name, short string) []string {
 
 // ---- in the middle of the month ----
 
-// can is whether it can be chosen in the middle of a month. sure is false where only this is decided:
-// that a button does what it says.
-func (w aMissingCell) can() (is, sure bool) {
+// can is whether it can be chosen in the middle of a month.
+func (w aMissingCell) can() bool {
 	switch w.choice {
 	case toCancelNow:
-		return w.noted != anEnd, true
+		return w.noted != anEnd
 	case toKeepNow:
-		return false, w.noted == nothingNoted
+		return w.noted != nothingNoted
 	case withAnother:
-		return !w.away, true
+		return !w.away
 	case withTheSame:
-		return !w.away && !w.disputed() && w.state != withNoCard, true
+		return !w.away && !w.disputed() && w.state != withNoCard
 	}
-	return w.choice == isGivenBack, true
+	return w.choice == isGivenBack
 }
 
 // comes is what it comes to in March.
@@ -343,8 +344,7 @@ func (w aMissingCell) inTheMonth(t *testing.T) {
 		mended = c.nobodyAnswers()
 	}
 	c.itIs(at)
-	is, sure := w.can()
-	taken, _ := w.chosenAt(c, ada, is, sure)
+	taken, _ := w.chosenAt(c, ada, w.can(), true)
 	c.settled()
 	c.itIs(at.Add(2 * time.Hour))
 	mended()
@@ -431,16 +431,15 @@ func (w aMissingCell) canOverTheTurn() (is, sure bool) {
 	case toCancelNow:
 		return w.began() != "start", true
 	case toKeepNow:
-		return false, come || w.noted == nothingNoted
+		return !come && w.noted != nothingNoted, true
 	case withAnother:
 		return !w.away, !come || w.began() != "start"
 	}
 	return w.choice == isGivenBack, true
 }
 
-// comesInApril is what it comes to, with what it has once March was given back and heard of too late:
-// whether that still ends it isn't decided, and then nothing is taken for April.
-func (w aMissingCell) comesInApril(taken bool, today int64, has string) whatComes {
+// comesInApril is what it comes to.
+func (w aMissingCell) comesInApril(taken bool, today int64) whatComes {
 	began, on := w.began(), w.of()
 	if taken && w.wish() != "" { // bought anew: until 10:00, and April with it or beside it
 		out, days := whatComes{there: sweepNames[w.wish()]}, []int64{today}
@@ -459,8 +458,13 @@ func (w aMissingCell) comesInApril(taken bool, today int64, has string) whatCome
 	switch {
 	case !taken || w.choice == withAnother:
 	case w.choice == isGivenBack:
-		if !on.come() && (!w.away || strings.HasPrefix(has, "Start")) {
-			out = whatComes{}
+		if !on.come() {
+			out.there = noThing
+			if out.paid = nil; w.away { // Stripe has taken it before we hear
+				for _, one := range monthOf("April", began) {
+					out.paid = append(out.paid, one+" back")
+				}
+			}
 		}
 	case on.heard().Before(theFirst(10, 0)):
 		then := w.then(taken)
@@ -547,7 +551,7 @@ func (w aMissingCell) overTheNextTurn(t *testing.T) {
 			}
 		}
 	}
-	want := w.comesInApril(taken, today, c.has(c.acme))
+	want := w.comesInApril(taken, today)
 	march := "March 1269" // 286 of the 744 hours
 	if w.choice == isGivenBack {
 		march += " back"
@@ -593,6 +597,9 @@ func (w aMissingCell) kinds() []string {
 	noted := "noted " + w.noted
 	if w.choice == toKeepNow && w.noted != nothingNoted && !w.of().come() {
 		when += ", with something to keep"
+	}
+	if w.choice == isGivenBack && w.away && !w.at.IsZero() && !w.of().come() {
+		when += ", heard of in the next month"
 	}
 	return []string{w.choice, state, noted, when, fmt.Sprint("away ", w.away)}
 }
