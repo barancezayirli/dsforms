@@ -297,7 +297,7 @@ func (h *AdminHandler) formNew(w http.ResponseWriter, r *http.Request, f store.F
 		Formats:  formats(f.WebhookFormat),
 		mistakes: wrong,
 	}
-	box, degraded := h.noEmail(r, noNoticeEmails)
+	box, degraded := h.noEmailOr(r, noNoticeEmails, noticesAdded)
 	data.MailBox, data.Degraded = box, data.Degraded || degraded
 	return data
 }
@@ -461,7 +461,7 @@ func (h *AdminHandler) settings(w http.ResponseWriter, r *http.Request, typed st
 		title = "Form settings"
 	}
 	data.PageData = h.Shell(w, r, title, "forms")
-	box, degraded := h.noEmail(r, noNoticeEmails)
+	box, degraded := h.noEmailOr(r, noNoticeEmails, noticesAdded)
 	data.MailBox, data.Degraded = box, data.Degraded || degraded
 	if box == nil {
 		data.AsksYes, degraded = h.yesBox(typed.ID, data.Kept().EmailTo)

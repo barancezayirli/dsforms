@@ -44,7 +44,6 @@ var namesNoWay = map[string]string{
 	"internal/store/schema.go schema":                     "a note in the source of the database",
 	"internal/hosted/turn.go owedEmail":                   "to whoever runs the service, of a note that Stripe does not take",
 	"internal/hosted/change_pages.go showChange":          "a line of the log",
-	"internal/hosted/change_pages.go change":              "a line of the log",
 	"internal/service/organizations.go HasFreeOne":        "what an error in the log is about",
 	"internal/service/notice_addresses.go ErrNoMoreLinks": "of an address that has got too many links, which no plan changes",
 }
@@ -132,6 +131,7 @@ var learnsOfALimit = map[string]string{
 	"internal/hosted/members.go invite":          "shows the page with the box of noPlace again",
 	"internal/hosted/invites.go joined":          "tells whoever was invited: on namesNoWay",
 	"internal/hosted/plan.go fill":               "how full a row of the page of the plan is, beside that page's own way to more",
+	"internal/hosted/extra.go usedEmails":        "how full the emails of the month are on the page of the plan, beside that page's own way to more",
 	"internal/hosted/plan_mail.go oneEmail":      "has the owners told by an email of limit_mail.go",
 	"internal/hosted/background.go SendMail":     "leaves out who may send none now",
 	"internal/hosted/limit_mail.go noteMessages": "notes the emails of limit_mail.go",

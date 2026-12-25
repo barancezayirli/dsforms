@@ -56,6 +56,8 @@ var needNoQuestion = map[string]string{
 	"plan.html *":                         "to keep the plan takes back what was noted, which can be chosen again; to confirm a payment leads to the page where it is confirmed",
 	"plan_change.html *":                  "the page is the question: upgrade and pay the sum that it names, use another card, or cancel",
 	"plan_down.html *":                    "the page is the question: go down on the day that it names, or keep the plan",
+	"plan_extra.html *":                   "the page is the question: add the extra and pay the sum that it names, keep what there is, use another card, or cancel",
+	"parts.html *":                        "\"Keep it\" takes back that an extra stops, which can be stopped again",
 	"/admin/organizations/new":            "adds an organization, and loses nothing",
 	"/admin/members/invite":               "sends an email, and the invite can be taken back",
 	"/admin/members/*/role":               "changes a role, which can be changed back",

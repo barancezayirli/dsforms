@@ -59,6 +59,8 @@ export interface Hosted extends App {
   allows(limits: Partial<typeof plenty>): void;
   /** Says whether somebody new gets the plan of every organization: without a first plan the service takes nobody new. */
   isOpen(open: boolean): void;
+  /** Has an organization use so many emails of this month. */
+  uses(organization: string, emails: number): void;
   /** Gives an organization an exception, until so many days from now, as the command for it does. */
   excepts(organization: string, limits: Partial<typeof plenty>, days: number): void;
   /**
@@ -148,6 +150,8 @@ export async function startHosted(holds: Holds, { env, stripe, ...options }: Hos
       for (const [name, value] of Object.entries(limits)) writes('there is no plan', `UPDATE plans SET ${columns[name as keyof typeof plenty]} = ?`, Number(value));
     },
     isOpen: (open: boolean) => writes('there is no plan', "UPDATE plans SET first = ? WHERE id = 'first'", Number(open)),
+    uses: (organization: string, emails: number) =>
+      writes(`there is no ${organization}`, 'INSERT OR REPLACE INTO emails_used (organization_id, month, emails) VALUES (?, ?, ?)', id(organization), new Date().toISOString().slice(0, 7), emails),
     excepts: (organization: string, limits: Partial<typeof plenty>, days: number) => {
       const names = Object.keys(columns) as (keyof typeof plenty)[];
       writes(`there is no ${organization}`, `INSERT OR REPLACE INTO exceptions (organization_id, ${names.map((n) => columns[n]).join(', ')}, why, last_day) VALUES (?, ${names.map(() => '?').join(', ')}, ?, ?)`,
@@ -215,7 +219,7 @@ export const ofAccounts: OnlyThere = {
     'oauth_consent.html': { says: ['Organization', "It can't see your other organizations.", 'Show its forms'] },
   },
   // limit_mail.go has the words of two emails and no page: limit_mail_test.go asks for them.
-  sentences: (file) => !ofOrganizations.sentences(file) && !ofThePlan.sentences(file) && !ofPaying.sentences(file) && !ofBilling.sentences(file) && !ofChanging.sentences(file) && !file.endsWith('limit_mail.go') && !ofDeleting.sentences(file),
+  sentences: (file) => !ofOrganizations.sentences(file) && !ofThePlan.sentences(file) && !ofPaying.sentences(file) && !ofBilling.sentences(file) && !ofChanging.sentences(file) && !ofExtras.sentences(file) && !file.endsWith('limit_mail.go') && !ofDeleting.sentences(file),
 };
 
 /** Of the organizations and their people: organizations.spec.ts comes to each. What is built for them is added here. */
@@ -273,6 +277,15 @@ export const ofChanging: OnlyThere = {
   sentences: (file) => /\/change\w*\.go$/.test(file),
 };
 
+/** Of an extra beside a plan, and of pages without email: extras.spec.ts comes to each. */
+export const ofExtras: OnlyThere = {
+  pages: ['/admin/plan/extras/{extra}'],
+  posts: ['/admin/plan/extras/{extra}', '/admin/plan/extras/{extra}/card', '/admin/plan/extras/{extra}/stop', '/admin/plan/extras/{extra}/keep'],
+  templates: ['plan_extra.html'],
+  partsOf: { 'plan.html': { says: ['Extras', 'Added to any plan. Add or stop one at any time.', 'Emails about new messages, and emails to your waitlists.', 'Add', 'Stop', 'Keep it', 'until'] }, 'plan_choose.html': { says: ['Stop', 'Keep it', 'until'] } },
+  sentences: (file) => /\/extra\w*\.go$/.test(file),
+};
+
 /** Of the yes of an address that is nobody's in the organization: the states of every-service-page.spec.ts come to each. */
 const ofNotices = { pages: ['/notify/{secret}', '/notify/done'], posts: ['/notify/{secret}', '/admin/forms/{id}/send-link'] };
 
@@ -287,10 +300,10 @@ export const ofDeleting = {
 
 /** What only the hosted service has. The lists of an install leave these out (pages.spec.ts and no-script.spec.ts). */
 export const onlyOnTheService: Omit<OnlyThere, 'sentences'> = {
-  pages: [...ofAccounts.pages, ...ofOrganizations.pages, ...ofThePlan.pages, ...ofPaying.pages, ...ofBilling.pages, ...ofChanging.pages, ...ofNotices.pages, ...ofDeleting.pages],
-  posts: [...ofAccounts.posts, ...ofOrganizations.posts, ...ofThePlan.posts, ...ofPaying.posts, ...ofBilling.posts, ...ofChanging.posts, ...ofNotices.posts, ...ofDeleting.posts],
-  templates: [...ofAccounts.templates, ...ofOrganizations.templates, ...ofThePlan.templates, ...ofPaying.templates, ...ofBilling.templates, ...ofChanging.templates, ...ofDeleting.templates],
-  partsOf: ofBoth(ofAccounts.partsOf, ofOrganizations.partsOf, ofThePlan.partsOf, ofPaying.partsOf, ofBilling.partsOf, ofChanging.partsOf, ofDeleting.partsOf),
+  pages: [...ofAccounts.pages, ...ofOrganizations.pages, ...ofThePlan.pages, ...ofPaying.pages, ...ofBilling.pages, ...ofChanging.pages, ...ofExtras.pages, ...ofNotices.pages, ...ofDeleting.pages],
+  posts: [...ofAccounts.posts, ...ofOrganizations.posts, ...ofThePlan.posts, ...ofPaying.posts, ...ofBilling.posts, ...ofChanging.posts, ...ofExtras.posts, ...ofNotices.posts, ...ofDeleting.posts],
+  templates: [...ofAccounts.templates, ...ofOrganizations.templates, ...ofThePlan.templates, ...ofPaying.templates, ...ofBilling.templates, ...ofChanging.templates, ...ofExtras.templates, ...ofDeleting.templates],
+  partsOf: ofBoth(ofAccounts.partsOf, ofOrganizations.partsOf, ofThePlan.partsOf, ofPaying.partsOf, ofBilling.partsOf, ofChanging.partsOf, ofExtras.partsOf, ofDeleting.partsOf),
 };
 
 /** Lists of several parts of the service as one: a template may be on more than one of them. */

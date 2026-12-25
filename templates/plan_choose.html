@@ -25,14 +25,7 @@
 <div class="card">
   <h2 class="card-title">Extras</h2>
   <p class="card-meta">Added to any plan.</p>
-  <ul class="has">
-    {{range .}}
-    <li>
-      <svg class="i i-accent" aria-hidden="true"><use href="#ph-envelope-simple"/></svg>
-      <span><strong dir="auto">{{.Name}}</strong><br>{{if .Emails}}Emails about new messages, and emails to your waitlists. {{end}}{{.Gives}} for {{.Price}} a month.</span>
-    </li>
-    {{end}}
-  </ul>
+  {{template "extra-rows" .}}
 </div>
 {{end}}
 {{end}}

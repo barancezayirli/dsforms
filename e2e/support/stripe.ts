@@ -108,6 +108,12 @@ export async function sums(page: Page): Promise<{ now: number; monthly: number }
   return { now: await read('sum'), monthly: await read('monthly') };
 }
 
+/** The first sum in dollars that is named in some words, in cents. */
+export const cents = (words: string) => Math.round(Number.parseFloat(words.match(/\$([\d,]+(?:\.\d\d)?)/)?.[1]?.replace(/,/g, '') ?? 'NaN') * 100);
+
+/** The sums that were paid, the oldest first. */
+export const paid = async (stripe: AtStripe): Promise<number[]> => (await stripe.does('GET', 'invoices', 'limit', '10', 'status', 'paid')).data.map((one: { total: number }) => one.total).reverse();
+
 const cards = { 'is charged': '4242', 'is refused': '0341', 'the bank asks': '3184', 'is none, but Link': 'link' };
 
 /** Pays on the payment page that is open. With a card that is charged, Stripe leads back to the service. An open invoice leads nowhere. */

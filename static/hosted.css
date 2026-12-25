@@ -68,6 +68,7 @@
 .has, .plan-has { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; padding: 0; list-style: none; font-size: 14px; }
 .has li { display: flex; align-items: center; gap: 8px; }
 .has li > span { min-width: 0; overflow-wrap: anywhere; }
+.extra-rows li > span { flex: 1; }
 .has li > .i { flex: none; }
 .plan-has { min-width: 0; }
 

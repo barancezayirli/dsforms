@@ -599,24 +599,32 @@ func TestNobodyButAnOwnerChangesWhatIsPaid(t *testing.T) { // PAY-R5, PAY-AC11, 
 	down, form := c.downOn(ada, c.opensPay(ada, "start"))
 	c.goesDown(ada, "start")
 	keep, kept := ada.fills(plainly(ada.at("/plan")), keepMine, nil)
+	c.nobodyElseSends(ada, map[string]url.Values{more.path: more.form, down: form, keep: kept, ada.root + "/admin" + c.payFor("big") + "/card": {}})
+	c.keeps(ada) // it is as it was, for whoever may
+	c.is("PAY-AC11 kept by the owner Stripe has", c.saidThere(), "Small")
+}
+
+// nobodyElseSends has everybody but an owner send what the pages of ada would, by its address:
+// nothing is changed, at Acme or at an organization of their own.
+func (c *counter) nobodyElseSends(ada *visitor, sent map[string]url.Values) {
+	c.t.Helper()
 	was, writes, paid := c.saidThere(), c.writes(), c.paidAll()
 	gone := c.as(c.mia, c.acme)
 	c.becomes(c.mia, c.box, roles.Owner)
 	all := map[string]*visitor{"an admin": c.as(c.mia, c.acme), "the owner of another one": c.as(c.ben, c.box), "somebody of none": c.as(c.jon, c.box), "nobody who is signed in": c.browser()}
 	c.settled()
 	c.becomes(c.mia, c.acme, roles.Admin)
-	sent := map[string]url.Values{more.path: more.form, down: form, keep: kept, ada.root + "/admin" + c.payFor("big") + "/card": {}}
 	tries := func(who string, v *visitor) {
-		t.Helper()
+		c.t.Helper()
 		for path, form := range sent {
 			a := v.post(path, form)
 			if a.status == http.StatusOK || strings.Contains(a.to, "://") {
-				t.Errorf("PAY-AC11 %s sends %s and is answered %d, to %q", who, path, a.status, a.to)
+				c.t.Errorf("PAY-AC11 %s sends %s and is answered %d, to %q", who, path, a.status, a.to)
 			}
 			// And at an organization of their own, where they have one.
 			if v.root != "" && v.root != ada.root {
 				if b := v.post(strings.Replace(path, ada.root, v.root, 1), form); b.status >= 500 || strings.Contains(b.to, "://") {
-					t.Errorf("PAY-AC11 %s sends it to their own and is answered %d, to %q", who, b.status, b.to)
+					c.t.Errorf("PAY-AC11 %s sends it to their own and is answered %d, to %q", who, b.status, b.to)
 				}
 			}
 		}
@@ -631,10 +639,8 @@ func TestNobodyButAnOwnerChangesWhatIsPaid(t *testing.T) { // PAY-R5, PAY-AC11, 
 	c.is("PAY-R8 Stripe has", c.saidThere(), was)
 	c.is("PAY-R8 paid is", c.paidAll(), paid)
 	if n := c.writes() - writes; n != 0 {
-		t.Errorf("PAY-AC11 something was asked to change at Stripe %d times", n)
+		c.t.Errorf("PAY-AC11 something was asked to change at Stripe %d times", n)
 	}
-	c.keeps(ada) // it is as it was, for whoever may
-	c.is("PAY-AC11 kept by the owner Stripe has", c.saidThere(), "Small")
 }
 
 // TestWithNothingToChangeNothingIsChanged: a form of paying that is sent where nobody pays, and

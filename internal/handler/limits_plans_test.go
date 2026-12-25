@@ -107,6 +107,49 @@ func TestEachLimitLeadsAnOwnerToThePlans(t *testing.T) { // PAY-AC40, PAY-R23, l
 	}
 }
 
+// TestMoreEmailsAreAdded to the plan that somebody has: the boxes about emails lead there, whether
+// or not a plan has more too, and no other box does (T25 of phase 3).
+func TestMoreEmailsAreAdded(t *testing.T) { // PAY-AC21, PAY-AC40, PAY-R19, form.notify.extra
+	t.Parallel()
+	const itsExtra = "/o/one/admin/plan/extras/mail"
+	ofEmails := 0
+	for name := range boxesOfLimits(t, owner("Boxworks")) {
+		of, _, _ := strings.Cut(name, ",")
+		for _, plansToo := range []bool{true, false} {
+			drawn := func(a Asking, add string) (page, words string) {
+				a.Plans = Plans{At: itsPlans, Emails: plansToo, AddEmail: add}
+				return drawnBox(t, boxesOfLimits(t, a)[name])
+			}
+			a, b := owner("Boxworks"), notOwner("ada@example.com")
+			page, words := drawn(a, itsExtra)
+			others, theyRead := drawn(b, itsExtra)
+			if of != "emails" {
+				if was, _ := drawn(a, ""); page != was {
+					t.Errorf("PAY-AC21 %s: with emails to add an owner reads %q", name, words)
+				}
+				if was, _ := drawn(b, ""); others != was {
+					t.Errorf("PAY-AC21 %s: with emails to add a colleague reads %q", name, theyRead)
+				}
+				continue
+			}
+			ofEmails++
+			links := itsLink.FindAllStringSubmatch(page, -1)
+			if len(links) != 1 || links[0][1] != "btn btn-primary" || html.UnescapeString(links[0][2]) != itsExtra || strings.TrimSpace(links[0][3]) != "Add email" {
+				t.Errorf("PAY-AC21 %s: the box has the links %q, want the one button that adds email", name, links)
+			}
+			if strings.Contains(words, "See plans") || strings.Contains(words, "Ask us") || strings.Contains(words, "bigger plan") {
+				t.Errorf("PAY-AC21 %s: an owner reads %q", name, words)
+			}
+			if strings.Contains(others, "<a ") || strings.Contains(others, itsExtra) || !strings.HasSuffix(theyRead, " ada@example.com, the owner, can change the plan.") {
+				t.Errorf("PAY-AC21 %s: a colleague reads %q, want who can change the plan and no way there: %s", name, theyRead, others)
+			}
+		}
+	}
+	if ofEmails != 4 {
+		t.Errorf("%d boxes about emails were looked at, want 4", ofEmails)
+	}
+}
+
 // TestWhoeverCanNotChangeThePlanReadsWhoCan: each box names the owners, and leads nowhere.
 func TestWhoeverCanNotChangeThePlanReadsWhoCan(t *testing.T) { // PAY-AC40, PAY-R23, limit.reached.member, plan.usage.admin
 	t.Parallel()
