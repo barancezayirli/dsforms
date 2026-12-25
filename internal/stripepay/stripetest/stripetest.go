@@ -285,6 +285,23 @@ func (s *Stripe) Forgets(ids ...string) {
 	}
 }
 
+// Deletes is somebody who works in Stripe and deletes a customer: what they paid for ends, and
+// their lists are empty from then on.
+func (s *Stripe) Deletes(customer string) {
+	s.t.Helper()
+	all, _ := s.Does("GET", "subscriptions", "customer", customer, "limit", "100")["data"].([]any)
+	for _, one := range all {
+		s.Does("DELETE", "subscriptions/"+text(one.(obj)["id"]))
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, no := s.one("customer", customer, "customer")
+	if no != nil {
+		s.t.Fatalf("stripetest: there is no %q to delete", customer)
+	}
+	c["deleted"] = true
+}
+
 // Meets has one request go wrong: the next that matches, such as "POST /v1/refunds" or
 // "GET /v1/invoices/*". A test fails where none came.
 func (s *Stripe) Meets(match string, how Trouble) {

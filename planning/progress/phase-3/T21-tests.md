@@ -25,7 +25,7 @@ The commit with `Tests: T21`. Red: `tdd.sh red -- go test <package> -run '^Name$
 - The rule of one free organization stays in the database (older tests write past the program): let the trigger pass a fall-back only.
 - Turns are channels, not a `sync.Mutex`: tests hold the clock there. Take the moment before the first question.
 - News that names only a payment: `Payer`. Several news of one organization are one look, with one question of how it stands.
-- A stop between ending a second subscription and paying it back needs a note that was written before the first of the two. One that ended before the other began is no second one.
+- A stop between ending a second subscription and paying it back needs a note that was written before the first of the two. One that ended before the other began is no second one. Which of two stands: see the review below.
 - "No such thing" is judged after the whole round, or the one that is looked at first falls. A table of your own goes into the lists of `open_test.go` and `backup_service_test.go`, a method of `service.Main` into `failing_test.go`.
 - Only what this program can't know is an error of `Look`; the log says it once (`say`), with our id of the organization at most.
 - `Forgets` of the test Stripe is new. `shop.at` moves both clocks.
@@ -36,8 +36,28 @@ The commit with `Tests: T21`. Red: `tdd.sh red -- go test <package> -run '^Name$
 - A plan that was given by hand and never paid stays, also when an extra beside it ends.
 - An answer of the same moment counts; one from a clock that was ahead gives way.
 - Late counts like paid here. What comes of it is T27's.
-- "No such thing" for several stays so, night after night, also where Stripe knows others of ours: somebody has to look. Where one alone pays, an account with nothing of ours in it counts for nothing either.
-- An organization that is gone: its subscription is ended, and not paid back. More than one of them in a round: none is ended, and whoever runs the service is told once. That is an empty or old data folder rather than customers who left.
+- "No such thing" for several stays so, night after night, also where Stripe knows others of ours: somebody has to look. Where one alone pays, an account with nothing of ours in it counts for nothing either, and whoever runs the service is told (review).
+- An organization that isn't there: changed by the review, see below.
 - An email that whoever runs the service didn't get, since the mail server refused, goes out later.
 - `org plan` by command still writes a plan. The next look has the last word for whoever pays.
 - T20's test of a customer's news said that it waits; now it is looked at, so that part is gone. Its card may be written down, and nothing else.
+
+## After the review: C1, I1, I3, I5
+
+| Finding | Tests |
+|---|---|
+| C1: deleted by an owner, never here, another business's, one that has ended | `look_odd_test.go` (`TestWhatADeletedOrganization…`, `TestADatabaseThatNeverHadThem…`, `TestAnotherBusiness…`, `TestOneThatHasEndedForSomebody…`), `internal/service/deleted_test.go`, the lists of tables |
+| I1: looks alone never believe it, also where one pays | `TestOneAnswerThatItIsGoneIsNotBelieved`, `TestTheKeyOfAnotherAccount…` |
+| I3: paid and going on before late or ending, one that isn't ours, written down before the other is ended | `TestTheOneThatIsPaidAndGoesOnStands`, `TestOneThatIsNotOursStandsForNothing`, `TestNothingIsEndedBeforeTheOtherIsWrittenDown` |
+| I5: the real answers for a customer that never was or was deleted | `stripetest_test.go`, `internal/stripepay/calls_test.go`, `TestACustomerOfAnotherAccountIsNoTrouble` |
+
+- Changed tests: one that is gone was ended when it was the only one; now it is ended where it was noted as deleted, however many there are. A look an hour later believed "no such thing"; now only the round does. With one payer and a wrong key no email was fine; now there has to be one.
+- Stubs in `internal/service/deleted.go`, for the table `deleted_organizations` (id, when), which is in a copy. **T29 calls `noteDeleted(tx, id, m.now())` in the write of `DeleteOrganization`**, where it sets `leaving_at`: from then on nobody finds the organization, and a stop before the rest goes loses nothing. `NoteDeleted` is the same in a write of its own, and `WasDeleted` asks.
+- A list of a customer that never was is `ErrMissing` only where the field is `customer`; any other missing field stays `ErrAway`.
+- The email about an unknown one names our id of the organization and says "data folder".
+
+My choices:
+
+- What is paid back of the one that is ended: the month that both were there in, and later. A month that was over before the other began stays paid, as it was used. With the earlier rule nobody noticed, since the later one was always ended.
+- One that is for a product that was never sold here isn't ended either beside one of ours, also where it names one of our organizations.
+- An open invoice of the one that is ended is closed with T27 (E11), not here.

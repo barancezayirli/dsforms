@@ -144,6 +144,7 @@ func reading() map[string]dbfail.Method[*filled] {
 		"OrganizationAt":      func(f *filled) error { return second(f.OrganizationAt("f1")) },
 		"Plans":               func(f *filled) error { return second(f.Plans()) },
 		"FirstPlan":           func(f *filled) error { return second(f.FirstPlan()) },
+		"WasDeleted":          func(f *filled) error { return second(f.WasDeleted("org-gone")) },
 		"Standing":            func(f *filled) error { return second(f.Standing(f.id)) },
 		"OnSale":              func(f *filled) error { return third(f.OnSale()) },
 		"NewsToLookAt":        func(f *filled) error { return second(f.NewsToLookAt(pay.TheProducts)) },
@@ -237,6 +238,7 @@ func writing() map[string]dbfail.Method[*filled] {
 			return f.Settle(f.id, s)
 		},
 		"TakeCatalogue": func(f *filled) error { return f.TakeCatalogue(catalogue()) },
+		"NoteDeleted":   func(f *filled) error { return f.NoteDeleted("org-gone") },
 		"NoteNews": func(f *filled) error {
 			return f.NoteNews(pay.News{ID: "evt_2", Kind: "price.updated", About: pay.TheProducts, At: noon})
 		},
