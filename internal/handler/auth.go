@@ -151,7 +151,8 @@ func (h *AuthHandler) loginData(r *http.Request) LoginData {
 //  4. Call store.CheckPassword, then store.CreateSession
 //  5. ErrWrongPassword from either: the try stays counted, redirect to
 //     Root+"/admin/login?error=1", keeping next. The hosted service says in
-//     Service.Refused what else lets nobody in, and where such a try is led
+//     Service.Refused what else lets nobody in, and where such a try is led; where it
+//     is led nowhere, the page answers itself, with the email kept
 //  6. Any other error from either: the try is taken back, and the page says that
 //     something went wrong, status 500
 //  7. On success: guard.RecordSuccess(ip), or the try is taken back and Service is told;
@@ -168,6 +169,9 @@ func (h *AuthHandler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		data := h.loginData(r)
 		data.Locked = true
+		if h.Hosted {
+			data.Username = username
+		}
 		h.show(w, "login.html", http.StatusTooManyRequests, data)
 		return
 	}
@@ -185,6 +189,14 @@ func (h *AuthHandler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 		// On the hosted service, nothing typed is nothing tried.
 		if h.Service != nil && password == "" {
 			back()
+		}
+		// The hosted service answers the post itself, so that what was typed stays in its
+		// field and goes into no address.
+		if to == "" && h.Service != nil {
+			data := h.loginData(r)
+			data.LoginError, data.Username = true, username
+			h.show(w, "login.html", http.StatusOK, data)
+			return
 		}
 		if to == "" {
 			// A failed attempt keeps next, so a mistyped password does not lose the

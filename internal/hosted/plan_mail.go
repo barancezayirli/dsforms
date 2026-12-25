@@ -33,7 +33,7 @@ func (b *Background) mayMail(organization string, has func(plan.InForce) bool) e
 
 // Mail sends the emails of an organization by m, for its pages and for what goes on when
 // nobody asks. It gives nil for nil.
-func (b *Background) Mail(organization string, m Emails) Emails {
+func (b *Background) Mail(organization string, m Emails) Outbox {
 	if m == nil {
 		return nil
 	}
@@ -55,10 +55,19 @@ func (p planned) SendNotification(form store.Form, sub store.Submission) error {
 	if err := p.b.mayMail(p.organization, noticeEmails); err != nil {
 		return err
 	}
-	if err := p.b.mayGet(p.organization, form.EmailTo, sub.CreatedAt); err != nil {
+	outside, err := p.b.mayGet(p.organization, form.EmailTo, sub.CreatedAt)
+	switch {
+	case err != nil:
 		return err
+	case !outside:
+		return p.emails.SendNotification(form, sub)
 	}
-	return p.emails.SendNotification(form, sub)
+	organization, err := p.b.o.Main.Organization(p.organization)
+	p.b.say("the name for an email of a message", p.organization, err)
+	if err != nil {
+		return handler.ErrHeldBack
+	}
+	return p.emails.SendNotificationOutside(form, sub, quoted(organization.Name))
 }
 
 // SendLetter sends the confirmation of a sign-up. One address gets so many in a day, and

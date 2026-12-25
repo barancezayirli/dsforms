@@ -20,24 +20,25 @@ import (
 
 const newMessagesTab = "New messages"
 
-// mayGet says whether an address gets a message that came at that moment: nil, or
+// mayGet says whether an address gets a message that came at that moment, and whether it is
+// nobody's in the organization: nil, or
 // handler.ErrLeftOut for one that says no yes or said it later, and handler.ErrHeldBack
 // where it can't be read, which the log says once. What names no one address is left to the
 // sender, which refuses it.
-func (b *Background) mayGet(organization, address string, came time.Time) error {
+func (b *Background) mayGet(organization, address string, came time.Time) (outside bool, err error) {
 	key, ok := service.Written(address)
 	if !ok {
-		return nil
+		return false, nil
 	}
 	stands, err := b.o.Main.NoticeAddress(organization, key)
 	b.say("may an address get the messages", organization, err)
 	switch {
 	case err != nil:
-		return handler.ErrHeldBack
+		return false, handler.ErrHeldBack
 	case !stands.Gets(came):
-		return handler.ErrLeftOut
+		return false, handler.ErrLeftOut
 	}
-	return nil
+	return !stands.Own, nil
 }
 
 // askable is an address that a link can be sent to: the one address of what was typed, and

@@ -183,8 +183,12 @@ func (c command) listOrganizations(m *service.Main) int {
 	}
 	extra := map[string]string{}
 	for _, e := range exceptions {
-		extra[e.Organization] = fmt.Sprintf("  %s until %s, because %q",
-			strings.Join(said(e.Change), " "), e.LastDay.UTC().Format(time.DateOnly), e.Why)
+		until := "until"
+		if !e.Holds(now()) {
+			until = "ended"
+		}
+		extra[e.Organization] = fmt.Sprintf("  %s %s %s, because %q",
+			strings.Join(said(e.Change), " "), until, e.LastDay.UTC().Format(time.DateOnly), e.Why)
 	}
 	fmt.Fprintf(c.out, "%-36s %-12s %s\n", "ID", "PLAN", "NAME, AND ITS EXCEPTION")
 	for _, o := range organizations {

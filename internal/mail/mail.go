@@ -36,7 +36,17 @@ type Limits struct {
 // SendNotification sends the email about a new message to the form's address,
 // dated when the message came in.
 func (m *Mailer) SendNotification(form store.Form, sub store.Submission) error {
-	subject, l := m.newMessage(form, sub)
+	return m.sendNewMessage(form, sub, "")
+}
+
+// SendNotificationOutside is SendNotification to an address that said yes to the messages of
+// an organization and is nobody in it.
+func (m *Mailer) SendNotificationOutside(form store.Form, sub store.Submission, organization string) error {
+	return m.sendNewMessage(form, sub, organization)
+}
+
+func (m *Mailer) sendNewMessage(form store.Form, sub store.Submission, saidYesTo string) error {
+	subject, l := m.newMessage(form, sub, saidYesTo)
 	if err := m.send(form.EmailTo, subject, l, sub.CreatedAt); err != nil {
 		return fmt.Errorf("send notification: %w", err)
 	}

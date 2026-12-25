@@ -12,8 +12,8 @@
        that is still live. -->
   {{if .LogoutIncomplete}}{{template "notice" (dict "Kind" "warning" "Text" "The session could not be ended on the server. Sign in and change your password to end it.")}}{{end}}
   <div>
-    {{if .Hosted}}{{template "field" (dict "Name" "username" "Label" "Email" "Type" "email" "Value" .Username "Required" true "Autofocus" true "Autocomplete" "username")}}{{else}}{{template "field" (dict "Name" "username" "Label" "Username" "Value" .Username "Required" true "Autofocus" true "Autocomplete" "username")}}{{end}}
-    {{template "field" (dict "Name" "password" "Label" "Password" "Type" "password" "Required" true "Autocomplete" "current-password")}}{{if .Hosted}}
+    {{if .Hosted}}{{template "field" (dict "Name" "username" "Label" "Email" "Type" "email" "Value" .Username "Required" true "Autofocus" (not (and .LoginError .Username)) "Autocomplete" "username")}}{{else}}{{template "field" (dict "Name" "username" "Label" "Username" "Value" .Username "Required" true "Autofocus" true "Autocomplete" "username")}}{{end}}
+    {{template "field" (dict "Name" "password" "Label" "Password" "Type" "password" "Required" true "Autofocus" (and .Hosted .LoginError .Username) "Autocomplete" "current-password")}}{{if .Hosted}}
     <p class="bare-note"><a class="link btn btn-quiet" href="/forgot">Forgot your password?</a></p>{{end}}
   </div>
   <button class="btn btn-primary btn-block" type="submit">Sign in</button>

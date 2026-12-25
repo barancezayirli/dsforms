@@ -368,6 +368,9 @@ func (o *outside) all() string {
 func (o *outside) SendNotification(f store.Form, m store.Submission) error {
 	return o.take("email " + f.EmailTo + " " + m.ID)
 }
+func (o *outside) SendNotificationOutside(f store.Form, m store.Submission, _ string) error {
+	return o.SendNotification(f, m)
+}
 func (o *outside) SendLetter(to, _ string, _ letter.Letter) error { return o.take("letter " + to) }
 
 type chat struct{ *outside }

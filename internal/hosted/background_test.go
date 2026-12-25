@@ -113,6 +113,10 @@ func (e emails) SendNotification(form store.Form, sub store.Submission) error {
 	return e.take("email", form.EmailTo+" "+sub.ID)
 }
 
+func (e emails) SendNotificationOutside(form store.Form, sub store.Submission, _ string) error {
+	return e.SendNotification(form, sub)
+}
+
 func (e emails) SendLetter(to, subject string, l letter.Letter) error {
 	e.mu.Lock()
 	e.text[to] = l
