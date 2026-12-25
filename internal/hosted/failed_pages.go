@@ -79,7 +79,7 @@ func (o *Organization) toFix(w http.ResponseWriter, r *http.Request) {
 
 // paidAgain leads to the page of the payments, which says that it is received.
 func (o *Organization) paidAgain(w http.ResponseWriter, r *http.Request) {
-	o.back(w, r, o.Root+billingPage, "success", received)
+	o.back(w, r, o.billingPage(), "success", received)
 }
 
 // Fix is the page on which a payment is put right.

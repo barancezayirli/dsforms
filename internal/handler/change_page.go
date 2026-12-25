@@ -125,3 +125,6 @@ type FixStep struct{ Day, Says string }
 func OwedNotice(says, link, to string) map[string]any {
 	return map[string]any{"Kind": "info", "Icon": "receipt", "Text": says, "Link": to, "LinkText": link}
 }
+
+// SeePlans is what the button that leads to the plans says.
+func (BillData) SeePlans() string { return SeePlans }

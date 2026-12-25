@@ -142,6 +142,7 @@ func TestThePageSaysUntilWhenItCanBeConfirmed(t *testing.T) { // PAY-AC13, PAY-R
 
 // TestNothingElseIsChosenInTheFirstHours of a month for which something was noted: Stripe still has
 // the month before, so a sum would be of what isn't there any more. The page says when it can be.
+// Whoever has nothing any more can buy: TestWhoeverGaveThePlanUpBuysFromMidnightOn.
 func TestNothingElseIsChosenInTheFirstHours(t *testing.T) { // PAY-AC14, PAY-R9, design E22
 	t.Parallel()
 	for what, one := range map[string]struct {
@@ -149,7 +150,6 @@ func TestNothingElseIsChosenInTheFirstHours(t *testing.T) { // PAY-AC14, PAY-R9,
 		now         string // what it is on from midnight on
 	}{
 		"a smaller plan":          {[]string{"big"}, []string{"small"}, "small"},
-		"the end":                 {[]string{"big"}, []string{}, "start"},
 		"the plan, and an extra":  {[]string{"big", "mail"}, []string{"mail"}, "start"},
 		"an extra that was to go": {[]string{"big", "mail"}, []string{"big"}, "big"},
 	} {

@@ -30,10 +30,10 @@ func inJourneys(t *testing.T, day time.Time, do func(c *counter), more ...func(*
 	})
 }
 
-// theFirstOfApril is when the plan ends here, and tenOClock when Stripe ends it.
+// aprilComes is when the plan ends here, and tenOClock when Stripe ends it.
 var (
-	theFirstOfApril = time.Date(2027, time.April, 1, 0, 0, 0, 0, time.UTC)
-	tenOClock       = theFirstOfApril.Add(10 * time.Hour)
+	aprilComes = time.Date(2027, time.April, 1, 0, 0, 0, 0, time.UTC)
+	tenOClock  = aprilComes.Add(10 * time.Hour)
 )
 
 // hasEnded is Acme with Small, paid in March and ended with the month: its subscription.
@@ -67,12 +67,12 @@ func TestWhoeverIsOnNoPaidPlanAnyMoreCanBuy(t *testing.T) { // PAY-AC7, PAY-R14,
 		short string
 		lost  bool // the news of the end
 	}{
-		"as the 1st begins, the plan they had": {theFirstOfApril, "small", false},
-		"as the 1st begins, another one":       {theFirstOfApril, "big", false},
-		"as it begins, and no news of the end": {theFirstOfApril.Add(time.Second), "big", true},
-		"after the night":                      {theFirstOfApril.Add(9 * time.Hour), "big", false},
-		"after the night, the plan they had":   {theFirstOfApril.Add(9 * time.Hour), "small", true},
-		"after an end that nobody told of":     {theFirstOfApril.Add(16 * time.Hour), "big", true},
+		"as the 1st begins, the plan they had": {aprilComes, "small", false},
+		"as the 1st begins, another one":       {aprilComes, "big", false},
+		"as it begins, and no news of the end": {aprilComes.Add(time.Second), "big", true},
+		"after the night":                      {aprilComes.Add(9 * time.Hour), "big", false},
+		"after the night, the plan they had":   {aprilComes.Add(9 * time.Hour), "small", true},
+		"after an end that nobody told of":     {aprilComes.Add(16 * time.Hour), "big", true},
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
@@ -80,7 +80,7 @@ func TestWhoeverIsOnNoPaidPlanAnyMoreCanBuy(t *testing.T) { // PAY-AC7, PAY-R14,
 			inJourneys(t, aMarchDay, func(c *counter) {
 				t := c.t
 				old := c.hasEnded()
-				if tc.at.After(theFirstOfApril.Add(4 * time.Hour)) {
+				if tc.at.After(aprilComes.Add(4 * time.Hour)) {
 					c.nightOf(1)
 				}
 				c.itIs(tc.at)
@@ -115,7 +115,7 @@ func TestWhoeverIsOnNoPaidPlanAnyMoreCanBuy(t *testing.T) { // PAY-AC7, PAY-R14,
 					c.is("PAY-R14 "+when+" it has", c.has(c.acme), want)
 				}
 				hears("paid")
-				if tc.at.Before(theFirstOfApril.Add(3 * time.Hour)) {
+				if tc.at.Before(aprilComes.Add(3 * time.Hour)) {
 					c.nightOf(1)
 					c.is("PAY-R14 after a night between the two it has", c.has(c.acme), want)
 				}
@@ -182,11 +182,11 @@ func TestWhoeverStillPaysBuysNoSecondOne(t *testing.T) { // PAY-AC15, PAY-R14; T
 		at   time.Time
 	}{
 		"ended, long before":           {true, aMarchDay.Add(time.Hour)},
-		"ended, a second before":       {true, theFirstOfApril.Add(-time.Second)},
-		"it runs on, a second before":  {false, theFirstOfApril.Add(-time.Second)},
-		"it runs on, as the 1st comes": {false, theFirstOfApril},
-		"it runs on, before ten":       {false, theFirstOfApril.Add(9 * time.Hour)},
-		"it runs on, after ten":        {false, theFirstOfApril.Add(11 * time.Hour)},
+		"ended, a second before":       {true, aprilComes.Add(-time.Second)},
+		"it runs on, a second before":  {false, aprilComes.Add(-time.Second)},
+		"it runs on, as the 1st comes": {false, aprilComes},
+		"it runs on, before ten":       {false, aprilComes.Add(9 * time.Hour)},
+		"it runs on, after ten":        {false, aprilComes.Add(11 * time.Hour)},
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
