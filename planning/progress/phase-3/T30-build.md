@@ -39,3 +39,19 @@ For the test author:
 | `TestAFewOrganizationsAreAskedAtOnce` | fails on this computer under load, also on an unchanged copy of the branch before the screens |
 
 Lists changed here: `shared` in `look_test.go`, and `e2e/support/hosted.ts`, `service-pages.ts`, `every-service-page.spec.ts`.
+
+## Findings
+
+What the findings of the review changed (1ad1eb52, d9b1704a).
+
+- A restore: `service.PutBack.Known` is what the organization knows, `store.Replacement.Known` takes off the rest, in the
+  one write with the copy, and `Replacement.Off` is the number the command says. A restore that was cut off after its
+  copy was in place has taken them off already, and the run that ends it says no number.
+- An address on a form that can't be read as one stays as it is: nothing is sent to it.
+- `Background.Left` takes turns through `leaving`, and `behindAtOnce` is `Turns + 6`.
+- The question: `Accounts.sayWhatStops` asks each organization through `Options.Open`, five seconds for all of them
+  together, with `formsTelling` and `willStop`, which leaving an organization uses too.
+- `docs/hosted.md` says what a copy of the whole service and a copy of one organization bring back.
+- The bare page: `DeleteQuestion.Bare` has "delete-account" without the box, on the sheet of the bare page, with no
+  script. The password has the focus by `autofocus`. No test says so: it was looked at in light and dark, 320 and 1280
+  wide.
