@@ -183,6 +183,20 @@ setting and the value. It changes nothing and needs no database.
   wrong one is how to give it up.
 - Plans made with `plan set` before stay with whoever has them, and are not sold.
 
+### Choosing and paying
+
+An owner chooses a plan on the organization's plan page, with any extra, and pays on a
+payment page of Stripe. No card is typed into Formward.
+
+- The page before it names what is paid today, for the days left until the 1st, and
+  every month. A month is paid on the 1st at 10:00 UTC.
+- For one organization there is one payment page that can be paid. A new choice ends the
+  page that was open.
+- Back from the payment page the plan holds as soon as Stripe says so. Until then the
+  page says that the payment is being confirmed.
+- Where Stripe doesn't answer within ten seconds, no payment page opens, and the owner
+  can try again. All else goes on.
+
 ### What a customer pays
 
 - News is only a reason to ask Stripe how a subscription stands. The answer is what

@@ -96,11 +96,16 @@ func (b *Background) endedByStop(ctx context.Context) (context.Context, context.
 
 // turnAt waits for the turn of an organization. ok is false where ctx ended first.
 func (b *Background) turnAt(ctx context.Context, organization string) (release func(), ok bool) {
+	return b.turnIn(ctx, b.till.looks, organization)
+}
+
+// turnIn waits for the turn of an organization among those in turns.
+func (b *Background) turnIn(ctx context.Context, turns map[string]*orgTurn, organization string) (release func(), ok bool) {
 	b.mu.Lock()
-	of := b.till.looks[organization]
+	of := turns[organization]
 	if of == nil {
 		of = &orgTurn{turn: make(chan struct{}, 1)}
-		b.till.looks[organization] = of
+		turns[organization] = of
 	}
 	of.users++
 	b.mu.Unlock()
@@ -108,7 +113,7 @@ func (b *Background) turnAt(ctx context.Context, organization string) (release f
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		if of.users--; of.users == 0 {
-			delete(b.till.looks, organization)
+			delete(turns, organization)
 		}
 	}
 	select {

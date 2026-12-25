@@ -83,7 +83,12 @@ func (a Asking) Mail() string {
 
 // Whom is the sentence that tells anybody else which owner to ask: nil for whoever may
 // change the plan, and where no owner is known.
-func (a Asking) Whom() []Piece {
+func (a Asking) Whom() []Piece { return a.owners("Ask ", " for more.") }
+
+// WhoChanges is Whom where owners change the plan themselves.
+func (a Asking) WhoChanges() []Piece { return a.owners("", " can change the plan.") }
+
+func (a Asking) owners(before, after string) []Piece {
 	if a.Changes || len(a.Owners) == 0 {
 		return nil
 	}
@@ -95,7 +100,10 @@ func (a Asking) Whom() []Piece {
 	if len(a.Owners) > 1 {
 		who = ", an owner,"
 	}
-	return append(append([]Piece{{Text: "Ask "}}, words...), Piece{Text: who + " for more."})
+	if before != "" {
+		words = append([]Piece{{Text: before}}, words...)
+	}
+	return append(words, Piece{Text: who + after})
 }
 
 // box is the one shape: a title, what still works, and whom to ask. Whoever may change the

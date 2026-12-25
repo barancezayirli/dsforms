@@ -128,6 +128,8 @@ type Background struct {
 	notes map[string]*mailNote
 	// till is what is known of Stripe (till.go).
 	till atTill
+	// paying is what is known of those who choose a plan (pay.go).
+	paying paying
 }
 
 // mailNote is what a Background knows of the note that the main database has of an
@@ -178,6 +180,7 @@ func NewBackground(o BackgroundOptions) *Background {
 		counting:      broadcaster.NewTurns(o.Orgs.Limit() / 2)}
 	b.till.turn, b.till.news, b.till.warning = make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
 	b.till.looks, b.till.lostSince = map[string]*orgTurn{}, map[string]time.Time{}
+	b.paying = paying{turns: map[string]*orgTurn{}, named: map[string]map[string]time.Time{}, awaited: map[string]bool{}}
 	// Without a mail server a night does none of the work of it.
 	if o.Accounts != nil {
 		o.Nightly = append(slices.Clip(o.Nightly), Nightly{Name: "limits", Do: func(_ context.Context, one *orgs.Org) error {

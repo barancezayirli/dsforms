@@ -33,6 +33,8 @@ type Organization struct {
 	Main     *service.Main
 	Store    *store.Store // the organization's own database
 	Exports  *Exports
+	// Behind asks Stripe, where that is set up.
+	Behind *Background
 }
 
 // The words of a role. can is what it may do where the roles stand side by side, and

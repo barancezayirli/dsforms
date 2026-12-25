@@ -325,10 +325,11 @@ func newDoor(d hostedDeps) *door {
 	}
 	// The sign-in pages, and whatever somebody who is not signed in is answered: at the
 	// addresses of old links, and below an organization, where members are handed on.
-	r.Group(func(r chi.Router) { appRoutes(r, h.gate(h.leadOn), pageHandlers{}, true) })
+	paying := pageHandlers{organization: organizationPages{paying: d.till != nil}}
+	r.Group(func(r chi.Router) { appRoutes(r, h.gate(h.leadOn), paying, true) })
 	r.Route("/o/{org}", func(r chi.Router) {
 		r.Use(h.members)
-		appRoutes(r, h.gate(h.notThere), pageHandlers{}, true)
+		appRoutes(r, h.gate(h.notThere), paying, true)
 	})
 	return &door{Handler: r, orgs: h.orgs, behind: h.behind}
 }
@@ -369,8 +370,9 @@ func (h *hosting) ready(o *orgs.Org) error {
 			return accountPages{page: h.accounts.AccountPage(page), password: page.UpdatePassword, email: h.accounts.ChangeEmail(page)}
 		},
 		organization: func(base handler.Base) organizationPages {
-			page := &ofservice.Organization{Base: base, ID: o.ID, Accounts: h.accounts, Main: h.main, Store: o.Store, Exports: h.exports}
-			return organizationPages{settings: page.Settings, rename: page.Rename, leave: page.Leave, newPage: page.NewPage, create: page.Create,
+			page := &ofservice.Organization{Base: base, ID: o.ID, Accounts: h.accounts, Main: h.main, Store: o.Store, Exports: h.exports, Behind: h.behind}
+			return organizationPages{paying: h.till != nil, choose: page.ChoosePlan, payPage: page.PayPage, pay: page.Pay, noPage: page.NotFound,
+				settings: page.Settings, rename: page.Rename, leave: page.Leave, newPage: page.NewPage, create: page.Create,
 				members: page.Members, invitePage: page.InvitePage, invite: page.SendInvite, role: page.SetRole, remove: page.Remove,
 				again: page.InviteAgain, takeBack: page.InviteBack, plan: page.Plan,
 				data: page.Data, prepare: page.Prepare, file: page.File}

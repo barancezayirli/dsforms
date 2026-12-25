@@ -287,12 +287,15 @@ func (h *QuarantineHandler) restoreAll(w http.ResponseWriter, ids []string) {
 // Day is a day as a sentence has it, "January 2", in UTC.
 func Day(t time.Time) string { return t.UTC().Format(day) }
 
+// FullDay is Day with its year.
+func FullDay(t time.Time) string { return t.UTC().Format(day + ", 2006") }
+
 // DaySince is Day with its year, where that is not the year it is now.
 func DaySince(t, now time.Time) string {
 	if t.UTC().Year() == now.UTC().Year() {
 		return Day(t)
 	}
-	return t.UTC().Format(day + ", 2006")
+	return FullDay(t)
 }
 
 const day = "January 2"
