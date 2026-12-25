@@ -527,6 +527,24 @@ export const ofTheService: ServiceState[] = [
     await page.getByRole('dialog').locator('form').evaluate((f: HTMLFormElement) => f.submit()); // as without a script
     await says(page, 'This is not the name of the organization.');
   } },
+  { name: 'delete the organization, while a plan is paid', template: 'organization.html', who: owner, sells: sold, drawn: 'org.delete.paid', act: async (here) => {
+    await toThePayment(here);
+    await pays(here.page);
+    await here.page.goto(removalOfAll(here.hosted));
+    await says(here.page, 'Cancel it, then you can delete the organization at any time.');
+    await expect(main(here.page).getByRole('link', { name: 'Open payment', exact: true })).toHaveAttribute('href', at('/admin/plan')(here.hosted));
+  } },
+  { name: 'delete the organization, after its plan was cancelled', template: 'organization.html', who: owner, sells: sold, drawn: { not: '"org.delete.confirm" with a sentence about the month that is paid' }, act: async (here) => {
+    await toThePayment(here);
+    await pays(here.page);
+    const [one] = (await here.stripe.does('GET', 'subscriptions', 'limit', '10')).data;
+    await here.stripe.does('POST', `subscriptions/${one.id}`, 'cancel_at_period_end', 'true');
+    await here.stripe.tells(here.hosted);
+    await expect(async () => {
+      await here.page.goto(removalOfAll(here.hosted));
+      await says(here.page, 'The rest of the month you paid for is not paid back.');
+    }).toPass({ timeout: 90_000 });
+  } },
   { name: 'the organization is deleted', template: 'account_state.html', who: admin, path: (h) => h.at(second, '/admin/organization/delete'), drawn: 'org.delete.done', act: async ({ page }) => {
     await goes(page, second);
     await says(page, `Go to ${first}`);

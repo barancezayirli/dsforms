@@ -43,3 +43,10 @@ A table that is added later is asked for by itself: `inEveryTable` fails until i
 - `TestTheOnlyOwnerIsLedToDeletingIt` is green then: delete it, come back, delete the account.
 - `internal/dbfail/holding.go` and its test are the same files on both branches.
 - New columns that name a person go into the two lists of `internal/service/deleting_test.go`.
+
+## After the join (phase-3/T29-join)
+
+- The payment page that is open while an organization is deleted: `internal/hosted/removing_checkout_test.go`. It is closed at Stripe before the last row goes. What was paid on it from the first step until then goes the way of `EndForNobody`: it is ended, whoever runs the service is told once, by its id at Stripe, and nothing is paid back by itself. A payment is tried before and after each question that the deletion asks of Stripe. A page that Stripe never answered for is closed too.
+- What a night ends for a deleted organization is told once for each: `TestTheNextNightMakesGoodWhatOneCouldNotAsk` holds it to that, also with a question refused.
+- `TestKilledAtEachStepOfADeletionThatFindsAPayment` failed now and then: it counted steps between the email and its note, and the night's steps for the other organization come between them. It now asks what the killed program left (`toldAfterAKill`): a second email is right only where the first had gone out and its note was still open. With a mail server that takes 20 ms, each second email was of that kind.
+- `org.delete.paid` and the question after a cancelled plan are states of `e2e/support/service-pages.ts`.

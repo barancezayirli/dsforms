@@ -31,7 +31,6 @@ const answers: Record<string, string[]> = {
 
 /** Words that no state on the list can show, each with why. */
 const unseen: Record<string, string> = {
-  'Open payment': 'said where something is paid, for which Stripe has to answer: TestAPaidPlanIsCancelledFirst',
   '· stopped': 'said only of an email that was on its way when the plan lost its emails: limits_mail_test.go',
 };
 
@@ -92,8 +91,8 @@ test.describe('ORG-AC33: every page of the hosted service, with names and emails
       if (file === 'account_state.html') expect.soft(ofRemoving.after.filter((one) => !seen.includes(one)), 'words of the page after an organization is deleted').toEqual([]);
       if (file === 'organization.html') {
         const says = wordsOfTheService(ofRemoving.sentences);
-        expect.soft(says, 'the search finds the sentences').toEqual(expect.arrayContaining(['This is not the name of the organization.', ...ofRemoving.after, ...ofRemoving.paid]));
-        expect.soft(says.filter((one) => ![...ofRemoving.after, ...ofRemoving.paid].includes(one) && !seen.includes(one)), 'sentences of the question in internal/hosted that no state on the list has').toEqual([]);
+        expect.soft(says, 'the search finds the sentences').toEqual(expect.arrayContaining(['This is not the name of the organization.', ...ofRemoving.after, ...ofRemoving.off]));
+        expect.soft(says.filter((one) => ![...ofRemoving.after, ...ofRemoving.off].includes(one) && !seen.includes(one)), 'sentences of the question in internal/hosted that no state on the list has').toEqual([]);
       }
       if (file === 'delete_fields.html') {
         const says = wordsOfTheService(ofDeleting.sentences);
@@ -138,7 +137,6 @@ const ofTheScreens = () => [...readFileSync(`${design}screens.md`, 'utf8').match
 const notHere: Record<string, string> = {
   'plan.choose.unfit': 'payments, T24', 'plan.choose.confirm': 'payments, T24', 'plan.choose.upgrade': 'payments, T24', 'plan.pay.change': 'payments, T24', 'plan.pay.down': 'payments, T24',
   'plan.extra': 'payments, T25', 'form.notify.extra': 'payments, T25', 'plan.billing': 'payments, T26', 'plan.failed': 'payments, T27',
-  'org.delete.paid': 'Stripe has to answer: TestAPaidPlanIsCancelledFirst',
   'org.suspended': 'phase 6', 'settings.domain': 'phase 4',
   'auth.signup.used': 'nobody is told who has an account (ORG-AC34)',
   'email.account': 'emails: hosted_*_test.go and internal/hosted', 'email.new': 'emails: hosted_address_test.go, hosted_signup_test.go and hosted_notify_test.go',
