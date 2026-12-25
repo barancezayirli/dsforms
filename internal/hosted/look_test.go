@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -55,12 +56,18 @@ func (s *shop) goes(d time.Duration) {
 // sleeps is the next night, with its round.
 func (s *shop) sleeps(r *running) {
 	s.t.Helper()
+	s.nightfall()
+	r.round()
+}
+
+// nightfall is the next moment of a round, without one.
+func (s *shop) nightfall() {
+	s.t.Helper()
 	next := time.Date(s.now().Year(), s.now().Month(), s.now().Day(), 3, 30, 0, 0, time.UTC)
 	if !next.After(s.now()) {
 		next = next.AddDate(0, 0, 1)
 	}
 	s.at(next)
-	r.round()
 }
 
 // priced are the ids of the prices of what is sold under these short names.
@@ -156,6 +163,31 @@ func (s *shop) money(customer string) string {
 		}
 	}
 	return fmt.Sprintf("%d taken, %d back", taken, back)
+}
+
+// back is what was given back of each payment of a customer in cents, the oldest first.
+func (s *shop) back(customer string) string {
+	s.t.Helper()
+	var out []string
+	all, _ := s.stripe.Does("GET", "charges", "customer", customer, "limit", "100")["data"].([]any)
+	for _, one := range slices.Backward(all) {
+		if c := one.(map[string]any); c["paid"] == true {
+			out = append(out, fmt.Sprint(c["amount_refunded"]))
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+// kept is what was taken of a customer and not given back, in cents.
+func (s *shop) kept(customer string) (cents int) {
+	s.t.Helper()
+	all, _ := s.stripe.Does("GET", "charges", "customer", customer, "limit", "100")["data"].([]any)
+	for _, one := range all {
+		if c := one.(map[string]any); c["paid"] == true {
+			cents += int(c["amount"].(float64) - c["amount_refunded"].(float64))
+		}
+	}
+	return cents
 }
 
 // asks is how many requests came that these words stand in, such as "GET /v1/subscriptions".
@@ -579,6 +611,9 @@ func TestWhatChangesAtStripeWithoutUs(t *testing.T) { // PAY-AC30, PAY-R14, desi
 	}{
 		"changed":               {func(s *shop, id string) { s.changesTo(id, "big") }, onBig, onBig},
 		"cancelled for the 1st": {func(s *shop, id string) { s.must(s.client.CancelAtEnd(context.Background(), "", id)) }, onSmall, onStart},
+		"something else noted for the 1st": {func(s *shop, id string) {
+			s.must(s.client.ChangeLater(context.Background(), "zz", id, s.priced("small", "mail")))
+		}, onSmall, "Small with 470 emails"},
 		"ended at once": {func(s *shop, id string) {
 			if got := s.stripe.Does("DELETE", "subscriptions/"+id); got["error"] != nil {
 				s.t.Fatal(got)

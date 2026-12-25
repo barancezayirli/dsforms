@@ -244,6 +244,10 @@ type night struct {
 	notices                               handler.Count
 }
 
+// stripeFirst is how long a night waits for what Stripe says of its customers, before it goes
+// on beside that.
+const stripeFirst = 3 * time.Second
+
 // Round does the work of a night, of one organization after another. It returns when that is
 // done, or as soon as ctx or the service ends. What it has to tell goes out beside the
 // nights, and holds up none of them: the round waits for it at the end.
@@ -254,9 +258,22 @@ func (b *Background) Round(ctx context.Context) {
 	}
 	defer done()
 	ctx = untilStop{ctx, b.o.Work}
-	// First, so that what waits is let in by the limits that are sold now.
-	b.atStripe(ctx, true)
-	b.compare(ctx)
+	// First, so that what waits is let in by the limits that are sold now, and that each customer
+	// has. A Stripe that answers is done in a moment; one that is slow goes on beside the night,
+	// which lets in by the limits that are known then.
+	b.soldAtStripe(ctx, true)
+	stripe := make(chan struct{})
+	defer func() { <-stripe }()
+	b.o.Work.Go("", func() {
+		defer close(stripe)
+		b.newsAtStripe(ctx)
+		b.compare(ctx)
+	})
+	select {
+	case <-stripe:
+	case <-time.After(stripeFirst):
+	case <-b.o.Work.Stopping():
+	}
 	began := b.now()
 	last, err := b.o.Main.LastRound()
 	if err != nil {
@@ -695,20 +712,47 @@ func (b *Background) LookAtChanges(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		err := b.o.Orgs.UseBehind(ctx, look.Organization, func(o *orgs.Org) error {
-			return safe.Error(func() error {
-				limits := NewLimits(b.o.Main, o.ID, o.Store, o.Work, b.o.Now)
-				_, err := b.letIn(ctx, limits, limits.copyTally)
-				return err
-			})
-		})
-		var f failures
-		f.add("", err)
-		b.say("changes", look.Organization, f.err())
-		if err == nil {
-			b.tellLook(ctx, look)
-		}
+		b.lookAtChange(ctx, look)
 	}
+}
+
+// lookAtChange lets in what waits in one organization that may do more, or less.
+func (b *Background) lookAtChange(ctx context.Context, look service.Look) {
+	err := b.o.Orgs.UseBehind(ctx, look.Organization, func(o *orgs.Org) error {
+		return safe.Error(func() error {
+			limits := NewLimits(b.o.Main, o.ID, o.Store, o.Work, b.o.Now)
+			_, err := b.letIn(ctx, limits, limits.copyTally)
+			return err
+		})
+	})
+	var f failures
+	f.add("", err)
+	b.say("changes", look.Organization, f.err())
+	if err == nil {
+		b.tellLook(ctx, look)
+	}
+}
+
+// letInNow is LookAtChanges for one organization, beside whoever asks: what a look at Stripe
+// gave room for is let in at once, and not at the next turn.
+func (b *Background) letInNow(organization string) {
+	looks, err := b.o.Main.ToLookAt()
+	if err != nil {
+		log.Printf("changes: %v", err)
+		return
+	}
+	i := slices.IndexFunc(looks, func(l service.Look) bool { return l.Organization == organization })
+	if i < 0 {
+		return
+	}
+	b.o.Work.Go("", func() {
+		done, ok := b.o.Work.Round("")
+		if !ok {
+			return
+		}
+		defer done()
+		b.lookAtChange(untilStop{context.Background(), b.o.Work}, looks[i])
+	})
 }
 
 // tellLook tells, beside all else, what a change let in, unless a look is at it already. The
