@@ -3,7 +3,9 @@ package takeout_test
 import (
 	"fmt"
 	"maps"
+	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -92,6 +94,80 @@ func TestEveryFormAndWaitlistHasAFileOfItsOwn(t *testing.T) { // PAY-AC34
 	for id, want := range map[string]string{"f-same": "contact", "f-arabic": "نموذج الاتصال", "f-signs": "b"} {
 		if got := forms.cell(forms.row("id", id), "messages_file"); !strings.Contains(strings.ToLower(got), want) {
 			t.Errorf("PAY-AC34 the form %q has its messages in %q, which says nothing of it", names[strings.TrimPrefix(id, "f-")], got)
+		}
+	}
+}
+
+// onAMac is a name as the file system of macOS compares it: each letter in its parts, the marks of
+// one in one order, and capitals as small ones. It knows the letters of the test below alone.
+func onAMac(name string) string {
+	parts := strings.NewReplacer("é", "e\u0301", "É", "E\u0301", "ậ", "a\u0323\u0302", "a\u0302\u0323", "a\u0323\u0302",
+		"문", "\u1106\u116e\u11ab", "의", "\u110b\u1174", "ß", "ss")
+	return strings.ToLower(parts.Replace(name))
+}
+
+// TestNamesThatLookTheSameAreFilesOfTheirOwn: a letter with an accent can be one sign or two, a
+// Korean one its parts, and "ß" is "SS" in capitals. For macOS each of these is one name, also with
+// the ending that sets others apart.
+func TestNamesThatLookTheSameAreFilesOfTheirOwn(t *testing.T) { // PAY-AC34
+	t.Parallel()
+	for one, two := range map[string]string{"CAFÉ": "cafe\u0301", "ậ": "a\u0302\u0323", "문의": "\u1106\u116e\u11ab\u110b\u1174", "Straße": "STRASSE"} {
+		if one == two || onAMac(one) != onAMac(two) {
+			t.Fatalf("%q and %q are not one name here, so this tests nothing", one, two)
+		}
+	}
+	o := newOffice(t)
+	has := func(id, name string) {
+		o.form(o.own, "f-"+id, name)
+		o.accepts(o.own, "f-"+id, "m-"+id, time.Hour, map[string]string{"message": "of " + id})
+		o.must(o.own.CreateWaitlist(store.Waitlist{ID: "w-" + id, Name: name}))
+		o.joins(o.own, "w-"+id, "e-"+id, id+"@visitors.example", time.Hour, nil)
+	}
+	has("one-sign", "Café")
+	has("sharp", "Straße")
+	has("korean", "문의")
+	alone := o.takes()
+	for id, want := range map[string]string{"one-sign": "Café", "sharp": "Straße", "korean": "문의"} {
+		if got := alone.messages("f-" + id).name; got != "messages/"+want+".csv" {
+			t.Errorf("PAY-AC34 the only form %q has its messages in %q", want, got)
+		}
+	}
+	ids := []string{"one-sign", "sharp", "korean"}
+	for id, name := range map[string]string{
+		"two-signs": "Cafe\u0301", "two-signs-again": "Cafe\u0301", "capitals": "CAFE\u0301", "capitals-in-one": "CAFÉ", "by-hand": "Café (2)", "by-hand-too": "Cafe\u0301 (3)",
+		"marks": "Cha\u0302\u0323m", "marks-otherwise": "Cha\u0323\u0302m", "marks-in-one": "Chậm", "korean-in-parts": "\u1106\u116e\u11ab\u110b\u1174", "sharp-otherwise": "STRASSE",
+	} {
+		has(id, name)
+		ids = append(ids, id)
+	}
+	f := o.takes()
+	into, seen := t.TempDir(), map[string]string{}
+	for _, name := range f.names {
+		if wrong := opensAnywhere(name); wrong != "" {
+			t.Errorf("PAY-AC34 the name %q: %s", name, wrong)
+		}
+		if other, there := seen[onAMac(name)]; there {
+			t.Errorf("PAY-AC34 %+q and %+q are one file on macOS", name, other)
+		}
+		seen[onAMac(name)] = name
+		// And on the computer that runs this, whatever it is.
+		o.must(os.MkdirAll(filepath.Join(into, filepath.Dir(name)), 0o700))
+		made, err := os.OpenFile(filepath.Join(into, name), os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			t.Errorf("PAY-AC34 unpacked here: %v", err)
+			continue
+		}
+		o.must(made.Close())
+	}
+	if want := len(always) + 3*len(ids); len(f.names) != want {
+		t.Errorf("PAY-AC34 there are %d files, want %d", len(f.names), want)
+	}
+	for _, id := range ids {
+		if s := f.messages("f-" + id); len(s.rows) != 1 || s.cell(s.rows[0], "id") != "m-"+id {
+			t.Errorf("PAY-AC34 the file of the form %s, %+q, has %q", id, s.name, s.rows)
+		}
+		if s := f.people("w-" + id); len(s.rows) != 1 || s.cell(s.rows[0], "email") != id+"@visitors.example" {
+			t.Errorf("PAY-AC34 the file of the waitlist %s, %+q, has %q", id, s.name, s.rows)
 		}
 	}
 }
