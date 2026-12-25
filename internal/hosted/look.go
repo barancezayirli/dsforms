@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -28,6 +29,9 @@ const (
 	// believedGone is how long after the first answer that Stripe has no such subscription
 	// a round believes it.
 	believedGone = time.Hour
+	// mostAway is after how many organizations in a row that Stripe didn't answer about a
+	// night stops asking.
+	mostAway = 3
 
 	unknownStanding = "Stripe: how a subscription stands couldn't be taken over, and stays as it was"
 	unreadNews      = "Stripe: what it told couldn't be looked at yet"
@@ -203,15 +207,9 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) e
 
 	// Only what can be taken over stands beside others, and only that is ended. Where nothing
 	// can, what is wrong with it is Settle's to say.
-	var sold []pay.Subscription
-	for _, one := range found {
-		_, all, err := b.o.Main.Sold(one.Prices)
-		if err != nil {
-			return err
-		}
-		if all {
-			sold = append(sold, one)
-		}
+	sold, err := b.sold(found)
+	if err != nil {
+		return err
 	}
 	var chosen pay.Subscription
 	var others []pay.Subscription
@@ -224,12 +222,27 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) e
 	if err := b.o.Main.Settle(organization, pay.Stands(chosen, asked)); err != nil {
 		return err
 	}
+	b.letInNow(organization)
 	since := chosen.Began
 	var ended []error
 	for _, one := range others {
 		ended = append(ended, b.second(ctx, organization, one, since))
 	}
 	return errors.Join(ended...)
+}
+
+// sold are those that can be taken over: all they are for is or was sold here.
+func (b *Background) sold(all []pay.Subscription) (out []pay.Subscription, err error) {
+	for _, one := range all {
+		_, whole, err := b.o.Main.Sold(one.Prices)
+		if err != nil {
+			return nil, err
+		}
+		if whole {
+			out = append(out, one)
+		}
+	}
+	return out, nil
 }
 
 // counts is which of an organization's subscriptions says how it stands, and those that are
@@ -456,8 +469,16 @@ func (b *Background) missed(one unfound) {
 // judge is what a round makes of those for which Stripe has no such subscription. ours says
 // whether Stripe's list has anything of what is sold here: an account without is more likely
 // the wrong one, however many pay. One alone is believed to be gone where it was marked an
-// hour before or more, and never while another one is marked.
-func (b *Background) judge(ctx context.Context, all []unfound, ours bool) {
+// hour before or more, and never while another one is marked. whole says that all that had a
+// reason to be asked about were: then a mark of one that wasn't missed this time is dropped.
+func (b *Background) judge(ctx context.Context, all []unfound, ours, whole bool) {
+	if whole {
+		b.mu.Lock()
+		maps.DeleteFunc(b.till.lostSince, func(organization string, _ time.Time) bool {
+			return !slices.ContainsFunc(all, func(one unfound) bool { return one.organization == organization })
+		})
+		b.mu.Unlock()
+	}
 	if ours {
 		for _, one := range all {
 			b.marked(one)
@@ -497,6 +518,7 @@ func (b *Background) believe(one unfound) error {
 	err := b.o.Main.Settle(one.organization, pay.Standing{Subscription: one.kept.Subscription, Customer: one.kept.Customer,
 		State: pay.Ended, PaidUntil: one.kept.PaidUntil, Asked: one.asked})
 	if err == nil {
+		b.letInNow(one.organization)
 		b.mu.Lock()
 		delete(b.till.lostSince, one.organization)
 		b.mu.Unlock()
@@ -711,8 +733,10 @@ func (b *Background) lookAtCustomers(ctx context.Context) {
 }
 
 // compare holds Stripe's list against what is kept, once a night: what never came as news is
-// found by it. It asks for the list page by page, and then only about those who pay or are
-// kept as paying.
+// found by it. It asks for the list page by page, and then in full about those whose entry
+// there differs from what is kept, those that are marked as gone, and a seventh of the others,
+// so that each is asked about once a week. It stops for the night where Stripe has too many
+// questions, or doesn't answer some in a row.
 func (b *Background) compare(ctx context.Context) {
 	if b.o.Till == nil {
 		return
@@ -742,24 +766,51 @@ func (b *Background) compare(ctx context.Context) {
 		said(errors.Join(ended, err))
 		return
 	}
-	said(ended)
+	// Which seventh it is goes by the day and the place among those who pay, and by nothing
+	// that the program remembers: it may start anew each day.
+	slices.SortFunc(organizations, func(a, b service.Organization) int { return cmp.Compare(a.ID, b.ID) })
+	day, place := int(asked.Unix()/int64(24*60*60)), 0
 	var missing []unfound
+	var stopped error
+	away, whole := 0, true
 	for _, o := range organizations {
 		if ctx.Err() != nil {
 			return
 		}
 		kept, err := b.o.Main.Standing(o.ID)
 		if err != nil {
-			said(err)
+			ended, whole = errors.Join(ended, err), false
 			continue
 		}
 		goes := slices.ContainsFunc(theirs[o.ID], func(s pay.Subscription) bool { return s.State != pay.Ended })
 		if !goes && (kept.Subscription == "" || kept.State == pay.Ended) {
 			continue
 		}
-		// Its failure is said by the look, and it is looked at again next night.
-		_ = b.look(ctx, o.ID, why{listed: append([]pay.Subscription{}, theirs[o.ID]...), at: asked, lost: &missing})
+		place++
+		differs, err := b.differs(kept, theirs[o.ID])
+		if err != nil {
+			ended, whole = errors.Join(ended, err), false
+			continue
+		}
+		b.mu.Lock()
+		_, marked := b.till.lostSince[o.ID]
+		b.mu.Unlock()
+		if !differs && !marked && (place+day)%7 != 0 {
+			continue
+		}
+		// Its failure is said by the look, and it is looked at again another night.
+		err = b.look(ctx, o.ID, why{listed: append([]pay.Subscription{}, theirs[o.ID]...), at: asked, lost: &missing})
+		if errors.Is(err, pay.ErrAway) {
+			away++
+		} else {
+			away = 0
+		}
+		if errors.Is(err, pay.ErrBusy) || away >= mostAway {
+			stopped, whole = err, false
+			break
+		}
 	}
+	said(errors.Join(ended, stopped))
 	if ctx.Err() != nil {
 		return
 	}
@@ -768,7 +819,33 @@ func (b *Background) compare(ctx context.Context) {
 		said(err)
 		return
 	}
-	b.judge(ctx, missing, ours)
+	b.judge(ctx, missing, ours, whole)
+}
+
+// differs says whether Stripe's list says anything else of an organization than what is kept:
+// its state, its prices, its end or a change that waits.
+func (b *Background) differs(kept pay.Standing, listed []pay.Subscription) (bool, error) {
+	going := slices.DeleteFunc(slices.Clone(listed), func(s pay.Subscription) bool { return s.State == pay.Ended })
+	sold, err := b.sold(going)
+	if err != nil {
+		return false, err
+	}
+	if len(sold) > 0 {
+		going = sold
+	}
+	if len(going) != 1 {
+		return len(going) > 1 || kept.Subscription != "" && kept.State != pay.Ended, nil
+	}
+	now := pay.Stands(going[0], kept.Asked)
+	ids := func(all []pay.Price) (out []string) {
+		for _, one := range all {
+			out = append(out, one.ID)
+		}
+		slices.Sort(out)
+		return out
+	}
+	return now.Subscription != kept.Subscription || now.State != kept.State || !now.NextAt.Equal(kept.NextAt) ||
+		!slices.Equal(ids(now.Prices), ids(kept.Prices)) || !slices.Equal(ids(now.Next), ids(kept.Next)), nil
 }
 
 func secondEmail(organization string) email {

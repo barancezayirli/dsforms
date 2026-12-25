@@ -95,6 +95,9 @@ func failed(ctx context.Context, what string, err error) error {
 			}
 			return fmt.Errorf("stripepay: %s: %w (field %s, code %s)", what, kind, named(said.Param), named(string(said.Code)))
 		}
+		if said.HTTPStatusCode == http.StatusTooManyRequests {
+			return fmt.Errorf("stripepay: %s: %w: %w (answer %d)", what, pay.ErrAway, pay.ErrBusy, said.HTTPStatusCode)
+		}
 		return fmt.Errorf("stripepay: %s: %w (answer %d)", what, pay.ErrAway, said.HTTPStatusCode)
 	}
 	var none noAnswer

@@ -14,6 +14,9 @@ var (
 	// ErrAway is Stripe that can't be reached, takes too long, or answers what can't be read.
 	// It says nothing about what was asked: not that it is paid, nor that it isn't there.
 	ErrAway = errors.New("Stripe doesn't answer")
+	// ErrBusy stands beside ErrAway where Stripe says that it gets too many questions: whoever
+	// has more of them to ask stops for now.
+	ErrBusy = errors.New("Stripe has too many questions")
 	// ErrMissing is the thing a call is about, where Stripe says it doesn't have it. Something
 	// beside it that is missing, a price or an invoice, is ErrAway: nothing is known then.
 	ErrMissing = errors.New("Stripe has no such thing")
