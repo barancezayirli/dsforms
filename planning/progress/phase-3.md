@@ -8,3 +8,5 @@
 - 2026-12-24 21:50 T18 tests 96a641aa (33 red); the recorded answers looked through: no id, key or detail of the account. The four questions are settled in the design: E11, E26, E30, E34 (lead); build started
 - 2026-12-24 21:56 T19 built 85bb7177; review started. Its gate waits for the end of phase 2's last check
 - 2026-12-24 22:00 T18 built 80b0de34; review started. The lead ran the client against the real Stripe in test mode, 24 calls: all as they should be, asked twice is done once; one fault, the payment on the 1st is at 10 and the minute of the sign-up, for the fix round
+- 2026-12-24 22:01 T19 reviewed: 0 critical, 2 important, 3 minor, 1 suggestion; all taken but one, which is E15 as it stands. Its tests are being written
+- 2026-12-24 22:05 T18 reviewed: 0 critical, 7 important, 10 minor; all taken. What the review guessed about Stripe was tried with it first (planning/research/phase-3-stripe.md, "Tried after the review"); one guess was wrong: a month's draft is not charged once its subscription is ended

@@ -40,6 +40,15 @@ Tried on 2026-12-24 in a Stripe test account, API 2026-09-30.endive, with Manage
 - `[RAN]` Three requests at once with one key: one is done, the others get 409 `idempotency_key_in_use`. The same key with other values: 400 `idempotency_error`.
 - `[RAN]` News carries the API version of the account unless its address was made with one. We read only the id and ask.
 
+## Tried after the review
+- `[RAN]` A card that is refused has more codes than `card_declined`: `expired_card`, `processing_error` and `incorrect_cvc` came back too. All are 402 with the type `card_error`.
+- `[RAN]` Paying back a payment that is disputed says `succeeded` and gives back only what isn't disputed: 9 of 234.
+- `[RAN]` Voiding the invoice of a change that waits for the bank drops the change: `pending_update` is gone, the plan as before.
+- `[RAN]` For about an hour after the 1st at 10:00 the month's invoice is a draft. A subscription ended in that hour leaves it a draft: nothing was charged in the three hours that followed.
+- `[RAN]` A setting taken off a product: the news names only what is left, and what was there before in `previous_attributes.metadata`.
+- `[RAN]` `charges` by customer says in one list which payments were paid back or disputed, and `invoice_payments` finds the invoice of one.
+- `[DOC]` The smallest sum of a payment depends on the currency of the bank account that is paid out to, not only on the price's own (https://docs.stripe.com/currencies). So a page can't know it exactly.
+
 ## Not checked
 - `[⚠]` What a customer can change with Link outside of our pages. The design doesn't count on it (E25: the next look writes down what Stripe says).
 - `[⚠]` Whether paying an open invoice with another card on its page also makes that the plan's card.
