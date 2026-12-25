@@ -202,24 +202,12 @@ func (c *Client) EndCheckout(ctx context.Context, page string) (pay.PageEnd, err
 	}
 	var refused error
 	for range 2 { // once more where it was paid or ran out just as we ended it
-		s, err := c.sc.V1CheckoutSessions.Retrieve(ctx, page, nil)
-		if err != nil {
-			return pay.PageEnd{}, missing(ctx, "reading the payment page", err)
+		end, err := c.readPage(ctx, page)
+		if err != nil || end.State != pay.PageOpen {
+			return end, err
 		}
-		switch s.Status {
-		case stripe.CheckoutSessionStatusComplete:
-			if s.Subscription == nil {
-				return pay.PageEnd{}, failed(ctx, "reading the paid page", errStale)
-			}
-			return pay.PageEnd{State: pay.PagePaid, Subscription: s.Subscription.ID}, nil
-		case stripe.CheckoutSessionStatusExpired:
+		if _, refused = c.sc.V1CheckoutSessions.Expire(ctx, page, nil); refused == nil {
 			return pay.PageEnd{State: pay.PageEnded}, nil
-		case stripe.CheckoutSessionStatusOpen:
-			if _, refused = c.sc.V1CheckoutSessions.Expire(ctx, page, nil); refused == nil {
-				return pay.PageEnd{State: pay.PageEnded}, nil
-			}
-		default:
-			return pay.PageEnd{}, failed(ctx, "reading the payment page", errStale)
 		}
 	}
 	return pay.PageEnd{}, failed(ctx, "ending the payment page", refused)
@@ -227,7 +215,34 @@ func (c *Client) EndCheckout(ctx context.Context, page string) (pay.PageEnd, err
 
 // ReadCheckout says how a payment page stands, and changes nothing. One that isn't there is
 // pay.ErrMissing.
-func (c *Client) ReadCheckout(ctx context.Context, page string) (pay.PageEnd, error) { panic("todo") }
+func (c *Client) ReadCheckout(ctx context.Context, page string) (pay.PageEnd, error) {
+	ctx, done := within(ctx)
+	defer done()
+	if !anID.MatchString(page) {
+		return pay.PageEnd{}, noSuch("payment page")
+	}
+	return c.readPage(ctx, page)
+}
+
+// readPage asks how a page stands. A word that nobody knows is an error, and says nothing.
+func (c *Client) readPage(ctx context.Context, page string) (pay.PageEnd, error) {
+	s, err := c.sc.V1CheckoutSessions.Retrieve(ctx, page, nil)
+	if err != nil {
+		return pay.PageEnd{}, missing(ctx, "reading the payment page", err)
+	}
+	switch s.Status {
+	case stripe.CheckoutSessionStatusComplete:
+		if s.Subscription == nil {
+			return pay.PageEnd{}, failed(ctx, "reading the paid page", errStale)
+		}
+		return pay.PageEnd{State: pay.PagePaid, Subscription: s.Subscription.ID}, nil
+	case stripe.CheckoutSessionStatusExpired:
+		return pay.PageEnd{State: pay.PageEnded}, nil
+	case stripe.CheckoutSessionStatusOpen:
+		return pay.PageEnd{State: pay.PageOpen}, nil
+	}
+	return pay.PageEnd{}, failed(ctx, "reading the payment page", errStale)
+}
 
 // priceIDs are the ids of the prices that count now.
 func priceIDs(s *stripe.Subscription) (out []string) {

@@ -16,9 +16,9 @@ type PlanData struct {
 	Whom       []Piece // which owner to ask, for who has no button
 	// Where Stripe is set up, for an owner: Sells has something to choose from, and Paid says
 	// that a plan is paid, with the day of the next payment. Waits says that a payment isn't
-	// confirmed yet.
-	Sells, Paid, Waits bool
-	NextOn             string
+	// confirmed yet, and WaitsLong that it has said so for a while.
+	Sells, Paid, Waits, WaitsLong bool
+	NextOn                        string
 }
 
 // PlanRow is one thing that is used up.

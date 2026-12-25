@@ -204,6 +204,12 @@ func (m *Main) settle(tx *sql.Tx, organization string, s pay.Standing) error {
 		inNanos(s.Failed), s.Card.Kind, s.Card.Brand, s.Card.Last4, inNanos(s.Asked), planID != "", falls); err != nil {
 		return err
 	}
+	// What is paid is taken over here, so the way to the payment page is over.
+	if s.State == pay.Active || s.State == pay.Late {
+		if _, err := tx.Exec("DELETE FROM checkouts WHERE organization_id = ?", organization); err != nil {
+			return err
+		}
+	}
 	// Written only where it is another: the triggers that note who is to be looked at go by
 	// what is named, not by what changes.
 	switch {
