@@ -116,7 +116,7 @@ var (
 	nextPayment = regexp.MustCompile(`Next payment on (\w+ \d+, \d+)\.`)
 )
 
-const isConfirmed = "Your payment is being confirmed"
+const confirmsYet = "Your payment is being confirmed"
 
 // saysTrue holds a page against Stripe. A page can be behind, by the time in which nobody has
 // told us, but nothing on it was never so.
@@ -181,7 +181,7 @@ func (j *journey) isTrue() {
 		}
 		plan, _, _ := strings.Cut(want, " ")
 		mainOf(page).saysAll(j.t, "PAY-R14 a day later", "is on the "+plan+" plan")
-		mainOf(page).saysNone(j.t, "PAY-AC8 a day later", isConfirmed)
+		mainOf(page).saysNone(j.t, "PAY-AC8 a day later", confirmsYet)
 		if len(now) == 1 {
 			if !now[0].ends {
 				mainOf(page).saysAll(j.t, "PAY-D7 a day later", "Next payment on "+now[0].until.Format("January 2, 2006"))
