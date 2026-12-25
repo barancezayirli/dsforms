@@ -12,3 +12,6 @@
 - 2026-12-24 22:05 T18 reviewed: 0 critical, 7 important, 10 minor; all taken. What the review guessed about Stripe was tried with it first (planning/research/phase-3-stripe.md, "Tried after the review"); one guess was wrong: a month's draft is not charged once its subscription is ended
 - 2026-12-24 22:26 T19 fix round built 9954867b (red tests f78f87a4)
 - 2026-12-24 22:29 T19 tried by the lead in the built program, all sums made up: 12 messages at once with 5 emails left: 12 kept, 5 emails, 5 counted, the owners told once; an email to 24 people with 4 left: the question says so, 4 went, 20 waited, and with more allowed all 24 had it, none twice; one that the mail server refuses is not counted; no address in the log. Its gate waits for the end of phase 2's
+- 2026-12-24 22:29 T28 claimed by phase-3/T28, which has T19 as built in it; its tests are being written
+- 2026-12-24 22:39 T18 fix round built b8fbe9dd (red tests cdbe224f, 9ce44c0a); the lead ran it against the real Stripe again, 30 calls: the payment is at 10:00, a page that was paid is not opened again, two owners are one customer. Two loose ends go in as tests
+- 2026-12-24 22:39 T20 claimed by phase-3/T20, which has T18 and T19 in it; its tests are being written
