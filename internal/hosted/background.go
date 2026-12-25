@@ -128,6 +128,8 @@ type Background struct {
 	notes map[string]*mailNote
 	// till is what is known of Stripe (till.go).
 	till atTill
+	// deleting are the organizations whose deletion is being finished (removing.go).
+	deleting map[string]bool
 }
 
 // mailNote is what a Background knows of the note that the main database has of an
@@ -171,12 +173,12 @@ func NewBackground(o BackgroundOptions) *Background {
 	}
 	b := &Background{now: func() time.Time { return o.Now().UTC() }, turns: broadcaster.NewTurns(o.AtOnce),
 		freed: make(chan struct{}, 1), senders: map[string]*broadcaster.Worker{}, sending: map[string]bool{}, failed: map[string]string{},
-		looking: map[string]bool{}, notes: map[string]*mailNote{}, awaited: map[string]chan struct{}{},
+		looking: map[string]bool{}, deleting: map[string]bool{}, notes: map[string]*mailNote{}, awaited: map[string]chan struct{}{},
 		notices:       broadcaster.NewTurns(min(o.AtOnce, max(1, o.Orgs.Limit()/2))),
 		welcomes:      slowly(welcomesToOne, 24*time.Hour/welcomesToOne, o.Now, o.Work),
 		welcomesOfOne: slowly(welcomesOfOne, 24*time.Hour/welcomesOfOne, o.Now, o.Work),
 		counting:      broadcaster.NewTurns(o.Orgs.Limit() / 2)}
-	b.till.turn = make(chan struct{}, 1)
+	b.till.turn, b.till.nobody = make(chan struct{}, 1), make(chan struct{}, 1)
 	// Without a mail server a night does none of the work of it.
 	if o.Accounts != nil {
 		o.Nightly = append(slices.Clip(o.Nightly), Nightly{Name: "limits", Do: func(_ context.Context, one *orgs.Org) error {
@@ -204,6 +206,8 @@ func (b *Background) Start() {
 	if b.o.Exports != nil {
 		b.o.Exports.Recover()
 	}
+	// What a stop or a failure left of a deletion is not left for the night.
+	work.Go("", func() { b.finishDeletions(untilStop{ctx, work}) })
 	// Counted under no name: a stop waits for the piece that is under way, and what
 	// goes out is counted by itself.
 	work.At("", nextRound, func() { b.Round(ctx) })
@@ -250,6 +254,7 @@ func (b *Background) Round(ctx context.Context) {
 	}
 	defer done()
 	ctx = untilStop{ctx, b.o.Work}
+	b.finishDeletions(ctx)
 	// First, so that what waits is let in by the limits that are sold now.
 	b.atStripe(ctx, true)
 	began := b.now()

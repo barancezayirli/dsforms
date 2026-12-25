@@ -240,6 +240,10 @@ func (e *Exports) make(x service.Export) *service.Export {
 	if ctx.Err() != nil || e.o.Work.Stopped() {
 		return nil
 	}
+	// One that is being deleted has no file, and no line of why.
+	if _, gone := e.o.Main.Organization(x.Organization); errors.Is(gone, service.ErrNotFound) {
+		return nil
+	}
 	said := withoutPaths(err)
 	var broke *safe.Panic
 	if errors.As(err, &broke) {
@@ -400,6 +404,26 @@ func (e *Exports) tell(x service.Export) {
 	if err != nil {
 		log.Printf("export: the email of organization %s: %s", x.Organization, withoutPaths(err))
 	}
+}
+
+// Drop removes the files of an organization that is being deleted. Its rows go with it.
+func (e *Exports) Drop(organization string) error {
+	all, err := e.o.Main.Exports()
+	if err != nil {
+		return err
+	}
+	var failed []error
+	for _, x := range all {
+		if x.Organization != organization {
+			continue
+		}
+		for _, ending := range []string{part, whole} {
+			if err := os.Remove(e.path(x.ID, ending)); err != nil && !notThere(err) {
+				failed = append(failed, err)
+			}
+		}
+	}
+	return errors.Join(failed...)
 }
 
 // Recover is for a start, before anything is asked: what was cut off is taken away, and begun

@@ -40,6 +40,8 @@ type atTill struct {
 	read bool
 	// untold is what is wrong there and whoever runs the service wasn't told of yet.
 	untold []pay.Mistake
+	// nobody has one telling of a subscription for nobody wait for the other (nobody.go).
+	nobody chan struct{}
 	// refusing says that the log has said that news was refused, since the last one that was
 	// taken: who sends false ones writes no line for each.
 	refusing atomic.Bool
@@ -100,6 +102,7 @@ func (b *Background) atStripe(ctx context.Context, anyway bool) {
 	// Said once, until it is another reason or has worked again.
 	b.say("Stripe: what is sold couldn't be taken over, and stays as it was", "", b.takeOver(ctx, anyway))
 	b.tellMistakes()
+	b.endForNobody(ctx)
 }
 
 // takeOver reads what is sold and has it hold, or keeps what is wrong with it. The news is

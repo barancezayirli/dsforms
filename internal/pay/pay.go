@@ -232,9 +232,10 @@ type Result struct {
 type About int
 
 const (
-	Nothing     About = iota // another product on the account, or a kind that we don't know
-	TheProducts              // what is sold has changed
-	ACustomer                // something about what a customer has bought
+	Nothing                About = iota // another product on the account, or a kind that we don't know
+	TheProducts                         // what is sold has changed
+	ACustomer                           // something about what a customer has bought
+	ASubscriptionForNobody              // noted here, not by Stripe: one that pays for no organization
 )
 
 // News is what Stripe tells. It is only a reason to look, and never what is written down.

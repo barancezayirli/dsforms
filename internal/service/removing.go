@@ -38,7 +38,6 @@ var atTheFirstStep = []string{
 	"DELETE FROM former_emails WHERE organization_id = ?",
 	"DELETE FROM notice_addresses WHERE organization_id = ?",
 	"DELETE FROM addresses WHERE organization_id = ?",
-	"DELETE FROM exports WHERE organization_id = ?",
 	"DELETE FROM limit_emails WHERE organization_id = ?",
 	"DELETE FROM mail_due WHERE organization_id = ?",
 	"DELETE FROM exceptions WHERE organization_id = ?",

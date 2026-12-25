@@ -1,0 +1,51 @@
+package hosted_test
+
+import (
+	"context"
+	"fmt"
+	"testing"
+
+	"github.com/barancezayirli/formward/internal/pay"
+)
+
+// What a look at Stripe does with a subscription of an organization that isn't there
+// (design, E23). The look itself is tested in look_odd_test.go and removing_test.go.
+
+// ofNobody is a subscription as a look would find it, for organization n.
+func (s *shop) ofNobody(n int, id string) pay.Subscription {
+	return pay.Subscription{ID: id, Organization: s.ids[n], State: pay.Active}
+}
+
+func TestASubscriptionForNobodyIsEndedAndToldOnce(t *testing.T) { // PAY-AC30, design E23
+	t.Parallel()
+	s, r := opensAt(t, 2, march)
+	_, one := s.buys(0, "small")
+	found := s.ofNobody(0, one)
+	s.isGone(0)
+	s.answers(func(string) error { return fmt.Errorf("zz the mail server is away") })
+	s.must(r.EndForNobody(context.Background(), found))
+	r.settled()
+	s.is("design E23 it is", s.status(one), "canceled")
+	r.stops()
+	s.answers(nil)
+	r = s.opens() // the next program tells what this one could not
+	r.catchesUp()
+	s.names("when the mail server is back", s.hasWritten("when the mail server is back", 1), one)
+	s.must(r.EndForNobody(context.Background(), found))
+	r.catchesUp()
+	s.hasWritten("found once more", 1)
+}
+
+func TestNothingIsDoneForASubscriptionThatIsSomebodys(t *testing.T) { // design E18, E23
+	t.Parallel()
+	s, r := opensAt(t, 2, march)
+	_, one := s.buys(0, "small")
+	ended := s.ofNobody(1, one)
+	ended.State = pay.Ended
+	s.must(r.EndForNobody(context.Background(), s.ofNobody(0, one))) // it is there
+	s.isGone(1)
+	s.must(r.EndForNobody(context.Background(), ended))
+	r.settled()
+	s.is("design E23 it is", s.status(one), "active")
+	s.hasWritten("of one that is there, and of one that has ended", 0)
+}
