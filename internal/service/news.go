@@ -39,6 +39,19 @@ func (m *Main) NewsToLookAt(about pay.About) ([]pay.News, error) {
 	return out, nil
 }
 
+// NamedInNews says whether there is news of a customer that nobody has looked at and that names
+// the organization, its customer or its subscription, however much news there is. "" names none.
+func (m *Main) NamedInNews(organization, customer, subscription string) (bool, error) {
+	var named bool
+	err := m.db.QueryRow("SELECT EXISTS (SELECT 1 FROM stripe_news WHERE about = ? AND looked = 0 AND "+
+		"(organization = ? OR (customer <> '' AND customer = ?) OR (subscription <> '' AND subscription = ?)))",
+		pay.ACustomer, organization, customer, subscription).Scan(&named)
+	if err != nil {
+		return false, fmt.Errorf("whether there is news of organization %q: %w", organization, err)
+	}
+	return named, nil
+}
+
 // NewsLookedAt says that what these gave a reason for was done.
 func (m *Main) NewsLookedAt(ids ...string) error {
 	if _, err := m.db.Exec("UPDATE stripe_news SET looked = 1 WHERE id"+dbconn.InList, dbconn.List(ids)); err != nil {
