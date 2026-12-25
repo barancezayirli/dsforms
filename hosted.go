@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -174,6 +175,11 @@ type hostedDeps struct {
 	now       func() time.Time // for what is open; nil is time.Now
 	till      ofservice.Till   // Stripe, nil where it isn't set up
 	beyond    time.Duration    // for a body beyond what is kept, once its organization is open; 0 is the usual
+
+	// takeOut writes everything of an organization into a file; nil is takeout.Write. room is how
+	// many bytes are free in a folder; nil asks the system.
+	takeOut func(ctx context.Context, w io.Writer, main *service.Main, id string, own *store.Store) error
+	room    func(dir string) (free uint64, err error)
 }
 
 // door answers for the whole service.
@@ -213,6 +219,8 @@ type hosting struct {
 	webhook handler.WebhookSender
 	// behind is what the service does when nobody asks.
 	behind *ofservice.Background
+	// exports makes the files with everything of an organization.
+	exports *ofservice.Exports
 }
 
 // noCounts fills the sidebar of a page that has none.
@@ -275,8 +283,10 @@ func newDoor(d hostedDeps) *door {
 	h.tests = ratelimit.Running(testSendsAMinute, testSendsAMinute, clock, d.work)
 	h.orgs = orgs.New(orgs.Options{Dir: d.cfg.Hosted.Dir, Limits: d.limits, Now: d.now, Work: d.work, IDs: h.ids, Ready: h.ready,
 		ToMake: h.toMake, Made: d.main.DatabaseMadeLater})
+	h.exports = ofservice.NewExports(ofservice.ExportOptions{Main: d.main, Orgs: h.orgs, Work: d.work, Dir: d.cfg.Hosted.Dir,
+		Accounts: h.accounts, TakeOut: d.takeOut, Room: d.room})
 	h.behind = ofservice.NewBackground(ofservice.BackgroundOptions{Main: d.main, Orgs: h.orgs, Work: d.work, Now: d.now,
-		Webhook: h.webhook, Accounts: h.accounts, Till: d.till,
+		Webhook: h.webhook, Accounts: h.accounts, Exports: h.exports, Till: d.till,
 		// Who left is off the forms at once, and at night where that failed or was cut off.
 		Nightly: []ofservice.Nightly{{Name: "who left", Do: func(_ context.Context, o *orgs.Org) error {
 			return ofservice.SettleLeavers(d.main, o.ID, o.Store)
@@ -350,10 +360,11 @@ func (h *hosting) ready(o *orgs.Org) error {
 			return accountPages{page: h.accounts.AccountPage(page), password: page.UpdatePassword, email: h.accounts.ChangeEmail(page)}
 		},
 		organization: func(base handler.Base) organizationPages {
-			page := &ofservice.Organization{Base: base, ID: o.ID, Accounts: h.accounts, Main: h.main, Store: o.Store}
+			page := &ofservice.Organization{Base: base, ID: o.ID, Accounts: h.accounts, Main: h.main, Store: o.Store, Exports: h.exports}
 			return organizationPages{settings: page.Settings, rename: page.Rename, leave: page.Leave, newPage: page.NewPage, create: page.Create,
 				members: page.Members, invitePage: page.InvitePage, invite: page.SendInvite, role: page.SetRole, remove: page.Remove,
-				again: page.InviteAgain, takeBack: page.InviteBack, plan: page.Plan}
+				again: page.InviteAgain, takeBack: page.InviteBack, plan: page.Plan,
+				data: page.Data, prepare: page.Prepare, file: page.File}
 		},
 		limits:   h.behind.Limits(o),
 		consents: h.accounts.Consents(h.behind, o.ID),

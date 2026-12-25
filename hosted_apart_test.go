@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -147,6 +149,9 @@ var callsOf = map[string][]call{
 	"POST /admin/members/invites/{id}/again": {{path: "/admin/members/invites/<invite>/again"}},
 	"POST /admin/members/invites/{id}/back":  {{path: "/admin/members/invites/<invite>/back"}},
 	"GET /admin/plan":                        {{no: noID}},
+	"GET /admin/organization/data":           {{no: noID}},
+	"POST /admin/organization/data":          {{no: noID}},
+	"GET /admin/organization/data/file":      {{no: noID}},
 
 	"* /f/{formID}":     {{path: "/f/<own form>", fields: fieldsWith("message", "zz-new"), no: ofVisitors}},
 	"* /w/{waitlistID}": {{path: "/w/<own waitlist>", fields: fieldsWith("email", "zz-new@example.org"), no: ofVisitors}},
@@ -294,6 +299,7 @@ type twins struct {
 	strange []string       // what of the other one no answer may hold
 	// What the databases hold, to compare with and to go back to.
 	ofOwn, ofOther, ofMain *dbfail.Kept
+	files                  map[string]string // those made for owners, which rows of the main database name
 }
 
 // neverLike is an id of the same shape that nobody ever had.
@@ -373,6 +379,8 @@ func twoApart(t *testing.T, both bool, more ...func(w *twins)) *twins {
 	for _, add := range more {
 		add(w)
 	}
+	h.hasItsFile(h.mia, h.box)
+	h.hasItsFile(h.mia, h.acme) // which is the one used last then
 	h.usedLast(w.who, h.acme)
 	h.databaseNoted(h.acme)
 	h.databaseNoted(h.box)
@@ -380,8 +388,30 @@ func twoApart(t *testing.T, both bool, more ...func(w *twins)) *twins {
 	h.sendsNoMore(h.acme)
 	h.in(h.acme, func(s *store.Store) { w.ofOwn = dbfail.Keep(t, s.DB()) })
 	h.in(h.box, func(s *store.Store) { w.ofOther = dbfail.Keep(t, s.DB()) })
-	w.ofMain = dbfail.Keep(t, h.main.DB())
+	w.ofMain, w.files = dbfail.Keep(t, h.main.DB()), h.onTheDisk()
 	return w
+}
+
+// mainBack puts the main database back, and with it the files that its rows name.
+func (w *twins) mainBack() {
+	w.t.Helper()
+	w.ofMain.Back()
+	now := w.onTheDisk()
+	for name := range now {
+		if _, was := w.files[name]; !was {
+			if err := os.Remove(filepath.Join(w.dir, "exports", name)); err != nil {
+				w.t.Fatal(err)
+			}
+		}
+	}
+	for name, content := range w.files {
+		if is, there := now[name]; there && is == content {
+			continue
+		}
+		if err := os.WriteFile(filepath.Join(w.dir, "exports", name), []byte(content), 0o600); err != nil {
+			w.t.Fatal(err)
+		}
+	}
 }
 
 // settled waits until nothing is under way any more, but for what a test holds up itself.
@@ -531,7 +561,7 @@ func (w *twins) asksOnce() {
 	w.consent.Set("scopes", "read")
 	w.consent.Set("action", "allow")
 	w.settled() // the page is noted as looked at, which is not what is asked here
-	w.ofMain.Back()
+	w.mainBack()
 }
 
 // beside gives a request every name that a parameter with an id has anywhere, but for those it
@@ -632,7 +662,7 @@ func (w *twins) leaves(what string, out *outcome, aside *regexp.Regexp) {
 		w.ofOwn.Back()
 	}
 	if main != "" {
-		w.ofMain.Back()
+		w.mainBack()
 	}
 	out.answer = withOpenCookies(out.answer)
 }
@@ -1033,7 +1063,7 @@ func asksForAsMuch(t *testing.T, share string) {
 					})
 				})
 				w.ofOwn.Back()
-				w.ofMain.Back()
+				w.mainBack()
 				return n
 			}
 			theirs, nobodys := count("other's"), count("never")

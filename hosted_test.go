@@ -144,6 +144,37 @@ func (h *hosted) starts(change func(*hostedDeps)) {
 	})
 }
 
+// startsAgain is a stop that all under way has the time to end for, and the next start.
+func (h *hosted) startsAgain(change func(*hostedDeps)) {
+	h.t.Helper()
+	h.work.Stop()
+	h.settled()
+	if err := h.orgs.Close(); err != nil {
+		h.t.Fatal(err)
+	}
+	h.work = new(underway.Work)
+	h.starts(change)
+}
+
+// onAFolderLike is a service of its own on a copy of a folder: of what a backup holds, or of what
+// is on the disk in the moment in which a program is killed.
+func (h *hosted) onAFolderLike(dir string, change func(*hostedDeps)) *hosted {
+	h.t.Helper()
+	other := &hosted{t: h.t, dir: filepath.Join(h.t.TempDir(), "copied"), work: new(underway.Work), two: h.two}
+	if err := os.CopyFS(other.dir, os.DirFS(dir)); err != nil {
+		h.t.Fatal(err)
+	}
+	var err error
+	if other.main, err = service.Open(other.dir); err != nil {
+		h.t.Fatal(err)
+	}
+	h.t.Cleanup(func() { other.main.Close() })
+	other.clock.Store(h.clock.Load())
+	other.main.Now = other.now
+	other.starts(change)
+	return other
+}
+
 // allOn is a plan for so many forms and people and so many messages of a month, 14 days for a
 // held one, more emails than any test sends, and with everything that is on or off on.
 func allOn(numbers, messages int) plan.Change {

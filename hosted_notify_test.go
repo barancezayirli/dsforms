@@ -5,7 +5,6 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -22,7 +21,6 @@ import (
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
-	"github.com/barancezayirli/formward/internal/underway"
 )
 
 // Emails about new messages go to people in the organization, and to any other address only
@@ -1208,21 +1206,8 @@ func TestACopyOfTheServiceHoldsNoLinkThatWorks(t *testing.T) { // ORG-AC36, ORG-
 	p, backups := w.beside()
 	given := w.copies(p, backups)
 
-	// A service of its own on a folder with what the copy has.
-	dir := filepath.Join(t.TempDir(), "restored")
-	if err := os.CopyFS(dir, os.DirFS(given)); err != nil {
-		t.Fatal(err)
-	}
-	h := &hosted{t: t, dir: dir, work: new(underway.Work), two: w.two}
-	var err error
-	if h.main, err = service.Open(dir); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { h.main.Close() })
-	h.clock.Store(w.clock.Load())
-	h.main.Now = h.now
 	box := postbox.Open(t)
-	h.starts(func(d *hostedDeps) { d.sendsTo(box); withContact(d) })
+	h := w.onAFolderLike(given, func(d *hostedDeps) { d.sendsTo(box); withContact(d) })
 	there := &writesTo{hosted: h, t: t, mails: box}
 
 	_, page := there.question(link)

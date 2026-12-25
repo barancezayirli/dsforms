@@ -216,11 +216,12 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `handler` → access, auth, backup, dbconn, flash, letter, mcpserver, oauth, plan, ratelimit, redact, roles, safe, screen, sender, sqlfile, store, underway, urlsafe
 - `cli` → access, backup, config, mcpserver, orgs, pay, plan, sender, service, sqlfile, store, stripepay, underway
 - `orgs` (opens, keeps and closes the databases of organizations; no page, no HTTP) → store, underway, urlsafe
+- `takeout` (the file with everything of an organization) → handler (for its one CSV writer), screen, service, store
 - `service` (the main database of the hosted service) → access, dbconn, pay, plan, roles, sender, sqlfile, underway
 - `hosted` (the hosted service's own pages, an organization's limits between its two
   databases, and what goes on when nobody asks: the nightly round and the emails of
   organizations nobody opens) → access, auth, broadcaster, flash, handler, letter, oauth, orgs,
-  pay, plan, ratelimit, roles, safe, sender, service, sqlfile, store, underway, urlsafe
+  pay, plan, ratelimit, roles, safe, sender, service, sqlfile, store, takeout, underway, urlsafe
 - `store` → access, dbconn, plan, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
 - `screen` → sender · `config` → screen, sender, sqlfile, urlsafe · `broadcaster` → letter, store, underway
 - `mcpserver` → access, plan, redact, roles, screen, store
@@ -292,7 +293,7 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   statement on any of them. Handlers never touch `db.Query`. A handler that needs
   data needs a method.
 - **What only the hosted service has stands apart** (decision 0006). An install
-  runs nothing of `internal/service`, `internal/orgs` or `internal/hosted`; `cli`
+  runs nothing of `internal/service`, `internal/orgs`, `internal/takeout` or `internal/hosted`; `cli`
   imports the first two for the commands that are there when `HOSTED_DIR` is set, and
   of the rest only `hosted.go` and `internal/hosted` import them. Its rules are kept by the database (constraints
   and triggers in `service/schema.go`), and the sentence a person reads is made
@@ -791,6 +792,7 @@ internal/
   orgs/                  the databases of the organizations: opened, kept, closed
   hosted/                the hosted service's own pages (sign up, verify, reset, another
                          email, their letters) and an organization's limits
+  takeout/               everything of an organization as one zip
   plan/                  what a plan of the hosted service allows
   pay/                   the words of paying: what is sold, bought and paid
   stripepay/             the calls to Stripe and its news; stripetest/ is a

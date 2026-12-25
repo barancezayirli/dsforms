@@ -57,6 +57,10 @@ type BackgroundOptions struct {
 	// Till is where plans and extras are paid, and nil where Stripe isn't set up.
 	Till Till
 
+	// Exports are the files with everything of an organization: a start takes up what was
+	// cut off, and each night removes what is past its time. Nil is none.
+	Exports *Exports
+
 	// Nightly is what the round does of each organization beside its own, and beside the
 	// look at its limits.
 	Nightly []Nightly
@@ -196,6 +200,10 @@ func nextRound(after time.Time) time.Time {
 // Start has all of it done at its time, until a stop begins.
 func (b *Background) Start() {
 	work, ctx := b.o.Work, context.Background()
+	// Before anything is asked, and before the first round.
+	if b.o.Exports != nil {
+		b.o.Exports.Recover()
+	}
 	// Counted under no name: a stop waits for the piece that is under way, and what
 	// goes out is counted by itself.
 	work.At("", nextRound, func() { b.Round(ctx) })
@@ -250,6 +258,9 @@ func (b *Background) Round(ctx context.Context) {
 		log.Printf("night: %v", err)
 	}
 	deletes := err == nil && (last.IsZero() || began.Sub(last) >= deleteAfter && began.Sub(last) <= deleteWithin)
+	if b.o.Exports != nil && deletes {
+		b.o.Exports.Sweep(began)
+	}
 	sum := new(night)
 	var told sync.WaitGroup
 	// The tallies of many organizations are written at once: visitors wait for the same turn

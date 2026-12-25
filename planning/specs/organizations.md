@@ -106,6 +106,7 @@ That a member reads and marks, and does not delete or export: (owner, 2026-12-22
 | Invite and remove people, change roles | yes | yes, not an owner's | no |
 | Name of the organization | yes | yes | no |
 | The plan | yes | sees it | no |
+| Everything of the organization as one file | yes | no | no |
 | Access tokens and connected apps | own ones; can end anyone's | own ones; can end a member's | own ones |
 
 ## 6. Decisions

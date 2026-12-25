@@ -29,8 +29,6 @@ SMTP — it just has nowhere to send the notification.
 | `MCP_OAUTH` | No | `false` | Let MCP clients sign in with OAuth and be approved on a consent page, alongside API tokens. Requires `MCP_ENABLED`. |
 | `MCP_TOKEN_TTL_DAYS` | No | `0` | Lifetime of API tokens created in the admin. `0` means they never expire. |
 | `MCP_INCLUDE_IPS` | No | `false` | Return submitters' IP addresses to MCP clients. |
-| `STRIPE_KEY` | No | — | The [hosted mode](hosted.md) only: an install has no plans and ignores it. |
-| `STRIPE_WEBHOOK_SECRET` | No | — | The [hosted mode](hosted.md) only, together with `STRIPE_KEY`. |
 
 ## SMTP providers
 
