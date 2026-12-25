@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/roles"
+	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
@@ -31,6 +33,8 @@ import (
 type latePress struct {
 	paid    []string // what Acme pays for, cancelled so that it can be deleted; nil for nothing
 	presses func(c *counter, v *visitor) (path string, form url.Values)
+	goesOn  bool // what is paid for isn't cancelled, so nobody can delete Acme meanwhile
+	idle    bool // there is nothing left to do for it, however long it waited
 }
 
 // latePresses has a line for each POST of paying and each thing that it can do. A task that adds a
@@ -38,32 +42,38 @@ type latePress struct {
 // at the beginning of presses, and what the page would send; until then the test below names it.
 var latePresses = map[string]map[string]latePress{
 	"POST /admin/plan/choose/{plan}": {
-		"the first payment": {nil, func(c *counter, v *visitor) (string, url.Values) { return c.ticks(v, c.opensPay(v, "small"), goOn) }},
-		"a bigger plan": {[]string{"small"}, func(c *counter, v *visitor) (string, url.Values) {
+		"the first payment": {presses: func(c *counter, v *visitor) (string, url.Values) { return c.ticks(v, c.opensPay(v, "small"), goOn) }},
+		"a bigger plan": {paid: []string{"small"}, presses: func(c *counter, v *visitor) (string, url.Values) {
 			o := c.offers(v, "big")
 			return o.path, o.form
 		}},
-		"a smaller plan": {[]string{"big"}, func(c *counter, v *visitor) (string, url.Values) { return c.downOn(v, c.opensPay(v, "small")) }},
+		"a smaller plan": {paid: []string{"big"}, presses: func(c *counter, v *visitor) (string, url.Values) { return c.downOn(v, c.opensPay(v, "small")) }},
 	},
 	"POST /admin/plan/choose/{plan}/card": {
-		"another card": {[]string{"small"}, func(c *counter, v *visitor) (string, url.Values) {
+		"another card": {paid: []string{"small"}, presses: func(c *counter, v *visitor) (string, url.Values) {
 			return v.root + "/admin" + c.payFor("big") + "/card", nil
 		}},
 	},
-	// Only a cancelled organization can be deleted, so it is pressed as whoever does whose page was
-	// opened before the other owner cancelled.
+	// A plan that goes on keeps Acme from being deleted. Of one that is cancelled the other owner's
+	// page may still be open, with the button.
 	"POST /admin/plan/cancel": {
-		"to cancel": {[]string{"small"}, func(_ *counter, v *visitor) (string, url.Values) { return v.root + "/admin" + cancelAt, nil }},
+		"to cancel":                    {paid: []string{"small"}, presses: byItself(cancelAt), goesOn: true},
+		"to cancel, and it is already": {paid: []string{"small"}, presses: byItself(cancelAt), idle: true},
 	},
 	"POST /admin/plan/card": {
-		"the card, on the page of payment": {[]string{"small"}, func(_ *counter, v *visitor) (string, url.Values) { return v.root + "/admin" + cardAt, nil }},
+		"the card, on the page of payment": {paid: []string{"small"}, presses: byItself(cardAt)},
 	},
 	"POST /admin/plan/receipts": {
-		"to have the receipts": {[]string{"small"}, func(_ *counter, v *visitor) (string, url.Values) { return v.root + "/admin" + receiptsAt, nil }},
+		"to have the receipts": {paid: []string{"small"}, presses: byItself(receiptsAt)},
 	},
 	"POST /admin/plan/keep": {
-		"to keep the plan": {[]string{"small"}, func(_ *counter, v *visitor) (string, url.Values) { return v.root + "/admin" + keepAt, nil }},
+		"to keep the plan": {paid: []string{"small"}, presses: byItself(keepAt)},
 	},
+}
+
+// byItself is a button that sends nothing beside its address.
+func byItself(at string) func(*counter, *visitor) (string, url.Values) {
+	return func(_ *counter, v *visitor) (string, url.Values) { return v.root + "/admin" + at, nil }
 }
 
 // firstAway is a Stripe that keeps whoever asks first waiting, in the turn, and has no answer then.
@@ -108,13 +118,16 @@ func standsInTheTurn(label string) bool {
 
 // TestAPressThatWaitedIsAskedForAnew: once it has the turn it is answered as the front door answers
 // the next one. Stripe is asked for nothing that takes money or changes something, nothing is
-// written down, also not for later, and nobody has an email.
+// written down, also not for later, and nobody has an email. Where nothing happens meanwhile the
+// same press does what it is for, or none of that would say anything.
 func TestAPressThatWaitedIsAskedForAnew(t *testing.T) { // PAY-AC11, PAY-AC37, PAY-R5, PAY-R21, design §3, E18
 	t.Parallel()
+	const deleted, nothing = "the organization is deleted", "nothing happens"
 	meanwhile := map[string]func(c *counter) error{
-		"the organization is deleted": func(c *counter) error { return c.main.DeleteOrganization(c.acme, acmeName, c.ada.ID) },
-		"she is taken out":            func(c *counter) error { return c.main.RemoveMember(c.acme, c.mia.ID, c.ada.ID) },
-		"she is made a plain member":  func(c *counter) error { c.becomes(c.mia, c.acme, roles.Member); return nil },
+		nothing:                      func(*counter) error { return nil },
+		deleted:                      func(c *counter) error { return c.main.DeleteOrganization(c.acme, acmeName, c.ada.ID) },
+		"she is taken out":           func(c *counter) error { return c.main.RemoveMember(c.acme, c.mia.ID, c.ada.ID) },
+		"she is made a plain member": func(c *counter) error { c.becomes(c.mia, c.acme, roles.Member); return nil },
 	}
 	there := aCounter(t, aMarchDay).addressesOfPaying()
 	for name := range there {
@@ -128,6 +141,9 @@ func TestAPressThatWaitedIsAskedForAnew(t *testing.T) { // PAY-AC11, PAY-AC37, P
 		}
 		for what, one := range states {
 			for _, happens := range slices.Sorted(maps.Keys(meanwhile)) {
+				if one.goesOn && happens == deleted {
+					continue // held to be refused, where nothing else happens
+				}
 				t.Run(what+", and "+happens, func(t *testing.T) {
 					t.Parallel()
 					c := one.counter(t)
@@ -159,6 +175,11 @@ func TestAPressThatWaitedIsAskedForAnew(t *testing.T) { // PAY-AC11, PAY-AC37, P
 						close(first.free)
 						return
 					}
+					if one.goesOn && happens == nothing {
+						if err := meanwhile[deleted](c); !errors.Is(err, service.ErrPaidFor) {
+							t.Errorf("PAY-AC37 with a plan that goes on, deleting answers %v: take goesOn off this line", err)
+						}
+					}
 					c.must(meanwhile[happens](c))
 					main, writes, paid, letters := dbfail.Keep(t, c.main.DB()), c.writes(), c.paidAll(), len(c.letters.Got())
 					close(first.free)
@@ -166,6 +187,12 @@ func TestAPressThatWaitedIsAskedForAnew(t *testing.T) { // PAY-AC11, PAY-AC37, P
 					a := support.Within(t, support.Hangs, answers, "the answer to the press")
 					c.settled()
 
+					if happens == nothing {
+						if n := c.writes() - writes; (n > 0) == one.idle || a.status != http.StatusSeeOther {
+							t.Errorf("PAY-AC11 nothing happened meanwhile: it is answered %d, and Stripe is asked to change something %d times, with nothing to do %v: %.300s", a.status, n, one.idle, mainOf(a).words)
+						}
+						return
+					}
 					if changed := main.Changed(); changed != "" {
 						t.Errorf("PAY-AC37 it writes down\n%s", changed)
 					}
@@ -183,7 +210,7 @@ func TestAPressThatWaitedIsAskedForAnew(t *testing.T) { // PAY-AC11, PAY-AC37, P
 					if a.status != next.status || a.to != next.to || mainOf(a).words != mainOf(next).words {
 						t.Errorf("PAY-AC11 it is answered %d, to %q: %.300s\nand the next press %d, to %q: %.300s", a.status, a.to, mainOf(a).words, next.status, next.to, mainOf(next).words)
 					}
-					if happens == "the organization is deleted" && a.status != http.StatusNotFound {
+					if happens == deleted && a.status != http.StatusNotFound {
 						t.Errorf("PAY-AC37 of a deleted one it is answered %d, want 404", a.status)
 					}
 				})
@@ -197,7 +224,9 @@ func (p latePress) counter(t *testing.T) *counter {
 	t.Helper()
 	if p.paid != nil {
 		c := aPayerWithMail(t, midMarch(), p.paid...)
-		c.notes()
+		if !p.goesOn {
+			c.notes()
+		}
 		// The letter that fillTwo has left to go to its waitlist is none of a press.
 		support.Comes(t, "the letter to the waitlist to be out", func() (any, bool) {
 			used := 0 // in whichever month
