@@ -60,7 +60,7 @@ For the builder:
 | What is wanted | Tests |
 |---|---|
 | Whoever is refused before their body is read hears it within about a second, at every address, and the connection ends | `refused_unread_test.go`: `TestWhoeverIsRefusedUnreadHearsItAtOnce` |
-| A stop isn't held up by them | `TestAStopIsNotHeldUpByWhoeverIsRefusedUnread` (the built program) |
+| A stop isn't held up by them | `TestAStopIsNotHeldUpByWhoeverIsRefusedUnread` (the program's server and stop, over real connections; it stops once the routes have all four) |
 | Whoever sends their body is served as before (green, guards) | `TestWhoeverSendsTheirBodySlowlyIsServed`, `TestALongAnswerIsNotCutShort` |
 | The log has the right words for one thing and for several | `internal/hosted/till_test.go`: `TestTheLogSaysOnceThatThereIsSomethingToMend` |
 
