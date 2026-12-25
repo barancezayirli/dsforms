@@ -50,6 +50,9 @@ func scanExport(row dbconn.RowScanner) (e Export, err error) {
 // is being made already, which stays as it is. One that failed is gone then.
 func (m *Main) AskExport(organization, userID string) (e Export, asked bool, err error) {
 	err = m.write(func(tx *sql.Tx) error {
+		if err := stays(tx, organization); err != nil {
+			return err
+		}
 		var making int
 		if err := tx.QueryRow("SELECT COUNT(*) FROM exports WHERE organization_id = ? AND state = ?", organization, ExportMaking).Scan(&making); err != nil {
 			return err
@@ -72,9 +75,13 @@ func (m *Main) AskExport(organization, userID string) (e Export, asked bool, err
 	return e, asked, nil
 }
 
+// ofOneThatStays leaves out the exports of an organization that is being deleted: they are
+// kept until their files are gone.
+const ofOneThatStays = "organization_id IN (SELECT id FROM organizations WHERE leaving_at IS NULL)"
+
 // ExportsOf is those of an organization, the newest first.
 func (m *Main) ExportsOf(organization string) ([]Export, error) {
-	out, err := dbconn.All(m.db, scanExport, exports+"WHERE organization_id = ? ORDER BY asked_at DESC, id LIMIT 10", organization)
+	out, err := dbconn.All(m.db, scanExport, exports+"WHERE organization_id = ? AND "+ofOneThatStays+" ORDER BY asked_at DESC, id LIMIT 10", organization)
 	if err != nil {
 		return nil, fmt.Errorf("list exports: %w", err)
 	}
@@ -92,7 +99,7 @@ func (m *Main) Exports() ([]Export, error) {
 
 // ExportBegun counts that the making of one begins. ErrNotFound: it is not to be made.
 func (m *Main) ExportBegun(id string) error {
-	res, err := m.db.Exec("UPDATE exports SET begun = begun + 1 WHERE id = ? AND state = ?", id, ExportMaking)
+	res, err := m.db.Exec("UPDATE exports SET begun = begun + 1 WHERE id = ? AND state = ? AND "+ofOneThatStays, id, ExportMaking)
 	if err := dbconn.Reached(res, err, ErrNotFound); err != nil {
 		return fmt.Errorf("begin an export: %w", err)
 	}
@@ -103,7 +110,7 @@ func (m *Main) ExportBegun(id string) error {
 // place of, whose files are nobody's from then on. ErrNotFound: it was not being made.
 func (m *Main) ExportDone(id, name string, size int64, until time.Time) (replaced []string, err error) {
 	err = m.write(func(tx *sql.Tx) error {
-		res, err := tx.Exec("UPDATE exports SET state = ?, name = ?, size = ?, until = ?, mail = ? WHERE id = ? AND state = ?",
+		res, err := tx.Exec("UPDATE exports SET state = ?, name = ?, size = ?, until = ?, mail = ? WHERE id = ? AND state = ? AND "+ofOneThatStays,
 			ExportReady, name, size, dbconn.Timestamp(until), mailSends, id, ExportMaking)
 		if err := dbconn.Reached(res, err, ErrNotFound); err != nil {
 			return err

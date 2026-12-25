@@ -13,7 +13,9 @@ import (
 // paid back, in the table second_subscriptions, and which troubles with Stripe whoever runs the
 // service was told of, in stripe_warnings. Neither is news of Stripe, and both are in a copy.
 
-// Second is a subscription that an organization paid for beside another one.
+// Second is a subscription that an organization paid for beside another one. Without an
+// Organization it is one that paid for an organization that was deleted: PaidBack then says that
+// nothing is left to do at Stripe, where nothing is paid back by itself.
 type Second struct {
 	Subscription, Customer, Organization string
 	At                                   time.Time // when it was noted first

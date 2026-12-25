@@ -95,10 +95,31 @@ func searchCustomers(r request) (any, *refusal) {
 
 // The payment page.
 
+// pagesFor refuses a customer that never was, and one that was deleted, for the list of the pages
+// as for a new one. That is unlike ofCustomer (planning/research/phase-3-stripe.md, 2026-12-25).
+func (r request) pagesFor(customer string) *refusal {
+	c, no := r.s.one("customer", customer, "customer")
+	if no == nil && c["deleted"] == true {
+		no = missing("customer", customer)
+	}
+	if no != nil {
+		no.status, no.param = 400, "customer"
+	}
+	return no
+}
+
+func listPages(r request) (any, *refusal) {
+	if customer := r.get("customer"); customer != "" {
+		if no := r.pagesFor(customer); no != nil {
+			return nil, no
+		}
+	}
+	return r.lists("checkout.session", "checkout/sessions", "customer", "status", "subscription")
+}
+
 func makePage(r request) (any, *refusal) {
 	s := r.s
-	if _, no := s.one("customer", r.get("customer"), "customer"); no != nil {
-		no.status = 400
+	if no := r.pagesFor(r.get("customer")); no != nil {
 		return nil, no
 	}
 	var prices []string
@@ -114,10 +135,10 @@ func makePage(r request) (any, *refusal) {
 		return time.Duration(minute)*time.Minute + time.Duration(second)*time.Second
 	}
 	total, currency := int64(0), ""
-	for _, row := range r.rows("line_items") {
+	for n, row := range r.rows("line_items") {
 		price, no := s.one("price", row["price"], "price")
 		if no != nil {
-			no.status = 400
+			no.status, no.param = 400, fmt.Sprintf("line_items[%d][price]", n)
 			return nil, no
 		}
 		if price["active"] != true || s.objects[text(price["product"])]["active"] != true {

@@ -17,6 +17,9 @@ var (
 	// ErrBusy stands beside ErrAway where Stripe says that it gets too many questions: whoever
 	// has more of them to ask stops for now.
 	ErrBusy = errors.New("Stripe has too many questions")
+	// ErrBeside stands beside ErrAway where Stripe refuses a request for naming something that it
+	// doesn't have, a customer or a price: asked again it says the same, so nothing was begun.
+	ErrBeside = errors.New("Stripe doesn't have what the request names")
 	// ErrMissing is the thing a call is about, where Stripe says it doesn't have it. Something
 	// beside it that is missing, a price or an invoice, is ErrAway: nothing is known then.
 	ErrMissing = errors.New("Stripe has no such thing")

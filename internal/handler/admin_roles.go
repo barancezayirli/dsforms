@@ -99,13 +99,14 @@ type refusal struct{ notDone, what string }
 func ownersAlone(a roles.Action) bool { return !roles.As(roles.Admin).Can(a) }
 
 var refusals = map[roles.Action]refusal{
-	roles.Delete:    {"Nothing was deleted.", "delete messages"},
-	roles.Forms:     {"Nothing was changed.", "change forms"},
-	roles.Waitlists: {"Nothing was changed.", "change waitlists"},
-	roles.Rules:     {"Nothing was changed.", "change filter rules"},
-	roles.Send:      {"Nothing was sent.", "send to a waitlist"},
-	roles.TakeAll:   {"Nothing was made.", "export everything"},
-	roles.Name:      {"Nothing was changed.", "change the name"},
+	roles.Delete:             {"Nothing was deleted.", "delete messages"},
+	roles.Forms:              {"Nothing was changed.", "change forms"},
+	roles.Waitlists:          {"Nothing was changed.", "change waitlists"},
+	roles.Rules:              {"Nothing was changed.", "change filter rules"},
+	roles.Send:               {"Nothing was sent.", "send to a waitlist"},
+	roles.TakeAll:            {"Nothing was made.", "export everything"},
+	roles.Name:               {"Nothing was changed.", "change the name"},
+	roles.DeleteOrganization: {"Nothing was deleted.", "delete the organization"},
 }
 
 // refusalOf is what is said of an action that r asks for, on a page and to what is sent.

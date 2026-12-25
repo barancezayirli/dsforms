@@ -139,6 +139,8 @@ func canStand(s pay.Standing) error {
 // the later asked one counts, whichever came first. One that is kept from a clock that was
 // ahead gives way.
 //
+// One that is being deleted is ErrNotFound: nothing is written of it any more.
+//
 // Without a plan that is paid the organization is on the first one, also where whoever made it
 // has another there. But a plan that was never paid, which was given by hand, stays.
 //
@@ -160,7 +162,7 @@ func (m *Main) settle(tx *sql.Tx, organization string, s pay.Standing) error {
 	var asked int64
 	var paidPlan bool
 	err := tx.QueryRow("SELECT COALESCE(b.asked, 0), COALESCE(b.paid_plan, 0) FROM organizations o "+
-		"LEFT JOIN subscriptions b ON b.organization_id = o.id WHERE o.id = ?", organization).Scan(&asked, &paidPlan)
+		"LEFT JOIN subscriptions b ON b.organization_id = o.id WHERE o.id = ? AND o.leaving_at IS NULL", organization).Scan(&asked, &paidPlan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return noOrganization(organization)
 	}
@@ -279,7 +281,7 @@ func (m *Main) Standing(organization string) (pay.Standing, error) {
 // KeepCustomer keeps who an organization is at Stripe, before it has paid anything: without it
 // nobody could be asked about before Stripe tells something. How it stands stays as it is.
 func (m *Main) KeepCustomer(organization, customer string) error {
-	res, err := m.db.Exec("INSERT INTO subscriptions (organization_id, customer) SELECT id, ? FROM organizations WHERE id = ? "+
+	res, err := m.db.Exec("INSERT INTO subscriptions (organization_id, customer) SELECT id, ? FROM organizations WHERE id = ? AND leaving_at IS NULL "+
 		"ON CONFLICT (organization_id) DO UPDATE SET customer = excluded.customer", customer, organization)
 	if err := dbconn.Reached(res, err, noOrganization(organization)); err != nil {
 		return fmt.Errorf("keep who an organization is at Stripe: %w", err)
