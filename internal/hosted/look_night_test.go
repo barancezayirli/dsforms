@@ -13,6 +13,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/hosted"
 	"github.com/barancezayirli/formward/internal/ownprocess"
+	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
@@ -254,15 +255,7 @@ func TestSomeThatCanNotBeReadHoldUpNoneForEver(t *testing.T) { // PAY-AC30, PAY-
 // gets its turn, though the others came first and stay as they are.
 func TestNewsOfManyWhileStripeHangs(t *testing.T) { // PAY-AC30, PAY-R16, second review M3
 	t.Parallel()
-	const many, turn = 12, 45 * time.Second
-	takes := func(t *testing.T, r *running) {
-		t.Helper()
-		began := time.Now()
-		r.catchesUp()
-		if took := time.Since(began); took >= turn {
-			t.Errorf("PAY-R16 while Stripe hangs one turn of the news takes %v, and the next would begin after %v", took, turn)
-		}
-	}
+	const many = 12
 	t.Run("all of it", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -272,7 +265,7 @@ func TestNewsOfManyWhileStripeHangs(t *testing.T) { // PAY-AC30, PAY-R16, second
 			}
 			s.hears(r)
 			mended := s.stripe.Breaks("GET /v1/subscriptions*", stripetest.Never)
-			takes(t, r)
+			r.takesATurn("a Stripe that hangs")
 			mended()
 			r.catchesUp()
 			for n := range many {
@@ -295,8 +288,8 @@ func TestNewsOfManyWhileStripeHangs(t *testing.T) { // PAY-AC30, PAY-R16, second
 			}
 			s.hears(r)
 			for range 6 {
-				takes(t, r)
-				support.Passes(turn)
+				r.takesATurn("a Stripe that hangs")
+				support.Passes(oneTurn)
 			}
 			s.is("PAY-AC30 after six turns the one that can be read has", s.gets(many-1), onSmall)
 			r.stops()
@@ -379,4 +372,91 @@ func TestWhereANightBeginsGoesByTheDay(t *testing.T) { // PAY-AC30, PAY-R16, des
 			})
 		})
 	}
+}
+
+// oneTurn is how long a turn of the news may take: the next one begins after it.
+const oneTurn = 45 * time.Second
+
+// takesATurn is a turn of the news, which ends before the next would begin.
+func (r *running) takesATurn(what string) {
+	r.t.Helper()
+	began := time.Now()
+	r.catchesUp()
+	if took := time.Since(began); took >= oneTurn {
+		r.t.Errorf("PAY-R16 with %s one turn of the news takes %v, and the next would begin after %v", what, took, oneTurn)
+	}
+}
+
+// TestNewsThatNamesNoOrganizationWhileStripeHangs: a turn has its time for all that it asks, also
+// for whom such news is about. Whoever is named comes first, though that news came last.
+func TestNewsThatNamesNoOrganizationWhileStripeHangs(t *testing.T) { // PAY-AC30, PAY-R16, third review I3
+	t.Parallel()
+	const many = 12
+	for kind, tc := range map[string]struct {
+		news  func(s *shop, n int) pay.News
+		where string // what is asked for it
+	}{
+		"a payment": {func(_ *shop, n int) pay.News { return pay.News{Payment: fmt.Sprint("pi_zz", n)} }, "GET /v1/payment_intents/*"},
+		"a customer": {func(s *shop, n int) pay.News {
+			return pay.News{Customer: fmt.Sprint(s.stripe.Does("POST", "customers", "email", fmt.Sprint("zz", n, "@people.example"))["id"])}
+		}, "GET /v1/subscriptions"},
+	} {
+		t.Run("only "+kind, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				s, r := opensAt(t, 1, march)
+				for n := range many {
+					news := tc.news(s, n)
+					news.ID, news.Kind, news.About, news.At = fmt.Sprint("evt_zz", n), "charge.refunded", pay.ACustomer, s.now()
+					s.by(func(m *service.Main) error { return m.NoteNews(news) })
+				}
+				if kind == "a payment" {
+					s.buys(0, "small")
+					s.hears(r)
+				}
+				mended := s.stripe.Breaks(tc.where, stripetest.Never)
+				r.takesATurn("twelve that name only " + kind)
+				if kind == "a payment" {
+					s.is("PAY-AC30 whoever other news names has after one turn", s.gets(0), onSmall)
+				}
+				mended()
+				for range 3 {
+					r.catchesUp()
+				}
+				left, err := s.reading().NewsToLookAt(pay.ACustomer)
+				s.must(err)
+				if len(left) != 0 {
+					t.Errorf("PAY-AC30 once Stripe answers %d of the news are still to be looked at", len(left))
+				}
+				r.stops()
+			})
+		})
+	}
+	t.Run("all but the last of the payments", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			s, r := opensAt(t, 1, march)
+			for n := range many - 1 {
+				s.by(func(m *service.Main) error {
+					return m.NoteNews(pay.News{ID: fmt.Sprint("evt_zz", n), Kind: "charge.refunded", About: pay.ACustomer, Payment: fmt.Sprint("pi_zz", n), At: s.now()})
+				})
+			}
+			s.stripe.Breaks("GET /v1/payment_intents/pi_zz*", stripetest.Never)
+			customer, _ := s.buys(0, "small")
+			s.unheard()
+			paid, _ := s.stripe.Does("GET", "charges", "customer", customer)["data"].([]any)
+			if len(paid) != 1 {
+				t.Fatalf("there are %d payments, want one", len(paid))
+			}
+			s.by(func(m *service.Main) error {
+				return m.NoteNews(pay.News{ID: "evt_zy", Kind: "charge.dispute.created", About: pay.ACustomer, Payment: fmt.Sprint(paid[0].(map[string]any)["payment_intent"]), At: s.now()})
+			})
+			for range 6 {
+				r.takesATurn("eleven payments that nobody can be asked about")
+				support.Passes(oneTurn)
+			}
+			s.is("PAY-AC30 after six turns whoever made the payment that can be read has", s.gets(0), onSmall)
+			r.stops()
+		})
+	})
 }

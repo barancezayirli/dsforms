@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // What is given back where one of two subscriptions is ended: only what was paid for the same days
@@ -342,6 +343,91 @@ func TestOnlyWhatTheOtherOneKeepsWasPaidTwice(t *testing.T) { // PAY-AC32, desig
 				r.catchesUp()
 			}
 			s.is("PAY-AC32 of each payment there came back", s.back(customer), "0 770 770")
+		})
+	}
+}
+
+// TestOfThreeAtOnceItIsAllTheSameWhoseCustomerPays: one customer has all three, or each its own.
+// The first is paid for April (1100 for 30 days), the second from the 10th on (770 for 21) and the
+// third from the 20th on, when it is seen. So of the first 21 days come back, and of the second 11.
+func TestOfThreeAtOnceItIsAllTheSameWhoseCustomerPays(t *testing.T) { // PAY-AC32, design E6, third review I4
+	t.Parallel()
+	for _, customers := range []int{1, 3} {
+		three := func(t *testing.T) (s *shop, r *running, all []string) {
+			s, r, a, first := inTheMonth(t, "small")
+			all = []string{a}
+			next := func(before string) (subscription string) {
+				s.cancels(before)
+				if customers == 1 {
+					return s.buysAgain(0, a, "small")
+				}
+				customer, subscription := s.buys(0, "small")
+				all = append(all, customer)
+				return subscription
+			}
+			s.at(inApril(10, 10))
+			second := next(first)
+			s.at(inApril(20, 10))
+			next(second)
+			return s, r, all
+		}
+		back := func(s *shop, all []string) string {
+			var out []string
+			for _, customer := range all {
+				out = append(out, s.back(customer))
+			}
+			return strings.Join(out, " ")
+		}
+		const want = "0 770 404 0"
+		for _, news := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%d customers, by news %v", customers, news), func(t *testing.T) {
+				t.Parallel()
+				s, r, all := three(t)
+				if news {
+					s.hears(r)
+				} else {
+					s.unheard()
+				}
+				for range 2 {
+					r.catchesUp()
+					s.sleeps(r)
+				}
+				s.is("PAY-AC32 of each payment there came back", back(s, all), want)
+			})
+		}
+		t.Run(fmt.Sprintf("%d customers, noted before the first is ended", customers), func(t *testing.T) {
+			t.Parallel()
+			s, r, all := three(t)
+			s.hears(r)
+			ends, letGo := s.stripe.Holds("DELETE /v1/subscriptions/*")
+			defer letGo()
+			turn := make(chan struct{})
+			go func() { defer close(turn); r.LookAtStripe(context.Background()) }()
+			support.Within(t, support.Hangs, ends, "the first of them to be ended")
+			noted, err := s.reading().Seconds()
+			s.must(err)
+			if len(noted) != 2 {
+				t.Errorf("PAY-AC32 as the first of them is ended %d are noted, want both", len(noted))
+			}
+			letGo()
+			support.Within(t, support.Hangs, turn, "the end of the turn")
+			r.settled()
+			s.is("PAY-AC32 of each payment there came back", back(s, all), want)
+		})
+		t.Run(fmt.Sprintf("%d customers, nothing can be given back before the next start", customers), func(t *testing.T) {
+			t.Parallel()
+			s, r, all := three(t)
+			s.hears(r)
+			mended := s.stripe.Breaks("POST /v1/refunds", stripetest.Fails)
+			r.catchesUp()
+			r.stops()
+			mended()
+			r = s.opens()
+			for range 2 {
+				r.catchesUp()
+				s.sleeps(r)
+			}
+			s.is("PAY-AC32 after the next start, of each payment there came back", back(s, all), want)
 		})
 	}
 }
