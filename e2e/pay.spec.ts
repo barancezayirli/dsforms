@@ -216,6 +216,22 @@ test('PAY-AC7: at 320 px, by the keyboard alone, to the payment page', async ({ 
   expect((await sums(page)).monthly).toBe(480_000 + 240_000);
 });
 
+test('PAY-AC40: from a limit to the plans at 320 px, by the keyboard alone, and nobody else is led there', async ({ opens, browserOf, hosted }) => {
+  const page = await opens('/admin/tokens', ada, { viewport: { width: 320, height: 640 } });
+  const way = notices(page).getByRole('link', { name: 'See plans' });
+  for (let n = 0; n < 60 && !(await way.evaluate((is) => is === document.activeElement)); n++) await page.keyboard.press('Tab');
+  await expect(way, 'Tab comes to it').toBeFocused();
+  await expect(main(page)).not.toContainText('Ask us for more');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth), 'nothing is scrolled sideways').toBeLessThanOrEqual(320);
+  await page.keyboard.press('Enter');
+  await heading(page, 'Choose a plan');
+
+  const admin = await (await browserOf(ada)).newPage();
+  await admin.goto(hosted.at('Boxworks', '/admin/tokens'));
+  await expect(notices(admin)).toContainText([`${mia}, the owner, can change the plan.`]);
+  await expect(notices(admin).getByRole('link')).toHaveCount(0);
+});
+
 test('PAY-AC11, plan.usage.admin: an admin sees the plan and whom to ask, and no price', async ({ browserOf, hosted }) => {
   const page = await (await browserOf(ada)).newPage();
   await page.goto(hosted.at('Boxworks', '/admin/plan'));

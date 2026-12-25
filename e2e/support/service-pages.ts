@@ -60,6 +60,17 @@ export const world: Holds = {
   ],
   alone: [alone],
 };
+/** What is sold, with a first plan of one form. */
+const oneForm: Sold = { ...sold, Start: { ...sold.Start, settings: { ...sold.Start.settings, forms: '1' } } };
+/** The one way to more on the page is the plans. */
+const leadsToThePlans = async ({ page }: Here) => {
+  await expect(main(page).getByRole('link', { name: 'See plans' })).toHaveCount(1);
+  await expect(main(page).getByRole('link', { name: 'Ask us for more' })).toHaveCount(0);
+};
+const tellsWhoCan = async ({ page }: Here) => {
+  await says(page, `${owner}, the owner, can change the plan.`);
+  await expect(main(page).getByRole('link', { name: 'See plans' })).toHaveCount(0);
+};
 /** The same, with other limits. */
 const with_ = (limits: Holds['limits'], more: Partial<Holds['organizations'][number]> = {}): Holds => ({ ...world, limits, organizations: world.organizations.map((o, n) => (n ? o : { ...o, ...more })) });
 /** Of the first organization. */
@@ -652,6 +663,24 @@ export const ofTheService: ServiceState[] = [
     await expect(atStripe(here.page, 'invoice')).toBeVisible();
     await here.page.goto(here.hosted.at(first, '/admin/plan'));
     await notice(here.page, 'Your bank wants you to confirm the payment');
+  } },
+  // A limit where a plan is sold that has more (T23 of phase 3): an owner is led to the plans, and anybody else reads who can change it.
+  { name: 'forms, with every form there may be, where a plan has more', template: 'dashboard.html', who: owner, sells: oneForm, path: at('/admin/forms'), drawn: { not: '"limit.reached.shapes" with "See plans" in place of "Ask us for more"' }, act: leadsToThePlans },
+  { name: 'forms, with every form there may be, for an admin where a plan has more', template: 'dashboard.html', who: admin, sells: oneForm, path: at('/admin/forms'), drawn: { not: '"limit.reached.shapes" with the sentence of "plan.usage.admin"' }, act: tellsWhoCan },
+  { name: 'new form, with every form there may be, where a plan has more', template: 'form_new.html', who: owner, sells: oneForm, path: at('/admin/forms/new'), drawn: { not: '"form.new.limit" with "See plans" in place of "Ask us for more"' }, act: leadsToThePlans },
+  { name: 'the members, every place is taken, where a plan has more', template: 'members.html', who: owner, sells: sold, path: at('/admin/members'), drawn: { not: '"org.members.limit" with "See plans" in place of "Ask us for more"' }, act: leadsToThePlans },
+  { name: 'invite, every place is taken, where a plan has more', template: 'members_invite.html', who: owner, sells: sold, path: at('/admin/members/invite'), drawn: { not: '"org.members.limit" with "See plans" in place of "Ask us for more"' }, act: leadsToThePlans },
+  { name: 'new email, with a plan that has none, where another has', template: 'broadcast_new.html', who: owner, sells: sold, path: at(`/admin/waitlists/${list.id}/broadcast`), drawn: { not: '"waitlist.write.plan" with "See plans" in place of "Ask us for more"' }, act: leadsToThePlans },
+  { name: 'tokens, with a plan that has no agents, where another has', template: 'tokens.html', who: owner, sells: sold, path: at('/admin/tokens'), drawn: { not: '"settings.tokens.plan" with "See plans" in place of "Ask us for more"' }, act: leadsToThePlans },
+  { name: 'tokens, with a plan that has no agents, for a member where another has', template: 'tokens.html', who: member, sells: sold, path: at('/admin/tokens'), drawn: { not: '"settings.tokens.plan" with the sentence of "plan.usage.admin"' }, act: tellsWhoCan },
+  { name: 'form, while some wait, where a plan has more', template: 'form_detail.html', who: owner, sells: sold, holds: waiting, path: at(`/admin/forms/${form.id}`), drawn: { not: '"limit.waiting.close" with "See plans" in place of "Ask us for more"' }, act: leadsToThePlans },
+  { name: 'another organization, with a free one already, where a plan is sold', template: 'organization_new.html', who: owner, sells: sold, path: at('/admin/organizations/new'), drawn: { not: 'the box of "limit.reached.shapes", with "You have a free organization already." and "See plans"' }, act: async (here) => {
+    await field(here.page, 'Name').fill('Harbour');
+    await button(here.page, 'Create organization').click();
+    await expect(switcher(here.page).locator('summary')).toContainText('Harbour');
+    await here.page.goto(here.hosted.at(first, '/admin/organizations/new'));
+    await notice(here.page, 'You have a free organization already.');
+    await leadsToThePlans(here);
   } },
   { name: 'new form, with every form there may be', template: 'form_new.html', who: owner, path: at('/admin/forms/new'), drawn: 'form.new.limit', holds: with_({ forms: 1 }) },
   { name: 'new form, the last place was taken meanwhile', template: 'form_new.html', who: owner, path: at('/admin/forms/new'), drawn: 'form.new.limit', act: async ({ page, hosted }) => {
