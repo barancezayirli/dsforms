@@ -261,6 +261,23 @@ func TestTheSmallestSumIsUpToTheAccount(t *testing.T) { // PAY-E27
 	}
 }
 
+// TestACreditThatIsLeftOverIsTakenOffTheNextMonth: a month that costs less than what comes back on its
+// invoice takes nothing, and leaves the rest.
+func TestACreditThatIsLeftOverIsTakenOffTheNextMonth(t *testing.T) { // PAY-R13, T27 I1
+	t.Parallel()
+	s := New(t)
+	_, plan := s.Sells("Harbour", 1000, nil)
+	customer, sub := s.Bought("org-a", Good, plan)
+	s.Does("POST", "invoiceitems", "subscription", sub, "amount", "-1014", "currency", "usd", "description", "zz back")
+	for n, want := range []float64{0, 986, 1000} {
+		s.Advance(time.Date(s.Now().Year(), s.Now().Month()+1, 1, 12, 0, 0, 0, time.UTC))
+		newest := s.Does("GET", "invoices", "subscription", sub)["data"].([]any)[0].(map[string]any)
+		if newest["amount_due"] != want || newest["status"] != "paid" {
+			t.Errorf("month %d after it takes %v and is %v, want %v; the customer has %v", n+1, newest["amount_due"], newest["status"], want, s.Does("GET", "customers/"+customer)["balance"])
+		}
+	}
+}
+
 func TestItAnswersOverHTTP(t *testing.T) { // design §5
 	t.Parallel()
 	s := New(t).Serve()

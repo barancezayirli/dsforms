@@ -11,6 +11,7 @@ import (
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // Every choice while a payment is missing, as hosted_change_sweep_test.go has them where all is paid
@@ -606,39 +607,9 @@ func (w aMissingCell) kinds() []string {
 }
 
 // inPairs are as few of them as it takes for any two kinds that come together to meet, with each
-// state and each moment among them. The one with the most that is new comes first.
-func inPairs(all []aMissingCell) (few []aMissingCell) {
-	brings := func(w aMissingCell) (all []string) {
-		sides := w.kinds()
-		for i, a := range sides {
-			for _, b := range sides[i+1:] {
-				all = append(all, a+" / "+b)
-			}
-		}
-		return append(all, w.state, w.at.String())
-	}
-	met := map[string]bool{}
-	for {
-		best, most := aMissingCell{}, 0
-		for _, one := range all {
-			n := 0
-			for _, what := range brings(one) {
-				if !met[what] {
-					n++
-				}
-			}
-			if n > most {
-				best, most = one, n
-			}
-		}
-		if most == 0 {
-			return few
-		}
-		few = append(few, best)
-		for _, what := range brings(best) {
-			met[what] = true
-		}
-	}
+// state and each moment among them.
+func inPairs(all []aMissingCell) []aMissingCell {
+	return support.InPairs(all, func(w aMissingCell) (sides, more []string) { return w.kinds(), []string{w.state, w.at.String()} })
 }
 
 func missingTable(t *testing.T, cells []aMissingCell) {

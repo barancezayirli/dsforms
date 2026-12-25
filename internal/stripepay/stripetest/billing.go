@@ -148,7 +148,7 @@ func (s *Stripe) invoice(sub obj, reason string, lines []obj) obj {
 	for _, one := range waited { // it is on this one now, and waits no more
 		one["invoice"] = id
 	}
-	if due := whole(i["amount_due"]); due < s.smallest {
+	if due := whole(i["amount_due"]); due > 0 && due < s.smallest { // a credit that is left over stays the balance
 		i["ending_balance"], i["amount_due"], i["amount_remaining"] = due, int64(0), int64(0)
 	}
 	customer["balance"] = i["ending_balance"]
