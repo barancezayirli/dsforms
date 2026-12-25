@@ -1,0 +1,64 @@
+GET /admin 200 
+GET /admin/organizations/new 200 
+GET /admin/forms 200 
+GET /admin/waitlists 200 
+GET /admin/quarantine 200 
+GET /admin/rules 200 
+GET /admin/organization 200 
+GET /admin/members 200 
+GET /admin/plan 200 
+GET /admin/tokens 200 
+GET /admin/account 200 
+GET /admin/forms/new 200 
+GET /admin?range=7 200 
+GET /admin?range=30 200 
+GET /admin?range=90 200 
+GET /admin/forms/6408 200 
+GET /admin/forms/a357 200 
+GET /admin/forms/a357/submissions/16c0 200 
+GET /admin/forms/6408/submissions/dc74 200 
+GET /admin/forms/6408/submissions/7390 200 
+GET /admin/forms/6408/edit 200 
+GET /admin/forms/a357/edit 200 
+GET /admin/waitlists/new 200 
+GET /admin/waitlists/4329 200 
+GET /admin/waitlists/4329/edit 200 
+GET /admin/quarantine?sel=50a9 200 
+GET /admin/quarantine?sel=054c 200 
+GET /admin/members/invite 200 
+GET /admin/tokens/new 200 
+GET /admin/forms/6408/export 200 
+GET /admin/forms/a357/export 200 
+GET /admin/waitlists/4329/export 200 
+GET /admin/waitlists/4329/broadcast 200 
+GET /admin/waitlists/4329/broadcasts/5591 200 
+member rename: 303 unchanged "Nothing was changed. You are a member of ⁨Acme⁩ now, and only owners and admins change the"
+member agent delete_submission: HTTP 401 "invalid token\n" unchanged
+member agent add_block_rule: HTTP 401 "invalid token\n" unchanged
+member agent list_filter_rules: HTTP 401 "invalid token\n" unchanged
+member agent empty_quarantine: HTTP 401 "invalid token\n" unchanged
+member agent delete_quarantined: HTTP 401 "invalid token\n" unchanged
+admin: make owner less: 303 unchanged "Only an owner can do this. Ask ⁨ada@example.com⁩."
+admin: remove owner (ask): 303 unchanged "Only an owner can do this. Ask ⁨ada@example.com⁩."
+admin: remove owner: 303 unchanged "Only an owner can do this. Ask ⁨ada@example.com⁩."
+admin: make member an owner: 303 unchanged "Only an owner can do this. Ask ⁨ada@example.com⁩."
+admin: invite an owner: 200 unchanged ""
+admin: end owner token: 404 unchanged ""
+admin tokens page: mia agent
+admin members page: Person Role Joined  Remove A ada@example.com  Owner Dec 25, 2026  C cleo2@example.com   Admin Member  Dec 25, 2026  Remove M Mia@example.com you  Admin Dec 25, 2026  Invites waiting I ivy@example.com Member, invited today What each
+admin invite roles offered: admin,member
+admin plan:  Plan ⁨Acme⁩ is on the Start plan. What you use Submissions this month 6 of 500 Counts start again on January 1. Forms 2 of 20 Users 4 of 10, 1 invite Start 20 forms : included 10 users : included 500
+admin rename: Acme Co
+admin new form: true
+admin delete form: 302 CHANGED "Form deleted."
+admin add rule: 303 CHANGED "Rule added."
+admin export: 200
+admin end member token: 404 unchanged ""
+member agent delete_submission: ERR You can't do this here. Only owners and admins can. unchanged
+member agent add_block_rule: ERR You can't do this here. Only owners and admins can. unchanged
+member agent list_filter_rules: ERR You can't do this here. Only owners and admins can. unchanged
+member agent empty_quarantine: ERR You can't do this here. Only owners and admins can. unchanged
+member agent delete_quarantined: ERR You can't do this here. Only owners and admins can. unchanged
+admin tokens page with a member token:  New token API tokens What your agents and apps may do here. Tokens Name May Forms Last used Until Revoke cleo agent cleo2@example.com read, write All forms Dec 25, 2026 01:09 No end Revoke mia agent read, write, delete All forms Dec 25, 2026 01:05 No end Revoke Connected apps App May Forms Connected Last used Disconnect QA helper 127.0.0.1:18919 read All forms Dec 25, 2026 01:06 Dec 25, 2026 01:06 Disconnect
+admin end member token: 303 CHANGED "Token revoked. Any client using it is refused from now on."
+member tokens page:  New token API tokens What your agents and apps may do here. No agent has access Make a token, or connect an app to /mcp and approve it here. New token Connected apps No apps connected Point an MCP client at http://127.0.0.1:18900/mcp without a token and it will ask you to sign in here and approve i
