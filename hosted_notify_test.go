@@ -1054,43 +1054,49 @@ func TestAYesIsNotLostWhileItCanNotBeRead(t *testing.T) { // ORG-AC36, design E1
 // stranger none.
 func TestWhateverCanNotBeReadLosesNoEmail(t *testing.T) { // ORG-AC36, design E15
 	t.Parallel()
-	w := newWritesTo(t)
-	w.allows(plan.Change{Messages: number(100_000)})
-	ada := w.as(w.ada, w.acme)
-	want := map[string]int{"said": 1, "ours": 1, "unsaid": 0}
-	for form, to := range map[string]string{"said": stranger, "ours": w.mia.Username, "unsaid": "other@lind.example"} {
-		w.saves(ada, w.form(w.acme, form), to)
-	}
-	w.saysYes(w.link(stranger, 1))
-	w.runs()
-
-	q := dbfail.Watch(t, w.main.DB())
-	q.WithWhatIsLeft()
-	round, accepted := 0, map[string]bool{}
-	word := func(form string) string { return fmt.Sprintf("zz-%s-%d.", form, round) }
-	q.Each(t, func() {
-		round++
-		for form := range want {
-			a := writes(t, w.hosted, round, "/f/"+form, chrome, "message="+word(form))
-			w.settled()
-			accepted[form] = a.status == http.StatusFound || a.status == http.StatusOK
-		}
-	}, func(refused string) {
-		q.Unwatched(func() {
-			for form, n := range want {
-				if w.told(word(form)) > n {
-					t.Errorf("ORG-AC36 %s: the form %q has %d emails of a message, want %d at most", refused, form, w.told(word(form)), n)
-				}
+	const parts = 6
+	for part := range parts {
+		t.Run(fmt.Sprintf("part %d of %d", part+1, parts), func(t *testing.T) {
+			t.Parallel()
+			w := newWritesTo(t)
+			w.allows(plan.Change{Messages: number(100_000)})
+			ada := w.as(w.ada, w.acme)
+			want := map[string]int{"said": 1, "ours": 1, "unsaid": 0}
+			for form, to := range map[string]string{"said": stranger, "ours": w.mia.Username, "unsaid": "other@lind.example"} {
+				w.saves(ada, w.form(w.acme, form), to)
 			}
-			w.later(24 * time.Hour)
+			w.saysYes(w.link(stranger, 1))
 			w.runs()
-			for form, n := range want {
-				if accepted[form] && w.told(word(form)) != n {
-					t.Errorf("design E15 %s: the form %q took a message, of which %d emails went in the end, want %d", refused, form, w.told(word(form)), n)
+
+			q := dbfail.Watch(t, w.main.DB())
+			q.WithWhatIsLeft()
+			round, accepted := 0, map[string]bool{}
+			word := func(form string) string { return fmt.Sprintf("zz-%s-%d.", form, round) }
+			q.EachOf(t, part, parts, func() {
+				round++
+				for form := range want {
+					a := writes(t, w.hosted, round, "/f/"+form, chrome, "message="+word(form))
+					w.settled()
+					accepted[form] = a.status == http.StatusFound || a.status == http.StatusOK
 				}
-			}
+			}, func(refused string) {
+				q.Unwatched(func() {
+					for form, n := range want {
+						if w.told(word(form)) > n {
+							t.Errorf("ORG-AC36 %s: the form %q has %d emails of a message, want %d at most", refused, form, w.told(word(form)), n)
+						}
+					}
+					w.later(24 * time.Hour)
+					w.runs()
+					for form, n := range want {
+						if accepted[form] && w.told(word(form)) != n {
+							t.Errorf("design E15 %s: the form %q took a message, of which %d emails went in the end, want %d", refused, form, w.told(word(form)), n)
+						}
+					}
+				})
+			})
 		})
-	})
+	}
 }
 
 // TestAVisitorWaitsForNoneOfThis: while the table can't be read and while the main database
