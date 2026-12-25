@@ -413,6 +413,22 @@ func (c *Client) payment(ctx context.Context, have known, i *stripe.Invoice) (pa
 	return p, nil
 }
 
+// lost says whether the money of a charge that is marked as disputed is gone, or may yet be.
+// The charge keeps its mark when the dispute was won, so it is each dispute's own state that
+// says (planning/research/phase-3-stripe.md): one that was won, and a warning that was closed,
+// take nothing.
+func (c *Client) lost(ctx context.Context, charge string) (bool, error) {
+	params := &stripe.DisputeListParams{Charge: stripe.String(charge)}
+	params.Limit = stripe.Int64(pageSize)
+	all, err := whole(ctx, c.sc.V1Disputes.List(ctx, params))
+	if err != nil {
+		return false, failed(ctx, "reading the disputes of a charge", err)
+	}
+	return len(all) == 0 || slices.ContainsFunc(all, func(d *stripe.Dispute) bool {
+		return d.Status != stripe.DisputeStatusWon && d.Status != stripe.DisputeStatusWarningClosed
+	}), nil
+}
+
 // paid are the last paid invoices of a subscription and each earlier one of which money was
 // paid back or is disputed, the newest first. The customer's charges say which those are, in
 // one list; each of them costs one request more, which finds its invoice.
@@ -438,6 +454,15 @@ func (c *Client) paid(ctx context.Context, have known, customer, subscription st
 		if charge.AmountRefunded == 0 && !charge.Disputed || charge.PaymentIntent == nil {
 			continue
 		}
+		lost := false
+		if charge.Disputed {
+			if lost, err = c.lost(ctx, charge.ID); err != nil {
+				return nil, err
+			}
+			if !lost && charge.AmountRefunded == 0 {
+				continue
+			}
+		}
 		of := &stripe.InvoicePaymentListParams{Payment: &stripe.InvoicePaymentListPaymentParams{
 			Type: stripe.String("payment_intent"), PaymentIntent: stripe.String(charge.PaymentIntent.ID)}}
 		of.AddExpand("data.invoice")
@@ -460,7 +485,7 @@ func (c *Client) paid(ctx context.Context, have known, customer, subscription st
 				n, out = len(out), append(out, p)
 			}
 			out[n].PaidBack.Amount += charge.AmountRefunded
-			out[n].Disputed = out[n].Disputed || charge.Disputed
+			out[n].Disputed = out[n].Disputed || lost
 		}
 	}
 	slices.SortStableFunc(out, func(a, b pay.Payment) int { return b.At.Compare(a.At) })
