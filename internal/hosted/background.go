@@ -54,6 +54,8 @@ type BackgroundOptions struct {
 	Webhook handler.WebhookSender
 	// Accounts sends the emails of the service itself, those about a limit too. Nil sends none.
 	Accounts *Accounts
+	// Till is where plans and extras are paid, and nil where Stripe isn't set up.
+	Till Till
 
 	// Nightly is what the round does of each organization beside its own, and beside the
 	// look at its limits.

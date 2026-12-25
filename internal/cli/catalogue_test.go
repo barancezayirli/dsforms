@@ -1,0 +1,238 @@
+package cli
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+	"unicode"
+
+	"github.com/barancezayirli/formward/internal/dirstate"
+	"github.com/barancezayirli/formward/internal/pay"
+	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
+)
+
+// The commands where plans are sold in Stripe (T20 of phase 3): "plan check" says at once what
+// the service would say of what is set up there, and changes nothing; and a plan is changed there
+// alone. What is expected comes from planning/specs/payments.md, the design's §2 and §3, and the
+// epic's T20. Every name, number and price is made up.
+
+// sells sets Stripe up for the commands: with three plans and an extra that are all right.
+// It gives their ids there, by a short name.
+func sells(t *testing.T) (*stripetest.Stripe, map[string]string) {
+	t.Helper()
+	s := stripetest.New(t).Serve()
+	real := stripeAt
+	t.Cleanup(func() { stripeAt = real })
+	stripeAt = s.URL
+	t.Setenv("STRIPE_KEY", stripetest.Key)
+	t.Setenv("STRIPE_WEBHOOK_SECRET", stripetest.Secret)
+	id := map[string]string{}
+	id["start"], _ = s.Sells("Start", 0, map[string]string{"formward": "plan", "first": "yes", "place": "1", "forms": "3", "users": "2", "submissions": "70", "held_days": "9", "emails": "0", "agents": "no"})
+	id["small"], _ = s.Sells("Small", 1100, map[string]string{"formward": "plan", "place": "2", "forms": "13", "users": "12", "submissions": "170", "held_days": "19", "emails": "40", "agents": "yes"})
+	id["big"], _ = s.Sells("Big", 3300, map[string]string{"formward": "plan", "place": "3", "forms": "31", "users": "21", "submissions": "710", "held_days": "29", "emails": "410", "agents": "yes"})
+	id["mail"], _ = s.Sells("Email", 700, map[string]string{"formward": "extra", "place": "1", "emails": "430"})
+	return s, id
+}
+
+// noSecret fails if a command shows one of the two settings.
+func noSecret(t *testing.T, what, said string) {
+	t.Helper()
+	if strings.Contains(said, stripetest.Key) || strings.Contains(said, stripetest.Secret) {
+		t.Errorf("PAY-R15 %s shows a secret", what)
+	}
+}
+
+// asksOnly fails if Stripe was asked to change something.
+func asksOnly(t *testing.T, s *stripetest.Stripe, from int) {
+	t.Helper()
+	for _, one := range s.Asked()[from:] {
+		if one.Method != "GET" {
+			t.Errorf("PAY-AC3 a check sends Stripe %s %s", one.Method, one.Path)
+		}
+	}
+}
+
+func TestPlanCheckOfAListThatIsRight(t *testing.T) { // PAY-AC3, PAY-AC1
+	h := newHosted(t)
+	s, _ := sells(t)
+	before, files, asked := h.all(), dirstate.Of(t, h.dir), len(s.Asked())
+	said := works(t, "plan", "check")
+	last := -1
+	for _, name := range []string{"Start", "Small", "Big", "Email"} { // in the order they are sold in
+		at := strings.Index(said, name)
+		if at <= last {
+			t.Errorf("PAY-AC1 it doesn't name %s after those before it:\n%s", name, said)
+		}
+		last = at
+	}
+	for _, number := range []string{"13", "170", "19", "40", "430"} {
+		if !strings.Contains(said, number) {
+			t.Errorf("PAY-AC3 it doesn't show the limit %s:\n%s", number, said)
+		}
+	}
+	noSecret(t, "plan check", said)
+	if h.all() != before || dirstate.Of(t, h.dir) != files {
+		t.Error("PAY-AC3 a check changed something")
+	}
+	if len(s.Asked()) == asked {
+		t.Error("PAY-AC3 Stripe wasn't asked")
+	}
+	asksOnly(t, s, asked)
+}
+
+// TestPlanCheckNamesEveryMistake as the service does, and changes nothing.
+func TestPlanCheckNamesEveryMistake(t *testing.T) { // PAY-AC3, design E13
+	h := newHosted(t)
+	works(t, "plan", "list")
+	s, id := sells(t)
+	s.Does("POST", "products/"+id["small"], "metadata[forms]", "1,000", "metadata[agents]", "maybe")
+	s.Does("POST", "products/"+id["mail"], "metadata[emails]", "1.5")
+	before, files, asked := h.all(), dirstate.Of(t, h.dir), len(s.Asked())
+	out, errOut, code := run("plan", "check")
+	if code != 1 {
+		t.Errorf("PAY-AC3 with mistakes it ends with %d, want 1", code)
+	}
+	for _, parts := range [][]string{{"Small", "forms", "1,000"}, {"Small", "agents", "maybe"}, {"Email", "emails", "1.5"}} {
+		found := false
+		for line := range strings.Lines(errOut) {
+			found = found || strings.Contains(line, parts[0]) && strings.Contains(line, parts[1]) && strings.Contains(line, parts[2])
+		}
+		if !found {
+			t.Errorf("PAY-AC3 no line names %q:\n%s", parts, out+errOut)
+		}
+	}
+	noSecret(t, "plan check", out+errOut)
+	if h.all() != before || dirstate.Of(t, h.dir) != files {
+		t.Error("PAY-AC3 a check with mistakes changed something")
+	}
+	asksOnly(t, s, asked)
+}
+
+// TestPlanCheckWithoutAnAnswer: that Stripe doesn't answer is said as that, and as no mistake of
+// whoever set it up.
+func TestPlanCheckWithoutAnAnswer(t *testing.T) { // PAY-AC3, PAY-R16
+	newHosted(t)
+	s, _ := sells(t)
+	for what, how := range map[string]stripetest.Trouble{"away": stripetest.Away, "failing": stripetest.Fails, "answering half": stripetest.Garbled} {
+		mended := s.Breaks("* *", how)
+		out, errOut, code := run("plan", "check")
+		mended()
+		if code != 1 || out != "" || !strings.HasPrefix(errOut, "Error") || !strings.Contains(errOut, "Stripe") || strings.Contains(errOut, "first") {
+			t.Errorf("PAY-AC3 with Stripe %s it ends with %d, %q and %q", what, code, out, errOut)
+		}
+		noSecret(t, "plan check", out+errOut)
+	}
+	wrong := stripetest.Key + "zz"
+	t.Setenv("STRIPE_KEY", wrong)
+	out, errOut, code := run("plan", "check")
+	if code != 1 || !strings.Contains(errOut, "Stripe") {
+		t.Errorf("PAY-AC3 with a wrong key it ends with %d and %q", code, errOut)
+	}
+	if strings.Contains(out+errOut, wrong) {
+		t.Error("PAY-R15 with a wrong key it shows the key")
+	}
+}
+
+func TestPlanCheckWhereStripeIsNotSetUp(t *testing.T) { // PAY-AC5, PAY-R4
+	newHosted(t)
+	t.Setenv("STRIPE_KEY", "")
+	t.Setenv("STRIPE_WEBHOOK_SECRET", "")
+	out, errOut, code := run("plan", "check")
+	if code != 1 || out != "" || !strings.Contains(errOut, "STRIPE_KEY") || strings.Contains(errOut, "Unknown command") {
+		t.Errorf("PAY-AC5 without Stripe it ends with %d, %q and %q; want 1 and the setting that is missing", code, out, errOut)
+	}
+	s, _ := sells(t)
+	t.Setenv("STRIPE_WEBHOOK_SECRET", "")
+	out, errOut, code = run("plan", "check")
+	if code != 1 || !strings.Contains(errOut, "STRIPE_WEBHOOK_SECRET") {
+		t.Errorf("PAY-R15 with one of the two settings it ends with %d and %q", code, errOut)
+	}
+	noSecret(t, "plan check", out+errOut)
+	if n := len(s.Asked()); n != 0 {
+		t.Errorf("PAY-R15 with one of the two settings Stripe is asked %d times", n)
+	}
+}
+
+// TestAPlanIsNotChangedByCommandWhereItIsSold: it says where it is changed. What is agreed with
+// one organization stays a command.
+func TestAPlanIsNotChangedByCommandWhereItIsSold(t *testing.T) { // PAY-AC5, PAY-R4, design §3
+	h := newHosted(t)
+	works(t, smallPlan...)
+	works(t, bigPlan...)
+	org := h.organization("Boxworks", "ada@x.example")
+	s, _ := sells(t)
+	before := h.all()
+	for _, args := range [][]string{smallPlan, {"plan", "set", "small", "forms=9"}, {"plan", "set", "small"}, {"plan", "set"}, {"plan", "set", "big", "first=yes"}, {"org", "plan", org, "big"}, {"org", "plan"}} {
+		out, errOut, code := run(args...)
+		if code != 1 || out != "" || !strings.Contains(errOut, "Stripe") || strings.Contains(errOut, "Usage") {
+			t.Errorf("PAY-AC5 %q ends with %d, %q and %q; want 1 and that plans are changed in Stripe", args, code, out, errOut)
+		}
+		noSecret(t, args[0], errOut)
+		if after := h.all(); after != before {
+			t.Fatalf("PAY-AC5 %q was refused and changed something.\nbefore:\n%s\nafter:\n%s", args, before, after)
+		}
+	}
+	works(t, "org", "exception", org, "forms=9", "until=2999-03-31", "why=their campaign")
+	if got := h.forms(org); got != 9 {
+		t.Errorf("PAY-AC5 with an exception it has %d forms, want 9", got)
+	}
+	works(t, "org", "list")
+	works(t, "plan", "list")
+	if n := len(s.Asked()); n != 0 {
+		t.Errorf("PAY-R1 commands that need nothing of Stripe asked it %d times", n)
+	}
+
+	// Without the two settings it is as ever.
+	t.Setenv("STRIPE_KEY", "")
+	t.Setenv("STRIPE_WEBHOOK_SECRET", "")
+	works(t, "plan", "set", "small", "forms=8")
+}
+
+// TestTheNameOfAPlanFromStripeStaysInItsLine, whatever was typed there: a terminal obeys what it
+// is sent.
+func TestTheNameOfAPlanFromStripeStaysInItsLine(t *testing.T) { // PAY-AC1
+	h := newHosted(t)
+	s, id := sells(t)
+	const odd = "Small\x1b[2J\r\u202e <b>& 日本"
+	s.Does("POST", "products/"+id["small"], "name", odd)
+	offer := func(id string, cents int64, place int) pay.Offer {
+		return pay.Offer{Product: id, Price: "price_" + id, Sum: pay.Money{Amount: cents, Currency: "usd"}, Place: place, OnSale: true}
+	}
+	said := map[string]string{"plan check": works(t, "plan", "check")}
+	s.Does("POST", "products/"+id["small"], "metadata[forms]", "\x1b[2Jabc")
+	_, errOut, _ := run("plan", "check")
+	said["plan check with a mistake"] = errOut
+	h.must(h.TakeCatalogue(pay.Catalogue{Plans: []pay.Plan{
+		{Offer: offer("prod_a", 0, 1), Name: "Start", First: true, Forms: 3},
+		{Offer: offer("prod_b", 1100, 2), Name: odd, Forms: 13},
+	}}))
+	said["plan list"] = works(t, "plan", "list")
+	for what, text := range said {
+		if !strings.Contains(text, "Small") || !strings.Contains(text, "<b>& 日本") {
+			t.Errorf("PAY-AC1 %s doesn't show the name as it was typed:\n%q", what, text)
+		}
+		for _, r := range text {
+			if r != '\n' && r != '\t' && (unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r)) {
+				t.Errorf("PAY-AC1 %s has the sign %U in it:\n%q", what, r, text)
+				break
+			}
+		}
+	}
+}
+
+// TestPlanCheckNeedsNoDatabase: somebody sets Stripe up before the service has ever run, and
+// a folder that isn't there isn't made.
+func TestPlanCheckNeedsNoDatabase(t *testing.T) { // PAY-AC3
+	folder := t.TempDir()
+	t.Setenv("HOSTED_DIR", filepath.Join(folder, "new"))
+	t.Setenv("DB_PATH", "")
+	t.Setenv("SECRET_KEY", "")
+	sells(t)
+	before := dirstate.Of(t, folder)
+	if said := works(t, "plan", "check"); !strings.Contains(said, "Small") {
+		t.Errorf("PAY-AC3 before the first start it says %q", said)
+	}
+	if after := dirstate.Of(t, folder); after != before {
+		t.Errorf("PAY-AC3 a check before the first start has made something:\n%s", after)
+	}
+}

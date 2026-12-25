@@ -11,10 +11,15 @@ import (
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/stripepay"
 )
 
 // The commands of the hosted service, which is where HOSTED_DIR is set: its plans and
 // its organizations. An install knows nothing of them.
+
+// stripeAt is where Stripe answers. It is a variable only for the tests, which never ask the
+// real one.
+var stripeAt = stripepay.Address
 
 const hostedUsage = `
 Usage:

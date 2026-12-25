@@ -59,7 +59,7 @@ func (b *build) ofTheseTests(t *testing.T, path string) {
 // nothing is counted.
 func beTheProgram(m *testing.M, set string) {
 	may := map[string]*string{"stopWithin": &stopWithin, "headersWithin": &headersWithin, "idleWithin": &idleWithin,
-		"postWithin": &postWithin, "pieceWithin": &pieceWithin, "recordWithin": &recordWithin}
+		"postWithin": &postWithin, "pieceWithin": &pieceWithin, "recordWithin": &recordWithin, "stripeAt": &stripeAt}
 	numbers := map[string]*int{"open": &orgs.Usual.Open, "most": &orgs.Usual.Most}
 	for _, one := range strings.Fields(set) {
 		name, value, _ := strings.Cut(one, "=")

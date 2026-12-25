@@ -261,7 +261,7 @@ func TestACommandForPlansThatCannotWork(t *testing.T) { // ORG-AC16
 		return strings.Join(slices.DeleteFunc(slices.Clone(append([]string{"plan", "set", "new"}, smallPlan[3:]...)), func(s string) bool { return strings.HasPrefix(s, setting+"=") }), "|")
 	}
 	for args, says := range map[string][]string{ // words parted by |, and what its error has in it
-		"plan":                      {"Usage: formward plan <list|set>"},
+		"plan":                      {"Usage: formward plan <list|set|check>"},
 		"plan|lst":                  {"Unknown command: plan lst"},
 		"plan|set":                  {"Usage: formward plan set"},
 		"plan|set|small":            {"Usage: formward plan set"},
@@ -395,7 +395,7 @@ func TestAStrangersWordsStayOnTheirLine(t *testing.T) { // ORG-AC16
 // the help names neither, and no database is made (ORG-R18).
 func TestTheCommandsForPlansAreOfTheHostedServiceAlone(t *testing.T) { // ORG-AC29
 	in := newInstall(t)
-	words := []string{"plan", "plan|list", strings.Join(smallPlan, "|"), "org", "org|list", "org|restore|a|b", "org|plan|a|b", "org|exception|a|none"}
+	words := []string{"plan", "plan|list", "plan|check", strings.Join(smallPlan, "|"), "org", "org|list", "org|restore|a|b", "org|plan|a|b", "org|exception|a|none"}
 	for _, set := range []string{"not set", "empty"} {
 		t.Setenv("HOSTED_DIR", "")
 		if set == "not set" {
@@ -419,7 +419,7 @@ func TestTheCommandsForPlansAreOfTheHostedServiceAlone(t *testing.T) { // ORG-AC
 	if code != 1 || !strings.HasPrefix(errOut, "Formward: unknown command \"plann\"\n") {
 		t.Errorf("ORG-AC16 on the hosted service a wrong word ends with %d and %q", code, errOut)
 	}
-	for _, line := range []string{"  formward plan <cmd> [args]    list, set\n", "  formward org <cmd> [args]     list, plan, exception, restore\n",
+	for _, line := range []string{"  formward plan <cmd> [args]    list, set, check\n", "  formward org <cmd> [args]     list, plan, exception, restore\n",
 		"  formward backup <cmd>         create\n"} {
 		if !strings.Contains(errOut, line) {
 			t.Errorf("ORG-AC16 on the hosted service the help has no %q:\n%s", line, errOut)

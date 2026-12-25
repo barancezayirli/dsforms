@@ -505,6 +505,7 @@ type setup struct {
 	polls   time.Duration    // how often a sender asks its queue by itself, 0 is as usual
 	still   bool             // no sender asks its queue by itself, not even at first
 	behind  int              // places of the work behind, as orgs.Limits.Behind
+	till    hosted.Till      // Stripe, nil where it isn't set up
 }
 
 // starts is a start of the program. Nothing goes on by itself until the test says Start.
@@ -572,7 +573,7 @@ func (f *folder) starts(s setup) *running {
 		accounts = hosted.New(hosted.Options{Store: r.base, Mailer: owners{f.outside}, Work: r.work, BaseURL: "https://forms.example/", Contact: f.asked, Now: s.clock})
 	}
 	r.Background = hosted.NewBackground(hosted.BackgroundOptions{Main: r.base, Orgs: r.orgs, Work: r.work, Now: s.clock, Nightly: s.nightly, AtOnce: s.atOnce,
-		Webhook: chats{f.outside}, Accounts: accounts,
+		Webhook: chats{f.outside}, Accounts: accounts, Till: s.till,
 		Emails: func(string) hosted.Emails {
 			if s.noMail {
 				return nil

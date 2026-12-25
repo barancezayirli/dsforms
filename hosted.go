@@ -28,6 +28,7 @@ import (
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/stripepay"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/internal/urlsafe"
 	"github.com/barancezayirli/formward/internal/webhook"
@@ -70,6 +71,10 @@ const (
 	appsFromOnePlace  = 20
 	appsTogether      = 10_000
 )
+
+// stripeAt is where Stripe answers. It is a variable only for the tests, which never ask the
+// real one.
+var stripeAt = stripepay.Address
 
 // serveHosted is main for the hosted service: with HOSTED_DIR set, there is no data file
 // of an install, and nothing of one.
@@ -153,6 +158,7 @@ type hostedDeps struct {
 	sending   context.Context // ends the emails that a stop can't wait for; nil is none
 	limits    orgs.Limits
 	now       func() time.Time // for what is open; nil is time.Now
+	till      ofservice.Till   // Stripe, nil where it isn't set up
 	beyond    time.Duration    // for a body beyond what is kept, once its organization is open; 0 is the usual
 }
 
@@ -256,7 +262,7 @@ func newDoor(d hostedDeps) *door {
 	h.orgs = orgs.New(orgs.Options{Dir: d.cfg.Hosted.Dir, Limits: d.limits, Now: d.now, Work: d.work, IDs: h.ids, Ready: h.ready,
 		ToMake: h.toMake, Made: d.main.DatabaseMadeLater})
 	h.behind = ofservice.NewBackground(ofservice.BackgroundOptions{Main: d.main, Orgs: h.orgs, Work: d.work, Now: d.now,
-		Webhook: h.webhook, Accounts: h.accounts,
+		Webhook: h.webhook, Accounts: h.accounts, Till: d.till,
 		// Who left is off the forms at once, and at night where that failed or was cut off.
 		Nightly: []ofservice.Nightly{{Name: "who left", Do: func(_ context.Context, o *orgs.Org) error {
 			return ofservice.SettleLeavers(d.main, o.ID, o.Store)

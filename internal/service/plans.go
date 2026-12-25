@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
+	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/sender"
 )
@@ -17,6 +18,9 @@ type Plan struct {
 	ID string
 	plan.Plan
 	First bool // new organizations get it; one plan is it
+	// Offer is how it is sold. One that was made by command, or that Stripe has no more, is
+	// not on sale.
+	pay.Offer
 }
 
 // PlanChange is what is said about a plan. What is nil, or not said, stays as it is.

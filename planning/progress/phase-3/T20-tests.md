@@ -1,0 +1,37 @@
+# T20 · tests stage
+
+The commit with `Tests: T20`. Red: `tdd.sh red -- go test <package> -run '^Name$'`, one test at a time (a stub ends the whole run). Green from the start, as guards: that an install and a service without Stripe have no `/stripe/news`, that an install never asks Stripe, and that `internal/pay` reaches for nothing. Gone over against a rough build that makes them green, and wrong ones of it.
+
+| Item | Tests |
+|---|---|
+| AC1, AC3, §2: what is read of Stripe, or every mistake in it | `internal/pay/catalogue_test.go` |
+| AC1, AC2, AC4, AC5, E12: a list is taken over in one step | `internal/service/catalogue_test.go`, `failing_test.go` |
+| E1, E3: news is noted once | `internal/service/catalogue_test.go`, `internal/hosted/till_test.go` |
+| AC1, AC2, AC3, E13: within a minute, by day, at a start; what waits comes in; the emails about mistakes; Stripe away | `internal/hosted/till_test.go` |
+| R15, AC31, E21, E23: who may tell, and a flood | `internal/hosted/till_test.go`, `hosted_stripe_test.go` |
+| AC5, R4: without Stripe, and an install | `hosted_stripe_test.go`, `internal/cli/catalogue_test.go` |
+| AC3, AC5: `plan check`, and what is refused beside Stripe | `internal/cli/catalogue_test.go`, `hosted_test.go` |
+| §2: the guide | `hosted_stripe_test.go` |
+
+## For the builder
+
+- Stubs: `pay.ReadCatalogue`, `pay.Settings`, `Mistake.String`; `service.TakeCatalogue`, `OnSale`, `NoteNews`, `NewsToLookAt`, `NewsLookedAt`; `hosted.TakeNews`, `LookAtStripe`. `BackgroundOptions.Till` and `hostedDeps.till` are nil without Stripe; give them no typed nil. `stripeAt`, in the program and in the commands, is where Stripe is asked.
+- `Start` calls `LookAtStripe` at once and each 45 s: it asks Stripe where this start has not read it yet, or news about products waits. `Round` reads always.
+- The list is asked for after the news to look at was read, and only that news is looked at then. Two looks take turns, also with the round: the older answer must not win. Have them wait on a channel and not on a `sync.Mutex`: a test holds the clock there.
+- An update that changes no limit must not reach the triggers of `to_look_at`: they fire by the column named, not by its value.
+- Table by name: `stripe_news`. Add it to what `internal/backup` leaves out. Your table for mistakes goes into `inACopy` of `internal/cli/backup_service_test.go`, with a row made there. A new method of `service.Main` needs its line in `failing_test.go`.
+- `/stripe/news` goes past three guards: `sentByOthers`, `readsItsOwnBody`, and the limits by place. The route is there only with Stripe.
+- The line at the start about "no first plan" must not name `plan set` where Stripe is set up.
+- docs/hosted.md: a part (`## …`) with "Stripe" in its title names both settings, `/stripe/news`, `formward plan check` and each word of `pay.Settings` in backticks.
+- `astcheck.Reaches` was moved from `internal/plan` and is used for `internal/pay` too. AGENTS.md §3: `internal/service` imports `internal/pay` now.
+
+## My choices
+
+- A product off sale is read for its limits; what is wrong with it is no mistake, and it is never the first plan. That is how a wrong one is given up.
+- Mistakes too: no `place`; no name; a setting nobody knows; a plan beside the first that costs nothing; a price below what Stripe takes; an extra that costs nothing or adds nothing; `held_days`, `agents` or `first` on an extra. `first=no` is fine.
+- Of several currencies the one that most have is right.
+- Nothing of ours at Stripe is a mistake, with one email.
+- Several new mistakes at once may share an email. One the mail server refused goes out later. A changed value is a new mistake.
+- After a start without an answer Stripe is asked each 45 s; the log says once that it is away.
+- For the commands Stripe is set up where a setting of it is set. `plan check` needs both, and no database. `org exception` stays.
+- News about customers is noted and left for T21. Looked at, it is kept 30 days.
