@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/access"
@@ -52,10 +53,9 @@ CREATE TABLE IF NOT EXISTS plans (
     users         INTEGER NOT NULL,
     messages      INTEGER NOT NULL,
     held_days     INTEGER NOT NULL,
-    notices       INTEGER NOT NULL,
-    waitlist_mail INTEGER NOT NULL,
     agents        INTEGER NOT NULL,
-    first         INTEGER NOT NULL DEFAULT 0 CHECK (first IN (0, 1))
+    first         INTEGER NOT NULL DEFAULT 0 CHECK (first IN (0, 1)),
+    emails        INTEGER NOT NULL DEFAULT 0 -- for one month
 );
 
 CREATE TABLE IF NOT EXISTS organizations (
@@ -143,11 +143,38 @@ CREATE TABLE IF NOT EXISTS exceptions (
     users           INTEGER,
     messages        INTEGER,
     held_days       INTEGER,
-    notices         INTEGER,
-    waitlist_mail   INTEGER,
     agents          INTEGER,
     why             TEXT NOT NULL,
-    last_day        TEXT NOT NULL
+    last_day        TEXT NOT NULL,
+    emails          INTEGER
+);
+
+-- What can be paid beside a plan, and what it adds to it (plan.Extra).
+CREATE TABLE IF NOT EXISTS extras (
+    id       TEXT PRIMARY KEY CHECK (id <> ''),
+    name     TEXT NOT NULL,
+    forms    INTEGER NOT NULL DEFAULT 0,
+    users    INTEGER NOT NULL DEFAULT 0,
+    messages INTEGER NOT NULL DEFAULT 0,
+    emails   INTEGER NOT NULL DEFAULT 0
+);
+
+-- Who has which extra, one of each. until is when one that was stopped ends, NULL one that
+-- goes on.
+CREATE TABLE IF NOT EXISTS subscription_extras (
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    extra           TEXT NOT NULL REFERENCES extras(id) ON DELETE CASCADE,
+    until           DATETIME,
+    PRIMARY KEY (organization_id, extra)
+);
+CREATE INDEX IF NOT EXISTS idx_subscription_extras_extra ON subscription_extras(extra);
+
+-- How many emails about messages and to waitlists were counted in a month (emails_used.go).
+CREATE TABLE IF NOT EXISTS emails_used (
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    month           TEXT NOT NULL,
+    emails          INTEGER NOT NULL,
+    PRIMARY KEY (organization_id, month)
 );
 
 CREATE TABLE IF NOT EXISTS usage (
@@ -182,7 +209,7 @@ CREATE TABLE IF NOT EXISTS mail_due (
 CREATE TABLE IF NOT EXISTS limit_emails (
     organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
     month           TEXT NOT NULL,
-    kind            TEXT NOT NULL CHECK (kind IN ('near', 'over')),
+    kind            TEXT NOT NULL CHECK (kind IN ('near', 'over', 'emails-near', 'emails-over')),
     bound           INTEGER NOT NULL, -- the limit in force
     user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     claimed_until   TEXT NOT NULL DEFAULT '',
@@ -244,7 +271,12 @@ var triggers = append(append(emailTriggers(),
 	noted("exceptions_to_look_at", "INSERT ON exceptions", "id = NEW.organization_id"),
 	noted("exceptions_changed_to_look_at", "UPDATE ON exceptions", "id = NEW.organization_id"),
 	noted("exceptions_ended_to_look_at", "DELETE ON exceptions", "id = OLD.organization_id"),
-	noted("plans_to_look_at", "UPDATE OF forms, users, messages, held_days, notices, waitlist_mail, agents ON plans", "plan = NEW.id")),
+	noted("plans_to_look_at", "UPDATE OF forms, users, messages, held_days, agents, emails ON plans", "plan = NEW.id"),
+	noted("extras_had_to_look_at", "INSERT ON subscription_extras", "id = NEW.organization_id"),
+	noted("extras_had_changed_to_look_at", "UPDATE ON subscription_extras", "id = NEW.organization_id"),
+	noted("extras_had_ended_to_look_at", "DELETE ON subscription_extras", "id = OLD.organization_id"),
+	noted("extras_to_look_at", "UPDATE OF forms, users, messages, emails ON extras",
+		"id IN (SELECT organization_id FROM subscription_extras WHERE extra = NEW.id)")),
 	`CREATE TRIGGER users_accept_terms BEFORE INSERT ON users
 WHEN NOT EXISTS (SELECT 1 FROM terms_accepted WHERE user_id = NEW.id)
 BEGIN SELECT RAISE(ABORT, '`+saysNoTerms+`'); END`,
@@ -368,8 +400,56 @@ func migrate(tx *sql.Tx) error {
 	}, nil); err != nil {
 		return err
 	}
+	if err := numberEmails(tx); err != nil {
+		return fmt.Errorf("give the plans their number of emails: %w", err)
+	}
 	if err := makeRules(tx); err != nil {
 		return fmt.Errorf("make the rules: %w", err)
+	}
+	return nil
+}
+
+// givenEmails is how many emails a month a plan from before gets, that had emails of either
+// kind.
+const givenEmails = 1000
+
+// numberEmails puts one number of emails a month in the place of the two switches that plans
+// and exceptions of phase 2 have. An exception that named a switch gets the number by what was
+// left to the organization with it, and one that named none keeps the plan's. It does nothing
+// to a database that has no switches.
+func numberEmails(tx *sql.Tx) error {
+	var switches bool
+	if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM pragma_table_info('plans') WHERE name = 'notices')").Scan(&switches); err != nil {
+		return err
+	}
+	if !switches {
+		return nil
+	}
+	given := strconv.Itoa(givenEmails)
+	for _, statement := range []string{
+		"ALTER TABLE plans ADD COLUMN emails INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE exceptions ADD COLUMN emails INTEGER",
+		"UPDATE plans SET emails = " + given + " WHERE notices OR waitlist_mail",
+		"UPDATE exceptions SET emails = (SELECT CASE WHEN COALESCE(exceptions.notices, p.notices) " +
+			"OR COALESCE(exceptions.waitlist_mail, p.waitlist_mail) THEN " + given + " ELSE 0 END " +
+			"FROM organizations o JOIN plans p ON p.id = o.plan WHERE o.id = exceptions.organization_id) " +
+			"WHERE notices IS NOT NULL OR waitlist_mail IS NOT NULL",
+		// It names the switches. makeRules makes it anew.
+		"DROP TRIGGER IF EXISTS plans_to_look_at",
+		"ALTER TABLE plans DROP COLUMN notices",
+		"ALTER TABLE plans DROP COLUMN waitlist_mail",
+		"ALTER TABLE exceptions DROP COLUMN notices",
+		"ALTER TABLE exceptions DROP COLUMN waitlist_mail",
+		// Which emails there are to tell of is checked by the table, so it is made anew with
+		// the rows it had.
+		"ALTER TABLE limit_emails RENAME TO limit_emails_before",
+		tables,
+		"INSERT INTO limit_emails SELECT * FROM limit_emails_before",
+		"DROP TABLE limit_emails_before",
+	} {
+		if _, err := tx.Exec(statement); err != nil {
+			return err
+		}
 	}
 	return nil
 }

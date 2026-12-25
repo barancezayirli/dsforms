@@ -14,10 +14,13 @@ import (
 // owner of that moment, and each row is sent by itself: claimed right before, so that no two
 // send it, and settled once nothing more is to be sent.
 
-// The two emails of a limit: few of a month are left, and messages wait.
+// The emails of a limit: few of a month are left, and messages wait. Of the emails of a
+// month: few are left, and all are used.
 const (
-	NearLimit = "near"
-	OverLimit = "over"
+	NearLimit     = "near"
+	OverLimit     = "over"
+	NearEmails    = "emails-near"
+	EmailsAllUsed = "emails-over"
 )
 
 // LimitEmail is the email to one owner about one limit of a month.

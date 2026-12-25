@@ -128,7 +128,7 @@ func (h *WaitlistHandler) Detail(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Printf("waitlist %s: waiting: %v", id, err)
 	}
-	box, whole := h.waits(r, h.Store.Tally, waitingFor(days, "", id), func(may plan.InForce) bool { return may.WaitlistMail && wl.ConfirmSubject != "" })
+	box, whole := h.waits(r, h.Store.Tally, waitingFor(days, "", id), func(may plan.InForce) bool { return may.Emails > 0 && wl.ConfirmSubject != "" })
 	data.Box = box
 	data.Degraded = data.Degraded || total == unknownFigure || err != nil || !whole
 	came, read := h.cameIn(r, "", id, nil, func(user string, since func() (time.Time, error), now time.Time) (store.CameIn, error) {

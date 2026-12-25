@@ -472,11 +472,8 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 				data.Degraded = true
 			}
 			email, chat := owes(h.Notifier, h.Webhook, form, selected.Submission)
-			// No email is promised that the plan does not have.
-			if email && !isNil(h.Plan) {
-				may, err := h.Plan.InForce()
-				email = logged("quarantine: the plan", err) || may.Notices
-			}
+			// No email is promised that the plan does not have, or of a month that has none left.
+			email = email && h.emailLeft()
 			email = email && emailGoes(h.Consents, form.EmailTo, selected.CreatedAt)
 			selected.Sends = err == nil && (email || chat)
 		}

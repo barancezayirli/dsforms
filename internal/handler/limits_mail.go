@@ -2,12 +2,13 @@ package handler
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/sender"
 )
 
-// What the pages say where a plan has no emails of a kind, before anything is typed
+// What the pages say where a plan has no emails, or those of the month are used, before anything is typed
 // (ORG-R15, ORG-R16): in the one box of a limit, beside the field it is about.
 
 // What a box of a plan without emails says still works.
@@ -16,22 +17,55 @@ const (
 	noConfirmation = "New sign-ups get no confirmation. What you write here is kept, and used again with a bigger plan."
 )
 
-func hasNoticeEmails(may plan.InForce) bool { return may.Notices }
-func hasWaitlistMail(may plan.InForce) bool { return may.WaitlistMail }
-
-// noEmail is the box for whoever sent r where the plan has no such emails, and nil where it
-// has them or there is no plan. degraded says that something of it could not be read: then
+// noEmail is the box for whoever sent r where the plan has no emails, and nil where it has
+// them or there is no plan. degraded says that something of it could not be read: then
 // nothing is claimed, or the box stands without whom to ask.
-func (b *Base) noEmail(r *http.Request, has func(plan.InForce) bool, still string) (box map[string]any, degraded bool) {
+func (b *Base) noEmail(r *http.Request, still string) (box map[string]any, degraded bool) {
 	if isNil(b.Plan) {
 		return nil, false
 	}
 	may, err := b.Plan.InForce()
-	if logged("emails: the plan", err) || has(may) {
+	if logged("emails: the plan", err) || may.Emails > 0 {
 		return nil, err != nil
 	}
 	a, err := b.asking(r)
 	return a.box("envelope", "Email is not in your plan", still), logged("emails: whom to ask", err)
+}
+
+// usedUp is the box for whoever sent r where the plan has emails and all of this month are
+// used, and nil otherwise. still is what that means here, given the day on which they start
+// again. degraded is as noEmail has it.
+func (b *Base) usedUp(r *http.Request, still func(again string) string) (box map[string]any, degraded bool) {
+	if isNil(b.Plan) {
+		return nil, false
+	}
+	room, err := b.Plan.Room(plan.Emails)
+	if logged("emails: the count", err) || room.Of == 0 || !room.Full() {
+		return nil, err != nil
+	}
+	now := b.Plan.Now()
+	a, err := b.asking(r)
+	return a.box("envelope", EmailsAllUsed(room.Of, now), still(Day(plan.NextMonth(now)))), logged("emails: whom to ask", err)
+}
+
+// emailLeft says whether one more email could go out now, so that a page may promise one.
+// Where that can't be read nothing is held back from what the page says.
+func (b *Base) emailLeft() bool {
+	if isNil(b.Plan) {
+		return true
+	}
+	room, err := b.Plan.Room(plan.Emails)
+	return logged("emails: the count", err) || !room.Full()
+}
+
+// EmailsAllUsed is what is said where all the emails of a month are used: of is how many it
+// has, and month a moment of it.
+func EmailsAllUsed(of int, month time.Time) string {
+	are := " are used"
+	if of == 1 {
+		are = " is used"
+	}
+	return "The " + Counted(of, "email", "emails") + " of " + month.UTC().Format("January") + are
 }
 
 // toWriteTo is what still works for a waitlist whose people can't be written to. people is
@@ -43,7 +77,8 @@ func toWriteTo(people figure) string {
 	return "To write to the " + Counted(int(people), "person", "people") + " on this list you need a bigger plan. You can still export them."
 }
 
-// stoppedAt is what an email that the plan holds up says of itself.
-func stoppedAt(sent, total int) string {
-	return sender.Count(sent) + " of " + sender.Count(total) + " people got it. It goes on by itself when email is in your plan again."
+// stoppedAt is what an email that can't go now says of itself: how far it got, and when it
+// goes on.
+func stoppedAt(sent, total int, when string) string {
+	return sender.Count(sent) + " of " + sender.Count(total) + " people got it. It goes on by itself " + when + "."
 }
