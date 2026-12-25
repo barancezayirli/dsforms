@@ -10,6 +10,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -274,6 +275,56 @@ func TestACreditThatIsLeftOverIsTakenOffTheNextMonth(t *testing.T) { // PAY-R13,
 		newest := s.Does("GET", "invoices", "subscription", sub)["data"].([]any)[0].(map[string]any)
 		if newest["amount_due"] != want || newest["status"] != "paid" {
 			t.Errorf("month %d after it takes %v and is %v, want %v; the customer has %v", n+1, newest["amount_due"], newest["status"], want, s.Does("GET", "customers/"+customer)["balance"])
+		}
+	}
+}
+
+// TestWhatIsPutOnTheBalanceComesOffTheNextMonths. So the real Stripe did on 2026-12-25, where a month of
+// 700 after 300 was put there was 400. An invoice takes no more of it than it is itself, and the rest
+// stays for the one after.
+func TestWhatIsPutOnTheBalanceComesOffTheNextMonths(t *testing.T) { // PAY-R13, T27 I1
+	t.Parallel()
+	for _, one := range []struct {
+		put  string
+		due  []float64 // of each month after it
+		left []float64 // on the balance after that month
+	}{
+		{"-300", []float64{400, 700}, []float64{0, 0}},
+		{"-700", []float64{0, 700}, []float64{0, 0}},
+		{"-1600", []float64{0, 0, 500, 700}, []float64{-900, -200, 0, 0}},
+	} {
+		s := New(t)
+		_, plan := s.Sells("Harbour", 700, nil)
+		customer, sub := s.Bought("org-a", Good, plan)
+		where := "customers/" + customer + "/balance_transactions"
+		cents, _ := strconv.ParseFloat(one.put, 64)
+		for range 2 { // the same again with its key does nothing more
+			status, _, err := try(t.Context(), s, "POST", "/v1/"+where, "a key", "amount", one.put, "currency", "usd", "description", "Paid too much",
+				"metadata[formward]", "beyond", "metadata[invoice]", "in_1")
+			if err != nil || status != 200 {
+				t.Fatalf("%s: %d %v", one.put, status, err)
+			}
+		}
+		all := s.Does("GET", where)["data"].([]any)
+		if len(all) != 1 {
+			t.Fatalf("%s: it is there %d times, want once", one.put, len(all))
+		}
+		put := all[0].(map[string]any)
+		if marks := put["metadata"].(map[string]any); put["type"] != "adjustment" || put["amount"] != cents || put["ending_balance"] != cents || marks["formward"] != "beyond" || marks["invoice"] != "in_1" {
+			t.Errorf("%s: it reads as %v", one.put, put)
+		}
+		had := cents
+		for n, due := range one.due {
+			s.Advance(time.Date(s.Now().Year(), s.Now().Month()+1, 1, 12, 0, 0, 0, time.UTC))
+			month := s.Does("GET", "invoices", "subscription", sub)["data"].([]any)[0].(map[string]any)
+			if month["total"] != 700.0 || month["starting_balance"] != had || month["amount_due"] != due || month["amount_paid"] != due || month["ending_balance"] != one.left[n] || month["status"] != "paid" {
+				t.Errorf("%s: month %d is %v of 700, takes %v and paid %v, from %v to %v on the balance; want %v, from %v to %v", one.put, n+1, month["status"], month["amount_due"], month["amount_paid"],
+					month["starting_balance"], month["ending_balance"], due, had, one.left[n])
+			}
+			had = one.left[n]
+			if is := s.Does("GET", "customers/"+customer)["balance"]; is != had {
+				t.Errorf("%s: after month %d the customer has %v, want %v", one.put, n+1, is, had)
+			}
 		}
 	}
 }

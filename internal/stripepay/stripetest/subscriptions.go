@@ -466,7 +466,7 @@ func (s *Stripe) turns(sub obj) {
 	s.setItems(sub, rows)
 	i := s.invoice(sub, "subscription_cycle", lines)
 	i["period_start"] = before
-	i["_then_says"] = obj{"number": i["number"], "hosted_invoice_url": i["hosted_invoice_url"], "invoice_pdf": i["invoice_pdf"], "ending_balance": i["ending_balance"], "next_payment_attempt": nil}
+	i["_then_says"] = obj{"number": i["number"], "hosted_invoice_url": i["hosted_invoice_url"], "invoice_pdf": i["invoice_pdf"], "next_payment_attempt": nil}
 	i["number"], i["hosted_invoice_url"], i["invoice_pdf"], i["ending_balance"], i["next_payment_attempt"] = nil, nil, nil, nil, s.now.Add(time.Hour).Unix()
 	i["status"], i["status_transitions"].(obj)["finalized_at"] = "draft", nil
 	s.tell("invoice.created", i)
@@ -512,6 +512,7 @@ func (s *Stripe) month(sub obj, rows []obj, from time.Time) (lines []obj) {
 func (s *Stripe) takesMonth(i obj) {
 	i["status"], i["status_transitions"].(obj)["finalized_at"] = "open", s.unix()
 	maps.Copy(i, i["_then_says"].(obj))
+	s.takesBalance(i)
 	s.tries(i)
 }
 
