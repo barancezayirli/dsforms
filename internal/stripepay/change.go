@@ -349,6 +349,15 @@ func (c *Client) Preview(ctx context.Context, subscription string, prices []stri
 		return none, failed(ctx, "counting the change", err)
 	}
 	at := c.now().Unix()
+	out := pay.Preview{Today: pay.Money{Currency: string(s.Currency)}, Monthly: pay.Money{Currency: string(s.Currency)}, At: moment(at)}
+	for _, one := range to {
+		out.Monthly.Amount += one.sum.Amount
+	}
+	// Where nothing changes there is nothing to ask: Stripe would answer with the invoice of
+	// the next month, or with a 404 where an end is noted, and neither is for today.
+	if len(change) == 0 {
+		return out, nil
+	}
 	details := &stripe.InvoiceCreatePreviewSubscriptionDetailsParams{ProrationBehavior: stripe.String("always_invoice"), ProrationDate: stripe.Int64(at)}
 	for _, one := range change {
 		item := &stripe.InvoiceCreatePreviewSubscriptionDetailsItemParams{Price: stripe.String(one.price)}
@@ -361,15 +370,12 @@ func (c *Client) Preview(ctx context.Context, subscription string, prices []stri
 	if err != nil {
 		return none, failed(ctx, "counting the change", err)
 	}
-	currency := string(i.Currency)
-	out := pay.Preview{Today: pay.Money{Amount: max(i.AmountDue, 0), Currency: currency}, Monthly: pay.Money{Currency: currency}, At: moment(at)}
+	out.Today = pay.Money{Amount: max(i.AmountDue, 0), Currency: string(i.Currency)}
+	out.Monthly.Currency = string(i.Currency)
 	// Stripe says "due" also of what it won't take today, and where its limit is depends on a
 	// bank account that we don't see.
-	least, known := pay.Smallest(currency)
+	least, known := pay.Smallest(out.Today.Currency)
 	out.MaybeLater = out.Today.Amount > 0 && (!known || out.Today.Amount < 2*least)
-	for _, one := range to {
-		out.Monthly.Amount += one.sum.Amount
-	}
 	return out, nil
 }
 
