@@ -16,20 +16,14 @@
 - A month that is unpaid: the page of a plan says so and has only "Cancel" (T27 gives it "Fix payment").
 - Stripe away: "We cannot say what it costs right now. Try again in a few minutes."
 
-## Lines the guards want (a test author's; none added here)
-- `internal/service/failing_test.go`: reads `ChangesDue`, `Extras`, `PaidChange`, `ThenInForce`; writes `KeepPaidChange`, `PaidChangeOver` (`Sold`, of T21, is missing too).
-- `internal/service/open_test.go`: the table `changes`.
-- `internal/handler/templates_test.go`: data for `plan_change.html` and `plan_down.html`, and a `pageMarkers` entry for each (the two pages of T22 want the same).
-- `name_test.go`, `visit_test.go`: the same two pages.
-- `question_test.go` `needNoQuestion`: `plan.html`, `plan_change.html`, `plan_down.html` (the page is the question).
-- `layout_test.go`: `internal/handler/change_page.go` (words and data, nothing sensitive).
-- `e2e/support/actions.ts`: the hook `again` (of T22).
-- `e2e/change.spec.ts` `unseen`: the sentence of an unpaid month (`TestWhileAMonthIsUnpaidNothingElseIsBought`), "stops after" (`TestTheLastChoiceHoldsWhereItIsMore`), what stops with held spam, emails and agents (`TestWhatStopsIsSaidAndStopsNobody`), "Your change is being confirmed" (`TestStripeIsAwayInTheMiddleOfAChangeToLess`, which does not ask for its words).
+## The reviews' findings
+- Built: C, I, M, R1, Q, W, R2 and N1 to N9. The one rule of N: what was noted has come from 00:00 of the 1st (`begun`, `terms.over`), and `terms.done` asks whether Stripe has it noted or has it already.
+- Two kinds of row only wait to be read (`unread`, `denied`), and no look asks Stripe about them.
+- While Stripe is away between 00:00 and 10:00, what the copy here had noted says that the month is just beginning.
 
-## Red before this task
-`TestOneNumberOfTriesForEveryEmail` (`exports.go`), `TestThePartsAreTheOnesOfTheDesign` (`plan-has`, T22),
-`internal/oldname` (`hosted_stripe_test.go`: "GuardsForms" holds the old name), the export calls of the
-refused-write sweep in `internal/service`.
+## Red at the end
+- `e2e/change.spec.ts` GRD-R11 opens `/admin/plan` after a payment confirmed at the bank without `await stripe.tells(hosted)`; the page asks Stripe nothing, so it needs the news. With that line, only its list of unseen words is left to fill.
+- `TestARefusalOfALaterLookIsSaid` and `TestAConfirmationOfWhoIsLetInCountsToo` failed once each on a loaded machine and pass alone. The first can lose a race inside its fake: the 4 s waiting loop reads `tillThat.notes` before the test sets it.
 
 ## Not covered by a test
 Keeping a plan while Stripe is away (written down, done by a later look).
