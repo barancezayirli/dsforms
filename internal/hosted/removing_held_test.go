@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"sync/atomic"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/hosted"
@@ -118,9 +117,9 @@ func TestTheClosingWaitsForAPressThatIsAtThePage(t *testing.T) { // PAY-AC37, de
 			defer close(pressed)
 			b.goesOn(ada, "small")
 		}()
-		synctest.Wait()
+		support.Passes(time.Second)
 		b.must(b.r.deletes(0))
-		synctest.Wait()
+		support.Passes(time.Second)
 		if all, err := b.r.base.BeingDeleted(); err != nil || len(all) != 1 {
 			t.Errorf("PAY-AC37 with a press at the page %d deletions are, want 1: %v", len(all), err)
 		}
