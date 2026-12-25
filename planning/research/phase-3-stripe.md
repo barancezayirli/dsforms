@@ -10,6 +10,9 @@ Tried on 2026-12-24 in a Stripe test account, API 2026-09-30.endive, with Manage
 - `[RAN]` Pages show dates in the customer's own time and sums in their own currency; the subscription stays in ours. That is why the payment is at 10:00 UTC and not at midnight.
 - `[RAN]` The pages and the bank statement carry the display name of the Stripe account.
 
+- `[RAN]` `billing_cycle_anchor_config` with an hour alone takes the minute and the second from the moment the subscription began: 10:58 and not 10:00. Both have to be sent as 0.
+- `[RAN]` A bigger plan by our own client took 4.2 of its 10 seconds; every other call under 3.
+
 ## Changing
 - `[RAN]` `invoices/create_preview` gives exactly the sum that is taken afterwards.
 - `[RAN]` A bigger plan, or an extra: `proration_behavior=always_invoice` with `payment_behavior=error_if_incomplete`. Paid at once. If the card is refused: 402 `card_declined`, the plan unchanged, no invoice left.
@@ -36,6 +39,15 @@ Tried on 2026-12-24 in a Stripe test account, API 2026-09-30.endive, with Manage
 ## Asking twice
 - `[RAN]` Three requests at once with one key: one is done, the others get 409 `idempotency_key_in_use`. The same key with other values: 400 `idempotency_error`.
 - `[RAN]` News carries the API version of the account unless its address was made with one. We read only the id and ask.
+
+## Tried after the review
+- `[RAN]` A card that is refused has more codes than `card_declined`: `expired_card`, `processing_error` and `incorrect_cvc` came back too. All are 402 with the type `card_error`.
+- `[RAN]` Paying back a payment that is disputed says `succeeded` and gives back only what isn't disputed: 9 of 234.
+- `[RAN]` Voiding the invoice of a change that waits for the bank drops the change: `pending_update` is gone, the plan as before.
+- `[RAN]` For about an hour after the 1st at 10:00 the month's invoice is a draft. A subscription ended in that hour leaves it a draft: nothing was charged in the three hours that followed.
+- `[RAN]` A setting taken off a product: the news names only what is left, and what was there before in `previous_attributes.metadata`.
+- `[RAN]` `charges` by customer says in one list which payments were paid back or disputed, and `invoice_payments` finds the invoice of one.
+- `[DOC]` The smallest sum of a payment depends on the currency of the bank account that is paid out to, not only on the price's own (https://docs.stripe.com/currencies). So a page can't know it exactly.
 
 ## Not checked
 - `[⚠]` What a customer can change with Link outside of our pages. The design doesn't count on it (E25: the next look writes down what Stripe says).
