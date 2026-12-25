@@ -369,12 +369,13 @@ func TestACommandEndsAsAnyProgramDoes(t *testing.T) { // F7, decided 5
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := cmd.Start(); err != nil {
+		over, err := ownprocess.Start(cmd)
+		if err != nil {
 			t.Fatal(err)
 		}
 		ended := make(chan error, 1)
 		_, err = io.ReadFull(list, make([]byte, 1)) // it has begun to write
-		go func() { ended <- cmd.Wait() }()
+		go func() { err := cmd.Wait(); over(); ended <- err }()
 		if err != nil {
 			t.Fatalf("F7 the list of people has nothing in it: %v", err)
 		}

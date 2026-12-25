@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
@@ -70,6 +71,7 @@ type process struct {
 	args     []string
 	pid      int
 	out, err string // the files it writes to
+	over     func() // to be called once it has ended
 	ended    bool
 	code     int // -1 for one that was killed
 
@@ -105,6 +107,11 @@ func beginsWith(t *testing.T, also []string, args ...string) *process {
 		t.Fatal(err)
 	}
 	p.pid = started.Pid
+	over, err := ownprocess.EndsWithUs(p.pid) // wherever it is halted
+	if err != nil {
+		t.Fatal(errors.Join(err, started.Kill()))
+	}
+	p.over = over
 	if err := started.Release(); err != nil { // awaits waits for it
 		t.Fatal(err)
 	}
@@ -128,6 +135,7 @@ func (p *process) awaits(options int) {
 		case is&0x7f == 0x7f: // halted; what Go makes of SIGSTOP is another thing on macOS
 			return
 		}
+		p.over()
 		p.ended, p.code = true, is.ExitStatus()
 	}
 }

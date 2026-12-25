@@ -5,10 +5,13 @@
 // does in one process takes its memory through one lock, so a dozen restores at once
 // each take as long as all of them.
 //
+// Whatever a test starts that could go on by itself ends with the tests (with_us.go).
+//
 // The log is one for a whole process too: what it says is read here (log.go).
 package ownprocess
 
 import (
+	"bytes"
 	"errors"
 	"flag"
 	"fmt"
@@ -48,7 +51,14 @@ func Is(t T) bool {
 		again := exec.Command(os.Args[0], append(args, "-test.gocoverdir="+own)...)
 		// The race detector would keep it for a second as it ends.
 		again.Env = append(os.Environ(), alone+"="+t.Name(), "GORACE=atexit_sleep_ms=0 "+os.Getenv("GORACE"))
-		said, err = again.CombinedOutput()
+		var out bytes.Buffer
+		again.Stdout, again.Stderr = &out, &out
+		var over func()
+		if over, err = Start(again); err == nil {
+			err = again.Wait()
+			over()
+		}
+		said = out.Bytes()
 	})
 	if err = errors.Join(err, counted); err != nil || !strings.Contains(string(said), "--- PASS: "+t.Name()+" (") {
 		t.Errorf("in a process of its own: %v\n%s", err, said)

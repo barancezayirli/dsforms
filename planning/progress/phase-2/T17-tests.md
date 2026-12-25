@@ -43,8 +43,10 @@ After the review, one round (gone over against a rough build that makes them gre
 
 ## What goes by the computer's clock
 
-- `onAHeldClock` (hosted_tokens_test.go) runs a whole service on a clock that stands still while it works: for what is good for a minute (a new token, an app's code) after many requests.
-- Still by the real clock, with few requests in between: an app's code (a minute) in `hosted_onward_test.go`, `hosted_many_test.go` and `hosted_agents_plan_test.go`; a page that waits five seconds for the mail server's answer in `TestAnEmailThatIsRefusedIsToldAtOnce` and `TestALinkToAnotherEmailThatCanNotBeSent`; two or four posts within a minute in `TestTheRulesOfASpeedAreEachOrganizationsOwn`, `TestSomeoneSendingTooFastIsNamed`, `TestWhoAsksForJSONGetsItAndEverybodyElseGetsAPage`, `TestEveryRefusalSaysWhatToDo` and `TestWhoMayNotPostUploadsNothing`.
+- `onAClockThatStands` (shared_test.go) runs a test on a clock that stands while the program works, and `onAHeldClock` (hosted_tokens_test.go) is that for the service: for an app's code and a new token, how fast somebody sends, and how long a page waits for a mail server.
+- The databases go by the computer's clock, which goes on. `onAHeldClock` is half an hour ahead of it, so that a code of a minute is good for that much longer there.
+- A server that such a test needs is opened outside of it, or whatever sleeps would sleep for ever.
+- By the real clock is still what a code is used for in the request right after it was made, and every deadline after which a test says that something hangs.
 - An email and a chat go out at the same moment: a callback of `outside` that keeps something is given with `answersInTurn` (internal/hosted/background_test.go).
 
 ## Not pinned
