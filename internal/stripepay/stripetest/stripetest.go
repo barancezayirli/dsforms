@@ -76,6 +76,7 @@ const (
 	Fails                  // 500, nothing is done, and the same key gets the same 500 for a day
 	Busy                   // 429, and nothing is done
 	Garbled                // it is done, and half of the answer comes
+	Forbids                // 403, as for a key that may not ask this, and nothing is done
 )
 
 // Asked is one request that came.
@@ -423,6 +424,8 @@ func (s *Stripe) answer(r *http.Request) (*http.Response, error) {
 		}
 	case Busy:
 		return respond(refuse(429, "invalid_request_error", "rate_limit", "Too many requests hit the API too quickly.").json(false)), nil
+	case Forbids:
+		return respond(refuse(403, "invalid_request_error", "", "The provided key does not have the required permissions for this endpoint.").json(false)), nil
 	}
 	if got := r.Header.Get("Authorization"); got != "Bearer "+Key {
 		return respond(wrongKey(strings.TrimPrefix(got, "Bearer ")).json(false)), nil

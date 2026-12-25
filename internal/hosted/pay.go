@@ -442,7 +442,7 @@ func (b *Background) endPage(ctx context.Context, kept service.Checkout, order p
 	if page == "" && kept.Key != "" && order.Customer != "" {
 		found, err := b.o.Till.Checkout(ctx, kept.Key, order)
 		switch {
-		case errors.Is(err, pay.ErrRequest): // Stripe would make none, so none was there
+		case errors.Is(err, pay.ErrRequest), errors.Is(err, pay.ErrBeside): // Stripe would make none, so none was there
 		case err != nil:
 			return err
 		default:

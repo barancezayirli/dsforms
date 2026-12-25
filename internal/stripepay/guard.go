@@ -91,7 +91,7 @@ func failed(ctx context.Context, what string, err error) error {
 		if said.HTTPStatusCode == http.StatusBadRequest && said.Type == stripe.ErrorTypeInvalidRequest {
 			kind := pay.ErrRequest
 			if said.Code == stripe.ErrorCodeResourceMissing { // something beside is gone, not our fault
-				kind = pay.ErrAway
+				kind = fmt.Errorf("%w: %w", pay.ErrAway, pay.ErrBeside)
 			}
 			return fmt.Errorf("stripepay: %s: %w (field %s, code %s)", what, kind, named(said.Param), named(string(said.Code)))
 		}

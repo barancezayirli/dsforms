@@ -238,12 +238,24 @@ func (b *Background) closePage(ctx context.Context, one service.Deleted) error {
 	}
 	root, _ := urlsafe.Root(one.ID)
 	err = b.endPage(ctx, kept, orderAt(base, root, one.ID, one.Customer, kept.Prices))
+	// Whatever Stripe refuses, nobody pays on a page whose time is over.
+	if err != nil && !b.now().Before(payableUntil(kept)) {
+		return nil
+	}
 	// What was paid on it before it could be closed is found among the others, which ends it and
 	// tells of it.
 	if errors.As(err, new(pay.PaidAlready)) {
 		return nil
 	}
 	return err
+}
+
+// payableUntil is until when the page of a way can be paid, at the longest.
+func payableUntil(kept service.Checkout) time.Time {
+	if kept.Page == "" {
+		return kept.Since.Add(pageLives)
+	}
+	return kept.Until
 }
 
 // pageRunOut is for a service without Stripe, where a page can't be closed: an error for as long
@@ -253,11 +265,7 @@ func (b *Background) pageRunOut(one service.Deleted) error {
 	if err != nil || kept.Page == "" && (kept.Key == "" || one.Customer == "") {
 		return err
 	}
-	until := kept.Until
-	if kept.Page == "" {
-		until = kept.Since.Add(pageLives)
-	}
-	if b.now().Before(until) {
+	if b.now().Before(payableUntil(kept)) {
 		return errors.New("its payment page may still be paid, and can't be closed without Stripe")
 	}
 	return nil
