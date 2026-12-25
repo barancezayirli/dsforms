@@ -7,8 +7,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"testing/synctest"
-	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/dbfail"
@@ -350,16 +348,11 @@ func (v *visitor) makesTokenAt(name string) (to string) {
 	return a.to
 }
 
-// onAHeldClock runs a test in which no time passes while it works, however slow the computer is:
-// a new token is shown for a minute, and that is the program's own clock and not the test's.
+// onAHeldClock is onAClockThatStands for a test of the service.
 func onAHeldClock(t *testing.T, test func(t *testing.T)) {
 	t.Helper()
 	aFolderOfTwo(t, t.TempDir()) // every test's is made by the real clock
-	now := time.Now()
-	synctest.Test(t, func(t *testing.T) {
-		time.Sleep(time.Until(now)) // it begins in another year
-		test(t)
-	})
+	onAClockThatStands(t, test)
 }
 
 // TestATokenJustMadeIsNotLostToWhatOthersMake: colleagues and other organizations make many

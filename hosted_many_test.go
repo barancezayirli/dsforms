@@ -33,54 +33,56 @@ func (h *hosted) connects(who access.User, id string, n int) {
 // allowed; and an app that is connected already takes its own place.
 func TestSomebodyWithManyConnectedAppsIsToldToEndOne(t *testing.T) { // ORG-AC15, E16
 	t.Parallel()
-	h := theService(t, withApps)
-	if err := h.main.SetLastUsed(h.acme, h.mia.ID); err != nil {
-		t.Fatal(err)
-	}
-	mia := h.as(h.mia, h.acme)
-	first, has := h.connected(h.mia, h.acme)
-	h.connects(h.mia, h.acme, 48)
-	next, late := h.app("Next"), h.app("Late")
-	from := mia.askedBy(next) // the page of before
-	from.saysNone(t, "E16", "Disconnect one first")
-	if from.buttonOf("Allow") == nil {
-		t.Fatal("E16 with 49 connected apps she can allow no more")
-	}
-	code, half := late.lets(mia, h.acme), h.app("Half connected")
-	second := half.lets(mia, h.acme)
-	h.sees(t, "the fiftieth", late.fetches(code).Access, h.acme)
+	onAHeldClock(t, func(t *testing.T) {
+		h := theService(t, withApps)
+		if err := h.main.SetLastUsed(h.acme, h.mia.ID); err != nil {
+			t.Fatal(err)
+		}
+		mia := h.as(h.mia, h.acme)
+		first, has := h.connected(h.mia, h.acme)
+		h.connects(h.mia, h.acme, 48)
+		next, late := h.app("Next"), h.app("Late")
+		from := mia.askedBy(next) // the page of before
+		from.saysNone(t, "E16", "Disconnect one first")
+		if from.buttonOf("Allow") == nil {
+			t.Fatal("E16 with 49 connected apps she can allow no more")
+		}
+		code, half := late.lets(mia, h.acme), h.app("Half connected")
+		second := half.lets(mia, h.acme)
+		h.sees(t, "the fiftieth", late.fetches(code).Access, h.acme)
 
-	before := h.granted()
-	page := mia.askedBy(next)
-	page.saysAll(t, "E16", manyApps)
-	if page.buttonOf("Allow") != nil || page.buttonOf("Don't allow") == nil || len(scopesOn(page)) > 0 {
-		t.Errorf("E16 with 50 connected apps the page has the buttons %q and the rights %q", buttonsOf(page), scopesOn(page))
-	}
-	if c := page.organizations(t); c.chosen != "Acme zz-acme" || len(c.names) != 2 {
-		t.Errorf("E16 she can choose %q, and %q is chosen", c.names, c.chosen)
-	}
-	got := mia.answers(from, "Allow", nil)
-	if got.to != "" || got.status >= 500 || h.granted() != before {
-		t.Errorf("E16 with 50 connected apps one more is let in: %d, to %q", got.status, got.to)
-	}
-	got.saysAll(t, "E16", manyApps)
-	// One that she allowed before that, and that comes for its access now.
-	if p := half.fetches(second); p.status < 400 || p.status >= 500 || p.Access != "" {
-		t.Errorf("E16 with 50 connected apps an app that comes with a code is answered %d %q", p.status, p.said)
-	}
+		before := h.granted()
+		page := mia.askedBy(next)
+		page.saysAll(t, "E16", manyApps)
+		if page.buttonOf("Allow") != nil || page.buttonOf("Don't allow") == nil || len(scopesOn(page)) > 0 {
+			t.Errorf("E16 with 50 connected apps the page has the buttons %q and the rights %q", buttonsOf(page), scopesOn(page))
+		}
+		if c := page.organizations(t); c.chosen != "Acme zz-acme" || len(c.names) != 2 {
+			t.Errorf("E16 she can choose %q, and %q is chosen", c.names, c.chosen)
+		}
+		got := mia.answers(from, "Allow", nil)
+		if got.to != "" || got.status >= 500 || h.granted() != before {
+			t.Errorf("E16 with 50 connected apps one more is let in: %d, to %q", got.status, got.to)
+		}
+		got.saysAll(t, "E16", manyApps)
+		// One that she allowed before that, and that comes for its access now.
+		if p := half.fetches(second); p.status < 400 || p.status >= 500 || p.Access != "" {
+			t.Errorf("E16 with 50 connected apps an app that comes with a code is answered %d %q", p.status, p.said)
+		}
 
-	// The same one again, another organization, and another person.
-	h.sees(t, "allowed once more", first.in(h.mia, h.acme).Access, h.acme)
-	h.ended(t, "allowed once more", has.Access)
-	h.sees(t, "in her other organization", next.fetches(codeOf(t, mia.answers(mia.shows(page, "Boxworks zz-box"), "Allow", nil))).Access, h.box)
-	h.connected(h.ada, h.acme)
-	mia.askedBy(next).saysAll(t, "E16", manyApps)
+		// The same one again, another organization, and another person.
+		h.sees(t, "allowed once more", first.in(h.mia, h.acme).Access, h.acme)
+		h.ended(t, "allowed once more", has.Access)
+		h.sees(t, "in her other organization", next.fetches(codeOf(t, mia.answers(mia.shows(page, "Boxworks zz-box"), "Allow", nil))).Access, h.box)
+		h.connected(h.ada, h.acme)
+		mia.askedBy(next).saysAll(t, "E16", manyApps)
 
-	list := must(t, mia.get(mia.root+"/admin/tokens"), http.StatusOK)
-	said(t, mia, press(t, mia, list, wholeMain, "Disconnect Late"))
-	again := mia.askedBy(next)
-	again.saysNone(t, "E16", "Disconnect one first")
-	h.sees(t, "once one is disconnected", next.fetches(codeOf(t, mia.answers(again, "Allow", nil))).Access, h.acme)
+		list := must(t, mia.get(mia.root+"/admin/tokens"), http.StatusOK)
+		said(t, mia, press(t, mia, list, wholeMain, "Disconnect Late"))
+		again := mia.askedBy(next)
+		again.saysNone(t, "E16", "Disconnect one first")
+		h.sees(t, "once one is disconnected", next.fetches(codeOf(t, mia.answers(again, "Allow", nil))).Access, h.acme)
+	})
 }
 
 // TestSomebodyWithManyTokensIsToldToEndOne, where the next one would be made.

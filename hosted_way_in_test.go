@@ -454,26 +454,28 @@ func TestLookingAgainWritesNothing(t *testing.T) { // ORG-R2, E15
 // Overview of that one alone, and may send to the other.
 func TestTheRulesOfASpeedAreEachOrganizationsOwn(t *testing.T) { // ORG-AC9, E16
 	t.Parallel()
-	h := theService(t, func(d *hostedDeps) { d.cfg.RateBurst, d.cfg.RatePerMinute = 2, 1 })
-	const fast = "198.51.100.23"
-	send := func(form string) int {
-		return newVisitor(t, h).sendsFrom(fast, "/f/"+form, chrome, urlencoded, strings.NewReader("message=hello")).status
-	}
-	var got []int
-	for range 4 {
-		got = append(got, send("zz-box-f"))
-	}
-	if want := []int{302, 302, 429, 429}; !slices.Equal(got, want) {
-		t.Errorf("E16 four at once to one form answer %v, want %v: its limit is counted once for each organization", got, want)
-	}
-	if ben := h.as(h.ben, h.box); !strings.Contains(must(t, ben.get(ben.root+"/admin"), 200).words, fast) {
-		t.Error("ORG-AC9 the Overview does not list who sends too fast")
-	}
-	ada := h.as(h.ada, h.acme)
-	if a := must(t, ada.get(ada.root+"/admin"), 200); strings.Contains(a.body, fast) {
-		t.Error("ORG-AC9 the Overview lists who sends too fast to another organization")
-	}
-	if status := send("zz-acme-f"); status != http.StatusFound {
-		t.Errorf("E16 whoever sends too fast to one gets %d at another", status)
-	}
+	onAHeldClock(t, func(t *testing.T) {
+		h := theService(t, func(d *hostedDeps) { d.cfg.RateBurst, d.cfg.RatePerMinute = 2, 1 })
+		const fast = "198.51.100.23"
+		send := func(form string) int {
+			return newVisitor(t, h).sendsFrom(fast, "/f/"+form, chrome, urlencoded, strings.NewReader("message=hello")).status
+		}
+		var got []int
+		for range 4 {
+			got = append(got, send("zz-box-f"))
+		}
+		if want := []int{302, 302, 429, 429}; !slices.Equal(got, want) {
+			t.Errorf("E16 four at once to one form answer %v, want %v: its limit is counted once for each organization", got, want)
+		}
+		if ben := h.as(h.ben, h.box); !strings.Contains(must(t, ben.get(ben.root+"/admin"), 200).words, fast) {
+			t.Error("ORG-AC9 the Overview does not list who sends too fast")
+		}
+		ada := h.as(h.ada, h.acme)
+		if a := must(t, ada.get(ada.root+"/admin"), 200); strings.Contains(a.body, fast) {
+			t.Error("ORG-AC9 the Overview lists who sends too fast to another organization")
+		}
+		if status := send("zz-acme-f"); status != http.StatusFound {
+			t.Errorf("E16 whoever sends too fast to one gets %d at another", status)
+		}
+	})
 }

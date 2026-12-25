@@ -246,15 +246,23 @@ func TestNothingInACopyLetsAnybodyIn(t *testing.T) { // ORG-AC31, ORG-R19
 	}
 }
 
-// TestACopyHasNoLinkThatSaysYes: the row of the address is there, and nothing of the link that
-// was sent to it, not even where it once was.
+// TestACopyHasNoLinkThatSaysYes: the row of the address is there, and nothing of the links that
+// were sent to it, not even where they once were: of the newest, and of the one before it that is
+// noted as sent.
 func TestACopyHasNoLinkThatSaysYes(t *testing.T) { // ORG-AC31, ORG-AC36, ORG-R19
 	o := newOffices(t)
-	asked, err := o.NewNoticeLink(o.box, "sales@people.example", then.Add(time.Hour), false, func() (func(), bool) { return func() {}, true })
-	o.must(err)
+	secrets := map[string]string{}
+	for _, which := range []string{"the link before", "the newest link"} {
+		asked, err := o.NewNoticeLink(o.box, "sales@people.example", then.Add(time.Hour), true, func() (func(), bool) { return func() {}, true })
+		o.must(err)
+		if which == "the link before" {
+			o.must(asked.Sent())
+		}
+		secrets[which], secrets["the hash of "+which] = asked.Secret, access.LinkHash(asked.Secret)
+	}
 	rows := o.kept(o.main())["notice_addresses"]
-	if len(rows) != 1 || rows[0]["link_hash"] == "" {
-		t.Fatalf("the rows of the addresses are %v, want one with a link", rows)
+	if len(rows) != 1 || rows[0]["link_hash"] != secrets["the hash of the newest link"] || rows[0]["sent_hash"] != secrets["the hash of the link before"] {
+		t.Fatalf("the rows of the addresses are %v, want one with both links", rows)
 	}
 	folder := o.copies()
 	if rows := o.kept(filepath.Join(folder, "service.db"))["notice_addresses"]; len(rows) != 1 || rows[0]["email"] != "sales@people.example" {
@@ -265,7 +273,7 @@ func TestACopyHasNoLinkThatSaysYes(t *testing.T) { // ORG-AC31, ORG-AC36, ORG-R1
 			return err
 		}
 		content, err := os.ReadFile(path)
-		for what, secret := range map[string]string{"the link": asked.Secret, "its hash": rows[0]["link_hash"]} {
+		for what, secret := range secrets {
 			if strings.Contains(string(content), secret) {
 				t.Errorf("ORG-AC31 %s is still to be read in %s", what, filepath.Base(path))
 			}

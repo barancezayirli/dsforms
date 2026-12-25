@@ -15,6 +15,7 @@ import (
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // submitTo posts a form body to the handler and returns the recorder.
@@ -138,7 +139,7 @@ func TestSubmitCleanSubmissionStillNotifies(t *testing.T) {
 	if len(held) != 0 {
 		t.Errorf("a clean submission was held: %v", held)
 	}
-	if !m.Wait(2 * time.Second) {
+	if !m.Wait(support.Hangs) {
 		t.Fatal("no notification sent for a clean submission")
 	}
 	if n := m.callCount(); n != 1 {
@@ -191,7 +192,7 @@ func TestSubmitAllowRuleSkipsScoring(t *testing.T) {
 	if len(subs) != 1 {
 		t.Fatalf("got %d submissions, want 1", len(subs))
 	}
-	if !m.Wait(2 * time.Second) {
+	if !m.Wait(support.Hangs) {
 		t.Fatal("no notification sent for an allowlisted submission")
 	}
 

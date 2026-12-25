@@ -42,6 +42,12 @@ func withMail(t *testing.T, as ...*postbox.Box) (*hosted, *postbox.Box) {
 func withMailAt(t *testing.T, base string, as ...*postbox.Box) (*hosted, *postbox.Box) {
 	t.Helper()
 	box := postbox.Open(t, as...)
+	return withBox(t, base, box), box
+}
+
+// withBox is a service at an address whose emails go to a box that is open.
+func withBox(t *testing.T, base string, box *postbox.Box) *hosted {
+	t.Helper()
 	sending, stop := context.WithCancel(context.Background())
 	h := theService(t, func(d *hostedDeps) {
 		withApps(d)
@@ -49,7 +55,7 @@ func withMailAt(t *testing.T, base string, as ...*postbox.Box) (*hosted, *postbo
 		d.cfg.BaseURL, d.sending = base, sending
 	})
 	t.Cleanup(stop) // before the service waits for what is under way
-	return h, box
+	return h
 }
 
 // browser is a new one, on a computer of its own.

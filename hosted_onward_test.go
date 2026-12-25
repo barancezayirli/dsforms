@@ -352,52 +352,56 @@ func TestThePageOfTheMembersEndsWhatAgentsHave(t *testing.T) { // ORG-AC14, ORG-
 	} {
 		t.Run(how, func(t *testing.T) {
 			t.Parallel()
-			h := theService(t, withApps)
-			here, there := h.givesAll(h.mia, h.acme), h.givesAll(h.mia, h.box)
-			ada := h.token(h.ada, h.acme)
-			out(h)
-			h.ended(t, "her token", here.token)
-			h.ended(t, "her app", here.given.Access)
-			if got := here.app.renews(here.given.Refresh); got.status != http.StatusBadRequest || got.Error != "invalid_grant" {
-				t.Errorf("ORG-AC14 her app renews its access: %d %q", got.status, got.said)
-			}
-			if got := here.half.fetches(here.code); got.status != http.StatusBadRequest || got.Error != "invalid_grant" {
-				t.Errorf("ORG-AC14 the code on its way gives access: %d %q", got.status, got.said)
-			}
-			if got := here.v.answers(here.page, "Allow", nil); codeOf(t, got) != "" {
-				t.Error("ORG-AC14 the question that was open lets an app in")
-			}
-			h.sees(t, "of ada", ada, h.acme)
-			h.sees(t, "of hers in the other", there.token, h.box)
-			h.sees(t, "of her app in the other", there.given.Access, h.box)
-			h.sees(t, "of the code in the other", there.half.fetches(there.code).Access, h.box)
-			h.sees(t, "of the question in the other", there.asks.fetches(codeOf(t, there.v.answers(there.page, "Allow", nil))).Access, h.box)
+			onAHeldClock(t, func(t *testing.T) {
+				h := theService(t, withApps)
+				here, there := h.givesAll(h.mia, h.acme), h.givesAll(h.mia, h.box)
+				ada := h.token(h.ada, h.acme)
+				out(h)
+				h.ended(t, "her token", here.token)
+				h.ended(t, "her app", here.given.Access)
+				if got := here.app.renews(here.given.Refresh); got.status != http.StatusBadRequest || got.Error != "invalid_grant" {
+					t.Errorf("ORG-AC14 her app renews its access: %d %q", got.status, got.said)
+				}
+				if got := here.half.fetches(here.code); got.status != http.StatusBadRequest || got.Error != "invalid_grant" {
+					t.Errorf("ORG-AC14 the code on its way gives access: %d %q", got.status, got.said)
+				}
+				if got := here.v.answers(here.page, "Allow", nil); codeOf(t, got) != "" {
+					t.Error("ORG-AC14 the question that was open lets an app in")
+				}
+				h.sees(t, "of ada", ada, h.acme)
+				h.sees(t, "of hers in the other", there.token, h.box)
+				h.sees(t, "of her app in the other", there.given.Access, h.box)
+				h.sees(t, "of the code in the other", there.half.fetches(there.code).Access, h.box)
+				h.sees(t, "of the question in the other", there.asks.fetches(codeOf(t, there.v.answers(there.page, "Allow", nil))).Access, h.box)
+			})
 		})
 	}
 	t.Run("another role", func(t *testing.T) {
 		t.Parallel()
-		h := theService(t, withApps)
-		h.becomes(h.mia, h.acme, roles.Admin)
-		a, half, open, mia := h.app("Assistant"), h.app("Half connected"), h.app("Asks"), h.as(h.mia, h.acme)
-		given := a.in(h.mia, h.acme, "read", "write", "delete")
-		code := half.lets(mia, h.acme, "read", "write", "delete")
-		page := mia.askedBy(open)
-		if page.organizations(t).chosen != acmeName {
-			page = mia.shows(page, acmeName)
-		}
-		h.as(h.ada, h.acme).setsRole(h.mia, "member")
-		if got := mia.answers(page, "Allow", func(f url.Values) { f["scopes"] = []string{"read", "delete"} }); got.to != "" {
-			t.Errorf("ORG-R9 the question that was open lets an app delete: %q", got.to)
-		}
-		for what, p := range map[string]pair{"of before": given, "of the code on its way": half.fetches(code)} {
-			if said := h.asks(p.Access, "delete_submission", map[string]any{"submission_id": "zz-acme-1"}); !strings.Contains(said, `"refused"`) {
-				t.Errorf("ORG-R9 the app %s deletes for a member: %.300s", what, said)
+		onAHeldClock(t, func(t *testing.T) {
+			h := theService(t, withApps)
+			h.becomes(h.mia, h.acme, roles.Admin)
+			a, half, open, mia := h.app("Assistant"), h.app("Half connected"), h.app("Asks"), h.as(h.mia, h.acme)
+			given := a.in(h.mia, h.acme, "read", "write", "delete")
+			code := half.lets(mia, h.acme, "read", "write", "delete")
+			page := mia.askedBy(open)
+			if page.organizations(t).chosen != acmeName {
+				page = mia.shows(page, acmeName)
 			}
-			h.sees(t, what, p.Access, h.acme)
-		}
-		if n := h.has(h.acme, "submissions", "About zz-acme"); n != 3 {
-			t.Errorf("ORG-R9 %d of 3 messages are left", n)
-		}
+			h.as(h.ada, h.acme).setsRole(h.mia, "member")
+			if got := mia.answers(page, "Allow", func(f url.Values) { f["scopes"] = []string{"read", "delete"} }); got.to != "" {
+				t.Errorf("ORG-R9 the question that was open lets an app delete: %q", got.to)
+			}
+			for what, p := range map[string]pair{"of before": given, "of the code on its way": half.fetches(code)} {
+				if said := h.asks(p.Access, "delete_submission", map[string]any{"submission_id": "zz-acme-1"}); !strings.Contains(said, `"refused"`) {
+					t.Errorf("ORG-R9 the app %s deletes for a member: %.300s", what, said)
+				}
+				h.sees(t, what, p.Access, h.acme)
+			}
+			if n := h.has(h.acme, "submissions", "About zz-acme"); n != 3 {
+				t.Errorf("ORG-R9 %d of 3 messages are left", n)
+			}
+		})
 	})
 }
 
@@ -411,34 +415,36 @@ func TestNothingIsLeftOfWhoeverIsTakenOutAsTheyLetAnAppIn(t *testing.T) { // ORG
 	} {
 		t.Run(how, func(t *testing.T) {
 			t.Parallel()
-			h := theService(t, withApps)
-			ada := h.as(h.ada, h.acme)
-			for range 6 {
-				x, tab := h.givesAll(h.mia, h.acme), h.as(h.mia, h.acme)
-				makes := filled(t, must(t, tab.get(tab.root+newToken), http.StatusOK), tab.root+addToken)
-				makes.Set("name", "Meanwhile")
-				do := []func(){
-					func() { out(ada, h.as(h.mia, h.acme), h) },
-					func() { x.v.answers(x.page, "Allow", nil) },
-					func() { tab.post(tab.root+addToken, makes) },
-					func() { x.half.fetches(x.code) },
-					func() { x.app.renews(x.given.Refresh) },
-				}
-				begin, done := make(chan struct{}), make(chan struct{}, len(do))
-				for _, one := range do {
-					go func() { defer func() { done <- struct{}{} }(); <-begin; one() }()
-				}
-				close(begin)
-				for range do {
-					<-done
-				}
-				if left := value(t, h.main.DB(), `SELECT coalesce(group_concat(what), '') FROM (SELECT 'token' AS what, user_id, organization_id FROM api_tokens
+			onAHeldClock(t, func(t *testing.T) {
+				h := theService(t, withApps)
+				ada := h.as(h.ada, h.acme)
+				for range 6 {
+					x, tab := h.givesAll(h.mia, h.acme), h.as(h.mia, h.acme)
+					makes := filled(t, must(t, tab.get(tab.root+newToken), http.StatusOK), tab.root+addToken)
+					makes.Set("name", "Meanwhile")
+					do := []func(){
+						func() { out(ada, h.as(h.mia, h.acme), h) },
+						func() { x.v.answers(x.page, "Allow", nil) },
+						func() { tab.post(tab.root+addToken, makes) },
+						func() { x.half.fetches(x.code) },
+						func() { x.app.renews(x.given.Refresh) },
+					}
+					begin, done := make(chan struct{}), make(chan struct{}, len(do))
+					for _, one := range do {
+						go func() { defer func() { done <- struct{}{} }(); <-begin; one() }()
+					}
+					close(begin)
+					for range do {
+						<-done
+					}
+					if left := value(t, h.main.DB(), `SELECT coalesce(group_concat(what), '') FROM (SELECT 'token' AS what, user_id, organization_id FROM api_tokens
 					UNION ALL SELECT 'app', user_id, organization_id FROM oauth_grants UNION ALL SELECT 'code', user_id, organization_id FROM oauth_auth_codes)
 					WHERE user_id = ? AND organization_id = ?`, h.mia.ID, h.acme); left != "" {
-					t.Fatalf("ORG-AC14 she is out, and has %s there", left)
+						t.Fatalf("ORG-AC14 she is out, and has %s there", left)
+					}
+					h.joins(h.mia, h.acme, h.ada)
 				}
-				h.joins(h.mia, h.acme, h.ada)
-			}
+			})
 		})
 	}
 }

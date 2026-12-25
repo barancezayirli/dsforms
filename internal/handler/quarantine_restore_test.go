@@ -8,6 +8,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // Giving a held submission back, and the notifications it was held without.
@@ -36,7 +37,7 @@ func TestQuarantineRestoreSendsWithheldNotification(t *testing.T) {
 		t.Error("a restored submission must be unread — nobody has seen it")
 	}
 
-	if !m.Wait(2 * time.Second) {
+	if !m.Wait(support.Hangs) {
 		t.Fatal("the notification withheld during quarantine was never sent")
 	}
 
@@ -73,10 +74,10 @@ func TestQuarantineRestoreAlsoFiresTheWebhook(t *testing.T) {
 	if w := doAdminRequest(t, s, r, "POST", "/admin/quarantine/h1/restore", ""); w.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want 303", w.Code)
 	}
-	if !m.Wait(2 * time.Second) {
+	if !m.Wait(support.Hangs) {
 		t.Error("the withheld email was not sent")
 	}
-	if !wh.wait(2 * time.Second) {
+	if !wh.wait(support.Hangs) {
 		t.Fatal("the withheld webhook was not sent")
 	}
 
@@ -123,7 +124,7 @@ func TestQuarantineRestoreFiresTheWebhookEvenWhenEmailFails(t *testing.T) {
 	if w := doAdminRequest(t, s, r, "POST", "/admin/quarantine/h1/restore", ""); w.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want 303", w.Code)
 	}
-	if !wh.wait(2 * time.Second) {
+	if !wh.wait(support.Hangs) {
 		t.Fatal("email failed and the webhook was never attempted")
 	}
 
@@ -188,7 +189,7 @@ func TestQuarantineRestoreIsIdempotent(t *testing.T) {
 	if w := doAdminRequest(t, s, r, "POST", "/admin/quarantine/h1/restore", ""); w.Code != http.StatusSeeOther {
 		t.Fatalf("first restore: status = %d", w.Code)
 	}
-	if !m.Wait(2 * time.Second) {
+	if !m.Wait(support.Hangs) {
 		t.Fatal("first restore sent no notification")
 	}
 	w := doAdminRequest(t, s, r, "POST", "/admin/quarantine/h1/restore", "")

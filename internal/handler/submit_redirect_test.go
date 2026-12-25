@@ -6,13 +6,13 @@ import (
 	"net/url"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // TestSubmitRedirectOffOriginRefused is the reproduction for the open redirect.
@@ -150,7 +150,7 @@ func TestSubmitRedirectRefusedStillStoresSubmission(t *testing.T) {
 		t.Errorf("stored name = %q, want Alice", subs[0].Data["name"])
 	}
 	// Delivery is asynchronous, so wait for it rather than sampling.
-	if !m.Wait(2 * time.Second) {
+	if !m.Wait(support.Hangs) {
 		t.Error("no notification sent; a refused redirect must not suppress delivery")
 	}
 }

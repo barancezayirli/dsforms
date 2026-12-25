@@ -46,6 +46,7 @@ func oauthRouterWith(t *testing.T, base string, oauthOn bool, templates map[stri
 		templates: templates,
 		everyone:  roles.Everything(),
 		limits:    handler.NoLimits{},
+		work:      untilTheEnd(t),
 	})
 	return r, s
 }

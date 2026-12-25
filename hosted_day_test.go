@@ -420,19 +420,24 @@ func TestThePageOfTheAccountWorksWhileSomebodyTries(t *testing.T) { // ORG-AC5, 
 // ---- the page after a post ----
 
 // TestAnEmailThatIsRefusedIsToldAtOnce: the page to wait on says so without being opened again.
+// It waits five seconds for the mail server, which is that of a clock that stands here: for as
+// long as this server takes.
 func TestAnEmailThatIsRefusedIsToldAtOnce(t *testing.T) { // ORG-AC7, ORG-AC34
 	t.Parallel()
-	h, _ := withMail(t, &postbox.Box{Answer: func(postbox.Mail) string { return "550 not today" }})
-	alike(t, "ORG-AC34", h, func(h *hosted, email string) []answer {
-		v := h.browser()
-		page := v.signsUp(email, theirs)
-		again := v.press(page, "Send it again", nil)
-		all := []answer{page, v.lands(again)}
-		for _, a := range all {
-			a.saysAll(t, "ORG-AC7 "+email, "The email was not sent", "could not be sent")
-			a.saysNone(t, "ORG-AC7 "+email, checkMail)
-		}
-		return all
+	box := postbox.Open(t, &postbox.Box{Answer: func(postbox.Mail) string { return "550 not today" }})
+	onAHeldClock(t, func(t *testing.T) {
+		h := withBox(t, site, box)
+		alike(t, "ORG-AC34", h, func(h *hosted, email string) []answer {
+			v := h.browser()
+			page := v.signsUp(email, theirs)
+			again := v.press(page, "Send it again", nil)
+			all := []answer{page, v.lands(again)}
+			for _, a := range all {
+				a.saysAll(t, "ORG-AC7 "+email, "The email was not sent", "could not be sent")
+				a.saysNone(t, "ORG-AC7 "+email, checkMail)
+			}
+			return all
+		})
 	})
 }
 

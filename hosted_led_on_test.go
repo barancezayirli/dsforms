@@ -224,26 +224,30 @@ func TestANewLinkWhereNobodyWaitsForOne(t *testing.T) { // ORG-AC3
 // ---- another email ----
 
 // TestALinkToAnotherEmailThatCanNotBeSent: whoever waits for it is told, and is told no more of
-// an address that has an account than of any other.
+// an address that has an account than of any other. The page waits here for as long as the mail
+// server takes, and not for five seconds.
 func TestALinkToAnotherEmailThatCanNotBeSent(t *testing.T) { // ORG-AC6, ORG-AC7, ORG-AC34
 	t.Parallel()
-	h, _ := withMail(t, &postbox.Box{Answer: func(postbox.Mail) string { return "550 no such mailbox, says zz-server" }})
-	alike(t, "ORG-AC34", h, func(h *hosted, email string) []answer {
-		v := h.as(h.mia, h.box)
-		first := v.asksForEmail(email, theirPassphrase)
-		h.settled()
-		then := v.at("/account")
-		if both := first.reads() + then.reads(); !strings.Contains(both, "The email to "+email+" could not be sent.") {
-			t.Errorf("ORG-AC7 for %s neither the page after it nor the next says that the link could not be sent: %.400s", email, both)
+	box := postbox.Open(t, &postbox.Box{Answer: func(postbox.Mail) string { return "550 no such mailbox, says zz-server" }})
+	onAHeldClock(t, func(t *testing.T) {
+		h := withBox(t, site, box)
+		alike(t, "ORG-AC34", h, func(h *hosted, email string) []answer {
+			v := h.as(h.mia, h.box)
+			first := v.asksForEmail(email, theirPassphrase)
+			h.settled()
+			then := v.at("/account")
+			if both := first.reads() + then.reads(); !strings.Contains(both, "The email to "+email+" could not be sent.") {
+				t.Errorf("ORG-AC7 for %s neither the page after it nor the next says that the link could not be sent: %.400s", email, both)
+			}
+			for _, a := range []answer{first, then} {
+				a.saysNone(t, "ORG-AC34 "+email, "zz-server", "550")
+			}
+			return []answer{first, then}
+		})
+		if h.account(known) != h.ada.ID || h.account(h.mia.Username) != h.mia.ID {
+			t.Error("ORG-AC6 an email that could not be sent changed an account")
 		}
-		for _, a := range []answer{first, then} {
-			a.saysNone(t, "ORG-AC34 "+email, "zz-server", "550")
-		}
-		return []answer{first, then}
 	})
-	if h.account(known) != h.ada.ID || h.account(h.mia.Username) != h.mia.ID {
-		t.Error("ORG-AC6 an email that could not be sent changed an account")
-	}
 }
 
 // TestALinkToAnotherEmailThatFailsLate: the mail server refuses it when the page was answered long

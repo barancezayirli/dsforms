@@ -15,6 +15,7 @@ import (
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -145,7 +146,7 @@ func TestSubmitTriggersEmail(t *testing.T) {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
-	if !m.Wait(2 * time.Second) {
+	if !m.Wait(support.Hangs) {
 		t.Fatal("email not sent within timeout")
 	}
 	if m.callCount() != 1 {
@@ -166,7 +167,7 @@ func TestSubmitNotificationCarriesCreatedAt(t *testing.T) {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
-	if !m.Wait(2 * time.Second) {
+	if !m.Wait(support.Hangs) {
 		t.Fatal("email not sent within timeout")
 	}
 	notified := m.calls[0].Sub
@@ -424,7 +425,7 @@ func TestSubmitWebhookFired(t *testing.T) {
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
-	if !wh.wait(2 * time.Second) {
+	if !wh.wait(support.Hangs) {
 		t.Fatal("webhook not called within timeout")
 	}
 	if wh.callCount() != 1 {
@@ -452,7 +453,7 @@ func TestSubmitNoWebhook(t *testing.T) {
 	r.ServeHTTP(w, req)
 
 	// Wait for email to fire (proves goroutine ran)
-	if !m.Wait(2 * time.Second) {
+	if !m.Wait(support.Hangs) {
 		t.Fatal("email not sent")
 	}
 	// Webhook should NOT have been called

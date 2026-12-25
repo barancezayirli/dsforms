@@ -55,32 +55,34 @@ func TestHundredsOfAppsFromOnePlaceCostNobodyTheirs(t *testing.T) { // ORG-AC15,
 // registered, and one whose code is on its way stays.
 func TestAnAppThatIsBeingLetInIsNotSweptAway(t *testing.T) { // ORG-AC15, E16
 	t.Parallel()
-	h := theService(t, withApps)
-	ada := h.as(h.ada, h.acme)
-	forgotten, open, half := h.app("Forgotten"), h.app("Open"), h.app("Half connected")
-	registered := func(ago string, all ...*app) {
-		for _, one := range all {
-			if _, err := h.main.DB().Exec("UPDATE oauth_clients SET created_at = datetime('now', ?) WHERE id = ?", ago, one.id); err != nil {
-				t.Fatal(err)
+	onAHeldClock(t, func(t *testing.T) {
+		h := theService(t, withApps)
+		ada := h.as(h.ada, h.acme)
+		forgotten, open, half := h.app("Forgotten"), h.app("Open"), h.app("Half connected")
+		registered := func(ago string, all ...*app) {
+			for _, one := range all {
+				if _, err := h.main.DB().Exec("UPDATE oauth_clients SET created_at = datetime('now', ?) WHERE id = ?", ago, one.id); err != nil {
+					t.Fatal(err)
+				}
 			}
 		}
-	}
-	registered("-2 hours", forgotten, half)
-	registered("-55 minutes", open)
-	page := ada.askedBy(open)
-	code := half.lets(ada, h.acme)
-	if err := h.main.CleanExpiredOAuth(); err != nil {
-		t.Fatal(err)
-	}
-	if a := ada.get(forgotten.question); a.status != http.StatusBadRequest || !strings.Contains(a.reads(), "not registered") {
-		t.Errorf("E16 an app that nobody let in is there long after: %d", a.status)
-	}
-	if got := codeOf(t, ada.answers(page, "Allow", nil)); got == "" {
-		t.Error("E16 the app went while somebody looked at its question")
-	} else {
-		h.sees(t, "let in after the round", open.fetches(got).Access, h.acme)
-	}
-	if p := half.fetches(code); p.status != http.StatusOK {
-		t.Errorf("E16 the app went between its code and its access: %d %q", p.status, p.said)
-	}
+		registered("-2 hours", forgotten, half)
+		registered("-55 minutes", open)
+		page := ada.askedBy(open)
+		code := half.lets(ada, h.acme)
+		if err := h.main.CleanExpiredOAuth(); err != nil {
+			t.Fatal(err)
+		}
+		if a := ada.get(forgotten.question); a.status != http.StatusBadRequest || !strings.Contains(a.reads(), "not registered") {
+			t.Errorf("E16 an app that nobody let in is there long after: %d", a.status)
+		}
+		if got := codeOf(t, ada.answers(page, "Allow", nil)); got == "" {
+			t.Error("E16 the app went while somebody looked at its question")
+		} else {
+			h.sees(t, "let in after the round", open.fetches(got).Access, h.acme)
+		}
+		if p := half.fetches(code); p.status != http.StatusOK {
+			t.Errorf("E16 the app went between its code and its access: %d %q", p.status, p.said)
+		}
+	})
 }
