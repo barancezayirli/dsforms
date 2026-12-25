@@ -796,10 +796,14 @@ func TestAChangeThatNoLongerFitsIsLookedAtAgain(t *testing.T) { // PAY-AC10, des
 	t.Parallel()
 	for _, one := range []struct {
 		name string
-		then func(s *shop) // after the page was shown, for a bigger plan
+		then func(s *shop) // after the page was shown, for the middle plan
 	}{
 		{"an extra was bought since", func(s *shop) {
 			s.Does("POST", "subscriptions/"+s.subscription, "items[0][price]", s.extra, "proration_behavior", "always_invoice", "payment_behavior", "error_if_incomplete")
+		}},
+		{"a bigger plan was bought since", func(s *shop) {
+			row := s.Does("GET", "subscriptions/"+s.subscription)["items"].(map[string]any)["data"].([]any)[0].(map[string]any)
+			s.Does("POST", "subscriptions/"+s.subscription, "items[0][id]", row["id"].(string), "items[0][price]", s.big, "proration_behavior", "always_invoice", "payment_behavior", "error_if_incomplete")
 		}},
 		{"a new month has begun since", func(s *shop) { s.Advance(day(time.February, 1, 12, 0)) }},
 	} {
@@ -807,13 +811,15 @@ func TestAChangeThatNoLongerFitsIsLookedAtAgain(t *testing.T) { // PAY-AC10, des
 			t.Parallel()
 			s := opened(t)
 			s.bought(stripetest.Good, s.small)
-			said, err := s.client.Preview(t.Context(), s.subscription, []string{s.big})
+			_, s.middle = s.Sells("Middle (made up)", 2000, map[string]string{"formward": "plan", "place": "3"})
+			said, err := s.client.Preview(t.Context(), s.subscription, []string{s.middle})
 			if err != nil {
 				t.Fatal(err)
 			}
+			s.Advance(s.Now().Add(time.Hour))
 			one.then(s)
 			before := s.has()
-			got, err := s.client.Change(t.Context(), aKey, s.subscription, []string{s.big}, said.At)
+			got, err := s.client.Change(t.Context(), aKey, s.subscription, []string{s.middle}, said.At)
 			if !errors.Is(err, pay.ErrChanged) || errors.Is(err, pay.ErrAway) || got != (pay.Result{}) {
 				t.Errorf("it ends with %+v, %v, want that things have changed", got, err)
 			}

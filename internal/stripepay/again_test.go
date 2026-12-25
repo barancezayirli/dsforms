@@ -131,31 +131,49 @@ func TestTwoOwnersOfOneOrganizationGetOneCustomerAndOnePage(t *testing.T) { // P
 }
 
 // TestAnOldChangeTakesBackNothingThatCameAfterIt: somebody goes back in the browser and sends
-// it again. Its moment is the one of its own preview, before whatever was chosen since.
+// it again. Its moment is the one of its own preview, before whatever was chosen since. Within
+// the day it gets its first answer once more, and later that things have changed.
 func TestAnOldChangeTakesBackNothingThatCameAfterIt(t *testing.T) { // PAY-AC10, design E34, review M2
 	t.Parallel()
 	turns := day(time.February, 1, 10, 0)
+	buys := func(prices func(s *shop) []string) (then func(*testing.T, *shop) error, is func(*shop, pay.Subscription) bool) {
+		return func(t *testing.T, s *shop) error {
+				got, err := s.client.Change(t.Context(), "later", s.subscription, prices(s), s.Now())
+				if got.Outcome != pay.Done {
+					t.Errorf("the later one ends with %+v", got)
+				}
+				return err
+			}, func(s *shop, got pay.Subscription) bool {
+				return slices.Equal(ids(got.Prices), sorted(prices(s)...)) && got.Next == nil
+			}
+	}
+	bigger, isBigger := buys(func(s *shop) []string { return []string{s.big} })
+	extra, isExtra := buys(func(s *shop) []string { return []string{s.middle, s.extra} })
 	for _, one := range []struct {
 		name string
 		card stripetest.Card
 		then func(t *testing.T, s *shop) error
 		is   func(s *shop, got pay.Subscription) bool
 	}{
+		{"a bigger plan is bought", stripetest.Good, bigger, isBigger},
+		{"an extra is bought", stripetest.Good, extra, isExtra},
 		{"a smaller plan is noted", stripetest.Good, func(t *testing.T, s *shop) error {
 			return s.client.ChangeLater(t.Context(), "later", s.subscription, []string{s.small})
 		}, func(s *shop, got pay.Subscription) bool {
-			return slices.Equal(ids(got.Next), []string{s.small}) && got.NextAt.Equal(turns)
+			return slices.Equal(ids(got.Prices), []string{s.middle}) && slices.Equal(ids(got.Next), []string{s.small}) && got.NextAt.Equal(turns)
 		}},
 		{"the end is noted", stripetest.Good, func(t *testing.T, s *shop) error { return s.client.CancelAtEnd(t.Context(), "later", s.subscription) },
-			func(_ *shop, got pay.Subscription) bool { return got.EndsAt.Equal(turns) }},
+			func(s *shop, got pay.Subscription) bool {
+				return slices.Equal(ids(got.Prices), []string{s.middle}) && got.EndsAt.Equal(turns)
+			}},
 		{"an extra waits for the bank", stripetest.Asks, func(t *testing.T, s *shop) error {
-			got, err := s.client.Change(t.Context(), "later", s.subscription, []string{s.big, s.extra}, s.Now())
+			got, err := s.client.Change(t.Context(), "later", s.subscription, []string{s.middle, s.extra}, s.Now())
 			if got.Outcome != pay.ToConfirm {
 				t.Errorf("the extra ends with %+v, want that it waits", got)
 			}
 			return err
 		}, func(s *shop, got pay.Subscription) bool {
-			return got.Waiting != nil && slices.Equal(ids(got.Waiting.Prices), sorted(s.big, s.extra))
+			return slices.Equal(ids(got.Prices), []string{s.middle}) && got.Waiting != nil && slices.Equal(ids(got.Waiting.Prices), sorted(s.middle, s.extra))
 		}},
 	} {
 		for _, later := range []time.Duration{time.Minute, 22 * time.Hour, 25 * time.Hour} {
@@ -165,9 +183,10 @@ func TestAnOldChangeTakesBackNothingThatCameAfterIt(t *testing.T) { // PAY-AC10,
 			t.Run(one.name+", sent again after "+later.String(), func(t *testing.T) {
 				t.Parallel()
 				s := opened(t)
+				_, s.middle = s.Sells("Middle (made up)", 2000, map[string]string{"formward": "plan", "place": "3"})
 				s.bought(one.card, s.small)
 				old := func() (pay.Result, error) {
-					return s.client.Change(t.Context(), aKey, s.subscription, []string{s.big}, s.at)
+					return s.client.Change(t.Context(), aKey, s.subscription, []string{s.middle}, s.at)
 				}
 				got, err := old()
 				if err == nil && got.Outcome == pay.ToConfirm {
@@ -182,13 +201,18 @@ func TestAnOldChangeTakesBackNothingThatCameAfterIt(t *testing.T) { // PAY-AC10,
 				}
 				s.Advance(s.Now().Add(later))
 				before := s.has()
-				if got, err := old(); err != nil || got != (pay.Result{Outcome: pay.Done}) {
-					t.Errorf("the old one ends with %+v, %v, want that it is done", got, err)
+				got, err = old()
+				if later < 23*time.Hour {
+					if err != nil || got != (pay.Result{Outcome: pay.Done}) {
+						t.Errorf("the old one ends with %+v, %v, want that it is done, as at first", got, err)
+					}
+				} else if !errors.Is(err, pay.ErrChanged) || errors.Is(err, pay.ErrAway) || got != (pay.Result{}) {
+					t.Errorf("the old one ends with %+v, %v, want that things have changed", got, err)
 				}
 				if after := s.has(); after != before {
 					t.Errorf("Stripe has\n%s\nwant what it had:\n%s", after, before)
 				}
-				if got := s.stands(t); !one.is(s, got) || !slices.Equal(ids(got.Prices), []string{s.big}) {
+				if got := s.stands(t); !one.is(s, got) {
 					t.Errorf("it stands as %+v", got)
 				}
 			})
@@ -196,33 +220,37 @@ func TestAnOldChangeTakesBackNothingThatCameAfterIt(t *testing.T) { // PAY-AC10,
 	}
 }
 
-// TestWhoeverStaysAsTheyAreIsAskedForNothing: a change that waits for the bank is off with the
-// next choice, and can't be paid by somebody who finds its page again.
-func TestWhoeverStaysAsTheyAreIsAskedForNothing(t *testing.T) { // PAY-AC10, design E33 and E34, review M3
+// TestTheNextChoiceDropsAChangeThatWaits for the bank: its invoice is closed, and it can't be
+// paid by somebody who still has its page open.
+func TestTheNextChoiceDropsAChangeThatWaits(t *testing.T) { // PAY-AC10, design E33 and E34, review M3
 	t.Parallel()
 	for _, one := range []struct {
 		name string
 		do   func(t *testing.T, s *shop) error
 		ends bool
+		less bool // the extra stops on the 1st
 	}{
-		{"all as it is", func(t *testing.T, s *shop) error { return s.client.KeepAsIs(t.Context(), "2", s.subscription) }, false},
-		{"the end on the 1st", func(t *testing.T, s *shop) error { return s.client.CancelAtEnd(t.Context(), "2", s.subscription) }, true},
+		{"all as it is", func(t *testing.T, s *shop) error { return s.client.KeepAsIs(t.Context(), "2", s.subscription) }, false, false},
+		{"the end on the 1st", func(t *testing.T, s *shop) error { return s.client.CancelAtEnd(t.Context(), "2", s.subscription) }, true, false},
 		{"the present plan, at once", func(t *testing.T, s *shop) error {
-			got, err := s.client.Change(t.Context(), "2", s.subscription, []string{s.small}, s.Now())
+			got, err := s.client.Change(t.Context(), "2", s.subscription, []string{s.small, s.extra}, s.Now())
 			if err == nil && got != (pay.Result{Outcome: pay.Done}) {
 				t.Errorf("it ends with %+v", got)
 			}
 			return err
-		}, false},
+		}, false, false},
 		{"the present plan, from the 1st on", func(t *testing.T, s *shop) error {
+			return s.client.ChangeLater(t.Context(), "2", s.subscription, []string{s.small, s.extra})
+		}, false, false},
+		{"less, from the 1st on", func(t *testing.T, s *shop) error {
 			return s.client.ChangeLater(t.Context(), "2", s.subscription, []string{s.small})
-		}, false},
+		}, false, true},
 	} {
 		t.Run(one.name, func(t *testing.T) {
 			t.Parallel()
 			s := opened(t)
-			s.bought(stripetest.Asks, s.small)
-			waits, err := s.client.Change(t.Context(), aKey, s.subscription, []string{s.big}, s.at)
+			s.bought(stripetest.Asks, s.small, s.extra)
+			waits, err := s.client.Change(t.Context(), aKey, s.subscription, []string{s.big, s.extra}, s.at)
 			if err != nil || waits.Outcome != pay.ToConfirm {
 				t.Fatalf("the change ends with %+v, %v, want that it waits", waits, err)
 			}
@@ -233,7 +261,7 @@ func TestWhoeverStaysAsTheyAreIsAskedForNothing(t *testing.T) { // PAY-AC10, des
 				}
 			}
 			got := s.stands(t)
-			if got.Waiting != nil || got.Open != nil || !slices.Equal(ids(got.Prices), []string{s.small}) || got.State != pay.Active || got.EndsAt.IsZero() == one.ends {
+			if got.Waiting != nil || got.Open != nil || !slices.Equal(ids(got.Prices), sorted(s.small, s.extra)) || slices.Equal(ids(got.Next), []string{s.small}) != one.less || got.State != pay.Active || got.EndsAt.IsZero() == one.ends {
 				t.Errorf("it stands as %+v", got)
 			}
 			if open := s.all("invoices", "status", "open"); len(open) != 0 {
@@ -242,10 +270,16 @@ func TestWhoeverStaysAsTheyAreIsAskedForNothing(t *testing.T) { // PAY-AC10, des
 			if err := s.Pays(waits.Page, ""); err == nil {
 				t.Error("the change was paid after all")
 			}
-			s.taken(t, 384)
-			s.Advance(day(time.February, 1, 9, 0))
-			if got := s.stands(t); !slices.Equal(ids(got.Prices), []string{s.small}) {
-				t.Errorf("before the 1st it stands as %+v", got)
+			s.taken(t, 576)
+			s.picks(stripetest.Good)
+			s.Advance(day(time.February, 1, 12, 0))
+			switch {
+			case one.ends:
+				s.taken(t, 576)
+			case one.less:
+				s.taken(t, 1000, 576)
+			default:
+				s.taken(t, 1500, 576)
 			}
 		})
 	}

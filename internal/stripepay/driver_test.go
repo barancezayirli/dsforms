@@ -30,6 +30,7 @@ type shop struct {
 	client            *stripepay.Client
 	between           *between
 	small, big, extra string // prices: 1000, 3000 and 500 a month
+	middle            string // 2000, where a test sells it
 
 	customer, subscription, invoice, page string // what a call needs, where it was set up
 	at                                    time.Time

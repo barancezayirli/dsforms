@@ -50,9 +50,6 @@ A test for each finding, named `review 0`, `I1` to `I7` and `M1` to `M8` beside 
 - **`Checkout` ends with `pay.PaidAlready`**, an error with the subscription in it. A field could be overlooked, and would send somebody to an empty address.
 - **`Preview` has one sum and `MaybeLater`** in the place of two sums: nobody knows the exact limit.
 - **`ErrRequest`** is the 400 of our own request. A 400 that misses something beside (`resource_missing`) stays `ErrAway`.
-- **An old `Change`** is known by its moment: what was chosen after that is not touched. Stripe has the time of each (`created` of a schedule and of an invoice, `canceled_at`).
+- **An old `Change`** is known by its moment: what was chosen after that is not touched. Stripe has the time of each (`created` of a schedule and of an invoice, `canceled_at`). Where something else was chosen since: within a day one that was made says "done" once more, after that it is `ErrChanged`. One that was never made is `ErrChanged` at any time, so its age alone is not enough. What tells them apart is a paid invoice for those prices since that moment.
+- **A change that waits for the bank** is dropped by each next choice, also by `ChangeLater` to less: its invoice is closed.
 - **`Price.Monthly`** is false for a year, three months or one payment too.
-
-Two things are open:
-1. An old `Change` that is sent again after a day, when something bigger was bought since, asks Stripe for the smaller plan at once. My pick: `ErrChanged`, like a page that is out of date. No test yet.
-2. `ChangeLater` to a smaller plan while a change waits for the bank: Stripe takes both. My pick: the last choice holds, so the waiting one is dropped, as with "keep" and "cancel". No test yet.
