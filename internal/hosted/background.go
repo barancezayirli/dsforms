@@ -582,15 +582,34 @@ func (b *Background) tell(ctx context.Context, id string, tried int, count *hand
 		}
 	}
 	in := func(do func(*orgs.Org) error) error { return b.inTurn(ctx, id, do) }
+	// What finds no place to be counted is tried again by this look, as it tries, once there is
+	// a place and with nothing open meanwhile. Another look could not tell what failed before
+	// this night from what this night tried already.
+	var left []func(*orgs.Org)
+	var try func(o *orgs.Org, send func(*orgs.Org, Outbox) error)
+	try = func(o *orgs.Org, send func(*orgs.Org, Outbox) error) {
+		mail := b.Mail(id, b.o.Emails(id))
+		if p, is := mail.(planned); is {
+			p.noted = func() { left = append(left, func(o *orgs.Org) { try(o, send) }) }
+			mail = p
+		}
+		note(send(o, mail))
+	}
 	err := each(in, (*store.Store).OwedMessages, func(o *orgs.Org, message string) error {
-		note(b.tellMessage(ctx, o, b.Mail(id, b.o.Emails(id)), message, tried, count))
+		try(o, func(o *orgs.Org, mail Outbox) error { return b.tellMessage(ctx, o, mail, message, tried, count) })
 		return nil
 	})
 	if err == nil {
 		err = each(in, (*store.Store).OwedEntries, func(o *orgs.Org, entry string) error {
-			note(b.confirm(o, b.Mail(id, b.o.Emails(id)), entry, tried, count))
+			try(o, func(o *orgs.Org, mail Outbox) error { return b.confirm(o, mail, entry, tried, count) })
 			return nil
 		})
+	}
+	for err == nil && len(left) > 0 && b.counting.Take(b.o.Work.Stopping()) {
+		b.counting.Give()
+		next := left[0]
+		left = left[1:]
+		err = in(func(o *orgs.Org) error { next(o); return nil })
 	}
 	return errors.Join(err, broken)
 }

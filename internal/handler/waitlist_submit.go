@@ -170,7 +170,7 @@ func (h *WaitlistSubmitHandler) sendConfirmation(wl store.Waitlist, id, email, n
 		switch err := Confirm(h.Mailer, wl, email, name, position); {
 		case err == nil, errors.Is(err, ErrLeftOut):
 		case errors.Is(err, ErrHeldBack):
-			if err := h.Store.OweConfirmation(id); err != nil {
+			if err := heldBack(err, func() error { return h.Store.OweConfirmation(id) }); err != nil {
 				log.Printf("waitlist submit: %v", err)
 			}
 		default:

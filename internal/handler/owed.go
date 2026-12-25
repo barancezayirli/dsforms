@@ -64,6 +64,27 @@ var (
 	ErrHeldBack = errors.New("whether it may be sent can't be said")
 )
 
+// HeldBackFor is ErrHeldBack of a sender that says when it can be asked again: Owed is called
+// once it is noted that the email is owed, and not before, or whoever looks then finds nothing.
+type HeldBackFor struct {
+	Err  error
+	Owed func()
+}
+
+func (h *HeldBackFor) Error() string { return h.Err.Error() }
+
+func (h *HeldBackFor) Unwrap() []error { return []error{h.Err, ErrHeldBack} }
+
+// heldBack notes with owe that an email stays owed, and then tells whoever held it back.
+func heldBack(err error, owe func() error) error {
+	noted := owe()
+	var until *HeldBackFor
+	if errors.As(err, &until) {
+		until.Owed()
+	}
+	return noted
+}
+
 // Answered notes what became of a notice that was claimed and handed over: err is what the
 // send said. unclaim gives the claim back with no try counted, sent notes that the notice
 // is owed no more, and failed counts a try and says how many ways it gave up.
@@ -72,7 +93,7 @@ func Answered(work *underway.Work, kind string, count *Count, err error, unclaim
 	case errors.Is(err, ErrLeftOut):
 		return sent()
 	case errors.Is(err, ErrHeldBack):
-		return unclaim()
+		return heldBack(err, unclaim)
 	// One that a stop cut off is neither sent nor failed; but one that may have
 	// arrived is not sent again, whatever ended it.
 	case cutOff(err) && !Unsure(err):

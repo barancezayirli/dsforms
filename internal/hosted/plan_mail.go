@@ -79,14 +79,15 @@ func (b *Background) oneEmail(organization string, emails int) (went func(handed
 // errNoPlace is that of an email that found no place to be counted.
 var errNoPlace = fmt.Errorf("no place to be counted: %w", handler.ErrHeldBack)
 
-// count is oneEmail for a message or a sign-up. One that finds no place to be counted is told
-// of again once there is one: no other look would, before the night. after is told what became
+// count is oneEmail for a message or a sign-up. One that finds no place to be counted says,
+// once it is noted as owed, that it is to be told of again: no other look would, before the
+// night. after is told what became
 // of the email; one that is given back is given back beside all else, so that noting it waits
 // for nothing.
 func (p planned) count(emails int) (after func(err error) (handed bool), err error) {
 	went, err := p.b.oneEmail(p.organization, emails)
 	if errors.Is(err, errNoPlace) {
-		p.b.tellCounted(p.organization)
+		return nil, &handler.HeldBackFor{Err: err, Owed: p.noted}
 	}
 	if err != nil {
 		return nil, err
@@ -120,7 +121,7 @@ func (b *Background) Mail(organization string, m Emails) Outbox {
 	if m == nil {
 		return nil
 	}
-	return planned{m, b, organization}
+	return planned{m, b, organization, func() { b.tellCounted(organization) }}
 }
 
 // welcomesToOne is how many confirmations of sign-ups and links that ask for a yes one address
@@ -132,6 +133,9 @@ type planned struct {
 	emails       Emails
 	b            *Background
 	organization string
+	// noted is called once an email that found no place to be counted is noted as owed: not
+	// before, or whoever looks then finds nothing.
+	noted func()
 }
 
 func (p planned) SendNotification(form store.Form, sub store.Submission) error {
