@@ -604,37 +604,44 @@ func (w aMissingCell) kinds() []string {
 	return []string{w.choice, state, noted, when, fmt.Sprint("away ", w.away)}
 }
 
-// inPairs are as few of them as it takes for any two kinds that come together to meet, with each
-// state and each moment among them. The one with the most that is new comes first.
-func inPairs(all []aMissingCell) (few []aMissingCell) {
-	brings := func(w aMissingCell) (all []string) {
-		sides := w.kinds()
+// also are the state and the moment of a cell by themselves, each of which is among the few.
+func (w aMissingCell) also() []string { return []string{w.state, w.at.String()} }
+
+// inPairs are as few of all as it takes for any two kinds that come together to meet, with each of
+// also among them. The one with the most that is new comes first.
+func inPairs[T interface {
+	kinds() []string
+	also() []string
+}](all []T) (few []T) {
+	brings := make([][]string, len(all))
+	for n, one := range all {
+		sides := one.kinds()
 		for i, a := range sides {
 			for _, b := range sides[i+1:] {
-				all = append(all, a+" / "+b)
+				brings[n] = append(brings[n], a+" / "+b)
 			}
 		}
-		return append(all, w.state, w.at.String())
+		brings[n] = append(brings[n], one.also()...)
 	}
 	met := map[string]bool{}
 	for {
-		best, most := aMissingCell{}, 0
-		for _, one := range all {
+		best, most := 0, 0
+		for i := range all {
 			n := 0
-			for _, what := range brings(one) {
+			for _, what := range brings[i] {
 				if !met[what] {
 					n++
 				}
 			}
 			if n > most {
-				best, most = one, n
+				best, most = i, n
 			}
 		}
 		if most == 0 {
 			return few
 		}
-		few = append(few, best)
-		for _, what := range brings(best) {
+		few = append(few, all[best])
+		for _, what := range brings[best] {
 			met[what] = true
 		}
 	}
