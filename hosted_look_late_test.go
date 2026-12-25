@@ -12,9 +12,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/astcheck"
 	"github.com/barancezayirli/formward/internal/roles"
+	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
@@ -75,6 +77,14 @@ var latePages = map[string]map[string]latePage{
 			return v.root + "/admin" + invoicesAt + fmt.Sprint(c.theInvoices(fmt.Sprint(c.subscription()["customer"]))[0]["id"])
 		}},
 	},
+	"GET /admin/plan/fix": {
+		"back from the page of the card, and it pays": {paid: []string{"small"}, shows: billingAt, opens: func(c *counter, v *visitor) string {
+			return c.backFromTheCard(v, stripetest.Good)
+		}},
+		"back from it with a card that is refused": {paid: []string{"small"}, shows: fixAt, opens: func(c *counter, v *visitor) string {
+			return c.backFromTheCard(v, stripetest.Refused)
+		}},
+	},
 	"GET /admin/organization/delete": {
 		"whether something is paid that goes on": {paid: []string{"small"}, shows: "Cancel the plan first", opens: atItsAddress("/organization/delete")},
 	},
@@ -83,6 +93,27 @@ var latePages = map[string]map[string]latePage{
 // atItsAddress is a page that is asked for by its address alone.
 func atItsAddress(at string) func(*counter, *visitor) string {
 	return func(_ *counter, v *visitor) string { return v.root + "/admin" + at }
+}
+
+// backFromTheCard is the address with which Stripe's page of the card leads back to the month that is
+// unpaid, once another card was given there.
+func (c *counter) backFromTheCard(v *visitor, then stripetest.Card) string {
+	c.t.Helper()
+	c.aMonthIsUnpaid()
+	page, back := c.toAnotherCard(v)
+	c.stripe.Picks(page, then)
+	return strings.TrimPrefix(back, c.site)
+}
+
+// aMonthIsUnpaid is April, for which the bank said no.
+func (c *counter) aMonthIsUnpaid() {
+	c.t.Helper()
+	c.paysNextWith(stripetest.Refused)
+	c.turnsTo(utc(time.April, 1, 12, 0))
+	if owed := c.owed(); len(owed) != 1 {
+		c.t.Fatalf("open are %v, so this tests no month that is unpaid", owed)
+	}
+	c.settled()
 }
 
 // lateStripe is a way to Stripe that counts what is asked, and keeps the answer to one of it back.
