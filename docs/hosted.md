@@ -191,6 +191,9 @@ setting and the value. It changes nothing and needs no database.
   news. Messages that waited for room go to the inbox then.
 - Each night Stripe's list of subscriptions is held against what is kept, so what never
   came as news is found by the next morning.
+- A message that has waited for a month is deleted for an organization that may have
+  paid only once that night's comparison has said how it stands. Else it is kept for
+  another night, and after seven such nights you are written to.
 - A smaller plan or an end that is set for the 1st begins at 00:00 UTC of it, also
   while Stripe can't be reached. A month that Stripe hasn't charged for yet goes on.
 - Where one organization pays for two subscriptions, one stands: the one that is paid

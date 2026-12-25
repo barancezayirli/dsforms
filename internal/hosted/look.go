@@ -223,15 +223,13 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) e
 		return err
 	}
 	b.letInNow(organization)
-	// Each is counted from the earliest of those that go before it, the one that stands first:
-	// days that two of those that end had in common would else stay paid twice.
-	since := chosen.Began
+	// Each is counted against all that go before it, the one that stands first: days that two of
+	// those that end had in common would else stay paid twice.
+	before := []pay.Subscription{chosen}
 	var ended []error
 	for _, one := range others {
-		ended = append(ended, b.second(ctx, organization, one, since))
-		if one.Began.Before(since) {
-			since = one.Began
-		}
+		ended = append(ended, b.second(ctx, organization, one, paidBeside(one, before)))
+		before = append(before, one)
 	}
 	return errors.Join(ended...)
 }
@@ -250,14 +248,34 @@ func (b *Background) sold(all []pay.Subscription) (out []pay.Subscription, err e
 	return out, nil
 }
 
+// paidBeside is from when on days of one are paid for by one of these too: the first day of the
+// earliest of their payments that shares days with one of its own, zero where none does. One that
+// began earlier and never paid for those days counts for nothing.
+func paidBeside(one pay.Subscription, others []pay.Subscription) (since time.Time) {
+	for _, other := range others {
+		for _, theirs := range other.Payments {
+			shares := slices.ContainsFunc(one.Payments, func(own pay.Payment) bool {
+				return theirs.From.Before(own.Until) && own.From.Before(theirs.Until)
+			})
+			if theirs.Sum.Amount > 0 && shares && (since.IsZero() || theirs.From.Before(since)) {
+				since = theirs.From
+			}
+		}
+	}
+	return since
+}
+
 // counts is which of an organization's subscriptions says how it stands, and those that are
-// paid beside it. One that is paid and goes on stands before one that is late or ends, and else
-// the one that began earlier. kept is the id of the one that was kept.
+// paid beside it. One that is paid and goes on stands before one that is paid and ends, that one
+// before one that is late, and else the one that began earlier. kept is the id of the one that was kept.
 func counts(found []pay.Subscription, kept string) (chosen pay.Subscription, others []pay.Subscription) {
 	paid := slices.DeleteFunc(slices.Clone(found), func(s pay.Subscription) bool { return s.State != pay.Active && s.State != pay.Late })
 	if len(paid) > 0 {
 		behind := func(s pay.Subscription) int {
-			if s.State == pay.Active && s.EndsAt.IsZero() {
+			switch {
+			case s.State != pay.Active:
+				return 2
+			case s.EndsAt.IsZero():
 				return 0
 			}
 			return 1
@@ -308,8 +326,8 @@ func (b *Background) theirs(ctx context.Context, customer string) ([]pay.Subscri
 	return all, err
 }
 
-// second ends a subscription that is paid beside one that goes before it, which began at since,
-// and gives back what was paid for the days that both were there. The note of it is written first,
+// second ends a subscription that is paid beside one that goes before it, and gives back what was
+// paid for the days that both are paid for, from since on. The note of it is written first,
 // in the organization's turn, as all of this is.
 func (b *Background) second(ctx context.Context, organization string, one pay.Subscription, since time.Time) error {
 	note := service.Second{Subscription: one.ID, Customer: one.Customer, Organization: organization, Since: since}
