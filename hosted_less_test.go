@@ -333,11 +333,24 @@ func TestWhatDoesNotFitCanNotBeChosen(t *testing.T) { // PAY-AC6, PAY-R10, desig
 			if one.goes.forms == 0 {
 				page.saysNone(t, "PAY-AC6 the forms fit", "Delete")
 			}
-			// The form of the page from before is refused at the click, and so is one with nothing in it.
+			// The form of the page from before is refused at the click, and so is that of this page, whose
+			// button is off. One that names no offer at all is of the page of a first payment, in a tab from
+			// before there was a plan: that reads what has become of it, but for a note, which is said first.
+			unfit, paidFor := "does not fit in the Start plan yet", "already has a paid plan."
+			if _, next, _ := c.stands(); next != nil {
+				paidFor = unfit
+			}
+			off := page.buttonOf(goDown + "April 1")
+			if off == nil || !off.disabled || !off.values.Has("offer") || off.values.Get("offer") != "" {
+				t.Fatalf("PAY-AC6 the page has no button that is off, with no offer, but %+v", off)
+			}
 			writes, was := c.writes(), c.saidThere()
-			for _, sent := range []url.Values{form, {}} {
-				a := plainly(ada.lands(c.notToStripe("PAY-AC6 sent all the same", ada.post(honest, sent))))
-				a.saysAll(t, "PAY-AC6 sent all the same", "does not fit in the Start plan yet")
+			for _, one := range []struct {
+				of, says string
+				sent     url.Values
+			}{{"the page from before", unfit, form}, {"this page", unfit, off.values}, {"a first payment", paidFor, url.Values{}}} {
+				a := plainly(ada.lands(c.notToStripe("PAY-AC6 sent by "+one.of, ada.post(honest, one.sent))))
+				a.saysAll(t, "PAY-AC6 sent by "+one.of, one.says)
 			}
 			c.is("PAY-AC6 sent all the same, Stripe has", c.saidThere(), was)
 			if n := c.writes() - writes; n != 0 {
