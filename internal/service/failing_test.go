@@ -35,7 +35,8 @@ type filled struct {
 	mail                    service.DueMail
 	tokenID, grantID        string // of omar
 	reset, change, waiting  string // links of ada, and of somebody who is not verified
-	export                  string // one that is being made, of mia's own organization
+	export                  string // one that is being made and was begun, of mia's own organization
+	mailed                  string // one that is ready and whose email is owed
 	// Two emails of limits to ada that are still to be sent, the second claimed.
 	limit, claimed service.LimitEmail
 	email          service.MonthOf // one that is counted
@@ -92,6 +93,12 @@ func aFilledOne(t *testing.T) *filled {
 	export, _, err := w.AskExport(w.organization("Of Mia", f.mia), f.mia.ID)
 	w.must(err)
 	f.export = export.ID
+	w.must(w.ExportBegun(f.export))
+	nan := w.account("nan")
+	ready, _, err := w.AskExport(w.organization("Of Nan", nan), nan.ID)
+	w.must(err)
+	f.mailed = ready.ID
+	w.must(second(w.ExportDone(f.mailed, "b.zip", 1, noon.Add(time.Hour))))
 	w.must(w.MailDue(f.id, noon))
 	looks, err := w.ToLookAt()
 	w.must(err)
@@ -227,8 +234,8 @@ func writing() map[string]dbfail.Method[*filled] {
 		"ExportDone":        func(f *filled) error { return second(f.ExportDone(f.export, "a.zip", 1, noon.Add(time.Hour))) },
 		"ExportStopped":     func(f *filled) error { return f.ExportStopped(f.export) },
 		"ExportPutBack":     func(f *filled) error { return f.ExportPutBack(f.export) },
-		"ExportMailBegun":   func(f *filled) error { return f.ExportMailBegun(f.export) },
-		"ExportMailSettled": func(f *filled) error { return f.ExportMailSettled(f.export) },
+		"ExportMailBegun":   func(f *filled) error { return f.ExportMailBegun(f.mailed) },
+		"ExportMailSettled": func(f *filled) error { return f.ExportMailSettled(f.mailed) },
 		"DropExport":        func(f *filled) error { return f.DropExport(f.export) },
 		"SetPlan": func(f *filled) error {
 			return second(f.SetPlan(big, service.PlanChange{Change: plan.Change{Forms: ptr(8)}, First: true}))

@@ -115,15 +115,18 @@ func (w *Whole) HeldAsTheyCome(formID string, do func(Submission) error) error {
 }
 
 // newestFirst reads the messages of a form one by one. What a message holds is large, and
-// SQLite would write all of it once more into a file of the system's to sort it: the ids alone
-// are put in order.
+// SQLite would write all of it once more into a file of the system's to sort it: what names the
+// rows alone is put in order.
 func (w *Whole) newestFirst(which, formID string, do func(Submission) error) error {
-	ids, err := dbconn.All(w.tx, dbconn.Text, "SELECT id FROM submissions WHERE "+which+" ORDER BY created_at DESC, id", formID)
+	rows, err := dbconn.All(w.tx, func(row dbconn.RowScanner) (rowid int64, err error) {
+		var id string
+		return rowid, row.Scan(&id, &rowid)
+	}, "SELECT id, rowid FROM submissions WHERE "+which+" ORDER BY created_at DESC, id", formID)
 	if err != nil {
 		return err
 	}
-	for _, id := range ids {
-		if err := dbconn.Each(w.tx, scanHeld, do, "SELECT "+heldColumns+" FROM submissions WHERE id = ?", id); err != nil {
+	for _, rowid := range rows {
+		if err := dbconn.Each(w.tx, scanHeld, do, "SELECT "+heldColumns+" FROM submissions WHERE rowid = ?", rowid); err != nil {
 			return err
 		}
 	}
