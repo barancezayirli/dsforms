@@ -79,7 +79,7 @@ func TestASecondSubscriptionIsEndedAndPaidBack(t *testing.T) { // PAY-AC32, desi
 				s.is("PAY-AC32 there are", s.money(customer), "2 taken, 1 back")
 			}
 			s.is("PAY-AC32 the other organization has", s.gets(1), onBig)
-			s.names("the email about it:", s.hasWritten("with a second subscription", 1), "A second subscription was ended", "the days that both were paid for are given back")
+			s.names("the email about it:", s.hasWritten("with a second subscription", 1), "A second subscription was ended", "days that another one has paid for too", "days after its end")
 			if is := s.standing(0); is.Subscription != first {
 				t.Errorf("PAY-AC32 kept is not the earlier one")
 			}
