@@ -213,10 +213,11 @@ Nothing else crosses that edge, and `mcpserver` imports no handler.
 
 Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 
-- `handler` → access, auth, backup, dbconn, flash, letter, mcpserver, oauth, plan, ratelimit, redact, roles, safe, screen, sender, sqlfile, store, underway, urlsafe
+- `handler` → access, auth, backup, dbconn, flash, letter, mcpserver, oauth, plan, ratelimit, redact, roles, safe, screen, sender, sheet, sqlfile, store, underway, urlsafe
 - `cli` → access, backup, config, mcpserver, orgs, plan, sender, service, sqlfile, store, underway
 - `orgs` (opens, keeps and closes the databases of organizations; no page, no HTTP) → store, underway, urlsafe
-- `takeout` (the file with everything of an organization) → handler (for its one CSV writer), screen, service, store
+- `takeout` (the file with everything of an organization) → screen, service, sheet, store
+- `sheet` (the one writer of CSV, for a download and for that file) → sender
 - `service` (the main database of the hosted service) → access, dbconn, plan, roles, sender, sqlfile, underway
 - `hosted` (the hosted service's own pages, an organization's limits between its two
   databases, and what goes on when nobody asks: the nightly round and the emails of

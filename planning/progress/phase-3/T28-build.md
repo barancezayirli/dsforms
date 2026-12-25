@@ -27,5 +27,5 @@ Widths, light and dark, `e2e/export.spec.ts`; the export states in `e2e/support/
 - Room asked for before making: the database's size and 100 MB.
 - A failure that cannot be noted is held in memory (`lost`) and noted at the next Prepare.
 - A file is kept through the end of the seventh day after the day it was made; a failed row goes after seven days.
-- `takeout` imports `handler` for the one CSV writer, `csvSafe`, `HumanBytes` and `RuleLabel`.
-- Two entry names that differ only in Unicode form could collide where a zip is unpacked on macOS (no x/text here).
+- The one CSV writer, the guard of a cell and `Columns` are `internal/sheet`; `RuleLabel` is in `screen`. `takeout` imports no `handler`.
+- Names are told apart as macOS compares them (`takeout/same.go`), by a table made of Unicode data (`folds.txt`): the standard library has none, and x/text would be a new library.
