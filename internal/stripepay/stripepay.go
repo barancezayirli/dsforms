@@ -13,7 +13,7 @@ import (
 
 // Address is where the real Stripe answers. Only the program itself names it: a test gives the
 // address of its own Stripe (internal/stripepay/stripetest).
-var Address = "https://api.stripe.com"
+const Address = "https://api.stripe.com"
 
 // Options is what a Client needs.
 type Options struct {

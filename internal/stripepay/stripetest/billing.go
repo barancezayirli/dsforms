@@ -40,7 +40,7 @@ func init() { // the routes ask for what asks for them
 		"POST invoices/create_preview":          {"subscription " + changeNames("subscription_details"), preview},
 		"GET invoices":                          {"customer subscription status", listInvoices},
 		"GET invoices/*":                        byID("invoice", "invoice"),
-		"POST invoices/*":                       {"auto_advance", changeInvoice},
+		"POST invoices/*":                       {"auto_advance metadata", changeInvoice},
 		"POST invoices/*/pay":                   {"", payInvoice},
 		"POST invoices/*/void":                  {"", voidInvoice},
 		"GET invoices/*/lines":                  {"", listLines},
@@ -154,8 +154,8 @@ func (s *Stripe) bill(sub obj, reason string, lines []obj) obj {
 		total += whole(one["amount"])
 	}
 	had := whole(s.objects[text(sub["customer"])]["balance"])
-	return obj{"customer": sub["customer"], "billing_reason": reason, "currency": sub["currency"], "created": s.unix(), "total": total, "subtotal": total, "starting_balance": had, "ending_balance": int64(0),
-		"amount_due": total + had, "amount_paid": int64(0), "amount_remaining": total + had, "attempt_count": int64(0), "attempted": false, "next_payment_attempt": nil, "auto_advance": false,
+	return obj{"metadata": obj{}, "customer": sub["customer"], "billing_reason": reason, "currency": sub["currency"], "created": s.unix(), "total": total, "subtotal": total, "starting_balance": had, "ending_balance": min(total+had, 0),
+		"amount_due": max(total+had, 0), "amount_paid": int64(0), "amount_remaining": max(total+had, 0), "attempt_count": int64(0), "attempted": false, "next_payment_attempt": nil, "auto_advance": false,
 		"period_start": sub["_from"], "period_end": s.unix(), "status": "draft",
 		"parent": obj{"type": "subscription_details", "subscription_details": obj{"subscription": sub["id"], "metadata": sub["metadata"]}}, "lines": list("invoices/upcoming/lines", lines[:min(within, len(lines))], len(lines) > within)}
 }
@@ -242,6 +242,8 @@ func (s *Stripe) isPaid(i, sub obj) {
 	i["status_transitions"].(obj)["paid_at"] = s.unix()
 	if then, ok := i["_then"].([]obj); ok { // what waited for this payment
 		s.setItems(sub, then)
+		settings, _ := i["_settings"].(obj)
+		mark(sub, settings)
 		sub["pending_update"] = nil
 	}
 	if sub["status"] == "past_due" && len(s.all("invoice", func(o obj) bool { return o["_subscription"] == sub["id"] && o["status"] == "open" })) == 0 {
@@ -289,6 +291,7 @@ func changeInvoice(r request) (any, *refusal) {
 	if no != nil {
 		return nil, no
 	}
+	r.marks(i)
 	if r.form.Has("auto_advance") {
 		if i["auto_advance"] = r.yes("auto_advance"); !r.yes("auto_advance") {
 			i["next_payment_attempt"] = nil

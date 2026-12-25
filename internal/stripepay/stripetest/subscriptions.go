@@ -95,11 +95,27 @@ func preview(r request) (any, *refusal) {
 	if no != nil {
 		return nil, no
 	}
+	next := len(lines) == 0 // nothing changes: the answer is the invoice of the next month, and not of today
+	if next {
+		if sub["cancel_at"] != nil {
+			return nil, refuse(404, "invalid_request_error", "invoice_upcoming_none", fmt.Sprintf("No upcoming invoices for customer: %s", sub["customer"]))
+		}
+		if sub["status"] != "active" || sub["pending_update"] != nil {
+			r.s.t.Errorf("stripetest: a preview of nothing was only tried where all is paid and nothing waits")
+		}
+		rows, _ := r.s.next(sub)
+		lines = r.s.month(sub, rows, time.Unix(whole(sub["_until"]), 0).UTC())
+	}
 	out := r.s.bill(sub, "upcoming", lines)
 	r.s.made++
 	out["id"], out["object"], out["livemode"] = fmt.Sprintf("upcoming_in_%014d", r.s.made), "invoice", false
 	out["status_transitions"] = obj{"finalized_at": nil, "paid_at": nil, "voided_at": nil}
 	out["number"], out["hosted_invoice_url"], out["invoice_pdf"] = nil, nil, nil
+	if next {
+		until := whole(sub["_until"])
+		out["created"], out["period_end"], out["next_payment_attempt"], out["auto_advance"] = until, until, until+int64(time.Hour/time.Second), true
+		return out, nil
+	}
 	at := r.s.unix()
 	if r.form.Has(under + "[proration_date]") {
 		at = r.number(under + "[proration_date]")
@@ -127,13 +143,10 @@ func changeSubscription(r request) (any, *refusal) {
 			sub["cancel_at"], sub["canceled_at"] = sub["_until"], s.unix()
 		}
 	}
-	for k, v := range r.settings("metadata") {
-		sub["metadata"].(obj)[k] = v
-	}
-	if len(r.rows("items")) > 0 {
-		if no := r.changeItems(sub); no != nil {
-			return nil, no
-		}
+	if len(r.rows("items")) == 0 {
+		r.marks(sub)
+	} else if no := r.changeItems(sub); no != nil {
+		return nil, no
 	}
 	s.tell("customer.subscription.updated", sub)
 	return sub, nil
@@ -146,6 +159,7 @@ func (r request) changeItems(sub obj) *refusal {
 		return no
 	}
 	if len(lines) == 0 {
+		r.marks(sub)
 		return nil
 	}
 	cost := int64(0)
@@ -178,19 +192,27 @@ func (r request) changeItems(sub obj) *refusal {
 			return refuse(402, "card_error", "subscription_payment_intent_requires_action", "Payment for this subscription requires additional user action, but the requested payment behavior doesn't save the invoice or PaymentIntent.")
 		}
 	}
+	// The invoice has the settings of the request at once, the subscription only when it is paid.
+	had, settings := sub["metadata"], r.settings("metadata")
+	r.marks(sub)
 	i := s.invoice(sub, "subscription_update", lines)
-	i["_then"] = rows
+	sub["metadata"] = had
+	i["_then"], i["_settings"] = rows, settings
 	if s.charges(i, card, false) == paid {
 		return nil
 	}
 	// It names what is to change, and not what stays.
-	had := items(sub)
+	was := items(sub)
 	changed := slices.DeleteFunc(slices.Clone(rows), func(o obj) bool {
-		return slices.ContainsFunc(had, func(was obj) bool {
-			return was["id"] == o["id"] && was["price"].(obj)["id"] == o["price"].(obj)["id"]
+		return slices.ContainsFunc(was, func(w obj) bool {
+			return w["id"] == o["id"] && w["price"].(obj)["id"] == o["price"].(obj)["id"]
 		})
 	})
-	sub["pending_update"] = obj{"expires_at": s.now.Add(23 * time.Hour).Unix(), "subscription_items": changed}
+	waits := obj{"expires_at": s.now.Add(23 * time.Hour).Unix(), "subscription_items": changed, "metadata": nil}
+	if len(settings) > 0 {
+		waits["metadata"] = settings
+	}
+	sub["pending_update"] = waits
 	if _, no := refusals[with]; no { // it leaves an invoice that is tried again: never use it for that
 		i["attempt_count"], i["next_payment_attempt"] = int64(1), s.now.Add(47*time.Hour).Unix()
 	}
@@ -376,37 +398,17 @@ func (s *Stripe) turns(sub obj) {
 		s.ends(sub)
 		return
 	}
-	next, before := from.AddDate(0, 1, 0), sub["_from"]
-	sub["_from"], sub["_until"] = from.Unix(), next.Unix()
-	had := items(sub)
-	rows := slices.Clone(had)
-	if k := s.objects[text(sub["schedule"])]; k != nil {
-		phases := k["phases"].([]obj)
-		n := slices.IndexFunc(phases, func(o obj) bool { return whole(o["start_date"]) == from.Unix() })
-		if n < 0 { // its last month is over
-			s.releases(k)
-		} else {
-			k["current_phase"] = obj{"start_date": phases[n]["start_date"], "end_date": phases[n]["end_date"]}
-			rows = nil
-			for _, one := range phases[n]["items"].([]obj) {
-				same := slices.IndexFunc(had, func(o obj) bool { return o["price"].(obj)["id"] == one["price"] })
-				if same >= 0 {
-					rows = append(rows, had[same])
-				} else {
-					rows = append(rows, s.item(sub, text(one["price"])))
-				}
-			}
-		}
+	rows, begins := s.next(sub)
+	if k := s.objects[text(sub["schedule"])]; begins != nil {
+		k["current_phase"] = obj{"start_date": begins["start_date"], "end_date": begins["end_date"]}
+	} else if k != nil { // its last month is over
+		s.releases(k)
 	}
-	var lines []obj
-	for _, row := range rows {
-		row["current_period_start"], row["current_period_end"] = sub["_from"], sub["_until"]
-		price := row["price"].(obj)
-		cents := whole(price["unit_amount"])
-		line := s.line(sub, row, price, cents, false, from, next)
-		line["description"] = fmt.Sprintf("1 × %s (at $%d.%02d / month)", s.called(price), cents/100, cents%100)
-		row["_paid"] = line
-		lines = append(lines, line)
+	before := sub["_from"]
+	sub["_from"], sub["_until"] = from.Unix(), from.AddDate(0, 1, 0).Unix()
+	lines := s.month(sub, rows, from)
+	for n, row := range rows {
+		row["current_period_start"], row["current_period_end"], row["_paid"] = sub["_from"], sub["_until"], lines[n]
 	}
 	s.setItems(sub, rows)
 	i := s.invoice(sub, "subscription_cycle", lines)
@@ -416,6 +418,42 @@ func (s *Stripe) turns(sub obj) {
 	i["status"], i["status_transitions"].(obj)["finalized_at"] = "draft", nil
 	s.tell("invoice.created", i)
 	s.tell("customer.subscription.updated", sub)
+}
+
+// next is what the next month is for, and the phase of a schedule that begins with it.
+func (s *Stripe) next(sub obj) (rows []obj, begins obj) {
+	had := items(sub)
+	if k := s.objects[text(sub["schedule"])]; k != nil {
+		for _, one := range k["phases"].([]obj) {
+			if whole(one["start_date"]) == whole(sub["_until"]) {
+				begins = one
+			}
+		}
+	}
+	if begins == nil {
+		return slices.Clone(had), nil
+	}
+	for _, one := range begins["items"].([]obj) {
+		same := slices.IndexFunc(had, func(o obj) bool { return o["price"].(obj)["id"] == one["price"] })
+		if same >= 0 {
+			rows = append(rows, had[same])
+		} else {
+			rows = append(rows, s.item(sub, text(one["price"])))
+		}
+	}
+	return rows, begins
+}
+
+// month is what a whole month of these rows costs.
+func (s *Stripe) month(sub obj, rows []obj, from time.Time) (lines []obj) {
+	for _, row := range rows {
+		price := row["price"].(obj)
+		cents := whole(price["unit_amount"])
+		line := s.line(sub, row, price, cents, false, from, from.AddDate(0, 1, 0))
+		line["description"] = fmt.Sprintf("1 × %s (at $%d.%02d / month)", s.called(price), cents/100, cents%100)
+		lines = append(lines, line)
+	}
+	return lines
 }
 
 func (s *Stripe) takesMonth(i obj) {

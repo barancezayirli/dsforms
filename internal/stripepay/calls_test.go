@@ -360,6 +360,78 @@ func TestAChangeCostsWhatThePageBeforeItSaid(t *testing.T) { // PAY-AC13, design
 	}
 }
 
+// TestToKeepWhatOneHasCostsNothingToday: asked for the same prices, Stripe answers with the
+// invoice of the next month, or that there is none (same.json). Neither is for today.
+func TestToKeepWhatOneHasCostsNothingToday(t *testing.T) { // PAY-AC13, design E27
+	t.Parallel()
+	alone := func(s *shop) []string { return []string{s.big} }
+	both := func(s *shop) []string { return []string{s.big, s.extra} }
+	turned := func(s *shop) []string { return []string{s.extra, s.big} }
+	for _, one := range []struct {
+		name    string
+		has, to func(s *shop) []string
+		before  func(t *testing.T, s *shop)
+		monthly int64
+	}{
+		{"the plan alone", alone, alone, nil, 3000},
+		{"the plan and the extra", both, both, nil, 3500},
+		{"the extra named before the plan", both, turned, nil, 3500},
+		{"with less noted for the 1st", both, turned, func(_ *testing.T, s *shop) { s.notes(s.small) }, 3500},
+		{"with an end noted for the 1st", both, both, func(t *testing.T, s *shop) {
+			if err := s.client.CancelAtEnd(t.Context(), aKey, s.subscription); err != nil {
+				t.Fatal(err)
+			}
+		}, 3500},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			t.Parallel()
+			s := opened(t)
+			s.bought(stripetest.Good, one.has(s)...)
+			s.Advance(s.Now().Add(48 * time.Hour))
+			if one.before != nil {
+				one.before(t, s)
+			}
+			before := s.has()
+			got, err := s.client.Preview(t.Context(), s.subscription, one.to(s))
+			if want := (pay.Preview{Today: usd(0), Monthly: usd(one.monthly), At: s.Now()}); err != nil || got != want {
+				t.Errorf("the page says %+v, %v, want %+v", got, err, want)
+			}
+			if after := s.has(); after != before {
+				t.Errorf("Stripe has\n%s\nwant what it had:\n%s", after, before)
+			}
+		})
+	}
+
+	t.Run("in another currency", func(t *testing.T) {
+		t.Parallel()
+		s := opened(t)
+		product := s.Does("POST", "products", "name", "Plan (made up)", "metadata[formward]", "plan")["id"].(string)
+		price := s.Does("POST", "prices", "product", product, "currency", "huf", "unit_amount", "900000", "recurring[interval]", "month", "tax_behavior", "inclusive")["id"].(string)
+		s.bought(stripetest.Good, price)
+		got, err := s.client.Preview(t.Context(), s.subscription, []string{price})
+		if want := (pay.Preview{Today: pay.Money{Currency: "huf"}, Monthly: pay.Money{Amount: 900000, Currency: "huf"}, At: s.Now()}); err != nil || got != want {
+			t.Errorf("the page says %+v, %v, want %+v", got, err, want)
+		}
+	})
+}
+
+// TestLessIsNeverTheNextMonthToday: a smaller plan has nothing to pay today, and an extra
+// isn't taken away at once at all.
+func TestLessIsNeverTheNextMonthToday(t *testing.T) { // PAY-AC13, design E27
+	t.Parallel()
+	s := opened(t)
+	s.bought(stripetest.Good, s.big, s.extra)
+	got, err := s.client.Preview(t.Context(), s.subscription, []string{s.small, s.extra})
+	if want := (pay.Preview{Today: usd(0), Monthly: usd(1500), At: s.Now()}); err != nil || got != want {
+		t.Errorf("for a smaller plan the page says %+v, %v, want %+v", got, err, want)
+	}
+	for _, left := range [][]string{{s.big}, {s.extra}, {s.small}} {
+		if got, err := s.client.Preview(t.Context(), s.subscription, left); !errors.Is(err, pay.ErrChanged) || got != (pay.Preview{}) {
+			t.Errorf("with one taken away the page says %+v, %v, want that things have changed", got, err)
+		}
+	}
+}
+
 func TestARefusedChangeLeavesNothing(t *testing.T) { // PAY-AC10, design E8
 	t.Parallel()
 	s := opened(t)

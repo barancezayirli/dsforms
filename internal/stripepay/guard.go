@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -79,18 +80,22 @@ func (g guard) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 // failed is what a call ends with where Stripe didn't do it. Of what Stripe says only the
-// number of the answer is kept: its message and its code can hold a part of the key.
+// number of the answer is kept, or for a request that is wrong, or that names what Stripe
+// hasn't got, the names of the field and of the code: its message can hold a part of the key.
 func failed(ctx context.Context, what string, err error) error {
-	if errors.Is(err, pay.ErrAway) || errors.Is(err, pay.ErrMissing) { // said already, further in
+	if ours(err) { // said already, further in
 		return err
 	}
 	var said *stripe.Error
 	if errors.As(err, &said) {
-		kind := pay.ErrAway
-		if said.Code == stripe.ErrorCodeResourceMissing {
-			kind = pay.ErrMissing
+		if said.HTTPStatusCode == http.StatusBadRequest && said.Type == stripe.ErrorTypeInvalidRequest {
+			kind := pay.ErrRequest
+			if said.Code == stripe.ErrorCodeResourceMissing { // something beside is gone, not our fault
+				kind = pay.ErrAway
+			}
+			return fmt.Errorf("stripepay: %s: %w (field %s, code %s)", what, kind, named(said.Param), named(string(said.Code)))
 		}
-		return fmt.Errorf("stripepay: %s: %w (answer %s)", what, kind, strconv.Itoa(said.HTTPStatusCode))
+		return fmt.Errorf("stripepay: %s: %w (answer %d)", what, pay.ErrAway, said.HTTPStatusCode)
 	}
 	var none noAnswer
 	if errors.As(err, &none) {
@@ -100,6 +105,46 @@ func failed(ctx context.Context, what string, err error) error {
 		return fmt.Errorf("stripepay: %s: %w: %w", what, pay.ErrAway, ended)
 	}
 	return fmt.Errorf("stripepay: %s: %w", what, pay.ErrAway)
+}
+
+// missing is failed for the request that asks for the thing a call is about: only there does
+// "Stripe has no such thing" mean that it is gone.
+func missing(ctx context.Context, what string, err error) error {
+	var said *stripe.Error
+	if errors.As(err, &said) && said.HTTPStatusCode == http.StatusNotFound && said.Code == stripe.ErrorCodeResourceMissing {
+		return fmt.Errorf("stripepay: %s: %w (answer %d)", what, pay.ErrMissing, said.HTTPStatusCode)
+	}
+	return failed(ctx, what, err)
+}
+
+// ours says whether an error is in our own words already.
+func ours(err error) bool {
+	var paid pay.PaidAlready
+	for _, kind := range []error{pay.ErrAway, pay.ErrMissing, pay.ErrRequest, pay.ErrChanged, pay.ErrNotActive, pay.ErrNothingToPay} {
+		if errors.Is(err, kind) {
+			return true
+		}
+	}
+	return errors.As(err, &paid)
+}
+
+// aName is what Stripe calls a field or a code, such as items[0][price]. Anything else it
+// puts there is left out: it could be a part of what we sent.
+var aName = regexp.MustCompile(`^[a-z_]{1,40}(\[([0-9]{1,3}|[a-z_]{1,40})\]){0,6}$`)
+
+func named(name string) string {
+	if len(name) > 80 || !aName.MatchString(name) || strings.Contains(name, "sk_") || strings.Contains(name, "rk_") || strings.Contains(name, "whsec") {
+		return "not named"
+	}
+	return name
+}
+
+// declined says whether the bank said no, whatever its reason. Where it only wants the
+// customer to confirm, that is another answer.
+func declined(err error) bool {
+	var e *stripe.Error
+	return errors.As(err, &e) && e.HTTPStatusCode == http.StatusPaymentRequired && e.Type == stripe.ErrorTypeCard &&
+		!strings.HasSuffix(string(e.Code), "_requires_action")
 }
 
 // said says whether Stripe refused with this code.

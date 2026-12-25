@@ -61,10 +61,8 @@ func changes(object, called string) func(r request) (any, *refusal) {
 			if had[k] != v {
 				before[k] = had[k] // null where it is new
 			}
-			if had[k] = v; v == "" {
-				delete(had, k)
-			}
 		}
+		r.marks(o)
 		r.s.tellFrom(object+".updated", o, before)
 		return o, nil
 	}

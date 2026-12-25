@@ -23,6 +23,9 @@ const (
 	metaWish = "wish"
 	// metaCardPage marks the one setting of Stripe's page of a card that is ours.
 	metaCardPage = "card-page"
+	// metaChange is the key of a change, whole. Stripe has it on the subscription once the
+	// change went through, and each invoice keeps it as it was then.
+	metaChange = "change"
 
 	// A payment page lasts a day at most where no end is given, and half an hour at least
 	// where one is. A minute is for a clock that isn't quite Stripe's.
@@ -43,12 +46,14 @@ func turn(t time.Time) time.Time {
 // keyed gives a request the key it is asked with.
 func keyed(p *stripe.Params, key string) { p.IdempotencyKey = stripe.String(key) }
 
-// Customer is the id of an organization at Stripe. It is made where there is none.
-func (c *Client) Customer(ctx context.Context, key, organization, email string) (string, error) {
+// Customer is the id of an organization at Stripe. It is made where there is none. There is
+// one for an organization whoever asks, so the key it is made with is the organization's own
+// and not the caller's, and the email, which differs from owner to owner, is written after.
+func (c *Client) Customer(ctx context.Context, _, organization, email string) (string, error) {
 	ctx, done := within(ctx)
 	defer done()
-	var id string
-	err := eachKey(key, func(key string) error {
+	var there *stripe.Customer
+	err := eachKey("formward-customer/"+organization, func(key string) error {
 		// Stripe's search finds one only about a minute after it was made; the key covers that.
 		search := &stripe.CustomerSearchParams{}
 		search.Query = fmt.Sprintf("metadata['%s']:'%s'", metaOrganization, quoted(organization))
@@ -58,18 +63,23 @@ func (c *Client) Customer(ctx context.Context, key, organization, email string) 
 				return err
 			}
 			if one.Metadata[metaOrganization] == organization {
-				id = one.ID // the oldest, which is the last
+				there = one // the oldest, which is the last
 			}
 		}
-		if id != "" {
+		if there != nil {
 			return nil
 		}
-		params := &stripe.CustomerCreateParams{Email: stripe.String(email), Metadata: map[string]string{metaOrganization: organization}}
+		params := &stripe.CustomerCreateParams{Metadata: map[string]string{metaOrganization: organization}}
 		keyed(&params.Params, key)
 		return inTurn(ctx, func() error {
 			made, err := c.sc.V1Customers.Create(ctx, params)
+			if err == nil && repeated(made.LastResponse) { // as it was then: it may have its email by now
+				if made, err = c.sc.V1Customers.Retrieve(ctx, made.ID, nil); err == nil && made.Deleted {
+					return errStale
+				}
+			}
 			if err == nil {
-				id = made.ID
+				there = made
 			}
 			return err
 		})
@@ -77,7 +87,12 @@ func (c *Client) Customer(ctx context.Context, key, organization, email string) 
 	if err != nil {
 		return "", failed(ctx, "making the customer", err)
 	}
-	return id, nil
+	if there.Email == "" && email != "" {
+		if _, err := c.sc.V1Customers.Update(ctx, there.ID, &stripe.CustomerUpdateParams{Email: stripe.String(email)}); err != nil {
+			return "", failed(ctx, "writing the email of the customer", err)
+		}
+	}
+	return there.ID, nil
 }
 
 // quoted is a text inside the quotes of a search.
@@ -85,30 +100,51 @@ func quoted(text string) string {
 	return strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(text)
 }
 
-// openPage is the open payment page of a wish, or nil.
-func (c *Client) openPage(ctx context.Context, customer, wish string) (*stripe.CheckoutSession, error) {
-	params := &stripe.CheckoutSessionListParams{Customer: stripe.String(customer), Status: stripe.String(string(stripe.CheckoutSessionStatusOpen))}
+// pages are the payment page of a wish that is still open, and how many of the wish are over.
+// One that was paid ends it: nobody pays twice for one wish.
+func (c *Client) pages(ctx context.Context, customer, wish string) (open *stripe.CheckoutSession, over int, err error) {
+	params := &stripe.CheckoutSessionListParams{Customer: stripe.String(customer)}
 	params.Limit = stripe.Int64(pageSize)
-	open, err := whole(ctx, c.sc.V1CheckoutSessions.List(ctx, params))
+	all, err := whole(ctx, c.sc.V1CheckoutSessions.List(ctx, params))
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	for _, one := range open {
-		if one.Metadata[metaWish] == wish {
-			return one, nil
+	for _, one := range all {
+		if one.Metadata[metaWish] != wish {
+			continue
+		}
+		switch one.Status {
+		case stripe.CheckoutSessionStatusComplete:
+			return nil, 0, paidAlready(one)
+		case stripe.CheckoutSessionStatusOpen:
+			open = one
+		case stripe.CheckoutSessionStatusExpired:
+			over++
+		default:
+			return nil, 0, errUnsure
 		}
 	}
-	return nil, nil
+	return open, over, nil
+}
+
+// paidAlready is what a paid page says, where it says which subscription began on it.
+func paidAlready(s *stripe.CheckoutSession) error {
+	if s.Subscription == nil {
+		return errUnsure
+	}
+	return pay.PaidAlready{Subscription: s.Subscription.ID}
 }
 
 // Checkout opens a payment page for the days left until the 1st. It can't be paid after it.
+// Where the page of this key was paid already, it ends with pay.PaidAlready.
 func (c *Client) Checkout(ctx context.Context, key string, order pay.Order) (pay.Page, error) {
 	ctx, done := within(ctx)
 	defer done()
 	var found *stripe.CheckoutSession
 	err := eachKey(key, func(asked string) error {
-		var err error
-		if found, err = c.openPage(ctx, order.Customer, key); err != nil || found != nil {
+		open, over, err := c.pages(ctx, order.Customer, key)
+		if err != nil || open != nil {
+			found = open
 			return err
 		}
 		params := &stripe.CheckoutSessionCreateParams{
@@ -119,9 +155,11 @@ func (c *Client) Checkout(ctx context.Context, key string, order pay.Order) (pay
 			CancelURL:       stripe.String(order.Left),
 			Metadata:        map[string]string{metaOrganization: order.Organization, metaWish: key},
 			SubscriptionData: &stripe.CheckoutSessionCreateSubscriptionDataParams{
-				BillingCycleAnchorConfig: &stripe.CheckoutSessionCreateSubscriptionDataBillingCycleAnchorConfigParams{DayOfMonth: stripe.Int64(1), Hour: stripe.Int64(10)},
-				ProrationBehavior:        stripe.String("create_prorations"),
-				Metadata:                 map[string]string{metaOrganization: order.Organization},
+				// What isn't said of the hour would be that of the sign-up.
+				BillingCycleAnchorConfig: &stripe.CheckoutSessionCreateSubscriptionDataBillingCycleAnchorConfigParams{
+					DayOfMonth: stripe.Int64(1), Hour: stripe.Int64(10), Minute: stripe.Int64(0), Second: stripe.Int64(0)},
+				ProrationBehavior: stripe.String("create_prorations"),
+				Metadata:          map[string]string{metaOrganization: order.Organization},
 			},
 		}
 		for _, one := range order.Prices {
@@ -134,7 +172,7 @@ func (c *Client) Checkout(ctx context.Context, key string, order pay.Order) (pay
 			}
 			params.ExpiresAt = stripe.Int64(until.Unix())
 		}
-		keyed(&params.Params, asked)
+		keyed(&params.Params, fmt.Sprintf("%s/p%d", asked, over))
 		return inTurn(ctx, func() error {
 			made, err := c.sc.V1CheckoutSessions.Create(ctx, params)
 			if err != nil {
@@ -144,7 +182,11 @@ func (c *Client) Checkout(ctx context.Context, key string, order pay.Order) (pay
 				if made, err = c.sc.V1CheckoutSessions.Retrieve(ctx, made.ID, nil); err != nil {
 					return err
 				}
-				if made.Status != stripe.CheckoutSessionStatusOpen {
+				switch made.Status {
+				case stripe.CheckoutSessionStatusOpen:
+				case stripe.CheckoutSessionStatusComplete:
+					return paidAlready(made)
+				default:
 					return errStale
 				}
 			}
@@ -156,7 +198,7 @@ func (c *Client) Checkout(ctx context.Context, key string, order pay.Order) (pay
 		return pay.Page{}, failed(ctx, "opening the payment page", err)
 	}
 	if found.ID == "" || found.URL == "" {
-		return pay.Page{}, failed(ctx, "opening the payment page", errStale)
+		return pay.Page{}, failed(ctx, "opening the payment page", errUnsure)
 	}
 	return pay.Page{ID: found.ID, URL: found.URL, Until: moment(found.ExpiresAt)}, nil
 }
@@ -172,7 +214,7 @@ func (c *Client) EndCheckout(ctx context.Context, page string) (pay.PageEnd, err
 	for range 2 { // once more where it was paid or ran out just as we ended it
 		s, err := c.sc.V1CheckoutSessions.Retrieve(ctx, page, nil)
 		if err != nil {
-			return pay.PageEnd{}, failed(ctx, "reading the payment page", err)
+			return pay.PageEnd{}, missing(ctx, "reading the payment page", err)
 		}
 		switch s.Status {
 		case stripe.CheckoutSessionStatusComplete:
@@ -229,7 +271,7 @@ func (c *Client) wanted(ctx context.Context, s *stripe.Subscription, prices []st
 		}
 		if p == nil {
 			if !anID.MatchString(id) {
-				return nil, noSuch("price")
+				return nil, failed(ctx, "reading a price", errUnsure)
 			}
 			with := &stripe.PriceRetrieveParams{}
 			with.AddExpand("product")
@@ -249,10 +291,9 @@ func (c *Client) wanted(ctx context.Context, s *stripe.Subscription, prices []st
 // row is one line of what a change asks for: with an item it takes the place of that one's price.
 type row struct{ item, price string }
 
-var errTakesAway = errors.New("stripepay: a change at once takes nothing away: note it for the 1st")
-
 // rows says which item gets which price. A new price takes the item of one of the same
-// product, or else of the same kind (the plan's, an extra's); what is left is added.
+// product, or else of the same kind (the plan's, an extra's); what is left is added. A change
+// at once takes nothing away: a wish that would is from before something else was bought.
 func rows(s *stripe.Subscription, to []wanted) ([]row, error) {
 	var out []row
 	var old []*stripe.SubscriptionItem
@@ -282,7 +323,7 @@ func rows(s *stripe.Subscription, to []wanted) ([]row, error) {
 		})
 	}
 	if len(old) > 0 {
-		return nil, errTakesAway
+		return nil, fmt.Errorf("stripepay: a change at once takes nothing away: %w", pay.ErrChanged)
 	}
 	for _, one := range added {
 		out = append(out, row{price: one.id})
@@ -305,9 +346,18 @@ func (c *Client) Preview(ctx context.Context, subscription string, prices []stri
 	}
 	change, err := rows(s, to)
 	if err != nil {
-		return none, cannot(ctx, "counting the change", err)
+		return none, failed(ctx, "counting the change", err)
 	}
 	at := c.now().Unix()
+	out := pay.Preview{Today: pay.Money{Currency: string(s.Currency)}, Monthly: pay.Money{Currency: string(s.Currency)}, At: moment(at)}
+	for _, one := range to {
+		out.Monthly.Amount += one.sum.Amount
+	}
+	// Where nothing changes there is nothing to ask: Stripe would answer with the invoice of
+	// the next month, or with a 404 where an end is noted, and neither is for today.
+	if len(change) == 0 {
+		return out, nil
+	}
 	details := &stripe.InvoiceCreatePreviewSubscriptionDetailsParams{ProrationBehavior: stripe.String("always_invoice"), ProrationDate: stripe.Int64(at)}
 	for _, one := range change {
 		item := &stripe.InvoiceCreatePreviewSubscriptionDetailsItemParams{Price: stripe.String(one.price)}
@@ -320,20 +370,13 @@ func (c *Client) Preview(ctx context.Context, subscription string, prices []stri
 	if err != nil {
 		return none, failed(ctx, "counting the change", err)
 	}
-	currency := string(i.Currency)
-	out := pay.Preview{Today: pay.Money{Amount: max(i.AmountDue, 0), Currency: currency}, Monthly: pay.Money{Currency: currency}, At: moment(at)}
-	for _, one := range to {
-		out.Monthly.Amount += one.sum.Amount
-	}
+	out.Today = pay.Money{Amount: max(i.AmountDue, 0), Currency: string(i.Currency)}
+	out.Monthly.Currency = string(i.Currency)
+	// Stripe says "due" also of what it won't take today, and where its limit is depends on a
+	// bank account that we don't see.
+	least, known := pay.Smallest(out.Today.Currency)
+	out.MaybeLater = out.Today.Amount > 0 && (!known || out.Today.Amount < 2*least)
 	return out, nil
-}
-
-// cannot is a failure of ours to say what was wanted, which keeps its own words.
-func cannot(ctx context.Context, what string, err error) error {
-	if errors.Is(err, errTakesAway) {
-		return err
-	}
-	return failed(ctx, what, err)
 }
 
 // release lets a schedule go, and with it what was noted on it.
@@ -361,9 +404,28 @@ func (c *Client) goesOn(ctx context.Context, s *stripe.Subscription) error {
 	return nil
 }
 
-// unnote takes back whatever was noted. The schedule goes first: Stripe changes no end while
-// it is on.
+// drop takes away a change that waits for the bank, so that its page can't be paid: its
+// invoice is closed. Stripe does that by itself only where the next choice is paid at once.
+func (c *Client) drop(ctx context.Context, s *stripe.Subscription) error {
+	i := s.LatestInvoice
+	if s.PendingUpdate == nil || i == nil || i.Status != stripe.InvoiceStatusOpen || i.BillingReason != stripe.InvoiceBillingReasonSubscriptionUpdate {
+		return nil
+	}
+	if _, err := c.sc.V1Invoices.VoidInvoice(ctx, i.ID, nil); err != nil {
+		if now, looked := c.sc.V1Invoices.Retrieve(ctx, i.ID, nil); looked != nil || now.Status == stripe.InvoiceStatusOpen {
+			return err
+		}
+	}
+	s.PendingUpdate = nil
+	return nil
+}
+
+// unnote takes back whatever was chosen and hasn't begun. The schedule goes before the end:
+// Stripe changes no end while it is on.
 func (c *Client) unnote(ctx context.Context, s *stripe.Subscription) error {
+	if err := c.drop(ctx, s); err != nil {
+		return err
+	}
 	if err := c.release(ctx, s); err != nil {
 		return err
 	}
@@ -378,44 +440,112 @@ func toConfirm(s *stripe.Subscription) (pay.Result, bool) {
 	return pay.Result{Outcome: pay.ToConfirm, Page: w.Page, Until: w.Until}, true
 }
 
+// waitsFor says whether what waits for the bank is these prices.
+func waitsFor(s *stripe.Subscription, prices []string) bool {
+	w := waiting(s)
+	if w == nil {
+		return false
+	}
+	var ids []string
+	for _, one := range w.Prices {
+		ids = append(ids, one.ID)
+	}
+	return same(ids, prices)
+}
+
+// aDay is how long a change that was made and then replaced is still answered "done", as long
+// as Stripe itself keeps an answer for its key.
+const aDay = 24 * time.Hour
+
+// unseen is how old a change that wasn't made may be and still be wanted. What was noted and
+// taken back since leaves no trace at Stripe, so only its age can tell.
+const unseen = time.Hour
+
+// since says what has become of a wish: whether an invoice with its mark is paid (made), and
+// whether something else was chosen after its moment (newer). Such a wish comes from somebody
+// who went back in the browser, and takes nothing back.
+func (c *Client) since(ctx context.Context, s *stripe.Subscription, wish string, at time.Time) (made, newer bool, err error) {
+	newer = s.Schedule != nil && s.Schedule.Created > at.Unix() || s.CancelAt != 0 && s.CanceledAt > at.Unix()
+	last, err := c.latest(ctx, s.ID)
+	if err != nil {
+		return false, false, err
+	}
+	for _, i := range last {
+		mine := i.Parent != nil && i.Parent.SubscriptionDetails != nil && i.Parent.SubscriptionDetails.Metadata[metaChange] == wish
+		made = made || mine && i.Status == stripe.InvoiceStatusPaid
+		// Another change since, whatever became of it.
+		newer = newer || !mine && i.BillingReason == stripe.InvoiceBillingReasonSubscriptionUpdate && i.Created > at.Unix()
+	}
+	return made, newer, nil
+}
+
+// periodStart is when the month that runs now began.
+func periodStart(s *stripe.Subscription) time.Time {
+	var from int64
+	for _, one := range items(s) {
+		from = max(from, one.CurrentPeriodStart)
+	}
+	return moment(from)
+}
+
 // Change has these prices hold from now on, for the sum that a Preview counted at a moment.
-func (c *Client) Change(ctx context.Context, key, subscription string, prices []string, at time.Time) (pay.Result, error) {
+// It ends with pay.ErrNotActive where the subscription isn't paid, and with pay.ErrChanged
+// where something else was chosen since (one that was made is still "done" for a day), or where
+// it wasn't made and its moment is more than an hour old or from an earlier month. A new
+// card is a new wish and needs a new key: under the old one the bank's first answer holds.
+func (c *Client) Change(ctx context.Context, wish, subscription string, prices []string, at time.Time) (pay.Result, error) {
 	ctx, done := within(ctx)
 	defer done()
 	var out pay.Result
 	var again bool // Stripe repeated a success: only a look says whether it still holds
-	err := eachKey(key, func(key string) error {
+	err := eachKey(wish, func(key string) error {
 		s, err := c.retrieve(ctx, subscription)
 		if err != nil {
 			return err
 		}
+		if s.Status != stripe.SubscriptionStatusActive {
+			return pay.ErrNotActive
+		}
+		if result, ok := toConfirm(s); ok && waitsFor(s, prices) {
+			out = result
+			return nil
+		}
+		made, newer, err := c.since(ctx, s, wish, at)
+		if err != nil {
+			return err
+		}
+		if newer {
+			if made && c.now().Sub(at) <= aDay {
+				out = pay.Result{Outcome: pay.Done}
+				return nil
+			}
+			return pay.ErrChanged
+		}
+		if !made && c.now().Sub(at) > unseen {
+			return pay.ErrChanged
+		}
+		var change []row
+		if !same(priceIDs(s), prices) {
+			if again {
+				return errUnsure
+			}
+			if at.Before(periodStart(s)) { // Stripe refuses that, with no word of why
+				return pay.ErrChanged
+			}
+			to, err := c.wanted(ctx, s, prices)
+			if err != nil {
+				return err
+			}
+			if change, err = rows(s, to); err != nil {
+				return err
+			}
+		}
 		if err := c.unnote(ctx, s); err != nil {
 			return err
 		}
-		if same(priceIDs(s), prices) {
+		if len(change) == 0 {
 			out = pay.Result{Outcome: pay.Done}
 			return nil
-		}
-		if w := waiting(s); w != nil {
-			var waits []string
-			for _, one := range w.Prices {
-				waits = append(waits, one.ID)
-			}
-			if result, ok := toConfirm(s); ok && same(waits, prices) {
-				out = result
-				return nil
-			}
-		}
-		if again {
-			return errUnsure
-		}
-		to, err := c.wanted(ctx, s, prices)
-		if err != nil {
-			return err
-		}
-		change, err := rows(s, to)
-		if err != nil {
-			return err
 		}
 		ask := func(behaviour, key string) (made *stripe.Subscription, err error) {
 			params := &stripe.SubscriptionUpdateParams{ProrationBehavior: stripe.String("always_invoice"),
@@ -427,6 +557,7 @@ func (c *Client) Change(ctx context.Context, key, subscription string, prices []
 				}
 				params.Items = append(params.Items, item)
 			}
+			params.AddMetadata(metaChange, wish)
 			keyed(&params.Params, key)
 			err = inTurn(ctx, func() error {
 				made, err = c.sc.V1Subscriptions.Update(ctx, s.ID, params)
@@ -434,15 +565,15 @@ func (c *Client) Change(ctx context.Context, key, subscription string, prices []
 			})
 			return made, err
 		}
-		made, err := ask("error_if_incomplete", key)
+		answer, err := ask("error_if_incomplete", key)
 		switch {
-		case err == nil && repeated(made.LastResponse):
+		case err == nil && repeated(answer.LastResponse):
 			again = true
 			return errStale
 		case err == nil:
 			out = pay.Result{Outcome: pay.Done}
 			return nil
-		case said(err, "card_declined"):
+		case declined(err):
 			out = pay.Result{Outcome: pay.Refused}
 			return nil
 		case !said(err, "subscription_payment_intent_requires_action"):
@@ -470,13 +601,13 @@ func (c *Client) Change(ctx context.Context, key, subscription string, prices []
 		return errUnsure
 	})
 	if err != nil {
-		return pay.Result{}, cannot(ctx, "changing the subscription", err)
+		return pay.Result{}, failed(ctx, "changing the subscription", err)
 	}
 	return out, nil
 }
 
-// errUnsure is a change of which it isn't known whether it was made.
-var errUnsure = errors.New("it isn't known whether it was done")
+// errUnsure is something of which it isn't known how it stands.
+var errUnsure = errors.New("it isn't known how it stands")
 
 // ChangeLater notes these prices for the next 1st, in the place of what was noted before.
 func (c *Client) ChangeLater(ctx context.Context, key, subscription string, prices []string) error {
@@ -485,6 +616,9 @@ func (c *Client) ChangeLater(ctx context.Context, key, subscription string, pric
 	err := eachKey(key, func(key string) error {
 		s, err := c.retrieve(ctx, subscription)
 		if err != nil {
+			return err
+		}
+		if err := c.drop(ctx, s); err != nil {
 			return err
 		}
 		if s.CancelAt != 0 { // Stripe would take both, and hide the end
@@ -559,6 +693,9 @@ func (c *Client) CancelAtEnd(ctx context.Context, _, subscription string) error 
 	if err != nil {
 		return err
 	}
+	if err := c.drop(ctx, s); err != nil {
+		return failed(ctx, "noting the end", err)
+	}
 	if s.Schedule == nil && s.CancelAt != 0 && s.CancelAt == paidUntil(s).Unix() {
 		return nil
 	}
@@ -591,7 +728,9 @@ func (c *Client) KeepAsIs(ctx context.Context, _, subscription string) error {
 		return err
 	}
 	if err := c.unnote(ctx, s); err != nil {
-		return c.unless(ctx, "keeping it as it is", subscription, err, func(s *stripe.Subscription) bool { return s.Schedule == nil && s.CancelAt == 0 })
+		return c.unless(ctx, "keeping it as it is", subscription, err, func(s *stripe.Subscription) bool {
+			return s.Schedule == nil && s.CancelAt == 0 && s.PendingUpdate == nil
+		})
 	}
 	return nil
 }
@@ -633,12 +772,14 @@ func (c *Client) bill(ctx context.Context, id string) (*stripe.Invoice, error) {
 	}
 	i, err := c.sc.V1Invoices.Retrieve(ctx, id, nil)
 	if err != nil {
-		return nil, failed(ctx, "reading the invoice", err)
+		return nil, missing(ctx, "reading the invoice", err)
 	}
 	return i, nil
 }
 
-// PayAgain has an open invoice tried once more, with the card of the plan.
+// PayAgain has an open invoice tried once more, with the card of the plan. A new card is a new
+// wish and needs a new key: under the old one the bank's first answer holds. An invoice that
+// is closed ends it with pay.ErrNothingToPay.
 func (c *Client) PayAgain(ctx context.Context, key, invoice string) (pay.Result, error) {
 	ctx, done := within(ctx)
 	defer done()
@@ -653,8 +794,10 @@ func (c *Client) PayAgain(ctx context.Context, key, invoice string) (pay.Result,
 			out = pay.Result{Outcome: pay.Done}
 			return nil
 		case stripe.InvoiceStatusOpen:
+		case stripe.InvoiceStatusVoid, stripe.InvoiceStatusUncollectible:
+			return pay.ErrNothingToPay
 		default:
-			return errNothingToPay
+			return errUnsure
 		}
 		params := &stripe.InvoicePayParams{}
 		keyed(&params.Params, key)
@@ -668,7 +811,7 @@ func (c *Client) PayAgain(ctx context.Context, key, invoice string) (pay.Result,
 			out = pay.Result{Outcome: pay.Done}
 		case err == nil:
 			return errUnsure
-		case said(err, "card_declined"):
+		case declined(err):
 			out = pay.Result{Outcome: pay.Refused}
 		case said(err, "invoice_payment_intent_requires_action"):
 			out = pay.Result{Outcome: pay.ToConfirm, Page: i.HostedInvoiceURL}
@@ -677,16 +820,11 @@ func (c *Client) PayAgain(ctx context.Context, key, invoice string) (pay.Result,
 		}
 		return nil
 	})
-	if errors.Is(err, errNothingToPay) {
-		return pay.Result{}, err
-	}
 	if err != nil {
 		return pay.Result{}, failed(ctx, "paying the invoice", err)
 	}
 	return out, nil
 }
-
-var errNothingToPay = errors.New("stripepay: the invoice is closed: there is nothing to pay")
 
 // StopTries has Stripe itself try an open invoice no more.
 func (c *Client) StopTries(ctx context.Context, _, invoice string) error {
@@ -770,10 +908,12 @@ func (c *Client) CardPage(ctx context.Context, customer, back string) (string, e
 func (c *Client) PayBack(ctx context.Context, key, invoice string) (pay.Money, error) {
 	ctx, done := within(ctx)
 	defer done()
-	if _, err := c.bill(ctx, invoice); err != nil {
+	i, err := c.bill(ctx, invoice)
+	if err != nil {
 		return pay.Money{}, err
 	}
-	err := eachKey(key, func(key string) error {
+	out := pay.Money{Currency: string(i.Currency)}
+	err = eachKey(key, func(key string) error {
 		taken, err := c.taken(ctx, invoice)
 		if err != nil {
 			return err
@@ -786,19 +926,32 @@ func (c *Client) PayBack(ctx context.Context, key, invoice string) (pay.Money, e
 			keyed(&params.Params, key+"/"+m.intent)
 			err := inTurn(ctx, func() error {
 				made, err := c.sc.V1Refunds.Create(ctx, params)
-				if err == nil && repeated(made.LastResponse) { // what is still to give back was looked at just now
+				switch {
+				case err != nil:
+					return err
+				case repeated(made.LastResponse): // what is still to give back was looked at just now
 					return errStale
+				case made.Status != stripe.RefundStatusSucceeded && made.Status != stripe.RefundStatusPending:
+					return errUnsure
 				}
-				return err
+				return nil
 			})
-			if err != nil && !said(err, "charge_already_refunded") {
+			// Of a disputed payment the bank has its part, and the rest may be given back already.
+			if err != nil && !said(err, "charge_already_refunded", "charge_disputed") {
 				return err
 			}
+		}
+		if taken, err = c.taken(ctx, invoice); err != nil {
+			return err
+		}
+		out.Amount = 0
+		for _, m := range taken {
+			out.Amount += m.givenBack
 		}
 		return nil
 	})
 	if err != nil {
 		return pay.Money{}, failed(ctx, "paying back", err)
 	}
-	return pay.Money{}, nil
+	return out, nil
 }

@@ -3,6 +3,7 @@ package stripetest
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
 	"regexp"
 	"slices"
@@ -68,6 +69,23 @@ func (r request) settings(name string) obj {
 		}
 	}
 	return out
+}
+
+// marks puts the settings of a request on an object, and takes off those that are empty now.
+func (r request) marks(o obj) { mark(o, r.settings("metadata")) }
+
+func mark(o, settings obj) {
+	had, _ := o["metadata"].(obj)
+	now := maps.Clone(had) // whoever has the old ones keeps them
+	if now == nil {
+		now = obj{}
+	}
+	for k, v := range settings {
+		if now[k] = v; v == "" {
+			delete(now, k)
+		}
+	}
+	o["metadata"] = now
 }
 
 // rows is a list in a request, such as items[0][price], each row by its names.
@@ -294,8 +312,8 @@ func (s *Stripe) tellFrom(kind string, o, before obj) {
 	case "invoice":
 		sub, _ := o["_subscription"].(string)
 		about["subscription"], about["subscription_details"] = sub, obj{"metadata": obj{}}
-		if at := s.objects[sub]; at != nil {
-			about["subscription_details"] = obj{"metadata": at["metadata"]}
+		if parent, _ := o["parent"].(obj); parent != nil {
+			about["subscription_details"] = obj{"metadata": parent["subscription_details"].(obj)["metadata"]}
 		}
 		about["payment_intent"], about["charge"] = o["_payment"], nil
 		if pay := s.objects[text(o["_payment"])]; pay != nil {

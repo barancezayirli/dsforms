@@ -72,7 +72,16 @@ type Price struct {
 // Smallest is the smallest sum of a currency that Stripe takes, by its table
 // (https://docs.stripe.com/currencies). Where the limit really is depends on the bank account
 // that is paid out to. known is false for a currency that isn't in the table here.
-func Smallest(currency string) (cents int64, known bool) { panic("todo") }
+func Smallest(currency string) (cents int64, known bool) {
+	cents, known = smallest[currency]
+	return cents, known
+}
+
+var smallest = map[string]int64{
+	"usd": 50, "eur": 50, "cad": 50, "aud": 50, "chf": 50, "nzd": 50, "sgd": 50, "jpy": 50, "gbp": 30,
+	"sek": 300, "nok": 300, "dkk": 250, "pln": 200, "ron": 200, "aed": 200, "myr": 200, "hkd": 400,
+	"czk": 1500, "huf": 17500,
+}
 
 // State is how a subscription stands.
 type State int
