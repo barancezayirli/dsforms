@@ -313,24 +313,22 @@ func TestWhatHadNobodyToTellIsNotToldLater(t *testing.T) { // ORG-AC20, ORG-D15
 	}
 }
 
-// TestAPlanWithoutEmailsSendsNone: the chat is told all the same, and nothing comes later,
-// when the plan has emails again.
-func TestAPlanWithoutEmailsSendsNone(t *testing.T) { // ORG-AC20, ORG-AC25, ORG-R16
+// TestAPlanWithoutEmailsSendsNone, and one with few no more than those: the chat is told all the
+// same, and nothing comes later, when the plan has emails again.
+func TestAPlanWithoutEmailsSendsNone(t *testing.T) { // ORG-AC20, ORG-AC25, ORG-R16, PAY-R18, PAY-D9
 	t.Parallel()
-	no, yes := false, true
 	for name, tc := range map[string]struct {
-		change plan.Change
+		emails int
 		want   []string
 	}{
-		"for messages":  {plan.Change{Notices: &no, WaitlistMail: &yes}, append(byChat(0, "m1"), welcomed("s1")...)},
-		"for waitlists": {plan.Change{Notices: &yes, WaitlistMail: &no}, both(0, "m1")},
-		"none at all":   {plan.Change{Notices: &no, WaitlistMail: &no}, byChat(0, "m1")},
+		"none at all": {0, byChat(0, "m1")},
+		"one alone":   {1, both(0, "m1")}, // messages are told of first
+		"as many":     {2, append(both(0, "m1"), welcomed("s1")...)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := waiting(t, "m1", "s1")
-			tc.change.Messages = number(5)
-			f.excepts(0, tc.change)
+			f.excepts(0, plan.Change{Messages: number(5), Emails: &tc.emails})
 			r := f.starts(setup{})
 			r.looks()
 			f.is("ORG-AC20 there is", f.where(0), "m1 in, s1 in")

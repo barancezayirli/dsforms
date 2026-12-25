@@ -19,12 +19,14 @@ type Plan struct {
 	Name                          string
 	Forms, Users, Messages        int // messages are for one month
 	HeldDays                      int // how long a held message is kept
+	Emails                        int // for one month, about messages and to waitlists, each to one address
 	Notices, WaitlistMail, Agents bool
 }
 
 // Change is some of the settings of a plan. Nil is left as it is.
 type Change struct {
 	Forms, Users, Messages, HeldDays *int
+	Emails                           *int
 	Notices, WaitlistMail, Agents    *bool
 }
 
@@ -123,6 +125,14 @@ func NewException(c Change, lastDay time.Time) (Exception, error) {
 	return Exception{Change: c, LastDay: lastDay}, nil
 }
 
+// Extra is what something that is paid beside a plan adds to it. Each number is 0 or more.
+type Extra struct {
+	Forms, Users, Messages, Emails int
+}
+
+// Check refuses a number below zero, and names it.
+func (x Extra) Check() error { panic("todo") }
+
 // InForce is what an organization has now: its plan with its exception. Only it
 // answers, so nobody can ask the plan and forget the exception.
 type InForce struct{ Plan }
@@ -134,8 +144,12 @@ func (e Exception) Holds(now time.Time) bool {
 	return !e.LastDay.IsZero() && now.Before(over)
 }
 
-// Effective is what holds at the time now. The zero Exception changes nothing.
-func Effective(p Plan, e Exception, now time.Time) InForce {
+// Effective is what holds at the time now: what the plan and the extras give together, and in
+// its place each number that the exception names. The zero Exception changes nothing.
+func Effective(p Plan, extras []Extra, e Exception, now time.Time) InForce {
+	if len(extras) > 0 {
+		panic("todo")
+	}
 	if !e.Holds(now) {
 		return InForce{p}
 	}
@@ -160,6 +174,7 @@ const (
 	Users    Limit = "users"
 	Messages Limit = "messages"
 	Held     Limit = "held" // held messages that can be read: as many as the plan has messages
+	Emails   Limit = "emails"
 )
 
 // AllLimits is every Limit there is.
@@ -173,6 +188,8 @@ type Usage struct {
 	// Held is this month's held messages that came within the allowance.
 	// Deleting one never lowers it (ORG-R14, E8).
 	Held int
+	// Emails is how many of this month are counted.
+	Emails int
 }
 
 // Room is how one limit and what is used of it stand to each other. The zero

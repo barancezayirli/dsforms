@@ -145,9 +145,9 @@ func (h *hosted) starts(change func(*hostedDeps)) {
 }
 
 // allOn is a plan for so many forms and people and so many messages of a month, 14 days for a
-// held one, and with everything that is on or off on.
+// held one, more emails than any test sends, and with everything that is on or off on.
 func allOn(numbers, messages int) plan.Change {
-	return plan.Change{Forms: &numbers, Users: &numbers, Messages: &messages, HeldDays: ptrTo(14), Notices: ptrTo(true), WaitlistMail: ptrTo(true), Agents: ptrTo(true)}
+	return support.SwitchedOn(plan.Change{Forms: &numbers, Users: &numbers, Messages: &messages, HeldDays: ptrTo(14), Emails: ptrTo(support.Plenty)})
 }
 
 // fillTwo makes the folder.

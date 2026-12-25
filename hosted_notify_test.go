@@ -975,8 +975,7 @@ func TestAChangedEmailAsksNothing(t *testing.T) { // ORG-AC36
 func TestWithoutEmailsInThePlanNoLinkGoes(t *testing.T) { // ORG-AC36, ORG-AC25
 	t.Parallel()
 	w := newWritesTo(t)
-	no, yes := false, true
-	w.allows(plan.Change{Notices: &no})
+	w.allows(plan.Change{Emails: number(0)})
 	ada := w.as(w.ada, w.acme)
 	form := w.form(w.acme, "quotes")
 	after := w.saves(ada, form, stranger)
@@ -987,7 +986,7 @@ func TestWithoutEmailsInThePlanNoLinkGoes(t *testing.T) { // ORG-AC36, ORG-AC25
 		t.Fatalf("ORG-AC36 on a plan without emails %d went to a stranger", n)
 	}
 
-	w.allows(plan.Change{Notices: &yes})
+	w.allows(plan.Change{Emails: number(9)})
 	page = w.settings(ada, form)
 	asSaid(t, "ORG-AC36", "with a bigger plan", page.reads(), getsNone)
 	notSaid(t, "ORG-AC36", "with a bigger plan, before a link went,", page.reads(), "We sent a link")
@@ -997,12 +996,12 @@ func TestWithoutEmailsInThePlanNoLinkGoes(t *testing.T) { // ORG-AC36, ORG-AC25
 	}
 
 	// The page was opened, and then the plan lost its emails.
-	w.allows(plan.Change{Notices: &no})
+	w.allows(plan.Change{Emails: number(0)})
 	w.honest(func() answer { return ada.press(page, sendLink, nil) }, ada)
 	if n := w.to(stranger); n != 0 {
 		t.Fatalf("ORG-AC36 a button from before sent %d links on a plan without emails", n)
 	}
-	w.allows(plan.Change{Notices: &yes})
+	w.allows(plan.Change{Emails: number(9)})
 	w.asksAgain(ada, form, sendLink)
 	w.saysYes(w.link(stranger, 1))
 	w.message(form, "zz-asked.")

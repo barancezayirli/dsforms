@@ -195,7 +195,7 @@ func populatedPageDataAt(root string) map[string]any {
 		"members_invite.html": InviteFormData{PageData: shell, Roles: []Option{{Value: "member", Label: "Member", Picked: true}}},
 		"ask.html": AskData{PageData: shell, Question: Question{Title: "Remove ben@example.com?", Text: "t", Yes: "Remove"},
 			Below: "members/u1/remove", Back: "members"},
-		"plan.html": PlanData{PageData: shell, Name: "Acme", Plan: "Small", Has: "Small, with extras", Agreed: "You have 8 forms instead of 5.",
+		"plan.html": PlanData{PageData: shell, Name: "Acme", Plan: "Small", Has: "Small", Agreed: "You have 8 forms instead of 5.",
 			Near:  "1 submission left this month.",
 			Boxes: []map[string]any{{"Kind": "info", "Title": "2 messages are waiting", "Text": "t"}},
 			Rows:  []PlanRow{{Label: "Forms", Says: "6 of 5", Known: true, Percent: 100, Over: true, Note: "n"}, {Label: "Users", Says: "—"}},

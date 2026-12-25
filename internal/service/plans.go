@@ -312,5 +312,5 @@ func (m *Main) inForce(row func(string, ...any) *sql.Row, organization string) (
 			return plan.InForce{}, err
 		}
 	}
-	return plan.Effective(p.Plan, e, m.now()), nil
+	return plan.Effective(p.Plan, nil, e, m.now()), nil
 }

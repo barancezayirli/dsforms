@@ -34,10 +34,10 @@ export interface Holds {
   limits?: Partial<typeof plenty>;
 }
 
-const plenty = { forms: 100, users: 100, messages: 10_000, heldDays: 14, notices: true, waitlistMail: true, agents: true };
+const plenty = { forms: 100, users: 100, messages: 10_000, heldDays: 14, emails: 20_000, agents: true };
 
 /** The columns of the main database that hold them. */
-const columns = { forms: 'forms', users: 'users', messages: 'messages', heldDays: 'held_days', notices: 'notices', waitlistMail: 'waitlist_mail', agents: 'agents' } satisfies Record<keyof typeof plenty, string>;
+const columns = { forms: 'forms', users: 'users', messages: 'messages', heldDays: 'held_days', emails: 'emails', agents: 'agents' } satisfies Record<keyof typeof plenty, string>;
 
 /** Everybody's. */
 export const passphrase = 'a long passphrase';
