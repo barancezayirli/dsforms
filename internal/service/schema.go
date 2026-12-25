@@ -226,6 +226,22 @@ CREATE TABLE IF NOT EXISTS subscriptions (
     falls           INTEGER NOT NULL DEFAULT 0 -- set only within the write that leaves that plan
 );
 
+-- The one way to the payment page that is open for an organization (checkouts.go). Times are
+-- nanoseconds, 0 for none.
+CREATE TABLE IF NOT EXISTS checkouts (
+    organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+    key             TEXT NOT NULL CHECK (key <> ''),
+    user_id         TEXT NOT NULL,
+    plan            TEXT NOT NULL,
+    extras          TEXT NOT NULL,
+    prices          TEXT NOT NULL,
+    page            TEXT NOT NULL,
+    url             TEXT NOT NULL,
+    until           INTEGER NOT NULL,
+    since           INTEGER NOT NULL,
+    back            INTEGER NOT NULL
+);
+
 -- How many emails about messages and to waitlists were counted in a month (emails_used.go).
 CREATE TABLE IF NOT EXISTS emails_used (
     organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
