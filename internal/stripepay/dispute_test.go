@@ -117,3 +117,53 @@ func TestSinceWhenAMonthIsOpen(t *testing.T) { // PAY-AC27, design E11
 		}
 	}
 }
+
+// TestOfSeveralOpenMonthsTheOldestIsMissing: Stripe goes on with the next month while one isn't
+// paid. The two weeks are those of the first, and once that is paid, those of the next.
+func TestOfSeveralOpenMonthsTheOldestIsMissing(t *testing.T) { // PAY-AC27, PAY-R14, design E11
+	t.Parallel()
+	s := opened(t)
+	s.bought(stripetest.Good, s.small)
+	s.picks(stripetest.Refused)
+	s.Advance(day(time.March, 2, 12, 0))
+	for n, first := range []time.Time{day(time.February, 1, 11, 0), day(time.March, 1, 11, 0)} {
+		got := s.stands(t)
+		if got.State != pay.Late || got.Open == nil || !got.Open.OpenSince.Equal(first) {
+			t.Fatalf("design E11 with %d of two paid it stands as %v with %+v open, want late, and open since %v", n, got.State, got.Open, first)
+		}
+		if err := s.Pays(got.Open.Page, stripetest.Good); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := s.stands(t); got.State != pay.Active || got.Open != nil {
+		t.Errorf("PAY-AC28 with both paid it stands as %v with %+v open, want active", got.State, got.Open)
+	}
+}
+
+// TestAPaymentIsPaidBackAsAnyOtherOnceItsDisputeIsWon: it is kept until then, and a part and then
+// all of it is what came back.
+func TestAPaymentIsPaidBackAsAnyOtherOnceItsDisputeIsWon(t *testing.T) { // PAY-AC29, PAY-D10, design E32
+	t.Parallel()
+	for _, status := range []string{"won", "warning_closed"} {
+		s := opened(t)
+		s.bought(stripetest.Disputed, s.small)
+		s.Decides(s.customer, status)
+		is := func(what string, back int64) {
+			t.Helper()
+			got := s.stands(t).Payments
+			if len(got) != 1 || got[0].Disputed || !got[0].DisputedAt.IsZero() || got[0].Sum != usd(384) || got[0].PaidBack != usd(back) {
+				t.Errorf("PAY-D10 %s, and %s, the payment is %+v, want %d of 384 back and no dispute", status, what, got, back)
+			}
+		}
+		is("nothing paid back", 0)
+		invoice := s.stands(t).Payments[0].Invoice
+		if got, err := s.client.PayBackPart(t.Context(), aKey, invoice, usd(50)); err != nil || got != usd(50) {
+			t.Errorf("PAY-AC29 %s, a part gives %+v, %v, want 50", status, got, err)
+		}
+		is("a part paid back", 50)
+		if got, err := s.client.PayBack(t.Context(), aKey, invoice); err != nil || got != usd(384) {
+			t.Errorf("PAY-AC29 %s, all of it gives %+v, %v, want 384", status, got, err)
+		}
+		is("all paid back", 384)
+	}
+}

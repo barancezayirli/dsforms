@@ -1031,7 +1031,11 @@ func TestPayingBackSaysWhatCameBack(t *testing.T) { // PAY-AC10, design §3 and 
 				}
 				s.Advance(s.Now().Add(13 * time.Hour))
 			}
-			if got := s.stands(t).Payments[0]; got.PaidBack != usd(one.back) || got.Disputed != (one.card == stripetest.Disputed && one.back == 0) {
+			back, open := one.back, one.card == stripetest.Disputed && one.back == 0
+			if one.bank == "lost" { // the bank gave all of it back
+				back, open = 384, false
+			}
+			if got := s.stands(t).Payments[0]; got.PaidBack != usd(back) || got.Disputed != open {
 				t.Errorf("then the payment is %+v", got)
 			}
 		})
@@ -1127,6 +1131,10 @@ func TestAnOldPaymentThatIsDisputedIsSeen(t *testing.T) { // PAY-AC10, design §
 func TestADisputeThatWasWonIsNoLostMoney(t *testing.T) { // PAY-AC10, design §3 and E32, third review M3
 	t.Parallel()
 	for status, lost := range map[string]bool{"won": false, "warning_closed": false, "lost": true, "needs_response": true, "under_review": true} {
+		open, back := lost, usd(0)
+		if status == "lost" { // for good, as if all of it was paid back (PAY-D10)
+			open, back = false, usd(384)
+		}
 		for _, months := range []int{0, 40} { // among the last payments, and before them
 			t.Run(fmt.Sprintf("%s, %d months ago", status, months), func(t *testing.T) {
 				t.Parallel()
@@ -1145,7 +1153,7 @@ func TestADisputeThatWasWonIsNoLostMoney(t *testing.T) { // PAY-AC10, design §3
 						continue
 					}
 					seen++
-					if one.Disputed != lost || one.PaidBack.Amount != 0 || one.Sum != usd(384) {
+					if one.Disputed != open || one.PaidBack != back || one.Sum != usd(384) {
 						t.Errorf("with a dispute that is %s the payment is %+v, want its money lost %v", status, one, lost)
 					}
 				}
@@ -1375,8 +1383,12 @@ func TestAPartIsPaidBackOnce(t *testing.T) { // PAY-AC32, PAY-AC10, design E6, r
 				}
 				s.Advance(s.Now().Add(13 * time.Hour))
 			}
-			if got := s.stands(t).Payments[0].PaidBack; got != usd(tc.want) {
-				t.Errorf("then %+v came back, want %d", got, tc.want)
+			want := tc.want
+			if strings.HasSuffix(tc.name, "lost") {
+				want = 384 // the bank gave it back
+			}
+			if got := s.stands(t).Payments[0].PaidBack; got != usd(want) {
+				t.Errorf("then %+v came back, want %d", got, want)
 			}
 		})
 	}

@@ -44,3 +44,11 @@ The commit with `Tests: T27`. Red: `tdd.sh red -- go test <package> -run '^Name$
 
 - Coming back asks Stripe once, and a page by itself asks nothing. In `TestStripeIsAwayWhileItIsPutRight` the way back was in vain, so the news of the card puts it right, and the link once more reads what is so by then.
 - `hosted_card_test.go` is as on T26's branch: a plain card, and the open payment tried by the service.
+
+## After T21's last round, and time that passes over a step
+
+- A charge says `disputed` for good, so the dispute's own `status` counts: `won` and `warning_closed` lose nothing, and the payment is kept, paid back and given back as any other from then on. `lost` is `PaidBack`, all of it, and not `Disputed`: three tests of `calls_test.go` that came from T21 say so here.
+- `failed_days_test.go`: nobody is there for the first try, for the seventh day, for the end, or until the month after it has begun; a start each day; the end on the 1st, before, at and after Stripe's hour; a month that fails while the one before is disputed; what was noted for the 1st meanwhile.
+- Of several open invoices the oldest is `Subscription.Open`: Stripe goes on with the next month, and by the newest one the 14 days would begin anew each month.
+- The try of the seventh day is made as soon as it can be, also some days later, once and before the end. That is my choice.
+- Gone over against the rough build with T21's mend of the client: all green, and red with each of eight wrong ones.
