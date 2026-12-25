@@ -28,3 +28,4 @@
 - 2026-12-25 01:18 T28: the screens are built (e5808571) and looked at beside their drawings, light and dark, wide and on a phone. Two lists of the browser tests want the new addresses; they go with the findings
 - 2026-12-25 01:19 T30 is built (782fb40e) with T28 merged in (2fca60f5); its screens and its strict review run side by side. The question becomes the box of the drawing, with its own address
 - 2026-12-25 01:29 T29: tests and stubs ad2d7dff, all choices taken; being built, its Stripe half waits for T21. T30: 5 findings of its review, all taken, tests being written on phase-3/T30-findings
+- 2026-12-25 01:37 T20: the findings of its review are built (22a55040), the rest of its -race runs go on. T21 is being built on it (1498d3cd)
