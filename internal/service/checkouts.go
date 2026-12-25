@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
+	"github.com/barancezayirli/formward/internal/pay"
 )
 
 // Checkout is the one way to the payment page that is open for an organization. It is kept
@@ -64,6 +65,15 @@ func (m *Main) KeepCheckout(organization string, c Checkout) error {
 	}
 	return nil
 }
+
+// KeepPage writes down which page Stripe opened for the way with this key, and nothing else of
+// it. Where another way is kept by now, or none, it does nothing.
+func (m *Main) KeepPage(organization, key string, page pay.Page) error { panic("todo") }
+
+// CameBack writes down when somebody first came back from the page of the way with this key
+// after Stripe said that it was paid, and nothing else of it. Where another way is kept by now,
+// or none, it does nothing.
+func (m *Main) CameBack(organization, key string, at time.Time) error { panic("todo") }
 
 // CheckoutOver forgets the one with this key: it was paid, ended or ran out. Another one that
 // is there by now stays.

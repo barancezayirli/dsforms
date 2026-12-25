@@ -31,10 +31,12 @@ type Till interface {
 	Payer(ctx context.Context, payment string) (string, error)
 	// Customer is who an organization is there, made where it isn't yet. Checkout opens a payment
 	// page, the same one for the same key, and ends with pay.PaidAlready where that was paid.
-	// EndCheckout has a page paid no more, and says whether it was before.
+	// EndCheckout has a page paid no more, and says whether it was before. ReadCheckout only
+	// says how it stands.
 	Customer(ctx context.Context, key, organization, email string) (string, error)
 	Checkout(ctx context.Context, key string, order pay.Order) (pay.Page, error)
 	EndCheckout(ctx context.Context, page string) (pay.PageEnd, error)
+	ReadCheckout(ctx context.Context, page string) (pay.PageEnd, error)
 	EndNow(ctx context.Context, key, subscription string) error
 	PayBack(ctx context.Context, key, invoice string) (pay.Money, error)
 	// PayBackPart gives back so much that this sum has come back in all.

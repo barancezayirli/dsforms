@@ -266,6 +266,10 @@ func writing() map[string]dbfail.Method[*filled] {
 		"KeepCheckout": func(f *filled) error {
 			return f.KeepCheckout(f.id, service.Checkout{Key: "key-2", By: f.ada.ID, Plan: big, Prices: []string{"price_1"}, Since: noon})
 		},
+		"KeepPage": func(f *filled) error {
+			return f.KeepPage(f.id, "key-1", pay.Page{ID: "cs_1", URL: "https://pay.example/c/cs_1", Until: noon})
+		},
+		"CameBack":     func(f *filled) error { return f.CameBack(f.id, "key-1", noon) },
 		"CheckoutOver": func(f *filled) error { return f.CheckoutOver(f.id, "key-1") },
 		"Settle": func(f *filled) error {
 			s := f.paid()

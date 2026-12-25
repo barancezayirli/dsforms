@@ -46,3 +46,12 @@ The commit with `Tests: T22`. Red: `tdd.sh red -- go test <package> -run '^Name$
 - Prices: `$1,234.50`, `$0`, `€`, `£`, and any other currency with its code behind.
 - The extras on the page of the plans have no "Add" yet: T25 brings it.
 - All questions to Stripe for one press have ten seconds together.
+
+## After the strict review
+
+Findings 1, 2, 3 and 5: `hosted_pay_way_test.go`, with `TestWhatIsWrittenLaterIsOfItsOwnWay` in `internal/service` and `TestAPageThatIsOnlyReadStaysAsItIs` in `internal/stripepay`. Stubs: `Till.ReadCheckout` with `pay.PageOpen`; `Main.KeepPage` and `Main.CameBack`, each a write of its own for one key.
+
+- Leaving only reads. Any old "left" link says how the page that is kept stands now: "Nothing was paid, and nothing changed." where Stripe says so, and nothing of the kind once somebody has paid on it. No test asked before that leaving ends a page, so none was changed for that.
+- `CameBack` is written once Stripe says that the page was paid, also where the subscription can't be read yet: then every owner reads that it is being confirmed, after a restart too. Where Stripe says nothing at all, the same is on the page, as `TestBackBeforeStripesWord` has it, and it isn't written down. It goes with Stripe's word that nothing was paid.
+- A way is over with the look that takes its payment over, with a page that Stripe says has ended unpaid, and with a subscription that has ended: then the first press opens another page.
+- The page of an owner who is one no more goes on (design E17). That a page ends with its organization is T29's: nothing deletes one yet.
