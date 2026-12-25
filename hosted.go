@@ -73,10 +73,13 @@ const (
 	appsTogether      = 10_000
 
 	// News of Stripe that is open at one moment, of all places and from one, and how long each
-	// has for its body.
-	mostNewsOpen   = 16
+	// has for its body, which Stripe sends at once. Who sends slowly from many places can take
+	// all of them all the same, and then Stripe's own is answered 503. Nothing is lost by it:
+	// Stripe sends again for days, the return from the payment page asks Stripe itself, and the
+	// night compares.
+	mostNewsOpen   = 64
 	mostNewsOfOne  = 4
-	newsBodyWithin = 10 * time.Second
+	newsBodyWithin = 5 * time.Second
 )
 
 // askStripe makes the client of Stripe. It is a variable only for the tests, which put in one of

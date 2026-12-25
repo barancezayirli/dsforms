@@ -43,7 +43,7 @@ The gate and the browser tests were not run.
 
 | Finding | Where |
 |---|---|
-| I1 | `hosted.go` `stripeTells`: 4 from one place and 16 in all (`ratelimit.AtOnce`), 503 with nothing read, 10 s for a body (`readUntil`). `internal/stripepay/news.go` `mayProve`: a header that can prove nothing is refused before the body is read |
+| I1 | `hosted.go` `stripeTells`: 4 from one place and 64 in all (`ratelimit.AtOnce`), 503 with nothing read, 5 s for a body (`readUntil`). `internal/stripepay/news.go` `mayProve`: a header that can prove nothing is refused before the body is read |
 | M1 | `internal/hosted/till.go`: a stop ends the request to Stripe, and that look says nothing |
 | M2 | a mistake is told once two looks found it (`seenTwice`); one look alone is a reason for the next. Kept in memory: after a start there are two looks again. The guide says how a price is changed |
 | M3 | the line about the secret is for news that can't be proven alone |
