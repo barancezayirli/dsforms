@@ -305,17 +305,24 @@ func TestOnlyWhatTheOtherOneKeepsWasPaidTwice(t *testing.T) { // PAY-AC32, desig
 		card stripetest.Card
 		hand int // cents that came back of the other one's 770
 		back string
+		bank string // what became of its dispute since
 	}{
-		"it keeps all":           {stripetest.Good, 0, "0 770 0"},     // 21 days
-		"it is disputed":         {stripetest.Disputed, 0, "0 404 0"}, // the 11 days from the 20th on
-		"it was paid back":       {stripetest.Good, 770, "0 404 770"}, // the same
-		"a part of it came back": {stripetest.Good, 550, "0 624 550"}, // the 6 days that it keeps, and those 11
+		"it keeps all":           {stripetest.Good, 0, "0 770 0", ""},        // 21 days
+		"it is disputed":         {stripetest.Disputed, 0, "0 404 0", ""},    // the 11 days from the 20th on
+		"it was paid back":       {stripetest.Good, 770, "0 404 770", ""},    // the same
+		"a part of it came back": {stripetest.Good, 550, "0 624 550", ""},    // the 6 days that it keeps, and those 11
+		"its dispute was won":    {stripetest.Disputed, 0, "0 770 0", "won"}, // it keeps all
+		"a warning was closed":   {stripetest.Disputed, 0, "0 770 0", "warning_closed"},
+		"its dispute was lost":   {stripetest.Disputed, 0, "0 404 0", "lost"},
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
 			s, r, customer := paidTwice(t, tc.card)
 			if tc.hand > 0 {
 				s.backByHand(customer, tc.hand)
+			}
+			if tc.bank != "" {
+				s.stripe.Decides(customer, tc.bank)
 			}
 			s.at(inApril(20, 10))
 			s.hears(r)

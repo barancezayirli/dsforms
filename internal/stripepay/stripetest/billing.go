@@ -401,7 +401,8 @@ func payBack(r request) (any, *refusal) {
 	return o, nil
 }
 
-// winDispute is how a dispute is won in test mode, as Stripe documents it, not tried.
+// winDispute is how a dispute is won in test mode. The charge says "disputed" for good all the same:
+// only the dispute itself says that the sum came back.
 func winDispute(r request) (any, *refusal) {
 	if r.get("evidence[uncategorized_text]") != "winning_evidence" {
 		return r.s.settleDispute(r.id, "lost")
@@ -415,6 +416,28 @@ func (s *Stripe) settleDispute(id, how string) (any, *refusal) {
 		return nil, no
 	}
 	d["status"] = how
-	s.tell("charge.dispute.closed", d)
+	if how == "won" || how == "lost" || how == "warning_closed" {
+		s.tell("charge.dispute.closed", d)
+	} else {
+		s.tell("charge.dispute.updated", d)
+	}
 	return d, nil
+}
+
+// Decides is what the bank says of the last disputed payment of a customer: the status that the
+// dispute has from then on, such as "won", "lost", "under_review" or "warning_closed".
+func (s *Stripe) Decides(customer, status string) {
+	s.t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	all := s.all("dispute", func(d obj) bool {
+		charge := s.objects[text(d["charge"])]
+		return charge != nil && charge["customer"] == customer
+	})
+	if len(all) == 0 {
+		s.t.Fatalf("stripetest: no payment of %q is disputed", customer)
+	}
+	if _, no := s.settleDispute(text(all[len(all)-1]["id"]), status); no != nil {
+		s.t.Fatalf("stripetest: %v", no)
+	}
 }

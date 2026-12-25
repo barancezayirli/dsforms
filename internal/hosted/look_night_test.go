@@ -79,8 +79,19 @@ func TestAQuietNightAsksLittle(t *testing.T) { // PAY-AC30, PAY-R16, design E24
 	}
 }
 
-// TestTheNightStopsAskingAStripeThatIsAway or that has too much to do: the others are for the next
-// night. The log says so once.
+// goesAway is a Stripe that answers until somebody asks about one subscription by itself.
+type goesAway struct {
+	hosted.Till
+	goes func()
+}
+
+func (g goesAway) Subscription(ctx context.Context, id string) (pay.Subscription, error) {
+	g.goes()
+	return g.Till.Subscription(ctx, id)
+}
+
+// TestTheNightStopsAskingAStripeThatIsAway or that has too much to do, once it has read the list:
+// the others are for the next night. The log says so once.
 func TestTheNightStopsAskingAStripeThatIsAway(t *testing.T) { // PAY-R16, design E24
 	t.Parallel()
 	if !ownprocess.Is(t) { // it reads the log
@@ -99,7 +110,9 @@ func TestTheNightStopsAskingAStripeThatIsAway(t *testing.T) { // PAY-R16, design
 					s.changesTo(one, "big")
 				}
 				s.unheard()
-				mended := s.stripe.Breaks("GET /v1/subscriptions/*", tc.how)
+				r.stops()
+				var mended func()
+				r = s.starts(setup{till: goesAway{s.client, sync.OnceFunc(func() { mended = s.stripe.Breaks("* *", tc.how) })}})
 				before := len(s.stripe.Asked())
 				said := ownprocess.Logged(func() { s.sleeps(r) })
 				if of, _ := s.askedOf(before); len(of) == 0 || len(of) > tc.most {
@@ -107,6 +120,9 @@ func TestTheNightStopsAskingAStripeThatIsAway(t *testing.T) { // PAY-R16, design
 				}
 				if n := strings.Count(said, "Stripe: its subscriptions couldn't be compared"); n != 1 {
 					t.Errorf("PAY-R16 with %s the log says %d times that the comparison stopped, want once:\n%s", tc.what, n, said)
+				}
+				if mended == nil {
+					t.Fatal("nobody asked about any of them, so this tests nothing")
 				}
 				mended()
 				s.sleeps(r)
@@ -459,4 +475,35 @@ func TestNewsThatNamesNoOrganizationWhileStripeHangs(t *testing.T) { // PAY-AC30
 			r.stops()
 		})
 	})
+}
+
+// TestSomeThatCanNotBeReadAreNoStripeThatIsAway: three in a row fail, and Stripe's list still
+// answers. So it is their own trouble, and all others have their turn in the same night.
+func TestSomeThatCanNotBeReadAreNoStripeThatIsAway(t *testing.T) { // PAY-AC30, PAY-R16, third review M1
+	t.Parallel()
+	for what, how := range map[string]stripetest.Trouble{"a failure": stripetest.Fails, "an answer that makes no sense": stripetest.Garbled, "no answer": stripetest.Never} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) { // the calls end after a time of their own
+				s, r, all := manyPay(t, 8)
+				order := s.byID()
+				for _, one := range all {
+					s.changesTo(one, "big")
+				}
+				for _, n := range order[2:5] { // wherever the night begins, others come behind them
+					s.stripe.Breaks("GET /v1/subscriptions/"+all[n], how)
+				}
+				s.unheard()
+				s.sleeps(r)
+				for n, one := range order {
+					want := onBig
+					if n >= 2 && n < 5 {
+						want = onSmall
+					}
+					s.is(fmt.Sprintf("PAY-AC30 after one night number %d has", one), s.gets(one), want)
+				}
+				r.stops()
+			})
+		})
+	}
 }
