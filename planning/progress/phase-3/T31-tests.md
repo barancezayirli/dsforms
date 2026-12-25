@@ -2,6 +2,18 @@
 
 `hosted_all_grid_test.go`, from the commits with `Tests: T31`. Red: `tdd.sh red -- go test . -run '^TestWhateverIsChosenOnWhateverStands$'`.
 
+Beside it, each by its name, what it showed to be missing:
+
+| Test | What is wanted |
+|---|---|
+| `TestACancelThatWaitsForStripeLetsItBeDeleted`, `TestAKeepThatWaitsForStripeLetsItNotBeDeleted` | The page that asks whether to delete, and the press, go by the last wish, also while Stripe hasn't heard of it |
+| `TestACancelInTheFirstHoursIsSoOnEveryPage` | Cancelled between the turn here and that at Stripe: over at once on every page, plan and email together |
+| `TestWhatStripeTakesAfterADeletionGoesBack`, `TestKilledAsWhatWasTakenAfterADeletionGoesBack` (`internal/hosted`) | Below |
+
+## Money that is taken after a deletion
+
+What Stripe takes after an organization was deleted goes back by itself, each payment once, and whoever runs the service is told once. What was paid before the deletion stays paid. "After" counts from the first step of the deletion, which is noted with its time (`deleted_organizations`). It holds for each way that such a payment is found: the subscription that was known and goes on at Stripe, one that nobody knew of, a page that was paid late, and news of one that has long been gone. Tests of T29 that had such a payment stay taken were changed, and in their drivers time passes between a payment and a deletion.
+
 | Side | What it has |
 |---|---|
 | What is paid | a plan, a plan with email, email alone |
@@ -22,7 +34,6 @@ What must always hold is one list, `holds`, `saysTheWish`, `isGoneAll` and `came
 
 ## My choices
 
-- After a deletion nothing of April stays taken, also where Stripe was away as it was pressed.
 - A plan that was to be kept, and whose month went back unheard: its owner is told once that it couldn't be kept.
 - An end or a cancellation in the first ten hours of a month is so at once on every page, also while Stripe is away.
 - While a month is missing the row of email is not held against anything: nothing was decided for it.

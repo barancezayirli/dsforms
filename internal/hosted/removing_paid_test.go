@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -122,9 +123,11 @@ func foundLater(t *testing.T, does func(s *shop, second string)) (s *shop, r *ru
 	}
 	mended = s.stripe.Breaks("* *", stripetest.Away)
 	r = s.opens()
+	s.at(s.now().Add(time.Hour))
 	s.must(r.deletes(0))
 	r.settled()
 	if does == nil {
+		s.at(s.now().Add(time.Hour))
 		pays()
 	}
 	s.unheard()
@@ -132,8 +135,117 @@ func foundLater(t *testing.T, does func(s *shop, second string)) (s *shop, r *ru
 	return s, r, customer, second, mended
 }
 
+// moneyOf is money for each customer that paid for organization n.
+func (s *shop) moneyOf(n int) string {
+	s.t.Helper()
+	all, _ := s.stripe.Does("GET", "subscriptions", "status", "all", "limit", "100")["data"].([]any)
+	var customers, out []string
+	for _, one := range slices.Backward(all) {
+		o := one.(map[string]any)
+		if id := fmt.Sprint(o["customer"]); o["metadata"].(map[string]any)["organization"] == s.ids[n] && !slices.Contains(customers, id) {
+			customers, out = append(customers, id), append(out, s.money(id))
+		}
+	}
+	return strings.Join(out, "; ")
+}
+
+// goesOnAtStripe is a deleted organization whose plan was to end, and which somebody lets go on at
+// Stripe before the deletion could end it: Stripe is away from the button on. Then a moment comes.
+func goesOnAtStripe(t *testing.T, until time.Time) (s *shop, r *running, subscription string, mended func()) {
+	t.Helper()
+	s = cancelled(t, 2)
+	subscription = s.standing(0).Subscription
+	mended = s.stripe.Breaks("* *", stripetest.Away)
+	r = s.opens()
+	s.at(s.now().Add(time.Hour))
+	s.must(r.deletes(0))
+	r.settled()
+	s.stripe.Does("POST", "subscriptions/"+subscription, "cancel_at_period_end", "false")
+	s.at(until)
+	s.unheard()
+	return s, r, subscription, mended
+}
+
+// TestWhatStripeTakesAfterADeletionGoesBack: each month that was taken before the subscription could
+// be ended, once. What was paid before the deletion stays paid. Whoever runs the service is told once.
+func TestWhatStripeTakesAfterADeletionGoesBack(t *testing.T) { // PAY-AC37, PAY-R21, design E18, E23
+	t.Parallel()
+	inApril, inMay := time.Date(2027, time.April, 1, 12, 0, 0, 0, time.UTC), time.Date(2027, time.May, 1, 12, 0, 0, 0, time.UTC)
+	for what, one := range map[string]struct {
+		until time.Time
+		meets string // what fails once when Stripe is back
+		money string
+	}{
+		"a month":                              {inApril, "", "2 taken, 1 back"},
+		"two months":                           {inMay, "", "3 taken, 2 back"},
+		"a month, and to give it back fails":   {inApril, "POST /v1/refunds", "2 taken, 1 back"},
+		"two months, and to end it fails once": {inMay, "DELETE /v1/subscriptions/*", "3 taken, 2 back"},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			s, r, subscription, mended := goesOnAtStripe(t, one.until)
+			s.is("PAY-AC37 before Stripe is back it has", s.moneyOf(0), strings.Split(one.money, " ")[0]+" taken, 0 back")
+			mended()
+			if one.meets != "" {
+				s.stripe.Meets(one.meets, stripetest.Away)
+			}
+			for range 3 {
+				s.sleeps(r)
+			}
+			s.is("PAY-AC37 its subscription is", s.ofThem(0), "canceled")
+			s.is("PAY-AC37 there are", s.moneyOf(0), one.money)
+			said := s.hasWritten("of what was taken after the deletion", 1)
+			s.names("of what was taken after the deletion", said, subscription)
+			if strings.Contains(said, "Nothing was paid back") {
+				t.Errorf("PAY-AC37 it went back, and whoever runs the service reads:\n%s", said)
+			}
+			s.stripeTellsAll(r)
+			r.catchesUp()
+			r.stops()
+			r = s.opens()
+			s.sleeps(r)
+			s.is("PAY-AC37 nights later there are", s.moneyOf(0), one.money)
+			s.hasWritten("nights later", 1)
+			s.nothingButNews("nights later", 0)
+			s.is("PAY-AC37 the other one's is", s.ofThem(1), "active")
+			if is := s.moneyOf(1); !strings.HasSuffix(is, " 0 back") {
+				t.Errorf("PAY-AC37 of the other one there are %s", is)
+			}
+		})
+	}
+}
+
+// TestKilledAsWhatWasTakenAfterADeletionGoesBack: it goes back once, wherever the program stopped.
+func TestKilledAsWhatWasTakenAfterADeletionGoesBack(t *testing.T) { // PAY-AC37, PAY-AC32, design E18
+	t.Parallel()
+	killedAnywhere(t, func(t *testing.T) *shop {
+		s := cancelled(t, 2)
+		subscription := s.standing(0).Subscription
+		s.at(s.now().Add(time.Hour))
+		s.by(func(m *service.Main) error { return m.DeleteOrganization(s.ids[0], called(0), s.ada) })
+		s.stripe.Does("POST", "subscriptions/"+subscription, "cancel_at_period_end", "false")
+		s.at(time.Date(2027, time.April, 1, 12, 0, 0, 0, time.UTC))
+		s.unheard()
+		return s
+	}, func(r *running) {
+		r.Round(context.Background())
+		r.settled()
+	}, func(t *testing.T, s *shop, _ bool) {
+		s.t = t
+		want := s.toldAfterAKill()
+		r := s.opens()
+		for range 2 {
+			s.sleeps(r)
+		}
+		s.nothingOf("after the next night", 0)
+		s.is("PAY-AC37 its subscription is", s.ofThem(0), "canceled")
+		s.is("PAY-AC37 there are", s.moneyOf(0), "2 taken, 1 back")
+		s.hasWritten("after it was killed and started again", want)
+	})
+}
+
 // TestAPaymentThatTheDeletionFindsIsToldOf once, as one that comes when all is gone: it is ended,
-// and whoever runs the service sees whether to pay it back.
+// and goes back, for it was paid after the deletion.
 func TestAPaymentThatTheDeletionFindsIsToldOf(t *testing.T) { // PAY-AC37, PAY-R7, design E18, E23
 	t.Parallel()
 	for _, refuses := range []bool{false, true} {
@@ -160,7 +272,7 @@ func TestAPaymentThatTheDeletionFindsIsToldOf(t *testing.T) { // PAY-AC37, PAY-R
 				s.sleeps(r)
 			}
 			s.hasWritten("nights later", 1)
-			s.is("design E23 there are", s.money(customer), "2 taken, 0 back")
+			s.is("design E23 there are", s.money(customer), "2 taken, 1 back")
 			if n := s.asks("DELETE /v1/subscriptions/" + second); n != 1 {
 				t.Errorf("PAY-AC37 Stripe was asked %d times to end it, want once", n)
 			}
@@ -190,8 +302,8 @@ func TestWhatItsOwnerCancelledIsEndedInSilence(t *testing.T) { // PAY-AC37, PAY-
 	}
 }
 
-// TestKilledAtEachStepOfADeletionThatFindsAPayment: it is ended, and whoever runs the service is
-// told of it, whatever step was the last.
+// TestKilledAtEachStepOfADeletionThatFindsAPayment: it is ended and goes back, and whoever runs the
+// service is told of it, whatever step was the last.
 func TestKilledAtEachStepOfADeletionThatFindsAPayment(t *testing.T) { // PAY-AC37, PAY-R7, design E18, E23
 	t.Parallel()
 	killedAnywhere(t, func(t *testing.T) *shop {
@@ -214,6 +326,7 @@ func TestKilledAtEachStepOfADeletionThatFindsAPayment(t *testing.T) { // PAY-AC3
 		}
 		s.nothingOf("after the next night", 0)
 		s.is("PAY-AC37 what it paid is", s.ofThem(0), "canceled canceled")
+		s.is("PAY-AC37 there are", s.moneyOf(0), "2 taken, 1 back")
 		s.is("PAY-AC37 the other one's is", s.ofThem(1), "active")
 		s.hasWritten("after it was killed and started again", want)
 	})

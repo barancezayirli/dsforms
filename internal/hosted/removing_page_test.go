@@ -313,6 +313,7 @@ func TestAButtonThatFailedDeletesNothingOrAll(t *testing.T) { // PAY-AC36, PAY-A
 					s.cancelsIt(one)
 					s.hears(r)
 					r.catchesUp()
+					s.at(s.now().Add(time.Minute))
 				})
 			}
 			makes()

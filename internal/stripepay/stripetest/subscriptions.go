@@ -215,7 +215,7 @@ func (r request) changeItems(sub obj) *refusal {
 		s.t.Errorf("stripetest: something is noted for the end of the month: release it first, or it comes back on the 1st")
 	case sub["status"] != "active":
 		s.t.Errorf("stripetest: a change of a subscription that is %s was not tried", sub["status"])
-	case cost <= 0:
+	case cost < 0:
 		s.t.Errorf("stripetest: a change that costs %d today was not tried: less begins on the 1st, with a schedule", cost)
 	}
 	for _, one := range s.waiting(sub) {

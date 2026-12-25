@@ -338,7 +338,8 @@ type aWitness struct {
 	dearest map[string]int64 // the most that they had in a month, by its name
 	// cancelled is that the plan was cancelled for the organization to be deleted.
 	cancelled bool
-	// runner is how many emails whoever runs the service had before the choice.
+	// runner is how many emails whoever runs the service is to have after a deletion: as many as before,
+	// for its owner had cancelled, and one more where Stripe took something after it all the same.
 	runner int
 }
 
@@ -468,7 +469,7 @@ func (c *aWitness) isGoneAll(when string, told int) {
 		c.t.Errorf("PAY-AC37 %s who owned it has %d emails, and had %d as it was deleted", when, n, told)
 	}
 	if n := len(lettersTo(c.letters, contact)); n != c.runner {
-		c.t.Errorf("PAY-AC37 %s whoever runs the service has %d emails, and had %d: its owner had cancelled", when, n, c.runner)
+		c.t.Errorf("PAY-AC37 %s whoever runs the service has %d emails, want %d", when, n, c.runner)
 	}
 	c.toldOnce(when)
 }
@@ -786,6 +787,9 @@ func (w aWholeCell) overTheTurn(c *aWitness, customer string, paid int64, told i
 		} else {
 			c.holds("on " + day.Format("January 2"))
 		}
+	}
+	if deleted && w.away && c.net() > paid { // April, which goes back
+		c.runner++
 	}
 	step(theFirst(13, 0))
 	if w.stands.bank != "" {

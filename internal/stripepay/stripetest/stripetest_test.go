@@ -457,6 +457,56 @@ func TestAChangeThatWaitsIsGoneAtTheTurn(t *testing.T) { // PAY-AC13, design E33
 	}
 }
 
+// TestAPlanAddedInTheLastMinuteCostsNothing beside an extra: its invoice is paid with nothing, no card
+// is tried, and the new month has both prices whole. So the real Stripe did on 2026-12-25.
+func TestAPlanAddedInTheLastMinuteCostsNothing(t *testing.T) { // PAY-AC16, PAY-R9, design E27
+	t.Parallel()
+	s := New(t)
+	s.Advance(time.Date(2027, time.March, 20, 12, 0, 0, 0, time.UTC))
+	_, email := s.Sells("Email", 700, nil)
+	_, plan := s.Sells("Small", 1100, nil)
+	customer, sub := s.Bought("org-a", Good, email)
+	s.Advance(time.Date(2027, time.April, 1, 9, 59, 0, 0, time.UTC))
+	row := s.Does("GET", "subscriptions/"+sub)["items"].(map[string]any)["data"].([]any)[0].(map[string]any)["id"].(string)
+	asks := []string{"items[0][id]", row, "items[0][price]", email, "items[1][price]", plan, "proration_behavior", "always_invoice"}
+	preview := []string{"subscription", sub}
+	for n := 0; n < len(asks); n += 2 {
+		name, rest, _ := strings.Cut(asks[n], "[")
+		if name = "subscription_details[" + name + "]"; rest != "" {
+			name += "[" + rest
+		}
+		preview = append(preview, name, asks[n+1])
+	}
+	would := s.Does("POST", "invoices/create_preview", preview...)
+	lines, _ := would["lines"].(map[string]any)["data"].([]any)
+	if would["amount_due"] != 0.0 || would["total"] != 0.0 || len(lines) != 1 || lines[0].(map[string]any)["amount"] != 0.0 {
+		t.Errorf("the preview is due %v, with %d lines: %v, want 0 with one line of 0", would["amount_due"], len(lines), would["lines"])
+	}
+	tried := func() int { all, _ := s.Does("GET", "charges", "customer", customer)["data"].([]any); return len(all) }
+	before := tried()
+	is := s.Does("POST", "subscriptions/"+sub, append(asks, "payment_behavior", "error_if_incomplete")...)
+	if is["status"] != "active" || is["pending_update"] != nil || len(is["items"].(map[string]any)["data"].([]any)) != 2 {
+		t.Fatalf("the change is answered %v", is)
+	}
+	newest := func() map[string]any {
+		return s.Does("GET", "invoices", "subscription", sub)["data"].([]any)[0].(map[string]any)
+	}
+	if bill := newest(); bill["billing_reason"] != "subscription_update" || bill["status"] != "paid" || bill["total"] != 0.0 || bill["amount_paid"] != 0.0 || bill["attempt_count"] != 0.0 {
+		t.Errorf("its bill is a %v, %v, %v of %v, tried %v times", bill["billing_reason"], bill["status"], bill["amount_paid"], bill["total"], bill["attempt_count"])
+	}
+	if n := tried(); n != before {
+		t.Errorf("the card was tried %d times for nothing", n-before)
+	}
+	s.Advance(time.Date(2027, time.April, 1, 10, 0, 0, 0, time.UTC))
+	if bill := newest(); bill["billing_reason"] != "subscription_cycle" || bill["status"] != "draft" || bill["total"] != 1800.0 {
+		t.Errorf("at the turn there is a %v, %v, of %v, want the draft of both prices", bill["billing_reason"], bill["status"], bill["total"])
+	}
+	s.Advance(time.Date(2027, time.April, 1, 11, 1, 0, 0, time.UTC))
+	if bill := newest(); bill["status"] != "paid" || bill["amount_paid"] != 1800.0 {
+		t.Errorf("an hour later it is %v, with %v paid", bill["status"], bill["amount_paid"])
+	}
+}
+
 // TestTooLittleIsAskedOfNoBank: the change is there at once, its bill is paid with nothing, and the
 // sum waits on the balance. So the real Stripe did on 2026-12-25.
 func TestTooLittleIsAskedOfNoBank(t *testing.T) { // PAY-E27, design E33
