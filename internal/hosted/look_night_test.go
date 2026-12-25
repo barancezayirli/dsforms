@@ -11,6 +11,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/hosted"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/pay"
@@ -505,5 +506,24 @@ func TestSomeThatCanNotBeReadAreNoStripeThatIsAway(t *testing.T) { // PAY-AC30, 
 				r.stops()
 			})
 		})
+	}
+}
+
+// TestAQuietNightReadsItsNotesOnce: which troubles with Stripe were told of is read in one go, and
+// where there is no note none is taken away, however many pay.
+func TestAQuietNightReadsItsNotesOnce(t *testing.T) { // PAY-R16, ORG-AC30, design E24, third review M5
+	t.Parallel()
+	s, r, _ := manyPay(t, 14)
+	s.nightfall()
+	main := dbfail.Watch(t, r.base.DB())
+	asked := main.During(func(int) bool { return false }, r.round)
+	notes := 0
+	for _, who := range main.Who() {
+		if strings.Contains(who, "Warn") {
+			notes++
+		}
+	}
+	if asked == 0 || notes > 1 {
+		t.Errorf("PAY-R16 in a quiet night with 14 who pay the notes of what was told are asked for %d times, among %d questions, want once", notes, asked)
 	}
 }
