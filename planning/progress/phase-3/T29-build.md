@@ -52,3 +52,12 @@
 
 - Merge ba63c08c. The join: the only owner gets "Delete the organization" on the account question; the question of the organization is the part `question` with `Over`, over the Data tab; with the script its button waits for the name (`form[data-typed]`).
 - Open, all in test files: `ofNobody` (internal/service/deleting_test.go) lacks the columns of T20, T21 and T29; `notThere` (removing_test.go) lacks `OnlyOwnerOf`; e2e/support/service-pages.ts lacks the two T29 routes and the `unseen` words of accounts.spec.ts lack 27 sentences.
+
+## The mend after the strict review (phase-3/T29-build)
+
+- Findings 1 to 9 and 11 are built; 10 needed none for the wait itself (the write limit ends a reader who stands still), and each deletion now goes by itself, so that a slow one holds up no other (internal/hosted/removing_held_test.go).
+- Without Stripe: one whose subscription has ended, or that never had one, is gone at once; one that was cancelled and is not over waits for Stripe; one that pays is refused with a sentence.
+- A second press is told "is deleted" only where it is the question form's own (hidden field `from`) and by somebody who was an owner; kept in memory for 5 minutes (pressed.go).
+- `.btn-block` wraps a long name. The done page is the one page that needed it.
+- After the whole runs: the copy of the service leaves out what its own main database no longer has (`leaveOutGone`); deletions start with `Work.Go`.
+- Red, and only a test can mend it: `TestNothingOpensTheDataFileBesideSQLite` needs `"internal/orgs/cut.go removeCut": "the note of a restore, which is no database"` (own_file_test.go); `TestTwoOwnersDeleteTheirAccountsAtOnce` races with itself (hosted_deleting_test.go:303-305); `e2e/support/read.ts:87` takes a tall primary button for a sheet; the list of every-service-page.spec.ts lacks the three sentences said without Stripe.

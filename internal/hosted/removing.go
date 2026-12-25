@@ -11,7 +11,6 @@ import (
 
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/roles"
-	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
 )
@@ -85,19 +84,17 @@ func (b *Background) finishDeletions(ctx context.Context) {
 			continue
 		}
 		each.Add(1)
-		go func() {
+		b.o.Work.Go("", func() {
 			defer each.Done()
 			defer func() {
 				b.mu.Lock()
 				delete(b.deleting, one.ID)
 				b.mu.Unlock()
 			}()
-			safe.Do("deleting an organization", func() {
-				if err := b.finishDeletion(ctx, places, one); err != nil && ctx.Err() == nil {
-					log.Printf("deleting organization %s: %s; the next start or night goes on with it", one.ID, withoutPaths(err))
-				}
-			}, b.o.Work.Hides())
-		}()
+			if err := b.finishDeletion(ctx, places, one); err != nil && ctx.Err() == nil {
+				log.Printf("deleting organization %s: %s; the next start or night goes on with it", one.ID, withoutPaths(err))
+			}
+		})
 	}
 }
 
@@ -113,9 +110,11 @@ func (b *Background) claimDeletion(organization string) bool {
 
 // finishDeletion does the steps after the first one. Each can be done twice.
 func (b *Background) finishDeletion(ctx context.Context, atStripe chan struct{}, one service.Deleted) error {
-	atStripe <- struct{}{}
-	others, err := b.endAtStripe(ctx, one)
-	<-atStripe
+	others, err := func() ([]pay.Subscription, error) {
+		atStripe <- struct{}{}
+		defer func() { <-atStripe }() // also where it breaks
+		return b.endAtStripe(ctx, one)
+	}()
 	if err != nil {
 		return err
 	}
