@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"reflect"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -428,10 +430,52 @@ func TestItAsksOnlyTheAddressItIsGiven(t *testing.T) { // PAY-R15, design §5
 	}
 }
 
+// TestTheGuardStandsBeforeTheNetworkToo: the program gives no way out of its own, as the tests
+// above do, and its answers are judged all the same. Nobody is followed to another address.
+func TestTheGuardStandsBeforeTheNetworkToo(t *testing.T) { // PAY-AC10, PAY-R15, ORG-AC28
+	t.Parallel()
+	for _, one := range []struct {
+		name    string
+		answers func(w http.ResponseWriter, elsewhere string)
+	}{
+		{"sent on to another address", func(w http.ResponseWriter, elsewhere string) {
+			w.Header().Set("Location", elsewhere)
+			w.WriteHeader(http.StatusTemporaryRedirect)
+		}},
+		{"an empty object", func(w http.ResponseWriter, _ string) { fmt.Fprint(w, "{}") }},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			t.Parallel()
+			var asked, followed atomic.Int32
+			elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				followed.Add(1)
+				fmt.Fprint(w, `{"id":"cus_1","object":"customer"}`)
+			}))
+			t.Cleanup(elsewhere.Close)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				asked.Add(1)
+				one.answers(w, elsewhere.URL)
+			}))
+			t.Cleanup(srv.Close)
+			c := asking(t, stripepay.Options{Key: stripetest.Key, Secret: stripetest.Secret, URL: srv.URL})
+			if got, err := c.Subscription(t.Context(), "sub_1"); !errors.Is(err, pay.ErrAway) || got.ID != "" {
+				t.Errorf("a question ends with %+v, %v, want that Stripe is away", got, err)
+			}
+			if got, err := c.Customer(t.Context(), aKey, "org-1", "ada@example.com"); !errors.Is(err, pay.ErrAway) || got != "" {
+				t.Errorf("a change ends with %q, %v, want that Stripe is away", got, err)
+			}
+			if asked.Load() < 2 || followed.Load() != 0 {
+				t.Errorf("it was asked %d times, and somebody else %d times", asked.Load(), followed.Load())
+			}
+		})
+	}
+}
+
 // TestTheRealAddressIsStripes: what the program gives the client.
 func TestTheRealAddressIsStripes(t *testing.T) { // PAY-R15
 	t.Parallel()
-	at, err := url.Parse(stripepay.Address)
+	const address = stripepay.Address // a constant, so that nothing can change it
+	at, err := url.Parse(address)
 	if err != nil || at.Scheme != "https" || at.Host != "api."+"stripe.com" || at.Path != "" {
 		t.Errorf("it is %q, %v", stripepay.Address, err)
 	}
