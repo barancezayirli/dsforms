@@ -290,6 +290,8 @@ func (o *Organization) Pay(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 		http.Redirect(w, r, url, http.StatusSeeOther)
+	case errors.Is(err, service.ErrNotFound): // being deleted, as any later press finds it
+		o.NotFound(w, r)
 	case errors.Is(err, errPaid):
 		http.Redirect(w, r, o.Root+"/admin/plan?"+paidMark+"=1", http.StatusSeeOther)
 	case errors.Is(err, errChanged):
@@ -342,6 +344,10 @@ func (o *Organization) spent(ctx context.Context, err error) bool {
 
 // wayTo is openPage in the organization's turn. key is that of the way it went by.
 func (o *Organization) wayTo(ctx context.Context, r *http.Request, c choice) (url, key string, wasOpen bool, err error) {
+	// Asked in the turn: a deletion that began meanwhile has closed what was open, or is about to.
+	if _, err := o.Main.Organization(o.ID); err != nil {
+		return "", "", false, err
+	}
 	kept, err := o.Main.Checkout(o.ID)
 	if err != nil {
 		return "", "", true, err
@@ -431,7 +437,7 @@ func (b *Background) endPage(ctx context.Context, kept service.Checkout, order p
 	if page == "" && kept.Key != "" && order.Customer != "" {
 		found, err := b.o.Till.Checkout(ctx, kept.Key, order)
 		switch {
-		case errors.Is(err, pay.ErrRequest): // Stripe would make none, so none was there
+		case errors.Is(err, pay.ErrRequest), errors.Is(err, pay.ErrBeside): // Stripe would make none, so none was there
 		case err != nil:
 			return err
 		default:

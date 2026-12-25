@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"html"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -102,13 +103,19 @@ type got struct {
 func (g got) says(words string) bool { return strings.Contains(g.words, words) }
 
 // asksAt is a request to a page of organization n, by somebody who is signed in there.
-func (b *buyer) asksAt(n int, who, method, path string, form url.Values) (g got) {
+func (b *buyer) asksAt(n int, who, method, path string, form url.Values) got {
+	b.t.Helper()
+	return b.sendsAt(n, who, method, path, strings.NewReader(form.Encode()))
+}
+
+// sendsAt is asksAt with a form that comes as slowly as body gives it.
+func (b *buyer) sendsAt(n int, who, method, path string, body io.Reader) (g got) {
 	b.t.Helper()
 	id, role := b.ids[n], roles.Owner
 	if who == omar {
 		role = roles.Admin
 	}
-	req := httptest.NewRequest(method, "/o/"+id+"/admin"+path, strings.NewReader(form.Encode()))
+	req := httptest.NewRequest(method, "/o/"+id+"/admin"+path, body)
 	req.Host = "another.example" // which says nothing about where the service is
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	for name, value := range b.jars[who] {
@@ -120,7 +127,7 @@ func (b *buyer) asksAt(n int, who, method, path string, form url.Values) (g got)
 		base := b.frames
 		base.Root, base.Nav = "/o/"+id, o.Store
 		base.Plan = hosted.AgentPages{Main: b.r.base, ID: id, Contact: runner, Clock: time.Now, Sells: true}
-		page := &hosted.Organization{Base: base, ID: id, Main: b.r.base, Store: o.Store, Behind: b.r.Background}
+		page := &hosted.Organization{Base: base, ID: id, Accounts: b.accountsOf(b.r), Main: b.r.base, Store: o.Store, Behind: b.r.Background}
 		r := chi.NewRouter()
 		r.Route("/o/{org}/admin/plan", func(r chi.Router) {
 			r.Get("/", page.Plan)
