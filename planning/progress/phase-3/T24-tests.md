@@ -1,6 +1,6 @@
 # T24 · tests stage
 
-The commit with `Tests: T24`. Red: `tdd.sh red -- go test . -run '^Name$'`, one test at a time (a stub ends the whole run). Gone over against a rough build of T21, T22 and T24 that makes them green, in a browser and with -race too, and against 42 wrong ones: 37 are caught, and five make no difference, since another check does the same.
+The commit with `Tests: T24`. Red: `tdd.sh red -- go test . -run '^Name$'`, one test at a time (a stub ends the whole run). Gone over against a rough build of T21, T22 and T24 that makes them green, in a browser and with -race too, and against 42 wrong ones: 35 are caught, and seven make no difference there, since another check does the same.
 
 | Item | Tests |
 |---|---|
