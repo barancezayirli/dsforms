@@ -26,12 +26,6 @@
      what is not in a plan has a Title over its Text, Words after it (names
      Strong), and its link is a Button. Open, for a box that the page closes itself, after a button of one of its own
      forms (class notice-link, naming the form) */}}
-{{define "bank-waits"}}
-{{/* it looks again: whoever confirms may do it in another tab */}}
-<div data-again="5">{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" (print "Your bank wants you to confirm the payment. " .ConfirmBy))}}</div>
-<form method="post" action="{{.Confirm}}"><button class="btn btn-primary" type="submit">Confirm the payment</button></form>
-{{end}}
-
 {{define "notice"}}
 <div class="notice notice-{{.Kind}}" {{with .ID}}id="{{.}}"{{end}} {{if .Once}}data-once="yes"{{end}} {{if eq .Kind "error"}}role="alert"{{else}}role="status"{{end}} {{if .Focus}}tabindex="-1" autofocus{{end}}>
   <svg class="i" aria-hidden="true"><use href="#ph-{{if .Icon}}{{.Icon}}{{else if eq .Kind "info"}}check-circle{{else if eq .Kind "warning"}}shield-warning{{else}}warning{{end}}"/></svg>
@@ -301,6 +295,26 @@
     <button class="btn btn-secondary" value="cancel">Cancel</button>
   </form>
 </dialog>{{end}}
+{{end}}
+
+{{/* extra-rows: the extras of an organization, each with what can be done with it. */}}
+{{define "extra-rows"}}
+<ul class="has extra-rows">
+  {{range .}}
+  <li data-extra="{{.ID}}">
+    <svg class="i i-accent" aria-hidden="true"><use href="#ph-{{.Icon}}"/></svg>
+    <span><strong dir="auto">{{.Name}}</strong> {{if .On}}<span class="tag tag-blue">on</span>{{else if .Until}}<span class="tag">until {{.Until}}</span>{{end}}<br>{{if and .Emails (not .Theirs)}}Emails about new messages, and emails to your waitlists. {{end}}{{.Gives}} for {{.Price}} a month.</span>
+    {{if .Add}}<a class="btn btn-secondary" href="{{.Add}}">Add</a>{{end}}
+    {{with .Stop}}
+    <form method="post" action="{{.Action}}" data-confirm="{{.Ask.Text}}" data-confirm-title="{{.Ask.Title}}" data-confirm-yes="{{.Ask.Yes}}" data-confirm-no="{{.Ask.No}}">
+      <input type="hidden" name="ask" value="first" data-ask>
+      <button class="btn btn-secondary" type="submit">Stop</button>
+    </form>
+    {{end}}
+    {{if .Keep}}<form method="post" action="{{.Keep}}"><button class="btn btn-secondary" type="submit">Keep it</button></form>{{end}}
+  </li>
+  {{end}}
+</ul>
 {{end}}
 
 {{/* styles: the stylesheet, its files in their order. It is given the version

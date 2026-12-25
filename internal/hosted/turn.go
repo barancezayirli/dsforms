@@ -4,7 +4,6 @@ import (
 	"context"
 	"log"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/handler"
@@ -12,8 +11,6 @@ import (
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
-	"github.com/barancezayirli/formward/internal/sqlfile"
-	"github.com/barancezayirli/formward/internal/urlsafe"
 )
 
 // The turn of a month, which is here at 00:00 UTC of the 1st and at Stripe ten hours later. A
@@ -45,7 +42,7 @@ func confirmableUntil(now, turn time.Time) time.Time {
 // isn't there any more.
 func (o *Organization) justBeginning(ctx context.Context, standing pay.Standing) bool {
 	now := o.Behind.now()
-	if standing.Subscription == "" || !pay.Turning(standing.PaidUntil, now) {
+	if standing.Subscription == "" || !pay.Turning(standing.Turn(now), now) {
 		return false
 	}
 	sub, err := o.till().Subscription(ctx, standing.Subscription)
@@ -71,61 +68,10 @@ func dearer(these, those []pay.Price) bool {
 // pending says that something that was chosen is still to be asked of Stripe.
 func pending(c service.PaidChange) bool {
 	switch c.Kind {
-	case service.ChangeLate, service.ChangeOwed, service.ChangeRefused, service.ChangeLost, service.ChangeUnread, service.ChangeDenied, service.ChangeBack, service.ChangeHeld, service.ChangeCarry:
+	case service.ChangeLate, service.ChangeOwed, service.ChangeRefused, service.ChangeUnread, service.ChangeDenied, service.ChangeBack, service.ChangeHeld, service.ChangeCarry:
 		return false
 	}
 	return c.Key != ""
-}
-
-// tellLate tells of a change that was noted a month late: whoever runs the service, and each
-// owner, each once. change.Turn is the turn that was missed. done is false while an email is
-// still to go out.
-func (b *Background) tellLate(change service.PaidChange, organization string, sub pay.Subscription) (done bool, err error) {
-	if b.o.Accounts == nil {
-		return true, nil
-	}
-	of, err := b.o.Main.Organization(organization)
-	if err != nil {
-		return false, err
-	}
-	plans, err := b.o.Main.Plans()
-	if err != nil {
-		return false, err
-	}
-	extras, err := b.o.Main.Extras()
-	if err != nil {
-		return false, err
-	}
-	members, err := b.o.Main.Members(organization)
-	if err != nil {
-		return false, err
-	}
-	t := terms{plans: plans}
-	then := t.planOf(change.After)
-	var stopping []string
-	for _, one := range extras {
-		has := func(all []pay.Price) bool {
-			return slices.ContainsFunc(all, func(p pay.Price) bool { return p.Product == one.Product })
-		}
-		if has(sub.Prices) && !has(change.After) {
-			stopping = append(stopping, handler.Unmarked(one.Name))
-		}
-	}
-	name := handler.Isolate(letter.NameInASentence(of.Name))
-	missed, next := change.Turn.UTC(), sub.PaidUntil.UTC()
-	wanted, was, now := handler.Unmarked(then.Name), name+" was to go down to "+handler.Unmarked(then.Name), "It goes down on "
-	if then.ID == t.planOf(sub.Prices).ID {
-		wanted = sqlfile.List(stopping)
-		was, now = wanted+" was to stop for "+name, "It stops on "
-	}
-	var charged pay.Money
-	for _, one := range sub.Prices {
-		charged.Amount, charged.Currency = charged.Amount+one.Sum.Amount, one.Sum.Currency
-	}
-	says := was + " on " + handler.Day(missed) + ". We could not reach our payment provider in time, so " + missed.Format("January") +
-		" was charged as before. " + now + handler.Day(next) + " now. Write to " + b.o.Accounts.Contact + " and we will put this right."
-	return b.tellOfATurn("formward.late/"+organization+"/"+strconv.FormatInt(change.Turn.Unix(), 10), "a change that came too late",
-		lateRunnerEmail(organization, of.Name, wanted, missed, charged), lateOwnerEmail(says), members), nil
 }
 
 // tellOfATurn sends what there is to know of a turn that was missed: to whoever runs the service
@@ -138,11 +84,6 @@ func (b *Background) tellOfATurn(key, about string, runner, owner email, members
 		}) && done
 	}
 	return done
-}
-
-func lateOwnerEmail(says string) email {
-	const title = "Your plan changes a month later"
-	return written(title, title, says, "", "", "")
 }
 
 func lateRunnerEmail(organization, name, wanted string, missed time.Time, charged pay.Money) email {
@@ -199,7 +140,7 @@ func deniedEmail(organization string) email {
 func keeping(t terms, has, before []pay.Price) []pay.Price {
 	want := []pay.Price{}
 	for _, one := range has {
-		if _, is := t.planFor(one); is || len(before) == 0 || slices.ContainsFunc(before, func(p pay.Price) bool { return p.Product == one.Product }) {
+		if _, is := t.planFor(one); is || len(before) == 0 && !slices.Contains(t.stopped, one.Product) || hasProduct(before, one.Product) {
 			want = append(want, one)
 		}
 	}
@@ -220,55 +161,6 @@ const copyCounts = 24 * time.Hour
 func (b *Background) outdated(change service.PaidChange, sub pay.Subscription) bool {
 	return !change.CopiedAt.IsZero() &&
 		(b.now().Sub(change.CopiedAt) > copyCounts || !samePrices(sub.Prices, change.Held) || notedAt(sub) != nil)
-}
-
-// lost says that a plan was kept, or chosen in the place of what was noted, too late: what was
-// noted before has begun at Stripe, and what was wanted can not be noted any more. kept is how the organization stands.
-func (b *Background) lost(change service.PaidChange, kept pay.Standing, sub pay.Subscription) bool {
-	// A smaller plan that is cheaper still than what has begun is noted late, for the next 1st.
-	undoes := change.Kind == service.ChangeKeep || change.Kind == service.ChangeLess && (len(change.Before) == 0 || dearer(change.After, sub.Prices))
-	if !undoes || change.Before == nil || b.now().Before(change.Turn) {
-		return false
-	}
-	if len(change.Before) == 0 {
-		return kept.State == pay.Ended
-	}
-	return samePrices(sub.Prices, change.Before)
-}
-
-// tellLost tells each owner once which plan holds now, why, and where to choose again. done is
-// false while an email is still to go out.
-func (b *Background) tellLost(change service.PaidChange, organization string, kept pay.Standing) (done bool, err error) {
-	if b.o.Accounts == nil {
-		return true, nil
-	}
-	of, err := b.o.Main.Organization(organization)
-	if err != nil {
-		return false, err
-	}
-	plans, err := b.o.Main.Plans()
-	if err != nil {
-		return false, err
-	}
-	members, err := b.o.Main.Members(organization)
-	if err != nil {
-		return false, err
-	}
-	root, ok := urlsafe.Root(organization)
-	if !ok {
-		return false, service.ErrNotFound
-	}
-	const title = "Your plan could not be kept"
-	name := handler.Isolate(letter.NameInASentence(of.Name))
-	ended, gone := "", ""
-	if kept.State == pay.Ended {
-		ended, gone = "your plan has ended and ", " The plan has ended."
-	}
-	says := name + " chose before " + handler.Day(change.Turn) + " to go on with a plan. We could not reach our payment provider in time, so " + ended + "it is on the " +
-		handler.Unmarked(terms{plans: plans}.planOf(kept.At(b.now()).Prices).Name) + " plan now. You can choose a plan again on the page of your plan."
-	e := written(title, title, says, "See your plan", b.o.Accounts.at(root+"/admin/plan"), "")
-	return b.tellOfATurn("formward.lost/"+organization+"/"+strconv.FormatInt(change.Turn.Unix(), 10), "a plan that was not kept",
-		lostRunnerEmail(organization, of.Name, change.Turn, gone), e, members), nil
 }
 
 func lostRunnerEmail(organization, name string, missed time.Time, gone string) email {

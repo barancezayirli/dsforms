@@ -17,6 +17,7 @@ import (
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // The first payment, from the page of the plans to the inbox (T22 of phase 3). The driver is in
@@ -108,6 +109,9 @@ func (c *counter) invoices() (all []int64) {
 
 func centsIn(t *testing.T, dollars string) int64 {
 	t.Helper()
+	if dollars == "0" {
+		return 0
+	}
 	var whole, cents int64
 	if _, err := fmt.Sscanf(dollars, "%d.%02d", &whole, &cents); err != nil {
 		t.Fatalf("%q is no sum: %v", dollars, err)
@@ -340,16 +344,17 @@ func TestBackBeforeStripesWord(t *testing.T) { // PAY-AC8, design E2, plan.pay.w
 // again, or whose page does: who asks Stripe then may be the page or the service itself.
 func (c *counter) untilItHas(v *visitor, want string) (a answer) {
 	c.t.Helper()
-	for range 20 {
-		a = plainly(v.at("/plan"))
-		if c.has(c.acme) == want {
-			return plainly(v.at("/plan"))
+	tries := 0
+	// The service looks beside the page, by the clock of this computer: every four seconds.
+	support.Comes(c.t, "PAY-AC8 the page of the plan to have "+want, func() (any, bool) {
+		if tries++; tries > 1 && tries <= 20 {
+			c.passes(5 * time.Second)
 		}
-		c.passes(5 * time.Second)
-		time.Sleep(100 * time.Millisecond) // the service may be looking beside the page
-	}
-	c.t.Fatalf("PAY-AC8 looked at again and again it has %s, want %s: %.400s", c.has(c.acme), want, mainOf(a).words)
-	return a
+		a = plainly(v.at("/plan"))
+		has := c.has(c.acme)
+		return fmt.Sprintf("%s: %.400s", has, mainOf(a).words), has == want
+	})
+	return plainly(v.at("/plan"))
 }
 
 // TestTheWordComesByNewsWhileNobodyLooks, and the page is right at the next look.

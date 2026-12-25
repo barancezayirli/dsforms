@@ -78,6 +78,28 @@ var latePresses = map[string]map[string]latePress{
 	"POST /admin/plan/fix/card": {
 		"another card for the month that is unpaid": {paid: []string{"small"}, unpaid: true, presses: byItself("/plan/fix/card")},
 	},
+	"POST /admin/plan/extras/{extra}": {
+		"the first payment of an extra": {paid: nil, presses: func(c *counter, v *visitor) (string, url.Values) { return v.fills(c.opensExtra(v, "mail"), goOn, nil) }},
+		"one more extra": {paid: []string{"small"}, goesOn: true, presses: func(c *counter, v *visitor) (string, url.Values) {
+			o := c.offersExtra(v, "mail")
+			return o.path, o.form
+		}},
+	},
+	"POST /admin/plan/extras/{extra}/card": {
+		"another card": {paid: []string{"small"}, presses: func(c *counter, v *visitor) (string, url.Values) {
+			return v.root + "/admin" + c.extraAt("mail") + "/card", nil
+		}},
+	},
+	"POST /admin/plan/extras/{extra}/stop": {
+		"to stop an extra": {paid: []string{"small", "mail"}, goesOn: true, presses: func(c *counter, v *visitor) (string, url.Values) {
+			return c.saysYes(v, c.asksToStop(v, "Email"))
+		}},
+	},
+	"POST /admin/plan/extras/{extra}/keep": {
+		"to keep an extra": {paid: []string{"small", "mail"}, presses: func(c *counter, v *visitor) (string, url.Values) {
+			return v.root + "/admin" + c.extraAt("mail") + "/keep", nil
+		}},
+	},
 }
 
 // byItself is a button that sends nothing beside its address.

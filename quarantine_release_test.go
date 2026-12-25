@@ -13,6 +13,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/webhook"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // "Not spam" (T11): what is sent, and what is said of it.
@@ -35,13 +36,13 @@ func (m mailbox) Send(form store.Form, sub store.Submission) error {
 func (m mailbox) until(t *testing.T, id string) map[string]int {
 	t.Helper()
 	got := map[string]int{}
-	late := time.After(20 * time.Second)
+	late := time.After(support.Hangs)
 	for got[id] == 0 {
 		select {
 		case one := <-m:
 			got[one]++
 		case <-late:
-			t.Fatalf("no email of %q after 20 seconds, only of %v", id, got)
+			t.Fatalf("no email of %q after %v, only of %v", id, support.Hangs, got)
 		}
 	}
 	return got
@@ -209,12 +210,8 @@ func TestAReleasedMessageSaysWhenItWasSent(t *testing.T) { // GRD-AC23, fix-end 
 	}
 	v := admin(t, r)
 	must(t, said(t, v, press(t, v, must(t, v.get("/admin/quarantine?sel=waited"), 200), openedAt, "Not spam")), 200)
-	select {
-	case at := <-got:
-		if want := was.CreatedAt.UTC().Format(time.RFC3339); at != want {
-			t.Errorf("GRD-AC26 the webhook says that it was sent at %s, want %s", at, want)
-		}
-	case <-time.After(20 * time.Second):
-		t.Fatal("GRD-AC23 the webhook was told nothing in 20 seconds")
+	at := support.Within(t, support.Hangs, got, "GRD-AC23 the webhook to be told")
+	if want := was.CreatedAt.UTC().Format(time.RFC3339); at != want {
+		t.Errorf("GRD-AC26 the webhook says that it was sent at %s, want %s", at, want)
 	}
 }

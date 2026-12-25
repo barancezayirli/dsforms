@@ -68,6 +68,16 @@ var latePages = map[string]map[string]latePage{
 			return v.root + "/admin" + c.payFor("big")
 		}},
 	},
+	"GET /admin/plan/extras/{extra}": {
+		"an extra, and what it costs today": {paid: []string{"small"}, shows: addFor, opens: func(c *counter, v *visitor) string {
+			return v.root + "/admin" + c.extraAt("mail")
+		}},
+		"the new month is just beginning": {paid: []string{"small"}, shows: justBeginning, opens: func(c *counter, v *visitor) string {
+			c.notes("big")
+			c.itIs(theFirst(0, 10))
+			return v.root + "/admin" + c.extraAt("mail")
+		}},
+	},
 	"GET /admin/plan/payment": {
 		"payment and invoices":           {paid: []string{"small"}, shows: invoicesAt + "in_", opens: atItsAddress(billingAt)},
 		"back from the page of the card": {paid: []string{"small"}, shows: invoicesAt + "in_", opens: atItsAddress(billingAt + "?from=card")},

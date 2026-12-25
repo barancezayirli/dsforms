@@ -183,6 +183,7 @@ func (s *Stripe) Now() time.Time {
 // what was noted begins, pages run out.
 func (s *Stripe) Advance(to time.Time) {
 	s.t.Helper()
+	to = to.UTC() // Stripe counts its months there, wherever a test runs
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if to.Before(s.now) {

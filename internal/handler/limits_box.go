@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"cmp"
 	"log"
 	"maps"
 	"net/http"
@@ -38,6 +39,22 @@ type PlanAsked interface {
 type Asking struct {
 	More         // whom to ask, and for which organization
 	Changes bool // may change the plan: an owner, who has the button
+	// button is what the button to Plans.At says, "" for SeePlans.
+	button string
+}
+
+// AddEmail is the button that leads to where more emails are added.
+const AddEmail = "Add email"
+
+// ForEmail is who meets a limit of emails. Where emails can be added to the plan that they
+// have, the button leads there; but once those of a month are spent, or nearly, and a plan has
+// more of them, it leads to the plans.
+func (a Asking) ForEmail(spent bool) (of Asking, helps bool) {
+	if a.Plans.AddEmail == "" || spent && a.Plans.Emails {
+		return a, a.Plans.Emails
+	}
+	a.Plans.At, a.button = a.Plans.AddEmail, AddEmail
+	return a, true
 }
 
 // asking is whoever sent r, as somebody who meets a limit. Where whom to ask can't be read,
@@ -83,7 +100,7 @@ func (a Asking) Way(helps bool) (words, to string) {
 	switch {
 	case !a.Changes:
 	case helps && a.Plans.At != "":
-		return SeePlans, a.Plans.At
+		return cmp.Or(a.button, SeePlans), a.Plans.At
 	case a.Mail() != "":
 		return askUs, a.Mail()
 	}

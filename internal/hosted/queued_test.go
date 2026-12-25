@@ -181,17 +181,13 @@ func TestTheLookOfOneSenderWaitsForNoOther(t *testing.T) { // ORG-AC30, E12
 	whileNoted.Store(&slow)
 	one, other := make(chan error, 1), make(chan error, 1)
 	go looks(0, one)
-	select {
-	case <-reads:
-	case <-time.After(20 * time.Second):
-		t.Fatal("after 20 seconds nobody read the note, so this tests nothing")
-	}
+	support.Within(t, support.Hangs, reads, "the note to be read, or this tests nothing")
 	go looks(1, other)
 	select {
 	case err := <-other:
 		r.must(err)
-	case <-time.After(10 * time.Second):
-		t.Error("ORG-AC30 after 10 seconds the look of one organization still waits for that of another")
+	case <-time.After(support.Hangs):
+		t.Errorf("ORG-AC30 after %v the look of one organization still waits for that of another", support.Hangs)
 	}
 	close(goOn)
 	r.must(<-one)

@@ -198,7 +198,11 @@ func (t terms) named(prices []pay.Price) (what []string, sum pay.Money) {
 func (t terms) ending() bool {
 	// An end that was noted by hand for a later month isn't this one's.
 	later := len(t.standing.Next) == 0 && t.standing.NextAt.After(t.standing.PaidUntil)
-	return t.note != nil && len(t.note) == 0 && !t.begun && !later
+	// The stop of the last thing beside a plan that goes on is no cancelling of the plan, while it
+	// waits to be asked of Stripe.
+	stop := pending(t.change) && t.change.Kind == service.ChangeLess && t.price != nil &&
+		slices.ContainsFunc(t.extras, func(one bought) bool { return one.extra.ID == t.change.Plan })
+	return t.note != nil && len(t.note) == 0 && !t.begun && !later && !stop
 }
 
 // payment puts on the page how a plan is paid and the way out of it.
@@ -230,10 +234,20 @@ func (o *Organization) payment(ctx context.Context, r *http.Request, d *handler.
 	}
 	d.Says = sqlfile.List(what) + ", " + sum.Shown() + " every month."
 	d.Next = handler.FullDay(turn)
-	if t.note != nil && !t.begun && !samePrices(t.note, t.current()) {
+	if len(t.note) > 0 && !t.begun && !samePrices(t.note, t.current()) {
 		then, cost := t.named(t.note)
 		d.Then = sqlfile.List(then) + " from " + handler.Day(turn) + ", " + cost.Shown() + " every month."
 		d.Next += ", " + cost.Shown()
+	}
+	// What was stopped by itself says until when it works, on every page that shows what goes on.
+	var stopping []string
+	for _, one := range t.extras {
+		if t.ends(one) {
+			stopping = append(stopping, handler.Unmarked(one.extra.Name))
+		}
+	}
+	if len(stopping) > 0 {
+		d.Then = strings.TrimSpace(d.Then + " " + sqlfile.List(stopping) + " until " + handler.Day(last) + ".")
 	}
 	kept := "the plan"
 	if len(t.extras) > 0 && t.price != nil {
@@ -403,11 +417,11 @@ func (o *Organization) Cancel(w http.ResponseWriter, r *http.Request) {
 	// it.
 	release, _, err := o.looked(ctx, r)
 	defer release()
-	if errors.Is(err, errNoTurn) { // without the organization's turn nothing is written
+	switch {
+	case errors.Is(err, errNoTurn): // without the organization's turn nothing is written
 		o.back(w, r, o.billingPage(), "error", couldNotBe)
 		return
-	}
-	if err != nil {
+	case err != nil:
 		o.failed(w, r, err)
 		return
 	}
@@ -416,7 +430,7 @@ func (o *Organization) Cancel(w http.ResponseWriter, r *http.Request) {
 		o.Broke(w, err)
 		return
 	}
-	if !t.live(o.Behind.now()) || ends(t.standing) && !pending(t.change) {
+	if !t.live(o.Behind.now()) || t.ending() {
 		to()
 		return
 	}
@@ -424,23 +438,5 @@ func (o *Organization) Cancel(w http.ResponseWriter, r *http.Request) {
 	turn := t.standing.Turn(at)
 	change := service.PaidChange{Key: uuid.NewString(), Kind: service.ChangeLess, Plan: t.planOf(nil).ID,
 		Turn: turn, Until: confirmableUntil(at, turn), Before: t.note, After: []pay.Price{}, Held: t.current()}
-	if err := o.Main.KeepPaidChange(o.ID, change); err != nil {
-		o.failed(w, r, err)
-		return
-	}
-	if err := o.Behind.askAll(ctx, o.ID, why{}); err != nil {
-		log.Printf("organization %s: after the plan was cancelled: %v", o.ID, err)
-		o.Behind.AwaitPayment(o.ID)
-		to()
-		return
-	}
-	now, err := o.terms()
-	if err != nil {
-		o.Broke(w, err)
-		return
-	}
-	if !pending(now.change) && now.live(o.Behind.now()) && !ends(now.standing) {
-		flash.Set(w, o.SecretKey, o.Root, "error", couldNotBe)
-	}
-	to()
+	o.later(ctx, w, r, t, change, o.billingPage())
 }

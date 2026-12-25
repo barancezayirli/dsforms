@@ -38,6 +38,12 @@ func (c *counter) waysToPay() map[string]string {
 		"GET /admin/plan/fix":       "/admin" + fixAt,
 		"POST /admin/plan/fix":      "/admin" + fixAt,
 		"POST /admin/plan/fix/card": "/admin" + otherCardAt,
+		// An extra (T25): added, with another card, stopped, and kept after all.
+		"GET /admin/plan/extras/{extra}":       "/admin" + c.extraAt("mail"),
+		"POST /admin/plan/extras/{extra}":      "/admin" + c.extraAt("mail"),
+		"POST /admin/plan/extras/{extra}/card": "/admin" + c.extraAt("mail") + "/card",
+		"POST /admin/plan/extras/{extra}/stop": "/admin" + c.extraAt("mail") + "/stop",
+		"POST /admin/plan/extras/{extra}/keep": "/admin" + c.extraAt("mail") + "/keep",
 	}
 }
 
@@ -50,6 +56,11 @@ func (c *counter) addressesOfPaying() map[string]routeAsks {
 	maps.DeleteFunc(all, func(name string, _ routeAsks) bool { _, before := had[name]; return before })
 	return all
 }
+
+// onlyWithStripe says that an address below /admin is there where plans are sold alone. Who may
+// ask there is held by the tests in this file, so the walks of the organizations leave it out where
+// WITH_STRIPE gives each service a Stripe. That all of them are below it is held just below.
+func onlyWithStripe(path string) bool { return strings.HasPrefix(path, "/admin/plan/") }
 
 // TestEveryAddressOfPayingAsksForAnOwner: by its route, whatever its page does then.
 func TestEveryAddressOfPayingAsksForAnOwner(t *testing.T) { // PAY-AC11, PAY-R5, design §3
@@ -159,7 +170,7 @@ func TestAnAdminSeesThePlanAndWhoCanChangeIt(t *testing.T) { // PAY-AC11, PAY-R5
 	c.becomes(c.mia, c.acme, roles.Admin)
 	mia := c.as(c.mia, c.acme)
 	a := plainly(mainOf(mia.at("/plan")))
-	a.saysAll(t, "plan.usage.admin", "Acme zz-acme is on the Small plan.", "What you use", "of 1,700", "13 forms", "12 users", "470 emails a month", "ada@people.example, the owner, can change the plan.")
+	a.saysAll(t, "plan.usage.admin", "Acme zz-acme is on the Small plan.", "What you use", "of 1,700", "13 forms", "12 users", "of 470", "40 emails a month", "ada@people.example, the owner, can change the plan.")
 	a.saysNone(t, "plan.usage.admin", "Upgrade", "See plans", "Change plan", askUs, "$", "Payment and invoices", "Next payment", "4242")
 	for _, el := range a.elements {
 		if to := el.attr("href"); strings.Contains(to, "/admin/plan/") || strings.HasPrefix(to, "mailto:") {

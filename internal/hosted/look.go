@@ -157,9 +157,13 @@ func (b *Background) askAll(ctx context.Context, organization string, reason why
 		_, more, err := b.ask(ctx, organization, why{})
 		missing = errors.Join(missing, more, err)
 	}
-	wrote, finished := b.finish(ctx, organization)
+	var taken string
+	wrote, finished := b.finish(ctx, organization, &taken)
 	if wrote {
 		_, more, err := b.ask(ctx, organization, why{})
+		if err == nil && taken != "" {
+			err = b.o.Main.PaidChangeOver(organization, taken)
+		}
 		finished = errors.Join(finished, more, err)
 	}
 	return errors.Join(beside, owed, missing, finished)

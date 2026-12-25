@@ -23,11 +23,20 @@ const (
 	planNow = " LEFT JOIN subscriptions b ON b.organization_id = o.id AND b.next_at > 0 AND b.next_at <= ?" +
 		" JOIN plans p ON p.id = CASE WHEN b.next_plan IS NULL OR b.next_plan = '' THEN o.plan" +
 		" WHEN b.next_plan = '*' THEN COALESCE((SELECT id FROM plans WHERE first = 1), o.plan) ELSE b.next_plan END"
-	// extrasNow is every extra, each as its four numbers, in one list. It takes the moment,
-	// as a timestamp, and stands in a statement that has planNow.
-	extrasNow = "CASE WHEN b.organization_id IS NULL THEN " + hadExtras + " ELSE " +
-		"(SELECT json_group_array(json_array(x.forms, x.users, x.messages, x.emails))" +
-		" FROM json_each(b.next_extras) j JOIN extras x ON x.id = j.value) END"
+	// extrasNow is every extra, each as its four numbers, in one list: those of the subscription,
+	// or those noted for the 1st once that has come. It takes the moment, as a timestamp and then
+	// as inNanos, and stands in a statement that has planNow. One that an owner stopped is over
+	// from midnight of its last day, also while Stripe has yet to hear of the stop: the month of
+	// such a choice begins here ten hours before its turn.
+	extrasNow = "(SELECT json_group_array(json_array(x.forms, x.users, x.messages, x.emails)) FROM extras x WHERE x.id IN " +
+		"(SELECT s.extra FROM subscription_extras s WHERE b.organization_id IS NULL AND s.organization_id = o.id AND (s.until IS NULL OR s.until > ?) " +
+		"UNION ALL SELECT j.value FROM json_each(b.next_extras) j) AND NOT EXISTS (SELECT 1 FROM changes c WHERE c.organization_id = o.id " +
+		"AND c.kind IN ('" + ChangeMore + "', '" + ChangeLess + "', '" + ChangeKeep + "', '" + ChangeOwed + "', '" + ChangeRefused + "', '" + ChangeUnread + "') " +
+		"AND c.turn - 36000000000000 <= ? AND " + wishOf + " <> 'null' " +
+		"AND NOT EXISTS (SELECT 1 FROM json_each(" + wishOf + ") w WHERE json_extract(w.value, '$.Product') = x.product)))"
+	// wishOf is what a choice wants from the 1st on: what was noted before it, while the bank
+	// waits and after its no.
+	wishOf = "CASE WHEN c.page <> '' OR c.kind IN ('" + ChangeRefused + "', '" + ChangeUnread + "') THEN c.before ELSE c.after END"
 )
 
 // inNanos is a moment as the table of subscriptions keeps it, 0 for none.

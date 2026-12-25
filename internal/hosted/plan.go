@@ -31,7 +31,7 @@ func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 		o.Broke(w, err)
 		return
 	}
-	may, err := o.Main.InForce(o.ID)
+	may, with, usual, err := o.Main.PlanHas(o.ID)
 	if err != nil {
 		o.Broke(w, err)
 		return
@@ -90,6 +90,7 @@ func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	d.Rows = []handler.PlanRow{messages, forms, users}
+	o.usedEmails(&d, may, now)
 
 	days, err := o.Store.Waiting(access.AllForms())
 	missing("what waits", err)
@@ -111,7 +112,9 @@ func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 	if missing("what was agreed", err) {
 		agreed, last = may.Plan, time.Time{}
 	}
-	d.Lines = lines(may.Plan, agreed)
+	// The card with the plan's name lists what the plan has: what was added to it stands in the
+	// card of the extras, and all of it together in what is used.
+	d.Lines = lines(with, usual)
 	if changed := changes(may.Plan, agreed); len(changed) > 0 {
 		d.Agreed = "You have " + sqlfile.List(changed) + ", agreed with us until " + handler.DaySince(last, now) + "."
 	}

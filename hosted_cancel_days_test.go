@@ -54,7 +54,7 @@ func TestAPlanEndsOnItsDayWhateverComesBetween(t *testing.T) { // PAY-AC25, PAY-
 // page says that it is being confirmed, and not that it is done.
 func TestWhatIsPressedWhileStripeIsAwayIsDoneLater(t *testing.T) { // PAY-AC25, PAY-AC32, PAY-R16, design E2, E3, E7
 	t.Parallel()
-	for name, press := range map[string]func(*visitor) answer{"cancel": toCancel, "keep": toKeep} {
+	for name, press := range map[string]func(*visitor) answer{"cancel": toCancel, "keep": toStay} {
 		for _, stops := range []bool{false, true} {
 			for how, breaks := range map[string]func(c *counter) (mended func()){
 				"Stripe is away":     func(c *counter) func() { return c.stripe.Breaks("* *", stripetest.Away) },
@@ -104,8 +104,8 @@ func TestCancelledAndKeptWhileStripeIsAway(t *testing.T) { // PAY-AC25, PAY-AC32
 		first, then func(*visitor) answer
 		want        string
 	}{
-		"cancelled, then kept": {nil, toCancel, toKeep, "Email, Small"},
-		"kept, then cancelled": {[]string{}, toKeep, toCancel, "Email, Small; then nothing"},
+		"cancelled, then kept": {nil, toCancel, toStay, "Email, Small"},
+		"kept, then cancelled": {[]string{}, toStay, toCancel, "Email, Small; then nothing"},
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
@@ -192,7 +192,7 @@ func TestKeptBeforeMidnightAndStripeIsAwayOverIt(t *testing.T) { // PAY-AC25, PA
 	c.itIs(theLastEvening())
 	ada := c.owner()
 	mended := c.stripe.Breaks("* *", stripetest.Away)
-	c.lands(ada, toKeep(ada)).saysAll(t, "design E2 Stripe can't be asked", beingAsked)
+	c.lands(ada, toStay(ada)).saysAll(t, "design E2 Stripe can't be asked", beingAsked)
 	c.itIs(theFirst(0, 1))
 	c.behind.LookAtStripe(t.Context())
 	c.lands(ada, ada.get(ada.root+"/admin"+billingAt)).saysNone(t, "PAY-R16 just after midnight", "has ended")
@@ -224,7 +224,7 @@ func TestKeptInTimeAndStripeIsAwayUntilItIsOver(t *testing.T) { // PAY-AC25, PAY
 	c.itIs(theLastEvening())
 	ada := c.owner()
 	mended := c.stripe.Breaks("* *", stripetest.Away)
-	c.lands(ada, toKeep(ada)).saysAll(t, "design E2 Stripe can't be asked", beingAsked)
+	c.lands(ada, toStay(ada)).saysAll(t, "design E2 Stripe can't be asked", beingAsked)
 	paid := strings.TrimLeft(c.paidAll(), "0123456789 ")
 	for _, now := range []time.Time{theFirst(0, 1), theFirst(9, 0), theFirst(12, 0)} {
 		c.itIs(now)

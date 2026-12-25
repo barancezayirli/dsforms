@@ -17,13 +17,20 @@ import (
 // cardOf is the card of a plan on that page, by its name.
 func (a answer) cardOf(t *testing.T, name string) answer {
 	t.Helper()
-	for _, one := range strings.Split(a.body, `data-plan="`)[1:] {
-		card := plainly(piece(a, "the card of "+name, `<div data-plan="`+one))
-		if strings.HasPrefix(strings.TrimSpace(card.words), name) {
-			return card
+	return a.marked(t, "data-plan", name)
+}
+
+// marked is the piece of a page that has this mark and begins with a name, up to the next one.
+func (a answer) marked(t *testing.T, mark, name string) answer {
+	t.Helper()
+	for _, one := range strings.Split(a.body, mark+`="`)[1:] {
+		found := plainly(piece(a, "that of "+name, "<div "+mark+`="`+one))
+		if strings.HasPrefix(strings.TrimSpace(found.words), name) {
+			found.path = a.path // so that its forms and links lead where those of the page do
+			return found
 		}
 	}
-	t.Fatalf("plan.choose.three %s has no card of the plan %q: %.600s", a.path, name, mainOf(a).words)
+	t.Fatalf("%s has nothing with %s that begins with %q: %.600s", a.path, mark, name, mainOf(a).words)
 	return answer{}
 }
 
@@ -175,7 +182,7 @@ func TestWithoutStripeNobodyComesToThePlans(t *testing.T) { // PAY-AC5, PAY-R4
 				return v.get(v.root + "/admin/plan" + path)
 			}
 			never := ask("/never")
-			for _, path := range []string{"/choose", "/choose/prod_b", "/choose/prod_b/card", "/keep"} {
+			for _, path := range []string{"/choose", "/choose/prod_b", "/choose/prod_b/card", "/keep", "/extras", "/extras/prod_b", "/extras/prod_b/card", "/extras/prod_b/stop", "/extras/prod_b/keep"} {
 				if a := ask(path); a.status != never.status || a.to != never.to || strings.ReplaceAll(a.body, path, "/never") != never.body || a.status == http.StatusOK {
 					t.Errorf("PAY-AC5 without Stripe %s /admin/plan%s answers %d on %s, and one that never was %d", method, path, a.status, what, never.status)
 				}
