@@ -24,6 +24,18 @@ The other settings of an install hold too, but for `DIGEST_TO`, which is left ou
 would send what every organization holds to one address. Agents need `MCP_ENABLED=true`, and a
 `BASE_URL` with `https://`.
 
+Payments through Stripe take two more, both or neither. Without them the service runs
+as before, with plans set by command.
+
+| Setting | What it is |
+|---|---|
+| `STRIPE_KEY` | Stripe's secret or restricted key: it starts with `sk_` or `rk_`, then `test_` or `live_` |
+| `STRIPE_WEBHOOK_SECRET` | The secret Stripe signs its news with: it starts with `whsec_` |
+
+With only one of them, a value that isn't such a key or secret, or a blank anywhere in
+one, the service does not start. It names the setting and never the value. Nothing is
+sold yet: the pages for choosing and paying are still to come.
+
 ## The first start
 
 New organizations get the plan that is marked as the first one. Until there is one, the
@@ -82,6 +94,22 @@ address for its yes) are not counted.
 
 A database from before gets 1,000 for each plan that had either of the two kinds of
 email, and 0 for one that had neither. Set your own number with `plan set`.
+
+## Everything of an organization as one file
+
+An owner can prepare it under Organization, Data: a zip of files that a spreadsheet
+opens, with the forms, messages, held messages, waitlists, sign-ups, filter rules,
+members and what was sent to waitlists. Of what waits, and of held messages over the
+plan, it has the numbers alone. Webhook addresses, passwords, tokens and connected apps
+are not in it.
+
+- It is made behind the page, two at a time in the whole service. Whoever asked gets an
+  email, and only an owner can download it.
+- It is there for seven days after the day it was made, in UTC.
+- The files are in `HOSTED_DIR/exports/`, for the account that runs the service alone.
+  No copy of the service has them: after a restore an owner prepares a new one.
+- A file needs as much free room as the organization's database takes, and 100 MB
+  beside it. With less the page says that it stopped.
 
 ## Organizations: copying the service and putting one back
 

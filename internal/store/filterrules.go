@@ -73,7 +73,7 @@ func filterRules(q dbconn.Querier) ([]screen.Rule, error) {
 	return dbconn.All(q, func(row dbconn.RowScanner) (r screen.Rule, err error) {
 		return r, row.Scan(&r.ID, &r.Kind, &r.Type, &r.Value, &r.Note, &r.Hits, &r.CreatedAt)
 	},
-		"SELECT id, kind, type, value, note, hits, created_at FROM filter_rules ORDER BY kind, created_at DESC, id")
+		"SELECT id, kind, type, value, note, hits, created_at FROM filter_rules ORDER BY kind, created_at DESC")
 }
 
 // DeleteFilterRule removes one rule and reports whether a row actually went.

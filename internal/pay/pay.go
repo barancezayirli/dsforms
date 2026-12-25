@@ -1,0 +1,231 @@
+// Package pay has the words for paying: what is sold, what an organization has bought and how
+// it was paid. It asks nobody and keeps nothing. internal/stripepay fills them from Stripe.
+package pay
+
+import (
+	"errors"
+	"time"
+)
+
+// What a call to Stripe ends with when it doesn't end well.
+var (
+	// ErrAway is Stripe that can't be reached, takes too long, or answers what can't be read.
+	// It says nothing about what was asked: not that it is paid, nor that it isn't there.
+	ErrAway = errors.New("Stripe doesn't answer")
+	// ErrMissing is the thing a call is about, where Stripe says it doesn't have it. Something
+	// beside it that is missing, a price or an invoice, is ErrAway: nothing is known then.
+	ErrMissing = errors.New("Stripe has no such thing")
+	// ErrChanged is a wish that no longer fits what there is at Stripe, or that was counted for
+	// a month that is over: whoever asks looks again, and lets the customer choose anew.
+	ErrChanged = errors.New("things have changed at Stripe: look again")
+	// ErrNotActive is a change of a subscription that isn't paid, has ended or hasn't begun.
+	ErrNotActive = errors.New("the subscription isn't active")
+	// ErrNothingToPay is an invoice that is closed, so that nobody owes it.
+	ErrNothingToPay = errors.New("there is nothing to pay")
+	// ErrRequest is a request of our own that Stripe can't accept as it is written. It is a
+	// mistake of ours, and asking again doesn't help. The error names the field and Stripe's
+	// code for it, for the log.
+	ErrRequest = errors.New("Stripe refuses how we asked")
+	// ErrNotProven is news without a proof of ours, or with one that is too old.
+	ErrNotProven = errors.New("the news isn't proven to come from Stripe")
+	// ErrOtherMode is news of Stripe's test mode for a live key, or the other way round.
+	ErrOtherMode = errors.New("the news is from Stripe's other mode")
+	// ErrTooLong is news of more than 1 MB.
+	ErrTooLong = errors.New("the news is too long")
+)
+
+// PaidAlready is what opening a payment page ends with where the same wish was paid already.
+type PaidAlready struct {
+	Subscription string // the one that began with it
+}
+
+func (PaidAlready) Error() string { return "it is paid already" }
+
+// Money is a sum in the smallest part of its currency: 1250 and "usd" is $12.50.
+type Money struct {
+	Amount   int64
+	Currency string
+}
+
+// Product is one thing that is sold in Stripe, as somebody has set it up there.
+type Product struct {
+	ID, Name string
+	OnSale   bool
+	Settings map[string]string
+	Prices   []Price // those that are on sale
+}
+
+// Price is what a product costs for each Count of Every ("month").
+type Price struct {
+	ID          string
+	Product     string // its id
+	Sum         Money
+	Every       string
+	Count       int
+	TaxIncluded bool
+	// Monthly says that it is one whole sum each month for one piece: not in steps, not by
+	// use, not for several together, and without a part of a cent. Sum is nothing to rely on
+	// where it isn't.
+	Monthly bool
+}
+
+// Smallest is the smallest sum of a currency that Stripe takes, by its table
+// (https://docs.stripe.com/currencies). Where the limit really is depends on the bank account
+// that is paid out to. known is false for a currency that isn't in the table here.
+func Smallest(currency string) (cents int64, known bool) {
+	cents, known = smallest[currency]
+	return cents, known
+}
+
+var smallest = map[string]int64{
+	"usd": 50, "eur": 50, "cad": 50, "aud": 50, "chf": 50, "nzd": 50, "sgd": 50, "jpy": 50, "gbp": 30,
+	"sek": 300, "nok": 300, "dkk": 250, "pln": 200, "ron": 200, "aed": 200, "myr": 200, "hkd": 400,
+	"czk": 1500, "huf": 17500,
+}
+
+// State is how a subscription stands.
+type State int
+
+const (
+	Unsure   State = iota // Stripe says it with a word that we don't know: neither paid nor ended
+	Active                // it is paid
+	Late                  // a month isn't paid
+	NotBegun              // the first payment is still to come
+	Ended
+)
+
+// Subscription is what an organization has bought, as Stripe has it.
+type Subscription struct {
+	ID, Customer string
+	Organization string // the id we gave it, "" where it isn't ours
+	State        State
+	Word         string  // Stripe's own for State
+	Prices       []Price // the plan and the extras that count now
+	PaidUntil    time.Time
+	EndsAt       time.Time // when it ends, zero where it goes on
+	EndedAt      time.Time // zero while it is there
+	Next         []Price   // what counts from NextAt on, nil where nothing else is noted
+	NextAt       time.Time
+	Waiting      *Waiting // a change that the bank wants confirmed
+	Open         *Invoice // one that is to be paid, and is none of Waiting
+	Card         Card
+	// Payments are the last ones, the newest first, and behind them each earlier one that was
+	// paid back or disputed, however long ago.
+	Payments []Payment
+}
+
+// Waiting is a change that begins once the customer has confirmed it.
+type Waiting struct {
+	Prices []Price // the plan and the extras that count then
+	Page   string  // Stripe's, where it is confirmed
+	Until  time.Time
+}
+
+// Card is how it is paid: "card" with its brand and last four digits, or another word such as
+// "link", which has neither.
+type Card struct{ Kind, Brand, Last4 string }
+
+// Payment is one invoice that was paid, with what became of its money.
+type Payment struct {
+	Invoice  string
+	At       time.Time
+	Prices   []Price // what it was for
+	Change   bool    // a change in the middle of the month, and not the month itself
+	Sum      Money
+	PaidBack Money
+	Disputed bool
+}
+
+// Invoice is one sum that Stripe has asked for.
+type Invoice struct {
+	ID, Number string
+	At         time.Time
+	Sum        Money
+	State      InvoiceState
+	Page, PDF  string // Stripe's
+	Tries      int
+	NextTry    time.Time // Stripe's own next one, zero where it has none
+}
+
+// InvoiceState is how an invoice stands.
+type InvoiceState int
+
+const (
+	InvoiceUnsure InvoiceState = iota // with a word that we don't know
+	InvoiceOpen
+	InvoicePaid
+	InvoiceClosed
+)
+
+// Order is what somebody wants to pay for on Stripe's page.
+type Order struct {
+	Customer, Organization string
+	Prices                 []string // the ids of the plan's and the extras'
+	Back, Left             string   // where the page leads after paying, and without
+}
+
+// Page is a payment page of Stripe.
+type Page struct {
+	ID, URL string
+	Until   time.Time
+}
+
+// PageState is how a payment page ended.
+type PageState int
+
+const (
+	PageUnsure PageState = iota
+	PageEnded            // it can't be paid any more
+	PagePaid             // it was paid before it could be ended
+)
+
+// PageEnd is a payment page that is over, with the subscription that began on it.
+type PageEnd struct {
+	State        PageState
+	Subscription string
+}
+
+// Preview is what a change costs.
+type Preview struct {
+	Today Money // for the days left
+	// MaybeLater says that Today is less than twice the Smallest sum, and more than nothing.
+	// Stripe takes it today or adds it to the next payment, and nobody can know which before.
+	MaybeLater bool
+	Monthly    Money     // from the next 1st on
+	At         time.Time // when it was counted: the change is made with the same moment
+}
+
+// Outcome is what became of something that is to be paid at once.
+type Outcome int
+
+const (
+	NotKnown  Outcome = iota
+	Done              // it is paid, and holds
+	Refused           // the bank said no: nothing has changed, and nothing is owed
+	ToConfirm         // the bank wants the customer to confirm it, on Page and before Until
+)
+
+// Result is an Outcome with what the customer needs for it.
+type Result struct {
+	Outcome Outcome
+	Page    string
+	Until   time.Time
+}
+
+// About is what a piece of news gives a reason to look at.
+type About int
+
+const (
+	Nothing     About = iota // another product on the account, or a kind that we don't know
+	TheProducts              // what is sold has changed
+	ACustomer                // something about what a customer has bought
+)
+
+// News is what Stripe tells. It is only a reason to look, and never what is written down.
+type News struct {
+	ID, Kind string
+	About    About
+	// Those that the news names, each "" where it doesn't.
+	Organization, Customer, Subscription, Payment string
+	At                                            time.Time
+}

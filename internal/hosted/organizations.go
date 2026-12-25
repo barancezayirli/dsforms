@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"mime"
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/flash"
@@ -30,6 +32,7 @@ type Organization struct {
 	Accounts *Accounts
 	Main     *service.Main
 	Store    *store.Store // the organization's own database
+	Exports  *Exports
 }
 
 // The words of a role. can is what it may do where the roles stand side by side, and
@@ -228,7 +231,91 @@ func (o *Organization) settings(w http.ResponseWriter, r *http.Request, typed *s
 	if d.Alone {
 		d.You = "You are the owner."
 	}
+	d.Tabs = o.Can(r, roles.TakeAll)
+	if !d.Tabs && o.Can(r, roles.People) {
+		d.OnlyOwners = owners
+	}
 	o.Render(w, "organization.html", d)
+}
+
+// Data is the tab where an owner takes everything of the organization along.
+func (o *Organization) Data(w http.ResponseWriter, r *http.Request) {
+	organization, err := o.Main.Organization(o.ID)
+	if err != nil {
+		o.Broke(w, err)
+		return
+	}
+	_, me, owners, err := o.people(r)
+	if err != nil {
+		o.Broke(w, err)
+		return
+	}
+	standing, err := o.Exports.Of(o.ID)
+	if err != nil {
+		o.Broke(w, err)
+		return
+	}
+	d := handler.OrganizationData{PageData: o.Shell(w, r, "Organization", "organization"), Name: organization.Name,
+		You: "You are " + saysOf[me.Role].one + ".", Tabs: true, Export: &handler.ExportBox{Failed: standing.Failed}}
+	if me.Role == service.Owner && len(owners) == 1 {
+		d.You = "You are the owner."
+	}
+	if x := standing.Making; x != nil {
+		d.Export.Making = "Preparing. You can leave this page."
+		// Who asked is told by email, where there is one to send it and they are still here.
+		asker, err := o.Main.GetUserByID(x.User)
+		switch {
+		case errors.Is(err, service.ErrNotFound):
+		case err != nil:
+			o.Broke(w, err)
+			return
+		case o.Accounts.Mailer != nil:
+			d.Export.Making = "Preparing. We email " + asker.Username + " when it is ready. You can leave this page."
+		}
+	}
+	if x := standing.Ready; x != nil {
+		d.Export.File, d.Export.About = x.Name, handler.HumanBytes(x.Size)+", until "+handler.Day(x.Until)
+	}
+	o.Render(w, "organization.html", d)
+}
+
+// Prepare asks for the file.
+func (o *Organization) Prepare(w http.ResponseWriter, r *http.Request) {
+	user, _ := auth.UserFromContext(r.Context())
+	if err := o.Exports.Ask(o.ID, user.ID); err != nil {
+		o.Broke(w, err)
+		return
+	}
+	http.Redirect(w, r, o.Root+"/admin/organization/data", http.StatusSeeOther)
+}
+
+// File gives the ready file. Where there is none, as for a link from before, it leads to the
+// page.
+func (o *Organization) File(w http.ResponseWriter, r *http.Request) {
+	page := o.Root + "/admin/organization/data"
+	standing, err := o.Exports.Of(o.ID)
+	if err != nil {
+		o.Broke(w, err)
+		return
+	}
+	if standing.Ready == nil {
+		http.Redirect(w, r, page, http.StatusSeeOther)
+		return
+	}
+	f, err := o.Exports.Open(*standing.Ready)
+	if notThere(err) {
+		http.Redirect(w, r, page, http.StatusSeeOther)
+		return
+	}
+	if err != nil {
+		o.Broke(w, errors.New("open an export: "+withoutPaths(err)))
+		return
+	}
+	defer f.Close()
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": standing.Ready.Name}))
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeContent(w, r, "", time.Time{}, f)
 }
 
 // Rename gives the organization another name.

@@ -109,8 +109,11 @@ func (a *Accounts) noticeLetter(organization, to, secret string) email {
 
 // exportReady tells whoever asked for it that the file with everything of an organization is
 // there: how large it is, and the last day on which the page has it.
+// The email leads to the page, which asks who opens it, and never to the file.
 func (a *Accounts) exportReady(organization, id string, size int64, last time.Time) email {
-	panic("todo")
+	return written("Your export is ready", "Your export is ready",
+		"Everything from "+quoted(organization)+" is in one file, "+handler.HumanBytes(size)+". The link works until "+
+			handler.Day(last)+".", "Download", a.at(exportsPage(id)), "")
 }
 
 func (a *Accounts) addressChanged(now, before string) email {

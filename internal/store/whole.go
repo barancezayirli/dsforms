@@ -22,14 +22,14 @@ type Whole struct{ tx *sql.Tx }
 // ReadWhole begins to read s as it is now. ctx ends it, and every read after that fails.
 // It is no method of Store, whose methods each say one thing as it is at their call.
 func ReadWhole(ctx context.Context, s *Store) (*Whole, error) {
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	moment, err := dbconn.Reading(ctx, s.db)
 	if err != nil {
 		return nil, fmt.Errorf("read the whole database: %w", err)
 	}
-	w := &Whole{tx}
+	w := &Whole{moment}
 	// The moment is that of the first read.
 	var forms int
-	if err := tx.QueryRow("SELECT COUNT(*) FROM forms").Scan(&forms); err != nil {
+	if err := moment.QueryRow("SELECT COUNT(*) FROM forms").Scan(&forms); err != nil {
 		return nil, errors.Join(fmt.Errorf("read the whole database: %w", err), w.Close())
 	}
 	return w, nil
@@ -137,4 +137,12 @@ func (w *Whole) Recipients(do func(SentTo) error) error {
 		return s, row.Scan(&s.BroadcastID, &s.WaitlistID, &s.Email, &s.Status, &s.Error, &s.Attempts, &s.UpdatedAt)
 	}, do, `SELECT d.broadcast_id, b.waitlist_id, d.email, d.status, d.error, d.attempts, d.updated_at
 		FROM deliveries d JOIN broadcasts b ON b.id = d.broadcast_id ORDER BY b.created_at, b.id, d.rowid`)
+}
+
+// Size is how many bytes the database takes, with what its log still holds.
+func Size(s *Store) (size int64, err error) {
+	if err := s.db.QueryRow("SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()").Scan(&size); err != nil {
+		return 0, fmt.Errorf("size of the database: %w", err)
+	}
+	return size, nil
 }

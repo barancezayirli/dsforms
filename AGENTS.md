@@ -200,6 +200,7 @@ main.go        config, store, start — no logic; routes.go builds the handlers
         ├── underway                    what goes on in the background, for a stop to wait for
         ├── oauth                       the OAuth protocol rules: PKCE, redirects,
         │                               registration, consent signature, metadata
+        ├── pay                         the words of paying: what is sold and bought
         └── ratelimit · flash · safe
 ```
 
@@ -215,18 +216,21 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `handler` → access, auth, backup, dbconn, flash, letter, mcpserver, oauth, plan, ratelimit, redact, roles, safe, screen, sender, sqlfile, store, underway, urlsafe
 - `cli` → access, backup, config, mcpserver, orgs, plan, sender, service, sqlfile, store, underway
 - `orgs` (opens, keeps and closes the databases of organizations; no page, no HTTP) → store, underway, urlsafe
+- `takeout` (the file with everything of an organization) → handler (for its one CSV writer), screen, service, store
 - `service` (the main database of the hosted service) → access, dbconn, plan, roles, sender, sqlfile, underway
 - `hosted` (the hosted service's own pages, an organization's limits between its two
   databases, and what goes on when nobody asks: the nightly round and the emails of
   organizations nobody opens) → access, auth, broadcaster, flash, handler, letter, oauth, orgs,
-  plan, ratelimit, roles, safe, sender, service, sqlfile, store, underway, urlsafe
+  plan, ratelimit, roles, safe, sender, service, sqlfile, store, takeout, underway, urlsafe
 - `store` → access, dbconn, plan, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
 - `screen` → sender · `config` → screen, sender, sqlfile, urlsafe · `broadcaster` → letter, store, underway
 - `mcpserver` → access, plan, redact, roles, screen, store
 - `auth` → access, store · `webhook` → sender, store · `mail` → letter, sender, store · `ratelimit` → underway · `underway` → safe, sender
 - `backup` → dbconn, sqlfile
 - `letter` → sender
-- `flash`, `oauth`, `plan` (what a plan of the hosted service allows), `redact`, `roles`, `safe`, `sender`, `sqlfile` and `urlsafe` import nothing from `internal/`
+- `stripepay` (alone knows Stripe, and alone imports its library; decision record 0007) → pay.
+  The program doesn't use it yet: `hosted` will declare the interface it fills
+- `flash`, `oauth`, `pay`, `plan` (what a plan of the hosted service allows), `redact`, `roles`, `safe`, `sender`, `sqlfile` and `urlsafe` import nothing from `internal/`
 
 `backup` used to import `store`, for the one parameter of a restore, which called
 methods on it. Naming those in an interface `backup` declares itself dropped the
@@ -289,7 +293,7 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   statement on any of them. Handlers never touch `db.Query`. A handler that needs
   data needs a method.
 - **What only the hosted service has stands apart** (decision 0006). An install
-  runs nothing of `internal/service`, `internal/orgs` or `internal/hosted`; `cli`
+  runs nothing of `internal/service`, `internal/orgs`, `internal/takeout` or `internal/hosted`; `cli`
   imports the first two for the commands that are there when `HOSTED_DIR` is set, and
   of the rest only `hosted.go` and `internal/hosted` import them. Its rules are kept by the database (constraints
   and triggers in `service/schema.go`), and the sentence a person reads is made
@@ -376,8 +380,8 @@ The signal is duplicated *shape*, not duplicated text.
 
 ## 4. Go rules
 
-**Dependencies — only these five.** They are the direct block in `go.mod`;
-everything else there is transitive. Adding a sixth is a discussion. One more
+**Dependencies — only these six.** They are the direct block in `go.mod`;
+everything else there is transitive. Adding a seventh is a discussion. One more
 stands in that block for tests only (owner, 2026-12-24): `modernc.org/libc`, which
 `internal/dbfail` needs for a disk that is slow, and which the driver brings along
 anyway. Nothing of the program imports it.
@@ -388,6 +392,7 @@ modernc.org/sqlite               (pure Go — the build is CGO_ENABLED=0)
 golang.org/x/crypto
 github.com/google/uuid
 github.com/modelcontextprotocol/go-sdk
+github.com/stripe/stripe-go       (in internal/stripepay alone)
 ```
 
 The fifth was a discussion, and this paragraph is its record. The MCP server in
@@ -405,6 +410,10 @@ dependency became seven transitive ones. All are pure Go, so `CGO_ENABLED=0`
 still holds and the binary is still one file with no runtime dependency, which
 was the constraint this rule exists to protect. Nothing else in the project may
 import it: it is reached only through `internal/mcpserver`.
+
+The sixth is Stripe's own library (owner, 2026-12-24, decision record 0007): this
+is money, and the protocol is not ours. It adds about 2.5 MB to the program.
+Only `internal/stripepay` imports it.
 
 **Errors.** Wrap with context: `fmt.Errorf("descriptive context: %w", err)`.
 Never `_` an error on a path where the result is shown to someone — a discarded
@@ -783,7 +792,11 @@ internal/
   orgs/                  the databases of the organizations: opened, kept, closed
   hosted/                the hosted service's own pages (sign up, verify, reset, another
                          email, their letters) and an organization's limits
+  takeout/               everything of an organization as one zip
   plan/                  what a plan of the hosted service allows
+  pay/                   the words of paying: what is sold, bought and paid
+  stripepay/             the calls to Stripe and its news; stripetest/ is a
+                         Stripe for tests, used by tests only
   roles/                 what each role may do in an organization
   auth/ flash/           sessions, one-time messages
   screen/                the hold/accept decision; implementation sealed
