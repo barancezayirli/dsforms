@@ -117,6 +117,18 @@ func missing(ctx context.Context, what string, err error) error {
 	return failed(ctx, what, err)
 }
 
+// ofCustomer is failed for a list of one customer. Stripe refuses a customer that it never had
+// as a wrong field "customer", not as a thing that is missing (seen at its test account on
+// 2026-12-25; one that was deleted has an empty list).
+func ofCustomer(ctx context.Context, what string, err error) error {
+	var said *stripe.Error
+	if errors.As(err, &said) && said.HTTPStatusCode == http.StatusBadRequest && said.Code == stripe.ErrorCodeResourceMissing &&
+		said.Param == "customer" {
+		return fmt.Errorf("stripepay: %s: %w (field customer, answer %d)", what, pay.ErrMissing, said.HTTPStatusCode)
+	}
+	return failed(ctx, what, err)
+}
+
 // ours says whether an error is in our own words already.
 func ours(err error) bool {
 	var paid pay.PaidAlready

@@ -159,7 +159,7 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) e
 			if slices.Index(customers, customer) != n {
 				continue
 			}
-			all, err := b.subscriptions(ctx, customer)
+			all, err := b.theirs(ctx, customer)
 			if err != nil {
 				return err
 			}
@@ -263,6 +263,16 @@ func (b *Background) subscriptions(ctx context.Context, customer string) ([]pay.
 		}
 		after = next
 	}
+}
+
+// theirs are the subscriptions of one customer. One that this account never had has none: it
+// is kept from another account or from a test one, and the others are still to be asked.
+func (b *Background) theirs(ctx context.Context, customer string) ([]pay.Subscription, error) {
+	all, err := b.subscriptions(ctx, customer)
+	if errors.Is(err, pay.ErrMissing) {
+		return nil, nil
+	}
+	return all, err
 }
 
 // second ends a subscription that began beside another, and gives back what was paid for it.
@@ -530,7 +540,7 @@ func (b *Background) lookAtCustomers(ctx context.Context) {
 			case of[customer] != "":
 				organizations = []string{of[customer]}
 			case customer != "":
-				theirs, err := b.subscriptions(ctx, customer)
+				theirs, err := b.theirs(ctx, customer)
 				if err != nil {
 					said(err)
 					continue

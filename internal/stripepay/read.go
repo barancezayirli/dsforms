@@ -478,7 +478,7 @@ func (c *Client) Subscriptions(ctx context.Context, customer, after string) (som
 	list := c.sc.V1Subscriptions.List(ctx, params)
 	all, err := whole(ctx, list)
 	if err != nil {
-		return nil, "", failed(ctx, "reading the subscriptions", err)
+		return nil, "", ofCustomer(ctx, "reading the subscriptions", err)
 	}
 	for _, one := range all {
 		if err := entire(ctx, one); err != nil {
@@ -519,7 +519,7 @@ func (c *Client) Invoices(ctx context.Context, customer string) ([]pay.Invoice, 
 	params.Limit = stripe.Int64(pageSize)
 	all, err := whole(ctx, c.sc.V1Invoices.List(ctx, params))
 	if err != nil {
-		return nil, failed(ctx, "reading the invoices", err)
+		return nil, ofCustomer(ctx, "reading the invoices", err)
 	}
 	var out []pay.Invoice
 	for _, one := range all {
