@@ -382,9 +382,12 @@ func TestAHigherNumberHelpsHoweverMuchIsUsed(t *testing.T) { // PAY-AC40, PAY-R2
 			ada := c.owner()
 			for path, words := range map[string]string{"/forms": "are waiting", "/waitlists/zz-acme-w/broadcast": "of March"} {
 				a, item := notice(t, ada.at(path), words), fmt.Sprintf("PAY-AC40 with %d more of it, %s:", more, path)
-				if helps {
+				switch {
+				case helps:
 					a.showsPlans(t, item, true, ada.root)
-				} else {
+				case words == "of March": // an extra has more, and no plan
+					a.addsEmail(t, item, true, ada.root)
+				default:
 					a.asksUs(t, item, true)
 				}
 			}
@@ -580,7 +583,7 @@ func (c *counter) fiveOfEach(plans ...string) {
 var ofTheEmails = regexp.MustCompile(`\bemails? left|\bemails? of \w+ (?:is|are) used`)
 
 // TestTheEmailsOfALimitLeadToThePlans, each of the four by its one button and in its plain text.
-// Those about emails lead to where more of them are added.
+// Those about emails lead to where more of them are added, where no plan has more.
 func TestTheEmailsOfALimitLeadToThePlans(t *testing.T) { // PAY-AC40, PAY-AC5, PAY-R23, email.account.near, .over
 	t.Parallel()
 	for _, is := range []whose{aBiggerOne, theBiggest, noStripe} {
@@ -613,6 +616,8 @@ func TestTheEmailsOfALimitLeadToThePlans(t *testing.T) { // PAY-AC40, PAY-AC5, P
 				}
 				if is != noStripe && ofTheEmails.MatchString(subject) {
 					ofEmails++
+				}
+				if is == theBiggest && ofTheEmails.MatchString(subject) {
 					to := site + rootOf(h.acme) + "/admin" + extrasAt + "/"
 					if !strings.HasPrefix(links[0], to) || !strings.Contains(e.Text, links[0]) || !strings.Contains(e.Text, addEmail) || strings.Contains(e.Raw, "mailto:") || strings.Contains(e.Text, askUs) || strings.Contains(e.Text, seePlans) {
 						t.Errorf("%s the button leads to %q, want below %s: %.600s", item, links[0], to, e.Text)

@@ -66,7 +66,7 @@ for (const javaScriptEnabled of [true, false]) {
     await pays(page);
     await says(page, isOn);
     await says(page, 'Acme is on the Start plan.');
-    await says(page, '5,000 emails a month');
+    await says(page, 'of 5,000');
   });
 
   test(`PAY-AC16, plan.extra.add, .stop, .ending: ${how}, beside a plan, stopped and kept after all`, async ({ opens, stripe }) => {
@@ -91,7 +91,7 @@ for (const javaScriptEnabled of [true, false]) {
     }
     await yes(page).click();
     await expect(row(page)).toContainText(/until \w+ \d+/);
-    await says(page, '5,000 emails a month');
+    await says(page, 'of 5,000');
     await button(page, keep).click();
     await expect(stop(page)).toBeVisible();
     await expect(button(page, keep)).toHaveCount(0);

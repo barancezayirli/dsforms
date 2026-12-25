@@ -296,6 +296,7 @@ func (w aWaitingCell) run(t *testing.T) {
 		if now.Equal(sweepMoments[0]) {
 			c.chooses(c.owner(), w.first)
 			c.chooses(c.owner(), w.second)
+			c.showsTheWish(afterNotes[w.noted].after(w.first).after(w.second))
 		}
 	})
 	there, paid, plan, email := w.becomes()
@@ -319,6 +320,26 @@ func (w aWaitingCell) run(t *testing.T) {
 			if plan && !ofAPlan.MatchString(says) {
 				t.Errorf("PAY-R16 %s isn't told of the plan: %q", who, says)
 			}
+		}
+	}
+}
+
+// showsTheWish fails where a page goes by what Stripe has noted still, and not by what was chosen since:
+// what can be chosen next is what the last wish leaves.
+func (c *counter) showsTheWish(w aWish) {
+	c.t.Helper()
+	plan, bill := mainOf(plainly(c.owner().at("/plan"))), mainOf(c.bill(c.owner()))
+	row := plan.rowOf(c.t, "Email")
+	for what, one := range map[string]struct{ is, want bool }{
+		"to cancel on the page of payment":         {bill.buttonOf(cancelPlan) != nil, w.can(toCancelIt)},
+		"to keep a plan that ends, on that page":   {bill.buttonOf(keepPlan) != nil, w.ends},
+		"to keep the plan on the page of the plan": {plan.buttonOf(keepMine) != nil, w.can(keepIt)},
+		"to stop email": {row.buttonOf(stopsIt) != nil, w.can(toStopEmail)},
+		"to keep email": {row.buttonOf(keepsIt) != nil, w.can(toKeepEmail)},
+		"that the plan ends on the page of payment": {strings.Contains(bill.words, "Your plan ends on"), w.ends},
+	} {
+		if one.is != one.want {
+			c.t.Errorf("design E30 while it waits for Stripe a page has %q: %v, want %v", what, one.is, one.want)
 		}
 	}
 }
