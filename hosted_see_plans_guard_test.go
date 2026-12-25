@@ -186,12 +186,13 @@ func TestWhoeverLearnsOfALimitIsKnown(t *testing.T) { // PAY-R23, PAY-AC40
 // in one place each, for the pages, the emails and the agents.
 func TestWhatToDoAboutALimitIsWrittenOnce(t *testing.T) { // PAY-R23, PAY-AC40
 	t.Parallel()
-	for _, words := range []string{seePlans, askUs, "can change the plan."} {
+	for _, words := range []string{seePlans, askUs, "can change the plan"} {
 		var stands []string
 		for path, f := range everyFile(t) {
 			for name, texts := range textsOf(f) {
 				for _, text := range texts {
-					if strings.Contains(text, words) {
+					// An owner is told when they can do it again: no limit, and nobody else is named.
+					if strings.Contains(strings.ReplaceAll(text, "You can change the plan again", ""), words) {
 						stands = append(stands, path+" "+name)
 					}
 				}

@@ -90,3 +90,9 @@ My choices:
 Decided beside it: where a month's emails are used, or nearly, the button is "See plans" where a plan has more, and "Add email" where the extra alone has. A plan without emails keeps "Add email" (AC21, form.notify.extra).
 
 `questionsOfTheService` follows a question to the functions and constants that its words come from. So it has the first hours and "and its extras" too, which three more states of the page that asks show.
+
+## The build, judged
+
+- The package's own tests: `extra_turn_test.go` and `change_press_test.go` of `internal/hosted`, in time that passes by itself: stopped, kept, refused, too late, in the first hours, and a plan up, down and kept. `internal/hosted` has 89.2% from its own tests, before those of `billing.go`. Of nine wrong builds eight are caught; the ninth makes no difference.
+- The changed tests are taken: new names in lists, each with its reason; names that two tasks had; helpers that are shared; more that the Stripe of the tests does as the real one. The guard of "can change the plan" had lost what doesn't end the sentence there, and has it again but for one sentence of the owner's.
+- `untilItHas` waits for what it wants, with a deadline: twenty tries were over before the service asks again.
