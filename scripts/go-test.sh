@@ -5,7 +5,7 @@
 cd "$(dirname "$0")/.." || exit 1
 mkdir -p work/test
 # -timeout is per package, for what hangs outside a test: what a test waits for ends by itself
-# (support.Hangs). Not a measure of speed: GitHub runs the packages in ten parts with ten minutes
+# (support.Hangs). Not a measure of speed: GitHub runs the packages in seventeen parts with fifteen minutes
 # each, here they run whole and beside other work.
 go test -race -cover -count=1 -timeout 30m -json "$@" > work/test/go.jsonl
 status=$?

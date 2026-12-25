@@ -141,7 +141,7 @@ func (o *offices) friend(name string) access.User {
 // What a copy of the main database holds, and what it is stripped of. A new table is in one of
 // the two: does anything in it let somebody in, or do something for them?
 var (
-	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due limit_emails notice_addresses extras subscription_extras emails_used exports stripe_mistakes subscriptions deleted_organizations second_subscriptions stripe_warnings changes")
+	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due limit_emails notice_addresses extras subscription_extras emails_used exports stripe_mistakes subscriptions deleted_organizations second_subscriptions stripe_warnings changes stopped_extras")
 	inNone  = strings.Fields("sessions api_tokens oauth_clients oauth_auth_codes oauth_grants oauth_refresh_tokens oauth_looks email_links invites stripe_news checkouts")
 )
 
@@ -214,6 +214,8 @@ func TestNothingInACopyLetsAnybodyIn(t *testing.T) { // ORG-AC31, ORG-R19
 	// What an owner chose of the plan and isn't finished is done after a restore too. The page where the
 	// bank wants it confirmed is in no copy (TestACopyKeepsWhatWasChosenWithoutItsPage).
 	o.must(o.KeepPaidChange(o.box, service.PaidChange{Key: "zz-change", Kind: service.ChangeLess, Plan: "zz-plan", After: []pay.Price{}, Turn: then}))
+	// So does an extra that an owner stopped: it does not go on by a restore.
+	o.must(o.KeepStoppedExtras(o.box, []string{"prod_zz"}))
 	o.must(o.NoteDeleted("org-gone"))
 	// And so is what is still to be paid back, and what whoever runs the service knows.
 	o.must(o.NoteSecond(service.Second{Subscription: "sub_zz", Customer: "cus_zz", Organization: o.box}))
