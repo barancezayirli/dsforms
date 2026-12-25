@@ -1,0 +1,299 @@
+package hosted
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/barancezayirli/formward/internal/flash"
+	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/pay"
+)
+
+// A payment that is missing, as its owners see it (design E11, E32, E33): the notice on every
+// page, and the page on which it is put right. The page asks Stripe nothing; coming back from
+// Stripe's page of the card asks once, by the same look as everything else.
+
+const (
+	fixPage = "/admin/plan/fix"
+	// cameFrom marks the way back from Stripe's page of the card, with the moment since which
+	// the payment was missing.
+	cameFrom = "back"
+
+	received   = "Payment received. Thank you, nothing else to do."
+	outOfReach = "We could not reach our payment provider right now. Try again in a few minutes."
+)
+
+// missing says that a payment is missing of a plan that holds at now.
+func missing(s pay.Standing, now time.Time) bool {
+	return paid(s, now) && s.State == pay.Late && !s.Failed.IsZero()
+}
+
+// Owed is the notice of a payment that is missing, for handler.Base.
+func (b *Background) Owed(organization string) func(root string) (map[string]any, error) {
+	return func(root string) (map[string]any, error) {
+		s, err := b.o.Main.Standing(organization)
+		if err != nil {
+			return nil, err
+		}
+		now := b.now()
+		if s = s.At(now); !missing(s, now) {
+			return nil, nil
+		}
+		since, ends := handler.Day(s.Failed), handler.Day(pay.EndsUnpaid(s.Failed))
+		says, link := "The payment of "+since+" did not go through. Fix it before "+ends+".", "Fix payment"
+		switch {
+		case s.Disputed:
+			says, link = "The payment of "+since+" is disputed. All works until "+ends+".", "See your payment"
+		case s.Confirm:
+			says = "Confirm the payment of " + since + " before " + ends + "."
+		}
+		return map[string]any{"Kind": "info", "Icon": "receipt", "Text": says, "Link": root + fixPage, "LinkText": link}, nil
+	}
+}
+
+// owing is how the organization stands where a payment is missing. For any other the answer is
+// the page of the plan, and ok is false.
+func (o *Organization) owing(w http.ResponseWriter, r *http.Request) (standing pay.Standing, ok bool) {
+	standing, err := o.Main.Standing(o.ID)
+	now := o.Behind.now()
+	switch standing = standing.At(now); {
+	case err != nil:
+		o.Broke(w, err)
+	case !missing(standing, now):
+		http.Redirect(w, r, o.Root+"/admin/plan", http.StatusSeeOther)
+	default:
+		return standing, true
+	}
+	return standing, false
+}
+
+func (o *Organization) toFix(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, o.Root+fixPage, http.StatusSeeOther)
+}
+
+// paidAgain leads to the page of the payments, which says that it is received.
+func (o *Organization) paidAgain(w http.ResponseWriter, r *http.Request) {
+	o.back(w, r, o.Root+billingPage, "success", received)
+}
+
+// Fix is the page on which a payment is put right.
+func (o *Organization) Fix(w http.ResponseWriter, r *http.Request) {
+	if since := r.URL.Query().Get(cameFrom); since != "" {
+		o.cameBack(w, r, since)
+		return
+	}
+	standing, ok := o.owing(w, r)
+	if !ok {
+		return
+	}
+	d, err := o.fixData(w, r, standing)
+	if err != nil {
+		o.Broke(w, err)
+		return
+	}
+	o.Render(w, "plan_fix.html", d)
+}
+
+// cameBack answers whoever comes back from Stripe's page of the card. The look tries another
+// card than the refused one, once.
+func (o *Organization) cameBack(w http.ResponseWriter, r *http.Request, mark string) {
+	standing, err := o.Main.Standing(o.ID)
+	if err != nil {
+		o.Broke(w, err)
+		return
+	}
+	now := o.Behind.now()
+	if missing(standing.At(now), now) {
+		ctx, done := o.forStripe(r, payTime)
+		defer done()
+		release, _, err := o.looked(ctx)
+		release()
+		if err != nil {
+			flash.Set(w, o.SecretKey, o.Root, "error", outOfReach)
+		}
+		if standing, err = o.Main.Standing(o.ID); err != nil {
+			o.Broke(w, err)
+			return
+		}
+		now = o.Behind.now()
+	}
+	since, _ := strconv.ParseInt(mark, 10, 64)
+	switch standing = standing.At(now); {
+	case missing(standing, now):
+		o.toFix(w, r)
+	// Also where the news of the card was first. A mark that is old says nothing.
+	case standing.State == pay.Active && now.Before(pay.EndsUnpaid(time.Unix(since, 0))):
+		o.paidAgain(w, r)
+	default:
+		http.Redirect(w, r, o.Root+"/admin/plan", http.StatusSeeOther)
+	}
+}
+
+func (o *Organization) fixData(w http.ResponseWriter, r *http.Request, standing pay.Standing) (d handler.FixData, err error) {
+	kept, err := o.Main.Missing(o.ID)
+	if err != nil {
+		return d, err
+	}
+	organization, err := o.Main.Organization(o.ID)
+	if err != nil {
+		return d, err
+	}
+	t, err := o.terms()
+	if err != nil {
+		return d, err
+	}
+	has, err := o.Main.InForce(o.ID)
+	if err != nil {
+		return d, err
+	}
+	now, since, ends := o.Behind.now(), standing.Failed, pay.EndsUnpaid(standing.Failed)
+	first := t.planOf(nil)
+	then, err := o.then(first, nil, ends)
+	if err != nil {
+		return d, err
+	}
+	d = handler.FixData{PageData: o.Shell(w, r, "Fix your payment", "plan"), Heading: "Fix your payment", Press: uuid.NewString()}
+	begins := "The payment failed. Everything still works."
+	switch {
+	case standing.Disputed:
+		d.Heading = "Your payment is disputed"
+		d.Says = "The payment of " + handler.Day(since) + " is disputed, and the bank has taken the money back until that is decided."
+		begins = "The payment was disputed. Everything still works."
+	case standing.Confirm:
+		d.Says = "Your bank wants you to confirm the payment of " + handler.Day(since) + "."
+		d.Pay, d.Confirm = true, true
+	default:
+		to := ""
+		if c := kept.Refused; c.Kind != "" {
+			to = " to " + handler.CardName(c.Kind, c.Brand, c.Last4)
+		}
+		d.Says = "The bank said no" + to + " on " + handler.Day(since) + "."
+		d.Pay = true
+	}
+	if d.Pay {
+		if kept.Owed.Amount > 0 {
+			d.Open = kept.Owed.Shown()
+		}
+		if standing.Card.Kind != "" {
+			d.Card = handler.CardName(standing.Card.Kind, standing.Card.Brand, standing.Card.Last4)
+			d.Same = !d.Confirm
+		}
+	}
+	d.Next = []handler.FixStep{{Day: handler.Day(since), Says: begins}}
+	if again := pay.TriesAgain(since); !standing.Disputed && !standing.Confirm && !kept.Seventh && now.Before(again) {
+		d.Next = append(d.Next, handler.FixStep{Day: handler.Day(again), Says: "We try again."})
+	}
+	goes := handler.Isolate(organization.Name) + " goes to the " + handler.Unmarked(first.Name) + " plan"
+	if has.Emails > 0 && then.Emails == 0 {
+		goes += " and email stops"
+	}
+	d.Next = append(d.Next, handler.FixStep{Day: handler.Day(ends), Says: goes + ". Nothing is deleted."})
+	return d, nil
+}
+
+// Press has the bank asked again with the card there is, or leads to where it is confirmed. One
+// press of a page asks once, however often it arrives.
+func (o *Organization) Press(w http.ResponseWriter, r *http.Request) {
+	standing, ok := o.owing(w, r)
+	if !ok {
+		return
+	}
+	if standing.Disputed { // it was paid, and the bank has it
+		o.toFix(w, r)
+		return
+	}
+	press, err := uuid.Parse(r.PostFormValue("press"))
+	if err != nil {
+		press = uuid.New()
+	}
+	ctx, done := o.forStripe(r, payTime)
+	defer done()
+	release, held, looked := o.looked(ctx)
+	defer release()
+	if !held {
+		o.back(w, r, o.Root+fixPage, "error", outOfReach)
+		return
+	}
+	unsure := looked != nil
+	if !unsure {
+		// The look may have paid it, with a card that was changed meanwhile.
+		var page string
+		if page, unsure, err = o.try(ctx, press.String()); err != nil {
+			o.Broke(w, err)
+			return
+		}
+		if page != "" {
+			http.Redirect(w, r, page, http.StatusSeeOther)
+			return
+		}
+	}
+	// Whatever the answer was, or where it was lost, it is read how it stands now.
+	looked = o.Behind.askAll(ctx, o.ID, why{})
+	now, err := o.Main.Standing(o.ID)
+	if err != nil {
+		o.Broke(w, err)
+		return
+	}
+	switch {
+	case !missing(now.At(o.Behind.now()), o.Behind.now()):
+		o.paidAgain(w, r)
+	case unsure || looked != nil:
+		o.back(w, r, o.Root+fixPage, "error", outOfReach)
+	default:
+		o.toFix(w, r)
+	}
+}
+
+// try has the open payment tried once for a press, where one is still open. page is where it is
+// confirmed, and unsure says that nothing is known of what became of it. The organization's
+// turn is held.
+func (o *Organization) try(ctx context.Context, press string) (page string, unsure bool, err error) {
+	kept, err := o.Main.Missing(o.ID)
+	if err != nil || kept.Invoice == "" {
+		return "", false, err
+	}
+	standing, err := o.Main.Standing(o.ID)
+	if err != nil {
+		return "", false, err
+	}
+	got, err := o.till().PayAgain(ctx, strings.Join([]string{"press", kept.Invoice, press}, "/"), kept.Invoice)
+	switch {
+	case errors.Is(err, pay.ErrNothingToPay):
+		return "", false, nil
+	case err != nil:
+		o.unanswered("trying the open payment", err)
+		return "", true, nil
+	case got.Outcome == pay.ToConfirm:
+		return got.Page, false, nil
+	}
+	return "", false, o.Main.MissingTried(o.ID, standing.Card, kept.Seventh, got.Outcome == pay.Refused)
+}
+
+// FixCard sends an owner to Stripe's page of the card, which leads back to the page that puts
+// the payment right.
+func (o *Organization) FixCard(w http.ResponseWriter, r *http.Request) {
+	standing, ok := o.owing(w, r)
+	if !ok {
+		return
+	}
+	if standing.Disputed {
+		o.toFix(w, r)
+		return
+	}
+	ctx, done := o.forStripe(r, payTime)
+	defer done()
+	back := strings.TrimRight(o.BaseURL, "/") + o.Root + fixPage + "?" + cameFrom + "=" + strconv.FormatInt(standing.Failed.Unix(), 10)
+	url, err := o.till().CardPage(ctx, standing.Customer, back)
+	if err != nil {
+		o.unanswered("the page of the card", err)
+		o.back(w, r, o.Root+fixPage, "error", "The payment page does not open right now. Try again in a few minutes.")
+		return
+	}
+	http.Redirect(w, r, url, http.StatusSeeOther)
+}

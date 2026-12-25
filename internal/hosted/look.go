@@ -291,7 +291,10 @@ func (b *Background) sold(all []pay.Subscription) (out []pay.Subscription, err e
 // One whose end is there by at, as it counts here, is none of them: it charges nothing any more,
 // so that nothing is paid beside it, and it is left to run out.
 func counts(found []pay.Subscription, kept string, at time.Time) (chosen pay.Subscription, others []pay.Subscription) {
-	over := func(s pay.Subscription) bool { return pay.Stands(s, at).State == pay.Ended }
+	over := func(s pay.Subscription) bool {
+		s.Payments = nil // one whose month went back still charges the next, until it is ended
+		return pay.Stands(s, at).State == pay.Ended
+	}
 	paid := slices.DeleteFunc(slices.Clone(found), func(s pay.Subscription) bool {
 		return s.State != pay.Active && s.State != pay.Late || over(s)
 	})

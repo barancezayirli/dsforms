@@ -20,11 +20,12 @@ type Missing struct {
 	Since        time.Time
 	Invoice      string // the open one, "" for a dispute
 	Disputed     bool
-	Confirm      bool     // the bank wants it confirmed
-	Tried        string   // the card that the bank was last asked with
-	Refused      pay.Card // the one it first said no to
-	Seventh      bool     // the try of the seventh day is done
-	Ending       bool     // it is being ended for want of it
+	Confirm      bool      // the bank wants it confirmed
+	Owed         pay.Money // what the open invoice is over
+	Tried        string    // the card that the bank was last asked with
+	Refused      pay.Card  // the one that it last said no to
+	Seventh      bool      // the try of the seventh day is done
+	Ending       bool      // it is being ended for want of it
 }
 
 // CardKey stands for a card among those that the bank was asked with.
@@ -40,24 +41,27 @@ func keepMissing(tx *sql.Tx, organization string, s pay.Standing) error {
 		return err
 	}
 	_, err := tx.Exec("INSERT INTO missing_payments (organization_id, subscription, since, invoice, disputed, confirm, tried, "+
-		"refused_kind, refused_brand, refused_last4) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (organization_id) DO UPDATE SET "+
+		"refused_kind, refused_brand, refused_last4, open_cents, open_currency) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (organization_id) DO UPDATE SET "+
 		"subscription = excluded.subscription, invoice = excluded.invoice, disputed = excluded.disputed, confirm = excluded.confirm, "+
+		"open_cents = excluded.open_cents, open_currency = excluded.open_currency, "+
 		"tried = IIF(since = excluded.since, tried, excluded.tried), "+
 		"refused_kind = IIF(since = excluded.since, refused_kind, excluded.refused_kind), "+
 		"refused_brand = IIF(since = excluded.since, refused_brand, excluded.refused_brand), "+
 		"refused_last4 = IIF(since = excluded.since, refused_last4, excluded.refused_last4), "+
 		"seventh = IIF(since = excluded.since, seventh, 0), ending = IIF(since = excluded.since, ending, 0), "+
 		"due = IIF(since = excluded.since, due, 0), since = excluded.since",
-		organization, s.Subscription, inNanos(s.Failed), s.Invoice, s.Disputed, s.Confirm, CardKey(s.Card), s.Card.Kind, s.Card.Brand, s.Card.Last4)
+		organization, s.Subscription, inNanos(s.Failed), s.Invoice, s.Disputed, s.Confirm, CardKey(s.Card), s.Card.Kind, s.Card.Brand, s.Card.Last4,
+		s.Owed.Amount, s.Owed.Currency)
 	return err
 }
 
 // Missing is what is kept of a payment that is missing.
 func (m *Main) Missing(organization string) (p Missing, err error) {
 	var since int64
-	err = m.db.QueryRow("SELECT subscription, since, invoice, disputed, confirm, tried, refused_kind, refused_brand, refused_last4, seventh, ending "+
+	err = m.db.QueryRow("SELECT subscription, since, invoice, disputed, confirm, tried, refused_kind, refused_brand, refused_last4, seventh, ending, open_cents, open_currency "+
 		"FROM missing_payments WHERE organization_id = ?", organization).Scan(&p.Subscription, &since, &p.Invoice, &p.Disputed, &p.Confirm,
-		&p.Tried, &p.Refused.Kind, &p.Refused.Brand, &p.Refused.Last4, &p.Seventh, &p.Ending)
+		&p.Tried, &p.Refused.Kind, &p.Refused.Brand, &p.Refused.Last4, &p.Seventh, &p.Ending,
+		&p.Owed.Amount, &p.Owed.Currency)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Missing{}, nil
 	}
@@ -98,10 +102,12 @@ func (m *Main) setMissing(organization, set string, args ...any) error {
 	return nil
 }
 
-// MissingTried notes that the bank was asked with a card, and whether the try of the seventh
-// day is done by it.
-func (m *Main) MissingTried(organization, card string, seventh bool) error {
-	return m.setMissing(organization, "tried = ?, seventh = ?", card, seventh)
+// MissingTried notes that the bank was asked with a card, whether the try of the seventh day is
+// done by it, and whether it said no, so that this is the card to name.
+func (m *Main) MissingTried(organization string, card pay.Card, seventh, refused bool) error {
+	return m.setMissing(organization, "tried = ?, seventh = ?, refused_kind = IIF(?, ?, refused_kind), "+
+		"refused_brand = IIF(?, ?, refused_brand), refused_last4 = IIF(?, ?, refused_last4)",
+		CardKey(card), seventh, refused, card.Kind, refused, card.Brand, refused, card.Last4)
 }
 
 // MissingNext notes when it is to be looked at again.

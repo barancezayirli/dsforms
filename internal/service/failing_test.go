@@ -286,8 +286,10 @@ func writing() map[string]dbfail.Method[*filled] {
 		"SetPlan, a new one": func(f *filled) error {
 			return second(f.SetPlan("new", service.PlanChange{Name: ptr("New"), Change: settings(1, 1, 1, 1, 1, true), First: true}))
 		},
-		"KeepCustomer":  func(f *filled) error { return f.KeepCustomer(f.id, "cus_2") },
-		"MissingTried":  func(f *filled) error { return f.MissingTried(f.id, "card", true) },
+		"KeepCustomer": func(f *filled) error { return f.KeepCustomer(f.id, "cus_2") },
+		"MissingTried": func(f *filled) error {
+			return f.MissingTried(f.id, pay.Card{Kind: "card", Brand: "visa", Last4: "4242"}, true, true)
+		},
 		"MissingNext":   func(f *filled) error { return f.MissingNext(f.id, noon) },
 		"MissingEnding": func(f *filled) error { return f.MissingEnding(f.id) },
 		"MissingOver":   func(f *filled) error { return f.MissingOver(f.id) },

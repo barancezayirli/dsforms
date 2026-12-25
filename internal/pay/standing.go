@@ -21,6 +21,7 @@ type Standing struct {
 	// wants it confirmed: no try is counted on it then.
 	Invoice string
 	Confirm bool
+	Owed    Money // what that one is over
 	Card    Card
 	Asked   time.Time // when Stripe was asked: of two, the one that was asked later counts
 }
@@ -54,7 +55,7 @@ func Stands(s Subscription, asked time.Time) Standing {
 	if s.State == Late {
 		out.Failed = asked
 		if s.Open != nil {
-			out.Failed, out.Invoice, out.Confirm = s.Open.At, s.Open.ID, s.Open.Tries == 0
+			out.Failed, out.Invoice, out.Confirm, out.Owed = s.Open.At, s.Open.ID, s.Open.Tries == 0, s.Open.Sum
 			if !s.Open.OpenSince.IsZero() {
 				out.Failed = s.Open.OpenSince
 			}
@@ -62,7 +63,7 @@ func Stands(s Subscription, asked time.Time) Standing {
 	}
 	// Money that the bank has taken back is missing too: since the one that is longest.
 	if since := disputedSince(s.Payments); !since.IsZero() && (out.Failed.IsZero() || since.Before(out.Failed)) {
-		out.State, out.Failed, out.Disputed, out.Invoice, out.Confirm = Late, since, true, "", false
+		out.State, out.Failed, out.Disputed, out.Invoice, out.Confirm, out.Owed = Late, since, true, "", false, Money{}
 	}
 	end, next := turned(s.EndsAt), turned(s.NextAt)
 	// Stripe lets something be noted over an end, and ends it all the same.
@@ -81,7 +82,7 @@ func Stands(s Subscription, asked time.Time) Standing {
 	case asked.Before(end):
 		out.NextAt = end
 	default:
-		out.State, out.Prices, out.Failed, out.Disputed, out.Invoice, out.Confirm = Ended, nil, time.Time{}, false, "", false
+		out.State, out.Prices, out.Failed, out.Disputed, out.Invoice, out.Confirm, out.Owed = Ended, nil, time.Time{}, false, "", false, Money{}
 	}
 	return out
 }

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
@@ -89,6 +90,11 @@ type Base struct {
 	// Switching fills the menu that changes between organizations. An install has none.
 	Switching Switching
 
+	// Owed is the notice that every page of the organization has for its owners while a
+	// payment is missing, nil where none is. It is given the root of the organization. Only
+	// the hosted service with payments sets it.
+	Owed func(root string) (map[string]any, error)
+
 	// Everyone is what everybody who signs in may do, whatever their role:
 	// roles.Everything() on a self-hosted install. On the hosted service it is left out, and
 	// the role that the front door read for the request decides.
@@ -133,8 +139,10 @@ type PageData struct {
 	Flash       *FlashData
 	// Released is the box of what "Not spam" left to wait, in place of a Flash.
 	Released map[string]any
-	Nav      store.NavCounts
-	DB       DBStatus
+	// Owed is the notice of a payment that is missing, for owners on the hosted service.
+	Owed map[string]any
+	Nav  store.NavCounts
+	DB   DBStatus
 
 	// Degraded means some of the data on this page could not be loaded, so the
 	// page can say so instead of presenting the gaps as facts.
@@ -249,6 +257,16 @@ func (b *Base) Shell(w http.ResponseWriter, r *http.Request, title, active strin
 		}
 		data.Released, data.Flash = box, nil
 		data.Degraded = data.Degraded || !whole
+	}
+
+	// The page that puts it right says it all itself.
+	if b.Owed != nil && b.Can(r, roles.ChangePlan) && !strings.HasSuffix(r.URL.Path, "/admin/plan/fix") {
+		owed, err := b.Owed(b.Root)
+		if err != nil {
+			log.Printf("page: the payment that is missing: %v", err)
+			data.Degraded = true
+		}
+		data.Owed = owed
 	}
 
 	if !isNil(b.Switching) {

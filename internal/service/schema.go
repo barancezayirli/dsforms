@@ -363,6 +363,8 @@ CREATE TABLE IF NOT EXISTS missing_payments (
     invoice         TEXT NOT NULL,
     disputed        INTEGER NOT NULL,
     confirm         INTEGER NOT NULL,
+    open_cents      INTEGER NOT NULL DEFAULT 0, -- what the open invoice is over
+    open_currency   TEXT NOT NULL DEFAULT '',
     tried           TEXT NOT NULL,
     refused_kind    TEXT NOT NULL,
     refused_brand   TEXT NOT NULL,

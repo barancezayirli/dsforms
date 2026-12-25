@@ -3,6 +3,7 @@ package hosted
 import (
 	"context"
 	"errors"
+	"log"
 	"strconv"
 	"strings"
 	"time"
@@ -77,22 +78,28 @@ func (b *Background) whatIsMissing(ctx context.Context, organization string, cho
 }
 
 // tryAgain switches Stripe's own tries off, and has the open payment tried: once with each card
-// that wasn't tried, and once on the seventh day. It says whether nothing is missing any more.
+// that wasn't tried, and once on the seventh day, or later where that was missed. It says
+// whether nothing is missing any more. Only a Stripe that is away is an error: it puts off the
+// end too, which is Stripe's as well.
 func (b *Background) tryAgain(ctx context.Context, organization string, kept service.Missing, sub pay.Subscription) (done bool, err error) {
 	if sub.Open == nil {
 		return false, nil
 	}
 	if err := b.o.Till.StopTries(ctx, "stop/"+sub.Open.ID, sub.Open.ID); err != nil {
-		return false, err
+		if putsOff(ctx, err) {
+			return false, err
+		}
+		log.Printf("organization %s: Stripe's own tries of an open payment go on: %v", organization, err)
 	}
-	if kept.Disputed {
-		return false, nil // the open one is a later month, and waits for its turn
+	// A dispute leaves an open one of a later month, which waits for its turn. With no card
+	// there is nothing to try.
+	if kept.Disputed || sub.Card.Kind == "" {
+		return false, nil
 	}
 	now := b.now()
-	card := service.CardKey(sub.Card)
-	other := card != kept.Tried
+	other := service.CardKey(sub.Card) != kept.Tried
 	seventh := !now.Before(pay.TriesAgain(kept.Since))
-	if !other && (kept.Seventh || !seventh || !now.Before(pay.EndsUnpaid(kept.Since))) {
+	if !other && (kept.Seventh || !seventh) {
 		return false, nil
 	}
 	// A key of its own for each card: asked twice with one, the bank is asked once.
@@ -101,16 +108,25 @@ func (b *Background) tryAgain(ctx context.Context, organization string, kept ser
 		key = fixKey(sub.Open.ID, sub.Card)
 	}
 	got, err := b.o.Till.PayAgain(ctx, key, sub.Open.ID)
-	if errors.Is(err, pay.ErrNothingToPay) {
+	switch {
+	case errors.Is(err, pay.ErrNothingToPay):
 		return true, nil
-	}
-	if err != nil {
+	case err != nil && putsOff(ctx, err):
 		return false, err
+	case err != nil:
+		// It counts as a try that was refused. The error has no id of Stripe.
+		log.Printf("organization %s: an open payment couldn't be tried: %v", organization, err)
 	}
-	if err := b.o.Main.MissingTried(organization, card, kept.Seventh || seventh); err != nil {
+	if err := b.o.Main.MissingTried(organization, sub.Card, kept.Seventh || seventh, got.Outcome == pay.Refused); err != nil {
 		return false, err
 	}
 	return got.Outcome == pay.Done, nil
+}
+
+// putsOff says that a call is to be made again: Stripe is away, so that nothing is known of
+// what was asked, or the program stops.
+func putsOff(ctx context.Context, err error) bool {
+	return errors.Is(err, pay.ErrAway) || ctx.Err() != nil
 }
 
 // fixKey is the key with which an open payment is tried with another card, by the look and by

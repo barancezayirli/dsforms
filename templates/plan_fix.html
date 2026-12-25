@@ -1,0 +1,41 @@
+{{template "base" .}}
+
+{{define "content"}}
+{{template "page-head" (dict "Title" .Heading "Dir" "ltr" "Text" .Says)}}
+
+<div class="row">
+  <div class="col-main">
+    <div class="card">
+      {{if .Pay}}
+      <div class="field-grid field-beside">
+        {{with .Open}}<div class="field-key">Open</div><div class="field-val">{{.}}</div>{{end}}
+        {{with .Card}}<div class="field-key">Card</div><div class="field-val">{{.}}</div>{{end}}
+      </div>
+      <div class="cluster">
+        {{if .Confirm}}<form method="post" action="{{$.Root}}/admin/plan/fix">
+          <input type="hidden" name="press" value="{{.Press}}">
+          <button class="btn btn-primary" type="submit">Confirm the payment</button>
+        </form>{{end}}
+        <form method="post" action="{{$.Root}}/admin/plan/fix/card">
+          <button class="btn {{if .Confirm}}btn-secondary{{else}}btn-primary{{end}}" type="submit">Pay with another card</button>
+        </form>
+        {{if .Same}}<form method="post" action="{{$.Root}}/admin/plan/fix">
+          <input type="hidden" name="press" value="{{.Press}}">
+          <button class="btn btn-secondary" type="submit">Try this card again</button>
+        </form>{{end}}
+      </div>
+      {{else}}
+      <p>There is nothing to pay now. The bank decides.</p>
+      {{end}}
+    </div>
+  </div>
+  <div class="col-side">
+    <div class="card">
+      <span class="card-title">What happens next</span>
+      <div class="stack">
+        {{range .Next}}<div><strong>{{.Day}}</strong><br><span class="muted" dir="auto">{{.Says}}</span></div>{{end}}
+      </div>
+    </div>
+  </div>
+</div>
+{{end}}
