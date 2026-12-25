@@ -58,9 +58,9 @@ const saysNothing = /^\s*\/\/|\blog\.Print|\bb\.say\(|\.Header(\(\))?\./;
 /**
  * What stands in quotes on a line of Go. The one word by which something is looked up, as in box["Text"], is said to nobody.
  * A key where a map is written down is kept, since a page may show it. The layout by which a date is written, as in
- * Format("January"), is no word either: what a page has in its place is the month.
+ * Format("January"), is no word either: what a page has in its place is the month. One with a word of its own is kept.
  */
-export const quotedOn = (line: string) => [...line.replace(/(?<=\w)\["\w+"\]|(?<=\.Format\()"[^"]*"/g, '').matchAll(/"([^"]*)"/g)].map((m) => m[1]!);
+export const quotedOn = (line: string) => [...line.replace(/(?<=\w)\["\w+"\]|(?<=\.Format\()"(?:January|Jan|Monday|Mon|MST|PM|[\d\s.,:/+TZ-])*"/g, '').matchAll(/"([^"]*)"/g)].map((m) => m[1]!);
 
 /**
  * What the pages of these files of internal/hosted say that no template has: all that stands in quotes there and reads as a
