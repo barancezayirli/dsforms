@@ -79,7 +79,7 @@ func (o *Organization) Billing(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := handler.Isolate(organization.Name)
-	d := handler.BillData{PageData: o.Shell(w, r, "Plan", "plan"), Says: name + " is on the " + may.Name + " plan."}
+	d := handler.BillData{PageData: o.knowing(t.standing).Shell(w, r, "Plan", "plan"), Says: name + " is on the " + may.Name + " plan."}
 	switch {
 	case forBank(t.change): // nothing comes before the owner did it, as the page of the plan says
 		d.Confirm, d.ConfirmBy = o.bankWaits(t)
@@ -388,7 +388,7 @@ func (o *Organization) Cancel(w http.ResponseWriter, r *http.Request) {
 			to()
 			return
 		}
-		o.ask(w, r, "Plan", "plan", handler.AskData{Question: o.cancelQuestion(t, handler.Isolate(organization.Name)),
+		o.knowing(t.standing).ask(w, r, "Plan", "plan", handler.AskData{Question: o.cancelQuestion(t, handler.Isolate(organization.Name)),
 			Below: "plan/cancel", Back: "plan/payment"})
 		return
 	}

@@ -53,21 +53,36 @@ func (b *Background) Owed(organization string) func(root string) (map[string]any
 		if err != nil {
 			return nil, err
 		}
-		now := b.now()
-		if !missing(s, now) {
-			return nil, nil
-		}
-		s = s.At(now)
-		since, ends := handler.Day(s.Failed), handler.Day(pay.EndsUnpaid(s.Failed))
-		says, link := "The payment of "+since+" did not go through. Fix it before "+ends+".", "Fix payment"
-		switch {
-		case s.Disputed:
-			says, link = "The payment of "+since+" is disputed. All works until "+ends+".", "See what happens"
-		case s.Confirm:
-			says = "Confirm the payment of " + since + " before " + ends + "."
-		}
-		return handler.OwedNotice(says, link, fixPage(root)), nil
+		return b.owedNotice(s, root), nil
 	}
+}
+
+// owedNotice is that notice for how an organization stands, or nil.
+func (b *Background) owedNotice(s pay.Standing, root string) map[string]any {
+	now := b.now()
+	if !missing(s, now) {
+		return nil
+	}
+	s = s.At(now)
+	since, ends := handler.Day(s.Failed), handler.Day(pay.EndsUnpaid(s.Failed))
+	says, link := "The payment of "+since+" did not go through. Fix it before "+ends+".", "Fix payment"
+	switch {
+	case s.Disputed:
+		says, link = "The payment of "+since+" is disputed. All works until "+ends+".", "See what happens"
+	case s.Confirm:
+		says = "Confirm the payment of " + since + " before " + ends + "."
+	}
+	return handler.OwedNotice(says, link, fixPage(root))
+}
+
+// knowing is the organization for a page that has read how it stands: the notice is made of that,
+// so that nothing is read twice and the page is whole or says that something is wrong.
+func (o *Organization) knowing(s pay.Standing) *Organization {
+	with := *o
+	if o.Owed != nil {
+		with.Owed = func(root string) (map[string]any, error) { return o.Behind.owedNotice(s, root), nil }
+	}
+	return &with
 }
 
 // owing is how the organization stands where a payment is missing. For any other the answer is
