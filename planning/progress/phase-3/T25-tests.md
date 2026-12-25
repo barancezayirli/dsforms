@@ -70,3 +70,11 @@ My choices:
 - Added in those hours, where something was noted: T24's sentence of the month that is just beginning, and no sum.
 - Kept in time and Stripe away until the extra is over there: it stays over, nothing is charged for it, and each owner and whoever runs the service are told once. The words are the builder's; they name the extra and the organization.
 - An extra around the turn of a month, in every order with what was noted: the table of `hosted_change_grid_test.go`, written up in `T26-tests.md`.
+
+## After the strict look
+
+`hosted_change_after_test.go`, one choice after another, held against what each of them does to the wish (`aWish`):
+
+- D4: `TestAnExtraThatWasStoppedStaysStopped` (email stopped, then any two choices of the plan or "Keep it") and `TestAnExtraAloneThatWasStoppedStaysStopped` (a plan bought beside extras that were stopped, all or one). After each: what Stripe has noted, both pages, "Email until March 31" on the page of payment and on those of the plans, and what April costs.
+- D5: `TestTwoChoicesWhileStripeIsAwayOverTheTurn`, a second press while the first still waits: each two choices once, the rest in `TestSlow_`, with Stripe back before and after its own turn. One email for each owner that names the plan and the extra where both differ from the last wish, and one for whoever runs the service, whose words are the builder's.
+- To keep an extra of a plan that was cancelled keeps it alone, as in the table of the grid. To keep the plan after that brings back the plan beside it.
