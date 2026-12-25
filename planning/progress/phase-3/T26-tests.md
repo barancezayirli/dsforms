@@ -39,3 +39,15 @@ The commit with `Tests: T26`. Red: `tdd.sh red -- go test <package> -run '^Name$
 
 - Coming back from the page of the card asks Stripe once, and a page by itself asks nothing: gone over against a rough build that does so. No test here counted on more.
 - The other card of `hosted_card_test.go` is a plain one now, and not the one that is disputed: with T27 a dispute ends the plan. The open payment may be tried by the service itself (T27) or at Stripe, and is charged to the new card either way.
+
+## With T24 merged in, and time that passes over a step
+
+- To cancel and to keep are written down before Stripe is asked, as every choice of T24 is, and finished by the same looks: nobody has to press again. `TestStripeIsAwayWhenSomebodyCancels` asked for the opposite and says so now. The page reads "is being confirmed", in T24's words, and not that it is done.
+- `hosted_cancel_days_test.go`: the end comes on its day without news, with Stripe away, with the service off or begun anew each day; what is pressed while Stripe is away is done a minute later, also after a stop or a lost answer; a cancellation that comes too late is noted for the next 1st and told once, also over an extra or a plan that was to stop; a plan that is kept in time goes on.
+- Gone over against a throwaway build of these pages on T24's code. Four things had to change beside the pages:
+  - `finish` forgets a "keep" as soon as the copy here says that the plan is over, which it does at midnight. Stripe has the month for ten hours more.
+  - `Turn` of a change is `PaidUntil`. Where the news of the last payment is lost that is a day that is over, and a choice made in time is told as one that came too late.
+  - The comparison of the night doesn't look at `PaidUntil`, so a month that was paid without news is noticed within a week only: until then the pages name a day that is over as the next payment, and the old card.
+  - The page of the plan names no next payment for a plan that ends.
+- My choice: kept in time and Stripe away until the plan is over there, each owner and whoever runs the service are told once that it has ended. The words are the builder's.
+- The receipts have no such step: nothing is written down, and the page asks Stripe each time.
