@@ -14,6 +14,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/config"
 	"github.com/barancezayirli/formward/internal/dirstate"
+	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 )
 
@@ -454,6 +455,51 @@ func TestTheCommandsOfAnInstallOnTheHostedService(t *testing.T) { // ORG-AC29, O
 		}
 		if after := dirstate.Of(t, filepath.Dir(in.path)) + dirstate.Of(t, h.dir); after != before {
 			t.Errorf("ORG-AC29 %s: the folders changed.\nbefore:\n%s\nafter:\n%s", what, before, after)
+		}
+	}
+}
+
+// TestTheListSaysWhichExceptionHolds: one holds through its last day in UTC, wherever the
+// computer stands, and what the list says of it changes at the moment at which the plan does.
+func TestTheListSaysWhichExceptionHolds(t *testing.T) { // ORG-AC17, ORG-D6
+	h := newHosted(t)
+	works(t, smallPlan...)
+	id, other := h.organization("Boxworks", "ada@x.example"), h.organization("Greenfield", "omar@x.example")
+	nine := 9
+	for organization, day := range map[string]string{id: "2027-03-31", other: "2999-03-31"} {
+		last, err := time.Parse(time.DateOnly, day)
+		h.must(err)
+		h.must(h.SetException(service.Exception{Organization: organization, Exception: plan.Exception{Change: plan.Change{Forms: &nine}, LastDay: last}, Why: "their campaign"}))
+	}
+	real := now
+	t.Cleanup(func() { now = real })
+	over := time.Date(2027, 4, 1, 0, 0, 0, 0, time.UTC)
+	for _, one := range []struct {
+		at    time.Time
+		holds bool
+	}{
+		{over.AddDate(0, -1, 0), true}, {over.Add(-24 * time.Hour), true}, {over.Add(-time.Nanosecond), true},
+		{over, false}, {over.Add(time.Nanosecond), false}, {over.AddDate(1, 0, 0), false},
+	} {
+		for _, zone := range []*time.Location{time.UTC, time.FixedZone("east", 14*3600), time.FixedZone("west", -11*3600)} {
+			at := one.at.In(zone)
+			now = func() time.Time { return at }
+			h.Now = now
+			if holds := h.forms(id) == 9; holds != one.holds {
+				t.Fatalf("at %s the exception holds: %v, so this tests something else", at, holds)
+			}
+			says, not := "until 2027-03-31", "ended"
+			if !one.holds {
+				says, not = "ended 2027-03-31", "until"
+			}
+			list := works(t, "org", "list")
+			mine := strings.Join(row(t, list, id), " ")
+			if !strings.Contains(mine, "forms=9 "+says+", because") || strings.Contains(mine, not) {
+				t.Errorf("ORG-AC17 at %s the list says %q, want %q and not %q", at, mine, says, not)
+			}
+			if theirs := strings.Join(row(t, list, other), " "); !strings.Contains(theirs, "forms=9 until 2999-03-31, because") {
+				t.Errorf("ORG-AC17 at %s the list says of one that holds %q", at, theirs)
+			}
 		}
 	}
 }

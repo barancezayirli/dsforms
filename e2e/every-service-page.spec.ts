@@ -22,6 +22,7 @@ const answers: Record<string, string[]> = {
   '/admin/members': ['members.html'], '/admin/members/invite': ['members_invite.html'],
   '/invite': ['invite.html', 'account_state.html'], '/invite/{secret}': ['invite.html', 'account_state.html'],
   '/admin/plan': ['plan.html'],
+  '/notify/{secret}': ['account_state.html'], '/notify/done': ['account_state.html'],
 };
 
 /** Words that no state on the list can show, each with why. */
@@ -132,6 +133,33 @@ function seenTitles(seen: string, file: string) {
   expect.soft(titles.filter((title) => !ofAnInvite.includes(title) && !seen.includes(title)), `titles in internal/hosted that no state of ${file} on the list has: add the state to support/service-pages.ts`).toEqual([]);
 }
 
+/**
+ * How a card that says how something stands differs from its drawing (auth.verify.done and the like): the icon is 34 px
+ * under the top of the card, 28 to 36 here, or as far under a notice that stands there, less what the card keeps free
+ * itself; and the words have all of the card's width.
+ */
+async function iconOutOfPlace(page: Page) {
+  const wrong: string[] = [];
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const is = await page.evaluate(() => {
+      const [card, icon, empty] = ['.bare .card', '.bare .card .empty-icon', '.bare .card .empty'].map((s) => document.querySelector<HTMLElement>(s));
+      if (!card || !icon || !empty) return null;
+      const inside = (el: HTMLElement) => { const { paddingLeft, paddingRight } = getComputedStyle(el); return el.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight); };
+      const notice = card.querySelector('.notice')?.getBoundingClientRect().bottom;
+      return { top: Math.round(icon.getBoundingClientRect().top - (notice ?? card.getBoundingClientRect().top)), underNotice: notice !== undefined, words: Math.round(inside(empty)), card: Math.round(inside(card)) };
+    });
+    if (!is) {
+      wrong.push(`${width} px: no card with an icon`);
+      continue;
+    }
+    const [from, to] = is.underNotice ? [20, 36] : [28, 36];
+    if (is.top < from || is.top > to) wrong.push(`${width} px: the icon is ${is.top} px under ${is.underNotice ? 'the notice' : 'the top of its card'}, and drawn ${from} to ${to}`);
+    if (is.words < is.card) wrong.push(`${width} px: the words have ${is.words} px of the ${is.card} px in their card, and are drawn over all of them`);
+  }
+  return wrong;
+}
+
 /** Opens a state on a service of its own, looks at it, and says what it had. */
 async function visit(browser: Browser, state: ServiceState, allowStatus: (status: number) => void) {
   const mail = await keptMail();
@@ -154,6 +182,7 @@ async function visit(browser: Browser, state: ServiceState, allowStatus: (status
       unfilled ??= await mistaken(page, state.template);
     });
     found.push(...(unfilled ?? []).map((one) => `for a password manager: ${one}`));
+    if (state.template === 'account_state.html' || state.template === 'invite.html') found.push(...(await iconOutOfPlace(page)));
   } catch (e) {
     found = [`it was not looked at to the end: ${(e as Error).message}`];
   }

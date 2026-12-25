@@ -73,6 +73,22 @@ test('GRD-AC17: a wrong password is said above the fields, and the keyboard goes
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeFocused();
 });
 
+for (const [what, path, status] of [['a list with nothing in it', '/admin/search', 200], ['a page without a card', '/no-such-page', 404]] as const) {
+  test(`GRD-D1: ${what} keeps its room around the words`, async ({ page, allowStatus }) => {
+    await signIn(page);
+    allowStatus(status);
+    await page.goto(path);
+    for (const size of [phone, wide]) {
+      await page.setViewportSize(size);
+      const room = await page.locator('.empty').evaluate((el) => {
+        const { paddingLeft, paddingRight } = getComputedStyle(el);
+        return [Math.round(el.querySelector('.empty-icon')!.getBoundingClientRect().top - el.getBoundingClientRect().top), paddingLeft, paddingRight];
+      });
+      expect(room, `above the icon and beside the words, ${size.width} px`).toEqual([32, '24px', '24px']);
+    }
+  });
+}
+
 test('T16: with the script the search field names the key that goes to it, and the key does', async ({ page }) => {
   await signIn(page);
   await expect(page.getByText('⌘K')).toBeVisible();

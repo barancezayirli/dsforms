@@ -329,7 +329,10 @@ func TestTheDaysOfWhatWaits(t *testing.T) { // ORG-AC20, ORG-D3, limit.waiting.s
 	if is := waitingDays(a); !slices.Equal(is, want) {
 		t.Errorf("limit.waiting.some the list of the days is\n%s\nwant\n%s", strings.Join(is, "\n"), strings.Join(want, "\n"))
 	}
-	plainly(notice(t, a, "71 messages are waiting")).saysAll(t, "limit.waiting.close", "9 messages are deleted in 3 days")
+	box := plainly(notice(t, a, "71 messages are waiting"))
+	if !strings.HasPrefix(strings.TrimSpace(box.reads()), "9 messages are deleted in 3 days 71 messages are waiting.") {
+		t.Errorf("limit.waiting.close the box begins %q, want what is deleted as its title and then how many wait", box.reads())
+	}
 	if found := keptBack.FindString(a.body); found != "" {
 		t.Errorf("ORG-D3 the list shows %q", found)
 	}

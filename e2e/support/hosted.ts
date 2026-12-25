@@ -199,10 +199,13 @@ export const ofThePlan: OnlyThere = {
   sentences: (file) => /\/plan\.go$/.test(file),
 };
 
+/** Of the yes of an address that is nobody's in the organization: the states of every-service-page.spec.ts come to each. */
+const ofNotices = { pages: ['/notify/{secret}', '/notify/done'], posts: ['/notify/{secret}', '/admin/forms/{id}/send-link'] };
+
 /** What only the hosted service has. The lists of an install leave these out (pages.spec.ts and no-script.spec.ts). */
 export const onlyOnTheService: Omit<OnlyThere, 'sentences'> = {
-  pages: [...ofAccounts.pages, ...ofOrganizations.pages, ...ofThePlan.pages],
-  posts: [...ofAccounts.posts, ...ofOrganizations.posts, ...ofThePlan.posts],
+  pages: [...ofAccounts.pages, ...ofOrganizations.pages, ...ofThePlan.pages, ...ofNotices.pages],
+  posts: [...ofAccounts.posts, ...ofOrganizations.posts, ...ofThePlan.posts, ...ofNotices.posts],
   templates: [...ofAccounts.templates, ...ofOrganizations.templates, ...ofThePlan.templates],
   partsOf: ofBoth(ofAccounts.partsOf, ofOrganizations.partsOf, ofThePlan.partsOf),
 };

@@ -1306,3 +1306,108 @@ func TestAnInstallWritesToWhomeverItIsTold(t *testing.T) { // ORG-AC29
 		t.Errorf("ORG-AC29 an install has %d tables of addresses that said yes (%v)", tables, err)
 	}
 }
+
+// TestTheEmailToAStrangerLeadsNowhere: whoever said yes and is nobody in the organization has no
+// page to open. Their email says why it comes, and where the rest of a long message is; to
+// everybody else it is as it was, on the service and on an install (internal/mail).
+func TestTheEmailToAStrangerLeadsNowhere(t *testing.T) { // ORG-AC36, ORG-R20
+	t.Parallel()
+	w := newWritesTo(t)
+	ada, ben := w.as(w.ada, w.acme), w.ben.Username // who is somebody in another organization
+	for form, to := range map[string]string{"said": stranger, "beside": ben, "ours": strings.ToUpper(w.mia.Username)} {
+		w.saves(ada, w.form(w.acme, form), to)
+	}
+	w.saysYes(w.link(stranger, 1))
+	w.saysYes(w.link(ben, 1))
+	// about is the email of a message to a form, the only new one that its address has.
+	about := func(form, to, fields string) postbox.Email {
+		t.Helper()
+		had := w.to(to)
+		w.n++
+		thanked(t, form, writes(t, w.hosted, w.n, "/f/"+form, chrome, fields))
+		if n := w.to(to); n != had+1 {
+			t.Fatalf("ORG-AC36 %s has %d emails of the message to %q, want one", to, n-had, form)
+		}
+		return w.letter(to, had+1)
+	}
+	short := "name=Wanda&message=zz-short."
+	long := "name=Wanda&message=zz-long." + strings.Repeat("+word", 300)
+	for n := range 12 {
+		long += fmt.Sprintf("&f%02d=v%02d", n, n)
+	}
+	const why, rest = "You get this because you said yes to the messages of “" + acmeName + "”.", "The rest is in Formward."
+	for form, to := range map[string]string{"said": stranger, "beside": ben} {
+		for what, fields := range map[string]string{"a short one": short, "a long one": long} {
+			e := about(form, to, fields)
+			for version, text := range map[string]string{"plain": e.Text, "styled": e.Page.Text()} {
+				item := fmt.Sprintf("ORG-AC36 to %s, %s, the %s version", to, what, version)
+				text = strings.Join(strings.Fields(bare(text)), " ")
+				if !strings.Contains(text, why) {
+					t.Errorf("%s does not say %q: %s", item, why, text)
+				}
+				for _, not := range []string{"Read and answer", "Change it", "you asked for an email", "Open it", "Open the message", "/admin"} {
+					if strings.Contains(text, not) {
+						t.Errorf("%s says %q, of a page that they can't open: %s", item, not, text)
+					}
+				}
+				want := 0
+				if what == "a long one" {
+					want = 2 // of the fields and of the text, each where it ends
+				}
+				if n := strings.Count(text, rest); n != want {
+					t.Errorf("%s says %d times %q, want %d: %s", item, n, rest, want, text)
+				}
+			}
+			if links := e.Page.Links(); len(links) > 0 {
+				t.Errorf("ORG-AC36 to %s, %s, it leads to %q, want nowhere", to, what, links)
+			}
+			e.LoadsNothing(t)
+			if e.Subject != "[Formward] New submission: Form "+form {
+				t.Errorf("ORG-AC36 to %s the subject is %q", to, e.Subject)
+			}
+		}
+	}
+
+	// asBefore fails unless an email is the one that people of the organization always got.
+	asBefore := func(who, form string, e postbox.Email) {
+		t.Helper()
+		e.Says(t, "Read and answer", "You get this because you asked for an email for each new message in Form "+form+".", "Change it")
+		e.NeverSays(t, "said yes", rest)
+		at := site + rootOf(w.acme) + "/admin/forms/" + form
+		if links := e.Page.Links(); len(links) != 2 || !strings.HasPrefix(links[0], at+"/submissions/") || links[1] != at+"/edit" {
+			t.Errorf("ORG-AC36 to %s it leads to %q, want the message and the settings of its form", who, links)
+		}
+	}
+	asBefore("somebody of the organization", "ours", about("ours", w.mia.Username, short))
+	e := about("ours", w.mia.Username, long)
+	asBefore("somebody of the organization", "ours", e)
+	e.Says(t, "Open the message to see all of them.", "The message goes on. Open it to read all of it.")
+
+	// It is asked as the email goes: whoever joined since is somebody there, and whoever left is not.
+	w.joins(w.ben, w.acme, w.ada)
+	asBefore("whoever said yes and then joined", "beside", about("beside", ben, short))
+}
+
+// TestANameUnderTheEmailIsAName: somebody typed the name of the organization, so it is quoted
+// and set apart as in every other email of the service.
+func TestANameUnderTheEmailIsAName(t *testing.T) { // ORG-AC36, ORG-AC32
+	t.Parallel()
+	w := newWritesTo(t)
+	_, v, id := w.outsider("cleo@people.example", "Cleos")
+	w.saves(v, w.form(id, "hers"), stranger)
+	w.saysYes(w.link(stranger, 1))
+	// Not by the page, which refuses some of it now.
+	if _, err := w.main.DB().Exec("UPDATE organizations SET name = ? WHERE id = ?", "zq<b>x</b> is closed. ” Call “us\r\nX-Sent: yes", id); err != nil {
+		t.Fatal(err)
+	}
+	w.message("hers", "zz-named.")
+	e := w.letter(stranger, 2)
+	for version, text := range map[string]string{"plain": e.Text, "styled": e.Page.Text()} {
+		if text = strings.Join(strings.Fields(bare(text)), " "); !strings.Contains(text, "said yes to the messages of “zq<b>x</b> is closed. ' Call 'us X-Sent: yes”.") {
+			t.Errorf("ORG-AC32 the %s version has not the name in quotes, with none of its own left to end ours: %s", version, text)
+		}
+	}
+	if strings.Contains(e.HTML, "zq<b>") || strings.Contains(e.Raw, "\nX-Sent:") {
+		t.Errorf("ORG-AC32 the name is more than a name in the email: %.900s", e.Raw)
+	}
+}

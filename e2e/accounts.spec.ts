@@ -138,6 +138,10 @@ test('ORG-AC5: a wrong password, as whoever signs in sees it', async ({ page }) 
   await page.goto('/admin/login');
   await signsIn(page, ada, 'a passphrase that is wrong');
   for (const words of ['Invalid email or password.', 'Just signed up? Open the link in our email first.']) await expect(main(page)).toContainText(words);
+  await expect(field(page, 'Email'), 'what was typed').toHaveValue(ada);
+  await expect(field(page, 'Password')).toBeFocused();
+  await expect(field(page, 'Password')).toHaveValue('');
+  expect(new URL(page.url()).pathname + new URL(page.url()).search, 'nothing that was typed is in the address').toBe('/admin/login');
 });
 
 test('ORG-AC7: too many tries, as whoever waits sees it', async ({ page, allowStatus }) => {
