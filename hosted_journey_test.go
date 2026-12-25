@@ -236,6 +236,7 @@ type openTab struct {
 	path string
 	form url.Values
 	sum  int64 // that the page named, -1 where it can't be told
+	half bool  // it is one of the two whole cents beside half a one, and the other is right too
 }
 
 // aJourney is the service on a day, with a Stripe that sells and two organizations that have

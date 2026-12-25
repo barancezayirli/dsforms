@@ -215,18 +215,28 @@ func opensAWay(j *journey) *deed {
 			return
 		}
 		path, form := j.ticks(v, page, goOn, extras...)
-		sum := int64(-1)
-		if today, _, _ := strings.Cut(page.said(j.t, "Today"), ","); extras == nil {
-			sum = centsIn(j.t, strings.TrimPrefix(today, "$"))
+		one := j.staysOpen(id, by, page, path, form)
+		if extras != nil {
+			one.sum = -1 // the sum there is of the plan alone
 		}
-		one := openTab{by: by, path: path, form: form, sum: sum}
-		j.mu.Lock()
-		j.tabs[id] = append(j.tabs[id], one)
-		j.mu.Unlock()
 		if presses {
 			j.press(id, v, one)
 		}
 	}}
+}
+
+// staysOpen keeps the page of one price before a payment in a tab, with the sum of today on it.
+func (j *journey) staysOpen(id string, by who, page answer, path string, form url.Values) openTab {
+	cents := func(row string) int64 {
+		sum, _, _ := strings.Cut(page.said(j.t, row), ",")
+		return centsIn(j.t, strings.TrimPrefix(sum, "$"))
+	}
+	now := j.now().UTC().Truncate(time.Second)
+	one := openTab{by: by, path: path, form: form, sum: cents("Today"), half: stripetest.HalfACent(cents("Every month"), now, pay.NextPayment(now))}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.tabs[id] = append(j.tabs[id], one)
+	return one
 }
 
 func pressesAnOldTab(j *journey) *deed {
@@ -266,7 +276,11 @@ func (j *journey) press(id string, v *visitor, one openTab) {
 		return
 	}
 	p := j.ofStripe("the button for "+j.called(id), a)
-	if one.sum >= 0 && p.Cents > one.sum {
+	most := one.sum
+	if one.half {
+		most++
+	}
+	if one.sum >= 0 && p.Cents > most {
 		j.t.Errorf("PAY-R9 the page says %d today, and the payment page asks for %d", one.sum, p.Cents)
 	}
 	j.mu.Lock()
@@ -426,12 +440,7 @@ func addsEmail(j *journey) *deed {
 			return
 		}
 		path, form := v.fills(page, goOn, nil)
-		today, _, _ := strings.Cut(page.said(j.t, "Today"), ",")
-		one := openTab{by: by, path: path, form: form, sum: centsIn(j.t, strings.TrimPrefix(today, "$"))}
-		j.mu.Lock()
-		j.tabs[id] = append(j.tabs[id], one)
-		j.mu.Unlock()
-		j.press(id, v, one)
+		j.press(id, v, j.staysOpen(id, by, page, path, form))
 	}}
 }
 

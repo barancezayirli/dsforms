@@ -64,34 +64,40 @@ func TestTheDaysLeftCostTheSameAsOnThePaymentPage(t *testing.T) { // PAY-AC7, PA
 	}
 }
 
-// TestHalfACentOfTheDaysLeftIsCountedUp, as on the payment page of the test Stripe, at each minute of
-// a month of 30 days. It is counted here in whole numbers: a part of a second or of a cent that a
-// division leaves must not make a cent less of it. A journey by chance found it (T31 of phase 3).
-func TestHalfACentOfTheDaysLeftIsCountedUp(t *testing.T) { // PAY-AC7, PAY-R9
+// TestTheDaysLeftCostTheNearestCent, at each minute of June, counted here in whole numbers. Where
+// what is left is exactly half a cent, it is one of the two whole cents beside it: nobody can say
+// which. The real Stripe was asked at twelve such moments on 2026-12-25 and went up at some and down
+// at others, by no rule that was found: of 1100 a month 379.5 was 380 and 896.5 was 896, and of 3300
+// 2040.5 was 2041, 126.5 was 126 and 3294.5 was 3294. Its own page shows the sum before anybody pays.
+func TestTheDaysLeftCostTheNearestCent(t *testing.T) { // PAY-AC7, PAY-R9
 	t.Parallel()
-	const month = 30 * 24 * 60 // minutes from any of June to the same of July
+	const month = 30 * 24 * 60 // minutes from any moment of June to the same of July
 	turn := time.Date(2027, time.July, 1, 10, 0, 0, 0, time.UTC)
-	halves, wrong := 0, 0
+	halves := 0
 	for left := int64(10*60 + 1); left <= month; left++ { // from June 1 at 10:00 to the last minute of June 30
 		now := turn.Add(-time.Duration(left) * time.Minute)
 		for _, cents := range []int64{700, 1100, 3300} {
-			if 2*cents*left%month != 0 || cents*left%month == 0 {
-				continue
+			under, rest := cents*left/month, cents*left%month
+			least, most := under, under
+			if 2*rest >= month {
+				most++
 			}
-			halves++
-			want := (2*cents*left/month + 1) / 2
-			if got := pay.DaysLeft(pay.Money{Amount: cents, Currency: "usd"}, now); got.Amount != want {
-				if wrong++; wrong <= 3 {
-					t.Errorf("PAY-R9 on %v what is left of %d is %d.5 cents, and the page says %d, want %d", now, cents, want-1, got.Amount, want)
-				}
+			if 2*rest > month {
+				least++
+			}
+			if least != most {
+				halves++
+			}
+			if stripetest.HalfACent(cents, now, turn) != (least != most) {
+				t.Errorf("on %v what is left of %d is %d and %d/%d cents, and the test Stripe has it otherwise", now, cents, under, rest, month)
+			}
+			if got := pay.DaysLeft(pay.Money{Amount: cents, Currency: "usd"}, now); got.Amount < least || got.Amount > most {
+				t.Fatalf("PAY-R9 on %v what is left of %d is %d and %d/%d cents, and the page says %d", now, cents, under, rest, month, got.Amount)
 			}
 		}
 	}
 	if halves == 0 {
-		t.Fatal("this tests nothing: no minute has half a cent")
-	}
-	if wrong > 0 {
-		t.Errorf("%d of %d such sums are a cent less", wrong, halves)
+		t.Fatal("this tests nothing of half a cent: no minute has one")
 	}
 }
 

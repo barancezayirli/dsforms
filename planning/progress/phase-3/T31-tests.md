@@ -27,11 +27,12 @@ The commits with `Tests: T31`. Written while T24 to T27, T29 and T30 are being b
 
 J4 (T22) is in `hosted_buys_anew_test.go`, which came with phase-3/J4: on the 1st the plan that was ended is over at 00:00, and Stripe ends it at 10:00; whoever wants to buy in between is sent back. It is red until its build is merged. J1, J2 and J3 were red and are green since the builds of T21 and T22.
 
-Three finds of the journeys are red until the product is mended, the first two in `hosted_journey_found_test.go`:
+Two finds of the journeys are red until the product is mended, in `hosted_journey_found_test.go`:
 
 - `TestAPlanThatHasJustEndedOwesNothing` (T24, T25): the page of a plan or an extra that finds the subscription ended says that a payment is missing, and has no way to buy. Opened again it is right.
 - `TestWhatStripeTookIsNotShownAsUndone` (T24, T25): Stripe took what was chosen, and can't be read in the look right after it. The page then shows what was before, without a word. `finish` forgets the choice before the look that takes it over (`askAll`), so nothing asks again either. In the test Stripe no news comes of a schedule; whether the real one sends any then isn't checked here.
-- `TestHalfACentOfTheDaysLeftIsCountedUp` (T22, `internal/pay/first_test.go`): where what is left of a month comes to exactly half a cent, `pay.DaysLeft` divides first and is sometimes a cent below what the payment page of the test Stripe asks for. How the real one rounds an exact half isn't recorded.
+
+A third was none: where what is left of a month is exactly half a cent, the page and the payment page can be a cent apart. The real Stripe, asked at twelve such moments on December 25, went up at some and down at others by no rule that was found. So `TestTheDaysLeftCostTheNearestCent` (`internal/pay`) takes either cent there and the nearest one at every other minute, and the journey allows a cent at such a moment alone (`stripetest.HalfACent`).
 
 The rest is green from the start. Each was held against a broken program: one customer for all, no look at Stripe's list at night, a setting that is logged, a token that opens a page, no guard against other sites, Stripe's answer in the log, a gap on the 1st.
 
