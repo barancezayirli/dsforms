@@ -2,6 +2,7 @@ package hosted_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -188,4 +189,59 @@ func TestKilledAtEachStepOfADeletionThatFindsAPayment(t *testing.T) { // PAY-AC3
 			t.Errorf("PAY-AC37 whoever runs the service was told %d times, want once", n)
 		}
 	})
+}
+
+// TestWithoutStripeWhatHasEndedIsGoneAtOnce: there is nothing to be ended, so nothing waits for a
+// Stripe that may never be set up again. One whose plan goes on stays, for nobody could end that.
+func TestWithoutStripeWhatHasEndedIsGoneAtOnce(t *testing.T) { // PAY-AC37, PAY-R4, PAY-AC36
+	t.Parallel()
+	for what, does := range map[string]func(s *shop, r *running){
+		"it never paid, and is known at Stripe": func(s *shop, _ *running) {
+			s.customerIs(0, s.stripe.Does("POST", "customers", "metadata[organization]", s.ids[0])["id"].(string))
+		},
+		"its subscription has ended": func(s *shop, r *running) {
+			_, one := s.buys(0, "small")
+			s.hears(r)
+			r.catchesUp()
+			s.stripe.Does("DELETE", "subscriptions/"+one)
+		},
+		"its plan goes on": func(s *shop, _ *running) { s.buys(0, "small") },
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			s, r := opensAt(t, 2, march)
+			does(s, r)
+			s.buys(1, "small")
+			s.hears(r)
+			r.catchesUp()
+			stands := s.standing(0)
+			goesOn := stands.GoesOn()
+			if stands.Customer == "" || goesOn != (what == "its plan goes on") {
+				t.Fatalf("where %s it stands as %+v", what, stands)
+			}
+			r.stops()
+			asked := len(s.stripe.Asked())
+			r = s.starts(setup{})
+			err := r.deletes(0)
+			r.settled()
+			if goesOn {
+				if !errors.Is(err, service.ErrPaidFor) {
+					t.Errorf("PAY-AC36 without Stripe one that pays is answered with %v, want %v", err, service.ErrPaidFor)
+				}
+				s.sleeps(r)
+				if _, err := r.base.Organization(s.ids[0]); err != nil {
+					t.Errorf("PAY-AC36 refused, and afterwards it isn't there: %v", err)
+				}
+			} else {
+				s.must(err)
+				s.nothingOf("without Stripe, where "+what, 0)
+			}
+			if _, err := r.base.Organization(s.ids[1]); err != nil {
+				t.Errorf("PAY-AC37 the other one isn't there: %v", err)
+			}
+			if n := len(s.stripe.Asked()) - asked; n != 0 {
+				t.Errorf("PAY-R4 without Stripe it was asked %d times", n)
+			}
+		})
+	}
 }
