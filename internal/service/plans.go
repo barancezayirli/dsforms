@@ -280,7 +280,7 @@ func (m *Main) Agreed(organization string) (plan.Plan, time.Time, error) {
 	now := m.now()
 	err := m.db.QueryRow("SELECT "+planColumns+", COALESCE(e.last_day, ''), "+extrasNow+" FROM organizations o"+planNow+
 		" LEFT JOIN exceptions e ON e.organization_id = o.id WHERE o.id = ?",
-		dbconn.Timestamp(now), inNanos(now), organization).Scan(append(p.into(), &day, &had)...)
+		dbconn.Timestamp(now), inNanos(now), inNanos(now), organization).Scan(append(p.into(), &day, &had)...)
 	if err == nil {
 		err = p.sound()
 	}
@@ -296,6 +296,16 @@ func (m *Main) Agreed(organization string) (plan.Plan, time.Time, error) {
 		return plan.Plan{}, time.Time{}, fmt.Errorf("what was agreed with organization %q: %w", organization, err)
 	}
 	return plan.Effective(p.Plan, extras, plan.Exception{}, now).Plan, last, nil
+}
+
+// PlanHas is what the plan of an organization gives by itself, with what was agreed beside it
+// (with) and without (usual): what it added to its plan is in neither.
+func (m *Main) PlanHas(organization string) (with, usual plan.Plan, err error) {
+	of, err := m.partsOf(m.db.QueryRow, organization)
+	if err != nil {
+		return plan.Plan{}, plan.Plan{}, err
+	}
+	return plan.Effective(of.plan.Plan, nil, of.exception, of.now).Plan, of.plan.Plan, nil
 }
 
 // InForce is what an organization may use now: its plan and extras, with its exception. One that is
@@ -353,7 +363,7 @@ func (m *Main) partsOf(row func(string, ...any) *sql.Row, organization string) (
 	now := m.now()
 	err := row("SELECT "+planColumns+", "+extrasNow+", e.organization_id IS NOT NULL, "+exceptionColumns+
 		" FROM organizations o"+planNow+" LEFT JOIN exceptions e ON e.organization_id = o.id WHERE o.id = ?",
-		dbconn.Timestamp(now), inNanos(now), organization).Scan(append(append(p.into(), &had, &excepted), kept.into()...)...)
+		dbconn.Timestamp(now), inNanos(now), inNanos(now), organization).Scan(append(append(p.into(), &had, &excepted), kept.into()...)...)
 	if err != nil {
 		return parts{}, fmt.Errorf("what is in force for organization %q: %w", organization, err)
 	}

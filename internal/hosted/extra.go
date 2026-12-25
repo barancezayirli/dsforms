@@ -33,12 +33,29 @@ const (
 // extraPath is the page of an extra.
 func (o *Organization) extraPath(id string) string { return o.Root + "/admin/plan/extras/" + id }
 
-// word is what an extra is called in a sentence: one of emails alone is "email".
-func word(x service.Extra) string {
-	if offerOf(x).Emails {
-		return "email"
+// word is what an extra is called in a sentence: "email" where one extra gives emails alone, of
+// those that are sold or theirs, and else its name as it is sold, in quotes.
+func (o *Organization) word(x service.Extra) string {
+	named := "“" + handler.Unmarked(x.Name) + "”"
+	if !offerOf(x).Emails {
+		return named
 	}
-	return handler.Unmarked(x.Name)
+	all, err := o.Main.Extras()
+	var standing pay.Standing
+	if err == nil {
+		standing, err = o.Main.Standing(o.ID)
+	}
+	if err != nil {
+		log.Printf("organization %s: what an extra is called: %v", o.ID, err)
+		return named
+	}
+	for _, one := range all {
+		theirs := slices.ContainsFunc(standing.Prices, func(p pay.Price) bool { return p.Product == one.Product })
+		if one.ID != x.ID && offerOf(one).Emails && (one.OnSale || theirs) {
+			return named
+		}
+	}
+	return "email"
 }
 
 // isOn says that an extra has been added.
@@ -180,7 +197,7 @@ func (o *Organization) stopQuestion(t terms, one bought) (ask handler.Question, 
 	if err != nil {
 		return ask, err
 	}
-	name := word(one.extra)
+	name := o.word(one.extra)
 	ask = handler.Question{Title: "Stop " + name + "?", Text: stopsAfter(first, lead, now, then), Yes: yes, No: "Keep " + name}
 	return ask, nil
 }
@@ -204,7 +221,7 @@ func (o *Organization) toPlan(w http.ResponseWriter, r *http.Request) {
 
 // extraData is the page of an extra before anything is said on it.
 func (o *Organization) extraData(w http.ResponseWriter, r *http.Request, x service.Extra) handler.ExtraData {
-	title := "Add " + word(x)
+	title := "Add " + o.word(x)
 	return handler.ExtraData{PageData: o.Shell(w, r, title, "plan"), Action: o.extraPath(x.ID),
 		Cancel: o.Root + "/admin/plan", CardAction: o.extraPath(x.ID) + "/card"}
 }

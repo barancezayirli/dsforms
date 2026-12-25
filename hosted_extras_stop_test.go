@@ -262,10 +262,12 @@ func TestAnExtraBesideAnother(t *testing.T) { // PAY-AC16, design E9, E30
 // anExtraPress is one press of an owner: an extra is stopped, kept or added, or the plan goes down.
 type anExtraPress func(c *counter, v *visitor)
 
-func toStop(name string) anExtraPress    { return func(c *counter, v *visitor) { c.stops(v, name) } }
-func toKeep(name string) anExtraPress    { return func(c *counter, v *visitor) { c.keepsExtra(v, name) } }
-func toAdd(short string) anExtraPress    { return func(c *counter, v *visitor) { c.adds(v, short) } }
-func toGoDown(short string) anExtraPress { return func(c *counter, v *visitor) { c.goesDown(v, short) } }
+func toStop(name string) anExtraPress { return func(c *counter, v *visitor) { c.stops(v, name) } }
+func toKeep(name string) anExtraPress { return func(c *counter, v *visitor) { c.keepsExtra(v, name) } }
+func toAdd(short string) anExtraPress { return func(c *counter, v *visitor) { c.adds(v, short) } }
+func toGoDown(short string) anExtraPress {
+	return func(c *counter, v *visitor) { c.goesDown(v, short) }
+}
 
 // besideIt is what is paid and noted before, what an owner presses then, and what holds after it.
 type besideIt struct {

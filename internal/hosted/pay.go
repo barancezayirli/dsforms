@@ -222,7 +222,10 @@ func offerOf(x service.Extra) handler.ExtraOffer {
 	offer := handler.ExtraOffer{ID: x.ID, Name: handler.Unmarked(x.Name), Price: x.Sum.Shown(),
 		Gives:  handler.Gives(x.Forms, x.Users, x.Messages, x.Emails),
 		Emails: x.Emails > 0 && x.Forms+x.Users+x.Messages == 0}
-	offer.Each = offer.Gives
+	offer.Each, offer.Icon = offer.Gives, "plus-circle"
+	if x.Emails > 0 {
+		offer.Icon = "envelope-simple"
+	}
 	if offer.Emails {
 		offer.Each = sender.Count(x.Emails)
 	}

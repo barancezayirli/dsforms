@@ -1,9 +1,8 @@
 package handler
 
 import (
-	"strings"
-
 	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/sqlfile"
 )
 
 // What plan_choose.html and plan_pay.html are given, and the words of them that depend on a
@@ -21,6 +20,7 @@ type PlanCard struct {
 
 // ExtraOffer is one extra that is sold.
 type ExtraOffer struct {
+	Icon                   string // of the sprite: an envelope where it gives emails
 	ID, Name, Gives, Price string
 	Emails                 bool   // it gives emails and nothing else, which has a sentence of its own
 	Each                   string // what stands beside its name: "5,000"
@@ -72,7 +72,7 @@ func Gives(forms, users, messages, emails int) string {
 	add(users, "user", "users")
 	add(messages, "submission", "submissions")
 	add(emails, "email", "emails")
-	return strings.Join(all, " and ")
+	return sqlfile.List(all)
 }
 
 // TodaySays is what is paid today, with why it is that. With later the sum may be taken with

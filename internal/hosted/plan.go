@@ -110,7 +110,13 @@ func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 	if missing("what was agreed", err) {
 		agreed, last = may.Plan, time.Time{}
 	}
-	d.Lines = lines(may.Plan, agreed)
+	// The card with the plan's name lists what the plan has: what was added to it stands in the
+	// card of the extras, and all of it together in what is used.
+	with, usual, err := o.Main.PlanHas(o.ID)
+	if missing("what the plan has", err) {
+		with, usual = may.Plan, may.Plan
+	}
+	d.Lines = lines(with, usual)
 	if changed := changes(may.Plan, agreed); len(changed) > 0 {
 		d.Agreed = "You have " + sqlfile.List(changed) + ", agreed with us until " + handler.DaySince(last, now) + "."
 	}

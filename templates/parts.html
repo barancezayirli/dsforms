@@ -307,7 +307,7 @@
 <ul class="has extra-rows">
   {{range .}}
   <li data-extra="{{.ID}}">
-    <svg class="i i-accent" aria-hidden="true"><use href="#ph-envelope-simple"/></svg>
+    <svg class="i i-accent" aria-hidden="true"><use href="#ph-{{.Icon}}"/></svg>
     <span><strong dir="auto">{{.Name}}</strong> {{if .On}}<span class="tag tag-blue">on</span>{{else if .Until}}<span class="tag">until {{.Until}}</span>{{end}}<br>{{if and .Emails (not .Theirs)}}Emails about new messages, and emails to your waitlists. {{end}}{{.Gives}} for {{.Price}} a month.</span>
     {{if .Add}}<a class="btn btn-secondary" href="{{.Add}}">Add</a>{{end}}
     {{with .Stop}}

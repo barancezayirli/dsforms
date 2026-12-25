@@ -84,6 +84,10 @@ func (o *Organization) terms() (t terms, err error) {
 		t.stripes = append([]pay.Price{}, t.standing.Next...)
 	}
 	t.note = wished(t.change, t.stripes)
+	// One that was stopped is over from midnight of its last day, also while Stripe is away.
+	if pending(t.change) && !now.Before(pay.MonthBegins(t.change.Turn)) {
+		t.extras = slices.DeleteFunc(t.extras, t.ends)
+	}
 	stopped, err := o.Main.StoppedExtras(o.ID)
 	// One that is noted to go on was kept by another way since, or Stripe did not take the stop.
 	t.stopped = slices.DeleteFunc(stopped, func(product string) bool {
