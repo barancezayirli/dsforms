@@ -69,9 +69,9 @@ func (h *hosted) hearsOf(body []byte, proof string, says map[string]string) answ
 	return newVisitor(h.t, h).send(req)
 }
 
-// TestTheNewsOfStripeIsNotBehindWhatGuardsForms: not where it comes from, not how fast a visitor
+// TestTheNewsOfStripeIsNotBehindTheGuardsOfForms: not where it comes from, not how fast a visitor
 // may send, and not how long a form may be. What it proves is its only way in.
-func TestTheNewsOfStripeIsNotBehindWhatGuardsForms(t *testing.T) { // PAY-R14, PAY-R15, PAY-AC31, design §3
+func TestTheNewsOfStripeIsNotBehindTheGuardsOfForms(t *testing.T) { // PAY-R14, PAY-R15, PAY-AC31, design §3
 	t.Parallel()
 	s, small := aStripe(t)
 	h := theService(t, func(d *hostedDeps) {
