@@ -6,8 +6,8 @@ import { keptMail, type KeptMail } from './support/mailserver.ts';
 import { phone } from './support/expect.ts';
 import { withoutMarks } from './support/naming.ts';
 import { menuButton } from './support/menu.ts';
-import { main, rows, switcher } from './support/parts.ts';
-import { acceptsTheTerms, button, chosen, field, invites, linkTo, says, signsUp } from './support/people.ts';
+import { button, field, main, rowOf, says, switcher } from './support/parts.ts';
+import { acceptsTheTerms, chosen, invites, linkTo, signsUp } from './support/people.ts';
 import { focused, tabInto } from './support/read.ts';
 import { first, people, second, world } from './support/service-pages.ts';
 
@@ -32,8 +32,6 @@ const test = ofTheService.extend<{ mail: KeptMail; as(email?: string): Promise<P
     await Promise.all(nobody.map((context) => context.close()));
   },
 });
-
-const rowOf = (page: Page, email: string) => rows(page).filter({ hasText: email });
 
 test.describe('without a script, on a phone', () => {
   test.use({ javaScriptEnabled: false });

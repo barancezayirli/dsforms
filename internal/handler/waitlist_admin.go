@@ -171,7 +171,7 @@ func (d waitlistFormData) DeleteQuestion() string {
 func (h *WaitlistHandler) List(w http.ResponseWriter, r *http.Request) {
 	wls, err := h.Store.ListWaitlists()
 	if err != nil {
-		h.broke(w, fmt.Errorf("waitlist list: %w", err))
+		h.Broke(w, fmt.Errorf("waitlist list: %w", err))
 		return
 	}
 	h.Render(w, "waitlists.html", waitlistListData{PageData: h.Shell(w, r, "Waitlists", "waitlists"), Waitlists: wls, Addresses: h.addresses()})
@@ -331,7 +331,7 @@ func (h *WaitlistHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrNotFound):
 		h.NotFound(w, r)
 	case err != nil:
-		h.broke(w, fmt.Errorf("waitlist delete %s: %w", id, err))
+		h.Broke(w, fmt.Errorf("waitlist delete %s: %w", id, err))
 	default:
 		h.tell(w, "success", "Waitlist deleted.")
 		http.Redirect(w, r, h.Root+"/admin/waitlists", http.StatusFound)

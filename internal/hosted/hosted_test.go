@@ -404,6 +404,7 @@ func (p *pages) account() {
 	}
 	all["account.html"] = template.Must(template.New("base").Funcs(handler.TemplateFuncs()).ParseFiles(files...))
 	page := &handler.UsersHandler{Base: handler.Base{SecretKey: p.a.SecretKey, Templates: all, Hosted: true}, Store: p.main, Tries: p.a}
+	p.r.With(auth.RequireAuth(p.main, "", nil)).Get("/admin/account", p.a.AccountPage(page))
 	p.r.With(auth.RequireAuth(p.main, "", nil)).Post("/admin/account/email", p.a.ChangeEmail(page))
 	p.r.With(auth.RequireAuth(p.main, "", nil)).Post("/admin/account/password", page.UpdatePassword)
 	p.r.Get("/none", p.a.NoOrganization)

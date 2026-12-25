@@ -12,6 +12,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/hosted"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
@@ -45,9 +46,8 @@ func waiting(t testing.TB, ids ...string) *folder {
 func TestMoreRoomLetsTheOldestInWithoutAPage(t *testing.T) { // ORG-AC20, ORG-R13, ORG-D4, E9
 	t.Parallel()
 	bigger := func(f *folder, m *service.Main, id string, messages int) error {
-		name, yes, some := "Bigger", true, 20
-		_, err := m.SetPlan(id, service.PlanChange{Name: &name, Change: plan.Change{Forms: &some, Users: &some, Messages: &messages,
-			HeldDays: &some, Notices: &yes, WaitlistMail: &yes, Agents: &yes}})
+		name := "Bigger"
+		_, err := m.SetPlan(id, service.PlanChange{Name: &name, Change: hosted.AllOn(20, 20, messages, 20)})
 		return err
 	}
 	for name, gives := range map[string]func(f *folder, m *service.Main) error{
@@ -441,6 +441,44 @@ func TestANoticeThatNeverArrivesIsGivenUp(t *testing.T) { // ORG-AC20
 	// are tried again, and in no later one.
 	if !three.MatchString(said[1]) || said[1] == said[0] || three.MatchString(said[2]+said[3]) {
 		t.Errorf("ORG-AC20 the log of four nights is %q, want the three that are given up counted in the second", said)
+	}
+}
+
+// TestEachKindOfEmailIsTriedThreeTimes: a message, its chat, a sign-up and the email of a limit
+// are tried at once, by the next two nights, and never again. An invite and the links of an
+// account go out when somebody asks for them, and are no work of the nights.
+func TestEachKindOfEmailIsTriedThreeTimes(t *testing.T) { // ORG-AC20, ORG-AC24
+	t.Parallel()
+	f := waiting(t, "m1", "s1")
+	f.tells, f.asked = true, "hello@forms.example"
+	kinds := map[string]string{"email 0@": "a message", "chat http://hook.example/0": "its chat", "email s1@": "a sign-up", "owner zz-ada@": "a limit"}
+	var mu sync.Mutex
+	tried := map[string]int{}
+	f.answers(func(line string) error {
+		for begins, kind := range kinds {
+			if strings.HasPrefix(line, begins) {
+				mu.Lock()
+				defer mu.Unlock()
+				tried[kind]++
+				return errors.New("550 no such address")
+			}
+		}
+		return nil
+	})
+	f.allows(0, 2) // both are let in, and the month is full
+	f.allows(1, 9) // the same owner has it, and hears nothing of it
+	r := f.starts(setup{})
+	r.looks()
+	r.takes(0, "m2") // of which the owner is told
+	for night := range triedAtMost + 2 {
+		for _, kind := range kinds {
+			want := min(night+1, triedAtMost)
+			if mu.Lock(); tried[kind] != want {
+				t.Errorf("ORG-AC20 %s was tried %d times after %d nights, want %d", kind, tried[kind], night, want)
+			}
+			mu.Unlock()
+		}
+		r.nights(1)
 	}
 }
 

@@ -134,6 +134,61 @@ func Strings(n ast.Node) (out []string) {
 	return out
 }
 
+// module is what the import path of each package of this program begins with.
+const module = "github.com/barancezayirli/formward/"
+
+// Declared fails for each of these names, written as its import path has it and ".Open",
+// that the package declares no more: a function, a method, a type, a field, a constant or
+// a variable. A matcher that waits for a name of the program finds nothing once that has
+// another one, and its fixtures, which have the name as well, can't tell. root is the folder
+// of the whole program.
+func Declared(t *testing.T, root string, names ...string) {
+	t.Helper()
+	for _, name := range undeclared(t, root, names) {
+		t.Errorf("nothing is called %s any more, so what watches for it sees nothing. Give it the name that this has now.", name)
+	}
+}
+
+func undeclared(t *testing.T, root string, names []string) (gone []string) {
+	t.Helper()
+	for _, full := range names {
+		dot := strings.LastIndex(full, ".")
+		folder, ours := strings.CutPrefix(full[:max(dot, 0)], module)
+		if !ours {
+			t.Fatalf("astcheck: %q is no name of a package of %s", full, module)
+		}
+		if _, err := os.Stat(filepath.Join(root, folder)); err != nil {
+			gone = append(gone, full)
+			continue
+		}
+		_, files := Package(t, filepath.Join(root, folder))
+		there := false
+		for _, f := range files {
+			ast.Inspect(f, func(n ast.Node) bool {
+				var ids []*ast.Ident
+				switch n := n.(type) {
+				case *ast.BlockStmt, *ast.FuncType:
+					return false // the names in there are nobody else's
+				case *ast.FuncDecl:
+					ids = []*ast.Ident{n.Name}
+				case *ast.TypeSpec:
+					ids = []*ast.Ident{n.Name}
+				case *ast.ValueSpec:
+					ids = n.Names
+				case *ast.Field:
+					ids = n.Names
+				}
+				there = there || slices.ContainsFunc(ids, func(id *ast.Ident) bool { return id.Name == full[dot+1:] })
+				return !there
+			})
+		}
+		if !there {
+			gone = append(gone, full)
+		}
+	}
+	return gone
+}
+
 // File parses one source string, for fixtures.
 func File(t *testing.T, src string) *ast.File {
 	t.Helper()

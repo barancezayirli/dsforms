@@ -58,7 +58,7 @@ func TestNewMessagesStopGoingToOneMailbox(t *testing.T) { // ORG-AC14
 				}
 				return out
 			}
-			telling, err := s.FormsTelling(asked)
+			telling, err := s.FormsTellingAny([]string{asked})
 			if got := ids("the forms that write to her", telling, err); !slices.Equal(got, want) {
 				t.Errorf("ORG-AC14 the forms that write to her are %q, want %q", got, want)
 			}
@@ -91,7 +91,7 @@ func TestNewMessagesStopGoingToOneMailbox(t *testing.T) { // ORG-AC14
 		t.Fatal(err)
 	}
 	for _, none := range []string{"", " ", "no address"} {
-		for what, ask := range map[string]func(string) ([]Form, error){"written to": s.FormsTelling, "stopped": s.StopTelling} {
+		for what, ask := range map[string]func(string) ([]Form, error){"written to": func(email string) ([]Form, error) { return s.FormsTellingAny([]string{email}) }, "stopped": s.StopTelling} {
 			if got, _ := ask(none); len(got) != 0 {
 				t.Errorf("ORG-AC14 %q is %s by %v", none, what, got)
 			}
@@ -112,7 +112,7 @@ func TestNewMessagesStopForNobodyWrittenAlike(t *testing.T) { // ORG-AC14, ORG-R
 			t.Fatal(err)
 		}
 	}
-	for _, ask := range []func(string) ([]Form, error){s.FormsTelling, s.StopTelling} { // in this order
+	for _, ask := range []func(string) ([]Form, error){func(email string) ([]Form, error) { return s.FormsTellingAny([]string{email}) }, s.StopTelling} { // in this order
 		forms, err := ask(hers)
 		if err != nil {
 			t.Fatal(err)

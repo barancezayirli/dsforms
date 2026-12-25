@@ -6,7 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"testing"
-	"time"
+
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // Who writes waits for the turn before taking a connection. A pool can have few of them,
@@ -24,14 +25,13 @@ func TestWritersWhoWaitLeaveTheConnectionsToReaders(t *testing.T) { // ORG-AC30,
 		ended = append(ended, q.now(func() error { return ways[i%len(ways)](fmt.Sprint("write-", i)) }))
 	}
 	// Each is in the queue, or waits for a connection, which none should.
-	for deadline := time.Now().Add(patience); q.pool.inLine() < many; time.Sleep(time.Millisecond) {
+	support.Comes(t, fmt.Sprintf("%d writes to be in the queue (ORG-AC30)", many), func() (any, bool) {
 		if s := q.db.Stats(); s.WaitCount > 0 {
 			t.Fatalf("ORG-AC30 with %d writes in the queue all %d connections are taken, and %d more wait for one", q.pool.inLine(), s.InUse, s.WaitCount)
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("ORG-AC30 after %s %d writes are in the queue, want %d", patience, q.pool.inLine(), many)
-		}
-	}
+		n := q.pool.inLine()
+		return n, n >= many
+	})
 	if n := q.db.Stats().InUse; n > 1 {
 		t.Errorf("ORG-AC30 of %d writes that wait %d have a connection, want one at most", many, n)
 	}
@@ -76,11 +76,7 @@ func TestAWriteThatGetsNoConnectionGivesItsPlaceOn(t *testing.T) { // ORG-AC30, 
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			gone := q.now(func() error { return ways[i](ctx, "gone") })
-			for deadline := time.Now().Add(patience); db.Stats().WaitCount == 0; time.Sleep(time.Millisecond) {
-				if time.Now().After(deadline) {
-					t.Fatalf("after %s the write does not wait for a connection", patience)
-				}
-			}
+			support.Comes(t, "the write to wait for a connection", func() (any, bool) { now := db.Stats(); return now, now.WaitCount > 0 })
 			cancel()
 			if err := q.ends("a write that was cancelled", gone); !errors.Is(err, context.Canceled) {
 				t.Errorf("F3 a write that was cancelled before it had a connection says %v", err)

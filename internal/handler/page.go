@@ -438,7 +438,7 @@ func found[T any](b *Base, w http.ResponseWriter, r *http.Request, what string, 
 	case errors.Is(err, store.ErrNotFound):
 		b.NotFound(w, r)
 	case err != nil:
-		b.broke(w, fmt.Errorf("get %s: %w", what, err))
+		b.Broke(w, fmt.Errorf("get %s: %w", what, err))
 	default:
 		return record, true
 	}
@@ -451,14 +451,14 @@ func (b *Base) NotFound(w http.ResponseWriter, r *http.Request) {
 	ErrorPage(w, b.Templates, "404.html", http.StatusNotFound, "Page not found", b.AssetVer, b.Root)
 }
 
-// broke answers when a page can't be made. The reason is logged, not shown. A busy
+// Broke answers when a page can't be made. The reason is logged, not shown. A busy
 // database is no fault: what was asked for may well be there a moment later.
-func (b *Base) broke(w http.ResponseWriter, err error) {
+func (b *Base) Broke(w http.ResponseWriter, err error) {
 	log.Print(err)
 	status, words := http.StatusInternalServerError, "internal error"
 	if dbconn.Busy(err) {
 		status, words = http.StatusServiceUnavailable, "busy, try again"
-		w.Header().Set("Retry-After", "30")
+		w.Header().Set("Retry-After", auth.RetryAfter)
 	}
 	ErrorPage(w, b.Templates, "500.html", status, words, b.AssetVer, b.Root)
 }
@@ -467,7 +467,7 @@ func (b *Base) broke(w http.ResponseWriter, err error) {
 // Every page and every piece for the side panel goes through here.
 func (b *Base) send(w http.ResponseWriter, file, name string, status int, data any) {
 	if err := WritePage(w, b.Templates[file], name, status, data); err != nil {
-		b.broke(w, fmt.Errorf("%s: %w", file, err))
+		b.Broke(w, fmt.Errorf("%s: %w", file, err))
 	}
 }
 

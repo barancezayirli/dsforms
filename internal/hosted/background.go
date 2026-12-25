@@ -591,8 +591,8 @@ func (b *Background) tellMessage(ctx context.Context, o *orgs.Org, mail Emails, 
 		return err
 	}
 	var broken error
-	t := handler.Telling{Work: o.Work, Webhook: b.o.Webhook, Notes: o.Store, Count: count, Now: b.now,
-		Hosted: true, Tries: tried, Trouble: func(err error) { broken = errors.Join(broken, err) }}
+	t := handler.NewTelling(b.now, handler.Telling{Work: o.Work, Webhook: b.o.Webhook, Notes: o.Store, Count: count,
+		Hosted: true, Tries: tried, Trouble: func(err error) { broken = errors.Join(broken, err) }})
 	if mail != nil {
 		t.Notifier = mail
 	}

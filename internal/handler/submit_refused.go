@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/dbconn"
 )
 
@@ -100,7 +101,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 // refuse answers a post that is not taken: what, of the kind sent.
 func (p VisitorPages) refuse(w http.ResponseWriter, r *http.Request, sent string, what turnedAway) {
 	if what.status == http.StatusServiceUnavailable {
-		w.Header().Set("Retry-After", "30")
+		w.Header().Set("Retry-After", auth.RetryAfter)
 	}
 	if wantsJSON(r) {
 		if what.bare != "" {

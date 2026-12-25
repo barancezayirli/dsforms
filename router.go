@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"html/template"
 	"log"
@@ -181,6 +182,47 @@ func newRouterFor(work *underway.Work, healthy healthCheck, templates map[string
 	})
 
 	return r
+}
+
+// databaseAnswers is the health check of a program that keeps its data in db.
+func databaseAnswers(work *underway.Work, db interface{ DB() *sql.DB }) healthCheck {
+	return func(ctx context.Context) error {
+		if work.Stopped() {
+			return errStopping
+		}
+		// A real query, not Ping. Ping proves a connection object exists;
+		// SELECT 1 proves the pool can actually execute, which is the difference
+		// between "the handle is there" and "the handle works".
+		//
+		// Deliberately NOT PRAGMA quick_check, which was the obvious next step
+		// and is the wrong one. quick_check reads the whole database, so it costs
+		// more every probe as the data grows — and, more importantly, corruption
+		// is not something a restart fixes. Failing a liveness probe on it turns
+		// a damaged-but-serving instance into a crash loop, which is strictly
+		// worse than serving errors with the damage in the log.
+		var ok int
+		return db.DB().QueryRowContext(ctx, "SELECT 1").Scan(&ok)
+	}
+}
+
+// posted is what takes what a website sends, and what it passes before that.
+type posted struct {
+	through chi.Middlewares
+	do      http.HandlerFunc
+}
+
+// mountVisitors mounts what a website and its visitors ask for, in either program: a form
+// and a sign-up, the page that says thanks, and the files of the pages.
+func mountVisitors(r chi.Router, visitors handler.VisitorPages, form, signUp posted, files http.Handler, success handler.AdminHandler) {
+	// Every method but POST, which is named after it and so takes its place.
+	handler.Open(r, forVisitors).Handle("/f/{formID}", http.HandlerFunc(visitors.NotAPost))
+	handler.Open(r, forVisitors).Handle("/w/{waitlistID}", http.HandlerFunc(visitors.NotAPost))
+	handler.Open(r.With(form.through...), forVisitors).Post("/f/{formID}", form.do)
+	handler.Open(r.With(signUp.through...), forVisitors).Post("/w/{waitlistID}", signUp.do)
+	// Embedded CSS, JS and the Inter woff2. Public and unauthenticated: the
+	// login page needs the stylesheet before anyone has a session.
+	handler.Open(r, publicFile).Handle("/static/*", files)
+	handler.Open(r, forVisitors).Get("/success", success.Success)
 }
 
 // maxBody is how long the body of a request may be, but where its address has its own.

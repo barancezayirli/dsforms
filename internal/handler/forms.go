@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/roles"
@@ -180,7 +181,7 @@ func (h *AdminHandler) Dashboard(w http.ResponseWriter, r *http.Request) {
 	// The list counts nothing, so the forms can be shown when the counts can't.
 	forms, err := h.Store.Forms(access.AllForms())
 	if err != nil {
-		h.broke(w, fmt.Errorf("dashboard: %w", err))
+		h.Broke(w, fmt.Errorf("dashboard: %w", err))
 		return
 	}
 
@@ -374,7 +375,7 @@ func (h *AdminHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
 		h.Render(w, "form_new.html", data)
 		return
 	case err != nil:
-		h.broke(w, fmt.Errorf("create form: %w", err))
+		h.Broke(w, fmt.Errorf("create form: %w", err))
 		return
 	}
 	h.tellSaved(w, r, "Form created.", f.EmailTo)
@@ -483,7 +484,7 @@ func (h *AdminHandler) DeleteForm(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrNotFound):
 		h.NotFound(w, r)
 	case err != nil:
-		h.broke(w, fmt.Errorf("delete form %s: %w", id, err))
+		h.Broke(w, fmt.Errorf("delete form %s: %w", id, err))
 	default:
 		h.tell(w, "success", "Form deleted.")
 		http.Redirect(w, r, h.Root+"/admin/forms", http.StatusFound)
@@ -516,12 +517,12 @@ func (h *AdminHandler) TestWebhook(w http.ResponseWriter, r *http.Request) {
 		answer(http.StatusNotFound, false, "form not found")
 		return
 	case err != nil && page:
-		h.broke(w, fmt.Errorf("test webhook: %w", err))
+		h.Broke(w, fmt.Errorf("test webhook: %w", err))
 		return
 	case err != nil:
 		log.Printf("test webhook: get form %s: %v", id, err)
 		if dbconn.Busy(err) {
-			w.Header().Set("Retry-After", "30")
+			w.Header().Set("Retry-After", auth.RetryAfter)
 			answer(http.StatusServiceUnavailable, false, "busy, try again")
 			return
 		}

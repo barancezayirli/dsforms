@@ -165,7 +165,7 @@ func (b *Base) turnAway(w http.ResponseWriter, r *http.Request, a roles.Action) 
 	if !isNil(b.Team) {
 		var err error
 		if name, helpers, err = b.Team.Organization(); err != nil {
-			b.broke(w, fmt.Errorf("refusal: %w", err))
+			b.Broke(w, fmt.Errorf("refusal: %w", err))
 			return
 		}
 	}

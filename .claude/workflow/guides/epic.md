@@ -19,7 +19,7 @@ All work happens on the release branch. Nothing reaches users until the owner me
 
 Keep phases small: a phase that can't be described in one "Done when" line is two.
 
-1. **Start** `feature/phase-N` from `release/formward`. Its requirements go to `in-progress` (`board.md`).
+1. **Start** `feature/phase-N` from `release/formward`. Its card on the board goes to `in-progress` (`board.md`).
 2. **Research** what the requirements leave open, and ask the owner only what the sources can't settle, one question at a time (`brainstorm`). Written to `planning/research/phase-N-<slug>.md` when it feeds the plan. An unknown only a measurement settles is a spike (`spike.md`), when the owner says yes.
 3. **Screens first, when the phase has new ones.** They are shown and approved on their own before the rest is written (`ui.md`): a screen is the costliest thing to redo.
 4. **Draft the rest as one plan**, each file marked `Status: Draft`:

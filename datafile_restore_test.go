@@ -601,6 +601,7 @@ func TestOnlyANewDataFileIsMade(t *testing.T) {
 	t.Parallel()
 	makers := []string{filepath.Join("internal", "store"), filepath.Join("internal", "service")}
 	makesWithoutAsking.Verify(t)
+	astcheck.Declared(t, ".", storePackage+".New", storePackage+".Open", dbconnPackage+".Create")
 	users := 0
 	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || !d.IsDir() || slices.Contains(makers, path) {

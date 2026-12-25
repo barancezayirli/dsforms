@@ -89,7 +89,7 @@ func (m *Main) end(what, whose, organization, id, by string, remove func(tx *sql
 	err := m.write(func(tx *sql.Tx) error {
 		// The role of somebody, "" for whoever is not in the organization.
 		role := func(userID string) (r Role, err error) {
-			err = tx.QueryRow("SELECT role FROM members WHERE organization_id = ? AND user_id = ?", organization, userID).Scan(&r)
+			r, err = roleIn(tx.QueryRow, organization, userID)
 			if errors.Is(err, sql.ErrNoRows) {
 				return "", nil
 			}

@@ -1,6 +1,7 @@
 package access
 
 import (
+	"database/sql"
 	"fmt"
 	"log"
 	"strings"
@@ -8,8 +9,9 @@ import (
 
 	"github.com/barancezayirli/formward/internal/dbconn"
 
-	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/google/uuid"
+
+	"github.com/barancezayirli/formward/internal/sender"
 )
 
 // APITokenPrefix marks a Formward API token on sight.
@@ -52,21 +54,10 @@ type APIToken struct {
 	ExpiresAt time.Time
 }
 
-// Expired reports whether the token's expiry has passed at the given time. A
-// token with no expiry is never expired.
-//
-// A method rather than a comparison at each call site, because "zero means
-// never" is exactly the kind of convention that gets forgotten by the third
-// caller — and forgetting it here reads as "expired in 1970".
-func (t APIToken) Expired(now time.Time) bool {
-	return !t.ExpiresAt.IsZero() && !now.Before(t.ExpiresAt)
-}
-
 // Scope is the set of forms this token may reach.
 //
-// A method for the same reason Expired is one: "empty means every form" is a
-// convention, and a convention re-derived at each call site is one that will be
-// got backwards somewhere. ParseFormScope owns it; this is how callers get to
+// A method because "empty means every form" is a convention, and a convention
+// re-derived at each call site is one that will be got backwards somewhere. ParseFormScope owns it; this is how callers get to
 // it without touching the column format.
 func (t APIToken) Scope() FormScope {
 	return ParseFormScope(strings.Join(t.FormIDs, ","))
@@ -144,25 +135,24 @@ func (s *Accounts) CreateAPIToken(userID, name string, scopes, formIDs []string,
 		return raw, tok, nil
 	}
 	// Somebody has so many of their own in an organization. One that ran out doesn't count.
-	tx, err := s.conn().Begin()
+	var raw string
+	var tok APIToken
+	err := dbconn.Write(s.conn(), "create api token", func(tx *sql.Tx) (err error) {
+		var there int
+		if err := tx.QueryRow("SELECT count(*) FROM api_tokens WHERE user_id = ? AND organization_id = ? AND grant_id = '' AND "+unexpired,
+			userID, s.asking()).Scan(&there); err != nil {
+			return fmt.Errorf("create api token: %w", err)
+		}
+		if there >= MostTokens {
+			return ErrManyTokens
+		}
+		if raw, tok, err = insertAPIToken(tx, userID, name, scopes, formIDs, expiry, "", s.stamp(s.asking())); err != nil {
+			return fmt.Errorf("create api token: %w", err)
+		}
+		return nil
+	})
 	if err != nil {
-		return "", APIToken{}, fmt.Errorf("create api token: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // no-op once Commit succeeds
-	var there int
-	if err := tx.QueryRow("SELECT count(*) FROM api_tokens WHERE user_id = ? AND organization_id = ? AND grant_id = '' AND "+unexpired,
-		userID, s.asking()).Scan(&there); err != nil {
-		return "", APIToken{}, fmt.Errorf("create api token: %w", err)
-	}
-	if there >= MostTokens {
-		return "", APIToken{}, ErrManyTokens
-	}
-	raw, tok, err := insertAPIToken(tx, userID, name, scopes, formIDs, expiry, "", s.stamp(s.asking()))
-	if err != nil {
-		return "", APIToken{}, fmt.Errorf("create api token: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return "", APIToken{}, fmt.Errorf("create api token: %w", err)
+		return "", APIToken{}, err
 	}
 	return raw, tok, nil
 }
@@ -263,24 +253,11 @@ func EveryToken(s *Accounts) ([]APIToken, error) {
 
 // handMade lists the hand-made tokens that where finds, newest first.
 func (s *Accounts) handMade(where string, args ...any) ([]APIToken, error) {
-	rows, err := s.conn().Query(
+	out, err := dbconn.All(s.conn(), scanAPIToken,
 		"SELECT "+apiTokenColumns+" FROM api_tokens WHERE "+where+" AND grant_id = '' ORDER BY created_at DESC, id",
 		args...,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("list api tokens: %w", err)
-	}
-	defer rows.Close()
-
-	var out []APIToken
-	for rows.Next() {
-		tok, err := scanAPIToken(rows)
-		if err != nil {
-			return nil, fmt.Errorf("list api tokens: %w", err)
-		}
-		out = append(out, tok)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("list api tokens: %w", err)
 	}
 	return out, nil
@@ -295,11 +272,7 @@ func (s *Accounts) handMade(where string, args ...any) ([]APIToken, error) {
 // ordinary way to reach it.
 func (s *Accounts) DeleteAPIToken(userID, id string) (bool, error) {
 	mine, of := s.mine("organization_id")
-	res, err := s.conn().Exec("DELETE FROM api_tokens WHERE user_id = ? AND id = ?"+mine, append([]any{userID, id}, of...)...)
-	if err != nil {
-		return false, fmt.Errorf("delete api token: %w", err)
-	}
-	n, err := res.RowsAffected()
+	n, err := dbconn.Changed(s.conn().Exec("DELETE FROM api_tokens WHERE user_id = ? AND id = ?"+mine, append([]any{userID, id}, of...)...))
 	if err != nil {
 		return false, fmt.Errorf("delete api token: %w", err)
 	}
@@ -312,12 +285,7 @@ func (s *Accounts) DeleteAPIToken(userID, id string) (bool, error) {
 // one (underway.Gathered).
 func (s *Accounts) recordUses(uses func() map[string]time.Time) {
 	var all map[string]time.Time
-	err := func() error {
-		tx, err := s.conn().Begin()
-		if err != nil {
-			return fmt.Errorf("begin: %w", err)
-		}
-		defer tx.Rollback() //nolint:errcheck // no-op once Commit succeeds
+	err := dbconn.Write(s.conn(), "record the last uses", func(tx *sql.Tx) error {
 		all = uses()
 		for id, at := range all {
 			if _, err := tx.Exec("SAVEPOINT one_use"); err != nil {
@@ -334,11 +302,8 @@ func (s *Accounts) recordUses(uses func() map[string]time.Time) {
 				return err
 			}
 		}
-		if err := tx.Commit(); err != nil {
-			return fmt.Errorf("commit: %w", err)
-		}
 		return nil
-	}()
+	})
 	if err != nil {
 		log.Printf("recording the last use of %d tokens: %v", len(uses()), err)
 		return

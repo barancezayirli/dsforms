@@ -104,7 +104,7 @@ func TestQuarantineRestoreAlsoFiresTheWebhook(t *testing.T) {
 //
 // submit.go, the path this was modelled on, attempts both independently. The two
 // copies had drifted, and the existing webhook test could not see it because
-// MockMailer's sends always succeeded.
+// mockMailer's sends always succeeded.
 func TestQuarantineRestoreFiresTheWebhookEvenWhenEmailFails(t *testing.T) {
 	t.Parallel()
 	s, r, wh := setupQuarantineWithFailingMailer(t)
@@ -200,7 +200,7 @@ func TestQuarantineRestoreIsIdempotent(t *testing.T) {
 	// disguise: it passes for the wrong reason under load, and it cannot fail
 	// fast. The second restore returns before it can spawn a goroutine, so the
 	// count is settled by the time the response is written.
-	if n := m.CallCount(); n != 1 {
+	if n := m.callCount(); n != 1 {
 		t.Errorf("notifications sent = %d, want exactly 1", n)
 	}
 

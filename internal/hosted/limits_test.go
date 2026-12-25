@@ -57,10 +57,8 @@ func newLimited(t *testing.T) *limited {
 	l.must(err)
 	l.main.Work = l.service
 	t.Cleanup(func() { _ = l.main.Close() })
-	name, yes, users := "The first one", true, 3
-	forms, messages, days := planForms, planMessages, planDays
-	_, err = l.main.SetPlan("first", service.PlanChange{Name: &name, First: true, Change: plan.Change{Forms: &forms, Users: &users,
-		Messages: &messages, HeldDays: &days, Notices: &yes, WaitlistMail: &yes, Agents: &yes}})
+	name := "The first one"
+	_, err = l.main.SetPlan("first", service.PlanChange{Name: &name, First: true, Change: hosted.AllOn(planForms, 3, planMessages, planDays)})
 	l.must(err)
 	ada, err := l.main.CreateAccount("ada@people.example", "a long passphrase", "2027-01")
 	l.must(err)

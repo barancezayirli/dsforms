@@ -274,8 +274,8 @@ func (a *Accounts) page(w http.ResponseWriter, file string, status int, data any
 // broke answers when a page can't be made or what it needs can't be read. The reason is
 // logged, not shown; no caller puts the secret of a link in it.
 func (a *Accounts) broke(w http.ResponseWriter, err error) {
-	log.Print(err)
-	handler.ErrorPage(w, a.Templates, "500.html", http.StatusInternalServerError, "Something went wrong", a.AssetVer, a.root)
+	pages := handler.Base{Templates: a.Templates, AssetVer: a.AssetVer, Root: a.root}
+	pages.Broke(w, err)
 }
 
 func (a *Accounts) state(w http.ResponseWriter, status int, d handler.StateData) {

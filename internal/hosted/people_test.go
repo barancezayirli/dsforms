@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
-	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
@@ -167,9 +166,8 @@ func organizationOfMia(t *testing.T) (main *service.Main, id string, ada, mia ac
 		dir := t.TempDir()
 		main, err := service.Open(dir)
 		must(err)
-		name, n, yes := "The first one", 9, true
-		_, err = main.SetPlan("first", service.PlanChange{Name: &name, First: true, Change: plan.Change{Forms: &n, Users: &n,
-			Messages: &n, HeldDays: &n, Notices: &yes, WaitlistMail: &yes, Agents: &yes}})
+		name := "The first one"
+		_, err = main.SetPlan("first", service.PlanChange{Name: &name, First: true, Change: small(9, 9, 9)})
 		must(err)
 		for email, to := range map[string]*access.User{"ada@people.example": &ofMia.ada, "Mia@people.example": &ofMia.mia} {
 			*to, err = main.CreateAccount(email, theirPassword, "2027-01")

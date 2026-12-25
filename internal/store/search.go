@@ -108,7 +108,10 @@ func (s *Store) SearchSubmissions(query string, forms access.FormScope, limit in
 	// The ids are picked first, so that only the rows that are shown are read
 	// whole. Measured on 10,000 messages that all match, under -race: 0.3s so,
 	// 6s when the matches are joined to their messages and then sorted.
-	rows, err := s.conn().Query(`
+	out, err := dbconn.All(s.conn(), func(row dbconn.RowScanner) (r SearchResult, err error) {
+		r.Submission, r.FormName, err = scanHeldWithFormName(row)
+		return r, err
+	}, `
 		SELECT `+heldColumnsWithFormName("s")+`
 		FROM submissions s
 		JOIN forms f ON f.id = s.form_id
@@ -121,20 +124,6 @@ func (s *Store) SearchSubmissions(query string, forms access.FormScope, limit in
 			LIMIT ?)
 		ORDER BY s.created_at DESC, s.id`, args...)
 	if err != nil {
-		return nil, fmt.Errorf("search submissions: %w", err)
-	}
-	defer rows.Close()
-
-	var out []SearchResult
-	for rows.Next() {
-		sub, formName, err := scanHeldWithFormName(rows)
-		if err != nil {
-			return nil, fmt.Errorf("search submissions: %w", err)
-		}
-		res := SearchResult{Submission: sub, FormName: formName}
-		out = append(out, res)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("search submissions: %w", err)
 	}
 	return out, nil

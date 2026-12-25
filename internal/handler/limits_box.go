@@ -183,7 +183,7 @@ type Released struct {
 func (a Asking) Released(r Released) map[string]any {
 	// One that begins to wait is kept into the next month (store.ReleaseHeld).
 	month := waitsFrom(r.Until).Format("January")
-	until := KeptTo(r.Until)
+	until := Day(r.Until)
 	if r.In > 0 {
 		title := Counted(r.In, "message", "messages") + " moved to the inbox, " + sender.Count(r.Waiting) + " " + noun(r.Waiting, "waits", "wait") + " for room"
 		return a.box(clockIcon, title, tookPlaces(r, month)+stillWaits(r)+" kept until "+until+".")
@@ -359,9 +359,9 @@ func (a Asking) Waits(w WaitingNow) map[string]any {
 	case all == 1 && when != "":
 		said = append(said, it+" is deleted "+when+".")
 	case all == 1:
-		said = append(said, it+" is deleted on "+KeptTo(first)+".")
+		said = append(said, it+" is deleted on "+Day(first)+".")
 	case when == "":
-		said = append(said, "The first is deleted on "+KeptTo(first)+".")
+		said = append(said, "The first is deleted on "+Day(first)+".")
 	default:
 		var goMessages, goSignUps int
 		for _, day := range w.Days {
@@ -487,8 +487,8 @@ func (b *Base) waitingRows(days []store.WaitingDay) (rows []WaitingRow) {
 	days = slices.Clone(days)
 	slices.SortStableFunc(days, func(x, y store.WaitingDay) int { return y.Came.Compare(x.Came) })
 	for _, day := range days {
-		rows = append(rows, WaitingRow{Came: day.Came.UTC().Format("January 2"), Many: Counted(day.Count, "message", "messages"),
-			Until: KeptTo(day.Until), Soon: inDays(daysLeft(b.Plan.Now(), day.Until))})
+		rows = append(rows, WaitingRow{Came: Day(day.Came), Many: Counted(day.Count, "message", "messages"),
+			Until: Day(day.Until), Soon: inDays(daysLeft(b.Plan.Now(), day.Until))})
 	}
 	return rows
 }

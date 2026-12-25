@@ -19,6 +19,7 @@ import (
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/webhook"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // The path and the token of a chat address, which let anyone who has them
@@ -242,11 +243,7 @@ func TestAMessageThatAMovedChatAddressDoesNotGetIsLoggedAsAFailure(t *testing.T)
 	must(t, newVisitor(t, r).post("/f/f1", url.Values{"name": {"Jane"}, "message": {"Hello there"}}), 302)
 
 	// It is passed on after the visitor has the answer.
-	for end := time.Now().Add(5 * time.Second); !strings.Contains(logged.String(), moved); time.Sleep(5 * time.Millisecond) {
-		if time.Now().After(end) {
-			t.Fatalf("GRD-AC26 the log did not say %q in 5 seconds, only %q", moved, logged.String())
-		}
-	}
+	support.Comes(t, fmt.Sprintf("the log to say %q (GRD-AC26)", moved), func() (any, bool) { now := logged.String(); return now, strings.Contains(now, moved) })
 	if part := addressIn(logged.String(), chat.address); part != "" {
 		t.Errorf("GRD-AC26 the log has %q of the chat address, or of where it leads: %q", part, logged.String())
 	}

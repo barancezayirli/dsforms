@@ -44,8 +44,7 @@ func mountMCP(r *chi.Mux, d serverDeps, base handler.Base) {
 	// token buckets of real form submitters, and a form submitter's traffic
 	// would count towards an API client's budget. They are different populations
 	// with different shapes.
-	limiter := ratelimit.NewLimiter(mcpRateBurst, mcpRatePerMinute, time.Now)
-	limiter.StartCleanup(d.work, 10*time.Minute, 30*time.Minute)
+	limiter := ratelimit.Running(mcpRateBurst, mcpRatePerMinute, time.Now, d.work)
 
 	guard := ratelimit.NewLoginGuard(mcpMaxTokenFailures, mcpTokenLockout, time.Now)
 	guard.StartCleanup(d.work, 30*time.Minute, 30*time.Minute)

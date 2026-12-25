@@ -17,6 +17,7 @@ import (
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // What visitors and the owner are told while a backup is restored on the Backups page of
@@ -279,11 +280,7 @@ func TestWhoReadsDuringARestoreNeedsNoNewConnection(t *testing.T) {
 
 	ended := make(chan answer, 1)
 	go func() { ended <- v.restore(content) }()
-	for deadline := time.Now().Add(20 * time.Second); s.DB().Stats().InUse != 1; time.Sleep(time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("F6 after 20 seconds the restore does not wait for its turn: %+v", s.DB().Stats())
-		}
-	}
+	support.Comes(t, "the restore to wait for its turn (F6)", func() (any, bool) { now := s.DB().Stats(); return now, now.InUse == 1 })
 	read(15) // the 16th is the restore's
 	none("for 15 readers during a restore")
 	letGo()

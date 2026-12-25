@@ -371,14 +371,7 @@ func (a *Accounts) joinAnew(w http.ResponseWriter, r *http.Request, o opened) {
 		return
 	}
 	password, ticked := r.PostFormValue("password"), r.PostFormValue("terms") != ""
-	var wrong handler.Mistakes
-	if problem := handler.PasswordProblem(password); problem != "" {
-		wrong = append(wrong, handler.Mistake{Field: "password", Text: problem})
-	}
-	if !ticked {
-		wrong = append(wrong, handler.Mistake{Field: "terms", Text: acceptTheTerms})
-	}
-	if len(wrong) > 0 {
+	if wrong := accountMistakes(password, ticked); len(wrong) > 0 {
 		a.showInvite(w, r, o, ticked, wrong)
 		return
 	}
@@ -420,7 +413,7 @@ func (a *Accounts) joined(w http.ResponseWriter, r *http.Request, o opened, take
 		if full != nil {
 			state.Title = handler.Isolate(d.Organization) + " has no free place"
 			state.Words = []handler.Piece{{Text: "All its places for people are taken. Ask "}, {Text: d.By, Strong: true},
-				{Text: ", who invited you. Your invite works until " + o.invite.Until.Format("January 2") + ", so you can come back to this link."}}
+				{Text: ", who invited you. Your invite works until " + handler.Day(o.invite.Until) + ", so you can come back to this link."}}
 		} else {
 			a.forgetInvite(w, r, o.invite.ID)
 			state.Title, state.Link, state.LinkText = "You are in "+handler.Isolate(d.Organization)+" already", root+"/admin", "Go to Home"

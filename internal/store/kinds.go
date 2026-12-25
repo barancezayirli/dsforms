@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/dbconn"
@@ -66,13 +65,9 @@ func asMadeWork(id int32, _ bool) error {
 // look asks the file at path what it is, before anything is written into it.
 func look(path string, as kind) error {
 	return dbconn.Look(path, func(db *sql.DB, id int32) error {
-		args := make([]any, len(access.Tables))
-		for i, table := range access.Tables {
-			args[i] = table
-		}
 		var people bool
-		if err := db.QueryRow("SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name IN (?"+
-			strings.Repeat(",?", len(args)-1)+"))", args...).Scan(&people); err != nil {
+		if err := db.QueryRow("SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name"+dbconn.InList+")",
+			dbconn.List(access.Tables)).Scan(&people); err != nil {
 			return fmt.Errorf("open database: %w", err)
 		}
 		return as.admits(id, people)

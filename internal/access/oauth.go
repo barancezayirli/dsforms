@@ -169,11 +169,11 @@ func (s *Accounts) MakeRoomForOAuthClient(max int) (int64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("make room for oauth client: %w", err)
 	}
-	n, err := res.RowsAffected()
+	n, err := dbconn.Changed(res, nil)
 	if err != nil {
 		return 0, fmt.Errorf("make room for oauth client: %w", err)
 	}
-	return n, nil
+	return int64(n), nil
 }
 
 // CreateAuthCode records an approved authorization request and returns the
@@ -223,7 +223,7 @@ func (s *Accounts) ExchangeAuthCode(raw string, accept func(AuthCode) bool) (Tok
 	if err != nil {
 		return TokenPair{}, fmt.Errorf("exchange auth code: %w", err)
 	}
-	defer tx.Rollback()
+	defer dbconn.Undo(tx, "exchange auth code")
 
 	hash := hashToken(raw)
 	var c AuthCode
@@ -257,7 +257,7 @@ func (s *Accounts) ExchangeAuthCode(raw string, accept func(AuthCode) bool) (Tok
 	if err != nil {
 		return TokenPair{}, fmt.Errorf("exchange auth code: %w", err)
 	}
-	if n, err := res.RowsAffected(); err != nil || n != 1 {
+	if n, err := dbconn.Changed(res, nil); err != nil || n != 1 {
 		return TokenPair{}, fmt.Errorf("exchange auth code: %w", ErrCodeReused)
 	}
 
@@ -336,7 +336,7 @@ func (s *Accounts) RefreshGrant(raw, clientID string) (TokenPair, error) {
 	if err != nil {
 		return TokenPair{}, fmt.Errorf("refresh grant: %w", err)
 	}
-	defer tx.Rollback()
+	defer dbconn.Undo(tx, "refresh grant")
 
 	hash := hashToken(raw)
 	var grantID, grantClient string
@@ -365,7 +365,7 @@ func (s *Accounts) RefreshGrant(raw, clientID string) (TokenPair, error) {
 	if err != nil {
 		return TokenPair{}, fmt.Errorf("refresh grant: %w", err)
 	}
-	if n, err := res.RowsAffected(); err != nil || n != 1 {
+	if n, err := dbconn.Changed(res, nil); err != nil || n != 1 {
 		return TokenPair{}, fmt.Errorf("refresh grant: %w", ErrRefreshReused)
 	}
 	pair, err := s.mintTokens(tx, grantID)
@@ -422,24 +422,10 @@ func (s *Accounts) mintTokens(tx *sql.Tx, grantID string) (TokenPair, error) {
 // replaceGrants revokes every grant one user gave one client, in one organization
 // where there are many.
 func replaceGrants(tx *sql.Tx, clientID, userID string, of stamp) error {
-	rows, err := tx.Query("SELECT id FROM oauth_grants WHERE client_id = ? AND user_id = ?"+of.same, append([]any{clientID, userID}, of.args...)...)
+	ids, err := dbconn.All(tx, dbconn.Text, "SELECT id FROM oauth_grants WHERE client_id = ? AND user_id = ?"+of.same, append([]any{clientID, userID}, of.args...)...)
 	if err != nil {
 		return err
 	}
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return err
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return err
-	}
-	rows.Close()
 	for _, id := range ids {
 		if err := revokeGrant(tx, id); err != nil {
 			return err
@@ -479,7 +465,17 @@ func EveryGrant(s *Accounts) ([]OAuthGrant, error) {
 
 // grants lists the connected apps that where finds.
 func (s *Accounts) grants(where string, args ...any) ([]OAuthGrant, error) {
-	rows, err := s.conn().Query(
+	out, err := dbconn.All(s.conn(), func(row dbconn.RowScanner) (g OAuthGrant, err error) {
+		var scopes, formIDs string
+		var lastUsed any
+		if err := row.Scan(&g.ID, &g.ClientID, &g.ClientName, &g.RedirectURI, &scopes, &formIDs, &g.CreatedAt, &lastUsed, &g.UserID); err != nil {
+			return g, err
+		}
+		g.Scopes = splitScopes(scopes)
+		g.FormIDs = splitScopes(formIDs)
+		g.LastUsedAt = dbconn.TimeValue(lastUsed)
+		return g, nil
+	},
 		"SELECT g.id, g.client_id, c.name, g.redirect_uri, g.scopes, g.form_ids, g.created_at, g.last_used_at, g.user_id "+
 			"FROM oauth_grants g JOIN oauth_clients c ON c.id = g.client_id "+
 			"WHERE "+where+" ORDER BY g.created_at DESC, g.id",
@@ -488,53 +484,33 @@ func (s *Accounts) grants(where string, args ...any) ([]OAuthGrant, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list oauth grants: %w", err)
 	}
-	defer rows.Close()
-
-	var out []OAuthGrant
-	for rows.Next() {
-		var g OAuthGrant
-		var scopes, formIDs string
-		var lastUsed any
-		if err := rows.Scan(&g.ID, &g.ClientID, &g.ClientName, &g.RedirectURI, &scopes, &formIDs, &g.CreatedAt, &lastUsed, &g.UserID); err != nil {
-			return nil, fmt.Errorf("list oauth grants: %w", err)
-		}
-		g.Scopes = splitScopes(scopes)
-		g.FormIDs = splitScopes(formIDs)
-		g.LastUsedAt = dbconn.TimeValue(lastUsed)
-		out = append(out, g)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("list oauth grants: %w", err)
-	}
 	return out, nil
 }
 
 // RevokeOAuthGrant disconnects one of a user's clients and reports whether a
 // grant went. Scoped by owner, like DeleteAPIToken: the id arrives from a form
 // post.
-func (s *Accounts) RevokeOAuthGrant(userID, id string) (bool, error) {
-	tx, err := s.conn().Begin()
+func (s *Accounts) RevokeOAuthGrant(userID, id string) (gone bool, err error) {
+	err = dbconn.Write(s.conn(), "revoke oauth grant", func(tx *sql.Tx) error {
+		var found string
+		mine, of := s.mine("organization_id")
+		err := tx.QueryRow("SELECT id FROM oauth_grants WHERE id = ? AND user_id = ?"+mine, append([]any{id, userID}, of...)...).Scan(&found)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("revoke oauth grant: %w", err)
+		}
+		if err := revokeGrant(tx, found); err != nil {
+			return fmt.Errorf("revoke oauth grant: %w", err)
+		}
+		gone = true
+		return nil
+	})
 	if err != nil {
-		return false, fmt.Errorf("revoke oauth grant: %w", err)
+		return false, err
 	}
-	defer tx.Rollback()
-
-	var found string
-	mine, of := s.mine("organization_id")
-	err = tx.QueryRow("SELECT id FROM oauth_grants WHERE id = ? AND user_id = ?"+mine, append([]any{id, userID}, of...)...).Scan(&found)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("revoke oauth grant: %w", err)
-	}
-	if err := revokeGrant(tx, found); err != nil {
-		return false, fmt.Errorf("revoke oauth grant: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return false, fmt.Errorf("revoke oauth grant: %w", err)
-	}
-	return true, nil
+	return gone, nil
 }
 
 // CleanExpiredOAuth removes what can no longer be used: codes past

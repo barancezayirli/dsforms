@@ -245,12 +245,6 @@ func TestAFullLimitHasItsBox(t *testing.T) { // ORG-AC18, limit.reached.shapes
 // each set apart, so that the direction of one turns nothing beside it.
 func TestSeveralThingsAreListedInASentence(t *testing.T) { // ORG-AC11, ORG-AC17
 	t.Parallel()
-	all := []string{"5 forms", "3 users", "no agents"}
-	for n, want := range []string{"", "5 forms", "5 forms and 3 users", "5 forms, 3 users and no agents"} {
-		if got := Listed(all[:n]); got != want {
-			t.Errorf("ORG-AC17 %d things are listed as %q, want %q", n, got, want)
-		}
-	}
 	owners := []string{"a@example.com", "b@example.com", "c@example.com"}
 	const a, b, c = "\u2068a@example.com\u2069", "\u2068b@example.com\u2069", "\u2068c@example.com\u2069"
 	for n, want := range []string{"", a, a + " or " + b, a + ", " + b + " or " + c} {

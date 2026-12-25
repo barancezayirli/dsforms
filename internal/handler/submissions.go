@@ -192,7 +192,7 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 
 	subs, err := h.Store.ListSubmissionsPaged(formID, pager.PageSize, pager.Offset())
 	if err != nil {
-		h.broke(w, fmt.Errorf("list submissions for %s: %w", formID, err))
+		h.Broke(w, fmt.Errorf("list submissions for %s: %w", formID, err))
 		return
 	}
 	if totalErr != nil {
@@ -269,7 +269,7 @@ func (h *AdminHandler) MarkAllRead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.Store.MarkAllRead(id); err != nil {
-		h.broke(w, fmt.Errorf("mark all read, form %s: %w", id, err))
+		h.Broke(w, fmt.Errorf("mark all read, form %s: %w", id, err))
 		return
 	}
 	http.Redirect(w, r, h.Root+"/admin/forms/"+id, http.StatusFound)
@@ -287,7 +287,7 @@ func (h *AdminHandler) DeleteSubmission(w http.ResponseWriter, r *http.Request) 
 		h.NotFound(w, r)
 		return
 	case err != nil:
-		h.broke(w, fmt.Errorf("delete submission %s: %w", sub.ID, err))
+		h.Broke(w, fmt.Errorf("delete submission %s: %w", sub.ID, err))
 		return
 	}
 	h.deleted(w, r, sub.FormID, 1)
@@ -306,7 +306,7 @@ func (h *AdminHandler) BulkDeleteSubmissions(w http.ResponseWriter, r *http.Requ
 	}
 	n, err := h.Store.DeleteSubmissions(formID, r.PostForm["ids"])
 	if err != nil {
-		h.broke(w, fmt.Errorf("bulk delete, form %s: %w", formID, err))
+		h.Broke(w, fmt.Errorf("bulk delete, form %s: %w", formID, err))
 		return
 	}
 	h.deleted(w, r, formID, n)
@@ -335,7 +335,7 @@ func (h *AdminHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 
 	subs, err := h.Store.ListSubmissions(id)
 	if err != nil {
-		h.broke(w, fmt.Errorf("export csv: list submissions for %s: %w", id, err))
+		h.Broke(w, fmt.Errorf("export csv: list submissions for %s: %w", id, err))
 		return
 	}
 

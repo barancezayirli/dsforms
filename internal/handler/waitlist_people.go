@@ -113,7 +113,7 @@ func (h *WaitlistHandler) Detail(w http.ResponseWriter, r *http.Request) {
 		entries, err = h.Store.ListEntriesPaged(id, peoplePerPage+1, 0)
 	}
 	if err != nil {
-		h.broke(w, fmt.Errorf("waitlist detail: list entries %s: %w", id, err))
+		h.Broke(w, fmt.Errorf("waitlist detail: list entries %s: %w", id, err))
 		return
 	}
 	more := len(entries) > peoplePerPage
@@ -147,7 +147,7 @@ func (h *WaitlistHandler) DeleteEntry(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrNotFound):
 		h.NotFound(w, r)
 	case err != nil:
-		h.broke(w, fmt.Errorf("waitlist delete entry %s/%s: %w", id, entryID, err))
+		h.Broke(w, fmt.Errorf("waitlist delete entry %s/%s: %w", id, entryID, err))
 	default:
 		h.tell(w, "success", "Person removed.")
 		to := h.Root + "/admin/waitlists/" + id
@@ -168,7 +168,7 @@ func (h *WaitlistHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 
 	entries, err := h.Store.ListEntries(id)
 	if err != nil {
-		h.broke(w, fmt.Errorf("waitlist export %s: %w", id, err))
+		h.Broke(w, fmt.Errorf("waitlist export %s: %w", id, err))
 		return
 	}
 

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"slices"
 	"time"
 
@@ -135,22 +134,12 @@ func monthAfter(t time.Time) time.Time {
 
 // write does what do does in one write, which has its turn from its start, or none of it.
 func (s *Store) write(what string, do func(tx *sql.Tx) error) error {
-	tx, err := s.conn().Begin()
-	if err != nil {
-		return fmt.Errorf("%s: begin: %w", what, err)
-	}
-	defer func() {
-		if undo := tx.Rollback(); undo != nil && !errors.Is(undo, sql.ErrTxDone) {
-			log.Printf("%s: rollback: %v", what, undo)
+	return dbconn.Write(s.conn(), what, func(tx *sql.Tx) error {
+		if err := do(tx); err != nil {
+			return fmt.Errorf("%s: %w", what, err)
 		}
-	}()
-	if err := do(tx); err != nil {
-		return fmt.Errorf("%s: %w", what, err)
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("%s: commit: %w", what, err)
-	}
-	return nil
+		return nil
+	})
 }
 
 // Outcome is where a message went.
@@ -443,16 +432,12 @@ func (s *Store) GoesIn(id string, a Allowance) (bool, error) {
 // held is passed over, so a second release sends nothing again. The spam_signals rows are
 // kept: they are the evidence of a false positive.
 func (s *Store) ReleaseHeld(ids []string, a Allowance) (Released, error) {
-	picked, err := json.Marshal(ids)
-	if err != nil {
-		return Released{}, fmt.Errorf("release held: %w", err)
-	}
 	var out Released
-	err = s.write("release held", func(tx *sql.Tx) error {
+	err := s.write("release held", func(tx *sql.Tx) error {
 		// The ids go in as one parameter, however many they are.
-		held, err := collect(tx, scanHeld, "SELECT "+heldColumns+
-			" FROM submissions WHERE is_held = ? AND id IN (SELECT value FROM json_each(?)) ORDER BY created_at, rowid",
-			stateHeld, string(picked))
+		held, err := dbconn.All(tx, scanHeld, "SELECT "+heldColumns+
+			" FROM submissions WHERE is_held = ? AND id"+dbconn.InList+" ORDER BY created_at, rowid",
+			stateHeld, dbconn.List(ids))
 		if err != nil {
 			return err
 		}
@@ -517,7 +502,7 @@ func (s *Store) Waiting(forms access.FormScope) ([]WaitingDay, error) {
 		query += " UNION ALL SELECT '', waitlist_id, date(created_at) AS came, date(waits_until) AS until, COUNT(*) " +
 			"FROM waitlist_entries WHERE " + offList + " GROUP BY +waitlist_id, came, until"
 	}
-	days, err := collect(s.conn(), func(row dbconn.RowScanner) (d WaitingDay, err error) {
+	days, err := dbconn.All(s.conn(), func(row dbconn.RowScanner) (d WaitingDay, err error) {
 		var came, until string
 		if err := row.Scan(&d.FormID, &d.WaitlistID, &came, &until, &d.Count); err != nil {
 			return d, err
@@ -640,12 +625,12 @@ func (s *Store) DropWaiting(now time.Time) (int, error) {
 	over := dbconn.Timestamp(now)
 	gone, err := s.inPieces(func() (gone int, err error) {
 		err = s.write("drop waiting", func(tx *sql.Tx) error {
-			messages, err := changed(tx.Exec("DELETE FROM submissions WHERE rowid IN "+
+			messages, err := dbconn.Changed(tx.Exec("DELETE FROM submissions WHERE rowid IN "+
 				"(SELECT rowid FROM submissions WHERE is_held = ? AND waits_until < ? LIMIT ?)", stateWaits, over, Piece))
 			if err != nil {
 				return err
 			}
-			entries, err := changed(tx.Exec("DELETE FROM waitlist_entries WHERE rowid IN "+
+			entries, err := dbconn.Changed(tx.Exec("DELETE FROM waitlist_entries WHERE rowid IN "+
 				"(SELECT rowid FROM waitlist_entries WHERE "+offList+" AND waits_until < ? LIMIT ?)", over, Piece-messages))
 			gone = messages + entries
 			return err
@@ -662,7 +647,7 @@ func (s *Store) DropWaiting(now time.Time) (int, error) {
 // One without is PurgeHeldOlderThan's, and only such a one is.
 func (s *Store) DropHeld(now time.Time) (int, error) {
 	n, err := s.inPieces(func() (int, error) {
-		return changed(s.conn().Exec("DELETE FROM submissions WHERE rowid IN "+
+		return dbconn.Changed(s.conn().Exec("DELETE FROM submissions WHERE rowid IN "+
 			"(SELECT rowid FROM submissions WHERE is_held = ? AND held_until <> '' AND held_until < ? LIMIT ?)",
 			stateHeld, dbconn.Timestamp(now), Piece))
 	})
@@ -670,15 +655,6 @@ func (s *Store) DropHeld(now time.Time) (int, error) {
 		return n, fmt.Errorf("drop held: %w", err)
 	}
 	return n, nil
-}
-
-// changed is how many rows a statement changed.
-func changed(res sql.Result, err error) (int, error) {
-	if err != nil {
-		return 0, err
-	}
-	n, err := res.RowsAffected()
-	return int(n), err
 }
 
 // toInbox puts one message in the inbox as unread, from the state it is in, with nothing
@@ -702,12 +678,7 @@ func toList(tx *sql.Tx, waitlistID, id string) (WaitlistEntry, error) {
 
 // listed is one sign-up that is on its waitlist, with its position.
 func listed(tx *sql.Tx, waitlistID, id string) (WaitlistEntry, error) {
-	rows, err := tx.Query(entrySelectWithPosition+" AND e.id = ?", waitlistID, id)
-	if err != nil {
-		return WaitlistEntry{}, err
-	}
-	defer rows.Close()
-	entries, err := scanEntries(rows)
+	entries, err := scanEntries(tx, entrySelectWithPosition+" AND e.id = ?", waitlistID, id)
 	if err != nil {
 		return WaitlistEntry{}, err
 	}

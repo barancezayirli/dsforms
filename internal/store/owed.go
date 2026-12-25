@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
+	"github.com/barancezayirli/formward/internal/sender"
 )
 
 // What is still to be told of a message that was given back or let in, and of a sign-up
@@ -36,7 +37,7 @@ const (
 	// waited for.
 	SendingFor = 10 * time.Minute
 	// SendTries is after how many failed attempts a way is given up.
-	SendTries = 3
+	SendTries = sender.SendTries
 )
 
 // messageOwed and entryOwed are true of what still has something to be told.
@@ -56,32 +57,21 @@ func (s *Store) MarkChatTold(id string) error {
 // OwedMessages is a Piece of the messages that are still to be told of, those after the row
 // after in the order they were stored, and the row of the last. It reads no message.
 func (s *Store) OwedMessages(after int) (ids []string, last int, err error) {
-	rows, err := s.conn().Query("SELECT id, rowid FROM submissions WHERE "+messageOwed+" AND rowid > ? ORDER BY rowid LIMIT ?", after, Piece)
-	return owed("owed messages", after, rows, err)
+	return s.owed("owed messages", after, "SELECT id, rowid FROM submissions WHERE "+messageOwed+" AND rowid > ? ORDER BY rowid LIMIT ?")
 }
 
 // OwedEntries is a Piece of the sign-ups that are owed their confirmation, as OwedMessages.
 func (s *Store) OwedEntries(after int) (ids []string, last int, err error) {
-	rows, err := s.conn().Query("SELECT id, rowid FROM waitlist_entries WHERE "+entryOwed+" AND rowid > ? ORDER BY rowid LIMIT ?", after, Piece)
-	return owed("owed sign-ups", after, rows, err)
+	return s.owed("owed sign-ups", after, "SELECT id, rowid FROM waitlist_entries WHERE "+entryOwed+" AND rowid > ? ORDER BY rowid LIMIT ?")
 }
 
-// owed reads the ids and rows of a Piece.
-func owed(what string, after int, rows *sql.Rows, err error) ([]string, int, error) {
-	if err != nil {
-		return nil, after, fmt.Errorf("%s: %w", what, err)
-	}
-	defer rows.Close()
-	var ids []string
+// owed reads the ids and rows of a Piece: query picks both, after a row, so many at most.
+func (s *Store) owed(what string, after int, query string) ([]string, int, error) {
 	last := after
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id, &last); err != nil {
-			return nil, after, fmt.Errorf("%s: %w", what, err)
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
+	ids, err := dbconn.All(s.conn(), func(row dbconn.RowScanner) (id string, err error) {
+		return id, row.Scan(&id, &last)
+	}, query, after, Piece)
+	if err != nil {
 		return nil, after, fmt.Errorf("%s: %w", what, err)
 	}
 	return ids, last, nil
@@ -136,10 +126,10 @@ func (s *Store) SendFailed(id string, way Way) (givenUp int, err error) {
 		var err error
 		switch way {
 		case ByChat:
-			n, err = changed(tx.Exec("UPDATE submissions SET chat_tries = chat_tries + 1, chat_until = '', chat_notice = 1 + (chat_tries + 1 >= ?)"+
+			n, err = dbconn.Changed(tx.Exec("UPDATE submissions SET chat_tries = chat_tries + 1, chat_until = '', chat_notice = 1 + (chat_tries + 1 >= ?)"+
 				" WHERE id = ? AND chat_notice = 1 AND "+arrived, SendTries, id))
 		default:
-			n, err = changed(tx.Exec("UPDATE submissions SET send_tries = send_tries + 1, sending_until = '', notified = send_tries + 1 >= ?"+
+			n, err = dbconn.Changed(tx.Exec("UPDATE submissions SET send_tries = send_tries + 1, sending_until = '', notified = send_tries + 1 >= ?"+
 				" WHERE id = ? AND notified = 0 AND "+arrived, SendTries, id))
 		}
 		if err != nil || n == 0 {
@@ -160,7 +150,7 @@ func (s *Store) SendFailed(id string, way Way) (givenUp int, err error) {
 // EntryFailed is SendFailed for a confirmation.
 func (s *Store) EntryFailed(id string) (givenUp int, err error) {
 	err = s.write("confirmation failed", func(tx *sql.Tx) error {
-		n, err := changed(tx.Exec("UPDATE waitlist_entries SET send_tries = send_tries + 1, sending_until = '', "+
+		n, err := dbconn.Changed(tx.Exec("UPDATE waitlist_entries SET send_tries = send_tries + 1, sending_until = '', "+
 			"confirm_owed = send_tries + 1 < ? WHERE id = ? AND confirm_owed = 1 AND "+onList, SendTries, id))
 		if err != nil || n == 0 {
 			return err

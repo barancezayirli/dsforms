@@ -68,8 +68,8 @@ func TestTheZeroFormScopeEmitsARefusingClause(t *testing.T) {
 	if !strings.Contains(sql, "s.form_id") {
 		t.Errorf("clause = %q, want it to name the column it was given", sql)
 	}
-	if len(args) != 2 {
-		t.Errorf("args = %v, want one per form id", args)
+	if n := strings.Count(sql, "?"); n == 0 || len(args) != n {
+		t.Errorf("clause = %q with args %v, want one for each sign", sql, args)
 	}
 }
 

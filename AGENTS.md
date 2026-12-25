@@ -524,14 +524,19 @@ who signed up before, so that each keeps the number they were told (ORG-D3).
 The search index's own count (`syncSearchIndex`) is held against every row of
 `submissions`, as the index has them all.
 
-**Placeholders.** `?` always; never build SQL by concatenation. Scope an
-`IN (?,?,?)` by owner (`WHERE form_id = ? AND id IN (…)`) so a foreign id cannot
-reach another form's rows.
+**The shapes of a query are in `internal/dbconn/rows.go`.** `All` reads many rows,
+or none where one can't be read. `Write` does several statements as one write.
+`Changed` and `Reached` say what a statement reached. A loop over
+`rows.Next()` or a `Begin` of its own is only for what none of them can do.
 
-**Bound parameters cap at 32766.** An `IN (…)` built from an unbounded list must
-batch, or be rewritten as a set-based statement. "Empty quarantine" enumerated
-every id and therefore failed on exactly the queue large enough to need
-emptying — see `ClearShownHeld`.
+**Placeholders.** `?` always; never build SQL by concatenation. A list goes in as one
+value: `"… WHERE form_id = ? AND id"+dbconn.InList`, bound to `dbconn.List(ids)`.
+Scope it by owner, as here, so a foreign id cannot reach another form's rows.
+
+**Bound parameters cap at 32766.** That is why a list is one value and not a `?`
+for each. A statement over everything there is stays set-based and names no ids:
+"Empty quarantine" once enumerated every id, and failed on exactly the queue large
+enough to need emptying — see `ClearShownHeld`.
 
 **Timestamps.** Always `dbconn.Timestamp(t)`. Handing a `time.Time` to the driver
 stringifies it with an offset (`"2026-09-09T17:22:49-07:00"`, or `"… +0000 UTC"`
@@ -731,9 +736,11 @@ inspected *zero* queries because it looked for string literals when every query
 is a concatenation.
 
 So: express the predicate as a function, give it fixtures that must trip it and
-fixtures that must not, and run them — `internal/astcheck` has the harness. Then
-break the production code deliberately and watch the named test fail with the
-right message before you commit. Every guard on this branch that skipped that
+fixtures that must not, and run them — `internal/astcheck` has the harness. A
+guard that waits for a name of the program also asks `astcheck.Declared` for it:
+after a rename its fixtures still pass, and it sees nothing. Then break the
+production code deliberately and watch the named test fail with the right message
+before you commit. Every guard on this branch that skipped that
 step turned out hollow; every one that did it caught a real regression later.
 
 **Characterise what you depend on, not just what you wrote.** A test that pins

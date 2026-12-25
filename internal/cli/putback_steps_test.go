@@ -511,8 +511,8 @@ func roundMeanwhile(t *testing.T, lost bool) {
 		night := logged(t, func() {
 			all = asked.During(func(at int) bool {
 				if at == n {
-					p = begins(t, "org", "restore", s.box, s.given)
-					p.endsSoon(time.Second)
+					p = beginsTelling(t, "org", "restore", s.box, s.given)
+					p.waitsOrEnds()
 				}
 				return false
 			}, func() { b.Round(context.Background()); b.settled() })
@@ -610,8 +610,8 @@ func TestACopyOfTheServiceWhileAnOrganizationIsPutBack(t *testing.T) { // ORG-AC
 			if is := s.addresses() + fmt.Sprint(len(s.inBackups())-len(s.whole()), s.state("beside a copy", s.kept(s.file(s.box)))); is != names && len(beside) < 3 {
 				names = is
 				s.at(later.Add(time.Duration(len(beside)+1) * time.Minute))
-				one := begins(t, "backup", "create")
-				one.endsSoon(300 * time.Millisecond) // most wait for the halted one
+				one := beginsTelling(t, "backup", "create")
+				one.waitsOrEnds() // most wait for the halted one
 				beside = append(beside, one)
 			}
 			return true

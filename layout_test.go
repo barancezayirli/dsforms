@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -83,11 +84,13 @@ func importsForTests(t *testing.T, base string) []string {
 	return whoImports(t, base, forTests)
 }
 
-// whoImports names each Go file under base that is no test and imports one of some
-// packages, under whatever name: "main.go imports internal/oldname".
-func whoImports(t *testing.T, base string, pkgs []string) []string {
+// imported is one import of a Go file, tests too, by the paths of both.
+type imported struct{ file, pkg string }
+
+// allImports are those of every Go file under base, under whatever name, but for what is
+// hidden, what tests read, and the plans.
+func allImports(t *testing.T, base string) (out []imported) {
 	t.Helper()
-	var out []string
 	read := 0
 	err := filepath.WalkDir(base, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -100,7 +103,7 @@ func whoImports(t *testing.T, base string, pkgs []string) []string {
 			}
 			return nil
 		}
-		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+		if !strings.HasSuffix(name, ".go") {
 			return nil
 		}
 		f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
@@ -113,11 +116,7 @@ func whoImports(t *testing.T, base string, pkgs []string) []string {
 			return err
 		}
 		for _, imp := range f.Imports {
-			for _, pkg := range pkgs {
-				if strings.HasSuffix(strings.Trim(imp.Path.Value, "`\""), "/"+pkg) {
-					out = append(out, filepath.ToSlash(rel)+" imports "+pkg)
-				}
-			}
+			out = append(out, imported{filepath.ToSlash(rel), strings.Trim(imp.Path.Value, "`\"")})
 		}
 		return nil
 	})
@@ -126,6 +125,20 @@ func whoImports(t *testing.T, base string, pkgs []string) []string {
 	}
 	if read == 0 {
 		t.Fatalf("no Go file found in %s", base)
+	}
+	return out
+}
+
+// whoImports names each Go file under base that is no test and imports one of some
+// packages, under whatever name: "main.go imports internal/oldname".
+func whoImports(t *testing.T, base string, pkgs []string) (out []string) {
+	t.Helper()
+	for _, one := range allImports(t, base) {
+		for _, pkg := range pkgs {
+			if !strings.HasSuffix(one.file, "_test.go") && strings.HasSuffix(one.pkg, "/"+pkg) {
+				out = append(out, one.file+" imports "+pkg)
+			}
+		}
 	}
 	slices.Sort(out)
 	return out
@@ -280,18 +293,12 @@ func TestOnePlaceOpensTheDatabaseOfAnOrganization(t *testing.T) { // ORG-AC9, OR
 			"the main database":      "package p\n// not store.OpenWork\nvar a = service.Open",
 		},
 	}
-	opens.Verify(t)
 	there := false
-	for _, folder := range astcheck.Folders(t, ".") {
-		_, files := astcheck.Package(t, folder)
-		for path, f := range files {
-			switch at := opens.Match(f); {
-			case !at:
-			case filepath.ToSlash(folder) == "internal/orgs":
-				there = true
-			default:
-				t.Errorf("ORG-AC9 %s opens the database of an organization, and only internal/orgs may", path)
-			}
+	for _, file := range whereFound(t, opens) {
+		if strings.HasPrefix(file, "internal/orgs/") {
+			there = true
+		} else {
+			t.Errorf("ORG-AC9 %s opens the database of an organization, and only internal/orgs may", file)
 		}
 	}
 	if !there {
@@ -326,6 +333,12 @@ func TestWhatIsCountedIsSwept(t *testing.T) { // ORG-AC7
 				ast.Inspect(d, func(n ast.Node) bool {
 					if n != nil && isLimit(n) {
 						limits++
+					}
+					// Running is swept by the one that makes it, and is a limit all the same.
+					if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == "Running" {
+						if pkg, ok := sel.X.(*ast.Ident); ok && from[pkg.Name] {
+							made++
+						}
 					}
 					switch n := n.(type) {
 					case *ast.AssignStmt:
@@ -402,16 +415,10 @@ func TestTheReasonOfAnExceptionIsReadByTheCommandsAlone(t *testing.T) { // ORG-A
 		},
 		Negative: map[string]string{"what is in force": `package p; func f() { p, err := m.InForce(id) }`},
 	}
-	reads.Verify(t)
-	for _, folder := range astcheck.Folders(t, ".") {
-		if dir := filepath.ToSlash(folder); dir == "internal/service" || dir == "internal/cli" {
-			continue
-		}
-		_, files := astcheck.Package(t, folder)
-		for name, f := range files {
-			if reads.Match(f) {
-				t.Errorf("ORG-AC17 %s: %s", name, reads.Name)
-			}
+	astcheck.Declared(t, ".", ownModule+"internal/service.Why", ownModule+"internal/service.Exceptions")
+	for _, file := range whereFound(t, reads) {
+		if !strings.HasPrefix(file, "internal/service/") && !strings.HasPrefix(file, "internal/cli/") {
+			t.Errorf("ORG-AC17 %s: %s", file, reads.Name)
 		}
 	}
 }
@@ -443,9 +450,14 @@ func namesTable(tables string) func(f *ast.File) bool {
 // the first admin, and judges a backup.
 func TestPeopleAndWorkHaveTheirStatementsApart(t *testing.T) { // ORG-AC29
 	t.Parallel()
+	const (
+		ofPeople     = `users|sessions|api_tokens|oauth_[a-z_]+`
+		ofWork       = `forms|submissions[a-z_]*|spam_signals|filter_rules|waitlists|waitlist_entries|broadcasts|deliveries`
+		ofTheService = `organizations|members|invites|email_links|terms_accepted|addresses|plans|exceptions|usage`
+	)
 	people := astcheck.Detector{
 		Name:  "a statement on people",
-		Match: namesTable(`users|sessions|api_tokens|oauth_[a-z_]+`),
+		Match: namesTable(ofPeople),
 		Positive: map[string]string{
 			"a read":           "package p\nvar q = \"SELECT id FROM users WHERE id = ?\"",
 			"a write":          "package p\nfunc f() { db.Exec(`\n\tupdate  sessions SET a = 1`) }",
@@ -463,7 +475,7 @@ func TestPeopleAndWorkHaveTheirStatementsApart(t *testing.T) { // ORG-AC29
 	}
 	work := astcheck.Detector{
 		Name:  "a statement on forms, messages or waitlists",
-		Match: namesTable(`forms|submissions[a-z_]*|spam_signals|filter_rules|waitlists|waitlist_entries|broadcasts|deliveries`),
+		Match: namesTable(ofWork),
 		Positive: map[string]string{
 			"a read":     "package p\nvar q = \"SELECT id FROM forms\"",
 			"the search": "package p\nvar q = \"SELECT rowid FROM submissions_fts\"",
@@ -476,7 +488,7 @@ func TestPeopleAndWorkHaveTheirStatementsApart(t *testing.T) { // ORG-AC29
 	}
 	main := astcheck.Detector{
 		Name:  "a statement on the main database of the hosted service",
-		Match: namesTable(`organizations|members|invites|email_links|terms_accepted|addresses|plans|exceptions|usage`),
+		Match: namesTable(ofTheService),
 		Positive: map[string]string{
 			"a read":   "package p\nvar q = \"SELECT role FROM members WHERE user_id = ?\"",
 			"a delete": "package p\nvar q = \"DELETE FROM invites\"",
@@ -486,6 +498,14 @@ func TestPeopleAndWorkHaveTheirStatementsApart(t *testing.T) { // ORG-AC29
 	people.Verify(t)
 	work.Verify(t)
 	main.Verify(t)
+	for dir, tables := range map[string]string{"internal/access": ofPeople, "internal/store": ofWork, "internal/service": ofTheService} {
+		_, files := astcheck.Package(t, dir)
+		for table := range strings.SplitSeq(tables, "|") {
+			if !slices.ContainsFunc(slices.Collect(maps.Values(files)), namesTable(table)) {
+				t.Errorf("ORG-AC29 %s has no statement on %s, so this watches for a table that is not there", dir, table)
+			}
+		}
+	}
 	for dir, nots := range map[string][]astcheck.Detector{"internal/store": {people, main}, "internal/access": {work, main},
 		"internal/dbconn": {people, work, main}, "internal/service": {work}} {
 		t.Run(dir, func(t *testing.T) {
@@ -517,7 +537,7 @@ var fromTheData = map[string][]string{
 }
 
 // askedOfAScope is what a page may ask of one of those: their methods, by name.
-var askedOfAScope = []string{"All", "Allows", "Expired", "IDs", "Initials", "Scope", "String"}
+var askedOfAScope = []string{"All", "Allows", "IDs", "Initials", "Scope", "String"}
 
 // methodsOfValues are the methods of the types of a folder, but for those of its one that
 // holds the database: a page has that by the store.

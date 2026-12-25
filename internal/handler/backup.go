@@ -36,21 +36,21 @@ type BackupHandler struct {
 func (h *BackupHandler) Export(w http.ResponseWriter, r *http.Request) {
 	tmpPath, err := backup.Export(h.Store.DB())
 	if err != nil {
-		h.broke(w, fmt.Errorf("backup export: %w", err))
+		h.Broke(w, fmt.Errorf("backup export: %w", err))
 		return
 	}
 	defer backup.Discard(tmpPath)
 
 	f, err := os.Open(tmpPath)
 	if err != nil {
-		h.broke(w, fmt.Errorf("backup export: open temp file: %w", err))
+		h.Broke(w, fmt.Errorf("backup export: open temp file: %w", err))
 		return
 	}
 	defer f.Close()
 
 	fi, err := f.Stat()
 	if err != nil {
-		h.broke(w, fmt.Errorf("backup export: stat: %w", err))
+		h.Broke(w, fmt.Errorf("backup export: stat: %w", err))
 		return
 	}
 

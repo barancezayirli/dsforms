@@ -220,6 +220,7 @@ func (f *folder) must(err error) {
 const (
 	theirMessages = 9 // of a month, for each organization here
 	theirDays     = 4 // a held message is kept
+	triedAtMost   = 3 // times is whatever goes out by itself, and then it is given up (ORG-AC20, ORG-AC24)
 )
 
 func newOutside() *outside {
@@ -232,10 +233,9 @@ func newFolder(t testing.TB, n int) *folder {
 	f := &folder{t: t, dir: t.TempDir(), clock: new(atomic.Int64), outside: newOutside()}
 	f.later(night)
 	main := f.main()
-	name, yes, forms, messages, days := "The one", true, 20, theirMessages, theirDays
+	name := "The one"
 	for _, id := range []string{"first", "theirs"} {
-		_, err := main.SetPlan(id, service.PlanChange{Name: &name, First: id == "first", Change: plan.Change{Forms: &forms, Users: &forms,
-			Messages: &messages, HeldDays: &days, Notices: &yes, WaitlistMail: &yes, Agents: &yes}})
+		_, err := main.SetPlan(id, service.PlanChange{Name: &name, First: id == "first", Change: hosted.AllOn(20, 20, theirMessages, theirDays)})
 		f.must(err)
 	}
 	ada, err := main.CreateAccount("zz-ada@people.example", "a long passphrase", "2027-01")

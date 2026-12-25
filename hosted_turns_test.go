@@ -306,6 +306,7 @@ func TestNoWriteGoesAroundTheQueue(t *testing.T) { // ORG-AC30, F3
 			t.Errorf("this sees %d writes that go around the queue, want %d, in\n%s", len(got), want, src)
 		}
 	}
+	astcheck.Declared(t, ".", storePkg+".DB", ownModule+"internal/service.DB", ownModule+"internal/access.db")
 	for _, folder := range astcheck.Folders(t, ".") {
 		if filepath.ToSlash(folder) == "internal/dbfail" {
 			continue // for tests alone

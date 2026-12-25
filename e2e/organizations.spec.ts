@@ -5,10 +5,11 @@ import { expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, narrow, 
 import { keptMail, type KeptMail } from './support/mailserver.ts';
 import { menuButton } from './support/menu.ts';
 import { withoutMarks } from './support/naming.ts';
-import { main, rows, switcher } from './support/parts.ts';
-import { acceptsTheTerms, button, chosen, field, invites, linkTo, says, saysYes, sentAsItIs } from './support/people.ts';
+import { button, field, heading, main, rowOf, rows, says, switcher } from './support/parts.ts';
+import { acceptsTheTerms, chosen, invites, linkTo, saysYes, sentAsItIs } from './support/people.ts';
 import { wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
 import { focused, tabInto } from './support/read.ts';
+import { signsIn } from './support/signin.ts';
 
 // The organizations of the hosted service and their people in a browser (ORG-R5, ORG-R6): what each state says as
 // it is drawn (org.create, org.switch, org.settings, org.members, org.invite, org.accept, org.leave), and the ways through
@@ -38,8 +39,6 @@ const test = ofTheService.extend<{ mail: KeptMail; as(email: string): Promise<Pa
   as: async ({ browserOf, javaScriptEnabled }, use) => use(async (email) => (await browserOf(email, { javaScriptEnabled })).newPage()),
 });
 
-const heading = (page: Page, name: string | RegExp) => expect(main(page).getByRole('heading', { name })).toBeVisible();
-const rowOf = (page: Page, email: string) => rows(page).filter({ hasText: email });
 const inMenu = (page: Page, name: string | RegExp) => switcher(page).getByRole('link', { name });
 /** While the list is open it lies over some of the menu, which is no place to press until it is closed. */
 const underTheList = { except: 'nav[data-live="menu"]' };
@@ -738,9 +737,7 @@ test('ORG-AC11, org.accept.other: an invite for another account, and who is in i
   await button(page, 'Sign out and use the other account').click();
   await says(page, jon);
   if (!(await button(page, 'Sign in').isVisible())) await main(page).getByRole('link', { name: 'Sign in' }).click();
-  await field(page, 'Email').fill(jon);
-  await field(page, 'Password').fill(passphrase);
-  await button(page, 'Sign in').click();
+  await signsIn(page, jon, passphrase);
   await says(page, 'Join Acme?');
   await button(page, 'Join').click();
   await expect(page).toHaveURL(new RegExp(`${hosted.at('Acme')}$`));
@@ -829,11 +826,11 @@ test.describe('without a script', () => {
 const unseen: Record<string, string> = Object.fromEntries(Object.entries({
   'what a page is told when a database fails, or a write comes between its question and its own write': [
     'Your changes were not saved. Try again.',
-    'address could not be taken off', 'yet. Change it on each form.', 'Something went wrong',
+    'address could not be taken off', 'yet. Change it on each form.',
   ],
   'an invite of days ago, for which the clock would have to be another': ['days ago'],
   'an invite to an address that a member has had since': ['You are in', 'already', 'Go to Home'],
-  'no sentence, but a date as Go names it, and the tab of an error page': ['Jan 2, 2006', 'January 2', 'Page not found'],
+  'no sentence, but a date as Go names it, and the tab of an error page': ['Jan 2, 2006', 'Page not found'],
 }).flatMap(([why, all]) => all.map((words) => [words, why])));
 
 // An install shows none of this, so its lists leave it out (pages.spec.ts, no-script.spec.ts): this comes to all of it.

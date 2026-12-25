@@ -13,6 +13,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/ownprocess"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // One organization that is slow to close holds up nobody but whoever asks for that one, or
@@ -58,15 +59,10 @@ func (w *world) comesDownTo(what string, most int) {
 
 func (w *world) untilOpen(what string, least, most int) {
 	w.t.Helper()
-	for deadline := time.Now().Add(soon); ; time.Sleep(time.Millisecond) {
+	support.Comes(w.t, fmt.Sprintf("%d to %d to be open, %s (ORG-AC30)", least, most, what), func() (any, bool) {
 		open, _ := w.Count()
-		if least <= open && open <= most {
-			return
-		}
-		if time.Now().After(deadline) {
-			w.t.Fatalf("ORG-AC30 %s: after %s %d are open, want %d to %d", what, soon, open, least, most)
-		}
-	}
+		return open, least <= open && open <= most
+	})
 }
 
 // TestOneThatIsBeingClosedKeepsItsPlace: the next is opened once it is closed, and not
@@ -255,15 +251,10 @@ func TestTheRoundsGoOnPastOneThatIsSlowToClose(t *testing.T) { // ORG-AC30, E12
 	defer g.letGo()
 	happens(t, "the closing to begin", g.came)
 	w.marks("boxworks", "b1")
-	for deadline := time.Now().Add(soon); ; time.Sleep(time.Millisecond) {
+	support.Comes(t, "the other, which nobody uses, to be closed (ORG-AC30)", func() (any, bool) {
 		_, err := os.Stat(w.file("boxworks") + "-wal") // is there while it is open
-		if errors.Is(err, fs.ErrNotExist) {
-			break
-		}
-		if err != nil || time.Now().After(deadline) {
-			t.Fatalf("ORG-AC30 after %s the other is open, and nobody uses it: %v", soon, err)
-		}
-	}
+		return err, errors.Is(err, fs.ErrNotExist)
+	})
 }
 
 // TestTheEndDoesNotWaitForOneThatIsSlowToClose for longer than its second.

@@ -79,7 +79,7 @@ func TestEveryCookieOfTheServiceGoesThroughOneEncoding(t *testing.T) { // C2
 	if err != nil {
 		t.Fatal(err)
 	}
-	names := map[string]bool{}
+	names, sealed := map[string]bool{}, 0
 	for _, file := range append(files, doors...) {
 		if strings.HasSuffix(file, "_test.go") {
 			continue
@@ -91,9 +91,15 @@ func TestEveryCookieOfTheServiceGoesThroughOneEncoding(t *testing.T) { // C2
 		for _, name := range named.FindAllString(string(text), -1) {
 			names[strings.Trim(name, `"`)] = true
 		}
-		if found := sealing.FindAllString(string(text), -1); len(found) > 0 && file != "accounts.go" {
+		found := sealing.FindAllString(string(text), -1)
+		if file == "accounts.go" {
+			sealed = len(found)
+		} else if len(found) > 0 {
 			t.Errorf("C2 %s seals or sets a cookie by itself: %q", file, found)
 		}
+	}
+	if sealed != 3 {
+		t.Errorf("C2 accounts.go seals, sets and opens a cookie in %d places, want one each: this may no longer know them", sealed)
 	}
 	for name := range names {
 		if _, tested := cookiesOf[name]; !tested {
