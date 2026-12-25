@@ -343,8 +343,10 @@ func (o *Organization) Cancel(w http.ResponseWriter, r *http.Request) {
 		to()
 		return
 	}
+	at := o.Behind.now()
+	turn := pay.NextPayment(at)
 	change := service.PaidChange{Key: uuid.NewString(), Kind: service.ChangeLess, Plan: t.planOf(nil).ID,
-		Turn: turnOf(t.standing, o.Behind.now()), Before: t.note, After: []pay.Price{}, Held: t.current()}
+		Turn: turn, Until: confirmableUntil(at, turn), Before: t.note, After: []pay.Price{}, Held: t.current()}
 	if err := o.Main.KeepPaidChange(o.ID, change); err != nil {
 		o.Broke(w, err)
 		return
