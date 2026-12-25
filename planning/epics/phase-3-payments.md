@@ -330,7 +330,7 @@ Produces: the extras on the plan page
 - [ ] PAY-AC21
 
 ### T26 · Invoices, card, cancel
-Status: todo
+Status: done
 Covers: PAY-R11, PAY-AC23, PAY-AC24, PAY-AC25
 Depends on: T22
 Touches: internal/hosted, templates, e2e
@@ -364,9 +364,9 @@ Produces: the page of payment and invoices
 - PAY-R11: the owner whose card and address are at Stripe leaves the organization or is made an admin → the organization goes on paying; the other owners see which card and where receipts go, and can change both; the former owner can open nothing any more (design E17)
 
 #### Criteria
-- [ ] PAY-AC23
-- [ ] PAY-AC24
-- [ ] PAY-AC25
+- [x] PAY-AC23
+- [x] PAY-AC24
+- [x] PAY-AC25
 
 ### T27 · A payment fails, or is paid back
 Status: todo
