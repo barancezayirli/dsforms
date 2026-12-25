@@ -224,6 +224,17 @@ test('PAY-AC11, plan.usage.admin: an admin sees the plan and whom to ask, and no
   await expect(main(page).locator('.btn')).toHaveCount(0);
 });
 
+test('plan.choose.three: what the plans cost stands on one line, beside the badge too', async ({ opens }) => {
+  const page = await opens('/admin/plan/choose', ada, { viewport: { width: 1280, height: 900 } });
+  await expect(main(page).getByText('your plan', { exact: true })).toBeVisible();
+  // Name, price and "a month" are the three first lines, of one height on each card: so what it has begins on one line too.
+  const cards = await main(page).locator('[data-plan]').evaluateAll((all) =>
+    all.map((one) => ({ price: Math.round(one.querySelector('.price')!.getBoundingClientRect().bottom), has: Math.round(one.querySelector('li')!.getBoundingClientRect().top) })),
+  );
+  expect(cards.length, 'cards').toBeGreaterThan(2);
+  for (const card of cards) expect(card, 'where the price ends and what it has begins, beside the first card').toEqual(cards[0]);
+});
+
 test('PAY-AC12: no page of paying has a field to type in', async ({ opens }) => {
   const page = await opens('/admin/plan/choose');
   const typed = main(page).locator('input:not([type=hidden], [type=checkbox]), textarea, select, iframe');
@@ -295,4 +306,6 @@ test('GRD-R11: every address and every sentence of paying is come to', async ({ 
 });
 
 /** Sentences that no browser comes to, each with why and with the Go test that asks for it. */
-const unseen: Record<string, string> = {};
+const unseen: Record<string, string> = {
+  'Your payment is still being confirmed. This goes on by itself, and you can leave this page.': 'after a while alone: TestBackBeforeStripesWord',
+};
