@@ -702,7 +702,7 @@ func (o *Organization) Keep(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if billing && t.standing.Subscription != "" && !t.live(o.Behind.now()) {
-		o.back(w, r, o.billingPage(), "error", "Your plan has ended.")
+		o.back(w, r, o.billingPage(), "error", planHasEnded)
 		return
 	}
 	now := o.Behind.now()

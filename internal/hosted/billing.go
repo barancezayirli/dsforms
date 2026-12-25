@@ -37,6 +37,9 @@ func (o *Organization) billingPage() string { return o.Root + "/admin/plan/payme
 // notReached is said where Stripe didn't answer a press, and so nothing is known of what holds.
 const notReached = "We can't reach our payment provider right now. Look again in a few minutes."
 
+// planHasEnded is said on the page of payment to whoever presses a button of a plan that is over.
+const planHasEnded = "Your plan has ended."
+
 // ends says that nothing is paid after the month that runs.
 func ends(s pay.Standing) bool {
 	return len(s.Next) == 0 && !s.NextAt.IsZero() && !s.NextAt.After(s.PaidUntil)
