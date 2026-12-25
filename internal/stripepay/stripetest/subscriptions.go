@@ -208,7 +208,8 @@ func (r request) changeItems(sub obj) *refusal {
 			return w["id"] == o["id"] && w["price"].(obj)["id"] == o["price"].(obj)["id"]
 		})
 	})
-	waits := obj{"expires_at": s.now.Add(23 * time.Hour).Unix(), "subscription_items": changed, "metadata": nil}
+	// It waits for 23 hours, but never beyond the month: at its turn it is gone.
+	waits := obj{"expires_at": min(s.now.Add(23*time.Hour).Unix(), whole(sub["_until"])), "subscription_items": changed, "metadata": nil}
 	if len(settings) > 0 {
 		waits["metadata"] = settings
 	}
