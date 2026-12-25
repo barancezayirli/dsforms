@@ -30,7 +30,8 @@ const (
 // them at 10:00 UTC of the 1st, and the page says "until December 31".
 const monthEnds = 11 * time.Hour
 
-// Question shows what deleting the organization takes, and asks for its name.
+// Question shows what deleting the organization takes, and asks for its name: in a box over
+// the page.
 func (o *Organization) Question(w http.ResponseWriter, r *http.Request) {
 	o.question(w, r, nil)
 }
@@ -46,7 +47,12 @@ func (o *Organization) question(w http.ResponseWriter, r *http.Request, wrong ha
 		o.Broke(w, err)
 		return
 	}
-	box := &handler.DeleteBox{Title: "Delete " + organization.Name + "?",
+	_, me, owners, err := o.people(r)
+	if err != nil {
+		o.Broke(w, err)
+		return
+	}
+	box := &handler.DeleteBox{Root: o.Root, Name: organization.Name, Title: "Delete " + organization.Name + "?",
 		Label: "Type " + organization.Name + " to go on", Mistakes: wrong}
 	if err := o.paying(r, box, organization.Name); err != nil {
 		o.Broke(w, err)
@@ -58,8 +64,8 @@ func (o *Organization) question(w http.ResponseWriter, r *http.Request, wrong ha
 			return
 		}
 	}
-	o.Render(w, "organization.html", handler.OrganizationData{PageData: o.Shell(w, r, "Organization", "organization"),
-		Name: organization.Name, Delete: box})
+	o.RenderAsked(w, r, "organization.html", http.StatusOK, handler.OrganizationData{PageData: o.Shell(w, r, "Organization", "organization"),
+		Name: organization.Name, You: youAre(me, owners), Tabs: true, Delete: box})
 }
 
 // paying says on the page what is paid. Where that goes on by itself Stripe is asked first, as

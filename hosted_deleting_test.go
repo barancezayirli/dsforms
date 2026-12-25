@@ -238,8 +238,7 @@ func TestTheOnlyOwnerIsToldWhatToDoFirst(t *testing.T) { // PAY-AC38, PAY-R22, a
 		page := ada.asksToDelete()
 		page.saysAll(t, "PAY-AC38 the only owner of "+what, slices.Collect(maps.Keys(of))...)
 		page.saysAll(t, "PAY-AC38 the only owner of "+what, "owner")
-		mainOf(page).saysNone(t, "PAY-AC38 the only owner of "+what, boxName, herPassword, noWayBack,
-			"delete the organization") // which nobody can yet (T29)
+		mainOf(page).saysNone(t, "PAY-AC38 the only owner of "+what, boxName, herPassword, noWayBack)
 		if page.buttonOf(deleteMine) != nil {
 			t.Errorf("PAY-AC38 the only owner of %s can press %q", what, deleteMine)
 		}

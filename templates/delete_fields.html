@@ -7,9 +7,10 @@
   {{$alone := eq (len .Owned) 1}}
   {{range $i, $one := .Owned}}
   <h2 id="{{if $i}}over-title-{{$i}}{{else}}over-title{{end}}"><bdi>{{breakable .Name}}</bdi> needs an owner first</h2>
-  <p>You are its only owner. Make someone else an owner.</p>
+  <p>You are its only owner. Make someone else the owner, or delete the organization.</p>
   <div class="cluster">
     <a class="btn btn-primary" href="{{.Members}}" aria-describedby="{{if $i}}over-title-{{$i}}{{else}}over-title{{end}}">Open members</a>
+    <a class="btn btn-secondary" href="{{.Delete}}" aria-describedby="{{if $i}}over-title-{{$i}}{{else}}over-title{{end}}">Delete the organization</a>
     {{if $alone}}<a class="btn btn-secondary" data-drawer-close href="{{$.Root}}/admin{{with $.Back}}/{{.}}{{end}}">Close</a>{{end}}
   </div>
   {{end}}

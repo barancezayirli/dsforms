@@ -4,38 +4,16 @@
 {{with .Error}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
 
 {{with .Delete}}
-{{template "page-head" (dict "Title" .Title "Text" .Paid "Whole" true)}}
-
-<div class="stack narrow">
-  <div class="card">
-    {{if .Paid}}
-    <div class="cluster">
-      <a class="btn btn-primary" href="{{$.Root}}/admin/plan">Open payment</a>
-      <a class="btn btn-secondary" href="{{$.Root}}/admin/organization/data">Close</a>
-    </div>
-    {{else}}
-    <p class="card-body">This can't be undone. It deletes:</p>
-    <ul class="card-body">{{range .Goes}}<li>{{.}}</li>{{end}}</ul>
-    <p class="card-body muted">A copy stays in our own backups until they are too old.</p>
-    {{with .Rest}}<p class="card-body">{{.}}</p>{{end}}
-    <form method="POST" action="{{$.Root}}/admin/organization/delete">
-      {{template "field" (dict "Name" "name" "Label" .Label "Autocomplete" "off" "Error" (.At "name"))}}
-      <div class="cluster">
-        <button class="btn btn-primary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-trash"/></svg>Delete everything</button>
-        <a class="btn btn-secondary" href="{{$.Root}}/admin/organization/data">Cancel</a>
-      </div>
-    </form>
-    {{end}}
-  </div>
-</div>
-{{else}}
+<!-- The question, at its own address: over the page. -->
+{{template "delete-organization" .}}
+{{end}}
 {{template "page-head" (dict "Title" .Name "Text" .You)}}
 
-<div class="stack narrow">
+<div class="stack narrow" {{if .Delete}}inert{{end}}>
   {{if .Tabs}}
   <nav class="field-choice field-choice-bar" aria-label="Settings">
-    <a class="field-choice-opt" href="{{$.Root}}/admin/organization" {{if not .Export}}aria-current="true"{{end}}>General</a>
-    <a class="field-choice-opt" href="{{$.Root}}/admin/organization/data" {{if .Export}}aria-current="true"{{end}}>Data</a>
+    <a class="field-choice-opt" href="{{$.Root}}/admin/organization" {{if not (or .Export .Delete)}}aria-current="true"{{end}}>General</a>
+    <a class="field-choice-opt" href="{{$.Root}}/admin/organization/data" {{if or .Export .Delete}}aria-current="true"{{end}}>Data</a>
   </nav>
   {{end}}
   {{with .Export}}
@@ -66,10 +44,10 @@
   <div class="card">
     <span class="card-title">Delete the organization</span>
     <p class="card-body">Its forms, messages, waitlists and members go with it.</p>
-    <div class="cluster"><a class="btn btn-secondary" href="{{$.Root}}/admin/organization/delete"><svg class="i" aria-hidden="true"><use href="#ph-trash"/></svg>Delete organization</a></div>
+    <div class="cluster"><a class="btn btn-secondary" data-drawer href="{{$.Root}}/admin/organization/delete"><svg class="i" aria-hidden="true"><use href="#ph-trash"/></svg>Delete organization</a></div>
   </div>
   {{end}}
-  {{else}}
+  {{else}}{{if not .Delete}}
   {{if .Edits}}
   <form class="card" method="POST" action="{{$.Root}}/admin/organization">
     {{template "field" (dict "Name" "name" "Label" "Name" "Value" .Typed "Autofocus" (and (.At "name") true) "Autocomplete" "organization" "Error" (.At "name"))}}
@@ -106,7 +84,36 @@
     <p class="card-body">{{if eq (len .) 1}}Only the owner can export everything or delete the organization. The owner is <strong dir="auto">{{breakable (index . 0)}}</strong>.{{else}}Only an owner can export everything or delete the organization. The owners are {{range $i, $one := .}}{{if $i}}, {{end}}<strong dir="auto">{{breakable $one}}</strong>{{end}}.{{end}}</p>
   </div>
   {{end}}
-  {{end}}
+  {{end}}{{end}}
 </div>
 {{end}}
+
+{{/* delete-organization: a DeleteBox, in the box of the part "question", sent open, which the
+     script makes modal. */}}
+{{define "delete-organization"}}
+{{template "question" (dict "Over" true)}}
+  <h2 id="over-title">{{.Title}}</h2>
+  {{if .Paid}}
+  <p>{{.Paid}}</p>
+  <div class="cluster">
+    <a class="btn btn-primary" href="{{$.Root}}/admin/plan">Open payment</a>
+    <a class="btn btn-secondary" data-drawer-close href="{{$.Root}}/admin/organization/data">Close</a>
+  </div>
+  {{else}}
+  <p>This can't be undone. It deletes:</p>
+  {{with .Goes}}<ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  <p class="muted">A copy stays in our own backups until they are too old.</p>
+  {{with .Rest}}<p>{{.}}</p>{{end}}
+  <form method="POST" action="{{$.Root}}/admin/organization/delete" data-typed="{{.Name}}">
+    {{template "field" (dict "Name" "name" "Label" .Label "Autocomplete" "off" "Error" (.At "name"))}}
+    <div class="cluster">
+      <button class="btn btn-primary" type="submit">Delete everything</button>
+      <a class="btn btn-secondary" data-drawer-close href="{{$.Root}}/admin/organization/data">Cancel</a>
+    </div>
+  </form>
+  {{end}}
+</dialog>
 {{end}}
+
+<!-- The question alone, which app.js lays over the page that is there. -->
+{{define "drawer"}}{{template "delete-organization" .Delete}}{{end}}

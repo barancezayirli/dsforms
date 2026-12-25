@@ -88,7 +88,8 @@ func (a *Accounts) question(userID string) (q handler.DeleteQuestion, err error)
 	}
 	for _, one := range alone {
 		root, _ := urlsafe.Root(one.ID)
-		q.Owned = append(q.Owned, handler.OwnedAlone{Name: one.Name, Members: root + "/admin/members"})
+		q.Owned = append(q.Owned, handler.OwnedAlone{Name: one.Name, Members: root + "/admin/members",
+			Delete: root + "/admin/organization/delete"})
 	}
 	if len(alone) > 0 {
 		return q, nil

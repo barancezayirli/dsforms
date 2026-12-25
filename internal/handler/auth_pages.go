@@ -81,5 +81,6 @@ type DeleteQuestion struct {
 	Wrong Mistakes
 }
 
-// OwnedAlone is an organization that somebody is the only owner of, and its people.
-type OwnedAlone struct{ Name, Members string }
+// OwnedAlone is an organization that somebody is the only owner of, its people, and the question
+// before deleting it.
+type OwnedAlone struct{ Name, Members, Delete string }

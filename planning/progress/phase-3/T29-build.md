@@ -47,3 +47,8 @@
 - Found in the merge: `lookAtCustomers` took a note for nobody for a second subscription of organization "".
   It could send the wrong email, or pay back by itself. It skips them now (`nobody_test.go`).
 - Not covered by a test: on a service without Stripe, the night finishes a deletion that was cut off.
+
+## Joined with feature/phase-3 (T20, T28, T30)
+
+- Merge ba63c08c. The join: the only owner gets "Delete the organization" on the account question; the question of the organization is the part `question` with `Over`, over the Data tab; with the script its button waits for the name (`form[data-typed]`).
+- Open, all in test files: `ofNobody` (internal/service/deleting_test.go) lacks the columns of T20, T21 and T29; `notThere` (removing_test.go) lacks `OnlyOwnerOf`; e2e/support/service-pages.ts lacks the two T29 routes and the `unseen` words of accounts.spec.ts lack 27 sentences.

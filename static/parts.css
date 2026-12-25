@@ -284,6 +284,7 @@ button.notice-link { border: 0; padding: 0; background: none; color: inherit; fo
 .question { margin: auto; width: min(440px, calc(100% - 28px)); padding: 26px 28px; border: 0; border-radius: 28px; background: var(--sheet); color: var(--ink); box-shadow: var(--shadow-lg); }
 .question::backdrop { background: var(--veil); }
 .question p { font-size: 14.5px; line-height: 1.55; margin-bottom: 18px; overflow-wrap: anywhere; }
+.question ul { margin: -8px 0 18px; padding-left: 18px; font-size: 14.5px; line-height: 1.7; overflow-wrap: anywhere; }
 .question h2 { font-size: 19px; margin-bottom: 10px; overflow-wrap: anywhere; }
 /* The yes-button is named like the one that was pressed, which may name whom. */
 .question .btn { max-width: 100%; }

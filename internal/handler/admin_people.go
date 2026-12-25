@@ -50,11 +50,13 @@ type OrganizationData struct {
 	Export     *ExportBox // the tab "Data" is shown in place of the settings
 
 	Deletes bool       // the tab "Data" leads to deleting the organization
-	Delete  *DeleteBox // the question before deleting it is shown in place of the rest
+	Delete  *DeleteBox // the question before deleting it lies over the page
 }
 
 // DeleteBox asks before an organization is deleted for good.
 type DeleteBox struct {
+	Root  string
+	Name  string // of the organization, which is typed
 	Title string
 	Label string   // of the field for the name
 	Goes  []string // what goes with it, one line each
