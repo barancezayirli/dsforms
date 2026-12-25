@@ -15,3 +15,4 @@
 - 2026-12-24 22:29 T28 claimed by phase-3/T28, which has T19 as built in it; its tests are being written
 - 2026-12-24 22:39 T18 fix round built b8fbe9dd (red tests cdbe224f, 9ce44c0a); the lead ran it against the real Stripe again, 30 calls: the payment is at 10:00, a page that was paid is not opened again, two owners are one customer. Two loose ends go in as tests
 - 2026-12-24 22:39 T20 claimed by phase-3/T20, which has T18 and T19 in it; its tests are being written
+- 2026-12-24 22:51 phase 2 is merged into release/formward (600a5935) and from there into here. T18: whether an old change was made is known by a mark at Stripe from now on, and not by comparing prices (tried first)
