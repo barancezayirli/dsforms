@@ -37,7 +37,15 @@ func (m *Main) RoundDone(at time.Time) error {
 			return err
 		}
 		// News of Stripe that was looked at is forgotten after a month.
-		_, err := tx.Exec("DELETE FROM stripe_news WHERE looked = 1 AND noted_at < ?", dbconn.Timestamp(at.Add(-newsKept)))
+		if _, err := tx.Exec("DELETE FROM stripe_news WHERE looked = 1 AND noted_at < ?", dbconn.Timestamp(at.Add(-newsKept))); err != nil {
+			return err
+		}
+		// A note of money that was settled after its organization was deleted would keep its id.
+		// One of a payment for nobody stays as long as news of it may come again, which would
+		// have it told twice.
+		_, err := tx.Exec("DELETE FROM second_subscriptions WHERE paid_back = 1 AND told = 1 "+
+			"AND (organization IN (SELECT id FROM deleted_organizations) OR organization = '' AND noted_at < ?)",
+			dbconn.Timestamp(at.Add(-newsKept)))
 		return err
 	})
 	if err != nil {
@@ -81,7 +89,7 @@ type DueMail struct {
 // MailDue notes that an organization has an email to a waitlist to send at a moment. When it
 // has one that is due earlier, that moment stays.
 func (m *Main) MailDue(organization string, at time.Time) error {
-	res, err := m.db.Exec("INSERT INTO mail_due (organization_id, due, note) SELECT id, ?, random() FROM organizations WHERE id = ? "+
+	res, err := m.db.Exec("INSERT INTO mail_due (organization_id, due, note) SELECT id, ?, random() FROM organizations WHERE id = ? AND leaving_at IS NULL "+
 		"ON CONFLICT (organization_id) DO UPDATE SET due = min(due, excluded.due), note = excluded.note",
 		dbconn.Timestamp(at), organization)
 	if err := dbconn.Reached(res, err, noOrganization(organization)); err != nil {

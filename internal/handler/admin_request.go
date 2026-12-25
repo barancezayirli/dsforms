@@ -12,6 +12,16 @@ import (
 
 // What every address does alike with a request.
 
+// RenderAsked sends a page with a question over it, or, where the script lays it over the page
+// that is there, the question alone: the part of the page that is called "drawer".
+func (b *Base) RenderAsked(w http.ResponseWriter, r *http.Request, file string, status int, data any) {
+	name := "base"
+	if piece(w, r) {
+		name = "drawer"
+	}
+	b.send(w, file, name, status, data)
+}
+
 // piece says whether the script asks for a part of the page in place of the
 // whole, and marks the answer for the browser: the two share an address, so what
 // comes back depends on the header, and a part is never kept, or "Back" would

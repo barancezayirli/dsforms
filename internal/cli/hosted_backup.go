@@ -126,6 +126,11 @@ func (c command) copyService(m *service.Main, dir, backups string) int {
 	if err != nil {
 		return c.fail("Error creating backup: %s", oneLine(err))
 	}
+	// One that was deleted while this went on is in no copy, whole or not: the main database,
+	// which is copied last, says which those are.
+	if err := leaveOutGone(folder, unread); err != nil {
+		return c.fail("Error creating backup: %s", oneLine(err))
+	}
 	missing = slices.DeleteFunc(missing, func(id string) bool { _, failed := unread[id]; return failed })
 	cut, err := cutOff(dir)
 	if err != nil {
@@ -231,6 +236,32 @@ func copyOrganizations(m *service.Main, dir, folder string) (unread map[string]e
 		}
 	}
 	return unread, nil
+}
+
+// leaveOutGone removes from the copy in folder the database of each organization that its
+// main database doesn't have, or has as being deleted, and takes those out of unread.
+func leaveOutGone(folder string, unread map[string]error) error {
+	stays, err := service.StaysIn(filepath.Join(folder, "service.db"))
+	if err != nil {
+		return err
+	}
+	there := map[string]bool{}
+	for _, id := range stays {
+		there[id] = true
+	}
+	maps.DeleteFunc(unread, func(id string, _ error) bool { return !there[id] })
+	copies, err := os.ReadDir(filepath.Join(folder, "orgs"))
+	if err != nil {
+		return err
+	}
+	for _, one := range copies {
+		if id, is := strings.CutSuffix(one.Name(), ".db"); is && !there[id] {
+			if err := os.Remove(organizationFile(folder, id)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // takesFiles says whether a file can be made in dir.

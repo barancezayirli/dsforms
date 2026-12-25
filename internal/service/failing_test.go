@@ -27,6 +27,7 @@ type filled struct {
 	*world
 	ada, omar, mia          access.User
 	id                      string // the organization of ada, omar, who is an admin with everything, and nobody else
+	going                   string // one of omar's that is being deleted
 	token, forNew           string // forNew invites eve, who has no account
 	inviteID, code, toShare string
 	notice                  string // the secret of a link that asks an address for its yes
@@ -103,6 +104,9 @@ func aFilledOne(t *testing.T) *filled {
 	export, _, err := w.AskExport(w.organization("Of Mia", f.mia), f.mia.ID)
 	w.must(err)
 	f.export = export.ID
+	f.going = w.organization("Going", f.omar)
+	w.must(w.AddAddress(f.going, service.AForm, "f-going"))
+	w.must(w.DeleteOrganization(f.going, "Going", f.omar.ID))
 	w.must(w.ExportBegun(f.export))
 	nan := w.account("nan")
 	ready, _, err := w.AskExport(w.organization("Of Nan", nan), nan.ID)
@@ -195,6 +199,7 @@ func reading() map[string]dbfail.Method[*filled] {
 		"OnlyOwnerOf":         func(f *filled) error { return second(f.OnlyOwnerOf(f.ada.ID)) },
 		"ExportsOf":           func(f *filled) error { return second(f.ExportsOf(f.id)) },
 		"Exports":             func(f *filled) error { return second(f.Exports()) },
+		"BeingDeleted":        func(f *filled) error { return second(f.BeingDeleted()) },
 		// Of access, and asked here for what the service does with an email.
 		"GetUserByUsername": func(f *filled) error { return second(f.GetUserByUsername("Ada <ada@x.example>")) },
 		"CheckPassword":     func(f *filled) error { return second(f.CheckPassword("Ada <ada@x.example>", passphrase)) },
@@ -225,6 +230,8 @@ func writing() map[string]dbfail.Method[*filled] {
 		"CreateOrganization": func(f *filled) error { return second(f.CreateOrganization("New", f.ada.ID)) },
 		"RenameOrganization": func(f *filled) error { return f.RenameOrganization(f.id, "Another") },
 		"PutOnPlan":          func(f *filled) error { return f.PutOnPlan(f.id, small) },
+		"DeleteOrganization": func(f *filled) error { return f.DeleteOrganization(f.id, "Boxworks", f.ada.ID) },
+		"OrganizationGone":   func(f *filled) error { return f.OrganizationGone(f.going) },
 		"SetRole":            func(f *filled) error { return f.SetRole(f.id, f.omar.ID, service.Member, f.ada.ID) },
 		"RemoveMember":       func(f *filled) error { return f.RemoveMember(f.id, f.omar.ID, f.ada.ID) },
 		"SetLastUsed":        func(f *filled) error { return f.SetLastUsed(f.id, f.omar.ID) },
