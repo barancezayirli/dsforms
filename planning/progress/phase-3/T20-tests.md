@@ -35,3 +35,40 @@ The commit with `Tests: T20`. Red: `tdd.sh red -- go test <package> -run '^Name$
 - After a start without an answer Stripe is asked each 45 s; the log says once that it is away.
 - For the commands Stripe is set up where a setting of it is set. `plan check` needs both, and no database. `org exception` stays.
 - News about customers is noted and left for T21. Looked at, it is kept 30 days.
+
+## After the strict review
+
+| Finding | Tests |
+|---|---|
+| I1 | `internal/hosted/till_test.go`: `TestNewsThatCanNotBeProvenIsNotEvenRead`; `hosted_stripe_test.go`: `TestOnlySoManyNewsAreOpenAtOnce`, `TestAFloodOfNewsKeepsLittle`, `TestNewsHasFiveSecondsForItsBody` |
+| M1, M3, M4, L1 | `till_test.go`: `TestAStopWaitsForNoAnswerOfStripe`, `TestTheLineAboutAWrongSecretIsKeptForThat`, `TestTheLogSaysOnceThatThereIsSomethingToMend`, `TestThatNobodyCanSignUpIsSaidOnceItIsKnown`; L1 also in `TestTheProgramSellsWhatIsSetUpInStripe` |
+| M2 | `till_test.go`: `TestAPriceIsChangedInTwoStepsWithoutAnEmail`, `TestAMistakeIsToldOnceItIsStillThereAMinuteLater`, `TestAMistakeFoundAtNightIsToldWithinAMinute`, `TestOnlyWhatIsStillThereIsTold`; the guide in `hosted_stripe_test.go` |
+| M5 | `one_place_test.go`: `TestOneNumberSaysHowLongAHeldMessageMayBeKept`; `internal/pay/catalogue_test.go`: `TestWhatIsTakenHereIsTakenByThePlansToo` (green, a guard) |
+| M6 | the program has noted the news when it answers; its comment names the test on a held clock that has it sold within a minute |
+| S1 | `internal/stripepay/away_test.go`: `TestRealAsksTheRealStripe`; `one_place_test.go`: `TestTheProgramAloneSaysWhereStripeIs` |
+
+For the builder:
+- Stub: `stripepay.Real`. `askStripe` is wired already in both places, or a test would ask the real Stripe.
+- The limits of I1 are counted by `handler.CountedAs`. A place in the 64 is taken and given back like that of one place; the time is set after that of every post (`bodyInTime`).
+- A mistake that was seen once is a reason to look again at the next 45 s, one that was seen twice is none, also where the email was refused. Another value is another mistake.
+- The line about no first plan comes from the first look (`internal/hosted`), with Stripe; without Stripe it stays at the start. A look that a stop ended says nothing at all.
+- `internal/pay` may import `internal/plan` now, for the number; AGENTS.md §3 needs that.
+- `TestAFewOrganizationsAreAskedAtOnce` was chance: the program counts emails for half of what may be open at once (`Orgs.Limit()/2`, 2 there), and up to 11 came together. The test now has no more come than that, after the emails of its rush.
+
+## After the trial of the built program
+
+| What is wanted | Tests |
+|---|---|
+| Whoever is refused before their body is read hears it within about a second, at every address, and the connection ends | `refused_unread_test.go`: `TestWhoeverIsRefusedUnreadHearsItAtOnce` |
+| A stop isn't held up by them | `TestAStopIsNotHeldUpByWhoeverIsRefusedUnread` (the program's server and stop, over real connections; it stops once the routes have all four) |
+| Whoever sends their body is served as before (green, guards) | `TestWhoeverSendsTheirBodySlowlyIsServed`, `TestALongAnswerIsNotCutShort` |
+| The log has the right words for one thing and for several | `internal/hosted/till_test.go`: `TestTheLogSaysOnceThatThereIsSomethingToMend` |
+
+For the builder:
+- One place for all addresses: `newServer` in `stop.go`. net/http reads the rest of a body before it sends the header (`cw.writeHeader`), and once more when the handler has returned. An answer of more than 2 KB, as a page is, leaves while the handler still runs, so the time has to be short from the first word of the answer on, not only after the handler.
+- It holds too where the time for a body was lifted (`noHurry`): the owner's post to the restore that isn't an upload is answered at once.
+- Keep about a second for the rest. A body that is on its way, half a second later, still hears the whole answer. The test takes 2 seconds for the answer and 3 for the end, on a clock that stands.
+- Whoever has all of their body read gets no short time: their answer may take minutes. `ResponseController` must still reach the connection through what wraps the writer (`Unwrap`), also for `Flush`.
+- The log: "there is 1 thing to mend in Stripe", "there are 2 things to mend in Stripe".
+
+Changed: `TestNewsHasFiveSecondsForItsBody` uses the shared `overPipes`. The change of its numbers to 64 places and 5 seconds is accepted: they were decided, and each time in it follows from them.

@@ -2,10 +2,12 @@ package handler
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -15,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -391,6 +394,67 @@ func TestTheLastColumnIsTextLikeAnyOther(t *testing.T) { // large exports, F1-R1
 				onlyQuotesAdded(t, inOneCell(odd), line[len(line)-1])
 			}
 		})
+	}
+}
+
+// mostHave is which names get a column, as the downloads always chose them: the usual ones, then
+// other spellings of them, then those that most records have, and of as many the first by name.
+// It is written once more here, and counts every name there is.
+func mostHave(records []map[string]string) []string {
+	has := map[string]int{}
+	for _, record := range records {
+		for name := range record {
+			has[name]++
+		}
+	}
+	all := slices.Sorted(maps.Keys(has))
+	slices.SortStableFunc(all, func(x, y string) int {
+		return cmp.Or(sender.Nearness(x)-sender.Nearness(y), has[y]-has[x])
+	})
+	return slices.Sorted(slices.Values(all[:fieldColumns]))
+}
+
+// TestNoColumnIsLostHoweverManyNamesThereAre: visitors pick the names, and may send any number of
+// them. What two messages have keeps its column before what one has, also where thousands of other
+// names stand between the two, and also where those are long.
+func TestNoColumnIsLostHoweverManyNamesThereAre(t *testing.T) { // large exports, T28 review 1
+	t.Parallel()
+	for what, tt := range map[string]struct{ messages, own, long int }{
+		"more than 5000 names":       {52, 200, 12},
+		"more than 4 MB of names":    {52, 90, 1000},
+		"many more, and seldom ones": {120, 200, 12},
+	} {
+		for _, e := range exports() {
+			t.Run(what+", "+e.name, func(t *testing.T) {
+				t.Parallel()
+				random := rand.New(rand.NewPCG(28, 1))
+				records := make([]map[string]string, tt.messages)
+				for i := range records {
+					records[i] = map[string]string{"email": "jane@example.org"}
+					for n := range tt.own {
+						name := fmt.Sprintf("%012x", random.Uint64()>>16)
+						records[i][name+strings.Repeat("0", tt.long-len(name))] = fmt.Sprint("x ", n)
+					}
+				}
+				// The first message and the last, and two in the middle.
+				records[0]["zcompany"], records[tt.messages-1]["zcompany"] = "Lind", "Lind and Daughters"
+				records[tt.messages/2]["zphone"], records[tt.messages/2+1]["zphone"] = "1", "2"
+				want := mostHave(records)
+				if !slices.Contains(want, "zcompany") || !slices.Contains(want, "zphone") {
+					t.Fatal("what two messages have gets no column, so this tests nothing")
+				}
+				columns := isWhole(t, e, e.of(t, records), records)
+				if !slices.Equal(columns, want) {
+					for _, name := range want {
+						if !slices.Contains(columns, name) {
+							t.Errorf("%.40q had a column and has none", name)
+							break
+						}
+					}
+					t.Errorf("the columns are not those of before: zcompany has one: %v, zphone: %v", slices.Contains(columns, "zcompany"), slices.Contains(columns, "zphone"))
+				}
+			})
+		}
 	}
 }
 

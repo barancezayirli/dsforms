@@ -353,8 +353,10 @@ func TestOneConnectionIsKept(t *testing.T) { // ORG-AC30, E12
 func TestTheUsualNumbers(t *testing.T) { // E12
 	t.Parallel()
 	// Behind is every work behind there can be at one moment: the ten notices that are sent at
-	// once, the round, the look at what was changed, and what opens those with emails to send.
-	if want := (orgs.Limits{Open: 500, Most: 1000, Idle: 10 * time.Minute, Connections: 2, Behind: 13}); orgs.Usual != want {
+	// once, the round, the look at what was changed, what opens those with emails to send, what
+	// takes deleted accounts off the forms, which is one for all of them, and the two files that
+	// owners ask for.
+	if want := (orgs.Limits{Open: 500, Most: 1000, Idle: 10 * time.Minute, Connections: 2, Behind: 16}); orgs.Usual != want {
 		t.Errorf("E12 the service runs with %+v, and the design says %+v", orgs.Usual, want)
 	}
 }

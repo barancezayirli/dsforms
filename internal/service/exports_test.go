@@ -52,7 +52,7 @@ func TestOneExportAtATimeAndOneThatIsReady(t *testing.T) { // PAY-AC33, E20
 	w.must(w.ExportBegun(first))
 	replaced, err := w.ExportDone(first, "acme.zip", 5, until)
 	w.must(err)
-	if got := has(service.ExportReady)[0]; len(replaced) != 0 || got.Tries != 1 || got.Name != "acme.zip" || got.Size != 5 || !got.Until.Equal(until) {
+	if got := has(service.ExportReady)[0]; len(replaced) != 0 || got.Begun != 1 || got.Name != "acme.zip" || got.Size != 5 || !got.Until.Equal(until) {
 		t.Fatalf("PAY-AC33 it is %+v, in the place of %q", got, replaced)
 	}
 	is(t, "PAY-AC33 a ready one is begun", w.ExportBegun(first), service.ErrNotFound)

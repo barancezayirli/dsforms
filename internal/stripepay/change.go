@@ -33,16 +33,6 @@ const (
 	shortestPage = 31 * time.Minute
 )
 
-// turn is the next 1st at 10:00 UTC after a moment, when a month is paid.
-func turn(t time.Time) time.Time {
-	t = t.UTC()
-	at := time.Date(t.Year(), t.Month(), 1, 10, 0, 0, 0, time.UTC)
-	if !at.After(t) {
-		at = at.AddDate(0, 1, 0)
-	}
-	return at
-}
-
 // keyed gives a request the key it is asked with.
 func keyed(p *stripe.Params, key string) { p.IdempotencyKey = stripe.String(key) }
 
@@ -166,7 +156,7 @@ func (c *Client) Checkout(ctx context.Context, key string, order pay.Order) (pay
 			params.LineItems = append(params.LineItems, &stripe.CheckoutSessionCreateLineItemParams{Price: stripe.String(one), Quantity: stripe.Int64(1)})
 		}
 		now := c.now()
-		if until := turn(now); until.Sub(now) < longestPage {
+		if until := pay.NextPayment(now); until.Sub(now) < longestPage {
 			if soonest := now.Add(shortestPage); until.Before(soonest) {
 				until = soonest
 			}
@@ -374,8 +364,7 @@ func (c *Client) Preview(ctx context.Context, subscription string, prices []stri
 	out.Monthly.Currency = string(i.Currency)
 	// Stripe says "due" also of what it won't take today, and where its limit is depends on a
 	// bank account that we don't see.
-	least, known := pay.Smallest(out.Today.Currency)
-	out.MaybeLater = out.Today.Amount > 0 && (!known || out.Today.Amount < 2*least)
+	out.MaybeLater = out.Today.MaybeLater()
 	return out, nil
 }
 
@@ -461,20 +450,33 @@ const aDay = 24 * time.Hour
 // taken back since leaves no trace at Stripe, so only its age can tell.
 const unseen = time.Hour
 
+// skew is how far ahead of our clock the moment of a change may be and still be taken for now.
+const skew = time.Minute
+
 // since says what has become of a wish: whether an invoice with its mark is paid (made), and
 // whether something else was chosen after its moment (newer). Such a wish comes from somebody
 // who went back in the browser, and takes nothing back.
 func (c *Client) since(ctx context.Context, s *stripe.Subscription, wish string, at time.Time) (made, newer bool, err error) {
-	newer = s.Schedule != nil && s.Schedule.Created > at.Unix() || s.CancelAt != 0 && s.CanceledAt > at.Unix()
 	last, err := c.latest(ctx, s.ID)
 	if err != nil {
 		return false, false, err
 	}
+	mine := func(i *stripe.Invoice) bool {
+		return i.Parent != nil && i.Parent.SubscriptionDetails != nil && i.Parent.SubscriptionDetails.Metadata[metaChange] == wish
+	}
 	for _, i := range last {
-		mine := i.Parent != nil && i.Parent.SubscriptionDetails != nil && i.Parent.SubscriptionDetails.Metadata[metaChange] == wish
-		made = made || mine && i.Status == stripe.InvoiceStatusPaid
+		if !mine(i) {
+			continue
+		}
+		made = made || i.Status == stripe.InvoiceStatusPaid
+		if t := moment(i.Created); t.Before(at) { // its moment was a little ahead
+			at = t
+		}
+	}
+	newer = s.Schedule != nil && s.Schedule.Created > at.Unix() || s.CancelAt != 0 && s.CanceledAt > at.Unix()
+	for _, i := range last {
 		// Another change since, whatever became of it.
-		newer = newer || !mine && i.BillingReason == stripe.InvoiceBillingReasonSubscriptionUpdate && i.Created > at.Unix()
+		newer = newer || !mine(i) && i.BillingReason == stripe.InvoiceBillingReasonSubscriptionUpdate && i.Created > at.Unix()
 	}
 	return made, newer, nil
 }
@@ -491,7 +493,8 @@ func periodStart(s *stripe.Subscription) time.Time {
 // Change has these prices hold from now on, for the sum that a Preview counted at a moment.
 // It ends with pay.ErrNotActive where the subscription isn't paid, and with pay.ErrChanged
 // where something else was chosen since (one that was made is still "done" for a day), or where
-// it wasn't made and its moment is more than an hour old or from an earlier month. A new
+// it wasn't made and its moment is more than an hour old or from an earlier month, and where
+// the moment is more than a minute ahead or not before the end of the paid month. A new
 // card is a new wish and needs a new key: under the old one the bank's first answer holds.
 func (c *Client) Change(ctx context.Context, wish, subscription string, prices []string, at time.Time) (pay.Result, error) {
 	ctx, done := within(ctx)
@@ -505,6 +508,15 @@ func (c *Client) Change(ctx context.Context, wish, subscription string, prices [
 		}
 		if s.Status != stripe.SubscriptionStatusActive {
 			return pay.ErrNotActive
+		}
+		// From a moment ahead the days left would cost next to nothing.
+		now := c.now()
+		if at.Sub(now) > skew || !at.Before(paidUntil(s)) {
+			return pay.ErrChanged
+		}
+		at := at // of this try
+		if at.After(now) {
+			at = now
 		}
 		if result, ok := toConfirm(s); ok && waitsFor(s, prices) {
 			out = result
@@ -924,20 +936,7 @@ func (c *Client) PayBack(ctx context.Context, key, invoice string) (pay.Money, e
 			}
 			params := &stripe.RefundCreateParams{PaymentIntent: stripe.String(m.intent)}
 			keyed(&params.Params, key+"/"+m.intent)
-			err := inTurn(ctx, func() error {
-				made, err := c.sc.V1Refunds.Create(ctx, params)
-				switch {
-				case err != nil:
-					return err
-				case repeated(made.LastResponse): // what is still to give back was looked at just now
-					return errStale
-				case made.Status != stripe.RefundStatusSucceeded && made.Status != stripe.RefundStatusPending:
-					return errUnsure
-				}
-				return nil
-			})
-			// Of a disputed payment the bank has its part, and the rest may be given back already.
-			if err != nil && !said(err, "charge_already_refunded", "charge_disputed") {
+			if err := c.refund(ctx, params); err != nil {
 				return err
 			}
 		}
@@ -954,4 +953,75 @@ func (c *Client) PayBack(ctx context.Context, key, invoice string) (pay.Money, e
 		return pay.Money{}, failed(ctx, "paying back", err)
 	}
 	return out, nil
+}
+
+// PayBackPart gives back so much of an invoice that this sum has come back in all, and says how
+// much has. What came back by an earlier call or by hand counts, so twice is the same as once.
+// Nothing is asked of a disputed payment: the bank decides about it.
+func (c *Client) PayBackPart(ctx context.Context, key, invoice string, inAll pay.Money) (pay.Money, error) {
+	ctx, done := within(ctx)
+	defer done()
+	i, err := c.bill(ctx, invoice)
+	if err != nil {
+		return pay.Money{}, err
+	}
+	out := pay.Money{Currency: string(i.Currency)}
+	if inAll.Currency != out.Currency {
+		return pay.Money{}, failed(ctx, "paying back a part in another currency", errUnsure)
+	}
+	err = eachKey(key, func(key string) error {
+		taken, err := c.taken(ctx, invoice)
+		if err != nil {
+			return err
+		}
+		rest := inAll.Amount
+		for _, m := range taken {
+			rest -= m.givenBack
+		}
+		for _, m := range taken {
+			if !m.charged || m.disputed || m.givenBack >= m.taken || rest <= 0 {
+				continue
+			}
+			part := min(rest, m.taken-m.givenBack)
+			params := &stripe.RefundCreateParams{PaymentIntent: stripe.String(m.intent), Amount: stripe.Int64(part)}
+			keyed(&params.Params, key+"/"+m.intent)
+			if err := c.refund(ctx, params); err != nil {
+				return err
+			}
+			rest -= part
+		}
+		if taken, err = c.taken(ctx, invoice); err != nil {
+			return err
+		}
+		out.Amount = 0
+		for _, m := range taken {
+			out.Amount += m.givenBack
+		}
+		return nil
+	})
+	if err != nil {
+		return pay.Money{}, failed(ctx, "paying back a part", err)
+	}
+	return out, nil
+}
+
+// refund asks for one. Of a disputed payment the bank has its part, and the rest may be given
+// back already.
+func (c *Client) refund(ctx context.Context, params *stripe.RefundCreateParams) error {
+	err := inTurn(ctx, func() error {
+		made, err := c.sc.V1Refunds.Create(ctx, params)
+		switch {
+		case err != nil:
+			return err
+		case repeated(made.LastResponse): // what is still to give back was looked at just now
+			return errStale
+		case made.Status != stripe.RefundStatusSucceeded && made.Status != stripe.RefundStatusPending:
+			return errUnsure
+		}
+		return nil
+	})
+	if said(err, "charge_already_refunded", "charge_disputed") {
+		return nil
+	}
+	return err
 }

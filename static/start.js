@@ -41,7 +41,7 @@
       // drawer open — and preventDefault there left a link that did nothing at
       // all. Falling through to the href makes it navigate, which is what it
       // says it does.
-      if (!$('#drawer-root .drawer')) return;
+      if (!$('#drawer-root .drawer, #drawer-root .question')) return;
       e.preventDefault(); closeDrawer(false); return;
     }
 
@@ -232,6 +232,11 @@
     if (e.persisted && $('#new-token')) window.location.reload();
   });
 
+  // A page that waits for something says after how many seconds to look again.
+  // Without the script whoever waits loads it anew.
+  var again = $('[data-again]');
+  if (again) window.setTimeout(function () { window.location.reload(); }, again.getAttribute('data-again') * 1000);
+
   // What only the script can do is shown, and what only a page without it
   // needs is put away.
   $$('[data-js]').forEach(function (el) { el.hidden = false; });
@@ -241,3 +246,4 @@
   $$('[data-bulk]').forEach(refreshBulk);
   adoptHeld();
   markRows();
+  $$(OVER).forEach(showOver);

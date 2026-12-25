@@ -350,3 +350,28 @@ func (u User) Initials() string {
 		return strings.ToUpper(string([]rune(fields[0])[0:1]) + string([]rune(fields[1])[0:1]))
 	}
 }
+
+// DeleteChecked deletes the account of u, as CheckPassword gave it, in the write it is given.
+// Unlike DeleteUser it takes the last one too: it is for whoever deletes their own. Where the
+// password is another by now it is ErrWrongPassword, and where there is none ErrNotFound.
+func DeleteChecked(tx *sql.Tx, u User) error {
+	res, err := tx.Exec("DELETE FROM users WHERE id = ? AND password = ?", u.ID, u.passwordHash)
+	if err != nil {
+		return fmt.Errorf("delete own account: %w", err)
+	}
+	gone, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("delete own account: %w", err)
+	}
+	if gone > 0 {
+		return nil
+	}
+	var there bool
+	if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM users WHERE id = ?)", u.ID).Scan(&there); err != nil {
+		return fmt.Errorf("delete own account: %w", err)
+	}
+	if there {
+		return fmt.Errorf("delete own account: %w", ErrWrongPassword)
+	}
+	return fmt.Errorf("delete own account: %w", ErrNotFound)
+}

@@ -72,3 +72,9 @@ A test for each finding, named `review 0`, `I1` to `I7` and `M1` to `M8` beside 
 - **Recorded**: `same.json`. Stripe answers with the next month, with what is noted for it, or with 404 where an end is noted. The test Stripe does the same.
 - Wanted is 0 today in the currency of the prices, never "maybe later", and the month's sum of the prices asked for, also with less or an end noted.
 - A smaller plan was right already (a credit isn't a sum to pay), and an extra that is taken away is `ErrChanged` before Stripe is asked. Both have a test now.
+
+## The moment of a change
+
+- More than a minute ahead of our clock, or on or after the end of the paid month: `ErrChanged`, with only questions asked before it and what is noted left alone.
+- Up to a minute ahead is now: Stripe is asked to count from now, never from later. The key then meets another moment, which the client has to survive (a refusal that is sent again is tried).
+- A change whose moment was still ahead when it was made hides nothing: sent again after a newer choice it is "done", and takes nothing back.

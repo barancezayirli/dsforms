@@ -9,6 +9,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/redact"
+	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/sender"
 )
 
@@ -16,7 +17,7 @@ import (
 // beside its own: the icon sprite, the access-fields block the API token form
 // and the OAuth consent page both render, and the shared parts. One list, read by main.go and
 // by the test harness, for the reason TemplateFuncs is one map.
-var TemplatePartials = []string{"icons.html", "icons_hosted.html", "access_fields.html", "waitlist_fields.html", "parts.html"}
+var TemplatePartials = []string{"icons.html", "icons_hosted.html", "access_fields.html", "waitlist_fields.html", "delete_fields.html", "parts.html"}
 
 // TemplateFuncs is the function map every template set is parsed with.
 //
@@ -48,7 +49,7 @@ func TemplateFuncs() template.FuncMap {
 		"ChartViewBox":     ChartViewBox,
 		"BarWidth":         BarWidth,
 		"ruleIcon":         RuleIcon,
-		"ruleLabel":        RuleLabel,
+		"ruleLabel":        screen.RuleLabel,
 		"initial":          Initial,
 		"isolate":          isolate,
 		"breakable":        breakable,
@@ -119,6 +120,11 @@ func unmarked(text string) string { return turns.ReplaceAllString(text, "") }
 
 // Isolate is isolate for a sentence that is made in Go.
 func Isolate(typed string) string { return isolate(typed) }
+
+// Unmarked is for a name that stands in a sentence which its own direction can't turn
+// round, such as a heading that is found by its words: the signs of direction in it are
+// dropped, and nothing is put round it.
+func Unmarked(typed string) string { return unmarked(typed) }
 
 // turns are the characters that change the direction of what comes after them.
 var turns = regexp.MustCompile("[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]")

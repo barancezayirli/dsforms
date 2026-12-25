@@ -1,6 +1,14 @@
 package service
 
-import "time"
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/dbconn"
+)
 
 // Checkout is the one way to the payment page that is open for an organization. It is kept
 // before Stripe is asked for a page, so that whoever asks again after a lost answer or a
@@ -20,11 +28,48 @@ type Checkout struct {
 }
 
 // Checkout is what is kept for an organization, and the zero one where there is nothing.
-func (m *Main) Checkout(organization string) (Checkout, error) { panic("todo") }
+func (m *Main) Checkout(organization string) (c Checkout, err error) {
+	var extras, prices string
+	var until, since, back int64
+	err = m.db.QueryRow("SELECT key, user_id, plan, extras, prices, page, url, until, since, back FROM checkouts WHERE organization_id = ?", organization).
+		Scan(&c.Key, &c.By, &c.Plan, &extras, &prices, &c.Page, &c.URL, &until, &since, &back)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Checkout{}, nil
+	}
+	if err == nil {
+		err = errors.Join(json.Unmarshal([]byte(extras), &c.Extras), json.Unmarshal([]byte(prices), &c.Prices))
+	}
+	if err != nil {
+		return Checkout{}, fmt.Errorf("read the way to the payment page: %w", err)
+	}
+	c.Until, c.Since, c.Back = fromNanos(until), fromNanos(since), fromNanos(back)
+	return c, nil
+}
 
 // KeepCheckout keeps one in the place of what was there.
-func (m *Main) KeepCheckout(organization string, c Checkout) error { panic("todo") }
+func (m *Main) KeepCheckout(organization string, c Checkout) error {
+	extras, err := json.Marshal(c.Extras)
+	if err != nil {
+		return fmt.Errorf("keep the way to the payment page: %w", err)
+	}
+	prices, err := json.Marshal(c.Prices)
+	if err != nil {
+		return fmt.Errorf("keep the way to the payment page: %w", err)
+	}
+	res, err := m.db.Exec("INSERT OR REPLACE INTO checkouts (organization_id, key, user_id, plan, extras, prices, page, url, until, since, back) "+
+		"SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM organizations WHERE id = ?",
+		c.Key, c.By, c.Plan, string(extras), string(prices), c.Page, c.URL, inNanos(c.Until), inNanos(c.Since), inNanos(c.Back), organization)
+	if err := dbconn.Reached(res, err, noOrganization(organization)); err != nil {
+		return fmt.Errorf("keep the way to the payment page: %w", err)
+	}
+	return nil
+}
 
 // CheckoutOver forgets the one with this key: it was paid, ended or ran out. Another one that
 // is there by now stays.
-func (m *Main) CheckoutOver(organization, key string) error { panic("todo") }
+func (m *Main) CheckoutOver(organization, key string) error {
+	if _, err := m.db.Exec("DELETE FROM checkouts WHERE organization_id = ? AND key = ?", organization, key); err != nil {
+		return fmt.Errorf("forget the way to the payment page: %w", err)
+	}
+	return nil
+}

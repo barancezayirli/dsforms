@@ -2,14 +2,18 @@ package pay_test
 
 import (
 	"fmt"
+	"go/ast"
+	"math"
 	"math/rand/v2"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/astcheck"
 	"github.com/barancezayirli/formward/internal/pay"
+	"github.com/barancezayirli/formward/internal/plan"
 )
 
 // What Stripe has is read here into what is sold, or into every mistake in it (T20 of phase 3).
@@ -465,12 +469,53 @@ func TestTheSettingsThatAreKnownAreThoseThatAreRead(t *testing.T) { // PAY-AC3, 
 	}
 }
 
+// TestWhatIsTakenHereIsTakenByThePlansToo: a number of a plan is judged here as it is read, and in
+// internal/plan when it is kept. What one takes and the other refuses would hold up the whole list
+// with no mistake that anybody is told of.
+func TestWhatIsTakenHereIsTakenByThePlansToo(t *testing.T) { // PAY-AC3, PAY-AC1, review M5
+	t.Parallel()
+	const most = math.MaxInt
+	for setting, tc := range map[string]struct {
+		most int
+		of   func(c *plan.Change) **int
+	}{
+		"forms":       {most, func(c *plan.Change) **int { return &c.Forms }},
+		"users":       {most, func(c *plan.Change) **int { return &c.Users }},
+		"submissions": {most, func(c *plan.Change) **int { return &c.Messages }},
+		"emails":      {most, func(c *plan.Change) **int { return &c.Emails }},
+		"held_days":   {3650, func(c *plan.Change) **int { return &c.HeldDays }},
+	} {
+		for value, taken := range map[string]bool{"-1": false, "0": true, fmt.Sprint(tc.most): true, fmt.Sprint(uint64(tc.most) + 1): false} {
+			s := newShop()
+			s["small"].Settings[setting] = value
+			_, mistakes := pay.ReadCatalogue(s.list())
+			if (len(mistakes) == 0) != taken {
+				t.Errorf("PAY-AC3 %s=%s in Stripe has the mistakes %v, want it taken: %v", setting, value, mistakes, taken)
+			}
+			n, err := strconv.Atoi(value)
+			if err != nil {
+				continue // no number of a plan is so big
+			}
+			ok, yes := 1, true
+			c := plan.Change{Forms: &ok, Users: &ok, Messages: &ok, Emails: &ok, HeldDays: &ok, Agents: &yes}
+			*tc.of(&c) = &n
+			if _, err := plan.New("Small (made up)", c); (err == nil) != taken {
+				t.Errorf("PAY-AC3 a plan with %s=%s ends with %v, want it taken: %v", setting, value, err, taken)
+			}
+		}
+	}
+}
+
 func TestThePackageTakesWhatItIsGivenAndAsksNobody(t *testing.T) { // AGENTS.md §3, design §3
 	t.Parallel()
 	astcheck.Reaches.Verify(t)
 	_, files := astcheck.Package(t, ".")
 	for name, f := range files {
-		if astcheck.Reaches.Match(f) {
+		alone := *f // but for internal/plan, which reaches for nothing either (its leaf_test.go)
+		alone.Imports = slices.DeleteFunc(slices.Clone(f.Imports), func(one *ast.ImportSpec) bool {
+			return one.Path.Value == `"github.com/barancezayirli/formward/internal/plan"`
+		})
+		if astcheck.Reaches.Match(&alone) {
 			t.Errorf("%s %s", name, astcheck.Reaches.Name)
 		}
 	}

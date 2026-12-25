@@ -141,7 +141,7 @@ func (o *offices) friend(name string) access.User {
 // What a copy of the main database holds, and what it is stripped of. A new table is in one of
 // the two: does anything in it let somebody in, or do something for them?
 var (
-	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due limit_emails notice_addresses extras subscription_extras emails_used exports stripe_mistakes subscriptions")
+	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due limit_emails notice_addresses extras subscription_extras emails_used exports stripe_mistakes subscriptions deleted_organizations second_subscriptions stripe_warnings")
 	inNone  = strings.Fields("sessions api_tokens oauth_clients oauth_auth_codes oauth_grants oauth_refresh_tokens oauth_looks email_links invites stripe_news checkouts")
 )
 
@@ -211,6 +211,10 @@ func TestNothingInACopyLetsAnybodyIn(t *testing.T) { // ORG-AC31, ORG-R19
 	o.must(o.KeepCustomer(o.box, "cus_zz"))
 	// The address of a payment page lets anybody pay on it who has it.
 	o.must(o.KeepCheckout(o.box, service.Checkout{Key: "zz-key", By: o.ada.ID, Plan: "zz-plan", Prices: []string{"price_zz"}, Page: "cs_zz", URL: "https://pay.example/c/cs_zz", Since: then}))
+	o.must(o.NoteDeleted("org-gone"))
+	// And so is what is still to be paid back, and what whoever runs the service knows.
+	o.must(o.NoteSecond(service.Second{Subscription: "sub_zz", Customer: "cus_zz", Organization: o.box}))
+	o.must(o.NoteWarned("zz"))
 
 	was := o.kept(o.main())
 	folder := o.copies()
@@ -279,12 +283,15 @@ func TestACopyHasNoLinkThatSaysYes(t *testing.T) { // ORG-AC31, ORG-AC36, ORG-R1
 		}
 		secrets[which], secrets["the hash of "+which] = asked.Secret, access.LinkHash(asked.Secret)
 	}
-	rows := o.kept(o.main())["notice_addresses"]
+	asked := func(path string) []record {
+		return slices.DeleteFunc(o.kept(path)["notice_addresses"], func(r record) bool { return r["email"] != "sales@people.example" })
+	}
+	rows := asked(o.main())
 	if len(rows) != 1 || rows[0]["link_hash"] != secrets["the hash of the newest link"] || rows[0]["sent_hash"] != secrets["the hash of the link before"] {
 		t.Fatalf("the rows of the addresses are %v, want one with both links", rows)
 	}
 	folder := o.copies()
-	if rows := o.kept(filepath.Join(folder, "service.db"))["notice_addresses"]; len(rows) != 1 || rows[0]["email"] != "sales@people.example" {
+	if rows := asked(filepath.Join(folder, "service.db")); len(rows) != 1 {
 		t.Errorf("ORG-AC31 of the address the copy has %v", rows)
 	}
 	o.must(filepath.WalkDir(folder, func(path string, d fs.DirEntry, err error) error {
@@ -367,7 +374,7 @@ func TestACopyIsMadeBesideTheOpenService(t *testing.T) { // ORG-AC31, ORG-R19
 	}
 	forms, made := 0, []string{}
 	owner := o.friend("ann")
-	p := begins(t, "backup", "create")
+	p := beginsInSteps(t, "backup", "create")
 	looks := 0
 	p.halts([]string{o.backups}, func() bool {
 		if p.midway(o.main(), o.file(o.box), o.file(o.acme), o.file(o.pub)) {

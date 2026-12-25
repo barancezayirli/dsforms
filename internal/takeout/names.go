@@ -4,7 +4,6 @@ package takeout
 // every computer keeps it.
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -20,9 +19,6 @@ const (
 	// The name of the file itself is shorter still.
 	mostOfAnOrganization = 60
 )
-
-// reserved are the names that Windows keeps for itself, whatever follows a dot in them.
-var reserved = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])\s*(\.|$)`)
 
 // cut is s as far as it has at most so many bytes, and as many UTF-16 units.
 func cut(s string, bytes, signs int) string {
@@ -47,34 +43,18 @@ func kept(name string) string {
 		return r
 	}, strings.ToValidUTF8(name, "-"))
 	// Windows drops a dot or a blank at the end.
-	name = strings.Trim(cut(strings.Trim(name, " ."), mostBytes, mostSigns), " .")
-	if reserved.MatchString(name) {
-		name = "_" + name
-	}
-	return name
+	return strings.Trim(cut(strings.Trim(name, " ."), mostBytes, mostSigns), " .")
 }
 
-// names gives each form or waitlist of a folder a file of its own.
-type names struct {
-	none  string // for one without a name that can be kept
-	given map[string]bool
-}
-
-func newNames(none string) *names { return &names{none, map[string]bool{}} }
-
-// next is the name of the file for what is called name. Two that differ in capitals alone are one
-// file on Windows and macOS, so they get a number.
-func (n *names) next(name string) string {
+// fileName is the name of the file for the n-th of a list, which is called name. The number
+// stands first, so that no two are ever one file, on whatever computer, and none has a name that
+// Windows keeps for itself. none stands for a name of which nothing can be kept.
+func fileName(n int, name, none string) string {
 	base := kept(name)
 	if base == "" {
-		base = n.none
+		base = none
 	}
-	out := base
-	for i := 2; n.given[strings.ToLower(strings.ToUpper(out))]; i++ {
-		out = base + " (" + strconv.Itoa(i) + ")"
-	}
-	n.given[strings.ToLower(strings.ToUpper(out))] = true
-	return out + ".csv"
+	return strconv.Itoa(n) + " " + base + ".csv"
 }
 
 // Name is what the file of an organization is called: its name in small letters and the day.

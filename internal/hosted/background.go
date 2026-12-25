@@ -103,6 +103,9 @@ type Background struct {
 	// one moment: they take turns, so that one with many holds up no other.
 	notices *broadcaster.Turns
 
+	// leaving has the forms of deleted accounts seen to one account at a time (Left).
+	leaving chan struct{}
+
 	// limitMail has one sending of the emails of limits wait for its turn for each
 	// organization.
 	limitMail underway.Latest[struct{}]
@@ -128,6 +131,8 @@ type Background struct {
 	notes map[string]*mailNote
 	// till is what is known of Stripe (till.go).
 	till atTill
+	// paying is what is known of those who choose a plan (pay.go).
+	paying paying
 }
 
 // mailNote is what a Background knows of the note that the main database has of an
@@ -170,13 +175,16 @@ func NewBackground(o BackgroundOptions) *Background {
 		o.AtOnce = usualAtOnce
 	}
 	b := &Background{now: func() time.Time { return o.Now().UTC() }, turns: broadcaster.NewTurns(o.AtOnce),
-		freed: make(chan struct{}, 1), senders: map[string]*broadcaster.Worker{}, sending: map[string]bool{}, failed: map[string]string{},
+		leaving: make(chan struct{}, 1),
+		freed:   make(chan struct{}, 1), senders: map[string]*broadcaster.Worker{}, sending: map[string]bool{}, failed: map[string]string{},
 		looking: map[string]bool{}, notes: map[string]*mailNote{}, awaited: map[string]chan struct{}{},
 		notices:       broadcaster.NewTurns(min(o.AtOnce, max(1, o.Orgs.Limit()/2))),
 		welcomes:      slowly(welcomesToOne, 24*time.Hour/welcomesToOne, o.Now, o.Work),
 		welcomesOfOne: slowly(welcomesOfOne, 24*time.Hour/welcomesOfOne, o.Now, o.Work),
 		counting:      broadcaster.NewTurns(o.Orgs.Limit() / 2)}
-	b.till.turn = make(chan struct{}, 1)
+	b.till.turn, b.till.news, b.till.warning = make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
+	b.till.looks, b.till.lostSince = map[string]*orgTurn{}, map[string]time.Time{}
+	b.paying = paying{turns: map[string]*orgTurn{}, named: map[string]map[string]time.Time{}, awaited: map[string]bool{}}
 	// Without a mail server a night does none of the work of it.
 	if o.Accounts != nil {
 		o.Nightly = append(slices.Clip(o.Nightly), Nightly{Name: "limits", Do: func(_ context.Context, one *orgs.Org) error {
@@ -240,6 +248,10 @@ type night struct {
 	notices                               handler.Count
 }
 
+// stripeFirst is how long a night waits for what Stripe says of its customers, before it goes
+// on beside that.
+const stripeFirst = 3 * time.Second
+
 // Round does the work of a night, of one organization after another. It returns when that is
 // done, or as soon as ctx or the service ends. What it has to tell goes out beside the
 // nights, and holds up none of them: the round waits for it at the end.
@@ -250,8 +262,22 @@ func (b *Background) Round(ctx context.Context) {
 	}
 	defer done()
 	ctx = untilStop{ctx, b.o.Work}
-	// First, so that what waits is let in by the limits that are sold now.
-	b.atStripe(ctx, true)
+	// First, so that what waits is let in by the limits that are sold now, and that each customer
+	// has. A Stripe that answers is done in a moment; one that is slow goes on beside the night,
+	// which lets in by the limits that are known then.
+	b.soldAtStripe(ctx, true)
+	stripe := make(chan struct{})
+	defer func() { <-stripe }()
+	b.o.Work.Go("", func() {
+		defer close(stripe)
+		b.newsAtStripe(ctx)
+		b.compare(ctx)
+	})
+	select {
+	case <-stripe:
+	case <-time.After(stripeFirst):
+	case <-b.o.Work.Stopping():
+	}
 	began := b.now()
 	last, err := b.o.Main.LastRound()
 	if err != nil {
@@ -690,20 +716,47 @@ func (b *Background) LookAtChanges(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		err := b.o.Orgs.UseBehind(ctx, look.Organization, func(o *orgs.Org) error {
-			return safe.Error(func() error {
-				limits := NewLimits(b.o.Main, o.ID, o.Store, o.Work, b.o.Now)
-				_, err := b.letIn(ctx, limits, limits.copyTally)
-				return err
-			})
-		})
-		var f failures
-		f.add("", err)
-		b.say("changes", look.Organization, f.err())
-		if err == nil {
-			b.tellLook(ctx, look)
-		}
+		b.lookAtChange(ctx, look)
 	}
+}
+
+// lookAtChange lets in what waits in one organization that may do more, or less.
+func (b *Background) lookAtChange(ctx context.Context, look service.Look) {
+	err := b.o.Orgs.UseBehind(ctx, look.Organization, func(o *orgs.Org) error {
+		return safe.Error(func() error {
+			limits := NewLimits(b.o.Main, o.ID, o.Store, o.Work, b.o.Now)
+			_, err := b.letIn(ctx, limits, limits.copyTally)
+			return err
+		})
+	})
+	var f failures
+	f.add("", err)
+	b.say("changes", look.Organization, f.err())
+	if err == nil {
+		b.tellLook(ctx, look)
+	}
+}
+
+// letInNow is LookAtChanges for one organization, beside whoever asks: what a look at Stripe
+// gave room for is let in at once, and not at the next turn.
+func (b *Background) letInNow(organization string) {
+	looks, err := b.o.Main.ToLookAt()
+	if err != nil {
+		log.Printf("changes: %v", err)
+		return
+	}
+	i := slices.IndexFunc(looks, func(l service.Look) bool { return l.Organization == organization })
+	if i < 0 {
+		return
+	}
+	b.o.Work.Go("", func() {
+		done, ok := b.o.Work.Round("")
+		if !ok {
+			return
+		}
+		defer done()
+		b.lookAtChange(untilStop{context.Background(), b.o.Work}, looks[i])
+	})
 }
 
 // tellLook tells, beside all else, what a change let in, unless a look is at it already. The
@@ -1026,4 +1079,32 @@ func (q queued) BroadcastToWaitlist(one store.Broadcast, shown *int) (n int, err
 		return err
 	})
 	return n, err
+}
+
+// Left takes the addresses of those who just left off the forms of these organizations,
+// behind the request that had them leave. However many leave at once, one organization is
+// opened for it at a time. What fails or a stop cuts off is done at night.
+func (b *Background) Left(organizations []string) {
+	b.o.Work.Go("who left", func() {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		takeBack := b.o.Work.AtStop("who left", cancel)
+		defer takeBack()
+		select {
+		case b.leaving <- struct{}{}:
+			defer func() { <-b.leaving }()
+		case <-ctx.Done():
+			return
+		}
+		for _, id := range organizations {
+			if ctx.Err() != nil || b.o.Work.Stopped() {
+				return
+			}
+			if err := b.o.Orgs.UseBehind(ctx, id, func(o *orgs.Org) error {
+				return SettleLeavers(b.o.Main, o.ID, o.Store)
+			}); err != nil {
+				log.Printf("who left organization %s: %s", id, withoutPaths(err))
+			}
+		}
+	})
 }

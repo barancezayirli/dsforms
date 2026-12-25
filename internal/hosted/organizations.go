@@ -33,6 +33,8 @@ type Organization struct {
 	Main     *service.Main
 	Store    *store.Store // the organization's own database
 	Exports  *Exports
+	// Behind asks Stripe, where that is set up.
+	Behind *Background
 }
 
 // The words of a role. can is what it may do where the roles stand side by side, and
@@ -119,7 +121,12 @@ func (o *Organization) telling(userID string) (names []string, err error) {
 	if err != nil {
 		return nil, err
 	}
-	forms, err := o.Store.FormsTellingAny(emails)
+	return formsTelling(o.Store, emails)
+}
+
+// formsTelling names the forms of an organization's database that write to one of emails.
+func formsTelling(s *store.Store, emails []string) (names []string, err error) {
+	forms, err := s.FormsTellingAny(emails)
 	if err != nil {
 		return nil, err
 	}
@@ -262,21 +269,36 @@ func (o *Organization) Data(w http.ResponseWriter, r *http.Request) {
 	}
 	if x := standing.Making; x != nil {
 		d.Export.Making = "Preparing. You can leave this page."
-		// Who asked is told by email, where there is one to send it and they are still here.
-		asker, err := o.Main.GetUserByID(x.User)
-		switch {
-		case errors.Is(err, service.ErrNotFound):
-		case err != nil:
+		// Who asked is told by email, where there is one to send it and they are still an owner.
+		asker, err := o.asker(*x)
+		if err != nil {
 			o.Broke(w, err)
 			return
-		case o.Accounts.Mailer != nil:
-			d.Export.Making = "Preparing. We email " + asker.Username + " when it is ready. You can leave this page."
+		}
+		if asker != "" && o.Accounts.Mailer != nil {
+			d.Export.Making = "Preparing. We email " + asker + " when it is ready. You can leave this page."
 		}
 	}
 	if x := standing.Ready; x != nil {
 		d.Export.File, d.Export.About = x.Name, handler.HumanBytes(x.Size)+", until "+handler.Day(x.Until)
 	}
 	o.Render(w, "organization.html", d)
+}
+
+// asker is the address of whoever asked for x and may still have it, "" where nobody is.
+func (o *Organization) asker(x service.Export) (string, error) {
+	role, err := o.Main.Role(o.ID, x.User)
+	if errors.Is(err, service.ErrNotFound) || err == nil && !roles.As(role).Can(roles.TakeAll) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	user, err := o.Main.GetUserByID(x.User)
+	if errors.Is(err, service.ErrNotFound) {
+		return "", nil
+	}
+	return user.Username, err
 }
 
 // Prepare asks for the file.

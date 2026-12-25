@@ -204,6 +204,69 @@ CREATE TABLE IF NOT EXISTS subscription_extras (
 );
 CREATE INDEX IF NOT EXISTS idx_subscription_extras_extra ON subscription_extras(extra);
 
+-- What of Stripe has to outlive a stop (outlives.go): a second subscription that is ended and
+-- paid back, and the troubles that whoever runs the service was told of.
+CREATE TABLE IF NOT EXISTS second_subscriptions (
+    subscription TEXT PRIMARY KEY,
+    customer     TEXT NOT NULL,
+    organization TEXT NOT NULL, -- no reference: it is owed also when that one is gone
+    since        INTEGER NOT NULL, -- when the one that stands began
+    noted_at     DATETIME NOT NULL,
+    paid_back    INTEGER NOT NULL DEFAULT 0,
+    told         INTEGER NOT NULL DEFAULT 0,
+    back_cents    INTEGER NOT NULL DEFAULT 0, -- what came back, where paid_back
+    back_currency TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS stripe_warnings (
+    trouble TEXT PRIMARY KEY,
+    told_at DATETIME NOT NULL
+);
+
+-- The organizations that an owner deleted (deleted.go). Kept when the rest of them is gone.
+CREATE TABLE IF NOT EXISTS deleted_organizations (
+    id         TEXT PRIMARY KEY,
+    deleted_at DATETIME NOT NULL
+);
+
+-- How the subscription of an organization stands, as Stripe said when it was asked
+-- (standing.go). Times are nanoseconds, 0 for none.
+CREATE TABLE IF NOT EXISTS subscriptions (
+    organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+    customer        TEXT NOT NULL DEFAULT '',
+    subscription    TEXT NOT NULL DEFAULT '',
+    state           INTEGER NOT NULL DEFAULT 0, -- pay.State
+    prices          TEXT NOT NULL DEFAULT 'null',
+    next            TEXT NOT NULL DEFAULT 'null', -- what counts from next_at on
+    next_at         INTEGER NOT NULL DEFAULT 0,
+    next_plan       TEXT NOT NULL DEFAULT '', -- "" the organization's, "*" the first one, or an id
+    next_extras     TEXT NOT NULL DEFAULT '[]',
+    paid_until      INTEGER NOT NULL DEFAULT 0,
+    failed          INTEGER NOT NULL DEFAULT 0,
+    card_kind       TEXT NOT NULL DEFAULT '',
+    card_brand      TEXT NOT NULL DEFAULT '',
+    card_last4      TEXT NOT NULL DEFAULT '',
+    asked           INTEGER NOT NULL DEFAULT 0,
+    paid_plan       INTEGER NOT NULL DEFAULT 0, -- the organization's plan is one that was paid
+    falls           INTEGER NOT NULL DEFAULT 0 -- set only within the write that leaves that plan
+);
+
+-- The one way to the payment page that is open for an organization (checkouts.go). Times are
+-- nanoseconds, 0 for none.
+CREATE TABLE IF NOT EXISTS checkouts (
+    organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+    key             TEXT NOT NULL CHECK (key <> ''),
+    user_id         TEXT NOT NULL,
+    plan            TEXT NOT NULL,
+    extras          TEXT NOT NULL,
+    prices          TEXT NOT NULL,
+    page            TEXT NOT NULL,
+    url             TEXT NOT NULL,
+    until           INTEGER NOT NULL,
+    since           INTEGER NOT NULL,
+    back            INTEGER NOT NULL
+);
+
 -- How many emails about messages and to waitlists were counted in a month (emails_used.go).
 CREATE TABLE IF NOT EXISTS emails_used (
     organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
@@ -249,10 +312,12 @@ CREATE TABLE IF NOT EXISTS exports (
     user_id         TEXT NOT NULL,
     asked_at        DATETIME NOT NULL,
     state           TEXT NOT NULL CHECK (state IN ('making', 'ready', 'failed')),
-    tries           INTEGER NOT NULL DEFAULT 0,
+    begun           INTEGER NOT NULL DEFAULT 0,
     name            TEXT NOT NULL DEFAULT '',
     size            INTEGER NOT NULL DEFAULT 0,
-    until           DATETIME NOT NULL DEFAULT ''
+    until           DATETIME NOT NULL DEFAULT '',
+    -- How often the email that it is there may still be sent: 0 where none is owed.
+    mail            INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_exports_organization ON exports(organization_id);
 
@@ -341,6 +406,7 @@ BEGIN SELECT RAISE(ABORT, '`+saysOneOnFirstPlan+`'); END`,
 	`CREATE TRIGGER organizations_one_moved BEFORE UPDATE OF plan ON organizations
 WHEN NEW.plan <> OLD.plan AND NEW.plan = (SELECT id FROM plans WHERE first = 1)
     AND EXISTS (SELECT 1 FROM organizations WHERE made_by = NEW.made_by AND id <> OLD.id AND `+counts+`)
+    AND NOT EXISTS (SELECT 1 FROM subscriptions WHERE organization_id = OLD.id AND falls = 1)
 BEGIN SELECT RAISE(ABORT, '`+saysOneOnFirstPlan+`'); END`,
 	`CREATE TRIGGER organizations_another_plan AFTER UPDATE OF plan ON organizations
 WHEN NEW.plan <> OLD.plan
@@ -463,6 +529,7 @@ func migrate(tx *sql.Tx) error {
 		"ALTER TABLE extras ADD COLUMN currency TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE extras ADD COLUMN place INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE extras ADD COLUMN on_sale INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE exports ADD COLUMN mail INTEGER NOT NULL DEFAULT 0",
 	}, nil); err != nil {
 		return err
 	}

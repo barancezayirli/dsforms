@@ -1,3 +1,6 @@
+import { rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type { Locator, Page } from '@playwright/test';
 import { appThatAsks } from './asks.ts';
 import { emptyForAMember, expect, nothingYet, passphrase, type Holds, type Hosted } from './hosted.ts';
@@ -170,6 +173,45 @@ const leaves = async (page: Page) => {
   await page.getByRole('dialog').getByRole('button', { name: /^Leave/ }).click();
   await notice(page, 'You left');
 };
+
+const data = at('/admin/organization/data');
+/** Writes into the database of the running service, for what is over at once or takes days. */
+const writesDown = (hosted: Hosted, sql: string, ...values: string[]) => {
+  const db = new DatabaseSync(join(hosted.folder, 'hosted', 'service.db'), { timeout: 5_000 });
+  db.prepare(sql).run(...values);
+  db.close();
+};
+/** Asks for an export that is not done while anybody looks. */
+const isMade = async (page: Page, hosted: Hosted, press: string) => {
+  hosted.neverEndsItsFile(first);
+  await button(page, press).click();
+  await says(page, 'Preparing.');
+};
+/** Presses for an export and waits until there is what the press leads to. The page can be left meanwhile. */
+const prepares = async (page: Page, press: string, leadsTo: Locator) => {
+  await button(page, press).click();
+  await expect(async () => {
+    await page.reload();
+    await expect(leadsTo).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 30_000 });
+};
+const exported = (page: Page) => prepares(page, 'Prepare the export', main(page).getByRole('link', { name: 'Download', exact: true }));
+
+const removal = at('/admin/account/delete');
+const mine = (page: Page) => page.getByRole('button', { name: 'Delete my account', exact: true });
+/** Types a password into the question and answers it; the box is over the page. */
+const answersWith = async (page: Page, password: string) => {
+  await page.getByLabel('Your password', { exact: true }).fill(password);
+  await mine(page).click();
+};
+const wrongly = async ({ page }: Here) => {
+  await answersWith(page, 'a passphrase that is wrong');
+  await says(page, 'This is not your current password.');
+};
+/** An address as long as one may be, 254 signs. */
+const longest = `${'a'.repeat(64)}@${['b', 'c', 'd'].map((one) => one.repeat(61)).join('.')}.com`;
+/** Two organizations that both have only this owner. */
+const ownsBoth: Holds = { ...world, organizations: world.organizations.map((o) => ({ ...o, members: [{ email: owner, role: 'owner' as const }] })) };
 
 const theMenu = { template: 'base.html', except: 'nav[data-live="menu"]' }; // which the open list lies over
 /** The menu of the organizations at its two places: over the page's own menu, and in the drawer of a phone. */
@@ -417,6 +459,78 @@ export const ofTheService: ServiceState[] = [
   } },
   { name: 'home of the other one, after leaving', template: 'home.html', who: admin, path: at('/admin/organization'), drawn: 'org.leave.done', act: ({ page }) => leaves(page) },
 
+  // Everything of the organization as one file.
+  { name: 'the data, ready to ask', template: 'organization.html', who: owner, path: data, drawn: 'org.export.ready' },
+  { name: 'the data, being made', template: 'organization.html', who: owner, path: data, drawn: 'org.export.making', act: async ({ page, hosted }) => {
+    await isMade(page, hosted, 'Prepare the export');
+    await says(page, 'Preparing. We email');
+  } },
+  { name: 'the data, being made for one who is no owner any more', template: 'organization.html', who: owner, path: data, drawn: { not: '"org.export.making" without the words about an email: nobody gets one' }, act: async ({ page, hosted, as }) => {
+    hosted.becomes(admin, first, 'owner');
+    const other = await as(admin);
+    await other.goto(data(hosted));
+    await isMade(other, hosted, 'Prepare the export');
+    hosted.becomes(admin, first, 'admin');
+    await page.reload();
+    await says(page, 'Preparing. You can leave this page.');
+  } },
+  { name: 'the data, ready', template: 'organization.html', who: owner, path: data, drawn: 'org.export.done', act: ({ page }) => exported(page) },
+  { name: 'the data, ready while a new one is made', template: 'organization.html', who: owner, path: data, drawn: { not: '"org.export.done" with the line of "org.export.making"' }, act: async ({ page, hosted }) => {
+    await exported(page);
+    await isMade(page, hosted, 'Prepare a new one');
+    await says(page, 'Preparing. We email');
+  } },
+  { name: 'the data, failed', template: 'organization.html', who: owner, path: data, drawn: 'org.export.failed', act: async ({ page, hosted }) => {
+    // No folder can be made where a file stands.
+    const folder = join(hosted.folder, 'hosted', 'exports');
+    rmSync(folder, { recursive: true, force: true });
+    writeFileSync(folder, '');
+    await prepares(page, 'Prepare the export', button(page, 'Try again'));
+  } },
+  { name: 'the data, a new one failed and the old one is there', template: 'organization.html', who: owner, path: data, drawn: { not: '"org.export.failed" with the file of "org.export.done"' }, act: async ({ page, hosted }) => {
+    await exported(page);
+    writesDown(hosted, "INSERT INTO exports (id, organization_id, user_id, asked_at, state) SELECT 'by-hand', organization_id, user_id, asked_at, 'failed' FROM exports");
+    await page.reload();
+    await says(page, 'The export stopped halfway.');
+  } },
+  { name: 'the data, after the last day of the file', template: 'organization.html', who: owner, path: data, drawn: { not: '"org.export.ready" again' }, act: async ({ page, hosted }) => {
+    await exported(page);
+    writesDown(hosted, "UPDATE exports SET until = '2000-01-01 00:00:00'");
+    await page.goto(hosted.at(first, '/admin/organization/data/file')); // An old link leads to the page.
+    await expect(button(page, 'Prepare the export')).toBeVisible();
+  } },
+  { name: 'the organization, for an admin of two owners', template: 'organization.html', who: admin, path: at('/admin/organization'), drawn: { not: '"org.settings.admin" with two owners' }, act: ({ page }) => says(page, 'The owners are'),
+    holds: { ...world, organizations: [{ ...world.organizations[0]!, members: [...team, { email: alone, role: 'owner' }] }, world.organizations[1]!], alone: [] } },
+
+  // Deleting one's account.
+  { name: 'delete your account', template: 'delete_fields.html', who: member, path: removal, drawn: 'account.delete.confirm' },
+  { name: 'delete your account, asked on the page of the account', template: 'delete_fields.html', who: member, path: at('/admin/account'), drawn: { not: '"account.delete.confirm", laid over the page by the script' }, act: async ({ page }) => {
+    await page.getByRole('link', { name: 'Delete my account', exact: true }).click();
+    await expect(page.getByRole('dialog').getByLabel('Your password', { exact: true })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page).toHaveURL(/\/admin\/account$/);
+    await page.getByRole('link', { name: 'Delete my account', exact: true }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+  } },
+  { name: 'delete your account, with the longest address', template: 'delete_fields.html', who: longest, path: removal, drawn: { not: '"account.delete.confirm" for an address of 254 signs' },
+    holds: { ...world, organizations: [{ ...world.organizations[0]!, members: [...team, { email: longest, role: 'member' }] }, world.organizations[1]!] } },
+  { name: 'delete your account, with a wrong password', template: 'delete_fields.html', who: member, path: removal, drawn: { not: '"account.delete.confirm" with an error at its field' }, act: wrongly },
+  { name: 'delete your account, too many wrong tries', template: 'delete_fields.html', who: member, path: removal, drawn: { not: 'an error over the field of "account.delete.confirm"' }, act: async ({ page, allowStatus }) => {
+    allowStatus(429);
+    const tooMany = page.getByText('Too many failed attempts.');
+    for (let n = 0; n < 50 && !(await tooMany.isVisible()); n++) await answersWith(page, 'a passphrase that is wrong');
+    await expect(tooMany).toBeVisible();
+  } },
+  { name: 'delete your account, in no organization', template: 'delete_fields.html', who: alone, path: '/admin/account/delete', drawn: { not: '"account.delete.confirm" on a bare page' } },
+  { name: 'delete your account, in no organization, with a wrong password', template: 'delete_fields.html', who: alone, path: '/admin/account/delete', drawn: { not: '"account.delete.confirm" on a bare page, with an error at its field' }, act: wrongly },
+  { name: 'delete your account, the only owner', template: 'delete_fields.html', who: owner, path: removal, drawn: 'account.delete.owner' },
+  { name: 'delete your account, the only owner of two', template: 'delete_fields.html', who: owner, path: removal, drawn: { not: '"account.delete.owner" for two organizations' }, holds: ownsBoth },
+  { name: 'the account is deleted', template: 'account_state.html', who: member, path: removal, drawn: { not: 'the page of "auth.verify.done" with another sentence' }, act: async ({ page }) => {
+    await answersWith(page, passphrase);
+    await heading(page, 'Your account is deleted');
+  } },
+
   // Its people.
   { name: 'the members', template: 'members.html', who: owner, path: at('/admin/members'), drawn: 'org.members.several', act: async (here) => {
     await invites(here.page, here.hosted, first, newcomer, 'Admin');
@@ -623,6 +737,14 @@ export const ofTheService: ServiceState[] = [
     await notice(page, 'You use 1 of 1 form');
   } },
   { name: 'new form, with a plan that has no emails', template: 'form_new.html', who: owner, path: at('/admin/forms/new'), drawn: like('limit.reached.shapes'), holds: with_({ emails: 0 }) },
+  // Which addresses are taken is a rule of the service's own: an install takes this one, whose domain is one word (T30).
+  ...([['new form', 'form_new.html', '/admin/forms/new', 'Create form', 'form.new.errors'], ['form settings', 'form_edit.html', `/admin/forms/${form.id}/edit`, 'Save changes', 'form.settings.errors']] as const).map(([name, template, path, press, drawn]): ServiceState => ({
+    name: `${name}, an address that is none`, template, who: owner, path: at(path), drawn: { not: `"${drawn}" with the error at the address alone` }, act: async ({ page }) => {
+      await sends(page, { Name: 'Quotes', 'Notify address': 'sales@lind' }, press);
+      await isWrong(page, 1);
+      await says(page, 'Type one email address.');
+    },
+  })),
   // An address outside of the organization (T17): it says yes before a message goes to it.
   { name: 'form settings, an address that has not said yes', template: 'form_edit.html', who: owner, path: at(`/admin/forms/${form.id}/edit`), drawn: 'form.notify.waits', act: (here) => asksStranger(here) },
   { name: 'form settings, an address that no link has gone to', template: 'form_edit.html', who: owner, path: at('/admin/forms/tells-1/edit'), drawn: words('form.notify.waits'), holds: tells(stranger), act: ({ page }) => notice(page, 'gets no emails yet') },

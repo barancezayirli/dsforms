@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -87,6 +88,23 @@ type formNewData struct {
 // the name is the first mistake.
 func (d formNewData) NameFocus() bool { return d.FirstOrNone("name") }
 
+// aBrowserTakes is what a field of the type "email" lets through (the HTML standard, "valid
+// email address"). With anything else in it a browser sends no form.
+var aBrowserTakes = regexp.MustCompile("^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$")
+
+// addressType is the type of the field of the notify address: a text field for a stored value
+// that is no address, or that a browser's own check stops, which would let nobody save the form.
+func addressType(stored string, install bool) string {
+	to := sender.TrimBlank(stored)
+	if to == "" {
+		return "email"
+	}
+	if _, err := sender.OneAddress(to, install); err != nil || !aBrowserTakes.MatchString(to) {
+		return "text"
+	}
+	return "email"
+}
+
 // formEditData holds the data passed to form_edit.html.
 type formEditData struct {
 	PageData
@@ -95,10 +113,12 @@ type formEditData struct {
 	Form store.Form
 	// Saved is the form as it is stored, when the fields show something else:
 	// after a mistake, or a save that failed.
-	Saved      *store.Form
-	BaseURL    string
-	Formats    []option
-	Strictness []option
+	Saved *store.Form
+	// AddressType is that of the field of the notify address.
+	AddressType string
+	BaseURL     string
+	Formats     []option
+	Strictness  []option
 	unsaved
 	// Count is how many submissions the form has, held ones too, and Waiting how many
 	// more wait for room in the plan.
@@ -328,12 +348,43 @@ func typedForm(r *http.Request) store.Form {
 	}
 }
 
-// checkForm gives the form as it is stored, and everything that stops it from
-// being saved.
-func checkForm(f store.Form) (store.Form, mistakes) {
+// checkAddress gives a notify address as it is stored, and whether what was typed names none
+// that an email can go to. old reads the stored one, and is nil for a new form: a value that
+// comes back unchanged stays exactly as it is, whatever it is. A field cuts the blanks off.
+func checkAddress(typed string, install bool, old func() (string, error)) (to string, wrong bool, err error) {
+	var refused error
+	if !sender.Blank(typed) {
+		to, refused = sender.OneAddress(typed, install)
+	}
+	if refused == nil && to == typed {
+		return to, false, nil
+	}
+	if old != nil {
+		was, err := old()
+		if err != nil {
+			return typed, false, err
+		}
+		if sender.TrimBlank(was) == sender.TrimBlank(typed) {
+			return was, false, nil
+		}
+	}
+	if refused != nil {
+		return typed, true, nil
+	}
+	return to, false, nil
+}
+
+// checkForm gives the form as it is stored, and everything that stops it from being saved.
+// install and old are those of checkAddress, whose error leaves the address unjudged.
+func checkForm(f store.Form, install bool, old func() (string, error)) (store.Form, mistakes, error) {
 	var wrong mistakes
 	if sender.Blank(f.Name) {
 		wrong = append(wrong, mistake{"name", "Form name is required."})
+	}
+	to, none, err := checkAddress(f.EmailTo, install, old)
+	f.EmailTo = to
+	if none {
+		wrong = append(wrong, mistake{"email_to", "Type one email address."})
 	}
 	// A stored redirect is also the allowlist for _redirect on this form, so a
 	// typo here fails twice and silently: the redirect stops working, and every
@@ -352,13 +403,13 @@ func checkForm(f store.Form) (store.Form, mistakes) {
 	case f.WebhookFormat != "generic" && f.WebhookFormat != "slack" && f.WebhookFormat != "discord":
 		f.WebhookFormat = "generic"
 	}
-	return f, wrong
+	return f, wrong, err
 }
 
 // CreateForm handles POST to create a new form.
 func (h *AdminHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
 	typed := typedForm(r)
-	f, wrong := checkForm(typed)
+	f, wrong, _ := checkForm(typed, !h.Hosted, nil) // nothing is read for a new one
 	if len(wrong) > 0 {
 		h.newForm(w, r, typed, wrong)
 		return
@@ -404,6 +455,7 @@ func (h *AdminHandler) settings(w http.ResponseWriter, r *http.Request, typed st
 		// Nobody there can change it, so it is named by the number in force.
 		data.Strictness[0].Label = "Default · " + itoa(screen.ClampThreshold(h.DefaultThreshold))
 	}
+	data.AddressType = addressType(data.Kept().EmailTo, !h.Hosted)
 	title := data.Kept().Name
 	if title == "" {
 		title = "Form settings"
@@ -458,9 +510,21 @@ func (h *AdminHandler) EditForm(w http.ResponseWriter, r *http.Request) {
 		typed.SpamThreshold = v
 	}
 
-	f, wrong := checkForm(typed)
-	if len(wrong) > 0 {
+	f, wrong, err := checkForm(typed, !h.Hosted, func() (string, error) {
+		saved, err := h.Store.GetForm(id)
+		return saved.EmailTo, err
+	})
+	switch {
+	case len(wrong) > 0:
 		h.refuse(w, r, typed, wrong, "")
+		return
+	case errors.Is(err, store.ErrNotFound):
+		h.NotFound(w, r)
+		return
+	case err != nil:
+		// Whether the address was changed is not known, so nobody is told that it is wrong.
+		log.Printf("edit form: the address of %s: %v", id, err)
+		h.refuse(w, r, typed, nil, notSaved)
 		return
 	}
 
