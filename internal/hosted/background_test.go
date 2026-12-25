@@ -188,14 +188,16 @@ func (l *life) step(what string) bool {
 // folder is what a program finds and leaves: the databases of the service, and the world
 // outside. Organization n has the form fn, the waitlist wn and the owner n@people.example.
 type folder struct {
-	t      testing.TB
-	dir    string
-	ids    []string
-	goesOn bool // the clock, see from
-	clock  *atomic.Int64
-	tells  bool        // the owners of a limit (T14)
-	asked  string      // whom they ask for more, "" for nobody
-	till   hosted.Till // Stripe, for a program whose setup names none
+	t       testing.TB
+	dir     string
+	ids     []string
+	ada     string // the account that made and owns each of them
+	goesOn  bool   // the clock, see from
+	clock   *atomic.Int64
+	tells   bool                  // the owners of a limit (T14)
+	asked   string                // whom they ask for more, "" for nobody
+	till    hosted.Till           // Stripe, for a program whose setup names none
+	exports *hosted.ExportOptions // how files with everything of an organization are made, nil makes none
 	*outside
 }
 
@@ -245,6 +247,7 @@ func newFolder(t testing.TB, n int) *folder {
 	}
 	ada, err := main.CreateAccount("zz-ada@people.example", "a long passphrase", "2027-01")
 	f.must(err)
+	f.ada = ada.ID
 	for i := range n {
 		one, err := main.CreateOrganization(fmt.Sprint("zz-name ", i), ada.ID)
 		f.must(err)
@@ -274,7 +277,7 @@ func newFolder(t testing.TB, n int) *folder {
 // copied is the same folder again, for another life, with nothing outside.
 func (f *folder) copied(t testing.TB) *folder {
 	t.Helper()
-	c := &folder{t: t, dir: t.TempDir(), ids: f.ids, clock: new(atomic.Int64), outside: newOutside(), tells: f.tells, asked: f.asked, till: f.till}
+	c := &folder{t: t, dir: t.TempDir(), ids: f.ids, ada: f.ada, clock: new(atomic.Int64), outside: newOutside(), tells: f.tells, asked: f.asked, till: f.till, exports: f.exports}
 	c.later(f.now())
 	c.must(os.CopyFS(c.dir, os.DirFS(f.dir)))
 	return c
@@ -478,10 +481,11 @@ func welcomed(ids ...string) (all []string) {
 type running struct {
 	*folder
 	*hosted.Background
-	base *service.Main
-	orgs *orgs.Orgs
-	work *underway.Work
-	life *life
+	base  *service.Main
+	orgs  *orgs.Orgs
+	work  *underway.Work
+	life  *life
+	files *hosted.Exports // nil unless the folder has them
 
 	mu    sync.Mutex
 	ready map[string]int // how many times each was opened
@@ -580,7 +584,12 @@ func (f *folder) starts(s setup) *running {
 	if f.tells {
 		accounts = hosted.New(hosted.Options{Store: r.base, Mailer: owners{f.outside}, Work: r.work, BaseURL: "https://forms.example/", Contact: f.asked, Now: s.clock})
 	}
-	r.Background = hosted.NewBackground(hosted.BackgroundOptions{Main: r.base, Orgs: r.orgs, Work: r.work, Now: s.clock, Nightly: s.nightly, AtOnce: s.atOnce,
+	if f.exports != nil {
+		o := *f.exports
+		o.Main, o.Orgs, o.Work, o.Dir, o.Accounts = r.base, r.orgs, r.work, f.dir, accounts
+		r.files = hosted.NewExports(o)
+	}
+	r.Background = hosted.NewBackground(hosted.BackgroundOptions{Main: r.base, Orgs: r.orgs, Work: r.work, Now: s.clock, Exports: r.files, Nightly: s.nightly, AtOnce: s.atOnce,
 		Webhook: chats{f.outside}, Accounts: accounts, Till: s.till,
 		Emails: func(string) hosted.Emails {
 			if s.noMail {

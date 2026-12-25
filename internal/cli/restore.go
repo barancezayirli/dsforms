@@ -28,7 +28,7 @@ const orgRestoreUsage = "Usage: formward org restore <organization> <folder or f
 
 // replacedName begins the name of the copy of what a restore replaced, which is a file in
 // the folder of the copies.
-const replacedName = "before-restore-"
+const replacedName = orgs.ReplacedPrefix
 
 // What a restore that was stopped left: of such a copy, and of a database that it made
 // beside the place of a lost one.

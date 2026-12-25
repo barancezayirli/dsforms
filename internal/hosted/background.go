@@ -135,6 +135,8 @@ type Background struct {
 	notes map[string]*mailNote
 	// till is what is known of Stripe (till.go).
 	till atTill
+	// deleting are the organizations whose deletion is being finished (removing.go).
+	deleting map[string]bool
 	// paying is what is known of those who choose a plan (pay.go).
 	paying paying
 }
@@ -179,14 +181,15 @@ func NewBackground(o BackgroundOptions) *Background {
 		o.AtOnce = usualAtOnce
 	}
 	b := &Background{now: func() time.Time { return o.Now().UTC() }, turns: broadcaster.NewTurns(o.AtOnce),
-		leaving: make(chan struct{}, 1), told: make(chan struct{}, 1),
-		freed: make(chan struct{}, 1), senders: map[string]*broadcaster.Worker{}, sending: map[string]bool{}, failed: map[string]string{},
-		looking: map[string]bool{}, notes: map[string]*mailNote{}, awaited: map[string]chan struct{}{},
+		leaving: make(chan struct{}, 1),
+		freed:   make(chan struct{}, 1), told: make(chan struct{}, 1), senders: map[string]*broadcaster.Worker{}, sending: map[string]bool{}, failed: map[string]string{},
+		looking: map[string]bool{}, deleting: map[string]bool{}, notes: map[string]*mailNote{}, awaited: map[string]chan struct{}{},
 		notices:       broadcaster.NewTurns(min(o.AtOnce, max(1, o.Orgs.Limit()/2))),
 		welcomes:      slowly(welcomesToOne, 24*time.Hour/welcomesToOne, o.Now, o.Work),
 		welcomesOfOne: slowly(welcomesOfOne, 24*time.Hour/welcomesOfOne, o.Now, o.Work),
 		counting:      broadcaster.NewTurns(o.Orgs.Limit() / 2)}
 	b.till.turn, b.till.news, b.till.warning = make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
+	b.till.nobody = make(chan struct{}, 1)
 	b.till.looks, b.till.lostSince = map[string]*orgTurn{}, map[string]time.Time{}
 	b.paying = paying{turns: map[string]*orgTurn{}, named: map[string]map[string]time.Time{}, awaited: map[string]bool{}}
 	// Without a mail server a night does none of the work of it.
@@ -216,6 +219,8 @@ func (b *Background) Start() {
 	if b.o.Exports != nil {
 		b.o.Exports.Recover()
 	}
+	// What a stop or a failure left of a deletion is not left for the night.
+	work.Go("", func() { b.finishDeletions(untilStop{ctx, work}) })
 	// Counted under no name: a stop waits for the piece that is under way, and what
 	// goes out is counted by itself.
 	work.At("", nextRound, func() { b.Round(ctx) })
@@ -271,6 +276,8 @@ func (b *Background) Round(ctx context.Context) {
 	var found compared
 	b.o.Work.Go("", func() {
 		defer close(stripe)
+		// A deletion that was cut off asks Stripe too.
+		b.finishDeletions(ctx)
 		b.newsAtStripe(ctx)
 		found = b.compare(ctx)
 	})

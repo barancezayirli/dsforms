@@ -1,0 +1,172 @@
+package hosted_test
+
+import (
+	"fmt"
+	"net/url"
+	"testing"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
+)
+
+// A choice around the turn of a month, which is here at midnight UTC and at Stripe ten hours later
+// (T24 of phase 3). The driver is in changer_test.go.
+
+// TestInTheFirstHoursNothingElseIsChosen where something was noted: it has begun here, and Stripe
+// still has the month before. That is said also while Stripe is away, by what it had noted.
+func TestInTheFirstHoursNothingElseIsChosen(t *testing.T) { // PAY-AC14, PAY-R9, design E2, E22
+	t.Parallel()
+	for what, one := range map[string]struct{ has, noted, to string }{
+		"a smaller plan":     {"big", "small", "big"},
+		"a stop of an extra": {"big mail", "big", "small"},
+	} {
+		for _, away := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, Stripe is away %v", what, away), func(t *testing.T) {
+				t.Parallel()
+				whoPays(t, one.has, func(t *testing.T, b *buyer) {
+					b.hasNoted(one.noted)
+					b.itIs(aprilThe(1, 0, 10))
+					if away {
+						defer b.stripe.Breaks("* *", stripetest.Away)()
+					}
+					for _, at := range []time.Time{aprilThe(1, 0, 10), aprilThe(1, 9, 59)} {
+						b.goes(time.Until(at))
+						b.reads("design E22 at "+at.Format("15:04"), b.opens(ada, b.payFor(one.to)), beginning, "Cancel", "not: "+noSumNow, "not: Upgrade and pay", "not: Go down on", "not: Go down now")
+						b.reads("design E22 sent at "+at.Format("15:04"), b.sends(ada, one.to, nil), beginning)
+					}
+					if g := b.opens(ada, thePlans+"/prod_never"); g.to != thePlan {
+						t.Errorf("PAY-AC4 of one that never was it leads to %d, %q", g.code, g.to)
+					}
+				})
+			})
+		}
+	}
+}
+
+// TestInTheFirstHoursWithNothingNoted a smaller plan is of the month that begins, and Stripe takes
+// the month as that. A bigger one that Stripe can't be asked for says that, and nothing of the month.
+func TestInTheFirstHoursWithNothingNoted(t *testing.T) { // PAY-AC14, PAY-R8, PAY-R9, design E2, E22
+	t.Parallel()
+	whoPays(t, "big", func(t *testing.T, b *buyer) {
+		b.itIs(aprilThe(1, 5, 0))
+		had := b.paid()
+		mended := b.stripe.Breaks("* *", stripetest.Away)
+		b.reads("design E2", b.opens(ada, b.payFor("small")), "Go down to the Small plan", "not: "+beginning)
+		mended()
+		page, form, button := b.offered(ada, "small")
+		b.reads("PAY-R9", page, "Now Big", "From now Small, $11.00 every month, tax included", "not: until March 31", "not: April 30")
+		b.is("PAY-R9 the button says", button, "Go down now")
+		b.reads("PAY-AC14", b.sends(ada, "small", form), "is on the Small plan.", "not: "+notDone, "not: "+stillAsked, "not: "+keepMine)
+		b.is("PAY-AC14 it has", b.gets(0), onSmall)
+		b.itIs(aprilThe(1, 13, 0))
+		b.is("PAY-AC14 in the new month Stripe has", b.stripeHas(), "small")
+		if n := b.paid() - had; n != 1100 {
+			t.Errorf("PAY-R8 for April taken is %d, want 1100", n)
+		}
+	})
+}
+
+// TestWhatHasBegunCanNotBeKept: that is said, and nothing changes.
+func TestWhatHasBegunCanNotBeKept(t *testing.T) { // PAY-AC14, design E9, E22
+	t.Parallel()
+	for noted, one := range map[string]struct{ plan, stripe, gets string }{
+		"small":   {"Small", "big; then small", onSmall},
+		"nothing": {"Start", "big; then nothing", onStart},
+	} {
+		t.Run(noted, func(t *testing.T) {
+			t.Parallel()
+			whoPays(t, "big", func(t *testing.T, b *buyer) {
+				b.hasNoted(noted)
+				b.itIs(aprilThe(1, 0, 1))
+				b.reads("design E9", b.opens(ada, thePlan), "is on the "+one.plan+" plan.", "not: "+keepMine, "not: you keep the")
+				b.reads("design E9 kept too late", b.keeps(ada), hasBegun, "is on the "+one.plan+" plan.")
+				b.is("design E9 Stripe has", b.stripeHas(), one.stripe)
+				b.is("design E9 it has", b.gets(0), one.gets)
+			})
+		})
+	}
+}
+
+// TestAChoiceThatStripeHearsOfTooLate is noted for the next 1st. Each owner is told once what was
+// charged and when it begins now, and so is whoever runs the service.
+func TestAChoiceThatStripeHearsOfTooLate(t *testing.T) { // PAY-AC14, PAY-R16, design E7, E22
+	t.Parallel()
+	stops := func(b *buyer) { // no page stops an extra by itself; what does keeps this
+		b.by(func(m *service.Main) error {
+			return m.KeepPaidChange(b.ids[0], service.PaidChange{Key: "zz-stop", Kind: service.ChangeLess, After: b.pricesOf("big"), Held: append(b.pricesOf("big"), b.pricesOf("mail")...), Turn: aprilThe(1, 10, 0)})
+		})
+	}
+	for what, one := range map[string]struct {
+		has, to       string // to a plan, or without its extra
+		owner, runner []string
+		then          string
+	}{
+		"a smaller plan": {"big", "small", []string{"was to go down to Small on April 1.", "so April was charged as before.", "It goes down on May 1 now."}, []string{"Small from April 1", "$33.00"}, "big; then small"},
+		"the first plan": {"big", "start", []string{"was to go down to Start on April 1.", "It goes down on May 1 now."}, []string{"Start from April 1", "$33.00"}, "big; then nothing"},
+		"an extra":       {"big mail", "", []string{"Email was to stop for", "zz-name 0 on April 1.", "so April was charged as before.", "It stops on May 1 now."}, []string{"Email from April 1", "$40.00"}, "big mail; then big"},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			whoPays(t, one.has, func(t *testing.T, b *buyer) {
+				b.startHasRoom()
+				b.itIs(marchThe(31, 23, 0))
+				form := url.Values(nil)
+				if one.to != "" {
+					_, form, _ = b.offered(ada, one.to)
+				}
+				mended := b.stripe.Breaks("* *", stripetest.Away)
+				defer mended()
+				if one.to != "" {
+					b.reads("design E7", b.sends(ada, one.to, form), stillAsked)
+				} else {
+					stops(b)
+				}
+				b.goes(time.Until(aprilThe(1, 12, 0)))
+				b.r.catchesUp()
+				mended()
+				b.hearsAll()
+				b.lastsUntilDone()
+				b.is("PAY-AC14 Stripe has", b.stripeHas(), one.then)
+				b.itIs(b.now().Add(day))
+				for _, who := range []string{ada, mia} {
+					b.hasOneLetter("PAY-R16", who, append(one.owner, "Your plan changes a month later", "zz-name 0", "Write to "+runner)...)
+				}
+				b.hasOneLetter("PAY-R16", runner, append(one.runner, "A change was noted a month late", b.ids[0])...)
+				if n := len(b.lettersTo(omar)); n != 0 {
+					t.Errorf("PAY-R5 an admin has %d emails", n)
+				}
+				b.is("PAY-AC14 left to be done is", b.changing().Kind, "")
+			})
+		})
+	}
+}
+
+// TestAPlanThatIsKeptTooLate: what was noted before has begun at Stripe meanwhile. Each owner is told
+// once which plan it is now, and where to choose again, and so is whoever runs the service.
+func TestAPlanThatIsKeptTooLate(t *testing.T) { // PAY-AC14, PAY-R16, design E7, E22
+	t.Parallel()
+	for noted, one := range map[string]struct{ plan, stripe string }{"small": {"Small", "small"}, "nothing": {"Start", "nothing"}} {
+		t.Run(noted, func(t *testing.T) {
+			t.Parallel()
+			whoPays(t, "big", func(t *testing.T, b *buyer) {
+				b.hasNoted(noted)
+				b.itIs(marchThe(31, 23, 50))
+				mended := b.stripe.Breaks("* *", stripetest.Away)
+				defer mended()
+				b.reads("design E7", b.keeps(ada), stillAsked)
+				b.goes(time.Until(aprilThe(1, 12, 0)))
+				mended()
+				b.hearsAll()
+				b.lastsUntilDone()
+				b.is("PAY-AC14 Stripe has", b.stripeHas(), one.stripe)
+				b.itIs(b.now().Add(day))
+				for _, who := range []string{ada, mia} {
+					b.hasOneLetter("PAY-R16", who, "Your plan could not be kept", "zz-name 0 chose before April 1 to go on with a plan.", "it is on the "+one.plan+" plan now.", "https://forms.example/o/"+b.ids[0]+"/admin/plan")
+				}
+				b.hasOneLetter("PAY-R16", runner, "A plan was not kept in time", b.ids[0], "April 1")
+				b.is("PAY-AC14 left to be done is", b.changing().Kind, "")
+			})
+		})
+	}
+}

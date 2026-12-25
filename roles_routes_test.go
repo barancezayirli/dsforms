@@ -54,6 +54,7 @@ var theTable = []struct {
 	{"See the plan's page", false, []string{"GET /admin/plan"}},
 	{"Change the name", false, []string{"POST /admin/organization"}},
 	{"Everything as one file, which an owner alone has (PAY-AC35)", false, []string{"GET /admin/organization/data", "POST /admin/organization/data", "GET /admin/organization/data/file"}},
+	{"Delete the organization, which an owner alone does (PAY-R21, PAY-AC36)", false, []string{"GET /admin/organization/delete", "POST /admin/organization/delete"}},
 	{"what is one's own: which organizations, leaving one, making one", true, []string{"GET /admin/organization", "POST /admin/organization/leave", "GET /admin/organizations/new", "POST /admin/organizations/new"}},
 	{"Access tokens and connected apps: own ones", true, []string{"GET /admin/tokens", "GET /admin/tokens/new", "POST /admin/tokens", "POST /admin/tokens/{id}/delete", "POST /admin/tokens/grants/{id}/delete"}},
 }
@@ -494,10 +495,14 @@ func TestEachRoleAtEveryAddress(t *testing.T) { // ORG-AC12, ORG-R7
 				work.Back()
 				people.Back()
 			}
-			// These say something and write nothing: a report goes to the log, a test to the chat.
+			// These say something and write nothing: a report goes to the log, a test to the chat, and
+			// an organization is not deleted without its name typed (TestAWrongNameDeletesNothing).
 			want := []string{"POST /admin/forms/{id}/test-webhook", "POST /admin/quarantine/{id}/report"}
-			if role == roles.Member {
+			switch role {
+			case roles.Member:
 				want = want[1:]
+			case roles.Owner:
+				want = slices.Insert(want, 1, "POST /admin/organization/delete")
 			}
 			if !slices.Equal(idle, want) {
 				t.Errorf("as %s these did nothing, so that they are not refused is not known: %q, want only %q", role, idle, want)
