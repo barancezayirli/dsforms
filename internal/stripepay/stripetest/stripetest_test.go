@@ -428,6 +428,45 @@ func TestADraftKeepsItsLinesWhenAPlanIsPutBack(t *testing.T) { // PAY-R13, T27 I
 	}
 }
 
+// TestADraftThatIsLeftTookNothingOffTheBalance, as the real Stripe did on 2026-12-25: the month is made,
+// and the plan ends before it is charged. What the customer has stays on the balance, for good. A month
+// that is charged takes it then, and not when it is made.
+func TestADraftThatIsLeftTookNothingOffTheBalance(t *testing.T) { // PAY-R13, T27 I1
+	t.Parallel()
+	for _, ended := range []bool{true, false} {
+		s := New(t)
+		_, small := s.Sells("Harbour", 1800, nil)
+		customer, sub := s.Bought("org-a", Good, small)
+		s.Does("POST", "customers/"+customer+"/balance_transactions", "amount", "-900", "currency", "usd")
+		turn := time.Date(s.Now().Year(), s.Now().Month()+1, 1, 10, 0, 0, 0, time.UTC)
+		is := func(when, status string, auto bool, balance float64, moves int) {
+			t.Helper()
+			i := s.Does("GET", "invoices", "subscription", sub)["data"].([]any)[0].(map[string]any)
+			if i["status"] != status || i["total"] != 1800.0 || i["amount_due"] != 900.0 || i["auto_advance"] != auto {
+				t.Errorf("ended %v, %s it is %v, %v of %v is due and it goes on by itself: %v; want %s, 900 of 1800, %v", ended, when, i["status"], i["amount_due"], i["total"], i["auto_advance"], status, auto)
+			}
+			if has := s.Does("GET", "customers/"+customer)["balance"]; has != balance {
+				t.Errorf("ended %v, %s the balance is %v, want %v", ended, when, has, balance)
+			}
+			if all := s.Does("GET", "customers/"+customer+"/balance_transactions")["data"].([]any); len(all) != moves {
+				t.Errorf("ended %v, %s the balance has moved %d times, want %d", ended, when, len(all), moves)
+			}
+		}
+		s.Advance(turn.Add(20 * time.Minute))
+		is("before it is charged", "draft", true, -900, 1)
+		if !ended {
+			s.Advance(turn.Add(2 * time.Hour))
+			is("once it is charged", "paid", false, 0, 2)
+			continue
+		}
+		s.Does("DELETE", "subscriptions/"+sub)
+		s.Advance(turn.Add(3 * time.Hour))
+		is("three hours later", "draft", false, -900, 1)
+		s.Advance(turn.AddDate(0, 0, 8))
+		is("a week later", "draft", false, -900, 1)
+	}
+}
+
 func TestItAnswersOverHTTP(t *testing.T) { // design §5
 	t.Parallel()
 	s := New(t).Serve()

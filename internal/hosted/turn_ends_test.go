@@ -275,3 +275,83 @@ func TestStoppedWhereAChangeWasAllThereIsLeft(t *testing.T) { // PAY-AC29, PAY-A
 		})
 	}
 }
+
+// endsBesideADraft is Small with a credit, whose March went back in its last evening. The service sees
+// it at 10:20 of the 1st, when Stripe has made April and not charged it. With the end it never is.
+func endsBesideADraft(credit int, gives func(x ready, cents int)) func(t *testing.T) ready {
+	return func(t *testing.T) ready {
+		t.Helper()
+		x := paying(t, march.Add(day), stripetest.Good, "small")
+		gives(x, credit)
+		x.at(lateInMarch)
+		x.paysBack(x.customer, 0, 0)
+		x.at(aprilThe(1, 10, 20))
+		rows, _ := x.stripe.Does("GET", "invoices", "customer", x.customer, "limit", "1")["data"].([]any)
+		if is := rows[0].(map[string]any)["status"]; is != "draft" {
+			t.Fatalf("April is %v at 10:20, want a draft, or this tests nothing", is)
+		}
+		x.hears(x.r)
+		return x
+	}
+}
+
+// keepsItsCredit fails unless the plan is over, April cost nothing, and they have all of their credit.
+// Of the balance a draft takes nothing (tried at the real Stripe on 2026-12-25), so nothing is to be put
+// back. A line of April went onto it, and is lost with it unless it goes onto the balance, once.
+func (x ready) keepsItsCredit(r *running, what string, credit int, kept bool) {
+	x.t.Helper()
+	var ours []int
+	if !kept {
+		ours = []int{credit}
+	}
+	for _, to := range []time.Time{aprilThe(2, 12, 0), aprilThe(5, 12, 0), aprilThe(12, 12, 0)} {
+		if to.After(x.now()) {
+			x.leapsTo(r, to)
+		}
+		r.minute()
+		on := what + " on " + x.now().Format("January 2")
+		if got := x.rests(); !slices.Equal(got, ours) {
+			x.t.Errorf("%s these went onto the balance by us: %v, want %v", on, got, ours)
+		}
+		x.is(on+" they have on the balance", fmt.Sprint(x.balance()), fmt.Sprint(credit))
+		if got, times := x.paidFor(aprilBegins, mayBegins); got != 0 || times != 0 {
+			x.t.Errorf("%s %d is paid of April with %d payments, want nothing", on, got, times)
+		}
+	}
+	x.isOver(r, what, x.customer, x.subscription)
+	x.is(what+", in May they have on the balance", fmt.Sprint(x.balance()), fmt.Sprint(credit))
+}
+
+// TestAPlanThatEndsBesideADraftKeepsItsCredit, where it is less than the month and where it is more:
+// looked at again for days, started again without the news of it, and stopped at each request.
+func TestAPlanThatEndsBesideADraftKeepsItsCredit(t *testing.T) { // PAY-AC29, PAY-AC32, PAY-R13, design E32, T27 I1
+	t.Parallel()
+	for name, gives := range credited {
+		for _, credit := range []int{900, 2900} {
+			kept := name == "the balance"
+			what := fmt.Sprintf("PAY-R13 with %d by %s", credit, name)
+			t.Run(fmt.Sprintf("%d by %s", credit, name), func(t *testing.T) {
+				t.Parallel()
+				x := endsBesideADraft(credit, gives)(t)
+				x.r.minute()
+				x.r.minute()
+				x.keepsItsCredit(x.r, what, credit, kept)
+			})
+			t.Run(fmt.Sprintf("%d by %s, started again", credit, name), func(t *testing.T) {
+				t.Parallel()
+				x := endsBesideADraft(credit, gives)(t)
+				x.r.minute()
+				x.r.stops()
+				x.unheard()
+				x.at(aprilThe(4, 12, 0))
+				x.keepsItsCredit(x.opens(), what+", started again on April 4", credit, kept)
+			})
+		}
+		t.Run("stopped, by "+name, func(t *testing.T) {
+			t.Parallel()
+			atEachStop(t, endsBesideADraft(900, gives), func(_ *testing.T, stopped string, r *running, x ready) {
+				x.keepsItsCredit(r, "PAY-AC32 "+stopped, 900, name == "the balance")
+			})
+		})
+	}
+}

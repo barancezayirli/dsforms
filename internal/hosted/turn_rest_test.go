@@ -99,18 +99,25 @@ func (x ready) reckoned() string {
 	return fmt.Sprintf("by card %d with %d payments, by lines %d (%d of a change), by hand on the balance %d, by us %v, of which %d are left", card, times, lines, left, x.byHand(), x.rests(), x.balance())
 }
 
-// monthsAre fails unless the card is left with these sums for April and the months after it, and by
-// each of them all that was paid is what so many months cost.
+// monthsAre fails unless the card is left with these sums for April and the months after it, with one
+// payment each, and by each of them all that was paid is what so many months cost.
 func (x ready) monthsAre(r *running, what string, cost int, cards ...int) {
+	x.t.Helper()
+	x.monthsAreWith(0, r, what, cost, cards...)
+}
+
+// monthsAreWith is monthsAre where they had bought so many things in April beside the month.
+func (x ready) monthsAreWith(bought int, r *running, what string, cost int, cards ...int) {
 	x.t.Helper()
 	for n, want := range cards {
 		from := aprilBegins.AddDate(0, n, 0)
 		if at := from.AddDate(0, 0, 9).Add(12 * time.Hour); at.After(x.now()) {
 			x.leapsTo(r, at)
 		}
-		if got, times := x.paidFor(from, from.AddDate(0, 1, 0)); got != want || times > 1 {
-			x.t.Errorf("%s for %s the card is left with %d in %d payments, want %d", what, from.Month(), got, times, want)
+		if got, times := x.paidFor(from, from.AddDate(0, 1, 0)); got != want || times > 1+bought {
+			x.t.Errorf("%s for %s the card is left with %d in %d payments, want %d in %d at most", what, from.Month(), got, times, want, 1+bought)
 		}
+		bought = 0
 		if !x.now().Before(from.AddDate(0, 1, 0)) {
 			continue // the next month is in it already
 		}
@@ -337,7 +344,7 @@ func TestASecondChangeGoesBackWhileTheRestIsStillToComeOff(t *testing.T) { // PA
 					x.heard(x.r)
 					x.r.minute()
 					x.is("design E28 it has", x.gets(0), onSmall)
-					x.monthsAre(x.r, "PAY-R13", 1100, one.cards...)
+					x.monthsAreWith(1, x.r, "PAY-R13", 1100, one.cards...)
 					x.is("design E28 in the end it has", x.gets(0), onSmall)
 				})
 			}

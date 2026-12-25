@@ -295,7 +295,8 @@ func endSubscription(r request) (any, *refusal) {
 	return sub, nil
 }
 
-// ends leaves an open invoice as it is, and a month that is still a draft too, but Stripe tries them no more.
+// ends leaves an open invoice as it is, but Stripe tries it no more. A month that is still a draft stays
+// one for good: nothing is taken for it, and once its hour is over it says so (nextDue).
 func (s *Stripe) ends(sub obj) {
 	if sub["pending_update"] != nil {
 		s.drops(sub)
@@ -308,7 +309,7 @@ func (s *Stripe) ends(sub obj) {
 		sub["canceled_at"] = s.unix()
 	}
 	for _, i := range s.all("invoice", func(o obj) bool {
-		return o["_subscription"] == sub["id"] && (o["status"] == "open" || o["status"] == "draft")
+		return o["_subscription"] == sub["id"] && o["status"] == "open"
 	}) {
 		i["auto_advance"], i["next_payment_attempt"] = false, nil
 	}
@@ -435,7 +436,13 @@ func (s *Stripe) nextDue() (at time.Time, do func()) {
 				if o["auto_advance"] != true {
 					continue
 				}
-				is(whole(o["created"])+3600, func() { s.takesMonth(o) })
+				is(whole(o["created"])+3600, func() {
+					if s.objects[text(o["_subscription"])]["status"] == "canceled" { // tried on 2026-12-25
+						o["auto_advance"], o["next_payment_attempt"] = false, nil
+						return
+					}
+					s.takesMonth(o)
+				})
 			} else if next := whole(o["next_payment_attempt"]); o["status"] == "open" && next > 0 {
 				is(next, func() { s.tries(o) })
 			}
