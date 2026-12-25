@@ -16,6 +16,10 @@ The commits with `Tests: T31`. Written while T24 to T27, T29 and T30 are being b
 | R14: a journey by chance | `hosted_journey_test.go`, `_steps_test.go`, `_true_test.go` |
 | R14, D7: a year with twelve payments on the 1st | `hosted_year_test.go` |
 | R14: two organizations of one owner at the same moment; the service put back from an older copy (E24) | `hosted_whole_test.go` |
+| R14, R20 to R22: one customer by the pages alone, from the sign-up over a payment, a bigger plan, a smaller one noted and taken back and the file with everything to the deletion of the organization and the account. Stripe took each sum that a page named and no other; then no row, file, page or email has anything of them, and no night asks Stripe of them | `hosted_customer_test.go` |
+| R14, E24: the same service put back from a copy from before they left: on the first plan, nothing taken, nothing asked to be changed; they can pay or leave again | `hosted_customer_test.go` |
+| R14, R5: the invoices of two organizations, each page of the plan, and the addresses, ways back and forms of one in the session of the other | `hosted_whole_apart_test.go` |
+| R24, R4, AC5: no address below the plan, nor that of the news, on a service without Stripe, on one that has it no more, and on an install | `hosted_whole_apart_test.go`, by the routes of the program |
 | What the journeys found | `hosted_journey_found_test.go` |
 
 ## Red
@@ -23,6 +27,10 @@ The commits with `Tests: T31`. Written while T24 to T27, T29 and T30 are being b
 J4 (T22) is in `hosted_buys_anew_test.go`, which came with phase-3/J4: on the 1st the plan that was ended is over at 00:00, and Stripe ends it at 10:00; whoever wants to buy in between is sent back. It is red until its build is merged. J1, J2 and J3 were red and are green since the builds of T21 and T22.
 
 The rest is green from the start. Each was held against a broken program: one customer for all, no look at Stripe's list at night, a setting that is logged, a token that opens a page, no guard against other sites, Stripe's answer in the log, a gap on the 1st.
+
+The one customer, the copy, the two organizations and the service without Stripe were held against six: Stripe's news kept for ever, a subscription that the deletion doesn't end, a file that it leaves, no look at Stripe, the addresses of paying without Stripe, and an offer that counts in any organization. Each made at least one of them red. That no page shows an invoice of the other holds today because no page shows one: it begins to count with T26.
+
+What names a customer longest is what Stripe told of them: 30 days (design §1), and the test looks after that.
 
 ## An install over the turn of a month
 
@@ -58,8 +66,9 @@ Run on December 25 with phase-3/J4 merged, 4 minutes at a load of 70 to 100: all
 
 ## Still to come, with the tasks that are merged later
 
-- Steps for a change of plan (T24), an extra (T25), the card and the invoices (T26), a failed payment (T27), deleting an organization (T29).
-- One customer from the sign-up to the deletion, with each sum as the page named it.
-- In the copy that is put back: a deletion. For the two organizations: neither sees the other's invoices (T26).
+- T25: in `livesHere` (`hosted_customer_test.go`) at "T25 comes here", the emails are added after the first payment, and the sums of the months grow.
+- T27: at "T27 comes here", the card is refused on May 1, the page says so, and they pay after it.
+- T26: at "T26 comes here", another card, and the list of the invoices with the sums in `named`. `leaves` cancels by the page of the first plan until T26 has a button for it. The list is walked by `pagesOfPaying` in `hosted_whole_apart_test.go` as soon as a page links to it.
+- The journey by chance has no step yet for a change of plan (T24) and for deleting (T29), nor for T25 to T27. What is paid once (`isPaidOnce`) has to know a part of a month first.
 - `notHere` in `e2e/every-service-page.spec.ts` has no payment page left (R24). Phone, dark and long foreign names come by the list of pages itself.
 - The long run, once the builders are done.
