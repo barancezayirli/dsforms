@@ -305,9 +305,9 @@ func TestTheFirstQueryOfOneWhoAsksIsRefused(t *testing.T) {
 		own = append(do(), do()...)
 	}
 	q.During(nil, request)
-	second := q.Who()[4] // after the three beside it
-	if !q.Without(second, request) || slices.Contains(beside, false) || !slices.Equal(own, []bool{true, false, true, true, true, true}) {
-		t.Errorf("without the query of %s those beside are answered %v and its own %v; want all, and its own but for the second", second, beside, own)
+	who := q.Who()[3] // of all its own, after the three beside it
+	if !q.Without(who, request) || slices.Contains(beside, false) || !slices.Equal(own, []bool{false, true, true, true, true, true}) {
+		t.Errorf("without the query of %s those beside are answered %v and its own %v; want all, and its own but for the first", who, beside, own)
 	}
 	if q.Without("nobody", request) || slices.Contains(own, false) {
 		t.Errorf("without a query that nobody asks one is refused: %v", own)
