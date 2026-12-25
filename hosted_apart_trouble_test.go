@@ -197,7 +197,7 @@ func TestOneNoticesNothingOfTheTroubleOfAnother(t *testing.T) { // ORG-AC9, ORG-
 					w.settled()
 					w.ofOwn.Back()
 					if !begun || !trouble.writes {
-						w.ofMain.Back()
+						w.mainBack()
 					}
 				}
 				ada := func() map[string]outcome {

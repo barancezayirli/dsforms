@@ -1,7 +1,8 @@
 <!-- A page of the hosted service that says how something stands: a link on its way, an
      address to confirm, a link that no longer works. At most one thing to do. -->
 {{template "bare-start" (dict "Title" (print .Tab " — Formward") "AssetVer" .AssetVer "Brand" true)}}
-<div class="card">
+<div class="card{{if .Delete}} bare-question{{end}}">
+  {{if .Delete}}{{template "delete-account" .Delete}}{{else}}
   {{with .Notice}}{{template "notice" (dict "Kind" "info" "Text" .)}}{{end}}
   {{with .Error}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
   {{template "empty" (dict "Icon" .Icon "Title" .Title "Words" .Words)}}
@@ -15,6 +16,7 @@
     {{if .AskPassword}}{{template "field" (dict "Name" "password" "Label" "Password" "Type" "password" "Required" true "Autofocus" true "Autocomplete" "current-password" "Error" (.At "password"))}}{{end}}
     <button class="btn {{if .Secondary}}btn-secondary{{else}}btn-primary{{end}} btn-block" type="submit" {{if .Disabled}}disabled{{end}}>{{.Button}}</button>
   </form>
+  {{end}}
   {{end}}
 </div>
 {{if .Foot}}<p class="card-body bare-foot">{{.Foot}}{{if .FootLink}} <a class="link" href="{{.FootLink}}">{{.FootLinkText}}</a>{{end}}</p>{{end}}

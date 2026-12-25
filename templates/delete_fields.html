@@ -1,0 +1,32 @@
+{{/* delete-account: a DeleteQuestion. It is the question, or for an only owner what to do first
+     in each organization. Over the page of the account it is in the box of the part "question",
+     sent open, which the script makes modal. On a bare page it is the words of its sheet. */}}
+{{define "delete-account"}}
+{{if not .Bare}}{{template "question" (dict "Over" true)}}{{end}}
+{{if .Owned}}
+  {{$alone := eq (len .Owned) 1}}
+  {{range $i, $one := .Owned}}
+  <h2 id="{{if $i}}over-title-{{$i}}{{else}}over-title{{end}}"><bdi>{{breakable .Name}}</bdi> needs an owner first</h2>
+  <p>You are its only owner. Make someone else an owner.</p>
+  <div class="cluster">
+    <a class="btn btn-primary" href="{{.Members}}" aria-describedby="{{if $i}}over-title-{{$i}}{{else}}over-title{{end}}">Open members</a>
+    {{if $alone}}<a class="btn btn-secondary" data-drawer-close href="{{$.Root}}/admin{{with $.Back}}/{{.}}{{end}}">Close</a>{{end}}
+  </div>
+  {{end}}
+  {{if not $alone}}
+  <div class="cluster"><a class="btn btn-secondary" data-drawer-close href="{{$.Root}}/admin{{with .Back}}/{{.}}{{end}}">Close</a></div>
+  {{end}}
+{{else}}
+  {{if .Bare}}<h1>Delete your account?</h1>{{else}}<h2 id="over-title">Delete your account?</h2>{{end}}
+  {{with .Error}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
+  <p>{{range .Says}}{{if .Strong}}<strong dir="auto">{{breakable .Text}}</strong>{{else}}{{.Text}}{{end}}{{end}}</p>
+  <form method="POST" action="{{$.Root}}/admin/account/delete">
+    {{template "field" (dict "Name" "password" "Label" "Your password" "Type" "password" "Required" true "Autofocus" true "Autocomplete" "current-password" "Error" (.Wrong.At "password"))}}
+    <div class="cluster">
+      <button class="btn btn-primary" type="submit">Delete my account</button>
+      <a class="btn btn-secondary" data-drawer-close href="{{$.Root}}/admin{{with .Back}}/{{.}}{{end}}">Cancel</a>
+    </div>
+  </form>
+{{end}}
+{{if not .Bare}}</dialog>{{end}}
+{{end}}

@@ -1,0 +1,207 @@
+package takeout_test
+
+import (
+	"database/sql"
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/screen"
+	"github.com/barancezayirli/formward/internal/store"
+)
+
+// What of an organization is in its file, and what is not. A new table or column has to be put
+// into one of these lists before the tests pass again: is it something that somebody of the
+// organization typed, was sent, or decided? Then it goes into the file.
+
+// inTheFile says for a column of an organization's database where it stands: the sheet and the
+// column there. stored is put into the column first, where it is not empty, and says is what the
+// file then has.
+var inTheFile = map[string]struct{ sheet, column, stored, says string }{
+	"forms.id":             {"forms.csv", "id", "", "zz-form"},
+	"forms.name":           {"forms.csv", "name", "zz name", "zz name"},
+	"forms.email_to":       {"forms.csv", "notifies", "zz@notify.example", "zz@notify.example"},
+	"forms.redirect":       {"forms.csv", "redirect", "https://zz.example", "https://zz.example"},
+	"forms.webhook_url":    {"forms.csv", "webhook", "https://zz-left-out.example", "set"}, // that there is one, and never which
+	"forms.webhook_format": {"forms.csv", "webhook_format", "discord", "discord"},
+	"forms.created_at":     {"forms.csv", "created_at", "2031-01-02 03:04:05", "2031-01-02T03:04:05Z"},
+	"forms.spam_threshold": {"forms.csv", "spam_threshold", "8", "8"},
+
+	"submissions.id":             {"messages", "id", "", "zz-message"},
+	"submissions.form_id":        {"messages", "form", "", "zz name"},
+	"submissions.data":           {"messages", "zz-field", `{"zz-field":"zz value"}`, "zz value"},
+	"submissions.ip":             {"messages", "ip", "203.0.113.77", "203.0.113.77"},
+	"submissions.read":           {"messages", "read", "1", "true"},
+	"submissions.created_at":     {"messages", "submitted_at", "2031-01-03 03:04:05", "2031-01-03T03:04:05Z"},
+	"submissions.spam_score":     {"messages", "score", "3", "3"},
+	"submissions.held_threshold": {"held", "threshold", "11", "11"},
+	"submissions.held_at":        {"held", "held_since", "2031-01-04 03:04:05", "2031-01-04T03:04:05Z"},
+
+	"spam_signals.submission_id": {"held", "id", "", "zz-held"},
+	"spam_signals.rule":          {"held", "reasons", "", ""}, // in the words of the page (TestTheFileHasEverythingOfAnOrganization)
+	"spam_signals.field":         {"held", "reasons", "zz-why-field", "zz-why-field"},
+	"spam_signals.match_text":    {"held", "reasons", "zz-why-match", "zz-why-match"},
+	"spam_signals.weight":        {"held", "reasons", "17", "17"},
+
+	"filter_rules.kind":       {"rules.csv", "kind", "", "block"},
+	"filter_rules.type":       {"rules.csv", "type", "", "keyword"},
+	"filter_rules.value":      {"rules.csv", "value", "zz-rule", "zz-rule"},
+	"filter_rules.note":       {"rules.csv", "note", "zz-note", "zz-note"},
+	"filter_rules.hits":       {"rules.csv", "hits", "23", "23"},
+	"filter_rules.created_at": {"rules.csv", "created_at", "2031-01-05 03:04:05", "2031-01-05T03:04:05Z"},
+
+	"waitlists.id":              {"waitlists.csv", "id", "", "zz-list"},
+	"waitlists.name":            {"waitlists.csv", "name", "zz list name", "zz list name"},
+	"waitlists.redirect":        {"waitlists.csv", "redirect", "https://zz-list.example", "https://zz-list.example"},
+	"waitlists.confirm_subject": {"waitlists.csv", "confirm_subject", "zz subject", "zz subject"},
+	"waitlists.confirm_body":    {"waitlists.csv", "confirm_body", "zz body", "zz body"},
+	"waitlists.created_at":      {"waitlists.csv", "created_at", "2031-01-06 03:04:05", "2031-01-06T03:04:05Z"},
+
+	"waitlist_entries.waitlist_id": {"people", "waitlist", "", "zz list name"},
+	"waitlist_entries.email":       {"people", "email", "zz@person.example", "zz@person.example"},
+	"waitlist_entries.data":        {"people", "zz-more", `{"zz-more":"zz other"}`, "zz other"},
+	"waitlist_entries.ip":          {"people", "ip", "203.0.113.78", "203.0.113.78"},
+	"waitlist_entries.created_at":  {"people", "joined_at", "2031-01-07 03:04:05", "2031-01-07T03:04:05Z"},
+
+	"broadcasts.id":          {"sent.csv", "id", "", "zz-letter"},
+	"broadcasts.waitlist_id": {"sent.csv", "waitlist", "", "zz list name"},
+	"broadcasts.subject":     {"sent.csv", "subject", "zz news", "zz news"},
+	"broadcasts.body":        {"sent.csv", "body", "zz words", "zz words"},
+	"broadcasts.status":      {"sent.csv", "status", "done", "done"},
+	"broadcasts.created_at":  {"sent.csv", "created_at", "2031-01-08 03:04:05", "2031-01-08T03:04:05Z"},
+
+	"deliveries.broadcast_id": {"sent-to.csv", "sent_id", "", "zz-letter"},
+	"deliveries.email":        {"sent-to.csv", "email", "zz@sent.example", "zz@sent.example"},
+	"deliveries.status":       {"sent-to.csv", "status", "failed", "failed"},
+	"deliveries.error":        {"sent-to.csv", "error", "zz refused", "zz refused"},
+	"deliveries.attempts":     {"sent-to.csv", "attempts", "5", "5"},
+	"deliveries.updated_at":   {"sent-to.csv", "updated_at", "2031-01-09 03:04:05", "2031-01-09T03:04:05Z"},
+}
+
+// notInTheFile are the other columns, and why each is left out.
+const (
+	onItsWay = "how far the program is with a notice that is to be sent"
+	forWaits = "of what waits the file has the number alone"
+)
+
+var notInTheFile = map[string]string{
+	"forms.came_in": onItsWay, "waitlists.came_in": onItsWay,
+	"submissions.is_held":     "which of the files a message stands in",
+	"submissions.unread_text": "of a held one over the plan the file has the number alone",
+	"submissions.waits_until": forWaits, "waitlist_entries.waits_until": forWaits,
+	"submissions.held_until": "until when a held one is kept follows from the plan",
+	"submissions.notified":   onItsWay, "submissions.chat_notice": onItsWay, "submissions.send_tries": onItsWay, "submissions.sending_until": onItsWay,
+	"submissions.chat_tries": onItsWay, "submissions.chat_until": onItsWay,
+	"waitlist_entries.confirm_owed": onItsWay, "waitlist_entries.send_tries": onItsWay, "waitlist_entries.sending_until": onItsWay,
+	"waitlist_entries.id": "nobody ever sees it", "deliveries.id": "nobody ever sees it", "filter_rules.id": "nobody ever sees it", "spam_signals.id": "nobody ever sees it",
+	"tally.month": "what the plan counted, on the plan's page", "tally.accepted": "as the month", "tally.held": "as the month",
+}
+
+// ofTheMain are the tables of the main database that say something of an organization: where it
+// stands in the file, or why it doesn't.
+var ofTheMain = map[string]string{
+	"organizations": "in the file: about.txt", "members": "in the file: members.csv",
+	"invites": "whoever is invited is no member yet, and a link of an invite lets somebody in", "leavers": "an address of who is no member any more",
+	"former_emails": "an address that somebody has no more, which is theirs", "notice_addresses": "which address said yes; the address itself is in forms.csv",
+	"addresses": "the ids of forms and waitlists, which are in their files", "exceptions": "of the plan", "subscription_extras": "of the plan", "usage": "of the plan",
+	"emails_used": "of the plan", "limit_emails": "of the plan", "to_look_at": "what the service has to do", "mail_due": "what the service has to do",
+	"api_tokens": "it lets an agent in", "oauth_auth_codes": "it lets an app in", "oauth_grants": "it lets an app in", "exports": "of these files themselves",
+}
+
+func names(t *testing.T, db *sql.DB, query string) (all []string) {
+	t.Helper()
+	rows, err := db.Query(query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var one string
+		if err := rows.Scan(&one); err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, one)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return all
+}
+
+// TestEveryTableIsInTheFileOrLeftOutForAReason: whoever adds one decides it here.
+func TestEveryTableIsInTheFileOrLeftOutForAReason(t *testing.T) { // PAY-AC34, PAY-R20
+	t.Parallel()
+	o := newOffice(t)
+	// The index of the search has the words of the messages once more.
+	there := names(t, o.own.DB(), `SELECT m.name || '.' || c.name FROM sqlite_master m, pragma_table_info(m.name) c
+		WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite!_%' ESCAPE '!' AND m.name <> 'submissions_fts' AND m.name NOT LIKE 'submissions!_fts!_%' ESCAPE '!'`)
+	for _, column := range there {
+		_, in := inTheFile[column]
+		if why, out := notInTheFile[column]; in == out || out && why == "" {
+			t.Errorf("PAY-AC34 is %s of an organization's database in its file? Put it into inTheFile, or into notInTheFile with the reason", column)
+		}
+	}
+	for _, column := range slices.Concat(slices.Collect(maps.Keys(inTheFile)), slices.Collect(maps.Keys(notInTheFile))) {
+		if !slices.Contains(there, column) {
+			t.Errorf("%s is in a list, and there is no such column", column)
+		}
+	}
+	main := names(t, o.DB(), `SELECT DISTINCT m.name FROM sqlite_master m, pragma_table_info(m.name) c WHERE m.type = 'table' AND (c.name = 'organization_id' OR m.name = 'organizations')`)
+	for _, table := range main {
+		if ofTheMain[table] == "" {
+			t.Errorf("PAY-AC34 is %s of the main database in the file of its organization? Put it into ofTheMain, with where or why not", table)
+		}
+	}
+	for table := range ofTheMain {
+		if !slices.Contains(main, table) {
+			t.Errorf("%s is in the list, and there is no such table of organizations", table)
+		}
+	}
+	if len(there) < 60 || len(main) < 15 {
+		t.Errorf("there are %d columns and %d tables, so this looks at too little", len(there), len(main))
+	}
+}
+
+// TestEachColumnStandsWhereTheListSays.
+func TestEachColumnStandsWhereTheListSays(t *testing.T) { // PAY-AC34
+	t.Parallel()
+	o := newOffice(t)
+	o.form(o.own, "zz-form", "Contact")
+	o.accepts(o.own, "zz-form", "zz-message", time.Hour, map[string]string{"zz-field": "x"})
+	o.holds(o.own, "zz-form", "zz-held", time.Hour, map[string]string{"zz-field": "x"}, store.NoLimit())
+	_, err := o.own.AddFilterRule(screen.KindBlock, screen.TypeKeyword, "casino", "")
+	o.must(err)
+	o.must(o.own.CreateWaitlist(store.Waitlist{ID: "zz-list", Name: "Launch"}))
+	o.joins(o.own, "zz-list", "zz-entry", "one@visitors.example", time.Hour, nil)
+	_, err = o.own.BroadcastToWaitlist(store.Broadcast{ID: "zz-letter", WaitlistID: "zz-list", Subject: "x", Body: "x"}, nil)
+	o.must(err)
+	for name, one := range inTheFile {
+		if one.stored != "" {
+			table, column, _ := strings.Cut(name, ".")
+			_, err := o.own.DB().Exec("UPDATE "+table+" SET "+column+" = ?", one.stored)
+			o.must(err)
+		}
+	}
+	f := o.takes()
+	at := map[string]sheet{"messages": f.messages("zz-form"), "held": f.held("zz-form"), "people": f.people("zz-list")}
+	for name, one := range inTheFile {
+		s, found := at[one.sheet]
+		if !found {
+			s = f.sheet(one.sheet)
+		}
+		if len(s.rows) != 1 {
+			t.Fatalf("PAY-AC34 %s has %d rows, want one", s.name, len(s.rows))
+		}
+		i := slices.Index(s.header, one.column)
+		if i < 0 {
+			t.Errorf("PAY-AC34 %s: %s has no column %q", name, s.name, one.column)
+			continue
+		}
+		if got := s.rows[0][i]; got != one.says && !(one.column == "reasons" && strings.Contains(got, one.says)) {
+			t.Errorf("PAY-AC34 %s: %s has %q as its %s, want %q", name, s.name, got, one.column, one.says)
+		}
+	}
+	f.hasNone("PAY-AC34", "zz-left-out")
+}

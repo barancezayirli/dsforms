@@ -65,6 +65,9 @@ func TestNothingOpensTheDataFileBesideSQLite(t *testing.T) {
 		"internal/cli/hosted_backup.go takesFiles": "an empty file of its own, made and removed",
 		"internal/cli/restore_cut.go readCut":      "the note of a restore, which is no database",
 		"internal/cli/restore_cut.go writeCut":     "the same",
+		"internal/hosted/export.go Open":           "a finished zip, in a folder with no database",
+		"internal/hosted/export.go write":          "a zip that is being made there, and only where there is none of its name",
+		"internal/hosted/export.go syncFolder":     "that folder, which is no database",
 		"internal/dirstate/dirstate.go Of":         "for tests",
 		"internal/dirstate/halfwritten.go -":       "for tests",
 	}

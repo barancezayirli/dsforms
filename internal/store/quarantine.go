@@ -249,13 +249,16 @@ const reasonsOf = `SELECT g.rule,
 	WHERE g.submission_id = ? AND s.` + arrived + `
 	ORDER BY g.id`
 
+// scanSignal reads one row of reasonsOf.
+func scanSignal(sc dbconn.RowScanner) (sig SpamSignal, err error) {
+	return sig, sc.Scan(&sig.Check, &sig.Field, &sig.Match, &sig.Weight)
+}
+
 // SubmissionSignals returns the stored breakdown for a submission, in insertion
 // order — which is the order internal/screen emitted them, and the order the
 // quarantine panel renders them.
 func (s *Store) SubmissionSignals(submissionID string) ([]SpamSignal, error) {
-	out, err := dbconn.All(s.conn(), func(sc dbconn.RowScanner) (sig SpamSignal, err error) {
-		return sig, sc.Scan(&sig.Check, &sig.Field, &sig.Match, &sig.Weight)
-	}, reasonsOf, submissionID)
+	out, err := dbconn.All(s.conn(), scanSignal, reasonsOf, submissionID)
 	if err != nil {
 		return nil, fmt.Errorf("submission signals: %w", err)
 	}

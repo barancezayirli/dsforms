@@ -186,7 +186,7 @@ func (s *Store) FormsTellingAny(emails []string) ([]Form, error) {
 // forms, as FormsTellingAny does. They send no email from then on.
 func (s *Store) StopTelling(email string) (stopped []Form, err error) {
 	err = s.write("stop writing to an address", func(tx *sql.Tx) (err error) {
-		stopped, err = stopTelling(tx, email)
+		stopped, err = stopSending(tx, func(f Form) bool { return writesTo(f, []string{email}) })
 		return err
 	})
 	if err != nil {
@@ -195,13 +195,14 @@ func (s *Store) StopTelling(email string) (stopped []Form, err error) {
 	return stopped, nil
 }
 
-// stopTelling is StopTelling of several addresses, in a write that is there.
-func stopTelling(tx *sql.Tx, emails ...string) ([]Form, error) {
+// stopSending takes the address off every form of which off says so, in a write that is there,
+// and gives those forms.
+func stopSending(tx *sql.Tx, off func(Form) bool) ([]Form, error) {
 	all, err := formRows(tx, "")
 	if err != nil {
 		return nil, err
 	}
-	stopped := telling(all, emails...)
+	stopped := slices.DeleteFunc(all, func(f Form) bool { return !off(f) })
 	for _, f := range stopped {
 		if _, err := tx.Exec("UPDATE forms SET email_to = '' WHERE id = ?", f.ID); err != nil {
 			return nil, err
@@ -214,12 +215,17 @@ func stopTelling(tx *sql.Tx, emails ...string) ([]Form, error) {
 // names no mailbox has none.
 func telling(forms []Form, emails ...string) (out []Form) {
 	for _, f := range forms {
-		to := mailbox(f.EmailTo)
-		if to != "" && slices.ContainsFunc(emails, func(email string) bool { return sender.Folded(to) == sender.Folded(mailbox(email)) }) {
+		if writesTo(f, emails) {
 			out = append(out, f)
 		}
 	}
 	return out
+}
+
+// writesTo says whether a form writes to the mailbox of one of emails.
+func writesTo(f Form, emails []string) bool {
+	to := mailbox(f.EmailTo)
+	return to != "" && slices.ContainsFunc(emails, func(email string) bool { return sender.Folded(to) == sender.Folded(mailbox(email)) })
 }
 
 // mailbox is the address that an email to typed goes to, as whoever sends it reads it, or "".

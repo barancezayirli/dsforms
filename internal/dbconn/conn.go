@@ -119,7 +119,18 @@ func (g *Guarded) QueryContext(ctx context.Context, query string, args []driver.
 	return rows, why(err)
 }
 
+// BeginTx waits in the queue but for a transaction that only reads, which SQLite begins
+// without the turn to write: whoever writes meanwhile does it at once, and the transaction
+// goes on reading what was there at its first read.
 func (g *Guarded) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {
+	if opts.ReadOnly {
+		tx, err := g.driverConn.BeginTx(ctx, opts)
+		if err != nil {
+			return nil, why(err)
+		}
+		g.inTx = true
+		return guardedTx{tx, g, func() {}}, nil
+	}
 	leave, err := g.enter(ctx)
 	if err != nil {
 		return nil, err

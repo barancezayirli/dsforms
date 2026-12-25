@@ -57,11 +57,13 @@ const (
 	MembersTokens Action = "members-tokens"
 	// AnyTokens is ending anyone's.
 	AnyTokens Action = "any-tokens"
+	// TakeAll is taking everything of the organization out as one file.
+	TakeAll Action = "take-all"
 )
 
 // Actions is every action, in the order of the table.
 var Actions = []Action{Read, Mark, Delete, Export, Forms, Waitlists, Rules, Send, People, Owners, Name, SeePlan, ChangePlan,
-	OwnTokens, MembersTokens, AnyTokens}
+	OwnTokens, MembersTokens, AnyTokens, TakeAll}
 
 // may is the table: who of the roles may do each action. An action that is not in it is
 // nobody's.
@@ -82,6 +84,7 @@ var may = map[Action][]Role{
 	OwnTokens:     {Owner, Admin, Member},
 	MembersTokens: {Owner, Admin},
 	AnyTokens:     {Owner},
+	TakeAll:       {Owner},
 }
 
 // Who is what somebody may do now. The zero value may do nothing.

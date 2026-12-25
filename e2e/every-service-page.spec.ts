@@ -18,10 +18,12 @@ const answers: Record<string, string[]> = {
   '/verify': ['account_state.html'], '/verify/done': ['account_state.html'], '/verify/': ['account_state.html'], '/verify/{secret}': ['account_state.html'],
   '/reset/': ['account_state.html'], '/reset/done': ['account_state.html'],
   '/address/': ['account_state.html'], '/address/{secret}': ['account_state.html'], '/address/done': ['account_state.html'],
-  '/admin/organization': ['organization.html'], '/admin/organizations/new': ['organization_new.html'],
+  '/admin/organization': ['organization.html'], '/admin/organization/data': ['organization.html'], '/admin/organization/data/file': ['organization.html'],
+  '/admin/organizations/new': ['organization_new.html'],
   '/admin/members': ['members.html'], '/admin/members/invite': ['members_invite.html'],
   '/invite': ['invite.html', 'account_state.html'], '/invite/{secret}': ['invite.html', 'account_state.html'],
   '/admin/plan': ['plan.html'],
+  '/admin/account/delete': ['delete_fields.html'], '/account/deleted': ['account_state.html'],
   '/notify/{secret}': ['account_state.html'], '/notify/done': ['account_state.html'],
 };
 
@@ -46,6 +48,7 @@ const asksFor: Record<string, Record<string, keyof typeof filledIn>> = {
   'account_state.html': { Password: 'my password' },
   'account.html': { Email: 'my email', 'Current password': 'my password', 'New password': 'a new password', 'The same password again': 'a new password' },
   'invite.html': { Email: 'my email', Password: 'a new password' },
+  'delete_fields.html': { 'Your password': 'my password', 'Current password': 'my password', 'New password': 'a new password', 'The same password again': 'a new password' },
   'members_invite.html': { Email: "somebody else's" },
   'form_new.html': { 'Notify address': 'where messages go' },
   'form_edit.html': { 'Notify address': 'where messages go' },
@@ -120,7 +123,7 @@ const ofTheScreens = () => [...readFileSync(`${design}screens.md`, 'utf8').match
 const notHere: Record<string, string> = {
   'plan.choose': 'payments, phase 3', 'plan.billing': 'payments, phase 3', 'plan.failed': 'payments, phase 3',
   'plan.extra': 'payments, phase 3', 'plan.pay': 'payments, phase 3', 'plan.usage.admin': 'payments, phase 3', 'form.notify.extra': 'payments, phase 3',
-  'org.export': 'phase 3', 'org.delete': 'phase 3', 'account.delete': 'phase 3',
+  'org.delete': 'phase 3',
   'org.suspended': 'phase 6', 'settings.domain': 'phase 4',
   'auth.signup.used': 'nobody is told who has an account (ORG-AC34)',
   'email.account': 'emails: hosted_*_test.go and internal/hosted', 'email.new': 'emails: hosted_address_test.go, hosted_signup_test.go and hosted_notify_test.go',
