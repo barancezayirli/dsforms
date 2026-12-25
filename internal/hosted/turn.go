@@ -50,8 +50,9 @@ func (o *Organization) justBeginning(ctx context.Context, standing pay.Standing)
 	}
 	sub, err := o.till().Subscription(ctx, standing.Subscription)
 	if err != nil {
+		// What was noted when Stripe was last asked holds.
 		log.Printf("organization %s: whether its month is just beginning: %v", o.ID, err)
-		return false
+		return !standing.NextAt.IsZero()
 	}
 	return !sub.EndsAt.IsZero() || !sub.NextAt.IsZero()
 }
