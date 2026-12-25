@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -70,9 +69,9 @@ func (h *hosted) hearsOf(body []byte, proof string, says map[string]string) answ
 	return newVisitor(h.t, h).send(req)
 }
 
-// TestTheNewsOfStripeIsNotBehindWhatGuardsForms: not where it comes from, not how fast a visitor
+// TestTheNewsOfStripeIsNotBehindTheGuardsOfForms: not where it comes from, not how fast a visitor
 // may send, and not how long a form may be. What it proves is its only way in.
-func TestTheNewsOfStripeIsNotBehindWhatGuardsForms(t *testing.T) { // PAY-R14, PAY-R15, PAY-AC31, design §3
+func TestTheNewsOfStripeIsNotBehindTheGuardsOfForms(t *testing.T) { // PAY-R14, PAY-R15, PAY-AC31, design §3
 	t.Parallel()
 	s, small := aStripe(t)
 	h := theService(t, func(d *hostedDeps) {
@@ -125,8 +124,8 @@ func TestTheNewsOfStripeIsNotBehindWhatGuardsForms(t *testing.T) { // PAY-R14, P
 // How many news may be open at one moment, of all places together and from one, and how long each
 // has for its body. Stripe sends again what finds no place.
 const (
-	newsAtOnce, newsFromOnePlace = 16, 4
-	newsHasFor                   = 10 * time.Second
+	newsAtOnce, newsFromOnePlace = 64, 4
+	newsHasFor                   = 5 * time.Second
 )
 
 // looksLikeNews is a header that only the body can show to be false.
@@ -202,15 +201,15 @@ func TestOnlySoManyNewsAreOpenAtOnce(t *testing.T) { // PAY-AC31, PAY-R14, desig
 			open = append(open, begins(place, n))
 		}
 	}
-	full("with 16 open", 77)
-	thanked(t, "a visitor, with 16 news open", newVisitor(t, h).sendsFrom("203.0.113.77", "/f/zz-acme-f", chrome, urlencoded, strings.NewReader("message=zz")))
+	full("with 64 open", 77)
+	thanked(t, "a visitor, with 64 news open", newVisitor(t, h).sendsFrom("203.0.113.77", "/f/zz-acme-f", chrome, urlencoded, strings.NewReader("message=zz")))
 	for n, how := range []error{io.ErrUnexpectedEOF, nil} { // it breaks off, or comes whole and is false
 		if a := open[n].ends(how); a.status < 400 || a.status > 499 {
 			t.Errorf("PAY-AC31 false news that ends with %v is answered %d, want a refusal", how, a.status)
 		}
 		taken("with one that has ended", 77)
 		open[n] = begins(0, n)
-		full("with 16 open again", 77)
+		full("with 64 open again", 77)
 	}
 	for _, one := range open {
 		one.ends(io.ErrUnexpectedEOF)
@@ -278,9 +277,9 @@ func TestAFloodOfNewsKeepsLittle(t *testing.T) { // PAY-AC31, PAY-R15, review I1
 	}
 }
 
-// TestNewsHasTenSecondsForItsBody: whoever sends a byte now and then keeps a place no longer than
+// TestNewsHasFiveSecondsForItsBody: whoever sends a byte now and then keeps a place no longer than
 // that. Genuine news that comes slowly, in less, is taken.
-func TestNewsHasTenSecondsForItsBody(t *testing.T) { // PAY-AC31, PAY-R14, review I1
+func TestNewsHasFiveSecondsForItsBody(t *testing.T) { // PAY-AC31, PAY-R14, review I1
 	t.Parallel()
 	aFolderOfTwo(t, t.TempDir()) // what every test shares is made by the real clock
 	shippedTemplates(t)
@@ -289,15 +288,7 @@ func TestNewsHasTenSecondsForItsBody(t *testing.T) { // PAY-AC31, PAY-R14, revie
 		time.Sleep(time.Until(now)) // it begins in another year
 		s, small := aStripe(t)
 		h := theService(t, func(d *hostedDeps) { d.paidAt(t, s) })
-		srv := newServer(h)
-		l := pipes{make(chan net.Conn), make(chan struct{})}
-		served := make(chan error, 1)
-		go func() { served <- srv.Serve(l) }()
-		defer func() {
-			srv.Close()
-			<-served
-			support.Passes(2 * time.Second) // until each stranger has seen that nobody reads any more
-		}()
+		connect := overPipes(t, h)
 		// comes sends the body in so many parts, one each second, and gives the answer's status
 		// with how long that took. 0 is that the connection was ended without one.
 		type over struct {
@@ -305,8 +296,7 @@ func TestNewsHasTenSecondsForItsBody(t *testing.T) { // PAY-AC31, PAY-R14, revie
 			after  time.Duration
 		}
 		comes := func(ip string, body []byte, proof string, parts int) <-chan over {
-			mine, its := net.Pipe()
-			l.come <- its
+			mine := connect()
 			ended, began := make(chan over, 1), time.Now()
 			go func() {
 				defer mine.Close()
@@ -338,14 +328,14 @@ func TestNewsHasTenSecondsForItsBody(t *testing.T) { // PAY-AC31, PAY-R14, revie
 			strangers = append(strangers, comes(fmt.Sprintf("203.0.113.%d", n/newsFromOnePlace), bytes.Repeat([]byte(" "), 600), h.looksLikeNews(), 600))
 		}
 		body, proof := h.genuine(s, small)
-		slow := comes("203.0.113.50", body, proof, 9) // the last part comes after eight seconds
-		support.Passes(7 * time.Second)
+		slow := comes("203.0.113.50", body, proof, 5) // the last part comes after four seconds
+		support.Passes(3 * time.Second)
 		body, proof = h.genuine(s, small)
 		if a := <-comes("203.0.113.51", body, proof, 1); a.status != http.StatusServiceUnavailable {
-			t.Errorf("PAY-AC31 with 16 open the next is answered %d, want 503", a.status)
+			t.Errorf("PAY-AC31 with 64 open the next is answered %d, want 503", a.status)
 		}
 		if a := <-slow; a.status != http.StatusOK {
-			t.Errorf("PAY-R14 genuine news that takes eight seconds is answered %d after %v, want 200", a.status, a.after)
+			t.Errorf("PAY-R14 genuine news that takes four seconds is answered %d after %v, want 200", a.status, a.after)
 		}
 		support.Passes(3 * time.Second)
 		for n, one := range strangers {
@@ -355,7 +345,7 @@ func TestNewsHasTenSecondsForItsBody(t *testing.T) { // PAY-AC31, PAY-R14, revie
 					t.Errorf("PAY-AC31 stranger %d, who sends a byte each second, is answered %d after %v, want no thanks after %v", n, a.status, a.after, newsHasFor)
 				}
 			default:
-				t.Fatalf("PAY-AC31 after 11 seconds stranger %d, who sends a byte each second, still has a place", n)
+				t.Fatalf("PAY-AC31 after 7 seconds stranger %d, who sends a byte each second, still has a place", n)
 			}
 		}
 		for n := range newsAtOnce {

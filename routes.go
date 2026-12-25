@@ -95,7 +95,7 @@ type organizationPages struct {
 
 // accountPages is what answers the page of one's own account on the hosted service. The
 // front door, which never passes its gate to them, leaves them nil.
-type accountPages struct{ page, password, email http.HandlerFunc }
+type accountPages struct{ page, password, email, ask, delete http.HandlerFunc }
 
 // sendersKnown is how many pairs of a form and an IP are remembered, for an install and
 // for each organization.
@@ -103,6 +103,7 @@ const sendersKnown = 10000
 
 // organizationMember is what the front door knows of an organization and its people.
 type organizationMember interface {
+	HiddenMore(changesThePlan bool) string
 	handler.Team
 	handler.Switching
 	// Who is what somebody may do in it now, and access.ErrNotFound when they are not in it.
@@ -122,6 +123,14 @@ func answeringOf(member organizationMember) func() (map[string]bool, error) {
 		return nil
 	}
 	return member.Answering
+}
+
+// hiddenMoreOf is nil for an install, which keeps no text back.
+func hiddenMoreOf(member organizationMember) func(changesThePlan bool) string {
+	if member == nil {
+		return nil
+	}
+	return member.HiddenMore
 }
 
 // marksOf is nil for an install, where each sees every mark as it was written.
@@ -496,6 +505,8 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 			handler.Open(r.With(g.readable), ownAccount).Get("/admin/account", p.account.page)
 			handler.Open(r.With(g.readable), ownAccount).Post("/admin/account/password", p.account.password)
 			handler.Open(r.With(g.readable), ownAccount).Post("/admin/account/email", p.account.email)
+			handler.Open(r.With(g.readable), ownAccount).Get("/admin/account/delete", p.account.ask)
+			handler.Open(r.With(g.readable), ownAccount).Post("/admin/account/delete", p.account.delete)
 			return
 		}
 		may(roles.People).Get("/admin/users", usersHandler.ListUsers)

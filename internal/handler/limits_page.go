@@ -16,9 +16,9 @@ type PlanData struct {
 	Whom       []Piece // which owner to ask, for who has no button
 	// Where Stripe is set up, for an owner: Sells has something to choose from, and Paid says
 	// that a plan is paid, with the day of the next payment. Waits says that a payment isn't
-	// confirmed yet.
-	Sells, Paid, Waits bool
-	NextOn             string
+	// confirmed yet, and WaitsLong that it has said so for a while.
+	Sells, Paid, Waits, WaitsLong bool
+	NextOn                        string
 	// Of a plan that was changed: where the payment that the bank wants confirmed is chosen
 	// again, what is being confirmed, what is noted for the 1st and what takes that back.
 	Confirm, ConfirmBy, Changing, Noted, Keep, Refused string
@@ -54,3 +54,9 @@ type PlanLine struct {
 	Text       string
 	In, Agreed bool // Agreed: an exception gave it, beyond the plan and its extras
 }
+
+// SeePlans and AskUs are what the buttons of the plan's page say.
+func (PlanData) SeePlans() string { return SeePlans }
+
+// AskUs is said on the button that writes to us.
+func (PlanData) AskUs() string { return askUs }

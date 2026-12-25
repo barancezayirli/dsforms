@@ -78,7 +78,7 @@ func (o *Organization) read(key string) {
 func (o *Organization) paysAlready(w http.ResponseWriter, r *http.Request) bool {
 	standing, err := o.Main.Standing(o.ID)
 	if err == nil && o.till() != nil {
-		ctx, done := o.forStripe(r)
+		ctx, done := o.forStripe(r, payTime)
 		defer done()
 		if o.justBeginning(ctx, standing) {
 			o.showBeginning(w, r)
@@ -143,7 +143,7 @@ func isMore(t terms, p service.Plan) bool {
 
 // change answers a page of a plan, and what its button sends, for whoever pays.
 func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
-	ctx, done := o.forStripe(r)
+	ctx, done := o.forStripe(r, payTime)
 	defer done()
 	release, err := o.looked(ctx)
 	defer release()
@@ -230,8 +230,8 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// Counted before the look, which may let them in.
-	waiting := o.messagesWaiting()
+	// What waits is counted from before the look, which may let it in.
+	began := o.Behind.now()
 	looked := o.Behind.askAll(ctx, o.ID, why{})
 	if looked != nil {
 		log.Printf("organization %s: after a plan was changed: %v", o.ID, looked)
@@ -275,7 +275,7 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 			o.showChange(ctx, w, r, changeShows{away: unsure != nil && !errors.Is(unsure, pay.ErrChanged) && !errors.Is(unsure, pay.ErrNotActive)})
 			return
 		}
-		said, err := o.confirmed(r, "", waiting)
+		said, err := o.confirmed(r, notedWay{since: began})
 		if err != nil {
 			o.Broke(w, err)
 			return
@@ -527,7 +527,7 @@ func (o *Organization) Card(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, o.Root+"/admin/plan", http.StatusSeeOther)
 		return
 	}
-	ctx, done := o.forStripe(r)
+	ctx, done := o.forStripe(r, payTime)
 	defer done()
 	back := strings.TrimRight(o.BaseURL, "/") + o.Root + "/admin/plan/choose/" + id
 	url, err := o.till().CardPage(ctx, standing.Customer, back)
@@ -543,7 +543,7 @@ func (o *Organization) Card(w http.ResponseWriter, r *http.Request) {
 
 // Keep takes back the smaller plan that was noted, while it has not begun.
 func (o *Organization) Keep(w http.ResponseWriter, r *http.Request) {
-	ctx, done := o.forStripe(r)
+	ctx, done := o.forStripe(r, payTime)
 	defer done()
 	// Where Stripe doesn't answer, what was chosen is written down all the same, and a later
 	// look does it.

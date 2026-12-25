@@ -191,6 +191,11 @@ func TestAPasswordIsNotTriedOnOtherPages(t *testing.T) { // ORG-AC7, ORG-AC34
 				return v.lands(v.press(page, "Change email", typing{"Email": hersNext, "Current password": theirs}))
 			}
 		},
+		"the question before an account is deleted": func(h *hosted, _ string) (string, func() answer) { // PAY-AC38
+			v := h.as(h.mia, h.acme)
+			page := v.asksToDelete()
+			return h.mia.Username, func() answer { return v.lands(v.press(page, deleteMine, typing{herPassword: theirs})) }
+		},
 		"a link that asks for it": func(h *hosted, link string) (string, func() answer) {
 			v := h.browser()
 			page := must(h.t, v.get(link), http.StatusOK)

@@ -2,8 +2,6 @@ package hosted
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"log"
 	"net/http"
@@ -14,7 +12,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/handler"
@@ -29,11 +26,14 @@ import (
 // something was paid only Background.Look says.
 
 const (
-	// payTime is for all that is asked of Stripe for one answer together.
-	payTime = 10 * time.Second
+	// payTime is for all that is asked of Stripe for a press together, and shortly for all of
+	// whoever is back from there, who is not to wait for it.
+	payTime, shortly = 10 * time.Second, 3 * time.Second
 	// paidMark and leftMark are in the addresses that Stripe leads back to. They say nothing
 	// about a payment.
 	paidMark, leftMark = "paid", "left"
+	// givenAgain is for how long a press is led to the page that is open for the same choice.
+	givenAgain = time.Hour
 )
 
 // paying is what a Background keeps in memory of those who choose a plan, under Background.mu.
@@ -43,8 +43,10 @@ type paying struct {
 	// named are, of each person in an organization, the prices that a page has named to them,
 	// with the day of the next payment that it named.
 	named map[string]map[string]time.Time
-	// awaited are the organizations that AwaitPayment looks at.
+	// awaited are the ways that AwaitPayment asks about.
 	awaited map[string]bool
+	// ways are, of each organization, what is noted of the way that it pays by (await.go).
+	ways map[string]notedWay
 }
 
 // paid says that an organization has paid for a plan, and is paying for it.
@@ -72,9 +74,9 @@ func (o *Organization) till() Till {
 }
 
 // forStripe is for the questions of one answer: it goes on where the browser leaves, and ends
-// after payTime or at a stop.
-func (o *Organization) forStripe(r *http.Request) (context.Context, func()) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), payTime)
+// after so long or at a stop.
+func (o *Organization) forStripe(r *http.Request, long time.Duration) (context.Context, func()) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), long)
 	ctx, done := o.Behind.endedByStop(ctx)
 	return ctx, func() { done(); cancel() }
 }
@@ -95,6 +97,17 @@ func (c choice) prices() []string {
 		}
 	}
 	return all
+}
+
+// today is what the first payment of the choice would be at a moment.
+func (c choice) today(at time.Time) (sum int64) {
+	sum = pay.DaysLeft(c.plan.Sum, at).Amount
+	for _, one := range c.offered {
+		if slices.Contains(c.ticked, one.ID) {
+			sum += pay.DaysLeft(one.Sum, at).Amount
+		}
+	}
+	return sum
 }
 
 // chosen is the plan of the address, where it can be bought by this organization.
@@ -255,7 +268,7 @@ func (o *Organization) Pay(w http.ResponseWriter, r *http.Request) {
 		o.showPay(w, r, c, payShows{withdrawn: withdrawn})
 		return
 	}
-	ctx, done := o.forStripe(r)
+	ctx, done := o.forStripe(r, payTime)
 	defer done()
 	url, wasOpen, err := o.openPage(ctx, r, c)
 	switch {
@@ -283,56 +296,85 @@ func (o *Organization) openPage(ctx context.Context, r *http.Request, c choice) 
 		return "", true, ctx.Err() // another press is at it, which may be led there
 	}
 	defer release()
+	url, key, wasOpen, err := o.wayTo(ctx, r, c)
+	// What was paid on it and has ended since is no payment of this press: a new way is begun.
+	if o.spent(ctx, err) {
+		if err := o.Main.CheckoutOver(o.ID, key); err != nil {
+			return "", wasOpen, err
+		}
+		url, _, _, err = o.wayTo(ctx, r, c)
+	}
+	if err == nil {
+		kept, err := o.Main.Checkout(o.ID)
+		if err != nil {
+			return "", wasOpen, err
+		}
+		o.Behind.paysBy(o.ID, kept)
+	}
+	return url, wasOpen, o.paidMeanwhile(err)
+}
+
+// spent says that err is of a page that was paid, for a subscription that has ended.
+func (o *Organization) spent(ctx context.Context, err error) bool {
+	var already pay.PaidAlready
+	if !errors.As(err, &already) {
+		return false
+	}
+	began, err := o.till().Subscription(ctx, already.Subscription)
+	return err == nil && began.State == pay.Ended
+}
+
+// wayTo is openPage in the organization's turn. key is that of the way it went by.
+func (o *Organization) wayTo(ctx context.Context, r *http.Request, c choice) (url, key string, wasOpen bool, err error) {
 	kept, err := o.Main.Checkout(o.ID)
 	if err != nil {
-		return "", true, err
+		return "", "", true, err
 	}
-	wasOpen = kept.Page != ""
+	key, wasOpen = kept.Key, kept.Page != ""
 	standing, err := o.Main.Standing(o.ID)
 	if err != nil {
-		return "", wasOpen, err
+		return "", key, wasOpen, err
 	}
 	if subscribed(standing) {
-		return "", wasOpen, errPaid
+		return "", key, wasOpen, errPaid
 	}
-	prices := c.prices()
-	same := kept.Key != "" && kept.Plan == c.plan.ID && sameSet(kept.Extras, c.ticked) && sameSet(kept.Prices, prices)
+	prices, now := c.prices(), o.Behind.now()
+	// A page asks for what it did when it was opened, which soon is more than what is named now.
+	same := kept.Key != "" && kept.Plan == c.plan.ID && sameSet(kept.Extras, c.ticked) && sameSet(kept.Prices, prices) &&
+		now.Sub(kept.Since) < givenAgain && c.today(kept.Since) == c.today(now)
 	if !same {
 		if err := o.endPage(ctx, kept, standing.Customer); err != nil {
-			return "", wasOpen, o.paidMeanwhile(err)
+			return "", key, wasOpen, err
 		}
 		user, _ := auth.UserFromContext(r.Context())
-		kept = service.Checkout{Key: uuid.NewString(), By: user.ID, Plan: c.plan.ID, Extras: c.ticked, Prices: prices, Since: o.Behind.now()}
+		kept = service.Checkout{Key: uuid.NewString(), By: user.ID, Plan: c.plan.ID, Extras: c.ticked, Prices: prices, Since: now}
+		key = kept.Key
 		// Before the first question, so that what is asked for and not answered is known.
 		if err := o.Main.KeepCheckout(o.ID, kept); err != nil {
-			return "", wasOpen, err
+			return "", key, wasOpen, err
 		}
 	}
 	customer := standing.Customer
 	if customer == "" {
 		user, _ := auth.UserFromContext(r.Context())
 		if customer, err = o.till().Customer(ctx, "customer/"+o.ID, o.ID, user.Username); err != nil {
-			return "", wasOpen, err
+			return "", key, wasOpen, err
 		}
 		if err := o.Main.KeepCustomer(o.ID, customer); err != nil {
-			return "", wasOpen, err
+			return "", key, wasOpen, err
 		}
 	}
-	page, err := o.till().Checkout(ctx, kept.Key, o.order(customer, kept.Key, prices))
+	page, err := o.till().Checkout(ctx, kept.Key, o.order(customer, prices))
 	switch {
 	case errors.Is(err, pay.ErrRequest):
-		return "", wasOpen, o.whatIsSold(ctx, c, err)
+		return "", key, wasOpen, o.whatIsSold(ctx, c, err)
 	case err != nil:
-		return "", wasOpen, o.paidMeanwhile(err)
+		return "", key, wasOpen, err
 	}
-	if page.ID != kept.Page {
-		kept.Back = time.Time{}
+	if err := o.Main.KeepPage(o.ID, kept.Key, page); err != nil {
+		return "", key, wasOpen, err
 	}
-	kept.Page, kept.URL, kept.Until = page.ID, page.URL, page.Until
-	if err := o.Main.KeepCheckout(o.ID, kept); err != nil {
-		return "", wasOpen, err
-	}
-	return page.URL, wasOpen, nil
+	return page.URL, key, wasOpen, nil
 }
 
 func sameSet(a, b []string) bool {
@@ -344,17 +386,10 @@ func sameSet(a, b []string) bool {
 
 // order is what a payment page is asked with. Its addresses are those of the service as it is
 // set up, whatever host a request names.
-func (o *Organization) order(customer, key string, prices []string) pay.Order {
+func (o *Organization) order(customer string, prices []string) pay.Order {
 	plan := strings.TrimRight(o.BaseURL, "/") + o.Root + "/admin/plan"
 	return pay.Order{Customer: customer, Organization: o.ID, Prices: prices,
-		Back: plan + "?" + paidMark + "=1", Left: plan + "/choose?" + leftMark + "=" + markOf(key)}
-}
-
-// markOf names a way to the payment page in an address without giving its key away, so that
-// an old link ends no page but its own.
-func markOf(key string) string {
-	sum := sha256.Sum256([]byte(key))
-	return hex.EncodeToString(sum[:8])
+		Back: plan + "?" + paidMark + "=1", Left: plan + "/choose?" + leftMark + "=1"}
 }
 
 // paidMeanwhile is errPaid where Stripe said that a page was paid, and else err.
@@ -372,7 +407,7 @@ func (o *Organization) endPage(ctx context.Context, kept service.Checkout, custo
 	page := kept.Page
 	// Asked for and never answered: it may be there all the same.
 	if page == "" && kept.Key != "" && customer != "" {
-		found, err := o.till().Checkout(ctx, kept.Key, o.order(customer, kept.Key, kept.Prices))
+		found, err := o.till().Checkout(ctx, kept.Key, o.order(customer, kept.Prices))
 		switch {
 		case errors.Is(err, pay.ErrRequest): // Stripe would make none, so none was there
 		case err != nil:
@@ -391,7 +426,7 @@ func (o *Organization) endPage(ctx context.Context, kept service.Checkout, custo
 	case err != nil:
 		return err
 	case end.State == pay.PagePaid:
-		return errPaid
+		return pay.PaidAlready{Subscription: end.Subscription}
 	case end.State != pay.PageEnded:
 		return pay.ErrAway
 	}
@@ -441,9 +476,9 @@ func (o *Organization) ChoosePlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	left := false
-	if mark := r.URL.Query().Get(leftMark); mark != "" && !subscribed(standing) {
+	if r.URL.Query().Has(leftMark) && !subscribed(standing) {
 		var back bool
-		if left, back = o.leftUnpaid(r, mark); back {
+		if left, back = o.leftUnpaid(r); back {
 			http.Redirect(w, r, o.Root+"/admin/plan?"+paidMark+"=1", http.StatusSeeOther)
 			return
 		}
@@ -498,90 +533,123 @@ func (o *Organization) ChoosePlan(w http.ResponseWriter, r *http.Request) {
 	o.Render(w, "plan_choose.html", d)
 }
 
-// leftUnpaid ends the page that somebody came back from without paying, and says whether
-// Stripe said that nothing was paid on it; or paid, that it was.
-func (o *Organization) leftUnpaid(r *http.Request, mark string) (unpaid, wasPaid bool) {
-	ctx, done := o.forStripe(r)
+// leftUnpaid reads how the page that is kept stands, for somebody who came back without paying,
+// and says whether Stripe said that nothing was paid on it; or paid, that it was. It ends no
+// page: somebody else may be paying on it, or they themselves in another tab.
+func (o *Organization) leftUnpaid(r *http.Request) (unpaid, wasPaid bool) {
+	ctx, done := o.forStripe(r, shortly)
 	defer done()
-	release, ok := o.Behind.turnIn(ctx, o.Behind.paying.turns, o.ID)
-	if !ok {
-		return false, false
-	}
-	defer release()
 	kept, err := o.Main.Checkout(o.ID)
-	if err != nil || kept.Page == "" || markOf(kept.Key) != mark {
+	if err != nil || kept.Page == "" {
 		if err != nil {
 			log.Printf("organization %s: %v", o.ID, err)
 		}
 		return false, false
 	}
-	switch err := o.endPage(ctx, kept, ""); {
-	case errors.Is(err, errPaid):
-		return false, true
-	case err != nil:
+	end, err := o.Behind.standsAt(ctx, o.ID, kept)
+	if err != nil {
 		log.Printf("organization %s: the payment page that was left: %v", o.ID, err)
 		return false, false
 	}
-	return true, false
+	return end.State != pay.PagePaid, end.State == pay.PagePaid
 }
 
-// confirming has Stripe asked for an owner who is back from the payment page, and says on d
-// where that payment isn't confirmed yet. Where it has just been confirmed, the address that
+// confirming says on d, for an owner who is back from the payment page, where that payment
+// isn't confirmed yet. Coming back asks Stripe once; after that the page shows what is kept,
+// and AwaitPayment alone asks. Where the payment has just been confirmed, the address that
 // Stripe led to is left for the plain one, and done says so; on the plain one said is what the
-// page says once.
+// page says once. The address alone says nothing: that somebody came back is written down once
+// Stripe says that the page was paid.
 func (o *Organization) confirming(w http.ResponseWriter, r *http.Request, d *handler.PlanData) (said string, done bool) {
 	if o.till() == nil || !o.Can(r, roles.ChangePlan) {
 		return "", false
 	}
+	b := o.Behind
+	back := r.URL.Query().Has(paidMark)
 	kept, err := o.Main.Checkout(o.ID)
 	if err != nil {
 		o.Broke(w, err)
 		return "", true
 	}
-	if kept.Back.IsZero() && kept.Page != "" && r.URL.Query().Has(paidMark) {
-		kept.Back = o.Behind.now()
-		if err := o.Main.KeepCheckout(o.ID, kept); err != nil {
-			o.Broke(w, err)
-			return "", true
-		}
+	if kept.Key != "" {
+		b.paysBy(o.ID, kept)
 	}
-	if kept.Back.IsZero() {
+	way := b.wayOf(o.ID)
+	if way.key == "" || !back && !way.back && kept.Back.IsZero() {
 		return "", false
 	}
-	// Counted before Stripe is asked: from then on they may be let in at any moment.
-	waiting := o.messagesWaiting()
 	standing, err := o.Main.Standing(o.ID)
-	var unsure error
-	if err == nil && !paid(standing) {
-		ctx, over := o.forStripe(r)
-		unsure = o.Behind.Look(ctx, o.ID)
-		over()
-		standing, err = o.Main.Standing(o.ID)
-	}
-	switch {
-	case err != nil:
+	if err != nil {
 		o.Broke(w, err)
 		return "", true
-	case paid(standing):
-		if said, err = o.confirmed(r, kept.Key, waiting); err != nil {
-			o.Broke(w, err)
-			return "", true
+	}
+	if !paid(standing) {
+		if kept.Page == "" {
+			return "", false
 		}
-		if !r.URL.Query().Has(paidMark) {
-			return said, false
+		if kept.Back.IsZero() && !way.unheard {
+			var over bool
+			if standing, over, err = o.cameFrom(r, kept); err != nil {
+				o.Broke(w, err)
+				return "", true
+			} else if over {
+				return "", false
+			}
 		}
-		flash.Set(w, o.SecretKey, o.Root, "success", said)
-		http.Redirect(w, r, o.Root+"/admin/plan", http.StatusSeeOther)
+	}
+	if !paid(standing) {
+		if b.now().Before(kept.Until) {
+			b.AwaitPayment(o.ID)
+			d.Waits, d.WaitsLong = true, b.waitedFor(o.ID, kept.Key) >= time.Minute
+		}
+		return "", false
+	}
+	if said, err = o.confirmed(r, way); err != nil {
+		o.Broke(w, err)
 		return "", true
-	case unsure == nil && o.Behind.now().After(kept.Until): // it can't be paid, and wasn't
+	}
+	if !back {
+		return said, false
+	}
+	flash.Set(w, o.SecretKey, o.Root, "success", said)
+	http.Redirect(w, r, o.Root+"/admin/plan", http.StatusSeeOther)
+	return "", true
+}
+
+// cameFrom asks Stripe, once, how the page of a way stands for somebody who is back from it,
+// and has what was paid taken over. standing is what the organization has after that. over says
+// that there is nothing of a payment to say: nothing was paid, or what was paid has ended.
+func (o *Organization) cameFrom(r *http.Request, kept service.Checkout) (standing pay.Standing, over bool, err error) {
+	ctx, done := o.forStripe(r, shortly)
+	defer done()
+	b := o.Behind
+	end, unsure := b.standsAt(ctx, o.ID, kept)
+	switch {
+	case unsure != nil:
+		log.Printf("organization %s: the payment that somebody is back from: %v", o.ID, unsure)
+		b.ofWay(o.ID, kept.Key, func(way *notedWay) { way.back, way.unheard = true, true })
+	case end.State != pay.PagePaid:
+		return standing, true, nil // ended, or open with nothing paid on it
+	default:
+		b.ofWay(o.ID, kept.Key, func(way *notedWay) { way.back = true })
+		if err := o.Main.CameBack(o.ID, kept.Key, b.now()); err != nil {
+			return standing, false, err
+		}
+		if err := b.Look(ctx, o.ID); err != nil {
+			log.Printf("organization %s: the payment that somebody is back from: %v", o.ID, err)
+		}
+	}
+	if standing, err = o.Main.Standing(o.ID); err != nil {
+		return standing, false, err
+	}
+	if unsure == nil && !paid(standing) && o.spent(ctx, pay.PaidAlready{Subscription: end.Subscription}) {
+		b.forgetWay(o.ID, kept.Key)
 		if err := o.Main.CheckoutOver(o.ID, kept.Key); err != nil {
 			log.Printf("organization %s: %v", o.ID, err)
 		}
-	default:
-		o.Behind.AwaitPayment(o.ID)
-		d.Waits = true
+		return standing, true, nil
 	}
-	return "", false
+	return standing, false, nil
 }
 
 // offers puts on the page of the plan what there is where something is sold: the button to
@@ -608,35 +676,24 @@ func (o *Organization) offers(d *handler.PlanData, asking handler.Asking) {
 		d.Whom = asking.WhoChanges()
 	default:
 		d.Sells, d.Paid = true, subscribed(standing)
-		if standing.State == pay.Active && !standing.PaidUntil.IsZero() {
+		// Where it ends by then, nothing is paid next.
+		ends := len(standing.Next) == 0 && !standing.NextAt.IsZero() && !standing.NextAt.After(standing.PaidUntil)
+		if standing.State == pay.Active && !standing.PaidUntil.IsZero() && !ends {
 			d.NextOn = handler.FullDay(standing.PaidUntil)
 		}
 	}
 }
 
-// messagesWaiting is how many messages wait for room, 0 where that can't be read.
-func (o *Organization) messagesWaiting() (n int) {
-	days, err := o.Store.Waiting(access.AllForms())
-	if err != nil {
-		log.Printf("organization %s: what waits: %v", o.ID, err)
-		return 0
-	}
-	for _, one := range days {
-		if one.FormID != "" {
-			n += one.Count
-		}
-	}
-	return n
-}
-
 // confirmed is what the page of the plan says once of what was bought: after what waited has
-// been let in, so that it is in the inbox by then. The way to the payment page is over.
-func (o *Organization) confirmed(r *http.Request, key string, waiting int) (said string, err error) {
+// been let in, so that it is in the inbox by then. All that came in since the page was opened
+// is counted, whoever let it in. The way to the payment page is over.
+func (o *Organization) confirmed(r *http.Request, way notedWay) (said string, err error) {
 	limits := NewLimits(o.Main, o.ID, o.Store, o.Behind.o.Work, o.Behind.o.Now)
 	if _, err := o.Behind.letIn(context.WithoutCancel(r.Context()), limits, limits.copyTally); err != nil {
 		log.Printf("organization %s: let in what waits: %v", o.ID, err)
 	}
-	if err := o.Main.CheckoutOver(o.ID, key); err != nil {
+	o.Behind.forgetWay(o.ID, way.key)
+	if err := o.Main.CheckoutOver(o.ID, way.key); err != nil {
 		log.Printf("organization %s: %v", o.ID, err)
 	}
 	organization, err := o.Main.Organization(o.ID)
@@ -648,8 +705,12 @@ func (o *Organization) confirmed(r *http.Request, key string, waiting int) (said
 		return "", err
 	}
 	said = handler.Isolate(organization.Name) + " is on the " + may.Name + " plan now."
-	if came := handler.CameIn(waiting - o.messagesWaiting()); came != "" {
-		said += " " + came
+	came, err := o.Store.LetInSince(way.since)
+	if err != nil {
+		log.Printf("organization %s: what came in: %v", o.ID, err)
+	}
+	if says := handler.CameIn(came); says != "" {
+		said += " " + says
 	}
 	return said, nil
 }

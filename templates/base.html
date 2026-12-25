@@ -36,7 +36,7 @@
   {{template "icons"}}{{if .Hosted}}{{template "icons-hosted"}}{{end}}
 
   <div class="app">
-    <aside class="sidebar" id="menu">
+    <aside class="sidebar" id="menu"{{if .Behind}} inert{{end}}>
       <div class="sidebar-top">
         <a class="brand" href="{{$.Root}}/admin" aria-label="Formward">
           <span class="brand-mark" aria-hidden="true"><svg class="i"><use href="#ph-tray-arrow-down"/></svg></span>
@@ -171,7 +171,7 @@
     <a class="nav-backdrop" href="#" data-menu-close aria-label="Close menu" tabindex="-1" hidden></a>
 
     <div class="main">
-      <header class="header">
+      <header class="header"{{if .Behind}} inert{{end}}>
         <!-- A link to the menu without the script, which puts a button in its place. -->
         <a class="btn btn-secondary btn-icon menu-button" href="#menu" data-menu-toggle title="Menu" aria-label="Menu" aria-controls="menu">
           <svg class="i"><use href="#ph-sidebar-simple"/></svg>

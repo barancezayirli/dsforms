@@ -74,10 +74,13 @@ const (
 	appsTogether      = 10_000
 
 	// News of Stripe that is open at one moment, of all places and from one, and how long each
-	// has for its body.
-	mostNewsOpen   = 16
+	// has for its body, which Stripe sends at once. Who sends slowly from many places can take
+	// all of them all the same, and then Stripe's own is answered 503. Nothing is lost by it:
+	// Stripe sends again for days, the return from the payment page asks Stripe itself, and the
+	// night compares.
+	mostNewsOpen   = 64
 	mostNewsOfOne  = 4
-	newsBodyWithin = 10 * time.Second
+	newsBodyWithin = 5 * time.Second
 )
 
 // askStripe makes the client of Stripe. It is a variable only for the tests, which put in one of
@@ -256,9 +259,11 @@ func newDoor(d hostedDeps) *door {
 
 	options := ofservice.Options{Store: d.main, Work: d.work, Templates: d.templates, AssetVer: base.AssetVer,
 		SecretKey: d.cfg.SecretKey, BaseURL: d.cfg.BaseURL, TermsURL: d.cfg.Hosted.TermsURL, PrivacyURL: d.cfg.Hosted.PrivacyURL,
-		Terms: d.cfg.Hosted.Terms, Now: d.now, Contact: d.cfg.Hosted.Contact}
+		Terms: d.cfg.Hosted.Terms, Now: d.now, Contact: d.cfg.Hosted.Contact, Sells: d.till != nil}
 	var h *hosting
 	options.Make = func(id string) error { return h.orgs.Make(id) }
+	options.Left = func(ids []string) { h.behind.Left(ids) }
+	options.Open = func(ctx context.Context, id string, do func(*orgs.Org) error) error { return h.orgs.Use(ctx, id, do) }
 	if m := newMailer(d.cfg, d.sending, ""); m != nil {
 		options.Mailer = m
 	}
@@ -363,11 +368,12 @@ func (h *hosting) ready(o *orgs.Org) error {
 	}
 	cfg := h.cfg
 	d := serverDeps{store: o.Store, people: h.main.For(o.ID), cfg: cfg, templates: h.templates, webhook: h.webhook, work: o.Work, root: root,
-		screener: h.senders.For(o.ID), member: hostedMember{inOrganization{h.main, o.ID}, ofservice.AgentPages{Main: h.main, ID: o.ID, Contact: cfg.Hosted.Contact, Clock: h.now}},
+		screener: h.senders.For(o.ID), member: hostedMember{inOrganization{h.main, o.ID}, ofservice.AgentPages{Main: h.main, ID: o.ID, Contact: cfg.Hosted.Contact, Clock: h.now, Sells: h.till != nil}},
 		made: h.made,
 		account: func(base handler.Base) accountPages {
 			page := &handler.UsersHandler{Base: base, Store: h.main, Tries: h.accounts}
-			return accountPages{page: h.accounts.AccountPage(page), password: page.UpdatePassword, email: h.accounts.ChangeEmail(page)}
+			return accountPages{page: h.accounts.AccountPage(page), password: page.UpdatePassword, email: h.accounts.ChangeEmail(page),
+				ask: h.accounts.AskDelete(page.ShowDeleting), delete: h.accounts.Delete(page.ShowDeleting)}
 		},
 		organization: func(base handler.Base) organizationPages {
 			page := &ofservice.Organization{Base: base, ID: o.ID, Accounts: h.accounts, Main: h.main, Store: o.Store, Exports: h.exports, Behind: h.behind}
@@ -565,6 +571,12 @@ func (h *hosting) members(next http.Handler) http.Handler {
 		if err == nil {
 			who, err = inOrganization{h.main, id}.Who(userID)
 			if errors.Is(err, service.ErrNotFound) {
+				// An account that was deleted a moment ago has no session any more: that is for
+				// the sign-in, and no missing page.
+				if _, still := h.main.GetSession(token); errors.Is(still, service.ErrNotFound) {
+					next.ServeHTTP(inOneOrder{w}, r)
+					return
+				}
 				// Leaving, pressed twice or by who was never in, leads on as leaving does, and says
 				// nothing: one that is there and one that never was are answered alike.
 				if r.Method == http.MethodPost && r.URL.Path == root+"/admin/organization/leave" {
@@ -642,12 +654,22 @@ func (h *hosting) leadOn(w http.ResponseWriter, r *http.Request) {
 		handler.ReadableForm(h.templates, h.signIns.AssetVer, "", readsItsOwnBody(""))(http.HandlerFunc(h.accounts.CreateFirst)).ServeHTTP(w, r)
 		return
 	}
+	// One's account is of no organization either. Whoever is in none deletes it here.
+	deleting := r.URL.Path == h.signIns.Root+"/admin/account/delete"
+	if ok && deleting && r.Method == http.MethodPost {
+		handler.ReadableForm(h.templates, h.signIns.AssetVer, "", readsItsOwnBody(""))(h.accounts.Delete(h.accounts.BareQuestion)).ServeHTTP(w, r)
+		return
+	}
 	if !ok || r.Method != http.MethodGet && r.Method != http.MethodHead {
 		h.notThere(w, r)
 		return
 	}
 	id, err := h.main.LastUsed(user.ID)
 	if errors.Is(err, service.ErrNotFound) {
+		if deleting {
+			h.accounts.AskDelete(h.accounts.BareQuestion)(w, r)
+			return
+		}
 		h.accounts.NoOrganization(w, r)
 		return
 	}

@@ -25,6 +25,7 @@ import (
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // A page knows where it lives (T2 of phase 2): the pages of an organization, all of
@@ -264,6 +265,36 @@ func TestEveryAddressOnEveryPageKeepsTheOrganization(t *testing.T) { // ORG-AC10
 	var mu sync.Mutex
 	walks := map[string]walk{}
 	var routes chi.Routes
+	ran := support.WhenAllRan(t, len(parts), func() {
+		// Each part has data of its own, and so its own ids for what the program names.
+		own := regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f-]{27}`)
+		looked, seen, pages, pieces := map[string]bool{}, map[string]bool{}, 0, 0
+		for _, w := range walks {
+			pages, pieces = pages+len(w.looked), pieces+w.pieces
+			for _, path := range w.looked {
+				looked[own.ReplaceAllString(path, "*")] = true
+			}
+			for _, route := range w.routes {
+				seen[route] = true
+			}
+		}
+		for part, w := range walks {
+			for _, path := range w.linked {
+				if !looked[own.ReplaceAllString(path, "*")] {
+					t.Errorf("ORG-AC10 %s has a link to %s, which %s did not look at", part, path, walkPart(path))
+				}
+			}
+		}
+		if err := chi.Walk(routes, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+			if method == "GET" && strings.HasPrefix(route, "/admin") && !seen[route] {
+				t.Errorf("ORG-AC10 no link of the organization leads to %s, so it was not looked at", route)
+			}
+			return nil
+		}); err != nil {
+			t.Error(err)
+		}
+		t.Logf("looked at %d addresses, %d of them as a piece too", pages, pieces)
+	})
 	for _, part := range parts {
 		t.Run(part, func(t *testing.T) {
 			t.Parallel()
@@ -297,42 +328,9 @@ func TestEveryAddressOnEveryPageKeepsTheOrganization(t *testing.T) { // ORG-AC10
 			mu.Lock()
 			defer mu.Unlock()
 			walks[part], routes = w, plain
+			ran()
 		})
 	}
-	t.Cleanup(func() {
-		if len(walks) < len(parts) {
-			t.Logf("ran %d of %d parts, so whether an address is left out was not looked at", len(walks), len(parts))
-			return
-		}
-		// Each part has data of its own, and so its own ids for what the program names.
-		own := regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f-]{27}`)
-		looked, seen, pages, pieces := map[string]bool{}, map[string]bool{}, 0, 0
-		for _, w := range walks {
-			pages, pieces = pages+len(w.looked), pieces+w.pieces
-			for _, path := range w.looked {
-				looked[own.ReplaceAllString(path, "*")] = true
-			}
-			for _, route := range w.routes {
-				seen[route] = true
-			}
-		}
-		for part, w := range walks {
-			for _, path := range w.linked {
-				if !looked[own.ReplaceAllString(path, "*")] {
-					t.Errorf("ORG-AC10 %s has a link to %s, which %s did not look at", part, path, walkPart(path))
-				}
-			}
-		}
-		if err := chi.Walk(routes, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
-			if method == "GET" && strings.HasPrefix(route, "/admin") && !seen[route] {
-				t.Errorf("ORG-AC10 no link of the organization leads to %s, so it was not looked at", route)
-			}
-			return nil
-		}); err != nil {
-			t.Error(err)
-		}
-		t.Logf("looked at %d addresses, %d of them as a piece too", pages, pieces)
-	})
 }
 
 // TestEveryActionLeadsBackIntoItsOrganization presses every button there is, without a

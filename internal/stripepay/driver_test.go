@@ -218,6 +218,10 @@ func everyCall() []call {
 			s.customer = s.Does("POST", "customers", "metadata[organization]", "org-1")["id"].(string)
 			s.page = s.opens(t, s.small).ID
 		}, func(ctx context.Context, s *shop) (any, error) { return s.client.EndCheckout(ctx, s.page) }, true},
+		{"ReadCheckout", func(t *testing.T, s *shop) {
+			s.customer = s.Does("POST", "customers", "metadata[organization]", "org-1")["id"].(string)
+			s.page = s.opens(t, s.small).ID
+		}, func(ctx context.Context, s *shop) (any, error) { return s.client.ReadCheckout(ctx, s.page) }, false},
 		{"Subscription", paying, func(ctx context.Context, s *shop) (any, error) { return s.client.Subscription(ctx, s.subscription) }, false},
 		{"Subscriptions", paying, func(ctx context.Context, s *shop) (any, error) { return s.subscriptions(ctx, "") }, false},
 		{"Preview", paying, func(ctx context.Context, s *shop) (any, error) {

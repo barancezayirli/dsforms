@@ -41,6 +41,7 @@ type filled struct {
 	// Two emails of limits to ada that are still to be sent, the second claimed.
 	limit, claimed service.LimitEmail
 	email          service.MonthOf // one that is counted
+	checkedOmar    access.User     // as his password lets him in
 }
 
 func aFilledOne(t *testing.T) *filled {
@@ -122,6 +123,7 @@ func aFilledOne(t *testing.T) *filled {
 		w.must(w.NoteLimit(*one, []string{f.ada.ID}, false))
 	}
 	w.must(second(w.ClaimLimit(f.claimed, noon.Add(time.Hour), 2)))
+	f.checkedOmar = w.checked(f.omar.Username)
 	return f
 }
 
@@ -144,6 +146,8 @@ func reading() map[string]dbfail.Method[*filled] {
 		"EmailsUsed":          func(f *filled) error { return second(f.EmailsUsed(f.id)) },
 		"Organization":        func(f *filled) error { return second(f.Organization(f.id)) },
 		"Organizations":       func(f *filled) error { return second(f.Organizations()) },
+		"FreeOneOwned":        func(f *filled) error { return second(f.FreeOneOwned(f.ada.ID)) },
+		"WithEachPlan":        func(f *filled) error { return third(f.WithEachPlan(f.id)) },
 		"Role":                func(f *filled) error { return second(f.Role(f.id, f.ada.ID)) },
 		"Members":             func(f *filled) error { return second(f.Members(f.id)) },
 		"MembershipsOf":       func(f *filled) error { return second(f.MembershipsOf(f.ada.ID)) },
@@ -161,11 +165,11 @@ func reading() map[string]dbfail.Method[*filled] {
 		"FirstPlan":           func(f *filled) error { return second(f.FirstPlan()) },
 		"Seconds":             func(f *filled) error { return second(f.Seconds()) },
 		"Warned":              func(f *filled) error { return second(f.Warned("one")) },
+		"Sold":                func(f *filled) error { return third(f.Sold([]pay.Price{{ID: "price_1", Product: "prod_1"}})) },
 		"WasDeleted":          func(f *filled) error { return second(f.WasDeleted("org-gone")) },
 		"Standing":            func(f *filled) error { return second(f.Standing(f.id)) },
 		"Checkout":            func(f *filled) error { return second(f.Checkout(f.id)) },
 		"OnSale":              func(f *filled) error { return third(f.OnSale()) },
-		"Sold":                func(f *filled) error { return third(f.Sold([]pay.Price{{ID: "price_1", Product: "prod_1"}})) },
 		"PaidChange":          func(f *filled) error { return second(f.PaidChange(f.id)) },
 		"ChangesDue":          func(f *filled) error { return second(f.ChangesDue(noon)) },
 		"Extras":              func(f *filled) error { return second(f.Extras()) },
@@ -186,6 +190,7 @@ func reading() map[string]dbfail.Method[*filled] {
 		"MailNote":            func(f *filled) error { return third(f.MailNote(f.id)) },
 		"LimitsDue":           func(f *filled) error { return second(f.LimitsDue(f.id, 2)) },
 		"HasFreeOne":          func(f *filled) error { return second(f.HasFreeOne(f.ada.ID)) },
+		"OnlyOwnerOf":         func(f *filled) error { return second(f.OnlyOwnerOf(f.ada.ID)) },
 		"ExportsOf":           func(f *filled) error { return second(f.ExportsOf(f.id)) },
 		"Exports":             func(f *filled) error { return second(f.Exports()) },
 		// Of access, and asked here for what the service does with an email.
@@ -268,6 +273,10 @@ func writing() map[string]dbfail.Method[*filled] {
 		"KeepCheckout": func(f *filled) error {
 			return f.KeepCheckout(f.id, service.Checkout{Key: "key-2", By: f.ada.ID, Plan: big, Prices: []string{"price_1"}, Since: noon})
 		},
+		"KeepPage": func(f *filled) error {
+			return f.KeepPage(f.id, "key-1", pay.Page{ID: "cs_1", URL: "https://pay.example/c/cs_1", Until: noon})
+		},
+		"CameBack": func(f *filled) error { return f.CameBack(f.id, "key-1", noon) },
 		"KeepPaidChange": func(f *filled) error {
 			return f.KeepPaidChange(f.id, service.PaidChange{Key: "key-2", Kind: service.ChangeKeep, Turn: noon})
 		},
@@ -300,9 +309,10 @@ func writing() map[string]dbfail.Method[*filled] {
 		"SetException": func(f *filled) error {
 			return f.SetException(service.Exception{Organization: f.id, Exception: plan.Exception{Change: planForms(5), LastDay: noon}, Why: "x"})
 		},
-		"DeleteUser":   func(f *filled) error { return f.DeleteUser(f.omar.ID) },
-		"EndException": func(f *filled) error { return f.EndException(f.id) },
-		"CopyTally":    func(f *filled) error { return f.CopyTally(f.id, "2027-03", service.Tally{Accepted: 9, Held: 9}) },
+		"DeleteUser":    func(f *filled) error { return f.DeleteUser(f.omar.ID) },
+		"DeleteAccount": func(f *filled) error { return f.DeleteAccount(f.checkedOmar) },
+		"EndException":  func(f *filled) error { return f.EndException(f.id) },
+		"CopyTally":     func(f *filled) error { return f.CopyTally(f.id, "2027-03", service.Tally{Accepted: 9, Held: 9}) },
 		"CopyTallies": func(f *filled) error {
 			of := service.MonthOf{Organization: f.id, Month: "2027-03"}
 			return f.CopyTallies(map[service.MonthOf]service.Tally{of: {Accepted: 9, Held: 9}})[f.id]

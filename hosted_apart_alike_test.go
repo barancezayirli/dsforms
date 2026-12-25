@@ -105,6 +105,9 @@ func showsItsOwn(t *testing.T, both bool) {
 		look := func(path, from string, a answer) {
 			if both { // whose menu has the other one, and nothing else of it
 				a.body = withoutInMenu(a.body, sides[1-i].id, w.nameOf(sides[1-i].id))
+				if path == v.root+deletePage { // it says what somebody leaves with their account
+					a.body = strings.ReplaceAll(a.body, w.nameOf(sides[1-i].id), "")
+				}
 			}
 			seen["GET "+strings.TrimPrefix(routeOf(table, "GET", path), v.root)] += a.body
 			staysIn(t, path+", linked from "+from+",", v.root, a)

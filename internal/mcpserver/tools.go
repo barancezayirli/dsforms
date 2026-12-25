@@ -557,13 +557,25 @@ type hostedHeldOut struct {
 	TextHidden string `json:"text_hidden,omitempty" jsonschema:"set when the fields, the sender and the matched words are kept back, and why"`
 }
 
-// withHidden is what the hosted service says of a listed message.
-func withHidden(sub store.Submission, out heldOut) hostedHeldOut {
-	said := hostedHeldOut{heldOut: out}
-	if sub.Hidden {
+// withHidden is what the hosted service says of each message that one call lists.
+func (s *Server) withHidden(req *mcp.CallToolRequest) func(store.Submission, heldOut) hostedHeldOut {
+	more := sync.OnceValue(func() string {
+		if s.opts.HiddenMore == nil {
+			return ""
+		}
+		return s.opts.HiddenMore(s.who(req.Extra).Can(roles.ChangePlan))
+	})
+	return func(sub store.Submission, out heldOut) hostedHeldOut {
+		said := hostedHeldOut{heldOut: out}
+		if !sub.Hidden {
+			return said
+		}
 		said.TextHidden = plan.HiddenWhy
+		if what := more(); what != "" {
+			said.TextHidden += " " + what
+		}
+		return said
 	}
-	return said
 }
 
 // listQuarantineOut is what list_quarantine of an install answers.
@@ -755,9 +767,11 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 	})
 
 	if s.opts.SaysHidden {
-		addListQuarantine(s, srv, withHidden)
+		addListQuarantine(s, srv, s.withHidden)
 	} else {
-		addListQuarantine(s, srv, func(_ store.Submission, out heldOut) heldOut { return out })
+		addListQuarantine(s, srv, func(*mcp.CallToolRequest) func(store.Submission, heldOut) heldOut {
+			return func(_ store.Submission, out heldOut) heldOut { return out }
+		})
 	}
 
 	mcp.AddTool(srv, &mcp.Tool{
@@ -1225,8 +1239,9 @@ func (s *Server) registerInstanceWideTools(srv *mcp.Server, scopes Scopes) {
 	}
 }
 
-// addListQuarantine adds the tool that lists what is held, each message as said makes it.
-func addListQuarantine[T any](s *Server, srv *mcp.Server, said func(store.Submission, heldOut) T) {
+// addListQuarantine adds the tool that lists what is held, each message as saying makes it for
+// one call.
+func addListQuarantine[T any](s *Server, srv *mcp.Server, saying func(*mcp.CallToolRequest) func(store.Submission, heldOut) T) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:  "list_quarantine",
 		Title: "List quarantined submissions",
@@ -1257,7 +1272,7 @@ func addListQuarantine[T any](s *Server, srv *mcp.Server, said func(store.Submis
 			return nil, quarantineOut[T]{}, err
 		}
 
-		reasons := s.reasonsOf(req)
+		reasons, said := s.reasonsOf(req), saying(req)
 		out := quarantineOut[T]{Total: total, Submissions: make([]T, 0, len(subs))}
 		for _, sub := range subs {
 			signals, err := reasons(sub.ID)

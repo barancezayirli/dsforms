@@ -4,7 +4,10 @@
 {{template "page-head" (dict "Title" "Plan" "Dir" "ltr" "Text" (print .Name " is on the " .Plan " plan."))}}
 
 {{with .NextOn}}<p class="muted">Next payment on {{.}}.</p>{{end}}
-{{if .Waits}}<div data-again="5">{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" "Your payment is being confirmed. It usually takes a few seconds, and you can leave this page.")}}</div>{{end}}
+{{if .Waits}}
+{{- $says := "Your payment is being confirmed. It usually takes a few seconds, and you can leave this page."}}
+{{- if .WaitsLong}}{{$says = "Your payment is still being confirmed. This goes on by itself, and you can leave this page."}}{{end}}
+<div data-again="{{if .WaitsLong}}60{{else}}5{{end}}">{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" $says)}}</div>{{end}}
 {{with .Changing}}<div data-again="5">{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" .)}}</div>{{end}}
 {{with .Refused}}{{template "notice" (dict "Kind" "info" "Icon" "warning" "Text" .)}}{{end}}
 {{with .Confirm}}
@@ -39,8 +42,8 @@
     <div class="card">
       <span class="card-title">{{.Has}}</span>
       {{template "plan-has" .Lines}}
-      {{if .Sells}}<div class="cluster"><a class="btn btn-primary" href="{{$.Root}}/admin/plan/choose">{{if .Paid}}Change plan{{else}}See plans{{end}}</a></div>
-      {{else if .Mail}}<div class="cluster"><a class="btn btn-primary" href="{{.Mail}}">Ask us for more</a></div>{{end}}
+      {{if .Sells}}<div class="cluster"><a class="btn btn-primary" href="{{$.Root}}/admin/plan/choose">{{if .Paid}}Change plan{{else}}{{.SeePlans}}{{end}}</a></div>
+      {{else if .Mail}}<div class="cluster"><a class="btn btn-primary" href="{{.Mail}}">{{.AskUs}}</a></div>{{end}}
       {{with .Whom}}<p class="muted">{{range .}}{{if .Strong}}<strong dir="auto">{{breakable .Text}}</strong>{{else}}{{breakable .Text}}{{end}}{{end}}</p>{{end}}
     </div>
   </div>

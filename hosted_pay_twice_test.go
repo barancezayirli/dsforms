@@ -50,8 +50,8 @@ func TestTheSameChoiceIsOnePaymentPage(t *testing.T) { // PAY-AC15, design E5
 	for _, a := range atOnce(all...) {
 		pages[c.ofStripe("PAY-AC15 pressed at once", a).ID] = true
 	}
-	c.passes(time.Hour)
-	pages[c.ofStripe("PAY-AC15 an hour later", press(mia)()).ID] = true
+	c.passes(time.Minute)
+	pages[c.ofStripe("PAY-AC15 a minute later", press(mia)()).ID] = true
 	c.startsAgain(func(d *hostedDeps) { withContact(d); d.paidAt(t, c.stripe) })
 	pages[c.ofStripe("design E5 after a restart", press(ada)()).ID] = true
 	if len(pages) != 1 || len(c.opened()) != 1 {
@@ -71,7 +71,59 @@ func TestTheSameChoiceIsOnePaymentPage(t *testing.T) { // PAY-AC15, design E5
 	}
 	plainly(ada.at("/plan")).saysAll(t, "PAY-AC15 paid meanwhile", "is on the Small plan")
 	c.is("PAY-AC15 it has", c.has(c.acme), "Small with 470 emails")
-	c.is("PAY-AC15 paid is", c.paidAll(), "1 with [689]") // an hour less than it began with
+	c.is("PAY-AC15 paid is", c.paidAll(), "1 with [692]") // of 11 and 7 dollars, for 11 days and 22 hours of 31 days
+}
+
+// TestAnOpenPageIsGivenAgainForAnHour, where it asks for the sum that was just named. After that
+// it is ended and another one opened: there are never two that can be paid.
+func TestAnOpenPageIsGivenAgainForAnHour(t *testing.T) { // PAY-AC15, PAY-R9, design E5, J1
+	t.Parallel()
+	c := aCounter(t, aMarchDay)
+	c.costs("small", 300) // of which a cent is more than two hours
+	c.takesOver()
+	ada, mia := c.owner(), c.anotherOwner()
+	press := func(what string, v *visitor) page {
+		t.Helper()
+		named, _, _ := strings.Cut(c.opensPay(v, "small").said(t, "Today"), ",") // "$1.15, for the days left this month"
+		p := c.ofStripe(what, c.goesOn(v, "small"))
+		if dollars(p.Cents) != named {
+			t.Errorf("PAY-R9 %s Stripe asks for %s, and the page has just named %s", what, dollars(p.Cents), named)
+		}
+		if open := c.open(); len(open) != 1 || open[0].ID != p.ID {
+			t.Errorf("PAY-AC15 %s there are %+v that can be paid, want the one that it led to", what, open)
+		}
+		return p
+	}
+	first := press("the first time", ada)
+	c.passes(59 * time.Minute)
+	if again := press("within the hour", mia); again.ID != first.ID {
+		t.Error("design E5 within the hour the same choice is led to another page")
+	}
+	c.passes(2 * time.Minute)
+	second := press("after the hour", ada)
+	if second.ID == first.ID {
+		t.Error("PAY-R9 after the hour the old page is given again")
+	}
+	if err := c.stripe.Pays(first.URL, stripetest.Good); err == nil {
+		t.Error("PAY-AC15 the old page can be paid beside the new one")
+	}
+	c.passes(59 * time.Minute) // counted from the new one, whoever was led to the first
+	if again := press("within the hour of the new one", mia); again.ID != second.ID {
+		t.Error("design E5 within the hour of the new page the same choice is led to a third one")
+	}
+
+	c.costs("small", 1100) // of which a cent is 40 minutes
+	c.takesOver()
+	third := press("at another price", ada)
+	c.passes(45 * time.Minute)
+	last := press("a cent later, within the hour", mia)
+	if last.ID == third.ID || last.Cents >= third.Cents {
+		t.Errorf("PAY-R9 45 minutes later it asks for %d on page %s, and before for %d on %s; want another page that asks for less", last.Cents, last.ID, third.Cents, third.ID)
+	}
+	c.pays(last)
+	c.comes(mia, last.Back)
+	c.is("PAY-AC15 it has", c.has(c.acme), onSmall)
+	c.is("PAY-AC15 paid is", c.paidAll(), fmt.Sprintf("1 with [%d]", last.Cents))
 }
 
 func (c *counter) customers() int {
@@ -349,6 +401,11 @@ func (w tillWithAnEnd) Checkout(ctx context.Context, key string, order pay.Order
 func (w tillWithAnEnd) EndCheckout(ctx context.Context, page string) (pay.PageEnd, error) {
 	w.notes(ctx, "EndCheckout")
 	return w.Till.EndCheckout(ctx, page)
+}
+
+func (w tillWithAnEnd) ReadCheckout(ctx context.Context, page string) (pay.PageEnd, error) {
+	w.notes(ctx, "ReadCheckout")
+	return w.Till.ReadCheckout(ctx, page)
 }
 
 // TestNobodyWaitsLongerThanTenSeconds for all that is asked of Stripe together, and not for each
