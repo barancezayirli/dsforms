@@ -213,7 +213,7 @@ export const ofAccounts: OnlyThere = {
     'oauth_consent.html': { says: ['Organization', "It can't see your other organizations.", 'Show its forms'] },
   },
   // limit_mail.go has the words of two emails and no page: limit_mail_test.go asks for them.
-  sentences: (file) => !ofOrganizations.sentences(file) && !ofThePlan.sentences(file) && !ofPaying.sentences(file) && !file.endsWith('limit_mail.go'),
+  sentences: (file) => !ofOrganizations.sentences(file) && !ofThePlan.sentences(file) && !ofPaying.sentences(file) && !file.endsWith('limit_mail.go') && !ofDeleting.sentences(file),
 };
 
 /** Of the organizations and their people: organizations.spec.ts comes to each. What is built for them is added here. */
@@ -256,12 +256,21 @@ export const ofPaying: OnlyThere = {
 /** Of the yes of an address that is nobody's in the organization: the states of every-service-page.spec.ts come to each. */
 const ofNotices = { pages: ['/notify/{secret}', '/notify/done'], posts: ['/notify/{secret}', '/admin/forms/{id}/send-link'] };
 
+/** Of deleting one's account: account-delete.spec.ts goes the ways, and the states of every-service-page.spec.ts come to each. */
+export const ofDeleting = {
+  pages: ['/admin/account/delete', '/account/deleted'], posts: ['/admin/account/delete'], templates: ['delete_fields.html'],
+  partsOf: { 'account.html': { says: ['Delete your account', 'You leave every organization you are in.', 'Delete my account'] } },
+  sentences: (file: string) => file.endsWith('/deleting.go'),
+  /** Those of them that stand on the page after it. The others are the question's. */
+  after: ['Account deleted', 'Your account is deleted', 'You are signed out everywhere.', 'Sign in'],
+};
+
 /** What only the hosted service has. The lists of an install leave these out (pages.spec.ts and no-script.spec.ts). */
 export const onlyOnTheService: Omit<OnlyThere, 'sentences'> = {
-  pages: [...ofAccounts.pages, ...ofOrganizations.pages, ...ofThePlan.pages, ...ofPaying.pages, ...ofNotices.pages],
-  posts: [...ofAccounts.posts, ...ofOrganizations.posts, ...ofThePlan.posts, ...ofPaying.posts, ...ofNotices.posts],
-  templates: [...ofAccounts.templates, ...ofOrganizations.templates, ...ofThePlan.templates, ...ofPaying.templates],
-  partsOf: ofBoth(ofAccounts.partsOf, ofOrganizations.partsOf, ofThePlan.partsOf, ofPaying.partsOf),
+  pages: [...ofAccounts.pages, ...ofOrganizations.pages, ...ofThePlan.pages, ...ofPaying.pages, ...ofNotices.pages, ...ofDeleting.pages],
+  posts: [...ofAccounts.posts, ...ofOrganizations.posts, ...ofThePlan.posts, ...ofPaying.posts, ...ofNotices.posts, ...ofDeleting.posts],
+  templates: [...ofAccounts.templates, ...ofOrganizations.templates, ...ofThePlan.templates, ...ofPaying.templates, ...ofDeleting.templates],
+  partsOf: ofBoth(ofAccounts.partsOf, ofOrganizations.partsOf, ofThePlan.partsOf, ofPaying.partsOf, ofDeleting.partsOf),
 };
 
 /** Lists of several parts of the service as one: a template may be on more than one of them. */

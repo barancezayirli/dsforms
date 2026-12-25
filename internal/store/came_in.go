@@ -72,6 +72,11 @@ func readNews(q dbconn.ExecQuerier, table, id string) (n news, err error) {
 	if err := q.QueryRow("SELECT came_in FROM "+table+" WHERE id = ?", id).Scan(&kept); err != nil {
 		return n, fmt.Errorf("what came in: %w", err)
 	}
+	return newsOf(kept)
+}
+
+// newsOf reads what a row keeps, which is "" where nothing has come in.
+func newsOf(kept string) (n news, err error) {
 	if kept == "" {
 		return n, nil
 	}
@@ -125,6 +130,31 @@ func noteOldest(tx *sql.Tx, formID string, oldest time.Time) error {
 		one.Oldest = oldest.UTC()
 	}
 	return keepNews(tx, table, id, n)
+}
+
+// LetInSince is how many messages were let into the forms from a moment on, as far as what
+// came in of each is still kept.
+func (s *Store) LetInSince(since time.Time) (in int, err error) {
+	rows, err := s.conn().Query("SELECT came_in FROM forms WHERE came_in <> ''")
+	if err != nil {
+		return 0, fmt.Errorf("how many were let in: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var kept string
+		if err := rows.Scan(&kept); err != nil {
+			return 0, fmt.Errorf("how many were let in: %w", err)
+		}
+		n, err := newsOf(kept)
+		if err != nil {
+			return 0, err
+		}
+		in += n.In - n.by(since.Add(-time.Nanosecond))
+	}
+	if err := rows.Err(); err != nil {
+		return 0, fmt.Errorf("how many were let in: %w", err)
+	}
+	return in, nil
 }
 
 // CameIn is what came in that somebody is told of.

@@ -36,10 +36,12 @@ type filled struct {
 	mail                    service.DueMail
 	tokenID, grantID        string // of omar
 	reset, change, waiting  string // links of ada, and of somebody who is not verified
-	export                  string // one that is being made, of mia's own organization
+	export                  string // one that is being made and was begun, of mia's own organization
+	mailed                  string // one that is ready and whose email is owed
 	// Two emails of limits to ada that are still to be sent, the second claimed.
 	limit, claimed service.LimitEmail
 	email          service.MonthOf // one that is counted
+	checkedOmar    access.User     // as his password lets him in
 }
 
 func aFilledOne(t *testing.T) *filled {
@@ -100,6 +102,12 @@ func aFilledOne(t *testing.T) *filled {
 	export, _, err := w.AskExport(w.organization("Of Mia", f.mia), f.mia.ID)
 	w.must(err)
 	f.export = export.ID
+	w.must(w.ExportBegun(f.export))
+	nan := w.account("nan")
+	ready, _, err := w.AskExport(w.organization("Of Nan", nan), nan.ID)
+	w.must(err)
+	f.mailed = ready.ID
+	w.must(second(w.ExportDone(f.mailed, "b.zip", 1, noon.Add(time.Hour))))
 	w.must(w.MailDue(f.id, noon))
 	looks, err := w.ToLookAt()
 	w.must(err)
@@ -114,6 +122,7 @@ func aFilledOne(t *testing.T) *filled {
 		w.must(w.NoteLimit(*one, []string{f.ada.ID}, false))
 	}
 	w.must(second(w.ClaimLimit(f.claimed, noon.Add(time.Hour), 2)))
+	f.checkedOmar = w.checked(f.omar.Username)
 	return f
 }
 
@@ -174,6 +183,7 @@ func reading() map[string]dbfail.Method[*filled] {
 		"MailNote":            func(f *filled) error { return third(f.MailNote(f.id)) },
 		"LimitsDue":           func(f *filled) error { return second(f.LimitsDue(f.id, 2)) },
 		"HasFreeOne":          func(f *filled) error { return second(f.HasFreeOne(f.ada.ID)) },
+		"OnlyOwnerOf":         func(f *filled) error { return second(f.OnlyOwnerOf(f.ada.ID)) },
 		"ExportsOf":           func(f *filled) error { return second(f.ExportsOf(f.id)) },
 		"Exports":             func(f *filled) error { return second(f.Exports()) },
 		// Of access, and asked here for what the service does with an email.
@@ -243,8 +253,8 @@ func writing() map[string]dbfail.Method[*filled] {
 		"ExportDone":        func(f *filled) error { return second(f.ExportDone(f.export, "a.zip", 1, noon.Add(time.Hour))) },
 		"ExportStopped":     func(f *filled) error { return f.ExportStopped(f.export) },
 		"ExportPutBack":     func(f *filled) error { return f.ExportPutBack(f.export) },
-		"ExportMailBegun":   func(f *filled) error { return f.ExportMailBegun(f.export) },
-		"ExportMailSettled": func(f *filled) error { return f.ExportMailSettled(f.export) },
+		"ExportMailBegun":   func(f *filled) error { return f.ExportMailBegun(f.mailed) },
+		"ExportMailSettled": func(f *filled) error { return f.ExportMailSettled(f.mailed) },
 		"DropExport":        func(f *filled) error { return f.DropExport(f.export) },
 		"SetPlan": func(f *filled) error {
 			return second(f.SetPlan(big, service.PlanChange{Change: plan.Change{Forms: ptr(8)}, First: true}))
@@ -287,9 +297,10 @@ func writing() map[string]dbfail.Method[*filled] {
 		"SetException": func(f *filled) error {
 			return f.SetException(service.Exception{Organization: f.id, Exception: plan.Exception{Change: planForms(5), LastDay: noon}, Why: "x"})
 		},
-		"DeleteUser":   func(f *filled) error { return f.DeleteUser(f.omar.ID) },
-		"EndException": func(f *filled) error { return f.EndException(f.id) },
-		"CopyTally":    func(f *filled) error { return f.CopyTally(f.id, "2027-03", service.Tally{Accepted: 9, Held: 9}) },
+		"DeleteUser":    func(f *filled) error { return f.DeleteUser(f.omar.ID) },
+		"DeleteAccount": func(f *filled) error { return f.DeleteAccount(f.checkedOmar) },
+		"EndException":  func(f *filled) error { return f.EndException(f.id) },
+		"CopyTally":     func(f *filled) error { return f.CopyTally(f.id, "2027-03", service.Tally{Accepted: 9, Held: 9}) },
 		"CopyTallies": func(f *filled) error {
 			of := service.MonthOf{Organization: f.id, Month: "2027-03"}
 			return f.CopyTallies(map[service.MonthOf]service.Tally{of: {Accepted: 9, Held: 9}})[f.id]

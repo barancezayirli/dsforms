@@ -27,7 +27,7 @@ type Export struct {
 	User             string // the account that asked for it
 	Asked            time.Time
 	State            string
-	Tries            int    // how often its making was begun
+	Begun            int    // how often its making was begun
 	Name             string // what a browser keeps it as
 	Size             int64
 	Until            time.Time // its last moment, zero while it is not ready
@@ -37,11 +37,11 @@ type Export struct {
 // A kill can leave it unknown whether an email arrived: so it is sent once more, and no further.
 const mailSends = 2
 
-const exports = "SELECT id, organization_id, user_id, asked_at, state, tries, name, size, until, mail FROM exports "
+const exports = "SELECT id, organization_id, user_id, asked_at, state, begun, name, size, until, mail FROM exports "
 
 func scanExport(row dbconn.RowScanner) (e Export, err error) {
 	var until any
-	err = row.Scan(&e.ID, &e.Organization, &e.User, &e.Asked, &e.State, &e.Tries, &e.Name, &e.Size, &until, &e.Mail)
+	err = row.Scan(&e.ID, &e.Organization, &e.User, &e.Asked, &e.State, &e.Begun, &e.Name, &e.Size, &until, &e.Mail)
 	e.Until = dbconn.TimeValue(until)
 	return e, err
 }
@@ -92,7 +92,7 @@ func (m *Main) Exports() ([]Export, error) {
 
 // ExportBegun counts that the making of one begins. ErrNotFound: it is not to be made.
 func (m *Main) ExportBegun(id string) error {
-	res, err := m.db.Exec("UPDATE exports SET tries = tries + 1 WHERE id = ? AND state = ?", id, ExportMaking)
+	res, err := m.db.Exec("UPDATE exports SET begun = begun + 1 WHERE id = ? AND state = ?", id, ExportMaking)
 	if err := dbconn.Reached(res, err, ErrNotFound); err != nil {
 		return fmt.Errorf("begin an export: %w", err)
 	}
@@ -132,7 +132,7 @@ func (m *Main) ExportStopped(id string) error {
 // ExportPutBack takes back that a making was begun: a stop that was asked for ended it, which
 // says nothing of the file.
 func (m *Main) ExportPutBack(id string) error {
-	if _, err := m.db.Exec("UPDATE exports SET tries = tries - 1 WHERE id = ? AND state = ? AND tries > 0", id, ExportMaking); err != nil {
+	if _, err := m.db.Exec("UPDATE exports SET begun = begun - 1 WHERE id = ? AND state = ? AND begun > 0", id, ExportMaking); err != nil {
 		return fmt.Errorf("take back that an export was begun: %w", err)
 	}
 	return nil

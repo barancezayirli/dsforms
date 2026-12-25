@@ -410,7 +410,7 @@ func TestEveryRouteSaysWhoMayUseIt(t *testing.T) { // ORG-AC12
 			}
 		}
 		slices.Sort(none)
-		if want := []string{"GET /admin/account", "GET /admin/login", "POST /admin/account/email", "POST /admin/account/password", "POST /admin/login", "POST /admin/logout"}; !slices.Equal(none, want) {
+		if want := []string{"GET /admin/account", "GET /admin/account/delete", "GET /admin/login", "POST /admin/account/delete", "POST /admin/account/email", "POST /admin/account/password", "POST /admin/login", "POST /admin/logout"}; !slices.Equal(none, want) {
 			t.Errorf("ORG-AC12 of an organization these ask for no role: %q, want %q", none, want)
 		}
 	}

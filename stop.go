@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"maps"
 	"net"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -29,6 +31,7 @@ var (
 	postWithin    = "5m"  // for the body of every post but the upload of a backup and /mcp
 	pieceWithin   = "2m"  // for whoever asked to take the next piece of an answer
 	recordWithin  = "1s"  // the end of a stop, kept for writing down what was cut off
+	unreadWithin  = "1s"  // for the rest of a body, once it is answered before all of it was read
 )
 
 // howLong reads one of the times above.
@@ -52,15 +55,79 @@ func newServer(routes http.Handler) *http.Server {
 // bodyInTime gives whatever sends a body so long for it, whether or not anything
 // reads it: net/http reads the rest itself before it answers on a connection that is
 // kept. It ends with the body, so a request that then takes long is not cut off.
-// Who may take longer lifts it (noHurry).
+// Who may take longer lifts it (noHurry). Whoever is answered before all of their body
+// was read has little time for the rest, from the first word of the answer on: net/http
+// reads it before it sends that word, and whoever is refused is to hear it at once.
 func bodyInTime(within time.Duration, next http.Handler) http.Handler {
+	rest := howLong(unreadWithin)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.ContentLength != 0 {
-			readUntil(w, time.Now().Add(within))
+		if r.ContentLength == 0 {
+			next.ServeHTTP(w, r)
+			return
 		}
-		next.ServeHTTP(w, r)
+		readUntil(w, time.Now().Add(within))
+		body := &tracked{ReadCloser: r.Body}
+		// A copy: net/http keeps the body it knows, by which it decides whether to ask for it.
+		r = r.WithContext(r.Context())
+		r.Body = body
+		answers := &answering{ResponseWriter: w, begins: sync.OnceFunc(func() {
+			// With all of it read, net/http listens for the other side to leave, and a
+			// time on that would end a long answer.
+			if !body.all.Load() {
+				readUntil(w, time.Now().Add(rest))
+			}
+		})}
+		next.ServeHTTP(answers, r)
+		answers.begins() // one that said nothing is answered now
 	})
 }
+
+// tracked is a body that knows whether all of it was read.
+type tracked struct {
+	io.ReadCloser
+	all atomic.Bool
+}
+
+func (b *tracked) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if errors.Is(err, io.EOF) {
+		b.all.Store(true)
+	}
+	return n, err
+}
+
+// answering calls begins before the first word of an answer.
+type answering struct {
+	http.ResponseWriter
+	begins func()
+}
+
+func (a *answering) WriteHeader(status int) {
+	if status >= http.StatusOK {
+		a.begins()
+	}
+	a.ResponseWriter.WriteHeader(status)
+}
+
+func (a *answering) Write(p []byte) (int, error) {
+	a.begins()
+	return a.ResponseWriter.Write(p)
+}
+
+func (a *answering) FlushError() error {
+	a.begins()
+	return http.NewResponseController(a.ResponseWriter).Flush()
+}
+
+// Flush is for whoever asks for an http.Flusher, which has no error to give.
+func (a *answering) Flush() {
+	if err := a.FlushError(); err != nil {
+		log.Printf("sending what there is of an answer: %v", err)
+	}
+}
+
+// Unwrap lets noHurry reach the connection.
+func (a *answering) Unwrap() http.ResponseWriter { return a.ResponseWriter }
 
 // noHurry lifts the time for a body. It stands behind the check of who is asking,
 // so that a stranger has no more time here than anywhere.

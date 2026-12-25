@@ -68,12 +68,24 @@ func (m *Main) KeepCheckout(organization string, c Checkout) error {
 
 // KeepPage writes down which page Stripe opened for the way with this key, and nothing else of
 // it. Where another way is kept by now, or none, it does nothing.
-func (m *Main) KeepPage(organization, key string, page pay.Page) error { panic("todo") }
+func (m *Main) KeepPage(organization, key string, page pay.Page) error {
+	if _, err := m.db.Exec("UPDATE checkouts SET page = ?, url = ?, until = ? WHERE organization_id = ? AND key = ?",
+		page.ID, page.URL, inNanos(page.Until), organization, key); err != nil {
+		return fmt.Errorf("keep the payment page: %w", err)
+	}
+	return nil
+}
 
 // CameBack writes down when somebody first came back from the page of the way with this key
 // after Stripe said that it was paid, and nothing else of it. Where another way is kept by now,
 // or none, it does nothing.
-func (m *Main) CameBack(organization, key string, at time.Time) error { panic("todo") }
+func (m *Main) CameBack(organization, key string, at time.Time) error {
+	if _, err := m.db.Exec("UPDATE checkouts SET back = ? WHERE organization_id = ? AND key = ? AND back = 0",
+		inNanos(at), organization, key); err != nil {
+		return fmt.Errorf("keep that somebody came back from paying: %w", err)
+	}
+	return nil
+}
 
 // CheckoutOver forgets the one with this key: it was paid, ended or ran out. Another one that
 // is there by now stays.

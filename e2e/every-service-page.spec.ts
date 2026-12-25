@@ -1,10 +1,10 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
-import { emptyForAMember, navigations, notAsked, onlyOnTheService, startHosted } from './support/hosted.ts';
+import { emptyForAMember, navigations, notAsked, ofDeleting, onlyOnTheService, startHosted } from './support/hosted.ts';
 import { look } from './support/look.ts';
 import { keptMail } from './support/mailserver.ts';
 import { withoutMarks } from './support/naming.ts';
-import { canBeWrong, ofWhoeverRunsIt, questionsOfTheService, speaksOf, titlesOfTheService, wordsOf, wordsOn } from './support/program.ts';
+import { canBeWrong, ofWhoeverRunsIt, questionsOfTheService, speaksOf, titlesOfTheService, wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
 import { ofTheService, world, type ServiceState } from './support/service-pages.ts';
 import { startStripe, type AtStripe } from './support/stripe.ts';
 import { expect, test } from './support/test.ts';
@@ -24,6 +24,7 @@ const answers: Record<string, string[]> = {
   '/admin/members': ['members.html'], '/admin/members/invite': ['members_invite.html'],
   '/invite': ['invite.html', 'account_state.html'], '/invite/{secret}': ['invite.html', 'account_state.html'],
   '/admin/plan': ['plan.html'], '/admin/plan/choose': ['plan_choose.html'], '/admin/plan/choose/{plan}': ['plan_pay.html'],
+  '/admin/account/delete': ['delete_fields.html'], '/account/deleted': ['account_state.html'],
   '/notify/{secret}': ['account_state.html'], '/notify/done': ['account_state.html'],
 };
 
@@ -48,6 +49,7 @@ const asksFor: Record<string, Record<string, keyof typeof filledIn>> = {
   'account_state.html': { Password: 'my password' },
   'account.html': { Email: 'my email', 'Current password': 'my password', 'New password': 'a new password', 'The same password again': 'a new password' },
   'invite.html': { Email: 'my email', Password: 'a new password' },
+  'delete_fields.html': { 'Your password': 'my password', 'Current password': 'my password', 'New password': 'a new password', 'The same password again': 'a new password' },
   'members_invite.html': { Email: "somebody else's" },
   'form_new.html': { 'Notify address': 'where messages go' },
   'form_edit.html': { 'Notify address': 'where messages go' },
@@ -84,6 +86,12 @@ test.describe('ORG-AC33: every page of the hosted service, with names and emails
       expect.soft(Object.keys(unseen).filter((one) => words.includes(one) && seen.includes(one)), 'on the list of what is not seen, and seen').toEqual([]);
       expect.soft(notAsked(Object.keys(answers).filter((route) => answers[route]![0] === file), opened), 'addresses that no state on the list comes to').toEqual([]);
       if (file === 'account_state.html') seenTitles(seen, 'account_state.html');
+      if (file === 'account_state.html') expect.soft(ofDeleting.after.filter((one) => !seen.includes(one)), 'words of the page after an account is deleted').toEqual([]);
+      if (file === 'delete_fields.html') {
+        const says = wordsOfTheService(ofDeleting.sentences);
+        expect.soft(says, 'the search finds the sentences').toEqual(expect.arrayContaining(["This can't be undone.", ...ofDeleting.after]));
+        expect.soft(says.filter((one) => !ofDeleting.after.includes(one) && !seen.includes(one)), 'sentences of the question in internal/hosted that no state on the list has').toEqual([]);
+      }
       if (file === 'ask.html') {
         const says = questionsOfTheService();
         expect.soft(says, 'the search finds the questions').toEqual(expect.arrayContaining(['Remove', 'Leave']));
@@ -122,7 +130,7 @@ const ofTheScreens = () => [...readFileSync(`${design}screens.md`, 'utf8').match
 const notHere: Record<string, string> = {
   'plan.choose.unfit': 'payments, T24', 'plan.choose.confirm': 'payments, T24', 'plan.choose.upgrade': 'payments, T24', 'plan.pay.change': 'payments, T24', 'plan.pay.down': 'payments, T24',
   'plan.extra': 'payments, T25', 'form.notify.extra': 'payments, T25', 'plan.billing': 'payments, T26', 'plan.failed': 'payments, T27',
-  'org.delete': 'phase 3', 'account.delete': 'phase 3',
+  'org.delete': 'phase 3',
   'org.suspended': 'phase 6', 'settings.domain': 'phase 4',
   'auth.signup.used': 'nobody is told who has an account (ORG-AC34)',
   'email.account': 'emails: hosted_*_test.go and internal/hosted', 'email.new': 'emails: hosted_address_test.go, hosted_signup_test.go and hosted_notify_test.go',

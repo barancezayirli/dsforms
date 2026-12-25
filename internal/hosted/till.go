@@ -122,8 +122,10 @@ func (b *Background) LookAtStripe(ctx context.Context) {
 }
 
 // soldAtStripe is the first half of LookAtStripe, which with anyway reads without a reason, as
-// the round does.
+// the round does. It is also where what is past is dropped from memory (await.go), Stripe set
+// up or not.
 func (b *Background) soldAtStripe(ctx context.Context, anyway bool) {
+	b.dropPast()
 	b.atStripe(ctx, func(ctx context.Context) { b.readSold(ctx, anyway) })
 }
 
@@ -233,11 +235,11 @@ func (b *Background) seenTwice(found, untold []pay.Mistake) {
 	b.till.untold = slices.DeleteFunc(untold, func(one pay.Mistake) bool { return !b.till.seen[key(one)] })
 	b.till.seen, b.till.again = seen, fresh
 	if fresh { // the log has their number alone: somebody typed what is in them
-		things := "things"
+		things := fmt.Sprintf("are %d things", len(found))
 		if len(found) == 1 {
-			things = "thing"
+			things = "is 1 thing"
 		}
-		log.Printf(`Stripe: there are %d %s to mend in Stripe before what is sold there is taken over: "formward plan check" names them`, len(found), things)
+		log.Printf(`Stripe: there %s to mend in Stripe before what is sold there is taken over: "formward plan check" names them`, things)
 	}
 }
 

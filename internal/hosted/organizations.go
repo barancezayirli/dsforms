@@ -121,7 +121,12 @@ func (o *Organization) telling(userID string) (names []string, err error) {
 	if err != nil {
 		return nil, err
 	}
-	forms, err := o.Store.FormsTellingAny(emails)
+	return formsTelling(o.Store, emails)
+}
+
+// formsTelling names the forms of an organization's database that write to one of emails.
+func formsTelling(s *store.Store, emails []string) (names []string, err error) {
+	forms, err := s.FormsTellingAny(emails)
 	if err != nil {
 		return nil, err
 	}
