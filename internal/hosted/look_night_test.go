@@ -1,14 +1,19 @@
 package hosted_test
 
 import (
+	"context"
 	"fmt"
+	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/hosted"
 	"github.com/barancezayirli/formward/internal/ownprocess"
+	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
@@ -48,12 +53,13 @@ func TestAQuietNightAsksLittle(t *testing.T) { // PAY-AC30, PAY-R16, design E24
 	t.Parallel()
 	const payers = 14
 	s, r, all := manyPay(t, payers)
-	week := map[string]bool{}
+	week, singles := map[string]bool{}, 0
 	for night := range 7 {
 		before := len(s.stripe.Asked())
 		s.sleeps(r)
 		of, requests := s.askedOf(before)
-		if len(of) > 5 || requests > payers+4 { // two are a seventh; the list and what is sold are asked for too
+		singles += len(of)
+		if len(of) > payers-2 || requests > payers+4 { // two are a seventh, more by chance; the list and what is sold are asked for too
 			t.Errorf("PAY-AC30 night %d, with %d who pay and nothing new, asks about %d of them, with %d requests", night, payers, len(of), requests)
 		}
 		for id := range of {
@@ -61,6 +67,9 @@ func TestAQuietNightAsksLittle(t *testing.T) { // PAY-AC30, PAY-R16, design E24
 		}
 		r.stops()
 		r = s.opens()
+	}
+	if singles != payers {
+		t.Errorf("PAY-AC30 in a week of nights with nothing new %d were asked about in full, want each of %d once", singles, payers)
 	}
 	for n, id := range all {
 		if !week[id] {
@@ -172,6 +181,167 @@ func TestTheRestOfTheNightGoesOnBesideStripe(t *testing.T) { // PAY-R16, ORG-AC2
 		s.sleeps(r)
 		s.is("PAY-R16 the night after it has", s.gets(0), onBig)
 		s.is("PAY-R16 the night after there is", s.where(0), "m1 in, m2 in, m3 in")
+		r.stops()
+	})
+}
+
+// byID are the numbers of the organizations in the order of their ids, as a night goes through them.
+func (s *shop) byID() (all []int) {
+	for n := range s.ids {
+		all = append(all, n)
+	}
+	slices.SortFunc(all, func(a, b int) int { return strings.Compare(s.ids[a], s.ids[b]) })
+	return all
+}
+
+// TestEachIsAskedAboutOnceAWeekWhoeverComesAndGoes: which seventh of them a night asks about in
+// full doesn't go by who else there is.
+func TestEachIsAskedAboutOnceAWeekWhoeverComesAndGoes(t *testing.T) { // PAY-AC30, design E24, second review M2
+	t.Parallel()
+	s, r, all := manyPay(t, 14)
+	order, week := s.byID(), map[string]bool{}
+	for night := range 7 { // each day the first of them leaves, and all others move up
+		s.stripe.Does("DELETE", "subscriptions/"+all[order[night]])
+		s.hears(r)
+		r.catchesUp()
+		before := len(s.stripe.Asked())
+		s.sleeps(r)
+		of, _ := s.askedOf(before)
+		for id := range of {
+			week[id] = true
+		}
+	}
+	for _, n := range order[7:] {
+		if !week[all[n]] {
+			t.Errorf("PAY-AC30 in a week of nights nobody asked in full how number %d stands", n)
+		}
+	}
+}
+
+// TestSomeThatCanNotBeReadHoldUpNoneForEver: the first three by their ids fail each night, by a
+// trouble of their own, and nothing of it says that Stripe is away.
+func TestSomeThatCanNotBeReadHoldUpNoneForEver(t *testing.T) { // PAY-AC30, PAY-R16, second review I1
+	t.Parallel()
+	for what, how := range map[string]stripetest.Trouble{"a failure": stripetest.Fails, "an answer that makes no sense": stripetest.Garbled, "no answer": stripetest.Never} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) { // the calls end after a time of their own
+				s, r, all := manyPay(t, 8)
+				order := s.byID()
+				for _, one := range all {
+					s.changesTo(one, "big")
+				}
+				for _, n := range order[:3] {
+					s.stripe.Breaks("GET /v1/subscriptions/"+all[n], how)
+				}
+				s.unheard()
+				for range 2 {
+					s.sleeps(r)
+				}
+				for _, n := range order[3:] {
+					s.is(fmt.Sprintf("PAY-AC30 after two nights number %d has", n), s.gets(n), onBig)
+				}
+				for _, n := range order[:3] {
+					s.is(fmt.Sprintf("PAY-R16 number %d, which can't be read, has", n), s.gets(n), onSmall)
+				}
+				r.stops()
+			})
+		})
+	}
+}
+
+// TestNewsOfManyWhileStripeHangs: a turn ends before the next would begin, and whoever can be read
+// gets its turn, though the others came first and stay as they are.
+func TestNewsOfManyWhileStripeHangs(t *testing.T) { // PAY-AC30, PAY-R16, second review M3
+	t.Parallel()
+	const many, turn = 12, 45 * time.Second
+	takes := func(t *testing.T, r *running) {
+		t.Helper()
+		began := time.Now()
+		r.catchesUp()
+		if took := time.Since(began); took >= turn {
+			t.Errorf("PAY-R16 while Stripe hangs one turn of the news takes %v, and the next would begin after %v", took, turn)
+		}
+	}
+	t.Run("all of it", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			s, r := opensAt(t, many, march)
+			for n := range many {
+				s.buys(n, "small")
+			}
+			s.hears(r)
+			mended := s.stripe.Breaks("GET /v1/subscriptions*", stripetest.Never)
+			takes(t, r)
+			mended()
+			r.catchesUp()
+			for n := range many {
+				s.is(fmt.Sprintf("PAY-AC30 once Stripe answers number %d has", n), s.gets(n), onSmall)
+			}
+			r.stops()
+		})
+	})
+	t.Run("all but the last", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			s, r := opensAt(t, many, march)
+			var all []string
+			for n := range many {
+				_, one := s.buys(n, "small")
+				all = append(all, one)
+			}
+			for _, one := range all[:many-1] {
+				s.stripe.Breaks("GET /v1/subscriptions/"+one, stripetest.Never)
+			}
+			s.hears(r)
+			for range 6 {
+				takes(t, r)
+				support.Passes(turn)
+			}
+			s.is("PAY-AC30 after six turns the one that can be read has", s.gets(many-1), onSmall)
+			r.stops()
+		})
+	})
+}
+
+// TestManyLooksLeaveNoCrowdBehind: a day's news is of twenty organizations, and what waits for each
+// can't be let in yet, since no database can be opened. That is no goroutine for each of them, and
+// once there is room again all of them have it.
+func TestManyLooksLeaveNoCrowdBehind(t *testing.T) { // PAY-R16, second review N1
+	t.Parallel()
+	if !ownprocess.Is(t) { // it counts its goroutines
+		return
+	}
+	const many, most = 20, 10
+	synctest.Test(t, func(t *testing.T) {
+		s := newShop(t, many+1)
+		s.by(func(m *service.Main) error {
+			_, err := m.SetPlan("theirs", service.PlanChange{Change: hosted.AllOn(20, 20, 0, theirDays)})
+			return err
+		})
+		s.at(march)
+		r := s.starts(setup{till: s.client, open: 1})
+		r.catchesUp()
+		r.looks()
+		for n := range many {
+			s.comes(n, 0, s.now(), "m1")
+			s.buys(n, "small")
+		}
+		s.hears(r)
+		leave := r.stays(r.orgs.Use, many)
+		support.Passes(0)
+		before := runtime.NumGoroutine()
+		r.LookAtStripe(context.Background())
+		support.Passes(0) // what only ends is gone
+		if more := runtime.NumGoroutine() - before; more > most {
+			t.Errorf("PAY-R16 after %d looks %d goroutines more are waiting, want %d at most", many, more, most)
+		}
+		leave()
+		r.settled()
+		r.looks()
+		for n := range many {
+			s.is(fmt.Sprintf("PAY-R7 paid, and number %d has", n), s.where(n), "m1 in")
+		}
 		r.stops()
 	})
 }
