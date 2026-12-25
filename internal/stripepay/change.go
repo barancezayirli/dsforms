@@ -225,6 +225,10 @@ func (c *Client) EndCheckout(ctx context.Context, page string) (pay.PageEnd, err
 	return pay.PageEnd{}, failed(ctx, "ending the payment page", refused)
 }
 
+// ReadCheckout says how a payment page stands, and changes nothing. One that isn't there is
+// pay.ErrMissing.
+func (c *Client) ReadCheckout(ctx context.Context, page string) (pay.PageEnd, error) { panic("todo") }
+
 // priceIDs are the ids of the prices that count now.
 func priceIDs(s *stripe.Subscription) (out []string) {
 	for _, one := range items(s) {

@@ -351,6 +351,11 @@ func (w tillWithAnEnd) EndCheckout(ctx context.Context, page string) (pay.PageEn
 	return w.Till.EndCheckout(ctx, page)
 }
 
+func (w tillWithAnEnd) ReadCheckout(ctx context.Context, page string) (pay.PageEnd, error) {
+	w.notes(ctx, "ReadCheckout")
+	return w.Till.ReadCheckout(ctx, page)
+}
+
 // TestNobodyWaitsLongerThanTenSeconds for all that is asked of Stripe together, and not for each
 // of it: the page before is ended, the customer made and the new page opened.
 func TestNobodyWaitsLongerThanTenSeconds(t *testing.T) { // PAY-AC10, design E7

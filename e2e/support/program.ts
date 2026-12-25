@@ -55,9 +55,16 @@ export const canBeWrong = (file: string) => [...new Set([...template(file).match
 /** A line that speaks to no page: a comment, a header by its name, or the log, to which `say` of a Background writes too. */
 const saysNothing = /^\s*\/\/|\blog\.Print|\bb\.say\(|\.Header(\(\))?\./;
 
-/** What the pages of these files of internal/hosted say that no template has: all that stands in quotes there and reads as a sentence. */
+/**
+ * What the pages of these files of internal/hosted say that no template has: all that stands in quotes there and reads as a
+ * sentence. A function that gives an email has the words of no page, which the Go tests ask for, nor has a constant for the log.
+ */
 export function wordsOfTheService(of: (file: string) => boolean): string[] {
-  const lines = files('.go').filter((f) => f.startsWith('internal/hosted/') && !f.endsWith('/letters.go') && of(f)).flatMap((f) => text(f).split('\n'));
+  const lines = files('.go').filter((f) => f.startsWith('internal/hosted/') && !f.endsWith('/letters.go') && of(f)).flatMap((f) => {
+    const go = text(f).replace(/^func [^\n]*\) email \{\n[\s\S]*?\n\}/gm, '');
+    const logged = [...go.matchAll(/\bb\.say\((\w+),/g)].map((m) => m[1]!);
+    return go.split('\n').filter((line) => !logged.includes(/^\s*(?:const )?(\w+)\s*=/.exec(line)?.[1] ?? ''));
+  });
   const kept = lines.filter((line) => !saysNothing.test(line));
   return wordy(kept.flatMap((line) => [...line.matchAll(/"([^"]*)"/g)].map((m) => m[1]!)).filter((s) => /^[A-Z ].*[a-z]/.test(s)).flatMap((s) => s.split('%s')));
 }
