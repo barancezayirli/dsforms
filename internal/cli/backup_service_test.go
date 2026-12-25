@@ -222,6 +222,11 @@ func TestNothingInACopyLetsAnybodyIn(t *testing.T) { // ORG-AC31, ORG-R19
 	was := o.kept(o.main())
 	folder := o.copies()
 	is := o.kept(filepath.Join(folder, "service.db"))
+	for n, r := range is["changes"] { // when the copy was made is in it alone (TestACopyKeepsWhatWasChosenWithoutItsPage)
+		if n < len(was["changes"]) {
+			r["copied_at"] = was["changes"][n]["copied_at"]
+		}
+	}
 	for table, rows := range was {
 		switch keeps, strips := slices.Contains(inACopy, table), slices.Contains(inNone, table); {
 		case keeps == strips:
@@ -291,6 +296,9 @@ func TestACopyKeepsWhatWasChosenWithoutItsPage(t *testing.T) { // PAY-AC13, ORG-
 		if was[0][column] == "" || is[0][column] != was[0][column] {
 			t.Errorf("PAY-AC13 %s is %q in the copy, want %q", column, is[0][column], was[0][column])
 		}
+	}
+	if at := fmt.Sprint(then.UnixNano()); is[0]["copied_at"] != at || was[0]["copied_at"] != "0" {
+		t.Errorf("PAY-AC13 the row of the copy says %q as the moment of the copy, want %s, and that of the service %q, want none", is[0]["copied_at"], at, was[0]["copied_at"])
 	}
 	if is[0]["page"] != "" {
 		t.Errorf("ORG-AC31 the copy has the page %q", is[0]["page"])
