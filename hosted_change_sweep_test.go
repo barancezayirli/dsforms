@@ -240,14 +240,15 @@ func (w aCell) run(t *testing.T) {
 	}
 }
 
-// sweep runs the cells of the table that which picks, and says how many there were.
-func sweep(t *testing.T, which func(n int) bool) (ran int) {
+// sweep runs a part of the table, and says how many cells there were. The thin one has each wish at
+// each moment, and any two of the four sides meet in it.
+func sweep(t *testing.T, thin bool) (ran int) {
 	t.Helper()
 	for i, wish := range sweepWishes {
 		for j, moment := range sweepMoments {
 			for k, noted := range sweepNoted {
 				for l, back := range sweepBack {
-					if !which(i + j + 2*k + l) {
+					if thin != (k == (i+j)%3 && l == (i+2*j)%3) {
 						continue
 					}
 					ran++
@@ -263,19 +264,18 @@ func sweep(t *testing.T, which func(n int) bool) (ran int) {
 	return ran
 }
 
-// TestTheLastWishHoldsAroundTheTurnOfAMonth is a fifth of the table, in which any two of the four
-// meet.
+// TestTheLastWishHoldsAroundTheTurnOfAMonth is a ninth of the table.
 func TestTheLastWishHoldsAroundTheTurnOfAMonth(t *testing.T) { // PAY-AC14, PAY-AC25, PAY-R8, PAY-R16, design E7, E9, E22
 	t.Parallel()
-	if ran := sweep(t, func(n int) bool { return n%5 == 0 }); ran != 45 {
-		t.Errorf("%d cells ran, want 45", ran)
+	if ran := sweep(t, true); ran != 25 {
+		t.Errorf("%d cells ran, want 25", ran)
 	}
 }
 
-// TestSlow_TheLastWishHoldsAroundTheTurnOfAMonth is all of it.
+// TestSlow_TheLastWishHoldsAroundTheTurnOfAMonth is the rest of it.
 func TestSlow_TheLastWishHoldsAroundTheTurnOfAMonth(t *testing.T) { // PAY-AC14, PAY-AC25, PAY-R8, PAY-R16, design E7, E9, E22
 	t.Parallel()
-	if ran := sweep(t, func(n int) bool { return n%5 != 0 }); ran != 180 {
-		t.Errorf("%d cells ran, want 180", ran)
+	if ran := sweep(t, false); ran != 200 {
+		t.Errorf("%d cells ran, want 200", ran)
 	}
 }

@@ -94,7 +94,7 @@ After the second strict review, about the first ten hours of a 1st (`hosted_chan
 | N7 | `TestALookThatGoesOverMidnightDropsNoWish`, green since phase-3/wave-2 is merged: a guard |
 | N8 | `TestWhenAMonthTurnsIsSaidInOnePlace` (`one_place_test.go`); that `tellLate` and `tellLost` are one function is held by no test |
 | N9 | `TestWhoeverGaveThePlanUpBuysFromMidnightOn`, and `TestWhoeverIsOnNoPaidPlanAnyMoreCanBuy` of J4 |
-| All of it together | `TestTheLastWishHoldsAroundTheTurnOfAMonth`: 45 of 225 cells, any two of the four sides meet; `TestSlow_TheLastWishHoldsAroundTheTurnOfAMonth` has the others (`hosted_change_sweep_test.go`) |
+| All of it together | `TestTheLastWishHoldsAroundTheTurnOfAMonth`: 25 of 225 cells, any two of the four sides meet; `TestSlow_TheLastWishHoldsAroundTheTurnOfAMonth` has the others (`hosted_change_sweep_test.go`) |
 
 - What a cell expects is worked out in the test from what was decided. On the code before the build 47 of the 225 are red, all of them by N1, N3, N4, N5 a and N9.
 - A look after midnight writes `Ended` for an end that was noted, and of that `Over` says no. So whether the plan is over goes by `subscribed`, before the question whether the month is just beginning.
