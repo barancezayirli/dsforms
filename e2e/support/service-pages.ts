@@ -63,6 +63,17 @@ export const world: Holds = {
   ],
   alone: [alone],
 };
+/** What is sold, with a first plan of one form. */
+const oneForm: Sold = { ...sold, Start: { ...sold.Start, settings: { ...sold.Start.settings, forms: '1' } } };
+/** The one way to more on the page is the plans. */
+const leadsToThePlans = async ({ page }: Here) => {
+  await expect(main(page).getByRole('link', { name: 'See plans' })).toHaveCount(1);
+  await expect(main(page).getByRole('link', { name: 'Ask us for more' })).toHaveCount(0);
+};
+const tellsWhoCan = async ({ page }: Here) => {
+  await says(page, `${owner}, the owner, can change the plan.`);
+  await expect(main(page).getByRole('link', { name: 'See plans' })).toHaveCount(0);
+};
 /** The same, with other limits. */
 const with_ = (limits: Holds['limits'], more: Partial<Holds['organizations'][number]> = {}): Holds => ({ ...world, limits, organizations: world.organizations.map((o, n) => (n ? o : { ...o, ...more })) });
 /** Of the first organization. */
@@ -204,6 +215,22 @@ const prepares = async (page: Page, press: string, leadsTo: Locator) => {
   }).toPass({ timeout: 30_000 });
 };
 const exported = (page: Page) => prepares(page, 'Prepare the export', main(page).getByRole('link', { name: 'Download', exact: true }));
+
+const removal = at('/admin/account/delete');
+const mine = (page: Page) => page.getByRole('button', { name: 'Delete my account', exact: true });
+/** Types a password into the question and answers it; the box is over the page. */
+const answersWith = async (page: Page, password: string) => {
+  await page.getByLabel('Your password', { exact: true }).fill(password);
+  await mine(page).click();
+};
+const wrongly = async ({ page }: Here) => {
+  await answersWith(page, 'a passphrase that is wrong');
+  await says(page, 'This is not your current password.');
+};
+/** An address as long as one may be, 254 signs. */
+const longest = `${'a'.repeat(64)}@${['b', 'c', 'd'].map((one) => one.repeat(61)).join('.')}.com`;
+/** Two organizations that both have only this owner. */
+const ownsBoth: Holds = { ...world, organizations: world.organizations.map((o) => ({ ...o, members: [{ email: owner, role: 'owner' as const }] })) };
 
 const theMenu = { template: 'base.html', except: 'nav[data-live="menu"]' }; // which the open list lies over
 /** The menu of the organizations at its two places: over the page's own menu, and in the drawer of a phone. */
@@ -494,6 +521,35 @@ export const ofTheService: ServiceState[] = [
   { name: 'the organization, for an admin of two owners', template: 'organization.html', who: admin, path: at('/admin/organization'), drawn: { not: '"org.settings.admin" with two owners' }, act: ({ page }) => says(page, 'The owners are'),
     holds: { ...world, organizations: [{ ...world.organizations[0]!, members: [...team, { email: alone, role: 'owner' }] }, world.organizations[1]!], alone: [] } },
 
+  // Deleting one's account.
+  { name: 'delete your account', template: 'delete_fields.html', who: member, path: removal, drawn: 'account.delete.confirm' },
+  { name: 'delete your account, asked on the page of the account', template: 'delete_fields.html', who: member, path: at('/admin/account'), drawn: { not: '"account.delete.confirm", laid over the page by the script' }, act: async ({ page }) => {
+    await page.getByRole('link', { name: 'Delete my account', exact: true }).click();
+    await expect(page.getByRole('dialog').getByLabel('Your password', { exact: true })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page).toHaveURL(/\/admin\/account$/);
+    await page.getByRole('link', { name: 'Delete my account', exact: true }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+  } },
+  { name: 'delete your account, with the longest address', template: 'delete_fields.html', who: longest, path: removal, drawn: { not: '"account.delete.confirm" for an address of 254 signs' },
+    holds: { ...world, organizations: [{ ...world.organizations[0]!, members: [...team, { email: longest, role: 'member' }] }, world.organizations[1]!] } },
+  { name: 'delete your account, with a wrong password', template: 'delete_fields.html', who: member, path: removal, drawn: { not: '"account.delete.confirm" with an error at its field' }, act: wrongly },
+  { name: 'delete your account, too many wrong tries', template: 'delete_fields.html', who: member, path: removal, drawn: { not: 'an error over the field of "account.delete.confirm"' }, act: async ({ page, allowStatus }) => {
+    allowStatus(429);
+    const tooMany = page.getByText('Too many failed attempts.');
+    for (let n = 0; n < 50 && !(await tooMany.isVisible()); n++) await answersWith(page, 'a passphrase that is wrong');
+    await expect(tooMany).toBeVisible();
+  } },
+  { name: 'delete your account, in no organization', template: 'delete_fields.html', who: alone, path: '/admin/account/delete', drawn: { not: '"account.delete.confirm" on a bare page' } },
+  { name: 'delete your account, in no organization, with a wrong password', template: 'delete_fields.html', who: alone, path: '/admin/account/delete', drawn: { not: '"account.delete.confirm" on a bare page, with an error at its field' }, act: wrongly },
+  { name: 'delete your account, the only owner', template: 'delete_fields.html', who: owner, path: removal, drawn: 'account.delete.owner' },
+  { name: 'delete your account, the only owner of two', template: 'delete_fields.html', who: owner, path: removal, drawn: { not: '"account.delete.owner" for two organizations' }, holds: ownsBoth },
+  { name: 'the account is deleted', template: 'account_state.html', who: member, path: removal, drawn: { not: 'the page of "auth.verify.done" with another sentence' }, act: async ({ page }) => {
+    await answersWith(page, passphrase);
+    await heading(page, 'Your account is deleted');
+  } },
+
   // Its people.
   { name: 'the members', template: 'members.html', who: owner, path: at('/admin/members'), drawn: 'org.members.several', act: async (here) => {
     await invites(here.page, here.hosted, first, newcomer, 'Admin');
@@ -674,6 +730,21 @@ export const ofTheService: ServiceState[] = [
     await notice(here.page, 'The payment page does not open right now.');
     await here.stripe.mends('* *');
   } },
+  // A limit where a plan is sold that has more (T23 of phase 3): an owner is led to the plans, and anybody else reads who can change it.
+  { name: 'forms, with every form there may be, where a plan has more', template: 'dashboard.html', who: owner, sells: oneForm, path: at('/admin/forms'), drawn: { not: '"limit.reached.shapes" with "See plans" in place of "Ask us for more"' }, act: leadsToThePlans },
+  { name: 'forms, with every form there may be, for an admin where a plan has more', template: 'dashboard.html', who: admin, sells: oneForm, path: at('/admin/forms'), drawn: { not: '"limit.reached.shapes" with the sentence of "plan.usage.admin"' }, act: tellsWhoCan },
+  { name: 'new form, with every form there may be, where a plan has more', template: 'form_new.html', who: owner, sells: oneForm, path: at('/admin/forms/new'), drawn: { not: '"form.new.limit" with "See plans" in place of "Ask us for more"' }, act: leadsToThePlans },
+  { name: 'the members, every place is taken, where a plan has more', template: 'members.html', who: owner, sells: sold, path: at('/admin/members'), drawn: { not: '"org.members.limit" with "See plans" in place of "Ask us for more"' }, act: leadsToThePlans },
+  { name: 'invite, every place is taken, where a plan has more', template: 'members_invite.html', who: owner, sells: sold, path: at('/admin/members/invite'), drawn: { not: '"org.members.limit" with "See plans" in place of "Ask us for more"' }, act: leadsToThePlans },
+  { name: 'new email, with a plan that has none, where another has', template: 'broadcast_new.html', who: owner, sells: sold, path: at(`/admin/waitlists/${list.id}/broadcast`), drawn: { not: '"waitlist.write.plan" with "See plans" in place of "Ask us for more"' }, act: leadsToThePlans },
+  { name: 'tokens, with a plan that has no agents, where another has', template: 'tokens.html', who: owner, sells: sold, path: at('/admin/tokens'), drawn: { not: '"settings.tokens.plan" with "See plans" in place of "Ask us for more"' }, act: leadsToThePlans },
+  { name: 'tokens, with a plan that has no agents, for a member where another has', template: 'tokens.html', who: member, sells: sold, path: at('/admin/tokens'), drawn: { not: '"settings.tokens.plan" with the sentence of "plan.usage.admin"' }, act: tellsWhoCan },
+  { name: 'form, while some wait, where a plan has more', template: 'form_detail.html', who: owner, sells: sold, holds: waiting, path: at(`/admin/forms/${form.id}`), drawn: { not: '"limit.waiting.close" with "See plans" in place of "Ask us for more"' }, act: leadsToThePlans },
+  { name: 'another organization, with a free one already, where a plan is sold', template: 'organization_new.html', who: owner, sells: sold, path: at('/admin/organizations/new'), drawn: { not: 'the box of "limit.reached.shapes", with "You have a free organization already: …" and "See plans"' }, act: async (here) => {
+    // Theirs is on the first plan as soon as Stripe is set up, so none more has to be made.
+    await notice(here.page, new RegExp(`You have a free organization already: \u2068?${first}\u2069?\\.`));
+    await leadsToThePlans(here);
+  } },
   // Another plan, for whoever pays (T24 of phase 3).
   { name: 'the plans, for whoever pays for one', template: 'plan_choose.html', who: owner, sells: sold, drawn: words('plan.choose.three'), act: async (here) => {
     await toThePlansAgain(here);
@@ -730,6 +801,14 @@ export const ofTheService: ServiceState[] = [
     await notice(page, 'You use 1 of 1 form');
   } },
   { name: 'new form, with a plan that has no emails', template: 'form_new.html', who: owner, path: at('/admin/forms/new'), drawn: like('limit.reached.shapes'), holds: with_({ emails: 0 }) },
+  // Which addresses are taken is a rule of the service's own: an install takes this one, whose domain is one word (T30).
+  ...([['new form', 'form_new.html', '/admin/forms/new', 'Create form', 'form.new.errors'], ['form settings', 'form_edit.html', `/admin/forms/${form.id}/edit`, 'Save changes', 'form.settings.errors']] as const).map(([name, template, path, press, drawn]): ServiceState => ({
+    name: `${name}, an address that is none`, template, who: owner, path: at(path), drawn: { not: `"${drawn}" with the error at the address alone` }, act: async ({ page }) => {
+      await sends(page, { Name: 'Quotes', 'Notify address': 'sales@lind' }, press);
+      await isWrong(page, 1);
+      await says(page, 'Type one email address.');
+    },
+  })),
   // An address outside of the organization (T17): it says yes before a message goes to it.
   { name: 'form settings, an address that has not said yes', template: 'form_edit.html', who: owner, path: at(`/admin/forms/${form.id}/edit`), drawn: 'form.notify.waits', act: (here) => asksStranger(here) },
   { name: 'form settings, an address that no link has gone to', template: 'form_edit.html', who: owner, path: at('/admin/forms/tells-1/edit'), drawn: words('form.notify.waits'), holds: tells(stranger), act: ({ page }) => notice(page, 'gets no emails yet') },

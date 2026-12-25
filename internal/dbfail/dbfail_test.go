@@ -52,13 +52,41 @@ func TestThePartsOfASweepAreAllOfIt(t *testing.T) {
 		return said
 	}
 	whole := slices.Sorted(slices.Values(sweep(0, 1)))
-	for _, of := range []int{2, 3, 5} {
+	for _, of := range []int{2, 3, 5, most} { // the last refuses one each at most
 		var all []string
 		for part := range of {
 			all = append(all, sweep(part, of)...)
 		}
 		if slices.Sort(all); len(whole) != 6 || !slices.Equal(all, whole) {
 			t.Errorf("%d parts refuse %q, want %q", of, all, whole)
+		}
+	}
+}
+
+// TestWhatIsTheTestsOwnKeepsItsConnections, as the program does: to open one is most of what a
+// small query takes. After that each query opens one again, or it couldn't be refused.
+func TestWhatIsTheTestsOwnKeepsItsConnections(t *testing.T) {
+	t.Parallel()
+	db, do := asks(t)
+	q := Watch(t, db)
+	closed := func() int64 { return db.Stats().MaxIdleClosed }
+	for range 2 {
+		before := closed()
+		q.Unwatched(func() {
+			do()
+			if n := closed() - before; n != 0 {
+				t.Errorf("three queries of the test's own closed %d connections, want them kept", n)
+			}
+		})
+		if n := db.Stats().Idle; n != 0 {
+			t.Errorf("after it %d connections are kept, so a query on one of them can't be refused", n)
+		}
+		if n := q.During(func(int) bool { return true }, func() {
+			if answered := do(); slices.Contains(answered, true) {
+				t.Errorf("after it of three queries that are refused these were answered: %v", answered)
+			}
+		}); n != 3 {
+			t.Errorf("after it %d queries are counted, want 3", n)
 		}
 	}
 }

@@ -11,7 +11,7 @@ import (
 )
 
 // Somebody is back from the payment page before Stripe told of it (T22 of phase 3): the service
-// looks by itself for a minute. What is expected comes from the design's E2 and E7, and the
+// looks by itself, often in the first minute, and then more and more seldom while the page has time. What is expected comes from the design's E2 and E7, and the
 // epic's T22. The page that says so meanwhile is tested with the whole program.
 
 // awaits is a service whose clock goes on by itself, with a payment page that is open for the
@@ -41,7 +41,8 @@ func awaits(t *testing.T, do func(s *shop, r *running, page string)) {
 	})
 }
 
-// TestWhoIsBackFromThePaymentPageHasItWithinSeconds: no news ever comes, and nobody opens a page.
+// TestWhoIsBackFromThePaymentPageHasItWithinSeconds of Stripe being able to say so: no news ever
+// comes, and nobody opens a page.
 func TestWhoIsBackFromThePaymentPageHasItWithinSeconds(t *testing.T) { // PAY-AC8, design E2
 	t.Parallel()
 	for what, after := range map[string]time.Duration{"at once": 0, "20 seconds later": 20 * time.Second, "50 seconds later": 50 * time.Second} {
@@ -49,14 +50,15 @@ func TestWhoIsBackFromThePaymentPageHasItWithinSeconds(t *testing.T) { // PAY-AC
 			t.Parallel()
 			awaits(t, func(s *shop, r *running, page string) {
 				before := s.gets(0)
-				if after > 0 {
-					r.AwaitPayment(s.ids[0])
-					s.goes(after)
-					s.is("PAY-AC8 before Stripe has it paid it has", s.gets(0), before)
-				}
 				s.must(s.stripe.Pays(page, stripetest.Good))
 				s.unheard()
-				if after == 0 {
+				if after > 0 {
+					mended := s.stripe.Breaks("GET *", stripetest.Fails)
+					r.AwaitPayment(s.ids[0])
+					s.goes(after)
+					s.is("PAY-AC8 before Stripe says that it is paid it has", s.gets(0), before)
+					mended()
+				} else {
 					r.AwaitPayment(s.ids[0])
 				}
 				s.goes(8 * time.Second)
@@ -71,35 +73,65 @@ func TestWhoIsBackFromThePaymentPageHasItWithinSeconds(t *testing.T) { // PAY-AC
 	}
 }
 
-// TestAfterAMinuteNobodyLooksAnyMore, and however often somebody opens the page or comes back
-// meanwhile, Stripe is asked every few seconds and not for each of them.
-func TestAfterAMinuteNobodyLooksAnyMore(t *testing.T) { // PAY-AC8, design E2
+// TestItIsAskedForMoreAndMoreSeldom while Stripe says nothing: every few seconds in the first
+// minute, however often somebody opens the page meanwhile, then tens of times in all, and never
+// once the page has had its time.
+func TestItIsAskedForMoreAndMoreSeldom(t *testing.T) { // PAY-AC8, design E2, strict review of T22, 4
 	t.Parallel()
 	awaits(t, func(s *shop, r *running, page string) {
-		before, asked := s.gets(0), len(s.stripe.Asked())
-		for range 60 {
-			r.AwaitPayment(s.ids[0])
-			r.AwaitPayment(s.ids[0])
-			s.goes(time.Second)
-		}
-		s.goes(time.Minute)
-		in := len(s.stripe.Asked()) - asked
-		if in < 6 || in > 120 {
-			t.Errorf("design E2 in the minute that two owners kept coming back in Stripe is asked %d times, want it every few seconds", in)
-		}
-		asked += in
-		s.goes(time.Hour)
-		if n := len(s.stripe.Asked()) - asked; n != 0 {
-			t.Errorf("design E2 after the minute Stripe is asked %d times more", n)
-		}
-		s.is("PAY-AC8 with nothing paid it has", s.gets(0), before)
-
-		// Whoever comes back once more, much later, is looked at anew.
+		before := s.gets(0)
 		s.must(s.stripe.Pays(page, stripetest.Good))
 		s.unheard()
+		mended := s.stripe.Breaks("GET *", stripetest.Fails)
+		// asks is how often Stripe is asked while that much time goes by, with two owners who
+		// come back or have a tab open.
+		asks := func(d, each time.Duration) int {
+			asked := len(s.stripe.Asked())
+			for end := s.now().Add(d); s.now().Before(end); {
+				r.AwaitPayment(s.ids[0])
+				r.AwaitPayment(s.ids[0])
+				s.goes(each)
+			}
+			return len(s.stripe.Asked()) - asked
+		}
+		minute := asks(time.Minute, time.Second)
+		if minute < 6 || minute > 120 {
+			t.Errorf("design E2 in the first minute Stripe is asked %d times, want it every few seconds", minute)
+		}
+		hour := asks(time.Hour-time.Minute, 10*time.Second)
+		if hour == 0 || hour > 100 {
+			t.Errorf("design E2 in the hour after it Stripe is asked %d times, want tens", hour)
+		}
+		third := asks(2*time.Hour, 10*time.Second)
+		if third > hour {
+			t.Errorf("design E2 in the two hours after that Stripe is asked %d times, and in the one before %d, want it more seldom", third, hour)
+		}
+		if rest := asks(20*time.Hour, time.Minute); rest > 100 {
+			t.Errorf("design E2 in the rest of the page's time Stripe is asked %d times, want tens", rest)
+		}
+		s.goes(2 * time.Hour) // the page has had its 24
+		if n := asks(48*time.Hour, 10*time.Minute); n != 0 {
+			t.Errorf("design E2 after the page's time Stripe is asked %d times", n)
+		}
+		s.is("PAY-AC8 while Stripe says nothing it has", s.gets(0), before)
+		mended()
+	})
+}
+
+// TestAfterAnHourItIsStillFound, by nobody but the service itself.
+func TestAfterAnHourItIsStillFound(t *testing.T) { // PAY-AC8, design E2, strict review of T22, 4
+	t.Parallel()
+	awaits(t, func(s *shop, r *running, page string) {
+		before := s.gets(0)
+		s.must(s.stripe.Pays(page, stripetest.Good))
+		s.unheard()
+		mended := s.stripe.Breaks("GET *", stripetest.Fails)
 		r.AwaitPayment(s.ids[0])
-		s.goes(8 * time.Second)
-		s.is("PAY-AC8 an hour later, paid and back, it has", s.gets(0), "Small with 470 emails")
+		s.goes(time.Hour)
+		s.is("PAY-AC8 while Stripe says nothing it has", s.gets(0), before)
+		mended()
+		s.goes(2 * time.Hour)
+		s.is("PAY-AC8 two hours after Stripe can say it again it has", s.gets(0), "Small with 470 emails")
 	})
 }
 

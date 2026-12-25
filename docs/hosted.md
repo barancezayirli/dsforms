@@ -222,11 +222,17 @@ it goes.
   news. Messages that waited for room go to the inbox then.
 - Each night Stripe's list of subscriptions is held against what is kept, so what never
   came as news is found by the next morning.
+- A message that has waited for a month is deleted only once that night's list of
+  Stripe's subscriptions was read, and not for one that the list names and that
+  couldn't be read, nor where news of it came that nobody has looked at. It is kept
+  for another night, and after seven days of a list that couldn't be read you are
+  written to.
 - A smaller plan or an end that is set for the 1st begins at 00:00 UTC of it, also
   while Stripe can't be reached. A month that Stripe hasn't charged for yet goes on.
 - Where one organization pays for two subscriptions, one stands: the one that is paid
-  and goes on, or else the earlier one. The other is ended, the days of it that were
-  paid for twice are paid back, by the second, and you are written to.
+  and goes on, then one that is paid and ends, then one that is late. The others are
+  ended. Paid back, by the second, are the days that another one paid for and keeps,
+  and the days after the end. You are written to.
 - Where Stripe says that it doesn't have a subscription, nothing changes before a
   night's comparison has found the same, an hour later or more, on an account that has
   other subscriptions of yours. Where it says so of several organizations, or the
@@ -272,6 +278,24 @@ are not in it.
 - A file needs as much free room as the organization's database takes, and 100 MB
   beside it. With less the page says that it stopped.
 
+## Deleting an account
+
+Somebody deletes their own account on the page of their account, or on "Name your
+organization" when they are in none, with their password. The only owner of an
+organization has to make somebody else an owner first.
+
+- They leave every organization: their sign-ins, access tokens, connected apps, links
+  and the invites they sent end at once. The last account of the service can go too.
+- No message goes to their address from that moment. It is taken off the forms right
+  after, and at night where that failed.
+- The address can sign up again, as one that never had an account. An invite that
+  somebody else sent to it stays.
+- A copy of the service that was made before still has the account. Whoever puts the
+  whole service back from one brings it back with its password, memberships and
+  roles, and it has to be deleted again.
+- An export that was prepared before names them among the members until it goes,
+  seven days after the day it was made at the latest.
+
 ## Organizations: copying the service and putting one back
 
 With `HOSTED_DIR` set, the data is one main database and one for each
@@ -311,6 +335,10 @@ alone. `formward org list` shows the ids. The service can be running.
   form comes back without one: the command names it, and its page says so.
 - Nothing that waited to be sent in the copy is sent: no email, webhook or chat
   notice. Nobody who has left the organization is written to.
+- An address on a form of the copy is taken off where it is neither a member's,
+  now or before, nor one from outside that was asked for its yes. So the address
+  of an account that was deleted since does not come back. The command says for
+  how many forms.
 - A large organization takes minutes. Its visitors are asked to come again
   meanwhile, and whoever reads it sees what was there before. Nobody else waits.
 - What was there before is copied into `BACKUP_LOCAL_DIR` first, and the command

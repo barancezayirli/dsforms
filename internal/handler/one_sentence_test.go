@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/barancezayirli/formward/internal/astcheck"
 )
 
 // One thing has one word and one mistake has one sentence, on an install and on the hosted
@@ -19,34 +21,6 @@ import (
 
 // aText is a text of the program that a person or an agent may read, and where it stands.
 type aText struct{ where, text string }
-
-var (
-	templateNote   = regexp.MustCompile(`(?s)\{\{-?\s*/\*.*?\*/\s*-?\}\}|<!--.*?-->|<(?:script|style)\b.*?</(?:script|style)>`)
-	templateAction = regexp.MustCompile(`(?s)\{\{.*?\}\}`)
-	quotedInAction = regexp.MustCompile("\"(?:[^\"\\\\]|\\\\.)*\"|`[^`]*`")
-	readAttribute  = regexp.MustCompile(`\b(?:title|aria-label|placeholder|alt|data-confirm[a-z-]*)="([^"]*)"`)
-	anyTag         = regexp.MustCompile(`(?s)<[^>]*>`)
-	withoutWords   = regexp.MustCompile(`^[a-z0-9_./#{}%:-]*$`) // a name for the program: a field, a class, an address
-)
-
-// inTemplate are the texts of a template: what stands between its tags, what its attributes say,
-// and the words that it hands to a part. What only the program reads is none.
-func inTemplate(source string) (all []string) {
-	source = templateNote.ReplaceAllString(source, "")
-	for _, action := range templateAction.FindAllString(source, -1) {
-		for _, quoted := range quotedInAction.FindAllString(action, -1) {
-			if text, err := strconv.Unquote(quoted); err == nil {
-				all = append(all, text)
-			}
-		}
-	}
-	source = templateAction.ReplaceAllString(source, "")
-	for _, attribute := range readAttribute.FindAllStringSubmatch(source, -1) {
-		all = append(all, attribute[1])
-	}
-	all = append(all, anyTag.Split(source, -1)...)
-	return slices.DeleteFunc(all, func(text string) bool { return withoutWords.MatchString(strings.TrimSpace(text)) })
-}
 
 // writtenIn are the texts of every template, and of the Go files of the whole program that are
 // no tests.
@@ -61,7 +35,7 @@ func writtenIn(t *testing.T) (templates, code []aText) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, text := range inTemplate(string(source)) {
+		for _, text := range astcheck.InTemplate(string(source)) {
 			templates = append(templates, aText{filepath.Base(name), text})
 		}
 	}
@@ -76,7 +50,7 @@ func writtenIn(t *testing.T) (templates, code []aText) {
 				return false
 			}
 			if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == token.STRING {
-				if text, err := strconv.Unquote(lit.Value); err == nil && !withoutWords.MatchString(text) {
+				if text, err := strconv.Unquote(lit.Value); err == nil && !astcheck.WithoutWords.MatchString(text) {
 					code = append(code, aText{strings.TrimPrefix(files.Position(lit.Pos()).String(), "../"), text})
 				}
 			}
@@ -217,7 +191,7 @@ func TestWhatIsLookedForInTheTexts(t *testing.T) {
 		}
 	}
 	const page = `{{/* log in */}}<!-- log in --><p class="login" title="Log in now">Sign {{.Name}} in</p><input name="client_id" value="{{.ClientID}}">{{template "field" (dict "Name" "password" "Label" "Log out")}}`
-	got := inTemplate(page)
+	got := astcheck.InTemplate(page)
 	slices.Sort(got)
 	if want := []string{"Label", "Log in now", "Log out", "Name", "Sign  in"}; !slices.Equal(got, want) {
 		t.Errorf("the texts of a template are %q, want %q", got, want)

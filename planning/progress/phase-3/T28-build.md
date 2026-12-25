@@ -61,3 +61,8 @@ All eleven of the strict review are built, against the red tests of f25e9369.
 
 `Test change: internal/service/failing_test.go asks ExportPutBack, ExportMailBegun and ExportMailSettled.`
 `Test change: hosted_export_test.go has one more case, "the file is gone", in the test of the email a kill cut off.`
+
+After the first check: `exports.tries` is `exports.begun` (the guard of one number of tries read it as tries of an email); no release has the table. `store/whole.go` reads `id, rowid` in order and each message by its rowid.
+
+`Test change: internal/service/exports_test.go names the field Begun, else it does not compile.`
+`Test change: internal/service/failing_test.go, the filled database has one export begun and one ready with its email owed, for the three new writes to change something.`

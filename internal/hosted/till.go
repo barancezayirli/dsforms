@@ -31,10 +31,12 @@ type Till interface {
 	Payer(ctx context.Context, payment string) (string, error)
 	// Customer is who an organization is there, made where it isn't yet. Checkout opens a payment
 	// page, the same one for the same key, and ends with pay.PaidAlready where that was paid.
-	// EndCheckout has a page paid no more, and says whether it was before.
+	// EndCheckout has a page paid no more, and says whether it was before. ReadCheckout only
+	// says how it stands.
 	Customer(ctx context.Context, key, organization, email string) (string, error)
 	Checkout(ctx context.Context, key string, order pay.Order) (pay.Page, error)
 	EndCheckout(ctx context.Context, page string) (pay.PageEnd, error)
+	ReadCheckout(ctx context.Context, page string) (pay.PageEnd, error)
 	// Preview is what it costs to have these prices from now on, and Change has them hold for the
 	// sum of that moment. ChangeLater and CancelAtEnd note for the next 1st what holds then, or
 	// that nothing does, each in the place of whatever was noted, and KeepAsIs takes it back.
@@ -78,6 +80,11 @@ type atTill struct {
 	// Stripe first said of each that it has no such subscription. Both under Background.mu.
 	looks     map[string]*orgTurn
 	lostSince map[string]time.Time
+	// failedAt is when asking about each failed last, for the turns of the news. letting are those whose waiting is to be let in, and lettingIn how many are at
+	// it. All under Background.mu.
+	failedAt  map[string]time.Time
+	letting   []service.Look
+	lettingIn int
 }
 
 // TakeNews answers POST /stripe/news: 200 once the news is noted, and it is then looked at
@@ -127,8 +134,10 @@ func (b *Background) LookAtStripe(ctx context.Context) {
 }
 
 // soldAtStripe is the first half of LookAtStripe, which with anyway reads without a reason, as
-// the round does.
+// the round does. It is also where what is past is dropped from memory (await.go), Stripe set
+// up or not.
 func (b *Background) soldAtStripe(ctx context.Context, anyway bool) {
+	b.dropPast()
 	b.atStripe(ctx, func(ctx context.Context) { b.readSold(ctx, anyway) })
 }
 
@@ -238,11 +247,11 @@ func (b *Background) seenTwice(found, untold []pay.Mistake) {
 	b.till.untold = slices.DeleteFunc(untold, func(one pay.Mistake) bool { return !b.till.seen[key(one)] })
 	b.till.seen, b.till.again = seen, fresh
 	if fresh { // the log has their number alone: somebody typed what is in them
-		things := "things"
+		things := fmt.Sprintf("are %d things", len(found))
 		if len(found) == 1 {
-			things = "thing"
+			things = "is 1 thing"
 		}
-		log.Printf(`Stripe: there are %d %s to mend in Stripe before what is sold there is taken over: "formward plan check" names them`, len(found), things)
+		log.Printf(`Stripe: there %s to mend in Stripe before what is sold there is taken over: "formward plan check" names them`, things)
 	}
 }
 

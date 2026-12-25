@@ -19,7 +19,6 @@ func TestAnotherEmailCountsOnceItsLinkWasUsed(t *testing.T) { // ORG-AC6
 	v := h.as(h.ada, h.acme)
 	page := must(t, v.get(v.root+"/admin/account"), http.StatusOK)
 	page.saysAll(t, "ORG-AC6", "We send a link to the new address first.")
-	page.saysNone(t, "ORG-AC6", "Delete")
 	if f := page.buttonOf("Change email"); f == nil || f.values.Get(f.fields["Email"]) != h.ada.Username || f.fields["Current password"] == "" {
 		t.Fatalf("ORG-AC6 the page has no form with the email there is, and the current password: %+v", f)
 	}

@@ -74,7 +74,7 @@
   </select>
   {{else}}
   <input id="{{.Name}}" name="{{.Name}}" type="{{or .Type "text"}}" value="{{.Value}}" dir="auto" {{if .Required}}required{{end}}
-         {{if .Autofocus}}autofocus{{end}} {{with .Max}}maxlength="{{.}}"{{end}} {{with .Autocomplete}}autocomplete="{{.}}"{{end}} {{with .Placeholder}}placeholder="{{.}}"{{end}}{{if .Readonly}} readonly{{end}}
+         {{if .Autofocus}}autofocus{{end}} {{with .Max}}maxlength="{{.}}"{{end}} {{with .Autocomplete}}autocomplete="{{.}}"{{end}} {{with .Inputmode}}inputmode="{{.}}"{{end}} {{with .Placeholder}}placeholder="{{.}}"{{end}}{{if .Readonly}} readonly{{end}}
          {{if .Strength}}data-strength="#{{.Name}}-strength" data-strength-min="{{.Strength}}"{{end}}
          {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>
   {{if .Strength}}<span class="field-strength" id="{{.Name}}-strength" aria-hidden="true"><span></span><span></span><span></span><span></span></span>{{end}}
@@ -279,8 +279,14 @@
 
 {{/* question: Title, Text. One box for the whole app: app.js fills it in and
      shows it before something that can't be undone, and asks with the
-     browser's own box when it can't. */}}
-{{define "question"}}
+     browser's own box when it can't.
+     With Over it is only the start of a box of the same look that a page or the
+     side panel brings, open and over what is behind it: the caller writes its
+     heading (id "over-title"), its words, its form or links, one of them marked
+     data-drawer-close, and </dialog>. */}}
+{{define "question"}}{{if .Over}}
+<dialog class="question" aria-modal="true" aria-labelledby="over-title" open>
+{{- else}}
 <dialog class="question" aria-labelledby="question-title question-text" hidden>
   <h2 id="question-title" {{if not .Title}}hidden{{end}}>{{.Title}}</h2>
   <p id="question-text">{{.Text}}</p>
@@ -288,7 +294,7 @@
     <button class="btn btn-primary" value="ok" data-question-ok>Confirm</button>
     <button class="btn btn-secondary" value="cancel">Cancel</button>
   </form>
-</dialog>
+</dialog>{{end}}
 {{end}}
 
 {{/* styles: the stylesheet, its files in their order. It is given the version

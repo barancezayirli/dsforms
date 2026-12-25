@@ -9,6 +9,7 @@
 package hosted
 
 import (
+	"context"
 	"errors"
 	"html/template"
 	"log"
@@ -22,6 +23,8 @@ import (
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/letter"
+	"github.com/barancezayirli/formward/internal/orgs"
+	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/underway"
@@ -30,6 +33,8 @@ import (
 
 // Store is what these pages need of the main database.
 type Store interface {
+	FreeOneOwned(userID string) (string, error)
+	WithEachPlan(organization string) (plan.InForce, []plan.InForce, error)
 	SignUp(email, password, terms string, until time.Time) (access.User, string, error)
 	Verify(link string) (access.User, error)
 	SetPasswordByLink(link, password string) (access.User, error)
@@ -66,6 +71,10 @@ type Store interface {
 	JoinAnew(secret, password, terms string) (access.User, service.Membership, error)
 	DeclineInvite(id, userID string) error
 	MembershipsOf(userID string) ([]service.Membership, error)
+
+	OnlyOwnerOf(userID string) ([]service.Organization, error)
+	AddressesOf(organization, userID string) ([]string, error)
+	DeleteAccount(u access.User) error
 }
 
 // Mailer sends an email.
@@ -86,7 +95,15 @@ type Options struct {
 	TermsURL, PrivacyURL string
 	Terms                string // which version of both somebody accepts
 
+	// Left takes the address of somebody who deleted their account off the forms of the
+	// organizations they were in, behind the answer.
+	Left func(organizations []string)
+	// Open does something with the database of an organization, waiting for it no longer
+	// than ctx.
+	Open func(ctx context.Context, organization string, do func(*orgs.Org) error) error
+
 	Contact string                // whom to ask for more than a plan has
+	Sells   bool                  // plans can be chosen and paid: Stripe is set up
 	Make    func(id string) error // makes the database of a new organization
 
 	Now func() time.Time // the clock of every count, cookie and link; nil is time.Now
@@ -237,6 +254,7 @@ func (a *Accounts) Routes(r chi.Router, readable func(http.Handler) http.Handler
 		open.Get("/reset/done", a.resetDonePage)
 		open.Get("/address/done", a.changedPage)
 		open.Get("/notify/done", a.noticeDonePage)
+		open.Get(deletedPath, a.deletedPage)
 		open.Get("/notify/{secret}", a.noticePage)
 		sent.Post("/notify/{secret}", a.sayYes)
 		for _, at := range []string{"/verify/", "/verify/{secret}"} {

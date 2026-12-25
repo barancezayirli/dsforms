@@ -216,12 +216,39 @@ test('PAY-AC7: at 320 px, by the keyboard alone, to the payment page', async ({ 
   expect((await sums(page)).monthly).toBe(480_000 + 240_000);
 });
 
+test('PAY-AC40: from a limit to the plans at 320 px, by the keyboard alone, and nobody else is led there', async ({ opens, browserOf, hosted }) => {
+  const page = await opens('/admin/tokens', ada, { viewport: { width: 320, height: 640 } });
+  const way = notices(page).getByRole('link', { name: 'See plans' });
+  for (let n = 0; n < 60 && !(await way.evaluate((is) => is === document.activeElement)); n++) await page.keyboard.press('Tab');
+  await expect(way, 'Tab comes to it').toBeFocused();
+  await expect(main(page)).not.toContainText('Ask us for more');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth), 'nothing is scrolled sideways').toBeLessThanOrEqual(320);
+  await page.keyboard.press('Enter');
+  await heading(page, 'Choose a plan');
+
+  const admin = await (await browserOf(ada)).newPage();
+  await admin.goto(hosted.at('Boxworks', '/admin/tokens'));
+  await expect(notices(admin)).toContainText([`${mia}, the owner, can change the plan.`]);
+  await expect(notices(admin).getByRole('link')).toHaveCount(0);
+});
+
 test('PAY-AC11, plan.usage.admin: an admin sees the plan and whom to ask, and no price', async ({ browserOf, hosted }) => {
   const page = await (await browserOf(ada)).newPage();
   await page.goto(hosted.at('Boxworks', '/admin/plan'));
   await says(page, `${mia}, the owner, can change the plan.`);
   await expect(main(page)).not.toContainText(/See plans|Upgrade|\$/);
   await expect(main(page).locator('.btn')).toHaveCount(0);
+});
+
+test('plan.choose.three: what the plans cost stands on one line, beside the badge too', async ({ opens }) => {
+  const page = await opens('/admin/plan/choose', ada, { viewport: { width: 1280, height: 900 } });
+  await expect(main(page).getByText('your plan', { exact: true })).toBeVisible();
+  // Name, price and "a month" are the three first lines, of one height on each card: so what it has begins on one line too.
+  const cards = await main(page).locator('[data-plan]').evaluateAll((all) =>
+    all.map((one) => ({ price: Math.round(one.querySelector('.price')!.getBoundingClientRect().bottom), has: Math.round(one.querySelector('li')!.getBoundingClientRect().top) })),
+  );
+  expect(cards.length, 'cards').toBeGreaterThan(2);
+  for (const card of cards) expect(card, 'where the price ends and what it has begins, beside the first card').toEqual(cards[0]);
 });
 
 test('PAY-AC12: no page of paying has a field to type in', async ({ opens }) => {
@@ -295,4 +322,6 @@ test('GRD-R11: every address and every sentence of paying is come to', async ({ 
 });
 
 /** Sentences that no browser comes to, each with why and with the Go test that asks for it. */
-const unseen: Record<string, string> = {};
+const unseen: Record<string, string> = {
+  'Your payment is still being confirmed. This goes on by itself, and you can leave this page.': 'after a while alone: TestBackBeforeStripesWord',
+};
