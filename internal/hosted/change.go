@@ -2,6 +2,8 @@ package hosted
 
 import (
 	"context"
+	"crypto/hmac"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"log"
@@ -188,15 +190,21 @@ func (o *Organization) sealOffer(t terms, plan service.Plan, key string, at time
 		log.Printf("organization %s: %v", o.ID, err)
 		return ""
 	}
-	return flash.Seal(o.SecretKey, "change\x00"+string(text))
+	return base64.RawURLEncoding.EncodeToString(text) + "." + o.signed(text)
+}
+
+// signed is the signature of an offer. It is no cookie, and stands for nothing but this.
+func (o *Organization) signed(offer []byte) string {
+	return flash.Mark(o.SecretKey, "change\n"+string(offer))
 }
 
 // offerHolds says whether what was sent back is of a page of this plan that names what holds
 // now: an hour at most old, and of the month that runs.
 func (o *Organization) offerHolds(sent string, t terms, plan service.Plan) (offer, bool) {
 	var made offer
-	text, ok := flash.Unseal(o.SecretKey, sent)
-	if text, ok = strings.CutPrefix(text, "change\x00"); !ok || json.Unmarshal([]byte(text), &made) != nil {
+	payload, signature, _ := strings.Cut(sent, ".")
+	text, err := base64.RawURLEncoding.DecodeString(payload)
+	if err != nil || !hmac.Equal([]byte(signature), []byte(o.signed(text))) || json.Unmarshal(text, &made) != nil {
 		return made, false
 	}
 	now, at := o.Behind.now(), time.Unix(made.At, 0)
