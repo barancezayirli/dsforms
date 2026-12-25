@@ -350,6 +350,9 @@ func (o *Organization) moreExtra(ctx context.Context, w http.ResponseWriter, r *
 		o.Extra(w, r) // the page of whoever buys
 		return
 	}
+	if o.putting(w, r, t) {
+		return
+	}
 	one, has := t.theirs(x.ID)
 	switch {
 	case has && !t.ends(one):
@@ -384,18 +387,38 @@ func (o *Organization) moreExtra(ctx context.Context, w http.ResponseWriter, r *
 
 // addAtOnce shows what one more extra costs, or takes what was named.
 func (o *Organization) addAtOnce(ctx context.Context, w http.ResponseWriter, r *http.Request, t terms, x service.Extra, away bool) {
-	price := pay.Price{ID: x.Price, Product: x.Product, Sum: x.Sum}
-	prices := append(t.current(), price)
-	then := append(slices.Clone(t.wanted()), price)
+	var price pay.Price
+	var prices, then []pay.Price
+	offers := func(t terms, now service.Extra) {
+		x, price = now, pay.Price{ID: now.Price, Product: now.Product, Sum: now.Sum}
+		prices = append(t.current(), price)
+		then = append(slices.Clone(t.wanted()), price)
+	}
+	offers(t, x)
 	confirm := forBank(t.change) && t.change.Plan == x.ID
 	// shown is false where whoever sent r didn't get the page.
-	show := func(t terms, says changeShows) (shown bool) {
+	var show func(t terms, says changeShows) (shown bool)
+	show = func(t terms, says changeShows) (shown bool) {
 		confirms := forBank(t.change) && t.change.Plan == x.ID
 		var preview pay.Preview
 		var unsaid error
 		if !says.away && !confirms {
 			if preview, unsaid = o.till().Preview(ctx, t.standing.Subscription, priceIDs(prices)); unsaid != nil {
 				log.Printf("organization %s: what an extra costs: %v", o.ID, unsaid)
+			}
+			if o.readsAgain(ctx, unsaid, &says) {
+				now, is, err := o.extraOfAddress(r)
+				again, failed := o.terms()
+				switch err = errors.Join(err, failed); {
+				case err != nil:
+					o.Broke(w, err)
+				case !is || !now.OnSale:
+					o.toPlan(w, r)
+				default:
+					offers(again, now)
+					return show(again, says)
+				}
+				return false
 			}
 		}
 		r, ok := o.anew(w, r, roles.ChangePlan) // Stripe was asked
