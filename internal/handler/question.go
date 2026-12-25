@@ -15,6 +15,7 @@ const askField = "ask"
 type Question struct {
 	Title, Text string
 	Yes         string // the button that does it
+	No          string // the other one, "" for "Cancel"
 }
 
 // AskData is ask.html.

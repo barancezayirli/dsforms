@@ -510,8 +510,12 @@ func (o *Organization) ChoosePlan(w http.ResponseWriter, r *http.Request) {
 	}
 	left := false
 	if r.URL.Query().Has(leftMark) && !subscribed(standing, o.Behind.now()) {
-		var back bool
-		if left, back = o.leftUnpaid(r); back {
+		var back, ok bool
+		left, back = o.leftUnpaid(r)
+		if r, ok = o.anew(w, r, roles.ChangePlan); !ok {
+			return
+		}
+		if back {
 			http.Redirect(w, r, o.Root+"/admin/plan?"+paidMark+"=1", http.StatusSeeOther)
 			return
 		}
@@ -598,40 +602,48 @@ func (o *Organization) leftUnpaid(r *http.Request) (unpaid, wasPaid bool) {
 // Stripe led to is left for the plain one, and done says so; on the plain one said is what the
 // page says once. The address alone says nothing: that somebody came back is written down once
 // Stripe says that the page was paid.
-func (o *Organization) confirming(w http.ResponseWriter, r *http.Request, d *handler.PlanData) (said string, done bool) {
+func (o *Organization) confirming(w http.ResponseWriter, r *http.Request, d *handler.PlanData) (now *http.Request, said string, done bool) {
 	if o.till() == nil || !o.Can(r, roles.ChangePlan) {
-		return "", false
+		return r, "", false
 	}
 	b := o.Behind
 	back := r.URL.Query().Has(paidMark)
 	kept, err := o.Main.Checkout(o.ID)
 	if err != nil {
 		o.Broke(w, err)
-		return "", true
+		return r, "", true
 	}
 	if kept.Key != "" {
 		b.paysBy(o.ID, kept)
 	}
 	way := b.wayOf(o.ID)
 	if way.key == "" || !back && !way.back && kept.Back.IsZero() {
-		return "", false
+		return r, "", false
 	}
 	standing, err := o.Main.Standing(o.ID)
 	if err != nil {
 		o.Broke(w, err)
-		return "", true
+		return r, "", true
 	}
 	if !paid(standing, o.Behind.now()) {
 		if kept.Page == "" {
-			return "", false
+			return r, "", false
 		}
 		if kept.Back.IsZero() && !way.unheard {
-			var over bool
-			if standing, over, err = o.cameFrom(r, kept); err != nil {
+			var over, ok bool
+			standing, over, err = o.cameFrom(r, kept)
+			// Whoever is no owner any more has the page of the plan as they have it now.
+			if r, ok = o.anew(w, r, roles.SeePlan); !ok {
+				return r, "", true
+			}
+			if !o.Can(r, roles.ChangePlan) {
+				return r, "", false
+			}
+			if err != nil {
 				o.Broke(w, err)
-				return "", true
+				return r, "", true
 			} else if over {
-				return "", false
+				return r, "", false
 			}
 		}
 	}
@@ -640,18 +652,22 @@ func (o *Organization) confirming(w http.ResponseWriter, r *http.Request, d *han
 			b.AwaitPayment(o.ID)
 			d.Waits, d.WaitsLong = true, b.waitedFor(o.ID, kept.Key) >= time.Minute
 		}
-		return "", false
+		return r, "", false
+	}
+	// It ends the way, and says once what came in: a look leaves that to the page loaded anew.
+	if handler.OnlyLooks(r) {
+		return r, "", false
 	}
 	if said, err = o.confirmed(r, way); err != nil {
 		o.Broke(w, err)
-		return "", true
+		return r, "", true
 	}
 	if !back {
-		return said, false
+		return r, said, false
 	}
 	flash.Set(w, o.SecretKey, o.Root, "success", said)
 	http.Redirect(w, r, o.Root+"/admin/plan", http.StatusSeeOther)
-	return "", true
+	return r, "", true
 }
 
 // cameFrom asks Stripe, once, how the page of a way stands for somebody who is back from it,
@@ -707,6 +723,9 @@ func (o *Organization) offers(d *handler.PlanData, asking handler.Asking) {
 		log.Printf("organization %s: the plan's page: what is sold: %v", o.ID, err)
 		d.Degraded = true
 	}
+	if asking.Changes {
+		d.Billing = o.billingPage()
+	}
 	sells := subscribed(standing, o.Behind.now()) || len(extras) > 0 || slices.ContainsFunc(plans, func(p service.Plan) bool { return p.Sum.Amount > 0 })
 	switch {
 	case !sells:
@@ -715,8 +734,7 @@ func (o *Organization) offers(d *handler.PlanData, asking handler.Asking) {
 	default:
 		d.Sells, d.Paid = true, subscribed(standing, o.Behind.now())
 		// Where it ends by then, nothing is paid next.
-		ends := len(standing.Next) == 0 && !standing.NextAt.IsZero() && !standing.NextAt.After(standing.PaidUntil)
-		if standing.State == pay.Active && !standing.PaidUntil.IsZero() && !ends {
+		if standing.State == pay.Active && !standing.PaidUntil.IsZero() && !ends(standing) {
 			d.NextOn = handler.FullDay(standing.PaidUntil)
 		}
 	}

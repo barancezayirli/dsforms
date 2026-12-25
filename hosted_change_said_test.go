@@ -10,7 +10,6 @@ import (
 
 	ofservice "github.com/barancezayirli/formward/internal/hosted"
 	"github.com/barancezayirli/formward/internal/pay"
-	"github.com/barancezayirli/formward/internal/stripepay"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
 )
 
@@ -67,9 +66,7 @@ func TestAPlanIsNotKeptWhileABiggerOneIsUnfinished(t *testing.T) { // PAY-AC13, 
 			m := &cutsOff{RoundTripper: c.stripe.Transport()}
 			c.startsAgain(func(d *hostedDeps) {
 				withContact(d)
-				client, err := stripepay.New(stripepay.Options{Key: stripetest.Key, Secret: stripetest.Secret, URL: "https://stripe.invalid", Direct: m, Now: d.now})
-				c.must(err)
-				d.till = client
+				d.paidThrough(t, m)
 			})
 			c.takesOver()
 			ada := c.owner()
