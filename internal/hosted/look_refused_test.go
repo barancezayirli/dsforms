@@ -17,7 +17,8 @@ import (
 // program that stops there is in look_stops_test.go, and the driver in look_test.go.
 
 // TestTheNextLookMakesGoodWhatOneCouldNotAsk, of each question that a look by news asks: nobody
-// loses what they paid for, nobody pays twice, and no news is dropped that wasn't worked on.
+// loses what they paid for, nobody pays twice, no news is dropped that wasn't worked on,
+// and whoever runs the service is told once.
 func TestTheNextLookMakesGoodWhatOneCouldNotAsk(t *testing.T) { // PAY-AC30, PAY-AC32, PAY-R16, E15
 	t.Parallel()
 	const most = 45 // questions: each is refused to an organization of its own
@@ -52,8 +53,9 @@ func TestTheNextLookMakesGoodWhatOneCouldNotAsk(t *testing.T) { // PAY-AC30, PAY
 					told++
 				}
 			}
-			if told != 1 && told != 2 { // sent and not noted: once more rather than never
-				s.t.Errorf("PAY-AC32 %s whoever runs the service was told %d times", when, told)
+			// Once more rather than never, and only where it went out and that couldn't be noted.
+			if told != 1 && !(told == 2 && strings.Contains(when, "SecondTold")) {
+				s.t.Errorf("PAY-AC32 %s whoever runs the service was told %d times, want once", when, told)
 			}
 		}},
 		"what a deleted organization paid for": {func(s *shop, r *running, n int) string {
@@ -80,11 +82,12 @@ func TestTheNextLookMakesGoodWhatOneCouldNotAsk(t *testing.T) { // PAY-AC30, PAY
 			next := func() { q.Unwatched(func() { customer = tt.makes(s, r, n) }) }
 			next()
 			q.EachAloneOf(t, 0, 1, func() { r.LookAtStripe(context.Background()) }, func(refused string) {
+				who := q.Who()[n] // each organization has the next question refused
 				q.Unwatched(func() {
 					r.settled()
 					r.catchesUp()
 					r.catchesUp()
-					when := "looked at again, after a look " + refused
+					when := "looked at again, after a look " + refused + ", of " + who + ","
 					tt.after(s, n, customer, when)
 					if left := s.waits(pay.ACustomer); left != 0 {
 						t.Errorf("PAY-AC30 %s %d news still wait", when, left)
