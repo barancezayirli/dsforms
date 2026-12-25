@@ -453,7 +453,7 @@ Produces: `takeout.Write`; the "Data" tab of an organization's settings
 - [x] PAY-AC41
 
 ### T29 · Delete an organization
-Status: todo
+Status: done
 Covers: PAY-R21, PAY-AC36, PAY-AC37
 Depends on: T21, T28
 Touches: internal/orgs, internal/service, internal/hosted, internal/takeout, internal/roles, internal/cli, hosted.go, templates, e2e
@@ -488,8 +488,8 @@ Produces: `orgs.Remove(id)`
 - PAY-R21: held by the cases of PAY-AC36, PAY-AC37
 
 #### Criteria
-- [ ] PAY-AC36
-- [ ] PAY-AC37
+- [x] PAY-AC36
+- [x] PAY-AC37
 
 ### T30 · Delete your account
 Status: done
