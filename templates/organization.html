@@ -104,7 +104,8 @@
   {{with .Goes}}<ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
   <p class="muted">A copy stays in our own backups until they are too old.</p>
   {{with .Rest}}<p>{{.}}</p>{{end}}
-  <form method="POST" action="{{$.Root}}/admin/organization/delete" data-typed="{{.Name}}">
+  <!-- "from" says that it is this form, pressed: only then is a second press told that it is deleted. -->
+  <form method="POST" action="{{$.Root}}/admin/organization/delete?from=question" data-typed="{{.Name}}">
     {{template "field" (dict "Name" "name" "Label" .Label "Autocomplete" "off" "Error" (.At "name"))}}
     <div class="cluster">
       <button class="btn btn-primary" type="submit">Delete everything</button>
