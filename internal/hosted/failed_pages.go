@@ -53,7 +53,7 @@ func (b *Background) Owed(organization string) func(root string) (map[string]any
 		case s.Confirm:
 			says = "Confirm the payment of " + since + " before " + ends + "."
 		}
-		return map[string]any{"Kind": "info", "Icon": "receipt", "Text": says, "Link": root + fixPage, "LinkText": link}, nil
+		return handler.OwedNotice(says, link, root+fixPage), nil
 	}
 }
 
@@ -65,8 +65,8 @@ func (o *Organization) owing(w http.ResponseWriter, r *http.Request) (standing p
 	switch standing = standing.At(now); {
 	case err != nil:
 		o.Broke(w, err)
-	case !missing(standing, now):
-		http.Redirect(w, r, o.Root+"/admin/plan", http.StatusSeeOther)
+	case !missing(standing, now): // the invoices say how it was put right
+		http.Redirect(w, r, o.Root+"/admin/plan/payment", http.StatusSeeOther)
 	default:
 		return standing, true
 	}
@@ -162,7 +162,6 @@ func (o *Organization) fixData(w http.ResponseWriter, r *http.Request, standing 
 	begins := "The payment failed. Everything still works."
 	switch {
 	case standing.Disputed:
-		d.Heading = "Your payment is disputed"
 		d.Says = "The payment of " + handler.Day(since) + " is disputed, and the bank has taken the money back until that is decided."
 		begins = "The payment was disputed. Everything still works."
 	case standing.Confirm:

@@ -8,9 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/pay"
-	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
 )
 
@@ -32,7 +30,7 @@ func (b *Background) whatIsMissing(ctx context.Context, organization string, cho
 	if going && pay.MonthPaidBack(chosen, b.now()) {
 		err := b.endUnpaid(ctx, chosen.ID)
 		if refused(err) {
-			err = b.byHand(organization, chosen.ID, "A plan whose month was paid back was to end, and an open invoice could not be closed.")
+			err = b.byHand(organization, chosen.ID, paidBackLeftOpen)
 		}
 		return true, err
 	}
@@ -190,7 +188,7 @@ func (b *Background) giveBackLate(ctx context.Context, organization string, kept
 		}
 	}
 	if left {
-		if err := b.byHand(organization, kept.Subscription, "A plan ended for a payment that was missing. What was paid since was not all given back, or an open invoice not closed."); err != nil {
+		if err := b.byHand(organization, kept.Subscription, lateLeftOver); err != nil {
 			return err
 		}
 	}
@@ -199,29 +197,6 @@ func (b *Background) giveBackLate(ctx context.Context, organization string, kept
 
 // refused says that Stripe refuses a request for good: asking again doesn't help.
 func refused(err error) bool { return errors.Is(err, pay.ErrRequest) }
-
-// byHand tells whoever runs the service, once for a subscription, of what Stripe refuses to do
-// for an organization. Where the email doesn't go out, it is an error, and all is tried again.
-func (b *Background) byHand(organization, subscription, what string) error {
-	o, err := b.o.Main.Organization(organization)
-	if err != nil && !errors.Is(err, service.ErrNotFound) {
-		return err
-	}
-	if !b.once("refused/"+subscription, func() bool {
-		return b.toRunner("the email about what Stripe refuses", refusedEmail(o.Name, organization, what))
-	}) {
-		return errors.New("whoever runs the service isn't told yet of what Stripe refused")
-	}
-	return nil
-}
-
-func refusedEmail(name, organization, what string) email {
-	e := written("Something is to be done by hand at Stripe", "Something is to be done by hand at Stripe",
-		"Stripe refuses what the service asked of it, so it is not asked again. "+what,
-		"", "", "Do it by hand at Stripe. The organization:")
-	e.Body = []letter.Span{{Text: sender.OneLine(name, sender.BreaksOrTurns) + "\n" + organization}}
-	return e
-}
 
 // undoPaidBack notes the former plan for the 1st where a change was paid back, the one way in
 // which anything is noted (change.go). By our own standing they have it at once.

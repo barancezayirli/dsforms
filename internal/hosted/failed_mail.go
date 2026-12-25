@@ -2,11 +2,14 @@ package hosted
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/pay"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/urlsafe"
@@ -128,4 +131,33 @@ func (b *Background) failureOf(organization string) (f failure, err error) {
 		f.tries = at.UTC()
 	}
 	return f, nil
+}
+
+// What is left to whoever runs the service, after a payment that was missing.
+const (
+	paidBackLeftOpen = "A plan whose month was paid back was to end, and an open invoice could not be closed."
+	lateLeftOver     = "A plan ended for a payment that was missing. What was paid since was not all given back, or an open invoice not closed."
+)
+
+// byHand tells whoever runs the service, once for a subscription, of what Stripe refuses to do
+// for an organization. Where the email doesn't go out, it is an error, and all is tried again.
+func (b *Background) byHand(organization, subscription, what string) error {
+	o, err := b.o.Main.Organization(organization)
+	if err != nil && !errors.Is(err, service.ErrNotFound) {
+		return err
+	}
+	if !b.once("refused/"+subscription, func() bool {
+		return b.toRunner("the email about what Stripe refuses", refusedEmail(o.Name, organization, what))
+	}) {
+		return errors.New("whoever runs the service isn't told yet of what Stripe refused")
+	}
+	return nil
+}
+
+func refusedEmail(name, organization, what string) email {
+	e := written("Something is to be done by hand at Stripe", "Something is to be done by hand at Stripe",
+		"Stripe refuses what the service asked of it, so it is not asked again. "+what,
+		"", "", "Do it by hand at Stripe. The organization:")
+	e.Body = []letter.Span{{Text: sender.OneLine(name, sender.BreaksOrTurns) + "\n" + organization}}
+	return e
 }
