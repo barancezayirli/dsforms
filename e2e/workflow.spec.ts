@@ -138,7 +138,7 @@ function testProgram(dir: string, names: string[]): string {
   return join(dir, 'names.test');
 }
 
-test('T2-AC2, F5: the Go tests run in seventeen parts beside each other, and every test is in exactly one', async ({ scratch }) => {
+test('T2-AC2, F5: the Go tests run in nineteen parts beside each other, and every test is in exactly one', async ({ scratch }) => {
   const [name] = jobsThatRun(/\bgo test\b/);
   const job = file.jobs[name];
   const steps = job.steps.filter((s) => /\bgo test\b/.test(s.run ?? ''));
@@ -148,7 +148,7 @@ test('T2-AC2, F5: the Go tests run in seventeen parts beside each other, and eve
   ]]);
   const { tests, ...others } = job.strategy!.matrix;
   expect(others, 'nothing else makes parts').toEqual({});
-  expect(tests, 'with the browser job, under the 20 that run at once').toHaveLength(17);
+  expect(tests, 'with the browser job, the 20 that run at once').toHaveLength(19);
   expect(job.strategy!['fail-fast'], 'a part that fails does not stop the others').toBe(false);
 
   // Each part's command, run by the shell as GitHub does. This `go` only says what it was asked for.
@@ -184,7 +184,7 @@ test('T2-AC2, F5: the Go tests run in seventeen parts beside each other, and eve
     ran.push(...here);
   }
   const all = names.flatMap((n) => (n.startsWith('Test') ? [n, `${n}/TestAA`, `${n}/TestZZ`] : [n]));
-  expect(slowParts, 'the slow tests are too long for one part').toBe(5);
+  expect(slowParts, 'the slow tests are too long for one part').toBe(7);
   expect(ran.filter((n, i) => ran.indexOf(n) !== i), 'in two parts').toEqual([]);
   expect(all.filter((n) => !ran.includes(n)), 'in no part').toEqual([]);
 });
@@ -223,7 +223,7 @@ test('T15-AC1: GitHub holds every package to its minimum, by what all parts ran'
   const read = step(job, 'download-artifact');
   expect(read.with).toEqual({ pattern: 'counts-*', path: '${{ runner.temp }}/counts' });
   const folders = parts.strategy!.matrix.tests.map((_, part) => `$RUNNER_TEMP/counts/counts-${part}`);
-  expect(folders).toHaveLength(17);
+  expect(folders).toHaveLength(19);
   const judge = job.steps.filter((s) => s.run);
   expect(judge.map((s) => linesOf(s.run!))).toEqual([[
     `go tool covdata percent -i="${folders.join(',')}" > "$RUNNER_TEMP/percent.txt"`,

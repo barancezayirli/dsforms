@@ -66,14 +66,21 @@ func (b *between) from(meets func(n int) (cut, lost bool)) {
 func opensBetween(t testing.TB, day time.Time) (b *between, s *shop, r *running) {
 	t.Helper()
 	s = newShop(t, 1)
-	b = &between{to: s.stripe.Transport()}
-	client, err := stripepay.New(stripepay.Options{Key: stripetest.Key, Secret: stripetest.Secret, URL: "https://stripe.invalid", Direct: b, Now: s.now})
-	s.must(err)
-	s.client = client
+	b = s.goesBetween()
 	s.at(day)
 	r = s.opens()
 	r.catchesUp()
 	return b, s, r
+}
+
+// goesBetween has the service of a shop ask its Stripe by this way.
+func (s *shop) goesBetween() *between {
+	s.t.Helper()
+	b := &between{to: s.stripe.Transport()}
+	client, err := stripepay.New(stripepay.Options{Key: stripetest.Key, Secret: stripetest.Secret, URL: "https://stripe.invalid", Direct: b, Now: s.now})
+	s.must(err)
+	s.client = client
+	return b
 }
 
 // ready is a shop at a moment in which the next minute has something to do.

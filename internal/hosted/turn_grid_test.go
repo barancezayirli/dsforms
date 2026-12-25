@@ -330,9 +330,31 @@ func (x ready) does(c aTurnCell, n int, with stripetest.Card) {
 	}
 }
 
-// holds plays the cell, and says whether what is in the way met anything.
-func (c aTurnCell) holds(t *testing.T) (met bool) {
-	did, went := c.did(), strings.Split(c.back, "+")
+// aMarch is what cells have in common: the shop once all is done in March, before anything goes back.
+// paid are the payments of it, and payment is which of them is of what.
+type aMarch struct {
+	x       ready
+	paid    []int
+	payment map[string]int
+}
+
+// starts names what they have in common. A payment that is lost was made with a card of its own.
+func (c aTurnCell) starts() string {
+	name := "Small"
+	if c.mail {
+		name = "Small+Email"
+	}
+	name += " then " + cmp.Or(c.steps, "nothing")
+	if c.lost {
+		name += "; " + c.back + " disputed"
+	}
+	return name
+}
+
+// begins plays March.
+func (c aTurnCell) begins(t *testing.T) aMarch {
+	t.Helper()
+	did := c.did()
 	card := func(of string) stripetest.Card {
 		if c.lost && c.back == of {
 			return stripetest.Disputed
@@ -357,7 +379,23 @@ func (c aTurnCell) holds(t *testing.T) (met bool) {
 		}
 		x.r.minute()
 	}
-	paid := x.sums(x.customer)
+	return aMarch{x, x.sums(x.customer), payment}
+}
+
+// copied is the same March for one cell alone. The one it is of has stopped, so the service starts anew.
+func (m aMarch) copied(t *testing.T) aMarch {
+	t.Helper()
+	s := *m.x.shop
+	s.folder, s.stripe, s.aside = m.x.folder.copied(t), m.x.stripe.Copied(t), nil
+	b := s.goesBetween()
+	m.x = ready{b, &s, s.opens(), m.x.customer, m.x.subscription}
+	return m
+}
+
+// holds plays the rest of the cell, and says whether what is in the way met anything.
+func (c aTurnCell) holds(t *testing.T, march aMarch) (met bool) {
+	x, paid, payment := march.x, march.paid, march.payment
+	did, went := c.did(), strings.Split(c.back, "+")
 	if c.owed > 0 {
 		x.credits(c.owed)
 	}
@@ -485,7 +523,9 @@ func (c aTurnCell) holds(t *testing.T) (met bool) {
 	return met
 }
 
-func turnTable(t *testing.T, cells []aTurnCell) {
+// turnTable plays the cells. With shared, those that have March in common play it once and each goes on
+// with a copy, which takes a quarter less. The few play all of it, with a service that didn't stop since.
+func turnTable(t *testing.T, cells []aTurnCell, shared bool) {
 	t.Helper()
 	var mu sync.Mutex
 	met := map[string]bool{}
@@ -496,14 +536,32 @@ func turnTable(t *testing.T, cells []aTurnCell) {
 			}
 		}
 	})
+	plays := func(t *testing.T, cells []aTurnCell, march func(t *testing.T, c aTurnCell) aMarch) {
+		for _, one := range cells {
+			t.Run(one.called(), func(t *testing.T) {
+				t.Parallel()
+				if one.holds(t, march(t, one)) {
+					mu.Lock()
+					defer mu.Unlock()
+					met[one.until] = true
+				}
+			})
+		}
+	}
+	if !shared {
+		plays(t, cells, func(t *testing.T, c aTurnCell) aMarch { return c.begins(t) })
+		return
+	}
+	of := map[string][]aTurnCell{}
 	for _, one := range cells {
-		t.Run(one.called(), func(t *testing.T) {
+		of[one.starts()] = append(of[one.starts()], one)
+	}
+	for _, starts := range slices.Sorted(maps.Keys(of)) {
+		t.Run(starts, func(t *testing.T) {
 			t.Parallel()
-			if one.holds(t) {
-				mu.Lock()
-				defer mu.Unlock()
-				met[one.until] = true
-			}
+			march := of[starts][0].begins(t)
+			march.x.r.stops()
+			plays(t, of[starts], func(t *testing.T, _ aTurnCell) aMarch { return march.copied(t) })
 		})
 	}
 }
@@ -516,29 +574,41 @@ func TestEachMonthIsPaidOnceWhateverWentBackAroundItsTurn(t *testing.T) { // PAY
 	if len(few) < 35 {
 		t.Errorf("%d cells run, want one of each list of steps at least", len(few))
 	}
-	turnTable(t, few)
+	turnTable(t, few, false)
 }
 
 func fewTurns() []aTurnCell { return support.InPairs(turnCells(), aTurnCell.kinds) }
 
-// The rest of it is in two parts, by what they came with.
+// The rest of it, which is all but the few, is in three tests, since each has a part of its own on
+// GitHub (.github/workflows/test.yml).
 
-func TestSlow_AMonthIsPaidOnceWhateverWentBackAroundItsTurn(t *testing.T) { // PAY-AC29, PAY-R12, PAY-R13, design E22, E28, E32, T27 I1, I2, I4
+func TestSlow_AMonthIsPaidOnceWhateverWentBackAfterBigOrNothing(t *testing.T) { // PAY-AC29, PAY-R12, PAY-R13, design E22, E28, E32, T27 I1, I2, I4
 	t.Parallel()
-	turnTable(t, restOfTurns(t, false, 2057))
+	restOfTurns(t, 986, func(c aTurnCell) bool { return !c.mail && !c.addedMailFirst() })
 }
 
-func TestSlow_EachMonthIsPaidOnceWhateverWentBackWhereEmailWasThere(t *testing.T) { // PAY-AC29, PAY-R12, PAY-R13, design E22, E28, E32, T27 I1, I2, I4
+func TestSlow_EachMonthIsPaidOnceWhateverWentBackAfterEmailWasAdded(t *testing.T) { // PAY-AC29, PAY-R12, PAY-R13, design E22, E28, E32, T27 I1, I2, I4
 	t.Parallel()
-	turnTable(t, restOfTurns(t, true, 884))
+	restOfTurns(t, 1071, func(c aTurnCell) bool { return !c.mail && c.addedMailFirst() })
 }
 
-func restOfTurns(t *testing.T, mail bool, want int) []aTurnCell {
+func TestSlow_EveryMonthIsPaidOnceWhateverWentBackWhereEmailWasThere(t *testing.T) { // PAY-AC29, PAY-R12, PAY-R13, design E22, E28, E32, T27 I1, I2, I4
+	t.Parallel()
+	restOfTurns(t, 884, func(c aTurnCell) bool { return c.mail })
+}
+
+func (c aTurnCell) addedMailFirst() bool { return strings.HasPrefix(c.steps+",", addsMail+",") }
+
+// restOfTurns plays those of a part. It has so many with the few, and the three have all.
+func restOfTurns(t *testing.T, want int, isIn func(aTurnCell) bool) {
 	t.Helper()
-	few := fewTurns()
-	all := slices.DeleteFunc(turnCells(), func(c aTurnCell) bool { return c.mail != mail })
+	all, few := turnCells(), fewTurns()
+	if len(all) != 986+1071+884 {
+		t.Errorf("the table has %d cells, and the three parts of it %d", len(all), 986+1071+884)
+	}
+	all = slices.DeleteFunc(all, func(c aTurnCell) bool { return !isIn(c) })
 	if len(all) != want {
 		t.Errorf("this part has %d cells with the few, want %d", len(all), want)
 	}
-	return slices.DeleteFunc(all, func(c aTurnCell) bool { return slices.Contains(few, c) })
+	turnTable(t, slices.DeleteFunc(all, func(c aTurnCell) bool { return slices.Contains(few, c) }), true)
 }
