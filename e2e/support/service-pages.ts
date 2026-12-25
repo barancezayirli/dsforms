@@ -530,7 +530,7 @@ export const ofTheService: ServiceState[] = [
     await here.page.reload();
     await notice(here.page, 'are waiting');
   } },
-  { name: 'the plan, with an exception', template: 'plan.html', who: owner, path: at('/admin/plan'), drawn: 'plan.usage.exception', holds: with_({ forms: 5, messages: 1000, waitlistMail: false }), act: async ({ page, hosted }) => {
+  { name: 'the plan, with an exception', template: 'plan.html', who: owner, path: at('/admin/plan'), drawn: 'plan.usage.exception', holds: with_({ forms: 5, messages: 1000, emails: 0 }), act: async ({ page, hosted }) => {
     hosted.excepts(first, { forms: 8, messages: 1200 }, 400);
     await page.reload();
     await notice(page, '8 forms instead of 5');
@@ -542,7 +542,7 @@ export const ofTheService: ServiceState[] = [
     await main(page).getByRole('button', { name: /create/i }).click();
     await notice(page, 'You use 1 of 1 form');
   } },
-  { name: 'new form, with a plan that has no emails', template: 'form_new.html', who: owner, path: at('/admin/forms/new'), drawn: like('limit.reached.shapes'), holds: with_({ notices: false }) },
+  { name: 'new form, with a plan that has no emails', template: 'form_new.html', who: owner, path: at('/admin/forms/new'), drawn: like('limit.reached.shapes'), holds: with_({ emails: 0 }) },
   // An address outside of the organization (T17): it says yes before a message goes to it.
   { name: 'form settings, an address that has not said yes', template: 'form_edit.html', who: owner, path: at(`/admin/forms/${form.id}/edit`), drawn: 'form.notify.waits', act: (here) => asksStranger(here) },
   { name: 'form settings, an address that no link has gone to', template: 'form_edit.html', who: owner, path: at('/admin/forms/tells-1/edit'), drawn: words('form.notify.waits'), holds: tells(stranger), act: ({ page }) => notice(page, 'gets no emails yet') },
@@ -571,8 +571,8 @@ export const ofTheService: ServiceState[] = [
     await here.page.goto(link);
     await heading(here.page, 'This link is too old');
   } },
-  { name: 'form settings, with a plan that has no emails', template: 'form_edit.html', who: owner, path: at(`/admin/forms/${form.id}/edit`), drawn: like('limit.reached.shapes'), holds: with_({ notices: false }) },
-  { name: 'waitlist settings, with a plan that has no emails', template: 'waitlist_edit.html', who: owner, path: at(`/admin/waitlists/${list.id}/edit`), drawn: like('limit.reached.shapes'), holds: with_({ waitlistMail: false }) },
+  { name: 'form settings, with a plan that has no emails', template: 'form_edit.html', who: owner, path: at(`/admin/forms/${form.id}/edit`), drawn: like('limit.reached.shapes'), holds: with_({ emails: 0 }) },
+  { name: 'waitlist settings, with a plan that has no emails', template: 'waitlist_edit.html', who: owner, path: at(`/admin/waitlists/${list.id}/edit`), drawn: like('limit.reached.shapes'), holds: with_({ emails: 0 }) },
   { name: 'forms, with every form there may be', template: 'dashboard.html', who: admin, path: at('/admin/forms'), drawn: 'limit.reached.shapes', holds: with_({ forms: 1 }) },
   { name: 'forms, while some wait', template: 'dashboard.html', who: owner, path: at('/admin/forms'), drawn: like('limit.waiting.some'), holds: waiting },
   { name: 'home, while some wait', template: 'home.html', who: owner, path: at('/admin'), drawn: like('limit.waiting.some'), holds: waiting },
@@ -585,7 +585,7 @@ export const ofTheService: ServiceState[] = [
   { name: 'form, while some wait, for a member', template: 'form_detail.html', who: member, path: at(`/admin/forms/${form.id}`), drawn: 'limit.reached.member', holds: waiting },
   { name: 'form, after more room', template: 'form_detail.html', who: owner, path: at(`/admin/forms/${form.id}`), drawn: 'limit.waiting.released', holds: with_({}, { forms: [{ ...form, tells: [owner], waits: [{ daysAgo: 1, many: 5 }], cameIn: 5 }] }), act: ({ page }) => notice(page, 'moved to your inbox') },
   { name: 'waitlist, while some wait', template: 'waitlist_detail.html', who: owner, path: at(`/admin/waitlists/${list.id}`), drawn: 'limit.waiting.waitlist', holds: waiting },
-  { name: 'new email, with a plan that has none', template: 'broadcast_new.html', who: owner, path: at(`/admin/waitlists/${list.id}/broadcast`), drawn: 'waitlist.write.plan', holds: with_({ waitlistMail: false }) },
+  { name: 'new email, with a plan that has none', template: 'broadcast_new.html', who: owner, path: at(`/admin/waitlists/${list.id}/broadcast`), drawn: 'waitlist.write.plan', holds: with_({ emails: 0 }) },
   { name: 'new email', template: 'broadcast_new.html', who: owner, path: at(`/admin/waitlists/${list.id}/broadcast`), drawn: { not: '"waitlist.write.empty" with "It goes on after you leave this page."' } },
   { name: 'email to a waitlist, on its way', template: 'broadcast_detail.html', who: owner, path: at(`/admin/waitlists/${list.id}/broadcast`), drawn: 'waitlist.sent.sending', holds: with_({}, { waitlists: [{ ...list, people: ['one@silent.example', 'two@silent.example'] }] }), act: async ({ page }) => {
     await field(page, 'Subject').fill('The doors are open');

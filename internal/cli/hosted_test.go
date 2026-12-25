@@ -93,8 +93,8 @@ func (h *hosted) all() string {
 }
 
 var (
-	smallPlan = []string{"plan", "set", "small", "name=Small", "forms=3", "users=2", "messages=70", "held-days=9", "notices=yes", "waitlist-mail=no", "agents=yes"}
-	bigPlan   = []string{"plan", "set", "big", "name=Big & more", "forms=31", "users=21", "messages=71", "held-days=11", "notices=yes", "waitlist-mail=yes", "agents=no"}
+	smallPlan = []string{"plan", "set", "small", "name=Small", "forms=3", "users=2", "messages=70", "held-days=9", "emails=40", "agents=yes"}
+	bigPlan   = []string{"plan", "set", "big", "name=Big & more", "forms=31", "users=21", "messages=71", "held-days=11", "emails=41", "agents=no"}
 )
 
 // row is the line of a list that begins with a word, in fields.
@@ -131,8 +131,8 @@ func TestTheCommandsForPlansOnARunningService(t *testing.T) { // ORG-AC16
 	works(t, "plan", "set", "small", "agents=no", "users=0")
 
 	list := works(t, "plan", "list")
-	// id, forms, users, messages, held days, notices, waitlist mail, agents, first, organizations, name
-	for _, want := range []string{"small 5 0 70 9 yes no no yes 1 Small", "big 31 21 71 11 yes yes no no 0 Big & more"} {
+	// id, forms, users, messages, held days, emails, agents, first, organizations, name
+	for _, want := range []string{"small 5 0 70 9 40 no yes 1 Small", "big 31 21 71 11 41 no no 0 Big & more"} {
 		if got := strings.Join(row(t, list, strings.Fields(want)[0]), " "); got != want {
 			t.Errorf("ORG-AC16 the list has %q, want %q", got, want)
 		}
@@ -187,7 +187,7 @@ func TestAnExceptionByCommand(t *testing.T) { // ORG-AC17
 	works(t, bigPlan...)
 	id, other := h.organization("Boxworks", "ada@x.example"), h.organization("Greenfield", "omar@x.example")
 
-	works(t, "org", "extra", id, "forms=9", "agents=no", "until=2999-03-31", "why=their campaign, by phone")
+	works(t, "org", "exception", id, "forms=9", "emails=0", "agents=no", "until=2999-03-31", "why=their campaign, by phone")
 	if h.forms(id) != 9 || h.forms(other) != 3 {
 		t.Errorf("ORG-AC17 they have %d and %d forms, want 9 and 3", h.forms(id), h.forms(other))
 	}
@@ -198,7 +198,7 @@ func TestAnExceptionByCommand(t *testing.T) { // ORG-AC17
 	}
 	list := works(t, "org", "list")
 	mine := strings.Join(row(t, list, id), " ")
-	for _, want := range []string{"Boxworks", "small", "forms=9", "agents=no", "2999-03-31", "their campaign, by phone"} {
+	for _, want := range []string{"Boxworks", "small", "forms=9", "emails=0", "agents=no", "2999-03-31", "their campaign, by phone"} {
 		if !strings.Contains(mine, want) {
 			t.Errorf("ORG-AC17 the list has no %q for it: %q", want, mine)
 		}
@@ -208,13 +208,37 @@ func TestAnExceptionByCommand(t *testing.T) { // ORG-AC17
 	}
 
 	// Another one is in its place, whole.
-	works(t, "org", "extra", id, "users=8", "until=2999-04-30", "why=more people")
-	if p, err := h.InForce(id); err != nil || p.Forms != 3 || p.Users != 8 || !p.Agents {
+	works(t, "org", "exception", id, "users=8", "emails=9", "until=2999-04-30", "why=more people")
+	if p, err := h.InForce(id); err != nil || p.Forms != 3 || p.Users != 8 || p.Emails != 9 || !p.Agents {
 		t.Errorf("ORG-AC17 with another exception it has %+v, %v", p, err)
 	}
-	works(t, "org", "extra", id, "none")
-	if p, err := h.InForce(id); err != nil || p.Users != 2 {
+	works(t, "org", "exception", id, "none")
+	if p, err := h.InForce(id); err != nil || p.Users != 2 || p.Emails != 40 {
 		t.Errorf("ORG-AC17 without one it has %+v, %v", p, err)
+	}
+}
+
+// TestTheCommandOfAnExceptionHasItsNewName: the one from before changes nothing, whatever it is
+// given, and names the one there is. An extra is something else now, which is paid.
+func TestTheCommandOfAnExceptionHasItsNewName(t *testing.T) { // PAY-AC17, design §3
+	h := newHosted(t)
+	works(t, smallPlan...)
+	id := h.organization("Boxworks", "ada@x.example")
+	works(t, "org", "exception", id, "users=8", "until=2999-04-30", "why=more people")
+	before := h.all()
+	for _, args := range [][]string{{"org", "extra"}, {"org", "extra", id}, {"org", "extra", id, "none"}, {"org", "extra", id, "forms=9", "until=2999-01-01", "why=x"}, {"org", "extra", "nobody", "none"}} {
+		out, errOut, code := run(args...)
+		if code != 1 || out != "" || !strings.Contains(errOut, "formward org exception") {
+			t.Errorf("PAY-AC17 %q ended with %d, %q and %q; want 1, nothing and the name of the new command", args, code, out, errOut)
+		}
+		if after := h.all(); after != before {
+			t.Fatalf("PAY-AC17 %q changed something.\nbefore:\n%s\nafter:\n%s", args, before, after)
+		}
+	}
+	for _, args := range [][]string{{"org"}, {"--help"}, {"org", "list"}} {
+		if out, errOut, _ := run(args...); regexp.MustCompile(`(?i)\bextras?\b`).MatchString(out + errOut) {
+			t.Errorf("PAY-AC17 %q speaks of an extra still: %s%s", args, out, errOut)
+		}
 	}
 }
 
@@ -229,10 +253,10 @@ func TestACommandForPlansThatCannotWork(t *testing.T) { // ORG-AC16
 	h.must(err)
 	_, err = h.CreateOrganization("Second", all[0].MadeBy)
 	h.must(err)
-	works(t, "org", "extra", id, "users=8", "until=2999-04-30", "why=more people")
+	works(t, "org", "exception", id, "users=8", "until=2999-04-30", "why=more people")
 	before := h.all()
 
-	extra := "org|extra|" + id + "|"
+	exception := "org|exception|" + id + "|"
 	without := func(setting string) string {
 		return strings.Join(slices.DeleteFunc(slices.Clone(append([]string{"plan", "set", "new"}, smallPlan[3:]...)), func(s string) bool { return strings.HasPrefix(s, setting+"=") }), "|")
 	}
@@ -263,30 +287,35 @@ func TestACommandForPlansThatCannotWork(t *testing.T) { // ORG-AC16
 		without("users"):                                    {"new", "users"},
 		without("messages"):                                 {"new", "messages"},
 		without("held-days"):                                {"new", "held-days"},
-		without("notices"):                                  {"new", "notices"},
-		without("waitlist-mail"):                            {"new", "waitlist-mail"},
+		without("emails"):                                   {"new", "emails"},
+		"plan|set|small|emails=-1":                          {"emails", "-1"},
+		"plan|set|small|emails=yes":                         {"emails", "yes"},
+		"plan|set|small|notices=yes":                        {"notices"}, // which a plan had before
+		"plan|set|small|waitlist-mail=no":                   {"waitlist-mail"},
 		without("agents"):                                   {"new", "agents"},
 
-		"org":                       {"Usage: formward org <list|plan|extra|restore>"},
+		"org":                       {"Usage: formward org <list|plan|exception|restore>"},
 		"org|lst":                   {"Unknown command: org lst"},
 		"org|plan":                  {"Usage: formward org plan <organization> <plan>"},
 		"org|plan|" + id:            {"Usage: formward org plan <organization> <plan>"},
 		"org|plan|" + id + "|bigg":  {`no plan "bigg"`},
 		"org|plan|Boxworks|big":     {`no organization "Boxworks"`},
 		"org|plan|" + id + "|small": {"first plan"}, // whoever made it has another one there
-		"org|extra":                 {"Usage: formward org extra"},
-		"org|extra|" + id:           {"Usage: formward org extra"},
-		"org|extra|Boxworks|forms=9|until=2999-01-01|why=x": {`no organization "Boxworks"`},
-		extra + "forms=9|why=x":                             {"until"},
-		extra + "forms=9|until=2999-01-01":                  {"why"},
-		extra + "forms=9|until=2999-01-01|why= ":            {"why"},
-		extra + "until=2999-01-01|why=x":                    {"setting"},
-		extra + "forms=-9|until=2999-01-01|why=x":           {"forms", "-9"},
-		extra + "forms=9|until=2999-02-30|why=x":            {"until", "2999-02-30"},
-		extra + "forms=9|until=tomorrow|why=x":              {"until", "tomorrow"},
-		extra + "forms=9|until=2020-01-01|why=x":            {"until", "2020-01-01"}, // it would never hold
-		extra + "forms=9|until=2999-01-01|why=x|name=y":     {"name"},
-		extra + "forms=9|until=2999-01-01|why=x|first=yes":  {"first"},
+		"org|exception":             {"Usage: formward org exception"},
+		"org|exception|" + id:       {"Usage: formward org exception"},
+		exception + "emails=-1|until=2999-01-01|why=x":          {"emails", "-1"},
+		exception + "notices=no|until=2999-01-01|why=x":         {"notices"},
+		"org|exception|Boxworks|forms=9|until=2999-01-01|why=x": {`no organization "Boxworks"`},
+		exception + "forms=9|why=x":                             {"until"},
+		exception + "forms=9|until=2999-01-01":                  {"why"},
+		exception + "forms=9|until=2999-01-01|why= ":            {"why"},
+		exception + "until=2999-01-01|why=x":                    {"setting"},
+		exception + "forms=-9|until=2999-01-01|why=x":           {"forms", "-9"},
+		exception + "forms=9|until=2999-02-30|why=x":            {"until", "2999-02-30"},
+		exception + "forms=9|until=tomorrow|why=x":              {"until", "tomorrow"},
+		exception + "forms=9|until=2020-01-01|why=x":            {"until", "2020-01-01"}, // it would never hold
+		exception + "forms=9|until=2999-01-01|why=x|name=y":     {"name"},
+		exception + "forms=9|until=2999-01-01|why=x|first=yes":  {"first"},
 	} {
 		out, errOut, code := run(strings.Split(args, "|")...)
 		if code != 1 || out != "" {
@@ -310,9 +339,9 @@ func TestACommandForPlansThatCannotWork(t *testing.T) { // ORG-AC16
 // were said.
 func TestANewPlanSaysEverySettingThatIsLeftOut(t *testing.T) { // ORG-AC16, L2
 	newHosted(t)
-	every := map[string]string{"name": "New", "forms": "3", "users": "2", "messages": "7", "held-days": "9", "notices": "yes", "waitlist-mail": "no", "agents": "yes"}
-	for _, given := range [][]string{{"name"}, {"forms"}, {"agents", "held-days"}, {"name", "forms", "users", "messages"}, {"messages", "waitlist-mail", "notices"},
-		{"name", "users", "messages", "held-days", "notices", "agents"}, {"first"}, {"first", "name"}} {
+	every := map[string]string{"name": "New", "forms": "3", "users": "2", "messages": "7", "held-days": "9", "emails": "40", "agents": "yes"}
+	for _, given := range [][]string{{"name"}, {"forms"}, {"agents", "held-days"}, {"name", "forms", "users", "messages"}, {"messages", "emails"},
+		{"name", "users", "messages", "held-days", "agents"}, {"first"}, {"first", "name"}} {
 		args := []string{"plan", "set", "pro"}
 		for _, name := range given {
 			value := every[name]
@@ -366,7 +395,7 @@ func TestAStrangersWordsStayOnTheirLine(t *testing.T) { // ORG-AC16
 // the help names neither, and no database is made (ORG-R18).
 func TestTheCommandsForPlansAreOfTheHostedServiceAlone(t *testing.T) { // ORG-AC29
 	in := newInstall(t)
-	words := []string{"plan", "plan|list", strings.Join(smallPlan, "|"), "org", "org|list", "org|restore|a|b", "org|plan|a|b", "org|extra|a|none"}
+	words := []string{"plan", "plan|list", strings.Join(smallPlan, "|"), "org", "org|list", "org|restore|a|b", "org|plan|a|b", "org|exception|a|none"}
 	for _, set := range []string{"not set", "empty"} {
 		t.Setenv("HOSTED_DIR", "")
 		if set == "not set" {
@@ -390,7 +419,7 @@ func TestTheCommandsForPlansAreOfTheHostedServiceAlone(t *testing.T) { // ORG-AC
 	if code != 1 || !strings.HasPrefix(errOut, "Formward: unknown command \"plann\"\n") {
 		t.Errorf("ORG-AC16 on the hosted service a wrong word ends with %d and %q", code, errOut)
 	}
-	for _, line := range []string{"  formward plan <cmd> [args]    list, set\n", "  formward org <cmd> [args]     list, plan, extra, restore\n",
+	for _, line := range []string{"  formward plan <cmd> [args]    list, set\n", "  formward org <cmd> [args]     list, plan, exception, restore\n",
 		"  formward backup <cmd>         create\n"} {
 		if !strings.Contains(errOut, line) {
 			t.Errorf("ORG-AC16 on the hosted service the help has no %q:\n%s", line, errOut)
@@ -408,7 +437,7 @@ func TestACommandForPlansWithoutItsDatabase(t *testing.T) { // ORG-AC29, E15
 	for what, dir := range map[string]string{"a folder that isn't there": filepath.Join(folder, "typo"), "organizations without the main database": lost} {
 		t.Setenv("HOSTED_DIR", dir)
 		before := dirstate.Of(t, folder)
-		for _, args := range [][]string{{"plan", "list"}, smallPlan, {"org", "list"}, {"org", "plan", "a", "b"}, {"org", "extra", "a", "none"}} {
+		for _, args := range [][]string{{"plan", "list"}, smallPlan, {"org", "list"}, {"org", "plan", "a", "b"}, {"org", "exception", "a", "none"}} {
 			out, errOut, code := run(args...)
 			if code != 1 || out != "" || !strings.HasPrefix(errOut, "Error") || !strings.Contains(errOut, dir) {
 				t.Errorf("E15 with %s %q ended with %d, %q, %q; want 1 and the folder named", what, args, code, out, errOut)

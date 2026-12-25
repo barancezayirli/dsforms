@@ -101,6 +101,11 @@ type Background struct {
 	// organization.
 	limitMail underway.Latest[struct{}]
 
+	// counting is a place for each email that is being counted, and countLater has one
+	// telling of an organization wait for such a place (oneEmail).
+	counting   *broadcaster.Turns
+	countLater underway.Latest[struct{}]
+
 	mu      sync.Mutex
 	looking map[string]bool                // that a look is telling now
 	senders map[string]*broadcaster.Worker // of the organizations that are open
@@ -161,7 +166,8 @@ func NewBackground(o BackgroundOptions) *Background {
 		looking: map[string]bool{}, notes: map[string]*mailNote{}, awaited: map[string]chan struct{}{},
 		notices:       broadcaster.NewTurns(min(o.AtOnce, max(1, o.Orgs.Limit()/2))),
 		welcomes:      slowly(welcomesToOne, 24*time.Hour/welcomesToOne, o.Now, o.Work),
-		welcomesOfOne: slowly(welcomesOfOne, 24*time.Hour/welcomesOfOne, o.Now, o.Work)}
+		welcomesOfOne: slowly(welcomesOfOne, 24*time.Hour/welcomesOfOne, o.Now, o.Work),
+		counting:      broadcaster.NewTurns(o.Orgs.Limit() / 2)}
 	// Without a mail server a night does none of the work of it.
 	if o.Accounts != nil {
 		o.Nightly = append(slices.Clip(o.Nightly), Nightly{Name: "limits", Do: func(_ context.Context, one *orgs.Org) error {
@@ -755,7 +761,9 @@ func (b *Background) SendMail(ctx context.Context) {
 			return
 		}
 		// One that may not send now is not opened: it would keep others from their place.
-		if b.mayMail(id, waitlistMail) != nil {
+		room, err := roomOf(b.o.Main, id, plan.Emails)
+		b.say("may an email go out", id, err)
+		if err != nil || room.Full() {
 			continue
 		}
 		b.mu.Lock()
@@ -770,7 +778,7 @@ func (b *Background) SendMail(ctx context.Context) {
 		if has {
 			continue
 		}
-		err := b.o.Orgs.UseToStay(ctx, id, func(o *orgs.Org) error {
+		err = b.o.Orgs.UseToStay(ctx, id, func(o *orgs.Org) error {
 			b.haveLook(o)
 			return nil
 		})
@@ -826,15 +834,23 @@ func (b *Background) StartSender(o *orgs.Org, w *broadcaster.Worker) {
 	id := o.ID
 	w.Turns, w.Store = b.turns, noting{w.Store, b, o}
 	o.WhenUsual(w.Notify)
+	// Of the one email that May let through: one goroutine sends, one after another.
+	var went func(handed bool)
 	w.May = func() (bool, error) {
-		err := b.mayMail(id, waitlistMail)
+		emails, err := b.mayMail(id)
+		var one func(bool)
+		if err == nil {
+			one, err = b.oneEmail(id, emails)
+		}
 		if err != nil {
 			// Its place is another's while it may not send. What it noted stays.
 			b.release(id)
 		}
 		// The log has it already where the plan can't be read.
+		went = one
 		return err == nil, nil
 	}
+	w.Sent = func(handed bool) { went(handed) }
 	b.mu.Lock()
 	b.senders[id] = w
 	b.mu.Unlock()

@@ -9,6 +9,7 @@ package plan
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 )
@@ -16,16 +17,18 @@ import (
 // Plan is what an organization gets. Each number is 0 or more, and 0 means none:
 // a Plan can't say "no limit". HeldDays has a maximum too. New makes one.
 type Plan struct {
-	Name                          string
-	Forms, Users, Messages        int // messages are for one month
-	HeldDays                      int // how long a held message is kept
-	Notices, WaitlistMail, Agents bool
+	Name                   string
+	Forms, Users, Messages int // messages are for one month
+	HeldDays               int // how long a held message is kept
+	Emails                 int // for one month, about messages and to waitlists, each to one address
+	Agents                 bool
 }
 
 // Change is some of the settings of a plan. Nil is left as it is.
 type Change struct {
 	Forms, Users, Messages, HeldDays *int
-	Notices, WaitlistMail, Agents    *bool
+	Emails                           *int
+	Agents                           *bool
 }
 
 // maxHeldDays is the longest a held message may be kept: ten years.
@@ -61,8 +64,7 @@ func (c Change) settings() []setting {
 		number("users", c.Users),
 		number("messages", c.Messages),
 		number("held days", c.HeldDays),
-		{name: "notices", said: c.Notices != nil},
-		{name: "waitlist mail", said: c.WaitlistMail != nil},
+		number("emails", c.Emails),
 		{name: "agents", said: c.Agents != nil},
 	}
 }
@@ -73,8 +75,7 @@ func (c Change) Over(p Plan) Plan {
 	take(&p.Users, c.Users)
 	take(&p.Messages, c.Messages)
 	take(&p.HeldDays, c.HeldDays)
-	take(&p.Notices, c.Notices)
-	take(&p.WaitlistMail, c.WaitlistMail)
+	take(&p.Emails, c.Emails)
 	take(&p.Agents, c.Agents)
 	return p
 }
@@ -123,6 +124,26 @@ func NewException(c Change, lastDay time.Time) (Exception, error) {
 	return Exception{Change: c, LastDay: lastDay}, nil
 }
 
+// Extra is what something that is paid beside a plan adds to it. Each number is 0 or more.
+type Extra struct {
+	Forms, Users, Messages, Emails int
+}
+
+// Check refuses a number below zero, and names it.
+func (x Extra) Check() error {
+	return Change{Forms: &x.Forms, Users: &x.Users, Messages: &x.Messages, Emails: &x.Emails}.Check()
+}
+
+// with is p with what x adds. A sum stops at the greatest number there is.
+func (x Extra) with(p Plan) Plan {
+	add := func(to *int, more int) { *to += min(more, math.MaxInt-*to) }
+	add(&p.Forms, x.Forms)
+	add(&p.Users, x.Users)
+	add(&p.Messages, x.Messages)
+	add(&p.Emails, x.Emails)
+	return p
+}
+
 // InForce is what an organization has now: its plan with its exception. Only it
 // answers, so nobody can ask the plan and forget the exception.
 type InForce struct{ Plan }
@@ -134,8 +155,12 @@ func (e Exception) Holds(now time.Time) bool {
 	return !e.LastDay.IsZero() && now.Before(over)
 }
 
-// Effective is what holds at the time now. The zero Exception changes nothing.
-func Effective(p Plan, e Exception, now time.Time) InForce {
+// Effective is what holds at the time now: what the plan and the extras give together, and in
+// its place each number that the exception names. The zero Exception changes nothing.
+func Effective(p Plan, extras []Extra, e Exception, now time.Time) InForce {
+	for _, x := range extras {
+		p = x.with(p)
+	}
 	if !e.Holds(now) {
 		return InForce{p}
 	}
@@ -160,10 +185,11 @@ const (
 	Users    Limit = "users"
 	Messages Limit = "messages"
 	Held     Limit = "held" // held messages that can be read: as many as the plan has messages
+	Emails   Limit = "emails"
 )
 
 // AllLimits is every Limit there is.
-var AllLimits = []Limit{Forms, Users, Messages, Held}
+var AllLimits = []Limit{Forms, Users, Messages, Held, Emails}
 
 // Usage is what an organization uses: forms and people now, messages in one month.
 type Usage struct {
@@ -173,6 +199,8 @@ type Usage struct {
 	// Held is this month's held messages that came within the allowance.
 	// Deleting one never lowers it (ORG-R14, E8).
 	Held int
+	// Emails is how many of this month are counted.
+	Emails int
 }
 
 // Room is how one limit and what is used of it stand to each other. The zero
@@ -197,6 +225,8 @@ func (p InForce) Room(l Limit, u Usage) Room {
 		return Room{Limit: l, Used: u.Messages, Of: p.Messages}
 	case Held:
 		return Room{Limit: l, Used: u.Held, Of: p.Messages}
+	case Emails:
+		return Room{Limit: l, Used: u.Emails, Of: p.Emails}
 	default:
 		return Room{Limit: l}
 	}

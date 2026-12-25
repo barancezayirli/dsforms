@@ -67,6 +67,10 @@ type Worker struct {
 	// is always.
 	May func() (bool, error)
 
+	// Sent is told, after each email that May let through, whether it was handed over or may
+	// have been: with false it surely was not sent. Nil is none.
+	Sent func(handed bool)
+
 	signal     chan struct{}
 	signalOnce sync.Once
 	startOnce  sync.Once
@@ -202,10 +206,17 @@ func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (b
 		}
 	}
 
+	sent := func(handed bool) {
+		if w.Sent != nil {
+			w.Sent(handed)
+		}
+	}
+
 	// Written before the email is handed over, so that whatever ends the program
 	// from here on, it is not sent twice. One that can't be written is not sent.
 	started, err := w.Store.StartDelivery(d.ID)
 	if err != nil || !started {
+		sent(false)
 		return true, err
 	}
 
@@ -252,7 +263,11 @@ func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (b
 			return err
 		}
 	}
-	if err := answer(); err != nil {
+	// Told after the answer is noted: nothing that whoever is told does holds that up.
+	handed := sendErr == nil || errors.As(sendErr, &lost) || errors.Is(sendErr, errPanicked)
+	err = answer()
+	sent(handed)
+	if err != nil {
 		w.keep(answer)
 		return true, err
 	}
@@ -307,6 +322,9 @@ func (w *Worker) runOnceSafely() (n int, err error) {
 	return n, err
 }
 
+// errPanicked is a send that broke off: nobody knows how far it got.
+var errPanicked = errors.New("panic")
+
 // sendGuarded calls the mailer, converting a panic into an ordinary error so one
 // malformed recipient costs that delivery rather than the batch or the process.
 func (w *Worker) sendGuarded(id, to, subject string, l letter.Letter) (err error) {
@@ -321,7 +339,7 @@ func (w *Worker) sendGuarded(id, to, subject string, l letter.Letter) (err error
 		panicked = false
 	})
 	if panicked {
-		return fmt.Errorf("panic while sending to %s", to)
+		return fmt.Errorf("%w while sending to %s", errPanicked, to)
 	}
 	return err
 }

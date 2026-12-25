@@ -17,6 +17,20 @@ type Turns struct {
 // NewTurns lets so many go on at once.
 func NewTurns(atOnce int) *Turns { return &Turns{free: max(atOnce, 1)} }
 
+// Try takes a turn that is free now, and is false where there is none. Give ends it.
+func (t *Turns) Try() bool {
+	if t == nil {
+		return true
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.free == 0 {
+		return false
+	}
+	t.free--
+	return true
+}
+
 // take waits for a turn, and is false when stopping is closed first. A nil Turns has no
 // end of them.
 func (t *Turns) take(stopping <-chan struct{}) bool {
