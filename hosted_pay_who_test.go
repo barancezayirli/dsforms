@@ -53,6 +53,11 @@ func (c *counter) addressesOfPaying() map[string]routeAsks {
 	return all
 }
 
+// onlyWithStripe says that an address below /admin is there where plans are sold alone. Who may
+// ask there is held by the tests in this file, so the walks of the organizations leave it out where
+// WITH_STRIPE gives each service a Stripe. That all of them are below it is held just below.
+func onlyWithStripe(path string) bool { return strings.HasPrefix(path, "/admin/plan/") }
+
 // TestEveryAddressOfPayingAsksForAnOwner: by its route, whatever its page does then.
 func TestEveryAddressOfPayingAsksForAnOwner(t *testing.T) { // PAY-AC11, PAY-R5, design §3
 	t.Parallel()

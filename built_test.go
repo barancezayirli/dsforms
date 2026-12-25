@@ -33,6 +33,9 @@ type build struct {
 	// unraced is not watched for races, for a crowd: SQLite is watched too, which takes so much
 	// of the processor that the crowd gets nothing else done.
 	unraced bool
+	// clocked has it live by a clock that the test moves on (program_clock_test.go). It isn't watched
+	// for races either.
+	clocked bool
 	once    sync.Once
 }
 
