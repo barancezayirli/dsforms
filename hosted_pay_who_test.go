@@ -28,6 +28,12 @@ func (c *counter) waysToPay() map[string]string {
 		// To another card on Stripe's page, and back to the plan; and what was noted is taken back.
 		"POST /admin/plan/choose/{plan}/card": "/admin" + c.payFor("small") + "/card",
 		"POST /admin/plan/keep":               "/admin" + keepAt,
+		// An extra (T25): added, with another card, stopped, and kept after all.
+		"GET /admin/plan/extras/{extra}":       "/admin" + c.extraAt("mail"),
+		"POST /admin/plan/extras/{extra}":      "/admin" + c.extraAt("mail"),
+		"POST /admin/plan/extras/{extra}/card": "/admin" + c.extraAt("mail") + "/card",
+		"POST /admin/plan/extras/{extra}/stop": "/admin" + c.extraAt("mail") + "/stop",
+		"POST /admin/plan/extras/{extra}/keep": "/admin" + c.extraAt("mail") + "/keep",
 	}
 }
 

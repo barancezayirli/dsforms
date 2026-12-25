@@ -1,8 +1,8 @@
 import type { BrowserContextOptions, Page } from '@playwright/test';
-import { expect, navigations, notAsked, ofPaying, test as ofTheService, type Holds } from './support/hosted.ts';
-import { button, heading, main, notices, says } from './support/parts.ts';
+import { expect, navigations, notAsked, ofExtras, ofPaying, test as ofTheService, type Holds } from './support/hosted.ts';
+import { beside, button, fitsAcross, heading, main, notices, says, tabsTo } from './support/parts.ts';
 import { wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
-import { atStripe, leaves, pays, saysToTheBank, sold, sums } from './support/stripe.ts';
+import { atStripe, cents, leaves, pays, saysToTheBank, sold, sums } from './support/stripe.ts';
 
 // Choosing a plan and paying for it in a browser (T22 of phase 3; planning/design/batch-8 and batch-2, plan.choose.three,
 // plan.pay.first, .waits, .nothing, .closed, plan.choose.done). What each sum is, two at once, a Stripe that is away and who
@@ -43,11 +43,7 @@ async function chooses(page: Page, name = 'Middle') {
 }
 
 /** What stands beside "Today", in cents. */
-async function today(page: Page): Promise<number> {
-  const words = await main(page).locator('.field-key', { hasText: /^\s*Today\s*$/ }).locator('xpath=following-sibling::*[1]').innerText();
-  return cents(words);
-}
-const cents = (words: string) => Math.round(Number.parseFloat(words.match(/\$([\d,]+(?:\.\d\d)?)/)?.[1]?.replace(/,/g, '') ?? 'NaN') * 100);
+const today = async (page: Page) => cents(await beside(page, 'Today'));
 
 for (const javaScriptEnabled of [true, false]) {
   const how = javaScriptEnabled ? 'with a script' : 'without a script';
@@ -191,27 +187,19 @@ test('PAY-AC10, plan.pay.closed: Stripe is away, and then it is not', async ({ o
 
 test('PAY-AC7: at 320 px, by the keyboard alone, to the payment page', async ({ opens }) => {
   const page = await opens(undefined, ada, { viewport: { width: 320, height: 640 } });
-  const reaches = async (name: string | RegExp) => {
-    for (let n = 0; n < 60; n++) {
-      await page.keyboard.press('Tab');
-      if (await page.evaluate(() => (document.activeElement as HTMLInputElement | null)?.labels?.[0]?.textContent ?? document.activeElement?.textContent ?? '').then((is) => (typeof name === 'string' ? is.trim() === name : name.test(is)))) return;
-    }
-    throw new Error(`Tab never comes to ${name}`);
-  };
-  const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth), 'nothing is scrolled sideways').toBeLessThanOrEqual(320);
-  await fits();
-  await reaches('See plans');
+  await fitsAcross(page);
+  await tabsTo(page, 'See plans');
   await page.keyboard.press('Enter');
   await heading(page, 'Choose a plan');
-  await fits();
-  await reaches('Upgrade');
+  await fitsAcross(page);
+  await tabsTo(page, 'Upgrade');
   await page.keyboard.press('Enter');
   await heading(page, 'Upgrade to the Middle plan');
-  await fits();
-  await reaches(/Email, 5,000 a month/);
+  await fitsAcross(page);
+  await tabsTo(page, /Email, 5,000 a month/);
   await page.keyboard.press('Space');
   await expect(extra(page)).toBeChecked();
-  await reaches(toPay);
+  await tabsTo(page, toPay);
   await page.keyboard.press('Enter');
   expect((await sums(page)).monthly).toBe(480_000 + 240_000);
 });
@@ -222,7 +210,7 @@ test('PAY-AC40: from a limit to the plans at 320 px, by the keyboard alone, and 
   for (let n = 0; n < 60 && !(await way.evaluate((is) => is === document.activeElement)); n++) await page.keyboard.press('Tab');
   await expect(way, 'Tab comes to it').toBeFocused();
   await expect(main(page)).not.toContainText('Ask us for more');
-  expect(await page.evaluate(() => document.documentElement.scrollWidth), 'nothing is scrolled sideways').toBeLessThanOrEqual(320);
+  await fitsAcross(page);
   await page.keyboard.press('Enter');
   await heading(page, 'Choose a plan');
 
@@ -317,7 +305,8 @@ test('GRD-R11: every address and every sentence of paying is come to', async ({ 
   ];
   for (const [file, all] of words) {
     expect.soft(all.length, `the words of ${file}`).toBeGreaterThan(0);
-    expect.soft(all.filter((one) => !seen.includes(one) && !(one in unseen)), `words of ${file} that were not seen`).toEqual([]);
+    const ofAnother = ofExtras.partsOf[file.replace('templates/', '')]?.says ?? []; // extras.spec.ts comes to them
+    expect.soft(all.filter((one) => !seen.includes(one) && !(one in unseen) && !ofAnother.includes(one)), `words of ${file} that were not seen`).toEqual([]);
   }
 });
 
