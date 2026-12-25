@@ -17,7 +17,8 @@ test('GRD-AC35: every address that takes something is on the written list of act
   const taking = registered('Post');
   expect(taking.length, 'the search finds the routes').toBeGreaterThan(25);
   const listed = [...all.flatMap((a) => a.post ?? []), ...Object.keys(notFromAPage), ...onlyOnTheService.posts];
-  expect(taking.filter((path) => !listed.includes(path)), 'not in support/actions.ts').toEqual([]);
+  // What ends in /* takes nothing: it refuses whatever else is below.
+  expect(taking.filter((path) => !listed.includes(path) && !path.endsWith('/*')), 'not in support/actions.ts').toEqual([]);
   expect(listed.filter((path) => !taking.includes(path)), 'in support/actions.ts, and the program has no such address').toEqual([]);
 });
 

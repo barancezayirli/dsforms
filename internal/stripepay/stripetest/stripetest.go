@@ -144,22 +144,14 @@ func New(t testing.TB) *Stripe {
 	return s
 }
 
-// Serve has it answer at URL too, for a program or a browser. Transport is the way without a
-// network, which also works while a test holds the clock (testing/synctest).
+// Serve has it answer at URL too, for a program or a browser, with the pages of browser.go.
+// Transport is the way without a network, which also works while a test holds the clock
+// (testing/synctest).
 func (s *Stripe) Serve() *Stripe {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got, err := s.answer(r)
-		if err != nil {
-			panic(http.ErrAbortHandler) // the connection is cut
-		}
-		defer got.Body.Close()
-		for name, all := range got.Header {
-			w.Header()[name] = all
-		}
-		w.WriteHeader(got.StatusCode)
-		_, _ = io.Copy(w, got.Body)
-	}))
-	s.URL = server.URL
+	var all http.Handler
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { all.ServeHTTP(w, r) }))
+	all = s.At("http://" + server.Listener.Addr().String())
+	server.Start()
 	s.t.Cleanup(server.Close)
 	return s
 }
@@ -266,6 +258,40 @@ func (s *Stripe) Does(method, where string, form ...string) map[string]any {
 		s.t.Fatal(err)
 	}
 	return out
+}
+
+// Forgets has these be no more, as if they had never been here. The real Stripe does that to
+// nothing that was paid: it is what somebody sees who asks with the key of another account.
+func (s *Stripe) Forgets(ids ...string) {
+	s.t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, id := range ids {
+		o := s.objects[id]
+		if o == nil {
+			s.t.Fatalf("stripetest: there is no %q to forget", id)
+		}
+		delete(s.objects, id)
+		s.order = slices.DeleteFunc(s.order, func(one string) bool { return one == id })
+		s.kinds[o["object"]] = slices.DeleteFunc(s.kinds[o["object"]], func(one obj) bool { return one["id"] == id })
+	}
+}
+
+// Deletes is somebody who works in Stripe and deletes a customer: what they paid for ends, and
+// their lists are empty from then on.
+func (s *Stripe) Deletes(customer string) {
+	s.t.Helper()
+	all, _ := s.Does("GET", "subscriptions", "customer", customer, "limit", "100")["data"].([]any)
+	for _, one := range all {
+		s.Does("DELETE", "subscriptions/"+text(one.(obj)["id"]))
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, no := s.one("customer", customer, "customer")
+	if no != nil {
+		s.t.Fatalf("stripetest: there is no %q to delete", customer)
+	}
+	c["deleted"] = true
 }
 
 // Meets has one request go wrong: the next that matches, such as "POST /v1/refunds" or

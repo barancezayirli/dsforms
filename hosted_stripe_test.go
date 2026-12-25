@@ -596,3 +596,23 @@ func TestTheGuideNamesEverySettingOfAPlan(t *testing.T) { // PAY-AC3, design §2
 		t.Error("PAY-AC3 the guide in docs/hosted.md doesn't say how to change a price: add the new one, then archive the old one")
 	}
 }
+
+// TestTheGuideSaysWhatOfACardIsInACopy: whoever keeps the copies has to know that it is there
+// (review M5 of T21).
+func TestTheGuideSaysWhatOfACardIsInACopy(t *testing.T) { // PAY-R14, design §2
+	t.Parallel()
+	raw, err := os.ReadFile("docs/hosted.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range strings.Split(string(raw), "\n## ") {
+		if title, _, _ := strings.Cut(part, "\n"); strings.Contains(title, "copying the service") {
+			guide := strings.Join(strings.Fields(part), " ")
+			if !regexp.MustCompile(`(?i)\bcard\b[^.:]*\bbrand\b[^.:]*\blast four digits\b`).MatchString(guide) {
+				t.Error("PAY-R14 the guide's part on copies doesn't say that the card's kind, brand and last four digits are in one")
+			}
+			return
+		}
+	}
+	t.Fatal("docs/hosted.md has no part on copying the service")
+}

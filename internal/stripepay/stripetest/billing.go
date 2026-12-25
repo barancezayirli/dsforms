@@ -134,7 +134,7 @@ func (s *Stripe) invoice(sub obj, reason string, lines []obj) obj {
 	number := len(s.all("invoice", nil)) + 1
 	i := s.make("in", "invoice", s.bill(sub, reason, lines))
 	id := text(i["id"])
-	i["number"], i["hosted_invoice_url"], i["invoice_pdf"] = fmt.Sprintf("MADEUP01-%04d", number), "https://invoice.example/i/"+id, "https://invoice.example/i/"+id+"/pdf"
+	i["number"], i["hosted_invoice_url"], i["invoice_pdf"] = fmt.Sprintf("MADEUP01-%04d", number), s.place("invoice", "/i/"+id), s.place("invoice", "/i/"+id+"/pdf")
 	i["status"], i["status_transitions"] = "open", obj{"finalized_at": s.unix(), "paid_at": nil, "voided_at": nil}
 	i["auto_advance"], i["_subscription"] = true, sub["id"]
 	i["lines"] = list("invoices/"+id+"/lines", lines[:min(within, len(lines))], len(lines) > within)
@@ -256,7 +256,7 @@ func (s *Stripe) isPaid(i, sub obj) {
 }
 
 func listInvoices(r request) (any, *refusal) {
-	return r.page("invoices", r.s.all("invoice", func(o obj) bool {
+	return r.ofCustomer("invoices", r.s.all("invoice", func(o obj) bool {
 		return r.matches(o, "customer", "status") && (r.get("subscription") == "" || o["_subscription"] == r.get("subscription"))
 	}))
 }
@@ -370,21 +370,20 @@ func payBack(r request) (any, *refusal) {
 	if no != nil {
 		return nil, no
 	}
-	left := whole(charge["amount"]) - whole(charge["amount_refunded"])
-	if left > 0 { // what is disputed has already gone back, by way of the bank
-		for _, d := range s.all("dispute", func(o obj) bool { return o["charge"] == id && o["status"] != "won" }) {
-			left = max(left-whole(d["amount"]), 0)
-		}
+	left, disputed := whole(charge["amount"])-whole(charge["amount_refunded"]), false
+	// What is disputed has gone back already, by way of the bank. Once a dispute is won it is there
+	// again, and is paid back as any other payment, though the charge still says "disputed".
+	for _, d := range s.all("dispute", func(o obj) bool {
+		return o["charge"] == id && o["status"] != "won" && o["status"] != "warning_closed"
+	}) {
+		left, disputed = max(left-whole(d["amount"]), 0), true
 	}
 	cents := left
 	if r.form.Has("amount") {
 		cents = r.number("amount")
 	}
 	switch {
-	case charge["disputed"] == true && r.form.Has("amount"):
-		s.t.Errorf("stripetest: to give back a part of a disputed payment was not tried")
-		return nil, bad("Refund amount is greater than unrefunded amount on charge")
-	case charge["disputed"] == true && left == 0:
+	case disputed && (r.form.Has("amount") || left == 0):
 		return nil, refuse(400, "invalid_request_error", "charge_disputed", "Charge "+id+" has been charged back; cannot issue a refund.")
 	case left == 0:
 		return nil, refuse(400, "invalid_request_error", "charge_already_refunded", "Charge "+id+" has already been refunded.")
@@ -401,7 +400,8 @@ func payBack(r request) (any, *refusal) {
 	return o, nil
 }
 
-// winDispute is how a dispute is won in test mode, as Stripe documents it, not tried.
+// winDispute is how a dispute is won in test mode. The charge says "disputed" for good all the same:
+// only the dispute itself says that the sum came back.
 func winDispute(r request) (any, *refusal) {
 	if r.get("evidence[uncategorized_text]") != "winning_evidence" {
 		return r.s.settleDispute(r.id, "lost")
@@ -415,6 +415,28 @@ func (s *Stripe) settleDispute(id, how string) (any, *refusal) {
 		return nil, no
 	}
 	d["status"] = how
-	s.tell("charge.dispute.closed", d)
+	if how == "won" || how == "lost" || how == "warning_closed" {
+		s.tell("charge.dispute.closed", d)
+	} else {
+		s.tell("charge.dispute.updated", d)
+	}
 	return d, nil
+}
+
+// Decides is what the bank says of the last disputed payment of a customer: the status that the
+// dispute has from then on, such as "won", "lost", "under_review" or "warning_closed".
+func (s *Stripe) Decides(customer, status string) {
+	s.t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	all := s.all("dispute", func(d obj) bool {
+		charge := s.objects[text(d["charge"])]
+		return charge != nil && charge["customer"] == customer
+	})
+	if len(all) == 0 {
+		s.t.Fatalf("stripetest: no payment of %q is disputed", customer)
+	}
+	if _, no := s.settleDispute(text(all[len(all)-1]["id"]), status); no != nil {
+		s.t.Fatalf("stripetest: %v", no)
+	}
 }

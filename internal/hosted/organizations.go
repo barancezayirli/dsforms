@@ -33,6 +33,8 @@ type Organization struct {
 	Main     *service.Main
 	Store    *store.Store // the organization's own database
 	Exports  *Exports
+	// Behind asks Stripe, where that is set up.
+	Behind *Background
 }
 
 // The words of a role. can is what it may do where the roles stand side by side, and
@@ -434,7 +436,8 @@ func (o *Organization) NewPage(w http.ResponseWriter, r *http.Request) {
 func (o *Organization) newPage(w http.ResponseWriter, r *http.Request, full bool, typed string, wrong handler.Mistakes) {
 	d := handler.NewOrganizationData{PageData: o.Shell(w, r, "New organization", "organization"), Typed: typed, Mistakes: wrong}
 	if full {
-		d.Box = o.Accounts.noSecondOne()
+		user, _ := auth.UserFromContext(r.Context())
+		d.Box = o.Accounts.noSecondOne(user.ID)
 	}
 	o.Render(w, "organization_new.html", d)
 }
@@ -444,8 +447,42 @@ func (o *Organization) Create(w http.ResponseWriter, r *http.Request) {
 	o.Accounts.create(w, r, o.newPage, func(_ http.ResponseWriter, _ *http.Request, home string) string { return home })
 }
 
-func (a *Accounts) noSecondOne() map[string]any {
-	return handler.MoreBox("buildings", "", freeOne, a.Contact)
+// noSecondOne is the box of whoever has a free organization. While they own it and something is
+// sold that costs, it names that one and leads to its plans.
+func (a *Accounts) noSecondOne(userID string) map[string]any {
+	asking := handler.Asking{More: handler.More{Contact: a.Contact}, Changes: true}
+	var name string
+	if a.Sells {
+		var err error
+		if name, asking.Plans.At, err = a.plansOfTheFreeOne(userID); err != nil {
+			log.Printf("the way to the plans on the page of a new organization: %v", err)
+		}
+	}
+	box := asking.Box(asking.Plans.At != "", "buildings", "", freeOne)
+	if asking.Plans.At != "" {
+		box["Text"] = strings.TrimSuffix(freeOne, ".") + ": "
+		box["Words"] = []handler.Piece{{Text: name, Strong: true}, {Text: "."}}
+	}
+	return box
+}
+
+// plansOfTheFreeOne are the name of the free organization that userID owns and the page of its
+// plans, both "" where there is none or nothing is sold that it could have instead.
+func (a *Accounts) plansOfTheFreeOne(userID string) (name, at string, err error) {
+	id, err := a.Store.FreeOneOwned(userID)
+	if err != nil || id == "" {
+		return "", "", err
+	}
+	_, with, err := a.Store.WithEachPlan(id)
+	if err != nil || len(with) == 0 {
+		return "", "", err
+	}
+	organization, err := a.Store.Organization(id)
+	if err != nil {
+		return "", "", err
+	}
+	at, _ = plansPage(id)
+	return organization.Name, at, nil
 }
 
 // create makes an organization of the name that was typed, and leads to it, or where then
@@ -505,8 +542,8 @@ func (a *Accounts) namePage(w http.ResponseWriter, r *http.Request, full bool, t
 	kind, notice := flash.Get(r, w, a.SecretKey, a.root)
 	d := handler.NameData{AssetVer: a.AssetVer, Root: a.root, Notice: notice, Typed: typed, Mistakes: wrong}
 	d.NoticeKind, d.NoticeIcon = handler.ShownAs(kind)
-	if full {
-		d.Box = a.noSecondOne()
+	if user, ok := auth.UserFromContext(r.Context()); ok && full {
+		d.Box = a.noSecondOne(user.ID)
 	}
 	if user, ok := auth.UserFromContext(r.Context()); ok {
 		var err error

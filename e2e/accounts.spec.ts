@@ -251,8 +251,6 @@ const unseen: Record<string, string> = {
   'It worked for 7 days. Ask': 'a week has to pass; TestALinkThatNoLongerWorks lets it pass',
   'to send it again.': 'as the one before',
   'We are sending a link to':'the mail server has to be slow; the test after this one has one that is',
-  'Something to mend in Stripe': 'an email to whoever runs the service, and no page: TestAMistakeHoldsUpTheWholeListAndNothingElse',
-  "The plans and extras that are set up in Stripe couldn't be taken over. What is sold stays as it was until this is mended there.": 'as the one before',
 };
 
 // An install shows none of this, so its lists leave it out (pages.spec.ts, no-script.spec.ts): this comes to all of it.

@@ -227,6 +227,75 @@ func TestAPaymentPageIsForThisOrder(t *testing.T) { // PAY-AC10, design E5 and E
 	s.taken(t)
 }
 
+// TestAPageThatIsOnlyReadStaysAsItIs: open and still payable, paid with what began on it, ended by
+// us, run out by itself. A word that nobody knows is none of these.
+func TestAPageThatIsOnlyReadStaysAsItIs(t *testing.T) { // PAY-AC9, PAY-R16, strict review of T22, 2
+	t.Parallel()
+	shops := map[string]func(t *testing.T, s *shop) (page string, want pay.PageEnd){
+		"open": func(t *testing.T, s *shop) (string, pay.PageEnd) {
+			return s.opens(t, s.small).ID, pay.PageEnd{State: pay.PageOpen}
+		},
+		"paid": func(t *testing.T, s *shop) (string, pay.PageEnd) {
+			p := s.opens(t, s.small)
+			if err := s.Pays(p.URL, stripetest.Good); err != nil {
+				t.Fatal(err)
+			}
+			began := s.all("subscriptions", "customer", s.customer)
+			return p.ID, pay.PageEnd{State: pay.PagePaid, Subscription: began[0]["id"].(string)}
+		},
+		"ended by us": func(t *testing.T, s *shop) (string, pay.PageEnd) {
+			p := s.opens(t, s.small)
+			if _, err := s.client.EndCheckout(t.Context(), p.ID); err != nil {
+				t.Fatal(err)
+			}
+			return p.ID, pay.PageEnd{State: pay.PageEnded}
+		},
+		"run out": func(t *testing.T, s *shop) (string, pay.PageEnd) {
+			p := s.opens(t, s.small)
+			s.Advance(p.Until.Add(time.Minute))
+			return p.ID, pay.PageEnd{State: pay.PageEnded}
+		},
+	}
+	for what, makes := range shops {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			s := opened(t)
+			s.customer = s.Does("POST", "customers", "metadata[organization]", "org-1")["id"].(string)
+			page, want := makes(t, s)
+			s.between.from(nil)
+			for range 2 {
+				if got, err := s.client.ReadCheckout(t.Context(), page); err != nil || got != want {
+					t.Errorf("it is %+v, %v, want %+v", got, err, want)
+				}
+			}
+			for _, r := range s.between.requests() {
+				if r.Method != http.MethodGet {
+					t.Errorf("to read it Stripe is asked to %s %s", r.Method, r.URL.Path)
+				}
+			}
+			if is := s.Does("GET", "checkout/sessions/"+page)["status"]; (is == "open") != (what == "open") {
+				t.Errorf("after it was read it is %v", is)
+			}
+		})
+	}
+	t.Run("a word that nobody knows", func(t *testing.T) {
+		t.Parallel()
+		s := opened(t)
+		s.customer = s.Does("POST", "customers", "metadata[organization]", "org-1")["id"].(string)
+		page := s.opens(t, s.small).ID
+		s.between.from(func(_ int, r *http.Request) (*http.Response, error, bool) {
+			a, err := s.between.to.RoundTrip(r)
+			if err != nil {
+				return a, err, true
+			}
+			return with(t, a, `"open"`, `"dreaming"`), nil, true
+		})
+		if got, err := s.client.ReadCheckout(t.Context(), page); err == nil || got != (pay.PageEnd{}) {
+			t.Errorf("it is %+v, %v, want an error and nothing said", got, err)
+		}
+	})
+}
+
 // TestTheWordsOfStripeAreRead, and one we don't know is neither paid nor ended.
 func TestTheWordsOfStripeAreRead(t *testing.T) { // PAY-R16
 	t.Parallel()
@@ -1112,19 +1181,25 @@ func TestAClosedInvoiceIsNothingToPay(t *testing.T) { // PAY-AC10, design E11, r
 	s.taken(t, 384)
 }
 
-// TestPayingBackSaysWhatCameBack. The sums of the disputed one are those that Stripe gave
-// back (stripetest/testdata/dispute.json).
+// TestPayingBackSaysWhatCameBack. Of a disputed payment the bank decides: nothing is given back
+// while that is open or once it is lost, and all once it is won.
 func TestPayingBackSaysWhatCameBack(t *testing.T) { // PAY-AC10, design §3 and E32, review M4
 	t.Parallel()
 	for _, one := range []struct {
 		name string
 		card stripetest.Card
+		bank string // what became of its dispute
 		back int64
-	}{{"all of it", stripetest.Good, 384}, {"all of it, on its way for days", stripetest.Slow, 384}, {"the rest of a disputed one", stripetest.Disputed, 15}} {
+	}{{"all of it", stripetest.Good, "", 384}, {"all of it, on its way for days", stripetest.Slow, "", 384}, {"disputed", stripetest.Disputed, "", 0},
+		{"a dispute that is looked at", stripetest.Disputed, "under_review", 0}, {"a dispute that was lost", stripetest.Disputed, "lost", 0},
+		{"a dispute that was won", stripetest.Disputed, "won", 384}, {"a warning that was closed", stripetest.Disputed, "warning_closed", 384}} {
 		t.Run(one.name, func(t *testing.T) {
 			t.Parallel()
 			s := opened(t)
 			s.bought(one.card, s.small)
+			if one.bank != "" {
+				s.Decides(s.customer, one.bank)
+			}
 			invoice := s.stands(t).Payments[0].Invoice
 			for _, key := range []string{"1", "1", "2"} { // and once more, a day later
 				if got, err := s.client.PayBack(t.Context(), key, invoice); err != nil || got != usd(one.back) {
@@ -1132,7 +1207,7 @@ func TestPayingBackSaysWhatCameBack(t *testing.T) { // PAY-AC10, design §3 and 
 				}
 				s.Advance(s.Now().Add(13 * time.Hour))
 			}
-			if got := s.stands(t).Payments[0]; got.PaidBack != usd(one.back) || got.Disputed != (one.card == stripetest.Disputed) {
+			if got := s.stands(t).Payments[0]; got.PaidBack != usd(one.back) || got.Disputed != (one.card == stripetest.Disputed && one.back == 0) {
 				t.Errorf("then the payment is %+v", got)
 			}
 		})
@@ -1223,6 +1298,41 @@ func TestAnOldPaymentThatIsDisputedIsSeen(t *testing.T) { // PAY-AC10, design §
 	})
 }
 
+// TestADisputeThatWasWonIsNoLostMoney, nor is a warning that was closed: the money is there. Of any
+// other dispute it is not, or not known yet. The charge says "disputed" in each case.
+func TestADisputeThatWasWonIsNoLostMoney(t *testing.T) { // PAY-AC10, design §3 and E32, third review M3
+	t.Parallel()
+	for status, lost := range map[string]bool{"won": false, "warning_closed": false, "lost": true, "needs_response": true, "under_review": true} {
+		for _, months := range []int{0, 40} { // among the last payments, and before them
+			t.Run(fmt.Sprintf("%s, %d months ago", status, months), func(t *testing.T) {
+				t.Parallel()
+				s := opened(t)
+				s.bought(stripetest.Disputed, s.small)
+				first := s.all("invoices")[0]["id"]
+				s.Decides(s.customer, status)
+				s.picks(stripetest.Good)
+				s.Advance(s.Now().AddDate(0, months, 1))
+				seen := 0
+				for _, one := range s.stands(t).Payments {
+					if one.Invoice != first {
+						if one.Disputed {
+							t.Errorf("another payment is %+v", one)
+						}
+						continue
+					}
+					seen++
+					if one.Disputed != lost || one.PaidBack.Amount != 0 || one.Sum != usd(384) {
+						t.Errorf("with a dispute that is %s the payment is %+v, want its money lost %v", status, one, lost)
+					}
+				}
+				if seen > 1 || seen == 0 && (months == 0 || lost) {
+					t.Errorf("the payment is there %d times", seen)
+				}
+			})
+		}
+	}
+}
+
 // TestAPriceSaysWhetherItIsOneSumAMonth. What Stripe answers for each is prices.json.
 func TestAPriceSaysWhetherItIsOneSumAMonth(t *testing.T) { // PAY-R16, design §2, review M5
 	t.Parallel()
@@ -1308,4 +1418,154 @@ func TestASumNearTheSmallestMayComeLater(t *testing.T) { // design E27, review M
 			s.taken(t, one.taken, 90000)
 		})
 	}
+}
+
+// TestACustomerThatNeverWasHasNothingThere: a customer that is kept from another account isn't
+// "Stripe is away". One that was deleted has nothing, and that is no error.
+func TestACustomerThatNeverWasHasNothingThere(t *testing.T) { // PAY-AC30, PAY-R16, review I5
+	t.Parallel()
+	s := opened(t)
+	s.bought(stripetest.Good, s.small)
+	deleted, _ := s.Bought("org-2", stripetest.Good, s.big)
+	s.Deletes(deleted)
+	for what, one := range map[string]func(customer string) (int, error){
+		"subscriptions": func(customer string) (int, error) {
+			got, next, err := s.client.Subscriptions(t.Context(), customer, "")
+			if next != "" {
+				t.Errorf("after %q there is more", customer)
+			}
+			return len(got), err
+		},
+		"invoices": func(customer string) (int, error) {
+			got, err := s.client.Invoices(t.Context(), customer)
+			return len(got), err
+		},
+	} {
+		if n, err := one("cus_never_was"); !errors.Is(err, pay.ErrMissing) || errors.Is(err, pay.ErrAway) || n != 0 {
+			t.Errorf("the %s of a customer that never was are %d, %v, want that there is no such thing", what, n, err)
+		}
+		if n, err := one(deleted); err != nil || n != 0 {
+			t.Errorf("the %s of a customer that was deleted are %d, %v, want none", what, n, err)
+		}
+	}
+	// What is missing beside the customer is no word about them.
+	if _, _, err := s.client.Subscriptions(t.Context(), "", "sub_never_was"); !errors.Is(err, pay.ErrAway) || errors.Is(err, pay.ErrMissing) {
+		t.Errorf("the list after one that never was ends with %v, want that Stripe is away", err)
+	}
+}
+
+// TestASubscriptionSaysWhenItBegan: Stripe's own start of it, by itself and in the list, and not
+// that of a month or a change.
+func TestASubscriptionSaysWhenItBegan(t *testing.T) { // PAY-AC32, design E6, review M3
+	t.Parallel()
+	s := opened(t)
+	began := s.Now()
+	s.bought(stripetest.Good, s.small)
+	for _, later := range []time.Duration{0, 24 * time.Hour, 70 * 24 * time.Hour} {
+		s.Advance(began.Add(later))
+		if later == 24*time.Hour {
+			if _, err := s.client.Change(t.Context(), "1", s.subscription, []string{s.big}, s.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := s.stands(t).Began; !got.Equal(began) {
+			t.Errorf("after %v it began at %v, want %v", later, got, began)
+		}
+		if all, err := s.subscriptions(t.Context(), s.customer); err != nil || len(all) != 1 || !all[0].Began.Equal(began) {
+			t.Errorf("after %v the list says %+v, %v, want one that began at %v", later, all, err, began)
+		}
+	}
+}
+
+// TestAPaymentSaysWhichDaysItWasFor, and not only when it was paid: a month can be paid late.
+func TestAPaymentSaysWhichDaysItWasFor(t *testing.T) { // PAY-AC32, design E6 and E11, review S1
+	t.Parallel()
+	s := opened(t)
+	began := s.Now()
+	s.bought(stripetest.Good, s.small)
+	s.Advance(began.Add(24 * time.Hour))
+	if _, err := s.client.Change(t.Context(), aKey, s.subscription, []string{s.big}, s.Now()); err != nil {
+		t.Fatal(err)
+	}
+	first := day(time.February, 1, 10, 0)
+	is := func(when string, got pay.Payment, from, until time.Time) {
+		t.Helper()
+		if !got.From.Equal(from) || !got.Until.Equal(until) {
+			t.Errorf("%s is for %v to %v, want %v to %v", when, got.From, got.Until, from, until)
+		}
+	}
+	all := s.stands(t).Payments
+	if len(all) != 2 {
+		t.Fatalf("paid was %+v", all)
+	}
+	is("the first payment", all[1], began, first)
+	is("the bigger plan", all[0], began.Add(24*time.Hour), first)
+
+	s.picks(stripetest.Refused)
+	s.Advance(first.Add(9 * 24 * time.Hour))
+	s.picks(stripetest.Good)
+	owed := s.stands(t).Open
+	if owed == nil {
+		t.Fatal("nothing is to be paid, so this tests nothing")
+	}
+	if _, err := s.client.PayAgain(t.Context(), aKey, owed.ID); err != nil {
+		t.Fatal(err)
+	}
+	late := s.stands(t).Payments[0]
+	is("a month that was paid nine days late", late, first, day(time.March, 1, 10, 0))
+	if late.At.Before(first.Add(8 * 24 * time.Hour)) {
+		t.Errorf("it was paid at %v, want nine days after the 1st", late.At)
+	}
+}
+
+// TestAPartIsPaidBackOnce, however often it is asked for and whatever came back before.
+func TestAPartIsPaidBackOnce(t *testing.T) { // PAY-AC32, PAY-AC10, design E6, review S1
+	t.Parallel()
+	for _, tc := range []struct {
+		name        string
+		card        stripetest.Card
+		before      string // given back by hand
+		inAll, want int64
+	}{
+		{"a part", stripetest.Good, "", 100, 100}, {"a part, on its way for days", stripetest.Slow, "", 100, 100}, {"all of it", stripetest.Good, "", 384, 384},
+		{"more than was paid", stripetest.Good, "", 9999, 384}, {"nothing", stripetest.Good, "", 0, 0}, {"less than nothing", stripetest.Good, "", -5, 0},
+		{"some came back before", stripetest.Good, "40", 100, 100}, {"more came back before", stripetest.Good, "150", 100, 150},
+		{"disputed", stripetest.Disputed, "", 100, 0}, {"disputed, under_review", stripetest.Disputed, "", 100, 0}, {"disputed, lost", stripetest.Disputed, "", 100, 0},
+		{"disputed, won", stripetest.Disputed, "", 100, 100}, {"disputed, won, all of it", stripetest.Disputed, "", 384, 384}, {"disputed, warning_closed", stripetest.Disputed, "", 100, 100},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := opened(t)
+			s.bought(tc.card, s.small)
+			if said := strings.Split(tc.name, ", "); said[0] == "disputed" && len(said) > 1 {
+				s.Decides(s.customer, said[1])
+			}
+			invoice := s.stands(t).Payments[0].Invoice
+			if tc.before != "" {
+				paid := s.all("invoice_payments", "invoice", invoice)[0]["payment"].(map[string]any)["payment_intent"].(string)
+				s.Does("POST", "refunds", "payment_intent", paid, "amount", tc.before)
+			}
+			for _, key := range []string{"1", "1", "2"} { // and once more, a day later
+				if got, err := s.client.PayBackPart(t.Context(), key, invoice, usd(tc.inAll)); err != nil || got != usd(tc.want) {
+					t.Errorf("it says %+v, %v, want %d", got, err, tc.want)
+				}
+				s.Advance(s.Now().Add(13 * time.Hour))
+			}
+			if got := s.stands(t).Payments[0].PaidBack; got != usd(tc.want) {
+				t.Errorf("then %+v came back, want %d", got, tc.want)
+			}
+		})
+	}
+	t.Run("another currency", func(t *testing.T) {
+		t.Parallel()
+		s := opened(t)
+		s.bought(stripetest.Good, s.small)
+		invoice := s.stands(t).Payments[0].Invoice
+		if got, err := s.client.PayBackPart(t.Context(), aKey, invoice, pay.Money{Amount: 100, Currency: "eur"}); err == nil || got != (pay.Money{}) {
+			t.Errorf("it says %+v, %v, want an error", got, err)
+		}
+		if got := s.stands(t).Payments[0].PaidBack.Amount; got != 0 {
+			t.Errorf("then %d came back", got)
+		}
+	})
 }

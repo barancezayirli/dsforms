@@ -129,7 +129,7 @@ func paidUntil(s *stripe.Subscription) time.Time {
 // change that waits.
 func summary(s *stripe.Subscription) pay.Subscription {
 	out := pay.Subscription{ID: s.ID, Organization: s.Metadata[metaOrganization], State: state(s.Status), Word: string(s.Status),
-		PaidUntil: paidUntil(s), EndsAt: moment(s.CancelAt), EndedAt: moment(s.EndedAt)}
+		Began: moment(s.StartDate), PaidUntil: paidUntil(s), EndsAt: moment(s.CancelAt), EndedAt: moment(s.EndedAt)}
 	if s.Customer != nil {
 		out.Customer = s.Customer.ID
 	}
@@ -226,20 +226,30 @@ func (c *Client) lines(ctx context.Context, i *stripe.Invoice) ([]*stripe.Invoic
 	return all, nil
 }
 
-// charged are the ids of the prices that an invoice asks money for. What a line credits is the
-// plan that was left.
-func (c *Client) charged(ctx context.Context, i *stripe.Invoice) ([]string, error) {
+// charged are the ids of the prices that an invoice asks money for, and the days that they are
+// for. What a line credits is the plan that was left.
+func (c *Client) charged(ctx context.Context, i *stripe.Invoice) (ids []string, from, until time.Time, err error) {
 	lines, err := c.lines(ctx, i)
 	if err != nil {
-		return nil, err
+		return nil, time.Time{}, time.Time{}, err
 	}
-	var out []string
 	for _, line := range lines {
-		if line.Amount > 0 && line.Pricing != nil && line.Pricing.PriceDetails != nil && line.Pricing.PriceDetails.Price != nil {
-			out = append(out, line.Pricing.PriceDetails.Price.ID)
+		if line.Amount <= 0 {
+			continue
+		}
+		if line.Pricing != nil && line.Pricing.PriceDetails != nil && line.Pricing.PriceDetails.Price != nil {
+			ids = append(ids, line.Pricing.PriceDetails.Price.ID)
+		}
+		if p := line.Period; p != nil {
+			if begins := moment(p.Start); !begins.IsZero() && (from.IsZero() || begins.Before(from)) {
+				from = begins
+			}
+			if ends := moment(p.End); ends.After(until) {
+				until = ends
+			}
 		}
 	}
-	return out, nil
+	return ids, from, until, nil
 }
 
 // known are the prices that a call has already read, so that none is asked for twice.
@@ -352,8 +362,9 @@ func (c *Client) invoicesOf(ctx context.Context, subscription string, status str
 
 // money is what became of one payment of an invoice.
 type money struct {
-	intent            string
-	taken, givenBack  int64
+	intent           string
+	taken, givenBack int64
+	// disputed says that the money is gone, or may yet be (lost).
 	disputed, charged bool
 }
 
@@ -374,7 +385,12 @@ func (c *Client) taken(ctx context.Context, invoice string) ([]money, error) {
 		intent := one.Payment.PaymentIntent
 		m := money{intent: intent.ID}
 		if charge := intent.LatestCharge; charge != nil {
-			m.charged, m.taken, m.givenBack, m.disputed = true, charge.Amount, charge.AmountRefunded, charge.Disputed
+			m.charged, m.taken, m.givenBack = true, charge.Amount, charge.AmountRefunded
+			if charge.Disputed {
+				if m.disputed, err = c.lost(ctx, charge.ID); err != nil {
+					return nil, err
+				}
+			}
 		}
 		out = append(out, m)
 	}
@@ -388,10 +404,11 @@ func (c *Client) payment(ctx context.Context, have known, i *stripe.Invoice) (pa
 	if i.StatusTransitions != nil {
 		p.At = moment(i.StatusTransitions.PaidAt)
 	}
-	ids, err := c.charged(ctx, i)
+	ids, from, until, err := c.charged(ctx, i)
 	if err != nil {
 		return pay.Payment{}, err
 	}
+	p.From, p.Until = from, until
 	for _, id := range ids {
 		of, err := c.price(ctx, have, id)
 		if err != nil {
@@ -400,6 +417,22 @@ func (c *Client) payment(ctx context.Context, have known, i *stripe.Invoice) (pa
 		p.Prices = append(p.Prices, of)
 	}
 	return p, nil
+}
+
+// lost says whether the money of a charge that is marked as disputed is gone, or may yet be.
+// The charge keeps its mark when the dispute was won, so it is each dispute's own state that
+// says (planning/research/phase-3-stripe.md): one that was won, and a warning that was closed,
+// take nothing.
+func (c *Client) lost(ctx context.Context, charge string) (bool, error) {
+	params := &stripe.DisputeListParams{Charge: stripe.String(charge)}
+	params.Limit = stripe.Int64(pageSize)
+	all, err := whole(ctx, c.sc.V1Disputes.List(ctx, params))
+	if err != nil {
+		return false, failed(ctx, "reading the disputes of a charge", err)
+	}
+	return len(all) == 0 || slices.ContainsFunc(all, func(d *stripe.Dispute) bool {
+		return d.Status != stripe.DisputeStatusWon && d.Status != stripe.DisputeStatusWarningClosed
+	}), nil
 }
 
 // paid are the last paid invoices of a subscription and each earlier one of which money was
@@ -427,6 +460,15 @@ func (c *Client) paid(ctx context.Context, have known, customer, subscription st
 		if charge.AmountRefunded == 0 && !charge.Disputed || charge.PaymentIntent == nil {
 			continue
 		}
+		lost := false
+		if charge.Disputed {
+			if lost, err = c.lost(ctx, charge.ID); err != nil {
+				return nil, err
+			}
+			if !lost && charge.AmountRefunded == 0 {
+				continue
+			}
+		}
 		of := &stripe.InvoicePaymentListParams{Payment: &stripe.InvoicePaymentListPaymentParams{
 			Type: stripe.String("payment_intent"), PaymentIntent: stripe.String(charge.PaymentIntent.ID)}}
 		of.AddExpand("data.invoice")
@@ -449,7 +491,7 @@ func (c *Client) paid(ctx context.Context, have known, customer, subscription st
 				n, out = len(out), append(out, p)
 			}
 			out[n].PaidBack.Amount += charge.AmountRefunded
-			out[n].Disputed = out[n].Disputed || charge.Disputed
+			out[n].Disputed = out[n].Disputed || lost
 		}
 	}
 	slices.SortStableFunc(out, func(a, b pay.Payment) int { return b.At.Compare(a.At) })
@@ -459,7 +501,8 @@ func (c *Client) paid(ctx context.Context, have known, customer, subscription st
 // Subscriptions are those of a customer, and with "" all of ours there are, the ended ones too:
 // one page of Stripe's list, and in next where the one after it begins, "" after the last.
 // after is "" for the first page. A page can be empty and have a next: Stripe's list has those of
-// others on the account too. Payments, Open, Next and Card are left out: Subscription has them.
+// others on the account too. Payments, Open and Card are left out, and of a price in Next all but
+// its id: Subscription has them.
 func (c *Client) Subscriptions(ctx context.Context, customer, after string) (some []pay.Subscription, next string, err error) {
 	ctx, done := within(ctx)
 	defer done()
@@ -475,23 +518,35 @@ func (c *Client) Subscriptions(ctx context.Context, customer, after string) (som
 	}
 	params.Limit, params.Single = stripe.Int64(pageSize), true
 	params.AddExpand("data.latest_invoice")
+	params.AddExpand("data.schedule")
 	list := c.sc.V1Subscriptions.List(ctx, params)
 	all, err := whole(ctx, list)
 	if err != nil {
-		return nil, "", failed(ctx, "reading the subscriptions", err)
+		return nil, "", ofCustomer(ctx, "reading the subscriptions", err)
 	}
 	for _, one := range all {
 		if err := entire(ctx, one); err != nil {
 			return nil, "", err
 		}
 		if one.Metadata[metaOrganization] != "" {
-			some = append(some, summary(one))
+			some = append(some, listed(one))
 		}
 	}
 	if list.Meta().HasMore && len(all) > 0 {
 		next = all[len(all)-1].ID
 	}
 	return some, next, nil
+}
+
+// listed is a summary with what is noted for later: of those prices the id alone is known.
+func listed(s *stripe.Subscription) pay.Subscription {
+	out := summary(s)
+	ids, at := noted(s)
+	out.NextAt = at
+	for _, id := range ids {
+		out.Next = append(out.Next, pay.Price{ID: id})
+	}
+	return out
 }
 
 func invoice(i *stripe.Invoice) pay.Invoice {
@@ -519,7 +574,7 @@ func (c *Client) Invoices(ctx context.Context, customer string) ([]pay.Invoice, 
 	params.Limit = stripe.Int64(pageSize)
 	all, err := whole(ctx, c.sc.V1Invoices.List(ctx, params))
 	if err != nil {
-		return nil, failed(ctx, "reading the invoices", err)
+		return nil, ofCustomer(ctx, "reading the invoices", err)
 	}
 	var out []pay.Invoice
 	for _, one := range all {

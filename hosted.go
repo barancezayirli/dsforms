@@ -259,7 +259,7 @@ func newDoor(d hostedDeps) *door {
 
 	options := ofservice.Options{Store: d.main, Work: d.work, Templates: d.templates, AssetVer: base.AssetVer,
 		SecretKey: d.cfg.SecretKey, BaseURL: d.cfg.BaseURL, TermsURL: d.cfg.Hosted.TermsURL, PrivacyURL: d.cfg.Hosted.PrivacyURL,
-		Terms: d.cfg.Hosted.Terms, Now: d.now, Contact: d.cfg.Hosted.Contact}
+		Terms: d.cfg.Hosted.Terms, Now: d.now, Contact: d.cfg.Hosted.Contact, Sells: d.till != nil}
 	var h *hosting
 	options.Make = func(id string) error { return h.orgs.Make(id) }
 	options.Left = func(ids []string) { h.behind.Left(ids) }
@@ -300,7 +300,9 @@ func newDoor(d hostedDeps) *door {
 	h.exports = ofservice.NewExports(ofservice.ExportOptions{Main: d.main, Orgs: h.orgs, Work: d.work, Dir: d.cfg.Hosted.Dir,
 		Accounts: h.accounts, TakeOut: d.takeOut, Room: d.room})
 	h.behind = ofservice.NewBackground(ofservice.BackgroundOptions{Main: d.main, Orgs: h.orgs, Work: d.work, Now: d.now,
-		Webhook: h.webhook, Accounts: h.accounts, Exports: h.exports, Till: d.till,
+		// As long as a night may take: the others of the night are done long before.
+		ComparingFor: time.Hour,
+		Webhook:      h.webhook, Accounts: h.accounts, Exports: h.exports, Till: d.till,
 		// Who left is off the forms at once, and at night where that failed or was cut off.
 		Nightly: []ofservice.Nightly{{Name: "who left", Do: func(_ context.Context, o *orgs.Org) error {
 			return ofservice.SettleLeavers(d.main, o.ID, o.Store)
@@ -330,10 +332,11 @@ func newDoor(d hostedDeps) *door {
 	}
 	// The sign-in pages, and whatever somebody who is not signed in is answered: at the
 	// addresses of old links, and below an organization, where members are handed on.
-	r.Group(func(r chi.Router) { appRoutes(r, h.gate(h.leadOn), pageHandlers{}, true) })
+	paying := pageHandlers{organization: organizationPages{paying: d.till != nil}}
+	r.Group(func(r chi.Router) { appRoutes(r, h.gate(h.leadOn), paying, true) })
 	r.Route("/o/{org}", func(r chi.Router) {
 		r.Use(h.members)
-		appRoutes(r, h.gate(h.notThere), pageHandlers{}, true)
+		appRoutes(r, h.gate(h.notThere), paying, true)
 	})
 	return &door{Handler: r, orgs: h.orgs, behind: h.behind}
 }
@@ -367,7 +370,7 @@ func (h *hosting) ready(o *orgs.Org) error {
 	}
 	cfg := h.cfg
 	d := serverDeps{store: o.Store, people: h.main.For(o.ID), cfg: cfg, templates: h.templates, webhook: h.webhook, work: o.Work, root: root,
-		screener: h.senders.For(o.ID), member: hostedMember{inOrganization{h.main, o.ID}, ofservice.AgentPages{Main: h.main, ID: o.ID, Contact: cfg.Hosted.Contact, Clock: h.now}},
+		screener: h.senders.For(o.ID), member: hostedMember{inOrganization{h.main, o.ID}, ofservice.AgentPages{Main: h.main, ID: o.ID, Contact: cfg.Hosted.Contact, Clock: h.now, Sells: h.till != nil}},
 		made: h.made,
 		account: func(base handler.Base) accountPages {
 			page := &handler.UsersHandler{Base: base, Store: h.main, Tries: h.accounts}
@@ -375,8 +378,9 @@ func (h *hosting) ready(o *orgs.Org) error {
 				ask: h.accounts.AskDelete(page.ShowDeleting), delete: h.accounts.Delete(page.ShowDeleting)}
 		},
 		organization: func(base handler.Base) organizationPages {
-			page := &ofservice.Organization{Base: base, ID: o.ID, Accounts: h.accounts, Main: h.main, Store: o.Store, Exports: h.exports}
-			return organizationPages{settings: page.Settings, rename: page.Rename, leave: page.Leave, newPage: page.NewPage, create: page.Create,
+			page := &ofservice.Organization{Base: base, ID: o.ID, Accounts: h.accounts, Main: h.main, Store: o.Store, Exports: h.exports, Behind: h.behind}
+			return organizationPages{paying: h.till != nil, choose: page.ChoosePlan, payPage: page.PayPage, pay: page.Pay, noPage: page.NotFound,
+				settings: page.Settings, rename: page.Rename, leave: page.Leave, newPage: page.NewPage, create: page.Create,
 				members: page.Members, invitePage: page.InvitePage, invite: page.SendInvite, role: page.SetRole, remove: page.Remove,
 				again: page.InviteAgain, takeBack: page.InviteBack, plan: page.Plan,
 				data: page.Data, prepare: page.Prepare, file: page.File}

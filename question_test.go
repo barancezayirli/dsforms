@@ -48,6 +48,7 @@ var needNoQuestion = map[string]string{
 	"/address/*":                          "the page is the question: use the new address, or close it",
 	"/invite":                             "the page is the question: join, or no thanks",
 	"/admin/organization":                 "saves what was typed, which can be typed again",
+	"plan_pay.html *":                     "the page is the question: go on to the payment page, where it is paid, or cancel",
 	"/admin/organization/data":            "has a file made, and the one there is stays until the new one is whole",
 	"/admin/organizations/new":            "adds an organization, and loses nothing",
 	"/admin/members/invite":               "sends an email, and the invite can be taken back",

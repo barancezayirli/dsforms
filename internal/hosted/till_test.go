@@ -40,6 +40,7 @@ type shop struct {
 	client         *stripepay.Client
 	product, price map[string]string // the ids in Stripe, by a short name
 	told           int               // how much of Stripe's news was sent here, or never will be
+	aside          *service.Main     // what the test reads with, which stays open
 }
 
 func newShop(t testing.TB, organizations int) *shop {
@@ -703,9 +704,9 @@ func TestManyNewsAreOneReasonToLook(t *testing.T) { // PAY-AC30, PAY-AC31, desig
 	}
 }
 
-// TestNewsAboutACustomerIsKeptForWhoeverLooks at customers (T21): it is no reason to read what
-// is sold, and nothing it says is written down.
-func TestNewsAboutACustomerIsKeptForWhoeverLooks(t *testing.T) { // PAY-R14, design E1, E3
+// TestNewsAboutACustomerIsNoReasonToReadWhatIsSold, and nothing it says is written down. What
+// comes of it is in look_test.go.
+func TestNewsAboutACustomerIsNoReasonToReadWhatIsSold(t *testing.T) { // PAY-R14, design E1, E3
 	t.Parallel()
 	s := newShop(t, 1)
 	r := s.opens()
@@ -717,16 +718,13 @@ func TestNewsAboutACustomerIsKeptForWhoeverLooks(t *testing.T) { // PAY-R14, des
 	if n := s.reads() - began; n != 0 {
 		t.Errorf("design E3 for the news of a customer the list of products was read %d times", n)
 	}
-	if n := s.waits(pay.ACustomer); n == 0 {
-		t.Error("design E3 the news about a customer is gone, and nobody has looked at them")
-	}
 	r.stops()
 	for _, name := range []string{"service.db", "service.db-wal"} {
 		content, err := os.ReadFile(strings.TrimSuffix(s.file(-1), "service.db") + name)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			t.Fatal(err)
 		}
-		for _, word := range []string{"owner@example.com", string(stripetest.Good), "visa"} {
+		for _, word := range []string{"owner@example.com", "pay.example"} {
 			if bytes.Contains(content, []byte(word)) {
 				t.Errorf("design E1 what the news says is written down in %s: %q", name, word)
 			}

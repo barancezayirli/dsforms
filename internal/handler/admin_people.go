@@ -17,7 +17,7 @@ type MenuPlace struct {
 func MoreBox(icon, title, text, contact string) map[string]any {
 	box := map[string]any{"Kind": "info", "Icon": icon, "Title": title, "Text": text}
 	if contact != "" {
-		box["Link"], box["LinkText"], box["Button"] = "mailto:"+contact, "Ask us for more", true
+		box["Link"], box["LinkText"], box["Button"] = "mailto:"+contact, askUs, true
 	}
 	return box
 }

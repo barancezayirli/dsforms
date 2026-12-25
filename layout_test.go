@@ -78,10 +78,13 @@ func longFiles(t *testing.T, base, dir string) []string {
 var forTests = []string{"internal/astcheck", "internal/dbfail", "internal/dirstate", "internal/leadsto", "internal/oldname", "internal/ownprocess", "internal/postbox", "internal/stripepay/stripetest"}
 
 // importsForTests names each Go file under base that is no test and imports a
-// package of forTests, under whatever name.
+// package of forTests, under whatever name. The Stripe of the browser tests is a program of
+// its own, and since it is a main no other one can import it.
 func importsForTests(t *testing.T, base string) []string {
 	t.Helper()
-	return whoImports(t, base, forTests)
+	return slices.DeleteFunc(whoImports(t, base, forTests), func(one string) bool {
+		return one == "e2e/support/stripe/main.go imports internal/stripepay/stripetest"
+	})
 }
 
 // imported is one import of a Go file, tests too, by the paths of both.
@@ -164,8 +167,9 @@ func TestTheImportCheckFindsEachFileThatIsNoTest(t *testing.T) { // GRD-R2
 		".claude/tool/tool.go":        "package main\n\nimport " + old + "\n",
 		"internal/c/testdata/data.go": "package data\n\nimport " + old + "\n",
 		"planning/progress/same.go":   "package main\n\nimport " + old + "\n",
+		"e2e/support/stripe/main.go":  "package main\n\nimport (\n\t\"example.com/x/internal/stripepay/stripetest\"\n\t" + old + "\n)\n",
 	}
-	want := []string{"internal/a/a.go imports internal/oldname", "internal/b/b.go imports internal/astcheck", "main.go imports internal/oldname"}
+	want := []string{"e2e/support/stripe/main.go imports internal/oldname", "internal/a/a.go imports internal/oldname", "internal/b/b.go imports internal/astcheck", "main.go imports internal/oldname"}
 	// T15-V4: each of them, written out here so that the list can't lose one.
 	for _, pkg := range []string{"astcheck", "dbfail", "dirstate", "leadsto", "oldname", "ownprocess", "postbox", "stripepay/stripetest"} {
 		files["internal/z/"+pkg+".go"] = "package z\n\nimport \"example.com/x/internal/" + pkg + "\"\n"
@@ -709,6 +713,7 @@ var normallyReviewed = []string{
 	"internal/handler/page.go",
 	"internal/handler/pages.go",
 	"internal/handler/pagination.go",
+	"internal/handler/pay_page.go",
 	"internal/handler/search.go",
 	"internal/handler/templatefuncs.go",
 }

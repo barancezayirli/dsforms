@@ -6,6 +6,7 @@ import { keptMail } from './support/mailserver.ts';
 import { withoutMarks } from './support/naming.ts';
 import { canBeWrong, ofWhoeverRunsIt, questionsOfTheService, speaksOf, titlesOfTheService, wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
 import { ofTheService, world, type ServiceState } from './support/service-pages.ts';
+import { startStripe, type AtStripe } from './support/stripe.ts';
 import { expect, test } from './support/test.ts';
 
 // Every page of the hosted service in every state, at every width, in light and dark, by axe and with the keyboard
@@ -22,7 +23,7 @@ const answers: Record<string, string[]> = {
   '/admin/organizations/new': ['organization_new.html'],
   '/admin/members': ['members.html'], '/admin/members/invite': ['members_invite.html'],
   '/invite': ['invite.html', 'account_state.html'], '/invite/{secret}': ['invite.html', 'account_state.html'],
-  '/admin/plan': ['plan.html'],
+  '/admin/plan': ['plan.html'], '/admin/plan/choose': ['plan_choose.html'], '/admin/plan/choose/{plan}': ['plan_pay.html'],
   '/admin/account/delete': ['delete_fields.html'], '/account/deleted': ['account_state.html'],
   '/notify/{secret}': ['account_state.html'], '/notify/done': ['account_state.html'],
 };
@@ -127,8 +128,8 @@ const drawn = () => readdirSync(design).filter((d) => d.startsWith('batch-')).fl
 const ofTheScreens = () => [...readFileSync(`${design}screens.md`, 'utf8').matchAll(/^\| `([\w.]+)` \|.*\| hosted \| \w+ \|/gm)].map((m) => m[1]!);
 /** What is drawn of those screens and is no page of this version, each with why. */
 const notHere: Record<string, string> = {
-  'plan.choose': 'payments, phase 3', 'plan.billing': 'payments, phase 3', 'plan.failed': 'payments, phase 3',
-  'plan.extra': 'payments, phase 3', 'plan.pay': 'payments, phase 3', 'plan.usage.admin': 'payments, phase 3', 'form.notify.extra': 'payments, phase 3',
+  'plan.choose.unfit': 'payments, T24', 'plan.choose.confirm': 'payments, T24', 'plan.choose.upgrade': 'payments, T24', 'plan.pay.change': 'payments, T24', 'plan.pay.down': 'payments, T24',
+  'plan.extra': 'payments, T25', 'form.notify.extra': 'payments, T25', 'plan.billing': 'payments, T26', 'plan.failed': 'payments, T27',
   'org.delete': 'phase 3',
   'org.suspended': 'phase 6', 'settings.domain': 'phase 4',
   'auth.signup.used': 'nobody is told who has an account (ORG-AC34)',
@@ -176,7 +177,8 @@ async function iconOutOfPlace(page: Page) {
 /** Opens a state on a service of its own, looks at it, and says what it had. */
 async function visit(browser: Browser, state: ServiceState, allowStatus: (status: number) => void) {
   const mail = await keptMail();
-  const hosted = await startHosted(state.holds ?? world, { mail, env: { MCP_ENABLED: 'true', MCP_OAUTH: 'true' } });
+  const stripe = state.sells && (await startStripe(state.sells));
+  const hosted = await startHosted(state.holds ?? world, { mail, stripe, env: { MCP_ENABLED: 'true', MCP_OAUTH: 'true' } });
   const open: BrowserContext[] = [];
   const as = async (email?: string) => {
     const context = await browser.newContext({ baseURL: hosted.url });
@@ -190,7 +192,7 @@ async function visit(browser: Browser, state: ServiceState, allowStatus: (status
   try {
     found = await look(page, state, async () => {
       if (state.path) await page.goto(typeof state.path === 'string' ? state.path : state.path(hosted));
-      await state.act?.({ page, hosted, mail, as, allowStatus });
+      await state.act?.({ page, hosted, mail, stripe: stripe as AtStripe, as, allowStatus });
       words ||= withoutMarks(await wordsOn(page));
       unfilled ??= await mistaken(page, state.template);
     });
@@ -202,5 +204,6 @@ async function visit(browser: Browser, state: ServiceState, allowStatus: (status
   await Promise.all(open.map((context) => context.close()));
   await hosted.stop();
   await mail.stop();
+  await stripe?.ends();
   return { words, found, paths: asked.map((a) => a.path) };
 }

@@ -95,6 +95,9 @@ func failed(ctx context.Context, what string, err error) error {
 			}
 			return fmt.Errorf("stripepay: %s: %w (field %s, code %s)", what, kind, named(said.Param), named(string(said.Code)))
 		}
+		if said.HTTPStatusCode == http.StatusTooManyRequests {
+			return fmt.Errorf("stripepay: %s: %w: %w (answer %d)", what, pay.ErrAway, pay.ErrBusy, said.HTTPStatusCode)
+		}
 		return fmt.Errorf("stripepay: %s: %w (answer %d)", what, pay.ErrAway, said.HTTPStatusCode)
 	}
 	var none noAnswer
@@ -113,6 +116,18 @@ func missing(ctx context.Context, what string, err error) error {
 	var said *stripe.Error
 	if errors.As(err, &said) && said.HTTPStatusCode == http.StatusNotFound && said.Code == stripe.ErrorCodeResourceMissing {
 		return fmt.Errorf("stripepay: %s: %w (answer %d)", what, pay.ErrMissing, said.HTTPStatusCode)
+	}
+	return failed(ctx, what, err)
+}
+
+// ofCustomer is failed for a list of one customer. Stripe refuses a customer that it never had
+// as a wrong field "customer", not as a thing that is missing (seen at its test account on
+// 2026-12-25; one that was deleted has an empty list).
+func ofCustomer(ctx context.Context, what string, err error) error {
+	var said *stripe.Error
+	if errors.As(err, &said) && said.HTTPStatusCode == http.StatusBadRequest && said.Code == stripe.ErrorCodeResourceMissing &&
+		said.Param == "customer" {
+		return fmt.Errorf("stripepay: %s: %w (field customer, answer %d)", what, pay.ErrMissing, said.HTTPStatusCode)
 	}
 	return failed(ctx, what, err)
 }

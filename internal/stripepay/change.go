@@ -33,16 +33,6 @@ const (
 	shortestPage = 31 * time.Minute
 )
 
-// turn is the next 1st at 10:00 UTC after a moment, when a month is paid.
-func turn(t time.Time) time.Time {
-	t = t.UTC()
-	at := time.Date(t.Year(), t.Month(), 1, 10, 0, 0, 0, time.UTC)
-	if !at.After(t) {
-		at = at.AddDate(0, 1, 0)
-	}
-	return at
-}
-
 // keyed gives a request the key it is asked with.
 func keyed(p *stripe.Params, key string) { p.IdempotencyKey = stripe.String(key) }
 
@@ -166,7 +156,7 @@ func (c *Client) Checkout(ctx context.Context, key string, order pay.Order) (pay
 			params.LineItems = append(params.LineItems, &stripe.CheckoutSessionCreateLineItemParams{Price: stripe.String(one), Quantity: stripe.Int64(1)})
 		}
 		now := c.now()
-		if until := turn(now); until.Sub(now) < longestPage {
+		if until := pay.NextPayment(now); until.Sub(now) < longestPage {
 			if soonest := now.Add(shortestPage); until.Before(soonest) {
 				until = soonest
 			}
@@ -212,27 +202,46 @@ func (c *Client) EndCheckout(ctx context.Context, page string) (pay.PageEnd, err
 	}
 	var refused error
 	for range 2 { // once more where it was paid or ran out just as we ended it
-		s, err := c.sc.V1CheckoutSessions.Retrieve(ctx, page, nil)
-		if err != nil {
-			return pay.PageEnd{}, missing(ctx, "reading the payment page", err)
+		end, err := c.readPage(ctx, page)
+		if err != nil || end.State != pay.PageOpen {
+			return end, err
 		}
-		switch s.Status {
-		case stripe.CheckoutSessionStatusComplete:
-			if s.Subscription == nil {
-				return pay.PageEnd{}, failed(ctx, "reading the paid page", errStale)
-			}
-			return pay.PageEnd{State: pay.PagePaid, Subscription: s.Subscription.ID}, nil
-		case stripe.CheckoutSessionStatusExpired:
+		if _, refused = c.sc.V1CheckoutSessions.Expire(ctx, page, nil); refused == nil {
 			return pay.PageEnd{State: pay.PageEnded}, nil
-		case stripe.CheckoutSessionStatusOpen:
-			if _, refused = c.sc.V1CheckoutSessions.Expire(ctx, page, nil); refused == nil {
-				return pay.PageEnd{State: pay.PageEnded}, nil
-			}
-		default:
-			return pay.PageEnd{}, failed(ctx, "reading the payment page", errStale)
 		}
 	}
 	return pay.PageEnd{}, failed(ctx, "ending the payment page", refused)
+}
+
+// ReadCheckout says how a payment page stands, and changes nothing. One that isn't there is
+// pay.ErrMissing.
+func (c *Client) ReadCheckout(ctx context.Context, page string) (pay.PageEnd, error) {
+	ctx, done := within(ctx)
+	defer done()
+	if !anID.MatchString(page) {
+		return pay.PageEnd{}, noSuch("payment page")
+	}
+	return c.readPage(ctx, page)
+}
+
+// readPage asks how a page stands. A word that nobody knows is an error, and says nothing.
+func (c *Client) readPage(ctx context.Context, page string) (pay.PageEnd, error) {
+	s, err := c.sc.V1CheckoutSessions.Retrieve(ctx, page, nil)
+	if err != nil {
+		return pay.PageEnd{}, missing(ctx, "reading the payment page", err)
+	}
+	switch s.Status {
+	case stripe.CheckoutSessionStatusComplete:
+		if s.Subscription == nil {
+			return pay.PageEnd{}, failed(ctx, "reading the paid page", errStale)
+		}
+		return pay.PageEnd{State: pay.PagePaid, Subscription: s.Subscription.ID}, nil
+	case stripe.CheckoutSessionStatusExpired:
+		return pay.PageEnd{State: pay.PageEnded}, nil
+	case stripe.CheckoutSessionStatusOpen:
+		return pay.PageEnd{State: pay.PageOpen}, nil
+	}
+	return pay.PageEnd{}, failed(ctx, "reading the payment page", errStale)
 }
 
 // priceIDs are the ids of the prices that count now.
@@ -374,8 +383,7 @@ func (c *Client) Preview(ctx context.Context, subscription string, prices []stri
 	out.Monthly.Currency = string(i.Currency)
 	// Stripe says "due" also of what it won't take today, and where its limit is depends on a
 	// bank account that we don't see.
-	least, known := pay.Smallest(out.Today.Currency)
-	out.MaybeLater = out.Today.Amount > 0 && (!known || out.Today.Amount < 2*least)
+	out.MaybeLater = out.Today.MaybeLater()
 	return out, nil
 }
 
@@ -926,8 +934,8 @@ func (c *Client) CardPage(ctx context.Context, customer, back string) (string, e
 }
 
 // PayBack gives back all that was paid for an invoice, and says how much of it has come back
-// in all, also by an earlier call. Of a disputed payment that is only the rest: the bank has
-// the other part.
+// in all, also by an earlier call. Nothing of a payment whose money is gone by a dispute, or
+// may yet be (lost).
 func (c *Client) PayBack(ctx context.Context, key, invoice string) (pay.Money, error) {
 	ctx, done := within(ctx)
 	defer done()
@@ -942,25 +950,13 @@ func (c *Client) PayBack(ctx context.Context, key, invoice string) (pay.Money, e
 			return err
 		}
 		for _, m := range taken {
-			if !m.charged || m.givenBack >= m.taken {
+			// Of a disputed payment the bank has its part, or decides about it yet.
+			if !m.charged || m.disputed || m.givenBack >= m.taken {
 				continue
 			}
 			params := &stripe.RefundCreateParams{PaymentIntent: stripe.String(m.intent)}
 			keyed(&params.Params, key+"/"+m.intent)
-			err := inTurn(ctx, func() error {
-				made, err := c.sc.V1Refunds.Create(ctx, params)
-				switch {
-				case err != nil:
-					return err
-				case repeated(made.LastResponse): // what is still to give back was looked at just now
-					return errStale
-				case made.Status != stripe.RefundStatusSucceeded && made.Status != stripe.RefundStatusPending:
-					return errUnsure
-				}
-				return nil
-			})
-			// Of a disputed payment the bank has its part, and the rest may be given back already.
-			if err != nil && !said(err, "charge_already_refunded", "charge_disputed") {
+			if err := c.refund(ctx, params); err != nil {
 				return err
 			}
 		}
@@ -977,4 +973,75 @@ func (c *Client) PayBack(ctx context.Context, key, invoice string) (pay.Money, e
 		return pay.Money{}, failed(ctx, "paying back", err)
 	}
 	return out, nil
+}
+
+// PayBackPart gives back so much of an invoice that this sum has come back in all, and says how
+// much has. What came back by an earlier call or by hand counts, so twice is the same as once.
+// Nothing is asked of a disputed payment: the bank decides about it.
+func (c *Client) PayBackPart(ctx context.Context, key, invoice string, inAll pay.Money) (pay.Money, error) {
+	ctx, done := within(ctx)
+	defer done()
+	i, err := c.bill(ctx, invoice)
+	if err != nil {
+		return pay.Money{}, err
+	}
+	out := pay.Money{Currency: string(i.Currency)}
+	if inAll.Currency != out.Currency {
+		return pay.Money{}, failed(ctx, "paying back a part in another currency", errUnsure)
+	}
+	err = eachKey(key, func(key string) error {
+		taken, err := c.taken(ctx, invoice)
+		if err != nil {
+			return err
+		}
+		rest := inAll.Amount
+		for _, m := range taken {
+			rest -= m.givenBack
+		}
+		for _, m := range taken {
+			if !m.charged || m.disputed || m.givenBack >= m.taken || rest <= 0 {
+				continue
+			}
+			part := min(rest, m.taken-m.givenBack)
+			params := &stripe.RefundCreateParams{PaymentIntent: stripe.String(m.intent), Amount: stripe.Int64(part)}
+			keyed(&params.Params, key+"/"+m.intent)
+			if err := c.refund(ctx, params); err != nil {
+				return err
+			}
+			rest -= part
+		}
+		if taken, err = c.taken(ctx, invoice); err != nil {
+			return err
+		}
+		out.Amount = 0
+		for _, m := range taken {
+			out.Amount += m.givenBack
+		}
+		return nil
+	})
+	if err != nil {
+		return pay.Money{}, failed(ctx, "paying back a part", err)
+	}
+	return out, nil
+}
+
+// refund asks for one. Where it was given back already, or is disputed by now, that is no
+// failure.
+func (c *Client) refund(ctx context.Context, params *stripe.RefundCreateParams) error {
+	err := inTurn(ctx, func() error {
+		made, err := c.sc.V1Refunds.Create(ctx, params)
+		switch {
+		case err != nil:
+			return err
+		case repeated(made.LastResponse): // what is still to give back was looked at just now
+			return errStale
+		case made.Status != stripe.RefundStatusSucceeded && made.Status != stripe.RefundStatusPending:
+			return errUnsure
+		}
+		return nil
+	})
+	if said(err, "charge_already_refunded", "charge_disputed") {
+		return nil
+	}
+	return err
 }

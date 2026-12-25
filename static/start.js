@@ -232,6 +232,11 @@
     if (e.persisted && $('#new-token')) window.location.reload();
   });
 
+  // A page that waits for something says after how many seconds to look again.
+  // Without the script whoever waits loads it anew.
+  var again = $('[data-again]');
+  if (again) window.setTimeout(function () { window.location.reload(); }, again.getAttribute('data-again') * 1000);
+
   // What only the script can do is shown, and what only a page without it
   // needs is put away.
   $$('[data-js]').forEach(function (el) { el.hidden = false; });

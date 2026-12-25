@@ -193,8 +193,9 @@ type folder struct {
 	ids    []string
 	goesOn bool // the clock, see from
 	clock  *atomic.Int64
-	tells  bool   // the owners of a limit (T14)
-	asked  string // whom they ask for more, "" for nobody
+	tells  bool        // the owners of a limit (T14)
+	asked  string      // whom they ask for more, "" for nobody
+	till   hosted.Till // Stripe, for a program whose setup names none
 	*outside
 }
 
@@ -273,7 +274,7 @@ func newFolder(t testing.TB, n int) *folder {
 // copied is the same folder again, for another life, with nothing outside.
 func (f *folder) copied(t testing.TB) *folder {
 	t.Helper()
-	c := &folder{t: t, dir: t.TempDir(), ids: f.ids, clock: new(atomic.Int64), outside: newOutside(), tells: f.tells, asked: f.asked}
+	c := &folder{t: t, dir: t.TempDir(), ids: f.ids, clock: new(atomic.Int64), outside: newOutside(), tells: f.tells, asked: f.asked, till: f.till}
 	c.later(f.now())
 	c.must(os.CopyFS(c.dir, os.DirFS(f.dir)))
 	return c
@@ -531,6 +532,9 @@ func (f *folder) starts(s setup) *running {
 	f.outside.mu.Unlock()
 	if s.clock == nil {
 		s.clock = f.now
+	}
+	if s.till == nil {
+		s.till = f.till
 	}
 	r.base = f.main()
 	r.base.Work, r.base.Now = r.work, s.clock

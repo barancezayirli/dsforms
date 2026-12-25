@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/letter"
@@ -22,6 +23,24 @@ import (
 type Till interface {
 	Catalogue(ctx context.Context) ([]pay.Product, error)
 	News(body io.Reader, signature string) (pay.News, error)
+	// Subscription is how one stands, and Subscriptions those of a customer, or of all where it
+	// is "": one page of Stripe's list, with where the next one begins.
+	Subscription(ctx context.Context, id string) (pay.Subscription, error)
+	Subscriptions(ctx context.Context, customer, after string) (some []pay.Subscription, next string, err error)
+	// Payer is the customer of a payment, for news that names nothing else.
+	Payer(ctx context.Context, payment string) (string, error)
+	// Customer is who an organization is there, made where it isn't yet. Checkout opens a payment
+	// page, the same one for the same key, and ends with pay.PaidAlready where that was paid.
+	// EndCheckout has a page paid no more, and says whether it was before. ReadCheckout only
+	// says how it stands.
+	Customer(ctx context.Context, key, organization, email string) (string, error)
+	Checkout(ctx context.Context, key string, order pay.Order) (pay.Page, error)
+	EndCheckout(ctx context.Context, page string) (pay.PageEnd, error)
+	ReadCheckout(ctx context.Context, page string) (pay.PageEnd, error)
+	EndNow(ctx context.Context, key, subscription string) error
+	PayBack(ctx context.Context, key, invoice string) (pay.Money, error)
+	// PayBackPart gives back so much that this sum has come back in all.
+	PayBackPart(ctx context.Context, key, invoice string, inAll pay.Money) (pay.Money, error)
 }
 
 // atTill is what a Background knows of its own of Stripe.
@@ -43,6 +62,19 @@ type atTill struct {
 	// refusing says that the log has said that news was refused, since the last one that was
 	// taken: who sends false ones writes no line for each.
 	refusing atomic.Bool
+
+	// news has one going through Stripe's news of customers wait for the other, and warning
+	// one email about a trouble for the other. Both are channels of one, as turn is.
+	news, warning chan struct{}
+	// looks are the turns of the organizations that are looked at, and lostSince is when
+	// Stripe first said of each that it has no such subscription. Both under Background.mu.
+	looks     map[string]*orgTurn
+	lostSince map[string]time.Time
+	// failedAt is when asking about each failed last, for the turns of the news. letting are those whose waiting is to be let in, and lettingIn how many are at
+	// it. All under Background.mu.
+	failedAt  map[string]time.Time
+	letting   []service.Look
+	lettingIn int
 }
 
 // TakeNews answers POST /stripe/news: 200 once the news is noted, and it is then looked at
@@ -80,11 +112,32 @@ func (b *Background) TakeNews(w http.ResponseWriter, r *http.Request) {
 // LookAtStripe reads what is sold where there is a reason to: this program hasn't read it since
 // it started, or news came of it since, or the last look found something wrong that was new.
 // And it tells whoever runs the service of each mistake that two looks found and they weren't
-// told of yet. It does nothing where Stripe isn't set up.
-func (b *Background) LookAtStripe(ctx context.Context) { b.atStripe(ctx, false) }
+// told of yet. Then it looks at each organization that news of a customer is about. It does
+// nothing where Stripe isn't set up.
+func (b *Background) LookAtStripe(ctx context.Context) {
+	b.soldAtStripe(ctx, false)
+	b.newsAtStripe(ctx)
+}
 
-// atStripe is LookAtStripe, which with anyway reads without a reason, as the round does.
-func (b *Background) atStripe(ctx context.Context, anyway bool) {
+// soldAtStripe is the first half of LookAtStripe, which with anyway reads without a reason, as
+// the round does. It is also where what is past is dropped from memory (await.go), Stripe set
+// up or not.
+func (b *Background) soldAtStripe(ctx context.Context, anyway bool) {
+	b.dropPast()
+	b.atStripe(ctx, func(ctx context.Context) { b.readSold(ctx, anyway) })
+}
+
+// newsAtStripe is the other half.
+func (b *Background) newsAtStripe(ctx context.Context) {
+	b.atStripe(ctx, func(ctx context.Context) {
+		if !b.o.Work.Stopped() {
+			b.lookAtCustomers(ctx)
+		}
+	})
+}
+
+// atStripe does something that asks Stripe, unless a stop has begun.
+func (b *Background) atStripe(ctx context.Context, do func(context.Context)) {
 	if b.o.Till == nil {
 		return
 	}
@@ -93,22 +146,19 @@ func (b *Background) atStripe(ctx context.Context, anyway bool) {
 		return
 	}
 	defer done()
+	ctx, cancel := b.endedByStop(ctx)
+	defer cancel()
+	do(ctx)
+}
+
+// readSold reads what is sold, in its turn.
+func (b *Background) readSold(ctx context.Context, anyway bool) {
 	select {
 	case b.till.turn <- struct{}{}:
 	case <-b.o.Work.Stopping():
 		return
 	}
 	defer func() { <-b.till.turn }()
-	// Stripe may take longer for an answer than a stop waits.
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	b.o.Work.Go("", func() {
-		select {
-		case <-b.o.Work.Stopping():
-			cancel()
-		case <-ctx.Done():
-		}
-	})
 	err := b.takeOver(ctx, anyway)
 	if err != nil && b.o.Work.Stopped() { // that has not failed: the next start looks
 		return

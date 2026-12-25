@@ -183,6 +183,7 @@ func aParting(t *testing.T) *parting {
 	if _, _, err = w.AskExport(p.one, p.mia.ID); err != nil {
 		t.Fatal(err)
 	}
+	w.must(w.KeepCheckout(p.one, service.Checkout{Key: "key-1", By: p.mia.ID, Plan: big, Prices: []string{"price_1"}, Page: "cs_1", URL: "https://pay.example/c/cs_1", Until: noon.Add(time.Hour), Since: noon}))
 	w.must(w.NoteLimit(service.LimitEmail{Organization: p.one, Month: "2027-03", Kind: service.OverLimit, Limit: 9}, []string{p.ada.ID, p.mia.ID}, false))
 	return p
 }
@@ -249,6 +250,9 @@ func TestAnAccountGoesWithAllThatIsItsAlone(t *testing.T) { // PAY-AC39, PAY-R22
 	export, err := p.ExportsOf(p.one)
 	p.must(err)
 	same(t, "PAY-AC39 the files of the organization that are being made", len(export), 1)
+	way, err := p.Checkout(p.one)
+	p.must(err)
+	same(t, "PAY-AC39 the payment that she began, which may be paid already", way.Page, "cs_1")
 	due, err := p.LimitsDue(p.one, 9)
 	p.must(err)
 	if len(due) != 1 || due[0].User != p.ada.ID {
@@ -319,40 +323,46 @@ var ofAPerson = map[string]string{
 	"invites.email":         theirWords,
 	"organizations.made_by": "an id that leads to nobody: it says that the organization is no other's one free one",
 	"exports.user_id":       "an id that leads to nobody: the file stays for the owners that are left",
+	"checkouts.user_id":     "an id that leads to nobody: what was begun can still be paid, and is the owners' that are left. It goes once it is paid or over",
 }
 
 // ofNobody is every other column, which can hold neither.
 var ofNobody = map[string]string{
-	"addresses":            "id organization_id kind added_at gone",
-	"api_tokens":           "id name token_hash scopes form_ids created_at last_used_at expires_at grant_id organization_id",
-	"email_links":          "link_hash purpose until",
-	"emails_used":          "organization_id month emails",
-	"exceptions":           "organization_id forms users messages held_days agents why last_day emails",
-	"exports":              "id organization_id asked_at state begun name size until mail",
-	"extras":               "id name forms users messages emails product price cents currency place on_sale",
-	"former_emails":        "organization_id",
-	"invites":              "id organization_id role link_hash sent_at until",
-	"leavers":              "organization_id",
-	"limit_emails":         "organization_id month kind bound claimed_until tries settled sent",
-	"mail_due":             "organization_id due note",
-	"members":              "organization_id role since used",
-	"notice_addresses":     "organization_id link_hash until sent_hash said_yes",
-	"oauth_auth_codes":     "code_hash client_id redirect_uri code_challenge resource scopes form_ids expires_at used_at grant_id organization_id",
-	"oauth_clients":        "id name redirect_uris grant_types created_at place",
-	"oauth_grants":         "id client_id redirect_uri scopes form_ids created_at last_used_at organization_id",
-	"oauth_looks":          "client_id until",
-	"oauth_refresh_tokens": "token_hash grant_id expires_at used_at",
-	"organizations":        "id name plan made_at as_made to_make",
-	"plans":                "id name forms users messages held_days agents first emails product price cents currency place on_sale",
-	"rounds":               "id done_at",
-	"sessions":             "token_hash created_at expires_at",
-	"stripe_mistakes":      "product said told",
-	"stripe_news":          "id kind about at noted_at looked organization customer subscription payment", // Stripe's customer is the organization
-	"subscription_extras":  "organization_id extra until",
-	"terms_accepted":       "version accepted_at",
-	"to_look_at":           "organization_id since change",
-	"usage":                "organization_id month accepted held",
-	"users":                "password is_default_password created_at waits",
+	"addresses":             "id organization_id kind added_at gone",
+	"api_tokens":            "id name token_hash scopes form_ids created_at last_used_at expires_at grant_id organization_id",
+	"checkouts":             "organization_id key plan extras prices page url until since back",
+	"deleted_organizations": "id deleted_at",
+	"email_links":           "link_hash purpose until",
+	"emails_used":           "organization_id month emails",
+	"exceptions":            "organization_id forms users messages held_days agents why last_day emails",
+	"exports":               "id organization_id asked_at state begun name size until mail",
+	"extras":                "id name forms users messages emails product price cents currency place on_sale",
+	"former_emails":         "organization_id",
+	"invites":               "id organization_id role link_hash sent_at until",
+	"leavers":               "organization_id",
+	"limit_emails":          "organization_id month kind bound claimed_until tries settled sent",
+	"mail_due":              "organization_id due note",
+	"members":               "organization_id role since used",
+	"notice_addresses":      "organization_id link_hash until sent_hash said_yes",
+	"oauth_auth_codes":      "code_hash client_id redirect_uri code_challenge resource scopes form_ids expires_at used_at grant_id organization_id",
+	"oauth_clients":         "id name redirect_uris grant_types created_at place",
+	"oauth_grants":          "id client_id redirect_uri scopes form_ids created_at last_used_at organization_id",
+	"oauth_looks":           "client_id until",
+	"oauth_refresh_tokens":  "token_hash grant_id expires_at used_at",
+	"organizations":         "id name plan made_at as_made to_make",
+	"plans":                 "id name forms users messages held_days agents first emails product price cents currency place on_sale",
+	"rounds":                "id done_at",
+	"second_subscriptions":  "subscription customer organization noted_at paid_back told back_cents back_currency owed", // the customer is the organization, and owed has sums by the invoices of Stripe
+	"sessions":              "token_hash created_at expires_at",
+	"stripe_mistakes":       "product said told",
+	"stripe_news":           "id kind about at noted_at looked organization customer subscription payment", // Stripe's customer is the organization
+	"stripe_warnings":       "trouble told_at",
+	"subscription_extras":   "organization_id extra until",
+	"subscriptions":         "organization_id customer subscription state prices next next_at next_plan next_extras paid_until failed card_kind card_brand card_last4 asked paid_plan falls",
+	"terms_accepted":        "version accepted_at",
+	"to_look_at":            "organization_id since change",
+	"usage":                 "organization_id month accepted held",
+	"users":                 "password is_default_password created_at waits",
 }
 
 // TestEveryColumnThatNamesAPersonIsDecided: whoever adds one says here what becomes of it when

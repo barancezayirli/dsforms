@@ -143,7 +143,7 @@ func makePage(r request) (any, *refusal) {
 		"client_reference_id": opt(r.get("client_reference_id")), "metadata": r.settings("metadata"), "amount_total": total, "amount_subtotal": total, "currency": currency,
 		"expires_at": until.Unix(), "created": s.unix(), "success_url": r.get("success_url"), "cancel_url": r.get("cancel_url"), "managed_payments": obj{"enabled": true},
 		"_prices": prices, "_settings": r.settings("subscription_data[metadata]"), "_opened": s.now, "_past": past})
-	o["url"] = "https://pay.example/c/" + text(o["id"])
+	o["url"] = s.place("pay", "/c/"+text(o["id"]))
 	return o, nil
 }
 
@@ -301,6 +301,6 @@ func openPortal(r request) (any, *refusal) {
 		}
 	}
 	o := s.make("bps", "billing_portal.session", obj{"customer": r.get("customer"), "configuration": by["id"], "return_url": opt(r.get("return_url")), "_short": r.form.Has("flow_data[type]")})
-	o["url"] = "https://card.example/p/" + text(o["id"])
+	o["url"] = s.place("card", "/p/"+text(o["id"]))
 	return o, nil
 }
