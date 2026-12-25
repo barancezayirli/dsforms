@@ -833,7 +833,7 @@ const unseen: Record<string, string> = Object.fromEntries(Object.entries({
   'an invite of days ago, for which the clock would have to be another': ['days ago'],
   'an invite to an address that a member has had since': ['You are in', 'already', 'Go to Home'],
   'said where something is paid, for which Stripe has to answer: TestAPaidPlanIsCancelledFirst': ['Open payment'],
-  'no sentence, but a date as Go names it, and the tab of an error page': ['Jan 2, 2006', 'Page not found'],
+  'no sentence, but the tab of an error page': ['Page not found'],
 }).flatMap(([why, all]) => all.map((words) => [words, why])));
 
 // An install shows none of this, so its lists leave it out (pages.spec.ts, no-script.spec.ts): this comes to all of it.
