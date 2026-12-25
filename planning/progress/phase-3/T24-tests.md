@@ -100,3 +100,16 @@ After the second strict review, about the first ten hours of a 1st (`hosted_chan
 - A look after midnight writes `Ended` for an end that was noted, and of that `Over` says no. So whether the plan is over goes by `subscribed`, before the question whether the month is just beginning.
 - Open: a plan that costs less than the smaller one that has begun, chosen in these hours while Stripe is away. The page may take it or say that the month is just beginning; the table holds only that what happens is what the page said.
 - Each test was gone over against a rough build that makes it green.
+
+At the end of the build:
+
+| What | Tests |
+|---|---|
+| The package's own: what an owner reads, what is asked of Stripe and who gets an email, in each state of a change | `internal/hosted/change_more_test.go`, `change_less_test.go`, `change_turn_test.go`; the driver is `changer_test.go`, on top of `buyer_test.go` |
+| What was noted says that the month is just beginning, with Stripe away too | `TestInTheFirstHoursNothingElseIsChosen` |
+| An old tab of the first payment | `TestAnOldTabOfTheFirstPayment` |
+| GRD-R11 | `e2e/change.spec.ts`; the last list there names, for each sentence that no browser comes to, why and the Go test |
+
+- T25 and T26 can use `whoPays`, `offered`, `sends`, `stripeHas` and `hasNoted` of `changer_test.go`, and `noted` of `e2e/change.spec.ts`. `whoPaysOtherwise` has a Stripe that will not note something.
+- `TestARefusalOfALaterLookIsSaid`: what the fake answers goes from "away" to "refused" in one step, so nothing comes through in between.
+- Seen red, each in a copy with one line of the program changed: 28 of 30. The other two make no difference: the client drops what waits for the bank by itself, and the mark of an offer has the price of its plan.
