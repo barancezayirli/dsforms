@@ -108,6 +108,10 @@ func (b *Background) TakeNews(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "try again", http.StatusServiceUnavailable)
 			return
 		}
+		select {
+		case b.told <- struct{}{}:
+		default:
+		}
 	}
 	w.WriteHeader(http.StatusOK)
 }

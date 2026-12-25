@@ -98,6 +98,8 @@ type Background struct {
 	// freed is told when an organization has nothing left to send, so that the next
 	// one that has can be opened.
 	freed chan struct{}
+	// told is told when Stripe has something new, so that it is looked at at once.
+	told chan struct{}
 
 	// notices is how many organizations are being told of one message or sign-up at
 	// one moment: they take turns, so that one with many holds up no other.
@@ -172,7 +174,7 @@ func NewBackground(o BackgroundOptions) *Background {
 		o.AtOnce = usualAtOnce
 	}
 	b := &Background{now: func() time.Time { return o.Now().UTC() }, turns: broadcaster.NewTurns(o.AtOnce),
-		freed: make(chan struct{}, 1), senders: map[string]*broadcaster.Worker{}, sending: map[string]bool{}, failed: map[string]string{},
+		freed: make(chan struct{}, 1), told: make(chan struct{}, 1), senders: map[string]*broadcaster.Worker{}, sending: map[string]bool{}, failed: map[string]string{},
 		looking: map[string]bool{}, notes: map[string]*mailNote{}, awaited: map[string]chan struct{}{},
 		notices:       broadcaster.NewTurns(min(o.AtOnce, max(1, o.Orgs.Limit()/2))),
 		welcomes:      slowly(welcomesToOne, 24*time.Hour/welcomesToOne, o.Now, o.Work),
@@ -221,7 +223,7 @@ func (b *Background) Start() {
 	work.Whenever("", often, b.freed, func() { b.SendMail(ctx) })
 	// At once, for what was changed while the program was stopped.
 	if b.o.Till != nil {
-		work.Whenever("", often, nil, func() { b.LookAtStripe(ctx) })
+		work.Whenever("", often, b.told, func() { b.LookAtStripe(ctx) })
 	}
 }
 
