@@ -721,12 +721,9 @@ export const ofTheService: ServiceState[] = [
   { name: 'tokens, with a plan that has no agents, where another has', template: 'tokens.html', who: owner, sells: sold, path: at('/admin/tokens'), drawn: { not: '"settings.tokens.plan" with "See plans" in place of "Ask us for more"' }, act: leadsToThePlans },
   { name: 'tokens, with a plan that has no agents, for a member where another has', template: 'tokens.html', who: member, sells: sold, path: at('/admin/tokens'), drawn: { not: '"settings.tokens.plan" with the sentence of "plan.usage.admin"' }, act: tellsWhoCan },
   { name: 'form, while some wait, where a plan has more', template: 'form_detail.html', who: owner, sells: sold, holds: waiting, path: at(`/admin/forms/${form.id}`), drawn: { not: '"limit.waiting.close" with "See plans" in place of "Ask us for more"' }, act: leadsToThePlans },
-  { name: 'another organization, with a free one already, where a plan is sold', template: 'organization_new.html', who: owner, sells: sold, path: at('/admin/organizations/new'), drawn: { not: 'the box of "limit.reached.shapes", with "You have a free organization already: Harbour." and "See plans"' }, act: async (here) => {
-    await field(here.page, 'Name').fill('Harbour');
-    await button(here.page, 'Create organization').click();
-    await expect(switcher(here.page).locator('summary')).toContainText('Harbour');
-    await here.page.goto(here.hosted.at(first, '/admin/organizations/new'));
-    await notice(here.page, 'You have a free organization already: Harbour.');
+  { name: 'another organization, with a free one already, where a plan is sold', template: 'organization_new.html', who: owner, sells: sold, path: at('/admin/organizations/new'), drawn: { not: 'the box of "limit.reached.shapes", with "You have a free organization already: …" and "See plans"' }, act: async (here) => {
+    // Theirs is on the first plan as soon as Stripe is set up, so none more has to be made.
+    await notice(here.page, new RegExp(`You have a free organization already: \u2068?${first}\u2069?\\.`));
     await leadsToThePlans(here);
   } },
   { name: 'new form, with every form there may be', template: 'form_new.html', who: owner, path: at('/admin/forms/new'), drawn: 'form.new.limit', holds: with_({ forms: 1 }) },
