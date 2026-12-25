@@ -94,9 +94,9 @@ func (o *Organization) paysAlready(w http.ResponseWriter, r *http.Request) bool 
 	switch {
 	case err != nil:
 		o.Broke(w, err)
-	case !subscribed(standing):
+	case !subscribed(standing, o.Behind.now()):
 		return false
-	case !paid(standing):
+	case !paid(standing, o.Behind.now()):
 		http.Redirect(w, r, o.Root+"/admin/plan", http.StatusSeeOther)
 	default:
 		o.change(w, r)
@@ -126,11 +126,10 @@ func (o *Organization) target(r *http.Request, t terms) (service.Plan, string) {
 	}
 	id := chi.URLParam(r, "plan")
 	switch {
-	// A month that is unpaid allows nothing but to pay it and to cancel.
-	case r.Method == http.MethodPost && (t.standing.State != pay.Active || id == t.plan.ID):
+	// The plan that is had is no choice, and a month that is unpaid allows nothing but to pay it
+	// and to cancel.
+	case id == t.plan.ID || r.Method == http.MethodPost && t.standing.State != pay.Active:
 		return service.Plan{}, o.Root + "/admin/plan"
-	case id == t.plan.ID:
-		return service.Plan{}, o.Root + "/admin/plan/choose"
 	}
 	i := slices.IndexFunc(plans, func(p service.Plan) bool { return p.ID == id })
 	if i < 0 {
@@ -534,7 +533,7 @@ func (o *Organization) Card(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := chi.URLParam(r, "plan")
-	if !paid(standing) {
+	if !paid(standing, o.Behind.now()) {
 		http.Redirect(w, r, o.Root+"/admin/plan", http.StatusSeeOther)
 		return
 	}
@@ -579,7 +578,7 @@ func (o *Organization) Keep(w http.ResponseWriter, r *http.Request) {
 		o.Broke(w, err)
 		return
 	}
-	if billing && t.standing.Subscription != "" && !t.live() {
+	if billing && t.standing.Subscription != "" && !t.live(o.Behind.now()) {
 		o.back(w, r, o.billingPage(), "error", "Your plan has ended.")
 		return
 	}

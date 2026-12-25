@@ -52,7 +52,7 @@ func turnOf(s pay.Standing, now time.Time) time.Time {
 }
 
 // live says that something is paid for: a plan, or an extra.
-func (t terms) live() bool { return paid(t.standing) && len(t.current()) > 0 }
+func (t terms) live(now time.Time) bool { return paid(t.standing, now) && len(t.current()) > 0 }
 
 // Billing is the page of payment and invoices.
 func (o *Organization) Billing(w http.ResponseWriter, r *http.Request) {
@@ -60,7 +60,7 @@ func (o *Organization) Billing(w http.ResponseWriter, r *http.Request) {
 	defer done()
 	// Whoever comes back from the page of the card sees at once what was chosen there.
 	if r.URL.Query().Get("from") == fromCard {
-		if standing, err := o.Main.Standing(o.ID); err == nil && paid(standing) {
+		if standing, err := o.Main.Standing(o.ID); err == nil && paid(standing, o.Behind.now()) {
 			release, _, _ := o.looked(ctx) // without an answer what is known stays
 			release()
 		}
@@ -88,7 +88,7 @@ func (o *Organization) Billing(w http.ResponseWriter, r *http.Request) {
 	if t.standing.Customer != "" {
 		o.invoices(ctx, r, &d, t.standing.Customer)
 	}
-	if t.live() {
+	if t.live(o.Behind.now()) {
 		o.payment(ctx, r, &d, t, name)
 		if d.Away && d.Changing != "" {
 			d.Changing = notReached + " " + d.Changing
@@ -256,7 +256,7 @@ func (o *Organization) payer(w http.ResponseWriter, r *http.Request) (standing p
 	switch {
 	case err != nil:
 		o.Broke(w, err)
-	case !paid(standing):
+	case !paid(standing, o.Behind.now()):
 		http.Redirect(w, r, o.billingPage(), http.StatusSeeOther)
 	default:
 		return standing, true
@@ -316,7 +316,7 @@ func (o *Organization) Cancel(w http.ResponseWriter, r *http.Request) {
 			o.Broke(w, err)
 			return
 		}
-		if !t.live() || ends(t.standing) {
+		if !t.live(o.Behind.now()) || ends(t.standing) {
 			to()
 			return
 		}
@@ -339,7 +339,7 @@ func (o *Organization) Cancel(w http.ResponseWriter, r *http.Request) {
 		o.Broke(w, err)
 		return
 	}
-	if !t.live() || ends(t.standing) && !pending(t.change) {
+	if !t.live(o.Behind.now()) || ends(t.standing) && !pending(t.change) {
 		to()
 		return
 	}
@@ -360,7 +360,7 @@ func (o *Organization) Cancel(w http.ResponseWriter, r *http.Request) {
 		o.Broke(w, err)
 		return
 	}
-	if !pending(now.change) && now.live() && !ends(now.standing) {
+	if !pending(now.change) && now.live(o.Behind.now()) && !ends(now.standing) {
 		flash.Set(w, o.SecretKey, o.Root, "error", couldNotBe)
 	}
 	to()

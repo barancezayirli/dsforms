@@ -233,9 +233,9 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) e
 	var chosen pay.Subscription
 	var others []pay.Subscription
 	if len(sold) > 0 {
-		chosen, others = counts(sold, kept.Subscription)
+		chosen, others = counts(sold, kept.Subscription, asked)
 	} else {
-		chosen, _ = counts(found, kept.Subscription)
+		chosen, _ = counts(found, kept.Subscription, asked)
 	}
 	// Written before the other one is ended: else the organization could be left with neither.
 	if err := b.o.Main.Settle(organization, pay.Stands(chosen, asked)); err != nil {
@@ -276,8 +276,13 @@ func (b *Background) sold(all []pay.Subscription) (out []pay.Subscription, err e
 // counts is which of an organization's subscriptions says how it stands, and those that are
 // paid beside it. One that is paid and goes on stands before one that is paid and ends, that one
 // before one that is late, and else the one that began earlier. kept is the id of the one that was kept.
-func counts(found []pay.Subscription, kept string) (chosen pay.Subscription, others []pay.Subscription) {
-	paid := slices.DeleteFunc(slices.Clone(found), func(s pay.Subscription) bool { return s.State != pay.Active && s.State != pay.Late })
+// One whose end is there by at, as it counts here, is none of them: it charges nothing any more,
+// so that nothing is paid beside it, and it is left to run out.
+func counts(found []pay.Subscription, kept string, at time.Time) (chosen pay.Subscription, others []pay.Subscription) {
+	over := func(s pay.Subscription) bool { return pay.Stands(s, at).State == pay.Ended }
+	paid := slices.DeleteFunc(slices.Clone(found), func(s pay.Subscription) bool {
+		return s.State != pay.Active && s.State != pay.Late || over(s)
+	})
 	if len(paid) > 0 {
 		behind := func(s pay.Subscription) int {
 			switch {
@@ -295,7 +300,7 @@ func counts(found []pay.Subscription, kept string) (chosen pay.Subscription, oth
 	}
 	// None is paid: one that may yet be, or else the kept one, which has ended.
 	for _, one := range found {
-		if one.State != pay.Ended {
+		if !over(one) {
 			return one, nil
 		}
 	}
