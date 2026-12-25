@@ -225,11 +225,14 @@ func writing() map[string]dbfail.Method[*filled] {
 			}
 			return p.Commit()
 		},
-		"AskExport":     func(f *filled) error { return third(f.AskExport(f.id, f.ada.ID)) },
-		"ExportBegun":   func(f *filled) error { return f.ExportBegun(f.export) },
-		"ExportDone":    func(f *filled) error { return second(f.ExportDone(f.export, "a.zip", 1, noon.Add(time.Hour))) },
-		"ExportStopped": func(f *filled) error { return f.ExportStopped(f.export) },
-		"DropExport":    func(f *filled) error { return f.DropExport(f.export) },
+		"AskExport":         func(f *filled) error { return third(f.AskExport(f.id, f.ada.ID)) },
+		"ExportBegun":       func(f *filled) error { return f.ExportBegun(f.export) },
+		"ExportDone":        func(f *filled) error { return second(f.ExportDone(f.export, "a.zip", 1, noon.Add(time.Hour))) },
+		"ExportStopped":     func(f *filled) error { return f.ExportStopped(f.export) },
+		"ExportPutBack":     func(f *filled) error { return f.ExportPutBack(f.export) },
+		"ExportMailBegun":   func(f *filled) error { return f.ExportMailBegun(f.export) },
+		"ExportMailSettled": func(f *filled) error { return f.ExportMailSettled(f.export) },
+		"DropExport":        func(f *filled) error { return f.DropExport(f.export) },
 		"SetPlan": func(f *filled) error {
 			return second(f.SetPlan(big, service.PlanChange{Change: plan.Change{Forms: ptr(8)}, First: true}))
 		},

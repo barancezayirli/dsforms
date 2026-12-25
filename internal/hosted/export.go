@@ -68,6 +68,13 @@ type Exports struct {
 	mu   sync.Mutex
 	hand map[string]bool // those that are to be made or being made here, by id
 	lost map[string]bool // those that failed where that could not be noted
+
+	// rows is had while rows are read and it is asked whose hand has each, and while one comes
+	// into a hand or leaves it: none that is being made is seen in nobody's by chance.
+	rows sync.Mutex
+
+	room  sync.Mutex
+	needs map[string]int64 // what each that is being written takes in all, by id
 }
 
 // NewExports begins nothing yet.
@@ -78,7 +85,8 @@ func NewExports(o ExportOptions) *Exports {
 	if o.Room == nil {
 		o.Room = freeRoom
 	}
-	return &Exports{o: o, turns: broadcaster.NewTurns(exportsAtOnce), hand: map[string]bool{}, lost: map[string]bool{}}
+	return &Exports{o: o, turns: broadcaster.NewTurns(exportsAtOnce), hand: map[string]bool{}, lost: map[string]bool{},
+		needs: map[string]int64{}}
 }
 
 func freeRoom(dir string) (uint64, error) {
@@ -107,12 +115,50 @@ func (e *Exports) Ask(organization, userID string) error {
 	if err := e.noteLost(organization); err != nil {
 		return err
 	}
-	x, asked, err := e.o.Main.AskExport(organization, userID)
-	if err != nil || !asked {
+	asked, err := func() (bool, error) {
+		e.rows.Lock()
+		defer e.rows.Unlock()
+		x, asked, err := e.o.Main.AskExport(organization, userID)
+		if err == nil && asked {
+			e.begin(x)
+		}
+		return asked, err
+	}()
+	if err != nil || asked {
 		return err
 	}
+	// The one that is there may be in nobody's hand.
+	_, err = e.of(organization)
+	return err
+}
+
+// of are the rows of an organization. One that is being made and is in nobody's hand is taken
+// up: a start could not read it, and nobody else would make it.
+func (e *Exports) of(organization string) ([]service.Export, error) {
+	e.rows.Lock()
+	defer e.rows.Unlock()
+	all, err := e.o.Main.ExportsOf(organization)
+	if err != nil {
+		return nil, err
+	}
+	for i, x := range all {
+		if x.State == service.ExportMaking && !e.is(e.hand, x.ID) && !e.is(e.lost, x.ID) && !e.takeUp(x) {
+			all[i].State = service.ExportFailed
+		}
+	}
+	return all, nil
+}
+
+// takeUp begins one that was cut off, or notes that it failed where that was so twice, and
+// says whether it is being made.
+func (e *Exports) takeUp(x service.Export) bool {
+	if x.Tries >= mostBegun {
+		log.Printf("export: organization %s: cut off twice", x.Organization)
+		e.stopped(x)
+		return false
+	}
 	e.begin(x)
-	return nil
+	return true
 }
 
 func (e *Exports) noteLost(organization string) error {
@@ -159,7 +205,7 @@ type ExportStanding struct {
 // Of is how it stands. A ready one whose last moment is past, or whose file is not there, as
 // after a restore, is none.
 func (e *Exports) Of(organization string) (s ExportStanding, err error) {
-	all, err := e.o.Main.ExportsOf(organization)
+	all, err := e.of(organization)
 	if err != nil {
 		return s, err
 	}
@@ -199,11 +245,16 @@ func notThere(err error) bool {
 // Open is the file of a ready one, for whoever may have it.
 func (e *Exports) Open(x service.Export) (*os.File, error) { return os.Open(e.path(x.ID, whole)) }
 
-// begin has one made behind all else. A stop ends it, and leaves it noted as being made.
+// begin has one made behind all else. A stop ends it, and leaves it noted as being made. It is
+// called with rows held.
 func (e *Exports) begin(x service.Export) {
 	e.note(e.hand, x.ID, true)
 	e.o.Work.Go("export", func() {
-		defer e.note(e.hand, x.ID, false)
+		defer func() {
+			e.rows.Lock()
+			defer e.rows.Unlock()
+			e.note(e.hand, x.ID, false)
+		}()
 		if !e.turns.Take(e.o.Work.Stopping()) {
 			return
 		}
@@ -227,6 +278,7 @@ func (e *Exports) make(x service.Export) *service.Export {
 	takeBack := e.o.Work.AtStop("export", cancel)
 	defer takeBack()
 
+	tries := x.Tries
 	err := safe.Error(func() error { return e.produce(ctx, &x) })
 	switch {
 	case err == nil:
@@ -236,8 +288,13 @@ func (e *Exports) make(x service.Export) *service.Export {
 	}
 	e.remove(x.ID, part)
 	e.remove(x.ID, whole)
-	// What a stop cut off is made at the next start.
+	// What a stop cut off is made at the next start, and the try doesn't count.
 	if ctx.Err() != nil || e.o.Work.Stopped() {
+		if x.Tries > tries {
+			if err := e.o.Main.ExportPutBack(x.ID); err != nil {
+				log.Printf("export: organization %s: %s", x.Organization, withoutPaths(err))
+			}
+		}
 		return nil
 	}
 	said := withoutPaths(err)
@@ -270,6 +327,7 @@ func (e *Exports) produce(ctx context.Context, x *service.Export) error {
 	case err != nil:
 		return err
 	}
+	x.Tries++
 	organization, err := e.o.Main.Organization(x.Organization)
 	if err != nil {
 		return err
@@ -319,13 +377,11 @@ func (e *Exports) write(ctx context.Context, x service.Export) (size int64, err 
 		if err != nil {
 			return err
 		}
-		free, err := e.o.Room(e.folder())
+		release, err := e.takeRoom(x.ID, needs)
 		if err != nil {
-			return fmt.Errorf("how much room there is: %w", err)
+			return err
 		}
-		if free < uint64(needs)+roomToSpare {
-			return errors.New("there is too little room on the disk")
-		}
+		defer release()
 		f, err := os.OpenFile(e.path(x.ID, part), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err != nil {
 			return err
@@ -346,6 +402,35 @@ func (e *Exports) write(ctx context.Context, x service.Export) (size int64, err 
 		return nil
 	})
 	return size, err
+}
+
+// takeRoom says that the file of id takes needs bytes, where the disk has room for them beside
+// what the others that are being written still take. release is for when it is written.
+func (e *Exports) takeRoom(id string, needs int64) (release func(), err error) {
+	e.room.Lock()
+	defer e.room.Unlock()
+	owed := int64(0)
+	for other, all := range e.needs {
+		// What is written is gone from what is free. It is read first: a byte that is written
+		// between the two is then counted twice, not missed.
+		if written, err := os.Stat(e.path(other, part)); err == nil {
+			all -= written.Size()
+		}
+		owed += max(all, 0)
+	}
+	free, err := e.o.Room(e.folder())
+	if err != nil {
+		return nil, fmt.Errorf("how much room there is: %w", err)
+	}
+	if free < uint64(needs+owed)+roomToSpare {
+		return nil, errors.New("there is too little room on the disk")
+	}
+	e.needs[id] = needs
+	return func() {
+		e.room.Lock()
+		defer e.room.Unlock()
+		delete(e.needs, id)
+	}, nil
 }
 
 func syncFolder(dir string) (err error) {
@@ -372,18 +457,24 @@ func withoutPaths(err error) string {
 	return sender.WithoutAddresses(paths.ReplaceAllString(err.Error(), "(a file)"))
 }
 
-// tell emails whoever asked that the file is there, if they may still have it.
+// tell emails whoever asked that the file is there, if they may still have it and it is still
+// there to have. That it is owed is noted with the file, so that a start sends it where the
+// program ended first.
 func (e *Exports) tell(x service.Export) {
 	a := e.o.Accounts
 	if a.Mailer == nil {
 		return
 	}
 	err := func() error {
-		role, err := e.o.Main.Role(x.Organization, x.User)
-		if errors.Is(err, service.ErrNotFound) {
-			return nil
+		// A restored backup has the row and not the file.
+		if _, err := os.Stat(e.path(x.ID, whole)); e.now().After(x.Until) || errors.Is(err, os.ErrNotExist) {
+			return e.o.Main.ExportMailSettled(x.ID)
 		}
-		if err != nil || !roles.As(role).Can(roles.TakeAll) {
+		role, err := e.o.Main.Role(x.Organization, x.User)
+		if errors.Is(err, service.ErrNotFound) || err == nil && !roles.As(role).Can(roles.TakeAll) {
+			return e.o.Main.ExportMailSettled(x.ID)
+		}
+		if err != nil {
 			return err
 		}
 		user, err := e.o.Main.GetUserByID(x.User)
@@ -394,8 +485,18 @@ func (e *Exports) tell(x service.Export) {
 		if err != nil {
 			return err
 		}
-		return a.mail(user.Username, a.exportReady(organization.Name, x.Organization, x.Size, x.Until),
+		switch err := e.o.Main.ExportMailBegun(x.ID); {
+		case errors.Is(err, service.ErrNotFound):
+			return nil
+		case err != nil:
+			return err
+		}
+		err = a.mail(user.Username, a.exportReady(organization.Name, x.Organization, x.Size, x.Until),
 			"organization "+x.Organization, "person "+x.User)
+		if err != nil && e.o.Work.Stopped() { // a stop cut it off: it stays owed
+			return err
+		}
+		return errors.Join(err, e.o.Main.ExportMailSettled(x.ID))
 	}()
 	if err != nil {
 		log.Printf("export: the email of organization %s: %s", x.Organization, withoutPaths(err))
@@ -403,9 +504,11 @@ func (e *Exports) tell(x service.Export) {
 }
 
 // Recover is for a start, before anything is asked: what was cut off is taken away, and begun
-// once more or noted as failed.
+// once more or noted as failed, and an email that is owed is sent.
 func (e *Exports) Recover() {
 	e.clean()
+	e.rows.Lock()
+	defer e.rows.Unlock()
 	all, err := e.o.Main.Exports()
 	if err != nil {
 		log.Printf("export: %s", withoutPaths(err))
@@ -413,12 +516,10 @@ func (e *Exports) Recover() {
 	}
 	for _, x := range all {
 		switch {
-		case x.State != service.ExportMaking:
-		case x.Tries >= mostBegun:
-			log.Printf("export: organization %s: cut off twice", x.Organization)
-			e.stopped(x)
-		default:
-			e.begin(x)
+		case x.State == service.ExportMaking:
+			e.takeUp(x)
+		case x.State == service.ExportReady && x.Mail > 0:
+			e.o.Work.Go("email", func() { e.tell(x) })
 		}
 	}
 }

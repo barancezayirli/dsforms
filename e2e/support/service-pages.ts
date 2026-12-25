@@ -152,9 +152,12 @@ const writesDown = (hosted: Hosted, sql: string, ...values: string[]) => {
   db.prepare(sql).run(...values);
   db.close();
 };
-/** Notes that the owner asked for an export, which stands so. */
-const asksForExport = (hosted: Hosted, state: 'making' | 'failed') =>
-  writesDown(hosted, "INSERT INTO exports (id, organization_id, user_id, asked_at, state) SELECT 'by-hand', ?, id, datetime('now'), ? FROM users WHERE username = ?", hosted.id(first), state, owner);
+/** Asks for an export that is not done while anybody looks. */
+const isMade = async (page: Page, hosted: Hosted, press: string) => {
+  hosted.neverEndsItsFile(first);
+  await button(page, press).click();
+  await says(page, 'Preparing.');
+};
 /** Presses for an export and waits until there is what the press leads to. The page can be left meanwhile. */
 const prepares = async (page: Page, press: string, leadsTo: Locator) => {
   await button(page, press).click();
@@ -430,15 +433,22 @@ export const ofTheService: ServiceState[] = [
   // Everything of the organization as one file.
   { name: 'the data, ready to ask', template: 'organization.html', who: owner, path: data, drawn: 'org.export.ready' },
   { name: 'the data, being made', template: 'organization.html', who: owner, path: data, drawn: 'org.export.making', act: async ({ page, hosted }) => {
-    asksForExport(hosted, 'making');
-    await page.reload();
+    await isMade(page, hosted, 'Prepare the export');
     await says(page, 'Preparing. We email');
+  } },
+  { name: 'the data, being made for one who is no owner any more', template: 'organization.html', who: owner, path: data, drawn: { not: '"org.export.making" without the words about an email: nobody gets one' }, act: async ({ page, hosted, as }) => {
+    hosted.becomes(admin, first, 'owner');
+    const other = await as(admin);
+    await other.goto(data(hosted));
+    await isMade(other, hosted, 'Prepare the export');
+    hosted.becomes(admin, first, 'admin');
+    await page.reload();
+    await says(page, 'Preparing. You can leave this page.');
   } },
   { name: 'the data, ready', template: 'organization.html', who: owner, path: data, drawn: 'org.export.done', act: ({ page }) => exported(page) },
   { name: 'the data, ready while a new one is made', template: 'organization.html', who: owner, path: data, drawn: { not: '"org.export.done" with the line of "org.export.making"' }, act: async ({ page, hosted }) => {
     await exported(page);
-    asksForExport(hosted, 'making');
-    await page.reload();
+    await isMade(page, hosted, 'Prepare a new one');
     await says(page, 'Preparing. We email');
   } },
   { name: 'the data, failed', template: 'organization.html', who: owner, path: data, drawn: 'org.export.failed', act: async ({ page, hosted }) => {
@@ -450,7 +460,7 @@ export const ofTheService: ServiceState[] = [
   } },
   { name: 'the data, a new one failed and the old one is there', template: 'organization.html', who: owner, path: data, drawn: { not: '"org.export.failed" with the file of "org.export.done"' }, act: async ({ page, hosted }) => {
     await exported(page);
-    asksForExport(hosted, 'failed');
+    writesDown(hosted, "INSERT INTO exports (id, organization_id, user_id, asked_at, state) SELECT 'by-hand', organization_id, user_id, asked_at, 'failed' FROM exports");
     await page.reload();
     await says(page, 'The export stopped halfway.');
   } },

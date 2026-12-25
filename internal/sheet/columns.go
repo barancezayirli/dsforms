@@ -34,6 +34,11 @@ const (
 // (sender.Nearness), then those that most records have, and the last column is otherFields.
 // Every record is given to Add, then Header, then each to Row.
 type Columns struct {
+	// Sparing forgets names that are too many to hold, and counts only since then those that
+	// come again: a column can go to another field than it should. It is for the file with
+	// everything of an organization alone, which is made beside everybody's requests and of
+	// records that are not in memory. A download counts every name.
+	Sparing   bool
 	has       map[string]int // how many records have each field
 	bytes     int            // of the names in has
 	most      int            // bytes before the next forgetting
@@ -54,7 +59,7 @@ func (c *Columns) Add(data map[string]string) {
 		}
 		c.has[name]++
 	}
-	if len(c.has) > namesCounted || c.bytes > c.most {
+	if c.Sparing && (len(c.has) > namesCounted || c.bytes > c.most) {
 		c.forget()
 	}
 }

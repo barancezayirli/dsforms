@@ -24,11 +24,11 @@ Widths, light and dark, `e2e/export.spec.ts`; the export states in `e2e/support/
 - The pages are `templates/organization.html` with `.Export` set, so there is no new template: `organizations.go` Data, Prepare, File.
 - Read faults: `internal/takeout/takeout.go` keeps the error of the row iterators (`failed`), `dbconn.Each` checks `rows.Err` and Close.
 - Disk full: `internal/hosted/export.go` `write` (TakeOut, Sync, Close joined), rename, `syncFolder`. No test fills a disk.
-- Room asked for before making: the database's size and 100 MB.
+- Room asked for before making: the database's size and 100 MB, and what the other file being made has still to take.
 - A failure that cannot be noted is held in memory (`lost`) and noted at the next Prepare.
 - A file is kept through the end of the seventh day after the day it was made; a failed row goes after seven days.
 - The one CSV writer, the guard of a cell and `Columns` are `internal/sheet`; `RuleLabel` is in `screen`. `takeout` imports no `handler`.
-- Names are told apart as macOS compares them (`takeout/same.go`), by a table made of Unicode data (`folds.txt`): the standard library has none, and x/text would be a new library.
+- A file of a form or a waitlist has its number in the list first, so no names are compared and none can be one of Windows' own.
 
 ## Screens
 
@@ -47,3 +47,17 @@ The browser lists have no line for the two new addresses, and the brief allows n
 |---|---|
 | `pages.spec.ts` T2-AC3, `no-script.spec.ts` GRD-AC35 | in `support/hosted.ts`, a group of its own spread into `onlyOnTheService`: `ofExport = { pages: ['/admin/organization/data', '/admin/organization/data/file'], posts: ['/admin/organization/data'] }`, and both addresses in `answers` of `every-service-page.spec.ts` as `['organization.html']`. Tried: green. Not in `ofOrganizations`: its walk would have to come to them |
 | `organizations.spec.ts` "the whole way through" | it must see every sentence of `organization.html`, the Data tab's and the admin's line too: the walk has to go there |
+
+## Findings
+
+All eleven of the strict review are built, against the red tests of f25e9369.
+
+- Columns (1): only the export forgets names (`sheet.Columns.Sparing`); a download counts every one, as before.
+- Sorting (4): only ids are sorted, and each message and sign-up is read by itself (`store/whole.go`). The ids of one form or waitlist are held, some tens of bytes each.
+- The row and its hand (2): `Exports.rows` is held while a row comes into a hand or leaves it, and while rows are read and asked about.
+- Room (5): `takeRoom` counts for each file being made its database's size less what is written.
+- The email (7): `exports.mail` is how often it may still be sent: 2 when the file is noted as ready, one less before each send, 0 after an answer. An email the mail server refused is not sent again, as before. No email where the file is gone, which is a restored backup.
+- A stop (8): the try is taken back (`ExportPutBack`); a kill counts.
+
+`Test change: internal/service/failing_test.go asks ExportPutBack, ExportMailBegun and ExportMailSettled.`
+`Test change: hosted_export_test.go has one more case, "the file is gone", in the test of the email a kill cut off.`
