@@ -69,7 +69,7 @@ The service has not been released, so plans made by hand on a copy of phase 2 ge
 | E8 | A bigger plan or an extra whose payment is refused | nothing begins and nothing is owed; the page says that the bank said no, and offers another card |
 | E9 | A smaller plan, a stopped extra, a cancelled plan | noted at Stripe for the end of the month; the copy names it as what comes next. "Keep" takes it back |
 | E10 | More forms or people come between choosing a smaller plan and its first day | it begins all the same; what is there stays and works, nothing new can be made (ORG-E10) |
-| E11 | A monthly payment fails | grace begins at that moment, 14 days. On day 7 it is tried again, if the bank allows it: Stripe doesn't try a lost card twice. At the end the subscription is ended at Stripe, its open invoice is closed, and the organization is on the first plan |
+| E11 | A monthly payment fails | grace begins at that moment, 14 days. Stripe's own next tries are switched off on that invoice as soon as we look; on day 7 we have it tried again, once. At the end the subscription is ended at Stripe, its open invoice is closed (Stripe leaves it open by itself), and the organization is on the first plan |
 | E12 | A plan is changed in Stripe | its limits hold at once for all who have it. A new price holds for new customers; who pays already keeps the old one until they change, as Stripe does it |
 | E13 | A mistake in Stripe's settings | the whole new list is left aside and the last right one stays; one email to `CONTACT_EMAIL` for each new mistake; `plan check` shows it at once |
 | E14 | An organization has an exception | each number it names holds in the place of what the plan and the extras give together, as today |
@@ -85,12 +85,14 @@ The service has not been released, so plans made by hand on a copy of phase 2 ge
 | E24 | Stripe has a subscription of ours that the copy doesn't know (a restore, a stop right after paying) | the night also goes through Stripe's own list and looks at each organization it names |
 | E25 | A subscription was changed, ended or deleted at Stripe, by us or by the customer with Link | the next look writes down what Stripe says; one that is gone is the first plan, and nothing is deleted |
 | E26 | A payment page was opened before the 1st and is still open after it | it can't be paid any more; the owner chooses again and sees the new sum |
-| E27 | The days left cost less than the smallest sum Stripe takes | found out in T18; whatever it is, the page names the sum that is really taken today |
+| E27 | The days left cost less than the smallest sum Stripe takes | nothing is taken today and the plan begins at once; Stripe adds the sum to the payment on the 1st, and our page says so (tried, T18) |
 | E28 | Only the payment for a change in the middle of the month was paid back in full | the organization is back on what it had paid before that change |
 | E29 | An owner chooses something else while a payment page is open | the open one is ended before a new one opens; if it was paid just then, no new one opens and the organization is looked at |
 | E30 | Several things are chosen for the end of the month | the last choice holds, and the page names what else is noted. While a month is unpaid only "Fix payment" and "Cancel" are open |
 | E31 | Stripe's settings are taken out while organizations pay | the service doesn't start and says why. A copy to try something on is started from a folder without subscriptions, as the guide says |
 | E32 | A payment is disputed | like a failed one, with words of its own: 14 days, then the first plan. A dispute that is won later brings nothing back by itself |
+| E33 | The bank wants the customer to confirm a payment, as many in Europe do | the first payment: Stripe's page asks by itself. A bigger plan or an extra: nothing begins; the owner goes on to Stripe's page of that invoice, and it begins once it is paid there; not confirmed within 23 hours, it is dropped and nothing is owed. A monthly payment: like a failed one, and "Fix payment" leads to that page |
+| E34 | A smaller plan is noted and the owner cancels, or the other way round | Stripe allows only one of the two at a time: what was noted is taken back first, then the new choice is noted. If it stops in between, the next look finds nothing noted and does the rest |
 
 ## 5. Risks
 
@@ -113,7 +115,7 @@ The service has not been released, so plans made by hand on a copy of phase 2 ge
 | Changing plan and extras | on our pages; Stripe's own page can't change a subscription with several products | (default) |
 | The day of payment | the 1st, like the counts; tried with Stripe as the seller, it works. Stripe takes it at 10:00 UTC, because its pages show the customer's own date: at midnight UTC an American would read December 31. The counts turn at midnight UTC all the same (E22) | (default) |
 | Changing the card | on Stripe's customer page, opened at the plan, in a setting of its own without "Pause" and "Cancel". Its short card form changes only the customer's card and not the one the plan is paid with, and Stripe refuses that change from our side (tried 2026-12-24) | (default) |
-| Trying again after a failed payment | set in Stripe: once, after 7 days, then "leave it past due", and no emails of its own; the end after 14 days is ours. The guide says so, because the program can't check it | (default) |
+| Trying again after a failed payment | ours: Stripe's next tries are switched off on the open invoice, and the program has it tried once more on day 7 (tried 2026-12-24). A setting in Stripe would be one the program can't check. Stripe's own emails about it are switched off in Stripe; the guide says so | (default) |
 
 ## 7. Still open
 
