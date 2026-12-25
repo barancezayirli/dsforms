@@ -75,6 +75,35 @@ func TestADeletionEndsNothingOfAnother(t *testing.T) { // PAY-AC37, ORG-R6, desi
 	}
 }
 
+// TestADeletionIsNotDoneBeforeItIsTold: what else its customer pays for is known to the deletion
+// alone, so that it stays open while the email doesn't go out, and goes on by itself.
+func TestADeletionIsNotDoneBeforeItIsTold(t *testing.T) { // PAY-AC37, design E23
+	t.Parallel()
+	s := paidBy(t, 3, 2, 1)
+	other := s.buysFor(s.ids[2], s.standing(0).Customer)
+	s.answers(func(string) error { return fmt.Errorf("zz the mail server is away") })
+	r := s.opens()
+	s.must(r.deletes(0))
+	r.settled()
+	open := func(when string, want int) {
+		t.Helper()
+		if all, err := r.base.BeingDeleted(); err != nil || len(all) != want {
+			t.Errorf("PAY-AC37 %s %d deletions are open, want %d: %v", when, len(all), want, err)
+		}
+	}
+	open("with the email still to go out", 1)
+	r.nobodyFinds("with the email still to go out", 0)
+	s.is("PAY-AC37 at Stripe it is", s.ofThem(0), "canceled")
+	s.answers(nil)
+	for range 2 {
+		s.sleeps(r)
+	}
+	open("once it went out", 0)
+	s.nothingOf("once it went out", 0)
+	s.names("once the mail server is back", s.hasWritten("once the mail server is back", 1), other)
+	s.is("PAY-AC37 that of the other one is", s.status(other), "active")
+}
+
 // foundLater is an organization that has cancelled, with one more payment that nobody here knew
 // of when the button was pressed: Stripe didn't answer, and the page was open in another tab. The
 // second one is what its owner did with it before. Stripe is still away.

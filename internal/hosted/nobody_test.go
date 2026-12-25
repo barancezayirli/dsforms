@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/pay"
+	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
 )
 
 // What a look at Stripe does with a subscription of an organization that was deleted
@@ -52,6 +53,29 @@ func TestNothingIsDoneForASubscriptionThatIsSomebodys(t *testing.T) { // design 
 	r.settled()
 	s.is("design E23 it is", s.status(one), "active")
 	s.hasWritten("of one that is there, that nobody deleted, and that has ended", 0)
+}
+
+// TestWhatStripeDoesNotSayOfOneForNobody is no reason to end it or to write of it. Where Stripe is
+// away that is said, so that it is asked again.
+func TestWhatStripeDoesNotSayOfOneForNobody(t *testing.T) { // design E23, E2
+	t.Parallel()
+	s, r := opensAt(t, 1, march)
+	_, one := s.buys(0, "small")
+	found := s.ofNobody(0, one)
+	s.isDeleted(0)
+	s.must(r.EndForNobody(context.Background(), s.ofNobody(0, "sub_zzNoSuchOne")))
+	mended := s.stripe.Breaks("* *", stripetest.Away)
+	if err := r.EndForNobody(context.Background(), found); err == nil {
+		t.Error("design E23 with Stripe away it is said to be done")
+	}
+	mended()
+	r.catchesUp()
+	s.is("design E23 it is", s.status(one), "active")
+	s.hasWritten("of one that Stripe doesn't have, and of one that it said nothing of", 0)
+	s.must(r.EndForNobody(context.Background(), found))
+	r.settled()
+	s.is("design E23 once Stripe answers it is", s.status(one), "canceled")
+	s.names("once Stripe answers", s.hasWritten("once Stripe answers", 1), one)
 }
 
 // TestANoteForNobodyIsNotTakenForASecondSubscription: the news is looked at while the email about it
