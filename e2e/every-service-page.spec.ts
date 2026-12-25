@@ -23,7 +23,7 @@ const answers: Record<string, string[]> = {
   '/admin/organizations/new': ['organization_new.html'],
   '/admin/members': ['members.html'], '/admin/members/invite': ['members_invite.html'],
   '/invite': ['invite.html', 'account_state.html'], '/invite/{secret}': ['invite.html', 'account_state.html'],
-  '/admin/plan': ['plan.html'], '/admin/plan/choose': ['plan_choose.html'], '/admin/plan/choose/{plan}': ['plan_pay.html'],
+  '/admin/plan': ['plan.html'], '/admin/plan/choose': ['plan_choose.html'], '/admin/plan/choose/{plan}': ['plan_pay.html', 'plan_change.html', 'plan_down.html'],
   '/admin/account/delete': ['delete_fields.html'], '/account/deleted': ['account_state.html'],
   '/notify/{secret}': ['account_state.html'], '/notify/done': ['account_state.html'],
 };
@@ -128,7 +128,7 @@ const drawn = () => readdirSync(design).filter((d) => d.startsWith('batch-')).fl
 const ofTheScreens = () => [...readFileSync(`${design}screens.md`, 'utf8').matchAll(/^\| `([\w.]+)` \|.*\| hosted \| \w+ \|/gm)].map((m) => m[1]!);
 /** What is drawn of those screens and is no page of this version, each with why. */
 const notHere: Record<string, string> = {
-  'plan.choose.unfit': 'payments, T24', 'plan.choose.confirm': 'payments, T24', 'plan.choose.upgrade': 'payments, T24', 'plan.pay.change': 'payments, T24', 'plan.pay.down': 'payments, T24',
+  'plan.choose.confirm': 'drawn anew as plan.pay.change', 'plan.choose.upgrade': 'drawn anew as plan.choose.three',
   'plan.extra': 'payments, T25', 'form.notify.extra': 'payments, T25', 'plan.billing': 'payments, T26', 'plan.failed': 'payments, T27',
   'org.delete': 'phase 3',
   'org.suspended': 'phase 6', 'settings.domain': 'phase 4',

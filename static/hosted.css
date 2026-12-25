@@ -69,6 +69,7 @@
 .has li { display: flex; align-items: center; gap: 8px; }
 .has li > span { min-width: 0; overflow-wrap: anywhere; }
 .has li > .i { flex: none; }
+.plan-has { min-width: 0; }
 
 /* The plans side by side, each with its button at the foot, and theirs marked. */
 .plans { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); gap: 16px; }

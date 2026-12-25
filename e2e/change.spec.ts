@@ -1,0 +1,260 @@
+import type { BrowserContextOptions, Page } from '@playwright/test';
+import { expect, navigations, notAsked, ofChanging, test as ofTheService, type Holds } from './support/hosted.ts';
+import { button, heading, main, notices, says } from './support/parts.ts';
+import { wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
+import { atStripe, pays, paysWith, picks, sold, type AtStripe } from './support/stripe.ts';
+
+// Another plan for whoever pays already, in a browser (T24 of phase 3; planning/design/batch-8 and batch-2, plan.pay.change,
+// plan.pay.down, plan.choose.unfit). What each sum is, several at once, a Stripe that is away, what stands beside a choice and
+// who may do it is tested in hosted_change_test.go, hosted_change_twice_test.go and hosted_less_test.go. How each state looks
+// is every-service-page.spec.ts. The clock here is the real one, so a sum is held against what Stripe took. Prices are made up.
+
+// Nobody owns two organizations on the first plan.
+const [ada, ben] = ['ada@example.com', 'ben@example.com'];
+const forms = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ id: `boxworks-${n}`, name: `Quotes ${n}` }));
+const team = [1, 2, 3, 4].map((n) => ({ email: `zz-${n}@example.com`, role: 'member' as const }));
+const holds: Holds = {
+  organizations: [
+    { name: 'Acme', members: [{ email: ada, role: 'owner' }], forms: [{ id: 'acme-1', name: 'Quotes' }] },
+    { name: 'Boxworks', members: [{ email: ben, role: 'owner' }, ...team], forms },
+  ],
+};
+const test = ofTheService.extend<{ paying(options?: BrowserContextOptions, of?: string, extra?: boolean): Promise<Page> }>({
+  sells: sold,
+  holds,
+  // The page of the plans, of an organization that pays for the plan in the middle.
+  paying: async ({ browserOf, hosted }, use) => use(async (options, of = 'Acme', extra = false) => {
+    const page = await (await browserOf(of === 'Acme' ? ada : ben, options)).newPage();
+    await page.goto(hosted.at(of, '/admin/plan/choose'));
+    await opens(page, 'Middle', 'Upgrade');
+    if (extra) await main(page).getByRole('checkbox', { name: /^Email/ }).check();
+    await button(page, 'Go on to payment').click();
+    await pays(page);
+    await says(page, `${of} is on the Middle plan now.`);
+    await page.goto(hosted.at(of, '/admin/plan/choose'));
+    return page;
+  }),
+});
+
+const [keep, confirm] = ['Keep my plan', 'Confirm the payment'];
+const up = (page: Page) => main(page).getByRole('button', { name: /^Upgrade and pay \$/ });
+const down = (page: Page) => main(page).getByRole('button', { name: /^Go down on \w+ 1$/ });
+
+/** From the page of the plans to that of one of them. */
+async function opens(page: Page, name: string, by: 'Upgrade' | 'Go down') {
+  const card = main(page).locator('[data-plan]').filter({ has: page.getByRole('heading', { name, exact: true }) });
+  await card.getByRole('link', { name: by }).click();
+  await heading(page, by === 'Upgrade' ? `Upgrade to the ${name} plan` : `Go down to the ${name} plan`);
+}
+
+/** What stands beside a word on the page. */
+const beside = (page: Page, word: string) => main(page).locator('.field-key', { hasText: new RegExp(`^\\s*${word}\\s*$`) }).locator('xpath=following-sibling::*[1]').innerText();
+const cents = (words: string) => Math.round(Number.parseFloat(words.match(/\$([\d,]+(?:\.\d\d)?)/)?.[1]?.replace(/,/g, '') ?? 'NaN') * 100);
+
+/** The sums that were paid, the oldest first. */
+const paid = async (stripe: AtStripe): Promise<number[]> => (await stripe.does('GET', 'invoices', 'limit', '10', 'status', 'paid')).data.map((one: { total: number }) => one.total).reverse();
+
+for (const javaScriptEnabled of [true, false]) {
+  const how = javaScriptEnabled ? 'with a script' : 'without a script';
+
+  test(`PAY-AC13, plan.pay.change: ${how}, to a bigger plan with the card that is known`, async ({ paying, stripe }) => {
+    const page = await paying({ javaScriptEnabled });
+    await opens(page, 'Large', 'Upgrade');
+    expect(await beside(page, 'Every month')).toBe('$9,600.00, tax included');
+    expect(await beside(page, 'Card')).toBe('Visa ending in 4242');
+    const today = cents(await beside(page, 'Today'));
+    expect(cents(await up(page).innerText()), 'the sum on the button').toBe(today);
+    await up(page).click();
+    await says(page, 'Acme is on the Large plan now.');
+    expect((await paid(stripe)).slice(1), 'what was taken').toEqual([today]);
+    expect((await stripe.does('GET', 'checkout/sessions', 'limit', '10')).data, 'one payment page, the first').toHaveLength(1);
+  });
+
+  test(`PAY-AC14, plan.pay.down: ${how}, to a smaller plan, and kept after all`, async ({ paying, stripe }) => {
+    const page = await paying({ javaScriptEnabled });
+    await opens(page, 'Start', 'Go down');
+    await says(page, 'Nothing is paid today, and nothing is deleted.');
+    await down(page).click();
+    await says(page, 'Acme is on the Middle plan.');
+    await expect(main(page)).toContainText('Start');
+    await button(page, keep).click();
+    await expect(button(page, keep)).toHaveCount(0);
+    await says(page, 'Acme is on the Middle plan.');
+    expect(await paid(stripe)).toHaveLength(1);
+  });
+}
+
+test('PAY-AC24, PAY-AC13: the bank says no, and with another card it is paid once', async ({ paying, stripe }) => {
+  const page = await paying();
+  await paysWith(page, stripe, 'is refused');
+  await opens(page, 'Large', 'Upgrade');
+  await up(page).click();
+  await expect(notices(page)).toContainText(['The bank said no to Visa ending in 0341']);
+  await button(page, 'Use another card').click();
+  await picks(page, 'is charged');
+  await page.getByRole('link', { name: 'Go back' }).click();
+  await heading(page, 'Upgrade to the Large plan');
+  expect(await beside(page, 'Card')).toBe('Visa ending in 4242');
+  await up(page).click();
+  await says(page, 'Acme is on the Large plan now.');
+  expect(await paid(stripe)).toHaveLength(2);
+});
+
+test('PAY-AC13: the bank wants to know who it is, and the way there is found again', async ({ paying, stripe, hosted }) => {
+  const page = await paying();
+  await paysWith(page, stripe, 'the bank asks');
+  await opens(page, 'Large', 'Upgrade');
+  await up(page).click();
+  await expect(atStripe(page, 'invoice')).toBeVisible();
+  await page.goto(hosted.at('Acme', '/admin/plan'));
+  await says(page, 'Acme is on the Middle plan.');
+  await button(page, confirm).click();
+  await pays(page, 'is charged', 'invoice');
+  await expect(page.locator('main')).toContainText('was paid');
+  await stripe.tells(hosted); // the page of the plan asks Stripe nothing by itself
+  await page.goto(hosted.at('Acme', '/admin/plan'));
+  await expect(main(page)).toContainText('is on the Large plan', { timeout: 45_000 });
+  await expect(button(page, confirm)).toHaveCount(0);
+});
+
+test('PAY-AC15: a button that is pressed twice, fast, is one payment', async ({ paying, stripe }) => {
+  const page = await paying();
+  await opens(page, 'Large', 'Upgrade');
+  await up(page).dblclick();
+  await expect(main(page)).toContainText('is on the Large plan', { timeout: 45_000 });
+  expect(await paid(stripe)).toHaveLength(2);
+});
+
+test('PAY-AC6, plan.choose.unfit: what does not fit can not be chosen, and says how much is to go', async ({ paying }) => {
+  const page = await paying(undefined, 'Boxworks');
+  await opens(page, 'Start', 'Go down');
+  await says(page, 'This does not fit in the Start plan yet.');
+  await says(page, '8 forms, Start has 5');
+  await says(page, '5 users, Start has 3');
+  await expect(main(page).getByRole('link', { name: 'Open members' })).toHaveAttribute('href', /\/admin\/members$/);
+  await says(page, /Delete 3 forms\. Export their messages first if you need them\./);
+  await expect(down(page)).toBeDisabled();
+  await main(page).getByRole('link', { name: 'Open forms' }).click();
+  await expect(page).toHaveURL(/\/admin\/forms$/);
+});
+
+test('PAY-AC13, PAY-AC14: at 320 px, by the keyboard alone, up, down and kept', async ({ paying }) => {
+  const page = await paying({ viewport: { width: 320, height: 640 } });
+  const reaches = async (name: RegExp) => {
+    for (let n = 0; n < 60; n++) {
+      await page.keyboard.press('Tab');
+      if (name.test(await page.evaluate(() => document.activeElement?.textContent?.trim() ?? ''))) return;
+    }
+    throw new Error(`Tab never comes to ${name}`);
+  };
+  const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth), 'nothing is scrolled sideways').toBeLessThanOrEqual(320);
+  await reaches(/^Upgrade$/);
+  await page.keyboard.press('Enter');
+  await heading(page, 'Upgrade to the Large plan');
+  await fits();
+  await reaches(/^Upgrade and pay \$/);
+  await page.keyboard.press('Enter');
+  await says(page, 'Acme is on the Large plan now.');
+  await fits();
+  await reaches(/^Change plan$/);
+  await page.keyboard.press('Enter');
+  await heading(page, 'Choose a plan');
+  await reaches(/^Go down$/);
+  await page.keyboard.press('Enter');
+  await heading(page, /^Go down to the /);
+  await fits();
+  await reaches(/^Go down on /);
+  await page.keyboard.press('Enter');
+  await expect(button(page, keep)).toBeVisible();
+  await fits();
+  await reaches(/^Keep my plan$/);
+  await page.keyboard.press('Enter');
+  await expect(button(page, keep)).toHaveCount(0);
+});
+
+test('PAY-AC12: no page of a change has a field to type in', async ({ paying, hosted }) => {
+  const page = await paying();
+  const typed = main(page).locator('input:not([type=hidden]), textarea, select, iframe');
+  await opens(page, 'Large', 'Upgrade');
+  await expect(typed).toHaveCount(0);
+  await page.goto(hosted.at('Acme', '/admin/plan/choose'));
+  await opens(page, 'Start', 'Go down');
+  await expect(typed).toHaveCount(0);
+});
+
+test('GRD-R11: every address and every sentence of a change is come to', async ({ paying, hosted, stripe, allowStatus }) => {
+  test.slow();
+  for (const status of [502, 503]) allowStatus(status);
+  const page = await paying(undefined, 'Boxworks', true);
+  const asked = navigations(page.context());
+  let seen = '';
+  const look = async () => void (seen += await wordsOn(page));
+  const plans = async () => {
+    await page.goto(hosted.at('Boxworks', '/admin/plan/choose'));
+    await look();
+  };
+  await plans();
+  await opens(page, 'Start', 'Go down'); // it doesn't fit
+  await look();
+  await plans();
+  await opens(page, 'Large', 'Upgrade');
+  await look();
+  await stripe.breaks('* *', 'away');
+  await page.reload();
+  await expect(main(page)).toContainText('Try again in a few minutes.');
+  await look();
+  await stripe.mends('* *');
+  await page.reload();
+  // Something else holds by the time she presses: it was cancelled for the 1st beside the page.
+  const [subscription] = (await stripe.does('GET', 'subscriptions', 'limit', '10')).data;
+  await stripe.does('POST', `subscriptions/${subscription.id}`, 'cancel_at_period_end', 'true');
+  await up(page).click();
+  await says(page, /Start plan/); // which it would have been then
+  await look();
+  await paysWith(page, stripe, 'is refused');
+  await up(page).click();
+  await expect(notices(page)).toContainText(['The bank said no']);
+  await look();
+  await button(page, 'Use another card').click();
+  await picks(page, 'the bank asks');
+  await page.getByRole('link', { name: 'Go back' }).click();
+  await up(page).click();
+  await expect(atStripe(page, 'invoice')).toBeVisible();
+  await page.goBack();
+  await page.goto(hosted.at('Boxworks', '/admin/plan'));
+  await look();
+  await page.goto(hosted.at('Boxworks', `/admin/plan/choose/${stripe.product('Large')}`));
+  await look();
+  await button(page, confirm).click();
+  await pays(page, 'is charged', 'invoice');
+  await expect(page.locator('main')).toContainText('was paid');
+  await page.goto(hosted.at('Boxworks', '/admin/plan'));
+  await expect(main(page)).toContainText('is on the Large plan', { timeout: 45_000 });
+  await plans();
+  await opens(page, 'Middle', 'Go down');
+  await look();
+  await down(page).click();
+  await expect(button(page, keep)).toBeVisible();
+  await look();
+  await plans();
+  await opens(page, 'Middle', 'Go down'); // what is noted is named
+  await look();
+  await page.goto(hosted.at('Boxworks', '/admin/plan'));
+  await button(page, keep).click();
+  await expect(button(page, keep)).toHaveCount(0);
+
+  const of = (method: string) => asked.filter((a) => a.method === method).map((a) => a.path);
+  expect(notAsked(ofChanging.posts, of('POST')), 'forms that nobody sent').toEqual([]);
+  const words = [
+    ...ofChanging.templates.map((file) => [`templates/${file}`, wordsOf(file)] as const),
+    ...Object.entries(ofChanging.partsOf).map(([file, { says }]) => [`templates/${file}`, says] as const),
+    ['internal/hosted', wordsOfTheService(ofChanging.sentences)] as const,
+  ];
+  for (const [file, all] of words) {
+    expect.soft(all.length, `the words of ${file}`).toBeGreaterThan(0);
+    expect.soft(all.filter((one) => !seen.includes(one) && !(one in unseen)), `words of ${file} that were not seen`).toEqual([]);
+  }
+});
+
+/** Sentences that no browser comes to, each with why and with the Go test that asks for it. */
+const unseen: Record<string, string> = {};

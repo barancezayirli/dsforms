@@ -135,8 +135,8 @@ type aPlace struct {
 	from []string
 }
 
-// at is a page of the organization, by its address.
-func at(path string) func(h *hosted, v *visitor) answer {
+// onPage is a page of the organization, by its address.
+func onPage(path string) func(h *hosted, v *visitor) answer {
 	return func(_ *hosted, v *visitor) answer { return v.lands(v.get(v.root + "/admin" + path)) }
 }
 
@@ -146,22 +146,22 @@ var onlyMembers = []roles.Role{roles.Member}
 // guard names it.
 func limitPlaces() []aPlace {
 	return []aPlace{
-		{"the list of the forms", "1 of 1 form", at("/forms"), onlyMembers, -1, []string{"internal/handler/limits_box.go Reached"}},
-		{"a new form", "1 of 1 form", at("/forms/new"), onlyMembers, -1, nil},
+		{"the list of the forms", "1 of 1 form", onPage("/forms"), onlyMembers, -1, []string{"internal/handler/limits_box.go Reached"}},
+		{"a new form", "1 of 1 form", onPage("/forms/new"), onlyMembers, -1, nil},
 		{"a new form, sent", "1 of 1 form", func(_ *hosted, v *visitor) answer {
 			return v.sendsTo("/forms/new", url.Values{"name": {"One too many"}})
 		}, onlyMembers, -1, nil},
-		{"the members", "2 of 2 users", at("/members"), onlyMembers, -1, []string{"internal/hosted/members.go noPlace"}},
-		{"an invite", "2 of 2 users", at("/members/invite"), onlyMembers, -1, nil},
+		{"the members", "2 of 2 users", onPage("/members"), onlyMembers, -1, []string{"internal/hosted/members.go noPlace"}},
+		{"an invite", "2 of 2 users", onPage("/members/invite"), onlyMembers, -1, nil},
 		{"an invite, sent", "2 of 2 users", func(_ *hosted, v *visitor) answer {
 			return v.sendsTo("/members/invite", url.Values{"email": {"ivy@people.example"}, "role": {"member"}})
 		}, onlyMembers, -1, nil},
 
-		{"Home, while some wait", "are waiting", at(""), nil, -1, []string{"internal/handler/limits_box.go Waits", "internal/handler/limits_box.go becomes", "internal/handler/limits_box.go why"}},
-		{"the list of the forms, while some wait", "are waiting", at("/forms"), nil, -1, nil},
-		{"a form, while some wait", "are waiting", at("/forms/zz-acme-f"), nil, -1, nil},
-		{"a waitlist, while some wait", "sign-up waits", at("/waitlists/zz-acme-w"), nil, -1, nil},
-		{"the plan, while some wait", "are waiting", at("/plan"), onlyMembers, -1, []string{"internal/hosted/plan.go Plan"}},
+		{"Home, while some wait", "are waiting", onPage(""), nil, -1, []string{"internal/handler/limits_box.go Waits", "internal/handler/limits_box.go becomes", "internal/handler/limits_box.go why"}},
+		{"the list of the forms, while some wait", "are waiting", onPage("/forms"), nil, -1, nil},
+		{"a form, while some wait", "are waiting", onPage("/forms/zz-acme-f"), nil, -1, nil},
+		{"a waitlist, while some wait", "sign-up waits", onPage("/waitlists/zz-acme-w"), nil, -1, nil},
+		{"the plan, while some wait", "are waiting", onPage("/plan"), onlyMembers, -1, []string{"internal/hosted/plan.go Plan"}},
 
 		{"a hidden message", hiddenTitle, func(h *hosted, v *visitor) answer { return v.at("/quarantine?sel=" + h.heldHere(false)) }, nil, -1,
 			[]string{"internal/handler/limits_box.go Hidden"}},
@@ -169,16 +169,16 @@ func limitPlaces() []aPlace {
 			return v.sendsTo("/quarantine/"+h.heldHere(true)+"/restore", nil)
 		}, nil, -1, []string{"internal/handler/limits_box.go Released"}},
 
-		{"the settings of a form", notInYourPlan, at("/forms/zz-acme-f/edit"), onlyMembers, 0, []string{"internal/handler/limits_mail.go noEmail", "internal/handler/limits_mail.go noNoticeEmails"}},
-		{"a new waitlist", notInYourPlan, at("/waitlists/new"), onlyMembers, 0, []string{"internal/handler/limits_mail.go noConfirmation"}},
-		{"the settings of a waitlist", notInYourPlan, at("/waitlists/zz-acme-w/edit"), onlyMembers, 0, nil},
-		{"writing to a waitlist", notInYourPlan, at("/waitlists/zz-acme-w/broadcast"), onlyMembers, 0, []string{"internal/handler/limits_mail.go toWriteTo"}},
-		{"an email that is on its way", notInYourPlan, at("/waitlists/zz-acme-w/broadcasts/zz-going"), onlyMembers, 0, []string{"internal/handler/waitlist_broadcast.go BroadcastDetail"}},
-		{"writing to a waitlist, all used", "of March", at("/waitlists/zz-acme-w/broadcast"), onlyMembers, 1, []string{"internal/handler/limits_mail.go usedUp", "internal/handler/waitlist_broadcast.go compose"}},
-		{"an email that is on its way, all used", "of March", at("/waitlists/zz-acme-w/broadcasts/zz-going"), onlyMembers, 1, nil},
+		{"the settings of a form", notInYourPlan, onPage("/forms/zz-acme-f/edit"), onlyMembers, 0, []string{"internal/handler/limits_mail.go noEmail", "internal/handler/limits_mail.go noNoticeEmails"}},
+		{"a new waitlist", notInYourPlan, onPage("/waitlists/new"), onlyMembers, 0, []string{"internal/handler/limits_mail.go noConfirmation"}},
+		{"the settings of a waitlist", notInYourPlan, onPage("/waitlists/zz-acme-w/edit"), onlyMembers, 0, nil},
+		{"writing to a waitlist", notInYourPlan, onPage("/waitlists/zz-acme-w/broadcast"), onlyMembers, 0, []string{"internal/handler/limits_mail.go toWriteTo"}},
+		{"an email that is on its way", notInYourPlan, onPage("/waitlists/zz-acme-w/broadcasts/zz-going"), onlyMembers, 0, []string{"internal/handler/waitlist_broadcast.go BroadcastDetail"}},
+		{"writing to a waitlist, all used", "of March", onPage("/waitlists/zz-acme-w/broadcast"), onlyMembers, 1, []string{"internal/handler/limits_mail.go usedUp", "internal/handler/waitlist_broadcast.go compose"}},
+		{"an email that is on its way, all used", "of March", onPage("/waitlists/zz-acme-w/broadcasts/zz-going"), onlyMembers, 1, nil},
 
-		{"the tokens", notInPlan, at("/tokens"), nil, -1, []string{"internal/handler/limits_agents.go agentsBox"}},
-		{"a new token", notInPlan, at("/tokens/new"), nil, -1, nil},
+		{"the tokens", notInPlan, onPage("/tokens"), nil, -1, []string{"internal/handler/limits_agents.go agentsBox"}},
+		{"a new token", notInPlan, onPage("/tokens/new"), nil, -1, nil},
 		{"an app that asks to be let in", notInPlan, func(h *hosted, v *visitor) answer {
 			if v.root != rootOf(h.acme) {
 				h.t.Fatal("she is somewhere else")

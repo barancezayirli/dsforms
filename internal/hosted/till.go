@@ -37,6 +37,16 @@ type Till interface {
 	Checkout(ctx context.Context, key string, order pay.Order) (pay.Page, error)
 	EndCheckout(ctx context.Context, page string) (pay.PageEnd, error)
 	ReadCheckout(ctx context.Context, page string) (pay.PageEnd, error)
+	// Preview is what it costs to have these prices from now on, and Change has them hold for the
+	// sum of that moment. ChangeLater and CancelAtEnd note for the next 1st what holds then, or
+	// that nothing does, each in the place of whatever was noted, and KeepAsIs takes it back.
+	// CardPage is where a customer changes the card.
+	Preview(ctx context.Context, subscription string, prices []string) (pay.Preview, error)
+	Change(ctx context.Context, wish, subscription string, prices []string, at time.Time) (pay.Result, error)
+	ChangeLater(ctx context.Context, key, subscription string, prices []string) error
+	CancelAtEnd(ctx context.Context, key, subscription string) error
+	KeepAsIs(ctx context.Context, key, subscription string) error
+	CardPage(ctx context.Context, customer, back string) (string, error)
 	EndNow(ctx context.Context, key, subscription string) error
 	PayBack(ctx context.Context, key, invoice string) (pay.Money, error)
 	// PayBackPart gives back so much that this sum has come back in all.

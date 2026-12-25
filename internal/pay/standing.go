@@ -59,6 +59,15 @@ func Stands(s Subscription, asked time.Time) Standing {
 	return out
 }
 
+// At is the standing as it is at now: what was noted has begun once its time has come, with
+// nobody who wrote anything since.
+func (s Standing) At(now time.Time) Standing {
+	if !s.NextAt.IsZero() && !now.Before(s.NextAt) {
+		s.Prices, s.Next, s.NextAt = s.Next, nil, time.Time{}
+	}
+	return s
+}
+
 // turned is the moment at which what is noted for t begins: with the day for a 1st, which is
 // when the counts turn, and else at its own time.
 func turned(t time.Time) time.Time {

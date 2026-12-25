@@ -175,7 +175,7 @@ func TestWithoutStripeNobodyComesToThePlans(t *testing.T) { // PAY-AC5, PAY-R4
 				return v.get(v.root + "/admin/plan" + path)
 			}
 			never := ask("/never")
-			for _, path := range []string{"/choose", "/choose/prod_b"} {
+			for _, path := range []string{"/choose", "/choose/prod_b", "/choose/prod_b/card", "/keep"} {
 				if a := ask(path); a.status != never.status || a.to != never.to || strings.ReplaceAll(a.body, path, "/never") != never.body || a.status == http.StatusOK {
 					t.Errorf("PAY-AC5 without Stripe %s /admin/plan%s answers %d on %s, and one that never was %d", method, path, a.status, what, never.status)
 				}

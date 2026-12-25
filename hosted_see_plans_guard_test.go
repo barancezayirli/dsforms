@@ -41,6 +41,9 @@ var namesNoWay = map[string]string{
 	"internal/config/hosted.go loadHosted":                "to whoever starts the service",
 	"internal/takeout/takeout.go about":                   "in the file that is taken along, which is read without the service",
 	"internal/store/schema.go schema":                     "a note in the source of the database",
+	"internal/hosted/turn.go owedEmail":                   "to whoever runs the service, of a note that Stripe does not take",
+	"internal/hosted/change_pages.go showChange":          "a line of the log",
+	"internal/hosted/change_pages.go change":              "a line of the log",
 	"internal/service/organizations.go HasFreeOne":        "what an error in the log is about",
 	"internal/service/notice_addresses.go ErrNoMoreLinks": "of an address that has got too many links, which no plan changes",
 }
@@ -182,7 +185,7 @@ func TestWhoeverLearnsOfALimitIsKnown(t *testing.T) { // PAY-R23, PAY-AC40
 // in one place each, for the pages, the emails and the agents.
 func TestWhatToDoAboutALimitIsWrittenOnce(t *testing.T) { // PAY-R23, PAY-AC40
 	t.Parallel()
-	for _, words := range []string{seePlans, askUs, "can change the plan"} {
+	for _, words := range []string{seePlans, askUs, "can change the plan."} {
 		var stands []string
 		for path, f := range everyFile(t) {
 			for name, texts := range textsOf(f) {

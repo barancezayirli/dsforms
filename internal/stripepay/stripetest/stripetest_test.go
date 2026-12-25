@@ -386,3 +386,128 @@ func TestAListOfACustomerThatNeverWas(t *testing.T) { // PAY-AC30, review I5
 		t.Errorf("one subscription that never was is refused with %v", no)
 	}
 }
+
+// changesTo asks for another price in the place of the one that is paid, which waits where the bank
+// wants to be asked.
+func changesTo(s *Stripe, sub, price string) map[string]any {
+	row := s.Does("GET", "subscriptions/"+sub)["items"].(map[string]any)["data"].([]any)[0].(map[string]any)["id"].(string)
+	return s.Does("POST", "subscriptions/"+sub, "items[0][id]", row, "items[0][price]", price, "proration_behavior", "always_invoice", "payment_behavior", "pending_if_incomplete")
+}
+
+func priceOfIt(is map[string]any) string {
+	return is["items"].(map[string]any)["data"].([]any)[0].(map[string]any)["price"].(map[string]any)["id"].(string)
+}
+
+// TestAChangeThatWaitsIsGoneAtTheTurn: it can be paid for 23 hours, and never beyond the month. Its
+// bill is void then, and the month goes on at the old price. So the real Stripe did on 2026-12-25.
+func TestAChangeThatWaitsIsGoneAtTheTurn(t *testing.T) { // PAY-AC13, design E33
+	t.Parallel()
+	turn := time.Date(2027, time.April, 1, 10, 0, 0, 0, time.UTC)
+	for _, one := range []struct{ asked, ends time.Time }{
+		{turn.Add(-48 * time.Hour), turn.Add(-25 * time.Hour)},
+		{turn.Add(-23 * time.Hour), turn},
+		{turn.Add(-12 * time.Hour), turn},
+		{turn.Add(-time.Hour), turn},
+	} {
+		t.Run(one.asked.Format("January 2 15:04"), func(t *testing.T) {
+			t.Parallel()
+			s := New(t)
+			s.Advance(time.Date(2027, time.March, 20, 12, 0, 0, 0, time.UTC))
+			_, small := s.Sells("Small", 1100, nil)
+			_, big := s.Sells("Big", 990000, nil)
+			_, sub := s.Bought("org-a", Asks, small)
+			s.Advance(one.asked)
+			is := changesTo(s, sub, big)
+			waits, _ := is["pending_update"].(map[string]any)
+			if waits == nil || int64(waits["expires_at"].(float64)) != one.ends.Unix() {
+				t.Fatalf("it waits so: %v, want until %v", waits, one.ends)
+			}
+			newest := func(status string) map[string]any {
+				all := s.Does("GET", "invoices", "subscription", sub, "status", status)["data"].([]any)
+				if len(all) == 0 {
+					return nil
+				}
+				return all[0].(map[string]any)
+			}
+			bill := newest("open")
+			s.Advance(one.ends.Add(-time.Second))
+			if s.Does("GET", "subscriptions/"+sub)["pending_update"] == nil {
+				t.Error("a second before it is gone")
+			}
+			s.Advance(one.ends)
+			is = s.Does("GET", "subscriptions/"+sub)
+			if is["pending_update"] != nil || priceOfIt(is) != small {
+				t.Errorf("then it waits so: %v, at the price %v, want the old one", is["pending_update"], priceOfIt(is))
+			}
+			if got := newest("void"); got == nil || got["id"] != bill["id"] {
+				t.Errorf("then its bill is not void: %v", got)
+			}
+			if err := s.Pays(bill["hosted_invoice_url"].(string), Good); err == nil {
+				t.Error("it was paid late")
+			}
+			s.Advance(turn.Add(2 * time.Hour))
+			if got := s.Does("GET", "invoices", "subscription", sub)["data"].([]any)[0].(map[string]any); got["billing_reason"] != "subscription_cycle" || got["total"] != 1100.0 {
+				t.Errorf("the new month is a %v of %v, want one at the old price", got["billing_reason"], got["total"])
+			}
+		})
+	}
+}
+
+// TestTooLittleIsAskedOfNoBank: the change is there at once, its bill is paid with nothing, and the
+// sum waits on the balance. So the real Stripe did on 2026-12-25.
+func TestTooLittleIsAskedOfNoBank(t *testing.T) { // PAY-E27, design E33
+	t.Parallel()
+	for _, card := range []Card{Asks, Good} {
+		s := New(t)
+		s.Advance(time.Date(2027, time.March, 20, 12, 0, 0, 0, time.UTC))
+		_, small := s.Sells("Small", 1100, nil)
+		_, more := s.Sells("More", 1149, nil)
+		customer, sub := s.Bought("org-a", card, small)
+		s.Advance(time.Date(2027, time.March, 28, 12, 0, 0, 0, time.UTC))
+		is := changesTo(s, sub, more)
+		if is["pending_update"] != nil || priceOfIt(is) != more {
+			t.Errorf("with %s it waits so: %v, at %v, want it done", card, is["pending_update"], priceOfIt(is))
+		}
+		bill := s.Does("GET", "invoices", "subscription", sub)["data"].([]any)[0].(map[string]any)
+		if bill["status"] != "paid" || bill["amount_paid"] != 0.0 || bill["total"] == 0.0 {
+			t.Errorf("with %s its bill is %v, with %v of %v", card, bill["status"], bill["amount_paid"], bill["total"])
+		}
+		if owes := s.Does("GET", "customers/"+customer)["balance"]; owes != bill["total"] {
+			t.Errorf("with %s the balance is %v, want %v", card, owes, bill["total"])
+		}
+	}
+}
+
+// TestAPriceThatIsNotSoldAnyMoreCanBeNoted, whether it was archived before or after that. So the
+// real Stripe did on 2026-12-25.
+func TestAPriceThatIsNotSoldAnyMoreCanBeNoted(t *testing.T) { // PAY-AC4, PAY-AC14
+	t.Parallel()
+	for _, before := range []bool{true, false} {
+		s := New(t)
+		s.Advance(time.Date(2027, time.March, 20, 12, 0, 0, 0, time.UTC))
+		_, big := s.Sells("Big", 3300, nil)
+		_, small := s.Sells("Small", 1100, nil)
+		_, sub := s.Bought("org-a", Good, big)
+		archives := func() { s.Does("POST", "prices/"+small, "active", "false") }
+		if before {
+			archives()
+		}
+		k := s.Does("POST", "subscription_schedules", "from_subscription", sub)
+		this := k["phases"].([]any)[0].(map[string]any)
+		of := func(name string) string { return fmt.Sprintf("%.0f", this[name]) }
+		got := s.Does("POST", "subscription_schedules/"+k["id"].(string),
+			"phases[0][start_date]", of("start_date"), "phases[0][end_date]", of("end_date"), "phases[0][proration_behavior]", "none", "phases[0][items][0][price]", big, "phases[0][items][0][quantity]", "1",
+			"phases[1][proration_behavior]", "none", "phases[1][duration][interval]", "month", "phases[1][duration][interval_count]", "1", "phases[1][items][0][price]", small, "phases[1][items][0][quantity]", "1",
+			"end_behavior", "release")
+		if got["error"] != nil {
+			t.Fatalf("archived before %v: it is refused: %v", before, got["error"])
+		}
+		if !before {
+			archives()
+		}
+		s.Advance(time.Date(2027, time.April, 1, 12, 0, 0, 0, time.UTC))
+		if is := priceOfIt(s.Does("GET", "subscriptions/"+sub)); is != small {
+			t.Errorf("archived before %v: in the new month it is paid at %v, want the one that was noted", before, is)
+		}
+	}
+}

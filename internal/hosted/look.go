@@ -132,15 +132,28 @@ func (b *Background) look(ctx context.Context, organization string, reason why) 
 		return ctx.Err()
 	}
 	defer release()
-	err := b.ask(ctx, organization, reason)
-	if err == nil {
-		err = b.owed(ctx, organization)
-	}
+	err := b.askAll(ctx, organization, reason)
 	if err != nil && b.o.Work.Stopped() { // that has not failed: the next start looks
 		return err
 	}
 	b.say(unknownStanding, organization, err)
 	return err
+}
+
+// askAll is a look in the organization's turn: how it stands, what is owed to it, and what is
+// left of a change that was chosen.
+func (b *Background) askAll(ctx context.Context, organization string, reason why) error {
+	if err := b.ask(ctx, organization, reason); err != nil {
+		return err
+	}
+	if err := b.owed(ctx, organization); err != nil {
+		return err
+	}
+	wrote, err := b.finish(ctx, organization)
+	if !wrote {
+		return err
+	}
+	return errors.Join(err, b.ask(ctx, organization, why{}))
 }
 
 // ask does the look, in the organization's turn.
@@ -426,9 +439,14 @@ func (b *Background) toRunner(what string, e email) bool {
 	if b.o.Accounts == nil {
 		return true
 	}
+	return b.send(what, b.o.Accounts.Contact, e, "whoever runs the service")
+}
+
+// send writes to one address, as toRunner does.
+func (b *Background) send(what, to string, e email, whose string) bool {
 	done := b.o.Work.Begin("email")
 	defer done()
-	err := b.o.Accounts.mail(b.o.Accounts.Contact, e, "whoever runs the service")
+	err := b.o.Accounts.mail(to, e, whose)
 	if handler.Unsure(err) {
 		err = nil
 	}
@@ -438,16 +456,23 @@ func (b *Background) toRunner(what string, e email) bool {
 
 // warn tells whoever runs the service of a trouble, once until it is mended.
 func (b *Background) warn(kind string, e email) {
+	b.once(kind, func() bool { return b.toRunner("the email about a trouble with Stripe", e) })
+}
+
+// once sends an email under a name of its own that is noted when it has gone, so that it goes
+// out once until the name is forgotten. It says whether it has gone.
+func (b *Background) once(kind string, send func() bool) bool {
 	b.till.warning <- struct{}{}
 	defer func() { <-b.till.warning }()
 	warned, err := b.o.Main.Warned(kind)
 	if err == nil && !warned {
-		if !b.toRunner("the email about a trouble with Stripe", e) {
-			return
+		if !send() {
+			return false
 		}
 		err = b.o.Main.NoteWarned(kind)
 	}
 	b.say("the note of a trouble with Stripe", "", err)
+	return err == nil
 }
 
 // mended forgets that whoever runs the service was told of a trouble.
@@ -701,6 +726,15 @@ func (b *Background) lookAtCustomers(ctx context.Context) {
 			order, hints[note.Organization] = append(order, note.Organization), nil
 		}
 		hints[note.Organization] = append(hints[note.Organization], note.Customer)
+	}
+
+	// A change that was chosen and isn't finished.
+	due, err := b.o.Main.ChangesDue(b.now())
+	said(err)
+	for _, one := range due {
+		if _, known := hints[one]; !known {
+			order, hints[one] = append(order, one), nil
+		}
 	}
 
 	failed := map[string]bool{}
