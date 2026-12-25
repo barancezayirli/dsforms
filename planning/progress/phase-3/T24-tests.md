@@ -41,6 +41,24 @@ The commit with `Tests: T24`. Red: `tdd.sh red -- go test . -run '^Name$'`, one 
 - On the morning of the 1st, before the payment, a smaller plan holds at once, and the payment at ten is of the smaller one.
 - Too little to be taken by itself: "today, or with the payment on the 1st", as on the first page.
 
-## Not tried with the real Stripe
+## After the strict review
 
-A bigger plan in the last minutes before the turn, where the days left cost nothing, and a change that waits for the bank over the turn. The test Stripe fails a test that gets there.
+Tried at the real Stripe on 2026-12-25, and `stripetest` answers so: a change that waits for the bank is gone after 23 hours or at Stripe's turn (10:00 UTC on the 1st), whichever is first; a difference under 0.50 USD is asked of no bank; a price that isn't sold any more can be noted for the 1st.
+
+| Finding | Tests |
+|---|---|
+| C1 a: what waits for the bank ends at midnight UTC of the 1st, the page names the time, what was noted before is noted again | `TestAChangeThatWaitsForTheBankEndsWithTheMonth`, `TestThePageSaysUntilWhenItCanBeConfirmed`, `TestConfirmedInTheLastMinutes` (`hosted_change_turn_test.go`) |
+| C1 b, M2: nothing else is chosen before Stripe's turn where something was noted | `TestNothingElseIsChosenInTheFirstHours` |
+| C1 c: too late: noted for the next 1st, both emails once | `TestAChoiceThatComesTooLateIsNotedForTheNext1st`, `TestWhatWasNotedBeforeABiggerPlanComesTooLate`, `TestWhatIsNotedLateCanBeTakenBack`, `TestTwoMonthsTurnBeforeItIsNoted` |
+| Stops of all six kinds, and one more where the bank waits, over the turn | `TestKilledAtEachStep…MonthTurn(s)` |
+| I1, I2 | `hosted_change_said_test.go` |
+| I3 | the lists; `TestTheBankWantsToKnowWhoItIs` holds that the page of the plan asks Stripe nothing |
+| M1, M3 | `hosted_change_answer_test.go` |
+| M4 | `TestACopyKeepsWhatWasChosenWithoutItsPage` (`internal/cli`) |
+| M5 | `TestEveryChangeHasToFit` |
+
+- Green before the build too, as guards of the cases beside: `TestConfirmedInTheLastMinutes`, `TestKilledAtEachStepOfMoreWhileTheMonthTurns`, `TestKilledAtEachStepOfKeepingWhileTheMonthTurns`.
+- Gone over against a rough build that makes all of it green, with `-race` too, and against twelve wrong ones: each is caught. No browser ran `e2e/change.spec.ts` after its one new line.
+- A new table of the main database wants its line in `internal/service/open_test.go` and in `inACopy` or `inNone` of `internal/cli/backup_service_test.go`, and a new method of `Main` its line in `internal/service/failing_test.go`.
+- The driver: `aPayerWithMail`, `picksUnseen` (a card that the service hasn't heard of), `asksBy` with `tillThat` (a Stripe that refuses, or says what isn't so).
+- Not decided, and held by no test: what the owner is told where "Keep my plan", or a smaller plan in place of an end, wasn't at Stripe before the turn, so that what was noted before has begun.
