@@ -58,7 +58,7 @@ Tried at the real Stripe on 2026-12-25, and `stripetest` answers so: a change th
 | M5 | `TestEveryChangeHasToFit` |
 
 - Green before the build too, as guards of the cases beside: `TestConfirmedInTheLastMinutes`, `TestKilledAtEachStepOfMoreWhileTheMonthTurns`, `TestKilledAtEachStepOfKeepingWhileTheMonthTurns`.
-- Gone over against a rough build that makes all of it green, with `-race` too, and against twelve wrong ones: each is caught. No browser ran `e2e/change.spec.ts` after its one new line.
+- Gone over against a rough build that makes all of it green, with `-race` too, and against ten wrong ones: each is caught. No browser ran `e2e/change.spec.ts` after its one new line.
 - A new table of the main database wants its line in `internal/service/open_test.go` and in `inACopy` or `inNone` of `internal/cli/backup_service_test.go`, and a new method of `Main` its line in `internal/service/failing_test.go`.
 - The driver: `aPayerWithMail`, `picksUnseen` (a card that the service hasn't heard of), `asksBy` with `tillThat` (a Stripe that refuses, or says what isn't so).
 - Not decided, and held by no test: what the owner is told where "Keep my plan", or a smaller plan in place of an end, wasn't at Stripe before the turn, so that what was noted before has begun.
