@@ -1,0 +1,16 @@
+# 8. One list of steps, and a run for each message and step
+
+Status: Draft
+The owner's decisions: Twenty is the first CRM; Slack by a pasted address; Google Sheets and an own domain after launch (2026-12-21 and 2026-12-25).
+
+## Decision
+- What happens after a submit is rows in one table (`steps`), and what came of it is rows in another (`runs`), written in the transaction that lets a message in. One package, `internal/steps`, does them. The columns for an email address, a webhook and a page on a form, and those for tries and claims on a message, are read once and then empty.
+- New packages: `internal/steps` (does runs), `internal/twenty` (alone knows Twenty), `internal/reach` (every call to an address somebody typed; taken out of `webhook`), `internal/fields` (what a form accepts; pure).
+- No new library: Twenty is five plain HTTP calls.
+- A freebie's file is stored in the data file.
+
+## What follows
+- Arrival, "Not spam" and a freed message can't differ in what they start: all three write the same runs.
+- An install gets a worker that tries again, which only the hosted service had.
+- A new kind of step is a row, a `Doer` and a page. It has history, tries and "Try again" from the start.
+- `AGENTS.md` §3 names the packages from the task on that brings each of them.
