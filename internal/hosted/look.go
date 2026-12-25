@@ -546,6 +546,20 @@ func (b *Background) mended(kind string) {
 	b.say("the note of a trouble with Stripe", "", b.o.Main.WarningOver(kind))
 }
 
+// warningNotes are the troubles that were told of and aren't over, read once for all of a night.
+func (b *Background) warningNotes() map[string]time.Time {
+	notes, err := b.o.Main.Warnings()
+	b.say("the notes of troubles with Stripe", "", err)
+	return notes
+}
+
+// mendedOf is mended where there is such a note: there is none to take away else.
+func (b *Background) mendedOf(notes map[string]time.Time, kind string) {
+	if _, told := notes[kind]; told {
+		b.mended(kind)
+	}
+}
+
 // marked keeps when Stripe first had no such subscription for an organization, and says
 // whether that is so of another one too.
 func (b *Background) marked(one unfound) (first time.Time, several bool) {
@@ -572,7 +586,7 @@ func (b *Background) missed(one unfound) {
 // the wrong one, however many pay. One alone is believed to be gone where it was marked an
 // hour before or more, and never while another one is marked. whole says that all that had a
 // reason to be asked about were: then a mark of one that wasn't missed this time is dropped.
-func (b *Background) judge(ctx context.Context, all []unfound, ours, whole bool) {
+func (b *Background) judge(ctx context.Context, all []unfound, ours, whole bool, notes map[string]time.Time) {
 	if whole {
 		b.mu.Lock()
 		maps.DeleteFunc(b.till.lostSince, func(organization string, _ time.Time) bool {
@@ -588,7 +602,7 @@ func (b *Background) judge(ctx context.Context, all []unfound, ours, whole bool)
 		none := len(b.till.lostSince) == 0
 		b.mu.Unlock()
 		if none {
-			b.mended(goneKind)
+			b.mendedOf(notes, goneKind)
 		}
 	}
 	switch {
@@ -642,7 +656,7 @@ func (b *Background) anySold(all []pay.Subscription) (bool, error) {
 // database never had may be a customer all the same, with an older folder put back, or another
 // business's on the same account. For those that are for something of ours whoever runs the
 // service is told, once.
-func (b *Background) leftOver(ctx context.Context, all []pay.Subscription) error {
+func (b *Background) leftOver(ctx context.Context, all []pay.Subscription, notes map[string]time.Time) error {
 	deleted, there := map[string]bool{}, map[string]bool{} // of each organization, asked once
 	var unknown []string
 	var failed []error
@@ -680,7 +694,7 @@ func (b *Background) leftOver(ctx context.Context, all []pay.Subscription) error
 			return err
 		default:
 			there[of] = true
-			b.mended(leftKind + "/" + of)
+			b.mendedOf(notes, leftKind+"/"+of)
 		}
 	}
 	kinds := make([]string, len(unknown))
@@ -875,7 +889,7 @@ func (b *Background) lookAtCustomers(ctx context.Context) {
 	if len(gone) > 0 {
 		list, err := b.subscriptions(ctx, "")
 		if err == nil {
-			err = b.leftOver(ctx, list)
+			err = b.leftOver(ctx, list, b.warningNotes())
 		}
 		said(err)
 		for _, one := range gone {
@@ -902,6 +916,7 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 	if b.o.Till == nil {
 		return
 	}
+	found.notes = b.warningNotes()
 	ctx, done := b.endedByStop(ctx)
 	defer done()
 	said := func(err error) {
@@ -921,7 +936,7 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 			theirs[one.Organization] = append(theirs[one.Organization], one)
 		}
 	}
-	ended := b.leftOver(ctx, all)
+	ended := b.leftOver(ctx, all, found.notes)
 	organizations, err := b.o.Main.Organizations()
 	if err != nil {
 		said(errors.Join(ended, err))
@@ -985,9 +1000,7 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 		if errors.Is(err, pay.ErrBusy) || away >= mostAway {
 			stopped, whole = err, false
 			for _, left := range organizations[n+1:] {
-				if len(theirs[left.ID]) > 0 {
-					found.unsettled[left.ID] = true
-				}
+				found.unsettled[left.ID] = true // whether the list names it or not
 			}
 			break
 		}
@@ -1007,7 +1020,7 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 		said(err)
 		return
 	}
-	b.judge(ctx, missing, ours, whole)
+	b.judge(ctx, missing, ours, whole, found.notes)
 	return
 }
 
@@ -1039,7 +1052,7 @@ func (b *Background) differs(kept pay.Standing, listed []pay.Subscription) (bool
 
 func secondEmail(organization string, back pay.Money) email {
 	e := written("A second subscription was ended", "A second subscription was ended",
-		"An organization paid for two subscriptions at once. One stands: the one that is paid and goes on, or else the earlier one. The other was ended, and the days that both were paid for are given back.",
+		"An organization paid for two subscriptions at once. One of them stands and the other was ended. Given back is what was paid for it for days that another one has paid for too, and for days after its end.",
 		"", "", "Nothing has to be done. The organization, and what was given back:")
 	given := "nothing was paid twice"
 	if back.Amount > 0 {

@@ -25,7 +25,8 @@
 - A comparison asks: what the list says other than what is kept (also the running month), and one in
   seven by its id. It begins where the day says and keeps nothing. A news turn asks failed ones last.
 - With Stripe, what waits is deleted only after the night's list was read, and not for those in it
-  that couldn't be read (put_off.go). Held messages aren't put off.
+  that couldn't be read or has unread news (put_off.go). Held messages aren't put off. Since when
+  nothing could be deleted is a row of `stripe_warnings`.
 - The guide's event names: held against Stripe's list by the lead on 2026-12-25.
 - A customer that never was: 400 `resource_missing`, `param: customer` (lead, test account, 2026-12-25).
 - `start_date` (docs.stripe.com/api/subscriptions/object), invoice lines' `period`
