@@ -154,8 +154,8 @@ func (s *Stripe) bill(sub obj, reason string, lines []obj) obj {
 		total += whole(one["amount"])
 	}
 	had := whole(s.objects[text(sub["customer"])]["balance"])
-	return obj{"metadata": obj{}, "customer": sub["customer"], "billing_reason": reason, "currency": sub["currency"], "created": s.unix(), "total": total, "subtotal": total, "starting_balance": had, "ending_balance": int64(0),
-		"amount_due": total + had, "amount_paid": int64(0), "amount_remaining": total + had, "attempt_count": int64(0), "attempted": false, "next_payment_attempt": nil, "auto_advance": false,
+	return obj{"metadata": obj{}, "customer": sub["customer"], "billing_reason": reason, "currency": sub["currency"], "created": s.unix(), "total": total, "subtotal": total, "starting_balance": had, "ending_balance": min(total+had, 0),
+		"amount_due": max(total+had, 0), "amount_paid": int64(0), "amount_remaining": max(total+had, 0), "attempt_count": int64(0), "attempted": false, "next_payment_attempt": nil, "auto_advance": false,
 		"period_start": sub["_from"], "period_end": s.unix(), "status": "draft",
 		"parent": obj{"type": "subscription_details", "subscription_details": obj{"subscription": sub["id"], "metadata": sub["metadata"]}}, "lines": list("invoices/upcoming/lines", lines[:min(within, len(lines))], len(lines) > within)}
 }

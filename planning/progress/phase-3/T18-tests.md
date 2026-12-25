@@ -66,3 +66,9 @@ A test for each finding, named `review 0`, `I1` to `I7` and `M1` to `M8` beside 
 - **The invoice of a month has the last mark too**, and a closed or open invoice has its mark: only a paid one says "made".
 - A change that wasn't made, with another one paid after it, is `ErrChanged` at any age, also within the hour.
 - The tests don't say where the mark is or how it is written: only that whole keys are told apart (210 letters were tried), that it holds no part of a secret, and that the organization stays on the subscription.
+
+## A preview where nothing changes
+
+- **Recorded**: `same.json`. Stripe answers with the next month, with what is noted for it, or with 404 where an end is noted. The test Stripe does the same.
+- Wanted is 0 today in the currency of the prices, never "maybe later", and the month's sum of the prices asked for, also with less or an end noted.
+- A smaller plan was right already (a credit isn't a sum to pay), and an extra that is taken away is `ErrChanged` before Stripe is asked. Both have a test now.
