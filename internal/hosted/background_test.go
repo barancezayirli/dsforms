@@ -495,6 +495,8 @@ type running struct {
 	wrote string             // what written saw last
 	own   map[string]*sql.DB // the program's own connections to each organization's
 	may   sync.Map           // the Limits of each that is open
+	owing func()             // done before a page notes that something stays owed, see meets
+	wraps bool               // what a page sends by says more of an error around it
 	end   sync.Once
 }
 

@@ -3,11 +3,14 @@ package hosted_test
 import (
 	"context"
 	"fmt"
+	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbfail"
+	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
@@ -62,6 +65,113 @@ func TestEmailsThatFoundNoPlaceToBeCountedGoAfter(t *testing.T) { // PAY-AC18, O
 		t.Errorf("PAY-AC18 of %d messages there went out %d emails: %q", messages, len(got), got)
 	}
 	f.countsEmails("PAY-AC18 then", 0, messages)
+}
+
+// TestAnEmailWithoutAPlaceGoesAfterHoweverLongItsNoteTakes: that it stays owed is written into the
+// organization's own database, or its claim is given back there, and either can take a while. A
+// place comes free meanwhile, and all others are sent; this one goes out too once that is noted,
+// with no change and no night in between. So it is whatever is said around the error.
+func TestAnEmailWithoutAPlaceGoesAfterHoweverLongItsNoteTakes(t *testing.T) { // PAY-AC18, ORG-AC20, ORG-AC30, T31
+	t.Parallel()
+	const open, before = 4, 3 // two places to count, so one of these finds none, and what comes after them neither
+	for what, tc := range map[string]struct {
+		comes func(r *running)
+		want  string
+	}{
+		"a message":      {func(r *running) { r.writesIn(0, "zz-late") }, "email 0@people.example "},
+		"a sign-up":      {func(r *running) { r.signsUp(0, "zz-late") }, "email zz-late@example.org Welcome"},
+		"after Not spam": {func(r *running) { r.meets(0, "/picked", url.Values{"do": {"restore"}, "ids": {"h1"}}) }, "email 0@people.example h1"},
+	} {
+		for _, wraps := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, with more around the error %v", what, wraps), func(t *testing.T) {
+				t.Parallel()
+				f := newFolder(t, 1)
+				f.sql(0, "UPDATE forms SET webhook_url = ''")
+				f.hasEmails(0, before+1)
+				f.holds(0, f.now(), store.Allow(f.now(), 99, 99, theirDays), "h1")
+				r := f.starts(setup{open: open})
+				letGo := dbfail.HoldTurn(t, f.file(-1))
+				r.takesEveryPlace(0, open/2, before)
+				notes, goOn := make(chan struct{}), make(chan struct{})
+				r.owing, r.wraps = func() { close(notes); <-goOn }, wraps
+				tc.comes(r)
+				support.Within(t, support.Hangs, notes, "the one that found no place to be noted as owed")
+				letGo()
+				now, done := context.WithCancel(context.Background())
+				done()
+				// Whoever looks for what is owed has looked by then, or looks once it is noted.
+				support.Comes(t, "the one that is being noted to be all that is under way", func() (any, bool) {
+					left := r.work.Wait(now)
+					return left, len(left) == 1 && left["email"] == 1
+				})
+				close(goOn)
+				// Nothing begins by itself here: what is not under way by now waits for a change or a night.
+				r.settled()
+				got := f.emailsOut()
+				if len(got) != before+1 || !slices.ContainsFunc(got, func(one string) bool { return strings.HasPrefix(one, tc.want) }) {
+					t.Errorf("PAY-AC18, ORG-AC20 of %d emails %d went out, want each and %q: %q", before+1, len(got), tc.want, got)
+				}
+				r.stops()
+				f.countsEmails("PAY-AC18 then", 0, before+1)
+			})
+		}
+	}
+}
+
+// TestWhatALookOrANightFindsNoPlaceForGoesAfter: what was let in and what a night tells again are
+// claimed first, and the claim is given back where there is no place. Once there is one each goes
+// out, with no other change and no other night: also what a mail server refused in an earlier one.
+func TestWhatALookOrANightFindsNoPlaceForGoesAfter(t *testing.T) { // PAY-AC18, ORG-AC20, ORG-AC24, ORG-AC30, T31
+	t.Parallel()
+	const open, before = 4, 3
+	for by, looks := range map[string]func(r *running){
+		"a change": func(r *running) { r.LookAtChanges(context.Background()) },
+		"a night":  func(r *running) { r.Round(context.Background()) },
+	} {
+		for what, tc := range map[string]struct {
+			id, table, want string
+			tries           int // that failed before
+		}{
+			"a message":                  {"m1", "submissions", "email 0@people.example m1", 0},
+			"a sign-up":                  {"s1", "waitlist_entries", "email s1@example.org Welcome", 0},
+			"a message that failed once": {"m1", "submissions", "email 0@people.example m1", 1},
+			"a sign-up that failed once": {"s1", "waitlist_entries", "email s1@example.org Welcome", 1},
+		} {
+			if tc.tries > 0 && by == "a change" {
+				continue // that is for the night
+			}
+			t.Run(by+", "+what, func(t *testing.T) {
+				t.Parallel()
+				f := newFolder(t, 1)
+				f.sql(0, "UPDATE forms SET webhook_url = ''")
+				f.comes(0, 9, f.now(), tc.id)
+				owed := map[string]string{"submissions": "notified = 0", "waitlist_entries": "confirm_owed = 1"}[tc.table]
+				f.sql(0, fmt.Sprintf("UPDATE %s SET %s, send_tries = %d", tc.table, owed, tc.tries),
+					"CREATE TABLE zz_back (id TEXT)",
+					"CREATE TRIGGER zz_back AFTER UPDATE OF sending_until ON "+tc.table+" WHEN OLD.sending_until <> '' AND NEW.sending_until = '' BEGIN INSERT INTO zz_back VALUES (NEW.id); END")
+				f.hasEmails(0, before+1)
+				r := f.starts(setup{open: open})
+				letGo := dbfail.HoldTurn(t, f.file(-1))
+				r.takesEveryPlace(0, open/2, before)
+				f.sql(0, "DELETE FROM zz_back")
+				ended := make(chan struct{})
+				go func() { defer close(ended); looks(r) }()
+				support.Comes(t, "the claim to be given back", func() (any, bool) {
+					back := f.list(0, "SELECT id FROM zz_back WHERE id = ?", tc.id)
+					return back, back == tc.id
+				})
+				letGo()
+				support.Within(t, support.Hangs, ended, "the end of "+by)
+				r.settled()
+				got := f.emailsOut()
+				if len(got) != before+1 || !slices.Contains(got, tc.want) {
+					t.Errorf("PAY-AC18, ORG-AC20 of %d emails %d went out, want each and %q: %q", before+1, len(got), tc.want, got)
+				}
+				r.stops()
+				f.countsEmails("PAY-AC18 then", 0, before+1)
+			})
+		}
+	}
 }
 
 // TestAWaitlistsEmailWithoutAPlaceOpensNothingToTellOfMessages: it is noted that it is due, and
