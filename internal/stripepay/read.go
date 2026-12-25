@@ -26,6 +26,8 @@ const (
 // metaOurs marks a product that is sold here, metaOrganization says whose something is.
 const (
 	metaOurs         = "formward"
+	metaBeyond       = "beyond"  // under metaOurs, on what goes back of what was charged beyond what should have been
+	metaInvoice      = "invoice" // on a credit on a balance, the invoice that it gives back of
 	metaOrganization = "organization"
 )
 
@@ -232,15 +234,14 @@ func (c *Client) lines(ctx context.Context, i *stripe.Invoice) ([]*stripe.Invoic
 // are what was left, and the days that what is asked for is for. Of a month's own invoice it is
 // its own lines alone, not what was carried over from before, and sum is what they ask for with
 // the tax that comes on top.
-func (c *Client) charged(ctx context.Context, i *stripe.Invoice) (ids, left []string, sum, credit int64, from, until time.Time, err error) {
+func (c *Client) charged(ctx context.Context, i *stripe.Invoice) (ids, left []string, sum int64, from, until time.Time, err error) {
 	month := i.BillingReason != stripe.InvoiceBillingReasonSubscriptionUpdate
 	lines, err := c.lines(ctx, i)
 	if err != nil {
-		return nil, nil, 0, 0, time.Time{}, time.Time{}, err
+		return nil, nil, 0, time.Time{}, time.Time{}, err
 	}
 	for _, line := range lines {
 		if month && carried(line) {
-			credit -= min(line.Amount, 0)
 			continue
 		}
 		var price string
@@ -271,7 +272,7 @@ func (c *Client) charged(ctx context.Context, i *stripe.Invoice) (ids, left []st
 			}
 		}
 	}
-	return ids, left, sum, credit, from, until, nil
+	return ids, left, sum, from, until, nil
 }
 
 // carried says that a line is one that waited for the invoice: what a change left behind, or what
@@ -465,6 +466,24 @@ func (c *Client) taken(ctx context.Context, invoice string) ([]money, error) {
 	return out, nil
 }
 
+// onBalance is how much we have written onto the balance of a customer for each invoice.
+// (https://docs.stripe.com/api/customer_balance_transactions/list)
+func (c *Client) onBalance(ctx context.Context, customer string) (map[string]int64, error) {
+	params := &stripe.CustomerBalanceTransactionListParams{Customer: stripe.String(customer)}
+	params.Limit = stripe.Int64(pageSize)
+	all, err := whole(ctx, c.sc.V1CustomerBalanceTransactions.List(ctx, params))
+	if err != nil {
+		return nil, failed(ctx, "reading the balance of a customer", err)
+	}
+	out := map[string]int64{}
+	for _, one := range all {
+		if one.Metadata[metaOurs] == metaBeyond {
+			out[one.Metadata[metaInvoice]] -= one.Amount
+		}
+	}
+	return out, nil
+}
+
 // payment is an invoice that was paid, without what became of its money.
 func (c *Client) payment(ctx context.Context, have known, i *stripe.Invoice) (pay.Payment, error) {
 	p := pay.Payment{Invoice: i.ID, Change: i.BillingReason == stripe.InvoiceBillingReasonSubscriptionUpdate,
@@ -472,11 +491,11 @@ func (c *Client) payment(ctx context.Context, have known, i *stripe.Invoice) (pa
 	if i.StatusTransitions != nil {
 		p.At = moment(i.StatusTransitions.PaidAt)
 	}
-	ids, left, charged, credit, from, until, err := c.charged(ctx, i)
+	ids, left, charged, from, until, err := c.charged(ctx, i)
 	if err != nil {
 		return pay.Payment{}, err
 	}
-	p.From, p.Until, p.Charged, p.Credited = from, until, charged, credit
+	p.From, p.Until, p.Charged = from, until, charged
 	if !p.Change {
 		left = nil
 	}
@@ -559,25 +578,31 @@ func gone(charge *stripe.Charge, is dispute) int64 {
 
 // wentBack is when the last part of a charge was paid back. Of one that the bank keeps it is
 // when the bank took it, whenever that was decided.
-func (c *Client) wentBack(ctx context.Context, charge *stripe.Charge, is dispute) (last time.Time, _ error) {
+func (c *Client) wentBack(ctx context.Context, charge *stripe.Charge, is dispute) (last time.Time, ours int64, _ error) {
 	if is.lost {
-		return is.kept, nil
+		return is.kept, 0, nil
 	}
 	if charge.AmountRefunded == 0 {
-		return last, nil
+		return last, ours, nil
 	}
 	params := &stripe.RefundListParams{Charge: stripe.String(charge.ID)}
 	params.Limit = stripe.Int64(pageSize)
 	all, err := whole(ctx, c.sc.V1Refunds.List(ctx, params))
 	if err != nil {
-		return time.Time{}, failed(ctx, "reading the refunds of a charge", err)
+		return time.Time{}, 0, failed(ctx, "reading the refunds of a charge", err)
 	}
 	for _, one := range all {
-		if at := moment(one.Created); one.Status != stripe.RefundStatusFailed && one.Status != stripe.RefundStatusCanceled && at.After(last) {
+		if one.Status == stripe.RefundStatusFailed || one.Status == stripe.RefundStatusCanceled {
+			continue
+		}
+		if at := moment(one.Created); at.After(last) {
 			last = at
 		}
+		if one.Metadata[metaOurs] == metaBeyond {
+			ours += one.Amount
+		}
 	}
-	return last, nil
+	return last, ours, nil
 }
 
 // GoneBack are the customers of which money was paid back, or a payment disputed, since that
@@ -688,10 +713,11 @@ func (c *Client) paid(ctx context.Context, have known, customer, subscription st
 			n, out = len(out), append(out, p)
 		}
 		out[n].PaidBack.Amount += gone(charge, is)
-		when, err := c.wentBack(ctx, charge, is)
+		when, ours, err := c.wentBack(ctx, charge, is)
 		if err != nil {
 			return err
 		}
+		out[n].Ours += ours
 		if when.After(out[n].WentBack) {
 			out[n].WentBack = when
 		}
@@ -702,6 +728,16 @@ func (c *Client) paid(ctx context.Context, have known, customer, subscription st
 	})
 	if err != nil {
 		return nil, err
+	}
+	// Only a month that asked for more than it took can have something of ours on the balance.
+	if slices.ContainsFunc(out, func(p pay.Payment) bool { return !p.Change && p.Charged > p.Sum.Amount }) {
+		ours, err := c.onBalance(ctx, customer)
+		if err != nil {
+			return nil, err
+		}
+		for n := range out {
+			out[n].ToBalance = ours[out[n].Invoice]
+		}
 	}
 	for n := range out { // while a part is left it hasn't gone back
 		if !pay.WentBack(out[n]) {

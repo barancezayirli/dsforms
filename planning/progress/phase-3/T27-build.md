@@ -25,8 +25,7 @@ phase-3/T26-build (ac9cd47a) merged in. H1 to H12 and G1 to G4 are built.
 
 ## The turn of the month (I1 to I6)
 - One walk over the months (`pay/missing.go`, `months`) says what each should have been for; `Due`, `Overcharged`
-  and `putBackTurned` (`hosted/change.go`) ask it. What a credit paid beyond it comes off the next month
-  (change kind `carry`).
+  and `putBackTurned` (`hosted/change.go`) ask it. What a credit paid beyond it goes onto the customer's balance
 - An invoice that isn't paid yet says nothing of what was charged: the change stays noted until it is.
 - No test has the former price off sale after the turn; tried with a throwaway test, it holds.
 - `paid_back_test.go:345` expects April to go on after March's dispute is lost; I4 (`turn_test.go`) says it has ended.

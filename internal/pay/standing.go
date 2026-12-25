@@ -64,7 +64,11 @@ func stands(s Subscription, asked time.Time, has func(Subscription, time.Time) [
 		out.State, out.GoneBack = Ended, true
 		return out
 	}
-	out.Prices = has(s, asked)
+	// Where all there was of it has gone back it has ended, also while Stripe still has it.
+	if out.Prices = has(s, asked); len(out.Prices) == 0 && len(s.Prices) > 0 {
+		out.State, out.GoneBack = Ended, true
+		return out
+	}
 	if s.State == Late {
 		out.Failed = asked
 		if s.Open != nil {

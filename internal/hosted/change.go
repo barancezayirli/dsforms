@@ -240,9 +240,6 @@ func (b *Background) finish(ctx context.Context, organization string) (wrote boo
 	if err != nil {
 		return false, err
 	}
-	if change.Kind == service.ChangeCarry {
-		return b.carry(ctx, organization, change, sub)
-	}
 	if b.outdated(change, sub) {
 		log.Printf("organization %s: a change of the plan out of a copy is dropped, since something newer may hold", organization)
 		return over()
@@ -482,22 +479,20 @@ func (b *Background) putBackTurned(ctx context.Context, organization string, cha
 			return change, sub, err
 		}
 	}
-	charged, uncovered := time.Time{}, false
+	charged := false
 	for _, p := range sub.Payments {
-		if p.Change || p.Disputed || !p.Until.After(change.Turn) {
+		if p.Change || !p.Until.After(change.Turn) {
 			continue
 		}
-		charged = p.Until
-		uncovered = uncovered || pay.Uncovered(p, should).Amount > 0
-		if owed := pay.Beyond(p, should); owed.Amount > p.PaidBack.Amount {
-			if err := b.giveBackBeyond(ctx, organization, sub.ID, p.Invoice, owed); err != nil {
-				return change, sub, err
-			}
+		charged = true
+		ended := len(should) == 0 || sub.State == pay.Ended
+		if err := b.giveBackBeyond(ctx, organization, sub.ID, p, should, ended); err != nil {
+			return change, sub, err
 		}
 	}
 	over := len(should) == 0 || sub.State == pay.Ended
 	switch {
-	case over && (!charged.IsZero() || !b.now().Before(change.Turn.Add(drafted))):
+	case over && (charged || !b.now().Before(change.Turn.Add(drafted))):
 		return done()
 	case over || sub.State != pay.Active:
 		return change, sub, nil
@@ -508,40 +503,10 @@ func (b *Background) putBackTurned(ctx context.Context, organization string, cha
 		change.Prices, change.After, change.Turn = should, nil, sub.PaidUntil.Truncate(time.Second)
 		return change, sub, b.hold(ctx, organization, change, sub)
 	}
-	if err != nil || charged.IsZero() {
+	if err != nil || !charged {
 		return change, sub, err
 	}
-	if !uncovered {
-		return done()
-	}
-	change.Kind, change.Prices, change.After, change.Turn = service.ChangeCarry, should, nil, charged.Truncate(time.Second)
-	return change, sub, b.o.Main.KeepPaidChange(organization, change)
-}
-
-// carry takes off the month after change.Turn what the one that ended then was paid beyond its
-// prices by a credit, once that month is paid. An ended plan has no such month.
-func (b *Background) carry(ctx context.Context, organization string, change service.PaidChange, sub pay.Subscription) (wrote bool, err error) {
-	var before, next pay.Payment
-	for _, p := range sub.Payments {
-		switch {
-		case p.Change || p.Disputed:
-		case p.Until.Truncate(time.Second).Equal(change.Turn):
-			before = p
-		case p.Until.After(change.Turn) && (next.Invoice == "" || p.Until.Before(next.Until)):
-			next = p
-		}
-	}
-	if next.Invoice == "" && sub.State != pay.Ended {
-		return false, nil
-	}
-	if owed := pay.Uncovered(before, change.Prices); next.Invoice != "" && owed.Amount > 0 {
-		owed.Amount = min(owed.Amount, next.Sum.Amount)
-		if err := b.giveBackBeyond(ctx, organization, sub.ID, next.Invoice, owed); err != nil {
-			return false, err
-		}
-		wrote = true
-	}
-	return wrote, b.o.Main.PaidChangeOver(organization, change.Key)
+	return done()
 }
 
 // hold notes for the 1st what Stripe won't have at once.

@@ -41,9 +41,6 @@ const (
 	// ChangeHeld is one of which Stripe takes the former price only for the 1st: it is noted, and
 	// nothing is chosen until then, which is Turn.
 	ChangeHeld = "held"
-	// ChangeCarry is a month, which ends at Turn, that a credit paid beyond Prices: what its own
-	// payment can't give back comes off the next one. It holds nothing back.
-	ChangeCarry = "carry"
 )
 
 // PaidChange is what an owner chose to change and isn't finished. It is kept before Stripe is
@@ -139,8 +136,8 @@ func (m *Main) PaidChangeOver(organization, key string) error {
 // wait for the bank, and those where its time for that is over.
 func (m *Main) ChangesDue(now time.Time) ([]string, error) {
 	ids, err := dbconn.All(m.db, dbconn.Text,
-		"SELECT organization_id FROM changes WHERE (page = '' OR until < ?) AND kind NOT IN (?, ?) AND (kind NOT IN (?, ?) OR turn <= ?) ORDER BY organization_id LIMIT ?",
-		inNanos(now), ChangeUnread, ChangeDenied, ChangeHeld, ChangeCarry, inNanos(now), mostNews)
+		"SELECT organization_id FROM changes WHERE (page = '' OR until < ?) AND kind NOT IN (?, ?) AND (kind <> ? OR turn <= ?) ORDER BY organization_id LIMIT ?",
+		inNanos(now), ChangeUnread, ChangeDenied, ChangeHeld, inNanos(now), mostNews)
 	if err != nil {
 		return nil, fmt.Errorf("list what is being changed: %w", err)
 	}

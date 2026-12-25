@@ -49,17 +49,7 @@ func (b *Background) whatIsMissing(ctx context.Context, organization string, cho
 		if !going {
 			return false, nil
 		}
-		// What was refused for good is not asked again.
-		if told, err := b.o.Main.Warned(endRefused + chosen.ID); err != nil || told {
-			return false, err
-		}
-		err := b.endUnpaid(ctx, chosen.ID)
-		if refused(err) {
-			if err = b.leaveToRunner(organization, chosen.ID, paidBackLeftOpen); err == nil {
-				err = b.o.Main.NoteWarned(endRefused + chosen.ID)
-			}
-		}
-		return true, err
+		return true, b.endPaidBack(ctx, organization, chosen.ID)
 	}
 	// A subscription with nothing missing of its own: what was paid back of it is undone, also
 	// while something is left to do about an earlier one.
@@ -252,6 +242,21 @@ func (b *Background) isLeaving(organization string) (bool, error) {
 // refused says that Stripe refuses a request for good: asking again doesn't help.
 func refused(err error) bool { return errors.Is(err, pay.ErrRequest) }
 
+// endPaidBack ends a plan whose money went back. What Stripe refuses for good is left to whoever
+// runs the service, and not asked again.
+func (b *Background) endPaidBack(ctx context.Context, organization, subscription string) error {
+	if told, err := b.o.Main.Warned(endRefused + subscription); err != nil || told {
+		return err
+	}
+	err := b.endUnpaid(ctx, subscription)
+	if refused(err) {
+		if err = b.leaveToRunner(organization, subscription, paidBackLeftOpen); err == nil {
+			err = b.o.Main.NoteWarned(endRefused + subscription)
+		}
+	}
+	return err
+}
+
 // undone begins the key of a change that puts back what was paid back.
 const undone = "undone/"
 
@@ -268,16 +273,21 @@ func (b *Background) undoPaidBack(ctx context.Context, organization string, sub 
 	if change.Kind == service.ChangeBack {
 		return nil
 	}
-	for invoice, inAll := range pay.Overcharged(sub, b.now()) {
-		if err := b.giveBackBeyond(ctx, organization, sub.ID, invoice, inAll); err != nil {
+	want := pay.Due(sub, b.now())
+	ended := sub.State == pay.Ended || len(want) == 0
+	for _, m := range pay.Months(sub, b.now()) {
+		if err := b.giveBackBeyond(ctx, organization, sub.ID, m.Payment, m.Should, ended); err != nil {
 			return err
 		}
 	}
-	if sub.State != pay.Active {
+	if sub.State == pay.Ended {
 		return nil
 	}
-	want := pay.Due(sub, b.now())
-	if len(want) == 0 || samePrices(want, sub.Prices) {
+	// Nothing is left of it, so it has ended. What the month was charged went back above.
+	if len(want) == 0 {
+		return b.endPaidBack(ctx, organization, sub.ID)
+	}
+	if sub.State != pay.Active || samePrices(want, sub.Prices) {
 		return nil
 	}
 	after := pay.WishWithout(wished(change, notedAt(sub)), sub.Prices, want)
@@ -292,7 +302,6 @@ func (b *Background) undoPaidBack(ctx context.Context, organization string, sub 
 	switch {
 	case change.Key == "":
 	case change.Kind == service.ChangeLess || change.Kind == service.ChangeKeep || change.Kind == service.ChangeOwed:
-	case change.Kind == service.ChangeCarry: // what is paid back anew comes first
 	case change.Kind == service.ChangeRefused || change.Kind == service.ChangeUnread || change.Kind == service.ChangeDenied:
 	case change.Kind == service.ChangeHeld && !samePrices(then(change.After, change.Prices), then(after, want)):
 	default:
@@ -311,18 +320,36 @@ func (b *Background) undoPaidBack(ctx context.Context, organization string, sub 
 	})
 }
 
-// giveBackBeyond has so much of a payment be back, in all: asked twice, it goes back once. What
-// Stripe refuses for good is left to whoever runs the service.
-func (b *Background) giveBackBeyond(ctx context.Context, organization, subscription, invoice string, inAll pay.Money) error {
-	refusedIt := "beyond refused/" + invoice
-	if told, err := b.o.Main.Warned(refusedIt); err != nil || told {
-		return err
+// giveBackBeyond has what a month was charged beyond these be back: asked twice, it goes back
+// once. What Stripe refuses for good is left to whoever runs the service. So is what of an ended
+// plan is on the customer's balance, where no month is left for it to come off.
+func (b *Background) giveBackBeyond(ctx context.Context, organization, subscription string, p pay.Payment, should []pay.Price, ended bool) error {
+	inAll, still := pay.Beyond(p, should)
+	// toldOnce has whoever runs the service told of this about the payment, once.
+	toldOnce := func(about, what string) error {
+		if told, err := b.o.Main.Warned(about + p.Invoice); err != nil || told {
+			return err
+		}
+		if err := b.leaveToRunner(organization, subscription, what); err != nil {
+			return err
+		}
+		return b.o.Main.NoteWarned(about + p.Invoice)
 	}
-	_, err := b.o.Till.PayBackPart(ctx, "turned/"+invoice, invoice, inAll)
-	if refused(err) {
-		if err = b.leaveToRunner(organization, subscription, lateLeftOver); err == nil {
-			err = b.o.Main.NoteWarned(refusedIt)
+	if still {
+		const refusedIt = "beyond refused/"
+		if told, err := b.o.Main.Warned(refusedIt + p.Invoice); err != nil || told {
+			return err
+		}
+		_, err := b.o.Till.PayBackPart(ctx, "turned/"+p.Invoice, p.Invoice, inAll)
+		if refused(err) {
+			return toldOnce(refusedIt, lateLeftOver)
+		}
+		if err != nil {
+			return err
 		}
 	}
-	return err
+	if ended && (p.ToBalance > 0 || still && inAll.Amount > p.Sum.Amount) {
+		return toldOnce("balance left/", creditLeft)
+	}
+	return nil
 }

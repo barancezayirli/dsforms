@@ -164,9 +164,13 @@ type Payment struct {
 	// Charged is what the lines for the month itself asked for, with the tax that came on top:
 	// without what was carried over from before.
 	Charged int64
-	// Credited is how much of a month was paid by what was carried over from before.
-	Credited int64
-	PaidBack Money // also what the bank took back for good: all of it once a dispute is lost
+	// Ours is how much of PaidBack we gave back since it was beyond what should have been charged.
+	// That ends nothing, also where it is all that was paid.
+	Ours int64
+	// ToBalance is how much we gave back onto the customer's balance, where a credit had paid what
+	// was beyond. It is not in PaidBack, which is of the card.
+	ToBalance int64
+	PaidBack  Money // also what the bank took back for good: all of it once a dispute is lost
 	// WentBack is when all of it had gone back, as Stripe says. It is zero where a part is left.
 	WentBack time.Time
 	// Disputed says that the bank has taken the money back until it is decided, and DisputedAt
