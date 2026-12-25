@@ -17,7 +17,7 @@ func (w *world) seconds() string {
 	w.must(err)
 	var out []string
 	for _, one := range all {
-		out = append(out, fmt.Sprintf("%s of %s in %s since %s, beside another since %s, paid back %v (%d %s), told %v", one.Subscription, one.Customer, one.Organization, one.At.UTC().Format("15:04"), one.Since.UTC().Format(time.RFC3339), one.PaidBack, one.Back.Amount, one.Back.Currency, one.Told))
+		out = append(out, fmt.Sprintf("%s of %s in %s since %s, paid back %v (%d %s), told %v", one.Subscription, one.Customer, one.Organization, one.At.UTC().Format("15:04"), one.PaidBack, one.Back.Amount, one.Back.Currency, one.Told))
 	}
 	return strings.Join(out, "; ")
 }
@@ -29,9 +29,8 @@ func TestWhatIsLeftToDoWithASecondOneIsKept(t *testing.T) { // PAY-AC32, design 
 	w := newWorld(t)
 	id := w.organization("Acme", w.account("ada"))
 	began := w.now
-	beside := time.Date(2027, time.April, 28, 10, 0, 7, 0, time.UTC)
-	a := service.Second{Subscription: "sub_a", Customer: "cus_a", Organization: id, Since: beside}
-	b := service.Second{Subscription: "sub_b", Customer: "cus_b", Organization: id, Since: beside}
+	a := service.Second{Subscription: "sub_a", Customer: "cus_a", Organization: id}
+	b := service.Second{Subscription: "sub_b", Customer: "cus_b", Organization: id}
 	usd := pay.Money{Amount: 110, Currency: "usd"}
 	is := func(when string, want ...string) {
 		t.Helper()
@@ -42,7 +41,7 @@ func TestWhatIsLeftToDoWithASecondOneIsKept(t *testing.T) { // PAY-AC32, design 
 		if back {
 			sum = "110 usd"
 		}
-		return fmt.Sprintf("sub_%s of cus_%s in %s since %s, beside another since 2027-04-28T10:00:07Z, paid back %v (%s), told %v", name, name, id, began.Add(after).UTC().Format("15:04"), back, sum, told)
+		return fmt.Sprintf("sub_%s of cus_%s in %s since %s, paid back %v (%s), told %v", name, name, id, began.Add(after).UTC().Format("15:04"), back, sum, told)
 	}
 	is("at first")
 	w.must(w.NoteSecond(b))
@@ -50,7 +49,6 @@ func TestWhatIsLeftToDoWithASecondOneIsKept(t *testing.T) { // PAY-AC32, design 
 	w.must(w.NoteSecond(a))
 	is("with two", noted("b", 0, false, false), noted("a", time.Hour, false, false))
 	w.must(w.SecondPaidBack("sub_b", usd))
-	b.Since = beside.Add(48 * time.Hour)
 	w.must(w.NoteSecond(b)) // whoever comes here again after a stop notes it again, and finds the first
 	is("with one paid back", noted("b", 0, true, false), noted("a", time.Hour, false, false))
 	w.must(w.SecondTold("sub_a"))
@@ -98,4 +96,16 @@ func TestWhatWasToldIsKept(t *testing.T) { // PAY-AC30, PAY-AC32, review M4
 	w.must(w.WarningOver("one"))
 	w.must(w.NoteWarned("one"))
 	is("with it back", true, true)
+}
+
+// TestANoteKeepsNothingThatNobodyReads: from when on two were paid at once is worked out from the
+// payments, so no row has it.
+func TestANoteKeepsNothingThatNobodyReads(t *testing.T) { // PAY-AC32, third review M4
+	t.Parallel()
+	w := bare(t)
+	var columns string
+	w.must(w.DB().QueryRow("SELECT group_concat(name, ' ') FROM pragma_table_info('second_subscriptions')").Scan(&columns))
+	if !strings.Contains(columns, "noted_at") || strings.Contains(" "+columns+" ", " since ") {
+		t.Errorf("PAY-AC32 the note of a second subscription has the columns %q, want none of since when", columns)
+	}
 }

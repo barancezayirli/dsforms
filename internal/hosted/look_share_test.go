@@ -438,3 +438,44 @@ func TestOfThreeAtOnceItIsAllTheSameWhoseCustomerPays(t *testing.T) { // PAY-AC3
 		})
 	}
 }
+
+// TestTheEmailOfASecondOneSaysWhatHolds: which of them stands is no matter of which came first
+// alone, and what came back is not always for days that both were paid for.
+func TestTheEmailOfASecondOneSaysWhatHolds(t *testing.T) { // PAY-AC32, design E6, third review M4
+	t.Parallel()
+	says := func(t *testing.T, s *shop, sum string, never ...string) {
+		t.Helper()
+		last := s.hasWritten("with a second subscription", 1)
+		s.names("about a second one", last, sum, s.ids[0])
+		for _, one := range never {
+			if strings.Contains(last, one) {
+				t.Errorf("PAY-AC32 the email says %q, which doesn't hold here:\n%s", one, last)
+			}
+		}
+	}
+	t.Run("the earlier one was late, and nothing comes back", func(t *testing.T) {
+		t.Parallel()
+		s, r := opensAt(t, 1, march)
+		customer, first := s.buys(0, "small")
+		s.hears(r)
+		r.catchesUp()
+		s.paysWith(customer, stripetest.Refused)
+		s.at(inApril(2, 12))
+		s.cancels(s.buysAgain(0, customer, "big"))
+		s.hears(r)
+		r.catchesUp()
+		s.is("PAY-AC32 the earlier one is", s.status(first), "canceled")
+		says(t, s, "nothing was paid twice", "the earlier one", "are given back")
+	})
+	t.Run("the other one is disputed, and the days after the end come back", func(t *testing.T) {
+		t.Parallel()
+		s, r, customer, first := inTheMonth(t, "small")
+		s.cancels(first)
+		s.at(inApril(10, 10))
+		s.must(s.stripe.Pays(s.page(0, customer, "small").URL, stripetest.Disputed))
+		s.at(inApril(20, 10))
+		s.hears(r)
+		r.catchesUp()
+		says(t, s, "4.04 USD", "both were paid for")
+	})
+}
