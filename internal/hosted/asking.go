@@ -41,7 +41,9 @@ func plansPage(id string) (string, bool) {
 	return root + "/admin/plan/choose", ok
 }
 
-// plansFor says of what a plan on sale has more than the organization id has now.
+// plansFor says of what a plan on sale helps the organization id. Forms and people stay, so one
+// has to have room for one more than there are now. Messages and emails are counted anew with
+// each month, so a higher number than the one that holds is enough.
 func plansFor(main *service.Main, id string) (plans handler.Plans, err error) {
 	at, ok := plansPage(id)
 	if !ok {
@@ -51,10 +53,14 @@ func plansFor(main *service.Main, id string) (plans handler.Plans, err error) {
 	if err != nil {
 		return plans, err
 	}
+	used, err := main.Usage(id)
+	if err != nil {
+		return plans, err
+	}
 	plans.At = at
 	for _, one := range with {
-		plans.Forms = plans.Forms || one.Forms > has.Forms
-		plans.Users = plans.Users || one.Users > has.Users
+		plans.Forms = plans.Forms || one.Forms > used.Forms
+		plans.Users = plans.Users || one.Users > used.Users
 		plans.Messages = plans.Messages || one.Messages > has.Messages
 		plans.Emails = plans.Emails || one.Emails > has.Emails
 		plans.Agents = plans.Agents || one.Agents && !has.Agents

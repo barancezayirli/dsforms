@@ -447,31 +447,42 @@ func (o *Organization) Create(w http.ResponseWriter, r *http.Request) {
 	o.Accounts.create(w, r, o.newPage, func(_ http.ResponseWriter, _ *http.Request, home string) string { return home })
 }
 
-// noSecondOne is the box of whoever has a free organization, and leads to the plans of that one
-// while they own it and something is sold that costs.
+// noSecondOne is the box of whoever has a free organization. While they own it and something is
+// sold that costs, it names that one and leads to its plans.
 func (a *Accounts) noSecondOne(userID string) map[string]any {
 	asking := handler.Asking{More: handler.More{Contact: a.Contact}, Changes: true}
+	var name string
 	if a.Sells {
-		at, err := a.plansOfTheFreeOne(userID)
-		if err != nil {
+		var err error
+		if name, asking.Plans.At, err = a.plansOfTheFreeOne(userID); err != nil {
 			log.Printf("the way to the plans on the page of a new organization: %v", err)
 		}
-		asking.Plans.At = at
 	}
-	return asking.Box(asking.Plans.At != "", "buildings", "", freeOne)
+	box := asking.Box(asking.Plans.At != "", "buildings", "", freeOne)
+	if asking.Plans.At != "" {
+		box["Text"] = strings.TrimSuffix(freeOne, ".") + ": "
+		box["Words"] = []handler.Piece{{Text: name, Strong: true}, {Text: "."}}
+	}
+	return box
 }
 
-func (a *Accounts) plansOfTheFreeOne(userID string) (string, error) {
+// plansOfTheFreeOne are the name of the free organization that userID owns and the page of its
+// plans, both "" where there is none or nothing is sold that it could have instead.
+func (a *Accounts) plansOfTheFreeOne(userID string) (name, at string, err error) {
 	id, err := a.Store.FreeOneOwned(userID)
 	if err != nil || id == "" {
-		return "", err
+		return "", "", err
 	}
 	_, with, err := a.Store.WithEachPlan(id)
 	if err != nil || len(with) == 0 {
-		return "", err
+		return "", "", err
 	}
-	at, _ := plansPage(id)
-	return at, nil
+	organization, err := a.Store.Organization(id)
+	if err != nil {
+		return "", "", err
+	}
+	at, _ = plansPage(id)
+	return organization.Name, at, nil
 }
 
 // create makes an organization of the name that was typed, and leads to it, or where then
