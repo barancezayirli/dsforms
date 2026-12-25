@@ -72,9 +72,11 @@ Added after that, on what is built of the review by then:
 | R1: reading the no of the bank undoes no newer choice | `TestTheNoOfTheBankIsReadBesideANewerChoice` |
 | W 1, 2: what waits for Stripe counts as noted, and can be taken back | `TestWhatWaitsForStripeCountsAsNoted` (`hosted_change_waits_test.go`) |
 | W 3: kept before midnight, and Stripe is away until five | `TestKeptInTheLastMinuteWhileStripeIsAway` |
+| R2: a choice that does not get the turn of its organization changes nothing | `TestAChoiceThatDoesNotGetItsTurnChangesNothing` (`hosted_change_late_turn_test.go`) |
 
 - Stub: the column `copied_at` of `changes`, in nanoseconds as the other times there, 0 for none. The copy gets the moment of the clock of the command that makes it (`now` in `internal/cli`).
 - The owners' email of Q has the name, "We could not reach our payment provider in time", "is on the Small plan now", "again", and a link to the page of the plan. Whether whoever runs the service is told too is held by no test.
 - An end that was noted counts here from midnight, ten hours before Stripe's turn. The look in between must not drop what the owner chose instead.
 - That a dropped row leaves one line in the log is held by no test.
-- Of W, red before the build are the cases that end with "kept", and the first plan alone over midnight. The others are guards: while a choice waits, the page of a plan says that it can't be chosen now, so the second one is chosen when Stripe is back. The test takes a page that can be used in between too.
+- Of W, red before the build were the cases that end with "kept", and the first plan alone over midnight. Where another plan is chosen second, it is sent from a page of before, which the built W takes while Stripe is away.
+- R2 waits the ten seconds of a page, with a Stripe that answers later than anybody waits. All other places that take a turn ask whether they got it.
