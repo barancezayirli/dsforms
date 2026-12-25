@@ -49,6 +49,11 @@ type Till interface {
 	CardPage(ctx context.Context, customer, back string) (string, error)
 	EndNow(ctx context.Context, key, subscription string) error
 	PayBack(ctx context.Context, key, invoice string) (pay.Money, error)
+	// Invoices are all of a customer, the newest first. Receipts is the address that the receipts
+	// go to, and SendReceipts has them go to another one.
+	Invoices(ctx context.Context, customer string) ([]pay.Invoice, error)
+	Receipts(ctx context.Context, customer string) (email string, err error)
+	SendReceipts(ctx context.Context, customer, email string) error
 	// PayBackPart gives back so much that this sum has come back in all.
 	PayBackPart(ctx context.Context, key, invoice string, inAll pay.Money) (pay.Money, error)
 }
