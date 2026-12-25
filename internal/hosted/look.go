@@ -150,11 +150,16 @@ func (b *Background) askAll(ctx context.Context, organization string, reason why
 	if err := b.owed(ctx, organization); err != nil {
 		return err
 	}
-	wrote, err := b.finish(ctx, organization)
+	var taken string
+	wrote, err := b.finish(ctx, organization, &taken)
 	if !wrote {
 		return err
 	}
-	return errors.Join(err, b.ask(ctx, organization, why{}))
+	looked := b.ask(ctx, organization, why{})
+	if looked == nil && taken != "" {
+		looked = b.o.Main.PaidChangeOver(organization, taken)
+	}
+	return errors.Join(err, looked)
 }
 
 // ask does the look, in the organization's turn.

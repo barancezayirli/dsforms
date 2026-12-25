@@ -346,6 +346,10 @@ func (o *Organization) moreExtra(ctx context.Context, w http.ResponseWriter, r *
 		o.Broke(w, err)
 		return
 	}
+	if t.nothingPaid(o.Behind.now()) {
+		o.Extra(w, r) // the page of whoever buys
+		return
+	}
 	one, has := t.theirs(x.ID)
 	switch {
 	case has && !t.ends(one):
