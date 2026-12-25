@@ -64,23 +64,32 @@ var (
 	ErrHeldBack = errors.New("whether it may be sent can't be said")
 )
 
+// Waiting is one email that was held back: that of a message, or the confirmation of a
+// sign-up. Tried is how often it may have failed for whoever asked for it to still send it.
+type Waiting struct {
+	Entry bool // a sign-up, else a message
+	ID    string
+	Tried int
+}
+
 // HeldBackFor is ErrHeldBack of a sender that says when it can be asked again: Owed is called
 // once it is noted that the email is owed, and not before, or whoever looks then finds nothing.
 type HeldBackFor struct {
 	Err  error
-	Owed func()
+	Owed func(Waiting)
 }
 
 func (h *HeldBackFor) Error() string { return h.Err.Error() }
 
 func (h *HeldBackFor) Unwrap() []error { return []error{h.Err, ErrHeldBack} }
 
-// heldBack notes with owe that an email stays owed, and then tells whoever held it back.
-func heldBack(err error, owe func() error) error {
+// HeldBack notes with owe that the email stays owed, and then tells whoever held it back
+// which it is. err is what the send said: after any other, owe is all that is done.
+func HeldBack(err error, one Waiting, owe func() error) error {
 	noted := owe()
 	var until *HeldBackFor
 	if errors.As(err, &until) {
-		until.Owed()
+		until.Owed(one)
 	}
 	return noted
 }
@@ -93,7 +102,7 @@ func Answered(work *underway.Work, kind string, count *Count, err error, unclaim
 	case errors.Is(err, ErrLeftOut):
 		return sent()
 	case errors.Is(err, ErrHeldBack):
-		return heldBack(err, unclaim)
+		return unclaim()
 	// One that a stop cut off is neither sent nor failed; but one that may have
 	// arrived is not sent again, whatever ended it.
 	case cutOff(err) && !Unsure(err):
@@ -220,7 +229,9 @@ func (t Telling) send(w way, form store.Form, id string) {
 	case err != nil && !cutOff(err) && !notGiven(err) && t.Log != "":
 		log.Printf("%s: %s failed for submission %s: %s", t.Log, w.called, id, t.Work.Cleaned(err))
 	}
-	unclaim := func() error { return t.Notes.Unclaim(id, w.of) }
+	unclaim := func() error {
+		return HeldBack(err, Waiting{ID: id, Tried: t.Tries}, func() error { return t.Notes.Unclaim(id, w.of) })
+	}
 	t.trouble(Answered(t.Work, w.kind, t.Count, err, unclaim,
 		func() error { t.told(w, id); return nil },
 		func() (int, error) {

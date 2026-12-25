@@ -118,6 +118,7 @@ type Background struct {
 	// telling of an organization wait for such a place (oneEmail).
 	counting   *broadcaster.Turns
 	countLater underway.Latest[struct{}]
+	uncounted  map[string]map[handler.Waiting]bool // by organization, under mu
 
 	mu      sync.Mutex
 	looking map[string]bool                // that a look is telling now
@@ -191,6 +192,7 @@ func NewBackground(o BackgroundOptions) *Background {
 	b.till.turn, b.till.news, b.till.warning = make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
 	b.till.nobody = make(chan struct{}, 1)
 	b.till.looks, b.till.lostSince = map[string]*orgTurn{}, map[string]time.Time{}
+	b.uncounted = map[string]map[handler.Waiting]bool{}
 	b.paying = paying{turns: map[string]*orgTurn{}, named: map[string]map[string]time.Time{}, awaited: map[string]bool{}}
 	// Without a mail server a night does none of the work of it.
 	if o.Accounts != nil {
@@ -584,36 +586,58 @@ func (b *Background) tell(ctx context.Context, id string, tried int, count *hand
 		}
 	}
 	in := func(do func(*orgs.Org) error) error { return b.inTurn(ctx, id, do) }
-	// What finds no place to be counted is tried again by this look, as it tries, once there is
-	// a place and with nothing open meanwhile. Another look could not tell what failed before
-	// this night from what this night tried already.
-	var left []func(*orgs.Org)
-	var try func(o *orgs.Org, send func(*orgs.Org, Outbox) error)
-	try = func(o *orgs.Org, send func(*orgs.Org, Outbox) error) {
-		mail := b.Mail(id, b.o.Emails(id))
-		if p, is := mail.(planned); is {
-			p.noted = func() { left = append(left, func(o *orgs.Org) { try(o, send) }) }
-			mail = p
-		}
-		note(send(o, mail))
-	}
+	// What finds no place to be counted is told by this look, as itself, once there is one.
+	var left []handler.Waiting
+	mail := func() Outbox { return b.noting(id, func(one handler.Waiting) { left = append(left, one) }) }
 	err := each(in, (*store.Store).OwedMessages, func(o *orgs.Org, message string) error {
-		try(o, func(o *orgs.Org, mail Outbox) error { return b.tellMessage(ctx, o, mail, message, tried, count) })
+		note(b.tellMessage(ctx, o, mail(), message, false, tried, count))
 		return nil
 	})
 	if err == nil {
 		err = each(in, (*store.Store).OwedEntries, func(o *orgs.Org, entry string) error {
-			try(o, func(o *orgs.Org, mail Outbox) error { return b.confirm(o, mail, entry, tried, count) })
+			note(b.confirm(o, mail(), entry, tried, count))
 			return nil
 		})
 	}
-	for err == nil && len(left) > 0 && b.counting.Take(b.o.Work.Stopping()) {
-		b.counting.Give()
-		next := left[0]
-		left = left[1:]
-		err = in(func(o *orgs.Org) error { next(o); return nil })
+	// Whatever ended the look, those that wait are told.
+	return errors.Join(err, b.tellWaiting(ctx, id, left, count), broken)
+}
+
+// noting is Mail for a look, which hears itself of what found no place to be counted.
+func (b *Background) noting(id string, noted func(handler.Waiting)) Outbox {
+	mail := b.Mail(id, b.o.Emails(id))
+	if p, is := mail.(planned); is {
+		p.noted = noted
+		return p
 	}
-	return errors.Join(err, broken)
+	return mail
+}
+
+// tellWaiting tells each email that found no place to be counted, once there is one and with
+// nothing open meanwhile: the email alone, whatever else its message is owed by was tried or
+// is somebody else's to try. One that fails keeps no other, and a stop ends it.
+func (b *Background) tellWaiting(ctx context.Context, id string, waiting []handler.Waiting, count *handler.Count) error {
+	var failed error // the first
+	note := func(err error) {
+		if failed == nil {
+			failed = err
+		}
+	}
+	for len(waiting) > 0 && b.counting.Take(b.o.Work.Stopping()) {
+		b.counting.Give()
+		one := waiting[0]
+		waiting = waiting[1:]
+		note(b.inTurn(ctx, id, func(o *orgs.Org) error {
+			mail := b.noting(id, func(again handler.Waiting) { waiting = append(waiting, again) })
+			if one.Entry {
+				note(b.confirm(o, mail, one.ID, one.Tried, count))
+			} else {
+				note(b.tellMessage(ctx, o, mail, one.ID, true, one.Tried, count))
+			}
+			return nil
+		}))
+	}
+	return failed
 }
 
 // inTurn waits for a turn and then does do with the organization. It does nothing once ctx
@@ -677,7 +701,7 @@ func each(in func(func(*orgs.Org) error) error, page func(*store.Store, int) ([]
 
 // tellMessage sends what one message is still owed, each way by itself. A plan without
 // emails sends none, and what it leaves out is not sent later: mail says so.
-func (b *Background) tellMessage(ctx context.Context, o *orgs.Org, mail Outbox, id string, tried int, count *handler.Count) error {
+func (b *Background) tellMessage(ctx context.Context, o *orgs.Org, mail Outbox, id string, emailAlone bool, tried int, count *handler.Count) error {
 	sub, err := o.Store.GetSubmission(id)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil
@@ -694,6 +718,9 @@ func (b *Background) tellMessage(ctx context.Context, o *orgs.Org, mail Outbox, 
 		Hosted: true, Tries: tried, Trouble: func(err error) { broken = errors.Join(broken, err) }})
 	if mail != nil {
 		t.Notifier = mail
+	}
+	if emailAlone {
+		sub.ChatOwed = false
 	}
 	for _, out := range t.Owed(form, sub) {
 		if ctx.Err() != nil {
@@ -730,7 +757,9 @@ func (b *Background) confirm(o *orgs.Org, mail Outbox, id string, tried int, cou
 		log.Printf("panic in the confirmation of sign-up %s: %s\n%s", entry.ID, broke.Words(true), broke.Stack)
 	}
 	return handler.Answered(o.Work, "email", count, err,
-		func() error { return o.Store.UnclaimEntry(entry.ID) },
+		func() error {
+			return handler.HeldBack(err, handler.Waiting{Entry: true, ID: entry.ID, Tried: tried}, func() error { return o.Store.UnclaimEntry(entry.ID) })
+		},
 		func() error { return o.Store.EntrySent(entry.ID) },
 		func() (int, error) { return o.Store.EntryFailed(entry.ID) })
 }

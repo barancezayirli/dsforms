@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
+	"slices"
 
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/letter"
@@ -102,18 +104,35 @@ func (p planned) count(emails int) (after func(err error) (handed bool), err err
 	}, nil
 }
 
-// tellCounted tells what an organization is owed once a place to count is free: until then
-// nothing is open for it.
-func (b *Background) tellCounted(id string) {
+// tellCounted tells one email of an organization once a place to count is free: until then
+// nothing is open for it. It is kept in memory alone: after a stop the data has it as owed.
+func (b *Background) tellCounted(id string, one handler.Waiting) {
+	b.mu.Lock()
+	// Beyond so many, one is left for the next change or night.
+	if of := b.uncounted[id]; len(of) < mostUncounted {
+		if of == nil {
+			of = map[handler.Waiting]bool{}
+			b.uncounted[id] = of
+		}
+		of[one] = true
+	}
+	b.mu.Unlock()
 	b.countLater.Later(b.o.Work, "", id, struct{}{}, func(take func() struct{}) {
 		if !b.counting.Take(b.o.Work.Stopping()) {
 			return
 		}
 		b.counting.Give()
 		take()
-		b.say("emails that waited to be counted", id, b.tell(untilStop{context.Background(), b.o.Work}, id, 0, new(handler.Count)))
+		b.mu.Lock()
+		waiting := slices.Collect(maps.Keys(b.uncounted[id]))
+		delete(b.uncounted, id)
+		b.mu.Unlock()
+		b.say("emails that waited to be counted", id, b.tellWaiting(untilStop{context.Background(), b.o.Work}, id, waiting, new(handler.Count)))
 	})
 }
+
+// mostUncounted bounds what is kept of one organization while the main database is busy.
+const mostUncounted = 1000
 
 // Mail sends the emails of an organization by m, for its pages and for what goes on when
 // nobody asks. It gives nil for nil.
@@ -121,7 +140,7 @@ func (b *Background) Mail(organization string, m Emails) Outbox {
 	if m == nil {
 		return nil
 	}
-	return planned{m, b, organization, func() { b.tellCounted(organization) }}
+	return planned{m, b, organization, func(one handler.Waiting) { b.tellCounted(organization, one) }}
 }
 
 // welcomesToOne is how many confirmations of sign-ups and links that ask for a yes one address
@@ -135,7 +154,7 @@ type planned struct {
 	organization string
 	// noted is called once an email that found no place to be counted is noted as owed: not
 	// before, or whoever looks then finds nothing.
-	noted func()
+	noted func(handler.Waiting)
 }
 
 func (p planned) SendNotification(form store.Form, sub store.Submission) error {
