@@ -259,7 +259,7 @@ func newDoor(d hostedDeps) *door {
 
 	options := ofservice.Options{Store: d.main, Work: d.work, Templates: d.templates, AssetVer: base.AssetVer,
 		SecretKey: d.cfg.SecretKey, BaseURL: d.cfg.BaseURL, TermsURL: d.cfg.Hosted.TermsURL, PrivacyURL: d.cfg.Hosted.PrivacyURL,
-		Terms: d.cfg.Hosted.Terms, Now: d.now, Contact: d.cfg.Hosted.Contact}
+		Terms: d.cfg.Hosted.Terms, Now: d.now, Contact: d.cfg.Hosted.Contact, Sells: d.till != nil}
 	var h *hosting
 	options.Make = func(id string) error { return h.orgs.Make(id) }
 	options.Left = func(ids []string) { h.behind.Left(ids) }
@@ -370,7 +370,7 @@ func (h *hosting) ready(o *orgs.Org) error {
 	}
 	cfg := h.cfg
 	d := serverDeps{store: o.Store, people: h.main.For(o.ID), cfg: cfg, templates: h.templates, webhook: h.webhook, work: o.Work, root: root,
-		screener: h.senders.For(o.ID), member: hostedMember{inOrganization{h.main, o.ID}, ofservice.AgentPages{Main: h.main, ID: o.ID, Contact: cfg.Hosted.Contact, Clock: h.now}},
+		screener: h.senders.For(o.ID), member: hostedMember{inOrganization{h.main, o.ID}, ofservice.AgentPages{Main: h.main, ID: o.ID, Contact: cfg.Hosted.Contact, Clock: h.now, Sells: h.till != nil}},
 		made: h.made,
 		account: func(base handler.Base) accountPages {
 			page := &handler.UsersHandler{Base: base, Store: h.main, Tries: h.accounts}

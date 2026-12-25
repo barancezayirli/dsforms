@@ -103,6 +103,7 @@ const sendersKnown = 10000
 
 // organizationMember is what the front door knows of an organization and its people.
 type organizationMember interface {
+	HiddenMore(changesThePlan bool) string
 	handler.Team
 	handler.Switching
 	// Who is what somebody may do in it now, and access.ErrNotFound when they are not in it.
@@ -122,6 +123,14 @@ func answeringOf(member organizationMember) func() (map[string]bool, error) {
 		return nil
 	}
 	return member.Answering
+}
+
+// hiddenMoreOf is nil for an install, which keeps no text back.
+func hiddenMoreOf(member organizationMember) func(changesThePlan bool) string {
+	if member == nil {
+		return nil
+	}
+	return member.HiddenMore
 }
 
 // marksOf is nil for an install, where each sees every mark as it was written.

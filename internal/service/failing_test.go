@@ -145,6 +145,8 @@ func reading() map[string]dbfail.Method[*filled] {
 		"EmailsUsed":          func(f *filled) error { return second(f.EmailsUsed(f.id)) },
 		"Organization":        func(f *filled) error { return second(f.Organization(f.id)) },
 		"Organizations":       func(f *filled) error { return second(f.Organizations()) },
+		"FreeOneOwned":        func(f *filled) error { return second(f.FreeOneOwned(f.ada.ID)) },
+		"WithEachPlan":        func(f *filled) error { return third(f.WithEachPlan(f.id)) },
 		"Role":                func(f *filled) error { return second(f.Role(f.id, f.ada.ID)) },
 		"Members":             func(f *filled) error { return second(f.Members(f.id)) },
 		"MembershipsOf":       func(f *filled) error { return second(f.MembershipsOf(f.ada.ID)) },

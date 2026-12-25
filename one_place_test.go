@@ -4,7 +4,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -25,21 +24,29 @@ var theProgram struct {
 	files map[string]*ast.File
 }
 
+// everyFile is every Go file of the program that is no test, by its path.
+func everyFile(t *testing.T) map[string]*ast.File {
+	t.Helper()
+	theProgram.once.Do(func() {
+		theProgram.files = map[string]*ast.File{}
+		for _, folder := range astcheck.Folders(t, ".") {
+			_, files := astcheck.Package(t, folder)
+			for path, f := range files {
+				theProgram.files[filepath.ToSlash(path)] = f
+			}
+		}
+	})
+	return theProgram.files
+}
+
 // whereFound names the files of the program that a detector finds something in, after it was
 // seen to work.
 func whereFound(t *testing.T, d astcheck.Detector) (out []string) {
 	t.Helper()
 	d.Verify(t)
-	theProgram.once.Do(func() {
-		theProgram.files = map[string]*ast.File{}
-		for _, folder := range astcheck.Folders(t, ".") {
-			_, files := astcheck.Package(t, folder)
-			maps.Copy(theProgram.files, files)
-		}
-	})
-	for path, f := range theProgram.files {
+	for path, f := range everyFile(t) {
 		if d.Match(f) {
-			out = append(out, filepath.ToSlash(path))
+			out = append(out, path)
 		}
 	}
 	slices.Sort(out)

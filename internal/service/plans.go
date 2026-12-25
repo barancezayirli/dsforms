@@ -306,6 +306,46 @@ func (m *Main) InForce(organization string) (plan.InForce, error) {
 
 // inForce is InForce as row reads it.
 func (m *Main) inForce(row func(string, ...any) *sql.Row, organization string) (plan.InForce, error) {
+	of, err := m.partsOf(row, organization)
+	if err != nil {
+		return plan.InForce{}, err
+	}
+	return of.with(of.plan.Plan), nil
+}
+
+// parts are what is in force is made of: the plan of an organization, what it has added to it,
+// and its exception, at one moment.
+type parts struct {
+	plan      Plan
+	extras    []plan.Extra
+	exception plan.Exception
+	now       time.Time
+}
+
+// with is what would be in force with p as the plan.
+func (of parts) with(p plan.Plan) plan.InForce {
+	return plan.Effective(p, of.extras, of.exception, of.now)
+}
+
+// WithEachPlan is what is in force for an organization, and what would be with each plan that is
+// sold for money in the place of its own, its extras and its exception beside it.
+func (m *Main) WithEachPlan(organization string) (has plan.InForce, with []plan.InForce, err error) {
+	of, err := m.partsOf(m.db.QueryRow, organization)
+	if err != nil {
+		return plan.InForce{}, nil, err
+	}
+	sold, err := dbconn.All(m.db, scanPlan, "SELECT "+planColumns+" FROM plans p WHERE p.on_sale = 1 AND p.cents > 0 AND p.id <> ? LIMIT ?",
+		of.plan.ID, mostSold)
+	if err != nil {
+		return plan.InForce{}, nil, fmt.Errorf("the plans on sale: %w", err)
+	}
+	for _, one := range sold {
+		with = append(with, of.with(one.Plan))
+	}
+	return of.with(of.plan.Plan), with, nil
+}
+
+func (m *Main) partsOf(row func(string, ...any) *sql.Row, organization string) (parts, error) {
 	var p Plan
 	var kept keptException
 	var excepted bool
@@ -315,20 +355,20 @@ func (m *Main) inForce(row func(string, ...any) *sql.Row, organization string) (
 		" FROM organizations o"+planNow+" LEFT JOIN exceptions e ON e.organization_id = o.id WHERE o.id = ?",
 		dbconn.Timestamp(now), inNanos(now), organization).Scan(append(append(p.into(), &had, &excepted), kept.into()...)...)
 	if err != nil {
-		return plan.InForce{}, fmt.Errorf("what is in force for organization %q: %w", organization, err)
+		return parts{}, fmt.Errorf("what is in force for organization %q: %w", organization, err)
 	}
 	if err := p.sound(); err != nil {
-		return plan.InForce{}, fmt.Errorf("what is in force for organization %q: %w", organization, err)
+		return parts{}, fmt.Errorf("what is in force for organization %q: %w", organization, err)
 	}
 	extras, err := readExtras(had)
 	if err != nil {
-		return plan.InForce{}, fmt.Errorf("what is in force for organization %q: %w", organization, err)
+		return parts{}, fmt.Errorf("what is in force for organization %q: %w", organization, err)
 	}
 	var e plan.Exception
 	if excepted {
 		if e, err = kept.exception(organization); err != nil {
-			return plan.InForce{}, err
+			return parts{}, err
 		}
 	}
-	return plan.Effective(p.Plan, extras, e, now), nil
+	return parts{p, extras, e, now}, nil
 }
