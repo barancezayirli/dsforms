@@ -47,7 +47,7 @@ func turnOf(s pay.Standing, now time.Time) time.Time {
 }
 
 // live says that something is paid for: a plan, or an extra.
-func (t terms) live() bool { return paid(t.standing) && len(t.current()) > 0 }
+func (t terms) live() bool { return paid(t.standing, t.at) && len(t.current()) > 0 }
 
 // Billing is the page of payment and invoices.
 func (o *Organization) Billing(w http.ResponseWriter, r *http.Request) {
@@ -55,7 +55,7 @@ func (o *Organization) Billing(w http.ResponseWriter, r *http.Request) {
 	defer done()
 	// Whoever comes back from the page of the card sees at once what was chosen there.
 	if r.URL.Query().Get("from") == fromCard {
-		if standing, err := o.Main.Standing(o.ID); err == nil && paid(standing) {
+		if standing, err := o.Main.Standing(o.ID); err == nil && paid(standing, o.Behind.now()) {
 			release, _, _ := o.looked(ctx) // without an answer what is known stays
 			release()
 		}
@@ -248,7 +248,7 @@ func (o *Organization) payer(w http.ResponseWriter, r *http.Request) (standing p
 	switch {
 	case err != nil:
 		o.Broke(w, err)
-	case !paid(standing):
+	case !paid(standing, o.Behind.now()):
 		http.Redirect(w, r, o.Root+billingPage, http.StatusSeeOther)
 	default:
 		return standing, true

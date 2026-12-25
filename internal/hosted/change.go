@@ -29,6 +29,7 @@ type bought struct {
 // terms is what an organization pays for, and what is noted for the next 1st.
 type terms struct {
 	standing pay.Standing // as it is now
+	at       time.Time    // the moment of that now
 	change   service.PaidChange
 	plan     service.Plan // the one that is paid for, or the first one
 	price    *pay.Price   // what is paid for it, nil on the first plan
@@ -47,7 +48,8 @@ func (o *Organization) terms() (t terms, err error) {
 	if t.standing, err = o.Main.Standing(o.ID); err != nil {
 		return t, err
 	}
-	t.standing = t.standing.At(o.Behind.now())
+	t.at = o.Behind.now()
+	t.standing = t.standing.At(t.at)
 	if t.change, err = o.Main.PaidChange(o.ID); err != nil {
 		return t, err
 	}
@@ -251,7 +253,7 @@ func (b *Background) finish(ctx context.Context, organization string) (wrote boo
 		return over()
 	}
 	// An end that is noted counts here from midnight, ten hours before Stripe ends anything.
-	if !paid(kept) && !(kept.State == pay.Ended && b.now().Before(kept.PaidUntil)) {
+	if !paid(kept, b.now()) && !(kept.State == pay.Ended && b.now().Before(kept.PaidUntil)) {
 		return over()
 	}
 	told := func() (bool, error) {

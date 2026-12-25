@@ -25,6 +25,12 @@ type Standing struct {
 	Asked   time.Time // when Stripe was asked: of two, the one that was asked later counts
 }
 
+// Over says that what was paid ends with nothing after it, and that this is so by now: the plan
+// is over here, though Stripe may not have ended the subscription yet.
+func (s Standing) Over(now time.Time) bool {
+	return (s.State == Active || s.State == Late) && !s.NextAt.IsZero() && len(s.Next) == 0 && !now.Before(s.NextAt)
+}
+
 // Stands says what a subscription gives, when Stripe was asked about it at a moment.
 //
 // Stripe turns a month at 10:00 UTC of the 1st, and here it turns at 00:00: what is noted for
