@@ -170,7 +170,8 @@
 .btn-icon { width: 38px; padding: 0; flex: none; }
 .btn.sm { min-height: 30px; }
 .btn-icon.sm { width: 30px; }
-.btn-block { width: 100%; }
+/* One as wide as its card breaks a long name in its words over more lines. */
+.btn-block { width: 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; text-align: center; }
 .btn[hidden] { display: none; }
 /* On a sheet, the second button is a wash rather than an outline. */
 .card .btn-secondary, .card .btn-danger { background: var(--wash); box-shadow: none; }
