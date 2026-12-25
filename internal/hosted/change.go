@@ -46,6 +46,10 @@ type terms struct {
 	stopped []string
 }
 
+// nothingPaid says that nothing is paid for any more, as where Stripe has just said that the
+// subscription has ended: whoever is so buys anew, and no payment of theirs is missing.
+func (t terms) nothingPaid(now time.Time) bool { return t.over || !subscribed(t.standing, now) }
+
 // forBank says that the bank wants the owner to confirm the payment of the change.
 func forBank(c service.PaidChange) bool { return c.Kind == service.ChangeMore && c.Page != "" }
 
@@ -250,8 +254,10 @@ func (o *Organization) offerHolds(sent string, t terms, id string, price *pay.Pr
 }
 
 // finish does what is left of a change that was chosen, after how the organization stands was
-// read, in its turn. It says whether it asked Stripe to change something.
-func (b *Background) finish(ctx context.Context, organization string) (wrote bool, err error) {
+// read, in its turn. It says whether it asked Stripe to change something. taken gets the key of
+// a change that Stripe has just taken: it stays noted until a look after that has succeeded, and
+// the page says meanwhile that it is being confirmed.
+func (b *Background) finish(ctx context.Context, organization string, taken *string) (wrote bool, err error) {
 	change, err := b.o.Main.PaidChange(organization)
 	if err != nil || change.Key == "" || change.Kind == service.ChangeUnread || change.Kind == service.ChangeDenied {
 		return false, err
@@ -401,6 +407,10 @@ func (b *Background) finish(ctx context.Context, organization string) (wrote boo
 		return wrote, b.o.Main.KeepPaidChange(organization, change)
 	}
 	if !turned {
+		if wrote {
+			*taken = change.Key
+			return wrote, nil
+		}
 		return over()
 	}
 	if err := b.o.Main.KeepPaidChange(organization, missed); err != nil {

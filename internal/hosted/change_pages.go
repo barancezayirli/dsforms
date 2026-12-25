@@ -274,7 +274,7 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 	// says more than that sentence.
 	sent := r.PostFormValue("offer")
 	confirms := forBank(t.change) && t.change.Plan == chi.URLParam(r, "plan")
-	if !r.PostForm.Has("offer") && !confirms && !t.over && t.note == nil {
+	if !r.PostForm.Has("offer") && !confirms && !t.nothingPaid(o.Behind.now()) && t.note == nil {
 		organization, err := o.Main.Organization(o.ID)
 		if err != nil {
 			o.Broke(w, err)
@@ -462,6 +462,10 @@ func (o *Organization) showChange(ctx context.Context, w http.ResponseWriter, r 
 	t, err := o.terms()
 	if err != nil {
 		o.Broke(w, err)
+		return false
+	}
+	if t.nothingPaid(o.Behind.now()) {
+		o.PayPage(w, r)
 		return false
 	}
 	chosen, elsewhere, err := o.target(r, t)
