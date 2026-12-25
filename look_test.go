@@ -446,6 +446,11 @@ func TestThePartsAreTheOnesOfTheDesign(t *testing.T) {
 			callers[m[1]] = append(callers[m[1]], file)
 		}
 	}
+	for name := range madeOfAnother {
+		if files := definedIn[name]; len(files) != 1 {
+			t.Errorf("T5-AC2 %q is written in %q, want in one file: with none, nothing above looked at it", name, files)
+		}
+	}
 	var parts []string
 	for name, files := range definedIn {
 		if slices.Contains(files, "parts.html") {
