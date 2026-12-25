@@ -20,19 +20,24 @@ phase-3/T26-build (ac9cd47a) merged in. H1 to H12 and G1 to G4 are built.
 
 ## For the lead to try at the test account
 - `PutBack`: update with `create_prorations`, then the pending prorations deleted.
-- A failed charge names its `payment_method`; the recorded answers were pared of it, so only
-  `refused_way_test.go` covers the reading of it.
+- A failed charge names its `payment_method`; only `refused_way_test.go` covers the reading of it.
 
 ## The turn of the month (I1 to I6)
-- One walk over the months (`pay/missing.go`, `months`) says what each should have been for; `Due`, `Overcharged`
-  and `putBackTurned` (`hosted/change.go`) ask it. What a credit paid beyond it goes onto the customer's balance
+- One walk over the months (`pay/missing.go`, `months`) says what each should have been for. What was
+  billed beyond it goes back once: to the card what the card paid (a refund marked as ours), to the
+  customer's balance what a credit paid (a transaction marked with the invoice).
 - An invoice that isn't paid yet says nothing of what was charged: the change stays noted until it is.
-- No test has the former price off sale after the turn; tried with a throwaway test, it holds.
+- A month still a draft when its plan ends is never charged; what a credit paid of it goes to the balance.
+  Not tried at the test account: that Stripe leaves such a draft, and never finalizes it later.
+
+## Tests thought wrong
+- `turn_grid_test.go`, the 14 cells "plan off, Big; 1+3 back": buying Big took the note back at Stripe, so
+  nothing holds it that could be put back.
+- `turn_rest_test.go:343` (`monthsAre`, 6 cells of the second change): April has two charges there by
+  construction, both given back; it allows one. With that alone relaxed they pass.
 - `paid_back_test.go:345` expects April to go on after March's dispute is lost; I4 (`turn_test.go`) says it has ended.
 
 ## Red on this branch
-- `change_turn_test.go:166` `TestAPlanThatIsKeptTooLate/nothing`: the old expectation; T26's 88929736 has the new one.
-- `TestThePartsAreTheOnesOfTheDesign`: so on phase-3/T26-build (88929736) alone.
-- `change.spec.ts:185` GRD-R11: so on phase-3/T26-build (582ce8f7) alone.
-- Seen once each: `TestAPressThatWaited.../to_keep_the_plan` (about 1 run in 120), `TestAVisitorAsItIsDeleted`
-  (disk I/O error on its copy of the database).
+- Seen on phase-3/T26-build alone: `TestAPlanThatIsKeptTooLate/nothing`, `TestThePartsAreTheOnesOfTheDesign`,
+  `change.spec.ts:185` GRD-R11. Not run again since feature/phase-3 (1bbb0d20) came in.
+- Seen once each: `TestAPressThatWaited.../to_keep_the_plan`, `TestAVisitorAsItIsDeleted` (disk I/O error).
