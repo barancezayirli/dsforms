@@ -162,22 +162,18 @@ func (b *buyer) asksAt(n int, who, method, path string, form url.Values) (g got)
 			r.Get("/choose", page.ChoosePlan)
 			r.Get("/choose/{plan}", page.PayPage)
 			r.Post("/choose/{plan}", page.Pay)
-<<<<<<< HEAD
 			r.Post("/choose/{plan}/card", page.Card)
-			r.Post("/keep", page.Keep)
 			r.Get("/extras/{extra}", page.Extra)
 			r.Post("/extras/{extra}", page.Extra)
 			r.Post("/extras/{extra}/card", page.ExtraCard)
 			r.Post("/extras/{extra}/stop", page.StopExtra)
 			r.Post("/extras/{extra}/keep", page.KeepExtra)
-=======
 			r.Get("/payment", page.Billing)
 			r.Get("/invoices/{invoice}", page.Invoice)
 			r.Post("/card", page.BillCard)
 			r.Post("/receipts", page.SendReceipts)
 			r.Post("/cancel", page.Cancel)
 			r.Post("/keep", page.Keep)
->>>>>>> phase-3/T26-build
 		})
 		r.ServeHTTP(w, req)
 		return nil
