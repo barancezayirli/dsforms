@@ -280,7 +280,8 @@ CREATE TABLE IF NOT EXISTS changes (
     after           TEXT NOT NULL,
     turn            INTEGER NOT NULL,
     page            TEXT NOT NULL,
-    until           INTEGER NOT NULL
+    until           INTEGER NOT NULL,
+    copied_at       INTEGER NOT NULL DEFAULT 0 -- when the copy was made that the row comes from
 );
 
 -- How many emails about messages and to waitlists were counted in a month (emails_used.go).

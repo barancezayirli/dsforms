@@ -403,6 +403,94 @@ func TestTwoMonthsTurnBeforeItIsNoted(t *testing.T) { // PAY-AC14, PAY-AC32
 	c.isToldOnce("PAY-AC14 after a stop", "Small", 3300, tooLate)
 }
 
+// TestWhatWasNotedHasBegunAllTheSame: the owner kept the plan, or chose a smaller one in the place of
+// the end, and Stripe could not be reached until what was noted before had begun there. The plan stays
+// as Stripe has it, nothing is charged for another one, and the owners are told once.
+func TestWhatWasNotedHasBegunAllTheSame(t *testing.T) { // PAY-AC14, PAY-R8, PAY-R16, design E7, E22, E30
+	t.Parallel()
+	keep := func(_ *counter, v *visitor) (string, url.Values) {
+		return v.fills(plainly(v.at("/plan")), keepMine, nil)
+	}
+	for what, one := range map[string]struct {
+		paid, notes []string
+		chooses     func(c *counter, v *visitor) (string, url.Values)
+		has, plan   string // what Stripe has then, and the plan of it
+	}{
+		"the plan is kept":                      {[]string{"big"}, []string{"small"}, keep, "Small", "Small"},
+		"kept, with an extra that goes on":      {[]string{"big", "mail"}, []string{"small", "mail"}, keep, "Email, Small", "Small"},
+		"kept, where it was to end":             {[]string{"big"}, []string{}, keep, "", "Start"},
+		"a smaller plan in the place of an end": {[]string{"big"}, []string{}, func(c *counter, v *visitor) (string, url.Values) { return c.downOn(v, c.opensPay(v, "small")) }, "", "Start"},
+	} {
+		for how, reached := range map[string]bool{"Stripe is away": false, "Stripe did it": true} {
+			t.Run(what+", "+how, func(t *testing.T) {
+				t.Parallel()
+				c := aPayerWithMail(t, theLastEvening(), one.paid...)
+				c.notes(one.notes...)
+				ada := c.owner()
+				path, form := one.chooses(c, ada)
+				mended := func() {}
+				if !reached {
+					mended = c.stripe.Breaks("POST *", stripetest.Away)
+				}
+				ada.lands(ada.post(path, form))
+				c.startsAgain(c.asBefore)
+				for _, now := range []time.Time{theFirst(0, 1), theFirst(12, 0)} {
+					c.itIs(now)
+					c.behind.LookAtStripe(t.Context())
+				}
+				mended()
+				c.itIs(theFirst(13, 0))
+				c.takesOver()
+				c.settled()
+				if reached {
+					if got := c.saidThere(); got == one.has {
+						t.Fatalf("PAY-AC14 Stripe has %q, so this tests nothing", got)
+					}
+					c.nobodyIsTold("PAY-AC14 it was there in time")
+					return
+				}
+				paid := c.paidAll()
+				c.is("PAY-AC14 with Stripe back it has", c.saidThere(), one.has)
+				c.agrees("PAY-AC14 with Stripe back", c.owner())
+				c.ownersKnow("PAY-AC14", one.plan)
+				c.startsAgain(c.asBefore)
+				for range 2 {
+					c.passes(24 * time.Hour)
+					c.takesOver()
+					c.behind.Round(t.Context())
+					c.settled()
+				}
+				c.is("PAY-AC14 two days later it has", c.saidThere(), one.has)
+				c.is("PAY-AC14 paid is", c.paidAll(), paid)
+				c.nothingIsPaidBack()
+				c.ownersKnow("PAY-AC14 two days later", one.plan)
+				mainOf(plainly(c.owner().at("/plan"))).saysNone(t, "PAY-AC14 two days later", beingAsked)
+			})
+		}
+	}
+}
+
+// ownersKnow fails unless each owner has one email that says which plan holds now, why, and where
+// another one can be chosen, and nobody who is no owner has it.
+func (c *counter) ownersKnow(what, plan string) {
+	c.t.Helper()
+	for who, want := range map[string]int{c.ada.Username: 1, c.mia.Username: 1, c.jon.Username: 0} {
+		all := lettersTo(c.letters, who)
+		if len(all) != want {
+			c.t.Fatalf("%s %s has %d emails, want %d", what, who, len(all), want)
+		}
+		for _, one := range all {
+			e := one.Open(c.t)
+			says := strings.Join(strings.Fields(strings.NewReplacer("\u2068", "", "\u2069", "").Replace(e.Text)), " ")
+			for _, words := range []string{"Acme zz-acme", tooLate, "is on the " + plan + " plan now", "again", "/o/" + c.acme + "/admin/plan"} {
+				if !strings.Contains(says, words) {
+					c.t.Errorf("%s the email to %s doesn't say %q: %s", what, who, words, says)
+				}
+			}
+		}
+	}
+}
+
 // ---- the emails ----
 
 // isToldOnce fails unless whoever runs the service was told once which organization it is, what
@@ -578,7 +666,10 @@ func killedOverTheTurn(t *testing.T, one overTheTurn) {
 		}
 		c.nothingIsPaidBack()
 		switch {
-		case begun: // what they are told then is not decided
+		case begun && left.Key != "":
+			c.takesOver()
+			c.settled()
+			c.ownersKnow("PAY-AC32", map[string]string{"Small": "Small", "": "Start"}[now])
 		case isNoted: // and after one more stop: TestAChoiceThatComesTooLateIsNotedForTheNext1st
 			c.takesOver()
 			c.settled()
