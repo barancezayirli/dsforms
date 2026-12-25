@@ -157,6 +157,7 @@ type Invoice struct {
 	ID, Number string
 	At         time.Time
 	Sum        Money
+	PaidBack   Money // how much of it came back, by us, by Stripe or by a bank
 	State      InvoiceState
 	Page, PDF  string // Stripe's
 	Tries      int

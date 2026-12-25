@@ -1,0 +1,36 @@
+# T26 · tests stage
+
+The commit with `Tests: T26`. Red: `tdd.sh red -- go test <package> -run '^Name$'`, one test at a time (a stub ends the whole run). Green from the start: `TestWithoutStripeThereIsNoPageOfPayments` and the test Stripe's own tests. `TestEveryFormThatChangesSomethingAsksFirst` is red until our three forms are there. The browser tests need T22's pages. Gone over against a rough build of T21, T22 and T26 that makes them green, with -race and in a browser too, and against 34 wrong ones, each of which is caught.
+
+| Item | Tests |
+|---|---|
+| AC23, R11: day, sum, currency and what became of each; drafts; every page of the list; three kinds of nothing (E7); after the plan; the data can't be read | `hosted_billing_test.go`, `TestAnInvoiceSaysHowMuchCameBack` in `internal/stripepay` |
+| AC23, R11: the file, by role, for a former owner and from another organization; nothing of Stripe's in a page or the log | `hosted_billing_test.go`, `e2e/billing.spec.ts` |
+| AC24: another card, only added, none, news that is late; Link and other ways without digits; Stripe's page doesn't open | `hosted_card_test.go`, `e2e/billing.spec.ts` |
+| AC25: asked first, the last day, the end, kept in time, a minute late and twice; from Stripe's side; two owners; beside a change; an old page; more than the first plan allows; the first ten hours of a month; D11 | `hosted_cancel_test.go`, `e2e/billing.spec.ts` |
+| R11, E17: whoever paid is gone; the receipts go to another owner | `hosted_card_test.go`, `internal/stripepay/calls_test.go` |
+| R4: an install, and a service without Stripe; who never paid costs no question to Stripe | `hosted_billing_test.go`, `hosted_card_test.go` |
+| How each state looks, 320 px, the keyboard, each address and sentence | `e2e/support/service-pages.ts`, `e2e/billing.spec.ts`, `e2e/service-ways.spec.ts` |
+
+## For the builder
+
+- Stubs: `Client.Receipts` and `SendReceipts` (`Client.Customer` writes an email only where there is none). `pay.Invoice.PaidBack` is new and filled by `Client.Invoices`. `Till` has T24's six calls word for word, and three of ours.
+- Addresses are in `waysToPay`. The file: a redirect with `no-store` to the PDF, for an id among the invoices of this organization's customer; any other is answered as one that never was. The way back from the card asks Stripe once, so that the new card is there at once.
+- The box of the question needs a name for its other button: "Cancel" beside "Cancel the plan" can't be told apart. `data-confirm-no` in the template, `No` in `handler.Question`, "Cancel" where nothing is said; both the script and `ask.html`.
+- `plan_billing.html`, facts as `field-key` and `field-val`, rows in a `tbody`: day, sum, what became of it, "PDF". More than a page of them: the shared `pager`. Words of `internal/hosted` in `billing*.go`, also what the page of the plan says of a cancelled one; names of cards and dates in `internal/handler`. Another name is changed in `ofBilling` of `e2e/support/hosted.ts`.
+- Lists that name what is new: `inAFrame`, `visit_test.go`, `internal/handler/templates_test.go`, as for T22.
+- News is read once a minute; the browser tests don't wait for it.
+
+## T24 beside this
+
+- Of the test Stripe: "Only add it" on the page of the card, and an invoice's PDF. T24 needs neither; `picks` of `e2e/support/stripe.ts` is the same as T24's.
+- To make one at the merge: `beginsToPay`/`paysFor`, `pricesOf`/`priced`, `unended`/`subscription`, `changesThere`/`writes`, `aside`/`there`, `stayAt`/`keepAt`, `tillBefore`/`tillWithAnEnd`; `POST /admin/plan/keep` is in `waysToPay` of both, and is one address: it takes back whatever was noted, except the end of an extra alone.
+
+## My choices
+
+- "Keep the plan" after midnight UTC of the last day changes nothing and says that the plan has ended, though Stripe would take it back until 10:00. In those hours of a 1st, cancelling ends the plan at once, and the question says so.
+- Receipts go to the owner who presses "Send them to me", never to an address that is typed.
+- "Nothing to pay" is for whoever pays nothing now and has no invoice. A plan that was given by hand has no way to cancel.
+- States of an invoice: paid, partly paid back, paid back, not paid, closed. Drafts aren't shown.
+- `plan.billing.none` has no state (D16), and `plan.billing.paying` is drawn anew as `.extra`. The page of the plan leads here for every owner.
+- In the first ten hours of a month the browser tests of cancelling are left out, and the two cancelled states of `service-pages.ts` would be red: their clock is the real one. The Go tests hold those hours.

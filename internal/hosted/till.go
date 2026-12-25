@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/letter"
@@ -32,8 +33,23 @@ type Till interface {
 	Customer(ctx context.Context, key, organization, email string) (string, error)
 	Checkout(ctx context.Context, key string, order pay.Order) (pay.Page, error)
 	EndCheckout(ctx context.Context, page string) (pay.PageEnd, error)
+	// Preview is what it costs to have these prices from now on, and Change has them hold for the
+	// sum of that moment. ChangeLater and CancelAtEnd note for the next 1st what holds then, or
+	// that nothing does, each in the place of whatever was noted, and KeepAsIs takes it back.
+	// CardPage is where a customer changes the card.
+	Preview(ctx context.Context, subscription string, prices []string) (pay.Preview, error)
+	Change(ctx context.Context, wish, subscription string, prices []string, at time.Time) (pay.Result, error)
+	ChangeLater(ctx context.Context, key, subscription string, prices []string) error
+	CancelAtEnd(ctx context.Context, key, subscription string) error
+	KeepAsIs(ctx context.Context, key, subscription string) error
+	CardPage(ctx context.Context, customer, back string) (string, error)
 	EndNow(ctx context.Context, key, subscription string) error
 	PayBack(ctx context.Context, key, invoice string) (pay.Money, error)
+	// Invoices are all of a customer, the newest first. Receipts is the address that the receipts
+	// go to, and SendReceipts has them go to another one.
+	Invoices(ctx context.Context, customer string) ([]pay.Invoice, error)
+	Receipts(ctx context.Context, customer string) (email string, err error)
+	SendReceipts(ctx context.Context, customer, email string) error
 }
 
 // atTill is what a Background knows of its own of Stripe.

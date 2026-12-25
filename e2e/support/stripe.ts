@@ -90,13 +90,29 @@ export async function sums(page: Page): Promise<{ now: number; monthly: number }
   return { now: await read('sum'), monthly: await read('monthly') };
 }
 
-const cards = { 'is charged': '4242', 'is refused': '0341', 'the bank asks': '3184' };
+const cards = { 'is charged': '4242', 'is refused': '0341', 'the bank asks': '3184', 'is none, but Link': 'link' };
 
 /** Pays on the payment page that is open. With a card that is charged, Stripe leads back to the service. */
 export async function pays(page: Page, how: keyof typeof cards = 'is charged'): Promise<void> {
   await expect(atStripe(page)).toBeVisible();
   await page.getByLabel('Card').selectOption(cards[how]);
   await page.getByRole('button', { name: 'Pay', exact: true }).click();
+}
+
+/** Chooses a card on the page of it that is open. It leads back by its link. */
+export async function picks(page: Page, how: keyof typeof cards): Promise<void> {
+  await expect(atStripe(page, 'card')).toBeVisible();
+  await page.getByLabel('Card').selectOption(cards[how]);
+  await page.getByRole('button', { name: 'Save card', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('saved');
+}
+
+/** Only adds a card there, as whoever doesn't choose it for the plan does: the old one goes on paying. */
+export async function adds(page: Page, how: keyof typeof cards): Promise<void> {
+  await expect(atStripe(page, 'card')).toBeVisible();
+  await page.getByLabel('Card').selectOption(cards[how]);
+  await page.getByRole('button', { name: 'Only add it', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('still paid with the other one');
 }
 
 /** Answers the bank, after `pays(page, 'the bank asks')`. */

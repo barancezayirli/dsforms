@@ -246,6 +246,10 @@ func everyCall() []call {
 			return s.client.CardPage(ctx, s.customer, "https://forms.example/o/1/admin/plan")
 		}, false},
 		{"Invoices", paying, func(ctx context.Context, s *shop) (any, error) { return s.client.Invoices(ctx, s.customer) }, false},
+		{"Receipts", paying, func(ctx context.Context, s *shop) (any, error) { return s.client.Receipts(ctx, s.customer) }, false},
+		{"SendReceipts", paying, func(ctx context.Context, s *shop) (any, error) {
+			return nothing(s.client.SendReceipts(ctx, s.customer, "other@example.com"))
+		}, true},
 		{"PayBack", func(t *testing.T, s *shop) {
 			paying(t, s)
 			s.invoice = s.Does("GET", "invoices", "subscription", s.subscription)["data"].([]any)[0].(map[string]any)["id"].(string)

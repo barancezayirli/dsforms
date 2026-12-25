@@ -25,6 +25,13 @@ func (c *counter) waysToPay() map[string]string {
 		"GET /admin/plan/choose":         "/admin" + thePlans,
 		"GET /admin/plan/choose/{plan}":  "/admin" + c.payFor("small"),
 		"POST /admin/plan/choose/{plan}": "/admin" + c.payFor("small"),
+		// Payment and invoices (T26): an id of an invoice is one that never was.
+		"GET /admin/plan/payment":            "/admin" + billingAt,
+		"GET /admin/plan/invoices/{invoice}": "/admin" + invoicesAt + "in_madeup",
+		"POST /admin/plan/card":              "/admin" + cardAt,
+		"POST /admin/plan/receipts":          "/admin" + receiptsAt,
+		"POST /admin/plan/cancel":            "/admin" + cancelAt,
+		"POST /admin/plan/keep":              "/admin" + stayAt, // T24 has it too, for a smaller plan
 	}
 }
 

@@ -23,11 +23,13 @@ const answers: Record<string, string[]> = {
   '/admin/members': ['members.html'], '/admin/members/invite': ['members_invite.html'],
   '/invite': ['invite.html', 'account_state.html'], '/invite/{secret}': ['invite.html', 'account_state.html'],
   '/admin/plan': ['plan.html'], '/admin/plan/choose': ['plan_choose.html'], '/admin/plan/choose/{plan}': ['plan_pay.html'],
+  '/admin/plan/payment': ['plan_billing.html'], '/admin/plan/invoices/{invoice}': [], // a file: billing.spec.ts
   '/notify/{secret}': ['account_state.html'], '/notify/done': ['account_state.html'],
 };
 
 /** Words that no state on the list can show, each with why. */
 const unseen: Record<string, string> = {
+  'No invoices yet': 'the first payment has an invoice (PAY-D16): TestThreeKindsOfNothing asks for it',
   '· stopped': 'said only of an email that was on its way when the plan lost its emails: limits_mail_test.go',
 };
 
@@ -120,7 +122,7 @@ const ofTheScreens = () => [...readFileSync(`${design}screens.md`, 'utf8').match
 /** What is drawn of those screens and is no page of this version, each with why. */
 const notHere: Record<string, string> = {
   'plan.choose.unfit': 'payments, T24', 'plan.choose.confirm': 'payments, T24', 'plan.choose.upgrade': 'payments, T24', 'plan.pay.change': 'payments, T24', 'plan.pay.down': 'payments, T24',
-  'plan.extra': 'payments, T25', 'form.notify.extra': 'payments, T25', 'plan.billing': 'payments, T26', 'plan.failed': 'payments, T27',
+  'plan.extra': 'payments, T25', 'form.notify.extra': 'payments, T25', 'plan.billing.paying': 'drawn anew as plan.billing.extra', 'plan.billing.none': "can't be: the first payment has an invoice (PAY-D16)", 'plan.failed': 'payments, T27',
   'org.export': 'phase 3', 'org.delete': 'phase 3', 'account.delete': 'phase 3',
   'org.suspended': 'phase 6', 'settings.domain': 'phase 4',
   'auth.signup.used': 'nobody is told who has an account (ORG-AC34)',

@@ -257,11 +257,7 @@ func (s *Stripe) Picks(at string, with Card) {
 	s.t.Helper()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	o := s.objects[at[strings.LastIndex(at, "/")+1:]]
-	if o == nil || o["object"] != "billing_portal.session" {
-		s.t.Fatalf("stripetest: %q is no page of a customer's card", at)
-	}
-	customer := s.objects[text(o["customer"])]
+	o, customer := s.cardPage(at)
 	card := s.keeps(text(customer["id"]), with)
 	customer["invoice_settings"] = obj{"default_payment_method": card["id"]}
 	if o["_short"] != true {
@@ -271,6 +267,26 @@ func (s *Stripe) Picks(at string, with Card) {
 		}
 	}
 	s.tell("customer.updated", customer)
+}
+
+// Adds is a customer who types a new card on that page and leaves. It is among theirs then, and
+// the plan is paid with the one it was paid with: nothing about it is told.
+func (s *Stripe) Adds(at string, with Card) {
+	s.t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, customer := s.cardPage(at)
+	s.keeps(text(customer["id"]), with)
+}
+
+// cardPage is a page of a customer's card, and whose it is.
+func (s *Stripe) cardPage(at string) (page, customer obj) {
+	s.t.Helper()
+	o := s.objects[at[strings.LastIndex(at, "/")+1:]]
+	if o == nil || o["object"] != "billing_portal.session" {
+		s.t.Fatalf("stripetest: %q is no page of a customer's card", at)
+	}
+	return o, s.objects[text(o["customer"])]
 }
 
 // The page of the card.
