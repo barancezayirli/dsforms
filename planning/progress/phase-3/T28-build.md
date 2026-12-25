@@ -29,3 +29,21 @@ Widths, light and dark, `e2e/export.spec.ts`; the export states in `e2e/support/
 - A file is kept through the end of the seventh day after the day it was made; a failed row goes after seven days.
 - The one CSV writer, the guard of a cell and `Columns` are `internal/sheet`; `RuleLabel` is in `screen`. `takeout` imports no `handler`.
 - Names are told apart as macOS compares them (`takeout/same.go`), by a table made of Unicode data (`folds.txt`): the standard library has none, and x/text would be a new library.
+
+## Screens
+
+- States on `support/service-pages.ts`: ready to ask, being made, ready, ready while a new one is made, failed, failed with the old file there, after the last day (reached by the old link), an admin of two owners. `org.export` is out of `notHere`.
+- "Prepare a new one" is a quiet button before "Download", which keeps the drawn place at the end. From 390 wide they stand side by side under the file; at 320 one over the other, both at the right. It is not there while one is made, nor after a failure, where "Try again" is.
+- The file is the part `person` with a new value `Icon` in the place of the initial. Three rules in `hosted.css`: the file's name in bold, what follows it at the end of its line, 12 px between a card's text and a notice or line of that kind.
+- Taken from the drawings: the hourglass while it is made, the owners in bold.
+- A long file name pushed the page sideways on a phone; it wraps now.
+- The text says "waitlist and rule" where the drawing has "rule and tag", as the tests stage chose.
+
+## Red, for the test author
+
+The browser lists have no line for the two new addresses, and the brief allows no change to them.
+
+| Test | What it wants |
+|---|---|
+| `pages.spec.ts` T2-AC3, `no-script.spec.ts` GRD-AC35 | in `support/hosted.ts`, a group of its own spread into `onlyOnTheService`: `ofExport = { pages: ['/admin/organization/data', '/admin/organization/data/file'], posts: ['/admin/organization/data'] }`, and both addresses in `answers` of `every-service-page.spec.ts` as `['organization.html']`. Tried: green. Not in `ofOrganizations`: its walk would have to come to them |
+| `organizations.spec.ts` "the whole way through" | it must see every sentence of `organization.html`, the Data tab's and the admin's line too: the walk has to go there |
