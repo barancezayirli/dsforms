@@ -14,6 +14,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/hosted"
+	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/plan"
@@ -38,19 +39,55 @@ type roomFor struct {
 
 func (l roomFor) Allowance() store.Allowance { return store.Allow(l.now(), 99, 99, theirDays) }
 
+// slowToOwe is the data of an organization that takes a while to note that an email stays owed.
+type slowToOwe struct {
+	*store.Store
+	first func()
+}
+
+func (s slowToOwe) OweEmail(id string) error { s.first(); return s.Store.OweEmail(id) }
+
+func (s slowToOwe) OweConfirmation(id string) error { s.first(); return s.Store.OweConfirmation(id) }
+
+func (s slowToOwe) Unclaim(id string, by store.Way) error { s.first(); return s.Store.Unclaim(id, by) }
+
+// saysMore is what sends the emails of an organization, with a word around each error.
+type saysMore struct{ hosted.Outbox }
+
+func (m saysMore) SendNotification(form store.Form, sub store.Submission) error {
+	return around(m.Outbox.SendNotification(form, sub))
+}
+
+func (m saysMore) SendLetter(to, subject string, l letter.Letter) error {
+	return around(m.Outbox.SendLetter(to, subject, l))
+}
+
+func around(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("the email: %w", err)
+}
+
 // meets sends a form as a page of organization n or a visitor of its site does: "/f/f0" is a
 // message, "/w/w0" a sign-up, and "/picked" gives held messages back.
 func (r *running) meets(n int, path string, form url.Values) {
 	r.t.Helper()
 	r.must(r.orgs.Use(context.Background(), r.ids[n], func(o *orgs.Org) error {
 		limits := roomFor{hosted.NewLimits(r.base, o.ID, o.Store, o.Work, r.now), r.now}
-		mail := r.Mail(o.ID, emails{r.outside})
-		held := &handler.QuarantineHandler{Store: o.Store, Notifier: mail, Webhook: chats{r.outside}, Work: o.Work, Limits: limits}
+		mail, data := r.Mail(o.ID, emails{r.outside}), slowToOwe{o.Store, func() {}}
+		if r.wraps {
+			mail = saysMore{mail}
+		}
+		if r.owing != nil {
+			data.first = r.owing
+		}
+		held := &handler.QuarantineHandler{Store: data, Notifier: mail, Webhook: chats{r.outside}, Work: o.Work, Limits: limits}
 		held.Hosted = true
 		all := chi.NewRouter()
-		all.Post("/f/{formID}", (&handler.SubmitHandler{Store: o.Store, Notifier: mail, Webhook: chats{r.outside}, Work: o.Work, Limits: limits,
+		all.Post("/f/{formID}", (&handler.SubmitHandler{Store: data, Notifier: mail, Webhook: chats{r.outside}, Work: o.Work, Limits: limits,
 			Screener: screen.New(100), BaseURL: "https://forms.example"}).Handle)
-		all.Post("/w/{waitlistID}", (&handler.WaitlistSubmitHandler{Store: o.Store, Mailer: mail, Work: o.Work, Limits: limits, BaseURL: "https://forms.example"}).Handle)
+		all.Post("/w/{waitlistID}", (&handler.WaitlistSubmitHandler{Store: data, Mailer: mail, Work: o.Work, Limits: limits, BaseURL: "https://forms.example"}).Handle)
 		all.Post("/picked", held.Picked)
 		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
