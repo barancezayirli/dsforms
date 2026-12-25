@@ -742,7 +742,8 @@ func (b *Background) lookAtCustomers(ctx context.Context) {
 // there differs from what is kept, those that are marked as gone, and a seventh of the others,
 // so that each is asked about once a week. It stops for the night where Stripe has too many
 // questions, or doesn't answer some in a row.
-func (b *Background) compare(ctx context.Context) {
+func (b *Background) compare(ctx context.Context) (found compared) {
+	found.unsettled = map[string]bool{}
 	if b.o.Till == nil {
 		return
 	}
@@ -805,6 +806,9 @@ func (b *Background) compare(ctx context.Context) {
 		}
 		// Its failure is said by the look, and it is looked at again another night.
 		err = b.look(ctx, o.ID, why{listed: append([]pay.Subscription{}, theirs[o.ID]...), at: asked, lost: &missing})
+		if err != nil {
+			found.unsettled[o.ID] = true
+		}
 		if errors.Is(err, pay.ErrAway) {
 			away++
 		} else {
@@ -819,12 +823,19 @@ func (b *Background) compare(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
+	// One that Stripe has no more, as it says, isn't known to have nothing until that is
+	// believed.
+	for _, one := range missing {
+		found.unsettled[one.organization] = true
+	}
+	found.whole = whole
 	ours, err := b.anySold(all)
 	if err != nil {
 		said(err)
 		return
 	}
 	b.judge(ctx, missing, ours, whole)
+	return
 }
 
 // differs says whether Stripe's list says anything else of an organization than what is kept:
