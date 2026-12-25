@@ -119,11 +119,16 @@ func (b *buyer) asksAt(n int, who, method, path string, form url.Values) (g got)
 	b.must(b.r.orgs.Use(context.Background(), id, func(o *orgs.Org) error {
 		base := b.frames
 		base.Root, base.Nav = "/o/"+id, o.Store
+		base.Owed = b.r.Owed(id)
 		base.Plan = hosted.AgentPages{Main: b.r.base, ID: id, Contact: runner, Clock: time.Now, Sells: true}
 		page := &hosted.Organization{Base: base, ID: id, Main: b.r.base, Store: o.Store, Behind: b.r.Background}
 		r := chi.NewRouter()
 		r.Route("/o/{org}/admin/plan", func(r chi.Router) {
 			r.Get("/", page.Plan)
+			r.Get("/payment", page.Billing)
+			r.Get("/fix", page.Fix)
+			r.Post("/fix", page.Press)
+			r.Post("/fix/card", page.FixCard)
 			r.Get("/choose", page.ChoosePlan)
 			r.Get("/choose/{plan}", page.PayPage)
 			r.Post("/choose/{plan}", page.Pay)
