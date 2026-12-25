@@ -19,7 +19,7 @@ import (
 	"github.com/barancezayirli/formward/internal/urlsafe"
 )
 
-const deletedPath = "/account/deleted"
+const accountDeletedPath = "/account/deleted"
 
 // ShowQuestion shows the question on the page it was asked from: that of the account, or a
 // bare one for whoever is in no organization.
@@ -88,7 +88,8 @@ func (a *Accounts) question(userID string) (q handler.DeleteQuestion, err error)
 	}
 	for _, one := range alone {
 		root, _ := urlsafe.Root(one.ID)
-		q.Owned = append(q.Owned, handler.OwnedAlone{Name: one.Name, Members: root + "/admin/members"})
+		q.Owned = append(q.Owned, handler.OwnedAlone{Name: one.Name, Members: root + "/admin/members",
+			Delete: root + "/admin/organization/delete"})
 	}
 	if len(alone) > 0 {
 		return q, nil
@@ -227,10 +228,10 @@ func (a *Accounts) deleted(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, auth.ClearSessionCookie())
 	http.SetCookie(w, &http.Cookie{Name: passCookie, Path: "/", MaxAge: -1})
 	handler.EmptyBrowser(w)
-	a.done(w, r, deletedPath, "")
+	a.done(w, r, accountDeletedPath, "")
 }
 
-func (a *Accounts) deletedPage(w http.ResponseWriter, r *http.Request) {
+func (a *Accounts) accountDeletedPage(w http.ResponseWriter, r *http.Request) {
 	a.after(w, r, func(string) handler.StateData {
 		return handler.StateData{Root: a.root, Tab: "Account deleted", Icon: "check-circle", Title: "Your account is deleted",
 			Words: []handler.Piece{{Text: "You are signed out everywhere."}},

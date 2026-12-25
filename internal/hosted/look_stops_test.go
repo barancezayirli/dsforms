@@ -61,6 +61,18 @@ func (m *mortal) Payer(ctx context.Context, payment string) (string, error) {
 	return inLife(m, func() (string, error) { return m.Till.Payer(ctx, payment) })
 }
 
+func (m *mortal) Checkout(ctx context.Context, key string, order pay.Order) (pay.Page, error) {
+	return inLife(m, func() (pay.Page, error) { return m.Till.Checkout(ctx, key, order) })
+}
+
+func (m *mortal) EndCheckout(ctx context.Context, page string) (pay.PageEnd, error) {
+	return inLife(m, func() (pay.PageEnd, error) { return m.Till.EndCheckout(ctx, page) })
+}
+
+func (m *mortal) ReadCheckout(ctx context.Context, page string) (pay.PageEnd, error) {
+	return inLife(m, func() (pay.PageEnd, error) { return m.Till.ReadCheckout(ctx, page) })
+}
+
 func (m *mortal) EndNow(ctx context.Context, key, subscription string) error {
 	_, err := inLife(m, func() (struct{}, error) { return struct{}{}, m.Till.EndNow(ctx, key, subscription) })
 	return err
@@ -112,6 +124,25 @@ func killedAnywhere(t *testing.T, makes func(t *testing.T) *shop, do func(r *run
 			after(t, s, unsure)
 		})
 	}
+}
+
+// toldAfterAKill is how often whoever runs the service hears in the end of one thing that a killed
+// program was at: once, and twice only where the email had gone out and the program was killed
+// before it noted that. How many steps lie between the two says nothing, as a night goes on with
+// other organizations meanwhile. It is asked before the next start.
+func (s *shop) toldAfterAKill() (want int) {
+	s.t.Helper()
+	want = 1
+	s.by(func(m *service.Main) error {
+		notes, err := m.Seconds()
+		for _, note := range notes {
+			if len(s.written()) == 1 && !note.Told {
+				want = 2
+			}
+		}
+		return err
+	})
+	return want
 }
 
 // TestKilledAtEachStepOfAFirstPayment, from the news on: after the next start the plan is there,

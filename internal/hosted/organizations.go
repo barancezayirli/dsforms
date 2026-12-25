@@ -33,7 +33,7 @@ type Organization struct {
 	Main     *service.Main
 	Store    *store.Store // the organization's own database
 	Exports  *Exports
-	// Behind asks Stripe, where that is set up.
+	// Behind asks Stripe, where that is set up, and deletes it.
 	Behind *Background
 }
 
@@ -263,10 +263,7 @@ func (o *Organization) Data(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d := handler.OrganizationData{PageData: o.Shell(w, r, "Organization", "organization"), Name: organization.Name,
-		You: "You are " + saysOf[me.Role].one + ".", Tabs: true, Export: &handler.ExportBox{Failed: standing.Failed}}
-	if me.Role == service.Owner && len(owners) == 1 {
-		d.You = "You are the owner."
-	}
+		You: youAre(me, owners), Tabs: true, Deletes: o.Can(r, roles.DeleteOrganization), Export: &handler.ExportBox{Failed: standing.Failed}}
 	if x := standing.Making; x != nil {
 		d.Export.Making = "Preparing. You can leave this page."
 		// Who asked is told by email, where there is one to send it and they are still an owner.
@@ -283,6 +280,14 @@ func (o *Organization) Data(w http.ResponseWriter, r *http.Request) {
 		d.Export.File, d.Export.About = x.Name, handler.HumanBytes(x.Size)+", until "+handler.Day(x.Until)
 	}
 	o.Render(w, "organization.html", d)
+}
+
+// youAre says what whoever looks is, over the tabs.
+func youAre(me service.Membership, owners []string) string {
+	if me.Role == service.Owner && len(owners) == 1 {
+		return "You are the owner."
+	}
+	return "You are " + saysOf[me.Role].one + "."
 }
 
 // asker is the address of whoever asked for x and may still have it, "" where nobody is.

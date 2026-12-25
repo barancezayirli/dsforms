@@ -74,11 +74,30 @@
 
   function asking() { var box = $('.question:not([aria-modal])'); return !!(box && box.open); }
 
+  // A form that deletes for good names what has to be typed first (data-typed), and its button
+  // waits for it. The same letters can be written composed or not, and the server takes a name
+  // only as it is kept: so it is compared as one, and sent as kept. Without the script the
+  // server refuses anything else.
+  function isTyped(form) {
+    var one = function (text) { return text.normalize('NFC').split(/\s+/).filter(Boolean).join(' '); };
+    return one($('input[type="text"]', form).value) === one(form.getAttribute('data-typed'));
+  }
+  function awaitTyped(form) { $('button[type="submit"]', form).disabled = !isTyped(form); }
+  document.addEventListener('input', function (e) {
+    var form = closest(e.target, 'form[data-typed]');
+    if (form) awaitTyped(form);
+  });
+  document.addEventListener('submit', function (e) {
+    var form = closest(e.target, 'form[data-typed]');
+    if (form && isTyped(form)) $('input[type="text"]', form).value = form.getAttribute('data-typed');
+  });
+
   // A box with a form of its own, which a page or the side panel brings. The
   // server sends it open; here it is made modal, so that the keyboard stays
   // inside, and Escape is its way out, the link that the script closes it by.
   var OVER = '.question[aria-modal]';
   function showOver(box) {
+    $$('form[data-typed]', box).forEach(awaitTyped);
     if (!box.showModal) return;
     box.removeAttribute('open');
     box.showModal();

@@ -431,7 +431,8 @@ const (
 
 // takesAway are the buttons after which something is no longer there, or no longer where it was, by
 // what callsOf calls them, and how a second press is answered. Leaving is
-// TestLeavingWhereOneIsNotLeadsWhereLeavingLeads.
+// TestLeavingWhereOneIsNotLeadsWhereLeavingLeads, and deleting the whole organization is
+// TestTheLastButtonIsPressedTwice.
 var takesAway = map[string]string{
 	"POST /admin/members/{id}/remove":                     secondIsDone,
 	"POST /admin/members/invites/{id}/back":               secondIsDone,

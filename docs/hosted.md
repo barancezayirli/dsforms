@@ -279,6 +279,22 @@ organization has to make somebody else an owner first.
 - An export that was prepared before names them among the members until it goes,
   seven days after the day it was made at the latest.
 
+## Deleting an organization
+
+An owner does it under Organization, Data, by typing its name. It can't be undone.
+Something paid that goes on has to be cancelled first; what is left of a paid month is
+not paid back.
+
+- From that moment nobody finds it: not its members, tokens or connected apps, not the
+  visitors of its forms, and not whoever has an invite.
+- Then its subscription is ended at Stripe, then its database and its export are
+  deleted, then its rows of the main database. A step that fails, or a stop, is taken up
+  again at the next start or night, with a line in the log.
+- Stripe keeps its invoices, as the law asks.
+- Copies that you made with `backup create` still have it until you remove them, and
+  `org restore` refuses it. Putting the whole service back from such a copy brings it
+  back.
+
 ## Organizations: copying the service and putting one back
 
 With `HOSTED_DIR` set, the data is one main database and one for each
