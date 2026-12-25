@@ -17,6 +17,7 @@ import (
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // The first payment, from the page of the plans to the inbox (T22 of phase 3). The driver is in
@@ -338,18 +339,13 @@ func TestBackBeforeStripesWord(t *testing.T) { // PAY-AC8, design E2, plan.pay.w
 
 // untilItHas opens the page of the plan until the plan is there, as somebody who looks again and
 // again, or whose page does: who asks Stripe then may be the page or the service itself.
-func (c *counter) untilItHas(v *visitor, want string) (a answer) {
+func (c *counter) untilItHas(v *visitor, want string) answer {
 	c.t.Helper()
-	for range 20 {
-		a = plainly(v.at("/plan"))
-		if c.has(c.acme) == want {
-			return plainly(v.at("/plan"))
-		}
-		c.passes(5 * time.Second)
-		time.Sleep(100 * time.Millisecond) // the service may be looking beside the page
-	}
-	c.t.Fatalf("PAY-AC8 looked at again and again it has %s, want %s: %.400s", c.has(c.acme), want, mainOf(a).words)
-	return a
+	c.must(support.Until("PAY-AC8 the plan "+want+", looked at again and again", func() (bool, string, error) {
+		a, got := plainly(v.at("/plan")), c.has(c.acme)
+		return got == want, fmt.Sprintf("%s: %.400s", got, mainOf(a).words), nil
+	}))
+	return plainly(v.at("/plan"))
 }
 
 // TestTheWordComesByNewsWhileNobodyLooks, and the page is right at the next look.

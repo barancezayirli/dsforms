@@ -364,9 +364,9 @@ func TestAMessageInTheMomentOfClosing(t *testing.T) { // ORG-AC30, E12
 	}()
 	var said sync.Map // what a visitor was told who was not thanked
 	sent, opened := 0, 0
-	// Another round, until some were closed: on a busy computer two that are open can both be
-	// in use whenever somebody looks for one to close.
-	for until := time.Now().Add(time.Minute); sent < 3*visitors*each || opened < enough && time.Now().Before(until); sent += visitors * each {
+	// Each round begins as one of the two is closed: what a message leaves to do keeps both open,
+	// and on a busy computer round after round would find it still under way.
+	for sent < 3*visitors*each || opened < enough {
 		var all sync.WaitGroup
 		for v := range visitors {
 			all.Go(func() {
@@ -383,7 +383,15 @@ func TestAMessageInTheMomentOfClosing(t *testing.T) { // ORG-AC30, E12
 			})
 		}
 		all.Wait()
-		_, opened = h.orgs.Count()
+		sent += visitors * each
+		if err := support.Until("one of the two to be closed", func() (bool, string, error) {
+			var open int
+			open, opened = h.orgs.Count()
+			return open < 2, fmt.Sprint(open, " are open"), nil
+		}); err != nil {
+			t.Error(err)
+			break
+		}
 	}
 	close(stop)
 	<-closed
@@ -392,9 +400,6 @@ func TestAMessageInTheMomentOfClosing(t *testing.T) { // ORG-AC30, E12
 	}
 	if got := h.has(h.acme, "submissions", "zz-closing") + h.has(h.box, "submissions", "zz-closing"); got != sent {
 		t.Errorf("ORG-AC30 %d of %d are stored", got, sent)
-	}
-	if opened < enough {
-		t.Errorf("only %d were opened, so none was closed meanwhile and this tests nothing", opened)
 	}
 }
 
