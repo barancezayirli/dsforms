@@ -298,7 +298,7 @@ Produces: the page that names a sum and then takes exactly it, for T25
 - [x] PAY-AC14
 
 ### T25 · Extras: add email, stop it
-Status: todo
+Status: done
 Covers: PAY-R19, PAY-AC16, PAY-AC17, PAY-AC21
 Depends on: T24
 Touches: internal/hosted, internal/handler, templates, e2e
@@ -325,9 +325,9 @@ Produces: the extras on the plan page
 - PAY-R19: held by the cases of PAY-AC21
 
 #### Criteria
-- [ ] PAY-AC16
+- [x] PAY-AC16
 - [x] PAY-AC17
-- [ ] PAY-AC21
+- [x] PAY-AC21
 
 ### T26 · Invoices, card, cancel
 Status: done
