@@ -106,6 +106,7 @@ var ofTheMain = map[string]string{
 	"invites": "whoever is invited is no member yet, and a link of an invite lets somebody in", "leavers": "an address of who is no member any more",
 	"former_emails": "an address that somebody has no more, which is theirs", "notice_addresses": "which address said yes; the address itself is in forms.csv",
 	"addresses": "the ids of forms and waitlists, which are in their files", "exceptions": "of the plan", "subscription_extras": "of the plan", "usage": "of the plan",
+	"subscriptions": "of the plan, and how Stripe knows it", "checkouts": "what Stripe is asked with, while a payment page is open",
 	"emails_used": "of the plan", "limit_emails": "of the plan", "to_look_at": "what the service has to do", "mail_due": "what the service has to do",
 	"api_tokens": "it lets an agent in", "oauth_auth_codes": "it lets an app in", "oauth_grants": "it lets an app in", "exports": "of these files themselves",
 }
