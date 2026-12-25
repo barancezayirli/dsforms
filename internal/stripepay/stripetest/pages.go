@@ -230,7 +230,7 @@ func (s *Stripe) paysInvoice(i obj, with Card) error {
 		return fmt.Errorf("the invoice is %s", i["status"])
 	}
 	sub := s.objects[text(i["_subscription"])]
-	card := s.objects[text(sub["default_payment_method"])]
+	card := s.cardOf(sub)
 	if with != "" {
 		card = s.keeps(text(sub["customer"]), with)
 	}
@@ -269,16 +269,46 @@ func (s *Stripe) Picks(at string, with Card) {
 	s.tell("customer.updated", customer)
 }
 
-// Removes takes the card of a customer away, so that there is nothing to pay with.
+// Detaches takes the cards of a customer away, and stays in the moment after it: the subscription
+// goes on naming the one it was paid with, digits and all, and only the card itself says that it
+// is nobody's any more. Nothing is told yet. Removes ends the moment.
+func (s *Stripe) Detaches(customer string) {
+	s.t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.detaches(customer)
+}
+
+func (s *Stripe) detaches(customer string) {
+	s.objects[customer]["invoice_settings"] = obj{"default_payment_method": nil}
+	for _, card := range s.all("payment_method", func(o obj) bool { return o["customer"] == customer }) {
+		card["customer"] = nil
+	}
+}
+
+// Removes takes the cards of a customer away, and off what is paid with them, with the news of
+// both, as it was over a turn on 2026-12-25.
 func (s *Stripe) Removes(customer string) {
 	s.t.Helper()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.objects[customer]["invoice_settings"] = obj{"default_payment_method": nil}
+	s.detaches(customer)
 	for _, sub := range s.all("subscription", func(sub obj) bool { return sub["customer"] == customer && sub["status"] != "canceled" }) {
-		sub["default_payment_method"] = nil
-		s.tell("customer.subscription.updated", sub)
+		if card := s.objects[text(sub["default_payment_method"])]; card != nil {
+			sub["default_payment_method"] = nil
+			s.tell("payment_method.detached", card)
+			s.tell("customer.subscription.updated", sub)
+		}
 	}
+}
+
+// cardOf is what a subscription is paid with, nil where that is nobody's any more.
+func (s *Stripe) cardOf(sub obj) obj {
+	card := s.objects[text(sub["default_payment_method"])]
+	if card == nil || card["customer"] == nil {
+		return nil
+	}
+	return card
 }
 
 // Adds is a customer who types a new card on that page and leaves. It is among theirs then, and

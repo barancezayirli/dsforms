@@ -57,7 +57,7 @@ The commit with `Tests: T27`. Red: `tdd.sh red -- go test <package> -run '^Name$
 
 `internal/hosted/failed_refused_test.go`. Only Stripe that is away puts a step off, and what comes after it. A request that it refuses as it is written (`pay.ErrRequest`) is done with, and the next step is made in the same look. Gone over against the build: `TestAwayFromTheThirteenthDayToTheSixteenth` and "and the last one is paid" are guards, the others are red there, and all are green with a throwaway mend.
 
-- The try: none without a card, and one that is refused as a request counts as made for that card and invoice, with one line in the log. What Stripe says to a payment without a card is from the documentation and not recorded: by its code it would read as "away", so it must not be asked.
+- The try: none without a card, and one that is refused as a request counts as made for that card and invoice, with one line in the log. What Stripe says to a payment without a card is in the next section.
 - `StopTries` comes before the try and the end, for a dispute with a later open month too.
 - To give back for a second subscription (`ask`, `owed`) comes before all that is done about a missing month: the email, the seventh day, the end.
 - To give back a late payment, or to close what is open, after the end: the other payments, a change that is paid back and what was noted of their next plan wait for it, and it is asked for each minute.
@@ -66,3 +66,23 @@ The commit with `Tests: T27`. Red: `tdd.sh red -- go test <package> -run '^Name$
 My choice: what Stripe refuses to give back or to close is asked for no more, and whoever runs the service is told once, with the organization and that it wasn't done. The words are the builder's.
 
 New in the test Stripe: `Refuses`, `Removes` for a card, and a month without a card isn't paid.
+
+## Without a card
+
+`internal/stripepay/card_removed_test.go`, `hosted_no_card_test.go`, `internal/hosted/failed_refused_test.go` and `TestACardThatIsTakenAway` of the test Stripe. What Stripe answers was tried at a test account on 2026-12-25, over a turn too, and the test Stripe answers so:
+
+- A card that was removed is still named by the subscription for a moment, digits and all; only its `customer` is null (`Detaches`). Then Stripe takes it off and tells `payment_method.detached` and `customer.subscription.updated` (`Removes`). In both there is no card, and the tests go through both.
+- A month that finds no card fails as after a bank's no: one try is counted, `invoice.payment_failed` is told, and the two weeks begin. Its payment has no error of a bank.
+- To pay without a card is refused with the code `missing` of the field `card`, and counts as a try. So `Standing.Confirm` can't come from `Invoice.Tries`: the payment itself says it, with `requires_action`. How the client tells it is the builder's.
+- A dearer price without a card is refused with `resource_missing` and no field: `pay.Refused`. With any field, also one that we can't read, it is "away" as before. `TestWhatIsMissingBesideIsNamedInTheLog` has that one exception now.
+- To close twice, or to pay what is closed, is refused without a code.
+
+Not tried, and taken so in the test Stripe: the sentences of the refusals but the one for closing twice, and that Stripe goes on trying a month that found no card, as after a bank's no.
+
+The page of a bigger plan may say that there is no card before anybody presses, or after.
+
+## A late one whose month is paid back
+
+`TestALateOneWhoseMonthIsPaidBackEndsAtOnce` in `internal/hosted/paid_back_test.go`: a month failed while nobody was there, the next one was paid with another card and is given back. Nothing was noted of it, and the first look ends it. That a change which was paid back is undone once in a look can't be seen from outside, so no test holds it.
+
+Against the build this one and `TestThatTheBankAsksIsToldByItsOwnSigns` are red, and green with a throwaway mend. The others of both sections are green there.

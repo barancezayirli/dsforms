@@ -172,6 +172,7 @@ type Invoice struct {
 	Tries      int
 	NextTry    time.Time // Stripe's own next one, zero where it has none
 	OpenSince  time.Time // when Stripe first tried to take it, about an hour after At for a month
+	Confirm    bool      // open, and the bank waits for it to be confirmed; of Subscription.Open alone
 }
 
 // InvoiceState is how an invoice stands.

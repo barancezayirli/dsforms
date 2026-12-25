@@ -27,15 +27,6 @@ func (b *Background) whatIsMissing(ctx context.Context, organization string, cho
 	if err != nil {
 		return false, err
 	}
-	// A subscription with nothing missing of its own: what was paid back of it is undone, also
-	// while something is left to do about an earlier one.
-	if kept.Subscription != chosen.ID {
-		undone := b.undoPaidBack(organization, chosen)
-		if kept.Subscription == "" && !(chosen.State == pay.Active && pay.MonthPaidBack(chosen, b.now())) {
-			return false, undone
-		}
-		defer func() { err = errors.Join(err, undone) }()
-	}
 	going := chosen.State == pay.Active || chosen.State == pay.Late
 	// All of the month went back: it is over at once.
 	if going && pay.MonthPaidBack(chosen, b.now()) {
@@ -45,8 +36,14 @@ func (b *Background) whatIsMissing(ctx context.Context, organization string, cho
 		}
 		return true, err
 	}
+	// A subscription with nothing missing of its own: what was paid back of it is undone, also
+	// while something is left to do about an earlier one.
 	if kept.Subscription == "" {
 		return false, b.undoPaidBack(organization, chosen)
+	}
+	if kept.Subscription != chosen.ID {
+		undone := b.undoPaidBack(organization, chosen)
+		defer func() { err = errors.Join(err, undone) }()
 	}
 	sub := chosen
 	if sub.ID != kept.Subscription {

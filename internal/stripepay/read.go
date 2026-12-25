@@ -334,6 +334,12 @@ func (c *Client) Subscription(ctx context.Context, id string) (pay.Subscription,
 		found := invoice(one) // the last that is found is the oldest, which the days count from
 		out.Open = &found
 	}
+	// How often it was tried says nothing of that: a payment without a card is counted too.
+	if out.State == pay.Late && out.Open != nil {
+		if out.Open.Confirm, err = c.asks(ctx, out.Open.ID); err != nil {
+			return pay.Subscription{}, err
+		}
+	}
 	if out.Payments, err = c.paid(ctx, have, out.Customer, s.ID, last); err != nil {
 		return pay.Subscription{}, err
 	}
@@ -359,6 +365,21 @@ func (c *Client) invoicesOf(ctx context.Context, subscription string, status str
 		return nil, failed(ctx, "reading the invoices of the subscription", err)
 	}
 	return out, nil
+}
+
+// asks says whether the bank waits for the payment of an invoice to be confirmed: the payment
+// itself says so (tried at the test account on 2026-12-25).
+func (c *Client) asks(ctx context.Context, invoice string) (bool, error) {
+	params := &stripe.InvoicePaymentListParams{Invoice: stripe.String(invoice)}
+	params.Limit = stripe.Int64(pageSize)
+	params.AddExpand("data.payment.payment_intent")
+	all, err := whole(ctx, c.sc.V1InvoicePayments.List(ctx, params))
+	if err != nil {
+		return false, failed(ctx, "reading the payment of an invoice", err)
+	}
+	return slices.ContainsFunc(all, func(one *stripe.InvoicePayment) bool {
+		return one.Payment != nil && one.Payment.PaymentIntent != nil && one.Payment.PaymentIntent.Status == stripe.PaymentIntentStatusRequiresAction
+	}), nil
 }
 
 // money is what became of one payment of an invoice.

@@ -18,7 +18,7 @@ type Standing struct {
 	Failed    time.Time // since when a payment is missing, zero where none is
 	Disputed  bool      // what is missing was paid, and the bank took it back until that is decided
 	// Invoice is the open one that is missing, "" for a dispute. Confirm says that the bank
-	// wants it confirmed: no try is counted on it then.
+	// wants it confirmed, which only its own signs say: the tries that Stripe counts don't.
 	Invoice string
 	Confirm bool
 	Owed    Money // what that one is over
@@ -55,7 +55,7 @@ func Stands(s Subscription, asked time.Time) Standing {
 	if s.State == Late {
 		out.Failed = asked
 		if s.Open != nil {
-			out.Failed, out.Invoice, out.Confirm, out.Owed = s.Open.At, s.Open.ID, s.Open.Tries == 0, s.Open.Sum
+			out.Failed, out.Invoice, out.Confirm, out.Owed = s.Open.At, s.Open.ID, s.Open.Confirm, s.Open.Sum
 			if !s.Open.OpenSince.IsZero() {
 				out.Failed = s.Open.OpenSince
 			}
