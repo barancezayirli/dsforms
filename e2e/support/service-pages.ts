@@ -820,6 +820,28 @@ export const ofTheService: ServiceState[] = [
     await notice(here.page, 'Try again in a few minutes.');
     await here.stripe.mends('* *');
   } },
+  { name: 'an extra, while the bank wants the payment confirmed', template: 'plan_extra.html', who: owner, sells: sold, drawn: { not: '"plan.extra.add" with the notice and the button of "plan.pay.waits"' }, act: async (here) => {
+    await toTheExtra(here, 'the bank asks');
+    await addsIt(here.page).click();
+    await expect(atStripe(here.page, 'invoice')).toBeVisible();
+    await here.page.goto(at(`/admin/plan/extras/${here.stripe.product('Email')}`)(here.hosted));
+    await notice(here.page, 'Your bank wants you to confirm the payment');
+  } },
+  { name: 'an extra, for a plan that ends', template: 'plan_extra.html', who: owner, sells: sold, drawn: { not: 'the sentence of a plan that ends, with "Keep my plan"' }, act: async (here) => {
+    await toAnother(here, 'Go down');
+    await goesDown(here);
+    await expect(button(here.page, 'Keep the plan').or(button(here.page, 'Keep my plan')).first()).toBeVisible();
+    await here.page.goto(at(`/admin/plan/extras/${here.stripe.product('Email')}`)(here.hosted));
+    await expect(button(here.page, 'Keep my plan')).toBeVisible();
+  } },
+  { name: 'an extra that ends, on its page', template: 'plan_extra.html', who: owner, sells: sold, drawn: { not: '"plan.extra.ending" on the page of the extra' }, act: async (here) => {
+    await withTheExtra(here);
+    await stopsIt(here.page).click();
+    await saysYes(here.page).click();
+    await expect(button(here.page, 'Keep it')).toBeVisible();
+    await here.page.goto(at(`/admin/plan/extras/${here.stripe.product('Email')}`)(here.hosted));
+    await expect(button(here.page, 'Keep it')).toBeVisible();
+  } },
   { name: 'the plan, with an extra just added', template: 'plan.html', who: owner, sells: sold, drawn: 'plan.extra.added', act: async (here) => {
     await toTheExtra(here);
     await addsIt(here.page).click();
@@ -878,7 +900,6 @@ export const ofTheService: ServiceState[] = [
     // Theirs is on the first plan as soon as Stripe is set up, so none more has to be made.
     await notice(here.page, new RegExp(`You have a free organization already: \u2068?${first}\u2069?\\.`));
     await leadsToThePlans(here);
-  } },
   } },
   { name: 'new form, with every form there may be', template: 'form_new.html', who: owner, path: at('/admin/forms/new'), drawn: 'form.new.limit', holds: with_({ forms: 1 }) },
   { name: 'new form, the last place was taken meanwhile', template: 'form_new.html', who: owner, path: at('/admin/forms/new'), drawn: 'form.new.limit', act: async ({ page, hosted }) => {

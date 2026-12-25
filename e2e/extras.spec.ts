@@ -236,4 +236,16 @@ test('GRD-R11: every address and every sentence of an extra is come to', async (
 });
 
 /** Sentences that no browser comes to, each with why and with the Go test that asks for it. */
-const unseen: Record<string, string> = {};
+const unseen: Record<string, string> = {
+  'Your plan ends on': 'only for a plan that ends: TestAnExtraBesideAPlanThatChanges',
+  'Keep my plan': 'only for a plan that ends: TestAnExtraBesideAPlanThatChanges',
+  'Email is on. New messages are sent to the address of each form.': 'said once, seen by the tests above and by TestEmailIsAddedToTheFirstPlan',
+  'is on.': 'an extra of another kind: TestTwoExtrasHaveARowEach',
+  'From now on': 'the first hours of a month: TestAnExtraIsStoppedInTheFirstHours',
+  'Stop now': 'the first hours of a month: TestAnExtraIsStoppedInTheFirstHours',
+  'Your new month has not been charged yet, so it stops now and nothing is paid for it.': 'the first hours of a month: TestAnExtraIsStoppedInTheFirstHours',
+  'could not be kept': 'the email when Stripe was away over midnight: TestAnExtraThatIsKeptInTimeWhileStripeIsAway',
+  'chose before': 'the email when Stripe was away over midnight: TestAnExtraThatIsKeptInTimeWhileStripeIsAway',
+  'to keep': 'the email when Stripe was away over midnight: TestAnExtraThatIsKeptInTimeWhileStripeIsAway',
+  'See your plan': 'the email when Stripe was away over midnight: TestAnExtraThatIsKeptInTimeWhileStripeIsAway',
+};

@@ -304,9 +304,9 @@ func (b *Background) emailsEmail(one service.LimitEmail) (e email, so bool, err 
 	return nearEmailsEmail(name, room, button, url), true, nil
 }
 
-// askForMore is the button of an email about a limit: where emails are added for one of
-// emails, else the plans, where one of them has more, or an email to the service about the organization, or the page of its plan where there is no
-// address to write to.
+// askForMore is the button of an email about a limit: where emails are added, for one of emails,
+// else the plans, where one of them has more, or an email to the service about the organization,
+// or the page of its plan where there is no address to write to.
 func (a *Accounts) askForMore(more handler.More, about plan.Limit, root string) (button, url string) {
 	asking, helps := handler.Asking{More: more, Changes: true}, more.Plans.Messages
 	if about == plan.Emails {

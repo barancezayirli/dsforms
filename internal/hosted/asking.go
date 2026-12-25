@@ -83,7 +83,9 @@ func roomOf(main *service.Main, id string, limit plan.Limit) (plan.Room, error) 
 }
 
 // More is whom to ask for more.
-func (a AgentPages) More() (handler.More, error) { return moreOf(a.Main, a.ID, a.Contact, a.Sells, a.Now()) }
+func (a AgentPages) More() (handler.More, error) {
+	return moreOf(a.Main, a.ID, a.Contact, a.Sells, a.Now())
+}
 
 // HiddenMore is what an agent is told after why a text is kept back, where whoever it acts for
 // may or may not change the plan.

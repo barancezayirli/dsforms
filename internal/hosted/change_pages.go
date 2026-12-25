@@ -80,6 +80,12 @@ func (o *Organization) read(key string) {
 	}
 }
 
+// notDone answers a press that nothing was written for.
+func (o *Organization) notDone(w http.ResponseWriter, r *http.Request) {
+	flash.Set(w, o.SecretKey, o.Root, "error", couldNotBe)
+	http.Redirect(w, r, o.Root+"/admin/plan", http.StatusSeeOther)
+}
+
 // paysAlready answers the pages of a plan for whoever has a subscription.
 func (o *Organization) paysAlready(w http.ResponseWriter, r *http.Request) bool {
 	standing, err := o.Main.Standing(o.ID)
@@ -104,17 +110,18 @@ func (o *Organization) paysAlready(w http.ResponseWriter, r *http.Request) bool 
 	return true
 }
 
-// looked has the organization looked at in its turn, which release gives back. An error says that
-// Stripe didn't answer.
-func (o *Organization) looked(ctx context.Context) (release func(), err error) {
+// looked has the organization looked at in its turn, which release gives back. held is false
+// where the turn wasn't got: then nothing is to be written. An error beside a turn that is held
+// says that Stripe didn't answer.
+func (o *Organization) looked(ctx context.Context) (release func(), held bool, err error) {
 	release, ok := o.Behind.turnAt(ctx, o.ID)
 	if !ok {
-		return func() {}, ctx.Err()
+		return func() {}, false, ctx.Err()
 	}
 	if err = o.Behind.askAll(ctx, o.ID, why{}); err != nil {
 		log.Printf("organization %s: a plan is to be changed: %v", o.ID, err)
 	}
-	return release, err
+	return release, true, err
 }
 
 // target is the plan of the address for somebody who pays: else it says where to go instead.
@@ -151,11 +158,15 @@ func isMore(t terms, p service.Plan) bool {
 func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 	ctx, done := o.forStripe(r, payTime)
 	defer done()
-	release, err := o.looked(ctx)
+	release, held, err := o.looked(ctx)
 	defer release()
 	away := err != nil
 	if r.Method != http.MethodPost {
 		o.showChange(ctx, w, r, changeShows{away: away})
+		return
+	}
+	if !held {
+		o.notDone(w, r)
 		return
 	}
 	t, err := o.terms()
@@ -583,8 +594,12 @@ func (o *Organization) Keep(w http.ResponseWriter, r *http.Request) {
 	defer done()
 	// Where Stripe doesn't answer, what was chosen is written down all the same, and a later
 	// look does it.
-	release, _ := o.looked(ctx)
+	release, held, _ := o.looked(ctx)
 	defer release()
+	if !held {
+		o.notDone(w, r)
+		return
+	}
 	to := func() { http.Redirect(w, r, o.Root+"/admin/plan", http.StatusSeeOther) }
 	t, err := o.terms()
 	if err != nil {

@@ -206,7 +206,7 @@ func populatedPageDataAt(root string) map[string]any {
 			Every: "$33.00", Today: "$12.10, for the days left this month", Next: "April 1, 2027", Card: "Visa ending in 4242", Extras: "Email",
 			Notes: []string{"From April 1 it was to be the Small plan. That is off with this."}, Offer: "signed", Pay: "Upgrade and pay $12.10",
 			Said: "The bank said no to Visa ending in 0341. You keep the Small plan.", CardAction: root + "/admin/plan/choose/p1/card"},
-		"plan_extra.html": ExtraData{PageData: shell, Title: "Add email", Extra: "Email, 430 a month", Action: root + "/admin/plan/extras/e1",
+		"plan_extra.html": ExtraData{PageData: shell, Extra: "Email, 430 a month", Action: root + "/admin/plan/extras/e1",
 			Cancel: root + "/admin/plan", Every: "$7.00", Today: "$2.57, for the days left this month", Next: "April 1, 2027", Card: "Visa ending in 4242",
 			Offer: "signed", Pay: "Add and pay $2.57", Said: "The bank said no to Visa ending in 0341.", Declined: true, CardAction: root + "/admin/plan/extras/e1/card"},
 		"plan_down.html": DownData{PageData: shell, Plan: "Small", Action: root + "/admin/plan/choose/p0", Cancel: root + "/admin/plan",

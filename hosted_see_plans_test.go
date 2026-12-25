@@ -172,7 +172,8 @@ func limitPlaces() []aPlace {
 		}, nil, -1, []string{"internal/handler/limits_box.go Released"}},
 
 		{"the settings of a form", notInYourPlan, onPage("/forms/zz-acme-f/edit"), onlyMembers, 0, []string{"internal/handler/limits_mail.go noEmail", "internal/handler/limits_mail.go noNoticeEmails"}},
-		{"a new waitlist", notInYourPlan, onPage("/waitlists/new"), onlyMembers, 0, []string{"internal/handler/limits_mail.go noConfirmation"}},
+		{"a new waitlist", notInYourPlan, onPage("/waitlists/new"), onlyMembers, 0, []string{"internal/handler/limits_mail.go noConfirmation",
+			"internal/handler/limits_mail.go noEmailTitle", "internal/handler/limits_mail.go confirmationsAdded"}},
 		{"the settings of a waitlist", notInYourPlan, onPage("/waitlists/zz-acme-w/edit"), onlyMembers, 0, nil},
 		{"writing to a waitlist", notInYourPlan, onPage("/waitlists/zz-acme-w/broadcast"), onlyMembers, 0, []string{"internal/handler/limits_mail.go toWriteTo"}},
 		{"an email that is on its way", notInYourPlan, onPage("/waitlists/zz-acme-w/broadcasts/zz-going"), onlyMembers, 0, []string{"internal/handler/waitlist_broadcast.go BroadcastDetail"}},

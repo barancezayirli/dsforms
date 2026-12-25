@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -139,27 +140,8 @@ func (o *Organization) extraRows(t terms) ([]handler.ExtraOffer, error) {
 	return rows, nil
 }
 
-// stopQuestion is what is asked before an extra is stopped: until when it works, and what there
-// is after it.
-func (o *Organization) stopQuestion(t terms, one bought) (handler.Question, error) {
-	now, err := o.Main.InForce(o.ID)
-	if err != nil {
-		return handler.Question{}, err
-	}
-	name := word(one.extra)
-	ask := handler.Question{Title: "Stop " + name + "?", Yes: "Stop on " + o.lastDay(), No: "Keep " + name}
-	at, lead := monthBegins(pay.NextPayment(o.Behind.now())), "After that "
-	ask.Text = "It works until " + o.lastDay() + ", which is paid. "
-	if o.firstHours(t) { // Stripe has not taken the new month: nothing of it is charged
-		at, lead = o.Behind.now(), "From now on "
-		ask.Yes, ask.Text = "Stop now", "Your new month has not been charged yet, so it stops now and nothing is paid for it. "
-	}
-	staying := slices.DeleteFunc(t.staying(), func(b bought) bool { return b.extra.ID == one.extra.ID })
-	then, err := o.then(t.planOf(t.wanted()), staying, at)
-	if err != nil {
-		return handler.Question{}, err
-	}
-	var less []string
+// fewer is what there is of each thing of which there is less after a change.
+func fewer(now, then plan.InForce) (less []string) {
 	for _, n := range []struct {
 		was, is   int
 		one, many string
@@ -173,17 +155,47 @@ func (o *Organization) stopQuestion(t terms, one bought) (handler.Question, erro
 			less = append(less, handler.Counted(n.is, n.one, n.many))
 		}
 	}
-	noMail := then.Emails == 0 && now.Emails > 0
-	if len(less) > 0 {
-		ask.Text += lead + "you have " + sqlfile.List(less) + "."
-		lead = " Also "
+	return less
+}
+
+// stopsAfter is the text of the question whether an extra is to stop: the first sentence, and
+// what there is after it, each sentence led by the words of when.
+func stopsAfter(first, lead string, now, then plan.InForce) string {
+	var after []string
+	if less := fewer(now, then); len(less) > 0 {
+		after = append(after, lead+"you have "+sqlfile.List(less)+".")
 	}
-	switch {
-	case noMail:
-		ask.Text += lead + noEmailsAfter
-	case len(less) == 0:
-		ask.Text += "Nothing is paid for it after that."
+	if then.Emails == 0 && now.Emails > 0 {
+		after = append(after, lead+noEmailsAfter)
 	}
+	return strings.TrimSpace(first + strings.Join(after, " "))
+}
+
+// whenItStops is the first sentence of that question, what leads the others, and the yes. In the
+// first hours of a month Stripe has not taken the new one: nothing of it is charged.
+func (o *Organization) whenItStops(t terms) (at time.Time, first, lead, yes string) {
+	if o.firstHours(t) {
+		return o.Behind.now(), "Your new month has not been charged yet, so it stops now and nothing is paid for it. ", "From now on ", "Stop now"
+	}
+	day := o.lastDay()
+	return monthBegins(pay.NextPayment(o.Behind.now())), "It works until " + day + ", which is paid. ", "After that ", "Stop on " + day
+}
+
+// stopQuestion is what is asked before an extra is stopped: until when it works, and what there
+// is after it.
+func (o *Organization) stopQuestion(t terms, one bought) (ask handler.Question, err error) {
+	now, err := o.Main.InForce(o.ID)
+	if err != nil {
+		return ask, err
+	}
+	at, first, lead, yes := o.whenItStops(t)
+	staying := slices.DeleteFunc(t.staying(), func(b bought) bool { return b.extra.ID == one.extra.ID })
+	then, err := o.then(t.planOf(t.wanted()), staying, at)
+	if err != nil {
+		return ask, err
+	}
+	name := word(one.extra)
+	ask = handler.Question{Title: "Stop " + name + "?", Text: stopsAfter(first, lead, now, then), Yes: yes, No: "Keep " + name}
 	return ask, nil
 }
 
@@ -207,7 +219,7 @@ func (o *Organization) toPlan(w http.ResponseWriter, r *http.Request) {
 // extraData is the page of an extra before anything is said on it.
 func (o *Organization) extraData(w http.ResponseWriter, r *http.Request, x service.Extra) handler.ExtraData {
 	title := "Add " + word(x)
-	return handler.ExtraData{PageData: o.Shell(w, r, title, "plan"), Title: title, Action: o.extraPath(x.ID),
+	return handler.ExtraData{PageData: o.Shell(w, r, title, "plan"), Action: o.extraPath(x.ID),
 		Cancel: o.Root + "/admin/plan", CardAction: o.extraPath(x.ID) + "/card"}
 }
 
@@ -297,24 +309,13 @@ func (o *Organization) firstExtra(w http.ResponseWriter, r *http.Request, x serv
 
 // moreExtra answers the page of an extra for whoever pays already.
 func (o *Organization) moreExtra(ctx context.Context, w http.ResponseWriter, r *http.Request, x service.Extra) {
-	release, ok := o.Behind.turnAt(ctx, o.ID)
-	post := r.Method == http.MethodPost
-	if !ok {
-		if post {
-			o.couldNot(w, r)
-			return
-		}
-		release = func() {}
-	}
+	release, held, err := o.looked(ctx)
 	defer release()
-	var away bool
-	if ok {
-		if err := o.Behind.askAll(ctx, o.ID, why{}); err != nil {
-			log.Printf("organization %s: an extra is to be added: %v", o.ID, err)
-			away = true
-		}
+	post, away := r.Method == http.MethodPost, err != nil
+	if post && !held {
+		o.notDone(w, r)
+		return
 	}
-	away = away || !ok
 	t, err := o.terms()
 	if err != nil {
 		o.Broke(w, err)
@@ -437,12 +438,6 @@ func (o *Organization) ExtraCard(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// couldNot says on the page of the plan that nothing was done.
-func (o *Organization) couldNot(w http.ResponseWriter, r *http.Request) {
-	flash.Set(w, o.SecretKey, o.Root, "error", couldNotBe)
-	o.toPlan(w, r)
-}
-
 // StopExtra asks, and after a yes notes that an extra stops with the month.
 func (o *Organization) StopExtra(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "extra")
@@ -477,15 +472,12 @@ func (o *Organization) KeepExtra(w http.ResponseWriter, r *http.Request) {
 func (o *Organization) inTurn(w http.ResponseWriter, r *http.Request, id string, stop bool) {
 	ctx, done := o.forStripe(r, payTime)
 	defer done()
-	release, ok := o.Behind.turnAt(ctx, o.ID)
-	if !ok {
-		o.couldNot(w, r)
-		return
-	}
-	defer release()
 	// Where Stripe doesn't answer, what was chosen is written down all the same.
-	if err := o.Behind.askAll(ctx, o.ID, why{}); err != nil {
-		log.Printf("organization %s: an extra is to be stopped or kept: %v", o.ID, err)
+	release, held, _ := o.looked(ctx)
+	defer release()
+	if !held {
+		o.notDone(w, r)
+		return
 	}
 	t, err := o.terms()
 	if err != nil {

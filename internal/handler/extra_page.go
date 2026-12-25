@@ -12,7 +12,6 @@ type ExtraStop struct {
 // ExtraData is the page on which an extra is added, or kept.
 type ExtraData struct {
 	PageData
-	Title          string
 	Extra          string // its name, and what it gives a month
 	Action, Cancel string
 	Every, Today   string
