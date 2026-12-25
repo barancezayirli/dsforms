@@ -27,3 +27,4 @@
 - 2026-12-25 01:06 T20: the review's findings have their tests (d07b888c, judged c51a0bef), being built. The crowd test that failed there was chance: more messages at once than there were places for emails; mended with them. T28: 11 findings of its review, all taken, tests being written on phase-3/T28-findings beside the screens
 - 2026-12-25 01:18 T28: the screens are built (e5808571) and looked at beside their drawings, light and dark, wide and on a phone. Two lists of the browser tests want the new addresses; they go with the findings
 - 2026-12-25 01:19 T30 is built (782fb40e) with T28 merged in (2fca60f5); its screens and its strict review run side by side. The question becomes the box of the drawing, with its own address
+- 2026-12-25 01:29 T29: tests and stubs ad2d7dff, all choices taken; being built, its Stripe half waits for T21. T30: 5 findings of its review, all taken, tests being written on phase-3/T30-findings
