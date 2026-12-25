@@ -558,19 +558,21 @@ func TestAMessageOnOverviewIsShownAsTyped(t *testing.T) { // GRD-AC18
 
 func TestSomeoneSendingTooFastIsNamed(t *testing.T) { // GRD-AC18, home.overview.8
 	t.Parallel()
-	r, s := routerWith(t, serverDeps{cfg: config.Config{RateBurst: 2, RatePerMinute: 1}})
-	if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact"}); err != nil { // the first day has no panels
-		t.Fatal(err)
-	}
-	for range 5 {
-		req := httptest.NewRequest("POST", site+"/f/nobody", nil)
-		req.Header.Set("X-Forwarded-For", "203.0.113.9")
-		newVisitor(t, r).send(req)
-	}
-	a := must(t, admin(t, r).get("/admin"), 200)
-	if !regexp.MustCompile(`Rate limit 2 burst · 1 / min .*203\.0\.113\.9 5 throttled`).MatchString(a.words) {
-		t.Errorf("GRD-AC18 the page does not say that 203.0.113.9 sent 5 and is slowed down: %q", a.words)
-	}
+	onAClockThatStands(t, func(t *testing.T) {
+		r, s := routerWith(t, serverDeps{cfg: config.Config{RateBurst: 2, RatePerMinute: 1}})
+		if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact"}); err != nil { // the first day has no panels
+			t.Fatal(err)
+		}
+		for range 5 {
+			req := httptest.NewRequest("POST", site+"/f/nobody", nil)
+			req.Header.Set("X-Forwarded-For", "203.0.113.9")
+			newVisitor(t, r).send(req)
+		}
+		a := must(t, admin(t, r).get("/admin"), 200)
+		if !regexp.MustCompile(`Rate limit 2 burst · 1 / min .*203\.0\.113\.9 5 throttled`).MatchString(a.words) {
+			t.Errorf("GRD-AC18 the page does not say that 203.0.113.9 sent 5 and is slowed down: %q", a.words)
+		}
+	})
 }
 
 // routerWith is testRouter with settings and services of the test's own. With a
@@ -594,6 +596,9 @@ func routerWith(t *testing.T, d serverDeps) (*chi.Mux, *store.Store) {
 	}
 	s := installAt(t, data)
 	t.Cleanup(func() { closeAll(t, s) })
+	if d.work == nil {
+		d.work = untilTheEnd(t)
+	}
 	d.store, d.everyone, d.limits = s, roles.Everything(), handler.NoLimits{}
 	return routes(d), s
 }

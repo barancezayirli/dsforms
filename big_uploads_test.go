@@ -281,25 +281,27 @@ func TestSlowUploadsHoldUpNobody(t *testing.T) { // GRD-AC51, T17-6
 
 func TestWhoMayNotPostUploadsNothing(t *testing.T) { // GRD-AC50, T17-6
 	t.Parallel()
-	head, tail := around(chosen("cv", "cv.pdf", ""), text("email", "ada@example.org"))
-	busy, _, places := public(t, func(d *serverDeps) { d.cfg.RateBurst, d.cfg.RatePerMinute = 1, 1 })
-	r, _, _ := public(t, nil)
-	for _, p := range places {
-		var last *feed
-		v := newVisitor(t, busy)
-		a := untilTooMany(v, func() answer {
-			last = everyByte(t, head, 1<<20, tail)
-			return v.sendsFrom("", p.path, chrome, inPartsType, last)
-		})
-		ownPage(t, "GRD-AC50 too many posts with a file to "+p.what, a, http.StatusTooManyRequests, notSent(p.noun), tryAgain)
-		if last.read != 0 {
-			t.Errorf("GRD-AC50 too many posts to %s: %d bytes of the last are read all the same", p.what, last.read)
+	onAClockThatStands(t, func(t *testing.T) {
+		head, tail := around(chosen("cv", "cv.pdf", ""), text("email", "ada@example.org"))
+		busy, _, places := public(t, func(d *serverDeps) { d.cfg.RateBurst, d.cfg.RatePerMinute = 1, 1 })
+		r, _, _ := public(t, nil)
+		for _, p := range places {
+			var last *feed
+			v := newVisitor(t, busy)
+			a := untilTooMany(v, func() answer {
+				last = everyByte(t, head, 1<<20, tail)
+				return v.sendsFrom("", p.path, chrome, inPartsType, last)
+			})
+			ownPage(t, "GRD-AC50 too many posts with a file to "+p.what, a, http.StatusTooManyRequests, notSent(p.noun), tryAgain)
+			if last.read != 0 {
+				t.Errorf("GRD-AC50 too many posts to %s: %d bytes of the last are read all the same", p.what, last.read)
+			}
+			gone := everyByte(t, head, 1<<20, tail)
+			a = newVisitor(t, r).sendsFrom("", p.path+"-gone", chrome, inPartsType, gone)
+			ownPage(t, "GRD-AC50 a file to "+p.what+" that is gone", a, http.StatusNotFound, notSent(p.noun), isGone)
+			if gone.read != 0 {
+				t.Errorf("GRD-AC50 to %s that is gone: %d bytes are read all the same", p.what, gone.read)
+			}
 		}
-		gone := everyByte(t, head, 1<<20, tail)
-		a = newVisitor(t, r).sendsFrom("", p.path+"-gone", chrome, inPartsType, gone)
-		ownPage(t, "GRD-AC50 a file to "+p.what+" that is gone", a, http.StatusNotFound, notSent(p.noun), isGone)
-		if gone.read != 0 {
-			t.Errorf("GRD-AC50 to %s that is gone: %d bytes are read all the same", p.what, gone.read)
-		}
-	}
+	})
 }

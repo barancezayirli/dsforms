@@ -123,27 +123,29 @@ func TestATokenThatIsNoneOfTheirs(t *testing.T) { // ORG-AC9, ORG-AC14, E2
 // one of them does wrong is nothing against another (E16).
 func TestAgentsOfOthersDoNotShutOneOut(t *testing.T) { // E16
 	t.Parallel()
-	h := theService(t, withAgents)
-	const shared = "198.51.100.99"
-	good, other := h.token(h.ben, h.box), h.token(h.ada, h.acme)
-	for n := range 15 {
-		if w := h.calls(shared, fmt.Sprint("zz-guess-", n)); w.Code != http.StatusUnauthorized && w.Code != http.StatusTooManyRequests {
-			t.Errorf("a guess gets %d", w.Code)
+	onAHeldClock(t, func(t *testing.T) {
+		h := theService(t, withAgents)
+		const shared = "198.51.100.99"
+		good, other := h.token(h.ben, h.box), h.token(h.ada, h.acme)
+		for n := range 15 {
+			if w := h.calls(shared, fmt.Sprint("zz-guess-", n)); w.Code != http.StatusUnauthorized && w.Code != http.StatusTooManyRequests {
+				t.Errorf("a guess gets %d", w.Code)
+			}
 		}
-	}
-	if w := h.calls(shared, good); w.Code != http.StatusOK {
-		t.Errorf("E16 after 15 wrong tokens from that computer a good one gets %d", w.Code)
-	}
-	limited := false
-	for range 200 {
-		limited = limited || h.calls(shared, other).Code == http.StatusTooManyRequests
-	}
-	if !limited {
-		t.Error("E16 200 requests at once are not too many")
-	}
-	if w := h.calls(shared, good); w.Code != http.StatusOK {
-		t.Errorf("E16 the agent of one asks too often, and that of another gets %d", w.Code)
-	}
+		if w := h.calls(shared, good); w.Code != http.StatusOK {
+			t.Errorf("E16 after 15 wrong tokens from that computer a good one gets %d", w.Code)
+		}
+		limited := false
+		for range 200 {
+			limited = limited || h.calls(shared, other).Code == http.StatusTooManyRequests
+		}
+		if !limited {
+			t.Error("E16 200 requests at once are not too many")
+		}
+		if w := h.calls(shared, good); w.Code != http.StatusOK {
+			t.Errorf("E16 the agent of one asks too often, and that of another gets %d", w.Code)
+		}
+	})
 }
 
 func TestAnAgentIsToldOfTroubleAndNotThatItsTokenIsWrong(t *testing.T) { // ORG-AC19, E3, E15

@@ -64,7 +64,7 @@ func (a *Accounts) verifyEmail(link string) email {
 
 func (a *Accounts) accountAlready(to string) email {
 	return written("You have an account already", "You have an account already",
-		"Someone tried to use "+to+" for an account. You have one already.", "Sign in", a.at(a.root+"/admin/login"),
+		"Someone tried to use "+to+" for an account. You have one already, so nothing changed.", "Sign in", a.at(a.root+"/admin/login"),
 		`You forgot your password? Choose "Forgot your password?" on that page. It was not you? Then do nothing.`)
 }
 
@@ -95,6 +95,15 @@ func inviteLetter(by, organization string, role service.Role, url string) email 
 		"You don't know "+by+"? Then ignore this email.")
 	e.By = by // the letter sets it before the title, in its own direction
 	return e
+}
+
+// noticeLetter asks an address outside of an organization whether it gets its messages.
+func (a *Accounts) noticeLetter(organization, to, secret string) email {
+	name := quoted(organization)
+	return written("New messages of "+name, "New messages of "+name,
+		name+" wants to send every new message of its forms to "+to+". Open this link to say yes. It works for 7 days.",
+		"See and confirm", a.at("/notify/"+secret),
+		"You don't know "+name+"? Then do nothing, and no messages come.")
 }
 
 func (a *Accounts) addressChanged(now, before string) email {

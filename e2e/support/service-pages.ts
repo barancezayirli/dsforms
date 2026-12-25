@@ -101,6 +101,26 @@ const invited = async ({ as, hosted, mail, page }: Here, email: string, role?: s
   await page.goto(link);
   return link;
 };
+const stranger = sixty('aurelia');
+/** The owner types an address of nobody in the organization into a form, in a browser of their own or this one. */
+const saysWhere = async (page: Page, hosted: Hosted) => {
+  await page.goto(hosted.at(first, `/admin/forms/${form.id}/edit`));
+  await sends(page, { 'Notify address': stranger }, 'Save changes');
+  await says(page, `Saved. We sent a link to ${stranger}.`); // The next page would break off the save.
+};
+const asksStranger = async ({ page, hosted }: Here) => {
+  await saysWhere(page, hosted);
+  await page.goto(hosted.at(first, `/admin/forms/${form.id}/edit`));
+  await notice(page, `${stranger} gets no emails yet.`);
+};
+/** Opens the link that the stranger got, in this browser, in which nobody is signed in. */
+const opensItsLink = async ({ as, hosted, mail, page }: Here) => {
+  await saysWhere(await as(owner), hosted);
+  const link = await linkTo(mail, hosted, stranger);
+  await page.goto(link);
+  return link;
+};
+
 /** Picks what is held and says that it is no spam. */
 const noSpam = (many: number) => async ({ page }: Here) => {
   const all = rows(page);
@@ -523,6 +543,34 @@ export const ofTheService: ServiceState[] = [
     await notice(page, 'You use 1 of 1 form');
   } },
   { name: 'new form, with a plan that has no emails', template: 'form_new.html', who: owner, path: at('/admin/forms/new'), drawn: like('limit.reached.shapes'), holds: with_({ notices: false }) },
+  // An address outside of the organization (T17): it says yes before a message goes to it.
+  { name: 'form settings, an address that has not said yes', template: 'form_edit.html', who: owner, path: at(`/admin/forms/${form.id}/edit`), drawn: 'form.notify.waits', act: (here) => asksStranger(here) },
+  { name: 'form settings, an address that no link has gone to', template: 'form_edit.html', who: owner, path: at('/admin/forms/tells-1/edit'), drawn: words('form.notify.waits'), holds: tells(stranger), act: ({ page }) => notice(page, 'gets no emails yet') },
+  { name: 'form settings, an address that no link can go to', template: 'form_edit.html', who: owner, path: at('/admin/forms/tells-1/edit'), drawn: words('form.notify.waits'), holds: tells('sales@lind'), act: ({ page }) => notice(page, 'No email can be sent to this address. Check that it is written in full.') },
+  { name: 'form settings, an address that got its emails for today', template: 'form_edit.html', who: owner, path: at(`/admin/forms/${form.id}/edit`), drawn: words('form.notify.waits'), act: async (here) => {
+    await saysWhere(here.page, here.hosted);
+    for (const said of [`We sent a link to ${stranger}.`, `We sent a link to ${stranger}.`, 'This address got its emails for today. Try again tomorrow.']) {
+      await here.page.goto(at(`/admin/forms/${form.id}/edit`)(here.hosted)); // Without what the last press said.
+      await button(here.page, 'Send the link again').click();
+      await says(here.page, said);
+    }
+  } },
+  { name: 'the question whether an address gets the messages', template: 'account_state.html', drawn: 'confirm.link.notify', act: async (here) => {
+    await opensItsLink(here);
+    await expect(button(here.page, 'Yes, send them here')).toBeVisible();
+  } },
+  { name: 'the address said yes', template: 'account_state.html', drawn: 'confirm.link.notify.done', act: async (here) => {
+    await opensItsLink(here);
+    await button(here.page, 'Yes, send them here').click();
+    await heading(here.page, /^You get the new messages of/);
+  } },
+  { name: 'a link to the messages that was used', template: 'account_state.html', drawn: words('auth.verify.old'), act: async (here) => {
+    const link = await opensItsLink(here);
+    await button(here.page, 'Yes, send them here').click();
+    await heading(here.page, /^You get the new messages of/);
+    await here.page.goto(link);
+    await heading(here.page, 'This link is too old');
+  } },
   { name: 'form settings, with a plan that has no emails', template: 'form_edit.html', who: owner, path: at(`/admin/forms/${form.id}/edit`), drawn: like('limit.reached.shapes'), holds: with_({ notices: false }) },
   { name: 'waitlist settings, with a plan that has no emails', template: 'waitlist_edit.html', who: owner, path: at(`/admin/waitlists/${list.id}/edit`), drawn: like('limit.reached.shapes'), holds: with_({ waitlistMail: false }) },
   { name: 'forms, with every form there may be', template: 'dashboard.html', who: admin, path: at('/admin/forms'), drawn: 'limit.reached.shapes', holds: with_({ forms: 1 }) },

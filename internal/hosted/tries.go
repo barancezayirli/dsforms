@@ -13,6 +13,7 @@ import (
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/google/uuid"
 )
@@ -113,7 +114,7 @@ func countedAs(typed string) string {
 		email = strings.TrimSpace(typed)
 	}
 	const longest = 320 // no address is longer
-	return strings.ToLower(email[:min(len(email), longest)])
+	return sender.Folded(email[:min(len(email), longest)])
 }
 
 // Try counts a password before it is compared. It is the same for an email that has no

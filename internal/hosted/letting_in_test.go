@@ -255,6 +255,7 @@ func TestANoticeGoesWhereTheFormSaysNow(t *testing.T) { // ORG-AC20, ORG-R13, OR
 	}
 	f.comes(0, 0, night.Add(-day), ids...)
 	f.comes(0, 0, night.Add(-day), "s1", "s2")
+	f.by(func(m *service.Main) error { return support.HadBefore(m.DB(), f.ids[0], "new@people.example") })
 	f.sql(0, "UPDATE forms SET email_to = 'new@people.example', webhook_url = 'http://hook.example/new'")
 	f.allows(0, 2*many)
 	f.starts(setup{}).looks()
@@ -300,6 +301,7 @@ func TestWhatHadNobodyToTellIsNotToldLater(t *testing.T) { // ORG-AC20, ORG-D15
 				r.sendsBy(who)
 				f.is("ORG-AC20 there is", f.where(0), "m1 in, s1 in")
 				f.hasTold("ORG-D15 with who was there to be told", tc.want...)
+				f.by(func(m *service.Main) error { return support.HadBefore(m.DB(), f.ids[0], "late@people.example") })
 				f.sql(0, "UPDATE forms SET email_to = 'late@people.example', webhook_url = 'http://hook.example/late'", "UPDATE waitlists SET confirm_subject = 'Late'")
 				f.allows(0, 6)
 				r.looks()
@@ -533,7 +535,7 @@ func TestAMessageThatIsDeletedMeanwhileIsNoTrouble(t *testing.T) { // ORG-AC20
 	f := waiting(t, "m1", "m2", "m3", "s1")
 	f.allows(0, 9)
 	gone := false
-	f.answers(func(string) error {
+	f.answersInTurn(func(string) error {
 		if !gone {
 			gone = true
 			f.sql(0, "DELETE FROM submissions WHERE id = 'm2'")

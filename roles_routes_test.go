@@ -45,7 +45,7 @@ var theTable = []struct {
 		"POST /admin/quarantine/empty", "POST /admin/waitlists/{id}/entries/{entryID}/delete"}},
 	{"export", false, []string{"GET /admin/forms/{id}/export", "GET /admin/waitlists/{id}/export"}},
 	{"forms", false, []string{"GET /admin/forms/new", "POST /admin/forms/new", "GET /admin/forms/{id}/edit", "POST /admin/forms/{id}/edit",
-		"POST /admin/forms/{id}/delete", "POST /admin/forms/{id}/test-webhook"}},
+		"POST /admin/forms/{id}/delete", "POST /admin/forms/{id}/test-webhook", "POST /admin/forms/{id}/send-link"}},
 	{"waitlists", false, []string{"GET /admin/waitlists/new", "POST /admin/waitlists/new", "GET /admin/waitlists/{id}/edit", "POST /admin/waitlists/{id}/edit", "POST /admin/waitlists/{id}/delete"}},
 	{"rules", false, []string{"GET /admin/rules", "POST /admin/rules", "POST /admin/rules/{id}/delete"}},
 	{"sending to a waitlist", false, []string{"GET /admin/waitlists/{id}/broadcast", "POST /admin/waitlists/{id}/broadcast", "GET /admin/waitlists/{id}/broadcasts/{bid}"}},
@@ -58,7 +58,7 @@ var theTable = []struct {
 }
 
 // ofOrganizations are the routes that only the service has.
-var ofOrganizations = regexp.MustCompile(` /admin/(members|organizations?|plan)\b`)
+var ofOrganizations = regexp.MustCompile(`( /admin/(members|organizations?|plan)\b|/send-link$)`)
 
 // routeAsks is a route of a table: what it asks somebody to be allowed, or why nothing.
 type routeAsks struct {

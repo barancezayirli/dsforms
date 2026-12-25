@@ -99,7 +99,8 @@
       return;
     }
     e.preventDefault();
-    var name = by ? by.textContent.trim() || by.getAttribute('aria-label') : '';
+    // The server can name the yes itself, where the button says more.
+    var name = form.getAttribute('data-confirm-yes') || (by ? by.textContent.trim() || by.getAttribute('aria-label') : '');
     ask(box, title, text, name, function () {
       answered = form;
       unasked(true);

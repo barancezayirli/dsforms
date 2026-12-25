@@ -15,6 +15,7 @@ import (
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -104,7 +105,7 @@ func TestWaitlistSubmitJSONSuccess(t *testing.T) {
 	if n != 1 {
 		t.Errorf("entries = %d, want 1", n)
 	}
-	if !m.Wait(time.Second) || m.letterCount() != 1 {
+	if !m.Wait(support.Hangs) || m.letterCount() != 1 {
 		t.Errorf("expected one confirmation email, got %d", m.letterCount())
 	}
 	if m.letters[0].To != "a@x.com" || !strings.Contains(typedOut(m.letters[0].Letter), "#1") {
@@ -116,7 +117,7 @@ func TestWaitlistSubmitDuplicateNoSecondEmail(t *testing.T) {
 	t.Parallel()
 	_, m, r := setupWaitlistSubmit(t)
 	_ = postWaitlist(r, "wl", url.Values{"email": {"a@x.com"}}, "application/json")
-	m.Wait(time.Second)
+	m.Wait(support.Hangs)
 	w := postWaitlist(r, "wl", url.Values{"email": {"a@x.com"}}, "application/json")
 	var resp struct {
 		Position      int  `json:"position"`
@@ -290,7 +291,7 @@ func TestWaitlistSubmitRedirectRefusedStillStoresEntry(t *testing.T) {
 	if entries[0].Email != "a@example.org" {
 		t.Errorf("stored email = %q, want a@example.org", entries[0].Email)
 	}
-	if !m.Wait(2 * time.Second) {
+	if !m.Wait(support.Hangs) {
 		t.Error("no confirmation sent; a refused redirect must not suppress it")
 	}
 }

@@ -107,6 +107,8 @@ type formEditData struct {
 	Addresses Addresses
 	// MailBox says that the plan has no emails of messages, nil where it has them.
 	MailBox map[string]any
+	// AsksYes says that the address gets none yet, nil where nothing is to be said.
+	AsksYes map[string]any
 }
 
 // Kept is the form as stored. The heading, the address and the code to copy
@@ -376,7 +378,7 @@ func (h *AdminHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
 		h.Broke(w, fmt.Errorf("create form: %w", err))
 		return
 	}
-	h.tell(w, "success", "Form created.")
+	h.tellSaved(w, r, "Form created.", f.EmailTo)
 	http.Redirect(w, r, h.Root+"/admin/forms/"+f.ID+"/edit", http.StatusFound)
 }
 
@@ -409,6 +411,10 @@ func (h *AdminHandler) settings(w http.ResponseWriter, r *http.Request, typed st
 	data.PageData = h.Shell(w, r, title, "forms")
 	box, degraded := h.noEmail(r, hasNoticeEmails, noNoticeEmails)
 	data.MailBox, data.Degraded = box, data.Degraded || degraded
+	if box == nil {
+		data.AsksYes, degraded = h.yesBox(typed.ID, data.Kept().EmailTo)
+		data.Degraded = data.Degraded || degraded
+	}
 	data.Addresses = h.addresses()
 	stats, err := h.Store.PerFormStats(access.OnlyForms([]string{typed.ID}))
 	switch {
@@ -466,7 +472,7 @@ func (h *AdminHandler) EditForm(w http.ResponseWriter, r *http.Request) {
 		log.Printf("edit form: update %s: %v", id, err)
 		h.refuse(w, r, typed, nil, notSaved)
 	default:
-		h.tell(w, "success", "Saved.")
+		h.tellSaved(w, r, "Saved.", f.EmailTo)
 		http.Redirect(w, r, h.Root+"/admin/forms/"+id+"/edit", http.StatusFound)
 	}
 }

@@ -25,7 +25,7 @@ type PutBack struct {
 
 	// Departed are the addresses of those who are out of the organization, to which none of
 	// its forms sends: every address each had while they were in it, but one that a member
-	// has now.
+	// has now, and one that said yes since (a removal ends the yes there was before).
 	Departed []string
 }
 
@@ -37,11 +37,13 @@ func (m *Main) BeginPutBack(organization string) (*PutBack, error) {
 	}
 	p := &PutBack{m: m, tx: tx, organization: organization}
 	p.Departed, err = dbconn.All(tx, dbconn.Text,
-		`SELECT email FROM leavers WHERE organization_id = ?
-		UNION SELECT email FROM former_emails WHERE organization_id = ?
-			AND user_id NOT IN (SELECT user_id FROM members WHERE organization_id = ?)
-			AND email NOT IN (SELECT u.username FROM members m JOIN users u ON u.id = m.user_id WHERE m.organization_id = ?)`,
-		organization, organization, organization, organization)
+		`SELECT email FROM (SELECT email FROM leavers WHERE organization_id = ?1
+		UNION SELECT email FROM former_emails WHERE organization_id = ?1
+			AND user_id NOT IN (SELECT user_id FROM members WHERE organization_id = ?1)
+			AND email NOT IN (SELECT u.username FROM members m JOIN users u ON u.id = m.user_id WHERE m.organization_id = ?1))
+		WHERE email COLLATE NOCASE NOT IN
+			(SELECT email FROM notice_addresses WHERE organization_id = ?1 AND said_yes IS NOT NULL)`,
+		organization)
 	if err != nil {
 		p.Close()
 		return nil, fmt.Errorf("put back organization %s: who left it: %w", organization, err)

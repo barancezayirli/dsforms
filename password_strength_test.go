@@ -19,6 +19,7 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
@@ -238,13 +239,15 @@ func (p *program) runs(t *testing.T, args ...string) (site string, printed *byte
 	if p.unheard != nil {
 		cmd.Stderr = readLater{&output, p.unheard}
 	}
-	if err := cmd.Start(); err != nil {
+	over, err := ownprocess.Start(cmd)
+	if err != nil {
 		t.Fatal(err)
 	}
 	ended = make(chan struct{})
 	go func() {
 		defer close(ended)
 		_ = cmd.Wait() // it is killed, or its output says why it ended
+		over()
 	}()
 	p.stop = func() {
 		if p.unheard != nil {

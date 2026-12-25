@@ -331,8 +331,10 @@ func noun(n int, one, many string) string {
 	return many
 }
 
-// Waits is the box of what waits, or nil where nothing does. It says first what becomes of
-// all that wait, then which are deleted first, then why they wait.
+// Waits is the box of what waits, or nil where nothing does. Its title says how many wait, and
+// its text why they do, what becomes of them and when the first are deleted. From a week before
+// that, the title says how many are deleted and when, the text begins with how many wait, and no
+// date follows.
 func (a Asking) Waits(w WaitingNow) map[string]any {
 	sum := SumWaiting(w.Days)
 	messages, signUps, first := sum.Messages, sum.SignUps, sum.First
@@ -346,23 +348,17 @@ func (a Asking) Waits(w WaitingNow) map[string]any {
 	if all == 0 {
 		return nil
 	}
-	said := becomes(messages, signUps, w.Mail)
-
-	// From a week before the first of them go: how many, and when. Those whose day has passed
-	// and that are still there go with today's. Before that, the day.
-	it := "It"
-	if messages == 0 {
-		it = "The sign-up"
+	icon := clockIcon
+	if messages > 0 {
+		icon = "tray"
 	}
+	title := HowMany(messages, signUps) + " " + noun(all, "waits", "are waiting")
+
+	// Those whose day has passed and that are still there go with today's.
 	last := max(daysLeft(w.Now, first), 0)
-	switch when := inDays(last); {
-	case all == 1 && when != "":
-		said = append(said, it+" is deleted "+when+".")
-	case all == 1:
-		said = append(said, it+" is deleted on "+Day(first)+".")
-	case when == "":
-		said = append(said, "The first is deleted on "+Day(first)+".")
-	default:
+	when := inDays(last)
+	var said []string
+	if when != "" {
 		var goMessages, goSignUps int
 		for _, day := range w.Days {
 			switch {
@@ -373,7 +369,9 @@ func (a Asking) Waits(w WaitingNow) map[string]any {
 				goSignUps += day.Count
 			}
 		}
-		said = append(said, HowMany(goMessages, goSignUps)+" "+noun(goMessages+goSignUps, "is", "are")+" deleted "+when+".")
+		said = []string{title + "."}
+		icon = clockIcon
+		title = HowMany(goMessages, goSignUps) + " " + noun(goMessages+goSignUps, "is", "are") + " deleted " + when
 	}
 
 	if why := a.why(sum.Months, w.Rooms); why != "" {
@@ -382,7 +380,18 @@ func (a Asking) Waits(w WaitingNow) map[string]any {
 	if old > 0 {
 		said = append(said, "A new month does not free the old "+noun(old, "one", "ones")+".")
 	}
-	return a.box(clockIcon, HowMany(messages, signUps)+" "+noun(all, "waits", "are waiting"), strings.Join(said, " "))
+	said = append(said, becomes(messages, signUps, w.Mail)...)
+
+	switch {
+	case when != "":
+	case all == 1 && messages == 0:
+		said = append(said, "The sign-up is deleted on "+Day(first)+".")
+	case all == 1:
+		said = append(said, "It is deleted on "+Day(first)+".")
+	default:
+		said = append(said, "The first is deleted on "+Day(first)+".")
+	}
+	return a.box(icon, title, strings.Join(said, " "))
 }
 
 // becomes is what happens to all that wait once there is room. mail says that the emails
@@ -395,7 +404,7 @@ func becomes(messages, signUps int, mail bool) []string {
 		if mail {
 			email = ", and the " + noun(messages, "email you missed is", "emails you missed are") + " sent"
 		}
-		return []string{noun(messages, "It moves", "They move") + " to the inbox" + room + email + "."}
+		return []string{"The " + noun(messages, "message moves", "messages move") + " to the inbox" + room + email + "."}
 	case messages == 0:
 		if mail {
 			email = ", and they get their email"

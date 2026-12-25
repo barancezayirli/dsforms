@@ -138,6 +138,10 @@ test('ORG-AC5: a wrong password, as whoever signs in sees it', async ({ page }) 
   await page.goto('/admin/login');
   await signsIn(page, ada, 'a passphrase that is wrong');
   for (const words of ['Invalid email or password.', 'Just signed up? Open the link in our email first.']) await expect(main(page)).toContainText(words);
+  await expect(field(page, 'Email'), 'what was typed').toHaveValue(ada);
+  await expect(field(page, 'Password')).toBeFocused();
+  await expect(field(page, 'Password')).toHaveValue('');
+  expect(new URL(page.url()).pathname + new URL(page.url()).search, 'nothing that was typed is in the address').toBe('/admin/login');
 });
 
 test('ORG-AC7: too many tries, as whoever waits sees it', async ({ page, allowStatus }) => {
@@ -245,6 +249,8 @@ for (const javaScriptEnabled of [true, false]) {
 const unseen: Record<string, string> = {
   'Something went wrong': 'the data has to fail; hosted_untold_test.go and TestWhatCanNotBeReadIsNoOldLink make it fail',
   'Something went wrong and your email was not changed. Try again.': 'as the one before',
+  'It worked for 7 days. Ask': 'a week has to pass; TestALinkThatNoLongerWorks lets it pass',
+  'to send it again.': 'as the one before',
   'We are sending a link to':'the mail server has to be slow; the test after this one has one that is',
 };
 
@@ -398,6 +404,23 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
   await field(page, 'Email').fill(ada);
   await button(page, 'Send the link').click();
   await look('forgot.html');
+  // The link that asks an address outside of the organization for its yes: the question, the yes, the link used.
+  const outsider = 'sales@lind.example';
+  await mia.goto(hosted.at('Acme', '/admin/forms/acme-form/edit'));
+  await main(mia).getByLabel('Notify address', { exact: true }).fill(outsider);
+  await button(mia, 'Save changes').click();
+  await mia.waitForURL(/\/edit$/);
+  const asks = await linkTo(mail, hosted, outsider);
+  const theirs = await (await browser.newContext({ baseURL: hosted.url })).newPage();
+  await theirs.goto(asks);
+  await state(theirs);
+  await button(theirs, 'Yes, send them here').click();
+  await heading(theirs, /^You get the new messages of/);
+  await state(theirs);
+  await theirs.goto(asks);
+  await heading(theirs, 'This link is too old');
+  await state(theirs);
+
   await mail.stop();
   const account = hosted.at('Acme', '/admin/account');
   await page.goto(account);

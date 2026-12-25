@@ -9,13 +9,13 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/plan"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/urlsafe"
 	"github.com/go-chi/chi/v5"
@@ -39,19 +39,25 @@ type emailSent struct {
 
 // sendKept sends an email after the answer, and keeps under key whether it went out. A later
 // one under the same key takes its place, and what becomes of the earlier is told no more.
-// done is closed once that is known.
-func (a *Accounts) sendKept(key, to string, until time.Time, send func() error) (done <-chan struct{}) {
+// done is closed once that is known. Each of ended is called, with a.mu held, in the one step
+// that notes it, and also where send panics.
+func (a *Accounts) sendKept(key, to string, until time.Time, send func() error, ended ...func()) (done <-chan struct{}) {
 	mine, over := &emailSent{to: to, until: until}, make(chan struct{})
 	a.mu.Lock()
 	a.sent[key] = mine
 	a.mu.Unlock()
 	a.Work.Go("email", func() {
 		defer close(over)
-		if err := send(); err != nil {
+		failed := true // until send has returned without an error
+		defer func() {
 			a.mu.Lock()
 			defer a.mu.Unlock()
-			mine.failed = true
-		}
+			mine.failed = failed
+			for _, end := range ended {
+				end()
+			}
+		}()
+		failed = send() != nil
 	})
 	return over
 }
@@ -218,7 +224,7 @@ func (a *Accounts) inviteData(o opened) (d handler.InviteData, err error) {
 		Words: []handler.Piece{{Text: by.Username, Strong: true}, {Text: " invites you to "}, {Text: organization.Name, Strong: true},
 			{Text: " as " + says.one + ". " + says.sentence}}}
 	switch {
-	case o.who.ID != "" && strings.EqualFold(o.who.Username, o.invite.Email):
+	case o.who.ID != "" && sender.Folded(o.who.Username) == sender.Folded(o.invite.Email):
 		d.State = "join"
 		d.Title += "?"
 	case o.who.ID != "":
@@ -338,7 +344,7 @@ func (a *Accounts) answerInvite(w http.ResponseWriter, r *http.Request) {
 }
 
 // theirs says whether an invite was sent to whoever is signed in.
-func theirs(o opened) bool { return strings.EqualFold(o.who.Username, o.invite.Email) }
+func theirs(o opened) bool { return sender.Folded(o.who.Username) == sender.Folded(o.invite.Email) }
 
 // gone answers a request whose invite is no more.
 func (a *Accounts) gone(w http.ResponseWriter, r *http.Request) {

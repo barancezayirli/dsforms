@@ -22,13 +22,15 @@ const (
 // tooManyInvites is the same whichever count refused, and whatever is known of the address.
 const tooManyInvites = "Too many invites were sent. Try again later."
 
-// countInvites makes the counts of the invites.
-func (a *Accounts) countInvites() {
+// countSent makes the counts of the invites, and those of the links that ask an address for
+// its yes: as large, and of their own (notify.go).
+func (a *Accounts) countSent() {
 	count := func(burst int, every time.Duration) *ratelimit.Limiter {
 		return slowly(burst, every, a.Now, a.Work)
 	}
 	day := func() *ratelimit.Limiter { return count(invitesInADay, 24*time.Hour/invitesInADay) }
 	a.invitesOf, a.invitesBy, a.invitesTo = day(), day(), count(invitesToOne, nextInviteTo)
+	a.linksOf, a.linksBy = day(), day()
 }
 
 // slowly is a count that fills up again slowly, and is kept until it is full, so that none
@@ -43,22 +45,37 @@ func slowly(burst int, every time.Duration, now func() time.Time, work *underway
 // off what may go to one address from all of them, whether or not it has an account. refusal is what
 // the page says when there is none left, and "" otherwise. by is the id of an account.
 func (a *Accounts) MayInvite(organization, by, email string) (refusal string) {
-	var taken []func()
 	// The address comes last: what is refused for another reason uses up nothing of it.
-	for _, one := range []struct {
-		in  *ratelimit.Limiter
-		key string
-	}{{a.invitesOf, organization}, {a.invitesBy, by}, {a.invitesTo, countedAs(email)}} {
-		back, ok := one.in.Try(one.key)
-		if !ok {
-			for _, back := range taken {
-				back()
-			}
-			return tooManyInvites
-		}
-		taken = append(taken, back)
+	if _, ok := oneOfEach(share{a.invitesOf, organization}, share{a.invitesBy, by}, share{a.invitesTo, countedAs(email)}); !ok {
+		return tooManyInvites
 	}
 	return ""
+}
+
+// share is what one key has of one count.
+type share struct {
+	in  *ratelimit.Limiter
+	key string
+}
+
+// oneOfEach takes one off each share, or off none where one of them is used up. back gives
+// back what was taken.
+func oneOfEach(shares ...share) (back func(), ok bool) {
+	var taken []func()
+	back = func() {
+		for _, back := range taken {
+			back()
+		}
+	}
+	for _, one := range shares {
+		give, ok := one.in.Try(one.key)
+		if !ok {
+			back()
+			return nil, false
+		}
+		taken = append(taken, give)
+	}
+	return back, true
 }
 
 // SettleLeavers takes the addresses of those who are out of an organization off its forms, and

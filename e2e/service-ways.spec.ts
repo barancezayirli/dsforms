@@ -244,6 +244,45 @@ test.describe('with the script', () => {
   }
 });
 
+test.describe('leaving an organization, whatever its name', () => {
+  const names = ['Boxworks', 'W'.repeat(60)];
+  test.use({ holds: { organizations: names.map((name) => ({ name, members: [{ email: people.owner, role: 'owner' }, { email: people.admin, role: 'admin' }] })) } });
+
+  for (const javaScriptEnabled of [true, false]) {
+    test(`ORG-AC14, org.leave: the button is one line with its mark, and the yes is "Leave", with JavaScript ${javaScriptEnabled ? 'on' : 'off'}`, async ({ browserOf, hosted }) => {
+      const page = await (await browserOf(people.admin, { javaScriptEnabled })).newPage();
+      for (const name of names) {
+        await page.goto(hosted.at(name, '/admin/organization'));
+        const opens = button(page, /^Leave/);
+        expect(withoutMarks((await opens.textContent())!).trim()).toBe(`Leave ${name}`);
+        for (const width of [320, 390, 1280]) {
+          await page.setViewportSize({ width, height: 900 });
+          const is = await opens.evaluate((el) => {
+            const [box, card, mark] = [el, el.closest('.card')!, el.querySelector('svg')!].map((one) => one.getBoundingClientRect());
+            const text = document.createRange();
+            text.selectNodeContents(el);
+            const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+            const lines: DOMRect[] = [];
+            while (texts.nextNode()) if (texts.currentNode.textContent!.trim()) { text.selectNodeContents(texts.currentNode); lines.push(...text.getClientRects()); }
+            const middle = ({ top, bottom }: { top: number; bottom: number }) => Math.round((top + bottom) / 2);
+            const wrong: string[] = [];
+            if (Math.max(...lines.map(middle)) - Math.min(...lines.map(middle)) > 4) wrong.push(`its words are on lines at ${[...new Set(lines.map(middle))]}`);
+            if (Math.abs(middle(mark) - middle(lines[0])) > 4 || mark.right > lines[0].left + 1) wrong.push('its mark is not beside the first word');
+            if (box.left < card.left + 10 || box.right > card.right - 10) wrong.push(`it is ${Math.round(box.left)} to ${Math.round(box.right)} in a card of ${Math.round(card.left)} to ${Math.round(card.right)}`);
+            return wrong;
+          });
+          expect.soft(is, `"Leave ${name.slice(0, 10)}" at ${width} px`).toEqual([]);
+        }
+        await page.setViewportSize({ width: 390, height: 900 });
+        await opens.click();
+        const asked = javaScriptEnabled ? page.getByRole('dialog') : main(page);
+        await expect.poll(async () => withoutMarks((await asked.getByRole('heading').first().textContent()) ?? '').trim()).toBe(`Leave ${name}?`);
+        expect.soft((await asked.locator('.btn').allTextContents()).map((one) => withoutMarks(one).trim()), 'the two answers').toEqual(['Leave', 'Cancel']);
+      }
+    });
+  }
+});
+
 test.describe('the page that asks, with the widest names there are', () => {
   const [name, wide] = ['W'.repeat(60), `${'w'.repeat(48)}@example.com`];
   test.use({ holds: { organizations: [{ name, members: [{ email: people.owner, role: 'owner' }, { email: wide, role: 'admin' }] }] }, javaScriptEnabled: false });

@@ -86,6 +86,17 @@ func (o *outside) answers(says func(line string) error) {
 	o.says = says
 }
 
+// answersInTurn is answers for a says that keeps something: it is asked once at a time. An email
+// and a chat go out at the same moment, so it may not wait for another notice.
+func (o *outside) answersInTurn(says func(line string) error) {
+	var turn sync.Mutex
+	o.answers(func(line string) error {
+		turn.Lock()
+		defer turn.Unlock()
+		return says(line)
+	})
+}
+
 // all is what was told until now, in the order of the alphabet, or as it came.
 func (o *outside) all() []string { return slices.Sorted(slices.Values(o.asTold())) }
 
@@ -100,6 +111,10 @@ type emails struct{ *outside }
 
 func (e emails) SendNotification(form store.Form, sub store.Submission) error {
 	return e.take("email", form.EmailTo+" "+sub.ID)
+}
+
+func (e emails) SendNotificationOutside(form store.Form, sub store.Submission, _ string) error {
+	return e.SendNotification(form, sub)
 }
 
 func (e emails) SendLetter(to, subject string, l letter.Letter) error {
@@ -243,6 +258,7 @@ func newFolder(t testing.TB, n int) *folder {
 		f.must(main.AddAddress(one.ID, service.AForm, form.ID))
 		f.must(main.AddAddress(one.ID, service.AWaitlist, list.ID))
 		f.must(errors.Join(own.CreateForm(form), own.CreateWaitlist(list), own.Close()))
+		f.must(support.HadBefore(main.DB(), one.ID, form.EmailTo))
 	}
 	// That they were put on a plan is no news.
 	looks, err := main.ToLookAt()

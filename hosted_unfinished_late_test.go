@@ -315,9 +315,11 @@ func TestSlow_WhatIsSentBeyondWhatIsKeptHasTenSeconds(t *testing.T) { // ORG-AC3
 		t.Fatal(err)
 	}
 	itsSite := listens(t, install)
-	onIt := map[string]*begun{
-		"a message":  begins(t, itsSite, "/f/f1", urlencoded, "message=zz-late"),
-		"a question": begins(t, itsSite, "/mcp", "application/json", initialize, "Authorization: Bearer "+token),
+	onIt := map[string]func(t *testing.T) *begun{
+		"a message": func(t *testing.T) *begun { return begins(t, itsSite, "/f/f1", urlencoded, "message=zz-late") },
+		"a question": func(t *testing.T) *begun {
+			return begins(t, itsSite, "/mcp", "application/json", initialize, "Authorization: Bearer "+token)
+		},
 	}
 
 	t.Run("each", func(t *testing.T) {
@@ -336,13 +338,19 @@ func TestSlow_WhatIsSentBeyondWhatIsKeptHasTenSeconds(t *testing.T) { // ORG-AC3
 				}
 			})
 		}
-	})
-	for what, b := range onIt {
-		b.sendsTheRest(t)
-		if status, said, err := b.hears(longest); status != http.StatusOK || err != nil {
-			t.Errorf("ORG-AC29 %s that an install is sent slowly is answered %d %.200q, %v", what, status, said, err)
+		// Each begins as it is its turn to run: an install waits for minutes, and not for ever.
+		for what, comes := range onIt {
+			t.Run(what+" on an install", func(t *testing.T) {
+				t.Parallel()
+				b := comes(t)
+				<-time.After(limit + time.Second) // the time itself is what is tested
+				b.sendsTheRest(t)
+				if status, said, err := b.hears(longest); status != http.StatusOK || err != nil {
+					t.Errorf("ORG-AC29 %s that an install is sent slowly is answered %d %.200q, %v", what, status, said, err)
+				}
+			})
 		}
-	}
+	})
 }
 
 // TestWhatNobodyReadsAheadHasThatTimeToo: of a kind that is not read, there is room or not, so

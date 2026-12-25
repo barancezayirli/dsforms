@@ -39,6 +39,7 @@ func testRouterWith(t *testing.T, change func(*serverDeps)) (*chi.Mux, *store.St
 		templates: shippedTemplates(t),
 		everyone:  roles.Everything(),
 		limits:    handler.NoLimits{},
+		work:      untilTheEnd(t),
 	}
 	change(&deps)
 	return routes(deps), s

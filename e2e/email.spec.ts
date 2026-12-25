@@ -14,6 +14,7 @@ interface Letter {
   Facts?: { Name: string; Value: string }[];
   Body?: { Text: string; Own?: boolean }[];
   Items?: { Title: string; Note: string; Value: string }[];
+  MoreFacts?: string; MoreBody?: string; MoreItems?: string;
   Button?: Link; After?: string; Foot: string; FootLink?: Link;
 }
 
@@ -39,6 +40,14 @@ const daily = (names: string[]): Letter => ({
   Foot: 'You get this once a day, only when something was held.',
 });
 
+const named = (word: string): Letter => ({
+  Brand: 'Formward', Mark: true, Title: `Join ${word}`, Intro: `Ada asks you to join ${word}.`,
+  Facts: [{ Name: word, Value: word }], MoreFacts: `And 2 more fields of ${word}.`, Body: [{ Text: word }], MoreBody: `More of ${word}.`,
+  Items: [{ Title: word, Note: word, Value: 'score 6' }], MoreItems: `And 2 more of ${word}.`,
+  Button: { Text: `Join ${word}`, URL: `${site}/invite/x` }, After: `You don't know ${word}?`,
+  Foot: `You get this because of ${word}.`, FootLink: { Text: `Leave ${word}`, URL: site },
+});
+
 const letters = {
   arabic: message('مرحبا يا آدا.'),
   hebrew: message('שלום, עדה!'),
@@ -46,6 +55,10 @@ const letters = {
   daily: daily(['Ada', 'Mehmet Yılmaz', long, 'مرحبا '.repeat(16).trim(), 'mehmet.yilmaz.with.a.long.address@example.net']),
   long: message(long.repeat(5)),
   waitlist: { Brand: long, Title: `You are number 3, ${long}`, Body: [{ Text: `Hi ${long}, see https://boxworks.example/${long}`, Own: true }], Foot: `You get this because you joined ${long}` },
+  // The longest name an organization can have, in quotes and set apart, in a sentence of each part.
+  name: named(`“\u2068${'W'.repeat(60)}\u2069”`),
+  // A word of nobody's quotes, as an email address is.
+  word: named(`${'W'.repeat(48)}@example.com`),
 } satisfies Record<string, Letter>;
 
 let pages: Record<keyof typeof letters, string>;
@@ -125,10 +138,23 @@ for (const width of [390, 1280]) {
 
 // 195 is a phone of 390 at 200 %.
 for (const width of [195, 320, 390, 1280]) {
-  for (const name of ['daily', 'long', 'waitlist', 'arabic'] as const) {
+  for (const name of ['daily', 'long', 'waitlist', 'arabic', 'name', 'word'] as const) {
     test(`T10-S2: at ${width} the ${name} email has no sideways scroll`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.setContent(pages[name]);
+      const cut = await page.evaluate(() => {
+        const beyond: string[] = [];
+        const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        const drawn = document.createRange();
+        while (texts.nextNode()) {
+          const text = texts.currentNode as Text;
+          drawn.selectNodeContents(text);
+          const room = text.parentElement!.closest('a.b')?.getBoundingClientRect() ?? { left: 0, right: innerWidth };
+          if (text.data.trim() && [...drawn.getClientRects()].some(({ left, right }) => left < room.left - 1 || right > room.right + 1)) beyond.push(text.data.trim().slice(0, 40));
+        }
+        return beyond;
+      });
+      expect.soft(cut, 'words beyond the window, or beyond their button').toEqual([]);
       await expectNoSidewaysScroll(page);
     });
   }

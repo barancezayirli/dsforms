@@ -84,7 +84,9 @@ func TestAnEmailHasOneAccountWhateverItsCapitals(t *testing.T) { // ORG-AC2, ORG
 		{"Jürgen@x.example", "jüRGEN@x.example", true},
 
 		{"jürgen@x.example", "jÜrgen@x.example", false},
-		{"ken@x.example", "\u212Aen@x.example", false}, // the sign for kelvin, whose small letter is k
+		{"ken@x.example", "\u212Aen@x.example", false},         // the sign for kelvin, whose small letter is k
+		{"ken@think.example", "ken@thin\u212A.example", true},  // in a domain it is a k (UTS 46)
+		{"ken@think.example", "ken@th\u0130nk.example", false}, // and this an i with a dot of its own, another domain
 		{"jo_e@x.example", "joXe@x.example", false},
 		{"jo%@x.example", "joanne@x.example", false},
 		{"ada@x.example", "ada+shop@x.example", false},

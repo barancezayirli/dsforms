@@ -78,23 +78,30 @@ func TestAListOfIDsHasNoEnd(t *testing.T) { // ORG-AC30, GRD-AC23
 // TestAsManyFormsAsThereAreMayBeSeen: whatever is read for some forms, and what clears for them.
 func TestAsManyFormsAsThereAreMayBeSeen(t *testing.T) { // GRD-AC23, ORG-AC30
 	t.Parallel()
-	w := aWorld(t)
+	w := aWorld(t) // the reads share it: they change nothing
 	many := access.OnlyForms(manyMore("f1"))
 	few := reads(access.OnlyForms([]string{"f1"}))
 	for name, reads := range reads(many) {
-		answer, err := few[name](w)
-		if err != nil {
-			t.Fatal(err)
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			answer, err := few[name](w)
+			if err != nil {
+				t.Fatal(err)
+			}
+			answers, err := reads(w)
+			if got, want := fmt.Sprintf("%+v", answers), fmt.Sprintf("%+v", answer); err != nil || got != want {
+				t.Errorf("for a form and 40,000 that are not there it says %.300s, %v; want %.300s", got, err, want)
+			}
+		})
+	}
+	t.Run("what clears", func(t *testing.T) {
+		t.Parallel()
+		w := aWorld(t)
+		if n, err := w.DeleteHeld([]string{"h0"}, many); n != 1 || err != nil {
+			t.Errorf("DeleteHeld for as many forms deleted %d, %v; want 1", n, err)
 		}
-		answers, err := reads(w)
-		if got, want := fmt.Sprintf("%+v", answers), fmt.Sprintf("%+v", answer); err != nil || got != want {
-			t.Errorf("%s for a form and 40,000 that are not there: %.300s, %v; want %.300s", name, got, err, want)
+		if n, err := w.ClearHeld(HeldFilter{Forms: many}, 2); n != 2 || err != nil {
+			t.Errorf("ClearHeld for as many forms deleted %d, %v; want 2", n, err)
 		}
-	}
-	if n, err := w.DeleteHeld([]string{"h0"}, many); n != 1 || err != nil {
-		t.Errorf("DeleteHeld for as many forms deleted %d, %v; want 1", n, err)
-	}
-	if n, err := w.ClearHeld(HeldFilter{Forms: many}, 2); n != 2 || err != nil {
-		t.Errorf("ClearHeld for as many forms deleted %d, %v; want 2", n, err)
-	}
+	})
 }

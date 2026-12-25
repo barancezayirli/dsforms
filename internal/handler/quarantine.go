@@ -55,6 +55,9 @@ type QuarantineHandler struct {
 	Base
 	Store  QuarantineStore
 	Limits Limits
+	// Consents is AdminHandler.Consents, for what is said of the emails that giving back
+	// sends. nil on an install.
+	Consents Consents
 
 	// Notifier and Webhook send what was withheld while a submission sat in
 	// quarantine. The hold path withholds *both*, so restoring must make good on
@@ -474,6 +477,7 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 				may, err := h.Plan.InForce()
 				email = logged("quarantine: the plan", err) || may.Notices
 			}
+			email = email && emailGoes(h.Consents, form.EmailTo, selected.CreatedAt)
 			selected.Sends = err == nil && (email || chat)
 		}
 		// The meter never reads as full at the threshold itself: a submission

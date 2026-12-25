@@ -57,11 +57,19 @@ func notice(t *testing.T, a answer, words string) answer {
 	return answer{}
 }
 
-// ofWaiting fails when a notice that something waits has the tick of something done.
+// messagesWait begins a box about messages that wait, none of which is deleted soon.
+var messagesWait = regexp.MustCompile(`^\s*[\d,]+ messages?(?: and [\d,]+ sign-ups?)? (?:are waiting|waits)\b(?: [^f]|$)`)
+
+// ofWaiting fails when a notice that something waits has the tick of something done: a box
+// about messages has an inbox, and any other a clock (plan.usage.over, limit.waiting).
 func ofWaiting(t *testing.T, one answer) {
 	t.Helper()
-	if strings.Contains(one.body, "#ph-check") || !strings.Contains(one.body, "#ph-clock") {
-		t.Errorf("limit.waiting %q has not the clock but another mark: %.300q", one.words, one.body)
+	want := "#ph-clock"
+	if messagesWait.MatchString(one.words) {
+		want = "#ph-tray"
+	}
+	if strings.Contains(one.body, "#ph-check") || !strings.Contains(one.body, want) {
+		t.Errorf("limit.waiting %q has not %s but another mark: %.300q", one.words, want, one.body)
 	}
 }
 

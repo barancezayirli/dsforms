@@ -127,11 +127,16 @@ func NewException(c Change, lastDay time.Time) (Exception, error) {
 // answers, so nobody can ask the plan and forget the exception.
 type InForce struct{ Plan }
 
-// Effective is what holds at the time now. The zero Exception changes nothing.
-func Effective(p Plan, e Exception, now time.Time) InForce {
+// Holds says whether the exception holds at the time now.
+func (e Exception) Holds(now time.Time) bool {
 	year, month, day := e.LastDay.UTC().Date()
 	over := time.Date(year, month, day+1, 0, 0, 0, 0, time.UTC)
-	if e.LastDay.IsZero() || !now.Before(over) {
+	return !e.LastDay.IsZero() && now.Before(over)
+}
+
+// Effective is what holds at the time now. The zero Exception changes nothing.
+func Effective(p Plan, e Exception, now time.Time) InForce {
+	if !e.Holds(now) {
 		return InForce{p}
 	}
 	return InForce{e.Over(p)}

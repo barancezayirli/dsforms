@@ -234,48 +234,50 @@ func TestAnOrganizationThatIsNotOnesOwnIsNone(t *testing.T) { // ORG-AC15, E1
 // TestWhoeverIsRemovedLetsNoAppIn: at each step after the page was shown.
 func TestWhoeverIsRemovedLetsNoAppIn(t *testing.T) { // ORG-AC15, ORG-AC14, E2
 	t.Parallel()
-	h := theService(t, withApps)
-	a, mia := h.app("Assistant"), h.as(h.mia, h.acme)
-	page := mia.askedBy(a)
-	if page.organizations(t).chosen != "Acme zz-acme" {
-		page = mia.shows(page, "Acme zz-acme")
-	}
-	code := a.lets(mia, h.acme)
-	connected, has := h.connected(h.mia, h.acme)
-	inBox, there := h.connected(h.mia, h.box)
-	h.sees(t, "while she is a member", has.Access, h.acme)
-	if err := h.main.RemoveMember(h.acme, h.mia.ID, h.ada.ID); err != nil {
-		t.Fatal(err)
-	}
+	onAHeldClock(t, func(t *testing.T) {
+		h := theService(t, withApps)
+		a, mia := h.app("Assistant"), h.as(h.mia, h.acme)
+		page := mia.askedBy(a)
+		if page.organizations(t).chosen != "Acme zz-acme" {
+			page = mia.shows(page, "Acme zz-acme")
+		}
+		code := a.lets(mia, h.acme)
+		connected, has := h.connected(h.mia, h.acme)
+		inBox, there := h.connected(h.mia, h.box)
+		h.sees(t, "while she is a member", has.Access, h.acme)
+		if err := h.main.RemoveMember(h.acme, h.mia.ID, h.ada.ID); err != nil {
+			t.Fatal(err)
+		}
 
-	before := h.granted()
-	if got := mia.answers(page, "Allow", nil); got.status != http.StatusBadRequest || got.to != "" {
-		t.Errorf("E2 removed before she allows it, she is answered %d, to %q", got.status, got.to)
-	}
-	never := a.fetches("zz-made-up")
-	if got := a.fetches(code); got.said != never.said || got.status != http.StatusBadRequest || got.Error != "invalid_grant" {
-		t.Errorf("E2 removed before the app fetches its access, it is answered %d %q, and with a code that never was %d %q", got.status, got.said, never.status, never.said)
-	}
-	h.ended(t, "removed after it was connected", has.Access)
-	if got := connected.renews(has.Refresh); got.status != http.StatusBadRequest || got.said != never.said {
-		t.Errorf("E2 removed before the app renews its access, it is answered %d %q", got.status, got.said)
-	}
-	// Nothing comes back with her.
-	h.joins(h.mia, h.acme, h.ada)
-	if got := a.fetches(code); got.status != http.StatusBadRequest {
-		t.Errorf("E2 a member again, a code from before gives %d", got.status)
-	}
-	if got := connected.renews(has.Refresh); got.status != http.StatusBadRequest {
-		t.Errorf("E2 a member again, an app from before renews its access: %d", got.status)
-	}
-	h.ended(t, "a member again", has.Access)
-	if h.granted() != before {
-		t.Errorf("E2 for somebody who was removed there is\n%s\nof\n%s", h.granted(), before)
-	}
-	h.sees(t, "in her other organization", there.Access, h.box)
-	if got := inBox.renews(there.Refresh); got.status != http.StatusOK {
-		t.Errorf("E2 her app in the other organization renews its access: %d %q", got.status, got.said)
-	}
+		before := h.granted()
+		if got := mia.answers(page, "Allow", nil); got.status != http.StatusBadRequest || got.to != "" {
+			t.Errorf("E2 removed before she allows it, she is answered %d, to %q", got.status, got.to)
+		}
+		never := a.fetches("zz-made-up")
+		if got := a.fetches(code); got.said != never.said || got.status != http.StatusBadRequest || got.Error != "invalid_grant" {
+			t.Errorf("E2 removed before the app fetches its access, it is answered %d %q, and with a code that never was %d %q", got.status, got.said, never.status, never.said)
+		}
+		h.ended(t, "removed after it was connected", has.Access)
+		if got := connected.renews(has.Refresh); got.status != http.StatusBadRequest || got.said != never.said {
+			t.Errorf("E2 removed before the app renews its access, it is answered %d %q", got.status, got.said)
+		}
+		// Nothing comes back with her.
+		h.joins(h.mia, h.acme, h.ada)
+		if got := a.fetches(code); got.status != http.StatusBadRequest {
+			t.Errorf("E2 a member again, a code from before gives %d", got.status)
+		}
+		if got := connected.renews(has.Refresh); got.status != http.StatusBadRequest {
+			t.Errorf("E2 a member again, an app from before renews its access: %d", got.status)
+		}
+		h.ended(t, "a member again", has.Access)
+		if h.granted() != before {
+			t.Errorf("E2 for somebody who was removed there is\n%s\nof\n%s", h.granted(), before)
+		}
+		h.sees(t, "in her other organization", there.Access, h.box)
+		if got := inBox.renews(there.Refresh); got.status != http.StatusOK {
+			t.Errorf("E2 her app in the other organization renews its access: %d %q", got.status, got.said)
+		}
+	})
 }
 
 // TestOneAppInTwoOrganizationsIsTwoConnections: each has its rights, forms and end.
@@ -327,52 +329,54 @@ func TestOneAppInTwoOrganizationsIsTwoConnections(t *testing.T) { // ORG-AC15, O
 // organization that is chosen, as it is now.
 func TestAnAppIsOfferedWhatARoleMayDoThere(t *testing.T) { // ORG-AC15, ORG-R9
 	t.Parallel()
-	h := theService(t, withApps)
-	h.becomes(h.mia, h.box, roles.Admin)
-	if err := h.main.SetLastUsed(h.acme, h.mia.ID); err != nil {
-		t.Fatal(err)
-	}
-	a, mia := h.app("Assistant"), h.as(h.mia, h.acme)
-	member := mia.askedBy(a)
-	if got := scopesOn(member); !slices.Equal(got, []string{"read", "write"}) {
-		t.Errorf("ORG-R9 a member is offered %q for an app, want no deleting", got)
-	}
-	admin := mia.shows(member, "Boxworks zz-box")
-	if got := scopesOn(admin); !slices.Equal(got, []string{"read", "write", "delete"}) {
-		t.Errorf("ORG-R9 where she is an admin she is offered %q for an app", got)
-	}
-	before := h.granted()
-	for _, scopes := range [][]string{{"delete"}, {"read", "delete"}, {"read", "write", "delete"}} {
-		got := mia.answers(member, "Allow", func(f url.Values) { f["scopes"] = scopes })
-		if got.status != http.StatusOK || got.to != "" || h.granted() != before {
-			t.Fatalf("ORG-R9 a member sends %q for an app, and it is answered %d, to %q", scopes, got.status, got.to)
+	onAHeldClock(t, func(t *testing.T) {
+		h := theService(t, withApps)
+		h.becomes(h.mia, h.box, roles.Admin)
+		if err := h.main.SetLastUsed(h.acme, h.mia.ID); err != nil {
+			t.Fatal(err)
 		}
-		if again := got.buttonOf("Allow"); again == nil || slices.Contains(scopesOn(got), "delete") || !couldDo.MatchString(got.reads()) {
-			t.Errorf("ORG-R9 a member sends %q for an app, and the page says %.700s; want who may", scopes, got.reads())
+		a, mia := h.app("Assistant"), h.as(h.mia, h.acme)
+		member := mia.askedBy(a)
+		if got := scopesOn(member); !slices.Equal(got, []string{"read", "write"}) {
+			t.Errorf("ORG-R9 a member is offered %q for an app, want no deleting", got)
 		}
-	}
-	// She was an admin when the page was made, and is none when she sends it.
-	h.becomes(h.mia, h.box, roles.Member)
-	if got := mia.answers(admin, "Allow", func(f url.Values) { f["scopes"] = []string{"read", "delete"} }); got.to != "" || h.granted() != before {
-		t.Errorf("E2 made a member meanwhile, she lets an app delete: %d, to %q", got.status, got.to)
-	}
-	// Allowed by an admin, fetched when she is none: it may do what she may now, and more
-	// again when she may.
-	h.becomes(h.mia, h.box, roles.Admin)
-	code := a.lets(mia, h.box, "read", "write", "delete")
-	h.becomes(h.mia, h.box, roles.Member)
-	p := a.fetches(code)
-	if said := h.asks(p.Access, "delete_submission", map[string]any{"submission_id": "zz-box-1"}); !strings.Contains(said, `"refused"`) || !couldDo.MatchString(said) {
-		t.Errorf("ORG-R9 the app of somebody who is a member now deletes: %.300s", said)
-	}
-	h.sees(t, "of a member", p.Access, h.box)
-	if n := h.has(h.box, "submissions", "About zz-box"); n != 3 {
-		t.Errorf("ORG-R9 %d of 3 messages are left", n)
-	}
-	h.becomes(h.mia, h.box, roles.Admin)
-	if h.asks(p.Access, "delete_submission", map[string]any{"submission_id": "zz-box-1"}); h.has(h.box, "submissions", "About zz-box") != 2 {
-		t.Error("ORG-R9 an admin again, her app can't delete")
-	}
+		admin := mia.shows(member, "Boxworks zz-box")
+		if got := scopesOn(admin); !slices.Equal(got, []string{"read", "write", "delete"}) {
+			t.Errorf("ORG-R9 where she is an admin she is offered %q for an app", got)
+		}
+		before := h.granted()
+		for _, scopes := range [][]string{{"delete"}, {"read", "delete"}, {"read", "write", "delete"}} {
+			got := mia.answers(member, "Allow", func(f url.Values) { f["scopes"] = scopes })
+			if got.status != http.StatusOK || got.to != "" || h.granted() != before {
+				t.Fatalf("ORG-R9 a member sends %q for an app, and it is answered %d, to %q", scopes, got.status, got.to)
+			}
+			if again := got.buttonOf("Allow"); again == nil || slices.Contains(scopesOn(got), "delete") || !couldDo.MatchString(got.reads()) {
+				t.Errorf("ORG-R9 a member sends %q for an app, and the page says %.700s; want who may", scopes, got.reads())
+			}
+		}
+		// She was an admin when the page was made, and is none when she sends it.
+		h.becomes(h.mia, h.box, roles.Member)
+		if got := mia.answers(admin, "Allow", func(f url.Values) { f["scopes"] = []string{"read", "delete"} }); got.to != "" || h.granted() != before {
+			t.Errorf("E2 made a member meanwhile, she lets an app delete: %d, to %q", got.status, got.to)
+		}
+		// Allowed by an admin, fetched when she is none: it may do what she may now, and more
+		// again when she may.
+		h.becomes(h.mia, h.box, roles.Admin)
+		code := a.lets(mia, h.box, "read", "write", "delete")
+		h.becomes(h.mia, h.box, roles.Member)
+		p := a.fetches(code)
+		if said := h.asks(p.Access, "delete_submission", map[string]any{"submission_id": "zz-box-1"}); !strings.Contains(said, `"refused"`) || !couldDo.MatchString(said) {
+			t.Errorf("ORG-R9 the app of somebody who is a member now deletes: %.300s", said)
+		}
+		h.sees(t, "of a member", p.Access, h.box)
+		if n := h.has(h.box, "submissions", "About zz-box"); n != 3 {
+			t.Errorf("ORG-R9 %d of 3 messages are left", n)
+		}
+		h.becomes(h.mia, h.box, roles.Admin)
+		if h.asks(p.Access, "delete_submission", map[string]any{"submission_id": "zz-box-1"}); h.has(h.box, "submissions", "About zz-box") != 2 {
+			t.Error("ORG-R9 an admin again, her app can't delete")
+		}
+	})
 }
 
 // TestWhoeverMayHaveNoTokenLetsNoAppIn: letting an app in is having access of one's own there,

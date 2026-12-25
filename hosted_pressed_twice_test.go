@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -418,4 +420,83 @@ func TestAPressThatNobodyReadsHoldsUpNobody(t *testing.T) { // M6
 	leave(mia, mia.root+"/admin/organizations/new", name)
 	begun("the answer to a new organization that nobody reads")
 	soon("the same name sent again", mia, mia.root+"/admin/organizations/new", name, rootOf(h.organizationNamed(h.mia.Username, "Twice"))+"/admin")
+}
+
+// How a button is answered that is pressed once more, when what it was for is gone.
+const (
+	secondIsDone    = "it leads on, as the first press did"
+	secondIsTold    = "it leads on, and says that it is no longer there"
+	secondHasNoPage = "it is the page for an address that is not there"
+)
+
+// takesAway are the buttons after which something is no longer there, or no longer where it was, by
+// what callsOf calls them, and how a second press is answered. Leaving is
+// TestLeavingWhereOneIsNotLeadsWhereLeavingLeads.
+var takesAway = map[string]string{
+	"POST /admin/members/{id}/remove":                     secondIsDone,
+	"POST /admin/members/invites/{id}/back":               secondIsDone,
+	"POST /admin/quarantine/{id}/restore":                 secondIsDone,
+	"POST /admin/quarantine/delete":                       secondIsTold,
+	"POST /admin/forms/{id}/submissions/bulk-delete":      secondIsDone,
+	"POST /admin/rules/{id}/delete":                       secondIsTold,
+	"POST /admin/forms/{id}/delete":                       secondHasNoPage,
+	"POST /admin/submissions/{id}/delete":                 secondHasNoPage,
+	"POST /admin/waitlists/{id}/delete":                   secondHasNoPage,
+	"POST /admin/waitlists/{id}/entries/{entryID}/delete": secondHasNoPage,
+	"POST /admin/tokens/{id}/delete":                      secondHasNoPage,
+	"POST /admin/tokens/grants/{id}/delete":               secondHasNoPage,
+}
+
+// TestWhatIsGoneIsAnsweredAsWhatNeverWas: what is pressed a second time says of what was there no
+// more than of an id of another organization, or of one that never was.
+func TestWhatIsGoneIsAnsweredAsWhatNeverWas(t *testing.T) { // E1, ORG-AC9, ORG-AC14
+	t.Parallel()
+	for name, want := range takesAway {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := twoApart(t, false)
+			press := func(whose string) (request, outcome) {
+				r := w.fill(callsOf[name][0], name, func(_ int, kind string) (string, string) {
+					if kind == "form" && strings.Contains(name, "/submissions/") || kind == "waitlist" && strings.Contains(name, "/entries/") {
+						return "own", "as it is" // what is pressed is in it
+					}
+					return whose, "as it is"
+				})
+				a := w.sends(http.MethodPost, r, rootOf(w.acme), "")
+				w.settled()
+				return r, outcome{answer: withOpenCookies(a)}
+			}
+			if _, first := press("own"); w.ofOwn.Changed()+w.ofMain.Changed() == "" || first.to == "" {
+				t.Fatalf("E1 pressed once it does nothing (%d to %q), so this tests nothing", first.status, first.to)
+			}
+			_, second := press("own")
+			is := secondIsDone
+			switch {
+			case second.status == http.StatusNotFound:
+				is = secondHasNoPage
+			case second.to == "":
+				is = fmt.Sprintf("the page of %d", second.status)
+			case strings.Contains(strings.Join(second.header["Set-Cookie"], " "), "Value:error:"):
+				is = secondIsTold
+			}
+			if is != want {
+				t.Errorf("E1 pressed twice %s (%d to %q), want that %s", is, second.status, second.to, want)
+			}
+			for _, whose := range []string{"other's", "never"} {
+				r, theirs := press(whose)
+				if strings.HasSuffix(name, "/restore") { // the message is still there, in the inbox, and it says so
+					if theirs.status != second.status || theirs.to != second.to {
+						t.Errorf("E1 an id that is %s is answered %d to %q, want %d to %q", whose, theirs.status, theirs.to, second.status, second.to)
+					}
+					continue
+				}
+				if is := w.differ(second, theirs, append(slices.Collect(maps.Values(w.ids["own"])), r.theirs...)); is != "" {
+					t.Errorf("E1 pressed twice, and with an id that is %s: %s", whose, is)
+				}
+			}
+			if is := w.ofOther.Changed(); is != "" {
+				t.Errorf("ORG-AC9 it changed in the other organization\n%s", is)
+			}
+		})
+	}
 }

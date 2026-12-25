@@ -154,8 +154,8 @@ func TestWhoeverIsSignedOutIsAskedToSignIn(t *testing.T) { // ORG-AC9
 				v.root = rootOf(id)
 				tries[id] = asIfAt(v.signIn(v.get(v.root+"/admin/login?next="+url.QueryEscape(v.root+"/admin/forms")), who, "wrong"), id)
 			}
-			if is := sameAnswer(tries[h.box], tries[neverWas]); is != "" || !strings.HasPrefix(tries[h.box].to, "/o/ID/admin/login?error=1") {
-				t.Errorf("ORG-AC9 a wrong password at one that is there and at one that never was: %s; to %q", is, tries[h.box].to)
+			if is := sameAnswer(tries[h.box], tries[neverWas]); is != "" || tries[h.box].status != http.StatusOK || !strings.Contains(tries[h.box].reads(), wrongOne) {
+				t.Errorf("ORG-AC9 a wrong password at one that is there and at one that never was: %s; %d to %q", is, tries[h.box].status, tries[h.box].to)
 			}
 		}
 		for _, id := range noOrganization {
@@ -204,7 +204,7 @@ func TestWrongPasswordsAreCountedForTheWholeService(t *testing.T) { // ORG-AC8, 
 	page := must(t, v.get(rootOf(h.box)+"/admin/login"), http.StatusOK)
 	for n := range 5 {
 		v.root = rootOf([]string{h.box, h.acme, fmt.Sprint(neverWas, n)}[n%3])
-		must(t, v.signIn(page, h.ben.Username, "wrong"), http.StatusFound)
+		must(t, v.signIn(page, h.ben.Username, "wrong"), http.StatusOK).saysAll(t, "ORG-AC8", wrongOne)
 	}
 	for _, id := range []string{h.box, h.acme, neverWas} {
 		v.root = rootOf(id)
@@ -225,28 +225,28 @@ func TestWrongPasswordsAreCountedForTheWholeService(t *testing.T) { // ORG-AC8, 
 // makes the accounts, and whoever signs in begins anew.
 func TestSigningInTakesNothingOffTheCount(t *testing.T) { // ORG-AC8, E16
 	t.Parallel()
-	guess := func(v *visitor, id, theirs, own, ownPassphrase string) (last answer) {
+	guess := func(v *visitor, id string, wrong int, theirs, own, ownPassphrase string) (last answer) {
 		t.Helper()
 		v.root = id
 		page := must(t, v.get(v.root+"/admin/login"), http.StatusOK)
 		for range 4 {
-			must(t, v.signIn(page, theirs, "wrong"), http.StatusFound)
+			must(t, v.signIn(page, theirs, "wrong"), wrong)
 		}
 		if a := must(t, v.signIn(page, own, ownPassphrase), http.StatusFound); strings.Contains(a.to, "/login") {
 			t.Fatalf("four wrong ones, and the right one of another account leads to %q", a.to)
 		}
-		must(t, v.signIn(page, theirs, "wrong"), http.StatusFound)
+		must(t, v.signIn(page, theirs, "wrong"), wrong)
 		return v.signIn(page, theirs, ownPassphrase)
 	}
 	h := theService(t, nil)
 	for n, id := range []string{rootOf(h.box), "", rootOf(neverWas)} {
 		v := newVisitor(t, from{fmt.Sprintf("203.0.113.%d", 20+n), h})
-		if a := guess(v, id, h.ben.Username, h.jon.Username, theirPassphrase); a.status != http.StatusTooManyRequests {
+		if a := guess(v, id, http.StatusOK, h.ben.Username, h.jon.Username, theirPassphrase); a.status != http.StatusTooManyRequests {
 			t.Errorf("ORG-AC8 five wrong ones at %q, with a right one of their own between: %d to %q, want 429", id, a.status, a.to)
 		}
 	}
 	install, _ := testRouter(t)
-	if a := guess(newVisitor(t, install), "", "ada", "admin", "admin"); a.status != http.StatusFound {
+	if a := guess(newVisitor(t, install), "", http.StatusFound, "ada", "admin", "admin"); a.status != http.StatusFound {
 		t.Errorf("ORG-AC29 on an install, two wrong ones after a right one: %d to %q", a.status, a.to)
 	}
 }
@@ -454,26 +454,28 @@ func TestLookingAgainWritesNothing(t *testing.T) { // ORG-R2, E15
 // Overview of that one alone, and may send to the other.
 func TestTheRulesOfASpeedAreEachOrganizationsOwn(t *testing.T) { // ORG-AC9, E16
 	t.Parallel()
-	h := theService(t, func(d *hostedDeps) { d.cfg.RateBurst, d.cfg.RatePerMinute = 2, 1 })
-	const fast = "198.51.100.23"
-	send := func(form string) int {
-		return newVisitor(t, h).sendsFrom(fast, "/f/"+form, chrome, urlencoded, strings.NewReader("message=hello")).status
-	}
-	var got []int
-	for range 4 {
-		got = append(got, send("zz-box-f"))
-	}
-	if want := []int{302, 302, 429, 429}; !slices.Equal(got, want) {
-		t.Errorf("E16 four at once to one form answer %v, want %v: its limit is counted once for each organization", got, want)
-	}
-	if ben := h.as(h.ben, h.box); !strings.Contains(must(t, ben.get(ben.root+"/admin"), 200).words, fast) {
-		t.Error("ORG-AC9 the Overview does not list who sends too fast")
-	}
-	ada := h.as(h.ada, h.acme)
-	if a := must(t, ada.get(ada.root+"/admin"), 200); strings.Contains(a.body, fast) {
-		t.Error("ORG-AC9 the Overview lists who sends too fast to another organization")
-	}
-	if status := send("zz-acme-f"); status != http.StatusFound {
-		t.Errorf("E16 whoever sends too fast to one gets %d at another", status)
-	}
+	onAHeldClock(t, func(t *testing.T) {
+		h := theService(t, func(d *hostedDeps) { d.cfg.RateBurst, d.cfg.RatePerMinute = 2, 1 })
+		const fast = "198.51.100.23"
+		send := func(form string) int {
+			return newVisitor(t, h).sendsFrom(fast, "/f/"+form, chrome, urlencoded, strings.NewReader("message=hello")).status
+		}
+		var got []int
+		for range 4 {
+			got = append(got, send("zz-box-f"))
+		}
+		if want := []int{302, 302, 429, 429}; !slices.Equal(got, want) {
+			t.Errorf("E16 four at once to one form answer %v, want %v: its limit is counted once for each organization", got, want)
+		}
+		if ben := h.as(h.ben, h.box); !strings.Contains(must(t, ben.get(ben.root+"/admin"), 200).words, fast) {
+			t.Error("ORG-AC9 the Overview does not list who sends too fast")
+		}
+		ada := h.as(h.ada, h.acme)
+		if a := must(t, ada.get(ada.root+"/admin"), 200); strings.Contains(a.body, fast) {
+			t.Error("ORG-AC9 the Overview lists who sends too fast to another organization")
+		}
+		if status := send("zz-acme-f"); status != http.StatusFound {
+			t.Errorf("E16 whoever sends too fast to one gets %d at another", status)
+		}
+	})
 }

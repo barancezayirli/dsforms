@@ -64,10 +64,10 @@ func Validate(ruleType, value string) (string, error) {
 		return addr, nil
 
 	case TypeDomain:
-		// addr.ASCIILower, not strings.ToLower, for the same reason as addresses: the
+		// sender.ASCIILower, not strings.ToLower, for the same reason as addresses: the
 		// domain half of a submission address is folded the same way, so folding
 		// the rule differently would let a Unicode spelling match it.
-		d := addr.ASCIILower(strings.TrimPrefix(strings.TrimPrefix(v, "@"), "."))
+		d := sender.ASCIILower(strings.TrimPrefix(strings.TrimPrefix(v, "@"), "."))
 		d = strings.TrimPrefix(sender.WithoutDot("@"+d), "@")
 		if !isHostname(d) {
 			return "", fmt.Errorf("not a valid domain: %s", v)

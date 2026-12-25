@@ -149,6 +149,9 @@ func TestTheYesIsRefusedToWhoMayNotAnyMore(t *testing.T) { // ORG-AC33, ORG-AC12
 	h.becomes(h.mia, h.acme, roles.Owner)
 	leaves := plainly(must(t, ada.post(ada.root+"/admin/organization/leave", first), http.StatusOK))
 	leaves.saysAll(t, "ORG-AC13", "Leave "+acmeName+"?", "You lose access at once")
+	if leaves.buttonOf("Leave") == nil {
+		t.Errorf("org.leave the yes is not \"Leave\": %.300q", leaves.body)
+	}
 	h.becomes(h.mia, h.acme, roles.Member)
 	plainly(ada.lands(ada.post(targetOf(leaves.path, *leaves.formTo("/organization/leave")), nil))).saysAll(t, "ORG-AC13", "You are the only owner. To leave, make someone else an owner first.")
 	areNow(t, "ORG-AC13 the people", h.peopleOf(h.acme), "ada=owner jon=member mia=member")

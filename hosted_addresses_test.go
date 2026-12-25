@@ -456,7 +456,7 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/hosted/links.go confirm":                     held,
 		"internal/hosted/account.go ChangeEmail":               held,
 		"internal/webhook/webhook.go Try":                      held,
-		"internal/hosted/plan_mail.go SendLetter":              "by the id of the organization alone; the send's error goes to who asked",
+		"internal/hosted/notify.go Ask":                        "by the id of the organization; Accounts.mail takes the addresses out, TestNoLineNamesWhoALinkWasFor",
 		"internal/hosted/letters.go mail":                      "by the ids it is given; it takes the addresses out of the answer, and the tests above send with it",
 		"internal/hosted/background.go confirm":                "the panic alone, by the id of the sign-up",
 		"internal/hosted/limit_mail.go tellLimit":              "by ids; Accounts.mail takes the addresses out, TestTheLogNamesAnOwnerByID",
