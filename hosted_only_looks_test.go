@@ -33,7 +33,7 @@ func (v *visitor) onlyLooks(path string) answer {
 
 // aWait is a page that waits, and what comes meanwhile.
 type aWait struct {
-	page string // which template shows it
+	page string // which template shows it, by its file or the name it is defined with
 	// begins brings somebody to where the page waits, and gives its address and what comes then.
 	begins func(c *counter, v *visitor) (path string, comes func())
 	says   string // what the page that is loaded anew says
@@ -84,7 +84,7 @@ var theWaits = map[string]aWait{
 				w.is(func() { w.away = false })
 			}
 		}},
-	"the bank, and it has not answered": {page: "parts.html", paid: []string{"small"}, says: "Your bank wants you to confirm the payment.", stays: true,
+	"the bank, and it has not answered": {page: "bank-waits", paid: []string{"small"}, says: "Your bank wants you to confirm the payment.", stays: true,
 		begins: func(c *counter, v *visitor) (string, func()) {
 			c.picks(stripetest.Asks)
 			o := c.offers(v, "big")
@@ -167,7 +167,9 @@ func TestALookOfAWaitingPageLeavesWhatIsSaidOnce(t *testing.T) { // PAY-AC7, PAY
 			t.Fatal(err)
 		}
 		waits := strings.Contains(string(text), "data-again=")
-		if has := slices.ContainsFunc(slices.Collect(maps.Values(theWaits)), func(one aWait) bool { return one.page == filepath.Base(file) }); has != waits {
+		if has := slices.ContainsFunc(slices.Collect(maps.Values(theWaits)), func(one aWait) bool {
+			return one.page == filepath.Base(file) || strings.Contains(string(text), `{{define "`+one.page+`"}}`)
+		}); has != waits {
 			t.Errorf("%s has a page that asks for itself: %v, and theWaits has a line for it: %v", file, waits, has)
 		}
 	}
