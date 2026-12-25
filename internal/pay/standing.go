@@ -27,25 +27,41 @@ type Standing struct {
 // the 1st begins ten hours before Stripe itself says so. Anything that is noted for another day
 // begins at its own time. Once an end has come the State is Ended, whatever Stripe says.
 //
-// Late counts like Active. A change that waits for the bank counts for nothing. With a State
+// Late counts like Active, and an open dispute makes it Late. All of the running month paid back
+// ends it, and a change of the month that was paid back is undone. A change that waits for the
+// bank counts for nothing. With a State
 // that is Unsure nothing is known, neither that something counts nor that nothing does.
 func Stands(s Subscription, asked time.Time) Standing {
 	out := Standing{Subscription: s.ID, Customer: s.Customer, State: s.State, PaidUntil: s.PaidUntil, Card: s.Card, Asked: asked}
 	if s.State != Active && s.State != Late {
 		return out
 	}
-	out.Prices = s.Prices
+	if monthPaidBack(s.Payments, asked) {
+		out.State = Ended
+		return out
+	}
+	out.Prices = undone(s.Prices, s.Payments, asked)
 	if s.State == Late {
 		out.Failed = asked
 		if s.Open != nil {
 			out.Failed = s.Open.At
+			if !s.Open.OpenSince.IsZero() {
+				out.Failed = s.Open.OpenSince
+			}
 		}
+	}
+	// Money that the bank has taken back is missing too: since the one that is longest.
+	if since := disputedSince(s.Payments); !since.IsZero() && (out.Failed.IsZero() || since.Before(out.Failed)) {
+		out.State, out.Failed, out.Disputed = Late, since, true
 	}
 	end, next := turned(s.EndsAt), turned(s.NextAt)
 	// Stripe lets something be noted over an end, and ends it all the same.
 	if !next.IsZero() && (end.IsZero() || next.Before(end)) {
 		if asked.Before(next) {
-			out.Next, out.NextAt = s.Next, next
+			// What is noted may be what there is anyway, once a change was paid back.
+			if !samePrices(s.Next, out.Prices) {
+				out.Next, out.NextAt = s.Next, next
+			}
 			return out
 		}
 		out.Prices = s.Next
@@ -55,7 +71,7 @@ func Stands(s Subscription, asked time.Time) Standing {
 	case asked.Before(end):
 		out.NextAt = end
 	default:
-		out.State, out.Prices, out.Failed = Ended, nil, time.Time{}
+		out.State, out.Prices, out.Failed, out.Disputed = Ended, nil, time.Time{}, false
 	}
 	return out
 }
