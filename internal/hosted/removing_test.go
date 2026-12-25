@@ -146,20 +146,26 @@ func (s *shop) ofThem(n int) string {
 // cancelled is a shop whose organizations have paid for a month, and in which the first one has
 // cancelled: that is known here. Each has a file and messages in every place.
 func cancelled(t testing.TB, organizations int) *shop {
+	return paidBy(t, organizations, organizations, 1)
+}
+
+// paidBy is cancelled where so many have paid and the others never have, and where so many of
+// those who paid have cancelled.
+func paidBy(t testing.TB, organizations, payers, ends int) *shop {
 	t.Helper()
 	s := newShop(t, organizations)
 	s.exports = &hosted.ExportOptions{TakeOut: aFile}
 	s.at(march)
 	r := s.opens()
 	r.catchesUp()
-	var first string
-	for n := range s.ids {
+	var paid []string
+	for n := range payers {
 		_, one := s.buys(n, "small")
-		if n == 0 {
-			first = one
-		}
+		paid = append(paid, one)
 	}
-	s.must(s.client.CancelAtEnd(context.Background(), "", first))
+	for _, one := range paid[:ends] {
+		s.must(s.client.CancelAtEnd(context.Background(), "", one))
+	}
 	s.hears(r)
 	r.catchesUp()
 	r.looks()
@@ -294,6 +300,108 @@ func TestAStartGoesOnWithADeletion(t *testing.T) { // PAY-AC37, design E18
 	s.nothingOf("after a start", 0)
 	s.is("PAY-AC37 after a start its subscription is", s.ofThem(0), "canceled")
 	s.is("PAY-AC37 the other one's is", s.ofThem(1), "active")
+}
+
+// TestTheNightFinishesADeletionThatWasCutOff, after each of its steps and however Stripe is that
+// night. One that never paid needs no Stripe. One that did waits until its subscription can be
+// ended, is found by nobody meanwhile, and holds up no other. No start finishes them here before.
+func TestTheNightFinishesADeletionThatWasCutOff(t *testing.T) { // PAY-AC37, PAY-R16, PAY-AC5, design E18
+	t.Parallel()
+	// The last step that was done, of one that paid and of one that never did.
+	steps := []func(s *shop, r *running, n int) error{
+		func(s *shop, r *running, n int) error { return r.base.DeleteOrganization(s.ids[n], called(n), s.ada) },
+		func(s *shop, r *running, n int) error {
+			if one := s.standing(n).Subscription; one != "" {
+				return s.client.EndNow(context.Background(), "", one)
+			}
+			return nil
+		},
+		func(s *shop, r *running, n int) error { return r.orgs.Remove(s.ids[n]) },
+		func(s *shop, r *running, n int) error { return r.files.Drop(s.ids[n]) },
+	}
+	stays := len(steps)
+	never := stays + 1
+	for how, stripe := range map[string]struct {
+		none   bool                             // the service has no Stripe that night
+		breaks func(subscription string) string // the questions it doesn't answer, by that of the one that stays
+		by     stripetest.Trouble
+		waits  bool // those that paid
+	}{
+		"with Stripe away": {breaks: func(string) string { return "* *" }, by: stripetest.Away, waits: true},
+		"without Stripe":   {none: true, waits: true},
+		// It has the list, and stops at the first one that it asks about.
+		"with the comparison stopped early": {breaks: func(one string) string { return "GET /v1/subscriptions/" + one }, by: stripetest.Busy},
+	} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			s := paidBy(t, never+len(steps), never, stays)
+			r := s.opens()
+			for last := range steps {
+				for _, n := range []int{last, never + last} {
+					for _, do := range steps[:last+1] {
+						s.must(do(s, r, n))
+					}
+				}
+			}
+			r.stops()
+			other := s.standing(stays).Subscription
+			s.changesTo(other, "big") // so that the comparison asks about it
+			s.unheard()
+
+			mended := func() {}
+			if stripe.none {
+				r = s.starts(setup{})
+			} else {
+				mended = s.stripe.Breaks(stripe.breaks(other), stripe.by)
+				r = s.opens()
+			}
+			asked := len(s.stripe.Asked())
+			s.sleeps(r)
+			var waiting []string
+			for last := range steps {
+				s.nothingOf(fmt.Sprintf("%s, of one that never paid, cut off after step %d,", how, last+1), never+last)
+				what := fmt.Sprintf("%s, of one that paid, cut off after step %d,", how, last+1)
+				r.nobodyFinds(what, last)
+				if stripe.waits {
+					waiting = append(waiting, s.ids[last])
+				} else {
+					s.nothingOf(what, last)
+					s.is("PAY-AC37 "+what+" the subscription is", s.ofThem(last), "canceled")
+				}
+			}
+			all, err := r.base.BeingDeleted()
+			s.must(err)
+			var left []string
+			for _, one := range all {
+				left = append(left, one.ID)
+			}
+			slices.Sort(left)
+			slices.Sort(waiting)
+			if !slices.Equal(left, waiting) {
+				t.Errorf("PAY-AC37 %s still to be done are %q, want %q", how, left, waiting)
+			}
+			if n := len(s.stripe.Asked()) - asked; stripe.none && n != 0 {
+				t.Errorf("PAY-R4 without Stripe it was asked %d times", n)
+			}
+			s.is("PAY-AC30 "+how+" nobody came to the one that stays, and it has", s.gets(stays), onSmall)
+			r.stops()
+
+			mended()
+			r = s.opens()
+			s.sleeps(r)
+			for n := range steps {
+				s.nothingOf("in a night with Stripe", n)
+				s.is("PAY-AC37 with Stripe its subscription is", s.ofThem(n), "canceled")
+			}
+			if n := s.asks("DELETE /v1/subscriptions"); n != len(steps) {
+				t.Errorf("PAY-AC37 %d subscriptions were ended, want each of %d once", n, len(steps))
+			}
+			s.is("PAY-AC37 the one that stays is", s.ofThem(stays), "active")
+			s.is("PAY-AC37 the one that stays has", s.gets(stays), onBig)
+			s.is("PAY-AC37 the one that stays holds", s.where(stays), "h1 held, m1 in, m2 in, s1 in")
+			s.hasWritten("of what an owner deleted", 0)
+		})
+	}
 }
 
 // TestWithStripeAwayForADay it is deleted for everybody at once, and its subscription is ended
