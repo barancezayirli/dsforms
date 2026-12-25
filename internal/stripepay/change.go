@@ -1077,8 +1077,8 @@ func (c *Client) PayBack(ctx context.Context, key, invoice string) (pay.Money, e
 // PayBackPart gives back so much of an invoice that this sum has come back in all, and says how
 // much has: first on the payment, and what is beyond what was paid, which a credit paid, onto the
 // customer's balance, which Stripe takes off the next invoices. What came back by an earlier call
-// or by hand counts, so twice is the same as once. Nothing is asked of a disputed payment: the
-// bank decides about it.
+// or by hand counts, so twice is the same as once. Nothing is asked of the card of a disputed
+// payment, and nothing at all while the bank still decides.
 func (c *Client) PayBackPart(ctx context.Context, key, invoice string, inAll pay.Money) (pay.Money, error) {
 	ctx, done := within(ctx)
 	defer done()
@@ -1091,13 +1091,13 @@ func (c *Client) PayBackPart(ctx context.Context, key, invoice string, inAll pay
 		return pay.Money{}, failed(ctx, "paying back a part in another currency", errUnsure)
 	}
 	// What a credit paid of it: what its lines asked for, beyond what it took.
-	var byCredit int64
+	var credited int64
 	if i.Customer != nil && inAll.Amount > i.AmountPaid {
-		_, _, asked, _, _, err := c.charged(ctx, i)
+		_, _, charged, _, _, err := c.charged(ctx, i)
 		if err != nil {
 			return pay.Money{}, err
 		}
-		byCredit = max(min(asked, inAll.Amount)-i.AmountPaid, 0)
+		credited = min(byCredit(i, charged), inAll.Amount-i.AmountPaid)
 	}
 	err = eachKey(key, func(key string) error {
 		taken, err := c.taken(ctx, invoice)
@@ -1105,7 +1105,7 @@ func (c *Client) PayBackPart(ctx context.Context, key, invoice string, inAll pay
 			return err
 		}
 		var onBalance int64
-		if byCredit > 0 {
+		if credited > 0 {
 			all, err := c.onBalance(ctx, i.Customer.ID)
 			if err != nil {
 				return err
@@ -1131,7 +1131,7 @@ func (c *Client) PayBackPart(ctx context.Context, key, invoice string, inAll pay
 			}
 			rest -= part
 		}
-		if credit := min(rest, byCredit-onBalance); credit > 0 && !slices.ContainsFunc(taken, func(m money) bool { return m.disputed }) {
+		if credit := min(rest, credited-onBalance); credit > 0 && !slices.ContainsFunc(taken, func(m money) bool { return m.undecided }) {
 			if err := c.toBalance(ctx, key, i, credit); err != nil {
 				return err
 			}

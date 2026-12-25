@@ -60,7 +60,7 @@ type Month struct {
 	Should  []Price
 }
 
-// months walks them. gone are the prices of the changes of the month before the running one that
+// months walks them. gone are the prices of the changes of the months before the running one that
 // went back.
 func months(s Subscription, asked time.Time) (all []Month, gone []Price) {
 	for _, p := range slices.Backward(s.Payments) {
@@ -78,8 +78,9 @@ func months(s Subscription, asked time.Time) (all []Month, gone []Price) {
 		if this.From.Sub(before.Until).Abs() > 36*time.Hour {
 			continue
 		}
+		// What it ended with as it was billed, and what it should have ended with.
 		changes := changesOf(s, before.Until)
-		ended, should := replayed(before.Should, changes, nil), replayed(before.Should, changes, goneBy(asked))
+		ended, should := replayed(before.Prices, changes, nil), replayed(before.Should, changes, goneBy(asked))
 		if samePrices(ended, should) {
 			continue
 		}
@@ -87,8 +88,8 @@ func months(s Subscription, asked time.Time) (all []Month, gone []Price) {
 			this.Should = should
 		}
 	}
-	if n := len(all); n > 1 {
-		for _, p := range changesOf(s, all[n-2].Until) {
+	for _, before := range all[:max(len(all)-1, 0)] {
+		for _, p := range changesOf(s, before.Until) {
 			if goneBy(asked)(p) {
 				gone = append(gone, p.Prices...)
 			}
@@ -224,8 +225,9 @@ func without(s Subscription, began []Price, changes []Payment, gone []Price, ask
 
 // Beyond is how much of a month is to be back in all, these being what it should have been for,
 // and whether some of that is still to go. It is what its invoice asked for beyond them, rounded
-// to the cent, whether money or a credit paid it. Nothing is to go of one that is disputed, or
-// that went back otherwise.
+// to the cent, whether money or a credit paid it. Nothing is to go of one that is disputed, or of
+// a month that went back otherwise. Of a change that went back all is to be back, also what a
+// credit paid of it.
 func Beyond(p Payment, should []Price) (inAll Money, still bool) {
 	cost := func(all []Price) (n int64) {
 		for _, one := range all {
@@ -234,6 +236,11 @@ func Beyond(p Payment, should []Price) (inAll Money, still bool) {
 		return n
 	}
 	inAll.Currency = p.Sum.Currency
+	// A change that went back should have asked for nothing at all.
+	if p.Change {
+		inAll.Amount = p.Sum.Amount + p.ByCredit
+		return inAll, !p.Disputed && inAll.Amount > p.PaidBack.Amount+p.ToBalance
+	}
 	was := cost(p.Prices)
 	more := was - cost(should)
 	if p.Invoice == "" || p.Disputed || wentOtherwise(p) || more <= 0 {
@@ -247,10 +254,17 @@ func Beyond(p Payment, should []Price) (inAll Money, still bool) {
 	return inAll, inAll.Amount > p.PaidBack.Amount+p.ToBalance
 }
 
-// Months are the months of a subscription that were paid, each with what it should have been for.
+// Months are what was paid of a subscription, each with what it should have been for: the months,
+// and the changes that went back and that a credit had paid a part of.
 func Months(subscription Subscription, asked time.Time) []Month {
 	all, _ := months(subscription, asked)
-	return slices.DeleteFunc(all, func(m Month) bool { return m.Invoice == "" })
+	all = slices.DeleteFunc(all, func(m Month) bool { return m.Invoice == "" })
+	for _, p := range subscription.Payments {
+		if p.Change && p.ByCredit > 0 && wentInTime(p, asked) {
+			all = append(all, Month{Payment: p})
+		}
+	}
+	return all
 }
 
 func holds(all []Price, one Price) bool {

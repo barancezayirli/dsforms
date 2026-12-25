@@ -211,10 +211,17 @@ func (b *Background) giveBackLate(ctx context.Context, organization string, kept
 	}
 	left := closing != nil
 	for _, p := range ended.Payments {
-		if !p.At.After(kept.Since) || p.Disputed || p.PaidBack.Amount >= p.Sum.Amount {
+		// What a credit paid of it goes back too, to the balance: it should have asked for nothing.
+		byCredit := p.ByCredit > 0
+		if !p.At.After(kept.Since) || p.Disputed || !byCredit && p.PaidBack.Amount >= p.Sum.Amount {
 			continue
 		}
-		_, err := b.o.Till.PayBack(ctx, "late/"+p.Invoice, p.Invoice)
+		var err error
+		if byCredit {
+			err = b.giveBackBeyond(ctx, organization, kept.Subscription, p, nil, true)
+		} else {
+			_, err = b.o.Till.PayBack(ctx, "late/"+p.Invoice, p.Invoice)
+		}
 		switch {
 		case refused(err):
 			left = true

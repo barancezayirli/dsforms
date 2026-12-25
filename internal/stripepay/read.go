@@ -433,6 +433,8 @@ type money struct {
 	taken, givenBack int64
 	// disputed says that the money is gone, or may yet be (lost).
 	disputed, charged bool
+	// undecided says that a dispute is open: nothing is done about the payment until it is.
+	undecided bool
 }
 
 // taken are the payments of an invoice that went through.
@@ -458,7 +460,7 @@ func (c *Client) taken(ctx context.Context, invoice string) ([]money, error) {
 				if err != nil {
 					return nil, err
 				}
-				m.disputed = is.open || is.lost
+				m.disputed, m.undecided = is.open || is.lost, is.open
 			}
 		}
 		out = append(out, m)
@@ -484,6 +486,15 @@ func (c *Client) onBalance(ctx context.Context, customer string) (map[string]int
 	return out, nil
 }
 
+// byCredit is how much of an invoice a credit paid: what was asked for, beyond what was taken.
+// A change asks for its total; of a month charged are its own lines, without what was carried over.
+func byCredit(i *stripe.Invoice, charged int64) int64 {
+	if i.BillingReason == stripe.InvoiceBillingReasonSubscriptionUpdate {
+		charged = i.Total
+	}
+	return max(charged-i.AmountPaid, 0)
+}
+
 // payment is an invoice that was paid, without what became of its money.
 func (c *Client) payment(ctx context.Context, have known, i *stripe.Invoice) (pay.Payment, error) {
 	p := pay.Payment{Invoice: i.ID, Change: i.BillingReason == stripe.InvoiceBillingReasonSubscriptionUpdate,
@@ -496,6 +507,7 @@ func (c *Client) payment(ctx context.Context, have known, i *stripe.Invoice) (pa
 		return pay.Payment{}, err
 	}
 	p.From, p.Until, p.Charged = from, until, charged
+	p.ByCredit = byCredit(i, charged)
 	if !p.Change {
 		left = nil
 	}
@@ -729,8 +741,8 @@ func (c *Client) paid(ctx context.Context, have known, customer, subscription st
 	if err != nil {
 		return nil, err
 	}
-	// Only a month that asked for more than it took can have something of ours on the balance.
-	if slices.ContainsFunc(out, func(p pay.Payment) bool { return !p.Change && p.Charged > p.Sum.Amount }) {
+	// Only an invoice that asked for more than it took can have something of ours on the balance.
+	if slices.ContainsFunc(out, func(p pay.Payment) bool { return p.ByCredit > 0 }) {
 		ours, err := c.onBalance(ctx, customer)
 		if err != nil {
 			return nil, err

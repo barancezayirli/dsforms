@@ -164,6 +164,8 @@ type Payment struct {
 	// Charged is what the lines for the month itself asked for, with the tax that came on top:
 	// without what was carried over from before.
 	Charged int64
+	// ByCredit is how much of what was asked a credit paid, by lines or by the customer's balance.
+	ByCredit int64
 	// Ours is how much of PaidBack we gave back since it was beyond what should have been charged.
 	// That ends nothing, also where it is all that was paid.
 	Ours int64
