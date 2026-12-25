@@ -205,6 +205,22 @@ CREATE TABLE IF NOT EXISTS mail_due (
     note            INTEGER NOT NULL
 );
 
+-- The files with everything of an organization (exports.go). user_id is who asked: a file
+-- stays when their account goes, so it refers to nothing. until is the last moment of a
+-- ready one.
+CREATE TABLE IF NOT EXISTS exports (
+    id              TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    user_id         TEXT NOT NULL,
+    asked_at        DATETIME NOT NULL,
+    state           TEXT NOT NULL CHECK (state IN ('making', 'ready', 'failed')),
+    tries           INTEGER NOT NULL DEFAULT 0,
+    name            TEXT NOT NULL DEFAULT '',
+    size            INTEGER NOT NULL DEFAULT 0,
+    until           DATETIME NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_exports_organization ON exports(organization_id);
+
 -- Which owner was told of which limit of a month (limit_emails.go).
 CREATE TABLE IF NOT EXISTS limit_emails (
     organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
@@ -262,6 +278,7 @@ END`
 var indexes = []string{
 	"CREATE UNIQUE INDEX idx_users_email ON users(username COLLATE NOCASE)",
 	"CREATE UNIQUE INDEX idx_plans_first ON plans(first) WHERE first = 1",
+	"CREATE UNIQUE INDEX idx_exports_making ON exports(organization_id) WHERE state = 'making'",
 }
 
 // triggers are the rules. A start makes anew each that a database has with another text, so

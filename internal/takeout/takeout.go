@@ -44,7 +44,11 @@ func Write(ctx context.Context, w io.Writer, main *service.Main, id string, own 
 	}
 	defer func() { err = errors.Join(err, whole.Close()) }()
 
-	f := &file{ctx: ctx, zip: zip.NewWriter(w), from: whole, made: main.Clock()}
+	clock := main.Now
+	if clock == nil {
+		clock = time.Now
+	}
+	f := &file{ctx: ctx, zip: zip.NewWriter(w), from: whole, made: clock().UTC().Truncate(time.Second)}
 	if err := f.all(organization.Name, members); err != nil {
 		return fmt.Errorf("take out: %w", err)
 	}

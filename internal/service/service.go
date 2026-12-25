@@ -170,9 +170,6 @@ func (m *Main) now() time.Time {
 	return now().UTC().Truncate(time.Second)
 }
 
-// Clock is the moment it is, as this database is told it.
-func (m *Main) Clock() time.Time { return m.now() }
-
 // write does all that do writes, or nothing of it. Others wait to write until it is done,
 // so what do reads is so until then.
 func (m *Main) write(do func(tx *sql.Tx) error) error {

@@ -35,6 +35,7 @@ type filled struct {
 	mail                    service.DueMail
 	tokenID, grantID        string // of omar
 	reset, change, waiting  string // links of ada, and of somebody who is not verified
+	export                  string // one that is being made, of mia's own organization
 	// Two emails of limits to ada that are still to be sent, the second claimed.
 	limit, claimed service.LimitEmail
 	email          service.MonthOf // one that is counted
@@ -88,6 +89,9 @@ func aFilledOne(t *testing.T) *filled {
 		t.Fatal("no email is left")
 	}
 	w.must(w.RoundDone(noon))
+	export, _, err := w.AskExport(w.organization("Of Mia", f.mia), f.mia.ID)
+	w.must(err)
+	f.export = export.ID
 	w.must(w.MailDue(f.id, noon))
 	looks, err := w.ToLookAt()
 	w.must(err)
@@ -154,6 +158,8 @@ func reading() map[string]dbfail.Method[*filled] {
 		"MailNote":            func(f *filled) error { return third(f.MailNote(f.id)) },
 		"LimitsDue":           func(f *filled) error { return second(f.LimitsDue(f.id, 2)) },
 		"HasFreeOne":          func(f *filled) error { return second(f.HasFreeOne(f.ada.ID)) },
+		"ExportsOf":           func(f *filled) error { return second(f.ExportsOf(f.id)) },
+		"Exports":             func(f *filled) error { return second(f.Exports()) },
 		// Of access, and asked here for what the service does with an email.
 		"GetUserByUsername": func(f *filled) error { return second(f.GetUserByUsername("Ada <ada@x.example>")) },
 		"CheckPassword":     func(f *filled) error { return second(f.CheckPassword("Ada <ada@x.example>", passphrase)) },
@@ -216,6 +222,11 @@ func writing() map[string]dbfail.Method[*filled] {
 			}
 			return p.Commit()
 		},
+		"AskExport":     func(f *filled) error { return third(f.AskExport(f.id, f.ada.ID)) },
+		"ExportBegun":   func(f *filled) error { return f.ExportBegun(f.export) },
+		"ExportDone":    func(f *filled) error { return second(f.ExportDone(f.export, "a.zip", 1, noon.Add(time.Hour))) },
+		"ExportStopped": func(f *filled) error { return f.ExportStopped(f.export) },
+		"DropExport":    func(f *filled) error { return f.DropExport(f.export) },
 		"SetPlan": func(f *filled) error {
 			return second(f.SetPlan(big, service.PlanChange{Change: plan.Change{Forms: ptr(8)}, First: true}))
 		},
