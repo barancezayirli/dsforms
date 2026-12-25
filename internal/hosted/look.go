@@ -268,29 +268,27 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) e
 }
 
 // byHand tells whoever runs the service, once for each, of subscriptions of an organization that
-// are for nothing that was ever sold here: somebody made them at Stripe, by a mistake that only
-// they can mend. named are those that name an organization. The organization's customers are the
-// one that is kept and those that something of ours was bought on: another one that merely names
-// it counts for nothing. unnamedOf are those of a customer that name none. Nothing is changed.
+// somebody made at Stripe by a mistake that only they can mend: one for nothing that was ever
+// sold here, and one that names no organization, so that who pays for it gets nothing. named are
+// those that name an organization. The organization's customers are the one that is kept and
+// those that something of ours was bought on: another one that merely names it counts for
+// nothing. unnamedOf are those of a customer that name none. Nothing is changed.
 func (b *Background) byHand(organization, customer string, named []pay.Subscription,
 	unnamedOf func(customer string) ([]pay.Subscription, error)) error {
 	customers := []string{customer}
-	var unsold []pay.Subscription
-	sort := func(one pay.Subscription) error {
-		some, _, err := b.o.Main.Sold(one.Prices)
-		if some {
-			customers = append(customers, one.Customer)
-		} else {
-			unsold = append(unsold, one)
-		}
-		return err
-	}
+	var odd []madeByHand
 	for _, one := range named {
 		if one.Organization != organization {
 			continue
 		}
-		if err := sort(one); err != nil {
+		some, _, err := b.o.Main.Sold(one.Prices)
+		if err != nil {
 			return err
+		}
+		if some {
+			customers = append(customers, one.Customer)
+		} else {
+			odd = append(odd, madeByHand{one, false})
 		}
 	}
 	slices.Sort(customers)
@@ -305,25 +303,36 @@ func (b *Background) byHand(organization, customer string, named []pay.Subscript
 			if err != nil {
 				return err
 			}
-			if !some {
-				unsold = append(unsold, one)
-			}
+			odd = append(odd, madeByHand{one, some})
 		}
 	}
-	for _, one := range unsold {
+	for _, one := range odd {
 		if one.State != pay.Ended && slices.Contains(customers, one.Customer) {
 			b.once("formward.byhand/"+one.ID, func() bool {
-				return b.toRunner("the email about a subscription for nothing that is sold here", byHandEmail(organization))
+				return b.toRunner("the email about a subscription that was made by hand", byHandEmail(organization, one.sold))
 			})
 		}
 	}
 	return nil
 }
 
-func byHandEmail(organization string) email {
-	e := written("A subscription for nothing that is sold here", "A subscription for nothing that is sold here",
-		"An organization's customer at Stripe has a subscription for a product without the settings of this service. Nothing was changed, and it gives the organization nothing.",
-		"", "", "End it in Stripe, or give its product the settings. The organization:")
+// madeByHand is one of them, and whether it is for something that is sold here: else its
+// product says nothing of what it gives.
+type madeByHand struct {
+	pay.Subscription
+	sold bool
+}
+
+func byHandEmail(organization string, sold bool) email {
+	title := "A subscription for nothing that is sold here"
+	what := "An organization's customer at Stripe has a subscription for a product without the settings of this service. Nothing was changed, and it gives the organization nothing."
+	then := "End it in Stripe, or give its product the settings. The organization:"
+	if sold {
+		title = "A subscription that names no organization"
+		what = "An organization's customer at Stripe has a subscription that names no organization. Nothing was changed, and it gives the organization nothing."
+		then = "End it in Stripe. The organization:"
+	}
+	e := written(title, title, what, "", "", then)
 	e.Body = []letter.Span{{Text: organization}}
 	return e
 }

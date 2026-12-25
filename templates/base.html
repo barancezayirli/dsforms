@@ -207,7 +207,7 @@
              fragment responses, which do not go through this shell. -->
         {{template "degraded-notice" .}}
 
-        {{with .Flash}}{{template "notice" (dict "Kind" .Kind "Icon" .Icon "Text" .Message "Focus" (not $.FocusElsewhere))}}{{end}}{{block "released" .}}{{with .Released}}{{template "notice" .}}{{end}}{{end}}
+        {{with .Flash}}{{template "notice" (dict "Kind" .Kind "Icon" .Icon "Text" .Message "Once" true "Focus" (not $.FocusElsewhere))}}{{end}}{{block "released" .}}{{with .Released}}{{template "notice" .}}{{end}}{{end}}
 
         {{template "content" .}}
       </main>
