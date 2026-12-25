@@ -26,11 +26,16 @@ import (
 // card; all else is what is known here, so that it stands where Stripe doesn't answer.
 
 const (
-	billingPage = "/admin/plan/payment"
-	fromCard    = "card" // the mark of the way back from Stripe's page
+	fromCard = "card" // the mark of the way back from Stripe's page
 	// invoicesAtOnce has years on one page: most have none to turn.
 	invoicesAtOnce = 100
 )
+
+// billingPage is the address of the page of payment and invoices.
+func (o *Organization) billingPage() string { return o.Root + "/admin/plan/payment" }
+
+// notReached is said where Stripe didn't answer a press, and so nothing is known of what holds.
+const notReached = "We can't reach our payment provider right now. Look again in a few minutes."
 
 // ends says that nothing is paid after the month that runs.
 func ends(s pay.Standing) bool {
@@ -85,6 +90,9 @@ func (o *Organization) Billing(w http.ResponseWriter, r *http.Request) {
 	}
 	if t.live() {
 		o.payment(ctx, r, &d, t, name)
+		if d.Away && d.Changing != "" {
+			d.Changing = notReached + " " + d.Changing
+		}
 	} else {
 		d.Plans = o.Root + "/admin/plan/choose"
 		d.Nothing = !d.Away && len(d.Invoices) == 0
@@ -104,7 +112,7 @@ func (o *Organization) invoices(ctx context.Context, r *http.Request, d *handler
 		return
 	}
 	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-	d.Pager, d.URL = handler.NewPagination(page, invoicesAtOnce, len(all)), o.Root+billingPage+"?size="+strconv.Itoa(invoicesAtOnce)+"&page="
+	d.Pager, d.URL = handler.NewPagination(page, invoicesAtOnce, len(all)), o.billingPage()+"?size="+strconv.Itoa(invoicesAtOnce)+"&page="
 	if len(all) == 0 {
 		return
 	}
@@ -179,8 +187,8 @@ func (o *Organization) payment(ctx context.Context, r *http.Request, d *handler.
 	}
 	if ends(t.standing) {
 		until := what[0]
-		if t.price == nil { // an extra alone, beside the plan that is free
-			until += " beside the " + t.planOf(nil).Name + " plan"
+		if t.price == nil { // an extra alone is the plan that is cancelled
+			until += " plan"
 		}
 		d.Says = until + " until " + handler.FullDay(last) + "."
 		d.Next = "None"
@@ -229,7 +237,7 @@ func (o *Organization) Invoice(w http.ResponseWriter, r *http.Request) {
 	defer done()
 	all, err := o.invoicesOf(ctx, standing.Customer)
 	if err != nil {
-		o.back(w, r, o.Root+billingPage, "error", "That invoice can't be had right now. Try again in a few minutes.")
+		o.back(w, r, o.billingPage(), "error", "That invoice can't be had right now. Try again in a few minutes.")
 		return
 	}
 	id := chi.URLParam(r, "invoice")
@@ -249,7 +257,7 @@ func (o *Organization) payer(w http.ResponseWriter, r *http.Request) (standing p
 	case err != nil:
 		o.Broke(w, err)
 	case !paid(standing):
-		http.Redirect(w, r, o.Root+billingPage, http.StatusSeeOther)
+		http.Redirect(w, r, o.billingPage(), http.StatusSeeOther)
 	default:
 		return standing, true
 	}
@@ -264,10 +272,10 @@ func (o *Organization) BillCard(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, done := o.forStripe(r, payTime)
 	defer done()
-	url, err := o.till().CardPage(ctx, standing.Customer, strings.TrimRight(o.BaseURL, "/")+o.Root+billingPage+"?from="+fromCard)
+	url, err := o.till().CardPage(ctx, standing.Customer, strings.TrimRight(o.BaseURL, "/")+o.billingPage()+"?from="+fromCard)
 	if err != nil {
 		o.unanswered("the page of the card", err)
-		o.back(w, r, o.Root+billingPage, "error", "The payment page does not open right now. Try again in a few minutes.")
+		o.back(w, r, o.billingPage(), "error", "The payment page does not open right now. Try again in a few minutes.")
 		return
 	}
 	http.Redirect(w, r, url, http.StatusSeeOther)
@@ -285,9 +293,9 @@ func (o *Organization) SendReceipts(w http.ResponseWriter, r *http.Request) {
 	if err := o.till().SendReceipts(ctx, standing.Customer, user.Username); err != nil {
 		o.unanswered("where the receipts go", err)
 		// It may have been done all the same, so nothing is said of where they go now.
-		flash.Set(w, o.SecretKey, o.Root, "error", "We could not reach our payment provider right now. Look again in a few minutes to see where the receipts go.")
+		flash.Set(w, o.SecretKey, o.Root, "error", notReached)
 	}
-	http.Redirect(w, r, o.Root+billingPage, http.StatusSeeOther)
+	http.Redirect(w, r, o.billingPage(), http.StatusSeeOther)
 }
 
 // Cancel has the plan and its extras end with the month that was paid for, once somebody has
@@ -296,7 +304,7 @@ func (o *Organization) Cancel(w http.ResponseWriter, r *http.Request) {
 	if _, ok := o.payer(w, r); !ok {
 		return
 	}
-	to := func() { http.Redirect(w, r, o.Root+billingPage, http.StatusSeeOther) }
+	to := func() { http.Redirect(w, r, o.billingPage(), http.StatusSeeOther) }
 	if handler.Unasked(r) { // a question writes nothing, and asks Stripe nothing
 		t, err := o.terms()
 		if err != nil {
@@ -323,7 +331,7 @@ func (o *Organization) Cancel(w http.ResponseWriter, r *http.Request) {
 	release, held, _ := o.looked(ctx)
 	defer release()
 	if !held { // without the organization's turn nothing is written
-		o.back(w, r, o.Root+billingPage, "error", couldNotBe)
+		o.back(w, r, o.billingPage(), "error", couldNotBe)
 		return
 	}
 	t, err := o.terms()

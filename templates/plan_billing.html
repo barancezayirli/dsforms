@@ -13,7 +13,7 @@
 
 {{if .Nothing}}
 <div class="card">
-  {{template "empty" (dict "Under" true "Icon" "receipt" "Title" "Nothing to pay" "Text" "Invoices show here after you upgrade." "Link" .Plans "LinkText" "See plans")}}
+  {{template "empty" (dict "Under" true "Icon" "receipt" "Title" "Nothing to pay" "Text" "Invoices show here after you upgrade." "Link" .Plans "LinkText" .SeePlans)}}
 </div>
 {{else}}
 <div class="row">
@@ -43,7 +43,7 @@
       {{if gt .Pager.TotalPages 1}}{{template "pager" (dict "Pager" .Pager "URL" .URL "Rows" "")}}{{end}}
       {{end}}
     </div>
-    {{with .Plans}}<div class="cluster"><a class="btn btn-primary" href="{{.}}">See plans</a></div>{{end}}
+    {{with .Plans}}<div class="cluster"><a class="btn btn-primary" href="{{.}}">{{$.SeePlans}}</a></div>{{end}}
   </div>
   {{if .Paid}}
   <div class="col-side">
@@ -57,7 +57,7 @@
       <form method="post" action="{{$.Root}}/admin/plan/card">
         <button class="btn btn-secondary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-receipt"/></svg>Change on the payment page</button>
       </form>
-      <p class="muted">To pay with another card, choose it there for the plan and save.</p>
+      <p class="muted">To pay with another card, choose it there as the card of your plan and save.</p>
       {{if .SendToMe}}<form method="post" action="{{$.Root}}/admin/plan/receipts"><button class="btn btn-secondary" type="submit">Send them to me</button></form>{{end}}
     </div>
     {{if .Cancel}}

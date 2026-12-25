@@ -563,11 +563,11 @@ func (o *Organization) Keep(w http.ResponseWriter, r *http.Request) {
 	// Pressed on the page of payment, it leads back there.
 	billing := r.PostFormValue("from") == "payment"
 	to := func() {
-		page := "/admin/plan"
+		page := o.Root + "/admin/plan"
 		if billing {
-			page = billingPage
+			page = o.billingPage()
 		}
-		http.Redirect(w, r, o.Root+page, http.StatusSeeOther)
+		http.Redirect(w, r, page, http.StatusSeeOther)
 	}
 	if !held {
 		flash.Set(w, o.SecretKey, o.Root, "error", couldNotBe)
@@ -580,7 +580,7 @@ func (o *Organization) Keep(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if billing && t.standing.Subscription != "" && !t.live() {
-		o.back(w, r, o.Root+billingPage, "error", "Your plan has ended.")
+		o.back(w, r, o.billingPage(), "error", "Your plan has ended.")
 		return
 	}
 	// While a bigger plan isn't finished there is nothing to keep: the page of the plan says so.

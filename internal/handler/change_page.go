@@ -103,3 +103,6 @@ type BillData struct {
 
 // BillRow is one invoice.
 type BillRow struct{ Date, Sum, State, File string }
+
+// SeePlans is what the button that leads to the plans says.
+func (BillData) SeePlans() string { return SeePlans }
