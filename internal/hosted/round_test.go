@@ -215,6 +215,49 @@ func TestAnAddressWithoutAFormIsTakenBack(t *testing.T) { // ORG-AC19, ORG-AC18,
 	f.is("ORG-AC19 with waitlists that can't be read", f.list(-1, "SELECT id FROM addresses WHERE organization_id = ? AND kind = 'waitlist' AND gone = 0 ORDER BY id", f.ids[0]), "w0, zz-w-new")
 }
 
+// TestAnAddressOfWhatIsThereComesBack in the round, where it counted as gone. Where that can't
+// be read or written, the night goes no further there: nothing is let in and nothing deleted, the
+// other organization has its round, and the next night does it all.
+func TestAnAddressOfWhatIsThereComesBack(t *testing.T) { // ORG-AC19, ORG-AC18, E4, E15
+	t.Parallel()
+	for name, c := range map[string]struct{ breaks, mends string }{
+		"as it should":         {"", ""},
+		"it can't be written":  {"CREATE TRIGGER zz_no BEFORE UPDATE OF gone ON addresses WHEN NEW.id = 'f0' BEGIN SELECT RAISE(ABORT, 'zz-no'); END", "DROP TRIGGER zz_no"},
+		"none of them is read": {"ALTER TABLE addresses RENAME COLUMN gone TO zz_gone", "ALTER TABLE addresses RENAME COLUMN zz_gone TO gone"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFolder(t, 2)
+			for n := range 2 {
+				f.comes(n, 0, night.AddDate(0, -2, 0), "m-old")
+				f.comes(n, 0, night.Add(-day), "m-new")
+				f.allows(n, 1)
+			}
+			f.by(func(m *service.Main) error { return m.AddAddress(f.ids[0], service.AForm, "zz-deleted") })
+			f.sql(-1, "UPDATE addresses SET gone = 1 WHERE id IN ('f0', 'w0', 'zz-deleted')")
+			gone := func() string { return f.list(-1, "SELECT id FROM addresses WHERE gone = 1 ORDER BY id") }
+			before := f.where(0)
+			r := f.starts(setup{})
+			if c.breaks != "" {
+				f.sql(-1, c.breaks)
+				r.round()
+				f.sql(-1, c.mends)
+				if is := gone(); !strings.Contains(is, "f0") || !strings.Contains(is, "zz-deleted") {
+					t.Errorf("E15 while %s these are gone: %q, want f0 still", name, is)
+				}
+				f.is("E15 while "+name+" there is", f.where(0), before)
+				f.later(night.Add(day))
+			}
+			r.round()
+			f.is("ORG-AC19 what is not there stays gone, and no more:", gone(), "zz-deleted")
+			if is := f.where(0); is == before {
+				t.Errorf("E15 after the round nothing was let in or deleted: %q", is)
+			}
+			f.is("ORG-AC19 beside it there is", f.where(1), f.where(0))
+		})
+	}
+}
+
 // TestTheAddressesOfWhatIsThereStay, however old they are.
 func TestTheAddressesOfWhatIsThereStay(t *testing.T) { // ORG-AC19, ORG-AC18
 	t.Parallel()

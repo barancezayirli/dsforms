@@ -370,6 +370,10 @@ func TestANameThatIsAlreadyEncodedReadsRight(t *testing.T) {
 		{`=?windows-1254?B?3WxrZXI=?=`, "İlker", `=?windows-1254?B?3WxrZXI=?=`},
 		{`=?iso-8859-9?q?Y=FDl?= =?iso-8859-9?q?maz?=`, "Yılmaz", `=?iso-8859-9?q?Y=FDl?=`},
 		{`=?iso-8859-9?q?Y=FDlmaz?= Forms`, "Yılmaz Forms", `=?iso-8859-9?q?Y=FDlmaz?=`},
+		// Words beside it that are encoded themselves: the blank between two encoded words is dropped
+		// by whoever reads them (RFC 2047 6.2), and the name has one there all the same.
+		{`=?iso-8859-9?q?Y=FDlmaz?= & Söhne`, "Yılmaz & Söhne", `=?iso-8859-9?q?Y=FDlmaz?=`},
+		{`Öz =?iso-8859-9?q?Y=FDlmaz?= & =?iso-8859-9?q?Y=FDld=FDz?= Söhne`, "Öz Yılmaz & Yıldız Söhne", `=?iso-8859-9?q?Y=FDld=FDz?=`},
 		{`=?iso-2022-jp?B?GyRCJUYlOSVIGyhC?=`, "", `=?iso-2022-jp?B?GyRCJUYlOSVIGyhC?=`},
 		{`=?koi8-r?B?98nU?=`, "", `=?koi8-r?B?98nU?=`},
 		{`=?utf-8?q?S=C3=B6hne?=`, "Söhne", ""},
