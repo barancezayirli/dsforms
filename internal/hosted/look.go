@@ -486,11 +486,19 @@ func (b *Background) paidBack(note service.Second) error {
 	return nil
 }
 
-// tellSecond writes the email about one that was ended. It asks nothing of Stripe: where the
-// email doesn't go out, the note stays and it is tried again.
-func (b *Background) tellSecond(note service.Second) {
-	if b.toRunner("the email about a second subscription", secondEmail(note.Organization, note.Back)) {
-		b.say("the note of a second subscription", note.Organization, b.o.Main.SecondTold(note.Subscription))
+// tellSecond writes the email about one that was ended, in the organization's turn. The note is
+// read anew there: who had the turn before may have told of it. It asks nothing of Stripe: where
+// the email doesn't go out, the note stays and it is tried again.
+func (b *Background) tellSecond(of service.Second) {
+	noted, err := b.seconds(of.Organization)
+	b.say("the note of a second subscription", of.Organization, err)
+	for _, note := range noted {
+		if note.Subscription != of.Subscription || note.Told {
+			continue
+		}
+		if b.toRunner("the email about a second subscription", secondEmail(note.Organization, note.Back)) {
+			b.say("the note of a second subscription", note.Organization, b.o.Main.SecondTold(note.Subscription))
+		}
 	}
 }
 
