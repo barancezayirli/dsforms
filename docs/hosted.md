@@ -197,6 +197,23 @@ payment page of Stripe. No card is typed into Formward.
 - Where Stripe doesn't answer within ten seconds, no payment page opens, and the owner
   can try again. All else goes on.
 
+### Another plan
+
+An owner who pays already changes the plan on the same page. The price says which way
+it goes.
+
+- A dearer plan begins at once, with the card that is known. The page names what is paid
+  today, for the days left until the 1st, and exactly that is taken. Where the bank says
+  no, nothing changes and nothing is owed. Where the bank wants the owner to confirm the
+  payment, a button leads to Stripe's page of it, and the plan begins once it is paid.
+- A plan that costs the same or less begins on the 1st, and nothing is paid today. Until
+  the month turns at 00:00 UTC, "Keep my plan" takes it back.
+- A plan that has no room for the forms or people of the organization can't be chosen.
+  The page says how many are to go. Nothing is deleted.
+- While a month is unpaid, no other plan can be chosen.
+- What was chosen is written down before Stripe is asked, so after a stop or a lost
+  answer it is finished: one change, one payment.
+
 ### What a customer pays
 
 - News is only a reason to ask Stripe how a subscription stands. The answer is what
