@@ -792,9 +792,10 @@ func (o *Organization) changing(r *http.Request, d *handler.PlanData) {
 	switch t.change.Kind {
 	case service.ChangeRefused, service.ChangeUnread:
 		d.Refused = bankSaidNo(t)
-		o.read(t.change.Key)
 	case service.ChangeDenied:
 		d.Refused = couldNotBe
+	}
+	if d.Refused != "" && !handler.OnlyLooks(r) {
 		o.read(t.change.Key)
 	}
 	switch {

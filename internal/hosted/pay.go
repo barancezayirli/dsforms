@@ -654,6 +654,10 @@ func (o *Organization) confirming(w http.ResponseWriter, r *http.Request, d *han
 		}
 		return r, "", false
 	}
+	// It ends the way, and says once what came in: a look leaves that to the page loaded anew.
+	if handler.OnlyLooks(r) {
+		return r, "", false
+	}
 	if said, err = o.confirmed(r, way); err != nil {
 		o.Broke(w, err)
 		return r, "", true
