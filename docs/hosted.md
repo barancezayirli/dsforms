@@ -135,11 +135,28 @@ month with `formward=extra`, `place=1`, `emails=430`.
 A setting with another name, a number that is not a whole one (`1,000`, `1.5`,
 `unlimited`) or a value left empty is a mistake.
 
+**To change a price**, take two steps, as Stripe never changes one: first add the new
+price to the product, then archive the old one. In between the plan has two prices,
+which is a mistake, so the old one goes on being asked. You are written to only if it
+is still so a minute later.
+
 ### 3. The address for news
 
 Add an [endpoint](https://docs.stripe.com/webhooks) in Stripe with the address
-`<BASE_URL>/stripe/news` and the events `product.created`, `product.updated`,
-`product.deleted`, `price.created`, `price.updated` and `price.deleted`. Set
+`<BASE_URL>/stripe/news` and these
+[events](https://docs.stripe.com/api/events/types):
+
+- what you sell: `product.created`, `product.updated`, `product.deleted`,
+  `price.created`, `price.updated`, `price.deleted`
+- what your customers pay: `checkout.session.completed`,
+  `checkout.session.expired`, `customer.updated`, `customer.subscription.created`,
+  `customer.subscription.updated`, `customer.subscription.deleted`,
+  `customer.subscription.pending_update_applied`,
+  `customer.subscription.pending_update_expired`, `invoice.paid`,
+  `invoice.payment_failed`, `invoice.payment_action_required`, `invoice.voided`,
+  `charge.refunded`, `charge.dispute.created`, `charge.dispute.closed`
+
+Set
 `STRIPE_WEBHOOK_SECRET` to the signing secret Stripe shows for that endpoint. Stripe
 has to reach the address from the internet.
 
@@ -157,7 +174,7 @@ setting and the value. It changes nothing and needs no database.
 - It reads the list when it starts, within a minute of Stripe's news, and each night.
 - **With one mistake nothing of the list is taken over**, also not what you changed
   rightly: what is sold stays as it was, and one email goes to `CONTACT_EMAIL` for
-  each new mistake.
+  each new mistake, once it is still there at a second look about a minute later.
 - While Stripe can't be reached, the list stays as it was.
 - A changed limit holds at once for everyone who has that plan. Nothing of theirs is
   deleted. A changed price is for new customers.
@@ -165,6 +182,61 @@ setting and the value. It changes nothing and needs no database.
   still read from it. Mistakes in an archived product don't count, so archiving a
   wrong one is how to give it up.
 - Plans made with `plan set` before stay with whoever has them, and are not sold.
+
+### Choosing and paying
+
+An owner chooses a plan on the organization's plan page, with any extra, and pays on a
+payment page of Stripe. No card is typed into Formward.
+
+- The page before it names what is paid today, for the days left until the 1st, and
+  every month. A month is paid on the 1st at 10:00 UTC.
+- For one organization there is one payment page that can be paid. A new choice ends the
+  page that was open.
+- Back from the payment page the plan holds as soon as Stripe says so. Until then the
+  page says that the payment is being confirmed.
+- Where Stripe doesn't answer within ten seconds, no payment page opens, and the owner
+  can try again. All else goes on.
+
+### Another plan
+
+An owner who pays already changes the plan on the same page. The price says which way
+it goes.
+
+- A dearer plan begins at once, with the card that is known. The page names what is paid
+  today, for the days left until the 1st, and exactly that is taken. Where the bank says
+  no, nothing changes and nothing is owed. Where the bank wants the owner to confirm the
+  payment, a button leads to Stripe's page of it, and the plan begins once it is paid.
+- A plan that costs the same or less begins on the 1st, and nothing is paid today. Until
+  the month turns at 00:00 UTC, "Keep my plan" takes it back.
+- A plan that has no room for the forms or people of the organization can't be chosen.
+  The page says how many are to go. Nothing is deleted.
+- While a month is unpaid, no other plan can be chosen.
+- What was chosen is written down before Stripe is asked, so after a stop or a lost
+  answer it is finished: one change, one payment.
+
+### What a customer pays
+
+- News is only a reason to ask Stripe how a subscription stands. The answer is what
+  counts: news that comes twice, late, in the wrong order or not at all does no harm.
+- A plan or an extra begins when Stripe says that it is paid, within a minute of the
+  news. Messages that waited for room go to the inbox then.
+- Each night Stripe's list of subscriptions is held against what is kept, so what never
+  came as news is found by the next morning.
+- A smaller plan or an end that is set for the 1st begins at 00:00 UTC of it, also
+  while Stripe can't be reached. A month that Stripe hasn't charged for yet goes on.
+- Where one organization pays for two subscriptions, one stands: the one that is paid
+  and goes on, or else the earlier one. The other is ended, the days of it that were
+  paid for twice are paid back, by the second, and you are written to.
+- Where Stripe says that it doesn't have a subscription, nothing changes before a
+  night's comparison has found the same, an hour later or more, on an account that has
+  other subscriptions of yours. Where it says so of several organizations, or the
+  account has none of yours, you are written to instead: see that `STRIPE_KEY` is of
+  the right account.
+- A subscription of an organization that its owner deleted is ended, without paying
+  back. No other one is ended for having no organization here. For one with your plans
+  or extras you are written to: see that `HOSTED_DIR` is the right folder, and cancel
+  in Stripe what has no organization any more. What another business sells on the same
+  account is left alone.
 
 ## Emails of a month
 
@@ -220,9 +292,11 @@ others are copied, and each that failed is named with its reason) or a restore o
 an organization was cut off (the command names it: run that restore again first).
 An organization made while the copy ran may be missing, and the command names it.
 Only the account that ran the command can read the copy. No session, token,
-connected app, invite or link from an email is in it, and nothing of what Stripe
-told, but it does hold every
-submission, sign-up and password hash: treat it as the live data.
+connected app, invite or link from an email is in it, and nothing of the news
+Stripe sent. It does hold who each organization is at Stripe and what it has paid,
+so that Stripe can be asked after a restore, with the card's kind, brand and last
+four digits, and every submission, sign-up and password hash: treat it as the live
+data.
 
 ### Putting one organization back
 

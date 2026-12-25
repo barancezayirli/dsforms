@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/sheet"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -102,7 +102,7 @@ func (f *file) sheet(name string, header []string, read func(row func([]string) 
 			return nil
 		})
 	})
-	if err := handler.WriteCSV(w, header, 0, rows); err != nil {
+	if err := sheet.Write(w, header, 0, rows); err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}
 	if failed != nil {
@@ -123,12 +123,13 @@ func rowsOf[T any](all []T, line func(T) []string) func(func([]string) error) er
 	}
 }
 
-// records writes a table of what has fields of its own beside our columns: each reads them all,
-// once for the names of the columns and once for the rows, so that they are never held.
-func records[T any](f *file, name string, fixed []string, each func(do func(T) error) error,
+// records writes a table of what has fields of its own beside our columns. all reads them for
+// the names of the columns, in no order, and each reads them again for the rows, so that they
+// are never held.
+func records[T any](f *file, name string, fixed []string, all, each func(do func(T) error) error,
 	data func(T) map[string]string, line func(T) ([]string, error)) error {
-	var columns handler.Columns
-	if err := each(func(one T) error {
+	columns := sheet.Columns{Sparing: true}
+	if err := all(func(one T) error {
 		columns.Add(data(one))
 		return f.ctx.Err()
 	}); err != nil {
@@ -209,10 +210,9 @@ func (f *file) forms() error {
 	if err != nil {
 		return err
 	}
-	names := newNames("form")
 	files := make([]string, len(forms))
 	for i, form := range forms {
-		files[i] = names.next(form.Name)
+		files[i] = fileName(i+1, form.Name, "form")
 	}
 	i := 0
 	if err := f.sheet("forms.csv", []string{"id", "name", "created_at", "messages_file", "held_file", "notifies", "redirect", "webhook", "webhook_format", "spam_threshold"},
@@ -232,6 +232,7 @@ func (f *file) forms() error {
 	data := func(s store.Submission) map[string]string { return s.Data }
 	for i, form := range forms {
 		if err := records(f, "messages/"+files[i], []string{"form", "id", "submitted_at", "ip", "read", "score"},
+			func(do func(store.Submission) error) error { return f.from.MessagesAsTheyCome(form.ID, do) },
 			func(do func(store.Submission) error) error { return f.from.Messages(form.ID, do) }, data,
 			func(s store.Submission) ([]string, error) {
 				return []string{form.Name, s.ID, stamp(s.CreatedAt), s.IP, strconv.FormatBool(s.Read), strconv.Itoa(s.SpamScore)}, nil
@@ -239,6 +240,7 @@ func (f *file) forms() error {
 			return err
 		}
 		if err := records(f, "held/"+files[i], []string{"form", "id", "submitted_at", "ip", "held_since", "score", "threshold", "reasons"},
+			func(do func(store.Submission) error) error { return f.from.HeldAsTheyCome(form.ID, do) },
 			func(do func(store.Submission) error) error { return f.from.Held(form.ID, do) }, data,
 			func(s store.Submission) ([]string, error) {
 				why, err := f.from.Reasons(s.ID)
@@ -258,7 +260,7 @@ func (f *file) forms() error {
 func reasons(all []store.SpamSignal) string {
 	said := make([]string, len(all))
 	for i, one := range all {
-		said[i] = handler.RuleLabel(one.Check)
+		said[i] = screen.RuleLabel(one.Check)
 		if one.Field != "" {
 			said[i] += " in " + one.Field
 		}
@@ -271,10 +273,9 @@ func reasons(all []store.SpamSignal) string {
 }
 
 func (f *file) waitlists(lists []store.Waitlist) error {
-	names := newNames("waitlist")
 	files := make([]string, len(lists))
 	for i, list := range lists {
-		files[i] = "people/" + names.next(list.Name)
+		files[i] = "people/" + fileName(i+1, list.Name, "waitlist")
 	}
 	i := 0
 	if err := f.sheet("waitlists.csv", []string{"id", "name", "created_at", "people_file", "redirect", "confirm_subject", "confirm_body"},
@@ -287,6 +288,7 @@ func (f *file) waitlists(lists []store.Waitlist) error {
 	}
 	for i, list := range lists {
 		if err := records(f, files[i], []string{"waitlist", "position", "email", "joined_at", "ip"},
+			func(do func(store.WaitlistEntry) error) error { return f.from.SignUpsAsTheyCome(list.ID, do) },
 			func(do func(store.WaitlistEntry) error) error { return f.from.SignUps(list.ID, do) },
 			func(e store.WaitlistEntry) map[string]string { return e.Data },
 			func(e store.WaitlistEntry) ([]string, error) {

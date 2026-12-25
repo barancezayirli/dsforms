@@ -87,7 +87,7 @@
 {{/* person: Name, Email, Unread, Tag (a word beside a name that stands alone); Href (the name leads there, into the side
      panel), Dot (the mark of a row, in place of the initial), Head ("h1" or
      "h2": the name heads what follows) and Large; Plain (the name without a
-     mark or an initial). With Href: InPlace (app.js puts it beside the list,
+     mark or an initial), Icon (one of the sprite, for a thing that is no person). With Href: InPlace (app.js puts it beside the list,
      not over it), Current (it is the one that is open) and Focus.
      Row: the initial (Initial) and the name alone, cut to one line, for the
      first line of a row that is one link; Unread marks both */}}
@@ -105,7 +105,7 @@
 </div>
 {{else}}
 <div class="person">
-  {{if .Plain}}{{else if .Dot}}<span class="unread-dot" aria-hidden="true"></span>{{else}}<span class="person-face {{if .Large}}person-face-lg{{end}} {{if .Unread}}person-unread{{end}}" aria-hidden="true">{{initial .Name}}</span>{{end}}
+  {{if .Icon}}<svg class="i" aria-hidden="true"><use href="#ph-{{.Icon}}"/></svg>{{else if .Plain}}{{else if .Dot}}<span class="unread-dot" aria-hidden="true"></span>{{else}}<span class="person-face {{if .Large}}person-face-lg{{end}} {{if .Unread}}person-unread{{end}}" aria-hidden="true">{{initial .Name}}</span>{{end}}
   <div class="person-text">
     {{if .Href}}<a class="person-name truncate" {{if .InPlace}}data-held-link{{else}}data-drawer{{end}} dir="auto" href="{{.Href}}" {{if .Current}}aria-current="true"{{end}} {{if .Focus}}autofocus{{end}}>{{breakable .Name}}</a>
     {{else if eq (print .Head) "h1"}}<h1 class="person-name" dir="auto">{{breakable .Name}}</h1>
@@ -183,6 +183,18 @@
   </nav>
   {{end}}
 </div>
+{{end}}
+
+{{/* plan-has: what a plan has and has not, from its lines */}}
+{{define "plan-has"}}
+<ul class="has">
+  {{range .}}
+  <li {{if not .In}}class="muted"{{end}}>
+    <svg class="i {{if .In}}i-accent{{end}}" aria-hidden="true"><use href="#ph-{{if .In}}check{{else}}x{{end}}"/></svg>
+    <span>{{.Text}}<span class="unseen">{{.Reads}}</span>{{with .Note}} <span class="tag tag-sm">{{.}}</span>{{end}}</span>
+  </li>
+  {{end}}
+</ul>
 {{end}}
 
 {{/* message-fields: what a person sent. Fields (each a Key and a Value),

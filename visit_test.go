@@ -594,6 +594,12 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 	email := find(list+"/broadcast", list+`/broadcasts/`+id)
 
 	// The pages that only the hosted service has are asked of one, by somebody there.
+	// One of them has a Stripe, as the pages of paying need.
+	shop := aCounter(t, time.Date(2027, 1, 20, 12, 0, 0, 0, time.UTC), func(d *hostedDeps) { d.templates = templates })
+	payer := shop.owner()
+	// And in one of them somebody pays, as the pages of another plan need.
+	paying := aPayerAt(t, midMarch(), func(d *hostedDeps) { d.templates = templates }, "small")
+	changer := paying.owner()
 	const service = "hosted:"
 	theirs := theService(t, func(d *hostedDeps) { d.templates = templates })
 	stranger := theirs.browser()
@@ -659,6 +665,10 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"organization_new.html":  of("/admin/organizations/new"),
 		"members.html":           of("/admin/members"),
 		"plan.html":              of("/admin/plan"),
+		"plan_choose.html":       {{path: payer.root + "/admin/plan/choose", by: payer}},
+		"plan_pay.html":          {{path: payer.root + "/admin/plan/choose/" + shop.product["big"], by: payer}},
+		"plan_change.html":       {{path: changer.root + "/admin/plan/choose/" + paying.product["big"], by: changer}},
+		"plan_down.html":         {{path: changer.root + "/admin/plan/choose/" + paying.product["start"], by: changer}},
 		"ask.html":               {{path: owner.root + "/admin/members/" + theirs.mia.ID + "/remove", form: url.Values{"ask": {"first"}}, by: owner}},
 		"members_invite.html":    of("/admin/members/invite"),
 		"organization_name.html": {{path: "/admin", by: inNone}},

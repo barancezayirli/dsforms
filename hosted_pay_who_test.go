@@ -31,7 +31,9 @@ func (c *counter) waysToPay() map[string]string {
 		"POST /admin/plan/card":              "/admin" + cardAt,
 		"POST /admin/plan/receipts":          "/admin" + receiptsAt,
 		"POST /admin/plan/cancel":            "/admin" + cancelAt,
-		"POST /admin/plan/keep":              "/admin" + stayAt, // T24 has it too, for a smaller plan
+		"POST /admin/plan/keep":              "/admin" + stayAt,
+		// To another card on Stripe's page, and back to the plan; and what was noted is taken back.
+		"POST /admin/plan/choose/{plan}/card": "/admin" + c.payFor("small") + "/card",
 	}
 }
 

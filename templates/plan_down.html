@@ -1,0 +1,49 @@
+{{template "base" .}}
+
+{{define "content"}}
+{{template "page-head" (dict "Title" .Title "Dir" "ltr" "Text" .Fits)}}
+
+<div class="stack narrow">
+  {{if .Unfit}}
+  <div class="card">
+    <ul class="has">
+      {{range .Unfit}}
+      <li>
+        <svg class="i i-accent" aria-hidden="true"><use href="#ph-{{.Icon}}"/></svg>
+        <span><strong>{{.Says}}</strong><br>{{.Do}}</span>
+        <a class="btn btn-secondary" href="{{.To}}">{{.Open}}</a>
+      </li>
+      {{end}}
+    </ul>
+  </div>
+  {{else}}
+  <div class="card">
+    <div class="field-grid field-beside">
+      <div class="field-key">Now</div><div class="field-val" dir="auto">{{.Now}}</div>
+      <div class="field-key">{{.From}}</div><div class="field-val" dir="auto">{{.Then}}</div>
+    </div>
+    {{with .Stops}}
+    <ul class="has">
+      {{range .}}
+      <li>
+        <svg class="i i-accent" aria-hidden="true"><use href="#ph-{{.Icon}}"/></svg>
+        <span><strong>{{.Head}}</strong><br>{{.Says}}</span>
+      </li>
+      {{end}}
+    </ul>
+    {{end}}
+    {{range .Notes}}<p class="muted">{{.}}</p>{{end}}
+    <p class="muted">Nothing is paid today, and nothing is deleted.</p>
+  </div>
+  {{end}}
+  <div class="cluster">
+    {{if .On}}
+    <form method="post" action="{{.Action}}">
+      <input type="hidden" name="offer" value="{{.Offer}}">
+      <button class="btn btn-primary" type="submit" {{if .Unfit}}disabled{{end}}>{{.On}}</button>
+    </form>
+    {{end}}
+    <a class="btn btn-secondary" href="{{.Cancel}}">Keep my plan</a>
+  </div>
+</div>
+{{end}}

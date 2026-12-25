@@ -1,3 +1,6 @@
+import { rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type { Locator, Page } from '@playwright/test';
 import { appThatAsks } from './asks.ts';
 import { emptyForAMember, expect, nothingYet, passphrase, type Holds, type Hosted } from './hosted.ts';
@@ -7,7 +10,7 @@ import type { State } from './pages.ts';
 import { bar, button, field, fills, heading, heldPanel, main, notices, rowOf, rows, says, switcher } from './parts.ts';
 import { asksForAnotherEmail, chosen, forgets, invites, linkTo, saves, sendsTheSignUp, sentAsItIs, signsUp, untilTooMany } from './people.ts';
 import { signsIn } from './signin.ts';
-import { adds, atStripe, leaves as leavesUnpaid, pays, sold, type AtStripe, type Sold } from './stripe.ts';
+import { adds, atStripe, leaves as leavesUnpaid, pays, paysWith, sold, type AtStripe, type Sold } from './stripe.ts';
 import type { Allows } from './test.ts';
 
 // The pages of the hosted service in every state they can be in, each with the longest name and email there are: 60 letters
@@ -107,6 +110,24 @@ const endsThere = async ({ stripe, page }: Here) => {
   await leavesUnpaid(page);
   await expect(main(page).getByRole('link', { name: 'See plans' })).toBeVisible();
 };
+/** Pays for the second plan, with each extra where that is said, and goes back to the plans. */
+const toThePlansAgain = async (here: Here, extras = false) => {
+  await toThePlan(here);
+  if (extras) for (const one of await main(here.page).getByRole('checkbox').all()) await one.check();
+  await button(here.page, 'Go on to payment').click();
+  await pays(here.page);
+  await says(here.page, /plan now\.$/);
+  await here.page.goto(at('/admin/plan/choose')(here.hosted));
+};
+/** And from there to the page of a bigger one or a smaller one. */
+const toAnother = async (here: Here, which: 'Upgrade' | 'Go down', { card, extras }: { card?: 'is refused' | 'the bank asks'; extras?: boolean } = {}) => {
+  await toThePlansAgain(here, extras);
+  if (card) await paysWith(here.page, here.stripe, card);
+  await main(here.page).getByRole('link', { name: which }).first().click();
+  await heading(here.page, which === 'Upgrade' ? /^Upgrade to the / : /^Go down to the /);
+};
+const goesUp = async ({ page }: Here) => main(page).getByRole('button', { name: /^Upgrade and pay / }).click();
+const goesDown = async ({ page }: Here) => main(page).getByRole('button', { name: /^Go down on / }).click();
 
 /** Types into the fields by their labels and presses a button; the browser stops nothing by itself. */
 const sends = async (page: Page, fields: Record<string, string>, press: string) => {
@@ -185,6 +206,29 @@ const leaves = async (page: Page) => {
   await page.getByRole('dialog').getByRole('button', { name: /^Leave/ }).click();
   await notice(page, 'You left');
 };
+
+const data = at('/admin/organization/data');
+/** Writes into the database of the running service, for what is over at once or takes days. */
+const writesDown = (hosted: Hosted, sql: string, ...values: string[]) => {
+  const db = new DatabaseSync(join(hosted.folder, 'hosted', 'service.db'), { timeout: 5_000 });
+  db.prepare(sql).run(...values);
+  db.close();
+};
+/** Asks for an export that is not done while anybody looks. */
+const isMade = async (page: Page, hosted: Hosted, press: string) => {
+  hosted.neverEndsItsFile(first);
+  await button(page, press).click();
+  await says(page, 'Preparing.');
+};
+/** Presses for an export and waits until there is what the press leads to. The page can be left meanwhile. */
+const prepares = async (page: Page, press: string, leadsTo: Locator) => {
+  await button(page, press).click();
+  await expect(async () => {
+    await page.reload();
+    await expect(leadsTo).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 30_000 });
+};
+const exported = (page: Page) => prepares(page, 'Prepare the export', main(page).getByRole('link', { name: 'Download', exact: true }));
 
 const theMenu = { template: 'base.html', except: 'nav[data-live="menu"]' }; // which the open list lies over
 /** The menu of the organizations at its two places: over the page's own menu, and in the drawer of a phone. */
@@ -432,6 +476,49 @@ export const ofTheService: ServiceState[] = [
   } },
   { name: 'home of the other one, after leaving', template: 'home.html', who: admin, path: at('/admin/organization'), drawn: 'org.leave.done', act: ({ page }) => leaves(page) },
 
+  // Everything of the organization as one file.
+  { name: 'the data, ready to ask', template: 'organization.html', who: owner, path: data, drawn: 'org.export.ready' },
+  { name: 'the data, being made', template: 'organization.html', who: owner, path: data, drawn: 'org.export.making', act: async ({ page, hosted }) => {
+    await isMade(page, hosted, 'Prepare the export');
+    await says(page, 'Preparing. We email');
+  } },
+  { name: 'the data, being made for one who is no owner any more', template: 'organization.html', who: owner, path: data, drawn: { not: '"org.export.making" without the words about an email: nobody gets one' }, act: async ({ page, hosted, as }) => {
+    hosted.becomes(admin, first, 'owner');
+    const other = await as(admin);
+    await other.goto(data(hosted));
+    await isMade(other, hosted, 'Prepare the export');
+    hosted.becomes(admin, first, 'admin');
+    await page.reload();
+    await says(page, 'Preparing. You can leave this page.');
+  } },
+  { name: 'the data, ready', template: 'organization.html', who: owner, path: data, drawn: 'org.export.done', act: ({ page }) => exported(page) },
+  { name: 'the data, ready while a new one is made', template: 'organization.html', who: owner, path: data, drawn: { not: '"org.export.done" with the line of "org.export.making"' }, act: async ({ page, hosted }) => {
+    await exported(page);
+    await isMade(page, hosted, 'Prepare a new one');
+    await says(page, 'Preparing. We email');
+  } },
+  { name: 'the data, failed', template: 'organization.html', who: owner, path: data, drawn: 'org.export.failed', act: async ({ page, hosted }) => {
+    // No folder can be made where a file stands.
+    const folder = join(hosted.folder, 'hosted', 'exports');
+    rmSync(folder, { recursive: true, force: true });
+    writeFileSync(folder, '');
+    await prepares(page, 'Prepare the export', button(page, 'Try again'));
+  } },
+  { name: 'the data, a new one failed and the old one is there', template: 'organization.html', who: owner, path: data, drawn: { not: '"org.export.failed" with the file of "org.export.done"' }, act: async ({ page, hosted }) => {
+    await exported(page);
+    writesDown(hosted, "INSERT INTO exports (id, organization_id, user_id, asked_at, state) SELECT 'by-hand', organization_id, user_id, asked_at, 'failed' FROM exports");
+    await page.reload();
+    await says(page, 'The export stopped halfway.');
+  } },
+  { name: 'the data, after the last day of the file', template: 'organization.html', who: owner, path: data, drawn: { not: '"org.export.ready" again' }, act: async ({ page, hosted }) => {
+    await exported(page);
+    writesDown(hosted, "UPDATE exports SET until = '2000-01-01 00:00:00'");
+    await page.goto(hosted.at(first, '/admin/organization/data/file')); // An old link leads to the page.
+    await expect(button(page, 'Prepare the export')).toBeVisible();
+  } },
+  { name: 'the organization, for an admin of two owners', template: 'organization.html', who: admin, path: at('/admin/organization'), drawn: { not: '"org.settings.admin" with two owners' }, act: ({ page }) => says(page, 'The owners are'),
+    holds: { ...world, organizations: [{ ...world.organizations[0]!, members: [...team, { email: alone, role: 'owner' }] }, world.organizations[1]!], alone: [] } },
+
   // Its people.
   { name: 'the members', template: 'members.html', who: owner, path: at('/admin/members'), drawn: 'org.members.several', act: async (here) => {
     await invites(here.page, here.hosted, first, newcomer, 'Admin');
@@ -667,6 +754,54 @@ export const ofTheService: ServiceState[] = [
     await notice(here.page, 'does not open right now');
     await says(here.page, "can't be shown now");
     await here.stripe.mends('* *');
+  } },
+  // Another plan, for whoever pays (T24 of phase 3).
+  { name: 'the plans, for whoever pays for one', template: 'plan_choose.html', who: owner, sells: sold, drawn: words('plan.choose.three'), act: async (here) => {
+    await toThePlansAgain(here);
+    await expect(main(here.page).getByRole('link', { name: 'Go down' })).toBeVisible();
+  } },
+  { name: 'a bigger plan', template: 'plan_change.html', who: owner, sells: sold, drawn: 'plan.pay.change', act: (here) => toAnother(here, 'Upgrade') },
+  { name: 'a bigger plan, with names of 60 letters', template: 'plan_change.html', who: owner, sells: { ...sold, [second]: { ...sold.Middle, cents: 99_999_999 }, [first]: sold.Email }, drawn: words('plan.pay.change'), act: async (here) => {
+    await toAnother(here, 'Upgrade', { extras: true });
+    await here.page.goto(here.hosted.at(first, `/admin/plan/choose/${here.stripe.product(second)}`));
+    await heading(here.page, `Upgrade to the ${second} plan`);
+  } },
+  { name: 'a bigger plan, and the bank said no', template: 'plan_change.html', who: owner, sells: sold, drawn: words('plan.pay.change'), act: async (here) => {
+    await toAnother(here, 'Upgrade', { card: 'is refused' });
+    await goesUp(here);
+    await notice(here.page, 'The bank said no');
+  } },
+  { name: 'a bigger plan, that the bank wants confirmed', template: 'plan_change.html', who: owner, sells: sold, drawn: words('plan.pay.change'), act: async (here) => {
+    await toAnother(here, 'Upgrade', { card: 'the bank asks' });
+    const url = here.page.url();
+    await goesUp(here);
+    await expect(atStripe(here.page, 'invoice')).toBeVisible();
+    await here.page.goto(url);
+    await notice(here.page, 'Your bank wants you to confirm the payment');
+  } },
+  { name: 'a bigger plan, and Stripe is away', template: 'plan_change.html', who: owner, sells: sold, drawn: words('plan.pay.closed'), act: async (here) => {
+    for (const status of [502, 503]) here.allowStatus(status);
+    await toAnother(here, 'Upgrade');
+    await here.stripe.breaks('* *', 'away');
+    await here.page.reload();
+    await notice(here.page, 'Try again in a few minutes.');
+    await here.stripe.mends('* *');
+  } },
+  { name: 'a smaller plan', template: 'plan_down.html', who: owner, sells: sold, drawn: 'plan.pay.down', act: (here) => toAnother(here, 'Go down') },
+  { name: 'a smaller plan, with what stays and what stops', template: 'plan_down.html', who: owner, sells: { ...sold, [first]: sold.Email }, drawn: words('plan.pay.down'), act: (here) => toAnother(here, 'Go down', { extras: true }) },
+  { name: 'a smaller plan that does not fit yet', template: 'plan_down.html', who: owner, sells: sold, drawn: 'plan.choose.unfit', act: (here) => toAnother(here, 'Go down'),
+    holds: with_(undefined, { forms: [form, ...[2, 3, 4, 5, 6, 7, 8].map((n) => ({ id: `long-form-${n}`, name: `Quotes ${n}` }))] }) },
+  { name: 'the plan, with a smaller one noted', template: 'plan.html', who: owner, sells: sold, drawn: { not: '"plan.pay.down" as it is noted, on the page of the plan' }, act: async (here) => {
+    await toAnother(here, 'Go down');
+    await goesDown(here);
+    await expect(button(here.page, 'Keep my plan')).toBeVisible();
+  } },
+  { name: 'the plan, while the bank wants a payment confirmed', template: 'plan.html', who: owner, sells: sold, drawn: like('plan.pay.waits'), act: async (here) => {
+    await toAnother(here, 'Upgrade', { card: 'the bank asks' });
+    await goesUp(here);
+    await expect(atStripe(here.page, 'invoice')).toBeVisible();
+    await here.page.goto(here.hosted.at(first, '/admin/plan'));
+    await notice(here.page, 'Your bank wants you to confirm the payment');
   } },
   { name: 'new form, with every form there may be', template: 'form_new.html', who: owner, path: at('/admin/forms/new'), drawn: 'form.new.limit', holds: with_({ forms: 1 }) },
   { name: 'new form, the last place was taken meanwhile', template: 'form_new.html', who: owner, path: at('/admin/forms/new'), drawn: 'form.new.limit', act: async ({ page, hosted }) => {

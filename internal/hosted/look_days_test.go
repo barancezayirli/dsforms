@@ -216,6 +216,39 @@ func TestWhatWaitsComesInWithABiggerPlan(t *testing.T) { // PAY-R7, PAY-AC14
 	s.is("PAY-R7 looked at again there is", s.where(0), "m1 in, m2 waits, m3 waits, s1 in")
 }
 
+// TestALookLetsInWhatWaitsAtOnce, whatever its reason was: whoever is back from the payment page
+// sees the messages there and not a minute later.
+func TestALookLetsInWhatWaitsAtOnce(t *testing.T) { // PAY-R7, PAY-AC14, review L1
+	t.Parallel()
+	for what, look := range map[string]func(s *shop, r *running){
+		"news":             func(s *shop, r *running) { s.hears(r); r.catchesUp() },
+		"back from a page": func(s *shop, r *running) { s.unheard(); s.must(s.lookedAt(r, 0)) },
+		"night":            func(s *shop, r *running) { s.unheard(); s.sleeps(r) },
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			s := newShop(t, 1)
+			s.sets("small", "submissions=2")
+			s.sets("big", "submissions=3")
+			s.at(march)
+			r := s.opens()
+			r.catchesUp()
+			for n, id := range []string{"m1", "m2", "m3", "m4"} {
+				s.comes(0, 0, march.Add(time.Duration(n-9)*time.Hour), id)
+			}
+			customer, subscription := s.buys(0, "small")
+			s.customerIs(0, customer) // as it is before a page opens
+			look(s, r)
+			s.is("PAY-R7 paid and looked at there is", s.where(0), "m1 in, m2 in, m3 waits, m4 waits")
+			s.changesTo(subscription, "big")
+			look(s, r)
+			s.is("PAY-R7 with a bigger plan there is", s.where(0), "m1 in, m2 in, m3 in, m4 waits")
+			r.looks()
+			s.is("PAY-R7 a minute later there is", s.where(0), "m1 in, m2 in, m3 in, m4 waits")
+		})
+	}
+}
+
 // TestASendingThatStoppedGoesOnWithAnExtra: ten people and four emails, and then more are paid.
 func TestASendingThatStoppedGoesOnWithAnExtra(t *testing.T) { // PAY-R7, PAY-AC17, PAY-AC19
 	t.Parallel()

@@ -1,0 +1,45 @@
+{{template "base" .}}
+
+{{define "content"}}
+{{template "page-head" (dict "Title" (print "Upgrade to the " .Plan " plan") "Dir" "ltr")}}
+
+{{with .Withdrawn}}{{template "notice" (dict "Kind" "info" "Icon" "warning" "Text" .)}}{{end}}
+{{if .Closed}}
+{{$said := "The payment page does not open right now."}}
+{{if not .WasOpen}}{{$said = print $said " Nothing was paid."}}{{end}}
+{{template "notice" (dict "Kind" "info" "Icon" "warning" "Text" (print $said " Try again in a few minutes."))}}
+{{end}}
+
+<form method="post" action="{{.Action}}" class="stack narrow">
+  <div class="card">
+    <div class="field-grid field-beside">
+      <div class="field-key">Plan</div><div class="field-val" dir="auto">{{.Plan}}</div>
+      <div class="field-key">Every month</div><div class="field-val">{{.Every}}, tax included</div>
+      {{if not .Closed}}
+      <div class="field-key">Today</div><div class="field-val">{{.Today}}</div>
+      <div class="field-key">Next payment</div><div class="field-val">{{.Next}}</div>
+      {{end}}
+    </div>
+    {{if .Closed}}
+    {{range .Extras}}{{if .Ticked}}<input type="hidden" name="extra" value="{{.ID}}">{{end}}{{end}}
+    {{else}}
+    {{with .Extras}}
+    <hr class="hr">
+    {{range .}}
+    <label class="field-pick">
+      <input type="checkbox" name="extra" value="{{.ID}}" {{if .Ticked}}checked{{end}}>
+      <span><strong dir="auto">{{.Name}}, {{.Each}} a month</strong>
+        <small>{{if .Emails}}Emails about new messages, and emails to your waitlists. {{end}}{{.Price}} a month, {{.Today}} today.</small>
+      </span>
+    </label>
+    {{end}}
+    {{end}}
+    <p class="muted">You type your card on the page of Stripe, our payment service. The receipt comes from Link, a part of Stripe, which sells Formward for us.</p>
+    {{end}}
+  </div>
+  <div class="cluster">
+    <button class="btn btn-primary" type="submit">{{if .Closed}}Try again{{else}}Go on to payment{{end}}</button>
+    <a class="btn btn-secondary" href="{{.Cancel}}">Cancel</a>
+  </div>
+</form>
+{{end}}

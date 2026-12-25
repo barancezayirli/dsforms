@@ -28,4 +28,51 @@ type Standing struct {
 //
 // Late counts like Active. A change that waits for the bank counts for nothing. With a State
 // that is Unsure nothing is known, neither that something counts nor that nothing does.
-func Stands(s Subscription, asked time.Time) Standing { panic("todo") }
+func Stands(s Subscription, asked time.Time) Standing {
+	out := Standing{Subscription: s.ID, Customer: s.Customer, State: s.State, PaidUntil: s.PaidUntil, Card: s.Card, Asked: asked}
+	if s.State != Active && s.State != Late {
+		return out
+	}
+	out.Prices = s.Prices
+	if s.State == Late {
+		out.Failed = asked
+		if s.Open != nil {
+			out.Failed = s.Open.At
+		}
+	}
+	end, next := turned(s.EndsAt), turned(s.NextAt)
+	// Stripe lets something be noted over an end, and ends it all the same.
+	if !next.IsZero() && (end.IsZero() || next.Before(end)) {
+		if asked.Before(next) {
+			out.Next, out.NextAt = s.Next, next
+			return out
+		}
+		out.Prices = s.Next
+	}
+	switch {
+	case end.IsZero():
+	case asked.Before(end):
+		out.NextAt = end
+	default:
+		out.State, out.Prices, out.Failed = Ended, nil, time.Time{}
+	}
+	return out
+}
+
+// At is the standing as it is at now: what was noted has begun once its time has come, with
+// nobody who wrote anything since.
+func (s Standing) At(now time.Time) Standing {
+	if !s.NextAt.IsZero() && !now.Before(s.NextAt) {
+		s.Prices, s.Next, s.NextAt = s.Next, nil, time.Time{}
+	}
+	return s
+}
+
+// turned is the moment at which what is noted for t begins: with the day for a 1st, which is
+// when the counts turn, and else at its own time.
+func turned(t time.Time) time.Time {
+	if u := t.UTC(); !t.IsZero() && u.Day() == 1 {
+		return time.Date(u.Year(), u.Month(), 1, 0, 0, 0, 0, time.UTC)
+	}
+	return t
+}

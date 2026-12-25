@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbfail"
-	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/mcpserver"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/roles"
@@ -356,7 +355,7 @@ func TestAHiddenOneShowsWhyItWasHeldAndNothingElse(t *testing.T) { // ORG-AC21, 
 	mia, token := h.as(h.mia, h.acme), h.token(h.mia, h.acme)
 	why := func(where, words string) {
 		t.Helper()
-		for _, want := range []string{handler.RuleLabel(screen.CheckExtraLinks), handler.RuleLabel(screen.CheckBlocked)} {
+		for _, want := range []string{screen.RuleLabel(screen.CheckExtraLinks), screen.RuleLabel(screen.CheckBlocked)} {
 			if !strings.Contains(words, want) {
 				t.Errorf("E8 %s does not say %q: %q", where, want, words)
 			}

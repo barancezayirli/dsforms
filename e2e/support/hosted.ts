@@ -61,6 +61,12 @@ export interface Hosted extends App {
   isOpen(open: boolean): void;
   /** Gives an organization an exception, until so many days from now, as the command for it does. */
   excepts(organization: string, limits: Partial<typeof plenty>, days: number): void;
+  /**
+   * From now on the file with everything of an organization is begun and never done: a small one is there before anybody
+   * could look. What it reads of why a message is held has no end, and nothing else but the quarantine reads that. A
+   * row in the database would not do: the service knows which files it is making.
+   */
+  neverEndsItsFile(organization: string): void;
 }
 
 /** Fills an empty folder, and says what is in it. */
@@ -147,6 +153,18 @@ export async function startHosted(holds: Holds, { env, stripe, ...options }: Hos
       writes(`there is no ${organization}`, `INSERT OR REPLACE INTO exceptions (organization_id, ${names.map((n) => columns[n]).join(', ')}, why, last_day) VALUES (?, ${names.map(() => '?').join(', ')}, ?, ?)`,
         id(organization), ...names.map((n) => (limits[n] === undefined ? null : Number(limits[n]))), 'A reason for us alone', new Date((stripe?.now().getTime() ?? Date.now()) + days * 86_400_000).toISOString().slice(0, 10));
     },
+    neverEndsItsFile: (organization: string) => {
+      const db = new DatabaseSync(join(app.folder, 'hosted', 'orgs', `${id(organization)}.db`), { timeout: 5_000 });
+      try {
+        if (!db.prepare('SELECT 1 FROM submissions WHERE is_held = 1').get()) throw new Error(`${organization} has nothing held, so its file is done at once`);
+        const all = db.prepare("SELECT name FROM pragma_table_info('spam_signals')").all().map((c) => String(c.name));
+        db.exec(`ALTER TABLE spam_signals RENAME TO kept_signals;
+          CREATE VIEW spam_signals AS SELECT ${all.join(', ')} FROM kept_signals UNION ALL SELECT ${all.map(() => 'last').join(', ')} FROM
+            (WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT max(i) AS last FROM n)`);
+      } finally {
+        db.close();
+      }
+    },
   });
 }
 
@@ -197,14 +215,14 @@ export const ofAccounts: OnlyThere = {
     'oauth_consent.html': { says: ['Organization', "It can't see your other organizations.", 'Show its forms'] },
   },
   // limit_mail.go has the words of two emails and no page: limit_mail_test.go asks for them.
-  sentences: (file) => !ofOrganizations.sentences(file) && !ofThePlan.sentences(file) && !ofPaying.sentences(file) && !ofBilling.sentences(file) && !file.endsWith('limit_mail.go'),
+  sentences: (file) => !ofOrganizations.sentences(file) && !ofThePlan.sentences(file) && !ofPaying.sentences(file) && !ofBilling.sentences(file) && !ofChanging.sentences(file) && !file.endsWith('limit_mail.go'),
 };
 
 /** Of the organizations and their people: organizations.spec.ts comes to each. What is built for them is added here. */
 export const ofOrganizations: OnlyThere = {
-  pages: ['/admin/organization', '/admin/organizations/new', '/admin/members', '/admin/members/invite', '/invite', '/invite/{secret}'],
+  pages: ['/admin/organization', '/admin/organization/data', '/admin/organization/data/file', '/admin/organizations/new', '/admin/members', '/admin/members/invite', '/invite', '/invite/{secret}'],
   posts: [
-    '/admin/organization', '/admin/organization/leave', '/admin/organizations/new', '/admin/members/invite', '/admin/members/{id}/role', '/admin/members/{id}/remove',
+    '/admin/organization', '/admin/organization/data', '/admin/organization/leave', '/admin/organizations/new', '/admin/members/invite', '/admin/members/{id}/role', '/admin/members/{id}/remove',
     '/admin/members/invites/{id}/again', '/admin/members/invites/{id}/back', '/invite',
   ],
   templates: ['organization.html', 'organization_new.html', 'organization_name.html', 'members.html', 'members_invite.html', 'invite.html', 'ask.html'],
@@ -246,15 +264,24 @@ export const ofBilling: OnlyThere = {
   sentences: (file) => /\/billing\w*\.go$/.test(file),
 };
 
+/** Of changing what is paid: change.spec.ts comes to each. */
+export const ofChanging: OnlyThere = {
+  pages: [],
+  posts: ['/admin/plan/choose/{plan}/card'],
+  templates: ['plan_change.html', 'plan_down.html'],
+  partsOf: { 'plan.html': { says: ['Keep my plan', 'Your bank wants you to confirm the payment.', 'Confirm the payment'] }, 'plan_choose.html': { says: ['Go down'] } },
+  sentences: (file) => /\/change\w*\.go$/.test(file),
+};
+
 /** Of the yes of an address that is nobody's in the organization: the states of every-service-page.spec.ts come to each. */
 const ofNotices = { pages: ['/notify/{secret}', '/notify/done'], posts: ['/notify/{secret}', '/admin/forms/{id}/send-link'] };
 
 /** What only the hosted service has. The lists of an install leave these out (pages.spec.ts and no-script.spec.ts). */
 export const onlyOnTheService: Omit<OnlyThere, 'sentences'> = {
-  pages: [...ofAccounts.pages, ...ofOrganizations.pages, ...ofThePlan.pages, ...ofPaying.pages, ...ofBilling.pages, ...ofNotices.pages],
-  posts: [...ofAccounts.posts, ...ofOrganizations.posts, ...ofThePlan.posts, ...ofPaying.posts, ...ofBilling.posts, ...ofNotices.posts],
-  templates: [...ofAccounts.templates, ...ofOrganizations.templates, ...ofThePlan.templates, ...ofPaying.templates, ...ofBilling.templates],
-  partsOf: ofBoth(ofAccounts.partsOf, ofOrganizations.partsOf, ofThePlan.partsOf, ofPaying.partsOf, ofBilling.partsOf),
+  pages: [...ofAccounts.pages, ...ofOrganizations.pages, ...ofThePlan.pages, ...ofPaying.pages, ...ofBilling.pages, ...ofChanging.pages, ...ofNotices.pages],
+  posts: [...ofAccounts.posts, ...ofOrganizations.posts, ...ofThePlan.posts, ...ofPaying.posts, ...ofBilling.posts, ...ofChanging.posts, ...ofNotices.posts],
+  templates: [...ofAccounts.templates, ...ofOrganizations.templates, ...ofThePlan.templates, ...ofPaying.templates, ...ofBilling.templates, ...ofChanging.templates],
+  partsOf: ofBoth(ofAccounts.partsOf, ofOrganizations.partsOf, ofThePlan.partsOf, ofPaying.partsOf, ofBilling.partsOf, ofChanging.partsOf),
 };
 
 /** Lists of several parts of the service as one: a template may be on more than one of them. */

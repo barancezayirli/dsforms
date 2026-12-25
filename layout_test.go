@@ -256,7 +256,7 @@ func TestTheHostedServiceStandsApart(t *testing.T) { // ORG-AC29
 			t.Errorf("this lets %s import it", not)
 		}
 	}
-	known := []string{"internal/access", "internal/dbconn", "internal/plan", "internal/roles", "internal/sender", "internal/sqlfile", "internal/underway", "internal/urlsafe"}
+	known := []string{"internal/access", "internal/dbconn", "internal/pay", "internal/plan", "internal/roles", "internal/sender", "internal/sqlfile", "internal/underway", "internal/urlsafe"}
 	for _, dep := range ourImports(t, ".", "internal/service") {
 		if !slices.Contains(known, dep) {
 			t.Errorf("ORG-AC29 internal/service imports %s, and may import only %q: it knows of no message", dep, known)
@@ -420,10 +420,18 @@ func TestTheReasonOfAnExceptionIsReadByTheCommandsAlone(t *testing.T) { // ORG-A
 		Negative: map[string]string{"what is in force": `package p; func f() { p, err := m.InForce(id) }`},
 	}
 	astcheck.Declared(t, ".", ownModule+"internal/service.Why", ownModule+"internal/service.Exceptions")
+	// Why something is wrong in Stripe has the same name, and is written into its sentence there.
+	// Of an exception internal/pay knows nothing: TestOnePackageKnowsStripe says what it imports.
+	const ofAMistake = "internal/pay/catalogue.go"
+	met := false
 	for _, file := range whereFound(t, reads) {
-		if !strings.HasPrefix(file, "internal/service/") && !strings.HasPrefix(file, "internal/cli/") {
+		met = met || file == ofAMistake
+		if file != ofAMistake && !strings.HasPrefix(file, "internal/service/") && !strings.HasPrefix(file, "internal/cli/") {
 			t.Errorf("ORG-AC17 %s: %s", file, reads.Name)
 		}
+	}
+	if !met {
+		t.Errorf("ORG-AC17 %s has no such name any more, so take it out here", ofAMistake)
 	}
 }
 
@@ -705,6 +713,8 @@ var normallyReviewed = []string{
 	"internal/handler/page.go",
 	"internal/handler/pages.go",
 	"internal/handler/pagination.go",
+	"internal/handler/pay_page.go",
+	"internal/handler/change_page.go",
 	"internal/handler/search.go",
 	"internal/handler/templatefuncs.go",
 }

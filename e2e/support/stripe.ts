@@ -110,9 +110,9 @@ export async function sums(page: Page): Promise<{ now: number; monthly: number }
 
 const cards = { 'is charged': '4242', 'is refused': '0341', 'the bank asks': '3184', 'is none, but Link': 'link' };
 
-/** Pays on the payment page that is open. With a card that is charged, Stripe leads back to the service. */
-export async function pays(page: Page, how: keyof typeof cards = 'is charged'): Promise<void> {
-  await expect(atStripe(page)).toBeVisible();
+/** Pays on the payment page that is open. With a card that is charged, Stripe leads back to the service. An open invoice leads nowhere. */
+export async function pays(page: Page, how: keyof typeof cards = 'is charged', on: 'payment' | 'invoice' = 'payment'): Promise<void> {
+  await expect(atStripe(page, on)).toBeVisible();
   await page.getByLabel('Card').selectOption(cards[how]);
   await page.getByRole('button', { name: 'Pay', exact: true }).click();
 }
@@ -131,6 +131,17 @@ export async function adds(page: Page, how: keyof typeof cards): Promise<void> {
   await page.getByLabel('Card').selectOption(cards[how]);
   await page.getByRole('button', { name: 'Only add it', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('still paid with the other one');
+}
+
+/** Has the one who pays, pay with another card from now on, in a tab of its own. */
+export async function paysWith(page: Page, stripe: AtStripe, how: keyof typeof cards): Promise<void> {
+  const [who] = (await stripe.does('GET', 'subscriptions', 'limit', '10')).data;
+  const setting = await stripe.does('POST', 'billing_portal/configurations', 'features[payment_method_update][enabled]', 'true');
+  const { url } = await stripe.does('POST', 'billing_portal/sessions', 'customer', who.customer, 'configuration', setting.id, 'return_url', 'https://forms.example/back');
+  const tab = await page.context().newPage();
+  await tab.goto(url);
+  await picks(tab, how);
+  await tab.close();
 }
 
 /** Answers the bank, after `pays(page, 'the bank asks')`. */

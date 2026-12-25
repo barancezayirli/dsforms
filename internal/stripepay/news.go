@@ -25,6 +25,10 @@ func liveKey(key string) bool {
 // News reads what came to the address for news, with its header "Stripe-Signature".
 func (c *Client) News(body io.Reader, signature string) (pay.News, error) {
 	var none pay.News
+	// A header that can prove nothing costs no reading.
+	if !c.mayProve(signature) {
+		return none, fmt.Errorf("stripepay: reading the news: %w", pay.ErrNotProven)
+	}
 	payload, err := io.ReadAll(io.LimitReader(body, MostNews+1))
 	if err != nil {
 		return none, fmt.Errorf("stripepay: reading the news: %w", err)
@@ -61,23 +65,30 @@ func (c *Client) News(body io.Reader, signature string) (pay.News, error) {
 	return out, nil
 }
 
-// proven says whether news is signed with our secret, and not too long ago. The library
-// checks the sum; the age is counted by our own clock.
-func (c *Client) proven(payload []byte, signature string) bool {
-	if stripe.ValidatePayload(payload, signature, *c.secret, stripe.WithIgnoreTolerance()) != nil {
-		return false
-	}
+// mayProve says whether a header has what a proof takes: a sum, and a time that is not too long
+// ago by our own clock.
+func (c *Client) mayProve(signature string) bool {
 	var signed time.Time
-	for _, pair := range strings.Split(signature, ",") {
-		if at, ok := strings.CutPrefix(pair, "t="); ok { // the last one, as the library takes it
-			seconds, err := strconv.ParseInt(at, 10, 64)
+	summed := false
+	for pair := range strings.SplitSeq(signature, ",") {
+		switch name, value, _ := strings.Cut(pair, "="); name {
+		case "t": // the last one, as the library takes it
+			seconds, err := strconv.ParseInt(value, 10, 64)
 			if err != nil {
 				return false
 			}
 			signed = time.Unix(seconds, 0)
+		case "v1":
+			summed = summed || value != ""
 		}
 	}
-	return !signed.IsZero() && c.now().Sub(signed) <= stripe.WebhookDefaultTolerance
+	return summed && !signed.IsZero() && c.now().Sub(signed) <= stripe.WebhookDefaultTolerance
+}
+
+// proven says whether news is signed with our secret. The library checks the sum; mayProve has
+// counted the age.
+func (c *Client) proven(payload []byte, signature string) bool {
+	return stripe.ValidatePayload(payload, signature, *c.secret, stripe.WithIgnoreTolerance()) == nil
 }
 
 // text is what stands under these names where it is a text, and "" otherwise.
