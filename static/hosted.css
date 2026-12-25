@@ -32,6 +32,12 @@
    longer than the line is cut. "you" has its place at the end of the last line. */
 .person-line { display: flex; align-items: flex-end; gap: 4px; min-width: 0; }
 .split > .person-one { max-width: 100%; }
+/* What is done with a named thing stands at the end of its line, also on a line of its own. */
+.split > .person + .cluster { margin-left: auto; justify-content: flex-end; }
+.split > .person .person-name { color: var(--ink); font-weight: 650; }
+
+/* — a card that says what it is about before what to do there — */
+.card-body + .notice, .card-body + .split { margin-top: 12px; }
 
 /* — the table of members — */
 .members select { width: auto; }
