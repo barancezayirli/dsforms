@@ -46,11 +46,12 @@ const (
 	Slow     Card = "7726" // is charged, and what is paid back is on its way for days
 
 	// These were good when they were kept, and are refused at each payment since.
-	Poor     Card = "9995" // has too little money
-	Expired  Card = "0069" // has run out
-	Broken   Card = "0119" // fails on its way
-	WrongCVC Card = "0127" // has another code
-	Strange  Card = "0000" // for a reason that Stripe has no word for yet: made up, not recorded
+	Poor     Card = "9995"      // has too little money
+	Expired  Card = "0069"      // has run out
+	Broken   Card = "0119"      // fails on its way
+	WrongCVC Card = "0127"      // has another code
+	Strange  Card = "0000"      // for a reason that Stripe has no word for yet: made up, not recorded
+	PoorLink Card = "link-poor" // no card, as ByLink. That it is refused with the same words is made up
 )
 
 // refusals are the cards that the bank says no to, each with Stripe's codes for it.
@@ -60,6 +61,7 @@ var refusals = map[Card]struct{ code, decline, message string }{
 	Expired:  {"expired_card", "expired_card", "Your card has expired."},
 	Broken:   {"processing_error", "processing_error", "The card couldn't be processed."},
 	WrongCVC: {"incorrect_cvc", "incorrect_cvc", "Your card's security code is incorrect."},
+	PoorLink: {"card_declined", "insufficient_funds", "Your payment was declined."},
 	Strange:  {"made_up_reason", "made_up_reason", "Your card was refused for a reason of its own."},
 }
 
@@ -76,6 +78,7 @@ const (
 	Fails                  // 500, nothing is done, and the same key gets the same 500 for a day
 	Busy                   // 429, and nothing is done
 	Garbled                // it is done, and half of the answer comes
+	Refuses                // 400, as for a request that is wrong, however often it comes, and nothing is done
 )
 
 // Asked is one request that came.
@@ -271,10 +274,15 @@ func (s *Stripe) Forgets(ids ...string) {
 		if o == nil {
 			s.t.Fatalf("stripetest: there is no %q to forget", id)
 		}
-		delete(s.objects, id)
-		s.order = slices.DeleteFunc(s.order, func(one string) bool { return one == id })
-		s.kinds[o["object"]] = slices.DeleteFunc(s.kinds[o["object"]], func(one obj) bool { return one["id"] == id })
+		s.drop(o)
 	}
+}
+
+func (s *Stripe) drop(o obj) {
+	id := text(o["id"])
+	delete(s.objects, id)
+	s.order = slices.DeleteFunc(s.order, func(one string) bool { return one == id })
+	s.kinds[o["object"]] = slices.DeleteFunc(s.kinds[o["object"]], func(one obj) bool { return one["id"] == id })
 }
 
 // Deletes is somebody who works in Stripe and deletes a customer: what they paid for ends, and
@@ -421,6 +429,8 @@ func (s *Stripe) answer(r *http.Request) (*http.Response, error) {
 		case <-s.over:
 			return nil, errCut
 		}
+	case Refuses:
+		return respond(bad("This can't be done as it was asked.").json(false)), nil
 	case Busy:
 		return respond(refuse(429, "invalid_request_error", "rate_limit", "Too many requests hit the API too quickly.").json(false)), nil
 	}

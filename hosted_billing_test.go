@@ -790,7 +790,7 @@ func TestNothingOfStripesStandsInAPageOrTheLog(t *testing.T) { // PAY-R11, PAY-R
 		mended := c.stripe.Breaks("* *", trouble)
 		clean("the page without Stripe", ada.at(billingAt))
 		clean("a file without Stripe", ada.get(file))
-		for _, path := range []string{cardAt, receiptsAt, cancelAt, stayAt} {
+		for _, path := range []string{cardAt, receiptsAt, cancelAt, stayAt, fixAt, otherCardAt} {
 			a := clean(path+" without Stripe", ada.post(ada.root+"/admin"+path, nil))
 			clean("the page after "+path+" without Stripe", ada.lands(a))
 		}
@@ -829,7 +829,7 @@ func TestWithoutStripeThereIsNoPageOfPayments(t *testing.T) { // PAY-AC5, PAY-R4
 				}
 				return v.get(v.root + "/admin" + path)
 			}
-			for _, path := range []string{billingAt, invoicesAt + "in_1", cardAt, receiptsAt, cancelAt, stayAt} {
+			for _, path := range []string{billingAt, invoicesAt + "in_1", cardAt, receiptsAt, cancelAt, stayAt, fixAt, otherCardAt} {
 				never := "/plan/" + strings.Repeat("never", 2)
 				a, b := ask(path), ask(never)
 				if a.status != b.status || a.to != b.to || strings.ReplaceAll(a.body, path, never) != b.body || a.status == http.StatusOK {

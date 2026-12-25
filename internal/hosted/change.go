@@ -29,6 +29,7 @@ type bought struct {
 // terms is what an organization pays for, and what is noted for the next 1st.
 type terms struct {
 	standing pay.Standing // as it is now
+	at       time.Time    // the moment of that now
 	change   service.PaidChange
 	plan     service.Plan // the one that is paid for, or the first one
 	price    *pay.Price   // what is paid for it, nil on the first plan
@@ -53,12 +54,13 @@ func (o *Organization) terms() (t terms, err error) {
 	if t.standing, err = o.Main.Standing(o.ID); err != nil {
 		return t, err
 	}
-	now, kept := o.Behind.now(), t.standing
-	t.over, t.standing = kept.Over(now), kept.At(now)
+	t.at = o.Behind.now()
+	kept := t.standing
+	t.over, t.standing = kept.Over(t.at), kept.At(t.at)
 	if t.change, err = o.Main.PaidChange(o.ID); err != nil {
 		return t, err
 	}
-	t.begun = begun(t.change, kept, now)
+	t.begun = begun(t.change, kept, t.at)
 	if t.plans, err = o.Main.Plans(); err != nil {
 		return t, err
 	}
@@ -85,7 +87,7 @@ func (o *Organization) terms() (t terms, err error) {
 	}
 	t.note = wished(t.change, t.stripes)
 	// One that was stopped is over from midnight of its last day, also while Stripe is away.
-	if pending(t.change) && !now.Before(pay.MonthBegins(t.change.Turn)) {
+	if pending(t.change) && !t.at.Before(pay.MonthBegins(t.change.Turn)) {
 		t.extras = slices.DeleteFunc(t.extras, t.ends)
 	}
 	stopped, err := o.Main.StoppedExtras(o.ID)
@@ -266,6 +268,19 @@ func (b *Background) finish(ctx context.Context, organization string) (wrote boo
 	if b.outdated(change, sub) {
 		log.Printf("organization %s: a change of the plan out of a copy is dropped, since something newer may hold", organization)
 		return over()
+	}
+	switch change.Kind {
+	case service.ChangeHeld:
+		if b.now().Before(change.Turn) && sub.State != pay.Ended {
+			return false, nil
+		}
+		return over()
+	case service.ChangeBack:
+		change, sub, err = b.putBack(ctx, organization, change, sub)
+		if err != nil || change.Kind != service.ChangeLess {
+			return err == nil, err
+		}
+		wrote = true
 	}
 	if change.Kind == service.ChangeLate {
 		// Once what was noted for the next 1st has begun there is nothing left to tell.
@@ -475,4 +490,52 @@ func begun(c service.PaidChange, kept pay.Standing, now time.Time) bool {
 // beginning.
 func (t terms) done(want []pay.Price) bool {
 	return sameNote(t.stripes, want) || want != nil && t.stripes == nil && samePrices(t.current(), want)
+}
+
+// putBack has Stripe take what was there before a change that was paid back, and gives back the
+// change as it is to be gone on with: a ChangeLess where something is to be noted for the 1st,
+// ChangeHeld where Stripe takes the former price only for the 1st, and else the zero one, with
+// which all is done. It was noted before it began, so that a stop at any step goes on.
+func (b *Background) putBack(ctx context.Context, organization string, change service.PaidChange, sub pay.Subscription) (service.PaidChange, pay.Subscription, error) {
+	done := func() (service.PaidChange, pay.Subscription, error) {
+		return service.PaidChange{}, sub, b.o.Main.PaidChangeOver(organization, change.Key)
+	}
+	if sub.State != pay.Active {
+		return done()
+	}
+	err := b.o.Till.PutBack(ctx, change.Key, sub.ID, priceIDs(change.Prices))
+	if refused(err) {
+		log.Printf("organization %s: the former plan is noted for the 1st: %v", organization, err)
+		return change, sub, b.hold(ctx, organization, change, sub)
+	}
+	if err != nil {
+		return change, sub, err
+	}
+	if change.After == nil {
+		return done()
+	}
+	change.Kind = service.ChangeLess
+	if err := b.o.Main.KeepPaidChange(organization, change); err != nil {
+		return change, sub, err
+	}
+	sub, err = b.o.Till.Subscription(ctx, sub.ID)
+	return change, sub, err
+}
+
+// hold notes for the 1st what Stripe won't have at once.
+func (b *Background) hold(ctx context.Context, organization string, change service.PaidChange, sub pay.Subscription) (err error) {
+	want := change.After
+	if want == nil {
+		want = change.Prices
+	}
+	if len(want) == 0 {
+		err = b.o.Till.CancelAtEnd(ctx, change.Key, sub.ID)
+	} else {
+		err = b.o.Till.ChangeLater(ctx, change.Key, sub.ID, priceIDs(want))
+	}
+	if err != nil {
+		return err
+	}
+	change.Kind, change.After = service.ChangeHeld, want
+	return b.o.Main.KeepPaidChange(organization, change)
 }

@@ -153,21 +153,55 @@ func (e LimitEmail) key(before ...any) []any {
 	return append(before, e.Organization, e.Month, e.Kind, e.Limit, e.User)
 }
 
+// ownerEmail is the row of an email to one owner that goes out once: of a limit, or of a
+// payment that failed. Each is claimed right before it is sent, so that no two send it.
+type ownerEmail struct {
+	table, where string
+	key          []any
+}
+
+func (e LimitEmail) row() ownerEmail { return ownerEmail{"limit_emails", oneLimit, e.key()} }
+
+func (m *Main) claimEmail(e ownerEmail, until time.Time, tried int) (bool, error) {
+	n, err := dbconn.Changed(m.db.Exec("UPDATE "+e.table+" SET claimed_until = ?"+e.where+" AND settled = 0 AND tries <= ? AND claimed_until < ?",
+		slices.Concat([]any{dbconn.Timestamp(until)}, e.key, []any{tried, dbconn.Timestamp(m.now())})...))
+	return n == 1, err
+}
+
+// setEmail writes what became of an email.
+func (m *Main) setEmail(e ownerEmail, set string) error {
+	_, err := m.db.Exec("UPDATE "+e.table+" SET "+set+e.where, e.key...)
+	return err
+}
+
+const (
+	settledEmail   = "settled = 1, claimed_until = ''"
+	sentEmail      = "sent = 1, settled = 1, claimed_until = ''"
+	unclaimedEmail = "claimed_until = ''"
+)
+
+func (m *Main) emailFailed(e ownerEmail) (givenUp int, err error) {
+	err = m.write(func(tx *sql.Tx) error {
+		return tx.QueryRow("UPDATE "+e.table+" SET tries = tries + 1, claimed_until = '', settled = settled OR tries + 1 >= ?"+e.where+" RETURNING tries >= ?",
+			slices.Concat([]any{sender.SendTries}, e.key, []any{sender.SendTries})...).Scan(&givenUp)
+	})
+	return givenUp, err
+}
+
 // ClaimLimit claims an email until a moment, and says false when there is nothing to send
 // any more or somebody else has it.
 func (m *Main) ClaimLimit(e LimitEmail, until time.Time, tried int) (bool, error) {
-	n, err := dbconn.Changed(m.db.Exec("UPDATE limit_emails SET claimed_until = ?"+oneLimit+" AND settled = 0 AND tries <= ? AND claimed_until < ?",
-		append(e.key(dbconn.Timestamp(until)), tried, dbconn.Timestamp(m.now()))...))
+	mine, err := m.claimEmail(e.row(), until, tried)
 	if err != nil {
 		return false, fmt.Errorf("claim the email of a limit: %w", err)
 	}
-	return n == 1, nil
+	return mine, nil
 }
 
 // SettleLimit notes that nothing is to be sent: it says nothing that is so any more. The
 // number can be noted again.
 func (m *Main) SettleLimit(e LimitEmail) error {
-	if _, err := m.db.Exec("UPDATE limit_emails SET settled = 1, claimed_until = ''"+oneLimit, e.key()...); err != nil {
+	if err := m.setEmail(e.row(), settledEmail); err != nil {
 		return fmt.Errorf("settle the email of a limit: %w", err)
 	}
 	return nil
@@ -176,7 +210,7 @@ func (m *Main) SettleLimit(e LimitEmail) error {
 // LimitSent notes that an email was sent, or may have arrived: this number is told, and is
 // not noted for its owner again.
 func (m *Main) LimitSent(e LimitEmail) error {
-	if _, err := m.db.Exec("UPDATE limit_emails SET sent = 1, settled = 1, claimed_until = ''"+oneLimit, e.key()...); err != nil {
+	if err := m.setEmail(e.row(), sentEmail); err != nil {
 		return fmt.Errorf("note the email of a limit as sent: %w", err)
 	}
 	return nil
@@ -184,7 +218,7 @@ func (m *Main) LimitSent(e LimitEmail) error {
 
 // UnclaimLimit gives a claim back: nothing was tried.
 func (m *Main) UnclaimLimit(e LimitEmail) error {
-	if _, err := m.db.Exec("UPDATE limit_emails SET claimed_until = ''"+oneLimit, e.key()...); err != nil {
+	if err := m.setEmail(e.row(), unclaimedEmail); err != nil {
 		return fmt.Errorf("give the email of a limit back: %w", err)
 	}
 	return nil
@@ -193,11 +227,7 @@ func (m *Main) UnclaimLimit(e LimitEmail) error {
 // LimitFailed counts an attempt that failed and gives the claim back. With the last there
 // is the email is given up, and it says 1. What is settled stays settled.
 func (m *Main) LimitFailed(e LimitEmail) (givenUp int, err error) {
-	err = m.write(func(tx *sql.Tx) error {
-		return tx.QueryRow("UPDATE limit_emails SET tries = tries + 1, claimed_until = '', settled = settled OR tries + 1 >= ?"+oneLimit+" RETURNING tries >= ?",
-			append(e.key(sender.SendTries), sender.SendTries)...).Scan(&givenUp)
-	})
-	if err != nil {
+	if givenUp, err = m.emailFailed(e.row()); err != nil {
 		return 0, fmt.Errorf("count a failed email of a limit: %w", err)
 	}
 	return givenUp, nil

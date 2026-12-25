@@ -167,6 +167,13 @@ func (r *replay) does(one step) {
 	}
 }
 
+// leftOut says that a field of a recorded object was left out when it was cleaned, and is there
+// all the same: when a dispute began and what it took, and when something was paid back
+// (https://docs.stripe.com/api/disputes/object, https://docs.stripe.com/api/refunds/object).
+func leftOut(of map[string]any, field string) bool {
+	return (of["object"] == "dispute" || of["object"] == "refund") && field == "created" || of["object"] == "dispute" && field == "balance_transactions"
+}
+
 // same fails for each field that isn't as the real one had it.
 func (r *replay) same(what, at string, want, got any) {
 	r.t.Helper()
@@ -203,7 +210,7 @@ func (r *replay) same(what, at string, want, got any) {
 			}
 		}
 		for k := range g {
-			if _, ok := w[k]; !ok {
+			if _, ok := w[k]; !ok && !leftOut(w, k) {
 				r.t.Errorf("%s: there is a %s.%s, and Stripe had none", what, at, k)
 			}
 		}
@@ -434,7 +441,7 @@ func likeIt(t *testing.T, at string, want, got map[string]any) {
 		}
 	}
 	for k := range got {
-		if _, ok := want[k]; !ok {
+		if _, ok := want[k]; !ok && !leftOut(want, k) {
 			t.Errorf("%s: there is a %s, and Stripe had none", at, k)
 		}
 	}

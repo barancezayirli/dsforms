@@ -1,0 +1,199 @@
+package hosted
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/letter"
+	"github.com/barancezayirli/formward/internal/orgs"
+	"github.com/barancezayirli/formward/internal/pay"
+	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/urlsafe"
+)
+
+// The email to the owners about a payment that failed (email.account.failed). It goes out as
+// an email of a limit does, once, and says what is so at the moment that it goes out.
+
+// tellPayments sends the emails of a payment of an organization, of those that failed no more
+// than tried times.
+func (b *Background) tellPayments(ctx context.Context, id string, tried int) error {
+	due, err := b.o.Main.PaymentsDue(id, tried)
+	if err != nil {
+		return err
+	}
+	return tellEach(ctx, b, id, due, func(o *orgs.Org, one service.PaymentEmail) error {
+		return b.tellOnce(o, "a payment", one.Organization, one.User, onceEmail{
+			claim:   func() (bool, error) { return b.o.Main.ClaimPayment(one, b.now().Add(store.SendingFor), tried) },
+			write:   func() (string, email, bool, error) { return b.paymentEmail(one) },
+			settle:  func() error { return b.o.Main.SettlePayment(one) },
+			unclaim: func() error { return b.o.Main.UnclaimPayment(one) },
+			sent:    func() error { return b.o.Main.PaymentSent(one) },
+			failed:  func() (int, error) { return b.o.Main.PaymentFailed(one) },
+		})
+	})
+}
+
+// paymentEmail is the email of one, to whom it goes, and whether it is so still: the payment is
+// missing since then, the two weeks aren't over, and the person is an owner.
+func (b *Background) paymentEmail(one service.PaymentEmail) (to string, e email, so bool, err error) {
+	standing, err := b.o.Main.Standing(one.Organization)
+	if err != nil {
+		return "", email{}, false, err
+	}
+	now := b.now()
+	if standing.At(now).State != pay.Late || !standing.Failed.Equal(one.Since) || !now.Before(pay.EndsUnpaid(one.Since)) {
+		return "", email{}, false, nil
+	}
+	members, err := b.o.Main.Members(one.Organization)
+	if err != nil {
+		return "", email{}, false, err
+	}
+	for _, owner := range owners(members) {
+		if owner.UserID == one.User {
+			to = owner.Email
+		}
+	}
+	if to == "" {
+		return "", email{}, false, nil
+	}
+	what, err := b.failureOf(one.Organization)
+	if err != nil {
+		return "", email{}, false, err
+	}
+	organization, err := b.o.Main.Organization(one.Organization)
+	if err != nil {
+		return "", email{}, false, err
+	}
+	root, ok := urlsafe.Root(organization.ID)
+	if !ok {
+		return "", email{}, false, service.ErrNotFound
+	}
+	return to, failedEmail(organization.Name, what, b.o.Accounts.at(root+"/admin/plan/fix")), true, nil
+}
+
+// failedEmail is email.account.failed, and what it says where the bank asks, or the payment is
+// disputed, neither of which is drawn.
+func failedEmail(organization string, what failure, fix string) email {
+	title, button := "Your payment did not go through", "Fix payment"
+	says := what.refusedSays() + " "
+	switch {
+	case what.disputed:
+		title, button = "Your payment is disputed", "See your payment"
+		says = "Your payment is disputed, and the bank has taken the money back until that is decided. "
+	case what.confirm:
+		title = "Confirm your payment"
+		says = "Your bank wants you to confirm the payment. "
+	case what.noCard:
+		says = noCardAny + " "
+	case !what.tries.IsZero():
+		says += "We try again on " + handler.Day(what.tries) + ". "
+	}
+	says += "On " + handler.Day(what.ends) + " " + quoted(organization) + " goes to the " + handler.Unmarked(what.first) + " plan, and nothing is deleted."
+	return written(title, title, says, button, fix, "")
+}
+
+// failure is what a page and an email say of a payment that is missing.
+type failure struct {
+	disputed, confirm bool
+	noCard            bool      // none is there to take it from, so that no bank says anything
+	card              pay.Card  // the one that the bank said no to
+	tries             time.Time // when we try again, zero once that is past
+	ends              time.Time
+	first             string // the name of the plan that they go to
+}
+
+// refusedSays names how it was paid, where that is known.
+func (f failure) refusedSays() string {
+	if f.card.Kind == "" {
+		return "The bank said no."
+	}
+	return "The bank said no to " + handler.CardName(f.card.Kind, f.card.Brand, f.card.Last4) + "."
+}
+
+func (b *Background) failureOf(organization string) (f failure, err error) {
+	kept, err := b.o.Main.Missing(organization)
+	if err != nil {
+		return f, err
+	}
+	plans, err := b.o.Main.Plans()
+	if err != nil {
+		return f, err
+	}
+	for _, one := range plans {
+		if one.First {
+			f.first = one.Name
+		}
+	}
+	standing, err := b.o.Main.Standing(organization)
+	if err != nil {
+		return f, err
+	}
+	f.disputed, f.confirm, f.card = kept.Disputed, kept.Confirm, kept.Refused
+	f.noCard = !f.disputed && !f.confirm && standing.Card.Kind == ""
+	f.ends = pay.EndsUnpaid(kept.Since).UTC()
+	if at := pay.TriesAgain(kept.Since); !kept.Seventh && b.now().Before(at) {
+		f.tries = at.UTC()
+	}
+	return f, nil
+}
+
+// What is left to whoever runs the service, after a payment that was missing.
+const (
+	paidBackLeftOpen = "A plan whose month was paid back was to end, and an open invoice could not be closed."
+	lateLeftOver     = "A plan has ended. What was paid for it since was not all given back, or an open invoice not closed."
+)
+
+// byHandOwed begins the note of an email that whoever runs the service is still to have.
+const byHandOwed = "owed by hand/"
+
+// leaveToRunner notes that Stripe refuses something for good, so that whoever runs the service is told
+// once for a subscription. The note comes first and the email is owed: with the mail server away
+// nothing of it is asked of Stripe again.
+func (b *Background) leaveToRunner(organization, subscription, what string) error {
+	note := strings.Join([]string{byHandOwed + subscription, organization, what}, "\n")
+	if err := b.o.Main.NoteWarned(note); err != nil {
+		return err
+	}
+	b.tellByHand()
+	return nil
+}
+
+// tellByHand sends the emails of leaveToRunner that are owed, until one doesn't go.
+func (b *Background) tellByHand() {
+	owed, err := b.o.Main.WarningsFrom(byHandOwed)
+	if err != nil {
+		b.say("the emails about what Stripe refuses", "", err)
+		return
+	}
+	for _, note := range owed {
+		parts := strings.SplitN(strings.TrimPrefix(note, byHandOwed), "\n", 3)
+		if len(parts) != 3 {
+			continue
+		}
+		subscription, organization, what := parts[0], parts[1], parts[2]
+		o, err := b.o.Main.Organization(organization)
+		if err != nil && !errors.Is(err, service.ErrNotFound) {
+			b.say("the emails about what Stripe refuses", "", err)
+			return
+		}
+		if !b.once("refused/"+subscription, func() bool {
+			return b.toRunner("the email about what Stripe refuses", refusedEmail(o.Name, organization, what))
+		}) {
+			return
+		}
+		b.say("the note of an email about what Stripe refuses", "", b.o.Main.WarningOver(note))
+	}
+}
+
+func refusedEmail(name, organization, what string) email {
+	e := written("Something is to be done by hand at Stripe", "Something is to be done by hand at Stripe",
+		"Stripe refuses what the service asked of it, so it is not asked again. "+what,
+		"", "", "Do it by hand at Stripe. The organization:")
+	e.Body = []letter.Span{{Text: sender.OneLine(name, sender.BreaksOrTurns) + "\n" + organization}}
+	return e
+}

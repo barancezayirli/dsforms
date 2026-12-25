@@ -35,13 +35,19 @@ func (c *counter) toTheCard(v *visitor) string {
 // leadsBackFrom is where the last page of the card leads back to.
 func (c *counter) leadsBackFrom(string) string {
 	c.t.Helper()
+	back := c.cardLeadsTo()
+	if !strings.HasPrefix(back, c.site+"/o/") || !strings.Contains(back, "/admin"+billingAt) {
+		c.t.Fatalf("PAY-AC24 Stripe's page leads back to %q, want to the page of the payment", back)
+	}
+	return back
+}
+
+// cardLeadsTo is the address that Stripe was given for the way back from its last page of a card.
+func (c *counter) cardLeadsTo() string {
+	c.t.Helper()
 	for _, one := range slices.Backward(c.stripe.Asked()) {
 		if one.Method == "POST" && one.Path == "/v1/billing_portal/sessions" {
-			back := one.Form.Get("return_url")
-			if !strings.HasPrefix(back, c.site+"/o/") || !strings.Contains(back, "/admin"+billingAt) {
-				c.t.Fatalf("PAY-AC24 Stripe's page leads back to %q, want to the page of the payment", back)
-			}
-			return back
+			return one.Form.Get("return_url")
 		}
 	}
 	c.t.Fatal("no page of the card was opened")

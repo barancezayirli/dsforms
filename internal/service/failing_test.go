@@ -34,10 +34,11 @@ type filled struct {
 	client                  string
 	look                    service.Look
 	mail                    service.DueMail
-	tokenID, grantID        string // of omar
-	reset, change, waiting  string // links of ada, and of somebody who is not verified
-	export                  string // one that is being made and was begun, of mia's own organization
-	mailed                  string // one that is ready and whose email is owed
+	tokenID, grantID        string               // of omar
+	reset, change, waiting  string               // links of ada, and of somebody who is not verified
+	export                  string               // one that is being made and was begun, of mia's own organization
+	mailed                  string               // one that is ready and whose email is owed
+	payment, sending        service.PaymentEmail // to ada, still to be sent, the second claimed
 	// Two emails of limits to ada that are still to be sent, the second claimed.
 	limit, claimed service.LimitEmail
 	email          service.MonthOf // one that is counted
@@ -93,6 +94,15 @@ func aFilledOne(t *testing.T) *filled {
 	}
 	w.must(w.RoundDone(noon))
 	w.must(w.KeepCustomer(f.id, "cus_1"))
+	f.payment = service.PaymentEmail{Organization: f.id, Since: noon, User: f.ada.ID}
+	w.must(w.NotePayment(f.id, noon, []string{f.ada.ID}))
+	f.sending = service.PaymentEmail{Organization: f.id, Since: noon.Add(-time.Hour), User: f.ada.ID}
+	w.must(w.NotePayment(f.id, f.sending.Since, []string{f.ada.ID}))
+	_, err = w.ClaimPayment(f.sending, noon.Add(time.Hour), 2)
+	w.must(err)
+	_, err = w.DB().Exec("INSERT INTO missing_payments (organization_id, subscription, since, invoice, disputed, confirm, tried, refused_kind, refused_brand, refused_last4) "+
+		"VALUES (?, 'sub_1', 1, 'in_1', 0, 0, '', 'card', 'visa', '4242')", f.id)
+	w.must(err)
 	w.must(w.KeepCheckout(f.id, service.Checkout{Key: "key-1", By: f.ada.ID, Plan: big, Prices: []string{"price_1"}, Since: noon}))
 	w.must(w.KeepPaidChange(f.id, service.PaidChange{Key: "key-1", Kind: service.ChangeRefused, Plan: small, After: []pay.Price{{ID: "price_1", Product: "prod_1"}}, Turn: noon}))
 	w.must(w.NoteNews(pay.News{ID: "evt_1", Kind: "product.updated", About: pay.TheProducts, At: noon}))
@@ -166,10 +176,16 @@ func reading() map[string]dbfail.Method[*filled] {
 		"Seconds":             func(f *filled) error { return second(f.Seconds()) },
 		"Warned":              func(f *filled) error { return second(f.Warned("one")) },
 		"Warnings":            func(f *filled) error { return second(f.Warnings()) },
+		"WarningsFrom":        func(f *filled) error { return second(f.WarningsFrom("trouble")) },
 		"NamedInNews":         func(f *filled) error { return second(f.NamedInNews(f.id, "cus_1", "sub_1")) },
 		"Sold":                func(f *filled) error { return third(f.Sold([]pay.Price{{ID: "price_1", Product: "prod_1"}})) },
 		"WasDeleted":          func(f *filled) error { return second(f.WasDeleted("org-gone")) },
 		"Standing":            func(f *filled) error { return second(f.Standing(f.id)) },
+		"Missing":             func(f *filled) error { return second(f.Missing(f.id)) },
+		"MissingDue":          func(f *filled) error { return second(f.MissingDue(noon)) },
+		"MissingAll":          func(f *filled) error { return second(f.MissingAll()) },
+		"PaymentsDue":         func(f *filled) error { return second(f.PaymentsDue(f.id, 2)) },
+		"PaymentsOwed":        func(f *filled) error { return second(f.PaymentsOwed(2)) },
 		"Checkout":            func(f *filled) error { return second(f.Checkout(f.id)) },
 		"OnSale":              func(f *filled) error { return third(f.OnSale()) },
 		"PaidChange":          func(f *filled) error { return second(f.PaidChange(f.id)) },
@@ -272,6 +288,21 @@ func writing() map[string]dbfail.Method[*filled] {
 			return second(f.SetPlan("new", service.PlanChange{Name: ptr("New"), Change: settings(1, 1, 1, 1, 1, true), First: true}))
 		},
 		"KeepCustomer": func(f *filled) error { return f.KeepCustomer(f.id, "cus_2") },
+		"MissingTried": func(f *filled) error {
+			return f.MissingTried(f.id, pay.Card{Kind: "card", Brand: "visa", Last4: "4242"}, true, true)
+		},
+		"MissingNext":   func(f *filled) error { return f.MissingNext(f.id, noon) },
+		"MissingEnding": func(f *filled) error { return f.MissingEnding(f.id) },
+		"MissingOver":   func(f *filled) error { return f.MissingOver(f.id) },
+		"MissingGone":   func(f *filled) error { return f.MissingGone(f.id, "sub_1", noon) },
+		"NotePayment":   func(f *filled) error { return f.NotePayment(f.id, noon.Add(time.Hour), []string{f.ada.ID}) },
+		"ClaimPayment": func(f *filled) error {
+			return second(f.ClaimPayment(f.payment, noon.Add(time.Hour), 2))
+		},
+		"SettlePayment":  func(f *filled) error { return f.SettlePayment(f.payment) },
+		"PaymentSent":    func(f *filled) error { return f.PaymentSent(f.payment) },
+		"UnclaimPayment": func(f *filled) error { return f.UnclaimPayment(f.sending) },
+		"PaymentFailed":  func(f *filled) error { return second(f.PaymentFailed(f.payment)) },
 		"KeepCheckout": func(f *filled) error {
 			return f.KeepCheckout(f.id, service.Checkout{Key: "key-2", By: f.ada.ID, Plan: big, Prices: []string{"price_1"}, Since: noon})
 		},

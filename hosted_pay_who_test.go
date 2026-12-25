@@ -25,21 +25,25 @@ func (c *counter) waysToPay() map[string]string {
 		"GET /admin/plan/choose":         "/admin" + thePlans,
 		"GET /admin/plan/choose/{plan}":  "/admin" + c.payFor("small"),
 		"POST /admin/plan/choose/{plan}": "/admin" + c.payFor("small"),
+		// To another card on Stripe's page, and back to the plan; and what was noted is taken back.
+		"POST /admin/plan/choose/{plan}/card": "/admin" + c.payFor("small") + "/card",
+		"POST /admin/plan/keep":               "/admin" + keepAt,
 		// Payment and invoices (T26): an id of an invoice is one that never was.
 		"GET /admin/plan/payment":            "/admin" + billingAt,
 		"GET /admin/plan/invoices/{invoice}": "/admin" + invoicesAt + "in_madeup",
 		"POST /admin/plan/card":              "/admin" + cardAt,
 		"POST /admin/plan/receipts":          "/admin" + receiptsAt,
 		"POST /admin/plan/cancel":            "/admin" + cancelAt,
-		// To another card on Stripe's page, and back to the plan; and what was noted is taken back.
-		"POST /admin/plan/choose/{plan}/card": "/admin" + c.payFor("small") + "/card",
-		"POST /admin/plan/keep":               "/admin" + keepAt,
 		// An extra (T25): added, with another card, stopped, and kept after all.
 		"GET /admin/plan/extras/{extra}":       "/admin" + c.extraAt("mail"),
 		"POST /admin/plan/extras/{extra}":      "/admin" + c.extraAt("mail"),
 		"POST /admin/plan/extras/{extra}/card": "/admin" + c.extraAt("mail") + "/card",
 		"POST /admin/plan/extras/{extra}/stop": "/admin" + c.extraAt("mail") + "/stop",
 		"POST /admin/plan/extras/{extra}/keep": "/admin" + c.extraAt("mail") + "/keep",
+		// A payment that failed (T27). Back from Stripe's page of the card it is the first one.
+		"GET /admin/plan/fix":       "/admin" + fixAt,
+		"POST /admin/plan/fix":      "/admin" + fixAt,
+		"POST /admin/plan/fix/card": "/admin" + otherCardAt,
 	}
 }
 

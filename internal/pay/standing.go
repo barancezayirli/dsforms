@@ -16,8 +16,19 @@ type Standing struct {
 	// PaidUntil is Stripe's. What was paid goes on after it, until Stripe says otherwise.
 	PaidUntil time.Time
 	Failed    time.Time // since when a payment is missing, zero where none is
-	Card      Card
-	Asked     time.Time // when Stripe was asked: of two, the one that was asked later counts
+	Disputed  bool      // what is missing was paid, and the bank took it back until that is decided
+	// Invoice is the open one that is missing, "" for a dispute. Confirm says that the bank
+	// wants it confirmed, which only its own signs say: the tries that Stripe counts don't.
+	Invoice string
+	Confirm bool
+	Owed    Money // what that one is over
+	Card    Card
+	// Method, Refused and RefusedMethod are those of Subscription and of its open invoice. A
+	// Standing that was kept and read again has none of them.
+	Method        string
+	Refused       Card
+	RefusedMethod string
+	Asked         time.Time // when Stripe was asked: of two, the one that was asked later counts
 }
 
 // Over says that what was paid ends with nothing after it, and that this is so by now: the plan
@@ -32,25 +43,43 @@ func (s Standing) Over(now time.Time) bool {
 // the 1st begins ten hours before Stripe itself says so. Anything that is noted for another day
 // begins at its own time. Once an end has come the State is Ended, whatever Stripe says.
 //
-// Late counts like Active. A change that waits for the bank counts for nothing. With a State
+// Late counts like Active, and an open dispute makes it Late. All of the running month paid back
+// ends it, and a change of the month that was paid back is undone. A change that waits for the
+// bank counts for nothing. With a State
 // that is Unsure nothing is known, neither that something counts nor that nothing does.
 func Stands(s Subscription, asked time.Time) Standing {
-	out := Standing{Subscription: s.ID, Customer: s.Customer, State: s.State, PaidUntil: s.PaidUntil, Card: s.Card, Asked: asked}
+	out := Standing{Subscription: s.ID, Customer: s.Customer, State: s.State, PaidUntil: s.PaidUntil, Card: s.Card, Method: s.Method, Asked: asked}
 	if s.State != Active && s.State != Late {
 		return out
 	}
-	out.Prices = s.Prices
+	if MonthPaidBack(s, asked) {
+		out.State = Ended
+		return out
+	}
+	out.Prices = Undone(s, asked)
 	if s.State == Late {
 		out.Failed = asked
 		if s.Open != nil {
-			out.Failed = s.Open.At
+			out.Failed, out.Invoice, out.Confirm, out.Owed = s.Open.At, s.Open.ID, s.Open.Confirm, s.Open.Sum
+			out.Refused, out.RefusedMethod = s.Open.Refused, s.Open.RefusedMethod
+			if !s.Open.OpenSince.IsZero() {
+				out.Failed = s.Open.OpenSince
+			}
 		}
+	}
+	// Money that the bank has taken back is missing too: since the one that is longest.
+	if since := disputedSince(s.Payments); !since.IsZero() && (out.Failed.IsZero() || since.Before(out.Failed)) {
+		out.State, out.Failed, out.Disputed, out.Invoice, out.Confirm, out.Owed = Late, since, true, "", false, Money{}
+		out.Refused, out.RefusedMethod = Card{}, ""
 	}
 	end, next := turned(s.EndsAt), turned(s.NextAt)
 	// Stripe lets something be noted over an end, and ends it all the same.
 	if !next.IsZero() && (end.IsZero() || next.Before(end)) {
 		if asked.Before(next) {
-			out.Next, out.NextAt = s.Next, next
+			// What is noted may be what there is anyway, once a change was paid back.
+			if !samePrices(s.Next, out.Prices) {
+				out.Next, out.NextAt = s.Next, next
+			}
 			return out
 		}
 		out.Prices = s.Next
@@ -60,7 +89,7 @@ func Stands(s Subscription, asked time.Time) Standing {
 	case asked.Before(end):
 		out.NextAt = end
 	default:
-		out.State, out.Prices, out.Failed = Ended, nil, time.Time{}
+		out.State, out.Prices, out.Failed, out.Disputed, out.Invoice, out.Confirm, out.Owed = Ended, nil, time.Time{}, false, "", false, Money{}
 	}
 	return out
 }

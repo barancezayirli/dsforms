@@ -55,10 +55,32 @@ func (o *Organization) showBeginning(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, o.Root+"/admin/plan", http.StatusSeeOther)
 		return
 	}
-	name := handler.Unmarked(plans[i].Name)
+	o.showSaid(w, r, plans[i], beginning)
+}
+
+// showSaid is the page of a plan of which nothing can be chosen now.
+func (o *Organization) showSaid(w http.ResponseWriter, r *http.Request, chosen service.Plan, says string) {
+	name := handler.Unmarked(chosen.Name)
 	o.Render(w, "plan_change.html", handler.ChangeData{PageData: o.Shell(w, r, name+" plan", "plan"), Plan: name,
-		Every: plans[i].Sum.Shown(), Cancel: o.Root + "/admin/plan",
-		Said: beginning})
+		Every: chosen.Sum.Shown(), Cancel: o.Root + "/admin/plan", Said: says})
+}
+
+// putting answers a page of a plan while a change that was paid back is being put back at
+// Stripe, which would name a wrong sum until it is.
+func (o *Organization) putting(w http.ResponseWriter, r *http.Request, t terms) bool {
+	switch t.change.Kind {
+	case service.ChangeBack:
+		o.notDone(w, r)
+		return true
+	case service.ChangeHeld:
+		i := slices.IndexFunc(t.plans, func(p service.Plan) bool { return p.ID == chi.URLParam(r, "plan") })
+		if i < 0 || !o.Behind.now().Before(t.change.Turn) {
+			return false
+		}
+		o.showSaid(w, r, t.plans[i], "You can change the plan again from "+handler.Day(t.change.Turn)+".")
+		return true
+	}
+	return false
 }
 
 // beginning is said in the first hours of a month, and missingPayment while one is unpaid.
@@ -72,6 +94,9 @@ const couldNotBe = "That could not be done. Your plan is as it was before. Try a
 
 // bankSaidNo is said once after the bank refused the payment of a bigger plan.
 func bankSaidNo(t terms) string {
+	if t.standing.Card.Kind == "" {
+		return "There is no card for this plan any more."
+	}
 	card := handler.CardName(t.standing.Card.Kind, t.standing.Card.Brand, t.standing.Card.Last4)
 	return "The bank said no to " + card + ". You keep the " + handler.Unmarked(t.plan.Name) + " plan."
 }
@@ -188,6 +213,9 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 	t, err := o.terms()
 	if err != nil {
 		o.Broke(w, err)
+		return
+	}
+	if o.putting(w, r, t) {
 		return
 	}
 	// A press that names no offer, and confirms nothing, is of a page of the first payment that was
@@ -376,6 +404,9 @@ func (o *Organization) showChange(ctx context.Context, w http.ResponseWriter, r 
 	t, err := o.terms()
 	if err != nil {
 		o.Broke(w, err)
+		return
+	}
+	if o.putting(w, r, t) {
 		return
 	}
 	chosen, elsewhere := o.target(r, t)

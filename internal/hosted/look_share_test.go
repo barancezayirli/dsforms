@@ -495,7 +495,11 @@ func TestWhatIsOwedOfAPaymentWhoseDisputeWasWonIsGivenBack(t *testing.T) { // PA
 			s.stripe.Decides(customer, status)
 			s.hears(r)
 			r.catchesUp()
-			s.cancels(first)
+			if status == "won" {
+				s.cancels(first)
+			} else { // all of the running month went back for good, which ends the plan
+				s.is("PAY-AC29 with the dispute lost the first one is", s.status(first), "canceled")
+			}
 			s.at(inApril(20, 10))
 			s.buysAgain(0, customer, "small") // 11 days
 			s.hears(r)

@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -512,6 +513,83 @@ func TestAPriceThatIsNotSoldAnyMoreCanBeNoted(t *testing.T) { // PAY-AC4, PAY-AC
 	}
 }
 
+// TestACardThatIsTakenAway: the subscription goes on naming it for a moment, and then no more. What is
+// to be paid without one is refused in these words, and the month counts a try and fails. So the real Stripe answered on 2026-12-25.
+func TestACardThatIsTakenAway(t *testing.T) { // PAY-R12, design E11
+	t.Parallel()
+	s := New(t)
+	_, price := s.Sells("Made up", 1100, nil)
+	_, dearer := s.Sells("Made up too", 3300, nil)
+	customer, subscription := s.Bought("org-1", Good, price)
+	kinds := func(from int) (all []string) {
+		for _, one := range s.News()[from:] {
+			all = append(all, one.Kind)
+		}
+		return all
+	}
+	told := len(s.News())
+	s.Detaches(customer)
+	if got := kinds(told); len(got) != 0 {
+		t.Errorf("in that moment it tells %q", got)
+	}
+	is := s.Does("GET", "subscriptions/"+subscription, "expand[]", "default_payment_method")
+	card, _ := is["default_payment_method"].(map[string]any)
+	if digits, _ := card["card"].(map[string]any); card["customer"] != nil || digits["last4"] != "4242" {
+		t.Errorf("the subscription names the card %v, want it with its digits and no customer", card)
+	}
+	refused := func(what, code, param string, got map[string]any) {
+		t.Helper()
+		no, _ := got["error"].(map[string]any)
+		is, _ := no["param"].(string)
+		if had, _ := no["code"].(string); no["type"] != "invalid_request_error" || had != code || is != param {
+			t.Errorf("%s is refused with %v, want the code %q of the field %q", what, no, code, param)
+		}
+	}
+	item := is["items"].(map[string]any)["data"].([]any)[0].(map[string]any)["id"].(string)
+	upgrade := func() map[string]any {
+		return s.Does("POST", "subscriptions/"+subscription, "items[0][id]", item, "items[0][price]", dearer,
+			"proration_behavior", "always_invoice", "payment_behavior", "error_if_incomplete")
+	}
+	refused("a dearer price in that moment", "resource_missing", "", upgrade())
+	s.Removes(customer)
+	if got, want := kinds(told), []string{"payment_method.detached", "customer.subscription.updated"}; !slices.Equal(got, want) {
+		t.Errorf("after it Stripe tells %q, want %q", got, want)
+	}
+	if named := s.Does("GET", "subscriptions/"+subscription)["default_payment_method"]; named != nil {
+		t.Errorf("after it the subscription names the card %v", named)
+	}
+	refused("a dearer price", "resource_missing", "", upgrade())
+
+	told = len(s.News())
+	s.Advance(time.Date(s.Now().Year(), s.Now().Month()+1, 1, 12, 0, 0, 0, time.UTC)) // before it is tried again
+	open := func() map[string]any {
+		all, _ := s.Does("GET", "invoices", "customer", customer, "status", "open")["data"].([]any)
+		if len(all) != 1 {
+			t.Fatalf("%d invoices are open, want the month", len(all))
+		}
+		return all[0].(map[string]any)
+	}
+	if got := kinds(told); !slices.Contains(got, "invoice.payment_failed") {
+		t.Errorf("of the month Stripe tells %q", got)
+	}
+	if n, status := open()["attempt_count"], s.Does("GET", "subscriptions/"+subscription)["status"]; n != 1.0 || status != "past_due" {
+		t.Errorf("the month was tried %v times and the subscription is %v", n, status)
+	}
+	refused("to pay with the card that was taken away", "", "payment_method", s.Does("POST", "invoices/"+open()["id"].(string)+"/pay", "payment_method", card["id"].(string)))
+	for range 2 {
+		refused("to pay the month", "missing", "card", s.Does("POST", "invoices/"+open()["id"].(string)+"/pay"))
+		if n := open()["attempt_count"]; n != 1.0 {
+			t.Errorf("after it %v tries are counted, want 1", n)
+		}
+	}
+	month := "invoices/" + open()["id"].(string)
+	if got := s.Does("POST", month+"/void"); got["status"] != "void" {
+		t.Errorf("closed, the month is %v", got)
+	}
+	refused("to close it twice", "", "", s.Does("POST", month+"/void"))
+	refused("to pay what is closed", "", "", s.Does("POST", month+"/pay"))
+}
+
 // TestADisputeThatWasWonLeavesItsMark: the dispute says "won", and the charge says "disputed" for
 // good, as Stripe answered (planning/research/phase-3-stripe.md, the last line).
 func TestADisputeThatWasWonLeavesItsMark(t *testing.T) { // PAY-R16, design E32, third review M3
@@ -552,7 +630,7 @@ func TestADisputeThatWasWonLeavesItsMark(t *testing.T) { // PAY-R16, design E32,
 // part is refused.
 func TestAPaymentIsPaidBackOnceItsDisputeIsWon(t *testing.T) { // PAY-R16, design E32
 	t.Parallel()
-	for status, won := range map[string]bool{"won": true, "warning_closed": true, "lost": false, "needs_response": false, "under_review": false} {
+	for status, won := range map[string]bool{"won": true, "warning_closed": true, "warning_needs_response": true, "warning_under_review": true, "lost": false, "needs_response": false, "under_review": false} {
 		s := New(t)
 		_, plan := s.Sells("Harbour", 1000, nil)
 		customer, _ := s.Bought("org-a", Disputed, plan)
@@ -574,6 +652,83 @@ func TestAPaymentIsPaidBackOnceItsDisputeIsWon(t *testing.T) { // PAY-R16, desig
 		rest := s.Does("POST", "refunds", "payment_intent", was["payment_intent"].(string))
 		if is := charge(); part["amount"] != 50.0 || rest["amount"] != was["amount"].(float64)-50 || is["refunded"] != true || is["disputed"] != true {
 			t.Errorf("%s: a part gives %v and the rest %v of %v, and the charge is refunded %v", status, part["amount"], rest["amount"], was["amount"], is["refunded"])
+		}
+	}
+}
+
+// TestWhatIsPutBack: after a change that was given back Stripe goes on counting it as paid. Put back
+// with "none" the same change costs nothing. With "create_prorations" two lines wait for the next
+// invoice, with which it costs nothing either, and once they are deleted it costs what it did. So
+// the real Stripe answered on 2026-12-25 (planning/research/phase-3-stripe.md).
+func TestWhatIsPutBack(t *testing.T) { // PAY-AC29, T27 H4
+	t.Parallel()
+	for how, want := range map[string]struct{ lines int }{"none": {0}, "create_prorations": {2}} {
+		s := New(t)
+		s.Advance(time.Date(2027, time.March, 20, 12, 0, 0, 0, time.UTC))
+		_, small := s.Sells("Small", 1100, nil)
+		_, big := s.Sells("Big", 3300, nil)
+		customer, sub := s.Bought("org-a", Good, small)
+		item := s.Does("GET", "subscriptions/"+sub)["items"].(map[string]any)["data"].([]any)[0].(map[string]any)["id"].(string)
+		costs := func() float64 {
+			return s.Does("POST", "invoices/create_preview", "subscription", sub, "subscription_details[items][0][id]", item, "subscription_details[items][0][price]", big, "subscription_details[proration_behavior]", "always_invoice")["amount_due"].(float64)
+		}
+		waits := func() (ids []string) {
+			for _, one := range s.Does("GET", "invoiceitems", "customer", customer, "pending", "true")["data"].([]any) {
+				ids = append(ids, one.(map[string]any)["id"].(string))
+			}
+			return ids
+		}
+		before := costs()
+		s.Does("POST", "subscriptions/"+sub, "items[0][id]", item, "items[0][price]", big, "proration_behavior", "always_invoice", "payment_behavior", "error_if_incomplete")
+		s.Does("POST", "refunds", "payment_intent", s.Does("GET", "charges", "customer", customer)["data"].([]any)[0].(map[string]any)["payment_intent"].(string))
+		s.Does("POST", "subscriptions/"+sub, "items[0][id]", item, "items[0][price]", small, "proration_behavior", how)
+		if is := priceOfIt(s.Does("GET", "subscriptions/"+sub)); is != small {
+			t.Errorf("put back with %s it is for %v", how, is)
+		}
+		if got := costs(); got != 0 {
+			t.Errorf("put back with %s the same change costs %v, want nothing", how, got)
+		}
+		lines := waits()
+		if len(lines) != want.lines {
+			t.Errorf("put back with %s %d lines wait, want %d", how, len(lines), want.lines)
+		}
+		for _, one := range lines {
+			if got := s.Does("DELETE", "invoiceitems/"+one); got["deleted"] != true {
+				t.Errorf("a line that waits is not deleted: %v", got)
+			}
+			if got, _ := s.Does("DELETE", "invoiceitems/"+one)["error"].(map[string]any); got["code"] != "resource_missing" {
+				t.Errorf("deleted twice it is %v", got)
+			}
+		}
+		if got := costs(); how != "none" && got != before {
+			t.Errorf("with its lines deleted the same change costs %v, want %v", got, before)
+		}
+		s.Advance(time.Date(2027, time.April, 1, 12, 0, 0, 0, time.UTC))
+		if got := s.Does("GET", "charges", "customer", customer)["data"].([]any)[0].(map[string]any)["amount"]; got != 1100.0 {
+			t.Errorf("put back with %s the 1st takes %v, want 1100", how, got)
+		}
+	}
+}
+
+// TestAnUpdateTakesNoPriceThatIsOffSale, nor one of a product that is, though it was there before.
+// So the real Stripe answered on 2026-12-25.
+func TestAnUpdateTakesNoPriceThatIsOffSale(t *testing.T) { // PAY-AC4, T27 H5
+	t.Parallel()
+	for _, which := range []string{"price", "product"} {
+		s := New(t)
+		product, small := s.Sells("Small", 1100, nil)
+		_, big := s.Sells("Big", 3300, nil)
+		_, sub := s.Bought("org-a", Good, small)
+		item := s.Does("GET", "subscriptions/"+sub)["items"].(map[string]any)["data"].([]any)[0].(map[string]any)["id"].(string)
+		s.Does("POST", "subscriptions/"+sub, "items[0][id]", item, "items[0][price]", big, "proration_behavior", "always_invoice", "payment_behavior", "error_if_incomplete")
+		if which == "price" {
+			s.Does("POST", "prices/"+small, "active", "false")
+		} else {
+			s.Does("POST", "products/"+product, "active", "false")
+		}
+		got, _ := s.Does("POST", "subscriptions/"+sub, "items[0][id]", item, "items[0][price]", small, "proration_behavior", "create_prorations")["error"].(map[string]any)
+		if says, _ := got["message"].(string); !strings.HasPrefix(says, "The price specified is inactive.") || got["type"] != "invalid_request_error" {
+			t.Errorf("with its %s off sale it is answered %v", which, got)
 		}
 	}
 }

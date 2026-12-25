@@ -218,8 +218,8 @@ export const ofAccounts: OnlyThere = {
     'account.html': { says: ['Email', 'We send a link to the new address first.', 'Change email'], wrong: ['email', 'email_password'] },
     'oauth_consent.html': { says: ['Organization', "It can't see your other organizations.", 'Show its forms'] },
   },
-  // limit_mail.go has the words of two emails and no page: limit_mail_test.go asks for them.
-  sentences: (file) => !ofOrganizations.sentences(file) && !ofThePlan.sentences(file) && !ofPaying.sentences(file) && !ofBilling.sentences(file) && !ofChanging.sentences(file) && !ofExtras.sentences(file) && !file.endsWith('limit_mail.go') && !ofDeleting.sentences(file),
+  // limit_mail.go and failed_mail.go have the words of emails and no page: limit_mail_test.go and failed_mail_test.go ask for them.
+  sentences: (file) => !ofOrganizations.sentences(file) && !ofThePlan.sentences(file) && !ofPaying.sentences(file) && !ofBilling.sentences(file) && !ofChanging.sentences(file) && !ofExtras.sentences(file) && !ofFailing.sentences(file) && !ofDeleting.sentences(file) && !/(limit|fail\w*)_mail\.go$/.test(file),
 };
 
 /** Of the organizations and their people: organizations.spec.ts comes to each. What is built for them is added here. */
@@ -259,6 +259,15 @@ export const ofPaying: OnlyThere = {
   sentences: (file) => /\/pay\w*\.go$/.test(file),
 };
 
+/** Of changing what is paid: change.spec.ts comes to each. */
+export const ofChanging: OnlyThere = {
+  pages: [],
+  posts: ['/admin/plan/choose/{plan}/card', '/admin/plan/keep'],
+  templates: ['plan_change.html', 'plan_down.html'],
+  partsOf: { 'plan.html': { says: ['Keep my plan', 'Your bank wants you to confirm the payment.', 'Confirm the payment'] }, 'plan_choose.html': { says: ['Go down'] } },
+  sentences: (file) => /\/change\w*\.go$/.test(file),
+};
+
 /** Of payment and invoices: billing.spec.ts comes to each. The address of an invoice leads to its file. */
 export const ofBilling: OnlyThere = {
   pages: ['/admin/plan/payment', '/admin/plan/invoices/{invoice}'],
@@ -268,13 +277,12 @@ export const ofBilling: OnlyThere = {
   sentences: (file) => /\/billing\w*\.go$/.test(file),
 };
 
-/** Of changing what is paid: change.spec.ts comes to each. */
-export const ofChanging: OnlyThere = {
-  pages: [],
-  posts: ['/admin/plan/choose/{plan}/card'],
-  templates: ['plan_change.html', 'plan_down.html'],
-  partsOf: { 'plan.html': { says: ['Keep my plan', 'Your bank wants you to confirm the payment.', 'Confirm the payment'] }, 'plan_choose.html': { says: ['Go down'] } },
-  sentences: (file) => /\/change\w*\.go$/.test(file),
+/** Of a payment that failed: failed.spec.ts comes to each. Its notice is on every page of the organization, in the words of the code. */
+export const ofFailing: OnlyThere = {
+  pages: ['/admin/plan/fix'],
+  posts: ['/admin/plan/fix', '/admin/plan/fix/card'],
+  templates: ['plan_fix.html'],
+  sentences: (file) => /\/fail\w*(?<!_mail)\.go$/.test(file),
 };
 
 /** Of an extra beside a plan, and of pages without email: extras.spec.ts comes to each. */
@@ -300,9 +308,9 @@ export const ofDeleting = {
 
 /** What only the hosted service has. The lists of an install leave these out (pages.spec.ts and no-script.spec.ts). */
 export const onlyOnTheService: Omit<OnlyThere, 'sentences'> = {
-  pages: [...ofAccounts.pages, ...ofOrganizations.pages, ...ofThePlan.pages, ...ofPaying.pages, ...ofBilling.pages, ...ofChanging.pages, ...ofExtras.pages, ...ofNotices.pages, ...ofDeleting.pages],
-  posts: [...ofAccounts.posts, ...ofOrganizations.posts, ...ofThePlan.posts, ...ofPaying.posts, ...ofBilling.posts, ...ofChanging.posts, ...ofExtras.posts, ...ofNotices.posts, ...ofDeleting.posts],
-  templates: [...ofAccounts.templates, ...ofOrganizations.templates, ...ofThePlan.templates, ...ofPaying.templates, ...ofBilling.templates, ...ofChanging.templates, ...ofExtras.templates, ...ofDeleting.templates],
+  pages: [...ofAccounts.pages, ...ofOrganizations.pages, ...ofThePlan.pages, ...ofPaying.pages, ...ofBilling.pages, ...ofFailing.pages, ...ofChanging.pages, ...ofExtras.pages, ...ofNotices.pages, ...ofDeleting.pages],
+  posts: [...ofAccounts.posts, ...ofOrganizations.posts, ...ofThePlan.posts, ...ofPaying.posts, ...ofBilling.posts, ...ofFailing.posts, ...ofChanging.posts, ...ofExtras.posts, ...ofNotices.posts, ...ofDeleting.posts],
+  templates: [...ofAccounts.templates, ...ofOrganizations.templates, ...ofThePlan.templates, ...ofPaying.templates, ...ofBilling.templates, ...ofFailing.templates, ...ofChanging.templates, ...ofExtras.templates, ...ofDeleting.templates],
   partsOf: ofBoth(ofAccounts.partsOf, ofOrganizations.partsOf, ofThePlan.partsOf, ofPaying.partsOf, ofBilling.partsOf, ofChanging.partsOf, ofExtras.partsOf, ofDeleting.partsOf),
 };
 
