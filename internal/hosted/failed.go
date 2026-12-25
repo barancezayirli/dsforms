@@ -290,7 +290,7 @@ func (b *Background) undoPaidBack(ctx context.Context, organization string, sub 
 	if sub.State != pay.Active || samePrices(want, sub.Prices) {
 		return nil
 	}
-	after := pay.WishWithout(wished(change, notedAt(sub)), sub.Prices, want)
+	after := pay.WishWithout(wished(change, notedAt(sub)), sub.Prices, want, sub.Payments)
 	then := func(after, now []pay.Price) []pay.Price {
 		if after == nil {
 			return now

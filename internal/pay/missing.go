@@ -83,7 +83,7 @@ func months(s Subscription, asked time.Time) (all []Month, gone []Price) {
 		if samePrices(ended, should) {
 			continue
 		}
-		if this.Should = wishWithout(this.Prices, ended, should); this.Should == nil {
+		if this.Should = wishWithout(this.Prices, ended, should, s.Payments); this.Should == nil {
 			this.Should = should
 		}
 	}
@@ -112,14 +112,18 @@ func changesOf(s Subscription, until time.Time) (all []Payment) {
 }
 
 // wishWithout is what is wished for a month without a change that went back: has is with it, and
-// want without. It is nil where that is want.
-func wishWithout(wish, has, want []Price) []Price {
+// want without. It is nil where that is want. changes say what took the place of something: only
+// where that goes is what it replaced wished again. An extra that goes brings nothing back.
+func wishWithout(wish, has, want []Price, changes []Payment) []Price {
 	without := func(all, those []Price) []Price {
 		return slices.DeleteFunc(slices.Clone(all), func(one Price) bool { return holds(those, one) })
 	}
 	gone := without(has, want)
 	kept := append([]Price{}, without(wish, gone)...)
-	if len(kept) < len(wish) { // what it had taken the place of is wished again
+	replaced := func(one Price) bool {
+		return holds(gone, one) && slices.ContainsFunc(changes, func(p Payment) bool { return p.Change && len(p.Left) > 0 && holds(p.Prices, one) })
+	}
+	if slices.ContainsFunc(wish, replaced) { // what it had taken the place of is wished again
 		kept = append(kept, without(without(want, has), kept)...)
 	}
 	if samePrices(kept, want) {
@@ -130,11 +134,11 @@ func wishWithout(wish, has, want []Price) []Price {
 
 // WishWithout is wishWithout for what is noted for a month to come, where nil says that nothing
 // is noted.
-func WishWithout(wish, has, want []Price) []Price {
+func WishWithout(wish, has, want []Price, changes []Payment) []Price {
 	if wish == nil {
 		return nil
 	}
-	return wishWithout(wish, has, want)
+	return wishWithout(wish, has, want, changes)
 }
 
 // replayed is what there is once the changes of a month are made, one after another, to what it

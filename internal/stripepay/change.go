@@ -1090,14 +1090,22 @@ func (c *Client) PayBackPart(ctx context.Context, key, invoice string, inAll pay
 	if inAll.Currency != out.Currency {
 		return pay.Money{}, failed(ctx, "paying back a part in another currency", errUnsure)
 	}
+	// What a credit paid of it: what its lines asked for, beyond what it took.
+	var byCredit int64
+	if i.Customer != nil && inAll.Amount > i.AmountPaid {
+		_, _, asked, _, _, err := c.charged(ctx, i)
+		if err != nil {
+			return pay.Money{}, err
+		}
+		byCredit = max(min(asked, inAll.Amount)-i.AmountPaid, 0)
+	}
 	err = eachKey(key, func(key string) error {
 		taken, err := c.taken(ctx, invoice)
 		if err != nil {
 			return err
 		}
-		// What is beyond what was paid can only be on the balance.
 		var onBalance int64
-		if i.Customer != nil && inAll.Amount > i.AmountPaid {
+		if byCredit > 0 {
 			all, err := c.onBalance(ctx, i.Customer.ID)
 			if err != nil {
 				return err
@@ -1123,8 +1131,7 @@ func (c *Client) PayBackPart(ctx context.Context, key, invoice string, inAll pay
 			}
 			rest -= part
 		}
-		credit := min(rest, inAll.Amount-i.AmountPaid-onBalance)
-		if i.Customer != nil && credit > 0 && !slices.ContainsFunc(taken, func(m money) bool { return m.disputed }) {
+		if credit := min(rest, byCredit-onBalance); credit > 0 && !slices.ContainsFunc(taken, func(m money) bool { return m.disputed }) {
 			if err := c.toBalance(ctx, key, i, credit); err != nil {
 				return err
 			}
