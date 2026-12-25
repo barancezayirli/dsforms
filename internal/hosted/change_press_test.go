@@ -121,6 +121,49 @@ func TestABankThatSaysNoToABiggerPlan(t *testing.T) { // PAY-AC13, PAY-AC14, des
 	})
 }
 
+// TestARefusalIsSaidOnThePageThatCanSayIt: where Stripe can't say the price, the page that answers the
+// press doesn't have what the bank said. That is kept until the page of the plan says it, once.
+func TestARefusalIsSaidOnThePageThatCanSayIt(t *testing.T) { // PAY-AC13, PAY-AC16, design E8
+	t.Parallel()
+	const no, thePrice = "The bank said no to", "POST /v1/invoices/create_preview"
+	for what, at := range map[string]func(b *buyer) string{
+		"a bigger plan": func(b *buyer) string { return b.payFor("big") },
+		"an extra":      (*buyer).extraPage,
+	} {
+		for how, breaks := range map[string]func(b *buyer) (mended func()){
+			"the price is there": func(*buyer) func() { return func() {} },
+			"Stripe is away":     func(b *buyer) func() { return b.stripe.Breaks(thePrice, stripetest.Away) },
+			"it can't be read":   func(b *buyer) func() { return b.stripe.Breaks(thePrice, stripetest.Garbled) },
+		} {
+			t.Run(what+", and "+how, func(t *testing.T) {
+				t.Parallel()
+				atTheTill(t, func(t *testing.T, b *buyer) {
+					b.paidFor("small")
+					b.paysWith(b.standing(0).Customer, stripetest.Refused)
+					m := offered.FindStringSubmatch(b.opens(ada, at(b)).body)
+					if m == nil {
+						t.Fatal("the page has nothing to choose")
+					}
+					mended := breaks(b)
+					answer, next := b.presses1(at(b), url.Values{"offer": {m[1]}}), b.opens(ada, at(b))
+					if how == "the price is there" {
+						b.reads("design E8 the answer", answer, no, "You keep the Small plan.")
+						b.reads("design E8 the page of the plan then", b.opens(ada, thePlan), "not: "+no)
+						return
+					}
+					b.reads("design E8 the answer", answer, noSumNow, "not: "+no)
+					b.reads("design E8 the same page again", next, noSumNow, "not: "+no)
+					mended()
+					b.settles()
+					b.reads("design E8 the page of the plan", b.opens(ada, thePlan), no, "You keep the Small plan.")
+					b.reads("design E8 the page of the plan again", b.opens(ada, thePlan), "not: "+no)
+					b.stands("PAY-AC13 nothing changed", "small")
+				})
+			})
+		}
+	}
+}
+
 // leaves takes somebody out of the first organization.
 func (b *buyer) leaves(who string) {
 	b.t.Helper()
