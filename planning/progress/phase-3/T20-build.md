@@ -33,3 +33,8 @@ an email that may have arrived.
 - The guide lists only the product and price events; add the others there.
 - `internal/hosted/till.go`: `Till` has `Catalogue` and `News`; the turn is `atTill.turn`.
 - Restricted keys were never tried against Stripe (no source note): the guide says so.
+
+## Run
+`go test -race -p 1` of pay, sender, config, service, hosted, cli, backup, mail and the root
+package: all pass but the six of the root and the list of tables named above. Vet is clean.
+The gate and the browser tests were not run.
