@@ -1,0 +1,78 @@
+{{template "base" .}}
+
+{{define "content"}}
+{{template "page-head" (dict "Title" "Payment and invoices" "Dir" "ltr" "Text" .Says)}}
+
+{{with .Changing}}<div data-again="5">{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" .)}}</div>{{end}}
+{{if .Ends}}
+{{template "notice" (dict "Kind" "info" "Icon" "clock" "Text" .Ends "Open" true)}}
+  <button class="notice-link" type="submit" form="keep-plan">Keep the plan</button>
+</div>
+<form id="keep-plan" method="post" action="{{$.Root}}/admin/plan/keep"><input type="hidden" name="from" value="payment"></form>
+{{end}}
+
+{{if .Nothing}}
+<div class="card">
+  {{template "empty" (dict "Under" true "Icon" "receipt" "Title" "Nothing to pay" "Text" "Invoices show here after you upgrade." "Link" .Plans "LinkText" .SeePlans)}}
+</div>
+{{else}}
+<div class="row">
+  <div class="col-main">
+    <div class="card">
+      <span class="card-title">Invoices</span>
+      {{if .Away}}
+      <p>Your invoices can't be shown now. Try again in a few minutes.</p>
+      {{else if not .Invoices}}
+      <p class="muted">No invoices yet</p>
+      {{else}}
+      <div class="list-wrap">
+        <table class="list">
+          <thead><tr><th>Date</th><th>Amount</th><th><span class="unseen">State</span></th><th><span class="unseen">File</span></th></tr></thead>
+          <tbody>
+            {{range .Invoices}}
+            <tr>
+              <td class="nowrap">{{.Date}}</td>
+              <td class="nowrap" data-label="Amount">{{.Sum}}</td>
+              <td><span class="tag nowrap">{{.State}}</span></td>
+              <td class="list-end">{{with .File}}<a class="btn btn-quiet" href="{{.}}"><svg class="i" aria-hidden="true"><use href="#ph-download-simple"/></svg>PDF</a>{{end}}</td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+      {{if gt .Pager.TotalPages 1}}{{template "pager" (dict "Pager" .Pager "URL" .URL "Rows" "")}}{{end}}
+      {{end}}
+    </div>
+    {{with .Plans}}<div class="cluster"><a class="btn btn-primary" href="{{.}}">{{$.SeePlans}}</a></div>{{end}}
+  </div>
+  {{if .Paid}}
+  <div class="col-side stack">
+    <div class="card">
+      <span class="card-title">Payment</span>
+      <div class="field-grid field-beside">
+        {{with .Card}}<div class="field-key">Card</div><div class="field-val">{{.}}</div>{{end}}
+        {{with .Next}}<div class="field-key">Next payment</div><div class="field-val">{{.}}</div>{{end}}
+        {{with .Receipts}}<div class="field-key">Receipts to</div><div class="field-val" dir="auto">{{breakable .}}</div>{{end}}
+      </div>
+      <form method="post" action="{{$.Root}}/admin/plan/card">
+        <button class="btn btn-secondary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-receipt"/></svg>Change on the payment page</button>
+      </form>
+      <p class="muted">To pay with another card, choose it there for the plan and save.</p>
+      {{if .SendToMe}}<form method="post" action="{{$.Root}}/admin/plan/receipts"><button class="btn btn-secondary" type="submit">Send them to me</button></form>{{end}}
+    </div>
+    {{if .Cancel}}
+    <div class="card">
+      <span class="card-title">Cancel</span>
+      <p class="muted">{{.Keeps}}</p>
+      <form method="post" action="{{$.Root}}/admin/plan/cancel"
+            data-confirm-title="{{.Ask.Title}}" data-confirm="{{.Ask.Text}}" data-confirm-yes="{{.Ask.Yes}}" data-confirm-no="{{.Ask.No}}">
+        <input type="hidden" name="ask" value="first" data-ask>
+        <button class="btn btn-secondary" type="submit">Cancel the plan</button>
+      </form>
+    </div>
+    {{end}}
+  </div>
+  {{end}}
+</div>
+{{end}}
+{{end}}

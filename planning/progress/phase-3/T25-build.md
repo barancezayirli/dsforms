@@ -14,8 +14,10 @@ Choices:
 - Lists that name what is new: `inAFrame`, the addresses of `visit_test.go`, the parts (`extra-rows`, also in
   AGENTS.md), `normallyReviewed`, `learnsOfALimit`, `limitPlaces`, three states in `service-pages.ts`,
   the routes of `buyer_test.go`'s harness, `unseen` of `extras.spec.ts`.
+- phase-3/T26-build is merged. Names that two tasks' tests both declared are renamed in T26's
+  (`aCell` to `aTableCell`, `toKeep` to `toStay`), and its second entry for `POST /admin/plan/keep` is gone.
 
-Left red, no test of another's changed:
+Left red:
 
 - `hosted_extras_test.go:284` wants a payment page that was left to be ended. Since b78fc226, after these
   tests were written, leaving ends nothing.

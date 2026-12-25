@@ -1,0 +1,367 @@
+package hosted
+
+import (
+	"context"
+	"errors"
+	"log"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+
+	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/flash"
+	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/pay"
+	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/sqlfile"
+)
+
+// Payment and invoices: what was asked for and what became of it, the card and the receipts,
+// and the way out of a plan. Stripe is asked for the invoices, the receipts and the page of the
+// card; all else is what is known here, so that it stands where Stripe doesn't answer.
+
+const (
+	fromCard = "card" // the mark of the way back from Stripe's page
+	// invoicesAtOnce has years on one page: most have none to turn.
+	invoicesAtOnce = 100
+)
+
+// billingPage is the address of the page of payment and invoices.
+func (o *Organization) billingPage() string { return o.Root + "/admin/plan/payment" }
+
+// notReached is said where Stripe didn't answer a press, and so nothing is known of what holds.
+const notReached = "We can't reach our payment provider right now. Look again in a few minutes."
+
+// ends says that nothing is paid after the month that runs.
+func ends(s pay.Standing) bool {
+	return len(s.Next) == 0 && !s.NextAt.IsZero() && !s.NextAt.After(s.PaidUntil)
+}
+
+// turnOf is the next 1st at which something is paid or ends: the end of what is paid, or, where
+// that is over because the news of the last payment was lost, the next one there is.
+func turnOf(s pay.Standing, now time.Time) time.Time {
+	if s.PaidUntil.After(now) {
+		return s.PaidUntil
+	}
+	return pay.NextPayment(now)
+}
+
+// live says that something is paid for: a plan, or an extra.
+func (t terms) live(now time.Time) bool { return paid(t.standing, now) && len(t.current()) > 0 }
+
+// Billing is the page of payment and invoices.
+func (o *Organization) Billing(w http.ResponseWriter, r *http.Request) {
+	ctx, done := o.forStripe(r, payTime)
+	defer done()
+	// Whoever comes back from the page of the card sees at once what was chosen there.
+	if r.URL.Query().Get("from") == fromCard {
+		if standing, err := o.Main.Standing(o.ID); err == nil && paid(standing, o.Behind.now()) {
+			release, _, _ := o.looked(ctx) // without an answer what is known stays
+			release()
+		}
+	}
+	t, err := o.terms()
+	if err != nil {
+		o.Broke(w, err)
+		return
+	}
+	organization, err := o.Main.Organization(o.ID)
+	if err != nil {
+		o.Broke(w, err)
+		return
+	}
+	may, err := o.Main.InForce(o.ID)
+	if err != nil {
+		o.Broke(w, err)
+		return
+	}
+	name := handler.Isolate(organization.Name)
+	d := handler.BillData{PageData: o.Shell(w, r, "Plan", "plan"), Says: name + " is on the " + may.Name + " plan."}
+	if pending(t.change) {
+		d.Changing = beingConfirmed
+	}
+	if t.standing.Customer != "" {
+		o.invoices(ctx, r, &d, t.standing.Customer)
+	}
+	if t.live(o.Behind.now()) {
+		o.payment(ctx, r, &d, t, name)
+		if d.Away && d.Changing != "" {
+			d.Changing = notReached + " " + d.Changing
+		}
+	} else {
+		d.Plans = o.Root + "/admin/plan/choose"
+		d.Nothing = !d.Away && len(d.Invoices) == 0
+	}
+	o.Render(w, "plan_billing.html", d)
+}
+
+// beingConfirmed is said of a choice that Stripe hasn't taken yet.
+const beingConfirmed = "Your change is being confirmed. It usually takes a few seconds, and you can leave this page."
+
+// invoices puts the list of a customer on the page, a page of it at a time. A draft isn't one
+// yet.
+func (o *Organization) invoices(ctx context.Context, r *http.Request, d *handler.BillData, customer string) {
+	all, err := o.invoicesOf(ctx, customer)
+	if err != nil {
+		d.Away = true
+		return
+	}
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	d.Pager, d.URL = handler.NewPagination(page, invoicesAtOnce, len(all)), o.billingPage()+"?size="+strconv.Itoa(invoicesAtOnce)+"&page="
+	if len(all) == 0 {
+		return
+	}
+	for _, one := range all[d.Pager.From-1 : d.Pager.To] {
+		row := handler.BillRow{Date: handler.FullDay(one.At), Sum: one.Sum.Shown(), State: stateOf(one)}
+		if one.PDF != "" {
+			row.File = o.Root + "/admin/plan/invoices/" + one.ID
+		}
+		d.Invoices = append(d.Invoices, row)
+	}
+}
+
+// invoicesOf are those of a customer that stand for something: not the ones that Stripe still
+// works on.
+func (o *Organization) invoicesOf(ctx context.Context, customer string) ([]pay.Invoice, error) {
+	all, err := o.till().Invoices(ctx, customer)
+	if errors.Is(err, pay.ErrMissing) { // Stripe has no such customer, so no invoice either
+		return nil, nil
+	}
+	if err != nil {
+		o.unanswered("the invoices", err)
+		return nil, err
+	}
+	return slices.DeleteFunc(all, func(one pay.Invoice) bool { return one.State == pay.InvoiceUnsure }), nil
+}
+
+// unanswered logs what Stripe didn't answer, unless somebody just stopped waiting.
+func (o *Organization) unanswered(what string, err error) {
+	if !errors.Is(err, context.Canceled) {
+		log.Printf("organization %s: %s: %v", o.ID, what, err)
+	}
+}
+
+func stateOf(i pay.Invoice) string {
+	switch {
+	case i.State == pay.InvoiceOpen:
+		return "not paid"
+	case i.State == pay.InvoiceClosed:
+		return "closed"
+	case i.PaidBack.Amount <= 0:
+		return "paid"
+	case i.PaidBack.Amount < i.Sum.Amount:
+		return "partly paid back"
+	}
+	return "paid back"
+}
+
+// payment puts on the page how a plan is paid and the way out of it.
+func (o *Organization) payment(ctx context.Context, r *http.Request, d *handler.BillData, t terms, name string) {
+	var sum pay.Money
+	for _, one := range t.current() {
+		sum.Amount, sum.Currency = sum.Amount+one.Sum.Amount, one.Sum.Currency
+	}
+	var what []string
+	if t.price != nil {
+		what = append(what, handler.Unmarked(t.plan.Name)+" plan")
+	}
+	for _, one := range t.extras {
+		what = append(what, handler.Unmarked(one.extra.Name))
+	}
+	turn := turnOf(t.standing, o.Behind.now())
+	last := turn.AddDate(0, 0, -1)
+	d.Paid = true
+	d.Card = handler.CardName(t.standing.Card.Kind, t.standing.Card.Brand, t.standing.Card.Last4)
+	if email, err := o.till().Receipts(ctx, t.standing.Customer); err != nil {
+		o.unanswered("where the receipts go", err)
+	} else {
+		d.Receipts = email
+		if user, _ := auth.UserFromContext(r.Context()); !strings.EqualFold(email, user.Username) {
+			d.SendToMe = true
+		}
+	}
+	if ends(t.standing) {
+		until := what[0]
+		if t.price == nil { // an extra alone is the plan that is cancelled
+			until += " plan"
+		}
+		d.Says = until + " until " + handler.FullDay(last) + "."
+		d.Next = "None"
+		d.Ends = "Your plan ends on " + handler.Day(last) + ". After that " + name + " is on " + t.planOf(nil).Name + ", and nothing is deleted."
+		return
+	}
+	d.Says = sqlfile.List(what) + ", " + sum.Shown() + " every month."
+	d.Next = handler.FullDay(turn)
+	kept := "the plan"
+	if len(t.extras) > 0 && t.price != nil {
+		kept += " and its extras"
+	}
+	d.Keeps = "You keep " + kept + " until " + handler.Day(last) + "."
+	d.Cancel, d.Ask = true, o.cancelQuestion(t, name)
+}
+
+// cancelQuestion is what is asked before a plan is cancelled. In the first hours of a month the
+// one that was paid for is over, and nothing of the new one is, so it ends at once.
+func (o *Organization) cancelQuestion(t terms, name string) handler.Question {
+	now := o.Behind.now()
+	turn, first := turnOf(t.standing, now), t.planOf(nil).Name
+	text := "You keep the plan and its extras until " + handler.Day(turn.AddDate(0, 0, -1)) + ". After that " +
+		name + " is on " + first + ", and nothing is deleted."
+	if len(t.extras) == 0 || t.price == nil {
+		text = strings.Replace(text, " and its extras", "", 1)
+	}
+	if !now.Before(pay.MonthBegins(turn)) {
+		text = "The plan ends at once. " + name + " is then on " + first + ", and nothing is deleted."
+	}
+	return handler.Question{Title: "Cancel the plan?", Text: text, Yes: "Cancel the plan", No: "Keep the plan"}
+}
+
+// Invoice sends an owner on to the file of an invoice of the organization's own. Its address at
+// Stripe stands in no page of ours and in nothing that a browser keeps.
+func (o *Organization) Invoice(w http.ResponseWriter, r *http.Request) {
+	standing, err := o.Main.Standing(o.ID)
+	if err != nil {
+		o.Broke(w, err)
+		return
+	}
+	if standing.Customer == "" {
+		o.NotFound(w, r)
+		return
+	}
+	ctx, done := o.forStripe(r, payTime)
+	defer done()
+	all, err := o.invoicesOf(ctx, standing.Customer)
+	if err != nil {
+		o.back(w, r, o.billingPage(), "error", "That invoice can't be had right now. Try again in a few minutes.")
+		return
+	}
+	id := chi.URLParam(r, "invoice")
+	i := slices.IndexFunc(all, func(one pay.Invoice) bool { return one.ID == id && one.PDF != "" })
+	if i < 0 {
+		o.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, all[i].PDF, http.StatusSeeOther)
+}
+
+// payer is the organization that pays. For any other the answer is the page, and ok is false.
+func (o *Organization) payer(w http.ResponseWriter, r *http.Request) (standing pay.Standing, ok bool) {
+	standing, err := o.Main.Standing(o.ID)
+	switch {
+	case err != nil:
+		o.Broke(w, err)
+	case !paid(standing, o.Behind.now()):
+		http.Redirect(w, r, o.billingPage(), http.StatusSeeOther)
+	default:
+		return standing, true
+	}
+	return standing, false
+}
+
+// BillCard sends an owner to Stripe's page of the card, which leads back to ours.
+func (o *Organization) BillCard(w http.ResponseWriter, r *http.Request) {
+	standing, ok := o.payer(w, r)
+	if !ok {
+		return
+	}
+	ctx, done := o.forStripe(r, payTime)
+	defer done()
+	url, err := o.till().CardPage(ctx, standing.Customer, strings.TrimRight(o.BaseURL, "/")+o.billingPage()+"?from="+fromCard)
+	if err != nil {
+		o.unanswered("the page of the card", err)
+		o.back(w, r, o.billingPage(), "error", "The payment page does not open right now. Try again in a few minutes.")
+		return
+	}
+	http.Redirect(w, r, url, http.StatusSeeOther)
+}
+
+// SendReceipts has the receipts go to whoever presses, and nowhere that a form names.
+func (o *Organization) SendReceipts(w http.ResponseWriter, r *http.Request) {
+	standing, ok := o.payer(w, r)
+	if !ok {
+		return
+	}
+	ctx, done := o.forStripe(r, payTime)
+	defer done()
+	user, _ := auth.UserFromContext(r.Context())
+	if err := o.till().SendReceipts(ctx, standing.Customer, user.Username); err != nil {
+		o.unanswered("where the receipts go", err)
+		// It may have been done all the same, so nothing is said of where they go now.
+		flash.Set(w, o.SecretKey, o.Root, "error", notReached)
+	}
+	http.Redirect(w, r, o.billingPage(), http.StatusSeeOther)
+}
+
+// Cancel has the plan and its extras end with the month that was paid for, once somebody has
+// said yes to the question. It is written down as every choice is, and done by the same way.
+func (o *Organization) Cancel(w http.ResponseWriter, r *http.Request) {
+	if _, ok := o.payer(w, r); !ok {
+		return
+	}
+	to := func() { http.Redirect(w, r, o.billingPage(), http.StatusSeeOther) }
+	if handler.Unasked(r) { // a question writes nothing, and asks Stripe nothing
+		t, err := o.terms()
+		if err != nil {
+			o.Broke(w, err)
+			return
+		}
+		organization, err := o.Main.Organization(o.ID)
+		if err != nil {
+			o.Broke(w, err)
+			return
+		}
+		if !t.live(o.Behind.now()) || ends(t.standing) {
+			to()
+			return
+		}
+		o.ask(w, r, "Plan", "plan", handler.AskData{Question: o.cancelQuestion(t, handler.Isolate(organization.Name)),
+			Below: "plan/cancel", Back: "plan/payment"})
+		return
+	}
+	ctx, done := o.forStripe(r, payTime)
+	defer done()
+	// Where Stripe doesn't answer, the end is written down all the same, and a later look does
+	// it.
+	release, held, _ := o.looked(ctx)
+	defer release()
+	if !held { // without the organization's turn nothing is written
+		o.back(w, r, o.billingPage(), "error", couldNotBe)
+		return
+	}
+	t, err := o.terms()
+	if err != nil {
+		o.Broke(w, err)
+		return
+	}
+	if !t.live(o.Behind.now()) || ends(t.standing) && !pending(t.change) {
+		to()
+		return
+	}
+	change := service.PaidChange{Key: uuid.NewString(), Kind: service.ChangeLess, Plan: t.planOf(nil).ID,
+		Turn: turnOf(t.standing, o.Behind.now()), Before: t.note, After: []pay.Price{}, Held: t.current()}
+	if err := o.Main.KeepPaidChange(o.ID, change); err != nil {
+		o.Broke(w, err)
+		return
+	}
+	if err := o.Behind.askAll(ctx, o.ID, why{}); err != nil {
+		log.Printf("organization %s: after the plan was cancelled: %v", o.ID, err)
+		o.Behind.AwaitPayment(o.ID)
+		to()
+		return
+	}
+	now, err := o.terms()
+	if err != nil {
+		o.Broke(w, err)
+		return
+	}
+	if !pending(now.change) && now.live(o.Behind.now()) && !ends(now.standing) {
+		flash.Set(w, o.SecretKey, o.Root, "error", couldNotBe)
+	}
+	to()
+}

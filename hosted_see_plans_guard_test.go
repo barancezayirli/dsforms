@@ -34,6 +34,7 @@ var inTheirPlace = map[string]string{
 
 // namesNoWay are those that name a limit and say nothing of how to get more, each with why.
 var namesNoWay = map[string]string{
+	"templates/plan_billing.html":                         "which card pays for a plan, and no limit",
 	"internal/handler/limits_mail.go later":               "the question before an email goes out, which can hold no link: the page of one that waits has the box",
 	"internal/handler/limits_mail.go unsureWhoGetsIt":     "the same question, where the number can't be read",
 	"internal/hosted/invites.go joined":                   "to somebody who isn't in the organization, and learns of none who owns it: they are sent to who invited them",

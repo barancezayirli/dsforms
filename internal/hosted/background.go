@@ -179,8 +179,8 @@ func NewBackground(o BackgroundOptions) *Background {
 		o.AtOnce = usualAtOnce
 	}
 	b := &Background{now: func() time.Time { return o.Now().UTC() }, turns: broadcaster.NewTurns(o.AtOnce),
-		leaving: make(chan struct{}, 1),
-		freed:   make(chan struct{}, 1), told: make(chan struct{}, 1), senders: map[string]*broadcaster.Worker{}, sending: map[string]bool{}, failed: map[string]string{},
+		leaving: make(chan struct{}, 1), told: make(chan struct{}, 1),
+		freed: make(chan struct{}, 1), senders: map[string]*broadcaster.Worker{}, sending: map[string]bool{}, failed: map[string]string{},
 		looking: map[string]bool{}, notes: map[string]*mailNote{}, awaited: map[string]chan struct{}{},
 		notices:       broadcaster.NewTurns(min(o.AtOnce, max(1, o.Orgs.Limit()/2))),
 		welcomes:      slowly(welcomesToOne, 24*time.Hour/welcomesToOne, o.Now, o.Work),

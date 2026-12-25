@@ -1036,7 +1036,9 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 		b.mu.Lock()
 		_, marked := b.till.lostSince[o.ID]
 		b.mu.Unlock()
-		if !differs && !marked && (crc32.ChecksumIEEE([]byte(o.ID))+day)%7 != 0 {
+		// Whose paid month is over here may have been charged the next one with no news of it.
+		over := !kept.PaidUntil.IsZero() && !asked.Before(kept.PaidUntil)
+		if !differs && !marked && !over && (crc32.ChecksumIEEE([]byte(o.ID))+day)%7 != 0 {
 			continue
 		}
 		// Its failure is said by the look, and it is looked at again another night.
