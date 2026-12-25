@@ -393,7 +393,7 @@ func wished(c service.PaidChange, stripes []pay.Price) []pay.Price {
 // is of a later month, or by what waits, between midnight and Stripe's turn.
 func begun(c service.PaidChange, kept pay.Standing, now time.Time) bool {
 	waits := c.Key != ""
-	if waits && !now.Before(pay.MonthBegins(c.Turn)) && now.Before(c.Turn) {
+	if waits && pay.Turning(c.Turn, now) {
 		return true
 	}
 	return !kept.NextAt.IsZero() && !now.Before(kept.NextAt) && !(waits && pay.MonthBegins(c.Turn).After(kept.NextAt))

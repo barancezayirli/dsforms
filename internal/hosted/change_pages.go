@@ -31,6 +31,14 @@ func confirmBy(c service.PaidChange) string {
 	return "You can do that until " + handler.Day(c.Until) + ", " + c.Until.UTC().Format("15:04") + " UTC."
 }
 
+// bankWaits is where the payment that the bank wants confirmed is confirmed, and until when.
+func (o *Organization) bankWaits(t terms) (to, until string) {
+	return o.Root + "/admin/plan/choose/" + t.change.Plan, confirmBy(t.change)
+}
+
+// paymentMissing is said of a choice in a month that is unpaid.
+const paymentMissing = "A payment is missing. Until it is paid, nothing else can be chosen."
+
 // showBeginning is the page of a plan in the first hours of a month.
 func (o *Organization) showBeginning(w http.ResponseWriter, r *http.Request) {
 	plans, _, err := o.Main.OnSale()
@@ -186,6 +194,11 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 		o.back(w, r, o.Root+"/admin/plan", "error", alreadyPaid(organization))
 		return
 	}
+	// A press from a page of before a payment went missing: it says why nothing is done.
+	if !t.over && t.standing.State == pay.Late {
+		o.back(w, r, o.Root+"/admin/plan", "error", paymentMissing)
+		return
+	}
 	chosen, elsewhere := o.target(r, t)
 	if elsewhere != "" {
 		http.Redirect(w, r, elsewhere, http.StatusSeeOther)
@@ -222,7 +235,7 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := o.Behind.now()
-	turn := pay.NextPayment(now) // the one that the page named
+	turn := t.standing.Turn(now) // the one that the page named
 	change := service.PaidChange{Key: made.Key, Kind: service.ChangeLess, Plan: chosen.ID, Turn: turn, Until: confirmableUntil(now, turn), Before: t.note, After: then, Held: t.current()}
 	if more {
 		change.Kind, change.Prices = service.ChangeMore, []pay.Price{*price}
@@ -339,7 +352,7 @@ func (o *Organization) showChange(ctx context.Context, w http.ResponseWriter, r 
 		verb = "Upgrade to the "
 	}
 	title := verb + name + " plan"
-	turn := pay.NextPayment(o.Behind.now())
+	turn := t.standing.Turn(o.Behind.now())
 	action := o.Root + "/admin/plan/choose/" + chosen.ID
 	unfit, err := o.unfit(t, chosen, more)
 	if err != nil {
@@ -349,7 +362,7 @@ func (o *Organization) showChange(ctx context.Context, w http.ResponseWriter, r 
 	stay := o.Root + "/admin/plan"
 	if t.standing.State != pay.Active {
 		o.Render(w, "plan_change.html", handler.ChangeData{PageData: o.Shell(w, r, title, "plan"), Plan: name, Cancel: stay,
-			Every: chosen.Sum.Shown(), Said: "A payment is missing. Until it is paid, nothing else can be chosen."})
+			Every: chosen.Sum.Shown(), CardAction: action + "/card", Said: paymentMissing})
 		return
 	}
 	cancel := o.Root + "/admin/plan/choose"
@@ -367,7 +380,7 @@ func (o *Organization) showChange(ctx context.Context, w http.ResponseWriter, r 
 	if !more {
 		// Here the month has turned and Stripe has yet to turn it: what is chosen now is done
 		// at once, and no day that is over is named.
-		atOnce := !o.Behind.now().Before(pay.MonthBegins(turn))
+		atOnce := pay.Turning(turn, o.Behind.now())
 		d.On = "Go down on " + handler.Day(turn)
 		if atOnce {
 			d.On = "Go down now"
@@ -478,8 +491,7 @@ func (o *Organization) notes(t terms, chosen service.Plan, turn time.Time) (all 
 func (o *Organization) unfit(t terms, chosen service.Plan, more bool) ([]handler.Unfit, error) {
 	at, extras := o.Behind.now(), t.extras
 	if !more {
-		at, extras = pay.NextPayment(at), t.staying()
-		at = pay.MonthBegins(at)
+		at, extras = pay.MonthBegins(t.standing.Turn(at)), t.staying()
 	}
 	may, err := o.then(chosen, extras, at)
 	if err != nil {
@@ -618,17 +630,18 @@ func (o *Organization) Keep(w http.ResponseWriter, r *http.Request) {
 	// The page of payment takes back the end of an extra alone too, where no plan is noted.
 	noted = noted || billing && t.note != nil && len(t.note) == 0
 	// What was noted has come here: it is too late to take it back.
-	if t.begun || !noted && !now.Before(pay.MonthBegins(pay.NextPayment(now))) {
+	if t.begun || !noted && pay.Turning(t.standing.Turn(now), now) {
 		flash.Set(w, o.SecretKey, o.Root, "error", "Your new month has begun.")
 		to()
 		return
 	}
 	// While a bigger plan isn't finished there is nothing to keep: the page of the plan says so.
-	if !noted || t.standing.State != pay.Active || pending(t.change) && t.change.Kind == service.ChangeMore {
+	// An end and a smaller plan are taken back in a month that is unpaid too.
+	if !noted || t.standing.State != pay.Active && t.standing.State != pay.Late || pending(t.change) && t.change.Kind == service.ChangeMore {
 		to()
 		return
 	}
-	change := service.PaidChange{Key: uuid.NewString(), Kind: service.ChangeKeep, Turn: pay.NextPayment(now), Before: t.note, After: t.then(t.price), Held: t.current()}
+	change := service.PaidChange{Key: uuid.NewString(), Kind: service.ChangeKeep, Turn: t.standing.Turn(now), Before: t.note, After: t.then(t.price), Held: t.current()}
 	if samePrices(change.After, t.current()) {
 		change.After = nil
 	}
@@ -676,7 +689,7 @@ func (o *Organization) changing(r *http.Request, d *handler.PlanData) {
 	}
 	switch {
 	case forBank(t.change):
-		d.Confirm, d.ConfirmBy = o.Root+"/admin/plan/choose/"+t.change.Plan, confirmBy(t.change)
+		d.Confirm, d.ConfirmBy = o.bankWaits(t)
 	case pending(t.change):
 		if t.change.Kind == service.ChangeMore {
 			d.Waits = true
@@ -688,7 +701,7 @@ func (o *Organization) changing(r *http.Request, d *handler.PlanData) {
 	if !is || (t.standing.State != pay.Active && t.standing.State != pay.Late) {
 		return
 	}
-	turn := pay.NextPayment(o.Behind.now())
+	turn := t.standing.Turn(o.Behind.now())
 	d.Noted = "Until " + handler.Day(turn.Add(-24*time.Hour)) + " you keep the " + handler.Unmarked(t.plan.Name) + " plan. From " +
 		handler.Day(turn) + " it is the " + handler.Unmarked(noted.Name) + " plan."
 	if !pending(t.change) || t.change.Kind != service.ChangeMore {

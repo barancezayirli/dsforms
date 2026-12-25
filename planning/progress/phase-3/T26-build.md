@@ -17,3 +17,14 @@
 `hosted_cancel_test.go:623-624` asks for "You have a free organization already." with a full stop. Where
 something is sold, the page says "...already: Acme zz-acme." and leads to its plans (T22), so the sentence
 with the stop is not there. Not changed.
+
+## After the strict look
+
+- The turn of a choice is `pay.Standing.Turn`, and "the month has begun here and not yet at Stripe"
+  is `pay.Turning`. T25 takes both over.
+- "Payment and invoices" reads what is wanted from the 1st from what is noted, also while it waits.
+- In a month that is unpaid an end and a smaller plan are taken back. A press from an older page
+  says that a payment is missing.
+- A subscription for nothing sold here is told of once each. Stripe's list of all leaves out what
+  names no organization, so those are asked for apart (`Unnamed`): once a night for all, and when
+  news names a customer. Only the organization's own customer counts.

@@ -53,6 +53,7 @@ var needNoQuestion = map[string]string{
 	"/admin/plan/card":                    "leads to Stripe's page of the card, which changes nothing until it is saved there",
 	"/admin/plan/receipts":                "sends the receipts to whoever presses it, and another owner can have them back",
 	"/admin/plan/keep":                    "takes back what was noted for the 1st, which can be noted again",
+	"parts.html *":                        "leads to the page where the bank is answered, which changes nothing",
 	"plan.html *":                         "to keep the plan takes back what was noted, which can be chosen again; to confirm a payment leads to the page where it is confirmed",
 	"plan_change.html *":                  "the page is the question: upgrade and pay the sum that it names, use another card, or cancel",
 	"plan_down.html *":                    "the page is the question: go down on the day that it names, or keep the plan",

@@ -120,8 +120,11 @@ const toAnUnpaidMonth = async (here: Here) => {
   await paysWith(here.page, here.stripe, 'is refused');
   const now = here.stripe.now();
   await here.stripe.turnsTo(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 12)));
-  await here.page.reload();
-  await expect(term(here.page, 'Open')).toBeVisible();
+  // The mark of the way back from the card has the page ask Stripe how it stands.
+  await expect.poll(async () => {
+    await here.page.goto(`${at('/admin/plan/payment')(here.hosted)}?from=card`);
+    return term(here.page, 'Open').count();
+  }, { timeout: 45_000 }).toBe(1);
 };
 /** The plan is ended at Stripe while its page of the card is open. Whoever comes back from there sees it at once. */
 const endsThere = async ({ stripe, page }: Here) => {
