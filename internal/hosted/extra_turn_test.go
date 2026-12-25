@@ -67,7 +67,7 @@ func (b *buyer) from1st() string {
 }
 
 // told are the emails with this subject to somebody.
-func (b *buyer) told(who, subject string) (all []string) {
+func (b *buyer) toldOf(who, subject string) (all []string) {
 	b.outside.mu.Lock()
 	defer b.outside.mu.Unlock()
 	for _, l := range b.letters {
@@ -83,7 +83,7 @@ func (b *buyer) told(who, subject string) (all []string) {
 func (b *buyer) isTold(item, subject string, says ...string) {
 	b.t.Helper()
 	for who, want := range map[string]int{ada: 1, mia: 1, omar: 0} {
-		all := b.told(who, subject)
+		all := b.toldOf(who, subject)
 		if len(all) != want {
 			b.t.Errorf("%s %s has %d emails %q, want %d", item, who, len(all), subject, want)
 			continue
@@ -199,7 +199,7 @@ func TestAnExtraThatIsKeptTooLateStaysOver(t *testing.T) { // PAY-AC16, PAY-AC10
 							return nil
 						})
 						b.settles()
-						if n := len(b.told(mia, notKept)); n != 0 {
+						if n := len(b.toldOf(mia, notKept)); n != 0 {
 							t.Fatalf("mia has %d emails, and each was refused", n)
 						}
 						b.outside.answers(nil)
