@@ -33,7 +33,7 @@ const (
 	// and subscriptions go on for organizations that this database doesn't have.
 	goneKind, leftKind = "formward.gone", "formward.left"
 	// believedGone is how long after the first answer that Stripe has no such subscription
-	// a second one is believed.
+	// a round believes it.
 	believedGone = time.Hour
 
 	unknownStanding = "Stripe: how a subscription stands couldn't be taken over, and stays as it was"
@@ -197,7 +197,7 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) e
 				*reason.lost = append(*reason.lost, one)
 				return nil
 			}
-			return b.missed(one)
+			b.missed(one)
 		}
 		return nil
 	}
@@ -368,17 +368,61 @@ func (b *Background) mended(kind string) {
 	b.say("the note of a trouble with Stripe", "", err)
 }
 
-// missed is one answer that Stripe has no such subscription. It is believed when a second one
-// comes an hour later or more, and never while that is so of another organization too.
-func (b *Background) missed(one unfound) error {
+// marked keeps when Stripe first had no such subscription for an organization, and says
+// whether that is so of another one too.
+func (b *Background) marked(one unfound) (first time.Time, several bool) {
 	b.mu.Lock()
-	first, marked := b.till.lostSince[one.organization]
-	if !marked {
+	defer b.mu.Unlock()
+	first, known := b.till.lostSince[one.organization]
+	if !known {
 		first = one.asked
 		b.till.lostSince[one.organization] = first
 	}
-	several := len(b.till.lostSince) > 1
-	b.mu.Unlock()
+	return first, len(b.till.lostSince) > 1
+}
+
+// missed is one answer to a look by itself that Stripe has no such subscription. It is only
+// marked: that it is so is believed by a round, which sees the rest of the account.
+func (b *Background) missed(one unfound) {
+	if _, several := b.marked(one); several {
+		b.warn(goneKind, goneEmail())
+	}
+}
+
+// judge is what a round makes of those for which Stripe has no such subscription. ours says
+// whether Stripe's list has anything of what is sold here: an account without is more likely
+// the wrong one, however many pay. One alone is believed to be gone where it was marked an
+// hour before or more, and never while another one is marked.
+func (b *Background) judge(ctx context.Context, all []unfound, ours bool) {
+	if ours {
+		for _, one := range all {
+			b.marked(one)
+		}
+		b.mu.Lock()
+		none := len(b.till.lostSince) == 0
+		b.mu.Unlock()
+		if none {
+			b.mended(goneKind)
+		}
+	}
+	switch {
+	case len(all) == 0:
+	case len(all) > 1 || !ours:
+		b.warn(goneKind, goneEmail())
+	default:
+		release, ok := b.turnAt(ctx, all[0].organization)
+		if !ok {
+			return
+		}
+		defer release()
+		b.say(unknownStanding, all[0].organization, b.believe(all[0]))
+	}
+}
+
+// believe writes down that the subscription of one organization has ended, where that is to be
+// believed.
+func (b *Background) believe(one unfound) error {
+	first, several := b.marked(one)
 	switch {
 	case several:
 		b.warn(goneKind, goneEmail())
@@ -396,34 +440,14 @@ func (b *Background) missed(one unfound) error {
 	return err
 }
 
-// judge is what a round makes of those for which Stripe has no such subscription. ours says
-// whether Stripe's list has anything of ours: an account with nothing of ours in it is more
-// likely the wrong one.
-func (b *Background) judge(ctx context.Context, all []unfound, ours bool) {
-	if ours {
-		b.mu.Lock()
-		for _, one := range all {
-			if _, marked := b.till.lostSince[one.organization]; !marked {
-				b.till.lostSince[one.organization] = one.asked
-			}
-		}
-		none := len(b.till.lostSince) == 0
-		b.mu.Unlock()
-		if none {
-			b.mended(goneKind)
+// anySold says whether one of these is for something that is sold here, or was.
+func (b *Background) anySold(all []pay.Subscription) (bool, error) {
+	for _, one := range all {
+		if some, _, err := b.o.Main.Sold(one.Prices); some || err != nil {
+			return some, err
 		}
 	}
-	switch {
-	case len(all) > 1:
-		b.warn(goneKind, goneEmail())
-	case len(all) == 1 && ours:
-		release, ok := b.turnAt(ctx, all[0].organization)
-		if !ok {
-			return
-		}
-		defer release()
-		b.say(unknownStanding, all[0].organization, b.missed(all[0]))
-	}
+	return false, nil
 }
 
 // leftOver ends what goes on for an organization that an owner deleted, without paying back
@@ -653,9 +677,15 @@ func (b *Background) compare(ctx context.Context) {
 		// Its failure is said by the look, and it is looked at again next night.
 		_ = b.look(ctx, o.ID, why{listed: append([]pay.Subscription{}, theirs[o.ID]...), at: asked, lost: &missing})
 	}
-	if ctx.Err() == nil {
-		b.judge(ctx, missing, len(theirs) > 0)
+	if ctx.Err() != nil {
+		return
 	}
+	ours, err := b.anySold(all)
+	if err != nil {
+		said(err)
+		return
+	}
+	b.judge(ctx, missing, ours)
 }
 
 func secondEmail(organization string) email {

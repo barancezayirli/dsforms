@@ -195,9 +195,11 @@ setting and the value. It changes nothing and needs no database.
   while Stripe can't be reached. A month that Stripe hasn't charged for yet goes on.
 - A second subscription of one organization is ended and paid back, and you are
   written to.
-- Where Stripe says that it doesn't have a subscription, it is asked again an hour
-  later or more before anything changes. Where it says so of several organizations,
-  nothing changes and you are written to: see that `STRIPE_KEY` is of the right account.
+- Where Stripe says that it doesn't have a subscription, nothing changes before a
+  night's comparison has found the same, an hour later or more, on an account that has
+  other subscriptions of yours. Where it says so of several organizations, or the
+  account has none of yours, you are written to instead: see that `STRIPE_KEY` is of
+  the right account.
 - A subscription of an organization that its owner deleted is ended, without paying
   back. No other one is ended for having no organization here. For one with your plans
   or extras you are written to: see that `HOSTED_DIR` is the right folder, and cancel
