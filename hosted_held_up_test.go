@@ -205,14 +205,14 @@ func (h *hosted) addressesOf(id string) string {
 // TestWhatIsDeletedWhileARoundBringsItBackStaysGone: between any two of the questions that the
 // round asks, of the organization or of the main database, somebody deletes what it has found
 // there. It is young, so no other part of the round takes its address. Every question has a round of
-// its own, so they are shared out: each part has every fourth.
+// its own, so they are shared out: each part has every sixth.
 func TestWhatIsDeletedWhileARoundBringsItBackStaysGone(t *testing.T) { // ORG-AC31, ORG-R6
 	t.Parallel()
-	const parts = 4
+	const parts = 6
 	for _, one := range kinds {
 		for _, asked := range []string{"of the organization", "of the main database"} {
 			for first := 1; first <= parts; first++ {
-				t.Run(fmt.Sprintf("%s, before question %d %s and each fourth after it", one.kind, first, asked), func(t *testing.T) {
+				t.Run(fmt.Sprintf("%s, before question %d %s and each sixth after it", one.kind, first, asked), func(t *testing.T) {
 					t.Parallel()
 					deleted := 0
 					for at := first; ; at += parts {
