@@ -144,40 +144,37 @@ func (b *Background) look(ctx context.Context, organization string, reason why) 
 // askAll is a look in the organization's turn: how it stands, what is owed to it, and what is
 // left of a change that was chosen.
 func (b *Background) askAll(ctx context.Context, organization string, reason why) error {
-	chosen, err := b.ask(ctx, organization, reason)
+	chosen, beside, err := b.ask(ctx, organization, reason)
 	if err != nil {
 		return err
 	}
-	if err := b.owed(ctx, organization); err != nil {
-		return err
-	}
+	// Each step goes by itself: what one of them is refused, or can't do now, keeps no other
+	// from its turn.
+	owed := b.owed(ctx, organization)
 	// Where what was found isn't believed yet (lost), nothing is done about money either.
-	acted, err := b.whatIsMissing(ctx, organization, chosen)
-	if err != nil {
-		return err
-	}
+	acted, missing := b.whatIsMissing(ctx, organization, chosen)
 	if acted {
-		if _, err := b.ask(ctx, organization, why{}); err != nil {
-			return err
-		}
+		_, more, err := b.ask(ctx, organization, why{})
+		missing = errors.Join(missing, more, err)
 	}
-	wrote, err := b.finish(ctx, organization)
-	if !wrote {
-		return err
+	wrote, finished := b.finish(ctx, organization)
+	if wrote {
+		_, more, err := b.ask(ctx, organization, why{})
+		finished = errors.Join(finished, more, err)
 	}
-	_, again := b.ask(ctx, organization, why{})
-	return errors.Join(err, again)
+	return errors.Join(beside, owed, missing, finished)
 }
 
 // ask does the look, in the organization's turn, and gives the subscription that says how it
-// stands, the zero one where Stripe has none.
-func (b *Background) ask(ctx context.Context, organization string, reason why) (chosen pay.Subscription, _ error) {
+// stands, the zero one where Stripe has none. beside is what went wrong with a second
+// subscription, which holds up nothing: with err nothing is known.
+func (b *Background) ask(ctx context.Context, organization string, reason why) (chosen pay.Subscription, beside, _ error) {
 	kept, err := b.o.Main.Standing(organization)
 	if errors.Is(err, service.ErrNotFound) {
-		return chosen, nil // what goes on for one that isn't here is for leftOver
+		return chosen, nil, nil // what goes on for one that isn't here is for leftOver
 	}
 	if err != nil {
-		return chosen, err
+		return chosen, nil, err
 	}
 	// Taken before the first question: an answer is as old as that.
 	asked, listed := reason.at, reason.listed
@@ -193,7 +190,7 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) (
 			}
 			all, err := b.theirs(ctx, customer)
 			if err != nil {
-				return chosen, err
+				return chosen, nil, err
 			}
 			listed = append(listed, all...)
 		}
@@ -217,7 +214,7 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) (
 		case errors.Is(err, pay.ErrMissing):
 			missing = missing || id == kept.Subscription
 		case err != nil:
-			return chosen, err
+			return chosen, nil, err
 		case one.Organization == organization:
 			found = append(found, one)
 		}
@@ -227,11 +224,11 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) (
 			one := unfound{organization, kept, asked}
 			if reason.lost != nil {
 				*reason.lost = append(*reason.lost, one)
-				return chosen, nil
+				return chosen, nil, nil
 			}
 			b.missed(one)
 		}
-		return chosen, nil
+		return chosen, nil, nil
 	}
 	b.mu.Lock()
 	delete(b.till.lostSince, organization)
@@ -241,7 +238,7 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) (
 	// can, what is wrong with it is Settle's to say.
 	sold, err := b.sold(found)
 	if err != nil {
-		return chosen, err
+		return chosen, nil, err
 	}
 	var others []pay.Subscription
 	if len(sold) > 0 {
@@ -251,7 +248,7 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) (
 	}
 	// Written before the other one is ended: else the organization could be left with neither.
 	if err := b.o.Main.Settle(organization, pay.Stands(chosen, asked)); err != nil {
-		return chosen, err
+		return chosen, nil, err
 	}
 	b.letInNow(organization)
 	// All of them are noted before the first is worked out, and each is given the customers of
@@ -260,7 +257,7 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) (
 	for _, one := range others {
 		note := service.Second{Subscription: one.ID, Customer: one.Customer, Organization: organization}
 		if err := b.o.Main.NoteSecond(note); err != nil {
-			return chosen, err
+			return chosen, nil, err
 		}
 		customers = append(customers, one.Customer)
 	}
@@ -268,7 +265,7 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) (
 	for _, one := range others {
 		ended = append(ended, b.second(ctx, organization, one, customers))
 	}
-	return chosen, errors.Join(ended...)
+	return chosen, errors.Join(ended...), nil
 }
 
 // sold are those that can be taken over: all they are for is or was sold here.
@@ -498,6 +495,7 @@ func (b *Background) payBack(ctx context.Context, note service.Second, ended pay
 			return err
 		}
 	}
+	refusedOne := false
 	for _, paid := range ended.Payments {
 		owed, is := note.Owed[paid.Invoice]
 		if !is {
@@ -506,11 +504,26 @@ func (b *Background) payBack(ctx context.Context, note service.Second, ended pay
 		back := paid.PaidBack
 		if back.Amount < owed.Amount {
 			var err error
-			if back, err = b.o.Till.PayBackPart(ctx, "second/"+paid.Invoice, paid.Invoice, owed); err != nil {
+			back, err = b.o.Till.PayBackPart(ctx, "second/"+paid.Invoice, paid.Invoice, owed)
+			if refused(err) {
+				refusedOne = true
+				continue
+			}
+			if err != nil {
 				return err
 			}
 		}
 		note.Back.Amount, note.Back.Currency = note.Back.Amount+back.Amount, owed.Currency
+	}
+	if refusedOne {
+		if err := b.byHand(note.Organization, note.Subscription, "What was paid twice with a second subscription was not all given back."); err != nil {
+			return err
+		}
+		// Nothing is left to ask for, and the email that says what came back isn't sent beside.
+		if err := b.o.Main.SecondPaidBack(note.Subscription, note.Back); err != nil {
+			return err
+		}
+		return b.o.Main.SecondTold(note.Subscription)
 	}
 	return b.paidBack(note)
 }

@@ -604,7 +604,7 @@ func (c *Client) Change(ctx context.Context, wish, subscription string, prices [
 		case err == nil:
 			out = pay.Result{Outcome: pay.Done}
 			return nil
-		case declined(err):
+		case declined(err), withoutCard(err):
 			out = pay.Result{Outcome: pay.Refused}
 			return nil
 		case !said(err, "subscription_payment_intent_requires_action"):

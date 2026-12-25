@@ -315,7 +315,9 @@ func (c *Client) Subscription(ctx context.Context, id string) (pay.Subscription,
 		}
 		out.Next, out.NextAt = append(out.Next, p), at
 	}
-	if m := s.DefaultPaymentMethod; m != nil {
+	// A card that was removed is still named by the subscription, with nobody whose it is
+	// (tried at the test account on 2026-12-25).
+	if m := s.DefaultPaymentMethod; m != nil && m.Customer != nil {
 		out.Card.Kind = string(m.Type)
 		if m.Card != nil {
 			out.Card.Brand, out.Card.Last4 = string(m.Card.Brand), m.Card.Last4

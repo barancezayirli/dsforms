@@ -8,7 +8,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/pay"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
 )
 
@@ -25,10 +27,23 @@ func (b *Background) whatIsMissing(ctx context.Context, organization string, cho
 	if err != nil {
 		return false, err
 	}
+	// A subscription with nothing missing of its own: what was paid back of it is undone, also
+	// while something is left to do about an earlier one.
+	if kept.Subscription != chosen.ID {
+		undone := b.undoPaidBack(organization, chosen)
+		if kept.Subscription == "" && !(chosen.State == pay.Active && pay.MonthPaidBack(chosen, b.now())) {
+			return false, undone
+		}
+		defer func() { err = errors.Join(err, undone) }()
+	}
 	going := chosen.State == pay.Active || chosen.State == pay.Late
 	// All of the month went back: it is over at once.
 	if going && pay.MonthPaidBack(chosen, b.now()) {
-		return true, b.endUnpaid(ctx, chosen.ID)
+		err := b.endUnpaid(ctx, chosen.ID)
+		if refused(err) {
+			err = b.byHand(organization, chosen.ID, "A plan whose month was paid back was to end, and an open invoice could not be closed.")
+		}
+		return true, err
 	}
 	if kept.Subscription == "" {
 		return false, b.undoPaidBack(organization, chosen)
@@ -65,7 +80,7 @@ func (b *Background) whatIsMissing(ctx context.Context, organization string, cho
 		if err := b.o.Main.MissingEnding(organization); err != nil {
 			return false, err
 		}
-		if err := b.endUnpaid(ctx, sub.ID); err != nil {
+		if err := b.endUnpaid(ctx, sub.ID); err != nil && !refused(err) {
 			return false, err
 		}
 		return true, b.giveBackLate(ctx, organization, kept)
@@ -145,11 +160,14 @@ func (b *Background) endUnpaid(ctx context.Context, subscription string) error {
 }
 
 // giveBackLate gives back what was paid since the payment was missing, once the plan has ended
-// for want of it: nobody has both lost the plan and paid. What is disputed is the bank's.
+// for want of it: nobody has both lost the plan and paid. What is disputed is the bank's. What
+// Stripe refuses for good is left to whoever runs the service, and the rest is done all the
+// same.
 func (b *Background) giveBackLate(ctx context.Context, organization string, kept service.Missing) error {
 	// What a stop left between ending it and closing what is open is closed here.
-	if err := b.endUnpaid(ctx, kept.Subscription); err != nil {
-		return err
+	closing := b.endUnpaid(ctx, kept.Subscription)
+	if closing != nil && !refused(closing) {
+		return closing
 	}
 	ended, err := b.o.Till.Subscription(ctx, kept.Subscription)
 	if errors.Is(err, pay.ErrMissing) {
@@ -158,15 +176,54 @@ func (b *Background) giveBackLate(ctx context.Context, organization string, kept
 	if err != nil {
 		return err
 	}
+	if closing != nil && ended.State != pay.Ended { // the end itself wasn't taken
+		return closing
+	}
+	left := closing != nil
 	for _, p := range ended.Payments {
 		if !p.At.After(kept.Since) || p.Disputed || p.PaidBack.Amount >= p.Sum.Amount {
 			continue
 		}
-		if _, err := b.o.Till.PayBack(ctx, "late/"+p.Invoice, p.Invoice); err != nil {
+		_, err := b.o.Till.PayBack(ctx, "late/"+p.Invoice, p.Invoice)
+		switch {
+		case refused(err):
+			left = true
+		case err != nil:
+			return err
+		}
+	}
+	if left {
+		if err := b.byHand(organization, kept.Subscription, "A plan ended for a payment that was missing. What was paid since was not all given back, or an open invoice not closed."); err != nil {
 			return err
 		}
 	}
 	return b.o.Main.MissingOver(organization)
+}
+
+// refused says that Stripe refuses a request for good: asking again doesn't help.
+func refused(err error) bool { return errors.Is(err, pay.ErrRequest) }
+
+// byHand tells whoever runs the service, once for a subscription, of what Stripe refuses to do
+// for an organization. Where the email doesn't go out, it is an error, and all is tried again.
+func (b *Background) byHand(organization, subscription, what string) error {
+	o, err := b.o.Main.Organization(organization)
+	if err != nil && !errors.Is(err, service.ErrNotFound) {
+		return err
+	}
+	if !b.once("refused/"+subscription, func() bool {
+		return b.toRunner("the email about what Stripe refuses", refusedEmail(o.Name, organization, what))
+	}) {
+		return errors.New("whoever runs the service isn't told yet of what Stripe refused")
+	}
+	return nil
+}
+
+func refusedEmail(name, organization, what string) email {
+	e := written("Something is to be done by hand at Stripe", "Something is to be done by hand at Stripe",
+		"Stripe refuses what the service asked of it, so it is not asked again. "+what,
+		"", "", "Do it by hand at Stripe. The organization:")
+	e.Body = []letter.Span{{Text: sender.OneLine(name, sender.BreaksOrTurns) + "\n" + organization}}
+	return e
 }
 
 // undoPaidBack notes the former plan for the 1st where a change was paid back, the one way in
