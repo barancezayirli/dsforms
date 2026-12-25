@@ -84,3 +84,4 @@ The answers are in internal/stripepay/stripetest/testdata, with made-up names in
 
 - Subscriptions, or invoices, of a customer that this account never had: 400 `resource_missing` with `param: customer`, not an empty list. Of a customer that was deleted: an empty list.
 - One subscription that this account never had: 404 `resource_missing`.
+- After the customer's email was changed, the next invoice has the new one as `customer_email`; the card's billing email stays the old one. `receipt_email` is empty on both. Receipts of Managed Payments are sent by Link "directly to the customer" [DOC: docs.stripe.com/payments/managed-payments]. Which address that email itself goes to can't be seen in test mode [⚠]: to be looked at with the first live payment.
