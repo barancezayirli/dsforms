@@ -249,6 +249,20 @@ func (q *Queries) During(fail func(n int) bool, do func()) int {
 	return set(nil)
 }
 
+// Without does one thing while the first query of one who asks, as Who names them, is refused,
+// and says whether there was one. Where several ask beside each other, the number of a query
+// is another's the next time.
+func (q *Queries) Without(who string, do func()) (met bool) {
+	q.During(func(int) bool {
+		if met || q.who[len(q.who)-1] != who {
+			return false
+		}
+		met = true
+		return true
+	}, do)
+	return met
+}
+
 // Who is who asked each query that the last During counted, in turn: the function and its line,
 // what that did it for, and whether it was beside the request. With it a test says why a number
 // is not as wanted.

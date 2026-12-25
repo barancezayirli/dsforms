@@ -290,6 +290,30 @@ func TestItSaysWhoAsked(t *testing.T) {
 	}
 }
 
+// TestTheFirstQueryOfOneWhoAsksIsRefused, whatever others ask beside it, and no other query.
+func TestTheFirstQueryOfOneWhoAsksIsRefused(t *testing.T) {
+	t.Parallel()
+	db, do := asks(t)
+	q := Watch(t, db)
+	work := new(underway.Work)
+	var beside, own []bool
+	request := func() {
+		work.Go("a note", func() { beside = do() })
+		if left := work.Wait(t.Context()); len(left) > 0 {
+			t.Fatal(left)
+		}
+		own = append(do(), do()...)
+	}
+	q.During(nil, request)
+	second := q.Who()[4] // after the three beside it
+	if !q.Without(second, request) || slices.Contains(beside, false) || !slices.Equal(own, []bool{true, false, true, true, true, true}) {
+		t.Errorf("without the query of %s those beside are answered %v and its own %v; want all, and its own but for the second", second, beside, own)
+	}
+	if q.Without("nobody", request) || slices.Contains(own, false) {
+		t.Errorf("without a query that nobody asks one is refused: %v", own)
+	}
+}
+
 // TestASweepIsOfTheRequestAlone: what goes on beside a request comes at another place each time.
 // Were it counted, a query of the request would now and then never be the one that is refused.
 func TestASweepIsOfTheRequestAlone(t *testing.T) {
