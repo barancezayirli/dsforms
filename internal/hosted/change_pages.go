@@ -9,9 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-chi/chi/v5"
-	"github.com/google/uuid"
-
+	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/pay"
@@ -20,6 +18,8 @@ import (
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/sqlfile"
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 )
 
 // The pages of another plan for whoever pays already: what is chosen, and keeping the plan after
@@ -114,10 +114,10 @@ var errNoTurn = errors.New("the turn of the organization wasn't got")
 
 // payTurn is how every press of an owner that has to do with paying takes its turn, among those in
 // turns. first is what is asked of Stripe before anything is done, which may take long, or nil.
-// Then the organization is asked for: one that was deleted while the press waited, or is being
-// deleted, is service.ErrNotFound, and nothing more is to be done for it. release gives the turn
-// back.
-func (o *Organization) payTurn(ctx context.Context, turns map[string]*orgTurn, first func()) (release func(), err error) {
+// Then what the front door asked is asked again, for it was long ago: is the organization still
+// there, and is this somebody who may change its plan. An error says that nothing more is to be
+// done, and failed answers it. release gives the turn back.
+func (o *Organization) payTurn(ctx context.Context, r *http.Request, turns map[string]*orgTurn, first func()) (release func(), err error) {
 	release, ok := o.Behind.turnIn(ctx, turns, o.ID)
 	if !ok {
 		return func() {}, errNoTurn
@@ -125,16 +125,37 @@ func (o *Organization) payTurn(ctx context.Context, turns map[string]*orgTurn, f
 	if first != nil {
 		first()
 	}
-	if _, err := o.Main.Organization(o.ID); err != nil {
+	if err := o.stillMay(r); err != nil {
 		release()
 		return func() {}, err
 	}
 	return release, nil
 }
 
+// stillMay is the front door's question, asked once more.
+func (o *Organization) stillMay(r *http.Request) error {
+	if _, err := o.Main.Organization(o.ID); err != nil {
+		return err // deleted, or being deleted
+	}
+	user, _ := auth.UserFromContext(r.Context())
+	who, err := Who(o.Main, o.ID, user.ID)
+	if err != nil {
+		return err
+	}
+	if !who.Can(roles.ChangePlan) {
+		return mayNot{who}
+	}
+	return nil
+}
+
+// mayNot is that whoever pressed is in the organization and may no more change its plan.
+type mayNot struct{ who roles.Who }
+
+func (mayNot) Error() string { return "may not change the plan any more" }
+
 // looked takes the turn and has the organization looked at. away says that Stripe didn't answer.
-func (o *Organization) looked(ctx context.Context) (release func(), away bool, err error) {
-	release, err = o.payTurn(ctx, o.Behind.till.looks, func() {
+func (o *Organization) looked(ctx context.Context, r *http.Request) (release func(), away bool, err error) {
+	release, err = o.payTurn(ctx, r, o.Behind.till.looks, func() {
 		if err := o.Behind.askAll(ctx, o.ID, why{}); err != nil {
 			log.Printf("organization %s: a plan is to be changed: %v", o.ID, err)
 			away = true
@@ -143,14 +164,18 @@ func (o *Organization) looked(ctx context.Context) (release func(), away bool, e
 	return release, away, err
 }
 
-// failed answers a press that couldn't be done: for one whose organization is gone as for any
-// later press.
+// failed answers a press that couldn't be done: one that the front door wouldn't let in any
+// more as it would answer it now.
 func (o *Organization) failed(w http.ResponseWriter, r *http.Request, err error) {
-	if errors.Is(err, service.ErrNotFound) {
+	var refused mayNot
+	switch {
+	case errors.Is(err, service.ErrNotFound):
 		o.NotFound(w, r)
-		return
+	case errors.As(err, &refused):
+		o.Allows(w, r.WithContext(roles.With(r.Context(), refused.who)), roles.ChangePlan)
+	default:
+		o.Broke(w, err)
 	}
-	o.Broke(w, err)
 }
 
 // target is the plan of the address for somebody who pays: else it says where to go instead.
@@ -186,7 +211,7 @@ func isMore(t terms, p service.Plan) bool {
 func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 	ctx, done := o.forStripe(r, payTime)
 	defer done()
-	release, away, err := o.looked(ctx)
+	release, away, err := o.looked(ctx, r)
 	defer release()
 	noTurn := errors.Is(err, errNoTurn)
 	switch {
@@ -611,7 +636,7 @@ func (o *Organization) Card(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, done := o.forStripe(r, payTime)
 	defer done()
-	release, err := o.payTurn(ctx, o.Behind.till.looks, nil)
+	release, err := o.payTurn(ctx, r, o.Behind.till.looks, nil)
 	defer release()
 	if errors.Is(err, errNoTurn) {
 		http.Redirect(w, r, o.Root+"/admin/plan/choose/"+id, http.StatusSeeOther)
@@ -639,7 +664,7 @@ func (o *Organization) Keep(w http.ResponseWriter, r *http.Request) {
 	defer done()
 	// Where Stripe doesn't answer, what was chosen is written down all the same, and a later
 	// look does it.
-	release, _, err := o.looked(ctx)
+	release, _, err := o.looked(ctx, r)
 	defer release()
 	if errors.Is(err, errNoTurn) {
 		o.notDone(w, r)
