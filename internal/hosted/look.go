@@ -839,7 +839,9 @@ func (b *Background) compare(ctx context.Context) {
 		b.mu.Lock()
 		_, marked := b.till.lostSince[o.ID]
 		b.mu.Unlock()
-		if !differs && !marked && (place+day)%7 != 0 {
+		// Whose paid month is over here may have been charged the next one with no news of it.
+		over := !kept.PaidUntil.IsZero() && !asked.Before(kept.PaidUntil)
+		if !differs && !marked && !over && (place+day)%7 != 0 {
 			continue
 		}
 		// Its failure is said by the look, and it is looked at again another night.
