@@ -151,3 +151,22 @@ func TestTheEmailOfAWrongTryIsNotInTheLog(t *testing.T) { // ORG-AC5, ORG-AC34
 		}
 	}
 }
+
+// TestAnInstallKeepsNoNameThatWasTyped: there a wrong try leads on to the page as before, and
+// the cursor begins at the name.
+func TestAnInstallKeepsNoNameThatWasTyped(t *testing.T) { // ORG-AC29, ORG-AC5
+	t.Parallel()
+	install, _ := testRouter(t)
+	v := newVisitor(t, install)
+	page := must(t, v.get("/admin/login"), http.StatusOK)
+	wrong := v.signIn(page, "admin", theirs)
+	if wrong.status != http.StatusFound || wrong.to != "/admin/login?error=1" {
+		t.Errorf("ORG-AC29 a wrong password is answered %d to %q, want 302 to the page", wrong.status, wrong.to)
+	}
+	_, locked := slowed(t, "signing in", func(int) answer { return v.signIn(page, "admin", theirs) })
+	for what, a := range map[string]answer{"after a wrong one": v.get("/admin/login?error=1"), "locked out": locked} {
+		if name, cursor := typedAt(t, a); name != "" || strings.Join(cursor, " ") != "username" {
+			t.Errorf("ORG-AC29 %s the field has %q and the cursor goes to %q, want nothing and the name", what, name, cursor)
+		}
+	}
+}

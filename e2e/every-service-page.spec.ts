@@ -147,7 +147,9 @@ async function iconOutOfPlace(page: Page) {
       if (!card || !icon || !empty) return null;
       const inside = (el: HTMLElement) => { const { paddingLeft, paddingRight } = getComputedStyle(el); return el.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight); };
       const notice = card.querySelector('.notice')?.getBoundingClientRect().bottom;
-      return { top: Math.round(icon.getBoundingClientRect().top - (notice ?? card.getBoundingClientRect().top)), underNotice: notice !== undefined, words: Math.round(inside(empty)), card: Math.round(inside(card)) };
+      const words = empty.lastElementChild!.getBoundingClientRect();
+      const below = empty.nextElementSibling?.getBoundingClientRect();
+      return { below: below ? Math.round(below.top - words.bottom) : null, top: Math.round(icon.getBoundingClientRect().top - (notice ?? card.getBoundingClientRect().top)), underNotice: notice !== undefined, words: Math.round(inside(empty)), card: Math.round(inside(card)) };
     });
     if (!is) {
       wrong.push(`${width} px: no card with an icon`);
@@ -155,6 +157,7 @@ async function iconOutOfPlace(page: Page) {
     }
     const [from, to] = is.underNotice ? [20, 36] : [28, 36];
     if (is.top < from || is.top > to) wrong.push(`${width} px: the icon is ${is.top} px under ${is.underNotice ? 'the notice' : 'the top of its card'}, and drawn ${from} to ${to}`);
+    if (is.below !== null && is.below < 16) wrong.push(`${width} px: what follows the words is ${is.below} px under them`);
     if (is.words < is.card) wrong.push(`${width} px: the words have ${is.words} px of the ${is.card} px in their card, and are drawn over all of them`);
   }
   return wrong;

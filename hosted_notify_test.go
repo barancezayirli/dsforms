@@ -1051,7 +1051,8 @@ func TestAYesIsNotLostWhileItCanNotBeRead(t *testing.T) { // ORG-AC36, design E1
 
 // TestWhateverCanNotBeReadLosesNoEmail: with each question to the main database refused in its
 // turn while messages come, whoever may get them gets each that was accepted, once, and a
-// stranger none.
+// stranger none. Each email is the one for whom it goes to: a stranger's names the organization
+// and leads nowhere, also where the name could not be read at first.
 func TestWhateverCanNotBeReadLosesNoEmail(t *testing.T) { // ORG-AC36, design E15
 	t.Parallel()
 	const parts = 6
@@ -1095,6 +1096,24 @@ func TestWhateverCanNotBeReadLosesNoEmail(t *testing.T) { // ORG-AC36, design E1
 					}
 				})
 			})
+			for address, form := range map[string]string{stranger: "said", w.mia.Username: "ours"} {
+				read := 0
+				for _, m := range w.letters(address) {
+					text := bare(m.Open(t).Text)
+					if !strings.Contains(text, "zz-"+form+"-") {
+						continue // the question whether they want them
+					}
+					read++
+					outside := strings.Contains(text, "said yes to the messages of “"+acmeName+"”.") && !strings.Contains(text, "/admin")
+					inside := strings.Contains(text, "Read and answer") && !strings.Contains(text, "said yes")
+					if outside != (address == stranger) || inside == outside {
+						t.Errorf("ORG-AC36 an email to %s is not the one for them: %q", address, text)
+					}
+				}
+				if read == 0 {
+					t.Errorf("ORG-AC36 no email about a message came to %s, so this tests nothing", address)
+				}
+			}
 		})
 	}
 }
