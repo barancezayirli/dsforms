@@ -575,7 +575,7 @@ func (o *Organization) showChange(ctx context.Context, w http.ResponseWriter, r 
 		}
 		if err != nil {
 			o.showAway(w, r, title, chosen, cancel)
-			return true
+			return !says.refused // which this page doesn't say
 		}
 		c.Today = handler.TodaySays(preview.Today.Shown(), preview.MaybeLater)
 		c.Pay = "Upgrade and pay " + preview.Today.Shown()
@@ -833,9 +833,10 @@ func (o *Organization) changing(r *http.Request, d *handler.PlanData) {
 	switch t.change.Kind {
 	case service.ChangeRefused, service.ChangeUnread:
 		d.Refused = bankSaidNo(t)
-		o.read(t.change.Key)
 	case service.ChangeDenied:
 		d.Refused = couldNotBe
+	}
+	if d.Refused != "" && !handler.OnlyLooks(r) {
 		o.read(t.change.Key)
 	}
 	switch {

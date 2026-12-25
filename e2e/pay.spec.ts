@@ -83,9 +83,10 @@ for (const javaScriptEnabled of [true, false]) {
       // By itself, and nobody presses anything. What is said once is said to them too (plan.choose.done).
       await expect(main(page)).toContainText('is on the Middle plan now.', { timeout: 45_000 });
     } else {
+      // Read as it is there, however long that takes: the page after the one that says it says it no more.
       await expect(async () => {
         await page.reload();
-        await expect(main(page)).toContainText('is on the Middle plan now.', { timeout: 500 });
+        expect(await main(page).innerText()).toContain('is on the Middle plan now.');
       }).toPass({ timeout: 45_000 });
     }
     await expect(main(page)).not.toContainText(waits);

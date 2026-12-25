@@ -403,7 +403,7 @@ func (o *Organization) addAtOnce(ctx context.Context, w http.ResponseWriter, r *
 		if says.away || unsaid != nil {
 			d.Closed, d.Today = true, ""
 			o.Render(w, "plan_extra.html", d)
-			return true
+			return !says.refused // which this page doesn't say
 		}
 		turn := t.standing.Turn(o.Behind.now())
 		sum := pay.Money{Currency: x.Sum.Currency}

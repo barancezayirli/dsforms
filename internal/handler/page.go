@@ -204,6 +204,14 @@ var navGroups = map[string]string{
 	"plan":         "System",
 }
 
+// lookHeader is what start.js sends where a page that waits asks for itself, to see whether it
+// is to be loaded anew. No other site can have a browser send it.
+const lookHeader = "X-Formward-Look"
+
+// OnlyLooks says that nobody reads the answer to r but the script. What is said or noted once
+// is shown and left then, for the page that is loaded anew.
+func OnlyLooks(r *http.Request) bool { return r.Header.Get(lookHeader) != "" }
+
 // Shell builds the shell state for one request.
 //
 // Named Shell rather than Page because Base is embedded into every admin
@@ -225,7 +233,13 @@ var navGroups = map[string]string{
 // does not set Degraded, on the reasoning recorded there.
 func (b *Base) Shell(w http.ResponseWriter, r *http.Request, title, active string) PageData {
 	user, _ := auth.UserFromContext(r.Context())
-	flashType, flashMsg := flash.Get(r, w, b.SecretKey, b.Root)
+	var flashType, flashMsg string
+	if OnlyLooks(r) {
+		flashType, flashMsg = flash.Peek(r, b.SecretKey)
+		w.Header().Set("Cache-Control", "no-store") // not what the page loaded anew is made of
+	} else {
+		flashType, flashMsg = flash.Get(r, w, b.SecretKey, b.Root)
+	}
 
 	data := PageData{
 		Title:       title,
