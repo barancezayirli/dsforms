@@ -69,13 +69,20 @@ New in the test Stripe: `Refuses`, `Removes` for a card, and a month without a c
 
 ## Without a card
 
-`internal/stripepay/no_card_test.go`, `hosted_no_card_test.go` and `TestACardThatIsTakenAway` of the test Stripe. What Stripe answers was tried at a test account on 2026-12-25, and the test Stripe answers so:
+`internal/stripepay/card_removed_test.go`, `hosted_no_card_test.go`, `internal/hosted/failed_refused_test.go` and `TestACardThatIsTakenAway` of the test Stripe. What Stripe answers was tried at a test account on 2026-12-25, over a turn too, and the test Stripe answers so:
 
-- A card that was removed is still named by the subscription, digits and all; only its `customer` is null. So `Subscription.Card` is empty then.
-- To pay without a card is refused with the code `missing` of the field `card`, and counts as a try. So `Standing.Confirm` can't come from `Invoice.Tries`: it says what the payment itself says. How the client tells it is the builder's.
-- A dearer price without a card is refused with `resource_missing` and no field: `pay.ErrNoCard`, my name for it. With any field, also one that we can't read, it is "away" as before. `TestWhatIsMissingBesideIsNamedInTheLog` has that one exception now.
+- A card that was removed is still named by the subscription for a moment, digits and all; only its `customer` is null (`Detaches`). Then Stripe takes it off and tells `payment_method.detached` and `customer.subscription.updated` (`Removes`). In both there is no card, and the tests go through both.
+- A month that finds no card fails as after a bank's no: one try is counted, `invoice.payment_failed` is told, and the two weeks begin. Its payment has no error of a bank.
+- To pay without a card is refused with the code `missing` of the field `card`, and counts as a try. So `Standing.Confirm` can't come from `Invoice.Tries`: the payment itself says it, with `requires_action`. How the client tells it is the builder's.
+- A dearer price without a card is refused with `resource_missing` and no field: `pay.Refused`. With any field, also one that we can't read, it is "away" as before. `TestWhatIsMissingBesideIsNamedInTheLog` has that one exception now.
 - To close twice, or to pay what is closed, is refused without a code.
 
-Not tried, and taken so in the test Stripe: the sentences of the refusals but the one for closing twice, that no news comes of a removed card, and that a month which finds no card has no try counted.
+Not tried, and taken so in the test Stripe: the sentences of the refusals but the one for closing twice, and that Stripe goes on trying a month that found no card, as after a bank's no.
 
-The page of a bigger plan may say that there is no card before anybody presses, or after. Guards: `TestAPaymentWithoutACardIsRefusedAsARequest`, `TestWhatElseIsGoneIsNoCard` and `TestWhatWasClosedMeanwhileIsNotAway`; each fails with a wrong client. The others are red against the build, and all are green with a throwaway mend.
+The page of a bigger plan may say that there is no card before anybody presses, or after.
+
+## A late one whose month is paid back
+
+`TestALateOneWhoseMonthIsPaidBackEndsAtOnce` in `internal/hosted/paid_back_test.go`: a month failed while nobody was there, the next one was paid with another card and is given back. Nothing was noted of it, and the first look ends it. That a change which was paid back is undone once in a look can't be seen from outside, so no test holds it.
+
+Against the build this one and `TestThatTheBankAsksIsToldByItsOwnSigns` are red, and green with a throwaway mend. The others of both sections are green there.

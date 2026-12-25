@@ -177,16 +177,17 @@ func (s *Stripe) charges(i, card obj, present bool) outcome {
 		s.isPaid(i, sub)
 		return paid
 	}
-	if card == nil { // no bank is asked
-		s.tell("invoice.payment_failed", i)
-		return refused
-	}
 	pay, currency := s.objects[text(i["_payment"])], i["currency"]
 	if pay == nil {
 		pay = s.payment(due, currency, i["customer"])
 		pay["_invoice"] = i["id"]
 		i["_payment"] = pay["id"]
 		s.make("inpay", "invoice_payment", obj{"invoice": i["id"], "amount_paid": nil, "amount_requested": due, "currency": currency, "status": "open", "is_default": true, "payment": obj{"type": "payment_intent", "payment_intent": pay["id"]}})
+	}
+	if card == nil { // no bank is asked, so the payment has no error of one
+		pay["status"], pay["next_action"] = "requires_payment_method", nil
+		s.tell("invoice.payment_failed", i)
+		return refused
 	}
 	with, _ := card["_card"].(Card)
 	if with == Asks && !present {

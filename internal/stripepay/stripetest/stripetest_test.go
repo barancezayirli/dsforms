@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -387,15 +388,25 @@ func TestAListOfACustomerThatNeverWas(t *testing.T) { // PAY-AC30, review I5
 	}
 }
 
-// TestACardThatIsTakenAway: the subscription goes on naming it, and what is to be paid without one is
-// refused in these words. So the real Stripe answered on 2026-12-25.
+// TestACardThatIsTakenAway: the subscription goes on naming it for a moment, and then no more. What is
+// to be paid without one is refused in these words, and the month counts a try and fails. So the real Stripe answered on 2026-12-25.
 func TestACardThatIsTakenAway(t *testing.T) { // PAY-R12, design E11
 	t.Parallel()
 	s := New(t)
 	_, price := s.Sells("Made up", 1100, nil)
 	_, dearer := s.Sells("Made up too", 3300, nil)
 	customer, subscription := s.Bought("org-1", Good, price)
-	s.Removes(customer)
+	kinds := func(from int) (all []string) {
+		for _, one := range s.News()[from:] {
+			all = append(all, one.Kind)
+		}
+		return all
+	}
+	told := len(s.News())
+	s.Detaches(customer)
+	if got := kinds(told); len(got) != 0 {
+		t.Errorf("in that moment it tells %q", got)
+	}
 	is := s.Does("GET", "subscriptions/"+subscription, "expand[]", "default_payment_method")
 	card, _ := is["default_payment_method"].(map[string]any)
 	if digits, _ := card["card"].(map[string]any); card["customer"] != nil || digits["last4"] != "4242" {
@@ -410,16 +421,34 @@ func TestACardThatIsTakenAway(t *testing.T) { // PAY-R12, design E11
 		}
 	}
 	item := is["items"].(map[string]any)["data"].([]any)[0].(map[string]any)["id"].(string)
-	refused("a dearer price", "resource_missing", "", s.Does("POST", "subscriptions/"+subscription, "items[0][id]", item, "items[0][price]", dearer,
-		"proration_behavior", "always_invoice", "payment_behavior", "error_if_incomplete"))
+	upgrade := func() map[string]any {
+		return s.Does("POST", "subscriptions/"+subscription, "items[0][id]", item, "items[0][price]", dearer,
+			"proration_behavior", "always_invoice", "payment_behavior", "error_if_incomplete")
+	}
+	refused("a dearer price in that moment", "resource_missing", "", upgrade())
+	s.Removes(customer)
+	if got, want := kinds(told), []string{"payment_method.detached", "customer.subscription.updated"}; !slices.Equal(got, want) {
+		t.Errorf("after it Stripe tells %q, want %q", got, want)
+	}
+	if named := s.Does("GET", "subscriptions/"+subscription)["default_payment_method"]; named != nil {
+		t.Errorf("after it the subscription names the card %v", named)
+	}
+	refused("a dearer price", "resource_missing", "", upgrade())
 
-	s.Advance(s.Now().AddDate(0, 1, 0))
+	told = len(s.News())
+	s.Advance(time.Date(s.Now().Year(), s.Now().Month()+1, 1, 12, 0, 0, 0, time.UTC)) // before it is tried again
 	open := func() map[string]any {
 		all, _ := s.Does("GET", "invoices", "customer", customer, "status", "open")["data"].([]any)
 		if len(all) != 1 {
 			t.Fatalf("%d invoices are open, want the month", len(all))
 		}
 		return all[0].(map[string]any)
+	}
+	if got := kinds(told); !slices.Contains(got, "invoice.payment_failed") {
+		t.Errorf("of the month Stripe tells %q", got)
+	}
+	if n, status := open()["attempt_count"], s.Does("GET", "subscriptions/"+subscription)["status"]; n != 1.0 || status != "past_due" {
+		t.Errorf("the month was tried %v times and the subscription is %v", n, status)
 	}
 	refused("to pay with the card that was taken away", "", "payment_method", s.Does("POST", "invoices/"+open()["id"].(string)+"/pay", "payment_method", card["id"].(string)))
 	for range 2 {

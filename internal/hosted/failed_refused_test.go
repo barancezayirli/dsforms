@@ -59,14 +59,20 @@ func TestWithoutACardNothingIsTried(t *testing.T) { // PAY-AC27, PAY-R12, design
 	for when, tc := range map[string]struct {
 		after time.Duration
 		cards string
-	}{"a day later": {day, "4242, 0341 no"}, "after the seventh day": {9 * day, "4242, 0341 no, 0341 no"}} {
+		named bool // the look comes while Stripe still names the card
+	}{"a day later": {day, "4242, 0341 no", false}, "after the seventh day": {9 * day, "4242, 0341 no, 0341 no", false},
+		"while it is still named": {day, "4242, 0341 no", true}} {
 		t.Run(when, func(t *testing.T) {
 			t.Parallel()
 			s, r, customer, subscription := owing(t, 1, stripetest.Refused)
 			s.goesOnTo(r, firstTry.Add(tc.after))
-			s.stripe.Removes(customer)
 			since := len(s.stripe.Asked())
-			s.finds(r, false) // Stripe tells nothing of it
+			if tc.named {
+				s.stripe.Detaches(customer)
+				s.finds(r, false)
+			}
+			s.stripe.Removes(customer)
+			s.finds(r, true)
 			s.lastsTwoWeeks(r, "PAY-AC27 without a card", customer, subscription)
 			if n := s.askedTo(since, http.MethodPost, "/pay"); n != 0 {
 				t.Errorf("PAY-R12 without a card Stripe was asked for the money %d times", n)
@@ -79,11 +85,30 @@ func TestWithoutACardNothingIsTried(t *testing.T) { // PAY-AC27, PAY-R12, design
 	s, r, customer, subscription := owing(t, 1, stripetest.Refused)
 	s.goesOnTo(r, firstTry.Add(2*day))
 	s.stripe.Removes(customer)
-	s.finds(r, false) // Stripe tells nothing of it
+	s.finds(r, true)
 	s.goesOnTo(r, firstTry.Add(9*day))
 	s.paysWith(customer, stripetest.Slow)
 	s.finds(r, true)
 	s.stillHas("PAY-AC28 with a card again", subscription)
+}
+
+// TestAMonthThatFindsNoCard is one that failed: the owners are told, and the two weeks begin.
+func TestAMonthThatFindsNoCard(t *testing.T) { // PAY-AC26, PAY-AC27, PAY-R12, design E11
+	t.Parallel()
+	s, r := opensAt(t, 1, firstTry.AddDate(0, 0, -9))
+	customer, subscription := s.buys(0, "small", "mail")
+	s.hears(r)
+	r.minute()
+	s.stripe.Removes(customer)
+	s.finds(r, true)
+	s.stillHas("PAY-AC24 without a card, before the month is due,", subscription)
+	since := len(s.stripe.Asked())
+	s.at(firstTry.Add(5 * time.Minute))
+	s.finds(r, true)
+	s.lastsTwoWeeks(r, "PAY-AC27 with a month that found no card", customer, subscription)
+	if n := s.askedTo(since, http.MethodPost, "/pay"); n != 0 {
+		t.Errorf("PAY-R12 without a card Stripe was asked for the money %d times", n)
+	}
 }
 
 // TestATryThatStripeRefusesIsOneThatWasMade: the request itself, not the card. It isn't made again

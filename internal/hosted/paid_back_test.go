@@ -2,6 +2,7 @@ package hosted_test
 
 import (
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -115,6 +116,30 @@ func TestAMonthThatIsPaidBackEndsAtOnce(t *testing.T) { // PAY-AC29, PAY-R13
 			}
 		}
 	}
+}
+
+// TestALateOneWhoseMonthIsPaidBackEndsAtOnce, though nothing was noted of it: nobody was there when
+// a month failed, the next one was paid with another card, and that is given back. The first look
+// ends it, and what was open is closed.
+func TestALateOneWhoseMonthIsPaidBackEndsAtOnce(t *testing.T) { // T27, PAY-AC29, PAY-R13, PAY-R14
+	t.Parallel()
+	x := paying(t, march.Add(day), stripetest.Good, "small", "mail")
+	x.paysWith(x.customer, stripetest.Refused)
+	x.at(april.AddDate(0, 0, 20))
+	x.paysWith(x.customer, stripetest.Slow)
+	x.at(april.AddDate(0, 1, 0))
+	x.is("with a month open and the next one paid it is", x.status(x.subscription), "past_due")
+	x.is("the money is", x.money(x.customer), "2 taken, 0 back")
+	x.paysBack(x.customer, 0, 0)
+	since := len(x.stripe.Asked())
+	x.hears(x.r)
+	x.r.minute()
+	x.isOver(x.r, "PAY-AC29 with the running month back", x.customer, x.subscription)
+	if n := x.askedTo(since, http.MethodDelete, x.subscription); n != 1 {
+		t.Errorf("PAY-AC29 it was ended %d times, want once", n)
+	}
+	x.is("PAY-R13 the money is", x.money(x.customer), "2 taken, 1 back")
+	x.toldOwners("PAY-R13 of what was given back")
 }
 
 // TestAnEarlierMonthThatIsPaidBackChangesNothing.

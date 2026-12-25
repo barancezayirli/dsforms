@@ -31,9 +31,6 @@ var (
 	// mistake of ours, and asking again doesn't help. The error names the field and Stripe's
 	// code for it, for the log.
 	ErrRequest = errors.New("Stripe refuses how we asked")
-	// ErrNoCard is a change that is to be paid at once where there is no card any more. Nothing
-	// changed.
-	ErrNoCard = errors.New("there is no card to pay with")
 	// ErrNotProven is news without a proof of ours, or with one that is too old.
 	ErrNotProven = errors.New("the news isn't proven to come from Stripe")
 	// ErrOtherMode is news of Stripe's test mode for a live key, or the other way round.

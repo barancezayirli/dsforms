@@ -473,10 +473,7 @@ func (s *Stripe) tries(i obj) {
 	case paid:
 		return
 	case refused:
-		if s.cardOf(sub) == nil { // not tried yet: taken as no try, since the first one by hand made it 1
-			break
-		}
-		n := whole(i["attempt_count"]) + 1
+		n := whole(i["attempt_count"]) + 1 // also without a card; whether it goes on trying then was not tried
 		if i["attempt_count"] = n; n < 4 {
 			i["next_payment_attempt"] = s.now.Add(46 * time.Hour).Unix()
 		}
