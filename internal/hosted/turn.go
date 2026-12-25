@@ -63,7 +63,9 @@ func dearer(these, those []pay.Price) bool {
 }
 
 // pending says that something that was chosen is still to be asked of Stripe.
-func pending(c service.PaidChange) bool { return c.Key != "" && c.Kind != service.ChangeLate }
+func pending(c service.PaidChange) bool {
+	return c.Key != "" && c.Kind != service.ChangeLate && c.Kind != service.ChangeOwed
+}
 
 // tellLate tells of a change that was noted a month late: whoever runs the service, and each
 // owner, each once. change.Turn is the turn that was missed. done is false while an email is
@@ -136,3 +138,41 @@ func lateRunnerEmail(organization, name, wanted string, missed time.Time, charge
 	e.Body = []letter.Span{{Text: organization + "\n" + sender.OneLine(name, sender.BreaksOrTurns) + "\n" + wanted + " from " + handler.Day(missed) + "\n" + charged.Shown()}}
 	return e
 }
+
+// owe keeps what couldn't be noted, to be tried again, and tells whoever runs the service once.
+func (b *Background) owe(organization string, change service.PaidChange, want []pay.Price) error {
+	change.Kind, change.Page, change.After = service.ChangeOwed, "", want
+	if err := b.o.Main.KeepPaidChange(organization, change); err != nil {
+		return err
+	}
+	b.once("formward.owed/"+organization+"/"+change.Key, func() bool {
+		return b.toRunner("the email about what could not be noted again", owedEmail(organization))
+	})
+	return nil
+}
+
+func owedEmail(organization string) email {
+	e := written("What was noted could not be put back", "What was noted could not be put back",
+		"An organization had a smaller plan, an end or a stop of an extra noted. A bigger plan that it chose came to nothing, and Stripe does not take the note again.",
+		"", "", "It is tried again until it is noted or the owner chooses something else. The organization:")
+	e.Body = []letter.Span{{Text: organization}}
+	return e
+}
+
+// keeping is what is noted for whoever keeps the plan: that plan, and the extras but those whose
+// stop was chosen before. It is nil where that is all as it is.
+func keeping(t terms, has, before []pay.Price) []pay.Price {
+	want := []pay.Price{}
+	for _, one := range has {
+		if _, is := t.planFor(one); is || len(before) == 0 || slices.ContainsFunc(before, func(p pay.Price) bool { return p.Product == one.Product }) {
+			want = append(want, one)
+		}
+	}
+	if samePrices(want, has) {
+		return nil
+	}
+	return want
+}
+
+// sameNote says whether two notes for the 1st say the same: nil is none, and empty is an end.
+func sameNote(a, b []pay.Price) bool { return (a == nil) == (b == nil) && samePrices(a, b) }

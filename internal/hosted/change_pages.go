@@ -49,6 +49,9 @@ func (o *Organization) showBeginning(w http.ResponseWriter, r *http.Request) {
 		Said: "Your new month is just beginning. You can change the plan again from 11:00 UTC today."})
 }
 
+// couldNotBe is said where Stripe did not take what was chosen.
+const couldNotBe = "That could not be done. Your plan is as it was before. Try again in a few minutes."
+
 // paysAlready answers the pages of a plan for whoever has a subscription.
 func (o *Organization) paysAlready(w http.ResponseWriter, r *http.Request) bool {
 	standing, err := o.Main.Standing(o.ID)
@@ -214,7 +217,16 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 	}
 	if pending(left) {
 		o.Behind.AwaitPayment(o.ID)
-	} else if more {
+	} else if !more {
+		now, err := o.terms()
+		if err != nil {
+			o.Broke(w, err)
+			return
+		}
+		if looked == nil && !sameNote(now.note, change.After) {
+			flash.Set(w, o.SecretKey, o.Root, "error", couldNotBe)
+		}
+	} else {
 		standing, err := o.Main.Standing(o.ID)
 		if err != nil {
 			o.Broke(w, err)
@@ -504,7 +516,8 @@ func (o *Organization) Keep(w http.ResponseWriter, r *http.Request) {
 		o.Broke(w, err)
 		return
 	}
-	if _, is := t.noted(); !is || t.standing.State != pay.Active {
+	// While a bigger plan isn't finished there is nothing to keep: the page of the plan says so.
+	if _, is := t.noted(); !is || t.standing.State != pay.Active || pending(t.change) && t.change.Kind == service.ChangeMore {
 		to()
 		return
 	}
@@ -519,6 +532,16 @@ func (o *Organization) Keep(w http.ResponseWriter, r *http.Request) {
 	if err := o.Behind.askAll(ctx, o.ID, why{}); err != nil {
 		log.Printf("organization %s: after the plan was kept: %v", o.ID, err)
 		o.Behind.AwaitPayment(o.ID)
+		to()
+		return
+	}
+	now, err := o.terms()
+	if err != nil {
+		o.Broke(w, err)
+		return
+	}
+	if !sameNote(now.note, keeping(now, now.current(), change.Before)) {
+		flash.Set(w, o.SecretKey, o.Root, "error", couldNotBe)
 	}
 	to()
 }
@@ -558,5 +581,7 @@ func (o *Organization) changing(r *http.Request, d *handler.PlanData) {
 	turn := pay.NextPayment(o.Behind.now())
 	d.Noted = "Until " + handler.Day(turn.Add(-24*time.Hour)) + " you keep the " + handler.Unmarked(t.plan.Name) + " plan. From " +
 		handler.Day(turn) + " it is the " + handler.Unmarked(noted.Name) + " plan."
-	d.Keep = o.Root + "/admin/plan/keep"
+	if !pending(t.change) || t.change.Kind != service.ChangeMore {
+		d.Keep = o.Root + "/admin/plan/keep"
+	}
 }

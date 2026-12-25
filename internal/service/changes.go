@@ -21,6 +21,9 @@ const (
 	// ChangeLate is one that came too late for its month and is noted for the next one: Turn is the
 	// turn that was missed, and only the emails about it are left.
 	ChangeLate = "late"
+	// ChangeOwed is what could not be noted at Stripe after a bigger plan came to nothing: After
+	// is tried again at every look, until it is there or something else is chosen.
+	ChangeOwed = "owed"
 )
 
 // PaidChange is what an owner chose to change and isn't finished. It is kept before Stripe is
