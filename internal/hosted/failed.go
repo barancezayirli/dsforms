@@ -87,14 +87,19 @@ func (b *Background) whatIsMissing(ctx context.Context, organization string, cho
 	now, ends := b.now(), pay.EndsUnpaid(kept.Since)
 	// A card that wasn't tried is tried before anybody is written to: where it pays nobody is, and
 	// else the email is of that card and of what comes now.
-	done, tried, err := b.tryAgain(ctx, organization, kept, sub)
-	if err != nil || done {
-		return done, err
+	done, tried, failed := b.tryAgain(ctx, organization, kept, sub)
+	if done {
+		return true, failed
 	}
 	if now.Before(ends) {
-		if tried {
+		// What a try did, or did before it failed, is asked first: nobody reads that the bank
+		// refused what is paid.
+		if tried || failed != nil {
 			if _, _, err := b.ask(ctx, organization, why{}); err != nil {
-				return false, err
+				return false, errors.Join(failed, err)
+			}
+			if still, err := b.o.Main.Missing(organization); err != nil || !still.Since.Equal(kept.Since) {
+				return false, errors.Join(failed, err)
 			}
 		}
 		to, err := b.ownersOf(organization)
@@ -105,6 +110,9 @@ func (b *Background) whatIsMissing(ctx context.Context, organization string, cho
 			return false, err
 		}
 		b.sendNoted(organization, nil)
+	}
+	if failed != nil {
+		return false, failed
 	}
 	if !now.Before(ends) {
 		if err := b.o.Main.MissingEnding(organization); err != nil {
@@ -284,6 +292,7 @@ func (b *Background) undoPaidBack(ctx context.Context, organization string, sub 
 	switch {
 	case change.Key == "":
 	case change.Kind == service.ChangeLess || change.Kind == service.ChangeKeep || change.Kind == service.ChangeOwed:
+	case change.Kind == service.ChangeCarry: // what is paid back anew comes first
 	case change.Kind == service.ChangeRefused || change.Kind == service.ChangeUnread || change.Kind == service.ChangeDenied:
 	case change.Kind == service.ChangeHeld && !samePrices(then(change.After, change.Prices), then(after, want)):
 	default:
