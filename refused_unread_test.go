@@ -12,18 +12,18 @@ import (
 	"net/url"
 	"os"
 	"strings"
-	"syscall"
+	"sync"
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
+	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // Whoever is refused before anything of their body is read (T20 of phase 3). net/http by itself
 // waits for the rest of a body before it sends the answer, and again before it lets go of the
 // connection. All but the last test have the program's server on a clock that stands, so that a
-// second is one however busy the computer is; the last has the built program.
+// second is one however busy the computer is; the last has real connections.
 
 // How long the answer may take, "within about a second", and the end of the connection, for which
 // net/http takes half a second more.
@@ -335,46 +335,89 @@ func TestALongAnswerIsNotCutShort(t *testing.T) { // F7
 	})
 }
 
-// TestAStopIsNotHeldUpByWhoeverIsRefusedUnread: the built program, over real connections. A stop
-// may take a minute here, and is over long before that.
+// TestAStopIsNotHeldUpByWhoeverIsRefusedUnread: over real connections, with the program's server
+// and its stop, which may take a minute here and is over long before that. It stops once the
+// routes have each of them: a stop resets a connection whose request it hasn't read yet, as it may.
 func TestAStopIsNotHeldUpByWhoeverIsRefusedUnread(t *testing.T) { // PAY-AC31, F7
-	t.Parallel()
+	// Not beside others, which would have this time too.
+	was := stopWithin
+	stopWithin = "1m"
+	t.Cleanup(func() { stopWithin = was })
 	s, _ := aStripe(t)
-	s.Serve()
-	sells := &build{name: "with-stripe-patient", set: map[string]string{"stripeAt": s.URL, "stopWithin": "1m"}}
-	p := newProgram(t, sells.path(t))
-	p.last = append(p.hosting(), "STRIPE_KEY="+stripetest.Key, "STRIPE_WEBHOOK_SECRET="+stripetest.Secret)
-	site := p.start(t)
-	long, all := strings.Repeat("x", 5000), map[string]*begun{}
+	h := theService(t, func(d *hostedDeps) { d.paidAt(t, s) })
 	want := map[string]int{newsAt: http.StatusBadRequest, "/f/nobody-has-it": http.StatusNotFound, "/admin/login": http.StatusForbidden, "/no/such/page": http.StatusNotFound}
+	read := make(chan string, len(want))
+	routes := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			read <- r.URL.Path
+		}
+		h.ServeHTTP(w, r)
+	})
+	site, stops, ended := isServed(t, routes)
+
+	all := map[string]*begun{}
 	for path := range want {
 		var from []string
 		if path == "/admin/login" {
 			from = []string{"Origin: https://shop.example"}
 		}
-		b := asks(t, site, path, urlencoded, long, from...)
+		b := asks(t, site, path, urlencoded, strings.Repeat("x", 5000), from...)
 		if _, err := io.WriteString(b.conn, "x"); err != nil {
 			t.Fatal(err)
 		}
 		all[path] = b
 	}
-	// The connections are taken in their order, so the program has those above.
-	last := newBegun(dial(t, site))
-	if _, err := io.WriteString(last.conn, "GET /healthz HTTP/1.1\r\nHost: x\r\n\r\n"); err != nil {
-		t.Fatal(err)
+	for n := range len(want) {
+		support.Within(t, longest, read, fmt.Sprintf("the routes to have the post number %d of %d", n+1, len(want)))
 	}
-	if status, _, err := last.hears(longest); status != http.StatusOK || err != nil {
-		t.Fatalf("F7 /healthz answers %d, %v", status, err)
-	}
-	if err := p.signal(syscall.SIGTERM); err != nil {
-		t.Fatal(err)
-	}
-	if code, err := p.ended(longest); err != nil || code != 0 {
-		t.Errorf("PAY-AC31 with four that are refused and don't end, the stop: %d, %v. It said:\n%s", code, err, p.logged())
+	stops()
+	if err := support.Within(t, longest, ended, "the stop to be over, with four that are refused and don't end"); err != nil {
+		t.Errorf("PAY-AC31 the stop: %v", err)
 	}
 	for path, b := range all {
 		if status, _, err := b.hears(longest); status != want[path] || err != nil {
 			t.Errorf("PAY-AC31 whoever posts to %s hears %d, %v; want %d", path, status, err, want[path])
 		}
 	}
+}
+
+// isServed serves these routes at a free port as the program does, until stops is called; ended
+// has how that went.
+func isServed(t *testing.T, routes http.Handler) (site string, stops func(), ended chan error) {
+	t.Helper()
+	work, began := new(underway.Work), make(chan time.Time, 1)
+	stops = sync.OnceFunc(func() {
+		work.Stop()
+		began <- time.Now()
+	})
+	t.Cleanup(stops)
+	if said := support.AgainIfTaken(func() string {
+		addr, err := support.FreeAddr()
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv := newServer(countRequests(work, routes))
+		srv.Addr, site, ended = addr, "http://"+addr, make(chan error, 1)
+		go func(ended chan<- error) { ended <- listenUntilAsked(srv, work, began, func() {}) }(ended)
+		said := ""
+		if err := support.Until(site+" to be served", func() (bool, string, error) {
+			select {
+			case err := <-ended:
+				said = fmt.Sprint(err)
+				return true, said, nil
+			default:
+			}
+			conn, err := net.Dial("tcp", addr)
+			if err != nil {
+				return false, err.Error(), nil
+			}
+			return true, "", conn.Close()
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return said
+	}); said != "" {
+		t.Fatalf("the server ended instead of serving: %s", said)
+	}
+	return site, stops, ended
 }
