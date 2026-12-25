@@ -122,6 +122,8 @@ func TestWhatIsLetInAtOnceIsOneRelease(t *testing.T) { // ORG-AC20, ORG-R13
 		t.Run(how, func(t *testing.T) {
 			t.Parallel()
 			f := waiting(t, "m1", "s1")
+			// Of the many somebody was told before: to tell of each by itself is most of the work.
+			f.sql(0, "UPDATE submissions SET notified = 1 WHERE id = 'm1'")
 			f.many(0, 4*store.Piece, "m1")
 			f.many(0, 2*store.Piece, "s1")
 			var asked atomic.Int64
