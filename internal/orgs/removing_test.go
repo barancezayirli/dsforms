@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/dirstate"
@@ -426,6 +427,14 @@ func TestAConnectionThatIsBeingOpenedEndsFirst(t *testing.T) { // PAY-AC37, desi
 		err := db.PingContext(context.Background())
 		return err != nil, fmt.Sprint(err), nil
 	}))
+	// It can't end while that connection is held up. One that does has a moment to show it, and one
+	// that waits costs the test that moment.
+	select {
+	case n := <-left:
+		t.Errorf("PAY-AC37 it is removed while a connection is being opened, and %d are open", n)
+		left <- n
+	case <-time.After(300 * time.Millisecond):
+	}
 	g.letGo()
 	w.must(ends(t, "the removing", removed))
 	if n := <-left; n != 0 {
