@@ -686,6 +686,9 @@ func (b *Background) lookAtCustomers(ctx context.Context) {
 	// of Stripe, and for money that isn't back the organization is looked at.
 	owes := map[string]bool{}
 	for _, note := range noted {
+		if note.Organization == "" { // for nobody: endForNobody's, and nothing is paid back by itself
+			continue
+		}
 		if note.PaidBack {
 			if release, ok := b.turnAt(ctx, note.Organization); ok {
 				b.tellSecond(note)

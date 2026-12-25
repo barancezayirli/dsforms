@@ -40,3 +40,10 @@
   for nobody. Ask Stripe for the one subscription before it is noted, in `EndForNobody`.
 - Red, and the build's: `TestANoteOfMoneyStaysUntilItIsSettled`. A note that is settled after the organization is
   gone keeps its id for good. It goes as it is settled, or with the next `RoundDone`.
+
+## After the test author (c16b019a)
+- `EndForNobody` asks Stripe for the one subscription again before it notes anything.
+- `RoundDone` takes the settled notes of organizations that were deleted.
+- Found in the merge: `lookAtCustomers` took a note for nobody for a second subscription of organization "".
+  It could send the wrong email, or pay back by itself. It skips them now (`nobody_test.go`).
+- Not covered by a test: on a service without Stripe, the night finishes a deletion that was cut off.

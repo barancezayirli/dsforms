@@ -3,6 +3,8 @@ package hosted_test
 import (
 	"context"
 	"fmt"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/pay"
@@ -50,4 +52,28 @@ func TestNothingIsDoneForASubscriptionThatIsSomebodys(t *testing.T) { // design 
 	r.settled()
 	s.is("design E23 it is", s.status(one), "active")
 	s.hasWritten("of one that is there, that nobody deleted, and that has ended", 0)
+}
+
+// TestANoteForNobodyIsNotTakenForASecondSubscription: the news is looked at while the email about it
+// has not gone out. It is told as what it is, and nothing is given back.
+func TestANoteForNobodyIsNotTakenForASecondSubscription(t *testing.T) { // PAY-AC30, design E23
+	t.Parallel()
+	s, r := opensAt(t, 2, march)
+	customer, one := s.buys(0, "small")
+	found := s.ofNobody(0, one)
+	s.isDeleted(0)
+	var tries atomic.Int32
+	s.answers(func(string) error { // the two tries before the news is looked at are refused
+		if tries.Add(1) <= 2 {
+			return fmt.Errorf("zz the mail server is away")
+		}
+		return nil
+	})
+	s.must(r.EndForNobody(context.Background(), found))
+	r.catchesUp()
+	r.catchesUp()
+	s.names("once the mail server is back", s.hasWritten("once the mail server is back", 1), one)
+	if is := s.money(customer); !strings.HasSuffix(is, " 0 back") {
+		t.Errorf("design E23 there are %s, and nothing is given back by itself", is)
+	}
 }

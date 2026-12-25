@@ -31,6 +31,19 @@ func (b *Background) EndForNobody(ctx context.Context, s pay.Subscription) error
 	case there: // the deletion ends it
 		return nil
 	}
+	// s may be from before the deletion, which has ended it since: Stripe is asked how it is now.
+	// In this order, so that one that is gone here has had its end by then.
+	if b.o.Till == nil {
+		return nil
+	}
+	switch now, err := b.o.Till.Subscription(ctx, s.ID); {
+	case errors.Is(err, pay.ErrMissing):
+		return nil
+	case err != nil:
+		return err
+	case now.State == pay.Ended:
+		return nil
+	}
 	if err := b.o.Main.NoteSecond(service.Second{Subscription: s.ID, Customer: s.Customer, Since: s.Began}); err != nil {
 		return err
 	}
