@@ -77,7 +77,14 @@ func (c *counter) saysTheSame(what string, v *visitor) answer {
 		if !c.now().Before(next) {
 			next = next.AddDate(0, 1, 0)
 		}
-		c.is("PAY-AC25 "+what+" the next payment is", a.said(c.t, "Next payment"), next.Format("January 2, 2006"))
+		says := next.Format("January 2, 2006")
+		if _, noted, _ := c.stands(); len(noted) > 0 { // then its sum stands there too: hosted_billing_noted_test.go
+			if got := a.said(c.t, "Next payment"); !strings.HasPrefix(got, says) || !strings.Contains(got, "$") {
+				c.t.Errorf("PAY-AC25 %s the next payment is %q, want %s and its sum", what, got, says)
+			}
+		} else {
+			c.is("PAY-AC25 "+what+" the next payment is", a.said(c.t, "Next payment"), says)
+		}
 		buttons(true, false)
 	}
 	return a
@@ -675,7 +682,12 @@ func TestAThirdFreeOrganizationIsNotMade(t *testing.T) { // PAY-AC25, PAY-D11
 		ada.root = rootOf(id)
 		plainly(ada.at("/plan")).saysAll(t, "PAY-D11", "is on the Start plan")
 	}
-	ada.at("/organizations/new").saysAll(t, "PAY-D11", freeOne)
-	makes("A third one").saysAll(t, "PAY-D11 sent all the same", freeOne)
+	// Where something is sold, it names the free one that she has: here either of the two.
+	free := regexp.MustCompile(regexp.QuoteMeta(strings.TrimSuffix(freeOne, ".")) + `: (Acme zz-acme|Another one) ?\.`)
+	for what, a := range map[string]answer{"asked for": plainly(ada.at("/organizations/new")), "sent all the same": makes("A third one")} {
+		if !free.MatchString(mainOf(a).words) {
+			t.Errorf("PAY-D11 a third one, %s: the page doesn't name the free one: %.400s", what, mainOf(a).words)
+		}
+	}
 	areNow(t, "PAY-D11 then she has", c.organizationsOf(c.ada), both)
 }
