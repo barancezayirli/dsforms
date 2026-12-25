@@ -53,3 +53,8 @@ A test for each finding, named `review 0`, `I1` to `I7` and `M1` to `M8` beside 
 - **An old `Change`** is known by its moment: what was chosen after that is not touched. Stripe has the time of each (`created` of a schedule and of an invoice, `canceled_at`). Where something else was chosen since: within a day one that was made says "done" once more, after that it is `ErrChanged`. One that was never made is `ErrChanged` at any time, so its age alone is not enough. What tells them apart is a paid invoice for those prices since that moment.
 - **A change that waits for the bank** is dropped by each next choice, also by `ChangeLater` to less: its invoice is closed.
 - **`Price.Monthly`** is false for a year, three months or one payment too.
+
+## The last round
+
+- **A `Change` that was never made is `ErrChanged` once its moment is more than an hour old**: something noted and taken back since leaves no trace at Stripe, so its age has to decide. An hour itself is still allowed. One that was made, or waits for the bank, answers as before at any age. `TestWhatWasDoneIsNotDoneTwice` wanted an unmade one done after 25 hours; now it wants `ErrChanged`.
+- **A 400 `resource_missing` for something beside** stays `ErrAway`, with the field and the code as `ErrRequest` names them.

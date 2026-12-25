@@ -202,8 +202,8 @@ func TestWhoeverGivesUpIsNotKeptWaiting(t *testing.T) { // PAY-AC10
 }
 
 // TestWhatWasDoneIsNotDoneTwice: an answer is lost, or the first try has failed and Stripe
-// keeps that for the key, and the same is asked for once more: at once, and a day later, when
-// Stripe has forgotten the key.
+// keeps that for the key, and the same is asked for once more: at once, after an hour, and a day
+// later, when Stripe has forgotten the key. Only a change that wasn't made is too old by then.
 func TestWhatWasDoneIsNotDoneTwice(t *testing.T) { // PAY-AC10, design E5
 	t.Parallel()
 	for _, one := range everyCall() {
@@ -221,7 +221,7 @@ func TestWhatWasDoneIsNotDoneTwice(t *testing.T) { // PAY-AC10, design E5
 				is   stripetest.Trouble
 			}{{"the answer is lost", stripetest.Lost}, {"Stripe fails, and keeps that for the key", stripetest.Fails}} {
 				for _, at := range healthy.changing() {
-					for _, later := range []time.Duration{0, 25 * time.Hour} {
+					for _, later := range []time.Duration{0, time.Hour, 25 * time.Hour} {
 						synctest.Test(t, func(t *testing.T) {
 							what := fmt.Sprintf("%s at request %d, once more after %v", how.name, at, later)
 							s := opened(t)
@@ -236,6 +236,16 @@ func TestWhatWasDoneIsNotDoneTwice(t *testing.T) { // PAY-AC10, design E5
 								t.Errorf("%s: the first try ends with %v, want that Stripe is away", what, err)
 							}
 							s.Advance(s.Now().Add(later))
+							if one.name == "Change" && how.is == stripetest.Fails && later > time.Hour {
+								before := s.has()
+								if _, err := one.do(t.Context(), s); !errors.Is(err, pay.ErrChanged) {
+									t.Errorf("%s: it ends with %v, want that things have changed", what, err)
+								}
+								if got := s.has(); got != before || got == healthy.has {
+									t.Errorf("%s: Stripe has\n%s\nwant what it had:\n%s", what, got, before)
+								}
+								return
+							}
 							if _, err := one.do(t.Context(), s); err != nil {
 								t.Errorf("%s: it ends with %v", what, err)
 							}
@@ -560,6 +570,62 @@ func TestARequestThatIsWrongSaysWhere(t *testing.T) { // PAY-AC10, PAY-R15, revi
 			}
 		}
 	})
+}
+
+// TestWhatIsMissingBesideIsNamedInTheLog: a price that is gone is still "away" to whoever asks,
+// but "answer 400" alone would tell nobody which one to look for.
+func TestWhatIsMissingBesideIsNamedInTheLog(t *testing.T) { // PAY-AC10, PAY-R15
+	t.Parallel()
+	missing := func(param string) *http.Response {
+		body, err := json.Marshal(map[string]any{"error": map[string]string{"type": "invalid_request_error", "code": "resource_missing", "param": param,
+			"message": "No such price: 'price_gone'; somebody at Stripe wrote this sentence for " + stripetest.Key}})
+		if err != nil {
+			t.Error(err)
+		}
+		return answers(400, "application/json", string(body))
+	}
+	part := stripetest.Key[:12] // as Stripe shows one, with the rest starred out
+	tried := 0
+	for _, one := range everyCall() {
+		field := map[string]string{"Checkout": "line_items[0][price]", "Change": "items[0][price]"}[one.name]
+		if field == "" {
+			continue
+		}
+		tried++
+		healthy := goesWell(t, one)
+		for first, asked := range healthy.requests {
+			for _, param := range []string{field, part + "********cdef", "price " + part, "items\n[0]", ""} {
+				t.Run(fmt.Sprintf("%s, request %d, field %q", one.name, first+1, param), func(t *testing.T) {
+					synctest.Test(t, func(t *testing.T) {
+						s := opened(t)
+						one.begin(t, s)
+						if asked.Method == http.MethodGet && asked.URL.Path == "/v1/subscriptions/"+s.subscription {
+							return // that is the thing itself
+						}
+						s.between.from(func(n int, r *http.Request) (*http.Response, error, bool) {
+							return missing(param), nil, n > first
+						})
+						got, err := one.do(t.Context(), s)
+						if !errors.Is(err, pay.ErrAway) || errors.Is(err, pay.ErrMissing) || errors.Is(err, pay.ErrRequest) || !reflect.ValueOf(got).IsZero() {
+							t.Fatalf("it says %+v, %v, want that Stripe is away", got, err)
+						}
+						text := err.Error()
+						if !strings.Contains(text, "resource_missing") || param == field && !strings.Contains(text, field) {
+							t.Errorf("it says %q, want the field %q and Stripe's code", text, field)
+						}
+						for _, never := range []string{part, "cdef", "price_gone", "sentence", "No such", "\n"} {
+							if strings.Contains(text, never) {
+								t.Errorf("it says %q, with %q in it", text, never)
+							}
+						}
+					})
+				})
+			}
+		}
+	}
+	if tried != 2 {
+		t.Errorf("%d calls were tried, want Checkout and Change", tried)
+	}
 }
 
 // TestTheListOfAllIsWalkedPageByPage: ten seconds are for each page, and whoever was stopped

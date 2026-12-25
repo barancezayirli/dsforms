@@ -2,6 +2,9 @@ package stripepay_test
 
 import (
 	"errors"
+	"fmt"
+	"maps"
+	"net/http"
 	"slices"
 	"sync"
 	"testing"
@@ -282,5 +285,141 @@ func TestTheNextChoiceDropsAChangeThatWaits(t *testing.T) { // PAY-AC10, design 
 				s.taken(t, 1500, 576)
 			}
 		})
+	}
+}
+
+// neverCame has somebody send a change that is lost on its way to Stripe. The old page is still
+// open, and send sends it from there once more.
+func (s *shop) neverCame(t *testing.T) (send func() (pay.Result, error)) {
+	t.Helper()
+	s.bought(stripetest.Good, s.small, s.extra)
+	send = func() (pay.Result, error) {
+		return s.client.Change(t.Context(), aKey, s.subscription, []string{s.big, s.extra}, s.at)
+	}
+	before := s.has()
+	s.between.from(func(_ int, r *http.Request) (*http.Response, error, bool) {
+		return nil, errCut, r.Method == http.MethodPost
+	})
+	if got, err := send(); !errors.Is(err, pay.ErrAway) || got != (pay.Result{}) {
+		t.Fatalf("cut off, it ends with %+v, %v", got, err)
+	}
+	s.between.from(nil)
+	if after := s.has(); after != before {
+		t.Fatalf("Stripe has\n%s\nso the change came to it", after)
+	}
+	return send
+}
+
+// thenKept is what somebody chooses and takes back, which leaves no trace at Stripe.
+var thenKept = map[string]func(t *testing.T, s *shop) error{
+	"less from the 1st on": func(t *testing.T, s *shop) error {
+		return errors.Join(s.client.ChangeLater(t.Context(), "less", s.subscription, s.without(s.extra)), s.client.KeepAsIs(t.Context(), "keep", s.subscription))
+	},
+	"the end on the 1st": func(t *testing.T, s *shop) error {
+		return errors.Join(s.client.CancelAtEnd(t.Context(), "end", s.subscription), s.client.KeepAsIs(t.Context(), "keep", s.subscription))
+	},
+}
+
+// without are the prices that hold now, but for one.
+func (s *shop) without(price string) (out []string) {
+	for _, one := range s.all("subscriptions", "customer", s.customer)[0]["items"].(map[string]any)["data"].([]any) {
+		if id := one.(map[string]any)["price"].(map[string]any)["id"].(string); id != price {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// TestAChangeThatNeverCameIsNotMadeLongAfter: what was taken back or kept since can't be seen at
+// Stripe, so after an hour nobody knows whether it is still wanted.
+func TestAChangeThatNeverCameIsNotMadeLongAfter(t *testing.T) { // PAY-AC10, design E34
+	t.Parallel()
+	since := maps.Clone(thenKept)
+	since["nothing"] = func(*testing.T, *shop) error { return nil }
+	for name, then := range since {
+		for _, age := range []time.Duration{time.Hour + time.Second, 2 * time.Hour, 25 * time.Hour} { // Stripe keeps a key for a day
+			t.Run(name+" since, sent again after "+age.String(), func(t *testing.T) {
+				t.Parallel()
+				s := opened(t)
+				send := s.neverCame(t)
+				s.Advance(s.at.Add(30 * time.Minute))
+				if err := then(t, s); err != nil {
+					t.Fatal(err)
+				}
+				s.Advance(s.at.Add(age))
+				before := s.has()
+				for n := range 2 {
+					if got, err := send(); !errors.Is(err, pay.ErrChanged) || errors.Is(err, pay.ErrAway) || got != (pay.Result{}) {
+						t.Errorf("time %d ends with %+v, %v, want that things have changed", n+1, got, err)
+					}
+				}
+				if after := s.has(); after != before {
+					t.Errorf("Stripe has\n%s\nwant what it had:\n%s", after, before)
+				}
+				s.taken(t, 576)
+			})
+		}
+	}
+}
+
+// TestAChangeThatNeverCameIsMadeWithinTheHour, once, for the sum that its page said.
+func TestAChangeThatNeverCameIsMadeWithinTheHour(t *testing.T) { // PAY-AC10, PAY-AC13, design E5
+	t.Parallel()
+	for _, age := range []time.Duration{0, time.Minute, time.Hour} {
+		t.Run("after "+age.String(), func(t *testing.T) {
+			t.Parallel()
+			s := opened(t)
+			send := s.neverCame(t)
+			s.Advance(s.at.Add(age))
+			for n := range 2 {
+				if got, err := send(); err != nil || got != (pay.Result{Outcome: pay.Done}) {
+					t.Errorf("time %d ends with %+v, %v, want that it is done", n+1, got, err)
+				}
+			}
+			s.taken(t, 769, 576) // 286 of the 744 hours are left: 1153 for the bigger plan, and 384 of the small one come back
+			if got := s.stands(t); !slices.Equal(ids(got.Prices), sorted(s.big, s.extra)) {
+				t.Errorf("it stands as %+v", got)
+			}
+		})
+	}
+}
+
+// TestAChangeThatWasMadeSaysSoAtAnyAge, or leads to its page once more while the bank is asked.
+func TestAChangeThatWasMadeSaysSoAtAnyAge(t *testing.T) { // PAY-AC10, design E5 and E33
+	t.Parallel()
+	since := maps.Clone(thenKept)
+	since["nothing"] = func(*testing.T, *shop) error { return nil }
+	for name, then := range since {
+		for _, card := range []stripetest.Card{stripetest.Good, stripetest.Asks} {
+			for _, age := range []time.Duration{2 * time.Hour, 25 * time.Hour, 20 * 24 * time.Hour} { // the last is in the month after
+				if card == stripetest.Asks && (name != "nothing" || age > 23*time.Hour) {
+					continue // that drops it
+				}
+				t.Run(fmt.Sprint(name, " since, with the card ", card, ", sent again after ", age), func(t *testing.T) {
+					t.Parallel()
+					s := opened(t)
+					s.bought(card, s.small, s.extra)
+					send := func() (pay.Result, error) {
+						return s.client.Change(t.Context(), aKey, s.subscription, []string{s.big, s.extra}, s.at)
+					}
+					first, err := send()
+					if err != nil || (first.Outcome == pay.ToConfirm) != (card == stripetest.Asks) {
+						t.Fatalf("at first it ends with %+v, %v", first, err)
+					}
+					s.Advance(s.at.Add(30 * time.Minute))
+					if err := then(t, s); err != nil {
+						t.Fatal(err)
+					}
+					s.Advance(s.at.Add(age))
+					before := s.has()
+					if got, err := send(); err != nil || got != first {
+						t.Errorf("it ends with %+v, %v, want %+v as at first", got, err, first)
+					}
+					if after := s.has(); after != before {
+						t.Errorf("Stripe has\n%s\nwant what it had:\n%s", after, before)
+					}
+				})
+			}
+		}
 	}
 }
