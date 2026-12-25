@@ -58,8 +58,10 @@ func (b *Background) askHowItStands(ctx context.Context, organization, by string
 
 // finishDeletions does what is left of each organization that is being deleted and that nobody
 // here is at work on. One that fails is left for the next start or night, with a line in the log,
-// and holds up no other.
+// and holds up no other. A stop ends what is being asked of Stripe, whoever began this.
 func (b *Background) finishDeletions(ctx context.Context) {
+	ctx, done := b.endedByStop(ctx)
+	defer done()
 	all, err := b.o.Main.BeingDeleted()
 	if err != nil {
 		log.Printf("deleting organizations: %s", withoutPaths(err))

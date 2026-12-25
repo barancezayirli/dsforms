@@ -41,8 +41,11 @@ func (m *Main) RoundDone(at time.Time) error {
 			return err
 		}
 		// A note of money that was settled after its organization was deleted would keep its id.
-		_, err := tx.Exec("DELETE FROM second_subscriptions WHERE paid_back = 1 AND told = 1 " +
-			"AND organization IN (SELECT id FROM deleted_organizations)")
+		// One of a payment for nobody stays as long as news of it may come again, which would
+		// have it told twice.
+		_, err := tx.Exec("DELETE FROM second_subscriptions WHERE paid_back = 1 AND told = 1 "+
+			"AND (organization IN (SELECT id FROM deleted_organizations) OR organization = '' AND noted_at < ?)",
+			dbconn.Timestamp(at.Add(-newsKept)))
 		return err
 	})
 	if err != nil {
