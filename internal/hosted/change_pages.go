@@ -165,21 +165,6 @@ func (o *Organization) payTurn(ctx context.Context, r *http.Request, turns map[s
 	return release, nil
 }
 
-// turned is payTurn for a press that asks no look first. Where it says false the press has been
-// answered: without the turn it goes back to page.
-func (o *Organization) turned(ctx context.Context, w http.ResponseWriter, r *http.Request, page string) (release func(), ok bool) {
-	release, err := o.payTurn(ctx, r, o.Behind.till.looks, nil)
-	switch {
-	case errors.Is(err, errNoTurn):
-		o.back(w, r, page, "error", couldNotBe)
-	case err != nil:
-		o.failed(w, r, err)
-	default:
-		return release, true
-	}
-	return release, false
-}
-
 // stillMay is the front door's question, asked once more.
 func (o *Organization) stillMay(r *http.Request) error {
 	if _, err := o.Main.Organization(o.ID); err != nil {
@@ -741,7 +726,8 @@ func (o *Organization) Keep(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, page, http.StatusSeeOther)
 	}
 	if errors.Is(err, errNoTurn) {
-		o.notDone(w, r)
+		flash.Set(w, o.SecretKey, o.Root, "error", couldNotBe)
+		to()
 		return
 	}
 	if err != nil {
@@ -754,7 +740,7 @@ func (o *Organization) Keep(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if billing && t.standing.Subscription != "" && !t.live(o.Behind.now()) {
-		o.back(w, r, o.billingPage(), "error", "Your plan has ended.")
+		o.back(w, r, o.billingPage(), "error", planHasEnded)
 		return
 	}
 	now := o.Behind.now()

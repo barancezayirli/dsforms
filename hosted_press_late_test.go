@@ -51,22 +51,22 @@ var latePresses = map[string]map[string]latePress{
 			return v.root + "/admin" + c.payFor("big") + "/card", nil
 		}},
 	},
+	// Only a cancelled organization can be deleted, so it is pressed as whoever does whose page was
+	// opened before the other owner cancelled.
+	"POST /admin/plan/cancel": {
+		"to cancel": {[]string{"small"}, func(_ *counter, v *visitor) (string, url.Values) { return v.root + "/admin" + cancelAt, nil }},
+	},
+	"POST /admin/plan/card": {
+		"the card, on the page of payment": {[]string{"small"}, func(_ *counter, v *visitor) (string, url.Values) { return v.root + "/admin" + cardAt, nil }},
+	},
+	"POST /admin/plan/receipts": {
+		"to have the receipts": {[]string{"small"}, func(_ *counter, v *visitor) (string, url.Values) { return v.root + "/admin" + receiptsAt, nil }},
+	},
 	"POST /admin/plan/keep": {
 		"to keep the plan": {[]string{"small"}, func(_ *counter, v *visitor) (string, url.Values) { return v.root + "/admin" + keepAt, nil }},
 		"to keep the plan while a month is unpaid": {[]string{unpaidMonth, "small"}, func(_ *counter, v *visitor) (string, url.Values) {
 			return v.root + "/admin" + keepAt, nil
 		}},
-	},
-	"POST /admin/plan/card": {
-		"the card of the plan": {[]string{"small"}, presses("/admin/plan/card")},
-	},
-	"POST /admin/plan/receipts": {
-		"the receipts": {[]string{"small"}, presses("/admin/plan/receipts")},
-	},
-	// A plan has to be cancelled for its organization to be deleted, so this one finds nothing
-	// left to do: who may press it is asked all the same.
-	"POST /admin/plan/cancel": {
-		"of one that is cancelled": {[]string{"small"}, presses("/admin/plan/cancel")},
 	},
 	"POST /admin/plan/fix": {
 		"to pay the month that is unpaid": {[]string{unpaidMonth, "small"}, presses("/admin/plan/fix")},

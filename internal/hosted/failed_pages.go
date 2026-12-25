@@ -329,7 +329,7 @@ func (o *Organization) FixCard(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, done := o.forStripe(r, payTime)
 	defer done()
-	release, ok := o.turned(ctx, w, r, fixPage(o.Root))
+	release, ok := o.inTurn(ctx, w, r, fixPage(o.Root))
 	defer release()
 	if !ok {
 		return

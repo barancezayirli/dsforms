@@ -695,10 +695,13 @@ func (c *Client) Subscriptions(ctx context.Context, customer, after string) (som
 	return c.page(ctx, customer, after, func(organization string) bool { return organization != "" })
 }
 
-// Unnamed are the subscriptions that name no organization, of a customer or with "" of all there
-// are: on a customer of ours somebody made them by hand at Stripe. None where Stripe has no such
-// customer.
+// Unnamed are the subscriptions of a customer that name no organization: on a customer of ours
+// somebody made them by hand at Stripe. None where Stripe has no such customer. Those of all
+// customers come with the reading of the whole list (pay.WithNameless).
 func (c *Client) Unnamed(ctx context.Context, customer string) (all []pay.Subscription, err error) {
+	if customer == "" {
+		return nil, nil
+	}
 	for after := ""; ; {
 		some, next, err := c.page(ctx, customer, after, func(organization string) bool { return organization == "" })
 		if errors.Is(err, pay.ErrMissing) {
@@ -743,6 +746,8 @@ func (c *Client) page(ctx context.Context, customer, after string, keep func(org
 		}
 		if keep(one.Metadata[metaOrganization]) {
 			some = append(some, listed(one))
+		} else if customer == "" {
+			pay.Nameless(ctx, listed(one))
 		}
 	}
 	if list.Meta().HasMore && len(all) > 0 {
