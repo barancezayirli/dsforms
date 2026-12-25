@@ -52,8 +52,12 @@ func (o *Organization) Billing(w http.ResponseWriter, r *http.Request) {
 	// Whoever comes back from the page of the card sees at once what was chosen there.
 	if r.URL.Query().Get("from") == fromCard {
 		if standing, err := o.Main.Standing(o.ID); err == nil && paid(standing, o.Behind.now()) {
-			release, _, _ := o.looked(ctx) // without an answer what is known stays
+			release, _, err := o.looked(ctx, r) // without an answer what is known stays
 			release()
+			if err != nil && !errors.Is(err, errNoTurn) {
+				o.failed(w, r, err)
+				return
+			}
 		}
 	}
 	t, err := o.terms()
@@ -303,6 +307,11 @@ func (o *Organization) BillCard(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, done := o.forStripe(r, payTime)
 	defer done()
+	release, ok := o.turned(ctx, w, r, o.billingPage())
+	defer release()
+	if !ok {
+		return
+	}
 	url, err := o.till().CardPage(ctx, standing.Customer, strings.TrimRight(o.BaseURL, "/")+o.billingPage()+"?from="+fromCard)
 	if err != nil {
 		o.unanswered("the page of the card", err)
@@ -320,6 +329,11 @@ func (o *Organization) SendReceipts(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, done := o.forStripe(r, payTime)
 	defer done()
+	release, ok := o.turned(ctx, w, r, o.billingPage())
+	defer release()
+	if !ok {
+		return
+	}
 	user, _ := auth.UserFromContext(r.Context())
 	if err := o.till().SendReceipts(ctx, standing.Customer, user.Username); err != nil {
 		o.unanswered("where the receipts go", err)
@@ -359,10 +373,14 @@ func (o *Organization) Cancel(w http.ResponseWriter, r *http.Request) {
 	defer done()
 	// Where Stripe doesn't answer, the end is written down all the same, and a later look does
 	// it.
-	release, held, _ := o.looked(ctx)
+	release, _, err := o.looked(ctx, r)
 	defer release()
-	if !held { // without the organization's turn nothing is written
+	if errors.Is(err, errNoTurn) { // without the organization's turn nothing is written
 		o.back(w, r, o.billingPage(), "error", couldNotBe)
+		return
+	}
+	if err != nil {
+		o.failed(w, r, err)
 		return
 	}
 	t, err := o.terms()

@@ -296,8 +296,8 @@ func (o *Organization) Pay(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 		http.Redirect(w, r, url, http.StatusSeeOther)
-	case errors.Is(err, service.ErrNotFound): // being deleted, as any later press finds it
-		o.NotFound(w, r)
+	case errors.Is(err, service.ErrNotFound) || errors.As(err, new(mayNot)):
+		o.failed(w, r, err)
 	case errors.Is(err, errPaid):
 		http.Redirect(w, r, o.Root+"/admin/plan?"+paidMark+"=1", http.StatusSeeOther)
 	case errors.Is(err, errChanged):
@@ -315,9 +315,12 @@ func (o *Organization) Pay(w http.ResponseWriter, r *http.Request) {
 // a new one, after whatever was open before was ended. wasOpen says that somebody was led to a
 // page before, which may have been paid.
 func (o *Organization) openPage(ctx context.Context, r *http.Request, c choice) (url string, wasOpen bool, err error) {
-	release, ok := o.Behind.turnIn(ctx, o.Behind.paying.turns, o.ID)
-	if !ok {
+	release, err := o.payTurn(ctx, r, o.Behind.paying.turns, nil)
+	if errors.Is(err, errNoTurn) {
 		return "", true, ctx.Err() // another press is at it, which may be led there
+	}
+	if err != nil {
+		return "", false, err
 	}
 	defer release()
 	url, key, wasOpen, err := o.wayTo(ctx, r, c)
@@ -350,10 +353,6 @@ func (o *Organization) spent(ctx context.Context, err error) bool {
 
 // wayTo is openPage in the organization's turn. key is that of the way it went by.
 func (o *Organization) wayTo(ctx context.Context, r *http.Request, c choice) (url, key string, wasOpen bool, err error) {
-	// Asked in the turn: a deletion that began meanwhile has closed what was open, or is about to.
-	if _, err := o.Main.Organization(o.ID); err != nil {
-		return "", "", false, err
-	}
 	kept, err := o.Main.Checkout(o.ID)
 	if err != nil {
 		return "", "", true, err

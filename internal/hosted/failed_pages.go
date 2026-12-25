@@ -130,9 +130,13 @@ func (o *Organization) cameBack(w http.ResponseWriter, r *http.Request, mark str
 	if missing(standing, now) {
 		ctx, done := o.forStripe(r, payTime)
 		defer done()
-		release, _, err := o.looked(ctx)
+		release, away, err := o.looked(ctx, r)
 		release()
-		if err != nil {
+		if err != nil && !errors.Is(err, errNoTurn) {
+			o.failed(w, r, err)
+			return
+		}
+		if away || err != nil {
 			flash.Set(w, o.SecretKey, o.Root, "error", outOfReach)
 		}
 		if standing, err = o.Main.Standing(o.ID); err != nil {
@@ -246,13 +250,16 @@ func (o *Organization) Press(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, done := o.forStripe(r, payTime)
 	defer done()
-	release, held, looked := o.looked(ctx)
+	release, unsure, err := o.looked(ctx, r)
 	defer release()
-	if !held {
+	if errors.Is(err, errNoTurn) {
 		o.back(w, r, fixPage(o.Root), "error", outOfReach)
 		return
 	}
-	unsure := looked != nil
+	if err != nil {
+		o.failed(w, r, err)
+		return
+	}
 	if !unsure {
 		// The look may have paid it, with a card that was changed meanwhile.
 		var page string
@@ -266,7 +273,7 @@ func (o *Organization) Press(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// Whatever the answer was, or where it was lost, it is read how it stands now.
-	looked = o.Behind.askAll(ctx, o.ID, why{})
+	looked := o.Behind.askAll(ctx, o.ID, why{})
 	now, err := o.Main.Standing(o.ID)
 	if err != nil {
 		o.Broke(w, err)
@@ -322,6 +329,11 @@ func (o *Organization) FixCard(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, done := o.forStripe(r, payTime)
 	defer done()
+	release, ok := o.turned(ctx, w, r, fixPage(o.Root))
+	defer release()
+	if !ok {
+		return
+	}
 	back := strings.TrimRight(o.BaseURL, "/") + fixPage(o.Root) + "?" + cameFrom + "=" + strconv.FormatInt(standing.Failed.Unix(), 10)
 	url, err := o.till().CardPage(ctx, standing.Customer, back)
 	if err != nil {

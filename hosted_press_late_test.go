@@ -1,0 +1,246 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"maps"
+	"net/http"
+	"net/url"
+	"runtime/pprof"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/dbfail"
+	ofservice "github.com/barancezayirli/formward/internal/hosted"
+	"github.com/barancezayirli/formward/internal/pay"
+	"github.com/barancezayirli/formward/internal/postbox"
+	"github.com/barancezayirli/formward/internal/roles"
+	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
+)
+
+// Whoever presses a button of paying waits for the turn of the organization (T24 of phase 3). By
+// the time they have it the organization may be deleted, or they may own it no more: the front
+// door let them in before that. Each address of paying that is pressed is tried here, as the
+// route table has it.
+
+// latePress is a button of paying, in a state in which it does something.
+type latePress struct {
+	paid    []string // what Acme pays for, cancelled so that it can be deleted; nil for nothing
+	presses func(c *counter, v *visitor) (path string, form url.Values)
+}
+
+// latePresses has a line for each POST of paying and each thing that it can do. A task that adds a
+// button (T25, T26, T27) adds its line here: what is paid by then, whatever else has to be so done
+// at the beginning of presses, and what the page would send; until then the test below names it.
+var latePresses = map[string]map[string]latePress{
+	"POST /admin/plan/choose/{plan}": {
+		"the first payment": {nil, func(c *counter, v *visitor) (string, url.Values) { return c.ticks(v, c.opensPay(v, "small"), goOn) }},
+		"a bigger plan": {[]string{"small"}, func(c *counter, v *visitor) (string, url.Values) {
+			o := c.offers(v, "big")
+			return o.path, o.form
+		}},
+		"a smaller plan": {[]string{"big"}, func(c *counter, v *visitor) (string, url.Values) { return c.downOn(v, c.opensPay(v, "small")) }},
+	},
+	"POST /admin/plan/choose/{plan}/card": {
+		"another card": {[]string{"small"}, func(c *counter, v *visitor) (string, url.Values) {
+			return v.root + "/admin" + c.payFor("big") + "/card", nil
+		}},
+	},
+	"POST /admin/plan/keep": {
+		"to keep the plan": {[]string{"small"}, func(_ *counter, v *visitor) (string, url.Values) { return v.root + "/admin" + keepAt, nil }},
+		"to keep the plan while a month is unpaid": {[]string{unpaidMonth, "small"}, func(_ *counter, v *visitor) (string, url.Values) {
+			return v.root + "/admin" + keepAt, nil
+		}},
+	},
+	"POST /admin/plan/card": {
+		"the card of the plan": {[]string{"small"}, presses("/admin/plan/card")},
+	},
+	"POST /admin/plan/receipts": {
+		"the receipts": {[]string{"small"}, presses("/admin/plan/receipts")},
+	},
+	// A plan has to be cancelled for its organization to be deleted, so this one finds nothing
+	// left to do: who may press it is asked all the same.
+	"POST /admin/plan/cancel": {
+		"of one that is cancelled": {[]string{"small"}, presses("/admin/plan/cancel")},
+	},
+	"POST /admin/plan/fix": {
+		"to pay the month that is unpaid": {[]string{unpaidMonth, "small"}, presses("/admin/plan/fix")},
+	},
+	"POST /admin/plan/fix/card": {
+		"another card for the month that is unpaid": {[]string{unpaidMonth, "small"}, presses("/admin/plan/fix/card")},
+	},
+}
+
+// unpaidMonth, before what is paid for, has the month after it refused by the bank.
+const unpaidMonth = "a month is unpaid"
+
+// presses is a button that sends nothing with it.
+func presses(path string) func(*counter, *visitor) (string, url.Values) {
+	return func(_ *counter, v *visitor) (string, url.Values) { return v.root + path, nil }
+}
+
+// firstAway is a Stripe that keeps whoever asks first waiting, in the turn, and has no answer then.
+type firstAway struct {
+	ofservice.Till
+	armed       atomic.Bool
+	asked, free chan struct{}
+}
+
+func (f *firstAway) is() bool {
+	if !f.armed.CompareAndSwap(true, false) {
+		return false
+	}
+	close(f.asked)
+	<-f.free
+	return true
+}
+
+func (f *firstAway) Subscriptions(ctx context.Context, customer, after string) ([]pay.Subscription, string, error) {
+	if f.is() {
+		return nil, "", pay.ErrAway
+	}
+	return f.Till.Subscriptions(ctx, customer, after)
+}
+
+func (f *firstAway) Checkout(ctx context.Context, key string, order pay.Order) (pay.Page, error) {
+	if f.is() {
+		return pay.Page{}, pay.ErrAway
+	}
+	return f.Till.Checkout(ctx, key, order)
+}
+
+// standsInTheTurn says whether what was begun with this label waits for the turn of an
+// organization now: nothing else of the program tells of it.
+func standsInTheTurn(label string) bool {
+	var all bytes.Buffer
+	_ = pprof.Lookup("goroutine").WriteTo(&all, 1)
+	return slices.ContainsFunc(strings.Split(all.String(), "\n\n"), func(one string) bool {
+		return strings.Contains(one, fmt.Sprintf("%q", label)) && strings.Contains(one, ".turnIn+")
+	})
+}
+
+// TestAPressThatWaitedIsAskedForAnew: once it has the turn it is answered as the front door answers
+// the next one. Stripe is asked for nothing that takes money or changes something, nothing is
+// written down, also not for later, and nobody has an email.
+func TestAPressThatWaitedIsAskedForAnew(t *testing.T) { // PAY-AC11, PAY-AC37, PAY-R5, PAY-R21, design §3, E18
+	t.Parallel()
+	meanwhile := map[string]func(c *counter) error{
+		"the organization is deleted": func(c *counter) error { return c.main.DeleteOrganization(c.acme, acmeName, c.ada.ID) },
+		"she is taken out":            func(c *counter) error { return c.main.RemoveMember(c.acme, c.mia.ID, c.ada.ID) },
+		"she is made a plain member":  func(c *counter) error { c.becomes(c.mia, c.acme, roles.Member); return nil },
+	}
+	there := aCounter(t, aMarchDay).addressesOfPaying()
+	for name := range there {
+		if strings.HasPrefix(name, "POST ") && !strings.HasSuffix(name, "/*") && len(latePresses[name]) == 0 {
+			t.Errorf("PAY-AC37 nobody said how %s is pressed: add it to latePresses", name)
+		}
+	}
+	for name, states := range latePresses {
+		if _, is := there[name]; !is {
+			t.Errorf("PAY-AC37 %s is not there", name)
+		}
+		for what, one := range states {
+			for _, happens := range slices.Sorted(maps.Keys(meanwhile)) {
+				t.Run(what+", and "+happens, func(t *testing.T) {
+					t.Parallel()
+					c := one.counter(t)
+					first := &firstAway{asked: make(chan struct{}), free: make(chan struct{})}
+					c.startsAgain(func(d *hostedDeps) {
+						c.asBefore(d)
+						first.Till, d.till = d.till, first
+					})
+					ada, mia := c.owner(), c.anotherOwner()
+					path, form := one.presses(c, mia)
+					begins := func() { _ = c.behind.Look(context.WithoutCancel(t.Context()), c.acme) }
+					if one.paid == nil { // then nothing is looked at, and another press has the turn
+						to, sends := one.presses(c, ada)
+						begins = func() { ada.post(to, sends) }
+					}
+					c.settled()
+					first.armed.Store(true)
+					over := make(chan struct{})
+					go func() { defer close(over); begins() }()
+					c.awaitsIt("the turn to be taken", first.asked)
+
+					answers := make(chan answer, 1)
+					go pprof.Do(context.Background(), pprof.Labels("press", t.Name()), func(context.Context) { answers <- mia.post(path, form) })
+					support.Comes(t, "the press to stand in the turn, or to be answered", func() (any, bool) {
+						return nil, len(answers) > 0 || standsInTheTurn(t.Name())
+					})
+					if len(answers) > 0 {
+						t.Errorf("PAY-AC37 it takes no turn: it is answered while another one has it, %d", (<-answers).status)
+						close(first.free)
+						return
+					}
+					c.must(meanwhile[happens](c))
+					main, writes, paid, letters := dbfail.Keep(t, c.main.DB()), c.writes(), c.paidAll(), len(c.letters.Got())
+					close(first.free)
+					c.awaitsIt("who had the turn", over)
+					a := support.Within(t, support.Hangs, answers, "the answer to the press")
+					c.settled()
+
+					if changed := main.Changed(); changed != "" {
+						t.Errorf("PAY-AC37 it writes down\n%s", changed)
+					}
+					c.passes(time.Minute)
+					c.behind.LookAtStripe(t.Context()) // which does what was left for later
+					c.settled()
+					if n := c.writes() - writes; n != 0 {
+						t.Errorf("PAY-AC37 Stripe is asked to change something %d times", n)
+					}
+					c.is("PAY-AC37 paid is", c.paidAll(), paid)
+					if all := c.letters.Got(); len(all) != letters {
+						t.Errorf("PAY-AC37 %d emails go out, the last is %q", len(all)-letters, all[len(all)-1].Open(t).Subject)
+					}
+					next := mia.post(path, form)
+					if a.status != next.status || a.to != next.to || mainOf(a).words != mainOf(next).words {
+						t.Errorf("PAY-AC11 it is answered %d, to %q: %.300s\nand the next press %d, to %q: %.300s", a.status, a.to, mainOf(a).words, next.status, next.to, mainOf(next).words)
+					}
+					if happens == "the organization is deleted" && a.status != http.StatusNotFound {
+						t.Errorf("PAY-AC37 of a deleted one it is answered %d, want 404", a.status)
+					}
+				})
+			}
+		}
+	}
+}
+
+// counter is the service with Acme as the press needs it.
+func (p latePress) counter(t *testing.T) *counter {
+	t.Helper()
+	if p.paid != nil {
+		paid := p.paid
+		if paid[0] == unpaidMonth {
+			paid = paid[1:]
+		}
+		c := aPayerWithMail(t, midMarch(), paid...)
+		if len(paid) == len(p.paid) {
+			c.notes()
+		}
+		// The letter that fillTwo has left to go to its waitlist is none of a press.
+		support.Comes(t, "the letter to the waitlist to be out", func() (any, bool) {
+			used := 0 // in whichever month
+			err := c.main.DB().QueryRow("SELECT COALESCE(SUM(emails), 0) FROM emails_used WHERE organization_id = ?", c.acme).Scan(&used)
+			return fmt.Sprint(used, " used, ", len(c.letters.Got()), " out, ", err), used == 2 && len(c.letters.Got()) == 2
+		})
+		if len(paid) < len(p.paid) { // cancelled once it has failed, or there is no next month
+			c.paysNextWith(stripetest.Refused)
+			c.turnsTo(utc(time.April, 1, 12, 0))
+			if owed := c.owed(); len(owed) != 1 {
+				t.Fatalf("open are %v, so this tests no month that is unpaid", owed)
+			}
+			c.notes()
+			c.settled()
+		}
+		return c
+	}
+	letters := postbox.Open(t)
+	c := aCounter(t, midMarch(), func(d *hostedDeps) { d.sendsTo(letters) })
+	c.letters = letters
+	return c
+}

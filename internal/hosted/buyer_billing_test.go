@@ -38,10 +38,13 @@ func (b *buyer) heard() {
 	b.goes(time.Second)
 }
 
-func (b *buyer) sends(who, path string) got { b.t.Helper(); return b.asksAt(0, who, "POST", path, nil) }
+func (b *buyer) pushes(who, path string) got {
+	b.t.Helper()
+	return b.asksAt(0, who, "POST", path, nil)
+}
 
-// lands is the page of payment that a press leads back to.
-func (b *buyer) lands(what, who string, g got) got {
+// landsBack is the page of payment that a press leads back to.
+func (b *buyer) landsBack(what, who string, g got) got {
 	b.t.Helper()
 	if g.code != http.StatusSeeOther || g.to != billing {
 		b.t.Fatalf("%s it is answered %d, to %q, want back to the page of payment: %s", what, g.code, g.to, g.words)
@@ -100,7 +103,7 @@ func TestAMonthThatWasNotPaidIsOnThePageOfPayment(t *testing.T) { // PAY-AC23, P
 	t.Parallel()
 	atTheTill(t, func(t *testing.T, b *buyer) {
 		customer, _ := b.paying("small")
-		at := b.sends(ada, theCard).to
+		at := b.pushes(ada, theCard).to
 		b.stripe.Picks(at, stripetest.Refused)
 		b.goes(time.Until(time.Date(2027, time.April, 1, 12, 0, 0, 0, time.UTC)))
 		b.heard()
@@ -137,7 +140,7 @@ func TestAnInvoiceIsAFileOfItsOwners(t *testing.T) { // PAY-AC23, PAY-R5, PAY-R1
 			}
 		}
 		mended := b.stripe.Breaks("* *", stripetest.Away)
-		b.has("PAY-R16 while Stripe is away", b.lands("PAY-R16", ada, b.opens(ada, "/plan/invoices/"+id)), "That invoice can't be had right now.", "Your invoices can't be shown now.", "Small plan, $11.00 every month.")
+		b.has("PAY-R16 while Stripe is away", b.landsBack("PAY-R16", ada, b.opens(ada, "/plan/invoices/"+id)), "That invoice can't be had right now.", "Your invoices can't be shown now.", "Small plan, $11.00 every month.")
 		mended()
 
 		// A customer that Stripe has no more has no invoices either, and the page is there.
@@ -158,10 +161,10 @@ func TestTheCardIsChosenAtStripeAndSeenAtOnce(t *testing.T) { // PAY-AC24, PAY-R
 	t.Parallel()
 	atTheTill(t, func(t *testing.T, b *buyer) {
 		for _, path := range []string{theCard, receipts, cancelling} {
-			b.has("PAY-R5 whoever pays nothing sends "+path, b.lands("PAY-R5 "+path, ada, b.sends(ada, path)), "Nothing to pay")
+			b.has("PAY-R5 whoever pays nothing sends "+path, b.landsBack("PAY-R5 "+path, ada, b.pushes(ada, path)), "Nothing to pay")
 		}
 		b.paying("small")
-		at := b.sends(ada, theCard)
+		at := b.pushes(ada, theCard)
 		if at.code != http.StatusSeeOther || !strings.HasPrefix(at.to, "https://card.example/p/") {
 			t.Fatalf("PAY-AC24 it is answered %d, to %q, want to Stripe's page of the card", at.code, at.to)
 		}
@@ -174,10 +177,10 @@ func TestTheCardIsChosenAtStripeAndSeenAtOnce(t *testing.T) { // PAY-AC24, PAY-R
 		// Back from there while Stripe is away what was known stays, and a press says so.
 		mended := b.stripe.Breaks("* *", stripetest.Away)
 		b.has("PAY-R16 back from there", b.follows(ada, back), "Visa ending in 3184", "Your invoices can't be shown now.")
-		b.has("PAY-R16 to the card", b.lands("PAY-R16", ada, b.sends(ada, theCard)), "The payment page does not open right now.")
-		b.has("PAY-R16 the receipts", b.lands("PAY-R16", mia, b.sends(mia, receipts)), "We can't reach our payment provider right now.")
+		b.has("PAY-R16 to the card", b.landsBack("PAY-R16", ada, b.pushes(ada, theCard)), "The payment page does not open right now.")
+		b.has("PAY-R16 the receipts", b.landsBack("PAY-R16", mia, b.pushes(mia, receipts)), "We can't reach our payment provider right now.")
 		mended()
-		b.has("PAY-R11 the receipts", b.lands("PAY-R11", mia, b.sends(mia, receipts)), "Receipts to zz-mia@")
+		b.has("PAY-R11 the receipts", b.landsBack("PAY-R11", mia, b.pushes(mia, receipts)), "Receipts to zz-mia@")
 	})
 }
 
@@ -200,7 +203,7 @@ func TestAPlanIsCancelledAndKept(t *testing.T) { // PAY-AC25, PAY-R8, plan.billi
 					t.Errorf("PAY-AC25 a question asks Stripe %d times, and that it ends is %v", n, b.ends(subscription))
 				}
 				for _, who := range []string{ada, mia} { // and once more by the other owner
-					page := b.lands("PAY-AC25", who, b.sends(who, cancelling))
+					page := b.landsBack("PAY-AC25", who, b.pushes(who, cancelling))
 					b.has("plan.billing.cancelled", page, says.ends, "Your plan ends on March 31.", "Next payment None", nothingGoes)
 					if page.says("Cancel the plan") || !b.ends(subscription) {
 						t.Errorf("PAY-AC25 cancelled, that it ends at Stripe is %v, and it says %s", b.ends(subscription), page.words)
@@ -209,7 +212,7 @@ func TestAPlanIsCancelledAndKept(t *testing.T) { // PAY-AC25, PAY-R8, plan.billi
 				if g := b.asksAt(0, ada, "POST", cancelling, url.Values{"ask": {"first"}}); g.to != billing {
 					t.Errorf("PAY-AC25 cancelled already, the question is answered %d, to %q", g.code, g.to)
 				}
-				page := b.lands("PAY-AC25", mia, b.asksAt(0, mia, "POST", keeping, url.Values{"from": {"payment"}}))
+				page := b.landsBack("PAY-AC25", mia, b.asksAt(0, mia, "POST", keeping, url.Values{"from": {"payment"}}))
 				b.has("PAY-AC25 kept", page, says.goesOn, says.keeps)
 				if b.ends(subscription) || page.says("Your plan ends on") {
 					t.Errorf("PAY-AC25 kept, that it ends at Stripe is %v, and it says %s", b.ends(subscription), page.words)
@@ -227,7 +230,7 @@ func TestInTheFirstHoursAPlanEndsAtOnce(t *testing.T) { // PAY-AC25, PAY-R9, des
 		b.goes(time.Until(time.Date(2027, time.April, 1, 5, 0, 0, 0, time.UTC)))
 		b.has("PAY-R9", b.opens(ada, billing), "If you cancel, the plan ends at once.")
 		b.has("PAY-R9 the question", b.asksAt(0, ada, "POST", cancelling, url.Values{"ask": {"first"}}), "The plan ends at once.", nothingGoes)
-		b.has("PAY-AC25", b.lands("PAY-AC25", ada, b.sends(ada, cancelling)), "is on the Start plan.")
+		b.has("PAY-AC25", b.landsBack("PAY-AC25", ada, b.pushes(ada, cancelling)), "is on the Start plan.")
 		b.is("PAY-AC25 it has", b.gets(0), "Start with 0 emails")
 		b.goes(12 * time.Hour)
 		b.is("PAY-R14 paid is", b.money(customer), "1 taken, 0 back")
@@ -241,7 +244,7 @@ func TestWhileStripeIsAwayACancellationIsWrittenDown(t *testing.T) { // PAY-AC25
 	atTheTill(t, func(t *testing.T, b *buyer) {
 		_, subscription := b.paying("small")
 		mended := b.stripe.Breaks("* *", stripetest.Away)
-		page := b.lands("PAY-R16", ada, b.sends(ada, cancelling))
+		page := b.landsBack("PAY-R16", ada, b.pushes(ada, cancelling))
 		b.has("design E7", page, "We can't reach our payment provider right now.", beingConfirmed)
 		if page.says("Your plan has ended") || page.says("could not be done") || b.ends(subscription) {
 			t.Errorf("design E7 Stripe is away, that it ends there is %v, and it says %s", b.ends(subscription), page.words)
@@ -262,9 +265,9 @@ func TestWhateverIsRefusedThePageOfPaymentIsWhole(t *testing.T) { // PAY-AC23, P
 	for what, does := range map[string]func(b *buyer) got{
 		"the page":     func(b *buyer) got { return b.opens(ada, billing) },
 		"a file":       func(b *buyer) got { return b.opens(ada, "/plan/invoices/in_none") },
-		"the card":     func(b *buyer) got { return b.sends(ada, theCard) },
+		"the card":     func(b *buyer) got { return b.pushes(ada, theCard) },
 		"the question": func(b *buyer) got { return b.asksAt(0, ada, "POST", cancelling, url.Values{"ask": {"first"}}) },
-		"to cancel":    func(b *buyer) got { return b.sends(ada, cancelling) },
+		"to cancel":    func(b *buyer) got { return b.pushes(ada, cancelling) },
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
@@ -294,10 +297,10 @@ func TestWhateverIsRefusedThePageOfPaymentIsWhole(t *testing.T) { // PAY-AC23, P
 							is, err := b.reading().PaidChange(b.ids[0])
 							b.must(err)
 							if g.code < 500 && is.Key == "" && !b.ends(subscription) {
-								b.has("PAY-AC25 nothing was done, as it went on "+refused, b.lands("PAY-AC25 "+refused, ada, g), "could not be done")
+								b.has("PAY-AC25 nothing was done, as it went on "+refused, b.landsBack("PAY-AC25 "+refused, ada, g), "could not be done")
 							}
 							// Written down or not, the next press does it, and the page says so.
-							b.has("PAY-AC25 pressed again after it went on "+refused, b.lands("PAY-AC25 "+refused, ada, b.sends(ada, cancelling)), "Your plan ends on March 31.")
+							b.has("PAY-AC25 pressed again after it went on "+refused, b.landsBack("PAY-AC25 "+refused, ada, b.pushes(ada, cancelling)), "Your plan ends on March 31.")
 							if !b.ends(subscription) {
 								t.Errorf("PAY-AC25 pressed again after it went on %s, at Stripe it goes on", refused)
 							}
@@ -321,14 +324,14 @@ func TestACancellationWithoutItsTurnChangesNothing(t *testing.T) { // PAY-AC25, 
 		go func() { done <- b.r.Look(t.Context(), b.ids[0]) }()
 		<-arrived
 		began := time.Now()
-		g := b.sends(ada, cancelling)
+		g := b.pushes(ada, cancelling)
 		if took := time.Since(began); took > 10*time.Second+100*time.Millisecond {
 			t.Errorf("design E7 she waits for %v", took)
 		}
 		letGo()
 		b.must(<-done)
 		b.goes(time.Second)
-		page := b.lands("PAY-AC25", ada, g)
+		page := b.landsBack("PAY-AC25", ada, g)
 		b.has("PAY-AC25", page, "That could not be done. Your plan is as it was before.", "Small plan, $11.00 every month.")
 		is, err := b.reading().PaidChange(b.ids[0])
 		b.must(err)

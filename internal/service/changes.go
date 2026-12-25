@@ -96,7 +96,7 @@ func (m *Main) KeepPaidChange(organization string, c PaidChange) error {
 		kept = append(kept, string(text))
 	}
 	res, err := m.db.Exec("INSERT OR REPLACE INTO changes (organization_id, key, kind, plan, prices, before, after, turn, page, until, held, copied_at) "+
-		"SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM organizations WHERE id = ?",
+		"SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM organizations WHERE id = ? AND leaving_at IS NULL",
 		c.Key, c.Kind, c.Plan, kept[0], kept[1], kept[2], inNanos(c.Turn), c.Page, inNanos(c.Until), kept[3], inNanos(c.CopiedAt), organization)
 	if err := dbconn.Reached(res, err, noOrganization(organization)); err != nil {
 		return fmt.Errorf("keep what is being changed: %w", err)
