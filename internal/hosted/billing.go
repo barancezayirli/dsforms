@@ -215,7 +215,7 @@ func (o *Organization) cancelQuestion(t terms, name string) handler.Question {
 	if len(t.extras) == 0 || t.price == nil {
 		text = strings.Replace(text, " and its extras", "", 1)
 	}
-	if !now.Before(monthBegins(turn)) {
+	if !now.Before(pay.MonthBegins(turn)) {
 		text = "The plan ends at once. " + name + " is then on " + first + ", and nothing is deleted."
 	}
 	return handler.Question{Title: "Cancel the plan?", Text: text, Yes: "Cancel the plan", No: "Keep the plan"}
@@ -343,8 +343,10 @@ func (o *Organization) Cancel(w http.ResponseWriter, r *http.Request) {
 		to()
 		return
 	}
+	at := o.Behind.now()
+	turn := pay.NextPayment(at)
 	change := service.PaidChange{Key: uuid.NewString(), Kind: service.ChangeLess, Plan: t.planOf(nil).ID,
-		Turn: turnOf(t.standing, o.Behind.now()), Before: t.note, After: []pay.Price{}, Held: t.current()}
+		Turn: turn, Until: confirmableUntil(at, turn), Before: t.note, After: []pay.Price{}, Held: t.current()}
 	if err := o.Main.KeepPaidChange(o.ID, change); err != nil {
 		o.Broke(w, err)
 		return

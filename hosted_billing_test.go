@@ -117,7 +117,7 @@ func (c *counter) bill(v *visitor) answer {
 // anInvoice is a row of the list there: "April 1, 2027 $18.00 paid", and where its file is.
 type anInvoice struct{ says, file string }
 
-var aCell = regexp.MustCompile(`(?s)<t[dh][\s>].*?</t[dh]>`)
+var aBillCell = regexp.MustCompile(`(?s)<t[dh][\s>].*?</t[dh]>`)
 
 // invoiceRows are those of a page from top to bottom, each by its first three cells.
 func (a answer) invoiceRows() (all []anInvoice) {
@@ -126,7 +126,7 @@ func (a answer) invoiceRows() (all []anInvoice) {
 		for _, row := range strings.Split(body, "<tr")[1:] {
 			var one anInvoice
 			var says []string
-			for _, cell := range aCell.FindAllString(row, -1) {
+			for _, cell := range aBillCell.FindAllString(row, -1) {
 				_, words := readHTML(cell)
 				says = append(says, strings.TrimSpace(words))
 			}

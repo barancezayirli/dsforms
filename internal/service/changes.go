@@ -27,6 +27,11 @@ const (
 	// ChangeRefused is a bigger plan that the bank said no to: it is kept until an owner has
 	// read that, and what was noted before is noted again meanwhile.
 	ChangeRefused = "refused"
+	// ChangeUnread is one that the bank said no to, with what was noted before it there again:
+	// it only waits to be read.
+	ChangeUnread = "unread"
+	// ChangeDenied is one that Stripe refused at a look after the press: it only waits to be read.
+	ChangeDenied = "denied"
 	// ChangeLost is a plan that was kept, or chosen in the place of an end, too late: what was
 	// noted before has begun. Only the emails about it are left.
 	ChangeLost = "lost"
@@ -125,7 +130,8 @@ func (m *Main) PaidChangeOver(organization, key string) error {
 // wait for the bank, and those where its time for that is over.
 func (m *Main) ChangesDue(now time.Time) ([]string, error) {
 	ids, err := dbconn.All(m.db, dbconn.Text,
-		"SELECT organization_id FROM changes WHERE page = '' OR until < ? ORDER BY organization_id LIMIT ?", inNanos(now), mostNews)
+		"SELECT organization_id FROM changes WHERE (page = '' OR until < ?) AND kind NOT IN (?, ?) ORDER BY organization_id LIMIT ?",
+		inNanos(now), ChangeUnread, ChangeDenied, mostNews)
 	if err != nil {
 		return nil, fmt.Errorf("list what is being changed: %w", err)
 	}
