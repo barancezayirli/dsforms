@@ -249,7 +249,7 @@ CREATE TABLE IF NOT EXISTS exports (
     user_id         TEXT NOT NULL,
     asked_at        DATETIME NOT NULL,
     state           TEXT NOT NULL CHECK (state IN ('making', 'ready', 'failed')),
-    tries           INTEGER NOT NULL DEFAULT 0,
+    begun           INTEGER NOT NULL DEFAULT 0,
     name            TEXT NOT NULL DEFAULT '',
     size            INTEGER NOT NULL DEFAULT 0,
     until           DATETIME NOT NULL DEFAULT '',
