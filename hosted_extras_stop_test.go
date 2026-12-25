@@ -419,7 +419,7 @@ func TestAnExtraThatGivesFormsIsStopped(t *testing.T) { // PAY-AC16, PAY-R8, des
 	c.takesOver()
 	ada := c.owner()
 	c.hasForms(ada, 5) // the first plan has three
-	mainOf(c.asksToStop(ada, "Room")).saysAll(t, "plan.extra.stop", "Stop Room?", "It works until March 31, which is paid.", "After that you have 3 forms.")
+	mainOf(c.asksToStop(ada, "Room")).saysAll(t, "plan.extra.stop", "Stop “Room”?", "It works until March 31, which is paid.", "After that you have 3 forms.")
 	c.stops(ada, "Room")
 	c.itIs(at(2027, 4, 1, 13, 0))
 	c.takesOver()
@@ -449,7 +449,7 @@ func TestNobodyButAnOwnerTouchesAnExtra(t *testing.T) { // PAY-AC16, PAY-AC11, P
 	// An admin sees what there is and what is used of it, and no price and no button.
 	c.becomes(c.mia, c.acme, roles.Admin)
 	a := plainly(mainOf(c.as(c.mia, c.acme).at("/plan")))
-	a.saysAll(t, "plan.usage.admin", emailRow, "of 470", "470 emails a month", whoCan)
+	a.saysAll(t, "plan.usage.admin", emailRow, "of 470", "40 emails a month", whoCan)
 	a.saysNone(t, "plan.usage.admin", "$", "Add", stopsIt, keepsIt)
 	if strings.Contains(a.body, extrasAt) {
 		t.Error("PAY-R5 the page leads an admin to an extra")

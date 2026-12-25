@@ -234,7 +234,7 @@ func TestAnExtraCostsWhatItsPageNames(t *testing.T) { // PAY-AC16, PAY-AC17, PAY
 			if !done {
 				t.Fatalf("PAY-AC16 pressed at once nothing was done: %.600s", mainOf(a).words)
 			}
-			a.saysAll(t, "plan.extra.added", emailIsOn, "Acme zz-acme is on the Small plan.", "470 emails a month")
+			a.saysAll(t, "plan.extra.added", emailIsOn, "Acme zz-acme is on the Small plan.", "0 of 470", "40 emails a month")
 			a.rowOf(t, "Email").saysAll(t, "plan.extra.on", "430 emails for $7.00 a month.")
 			c.is("PAY-AC17 it has", c.has(c.acme), mailOnMid)
 			mainOf(c.allAgrees("PAY-AC16 a moment later", ada)).saysNone(t, "PAY-AC16 a moment later", emailIsOn)
@@ -280,15 +280,15 @@ func TestEmailIsAddedToTheFirstPlan(t *testing.T) { // PAY-AC16, PAY-AC17, PAY-D
 	a.saysAll(t, "PAY-D6 left without paying", "Nothing was paid, and nothing changed.")
 	c.is("PAY-D6 left without paying it has", c.has(c.acme), onStart)
 	c.allAgrees("PAY-D6 left without paying", ada)
-	if n := len(c.open()); n != 0 {
-		t.Errorf("design E29 %d payment pages can still be paid", n)
-	}
 
 	p = c.ofStripe("PAY-D6 once more", ada.post(path, form))
+	if n := len(c.open()); n != 1 { // to leave one only reads, and to go on again is one page still
+		t.Errorf("design E29 %d payment pages can be paid, want one", n)
+	}
 	c.pays(p)
 	c.is("PAY-R7 paid, and nobody has asked Stripe yet: it has", c.has(c.acme), onStart)
 	a = c.comes(ada, p.Back)
-	a.saysAll(t, "plan.extra.added", emailIsOn, "Acme zz-acme is on the Start plan.", "Next payment on April 1, 2027.", "3 forms", "430 emails a month")
+	a.saysAll(t, "plan.extra.added", emailIsOn, "Acme zz-acme is on the Start plan.", "Next payment on April 1, 2027.", "3 forms", "0 of 430")
 	mainOf(a).saysNone(t, "PAY-D6", "plan now", keepMine)
 	c.is("PAY-AC17 it has", c.has(c.acme), mailOnMain)
 	c.is("PAY-D6 Stripe has", c.saidThere(), "Email")
@@ -342,18 +342,18 @@ func TestAnExtraOnEachPlan(t *testing.T) { // PAY-AC16, PAY-AC17, PAY-AC4, PAY-R
 	t.Parallel()
 	for what, one := range map[string]struct {
 		begins func(c *counter)
-		line   string
+		plans  string // the emails of the plan itself, "" for none
 		has    string
 	}{
-		"a plan with emails of its own": {func(c *counter) { c.paysFor(stripetest.Good, "small") }, "470 emails a month", mailOnMid},
-		"the biggest":                   {func(c *counter) { c.paysFor(stripetest.Good, "big") }, "840 emails a month", mailOnBig},
+		"a plan with emails of its own": {func(c *counter) { c.paysFor(stripetest.Good, "small") }, "40 emails a month", mailOnMid},
+		"the biggest":                   {func(c *counter) { c.paysFor(stripetest.Good, "big") }, "410 emails a month", mailOnBig},
 		"one that isn't sold any more": {func(c *counter) {
 			c.alsoSells("old", "Old", 500, "formward=plan place=2 forms=8 users=7 submissions=600 held_days=9 emails=0 agents=no")
 			c.paysFor(stripetest.Good, "old")
 			c.inStripe("POST", "products/"+c.product["old"], "active", "false")
 			c.takesOver()
-		}, "430 emails a month", "Old with 430 emails"},
-		"one that was given by hand": {func(c *counter) { c.must(c.main.PutOnPlan(c.acme, c.product["big"])) }, "840 emails a month", mailOnBig},
+		}, "", "Old with 430 emails"},
+		"one that was given by hand": {func(c *counter) { c.must(c.main.PutOnPlan(c.acme, c.product["big"])) }, "410 emails a month", mailOnBig},
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
@@ -368,18 +368,16 @@ func TestAnExtraOnEachPlan(t *testing.T) { // PAY-AC16, PAY-AC17, PAY-AC4, PAY-R
 				c.adds(ada, "mail")
 			}
 			c.is("PAY-AC17 it has", c.has(c.acme), one.has)
-			a := plainly(ada.at("/plan"))
-			a.saysAll(t, "PAY-AC16 the numbers are one", one.line)
-			if n := strings.Count(mainOf(a).words, "emails a month"); n != 1 {
-				t.Errorf("PAY-AC16 the emails of a month are on %d lines, want one with the sum", n)
-			}
+			before := 0
+			_, err := fmt.Sscan(strings.Fields(strings.SplitN(one.has, " with ", 2)[1])[0], &before)
+			c.must(err)
+			a := mainOf(plainly(ada.at("/plan")))
+			a.saysAll(t, "PAY-AC16 what is used is of the sum", fmt.Sprintf("0 of %d", before), one.plans)
+			a.saysNone(t, "PAY-AC16 the plan gives what it gives", fmt.Sprintf("%d emails a month", before))
 			// More or fewer of them in Stripe is more or fewer here, with the next look.
 			c.inStripe("POST", "products/"+c.product["mail"], "metadata[emails]", "500")
 			c.takesOver()
 			p, err := c.main.InForce(c.acme)
-			c.must(err)
-			before := 0
-			_, err = fmt.Sscan(strings.SplitN(one.line, " ", 2)[0], &before)
 			c.must(err)
 			if p.Emails != before+70 {
 				t.Errorf("PAY-AC17 with 70 more in Stripe it has %d emails, want %d", p.Emails, before+70)
@@ -458,7 +456,7 @@ func TestTheEmailsOfTheMonthAreCountedOnThePlan(t *testing.T) { // PAY-AC16, PAY
 	plainly(ada.at("/plan")).saysAll(t, "plan.extra.over with a plan alone", emailRow, "2 of 2", "The 2 emails of March are used", over)
 	c.adds(ada, "mail")
 	a := plainly(ada.at("/plan"))
-	a.saysAll(t, "plan.extra.on", emailRow, "2 of 7", "7 emails a month")
+	a.saysAll(t, "plan.extra.on", emailRow, "2 of 7", "2 emails a month")
 	mainOf(a).saysNone(t, "plan.extra.on", "are used")
 	uses(7)
 	a = plainly(ada.at("/plan"))
@@ -490,7 +488,7 @@ func TestTwoExtrasHaveARowEach(t *testing.T) { // PAY-AC16, PAY-AC4, PAY-R3
 		t.Error("PAY-R1 the extras don't stand in the order that is set in Stripe")
 	}
 	o := c.offersExtra(ada, "room")
-	o.page.saysAll(t, "plan.extra.add", "Add Room")
+	o.page.saysAll(t, "plan.extra.add", "Add “Room”")
 	if got := o.page.said(t, "Extra"); got != "Room, 5 forms" {
 		t.Errorf("plan.extra.add the extra is %q", got)
 	}
@@ -501,7 +499,7 @@ func TestTwoExtrasHaveARowEach(t *testing.T) { // PAY-AC16, PAY-AC4, PAY-R3
 	if !done {
 		t.Fatalf("PAY-AC16 nothing was done: %.500s", mainOf(b).words)
 	}
-	b.saysAll(t, "plan.extra.added", "Room is on.", "18 forms")
+	b.saysAll(t, "plan.extra.added", "Room is on.", "of 18", "13 forms")
 	b.saysNone(t, "plan.extra.added", emailIsOn)
 	c.adds(ada, "mail")
 	c.allAgrees("PAY-AC16 with both", ada)

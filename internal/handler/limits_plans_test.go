@@ -107,8 +107,9 @@ func TestEachLimitLeadsAnOwnerToThePlans(t *testing.T) { // PAY-AC40, PAY-R23, l
 	}
 }
 
-// TestMoreEmailsAreAdded to the plan that somebody has: the boxes about emails lead there, whether
-// or not a plan has more too, and no other box does (T25 of phase 3).
+// TestMoreEmailsAreAdded to the plan that somebody has: the box of a plan without emails leads there,
+// that of a month whose emails are used where no plan has more of them, and no other box does (T25 of
+// phase 3).
 func TestMoreEmailsAreAdded(t *testing.T) { // PAY-AC21, PAY-AC40, PAY-R19, form.notify.extra
 	t.Parallel()
 	const itsExtra = "/o/one/admin/plan/extras/mail"
@@ -133,11 +134,15 @@ func TestMoreEmailsAreAdded(t *testing.T) { // PAY-AC21, PAY-AC40, PAY-R19, form
 				continue
 			}
 			ofEmails++
-			links := itsLink.FindAllStringSubmatch(page, -1)
-			if len(links) != 1 || links[0][1] != "btn btn-primary" || html.UnescapeString(links[0][2]) != itsExtra || strings.TrimSpace(links[0][3]) != "Add email" {
-				t.Errorf("PAY-AC21 %s: the box has the links %q, want the one button that adds email", name, links)
+			to, says, not := itsExtra, "Add email", "See plans"
+			if plansToo && name == "emails, used up" {
+				to, says, not = itsPlans, "See plans", "Add email"
 			}
-			if strings.Contains(words, "See plans") || strings.Contains(words, "Ask us") || strings.Contains(words, "bigger plan") {
+			links := itsLink.FindAllStringSubmatch(page, -1)
+			if len(links) != 1 || links[0][1] != "btn btn-primary" || html.UnescapeString(links[0][2]) != to || strings.TrimSpace(links[0][3]) != says {
+				t.Errorf("PAY-AC21 %s, a plan has more: %v: the box has the links %q, want the one button %q", name, plansToo, links, says)
+			}
+			if strings.Contains(words, not) || strings.Contains(words, "Ask us") || strings.Contains(words, "bigger plan") {
 				t.Errorf("PAY-AC21 %s: an owner reads %q", name, words)
 			}
 			if strings.Contains(others, "<a ") || strings.Contains(others, itsExtra) || !strings.HasSuffix(theyRead, " ada@example.com, the owner, can change the plan.") {

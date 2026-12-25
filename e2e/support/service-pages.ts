@@ -111,6 +111,11 @@ const toTheInvoices = async (here: Here, { extras = false, how = 'is charged' as
   await here.page.goto(at('/admin/plan/payment')(here.hosted));
   await expect(button(here.page, 'Cancel the plan')).toBeVisible();
 };
+/** Three o'clock on the 1st: the month before is over, and the new one isn't charged yet. */
+const toTheFirstHours = async ({ stripe, page }: Here) => {
+  await stripe.turnsTo(new Date(Date.UTC(stripe.now().getUTCFullYear(), stripe.now().getUTCMonth() + 1, 1, 3)));
+  await page.reload();
+};
 /** Cancels it there, and says yes to the question. */
 const cancels = async ({ page }: Here) => {
   await button(page, 'Cancel the plan').click();
@@ -794,14 +799,22 @@ export const ofTheService: ServiceState[] = [
   } },
   { name: 'the question before the plan is cancelled, in the first hours of a month', template: 'plan_billing.html', who: owner, sells: sold, drawn: { not: 'the box of the other questions, with the end that holds at once' }, act: async (here) => {
     await toTheInvoices(here);
-    await here.stripe.turnsTo(new Date(Date.UTC(here.stripe.now().getUTCFullYear(), here.stripe.now().getUTCMonth() + 1, 1, 3)));
-    await here.page.reload();
+    await toTheFirstHours(here);
     await button(here.page, 'Cancel the plan').click();
     await expect(here.page.getByRole('dialog').getByRole('button', { name: 'Keep the plan' })).toBeVisible();
   } },
   { name: 'the page that asks before the plan is cancelled', template: 'ask.html', who: owner, sells: sold, drawn: { not: 'the words of the question before the plan is cancelled on a page, for a browser without a script' }, act: async (here) => {
     await toTheInvoices(here);
     await sendsUnasked(here.page, here.page.locator('form[data-confirm]'), 'Cancel the plan?');
+  } },
+  { name: 'the page that asks before the plan is cancelled, with its extras', template: 'ask.html', who: owner, sells: sold, drawn: { not: 'the same words, which name the extras too' }, act: async (here) => {
+    await toTheInvoices(here, { extras: true });
+    await sendsUnasked(here.page, here.page.locator('form[data-confirm]'), 'You keep the plan and its extras until');
+  } },
+  { name: 'the page that asks before the plan is cancelled, in the first hours of a month', template: 'ask.html', who: owner, sells: sold, drawn: { not: 'the same words, with the end that holds at once' }, act: async (here) => {
+    await toTheInvoices(here);
+    await toTheFirstHours(here);
+    await sendsUnasked(here.page, here.page.locator('form[data-confirm]'), 'The plan ends at once.');
   } },
   { name: 'payment and invoices, cancelled', template: 'plan_billing.html', who: owner, sells: sold, drawn: 'plan.billing.cancelled', act: async (here) => {
     await toTheInvoices(here, { extras: true });
@@ -938,6 +951,11 @@ export const ofTheService: ServiceState[] = [
   { name: 'the page that asks before an extra is stopped', template: 'ask.html', who: owner, sells: sold, drawn: { not: 'the words of "plan.extra.stop" on a page, for a browser without a script' }, act: async (here) => {
     await withTheExtra(here);
     await sendsUnasked(here.page, main(here.page).locator('[data-extra] form[data-confirm]').first(), 'Stop email?');
+  } },
+  { name: 'the page that asks before an extra is stopped, in the first hours of a month', template: 'ask.html', who: owner, sells: sold, drawn: { not: 'the words of "plan.extra.stop" with the end that holds at once' }, act: async (here) => {
+    await withTheExtra(here);
+    await toTheFirstHours(here);
+    await sendsUnasked(here.page, main(here.page).locator('[data-extra] form[data-confirm]').first(), 'so it stops now');
   } },
   { name: 'the plans, with an extra that is on', template: 'plan_choose.html', who: owner, sells: sold, drawn: words('plan.extra.on'), act: async (here) => {
     await toThePlansAgain(here, true);

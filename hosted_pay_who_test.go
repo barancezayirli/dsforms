@@ -161,7 +161,7 @@ func TestAnAdminSeesThePlanAndWhoCanChangeIt(t *testing.T) { // PAY-AC11, PAY-R5
 	c.becomes(c.mia, c.acme, roles.Admin)
 	mia := c.as(c.mia, c.acme)
 	a := plainly(mainOf(mia.at("/plan")))
-	a.saysAll(t, "plan.usage.admin", "Acme zz-acme is on the Small plan.", "What you use", "of 1,700", "13 forms", "12 users", "470 emails a month", "ada@people.example, the owner, can change the plan.")
+	a.saysAll(t, "plan.usage.admin", "Acme zz-acme is on the Small plan.", "What you use", "of 1,700", "13 forms", "12 users", "of 470", "40 emails a month", "ada@people.example, the owner, can change the plan.")
 	a.saysNone(t, "plan.usage.admin", "Upgrade", "See plans", "Change plan", askUs, "$", "Payment and invoices", "Next payment", "4242")
 	for _, el := range a.elements {
 		if to := el.attr("href"); strings.Contains(to, "/admin/plan/") || strings.HasPrefix(to, "mailto:") {
