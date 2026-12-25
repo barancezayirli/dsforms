@@ -255,9 +255,11 @@ func TestFormsComeBackBeyondThePlan(t *testing.T) { // ORG-AC31, ORG-AC16
 }
 
 // TestWhoeverLeftGetsNoEmailOfTheFormsThatComeBack: at none of the addresses they had while they
-// were in it, however it is written, and at once. Whoever is in it, and an address that was
-// never a member's, stay.
-func TestWhoeverLeftGetsNoEmailOfTheFormsThatComeBack(t *testing.T) { // ORG-AC31, ORG-AC14, ORG-R9
+// were in it, however it is written, and at once, also where their account is gone and nothing of
+// them is kept. So goes every address that nobody here knows. Whoever is in it stays, and so does
+// an address from outside that was asked for its yes. The command says of how many forms one was
+// taken off, and names none.
+func TestWhoeverLeftGetsNoEmailOfTheFormsThatComeBack(t *testing.T) { // ORG-AC31, ORG-AC14, ORG-R9, PAY-AC39
 	o := newOffices(t)
 	joins := func(who access.User) {
 		t.Helper()
@@ -273,10 +275,12 @@ func TestWhoeverLeftGetsNoEmailOfTheFormsThatComeBack(t *testing.T) { // ORG-AC3
 		who.Username = to
 		return who
 	}
-	ann, kim := o.friend("ann"), o.friend("kim")
+	ann, kim, lee := o.friend("ann"), o.friend("kim"), o.friend("lee")
 	joins(o.eve)
 	joins(o.mia)
 	joins(kim)
+	joins(lee)
+	moves(lee, "lee1@people.example")
 	forms := map[string]struct{ to, then string }{
 		"to-eve":   {"eve@people.example", ""},
 		"to-eve-2": {`"Eve E." <EVE@people.example>`, ""},
@@ -286,15 +290,25 @@ func TestWhoeverLeftGetsNoEmailOfTheFormsThatComeBack(t *testing.T) { // ORG-AC3
 		// Ann, who is in it now, took this one after Eve had it.
 		"to-ann": {"eve1@people.example", "eve1@people.example"},
 		// Kim's account is gone, and her forms are not settled yet.
-		"to-kim":    {"kim@people.example", ""},
-		"to-others": {"shop@elsewhere.example", "shop@elsewhere.example"},
-		"to-nobody": {"", ""},
+		"to-kim": {"kim@people.example", ""},
+		// Lee's account is gone, and it was settled: nothing here knows her any more.
+		"to-lee":   {"Lee <LEE1@people.example>", ""},
+		"to-lee-2": {"lee@people.example", ""},
+		// From outside: one said yes, one was asked, and one said yes to another organization.
+		"to-others":    {"The shop <Shop@elsewhere.example>", "The shop <Shop@elsewhere.example>"},
+		"to-asked":     {"sales@elsewhere.example", "sales@elsewhere.example"},
+		"to-elsewhere": {"desk@elsewhere.example", ""},
+		"to-unknown":   {"lost@elsewhere.example", ""},
+		"to-nobody":    {"", ""},
 	}
 	o.does(o.file(o.box), "DELETE FROM forms")
 	for id, f := range forms {
 		o.adds(o.box, service.AForm, id)
 		o.puts(o.file(o.box), "forms", record{"id": id, "name": "zz", "email_to": f.to})
 	}
+	_, err := o.NewNoticeLink(o.box, "sales@elsewhere.example", later.Add(time.Hour), true, func() (func(), bool) { return func() {}, true })
+	o.must(err)
+	o.saidYes(o.acme, "desk@elsewhere.example")
 	given := o.copies()
 	o.at(later)
 	// Eve has another address by now, and is out. That was settled: nobody is left to be taken
@@ -306,6 +320,9 @@ func TestWhoeverLeftGetsNoEmailOfTheFormsThatComeBack(t *testing.T) { // ORG-AC3
 	o.must(o.RemoveMember(o.box, o.eve.ID, o.ada.ID))
 	o.must(o.RemoveMember(o.box, o.mia.ID, o.ada.ID))
 	joins(o.mia)
+	asLee, err := o.CheckPassword("lee1@people.example", passphrase)
+	o.must(err)
+	o.must(o.DeleteAccount(asLee))
 	leavers, err := o.Leavers(o.box)
 	o.must(err)
 	for _, email := range leavers {
@@ -313,12 +330,24 @@ func TestWhoeverLeftGetsNoEmailOfTheFormsThatComeBack(t *testing.T) { // ORG-AC3
 	}
 	_, err = o.DB().Exec("DELETE FROM users WHERE id = ?", kim.ID)
 	o.must(err)
-	o.putsBack(given)
-	is := o.kept(o.file(o.box))
+	said := o.putsBack(given)
+	is, off := o.kept(o.file(o.box)), 0
 	for id, f := range forms {
+		if f.to != f.then {
+			off++
+		}
 		if to := is.where(t, "forms", id)["email_to"]; to != f.then {
 			t.Errorf("ORG-AC14 %s writes to %q after it, want %q", id, to, f.then)
 		}
+	}
+	if want := fmt.Sprintf("%d forms send no email any more", off); !strings.Contains(said, want) {
+		t.Errorf("PAY-AC39 it does not say %q:\n%s", want, said)
+	}
+	if strings.Contains(said, ".example") {
+		t.Errorf("PAY-AC39 it names an address:\n%s", said)
+	}
+	if again := o.putsBack(o.copies()); strings.Contains(again, "no email any more") {
+		t.Errorf("PAY-AC39 with nothing to take off it says:\n%s", again)
 	}
 }
 

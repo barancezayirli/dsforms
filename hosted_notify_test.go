@@ -1159,15 +1159,21 @@ func TestAVisitorWaitsForNoneOfThis(t *testing.T) { // ORG-AC36, ORG-AC19
 	}
 }
 
-// TestAnOrganizationPutBackFromACopy: its forms name what they named, a yes counts as it is now,
-// and no link goes out.
-func TestAnOrganizationPutBackFromACopy(t *testing.T) { // ORG-AC36, ORG-AC31
+// TestAnOrganizationPutBackFromACopy: a yes counts as it is now, an address that was asked stays
+// on its form, one that nobody here knows any more comes off, and no link goes out.
+func TestAnOrganizationPutBackFromACopy(t *testing.T) { // ORG-AC36, ORG-AC31, PAY-AC39
 	t.Parallel()
 	w := newWritesTo(t)
 	ada := w.as(w.ada, w.acme)
 	asked, gone := w.form(w.acme, "asked"), w.form(w.acme, "gone")
 	w.saves(ada, asked, stranger)
 	w.saves(ada, gone, "other@lind.example")
+	unknown := w.form(w.acme, "unknown")
+	w.in(w.acme, func(s *store.Store) { // as one is on it whose account is gone since
+		if _, err := s.DB().Exec("UPDATE forms SET email_to = 'lost@lind.example' WHERE id = ?", unknown); err != nil {
+			t.Fatal(err)
+		}
+	})
 	p, backups := w.beside()
 	given := w.copies(p, backups)
 
@@ -1183,11 +1189,15 @@ func TestAnOrganizationPutBackFromACopy(t *testing.T) { // ORG-AC36, ORG-AC31
 	if n := w.to(stranger) + w.to("other@lind.example"); n != 2 {
 		t.Errorf("ORG-AC36 the addresses got %d emails before and after it was put back, want a link each", n)
 	}
-	if got := w.toldBy(w.acme); !strings.Contains(got, "Form asked="+stranger) || !strings.Contains(got, "Form gone=other@lind.example") {
+	if got := w.toldBy(w.acme); !strings.Contains(got, "Form asked="+stranger) || !strings.Contains(got, "Form gone=other@lind.example") || strings.Contains(got, "lost@") {
 		t.Fatalf("ORG-AC31 the forms write to %s", got)
 	}
 	w.message(asked, "zz-back.")
 	w.message(gone, "zz-gone.")
+	w.message(unknown, "zz-unknown.")
+	if n := w.to("lost@lind.example"); n != 0 {
+		t.Errorf("PAY-AC39 an address that nobody knows has %d emails", n)
+	}
 	if w.told("zz-back.") != 1 || w.told("zz-gone.") != 0 {
 		t.Errorf("ORG-AC36 after it was put back an address that said yes has %d emails, one that never did %d; want 1 and 0", w.told("zz-back."), w.told("zz-gone."))
 	}

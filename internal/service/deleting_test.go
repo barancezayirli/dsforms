@@ -267,7 +267,8 @@ func TestAnAccountGoesWithAllThatIsItsAlone(t *testing.T) { // PAY-AC39, PAY-R22
 }
 
 // TestTheAddressCanSignUpAgain as one that never had an account: it waits for its link, is in
-// nothing, may make its one organization, and nothing of before is its own.
+// nothing, may make its one organization, and nothing of before is its own. That it may make another free one is meant: a second address does
+// the same, and to hold it back something of the person would have to be kept.
 func TestTheAddressCanSignUpAgain(t *testing.T) { // PAY-AC39, ORG-AC1, ORG-AC35
 	t.Parallel()
 	p := aParting(t)
