@@ -166,7 +166,7 @@ func TestAPressThatWaitedIsAskedForAnew(t *testing.T) { // PAY-AC11, PAY-AC37, P
 					}
 					c.is("PAY-AC37 paid is", c.paidAll(), paid)
 					if all := c.letters.Got(); len(all) != letters {
-						t.Errorf("PAY-AC37 %d emails go out", len(all)-letters)
+						t.Errorf("PAY-AC37 %d emails go out, the last is %q", len(all)-letters, all[len(all)-1].Open(t).Subject)
 					}
 					next := mia.post(path, form)
 					if a.status != next.status || a.to != next.to || mainOf(a).words != mainOf(next).words {
@@ -187,6 +187,12 @@ func (p latePress) counter(t *testing.T) *counter {
 	if p.paid != nil {
 		c := aPayerWithMail(t, midMarch(), p.paid...)
 		c.notes()
+		// The letter that fillTwo has left to go to its waitlist is none of a press.
+		support.Comes(t, "the letter to the waitlist to be out", func() (any, bool) {
+			used := 0 // in whichever month
+			err := c.main.DB().QueryRow("SELECT COALESCE(SUM(emails), 0) FROM emails_used WHERE organization_id = ?", c.acme).Scan(&used)
+			return fmt.Sprint(used, " used, ", len(c.letters.Got()), " out, ", err), used == 2 && len(c.letters.Got()) == 2
+		})
 		return c
 	}
 	letters := postbox.Open(t)
