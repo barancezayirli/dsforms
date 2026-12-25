@@ -258,13 +258,9 @@ func (h *UsersHandler) account(w http.ResponseWriter, r *http.Request, s Account
 // deleted, or the question alone where the script lays it over the page that is there.
 func (h *UsersHandler) ShowDeleting(w http.ResponseWriter, r *http.Request, status int, q DeleteQuestion) {
 	q.Root, q.Back = h.Root, "account"
-	name := "base"
-	if piece(w, r) {
-		name = "drawer"
-	}
 	data := h.account(w, r, AccountState{})
 	data.Delete, data.Behind = &q, true
-	h.send(w, "account.html", name, status, data)
+	h.RenderAsked(w, r, "account.html", status, data)
 }
 
 // UpdatePassword handles POST to change the current user's password.

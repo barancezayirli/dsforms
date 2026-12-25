@@ -71,28 +71,35 @@ func init() {
 		if !ok {
 			return nil
 		}
-		q := found.(*Queries)
-		q.mu.Lock()
-		defer q.mu.Unlock()
-		who, beside := whoAsks()
-		if q.away || q.alone && beside {
-			return nil
-		}
-		q.n++
-		q.who = append(q.who, who)
-		if q.fail != nil && q.fail(q.n) {
-			if q.with != nil {
-				return q.with
-			}
-			return errRefused
-		}
-		wait, err := waitOf(conn)
-		q.waited = append(q.waited, wait)
-		if err == nil && q.wait != 0 {
-			_, err = conn.ExecContext(context.Background(), fmt.Sprint("PRAGMA busy_timeout = ", q.wait), nil)
-		}
-		return err
+		return found.(*Queries).comes(conn)
 	})
+}
+
+// comes counts a query as it is given its connection, or refuses it.
+func (q *Queries) comes(conn sqlite.ExecQuerierContext) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.away {
+		return nil
+	}
+	who, beside := whoAsks()
+	if q.alone && beside {
+		return nil
+	}
+	q.n++
+	q.who = append(q.who, who)
+	if q.fail != nil && q.fail(q.n) {
+		if q.with != nil {
+			return q.with
+		}
+		return errRefused
+	}
+	wait, err := waitOf(conn)
+	q.waited = append(q.waited, wait)
+	if err == nil && q.wait != 0 {
+		_, err = conn.ExecContext(context.Background(), fmt.Sprint("PRAGMA busy_timeout = ", q.wait), nil)
+	}
+	return err
 }
 
 // waitOf is how many milliseconds a connection waits for a lock before it gives up.
@@ -163,7 +170,8 @@ func NewFile(t testing.TB) string {
 }
 
 // Watch starts to watch a database in a file, after the test has filled it. From
-// then on each query opens a connection of its own, which is what can be refused.
+// then on each query opens a connection of its own, which is what can be refused. The program
+// may be asking the database all the while, so nothing is set in it but by its own methods.
 func Watch(t testing.TB, db *sql.DB) *Queries {
 	t.Helper()
 	Unsynced(t, db)
@@ -386,6 +394,7 @@ type Kept struct {
 	t      testing.TB
 	db     *sql.DB
 	tables []string
+	hang   map[string][]string // on each table those that refer to it, by their names in small letters
 	// aside is a connection that writes nothing, for SQLite to tell it whether
 	// another has, and as the answer when the rows were last as they were kept.
 	aside *sql.Conn
@@ -397,7 +406,7 @@ type Kept struct {
 type look struct {
 	at      int64
 	changed string
-	same    bool // also in how often each row is there
+	tables  map[string]bool // those with a row that is new, gone, or there another number of times
 }
 
 const copied = "zz_kept_"
@@ -425,6 +434,23 @@ func Keep(t testing.TB, db *sql.DB) *Kept {
 	}
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
+	}
+	k.hang = map[string][]string{}
+	for _, name := range k.tables {
+		to, err := db.Query(`SELECT DISTINCT lower("table") FROM pragma_foreign_key_list(?)`, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for to.Next() {
+			var on string
+			if err := to.Scan(&on); err != nil {
+				t.Fatal(err)
+			}
+			k.hang[on] = append(k.hang[on], name)
+		}
+		if err := errors.Join(to.Err(), to.Close()); err != nil {
+			t.Fatal(err)
+		}
 	}
 	k.do(func(exec func(string)) {
 		for _, name := range k.tables {
@@ -456,28 +482,43 @@ func (k *Kept) version() (n int64) {
 
 // Back puts every row back to where it was. When they are there it does nothing, also when
 // something else was written since, such as a trigger of a sweep: a sweep asks far more often
-// than it changes, and to write every table again is most of what it costs.
+// than it changes, and to write every table again is most of what it costs. So it writes only
+// the tables that changed, and those that hang on them, whose rows may go with theirs.
 func (k *Kept) Back() {
 	k.t.Helper()
 	if k.version() == k.as {
 		return
 	}
 	defer func() { k.as = k.version() }()
-	if k.look().same {
+	touched := map[string]bool{}
+	var touch func(name string)
+	touch = func(name string) {
+		if !touched[name] {
+			touched[name] = true
+			for _, one := range k.hang[strings.ToLower(name)] {
+				touch(one)
+			}
+		}
+	}
+	for name := range k.look().tables {
+		touch(name)
+	}
+	if len(touched) == 0 {
 		return
 	}
 	// A rule that the database keeps by a trigger would refuse a table without its rows,
 	// or change what is put back. Those that keep a search are needed for it.
-	rules := k.rules()
+	rules := k.rules(touched)
 	k.do(func(exec func(string)) {
 		exec("PRAGMA defer_foreign_keys = ON")
 		for name := range rules {
 			exec("DROP TRIGGER " + name)
 		}
-		for _, name := range k.tables {
+		written := slices.DeleteFunc(slices.Clone(k.tables), func(name string) bool { return !touched[name] })
+		for _, name := range written {
 			exec("DELETE FROM " + name)
 		}
-		for _, name := range k.tables {
+		for _, name := range written {
 			exec(fmt.Sprintf("INSERT INTO %s SELECT * FROM %s%s", name, copied, name))
 		}
 		for _, name := range slices.Sorted(maps.Keys(rules)) {
@@ -486,11 +527,16 @@ func (k *Kept) Back() {
 	})
 }
 
-// rules is the triggers that don't write to a table SQLite keeps for a search, and what
-// makes each.
-func (k *Kept) rules() map[string]string {
+// rules is the triggers of these tables that don't write to one SQLite keeps for a search, and
+// what makes each. To take one off and put it on again changes the schema, which every
+// connection reads anew then.
+func (k *Kept) rules(of map[string]bool) map[string]string {
 	k.t.Helper()
-	rows, err := k.db.Query(`SELECT name, sql FROM sqlite_master t WHERE type = 'trigger'
+	var names []string
+	for name := range of {
+		names = append(names, "'"+strings.ToLower(name)+"'")
+	}
+	rows, err := k.db.Query(`SELECT name, sql FROM sqlite_master t WHERE type = 'trigger' AND lower(tbl_name) IN (` + strings.Join(names, ", ") + `)
 		AND NOT EXISTS (SELECT 1 FROM sqlite_master v WHERE v.sql LIKE 'CREATE VIRTUAL%' AND instr(t.sql, v.name) > 0)`)
 	if err != nil {
 		k.t.Fatal(err)
@@ -547,7 +593,7 @@ func (k *Kept) look() look {
 	// In one go: each query by itself takes the lock of the file and gives it back.
 	k.rows("BEGIN")
 	defer k.rows("COMMIT")
-	now, counts := look{at: at}, []string{}
+	now, counts := look{at: at, tables: map[string]bool{}}, []string{}
 	for _, name := range k.tables {
 		for sign, query := range map[string]string{
 			"+ ": fmt.Sprintf("SELECT * FROM %s EXCEPT SELECT * FROM %s%s", name, copied, name),
@@ -555,11 +601,16 @@ func (k *Kept) look() look {
 		} {
 			for _, row := range k.rows(query) {
 				now.changed += sign + name + " " + row + "\n"
+				now.tables[name] = true
 			}
 		}
-		counts = append(counts, fmt.Sprintf("(SELECT COUNT(*) FROM %s) <> (SELECT COUNT(*) FROM %s%s)", name, copied, name))
+		counts = append(counts, fmt.Sprintf("SELECT '%s' WHERE (SELECT COUNT(*) FROM %s) <> (SELECT COUNT(*) FROM %s%s)", name, name, copied, name))
 	}
-	now.same = now.changed == "" && k.rows("SELECT " + strings.Join(append(counts, "0"), " OR "))[0] == "0"
+	if len(counts) > 0 {
+		for _, name := range k.rows(strings.Join(counts, " UNION ALL ")) {
+			now.tables[name] = true
+		}
+	}
 	k.last = now
 	return now
 }

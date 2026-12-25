@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"html"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -53,13 +54,19 @@ const (
 
 func atTheTill(t *testing.T, do func(t *testing.T, b *buyer)) {
 	t.Helper()
+	atTheTillOf(t, func(is hosted.Till) hosted.Till { return is }, do)
+}
+
+// atTheTillOf is atTheTill where the service asks Stripe by way of something else.
+func atTheTillOf(t *testing.T, by func(hosted.Till) hosted.Till, do func(t *testing.T, b *buyer)) {
+	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
 		s := newShop(t, 2)
 		s.from(march)
 		s.goes(0)
 		b := &buyer{shop: s, people: map[string]access.User{}, jars: map[string]map[string]string{ada: {}, mia: {}, omar: {}},
 			frames: handler.Base{SecretKey: "zz-secret", BaseURL: "https://forms.example/", Templates: hosted.Frames(t), Hosted: true}}
-		b.r = s.starts(setup{till: s.client, polls: day, clock: time.Now})
+		b.r = s.starts(setup{till: by(s.client), polls: day, clock: time.Now})
 		b.r.LookAtStripe(context.Background())
 		s.goes(time.Second)
 		s.by(func(m *service.Main) error {
@@ -102,13 +109,19 @@ type got struct {
 func (g got) says(words string) bool { return strings.Contains(g.words, words) }
 
 // asksAt is a request to a page of organization n, by somebody who is signed in there.
-func (b *buyer) asksAt(n int, who, method, path string, form url.Values) (g got) {
+func (b *buyer) asksAt(n int, who, method, path string, form url.Values) got {
+	b.t.Helper()
+	return b.sendsAt(n, who, method, path, strings.NewReader(form.Encode()))
+}
+
+// sendsAt is asksAt with a form that comes as slowly as body gives it.
+func (b *buyer) sendsAt(n int, who, method, path string, body io.Reader) (g got) {
 	b.t.Helper()
 	id, role := b.ids[n], roles.Owner
 	if who == omar {
 		role = roles.Admin
 	}
-	req := httptest.NewRequest(method, "/o/"+id+"/admin"+path, strings.NewReader(form.Encode()))
+	req := httptest.NewRequest(method, "/o/"+id+"/admin"+path, body)
 	req.Host = "another.example" // which says nothing about where the service is
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	for name, value := range b.jars[who] {
@@ -120,13 +133,15 @@ func (b *buyer) asksAt(n int, who, method, path string, form url.Values) (g got)
 		base := b.frames
 		base.Root, base.Nav = "/o/"+id, o.Store
 		base.Plan = hosted.AgentPages{Main: b.r.base, ID: id, Contact: runner, Clock: time.Now, Sells: true}
-		page := &hosted.Organization{Base: base, ID: id, Main: b.r.base, Store: o.Store, Behind: b.r.Background}
+		page := &hosted.Organization{Base: base, ID: id, Accounts: b.accountsOf(b.r), Main: b.r.base, Store: o.Store, Behind: b.r.Background}
 		r := chi.NewRouter()
 		r.Route("/o/{org}/admin/plan", func(r chi.Router) {
 			r.Get("/", page.Plan)
 			r.Get("/choose", page.ChoosePlan)
 			r.Get("/choose/{plan}", page.PayPage)
 			r.Post("/choose/{plan}", page.Pay)
+			r.Post("/choose/{plan}/card", page.Card)
+			r.Post("/keep", page.Keep)
 		})
 		r.ServeHTTP(w, req)
 		return nil

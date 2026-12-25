@@ -1,0 +1,406 @@
+package hosted
+
+import (
+	"context"
+	"crypto/hmac"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"log"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/flash"
+	"github.com/barancezayirli/formward/internal/pay"
+	"github.com/barancezayirli/formward/internal/service"
+)
+
+// What is paid, what is noted for the next 1st, and finishing what an owner chose. A change is
+// written down before Stripe is asked, and every look finishes what is left of it: after a stop
+// or a lost answer the same is done, once. The pages are in change_pages.go.
+
+// bought is an extra that is paid for, at the price that is paid.
+type bought struct {
+	extra service.Extra
+	price pay.Price
+}
+
+// terms is what an organization pays for, and what is noted for the next 1st.
+type terms struct {
+	standing pay.Standing // as it is now
+	change   service.PaidChange
+	plan     service.Plan // the one that is paid for, or the first one
+	price    *pay.Price   // what is paid for it, nil on the first plan
+	extras   []bought
+	// note is what is wanted from the 1st on: nil where nothing changes, empty where nothing is
+	// paid from then on. What waits to be asked of Stripe counts as noted, so that each choice
+	// builds on the last. stripes is what Stripe has noted, by the last look.
+	note, stripes []pay.Price
+	plans         []service.Plan
+	// over says that the plan has ended here, and begun that what was noted has come here, though
+	// Stripe turns the month only later.
+	over, begun bool
+}
+
+// forBank says that the bank wants the owner to confirm the payment of the change.
+func forBank(c service.PaidChange) bool { return c.Kind == service.ChangeMore && c.Page != "" }
+
+func (o *Organization) terms() (t terms, err error) {
+	if t.standing, err = o.Main.Standing(o.ID); err != nil {
+		return t, err
+	}
+	now, kept := o.Behind.now(), t.standing
+	t.over, t.standing = kept.Over(now), kept.At(now)
+	if t.change, err = o.Main.PaidChange(o.ID); err != nil {
+		return t, err
+	}
+	t.begun = begun(t.change, kept, now)
+	if t.plans, err = o.Main.Plans(); err != nil {
+		return t, err
+	}
+	extras, err := o.Main.Extras()
+	if err != nil {
+		return t, err
+	}
+	first := slices.IndexFunc(t.plans, func(p service.Plan) bool { return p.First })
+	if first < 0 {
+		return t, service.ErrNotOpen
+	}
+	t.plan = t.plans[first]
+	for _, one := range t.standing.Prices {
+		if p, is := t.planFor(one); is {
+			t.plan, t.price = p, &one
+			continue
+		}
+		if i := slices.IndexFunc(extras, func(x service.Extra) bool { return x.Product == one.Product }); i >= 0 {
+			t.extras = append(t.extras, bought{extras[i], one})
+		}
+	}
+	if !t.standing.NextAt.IsZero() {
+		t.stripes = append([]pay.Price{}, t.standing.Next...)
+	}
+	t.note = wished(t.change, t.stripes)
+	return t, nil
+}
+
+func (t terms) planFor(price pay.Price) (service.Plan, bool) {
+	i := slices.IndexFunc(t.plans, func(p service.Plan) bool { return p.Product == price.Product })
+	if i < 0 {
+		return service.Plan{}, false
+	}
+	return t.plans[i], true
+}
+
+// planOf is the plan among these prices, the first one where there is none.
+func (t terms) planOf(prices []pay.Price) service.Plan {
+	for _, one := range prices {
+		if p, is := t.planFor(one); is {
+			return p
+		}
+	}
+	i := slices.IndexFunc(t.plans, func(p service.Plan) bool { return p.First })
+	return t.plans[i]
+}
+
+// noted is the plan that is noted for the 1st, where that is another one.
+func (t terms) noted() (service.Plan, bool) {
+	if t.note == nil || t.begun {
+		return service.Plan{}, false
+	}
+	then := t.planOf(t.note)
+	return then, then.ID != t.plan.ID
+}
+
+// current are the prices that are paid.
+func (t terms) current() (all []pay.Price) {
+	if t.price != nil {
+		all = append(all, *t.price)
+	}
+	for _, one := range t.extras {
+		all = append(all, one.price)
+	}
+	return all
+}
+
+// staying are the extras that go on after the 1st: a stop that was chosen stays. Where all was
+// to end, choosing something has them go on with it.
+func (t terms) staying() (out []bought) {
+	for _, one := range t.extras {
+		if len(t.note) == 0 || slices.ContainsFunc(t.note, func(p pay.Price) bool { return p.Product == one.price.Product }) {
+			out = append(out, one)
+		}
+	}
+	return out
+}
+
+// then are the prices from the 1st on with this plan, nil for the first one. It is never nil:
+// empty says that nothing is paid then.
+func (t terms) then(plan *pay.Price) []pay.Price {
+	all := []pay.Price{}
+	if plan != nil {
+		all = append(all, *plan)
+	}
+	for _, one := range t.staying() {
+		all = append(all, one.price)
+	}
+	return all
+}
+
+// priceOf is what a plan costs whoever takes it now, nil for one that is free.
+func priceOf(p service.Plan) *pay.Price {
+	if p.Sum.Amount <= 0 {
+		return nil
+	}
+	return &pay.Price{ID: p.Price, Product: p.Product, Sum: p.Sum}
+}
+
+func priceIDs(all []pay.Price) (ids []string) {
+	for _, one := range all {
+		ids = append(ids, one.ID)
+	}
+	return ids
+}
+
+// samePrices says whether two lists are for the same prices.
+func samePrices(a, b []pay.Price) bool { return sameSet(priceIDs(a), priceIDs(b)) }
+
+// offer is what a page that named something sends back, signed: which plan it was, when, and
+// the key it is chosen with. Mark stands for all that the page named.
+type offer struct {
+	Organization, Plan, Key, Mark string
+	At                            int64
+}
+
+// offerMark stands for what a page named: what is paid, what is noted, and what was chosen.
+func (o *Organization) offerMark(t terms, chosen *pay.Price) string {
+	noted, _ := json.Marshal(t.note == nil)
+	all := []string{"offer", o.ID, strings.Join(sorted(priceIDs(t.current())), " "), string(noted), strings.Join(sorted(priceIDs(t.note)), " "),
+		t.standing.PaidUntil.UTC().Format(time.RFC3339)}
+	if chosen != nil {
+		all = append(all, chosen.ID)
+	}
+	return flash.Mark(o.SecretKey, strings.Join(all, "\n"))
+}
+
+func sorted(all []string) []string {
+	slices.Sort(all)
+	return all
+}
+
+func (o *Organization) sealOffer(t terms, plan service.Plan, key string, at time.Time) string {
+	text, err := json.Marshal(offer{Organization: o.ID, Plan: plan.ID, Key: key, Mark: o.offerMark(t, priceOf(plan)), At: at.Unix()})
+	if err != nil {
+		log.Printf("organization %s: %v", o.ID, err)
+		return ""
+	}
+	return base64.RawURLEncoding.EncodeToString(text) + "." + o.signed(text)
+}
+
+// signed is the signature of an offer. It is no cookie, and stands for nothing but this.
+func (o *Organization) signed(offer []byte) string {
+	return flash.Mark(o.SecretKey, "change\n"+string(offer))
+}
+
+// offerHolds says whether what was sent back is of a page of this plan that names what holds
+// now: an hour at most old, and of the month that runs.
+func (o *Organization) offerHolds(sent string, t terms, plan service.Plan) (offer, bool) {
+	var made offer
+	payload, signature, _ := strings.Cut(sent, ".")
+	text, err := base64.RawURLEncoding.DecodeString(payload)
+	if err != nil || !hmac.Equal([]byte(signature), []byte(o.signed(text))) || json.Unmarshal(text, &made) != nil {
+		return made, false
+	}
+	now, at := o.Behind.now(), time.Unix(made.At, 0)
+	return made, made.Organization == o.ID && made.Plan == plan.ID && made.Mark == o.offerMark(t, priceOf(plan)) &&
+		now.Sub(at) <= time.Hour && pay.NextPayment(at).Equal(pay.NextPayment(now))
+}
+
+// finish does what is left of a change that was chosen, after how the organization stands was
+// read, in its turn. It says whether it asked Stripe to change something.
+func (b *Background) finish(ctx context.Context, organization string) (wrote bool, err error) {
+	change, err := b.o.Main.PaidChange(organization)
+	if err != nil || change.Key == "" || change.Kind == service.ChangeUnread || change.Kind == service.ChangeDenied {
+		return false, err
+	}
+	kept, err := b.o.Main.Standing(organization)
+	if err != nil {
+		return false, err
+	}
+	over := func() (bool, error) { return wrote, b.o.Main.PaidChangeOver(organization, change.Key) }
+	if kept.Subscription == "" {
+		return over()
+	}
+	sub, err := b.o.Till.Subscription(ctx, kept.Subscription)
+	if errors.Is(err, pay.ErrMissing) {
+		return over()
+	}
+	if err != nil {
+		return false, err
+	}
+	if b.outdated(change, sub) {
+		log.Printf("organization %s: a change of the plan out of a copy is dropped, since something newer may hold", organization)
+		return over()
+	}
+	if change.Kind == service.ChangeLost || b.lost(change, kept, sub) {
+		if change.Kind != service.ChangeLost {
+			change.Kind, change.Page, change.CopiedAt = service.ChangeLost, "", time.Time{}
+			if err := b.o.Main.KeepPaidChange(organization, change); err != nil {
+				return false, err
+			}
+		}
+		done, err := b.tellLost(change, organization, kept)
+		if err != nil || !done {
+			return false, err
+		}
+		return over()
+	}
+	// An end that is noted counts here from midnight, ten hours before Stripe ends anything: until
+	// then it can still be asked to go on.
+	if sub.State != pay.Active && sub.State != pay.Late {
+		return over()
+	}
+	told := func() (bool, error) {
+		done, err := b.tellLate(change, organization, sub)
+		if err != nil || !done {
+			return wrote, err
+		}
+		return over()
+	}
+	if change.Kind == service.ChangeLate {
+		if samePrices(sub.Prices, change.After) { // it has begun
+			return over()
+		}
+		return told()
+	}
+	has := notedAt(sub)
+	want := change.After
+	if change.Kind == service.ChangeKeep { // of what Stripe has, never of an older copy here
+		plans, err := b.o.Main.Plans()
+		if err != nil {
+			return false, err
+		}
+		want = keeping(terms{plans: plans}, sub.Prices, change.Before)
+	}
+	// Whether what is left is to note again what a bigger plan took away.
+	back := change.Kind == service.ChangeOwed || change.Kind == service.ChangeRefused
+	if change.Kind == service.ChangeRefused {
+		want = change.Before
+	}
+	// What was bought is there also where what was noted beside it has begun since.
+	bought := samePrices(sub.Prices, change.Prices) || change.After != nil && samePrices(sub.Prices, change.After)
+	if change.Kind == service.ChangeMore && !bought {
+		if sub.Waiting != nil && samePrices(sub.Waiting.Prices, change.Prices) {
+			if until := endsBy(sub.Waiting.Until, change.Until); b.now().Before(until) {
+				if change.Page == "" {
+					change.Page, change.Until = sub.Waiting.Page, until
+					return false, b.o.Main.KeepPaidChange(organization, change)
+				}
+				return false, nil
+			}
+		}
+		want, back = change.Before, true // refused, run out, or never asked
+	}
+	// A month that has turned at Stripe since makes it too late to note anything for that 1st:
+	// it is noted for the next one. A dearer plan is never noted for later, so that nothing
+	// costs more that nobody confirmed.
+	late := sub.PaidUntil.After(change.Turn)
+	if late && (want == nil || samePrices(want, sub.Prices) || dearer(want, sub.Prices)) {
+		return over()
+	}
+	// Something else than what waits for the bank is wanted: that is dropped first.
+	if sub.Waiting != nil {
+		if err := b.o.Till.KeepAsIs(ctx, change.Key, sub.ID); err != nil {
+			return false, err
+		}
+		has, wrote = nil, true
+	}
+	switch {
+	case want == nil:
+		if has != nil {
+			wrote, err = true, b.o.Till.KeepAsIs(ctx, change.Key, sub.ID)
+		}
+	case len(want) == 0:
+		if has == nil || len(has) > 0 {
+			wrote, err = true, b.o.Till.CancelAtEnd(ctx, change.Key, sub.ID)
+		}
+	case has == nil || !samePrices(has, want):
+		wrote, err = true, b.o.Till.ChangeLater(ctx, change.Key, sub.ID, priceIDs(want))
+	}
+	// What Stripe won't do is not asked for again, but what was noted before a bigger plan is.
+	refused := errors.Is(err, pay.ErrRequest) || errors.Is(err, pay.ErrNotActive) || errors.Is(err, pay.ErrChanged) || errors.Is(err, pay.ErrMissing)
+	if err != nil && !refused {
+		return wrote, err
+	}
+	if refused {
+		log.Printf("organization %s: the change that was chosen: %v", organization, err)
+	}
+	if back && want != nil && (refused || wrote) {
+		taken := !refused
+		if taken {
+			now, err := b.o.Till.Subscription(ctx, sub.ID)
+			if err != nil {
+				return wrote, err
+			}
+			taken = sameNote(notedAt(now), want)
+		}
+		if !taken {
+			return wrote, b.owe(organization, change, want)
+		}
+	}
+	if refused && change.Kind != service.ChangeRefused {
+		return wrote, b.deny(organization, change)
+	}
+	if change.Kind == service.ChangeRefused && !late { // until an owner has read it
+		change.Kind, change.Page, change.CopiedAt = service.ChangeUnread, "", time.Time{}
+		return wrote, b.o.Main.KeepPaidChange(organization, change)
+	}
+	if !late {
+		return over()
+	}
+	change.Kind, change.Page, change.After, change.CopiedAt = service.ChangeLate, "", want, time.Time{}
+	if err := b.o.Main.KeepPaidChange(organization, change); err != nil {
+		return wrote, err
+	}
+	return told()
+}
+
+// notedAt is what Stripe has noted: nil for nothing, empty for an end.
+func notedAt(sub pay.Subscription) []pay.Price {
+	switch {
+	case !sub.EndsAt.IsZero():
+		return []pay.Price{}
+	case !sub.NextAt.IsZero():
+		return append([]pay.Price{}, sub.Next...)
+	}
+	return nil
+}
+
+// wished is what is wanted from the 1st on: what a change that waits says, and Stripe's note
+// only where none does.
+func wished(c service.PaidChange, stripes []pay.Price) []pay.Price {
+	switch {
+	case c.Key == "" || c.Kind == service.ChangeLost || c.Kind == service.ChangeDenied:
+		return stripes
+	// While the bank waits, and after its no, what was chosen before still counts.
+	case forBank(c) || c.Kind == service.ChangeRefused || c.Kind == service.ChangeUnread:
+		return c.Before
+	}
+	return c.After
+}
+
+// begun says that what was noted has come at now: by what Stripe had noted, unless what waits
+// is of a later month, or by what waits, between midnight and Stripe's turn.
+func begun(c service.PaidChange, kept pay.Standing, now time.Time) bool {
+	waits := c.Key != ""
+	if waits && !now.Before(pay.MonthBegins(c.Turn)) && now.Before(c.Turn) {
+		return true
+	}
+	return !kept.NextAt.IsZero() && !now.Before(kept.NextAt) && !(waits && pay.MonthBegins(c.Turn).After(kept.NextAt))
+}
+
+// done says that Stripe has noted what was wanted, or has it already where its month is just
+// beginning.
+func (t terms) done(want []pay.Price) bool {
+	return sameNote(t.stripes, want) || want != nil && t.stripes == nil && samePrices(t.current(), want)
+}

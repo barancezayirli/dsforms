@@ -1297,7 +1297,7 @@ func TestNobodyIsPromisedAnEmailThatDoesNotCome(t *testing.T) { // PAY-AC33, PAY
 func TestTheSettingsSayWhoCanExport(t *testing.T) { // PAY-AC33
 	t.Parallel()
 	h, _ := exports(t, nil)
-	const onlyOne, some = "Only the owner can export everything. The owner is ada@people.example.", "Only an owner can export everything."
+	const onlyOne, some = "Only the owner can export everything or delete the organization. The owner is ada@people.example.", "Only an owner can export everything or delete the organization."
 	h.everyRole(func(role roles.Role, v *visitor) {
 		page := plainly(v.at("/organization"))
 		if page.hasLink("Data") != (role == roles.Owner) || strings.Contains(page.body, dataPage) != (role == roles.Owner) {

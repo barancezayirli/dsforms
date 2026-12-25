@@ -133,15 +133,28 @@ func (b *Background) look(ctx context.Context, organization string, reason why) 
 		return ctx.Err()
 	}
 	defer release()
-	err := b.ask(ctx, organization, reason)
-	if err == nil {
-		err = b.owed(ctx, organization)
-	}
+	err := b.askAll(ctx, organization, reason)
 	if err != nil && b.o.Work.Stopped() { // that has not failed: the next start looks
 		return err
 	}
 	b.say(unknownStanding, organization, err)
 	return err
+}
+
+// askAll is a look in the organization's turn: how it stands, what is owed to it, and what is
+// left of a change that was chosen.
+func (b *Background) askAll(ctx context.Context, organization string, reason why) error {
+	if err := b.ask(ctx, organization, reason); err != nil {
+		return err
+	}
+	if err := b.owed(ctx, organization); err != nil {
+		return err
+	}
+	wrote, err := b.finish(ctx, organization)
+	if !wrote {
+		return err
+	}
+	return errors.Join(err, b.ask(ctx, organization, why{}))
 }
 
 // ask does the look, in the organization's turn.
@@ -220,12 +233,15 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) e
 	var chosen pay.Subscription
 	var others []pay.Subscription
 	if len(sold) > 0 {
-		chosen, others = counts(sold, kept.Subscription)
+		chosen, others = counts(sold, kept.Subscription, asked)
 	} else {
-		chosen, _ = counts(found, kept.Subscription)
+		chosen, _ = counts(found, kept.Subscription, asked)
 	}
 	// Written before the other one is ended: else the organization could be left with neither.
-	if err := b.o.Main.Settle(organization, pay.Stands(chosen, asked)); err != nil {
+	switch err := b.o.Main.Settle(organization, pay.Stands(chosen, asked)); {
+	case errors.Is(err, service.ErrNotFound):
+		return nil // it is being deleted, which ends what it has
+	case err != nil:
 		return err
 	}
 	b.letInNow(organization)
@@ -263,8 +279,13 @@ func (b *Background) sold(all []pay.Subscription) (out []pay.Subscription, err e
 // counts is which of an organization's subscriptions says how it stands, and those that are
 // paid beside it. One that is paid and goes on stands before one that is paid and ends, that one
 // before one that is late, and else the one that began earlier. kept is the id of the one that was kept.
-func counts(found []pay.Subscription, kept string) (chosen pay.Subscription, others []pay.Subscription) {
-	paid := slices.DeleteFunc(slices.Clone(found), func(s pay.Subscription) bool { return s.State != pay.Active && s.State != pay.Late })
+// One whose end is there by at, as it counts here, is none of them: it charges nothing any more,
+// so that nothing is paid beside it, and it is left to run out.
+func counts(found []pay.Subscription, kept string, at time.Time) (chosen pay.Subscription, others []pay.Subscription) {
+	over := func(s pay.Subscription) bool { return pay.Stands(s, at).State == pay.Ended }
+	paid := slices.DeleteFunc(slices.Clone(found), func(s pay.Subscription) bool {
+		return s.State != pay.Active && s.State != pay.Late || over(s)
+	})
 	if len(paid) > 0 {
 		behind := func(s pay.Subscription) int {
 			switch {
@@ -282,7 +303,7 @@ func counts(found []pay.Subscription, kept string) (chosen pay.Subscription, oth
 	}
 	// None is paid: one that may yet be, or else the kept one, which has ended.
 	for _, one := range found {
-		if one.State != pay.Ended {
+		if !over(one) {
 			return one, nil
 		}
 	}
@@ -513,9 +534,14 @@ func (b *Background) toRunner(what string, e email) bool {
 	if b.o.Accounts == nil {
 		return true
 	}
+	return b.send(what, b.o.Accounts.Contact, e, "whoever runs the service")
+}
+
+// send writes to one address, as toRunner does.
+func (b *Background) send(what, to string, e email, whose string) bool {
 	done := b.o.Work.Begin("email")
 	defer done()
-	err := b.o.Accounts.mail(b.o.Accounts.Contact, e, "whoever runs the service")
+	err := b.o.Accounts.mail(to, e, whose)
 	if handler.Unsure(err) {
 		err = nil
 	}
@@ -530,6 +556,20 @@ func (b *Background) warn(kind string, e email) {
 
 // warnOfNew is one email about those of the troubles that they weren't told of, by their places.
 func (b *Background) warnOfNew(kinds []string, write func(untold []int) email) {
+	b.onceOfNew(kinds, func(untold []int) bool {
+		return b.toRunner("the email about a trouble with Stripe", write(untold))
+	})
+}
+
+// once sends an email under a name of its own that is noted when it has gone, so that it goes
+// out once until the name is forgotten. It says whether it has gone.
+func (b *Background) once(kind string, send func() bool) bool {
+	return b.onceOfNew([]string{kind}, func([]int) bool { return send() })
+}
+
+// onceOfNew sends one email about those of the names that nothing went out under yet, by their
+// places, and notes them when it has gone. It says whether all of them are told of.
+func (b *Background) onceOfNew(kinds []string, send func(untold []int) bool) bool {
 	b.till.warning <- struct{}{}
 	defer func() { <-b.till.warning }()
 	var untold []int
@@ -544,14 +584,15 @@ func (b *Background) warnOfNew(kinds []string, write func(untold []int) email) {
 		}
 	}
 	if err == nil && len(untold) > 0 {
-		if !b.toRunner("the email about a trouble with Stripe", write(untold)) {
-			return
+		if !send(untold) {
+			return false
 		}
 		for _, n := range untold {
 			err = errors.Join(err, b.o.Main.NoteWarned(kinds[n]))
 		}
 	}
 	b.say("the note of a trouble with Stripe", "", err)
+	return err == nil
 }
 
 // mended forgets that whoever runs the service was told of a trouble.
@@ -651,6 +692,9 @@ func (b *Background) believe(one unfound) error {
 		delete(b.till.lostSince, one.organization)
 		b.mu.Unlock()
 	}
+	if errors.Is(err, service.ErrNotFound) { // it is being deleted
+		return nil
+	}
 	return err
 }
 
@@ -664,11 +708,10 @@ func (b *Background) anySold(all []pay.Subscription) (bool, error) {
 	return false, nil
 }
 
-// leftOver ends what goes on for an organization that an owner deleted, without paying back
-// and without a word. Nothing else is ended for having no organization here: one that this
-// database never had may be a customer all the same, with an older folder put back, or another
-// business's on the same account. For those that are for something of ours whoever runs the
-// service is told, once.
+// leftOver ends what goes on for an organization that an owner deleted (EndForNobody). Nothing
+// else is ended for having no organization here: one that this database never had may be a
+// customer all the same, with an older folder put back, or another business's on the same
+// account. For those that are for something of ours whoever runs the service is told, once.
 func (b *Background) leftOver(ctx context.Context, all []pay.Subscription, notes map[string]time.Time) error {
 	deleted, there := map[string]bool{}, map[string]bool{} // of each organization, asked once
 	var unknown []string
@@ -687,10 +730,7 @@ func (b *Background) leftOver(ctx context.Context, all []pay.Subscription, notes
 			deleted[of] = was
 		}
 		if was {
-			err := b.o.Till.EndNow(ctx, "left/"+one.ID, one.ID)
-			if err != nil && !errors.Is(err, pay.ErrMissing) {
-				failed = append(failed, err)
-			}
+			failed = append(failed, b.EndForNobody(ctx, one))
 			continue
 		}
 		ours, _, err := b.o.Main.Sold(one.Prices)
@@ -831,6 +871,9 @@ func (b *Background) lookAtCustomers(ctx context.Context) {
 		add(n.Organization, n.Customer)
 	}
 	for _, note := range noted {
+		if note.Organization == "" { // for nobody: endForNobody's, and nothing is paid back by itself
+			continue
+		}
 		if note.PaidBack {
 			if release, ok := b.turnAt(ctx, note.Organization); ok {
 				b.tellSecond(note)
@@ -840,6 +883,14 @@ func (b *Background) lookAtCustomers(ctx context.Context) {
 		}
 		owes[note.Organization] = true
 		add(note.Organization, note.Customer)
+	}
+	lookAll()
+
+	// A change that was chosen and isn't finished.
+	due, err := b.o.Main.ChangesDue(b.now())
+	said(err)
+	for _, one := range due {
+		add(one, "")
 	}
 	lookAll()
 

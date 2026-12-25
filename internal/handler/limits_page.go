@@ -19,6 +19,9 @@ type PlanData struct {
 	// confirmed yet, and WaitsLong that it has said so for a while.
 	Sells, Paid, Waits, WaitsLong bool
 	NextOn                        string
+	// Of a plan that was changed: where the payment that the bank wants confirmed is chosen
+	// again, what is being confirmed, what is noted for the 1st and what takes that back.
+	Confirm, ConfirmBy, Changing, Noted, Keep, Refused string
 }
 
 // PlanRow is one thing that is used up.

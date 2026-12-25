@@ -25,7 +25,7 @@ const (
 
 // An organization counts as its maker's free one while it is on the first plan, and,
 // having been made there (as_made), until it gets another plan.
-const counts = `(as_made = 1 OR plan = (SELECT id FROM plans WHERE first = 1))`
+const counts = `leaving_at IS NULL AND (as_made = 1 OR plan = (SELECT id FROM plans WHERE first = 1))`
 
 const tables = `
 
@@ -71,7 +71,8 @@ CREATE TABLE IF NOT EXISTS organizations (
     made_by TEXT NOT NULL,
     made_at DATETIME NOT NULL,
     as_made INTEGER NOT NULL DEFAULT 1,
-    to_make INTEGER NOT NULL DEFAULT 0 -- its database was never opened yet
+    to_make INTEGER NOT NULL DEFAULT 0, -- its database was never opened yet
+    leaving_at DATETIME -- since when it is being deleted: nobody finds it from then on
 );
 CREATE INDEX IF NOT EXISTS idx_organizations_made_by ON organizations(made_by);
 
@@ -267,6 +268,24 @@ CREATE TABLE IF NOT EXISTS checkouts (
     back            INTEGER NOT NULL
 );
 
+-- What an owner chose to change of what is paid and isn't finished (changes.go), one for an
+-- organization. It is written before Stripe is asked. before and after are prices: null where
+-- nothing is noted, [] where nothing is paid then. Times are nanoseconds, 0 for none.
+CREATE TABLE IF NOT EXISTS changes (
+    organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+    key             TEXT NOT NULL CHECK (key <> ''),
+    kind            TEXT NOT NULL,
+    plan            TEXT NOT NULL,
+    prices          TEXT NOT NULL,
+    before          TEXT NOT NULL,
+    after           TEXT NOT NULL,
+    turn            INTEGER NOT NULL,
+    page            TEXT NOT NULL,
+    until           INTEGER NOT NULL,
+    copied_at       INTEGER NOT NULL DEFAULT 0, -- when the copy was made that the row comes from
+    held            TEXT NOT NULL DEFAULT 'null' -- the prices that were paid when it was chosen
+);
+
 -- How many emails about messages and to waitlists were counted in a month (emails_used.go).
 CREATE TABLE IF NOT EXISTS emails_used (
     organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
@@ -369,7 +388,7 @@ func noted(name, when, of string) string {
 	return "CREATE TRIGGER " + name + " AFTER " + when + `
 BEGIN
     INSERT INTO to_look_at (organization_id, since, change)
-        SELECT id, (SELECT COALESCE(MAX(since), 0) + 1 FROM to_look_at), random() FROM organizations WHERE ` + of + `
+        SELECT id, (SELECT COALESCE(MAX(since), 0) + 1 FROM to_look_at), random() FROM organizations WHERE leaving_at IS NULL AND (` + of + `)
         ON CONFLICT (organization_id) DO UPDATE SET change = excluded.change;
 END`
 }
@@ -412,9 +431,9 @@ BEGIN SELECT RAISE(ABORT, '`+saysOneOnFirstPlan+`'); END`,
 WHEN NEW.plan <> OLD.plan
 BEGIN UPDATE organizations SET as_made = 0 WHERE id = NEW.id; END`,
 	// The last owner stays, also when their account is deleted. An organization that is
-	// deleted takes everybody with it.
+	// being deleted takes everybody with it.
 	`CREATE TRIGGER members_last_owner_stays BEFORE DELETE ON members
-WHEN OLD.role = 'owner' AND EXISTS (SELECT 1 FROM organizations WHERE id = OLD.organization_id)
+WHEN OLD.role = 'owner' AND EXISTS (SELECT 1 FROM organizations WHERE id = OLD.organization_id AND leaving_at IS NULL)
     AND NOT EXISTS (SELECT 1 FROM members WHERE organization_id = OLD.organization_id AND role = 'owner' AND user_id <> OLD.user_id)
 BEGIN SELECT RAISE(ABORT, '`+saysLastOwner+`'); END`,
 	`CREATE TRIGGER members_last_owner_keeps_the_role BEFORE UPDATE ON members
@@ -517,6 +536,7 @@ func migrate(tx *sql.Tx) error {
 		"ALTER TABLE addresses ADD COLUMN added_at DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00'",
 		"ALTER TABLE members ADD COLUMN used INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE organizations ADD COLUMN to_make INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE organizations ADD COLUMN leaving_at DATETIME",
 		"ALTER TABLE plans ADD COLUMN product TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE plans ADD COLUMN price TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE plans ADD COLUMN cents INTEGER NOT NULL DEFAULT 0",

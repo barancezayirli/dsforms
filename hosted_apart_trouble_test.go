@@ -170,8 +170,8 @@ func TestOneNoticesNothingOfTheTroubleOfAnother(t *testing.T) { // ORG-AC9, ORG-
 						continue
 					}
 					if !strings.HasPrefix(name, "GET ") {
-						// The email of an invite fails here, which a later page says.
-						if changing++; trouble.writes || changing%3 != trouble.third || strings.HasPrefix(path, "/admin/members/invite") {
+						// The email of an invite or of a form's link fails here, which a later page says.
+						if changing++; trouble.writes || changing%3 != trouble.third || strings.HasPrefix(path, "/admin/members/invite") || strings.HasSuffix(path, "/send-link") {
 							continue
 						}
 					}

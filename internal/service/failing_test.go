@@ -27,6 +27,7 @@ type filled struct {
 	*world
 	ada, omar, mia          access.User
 	id                      string // the organization of ada, omar, who is an admin with everything, and nobody else
+	going                   string // one of omar's that is being deleted
 	token, forNew           string // forNew invites eve, who has no account
 	inviteID, code, toShare string
 	notice                  string // the secret of a link that asks an address for its yes
@@ -94,6 +95,7 @@ func aFilledOne(t *testing.T) *filled {
 	w.must(w.RoundDone(noon))
 	w.must(w.KeepCustomer(f.id, "cus_1"))
 	w.must(w.KeepCheckout(f.id, service.Checkout{Key: "key-1", By: f.ada.ID, Plan: big, Prices: []string{"price_1"}, Since: noon}))
+	w.must(w.KeepPaidChange(f.id, service.PaidChange{Key: "key-1", Kind: service.ChangeRefused, Plan: small, After: []pay.Price{{ID: "price_1", Product: "prod_1"}}, Turn: noon}))
 	w.must(w.NoteNews(pay.News{ID: "evt_1", Kind: "product.updated", About: pay.TheProducts, At: noon}))
 	w.must(w.NoteSecond(service.Second{Subscription: "sub_1", Customer: "cus_1", Organization: f.id}))
 	w.must(w.NoteWarned("one"))
@@ -102,6 +104,9 @@ func aFilledOne(t *testing.T) *filled {
 	export, _, err := w.AskExport(w.organization("Of Mia", f.mia), f.mia.ID)
 	w.must(err)
 	f.export = export.ID
+	f.going = w.organization("Going", f.omar)
+	w.must(w.AddAddress(f.going, service.AForm, "f-going"))
+	w.must(w.DeleteOrganization(f.going, "Going", f.omar.ID))
 	w.must(w.ExportBegun(f.export))
 	nan := w.account("nan")
 	ready, _, err := w.AskExport(w.organization("Of Nan", nan), nan.ID)
@@ -171,6 +176,10 @@ func reading() map[string]dbfail.Method[*filled] {
 		"Standing":            func(f *filled) error { return second(f.Standing(f.id)) },
 		"Checkout":            func(f *filled) error { return second(f.Checkout(f.id)) },
 		"OnSale":              func(f *filled) error { return third(f.OnSale()) },
+		"PaidChange":          func(f *filled) error { return second(f.PaidChange(f.id)) },
+		"ChangesDue":          func(f *filled) error { return second(f.ChangesDue(noon)) },
+		"Extras":              func(f *filled) error { return second(f.Extras()) },
+		"ThenInForce":         func(f *filled) error { return second(f.ThenInForce(f.id, big, nil, noon)) },
 		"NewsToLookAt":        func(f *filled) error { return second(f.NewsToLookAt(pay.TheProducts)) },
 		"Over":                func(f *filled) error { return second(f.Over(big)) },
 		"Exceptions":          func(f *filled) error { return second(f.Exceptions()) },
@@ -190,6 +199,7 @@ func reading() map[string]dbfail.Method[*filled] {
 		"OnlyOwnerOf":         func(f *filled) error { return second(f.OnlyOwnerOf(f.ada.ID)) },
 		"ExportsOf":           func(f *filled) error { return second(f.ExportsOf(f.id)) },
 		"Exports":             func(f *filled) error { return second(f.Exports()) },
+		"BeingDeleted":        func(f *filled) error { return second(f.BeingDeleted()) },
 		// Of access, and asked here for what the service does with an email.
 		"GetUserByUsername": func(f *filled) error { return second(f.GetUserByUsername("Ada <ada@x.example>")) },
 		"CheckPassword":     func(f *filled) error { return second(f.CheckPassword("Ada <ada@x.example>", passphrase)) },
@@ -220,6 +230,8 @@ func writing() map[string]dbfail.Method[*filled] {
 		"CreateOrganization": func(f *filled) error { return second(f.CreateOrganization("New", f.ada.ID)) },
 		"RenameOrganization": func(f *filled) error { return f.RenameOrganization(f.id, "Another") },
 		"PutOnPlan":          func(f *filled) error { return f.PutOnPlan(f.id, small) },
+		"DeleteOrganization": func(f *filled) error { return f.DeleteOrganization(f.id, "Boxworks", f.ada.ID) },
+		"OrganizationGone":   func(f *filled) error { return f.OrganizationGone(f.going) },
 		"SetRole":            func(f *filled) error { return f.SetRole(f.id, f.omar.ID, service.Member, f.ada.ID) },
 		"RemoveMember":       func(f *filled) error { return f.RemoveMember(f.id, f.omar.ID, f.ada.ID) },
 		"SetLastUsed":        func(f *filled) error { return f.SetLastUsed(f.id, f.omar.ID) },
@@ -273,8 +285,13 @@ func writing() map[string]dbfail.Method[*filled] {
 		"KeepPage": func(f *filled) error {
 			return f.KeepPage(f.id, "key-1", pay.Page{ID: "cs_1", URL: "https://pay.example/c/cs_1", Until: noon})
 		},
-		"CameBack":     func(f *filled) error { return f.CameBack(f.id, "key-1", noon) },
-		"CheckoutOver": func(f *filled) error { return f.CheckoutOver(f.id, "key-1") },
+		"CameBack": func(f *filled) error { return f.CameBack(f.id, "key-1", noon) },
+		"KeepPaidChange": func(f *filled) error {
+			return f.KeepPaidChange(f.id, service.PaidChange{Key: "key-2", Kind: service.ChangeKeep, Turn: noon})
+		},
+		"PaidChangeOver": func(f *filled) error { return f.PaidChangeOver(f.id, "key-1") },
+		"RefusalRead":    func(f *filled) error { return f.RefusalRead(f.id, "key-1", nil, true) },
+		"CheckoutOver":   func(f *filled) error { return f.CheckoutOver(f.id, "key-1") },
 		"Settle": func(f *filled) error {
 			s := f.paid()
 			s.State = pay.Ended

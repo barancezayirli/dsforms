@@ -29,6 +29,7 @@ var may = []struct {
 	{"Access tokens and connected apps: end a member's", []roles.Action{roles.MembersTokens}, true, true, false},
 	{"Access tokens and connected apps: end anyone's", []roles.Action{roles.AnyTokens}, true, false, false},
 	{"Everything of the organization as one file (PAY-R20, PAY-AC35)", []roles.Action{roles.TakeAll}, true, false, false},
+	{"Delete the organization (PAY-R21, PAY-AC36)", []roles.Action{roles.DeleteOrganization}, true, false, false},
 }
 
 func TestEachRoleMayDoWhatTheTableSays(t *testing.T) { // ORG-AC12

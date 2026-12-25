@@ -37,6 +37,16 @@ type Till interface {
 	Checkout(ctx context.Context, key string, order pay.Order) (pay.Page, error)
 	EndCheckout(ctx context.Context, page string) (pay.PageEnd, error)
 	ReadCheckout(ctx context.Context, page string) (pay.PageEnd, error)
+	// Preview is what it costs to have these prices from now on, and Change has them hold for the
+	// sum of that moment. ChangeLater and CancelAtEnd note for the next 1st what holds then, or
+	// that nothing does, each in the place of whatever was noted, and KeepAsIs takes it back.
+	// CardPage is where a customer changes the card.
+	Preview(ctx context.Context, subscription string, prices []string) (pay.Preview, error)
+	Change(ctx context.Context, wish, subscription string, prices []string, at time.Time) (pay.Result, error)
+	ChangeLater(ctx context.Context, key, subscription string, prices []string) error
+	CancelAtEnd(ctx context.Context, key, subscription string) error
+	KeepAsIs(ctx context.Context, key, subscription string) error
+	CardPage(ctx context.Context, customer, back string) (string, error)
 	EndNow(ctx context.Context, key, subscription string) error
 	PayBack(ctx context.Context, key, invoice string) (pay.Money, error)
 	// PayBackPart gives back so much that this sum has come back in all.
@@ -57,6 +67,8 @@ type atTill struct {
 	again bool
 	// untold is what two looks found wrong and whoever runs the service wasn't told of yet.
 	untold []pay.Mistake
+	// nobody has one telling of a subscription for nobody wait for the other (nobody.go).
+	nobody chan struct{}
 	// ended says that a first look has ended, and with it whether somebody can sign up.
 	ended bool
 	// refusing says that the log has said that news was refused, since the last one that was
@@ -104,6 +116,10 @@ func (b *Background) TakeNews(w http.ResponseWriter, r *http.Request) {
 			log.Printf("Stripe: %v", err)
 			http.Error(w, "try again", http.StatusServiceUnavailable)
 			return
+		}
+		select {
+		case b.told <- struct{}{}:
+		default:
 		}
 	}
 	w.WriteHeader(http.StatusOK)
@@ -167,6 +183,7 @@ func (b *Background) readSold(ctx context.Context, anyway bool) {
 	b.say("Stripe: what is sold couldn't be taken over, and stays as it was", "", err)
 	b.sayWhoCanSignUp()
 	b.tellMistakes()
+	b.endForNobody(ctx)
 }
 
 // sayWhoCanSignUp says once, when the first look has ended, that nobody can. At a first start

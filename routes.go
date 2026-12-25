@@ -88,9 +88,10 @@ type organizationPages struct {
 	members, invitePage, invite, role, remove, again, takeBack http.HandlerFunc
 	plan                                                       http.HandlerFunc
 	data, prepare, file                                        http.HandlerFunc
-	// paying says that Stripe is set up: only then are the next four registered.
-	paying                       bool
-	choose, payPage, pay, noPage http.HandlerFunc
+	question, delete                                           http.HandlerFunc
+	// paying says that Stripe is set up: only then are the pages of paying registered.
+	paying                                   bool
+	choose, payPage, pay, card, keep, noPage http.HandlerFunc
 }
 
 // accountPages is what answers the page of one's own account on the hosted service. The
@@ -483,6 +484,8 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 			may(roles.TakeAll).Get("/admin/organization/data", o.data)
 			may(roles.TakeAll).Post("/admin/organization/data", o.prepare)
 			may(roles.TakeAll).Get("/admin/organization/data/file", o.file)
+			may(roles.DeleteOrganization).Get("/admin/organization/delete", o.question)
+			may(roles.DeleteOrganization).Post("/admin/organization/delete", o.delete)
 			may(roles.Read).Get("/admin/organizations/new", o.newPage)
 			may(roles.Read).Post("/admin/organizations/new", o.create)
 			may(roles.People).Get("/admin/members", o.members)
@@ -497,6 +500,8 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 				may(roles.ChangePlan).Get("/admin/plan/choose", o.choose)
 				may(roles.ChangePlan).Get("/admin/plan/choose/{plan}", o.payPage)
 				may(roles.ChangePlan).Post("/admin/plan/choose/{plan}", o.pay)
+				may(roles.ChangePlan).Post("/admin/plan/choose/{plan}/card", o.card)
+				may(roles.ChangePlan).Post("/admin/plan/keep", o.keep)
 				// Whatever else is below is asked the same, also what never was.
 				may(roles.ChangePlan).Handle("/admin/plan/*", o.noPage)
 			}

@@ -8,6 +8,14 @@
 {{- $says := "Your payment is being confirmed. It usually takes a few seconds, and you can leave this page."}}
 {{- if .WaitsLong}}{{$says = "Your payment is still being confirmed. This goes on by itself, and you can leave this page."}}{{end}}
 <div data-again="{{if .WaitsLong}}60{{else}}5{{end}}">{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" $says)}}</div>{{end}}
+{{with .Changing}}<div data-again="5">{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" .)}}</div>{{end}}
+{{with .Refused}}{{template "notice" (dict "Kind" "info" "Icon" "warning" "Text" .)}}{{end}}
+{{with .Confirm}}
+<div data-again="5">{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" (print "Your bank wants you to confirm the payment. " $.ConfirmBy))}}</div>
+<form method="post" action="{{.}}"><button class="btn btn-primary" type="submit">Confirm the payment</button></form>
+{{end}}
+{{with .Noted}}{{template "notice" (dict "Kind" "info" "Icon" "clock" "Text" .)}}{{end}}
+{{with .Keep}}<form method="post" action="{{.}}"><button class="btn btn-secondary" type="submit">Keep my plan</button></form>{{end}}
 {{with .Agreed}}{{template "notice" (dict "Kind" "info" "Icon" "handshake" "Text" .)}}{{end}}
 {{with .Near}}{{template "notice" (dict "Kind" "info" "Icon" "clock" "Text" .)}}{{end}}
 {{range .Boxes}}{{template "notice" .}}{{end}}

@@ -10,7 +10,7 @@ import type { State } from './pages.ts';
 import { bar, button, field, fills, heading, heldPanel, main, notices, rowOf, rows, says, switcher } from './parts.ts';
 import { asksForAnotherEmail, chosen, forgets, invites, linkTo, saves, sendsTheSignUp, sentAsItIs, signsUp, untilTooMany } from './people.ts';
 import { signsIn } from './signin.ts';
-import { atStripe, leaves as leavesUnpaid, pays, sold, type AtStripe, type Sold } from './stripe.ts';
+import { atStripe, leaves as leavesUnpaid, pays, paysWith, sold, type AtStripe, type Sold } from './stripe.ts';
 import type { Allows } from './test.ts';
 
 // The pages of the hosted service in every state they can be in, each with the longest name and email there are: 60 letters
@@ -95,6 +95,25 @@ const toThePayment = async (here: Here) => {
   await button(here.page, 'Go on to payment').click();
   await expect(atStripe(here.page)).toBeVisible();
 };
+
+/** Pays for the second plan, with each extra where that is said, and goes back to the plans. */
+const toThePlansAgain = async (here: Here, extras = false) => {
+  await toThePlan(here);
+  if (extras) for (const one of await main(here.page).getByRole('checkbox').all()) await one.check();
+  await button(here.page, 'Go on to payment').click();
+  await pays(here.page);
+  await says(here.page, /plan now\.$/);
+  await here.page.goto(at('/admin/plan/choose')(here.hosted));
+};
+/** And from there to the page of a bigger one or a smaller one. */
+const toAnother = async (here: Here, which: 'Upgrade' | 'Go down', { card, extras }: { card?: 'is refused' | 'the bank asks'; extras?: boolean } = {}) => {
+  await toThePlansAgain(here, extras);
+  if (card) await paysWith(here.page, here.stripe, card);
+  await main(here.page).getByRole('link', { name: which }).first().click();
+  await heading(here.page, which === 'Upgrade' ? /^Upgrade to the / : /^Go down to the /);
+};
+const goesUp = async ({ page }: Here) => main(page).getByRole('button', { name: /^Upgrade and pay / }).click();
+const goesDown = async ({ page }: Here) => main(page).getByRole('button', { name: /^Go down on / }).click();
 
 /** Types into the fields by their labels and presses a button; the browser stops nothing by itself. */
 const sends = async (page: Page, fields: Record<string, string>, press: string) => {
@@ -207,6 +226,15 @@ const answersWith = async (page: Page, password: string) => {
 const wrongly = async ({ page }: Here) => {
   await answersWith(page, 'a passphrase that is wrong');
   await says(page, 'This is not your current password.');
+};
+const removalOfAll = at('/admin/organization/delete');
+/** The field for the name of the organization, over the page. */
+const itsName = (page: Page) => page.getByRole('dialog').getByRole('textbox', { name: /^Type .* to go on$/ });
+/** Deletes an organization, from the question that is open. */
+const goes = async (page: Page, name: string) => {
+  await itsName(page).fill(name);
+  await page.getByRole('button', { name: 'Delete everything', exact: true }).click();
+  await heading(page, new RegExp(`${name}.? is deleted$`));
 };
 /** An address as long as one may be, 254 signs. */
 const longest = `${'a'.repeat(64)}@${['b', 'c', 'd'].map((one) => one.repeat(61)).join('.')}.com`;
@@ -502,6 +530,49 @@ export const ofTheService: ServiceState[] = [
   { name: 'the organization, for an admin of two owners', template: 'organization.html', who: admin, path: at('/admin/organization'), drawn: { not: '"org.settings.admin" with two owners' }, act: ({ page }) => says(page, 'The owners are'),
     holds: { ...world, organizations: [{ ...world.organizations[0]!, members: [...team, { email: alone, role: 'owner' }] }, world.organizations[1]!], alone: [] } },
 
+  // Deleting the organization.
+  { name: 'delete the organization', template: 'organization.html', who: owner, path: removalOfAll, drawn: 'org.delete.confirm', act: ({ page }) => says(page, '1 form and 4 messages') },
+  { name: 'delete the organization, asked on the tab', template: 'organization.html', who: owner, path: data, drawn: { not: '"org.delete.confirm", laid over the page by the script' }, act: async ({ page }) => {
+    const opens = main(page).getByRole('link', { name: 'Delete organization', exact: true });
+    await opens.click();
+    await expect(itsName(page)).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page).toHaveURL(/\/admin\/organization\/data$/);
+    await opens.click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+  } },
+  { name: 'delete the organization, with another name typed', template: 'organization.html', who: owner, path: removalOfAll, drawn: { not: '"org.delete.confirm" with an error at its field' }, act: async ({ page }) => {
+    await page.getByRole('dialog').locator('form').evaluate((f: HTMLFormElement) => f.submit()); // as without a script
+    await says(page, 'This is not the name of the organization.');
+  } },
+  { name: 'delete the organization, while a plan is paid', template: 'organization.html', who: owner, sells: sold, drawn: 'org.delete.paid', act: async (here) => {
+    await toThePayment(here);
+    await pays(here.page);
+    await here.page.goto(removalOfAll(here.hosted));
+    await says(here.page, 'Cancel it, then you can delete the organization at any time.');
+    await expect(main(here.page).getByRole('link', { name: 'Open payment', exact: true })).toHaveAttribute('href', at('/admin/plan')(here.hosted));
+  } },
+  { name: 'delete the organization, after its plan was cancelled', template: 'organization.html', who: owner, sells: sold, drawn: { not: '"org.delete.confirm" with a sentence about the month that is paid' }, act: async (here) => {
+    await toThePayment(here);
+    await pays(here.page);
+    const [one] = (await here.stripe.does('GET', 'subscriptions', 'limit', '10')).data;
+    await here.stripe.does('POST', `subscriptions/${one.id}`, 'cancel_at_period_end', 'true');
+    await here.stripe.tells(here.hosted);
+    await expect(async () => {
+      await here.page.goto(removalOfAll(here.hosted));
+      await says(here.page, 'The rest of the month you paid for is not paid back.');
+    }).toPass({ timeout: 90_000 });
+  } },
+  { name: 'the organization is deleted', template: 'account_state.html', who: admin, path: (h) => h.at(second, '/admin/organization/delete'), drawn: 'org.delete.done', act: async ({ page }) => {
+    await goes(page, second);
+    await says(page, `Go to ${first}`);
+  } },
+  { name: 'the organization is deleted, and there is no other', template: 'account_state.html', who: owner, path: removalOfAll, drawn: { not: '"org.delete.done" with "Go on"' }, act: async ({ page }) => {
+    await goes(page, first);
+    await says(page, 'Go on');
+  } },
+
   // Deleting one's account.
   { name: 'delete your account', template: 'delete_fields.html', who: member, path: removal, drawn: 'account.delete.confirm' },
   { name: 'delete your account, asked on the page of the account', template: 'delete_fields.html', who: member, path: at('/admin/account'), drawn: { not: '"account.delete.confirm", laid over the page by the script' }, act: async ({ page }) => {
@@ -725,6 +796,54 @@ export const ofTheService: ServiceState[] = [
     // Theirs is on the first plan as soon as Stripe is set up, so none more has to be made.
     await notice(here.page, new RegExp(`You have a free organization already: \u2068?${first}\u2069?\\.`));
     await leadsToThePlans(here);
+  } },
+  // Another plan, for whoever pays (T24 of phase 3).
+  { name: 'the plans, for whoever pays for one', template: 'plan_choose.html', who: owner, sells: sold, drawn: words('plan.choose.three'), act: async (here) => {
+    await toThePlansAgain(here);
+    await expect(main(here.page).getByRole('link', { name: 'Go down' })).toBeVisible();
+  } },
+  { name: 'a bigger plan', template: 'plan_change.html', who: owner, sells: sold, drawn: 'plan.pay.change', act: (here) => toAnother(here, 'Upgrade') },
+  { name: 'a bigger plan, with names of 60 letters', template: 'plan_change.html', who: owner, sells: { ...sold, [second]: { ...sold.Middle, cents: 99_999_999 }, [first]: sold.Email }, drawn: words('plan.pay.change'), act: async (here) => {
+    await toAnother(here, 'Upgrade', { extras: true });
+    await here.page.goto(here.hosted.at(first, `/admin/plan/choose/${here.stripe.product(second)}`));
+    await heading(here.page, `Upgrade to the ${second} plan`);
+  } },
+  { name: 'a bigger plan, and the bank said no', template: 'plan_change.html', who: owner, sells: sold, drawn: words('plan.pay.change'), act: async (here) => {
+    await toAnother(here, 'Upgrade', { card: 'is refused' });
+    await goesUp(here);
+    await notice(here.page, 'The bank said no');
+  } },
+  { name: 'a bigger plan, that the bank wants confirmed', template: 'plan_change.html', who: owner, sells: sold, drawn: words('plan.pay.change'), act: async (here) => {
+    await toAnother(here, 'Upgrade', { card: 'the bank asks' });
+    const url = here.page.url();
+    await goesUp(here);
+    await expect(atStripe(here.page, 'invoice')).toBeVisible();
+    await here.page.goto(url);
+    await notice(here.page, 'Your bank wants you to confirm the payment');
+  } },
+  { name: 'a bigger plan, and Stripe is away', template: 'plan_change.html', who: owner, sells: sold, drawn: words('plan.pay.closed'), act: async (here) => {
+    for (const status of [502, 503]) here.allowStatus(status);
+    await toAnother(here, 'Upgrade');
+    await here.stripe.breaks('* *', 'away');
+    await here.page.reload();
+    await notice(here.page, 'Try again in a few minutes.');
+    await here.stripe.mends('* *');
+  } },
+  { name: 'a smaller plan', template: 'plan_down.html', who: owner, sells: sold, drawn: 'plan.pay.down', act: (here) => toAnother(here, 'Go down') },
+  { name: 'a smaller plan, with what stays and what stops', template: 'plan_down.html', who: owner, sells: { ...sold, [first]: sold.Email }, drawn: words('plan.pay.down'), act: (here) => toAnother(here, 'Go down', { extras: true }) },
+  { name: 'a smaller plan that does not fit yet', template: 'plan_down.html', who: owner, sells: sold, drawn: 'plan.choose.unfit', act: (here) => toAnother(here, 'Go down'),
+    holds: with_(undefined, { forms: [form, ...[2, 3, 4, 5, 6, 7, 8].map((n) => ({ id: `long-form-${n}`, name: `Quotes ${n}` }))] }) },
+  { name: 'the plan, with a smaller one noted', template: 'plan.html', who: owner, sells: sold, drawn: { not: '"plan.pay.down" as it is noted, on the page of the plan' }, act: async (here) => {
+    await toAnother(here, 'Go down');
+    await goesDown(here);
+    await expect(button(here.page, 'Keep my plan')).toBeVisible();
+  } },
+  { name: 'the plan, while the bank wants a payment confirmed', template: 'plan.html', who: owner, sells: sold, drawn: like('plan.pay.waits'), act: async (here) => {
+    await toAnother(here, 'Upgrade', { card: 'the bank asks' });
+    await goesUp(here);
+    await expect(atStripe(here.page, 'invoice')).toBeVisible();
+    await here.page.goto(here.hosted.at(first, '/admin/plan'));
+    await notice(here.page, 'Your bank wants you to confirm the payment');
   } },
   { name: 'new form, with every form there may be', template: 'form_new.html', who: owner, path: at('/admin/forms/new'), drawn: 'form.new.limit', holds: with_({ forms: 1 }) },
   { name: 'new form, the last place was taken meanwhile', template: 'form_new.html', who: owner, path: at('/admin/forms/new'), drawn: 'form.new.limit', act: async ({ page, hosted }) => {

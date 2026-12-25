@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
@@ -89,6 +91,49 @@ func TestWhatIsTheTestsOwnKeepsItsConnections(t *testing.T) {
 			t.Errorf("after it %d queries are counted, want 3", n)
 		}
 	}
+}
+
+// TestADatabaseIsWatchedWhileTheProgramAsksIt: the round of a sender, say, goes on beside the test
+// and looks at the pool as it likes. Whatever is set in the pool without its knowing is a data
+// race, which the race detector tells of here.
+func TestADatabaseIsWatchedWhileTheProgramAsksIt(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "own.db")
+	if err := dbconn.Create(path); err != nil {
+		t.Fatal(err)
+	}
+	db, _, err := dbconn.OpenFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if _, err := db.Exec("CREATE TABLE a (n INTEGER)"); err != nil {
+		t.Fatal(err)
+	}
+	began, over, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		close(began)
+		for {
+			select {
+			case <-over:
+				return
+			default:
+				dbconn.Queued(db) // which each thing that is asked of a store begins with
+			}
+		}
+	}()
+	<-began
+	for range 3 {
+		Watch(t, db).During(func(int) bool { return true }, func() {
+			var n int
+			if err := db.QueryRow("SELECT COUNT(*) FROM a").Scan(&n); err == nil || !strings.Contains(err.Error(), Word) {
+				t.Errorf("while the program asks too, a query of the test is answered %d, %v, want it refused", n, err)
+			}
+		})
+	}
+	close(over)
+	<-done
 }
 
 func TestEachRefusesEveryQueryInTurn(t *testing.T) {
@@ -623,5 +668,67 @@ func TestThePartsOfAListAreAllOfIt(t *testing.T) {
 			t.Errorf("the parts have %q, and the list %q", in, want)
 		}
 		all[fmt.Sprint("method ", entries)] = Method[*asker]{}
+	}
+}
+
+// TestWhatDidNotChangeIsNotWrittenAgain, beside what did: only that is put back, with whatever
+// hangs on it, and so on, and a trigger stays where nothing is written. To write all of a large
+// database for one row of it is most of what a test like these takes.
+func TestWhatDidNotChangeIsNotWrittenAgain(t *testing.T) {
+	t.Parallel()
+	db, err := sql.Open("sqlite", NewFile(t)+"&_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	exec := func(query string) {
+		t.Helper()
+		if _, err := db.Exec(query); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	// A row that is written again gets another number, as SQLite counts them.
+	exec("CREATE TABLE lists (id TEXT PRIMARY KEY, name TEXT); INSERT INTO lists (rowid, id, name) VALUES (7, 'a', 'A')")
+	exec("CREATE TABLE people (id TEXT PRIMARY KEY, list TEXT REFERENCES Lists(id) ON DELETE CASCADE); INSERT INTO people (rowid, id, list) VALUES (7, 'ada', 'a')")
+	exec("CREATE TABLE mails (id TEXT PRIMARY KEY, person TEXT REFERENCES people(id) ON DELETE SET NULL); INSERT INTO mails (rowid, id, person) VALUES (7, 'm', 'ada')")
+	exec("CREATE TABLE alone (n INTEGER); INSERT INTO alone (rowid, n) VALUES (7, 1)")
+	for _, table := range []string{"alone", "mails"} { // rules that no row goes, as the program has some
+		exec("CREATE TRIGGER stays_" + table + " BEFORE DELETE ON " + table + " BEGIN SELECT RAISE(ABORT, 'no'); END")
+	}
+	is := func() (out string) {
+		t.Helper()
+		if err := db.QueryRow(`SELECT (SELECT rowid || id || name FROM lists) || ' ' || (SELECT rowid || id || list FROM people) || ' ' ||
+			(SELECT rowid || id || ifnull(person, '-') FROM mails) || ' ' || (SELECT rowid || '=' || n FROM alone) || ' ' ||
+			(SELECT group_concat(name) FROM (SELECT name FROM sqlite_master WHERE type = 'trigger' ORDER BY name))`).Scan(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	schema := func() (n int) {
+		t.Helper()
+		if err := db.QueryRow("PRAGMA schema_version").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	const rules = " stays_alone,stays_mails"
+	k := Keep(t, db)
+	for _, tt := range []struct{ do, want string }{
+		{"UPDATE alone SET n = 2", "7aA 7adaa 7mada 1=1"},
+		{"UPDATE mails SET person = NULL", "7aA 7adaa 1mada 1=1"},
+		{"UPDATE lists SET name = 'B'", "1aA 1adaa 1mada 1=1"}, // on which the people hang, and on them the mails
+	} {
+		exec(tt.do)
+		k.Back()
+		if now := is(); now != tt.want+rules {
+			t.Errorf("after %s it goes back to %q, want %q: what hangs on it written again, and nothing else", tt.do, now, tt.want+rules)
+		}
+	}
+	exec("DROP TRIGGER stays_alone; DROP TRIGGER stays_mails")
+	before := schema()
+	exec("UPDATE lists SET name = 'B'")
+	k.Back()
+	if n := schema(); n != before {
+		t.Errorf("with no trigger in its way it changes the schema, which everybody reads again then: %d, and it was %d", n, before)
 	}
 }

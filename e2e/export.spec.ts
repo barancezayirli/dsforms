@@ -113,6 +113,6 @@ test('PAY-AC33, org.settings: an admin reads who can export everything, and a me
     await page.goto(hosted.at('Acme', '/admin/organization'));
     await expect(main(page)).toContainText('Acme');
     await expect(main(page).getByRole('link', { name: 'Data', exact: true })).toHaveCount(0);
-    await expect(main(page).getByText('Only the owner can export everything.')).toHaveCount(reads ? 1 : 0);
+    await expect(main(page).getByText('Only the owner can export everything or delete the organization.')).toHaveCount(reads ? 1 : 0);
   }
 });

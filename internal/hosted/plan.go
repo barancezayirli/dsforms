@@ -25,6 +25,7 @@ func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 	if done {
 		return
 	}
+	o.changing(r, &d) // before the limits, which what it finds out changes
 	organization, err := o.Main.Organization(o.ID)
 	if err != nil {
 		o.Broke(w, err)
@@ -37,7 +38,9 @@ func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 	}
 	now := o.Base.Plan.Now()
 
+	degraded := d.Degraded
 	d.PageData, d.Name = o.Shell(w, r, "Plan", "plan"), handler.Isolate(organization.Name)
+	d.Degraded = d.Degraded || degraded
 	d.Plan, d.Has = may.Name, may.Name
 	if said != "" {
 		d.Flash = &handler.FlashData{Type: "success", Message: said}

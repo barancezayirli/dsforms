@@ -570,3 +570,42 @@ func TestNoTestAsksTheRealStripe(t *testing.T) { // PAY-R15, design §5
 		t.Errorf("%d files were read, which can't be all", len(files))
 	}
 }
+
+// TestWhenAMonthTurnsIsSaidInOnePlace: at midnight UTC of the 1st here, and at Stripe ten hours
+// later. Both are in internal/pay. How long a month counts messages is the plan's, and stripetest is
+// a Stripe of its own.
+func TestWhenAMonthTurnsIsSaidInOnePlace(t *testing.T) { // PAY-R14, design E22; T24, N8
+	t.Parallel()
+	found := whereFound(t, astcheck.Detector{
+		Name: "a 1st of a month that is made by hand",
+		Match: anyNode(func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok || len(call.Args) != 8 {
+				return false
+			}
+			made, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok || made.Sel.Name != "Date" {
+				return false
+			}
+			day, ok := call.Args[2].(*ast.BasicLit)
+			return ok && day.Value == "1"
+		}),
+		Positive: map[string]string{
+			"at midnight": inside("at := time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)"),
+			"at ten":      inside("return time.Date(year, month+1, 1, 10, 0, 0, 0, time.UTC)"),
+		},
+		Negative: map[string]string{
+			"another day": inside("at := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)"),
+			"asked for":   inside("at := pay.NextPayment(now)"),
+		},
+	})
+	const rule = "internal/pay/standing.go"
+	if !slices.Contains(found, rule) {
+		t.Errorf("%s says no turn of a month, so this looks for the wrong thing", rule)
+	}
+	for _, path := range found {
+		if !strings.HasPrefix(path, "internal/pay/") && path != "internal/plan/plan.go" && !strings.HasPrefix(path, "internal/stripepay/stripetest/") {
+			t.Errorf("%s says by itself when a month turns, and internal/pay says it", path)
+		}
+	}
+}

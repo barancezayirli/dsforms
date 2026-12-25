@@ -114,7 +114,7 @@
   .field-grid > .field-key { flex: 0 0 130px; }
   .field-grid > .field-val { flex: 1 0 auto; min-width: calc(100% - 148px); max-width: 100%; }
   /* Short words for short keys stay beside them, and go on under themselves. */
-  .field-grid.field-beside { display: grid; row-gap: 10px; }
+  .field-grid.field-beside { display: grid; grid-template-columns: max-content minmax(0, 1fr); row-gap: 10px; }
   .field-grid.field-beside > .field-val { min-width: 0; white-space: normal; }
 }
 .locked { overflow: hidden; }

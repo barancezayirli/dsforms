@@ -74,8 +74,7 @@ type Asks struct {
 }
 
 func (a Asks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if a.None == "" && !a.base.Can(r, a.Action) {
-		a.base.turnAway(w, r, a.Action)
+	if a.None == "" && !a.base.Allows(w, r, a.Action) {
 		return
 	}
 	a.then.ServeHTTP(w, r)
@@ -99,13 +98,14 @@ type refusal struct{ notDone, what string }
 func ownersAlone(a roles.Action) bool { return !roles.As(roles.Admin).Can(a) }
 
 var refusals = map[roles.Action]refusal{
-	roles.Delete:    {"Nothing was deleted.", "delete messages"},
-	roles.Forms:     {"Nothing was changed.", "change forms"},
-	roles.Waitlists: {"Nothing was changed.", "change waitlists"},
-	roles.Rules:     {"Nothing was changed.", "change filter rules"},
-	roles.Send:      {"Nothing was sent.", "send to a waitlist"},
-	roles.TakeAll:   {"Nothing was made.", "export everything"},
-	roles.Name:      {"Nothing was changed.", "change the name"},
+	roles.Delete:             {"Nothing was deleted.", "delete messages"},
+	roles.Forms:              {"Nothing was changed.", "change forms"},
+	roles.Waitlists:          {"Nothing was changed.", "change waitlists"},
+	roles.Rules:              {"Nothing was changed.", "change filter rules"},
+	roles.Send:               {"Nothing was sent.", "send to a waitlist"},
+	roles.TakeAll:            {"Nothing was made.", "export everything"},
+	roles.Name:               {"Nothing was changed.", "change the name"},
+	roles.DeleteOrganization: {"Nothing was deleted.", "delete the organization"},
 }
 
 // refusalOf is what is said of an action that r asks for, on a page and to what is sent.
@@ -183,6 +183,15 @@ type refusedPage struct {
 	OwnersOnly bool // and not admins either
 	// Words goes on after Text: those who can help, each name set apart.
 	Words []Piece
+}
+
+// Allows says whether whoever sent r may do a, and answers them where they may not.
+func (b *Base) Allows(w http.ResponseWriter, r *http.Request, a roles.Action) bool {
+	if b.Can(r, a) {
+		return true
+	}
+	b.turnAway(w, r, a)
+	return false
 }
 
 // turnAway answers whoever may not do this: a page that was asked for says who can help, and
