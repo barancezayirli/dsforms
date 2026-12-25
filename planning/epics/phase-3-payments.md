@@ -258,7 +258,7 @@ Produces: nothing
 - [x] PAY-AC40
 
 ### T24 · Change the plan: more now, less later
-Status: todo
+Status: done
 Covers: PAY-R8, PAY-R10, PAY-R5, PAY-AC6, PAY-AC13, PAY-AC14
 Depends on: T22
 Touches: internal/hosted, internal/handler, templates, e2e
@@ -293,9 +293,9 @@ Produces: the page that names a sum and then takes exactly it, for T25
 - PAY-R10: held by the cases of PAY-AC6
 
 #### Criteria
-- [ ] PAY-AC6
-- [ ] PAY-AC13
-- [ ] PAY-AC14
+- [x] PAY-AC6
+- [x] PAY-AC13
+- [x] PAY-AC14
 
 ### T25 · Extras: add email, stop it
 Status: todo
