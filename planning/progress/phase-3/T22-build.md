@@ -58,3 +58,20 @@ of the browser tests asks the real Stripe with a made-up key, which refuses it. 
 writes the tests decides which of the two gives way. With a variable in `hosted.go` tried
 for one run, `pay.spec.ts` and `plan.spec.ts` passed (19), and the states of
 `every-service-page`, `pages` and `no-script` passed but for the two lines named here.
+
+## The findings of the strict review (1 to 8, L1, J1)
+
+- Leaving reads a page and ends none (`Till.ReadCheckout`). Coming back asks Stripe once, within
+  three seconds; after that the page shows what is kept and `AwaitPayment` alone asks, more and
+  more seldom, up to the page's time.
+- What is said after a payment is counted from the opening of the page (`Store.LetInSince`), and
+  the number has its place in memory (`bought`, `await.go`). A restart loses it.
+- `look.go` and `background.go` are unchanged. A way is forgotten in `Main.settle`. The nightly
+  forgetting is called from `soldAtStripe` in `till.go`, because `Round` is in `background.go`.
+- For T24 to T27: `order` takes no key mark, `forStripe` takes how long, `standsAt` is on
+  `Background`, `confirmed` takes the `bought`, `PlanData` has `WaitsLong`, and
+  `messagesWaiting` is gone.
+- `TestTheSameChoiceIsOnePaymentPage` is red: it presses again more than an hour after the page
+  was opened and wants the same page, and J1 gives a page again only while it is younger.
+- Covered from the root tests only, not by `internal/hosted` itself: most of `pay.go` and the
+  memory of a way in `await.go` (the package reports 73.6%; `internal/store` 87.5%).

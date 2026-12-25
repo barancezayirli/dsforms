@@ -70,6 +70,11 @@ type atTill struct {
 	// Stripe first said of each that it has no such subscription. Both under Background.mu.
 	looks     map[string]*orgTurn
 	lostSince map[string]time.Time
+	// failedAt is when asking about each failed last, for the turns of the news. letting are those whose waiting is to be let in, and lettingIn how many are at
+	// it. All under Background.mu.
+	failedAt  map[string]time.Time
+	letting   []service.Look
+	lettingIn int
 }
 
 // TakeNews answers POST /stripe/news: 200 once the news is noted, and it is then looked at
@@ -115,8 +120,10 @@ func (b *Background) LookAtStripe(ctx context.Context) {
 }
 
 // soldAtStripe is the first half of LookAtStripe, which with anyway reads without a reason, as
-// the round does.
+// the round does. It is also where what is past is dropped from memory (await.go), Stripe set
+// up or not.
 func (b *Background) soldAtStripe(ctx context.Context, anyway bool) {
+	b.dropPast()
 	b.atStripe(ctx, func(ctx context.Context) { b.readSold(ctx, anyway) })
 }
 

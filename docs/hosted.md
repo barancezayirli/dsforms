@@ -205,11 +205,17 @@ payment page of Stripe. No card is typed into Formward.
   news. Messages that waited for room go to the inbox then.
 - Each night Stripe's list of subscriptions is held against what is kept, so what never
   came as news is found by the next morning.
+- A message that has waited for a month is deleted only once that night's list of
+  Stripe's subscriptions was read, and not for one that the list names and that
+  couldn't be read, nor where news of it came that nobody has looked at. It is kept
+  for another night, and after seven days of a list that couldn't be read you are
+  written to.
 - A smaller plan or an end that is set for the 1st begins at 00:00 UTC of it, also
   while Stripe can't be reached. A month that Stripe hasn't charged for yet goes on.
 - Where one organization pays for two subscriptions, one stands: the one that is paid
-  and goes on, or else the earlier one. The other is ended, the days of it that were
-  paid for twice are paid back, by the second, and you are written to.
+  and goes on, then one that is paid and ends, then one that is late. The others are
+  ended. Paid back, by the second, are the days that another one paid for and keeps,
+  and the days after the end. You are written to.
 - Where Stripe says that it doesn't have a subscription, nothing changes before a
   night's comparison has found the same, an hour later or more, on an account that has
   other subscriptions of yours. Where it says so of several organizations, or the

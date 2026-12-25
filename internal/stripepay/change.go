@@ -202,24 +202,12 @@ func (c *Client) EndCheckout(ctx context.Context, page string) (pay.PageEnd, err
 	}
 	var refused error
 	for range 2 { // once more where it was paid or ran out just as we ended it
-		s, err := c.sc.V1CheckoutSessions.Retrieve(ctx, page, nil)
-		if err != nil {
-			return pay.PageEnd{}, missing(ctx, "reading the payment page", err)
+		end, err := c.readPage(ctx, page)
+		if err != nil || end.State != pay.PageOpen {
+			return end, err
 		}
-		switch s.Status {
-		case stripe.CheckoutSessionStatusComplete:
-			if s.Subscription == nil {
-				return pay.PageEnd{}, failed(ctx, "reading the paid page", errStale)
-			}
-			return pay.PageEnd{State: pay.PagePaid, Subscription: s.Subscription.ID}, nil
-		case stripe.CheckoutSessionStatusExpired:
+		if _, refused = c.sc.V1CheckoutSessions.Expire(ctx, page, nil); refused == nil {
 			return pay.PageEnd{State: pay.PageEnded}, nil
-		case stripe.CheckoutSessionStatusOpen:
-			if _, refused = c.sc.V1CheckoutSessions.Expire(ctx, page, nil); refused == nil {
-				return pay.PageEnd{State: pay.PageEnded}, nil
-			}
-		default:
-			return pay.PageEnd{}, failed(ctx, "reading the payment page", errStale)
 		}
 	}
 	return pay.PageEnd{}, failed(ctx, "ending the payment page", refused)
@@ -227,7 +215,34 @@ func (c *Client) EndCheckout(ctx context.Context, page string) (pay.PageEnd, err
 
 // ReadCheckout says how a payment page stands, and changes nothing. One that isn't there is
 // pay.ErrMissing.
-func (c *Client) ReadCheckout(ctx context.Context, page string) (pay.PageEnd, error) { panic("todo") }
+func (c *Client) ReadCheckout(ctx context.Context, page string) (pay.PageEnd, error) {
+	ctx, done := within(ctx)
+	defer done()
+	if !anID.MatchString(page) {
+		return pay.PageEnd{}, noSuch("payment page")
+	}
+	return c.readPage(ctx, page)
+}
+
+// readPage asks how a page stands. A word that nobody knows is an error, and says nothing.
+func (c *Client) readPage(ctx context.Context, page string) (pay.PageEnd, error) {
+	s, err := c.sc.V1CheckoutSessions.Retrieve(ctx, page, nil)
+	if err != nil {
+		return pay.PageEnd{}, missing(ctx, "reading the payment page", err)
+	}
+	switch s.Status {
+	case stripe.CheckoutSessionStatusComplete:
+		if s.Subscription == nil {
+			return pay.PageEnd{}, failed(ctx, "reading the paid page", errStale)
+		}
+		return pay.PageEnd{State: pay.PagePaid, Subscription: s.Subscription.ID}, nil
+	case stripe.CheckoutSessionStatusExpired:
+		return pay.PageEnd{State: pay.PageEnded}, nil
+	case stripe.CheckoutSessionStatusOpen:
+		return pay.PageEnd{State: pay.PageOpen}, nil
+	}
+	return pay.PageEnd{}, failed(ctx, "reading the payment page", errStale)
+}
 
 // priceIDs are the ids of the prices that count now.
 func priceIDs(s *stripe.Subscription) (out []string) {
@@ -919,8 +934,8 @@ func (c *Client) CardPage(ctx context.Context, customer, back string) (string, e
 }
 
 // PayBack gives back all that was paid for an invoice, and says how much of it has come back
-// in all, also by an earlier call. Of a disputed payment that is only the rest: the bank has
-// the other part.
+// in all, also by an earlier call. Nothing of a payment whose money is gone by a dispute, or
+// may yet be (lost).
 func (c *Client) PayBack(ctx context.Context, key, invoice string) (pay.Money, error) {
 	ctx, done := within(ctx)
 	defer done()
@@ -935,7 +950,8 @@ func (c *Client) PayBack(ctx context.Context, key, invoice string) (pay.Money, e
 			return err
 		}
 		for _, m := range taken {
-			if !m.charged || m.givenBack >= m.taken {
+			// Of a disputed payment the bank has its part, or decides about it yet.
+			if !m.charged || m.disputed || m.givenBack >= m.taken {
 				continue
 			}
 			params := &stripe.RefundCreateParams{PaymentIntent: stripe.String(m.intent)}
@@ -1009,8 +1025,8 @@ func (c *Client) PayBackPart(ctx context.Context, key, invoice string, inAll pay
 	return out, nil
 }
 
-// refund asks for one. Of a disputed payment the bank has its part, and the rest may be given
-// back already.
+// refund asks for one. Where it was given back already, or is disputed by now, that is no
+// failure.
 func (c *Client) refund(ctx context.Context, params *stripe.RefundCreateParams) error {
 	err := inTurn(ctx, func() error {
 		made, err := c.sc.V1Refunds.Create(ctx, params)

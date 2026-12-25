@@ -106,3 +106,7 @@ Where the rule was written another way, and why:
 Gone over against a rough build on top of phase-3/T21-mend (68a961ff): all of the review's tests can be met, and seven wrong versions of this rule are each caught.
 
 The build's new method `Sold` belongs into `reading()` of `internal/service/failing_test.go`, and this is the line, accepted here: `"Sold": func(f *filled) error { return third(f.Sold([]pay.Price{{ID: "price_1", Product: "prod_1"}})) },`
+
+A second subscription that is noted on the last evening of a month and ended only after the turn: `internal/hosted/look_turn_test.go`, green when it was written. What is owed is worked out once it has ended, so the new month goes back too, once. A version that leaves out what was billed after the note is caught.
+
+Seven slow tests are made cheap, on 2026-12-25: fewer organizations and nights, and in `TestAllOfALongListIsTold` somebody else is sending most of what is listed. Each was seen to fail with its fault again: the look that stops after the first page, a goroutine for each organization, a night that asks about all, the same seventh each night, a seventh by the place in the list, and the code of before the third review for the other three.

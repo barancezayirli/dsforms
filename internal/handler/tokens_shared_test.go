@@ -37,13 +37,15 @@ func (o *theirs) Tokens(string) ([]OwnedToken, []OwnedApp, error) {
 		return nil, nil, o.unread
 	}
 	read := []string{"read"}
-	return []OwnedToken{
+	tokens := []OwnedToken{
 		{APIToken: access.APIToken{ID: "t1", UserID: "ada", Name: "Laptop", Scopes: read}, Email: "ada@people.example"},
 		{APIToken: access.APIToken{ID: "t2", UserID: "mia", Name: "Script", Scopes: read}, Email: "mia@people.example"},
-	}, []OwnedApp{
+	}
+	apps := []OwnedApp{
 		{OAuthGrant: access.OAuthGrant{ID: "g1", UserID: "ada", ClientName: "Desk", Scopes: read}, Email: "ada@people.example"},
 		{OAuthGrant: access.OAuthGrant{ID: "g2", UserID: "zoe", ClientName: "Phone", Scopes: read}, Email: "zoe@people.example"},
-	}, nil
+	}
+	return tokens, apps, nil
 }
 
 func (o *theirs) EndToken(id, by string) (bool, error) { return o.end("token", id, by) }

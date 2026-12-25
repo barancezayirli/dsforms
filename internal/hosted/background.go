@@ -56,6 +56,8 @@ type BackgroundOptions struct {
 	Accounts *Accounts
 	// Till is where plans and extras are paid, and nil where Stripe isn't set up.
 	Till Till
+	// ComparingFor is how long a night's comparison with Stripe may go on. 0 is a short time.
+	ComparingFor time.Duration
 
 	// Exports are the files with everything of an organization: a start takes up what was
 	// cut off, and each night removes what is past its time. Nil is none.
@@ -248,10 +250,6 @@ type night struct {
 	notices                               handler.Count
 }
 
-// stripeFirst is how long a night waits for what Stripe says of its customers, before it goes
-// on beside that.
-const stripeFirst = 3 * time.Second
-
 // Round does the work of a night, of one organization after another. It returns when that is
 // done, or as soon as ctx or the service ends. What it has to tell goes out beside the
 // nights, and holds up none of them: the round waits for it at the end.
@@ -262,22 +260,19 @@ func (b *Background) Round(ctx context.Context) {
 	}
 	defer done()
 	ctx = untilStop{ctx, b.o.Work}
-	// First, so that what waits is let in by the limits that are sold now, and that each customer
-	// has. A Stripe that answers is done in a moment; one that is slow goes on beside the night,
-	// which lets in by the limits that are known then.
+	// First, so that what waits is let in by the limits that are sold now. What Stripe says of
+	// each customer goes on beside the night, which lets in by the limits that are known then: a
+	// Stripe that hangs holds up nothing but the deleting of what a payment could have kept.
 	b.soldAtStripe(ctx, true)
 	stripe := make(chan struct{})
 	defer func() { <-stripe }()
+	var found compared
 	b.o.Work.Go("", func() {
 		defer close(stripe)
 		b.newsAtStripe(ctx)
-		b.compare(ctx)
+		found = b.compare(ctx)
 	})
-	select {
-	case <-stripe:
-	case <-time.After(stripeFirst):
-	case <-b.o.Work.Stopping():
-	}
+	var putOff []string // whose waiting is deleted only once it is known how they stand
 	began := b.now()
 	last, err := b.o.Main.LastRound()
 	if err != nil {
@@ -301,7 +296,11 @@ func (b *Background) Round(ctx context.Context) {
 	}
 	err = b.o.Orgs.Each(ctx, func(o *orgs.Org) error {
 		sum.organizations++
-		tells, err := b.night(ctx, o, deletes, sum, read)
+		later := deletes && b.o.Till != nil
+		if later {
+			putOff = append(putOff, o.ID)
+		}
+		tells, err := b.night(ctx, o, deletes, later, sum, read)
 		if len(read) >= talliesAtOnce {
 			copies()
 		}
@@ -345,6 +344,10 @@ func (b *Background) Round(ctx context.Context) {
 	} else if err != nil {
 		log.Printf("night: %v", err)
 		return
+	}
+	if ctx.Err() == nil && deletes && b.o.Till != nil {
+		<-stripe
+		b.dropPutOff(ctx, began, found, putOff, sum)
 	}
 	if ctx.Err() != nil {
 		return // the next start goes on with it
@@ -400,8 +403,8 @@ func (f *failures) err() error {
 
 // night is the round of one organization, but for what it has to tell, and says whether it
 // got so far that this may be told. The order matters: what has room is let in right before
-// anything is deleted.
-func (b *Background) night(ctx context.Context, o *orgs.Org, deletes bool, sum *night, read map[service.MonthOf]service.Tally) (tells bool, err error) {
+// anything is deleted. later says that what waits is not for now (dropPutOff).
+func (b *Background) night(ctx context.Context, o *orgs.Org, deletes, later bool, sum *night, read map[service.MonthOf]service.Tally) (tells bool, err error) {
 	limits := NewLimits(b.o.Main, o.ID, o.Store, o.Work, b.o.Now)
 	now := b.now()
 	var f failures
@@ -427,8 +430,15 @@ func (b *Background) night(ctx context.Context, o *orgs.Org, deletes bool, sum *
 	}
 	if deletes {
 		f.try("", func() error {
+			// A held message has the days that were written down when it came, and no plan makes
+			// them more: only what waits is what a payment could keep.
 			for _, drop := range []func() (int, error){
-				func() (int, error) { return o.Store.DropWaiting(now) },
+				func() (int, error) {
+					if later {
+						return 0, nil
+					}
+					return o.Store.DropWaiting(now)
+				},
 				func() (int, error) { return o.Store.DropHeld(now) },
 				func() (int, error) { return o.Store.PurgeHeldOlderThan(now.Add(-store.HeldWithoutDays)) },
 			} {
@@ -749,14 +759,41 @@ func (b *Background) letInNow(organization string) {
 	if i < 0 {
 		return
 	}
-	b.o.Work.Go("", func() {
-		done, ok := b.o.Work.Round("")
-		if !ok {
+	// A few at a time, however many there are: opening a database can have to wait.
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if slices.ContainsFunc(b.till.letting, func(l service.Look) bool { return l.Organization == organization }) {
+		return
+	}
+	b.till.letting = append(b.till.letting, looks[i])
+	if b.till.lettingIn < lettingAtOnce {
+		b.till.lettingIn++
+		b.o.Work.Go("", b.letThemIn)
+	}
+}
+
+// lettingAtOnce is how many organizations are let in at once after a look at Stripe.
+const lettingAtOnce = 4
+
+func (b *Background) letThemIn() {
+	for {
+		b.mu.Lock()
+		if len(b.till.letting) == 0 {
+			b.till.lettingIn--
+			b.mu.Unlock()
 			return
 		}
-		defer done()
-		b.lookAtChange(untilStop{context.Background(), b.o.Work}, looks[i])
-	})
+		look := b.till.letting[0]
+		b.till.letting = b.till.letting[1:]
+		b.mu.Unlock()
+		// Not between two of a program that ends: what is left is for the next turn after it.
+		done, ok := b.o.Work.Round("")
+		if !ok {
+			continue
+		}
+		b.lookAtChange(untilStop{context.Background(), b.o.Work}, look)
+		done()
+	}
 }
 
 // tellLook tells, beside all else, what a change let in, unless a look is at it already. The

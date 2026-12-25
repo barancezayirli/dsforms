@@ -45,11 +45,18 @@ func slowly(burst int, every time.Duration, now func() time.Time, work *underway
 // off what may go to one address from all of them, whether or not it has an account. refusal is what
 // the page says when there is none left, and "" otherwise. by is the id of an account.
 func (a *Accounts) MayInvite(organization, by, email string) (refusal string) {
+	_, refusal = a.takeInvite(organization, by, email)
+	return refusal
+}
+
+// takeInvite is MayInvite whose invite back gives back, where none was sent after all.
+func (a *Accounts) takeInvite(organization, by, email string) (back func(), refusal string) {
 	// The address comes last: what is refused for another reason uses up nothing of it.
-	if _, ok := oneOfEach(share{a.invitesOf, organization}, share{a.invitesBy, by}, share{a.invitesTo, countedAs(email)}); !ok {
-		return tooManyInvites
+	back, ok := oneOfEach(share{a.invitesOf, organization}, share{a.invitesBy, by}, share{a.invitesTo, countedAs(email)})
+	if !ok {
+		return nil, tooManyInvites
 	}
-	return ""
+	return back, ""
 }
 
 // share is what one key has of one count.
