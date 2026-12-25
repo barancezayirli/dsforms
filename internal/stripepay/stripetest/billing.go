@@ -25,7 +25,7 @@ func init() { // the routes ask for what asks for them
 		"GET customers":                         byList("customer", "customers", "email"),
 		"GET customers/search":                  {"query", searchCustomers},
 		"GET customers/*":                       byID("customer", "customer"),
-		"POST customers/*":                      {"email name metadata", changes("customer", "customer")},
+		"POST customers/*":                      {"email name metadata balance", changeCustomer},
 		"POST checkout/sessions":                {checkoutNames, makePage},
 		"GET checkout/sessions":                 {"customer status subscription", listPages},
 		"GET checkout/sessions/*":               byID("checkout.session", "checkout.session"),
@@ -54,7 +54,7 @@ func init() { // the routes ask for what asks for them
 		"GET charges":                           byList("charge", "charges", "customer payment_intent"),
 		"GET charges/*":                         byID("charge", "charge"),
 		"GET payment_methods/*":                 byID("payment_method", "PaymentMethod"),
-		"POST refunds":                          {"payment_intent charge amount", payBack},
+		"POST refunds":                          {"payment_intent charge amount metadata", payBack},
 		"GET refunds":                           byList("refund", "refunds", "payment_intent charge"),
 		"GET disputes":                          byList("dispute", "disputes", "payment_intent charge"),
 		"GET disputes/*":                        byID("dispute", "dispute"),
@@ -449,6 +449,18 @@ func (s *Stripe) voids(i obj) {
 
 // Paid back, and disputed.
 
+// changeCustomer is also how somebody at Stripe gives a customer a credit: a balance below zero.
+func changeCustomer(r request) (any, *refusal) {
+	if r.form.Has("balance") {
+		c, no := r.s.one("customer", r.id, "customer")
+		if no != nil {
+			return nil, no
+		}
+		c["balance"] = r.number("balance")
+	}
+	return changes("customer", "customer")(r)
+}
+
 func payBack(r request) (any, *refusal) {
 	s := r.s
 	pay := s.objects[r.get("payment_intent")]
@@ -478,6 +490,9 @@ func payBack(r request) (any, *refusal) {
 		return nil, bad("Refund amount is greater than unrefunded amount on charge")
 	}
 	o := s.make("re", "refund", obj{"amount": cents, "created": s.unix(), "status": "succeeded", "payment_intent": charge["payment_intent"], "charge": id, "currency": charge["currency"]})
+	if marks := r.settings("metadata"); len(marks) > 0 {
+		o["metadata"] = marks
+	}
 	if card := s.objects[text(charge["payment_method"])]; card != nil && card["_card"] == Slow { // the charge counts it all the same
 		o["status"] = "pending"
 	}

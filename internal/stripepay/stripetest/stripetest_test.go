@@ -278,6 +278,42 @@ func TestACreditThatIsLeftOverIsTakenOffTheNextMonth(t *testing.T) { // PAY-R13,
 	}
 }
 
+// TestADraftKeepsItsLinesWhenAPlanIsPutBack, as the real Stripe did on 2026-12-25: a former plan is put
+// back between ten and eleven of the 1st, and the month is charged as it was drawn up. The next one is
+// of the former plan.
+func TestADraftKeepsItsLinesWhenAPlanIsPutBack(t *testing.T) { // PAY-R13, T27 I1
+	t.Parallel()
+	s := New(t)
+	_, small := s.Sells("Harbour", 1000, nil)
+	_, big := s.Sells("Quay", 3000, nil)
+	customer, sub := s.Bought("org-a", Good, big)
+	turn := time.Date(s.Now().Year(), s.Now().Month()+1, 1, 10, 0, 0, 0, time.UTC)
+	s.Advance(turn.Add(20 * time.Minute))
+	row := s.Does("GET", "subscriptions/"+sub)["items"].(map[string]any)["data"].([]any)[0].(map[string]any)["id"].(string)
+	s.Does("POST", "subscriptions/"+sub, "items[0][id]", row, "items[0][price]", small, "proration_behavior", "create_prorations", "proration_date", fmt.Sprint(turn.Unix()))
+	waits := s.Does("GET", "invoiceitems", "customer", customer, "pending", "true")["data"].([]any)
+	if len(waits) != 2 {
+		t.Errorf("%d lines wait, want two", len(waits))
+	}
+	for _, one := range waits {
+		s.Does("DELETE", "invoiceitems/"+one.(map[string]any)["id"].(string))
+	}
+	newest := func() map[string]any {
+		return s.Does("GET", "invoices", "subscription", sub)["data"].([]any)[0].(map[string]any)
+	}
+	if is := newest(); is["status"] != "draft" || is["total"] != 3000.0 {
+		t.Errorf("the invoice is %v of %v, want the draft of 3000", is["status"], is["total"])
+	}
+	s.Advance(turn.Add(2 * time.Hour))
+	if is := newest(); is["status"] != "paid" || is["amount_paid"] != 3000.0 {
+		t.Errorf("the invoice is %v, and %v is paid, want 3000", is["status"], is["amount_paid"])
+	}
+	s.Advance(turn.AddDate(0, 1, 0).Add(2 * time.Hour))
+	if is := newest(); is["amount_paid"] != 1000.0 {
+		t.Errorf("the next month is paid with %v, want 1000", is["amount_paid"])
+	}
+}
+
 func TestItAnswersOverHTTP(t *testing.T) { // design §5
 	t.Parallel()
 	s := New(t).Serve()
