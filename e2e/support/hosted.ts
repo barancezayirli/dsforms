@@ -235,8 +235,11 @@ export const ofRemoving = {
   sentences: (file: string) => /\/removing\w*\.go$/.test(file),
   /** Those of them that stand on the page after it. The others are the question's. */
   after: ['Deleted', 'is deleted', 'Its forms no longer accept messages. Your own account is still here.', 'Go on', 'Go to'],
-  /** Those that stand on the question where something is paid: Stripe has to answer (TestAPaidPlanIsCancelledFirst). */
-  paid: ['Cancel the plan first', 'has a paid', 'until', 'The rest of the month you paid for is not paid back.'],
+  /**
+   * Those that stand on the question where something is paid: Stripe has to answer (TestAPaidPlanIsCancelledFirst), or
+   * payments were switched off since (TestWithPaymentsOffWhoeverPaysIsToldWhatToDo).
+   */
+  paid: ['Cancel the plan first', 'has a paid', 'until', 'The rest of the month you paid for is not paid back.', "It can't be deleted here now", 'Write to', 'to have it deleted.'],
 };
 
 /** What only the hosted service has. The lists of an install leave these out (pages.spec.ts and no-script.spec.ts). */

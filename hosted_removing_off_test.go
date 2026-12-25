@@ -58,6 +58,7 @@ func TestWithPaymentsOffWhoeverPaysIsToldWhatToDo(t *testing.T) { // PAY-AC36, P
 				if !strings.Contains(all, acmeName+tc.says) {
 					t.Errorf("PAY-AC36 %s it doesn't say %q, but %.600q", how, acmeName+tc.says, all)
 				}
+				page.saysAll(t, "PAY-AC36 "+how, "It can't be deleted here now")
 				page.saysNone(t, "PAY-AC36 "+how, "This can't be undone.", notItsName, "Cancel it", "Open payment", acmeName+" is deleted")
 				if !strings.Contains(tc.says, "Write to") {
 					page.saysNone(t, "PAY-AC36 "+how, "Write to")
