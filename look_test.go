@@ -26,7 +26,7 @@ var notMoved = map[string]string{}
 // name. A task that adds one changes this list and says so.
 var templateParts = []string{
 	"page-head", "notice", "empty", "field", "person", "number", "code", "pager", "question", "bare-start", "bare-end",
-	"message-fields", "reasons", "field-tick", "styles",
+	"message-fields", "reasons", "field-tick", "styles", "plan-has",
 }
 
 // classParts are the ones that hold other content, and the layout: one class each.

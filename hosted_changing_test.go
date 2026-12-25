@@ -52,12 +52,19 @@ func aPayerWithMail(t *testing.T, day time.Time, shorts ...string) *counter {
 
 func aPayerOf(t *testing.T, letters *postbox.Box, day time.Time, shorts ...string) *counter {
 	t.Helper()
-	c := aCounter(t, time.Date(day.Year(), day.Month()-1, 20, 12, 0, 0, 0, time.UTC), func(d *hostedDeps) {
+	c := aPayerAt(t, day, func(d *hostedDeps) {
 		if letters != nil {
 			d.sendsTo(letters)
 		}
-	})
+	}, shorts...)
 	c.letters = letters
+	return c
+}
+
+// aPayerAt is aPayer in a program that is started with something else beside.
+func aPayerAt(t *testing.T, day time.Time, more func(*hostedDeps), shorts ...string) *counter {
+	t.Helper()
+	c := aCounter(t, time.Date(day.Year(), day.Month()-1, 20, 12, 0, 0, 0, time.UTC), more)
 	c.paysFor(stripetest.Good, shorts...)
 	c.itIs(day)
 	c.takesOver()
