@@ -124,23 +124,23 @@ func (o *Organization) looked(ctx context.Context) (release func(), held bool, e
 }
 
 // target is the plan of the address for somebody who pays: else it says where to go instead.
-func (o *Organization) target(r *http.Request, t terms) (service.Plan, string) {
+func (o *Organization) target(r *http.Request, t terms) (service.Plan, string, error) {
 	plans, _, err := o.Main.OnSale()
 	if err != nil {
-		log.Printf("organization %s: %v", o.ID, err)
+		return service.Plan{}, "", err
 	}
 	id := chi.URLParam(r, "plan")
 	switch {
 	// The plan that is had is no choice, and a month that is unpaid allows nothing but to pay it
 	// and to cancel.
 	case t.over || id == t.plan.ID || r.Method == http.MethodPost && t.standing.State != pay.Active:
-		return service.Plan{}, o.Root + "/admin/plan"
+		return service.Plan{}, o.Root + "/admin/plan", nil
 	}
 	i := slices.IndexFunc(plans, func(p service.Plan) bool { return p.ID == id })
 	if i < 0 {
-		return service.Plan{}, o.Root + "/admin/plan/choose"
+		return service.Plan{}, o.Root + "/admin/plan/choose", nil
 	}
-	return plans[i], ""
+	return plans[i], "", nil
 }
 
 // isMore says that a plan costs more than what is paid for the plan.
@@ -186,7 +186,11 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 		o.back(w, r, o.Root+"/admin/plan", "error", alreadyPaid(organization))
 		return
 	}
-	chosen, elsewhere := o.target(r, t)
+	chosen, elsewhere, err := o.target(r, t)
+	if err != nil {
+		o.Broke(w, err)
+		return
+	}
 	if elsewhere != "" {
 		http.Redirect(w, r, elsewhere, http.StatusSeeOther)
 		return
@@ -327,7 +331,11 @@ func (o *Organization) showChange(ctx context.Context, w http.ResponseWriter, r 
 		o.Broke(w, err)
 		return
 	}
-	chosen, elsewhere := o.target(r, t)
+	chosen, elsewhere, err := o.target(r, t)
+	if err != nil {
+		o.Broke(w, err)
+		return
+	}
 	if elsewhere != "" {
 		http.Redirect(w, r, elsewhere, http.StatusSeeOther)
 		return
