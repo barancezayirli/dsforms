@@ -74,7 +74,7 @@
   </select>
   {{else}}
   <input id="{{.Name}}" name="{{.Name}}" type="{{or .Type "text"}}" value="{{.Value}}" dir="auto" {{if .Required}}required{{end}}
-         {{if .Autofocus}}autofocus{{end}} {{with .Max}}maxlength="{{.}}"{{end}} {{with .Autocomplete}}autocomplete="{{.}}"{{end}} {{with .Placeholder}}placeholder="{{.}}"{{end}}{{if .Readonly}} readonly{{end}}
+         {{if .Autofocus}}autofocus{{end}} {{with .Max}}maxlength="{{.}}"{{end}} {{with .Autocomplete}}autocomplete="{{.}}"{{end}} {{with .Inputmode}}inputmode="{{.}}"{{end}} {{with .Placeholder}}placeholder="{{.}}"{{end}}{{if .Readonly}} readonly{{end}}
          {{if .Strength}}data-strength="#{{.Name}}-strength" data-strength-min="{{.Strength}}"{{end}}
          {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>
   {{if .Strength}}<span class="field-strength" id="{{.Name}}-strength" aria-hidden="true"><span></span><span></span><span></span><span></span></span>{{end}}

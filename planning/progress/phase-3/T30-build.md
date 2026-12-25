@@ -55,3 +55,6 @@ What the findings of the review changed (1ad1eb52, d9b1704a).
 - The bare page: `DeleteQuestion.Bare` has "delete-account" without the box, on the sheet of the bare page, with no
   script. The password has the focus by `autofocus`. No test says so: it was looked at in light and dark, 320 and 1280
   wide.
+- The notify address: `sender.OneAddress(typed, install)` is the one check, which `service.ReadEmail` asks too.
+  `checkAddress` (internal/handler/forms.go) keeps a stored value that comes back unchanged, and `addressType` says
+  when the field is a text field.
