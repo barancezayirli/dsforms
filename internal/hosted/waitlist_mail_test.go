@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/orgs"
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
@@ -137,6 +138,29 @@ func TestANoteWithNothingToSendOpensOnce(t *testing.T) { // ORG-AC30
 	r.sends(0)
 	f.is("ORG-AC30 opened after the next start were", r.opened(), "")
 	f.hasTold("ORG-AC30 to anybody")
+}
+
+// TestANoteThatCanNotBeTakenAwayStays: the emails went, each once, and the note goes as soon as it
+// can. The log says whose it is.
+func TestANoteThatCanNotBeTakenAwayStays(t *testing.T) { // ORG-AC30, E15
+	if !ownprocess.Is(t) { // it reads the log
+		return
+	}
+	said := ownprocess.LogOf(t)
+	f := newFolder(t, 2)
+	f.writes(1, 2)
+	f.due(night, 1)
+	r := f.starts(setup{polls: time.Millisecond}) // it drops a trigger that it doesn't know
+	f.sql(-1, "CREATE TRIGGER zz_no BEFORE DELETE ON mail_due BEGIN SELECT RAISE(ABORT, 'zz-no'); END")
+	r.sends(2)
+	r.must(support.Until("the note to be tried twice", func() (bool, string, error) {
+		n := strings.Count(said.String(), "organization "+f.ids[1]+": take a note of an email away")
+		return n >= 2, fmt.Sprint(n), nil
+	}))
+	f.is("E15 while no note can be taken away there is the one of", f.list(-1, "SELECT organization_id FROM mail_due"), f.ids[1])
+	f.sql(-1, "DROP TRIGGER zz_no")
+	r.forgets("E15 once it can be taken away", "")
+	f.hasTold("ORG-AC30 of all this", newsOf(1, 2)...)
 }
 
 // TestManyWithEmailsStayUnderTheNumberThatMayBeOpen: all get their turn, and some are open.

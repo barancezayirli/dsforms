@@ -79,6 +79,50 @@ func TestTheEmailAboutANewMessage(t *testing.T) {
 	}
 }
 
+// ORG-AC36, ORG-R20: whoever is nobody in the organization can open none of its pages, so the
+// email leads to none and says what is not in it.
+func TestTheEmailToAnAddressOutside(t *testing.T) {
+	t.Parallel()
+	const why, rest = "You get this because you said yes to the messages of “Acme”.", "The rest is in Formward."
+	for what, c := range map[string]struct {
+		fields map[string]string
+		says   []string // after the title, in this order
+		rests  int
+	}{
+		"few":             {map[string]string{"name": "Ada", "city": "Berlin", "message": "Hello"}, []string{"city", "Berlin", "Hello"}, 0},
+		"many fields":     {with(numbered(11), "message", "Hello"), []string{"value-10", "And 1 more field. " + rest, "Hello"}, 1},
+		"a long text":     {map[string]string{"message": strings.Repeat("word ", 300)}, []string{"word…", "The message goes on. " + rest}, 1},
+		"both":            {with(numbered(13), "message", strings.Repeat("word ", 300)), []string{"value-10", "And 3 more fields. " + rest, "The message goes on. " + rest}, 2},
+		"nothing in it":   {map[string]string{}, []string{"A new message in Quote request"}, 0},
+		"text to the end": {map[string]string{"message": strings.Repeat("a", 1000)}, []string{strings.Repeat("a", 1000)}, 0},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			m, box := mailer(t)
+			sub := ada
+			sub.Data = c.fields
+			if err := m.SendNotificationOutside(store.Form{ID: "f1", Name: "Quote request", EmailTo: "sales@lind.example"}, sub, "“Acme”"); err != nil {
+				t.Fatal(err)
+			}
+			e := box.Only(t)
+			if e.To.Address != "sales@lind.example" || e.Subject != "[Formward] New submission: Quote request" {
+				t.Errorf("it goes to %v with the subject %q", e.To, e.Subject)
+			}
+			e.Says(t, append(append([]string{"Formward"}, c.says...), "Received on", why)...)
+			e.NeverSays(t, "Read and answer", "Change it", "Open it", "Open the message", "you asked for an email", "/admin")
+			for version, text := range map[string]string{"plain": e.Text, "styled": e.Page.Text()} {
+				if n := strings.Count(text, rest); n != c.rests {
+					t.Errorf("ORG-AC36 the %s version says %d times that there is more, want %d:\n%s", version, n, c.rests, text)
+				}
+			}
+			e.LoadsNothing(t)
+			if links := e.Page.Links(); len(links) > 0 {
+				t.Errorf("ORG-AC36 it leads to %q, want nowhere", links)
+			}
+		})
+	}
+}
+
 // GRD-D14, GRD-AC36: who is named in the title
 func TestTheTitleOfTheEmailAboutANewMessage(t *testing.T) {
 	t.Parallel()

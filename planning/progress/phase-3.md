@@ -1,0 +1,6 @@
+# Phase 3 — record
+- 2026-12-24 15:09 plan approved (owner)
+- 2026-12-24 19:50 feature/phase-2 as it ends (49c82673) merged in; its last full gate is still running, so nothing of this is pushed to feature/phase-3 before that is green (lead)
+- 2026-12-24 19:50 T19 claimed by phase-3/T19; its tests are being written. T18 waits for a test key of Stripe
+- 2026-12-24 20:36 the owner gave a test key of Stripe; T18 begins with what the design counts on
+- 2026-12-24 20:45 tried with test clocks and a browser: planning/research/phase-3-stripe.md. All as drawn; two edges were missing in the design and are in it now (E33 a bank that wants a confirmation, E34 a noted change and a cancel don't go together), the second try on day 7 is ours and not a setting in Stripe (lead)
