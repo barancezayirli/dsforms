@@ -13,11 +13,16 @@ import (
 // review's W): the next choice builds on it, and it can be taken back. The same for the way out of
 // a plan is in T26, and for an extra in T25.
 
-// choosesNow opens the page of a smaller plan and sends it, while Stripe takes nothing. A page that
-// says that it can't be chosen now has no button for it: then nothing is, and it says false.
-func (c *counter) choosesNow(v *visitor, short string) bool {
+// choosesNow sends what a page of a smaller plan would, while Stripe takes nothing. Where that page is
+// of before another choice, the one that comes in its place is sent. A page that says that it can't
+// be chosen now has no button for it: then nothing is, and it says false.
+func (c *counter) choosesNow(v *visitor, page answer) bool {
 	c.t.Helper()
-	a := plainly(v.at(c.payFor(short)))
+	a := plainly(v.lands(c.notToStripe("design E7", v.post(c.downOn(v, page)))))
+	a.claims(c.t, "PAY-R16")
+	if strings.Contains(mainOf(a).words, beingAsked) {
+		return true
+	}
 	if !slices.ContainsFunc(buttonsOf(a), func(one string) bool { return strings.HasPrefix(one, goDown) }) {
 		mainOf(a).saysAll(c.t, "design E7 it can't be chosen now", "right now", "Try again in a few minutes")
 		return false
@@ -53,19 +58,26 @@ func TestWhatWaitsForStripeCountsAsNoted(t *testing.T) { // PAY-AC14, PAY-AC32, 
 				if one.notes != nil {
 					c.notes(one.notes...)
 				}
-				ada, paid := c.owner(), c.paidAll()
+				ada, mia, paid := c.owner(), c.anotherOwner(), c.paidAll()
+				var page, hers answer
+				if one.first != kept {
+					page = c.opensPay(ada, one.first)
+				}
+				if one.then != kept {
+					hers = c.opensPay(mia, one.then)
+				}
 				mended := c.stripe.Breaks("POST *", stripetest.Away)
 				if one.first == kept {
 					ada.lands(ada.post(ada.root+"/admin"+keepAt, nil))
-				} else if !c.choosesNow(ada, one.first) {
+				} else if !c.choosesNow(ada, page) {
 					t.Fatalf("PAY-AC14 %s can't be chosen, so this tests nothing", one.first)
 				}
 				c.passes(time.Minute)
-				mia, chosen := c.anotherOwner(), true
+				chosen := true
 				a := mainOf(plainly(mia.at("/plan")))
 				a.saysAll(t, "design E2 before Stripe has heard of it", beingAsked)
 				if one.then != kept {
-					chosen = c.choosesNow(mia, one.then)
+					chosen = c.choosesNow(mia, hers)
 				} else {
 					if a.buttonOf(keepMine) == nil {
 						t.Errorf("design E30 what waits can't be taken back: %q, %.500s", buttonsOf(a), a.words)
