@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -8,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/config"
+	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
@@ -24,7 +27,7 @@ var stripeAt = stripepay.Address
 const hostedUsage = `
 Usage:
   formward                      start the server
-  formward plan <cmd> [args]    list, set
+  formward plan <cmd> [args]    list, set, check
   formward org <cmd> [args]     list, plan, exception, restore
   formward backup <cmd>         create
 `
@@ -75,11 +78,18 @@ func (c command) refused(err error) int {
 func (c command) plans(dir string, args []string) int {
 	switch {
 	case len(args) == 0:
-		return c.fail("Usage: formward plan <list|set>")
+		return c.fail("Usage: formward plan <list|set|check>")
 	case args[0] == "list":
 		return c.onMain(dir, c.listPlans)
+	case args[0] == "check" && len(args) == 1:
+		return c.checkPlans()
+	case args[0] == "check":
+		return c.fail("Usage: formward plan check")
 	case args[0] != "set":
 		return c.fail("Unknown command: plan %s", args[0])
+	case sellsThroughStripe():
+		return c.fail("Error: plans are sold through Stripe, so they are changed there and not by command. Nothing was changed.\n" +
+			"\"formward plan check\" says what is set up there.")
 	case len(args) < 3:
 		return c.fail(planSetUsage)
 	}
@@ -137,7 +147,63 @@ func (c command) listPlans(m *service.Main) int {
 	const line = "%-12s %-6v %-6v %-9v %-9v %-7v %-7v %-6v %-13v %s\n"
 	fmt.Fprintf(c.out, line, "ID", "FORMS", "USERS", "MESSAGES", "HELD-DAYS", "EMAILS", "AGENTS", "FIRST", "ORGANIZATIONS", "NAME")
 	for _, p := range plans {
-		fmt.Fprintf(c.out, line, p.ID, p.Forms, p.Users, p.Messages, p.HeldDays, p.Emails, yes(p.Agents), yes(p.First), on[p.ID], p.Name)
+		fmt.Fprintf(c.out, line, p.ID, p.Forms, p.Users, p.Messages, p.HeldDays, p.Emails, yes(p.Agents), yes(p.First), on[p.ID], shown(p.Name))
+	}
+	return 0
+}
+
+// shown is a text that was typed elsewhere as a terminal can be sent it: on one line, with
+// nothing that it obeys.
+func shown(text string) string { return sender.OneLine(text, sender.BreaksOrTurns) }
+
+// sellsThroughStripe says whether a setting of Stripe is there: then plans are its business,
+// also while the other setting is missing.
+func sellsThroughStripe() bool {
+	key, _, err := config.Stripe()
+	return key != "" || err != nil
+}
+
+// checkPlans says what the service would take over of what is set up in Stripe, or everything
+// that is wrong there. It needs no database and changes nothing.
+func (c command) checkPlans() int {
+	key, secret, err := config.Stripe()
+	switch {
+	case err != nil:
+		return c.fail("Error: %v", err)
+	case key == "":
+		return c.fail("Error: Stripe is not set up: STRIPE_KEY and STRIPE_WEBHOOK_SECRET are not set.")
+	}
+	client, err := stripepay.New(stripepay.Options{Key: key, Secret: secret, URL: stripeAt})
+	if err != nil {
+		return c.fail("Error: %v", err)
+	}
+	products, err := client.Catalogue(context.Background())
+	if err != nil {
+		return c.fail("Error: Stripe couldn't be read, so nothing is said about what is set up there: %v", err)
+	}
+	list, mistakes := pay.ReadCatalogue(products)
+	if len(mistakes) > 0 {
+		for _, one := range mistakes {
+			fmt.Fprintf(c.errOut, "Error in Stripe: %s\n", shown(one.String()))
+		}
+		return c.fail("Nothing of the list is taken over until all of this is mended.")
+	}
+	const line = "%-6v %-6v %-9v %-9v %-7v %-6v %-6v %-14v %s\n"
+	fmt.Fprintf(c.out, line, "FORMS", "USERS", "MESSAGES", "HELD-DAYS", "EMAILS", "AGENTS", "FIRST", "A MONTH", "NAME")
+	price := func(o pay.Offer) string {
+		if !o.OnSale {
+			return "not sold"
+		}
+		return o.Sum.String()
+	}
+	for _, p := range list.Plans {
+		fmt.Fprintf(c.out, line, p.Forms, p.Users, p.Submissions, p.HeldDays, p.Emails, yes(p.Agents), yes(p.First), price(p.Offer), shown(p.Name))
+	}
+	if len(list.Extras) > 0 {
+		fmt.Fprintln(c.out, "Extras, each with what it adds:")
+	}
+	for _, x := range list.Extras {
+		fmt.Fprintf(c.out, line, x.Forms, x.Users, x.Submissions, "-", x.Emails, "-", "-", price(x.Offer), shown(x.Name))
 	}
 	return 0
 }
@@ -155,6 +221,9 @@ func (c command) organizations(dir string, args []string) int {
 		return c.fail("Usage: formward org <list|plan|exception|restore>")
 	case args[0] == "list":
 		return c.onMain(dir, c.listOrganizations)
+	case args[0] == "plan" && sellsThroughStripe():
+		return c.fail("Error: where plans are sold through Stripe, an organization has the one it pays for there. Nothing was changed.\n" +
+			"To give one more, or less, for a while: formward org exception.")
 	case args[0] == "plan":
 		if len(args) != 3 {
 			return c.fail("Usage: formward org plan <organization> <plan>")

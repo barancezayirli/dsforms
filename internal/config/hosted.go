@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"net/netip"
@@ -89,6 +90,17 @@ func loadHosted() Hosted {
 		log.Printf("config: DIGEST_TO is left out: it would send what every organization holds to one address")
 	}
 	return h
+}
+
+// Stripe is Stripe's two as a command reads them: both "" where neither is set, and an error
+// that names each setting that is wrong.
+func Stripe() (key, secret string, err error) {
+	var wrong []string
+	key, secret = stripeSettings(func(format string, args ...any) { wrong = append(wrong, fmt.Sprintf(format, args...)) })
+	if len(wrong) > 0 {
+		return "", "", errors.New(strings.Join(wrong, "; "))
+	}
+	return key, secret, nil
 }
 
 // stripeSettings reads Stripe's two, which come together or not at all. A refusal names the
