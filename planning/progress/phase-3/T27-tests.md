@@ -39,3 +39,8 @@ The commit with `Tests: T27`. Red: `tdd.sh red -- go test <package> -run '^Name$
 - A dispute has a notice, a page and an email of its own words, and no button to pay. "Confirm the payment" is the button where the bank asks. Neither is drawn.
 - Back from Stripe's page without another card asks the bank for nothing. Decided since: a new card is tried once with the open payment by the look that follows its news, or by the night, also after day 7 and before the plan is ended, whether its owner comes back or not. Refused, it changes nothing and no email goes out. The try of day 7 is made beside it, unless the card was found on that day.
 - `plan.failed.page` is drawn anew as `plan.failed.pay`.
+
+## After T22's findings
+
+- Coming back asks Stripe once, and a page by itself asks nothing. In `TestStripeIsAwayWhileItIsPutRight` the way back was in vain, so the news of the card puts it right, and the link once more reads what is so by then.
+- `hosted_card_test.go` is as on T26's branch: a plain card, and the open payment tried by the service.

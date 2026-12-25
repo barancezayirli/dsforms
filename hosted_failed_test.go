@@ -488,7 +488,8 @@ func TestTwoOwnersPutItRightAtTheSameMoment(t *testing.T) { // PAY-AC28, PAY-R14
 }
 
 // TestStripeIsAwayWhileItIsPutRight: the page says what is known here, and of a press only what is
-// true. What was taken with its answer lost is not taken again.
+// true. What was taken with its answer lost is not taken again. Coming back asks Stripe once, so
+// where that was in vain it is the news of the card that puts it right.
 func TestStripeIsAwayWhileItIsPutRight(t *testing.T) { // PAY-AC28, PAY-R14, PAY-R16
 	t.Parallel()
 	for how, trouble := range awayFor {
@@ -511,7 +512,13 @@ func TestStripeIsAwayWhileItIsPutRight(t *testing.T) { // PAY-AC28, PAY-R14, PAY
 			}
 			mended()
 			c.stripe.Picks(page, stripetest.Good)
-			notice(t, c.comes(ada, back), itWasReceived)
+			c.takesOver() // the news of the card
+			c.settled()
+			a = c.comes(ada, back)
+			a.saysNone(t, "PAY-AC28 with Stripe back", "said no", "right now", "What happens next")
+			if warned(t, a) || warned(t, ada.at("/forms")) {
+				t.Errorf("PAY-AC28 with Stripe back there is still a notice: %q", notices(a))
+			}
 			if got := c.chargedTo(); got[len(got)-1] != "4242" || slices.Contains(got[2:len(got)-1], "4242") {
 				t.Errorf("PAY-R14 the cards were asked %q, want the new one once", got)
 			}
@@ -531,6 +538,8 @@ func TestStripeIsAwayWhileItIsPutRight(t *testing.T) { // PAY-AC28, PAY-R14, PAY
 				a.saysNone(t, "PAY-R16", itWasReceived, "said no to Visa ending in 4242")
 			}
 			mended()
+			c.takesOver() // the news of the card
+			c.settled()
 			a = plainly(ada.lands(ada.get(strings.TrimPrefix(back, c.site))))
 			a.saysNone(t, "PAY-AC28 opened again", "said no", "right now")
 			c.isRight("opened again", []string{"4242", "0341 no", "4242"}, ada)
