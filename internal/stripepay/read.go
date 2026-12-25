@@ -329,9 +329,8 @@ func (c *Client) Subscription(ctx context.Context, id string) (pay.Subscription,
 		if one.Status != stripe.InvoiceStatusOpen || s.PendingUpdate != nil && s.LatestInvoice != nil && one.ID == s.LatestInvoice.ID {
 			continue // the latter is the one of the change that waits
 		}
-		found := invoice(one)
+		found := invoice(one) // the last that is found is the oldest, which the days count from
 		out.Open = &found
-		break
 	}
 	if out.Payments, err = c.paid(ctx, have, out.Customer, s.ID, last); err != nil {
 		return pay.Subscription{}, err
@@ -387,9 +386,11 @@ func (c *Client) taken(ctx context.Context, invoice string) ([]money, error) {
 		if charge := intent.LatestCharge; charge != nil {
 			m.charged, m.taken, m.givenBack = true, charge.Amount, charge.AmountRefunded
 			if charge.Disputed {
-				if m.disputed, err = c.lost(ctx, charge.ID); err != nil {
+				is, err := c.disputed(ctx, charge)
+				if err != nil {
 					return nil, err
 				}
+				m.disputed = is.open || is.lost
 			}
 		}
 		out = append(out, m)
@@ -419,20 +420,91 @@ func (c *Client) payment(ctx context.Context, have known, i *stripe.Invoice) (pa
 	return p, nil
 }
 
-// lost says whether the money of a charge that is marked as disputed is gone, or may yet be.
-// The charge keeps its mark when the dispute was won, so it is each dispute's own state that
-// says (planning/research/phase-3-stripe.md): one that was won, and a warning that was closed,
-// take nothing.
-func (c *Client) lost(ctx context.Context, charge string) (bool, error) {
-	params := &stripe.DisputeListParams{Charge: stripe.String(charge)}
+// dispute is what became of the disputes of a charge: open while one isn't decided, and lost
+// once the bank keeps the money.
+type dispute struct {
+	open, lost bool
+	since      time.Time // of the oldest open one
+}
+
+// disputed reads the disputes of a charge that is marked as disputed. The charge keeps its mark
+// when the dispute was won, so it is each dispute's own state that says
+// (planning/research/phase-3-stripe.md): one that was won, and a warning that was closed, take
+// nothing. A marked charge of which Stripe lists none counts as open.
+func (c *Client) disputed(ctx context.Context, charge *stripe.Charge) (dispute, error) {
+	params := &stripe.DisputeListParams{Charge: stripe.String(charge.ID)}
 	params.Limit = stripe.Int64(pageSize)
 	all, err := whole(ctx, c.sc.V1Disputes.List(ctx, params))
 	if err != nil {
-		return false, failed(ctx, "reading the disputes of a charge", err)
+		return dispute{}, failed(ctx, "reading the disputes of a charge", err)
 	}
-	return len(all) == 0 || slices.ContainsFunc(all, func(d *stripe.Dispute) bool {
-		return d.Status != stripe.DisputeStatusWon && d.Status != stripe.DisputeStatusWarningClosed
-	}), nil
+	if len(all) == 0 {
+		return dispute{open: true, since: moment(charge.Created)}, nil
+	}
+	var out dispute
+	for _, one := range all {
+		switch one.Status {
+		case stripe.DisputeStatusWon, stripe.DisputeStatusWarningClosed:
+		case stripe.DisputeStatusLost:
+			out.lost = true
+		default:
+			if since := moment(one.Created); !out.open || since.Before(out.since) {
+				out.open, out.since = true, since
+			}
+		}
+	}
+	return out, nil
+}
+
+// gone is how much of a charge went back for good, with what its disputes say: all of it once
+// one is lost.
+func gone(charge *stripe.Charge, is dispute) int64 {
+	if is.lost {
+		return charge.Amount
+	}
+	return charge.AmountRefunded
+}
+
+// returned hands over each charge of a customer of which money was paid back or is disputed,
+// with the invoice that it paid. The charges are one list, and each of those costs one request
+// more, which finds its invoice.
+func (c *Client) returned(ctx context.Context, customer string, each func(*stripe.Charge, dispute, *stripe.Invoice) error) error {
+	params := &stripe.ChargeListParams{Customer: stripe.String(customer)}
+	params.Limit = stripe.Int64(pageSize)
+	charges, err := whole(ctx, c.sc.V1Charges.List(ctx, params))
+	if err != nil {
+		return failed(ctx, "reading the charges", err)
+	}
+	for _, charge := range charges {
+		if charge.AmountRefunded == 0 && !charge.Disputed || charge.PaymentIntent == nil {
+			continue
+		}
+		var is dispute
+		if charge.Disputed {
+			if is, err = c.disputed(ctx, charge); err != nil {
+				return err
+			}
+			if !is.open && !is.lost && charge.AmountRefunded == 0 {
+				continue
+			}
+		}
+		of := &stripe.InvoicePaymentListParams{Payment: &stripe.InvoicePaymentListPaymentParams{
+			Type: stripe.String("payment_intent"), PaymentIntent: stripe.String(charge.PaymentIntent.ID)}}
+		of.AddExpand("data.invoice")
+		found, err := whole(ctx, c.sc.V1InvoicePayments.List(ctx, of))
+		if err != nil {
+			return failed(ctx, "finding the invoice of a charge", err)
+		}
+		for _, one := range found {
+			if one.Invoice == nil {
+				continue
+			}
+			if err := each(charge, is, one.Invoice); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // paid are the last paid invoices of a subscription and each earlier one of which money was
@@ -450,49 +522,27 @@ func (c *Client) paid(ctx context.Context, have known, customer, subscription st
 		}
 		out = append(out, p)
 	}
-	params := &stripe.ChargeListParams{Customer: stripe.String(customer)}
-	params.Limit = stripe.Int64(pageSize)
-	charges, err := whole(ctx, c.sc.V1Charges.List(ctx, params))
+	err := c.returned(ctx, customer, func(charge *stripe.Charge, is dispute, i *stripe.Invoice) error {
+		if i.Parent == nil || i.Parent.SubscriptionDetails == nil || i.Parent.SubscriptionDetails.Subscription == nil ||
+			i.Parent.SubscriptionDetails.Subscription.ID != subscription {
+			return nil // of another subscription that the customer had
+		}
+		n := slices.IndexFunc(out, func(p pay.Payment) bool { return p.Invoice == i.ID })
+		if n < 0 {
+			p, err := c.payment(ctx, have, i)
+			if err != nil {
+				return err
+			}
+			n, out = len(out), append(out, p)
+		}
+		out[n].PaidBack.Amount += gone(charge, is)
+		if is.open && (!out[n].Disputed || is.since.Before(out[n].DisputedAt)) {
+			out[n].Disputed, out[n].DisputedAt = true, is.since
+		}
+		return nil
+	})
 	if err != nil {
-		return nil, failed(ctx, "reading the charges", err)
-	}
-	for _, charge := range charges {
-		if charge.AmountRefunded == 0 && !charge.Disputed || charge.PaymentIntent == nil {
-			continue
-		}
-		lost := false
-		if charge.Disputed {
-			if lost, err = c.lost(ctx, charge.ID); err != nil {
-				return nil, err
-			}
-			if !lost && charge.AmountRefunded == 0 {
-				continue
-			}
-		}
-		of := &stripe.InvoicePaymentListParams{Payment: &stripe.InvoicePaymentListPaymentParams{
-			Type: stripe.String("payment_intent"), PaymentIntent: stripe.String(charge.PaymentIntent.ID)}}
-		of.AddExpand("data.invoice")
-		found, err := whole(ctx, c.sc.V1InvoicePayments.List(ctx, of))
-		if err != nil {
-			return nil, failed(ctx, "finding the invoice of a charge", err)
-		}
-		for _, one := range found {
-			i := one.Invoice
-			if i == nil || i.Parent == nil || i.Parent.SubscriptionDetails == nil || i.Parent.SubscriptionDetails.Subscription == nil ||
-				i.Parent.SubscriptionDetails.Subscription.ID != subscription {
-				continue // of another subscription that the customer had
-			}
-			n := slices.IndexFunc(out, func(p pay.Payment) bool { return p.Invoice == i.ID })
-			if n < 0 {
-				p, err := c.payment(ctx, have, i)
-				if err != nil {
-					return nil, err
-				}
-				n, out = len(out), append(out, p)
-			}
-			out[n].PaidBack.Amount += charge.AmountRefunded
-			out[n].Disputed = out[n].Disputed || lost
-		}
+		return nil, err
 	}
 	slices.SortStableFunc(out, func(a, b pay.Payment) int { return b.At.Compare(a.At) })
 	return out, nil
@@ -550,11 +600,15 @@ func listed(s *stripe.Subscription) pay.Subscription {
 }
 
 func invoice(i *stripe.Invoice) pay.Invoice {
-	out := pay.Invoice{ID: i.ID, Number: i.Number, At: moment(i.Created), Sum: pay.Money{Amount: i.AmountDue, Currency: string(i.Currency)},
+	out := pay.Invoice{ID: i.ID, Number: i.Number, At: moment(i.Created), Sum: pay.Money{Amount: i.AmountDue, Currency: string(i.Currency)}, PaidBack: pay.Money{Currency: string(i.Currency)},
 		Page: i.HostedInvoiceURL, PDF: i.InvoicePDF, Tries: int(i.AttemptCount), NextTry: moment(i.NextPaymentAttempt)}
 	switch i.Status {
 	case stripe.InvoiceStatusOpen:
 		out.State = pay.InvoiceOpen
+		// It is tried as it is finalized: https://docs.stripe.com/invoicing/integration/workflow-transitions.
+		if i.StatusTransitions != nil {
+			out.OpenSince = moment(i.StatusTransitions.FinalizedAt)
+		}
 	case stripe.InvoiceStatusPaid:
 		out.State = pay.InvoicePaid
 	case stripe.InvoiceStatusVoid, stripe.InvoiceStatusUncollectible:
@@ -579,6 +633,18 @@ func (c *Client) Invoices(ctx context.Context, customer string) ([]pay.Invoice, 
 	var out []pay.Invoice
 	for _, one := range all {
 		out = append(out, invoice(one))
+	}
+	if len(out) == 0 {
+		return out, nil
+	}
+	err = c.returned(ctx, customer, func(charge *stripe.Charge, is dispute, i *stripe.Invoice) error {
+		if n := slices.IndexFunc(out, func(one pay.Invoice) bool { return one.ID == i.ID }); n >= 0 {
+			out[n].PaidBack.Amount += gone(charge, is)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/sqlfile"
+	"github.com/barancezayirli/formward/internal/urlsafe"
 )
 
 // The turn of a month, which is here at 00:00 UTC of the 1st and at Stripe ten hours later. A
@@ -65,7 +66,7 @@ func dearer(these, those []pay.Price) bool {
 // pending says that something that was chosen is still to be asked of Stripe.
 func pending(c service.PaidChange) bool {
 	switch c.Kind {
-	case service.ChangeLate, service.ChangeOwed, service.ChangeRefused:
+	case service.ChangeLate, service.ChangeOwed, service.ChangeRefused, service.ChangeLost:
 		return false
 	}
 	return c.Key != ""
@@ -145,7 +146,7 @@ func lateRunnerEmail(organization, name, wanted string, missed time.Time, charge
 
 // owe keeps what couldn't be noted, to be tried again, and tells whoever runs the service once.
 func (b *Background) owe(organization string, change service.PaidChange, want []pay.Price) error {
-	change.Kind, change.Page, change.After = service.ChangeOwed, "", want
+	change.Kind, change.Page, change.After, change.CopiedAt = service.ChangeOwed, "", want, time.Time{}
 	if err := b.o.Main.KeepPaidChange(organization, change); err != nil {
 		return err
 	}
@@ -180,3 +181,73 @@ func keeping(t terms, has, before []pay.Price) []pay.Price {
 
 // sameNote says whether two notes for the 1st say the same: nil is none, and empty is an end.
 func sameNote(a, b []pay.Price) bool { return (a == nil) == (b == nil) && samePrices(a, b) }
+
+// copyCounts is how long after a copy was made a change that comes out of it is still done.
+const copyCounts = 24 * time.Hour
+
+// outdated says that a change out of a copy may be older than something that was chosen since:
+// it is too long ago, or Stripe no longer has what it was chosen from, with nothing noted.
+func (b *Background) outdated(change service.PaidChange, sub pay.Subscription) bool {
+	return !change.CopiedAt.IsZero() &&
+		(b.now().Sub(change.CopiedAt) > copyCounts || !samePrices(sub.Prices, change.Held) || notedAt(sub) != nil)
+}
+
+// lost says that a plan was kept, or chosen in the place of an end, too late: what was noted
+// before has begun at Stripe. kept is how the organization stands.
+func (b *Background) lost(change service.PaidChange, kept pay.Standing, sub pay.Subscription) bool {
+	undoes := change.Kind == service.ChangeKeep || change.Kind == service.ChangeLess && len(change.Before) == 0
+	if !undoes || change.Before == nil || b.now().Before(change.Turn) {
+		return false
+	}
+	if len(change.Before) == 0 {
+		return kept.State == pay.Ended
+	}
+	return samePrices(sub.Prices, change.Before)
+}
+
+// tellLost tells each owner once which plan holds now, why, and where to choose again. done is
+// false while an email is still to go out.
+func (b *Background) tellLost(change service.PaidChange, organization string, kept pay.Standing) (done bool, err error) {
+	if b.o.Accounts == nil {
+		return true, nil
+	}
+	of, err := b.o.Main.Organization(organization)
+	if err != nil {
+		return false, err
+	}
+	plans, err := b.o.Main.Plans()
+	if err != nil {
+		return false, err
+	}
+	members, err := b.o.Main.Members(organization)
+	if err != nil {
+		return false, err
+	}
+	root, ok := urlsafe.Root(organization)
+	if !ok {
+		return false, service.ErrNotFound
+	}
+	const title = "Your plan could not be kept"
+	name := handler.Isolate(letter.NameInASentence(of.Name))
+	says := name + " chose before " + handler.Day(change.Turn) + " to go on with a plan. We could not reach our payment provider in time, so it is on the " +
+		handler.Unmarked(terms{plans: plans}.planOf(kept.At(b.now()).Prices).Name) + " plan now. You can choose a plan again on the page of your plan."
+	e := written(title, title, says, "See your plan", b.o.Accounts.at(root+"/admin/plan"), "")
+	key := "formward.lost/" + organization + "/" + strconv.FormatInt(change.Turn.Unix(), 10)
+	done = b.once(key, func() bool {
+		return b.toRunner("the email about a plan that was not kept", lostRunnerEmail(organization, of.Name, change.Turn))
+	})
+	for _, one := range owners(members) {
+		done = b.once(key+"/"+one.UserID, func() bool {
+			return b.send("the email to an owner about a plan that was not kept", one.Email, e, "user "+one.UserID)
+		}) && done
+	}
+	return done, nil
+}
+
+func lostRunnerEmail(organization, name string, missed time.Time) email {
+	e := written("A plan was not kept in time", "A plan was not kept in time",
+		"Stripe could not be reached before the month turned there. What had been noted before has begun, though an owner had chosen to go on. Nothing is paid back by itself.",
+		"", "", "The organization, and the day:")
+	e.Body = []letter.Span{{Text: organization + "\n" + sender.OneLine(name, sender.BreaksOrTurns) + "\n" + handler.Day(missed)}}
+	return e
+}

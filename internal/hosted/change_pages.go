@@ -64,14 +64,9 @@ func (o *Organization) read(key string) {
 	change, err := o.Main.PaidChange(o.ID)
 	if err == nil && change.Key == key && change.Kind == service.ChangeRefused {
 		t, failed := o.terms()
-		switch {
-		case failed != nil:
-			err = failed
-		case sameNote(t.note, change.Before):
-			err = o.Main.PaidChangeOver(o.ID, key)
-		default:
-			change.Kind, change.After = service.ChangeOwed, change.Before
-			err = o.Main.KeepPaidChange(o.ID, change)
+		if err = failed; err == nil {
+			// Only the row that was read: whoever chose something meanwhile keeps it whole.
+			err = o.Main.RefusalRead(o.ID, key, change.Before, sameNote(t.stripes, change.Before))
 		}
 	}
 	if err != nil {
@@ -150,8 +145,9 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 	defer done()
 	release, err := o.looked(ctx)
 	defer release()
-	if r.Method != http.MethodPost || err != nil {
-		o.showChange(ctx, w, r, changeShows{away: err != nil})
+	away := err != nil
+	if r.Method != http.MethodPost {
+		o.showChange(ctx, w, r, changeShows{away: away})
 		return
 	}
 	t, err := o.terms()
@@ -165,6 +161,12 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	price, more := priceOf(chosen), isMore(t, chosen)
+	// A bigger plan needs a sum of Stripe. A smaller one is written down all the same, and a
+	// later look does it.
+	if more && away {
+		o.showChange(ctx, w, r, changeShows{away: true})
+		return
+	}
 	then := t.then(price)
 	if !more && t.note != nil && samePrices(t.note, then) { // noted already
 		http.Redirect(w, r, o.Root+"/admin/plan", http.StatusSeeOther)
@@ -188,7 +190,7 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 		o.showChange(ctx, w, r, changeShows{})
 		return
 	}
-	change := service.PaidChange{Key: made.Key, Kind: service.ChangeLess, Plan: chosen.ID, Turn: t.standing.PaidUntil, Before: t.note, After: then}
+	change := service.PaidChange{Key: made.Key, Kind: service.ChangeLess, Plan: chosen.ID, Turn: t.standing.PaidUntil, Before: t.note, After: then, Held: t.current()}
 	if more {
 		change.Kind, change.Prices = service.ChangeMore, []pay.Price{*price}
 		for _, one := range t.extras {
@@ -258,7 +260,7 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 			o.Broke(w, err)
 			return
 		}
-		if looked == nil && !sameNote(now.note, change.After) {
+		if looked == nil && !sameNote(now.stripes, change.After) {
 			flash.Set(w, o.SecretKey, o.Root, "error", couldNotBe)
 		}
 	} else {
@@ -320,7 +322,7 @@ func (o *Organization) showChange(ctx context.Context, w http.ResponseWriter, r 
 	if !more {
 		cancel = stay
 	}
-	if says.away {
+	if says.away && more {
 		o.showAway(w, r, title, chosen, cancel)
 		return
 	}
@@ -556,7 +558,7 @@ func (o *Organization) Keep(w http.ResponseWriter, r *http.Request) {
 		to()
 		return
 	}
-	change := service.PaidChange{Key: uuid.NewString(), Kind: service.ChangeKeep, Turn: t.standing.PaidUntil, Before: t.note, After: t.then(t.price)}
+	change := service.PaidChange{Key: uuid.NewString(), Kind: service.ChangeKeep, Turn: t.standing.PaidUntil, Before: t.note, After: t.then(t.price), Held: t.current()}
 	if samePrices(change.After, t.current()) {
 		change.After = nil
 	}
@@ -575,7 +577,7 @@ func (o *Organization) Keep(w http.ResponseWriter, r *http.Request) {
 		o.Broke(w, err)
 		return
 	}
-	if !sameNote(now.note, keeping(now, now.current(), change.Before)) {
+	if !sameNote(now.stripes, keeping(now, now.current(), change.Before)) {
 		flash.Set(w, o.SecretKey, o.Root, "error", couldNotBe)
 	}
 	to()

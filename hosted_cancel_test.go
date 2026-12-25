@@ -271,12 +271,6 @@ func TestCancelAlwaysWorks(t *testing.T) { // PAY-AC25, PAY-R8, PAY-AC6, design 
 			c.paysNextWith(stripetest.Refused)
 			c.turnsTo(utc(time.April, 1, 12, 0))
 		},
-		"with Stripe back after an hour": func(c *counter, _ string) {
-			mended := c.stripe.Breaks("* *", stripetest.Away)
-			toCancel(c.owner())
-			c.passes(time.Hour)
-			mended()
-		},
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
@@ -522,8 +516,8 @@ func TestTwoOwnersPressAtOnce(t *testing.T) { // PAY-AC25, design E4, E5
 // ---- while Stripe is away ----
 
 // TestStripeIsAwayWhenSomebodyCancels, or keeps. Nobody is told that it was done, or that nothing
-// was, unless it is so. Once Stripe answers the page has what is there, and it can be pressed
-// again.
+// was, unless it is so: it is written down, and the page says that it is being confirmed. Pressed
+// again it is the same. That it is done without that is in hosted_cancel_days_test.go.
 func TestStripeIsAwayWhenSomebodyCancels(t *testing.T) { // PAY-AC25, PAY-R16, design E5, E7
 	t.Parallel()
 	for name, press := range map[string]func(*visitor) answer{"cancel": toCancel, "keep": toKeep} {
@@ -541,11 +535,8 @@ func TestStripeIsAwayWhenSomebodyCancels(t *testing.T) { // PAY-AC25, PAY-R16, d
 				if _, end := c.unended(); !end.Equal(had) {
 					t.Fatalf("at Stripe it ends at %v, and did at %v", end, had)
 				}
-				a.saysAll(t, "design E7", "right now")
+				a.saysAll(t, "design E7", beingAsked)
 				a.saysNone(t, "design E7", "was cancelled", "is cancelled", "goes on as before", "went wrong", "has ended", "Stripe")
-				if (a.buttonOf(cancelPlan) != nil) != (name == "cancel") || (a.buttonOf(keepPlan) != nil) != (name == "keep") {
-					t.Errorf("design E7 it has the buttons %q, want the one that was pressed", buttonsOf(a))
-				}
 				mended()
 				c.lands(ada, press(ada))
 				if _, end := c.unended(); end.IsZero() != (name == "keep") {
