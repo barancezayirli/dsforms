@@ -186,8 +186,7 @@ func TestPressedTwiceItIsMadeOnce(t *testing.T) { // ORG-AC35, ORG-AC8
 	jon := h.as(h.jon, h.acme)
 	name := url.Values{"name": {"Twice"}}
 	got := make(chan answer, 2)
-	for range 2 { // two tabs of one browser
-		tab := h.as(h.jon, h.acme)
+	for _, tab := range []*visitor{h.as(h.jon, h.acme), h.as(h.jon, h.acme)} { // both are there before one is pressed
 		go func() { got <- tab.post("/admin/organizations/new", name) }()
 	}
 	for range 2 {

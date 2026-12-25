@@ -36,6 +36,16 @@ type team struct {
 	forms    *store.Store
 	made     []string
 	letters  *keeper
+	exports  *Exports // the files of the "Data" tab, where a test has them (export_page_test.go)
+}
+
+// framed is a page of whoever is signed in, in the frame that each of those has.
+func framed(page string) *template.Template {
+	files := []string{"../../templates/base.html", "../../templates/" + page}
+	for _, partial := range handler.TemplatePartials {
+		files = append(files, "../../templates/"+partial)
+	}
+	return template.Must(template.New("base").Funcs(handler.TemplateFuncs()).ParseFiles(files...))
 }
 
 // keeper keeps the letters of invites, whose button is at another address than the mailbox expects.
@@ -71,14 +81,9 @@ func newTeam(t *testing.T) *team {
 
 	base := map[string]*template.Template{}
 	for _, page := range handler.Pages {
-		if page.Bare {
-			continue
+		if !page.Bare {
+			base[page.File] = framed(page.File)
 		}
-		files := []string{"../../templates/base.html", "../../templates/" + page.File}
-		for _, partial := range handler.TemplatePartials {
-			files = append(files, "../../templates/"+partial)
-		}
-		base[page.File] = template.Must(template.New("base").Funcs(handler.TemplateFuncs()).ParseFiles(files...))
 	}
 	in := func(serve func(*Organization, http.ResponseWriter, *http.Request)) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -103,7 +108,7 @@ func newTeam(t *testing.T) *team {
 			ctx := roles.With(auth.WithUser(r.Context(), user), roles.As(roles.Role(role)))
 			page := &Organization{Base: handler.Base{SecretKey: p.a.SecretKey, Templates: base, Hosted: true, Root: "/o/" + org, Nav: o.forms,
 				Plan:      AgentPages{Main: p.main.Main, ID: org, Contact: p.a.Contact, Clock: p.a.Now},
-				Switching: placesOf{p.main.Main, org}}, ID: org, Accounts: p.a, Main: p.main.Main, Store: o.forms}
+				Switching: placesOf{p.main.Main, org}}, ID: org, Accounts: p.a, Main: p.main.Main, Store: o.forms, Exports: o.exports}
 			serve(page, w, r.WithContext(ctx))
 		}
 	}
@@ -111,6 +116,9 @@ func newTeam(t *testing.T) *team {
 		r.Get("/organization", in((*Organization).Settings))
 		r.Post("/organization", in((*Organization).Rename))
 		r.Post("/organization/leave", in((*Organization).Leave))
+		r.Get("/organization/data", in((*Organization).Data))
+		r.Post("/organization/data", in((*Organization).Prepare))
+		r.Get("/organization/data/file", in((*Organization).File))
 		r.Get("/organizations/new", in((*Organization).NewPage))
 		r.Post("/organizations/new", in((*Organization).Create))
 		r.Get("/plan", in((*Organization).Plan))
