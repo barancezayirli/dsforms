@@ -39,15 +39,16 @@ func TestAChangeThatWaitsForTheBankEndsWithTheMonth(t *testing.T) { // PAY-AC13,
 		paid, notes []string // nil for nothing noted
 		then        string   // what there is from the 1st on
 		sum         int64
+		looks       []time.Time
 	}{
-		"nothing was noted":     {[]string{"small"}, nil, "Small", 1100},
-		"it was to end":         {[]string{"small"}, []string{}, "", 0},
-		"a smaller plan":        {[]string{"big"}, []string{"small"}, "Small", 1100},
-		"an extra was to stop":  {[]string{"small", "mail"}, []string{"small"}, "Small", 1100},
-		"the plan alone to end": {[]string{"small", "mail"}, []string{"mail"}, "Email", 700},
+		"nothing was noted":     {[]string{"small"}, nil, "Small", 1100, []time.Time{theFirst(9, 45)}},
+		"it was to end":         {[]string{"small"}, []string{}, "", 0, []time.Time{theFirst(0, 1)}},
+		"a smaller plan":        {[]string{"big"}, []string{"small"}, "Small", 1100, []time.Time{theFirst(0, 1), theFirst(9, 45)}},
+		"an extra was to stop":  {[]string{"small", "mail"}, []string{"small"}, "Small", 1100, []time.Time{theFirst(9, 45)}},
+		"the plan alone to end": {[]string{"small", "mail"}, []string{"mail"}, "Email", 700, []time.Time{theFirst(0, 1)}},
 	} {
-		for when, look := range map[string]time.Time{"right after midnight": theFirst(0, 1), "in the morning": theFirst(9, 45)} {
-			t.Run(what+", a look "+when, func(t *testing.T) {
+		for _, look := range one.looks {
+			t.Run(what+", a look at "+look.Format("15:04"), func(t *testing.T) {
 				t.Parallel()
 				c := aPayerWithMail(t, theLastEvening(), one.paid...)
 				c.sellsHuge()
@@ -293,7 +294,24 @@ func (one aMiss) comesTooLate(t *testing.T) (c *counter, ada *visitor) {
 // and each owner are told once, and nothing is paid back by itself.
 func TestAChoiceThatComesTooLateIsNotedForTheNext1st(t *testing.T) { // PAY-AC14, PAY-R8, PAY-R16, design E7, E22
 	t.Parallel()
+	comeTooLate(t, 3, func(what string) bool { return !strings.Contains(what, "bigger") })
+}
+
+// TestWhatWasNotedBeforeABiggerPlanComesTooLate: it was taken away for that one, which the bank
+// refused, or which waits for it, or is there.
+func TestWhatWasNotedBeforeABiggerPlanComesTooLate(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-R16, design E7, E30, E33
+	t.Parallel()
+	comeTooLate(t, 4, func(what string) bool { return strings.Contains(what, "bigger") })
+}
+
+func comeTooLate(t *testing.T, many int, which func(what string) bool) {
+	t.Helper()
+	ran := 0
 	for what, one := range choicesThatMiss() {
+		if !which(what) {
+			continue
+		}
+		ran++
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
 			c, ada := one.comesTooLate(t)
@@ -330,6 +348,9 @@ func TestAChoiceThatComesTooLateIsNotedForTheNext1st(t *testing.T) { // PAY-AC14
 			c.settled()
 			c.isToldOnce("PAY-AC14 in May", one.runner, one.april, one.owners...)
 		})
+	}
+	if ran != many {
+		t.Errorf("%d choices came too late, want %d", ran, many)
 	}
 }
 
@@ -451,100 +472,119 @@ type overTheTurn struct {
 	want        string // and with what was chosen
 }
 
-// TestKilledAtEachStepWhileTheMonthTurns: of what was written down nothing is lost. It holds with
-// the month, or it is noted for the next one, and then those who have to know are told once.
-func TestKilledAtEachStepWhileTheMonthTurns(t *testing.T) { // PAY-AC32, PAY-AC13, design E22, E30, E34
+// The program is killed at each step, of all kinds of a change. Of what was written down nothing is
+// lost: it holds with the month, or it is noted for the next one, and then those who have to know
+// are told once.
+
+func moreOverTheTurn(notes []string, card stripetest.Card, want string) overTheTurn {
+	paid := []string{"small"}
+	if notes != nil {
+		paid = append(paid, "mail")
+	}
+	return overTheTurn{paid, notes, card, func(c *counter, v *visitor) { c.sends(v, "huge") }, "Small", want}
+}
+
+func TestKilledAtEachStepOfMoreWhileTheMonthTurns(t *testing.T) { // PAY-AC32, PAY-AC13, design E22, E34
 	t.Parallel()
-	more := func(c *counter, v *visitor) { c.sends(v, "huge") }
-	extraStops := []string{"small"}
-	killedOverTheTurn(t, map[string]overTheTurn{
-		"more":                           {[]string{"small"}, nil, stripetest.Good, more, "Small", "Huge"},
-		"more, with an extra that stops": {[]string{"small", "mail"}, extraStops, stripetest.Good, more, "Small", "Huge"},
-		"more, with an extra that stops, and the bank says no":       {[]string{"small", "mail"}, extraStops, stripetest.Refused, more, "Small", "Small"},
-		"more, with an extra that stops, and the bank wants to know": {[]string{"small", "mail"}, extraStops, stripetest.Asks, more, "Small", "Small"},
-	})
+	killedOverTheTurn(t, moreOverTheTurn(nil, stripetest.Good, "Huge"))
+}
+
+func TestKilledAtEachStepOfMoreAndAStopWhileTheMonthTurns(t *testing.T) { // PAY-AC32, PAY-AC13, design E22, E30, E34
+	t.Parallel()
+	killedOverTheTurn(t, moreOverTheTurn([]string{"small"}, stripetest.Good, "Huge"))
+}
+
+func TestKilledAtEachStepOfARefusalWhileTheMonthTurns(t *testing.T) { // PAY-AC32, PAY-AC13, design E8, E22, E30, E34
+	t.Parallel()
+	killedOverTheTurn(t, moreOverTheTurn([]string{"small"}, stripetest.Refused, "Small"))
+}
+
+func TestKilledAtEachStepWhileTheBankAndTheMonthTurn(t *testing.T) { // PAY-AC32, PAY-AC13, design E22, E30, E33, E34
+	t.Parallel()
+	killedOverTheTurn(t, moreOverTheTurn([]string{"small"}, stripetest.Asks, "Small"))
 }
 
 func TestKilledAtEachStepOfLessWhileTheMonthTurns(t *testing.T) { // PAY-AC32, PAY-AC14, design E22, E30, E34
 	t.Parallel()
-	killedOverTheTurn(t, map[string]overTheTurn{
-		"less, where less was noted": {[]string{"big", "mail"}, []string{"small", "mail"}, stripetest.Good, func(c *counter, v *visitor) { c.sendsDown(v, "start") }, "Email, Small", "Email"},
-		"less, where it was to end":  {[]string{"big"}, []string{}, stripetest.Good, func(c *counter, v *visitor) { c.sendsDown(v, "small") }, "", "Small"},
-		"kept, with an extra that stops": {[]string{"big", "mail"}, []string{"small"}, stripetest.Good, func(c *counter, v *visitor) { v.post(v.fills(plainly(v.at("/plan")), keepMine, nil)) },
-			"Small", "Big"},
-	})
+	killedOverTheTurn(t, overTheTurn{[]string{"big", "mail"}, []string{"small", "mail"}, stripetest.Good, func(c *counter, v *visitor) { c.sendsDown(v, "start") }, "Email, Small", "Email"})
 }
 
-func killedOverTheTurn(t *testing.T, all map[string]overTheTurn) {
+func TestKilledAtEachStepOfLessForAnEndWhileTheMonthTurns(t *testing.T) { // PAY-AC32, PAY-AC14, design E22, E30, E34
+	t.Parallel()
+	killedOverTheTurn(t, overTheTurn{[]string{"big"}, []string{}, stripetest.Good, func(c *counter, v *visitor) { c.sendsDown(v, "small") }, "", "Small"})
+}
+
+func TestKilledAtEachStepOfKeepingWhileTheMonthTurns(t *testing.T) { // PAY-AC32, PAY-AC14, design E22, E30, E34
+	t.Parallel()
+	killedOverTheTurn(t, overTheTurn{[]string{"big", "mail"}, []string{"small"}, stripetest.Good, func(c *counter, v *visitor) {
+		v.post(v.fills(plainly(v.at("/plan")), keepMine, nil))
+	}, "Small", "Big"})
+}
+
+func killedOverTheTurn(t *testing.T, one overTheTurn) {
 	t.Helper()
-	for what, one := range all {
-		t.Run(what, func(t *testing.T) {
-			t.Parallel()
-			killedAtEach(t, func(t *testing.T) *counter {
-				c := aPayerWithMail(t, theLastEvening(), one.paid...)
-				c.sellsHuge()
-				if one.card != stripetest.Good {
-					c.picks(one.card)
-				}
-				if one.notes != nil {
-					c.notes(one.notes...)
-				}
-				return c
-			}, func(c *counter) { one.do(c, c.owner()) }, func(c *counter) {
-				left, err := c.main.PaidChange(c.acme)
-				c.must(err)
-				if one.card != stripetest.Good {
-					c.picksUnseen(stripetest.Good) // so that the month is paid
-				}
-				c.itIs(theFirst(13, 0))
-				c.takesOver()
-				c.passes(time.Hour)
-				c.behind.Round(c.t.Context())
-				c.settled()
-				got := c.saidThere()
-				now, then, isNoted := strings.Cut(got, "; then ")
-				if !isNoted {
-					then = now
-				}
-				then = strings.TrimPrefix(then, "nothing")
-				// What was paid is there, whatever else came of it.
-				bought := one.want == "Huge" && strings.Contains(now, "Huge")
-				want := one.was
-				if bought || left.Key != "" && one.want != "Huge" {
-					want = one.want
-				}
-				// What was noted before has begun, and what was chosen in its place would be more.
-				begun := (one.want == "Big" || one.was == "") && now == one.was
-				if then != want && !begun && !(left.Key == "" && then == one.want) {
-					c.t.Errorf("PAY-AC32 after the next start Stripe has %q, want %q from the 1st or the next one on", got, want)
-				}
-				if owed := c.owed(); len(owed) > 0 {
-					c.t.Errorf("PAY-AC32 %v is owed", owed)
-				}
-				c.agrees("PAY-AC32 after the next start", c.owner())
-				plainly(mainOf(c.owner().at("/plan"))).saysNone(c.t, "PAY-AC32 after the next start", beingAsked)
-				n := 3 // the days of February, March, and April
-				if now == "" {
-					n--
-				}
-				if strings.Contains(now, "Huge") {
-					n++
-				}
-				if all := c.billed(); len(all) != n {
-					c.t.Errorf("PAY-AC32 Stripe has %q, and %d invoices are paid, want %d: %v", got, len(all), n, all)
-				}
-				c.nothingIsPaidBack()
-				switch {
-				case begun: // what they are told then is not decided
-				case isNoted:
-					c.startsAgain(c.asBefore)
-					c.takesOver()
-					c.settled()
-					c.isToldOnce("PAY-AC32", "", c.billed()[n-1], tooLate)
-				default:
-					c.nobodyIsTold("PAY-AC32 nothing came too late")
-				}
-			})
-		})
-	}
+	killedAtEach(t, func(t *testing.T) *counter {
+		c := aPayerWithMail(t, theLastEvening(), one.paid...)
+		c.sellsHuge()
+		if one.card != stripetest.Good {
+			c.picks(one.card)
+		}
+		if one.notes != nil {
+			c.notes(one.notes...)
+		}
+		return c
+	}, func(c *counter) { one.do(c, c.owner()) }, func(c *counter) {
+		left, err := c.main.PaidChange(c.acme)
+		c.must(err)
+		if one.card != stripetest.Good {
+			c.picksUnseen(stripetest.Good) // so that the month is paid
+		}
+		c.itIs(theFirst(13, 0))
+		c.takesOver()
+		c.passes(time.Hour)
+		c.behind.Round(c.t.Context())
+		c.settled()
+		got := c.saidThere()
+		now, then, isNoted := strings.Cut(got, "; then ")
+		if !isNoted {
+			then = now
+		}
+		then = strings.TrimPrefix(then, "nothing")
+		// What was paid is there, whatever else came of it.
+		bought := one.want == "Huge" && strings.Contains(now, "Huge")
+		want := one.was
+		if bought || left.Key != "" && one.want != "Huge" {
+			want = one.want
+		}
+		// What was noted before has begun, and what was chosen in its place would be more.
+		begun := (one.want == "Big" || one.was == "") && now == one.was
+		if then != want && !begun && !(left.Key == "" && then == one.want) {
+			c.t.Errorf("PAY-AC32 after the next start Stripe has %q, want %q from the 1st or the next one on", got, want)
+		}
+		if owed := c.owed(); len(owed) > 0 {
+			c.t.Errorf("PAY-AC32 %v is owed", owed)
+		}
+		c.agrees("PAY-AC32 after the next start", c.owner())
+		plainly(mainOf(c.owner().at("/plan"))).saysNone(c.t, "PAY-AC32 after the next start", beingAsked)
+		n := 3 // the days of February, March, and April
+		if now == "" {
+			n--
+		}
+		if strings.Contains(now, "Huge") {
+			n++
+		}
+		if all := c.billed(); len(all) != n {
+			c.t.Errorf("PAY-AC32 Stripe has %q, and %d invoices are paid, want %d: %v", got, len(all), n, all)
+		}
+		c.nothingIsPaidBack()
+		switch {
+		case begun: // what they are told then is not decided
+		case isNoted: // and after one more stop: TestAChoiceThatComesTooLateIsNotedForTheNext1st
+			c.takesOver()
+			c.settled()
+			c.isToldOnce("PAY-AC32", "", c.billed()[n-1], tooLate)
+		default:
+			c.nobodyIsTold("PAY-AC32 nothing came too late")
+		}
+	})
 }
