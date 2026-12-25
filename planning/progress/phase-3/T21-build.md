@@ -22,6 +22,7 @@
 - Only a round believes that a subscription is gone; a mark is of one night. The mark is in memory.
 - The night asks by id about those whose entry in the list differs, the marked ones and a seventh.
 - A list entry has of a price that is noted for later the id alone.
+- A night waits up to 3 s (`stripeFirst`) for Stripe before it goes on beside it.
 
 ## Sources
 - The guide's event names: held against Stripe's list by the lead on 2026-12-25.
