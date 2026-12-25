@@ -126,11 +126,10 @@ func (o *Organization) target(r *http.Request, t terms) (service.Plan, string) {
 	}
 	id := chi.URLParam(r, "plan")
 	switch {
-	// A month that is unpaid allows nothing but to pay it and to cancel.
-	case r.Method == http.MethodPost && (t.standing.State != pay.Active || id == t.plan.ID):
+	// The plan that is had is no choice, and a month that is unpaid allows nothing but to pay it
+	// and to cancel.
+	case id == t.plan.ID || r.Method == http.MethodPost && t.standing.State != pay.Active:
 		return service.Plan{}, o.Root + "/admin/plan"
-	case id == t.plan.ID:
-		return service.Plan{}, o.Root + "/admin/plan/choose"
 	}
 	i := slices.IndexFunc(plans, func(p service.Plan) bool { return p.ID == id })
 	if i < 0 {
