@@ -177,7 +177,7 @@ func (b *buyer) lettersTo(who string) (all []string) {
 		if l.to == who {
 			text := l.subject + "\n" + fmt.Sprint(l.Letter)
 			if l.Button != nil {
-				text += "\n" + l.Button.URL
+				text += "\n" + l.Button.Text + "\n" + l.Button.URL
 			}
 			all = append(all, strings.NewReplacer("\u2068", "", "\u2069", "").Replace(text))
 		}

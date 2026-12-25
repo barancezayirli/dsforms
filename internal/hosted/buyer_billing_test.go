@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbfail"
+	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
 )
 
@@ -150,6 +151,38 @@ func TestAnInvoiceIsAFileOfItsOwners(t *testing.T) { // PAY-AC23, PAY-R5, PAY-R1
 			t.Errorf("PAY-R16 with a customer that Stripe has no more its file is answered %d, to %q", g.code, g.to)
 		}
 	})
+}
+
+// TestAFileIsForWhoeverIsAnOwnerWhenItIsThere: Stripe takes its time to say which invoices there are, and
+// meanwhile she is an owner no more. She is answered as the front door answers her next request.
+func TestAFileIsForWhoeverIsAnOwnerWhenItIsThere(t *testing.T) { // PAY-AC23, PAY-R5
+	t.Parallel()
+	for what, happens := range map[string]func(m *service.Main, b *buyer, her string) error{
+		"she is taken out": func(m *service.Main, b *buyer, her string) error {
+			return m.RemoveMember(b.ids[0], her, b.people[ada].ID)
+		},
+		"she is made a plain member": func(m *service.Main, b *buyer, her string) error {
+			return m.SetRole(b.ids[0], her, service.Member, b.people[ada].ID)
+		},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			atTheTill(t, func(t *testing.T, b *buyer) {
+				customer, _ := b.paying("small")
+				id := b.stripe.Does("GET", "invoices", "customer", customer)["data"].([]any)[0].(map[string]any)["id"].(string)
+				arrived, letGo := b.stripe.Holds("GET /v1/invoices")
+				answers := make(chan got, 1)
+				go func() { answers <- b.opens(mia, "/plan/invoices/"+id) }()
+				<-arrived
+				b.by(func(m *service.Main) error { return happens(m, b, b.people[mia].ID) })
+				letGo()
+				g := <-answers
+				if next := b.opens(mia, "/plan/invoices/"+id); g.code != next.code || g.to != next.to {
+					t.Errorf("PAY-R5 she is answered %d, to %q, and the next time %d, to %q", g.code, g.to, next.code, next.to)
+				}
+			})
+		})
+	}
 }
 
 // TestTheCardIsChosenAtStripeAndSeenAtOnce: the way there leads back here, and then the new one is named

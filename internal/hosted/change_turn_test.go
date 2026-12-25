@@ -97,14 +97,15 @@ func TestAChoiceThatStripeHearsOfTooLate(t *testing.T) { // PAY-AC14, PAY-R16, d
 			return m.KeepPaidChange(b.ids[0], service.PaidChange{Key: "zz-stop", Kind: service.ChangeLess, After: b.pricesOf("big"), Held: append(b.pricesOf("big"), b.pricesOf("mail")...), Turn: aprilThe(1, 10, 0)})
 		})
 	}
+	const late, rights = "We could not reach our payment provider in time, so April was charged as before.", "Write to " + runner + " and we will put this right."
 	for what, one := range map[string]struct {
 		has, to       string // to a plan, or without its extra
 		owner, runner []string
 		then          string
 	}{
-		"a smaller plan": {"big", "small", []string{"was to go down to Small on April 1.", "so April was charged as before.", "It goes down on May 1 now."}, []string{"Small from April 1", "$33.00"}, "big; then small"},
-		"the first plan": {"big", "start", []string{"was to go down to Start on April 1.", "It goes down on May 1 now."}, []string{"Start from April 1", "$33.00"}, "big; then nothing"},
-		"an extra":       {"big mail", "", []string{"Email was to stop for", "zz-name 0 on April 1.", "so April was charged as before.", "It stops on May 1 now."}, []string{"Email from April 1", "$40.00"}, "big mail; then big"},
+		"a smaller plan": {"big", "small", []string{"zz-name 0 was to go down to Small on April 1. " + late + " It goes down on May 1 now. " + rights}, []string{"Small from April 1", "$33.00"}, "big; then small"},
+		"the first plan": {"big", "start", []string{"zz-name 0 was to go down to Start on April 1. " + late + " It goes down on May 1 now. " + rights}, []string{"Start from April 1", "$33.00"}, "big; then nothing"},
+		"an extra":       {"big mail", "", []string{"Email was to stop for zz-name 0 on April 1. " + late + " It stops on May 1 now. " + rights}, []string{"Email from April 1", "$40.00"}, "big mail; then big"},
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
@@ -130,7 +131,7 @@ func TestAChoiceThatStripeHearsOfTooLate(t *testing.T) { // PAY-AC14, PAY-R16, d
 				b.is("PAY-AC14 Stripe has", b.stripeHas(), one.then)
 				b.itIs(b.now().Add(day))
 				for _, who := range []string{ada, mia} {
-					b.hasOneLetter("PAY-R16", who, append(one.owner, "Your plan changes a month later", "zz-name 0", "Write to "+runner)...)
+					b.hasOneLetter("PAY-R16", who, append(one.owner, "Your plan changes a month later")...)
 				}
 				b.hasOneLetter("PAY-R16", runner, append(one.runner, "A change was noted a month late", b.ids[0])...)
 				if n := len(b.lettersTo(omar)); n != 0 {
@@ -162,7 +163,9 @@ func TestAPlanThatIsKeptTooLate(t *testing.T) { // PAY-AC14, PAY-R16, design E7,
 				b.is("PAY-AC14 Stripe has", b.stripeHas(), one.stripe)
 				b.itIs(b.now().Add(day))
 				for _, who := range []string{ada, mia} {
-					b.hasOneLetter("PAY-R16", who, "Your plan could not be kept", "zz-name 0 chose before April 1 to go on with a plan.", "it is on the "+one.plan+" plan now.", "https://forms.example/o/"+b.ids[0]+"/admin/plan")
+					b.hasOneLetter("PAY-R16", who, "Your plan could not be kept",
+						"zz-name 0 chose before April 1 to go on with a plan. We could not reach our payment provider in time, so it is on the "+one.plan+" plan now. You can choose a plan again on the page of your plan.",
+						"See your plan", "https://forms.example/o/"+b.ids[0]+"/admin/plan")
 				}
 				b.hasOneLetter("PAY-R16", runner, "A plan was not kept in time", b.ids[0], "April 1")
 				b.is("PAY-AC14 left to be done is", b.changing().Kind, "")
