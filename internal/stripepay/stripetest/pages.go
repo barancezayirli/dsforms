@@ -269,16 +269,26 @@ func (s *Stripe) Picks(at string, with Card) {
 	s.tell("customer.updated", customer)
 }
 
-// Removes takes the card of a customer away, so that there is nothing to pay with.
+// Removes takes the cards of a customer away. The subscription goes on naming the one it was paid
+// with, digits and all: only the card itself says that it is nobody's any more (tried on
+// 2026-12-25). Whether Stripe sends news of it was not tried: here it sends none.
 func (s *Stripe) Removes(customer string) {
 	s.t.Helper()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.objects[customer]["invoice_settings"] = obj{"default_payment_method": nil}
-	for _, sub := range s.all("subscription", func(sub obj) bool { return sub["customer"] == customer && sub["status"] != "canceled" }) {
-		sub["default_payment_method"] = nil
-		s.tell("customer.subscription.updated", sub)
+	for _, card := range s.all("payment_method", func(o obj) bool { return o["customer"] == customer }) {
+		card["customer"] = nil
 	}
+}
+
+// cardOf is what a subscription is paid with, nil where that is nobody's any more.
+func (s *Stripe) cardOf(sub obj) obj {
+	card := s.objects[text(sub["default_payment_method"])]
+	if card == nil || card["customer"] == nil {
+		return nil
+	}
+	return card
 }
 
 // Adds is a customer who types a new card on that page and leaves. It is among theirs then, and

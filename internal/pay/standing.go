@@ -17,8 +17,12 @@ type Standing struct {
 	PaidUntil time.Time
 	Failed    time.Time // since when a payment is missing, zero where none is
 	Disputed  bool      // what is missing was paid, and the bank took it back until that is decided
-	Card      Card
-	Asked     time.Time // when Stripe was asked: of two, the one that was asked later counts
+	// Invoice is the open one that is missing, "" for a dispute. Confirm says that the bank
+	// wants it confirmed, which only its own signs say: the tries that Stripe counts don't.
+	Invoice string
+	Confirm bool
+	Card    Card
+	Asked   time.Time // when Stripe was asked: of two, the one that was asked later counts
 }
 
 // Stands says what a subscription gives, when Stripe was asked about it at a moment.

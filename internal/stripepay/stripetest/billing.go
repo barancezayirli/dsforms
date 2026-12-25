@@ -41,7 +41,7 @@ func init() { // the routes ask for what asks for them
 		"GET invoices":                          {"customer subscription status", listInvoices},
 		"GET invoices/*":                        byID("invoice", "invoice"),
 		"POST invoices/*":                       {"auto_advance metadata", changeInvoice},
-		"POST invoices/*/pay":                   {"", payInvoice},
+		"POST invoices/*/pay":                   {"payment_method", payInvoice},
 		"POST invoices/*/void":                  {"", voidInvoice},
 		"GET invoices/*/lines":                  {"", listLines},
 		"GET subscription_items":                {"subscription", listItems},
@@ -318,9 +318,20 @@ func payInvoice(r request) (any, *refusal) {
 		r.s.t.Errorf("stripetest: to pay an invoice that is still a draft was not tried")
 	}
 	sub := r.s.objects[text(i["_subscription"])]
-	card := r.s.objects[text(sub["default_payment_method"])]
-	if card == nil { // from the documentation, and not recorded yet
-		return nil, refuse(400, "invalid_request_error", "resource_missing", "This customer has no attached payment source or default payment method.")
+	if r.form.Has("payment_method") { // tried on 2026-12-25 with a card that was removed; the words are made up
+		if one := r.s.objects[r.get("payment_method")]; one == nil || one["customer"] != nil {
+			r.s.t.Errorf("stripetest: to pay with a card by its id was tried with one that was removed alone")
+		}
+		no := bad("The payment method that was given can't be used here.")
+		no.param = "payment_method"
+		return nil, no
+	}
+	card := r.s.cardOf(sub)
+	if card == nil { // tried on 2026-12-25, and it counts as a try all the same; the words are made up
+		i["attempt_count"] = max(whole(i["attempt_count"]), 1)
+		no := refuse(400, "invalid_request_error", "missing", "There is no card to pay this with.")
+		no.param = "card"
+		return nil, no
 	}
 	switch r.s.charges(i, card, false) {
 	case refused:

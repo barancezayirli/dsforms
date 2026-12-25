@@ -387,6 +387,55 @@ func TestAListOfACustomerThatNeverWas(t *testing.T) { // PAY-AC30, review I5
 	}
 }
 
+// TestACardThatIsTakenAway: the subscription goes on naming it, and what is to be paid without one is
+// refused in these words. So the real Stripe answered on 2026-12-25.
+func TestACardThatIsTakenAway(t *testing.T) { // PAY-R12, design E11
+	t.Parallel()
+	s := New(t)
+	_, price := s.Sells("Made up", 1100, nil)
+	_, dearer := s.Sells("Made up too", 3300, nil)
+	customer, subscription := s.Bought("org-1", Good, price)
+	s.Removes(customer)
+	is := s.Does("GET", "subscriptions/"+subscription, "expand[]", "default_payment_method")
+	card, _ := is["default_payment_method"].(map[string]any)
+	if digits, _ := card["card"].(map[string]any); card["customer"] != nil || digits["last4"] != "4242" {
+		t.Errorf("the subscription names the card %v, want it with its digits and no customer", card)
+	}
+	refused := func(what, code, param string, got map[string]any) {
+		t.Helper()
+		no, _ := got["error"].(map[string]any)
+		is, _ := no["param"].(string)
+		if had, _ := no["code"].(string); no["type"] != "invalid_request_error" || had != code || is != param {
+			t.Errorf("%s is refused with %v, want the code %q of the field %q", what, no, code, param)
+		}
+	}
+	item := is["items"].(map[string]any)["data"].([]any)[0].(map[string]any)["id"].(string)
+	refused("a dearer price", "resource_missing", "", s.Does("POST", "subscriptions/"+subscription, "items[0][id]", item, "items[0][price]", dearer,
+		"proration_behavior", "always_invoice", "payment_behavior", "error_if_incomplete"))
+
+	s.Advance(s.Now().AddDate(0, 1, 0))
+	open := func() map[string]any {
+		all, _ := s.Does("GET", "invoices", "customer", customer, "status", "open")["data"].([]any)
+		if len(all) != 1 {
+			t.Fatalf("%d invoices are open, want the month", len(all))
+		}
+		return all[0].(map[string]any)
+	}
+	refused("to pay with the card that was taken away", "", "payment_method", s.Does("POST", "invoices/"+open()["id"].(string)+"/pay", "payment_method", card["id"].(string)))
+	for range 2 {
+		refused("to pay the month", "missing", "card", s.Does("POST", "invoices/"+open()["id"].(string)+"/pay"))
+		if n := open()["attempt_count"]; n != 1.0 {
+			t.Errorf("after it %v tries are counted, want 1", n)
+		}
+	}
+	month := "invoices/" + open()["id"].(string)
+	if got := s.Does("POST", month+"/void"); got["status"] != "void" {
+		t.Errorf("closed, the month is %v", got)
+	}
+	refused("to close it twice", "", "", s.Does("POST", month+"/void"))
+	refused("to pay what is closed", "", "", s.Does("POST", month+"/pay"))
+}
+
 // TestADisputeThatWasWonLeavesItsMark: the dispute says "won", and the charge says "disputed" for
 // good, as Stripe answered (planning/research/phase-3-stripe.md, the last line).
 func TestADisputeThatWasWonLeavesItsMark(t *testing.T) { // PAY-R16, design E32, third review M3

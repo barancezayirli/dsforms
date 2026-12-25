@@ -83,12 +83,7 @@ func (c *counter) toAnotherCard(v *visitor) (page, back string) {
 	if a.status != http.StatusSeeOther || !strings.HasPrefix(a.to, "https://card.example/p/") {
 		c.t.Fatalf("design E11 %q is answered %d, to %q, want to Stripe's page of the card by 303", anotherCard, a.status, a.to)
 	}
-	for _, one := range slices.Backward(c.stripe.Asked()) {
-		if one.Method == "POST" && one.Path == "/v1/billing_portal/sessions" {
-			back = one.Form.Get("return_url")
-			break
-		}
-	}
+	back = c.cardLeadsTo()
 	if !strings.HasPrefix(back, c.site+rootOf(c.acme)+"/admin"+fixAt) {
 		c.t.Fatalf("design E11 Stripe's page leads back to %q, want to the page that this began on", back)
 	}

@@ -176,11 +176,14 @@ func (r request) changeItems(sub obj) *refusal {
 	case cost <= 0:
 		s.t.Errorf("stripetest: a change that costs %d today was not tried: less begins on the 1st, with a schedule", cost)
 	}
+	card := s.cardOf(sub)
+	if card == nil { // tried on 2026-12-25: with no param; the words are made up
+		return refuse(400, "invalid_request_error", "resource_missing", "There is no card to pay this with.")
+	}
 	// Another change takes the place of one that waits for the bank, also where it fails itself.
 	if sub["pending_update"] != nil {
 		s.drops(sub)
 	}
-	card := s.objects[text(sub["default_payment_method"])]
 	with, _ := card["_card"].(Card)
 	taken := cost+whole(s.objects[text(sub["customer"])]["balance"]) >= s.smallest
 	if how == "error_if_incomplete" && taken {
@@ -466,10 +469,13 @@ func (s *Stripe) takesMonth(i obj) {
 func (s *Stripe) tries(i obj) {
 	sub := s.objects[text(i["_subscription"])]
 	i["next_payment_attempt"] = nil
-	switch s.charges(i, s.objects[text(sub["default_payment_method"])], false) {
+	switch s.charges(i, s.cardOf(sub), false) {
 	case paid:
 		return
 	case refused:
+		if s.cardOf(sub) == nil { // not tried yet: taken as no try, since the first one by hand made it 1
+			break
+		}
 		n := whole(i["attempt_count"]) + 1
 		if i["attempt_count"] = n; n < 4 {
 			i["next_payment_attempt"] = s.now.Add(46 * time.Hour).Unix()

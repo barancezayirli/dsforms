@@ -66,7 +66,7 @@ func TestWithoutACardNothingIsTried(t *testing.T) { // PAY-AC27, PAY-R12, design
 			s.goesOnTo(r, firstTry.Add(tc.after))
 			s.stripe.Removes(customer)
 			since := len(s.stripe.Asked())
-			s.finds(r, true)
+			s.finds(r, false) // Stripe tells nothing of it
 			s.lastsTwoWeeks(r, "PAY-AC27 without a card", customer, subscription)
 			if n := s.askedTo(since, http.MethodPost, "/pay"); n != 0 {
 				t.Errorf("PAY-R12 without a card Stripe was asked for the money %d times", n)
@@ -79,7 +79,7 @@ func TestWithoutACardNothingIsTried(t *testing.T) { // PAY-AC27, PAY-R12, design
 	s, r, customer, subscription := owing(t, 1, stripetest.Refused)
 	s.goesOnTo(r, firstTry.Add(2*day))
 	s.stripe.Removes(customer)
-	s.finds(r, true)
+	s.finds(r, false) // Stripe tells nothing of it
 	s.goesOnTo(r, firstTry.Add(9*day))
 	s.paysWith(customer, stripetest.Slow)
 	s.finds(r, true)

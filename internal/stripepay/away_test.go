@@ -662,7 +662,8 @@ func TestARequestThatIsWrongSaysWhere(t *testing.T) { // PAY-AC10, PAY-R15, revi
 }
 
 // TestWhatIsMissingBesideIsNamedInTheLog: a price that is gone is still "away" to whoever asks,
-// but "answer 400" alone would tell nobody which one to look for.
+// but "answer 400" alone would tell nobody which one to look for. The change itself is the one
+// request where no field is named for another reason: there is no card (no_card_test.go).
 func TestWhatIsMissingBesideIsNamedInTheLog(t *testing.T) { // PAY-AC10, PAY-R15
 	t.Parallel()
 	missing := func(param string) *http.Response {
@@ -695,11 +696,15 @@ func TestWhatIsMissingBesideIsNamedInTheLog(t *testing.T) { // PAY-AC10, PAY-R15
 							return missing(param), nil, n > first
 						})
 						got, err := one.do(t.Context(), s)
-						if !errors.Is(err, pay.ErrAway) || errors.Is(err, pay.ErrMissing) || errors.Is(err, pay.ErrRequest) || !reflect.ValueOf(got).IsZero() {
-							t.Fatalf("it says %+v, %v, want that Stripe is away", got, err)
+						want, noCard := pay.ErrAway, param == "" && asked.Method == http.MethodPost && asked.URL.Path == "/v1/subscriptions/"+s.subscription
+						if noCard {
+							want = pay.ErrNoCard
+						}
+						if !errors.Is(err, want) || noCard == errors.Is(err, pay.ErrAway) || errors.Is(err, pay.ErrMissing) || errors.Is(err, pay.ErrRequest) || !reflect.ValueOf(got).IsZero() {
+							t.Fatalf("it says %+v, %v, want %q", got, err, want)
 						}
 						text := err.Error()
-						if !strings.Contains(text, "resource_missing") || param == field && !strings.Contains(text, field) {
+						if !noCard && !strings.Contains(text, "resource_missing") || param == field && !strings.Contains(text, field) {
 							t.Errorf("it says %q, want the field %q and Stripe's code", text, field)
 						}
 						for _, never := range []string{part, "cdef", "price_gone", "sentence", "No such", "\n"} {
