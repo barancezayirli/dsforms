@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
+	"github.com/barancezayirli/formward/internal/pay"
 )
 
 // What has to outlive a stop, and a restore too: a second subscription that is being ended and
@@ -16,9 +17,10 @@ import (
 // nothing is left to do at Stripe, where nothing is paid back by itself.
 type Second struct {
 	Subscription, Customer, Organization string
-	Since                                time.Time // when the one that stands beside it began
+	Since                                time.Time // when another one began to be paid for the same days (pay.PaidTwice)
 	At                                   time.Time // when it was noted first
 	PaidBack, Told                       bool
+	Back                                 pay.Money // what came back, where PaidBack
 }
 
 // NoteSecond keeps that one is to be ended, before anything is done. Noted again it stays as it
@@ -37,10 +39,10 @@ func (m *Main) NoteSecond(s Second) error {
 func (m *Main) Seconds() ([]Second, error) {
 	out, err := dbconn.All(m.db, func(sc dbconn.RowScanner) (s Second, err error) {
 		var since int64
-		err = sc.Scan(&s.Subscription, &s.Customer, &s.Organization, &since, &s.At, &s.PaidBack, &s.Told)
+		err = sc.Scan(&s.Subscription, &s.Customer, &s.Organization, &since, &s.At, &s.PaidBack, &s.Told, &s.Back.Amount, &s.Back.Currency)
 		s.Since = fromNanos(since)
 		return s, err
-	}, "SELECT subscription, customer, organization, since, noted_at, paid_back, told FROM second_subscriptions "+
+	}, "SELECT subscription, customer, organization, since, noted_at, paid_back, told, back_cents, back_currency FROM second_subscriptions "+
 		"WHERE paid_back = 0 OR told = 0 ORDER BY noted_at, rowid LIMIT ?", mostNews)
 	if err != nil {
 		return nil, fmt.Errorf("list the second subscriptions: %w", err)
@@ -48,9 +50,11 @@ func (m *Main) Seconds() ([]Second, error) {
 	return out, nil
 }
 
-// SecondPaidBack says that it is ended and nothing is left to give back.
-func (m *Main) SecondPaidBack(subscription string) error {
-	return m.ofSecond("UPDATE second_subscriptions SET paid_back = 1 WHERE subscription = ?", subscription)
+// SecondPaidBack says that it is ended and nothing is left to give back, and what came back in all:
+// the email says it, also where that goes out later.
+func (m *Main) SecondPaidBack(subscription string, back pay.Money) error {
+	return m.ofSecond("UPDATE second_subscriptions SET paid_back = 1, back_cents = ?, back_currency = ? WHERE subscription = ?",
+		back.Amount, back.Currency, subscription)
 }
 
 // SecondTold says that whoever runs the service knows of it.
@@ -63,8 +67,8 @@ func (m *Main) NoSecond(subscription string) error {
 	return m.ofSecond("DELETE FROM second_subscriptions WHERE subscription = ?", subscription)
 }
 
-func (m *Main) ofSecond(query, subscription string) error {
-	if _, err := m.db.Exec(query, subscription); err != nil {
+func (m *Main) ofSecond(query string, args ...any) error {
+	if _, err := m.db.Exec(query, args...); err != nil {
 		return fmt.Errorf("write what was done of a second subscription: %w", err)
 	}
 	return nil

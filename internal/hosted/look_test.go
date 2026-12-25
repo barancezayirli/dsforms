@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -162,6 +163,31 @@ func (s *shop) money(customer string) string {
 		}
 	}
 	return fmt.Sprintf("%d taken, %d back", taken, back)
+}
+
+// back is what was given back of each payment of a customer in cents, the oldest first.
+func (s *shop) back(customer string) string {
+	s.t.Helper()
+	var out []string
+	all, _ := s.stripe.Does("GET", "charges", "customer", customer, "limit", "100")["data"].([]any)
+	for _, one := range slices.Backward(all) {
+		if c := one.(map[string]any); c["paid"] == true {
+			out = append(out, fmt.Sprint(c["amount_refunded"]))
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+// kept is what was taken of a customer and not given back, in cents.
+func (s *shop) kept(customer string) (cents int) {
+	s.t.Helper()
+	all, _ := s.stripe.Does("GET", "charges", "customer", customer, "limit", "100")["data"].([]any)
+	for _, one := range all {
+		if c := one.(map[string]any); c["paid"] == true {
+			cents += int(c["amount"].(float64) - c["amount_refunded"].(float64))
+		}
+	}
+	return cents
 }
 
 // asks is how many requests came that these words stand in, such as "GET /v1/subscriptions".

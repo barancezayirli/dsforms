@@ -446,7 +446,7 @@ func TestTheOthersKeepTheirs(t *testing.T) { // PAY-AC37, ORG-AC9
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if those := dbfail.Holding(t, h.main.DB(), h.acme, acmeName); len(those) > 0 {
+	if those := dbfail.Left(t, h.main.DB(), h.acme, acmeName); len(those) > 0 {
 		t.Errorf("PAY-AC37 the main database holds it in %q", those)
 	}
 }
@@ -454,6 +454,9 @@ func TestTheOthersKeepTheirs(t *testing.T) { // PAY-AC37, ORG-AC9
 // TestTheLogSaysNothingOfWhatIsDeleted: neither its name nor who was in it.
 func TestTheLogSaysNothingOfWhatIsDeleted(t *testing.T) { // PAY-AC37
 	t.Parallel()
+	if !ownprocess.Is(t) { // it reads the log
+		return
+	}
 	h := theService(t, withContact)
 	ada := h.as(h.ada, h.acme)
 	page := ada.asksToRemove()
@@ -677,7 +680,7 @@ func TestACopyIsMadeAsOneIsDeleted(t *testing.T) { // PAY-AC37, PAY-D13, ORG-AC3
 			t.Errorf("PAY-AC37 the backup has it with %d of 3 messages", n)
 		}
 	default:
-		if those := dbfail.Holding(t, after.main.DB(), h.acme, acmeName); len(those) > 0 {
+		if those := dbfail.Left(t, after.main.DB(), h.acme, acmeName); len(those) > 0 {
 			t.Errorf("PAY-AC37 the backup is without it, and has it in %q", those)
 		}
 		if _, err := os.Stat(after.file(h.acme)); err == nil {

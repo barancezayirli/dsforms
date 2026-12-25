@@ -176,6 +176,11 @@ func (w *world) fills(id string, by access.User) (grant string) {
 	w.must(third(w.AskExport(id, by.ID)))
 	w.must(w.MailDue(id, noon))
 	w.must(w.NoteLimit(service.LimitEmail{Organization: id, Month: "2027-02", Kind: service.OverLimit, Limit: 9}, []string{by.ID}, false))
+	// A second subscription that is done with. One that isn't outlives the organization
+	// (removing_notes_test.go).
+	w.must(w.NoteSecond(service.Second{Subscription: "sub_beside_" + mark, Customer: "cus_of_" + mark, Organization: id, Since: noon}))
+	w.must(w.SecondPaidBack("sub_beside_"+mark, pay.Money{Amount: 1, Currency: "usd"}))
+	w.must(w.SecondTold("sub_beside_" + mark))
 	return pair.GrantID
 }
 
@@ -203,6 +208,9 @@ func inEveryTable(t *testing.T) (f *filled, name string, its []string) {
 			}
 		}
 	}
+	// Nothing is owed any more: a note of money that is outlives it (removing_notes_test.go).
+	f.must(f.SecondPaidBack("sub_1", pay.Money{Amount: 1, Currency: "usd"}))
+	f.must(f.SecondTold("sub_1"))
 	// What an app may do hangs on what was allowed to it, and not on the organization itself.
 	return f, name, []string{f.id, name, f.grantID, grant}
 }
@@ -215,7 +223,7 @@ func TestNothingOfItIsLeft(t *testing.T) { // PAY-AC37, PAY-R21
 	others := dbfail.RowsWithout(t, f.DB(), its...)
 	f.must(f.DeleteOrganization(f.id, name, f.ada.ID))
 	f.must(f.OrganizationGone(f.id))
-	if left := dbfail.Holding(t, f.DB(), its...); len(left) > 0 {
+	if left := dbfail.Left(t, f.DB(), its...); len(left) > 0 {
 		t.Errorf("PAY-AC37 its id, its name or its app still stands in %q", left)
 	}
 	dbfail.SameRows(t, "PAY-AC37 the rows of others", dbfail.RowsWithout(t, f.DB(), its...), others)
@@ -224,10 +232,18 @@ func TestNothingOfItIsLeft(t *testing.T) { // PAY-AC37, PAY-R21
 	// Whatever was still at work in it finds nothing, and brings no row back.
 	for what, ask := range writing() {
 		_ = ask.Ask(f)
-		if back := dbfail.Holding(t, f.DB(), f.id); len(back) > 0 {
+		back := dbfail.Left(t, f.DB(), f.id)
+		if what == "NoteSecond" { // money that is still owed is noted all the same
+			f.must(f.NoSecond("sub_2"))
+			back = slices.DeleteFunc(back, func(column string) bool { return column == "second_subscriptions.organization" })
+		}
+		if len(back) > 0 {
 			t.Fatalf("PAY-AC37 %s brought it back in %q", what, back)
 		}
 	}
+	var kept string
+	f.must(f.DB().QueryRow("SELECT group_concat(name, ' ') FROM pragma_table_info('deleted_organizations')").Scan(&kept))
+	same(t, "PAY-AC37 of one that was deleted there stays", kept, "id deleted_at")
 }
 
 // TestTheLastStepIsOfWhatIsDeletedAlone: asked of any other it takes nothing.
@@ -368,7 +384,7 @@ func TestFromTheFirstStepOnNobodyFindsIt(t *testing.T) { // PAY-AC37, ORG-R6, de
 var byItsID = []string{"GoneAddresses", "AcceptedTerms", "Waits", "LookAtLink", "EmailsUsed", "Members", "TokensFor", "Invites", "Leavers",
 	"AddressesOf", "NoticeAddress", "Plans", "FirstPlan", "Standing", "OnSale", "NewsToLookAt", "Over", "InForce", "Usage", "Forms",
 	"People", "Agreed", "Addresses", "LastRound", "AfterOthers", "MailNote", "HasFreeOne", "Exports", "BeingDeleted",
-	"GetUserByUsername", "CheckPassword"}
+	"Warned", "Seconds", "WasDeleted", "Sold", "GetUserByUsername", "CheckPassword"}
 
 // TestAnotherFreeOneCanBeMadeAtOnce, by whoever made the one that is being deleted, whoever
 // deleted it.
@@ -454,7 +470,7 @@ func TestWhateverIsDoneAsItIsDeleted(t *testing.T) { // PAY-AC37, ORG-AC13, desi
 			}
 			is(t, "PAY-AC37 afterwards", second(w.Organization(id)), service.ErrNotFound)
 			w.must(w.OrganizationGone(id))
-			if left := dbfail.Holding(t, w.DB(), id); len(left) > 0 {
+			if left := dbfail.Left(t, w.DB(), id); len(left) > 0 {
 				t.Errorf("PAY-AC37 its id still stands in %q", left)
 			}
 		})

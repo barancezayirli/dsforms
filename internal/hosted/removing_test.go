@@ -74,7 +74,7 @@ func (f *folder) leftOf(n int) (left []string) {
 			left = append(left, "exports/"+name)
 		}
 	}
-	return append(left, dbfail.Holding(f.t, db, f.ids[n], called(n))...)
+	return append(left, dbfail.Left(f.t, db, f.ids[n], called(n))...)
 }
 
 func (f *folder) nothingOf(what string, n int) {
@@ -180,6 +180,9 @@ func cancelled(t testing.TB, organizations int) *shop {
 // what it has at Stripe. Nothing of another changes, and nobody is told anything.
 func TestAnOrganizationIsGoneWithAllItHolds(t *testing.T) { // PAY-AC37, PAY-R21, design E18
 	t.Parallel()
+	if !ownprocess.Is(t) { // it reads the log
+		return
+	}
 	s := cancelled(t, 3)
 	r := s.opens()
 	others, told := s.besides(0), len(s.asTold())
@@ -582,6 +585,63 @@ func TestALookAtStripeAsItIsDeleted(t *testing.T) { // PAY-AC37, design E4, E18
 	s.is("PAY-AC37 its subscription is", s.ofThem(0), "canceled")
 }
 
+// TestNobodyIsToldOfAPaymentWhileItIsDeleted: the deletion ends the subscription itself. News of
+// that comes before the rest is done, or the night read Stripe's list just before, and looks at it
+// when all is gone.
+func TestNobodyIsToldOfAPaymentWhileItIsDeleted(t *testing.T) { // PAY-AC37, design E18, E23
+	t.Parallel()
+	gone := func(t *testing.T, s *shop, what string) {
+		t.Helper()
+		s.must(support.Until(what, func() (bool, string, error) {
+			left := s.list(-1, "SELECT id FROM organizations")
+			return !strings.Contains(left, s.ids[0]), left, nil
+		}))
+	}
+	after := func(t *testing.T, s *shop, r *running) {
+		t.Helper()
+		r.settled()
+		s.stripeTellsAll(r)
+		r.catchesUp()
+		s.sleeps(r)
+		s.is("PAY-AC37 its subscription is", s.ofThem(0), "canceled")
+		if n := s.asks("DELETE /v1/subscriptions"); n != 1 {
+			t.Errorf("PAY-AC37 Stripe was asked to end it %d times, want once", n)
+		}
+		s.hasWritten("where the deletion ended it", 0)
+		s.nothingButNews("then", 0)
+	}
+	t.Run("by the news of its end", func(t *testing.T) {
+		t.Parallel()
+		s := cancelled(t, 2)
+		r := s.opens()
+		ended, letGo := s.stripe.Holds("DELETE *")
+		defer letGo()
+		s.must(r.deletes(0))
+		support.Within(t, support.Hangs, ended, "Stripe to have ended it")
+		s.stripeTellsAll(r)
+		r.LookAtStripe(context.Background())
+		s.hasWritten("while it is being ended", 0)
+		letGo()
+		gone(t, s, "it to be gone")
+		after(t, s, r)
+	})
+	t.Run("by a list from before", func(t *testing.T) {
+		t.Parallel()
+		s := cancelled(t, 2)
+		r := s.opens()
+		s.nightfall()
+		read, letGo := s.stripe.Holds("GET /v1/subscriptions")
+		defer letGo()
+		night := pass(func() error { r.Round(context.Background()); return nil })
+		support.Within(t, support.Hangs, read, "Stripe to have its list")
+		s.must(r.deletes(0))
+		gone(t, s, "it to be gone")
+		letGo()
+		s.must(support.Within(t, support.Hangs, night, "the night"))
+		after(t, s, r)
+	})
+}
+
 // TestItIsDeletedOnce, by many who press at once: one deletes it, and nobody else is told that
 // there was one.
 func TestItIsDeletedOnce(t *testing.T) { // PAY-AC36, PAY-AC37
@@ -672,8 +732,8 @@ func TestAFileThatCanNotBeDeletedNow(t *testing.T) { // PAY-AC37, design E18
 	}
 }
 
-// Somebody pays for an organization that isn't there, and nobody deleted it here: an older copy
-// of the service was put back.
+// Somebody pays for an organization that its owner deleted here: the payment came afterwards. One
+// that isn't there and that nobody deleted is in look_odd_test.go, and nothing of it is ended.
 
 // TestWhoeverRunsTheServiceIsToldOfAPaymentForNobody, by its id at Stripe, so that it can be paid
 // back. It is told once, however often there is news of it or a night passes.
@@ -687,7 +747,7 @@ func TestWhoeverRunsTheServiceIsToldOfAPaymentForNobody(t *testing.T) { // PAY-A
 			_, other := s.buys(1, "small")
 			s.hears(r)
 			r.catchesUp()
-			s.isGone(0)
+			s.isDeleted(0)
 			if news {
 				s.changesTo(one, "big") // anything
 				s.hears(r)
@@ -727,7 +787,7 @@ func TestItIsToldLaterWhereTheMailServerRefuses(t *testing.T) { // design E23
 	s.buys(1, "small")
 	s.hears(r)
 	r.catchesUp()
-	s.isGone(0)
+	s.isDeleted(0)
 	s.answers(func(string) error { return fmt.Errorf("zz the mail server is away") })
 	s.sleeps(r)
 	s.is("design E23 while the mail server refuses it is", s.status(one), "canceled")
@@ -750,7 +810,7 @@ func TestKilledAsItEndsAPaymentForNobody(t *testing.T) { // design E23, PAY-AC32
 		s.buys(1, "small")
 		s.hears(r)
 		r.catchesUp()
-		s.isGone(0)
+		s.isDeleted(0)
 		s.changesTo(one, "big")
 		s.hears(r)
 		r.stops()

@@ -226,20 +226,30 @@ func (c *Client) lines(ctx context.Context, i *stripe.Invoice) ([]*stripe.Invoic
 	return all, nil
 }
 
-// charged are the ids of the prices that an invoice asks money for. What a line credits is the
-// plan that was left.
-func (c *Client) charged(ctx context.Context, i *stripe.Invoice) ([]string, error) {
+// charged are the ids of the prices that an invoice asks money for, and the days that they are
+// for. What a line credits is the plan that was left.
+func (c *Client) charged(ctx context.Context, i *stripe.Invoice) (ids []string, from, until time.Time, err error) {
 	lines, err := c.lines(ctx, i)
 	if err != nil {
-		return nil, err
+		return nil, time.Time{}, time.Time{}, err
 	}
-	var out []string
 	for _, line := range lines {
-		if line.Amount > 0 && line.Pricing != nil && line.Pricing.PriceDetails != nil && line.Pricing.PriceDetails.Price != nil {
-			out = append(out, line.Pricing.PriceDetails.Price.ID)
+		if line.Amount <= 0 {
+			continue
+		}
+		if line.Pricing != nil && line.Pricing.PriceDetails != nil && line.Pricing.PriceDetails.Price != nil {
+			ids = append(ids, line.Pricing.PriceDetails.Price.ID)
+		}
+		if p := line.Period; p != nil {
+			if begins := moment(p.Start); !begins.IsZero() && (from.IsZero() || begins.Before(from)) {
+				from = begins
+			}
+			if ends := moment(p.End); ends.After(until) {
+				until = ends
+			}
 		}
 	}
-	return out, nil
+	return ids, from, until, nil
 }
 
 // known are the prices that a call has already read, so that none is asked for twice.
@@ -388,10 +398,11 @@ func (c *Client) payment(ctx context.Context, have known, i *stripe.Invoice) (pa
 	if i.StatusTransitions != nil {
 		p.At = moment(i.StatusTransitions.PaidAt)
 	}
-	ids, err := c.charged(ctx, i)
+	ids, from, until, err := c.charged(ctx, i)
 	if err != nil {
 		return pay.Payment{}, err
 	}
+	p.From, p.Until = from, until
 	for _, id := range ids {
 		of, err := c.price(ctx, have, id)
 		if err != nil {

@@ -226,10 +226,15 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) e
 		return err
 	}
 	b.letInNow(organization)
+	// Each is counted from the earliest of those that go before it, the one that stands first:
+	// days that two of those that end had in common would else stay paid twice.
 	since := chosen.Began
 	var ended []error
 	for _, one := range others {
 		ended = append(ended, b.second(ctx, organization, one, since))
+		if one.Began.Before(since) {
+			since = one.Began
+		}
 	}
 	return errors.Join(ended...)
 }
@@ -306,8 +311,8 @@ func (b *Background) theirs(ctx context.Context, customer string) ([]pay.Subscri
 	return all, err
 }
 
-// second ends a subscription that is paid beside the one that stands, which began at since, and
-// gives back what was paid for the time that both were there. The note of it is written first,
+// second ends a subscription that is paid beside one that goes before it, which began at since,
+// and gives back what was paid for the days that both were there. The note of it is written first,
 // in the organization's turn, as all of this is.
 func (b *Background) second(ctx context.Context, organization string, one pay.Subscription, since time.Time) error {
 	note := service.Second{Subscription: one.ID, Customer: one.Customer, Organization: organization, Since: since}
@@ -376,23 +381,29 @@ func (b *Background) owed(ctx context.Context, organization string) error {
 	return errors.Join(failed...)
 }
 
-// payBack gives back what was paid for one that has ended. Each step can be done twice.
+// payBack gives back the days of one that has ended that were paid for twice. Each step can be
+// done twice.
 func (b *Background) payBack(ctx context.Context, note service.Second, ended pay.Subscription) error {
 	for _, paid := range ended.Payments {
-		// A month that was over before the other one began was used.
-		if paid.PaidBack.Amount >= paid.Sum.Amount || !nextMonth(paid.At).After(note.Since) {
+		twice := pay.PaidTwice(paid, note.Since)
+		if twice.Amount <= 0 {
 			continue
 		}
-		if _, err := b.o.Till.PayBack(ctx, "second/"+paid.Invoice, paid.Invoice); err != nil {
-			return err
+		back := paid.PaidBack
+		if back.Amount < twice.Amount {
+			var err error
+			if back, err = b.o.Till.PayBackPart(ctx, "second/"+paid.Invoice, paid.Invoice, twice); err != nil {
+				return err
+			}
 		}
+		note.Back.Amount, note.Back.Currency = note.Back.Amount+back.Amount, twice.Currency
 	}
 	return b.paidBack(note)
 }
 
 // paidBack notes that nothing is left to give back, and tells whoever runs the service.
 func (b *Background) paidBack(note service.Second) error {
-	if err := b.o.Main.SecondPaidBack(note.Subscription); err != nil {
+	if err := b.o.Main.SecondPaidBack(note.Subscription, note.Back); err != nil {
 		return err
 	}
 	b.tellSecond(note)
@@ -402,15 +413,9 @@ func (b *Background) paidBack(note service.Second) error {
 // tellSecond writes the email about one that was ended. It asks nothing of Stripe: where the
 // email doesn't go out, the note stays and it is tried again.
 func (b *Background) tellSecond(note service.Second) {
-	if b.toRunner("the email about a second subscription", secondEmail(note.Organization)) {
+	if b.toRunner("the email about a second subscription", secondEmail(note.Organization, note.Back)) {
 		b.say("the note of a second subscription", note.Organization, b.o.Main.SecondTold(note.Subscription))
 	}
-}
-
-// nextMonth is when the month of t is over (UTC).
-func nextMonth(t time.Time) time.Time {
-	u := t.UTC()
-	return time.Date(u.Year(), u.Month()+1, 1, 0, 0, 0, 0, time.UTC)
 }
 
 // toRunner writes to whoever runs the service, and says whether it is done with: one that may
@@ -850,11 +855,15 @@ func (b *Background) differs(kept pay.Standing, listed []pay.Subscription) (bool
 		!slices.Equal(ids(now.Prices), ids(kept.Prices)) || !slices.Equal(ids(now.Next), ids(kept.Next)), nil
 }
 
-func secondEmail(organization string) email {
+func secondEmail(organization string, back pay.Money) email {
 	e := written("A second subscription was ended", "A second subscription was ended",
-		"An organization paid for two subscriptions at once. One stands: the one that is paid and goes on, or else the earlier one. The other was ended, and what was paid for it while both were there is given back.",
-		"", "", "Nothing has to be done. The organization is this one:")
-	e.Body = []letter.Span{{Text: organization}}
+		"An organization paid for two subscriptions at once. One stands: the one that is paid and goes on, or else the earlier one. The other was ended, and the days that both were paid for are given back.",
+		"", "", "Nothing has to be done. The organization, and what was given back:")
+	given := "nothing was paid twice"
+	if back.Amount > 0 {
+		given = back.String()
+	}
+	e.Body = []letter.Span{{Text: organization + "\n" + given}}
 	return e
 }
 

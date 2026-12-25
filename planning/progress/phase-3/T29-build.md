@@ -32,3 +32,11 @@
 ## Choices
 - A name in the question, the end page and the refusal is not wrapped in isolation marks: the tests read plain.
 - The card is on the tab Data (tests), the drawing has it under General.
+
+## The test check, after the merge of b214540e
+- The lines above are in the tests now. Of one that was deleted only its id and the moment stay (`dbfail.Left`).
+- Red, and the build's: `TestNobodyIsToldOfAPaymentWhileItIsDeleted/by_a_list_from_before`. A night that read
+  Stripe's list before the deletion ended the subscription looks at it when all is gone, and tells of a payment
+  for nobody. Ask Stripe for the one subscription before it is noted, in `EndForNobody`.
+- Red, and the build's: `TestANoteOfMoneyStaysUntilItIsSettled`. A note that is settled after the organization is
+  gone keeps its id for good. It goes as it is settled, or with the next `RoundDone`.

@@ -156,6 +156,7 @@ func reading() map[string]dbfail.Method[*filled] {
 		"FirstPlan":           func(f *filled) error { return second(f.FirstPlan()) },
 		"Seconds":             func(f *filled) error { return second(f.Seconds()) },
 		"Warned":              func(f *filled) error { return second(f.Warned("one")) },
+		"Sold":                func(f *filled) error { return third(f.Sold([]pay.Price{{ID: "price_1", Product: "prod_1"}})) },
 		"WasDeleted":          func(f *filled) error { return second(f.WasDeleted("org-gone")) },
 		"Standing":            func(f *filled) error { return second(f.Standing(f.id)) },
 		"OnSale":              func(f *filled) error { return third(f.OnSale()) },
@@ -263,7 +264,7 @@ func writing() map[string]dbfail.Method[*filled] {
 		"NoteSecond": func(f *filled) error {
 			return f.NoteSecond(service.Second{Subscription: "sub_2", Customer: "cus_1", Organization: f.id})
 		},
-		"SecondPaidBack": func(f *filled) error { return f.SecondPaidBack("sub_1") },
+		"SecondPaidBack": func(f *filled) error { return f.SecondPaidBack("sub_1", pay.Money{Amount: 1, Currency: "usd"}) },
 		"SecondTold":     func(f *filled) error { return f.SecondTold("sub_1") },
 		"NoSecond":       func(f *filled) error { return f.NoSecond("sub_1") },
 		"NoteWarned":     func(f *filled) error { return f.NoteWarned("other") },

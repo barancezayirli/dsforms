@@ -73,7 +73,7 @@ func (b *Background) endForNobody(ctx context.Context) {
 		if !note.PaidBack {
 			err := b.endSubscription(ctx, "left/"+note.Subscription, note.Subscription)
 			if err == nil {
-				err = b.o.Main.SecondPaidBack(note.Subscription)
+				err = b.o.Main.SecondPaidBack(note.Subscription, pay.Money{}) // none is given back
 			}
 			b.say("Stripe: subscription "+note.Subscription+" pays for no organization", "", err)
 			if err != nil {
