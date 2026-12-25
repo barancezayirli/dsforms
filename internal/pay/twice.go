@@ -29,3 +29,7 @@ func PaidTwice(p Payment, other time.Time) Money {
 	out.Amount = int64(whole)
 	return out
 }
+
+// GoesBack is how much of a payment of a subscription that was ended is to be back, in all: the
+// share of its days that others really paid for and keep, or that come after ended.
+func GoesBack(p Payment, ended time.Time, others []Payment) Money { panic("todo") }

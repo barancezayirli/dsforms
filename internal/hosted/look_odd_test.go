@@ -855,6 +855,47 @@ func TestADatabaseThatNeverHadThemEndsNothing(t *testing.T) { // PAY-AC30, desig
 	}
 }
 
+// TestEachThatIsUnknownIsToldOfOnce: one that is told of already and stays hides no other one that
+// is gone later, as with an older data folder that was put back (second review of T21, M1).
+func TestEachThatIsUnknownIsToldOfOnce(t *testing.T) { // PAY-AC30, PAY-R16, design E23, E24, second review M1
+	t.Parallel()
+	for _, starts := range []bool{false, true} {
+		t.Run(fmt.Sprint("started again ", starts), func(t *testing.T) {
+			t.Parallel()
+			s, r := opensAt(t, 5, march)
+			for n := range 5 {
+				s.buys(n, "small")
+			}
+			s.hears(r)
+			r.catchesUp()
+			s.isGone(0)
+			for range 2 {
+				s.sleeps(r)
+			}
+			first := s.hasWritten("with one that is unknown", 1)
+			if !strings.Contains(first, s.ids[0]) {
+				t.Errorf("design E23 the email doesn't name the one that is unknown:\n%s", first)
+			}
+			if starts {
+				r.stops()
+				r = s.opens()
+			}
+			for n := 1; n < 4; n++ {
+				s.isGone(n)
+			}
+			for range 3 {
+				s.sleeps(r)
+			}
+			second := s.hasWritten("with three more that are unknown", 2)
+			for n, id := range s.ids {
+				if want := n >= 1 && n < 4; strings.Contains(second, id) != want {
+					t.Errorf("design E23 that the second email names number %d is %v, want %v:\n%s", n, !want, want, second)
+				}
+			}
+		})
+	}
+}
+
 // TestAnotherBusinessOnTheSameAccountIsLeftAlone: its own program writes an "organization" at its
 // subscriptions too. Nothing is ended, and nobody is told, night after night.
 func TestAnotherBusinessOnTheSameAccountIsLeftAlone(t *testing.T) { // PAY-AC31, design E23, review C1
