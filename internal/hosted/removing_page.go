@@ -185,11 +185,11 @@ func (a *Accounts) deletedPage(w http.ResponseWriter, r *http.Request) {
 		d := handler.StateData{Root: a.root, Tab: "Deleted", Icon: "check-circle", Title: name + " is deleted",
 			Words: []handler.Piece{{Text: "Its forms no longer accept messages. Your own account is still here."}},
 			Link:  a.root + "/admin", LinkText: "Go on"}
-		next, to, err := a.usedLast(r)
+		next, root, err := a.usedLast(r)
 		if err != nil {
 			log.Printf("after a deletion: %v", err) // the page leads on all the same
 		} else if next != "" {
-			d.Link, d.LinkText = a.root+to+"/admin", "Go to "+next
+			d.Link, d.LinkText = root+"/admin", "Go to "+next
 		}
 		return d
 	})

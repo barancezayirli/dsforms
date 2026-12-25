@@ -86,8 +86,7 @@ func (b *Background) endForNobody(ctx context.Context) {
 
 func (b *Background) tellOfNobody(subscription string) error {
 	if b.o.Accounts == nil {
-		log.Printf("Stripe: subscription %s paid for no organization and is ended; see there whether to pay it back", subscription)
-		return nil
+		return errors.New("there is no mail server to tell of it: see in Stripe whether to pay it back")
 	}
 	done := b.o.Work.Begin("email")
 	defer done()
