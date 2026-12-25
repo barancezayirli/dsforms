@@ -51,3 +51,9 @@ type PlanLine struct {
 	Text       string
 	In, Agreed bool // Agreed: an exception gave it, beyond the plan and its extras
 }
+
+// SeePlans and AskUs are what the buttons of the plan's page say.
+func (PlanData) SeePlans() string { return SeePlans }
+
+// AskUs is said on the button that writes to us.
+func (PlanData) AskUs() string { return askUs }

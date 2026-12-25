@@ -47,7 +47,7 @@ func agentsBox(plan AgentsPlan, changesThePlan bool) (limitBox, error) {
 	}
 	const does = "With agents in your plan you can let an agent read, sort and set up your forms."
 	asking := Asking{More: more, Changes: changesThePlan}
-	return asking.box("robot", "Agents are not in your plan", does), nil
+	return asking.Box(more.Plans.Agents, "robot", "Agents are not in your plan", does), nil
 }
 
 // NamedInWords is named for a sentence that is made in Go.

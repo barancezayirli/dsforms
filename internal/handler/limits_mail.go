@@ -29,7 +29,7 @@ func (b *Base) noEmail(r *http.Request, still string) (box map[string]any, degra
 		return nil, err != nil
 	}
 	a, err := b.asking(r)
-	return a.box("envelope", "Email is not in your plan", still), logged("emails: whom to ask", err)
+	return a.Box(a.Plans.Emails, "envelope", "Email is not in your plan", still), logged("emails: whom to ask", err)
 }
 
 // usedUp is the box for whoever sent r where the plan has emails and all of this month are
@@ -45,7 +45,7 @@ func (b *Base) usedUp(r *http.Request, still func(again string) string) (box map
 	}
 	now := b.Plan.Now()
 	a, err := b.asking(r)
-	return a.box("envelope", EmailsAllUsed(room.Of, now), still(Day(plan.NextMonth(now)))), logged("emails: whom to ask", err)
+	return a.Box(a.Plans.Emails, "envelope", EmailsAllUsed(room.Of, now), still(Day(plan.NextMonth(now)))), logged("emails: whom to ask", err)
 }
 
 // emailsLeft says whether so many more emails could all go out now, so that a page may promise
