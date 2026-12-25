@@ -186,8 +186,14 @@ func opensAWay(j *journey) *deed {
 	return &deed{name: "opens a way to pay", says: fmt.Sprintf("%s wants %s %v for %s", by.name, short, extras, j.called(id)), do: func() {
 		v := by.as()
 		page, ok := j.shows(id, v, v.root+"/admin"+j.payFor(short))
-		if !ok || page.buttonOf(goOn) == nil {
-			return // a plan is paid already, or it can't be opened now
+		if !ok {
+			return // it can't be opened now
+		}
+		if page.buttonOf(goOn) == nil { // a plan is paid already
+			if len(j.hasNow(id)) == 0 && j.has(id) == onStart {
+				j.t.Errorf("PAY-AC7 %s is on Start and pays for nothing, and whoever wants %s is led to %s", j.called(id), short, page.path)
+			}
+			return
 		}
 		path, form := j.ticks(v, page, goOn, extras...)
 		sum := int64(-1)

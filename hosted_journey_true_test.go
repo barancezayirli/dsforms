@@ -112,6 +112,12 @@ func (j *journey) paidNow(id string) (all []bought) {
 	return slices.DeleteFunc(j.bought(id), func(b bought) bool { return !b.ended.IsZero() })
 }
 
+// hasNow is paidNow without one that ended with the month: for the service that is over as the 1st
+// begins, and Stripe ends it ten hours later.
+func (j *journey) hasNow(id string) []bought {
+	return slices.DeleteFunc(j.paidNow(id), func(b bought) bool { return b.ends && !j.now().Before(b.until.Truncate(24*time.Hour)) })
+}
+
 var (
 	isOnThePlan = regexp.MustCompile(`is on the (\w+) plan( now)?\.`)
 	nextPayment = regexp.MustCompile(`Next payment on (\w+ \d+, \d+)\.`)
@@ -341,10 +347,13 @@ func (j *journey) theRightOneStands(id string) {
 // emailsAreTrue knows each email that a journey can bring, and what has to be so for it.
 func (j *journey) emailsAreTrue() {
 	j.t.Helper()
-	seconds := map[string]int{} // of each organization, those that the service ended
+	// Of each organization, those that the service ended, or somebody else in the same moment:
+	// then what comes back is the service's.
+	seconds := map[string]int{}
 	for id := range j.owners {
+		paid := j.payments(id)
 		for _, b := range j.bought(id) {
-			if j.ours[b.id] {
+			if j.ours[b.id] || slices.ContainsFunc(paid, func(p payment) bool { return p.of == b.id && p.back > j.byHand[p.charge] }) {
 				seconds[id]++
 			}
 		}
@@ -365,13 +374,14 @@ func (j *journey) emailsAreTrue() {
 			told[of]++
 		case mail.Subject == "3 messages are waiting for you" && j.waited > 0:
 		case mail.Subject == "Stripe hasn't said how some organizations stand" && j.most >= 7: // after a week
+		case mail.Subject == "Stripe's list couldn't be read for a week" && j.most >= 7:
 		default:
 			j.t.Errorf("PAY-R14 on a journey nobody has a reason for the email %q to %q:\n%s", mail.Subject, m.To, mail.Text)
 		}
 	}
 	for id := range j.owners {
 		if told[id] > seconds[id] {
-			j.t.Errorf("design E6 whoever runs the service was told %d times that a second subscription of %s was ended, and there were %d", told[id], j.called(id), seconds[id])
+			j.t.Errorf("design E6 whoever runs the service was told %d times that a second subscription of %s was ended, and there were %d:\n%s", told[id], j.called(id), seconds[id], j.listed(id))
 		}
 	}
 }

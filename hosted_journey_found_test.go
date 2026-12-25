@@ -8,8 +8,9 @@ import (
 	"time"
 )
 
-// What the journeys by chance found (hosted_journey_test.go), each by itself, with the number of
-// a journey that found it and the task that it belongs to.
+// What the journeys by chance found (hosted_journey_test.go), each by itself, with the task that it
+// belongs to. A number is that of a journey only until a step is added or changed: those that found
+// these are in planning/progress/phase-3/T31-tests.md.
 
 // inJourneys is a counter whose time passes only as the test says, from a day on.
 func inJourneys(t *testing.T, day time.Time, do func(c *counter)) {
@@ -25,7 +26,7 @@ func inJourneys(t *testing.T, day time.Time, do func(c *counter)) {
 
 // TestWhoeverBuysAnewAfterAnEndIsLedToThePaymentPage at the first press, though nobody ever came
 // back from the page that was paid before.
-func TestWhoeverBuysAnewAfterAnEndIsLedToThePaymentPage(t *testing.T) { // PAY-AC7, PAY-R14, design E25; T22, journeys 12 and 68
+func TestWhoeverBuysAnewAfterAnEndIsLedToThePaymentPage(t *testing.T) { // PAY-AC7, PAY-R14, design E25; T22
 	t.Parallel()
 	for _, short := range []string{"small", "big"} {
 		t.Run(short, func(t *testing.T) {
@@ -47,7 +48,7 @@ func TestWhoeverBuysAnewAfterAnEndIsLedToThePaymentPage(t *testing.T) { // PAY-A
 
 // TestADayThatIsOverIsNoNextPayment: the month turned and was paid, and the news of it was lost.
 // After the night the page names the 1st that comes.
-func TestADayThatIsOverIsNoNextPayment(t *testing.T) { // PAY-D7, PAY-R14, design E24; T21, journeys 81 and 83
+func TestADayThatIsOverIsNoNextPayment(t *testing.T) { // PAY-D7, PAY-R14, design E24; T21
 	t.Parallel()
 	inJourneys(t, aMarchDay, func(c *counter) {
 		c.pays(c.ofStripe("buying", c.goesOn(c.owner(), "small")))
@@ -67,7 +68,7 @@ func TestADayThatIsOverIsNoNextPayment(t *testing.T) { // PAY-D7, PAY-R14, desig
 
 // TestThePaymentPageAsksForWhatThePageBeforeItSaid, also where somebody goes on with the choice of
 // the day before, whose payment page is still open.
-func TestThePaymentPageAsksForWhatThePageBeforeItSaid(t *testing.T) { // PAY-R9, PAY-AC7; T22, journey 17
+func TestThePaymentPageAsksForWhatThePageBeforeItSaid(t *testing.T) { // PAY-R9, PAY-AC7; T22
 	t.Parallel()
 	inJourneys(t, aMarchDay, func(c *counter) {
 		for _, later := range []time.Duration{0, 20 * time.Hour} {
@@ -86,7 +87,7 @@ func TestThePaymentPageAsksForWhatThePageBeforeItSaid(t *testing.T) { // PAY-R9,
 // TestWhoeverIsOnNoPaidPlanAnyMoreCanBuy: for the service a plan that ends with the month is over
 // as the 1st begins, and Stripe ends it ten hours later. Whoever comes in between, or before the
 // night when the news of it was lost, isn't sent away, and keeps what they pay for then.
-func TestWhoeverIsOnNoPaidPlanAnyMoreCanBuy(t *testing.T) { // PAY-AC7, PAY-R14, design E25; T22, journey 102
+func TestWhoeverIsOnNoPaidPlanAnyMoreCanBuy(t *testing.T) { // PAY-AC7, PAY-R14, design E25; T22
 	t.Parallel()
 	turn := time.Date(2027, time.April, 1, 0, 0, 0, 0, time.UTC)
 	for what, into := range map[string]time.Duration{"as the 1st begins": time.Second, "before Stripe ends it": 9 * time.Hour, "after the news was lost": 16 * time.Hour} {

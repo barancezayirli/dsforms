@@ -419,12 +419,8 @@ func (j *journey) night(m *mishap, meanwhile *deed) {
 	j.t.Helper()
 	paid, waits := map[string]string{}, map[string]map[string]string{}
 	for id := range j.owners {
-		for _, b := range j.paidNow(id) {
-			// One that ends with the month has ended for the service as the 1st begins, though Stripe
-			// ends it ten hours later.
-			if turn := b.until.Truncate(24 * time.Hour); !b.ends || j.now().Before(turn) {
-				paid[id] = b.plan
-			}
+		for _, b := range j.hasNow(id) {
+			paid[id] = b.plan
 		}
 		waits[id] = j.messages(id)
 	}
@@ -543,8 +539,8 @@ func (j *journey) goes() {
 		j.hears(one)
 	}
 	j.quiet(26 * time.Hour)
-	if now := j.now().UTC(); now.Day() == 1 && now.Hour() < 13 { // Stripe turns a month ten hours after us
-		j.quiet(13 * time.Hour)
+	if now := j.now().UTC(); now.Day() == 1 { // Stripe turns a month ten hours after us, and then comes a night
+		j.quiet(time.Date(now.Year(), now.Month(), 2, 4, 0, 0, 0, time.UTC).Sub(now))
 	}
 	if !j.t.Failed() {
 		j.isTrue()
