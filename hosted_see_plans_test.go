@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/plan"
@@ -258,7 +259,8 @@ func TestThePlansAreReachedFromALimit(t *testing.T) { // PAY-AC40, PAY-AC11
 // ---- whether a plan helps ----
 
 // TestAPlanIsOfferedOnlyWhereItHelps: by what a plan on sale would change of the limit that is
-// met, read from the copy of what is sold at each look.
+// met, read from the copy of what is sold at each look. For forms and people it has to have room
+// for one more than there are, and not only a higher number than theirs.
 func TestAPlanIsOfferedOnlyWhereItHelps(t *testing.T) { // PAY-AC40, PAY-R3, PAY-R23
 	t.Parallel()
 	for name, one := range map[string]struct {
@@ -291,6 +293,9 @@ func TestAPlanIsOfferedOnlyWhereItHelps(t *testing.T) { // PAY-AC40, PAY-R3, PAY
 				c.inStripe("POST", "products/"+c.product[short], "metadata[forms]", "1", "metadata[users]", "1", "metadata[agents]", "no")
 			}
 		}, false, false, false},
+		"more of both than the biggest has":                        {outgrown(2, 3), false, false, true},
+		"exactly as many as the biggest has":                       {outgrown(3, 4), false, false, true},
+		"the biggest alone has room, for exactly one more of each": {outgrown(4, 5), true, true, true},
 		// What was agreed with them holds beside every plan, so another one changes nothing.
 		"an exception says how many forms":  {func(c *counter) { c.excepted(plan.Change{Forms: number(1)}) }, false, true, true},
 		"an exception says how many people": {func(c *counter) { c.excepted(plan.Change{Users: number(2), Agents: ptrTo(false)}) }, true, false, false},
@@ -302,12 +307,67 @@ func TestAPlanIsOfferedOnlyWhereItHelps(t *testing.T) { // PAY-AC40, PAY-R3, PAY
 			one.change(c)
 			c.takesOver()
 			ada := c.owner()
+			has, err := c.main.Usage(c.acme)
+			c.must(err)
 			for _, box := range []struct {
 				path, words string
 				helps       bool
-			}{{"/forms", "1 of 1 form", one.forms}, {"/members", "2 of 2 users", one.people}, {"/tokens", notInPlan, one.says}} {
+			}{{"/forms", fmt.Sprintf("%d of 1 form", has.Forms), one.forms}, {"/members", fmt.Sprintf("%d of 2 users", has.Users), one.people}, {"/tokens", notInPlan, one.says}} {
 				a, item := notice(t, ada.at(box.path), box.words), "PAY-AC40 "+name+", "+box.path+":"
 				if box.helps {
+					a.showsPlans(t, item, true, ada.root)
+				} else {
+					a.asksUs(t, item, true)
+				}
+			}
+		})
+	}
+}
+
+// outgrown gives Acme three forms and four people, one of them invited, and the biggest plan that is
+// sold so many. The one before it has fewer of both than there are.
+func outgrown(forms, users int) func(c *counter) {
+	return func(c *counter) {
+		c.t.Helper()
+		for n := range 2 {
+			c.addsForm(c.acme, store.Form{ID: fmt.Sprint("zz-more-", n), Name: fmt.Sprint("More ", n)})
+		}
+		c.joins(c.jon, c.acme, c.ada)
+		_, _, err := c.main.CreateInvite(service.Invite{Organization: c.acme, Email: "ivy@people.example", Role: service.Member, By: c.ada.ID, Until: c.now().Add(24 * time.Hour)})
+		c.must(err)
+		c.inStripe("POST", "products/"+c.product["small"], "metadata[forms]", "2", "metadata[users]", "3")
+		c.inStripe("POST", "products/"+c.product["big"], "metadata[forms]", fmt.Sprint(forms), "metadata[users]", fmt.Sprint(users))
+	}
+}
+
+// TestAHigherNumberHelpsHoweverMuchIsUsed, of messages and of emails: they are counted anew with
+// each month, so it helps from the next one on at the latest.
+func TestAHigherNumberHelpsHoweverMuchIsUsed(t *testing.T) { // PAY-AC40, PAY-R23
+	t.Parallel()
+	for more, helps := range map[int]bool{1: true, 0: false} {
+		t.Run(fmt.Sprint(more, " more"), func(t *testing.T) {
+			t.Parallel()
+			c := aCounter(t, aMarchDay)
+			for n := range 5 {
+				thanked(t, "a message", writes(t, c.hosted, n, "/f/zz-acme-f", chrome, fmt.Sprint("message=zz-", n)))
+			}
+			c.must(c.main.PutOnPlan(c.acme, c.product["big"]))
+			for range 5 {
+				if _, ok, err := c.main.TakeEmail(c.acme); err != nil || !ok {
+					t.Fatalf("an email is left: %v, %v", ok, err)
+				}
+			}
+			c.must(c.main.PutOnPlan(c.acme, c.product["start"]))
+			c.inStripe("POST", "products/"+c.product["start"], "metadata[submissions]", "1", "metadata[emails]", "1")
+			for _, short := range []string{"small", "big"} {
+				c.inStripe("POST", "products/"+c.product[short], "metadata[submissions]", fmt.Sprint(1+more), "metadata[emails]", fmt.Sprint(1+more))
+			}
+			c.takesOver()
+			c.waitsSince(1, "zz-acme-f", "", 2)
+			ada := c.owner()
+			for path, words := range map[string]string{"/forms": "are waiting", "/waitlists/zz-acme-w/broadcast": "of March"} {
+				a, item := notice(t, ada.at(path), words), fmt.Sprintf("PAY-AC40 with %d more of it, %s:", more, path)
+				if helps {
 					a.showsPlans(t, item, true, ada.root)
 				} else {
 					a.asksUs(t, item, true)
@@ -364,12 +424,13 @@ func TestWhatIsSoldCountsAtTheNextLook(t *testing.T) { // PAY-AC40, PAY-AC1, PAY
 
 // TestASecondFreeOrganizationLeadsToThePlansOfTheFirst, while they own that one and a plan that
 // costs something is sold: from the page of any organization, and from the page of whoever is in
-// none.
+// none. It names the one that is paid for then, which may be another one than that of the page.
 func TestASecondFreeOrganizationLeadsToThePlansOfTheFirst(t *testing.T) { // PAY-AC40, ORG-D18
 	t.Parallel()
 	c := aCounter(t, aMarchDay)
 	c.joinsAs(c.jon, c.acme, c.ada, service.Admin)
-	mine, err := c.main.CreateOrganization("Mine", c.jon.ID)
+	const its1st = `Mine & "<i>his</i>"` // a name that tries to be more than one
+	mine, err := c.main.CreateOrganization(its1st, c.jon.ID)
 	c.must(err)
 	c.settled()
 	here, there := c.as(c.jon, mine.ID), c.as(c.jon, c.acme)
@@ -383,9 +444,16 @@ func TestASecondFreeOrganizationLeadsToThePlansOfTheFirst(t *testing.T) { // PAY
 	leads := func(when string, plans bool) {
 		t.Helper()
 		for from, open := range pages {
-			a := mainOf(must(t, open(), http.StatusOK))
+			a := plainly(mainOf(must(t, open(), http.StatusOK)))
 			item := "PAY-AC40 " + when + ", from " + from
-			a.saysAll(t, item, freeOne)
+			if plans {
+				a.saysAll(t, item, "You have a free organization already: "+its1st+".")
+			} else {
+				a.saysAll(t, item, "You have a free organization already")
+			}
+			if strings.Contains(a.body, "<i>his") {
+				t.Errorf("%s the page obeys the name", item)
+			}
 			if to := a.linkOrNone(seePlans); plans && (to != its || strings.Contains(a.body, "mailto:")) {
 				t.Errorf("%s it leads to %q, want the plans of his own, %s", item, to, its)
 			}
@@ -412,6 +480,9 @@ func TestASecondFreeOrganizationLeadsToThePlansOfTheFirst(t *testing.T) { // PAY
 	c.joinsAs(c.ben, mine.ID, c.jon, service.Owner)
 	c.becomes(c.jon, mine.ID, roles.Admin)
 	leads("after he handed it on, and is an admin there", false)
+	for _, open := range pages { // no more his, so it isn't said to be
+		plainly(mainOf(open())).saysNone(t, "PAY-AC40 after he handed it on", "already: ")
+	}
 	c.must(c.main.RemoveMember(mine.ID, c.jon.ID, c.ben.ID))
 	delete(pages, "his own")
 	delete(pages, "his own, with a name sent")

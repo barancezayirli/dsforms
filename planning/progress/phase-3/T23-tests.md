@@ -37,3 +37,8 @@ With emails as an extra, the way to more emails is the extra, also where no plan
 - Two or three owners are joined by "and"; more than three are counted, as today.
 - The question before an email goes out ("or sooner with more emails") leads nowhere, as it can hold no link. The page of the email that waits has the box.
 - Whoever is invited to an organization with no free place is still sent to who invited them, and reads nothing of its owners or plan.
+
+## After the strict review
+
+- For forms and people a plan helps where it has room for one more than there are, invites that wait among them: three rows of `TestAPlanIsOfferedOnlyWhereItHelps`. For messages and emails a higher number is enough, however much is used: `TestAHigherNumberHelpsHoweverMuchIsUsed`, green from the start.
+- "You have a free organization already: Mine." wherever the box leads to the plans. With no plan on sale either sentence is right, and one that isn't theirs any more is never named. Without Stripe the sentence stays as it was.
