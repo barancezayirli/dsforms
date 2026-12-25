@@ -247,8 +247,9 @@ An organization made while the copy ran may be missing, and the command names it
 Only the account that ran the command can read the copy. No session, token,
 connected app, invite or link from an email is in it, and nothing of the news
 Stripe sent. It does hold who each organization is at Stripe and what it has paid,
-so that Stripe can be asked after a restore, and every
-submission, sign-up and password hash: treat it as the live data.
+so that Stripe can be asked after a restore, with the card's kind, brand and last
+four digits, and every submission, sign-up and password hash: treat it as the live
+data.
 
 ### Putting one organization back
 
