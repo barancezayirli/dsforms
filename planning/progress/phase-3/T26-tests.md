@@ -34,3 +34,8 @@ The commit with `Tests: T26`. Red: `tdd.sh red -- go test <package> -run '^Name$
 - States of an invoice: paid, partly paid back, paid back, not paid, closed. Drafts aren't shown.
 - `plan.billing.none` has no state (D16), and `plan.billing.paying` is drawn anew as `.extra`. The page of the plan leads here for every owner.
 - With `sells`, a browser test begins at noon on the next 12th, at Stripe and in the service, and `stripe.turnsTo(day)` sets both clocks forward (`e2e/support/clock.ts`). `support/build.ts` builds the program with one more line in Go's own `time.Now`; nothing of the program changes.
+
+## After T22's findings
+
+- Coming back from the page of the card asks Stripe once, and a page by itself asks nothing: gone over against a rough build that does so. No test here counted on more.
+- The other card of `hosted_card_test.go` is a plain one now, and not the one that is disputed: with T27 a dispute ends the plan. The open payment may be tried by the service itself (T27) or at Stripe, and is charged to the new card either way.

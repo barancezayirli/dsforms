@@ -112,17 +112,17 @@ func TestTheNewCardPaysFromThenOn(t *testing.T) { // PAY-AC24, PAY-R6, design E8
 	if !saysWhatToDo.MatchString(a.reads()) {
 		t.Errorf("PAY-AC24 nobody is told that the card has to be chosen for the plan there and saved: %.700s", a.reads())
 	}
-	c.stripe.Picks(c.toTheCard(ada), stripetest.Disputed)
+	c.stripe.Picks(c.toTheCard(ada), stripetest.Slow)
 	a = c.comesBack(ada) // with no news yet
-	c.is("PAY-AC24 back from Stripe the card is", a.said(t, "Card"), "Visa ending in 0259")
+	c.is("PAY-AC24 back from Stripe the card is", a.said(t, "Card"), "Visa ending in 7726")
 	a.saysNone(t, "PAY-AC24 back from Stripe", "4242")
-	c.is("PAY-AC24 on the next page it is", c.bill(c.owner()).said(t, "Card"), "Visa ending in 0259")
+	c.is("PAY-AC24 on the next page it is", c.bill(c.owner()).said(t, "Card"), "Visa ending in 7726")
 
 	_, err := c.aside().Change(t.Context(), "zz-a-change", subscription, []string{c.price["big"]}, c.now())
 	c.must(err)
 	c.takesOver()
 	c.turnsTo(utc(time.April, 1, 12, 0))
-	if got, want := c.chargedTo(), []string{"4242", "0259", "0259"}; !slices.Equal(got, want) {
+	if got, want := c.chargedTo(), []string{"4242", "7726", "7726"}; !slices.Equal(got, want) {
 		t.Errorf("PAY-AC24 the first days, the change and the next month are charged to %q, want %q", got, want)
 	}
 
@@ -137,14 +137,14 @@ func TestTheNewCardPaysFromThenOn(t *testing.T) { // PAY-AC24, PAY-R6, design E8
 	c.is("PAY-AC24 the card is", a.said(t, "Card"), "Visa ending in 0341")
 	c.stripe.Picks(c.toTheCard(ada), stripetest.Good)
 	c.is("PAY-AC24 back from Stripe the card is", c.comesBack(ada).said(t, "Card"), "Visa ending in 4242")
-	open := c.inStripe("GET", "invoices", "subscription", subscription, "status", "open")["data"].([]any)
-	if len(open) != 1 {
-		t.Fatalf("%d invoices are open, so this tests no other try", len(open))
+	// What is open goes to that card: by the service, which tries a new one itself (T27), or else by
+	// a try that is made at Stripe.
+	for _, open := range c.inStripe("GET", "invoices", "subscription", subscription, "status", "open")["data"].([]any) {
+		if got, err := c.aside().PayAgain(t.Context(), "zz-again", open.(map[string]any)["id"].(string)); err != nil || got.Outcome != pay.Done {
+			t.Fatalf("PAY-AC24 another try ends with %+v, %v", got, err)
+		}
 	}
-	if got, err := c.aside().PayAgain(t.Context(), "zz-again", open[0].(map[string]any)["id"].(string)); err != nil || got.Outcome != pay.Done {
-		t.Fatalf("PAY-AC24 another try ends with %+v, %v", got, err)
-	}
-	if got, want := c.chargedTo(), []string{"4242", "0259", "0259", "0341 no", "4242"}; !slices.Equal(got, want) {
+	if got, want := c.chargedTo(), []string{"4242", "7726", "7726", "0341 no", "4242"}; !slices.Equal(got, want) {
 		t.Errorf("PAY-AC24 in all it is charged to %q, want %q", got, want)
 	}
 }
@@ -155,7 +155,7 @@ func TestBackWithoutANewCard(t *testing.T) { // PAY-AC24, PAY-R6
 	t.Parallel()
 	for what, does := range map[string]func(c *counter, page string){
 		"after nothing at all":           func(*counter, string) {},
-		"with a card that is only added": func(c *counter, page string) { c.stripe.Adds(page, stripetest.Disputed) },
+		"with a card that is only added": func(c *counter, page string) { c.stripe.Adds(page, stripetest.Slow) },
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
@@ -166,7 +166,7 @@ func TestBackWithoutANewCard(t *testing.T) { // PAY-AC24, PAY-R6
 				a := c.comesBack(ada)
 				c.is("PAY-AC24 "+what+" "+when+" the card is", a.said(t, "Card"), "Visa ending in 4242")
 				a.neverChanged(t, what+" "+when)
-				a.saysNone(t, "PAY-AC24", "0259")
+				a.saysNone(t, "PAY-AC24", "7726")
 				if !saysWhatToDo.MatchString(a.reads()) {
 					t.Errorf("PAY-AC24 %s %s it isn't said that the card has to be chosen for the plan there and saved: %.700s", what, when, a.reads())
 				}
@@ -178,8 +178,8 @@ func TestBackWithoutANewCard(t *testing.T) { // PAY-AC24, PAY-R6
 				t.Errorf("PAY-AC24 %s the next month is charged to %q", what, got)
 			}
 			// Then it is chosen, and that is all it takes.
-			c.stripe.Picks(c.toTheCard(ada), stripetest.Disputed)
-			c.is("PAY-AC24 once it is chosen the card is", c.comesBack(ada).said(t, "Card"), "Visa ending in 0259")
+			c.stripe.Picks(c.toTheCard(ada), stripetest.Slow)
+			c.is("PAY-AC24 once it is chosen the card is", c.comesBack(ada).said(t, "Card"), "Visa ending in 7726")
 		})
 	}
 }
@@ -194,7 +194,7 @@ func TestTheWordOfANewCardComesLate(t *testing.T) { // PAY-AC24, design E1, E2, 
 			t.Parallel()
 			c := aPayingOne(t, aMarchDay, "small")
 			ada := c.forYears(c.ada)
-			c.stripe.Picks(c.toTheCard(ada), stripetest.Disputed)
+			c.stripe.Picks(c.toTheCard(ada), stripetest.Slow)
 			mended := c.stripe.Breaks("* *", trouble)
 			a := c.comesBack(ada)
 			c.is("PAY-AC24 before Stripe's word the card is", a.said(t, "Card"), "Visa ending in 4242")
@@ -204,7 +204,7 @@ func TestTheWordOfANewCardComesLate(t *testing.T) { // PAY-AC24, design E1, E2, 
 			c.takesOver() // the news
 			c.settled()
 			a = c.bill(ada)
-			c.is("PAY-AC24 after Stripe's word the card is", a.said(t, "Card"), "Visa ending in 0259")
+			c.is("PAY-AC24 after Stripe's word the card is", a.said(t, "Card"), "Visa ending in 7726")
 			opened := 0
 			for _, one := range c.stripe.Asked() {
 				if one.Path == "/v1/billing_portal/sessions" {
@@ -302,9 +302,9 @@ func TestTheWayBackFromTheCardIsOurs(t *testing.T) { // PAY-AC24, PAY-R9
 	if !strings.HasPrefix(back, c.site+rootOf(c.acme)+"/admin"+billingAt) || strings.Contains(back, "evil") {
 		t.Errorf("PAY-AC24 it leads back to %q", back)
 	}
-	c.stripe.Picks(a.to, stripetest.Disputed)
+	c.stripe.Picks(a.to, stripetest.Slow)
 	c.takesOver()
-	c.is("PAY-AC24 the card is", c.bill(ada).said(t, "Card"), "Visa ending in 0259")
+	c.is("PAY-AC24 the card is", c.bill(ada).said(t, "Card"), "Visa ending in 7726")
 	for _, one := range c.stripe.Asked() {
 		if one.Path == "/v1/billing_portal/sessions" && one.Form.Get("customer") == other {
 			t.Error("PAY-R5 the page of another organization's card was opened")
@@ -376,10 +376,10 @@ func TestTheOneWhoPaysIsGone(t *testing.T) { // PAY-R11, PAY-R5, design E17
 			if a.buttonOf(sendToMe) != nil {
 				t.Errorf("design E17 they are hers, and she is still asked: %q", buttonsOf(a))
 			}
-			c.stripe.Picks(c.toTheCard(mia), stripetest.Disputed)
-			c.is("design E17 with her card it is", c.comesBack(mia).said(t, "Card"), "Visa ending in 0259")
+			c.stripe.Picks(c.toTheCard(mia), stripetest.Slow)
+			c.is("design E17 with her card it is", c.comesBack(mia).said(t, "Card"), "Visa ending in 7726")
 			c.turnsTo(utc(time.May, 1, 12, 0))
-			if got := c.chargedTo(); !slices.Equal(got, []string{"4242", "4242", "0259"}) {
+			if got := c.chargedTo(); !slices.Equal(got, []string{"4242", "4242", "7726"}) {
 				t.Errorf("design E17 the month after is charged to %q", got)
 			}
 			c.is("design E17 it has", c.has(c.acme), onSmall)
