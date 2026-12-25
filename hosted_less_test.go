@@ -131,7 +131,8 @@ func TestASmallerPlanInTheMorningOfThe1st(t *testing.T) { // PAY-AC14, design E2
 			t.Parallel()
 			c := aPayer(t, at(2027, 4, 1, 5, 0), "big")
 			ada := c.owner()
-			c.goesDown(ada, short)
+			path, form := c.downNow(ada, c.opensPay(ada, short)) // it is done at once, so the button may name no day
+			ada.lands(c.notToStripe("design E22", ada.post(path, form)))
 			c.agrees("design E22 that morning", ada)
 			c.itIs(at(2027, 4, 1, 13, 0))
 			c.takesOver()

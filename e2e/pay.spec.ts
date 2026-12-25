@@ -276,6 +276,11 @@ test('GRD-R11: every address and every sentence of paying is come to', async ({ 
   await expect(notices(page)).toContainText(['does not open right now']);
   await look();
   await stripe.mends('* *');
+  // A tab that stays open until the plan was paid for in the other one.
+  const old = await context.newPage();
+  await old.goto(hosted.at('Acme', '/admin/plan/choose'));
+  await card(old, 'Middle').getByRole('link', { name: 'Upgrade' }).click();
+  await heading(old, 'Upgrade to the Middle plan');
   // The price is another one by the time she presses.
   await page.goto(hosted.at('Acme', '/admin/plan/choose'));
   await card(page, 'Large').getByRole('link', { name: 'Upgrade' }).click();
@@ -294,6 +299,9 @@ test('GRD-R11: every address and every sentence of paying is come to', async ({ 
   await look();
   await page.goto(hosted.at('Acme', '/admin/plan/choose'));
   await look();
+  await button(old, toPay).click();
+  await expect(notices(old)).toContainText(['Acme already has a paid plan.']);
+  seen += await wordsOn(old);
 
   const of = (method: string) => asked.filter((a) => a.method === method).map((a) => a.path);
   expect(notAsked(ofPaying.pages, of('GET')), 'pages that nobody opened').toEqual([]);

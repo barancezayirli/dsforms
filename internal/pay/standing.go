@@ -20,6 +20,12 @@ type Standing struct {
 	Asked     time.Time // when Stripe was asked: of two, the one that was asked later counts
 }
 
+// Over says that what was paid ends with nothing after it, and that this is so by now: the plan
+// is over here, though Stripe may not have ended the subscription yet.
+func (s Standing) Over(now time.Time) bool {
+	return (s.State == Active || s.State == Late) && !s.NextAt.IsZero() && len(s.Next) == 0 && !now.Before(s.NextAt)
+}
+
 // Stands says what a subscription gives, when Stripe was asked about it at a moment.
 //
 // Stripe turns a month at 10:00 UTC of the 1st, and here it turns at 00:00: what is noted for
@@ -68,11 +74,18 @@ func (s Standing) At(now time.Time) Standing {
 	return s
 }
 
+// MonthBegins is when the month of the day of t begins here: at 00:00 UTC of its 1st, ten hours
+// before Stripe turns it.
+func MonthBegins(t time.Time) time.Time {
+	u := t.UTC()
+	return time.Date(u.Year(), u.Month(), 1, 0, 0, 0, 0, time.UTC)
+}
+
 // turned is the moment at which what is noted for t begins: with the day for a 1st, which is
 // when the counts turn, and else at its own time.
 func turned(t time.Time) time.Time {
-	if u := t.UTC(); !t.IsZero() && u.Day() == 1 {
-		return time.Date(u.Year(), u.Month(), 1, 0, 0, 0, 0, time.UTC)
+	if !t.IsZero() && t.UTC().Day() == 1 {
+		return MonthBegins(t)
 	}
 	return t
 }

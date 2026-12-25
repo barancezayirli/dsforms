@@ -272,11 +272,14 @@ func TestWhomTheListDoesNotNameWaitsForNobody(t *testing.T) { // ORG-AC23, PAY-R
 	t.Parallel()
 	for what, how := range map[string]stripetest.Trouble{"a failure": stripetest.Fails, "an answer that makes no sense": stripetest.Garbled} {
 		for _, bad := range []int{1, 3, 4} {
+			if bad < 4 && how == stripetest.Garbled {
+				continue // how many there are is counted the same
+			}
 			t.Run(fmt.Sprintf("%s for %d", what, bad), func(t *testing.T) {
 				t.Parallel()
 				synctest.Test(t, func(t *testing.T) {
-					s, r := lastDayIsOver(t, 6)
-					s.customerIs(5, "cus_zz") // was on a payment page, and went away
+					s, r := lastDayIsOver(t, bad+2)
+					s.customerIs(bad+1, "cus_zz") // was on a payment page, and went away
 					for n := range bad {
 						s.paysUnnoticed(r, n, false)
 					}
@@ -285,8 +288,8 @@ func TestWhomTheListDoesNotNameWaitsForNobody(t *testing.T) { // ORG-AC23, PAY-R
 					for n := range bad {
 						s.is(fmt.Sprintf("PAY-R16 number %d, which has paid and can't be read, has", n), s.where(n), bothWait)
 					}
-					s.is("ORG-AC23 one that has paid for nothing, as Stripe's list says, has", s.where(4), "")
-					s.is("ORG-AC23 one that was on the payment page and has paid for nothing has", s.where(5), "")
+					s.is("ORG-AC23 one that has paid for nothing, as Stripe's list says, has", s.where(bad), "")
+					s.is("ORG-AC23 one that was on the payment page and has paid for nothing has", s.where(bad+1), "")
 					mended()
 					s.sleeps(r)
 					for n := range bad {

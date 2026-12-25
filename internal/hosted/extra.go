@@ -83,19 +83,10 @@ func (o *Organization) lastDay() string {
 	return handler.Day(pay.NextPayment(o.Behind.now()).Add(-24 * time.Hour))
 }
 
-// turn is until when the month is paid that something is chosen in. Where the news of the last
-// payment didn't come, what is kept here names a turn that is over: then it is the next one.
-func (o *Organization) turn(t terms) time.Time {
-	if now := o.Behind.now(); !now.Before(t.standing.PaidUntil) {
-		return pay.NextPayment(now)
-	}
-	return t.standing.PaidUntil
-}
-
 // firstHours says that the new month has begun here and Stripe has not taken it yet.
 func (o *Organization) firstHours(t terms) bool {
 	now := o.Behind.now()
-	return now.Before(t.standing.PaidUntil) && !now.Before(monthBegins(t.standing.PaidUntil))
+	return now.Before(t.standing.PaidUntil) && !now.Before(pay.MonthBegins(t.standing.PaidUntil))
 }
 
 // extraRows are the extras that are sold, and those that are theirs.
@@ -116,7 +107,7 @@ func (o *Organization) extraRows(t terms) ([]handler.ExtraOffer, error) {
 			row.Price = one.price.Sum.Shown()
 		}
 		// While a month is unpaid, or something bigger isn't finished, nothing else is chosen.
-		open := !t.unfinished() && (!subscribed(t.standing) || t.standing.State == pay.Active)
+		open := !t.unfinished() && (!subscribed(t.standing, o.Behind.now()) || t.standing.State == pay.Active)
 		switch {
 		case has && t.ends(one):
 			row.Until = o.lastDay()
@@ -178,7 +169,7 @@ func (o *Organization) whenItStops(t terms) (at time.Time, first, lead, yes stri
 		return o.Behind.now(), "Your new month has not been charged yet, so it stops now and nothing is paid for it. ", "From now on ", "Stop now"
 	}
 	day := o.lastDay()
-	return monthBegins(pay.NextPayment(o.Behind.now())), "It works until " + day + ", which is paid. ", "After that ", "Stop on " + day
+	return pay.MonthBegins(pay.NextPayment(o.Behind.now())), "It works until " + day + ", which is paid. ", "After that ", "Stop on " + day
 }
 
 // stopQuestion is what is asked before an extra is stopped: until when it works, and what there
@@ -257,11 +248,11 @@ func (o *Organization) Extra(w http.ResponseWriter, r *http.Request) {
 		d := o.extraData(w, r, x)
 		d.Said = beginning
 		o.Render(w, "plan_extra.html", d)
-	case !subscribed(standing) && !x.OnSale:
+	case !subscribed(standing, o.Behind.now()) && !x.OnSale:
 		o.toPlan(w, r)
-	case !subscribed(standing):
+	case !subscribed(standing, o.Behind.now()):
 		o.firstExtra(w, r, x)
-	case !paid(standing):
+	case !paid(standing, o.Behind.now()):
 		o.toPlan(w, r)
 	default:
 		o.moreExtra(ctx, w, r, x)
@@ -410,7 +401,9 @@ func (o *Organization) addAtOnce(ctx context.Context, w http.ResponseWriter, r *
 		show(t, changeShows{})
 		return
 	}
-	change := service.PaidChange{Key: made.Key, Kind: service.ChangeMore, Plan: x.ID, Turn: o.turn(t), Before: t.note,
+	now := o.Behind.now()
+	turn := pay.NextPayment(now)
+	change := service.PaidChange{Key: made.Key, Kind: service.ChangeMore, Plan: x.ID, Turn: turn, Until: confirmableUntil(now, turn), Before: t.note,
 		Prices: prices, Held: t.current()}
 	if !samePrices(then, prices) {
 		change.After = then
@@ -509,7 +502,7 @@ func (o *Organization) stopOrKeep(ctx context.Context, w http.ResponseWriter, r 
 	if samePrices(after, t.current()) {
 		after = nil
 	}
-	change := service.PaidChange{Key: uuid.NewString(), Kind: service.ChangeLess, Plan: one.extra.ID, Turn: o.turn(t),
+	change := service.PaidChange{Key: uuid.NewString(), Kind: service.ChangeLess, Plan: one.extra.ID, Turn: pay.NextPayment(o.Behind.now()),
 		Before: t.note, After: after, Held: t.current()}
 	if err := o.Main.KeepPaidChange(o.ID, change); err != nil {
 		o.Broke(w, err)
@@ -636,8 +629,8 @@ func (b *Background) tellGone(change service.PaidChange, organization string, go
 		". We could not reach our payment provider in time, so it stopped as was noted before, and nothing is charged for it. You can add it again on the page of your plan."
 	runner := goneRunnerEmail(organization, of.Name, sqlfile.List(names), change.Turn)
 	owner := written(title, title, says, "See your plan", b.o.Accounts.at(root+"/admin/plan"), "")
-	return b.tellOnce("formward.gone/"+organization+"/"+sqlfile.List(names)+"/"+change.Turn.UTC().Format(time.DateOnly), members,
-		"the email about an extra that was not kept", runner, owner), nil
+	return b.tellOfATurn("formward.gone/"+organization+"/"+sqlfile.List(names)+"/"+change.Turn.UTC().Format(time.DateOnly),
+		"an extra that was not kept", runner, owner, members), nil
 }
 
 func goneRunnerEmail(organization, name, extras string, missed time.Time) email {

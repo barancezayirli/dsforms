@@ -7,15 +7,20 @@ rows in `parts.html` (`extra-rows`). A change of an extra is a row of T24's `cha
 Choices:
 
 - `data-confirm-no` and `Question.No` are T26's commit 61349d55, taken by cherry-pick so that T26's red tests stay out.
-- "Add email" stands on every box and email about emails, also where the plan has some and all are used.
+- "Add email" stands on each box and email about emails, also where the plan has some and all are used.
   It is not offered to whoever has the extra.
+- The words of the first hours and the counts of the stop question are built outside the question's literal
+  (`fewer`, `whenItStops`): no browser comes to them; `extras.spec.ts` lists the first hours in `unseen`.
+- Lists that name what is new: `inAFrame`, the addresses of `visit_test.go`, the parts (`extra-rows`, also in
+  AGENTS.md), `normallyReviewed`, `learnsOfALimit`, `limitPlaces`, three states in `service-pages.ts`,
+  the routes of `buyer_test.go`'s harness, `unseen` of `extras.spec.ts`.
 
-Tests that are left red, none of them changed here:
+Left red, no test of another's changed:
 
-- `hosted_extras_test.go:284` wants a payment page that was left to be ended. Since b78fc226 (T22), after these
+- `hosted_extras_test.go:284` wants a payment page that was left to be ended. Since b78fc226, after these
   tests were written, leaving ends nothing.
-- `hosted_see_plans_test.go:385,387` (T26) wants "See plans" on a broadcast with all emails used, where T25's
-  `limits_plans_test.go` and `hosted_see_plans_test.go` want "Add email".
-- `hosted_extras_twice_test.go:263,272` fail on some runs: `untilItHas` gives up after about three seconds, and
-  what goes on asking Stripe asks again after four. With more tries both pass.
-- `internal/hosted/buyer_pages_test.go:125` is red on phase-3/T24 by itself.
+- `hosted_see_plans_test.go:386,388` wants "See plans" on a broadcast with all emails used, where
+  `limits_plans_test.go` and the emails' test want "Add email".
+
+Own tests: `internal/hosted/extra_test.go`. From the package's own tests `internal/hosted` stays under 90%:
+the ways of `finish`, `tellGone` and most edges of stop and keep are asked by the root tests alone.
