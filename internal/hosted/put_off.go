@@ -7,13 +7,13 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/orgs"
-	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/safe"
 )
 
-// What has waited for a month is deleted for good, and a payment could have kept it. For an
-// organization that may have paid it is therefore deleted only once this night's comparison with
-// Stripe has said how it stands, and else in a later night, however long that takes.
+// What has waited for a month is deleted for good, and a payment could have kept it. What is kept
+// here of who paid may be older than the payment, as after a folder was put back. So with Stripe
+// nothing that waits is deleted before this night's list of Stripe was read, and else in a later
+// night, however long that takes.
 
 const (
 	// heldKind is the warning that nothing is deleted for some, and heldNight that of one night,
@@ -26,66 +26,22 @@ const (
 
 // compared is what a night's comparison found out.
 type compared struct {
-	// whole says that all that had a reason to be asked about were.
-	whole bool
-	// unsettled are those of which it isn't known how they stand all the same.
+	// listed says that the list of Stripe's subscriptions was read whole.
+	listed bool
+	// unsettled are those that the list names, or that are kept as paying, of which it isn't
+	// known how they stand all the same.
 	unsettled map[string]bool
-}
-
-// mayHavePaid says whether there is anything of Stripe about an organization: a customer, a
-// subscription, or news that wasn't looked at. Where that can't be read it may have.
-func (b *Background) mayHavePaid(organization string) bool {
-	if b.o.Till == nil {
-		return false
-	}
-	// The news first: what is looked at meanwhile has left a customer behind.
-	news, err := b.o.Main.NewsToLookAt(pay.ACustomer)
-	if err != nil {
-		return true
-	}
-	kept, err := b.o.Main.Standing(organization)
-	if err != nil || kept.Customer != "" || kept.Subscription != "" {
-		return true
-	}
-	for _, one := range news {
-		if one.Organization == organization {
-			return true
-		}
-	}
-	return false
-}
-
-// settled says whether it is known by tonight's comparison how an organization stands.
-func (b *Background) settled(found compared, organization string) (bool, error) {
-	if !found.whole || found.unsettled[organization] {
-		return false, nil
-	}
-	news, err := b.o.Main.NewsToLookAt(pay.ACustomer)
-	if err != nil {
-		return false, err
-	}
-	kept, err := b.o.Main.Standing(organization)
-	if err != nil {
-		return false, err
-	}
-	for _, one := range news {
-		if one.Organization == organization || kept.Customer != "" && one.Customer == kept.Customer {
-			return false, nil
-		}
-	}
-	return true, nil
 }
 
 // dropPutOff deletes what waited too long in those of which it is known now, after what has room
 // by now was let in. The others are for another night.
 func (b *Background) dropPutOff(ctx context.Context, now time.Time, found compared, putOff []string, sum *night) {
-	held := 0
 	for _, id := range putOff {
 		if ctx.Err() != nil {
 			return
 		}
-		known, err := b.settled(found, id)
-		if known {
+		var err error
+		if found.listed && !found.unsettled[id] {
 			err = b.o.Orgs.UseBehind(ctx, id, func(o *orgs.Org) error {
 				return safe.Error(func() error {
 					limits := NewLimits(b.o.Main, o.ID, o.Store, o.Work, b.o.Now)
@@ -99,14 +55,12 @@ func (b *Background) dropPutOff(ctx context.Context, now time.Time, found compar
 					return err
 				})
 			})
-		} else {
-			held++
 		}
 		if err != nil && ctx.Err() == nil {
 			log.Printf("night: organization %s: %v", id, err)
 		}
 	}
-	b.countHeld(now, held > 0)
+	b.countHeld(now, !found.listed)
 }
 
 // countHeld keeps in how many nights in a row something was put off, and tells whoever runs the

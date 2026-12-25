@@ -890,14 +890,13 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 	// Which seventh it is goes by the day and the id, and by nothing that the program remembers
 	// or that changes with who else there is: it may start anew each day.
 	day := uint32(asked.Unix() / int64(24*60*60))
-	// From where the last comparison stopped, and those that failed at the end.
+	// Where it begins goes by the day too: what ends the round at one of them does so at another
+	// one the next night.
 	slices.SortFunc(organizations, func(a, b service.Organization) int { return cmp.Compare(a.ID, b.ID) })
-	b.mu.Lock()
-	from, _ := slices.BinarySearchFunc(organizations, b.till.resume, func(o service.Organization, id string) int { return cmp.Compare(o.ID, id) })
-	b.till.resume = ""
-	b.mu.Unlock()
-	organizations = append(organizations[from:], organizations[:from]...)
-	failedLast(b, organizations, func(o service.Organization) string { return o.ID })
+	if n := len(organizations); n > 0 {
+		from := int(day) % n
+		organizations = append(organizations[from:], organizations[:from]...)
+	}
 	var missing []unfound
 	var stopped error
 	away, whole := 0, true
@@ -908,6 +907,7 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 		kept, err := b.o.Main.Standing(o.ID)
 		if err != nil {
 			ended, whole = errors.Join(ended, err), false
+			found.unsettled[o.ID] = true
 			continue
 		}
 		goes := slices.ContainsFunc(theirs[o.ID], func(s pay.Subscription) bool { return s.State != pay.Ended })
@@ -917,6 +917,7 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 		differs, err := b.differs(kept, theirs[o.ID])
 		if err != nil {
 			ended, whole = errors.Join(ended, err), false
+			found.unsettled[o.ID] = true
 			continue
 		}
 		b.mu.Lock()
@@ -927,7 +928,6 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 		}
 		// Its failure is said by the look, and it is looked at again another night.
 		err = b.look(ctx, o.ID, why{listed: append([]pay.Subscription{}, theirs[o.ID]...), at: asked, lost: &missing})
-		b.asking(o.ID, err)
 		if err != nil {
 			found.unsettled[o.ID] = true
 		}
@@ -936,13 +936,18 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 		} else {
 			away = 0
 		}
+		if away >= mostAway {
+			// The list was just read: where it can be read again, the trouble is theirs alone.
+			if _, _, again := b.o.Till.Subscriptions(ctx, "", ""); again == nil {
+				away = 0
+			}
+		}
 		if errors.Is(err, pay.ErrBusy) || away >= mostAway {
-			stopped = err
-			if n+1 < len(organizations) {
-				whole = false
-				b.mu.Lock()
-				b.till.resume = organizations[n+1].ID
-				b.mu.Unlock()
+			stopped, whole = err, false
+			for _, left := range organizations[n+1:] {
+				if len(theirs[left.ID]) > 0 {
+					found.unsettled[left.ID] = true
+				}
 			}
 			break
 		}
@@ -956,7 +961,7 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 	for _, one := range missing {
 		found.unsettled[one.organization] = true
 	}
-	found.whole = whole
+	found.listed = true
 	ours, err := b.anySold(all)
 	if err != nil {
 		said(err)

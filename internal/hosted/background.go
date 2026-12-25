@@ -276,7 +276,7 @@ func (b *Background) Round(ctx context.Context) {
 	}
 	err = b.o.Orgs.Each(ctx, func(o *orgs.Org) error {
 		sum.organizations++
-		later := deletes && b.mayHavePaid(o.ID)
+		later := deletes && b.o.Till != nil
 		if later {
 			putOff = append(putOff, o.ID)
 		}
