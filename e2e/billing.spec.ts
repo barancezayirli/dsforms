@@ -196,6 +196,47 @@ test('PAY-AC29: all of the running month is paid back, and the page says that th
   expect(await atTheirs(stripe), 'nothing goes on at Stripe').toBeUndefined();
 });
 
+for (const [where, path] of Object.entries({ plan: '/admin/plan', payment: '/admin/plan/payment' })) {
+  test(`PAY-AC13, design E33: the page of the ${where} shows by itself that the bank was answered in another tab, and takes nobody out of what they are at`, async ({ paying, stripe, hosted }) => {
+    const page = await paying();
+    await button(page, change).click();
+    await picks(page, 'the bank asks');
+    await leaves(page);
+    await page.goto(hosted.at('Acme', '/admin/plan/choose'));
+    await main(page).getByRole('link', { name: 'Upgrade' }).first().click();
+    await button(page, /^Upgrade and pay /).click();
+    await expect(atStripe(page, 'invoice')).toBeVisible();
+    const theirs = page.url();
+
+    // The page stays open for two minutes by its own clock, which nobody waits for.
+    await page.clock.install();
+    await page.goto(hosted.at('Acme', path));
+    await says(page, 'Your bank wants you to confirm the payment.');
+    const confirms = button(page, 'Confirm the payment');
+    await confirms.focus();
+    for (let n = 0; n < 8; n++) await page.clock.runFor(15_000);
+    await expect(confirms, 'whoever is at a button by the keyboard stays there while nothing has changed').toBeFocused();
+    if (where === 'payment') {
+      await button(page, cancel).click();
+      for (let n = 0; n < 8; n++) await page.clock.runFor(15_000);
+      await expect(page.getByRole('dialog'), 'a question that is open stays').toBeVisible();
+      await page.getByRole('dialog').getByRole('button', { name: keep, exact: true }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    }
+
+    const tab = await page.context().newPage();
+    await tab.goto(theirs);
+    await pays(tab, 'is charged', 'invoice');
+    await expect(tab.locator('main')).toContainText('was paid');
+    await stripe.tells(hosted);
+    await expect.poll(async () => {
+      await page.clock.runFor(5_000);
+      return main(page).innerText();
+    }, { message: 'the page shows it, and nobody pressed anything', timeout: 45_000 }).toContain('Large');
+    await expect(confirms).toHaveCount(0);
+  });
+}
+
 test('GRD-R11: every address and every sentence of payment and invoices is come to', async ({ paying, opens, hosted, stripe, allowStatus }) => {
   test.slow();
   for (const status of [502, 503]) allowStatus(status);
@@ -217,6 +258,23 @@ test('GRD-R11: every address and every sentence of payment and invoices is come 
   await expect(button(hers, toMe)).toHaveCount(0);
   await look(hers);
 
+  // A smaller plan is noted for the 1st, and taken back.
+  await own.goto(hosted.at('Acme', '/admin/plan/choose'));
+  await main(own).getByRole('link', { name: 'Go down' }).first().click();
+  await button(own, /^Go down on /).click();
+  await expect(button(own, 'Keep my plan')).toBeVisible();
+  await own.goto(payment);
+  await says(own, /from [A-Z][a-z]+ 1, \$/);
+  await look(own);
+  await button(own, cancel).click();
+  await expect(own.getByRole('dialog')).toContainText(/The change to the .* plan is dropped\./);
+  seen += await own.getByRole('dialog').innerText();
+  await own.getByRole('dialog').getByRole('button', { name: keep, exact: true }).click();
+  await own.goto(hosted.at('Acme', '/admin/plan'));
+  await button(own, 'Keep my plan').click();
+  await expect(button(own, 'Keep my plan')).toHaveCount(0);
+  await own.goto(payment);
+
   // What became of each invoice: a part comes back, one that the bank refused, and one that was closed. All of it comes back
   // below, once its month is over: all of the running one would end the plan.
   const paid = async () => (await stripe.does('GET', 'invoices', 'limit', '10')).data;
@@ -231,11 +289,13 @@ test('GRD-R11: every address and every sentence of payment and invoices is come 
   await leaves(own);
   await look(own);
   const is = await atTheirs(stripe);
-  const dearer = (await stripe.does('GET', 'prices', 'product', stripe.product('Large'))).data[0].id;
-  const plan = is.items.data.find((i: { price: { product: string } }) => i.price.product === stripe.product('Middle'));
-  await stripe.does('POST', `subscriptions/${is.id}`, 'items[0][id]', plan.id, 'items[0][price]', dearer, 'proration_behavior', 'always_invoice', 'payment_behavior', 'pending_if_incomplete');
-  await own.reload();
+  await own.goto(hosted.at('Acme', '/admin/plan/choose'));
+  await main(own).getByRole('link', { name: 'Upgrade' }).first().click();
+  await button(own, /^Upgrade and pay /).click();
+  await expect(atStripe(own, 'invoice')).toBeVisible();
+  await own.goto(payment);
   await says(own, 'not paid');
+  await says(own, 'Your bank wants you to confirm the payment.');
   await look(own);
   await stripe.does('POST', `invoices/${(await paid()).find((i: { status: string }) => i.status === 'open').id}/void`);
   await own.reload();
@@ -259,7 +319,10 @@ test('GRD-R11: every address and every sentence of payment and invoices is come 
   await look(own);
   await stripe.mends('* *');
 
+  // What was pressed meanwhile is written down, and shows.
   await own.goto(payment);
+  await button(own, keep).click();
+  await expect(button(own, cancel)).toBeVisible();
   await button(own, cancel).click();
   await own.getByRole('dialog').getByRole('button', { name: cancel, exact: true }).click();
   await says(own, 'Your plan ends on');
@@ -276,6 +339,11 @@ test('GRD-R11: every address and every sentence of payment and invoices is come 
   await expect(own.getByRole('dialog'), 'nothing is left to be kept until a day').not.toContainText('until');
   await own.getByRole('dialog').getByRole('button', { name: keep, exact: true }).click();
   await stripe.turnsTo(new Date(Date.UTC(year, month + 1, 12, 12)));
+  await stripe.tells(hosted);
+  await expect.poll(async () => {
+    await own.goto(payment);
+    return main(own).getByText('Open', { exact: true }).count();
+  }, 'the bank was never answered, so the month is open').toBe(1);
   await stripe.does('POST', 'refunds', 'payment_intent', through.payment.payment_intent);
   await own.reload();
   await expect(main(own)).not.toContainText('partly');
@@ -284,6 +352,7 @@ test('GRD-R11: every address and every sentence of payment and invoices is come 
   await button(own, cancel).click();
   await own.getByRole('dialog').getByRole('button', { name: cancel, exact: true }).click();
   await says(own, `Your plan ends on ${lastDay(stripe)}.`);
+  await look(own);
   await own.goto(hosted.at('Acme', '/admin/plan'));
   await look(own);
   // It is ended there while a page is still open with the way back. Whoever comes back from Stripe sees it at once.

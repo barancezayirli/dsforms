@@ -776,3 +776,45 @@ func TestAnUpdateTakesNoPriceThatIsOffSale(t *testing.T) { // PAY-AC4, T27 H5
 		}
 	}
 }
+
+// TestAnUnpaidMonthTakesWhatIsNoted: an end that is taken back, and a smaller plan that is released, as Stripe did it
+// (planning/research/phase-3-stripe.md, the last line). It stays past_due, and what is owed stays as it was.
+func TestAnUnpaidMonthTakesWhatIsNoted(t *testing.T) { // PAY-R12, design E9 and E11
+	t.Parallel()
+	s := New(t)
+	_, big := s.Sells("Harbour", 2000, nil)
+	_, small := s.Sells("Quay", 1000, nil)
+	customer, subscription := s.Bought("org-a", Good, big)
+	setting := s.Does("POST", "billing_portal/configurations", "features[payment_method_update][enabled]", "true")["id"].(string)
+	s.Picks(s.Does("POST", "billing_portal/sessions", "customer", customer, "configuration", setting)["url"].(string), Refused)
+	s.Advance(time.Date(s.Now().Year(), s.Now().Month()+1, 1, 12, 0, 0, 0, time.UTC))
+	sub := func() map[string]any { return s.Does("GET", "subscriptions/"+subscription) }
+	owed := func() string {
+		all, _ := s.Does("GET", "invoices", "customer", customer, "status", "open")["data"].([]any)
+		if len(all) != 1 {
+			t.Fatalf("there are %d open invoices, want the month's", len(all))
+		}
+		one := all[0].(map[string]any)
+		return fmt.Sprint(one["id"], one["amount_due"], one["attempt_count"])
+	}
+	was := owed()
+	stays := func(what string, ends, noted bool) {
+		t.Helper()
+		if is := sub(); is["status"] != "past_due" || (is["cancel_at"] != nil) != ends || (is["schedule"] != nil) != noted || owed() != was {
+			t.Errorf("%s it is %v, ends at %v, has the schedule %v, and owed is %s, before %s", what, is["status"], is["cancel_at"], is["schedule"], owed(), was)
+		}
+	}
+	stays("at first", false, false)
+	s.Does("POST", "subscriptions/"+subscription, "cancel_at_period_end", "true")
+	stays("cancelled", true, false)
+	s.Does("POST", "subscriptions/"+subscription, "cancel_at_period_end", "false")
+	stays("taken back", false, false)
+	k := s.Does("POST", "subscription_schedules", "from_subscription", subscription)
+	first := k["phases"].([]any)[0].(map[string]any)
+	s.Does("POST", "subscription_schedules/"+k["id"].(string), "end_behavior", "release",
+		"phases[0][items][0][price]", big, "phases[0][items][0][quantity]", "1", "phases[0][start_date]", fmt.Sprintf("%.0f", first["start_date"]), "phases[0][end_date]", fmt.Sprintf("%.0f", first["end_date"]),
+		"phases[1][items][0][price]", small, "phases[1][items][0][quantity]", "1", "phases[1][duration][interval]", "month", "phases[1][proration_behavior]", "none")
+	stays("with a smaller plan noted", false, true)
+	s.Does("POST", "subscription_schedules/"+k["id"].(string)+"/release")
+	stays("released", false, false)
+}
