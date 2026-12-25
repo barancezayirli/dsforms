@@ -95,10 +95,19 @@ func searchCustomers(r request) (any, *refusal) {
 
 // The payment page.
 
+func listPages(r request) (any, *refusal) {
+	return r.ofCustomer("checkout/sessions", r.s.all("checkout.session", func(o obj) bool { return r.matches(o, "customer", "status", "subscription") }))
+}
+
+// makePage makes none for a customer that never was, or that was deleted.
 func makePage(r request) (any, *refusal) {
 	s := r.s
-	if _, no := s.one("customer", r.get("customer"), "customer"); no != nil {
-		no.status = 400
+	c, no := s.one("customer", r.get("customer"), "customer")
+	if no == nil && c["deleted"] == true {
+		no = missing("customer", r.get("customer"))
+	}
+	if no != nil {
+		no.status, no.param = 400, "customer"
 		return nil, no
 	}
 	var prices []string

@@ -187,8 +187,11 @@ func TestWhatWasNotTriedWithStripeFailsTheTest(t *testing.T) {
 }
 
 func pageFor(s *Stripe, price string) map[string]any {
+	return pageOf(s, s.Does("POST", "customers", "email", "ada@example.com")["id"].(string), price)
+}
+
+func pageOf(s *Stripe, customer, price string) map[string]any {
 	const anchor = "subscription_data[billing_cycle_anchor_config]"
-	customer := s.Does("POST", "customers", "email", "ada@example.com")["id"].(string)
 	return s.Does("POST", "checkout/sessions", "mode", "subscription", "customer", customer, "line_items[0][price]", price, "line_items[0][quantity]", "1", "managed_payments[enabled]", "true",
 		anchor+"[day_of_month]", "1", anchor+"[hour]", "10", "subscription_data[proration_behavior]", "create_prorations", "success_url", "https://forms.example/ok")
 }
@@ -367,7 +370,13 @@ func TestAListOfACustomerThatNeverWas(t *testing.T) { // PAY-AC30, review I5
 	deleted, was := s.Bought("org-1", Good, price)
 	kept, _ := s.Bought("org-2", Good, price)
 	s.Deletes(deleted)
-	for _, list := range []string{"subscriptions", "invoices"} {
+	for _, customer := range []string{deleted, "cus_never_was"} {
+		no, _ := pageOf(s, customer, price)["error"].(map[string]any)
+		if no["code"] != "resource_missing" || no["param"] != "customer" {
+			t.Errorf("a page for a customer that isn't there is refused with %v", no)
+		}
+	}
+	for _, list := range []string{"subscriptions", "invoices", "checkout/sessions"} {
 		no, _ := s.Does("GET", list, "customer", "cus_never_was")["error"].(map[string]any)
 		if no["code"] != "resource_missing" || no["param"] != "customer" || no["type"] != "invalid_request_error" {
 			t.Errorf("the %s of a customer that never was are refused with %v", list, no)

@@ -48,9 +48,13 @@ type closer struct {
 func (s *shop) closes(r *running) *closer {
 	s.t.Helper()
 	c := &closer{shop: s, r: r, jar: map[string]string{}}
-	c.accounts = hosted.New(hosted.Options{Store: r.base, Work: r.work, Templates: hosted.Frames(s.t.(*testing.T)), SecretKey: "zz-secret", BaseURL: "https://forms.example/", Contact: s.asked, Now: s.now})
+	c.accounts = s.accountsOf(r)
 	c.isBy("zz-ada@people.example")
 	return c
+}
+
+func (s *shop) accountsOf(r *running) *hosted.Accounts {
+	return hosted.New(hosted.Options{Store: r.base, Work: r.work, Templates: hosted.Frames(s.t.(*testing.T)), SecretKey: "zz-secret", BaseURL: "https://forms.example/", Contact: s.asked, Now: s.now})
 }
 
 // isBy signs somebody in, in a browser of their own.
