@@ -195,6 +195,7 @@ func TestKeptInTimeAndStripeIsAwayUntilItIsOver(t *testing.T) { // PAY-AC25, PAY
 		c.itIs(now)
 		c.behind.LookAtStripe(t.Context())
 	}
+	c.startsAgain(c.asBefore) // which ends what was waited for
 	c.itIs(theFirst(13, 0))
 	mended()
 	for range 3 {
