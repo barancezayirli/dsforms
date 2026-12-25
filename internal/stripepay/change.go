@@ -444,9 +444,13 @@ func waitsFor(s *stripe.Subscription, prices []string) bool {
 	return same(ids, prices)
 }
 
-// aDay is how long an old wish that was done is still answered "done", as long as Stripe
-// itself keeps an answer for its key.
+// aDay is how long a change that was made and then replaced is still answered "done", as long
+// as Stripe itself keeps an answer for its key.
 const aDay = 24 * time.Hour
+
+// unseen is how old a change that wasn't made may be and still be wanted. What was noted and
+// taken back since leaves no trace at Stripe, so only its age can tell.
+const unseen = time.Hour
 
 // since says what has become of a wish of a moment: whether a change for its prices was paid
 // since (made), and whether something else was chosen after it (newer). Such a wish comes
@@ -486,7 +490,8 @@ func periodStart(s *stripe.Subscription) time.Time {
 
 // Change has these prices hold from now on, for the sum that a Preview counted at a moment.
 // It ends with pay.ErrNotActive where the subscription isn't paid, and with pay.ErrChanged
-// where the moment is from before something else was chosen, or from an earlier month. A new
+// where something else was chosen since (one that was made is still "done" for a day), or where
+// it wasn't made and its moment is more than an hour old or from an earlier month. A new
 // card is a new wish and needs a new key: under the old one the bank's first answer holds.
 func (c *Client) Change(ctx context.Context, key, subscription string, prices []string, at time.Time) (pay.Result, error) {
 	ctx, done := within(ctx)
@@ -514,6 +519,9 @@ func (c *Client) Change(ctx context.Context, key, subscription string, prices []
 				out = pay.Result{Outcome: pay.Done}
 				return nil
 			}
+			return pay.ErrChanged
+		}
+		if !made && c.now().Sub(at) > unseen {
 			return pay.ErrChanged
 		}
 		var change []row

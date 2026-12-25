@@ -80,16 +80,20 @@ func (g guard) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 // failed is what a call ends with where Stripe didn't do it. Of what Stripe says only the
-// number of the answer is kept, and for a request of ours that is wrong the names of the field
-// and of the code: its message can hold a part of the key.
+// number of the answer is kept, or for a request that is wrong, or that names what Stripe
+// hasn't got, the names of the field and of the code: its message can hold a part of the key.
 func failed(ctx context.Context, what string, err error) error {
 	if ours(err) { // said already, further in
 		return err
 	}
 	var said *stripe.Error
 	if errors.As(err, &said) {
-		if said.HTTPStatusCode == http.StatusBadRequest && said.Type == stripe.ErrorTypeInvalidRequest && said.Code != stripe.ErrorCodeResourceMissing {
-			return fmt.Errorf("stripepay: %s: %w (field %s, code %s)", what, pay.ErrRequest, named(said.Param), named(string(said.Code)))
+		if said.HTTPStatusCode == http.StatusBadRequest && said.Type == stripe.ErrorTypeInvalidRequest {
+			kind := pay.ErrRequest
+			if said.Code == stripe.ErrorCodeResourceMissing { // something beside is gone, not our fault
+				kind = pay.ErrAway
+			}
+			return fmt.Errorf("stripepay: %s: %w (field %s, code %s)", what, kind, named(said.Param), named(string(said.Code)))
 		}
 		return fmt.Errorf("stripepay: %s: %w (answer %d)", what, pay.ErrAway, said.HTTPStatusCode)
 	}

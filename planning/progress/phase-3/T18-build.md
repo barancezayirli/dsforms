@@ -17,7 +17,7 @@
 - `ErrRequest` names the field and code only where they look like Stripe's names; anything else is "not named".
 - A customer is made with a key of the organization's, without an email, which is written after: two owners share one.
 - A choice closes the invoice of a change that waits for the bank (`drop`), then lets the schedule go, then the end.
-- An old `Change` is told by what is newer than its moment: a schedule, an end, or the invoice of another change. A day (24 h) after its moment, a change that was made and then replaced is `ErrChanged` rather than "done".
+- An old `Change` is told by what is newer than its moment: a schedule, an end, or the invoice of another change. A day (24 h) after its moment, a change that was made and then replaced is `ErrChanged` rather than "done"; one that was never made is `ErrChanged` more than an hour after it.
 - `Subscription` reads the 30 last invoices once, and the customer's charges; each refunded or disputed charge costs one request to find its invoice.
 - A subscription whose items come cut is `ErrAway` (twelve came whole when tried); the lines of an invoice are read on.
 
