@@ -1026,6 +1026,41 @@ func TestAnOldPaymentThatIsDisputedIsSeen(t *testing.T) { // PAY-AC10, design §
 	})
 }
 
+// TestADisputeThatWasWonIsNoLostMoney, nor is a warning that was closed: the money is there. Of any
+// other dispute it is not, or not known yet. The charge says "disputed" in each case.
+func TestADisputeThatWasWonIsNoLostMoney(t *testing.T) { // PAY-AC10, design §3 and E32, third review M3
+	t.Parallel()
+	for status, lost := range map[string]bool{"won": false, "warning_closed": false, "lost": true, "needs_response": true, "under_review": true} {
+		for _, months := range []int{0, 40} { // among the last payments, and before them
+			t.Run(fmt.Sprintf("%s, %d months ago", status, months), func(t *testing.T) {
+				t.Parallel()
+				s := opened(t)
+				s.bought(stripetest.Disputed, s.small)
+				first := s.all("invoices")[0]["id"]
+				s.Decides(s.customer, status)
+				s.picks(stripetest.Good)
+				s.Advance(s.Now().AddDate(0, months, 1))
+				seen := 0
+				for _, one := range s.stands(t).Payments {
+					if one.Invoice != first {
+						if one.Disputed {
+							t.Errorf("another payment is %+v", one)
+						}
+						continue
+					}
+					seen++
+					if one.Disputed != lost || one.PaidBack.Amount != 0 || one.Sum != usd(384) {
+						t.Errorf("with a dispute that is %s the payment is %+v, want its money lost %v", status, one, lost)
+					}
+				}
+				if seen > 1 || seen == 0 && (months == 0 || lost) {
+					t.Errorf("the payment is there %d times", seen)
+				}
+			})
+		}
+	}
+}
+
 // TestAPriceSaysWhetherItIsOneSumAMonth. What Stripe answers for each is prices.json.
 func TestAPriceSaysWhetherItIsOneSumAMonth(t *testing.T) { // PAY-R16, design §2, review M5
 	t.Parallel()

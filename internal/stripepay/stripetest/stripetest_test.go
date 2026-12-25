@@ -386,3 +386,38 @@ func TestAListOfACustomerThatNeverWas(t *testing.T) { // PAY-AC30, review I5
 		t.Errorf("one subscription that never was is refused with %v", no)
 	}
 }
+
+// TestADisputeThatWasWonLeavesItsMark: the dispute says "won", and the charge says "disputed" for
+// good, as Stripe answered (planning/research/phase-3-stripe.md, the last line).
+func TestADisputeThatWasWonLeavesItsMark(t *testing.T) { // PAY-R16, design E32, third review M3
+	t.Parallel()
+	for how, wins := range map[string]func(s *Stripe, customer, dispute string){
+		"with evidence": func(s *Stripe, _, dispute string) {
+			s.Does("POST", "disputes/"+dispute, "evidence[uncategorized_text]", "winning_evidence")
+		},
+		"as the bank decides": func(s *Stripe, customer, _ string) { s.Decides(customer, "won") },
+	} {
+		s := New(t)
+		_, plan := s.Sells("Harbour", 1000, nil)
+		customer, _ := s.Bought("org-a", Disputed, plan)
+		one := func(where string, form ...string) map[string]any {
+			t.Helper()
+			all, _ := s.Does("GET", where, form...)["data"].([]any)
+			if len(all) != 1 {
+				t.Fatalf("%s: of %s there are %d, want one", how, where, len(all))
+			}
+			return all[0].(map[string]any)
+		}
+		charge := one("charges", "customer", customer)
+		if is := one("disputes", "charge", charge["id"].(string)); is["status"] != "needs_response" {
+			t.Errorf("%s: at first the dispute is %v", how, is["status"])
+		}
+		wins(s, customer, one("disputes", "charge", charge["id"].(string))["id"].(string))
+		if is := one("disputes", "payment_intent", charge["payment_intent"].(string)); is["status"] != "won" {
+			t.Errorf("%s: the dispute is %v, want won", how, is["status"])
+		}
+		if is := one("charges", "customer", customer); is["disputed"] != true || is["amount_refunded"] != charge["amount_refunded"] {
+			t.Errorf("%s: won, the charge says disputed %v and %v given back", how, is["disputed"], is["amount_refunded"])
+		}
+	}
+}
