@@ -178,6 +178,20 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 		o.Broke(w, err)
 		return
 	}
+	// A press that names no offer, and confirms nothing, is of a page of the first payment that was
+	// kept open since before the plan was bought. Where something is noted, the page of the change
+	// says more than that sentence.
+	sent := r.PostFormValue("offer")
+	confirms := forBank(t.change) && t.change.Plan == chi.URLParam(r, "plan")
+	if !r.PostForm.Has("offer") && !confirms && !t.over && t.note == nil {
+		organization, err := o.Main.Organization(o.ID)
+		if err != nil {
+			o.Broke(w, err)
+			return
+		}
+		o.back(w, r, o.Root+"/admin/plan", "error", alreadyPaid(organization))
+		return
+	}
 	chosen, elsewhere := o.target(r, t)
 	if elsewhere != "" {
 		http.Redirect(w, r, elsewhere, http.StatusSeeOther)
@@ -208,7 +222,7 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, t.change.Page, http.StatusSeeOther)
 		return
 	}
-	made, holds := o.offerHolds(r.PostFormValue("offer"), t, chosen.ID, priceOf(chosen))
+	made, holds := o.offerHolds(sent, t, chosen.ID, priceOf(chosen))
 	if !holds {
 		o.showChange(ctx, w, r, changeShows{})
 		return
