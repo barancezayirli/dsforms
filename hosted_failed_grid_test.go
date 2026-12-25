@@ -24,8 +24,9 @@ import (
 //   - A dispute counts the same and has nothing to pay. Won, all goes on; lost, the running month is
 //     as paid back, and an earlier one changes nothing. Where the 14 days end in the next month, that
 //     one is given back.
-//   - The running month paid back ends it at once. The day on which it went back counts, and not the one
-//     on which that is heard of: what was taken for the next month meanwhile goes back too.
+//   - The running month paid back ends it at once. When it went back counts, and not when that is heard
+//     of: what was taken for the next month meanwhile goes back too. It runs until 10:00 on the 1st, and
+//     from then on it is an earlier month, which ends nothing.
 //   - To keep the plan works also while a month is unpaid.
 //   - What was noted comes on the 1st all the same, and what is chosen in its first ten hours holds
 //     from then on (hosted_change_sweep_test.go).
@@ -457,8 +458,8 @@ func (w aMissingCell) comesInApril(taken bool, today int64) whatComes {
 	out := noted
 	switch {
 	case !taken || w.choice == withAnother:
-	case w.choice == isGivenBack:
-		if !on.come() {
+	case w.choice == isGivenBack: // before its days are over, which is at 10:00 (T27 H3)
+		if !on.turned() {
 			out.there = noThing
 			if out.paid = nil; w.away { // Stripe has taken it before we hear
 				for _, one := range monthOf("April", began) {
@@ -598,7 +599,7 @@ func (w aMissingCell) kinds() []string {
 	if w.choice == toKeepNow && w.noted != nothingNoted && !w.of().come() {
 		when += ", with something to keep"
 	}
-	if w.choice == isGivenBack && w.away && !w.at.IsZero() && !w.of().come() {
+	if w.choice == isGivenBack && w.away && !w.at.IsZero() && !w.of().turned() {
 		when += ", heard of in the next month"
 	}
 	return []string{w.choice, state, noted, when, fmt.Sprint("away ", w.away)}
