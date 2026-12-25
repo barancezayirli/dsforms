@@ -157,6 +157,13 @@ func TestAPageOfPayingIsWholeOrSaysThatItIsNot(t *testing.T) { // E15, PAY-R1, P
 			at, _ := url.Parse(p.left)
 			return thePlans + "?" + at.RawQuery
 		}, has: "Nothing was paid, and nothing changed.", may: "Nothing was paid, and nothing changed. "},
+		"a bigger plan":  {who: ada, path: func(b *buyer) string { b.hasPaid("small"); return b.payFor("big") }, has: "Upgrade and pay $"},
+		"a smaller plan": {who: ada, path: func(b *buyer) string { b.hasPaid("big mail"); return b.payFor("small") }, has: "Fewer emails"},
+		"the plan, with another one noted": {who: ada, path: func(b *buyer) string {
+			b.hasPaid("big")
+			b.hasNoted("small")
+			return thePlan
+		}, has: "From April 1 it is the Small plan."},
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
@@ -175,7 +182,7 @@ func TestAPageOfPayingIsWholeOrSaysThatItIsNot(t *testing.T) { // E15, PAY-R1, P
 					switch {
 					case strings.Contains(g.body, dbfail.Word):
 						t.Errorf("E15 %s the page names the database's words", refused)
-					case g.code >= 500, g.code == http.StatusOK && strings.Contains(g.body, unsure):
+					case g.code >= 500, g.code == http.StatusOK && (strings.Contains(g.body, unsure) || g.says(noSumNow)):
 					case g.code != http.StatusOK || g.words != whole.words && (tt.may == "" || g.words != strings.Replace(whole.words, tt.may, "", 1)):
 						t.Errorf("E15 %s it is answered %d and says nothing of it: %q, want %q", refused, g.code, g.words, whole.words)
 					}
