@@ -460,14 +460,11 @@ func (o *Organization) Card(w http.ResponseWriter, r *http.Request) {
 func (o *Organization) Keep(w http.ResponseWriter, r *http.Request) {
 	ctx, done := o.forStripe(r)
 	defer done()
-	release, err := o.looked(ctx)
+	// Where Stripe doesn't answer, what was chosen is written down all the same, and a later
+	// look does it.
+	release, _ := o.looked(ctx)
 	defer release()
 	to := func() { http.Redirect(w, r, o.Root+"/admin/plan", http.StatusSeeOther) }
-	if err != nil {
-		flash.Set(w, o.SecretKey, o.Root, "error", "We cannot say how your plan stands right now. Try again in a few minutes.")
-		to()
-		return
-	}
 	t, err := o.terms()
 	if err != nil {
 		o.Broke(w, err)
