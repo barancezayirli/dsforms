@@ -3,6 +3,7 @@ package hosted_test
 import (
 	"fmt"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -144,18 +145,29 @@ func TestAChoiceThatStripeHearsOfTooLate(t *testing.T) { // PAY-AC14, PAY-R16, d
 }
 
 // TestAPlanThatIsKeptTooLate: what was noted before has begun at Stripe meanwhile. Each owner is told
-// once which plan it is now, and where to choose again, and so is whoever runs the service.
-func TestAPlanThatIsKeptTooLate(t *testing.T) { // PAY-AC14, PAY-R16, design E7, E22
+// once which plan it is now, and where to choose again, and so is whoever runs the service. The same
+// holds for another plan that was chosen in the place of an end.
+func TestAPlanThatIsKeptTooLate(t *testing.T) { // PAY-AC14, PAY-AC25, PAY-R16, design E7, E22
 	t.Parallel()
-	for noted, one := range map[string]struct{ plan, stripe string }{"small": {"Small", "small"}, "nothing": {"Start", "nothing"}} {
-		t.Run(noted, func(t *testing.T) {
+	const ended, gone = "your plan has ended and it is on the Start plan now.", "Nothing is paid back by itself. The plan has ended."
+	for what, one := range map[string]struct{ noted, chooses, is, stripe, runner string }{ // chooses is "" for whoever keeps it
+		"small":                     {"small", "", "it is on the Small plan now.", "small", "Nothing is paid back by itself."},
+		"nothing":                   {"nothing", "", ended, "nothing", gone},
+		"nothing, and a new choice": {"nothing", "small", ended, "nothing", gone},
+	} {
+		t.Run(what, func(t *testing.T) {
 			t.Parallel()
 			whoPays(t, "big", func(t *testing.T, b *buyer) {
-				b.hasNoted(noted)
+				b.hasNoted(one.noted)
 				b.itIs(marchThe(31, 23, 50))
+				presses := func() got { return b.keeps(ada) }
+				if one.chooses != "" {
+					_, form, _ := b.offered(ada, one.chooses)
+					presses = func() got { return b.sends(ada, one.chooses, form) }
+				}
 				mended := b.stripe.Breaks("* *", stripetest.Away)
 				defer mended()
-				b.reads("design E7", b.keeps(ada), stillAsked)
+				b.reads("design E7", presses(), stillAsked)
 				b.goes(time.Until(aprilThe(1, 12, 0)))
 				mended()
 				b.hearsAll()
@@ -164,10 +176,14 @@ func TestAPlanThatIsKeptTooLate(t *testing.T) { // PAY-AC14, PAY-R16, design E7,
 				b.itIs(b.now().Add(day))
 				for _, who := range []string{ada, mia} {
 					b.hasOneLetter("PAY-R16", who, "Your plan could not be kept",
-						"zz-name 0 chose before April 1 to go on with a plan. We could not reach our payment provider in time, so it is on the "+one.plan+" plan now. You can choose a plan again on the page of your plan.",
+						"zz-name 0 chose before April 1 to go on with a plan. We could not reach our payment provider in time, so "+one.is+" You can choose a plan again on the page of your plan.",
 						"See your plan", "https://forms.example/o/"+b.ids[0]+"/admin/plan")
 				}
-				b.hasOneLetter("PAY-R16", runner, "A plan was not kept in time", b.ids[0], "April 1")
+				b.hasOneLetter("PAY-R16", runner, "A plan was not kept in time", b.ids[0], "April 1",
+					"Stripe could not be reached before the month turned there. What had been noted before has begun, though an owner had chosen to go on. "+one.runner)
+				if got := strings.Contains(strings.Join(b.lettersTo(runner), ""), "has ended"); got != (one.stripe == "nothing") {
+					t.Errorf("PAY-AC25 whoever runs the service is told that the plan has ended: %v", got)
+				}
 				b.is("PAY-AC14 left to be done is", b.changing().Kind, "")
 			})
 		})

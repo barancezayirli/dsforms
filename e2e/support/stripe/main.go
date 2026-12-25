@@ -8,7 +8,8 @@
 //	/<account>/c/...  its pages, for a browser: see internal/stripepay/stripetest/browser.go
 //	/tests/<account>  what a test wants of it, as JSON; /tests/new makes one
 //
-// Its clock is the real one. It ends when whoever started it does.
+// The clock of an account runs with the real one, as far ahead of it as its test says. All of it
+// ends when whoever started it does.
 package main
 
 import (
@@ -56,6 +57,7 @@ type account struct {
 	serves http.Handler
 
 	clock  sync.Mutex // of whoever moves its time or breaks something
+	ahead  time.Duration
 	mended map[string]func()
 
 	mu    sync.Mutex
@@ -78,11 +80,14 @@ func (a *account) Fatalf(format string, args ...any) {
 }
 func (a *account) Fatal(args ...any) { a.Fatalf("%s", fmt.Sprint(args...)) }
 
-// moves has its clock be the real one.
+// now is what the service takes for now too.
+func (a *account) now() time.Time { return time.Now().Add(a.ahead).UTC().Truncate(time.Second) }
+
+// moves has its clock go on to now. What falls due on the way is done.
 func (a *account) moves() {
 	a.clock.Lock()
 	defer a.clock.Unlock()
-	if now := time.Now().UTC().Truncate(time.Second); now.After(a.stripe.Now()) {
+	if now := a.now(); now.After(a.stripe.Now()) {
 		a.stripe.Advance(now)
 	}
 }
@@ -93,13 +98,13 @@ func (all *accounts) named(name string) *account {
 	return all.by[name]
 }
 
-func (all *accounts) make() (name string) {
+func (all *accounts) make(ahead time.Duration) (name string) {
 	all.mu.Lock()
 	defer all.mu.Unlock()
 	name = fmt.Sprint("a", len(all.by)+1)
-	a := &account{mended: map[string]func(){}}
+	a := &account{mended: map[string]func(){}, ahead: ahead}
 	a.stripe = stripetest.New(a)
-	a.stripe.Begins(time.Now())
+	a.stripe.Begins(a.now())
 	a.serves = http.StripPrefix("/"+name, a.stripe.At(all.at+"/"+name))
 	all.by[name] = a
 	return name
@@ -121,7 +126,12 @@ func (all *accounts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.serves.ServeHTTP(w, r)
 	case "tests":
 		if rest == "new" {
-			name := all.make()
+			var with struct{ Ahead int }
+			if err := json.NewDecoder(r.Body).Decode(&with); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			name := all.make(time.Duration(with.Ahead) * time.Second)
 			says(w, map[string]string{"name": name, "key": keys + name, "secret": stripetest.Secret})
 			return
 		}
@@ -155,6 +165,7 @@ type told struct {
 	Match    string
 	How      string
 	To       string
+	Ahead    int // seconds
 }
 
 var troubles = map[string]stripetest.Trouble{"away": stripetest.Away, "fails": stripetest.Fails, "busy": stripetest.Busy}
@@ -194,6 +205,12 @@ func (a *account) isTold(w http.ResponseWriter, r *http.Request) {
 		delete(a.mended, want.Match)
 		mended()
 		says(w, true)
+	case "turns":
+		a.clock.Lock()
+		a.ahead = time.Duration(want.Ahead) * time.Second
+		a.clock.Unlock()
+		a.moves()
+		says(w, true)
 	case "asked":
 		out := []string{}
 		for _, one := range a.stripe.Asked() {
@@ -201,13 +218,16 @@ func (a *account) isTold(w http.ResponseWriter, r *http.Request) {
 		}
 		says(w, out)
 	case "tells":
+		a.clock.Lock()
+		now := a.now()
+		a.clock.Unlock()
 		for _, news := range a.stripe.News() {
 			req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, want.To, bytes.NewReader(news.Body))
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
-			req.Header.Set("Stripe-Signature", stripetest.Proof(news.Body, stripetest.Secret, time.Now()))
+			req.Header.Set("Stripe-Signature", stripetest.Proof(news.Body, stripetest.Secret, now))
 			got, err := http.DefaultClient.Do(req)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusBadGateway)

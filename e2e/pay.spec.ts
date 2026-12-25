@@ -6,8 +6,8 @@ import { atStripe, leaves, pays, saysToTheBank, sold, sums } from './support/str
 
 // Choosing a plan and paying for it in a browser (T22 of phase 3; planning/design/batch-8 and batch-2, plan.choose.three,
 // plan.pay.first, .waits, .nothing, .closed, plan.choose.done). What each sum is, two at once, a Stripe that is away and who
-// may do it is tested in hosted_pay_test.go and beside it. How each state looks is every-service-page.spec.ts. The clock here
-// is the real one, so a sum is held against the one on the next page, never against a number. Prices are made up.
+// may do it is tested in hosted_pay_test.go and beside it. How each state looks is every-service-page.spec.ts. It is
+// noon on a 12th here (support/clock.ts); a sum is held against the one on the next page, never a number. Prices are made up.
 
 const [ada, mia] = ['ada@example.com', 'mia@example.com'];
 const holds: Holds = {
@@ -84,12 +84,13 @@ for (const javaScriptEnabled of [true, false]) {
     await expect(page.locator('body')).not.toContainText(/failed|nothing was paid|went wrong/i);
     await stripe.mends('GET *');
     if (javaScriptEnabled) {
-      // By itself, and nobody presses anything.
-      await expect(main(page)).toContainText('is on the Middle plan', { timeout: 45_000 });
+      // By itself, and nobody presses anything. What is said once is said to them too (plan.choose.done).
+      await expect(main(page)).toContainText('is on the Middle plan now.', { timeout: 45_000 });
     } else {
+      // Read as it is there, however long that takes: the page after the one that says it says it no more.
       await expect(async () => {
         await page.reload();
-        await expect(main(page)).toContainText('is on the Middle plan', { timeout: 500 });
+        expect(await main(page).innerText()).toContain('is on the Middle plan now.');
       }).toPass({ timeout: 45_000 });
     }
     await expect(main(page)).not.toContainText(waits);

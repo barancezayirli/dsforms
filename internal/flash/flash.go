@@ -38,6 +38,12 @@ func Get(r *http.Request, w http.ResponseWriter, secretKey, root string) (string
 	return msgType, message
 }
 
+// Peek reads the flash cookie and leaves it, for whoever only looks at a page.
+func Peek(r *http.Request, secretKey string) (string, string) {
+	msgType, message, _ := read(r, secretKey)
+	return msgType, message
+}
+
 // Take reads and clears the flash cookie only when its message is of the given
 // type. Any other stays, for the page that it is meant for.
 func Take(r *http.Request, w http.ResponseWriter, secretKey, root, msgType string) bool {

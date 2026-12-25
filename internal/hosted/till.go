@@ -27,6 +27,8 @@ type Till interface {
 	// is "": one page of Stripe's list, with where the next one begins.
 	Subscription(ctx context.Context, id string) (pay.Subscription, error)
 	Subscriptions(ctx context.Context, customer, after string) (some []pay.Subscription, next string, err error)
+	// Unnamed are those of a customer that name no organization, which Subscriptions leaves out.
+	Unnamed(ctx context.Context, customer string) ([]pay.Subscription, error)
 	// Payer is the customer of a payment, for news that names nothing else.
 	Payer(ctx context.Context, payment string) (string, error)
 	// Customer is who an organization is there, made where it isn't yet. Checkout opens a payment
@@ -49,6 +51,11 @@ type Till interface {
 	CardPage(ctx context.Context, customer, back string) (string, error)
 	EndNow(ctx context.Context, key, subscription string) error
 	PayBack(ctx context.Context, key, invoice string) (pay.Money, error)
+	// Invoices are all of a customer, the newest first. Receipts is the address that the receipts
+	// go to, and SendReceipts has them go to another one.
+	Invoices(ctx context.Context, customer string) ([]pay.Invoice, error)
+	Receipts(ctx context.Context, customer string) (email string, err error)
+	SendReceipts(ctx context.Context, customer, email string) error
 	// PayBackPart gives back so much that this sum has come back in all.
 	PayBackPart(ctx context.Context, key, invoice string, inAll pay.Money) (pay.Money, error)
 }

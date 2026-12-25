@@ -254,7 +254,7 @@ const unseen: Record<string, string> = {
   // Two emails, and no page has their words. They go out after a month has turned with Stripe away, and the clock here is the real one.
   ...Object.fromEntries(['was to go down to', 'It goes down on', 'was to stop for', 'It stops on', 'was charged as before.', 'now. Write to', 'and we will put this right.']
     .map((words) => [words, 'the email about a change that came too late: TestAChoiceThatStripeHearsOfTooLate reads all of it'])),
-  ...Object.fromEntries(['Your plan could not be kept', 'chose before', 'to go on with a plan. We could not reach our payment provider in time, so it is on the',
+  ...Object.fromEntries(['Your plan could not be kept', 'chose before', 'to go on with a plan. We could not reach our payment provider in time, so', 'The plan has ended.',
     'plan now. You can choose a plan again on the page of your plan.', 'See your plan']
     .map((words) => [words, 'the email about a plan that was kept too late: TestAPlanThatIsKeptTooLate reads all of it'])),
 };
