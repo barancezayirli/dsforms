@@ -54,3 +54,8 @@ The gate and the browser tests were not run.
 | L1 | with Stripe, "no first plan yet" is said when the first look has ended |
 
 Since M3, news that is refused as too long, broken off, or proven but unreadable writes no line.
+
+After the trial: `bodyInTime` (stop.go) gives whoever is answered before all of their body was read one second for the
+rest (`unreadWithin`), and the log says "there is 1 thing" or "there are 2 things to mend". The writer it wraps does not
+pass on what `MaxBytesReader` tells net/http, which then reads up to 256 KB more of a body that was too large, within
+that second.
