@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
+	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/sender"
 )
@@ -17,6 +18,9 @@ type Plan struct {
 	ID string
 	plan.Plan
 	First bool // new organizations get it; one plan is it
+	// Offer is how it is sold. One that was made by command, or that Stripe has no more, is
+	// not on sale.
+	pay.Offer
 }
 
 // PlanChange is what is said about a plan. What is nil, or not said, stays as it is.
@@ -29,11 +33,13 @@ type PlanChange struct {
 var planID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 // planColumns are of a table that is named p.
-const planColumns = "p.id, p.name, p.forms, p.users, p.messages, p.held_days, p.emails, p.agents, p.first"
+const planColumns = "p.id, p.name, p.forms, p.users, p.messages, p.held_days, p.emails, p.agents, p.first, " +
+	"p.product, p.price, p.cents, p.currency, p.place, p.on_sale"
 
 // into is where planColumns are read to.
 func (p *Plan) into() []any {
-	return []any{&p.ID, &p.Name, &p.Forms, &p.Users, &p.Messages, &p.HeldDays, &p.Emails, &p.Agents, &p.First}
+	return append([]any{&p.ID, &p.Name, &p.Forms, &p.Users, &p.Messages, &p.HeldDays, &p.Emails, &p.Agents, &p.First},
+		offerInto(&p.Offer)...)
 }
 
 // sound refuses a plan as it was read, when a number of it is none that can be set.

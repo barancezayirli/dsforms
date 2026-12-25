@@ -13,6 +13,7 @@ import (
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/ownprocess"
+	"github.com/barancezayirli/formward/internal/stripepay"
 )
 
 // programSet makes this test binary the program. It holds the variables of package main
@@ -74,6 +75,10 @@ func beTheProgram(m *testing.M, set string) {
 			*numbers[name] = n
 		case name == "placeWithin":
 			orgs.Usual.Wait = howLong(value)
+		case name == "stripeAt": // the Stripe of a test, in the place of the real one
+			askStripe = func(key, secret string) (*stripepay.Client, error) {
+				return stripepay.New(stripepay.Options{Key: key, Secret: secret, URL: value})
+			}
 		case name == "slowToClose": // the disk, and no variable of the program
 			dbfail.SlowToClose(howLong(value))
 		default:

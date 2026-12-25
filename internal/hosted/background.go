@@ -54,6 +54,8 @@ type BackgroundOptions struct {
 	Webhook handler.WebhookSender
 	// Accounts sends the emails of the service itself, those about a limit too. Nil sends none.
 	Accounts *Accounts
+	// Till is where plans and extras are paid, and nil where Stripe isn't set up.
+	Till Till
 
 	// Nightly is what the round does of each organization beside its own, and beside the
 	// look at its limits.
@@ -120,6 +122,8 @@ type Background struct {
 	welcomes, welcomesOfOne *ratelimit.Limiter
 	// notes is what is known of the note of each organization's emails to waitlists.
 	notes map[string]*mailNote
+	// till is what is known of Stripe (till.go).
+	till atTill
 }
 
 // mailNote is what a Background knows of the note that the main database has of an
@@ -168,6 +172,7 @@ func NewBackground(o BackgroundOptions) *Background {
 		welcomes:      slowly(welcomesToOne, 24*time.Hour/welcomesToOne, o.Now, o.Work),
 		welcomesOfOne: slowly(welcomesOfOne, 24*time.Hour/welcomesOfOne, o.Now, o.Work),
 		counting:      broadcaster.NewTurns(o.Orgs.Limit() / 2)}
+	b.till.turn = make(chan struct{}, 1)
 	// Without a mail server a night does none of the work of it.
 	if o.Accounts != nil {
 		o.Nightly = append(slices.Clip(o.Nightly), Nightly{Name: "limits", Do: func(_ context.Context, one *orgs.Org) error {
@@ -202,6 +207,10 @@ func (b *Background) Start() {
 	}
 	work.Whenever("", often, nil, func() { b.LookAtChanges(ctx) })
 	work.Whenever("", often, b.freed, func() { b.SendMail(ctx) })
+	// At once, for what was changed while the program was stopped.
+	if b.o.Till != nil {
+		work.Whenever("", often, nil, func() { b.LookAtStripe(ctx) })
+	}
 }
 
 // untilStop is a context that has ended once a stop has begun.
@@ -233,6 +242,8 @@ func (b *Background) Round(ctx context.Context) {
 	}
 	defer done()
 	ctx = untilStop{ctx, b.o.Work}
+	// First, so that what waits is let in by the limits that are sold now.
+	b.atStripe(ctx, true)
 	began := b.now()
 	last, err := b.o.Main.LastRound()
 	if err != nil {
@@ -720,7 +731,8 @@ func (b *Background) tellLook(ctx context.Context, look service.Look) {
 	})
 }
 
-// say logs what fails for an organization when it is not what was said last.
+// say logs what fails for an organization, or with "" for the service, when it is not what
+// was said last.
 func (b *Background) say(what, organization string, err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -733,7 +745,10 @@ func (b *Background) say(what, organization string, err error) {
 	said := err.Error()
 	if first, _, _ := strings.Cut(said, "\n"); b.failed[key] != first {
 		b.failed[key] = first
-		log.Printf("%s: organization %s: %s", what, organization, said)
+		if organization != "" {
+			what += ": organization " + organization
+		}
+		log.Printf("%s: %s", what, said)
 	}
 }
 

@@ -27,11 +27,14 @@ type healthCheck func(context.Context) error
 // errStopping is what a health check says during a stop.
 var errStopping = errors.New("the program is stopping")
 
+// stripeNews is where Stripe tells what has changed, on the hosted service.
+const stripeNews = "/stripe/news"
+
 // readsItsOwnBody names the addresses that set their own limit on what is sent
 // and read it themselves, among the pages at root.
 func readsItsOwnBody(root string) func(string) bool {
 	return func(path string) bool {
-		return path == root+"/admin/backups/import" || path == "/mcp" ||
+		return path == root+"/admin/backups/import" || path == "/mcp" || path == stripeNews ||
 			strings.HasPrefix(path, "/f/") || strings.HasPrefix(path, "/w/")
 	}
 }

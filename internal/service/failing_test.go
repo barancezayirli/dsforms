@@ -11,6 +11,7 @@ import (
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/ownprocess"
+	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
@@ -88,6 +89,9 @@ func aFilledOne(t *testing.T) *filled {
 		t.Fatal("no email is left")
 	}
 	w.must(w.RoundDone(noon))
+	w.must(w.NoteNews(pay.News{ID: "evt_1", Kind: "product.updated", About: pay.TheProducts, At: noon}))
+	_, err = w.KeepMistakes([]pay.Mistake{{Why: "made up"}})
+	w.must(err)
 	w.must(w.MailDue(f.id, noon))
 	looks, err := w.ToLookAt()
 	w.must(err)
@@ -139,6 +143,8 @@ func reading() map[string]dbfail.Method[*filled] {
 		"OrganizationAt":      func(f *filled) error { return second(f.OrganizationAt("f1")) },
 		"Plans":               func(f *filled) error { return second(f.Plans()) },
 		"FirstPlan":           func(f *filled) error { return second(f.FirstPlan()) },
+		"OnSale":              func(f *filled) error { return third(f.OnSale()) },
+		"NewsToLookAt":        func(f *filled) error { return second(f.NewsToLookAt(pay.TheProducts)) },
 		"Over":                func(f *filled) error { return second(f.Over(big)) },
 		"Exceptions":          func(f *filled) error { return second(f.Exceptions()) },
 		"InForce":             func(f *filled) error { return second(f.InForce(f.id)) },
@@ -222,6 +228,15 @@ func writing() map[string]dbfail.Method[*filled] {
 		"SetPlan, a new one": func(f *filled) error {
 			return second(f.SetPlan("new", service.PlanChange{Name: ptr("New"), Change: settings(1, 1, 1, 1, 1, true), First: true}))
 		},
+		"TakeCatalogue": func(f *filled) error { return f.TakeCatalogue(catalogue()) },
+		"NoteNews": func(f *filled) error {
+			return f.NoteNews(pay.News{ID: "evt_2", Kind: "price.updated", About: pay.TheProducts, At: noon})
+		},
+		"NewsLookedAt": func(f *filled) error { return f.NewsLookedAt("evt_1") },
+		"KeepMistakes": func(f *filled) error {
+			return second(f.KeepMistakes([]pay.Mistake{{Product: "prod_x", Setting: "forms", Why: "made up"}}))
+		},
+		"MistakesTold": func(f *filled) error { return f.MistakesTold([]pay.Mistake{{Why: "made up"}}) },
 		"SetException": func(f *filled) error {
 			return f.SetException(service.Exception{Organization: f.id, Exception: plan.Exception{Change: planForms(5), LastDay: noon}, Why: "x"})
 		},

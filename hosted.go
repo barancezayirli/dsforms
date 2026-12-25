@@ -28,6 +28,7 @@ import (
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/stripepay"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/internal/urlsafe"
 	"github.com/barancezayirli/formward/internal/webhook"
@@ -48,6 +49,7 @@ var (
 	_ mcpserver.Store     = organizationStore{}
 	_ handler.Limits      = (*ofservice.Limits)(nil)
 	_ organizationMember  = hostedMember{}
+	_ ofservice.Till      = (*stripepay.Client)(nil)
 	_ handler.OAuthStore  = organizationStore{}
 )
 
@@ -69,7 +71,20 @@ const (
 	registerPerMinute = 10
 	appsFromOnePlace  = 20
 	appsTogether      = 10_000
+
+	// News of Stripe that is open at one moment, of all places and from one, and how long each
+	// has for its body, which Stripe sends at once. Who sends slowly from many places can take
+	// all of them all the same, and then Stripe's own is answered 503. Nothing is lost by it:
+	// Stripe sends again for days, the return from the payment page asks Stripe itself, and the
+	// night compares.
+	mostNewsOpen   = 64
+	mostNewsOfOne  = 4
+	newsBodyWithin = 5 * time.Second
 )
+
+// askStripe makes the client of Stripe. It is a variable only for the tests, which put in one of
+// their own and never ask the real one.
+var askStripe = stripepay.Real
 
 // serveHosted is main for the hosted service: with HOSTED_DIR set, there is no data file
 // of an install, and nothing of one.
@@ -86,15 +101,26 @@ func serveHosted(cfg config.Config) {
 		log.Fatalf("failed to parse templates: %v", err)
 	}
 	sweepSignIns(work, db.Accounts)
-	if _, err := db.FirstPlan(); errors.Is(err, service.ErrNotOpen) {
-		log.Print(`there is no first plan yet, so nobody can sign up: make one with "formward plan set <plan> <setting=value>... first=yes"`)
-	} else if err != nil {
-		log.Print(err)
+	var till ofservice.Till // no typed nil: without Stripe there is none
+	if cfg.Hosted.StripeKey != "" {
+		client, err := askStripe(cfg.Hosted.StripeKey, cfg.Hosted.StripeWebhookSecret)
+		if err != nil {
+			log.Fatalf("failed to set up Stripe: %v", err)
+		}
+		till = client
+	}
+	// With Stripe the first look at it says this, once it is known.
+	if till == nil {
+		if _, err := db.FirstPlan(); errors.Is(err, service.ErrNotOpen) {
+			log.Print(`there is no first plan yet, so nobody can sign up: make one with "formward plan set <plan> <setting=value>... first=yes"`)
+		} else if err != nil {
+			log.Print(err)
+		}
 	}
 
 	sending, cutSending := context.WithCancel(context.Background())
 	defer cutSending()
-	d := newDoor(hostedDeps{cfg: cfg, main: db, templates: templates, work: work, sending: sending, limits: orgs.Usual})
+	d := newDoor(hostedDeps{cfg: cfg, main: db, templates: templates, work: work, sending: sending, limits: orgs.Usual, till: till})
 	// Each closing writes a log into its data file.
 	defer func() {
 		if err := errors.Join(d.orgs.Close(), db.Close()); err != nil {
@@ -117,6 +143,7 @@ func sentByOthers(path string) bool {
 	return strings.HasPrefix(path, "/f/") || // the form on a visitor's own site
 		strings.HasPrefix(path, "/w/") || // and their waitlist
 		path == "/mcp" || // a program, which shows a token and no cookie
+		path == stripeNews || // Stripe, which proves each of its news
 		path == oauth.PathRegister || path == oauth.PathToken // an app, from anywhere, with no cookie
 }
 
@@ -153,6 +180,7 @@ type hostedDeps struct {
 	sending   context.Context // ends the emails that a stop can't wait for; nil is none
 	limits    orgs.Limits
 	now       func() time.Time // for what is open; nil is time.Now
+	till      ofservice.Till   // Stripe, nil where it isn't set up
 	beyond    time.Duration    // for a body beyond what is kept, once its organization is open; 0 is the usual
 }
 
@@ -180,7 +208,9 @@ type hosting struct {
 	unfinished   ratelimit.AtOnce
 	visitorsKept ratelimit.AtOnce
 	kept         ratelimit.AtOnce
-	held         atomic.Int64
+	// newsFrom counts Stripe's news that is open, by place, and newsOpen all of it.
+	newsFrom, newsOpen ratelimit.AtOnce
+	held               atomic.Int64
 	// tests limits the test messages of an organization, whether or not it is open.
 	tests    *ratelimit.Limiter
 	signIns  handler.AuthHandler // of the whole service, given the root of each request
@@ -242,6 +272,8 @@ func newDoor(d hostedDeps) *door {
 		unfinished:   ratelimit.AtOnce{Most: unfinishedFromOnePlace},
 		visitorsKept: ratelimit.AtOnce{Most: heldAhead / maxBody},
 		kept:         ratelimit.AtOnce{Most: keptForOne},
+		newsFrom:     ratelimit.AtOnce{Most: mostNewsOfOne},
+		newsOpen:     ratelimit.AtOnce{Most: mostNewsOpen},
 		signIns:      handler.AuthHandler{Base: base, Store: d.main, Service: accounts},
 		accounts:     accounts,
 		senders:      screen.NewRepeats(sendersKnown, d.now),
@@ -256,7 +288,7 @@ func newDoor(d hostedDeps) *door {
 	h.orgs = orgs.New(orgs.Options{Dir: d.cfg.Hosted.Dir, Limits: d.limits, Now: d.now, Work: d.work, IDs: h.ids, Ready: h.ready,
 		ToMake: h.toMake, Made: d.main.DatabaseMadeLater})
 	h.behind = ofservice.NewBackground(ofservice.BackgroundOptions{Main: d.main, Orgs: h.orgs, Work: d.work, Now: d.now,
-		Webhook: h.webhook, Accounts: h.accounts,
+		Webhook: h.webhook, Accounts: h.accounts, Till: d.till,
 		// Who left is off the forms at once, and at night where that failed or was cut off.
 		Nightly: []ofservice.Nightly{{Name: "who left", Do: func(_ context.Context, o *orgs.Org) error {
 			return ofservice.SettleLeavers(d.main, o.ID, o.Store)
@@ -275,6 +307,9 @@ func newDoor(d hostedDeps) *door {
 	mountVisitors(r, h.visitors, posted{do: h.visitor("formID", false)}, posted{do: h.visitor("waitlistID", true)},
 		staticHandler(true), success)
 	accounts.Routes(r, handler.ReadableForm(d.templates, base.AssetVer, root, readsItsOwnBody(root)))
+	if d.till != nil {
+		handler.Open(r, "Stripe, which proves each of its news").Post(stripeNews, h.stripeTells)
+	}
 	if d.cfg.MCPEnabled {
 		handler.Open(r, agentsAsk).Handle("/mcp", h.agents())
 		if d.cfg.MCPOAuth {
@@ -415,6 +450,27 @@ func (h *hosting) serve(w http.ResponseWriter, r *http.Request, id string, body 
 		log.Print(err)
 		failed()
 	}
+}
+
+// stripeTells hands Stripe's news on, so much of it at one moment and each with so long for its
+// body: whoever sends some and doesn't end keeps nobody else's out, and costs little. Stripe
+// sends again what finds no place, of which nothing is read.
+func (h *hosting) stripeTells(w http.ResponseWriter, r *http.Request) {
+	busy := func() { http.Error(w, "try again", http.StatusServiceUnavailable) }
+	one, ok := h.newsFrom.Take(handler.CountedAs(r))
+	if !ok {
+		busy()
+		return
+	}
+	defer one()
+	all, ok := h.newsOpen.Take("")
+	if !ok {
+		busy()
+		return
+	}
+	defer all()
+	readUntil(w, time.Now().Add(newsBodyWithin))
+	h.behind.TakeNews(w, r)
 }
 
 // visitor hands a post to the organization whose form or waitlist it is for.

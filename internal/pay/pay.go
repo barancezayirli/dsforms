@@ -4,6 +4,8 @@ package pay
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 )
 
@@ -45,6 +47,20 @@ func (PaidAlready) Error() string { return "it is paid already" }
 type Money struct {
 	Amount   int64
 	Currency string
+}
+
+// String is the sum as a person reads it: "12.50 USD". Where the currency has no smaller part,
+// as jpy, the number is the sum itself (https://docs.stripe.com/currencies#zero-decimal).
+func (m Money) String() string {
+	in := strings.ToUpper(m.Currency)
+	if m.Currency == "jpy" {
+		return fmt.Sprintf("%d %s", m.Amount, in)
+	}
+	sign, cents := "", m.Amount
+	if cents < 0 {
+		sign, cents = "-", -cents
+	}
+	return fmt.Sprintf("%s%d.%02d %s", sign, cents/100, cents%100, in)
 }
 
 // Product is one thing that is sold in Stripe, as somebody has set it up there.

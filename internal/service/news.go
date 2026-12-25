@@ -1,0 +1,48 @@
+package service
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/dbconn"
+	"github.com/barancezayirli/formward/internal/pay"
+)
+
+const (
+	// newsKept is how long news that was looked at is known, so that it is not taken for new.
+	newsKept = 30 * 24 * time.Hour
+	// mostNews is how many are looked at in one go. What is left comes with the next.
+	mostNews = 1000
+)
+
+// NoteNews keeps that Stripe told something: its id, its kind and what it is about, which is a
+// reason to look and nothing more. News that is known already changes nothing.
+func (m *Main) NoteNews(n pay.News) error {
+	_, err := m.db.Exec("INSERT INTO stripe_news (id, kind, about, organization, customer, subscription, payment, at, noted_at) "+
+		"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING",
+		n.ID, n.Kind, n.About, n.Organization, n.Customer, n.Subscription, n.Payment, dbconn.Timestamp(n.At), dbconn.Timestamp(m.now()))
+	if err != nil {
+		return fmt.Errorf("note news of Stripe: %w", err)
+	}
+	return nil
+}
+
+// NewsToLookAt is the news about this that nobody has looked at yet, the longest noted first.
+func (m *Main) NewsToLookAt(about pay.About) ([]pay.News, error) {
+	out, err := dbconn.All(m.db, func(sc dbconn.RowScanner) (n pay.News, err error) {
+		return n, sc.Scan(&n.ID, &n.Kind, &n.About, &n.Organization, &n.Customer, &n.Subscription, &n.Payment, &n.At)
+	}, "SELECT id, kind, about, organization, customer, subscription, payment, at FROM stripe_news "+
+		"WHERE about = ? AND looked = 0 ORDER BY noted_at, rowid LIMIT ?", about, mostNews)
+	if err != nil {
+		return nil, fmt.Errorf("list news of Stripe: %w", err)
+	}
+	return out, nil
+}
+
+// NewsLookedAt says that what these gave a reason for was done.
+func (m *Main) NewsLookedAt(ids ...string) error {
+	if _, err := m.db.Exec("UPDATE stripe_news SET looked = 1 WHERE id"+dbconn.InList, dbconn.List(ids)); err != nil {
+		return fmt.Errorf("note that news was looked at: %w", err)
+	}
+	return nil
+}

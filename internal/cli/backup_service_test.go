@@ -18,6 +18,7 @@ import (
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/dirstate"
 	"github.com/barancezayirli/formward/internal/ownprocess"
+	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
@@ -140,8 +141,8 @@ func (o *offices) friend(name string) access.User {
 // What a copy of the main database holds, and what it is stripped of. A new table is in one of
 // the two: does anything in it let somebody in, or do something for them?
 var (
-	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due limit_emails notice_addresses extras subscription_extras emails_used")
-	inNone  = strings.Fields("sessions api_tokens oauth_clients oauth_auth_codes oauth_grants oauth_refresh_tokens oauth_looks email_links invites")
+	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due limit_emails notice_addresses extras subscription_extras emails_used stripe_mistakes")
+	inNone  = strings.Fields("sessions api_tokens oauth_clients oauth_auth_codes oauth_grants oauth_refresh_tokens oauth_looks email_links invites stripe_news")
 )
 
 // TestNothingInACopyLetsAnybodyIn: no session, token, connected app, link of an email or invite
@@ -195,6 +196,12 @@ func TestNothingInACopyLetsAnybodyIn(t *testing.T) { // ORG-AC31, ORG-R19
 	asked, err := o.NewNoticeLink(o.box, "sales@people.example", then.Add(time.Hour), false, func() (func(), bool) { return func() {}, true })
 	o.must(err)
 	_, _, err = o.SayYes(asked.Secret)
+	o.must(err)
+
+	// After a restore Stripe is asked anew, so what it told before is none of a copy's (PAY, design §2).
+	o.must(o.NoteNews(pay.News{ID: "evt_zz", Kind: "product.updated", About: pay.TheProducts, At: then}))
+
+	_, err = o.KeepMistakes([]pay.Mistake{{Why: "made up"}})
 	o.must(err)
 
 	was := o.kept(o.main())
