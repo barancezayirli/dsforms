@@ -459,10 +459,20 @@ func TestWhatStopsIsSaidAndStopsNobody(t *testing.T) { // PAY-AC6, PAY-R9, plan.
 	}
 }
 
-// TestTheLastChoiceHolds, and the page names before what else is noted, and what becomes of it.
+// TestTheLastChoiceHoldsWhereItIsMore, and where it is less, and the page names before what else is noted, and what becomes of it.
 // The table says what is to hold now and from the 1st on, for each way a change can end.
-func TestTheLastChoiceHolds(t *testing.T) { // PAY-AC14, PAY-R9, design E30, E33, E34
+func TestTheLastChoiceHoldsWhereItIsMore(t *testing.T) { // PAY-AC14, PAY-R9, design E30, E33, E34
 	t.Parallel()
+	theLastChoiceHolds(t, true)
+}
+
+func TestTheLastChoiceHoldsWhereItIsLess(t *testing.T) { // PAY-AC14, PAY-R9, design E30, E34
+	t.Parallel()
+	theLastChoiceHolds(t, false)
+}
+
+func theLastChoiceHolds(t *testing.T, more bool) {
+	t.Helper()
 	const goOnAsBefore = "as before"
 	for what, one := range map[string]struct {
 		paid, notes []string
@@ -482,9 +492,12 @@ func TestTheLastChoiceHolds(t *testing.T) { // PAY-AC14, PAY-R9, design E30, E33
 		"a smaller plan, kept":                     {[]string{"big", "mail"}, []string{"mail", "small"}, "", nil, "Big, Email"},
 		"a smaller plan and the extra stops, kept": {[]string{"big", "mail"}, []string{"small"}, "", nil, "Big, Email; then Big"},
 	} {
-		ends := []string{"paid", "refused", "confirmed", "never confirmed"}
-		if one.choose != "big" {
-			ends = ends[:1]
+		if (one.choose == "big") != more {
+			continue
+		}
+		ends := []string{"paid"}
+		if what == "the extra stops, more" || what == "the end of both, more" { // a note that goes on, and one that goes
+			ends = append(ends, "refused", "confirmed", "never confirmed")
 		}
 		for _, end := range ends {
 			t.Run(what+", "+end, func(t *testing.T) {

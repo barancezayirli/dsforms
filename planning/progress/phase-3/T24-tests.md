@@ -10,12 +10,12 @@ The commit with `Tests: T24`. Red: `tdd.sh red -- go test . -run '^Name$'`, one 
 | AC13, AC24, E8: the bank says no, by five cards, and another card | `hosted_change_test.go`, `e2e/change.spec.ts` |
 | AC13, E33: the bank wants to know who it is: yes, no word, never, another choice meanwhile | `hosted_change_test.go`, `e2e/change.spec.ts` |
 | R12, E30: a month that is unpaid; AC4: a plan that was withdrawn | `hosted_change_test.go` |
-| AC15, E4, E5: pressed at once by two owners, two plans at once, later, after a restart | `hosted_change_twice_test.go` |
-| AC10, AC16, E2, E7: five troubles at three places, up and down; no sum can be had; paid, and then away; ten seconds in all; nobody else is held up | `hosted_change_twice_test.go` |
+| AC15, E4, E5: pressed at once by two owners, two plans at once and one after the other, later, after a restart | `hosted_change_twice_test.go` |
+| AC10, AC16, E2, E7: five troubles at two places, up and down; no sum can be had; paid, and then away; ten seconds in all; nobody else is held up | `hosted_change_twice_test.go` |
 | AC32, E30, E34: killed before and after each request to Stripe, in six kinds of a change | `hosted_change_twice_test.go` |
 | AC14, R8, E9, E10, E22: a smaller plan from the 1st, kept after all, too late, more forms meanwhile, on the morning of the 1st | `hosted_less_test.go` |
 | AC6, R10, D14: what doesn't fit, with invites, exceptions and extras, on the page and at the click; a dearer plan that is smaller | `hosted_less_test.go` |
-| AC14, E30: the last choice holds, eleven notes by each end of a change | `hosted_less_test.go` |
+| AC14, E30: the last choice holds: eleven notes, and two of them by each way a change can end | `hosted_less_test.go` |
 | AC11, R5: who may, at every address | `hosted_less_test.go`, `hosted_pay_who_test.go`, `hosted_choose_test.go` |
 | How each state looks, 320 px, the keyboard | `e2e/support/service-pages.ts`, `e2e/change.spec.ts` |
 
@@ -32,6 +32,7 @@ The commit with `Tests: T24`. Red: `tdd.sh red -- go test . -run '^Name$'`, one 
 
 ## My choices
 
+- Three heavy tests are split in two: all databases of a process share one lock in the Go port of SQLite, so cases side by side don't get faster.
 - The same price is no more: it begins on the 1st, and nothing is paid today. A cheaper plan that has more of everything too.
 - Choosing a plan leaves a noted stop of an extra as it is, and the page says so. Where all was to end, the extras go on with the new plan, and the page says that. "Keep my plan" is of the plan alone.
 - After a no of the bank, or no answer to it for a day, what was noted before holds again.

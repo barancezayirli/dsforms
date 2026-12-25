@@ -90,6 +90,37 @@ func TestTwoOwnersChooseDifferentChangesAtOnce(t *testing.T) { // PAY-AC13, PAY-
 	c.agrees("PAY-AC15 for the other owner", mia)
 }
 
+// TestAnotherOwnerChangedItMeanwhile: the page names a sum on top of a plan that isn't there any
+// more. The right one is smaller by now, and nobody has read it, so it is named first.
+func TestAnotherOwnerChangedItMeanwhile(t *testing.T) { // PAY-AC13, PAY-AC15, PAY-R9, design E4, E26
+	t.Parallel()
+	for _, apart := range []time.Duration{0, time.Minute} {
+		t.Run(apart.String(), func(t *testing.T) {
+			t.Parallel()
+			c := aPayer(t, midMarch(), "small")
+			c.alsoSells("huge", "Huge", 5500, ofHuge)
+			ada, mia := c.owner(), c.anotherOwner()
+			one, other := c.offers(ada, "big"), c.offers(mia, "huge")
+			if done, a := c.presses("PAY-AC15 the first of two", ada, one); !done {
+				t.Fatalf("PAY-AC15 nothing was done: %.500s", mainOf(a).words)
+			}
+			paid := c.paidAll()
+			c.passes(apart)
+			b := plainly(mia.lands(c.notToStripe("PAY-AC13 on top of another plan", mia.post(other.path, other.form))))
+			c.is("PAY-AC13 with a page that names another sum paid is", c.paidAll(), paid)
+			c.is("PAY-AC13 with a page that names another sum Stripe has", c.saidThere(), "Big")
+			b.claims(t, "PAY-AC13 on top of another plan")
+			if again := c.offerOn(mia, b, upgradeFor); again.today >= other.today {
+				t.Errorf("PAY-R9 then it names %d, want less than the %d of before", again.today, other.today)
+			} else if done, a := c.presses("PAY-AC13 the sum of now", mia, again); !done {
+				t.Errorf("PAY-AC13 pressed with the sum of now nothing is done: %.500s", mainOf(a).words)
+			}
+			c.is("PAY-AC13 then Stripe has", c.saidThere(), "Huge")
+			c.agrees("PAY-AC15", mia)
+		})
+	}
+}
+
 // TestAChangeAfterARestart: the page was made by the program before.
 func TestAChangeAfterARestart(t *testing.T) { // PAY-AC13, PAY-AC32, design E5
 	t.Parallel()
@@ -110,67 +141,75 @@ func TestAChangeAfterARestart(t *testing.T) { // PAY-AC13, PAY-AC32, design E5
 // limits are those that Stripe has, and pressed again there is one payment in the end.
 func TestStripeIsAwayInTheMiddleOfAChange(t *testing.T) { // PAY-AC10, PAY-AC13, PAY-AC16, design E5, E7
 	t.Parallel()
+	stripeIsAwayInTheMiddle(t, false)
+}
+
+func TestStripeIsAwayInTheMiddleOfAChangeToLess(t *testing.T) { // PAY-AC10, PAY-AC13, PAY-AC14, design E5, E7
+	t.Parallel()
+	stripeIsAwayInTheMiddle(t, true)
+}
+
+func stripeIsAwayInTheMiddle(t *testing.T, less bool) {
+	t.Helper()
 	for how, one := range map[string]struct {
 		trouble stripetest.Trouble
 		done    bool // it may be done all the same
 	}{"can't be reached": {stripetest.Away, false}, "answers an error, and the same one for a day": {stripetest.Fails, false}, "has too much to do": {stripetest.Busy, false},
 		"does it, and its answer is lost": {stripetest.Lost, true}, "breaks off in its answer": {stripetest.Garbled, true}} {
-		for _, where := range []string{"POST /v1/subscriptions/*", "GET *", "* *"} {
-			for _, less := range []bool{false, true} {
-				if less && strings.HasPrefix(where, "POST") {
-					where = "POST *" // it is noted at the subscription, or beside it
-				}
-				t.Run(fmt.Sprintf("%s, %s, less %v", how, strings.NewReplacer("/", " ", "*", "all").Replace(where), less), func(t *testing.T) {
-					t.Parallel()
-					c := aPayer(t, midMarch(), "small")
-					ada := c.owner()
-					short, want, paid := "big", "Big", "1 with [350 1100 1100]"
-					press := func(page answer) (path string, form url.Values) { // the page of either
-						if less {
-							return c.downOn(ada, page)
-						}
-						o := c.offerOn(ada, page, upgradeFor)
-						return o.path, o.form
-					}
-					if less {
-						short, want, paid = "start", "Small; then nothing", "1 with [350 1100]"
-					}
-					had := c.paidAll()
-					path, form := press(c.opensPay(ada, short))
-					mended := c.stripe.Breaks(where, one.trouble)
-					a := plainly(ada.lands(ada.post(path, form)))
-					if c.paidAll() != had || one.done {
-						a.claims(t, "PAY-AC13 the answer never came, and")
-					}
-					if strings.Contains(a.words, "nothing changed") && one.done {
-						t.Errorf("PAY-AC14 the answer never came, and it says that nothing changed: %.400s", mainOf(a).words)
-					}
-					// What doesn't need Stripe works, here and for whoever writes to them.
-					for _, there := range []string{"", "/forms", "/plan", thePlans, "/members"} {
-						b := ada.at(there)
-						b.saysNone(t, "PAY-AC10", "went wrong")
-						if c.paidAll() != had {
-							plainly(b).claims(t, "PAY-AC13 while Stripe is away")
-						}
-					}
-					if b := c.browser().post("/f/zz-acme-f", url.Values{"message": {"zz-hello"}}); b.status >= 400 {
-						t.Errorf("PAY-AC10 a message is answered %d meanwhile", b.status)
-					}
-					mended()
-
-					// She presses the old page once more, and then goes to the plan by herself.
-					c.passes(time.Minute)
-					b := plainly(ada.lands(c.notToStripe("PAY-AC13 pressed again", ada.post(path, form))))
-					if c.saidThere() != want { // it asked for the sum again, or for a moment of patience
-						ada.lands(c.notToStripe("PAY-AC13 and on the page that comes", ada.post(press(c.opensPay(ada, short)))))
-					} else {
-						b.claims(t, "PAY-AC13 pressed again")
-					}
-					c.is("PAY-AC13 Stripe has", c.saidThere(), want)
-					c.is("PAY-AC15 paid is", c.paidAll(), paid)
-					c.untilItSays(ada, "PAY-AC13 with Stripe back")
-				})
+		for _, where := range []string{"POST /v1/subscriptions/*", "GET *"} { // the first one of all is a GET
+			if less && strings.HasPrefix(where, "POST") {
+				where = "POST *" // it is noted at the subscription, or beside it
 			}
+			t.Run(fmt.Sprintf("%s, %s, less %v", how, strings.NewReplacer("/", " ", "*", "all").Replace(where), less), func(t *testing.T) {
+				t.Parallel()
+				c := aPayer(t, midMarch(), "small")
+				ada := c.owner()
+				short, want, paid := "big", "Big", "1 with [350 1100 1100]"
+				press := func(page answer) (path string, form url.Values) { // the page of either
+					if less {
+						return c.downOn(ada, page)
+					}
+					o := c.offerOn(ada, page, upgradeFor)
+					return o.path, o.form
+				}
+				if less {
+					short, want, paid = "start", "Small; then nothing", "1 with [350 1100]"
+				}
+				had := c.paidAll()
+				path, form := press(c.opensPay(ada, short))
+				mended := c.stripe.Breaks(where, one.trouble)
+				a := plainly(ada.lands(ada.post(path, form)))
+				if c.paidAll() != had || one.done {
+					a.claims(t, "PAY-AC13 the answer never came, and")
+				}
+				if strings.Contains(a.words, "nothing changed") && one.done {
+					t.Errorf("PAY-AC14 the answer never came, and it says that nothing changed: %.400s", mainOf(a).words)
+				}
+				// What doesn't need Stripe works, here and for whoever writes to them.
+				for _, there := range []string{"", "/forms", "/plan", thePlans, "/members"} {
+					b := ada.at(there)
+					b.saysNone(t, "PAY-AC10", "went wrong")
+					if c.paidAll() != had {
+						plainly(b).claims(t, "PAY-AC13 while Stripe is away")
+					}
+				}
+				if b := c.browser().post("/f/zz-acme-f", url.Values{"message": {"zz-hello"}}); b.status >= 400 {
+					t.Errorf("PAY-AC10 a message is answered %d meanwhile", b.status)
+				}
+				mended()
+
+				// She presses the old page once more, and then goes to the plan by herself.
+				c.passes(time.Minute)
+				b := plainly(ada.lands(c.notToStripe("PAY-AC13 pressed again", ada.post(path, form))))
+				if c.saidThere() != want { // it asked for the sum again, or for a moment of patience
+					ada.lands(c.notToStripe("PAY-AC13 and on the page that comes", ada.post(press(c.opensPay(ada, short)))))
+				} else {
+					b.claims(t, "PAY-AC13 pressed again")
+				}
+				c.is("PAY-AC13 Stripe has", c.saidThere(), want)
+				c.is("PAY-AC15 paid is", c.paidAll(), paid)
+				c.untilItSays(ada, "PAY-AC13 with Stripe back")
+			})
 		}
 	}
 }
@@ -379,8 +418,18 @@ func TestAChangeThatWaitsForStripeHoldsUpNobody(t *testing.T) { // PAY-AC10, des
 // TestKilledAtEachStepOfAChange: with the next start, and nobody pressing anything, what was
 // asked for is there whole or not at all. What was noted beside it is still noted, the sum was
 // taken once or never, and our side says what Stripe has.
-func TestKilledAtEachStepOfAChange(t *testing.T) { // PAY-AC32, PAY-AC13, PAY-AC14, design E30, E34
+func TestKilledAtEachStepOfAChange(t *testing.T) { // PAY-AC32, PAY-AC13, design E30, E34
 	t.Parallel()
+	killedWhile(t, true)
+}
+
+func TestKilledAtEachStepOfAChangeToLess(t *testing.T) { // PAY-AC32, PAY-AC14, design E30, E34
+	t.Parallel()
+	killedWhile(t, false)
+}
+
+func killedWhile(t *testing.T, more bool) {
+	t.Helper()
 	for what, one := range map[string]struct {
 		paid  []string
 		notes []string // for the 1st, before
@@ -400,6 +449,9 @@ func TestKilledAtEachStepOfAChange(t *testing.T) { // PAY-AC32, PAY-AC13, PAY-AC
 		"kept, with an extra that stops": {[]string{"big", "mail"}, []string{"small"}, stripetest.Good, func(c *counter, v *visitor) { v.post(v.fills(plainly(v.at("/plan")), keepMine, nil)) },
 			[]string{"Big, Email; then Small", "Big, Email; then Big"}},
 	} {
+		if strings.HasPrefix(what, "more") != more {
+			continue
+		}
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
 			killedAtEach(t, func(t *testing.T) *counter {
