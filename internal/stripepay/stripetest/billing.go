@@ -256,7 +256,7 @@ func (s *Stripe) isPaid(i, sub obj) {
 }
 
 func listInvoices(r request) (any, *refusal) {
-	return r.page("invoices", r.s.all("invoice", func(o obj) bool {
+	return r.ofCustomer("invoices", r.s.all("invoice", func(o obj) bool {
 		return r.matches(o, "customer", "status") && (r.get("subscription") == "" || o["_subscription"] == r.get("subscription"))
 	}))
 }

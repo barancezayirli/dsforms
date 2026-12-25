@@ -39,7 +39,7 @@ func TestAnExtraIsStopped(t *testing.T) { // PAY-AC16, PAY-R8, design E9, E22, p
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
-			c := aPayerOf(t, one.now, one.paid...)
+			c := aPayerBesideNone(t, one.now, one.paid...)
 			ada := c.owner()
 			c.is("PAY-AC16 before, it has", c.has(c.acme), one.had)
 			paid := c.paidAll()
@@ -112,8 +112,8 @@ func TestAnExtraIsStopped(t *testing.T) { // PAY-AC16, PAY-R8, design E9, E22, p
 	}
 }
 
-// aPayerOf is aPayer, with a plan "none" on sale that has no emails.
-func aPayerOf(t *testing.T, day time.Time, shorts ...string) *counter {
+// aPayerBesideNone is aPayer, with a plan "none" on sale that has no emails.
+func aPayerBesideNone(t *testing.T, day time.Time, shorts ...string) *counter {
 	t.Helper()
 	c := aCounter(t, time.Date(day.Year(), day.Month()-1, 20, 12, 0, 0, 0, time.UTC))
 	c.alsoSells("none", "None", 500, "formward=plan place=4 forms=14 users=12 submissions=1700 held_days=19 emails=0 agents=yes")

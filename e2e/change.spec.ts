@@ -104,6 +104,7 @@ test('PAY-AC13: the bank wants to know who it is, and the way there is found aga
   await button(page, confirm).click();
   await pays(page, 'is charged', 'invoice');
   await expect(page.locator('main')).toContainText('was paid');
+  await stripe.tells(hosted); // the page of the plan asks Stripe nothing by itself
   await page.goto(hosted.at('Acme', '/admin/plan'));
   await expect(main(page)).toContainText('is on the Large plan', { timeout: 45_000 });
   await expect(button(page, confirm)).toHaveCount(0);

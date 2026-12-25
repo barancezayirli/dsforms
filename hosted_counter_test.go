@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/pay"
+	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
 )
 
@@ -24,6 +25,7 @@ type counter struct {
 	*hosted
 	stripe         *stripetest.Stripe
 	product, price map[string]string // the ids in Stripe, by a short name
+	letters        *postbox.Box      // where its emails go, nil where it sends none
 }
 
 // aMarchDay is one on which things are paid here: there are 11 days and 22 hours left.

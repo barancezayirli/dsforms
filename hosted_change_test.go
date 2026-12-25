@@ -504,11 +504,22 @@ func TestTheBankWantsToKnowWhoItIs(t *testing.T) { // PAY-AC13, design E33
 		c.picks(stripetest.Good) // so that the next month asks nobody
 		done(c, ada)
 	})
-	t.Run("yes, and no news, but she comes back by herself", func(t *testing.T) {
+	t.Run("yes, and no news, and it is seen the night after", func(t *testing.T) {
 		t.Parallel()
 		c, ada, o, page := asks(t)
 		c.must(c.stripe.Pays(page, ""))
-		c.untilItHas(ada, onBig)
+		// She comes back by herself. The page of the plan asks nothing by itself (T22).
+		asked := len(c.stripe.Asked())
+		for range 3 {
+			ada.at("/plan").claims(t, "PAY-AC13 before the word is there")
+		}
+		if n := len(c.stripe.Asked()) - asked; n > 0 {
+			t.Errorf("PAY-AC13 the page of the plan that was opened three times asked Stripe %d times", n)
+		}
+		c.passes(12 * time.Hour)
+		c.behind.Round(t.Context())
+		c.settled()
+		c.is("PAY-AC13 after the night it has", c.has(c.acme), onBig)
 		b := plainly(ada.lands(c.notToStripe("PAY-AC15 pressed once more", ada.post(o.path, o.form))))
 		b.claims(t, "PAY-AC15 pressed once more")
 		c.picks(stripetest.Good)

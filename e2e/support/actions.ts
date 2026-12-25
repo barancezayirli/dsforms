@@ -374,6 +374,7 @@ export const actions: Record<string, Action[]> = {
 export const notFromAPage: Record<string, string> = {
   '/oauth/token': 'an app asks for its token there',
   '/oauth/register': 'an app says there what it is called',
+  '/stripe/news': 'Stripe says there what has changed, to the hosted service alone',
 };
 
 /**
@@ -396,6 +397,7 @@ export const hooks: Record<string, string> = {
   search: 'a key that goes to the search, which can be pressed',
   strength: 'advice; what a password needs is written under it', 'strength-min': 'advice; what a password needs is written under it',
   'test-webhook': 'try the chat address of a form', 'test-result': 'try the chat address of a form',
+  again: 'a page that waits is loaded anew by hand (pay.spec.ts, without a script)',
   js: 'shows what only a script does', 'no-js': 'hides what a script does by itself',
   live: 'what a script puts anew after an answer', name: 'what a script says of an answer', row: 'what a script marks after an answer', 'question-ok': 'a button of the question',
 };

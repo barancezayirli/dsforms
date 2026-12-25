@@ -63,6 +63,12 @@ export interface Hosted extends App {
   uses(organization: string, emails: number): void;
   /** Gives an organization an exception, until so many days from now, as the command for it does. */
   excepts(organization: string, limits: Partial<typeof plenty>, days: number): void;
+  /**
+   * From now on the file with everything of an organization is begun and never done: a small one is there before anybody
+   * could look. What it reads of why a message is held has no end, and nothing else but the quarantine reads that. A
+   * row in the database would not do: the service knows which files it is making.
+   */
+  neverEndsItsFile(organization: string): void;
 }
 
 /** Fills an empty folder, and says what is in it. */
@@ -149,6 +155,18 @@ export async function startHosted(holds: Holds, { env, stripe, ...options }: Hos
       writes(`there is no ${organization}`, `INSERT OR REPLACE INTO exceptions (organization_id, ${names.map((n) => columns[n]).join(', ')}, why, last_day) VALUES (?, ${names.map(() => '?').join(', ')}, ?, ?)`,
         id(organization), ...names.map((n) => (limits[n] === undefined ? null : Number(limits[n]))), 'A reason for us alone', new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10));
     },
+    neverEndsItsFile: (organization: string) => {
+      const db = new DatabaseSync(join(app.folder, 'hosted', 'orgs', `${id(organization)}.db`), { timeout: 5_000 });
+      try {
+        if (!db.prepare('SELECT 1 FROM submissions WHERE is_held = 1').get()) throw new Error(`${organization} has nothing held, so its file is done at once`);
+        const all = db.prepare("SELECT name FROM pragma_table_info('spam_signals')").all().map((c) => String(c.name));
+        db.exec(`ALTER TABLE spam_signals RENAME TO kept_signals;
+          CREATE VIEW spam_signals AS SELECT ${all.join(', ')} FROM kept_signals UNION ALL SELECT ${all.map(() => 'last').join(', ')} FROM
+            (WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT max(i) AS last FROM n)`);
+      } finally {
+        db.close();
+      }
+    },
   });
 }
 
@@ -204,9 +222,9 @@ export const ofAccounts: OnlyThere = {
 
 /** Of the organizations and their people: organizations.spec.ts comes to each. What is built for them is added here. */
 export const ofOrganizations: OnlyThere = {
-  pages: ['/admin/organization', '/admin/organizations/new', '/admin/members', '/admin/members/invite', '/invite', '/invite/{secret}'],
+  pages: ['/admin/organization', '/admin/organization/data', '/admin/organization/data/file', '/admin/organizations/new', '/admin/members', '/admin/members/invite', '/invite', '/invite/{secret}'],
   posts: [
-    '/admin/organization', '/admin/organization/leave', '/admin/organizations/new', '/admin/members/invite', '/admin/members/{id}/role', '/admin/members/{id}/remove',
+    '/admin/organization', '/admin/organization/data', '/admin/organization/leave', '/admin/organizations/new', '/admin/members/invite', '/admin/members/{id}/role', '/admin/members/{id}/remove',
     '/admin/members/invites/{id}/again', '/admin/members/invites/{id}/back', '/invite',
   ],
   templates: ['organization.html', 'organization_new.html', 'organization_name.html', 'members.html', 'members_invite.html', 'invite.html', 'ask.html'],

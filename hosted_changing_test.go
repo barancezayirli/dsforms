@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/postbox"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/stripepay"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
@@ -36,7 +38,33 @@ const (
 // aPayer is the counter on a day of a month that Acme has paid whole for these.
 func aPayer(t *testing.T, day time.Time, shorts ...string) *counter {
 	t.Helper()
-	c := aCounter(t, time.Date(day.Year(), day.Month()-1, 20, 12, 0, 0, 0, time.UTC))
+	return aPayerOf(t, nil, day, shorts...)
+}
+
+// aPayerWithMail is aPayer where emails go out. Ada and Mia own Acme, and Jon is an admin of it.
+func aPayerWithMail(t *testing.T, day time.Time, shorts ...string) *counter {
+	t.Helper()
+	c := aPayerOf(t, postbox.Open(t), day, shorts...)
+	c.becomes(c.mia, c.acme, roles.Owner)
+	c.joinsAs(c.jon, c.acme, c.ada, roles.Admin)
+	return c
+}
+
+func aPayerOf(t *testing.T, letters *postbox.Box, day time.Time, shorts ...string) *counter {
+	t.Helper()
+	c := aPayerAt(t, day, func(d *hostedDeps) {
+		if letters != nil {
+			d.sendsTo(letters)
+		}
+	}, shorts...)
+	c.letters = letters
+	return c
+}
+
+// aPayerAt is aPayer in a program that is started with something else beside.
+func aPayerAt(t *testing.T, day time.Time, more func(*hostedDeps), shorts ...string) *counter {
+	t.Helper()
+	c := aCounter(t, time.Date(day.Year(), day.Month()-1, 20, 12, 0, 0, 0, time.UTC), more)
 	c.paysFor(stripetest.Good, shorts...)
 	c.itIs(day)
 	c.takesOver()
@@ -92,11 +120,17 @@ func (c *counter) notes(shorts ...string) {
 // picks has Acme pay with another card from now on, chosen on Stripe's page of it.
 func (c *counter) picks(with stripetest.Card) {
 	c.t.Helper()
+	c.picksUnseen(with)
+	c.takesOver()
+}
+
+// picksUnseen is picks, and the service has not heard of it.
+func (c *counter) picksUnseen(with stripetest.Card) {
+	c.t.Helper()
 	at, _ := c.there()
 	page, err := at.CardPage(c.t.Context(), fmt.Sprint(c.subscription()["customer"]), "https://forms.example/ok")
 	c.must(err)
 	c.stripe.Picks(page, with)
-	c.takesOver()
 }
 
 // ---- what Stripe has ----
@@ -404,6 +438,15 @@ func (c *counter) invitesMore(n int) {
 	}
 }
 
+// asBefore are the settings of a next start: the same Stripe, and the same mail server.
+func (c *counter) asBefore(d *hostedDeps) {
+	withContact(d)
+	d.paidAt(c.t, c.stripe)
+	if c.letters != nil {
+		d.sendsTo(c.letters)
+	}
+}
+
 // ---- a program that is killed ----
 
 var errDead = errors.New("the program was killed")
@@ -489,7 +532,7 @@ func killedAtEach(t *testing.T, makes func(t *testing.T) *counter, do func(c *co
 		c, left := makes(t), filepath.Join(t.TempDir(), "left")
 		m := &mortal{RoundTripper: c.stripe.Transport(), ends: ends, folder: c.dir, leaves: func() { c.must(os.CopyFS(left, os.DirFS(c.dir))) }}
 		c.startsAgain(func(d *hostedDeps) {
-			withContact(d)
+			c.asBefore(d)
 			client, err := stripepay.New(stripepay.Options{Key: stripetest.Key, Secret: stripetest.Secret, URL: "https://stripe.invalid", Direct: m, Now: d.now})
 			c.must(err)
 			d.till = client
@@ -514,7 +557,7 @@ func killedAtEach(t *testing.T, makes func(t *testing.T) *counter, do func(c *co
 			m.dead = true
 			m.leaves()
 		}
-		return nil, &counter{hosted: c.onAFolderLike(left, func(d *hostedDeps) { withContact(d); d.paidAt(t, c.stripe) }), stripe: c.stripe, product: c.product, price: c.price}
+		return nil, &counter{hosted: c.onAFolderLike(left, c.asBefore), stripe: c.stripe, product: c.product, price: c.price, letters: c.letters}
 	}
 	steps, _ := lives(t, killing{})
 	if len(steps) < 2 { // what one request does has one before it and one after

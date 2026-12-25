@@ -19,6 +19,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/stripepay"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
@@ -481,6 +482,50 @@ func TestTheRealAddressIsStripes(t *testing.T) { // PAY-R15
 	}
 }
 
+// asNetwork is what stands in the place of the network, and answers nobody.
+type asNetwork struct{ asked []*http.Request }
+
+func (n *asNetwork) RoundTrip(r *http.Request) (*http.Response, error) {
+	n.asked = append(n.asked, r)
+	return nil, errCut
+}
+
+// TestRealAsksTheRealStripe, over https and with the key it is given, and needs both of its
+// settings. The network is another one for the whole process, so this has one of its own.
+func TestRealAsksTheRealStripe(t *testing.T) { // PAY-R15, review S1
+	t.Parallel()
+	if !ownprocess.Is(t) {
+		return
+	}
+	network := new(asNetwork)
+	http.DefaultTransport = network
+	http.DefaultClient = &http.Client{Transport: network}
+	c, err := stripepay.Real(stripetest.Key, stripetest.Secret)
+	if err != nil || c == nil {
+		t.Fatalf("with both settings there is no client: %v", err)
+	}
+	if _, err := c.Catalogue(t.Context()); !errors.Is(err, pay.ErrAway) {
+		t.Errorf("without a network it says %v, want that Stripe is away", err)
+	}
+	if len(network.asked) == 0 {
+		t.Fatal("nobody was asked")
+	}
+	for _, r := range network.asked {
+		if r.URL.Scheme != "https" || r.URL.Host != "api."+"stripe.com" || r.Header.Get("Authorization") != "Bearer "+stripetest.Key {
+			t.Errorf("it asks %s://%s, and with our key: %v", r.URL.Scheme, r.URL.Host, r.Header.Get("Authorization") == "Bearer "+stripetest.Key)
+		}
+	}
+	body := []byte("{\"id\":\"evt_1\",\"object\":\"event\",\"type\":\"product.updated\",\"livemode\":false}")
+	if got, err := c.News(bytes.NewReader(body), stripetest.Proof(body, stripetest.Secret, time.Now())); err != nil || got.ID != "evt_1" {
+		t.Errorf("news with the proof of its secret is %+v, %v", got, err)
+	}
+	for what, one := range map[string][2]string{"no key": {"", stripetest.Secret}, "no secret": {stripetest.Key, ""}} {
+		if c, err := stripepay.Real(one[0], one[1]); err == nil || c != nil {
+			t.Errorf("with %s there is a client, %v", what, err)
+		}
+	}
+}
+
 // TestOnlyTheThingItselfIsMissing: whoever is told that a subscription isn't there takes its
 // plan away. So nothing else that is missing may say it (review I5).
 func TestOnlyTheThingItselfIsMissing(t *testing.T) { // PAY-AC10, PAY-R16
@@ -489,7 +534,7 @@ func TestOnlyTheThingItselfIsMissing(t *testing.T) { // PAY-AC10, PAY-R16
 	for _, name := range []string{"Subscription", "Preview", "Change", "ChangeLater", "CancelAtEnd", "KeepAsIs", "EndNow"} {
 		about[name] = func(s *shop) string { return "/v1/subscriptions/" + s.subscription }
 	}
-	for _, name := range []string{"PayAgain", "StopTries", "PayBack"} {
+	for _, name := range []string{"PayAgain", "StopTries", "PayBack", "PayBackPart"} {
 		about[name] = func(s *shop) string { return "/v1/invoices/" + s.invoice }
 	}
 	about["EndCheckout"] = func(s *shop) string { return "/v1/checkout/sessions/" + s.page }

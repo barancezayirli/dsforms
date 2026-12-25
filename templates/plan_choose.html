@@ -1,0 +1,38 @@
+{{template "base" .}}
+
+{{define "content"}}
+{{template "page-head" (dict "Title" "Choose a plan" "Dir" "ltr" "Text" "Change it at any time.")}}
+
+{{if .Left}}{{template "notice" (dict "Kind" "info" "Icon" "receipt" "Text" "Nothing was paid, and nothing changed.")}}{{end}}
+
+<div class="plans">
+  {{range .Plans}}
+  <div data-plan="{{.ID}}" class="card {{if .Theirs}}plan-theirs{{end}}">
+    <div class="card-head">
+      <h2 class="card-title" dir="auto">{{.Name}}</h2>
+      {{if .Theirs}}<span class="tag tag-blue">your plan</span>{{end}}
+    </div>
+    {{with .Price}}<p><span class="price">{{.}}</span> <span class="muted nowrap">a month</span></p>{{end}}
+    {{template "plan-has" .Lines}}
+    {{if and .To .Down}}<a class="btn btn-secondary" href="{{.To}}">Go down</a>
+    {{else if .To}}<a class="btn btn-primary" href="{{.To}}">Upgrade</a>
+    {{else if .Theirs}}<button class="btn btn-secondary" type="button" disabled>Your plan</button>{{end}}
+  </div>
+  {{end}}
+</div>
+
+{{with .Extras}}
+<div class="card">
+  <h2 class="card-title">Extras</h2>
+  <p class="card-meta">Added to any plan.</p>
+  <ul class="has">
+    {{range .}}
+    <li>
+      <svg class="i i-accent" aria-hidden="true"><use href="#ph-envelope-simple"/></svg>
+      <span><strong dir="auto">{{.Name}}</strong><br>{{if .Emails}}Emails about new messages, and emails to your waitlists. {{end}}{{.Gives}} for {{.Price}} a month.</span>
+    </li>
+    {{end}}
+  </ul>
+</div>
+{{end}}
+{{end}}

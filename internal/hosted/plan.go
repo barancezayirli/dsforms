@@ -19,6 +19,13 @@ const unread = "—"
 // Plan is the plan's page: what an organization uses beside what its plan has, what its
 // exception changes, and what waits.
 func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
+	// Before all else is read: what is paid may have been confirmed just now.
+	var d handler.PlanData
+	said, done := o.confirming(w, r, &d)
+	if done {
+		return
+	}
+	o.changing(r, &d) // before the limits, which what it finds out changes
 	organization, err := o.Main.Organization(o.ID)
 	if err != nil {
 		o.Broke(w, err)
@@ -31,8 +38,11 @@ func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 	}
 	now := o.Base.Plan.Now()
 
-	d := handler.PlanData{PageData: o.Shell(w, r, "Plan", "plan"), Name: handler.Isolate(organization.Name),
-		Plan: may.Name, Has: may.Name}
+	d.PageData, d.Name = o.Shell(w, r, "Plan", "plan"), handler.Isolate(organization.Name)
+	d.Plan, d.Has = may.Name, may.Name
+	if said != "" {
+		d.Flash = &handler.FlashData{Type: "success", Message: said}
+	}
 	missing := func(what string, err error) bool {
 		if err == nil {
 			return false
@@ -46,6 +56,7 @@ func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 	missing("whom to ask", err)
 	asking := handler.Asking{More: more, Changes: o.Can(r, roles.ChangePlan)}
 	d.Mail, d.Whom = asking.Mail(), asking.Whom()
+	o.offers(&d, asking)
 
 	messages := handler.PlanRow{Label: "Submissions this month", Says: unread,
 		Note: "Counts start again on " + handler.Day(plan.NextMonth(now)) + "."}

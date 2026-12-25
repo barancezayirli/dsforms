@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/barancezayirli/formward/internal/plan"
 )
 
 // Catalogue is what is sold: every plan and extra that Stripe has with the settings of ours.
@@ -89,9 +91,6 @@ var (
 	extraSettings = []string{settingKind, settingPlace, settingForms, settingUsers, settingMessages, settingEmails}
 )
 
-// maxHeldDays is the longest a held message may be kept, ten years, as internal/plan has it.
-const maxHeldDays = 3650
-
 // Settings is what a product of this kind, "plan" or "extra", can have set in Stripe, in the
 // order the guide has them. Any other one is a mistake.
 func Settings(kind string) []string {
@@ -158,7 +157,7 @@ func (r *read) plan() (p Plan) {
 	p.Forms = r.number(settingForms, true, noLimit)
 	p.Users = r.number(settingUsers, true, noLimit)
 	p.Submissions = r.number(settingMessages, true, noLimit)
-	p.HeldDays = r.number(settingHeldDays, true, maxHeldDays)
+	p.HeldDays = r.number(settingHeldDays, true, plan.MostHeldDays)
 	p.Emails = r.number(settingEmails, true, noLimit)
 	p.Agents = r.yes(settingAgents, true)
 	p.Name, p.Product = r.Name, r.ID

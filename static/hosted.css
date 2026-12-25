@@ -32,6 +32,12 @@
    longer than the line is cut. "you" has its place at the end of the last line. */
 .person-line { display: flex; align-items: flex-end; gap: 4px; min-width: 0; }
 .split > .person-one { max-width: 100%; }
+/* What is done with a named thing stands at the end of its line, also on a line of its own. */
+.split > .person + .cluster { margin-left: auto; justify-content: flex-end; }
+.split > .person .person-name { color: var(--ink); font-weight: 650; }
+
+/* — a card that says what it is about before what to do there — */
+.card-body + .notice, .card-body + .split { margin-top: 12px; }
 
 /* — the table of members — */
 .members select { width: auto; }
@@ -61,6 +67,17 @@
 .meter-over > i { background: var(--chart-held); }
 .has { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; padding: 0; list-style: none; font-size: 14px; }
 .has li { display: flex; align-items: center; gap: 8px; }
+.has li > span { min-width: 0; overflow-wrap: anywhere; }
+.has li > .i { flex: none; }
+.plan-has { min-width: 0; }
+
+/* The plans side by side, each with its button at the foot, and theirs marked. */
+.plans { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); gap: 16px; }
+.plans .btn { margin-top: auto; }
+/* A card with a tag has a first line as high as the others, so that the prices stand level. */
+.plans .card-head { min-height: 24px; }
+.plans .plan-theirs { outline: 2px solid var(--blue); }
+.price { font-size: 28px; font-weight: 650; line-height: 1.15; overflow-wrap: anywhere; }
 /* The rows of what is used stand apart as drawn, and a bar clear of the line under it. */
 .signals.usage { gap: 20px; }
 .signals.usage .card-meta { margin-top: 8px; }
