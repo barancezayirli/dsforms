@@ -322,65 +322,84 @@ func (w tillWithAnEnd) CardPage(ctx context.Context, customer, back string) (str
 
 var _ ofservice.Till = tillWithAnEnd{}
 
+// endsOfQuestions is when each question to Stripe ends at the latest, by its call.
+type endsOfQuestions struct {
+	t    *testing.T
+	mu   sync.Mutex
+	ends map[string]time.Time // of the answer that is waited for
+	all  map[string]bool
+}
+
+func (e *endsOfQuestions) note(call string, end time.Time, is bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !is {
+		e.t.Errorf("design E7 %s is asked without an end", call)
+	}
+	if e.ends != nil {
+		e.ends[call] = end
+	}
+}
+
+// within fails where the questions for one answer have more than ten seconds together.
+func (e *endsOfQuestions) within(what string, do func()) {
+	e.t.Helper()
+	e.mu.Lock()
+	e.ends = map[string]time.Time{}
+	e.mu.Unlock()
+	do()
+	over := time.Now()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if len(e.ends) == 0 {
+		e.t.Errorf("design E7 for %s nothing was asked, so this tests nothing", what)
+	}
+	if e.all == nil {
+		e.all = map[string]bool{}
+	}
+	var first time.Time
+	for call, end := range e.ends {
+		e.all[call] = true
+		if left := end.Sub(over); left > 10*time.Second {
+			e.t.Errorf("design E7 once %s is answered %s could still take %v", what, call, left)
+		}
+		if first.IsZero() {
+			first = end
+		} else if !end.Equal(first) {
+			e.t.Errorf("design E7 for %s each question has a time of its own: %v", what, e.ends)
+		}
+	}
+}
+
+// asked fails unless each of these was among the questions.
+func (e *endsOfQuestions) asked(calls ...string) {
+	e.t.Helper()
+	for _, call := range calls {
+		if !e.all[call] {
+			e.t.Errorf("%s was never asked, so this tests nothing: %v", call, e.all)
+		}
+	}
+}
+
 // TestAChangeTakesTenSecondsAtMost: for all that is asked of Stripe while one answer is waited
 // for, together, by the page and by each button.
 func TestAChangeTakesTenSecondsAtMost(t *testing.T) { // PAY-AC10, design E7
 	t.Parallel()
-	var mu sync.Mutex
-	ends := map[string]time.Time{}
-	c := aCounter(t, time.Date(2027, 2, 20, 12, 0, 0, 0, time.UTC), func(d *hostedDeps) {
-		d.till = tillWithAnEnd{d.till, func(call string, end time.Time, is bool) {
-			mu.Lock()
-			defer mu.Unlock()
-			if !is {
-				t.Errorf("design E7 %s is asked without an end", call)
-			}
-			ends[call] = end
-		}}
-	})
+	ends := &endsOfQuestions{t: t}
+	c := aCounter(t, time.Date(2027, 2, 20, 12, 0, 0, 0, time.UTC), func(d *hostedDeps) { d.till = tillWithAnEnd{d.till, ends.note} })
 	c.paysFor(stripetest.Good, "small", "mail")
 	c.itIs(midMarch())
 	c.takesOver()
 	ada := c.owner()
-	asked := map[string]bool{}
-	within := func(what string, do func()) {
-		t.Helper()
-		mu.Lock()
-		clear(ends)
-		mu.Unlock()
-		do()
-		over := time.Now()
-		mu.Lock()
-		defer mu.Unlock()
-		if len(ends) == 0 {
-			t.Errorf("design E7 for %s nothing was asked, so this tests nothing", what)
-		}
-		var first time.Time
-		for call, end := range ends {
-			asked[call] = true
-			if left := end.Sub(over); left > 10*time.Second {
-				t.Errorf("design E7 once %s is answered %s could still take %v", what, call, left)
-			}
-			if first.IsZero() {
-				first = end
-			} else if !end.Equal(first) {
-				t.Errorf("design E7 for %s each question has a time of its own: %v", what, ends)
-			}
-		}
-	}
 	c.notes("small") // so that a change has something to note again
 	var o namedSum
-	within("the page", func() { o = c.offers(ada, "big") })
-	within("the bigger plan", func() { c.presses("more", ada, o) })
+	ends.within("the page", func() { o = c.offers(ada, "big") })
+	ends.within("the bigger plan", func() { c.presses("more", ada, o) })
 	path, form := c.downOn(ada, c.opensPay(ada, "small"))
-	within("the smaller plan", func() { ada.post(path, form) })
+	ends.within("the smaller plan", func() { ada.post(path, form) })
 	path, form = ada.fills(plainly(ada.at("/plan")), keepMine, nil)
-	within("keeping it", func() { ada.post(path, form) })
-	for _, call := range []string{"Preview", "Change", "ChangeLater"} {
-		if !asked[call] {
-			t.Errorf("%s was never asked, so this tests nothing: %v", call, asked)
-		}
-	}
+	ends.within("keeping it", func() { ada.post(path, form) })
+	ends.asked("Preview", "Change", "ChangeLater")
 }
 
 // TestAChangeThatWaitsForStripeHoldsUpNobody: neither her own other pages, nor another

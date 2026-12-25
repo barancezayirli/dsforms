@@ -47,3 +47,20 @@ export const says = (page: Page, words: string | RegExp) =>
   typeof words === 'string'
     ? expect.poll(async () => withoutMarks(await main(page).innerText()).replace(/\s+/g, ' '), 'what the page says').toContain(words)
     : expect(main(page).getByText(words).filter({ visible: true }).first(), `it says "${words}"`).toBeVisible();
+
+/** What stands beside a word in a list of facts: "Every month", "Card". */
+export const beside = (page: Page, word: string) => main(page).locator('.field-key', { hasText: new RegExp(`^\\s*${word}\\s*$`) }).locator('xpath=following-sibling::*[1]').innerText();
+
+/** Goes on by the keyboard alone until what says this, or whose label does, has the focus. */
+export async function tabsTo(page: Page, name: string | RegExp) {
+  for (let n = 0; n < 60; n++) {
+    await page.keyboard.press('Tab');
+    const words = await page.evaluate(() => (document.activeElement as HTMLInputElement | null)?.labels?.[0]?.textContent ?? document.activeElement?.textContent ?? '');
+    if (typeof name === 'string' ? words.trim() === name : name.test(words.trim())) return;
+  }
+  throw new Error(`Tab never comes to ${name}`);
+}
+
+/** Fails where the page has to be scrolled sideways. */
+export const fitsAcross = async (page: Page) =>
+  expect(await page.evaluate(() => document.documentElement.scrollWidth), 'nothing is scrolled sideways').toBeLessThanOrEqual(page.viewportSize()!.width);

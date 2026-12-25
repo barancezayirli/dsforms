@@ -10,6 +10,7 @@
 {{with .NotSaved}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
 
 {{if .Addresses.Has .Kept.ID}}{{template "page-head" (dict "Title" .Title "Tag" (print "/f/" .Kept.ID))}}{{else}}{{template "page-head" (dict "Title" .Title)}}{{end}}
+{{with .MailBox}}{{if .Above}}{{template "notice" .}}{{end}}{{end}}
 
 <div class="row">
   <div class="col-main">
@@ -18,7 +19,7 @@
         <span class="card-title">Form</span>
         {{template "field" (dict "Name" "name" "Label" "Name" "Value" .Form.Name "Required" true "Autofocus" (.First "name") "Error" (.At "name"))}}
         {{template "field" (dict "Name" "email_to" "Label" "Notify address" "Type" .AddressType "Inputmode" "email" "Value" .Form.EmailTo "Autofocus" (.First "email_to") "Placeholder" "you@example.com" "Hint" "Leave empty to store submissions without emailing anyone." "Error" (.At "email_to"))}}
-        {{- with .MailBox}}{{template "notice" .}}{{end}}
+        {{- with .MailBox}}{{if not .Above}}{{template "notice" .}}{{end}}{{end}}
         {{- with .AsksYes}}{{template "notice" .}}{{if .PostText}}
   <button class="notice-link" type="submit" form="send-link">{{.PostText}}</button>
 </div>{{end}}

@@ -26,7 +26,7 @@ var notMoved = map[string]string{}
 // name. A task that adds one changes this list and says so.
 var templateParts = []string{
 	"page-head", "notice", "empty", "field", "person", "number", "code", "pager", "question", "bare-start", "bare-end",
-	"message-fields", "reasons", "field-tick", "styles", "plan-has",
+	"message-fields", "reasons", "field-tick", "styles", "plan-has", "extra-rows",
 }
 
 // madeOfAnother are pieces that two pages have and that are no part: each is the words of this part

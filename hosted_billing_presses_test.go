@@ -40,6 +40,8 @@ func pressOf(words string, send func(v *visitor) answer) (aPress, bool) {
 			return len(rows) == 1 && c.inStripe("GET", "customers/"+fmt.Sprint(rows[0]["customer"]))["email"] == c.ada.Username
 		},
 		"Confirm the payment": toTheBank,
+		"Stop":                func(c *counter, _ answer) bool { return !strings.Contains(c.staysThere(), "Email") },
+		"Keep it":             func(c *counter, _ answer) bool { return strings.Contains(c.staysThere(), "Email") },
 		upgradeFor: func(c *counter, a answer) bool {
 			return toTheBank(c, a) || toPay(c, a) || strings.Contains(c.saidThere(), "Big")
 		},

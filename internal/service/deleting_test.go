@@ -358,6 +358,7 @@ var ofNobody = map[string]string{
 	"stripe_mistakes":       "product said told",
 	"stripe_news":           "id kind about at noted_at looked organization customer subscription payment", // Stripe's customer is the organization
 	"stripe_warnings":       "trouble told_at",
+	"stopped_extras":        "organization_id subscription products",
 	"subscription_extras":   "organization_id extra until",
 	"subscriptions":         "organization_id customer subscription state prices next next_at next_plan next_extras paid_until failed card_kind card_brand card_last4 asked paid_plan falls",
 	"terms_accepted":        "version accepted_at",

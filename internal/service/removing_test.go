@@ -178,6 +178,7 @@ func (w *world) fills(id string, by access.User) (grant string) {
 	w.must(w.MailDue(id, noon))
 	w.must(w.NoteLimit(service.LimitEmail{Organization: id, Month: "2027-02", Kind: service.OverLimit, Limit: 9}, []string{by.ID}, false))
 	w.must(w.KeepPaidChange(id, service.PaidChange{Key: "change-" + mark, Kind: service.ChangeKeep, Turn: noon}))
+	w.must(w.KeepStoppedExtras(id, []string{"prod_of_" + mark}))
 	// A second subscription that is done with. One that isn't outlives the organization
 	// (removing_notes_test.go).
 	w.must(w.NoteSecond(service.Second{Subscription: "sub_beside_" + mark, Customer: "cus_of_" + mark, Organization: id}))
@@ -397,7 +398,7 @@ var byItsID = []string{"GoneAddresses", "AcceptedTerms", "Waits", "LookAtLink", 
 	"AddressesOf", "NoticeAddress", "Plans", "FirstPlan", "Standing", "OnSale", "NewsToLookAt", "Over", "InForce", "Usage", "Forms",
 	"People", "Agreed", "Addresses", "LastRound", "AfterOthers", "MailNote", "HasFreeOne", "Exports", "BeingDeleted",
 	"Warned", "Seconds", "WasDeleted", "Sold", "GetUserByUsername", "CheckPassword",
-	"Warnings", "NamedInNews", "Checkout", "FreeOneOwned", "WithEachPlan", "PaidChange", "Extras", "ThenInForce"}
+	"Warnings", "NamedInNews", "Checkout", "FreeOneOwned", "WithEachPlan", "PaidChange", "Extras", "ThenInForce", "PlanHas", "StoppedExtras"}
 
 // TestAnotherFreeOneCanBeMadeAtOnce, by whoever made the one that is being deleted, whoever
 // deleted it.

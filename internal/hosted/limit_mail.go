@@ -274,15 +274,11 @@ func (b *Background) whomAbout(id string, about plan.Limit) (name, button, url s
 	}
 	more := handler.More{Organization: organization.Name, Contact: b.o.Accounts.Contact}
 	if b.o.Till != nil {
-		if more.Plans, err = plansFor(b.o.Main, id); err != nil {
+		if more.Plans, err = plansFor(b.o.Main, id, b.now()); err != nil {
 			return "", "", "", err
 		}
 	}
-	helps := more.Plans.Messages
-	if about == plan.Emails {
-		helps = more.Plans.Emails
-	}
-	button, url = b.o.Accounts.askForMore(more, helps, root)
+	button, url = b.o.Accounts.askForMore(more, about, root)
 	return organization.Name, button, url, nil
 }
 
@@ -308,15 +304,19 @@ func (b *Background) emailsEmail(one service.LimitEmail) (e email, so bool, err 
 	return nearEmailsEmail(name, room, button, url), true, nil
 }
 
-// askForMore is the button of an email about a limit: the plans, where one of them has more, or
-// an email to the service about the organization, or the page of its plan where there is no
-// address to write to.
-func (a *Accounts) askForMore(more handler.More, helps bool, root string) (button, url string) {
-	button, url = handler.Asking{More: more, Changes: true}.Way(helps)
+// askForMore is the button of an email about a limit: where emails are added, for one of emails,
+// else the plans, where one of them has more, or an email to the service about the organization,
+// or the page of its plan where there is no address to write to.
+func (a *Accounts) askForMore(more handler.More, about plan.Limit, root string) (button, url string) {
+	asking, helps := handler.Asking{More: more, Changes: true}, more.Plans.Messages
+	if about == plan.Emails {
+		asking, helps = asking.ForEmail(true)
+	}
+	button, url = asking.Way(helps)
 	switch url {
 	case "":
 		return "See your plan", a.at(root + "/admin/plan")
-	case more.Plans.At:
+	case asking.Plans.At:
 		return button, a.at(url)
 	}
 	return button, url
