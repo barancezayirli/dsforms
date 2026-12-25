@@ -48,7 +48,7 @@ func (o *Organization) noPlace(r *http.Request) (map[string]any, error) {
 	if err != nil || !room.Full() {
 		return nil, err
 	}
-	more, err := moreOf(o.Main, o.ID, o.Accounts.Contact)
+	more, err := o.Base.Plan.More()
 	if err != nil {
 		return nil, err
 	}
