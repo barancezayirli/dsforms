@@ -713,6 +713,7 @@ var normallyReviewed = []string{
 	"internal/handler/page.go",
 	"internal/handler/pages.go",
 	"internal/handler/pagination.go",
+	"internal/handler/pay_page.go",
 	"internal/handler/search.go",
 	"internal/handler/templatefuncs.go",
 }
