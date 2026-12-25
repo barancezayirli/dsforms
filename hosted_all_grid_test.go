@@ -338,6 +338,8 @@ type aWitness struct {
 	dearest map[string]int64 // the most that they had in a month, by its name
 	// cancelled is that the plan was cancelled for the organization to be deleted.
 	cancelled bool
+	// runner is how many emails whoever runs the service had before the choice.
+	runner int
 }
 
 // monthIn is the month that is paid for at a moment: at Stripe the old one runs until 10:00 of the 1st.
@@ -464,6 +466,9 @@ func (c *aWitness) isGoneAll(when string, told int) {
 	}
 	if n := c.told(); n != told {
 		c.t.Errorf("PAY-AC37 %s who owned it has %d emails, and had %d as it was deleted", when, n, told)
+	}
+	if n := len(lettersTo(c.letters, contact)); n != c.runner {
+		c.t.Errorf("PAY-AC37 %s whoever runs the service has %d emails, and had %d: its owner had cancelled", when, n, c.runner)
 	}
 	c.toldOnce(when)
 }
@@ -658,6 +663,7 @@ func (w aWholeCell) run(t *testing.T) {
 		c.holds("before anything is chosen")
 	}
 	paid, told := c.net(), c.told()
+	c.runner = len(lettersTo(c.letters, contact))
 	if s.over {
 		w.overTheTurn(c, customer, paid, told, mended)
 	} else {
@@ -689,6 +695,9 @@ func (w *aWholeCell) chosen(c *aWitness) (taken bool, today int64) {
 	}
 	if taken && w.choice == toDelete {
 		c.isLeft(c.t, "once it is deleted", c.acme, false)
+		if !w.away { // Stripe has heard of it by the button itself, and not by the night after it
+			c.isGoneAll("once it is deleted", c.told())
+		}
 		return taken, today
 	}
 	after := before
@@ -874,8 +883,18 @@ func (w aWholeCell) kinds() []string {
 	return []string{w.paid, kind, "noted " + w.noted, w.choice, when, fmt.Sprint("away ", w.away)}
 }
 
+// also has each choice that waits for Stripe in the first hours of a month, where the page of payment
+// and the month that begins are easily two things, and each that Stripe hears of too late with nothing
+// else beside it.
 func (w aWholeCell) also() []string {
-	return []string{fmt.Sprint(w.stands.over, w.stands.name), w.at.String()}
+	all := []string{fmt.Sprint(w.stands.over, w.stands.name), w.at.String()}
+	if w.away && w.come() && !w.of().turned() && w.before().now != (holding{}) {
+		all = append(all, w.choice+" waits in the first hours")
+	}
+	if want, _ := w.can(); want && w.stands.name == "paid" && w.stands.over && w.away && !w.of().turned() {
+		all = append(all, w.choice+" is heard of too late")
+	}
+	return all
 }
 
 func wholeTable(t *testing.T, cells []aWholeCell) {
