@@ -20,7 +20,7 @@ func TestAStrangerHasNoMoreTimeWhereSomeHaveNoLimit(t *testing.T) {
 			// It is refused without being read; net/http reads the rest before it
 			// answers on a kept connection.
 			b := asks(t, site, path, kind, body)
-			b.sendsHalf(t)
+			go trickles(b.conn, b.rest[:len(b.rest)/2])
 			if err := b.waits(longest); errors.Is(err, errSilent) {
 				t.Errorf("F7 a stranger's post to %s is waited for: %v", path, err)
 			}

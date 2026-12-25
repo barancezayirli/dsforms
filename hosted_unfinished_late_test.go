@@ -19,14 +19,12 @@ import (
 )
 
 // What is sent beyond what is kept is read with its organization open, and so has little time:
-// ten seconds in all, which most tests here make short. A recorder has no such limit, so whoever is
-// held to it comes over a real connection, while recorders use up what is kept.
+// ten seconds in all. A recorder has no such limit, so whoever is held to it comes over a real
+// connection, while recorders use up what is kept. In most tests here the limit is longer than
+// anything takes, and the test has it pass for the one connection that is to be cut off (clocked).
 
-// soonOver is the limit of a test, and longWait how long somebody waits for a place there.
-const (
-	soonOver = 500 * time.Millisecond
-	longWait = 10 * time.Second
-)
+// theLimit is that of a test. It is shorter than the one for a body that is kept (postWithin).
+const theLimit = support.Hangs
 
 // beyondWhatIsKept is something that is sent to Boxworks when there is no room to keep it.
 type beyondWhatIsKept struct {
@@ -137,15 +135,16 @@ func (h *hosted) othersUseAll(but int) {
 	})
 }
 
-// littleTime is the service with little time for what is beyond, on real connections. It has one place.
-func littleTime(t *testing.T, limit time.Duration) (h *hosted, site string) {
+// onePlace is the service with one place, on real connections whose time passes when the test says so.
+func onePlace(t *testing.T) (h *hosted, site string, by *clocked) {
 	t.Helper()
 	h = theService(t, func(d *hostedDeps) {
 		withAgents(d)
-		d.limits = orgs.Limits{Open: 1, Most: 1, Wait: longWait, Idle: 10 * time.Minute, Connections: 2}
-		d.beyond = limit
+		d.limits = orgs.Limits{Open: 1, Most: 1, Wait: support.Hangs, Idle: 10 * time.Minute, Connections: 2}
+		d.beyond = theLimit
 	})
-	return h, listens(t, h)
+	site, by = listensByAClock(t, h)
+	return h, site, by
 }
 
 // begins sends the headers and a half of the body, and returns once somebody reads it.
@@ -154,18 +153,13 @@ func (one beyondWhatIsKept) begins(t *testing.T, h *hosted, site, body string) *
 	return begins(t, site, one.path, one.kind, body, one.by(h))
 }
 
-// beginsBeyond is begins, and fails unless the organization is opened to read the rest.
-func (one beyondWhatIsKept) beginsBeyond(t *testing.T, h *hosted, site, body string) *begun {
+// beginsBeyond is begins, and fails unless the organization is open to read the rest within the limit.
+func (one beyondWhatIsKept) beginsBeyond(t *testing.T, h *hosted, site string, by *clocked, body string) (*begun, *clockedConn) {
 	t.Helper()
-	_, before := h.orgs.Count()
 	b := one.begins(t, h, site, body)
-	if err := support.Until("the organization to be opened for "+one.what, func() (bool, string, error) {
-		_, now := h.orgs.Count()
-		return now > before, fmt.Sprint(now-before, " are opened"), nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	return b
+	its := by.of(t, b)
+	its.isLimited(t, one.what, theLimit)
+	return b, its
 }
 
 // isTaken fails unless one that has come whole is answered so and kept once.
@@ -205,21 +199,27 @@ func TestWhoeverSendsSlowlyBeyondWhatIsKeptIsCutOff(t *testing.T) { // ORG-AC30,
 		t.Run(how, func(t *testing.T) {
 			t.Parallel()
 			eachBeyond(t, everythingBeyond(&hosted{}), func(t *testing.T, which int) {
-				h, site := littleTime(t, soonOver)
+				h, site, by := onePlace(t)
 				one := everythingBeyond(h)[which]
 				ada := h.as(h.ada, h.acme)
 				one.uses(h, 0)
-				slow := one.beginsBeyond(t, h, site, one.long)
-				if goesOn {
+				slow, its := one.beginsBeyond(t, h, site, by, one.long)
+				its.passes(t, theLimit/2)
+				if goesOn { // which gives it no more time
 					go trickles(slow.conn, slow.rest)
+					its.isReadOn(t, one.what)
 				}
-				if a := ada.get(ada.root + "/admin/forms"); a.status != http.StatusOK {
-					t.Fatalf("ORG-AC30 %s to Boxworks %s, and after %v a member of Acme is answered %d", one.what, how, longWait, a.status)
-				}
+				its.passes(t, theLimit/2)
 				if goesOn {
 					slow.isEnded(t, one.what+" that never ends")
 				} else if status, said, err := slow.hears(longest); status != http.StatusBadRequest || err != nil {
 					t.Errorf("ORG-AC30 %s that %s is answered %d %.200q, %v; want 400 as for one that broke off", one.what, how, status, said, err)
+				}
+				if t.Failed() {
+					return // it has the place, and nobody gets another
+				}
+				if a := ada.get(ada.root + "/admin/forms"); a.status != http.StatusOK {
+					t.Fatalf("ORG-AC30 %s to Boxworks that %s is cut off, and a member of Acme is answered %d", one.what, how, a.status)
 				}
 				one.isKept(t, h, "that "+how, "0")
 				whole := one.begins(t, h, site, one.body)
@@ -237,41 +237,49 @@ func TestTheTimeBeyondWhatIsKeptBeginsWithAPlace(t *testing.T) { // ORG-AC30, OR
 	eachBeyond(t, everythingBeyond(&hosted{}), func(t *testing.T, which int) {
 		h, ends := full(t, func(d *hostedDeps) {
 			withAgents(d)
-			d.limits.Wait, d.beyond = support.Hangs, soonOver
+			d.limits.Wait, d.beyond = support.Hangs, theLimit
 		})
+		site, by := listensByAClock(t, h)
 		one := everythingBeyond(h)[which]
 		one.uses(h, 0)
-		b := asks(t, listens(t, h), one.path, one.kind, one.long, one.by(h), "Connection: close")
+		b := asks(t, site, one.path, one.kind, one.long, one.by(h), "Connection: close")
 		b.sendsTheRest(t)
-		if status, said, err := b.hears(2 * soonOver); err == nil {
+		if status, said, err := b.hears(time.Second); err == nil {
 			t.Fatalf("with no place free %s is answered %d %.200q, so this tests nothing", one.what, status, said)
 		}
+		by.of(t, b).passes(t, theLimit)
 		ends()
 		one.isTaken(t, h, "that waited for a place", b)
 	})
 }
 
 // TestTheTimeBeyondWhatIsKeptEndsWithTheBody: an answer that takes longer arrives whole, and what was
-// asked is done. That the time is up is seen by one that begins later and is cut off.
+// asked is done. One that begins later, and has only a half, is cut off meanwhile.
 func TestTheTimeBeyondWhatIsKeptEndsWithTheBody(t *testing.T) { // ORG-AC30, ORG-AC19, F7
 	t.Parallel()
 	eachBeyond(t, everythingBeyond(&hosted{}), func(t *testing.T, which int) {
-		h, _ := littleTime(t, soonOver)
+		h, _, _ := onePlace(t)
 		one := everythingBeyond(h)[which]
 		one.uses(h, 0)
 		one.isKept(t, h, "before any is sent", "0") // which opens the database, so that the turn can be held
 		h.settled()
 		letGo := dbfail.HoldTurn(t, h.file(h.box))
 		asked := make(chan context.Context, 2)
-		site := listens(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		site, by := listensByAClock(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			asked <- r.Context()
 			h.ServeHTTP(w, r)
 		}))
 		waits := one.begins(t, h, site, one.body)
 		waits.sendsTheRest(t)
-		later := one.begins(t, h, site, one.long)
+		its := by.of(t, waits)
+		its.hasNoLimit(t, one.what+" that has come whole")
+		later, itsOwn := one.beginsBeyond(t, h, site, by, one.long)
+		itsOwn.passes(t, theLimit)
 		if later.isEnded(t, one.what+" that stops halfway"); t.Failed() {
 			return // no time was up, so the rest would test nothing
+		}
+		if at := its.limit(); !at.IsZero() {
+			t.Errorf("ORG-AC30 %s has come whole, and has a limit again while it waits for its answer: %v", one.what, time.Until(at))
 		}
 		if err := (<-asked).Err(); err != nil {
 			t.Errorf("ORG-AC30 %s has come whole, and is ended before it is answered: %v", one.what, err)
@@ -286,11 +294,13 @@ func TestTheTimeBeyondWhatIsKeptEndsWithTheBody(t *testing.T) { // ORG-AC30, ORG
 func TestWhatIsKeptHasItsTimeAsBefore(t *testing.T) { // ORG-AC30, ORG-AC19
 	t.Parallel()
 	eachBeyond(t, everythingBeyond(&hosted{})[:aPlaceOfItsOwn], func(t *testing.T, which int) {
-		h, site := littleTime(t, soonOver)
+		h, site, by := onePlace(t)
 		one := everythingBeyond(h)[which]
 		one.uses(h, 1)
 		first := one.begins(t, h, site, one.body)
-		later := one.beginsBeyond(t, h, site, one.long)
+		later, its := one.beginsBeyond(t, h, site, by, one.long)
+		by.of(t, first).passes(t, theLimit)
+		its.passes(t, theLimit)
 		if later.isEnded(t, one.what+" beyond what is kept"); t.Failed() {
 			return
 		}
@@ -360,11 +370,10 @@ func TestWhatNobodyReadsAheadHasThatTimeToo(t *testing.T) { // ORG-AC30, E3, E12
 	for what, kind := range map[string]string{"text": "text/plain", "parts without a boundary": "multipart/form-data"} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
-			h, site := littleTime(t, soonOver)
+			h, site, by := onePlace(t)
 			one := everythingBeyond(h)[0] // a message
 			one.kind = kind
 			ada := h.as(h.ada, h.acme)
-			_, before := h.orgs.Count()
 			// Not asking first whether to send it, and staying: what is left of it is read.
 			slow := newBegun(dial(t, site))
 			slow.rest = one.long
@@ -372,15 +381,14 @@ func TestWhatNobodyReadsAheadHasThatTimeToo(t *testing.T) { // ORG-AC30, E3, E12
 				t.Fatal(err)
 			}
 			slow.sendsHalf(t)
-			if err := support.Until("the organization to be opened", func() (bool, string, error) {
-				_, now := h.orgs.Count()
-				return now > before, fmt.Sprint(now-before, " are opened"), nil
-			}); err != nil {
-				t.Fatal(err)
-			}
+			its := by.of(t, slow)
+			its.isLimited(t, what, theLimit)
+			its.passes(t, theLimit/2)
 			go trickles(slow.conn, slow.rest)
+			its.isReadOn(t, what)
+			its.passes(t, theLimit/2)
 			if a := ada.get(ada.root + "/admin/forms"); a.status != http.StatusOK {
-				t.Fatalf("ORG-AC30 %s to Boxworks that never ends, and after %v a member of Acme is answered %d", what, longWait, a.status)
+				t.Fatalf("ORG-AC30 %s to Boxworks that never ends is cut off, and a member of Acme is answered %d", what, a.status)
 			}
 		})
 	}
