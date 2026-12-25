@@ -370,21 +370,20 @@ func payBack(r request) (any, *refusal) {
 	if no != nil {
 		return nil, no
 	}
-	left := whole(charge["amount"]) - whole(charge["amount_refunded"])
-	if left > 0 { // what is disputed has already gone back, by way of the bank
-		for _, d := range s.all("dispute", func(o obj) bool { return o["charge"] == id && o["status"] != "won" }) {
-			left = max(left-whole(d["amount"]), 0)
-		}
+	left, disputed := whole(charge["amount"])-whole(charge["amount_refunded"]), false
+	// What is disputed has gone back already, by way of the bank. Once a dispute is won it is there
+	// again, and is paid back as any other payment, though the charge still says "disputed".
+	for _, d := range s.all("dispute", func(o obj) bool {
+		return o["charge"] == id && o["status"] != "won" && o["status"] != "warning_closed"
+	}) {
+		left, disputed = max(left-whole(d["amount"]), 0), true
 	}
 	cents := left
 	if r.form.Has("amount") {
 		cents = r.number("amount")
 	}
 	switch {
-	case charge["disputed"] == true && r.form.Has("amount"):
-		s.t.Errorf("stripetest: to give back a part of a disputed payment was not tried")
-		return nil, bad("Refund amount is greater than unrefunded amount on charge")
-	case charge["disputed"] == true && left == 0:
+	case disputed && (r.form.Has("amount") || left == 0):
 		return nil, refuse(400, "invalid_request_error", "charge_disputed", "Charge "+id+" has been charged back; cannot issue a refund.")
 	case left == 0:
 		return nil, refuse(400, "invalid_request_error", "charge_already_refunded", "Charge "+id+" has already been refunded.")

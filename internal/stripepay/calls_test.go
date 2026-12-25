@@ -915,19 +915,25 @@ func TestAClosedInvoiceIsNothingToPay(t *testing.T) { // PAY-AC10, design E11, r
 	s.taken(t, 384)
 }
 
-// TestPayingBackSaysWhatCameBack. The sums of the disputed one are those that Stripe gave
-// back (stripetest/testdata/dispute.json).
+// TestPayingBackSaysWhatCameBack. Of a disputed payment the bank decides: nothing is given back
+// while that is open or once it is lost, and all once it is won.
 func TestPayingBackSaysWhatCameBack(t *testing.T) { // PAY-AC10, design §3 and E32, review M4
 	t.Parallel()
 	for _, one := range []struct {
 		name string
 		card stripetest.Card
+		bank string // what became of its dispute
 		back int64
-	}{{"all of it", stripetest.Good, 384}, {"all of it, on its way for days", stripetest.Slow, 384}, {"the rest of a disputed one", stripetest.Disputed, 15}} {
+	}{{"all of it", stripetest.Good, "", 384}, {"all of it, on its way for days", stripetest.Slow, "", 384}, {"disputed", stripetest.Disputed, "", 0},
+		{"a dispute that is looked at", stripetest.Disputed, "under_review", 0}, {"a dispute that was lost", stripetest.Disputed, "lost", 0},
+		{"a dispute that was won", stripetest.Disputed, "won", 384}, {"a warning that was closed", stripetest.Disputed, "warning_closed", 384}} {
 		t.Run(one.name, func(t *testing.T) {
 			t.Parallel()
 			s := opened(t)
 			s.bought(one.card, s.small)
+			if one.bank != "" {
+				s.Decides(s.customer, one.bank)
+			}
 			invoice := s.stands(t).Payments[0].Invoice
 			for _, key := range []string{"1", "1", "2"} { // and once more, a day later
 				if got, err := s.client.PayBack(t.Context(), key, invoice); err != nil || got != usd(one.back) {
@@ -935,7 +941,7 @@ func TestPayingBackSaysWhatCameBack(t *testing.T) { // PAY-AC10, design §3 and 
 				}
 				s.Advance(s.Now().Add(13 * time.Hour))
 			}
-			if got := s.stands(t).Payments[0]; got.PaidBack != usd(one.back) || got.Disputed != (one.card == stripetest.Disputed) {
+			if got := s.stands(t).Payments[0]; got.PaidBack != usd(one.back) || got.Disputed != (one.card == stripetest.Disputed && one.back == 0) {
 				t.Errorf("then the payment is %+v", got)
 			}
 		})
@@ -1258,12 +1264,16 @@ func TestAPartIsPaidBackOnce(t *testing.T) { // PAY-AC32, PAY-AC10, design E6, r
 		{"a part", stripetest.Good, "", 100, 100}, {"a part, on its way for days", stripetest.Slow, "", 100, 100}, {"all of it", stripetest.Good, "", 384, 384},
 		{"more than was paid", stripetest.Good, "", 9999, 384}, {"nothing", stripetest.Good, "", 0, 0}, {"less than nothing", stripetest.Good, "", -5, 0},
 		{"some came back before", stripetest.Good, "40", 100, 100}, {"more came back before", stripetest.Good, "150", 100, 150},
-		{"disputed", stripetest.Disputed, "", 100, 0},
+		{"disputed", stripetest.Disputed, "", 100, 0}, {"disputed, under_review", stripetest.Disputed, "", 100, 0}, {"disputed, lost", stripetest.Disputed, "", 100, 0},
+		{"disputed, won", stripetest.Disputed, "", 100, 100}, {"disputed, won, all of it", stripetest.Disputed, "", 384, 384}, {"disputed, warning_closed", stripetest.Disputed, "", 100, 100},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			s := opened(t)
 			s.bought(tc.card, s.small)
+			if said := strings.Split(tc.name, ", "); said[0] == "disputed" && len(said) > 1 {
+				s.Decides(s.customer, said[1])
+			}
 			invoice := s.stands(t).Payments[0].Invoice
 			if tc.before != "" {
 				paid := s.all("invoice_payments", "invoice", invoice)[0]["payment"].(map[string]any)["payment_intent"].(string)
