@@ -1,0 +1,278 @@
+// The hosted service: the built program on a folder with people and organizations in it, each test with its own.
+import { execFileSync } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import type { BrowserContext, BrowserContextOptions } from '@playwright/test';
+import { startApp, type App, type StartOptions } from './app.ts';
+import { test as base } from './test.ts';
+
+export { expect } from './test.ts';
+
+export type Role = 'owner' | 'admin' | 'member';
+
+/** Some that came so many days ago and found the month full. */
+export interface Waits {
+  daysAgo: number;
+  many: number;
+}
+
+/** What is in the folder before the program starts. */
+export interface Holds {
+  organizations: {
+    /** Its name, by which the test asks for it: no two have the same. */
+    name: string;
+    /** Who is in it, the first an owner. An email that is in several is one person. */
+    members: { email: string; role: Role }[];
+    /** Their ids are those of their public addresses, so none is there twice. */
+    forms?: { id: string; name: string; /** The newest first: they get the ids `<form>-1`, `<form>-2`. */ messages?: string[]; /** In quarantine: `<form>-held-1`. */ held?: string[]; /** Emails that it writes to. */ tells?: string[]; /** Kept back, with no word of them on a page. */ waits?: Waits[]; /** How many of those there was more room for since. */ cameIn?: number }[];
+    waitlists?: { id: string; name: string; /** Emails, in the order they signed up. */ people?: string[]; waits?: Waits[] }[];
+  }[];
+  /** People with an account who are in no organization. */
+  alone?: string[];
+  /** What the plan of every organization allows, where a test wants less than plenty. */
+  limits?: Partial<typeof plenty>;
+}
+
+const plenty = { forms: 100, users: 100, messages: 10_000, heldDays: 14, notices: true, waitlistMail: true, agents: true };
+
+/** The columns of the main database that hold them. */
+const columns = { forms: 'forms', users: 'users', messages: 'messages', heldDays: 'held_days', notices: 'notices', waitlistMail: 'waitlist_mail', agents: 'agents' } satisfies Record<keyof typeof plenty, string>;
+
+/** Everybody's. */
+export const passphrase = 'a long passphrase';
+
+export interface Hosted extends App {
+  /** The id of an organization, by its name. */
+  id(organization: string): string;
+  /** An address of its pages: `at('Acme', '/admin/forms')`. */
+  at(organization: string, path?: string): string;
+  /** The session of somebody, by email, as the cookie of a browser that is signed in. */
+  session(email: string): string;
+  /** Gives somebody another role in an organization while the service runs, which nobody tells it. */
+  becomes(email: string, organization: string, role: Role): void;
+  /** Puts somebody who has an account into an organization while the service runs, as if they had just joined. */
+  fills(organization: string, email: string): void;
+  /** Gives the plan of every organization other limits, the same way. */
+  allows(limits: Partial<typeof plenty>): void;
+  /** Says whether somebody new gets the plan of every organization: without a first plan the service takes nobody new. */
+  isOpen(open: boolean): void;
+  /** Gives an organization an exception, until so many days from now, as the command for it does. */
+  excepts(organization: string, limits: Partial<typeof plenty>, days: number): void;
+}
+
+/** Fills an empty folder, and says what is in it. */
+function fill(folder: string, holds: Holds): { organizations: Record<string, string>; sessions: Record<string, string> } {
+  const program = process.env.E2E_HOSTED_FOLDER;
+  if (!program) throw new Error('nothing to fill the folder with: playwright.config.ts builds it before the run (support/build.ts)');
+  mkdirSync(folder, { mode: 0o700 });
+  const want = {
+    passphrase, limits: { ...plenty, ...holds.limits }, alone: holds.alone ?? [],
+    organizations: holds.organizations.map((o) => ({ ...o, forms: o.forms ?? [], waitlists: o.waitlists ?? [] })),
+  };
+  return JSON.parse(execFileSync(program, [folder], { input: JSON.stringify(want), encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }));
+}
+
+/** Starts the service on a new folder with this in it. */
+export async function startHosted(holds: Holds, { env, ...options }: Omit<StartOptions, 'binary' | 'prepare'> = {}): Promise<Hosted> {
+  const binary = process.env.E2E_BINARY;
+  if (!binary) throw new Error('no built program: playwright.config.ts builds it before the run (support/build.ts)');
+  let made: ReturnType<typeof fill>;
+  const app = await startApp({
+    binary, ...options,
+    prepare: (folder) => (made = fill(join(folder, 'hosted'), holds)),
+    env: {
+      HOSTED_DIR: 'hosted', // below its own folder, where it is started
+      DB_PATH: undefined, BACKUP_LOCAL_DIR: undefined, MCP_OAUTH: undefined,
+      TERMS_URL: 'https://example.com/terms', PRIVACY_URL: 'https://example.com/privacy', TERMS_VERSION: '2027-04', OWN_ADDRESSES: '203.0.113.7',
+      CONTACT_EMAIL: 'hello@forms.example',
+      // Nobody listens there: an email that is due is not sent, and holds up no page.
+      ...(!options.mail && { SMTP_HOST: '127.0.0.1', SMTP_PORT: '9', SMTP_FROM: 'forms@example.com' }),
+      ...env,
+    },
+  });
+  const found = (of: Record<string, string>, name: string, what: string) => {
+    if (!of[name]) throw new Error(`there is no ${what} ${name}, but ${Object.keys(of).join(', ') || 'none'}`);
+    return of[name];
+  };
+  const id = (organization: string) => found(made.organizations, organization, 'organization');
+  /** Writes to the main database beside the service, and fails where that changes nothing. */
+  const writes = (what: string, query: string, ...values: (string | number | null)[]) => {
+    const db = new DatabaseSync(join(app.folder, 'hosted', 'service.db'), { timeout: 5_000 });
+    try {
+      if (Number(db.prepare(query).run(...values).changes) < 1) throw new Error(what);
+    } finally {
+      db.close();
+    }
+  };
+  return Object.assign(app, {
+    id,
+    at: (organization: string, path = '/admin') => `/o/${id(organization)}${path}`,
+    session: (email: string) => found(made.sessions, email, 'person'),
+    becomes: (email: string, organization: string, role: Role) =>
+      writes(`${email} is not in ${organization}`, 'UPDATE members SET role = ? WHERE organization_id = ? AND user_id = (SELECT id FROM users WHERE username = ?)', role, id(organization), email),
+    fills: (organization: string, email: string) =>
+      writes(`there is nobody ${email}`, "INSERT INTO members (organization_id, user_id, role, since) SELECT ?, id, 'member', datetime('now') FROM users WHERE username = ?", id(organization), email),
+    allows: (limits: Partial<typeof plenty>) => {
+      for (const [name, value] of Object.entries(limits)) writes('there is no plan', `UPDATE plans SET ${columns[name as keyof typeof plenty]} = ?`, Number(value));
+    },
+    isOpen: (open: boolean) => writes('there is no plan', "UPDATE plans SET first = ? WHERE id = 'first'", Number(open)),
+    excepts: (organization: string, limits: Partial<typeof plenty>, days: number) => {
+      const names = Object.keys(columns) as (keyof typeof plenty)[];
+      writes(`there is no ${organization}`, `INSERT OR REPLACE INTO exceptions (organization_id, ${names.map((n) => columns[n]).join(', ')}, why, last_day) VALUES (?, ${names.map(() => '?').join(', ')}, ?, ?)`,
+        id(organization), ...names.map((n) => (limits[n] === undefined ? null : Number(limits[n]))), 'A reason for us alone', new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10));
+    },
+  });
+}
+
+interface OfTheService {
+  /** What is in the folder. Two organizations by default, with one person in both: see `two`. */
+  holds: Holds;
+  /** Settings of the service, over those of every test. */
+  hostedOptions: Omit<StartOptions, 'binary' | 'prepare'>;
+  /** The service, for this test alone. `page.goto(hosted.at('Acme'))` opens a page of it. */
+  hosted: Hosted;
+  /** A browser of its own in which somebody is signed in. Close it, or leave it to the end of the test. */
+  browserOf(email: string, options?: BrowserContextOptions): Promise<BrowserContext>;
+}
+
+/** Acme and Boxworks have the same in them, but for the words. Mia is in both. */
+export const two: Holds = {
+  organizations: [['Acme', 'acme', 'ada'], ['Boxworks', 'box', 'ben']].map(([name, id, owner]) => ({
+    name,
+    members: [{ email: `${owner}@example.com`, role: 'owner' as const }, { email: 'mia@example.com', role: 'admin' as const }],
+    forms: [{ id: `${id}-form`, name: `${name} quotes`, messages: [`First of ${name}`, `Second of ${name}`], held: [`Offer to ${name}`, `Another offer to ${name}`] }],
+    waitlists: [{ id: `${id}-list`, name: `${name} launch`, people: [`one@${id}.example`, `two@${id}.example`] }],
+  })),
+  alone: ['jon@example.com'],
+};
+
+interface OnlyThere {
+  pages: string[];
+  posts: string[];
+  templates: string[];
+  /** What a template that both have says there alone, and which of its fields can be wrong there alone. */
+  partsOf: Record<string, { says: string[]; wrong?: string[] }>;
+  /** Files of internal/hosted whose sentences the spec looks for. */
+  sentences: (file: string) => boolean;
+}
+
+/** Of the accounts: accounts.spec.ts comes to each of them. */
+export const ofAccounts: OnlyThere = {
+  pages: ['/signup', '/forgot', '/verify', '/verify/done', '/reset/done', '/address/done', '/verify/', '/verify/{secret}', '/reset/', '/reset/{secret}', '/address/', '/address/{secret}'],
+  posts: ['/signup', '/forgot', '/verify/again', '/admin/account/email', '/verify/', '/verify/{secret}', '/reset/', '/reset/{secret}', '/address/', '/address/{secret}'],
+  templates: ['signup.html', 'forgot.html', 'reset.html', 'account_state.html', 'icons_hosted.html'],
+  partsOf: {
+    'login.html': { says: ['Email', 'Forgot your password?', 'Create an account', 'Just signed up? Open the link in our email first.'] },
+    'account.html': { says: ['Email', 'We send a link to the new address first.', 'Change email'], wrong: ['email', 'email_password'] },
+    'oauth_consent.html': { says: ['Organization', "It can't see your other organizations.", 'Show its forms'] },
+  },
+  // limit_mail.go has the words of two emails and no page: limit_mail_test.go asks for them.
+  sentences: (file) => !ofOrganizations.sentences(file) && !ofThePlan.sentences(file) && !file.endsWith('limit_mail.go'),
+};
+
+/** Of the organizations and their people: organizations.spec.ts comes to each. What is built for them is added here. */
+export const ofOrganizations: OnlyThere = {
+  pages: ['/admin/organization', '/admin/organizations/new', '/admin/members', '/admin/members/invite', '/invite', '/invite/{secret}'],
+  posts: [
+    '/admin/organization', '/admin/organization/leave', '/admin/organizations/new', '/admin/members/invite', '/admin/members/{id}/role', '/admin/members/{id}/remove',
+    '/admin/members/invites/{id}/again', '/admin/members/invites/{id}/back', '/invite',
+  ],
+  templates: ['organization.html', 'organization_new.html', 'organization_name.html', 'members.html', 'members_invite.html', 'invite.html', 'ask.html'],
+  partsOf: { 'base.html': { says: ['Organization', 'Members', 'invite', 'New organization', 'Plan'] } },
+  sentences: (file) => /(people|invite|organization|member)s?\.go$/.test(file),
+};
+
+/**
+ * Of the plan and its limits: plan.spec.ts comes to each. What a page that both have says there alone, because it has a
+ * limit or because an install names a file, a setting or a restart in its place, is added to partsOf.
+ */
+export const ofThePlan: OnlyThere = {
+  pages: ['/admin/plan'],
+  posts: [],
+  templates: ['plan.html'],
+  partsOf: { 'form_detail.html': { says: ['Came on', 'How many', 'Kept until'] }, 'dashboard.html': { says: ['waiting'] },
+    'rules.html': { says: ['Submissions scoring at or above this are held. The default is', ', and each form can set its own in its settings.'] },
+    'broadcast_new.html': { says: ['It goes on after you leave this page.', '· stopped'] },
+    'broadcast_detail.html': { says: ['It goes on.'] },
+  },
+  sentences: (file) => /\/plan\.go$/.test(file),
+};
+
+/** Of the yes of an address that is nobody's in the organization: the states of every-service-page.spec.ts come to each. */
+const ofNotices = { pages: ['/notify/{secret}', '/notify/done'], posts: ['/notify/{secret}', '/admin/forms/{id}/send-link'] };
+
+/** What only the hosted service has. The lists of an install leave these out (pages.spec.ts and no-script.spec.ts). */
+export const onlyOnTheService: Omit<OnlyThere, 'sentences'> = {
+  pages: [...ofAccounts.pages, ...ofOrganizations.pages, ...ofThePlan.pages, ...ofNotices.pages],
+  posts: [...ofAccounts.posts, ...ofOrganizations.posts, ...ofThePlan.posts, ...ofNotices.posts],
+  templates: [...ofAccounts.templates, ...ofOrganizations.templates, ...ofThePlan.templates],
+  partsOf: ofBoth(ofAccounts.partsOf, ofOrganizations.partsOf, ofThePlan.partsOf),
+};
+
+/** Lists of several parts of the service as one: a template may be on more than one of them. */
+function ofBoth(...lists: OnlyThere['partsOf'][]): OnlyThere['partsOf'] {
+  const all: OnlyThere['partsOf'] = {};
+  for (const [file, { says, wrong }] of lists.flatMap((list) => Object.entries(list))) {
+    all[file] = { says: [...(all[file]?.says ?? []), ...says], wrong: [...(all[file]?.wrong ?? []), ...(wrong ?? [])] };
+  }
+  return all;
+}
+
+/** Which of the addresses on a list were not among what a browser asked for: `/verify/done` is no secret. */
+export function notAsked(list: string[], paths: string[]): string[] {
+  const here = (route: string, path: string) => new RegExp(`^${route.replace(/\{\w+\}/g, '[^/]+')}$`).test(path.replace(/^\/o\/[^/]+/, ''));
+  const is = (path: string) => list.find((route) => route === path.replace(/^\/o\/[^/]+/, '')) ?? list.find((route) => here(route, path));
+  const came = new Set(paths.map(is));
+  return list.filter((route) => !came.has(route));
+}
+
+/** Each address that a browser leads somebody to, and each form that it sends. */
+export function navigations(context: BrowserContext): { method: string; path: string }[] {
+  const asked: { method: string; path: string }[] = [];
+  context.on('request', (r) => {
+    if (r.isNavigationRequest()) asked.push({ method: r.method(), path: new URL(r.url()).pathname });
+  });
+  return asked;
+}
+
+/** Mia is a member of an organization with nothing in it, and of one with a form and a waitlist that nobody has written to. */
+export const nothingYet: Holds = {
+  organizations: [{ name: 'Cargo' }, { name: 'Dockside', forms: [{ id: 'dock-form', name: 'Berths' }], waitlists: [{ id: 'dock-list', name: 'Moorings' }] }].map((o) => ({
+    ...o, members: [{ email: 'ada@example.com', role: 'owner' as const }, { email: 'mia@example.com', role: 'member' as const }],
+  })),
+};
+
+/**
+ * What a template says to a member where there is nothing yet, and where in `nothingYet`. An install has no member, so
+ * pages.spec.ts leaves these words out, for that template alone, and roles.spec.ts looks for each on the service.
+ */
+export const emptyForAMember = [
+  { template: 'home.html', in: 'Cargo', path: '/admin', says: ['No messages yet', 'When a form is set up, its messages show here.'] },
+  { template: 'dashboard.html', in: 'Cargo', path: '/admin/forms', says: ['When a form is set up, its messages show here.'] },
+  { template: 'waitlists.html', in: 'Cargo', path: '/admin/waitlists', says: ['When a waitlist is set up, the people on it show here.'] },
+  { template: 'form_detail.html', in: 'Dockside', path: '/admin/forms/dock-form', says: ['They show here as they arrive.'] },
+  { template: 'waitlist_detail.html', in: 'Dockside', path: '/admin/waitlists/dock-list', says: ['People show here from number 1 as they join.'] },
+];
+
+/** What a spec of the hosted service imports. Every page is watched, as in support/test.ts. */
+export const test = base.extend<OfTheService>({
+  holds: [two, { option: true }],
+  hostedOptions: [{}, { option: true }],
+  hosted: async ({ holds, hostedOptions }, use) => {
+    const app = await startHosted(holds, hostedOptions);
+    await use(app);
+    await app.stop();
+  },
+  baseURL: async ({ hosted }, use) => use(hosted.url),
+  browserOf: async ({ browser, hosted }, use) => {
+    const open: BrowserContext[] = [];
+    await use(async (email, options) => {
+      const context = await browser.newContext({ baseURL: hosted.url, ...options });
+      open.push(context);
+      await context.addCookies([{ name: 'formward_session', value: hosted.session(email), url: hosted.url, httpOnly: true, sameSite: 'Lax' }]);
+      return context;
+    });
+    await Promise.all(open.map((context) => context.close()));
+  },
+});

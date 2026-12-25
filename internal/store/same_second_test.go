@@ -90,7 +90,7 @@ func TestWhatWasMadeInTheSameSecondKeepsOneOrder(t *testing.T) { // GRD-AC27, GR
 				if err := s.CreateWaitlist(Waitlist{ID: "list", Name: "List"}); err != nil {
 					t.Fatal(err)
 				}
-				if _, _, err := s.CreateEntry(WaitlistEntry{ID: "one", WaitlistID: "list", Email: "a@example.com"}); err != nil {
+				if _, err := s.TakeEntry(WaitlistEntry{ID: "one", WaitlistID: "list", Email: "a@example.com"}, NoLimit()); err != nil {
 					t.Fatal(err)
 				}
 				for _, id := range append([]string{"older"}, append(slices.Clone(made), "newer")...) {
@@ -131,8 +131,8 @@ func TestPeopleOfTheSameSecondStandInTheOrderTheyJoined(t *testing.T) { // GRD-A
 	}
 	joined := []string{"m@example.com", "c@example.com", "x@example.com", "a@example.com"}
 	for i, email := range joined {
-		if at, _, err := s.CreateEntry(WaitlistEntry{ID: fmt.Sprint(9 - i), WaitlistID: "list", Email: email}); err != nil || at != i+1 {
-			t.Fatalf("%s got position %d, want %d (%v)", email, at, i+1, err)
+		if j, err := s.TakeEntry(WaitlistEntry{ID: fmt.Sprint(9 - i), WaitlistID: "list", Email: email}, NoLimit()); err != nil || j.Position != i+1 {
+			t.Fatalf("%s got position %d, want %d (%v)", email, j.Position, i+1, err)
 		}
 	}
 	if _, err := s.DB().Exec("UPDATE waitlist_entries SET created_at = '2026-12-21 10:00:00'"); err != nil {

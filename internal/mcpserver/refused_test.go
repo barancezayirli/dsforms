@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
@@ -225,11 +226,11 @@ func TestAnAgentGetsAPageHoweverManyRowsItAsksFor(t *testing.T) { // T15-AC2
 	at := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	for i := range rows {
 		sub := store.Submission{ID: fmt.Sprintf("s%03d", i), FormID: "contact", RawData: `{"message":"pricing"}`, CreatedAt: at.Add(-time.Duration(i) * time.Minute)}
-		if err := h.store.CreateSubmission(sub); err != nil {
+		if _, err := h.store.TakeSubmission(sub, store.NoLimit()); err != nil {
 			t.Fatal(err)
 		}
 		sub.ID = fmt.Sprintf("h%03d", i)
-		if err := h.store.CreateHeldSubmission(sub, 9, 6, nil); err != nil {
+		if _, err := h.store.TakeHeldSubmission(sub, 9, 6, nil, store.NoLimit()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -300,7 +301,7 @@ func TestAnAgentGetsAPageHoweverManyRowsItAsksFor(t *testing.T) { // T15-AC2
 	if res := call(t, session, "delete_quarantined", map[string]any{"submission_ids": ids[:101]}); !res.IsError || !strings.Contains(resultText(res), "at most 100") {
 		t.Errorf("T15-AC2 101 messages to delete: %.200q, want it refused", resultText(res))
 	}
-	if n, err := h.store.CountHeld(store.HeldFilter{Forms: store.AllForms()}); err != nil || n != rows {
+	if n, err := h.store.CountHeld(store.HeldFilter{Forms: access.AllForms()}); err != nil || n != rows {
 		t.Errorf("T15-AC2 %d are held after that, want all %d (%v)", n, rows, err)
 	}
 	if out := decode[deleteCountOut](t, call(t, session, "delete_quarantined", map[string]any{"submission_ids": ids[:100]})); !out.OK || out.Deleted != 100 {

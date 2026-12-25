@@ -8,60 +8,73 @@
 {{/* page-head: Title, Text, Accent (the end of the line, marked), Tag (an
      address or code beside the title), Name (what a person typed, after Text; bold, or not with Plain), Count (a tag in words beside it, with
      CountIcon before them, and CountBlue for what is under way), Back (an
-     address) */}}
+     address), Whole (a heading that is never cut) */}}
 {{define "page-head"}}
 <div class="page-head">
   {{with .Back}}<a class="btn btn-quiet btn-icon" href="{{.}}" aria-label="Back"><svg class="i"><use href="#ph-caret-left"/></svg></a>{{end}}
   <div>
-    <h1 dir="auto" title="{{.Title}}">{{.Title}}</h1>
+    <h1 dir="auto" {{if .Whole}}class="whole" {{end}}title="{{.Title}}">{{breakable .Title}}</h1>
     {{with .Tag}}<span class="tag mono">{{.}}</span>{{end}}
     {{if .Count}}<span class="tag {{if .CountBlue}}tag-blue{{end}}">{{with .CountIcon}}<svg class="i" aria-hidden="true"><use href="#ph-{{.}}"/></svg>{{end}}{{.Count}}</span>{{end}}
-    {{if .Text}}<p class="muted" dir="auto">{{.Text}}{{with .Name}} {{if $.Plain}}<bdi>{{.}}</bdi>{{else}}<strong dir="auto">{{.}}</strong>{{end}}{{end}}{{with .Accent}} · <strong class="number-accent">{{.}}</strong>{{end}}</p>{{end}}
+    {{if .Text}}<p class="muted" dir="{{or .Dir "auto"}}">{{breakable .Text}}{{with .Name}} {{if $.Plain}}<bdi>{{breakable .}}</bdi>{{else}}<strong dir="auto">{{breakable .}}</strong>{{end}}{{end}}{{with .Accent}} · <strong class="number-accent">{{.}}</strong>{{end}}</p>{{end}}
   </div>
 </div>
 {{end}}
 
 {{/* notice: Kind (info, warning, error), Text, Link and LinkText; ID, for what
-     it is the reason of; Focus, on the one that says what an action did */}}
+     it is the reason of; Focus, on the one that says what an action did. A box of
+     what is not in a plan has a Title over its Text, Words after it (names
+     Strong), and its link is a Button. Open, for a box that the page closes itself, after a button of one of its own
+     forms (class notice-link, naming the form) */}}
 {{define "notice"}}
 <div class="notice notice-{{.Kind}}" {{with .ID}}id="{{.}}"{{end}} {{if eq .Kind "error"}}role="alert"{{else}}role="status"{{end}} {{if .Focus}}tabindex="-1" autofocus{{end}}>
-  <svg class="i" aria-hidden="true"><use href="#ph-{{if eq .Kind "info"}}check-circle{{else if eq .Kind "warning"}}shield-warning{{else}}warning{{end}}"/></svg>
-  <span>{{.Text}}</span>
-  {{if .Link}}<a class="notice-link" href="{{.Link}}">{{.LinkText}}</a>{{end}}
-</div>
+  <svg class="i" aria-hidden="true"><use href="#ph-{{if .Icon}}{{.Icon}}{{else if eq .Kind "info"}}check-circle{{else if eq .Kind "warning"}}shield-warning{{else}}warning{{end}}"/></svg>
+  <span>{{if .Title}}<strong>{{.Title}}</strong><br>{{end}}{{with .Text}}{{breakable .}}{{end}}{{range .Words}}{{if .Strong}}<strong dir="auto">{{breakable .Text}}</strong>{{else}}{{breakable .Text}}{{end}}{{end}}</span>
+  {{if .Link}}<a class="{{if .Button}}btn btn-primary{{else}}notice-link{{end}}" href="{{.Link}}">{{.LinkText}}</a>{{end}}
+{{if not .Open}}</div>{{end}}
 {{end}}
 
-{{/* empty: Icon, Title, Text, Link and LinkText; Under, on a page that has a
+{{/* empty: Words, a sentence after Text, parts of it set apart (Strong); Icon, Title, Text, Link and LinkText; Under, on a page that has a
      main heading of its own; Quiet, for a second button; Wide, Key and After,
-     one sentence about a key, which a narrow screen leaves out */}}
+     one sentence about a key, which a narrow screen leaves out; Names, people in
+     bold after Text (each a Before and a Name), and Then, what follows them */}}
 {{define "empty"}}
 <div class="empty">
   {{with .Icon}}<span class="empty-icon" aria-hidden="true"><svg class="i"><use href="#ph-{{.}}"/></svg></span>{{end}}
   {{if .Under}}<h2>{{.Title}}</h2>{{else}}<h1>{{.Title}}</h1>{{end}}
   {{if .Wide}}<p class="empty-wide" data-js hidden>{{.Wide}} <span class="kbd">{{.Key}}</span> {{.After}}</p>{{end}}
-  <p>{{.Text}}</p>
-  {{if .Link}}<a class="btn {{if .Quiet}}btn-secondary{{else}}btn-primary{{end}}" href="{{.Link}}">{{.LinkText}}</a>{{end}}
+  <p>{{with .Text}}{{breakable .}}{{end}}{{range .Words}}{{if .Strong}}<strong dir="auto">{{breakable .Text}}</strong>{{else}}{{breakable .Text}}{{end}}{{end}}</p>
+  {{if .Link}}<a class="btn {{if .Quiet}}btn-secondary{{else}}btn-primary{{end}}" href="{{.Link}}">{{with .LinkIcon}}<svg class="i" aria-hidden="true"><use href="#ph-{{.}}"/></svg>{{end}}{{.LinkText}}</a>{{end}}
 </div>
 {{end}}
 
 {{/* field: Name, Label, Value, Hint, Error; Type ("textarea" for a text area,
      "select" for a choice of Options, each with Value, Label and Picked),
+     "tick" for a box to tick, with Words beside it in place of a Label, some of
+     them links (Value ticks it);
      Placeholder, Required, Autofocus, Autocomplete, Max (the most letters). What is typed has its own
-     direction. Strength, the least number of letters of a new password, draws
+     direction. Readonly, for one that is shown and not typed into. Autosubmit sends a form as soon as another is
+     chosen. Strength, the least number of letters of a new password, draws
      how strong it is under the field. */}}
 {{define "field"}}
-<div class="field">
-  <label for="{{.Name}}">{{.Label}}</label>
+<div {{if ne (print .Type) "tick"}}class="field"{{end}}>
+  {{if ne (print .Type) "tick"}}<label for="{{.Name}}">{{.Label}}</label>{{end}}
   {{if eq (print .Type) "textarea"}}
   <textarea id="{{.Name}}" name="{{.Name}}" dir="auto" {{if .Required}}required{{end}} {{if .Autofocus}}autofocus{{end}} {{with .Placeholder}}placeholder="{{.}}"{{end}}
             {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>{{.Value}}</textarea>
+  {{else if eq (print .Type) "tick"}}
+  <label class="field-pick">
+    <input id="{{.Name}}" name="{{.Name}}" type="checkbox" value="on" {{if .Value}}checked{{end}} {{if .Required}}required{{end}} {{if .Autofocus}}autofocus{{end}}
+           {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>
+    <span><strong>{{range .Words}}{{if .Href}}<a class="link" href="{{.Href}}"><u>{{.Text}}</u></a>{{else}}{{.Text}}{{end}}{{end}}</strong></span>
+  </label>
   {{else if eq (print .Type) "select"}}
-  <select id="{{.Name}}" name="{{.Name}}" {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>
+  <select id="{{.Name}}" name="{{.Name}}" {{if .Autosubmit}}data-autosubmit {{end}}{{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>
     {{range .Options}}<option value="{{.Value}}" {{if .Picked}}selected{{end}}>{{.Label}}</option>{{end}}
   </select>
   {{else}}
   <input id="{{.Name}}" name="{{.Name}}" type="{{or .Type "text"}}" value="{{.Value}}" dir="auto" {{if .Required}}required{{end}}
-         {{if .Autofocus}}autofocus{{end}} {{with .Max}}maxlength="{{.}}"{{end}} {{with .Autocomplete}}autocomplete="{{.}}"{{end}} {{with .Placeholder}}placeholder="{{.}}"{{end}}
+         {{if .Autofocus}}autofocus{{end}} {{with .Max}}maxlength="{{.}}"{{end}} {{with .Autocomplete}}autocomplete="{{.}}"{{end}} {{with .Placeholder}}placeholder="{{.}}"{{end}}{{if .Readonly}} readonly{{end}}
          {{if .Strength}}data-strength="#{{.Name}}-strength" data-strength-min="{{.Strength}}"{{end}}
          {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>
   {{if .Strength}}<span class="field-strength" id="{{.Name}}-strength" aria-hidden="true"><span></span><span></span><span></span><span></span></span>{{end}}
@@ -82,6 +95,14 @@
 {{if .Row}}
 <span class="person-face {{if .Unread}}person-unread{{end}}" aria-hidden="true">{{.Initial}}</span>
 <span dir="auto" class="person-name truncate {{if .Unread}}recent-unread{{end}}">{{.Name}}</span>
+{{else if .One}}
+<div class="person person-one">
+  <span class="person-face {{if .Unread}}person-unread{{end}}" aria-hidden="true">{{initial .Name}}</span>
+  <div class="person-text">
+    <span class="person-line"><span class="person-name" dir="auto" title="{{.Name}}">{{breakBeforeAt .Name}}</span>{{with .Tag}} <span class="tag tag-sm" dir="ltr">{{.}}</span>{{end}}</span>
+    {{with .Email}}<span dir="auto" class="person-email">{{.}}</span>{{end}}
+  </div>
+</div>
 {{else}}
 <div class="person">
   {{if .Plain}}{{else if .Dot}}<span class="unread-dot" aria-hidden="true"></span>{{else}}<span class="person-face {{if .Large}}person-face-lg{{end}} {{if .Unread}}person-unread{{end}}" aria-hidden="true">{{initial .Name}}</span>{{end}}
@@ -281,7 +302,8 @@
   <title>{{.Title}}</title>
   {{if not .NoIcon}}<link rel="icon" href="/static/favicon.svg?v={{.AssetVer}}" type="image/svg+xml">{{end}}
   <link rel="preload" href="/static/fonts/inter-latin-wght-normal.f052ee44.woff2" as="font" type="font/woff2" crossorigin>
-  {{template "styles" .AssetVer}}
+  {{template "styles" .AssetVer}}{{if .Hosted}}
+  <link rel="stylesheet" href="/static/hosted.css?v={{.AssetVer}}">{{end}}
 </head>
 <body>
 <main class="bare">

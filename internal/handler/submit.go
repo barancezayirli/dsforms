@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
@@ -37,43 +38,53 @@ func delivers(n Notifier, wh WebhookSender, form store.Form) bool {
 	return emails(n, form) || chats(wh, form)
 }
 
-// outbound is one thing that goes out about a message.
-type outbound struct {
-	kind string // as underway counts it
-	send func()
+// Outbound is one thing that goes out about a message.
+type Outbound struct {
+	Kind string // as underway counts it
+	Send func()
 }
 
-// deliveries are what a form has go out about a message: its email and its
-// webhook. They are separate promises to the operator, sent apart, so that a slow
-// or dead server of one costs the other nothing. emailed, which may be nil, is
-// called when the email has arrived.
-//
-// It is shared by the accept path and the restore path so those two cannot drift.
-// Nothing here may block the response: a caller has them sent in the background.
-func deliveries(work *underway.Work, ctx string, n Notifier, wh WebhookSender, form store.Form, sub store.Submission, emailed func()) (out []outbound) {
-	if emails(n, form) {
-		out = append(out, outbound{"email", func() {
-			if err := n.SendNotification(form, sub); err != nil {
-				logUnsent(work, "email", err, "%s: email failed for submission %s: %v", ctx, sub.ID, err)
-			} else if emailed != nil {
-				emailed()
+// The kinds of what goes out about a message.
+const (
+	emailKind   = "email"
+	webhookKind = "webhook"
+)
+
+// deliveries are what a form has go out about a message that was just accepted: its
+// email and its webhook. Nothing here may block the response: a caller has them sent in
+// the background. owe keeps the email owed where it can't be said whether it may go out.
+func deliveries(work *underway.Work, ctx string, n Notifier, wh WebhookSender, form store.Form, sub store.Submission, owe func(id string) error) (out []Outbound) {
+	for _, w := range ways(n, wh, form) {
+		if w.wanted {
+			send := func() {
+				switch err := w.send(form, sub); {
+				case err == nil, errors.Is(err, ErrLeftOut):
+				case errors.Is(err, ErrHeldBack):
+					if err := owe(sub.ID); err != nil {
+						log.Printf("%s: %v", ctx, err)
+					}
+				default:
+					logUnsent(work, w.kind, err, "%s: %s failed for submission %s: %s", ctx, w.called, sub.ID, work.Cleaned(err))
+				}
 			}
-		}})
-	}
-	if chats(wh, form) {
-		out = append(out, outbound{"webhook", func() {
-			if err := wh.Send(form, sub); err != nil {
-				logUnsent(work, "webhook", err, "%s: webhook failed for submission %s: %v", ctx, sub.ID, err)
+			// Where the log has none of what a panic said, it has at least which message it was.
+			if work.Hides() {
+				plain := send
+				send = func() { work.Do("the "+w.called+" of submission "+sub.ID, plain) }
 			}
-		}})
+			out = append(out, Outbound{w.kind, send})
+		}
 	}
 	return out
 }
 
+// cutOff says that a send was ended by a stop.
+func cutOff(err error) bool { return errors.Is(err, context.Canceled) }
+
 // logUnsent logs why something was not sent. A send that a stop ended is counted
 // instead: its error names the address, and the stop says how many it left.
 func logUnsent(work *underway.Work, kind string, err error, format string, args ...any) {
-	if errors.Is(err, context.Canceled) {
+	if cutOff(err) {
 		work.GiveUp(kind)
 		return
 	}
@@ -90,15 +101,17 @@ func logUnsent(work *underway.Work, kind string, err error, format string, args 
 // With that row a matched rule's hit counter goes up: the one thing besides the
 // message that public traffic can change, without authentication.
 type SubmitStore interface {
-	CreateHeldSubmission(sub store.Submission, score, threshold int, signals []store.SpamSignal) error
-	CreateSubmission(sub store.Submission) error
 	GetForm(id string) (store.Form, error)
 	ListFilterRules() ([]screen.Rule, error)
+	TakeHeldSubmission(sub store.Submission, score, threshold int, signals []store.SpamSignal, a store.Allowance) (store.Outcome, error)
+	OweEmail(id string) error
+	TakeSubmission(sub store.Submission, a store.Allowance) (store.Outcome, error)
 }
 
 // SubmitHandler handles form submissions via POST /f/{formID}.
 type SubmitHandler struct {
 	Store    SubmitStore
+	Limits   Limits
 	Notifier Notifier
 	Webhook  WebhookSender
 	BaseURL  string
@@ -158,8 +171,9 @@ var internalFields = map[string]bool{
 //  8. Filter rules: allow → accept and skip scoring; block → hold on arrival
 //  9. Otherwise score, plus repeat-IP; at or above the effective threshold → hold
 //  10. Held submissions are stored with their breakdown and notify nobody
-//  11. Otherwise save, send email and webhook notifications async
-//  12. Respond (JSON or redirect) — identical whether held or accepted
+//  11. Otherwise save. Over the limit of its month it waits, and nothing is sent of it.
+//     Else send email and webhook notifications async
+//  12. Respond (JSON or redirect) — identical whether held, waiting or accepted
 //
 // The honeypot is checked after what a post is checked for, so that it changes no
 // answer, and before the filter rules, not after as the design
@@ -286,7 +300,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 				Check: sig.Check, Field: sig.Field, Match: sig.Match, Weight: sig.Weight,
 			})
 		}
-		if err := h.Store.CreateHeldSubmission(sub, score, threshold, storeSignals); err != nil {
+		if _, err := h.Store.TakeHeldSubmission(sub, score, threshold, storeSignals, h.Limits.Allowance()); err != nil {
 			// Never report success for a submission we failed to store. Logging
 			// and returning 302 would destroy it — reintroducing precisely the
 			// silent loss this quarantine exists to end, one branch away from
@@ -299,6 +313,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 			h.Pages.failed(w, r, aMessage, err)
 			return
 		}
+		h.Limits.Counted()
 		respondSuccess(w, r, redirectURL)
 		return
 	}
@@ -331,14 +346,19 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		CreatedAt:     time.Now().UTC().Truncate(time.Second),
 		RuleID:        ruleID,
 	}
-	if err := h.Store.CreateSubmission(sub); err != nil {
+	where, err := h.Store.TakeSubmission(sub, h.Limits.Allowance())
+	if err != nil {
 		log.Printf("submit: failed to save submission: %v", err)
 		h.Pages.failed(w, r, aMessage, err)
 		return
 	}
+	h.Limits.Counted()
 
-	for _, out := range deliveries(h.Work, "submit: form "+formID, h.Notifier, h.Webhook, form, sub, nil) {
-		h.Work.Go(out.kind, out.send)
+	// One that waits sends nothing: not sent is not lost, it is sent when it is let in.
+	if where == store.InInbox {
+		for _, out := range deliveries(h.Work, "submit: form "+formID, h.Notifier, h.Webhook, form, sub, h.Store.OweEmail) {
+			h.Work.Go(out.Kind, out.Send)
+		}
 	}
 
 	respondSuccess(w, r, redirectURL)
@@ -390,6 +410,24 @@ func redirectTarget(r *http.Request, ctx, configured, baseURL, ip string) string
 			"Redirect to that origin to allow it", ctx, urlsafe.Origin(requested), ip)
 	}
 	return target
+}
+
+type countedByPlace struct{}
+
+// CountByPlace marks the requests of the hosted service, whose limits count whoever asks by
+// their place (ratelimit.Place). An install counts each address by itself.
+func CountByPlace(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), countedByPlace{}, true)))
+	})
+}
+
+// CountedAs is who a request counts as wherever something is counted by where it comes from.
+func CountedAs(r *http.Request) string {
+	if r.Context().Value(countedByPlace{}) != nil {
+		return ratelimit.Place(ExtractIP(r))
+	}
+	return ExtractIP(r)
 }
 
 // ExtractIP returns the client IP address from the request.

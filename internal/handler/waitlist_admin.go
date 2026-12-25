@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
+	"time"
 
-	"github.com/barancezayirli/formward/internal/flash"
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/urlsafe"
@@ -29,7 +31,9 @@ type BroadcastNotifier interface {
 // Stated as an observation, not a guarantee: nothing stops a future AdminStore
 // from gaining ListWaitlists, and no test asserts the disjointness.
 type WaitlistStore interface {
+	TellCameIn(formID, waitlistID, userID string, since func() (time.Time, error), now time.Time) (store.CameIn, error)
 	CountEntries(waitlistID string) (int, error)
+	Tally(month string) (store.Tally, error)
 	BroadcastToWaitlist(b store.Broadcast, shown *int) (int, error)
 	CreateWaitlist(wl store.Waitlist) error
 	DeleteEntry(waitlistID, id string) error
@@ -43,12 +47,14 @@ type WaitlistStore interface {
 	ListEntriesPaged(waitlistID string, limit, offset int) ([]store.WaitlistEntry, error)
 	ListWaitlists() ([]store.WaitlistSummary, error)
 	UpdateWaitlist(wl store.Waitlist) error
+	Waiting(forms access.FormScope) ([]store.WaitingDay, error)
 }
 
 // WaitlistHandler handles admin waitlist pages.
 type WaitlistHandler struct {
 	Base
 	Store       WaitlistStore
+	Limits      Limits
 	Broadcaster BroadcastNotifier
 	// Tries is after how many of them the worker gives an email up.
 	Tries int
@@ -62,6 +68,7 @@ type WaitlistHandler struct {
 type waitlistListData struct {
 	PageData
 	Waitlists []store.WaitlistSummary
+	Addresses Addresses
 }
 
 // Line counts the waitlists and everyone on them.
@@ -75,6 +82,7 @@ func (d waitlistListData) Line() string {
 
 type waitlistFormData struct {
 	PageData
+	Addresses Addresses
 	// Waitlist is what the fields show.
 	Waitlist store.Waitlist
 	// Saved is the waitlist as it is stored, when the fields show something
@@ -83,8 +91,12 @@ type waitlistFormData struct {
 	BaseURL string
 	// New marks the page that makes one.
 	New bool
-	// People is how many are on the waitlist that is being edited.
-	People figure
+	// People is how many are on the waitlist that is being edited, and Waiting how many
+	// more wait for room in the plan.
+	People  figure
+	Waiting int
+	// MailBox says that the plan has no emails to waitlists, nil where it has them.
+	MailBox map[string]any
 	mistakes
 	unsaved
 }
@@ -125,26 +137,44 @@ func (d waitlistFormData) EmailFields() []map[string]any {
 
 // Goes says what a delete takes with it.
 func (d waitlistFormData) Goes() string {
-	return whatGoes(d.People, "No signups are on it.", "Its signups go with it.",
-		"Its 1 signup goes with it.", "Its %s signups go with it.")
+	return d.withWaiting(whatGoes(d.People, "No signups are on it.", "Its signups go with it.",
+		"Its 1 signup goes with it.", "Its %s signups go with it."), "goes with it", "go with it")
+}
+
+// withWaiting adds to what is said of a delete those who wait for room, who go too: said,
+// when it names people, and else those who wait alone.
+func (d waitlistFormData) withWaiting(said, one, many string) string {
+	of, does, so := Counted(d.Waiting, "signup", "signups"), many, "so are "+sender.Count(d.Waiting)+" that wait"
+	waits := of + " that wait "
+	if d.Waiting == 1 {
+		does, so, waits = one, "so is 1 that waits", of+" that waits "
+	}
+	switch {
+	case d.Waiting == 0 || d.People == unknownFigure:
+		return said
+	case d.People == 0:
+		return waits + does + "."
+	}
+	return strings.TrimSuffix(said, ".") + ", and " + so + "."
 }
 
 // DeleteTitle and DeleteQuestion are asked before a waitlist is deleted.
 func (d waitlistFormData) DeleteTitle() string { return deleteTitle(d.Kept().Name, "waitlist") }
 
 func (d waitlistFormData) DeleteQuestion() string {
-	return whatGoes(d.People, "No signups are on it.", "Its signups and their positions are deleted.",
-		"Its 1 signup and its position are deleted.", "Its %s signups and their positions are deleted.") + " This can't be undone."
+	return d.withWaiting(whatGoes(d.People, "No signups are on it.", "Its signups and their positions are deleted.",
+		"Its 1 signup and its position are deleted.", "Its %s signups and their positions are deleted."),
+		"is deleted", "are deleted") + " This can't be undone."
 }
 
 // List renders all waitlists.
 func (h *WaitlistHandler) List(w http.ResponseWriter, r *http.Request) {
 	wls, err := h.Store.ListWaitlists()
 	if err != nil {
-		h.broke(w, fmt.Errorf("waitlist list: %w", err))
+		h.Broke(w, fmt.Errorf("waitlist list: %w", err))
 		return
 	}
-	h.Render(w, "waitlists.html", waitlistListData{PageData: h.Shell(w, r, "Waitlists", "waitlists"), Waitlists: wls})
+	h.Render(w, "waitlists.html", waitlistListData{PageData: h.Shell(w, r, "Waitlists", "waitlists"), Waitlists: wls, Addresses: h.addresses()})
 }
 
 // NewPage renders the create-waitlist form.
@@ -153,7 +183,10 @@ func (h *WaitlistHandler) NewPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *WaitlistHandler) newWaitlist(w http.ResponseWriter, r *http.Request, typed store.Waitlist) waitlistFormData {
-	return waitlistFormData{PageData: h.Shell(w, r, "New waitlist", "waitlists"), Waitlist: typed, BaseURL: h.BaseURL, New: true}
+	data := waitlistFormData{PageData: h.Shell(w, r, "New waitlist", "waitlists"), Waitlist: typed, BaseURL: h.BaseURL, New: true}
+	box, degraded := h.noEmail(r, hasWaitlistMail, noConfirmation)
+	data.MailBox, data.Degraded = box, data.Degraded || degraded
+	return data
 }
 
 // checkWaitlist gives everything that stops a waitlist from being saved. A
@@ -190,15 +223,15 @@ func (h *WaitlistHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	wl.ID = uuid.New().String()
-	if err := h.Store.CreateWaitlist(wl); err != nil {
+	if err := h.Limits.Make(true, wl.ID, func() error { return h.Store.CreateWaitlist(wl) }); err != nil {
 		log.Printf("waitlist create: %v", err)
 		data := h.newWaitlist(w, r, wl)
 		data.NotSaved = "The waitlist was not created. Try again."
 		h.send(w, "waitlist_new.html", "base", http.StatusInternalServerError, data)
 		return
 	}
-	flash.Set(w, h.SecretKey, "success", "Waitlist created.")
-	http.Redirect(w, r, "/admin/waitlists/"+wl.ID+"/edit", http.StatusFound)
+	h.tell(w, "success", "Waitlist created.")
+	http.Redirect(w, r, h.Root+"/admin/waitlists/"+wl.ID+"/edit", http.StatusFound)
 }
 
 // getWaitlistOr404 fetches a waitlist, or answers that it is gone or can't be read.
@@ -223,9 +256,27 @@ func (h *WaitlistHandler) settings(w http.ResponseWriter, r *http.Request, typed
 		title = "Waitlist settings"
 	}
 	data.PageData = h.Shell(w, r, title, "waitlists")
+	data.Addresses = h.addresses()
 	data.People = h.people(typed.ID)
-	data.Degraded = data.Degraded || data.People == unknownFigure
+	waiting, err := h.waiting(typed.ID)
+	if err != nil {
+		// No number stands there without those who wait.
+		data.People = unknownFigure
+	}
+	data.Waiting = waiting
+	box, degraded := h.noEmail(r, hasWaitlistMail, noConfirmation)
+	data.MailBox = box
+	data.Degraded = data.Degraded || degraded || data.People == unknownFigure
 	return data
+}
+
+// waiting is how many wait to be on a waitlist. An error is logged.
+func (h *WaitlistHandler) waiting(id string) (int, error) {
+	days, err := h.Store.Waiting(access.AllForms())
+	if err != nil {
+		log.Printf("waitlist %s: waiting: %v", id, err)
+	}
+	return waitingOf(days, "", id), err
 }
 
 // people is how many are on a waitlist, or unknownFigure.
@@ -256,8 +307,8 @@ func (h *WaitlistHandler) Edit(w http.ResponseWriter, r *http.Request) {
 		log.Printf("waitlist edit %s: %v", id, err)
 		h.refuse(w, r, wl, nil, notSaved)
 	default:
-		flash.Set(w, h.SecretKey, "success", "Saved.")
-		http.Redirect(w, r, "/admin/waitlists/"+id+"/edit", http.StatusFound)
+		h.tell(w, "success", "Saved.")
+		http.Redirect(w, r, h.Root+"/admin/waitlists/"+id+"/edit", http.StatusFound)
 	}
 }
 
@@ -276,13 +327,13 @@ func (h *WaitlistHandler) refuse(w http.ResponseWriter, r *http.Request, typed s
 // Delete handles POST to delete a waitlist and its entries/broadcasts.
 func (h *WaitlistHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	switch err := h.Store.DeleteWaitlist(id); {
+	switch err := h.Limits.Delete(id, func() error { return h.Store.DeleteWaitlist(id) }); {
 	case errors.Is(err, store.ErrNotFound):
 		h.NotFound(w, r)
 	case err != nil:
-		h.broke(w, fmt.Errorf("waitlist delete %s: %w", id, err))
+		h.Broke(w, fmt.Errorf("waitlist delete %s: %w", id, err))
 	default:
-		flash.Set(w, h.SecretKey, "success", "Waitlist deleted.")
-		http.Redirect(w, r, "/admin/waitlists", http.StatusFound)
+		h.tell(w, "success", "Waitlist deleted.")
+		http.Redirect(w, r, h.Root+"/admin/waitlists", http.StatusFound)
 	}
 }

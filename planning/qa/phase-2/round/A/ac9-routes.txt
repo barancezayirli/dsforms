@@ -1,0 +1,79 @@
+Refusals for an outsider (ben, of Boxworks). "TOLD ACMESECRET" on the two search lines is the searched word echoed back: 0 results, checked by hand.
+
+{
+ "GET 404 same-as-unknown": 36,
+ "POST 404 same-as-unknown": 46,
+ "POST 303": 1
+}
+GET | BOX/admin/forms/640890f0-f0c8-4441-a930-c156851d8163 | 404 | 
+GET | BOX/admin/forms/a35707b5-85cf-44e2-b9e9-4e5b41f3930b | 404 | 
+GET | BOX/admin/forms/a35707b5-85cf-44e2-b9e9-4e5b41f3930b/submissions/16c0f97e-38e1-4fb0-839b-9a441f58dca1 | 404 | 
+GET | BOX/admin/forms/640890f0-f0c8-4441-a930-c156851d8163/submissions/dc744ffb-868c-4ad0-8529-1b8c310e331b | 404 | 
+GET | BOX/admin/forms/640890f0-f0c8-4441-a930-c156851d8163/submissions/73907a27-130c-4fc3-a859-9a25bc71a44b | 404 | 
+GET | BOX/admin/forms/640890f0-f0c8-4441-a930-c156851d8163/edit | 404 | 
+GET | BOX/admin/forms/a35707b5-85cf-44e2-b9e9-4e5b41f3930b/edit | 404 | 
+GET | BOX/admin/waitlists/4329884a-ea37-4b47-a2c7-2eb7bec805cc | 404 | 
+GET | BOX/admin/waitlists/4329884a-ea37-4b47-a2c7-2eb7bec805cc/edit | 404 | 
+GET | BOX/admin/quarantine?sel=50a96d50-d588-47f7-a4de-db33d727c214 | 200 | 
+GET | BOX/admin/quarantine?sel=054c74ff-e04e-4d89-8253-8402550e2965 | 200 | 
+GET | BOX/admin/forms/640890f0-f0c8-4441-a930-c156851d8163/export | 404 | 
+GET | BOX/admin/forms/a35707b5-85cf-44e2-b9e9-4e5b41f3930b/export | 404 | 
+GET | BOX/admin/waitlists/4329884a-ea37-4b47-a2c7-2eb7bec805cc/export | 404 | 
+GET | BOX/admin/waitlists/4329884a-ea37-4b47-a2c7-2eb7bec805cc/broadcast | 404 | 
+GET | BOX/admin/waitlists/4329884a-ea37-4b47-a2c7-2eb7bec805cc/broadcasts/5591f112-9eb9-4d50-9f7a-90e8b3d177b6 | 404 | 
+GET | BOX/admin/search?q=ACMESECRET | 200 | TOLD ACMESECRET
+GET | BOX/admin/search?q=ACMESECRET&format=json | 200 | TOLD ACMESECRET
+POST | BOX/admin/quarantine/empty ids-in-body {"shown":"2","newest_since":"2026-12-25 01:04:04","newest_id":"50a96d50-d588-47f7-a4de-db33d727c214"} | 303 | BOX/admin/quarantine | 
+POST | BOX/admin/quarantine/picked ids-in-body {"page":"1","size":"25","ids":"054c74ff-e04e-4d89-8253-8402550e2965"} | 303 | BOX/admin/quarantine | 
+POST | BOX/admin/quarantine/50a96d50-d588-47f7-a4de-db33d727c214/restore ids-in-body {"from":"1","size":"25","focus":"054c74ff-e04e-4d89-8253-8402550e2965"} | 303 | BOX/admin/quarantine?focus=054c74ff-e04e-4d89-8253-8402550e2965 | 
+POST | BOX/admin/quarantine/delete?focus=054c74ff-e04e-4d89-8253-8402550e2965 ids-in-body {"ids":"50a96d50-d588-47f7-a4de-db33d727c214"} | 303 | BOX/admin/quarantine?focus=054c74ff-e04e-4d89-8253-8402550e2965 | 
+POST | BOX/admin/rules ids-in-body {"kind":"block","type":"ip","value":"hacked.example","note":"blocked from quarantine","held":"50a96d50-d588-47f7-a4de-db | 303 | BOX/admin/quarantine?sel=50a96d50-d588-47f7-a4de-db33d727c214 | 
+POST | BOX/admin/quarantine/50a96d50-d588-47f7-a4de-db33d727c214/report | 404 |  | 
+POST | BOX/admin/members/3dddc4e9-891a-49c8-95e9-6452e6e89c57/role | 404 |  | 
+POST | BOX/admin/members/3dddc4e9-891a-49c8-95e9-6452e6e89c57/remove | 303 | BOX/admin/members | 
+POST | BOX/admin/members/28e36599-31e6-44ba-9369-d6fccc561c40/role | 303 | BOX/admin/members | 
+POST | BOX/admin/members/28e36599-31e6-44ba-9369-d6fccc561c40/remove | 200 |  | 
+POST | BOX/admin/members/invites/315a0ceb-3b9d-412c-ba3b-b9ea6a248252/again | 404 |  | 
+POST | BOX/admin/members/invites/315a0ceb-3b9d-412c-ba3b-b9ea6a248252/back | 303 | BOX/admin/members | 
+POST | BOX/admin/tokens/6622d6f9-df60-49aa-b51f-b0351d3ff00e/delete | 404 |  | 
+POST | BOX/admin/tokens/6ed4e61f-97b9-4f5c-8919-c6fc0e264b69/delete | 404 |  | 
+POST | BOX/admin/tokens/874bdd7f-e390-4431-becc-6bc415ee7800/delete | 404 |  | 
+POST | BOX/admin/tokens/grants/0feaaa0d-50cf-48e0-b430-0d460c1f9024/delete | 404 |  | 
+POST | BOX/admin/forms/640890f0-f0c8-4441-a930-c156851d8163/read-all | 404 |  | 
+POST | BOX/admin/forms/640890f0-f0c8-4441-a930-c156851d8163/submissions/bulk-delete ids-in-body {"ids":"73907a27-130c-4fc3-a859-9a25bc71a44b"} | 404 |  | 
+POST | BOX/admin/submissions/dc744ffb-868c-4ad0-8529-1b8c310e331b/delete | 404 |  | 
+POST | BOX/admin/submissions/73907a27-130c-4fc3-a859-9a25bc71a44b/delete | 404 |  | 
+POST | BOX/admin/forms/a35707b5-85cf-44e2-b9e9-4e5b41f3930b/read-all | 404 |  | 
+POST | BOX/admin/forms/a35707b5-85cf-44e2-b9e9-4e5b41f3930b/submissions/bulk-delete ids-in-body {"ids":"16c0f97e-38e1-4fb0-839b-9a441f58dca1"} | 404 |  | 
+POST | BOX/admin/submissions/16c0f97e-38e1-4fb0-839b-9a441f58dca1/delete | 404 |  | 
+POST | BOX/admin/forms/640890f0-f0c8-4441-a930-c156851d8163/edit | 404 |  | 
+POST | BOX/admin/forms/640890f0-f0c8-4441-a930-c156851d8163/delete | 404 |  | 
+POST | BOX/admin/forms/a35707b5-85cf-44e2-b9e9-4e5b41f3930b/edit | 404 |  | 
+POST | BOX/admin/forms/a35707b5-85cf-44e2-b9e9-4e5b41f3930b/test-webhook | 404 |  | 
+POST | BOX/admin/forms/a35707b5-85cf-44e2-b9e9-4e5b41f3930b/delete | 404 |  | 
+POST | BOX/admin/waitlists/4329884a-ea37-4b47-a2c7-2eb7bec805cc/entries/ed5fe13c-09e7-4f18-bd16-ecfbcceca3d8/delete?page=1 | 404 |  | 
+POST | BOX/admin/waitlists/4329884a-ea37-4b47-a2c7-2eb7bec805cc/edit | 404 |  | 
+POST | BOX/admin/waitlists/4329884a-ea37-4b47-a2c7-2eb7bec805cc/delete | 404 |  | 
+POST | BOX/admin/quarantine/054c74ff-e04e-4d89-8253-8402550e2965/restore ids-in-body {"from":"1","size":"25","focus":"50a96d50-d588-47f7-a4de-db33d727c214"} | 303 | BOX/admin/quarantine?focus=50a96d50-d588-47f7-a4de-db33d727c214 | 
+POST | BOX/admin/quarantine/delete?focus=50a96d50-d588-47f7-a4de-db33d727c214 ids-in-body {"ids":"054c74ff-e04e-4d89-8253-8402550e2965"} | 303 | BOX/admin/quarantine?focus=50a96d50-d588-47f7-a4de-db33d727c214 | 
+POST | BOX/admin/quarantine/054c74ff-e04e-4d89-8253-8402550e2965/report | 404 |  | 
+POST | BOX/admin/tokens ids-in-body {"name":"Hacked","scopes":"delete","reach":"listed","form_ids":"a35707b5-85cf-44e2-b9e9-4e5b41f3930b"} | 200 |  | 
+POST | BOX/admin/waitlists/4329884a-ea37-4b47-a2c7-2eb7bec805cc/broadcast | 404 |  | 
+POST | BOX/admin/forms/640890f0-f0c8-4441-a930-c156851d8163/send-link | 404 |  | 
+
+Agent of Boxworks (MCP):
+get_submission | Acme id | same as unknown id: true | tells Acme: false | ERR no submission with id "73907a27-130c-4fc3-a859-9a25bc71a44b"
+mark_read | Acme id | same as unknown id: true | tells Acme: false | ERR no submission with id "73907a27-130c-4fc3-a859-9a25bc71a44b"
+mark_spam | Acme id | same as unknown id: true | tells Acme: false | ERR no submission with id "73907a27-130c-4fc3-a859-9a25bc71a44b"
+delete_submission | Acme id | same as unknown id: true | tells Acme: false | ERR no submission with id "73907a27-130c-4fc3-a859-9a25bc71a44b"
+delete_quarantined | Acme id | same as unknown id: true | tells Acme: false | OK {"deleted":0,"message":"Deleted 0 of 1. The rest were not in quarantine — already deleted, restored, or nev
+list_submissions | Acme id | same as unknown id: true | tells Acme: false | {"submissions":[],"count":0,"status":"unread"}
+mark_all_read | Acme id | same as unknown id: true | tells Acme: false | ERR no form with id "640890f0-f0c8-4441-a930-c156851d8163"
+list_quarantine | Acme id | same as unknown id: true | tells Acme: false | ERR no form with id "640890f0-f0c8-4441-a930-c156851d8163"
+empty_quarantine | Acme id | same as unknown id: true | tells Acme: false | ERR no form with id "640890f0-f0c8-4441-a930-c156851d8163"
+search_submissions | no id | same as unknown id: - | tells Acme: false | {"submissions":[],"count":0,"status":"all"}
+list_forms | no id | same as unknown id: - | tells Acme: false | OK {"forms":[{"created_at":"2026-12-25T01:03:24Z","email_to":"out@example.net","held":1,"id":"2edce306-8e7b-4c
+list_quarantine | no id | same as unknown id: - | tells Acme: false | {"submissions":[{"id":"d7143b3b-5e21-4327-ac8c-25da8424d884","form_id":"2edce306-8e7b-4cec-a5b4-3003763d120b",
+get_stats | no id | same as unknown id: - | tells Acme: false | OK {"days":7,"held_in_window":1,"per_day":[{"accepted":0,"day":"2026-12-19","held":0},{"accepted":0,"day":"202
+list_filter_rules | no id | same as unknown id: - | tells Acme: false | OK {"rules":[]}
+add_block_rule | no id | same as unknown id: - | tells Acme: false | OK {"message":"Block rule added. Submissions matching it will be held on arrival.","ok":true,"rule":{"created_

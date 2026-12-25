@@ -63,7 +63,7 @@ docker run -d --name formward -p 8080:8080 \
 
 Coming from DSForms? Read **[Upgrading to Formward](docs/upgrading.md)**.
 
-Open <http://localhost:8080>, log in with **`admin` / `admin`**, and change the
+Open <http://localhost:8080>, sign in with **`admin` / `admin`**, and change the
 password when it tells you to.
 
 Prefer Compose, or want email working? See **[Deployment](docs/deployment.md)**.

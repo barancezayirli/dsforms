@@ -9,6 +9,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
@@ -181,7 +182,7 @@ func TestTheDataOfAnOlderVersionIsRestored(t *testing.T) {
 					t.Errorf("F6 %s has %d rows after it, %v", table, left, err)
 				}
 			}
-			if found, err := live.SearchSubmissions(tc.word, store.AllForms(), 9); err != nil || len(found) == 0 {
+			if found, err := live.SearchSubmissions(tc.word, access.AllForms(), 9); err != nil || len(found) == 0 {
 				t.Errorf("F6 the search for %q finds %d, %v", tc.word, len(found), err)
 			}
 			if err := writeForm(live, "after"); err != nil {

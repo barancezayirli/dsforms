@@ -1,7 +1,7 @@
 {{template "base" .}}
 
 {{define "header-actions"}}
-<a class="btn btn-secondary" href="/admin/forms/{{.Form.ID}}">
+<a class="btn btn-secondary" href="{{$.Root}}/admin/forms/{{.Form.ID}}">
   <svg class="i"><use href="#ph-tray"/></svg>Submissions
 </a>
 {{end}}
@@ -9,15 +9,20 @@
 {{define "content"}}
 {{with .NotSaved}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
 
-{{template "page-head" (dict "Title" .Title "Tag" (print "/f/" .Kept.ID))}}
+{{if .Addresses.Has .Kept.ID}}{{template "page-head" (dict "Title" .Title "Tag" (print "/f/" .Kept.ID))}}{{else}}{{template "page-head" (dict "Title" .Title)}}{{end}}
 
 <div class="row">
   <div class="col-main">
-    <form class="stack" method="POST" action="/admin/forms/{{.Form.ID}}/edit">
+    <form class="stack" method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/edit">
       <div class="card">
         <span class="card-title">Form</span>
         {{template "field" (dict "Name" "name" "Label" "Name" "Value" .Form.Name "Required" true "Autofocus" (.First "name") "Error" (.At "name"))}}
         {{template "field" (dict "Name" "email_to" "Label" "Notify address" "Type" "email" "Value" .Form.EmailTo "Placeholder" "you@example.com" "Hint" "Leave empty to store submissions without emailing anyone.")}}
+        {{- with .MailBox}}{{template "notice" .}}{{end}}
+        {{- with .AsksYes}}{{template "notice" .}}{{if .PostText}}
+  <button class="notice-link" type="submit" form="send-link">{{.PostText}}</button>
+</div>{{end}}
+        {{- end}}
         {{template "field" (dict "Name" "redirect" "Label" "Redirect after submit" "Value" .Form.Redirect "Autofocus" (.First "redirect") "Placeholder" "https://yoursite.com/thanks" "Hint" "Defaults to the built-in success page. If this is a full URL, it is also the allowlist for _redirect: any page on that origin is accepted." "Error" (.At "redirect"))}}
         {{template "field" (dict "Name" "webhook_url" "Label" "Webhook URL" "Value" .Form.WebhookURL "Autofocus" (.First "webhook_url") "Placeholder" "https://hooks.slack.com/services/…" "Error" (.At "webhook_url"))}}
         {{template "field" (dict "Name" "webhook_format" "Label" "Webhook format" "Type" "select" "Options" .Formats)}}
@@ -28,7 +33,7 @@
         <p class="card-body">
           Submissions scoring at or above this form's threshold are held for
           review rather than delivered. They stay recoverable in
-          <a class="link" href="/admin/quarantine">Quarantine</a>.
+          <a class="link" href="{{$.Root}}/admin/quarantine">Quarantine</a>.
         </p>
 
         <div class="field-choice field-choice-grid" role="group" aria-label="Spam sensitivity">
@@ -51,14 +56,18 @@
         <button class="btn btn-primary" type="submit">
           <svg class="i"><use href="#ph-check"/></svg>Save changes
         </button>
-        <a class="btn btn-secondary" href="/admin/forms">Cancel</a>
+        <a class="btn btn-secondary" href="{{$.Root}}/admin/forms">Cancel</a>
       </div>
     </form>
+    {{- if and .AsksYes .AsksYes.PostText}}
+    <form id="send-link" method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/send-link"></form>
+    {{- end}}
   </div>
 
   <div class="col-side stack">
     <div class="card">
       <span class="card-title">Endpoint</span>
+      {{- if .Addresses.Has .Kept.ID}}
       {{template "code" (dict "ID" "endpoint-url" "Text" .Address "Copy" "Copy")}}
 
       <p class="card-meta">Paste-ready HTML</p>
@@ -66,13 +75,16 @@
       {{if not (or .Kept.Redirect .Unread)}}
       <span class="field-hint">Set a redirect above to use <code>_redirect</code> from your own site.</span>
       {{end}}
+      {{- else}}
+      {{template "notice" (dict "Kind" "warning" "Text" (.Addresses.Missing "form"))}}
+      {{- end}}
 
       {{if .CanTest}}
       <hr class="hr">
       <!-- Tries the address that is saved, so the button goes while the field
            shows another. A script reports the result here; without one the
            answer is a page. -->
-      <form class="cluster" method="POST" action="/admin/forms/{{.Form.ID}}/test-webhook" data-test-webhook>
+      <form class="cluster" method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/test-webhook" data-test-webhook>
         <button class="btn btn-secondary" type="submit">
           <svg class="i"><use href="#ph-webhooks-logo"/></svg>Test webhook
         </button>
@@ -85,14 +97,15 @@
     <div class="card">
       <span class="card-title">Danger zone</span>
       <p class="card-body">
-        Deleting this form deletes every submission it has ever received, and
-        the endpoint stops accepting new ones.
+        Deleting this form deletes every submission it has ever received
+        {{- if .Addresses.Has .Kept.ID}}, and
+        the endpoint stops accepting new ones{{end}}.
       </p>
       <div class="cluster">
-        <a class="btn btn-secondary" href="/admin/forms/{{.Form.ID}}/export">
+        <a class="btn btn-secondary" href="{{$.Root}}/admin/forms/{{.Form.ID}}/export">
           <svg class="i"><use href="#ph-file-csv"/></svg>Export CSV
         </a>
-        <form method="POST" action="/admin/forms/{{.Form.ID}}/delete"
+        <form method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/delete"
               data-confirm-title="{{.DeleteTitle}}" data-confirm="{{.DeleteQuestion}}">
           <button class="btn btn-danger" type="submit">
             <svg class="i"><use href="#ph-trash"/></svg>Delete form

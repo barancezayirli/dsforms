@@ -60,7 +60,7 @@ func TestUploadFormsReachTheirHandler(t *testing.T) {
 			continue
 		}
 
-		method, ok := routes[normalizePath(f.action)]
+		method, ok := routes[normalizePath(strings.TrimPrefix(f.action, "{{$.Root}}"))]
 		if !ok {
 			t.Errorf("%s posts to a path with no POST route in main.go.\nThe request "+
 				"is answered by the router, not the handler — a 405, after the operator "+

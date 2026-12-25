@@ -358,3 +358,28 @@ func imports(f *ast.File) (out []string) {
 	}
 	return out
 }
+
+// TestANameInASentenceIsOneName: no sign in it reads as the end of the quotes it stands in, nor is
+// it hidden, and nothing is lost that is read.
+func TestANameInASentenceIsOneName(t *testing.T) { // ORG-AC32
+	t.Parallel()
+	for _, sign := range "\"＂“”„‟«»❝❞〝〞〟" {
+		if got := letter.NameInASentence("Acme" + string(sign) + " was closed"); got != "Acme' was closed" {
+			t.Errorf("ORG-AC32 with %q (%U) in it a name stands as %q", sign, sign, got)
+		}
+	}
+	for name, want := range map[string]string{
+		"Boxworks":                   "Boxworks",
+		"Söhne & Co. – l'été, 5″":    "Söhne & Co. – l'été, 5″",
+		"  Box \n works\u2028 now ":  "Box works now",
+		"Bo\u200bx\u00adwor\u2060ks": "Boxworks",
+		"👩\u200d🌾 Farm":              "👩\u200d🌾 Farm",
+		"evil.example":               "evil. example",
+		"a@b":                        "a @ b",
+		"https://evil":               "https: //evil",
+	} {
+		if got := letter.NameInASentence(name); got != want {
+			t.Errorf("ORG-AC32 the name %q stands as %q, want %q", name, got, want)
+		}
+	}
+}

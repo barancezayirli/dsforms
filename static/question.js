@@ -32,6 +32,16 @@
     button.appendChild(line);
   }
 
+  // breakable puts a text into an element, an address in it free to go on to the
+  // next line after its "@", as the pages have it (breakable, in Go).
+  function breakable(el, text) {
+    el.textContent = '';
+    text.split('@').forEach(function (part, i) {
+      if (i) el.append('@', document.createElement('wbr'));
+      el.append(part);
+    });
+  }
+
   // ask puts the question in the page's own box. The answer is taken from the
   // two buttons and from Escape, never from "close": the browser tells of a
   // closing late, when the box may already be asking the next question. Each
@@ -46,9 +56,9 @@
       if (said) yes();
     }
     var heading = $('h2', box);
-    heading.textContent = title || '';
+    breakable(heading, title || '');
     heading.hidden = !title;
-    $('p', box).textContent = text;
+    breakable($('p', box), text);
     words(ok, name || 'Confirm');
     ok.removeAttribute('title');
     ok.onclick = function (e) { e.preventDefault(); answer(true); };
@@ -79,19 +89,25 @@
     var typed = named && form.elements[named] ? form.elements[named].value.replace(TURNS, '').trim() : '';
     if (typed) text = by.getAttribute('data-confirm-named').replace('{}', function () { return typed; });
     var box = $('.question');
+    // What says that nobody was asked stays out of what is sent after a yes.
+    var unasked = function (off) { $$('[data-ask]', form).forEach(function (el) { el.disabled = off; }); };
     // Where the page's box can't be shown, or a yes could not send the form
     // again, the browser's own box asks and the first send goes on.
     if (!box || !box.showModal || !form.requestSubmit) {
-      if (!window.confirm(title ? title + '\n' + text : text)) e.preventDefault();
+      if (window.confirm(title ? title + '\n' + text : text)) unasked(true);
+      else e.preventDefault();
       return;
     }
     e.preventDefault();
-    var name = by ? by.textContent.trim() || by.getAttribute('aria-label') : '';
+    // The server can name the yes itself, where the button says more.
+    var name = form.getAttribute('data-confirm-yes') || (by ? by.textContent.trim() || by.getAttribute('aria-label') : '');
     ask(box, title, text, name, function () {
       answered = form;
+      unasked(true);
       try {
         if (by) form.requestSubmit(by); else form.requestSubmit();
       } finally {
+        unasked(false);
         answered = null;
       }
     });

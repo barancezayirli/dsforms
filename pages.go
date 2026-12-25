@@ -9,7 +9,9 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/handler"
@@ -77,12 +79,30 @@ func parseTemplates() (map[string]*template.Template, error) {
 	return templates, nil
 }
 
+// asOnTheService gives the hosted service its own pages of a failure and of what is not
+// there: they are given no data that says whose program it is. Each is parsed anew, as a set
+// that has sent a page is not changed any more.
+func asOnTheService(templates map[string]*template.Template) {
+	funcs := handler.TemplateFuncs()
+	funcs["onService"] = func() bool { return true }
+	for _, page := range []string{"404.html", "500.html"} {
+		files := []string{"templates/" + page}
+		for _, p := range handler.TemplatePartials {
+			files = append(files, "templates/"+p)
+		}
+		// It was parsed once already, by parseTemplates, so this can't fail.
+		templates[page] = template.Must(template.New(page).Funcs(funcs).ParseFS(templateFS, files...))
+	}
+}
+
 // assetVersion is a short content hash over every embedded static file. Pages
 // append it to their asset URLs as ?v=…, which is what makes the long
 // Cache-Control below safe: the URL changes whenever the bytes do, so an
 // upgraded binary is picked up immediately instead of serving a cached
-// stylesheet for the rest of the hour.
-func assetVersion() string {
+// stylesheet for the rest of the hour. The files are in the program, so it is
+// worked out once: the hosted service asks for it with every organization it
+// opens, and each time would read every file into memory again.
+var assetVersion = sync.OnceValue(func() string {
 	h := sha256.New()
 	err := fs.WalkDir(staticFS, "static", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -103,18 +123,53 @@ func assetVersion() string {
 		return strconv.FormatInt(time.Now().Unix(), 36)
 	}
 	return hex.EncodeToString(h.Sum(nil))[:12]
-}
+})
 
 // staticHandler serves the embedded assets. Cached hard, because every URL
-// carries the content hash from assetVersion.
-func staticHandler() http.Handler {
+// carries the content hash from assetVersion. The sheet of the hosted service is not there
+// on an install.
+func staticHandler(hosted bool) http.Handler {
 	sub, err := fs.Sub(staticFS, "static")
 	if err != nil {
 		log.Fatalf("static assets: %v", err)
 	}
+	// It is in no listing, so that the folder reads the same on both.
+	sub = without{FS: sub, name: "hosted.css", opens: hosted}
 	fileServer := http.FileServer(http.FS(sub))
 	return http.StripPrefix("/static/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		fileServer.ServeHTTP(w, r)
 	}))
+}
+
+// without is a folder of files that does not list one of them, and unless opens is as if
+// that one were not there.
+type without struct {
+	fs.FS
+	name  string
+	opens bool
+}
+
+func (w without) Open(name string) (fs.File, error) {
+	if name == w.name && !w.opens {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+	}
+	f, err := w.FS.Open(name)
+	if err != nil {
+		return f, fmt.Errorf("static assets: %w", err)
+	}
+	if dir, ok := f.(fs.ReadDirFile); ok && name == "." {
+		return listedWithout{dir, w.name}, nil
+	}
+	return f, nil
+}
+
+type listedWithout struct {
+	fs.ReadDirFile
+	name string
+}
+
+func (l listedWithout) ReadDir(n int) ([]fs.DirEntry, error) {
+	all, err := l.ReadDirFile.ReadDir(n)
+	return slices.DeleteFunc(all, func(e fs.DirEntry) bool { return e.Name() == l.name }), err
 }

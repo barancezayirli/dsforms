@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/letter"
-	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
@@ -29,14 +28,16 @@ type ConfirmationMailer interface {
 // Every method is scoped to one waitlist by id. Like SubmitStore this is
 // unauthenticated-request surface.
 type WaitlistSubmitStore interface {
-	CreateEntry(e store.WaitlistEntry) (position int, alreadyJoined bool, err error)
 	GetWaitlist(id string) (store.Waitlist, error)
-	CountEntries(waitlistID string) (int, error)
+	NextPosition(waitlistID string) (int, error)
+	TakeEntry(e store.WaitlistEntry, a store.Allowance) (store.Joined, error)
+	OweConfirmation(id string) error
 }
 
 // WaitlistSubmitHandler handles public waitlist signups via POST /w/{waitlistID}.
 type WaitlistSubmitHandler struct {
 	Store   WaitlistSubmitStore
+	Limits  Limits
 	Mailer  ConfirmationMailer
 	BaseURL string
 	Pages   VisitorPages
@@ -45,7 +46,8 @@ type WaitlistSubmitHandler struct {
 
 // Handle processes a waitlist signup.
 // Flow: lookup waitlist → validate email → honeypot → dedup upsert → position →
-// async confirmation (if ConfirmSubject is set, the signup is new, and a Mailer is configured) → JSON or redirect.
+// async confirmation (if ConfirmSubject is set, the signup is new and does not wait, and a
+// Mailer is configured) → JSON or redirect.
 func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	waitlistID := chi.URLParam(r, "waitlistID")
 	wl, err := h.Store.GetWaitlist(waitlistID)
@@ -101,13 +103,13 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	// Somebody caught is told what a new sign-up would be. The address is never
 	// looked up, or this would say who is on the list, and leave no trace.
 	if trapped(r, "waitlist submit: dropped sign-up for "+waitlistID) {
-		count, err := h.Store.CountEntries(waitlistID)
+		next, err := h.Store.NextPosition(waitlistID)
 		if err != nil {
-			log.Printf("waitlist submit: count %s: %v", waitlistID, err)
+			log.Printf("waitlist submit: next position of %s: %v", waitlistID, err)
 			h.Pages.failed(w, r, aSignup, err)
 			return
 		}
-		respondJoined(w, r, redirectURL, count+1, false)
+		respondJoined(w, r, redirectURL, next, false)
 		return
 	}
 
@@ -125,18 +127,21 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		RawData:    string(rawData),
 		IP:         ExtractIP(r),
 	}
-	position, alreadyJoined, err := h.Store.CreateEntry(entry)
+	joined, err := h.Store.TakeEntry(entry, h.Limits.Allowance())
 	if err != nil {
 		log.Printf("waitlist submit: create entry: %v", err)
 		h.Pages.failed(w, r, aSignup, err)
 		return
 	}
 
-	if !alreadyJoined && wl.ConfirmSubject != "" && h.Mailer != nil {
-		h.Work.Go("email", func() { h.sendConfirmation(wl, email, sender.NameTyped(data), position) })
+	h.Limits.Counted()
+
+	// One who waits gets the confirmation when they are let in.
+	if !joined.Already && !joined.Waits && wl.ConfirmSubject != "" && h.Mailer != nil {
+		h.Work.Go("email", func() { h.sendConfirmation(wl, entry.ID, email, sender.NameTyped(data), joined.Position) })
 	}
 
-	respondJoined(w, r, redirectURL, position, alreadyJoined)
+	respondJoined(w, r, redirectURL, joined.Position, joined.Already)
 }
 
 // respondJoined answers a sign-up that is taken, and one that only looks it.
@@ -155,12 +160,21 @@ func respondJoined(w http.ResponseWriter, r *http.Request, redirectURL string, p
 }
 
 // sendConfirmation sends the confirmation email, recovering from any panic.
-func (h *WaitlistSubmitHandler) sendConfirmation(wl store.Waitlist, email, name string, position int) {
-	safe.Do("waitlist submit: confirmation for "+email, func() {
-		subject, l := letter.ForWaitlist(wl.Name, wl.ConfirmSubject, wl.ConfirmBody,
-			letter.Person{Name: name, Email: email, Position: position})
-		if err := h.Mailer.SendLetter(email, subject, l); err != nil {
-			logUnsent(h.Work, "email", err, "waitlist submit: confirmation email to %s failed: %v", email, err)
+func (h *WaitlistSubmitHandler) sendConfirmation(wl store.Waitlist, id, email, name string, position int) {
+	// Where the log has nobody's address, the sign-up is named by its id.
+	whom := email
+	if h.Work.Hides() {
+		whom = "sign-up " + id
+	}
+	h.Work.Do("waitlist submit: confirmation for "+whom, func() {
+		switch err := Confirm(h.Mailer, wl, email, name, position); {
+		case err == nil, errors.Is(err, ErrLeftOut):
+		case errors.Is(err, ErrHeldBack):
+			if err := h.Store.OweConfirmation(id); err != nil {
+				log.Printf("waitlist submit: %v", err)
+			}
+		default:
+			logUnsent(h.Work, "email", err, "waitlist submit: confirmation email to %s failed: %s", whom, h.Work.Cleaned(err))
 		}
 	})
 }

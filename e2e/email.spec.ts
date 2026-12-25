@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import type { Page } from '@playwright/test';
+import { contrast } from './support/drawn.ts';
 import { expectNoSidewaysScroll } from './support/expect.ts';
 import { expect, test } from './support/test.ts';
 
@@ -13,6 +14,7 @@ interface Letter {
   Facts?: { Name: string; Value: string }[];
   Body?: { Text: string; Own?: boolean }[];
   Items?: { Title: string; Note: string; Value: string }[];
+  MoreFacts?: string; MoreBody?: string; MoreItems?: string;
   Button?: Link; After?: string; Foot: string; FootLink?: Link;
 }
 
@@ -38,6 +40,14 @@ const daily = (names: string[]): Letter => ({
   Foot: 'You get this once a day, only when something was held.',
 });
 
+const named = (word: string): Letter => ({
+  Brand: 'Formward', Mark: true, Title: `Join ${word}`, Intro: `Ada asks you to join ${word}.`,
+  Facts: [{ Name: word, Value: word }], MoreFacts: `And 2 more fields of ${word}.`, Body: [{ Text: word }], MoreBody: `More of ${word}.`,
+  Items: [{ Title: word, Note: word, Value: 'score 6' }], MoreItems: `And 2 more of ${word}.`,
+  Button: { Text: `Join ${word}`, URL: `${site}/invite/x` }, After: `You don't know ${word}?`,
+  Foot: `You get this because of ${word}.`, FootLink: { Text: `Leave ${word}`, URL: site },
+});
+
 const letters = {
   arabic: message('مرحبا يا آدا.'),
   hebrew: message('שלום, עדה!'),
@@ -45,6 +55,10 @@ const letters = {
   daily: daily(['Ada', 'Mehmet Yılmaz', long, 'مرحبا '.repeat(16).trim(), 'mehmet.yilmaz.with.a.long.address@example.net']),
   long: message(long.repeat(5)),
   waitlist: { Brand: long, Title: `You are number 3, ${long}`, Body: [{ Text: `Hi ${long}, see https://boxworks.example/${long}`, Own: true }], Foot: `You get this because you joined ${long}` },
+  // The longest name an organization can have, in quotes and set apart, in a sentence of each part.
+  name: named(`“\u2068${'W'.repeat(60)}\u2069”`),
+  // A word of nobody's quotes, as an email address is.
+  word: named(`${'W'.repeat(48)}@example.com`),
 } satisfies Record<string, Letter>;
 
 let pages: Record<keyof typeof letters, string>;
@@ -124,10 +138,23 @@ for (const width of [390, 1280]) {
 
 // 195 is a phone of 390 at 200 %.
 for (const width of [195, 320, 390, 1280]) {
-  for (const name of ['daily', 'long', 'waitlist', 'arabic'] as const) {
+  for (const name of ['daily', 'long', 'waitlist', 'arabic', 'name', 'word'] as const) {
     test(`T10-S2: at ${width} the ${name} email has no sideways scroll`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.setContent(pages[name]);
+      const cut = await page.evaluate(() => {
+        const beyond: string[] = [];
+        const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        const drawn = document.createRange();
+        while (texts.nextNode()) {
+          const text = texts.currentNode as Text;
+          drawn.selectNodeContents(text);
+          const room = text.parentElement!.closest('a.b')?.getBoundingClientRect() ?? { left: 0, right: innerWidth };
+          if (text.data.trim() && [...drawn.getClientRects()].some(({ left, right }) => left < room.left - 1 || right > room.right + 1)) beyond.push(text.data.trim().slice(0, 40));
+        }
+        return beyond;
+      });
+      expect.soft(cut, 'words beyond the window, or beyond their button').toEqual([]);
       await expectNoSidewaysScroll(page);
     });
   }
@@ -165,5 +192,50 @@ for (const width of [195, 320, 390, 1280]) {
         expect.soft(Math.abs(drawn.top - name[0].top), `score ${i} is on the name's first line`).toBeLessThan(8);
       }
     }
+  });
+}
+
+/** The words of an email, each with its colour and with that of what is behind it, as they are drawn. */
+const coloursOf = (page: Page) =>
+  page.evaluate(() => {
+    const read = (colour: string) => (colour.match(/[\d.]+/g) ?? []).map(Number);
+    const found: { words: string; colour: number[]; on: number[]; button: boolean }[] = [];
+    const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (texts.nextNode()) {
+      const words = texts.currentNode.textContent!.trim();
+      const el = texts.currentNode.parentElement!;
+      if (!words || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      let behind: Element | null = el;
+      while (behind && read(getComputedStyle(behind).backgroundColor)[3] === 0) behind = behind.parentElement;
+      if (!behind) throw new Error(`nothing is behind "${words}"`);
+      found.push({
+        words: words.slice(0, 40), colour: read(getComputedStyle(el).color).slice(0, 3), on: read(getComputedStyle(behind).backgroundColor).slice(0, 3),
+        button: getComputedStyle(behind).borderRadius === '999px',
+      });
+    }
+    return found;
+  });
+
+const [black, white] = [[0, 0, 0], [255, 255, 255]];
+const isDark = (colour: number[]) => contrast(colour, white) > contrast(colour, black);
+
+for (const name of ['english', 'daily', 'waitlist'] as const) {
+  test(`ORG-AC32: the ${name} email is dark where the computer is, light where it is not, and can be read in both`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 900 });
+    const drawn = {} as Record<'light' | 'dark', Awaited<ReturnType<typeof coloursOf>>>;
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      await page.setContent(pages[name]);
+      drawn[colorScheme] = await coloursOf(page);
+      expect(drawn[colorScheme].length, 'the words of the email').toBeGreaterThan(3);
+      const around = await page.evaluate(() => (getComputedStyle(document.body).backgroundColor.match(/[\d.]+/g) ?? []).map(Number));
+      expect.soft(isDark(around), `${colorScheme}: what is around the card is dark`).toBe(colorScheme === 'dark');
+      for (const { words, colour, on, button } of drawn[colorScheme]) {
+        expect.soft(contrast(colour, on), `${colorScheme}: the contrast of "${words}", ${colour} on ${on}`).toBeGreaterThanOrEqual(4.5);
+        // The button stands out from what it is on: light on dark, and dark on light.
+        expect.soft(isDark(on), `${colorScheme}: what is behind "${words}" is dark, ${on}`).toBe((colorScheme === 'dark') !== button);
+      }
+    }
+    expect(drawn.dark.map(({ words }) => words), 'the same words in both').toEqual(drawn.light.map(({ words }) => words));
   });
 }

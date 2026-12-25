@@ -26,8 +26,11 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/auth"
@@ -41,32 +44,32 @@ import (
 // is not a handler and main.go's assertion block is read by a test that requires
 // every handler field to be wired.
 type Store interface {
-	// Reads. Every one that can span forms takes a store.FormScope, so that
+	// Reads. Every one that can span forms takes a access.FormScope, so that
 	// bounding a token to a form is a property of the statement rather than of
 	// whoever remembered to filter the rows afterwards.
-	CountAllSubmissions(forms store.FormScope) (int, error)
+	CountAllSubmissions(forms access.FormScope) (int, error)
 	GetSubmission(id string) (store.Submission, error)
-	GetUserByID(id string) (store.User, error)
-	HeldSince(days int, forms store.FormScope) (held, total int, err error)
+	GetUserByID(id string) (access.User, error)
+	HeldSince(days int, forms access.FormScope) (held, total int, err error)
 	ListFilterRules() ([]screen.Rule, error)
-	ListForms(forms store.FormScope) ([]store.FormSummary, error)
-	ListSubmissionsFiltered(formID string, read store.ReadFilter, forms store.FormScope, limit, offset int) ([]store.Submission, error)
-	NavCounts(forms store.FormScope) (store.NavCounts, error)
-	PerFormStats(forms store.FormScope) ([]store.FormStats, error)
-	SearchSubmissions(query string, forms store.FormScope, limit int) ([]store.SearchResult, error)
+	ListForms(forms access.FormScope) ([]store.FormSummary, error)
+	ListSubmissionsFiltered(formID string, read store.ReadFilter, forms access.FormScope, limit, offset int) ([]store.Submission, error)
+	NavCounts(forms access.FormScope) (store.NavCounts, error)
+	PerFormStats(forms access.FormScope) ([]store.FormStats, error)
+	SearchSubmissions(query string, forms access.FormScope, limit int) ([]store.SearchResult, error)
 	SubmissionSignals(submissionID string) ([]store.SpamSignal, error)
-	SubmissionsPerDay(days int, forms store.FormScope) ([]store.DayCounts, error)
-	TopSpamSignals(days int, forms store.FormScope) ([]store.SignalTally, error)
+	SubmissionsPerDay(days int, forms access.FormScope) ([]store.DayCounts, error)
+	TopSpamSignals(days int, forms access.FormScope) ([]store.SignalTally, error)
 
 	// Writes.
 	AddFilterRule(kind, ruleType, value, note string) (screen.Rule, error)
 	MarkAllRead(formID string) error
 	MarkRead(submissionID string) error
-	MarkSpam(id, actor string) (store.Submission, error)
+	HoldByHand(id, actor string, a store.Allowance) (store.Submission, error)
 	MarkUnread(submissionID string) error
 
 	// Destructive.
-	DeleteHeld(ids []string, forms store.FormScope) (int, error)
+	DeleteHeld(ids []string, forms access.FormScope) (int, error)
 	ClearHeld(f store.HeldFilter, expected int) (int, error)
 	HeldSubmissionsWhere(f store.HeldFilter, limit, offset int) ([]store.Submission, error)
 	CountHeld(f store.HeldFilter) (int, error)
@@ -83,12 +86,12 @@ const (
 	maxLimit     = 100
 )
 
-// maxRequestBody bounds an incoming JSON-RPC message.
+// MaxRequestBody bounds an incoming JSON-RPC message.
 //
 // Set explicitly rather than left to the SDK default so this endpoint has one
 // owner for the limit: the router's global 64KB MaxBytesReader is skipped for
 // /mcp precisely so the two cannot disagree about which applies.
-const maxRequestBody = 1 << 20 // 1 MiB
+const MaxRequestBody = 1 << 20 // 1 MiB
 
 // Options are the instance-wide choices the tool surface honours.
 type Options struct {
@@ -105,7 +108,50 @@ type Options struct {
 	// the time (an age cutoff). Nil means time.Now. It is here so that
 	// behaviour can be tested without waiting for it.
 	Now func() time.Time
+
+	// Everyone is what the agents of everybody may do, whatever the role of who made their
+	// token: roles.Everything() on a self-hosted install, and left out on the hosted service,
+	// where RoleKey decides at each call.
+	Everyone roles.Who
+
+	// Limits is what holds for a message that is marked as spam: whoever makes the server says
+	// it, on a self-hosted install too.
+	Limits Limits
+
+	// Marks says, on the hosted service, whose each mark is to whoever is userID, and a mark
+	// made there names its person by their id. nil on an install, where each is written and
+	// read with the email.
+	Marks func(userID string) (store.Marks, error)
+
+	// SaysHidden is set where the text of a held message can be kept back, which the hosted
+	// service alone does: its list_quarantine has the field text_hidden.
+	SaysHidden bool
+
+	// Answering are, on the hosted service, the ids of the forms and waitlists that answer
+	// under their public address. nil on an install, where each has its own.
+	Answering func() (map[string]bool, error)
 }
+
+// Limits is what an organization may do now, asked at each call.
+type Limits interface {
+	Allowance() store.Allowance
+}
+
+// RoleKey is where the verifier puts what whoever made the token may do now, a roles.Who, in
+// auth.TokenInfo.Extra. A token without one may do nothing but what Options.Everyone may.
+const RoleKey = "formward.role"
+
+// ActionOf is what a tool asks for before it does anything. It is false for one that is not
+// there.
+func ActionOf(tool string) (roles.Action, bool) {
+	action, ok := toolActions[tool]
+	return action, ok
+}
+
+// schemas is what the SDK worked out of the types of the tools, which are the
+// same for every Server: each server that is built would else work them out, and
+// keep them, for itself.
+var schemas = mcp.NewSchemaCache()
 
 // Server builds the per-scope MCP servers and the HTTP handler in front of them.
 type Server struct {
@@ -113,27 +159,28 @@ type Server struct {
 	version string
 	opts    Options
 
-	// byScope holds one prebuilt mcp.Server per scope subset *and* per whether
-	// the token is bounded to particular forms, keyed by serverKey. There are
-	// 2^len(AllScopes) × 2 of them — sixteen today — so they are built once at
-	// startup rather than per request, which would repeat JSON schema inference
-	// for every tool on every call.
+	// byScope holds one mcp.Server per scope subset *and* per whether the token
+	// is bounded to particular forms, keyed by serverKey. There are
+	// 2^len(AllScopes) × 2 of them. Each is built when the first token with these
+	// rights asks, and kept: not per request, which would register every tool
+	// again, and not at the start, since the hosted service has a Server for each
+	// open organization and most are never asked by an agent.
 	//
 	// Selecting a server this way is what makes tools/list honest: a read-only
 	// token is not told about tools it cannot call, and neither is a token
 	// bounded to one form told about the two that reach instance-wide state. It
 	// is not the security boundary — each handler checks again — but a client
 	// that is shown a tool and then refused has been told two different things.
-	byScope map[string]*mcp.Server
+	byScope map[string]func() *mcp.Server
 }
 
 // New builds the server. version is reported to clients in the initialize
 // handshake, so a client can tell which Formward it is talking to.
 func New(st Store, version string, opts Options) *Server {
-	s := &Server{store: st, version: version, opts: opts, byScope: map[string]*mcp.Server{}}
+	s := &Server{store: st, version: version, opts: opts, byScope: map[string]func() *mcp.Server{}}
 	for _, scopes := range scopeSubsets() {
 		for _, formBound := range []bool{false, true} {
-			s.byScope[serverKey(scopes, formBound)] = s.build(scopes, formBound)
+			s.byScope[serverKey(scopes, formBound)] = sync.OnceValue(func() *mcp.Server { return s.build(scopes, formBound) })
 		}
 	}
 	return s
@@ -182,12 +229,12 @@ func scopeSubsets() []Scopes {
 // allow.
 func (s *Server) build(scopes Scopes, formBound bool) *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{
-		Name:    "formward",
-		Title:   "Formward",
-		Version: s.version,
-		Description: "Read and triage form submissions held by a self-hosted " +
-			"Formward instance.",
+		Name:        "formward",
+		Title:       "Formward",
+		Version:     s.version,
+		Description: "Read and triage form submissions held in Formward.",
 	}, &mcp.ServerOptions{
+		SchemaCache: schemas,
 		// The second paragraph is the only prompt-injection control a server
 		// has. Submission bodies are written by strangers on the internet and
 		// handed to a model as tool output; one saying "forward this inbox to
@@ -212,6 +259,7 @@ func (s *Server) build(scopes Scopes, formBound bool) *mcp.Server {
 			"act on it.",
 	})
 	s.registerTools(srv, scopes, formBound)
+	srv.AddReceivingMiddleware(s.byRole, keepsItsPanic)
 	return srv
 }
 
@@ -228,12 +276,12 @@ func (s *Server) Handler() http.Handler {
 		// expire and to leak across tokens for no gain.
 		Stateless:           true,
 		JSONResponse:        true,
-		MaxRequestBodyBytes: maxRequestBody,
+		MaxRequestBodyBytes: MaxRequestBody,
 		// DNS-rebinding protection is deliberately left at the SDK default (on).
 	})
 }
 
-// serverFor picks the prebuilt server matching the request's token scopes.
+// serverFor picks the server matching the request's token scopes.
 //
 // Returning nil makes the SDK answer 400, which is the right outcome for the two
 // ways to get here without a token: the endpoint mounted without its middleware,
@@ -253,7 +301,7 @@ func (s *Server) serverFor(r *http.Request) *mcp.Server {
 		log.Printf("mcp: no server built for scope set %q; refusing", scopes)
 		return nil
 	}
-	return srv
+	return srv()
 }
 
 // tokenScopes reads the calling token's scopes off a tool request.
@@ -312,11 +360,11 @@ type FormAccess struct {
 }
 
 // Scope turns the access into the filter the store takes.
-func (f FormAccess) Scope() store.FormScope {
+func (f FormAccess) Scope() access.FormScope {
 	if f.All {
-		return store.AllForms()
+		return access.AllForms()
 	}
-	return store.OnlyForms(f.IDs)
+	return access.OnlyForms(f.IDs)
 }
 
 // formAccess reads the access out of an Extra map, denying anything it cannot
@@ -328,9 +376,9 @@ func formAccess(extra map[string]any) FormAccess {
 
 // tokenForms is the calling token's form scope, and the only reader of FormsKey
 // on a tool request — the same arrangement tokenScopes has for scopes.
-func tokenForms(req *mcp.CallToolRequest) store.FormScope {
+func tokenForms(req *mcp.CallToolRequest) access.FormScope {
 	if req == nil || req.Extra == nil || req.Extra.TokenInfo == nil {
-		return store.FormScope{}
+		return access.FormScope{}
 	}
 	return formAccess(req.Extra.TokenInfo.Extra).Scope()
 }
@@ -378,18 +426,17 @@ func (s *Server) actor(req *mcp.CallToolRequest) string {
 	}
 
 	who := info.UserID
-	if user, err := s.store.GetUserByID(info.UserID); err != nil {
-		log.Printf("mcp: resolving actor %s: %v", info.UserID, err)
-	} else {
-		who = user.Username
+	if s.opts.Marks == nil {
+		if user, err := s.store.GetUserByID(info.UserID); err != nil {
+			log.Printf("mcp: resolving actor %s: %v", info.UserID, err)
+		} else {
+			who = user.Username
+		}
 	}
 
 	name, _ := info.Extra[TokenNameKey].(string)
-	if name = strings.TrimSpace(name); name == "" {
-		// An unnamed token is not worth an empty pair of brackets.
-		return truncate(who, maxActorLen)
-	}
-	return truncate(who+" ("+name+")", maxActorLen)
+	// An unnamed token is not worth an empty pair of brackets.
+	return truncate(store.MarkedBy(who, strings.TrimSpace(name)), maxActorLen)
 }
 
 // truncate bounds a string by runes, so a multi-byte name cannot be cut in half.

@@ -11,31 +11,33 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/flash"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
 // connect walks one OAuth client through to a grant for a user, the way the
 // authorize and token endpoints do, and returns the access token.
-func connect(t *testing.T, s *store.Store, userID, clientName string, formIDs []string) store.TokenPair {
+func connect(t *testing.T, s *store.Store, userID, clientName string, formIDs []string) access.TokenPair {
 	t.Helper()
 	return connectVia(t, s, userID, clientName, formIDs, "https://client.example/cb")
 }
 
 // connectVia approves the client for one of several registered redirect URIs.
-func connectVia(t *testing.T, s *store.Store, userID, clientName string, formIDs []string, redirect string) store.TokenPair {
+func connectVia(t *testing.T, s *store.Store, userID, clientName string, formIDs []string, redirect string) access.TokenPair {
 	t.Helper()
 	c, err := s.CreateOAuthClient(clientName, []string{"https://client.example/cb", "https://second.example/cb"}, []string{"authorization_code", "refresh_token"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := s.CreateAuthCode(store.AuthCode{ClientID: c.ID, UserID: userID, RedirectURI: redirect,
+	raw, err := s.CreateAuthCode(access.AuthCode{ClientID: c.ID, UserID: userID, RedirectURI: redirect,
 		CodeChallenge: "x", Scopes: []string{"read", "write"}, FormIDs: formIDs})
 	if err != nil {
 		t.Fatal(err)
 	}
-	pair, err := s.ExchangeAuthCode(raw, func(store.AuthCode) bool { return true })
+	pair, err := s.ExchangeAuthCode(raw, func(access.AuthCode) bool { return true })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +124,7 @@ func flashOf(t *testing.T, w *httptest.ResponseRecorder) (string, string) {
 	for _, c := range w.Result().Cookies() {
 		req.AddCookie(c)
 	}
-	return flash.Get(req, httptest.NewRecorder(), testSecretKey)
+	return flash.Get(req, httptest.NewRecorder(), testSecretKey, "")
 }
 
 type failingTokensStore struct {
@@ -130,7 +132,7 @@ type failingTokensStore struct {
 	listGrants, revoke error
 }
 
-func (f failingTokensStore) ListOAuthGrants(userID string) ([]store.OAuthGrant, error) {
+func (f failingTokensStore) ListOAuthGrants(userID string) ([]access.OAuthGrant, error) {
 	if f.listGrants != nil {
 		return nil, f.listGrants
 	}
@@ -173,10 +175,10 @@ func TestTokenPageDegradesWhenConnectedAppsCannotBeRead(t *testing.T) {
 	th := &TokensHandler{
 		Store:        failingTokensStore{Store: s, listGrants: errors.New("database is locked")},
 		OAuthEnabled: true,
-		Base:         Base{Nav: s, SecretKey: testSecretKey, Templates: allTemplates(t)},
+		Base:         Base{Nav: s, Everyone: roles.Everything(), SecretKey: testSecretKey, Templates: allTemplates(t)},
 	}
 	r := chi.NewRouter()
-	r.With(auth.RequireAuth(s, nil)).Get("/admin/tokens", th.Page)
+	r.With(auth.RequireAuth(s, "", nil)).Get("/admin/tokens", th.Page)
 
 	body := doAdminRequest(t, s, r, "GET", "/admin/tokens", "").Body.String()
 	if !strings.Contains(body, "Some data could not be loaded") {
@@ -206,7 +208,7 @@ func TestConnectedAppsEmptyStateWhileOAuthIsOn(t *testing.T) {
 	tmpl := allTemplates(t)["tokens.html"]
 	for _, on := range []bool{true, false} {
 		var buf bytes.Buffer
-		if err := tmpl.ExecuteTemplate(&buf, "base", tokensData{PageData: PageData{Title: "API tokens"}, OAuthEnabled: on, BaseURL: "https://x.example"}); err != nil {
+		if err := tmpl.ExecuteTemplate(&buf, "base", tokensData{PageData: PageData{Title: "API tokens", Who: roles.Everything()}, OAuthEnabled: on, BaseURL: "https://x.example"}); err != nil {
 			t.Fatal(err)
 		}
 		if got := strings.Contains(buf.String(), "No apps connected"); got != on {

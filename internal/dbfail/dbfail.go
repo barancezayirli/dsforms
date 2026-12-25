@@ -12,7 +12,11 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -33,6 +37,13 @@ type Queries struct {
 	n    int
 	fail func(n int) bool
 	away bool // the test's own queries are neither counted nor refused
+	// Nor is what a request leaves to the background, see OfTheRequestAlone.
+	alone bool
+	left  bool // a sweep counts it all the same, see WithWhatIsLeft
+
+	who, last []string // who asked those that n counts, and those of the last During
+
+	with error // what a refused query answers, when not errRefused
 
 	wait   int   // if set, how many milliseconds a new connection waits for a lock
 	waited []int // how many each connection was opened with
@@ -40,21 +51,37 @@ type Queries struct {
 
 var watched sync.Map // the path of a data file → its *Queries
 
+// unsynced has the path of each data file whose writes don't wait for the disk.
+var unsynced sync.Map
+
+const noSync = "PRAGMA synchronous = OFF"
+
 func init() {
 	sqlite.RegisterConnectionHook(func(conn sqlite.ExecQuerierContext, dsn string) error {
 		path, _, _ := sqlfile.Parse(dsn) // the store opens a file: address
-		found, ok := watched.Load(asSQLiteNamesIt(path))
+		path = asSQLiteNamesIt(path)
+		if _, ok := unsynced.Load(path); ok {
+			if _, err := conn.ExecContext(context.Background(), noSync, nil); err != nil {
+				return err
+			}
+		}
+		found, ok := watched.Load(path)
 		if !ok {
 			return nil
 		}
 		q := found.(*Queries)
 		q.mu.Lock()
 		defer q.mu.Unlock()
-		if q.away {
+		who, beside := whoAsks()
+		if q.away || q.alone && beside {
 			return nil
 		}
 		q.n++
+		q.who = append(q.who, who)
 		if q.fail != nil && q.fail(q.n) {
+			if q.with != nil {
+				return q.with
+			}
 			return errRefused
 		}
 		wait, err := waitOf(conn)
@@ -93,6 +120,38 @@ func asSQLiteNamesIt(path string) string {
 	return path
 }
 
+// Unsynced has no write to a database in a file wait until it is on the disk, on the
+// connections there are and on every new one. Only a power cut would tell the difference, and
+// none of these tests has one: a write that fails, or a program that is killed, leaves the
+// same. A sweep writes several times for each thing it asks, and waited for little else.
+func Unsynced(t testing.TB, db *sql.DB) {
+	t.Helper()
+	path := asSQLiteNamesIt(fileOf(t, db))
+	unsynced.Store(path, true)
+	t.Cleanup(func() { unsynced.Delete(path) })
+	for range db.Stats().Idle { // each is held until all are done, so it is another one each time
+		conn, err := db.Conn(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		if _, err := conn.ExecContext(context.Background(), noSync); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// fileOf is the path of a database's file.
+func fileOf(t testing.TB, db *sql.DB) (path string) {
+	t.Helper()
+	var seq int
+	var name string
+	if err := db.QueryRow("PRAGMA database_list").Scan(&seq, &name, &path); err != nil || path == "" {
+		t.Fatalf("the path of the data file: %q, %v", path, err)
+	}
+	return path
+}
+
 // NewFile is the address of a data file of the test's own, to open with
 // store.New. Its connections share what they have read: a new one does not read
 // the whole schema again, which is half the time of a test like these.
@@ -105,17 +164,17 @@ func NewFile(t testing.TB) string {
 // then on each query opens a connection of its own, which is what can be refused.
 func Watch(t testing.TB, db *sql.DB) *Queries {
 	t.Helper()
-	var seq int
-	var name, path string
-	if err := db.QueryRow("PRAGMA database_list").Scan(&seq, &name, &path); err != nil || path == "" {
-		t.Fatalf("the path of the data file: %q, %v", path, err)
-	}
+	Unsynced(t, db)
+	path := fileOf(t, db)
 	// One stays open, or closing the last would write the log back each time.
 	open, err := db.Conn(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	db.SetMaxIdleConns(0)
+	// Nor is there a most of them: a query that waits for its turn is given the connection of
+	// another one that is done with it, so none is opened that could be refused.
+	db.SetMaxOpenConns(0)
 	t.Cleanup(func() { _ = open.Close() })
 	return WatchFile(t, path)
 }
@@ -163,11 +222,21 @@ func (q *Queries) During(fail func(n int) bool, do func()) int {
 		defer q.mu.Unlock()
 		had := q.n
 		q.n, q.fail = 0, fail
+		q.last, q.who = q.who, nil
 		return had
 	}
 	set(fail)
 	do()
 	return set(nil)
+}
+
+// Who is who asked each query that the last During counted, in turn: the function and its line,
+// what that did it for, and whether it was beside the request. With it a test says why a number
+// is not as wanted.
+func (q *Queries) Who() []string {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.last
 }
 
 // Unwatched does something of the test's own, such as putting back what was
@@ -183,20 +252,107 @@ func (q *Queries) Unwatched(do func()) {
 	do()
 }
 
+// OfTheRequestAlone leaves out what a request begins in the background (underway.Work), such
+// as the note of a last use: it goes on beside the request, so that one time it is the third
+// query and another time the fifth, and which query is refused would be a matter of chance.
+func (q *Queries) OfTheRequestAlone() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.alone = true
+}
+
+// WithWhatIsLeft has a sweep (Each) refuse also what a request begins in the background, for a
+// test of what becomes of that, or of a request that waits for some of it, such as for its
+// organization's database to be opened. Which query is the n-th is a matter of chance then, so
+// what the test asks has to hold for any, and it can't ask for a certain one to be refused.
+func (q *Queries) WithWhatIsLeft() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.left = true
+}
+
+// sweeps leaves out what goes on beside the request until done is called, unless a test
+// asked for it.
+func (q *Queries) sweeps() (done func()) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	was := q.alone
+	q.alone = was || !q.left
+	return func() {
+		q.mu.Lock()
+		defer q.mu.Unlock()
+		q.alone = was
+	}
+}
+
+// whoAsks is who has this connection opened, and whether that is something that underway.Work
+// does beside whoever began it. database/sql opens one where it is asked for, as long as a
+// database has no limit of connections, and Watch takes that away.
+func whoAsks() (who string, beside bool) {
+	const program = "github.com/barancezayirli/formward/"
+	steps := 0
+	calls := make([]uintptr, 100)
+	frames := runtime.CallersFrames(calls[:runtime.Callers(2, calls)])
+	for {
+		frame, more := frames.Next()
+		name, ours := strings.CutPrefix(frame.Function, program)
+		file := filepath.Base(frame.File)
+		// Neither this file nor what each query goes through says anything.
+		silent := !ours || file == "dbfail.go" || strings.HasPrefix(name, "internal/dbconn.")
+		if strings.HasPrefix(name, "internal/underway.(*Work).") {
+			return who + ", beside the request", true
+		}
+		switch {
+		case silent || steps == 2:
+		case steps == 1: // many ask through one that writes or lists for all
+			who += ", for "
+			fallthrough
+		default:
+			who += fmt.Sprintf("%s (%s:%d)", name, file, frame.Line)
+			steps++
+		}
+		if !more {
+			return who, false
+		}
+	}
+}
+
 // most is more than anything in the program asks for.
 const most = 60
 
 // Each does one thing again and again, each time with another of its queries
 // refused: with all after it, and then alone. It ends when none is left to
 // refuse. After every time check is told which one it was. It returns how many
-// queries the thing takes when none is refused.
+// queries the thing takes when none is refused. What a request leaves to the
+// background is none of them, see OfTheRequestAlone and WithWhatIsLeft.
 func (q *Queries) Each(t testing.TB, do func(), check func(refused string)) int {
 	t.Helper()
-	for n := 1; n <= most; n++ {
-		for _, on := range []bool{true, false} {
+	return q.EachOf(t, 0, 1, do, check)
+}
+
+// EachOf is one of several parts of Each, counted from 0, which together refuse every query: a
+// long one is done in parts side by side, each with a database of its own.
+func (q *Queries) EachOf(t testing.TB, part, of int, do func(), check func(refused string)) int {
+	t.Helper()
+	return q.sweep(t, part, of, []bool{true, false}, do, check)
+}
+
+// EachAloneOf is EachOf without the times that refuse all after a query too: half of them, for
+// a page that asks a lot.
+func (q *Queries) EachAloneOf(t testing.TB, part, of int, do func(), check func(refused string)) int {
+	t.Helper()
+	return q.sweep(t, part, of, []bool{false}, do, check)
+}
+
+// sweep refuses each query in turn, with all after it or not, as onwards says.
+func (q *Queries) sweep(t testing.TB, part, of int, onwards []bool, do func(), check func(refused string)) int {
+	t.Helper()
+	defer q.sweeps()()
+	for n := 1 + part; n <= most; n += of {
+		for _, on := range onwards {
 			asked := q.During(func(at int) bool { return at == n || on && at > n }, do)
 			if asked < n {
-				if n == 1 {
+				if asked == 0 {
 					t.Fatal("it asks nothing of the database: this test does not reach it")
 				}
 				return asked
@@ -221,6 +377,14 @@ type Kept struct {
 	// another has, and as the answer when the rows were last as they were kept.
 	aside *sql.Conn
 	as    int64
+	last  look
+}
+
+// look is what a comparison of all rows found, and the answer SQLite gave before it.
+type look struct {
+	at      int64
+	changed string
+	same    bool // also in how often each row is there
 }
 
 const copied = "zz_kept_"
@@ -229,6 +393,7 @@ const copied = "zz_kept_"
 // are left out: they follow from the others.
 func Keep(t testing.TB, db *sql.DB) *Kept {
 	t.Helper()
+	Unsynced(t, db)
 	k := &Kept{t: t, db: db}
 	rows, err := db.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite!_%' ESCAPE '!'
 		AND NOT EXISTS (SELECT 1 FROM sqlite_master v WHERE v.sql LIKE 'CREATE VIRTUAL%'
@@ -253,11 +418,7 @@ func Keep(t testing.TB, db *sql.DB) *Kept {
 			exec(fmt.Sprintf("CREATE TABLE %s%s AS SELECT * FROM %s", copied, name, name))
 		}
 	})
-	var seq int
-	var name, path string
-	if err := db.QueryRow("PRAGMA database_list").Scan(&seq, &name, &path); err != nil || path == "" {
-		t.Fatalf("the path of the data file: %q, %v", path, err)
-	}
+	path := fileOf(t, db)
 	// It has a cache of its own: what one cache shares it does not count.
 	own, err := sql.Open("sqlite", sqlfile.Address(path, "mode=ro"))
 	if err != nil {
@@ -280,23 +441,60 @@ func (k *Kept) version() (n int64) {
 	return n
 }
 
-// Back puts every row back to where it was. When nobody has written since, they
-// are there, and it does nothing: a sweep asks far more often than it changes.
+// Back puts every row back to where it was. When they are there it does nothing, also when
+// something else was written since, such as a trigger of a sweep: a sweep asks far more often
+// than it changes, and to write every table again is most of what it costs.
 func (k *Kept) Back() {
 	k.t.Helper()
 	if k.version() == k.as {
 		return
 	}
 	defer func() { k.as = k.version() }()
+	if k.look().same {
+		return
+	}
+	// A rule that the database keeps by a trigger would refuse a table without its rows,
+	// or change what is put back. Those that keep a search are needed for it.
+	rules := k.rules()
 	k.do(func(exec func(string)) {
 		exec("PRAGMA defer_foreign_keys = ON")
+		for name := range rules {
+			exec("DROP TRIGGER " + name)
+		}
 		for _, name := range k.tables {
 			exec("DELETE FROM " + name)
 		}
 		for _, name := range k.tables {
 			exec(fmt.Sprintf("INSERT INTO %s SELECT * FROM %s%s", name, copied, name))
 		}
+		for _, name := range slices.Sorted(maps.Keys(rules)) {
+			exec(rules[name])
+		}
 	})
+}
+
+// rules is the triggers that don't write to a table SQLite keeps for a search, and what
+// makes each.
+func (k *Kept) rules() map[string]string {
+	k.t.Helper()
+	rows, err := k.db.Query(`SELECT name, sql FROM sqlite_master t WHERE type = 'trigger'
+		AND NOT EXISTS (SELECT 1 FROM sqlite_master v WHERE v.sql LIKE 'CREATE VIRTUAL%' AND instr(t.sql, v.name) > 0)`)
+	if err != nil {
+		k.t.Fatal(err)
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var name, makes string
+		if err := rows.Scan(&name, &makes); err != nil {
+			k.t.Fatal(err)
+		}
+		out[name] = makes
+	}
+	if err := rows.Err(); err != nil {
+		k.t.Fatal(err)
+	}
+	return out
 }
 
 func (k *Kept) do(steps func(exec func(string))) {
@@ -323,23 +521,40 @@ func (k *Kept) Changed() string {
 	if k.version() == k.as {
 		return ""
 	}
-	var out string
+	return k.look().changed
+}
+
+// look compares every row, once for all who ask until somebody writes again.
+func (k *Kept) look() look {
+	k.t.Helper()
+	at := k.version()
+	if k.last.at == at {
+		return k.last
+	}
+	// In one go: each query by itself takes the lock of the file and gives it back.
+	k.rows("BEGIN")
+	defer k.rows("COMMIT")
+	now, counts := look{at: at}, []string{}
 	for _, name := range k.tables {
 		for sign, query := range map[string]string{
 			"+ ": fmt.Sprintf("SELECT * FROM %s EXCEPT SELECT * FROM %s%s", name, copied, name),
 			"- ": fmt.Sprintf("SELECT * FROM %s%s EXCEPT SELECT * FROM %s", copied, name, name),
 		} {
 			for _, row := range k.rows(query) {
-				out += sign + name + " " + row + "\n"
+				now.changed += sign + name + " " + row + "\n"
 			}
 		}
+		counts = append(counts, fmt.Sprintf("(SELECT COUNT(*) FROM %s) <> (SELECT COUNT(*) FROM %s%s)", name, copied, name))
 	}
-	return out
+	now.same = now.changed == "" && k.rows("SELECT " + strings.Join(append(counts, "0"), " OR "))[0] == "0"
+	k.last = now
+	return now
 }
 
+// rows asks the connection aside: watched, each of these queries would open another one.
 func (k *Kept) rows(query string) (out []string) {
 	k.t.Helper()
-	rows, err := k.db.Query(query)
+	rows, err := k.aside.QueryContext(context.Background(), query)
 	if err != nil {
 		k.t.Fatalf("%s: %v", query, err)
 	}

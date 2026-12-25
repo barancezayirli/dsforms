@@ -1,6 +1,7 @@
 // What a page looks like once it is drawn: its pixels, and the contrast of what stands on them.
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
+import { until } from './until.ts';
 
 /** A part of the page, from its top left corner. */
 export interface Box {
@@ -61,11 +62,15 @@ export async function inFront(page: Page): Promise<string> {
  * What stands out too little in a part of the open page, scrolled to its top, each with what it is and by how much: text by axe, at 4.5 to 1 whatever
  * its size, and by the drawn pixels what axe leaves open (text over a gradient), the hint in an empty field, and at 3 to
  * 1 the edge of each field and tick box and each icon that has no word beside it.
+ *
+ * What was opened by a click may still be gliding into sight, so a picture counts only when everything is where it was
+ * measured, at the top of the page, before it and after it.
  */
 export async function tooPale(page: Page, within = 'body'): Promise<string[]> {
-  await page.evaluate(() => {
+  const toTheTop = () => page.evaluate(() => {
     for (const el of [document.documentElement, ...document.querySelectorAll('.drawer-scroll')]) el.scrollTo({ top: 0, behavior: 'instant' });
   });
+  await toTheTop();
   const all = { contrastRatio: { normal: { expected: 4.5 }, large: { expected: 4.5 } } };
   const { violations, incomplete } = await new AxeBuilder({ page })
     .include(within)
@@ -75,7 +80,7 @@ export async function tooPale(page: Page, within = 'body'): Promise<string[]> {
   const found = violations.flatMap((v) => v.nodes.map((n) => `${n.target.join(' ')}: ${n.any[0]?.message ?? n.failureSummary}`));
   const open = incomplete.flatMap((v) => v.nodes.map((n) => n.target.join(' ')));
 
-  const parts = await page.evaluate(({ open, within }): Part[] => {
+  const measured = () => page.evaluate(({ open, within }): { parts: Part[]; down: number } => {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 1;
     const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
@@ -159,17 +164,30 @@ export async function tooPale(page: Page, within = 'body'): Promise<string[]> {
       const box = el.getBoundingClientRect();
       if (box.width > 1) add(control ?? el.parentElement!, 'the icon', 3, getComputedStyle(el).color, [seenOf(el, box)]);
     }
-    return out;
+    return { parts: out, down: Math.max(...[document.documentElement, ...document.querySelectorAll('.drawer-scroll')].map((el) => el.scrollTop)) };
   }, { open, within });
 
-  // The same page with nothing written on it, so that only what is behind is left.
-  await page.evaluate(() => {
-    const bare = new CSSStyleSheet();
-    bare.replaceSync('*, *::before, *::after { transition: none !important; animation: none !important; color: transparent !important; caret-color: transparent !important; text-decoration: none !important } ::placeholder { color: transparent !important } svg.i { visibility: hidden !important }');
-    document.adoptedStyleSheets.push(bare);
-  });
-  const behind = await pixels(page, parts.flatMap((p) => p.on), { fullPage: true, distinct: true });
-  await page.evaluate(() => void document.adoptedStyleSheets.pop());
+  /** What is behind each part: the same page with nothing written on it. */
+  const without = async (parts: Part[]) => {
+    await page.evaluate(() => {
+      const bare = new CSSStyleSheet();
+      bare.replaceSync('*, *::before, *::after { transition: none !important; animation: none !important; color: transparent !important; caret-color: transparent !important; text-decoration: none !important } ::placeholder { color: transparent !important } svg.i { visibility: hidden !important }');
+      document.adoptedStyleSheets.push(bare);
+    });
+    const drawn = await pixels(page, parts.flatMap((p) => p.on), { fullPage: true, distinct: true });
+    await page.evaluate(() => void document.adoptedStyleSheets.pop());
+    return drawn;
+  };
+  let moves = '';
+  const { parts, behind } = await until(() => `a picture, and the page does not stand still: ${moves}`, async () => {
+    await toTheTop();
+    const before = await measured();
+    const behind = await without(before.parts);
+    const after = await measured();
+    if (!before.down && JSON.stringify(before) === JSON.stringify(after)) return { parts: before.parts, behind };
+    const moved = before.parts.find((part, i) => JSON.stringify(part) !== JSON.stringify(after.parts[i]));
+    moves = `${moved?.what ?? 'the page'} moves, and it is scrolled ${before.down} and then ${after.down} px down`;
+  }, 5_000);
   let next = 0;
   for (const part of parts) {
     const colours = part.on.flatMap(() => behind[next++]);

@@ -19,7 +19,9 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/barancezayirli/formward/internal/astcheck"
+	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/ownprocess"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // F7: how long a connection may take, and what a stop does not change. The strict
@@ -64,29 +66,30 @@ func mustParse(t *testing.T, s string) time.Duration {
 // come a byte at a time and never end, and one that is kept after an answer.
 func TestAConnectionThatAsksForNothingIsEnded(t *testing.T) { // F7, decided 4
 	t.Parallel()
-	p := installed(t, strict)
-	site := p.start(t)
-	for what, does := range map[string]func(t *testing.T, b *begun){
-		"nothing is asked": func(*testing.T, *begun) {},
-		"headers without an end": func(_ *testing.T, b *begun) {
+	for what, one := range map[string]struct {
+		as   *build
+		does func(t *testing.T, b *begun)
+	}{
+		"nothing is asked": {noHeaders, func(*testing.T, *begun) {}},
+		"headers without an end": {noHeaders, func(_ *testing.T, b *begun) {
 			go trickles(b.conn, "GET /healthz HTTP/1.1\r\nHost: x\r\n"+strings.Repeat("X-More: and more\r\n", 1000))
-		},
-		"a post's headers without an end": func(_ *testing.T, b *begun) {
+		}},
+		"a post's headers without an end": {noHeaders, func(_ *testing.T, b *begun) {
 			go trickles(b.conn, "POST /f/ada HTTP/1.1\r\nHost: x\r\n"+strings.Repeat("X-More: and more\r\n", 1000))
-		},
-		"kept after an answer": func(t *testing.T, b *begun) {
+		}},
+		"kept after an answer": {idle, func(t *testing.T, b *begun) {
 			if _, err := io.WriteString(b.conn, "GET /healthz HTTP/1.1\r\nHost: x\r\n\r\n"); err != nil {
 				t.Fatal(err)
 			}
 			if status, _, err := b.hears(longest); status != http.StatusOK || err != nil {
 				t.Fatalf("F7 /healthz answers %d, %v", status, err)
 			}
-		},
+		}},
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
-			b := newBegun(dial(t, site))
-			does(t, b)
+			b := newBegun(dial(t, installed(t, one.as).start(t)))
+			one.does(t, b)
 			b.isEnded(t, what)
 		})
 	}
@@ -110,7 +113,7 @@ func TestAPostThatNeverEndsIsNotWaitedFor(t *testing.T) { // F7, decided 4
 				t.Run(name+" "+how, func(t *testing.T) {
 					t.Parallel()
 					kind, body := put(long...)
-					b := begins(t, site, path, kind, body)
+					b := isAskedFor(t, site, path, kind, body)
 					go trickles(b.conn, b.rest)
 					b.isEnded(t, name+" that never ends")
 				})
@@ -221,12 +224,12 @@ func TestWhatMayTakeLongIsNotCutOff(t *testing.T) { // F7, decided 4
 	question := begins(t, site, "/mcp", "application/json", initialize, "Authorization: Bearer "+token)
 	kind, body := uploadOf(t, content)
 	upload := begins(t, site, "/admin/backups/import", kind, body.String(), signIn(t, site, "ada", passphrase).cookies(t))
-	letGo := aWriter(t, p.data(newData))
+	letGo := dbfail.HoldTurn(t, p.data(newData))
 	urlencoded, message := asAlways(text("message", "waits for its turn"))
-	waits := begins(t, site, "/f/ada", urlencoded, message)
-	waits.sendsTheRest(t)
+	waits := comesWhole(t, site, "/f/ada", urlencoded, message, "Connection: close")
 
-	later := begins(t, site, "/f/ada", urlencoded, message)
+	later := isAskedFor(t, site, "/f/ada", urlencoded, message)
+	go trickles(later.conn, later.rest[:len(message)/2])
 	if later.isEnded(t, "a post that stopped halfway"); t.Failed() {
 		t.Fatal("F7 no time was up, so the rest tests nothing")
 	}
@@ -322,6 +325,38 @@ func TestAStartThatFailsIsNoGoodEnd(t *testing.T) { // F7, decided 5
 	}
 }
 
+// TestAProgramWhosePortWasTakenInBetweenIsStartedAgain: a test finds a free port,
+// and an outgoing connection can get it before the program does. Nothing else that
+// ends a start is hidden behind another try.
+func TestAProgramWhosePortWasTakenInBetweenIsStartedAgain(t *testing.T) {
+	t.Parallel()
+	const inUse, other = "Error: listen tcp 127.0.0.1:46847: bind: address already in use\n", "Error: the data file is from a newer version\n"
+	for name, tt := range map[string]struct {
+		says   []string // each start in turn, the last one again and again; "" serves
+		starts int
+		said   string
+	}{
+		"serves at once":             {[]string{""}, 1, ""},
+		"taken twice":                {[]string{inUse, inUse, ""}, 3, ""},
+		"taken four times":           {[]string{inUse, inUse, inUse, inUse, ""}, 5, ""},
+		"taken every time":           {[]string{inUse}, 5, inUse},
+		"ends for another reason":    {[]string{other, ""}, 1, other},
+		"taken, then another reason": {[]string{inUse, other, ""}, 2, other},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			starts := 0
+			said := support.AgainIfTaken(func() string {
+				starts++
+				return tt.says[min(starts, len(tt.says))-1]
+			})
+			if starts != tt.starts || said != tt.said {
+				t.Errorf("it was started %d times and said %q, want %d times and %q", starts, said, tt.starts, tt.said)
+			}
+		})
+	}
+}
+
 // TestACommandEndsAsAnyProgramDoes: a signal is for the server to think about. A
 // command that is stopped ends there and then, here while nobody reads its list.
 func TestACommandEndsAsAnyProgramDoes(t *testing.T) { // F7, decided 5
@@ -335,12 +370,13 @@ func TestACommandEndsAsAnyProgramDoes(t *testing.T) { // F7, decided 5
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := cmd.Start(); err != nil {
+		over, err := ownprocess.Start(cmd)
+		if err != nil {
 			t.Fatal(err)
 		}
 		ended := make(chan error, 1)
 		_, err = io.ReadFull(list, make([]byte, 1)) // it has begun to write
-		go func() { ended <- cmd.Wait() }()
+		go func() { err := cmd.Wait(); over(); ended <- err }()
 		if err != nil {
 			t.Fatalf("F7 the list of people has nothing in it: %v", err)
 		}
@@ -402,6 +438,8 @@ func TestEverythingInTheBackgroundIsCounted(t *testing.T) { // F7, decided 6
 		"stop.go":                         "it does the stopping",
 		"internal/underway/underway.go":   "it does the counting",
 		"internal/postbox/postbox.go":     "it is for tests alone",
+		"internal/ownnet/resolver.go":     "it is for tests alone",
+		"internal/dbfail/together.go":     "it is for tests alone",
 		"internal/handler/tokens_made.go": "it only forgets a token that is in memory",
 	}
 	for _, folder := range astcheck.Folders(t, ".") {

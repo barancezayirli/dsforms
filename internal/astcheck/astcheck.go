@@ -25,10 +25,12 @@ package astcheck
 
 import (
 	"go/ast"
+	"go/constant"
 	"go/parser"
 	"go/token"
 	"go/types"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -66,6 +68,29 @@ func Types(fset *token.FileSet, files ...*ast.File) types.Info {
 	found := types.Info{Types: map[ast.Expr]types.TypeAndValue{}}
 	_, _ = (&types.Config{Error: func(error) {}}).Check("checked", fset, files, &found)
 	return found
+}
+
+// Constants are the constants of a type the package in dir declares, tests aside:
+// name to value. The type is asked of the compiler's own check, so it finds one in a
+// block, one beside others and one written as a conversion alike.
+func Constants(t *testing.T, dir, typ string) map[string]string {
+	t.Helper()
+	fset, files := Package(t, dir)
+	checked, _ := (&types.Config{Error: func(error) {}}).Check("checked", fset, slices.Collect(maps.Values(files)), nil)
+	out := map[string]string{}
+	for _, name := range checked.Scope().Names() {
+		c, ok := checked.Scope().Lookup(name).(*types.Const)
+		if !ok || c.Val().Kind() != constant.String {
+			continue
+		}
+		if named, ok := c.Type().(*types.Named); ok && named.Obj().Name() == typ {
+			out[name] = constant.StringVal(c.Val())
+		}
+	}
+	if len(out) == 0 {
+		t.Fatalf("astcheck: %s declares no text constant of the type %s", dir, typ)
+	}
+	return out
 }
 
 // Folders is every folder below root with code of the program in it: tests, what
@@ -107,6 +132,61 @@ func Strings(n ast.Node) (out []string) {
 		return true
 	})
 	return out
+}
+
+// module is what the import path of each package of this program begins with.
+const module = "github.com/barancezayirli/formward/"
+
+// Declared fails for each of these names, written as its import path has it and ".Open",
+// that the package declares no more: a function, a method, a type, a field, a constant or
+// a variable. A matcher that waits for a name of the program finds nothing once that has
+// another one, and its fixtures, which have the name as well, can't tell. root is the folder
+// of the whole program.
+func Declared(t *testing.T, root string, names ...string) {
+	t.Helper()
+	for _, name := range undeclared(t, root, names) {
+		t.Errorf("nothing is called %s any more, so what watches for it sees nothing. Give it the name that this has now.", name)
+	}
+}
+
+func undeclared(t *testing.T, root string, names []string) (gone []string) {
+	t.Helper()
+	for _, full := range names {
+		dot := strings.LastIndex(full, ".")
+		folder, ours := strings.CutPrefix(full[:max(dot, 0)], module)
+		if !ours {
+			t.Fatalf("astcheck: %q is no name of a package of %s", full, module)
+		}
+		if _, err := os.Stat(filepath.Join(root, folder)); err != nil {
+			gone = append(gone, full)
+			continue
+		}
+		_, files := Package(t, filepath.Join(root, folder))
+		there := false
+		for _, f := range files {
+			ast.Inspect(f, func(n ast.Node) bool {
+				var ids []*ast.Ident
+				switch n := n.(type) {
+				case *ast.BlockStmt, *ast.FuncType:
+					return false // the names in there are nobody else's
+				case *ast.FuncDecl:
+					ids = []*ast.Ident{n.Name}
+				case *ast.TypeSpec:
+					ids = []*ast.Ident{n.Name}
+				case *ast.ValueSpec:
+					ids = n.Names
+				case *ast.Field:
+					ids = n.Names
+				}
+				there = there || slices.ContainsFunc(ids, func(id *ast.Ident) bool { return id.Name == full[dot+1:] })
+				return !there
+			})
+		}
+		if !there {
+			gone = append(gone, full)
+		}
+	}
+	return gone
 }
 
 // File parses one source string, for fixtures.

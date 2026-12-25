@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"database/sql"
 	"fmt"
 	"maps"
@@ -155,37 +154,6 @@ func (v *visitor) restore(content []byte) answer {
 	return v.send(req)
 }
 
-// aWriter takes the one turn there is to write to the data file at path, on a pool
-// of its own, and keeps it until it is told to let go.
-func aWriter(t *testing.T, path string) (letGo func()) {
-	t.Helper()
-	other, err := store.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	conn, err := other.DB().Conn(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := conn.ExecContext(context.Background(), "BEGIN IMMEDIATE"); err != nil {
-		t.Fatal(err)
-	}
-	done := false
-	letGo = func() {
-		if done {
-			return
-		}
-		done = true
-		if _, err := conn.ExecContext(context.Background(), "ROLLBACK"); err != nil {
-			t.Error(err)
-		}
-		conn.Close()
-		other.Close()
-	}
-	t.Cleanup(letGo)
-	return letGo
-}
-
 // post is one thing a visitor sends, and where it is kept.
 type post struct {
 	name, path string
@@ -268,7 +236,7 @@ func TestSlow_APostWaitsForAWriterThatTakesLong(t *testing.T) {
 	path := t.TempDir() + "/own.db"
 	r, s := routerWith(t, serverDeps{cfg: config.Config{DBPath: path}})
 	all := posts(t, s)
-	letGo := aWriter(t, path)
+	letGo := dbfail.HoldTurn(t, path)
 
 	type answered struct {
 		post
@@ -362,7 +330,7 @@ func TestAPostThatCannotBeStoredIsNeverAnsweredAsStored(t *testing.T) {
 	t.Run("the turn to write never comes", func(t *testing.T) {
 		t.Parallel()
 		r, s, all, path := start(t)
-		letGo := aWriter(t, path)
+		letGo := dbfail.HoldTurn(t, path)
 		// Not the half minute it really waits: it ends the same way.
 		q := watchQueries(t, s)
 		q.Wait(20)
@@ -407,7 +375,7 @@ func TestWhatOnlyReadsDoesNotWaitForAWriter(t *testing.T) {
 	path := t.TempDir() + "/own.db"
 	r, s := routerWith(t, serverDeps{cfg: config.Config{DBPath: path}})
 	all := posts(t, s)
-	if err := s.CreateSubmission(store.Submission{ID: "read", FormID: "contact", RawData: `{"message":"kept"}`}); err != nil {
+	if _, err := s.TakeSubmission(store.Submission{ID: "read", FormID: "contact", RawData: `{"message":"kept"}`}, store.NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.MarkRead("read"); err != nil {
@@ -417,15 +385,16 @@ func TestWhatOnlyReadsDoesNotWaitForAWriter(t *testing.T) {
 	session := v.cookie("formward_session")
 	t.Setenv("DB_PATH", path)
 	t.Setenv("BACKUP_LOCAL_DIR", t.TempDir())
-	letGo := aWriter(t, path)
-	// Two posts wait too: what reads does not stand in the queue behind them.
+	letGo := dbfail.HoldTurn(t, path)
+	// Two posts wait too: what reads does not stand in the queue behind them. The first of
+	// them has a connection, and the second none until it is its turn.
 	before, waiters := s.DB().Stats().InUse, make(chan answer, 2)
 	for i, p := range all[:2] {
 		go func() { waiters <- p.send(newVisitor(t, r), i+1) }()
 	}
-	if err := support.Until("two posts to wait for their turn", func() (bool, string, error) {
+	if err := support.Until("a post to wait for its turn", func() (bool, string, error) {
 		n := s.DB().Stats().InUse - before
-		return n >= 2, fmt.Sprint(n, " wait"), nil
+		return n >= 1, fmt.Sprint(n, " connections in use"), nil
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -684,7 +653,7 @@ func TestSlow_AnAgentsLastUseIsWhenItAsked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	letGo := aWriter(t, path)
+	letGo := dbfail.HoldTurn(t, path)
 	second := func() time.Time { return time.Now().UTC().Truncate(time.Second) } // as exact as it is stored
 	var before, after time.Time
 	for range 2 {

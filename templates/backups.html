@@ -15,7 +15,7 @@
         <div class="field-key">Journal</div><div class="field-val">{{or .DB.Journal "—"}}</div>
       </div>
       <div class="cluster">
-        <a class="btn btn-primary" href="/admin/backups/export">
+        <a class="btn btn-primary" href="{{$.Root}}/admin/backups/export">
           <svg class="i" aria-hidden="true"><use href="#ph-download-simple"/></svg>Download a copy
         </a>
       </div>
@@ -24,7 +24,7 @@
   </div>
 
   <div class="col-side">
-    <form class="card" method="POST" action="/admin/backups/import" enctype="multipart/form-data"
+    <form class="card" method="POST" action="{{$.Root}}/admin/backups/import" enctype="multipart/form-data"
           data-confirm-title="Replace everything?"
           data-confirm="This replaces everything here with the file. Messages that came in before the restore began are replaced too. Everyone is signed out, you too, and every access token stops working. This can't be undone.">
       <h2 class="card-title">Restore a copy</h2>

@@ -5,13 +5,13 @@
 
 {{template "page-head" (dict "Title" "New waitlist")}}
 
-<form class="stack narrow" method="POST" action="/admin/waitlists/new">
+<form class="stack narrow" method="POST" action="{{$.Root}}/admin/waitlists/new">
   {{template "waitlist-fields" .}}
   <div class="cluster">
     <button class="btn btn-primary" type="submit">
       <svg class="i" aria-hidden="true"><use href="#ph-plus"/></svg>Create waitlist
     </button>
-    <a class="btn btn-secondary" href="/admin/waitlists">Cancel</a>
+    <a class="btn btn-secondary" href="{{$.Root}}/admin/waitlists">Cancel</a>
   </div>
 </form>
 {{end}}

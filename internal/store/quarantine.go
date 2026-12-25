@@ -1,12 +1,14 @@
 package store
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/screen"
 )
 
@@ -52,22 +54,27 @@ var ErrSubmissionGone = errors.New("submission does not exist")
 // caller can say something true. Called only once a held lookup has already come
 // back empty.
 func (s *Store) classifyMissingHeld(id string) error {
+	// A row that is there is accepted, which is what a second restore looks like.
+	return missed(s.conn(), id, "not held", "classifying a missing held row")
+}
+
+// missed says why a change of a message found no row: ErrSubmissionGone, or ErrNotFound, which
+// stays the sentinel for one that is there and is not as was asked for.
+func missed(q dbconn.ExecQuerier, id, there, doing string) error {
 	var isHeld int
-	switch err := s.conn().QueryRow("SELECT is_held FROM submissions WHERE id = ?", id).Scan(&isHeld); {
+	switch err := q.QueryRow("SELECT is_held FROM submissions WHERE id = ? AND "+arrived, id).Scan(&isHeld); {
 	case errors.Is(err, ErrNotFound):
 		return fmt.Errorf("submission %s: %w", id, ErrSubmissionGone)
 	case err != nil:
-		return fmt.Errorf("submission %s: classifying a missing held row: %w", id, err)
+		return fmt.Errorf("submission %s: %s: %w", id, doing, err)
 	default:
-		// The row is there and accepted, which is what a second restore looks
-		// like. ErrNotFound stays the sentinel for that case.
-		return fmt.Errorf("submission %s: not held: %w", id, ErrNotFound)
+		return fmt.Errorf("submission %s: %s: %w", id, there, ErrNotFound)
 	}
 }
 
 // heldColumns is the shared select list for held submissions. Kept in one place
 // so the column order can never drift between the list and single-row scans.
-const heldColumns = `id, form_id, data, ip, read, created_at, is_held, spam_score, held_threshold, notified, held_at`
+const heldColumns = `id, form_id, data, ip, read, created_at, is_held, spam_score, held_threshold, notified, held_at, unread_text, chat_notice, held_until`
 
 // quarantinedSinceExpr is when a submission's time in quarantine started, in SQL:
 // held_at, or created_at where none was recorded. Submission.QuarantinedSince is the
@@ -88,11 +95,8 @@ func heldColumnsFor(alias string) string {
 	return strings.Join(cols, ", ")
 }
 
-// rowScanner is *sql.Row or *sql.Rows.
-type rowScanner interface{ Scan(...any) error }
-
 // scanHeld reads one row of heldColumns. sc is *sql.Row or *sql.Rows.
-func scanHeld(sc rowScanner) (Submission, error) {
+func scanHeld(sc dbconn.RowScanner) (Submission, error) {
 	return scanHeldExtra(sc)
 }
 
@@ -105,7 +109,7 @@ func scanHeld(sc rowScanner) (Submission, error) {
 // every id is a form name. There is exactly one extra column in this codebase,
 // so owning both the column and its destination here removes the hazard rather
 // than documenting it.
-func scanHeldWithFormName(sc rowScanner) (Submission, string, error) {
+func scanHeldWithFormName(sc dbconn.RowScanner) (Submission, string, error) {
 	var formName string
 	sub, err := scanHeldExtra(sc, &formName)
 	return sub, formName, err
@@ -118,29 +122,39 @@ func heldColumnsWithFormName(alias string) string {
 	return heldColumnsFor(alias) + ", f.name"
 }
 
-func scanHeldExtra(sc rowScanner, extra ...any) (Submission, error) {
+func scanHeldExtra(sc dbconn.RowScanner, extra ...any) (Submission, error) {
 	var (
 		sub      Submission
 		rawData  string
 		readInt  int
 		heldInt  int
 		notified int
+		unread   int
+		chat     int
 	)
-	// held_at is scanned into any for the reason scanAPIToken gives: the driver
+	// held_at is scanned into any for the reason access's scanAPIToken gives: the driver
 	// hands back a time.Time for a real value and a plain string for the ''
 	// that means "not held".
-	var heldAt any
+	var heldAt, heldUntil any
 	dest := []any{&sub.ID, &sub.FormID, &rawData, &sub.IP, &readInt, &sub.CreatedAt,
-		&heldInt, &sub.SpamScore, &sub.HeldThreshold, &notified, &heldAt}
+		&heldInt, &sub.SpamScore, &sub.HeldThreshold, &notified, &heldAt, &unread, &chat, &heldUntil}
 	if err := sc.Scan(append(dest, extra...)...); err != nil {
 		return Submission{}, err
 	}
-	sub.HeldAt = sqliteTimeValue(heldAt)
+	sub.HeldAt, sub.HeldUntil = dbconn.TimeValue(heldAt), dbconn.TimeValue(heldUntil)
 	sub.RawData = rawData
 	sub.Read = readInt == 1
 	sub.IsHeld = heldInt == 1
 	sub.Notified = notified == 1
-	sub.Data = decodeSubmissionData(sub.ID, rawData)
+	sub.ChatOwed, sub.ChatTold = chat == chatOwed, chat == chatTold
+	// One above the allowance for spam leaves here without what its sender typed.
+	// Only while it is held: a version before this one can restore it, and then
+	// it is a message like any other.
+	if sub.Hidden = sub.IsHeld && unread == 1; sub.Hidden {
+		sub.RawData, sub.IP, sub.Data = "", "", map[string]string{}
+		return sub, nil
+	}
+	sub.Data = decodeData("submission", sub.ID, rawData)
 	return sub, nil
 }
 
@@ -151,98 +165,17 @@ func scanHeldExtra(sc rowScanner, extra ...any) (Submission, error) {
 // the third copy of a shape the modularity rule says to consolidate at the
 // second. what prefixes the wrapped error, so each caller keeps its own context.
 func (s *Store) querySubmissions(what, query string, args ...any) ([]Submission, error) {
-	rows, err := s.conn().Query(query, args...)
+	subs, err := dbconn.All(s.conn(), scanHeld, query, args...)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", what, err)
-	}
-	defer rows.Close()
-
-	var subs []Submission
-	for rows.Next() {
-		sub, err := scanHeld(rows)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", what, err)
-		}
-		subs = append(subs, sub)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("%s: %w", what, err)
 	}
 	return subs, nil
 }
 
-// CreateHeldSubmission stores a submission that crossed the spam threshold,
-// together with the breakdown that put it there.
-//
-// threshold is the value actually applied at hold time, not today's setting —
-// an operator can move the threshold afterwards, and the quarantine meter has
-// to keep showing what this submission was judged against.
-//
-// The row is written with notified = 0 so RestoreSubmission can tell that the
-// notification was withheld and still owes sending.
-//
-// score and threshold come from the parameters, and sub.SpamScore /
-// sub.HeldThreshold are ignored. That is now the opposite of its sibling:
-// CreateSubmission writes those two fields straight from the struct, because an
-// accepted submission has a real score and the reader was printing zero for it.
-// Two writers, the same two fields, opposite conventions — nothing in the types
-// says which, so passing a populated Submission here silently stores the
-// parameters instead. This comment is the warning, and the reason the struct's
-// own doc names both rules in one place.
-func (s *Store) CreateHeldSubmission(sub Submission, score, threshold int, signals []SpamSignal) error {
-	raw := sub.RawData
-	if raw == "" {
-		b, err := json.Marshal(sub.Data)
-		if err != nil {
-			return fmt.Errorf("create held submission: marshal data: %w", err)
-		}
-		raw = string(b)
-	}
-
-	createdAt := sub.CreatedAt
-	if createdAt.IsZero() {
-		createdAt = time.Now()
-	}
-	createdAt = createdAt.UTC()
-
-	tx, err := s.conn().Begin()
-	if err != nil {
-		return fmt.Errorf("create held submission: begin: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // no-op once Commit succeeds
-
-	if _, err := tx.Exec(`
-		INSERT INTO submissions (id, form_id, data, ip, read, created_at, is_held, spam_score, held_threshold, held_at, notified)
-		VALUES (?, ?, ?, ?, 0, ?, 1, ?, ?, ?, 0)`,
-		sub.ID, sub.FormID, raw, sub.IP, sqliteTimestamp(createdAt), score, threshold, sqliteTimestamp(createdAt),
-	); err != nil {
-		return fmt.Errorf("create held submission: %w", err)
-	}
-
-	for _, sig := range signals {
-		if _, err := tx.Exec(`
-			INSERT INTO spam_signals (submission_id, rule, field, match_text, weight)
-			VALUES (?, ?, ?, ?, ?)`,
-			sub.ID, sig.Check, sig.Field, sig.Match, sig.Weight,
-		); err != nil {
-			return fmt.Errorf("create held submission: signal %s: %w", sig.Check, err)
-		}
-	}
-
-	if err := countRuleHit(tx, sub.RuleID); err != nil {
-		return fmt.Errorf("create held submission: %w", err)
-	}
-
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("create held submission: commit: %w", err)
-	}
-	return nil
-}
-
 // HeldSubmissions returns a page of the quarantine queue, most recently held
 // first. A message marked as spam today sorts above spam held on arrival last
 // week, however long ago it was submitted.
-func (s *Store) HeldSubmissions(forms FormScope, limit, offset int) ([]Submission, error) {
+func (s *Store) HeldSubmissions(forms access.FormScope, limit, offset int) ([]Submission, error) {
 	return s.HeldSubmissionsWhere(HeldFilter{Forms: forms}, limit, offset)
 }
 
@@ -270,7 +203,7 @@ func (s *Store) CountHeld(f HeldFilter) (int, error) {
 	return n, nil
 }
 
-func countHeldWhere(q execQuerier, f HeldFilter) (int, error) {
+func countHeldWhere(q dbconn.ExecQuerier, f HeldFilter) (int, error) {
 	where, args := f.where()
 	var n int
 	if err := q.QueryRow("SELECT COUNT(*) FROM submissions"+where, args...).Scan(&n); err != nil {
@@ -304,147 +237,29 @@ func (s *Store) HeldCount() (int, error) {
 	return n, nil
 }
 
+// reasonsOf is why one message was held. One that waits has none to give, and a hidden
+// one gives the rules and their points alone, as the words that matched, and the field
+// they were in, are the sender's text. One statement, so that no release comes between
+// the look and the reading. It reads no Submission.
+const reasonsOf = `SELECT g.rule,
+	CASE WHEN s.unread_text = 1 AND s.is_held = 1 THEN '' ELSE g.field END,
+	CASE WHEN s.unread_text = 1 AND s.is_held = 1 THEN '' ELSE g.match_text END,
+	g.weight
+	FROM spam_signals g JOIN submissions s ON s.id = g.submission_id
+	WHERE g.submission_id = ? AND s.` + arrived + `
+	ORDER BY g.id`
+
 // SubmissionSignals returns the stored breakdown for a submission, in insertion
 // order — which is the order internal/screen emitted them, and the order the
 // quarantine panel renders them.
 func (s *Store) SubmissionSignals(submissionID string) ([]SpamSignal, error) {
-	rows, err := s.conn().Query(
-		"SELECT rule, field, match_text, weight FROM spam_signals WHERE submission_id = ? ORDER BY id",
-		submissionID,
-	)
+	out, err := dbconn.All(s.conn(), func(sc dbconn.RowScanner) (sig SpamSignal, err error) {
+		return sig, sc.Scan(&sig.Check, &sig.Field, &sig.Match, &sig.Weight)
+	}, reasonsOf, submissionID)
 	if err != nil {
-		return nil, fmt.Errorf("submission signals: %w", err)
-	}
-	defer rows.Close()
-
-	var out []SpamSignal
-	for rows.Next() {
-		var sig SpamSignal
-		if err := rows.Scan(&sig.Check, &sig.Field, &sig.Match, &sig.Weight); err != nil {
-			return nil, fmt.Errorf("submission signals: %w", err)
-		}
-		out = append(out, sig)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("submission signals: %w", err)
 	}
 	return out, nil
-}
-
-// RestoreSubmission moves a held submission back into its form as unread and
-// returns it, so the caller can send the notification that was withheld.
-//
-// The spam_signals rows are deliberately kept. They are the evidence of a false
-// positive, and someone tuning the filter later needs to see what it got wrong.
-func (s *Store) RestoreSubmission(id string) (Submission, error) {
-	// UPDATE … RETURNING rather than update-then-select. With two statements the
-	// row is already restored by the time the re-read runs, so a failure there
-	// returned an error for a submission that *was* restored — and the handler
-	// told the operator "could not be restored", pointing them at the queue
-	// while the submission sat unread in the inbox with its notification never
-	// sent. One statement removes the window entirely.
-	//
-	// The AND is_held = 1 guard is what makes this idempotent: a double-click or
-	// a resubmitted POST affects no rows and returns ErrNotFound rather than
-	// restoring twice and sending the withheld notification twice.
-	tx, err := s.conn().Begin()
-	if err != nil {
-		return Submission{}, fmt.Errorf("restore submission: begin: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // no-op once Commit succeeds
-
-	sub, err := scanHeld(tx.QueryRow(
-		"UPDATE submissions SET is_held = 0, read = 0, held_at = '' WHERE id = ? AND is_held = 1 "+
-			"RETURNING "+heldColumns, id))
-	if err != nil {
-		if errors.Is(err, ErrNotFound) {
-			// The AND is_held = 1 guard makes a second restore affect no rows.
-			// Same question as above: already restored, or gone entirely?
-			// The turn goes back first: an in-memory store has one connection.
-			if err := tx.Rollback(); err != nil {
-				return Submission{}, fmt.Errorf("restore submission: %w", err)
-			}
-			return Submission{}, s.classifyMissingHeld(id)
-		}
-		return Submission{}, fmt.Errorf("restore submission: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return Submission{}, fmt.Errorf("restore submission: commit: %w", err)
-	}
-	return sub, nil
-}
-
-// MarkSpam moves an already-accepted submission into quarantine because an
-// operator said so, and returns it.
-//
-// It is the inverse of RestoreSubmission and is built the same way, for the same
-// reasons: one UPDATE … RETURNING rather than update-then-read, so there is no
-// window in which the row is held but the caller is told it failed; and an
-// `AND is_held = 0` guard, which is what makes a double-clicked mark affect no
-// rows instead of writing a second signal.
-//
-// Three columns are deliberately left alone, and each has a failure behind it:
-//
-//   - notified. This submission was accepted, so its email and webhook already
-//     went. RestoreSubmission's caller re-sends whatever the hold withheld,
-//     gated on notified — so clearing it here would make every later restore
-//     deliver a second copy of a notification the recipient already has.
-//
-//   - spam_score and held_threshold. They record what the filter actually
-//     thought and what bar it applied. Overwriting them would make the
-//     quarantine meter state a number this submission never had, which is the
-//     defect a partial read shipped once already. A manually held submission
-//     therefore shows a score *below* its threshold, which is the truth: no
-//     check fired, a person decided.
-//
-// read is set to 0 on purpose: a submission pulled out for review has not been
-// read by anyone, and a restore should return it to the inbox as unread.
-//
-// The signal row is what stops this from being an unexplained hold. The
-// quarantine breakdown renders signals, and the reader distinguishes "was held,
-// then restored" from "simply passed" by whether any exist — so a held row with
-// none reads as held for no recorded reason. Weight is zero because no rule
-// fired and the score is unchanged; a non-zero weight would make the breakdown
-// sum to more than the score beside it.
-func (s *Store) MarkSpam(id, actor string) (Submission, error) {
-	tx, err := s.conn().Begin()
-	if err != nil {
-		return Submission{}, fmt.Errorf("mark spam: begin: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // no-op once Commit succeeds
-
-	sub, err := scanHeld(tx.QueryRow(
-		"UPDATE submissions SET is_held = 1, read = 0, held_at = ? WHERE id = ? AND is_held = 0 "+
-			"RETURNING "+heldColumns,
-		sqliteTimestamp(time.Now()), id,
-	))
-	if err != nil {
-		if errors.Is(err, ErrNotFound) {
-			// Same two questions as the restore path, opposite way round: the
-			// row is already held, or it does not exist at all.
-			//
-			// Classified through tx, not through s.conn(). An in-memory store
-			// caps the pool at one connection, so asking the Store for a second
-			// one while this transaction still holds the first deadlocks the
-			// call outright — it does not fail, it hangs, which is how this was
-			// found. Using the open transaction is also the more correct read:
-			// it sees the same snapshot the UPDATE just failed against.
-			return Submission{}, classifyMarkSpamMiss(tx, id)
-		}
-		return Submission{}, fmt.Errorf("mark spam: %w", err)
-	}
-
-	if _, err := tx.Exec(
-		"INSERT INTO spam_signals (submission_id, rule, field, match_text, weight) VALUES (?, ?, '', ?, 0)",
-		id, string(screen.CheckManual), actor,
-	); err != nil {
-		return Submission{}, fmt.Errorf("mark spam: signal: %w", err)
-	}
-
-	if err := tx.Commit(); err != nil {
-		return Submission{}, fmt.Errorf("mark spam: commit: %w", err)
-	}
-	return sub, nil
 }
 
 // classifyMarkSpamMiss turns a mark that affected no rows into the specific
@@ -453,24 +268,14 @@ func (s *Store) MarkSpam(id, actor string) (Submission, error) {
 //
 // It takes the querier rather than hanging off *Store precisely so its one
 // caller can hand it the open transaction — see the note at that call site.
-func classifyMarkSpamMiss(q execQuerier, id string) error {
-	var isHeld int
-	switch err := q.QueryRow("SELECT is_held FROM submissions WHERE id = ?", id).Scan(&isHeld); {
-	case errors.Is(err, ErrNotFound):
-		return fmt.Errorf("submission %s: %w", id, ErrSubmissionGone)
-	case err != nil:
-		return fmt.Errorf("submission %s: classifying a failed mark: %w", id, err)
-	default:
-		// The row exists and is already held, which is what a second mark looks
-		// like. ErrNotFound stays the sentinel for "nothing to do here".
-		return fmt.Errorf("submission %s: already held: %w", id, ErrNotFound)
-	}
+func classifyMarkSpamMiss(q dbconn.ExecQuerier, id string) error {
+	return missed(q, id, "already held", "classifying a failed mark")
 }
 
 // MarkNotified records that a restored submission's withheld notification has
 // been sent, so a second restore cannot send it twice.
 func (s *Store) MarkNotified(id string) error {
-	if _, err := s.conn().Exec("UPDATE submissions SET notified = 1 WHERE id = ?", id); err != nil {
+	if _, err := s.conn().Exec("UPDATE submissions SET notified = 1, sending_until = '' WHERE id = ? AND "+arrived, id); err != nil {
 		return fmt.Errorf("mark notified: %w", err)
 	}
 	return nil
@@ -489,62 +294,46 @@ func (s *Store) MarkNotified(id string) error {
 // forms bounds the delete: an id outside the scope matches nothing, and the
 // returned count is what actually went rather than what was asked for, which
 // the caller already relies on.
-func (s *Store) DeleteHeld(ids []string, forms FormScope) (int, error) {
-	// Batched because SQLite caps bound parameters at 32766 (SQLITE_MAX_VARIABLE_NUMBER).
-	// One IN (?,?,…) over an unbounded list fails outright with "too many SQL
-	// variables" — which is how "Empty quarantine" used to break on exactly the
-	// large queue that needed emptying. Callers here are bounded by a page of
-	// checkboxes, but the limit is a property of the statement, not the caller.
-	// To clear the whole queue use ClearShownHeld, which binds no ids.
-	const batch = 500
-
+func (s *Store) DeleteHeld(ids []string, forms access.FormScope) (int, error) {
+	// In pieces, so that no one write holds the others up for as long as the list is.
+	const piece = 500
+	scopeClause, scopeArgs := forms.Clause("form_id")
 	total := 0
-	for len(ids) > 0 {
-		n := batch
-		if len(ids) < n {
-			n = len(ids)
-		}
-		chunk := ids[:n]
-		ids = ids[n:]
-
-		placeholders := make([]string, len(chunk))
-		args := make([]any, 0, len(chunk))
-		for i, id := range chunk {
-			placeholders[i] = "?"
-			args = append(args, id)
-		}
-		scopeClause, scopeArgs := forms.clause("form_id")
-		args = append(args, scopeArgs...)
-		query := "DELETE FROM submissions WHERE is_held = 1 AND id IN (" +
-			strings.Join(placeholders, ",") + ")" + scopeClause
+	for chunk := range slices.Chunk(ids, piece) {
 		// The running total is returned *with* the error, not discarded. Each
-		// batch autocommits on its own, so a failure in batch three leaves the
+		// piece autocommits on its own, so a failure in the third leaves the
 		// first two permanently deleted — and returning 0 there tells the
 		// operator nothing went when a thousand rows did. That is the same
 		// untruth this function's count was added to prevent, inverted.
-		res, err := s.conn().Exec(query, args...)
+		n, err := dbconn.Changed(s.conn().Exec("DELETE FROM submissions WHERE is_held = 1 AND id"+dbconn.InList+scopeClause,
+			append([]any{dbconn.List(chunk)}, scopeArgs...)...))
 		if err != nil {
 			return total, fmt.Errorf("delete held: after %d rows: %w", total, err)
 		}
-		affected, err := res.RowsAffected()
-		if err != nil {
-			return total, fmt.Errorf("delete held: after %d rows: %w", total, err)
-		}
-		total += int(affected)
+		total += n
 	}
 	return total, nil
 }
+
+// HeldWithoutDays is how long a held message without days of its own is kept: every one
+// of an install.
+const HeldWithoutDays = 30 * 24 * time.Hour
 
 // PurgeHeldOlderThan deletes held submissions that entered quarantine before
 // cutoff and returns how many went. A message marked as spam gets the full
 // retention window from the day it was marked, however old the message is.
 // Rows with no held_at recorded fall back to created_at; see quarantinedSinceExpr.
+// One that has a last day of its own is DropHeld's and stays here.
 // The caller supplies the cutoff rather than a duration so the sweep is
 // testable without sleeping.
 func (s *Store) PurgeHeldOlderThan(cutoff time.Time) (int, error) {
-	n, err := deleteHeldWhere(s.conn(), HeldFilter{Forms: AllForms(), HeldBefore: cutoff})
+	where, args := HeldFilter{Forms: access.AllForms(), HeldBefore: cutoff, undated: true}.where()
+	n, err := s.inPieces(func() (int, error) {
+		return dbconn.Changed(s.conn().Exec("DELETE FROM submissions WHERE rowid IN (SELECT rowid FROM submissions"+where+" LIMIT ?)",
+			append(slices.Clone(args), Piece)...))
+	})
 	if err != nil {
-		return 0, fmt.Errorf("purge held: %w", err)
+		return n, fmt.Errorf("purge held: %w", err)
 	}
 	return n, nil
 }
@@ -556,8 +345,8 @@ func (s *Store) PurgeHeldOlderThan(cutoff time.Time) (int, error) {
 // Under a form scope it returns two of them: a waitlist entry belongs to no
 // form, so that count is left unmeasured and WaitlistKnown says so rather than
 // reporting a zero nothing looked for.
-func (s *Store) NavCounts(forms FormScope) (NavCounts, error) {
-	scopeClause, scopeArgs := forms.clause("form_id")
+func (s *Store) NavCounts(forms access.FormScope) (NavCounts, error) {
+	scopeClause, scopeArgs := forms.Clause("form_id")
 	args := append(append([]any{}, scopeArgs...), scopeArgs...)
 
 	n := NavCounts{WaitlistKnown: forms.All()}
@@ -570,7 +359,7 @@ func (s *Store) NavCounts(forms FormScope) (NavCounts, error) {
 	// page render into two round trips.
 	if n.WaitlistKnown {
 		query += `,
-			(SELECT COUNT(*) FROM waitlist_entries)`
+			(SELECT COUNT(*) FROM waitlist_entries WHERE ` + onList + `)`
 	}
 
 	row := s.conn().QueryRow(query, args...)

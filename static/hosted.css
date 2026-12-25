@@ -1,0 +1,66 @@
+/* What only the hosted service shows: the menu of organizations, its people, and an invite's
+   two answers. Tokens and parts are those of the other sheets, which are loaded before this. */
+
+/* A box among the fields stands as far from the next one as they do from each other. */
+.notice:has(+ .field) { margin-bottom: 16px; }
+
+/* — the menu of organizations — */
+.switch { position: relative; }
+.switch > summary { list-style: none; cursor: pointer; padding-left: 8px; background: var(--well); color: var(--ink); font-weight: 650; }
+.switch > summary::-webkit-details-marker { display: none; }
+.switch > summary:hover { background: var(--wash); }
+.switch > summary .person-face { background: var(--button); color: var(--on-button); }
+/* A card over what stands below it, which stays where it is. The side column cuts what
+   leaves it, so the card's shadow is one that ends inside the column's padding. */
+.switch-list { position: absolute; z-index: 1; top: 100%; left: 0; width: 100%; margin-top: 6px; padding: 6px; border-radius: var(--radius-lg); background: var(--sheet); box-shadow: var(--shadow-sm); }
+.switch-list .nav-item { justify-content: flex-start; padding-left: 8px; }
+.switch-list .label { display: block; }
+.switch-list .nav-item > .i { color: var(--blue); }
+/* Beside the narrow menu the card is wider than it, so it is not held inside. */
+@media (min-width: 641px) {
+  body.rail .sidebar:has(.switch[open]) { z-index: 40; }
+  body.rail .switch-list { position: fixed; top: auto; left: auto; width: calc(var(--sidebar-w) - 28px); }
+}
+@media (min-width: 641px) and (max-width: 860px) {
+  body:not(.rail-manual) .sidebar:has(.switch[open]) { z-index: 40; }
+  body:not(.rail-manual) .switch-list { position: fixed; top: auto; left: auto; width: calc(var(--sidebar-w) - 28px); }
+}
+
+/* — a person whose email is their name — */
+.person-one .person-text { flex: 1; min-width: 0; }
+/* One line where the address fits, else two, broken before the "@" (its <wbr>); a half that is
+   longer than the line is cut. "you" has its place at the end of the last line. */
+.person-line { display: flex; align-items: flex-end; gap: 4px; min-width: 0; }
+.split > .person-one { max-width: 100%; }
+
+/* — the table of members — */
+.members select { width: auto; }
+/* The email has the room that the others leave. From the width where the rows are a table,
+   "Save" stands under the choice, so that picking a role moves no column. */
+@media (min-width: 641px) {
+  .members td:first-child { width: 100%; max-width: 0; }
+  .role-choice { flex-direction: column; align-items: flex-start; gap: 4px; }
+}
+/* On a phone what takes somebody out stands on a line of its own, under what is said of
+   them, as the buttons of an invite do; the order seen is that of the page. */
+@media (max-width: 640px) {
+  .list.members tbody td:first-child { grid-column: 1 / -1; }
+  .list.members tbody td.list-end { grid-column: 1 / -1; grid-row: auto; justify-self: end; padding-top: 6px; }
+  .members select { min-height: 44px; }
+}
+/* What each role can do goes under the table before the table gets narrow. */
+.members-row > .col-main { flex-basis: 600px; }
+
+/* — the invite, and the first organization — */
+.answers { display: flex; gap: 12px; }
+.answers > form { flex: 1; min-width: 0; }
+.name-form { margin-top: 14px; }
+
+/* — the plan — */
+/* More than there is place for: the bar is the dark one, and its number is bold. */
+.meter-over > i { background: var(--chart-held); }
+.has { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; padding: 0; list-style: none; font-size: 14px; }
+.has li { display: flex; align-items: center; gap: 8px; }
+/* The rows of what is used stand apart as drawn, and a bar clear of the line under it. */
+.signals.usage { gap: 20px; }
+.signals.usage .card-meta { margin-top: 8px; }

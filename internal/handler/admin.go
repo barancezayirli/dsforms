@@ -3,7 +3,9 @@ package handler
 import (
 	"fmt"
 	"net/http"
+	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -16,13 +18,19 @@ import (
 // only GetForm. Splitting it is a separate change; naming the surface is the
 // precondition for seeing that it wants splitting.
 type AdminStore interface {
-	CountAllSubmissions(forms store.FormScope) (int, error)
+	TellCameIn(formID, waitlistID, userID string, since func() (time.Time, error), now time.Time) (store.CameIn, error)
+	reasoned
+
+	Waiting(forms access.FormScope) ([]store.WaitingDay, error)
+	OldestWaiting(formID string) (time.Time, error)
+	Tally(month string) (store.Tally, error)
+	CountAllSubmissions(forms access.FormScope) (int, error)
 	CountSubmissions(formID string) (int, error)
 	CreateForm(f store.Form) error
 	DeleteForm(id string) error
 	DeleteSubmission(id string) error
 	DeleteSubmissions(formID string, ids []string) (int, error)
-	Forms(forms store.FormScope) ([]store.Form, error)
+	Forms(forms access.FormScope) ([]store.Form, error)
 	GetForm(id string) (store.Form, error)
 	GetSubmission(id string) (store.Submission, error)
 	HeldCountForForm(formID string) (int, error)
@@ -31,8 +39,7 @@ type AdminStore interface {
 	MarkAllRead(formID string) error
 	MarkRead(submissionID string) error
 	Neighbours(formID, subID string) (newerID, olderID string, position, total int, err error)
-	PerFormStats(forms store.FormScope) ([]store.FormStats, error)
-	SubmissionSignals(submissionID string) ([]store.SpamSignal, error)
+	PerFormStats(forms access.FormScope) ([]store.FormStats, error)
 	SubmissionsPerFormPerDay(days int) (map[string][]int, error)
 	UnreadCount(formID string) (int, error)
 	UpdateForm(f store.Form) error
@@ -42,7 +49,16 @@ type AdminStore interface {
 type AdminHandler struct {
 	Base
 	Store   AdminStore
+	Limits  Limits
 	Webhook WebhookSender
+	// DefaultThreshold is the score that holds a message of a form with none of its own.
+	DefaultThreshold int
+	// MayTest says, where test messages are limited, why this one is not sent, or "". nil
+	// on an install, which sends each.
+	MayTest func() (refusal string)
+	// Consents is asked, where an address outside of the organization has to say yes before
+	// messages go there. nil on an install, which writes to whomever it is told.
+	Consents Consents
 }
 
 // FlashData holds a flash message for display in templates via .Flash.Type and .Flash.Message.
@@ -63,6 +79,6 @@ func newFlash(msgType, message string) *FlashData {
 func (h *AdminHandler) Success(w http.ResponseWriter, r *http.Request) {
 	err := writeVisitorPage(w, h.Templates, "success.html", http.StatusOK, map[string]any{"AssetVer": h.AssetVer})
 	if err != nil {
-		h.broke(w, fmt.Errorf("success.html: %w", err))
+		h.Broke(w, fmt.Errorf("success.html: %w", err))
 	}
 }

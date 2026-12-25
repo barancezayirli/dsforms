@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -404,30 +405,84 @@ func TestMCPOAuth(t *testing.T) {
 	}
 }
 
+// ofTheService are the settings that docs/configuration.md leaves out, and why: it is the
+// guide to an install, which has none of them.
+var ofTheService = map[string]string{
+	"HOSTED_DIR":    "with it the program is the hosted service, and no install",
+	"TERMS_URL":     "an install has no sign-up, so nobody accepts anything there",
+	"PRIVACY_URL":   "as TERMS_URL",
+	"TERMS_VERSION": "as TERMS_URL",
+	"OWN_ADDRESSES": "whoever runs an install makes its webhooks",
+	"CONTACT_EMAIL": "an install has no plan to ask more of",
+}
+
+var (
+	readsOne = regexp.MustCompile(`(?:envOr\w*|Getenv|LookupEnv|requireEnv)\("([^"]+)"`)
+	namesOne = regexp.MustCompile(`"([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)"`) // also one that is read by way of a list
+)
+
+// variables are the settings that a source reads or names.
+func variables(src string) (names []string) {
+	for _, form := range []*regexp.Regexp{readsOne, namesOne} {
+		for _, m := range form.FindAllStringSubmatch(src, -1) {
+			names = append(names, m[1])
+		}
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
 // TestEveryVariableIsDocumented. docs/configuration.md is the reference an
 // operator reads, and it fell behind: every MCP variable shipped without a row
-// there. This reads the names Load actually reads, from this package's source,
-// so a variable added later fails here until it is documented.
+// there. This reads the names from every file of this package that is no test,
+// so a variable added later fails here until it is documented, or is named above
+// with a reason.
 func TestEveryVariableIsDocumented(t *testing.T) {
 	t.Parallel()
+	for src, want := range map[string]string{
+		`os.Getenv("PORT")`: "PORT", `envOrInt("RATE_BURST", 5)`: "RATE_BURST", `{"SMTP_HOST", "the server"}, {"SMTP_FROM", "x"}`: "SMTP_FROM SMTP_HOST",
+		`panic("SECRET_KEY is not set")`: "", `"GET", "UTC"`: "",
+	} {
+		if got := strings.Join(variables(src), " "); got != want {
+			t.Errorf("in %s this sees %q, want %q", src, got, want)
+		}
+	}
 
-	src, err := os.ReadFile("config.go")
+	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	read := regexp.MustCompile(`(?:envOr\w*|os\.Getenv|requireEnv)\("([A-Z_]+)"`).FindAllStringSubmatch(string(src), -1)
-	// A floor, so a pattern that silently matches nothing cannot pass.
-	if len(read) < 15 {
-		t.Fatalf("found only %d variables in config.go; the scan is not seeing them", len(read))
-	}
-
 	doc, err := os.ReadFile("../../docs/configuration.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, m := range read {
-		if !strings.Contains(string(doc), "| `"+m[1]+"` |") {
-			t.Errorf("%s is read by config.go but has no row in docs/configuration.md", m[1])
+	read := map[string]bool{}
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := variables(string(src))
+		// A floor, so a pattern that silently matches nothing cannot pass.
+		if file == "config.go" && len(found) < 15 {
+			t.Fatalf("found only %d variables in config.go; the scan is not seeing them", len(found))
+		}
+		for _, name := range found {
+			read[name] = true
+			if ofTheService[name] == "" && !strings.Contains(string(doc), "| `"+name+"` |") {
+				t.Errorf("%s is read by %s but has no row in docs/configuration.md", name, file)
+			}
+		}
+	}
+	for name, why := range ofTheService {
+		if !read[name] {
+			t.Errorf("%s is left out of the guide (%s), and nothing here reads it any more", name, why)
+		}
+		if strings.Contains(string(doc), "`"+name+"`") {
+			t.Errorf("%s is said to be left out of the guide, and docs/configuration.md has it", name)
 		}
 	}
 }

@@ -11,8 +11,11 @@ import (
 	"path/filepath"
 	"reflect"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/flash"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -24,7 +27,7 @@ import (
 // handler, so a *store.Store here was a second, wider route to the database from
 // handlers that had already declared the narrow one they use.
 type NavCounter interface {
-	NavCounts(forms store.FormScope) (store.NavCounts, error)
+	NavCounts(forms access.FormScope) (store.NavCounts, error)
 }
 
 // Base is the state every admin handler needs, and every admin handler embeds
@@ -35,6 +38,10 @@ type NavCounter interface {
 // database card, the version chip), and copying those into every handler — and
 // into every per-page data struct — is how they drift apart.
 type Base struct {
+	// Marks says whose each mark of a message is to whoever is userID, on the hosted
+	// service: nil on an install, where each reads a mark as it was written.
+	Marks func(userID string) (store.Marks, error)
+
 	Nav       NavCounter
 	SecretKey string
 	BaseURL   string
@@ -56,6 +63,54 @@ type Base struct {
 	// unknown rather than as a guess.
 	Journal   string
 	Templates map[string]*template.Template
+
+	// Root is what stands before /admin in every address of these pages: empty on
+	// a self-hosted install, and what urlsafe.Root made of an organization on
+	// hosted. Never anything a request brought.
+	Root string
+
+	// Hosted says that these are the pages of one organization of the hosted service,
+	// which have nothing of what belongs to an install's owner: Users, Backups, the
+	// account and the database.
+	Hosted bool
+
+	// Team is who else is in the organization, for the words of a refusal. An install has
+	// none.
+	Team Team
+
+	// Plan is what the plan of the organization is asked, on the hosted service: nil on
+	// an install, which has no limit.
+	Plan PlanAsked
+
+	// Answering are the ids of the forms and waitlists of the organization that answer
+	// under their public address, on the hosted service: nil on an install.
+	Answering func() (map[string]bool, error)
+
+	// Switching fills the menu that changes between organizations. An install has none.
+	Switching Switching
+
+	// Everyone is what everybody who signs in may do, whatever their role:
+	// roles.Everything() on a self-hosted install. On the hosted service it is left out, and
+	// the role that the front door read for the request decides.
+	Everyone roles.Who
+}
+
+// Switching is where somebody can go from the organization they are in.
+type Switching interface {
+	// Places is the organizations of the person and the invites that wait for them.
+	Places(userID string) ([]MenuPlace, error)
+}
+
+// Can says whether whoever sent this request may do this. Every route and every button
+// asks it.
+func (b *Base) Can(r *http.Request, a roles.Action) bool { return b.who(r).Can(a) }
+
+// who is whoever sent this request.
+func (b *Base) who(r *http.Request) roles.Who {
+	if b.Everyone == (roles.Who{}) {
+		return roles.From(r.Context())
+	}
+	return b.Everyone
 }
 
 // DBStatus fills the sidebar's database card.
@@ -74,10 +129,12 @@ type PageData struct {
 	Query       string // current search term, so the header input keeps it
 	Version     string
 	AssetVer    string
-	CurrentUser store.User
+	CurrentUser access.User
 	Flash       *FlashData
-	Nav         store.NavCounts
-	DB          DBStatus
+	// Released is the box of what "Not spam" left to wait, in place of a Flash.
+	Released map[string]any
+	Nav      store.NavCounts
+	DB       DBStatus
 
 	// Degraded means some of the data on this page could not be loaded, so the
 	// page can say so instead of presenting the gaps as facts.
@@ -99,7 +156,30 @@ type PageData struct {
 	// FocusElsewhere is set by a page that puts the focus on something of its
 	// own after an action. Without it the notice of what happened takes it.
 	FocusElsewhere bool
+
+	// Root is Base.Root, for the links of the page.
+	Root   string
+	Hosted bool // as Base.Hosted
+
+	// Who is whoever looks at the page.
+	Who roles.Who
+
+	// Places is the menu that changes between organizations; an install has none.
+	Places []MenuPlace
 }
+
+// OpenPlace is the organization that the page is of.
+func (p PageData) OpenPlace() MenuPlace {
+	for _, one := range p.Places {
+		if one.Open {
+			return one
+		}
+	}
+	return MenuPlace{}
+}
+
+// Can is Base.Can for a template: {{if .Can "delete"}}.
+func (p PageData) Can(a roles.Action) bool { return p.Who.Can(a) }
 
 // navGroups maps a sidebar item to the group heading above it. The header
 // breadcrumb shows that group over the page title, so deriving it here keeps the
@@ -115,6 +195,10 @@ var navGroups = map[string]string{
 	"tokens":     "System",
 	"account":    "System",
 	"backups":    "System",
+
+	"organization": "System",
+	"members":      "System",
+	"plan":         "System",
 }
 
 // Shell builds the shell state for one request.
@@ -138,7 +222,7 @@ var navGroups = map[string]string{
 // does not set Degraded, on the reasoning recorded there.
 func (b *Base) Shell(w http.ResponseWriter, r *http.Request, title, active string) PageData {
 	user, _ := auth.UserFromContext(r.Context())
-	flashType, flashMsg := flash.Get(r, w, b.SecretKey)
+	flashType, flashMsg := flash.Get(r, w, b.SecretKey, b.Root)
 
 	data := PageData{
 		Title:       title,
@@ -150,6 +234,27 @@ func (b *Base) Shell(w http.ResponseWriter, r *http.Request, title, active strin
 		CurrentUser: user,
 		Flash:       newFlash(flashType, flashMsg),
 		DB:          b.dbStatus(),
+		Root:        b.Root,
+		Hosted:      b.Hosted,
+		Who:         b.who(r),
+	}
+
+	if data.Flash != nil && data.Flash.Type == waitingNotice {
+		box, whole := b.releasedBox(r, data.Flash.Message)
+		if box != nil {
+			box["Focus"] = true
+		}
+		data.Released, data.Flash = box, nil
+		data.Degraded = data.Degraded || !whole
+	}
+
+	if !isNil(b.Switching) {
+		places, err := b.Switching.Places(user.ID)
+		if err != nil {
+			log.Printf("page: the menu of organizations: %v", err)
+			data.Degraded = true
+		}
+		data.Places = places
 	}
 
 	if isNil(b.Nav) {
@@ -161,7 +266,7 @@ func (b *Base) Shell(w http.ResponseWriter, r *http.Request, title, active strin
 		data.Degraded = true
 		return data
 	}
-	counts, err := b.Nav.NavCounts(store.AllForms())
+	counts, err := b.Nav.NavCounts(access.AllForms())
 	if err != nil {
 		// A zeroed badge is indistinguishable from an empty queue, so the
 		// failure is recorded rather than only logged.
@@ -171,6 +276,11 @@ func (b *Base) Shell(w http.ResponseWriter, r *http.Request, title, active strin
 	}
 	data.Nav = counts
 	return data
+}
+
+// tell leaves a notice for the next page of the same organization.
+func (b *Base) tell(w http.ResponseWriter, kind, message string) {
+	flash.Set(w, b.SecretKey, b.Root, kind, message)
 }
 
 // isNil reports whether an interface holds nothing usable.
@@ -269,6 +379,17 @@ func humanBytes(n int64) string {
 	return fmt.Sprintf("%.1f %cB", float64(n)/float64(div), suffixes[exp])
 }
 
+// Icon is the mark of a notice that has another one than its kind gives.
+func (f *FlashData) Icon() string {
+	switch f.Type {
+	case refusedNotice:
+		return "warning"
+	case waitingNotice:
+		return clockIcon
+	}
+	return ""
+}
+
 // Kind is the kind of notice a message is shown as.
 func (f *FlashData) Kind() string {
 	if f.Type == "error" {
@@ -303,8 +424,8 @@ func writePage(w http.ResponseWriter, tmpl *template.Template, name string, stat
 
 // ErrorPage answers with one of the pages for what went wrong (404.html,
 // 500.html), and with a few plain words when that page can't be made either.
-func ErrorPage(w http.ResponseWriter, templates map[string]*template.Template, name string, status int, words, assetVer string) {
-	if err := WritePage(w, templates[name], name, status, map[string]any{"AssetVer": assetVer}); err != nil {
+func ErrorPage(w http.ResponseWriter, templates map[string]*template.Template, name string, status int, words, assetVer, root string) {
+	if err := WritePage(w, templates[name], name, status, map[string]any{"AssetVer": assetVer, "Root": root}); err != nil {
 		log.Printf("error page: %v", err)
 		http.Error(w, words, status)
 	}
@@ -317,7 +438,7 @@ func found[T any](b *Base, w http.ResponseWriter, r *http.Request, what string, 
 	case errors.Is(err, store.ErrNotFound):
 		b.NotFound(w, r)
 	case err != nil:
-		b.broke(w, fmt.Errorf("get %s: %w", what, err))
+		b.Broke(w, fmt.Errorf("get %s: %w", what, err))
 	default:
 		return record, true
 	}
@@ -327,20 +448,26 @@ func found[T any](b *Base, w http.ResponseWriter, r *http.Request, what string, 
 
 // NotFound answers a request for something that is not there, or no longer is.
 func (b *Base) NotFound(w http.ResponseWriter, r *http.Request) {
-	ErrorPage(w, b.Templates, "404.html", http.StatusNotFound, "Page not found", b.AssetVer)
+	ErrorPage(w, b.Templates, "404.html", http.StatusNotFound, "Page not found", b.AssetVer, b.Root)
 }
 
-// broke answers when a page can't be made. The reason is logged, not shown.
-func (b *Base) broke(w http.ResponseWriter, err error) {
+// Broke answers when a page can't be made. The reason is logged, not shown. A busy
+// database is no fault: what was asked for may well be there a moment later.
+func (b *Base) Broke(w http.ResponseWriter, err error) {
 	log.Print(err)
-	ErrorPage(w, b.Templates, "500.html", http.StatusInternalServerError, "internal error", b.AssetVer)
+	status, words := http.StatusInternalServerError, "internal error"
+	if dbconn.Busy(err) {
+		status, words = http.StatusServiceUnavailable, "busy, try again"
+		w.Header().Set("Retry-After", auth.RetryAfter)
+	}
+	ErrorPage(w, b.Templates, "500.html", status, words, b.AssetVer, b.Root)
 }
 
 // send makes one template of a page's file and sends it, whole or not at all.
 // Every page and every piece for the side panel goes through here.
 func (b *Base) send(w http.ResponseWriter, file, name string, status int, data any) {
 	if err := WritePage(w, b.Templates[file], name, status, data); err != nil {
-		b.broke(w, fmt.Errorf("%s: %w", file, err))
+		b.Broke(w, fmt.Errorf("%s: %w", file, err))
 	}
 }
 
@@ -356,6 +483,12 @@ func (b *Base) Render(w http.ResponseWriter, file string, data any) {
 
 // mistake is what stops something from being saved, and the field it is about.
 type mistake struct{ Field, Text string }
+
+// Mistake and Mistakes are those two for the pages of the hosted service.
+type (
+	Mistake  = mistake
+	Mistakes = mistakes
+)
 
 // mistakes are all of them, in the order the fields stand on the page. A page
 // shows each at its field with the field part, and puts the focus on the first.
@@ -411,3 +544,45 @@ func refused[T any](b *Base, w http.ResponseWriter, r *http.Request, file, notSa
 
 // notSaved is what a page says when the save itself failed.
 const notSaved = "Your changes were not saved. Try again."
+
+// loggedUser is how a line of the log names who is signed in: by their id on the hosted
+// service, whose log has nobody's address, and by their name on an install.
+func (b *Base) loggedUser(u access.User) string {
+	if b.Hosted {
+		return u.ID
+	}
+	return u.Username
+}
+
+// Addresses says which forms and waitlists of a page answer under their public address. On
+// the hosted service one that came back from a copy after its address was given to somebody
+// else has none: a snippet with it would send a site's visitors there.
+type Addresses struct {
+	ids map[string]bool // those that do; nil on an install, where each has its own
+	// Unknown says that it could not be asked, and then no address is shown.
+	Unknown bool
+}
+
+// Has says whether the address of the form or waitlist id is its own.
+func (a Addresses) Has(id string) bool { return !a.Unknown && (a.ids == nil || a.ids[id]) }
+
+// Missing is what a page says of a form or a waitlist whose address it does not show.
+func (a Addresses) Missing(of string) string {
+	if a.Unknown {
+		return "The address of this " + of + " can't be shown right now."
+	}
+	return "This " + of + " has no address any more. A new " + of + " gets a new one."
+}
+
+// addresses asks once, for all that a page shows.
+func (b *Base) addresses() Addresses {
+	if b.Answering == nil {
+		return Addresses{}
+	}
+	ids, err := b.Answering()
+	if err != nil {
+		log.Printf("which forms and waitlists have an address: %v", err)
+		return Addresses{Unknown: true}
+	}
+	return Addresses{ids: ids}
+}

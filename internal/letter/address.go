@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/barancezayirli/formward/internal/sender"
 )
 
 // A name is whatever a stranger typed, and an email program makes a link of what
@@ -18,17 +20,8 @@ const (
 	blackFlag = '\U0001F3F4'
 )
 
-// unseen says that nobody sees this character by itself.
-func unseen(r rune) bool {
-	return unicode.In(r, unicode.Cf, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
-}
-
 // flagLetter says that r is one of the letters of a flag, such as England's.
 func flagLetter(r rune) bool { return r >= 0xE0020 && r <= 0xE007F }
-
-// hidden says that a name is judged without this character: an email program may
-// show nothing of it.
-func hidden(r rune) bool { return unseen(r) || unicode.IsControl(r) && !unicode.IsSpace(r) }
 
 // visible is a name without what nobody sees. What is part of a word or of a
 // picture that is seen stays: the joiners between letters or emoji, the selector
@@ -38,7 +31,7 @@ func visible(name string) string {
 	// next[i] is the first character from i on that is seen by itself.
 	next := make([]rune, len(in)+1)
 	for i := len(in) - 1; i >= 0; i-- {
-		if next[i] = next[i+1]; !unseen(in[i]) {
+		if next[i] = next[i+1]; !sender.Unseen(in[i]) {
 			next[i] = in[i]
 		}
 	}
@@ -49,7 +42,7 @@ func visible(name string) string {
 	for i, r := range in {
 		flag = flagLetter(r) && (flag || i > 0 && in[i-1] == blackFlag)
 		switch {
-		case !unseen(r):
+		case !sender.Unseen(r):
 			last = r
 		case r == joiner || r == nonJoiner:
 			if !joins(last) || !joins(next[i]) {
@@ -68,23 +61,20 @@ func visible(name string) string {
 	return out.String()
 }
 
-// dots are the characters a browser reads as the dot of an address.
-const dots = ".\u3002\uff0e\uff61\u2024\ufe52"
-
-var www = regexp.MustCompile(`(?i)www[` + dots + `]`)
+var www = regexp.MustCompile(`(?i)www[` + sender.Dots + `]`)
 
 // holdsAddress says whether a text holds something that leads somewhere: an
 // address with a scheme or an "@", one with "www.", or a dot with a lower-case
 // letter or a digit behind it and a word before it.
 func holdsAddress(s string) bool {
-	r := slices.DeleteFunc([]rune(s), hidden)
+	r := slices.DeleteFunc([]rune(s), sender.Hidden)
 	seen := string(r)
 	if strings.Contains(seen, "://") || strings.Contains(seen, "@") || www.MatchString(seen) {
 		return true
 	}
 	inWord := func(c rune) bool { return unicode.In(c, unicode.L, unicode.M, unicode.Nd) || c == '-' || c == '_' }
 	for i := 1; i+1 < len(r); i++ {
-		if strings.ContainsRune(dots, r[i]) && inWord(r[i-1]) && (unicode.IsLower(r[i+1]) || unicode.IsDigit(r[i+1])) {
+		if strings.ContainsRune(sender.Dots, r[i]) && inWord(r[i-1]) && (unicode.IsLower(r[i+1]) || unicode.IsDigit(r[i+1])) {
 			return true
 		}
 	}
@@ -100,10 +90,22 @@ func apartAtDots(s string) string {
 		if dot && unicode.In(r, unicode.L, unicode.N, unicode.M, unicode.S) {
 			out.WriteByte(' ')
 		}
-		if !hidden(r) {
-			dot = strings.ContainsRune(dots, r)
+		if !sender.Hidden(r) {
+			dot = strings.ContainsRune(sender.Dots, r)
 		}
 		out.WriteRune(r)
 	}
 	return out.String()
+}
+
+// quotesAway has no sign in a name that would end the quotes it stands in, and no address
+// that an email program makes a link of.
+var quotesAway = strings.NewReplacer("“", "'", "”", "'", "„", "'", "‟", "'",
+	`"`, "'", "＂", "'", "«", "'", "»", "'", "❝", "'", "❞", "'", "〝", "'", "〞", "'", "〟", "'", "://", ": //", "@", " @ ")
+
+// NameInASentence is a name that somebody gave, as it can stand between “ and ” in a
+// sentence of an email that others get: one line of what can be seen, with no quotes of
+// these and nothing that is made a link of.
+func NameInASentence(name string) string {
+	return apartAtDots(quotesAway.Replace(visible(strings.Join(strings.Fields(name), " "))))
 }

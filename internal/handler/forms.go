@@ -11,7 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/barancezayirli/formward/internal/flash"
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/dbconn"
+	"github.com/barancezayirli/formward/internal/plan"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
@@ -28,6 +32,8 @@ type formCard struct {
 	Unread figure
 	Held   figure
 	Spark  Spark
+	// Waiting is how many of the form's wait for room.
+	Waiting int
 }
 
 // dashboardData holds the data passed to dashboard.html.
@@ -37,6 +43,9 @@ type dashboardData struct {
 	TotalForms  int
 	TotalUnread figure
 	TotalAll    figure
+	Box         map[string]any // the plan has no room for another form
+	Waits       map[string]any // what waits, of the whole organization
+	Addresses   Addresses
 }
 
 // Line is what stands beside the title of the forms.
@@ -68,6 +77,10 @@ type formNewData struct {
 	mistakes
 	Form    store.Form
 	Formats []option
+	Box     map[string]any // the plan has no room for it
+	MailBox map[string]any // the plan has no emails of messages
+	// NoFields says that there is nothing to fill in.
+	NoFields bool
 }
 
 // NameFocus says whether the focus starts on the name: on a new page, and when
@@ -87,8 +100,15 @@ type formEditData struct {
 	Formats    []option
 	Strictness []option
 	unsaved
-	// Count is how many submissions the form has, held ones too.
-	Count figure
+	// Count is how many submissions the form has, held ones too, and Waiting how many
+	// more wait for room in the plan.
+	Count     figure
+	Waiting   int
+	Addresses Addresses
+	// MailBox says that the plan has no emails of messages, nil where it has them.
+	MailBox map[string]any
+	// AsksYes says that the address gets none yet, nil where nothing is to be said.
+	AsksYes map[string]any
 }
 
 // Kept is the form as stored. The heading, the address and the code to copy
@@ -112,9 +132,32 @@ func (d formEditData) DeleteTitle() string { return deleteTitle(d.Kept().Name, "
 
 // DeleteQuestion says what goes with the form.
 func (d formEditData) DeleteQuestion() string {
-	const stops = " and the address stops working. This cannot be undone."
-	return whatGoes(d.Count, "The address stops working. This cannot be undone.", "Its submissions go with it,"+stops,
+	// An address that is not this form's goes on, for somebody else.
+	last, stops := "The address stops working. This cannot be undone.", " and the address stops working. This cannot be undone."
+	if !d.Addresses.Has(d.Kept().ID) {
+		last, stops = "This cannot be undone.", " and this cannot be undone."
+	}
+	if d.Waiting > 0 && d.Count != unknownFigure {
+		return d.goesWithWaiting() + ". " + last
+	}
+	return whatGoes(d.Count, last, "Its submissions go with it,"+stops,
 		"Its 1 submission goes with it,"+stops, "Its %s submissions go with it,"+stops)
+}
+
+// goesWithWaiting names what is read and what waits, which both go with the form.
+func (d formEditData) goesWithWaiting() string {
+	waits := " that wait"
+	if d.Waiting == 1 {
+		waits = " that waits"
+	}
+	if d.Count == 0 {
+		goes := " go with it"
+		if d.Waiting == 1 {
+			goes = " goes with it"
+		}
+		return "Its " + Counted(d.Waiting, "submission", "submissions") + waits + goes
+	}
+	return "Its " + Counted(int(d.Count), "submission", "submissions") + ", and " + sender.Count(d.Waiting) + waits + ", go with it"
 }
 
 // The question before something with a name is deleted, and what goes with it.
@@ -136,15 +179,16 @@ func whatGoes(n figure, none, unknown, one, many string) string {
 // Dashboard renders the admin dashboard with form list and stats.
 func (h *AdminHandler) Dashboard(w http.ResponseWriter, r *http.Request) {
 	// The list counts nothing, so the forms can be shown when the counts can't.
-	forms, err := h.Store.Forms(store.AllForms())
+	forms, err := h.Store.Forms(access.AllForms())
 	if err != nil {
-		h.broke(w, fmt.Errorf("dashboard: %w", err))
+		h.Broke(w, fmt.Errorf("dashboard: %w", err))
 		return
 	}
 
 	data := dashboardData{
 		PageData:   h.Shell(w, r, "Forms", "forms"),
 		TotalForms: len(forms),
+		Addresses:  h.addresses(),
 	}
 	failed := func(what string, err error) bool {
 		if err == nil {
@@ -155,7 +199,7 @@ func (h *AdminHandler) Dashboard(w http.ResponseWriter, r *http.Request) {
 		return true
 	}
 
-	total, err := h.Store.CountAllSubmissions(store.AllForms())
+	total, err := h.Store.CountAllSubmissions(access.AllForms())
 	data.TotalAll = figure(total)
 	if failed("count submissions", err) {
 		data.TotalAll = unknownFigure
@@ -164,7 +208,7 @@ func (h *AdminHandler) Dashboard(w http.ResponseWriter, r *http.Request) {
 	// Counts and sparklines come from two grouped queries rather than a pair
 	// per form: an instance with fifty forms would otherwise issue a hundred
 	// queries to draw one page.
-	stats, err := h.Store.PerFormStats(store.AllForms())
+	stats, err := h.Store.PerFormStats(access.AllForms())
 	statsRead := !failed("per-form stats", err)
 	byForm := make(map[string]store.FormStats, len(stats))
 	for _, st := range stats {
@@ -174,7 +218,7 @@ func (h *AdminHandler) Dashboard(w http.ResponseWriter, r *http.Request) {
 	seriesRead := !failed("per-form series", err)
 
 	for _, f := range forms {
-		card := formCard{Form: f, Total: unknownFigure, Unread: unknownFigure, Held: unknownFigure}
+		card := formCard{Form: h.shown(r, f), Total: unknownFigure, Unread: unknownFigure, Held: unknownFigure}
 		if statsRead {
 			st := byForm[f.ID]
 			card.Total, card.Unread, card.Held = figure(st.Received), figure(st.Unread), figure(st.Held)
@@ -188,22 +232,54 @@ func (h *AdminHandler) Dashboard(w http.ResponseWriter, r *http.Request) {
 	if !statsRead {
 		data.TotalUnread = unknownFigure
 	}
+	data.Box, data.Degraded = h.noRoomForForm(r, data.Degraded)
+	days, err := h.whatWaits(h.Store.Waiting, access.AllForms())
+	failed("waiting", err)
+	for i := range data.Cards {
+		for _, day := range waitingFor(days, data.Cards[i].ID, "") {
+			data.Cards[i].Waiting += day.Count
+		}
+	}
+	waits, whole := h.waits(r, h.Store.Tally, days, nil)
+	data.Waits, data.Degraded = waits, data.Degraded || !whole
 	h.Render(w, "dashboard.html", data)
 }
 
 // NewFormPage renders the new form creation page.
 func (h *AdminHandler) NewFormPage(w http.ResponseWriter, r *http.Request) {
-	h.newForm(w, r, store.Form{}, nil)
+	data := h.formNew(w, r, store.Form{}, nil)
+	// Where no form fits there is nothing to fill in: the box stands alone.
+	data.Box, data.Degraded = h.noRoomForForm(r, data.Degraded)
+	data.NoFields = data.Box != nil
+	h.Render(w, "form_new.html", data)
+}
+
+// noRoomForForm is the box that stands in place of the ways to a new form, or nil: where
+// there is room, for whoever may make none, and where the plan can't be read, which makes the
+// page degraded. Make asks again at the press.
+func (h *AdminHandler) noRoomForForm(r *http.Request, degraded bool) (map[string]any, bool) {
+	if !h.Can(r, roles.Forms) {
+		return nil, degraded
+	}
+	box, err := h.noRoom(r, plan.Forms)
+	return box, logged("forms: the plan", err) || degraded
 }
 
 // newForm renders the creation page with what was typed.
 func (h *AdminHandler) newForm(w http.ResponseWriter, r *http.Request, f store.Form, wrong mistakes) {
-	h.Render(w, "form_new.html", formNewData{
+	h.Render(w, "form_new.html", h.formNew(w, r, f, wrong))
+}
+
+func (h *AdminHandler) formNew(w http.ResponseWriter, r *http.Request, f store.Form, wrong mistakes) formNewData {
+	data := formNewData{
 		PageData: h.Shell(w, r, "New form", "forms"),
 		Form:     f,
 		Formats:  formats(f.WebhookFormat),
 		mistakes: wrong,
-	})
+	}
+	box, degraded := h.noEmail(r, hasNoticeEmails, noNoticeEmails)
+	data.MailBox, data.Degraded = box, data.Degraded || degraded
+	return data
 }
 
 // webhookFormats are the formats of a chat address, as the settings name them.
@@ -288,12 +364,22 @@ func (h *AdminHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f.ID = uuid.New().String()
-	if err := h.Store.CreateForm(f); err != nil {
-		h.broke(w, fmt.Errorf("create form: %w", err))
+	var full *plan.FullError
+	switch err := h.Limits.Make(false, f.ID, func() error { return h.Store.CreateForm(f) }); {
+	case errors.As(err, &full):
+		// What was typed stays on the page.
+		data := h.formNew(w, r, typed, nil)
+		a, err := h.asking(r)
+		data.Degraded = logged("create form: whom to ask", err) || data.Degraded
+		data.Box = a.Reached(full.Room)
+		h.Render(w, "form_new.html", data)
+		return
+	case err != nil:
+		h.Broke(w, fmt.Errorf("create form: %w", err))
 		return
 	}
-	flash.Set(w, h.SecretKey, "success", "Form created.")
-	http.Redirect(w, r, "/admin/forms/"+f.ID+"/edit", http.StatusFound)
+	h.tellSaved(w, r, "Form created.", f.EmailTo)
+	http.Redirect(w, r, h.Root+"/admin/forms/"+f.ID+"/edit", http.StatusFound)
 }
 
 // EditFormPage renders the form edit page.
@@ -314,12 +400,23 @@ func (h *AdminHandler) settings(w http.ResponseWriter, r *http.Request, typed st
 		Strictness: strictness(typed.SpamThreshold),
 		Count:      unknownFigure,
 	}
+	if h.Hosted {
+		// Nobody there can change it, so it is named by the number in force.
+		data.Strictness[0].Label = "Default · " + itoa(screen.ClampThreshold(h.DefaultThreshold))
+	}
 	title := data.Kept().Name
 	if title == "" {
 		title = "Form settings"
 	}
 	data.PageData = h.Shell(w, r, title, "forms")
-	stats, err := h.Store.PerFormStats(store.OnlyForms([]string{typed.ID}))
+	box, degraded := h.noEmail(r, hasNoticeEmails, noNoticeEmails)
+	data.MailBox, data.Degraded = box, data.Degraded || degraded
+	if box == nil {
+		data.AsksYes, degraded = h.yesBox(typed.ID, data.Kept().EmailTo)
+		data.Degraded = data.Degraded || degraded
+	}
+	data.Addresses = h.addresses()
+	stats, err := h.Store.PerFormStats(access.OnlyForms([]string{typed.ID}))
 	switch {
 	case err != nil:
 		log.Printf("form settings: count %s: %v", typed.ID, err)
@@ -327,6 +424,13 @@ func (h *AdminHandler) settings(w http.ResponseWriter, r *http.Request, typed st
 	case len(stats) == 1:
 		data.Count = figure(stats[0].Received + stats[0].Held)
 	}
+	days, err := h.Store.Waiting(access.OnlyForms([]string{typed.ID}))
+	if err != nil {
+		// No number stands there without those that wait.
+		log.Printf("form settings: waiting for %s: %v", typed.ID, err)
+		data.Count, data.Degraded = unknownFigure, true
+	}
+	data.Waiting = waitingOf(days, typed.ID, "")
 	return data
 }
 
@@ -368,22 +472,22 @@ func (h *AdminHandler) EditForm(w http.ResponseWriter, r *http.Request) {
 		log.Printf("edit form: update %s: %v", id, err)
 		h.refuse(w, r, typed, nil, notSaved)
 	default:
-		flash.Set(w, h.SecretKey, "success", "Saved.")
-		http.Redirect(w, r, "/admin/forms/"+id+"/edit", http.StatusFound)
+		h.tellSaved(w, r, "Saved.", f.EmailTo)
+		http.Redirect(w, r, h.Root+"/admin/forms/"+id+"/edit", http.StatusFound)
 	}
 }
 
 // DeleteForm handles POST to delete a form and its submissions.
 func (h *AdminHandler) DeleteForm(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	switch err := h.Store.DeleteForm(id); {
+	switch err := h.Limits.Delete(id, func() error { return h.Store.DeleteForm(id) }); {
 	case errors.Is(err, store.ErrNotFound):
 		h.NotFound(w, r)
 	case err != nil:
-		h.broke(w, fmt.Errorf("delete form %s: %w", id, err))
+		h.Broke(w, fmt.Errorf("delete form %s: %w", id, err))
 	default:
-		flash.Set(w, h.SecretKey, "success", "Form deleted.")
-		http.Redirect(w, r, "/admin/forms", http.StatusFound)
+		h.tell(w, "success", "Form deleted.")
+		http.Redirect(w, r, h.Root+"/admin/forms", http.StatusFound)
 	}
 }
 
@@ -413,12 +517,29 @@ func (h *AdminHandler) TestWebhook(w http.ResponseWriter, r *http.Request) {
 		answer(http.StatusNotFound, false, "form not found")
 		return
 	case err != nil && page:
-		h.broke(w, fmt.Errorf("test webhook: %w", err))
+		h.Broke(w, fmt.Errorf("test webhook: %w", err))
 		return
 	case err != nil:
 		log.Printf("test webhook: get form %s: %v", id, err)
+		if dbconn.Busy(err) {
+			w.Header().Set("Retry-After", auth.RetryAfter)
+			answer(http.StatusServiceUnavailable, false, "busy, try again")
+			return
+		}
 		answer(http.StatusInternalServerError, false, "internal error")
 		return
+	}
+
+	if h.MayTest != nil {
+		if refusal := h.MayTest(); refusal != "" {
+			if page {
+				h.tell(w, "error", refusal)
+				http.Redirect(w, r, h.Root+"/admin/forms/"+form.ID+"/edit", http.StatusSeeOther)
+				return
+			}
+			answer(http.StatusTooManyRequests, false, refusal)
+			return
+		}
 	}
 
 	reason, sentOn := h.tryWebhook(form)
@@ -441,8 +562,8 @@ func (h *AdminHandler) TestWebhook(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		kind = "error"
 	}
-	flash.Set(w, h.SecretKey, kind, message)
-	http.Redirect(w, r, "/admin/forms/"+form.ID+"/edit", http.StatusSeeOther)
+	h.tell(w, kind, message)
+	http.Redirect(w, r, h.Root+"/admin/forms/"+form.ID+"/edit", http.StatusSeeOther)
 }
 
 // trier is a sender that also says when a delivery is uncertain.

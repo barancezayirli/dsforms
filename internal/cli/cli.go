@@ -1,4 +1,5 @@
-// Package cli runs the commands: user, token and backup.
+// Package cli runs the commands: user, token and backup on an install, and plan and org
+// where the hosted service is (hosted.go).
 //
 // A command reads only the settings it needs, never config.Load: one that
 // refused to run without SECRET_KEY would be useless in the recovery it is for.
@@ -7,6 +8,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"os"
 
 	"github.com/barancezayirli/formward/internal/config"
 	"github.com/barancezayirli/formward/internal/store"
@@ -28,6 +30,9 @@ func Run(args []string, out, errOut io.Writer) int {
 		name, args = args[0], args[1:]
 	}
 	c := command{out: out, errOut: errOut}
+	if dir := os.Getenv("HOSTED_DIR"); dir != "" {
+		return c.hosted(dir, name, args)
+	}
 	switch name {
 	case "user":
 		return c.user(args)
@@ -36,11 +41,15 @@ func Run(args []string, out, errOut io.Writer) int {
 	case "token":
 		return c.token(args)
 	default:
-		// The words this does not know never start the server: a typo in a
-		// deploy script must be reported, not served.
-		fmt.Fprintf(errOut, "Formward: unknown command %q\n%s", name, usage)
-		return 1
+		return c.unknown(name, usage)
 	}
+}
+
+// unknown is the answer to a word that is no command. It never starts the server: a typo
+// in a deploy script must be reported, not served.
+func (c command) unknown(name, usage string) int {
+	fmt.Fprintf(c.errOut, "Formward: unknown command %q\n%s", name, usage)
+	return 1
 }
 
 // command is where one run of a command writes to.

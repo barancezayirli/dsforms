@@ -38,7 +38,7 @@ func waitlist(t *testing.T, name string, people ...joined) (*store.Store, *postb
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := s.CreateEntry(store.WaitlistEntry{ID: fmt.Sprint("e", i), WaitlistID: "wl", Email: p.email, RawData: string(raw)}); err != nil {
+		if _, err := s.TakeEntry(store.WaitlistEntry{ID: fmt.Sprint("e", i), WaitlistID: "wl", Email: p.email, RawData: string(raw)}, store.NoLimit()); err != nil {
 			t.Fatal(err)
 		}
 	}

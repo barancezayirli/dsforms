@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
-	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -22,25 +22,28 @@ import (
 // really do share those two operations. It can change a password only for one
 // that was checked.
 type UsersStore interface {
-	ChangePassword(u store.User, newPassword string) (store.User, error)
-	CheckPassword(username, password string) (store.User, error)
-	CreateSession(u store.User, expiry time.Duration) (string, error)
+	ChangePassword(u access.User, newPassword string) (access.User, error)
+	CheckPassword(username, password string) (access.User, error)
+	CreateSession(u access.User, expiry time.Duration) (string, error)
 	CreateUser(username, password string) error
 	DeleteUser(id string) error
-	GetUserByID(id string) (store.User, error)
-	GetUserByUsername(username string) (store.User, error)
-	ListUsers() ([]store.User, error)
+	GetUserByID(id string) (access.User, error)
+	GetUserByUsername(username string) (access.User, error)
+	ListUsers() ([]access.User, error)
 }
 
 // UsersHandler handles user management pages.
 type UsersHandler struct {
 	Base
 	Store UsersStore
+	// Tries counts the wrong passwords typed here; nil on an install, which counts them
+	// at sign-in alone.
+	Tries PasswordTries
 }
 
-// UserWithYou embeds store.User and adds an IsYou flag for list display.
+// UserWithYou embeds access.User and adds an IsYou flag for list display.
 type UserWithYou struct {
-	store.User
+	access.User
 	IsYou bool
 }
 
@@ -64,6 +67,15 @@ type accountData struct {
 	PageData
 	Error string
 	mistakes
+	// Email is what the field of the hosted service's card holds, to change it.
+	Email string
+}
+
+// AccountState is what the page of the account says beyond its forms.
+type AccountState struct {
+	Email string // what is typed in the field of the email; "" is the one there is
+	Error string // what failed, over the page
+	Wrong Mistakes
 }
 
 // ListUsers renders the user list page.
@@ -72,7 +84,7 @@ func (h *UsersHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
 
 	users, err := h.Store.ListUsers()
 	if err != nil {
-		h.broke(w, fmt.Errorf("list users: %w", err))
+		h.Broke(w, fmt.Errorf("list users: %w", err))
 		return
 	}
 
@@ -133,7 +145,7 @@ func (h *UsersHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
 		wrong = append(wrong, mistake{"password", problem})
 	}
 	if password != r.FormValue("confirm_password") {
-		wrong = append(wrong, mistake{"confirm_password", passwordsDiffer})
+		wrong = append(wrong, mistake{"confirm_password", PasswordsDiffer})
 	}
 	if len(wrong) > 0 {
 		h.Render(w, "users_new.html", page(wrong))
@@ -142,8 +154,8 @@ func (h *UsersHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
 
 	switch err := h.Store.CreateUser(username, password); {
 	case err == nil:
-		flash.Set(w, h.SecretKey, "success", "User added.")
-		http.Redirect(w, r, "/admin/users", http.StatusFound)
+		h.tell(w, "success", "User added.")
+		http.Redirect(w, r, h.Root+"/admin/users", http.StatusFound)
 	// Taken since it was asked for.
 	case strings.Contains(err.Error(), "UNIQUE constraint"):
 		h.Render(w, "users_new.html", page(mistakes{nameTaken}))
@@ -155,15 +167,32 @@ func (h *UsersHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-const passwordsDiffer = "Passwords do not match."
+// PasswordsDiffer and NotCurrentPassword are said by the pages of installs and of the hosted
+// service alike.
+const (
+	PasswordsDiffer    = "The two passwords are not the same."
+	NotCurrentPassword = "This is not your current password."
+)
+
+// Wrong passwords before a wait, and how long it is: what is counted, and what is said.
+const (
+	SignInTries   = 5
+	SignInLockout = 15 * time.Minute
+)
+
+// TooManyTries is what a page says when the passwords typed for it are used up.
+var TooManyTries = fmt.Sprintf("Too many failed attempts. Try again in %d minutes.", int(SignInLockout.Minutes()))
+
+// PasswordProblem is passwordProblem, for the pages of the hosted service.
+func PasswordProblem(password string) string { return passwordProblem(password) }
 
 // passwordProblem is what a page says about a new password the store will not
 // take, and "" about one it will.
 func passwordProblem(password string) string {
-	switch err := store.CheckNewPassword(password); {
-	case errors.Is(err, store.ErrPasswordTooShort):
-		return fmt.Sprintf("Too short. Use at least %d characters.", store.MinPasswordLength)
-	case errors.Is(err, store.ErrPasswordTooLong):
+	switch err := access.CheckNewPassword(password); {
+	case errors.Is(err, access.ErrPasswordTooShort):
+		return fmt.Sprintf("Too short. Use at least %d characters.", access.MinPasswordLength)
+	case errors.Is(err, access.ErrPasswordTooLong):
 		return "Password is too long. Use at most 72 characters; accented letters and emoji count as more than one."
 	}
 	return ""
@@ -180,39 +209,43 @@ func (h *UsersHandler) DeleteUser(w http.ResponseWriter, r *http.Request) {
 		h.NotFound(w, r)
 		return
 	case err != nil:
-		h.broke(w, fmt.Errorf("delete user %s: %w", id, err))
+		h.Broke(w, fmt.Errorf("delete user %s: %w", id, err))
 		return
 	}
 
 	// Prevent self-deletion
 	if id == currentUser.ID {
-		flash.Set(w, h.SecretKey, "error", "You cannot delete your own account.")
-		http.Redirect(w, r, "/admin/users", http.StatusFound)
+		h.tell(w, "error", "You cannot delete your own account.")
+		http.Redirect(w, r, h.Root+"/admin/users", http.StatusFound)
 		return
 	}
 
 	if err := h.Store.DeleteUser(id); err != nil {
 		if strings.Contains(err.Error(), "cannot delete the last user") {
-			flash.Set(w, h.SecretKey, "error", "Cannot delete the last user.")
-			http.Redirect(w, r, "/admin/users", http.StatusFound)
+			h.tell(w, "error", "Cannot delete the last user.")
+			http.Redirect(w, r, h.Root+"/admin/users", http.StatusFound)
 			return
 		}
-		h.broke(w, fmt.Errorf("delete user %s: %w", id, err))
+		h.Broke(w, fmt.Errorf("delete user %s: %w", id, err))
 		return
 	}
 
-	flash.Set(w, h.SecretKey, "success", "User deleted.")
-	http.Redirect(w, r, "/admin/users", http.StatusFound)
+	h.tell(w, "success", "User deleted.")
+	http.Redirect(w, r, h.Root+"/admin/users", http.StatusFound)
 }
 
 // AccountPage renders the current user's account/password page.
 func (h *UsersHandler) AccountPage(w http.ResponseWriter, r *http.Request) {
+	h.ShowAccount(w, r, http.StatusOK, AccountState{})
+}
 
-	data := accountData{
-		PageData: h.Shell(w, r, "Your account", "account"),
+// ShowAccount renders that page in a state.
+func (h *UsersHandler) ShowAccount(w http.ResponseWriter, r *http.Request, status int, s AccountState) {
+	data := accountData{PageData: h.Shell(w, r, "Your account", "account"), Error: s.Error, mistakes: s.Wrong, Email: s.Email}
+	if data.Email == "" {
+		data.Email = data.CurrentUser.Username
 	}
-
-	h.Render(w, "account.html", data)
+	h.send(w, "account.html", "base", status, data)
 }
 
 // UpdatePassword handles POST to change the current user's password.
@@ -222,40 +255,55 @@ func (h *UsersHandler) UpdatePassword(w http.ResponseWriter, r *http.Request) {
 	currentPassword := r.FormValue("current_password")
 	newPassword := r.FormValue("new_password")
 
-	page := func() accountData {
-		return accountData{PageData: h.Shell(w, r, "Your account", "account")}
+	back := func() {}
+	if h.Tries != nil {
+		taken, ok := h.Tries.Try(r, currentUser.Username)
+		if !ok {
+			h.ShowAccount(w, r, http.StatusTooManyRequests, AccountState{Error: TooManyTries})
+			return
+		}
+		back = taken
 	}
 	notStored := func(err error) {
 		log.Printf("password of user %s not changed: %v", currentUser.ID, err)
-		data := page()
-		data.Error = "Something went wrong and your password was not changed. Try again; if it keeps happening, check the server log."
-		h.send(w, "account.html", "base", http.StatusInternalServerError, data)
+		words := "Something went wrong and your password was not changed. Try again; if it keeps happening, check the server log."
+		if h.Hosted {
+			words = "Something went wrong and your password was not changed. Try again in a moment."
+		}
+		h.ShowAccount(w, r, http.StatusInternalServerError, AccountState{Error: words})
 	}
-	notCurrent := mistake{"current_password", "This is not your current password."}
+	notCurrent := mistake{"current_password", NotCurrentPassword}
 
 	var wrong mistakes
 	user, err := h.Store.CheckPassword(currentUser.Username, currentPassword)
 	// The session names the person, and the name alone may be another's by now.
 	if err == nil && user.ID != currentUser.ID {
-		err = store.ErrWrongPassword
+		err = access.ErrWrongPassword
 	}
 	switch {
-	case errors.Is(err, store.ErrWrongPassword):
+	case errors.Is(err, access.ErrWrongPassword):
 		wrong = append(wrong, notCurrent)
+		// Nothing typed is nothing tried.
+		if currentPassword == "" {
+			back()
+		}
 	case err != nil:
+		back()
 		notStored(err)
 		return
+	default:
+		back()
 	}
 	if problem := passwordProblem(newPassword); problem != "" {
 		wrong = append(wrong, mistake{"new_password", problem})
 	}
 	if newPassword != r.FormValue("confirm_password") {
-		wrong = append(wrong, mistake{"confirm_password", passwordsDiffer})
+		wrong = append(wrong, mistake{"confirm_password", PasswordsDiffer})
 	}
 	if len(wrong) == 0 {
 		user, err = h.Store.ChangePassword(user, newPassword)
 		switch {
-		case errors.Is(err, store.ErrWrongPassword):
+		case errors.Is(err, access.ErrWrongPassword):
 			wrong = append(wrong, notCurrent)
 		case err != nil:
 			notStored(err)
@@ -263,25 +311,27 @@ func (h *UsersHandler) UpdatePassword(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(wrong) > 0 {
-		data := page()
-		data.mistakes = wrong
-		h.Render(w, "account.html", data)
+		h.ShowAccount(w, r, http.StatusOK, AccountState{Wrong: wrong})
 		return
+	}
+
+	if h.Tries != nil {
+		h.Tries.SignedIn(w, r, user)
 	}
 
 	// The change ended every session of this user, so this browser gets a new
 	// one.
-	newToken, err := h.Store.CreateSession(user, 30*24*time.Hour)
+	newToken, err := h.Store.CreateSession(user, auth.SessionLife)
 	if err != nil {
 		// The password is stored, so this is not shown as a failed change.
 		log.Printf("create session after password change for %s error: %v", currentUser.ID, err)
-		http.Redirect(w, r, "/admin/login?password=changed", http.StatusFound)
+		http.Redirect(w, r, h.Root+"/admin/login?password=changed", http.StatusFound)
 		return
 	}
 
 	cookie := auth.CreateSessionCookie(newToken, h.BaseURL)
 	http.SetCookie(w, cookie)
 
-	flash.Set(w, h.SecretKey, "success", "Password updated.")
-	http.Redirect(w, r, "/admin/account", http.StatusFound)
+	h.tell(w, "success", "Password updated.")
+	http.Redirect(w, r, h.Root+"/admin/account", http.StatusFound)
 }

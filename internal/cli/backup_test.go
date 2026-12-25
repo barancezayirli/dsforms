@@ -21,7 +21,7 @@ import (
 func TestTheBackupCommand(t *testing.T) {
 	in := newInstall(t)
 	in.open(t, func(s *store.Store) {
-		if err := s.CreateSubmission(store.Submission{ID: "m1", FormID: "contact", RawData: `{"message":"hello"}`}); err != nil {
+		if _, err := s.TakeSubmission(store.Submission{ID: "m1", FormID: "contact", RawData: `{"message":"hello"}`}, store.NoLimit()); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -80,14 +80,8 @@ func TestABackupThatCannotBeWritten(t *testing.T) {
 	})
 	t.Run("GRD-AC11 this user may not write in the folder", func(t *testing.T) {
 		temp := ownTemp(t)
-		if os.Geteuid() == 0 {
-			t.Skip("root may write in every folder")
-		}
 		folder := t.TempDir()
-		if err := os.Chmod(folder, 0o500); err != nil {
-			t.Fatal(err)
-		}
-		defer os.Chmod(folder, 0o700)
+		defer mayNotWrite(t, folder)()
 		t.Setenv("BACKUP_LOCAL_DIR", folder)
 		fails(t, temp, "Error writing backup to "+folder, "permission denied")
 		if made, err := os.ReadDir(folder); err != nil || len(made) != 0 {
@@ -134,6 +128,29 @@ func onAnotherFilesystem(t *testing.T, crossing func(), inside func(from, to str
 		crossing()
 		return &os.LinkError{Op: "rename", Old: from, New: to, Err: syscall.EXDEV}
 	}
+}
+
+// mayNotWrite makes a folder one that this user may not write in, until may is called. Rights
+// stop everyone but root, whom the last step of a copy stops instead: its name is refused.
+func mayNotWrite(t *testing.T, folder string) (may func()) {
+	t.Helper()
+	if err := os.Chmod(folder, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	real := rename
+	may = func() {
+		rename = real
+		if err := os.Chmod(folder, 0o700); err != nil {
+			t.Error(err)
+		}
+	}
+	rename = func(from, to string) error {
+		if filepath.Dir(to) == folder {
+			return &os.LinkError{Op: "rename", Old: from, New: to, Err: syscall.EACCES}
+		}
+		return real(from, to)
+	}
+	return may
 }
 
 // TestABackupKeepsTheRightsItHad is GRD-R6: the file can be read by whom it could

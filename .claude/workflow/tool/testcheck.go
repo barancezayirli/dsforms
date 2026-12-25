@@ -20,21 +20,37 @@ var (
 	accepted = regexp.MustCompile(`(?m)^Test accepted:\s*(.+?)\s*$`)
 	// One word, or a task id and anything after it: `Tests:` over prose is an ordinary message. run-gates.sh reads it alike.
 	testsLine = regexp.MustCompile(`(?m)^Tests:[ \t]*(T[0-9]|[^ \t\n]+[ \t]*$)`)
+	model     = regexp.MustCompile(`(?m)^model:[ \t]*([a-z]+)`)
+	signed    = regexp.MustCompile(`(?mi)^Co-Authored-By:[ \t]*Claude ([a-z]+)`)
 )
+
+// byAnother says whether a commit names a model, and not the test author's: a build that carries a `Tests:` line judges
+// its own changes. One that names nobody is a person's. author is "" where no agent writes tests.
+func byAnother(author, body string) bool {
+	names := signed.FindAllStringSubmatch(body, -1)
+	for _, n := range names {
+		if strings.EqualFold(n[1], author) {
+			return false
+		}
+	}
+	return author != "" && len(names) > 0
+}
 
 // testCheck lists what the test author checks again after a build (guides/testing.md section 7): stubs and skips left
 // in lines the branch added, and changes to a file of a `Tests:` commit since that commit or its `Test accepted:` line,
-// with the builder's `Test change: <path>: <why>` reasons. What a merge of the base brought in is none. Only an empty commit's accept lines count.
+// with the builder's `Test change: <path>: <why>` reasons. What a merge of the base brought in is none, nor is a merge
+// of two tasks that is what git makes of their accepted changes (accepted.go). Only an empty commit's accept lines count,
+// and neither line of a commit that is signed by another model than the test author's.
 func testCheck(root, base string) ([]string, int, error) {
 	if !isCommit(root, base) {
 		return nil, 2, fmt.Errorf("--base needs a commit, got %q", base)
 	}
-	branch := gitLines(root, "rev-list", base+"..HEAD")
-	found, err := skipsAdded(root, base, branch)
+	own := readBranch(root, base)
+	found, err := skipsAdded(root, base, own)
 	if err != nil {
 		return nil, 2, err
 	}
-	tests, err := changedTests(root, base, branch)
+	tests, err := changedTests(root, own)
 	if err != nil {
 		return nil, 2, err
 	}
@@ -97,17 +113,17 @@ func emptyCommit(root, sha string) bool {
 	return err == nil && len(bytes.TrimSpace(out)) == 0
 }
 
-func skipsAdded(root, base string, branch []string) ([]string, error) {
+func skipsAdded(root, base string, own *branch) ([]string, error) {
 	pattern := skipPatterns
-	own, err := confRegex(root, "skip_patterns")
+	theirs, err := confRegex(root, "skip_patterns")
 	if err != nil {
 		return nil, err
 	}
-	if own != nil {
-		pattern = own
+	if theirs != nil {
+		pattern = theirs
 	}
 	ok := map[string]bool{}
-	for _, c := range branch {
+	for c := range own.parents {
 		if !emptyCommit(root, c) {
 			continue
 		}
@@ -129,66 +145,25 @@ func skipsAdded(root, base string, branch []string) ([]string, error) {
 	return out, nil
 }
 
-// at is a file's bytes at a revision ("" is the working tree), and whether it is there.
-func at(root, rev, path string) ([]byte, bool) {
-	if rev == "" {
-		data, err := os.ReadFile(filepath.Join(root, path))
-		return data, err == nil
-	}
-	data, err := gitBytes(root, "cat-file", "-p", rev+":"+path)
-	return data, err == nil
-}
-
-func same(root, revA, revB, path string) bool {
-	a, inA := at(root, revA, path)
-	b, inB := at(root, revB, path)
-	return inA == inB && bytes.Equal(a, b)
-}
-
-// ownLines is what the branch itself changed in a file up to a revision ("" is the working tree), and where it left base.
-func ownLines(root, base, rev, path string) (lines, from string) {
-	tip := rev
-	if tip == "" {
-		tip = "HEAD"
-	}
-	from = strings.TrimSpace(gitText(root, "merge-base", base, tip))
-	args := []string{"diff", "--no-renames", "--no-ext-diff", "-U0", from}
-	if rev != "" {
-		args = append(args, rev)
-	}
-	_, body, _ := strings.Cut(gitText(root, append(args, "--", path)...), "\n@@")
-	var kept []string
-	for _, l := range strings.Split(body, "\n")[1:] {
-		if strings.HasPrefix(l, "+") || strings.HasPrefix(l, "-") {
-			kept = append(kept, l)
-		}
-	}
-	return strings.Join(kept, "\n"), from
-}
-
-// broughtIn says that a file differs from its baseline only by what a merge of base brought into the branch since.
-func broughtIn(root, base, baseline, path string) bool {
-	then, left := ownLines(root, base, baseline, path)
-	now, merged := ownLines(root, base, "", path)
-	return left != "" && left != merged && then != "" && then == now
-}
-
-func changedTests(root, base string, branch []string) ([]string, error) {
-	own, err := confRegex(root, "tdd_tests")
+func changedTests(root string, own *branch) ([]string, error) {
+	tests, err := confRegex(root, "tdd_tests")
 	if err != nil {
 		return nil, err
 	}
-	onBranch := map[string]bool{}
-	for _, c := range branch {
-		onBranch[c] = true
-	}
 	// Newest first: the first commit that names a file is its baseline.
 	baseline := map[string]string{}
+	authored := map[string]map[string]bool{} // a file -> the commits that wrote or accepted it
 	var order []string
+	author := ""
+	if data, err := os.ReadFile(filepath.Join(root, ".claude/agents/test-author.md")); err == nil {
+		if m := model.FindSubmatch(data); m != nil {
+			author = string(m[1])
+		}
+	}
 	malformed := map[string][]string{} // a test's path -> the accept lines that meant it but carried more
 	for _, entry := range strings.Split(gitText(root, "log", "-E", "--grep=^(Tests|Test accepted):", "--format=%H%x00%B%x1e", "HEAD"), "\x1e") {
 		sha, body, _ := strings.Cut(strings.TrimSpace(entry), "\x00")
-		if sha == "" {
+		if sha == "" || byAnother(author, body) {
 			continue
 		}
 		var files []string
@@ -208,21 +183,30 @@ func changedTests(root, base string, branch []string) ([]string, error) {
 			files = append(files, gitLines(root, "diff-tree", "-r", "-m", "--root", "--no-renames", "--name-only", "--no-commit-id", sha)...)
 		}
 		for _, f := range files {
+			if authored[f] == nil {
+				authored[f] = map[string]bool{}
+			}
+			authored[f][sha] = true
 			was, known := baseline[f]
-			if !known && isTestFile(f, own) {
+			if !known && isTestFile(f, tests) {
 				order = append(order, f)
 			}
 			// The branch's own commit comes before one that a merge of the base brought in.
-			if !known && isTestFile(f, own) || known && !onBranch[was] && onBranch[sha] {
+			if !known && isTestFile(f, tests) || known && !own.has(was) && own.has(sha) {
 				baseline[f] = sha
 			}
 		}
 	}
+	head := strings.TrimSpace(gitText(root, "rev-parse", "HEAD"))
 	var out []string
 	for _, f := range order {
 		sha := baseline[f]
-		if same(root, "", sha, f) || !onBranch[sha] && same(root, "", base, f) ||
-			onBranch[sha] && broughtIn(root, base, sha, f) {
+		is := version{known: true}
+		if data, err := os.ReadFile(filepath.Join(root, f)); err == nil {
+			is.id = idOf(data)
+		}
+		should := (&approved{own, f, authored[f], map[string]version{}}).of(head)
+		if should == is {
 			continue
 		}
 		reason := regexp.MustCompile(`(?m)^Test change:\s*` + regexp.QuoteMeta(f) + `:\s*(.+)$`)

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -12,7 +13,7 @@ import (
 // SearchStore is what search needs from storage: the search query, and nothing
 // else.
 type SearchStore interface {
-	SearchSubmissions(query string, forms store.FormScope, limit int) ([]store.SearchResult, error)
+	SearchSubmissions(query string, forms access.FormScope, limit int) ([]store.SearchResult, error)
 }
 
 // SearchHandler serves the header search field and ⌘K.
@@ -61,9 +62,14 @@ func (h *SearchHandler) Page(w http.ResponseWriter, r *http.Request) {
 
 	if query != "" {
 		// One more than is shown, to know whether there are more.
-		results, err := h.Store.SearchSubmissions(query, store.AllForms(), shownResults+1)
+		results, err := h.Store.SearchSubmissions(query, access.AllForms(), shownResults+1)
 		if err != nil {
-			h.broke(w, fmt.Errorf("search %q: %w", query, err))
+			// What is searched for can be somebody's address, which the service's log has none of.
+			if h.Hosted {
+				h.Broke(w, fmt.Errorf("search: %w", err))
+				return
+			}
+			h.Broke(w, fmt.Errorf("search %q: %w", query, err))
 			return
 		}
 		if len(results) > shownResults {

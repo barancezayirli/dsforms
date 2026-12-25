@@ -7,11 +7,16 @@ package underway
 
 import (
 	"context"
+	"fmt"
 	"maps"
+	"runtime/debug"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/safe"
+	"github.com/barancezayirli/formward/internal/sender"
 )
 
 // Work is what was begun and is not done. Its zero value is ready to use.
@@ -24,6 +29,73 @@ type Work struct {
 	ended map[string]int   // by kind, what a stop cut off
 	owed  map[*owed]bool   // what a stop has to do
 	clock func() time.Time // what At reads; nil for the computer's
+	of    *Work            // what this is a part of, see Part
+	parts map[*Work]bool   // that have not been stopped
+	hides atomic.Bool      // see HideWords
+}
+
+// HideWords has the log say of a panic in this work, and in every part of it, its type and
+// where it was, and none of its words: they can be what somebody typed.
+func (w *Work) HideWords() { w.hides.Store(true) }
+
+// Hides says whether HideWords was called of this work, or of what it is a part of.
+func (w *Work) Hides() bool {
+	for ; w != nil; w = w.of {
+		if w.hides.Load() {
+			return true
+		}
+	}
+	return false
+}
+
+// Do is safe.Do, with what HideWords says of the words.
+func (w *Work) Do(context string, fn func()) { safe.Do(context, fn, w.Hides()) }
+
+// Cleaned is what a log says of why something was not sent: with HideWords without the addresses
+// that the answer of another server may repeat.
+func (w *Work) Cleaned(err error) string {
+	if !w.Hides() {
+		return fmt.Sprint(err)
+	}
+	return sender.WithoutAddresses(fmt.Sprint(err))
+}
+
+// Said is what a log says of a panic that was recovered by somebody else: its words, or
+// with HideWords its type and below it where it was. It is called where it was recovered.
+func (w *Work) Said(recovered any) string {
+	if !w.Hides() {
+		return fmt.Sprint(recovered)
+	}
+	return fmt.Sprintf("%T\n%s", recovered, debug.Stack())
+}
+
+// Part is a share of this work that can be stopped by itself. What is begun or cut off
+// there counts here too, and a stop here stops it, with all that it owes. Its own stop
+// and its own Wait leave the rest alone.
+func (w *Work) Part() *Work {
+	if w == nil {
+		return new(Work)
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	part := &Work{of: w, clock: w.clock}
+	if w.stops {
+		part.stops = true
+		close(part.stopping())
+		return part
+	}
+	if w.parts == nil {
+		w.parts = map[*Work]bool{}
+	}
+	w.parts[part] = true
+	return part
+}
+
+// Idle says whether nothing is under way.
+func (w *Work) Idle() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return len(w.left) == 0
 }
 
 func (w *Work) now() time.Time {
@@ -63,13 +135,16 @@ func (w *Work) Round(kind string) (done func(), ok bool) {
 	return w.begin(kind), true
 }
 
-// begin is Begin with the lock held.
+// begin is Begin with the lock held. A part takes the lock of what it is a part of while
+// it holds its own, so the whole never takes a part's lock while it holds its own.
 func (w *Work) begin(kind string) (done func()) {
+	whole := w.of.Begin(kind)
 	if w.left == nil {
 		w.left = map[string]int{}
 	}
 	w.left[kind]++
 	return func() {
+		defer whole() // after its own count, so that a part is never busier than the whole
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		if w.left[kind]--; w.left[kind] == 0 {
@@ -88,6 +163,7 @@ func (w *Work) GiveUp(kind string) {
 	if w == nil {
 		return
 	}
+	w.of.GiveUp(kind)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.ended == nil {
@@ -136,7 +212,7 @@ func (w *Work) pay(one *owed) {
 	done := w.begin(one.kind)
 	go func() {
 		defer done()
-		safe.Do(one.kind, one.do)
+		safe.Do(one.kind, one.do, w.Hides())
 	}()
 }
 
@@ -154,7 +230,7 @@ func (w *Work) InTurn(kind string, do ...func()) {
 	}
 	go func() {
 		for i, one := range do {
-			safe.Do(kind, one)
+			safe.Do(kind, one, w.Hides())
 			done[i]()
 		}
 	}()
@@ -180,14 +256,28 @@ func (w *Work) Every(kind string, interval time.Duration, do func()) {
 // At does something at each time that next names, once a day at most, until a
 // stop begins. next gives the first such time after the one it is asked about.
 func (w *Work) At(kind string, next func(after time.Time) time.Time, do func()) {
+	// name is the time after this one, and none where next breaks: a panic of it costs
+	// itself alone, and it is asked again.
+	name := func(after time.Time) (due time.Time) {
+		w.Do(kind, func() { due = next(after) })
+		return due
+	}
 	go func() {
-		for due := next(w.now()); ; {
+		for due := name(w.now()); ; {
 			// No longer than an hour at a time: a timer does not follow the
 			// clock when the clock is set, or the computer has slept.
+			wait := time.Hour
+			if !due.IsZero() {
+				wait = min(due.Sub(w.now()), wait)
+			}
 			select {
 			case <-w.Stopping():
 				return
-			case <-time.After(min(due.Sub(w.now()), time.Hour)):
+			case <-time.After(wait):
+			}
+			if due.IsZero() {
+				due = name(w.now())
+				continue
 			}
 			if w.now().Before(due) {
 				continue
@@ -197,8 +287,8 @@ func (w *Work) At(kind string, next func(after time.Time) time.Time, do func()) 
 				return
 			}
 			// A clock that was set back meanwhile names the day that is done.
-			if due = next(w.now()); sameDay(due, done) {
-				due = next(due)
+			if due = name(w.now()); !due.IsZero() && sameDay(due, done) {
+				due = name(due)
 			}
 		}
 	}()
@@ -232,7 +322,7 @@ func (w *Work) round(kind string, do func()) bool {
 		return false
 	}
 	defer done()
-	safe.Do(kind, do)
+	w.Do(kind, do)
 	return true
 }
 
@@ -266,7 +356,7 @@ func (w *Work) Stopped() bool {
 // Stop begins a stop. Again is the same as once.
 func (w *Work) Stop() {
 	w.mu.Lock()
-	defer w.mu.Unlock()
+	var parts []*Work
 	if !w.stops {
 		w.stops = true
 		close(w.stopping())
@@ -274,6 +364,18 @@ func (w *Work) Stop() {
 			w.pay(one)
 		}
 		w.owed = nil
+		parts = slices.Collect(maps.Keys(w.parts))
+		w.parts = nil
+	}
+	w.mu.Unlock()
+	// Each is counted here before this returns, so that no Wait after a stop misses it.
+	for _, part := range parts {
+		part.Stop()
+	}
+	if w.of != nil {
+		w.of.mu.Lock()
+		defer w.of.mu.Unlock()
+		delete(w.of.parts, w)
 	}
 }
 

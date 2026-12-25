@@ -23,10 +23,14 @@ import (
 
 // standalonePageData is populatedPageData for the pages that do not use the
 // shell, each with every state it has.
-func standalonePageData() map[string][]any {
+func standalonePageData() map[string][]any { return standalonePageDataAt("") }
+
+// standalonePageDataAt is that for the pages of the organization at root.
+func standalonePageDataAt(root string) map[string][]any {
+	wrong := map[string]any{"AssetVer": "a", "Root": root}
 	return map[string][]any{
 		"login.html": {LoginData{LoginError: true, Failed: true, LogoutIncomplete: true, PasswordChanged: true, Username: "admin", Version: "v1", AssetVer: "a",
-			Host: "forms.example.com", Next: "/admin/tokens"}},
+			Host: "forms.example.com", Next: root + "/admin/tokens", Root: root}},
 		"oauth_consent.html": {
 			consentData{Version: "v1", AssetVer: "a", Username: "admin", ClientName: "Claude",
 				RedirectHost: "client.example.com", RedirectURI: oauthRedirect, AskedFor: "read, write",
@@ -34,7 +38,25 @@ func standalonePageData() map[string][]any {
 					[]store.FormSummary{{Form: store.Form{ID: "f1", Name: "Contact"}}})},
 			consentData{Version: "v1", AssetVer: "a", Fatal: "bad"},
 		},
-		"404.html": {nil}, "500.html": {nil}, "success.html": {nil},
+		"signup.html": {SignUpData{AssetVer: "a", Root: root, Terms: []Piece{{Text: "I accept the "}, {Text: "terms", Href: "https://x.example/t"}},
+			Error: "bad", Mistakes: Mistakes{{Field: "email", Text: "bad"}}}},
+		"forgot.html": {ForgotData{AssetVer: "a", Root: root, Email: "a@x.example", Error: "bad"}},
+		"reset.html":  {ResetData{AssetVer: "a", Root: root, Secret: "s", Mistakes: Mistakes{{Field: "new_password", Text: "bad"}}}},
+		"account_state.html": {
+			StateData{AssetVer: "a", Root: root, Tab: "T", Title: "T", Icon: "check-circle", Do: "logout", Button: "Sign out", Foot: "f"},
+			StateData{AssetVer: "a", Root: root, Tab: "T", Title: "T", Icon: "envelope-open", Words: []Piece{{Text: "a@x.example", Strong: true}},
+				Link: root + "/admin", LinkText: "Go on", AskPassword: true, Do: "again", Button: "B"},
+		},
+		"organization_name.html": {NameData{AssetVer: "a", Root: root, Notice: "n", Typed: "t", Mistakes: Mistakes{{Field: "name", Text: "bad"}}},
+			NameData{AssetVer: "a", Root: root, Box: MoreBox("buildings", "", "t", "a@x.example")}},
+		"invite.html": {
+			InviteData{AssetVer: "a", Root: root, State: "join", ID: "i1", Title: "T", Icon: "envelope-open", Words: []Piece{{Text: "a@x.example", Strong: true}}, SignedInAs: "a@x.example"},
+			InviteData{AssetVer: "a", Root: root, State: "new", Title: "T", Icon: "envelope-open", Email: "a@x.example", Terms: []Piece{{Text: "terms"}},
+				Mistakes: Mistakes{{Field: "password", Text: "bad"}}},
+			InviteData{AssetVer: "a", Root: root, State: "other", Title: "T", Icon: "user-circle"},
+			InviteData{AssetVer: "a", Root: root, State: "sign-in", Title: "T", Icon: "envelope-open", SignIn: root + "/admin/login"},
+		},
+		"404.html": {nil, wrong}, "500.html": {nil, wrong}, "success.html": {nil},
 		"form_gone.html": {map[string]any{"AssetVer": "a", "Title": "This form is no longer here", "Text": "Your message was not sent."}},
 	}
 }
@@ -132,7 +154,7 @@ func TestTheTestNotificationSaysFormward(t *testing.T) {
 	}
 	chat := newMockWebhookSender()
 	r := chi.NewRouter()
-	r.Post("/admin/forms/{id}/test-webhook", (&AdminHandler{Store: s, Webhook: chat}).TestWebhook)
+	r.Post("/admin/forms/{id}/test-webhook", (&AdminHandler{Limits: NoLimits{}, Store: s, Webhook: chat}).TestWebhook)
 	r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/admin/forms/f1/test-webhook", nil))
 
 	sent, ok := chat.lastCall()
@@ -165,8 +187,17 @@ func TestSignInAnswersSayFormward(t *testing.T) {
 	req := httptest.NewRequest("GET", oauth.PathAuthorize+"?"+authorizeQuery("nobody").Encode(), nil)
 	req.AddCookie(e.cookie(t, "admin"))
 	w := e.do(t, req)
-	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "This client is not registered with this Formward.") {
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "This app is not registered with this Formward.") {
 		t.Errorf("GRD-AC2 an unknown app: status %d, want 400 and a page that says which server refused:\n%s", w.Code, w.Body)
+	}
+
+	elsewhere := authorizeQuery(e.client(t))
+	elsewhere.Set("redirect_uri", "https://elsewhere.example/callback")
+	req = httptest.NewRequest("GET", oauth.PathAuthorize+"?"+elsewhere.Encode(), nil)
+	req.AddCookie(e.cookie(t, "admin"))
+	w = e.do(t, req)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "This request names a return address the app did not register.") {
+		t.Errorf("GRD-AC2 an app that wants the answer elsewhere: status %d, want 400 and a page that says so:\n%s", w.Code, w.Body)
 	}
 
 	req = httptest.NewRequest("POST", oauth.PathToken, strings.NewReader("grant_type=refresh_token&refresh_token=x"))

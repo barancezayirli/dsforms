@@ -13,10 +13,15 @@ import (
 // How much of a message its email holds; the rest is read in the admin.
 const fieldsShown, textShown = 10, 1000
 
-// newMessage is the email about a submission.
-func (m *Mailer) newMessage(form store.Form, sub store.Submission) (subject string, l letter.Letter) {
+// restInFormward is said to whoever can't open it.
+const restInFormward = "The rest is in Formward."
+
+// newMessage is the email about a submission. saidYesTo is "" for whoever the form's pages
+// are open to, and otherwise the organization, as a sentence names it, to whose messages
+// somebody said yes who is nobody there: their email leads to no page.
+func (m *Mailer) newMessage(form store.Form, sub store.Submission, saidYesTo string) (subject string, l letter.Letter) {
 	base := strings.TrimRight(m.BaseURL, "/")
-	at := base + "/admin/forms/" + form.ID
+	at := base + m.Root + "/admin/forms/" + form.ID
 	l = letter.Letter{
 		Brand:  "Formward",
 		Mark:   true,
@@ -57,7 +62,11 @@ func (m *Mailer) newMessage(form store.Form, sub store.Submission) (subject stri
 	})
 
 	if more := len(fields) - fieldsShown; more > 0 {
-		l.MoreFacts = sender.MoreFields(more) + " Open the message to see all of them."
+		rest := " Open the message to see all of them."
+		if saidYesTo != "" {
+			rest = " " + restInFormward
+		}
+		l.MoreFacts = sender.MoreFields(more) + rest
 		fields = fields[:fieldsShown]
 	}
 	for _, f := range fields {
@@ -65,7 +74,11 @@ func (m *Mailer) newMessage(form store.Form, sub store.Submission) (subject stri
 	}
 	if start, cut := sender.Excerpt(text, textShown); cut {
 		l.Body = []letter.Span{{Text: start + "…"}}
-		l.MoreBody = "The message goes on. Open it to read all of it."
+		rest := "Open it to read all of it."
+		if saidYesTo != "" {
+			rest = restInFormward
+		}
+		l.MoreBody = "The message goes on. " + rest
 	} else if text != "" {
 		l.Body = []letter.Span{{Text: start}}
 	}
@@ -75,5 +88,9 @@ func (m *Mailer) newMessage(form store.Form, sub store.Submission) (subject stri
 		l.After += " from " + sub.IP
 	}
 	l.After += "."
+	if saidYesTo != "" {
+		l.Button, l.FootLink = nil, nil
+		l.Foot = "You get this because you said yes to the messages of " + saidYesTo + "."
+	}
 	return "[Formward] New submission: " + form.Name, l
 }

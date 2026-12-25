@@ -14,8 +14,10 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/mcpserver"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
@@ -61,6 +63,7 @@ func setupTokensWith(t *testing.T, wrap func(*store.Store) TokensStore) (*store.
 		TTLDays: 0,
 		Base: Base{
 			Nav:       s,
+			Everyone:  roles.Everything(),
 			SecretKey: testSecretKey,
 			BaseURL:   "https://example.com",
 			Templates: templates,
@@ -69,7 +72,7 @@ func setupTokensWith(t *testing.T, wrap func(*store.Store) TokensStore) (*store.
 
 	r := chi.NewRouter()
 	r.Group(func(r chi.Router) {
-		r.Use(auth.RequireAuth(s, nil))
+		r.Use(auth.RequireAuth(s, "", nil))
 		r.Get("/admin/tokens", th.Page)
 		r.Get("/admin/tokens/new", th.NewPage)
 		r.Post("/admin/tokens", th.Create)
@@ -91,7 +94,7 @@ func setupTokensRealForm(t *testing.T) (*store.Store, *chi.Mux) {
 	th := &TokensHandler{
 		Store: s2, TTLDays: 0,
 		Base: Base{
-			Nav: s2, SecretKey: testSecretKey, BaseURL: "https://example.com",
+			Nav: s2, Everyone: roles.Everything(), SecretKey: testSecretKey, BaseURL: "https://example.com",
 			Templates: map[string]*template.Template{
 				"tokens.html":    allTemplates(t)["tokens.html"],
 				"token_new.html": allTemplates(t)["token_new.html"],
@@ -100,7 +103,7 @@ func setupTokensRealForm(t *testing.T) (*store.Store, *chi.Mux) {
 	}
 	mux := chi.NewRouter()
 	mux.Group(func(rt chi.Router) {
-		rt.Use(auth.RequireAuth(s2, nil))
+		rt.Use(auth.RequireAuth(s2, "", nil))
 		rt.Get("/admin/tokens", th.Page)
 		rt.Get("/admin/tokens/new", th.NewPage)
 		rt.Post("/admin/tokens", th.Create)
@@ -137,7 +140,7 @@ func TestCreateTokenRejectsBadInput(t *testing.T) {
 			if !strings.Contains(body, tt.wantErr) {
 				t.Errorf("the error does not mention %q: %.300q", tt.wantErr, body)
 			}
-			if strings.Contains(body, store.APITokenPrefix) {
+			if strings.Contains(body, access.APITokenPrefix) {
 				t.Error("a token was created despite the error")
 			}
 
@@ -239,7 +242,7 @@ func TestTokenFormOffersEveryScope(t *testing.T) {
 	}
 
 	data := tokenFormData{
-		PageData:     PageData{Title: "New API token", Active: "tokens"},
+		PageData:     PageData{Title: "New API token", Active: "tokens", Who: roles.Everything()},
 		accessFields: newAccessFields(accessChoice{Scopes: []string{}}, nil),
 	}
 
@@ -281,7 +284,7 @@ func TestTokenListReportsUseAndScopes(t *testing.T) {
 	s.TouchAPITokenLater(used.ID)
 	if err := support.Until("the use of the token to be recorded", func() (bool, string, error) {
 		tokens, err := s.ListAPITokens(admin.ID)
-		i := slices.IndexFunc(tokens, func(tok store.APIToken) bool { return tok.ID == used.ID })
+		i := slices.IndexFunc(tokens, func(tok access.APIToken) bool { return tok.ID == used.ID })
 		if err != nil || i < 0 {
 			return false, "", fmt.Errorf("%d tokens, %w", len(tokens), err)
 		}
@@ -481,7 +484,7 @@ func TestTokenFormStatesWhatEachScopeRisks(t *testing.T) {
 
 	tmpl := allTemplates(t)["token_new.html"]
 	data := tokenFormData{
-		PageData:     PageData{Title: "New API token", Active: "tokens"},
+		PageData:     PageData{Title: "New API token", Active: "tokens", Who: roles.Everything()},
 		accessFields: newAccessFields(accessChoice{Scopes: []string{"read"}}, nil),
 	}
 

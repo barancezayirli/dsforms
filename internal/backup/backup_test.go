@@ -17,6 +17,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -111,7 +112,7 @@ func TestExportDoesNotAffectLiveDB(t *testing.T) {
 	}
 	defer os.Remove(path)
 	// Live DB should still work
-	forms, err := s.ListForms(store.AllForms())
+	forms, err := s.ListForms(access.AllForms())
 	if err != nil {
 		t.Fatalf("ListForms after export: %v", err)
 	}
@@ -166,10 +167,10 @@ func seedWithToken(t *testing.T, s *store.Store) string {
 	if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact", EmailTo: "a@b.com"}); err != nil {
 		t.Fatalf("CreateForm: %v", err)
 	}
-	if err := s.CreateSubmission(store.Submission{
+	if _, err := s.TakeSubmission(store.Submission{
 		ID: "s1", FormID: "f1", RawData: `{"message":"keep me"}`, CreatedAt: time.Now().UTC(),
-	}); err != nil {
-		t.Fatalf("CreateSubmission: %v", err)
+	}, store.NoLimit()); err != nil {
+		t.Fatalf("TakeSubmission: %v", err)
 	}
 	u, err := s.GetUserByUsername("admin")
 	if err != nil {
@@ -184,11 +185,11 @@ func seedWithToken(t *testing.T, s *store.Store) string {
 	if err != nil {
 		t.Fatalf("CreateOAuthClient: %v", err)
 	}
-	raw, err := s.CreateAuthCode(store.AuthCode{ClientID: c.ID, UserID: u.ID, RedirectURI: c.RedirectURIs[0], CodeChallenge: "x"})
+	raw, err := s.CreateAuthCode(access.AuthCode{ClientID: c.ID, UserID: u.ID, RedirectURI: c.RedirectURIs[0], CodeChallenge: "x"})
 	if err != nil {
 		t.Fatalf("CreateAuthCode: %v", err)
 	}
-	if _, err := s.ExchangeAuthCode(raw, func(store.AuthCode) bool { return true }); err != nil {
+	if _, err := s.ExchangeAuthCode(raw, func(access.AuthCode) bool { return true }); err != nil {
 		t.Fatalf("ExchangeAuthCode: %v", err)
 	}
 
@@ -440,6 +441,7 @@ func TestTheOperationsPageNamesAllThatIsNotInASnapshot(t *testing.T) { // GRD-AC
 var dataTables = []string{
 	"users", "forms", "submissions", "spam_signals", "filter_rules",
 	"waitlists", "waitlist_entries", "broadcasts", "deliveries", "submissions_fts",
+	"tally", // it goes with the messages it counts
 }
 
 // TestEverySchemaTableIsClassified closes the gap the test above admits to: a

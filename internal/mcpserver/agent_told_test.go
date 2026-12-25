@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/oldname"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -106,7 +107,7 @@ func TestActorNamesTheTokenNotJustTheUser(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetUserByUsername: %v", err)
 	}
-	srv := New(h.store, "test", Options{})
+	srv := New(h.store, "test", Options{Everyone: roles.Everything()})
 
 	req := func(info *auth.TokenInfo) *mcp.CallToolRequest {
 		return &mcp.CallToolRequest{Extra: &mcp.RequestExtra{TokenInfo: info}}
@@ -147,7 +148,7 @@ func TestActorIsBounded(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetUserByUsername: %v", err)
 	}
-	srv := New(h.store, "test", Options{})
+	srv := New(h.store, "test", Options{Everyone: roles.Everything()})
 
 	got := srv.actor(&mcp.CallToolRequest{Extra: &mcp.RequestExtra{TokenInfo: &auth.TokenInfo{
 		UserID: admin.ID,

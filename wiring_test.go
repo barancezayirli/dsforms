@@ -56,10 +56,24 @@ func TestEveryStorageFieldIsWired(t *testing.T) {
 			len(storeBacked))
 	}
 
+	// What may be let in and made is no less than a store (ORG-AC29): a handler that nobody
+	// told the limits must not come to be one without any.
+	storeBacked["Limits"] = true
+
 	required := requiredFields(t, fset, storeBacked)
 	if len(required) < 10 {
 		t.Fatalf("found storage fields on only %d handler types; the scan is no longer "+
 			"finding them", len(required))
+	}
+
+	for name := range storeBacked {
+		held := false
+		for _, fields := range required {
+			held = held || slices.ContainsFunc(fields, func(f storageField) bool { return f.why == "a "+name })
+		}
+		if !held {
+			t.Errorf("no handler has a field of the type %s, so nothing is required of it. Give it the name that this has now.", name)
+		}
 	}
 
 	seen := map[string]bool{}

@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -19,6 +18,9 @@ import (
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
+
+	"github.com/barancezayirli/formward/internal/ownprocess"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // Passwords are cheap to hash inside a Go test, so no test that calls the
@@ -138,6 +140,7 @@ type program struct {
 	stop          func()                           // ends the running server at once, as a crash does
 	close         func(within time.Duration) error // asks the running server to end, as Docker does
 	signal        func(os.Signal) error
+	pid           int
 	ended         func(within time.Duration) (code int, err error) // waits until the server has ended by itself
 	logged        func() string                                    // ends the running server and returns what it said on its error output
 	printed       string                                           // what a run that ended wrote to its standard output
@@ -171,25 +174,15 @@ func (p *program) command(t *testing.T, args ...string) {
 // start starts the server and returns its address once it answers.
 func (p *program) start(t *testing.T) string {
 	t.Helper()
-	// The program cannot be asked which port it was given, so one is found for
-	// it. Something else can take that port first: then the program says so and
-	// ends, and it gets another.
-	for range 5 {
-		if site, ok := p.tryStart(t); ok {
-			return site
-		}
+	var site string
+	said := support.AgainIfTaken(func() (said string) {
+		site, said, _ = p.launch(t)
+		return said
+	})
+	if site == "" {
+		t.Fatalf("the program ended instead of serving:\n%s", said)
 	}
-	t.Fatal("five free ports in a row were taken before the program could listen on them")
-	return ""
-}
-
-func (p *program) tryStart(t *testing.T) (site string, ok bool) {
-	t.Helper()
-	site, output, _ := p.launch(t)
-	if site == "" && !strings.Contains(output, "address already in use") {
-		t.Fatalf("the program ended instead of serving:\n%s", output)
-	}
-	return site, site != ""
+	return site
 }
 
 // launch runs the program with the settings of a server until it serves or ends.
@@ -199,49 +192,44 @@ func (p *program) launch(t *testing.T, args ...string) (site, said string, code 
 	t.Helper()
 	site, printed, ended := p.runs(t, args...)
 
-	const limit = time.Minute
-	deadline := time.After(limit)
-	again := time.NewTicker(20 * time.Millisecond)
-	defer again.Stop()
 	client := &http.Client{Timeout: 5 * time.Second}
-	last := "no answer yet"
-	for {
+	over := false
+	if err := support.Until(site+"/healthz to answer 200 or the program to end", func() (bool, string, error) {
 		select {
 		case <-ended:
-			p.printed = printed.String()
-			code, err := p.ended(0)
-			if err != nil {
-				t.Fatal(err)
-			}
-			return "", p.logged(), code
-		case <-deadline:
-			p.stop()
-			t.Fatalf("waited %s for %s/healthz to answer 200 or the program to end, last: %s\n%s", limit, site, last, p.logged())
-		case <-again.C:
-			resp, err := client.Get(site + "/healthz")
-			if err != nil {
-				last = err.Error()
-				continue
-			}
-			resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				return site, "", 0
-			}
-			last = resp.Status
+			over = true
+			return true, "", nil
+		default:
 		}
+		resp, err := client.Get(site + "/healthz")
+		if err != nil {
+			return false, err.Error(), nil
+		}
+		resp.Body.Close()
+		return resp.StatusCode == http.StatusOK, resp.Status, nil
+	}); err != nil {
+		p.stop()
+		t.Fatalf("%v\n%s", err, p.logged())
 	}
+	if !over {
+		return site, "", 0
+	}
+	p.printed = printed.String()
+	code, err := p.ended(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return "", p.logged(), code
 }
 
 // runs begins a run of the program at an address of its own and waits for nothing.
 // What it printed can be read once it has ended.
 func (p *program) runs(t *testing.T, args ...string) (site string, printed *bytes.Buffer, ended chan struct{}) {
 	t.Helper()
-	free, err := net.Listen("tcp", "127.0.0.1:0")
+	addr, err := support.FreeAddr()
 	if err != nil {
 		t.Fatal(err)
 	}
-	addr := free.Addr().String()
-	free.Close()
 	site = "http://" + addr
 
 	var output bytes.Buffer // read only after ended is closed
@@ -251,13 +239,15 @@ func (p *program) runs(t *testing.T, args ...string) (site string, printed *byte
 	if p.unheard != nil {
 		cmd.Stderr = readLater{&output, p.unheard}
 	}
-	if err := cmd.Start(); err != nil {
+	over, err := ownprocess.Start(cmd)
+	if err != nil {
 		t.Fatal(err)
 	}
 	ended = make(chan struct{})
 	go func() {
 		defer close(ended)
 		_ = cmd.Wait() // it is killed, or its output says why it ended
+		over()
 	}()
 	p.stop = func() {
 		if p.unheard != nil {
@@ -266,7 +256,7 @@ func (p *program) runs(t *testing.T, args ...string) (site string, printed *byte
 		_ = cmd.Process.Kill()
 		<-ended
 	}
-	p.signal = cmd.Process.Signal
+	p.signal, p.pid = cmd.Process.Signal, cmd.Process.Pid
 	p.ended = func(within time.Duration) (int, error) {
 		select {
 		case <-ended:
@@ -318,20 +308,42 @@ func (p *program) storedPassword(t *testing.T, username string) string {
 	return stored
 }
 
-// openRead opens a data file only to read it. With no log beside it nothing has
-// it open, and it is read in a way that puts nothing beside it.
+// openRead opens a data file only to read it, as one that others may write to. Never as one
+// that nothing changes: a start opens its file twice, and between the two it looks like that.
 func openRead(t *testing.T, path string) *sql.DB {
 	t.Helper()
-	how := "?mode=ro&_pragma=busy_timeout(5000)"
-	if _, err := os.Stat(path + "-wal"); os.IsNotExist(err) {
-		how = "?immutable=1"
+	return openShared(t, path, "_pragma=query_only(1)")
+}
+
+// TestAReaderSeesWhatIsWrittenLater: nobody has the file open when the reader comes, as in the
+// middle of a start, and it reads what is written from then on.
+func TestAReaderSeesWhatIsWrittenLater(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "a name ?.db")
+	writes := func(statement string) {
+		t.Helper()
+		db, err := support.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
 	}
-	db, err := sql.Open("sqlite", "file:"+(&url.URL{Path: path}).EscapedPath()+how)
-	if err != nil {
-		t.Fatal(err)
+	writes("PRAGMA journal_mode = WAL; CREATE TABLE messages (id TEXT); INSERT INTO messages VALUES ('first')")
+	db := openRead(t, path)
+	for _, want := range []string{"1", "2", "3"} {
+		if got := value(t, db, "SELECT count(*) FROM messages"); got != want {
+			t.Errorf("the reader sees %s messages, want %s", got, want)
+		}
+		writes("INSERT INTO messages VALUES ('later')")
 	}
-	t.Cleanup(func() { db.Close() })
-	return db
+	if _, err := db.Exec("DELETE FROM messages"); err == nil {
+		t.Error("what is opened to be read can be written to")
+	}
 }
 
 // session is one signed-in browser.

@@ -2,11 +2,17 @@ package dbfail
 
 import (
 	"database/sql"
+	"errors"
+	"fmt"
+	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/sqlfile"
+	"github.com/barancezayirli/formward/internal/underway"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // asks opens a data file and returns something that asks it three queries, one
@@ -31,6 +37,29 @@ func asks(t *testing.T) (db *sql.DB, do func() []bool) {
 			answered = append(answered, err == nil)
 		}
 		return answered
+	}
+}
+
+// However many parts there are, together they refuse what Each does, and nothing twice.
+func TestThePartsOfASweepAreAllOfIt(t *testing.T) {
+	t.Parallel()
+	db, do := asks(t)
+	q := Watch(t, db)
+	sweep := func(part, of int) (said []string) {
+		if n := q.EachOf(t, part, of, func() { do() }, func(refused string) { said = append(said, refused) }); n != 3 {
+			t.Errorf("part %d of %d says it asks %d queries, want 3", part, of, n)
+		}
+		return said
+	}
+	whole := slices.Sorted(slices.Values(sweep(0, 1)))
+	for _, of := range []int{2, 3, 5} {
+		var all []string
+		for part := range of {
+			all = append(all, sweep(part, of)...)
+		}
+		if slices.Sort(all); len(whole) != 6 || !slices.Equal(all, whole) {
+			t.Errorf("%d parts refuse %q, want %q", of, all, whole)
+		}
 	}
 }
 
@@ -83,6 +112,183 @@ func TestOnlyTheWatchedDatabaseIsRefused(t *testing.T) {
 	}
 	if path, _, _ := sqlfile.Parse(NewFile(t)); path == "" {
 		t.Error("the address of a new data file has no path in it")
+	}
+}
+
+// TestWhatGoesOnBesideARequestIsLeftOut, once a test says so: it comes before one query of the
+// request or after another, as it happens.
+func TestWhatGoesOnBesideARequestIsLeftOut(t *testing.T) {
+	t.Parallel()
+	db, do := asks(t)
+	q := Watch(t, db)
+	work := new(underway.Work)
+	var beside []bool
+	request := func() {
+		work.Go("a note", func() { beside = do() })
+		if left := work.Wait(t.Context()); len(left) > 0 {
+			t.Fatal(left)
+		}
+	}
+	all := func(int) bool { return true }
+	if n := q.During(all, request); n != 3 || slices.Contains(beside, true) {
+		t.Errorf("%d queries beside a request are counted, answered %v; want 3 and none", n, beside)
+	}
+	q.OfTheRequestAlone()
+	var own []bool
+	if n := q.During(all, func() { request(); own = do() }); n != 3 || slices.Contains(beside, false) || slices.Contains(own, true) {
+		t.Errorf("%d queries are counted, beside it they are answered %v and its own %v; want 3, all and none", n, beside, own)
+	}
+}
+
+// TestItSaysWhoAsked: each query that was counted has its asker, and one that was not has none.
+func TestItSaysWhoAsked(t *testing.T) {
+	t.Parallel()
+	db, do := asks(t)
+	q := Watch(t, db)
+	work := new(underway.Work)
+	request := func() {
+		work.Go("a note", func() { do() })
+		if left := work.Wait(t.Context()); len(left) > 0 {
+			t.Fatal(left)
+		}
+		do()
+	}
+	n := q.During(nil, request)
+	who := q.Who()
+	if len(who) != n || n != 6 {
+		t.Fatalf("%d queries were counted, and these asked: %q; want 6 of both", n, who)
+	}
+	for i, one := range who {
+		if beside := strings.HasSuffix(one, ", beside the request"); !strings.HasPrefix(one, "internal/dbfail.asks") || !strings.Contains(one, "dbfail_test.go:") || beside != (i < 3) {
+			t.Errorf("query %d was asked by %q, want what asks() gives with its line, and the first three beside the request", i+1, one)
+		}
+	}
+	q.OfTheRequestAlone()
+	if n := q.During(nil, request); n != 3 || len(q.Who()) != 3 || strings.Contains(strings.Join(q.Who(), " "), "beside") {
+		t.Errorf("of the request alone %d are counted, asked by %q; want its own 3", n, q.Who())
+	}
+	if q.During(nil, func() {}); len(q.Who()) != 0 {
+		t.Errorf("nothing was asked, and it is said to be by %q", q.Who())
+	}
+}
+
+// TestASweepIsOfTheRequestAlone: what goes on beside a request comes at another place each time.
+// Were it counted, a query of the request would now and then never be the one that is refused.
+func TestASweepIsOfTheRequestAlone(t *testing.T) {
+	t.Parallel()
+	for what, sweep := range map[string]struct {
+		each func(q *Queries, do func(), check func(string)) int
+		want [][]bool // how the request is answered each time
+	}{
+		"with all after it, and alone": {func(q *Queries, do func(), check func(string)) int { return q.Each(t, do, check) }, [][]bool{
+			{false, false, false}, {false, true, true},
+			{true, false, false}, {true, false, true},
+			{true, true, false}, {true, true, false},
+		}},
+		"alone": {func(q *Queries, do func(), check func(string)) int { return q.EachAloneOf(t, 0, 1, do, check) }, [][]bool{
+			{false, true, true}, {true, false, true}, {true, true, false},
+		}},
+	} {
+		db, do := asks(t)
+		q := Watch(t, db)
+		work := new(underway.Work)
+		var own, beside []bool
+		var got [][]bool
+		times := 0
+		n := sweep.each(q, func() {
+			own = nil
+			before := times%2 == 0 // the note comes first, or last
+			if times++; !before {
+				own = do()
+			}
+			work.Go("a note", func() { beside = do() })
+			if left := work.Wait(t.Context()); len(left) > 0 {
+				t.Fatal(left)
+			}
+			if before {
+				own = do()
+			}
+			if slices.Contains(beside, false) {
+				t.Errorf("%s: what goes on beside the request is refused: %v", what, beside)
+			}
+		}, func(string) { got = append(got, own) })
+		if n != 3 || !slices.EqualFunc(got, sweep.want, slices.Equal) {
+			t.Errorf("%s: %d queries, answered %v; want the 3 of the request, and %v", what, n, got, sweep.want)
+		}
+		// A sweep changes nothing for what comes after it.
+		if n := q.During(nil, func() { work.Go("a note", func() { do() }); work.Wait(t.Context()) }); n != 3 {
+			t.Errorf("%s: after it %d queries of a note are counted, want 3", what, n)
+		}
+	}
+}
+
+// TestAQueryThatHadToWaitIsCounted: an organization's database has at most two connections.
+// While a round in the background has the one that is free, a request waits for it, and would be
+// given that very connection: none is opened for its query, so none could be refused.
+func TestAQueryThatHadToWaitIsCounted(t *testing.T) {
+	t.Parallel()
+	db, do := asks(t)
+	db.SetMaxOpenConns(2)
+	q := Watch(t, db)
+	work := new(underway.Work)
+	var got [][]bool
+	var own []bool
+	n := q.EachAloneOf(t, 0, 1, func() {
+		before, has, done := db.Stats().WaitCount, make(chan struct{}), make(chan struct{})
+		work.Go("a round", func() {
+			conn, err := db.Conn(t.Context())
+			close(has)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer conn.Close()
+			if err := support.Until("the request to wait, or to be done", func() (bool, string, error) {
+				select {
+				case <-done:
+					return true, "", nil
+				default:
+				}
+				waits := db.Stats().WaitCount - before
+				return waits > 0, fmt.Sprint(waits, " wait"), nil
+			}); err != nil {
+				t.Error(err)
+			}
+		})
+		<-has
+		own = do()
+		close(done)
+		if left := work.Wait(t.Context()); len(left) > 0 {
+			t.Fatal(left)
+		}
+	}, func(string) { got = append(got, own) })
+	want := [][]bool{{false, true, true}, {true, false, true}, {true, true, false}}
+	if n != 3 || !slices.EqualFunc(got, want, slices.Equal) {
+		t.Errorf("%d queries, answered %v; want the 3 of the request, and %v", n, got, want)
+	}
+}
+
+// TestASweepWithWhatIsLeftRefusesThatToo, for a test that says so.
+func TestASweepWithWhatIsLeftRefusesThatToo(t *testing.T) {
+	t.Parallel()
+	db, do := asks(t)
+	q := Watch(t, db)
+	q.WithWhatIsLeft()
+	work := new(underway.Work)
+	var beside []bool
+	var got [][]bool
+	if n := q.EachAloneOf(t, 0, 1, func() {
+		do()
+		work.Go("a note", func() { beside = do() })
+		if left := work.Wait(t.Context()); len(left) > 0 {
+			t.Fatal(left)
+		}
+	}, func(string) { got = append(got, beside) }); n != 6 {
+		t.Errorf("%d queries are counted, want the 3 of the request and the 3 beside it", n)
+	}
+	all := []bool{true, true, true}
+	if want := [][]bool{all, all, all, {false, true, true}, {true, false, true}, {true, true, false}}; !slices.EqualFunc(got, want, slices.Equal) {
+		t.Errorf("beside the request it is answered %v, want %v", got, want)
 	}
 }
 
@@ -148,5 +354,246 @@ func TestADatabaseGoesBackToWhatItWas(t *testing.T) {
 				t.Errorf("after %s it goes back to %s, want %s; still changed:\n%s", tt.do, now, kept, still)
 			}
 		}
+	}
+}
+
+// TestADatabaseThatIsAsItWasIsNotWrittenAgain: a sweep that puts a trigger on and takes it
+// off has written, and changed no row. To write every row again would be most of its time.
+func TestADatabaseThatIsAsItWasIsNotWrittenAgain(t *testing.T) {
+	t.Parallel()
+	db, err := sql.Open("sqlite", NewFile(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	exec := func(query string) {
+		t.Helper()
+		if _, err := db.Exec(query); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	// A row that is written again gets another number, as SQLite counts them.
+	exec("CREATE TABLE a (n INTEGER); INSERT INTO a (rowid, n) VALUES (7, 1), (8, 1)")
+	numbers := func() (out string) {
+		t.Helper()
+		if err := db.QueryRow("SELECT ifnull(group_concat(rowid || '=' || n), '') FROM (SELECT rowid, n FROM a ORDER BY rowid)").Scan(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	k := Keep(t, db)
+	exec("CREATE TRIGGER zz BEFORE INSERT ON a BEGIN SELECT RAISE(ABORT, 'no'); END; DROP TRIGGER zz")
+	k.Back()
+	if now := numbers(); now != "7=1,8=1" {
+		t.Errorf("no row was changed, and gone back they are %s, want them left alone", now)
+	}
+	// One of two rows that are alike is a change too.
+	exec("DELETE FROM a WHERE rowid = 8")
+	k.Back()
+	if now := numbers(); now != "1=1,2=1" {
+		t.Errorf("one of two rows that are alike was deleted, and gone back they are %s, want both", now)
+	}
+}
+
+// TestAWriteOfASweepWaitsForNoDisk, on a connection that was open before, and on a new one.
+func TestAWriteOfASweepWaitsForNoDisk(t *testing.T) {
+	t.Parallel()
+	for what, begins := range map[string]func(db *sql.DB){
+		"kept":    func(db *sql.DB) { Keep(t, db) },
+		"watched": func(db *sql.DB) { Watch(t, db) },
+	} {
+		db, _ := asks(t)
+		other, _ := asks(t)
+		begins(db)
+		ask := func(db *sql.DB, when string, want int) {
+			t.Helper()
+			conn, err := db.Conn(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { conn.Close() }) // held until the end, so the next is another
+			var synced int
+			if err := conn.QueryRowContext(t.Context(), "PRAGMA synchronous").Scan(&synced); err != nil || synced != want {
+				t.Errorf("%s, %s: PRAGMA synchronous is %d, %v; want %d", what, when, synced, err, want)
+			}
+		}
+		ask(db, "the first connection", 0)
+		ask(db, "one more", 0)
+		ask(other, "of another database", 2)
+		ask(other, "one more of another database", 2)
+	}
+}
+
+// TestADatabaseGoesBackPastItsOwnRules: a trigger that refuses an empty table, or writes to
+// another one, neither stops it nor changes what is put back, and is there after it.
+func TestADatabaseGoesBackPastItsOwnRules(t *testing.T) { // ORG-AC13
+	t.Parallel()
+	db, err := sql.Open("sqlite", NewFile(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	for _, query := range []string{
+		"CREATE TABLE owners (id TEXT PRIMARY KEY)", "CREATE TABLE seen (id TEXT)",
+		"INSERT INTO owners VALUES ('ada'), ('omar')",
+		"CREATE TRIGGER one_stays BEFORE DELETE ON owners WHEN (SELECT COUNT(*) FROM owners) = 1 BEGIN SELECT RAISE(ABORT, 'the last one'); END",
+		"CREATE TRIGGER noted AFTER INSERT ON owners BEGIN INSERT INTO seen VALUES (new.id); END",
+	} {
+		if _, err := db.Exec(query); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	k := Keep(t, db)
+	if _, err := db.Exec("DELETE FROM owners WHERE id = 'ada'"); err != nil {
+		t.Fatal(err)
+	}
+	k.Back()
+	if still := k.Changed(); still != "" {
+		t.Errorf("gone back, it is still changed:\n%s", still)
+	}
+	if _, err := db.Exec("DELETE FROM owners"); err == nil || !strings.Contains(err.Error(), "the last one") {
+		t.Errorf("the rule is gone: %v", err)
+	}
+	if _, err := db.Exec("INSERT INTO owners VALUES ('mia')"); err != nil {
+		t.Fatal(err)
+	}
+	if now := k.Changed(); !strings.Contains(now, "+ seen mia") {
+		t.Errorf("the other rule is gone, it changed only:\n%s", now)
+	}
+}
+
+// noted is a test that only notes what is wrong.
+type noted struct {
+	testing.TB
+	said []string
+}
+
+func (n *noted) Errorf(format string, args ...any) {
+	n.said = append(n.said, fmt.Sprintf(format, args...))
+}
+
+// asker has methods that do well, and some that hide trouble.
+type asker struct{ db *sql.DB }
+
+func (a *asker) Count() error {
+	var n int
+	return a.db.QueryRow("SELECT count(*) FROM a").Scan(&n)
+}
+
+func (a *asker) Swallows() error { _ = a.Count(); return nil }
+
+func (a *asker) FindsNothing() error {
+	if err := a.Count(); err != nil {
+		return errors.Join(err, sql.ErrNoRows)
+	}
+	return nil
+}
+
+func (a *asker) Add() error {
+	tx, err := a.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	_, one := tx.Exec("INSERT INTO a VALUES (2)")
+	_, two := tx.Exec("INSERT INTO b VALUES (2)")
+	if err := errors.Join(one, two); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (a *asker) AddInTwo() error {
+	if _, err := a.db.Exec("INSERT INTO a VALUES (2)"); err != nil {
+		return err
+	}
+	_, err := a.db.Exec("INSERT INTO b VALUES (2)")
+	return err
+}
+
+func (a *asker) Read() error {
+	var n int
+	return a.db.QueryRow("SELECT n FROM a").Scan(&n)
+}
+
+func (a *asker) LeavesOut() error { _ = a.Read(); return nil }
+
+// TestASweepNamesEachMethodThatHidesTrouble, and none of the others.
+func TestASweepNamesEachMethodThatHidesTrouble(t *testing.T) { // T15-AC2
+	t.Parallel()
+	refused, half, unreadable := "refused", "half", "unreadable"
+	for what, tc := range map[string]struct {
+		sweep string
+		it    Method[*asker]
+		says  string // in what is wrong, "" when nothing is
+	}{
+		"a read":                            {refused, Method[*asker]{Ask: (*asker).Count}, ""},
+		"a write":                           {refused, Method[*asker]{Ask: (*asker).Add, Writes: true}, ""},
+		"an error that is swallowed":        {refused, Method[*asker]{Ask: (*asker).Swallows}, "want an error with the reason"},
+		"an error that says it isn't there": {refused, Method[*asker]{Ask: (*asker).FindsNothing}, "want an error with the reason"},
+		"a write in two steps":              {refused, Method[*asker]{Ask: (*asker).AddInTwo, Writes: true}, "changes this"},
+		"a write on the list of reads":      {refused, Method[*asker]{Ask: (*asker).Add}, "on the wrong list"},
+		"a read on the list of writes":      {refused, Method[*asker]{Ask: (*asker).Count, Writes: true}, "on the wrong list"},
+		"an answer that is another":         {refused, Method[*asker]{Ask: (*asker).Count, Says: errors.New("no")}, "tests something else"},
+		"a write, half done":                {half, Method[*asker]{Ask: (*asker).Add, Writes: true}, ""},
+		"a write in two steps, half done":   {half, Method[*asker]{Ask: (*asker).AddInTwo, Writes: true}, "keeps this"},
+		"a value it can't read":             {unreadable, Method[*asker]{Ask: (*asker).Read}, ""},
+		"a value that is left out":          {unreadable, Method[*asker]{Ask: (*asker).LeavesOut}, "want an error that is no"},
+	} {
+		db, err := sql.Open("sqlite", NewFile(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { db.Close() })
+		if _, err := db.Exec("CREATE TABLE a (n INTEGER); CREATE TABLE b (n INTEGER); INSERT INTO a VALUES (1)"); err != nil {
+			t.Fatal(err)
+		}
+		n, a, all := &noted{TB: t}, &asker{db}, map[string]Method[*asker]{"it": tc.it}
+		switch tc.sweep {
+		case refused:
+			Refused(n, db, a, all)
+		case half:
+			if tables := Half(n, db, a, all); tables != 1 {
+				t.Errorf("%s has %d second tables, want 1", what, tables)
+			}
+		case unreadable:
+			Unreadable(n, db, a, all, map[string][]string{"UPDATE a SET n = 'zz'": {"it"}})
+		}
+		if said := strings.Join(n.said, "\n"); (tc.says == "") != (said == "") || !strings.Contains(said, tc.says) {
+			t.Errorf("T15-AC2 of %s it says %q, want %q", what, said, tc.says)
+		}
+	}
+}
+
+func TestAListOfMethodsIsWhole(t *testing.T) { // T15-AC2
+	t.Parallel()
+	all := map[string]Method[*asker]{"Count": {}, "Count, again": {}, "Read": {}, "Gone": {}}
+	got := Whole(reflect.TypeFor[*asker](), all, map[string]string{
+		"Add": "elsewhere", "AddInTwo": "elsewhere", "FindsNothing": "elsewhere", "LeavesOut": "elsewhere", "Read": "twice",
+	})
+	want := []string{"Read is asked, and elsewhere: twice", "Swallows is not asked", "Gone is asked, and there is none"}
+	if !slices.Equal(got, want) {
+		t.Errorf("T15-AC2 it says %q, want %q", got, want)
+	}
+}
+
+// TestThePartsOfAListAreAllOfIt, each entry in one of them, and none much longer than another.
+func TestThePartsOfAListAreAllOfIt(t *testing.T) {
+	t.Parallel()
+	all := map[string]Method[*asker]{}
+	for entries := range 11 { // one more each time, from none
+		var in []string
+		for part := range 3 {
+			names := slices.Collect(maps.Keys(Part(all, part, 3)))
+			if len(names) < entries/3 || len(names) > entries/3+1 {
+				t.Errorf("part %d of a list of %d has %d", part, entries, len(names))
+			}
+			in = append(in, names...)
+		}
+		slices.Sort(in)
+		if want := slices.Sorted(maps.Keys(all)); !slices.Equal(in, want) {
+			t.Errorf("the parts have %q, and the list %q", in, want)
+		}
+		all[fmt.Sprint("method ", entries)] = Method[*asker]{}
 	}
 }

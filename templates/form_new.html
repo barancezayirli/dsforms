@@ -1,12 +1,16 @@
 {{template "base" .}}
 
 {{define "content"}}
-{{template "page-head" (dict "Title" "New form" "Text" "A name and a notify address is all it needs.")}}
+{{- $text := "A name and a notify address is all it needs."}}{{if .NoFields}}{{$text = ""}}{{end}}
+{{template "page-head" (dict "Title" "New form" "Text" $text)}}{{with .Box}}
 
-<form class="stack narrow" method="POST" action="/admin/forms/new">
+<div class="narrow">{{template "notice" .}}</div>{{end}}
+
+{{if not .NoFields}}<form class="stack narrow" method="POST" action="{{$.Root}}/admin/forms/new">
   <div class="card">
     {{template "field" (dict "Name" "name" "Label" "Name" "Value" .Form.Name "Required" true "Autofocus" .NameFocus "Placeholder" "Contact form" "Error" (.At "name"))}}
     {{template "field" (dict "Name" "email_to" "Label" "Notify address" "Type" "email" "Value" .Form.EmailTo "Placeholder" "you@example.com" "Hint" "Leave empty to store submissions without emailing anyone.")}}
+    {{- with .MailBox}}{{template "notice" .}}{{end}}
     {{template "field" (dict "Name" "redirect" "Label" "Redirect after submit" "Value" .Form.Redirect "Autofocus" (.First "redirect") "Placeholder" "https://yoursite.com/thanks" "Hint" "If this is a full URL, it is also the allowlist for _redirect: any page on that origin is accepted." "Error" (.At "redirect"))}}
     {{template "field" (dict "Name" "webhook_url" "Label" "Webhook URL" "Value" .Form.WebhookURL "Autofocus" (.First "webhook_url") "Placeholder" "https://hooks.slack.com/services/…" "Error" (.At "webhook_url"))}}
     {{template "field" (dict "Name" "webhook_format" "Label" "Webhook format" "Type" "select" "Options" .Formats)}}
@@ -16,7 +20,7 @@
     <button class="btn btn-primary" type="submit">
       <svg class="i"><use href="#ph-plus"/></svg>Create form
     </button>
-    <a class="btn btn-secondary" href="/admin/forms">Cancel</a>
+    <a class="btn btn-secondary" href="{{$.Root}}/admin/forms">Cancel</a>
   </div>
-</form>
+</form>{{end}}
 {{end}}

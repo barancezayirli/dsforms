@@ -145,6 +145,26 @@ func TestLoginGuardLockoutExpires(t *testing.T) {
 	}
 }
 
+// TestALockThatHasEndedBeginsAnew: after it there may be as many wrong tries as at first.
+func TestALockThatHasEndedBeginsAnew(t *testing.T) { // ORG-AC7
+	t.Parallel()
+	now := time.Now()
+	g := NewLoginGuard(5, 15*time.Minute, func() time.Time { return now })
+	for round := range 3 {
+		for n := range 5 {
+			if g.IsLocked("1.2.3.4") {
+				t.Fatalf("ORG-AC7 round %d is locked after %d wrong tries, want 5", round, n)
+			}
+			g.RecordFailure("1.2.3.4")
+		}
+		now = now.Add(15*time.Minute - time.Second)
+		if !g.IsLocked("1.2.3.4") {
+			t.Fatalf("ORG-AC7 round %d is open before its time is over", round)
+		}
+		now = now.Add(time.Second)
+	}
+}
+
 func TestLoginGuardSuccessResets(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
@@ -395,4 +415,37 @@ func TestTheListsOfAddressesAreSweptUntilAStop(t *testing.T) { // T15-AC2
 		time.Sleep(24 * time.Hour)
 		is("a day after the stop", "[late] [late locked]")
 	})
+}
+
+// TestATokenThatIsTakenBackIsThereAgain, for whoever asks several limits and is refused by
+// one: nothing is used up then, and never more than the burst is kept.
+func TestATokenThatIsTakenBackIsThereAgain(t *testing.T) { // ORG-AC11
+	t.Parallel()
+	now := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	l := NewSlowLimiter(2, time.Hour, func() time.Time { return now })
+	for range 5 {
+		back, ok := l.Try("a")
+		if !ok {
+			t.Fatal("what was taken back is gone")
+		}
+		back()
+	}
+	first, _ := l.Try("a")
+	l.Try("a")
+	if back, ok := l.Try("a"); ok || back != nil {
+		t.Fatal("a third of two is let through")
+	}
+	first()
+	if _, ok := l.Try("a"); !ok {
+		t.Error("the one that was taken back is gone")
+	}
+	now = now.Add(24 * time.Hour)
+	l.Try("a") // full again, less this one
+	first()
+	first()
+	for i, want := range []bool{true, true, false} {
+		if _, ok := l.Try("a"); ok != want {
+			t.Errorf("after it was full, ask %d is let through: %v", i+1, ok)
+		}
+	}
 }

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -63,6 +64,8 @@ type program struct {
 	in  io.WriteCloser
 	out *bufio.Reader
 	cmd *exec.Cmd
+	// over is to be called once it has ended.
+	over func()
 }
 
 func startProgram(t *testing.T, path string) *program {
@@ -76,7 +79,7 @@ func startProgram(t *testing.T, path string) *program {
 		p.in, err = p.cmd.StdinPipe()
 	}
 	if err == nil {
-		err = p.cmd.Start()
+		p.over, err = ownprocess.Start(p.cmd)
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -94,6 +97,7 @@ func (p *program) end() {
 	p.in.Close()
 	if p.cmd.ProcessState == nil {
 		_ = p.cmd.Wait()
+		p.over()
 	}
 }
 
@@ -101,6 +105,7 @@ func (p *program) end() {
 func (p *program) kill() {
 	_ = p.cmd.Process.Kill()
 	_ = p.cmd.Wait()
+	p.over()
 }
 
 // answer is what the program was told, nil for done.

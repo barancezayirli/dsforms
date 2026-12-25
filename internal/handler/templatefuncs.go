@@ -7,16 +7,16 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/redact"
 	"github.com/barancezayirli/formward/internal/sender"
-	"github.com/barancezayirli/formward/internal/store"
 )
 
 // TemplatePartials are the shared template files every page is parsed with,
 // beside its own: the icon sprite, the access-fields block the API token form
 // and the OAuth consent page both render, and the shared parts. One list, read by main.go and
 // by the test harness, for the reason TemplateFuncs is one map.
-var TemplatePartials = []string{"icons.html", "access_fields.html", "waitlist_fields.html", "parts.html"}
+var TemplatePartials = []string{"icons.html", "icons_hosted.html", "access_fields.html", "waitlist_fields.html", "parts.html"}
 
 // TemplateFuncs is the function map every template set is parsed with.
 //
@@ -37,7 +37,10 @@ var TemplatePartials = []string{"icons.html", "access_fields.html", "waitlist_fi
 func TemplateFuncs() template.FuncMap {
 	return template.FuncMap{
 		"dict": dict,
-		"pct":  Percent,
+		// The page of a failure is given no data that says whose program it is. The hosted
+		// service answers this itself (asOnTheService).
+		"onService": func() bool { return false },
+		"pct":       Percent,
 		// inPasted escapes a value for an attribute of code that is shown to be
 		// copied. The page escapes the whole again, so pasting gives the value.
 		"inPasted":         html.EscapeString,
@@ -49,6 +52,8 @@ func TemplateFuncs() template.FuncMap {
 		"initial":          Initial,
 		"isolate":          isolate,
 		"breakable":        breakable,
+		"unmarked":         unmarked,
+		"breakBeforeAt":    breakBeforeAt,
 		// A listing row asks only whether to show a badge, so it gets the
 		// cheap answer from the same package that gives the detailed one.
 		"hasHidden": redact.Any,
@@ -58,7 +63,13 @@ func TemplateFuncs() template.FuncMap {
 		"replyTo":     sender.ReplyTo,
 		"preview":     sender.Preview,
 		"count":       sender.Count,
-		"minPassword": func() int { return store.MinPasswordLength },
+		"minPassword": func() int { return access.MinPasswordLength },
+		"passwordHint": func() string {
+			return fmt.Sprintf("At least %d characters.", access.MinPasswordLength)
+		},
+		"tooManyTries":   func() string { return TooManyTries },
+		"signInTries":    func() int { return SignInTries },
+		"lockoutMinutes": func() int { return int(SignInLockout.Minutes()) },
 	}
 }
 
@@ -79,10 +90,21 @@ func dict(pairs ...any) (map[string]any, error) {
 }
 
 // breakable is a text for a page on which an address in it may go on to the next
-// line after its "@". <wbr> is not copied with the text.
-func breakable(typed string) template.HTML {
+// line after its "@". <wbr> is not copied with the text. A text without an "@" is
+// given back as it is, for the template to escape as it does any other.
+func breakable(typed string) any {
+	if !strings.Contains(typed, "@") {
+		return typed
+	}
 	// Escaped here, and only then given the one element of ours.
 	return template.HTML(strings.ReplaceAll(template.HTMLEscapeString(typed), "@", "@<wbr>"))
+}
+
+// breakBeforeAt is breakable for an address that stays on one line but for one place:
+// before its "@".
+func breakBeforeAt(address string) template.HTML {
+	// Escaped here, and only then given the one element of ours.
+	return template.HTML(strings.ReplaceAll(template.HTMLEscapeString(address), "@", "<wbr>@"))
 }
 
 // isolate sets a text that a person typed apart from the sentence around it, so
@@ -90,6 +112,13 @@ func breakable(typed string) template.HTML {
 // attribute, such as the words of a question.
 // Signs of direction in the text are dropped, so that none reaches past it.
 func isolate(typed string) string { return "\u2068" + turns.ReplaceAllString(typed, "") + "\u2069" }
+
+// unmarked takes the marks of isolate out again, for where a text stands alone and no
+// sentence is around it: the title of a tab.
+func unmarked(text string) string { return turns.ReplaceAllString(text, "") }
+
+// Isolate is isolate for a sentence that is made in Go.
+func Isolate(typed string) string { return isolate(typed) }
 
 // turns are the characters that change the direction of what comes after them.
 var turns = regexp.MustCompile("[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]")

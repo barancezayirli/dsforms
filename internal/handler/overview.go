@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
@@ -15,12 +16,14 @@ import (
 // Read-only by construction: every method is a query, so the dashboard cannot
 // mutate anything even by mistake.
 type OverviewStore interface {
-	HeldSince(days int, forms store.FormScope) (held, total int, err error)
+	HeldSince(days int, forms access.FormScope) (held, total int, err error)
 	ListWaitlists() ([]store.WaitlistSummary, error)
-	PerFormStats(forms store.FormScope) ([]store.FormStats, error)
+	PerFormStats(forms access.FormScope) ([]store.FormStats, error)
 	RecentSubmissions(n int) ([]store.RecentSubmission, error)
-	SubmissionsPerDay(days int, forms store.FormScope) ([]store.DayCounts, error)
-	TopSpamSignals(days int, forms store.FormScope) ([]store.SignalTally, error)
+	SubmissionsPerDay(days int, forms access.FormScope) ([]store.DayCounts, error)
+	TopSpamSignals(days int, forms access.FormScope) ([]store.SignalTally, error)
+	Tally(month string) (store.Tally, error)
+	Waiting(forms access.FormScope) ([]store.WaitingDay, error)
 }
 
 // OverviewHandler renders the admin home: what arrived, what is waiting, and
@@ -130,6 +133,7 @@ type overviewData struct {
 	Recent    []recentRow
 	Activity  []ratelimit.Activity
 	RateLabel string
+	Waits     map[string]any // what waits, of the whole organization
 }
 
 // ranges are the periods the header switcher offers.
@@ -166,7 +170,7 @@ func (h *OverviewHandler) Page(w http.ResponseWriter, r *http.Request) {
 		return true
 	}
 
-	series, err := h.Store.SubmissionsPerDay(days, store.AllForms())
+	series, err := h.Store.SubmissionsPerDay(days, access.AllForms())
 	seriesRead := !failed("submissions per day", err)
 	accepted := make([]int, 0, len(series))
 	held := make([]int, 0, len(series))
@@ -186,7 +190,7 @@ func (h *OverviewHandler) Page(w http.ResponseWriter, r *http.Request) {
 
 	// The previous window of the same length, so the delta is a comparison
 	// rather than a number floating on its own.
-	prev, err := h.Store.SubmissionsPerDay(days*2, store.AllForms())
+	prev, err := h.Store.SubmissionsPerDay(days*2, access.AllForms())
 	prevRead := !failed("previous window", err)
 	prevAccepted := 0
 	if len(prev) >= days {
@@ -199,7 +203,7 @@ func (h *OverviewHandler) Page(w http.ResponseWriter, r *http.Request) {
 		change = deltaLabel(totalAccepted, prevAccepted)
 	}
 
-	heldRecent, trafficRecent, err := h.Store.HeldSince(days, store.AllForms())
+	heldRecent, trafficRecent, err := h.Store.HeldSince(days, access.AllForms())
 	heldRead := !failed("held since", err)
 	share := dash
 	if heldRead {
@@ -233,7 +237,7 @@ func (h *OverviewHandler) Page(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 
-	tallies, err := h.Store.TopSpamSignals(days, store.AllForms())
+	tallies, err := h.Store.TopSpamSignals(days, access.AllForms())
 	if data.SignalsRead = !failed("top signals", err); data.SignalsRead {
 		maxHits := 0
 		for _, t := range tallies {
@@ -248,7 +252,7 @@ func (h *OverviewHandler) Page(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	stats, err := h.Store.PerFormStats(store.AllForms())
+	stats, err := h.Store.PerFormStats(access.AllForms())
 	if data.FormsRead = !failed("per-form stats", err); data.FormsRead {
 		for _, st := range stats {
 			data.Forms = append(data.Forms, formRow{
@@ -277,6 +281,11 @@ func (h *OverviewHandler) Page(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	waiting, err := h.whatWaits(h.Store.Waiting, access.AllForms())
+	failed("waiting", err)
+	waits, whole := h.waits(r, h.Store.Tally, waiting, nil)
+	data.Waits, data.Degraded = waits, data.Degraded || !whole
+
 	if h.Limiter != nil {
 		data.Activity = h.Limiter.Snapshot(5)
 	}
@@ -286,7 +295,9 @@ func (h *OverviewHandler) Page(w http.ResponseWriter, r *http.Request) {
 	if !data.FormsRead {
 		data.Summary = dash + " forms"
 	}
-	data.Summary += " on this instance"
+	if !h.Hosted {
+		data.Summary += " on this instance"
+	}
 	switch {
 	case !navRead:
 		data.Summary += " · " + dash + " submissions held in quarantine"

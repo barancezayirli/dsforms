@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/access"
 )
 
 func TestNavCounts(t *testing.T) {
@@ -14,23 +16,23 @@ func TestNavCounts(t *testing.T) {
 	seedForm(t, s, "f1")
 
 	now := time.Now().UTC()
-	if err := s.CreateSubmission(Submission{
+	if _, err := s.TakeSubmission(Submission{
 		ID: "unread", FormID: "f1", Data: map[string]string{"a": "b"},
 		RawData: `{"a":"b"}`, CreatedAt: now,
-	}); err != nil {
-		t.Fatalf("CreateSubmission: %v", err)
+	}, NoLimit()); err != nil {
+		t.Fatalf("TakeSubmission: %v", err)
 	}
-	if err := s.CreateHeldSubmission(heldFixture("held", "f1", 8, now), 8, 6, nil); err != nil {
-		t.Fatalf("CreateHeldSubmission: %v", err)
+	if _, err := s.TakeHeldSubmission(heldFixture("held", "f1", 8, now), 8, 6, nil, NoLimit()); err != nil {
+		t.Fatalf("TakeHeldSubmission: %v", err)
 	}
 	if err := s.CreateWaitlist(Waitlist{ID: "w1", Name: "Launch"}); err != nil {
 		t.Fatalf("CreateWaitlist: %v", err)
 	}
-	if _, _, err := s.CreateEntry(WaitlistEntry{ID: "e1", WaitlistID: "w1", Email: "a@example.com", CreatedAt: now}); err != nil {
-		t.Fatalf("CreateEntry: %v", err)
+	if _, err := s.TakeEntry(WaitlistEntry{ID: "e1", WaitlistID: "w1", Email: "a@example.com", CreatedAt: now}, NoLimit()); err != nil {
+		t.Fatalf("TakeEntry: %v", err)
 	}
 
-	nav, err := s.NavCounts(AllForms())
+	nav, err := s.NavCounts(access.AllForms())
 	if err != nil {
 		t.Fatalf("NavCounts: %v", err)
 	}
@@ -53,16 +55,16 @@ func TestNeighbours(t *testing.T) {
 	base := time.Date(2026, 9, 9, 12, 0, 0, 0, time.UTC)
 	// Newest first once ordered, so c, b, a.
 	for i, id := range []string{"a", "b", "c"} {
-		if err := s.CreateSubmission(Submission{
+		if _, err := s.TakeSubmission(Submission{
 			ID: id, FormID: "f1", Data: map[string]string{"n": id},
 			RawData: `{"n":"` + id + `"}`, CreatedAt: base.Add(time.Duration(i) * time.Hour),
-		}); err != nil {
-			t.Fatalf("CreateSubmission(%s): %v", id, err)
+		}, NoLimit()); err != nil {
+			t.Fatalf("TakeSubmission(%s): %v", id, err)
 		}
 	}
 	// A held submission must not appear in the sequence the drawer walks.
-	if err := s.CreateHeldSubmission(heldFixture("held", "f1", 8, base.Add(90*time.Minute)), 8, 6, nil); err != nil {
-		t.Fatalf("CreateHeldSubmission: %v", err)
+	if _, err := s.TakeHeldSubmission(heldFixture("held", "f1", 8, base.Add(90*time.Minute)), 8, 6, nil, NoLimit()); err != nil {
+		t.Fatalf("TakeHeldSubmission: %v", err)
 	}
 
 	tests := []struct {
@@ -108,11 +110,11 @@ func TestPaginationIsStableWithTiedTimestamps(t *testing.T) {
 	same := time.Date(2026, 9, 9, 12, 0, 0, 0, time.UTC)
 	for i := 0; i < 30; i++ {
 		id := fmt.Sprintf("s%02d", i)
-		if err := s.CreateSubmission(Submission{
+		if _, err := s.TakeSubmission(Submission{
 			ID: id, FormID: "f1", Data: map[string]string{"n": id},
 			RawData: `{"n":"` + id + `"}`, CreatedAt: same,
-		}); err != nil {
-			t.Fatalf("CreateSubmission: %v", err)
+		}, NoLimit()); err != nil {
+			t.Fatalf("TakeSubmission: %v", err)
 		}
 	}
 
@@ -183,8 +185,8 @@ func TestGetSubmissionPopulatesQuarantineFields(t *testing.T) {
 		{Check: "markup", Field: "message", Match: "[url=", Weight: 6},
 		{Check: "keyword", Field: "message", Match: "backlinks", Weight: 5},
 	}
-	if err := s.CreateHeldSubmission(heldFixture("s1", "f1", 11, time.Now().UTC()), 11, 6, signals); err != nil {
-		t.Fatalf("CreateHeldSubmission: %v", err)
+	if _, err := s.TakeHeldSubmission(heldFixture("s1", "f1", 11, time.Now().UTC()), 11, 6, signals, NoLimit()); err != nil {
+		t.Fatalf("TakeHeldSubmission: %v", err)
 	}
 
 	// While held.
@@ -203,8 +205,8 @@ func TestGetSubmissionPopulatesQuarantineFields(t *testing.T) {
 	}
 
 	// And after restore, which is when the reader actually shows it.
-	if _, err := s.RestoreSubmission("s1"); err != nil {
-		t.Fatalf("RestoreSubmission: %v", err)
+	if _, err := s.ReleaseHeld([]string{"s1"}, NoLimit()); err != nil {
+		t.Fatalf("ReleaseHeld: %v", err)
 	}
 	sub, err = s.GetSubmission("s1")
 	if err != nil {
@@ -253,12 +255,12 @@ func TestAcceptedReadsCarryEveryColumn(t *testing.T) {
 	// Hold it, then restore it: that is the state where the quarantine columns
 	// on an accepted row are non-zero and therefore observable.
 	now := time.Now().UTC()
-	if err := s.CreateHeldSubmission(heldFixture("r1", "f1", 11, now), 11, 6,
-		[]SpamSignal{{Check: "markup", Field: "message", Match: "[url=", Weight: 11}}); err != nil {
-		t.Fatalf("CreateHeldSubmission: %v", err)
+	if _, err := s.TakeHeldSubmission(heldFixture("r1", "f1", 11, now), 11, 6,
+		[]SpamSignal{{Check: "markup", Field: "message", Match: "[url=", Weight: 11}}, NoLimit()); err != nil {
+		t.Fatalf("TakeHeldSubmission: %v", err)
 	}
-	if _, err := s.RestoreSubmission("r1"); err != nil {
-		t.Fatalf("RestoreSubmission: %v", err)
+	if _, err := s.ReleaseHeld([]string{"r1"}, NoLimit()); err != nil {
+		t.Fatalf("ReleaseHeld: %v", err)
 	}
 	if err := s.MarkNotified("r1"); err != nil {
 		t.Fatalf("MarkNotified: %v", err)
@@ -331,7 +333,7 @@ func TestAcceptedReadsCarryEveryColumn(t *testing.T) {
 	})
 
 	t.Run("SearchSubmissions", func(t *testing.T) {
-		hits, err := s.SearchSubmissions("Bot", AllForms(), 25)
+		hits, err := s.SearchSubmissions("Bot", access.AllForms(), 25)
 		if err != nil {
 			t.Fatalf("SearchSubmissions: %v", err)
 		}
@@ -357,8 +359,8 @@ func TestGetHeldSubmission(t *testing.T) {
 		t.Fatalf("CreateForm: %v", err)
 	}
 	now := time.Now().UTC()
-	if err := s.CreateHeldSubmission(heldFixture("h1", "f1", 9, now), 9, 6, nil); err != nil {
-		t.Fatalf("CreateHeldSubmission: %v", err)
+	if _, err := s.TakeHeldSubmission(heldFixture("h1", "f1", 9, now), 9, 6, nil, NoLimit()); err != nil {
+		t.Fatalf("TakeHeldSubmission: %v", err)
 	}
 
 	got, err := s.GetHeldSubmission("h1")
@@ -384,13 +386,13 @@ func TestGetHeldSubmission(t *testing.T) {
 	})
 
 	t.Run("a deleted submission is ErrSubmissionGone", func(t *testing.T) {
-		if err := s.CreateHeldSubmission(heldFixture("purged", "f1", 9, now), 9, 6, nil); err != nil {
-			t.Fatalf("CreateHeldSubmission: %v", err)
+		if _, err := s.TakeHeldSubmission(heldFixture("purged", "f1", 9, now), 9, 6, nil, NoLimit()); err != nil {
+			t.Fatalf("TakeHeldSubmission: %v", err)
 		}
 		// Scoped to this subtest's own row. Clearing the quarantine would take h1 with it
 		// and break the sibling below — these subtests share one store, so a
 		// global mutation here is a landmine for whoever adds the next one.
-		if _, err := s.DeleteHeld([]string{"purged"}, AllForms()); err != nil {
+		if _, err := s.DeleteHeld([]string{"purged"}, access.AllForms()); err != nil {
 			t.Fatalf("DeleteHeld: %v", err)
 		}
 		if _, err := s.GetHeldSubmission("purged"); !errors.Is(err, ErrSubmissionGone) {
@@ -399,8 +401,8 @@ func TestGetHeldSubmission(t *testing.T) {
 	})
 
 	t.Run("an accepted submission is not held, but still exists", func(t *testing.T) {
-		if _, err := s.RestoreSubmission("h1"); err != nil {
-			t.Fatalf("RestoreSubmission: %v", err)
+		if _, err := s.ReleaseHeld([]string{"h1"}, NoLimit()); err != nil {
+			t.Fatalf("ReleaseHeld: %v", err)
 		}
 		_, err := s.GetHeldSubmission("h1")
 		if !errors.Is(err, ErrNotFound) {

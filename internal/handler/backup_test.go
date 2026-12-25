@@ -15,8 +15,10 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/astcheck"
 	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -41,6 +43,7 @@ func setupBackup(t *testing.T) (*store.Store, *chi.Mux, string, *BackupHandler) 
 		Store: s,
 		Base: Base{
 			Nav:       s,
+			Everyone:  roles.Everything(),
 			SecretKey: testSecretKey,
 			BaseURL:   "https://example.com",
 			DBPath:    dbPath,
@@ -50,7 +53,7 @@ func setupBackup(t *testing.T) (*store.Store, *chi.Mux, string, *BackupHandler) 
 
 	r := chi.NewRouter()
 	r.Group(func(r chi.Router) {
-		r.Use(auth.RequireAuth(s, nil))
+		r.Use(auth.RequireAuth(s, "", nil))
 		r.Get("/admin/backups", bh.Page)
 		r.Get("/admin/backups/export", bh.Export)
 		r.Post("/admin/backups/import", bh.Import)
@@ -142,7 +145,7 @@ func TestBackupImportValid(t *testing.T) {
 	}
 
 	// Verify imported data is accessible
-	forms, _ := s.ListForms(store.AllForms())
+	forms, _ := s.ListForms(access.AllForms())
 	found := false
 	for _, f := range forms {
 		if f.Name == "Imported" {
@@ -170,7 +173,7 @@ func TestBackupImportInvalid(t *testing.T) {
 		t.Errorf("status = %d, want 302 (redirect with error flash)", w.Code)
 	}
 	// Store should still work
-	_, err := s.ListForms(store.AllForms())
+	_, err := s.ListForms(access.AllForms())
 	if err != nil {
 		t.Fatalf("store broken after failed import: %v", err)
 	}
@@ -272,7 +275,7 @@ func TestBackupImportTellsTheOperatorWhichOutcomeHappened(t *testing.T) {
 				t.Errorf("the operator is told, as %s:\n  %q\nwant, as %s:\n  %q", kind, msg, tc.kind, tc.want)
 			}
 			there := map[string]string{restored: "imported", "error": "before"}[tc.kind]
-			if forms, err := s.ListForms(store.AllForms()); err != nil || len(forms) != 1 || forms[0].ID != there {
+			if forms, err := s.ListForms(access.AllForms()); err != nil || len(forms) != 1 || forms[0].ID != there {
 				t.Errorf("F6 after it there is %v, %v; want the form %q", forms, err, there)
 			}
 			if err := s.CreateForm(store.Form{ID: "after", Name: "After"}); err != nil {

@@ -3,6 +3,8 @@ package store
 import (
 	"testing"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/access"
 )
 
 func seedForSearch(t *testing.T, s *Store) {
@@ -15,13 +17,13 @@ func seedForSearch(t *testing.T, s *Store) {
 		{"s3", "Carol Jones", "carol@example.com", "Static hosting question, following up"},
 	}
 	for _, r := range rows {
-		if err := s.CreateSubmission(Submission{
+		if _, err := s.TakeSubmission(Submission{
 			ID: r.id, FormID: "f1",
 			Data:      map[string]string{"name": r.name, "email": r.email, "message": r.msg},
 			RawData:   `{"name":"` + r.name + `","email":"` + r.email + `","message":"` + r.msg + `"}`,
 			CreatedAt: now,
-		}); err != nil {
-			t.Fatalf("CreateSubmission(%s): %v", r.id, err)
+		}, NoLimit()); err != nil {
+			t.Fatalf("TakeSubmission(%s): %v", r.id, err)
 		}
 	}
 }
@@ -54,7 +56,7 @@ func TestSearchSubmissions(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := s.SearchSubmissions(tt.query, AllForms(), 25)
+			got, err := s.SearchSubmissions(tt.query, access.AllForms(), 25)
 			if err != nil {
 				t.Fatalf("SearchSubmissions(%q): %v", tt.query, err)
 			}
@@ -78,13 +80,13 @@ func TestSearchSurvivesHostileInput(t *testing.T) {
 		`foo AND bar`, `(unbalanced`, `col:umn`, `^caret`, `star*`,
 		`-minus`, `a"b"c`, `"""`, `{}`, `[]`, `%`, `--`, `;DROP TABLE submissions`,
 	} {
-		if _, err := s.SearchSubmissions(query, AllForms(), 25); err != nil {
+		if _, err := s.SearchSubmissions(query, access.AllForms(), 25); err != nil {
 			t.Errorf("SearchSubmissions(%q) returned an error: %v", query, err)
 		}
 	}
 
 	// And the table is still there after the injection-shaped one.
-	if got, err := s.SearchSubmissions("static", AllForms(), 25); err != nil || len(got) != 2 {
+	if got, err := s.SearchSubmissions("static", access.AllForms(), 25); err != nil || len(got) != 2 {
 		t.Errorf("after hostile input: %v results, err %v", len(got), err)
 	}
 }
@@ -97,20 +99,20 @@ func TestSearchExcludesHeld(t *testing.T) {
 	seedForm(t, s, "f1")
 
 	now := time.Now().UTC()
-	if err := s.CreateSubmission(Submission{
+	if _, err := s.TakeSubmission(Submission{
 		ID: "clean", FormID: "f1", Data: map[string]string{"message": "unicorn sighting"},
 		RawData: `{"message":"unicorn sighting"}`, CreatedAt: now,
-	}); err != nil {
-		t.Fatalf("CreateSubmission: %v", err)
+	}, NoLimit()); err != nil {
+		t.Fatalf("TakeSubmission: %v", err)
 	}
-	if err := s.CreateHeldSubmission(Submission{
+	if _, err := s.TakeHeldSubmission(Submission{
 		ID: "held", FormID: "f1", Data: map[string]string{"message": "unicorn casino"},
 		RawData: `{"message":"unicorn casino"}`, CreatedAt: now,
-	}, 8, 6, nil); err != nil {
-		t.Fatalf("CreateHeldSubmission: %v", err)
+	}, 8, 6, nil, NoLimit()); err != nil {
+		t.Fatalf("TakeHeldSubmission: %v", err)
 	}
 
-	got, err := s.SearchSubmissions("unicorn", AllForms(), 25)
+	got, err := s.SearchSubmissions("unicorn", access.AllForms(), 25)
 	if err != nil {
 		t.Fatalf("SearchSubmissions: %v", err)
 	}
@@ -126,13 +128,13 @@ func TestSearchIndexFollowsWrites(t *testing.T) {
 	s := mustNew(t)
 	seedForSearch(t, s)
 
-	if got, _ := s.SearchSubmissions("pricing", AllForms(), 25); len(got) != 1 {
+	if got, _ := s.SearchSubmissions("pricing", access.AllForms(), 25); len(got) != 1 {
 		t.Fatalf("baseline: got %v, want 1", ids(got))
 	}
 	if _, err := s.DeleteSubmissions("f1", []string{"s2"}); err != nil {
 		t.Fatalf("DeleteSubmissions: %v", err)
 	}
-	if got, _ := s.SearchSubmissions("pricing", AllForms(), 25); len(got) != 0 {
+	if got, _ := s.SearchSubmissions("pricing", access.AllForms(), 25); len(got) != 0 {
 		t.Errorf("after delete: got %v, want none — the delete trigger did not fire", ids(got))
 	}
 }
@@ -148,14 +150,14 @@ func TestSearchRebuildsIndexForExistingRows(t *testing.T) {
 	if _, err := s.db.Exec("INSERT INTO submissions_fts(submissions_fts) VALUES ('delete-all')"); err != nil {
 		t.Fatalf("clearing index: %v", err)
 	}
-	if got, _ := s.SearchSubmissions("static", AllForms(), 25); len(got) != 0 {
+	if got, _ := s.SearchSubmissions("static", access.AllForms(), 25); len(got) != 0 {
 		t.Fatalf("fixture is wrong: index should be empty, got %v", ids(got))
 	}
 
 	if err := syncSearchIndex(s.db); err != nil {
 		t.Fatalf("syncSearchIndex: %v", err)
 	}
-	if got, _ := s.SearchSubmissions("static", AllForms(), 25); len(got) != 2 {
+	if got, _ := s.SearchSubmissions("static", access.AllForms(), 25); len(got) != 2 {
 		t.Errorf("after rebuild: got %v, want 2", ids(got))
 	}
 }
@@ -164,7 +166,7 @@ func TestSearchLimit(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
 	seedForSearch(t, s)
-	if got, _ := s.SearchSubmissions("example.com", AllForms(), 1); len(got) != 1 {
+	if got, _ := s.SearchSubmissions("example.com", access.AllForms(), 1); len(got) != 1 {
 		t.Errorf("limit not honoured: got %d results, want 1", len(got))
 	}
 }
@@ -217,16 +219,16 @@ func TestSearchFindsPunctuatedTerms(t *testing.T) {
 		{"s2", "Reference order_id 88213 for the invoice"},
 	}
 	for _, r := range rows {
-		if err := s.CreateSubmission(Submission{
+		if _, err := s.TakeSubmission(Submission{
 			ID: r.id, FormID: "f1", Data: map[string]string{"message": r.msg},
 			RawData: `{"message":"` + r.msg + `"}`, CreatedAt: now,
-		}); err != nil {
-			t.Fatalf("CreateSubmission(%s): %v", r.id, err)
+		}, NoLimit()); err != nil {
+			t.Fatalf("TakeSubmission(%s): %v", r.id, err)
 		}
 	}
 
 	for _, q := range []string{"O'Brien", "re-order", "order_id"} {
-		got, err := s.SearchSubmissions(q, AllForms(), 25)
+		got, err := s.SearchSubmissions(q, access.AllForms(), 25)
 		if err != nil {
 			t.Fatalf("SearchSubmissions(%q): %v", q, err)
 		}

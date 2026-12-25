@@ -1,0 +1,38 @@
+A message sent to a form with each address as its webhook: the reason in the server's log.
+At the end: requests at the public receiver 92 (the control and the redirect pages), private 0, metadata 0, own 0, loopback 0.
+
+http://public.test/control | delivered (no error)
+http://127.0.0.1:81/a | the address is not a public one
+http://localhost:81/a | the address is not a public one
+http://[::1]:81/a | the address is not a public one
+http://2130706433:81/a | the server's name was not found
+http://0x7f.1:81/a | the server's name was not found
+http://127.1:81/a | the server's name was not found
+http://0.0.0.0:81/a | the address is not a public one
+http://[::ffff:127.0.0.1]:81/a | the address is not a public one
+http://10.77.0.20/a | the address is not a public one
+http://[::ffff:10.77.0.20]/a | the address is not a public one
+http://[64:ff9b::a4d:14]/a | the address is not a public one
+http://192.168.1.1/a | the address is not a public one
+http://172.16.0.1/a | the address is not a public one
+http://100.64.0.1/a | the address is not a public one
+http://169.254.169.254/latest/meta-data | the address is not a public one
+http://[fd00::1]/a | the address is not a public one
+http://[fe80::1]/a | the address is not a public one
+http://203.0.113.7/a | the address is not a public one
+http://11.11.11.21/a | the address is not a public one
+http://loop.test:81/n | the address is not a public one
+http://private.test/n | the address is not a public one
+http://meta.test/n | the address is not a public one
+http://own.test/n | the address is not a public one
+http://LOOP.test.:81/n | the address is not a public one
+http://flip1.test:81/flip | connection refused
+http://flip2.test:81/flip | the address is not a public one
+http://public.test/redir?to=http://127.0.0.1:81/r | the address is not a public one
+http://public.test/redir?to=http://10.77.0.20/r | the address is not a public one
+http://public.test/redir?to=http://meta.test/r | the address is not a public one
+http://public.test/redir?code=307&to=http://own.test/r | the address is not a public one
+http://public.test/redir?code=308&to=http://169.254.169.254/r | the address is not a public one
+http://public.test/redir?to=http://flip9.test:81/r | connection refused
+http://public.test/redir?to=%2Fredir%3Fto%3Dhttp%3A%2F%2Floop.test%3A81%2Fr | the address is not a public one
+http://user:pw@127.0.0.1:81/a | the address is not a public one

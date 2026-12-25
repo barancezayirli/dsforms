@@ -8,9 +8,9 @@
                  drift into offering different scopes. -->
 
 {{define "token-form"}}
-<form class="stack" method="POST" action="/admin/tokens">
+<form class="stack" method="POST" action="{{$.Root}}/admin/tokens">
   {{with .Error}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
-  {{if not .Enabled}}{{template "notice" (dict "Kind" "warning" "Text" "Agents are switched off on this server, so these tokens do nothing. Set MCP_ENABLED=true to turn them on.")}}{{end}}
+  {{if not .Enabled}}{{template "notice" (dict "Kind" "warning" "Text" (or (and .Hosted "Agents are switched off just now, so these tokens do nothing.") "Agents are switched off on this server, so these tokens do nothing. Set MCP_ENABLED=true to turn them on."))}}{{end}}
 
   <div class="card">
     {{template "field" (dict "Name" "name" "Label" "Name" "Value" .Name "Required" true "Max" 64 "Autofocus" .NameFocus "Placeholder" "Morning summary" "Hint" "So you know which one to revoke." "Error" (.At "name"))}}
@@ -22,7 +22,7 @@
     <button class="btn btn-primary" type="submit">
       <svg class="i" aria-hidden="true"><use href="#ph-plus"/></svg>Make the token
     </button>
-    <a class="btn btn-secondary" data-drawer-close href="/admin/tokens">Cancel</a>
+    <a class="btn btn-secondary" data-drawer-close href="{{$.Root}}/admin/tokens">Cancel</a>
   </div>
 </form>
 {{end}}
@@ -32,7 +32,7 @@
 <div class="drawer" role="dialog" aria-modal="true" aria-label="New token" tabindex="-1">
   <div class="drawer-scroll">
     <div class="drawer-toolbar">
-      <a class="btn btn-secondary btn-icon" data-drawer-close href="/admin/tokens"
+      <a class="btn btn-secondary btn-icon" data-drawer-close href="{{$.Root}}/admin/tokens"
          title="Close" aria-label="Close">
         <svg class="i" aria-hidden="true"><use href="#ph-x"/></svg>
       </a>

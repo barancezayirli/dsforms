@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/access"
 )
 
 // What signing in does in the program as it is built, where passwords have
@@ -62,7 +62,7 @@ func TestACommandSaysThatAPasswordIsTooLong(t *testing.T) {
 		if !errors.As(err, &exit) || exit.ExitCode() != 1 {
 			t.Errorf("F2-R4 %s %s: %v, want exit 1", args[0], args[1], err)
 		}
-		if lines := strings.Split(string(out), "\n"); !slices.Contains(lines, "Error: "+store.ErrPasswordTooLong.Error()) {
+		if lines := strings.Split(string(out), "\n"); !slices.Contains(lines, "Error: "+access.ErrPasswordTooLong.Error()) {
 			t.Errorf("F2-R4 %s %s says %q, want the store's own sentence alone", args[0], args[1], out)
 		}
 	}
@@ -86,7 +86,7 @@ func TestEverySignInTryDoesTheSameWork(t *testing.T) {
 	dir := t.TempDir()
 	work := filepath.Join(dir, "work.log")
 	p := &program{
-		path: buildAsReleased(t, "GOFLAGS="+strings.TrimSpace(os.Getenv("GOFLAGS")+" -modfile="+withWatchedBcrypt(t))),
+		path: watchedBuild(t),
 		dir:  dir, db: filepath.Join(dir, "data.db"), env: []string{"WATCH_BCRYPT=" + work},
 	}
 	site := p.start(t)
@@ -190,6 +190,15 @@ func CompareHashAndPassword(hashedPassword, password []byte) error {
 	return err
 }
 `
+
+// watched is the program with its own bcrypt, built once for the tests that need it. It
+// looks for its data as the one of forAnyFolder does.
+var watched = &build{name: "watched-bcrypt", watched: true}
+
+func watchedBuild(t *testing.T) string {
+	t.Helper()
+	return watched.path(t)
+}
 
 // withWatchedBcrypt returns a go.mod that builds the program with its own
 // bcrypt, watched. The program's code is the released code: what it asks of the

@@ -8,7 +8,7 @@
 {{define "reader-toolbar"}}
 <div class="drawer-toolbar">
   {{if .Fragment}}
-  <a class="btn btn-secondary btn-icon" data-drawer-close href="/admin/forms/{{.Form.ID}}{{.Place}}"
+  <a class="btn btn-secondary btn-icon" data-drawer-close href="{{$.Root}}/admin/forms/{{.Form.ID}}{{.Place}}"
      title="Close" aria-label="Close reader">
     <svg class="i" aria-hidden="true"><use href="#ph-x"/></svg>
   </a>
@@ -16,7 +16,7 @@
 
   <div class="cluster drawer-steps">
     {{if .NewerID}}
-    <a class="btn btn-secondary btn-icon sm" data-drawer data-step="newer" href="/admin/forms/{{.Form.ID}}/submissions/{{.NewerID}}{{.LinkPlace}}"
+    <a class="btn btn-secondary btn-icon sm" data-drawer data-step="newer" href="{{$.Root}}/admin/forms/{{.Form.ID}}/submissions/{{.NewerID}}{{.LinkPlace}}"
        title="Newer" aria-label="Newer submission">
       <svg class="i" aria-hidden="true"><use href="#ph-caret-up"/></svg>
     </a>
@@ -26,7 +26,7 @@
     </span>
     {{end}}
     {{if .OlderID}}
-    <a class="btn btn-secondary btn-icon sm" data-drawer data-step="older" href="/admin/forms/{{.Form.ID}}/submissions/{{.OlderID}}{{.LinkPlace}}"
+    <a class="btn btn-secondary btn-icon sm" data-drawer data-step="older" href="{{$.Root}}/admin/forms/{{.Form.ID}}/submissions/{{.OlderID}}{{.LinkPlace}}"
        title="Older" aria-label="Older submission">
       <svg class="i" aria-hidden="true"><use href="#ph-caret-down"/></svg>
     </a>
@@ -40,12 +40,14 @@
   </div>
 
   <div class="actions">
-    <form method="POST" action="/admin/submissions/{{.Submission.ID}}/delete{{.Place}}"
+    {{- if .Can "delete"}}
+    <form method="POST" action="{{$.Root}}/admin/submissions/{{.Submission.ID}}/delete{{.Place}}"
           data-confirm="Delete this submission? This cannot be undone.">
       <button class="btn btn-secondary btn-icon" type="submit" title="Delete" aria-label="Delete submission">
         <svg class="i" aria-hidden="true"><use href="#ph-trash"/></svg>
       </button>
     </form>
+    {{- end}}
     {{with replyTo .Submission.Data}}
     <a class="btn btn-primary" href="{{.}}">
       <svg class="i" aria-hidden="true"><use href="#ph-arrow-bend-up-left"/></svg>Reply
@@ -110,7 +112,7 @@
 
 {{define "content"}}
 <div class="cluster">
-  <a class="btn btn-secondary btn-back" href="/admin/forms/{{.Form.ID}}{{.Place}}">
+  <a class="btn btn-secondary btn-back" href="{{$.Root}}/admin/forms/{{.Form.ID}}{{.Place}}">
     <svg class="i" aria-hidden="true"><use href="#ph-caret-left"/></svg><span class="truncate" dir="auto">{{.Form.Name}}</span>
   </a>
 </div>

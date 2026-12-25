@@ -210,6 +210,13 @@ func TestEveryScopeSubsetHasAServer(t *testing.T) {
 			t.Errorf("no server built for the key %q", key)
 		}
 	}
+	// A tool that can't be described is a panic of the SDK, which has to show here and not when
+	// the first token with these rights comes.
+	for key, server := range s.byScope {
+		if server() == nil {
+			t.Errorf("the server for the key %q is nil", key)
+		}
+	}
 }
 
 // TestServerForRefusesWithoutTokenInfo. Mounting this handler without its bearer

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/mail"
@@ -197,7 +198,7 @@ func TestTheGuideNamesWhatAPersonNotices(t *testing.T) {
 	})
 	t.Run("GRD-D6 the start of a new token, and old ones stay valid", func(t *testing.T) {
 		matches(t, guide, "GRD-D6", "how a new token starts, and that the old ones keep working",
-			regexp.QuoteMeta(store.APITokenPrefix), `(?i)\b(?:keeps?|still|stays?|continues?)\b`)
+			regexp.QuoteMeta(access.APITokenPrefix), `(?i)\b(?:keeps?|still|stays?|continues?)\b`)
 	})
 	t.Run("GRD-D7 the subjects of both emails, for who filters on them", func(t *testing.T) {
 		message, summary := subjects(t)

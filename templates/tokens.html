@@ -1,8 +1,8 @@
 {{template "base" .}}
 
 {{define "header-actions"}}
-{{if .Enabled}}
-<a class="btn btn-primary" data-drawer href="/admin/tokens/new">
+{{if and .Enabled (not .Closed)}}
+<a class="btn btn-primary" data-drawer href="{{$.Root}}/admin/tokens/new">
   <svg class="i" aria-hidden="true"><use href="#ph-plus"/></svg>New token
 </a>
 {{end}}
@@ -13,8 +13,10 @@
 {{if .NotShown}}{{template "notice" (dict "Kind" "warning" "Text" "The new token can't be shown any more. If you didn't copy it, revoke it and make another one." "Focus" true)}}{{end}}
 {{template "page-head" (dict "Title" "API tokens" "Text" "What your agents and apps may do here.")}}
 
-{{if not .Enabled}}{{template "notice" (dict "Kind" "warning" "Text" "Agents are switched off on this server, so these tokens do nothing. Set MCP_ENABLED=true to turn them on.")}}{{end}}
+{{if not .Enabled}}{{template "notice" (dict "Kind" "warning" "Text" (or (and .Hosted "Agents are switched off just now, so these tokens do nothing.") "Agents are switched off on this server, so these tokens do nothing. Set MCP_ENABLED=true to turn them on."))}}{{end}}
 
+{{with .Box}}{{template "notice" .}}
+{{end -}}
 {{if .NewToken}}
 <div class="card">
   <h2 class="card-title" dir="auto">{{.NewName}}</h2>
@@ -35,13 +37,14 @@
       <tbody>
         {{range .Tokens}}
         <tr>
-          <td><span class="person-name" dir="auto">{{breakable .Name}}</span></td>
+          <td><span class="person-name" dir="auto">{{breakable .Name}}</span>{{with .Owner}}
+            <span class="list-under">{{breakable .}}</span>{{end}}</td>
           <td data-label="May">{{.ScopeList}}</td>
           <td data-label="Forms">{{range $i, $name := .Forms}}{{if $i}}, {{end}}<bdi>{{breakable $name}}</bdi>{{end}}</td>
           <td class="nowrap" data-label="Last used">{{.LastUsed}}</td>
           <td class="nowrap" data-label="Until">{{if .Ended}}<span class="tag">ended</span>{{else}}{{.Expires}}{{end}}</td>
           <td class="list-end">
-            <form method="POST" action="/admin/tokens/{{.ID}}/delete"
+            <form method="POST" action="{{$.Root}}/admin/tokens/{{.ID}}/delete"
                   data-confirm-title="Revoke {{isolate .Name}}?" data-confirm="Any client using it stops working at once.">
               <button class="btn btn-quiet" type="submit" aria-label="Revoke {{isolate .Name}}">Revoke</button>
             </form>
@@ -54,12 +57,12 @@
 </div>
 {{else if .TokensUnread}}
 <div class="card"><p class="card-body">The tokens can't be read right now.</p></div>
-{{else if and (not .Grants) (not .GrantsUnread)}}
+{{else if and (not .Grants) (not .GrantsUnread) (not .Box)}}
 <div class="card">
   {{if .OAuthEnabled}}
-  {{template "empty" (dict "Under" true "Icon" "lock-key" "Title" "No agent has access" "Text" "Make a token, or connect an app to /mcp and approve it here." "Link" (or (and .Enabled "/admin/tokens/new") "") "LinkText" "New token")}}
+  {{template "empty" (dict "Under" true "Icon" "lock-key" "Title" "No agent has access" "Text" "Make a token, or connect an app to /mcp and approve it here." "Link" (or (and .Enabled (not .Closed) (print $.Root "/admin/tokens/new")) "") "LinkText" "New token")}}
   {{else}}
-  {{template "empty" (dict "Under" true "Icon" "lock-key" "Title" "No agent has access" "Text" "Make a token, and give it to an agent that connects to /mcp." "Link" (or (and .Enabled "/admin/tokens/new") "") "LinkText" "New token")}}
+  {{template "empty" (dict "Under" true "Icon" "lock-key" "Title" "No agent has access" "Text" "Make a token, and give it to an agent that connects to /mcp." "Link" (or (and .Enabled (not .Closed) (print $.Root "/admin/tokens/new")) "") "LinkText" "New token")}}
   {{end}}
 </div>
 {{end}}
@@ -77,13 +80,14 @@
         {{range .Grants}}
         <tr>
           <td><span class="person-name" dir="auto">{{breakable .ClientName}}</span>
-            <span class="list-under">{{.RedirectHost}}</span></td>
+            <span class="list-under">{{.RedirectHost}}</span>{{with .Owner}}
+            <span class="list-under">{{breakable .}}</span>{{end}}</td>
           <td data-label="May">{{.ScopeList}}</td>
           <td data-label="Forms">{{range $i, $name := .Forms}}{{if $i}}, {{end}}<bdi>{{breakable $name}}</bdi>{{end}}</td>
           <td class="nowrap" data-label="Connected">{{.Connected}}</td>
           <td class="nowrap" data-label="Last used">{{.LastUsed}}</td>
           <td class="list-end">
-            <form method="POST" action="/admin/tokens/grants/{{.ID}}/delete"
+            <form method="POST" action="{{$.Root}}/admin/tokens/grants/{{.ID}}/delete"
                   data-confirm-title="Disconnect {{isolate .ClientName}}?" data-confirm="It stops working at once, and has to be approved again to come back.">
               <button class="btn btn-quiet" type="submit" aria-label="Disconnect {{isolate .ClientName}}">Disconnect</button>
             </form>
@@ -96,7 +100,7 @@
 </div>
 {{else if .GrantsUnread}}
 <div class="card"><p class="card-body">The connected apps can't be read right now.</p></div>
-{{else if .OAuthEnabled}}
+{{else if and .OAuthEnabled (not .Box)}}
 <div class="card">
   <h2 class="card-title">Connected apps</h2>
   {{template "empty" (dict "Under" true "Title" "No apps connected" "Text" (print "Point an MCP client at " .BaseURL "/mcp without a token and it will ask you to sign in here and approve it."))}}

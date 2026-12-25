@@ -2,15 +2,19 @@ package handler
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/mcpserver"
 	"github.com/barancezayirli/formward/internal/oauth"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -19,15 +23,15 @@ import (
 
 // OAuthStore is what the authorization server needs from storage.
 type OAuthStore interface {
-	CreateOAuthClient(name string, redirectURIs, grantTypes []string) (store.OAuthClient, error)
-	GetOAuthClient(id string) (store.OAuthClient, error)
-	CreateAuthCode(c store.AuthCode) (string, error)
-	ExchangeAuthCode(raw string, accept func(store.AuthCode) bool) (store.TokenPair, error)
-	RefreshGrant(raw, clientID string) (store.TokenPair, error)
+	CreateOAuthClient(name string, redirectURIs, grantTypes []string) (access.OAuthClient, error)
+	GetOAuthClient(id string) (access.OAuthClient, error)
+	CreateAuthCode(c access.AuthCode) (string, error)
+	ExchangeAuthCode(raw string, accept func(access.AuthCode) bool) (access.TokenPair, error)
+	RefreshGrant(raw, clientID string) (access.TokenPair, error)
 	MakeRoomForOAuthClient(max int) (int64, error)
 
 	// ListForms is for the consent page's form picker, as on the token form.
-	ListForms(forms store.FormScope) ([]store.FormSummary, error)
+	ListForms(forms access.FormScope) ([]store.FormSummary, error)
 }
 
 // OAuthHandler is the authorization server MCP clients sign in through when
@@ -37,37 +41,89 @@ type OAuthHandler struct {
 	Base
 	Store   OAuthStore
 	Consent oauth.ConsentSigner
+
+	// Of is the organization that is chosen on the page of approving, on the hosted
+	// service: nil on an install.
+	Of Approving
+	// Keep keeps an app that registers from a place, on the hosted service, where one
+	// database is there for everybody: nil keeps it as an install does. ErrTooOften of it is
+	// answered as somebody who registers too often.
+	Keep func(place, name string, redirectURIs, grantTypes []string) (access.OAuthClient, error)
+	// Full is access.ErrManyApps of a person who can't let one more app in, in the
+	// organization that is chosen: nil on an install, which has no number.
+	Full func(userID, clientID string) error
 }
+
+// manyApps is what whoever has as many connected apps as a person may have is told.
+var manyApps = limitBox{"Kind": "warning",
+	"Text": fmt.Sprintf("You have %d connected apps here. Disconnect one first.", store.MostApps)}
+
+// standsInTheWay is the box in place of the rights: agents are not in the plan, or the person
+// has as many apps as they may. It is nil where the app can be allowed.
+func (h *OAuthHandler) standsInTheWay(r *http.Request, clientID string) (limitBox, error) {
+	box, err := agentsBox(h.Of, h.Can(r, roles.ChangePlan))
+	if err != nil || box != nil || h.Full == nil {
+		return box, err
+	}
+	user, _ := auth.UserFromContext(r.Context())
+	if err := h.Full(user.ID, clientID); errors.Is(err, access.ErrManyApps) {
+		return manyApps, nil
+	} else if err != nil {
+		return nil, err
+	}
+	return nil, nil
+}
+
+// ErrTooOften says that a place has asked for as much as it may for now.
+var ErrTooOften = errors.New("this place has asked too often")
+
+// forApps is why the addresses an app calls ask nothing of a role.
+const forApps = "an app, before anybody has signed in for it"
 
 // Mount registers the OAuth routes. One function for main.go and the tests, so
 // the routes under test are the routes that ship. requireAuth guards the
 // consent page; limit rate-limits the endpoints anyone on the internet can call.
 func (h *OAuthHandler) Mount(r chi.Router, requireAuth, limit func(http.Handler) http.Handler) {
-	scopes := scopeNames()
+	h.MountForApps(r, limit, limit)
+	h.MountApproving(r, requireAuth)
+}
 
-	prm := mcpauth.ProtectedResourceMetadataHandler(oauth.NewResourceMetadata(h.BaseURL, scopes))
+// MountForApps registers what an app asks, before and after somebody lets it in. register
+// and token rate-limit the two that are posted to.
+func (h *OAuthHandler) MountForApps(r chi.Router, register, token func(http.Handler) http.Handler) {
+	prm := mcpauth.ProtectedResourceMetadataHandler(oauth.NewResourceMetadata(h.BaseURL, scopeNames()))
 	// The path-suffixed form is RFC 9728 §3.1's metadata URL for /mcp, and the
 	// one the 401 names. The bare form is the MCP spec's root fallback for
 	// clients that do not follow resource_metadata; it describes the same
 	// resource, which a client that insists the root document name the origin
 	// will reject — such a client still finds the suffixed one first.
-	r.Handle(oauth.PathResourceMetadata, prm)
-	r.Handle(oauth.PathResourceMetadata+oauth.PathMCP, prm)
+	Open(r, forApps).Handle(oauth.PathResourceMetadata, prm)
+	Open(r, forApps).Handle(oauth.PathResourceMetadata+oauth.PathMCP, prm)
 
 	r.Group(func(r chi.Router) {
 		r.Use(cors)
-		r.Get(oauth.PathServerMetadata, h.ServerMetadata)
-		r.With(limit).Post(oauth.PathRegister, h.Register)
-		r.With(limit).Post(oauth.PathToken, h.Token)
+		Open(r, forApps).Get(oauth.PathServerMetadata, h.ServerMetadata)
+		Open(r.With(register), forApps).Post(oauth.PathRegister, h.Register)
+		Open(r.With(token), forApps).Post(oauth.PathToken, h.Token)
 		for _, p := range []string{oauth.PathServerMetadata, oauth.PathRegister, oauth.PathToken} {
-			r.Options(p, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
+			Open(r, forApps).Options(p, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
 		}
 	})
+}
 
+// MountApproving registers the page on which somebody lets an app in, which is for whoever
+// may have access of their own.
+func (h *OAuthHandler) MountApproving(r chi.Router, requireAuth func(http.Handler) http.Handler) {
 	r.Group(func(r chi.Router) {
 		r.Use(requireAuth)
-		r.Get(oauth.PathAuthorize, h.AuthorizePage)
-		r.Post(oauth.PathAuthorize, h.AuthorizeSubmit)
+		// An install knows no roles. In an organization it is for whoever may have access
+		// of their own there.
+		connecting := Open(r, "approving an app of one's own, which every role may")
+		if h.Of != nil {
+			connecting = h.Asking(r, roles.OwnTokens, nil)
+		}
+		connecting.Get(oauth.PathAuthorize, h.AuthorizePage)
+		connecting.Post(oauth.PathAuthorize, h.AuthorizeSubmit)
 	})
 }
 
@@ -118,12 +174,14 @@ const MaxPendingOAuthClients = 500
 // for every legitimate client with a few hundred requests. A real client is
 // approved within a minute of registering, so it is never the oldest for long.
 func (h *OAuthHandler) Register(w http.ResponseWriter, r *http.Request) {
-	if n, err := h.Store.MakeRoomForOAuthClient(MaxPendingOAuthClients); err != nil {
-		log.Printf("oauth: making room for a registration: %v", err)
-		oauth.WriteError(w, &oauth.Error{Code: oauth.CodeServerError, Status: http.StatusInternalServerError})
-		return
-	} else if n > 0 {
-		log.Printf("oauth: evicted %d unapproved clients to stay under %d", n, MaxPendingOAuthClients)
+	if h.Keep == nil {
+		if n, err := h.Store.MakeRoomForOAuthClient(MaxPendingOAuthClients); err != nil {
+			log.Printf("oauth: making room for a registration: %v", err)
+			oauth.WriteError(w, &oauth.Error{Code: oauth.CodeServerError, Status: http.StatusInternalServerError})
+			return
+		} else if n > 0 {
+			log.Printf("oauth: evicted %d unapproved clients to stay under %d", n, MaxPendingOAuthClients)
+		}
 	}
 
 	reg, err := oauth.ParseRegistration(r.Body)
@@ -141,7 +199,16 @@ func (h *OAuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	if reg.Name = sender.TrimBlank(reg.Name); reg.Name == "" {
 		reg.Name = oauth.DefaultClientName
 	}
-	c, err := h.Store.CreateOAuthClient(reg.Name, reg.RedirectURIs, reg.GrantTypes)
+	var c access.OAuthClient
+	if h.Keep == nil {
+		c, err = h.Store.CreateOAuthClient(reg.Name, reg.RedirectURIs, reg.GrantTypes)
+	} else {
+		c, err = h.Keep(CountedAs(r), reg.Name, reg.RedirectURIs, reg.GrantTypes)
+	}
+	if errors.Is(err, ErrTooOften) {
+		TooManyForAProgram(w, r)
+		return
+	}
 	if err != nil {
 		log.Printf("oauth: registering a client: %v", err)
 		oauth.WriteError(w, &oauth.Error{Code: oauth.CodeServerError, Status: http.StatusInternalServerError})
@@ -182,6 +249,17 @@ type consentData struct {
 	CodeChallenge string
 	Resource      string
 	Signature     string
+
+	// Hosted says that this is the page of the hosted service, where there are organizations.
+	Hosted bool
+	// Organizations are those the person can choose, by name, and Shown the one this page is
+	// of, which the signature covers.
+	Organizations []choiceOption
+	Shown         string
+	// Asked is AskedFor, sent back so that it is shown again for another organization.
+	Asked string
+	// Box stands in place of the rights where the plan of the organization has no agents.
+	Box limitBox
 }
 
 // AuthorizePage validates an authorization request and shows the consent page.
@@ -215,7 +293,7 @@ func (h *OAuthHandler) AuthorizePage(w http.ResponseWriter, r *http.Request) {
 			asked = append(asked, s)
 		}
 	}
-	h.renderConsent(w, r, client, req, accessChoice{Scopes: []string{string(mcpserver.ScopeRead)}, AllForms: true},
+	h.renderConsent(w, r, client, req, firstChoice(),
 		strings.Join(asked, ", "), nil, http.StatusOK)
 }
 
@@ -238,24 +316,49 @@ func (h *OAuthHandler) AuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 	// its lifetime approves nothing, and goes nowhere.
 	req, ok := h.Consent.VerifyForm(r.PostForm, user.ID)
 	if !ok {
-		h.renderFatal(w, "This approval has expired or was not issued to you.")
+		h.renderFatal(w, notIssued)
 		return
 	}
 
-	if r.PostForm.Get("action") != "approve" {
-		log.Printf("oauth: %s denied client %s (%q)", user.Username, client.ID, client.Name)
+	// Another organization than the page was of is shown, and nothing is granted by that.
+	action := r.PostForm.Get("action")
+	// A change of the choice sends the form with no button.
+	if h.Of != nil && action != "deny" && (action != "approve" || choiceFrom(r.Context()).chosen != req.Organization) {
+		h.again(w, r, client, req, readAccessChoice(r), nil)
+		return
+	}
+
+	if action != "approve" {
+		// The app is looked at no more. A no that can't be noted is a no all the same.
+		if h.Of != nil {
+			if err := h.Of.LetGo(client.ID, user.ID); err != nil {
+				log.Printf("oauth: letting client %s go: %v", client.ID, err)
+			}
+		}
+		who := h.loggedUser(user)
+		log.Printf("oauth: %s denied client %s (%q)", who, client.ID, client.Name)
 		h.redirectError(w, r, req.RedirectURI, req.State, oauth.CodeAccessDenied, "")
 		return
 	}
 
-	choice := readAccessChoice(r)
-	scopes, formIDs, wrong, _ := choice.validate(h.Store)
-	if len(wrong) > 0 {
-		h.renderConsent(w, r, client, req, choice, "", wrong, http.StatusOK)
+	// Without agents in the plan, or with too many apps, there is nothing to allow.
+	if box, err := h.standsInTheWay(r, client.ID); err != nil {
+		log.Printf("oauth: whether client %s can be allowed: %v", client.ID, err)
+		h.renderUnchecked(w, http.StatusServiceUnavailable)
+		return
+	} else if box != nil {
+		h.again(w, r, client, req, readAccessChoice(r), nil)
 		return
 	}
 
-	code, err := h.Store.CreateAuthCode(store.AuthCode{
+	choice := readAccessChoice(r)
+	scopes, formIDs, wrong, _ := choice.validate(h.Store, h.gives(r, h.Of == nil))
+	if len(wrong) > 0 {
+		h.again(w, r, client, req, choice, wrong)
+		return
+	}
+
+	code, err := h.Store.CreateAuthCode(access.AuthCode{
 		ClientID:      client.ID,
 		UserID:        user.ID,
 		RedirectURI:   req.RedirectURI,
@@ -269,8 +372,9 @@ func (h *OAuthHandler) AuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 		h.redirectError(w, r, req.RedirectURI, req.State, oauth.CodeServerError, "")
 		return
 	}
+	who := h.loggedUser(user)
 	log.Printf("oauth: %s approved client %s (%q) with scopes %s, %s",
-		user.Username, client.ID, client.Name, scopes, store.ParseFormScope(strings.Join(formIDs, ",")))
+		who, client.ID, client.Name, scopes, access.ParseFormScope(strings.Join(formIDs, ",")))
 
 	h.redirect(w, r, req.RedirectURI, url.Values{
 		"code":  {code},
@@ -281,20 +385,20 @@ func (h *OAuthHandler) AuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 
 // trustedClient looks up a client and checks the redirect URI is one it
 // registered, rendering a page — never a redirect — when either fails.
-func (h *OAuthHandler) trustedClient(w http.ResponseWriter, clientID, redirectURI string) (store.OAuthClient, bool) {
+func (h *OAuthHandler) trustedClient(w http.ResponseWriter, clientID, redirectURI string) (access.OAuthClient, bool) {
 	client, err := h.Store.GetOAuthClient(clientID)
 	if errors.Is(err, store.ErrNotFound) {
-		h.renderFatal(w, "This client is not registered with this Formward.")
-		return store.OAuthClient{}, false
+		h.renderFatal(w, "This app is not registered with this Formward.")
+		return access.OAuthClient{}, false
 	}
 	if err != nil {
 		log.Printf("oauth: looking up client %q: %v", clientID, err)
-		h.renderStopped(w, http.StatusInternalServerError, "This request could not be checked right now. Try again in a moment.")
-		return store.OAuthClient{}, false
+		h.renderUnchecked(w, http.StatusInternalServerError)
+		return access.OAuthClient{}, false
 	}
 	if !oauth.MatchRedirectURI(client.RedirectURIs, redirectURI) {
-		h.renderFatal(w, "This request names a return address the client did not register.")
-		return store.OAuthClient{}, false
+		h.renderFatal(w, "This request names a return address the app did not register.")
+		return access.OAuthClient{}, false
 	}
 	return client, true
 }
@@ -319,29 +423,65 @@ func (h *OAuthHandler) redirect(w http.ResponseWriter, r *http.Request, redirect
 	to, err := oauth.RedirectURL(redirectURI, params)
 	if err != nil {
 		log.Printf("oauth: a registered redirect URI does not parse: %q: %v", redirectURI, err)
-		h.renderFatal(w, "This client's return address is invalid.")
+		h.renderFatal(w, "This app's return address is invalid.")
 		return
 	}
 	http.Redirect(w, r, to, http.StatusFound)
 }
 
-func (h *OAuthHandler) renderConsent(w http.ResponseWriter, r *http.Request, client store.OAuthClient, req oauth.AuthorizeRequest, choice accessChoice, askedFor string, wrong mistakes, status int) {
+// again is the page once more for what was sent from it: of the organization that is chosen
+// now, with what was ticked, and what was asked for where the page had that.
+func (h *OAuthHandler) again(w http.ResponseWriter, r *http.Request, client access.OAuthClient, req oauth.AuthorizeRequest, choice accessChoice, wrong mistakes) {
+	req.Scopes = strings.Split(r.PostForm.Get("asked"), ", ")
+	// What was ticked was for the organization the page was of, and its forms.
+	if choiceFrom(r.Context()).chosen != req.Organization {
+		choice, wrong = firstChoice(), nil
+	}
+	var asked []string
+	for _, s := range req.Scopes {
+		if slices.Contains(scopeNames(), s) && !slices.Contains(asked, s) {
+			asked = append(asked, s)
+		}
+	}
+	h.renderConsent(w, r, client, req, choice, strings.Join(asked, ", "), wrong, http.StatusOK)
+}
+
+// firstChoice is what the page is ticked with before anybody has ticked.
+func firstChoice() accessChoice {
+	return accessChoice{Scopes: []string{string(mcpserver.ScopeRead)}, AllForms: true}
+}
+
+func (h *OAuthHandler) renderConsent(w http.ResponseWriter, r *http.Request, client access.OAuthClient, req oauth.AuthorizeRequest, choice accessChoice, askedFor string, wrong mistakes, status int) {
 	user, _ := auth.UserFromContext(r.Context())
-	forms, err := h.Store.ListForms(store.AllForms())
-	formsUnavailable := err != nil
+	choosing := choiceFrom(r.Context())
+	req.Organization = choosing.chosen
+	box, err := h.standsInTheWay(r, client.ID)
+	if err == nil && h.Of != nil {
+		err = h.Of.LookedAt(client.ID, user.ID, time.Now().Add(oauth.ConsentTTL))
+	}
 	if err != nil {
-		log.Printf("oauth: listing forms for the consent page: %v", err)
+		log.Printf("oauth: the page of approving client %s: %v", client.ID, err)
+		h.renderUnchecked(w, http.StatusServiceUnavailable)
+		return
+	}
+	var forms []store.FormSummary
+	formsUnavailable := false
+	if box == nil {
+		if forms, err = h.Store.ListForms(access.AllForms()); err != nil {
+			formsUnavailable = true
+			log.Printf("oauth: listing forms for the consent page: %v", err)
+		}
 	}
 	host := req.RedirectURI
 	if u, err := url.Parse(req.RedirectURI); err == nil {
 		host = u.Host
 	}
-	fields := newAccessFields(choice, forms)
+	fields := newAccessFields(choice, forms).offering(h.gives(r, h.Of == nil))
 	// Without the list, the page must not say there are no forms: on a consent
 	// screen that reads as "this reaches everything you will ever create".
 	fields.FormsUnavailable = formsUnavailable
 	fields.say(wrong)
-	h.renderPage(w, status, consentData{
+	data := consentData{
 		accessFields:  fields,
 		AssetVer:      h.AssetVer,
 		Version:       h.Version,
@@ -355,7 +495,30 @@ func (h *OAuthHandler) renderConsent(w http.ResponseWriter, r *http.Request, cli
 		CodeChallenge: req.CodeChallenge,
 		Resource:      req.Resource,
 		Signature:     h.Consent.Sign(user.ID, req),
-	})
+		Hosted:        h.Hosted,
+		Organizations: choosing.options(),
+		Shown:         req.Organization,
+		Box:           box,
+	}
+	if data.Shown != "" {
+		data.Asked = askedFor
+	}
+	h.renderPage(w, status, data)
+}
+
+// What the page says where it goes nowhere.
+const (
+	notIssued = "This approval has expired or was not issued to you."
+	unchecked = "This request could not be checked right now. Try again in a moment."
+)
+
+// Refuse answers an approval that is not the person's to give.
+func (h *OAuthHandler) Refuse(w http.ResponseWriter) { h.renderFatal(w, notIssued) }
+
+// The status is 503 where it is the plan of an organization that can't be read, which lets
+// nobody in for now.
+func (h *OAuthHandler) renderUnchecked(w http.ResponseWriter, status int) {
+	h.renderStopped(w, status, unchecked)
 }
 
 func (h *OAuthHandler) renderFatal(w http.ResponseWriter, msg string) {
@@ -365,7 +528,7 @@ func (h *OAuthHandler) renderFatal(w http.ResponseWriter, msg string) {
 // renderStopped is the page with no way on: nothing is approved and the browser
 // goes nowhere.
 func (h *OAuthHandler) renderStopped(w http.ResponseWriter, status int, msg string) {
-	h.renderPage(w, status, consentData{AssetVer: h.AssetVer, Version: h.Version, Fatal: msg})
+	h.renderPage(w, status, consentData{AssetVer: h.AssetVer, Version: h.Version, Hosted: h.Hosted, Fatal: msg})
 }
 
 // renderPage sends the consent page. It carries a signed approval, so it must
@@ -432,12 +595,12 @@ func (h *OAuthHandler) Token(w http.ResponseWriter, r *http.Request) {
 // that still works.
 var serverError = &oauth.Error{Code: oauth.CodeServerError, Status: http.StatusInternalServerError}
 
-func (h *OAuthHandler) exchangeCode(w http.ResponseWriter, r *http.Request, client store.OAuthClient) {
+func (h *OAuthHandler) exchangeCode(w http.ResponseWriter, r *http.Request, client access.OAuthClient) {
 	resource := r.PostForm.Get("resource")
 	// Checked inside the exchange's transaction, after the code is spent: a
 	// failed check spends it too, so an intercepted code is worth one guess at
 	// the verifier. The grant is written from the stored code, not from this.
-	accept := func(code store.AuthCode) bool {
+	accept := func(code access.AuthCode) bool {
 		return code.ClientID == client.ID &&
 			code.RedirectURI == r.PostForm.Get("redirect_uri") &&
 			oauth.VerifyPKCE(r.PostForm.Get("code_verifier"), code.CodeChallenge) &&
@@ -445,20 +608,20 @@ func (h *OAuthHandler) exchangeCode(w http.ResponseWriter, r *http.Request, clie
 	}
 	pair, err := h.Store.ExchangeAuthCode(r.PostForm.Get("code"), accept)
 	if err != nil {
-		h.grantError(w, client, "an authorization code", err, store.ErrCodeReused)
+		h.grantError(w, client, "an authorization code", err, access.ErrCodeReused)
 		return
 	}
 	h.writeTokens(w, client, pair)
 }
 
-func (h *OAuthHandler) refresh(w http.ResponseWriter, r *http.Request, client store.OAuthClient) {
+func (h *OAuthHandler) refresh(w http.ResponseWriter, r *http.Request, client access.OAuthClient) {
 	if !slices.Contains(client.GrantTypes, oauth.GrantRefreshToken) {
 		oauth.WriteError(w, &oauth.Error{Code: oauth.CodeUnauthorizedClient})
 		return
 	}
 	pair, err := h.Store.RefreshGrant(r.PostForm.Get("refresh_token"), client.ID)
 	if err != nil {
-		h.grantError(w, client, "a refresh token", err, store.ErrRefreshReused)
+		h.grantError(w, client, "a refresh token", err, access.ErrRefreshReused)
 		return
 	}
 	h.writeTokens(w, client, pair)
@@ -472,16 +635,16 @@ func (h *OAuthHandler) refresh(w http.ResponseWriter, r *http.Request, client st
 // tokens it meant to kill may be live, so it is logged as exactly that and
 // answered 500. Anything else is a transient failure: server_error, so the
 // client retries with a credential that still works.
-func (h *OAuthHandler) grantError(w http.ResponseWriter, client store.OAuthClient, what string, err, replay error) {
+func (h *OAuthHandler) grantError(w http.ResponseWriter, client access.OAuthClient, what string, err, replay error) {
 	switch {
-	case errors.Is(err, store.ErrRevokeFailed):
+	case errors.Is(err, access.ErrRevokeFailed):
 		log.Printf("oauth: SECURITY: client %s presented %s that was already used, and revoking what it issued FAILED; "+
 			"those tokens may still be live — revoke the connection in the admin: %v", client.ID, what, err)
 		oauth.WriteError(w, serverError)
 	case errors.Is(err, replay):
 		log.Printf("oauth: client %s presented %s that was already used; anything it issued is revoked", client.ID, what)
 		oauth.WriteError(w, &oauth.Error{Code: oauth.CodeInvalidGrant})
-	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrCodeRejected):
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, access.ErrCodeRejected), errors.Is(err, access.ErrManyApps):
 		oauth.WriteError(w, &oauth.Error{Code: oauth.CodeInvalidGrant})
 	default:
 		log.Printf("oauth: client %s presenting %s: %v", client.ID, what, err)
@@ -491,7 +654,7 @@ func (h *OAuthHandler) grantError(w http.ResponseWriter, client store.OAuthClien
 
 // writeTokens answers a successful grant. A client that did not register for
 // refresh is not given a refresh token, though the grant holds one.
-func (h *OAuthHandler) writeTokens(w http.ResponseWriter, client store.OAuthClient, pair store.TokenPair) {
+func (h *OAuthHandler) writeTokens(w http.ResponseWriter, client access.OAuthClient, pair access.TokenPair) {
 	resp := tokenResponse{
 		AccessToken: pair.Access,
 		TokenType:   "Bearer",

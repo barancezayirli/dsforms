@@ -3,6 +3,12 @@
 // their functions call each other.
 'use strict';
 
+  // opensElsewhere says of a click that the browser has its own thing to do with it: a new tab,
+  // a download.
+  function opensElsewhere(e) {
+    return e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0;
+  }
+
   /* — wiring ————————————————————————————————————————————————————————————— */
   document.addEventListener('click', function (e) {
     var el;
@@ -16,7 +22,7 @@
 
     if ((el = closest(e.target, '[data-drawer]'))) {
       // Let modified clicks (new tab, download) behave normally.
-      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+      if (opensElsewhere(e)) return;
       e.preventDefault();
       // Stepping from inside the drawer replaces its single history entry;
       // opening from the list pushes a new one.
@@ -40,7 +46,7 @@
     }
 
     if ((el = closest(e.target, '[data-held-link]'))) {
-      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+      if (opensElsewhere(e)) return;
       if (selectHeld(el)) e.preventDefault();
       return;
     }
@@ -79,6 +85,30 @@
     }
   });
 
+  // The menu of organizations lies over what is below it, so it closes when something
+  // else is pressed or gets the focus.
+  function closeSwitchBeside(e) {
+    var open = $('details[data-switch][open]');
+    if (open && !open.contains(e.target)) open.open = false;
+  }
+  document.addEventListener('click', closeSwitchBeside);
+  document.addEventListener('focusin', closeSwitchBeside);
+
+  // The button that saves a choice is there once another one is picked. Sending on
+  // the choice itself would act on every step of the arrow keys.
+  function offerSave(select) {
+    var button = $('button', select.form);
+    if (!button) return;
+    var same = !Array.prototype.some.call(select.options, function (o) { return o.selected !== o.defaultSelected; });
+    button.hidden = same;
+  }
+  $$('[data-shows-save]').forEach(offerSave);
+  document.addEventListener('change', function (e) {
+    if (e.target.matches && e.target.matches('[data-shows-save]')) offerSave(e.target);
+  });
+  // "Back" can show a choice that was never saved, and the button belongs to it.
+  window.addEventListener('pageshow', function () { $$('[data-shows-save]').forEach(offerSave); });
+
   document.addEventListener('input', function (e) {
     if (!e.target.matches || !e.target.matches('[data-strength]')) return;
     var meter = $(e.target.getAttribute('data-strength'));
@@ -99,6 +129,9 @@
     }
     if (e.key === 'Escape') {
       if ($('#drawer-root .drawer')) { closeDrawer(false); return; }
+      // The menu of organizations, before the whole menu: it stands in it.
+      var switcher = $('details[data-switch][open]');
+      if (switcher) { switcher.open = false; $('summary', switcher).focus(); return; }
       if (menuOpen()) setMenu(false);
       return;
     }

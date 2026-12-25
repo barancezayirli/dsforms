@@ -1,6 +1,9 @@
 package astcheck
 
 import (
+	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 )
@@ -95,5 +98,67 @@ func TestFoldersAndStrings(t *testing.T) {
 	got := Strings(File(t, "package x; import \"fmt\"; var a, b = \"one\", fmt.Sprint(`two`, '3', 4)"))
 	if !slices.Equal(got, []string{"one", "two"}) {
 		t.Errorf("the strings are %q", got)
+	}
+}
+
+func TestANameThatThePackageHasNoMoreIsFound(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	for name, src := range map[string]string{
+		"in/a.go": `package in
+type Kept struct{ field int }
+type Asks interface{ Asked(given int) (answer int) }
+func Alone() { inside := 1; _ = inside }
+func (k Kept) method() {}
+const One, Two = 1, 2
+var held func(told string)
+`,
+		"in/a_test.go": "package in\nfunc OfATest() {}\n",
+	} {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const in = module + "in."
+	there := []string{in + "Kept", in + "field", in + "Asks", in + "Asked", in + "Alone", in + "method", in + "Two", in + "held"}
+	gone := []string{in + "alone", in + "Gone", in + "inside", in + "given", in + "answer", in + "told", in + "OfATest", module + "moved.Kept"}
+	if got := undeclared(t, root, append(there, gone...)); !slices.Equal(got, gone) {
+		t.Errorf("these are called gone: %q, want %q", got, gone)
+	}
+}
+
+func TestConstantsAreThoseOfOneType(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for name, src := range map[string]string{
+		"a.go": `package p
+import "example.com/unknown"
+type Kind string
+type Other string
+const Alone Kind = "alone"
+const (
+	First Kind = "first"
+	Second, Third Kind = "second", "third"
+	Turned = Kind("turned")
+	Plain = "plain"
+	Else Other = "else"
+)
+var All = []Kind{Alone}
+var _ = unknown.Thing
+`,
+		"b.go":      "package p\nconst There Kind = `there`\n",
+		"a_test.go": "package p\nconst Tested Kind = \"tested\"\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := map[string]string{"Alone": "alone", "First": "first", "Second": "second", "Third": "third", "Turned": "turned", "There": "there"}
+	if got := Constants(t, dir, "Kind"); !maps.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }

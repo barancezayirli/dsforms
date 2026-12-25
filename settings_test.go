@@ -282,8 +282,8 @@ func TestDeletingAFormSaysWhatGoesWithIt(t *testing.T) { // GRD-AC26, form.setti
 	if err := s.CreateForm(store.Form{ID: "one", Name: odd}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CreateHeldSubmission(store.Submission{ID: "alone", FormID: "one", RawData: `{"name":"A seller"}`, CreatedAt: time.Now()}, 6, 6,
-		[]store.SpamSignal{{Check: screen.CheckMarkup, Weight: 6}}); err != nil {
+	if _, err := s.TakeHeldSubmission(store.Submission{ID: "alone", FormID: "one", RawData: `{"name":"A seller"}`, CreatedAt: time.Now()}, 6, 6,
+		[]store.SpamSignal{{Check: screen.CheckMarkup, Weight: 6}}, store.NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 	v := admin(t, r)
@@ -330,12 +330,12 @@ func TestPercentagesOfRealMessagesAreRoundedDown(t *testing.T) { // GRD-R16
 		var err error
 		switch {
 		case i < 71:
-			err = s.CreateSubmission(m)
+			_, err = s.TakeSubmission(m, store.NoLimit())
 		case i < 100:
-			err = s.CreateHeldSubmission(m, 6, 6, []store.SpamSignal{{Check: screen.CheckMarkup, Weight: 6}})
+			_, err = s.TakeHeldSubmission(m, 6, 6, []store.SpamSignal{{Check: screen.CheckMarkup, Weight: 6}}, store.NoLimit())
 		default:
 			m.CreatedAt = time.Now().AddDate(0, 0, -200)
-			if err = s.CreateSubmission(m); err == nil {
+			if _, err = s.TakeSubmission(m, store.NoLimit()); err == nil {
 				err = s.MarkRead(m.ID)
 			}
 		}

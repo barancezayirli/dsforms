@@ -34,6 +34,10 @@ type broadcastNewData struct {
 	RecipientCountKnown bool
 	// NoMail says that no mail server is set up.
 	NoMail bool
+	// MailBox says that the plan has no emails to waitlists: it stands in place of the
+	// form, and beside what was typed where that was refused.
+	MailBox map[string]any
+	Refused bool
 	mistakes
 }
 
@@ -55,7 +59,7 @@ func (d broadcastNewData) Whom() string {
 	if !d.RecipientCountKnown || d.Nobody() {
 		return "everyone"
 	}
-	return counted(int(d.EntryCount), "person", "people")
+	return Counted(int(d.EntryCount), "person", "people")
 }
 
 // Nobody says that there is nobody to send to.
@@ -79,7 +83,9 @@ func (h *WaitlistHandler) compose(w http.ResponseWriter, r *http.Request, wl sto
 		log.Printf("broadcast page: list broadcasts %s: %v", wl.ID, err)
 	}
 	data.Broadcasts, data.BroadcastsUnread = past, err != nil
-	data.Degraded = data.Degraded || err != nil || !data.RecipientCountKnown
+	box, degraded := h.noEmail(r, hasWaitlistMail, toWriteTo(data.EntryCount))
+	data.MailBox = box
+	data.Degraded = data.Degraded || degraded || err != nil || !data.RecipientCountKnown
 	return data
 }
 
@@ -98,6 +104,15 @@ func (h *WaitlistHandler) CreateBroadcast(w http.ResponseWriter, r *http.Request
 		return
 	}
 	subject, body := r.FormValue("subject"), r.FormValue("body")
+
+	// Refused before anything is judged: nothing is queued, and what was typed stays. A
+	// plan that can't be read refuses nothing: the sender holds it until it can.
+	if box, _ := h.noEmail(r, hasWaitlistMail, ""); box != nil {
+		data := h.compose(w, r, wl, subject, body)
+		data.Refused = true
+		h.Render(w, "broadcast_new.html", data)
+		return
+	}
 
 	var wrong mistakes
 	if sender.Blank(subject) {
@@ -133,7 +148,7 @@ func (h *WaitlistHandler) CreateBroadcast(w http.ResponseWriter, r *http.Request
 	case errors.Is(err, store.ErrCountChanged):
 		data := h.compose(w, r, wl, subject, body)
 		data.EntryCount, data.RecipientCountKnown = figure(n), true
-		data.Error = "Nothing was sent: the number of people has changed. It would go to " + counted(n, "person", "people") + " now."
+		data.Error = "Nothing was sent: the number of people has changed. It would go to " + Counted(n, "person", "people") + " now."
 		h.Render(w, "broadcast_new.html", data)
 		return
 	case err != nil:
@@ -144,7 +159,7 @@ func (h *WaitlistHandler) CreateBroadcast(w http.ResponseWriter, r *http.Request
 	if h.Broadcaster != nil {
 		h.Broadcaster.Notify()
 	}
-	http.Redirect(w, r, "/admin/waitlists/"+id+"/broadcasts/"+b.ID, http.StatusFound)
+	http.Redirect(w, r, h.Root+"/admin/waitlists/"+id+"/broadcasts/"+b.ID, http.StatusFound)
 }
 
 // notSent answers a send that failed, with what was typed.
@@ -175,7 +190,15 @@ type broadcastDetailData struct {
 	NotSent     []store.Delivery
 	// NotSentUnread says that who it did not reach can't be read.
 	NotSentUnread bool
+	// MailBox says that the plan holds up an email that is on its way.
+	MailBox map[string]any
 }
+
+// Stopped says that it is on its way and can't go now.
+func (d broadcastDetailData) Stopped() bool { return d.MailBox != nil }
+
+// UnderWay says that emails are going out.
+func (d broadcastDetailData) UnderWay() bool { return d.Broadcast.IsSending() && !d.Stopped() }
 
 // GivenUp says after how many tries an email counts as failed, and no more than
 // is known: with someone failed, only a number that is true of every one of them.
@@ -190,7 +213,7 @@ func (d broadcastDetailData) GivenUp() string {
 		}
 		n = d.FailedAfter
 	}
-	return "after " + counted(n, "try", "tries")
+	return "after " + Counted(n, "try", "tries")
 }
 
 // State is the word beside the subject.
@@ -198,6 +221,8 @@ func (d broadcastDetailData) State() string {
 	switch {
 	case d.Broadcast.Total == 0:
 		return "" // everyone it was for has left: nothing was or will be sent
+	case d.Stopped():
+		return "stopped"
 	case d.Broadcast.IsSending():
 		return "sending"
 	case d.Broadcast.Failed > 0:
@@ -266,7 +291,7 @@ func whyNot(kept string, tries int) string {
 		}
 		return "It was sent, but that could not be saved."
 	case strings.HasPrefix(kept, "send mail: reach the mail server"), strings.HasPrefix(kept, "send mail: dial "):
-		return "The mail server could not be reached."
+		return unreached
 	case strings.HasPrefix(kept, "send mail: the address it goes to"):
 		return "An email can't be sent to this address."
 	case strings.HasSuffix(kept, "may have arrived."), kept == store.ReasonRestored:
@@ -274,6 +299,27 @@ func whyNot(kept string, tries int) string {
 	}
 	return "The email could not be sent."
 }
+
+// whyHere is a kept reason as the pages of this program say it. Nobody who uses the hosted
+// service can set up how email goes out, so there it names none of that.
+func (h *WaitlistHandler) whyHere(kept string, tries int) string {
+	why := whyNot(kept, tries)
+	switch {
+	case !h.Hosted:
+		return why
+	case kept == store.ReasonNoMailer:
+		return "Email sending is off just now."
+	case kept == store.ReasonRestored:
+		return "It may have been sent already."
+	case strings.HasSuffix(why, "may have arrived.") && strings.HasPrefix(why, "The mail server"):
+		return "This email was not confirmed, so it may have arrived."
+	case why == unreached:
+		return "The email could not be sent just now."
+	}
+	return why
+}
+
+const unreached = "The mail server could not be reached."
 
 // startOf is the start of a reason, cut between letters.
 func startOf(reason string) string {
@@ -298,13 +344,17 @@ func (h *WaitlistHandler) BroadcastDetail(w http.ResponseWriter, r *http.Request
 		h.NotFound(w, r)
 		return
 	case err != nil:
-		h.broke(w, fmt.Errorf("broadcast detail %s: %w", bid, err))
+		h.Broke(w, fmt.Errorf("broadcast detail %s: %w", bid, err))
 		return
 	}
 
 	data := broadcastDetailData{
 		PageData: h.Shell(w, r, wl.Name, "waitlists"),
 		Waitlist: wl, Broadcast: sum, Tries: h.Tries,
+	}
+	if sum.IsSending() && sum.Total > 0 {
+		box, degraded := h.noEmail(r, hasWaitlistMail, stoppedAt(sum.Sent, sum.Total))
+		data.MailBox, data.Degraded = box, data.Degraded || degraded
 	}
 	if sum.Failed > 0 {
 		if data.FailedAfter, err = h.Store.FailedTries(bid); err != nil {
@@ -317,7 +367,7 @@ func (h *WaitlistHandler) BroadcastDetail(w http.ResponseWriter, r *http.Request
 			data.NotSentUnread, data.Degraded = true, true
 		}
 		for i := range list {
-			list[i].Error = startOf(whyNot(list[i].Error, list[i].Attempts))
+			list[i].Error = startOf(h.whyHere(list[i].Error, list[i].Attempts))
 		}
 		data.NotSent = list
 	}

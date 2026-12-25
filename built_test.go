@@ -28,7 +28,12 @@ var anyFolder = &build{name: "for-any-folder"}
 type build struct {
 	name string
 	set  map[string]string
-	once sync.Once
+	// watched has it write down what it asks of bcrypt (signin_test.go).
+	watched bool
+	// unraced is not watched for races, for a crowd: SQLite is watched too, which takes so much
+	// of the processor that the crowd gets nothing else done.
+	unraced bool
+	once    sync.Once
 }
 
 func (b *build) path(t *testing.T) string {
@@ -40,7 +45,11 @@ func (b *build) path(t *testing.T) string {
 			return
 		}
 		flags := "VERSION=0.0.0-test -X github.com/barancezayirli/formward/internal/config.dataDir=data"
-		if err := os.Rename(buildAsReleased(t, flags), path); err != nil {
+		env := []string{flags}
+		if b.watched {
+			env = append(env, "GOFLAGS="+strings.TrimSpace(os.Getenv("GOFLAGS")+" -modfile="+withWatchedBcrypt(t)))
+		}
+		if err := os.Rename(buildAsReleased(t, env...), path); err != nil {
 			t.Fatal(err)
 		}
 	})

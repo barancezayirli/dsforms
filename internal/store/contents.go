@@ -12,7 +12,7 @@ type Contents struct {
 // Contents counts what is in the data file.
 func (s *Store) Contents() (Contents, error) {
 	var c Contents
-	err := s.conn().QueryRow("SELECT (SELECT COUNT(*) FROM forms), (SELECT COUNT(*) FROM submissions), (SELECT COUNT(*) FROM waitlists)").
+	err := s.conn().QueryRow("SELECT (SELECT COUNT(*) FROM forms), (SELECT COUNT(*) FROM submissions WHERE "+arrived+"), (SELECT COUNT(*) FROM waitlists)").
 		Scan(&c.Forms, &c.Messages, &c.Waitlists)
 	if err != nil {
 		return Contents{}, fmt.Errorf("count what is in the data file: %w", err)

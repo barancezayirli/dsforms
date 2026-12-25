@@ -63,8 +63,8 @@ func hold(t *testing.T, s *store.Store, id string, data map[string]string, score
 	for _, r := range reasons {
 		signals = append(signals, store.SpamSignal{Check: r, Field: "message", Match: "x", Weight: score})
 	}
-	if err := s.CreateHeldSubmission(store.Submission{ID: id, FormID: "f1", Data: data, CreatedAt: at}, score, 6, signals); err != nil {
-		t.Fatalf("CreateHeldSubmission: %v", err)
+	if _, err := s.TakeHeldSubmission(store.Submission{ID: id, FormID: "f1", Data: data, CreatedAt: at}, score, 6, signals, store.NoLimit()); err != nil {
+		t.Fatalf("TakeHeldSubmission: %v", err)
 	}
 }
 
@@ -113,6 +113,18 @@ func TestDigestSummarisesHeldSubmissions(t *testing.T) {
 	// Forwarding spam payloads is how a quarantine digest becomes a delivery
 	// mechanism for the very thing it is reporting.
 	e.NeverSays(t, "buy cheap pills", "evil.example")
+}
+
+func TestTheDigestLeadsIntoItsOrganization(t *testing.T) { // ORG-AC10
+	t.Parallel()
+	const in = "https://forms.example.com/o/acme/admin/quarantine"
+	s, box, d := digestFixture(t)
+	d.Root = "/o/acme"
+	hold(t, s, "h1", map[string]string{"name": "Bot"}, 6, time.Now().UTC(), "markup")
+	e := digested(t, d, box)
+	if !slices.Equal(e.Page.Links(), []string{in}) || !strings.Contains(e.Text, in) {
+		t.Errorf("ORG-AC10 the button leads to %q, want %q; plain:\n%s", e.Page.Links(), in, e.Text)
+	}
 }
 
 // GRD-AC36, GRD-D16: email.digest, many
@@ -170,7 +182,7 @@ func TestDigestNamesTheFormOfEachMessage(t *testing.T) {
 	}
 	now := time.Now().UTC()
 	hold(t, s, "h1", map[string]string{"name": "First."}, 6, now, "markup")
-	if err := s.CreateHeldSubmission(store.Submission{ID: "h2", FormID: "f2", Data: map[string]string{"name": "Second."}, CreatedAt: now.Add(-time.Hour)}, 7, 6, nil); err != nil {
+	if _, err := s.TakeHeldSubmission(store.Submission{ID: "h2", FormID: "f2", Data: map[string]string{"name": "Second."}, CreatedAt: now.Add(-time.Hour)}, 7, 6, nil, store.NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 	digested(t, d, box).Says(t, "First.", "Contact", "score 6", "Second.", "Quote request", "score 7")
@@ -231,7 +243,7 @@ func TestDigestNamesAFormThatCannotBeReadByItsID(t *testing.T) {
 		now := time.Now().UTC()
 		hold(t, s, "h1", map[string]string{"name": "First."}, 6, now, "markup")
 		for i, name := range []string{"Second.", "Third."} {
-			if err := s.CreateHeldSubmission(store.Submission{ID: name, FormID: "f2", Data: map[string]string{"name": name}, CreatedAt: now.Add(-time.Duration(i+1) * time.Hour)}, 7, 6, nil); err != nil {
+			if _, err := s.TakeHeldSubmission(store.Submission{ID: name, FormID: "f2", Data: map[string]string{"name": name}, CreatedAt: now.Add(-time.Duration(i+1) * time.Hour)}, 7, 6, nil, store.NoLimit()); err != nil {
 				t.Fatal(err)
 			}
 		}

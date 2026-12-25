@@ -70,8 +70,24 @@ test('GRD-AC17: a wrong password is said above the fields, and the keyboard goes
   await page.keyboard.press('Tab');
   await expect(page.getByLabel('Password')).toBeFocused();
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('button', { name: 'Log in' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeFocused();
 });
+
+for (const [what, path, status] of [['a list with nothing in it', '/admin/search', 200], ['a page without a card', '/no-such-page', 404]] as const) {
+  test(`GRD-D1: ${what} keeps its room around the words`, async ({ page, allowStatus }) => {
+    await signIn(page);
+    allowStatus(status);
+    await page.goto(path);
+    for (const size of [phone, wide]) {
+      await page.setViewportSize(size);
+      const room = await page.locator('.empty').evaluate((el) => {
+        const { paddingLeft, paddingRight } = getComputedStyle(el);
+        return [Math.round(el.querySelector('.empty-icon')!.getBoundingClientRect().top - el.getBoundingClientRect().top), paddingLeft, paddingRight];
+      });
+      expect(room, `above the icon and beside the words, ${size.width} px`).toEqual([32, '24px', '24px']);
+    }
+  });
+}
 
 test('T16: with the script the search field names the key that goes to it, and the key does', async ({ page }) => {
   await signIn(page);
@@ -106,7 +122,7 @@ test.describe('the frame around every page', () => {
       }
     });
 
-    test('GRD-AC16: a user name of 60 letters is cut short, and "Log out" stays in reach', async ({ page, browser, ownApp }) => {
+    test('GRD-AC16: a user name of 60 letters is cut short, and "Sign out" stays in reach', async ({ page, browser, ownApp }) => {
       const long = { username: randomBytes(30).toString('hex').replace(/\d/g, 'w'), password: 'a long password' };
       await signIn(page);
       const made = await page.request.post('/admin/users/new', { form: { ...long, confirm_password: long.password }, maxRedirects: 0 });
@@ -115,7 +131,7 @@ test.describe('the frame around every page', () => {
       const p = await theirs.newPage();
       await signIn(p, long);
 
-      const logOut = p.getByRole('button', { name: 'Log out' });
+      const logOut = p.getByRole('button', { name: 'Sign out' });
       const inReach = async (where: string) => {
         await expect(logOut, where).toBeInViewport({ ratio: 1 });
         await logOut.click({ trial: true });
@@ -166,7 +182,7 @@ test.describe('the frame around every page', () => {
           await expect(place(page, 'Backups'), 'closed on the next page').not.toBeInViewport();
         }
         await openMenu(page);
-        await page.getByRole('button', { name: 'Log out' }).click();
+        await page.getByRole('button', { name: 'Sign out' }).click();
         await page.waitForURL('**/admin/login');
       });
     });
@@ -212,7 +228,7 @@ test.describe('the frame around every page', () => {
       }
       expect(stops.at(-1), `${key}: it comes round to where it began`).toBe(stops[0]);
       const names = stops.map((s) => s.replace(/ \d+$/, ''));
-      expect(names, key).toEqual(expect.arrayContaining([...places.map(([name]) => name), 'Log out']));
+      expect(names, key).toEqual(expect.arrayContaining([...places.map(([name]) => name), 'Sign out']));
       await page.keyboard.press('Escape');
       await expect(place(page, 'Backups')).not.toBeInViewport();
     }
@@ -371,7 +387,7 @@ test.describe('the frame around every page', () => {
     }
     const first = stops.findIndex((s) => s.startsWith('Home'));
     expect(stops.slice(first, first + places.length).map((s) => s.replace(/ \d+$/, ''))).toEqual(places.map(([name]) => name));
-    expect(stops.indexOf('Log out')).toBeGreaterThan(first);
+    expect(stops.indexOf('Sign out')).toBeGreaterThan(first);
     expect(stops.at(-1)).toMatch(/^Search/);
   });
 

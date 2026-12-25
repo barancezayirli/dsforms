@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/config"
 	"github.com/barancezayirli/formward/internal/dirstate"
 	"github.com/barancezayirli/formward/internal/store"
@@ -81,9 +82,9 @@ func (in install) users(t *testing.T) []string {
 	return names
 }
 
-func (in install) tokens(t *testing.T, username string) []store.APIToken {
+func (in install) tokens(t *testing.T, username string) []access.APIToken {
 	t.Helper()
-	var tokens []store.APIToken
+	var tokens []access.APIToken
 	in.open(t, func(s *store.Store) {
 		u, err := s.GetUserByUsername(username)
 		if err != nil {
@@ -162,6 +163,9 @@ func TestACommandThatCannotWork(t *testing.T) {
 		{"token|list|bob", "Error: no user \"bob\"\n"},
 		{"token|create|ada|laptop", tokenHelp},
 		{"token|create|bob|laptop|read", "Error: no user \"bob\"\n"},
+		// As the page does: a token without a name can't be told from another one.
+		{"token|create|ada||read", "Error: a token needs a name\n"},
+		{"token|create|ada| \t\uFEFF|read", "Error: a token needs a name\n"},
 		{"token|create|ada|laptop|raed", "Error: unknown scope \"raed\" (valid scopes are read,write,delete)\n"},
 		{"token|create|ada|laptop|read|ninety", "Error: days must be a whole number of days, got \"ninety\"\n"},
 		{"token|create|ada|laptop|read|1.5", "Error: days must be a whole number of days, got \"1.5\"\n"},
@@ -331,7 +335,7 @@ func TestTheTokenCommands(t *testing.T) {
 	if got := works(t, "token", "revoke", "ada", id); got != "Token "+id+" revoked. Any client using it is refused from now on.\n" {
 		t.Errorf("GRD-R6 revoke said %q", got)
 	}
-	if left := in.tokens(t, "ada"); len(left) != 3 || slices.ContainsFunc(left, func(tok store.APIToken) bool { return tok.ID == id }) {
+	if left := in.tokens(t, "ada"); len(left) != 3 || slices.ContainsFunc(left, func(tok access.APIToken) bool { return tok.ID == id }) {
 		t.Errorf("GRD-R6 after revoke these are left: %+v", left)
 	}
 }

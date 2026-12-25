@@ -4,13 +4,26 @@
 {{with .Error}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
 
 {{template "page-head" (dict "Title" "Your account" "Text" "Signed in as" "Name" .CurrentUser.Username)}}
+{{- if .Hosted}}
 
-<form class="stack narrow" method="POST" action="/admin/account/password">
+<form class="stack narrow" method="POST" action="{{$.Root}}/admin/account/email">
+  <div class="card">
+    <span class="card-title">Email</span>
+    {{template "field" (dict "Name" "email" "Label" "Email" "Type" "email" "Value" .Email "Required" true "Autofocus" (.First "email") "Autocomplete" "email" "Hint" "We send a link to the new address first." "Error" (.At "email"))}}
+    {{template "field" (dict "Name" "email_password" "Label" "Current password" "Type" "password" "Required" true "Autofocus" (.First "email_password") "Autocomplete" "current-password" "Error" (.At "email_password"))}}
+    <div class="cluster">
+      <button class="btn btn-primary" type="submit">Change email</button>
+    </div>
+  </div>
+</form>
+{{- end}}
+
+<form class="stack narrow" method="POST" action="{{$.Root}}/admin/account/password">
   <div class="card">
     <span class="card-title">Password</span>
     <p class="card-body">A new password signs you out on every other device. This one stays signed in.</p>
     {{template "field" (dict "Name" "current_password" "Label" "Current password" "Type" "password" "Required" true "Autofocus" (.First "current_password") "Autocomplete" "current-password" "Error" (.At "current_password"))}}
-    {{template "field" (dict "Name" "new_password" "Label" "New password" "Type" "password" "Required" true "Autofocus" (.First "new_password") "Autocomplete" "new-password" "Strength" minPassword "Hint" (print "At least " minPassword " characters.") "Error" (.At "new_password"))}}
+    {{template "field" (dict "Name" "new_password" "Label" "New password" "Type" "password" "Required" true "Autofocus" (.First "new_password") "Autocomplete" "new-password" "Strength" minPassword "Hint" passwordHint "Error" (.At "new_password"))}}
     {{template "field" (dict "Name" "confirm_password" "Label" "The same password again" "Type" "password" "Required" true "Autofocus" (.First "confirm_password") "Autocomplete" "new-password" "Error" (.At "confirm_password"))}}
     <div class="cluster">
       <button class="btn btn-primary" type="submit">Save password</button>

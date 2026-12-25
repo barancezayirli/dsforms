@@ -39,6 +39,21 @@ func isKind(key, kind string) bool {
 	return strings.EqualFold(key, kind)
 }
 
+// Nearness says how near a field's name is to those that forms usually have, which name who
+// wrote or hold the text of the message: 0 is such a name as it is listed here, in small
+// letters, 1 another spelling of one, and 2 any other name.
+func Nearness(key string) int {
+	listed := func(kinds []string) bool { return slices.Contains(kinds, key) }
+	spelled := func(kind string) bool { return isKind(key, kind) }
+	switch {
+	case listed(senderKinds), listed(messageKinds):
+		return 0
+	case slices.ContainsFunc(senderKinds, spelled), slices.ContainsFunc(messageKinds, spelled):
+		return 1
+	}
+	return 2
+}
+
 // IsBlank is what counts as nothing where something is needed: space, and the
 // byte order mark, which nobody can see. static/question.js has the same list.
 func IsBlank(r rune) bool { return unicode.IsSpace(r) || r == '\uFEFF' }
@@ -62,6 +77,9 @@ func filledIn(data map[string]string, kinds ...string) (key string, ok bool) {
 	}
 	return "", false
 }
+
+// SendTries is after how many failed attempts an email or a notice to a chat is given up.
+const SendTries = 3
 
 // What a list shows of a stranger's text, in characters.
 const nameShown, previewShown = 100, 200
@@ -107,11 +125,28 @@ const takesNext = "\u200d\u094d\u09cd\u0acd\u0b4d\u0c4d\u0d4d"
 // reader sees as one character is not split.
 func wholeSigns(r []rune, limit int) int {
 	for at := limit; at > 0 && at >= limit-steppedBack; at-- {
-		if !unicode.In(r[at], addsOn...) && !strings.ContainsRune(takesNext, r[at-1]) && !splitsFlag(r, at) {
+		if beginsSign(r, at) {
 			return at
 		}
 	}
 	return limit
+}
+
+// beginsSign says whether what a reader sees as one character begins at r[at].
+func beginsSign(r []rune, at int) bool {
+	return at == 0 || !unicode.In(r[at], addsOn...) && !strings.ContainsRune(takesNext, r[at-1]) && !splitsFlag(r, at)
+}
+
+// Letters is how many characters a reader sees in s: a letter with its marks is
+// one, and so is a picture of several parts.
+func Letters(s string) (n int) {
+	r := []rune(s)
+	for at := range r {
+		if beginsSign(r, at) {
+			n++
+		}
+	}
+	return n
 }
 
 // splitsFlag says whether at is between the two halves of a flag, which are

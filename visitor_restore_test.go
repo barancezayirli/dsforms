@@ -14,8 +14,10 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/config"
+	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // What visitors and the owner are told while a backup is restored on the Backups page of
@@ -85,6 +87,9 @@ func TestAVisitorWhileBackupsAreRestored(t *testing.T) { // T14-M3, T14-M4, GRD-
 	r, s := routerWith(t, serverDeps{cfg: config.Config{DBPath: path, RateBurst: 100_000, RatePerMinute: 100_000}})
 	all := posts(t, s)
 	content := backupOf(t, s)
+	// As a server that has been running: whoever comes first has a connection opened, and on a
+	// busy disk that alone can take longer than a health check waits, restore or none.
+	readAtOnce(t, s, 16)
 	restart := regexp.MustCompile(`(?i)re-?start|started again`)
 
 	var strangers []*aStranger
@@ -188,7 +193,7 @@ func TestARestoreThatHasNoTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := admin(t, r)
-	letGo := aWriter(t, path)
+	letGo := dbfail.HoldTurn(t, path)
 	if a := v.restore(content); a.status != http.StatusFound || a.to != "/admin/backups" {
 		t.Errorf("F6 the restore is answered %d, to %q", a.status, a.to)
 	}
@@ -227,6 +232,25 @@ func TestARestoreThatHasNoTurn(t *testing.T) {
 	}
 }
 
+// readAtOnce has so many read at the same moment, each with a connection of its own, which
+// the server then keeps for the next, up to 16.
+func readAtOnce(t *testing.T, s *store.Store, readers int) {
+	t.Helper()
+	var all []*sql.Conn
+	for range readers {
+		conn, err := s.DB().Conn(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, conn)
+	}
+	for _, conn := range all {
+		if err := errors.Join(conn.QueryRowContext(t.Context(), "SELECT count(*) FROM forms").Scan(new(int)), conn.Close()); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
 // TestWhoReadsDuringARestoreNeedsNoNewConnection is F6. SQLite looks at the log as it
 // opens a connection, and on a slow disk that waits for seconds behind the copy. So
 // after a rush the server keeps 16 connections, whatever a restore does, and no more:
@@ -239,24 +263,9 @@ func TestWhoReadsDuringARestoreNeedsNoNewConnection(t *testing.T) {
 	path, q := watchedFile(t, 0)
 	r, s := routerWith(t, serverDeps{cfg: config.Config{DBPath: path}})
 	v, content := admin(t, r), backupOf(t, s)
-	letGo := aWriter(t, path) // the restore waits for its turn, and is not over before we are
+	letGo := dbfail.HoldTurn(t, path) // the restore waits for its turn, and is not over before we are
 
-	read := func(readers int) {
-		t.Helper()
-		var all []*sql.Conn
-		for range readers {
-			conn, err := s.DB().Conn(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
-			all = append(all, conn)
-		}
-		for _, conn := range all {
-			if err := errors.Join(conn.QueryRowContext(t.Context(), "SELECT count(*) FROM forms").Scan(new(int)), conn.Close()); err != nil {
-				t.Error(err)
-			}
-		}
-	}
+	read := func(readers int) { t.Helper(); readAtOnce(t, s, readers) }
 	opened := q.Asked
 	read(16)
 	rush := opened()
@@ -271,11 +280,7 @@ func TestWhoReadsDuringARestoreNeedsNoNewConnection(t *testing.T) {
 
 	ended := make(chan answer, 1)
 	go func() { ended <- v.restore(content) }()
-	for deadline := time.Now().Add(20 * time.Second); s.DB().Stats().InUse != 1; time.Sleep(time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("F6 after 20 seconds the restore does not wait for its turn: %+v", s.DB().Stats())
-		}
-	}
+	support.Comes(t, "the restore to wait for its turn (F6)", func() (any, bool) { now := s.DB().Stats(); return now, now.InUse == 1 })
 	read(15) // the 16th is the restore's
 	none("for 15 readers during a restore")
 	letGo()

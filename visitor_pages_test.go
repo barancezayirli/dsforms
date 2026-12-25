@@ -279,76 +279,78 @@ var asking = []struct {
 
 func TestWhoAsksForJSONGetsItAndEverybodyElseGetsAPage(t *testing.T) { // GRD-AC42, T14-3, T14-5
 	t.Parallel()
-	r, s, places := public(t, nil)
-	if err := s.CreateForm(store.Form{ID: "f2", Name: "Shop", Redirect: "https://shop.example/thanks"}); err != nil {
-		t.Fatal(err)
-	}
-	broken, itsStore, _ := public(t, nil)
-	if err := itsStore.DB().Close(); err != nil {
-		t.Fatal(err)
-	}
-	busy, _, _ := public(t, func(d *serverDeps) { d.cfg.RateBurst, d.cfg.RatePerMinute = 1, 1 })
-
-	for i, as := range asking {
-		// What is there answers as before: a program with JSON, a browser with the page
-		// that the form names, or its owner, and never with a page of ours.
-		for n, there := range []struct{ path, body, to, json string }{
-			{"/f/f1", "email=%s&message=hello", "/success", `{"success":true}`},
-			{"/f/f1", "email=%s&message=hello&_redirect=/thanks", "/thanks", `{"success":true}`},
-			{"/f/f2", "email=%s&message=hello", "https://shop.example/thanks", `{"success":true}`},
-			{"/f/f2", "email=%s&message=hello&_redirect=https://shop.example/other", "https://shop.example/other", `{"success":true}`},
-			{"/f/f1", "email=%s&message=hello&_honeypot=x", "/success", `{"success":true}`},
-			{"/w/w1", "email=%s", fmt.Sprint("/success?position=", i+1), fmt.Sprintf(`{"already_joined":false,"position":%d,"success":true}`, i+1)},
-			{"/w/w1", "email=%s&_honeypot=x", fmt.Sprint("/success?position=", i+2), fmt.Sprintf(`{"already_joined":false,"position":%d,"success":true}`, i+2)},
-		} {
-			where := fmt.Sprintf("GRD-AC42 %s, %s %s", as.who, there.path, there.body)
-			a := newVisitor(t, r).sends(there.path, as.accept, urlencoded, fmt.Sprintf(there.body, fmt.Sprintf("p%d-%d@example.org", i, n)))
-			if as.json {
-				if a.status != 200 || a.to != "" || a.header.Get("Content-Type") != "application/json" || strings.TrimSpace(a.body) != there.json {
-					t.Errorf("%s: %d, to %q, %q, want %s", where, a.status, a.to, a.body, there.json)
-				}
-			} else if a.status != 302 || a.to != there.to {
-				t.Errorf("%s: %d, to %q, want %q", where, a.status, a.to, there.to)
-			}
-			publicHeaders(t, where, a)
+	onAClockThatStands(t, func(t *testing.T) {
+		r, s, places := public(t, nil)
+		if err := s.CreateForm(store.Form{ID: "f2", Name: "Shop", Redirect: "https://shop.example/thanks"}); err != nil {
+			t.Fatal(err)
 		}
+		broken, itsStore, _ := public(t, nil)
+		if err := itsStore.DB().Close(); err != nil {
+			t.Fatal(err)
+		}
+		busy, _, _ := public(t, func(d *serverDeps) { d.cfg.RateBurst, d.cfg.RatePerMinute = 1, 1 })
 
-		for _, p := range places {
-			for what, refused := range map[string]struct {
-				by     http.Handler
-				path   string
-				status int
-			}{
-				"that is gone":     {r, p.path + "-gone", http.StatusNotFound},
-				"without its data": {broken, p.path, http.StatusInternalServerError},
-				"too often":        {busy, p.path, http.StatusTooManyRequests},
+		for i, as := range asking {
+			// What is there answers as before: a program with JSON, a browser with the page
+			// that the form names, or its owner, and never with a page of ours.
+			for n, there := range []struct{ path, body, to, json string }{
+				{"/f/f1", "email=%s&message=hello", "/success", `{"success":true}`},
+				{"/f/f1", "email=%s&message=hello&_redirect=/thanks", "/thanks", `{"success":true}`},
+				{"/f/f2", "email=%s&message=hello", "https://shop.example/thanks", `{"success":true}`},
+				{"/f/f2", "email=%s&message=hello&_redirect=https://shop.example/other", "https://shop.example/other", `{"success":true}`},
+				{"/f/f1", "email=%s&message=hello&_honeypot=x", "/success", `{"success":true}`},
+				{"/w/w1", "email=%s", fmt.Sprint("/success?position=", i+1), fmt.Sprintf(`{"already_joined":false,"position":%d,"success":true}`, i+1)},
+				{"/w/w1", "email=%s&_honeypot=x", fmt.Sprint("/success?position=", i+2), fmt.Sprintf(`{"already_joined":false,"position":%d,"success":true}`, i+2)},
 			} {
-				where := fmt.Sprintf("GRD-AC42 %s, to %s %s", as.who, p.what, what)
-				v := newVisitor(t, refused.by)
-				a := v.sends(refused.path, as.accept, urlencoded, filledIn(i))
-				if refused.status == http.StatusTooManyRequests {
-					a = untilTooMany(v, func() answer { return v.sends(refused.path, as.accept, urlencoded, filledIn(i)) })
+				where := fmt.Sprintf("GRD-AC42 %s, %s %s", as.who, there.path, there.body)
+				a := newVisitor(t, r).sends(there.path, as.accept, urlencoded, fmt.Sprintf(there.body, fmt.Sprintf("p%d-%d@example.org", i, n)))
+				if as.json {
+					if a.status != 200 || a.to != "" || a.header.Get("Content-Type") != "application/json" || strings.TrimSpace(a.body) != there.json {
+						t.Errorf("%s: %d, to %q, %q, want %s", where, a.status, a.to, a.body, there.json)
+					}
+				} else if a.status != 302 || a.to != there.to {
+					t.Errorf("%s: %d, to %q, want %q", where, a.status, a.to, there.to)
 				}
-				switch {
-				case refused.by == broken && as.json:
-					notStored(t, where, a, "")
-				case refused.by == broken:
-					notStored(t, where, a, p.noun)
-				case as.json:
-					ownJSON(t, where, a, refused.status)
-				default:
-					ownPage(t, where, a, refused.status, notSent(p.noun))
+				publicHeaders(t, where, a)
+			}
+
+			for _, p := range places {
+				for what, refused := range map[string]struct {
+					by     http.Handler
+					path   string
+					status int
+				}{
+					"that is gone":     {r, p.path + "-gone", http.StatusNotFound},
+					"without its data": {broken, p.path, http.StatusInternalServerError},
+					"too often":        {busy, p.path, http.StatusTooManyRequests},
+				} {
+					where := fmt.Sprintf("GRD-AC42 %s, to %s %s", as.who, p.what, what)
+					v := newVisitor(t, refused.by)
+					a := v.sends(refused.path, as.accept, urlencoded, filledIn(i))
+					if refused.status == http.StatusTooManyRequests {
+						a = untilTooMany(v, func() answer { return v.sends(refused.path, as.accept, urlencoded, filledIn(i)) })
+					}
+					switch {
+					case refused.by == broken && as.json:
+						notStored(t, where, a, "")
+					case refused.by == broken:
+						notStored(t, where, a, p.noun)
+					case as.json:
+						ownJSON(t, where, a, refused.status)
+					default:
+						ownPage(t, where, a, refused.status, notSent(p.noun))
+					}
 				}
 			}
 		}
-	}
+	})
 }
 
-// untilTooMany asks until the limit is reached. A bucket is filled again as time
-// goes by, so a slow computer may need one more than the bucket holds.
+// untilTooMany asks until the limit is reached, on a clock that stands: a bucket is filled
+// again as time goes by.
 func untilTooMany(v *visitor, ask func() answer) answer {
 	v.t.Helper()
-	const most = 5000
+	const most = aLot
 	var a answer
 	for range most {
 		if a = ask(); a.status == http.StatusTooManyRequests {
@@ -363,75 +365,77 @@ func untilTooMany(v *visitor, ask func() answer) answer {
 // had, and for a program the answer it had, byte for byte.
 func TestEveryRefusalSaysWhatToDo(t *testing.T) { // T14-4, GRD-AC42
 	t.Parallel()
-	r, s, places := public(t, nil)
-	form, list := places[0], places[1]
-	busy, _, _ := public(t, func(d *serverDeps) { d.cfg.RateBurst, d.cfg.RatePerMinute = 1, 1 })
-	before := everything(t, s)
-	large := "message=" + strings.Repeat("a", 70<<10)
-	const text, inJSON = "text/plain; charset=utf-8", "application/json"
+	onAClockThatStands(t, func(t *testing.T) {
+		r, s, places := public(t, nil)
+		form, list := places[0], places[1]
+		busy, _, _ := public(t, func(d *serverDeps) { d.cfg.RateBurst, d.cfg.RatePerMinute = 1, 1 })
+		before := everything(t, s)
+		large := "message=" + strings.Repeat("a", 70<<10)
+		const text, inJSON = "text/plain; charset=utf-8", "application/json"
 
-	// What each says. A mistake of the website can look like one of the visitor's, so
-	// where it can, the page says whom to tell.
-	var (
-		nothing = []string{`(?i)\bnothing\b`, `was not sent\. Please tell the owner of the website\.$`}
-		address = []string{`(?i)\bemail address\b`, wayBack, tellThem + "$"}
-		long    = []string{`(?i)\btoo long\b`, wayBack}
-		unread  = []string{`(?i)\bread\b`, wayBack, tellThem + "$"}
-		later   = []string{tryAgain, wayBack}
-	)
-	told := map[string]string{} // the words of a page → what it was for
-	for _, tt := range []struct {
-		what            string
-		to              place
-		kind, body      string
-		status          int
-		says            []string
-		type_, asBefore string // for a program that asks for JSON
-	}{
-		{"nothing", form, urlencoded, "", 400, nothing, text, "no form data\n"},
-		{"only what is for us", form, urlencoded, "_redirect=/zz-typed&_subject=zz-typed", 400, nothing, text, "no form data\n"},
-		{"an address that is none", form, urlencoded, "email=zz-typed&message=hello", 400, address, text, "invalid email\n"},
-		{"the same address in two fields", form, urlencoded, "email=ada@example.org&Email=ada@example.org&message=hello", 400, address, text, "invalid email\n"},
-		{"two addresses", form, urlencoded, "email=zz-typed@example.com&Email=zz-typed2@example.com", 400, address, text, "invalid email\n"},
-		{"too much", form, urlencoded, large, 400, long, text, "bad request\n"},
-		{"what can't be read", form, urlencoded, "message=zz-typed%zz", 400, unread, text, "bad request\n"},
-		{"no address", list, urlencoded, "name=zz-typed", 400, address, text, "email is required\n"},
-		{"an address in a field Email", list, urlencoded, "Email=ada@example.org", 400, address, text, "email is required\n"},
-		{"an address of spaces", list, urlencoded, "email=++", 400, address, text, "email is required\n"},
-		{"an address that is none", list, urlencoded, "email=zz-typed", 400, address, text, "invalid email\n"},
-		{"too much", list, urlencoded, "email=zz@example.com&" + large, 400, long, text, "bad request\n"},
-		{"what can't be read", list, urlencoded, "email=zz-typed%zz", 400, unread, text, "bad request\n"},
-		{"too many", form, urlencoded, filledIn(1), 429, later, inJSON, `{"error":"too many requests"}` + "\n"},
-		{"too many", list, urlencoded, filledIn(1), 429, later, inJSON, `{"error":"too many requests"}` + "\n"},
-	} {
-		where := fmt.Sprintf("T14-4 %s, to %s", tt.what, tt.to.what)
-		send := func(accept string) answer {
-			if tt.status == 429 {
-				v := newVisitor(t, busy)
-				return untilTooMany(v, func() answer { return v.sends(tt.to.path, accept, tt.kind, tt.body) })
+		// What each says. A mistake of the website can look like one of the visitor's, so
+		// where it can, the page says whom to tell.
+		var (
+			nothing = []string{`(?i)\bnothing\b`, `was not sent\. Please tell the owner of the website\.$`}
+			address = []string{`(?i)\bemail address\b`, wayBack, tellThem + "$"}
+			long    = []string{`(?i)\btoo long\b`, wayBack}
+			unread  = []string{`(?i)\bread\b`, wayBack, tellThem + "$"}
+			later   = []string{tryAgain, wayBack}
+		)
+		told := map[string]string{} // the words of a page → what it was for
+		for _, tt := range []struct {
+			what            string
+			to              place
+			kind, body      string
+			status          int
+			says            []string
+			type_, asBefore string // for a program that asks for JSON
+		}{
+			{"nothing", form, urlencoded, "", 400, nothing, text, "no form data\n"},
+			{"only what is for us", form, urlencoded, "_redirect=/zz-typed&_subject=zz-typed", 400, nothing, text, "no form data\n"},
+			{"an address that is none", form, urlencoded, "email=zz-typed&message=hello", 400, address, text, "invalid email\n"},
+			{"the same address in two fields", form, urlencoded, "email=ada@example.org&Email=ada@example.org&message=hello", 400, address, text, "invalid email\n"},
+			{"two addresses", form, urlencoded, "email=zz-typed@example.com&Email=zz-typed2@example.com", 400, address, text, "invalid email\n"},
+			{"too much", form, urlencoded, large, 400, long, text, "bad request\n"},
+			{"what can't be read", form, urlencoded, "message=zz-typed%zz", 400, unread, text, "bad request\n"},
+			{"no address", list, urlencoded, "name=zz-typed", 400, address, text, "email is required\n"},
+			{"an address in a field Email", list, urlencoded, "Email=ada@example.org", 400, address, text, "email is required\n"},
+			{"an address of spaces", list, urlencoded, "email=++", 400, address, text, "email is required\n"},
+			{"an address that is none", list, urlencoded, "email=zz-typed", 400, address, text, "invalid email\n"},
+			{"too much", list, urlencoded, "email=zz@example.com&" + large, 400, long, text, "bad request\n"},
+			{"what can't be read", list, urlencoded, "email=zz-typed%zz", 400, unread, text, "bad request\n"},
+			{"too many", form, urlencoded, filledIn(1), 429, later, inJSON, `{"error":"too many requests"}` + "\n"},
+			{"too many", list, urlencoded, filledIn(1), 429, later, inJSON, `{"error":"too many requests"}` + "\n"},
+		} {
+			where := fmt.Sprintf("T14-4 %s, to %s", tt.what, tt.to.what)
+			send := func(accept string) answer {
+				if tt.status == 429 {
+					v := newVisitor(t, busy)
+					return untilTooMany(v, func() answer { return v.sends(tt.to.path, accept, tt.kind, tt.body) })
+				}
+				return newVisitor(t, r).sends(tt.to.path, accept, tt.kind, tt.body)
 			}
-			return newVisitor(t, r).sends(tt.to.path, accept, tt.kind, tt.body)
-		}
-		a := send(chrome)
-		ownPage(t, where, a, tt.status, append(tt.says, notSent(tt.to.noun))...)
-		if regexp.MustCompile(isGone).MatchString(a.words) {
-			t.Errorf("%s: the page says that it is gone: %q", where, a.words)
-		}
-		group := tt.to.what + ": " + tt.asBefore + tt.says[0] // the ones that may be told the same
-		if other, was := told[a.words]; was && other != group {
-			t.Errorf("%s: the page is the one for %q: %q", where, other, a.words)
-		}
-		told[a.words] = group
+			a := send(chrome)
+			ownPage(t, where, a, tt.status, append(tt.says, notSent(tt.to.noun))...)
+			if regexp.MustCompile(isGone).MatchString(a.words) {
+				t.Errorf("%s: the page says that it is gone: %q", where, a.words)
+			}
+			group := tt.to.what + ": " + tt.asBefore + tt.says[0] // the ones that may be told the same
+			if other, was := told[a.words]; was && other != group {
+				t.Errorf("%s: the page is the one for %q: %q", where, other, a.words)
+			}
+			told[a.words] = group
 
-		a = send(asJSON)
-		if a.status != tt.status || a.header.Get("Content-Type") != tt.type_ || a.body != tt.asBefore {
-			t.Errorf("GRD-AC42 %s, by a program: %d %q %q, want %d %q %q as before", where, a.status, a.header.Get("Content-Type"), a.body, tt.status, tt.type_, tt.asBefore)
+			a = send(asJSON)
+			if a.status != tt.status || a.header.Get("Content-Type") != tt.type_ || a.body != tt.asBefore {
+				t.Errorf("GRD-AC42 %s, by a program: %d %q %q, want %d %q %q as before", where, a.status, a.header.Get("Content-Type"), a.body, tt.status, tt.type_, tt.asBefore)
+			}
+			publicHeaders(t, where+", by a program", a)
 		}
-		publicHeaders(t, where+", by a program", a)
-	}
-	if after := everything(t, s); after != before {
-		t.Errorf("T14-4 something was stored:\n%s\nbefore: %s", after, before)
-	}
+		if after := everything(t, s); after != before {
+			t.Errorf("T14-4 something was stored:\n%s\nbefore: %s", after, before)
+		}
+	})
 }
 
 // TestTheAddressOfAFormSaysNothingOfWhetherItIsThere: opened, or asked in any other way
@@ -498,16 +502,18 @@ func TestTheAddressOfAFormSaysNothingOfWhetherItIsThere(t *testing.T) { // GRD-D
 // The limits of the addresses for programs are not a visitor's.
 func TestAProgramThatAsksTooOftenIsToldAsBefore(t *testing.T) { // T14-4
 	t.Parallel()
-	r, _ := oauthRouter(t, site, true)
-	v := newVisitor(t, r)
-	for _, path := range []string{"/mcp", "/oauth/register", "/oauth/token"} { // one limit for all
-		for accept, want := range map[string]string{chrome: "Too many requests\n", "none": "Too many requests\n", asJSON: `{"error":"too many requests"}` + "\n"} {
-			a := untilTooMany(v, func() answer { return v.sends(path, accept, "application/json", "{}") })
-			if a.body != want {
-				t.Errorf("T14-4 %s, Accept %.20s: %.80q, want %q as before", path, accept, a.body, want)
+	onAClockThatStands(t, func(t *testing.T) {
+		r, _ := oauthRouter(t, site, true)
+		v := newVisitor(t, r)
+		for _, path := range []string{"/mcp", "/oauth/register", "/oauth/token"} { // one limit for all
+			for accept, want := range map[string]string{chrome: "Too many requests\n", "none": "Too many requests\n", asJSON: `{"error":"too many requests"}` + "\n"} {
+				a := untilTooMany(v, func() answer { return v.sends(path, accept, "application/json", "{}") })
+				if a.body != want {
+					t.Errorf("T14-4 %s, Accept %.20s: %.80q, want %q as before", path, accept, a.body, want)
+				}
 			}
 		}
-	}
+	})
 }
 
 // When even that page can't be made, what is left are words that are true, not the
@@ -567,7 +573,10 @@ var inAFrame = map[string]bool{
 	"submission_detail.html": false, "search.html": false, "quarantine.html": false, "rules.html": false, "waitlists.html": false,
 	"waitlist_new.html": false, "waitlist_edit.html": false, "waitlist_detail.html": false, "broadcast_new.html": false,
 	"broadcast_detail.html": false, "users.html": false, "users_new.html": false, "account.html": false, "tokens.html": false,
-	"token_new.html": false, "backups.html": false, "login.html": false, "oauth_consent.html": false, "404.html": false, "500.html": false,
+	"token_new.html": false, "backups.html": false, "role_no.html": false, "login.html": false, "oauth_consent.html": false, "404.html": false, "500.html": false,
+	"signup.html": false, "forgot.html": false, "reset.html": false, "account_state.html": false,
+	"organization.html": false, "organization_new.html": false, "members.html": false, "members_invite.html": false, "plan.html": false, "ask.html": false,
+	"organization_name.html": false, "invite.html": false,
 }
 
 // TestOnlyThePagesForVisitorsMayBeFramed: the list by page is held by

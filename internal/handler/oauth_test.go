@@ -15,8 +15,10 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/oauth"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -43,6 +45,12 @@ func setupOAuth(t *testing.T) oauthEnv {
 // real one, for the paths a healthy database never takes.
 func setupOAuthWith(t *testing.T, wrap func(*store.Store) OAuthStore) oauthEnv {
 	t.Helper()
+	return setupOAuthOf(t, wrap, nil)
+}
+
+// setupOAuthOf is setupOAuthWith for an organization that is chosen, nil on an install.
+func setupOAuthOf(t *testing.T, wrap func(*store.Store) OAuthStore, of Approving) oauthEnv {
+	t.Helper()
 	s, err := store.New(":memory:")
 	if err != nil {
 		t.Fatal(err)
@@ -53,12 +61,14 @@ func setupOAuthWith(t *testing.T, wrap func(*store.Store) OAuthStore) oauthEnv {
 			BaseURL:   oauthBase,
 			SecretKey: testSecretKey,
 			Templates: map[string]*template.Template{"oauth_consent.html": allTemplates(t)["oauth_consent.html"]},
+			Everyone:  roles.Everything(),
 		},
+		Of:      of,
 		Store:   wrap(s),
 		Consent: oauth.NewConsentSigner(testSecretKey, func() time.Time { return now }),
 	}
 	r := chi.NewRouter()
-	h.Mount(r, auth.RequireAuth(s, nil), func(next http.Handler) http.Handler { return next })
+	h.Mount(r, auth.RequireAuth(s, "", nil), func(next http.Handler) http.Handler { return next })
 	return oauthEnv{s: s, r: r, now: &now}
 }
 
@@ -81,28 +91,28 @@ type failingStore struct {
 
 var errDatabase = errors.New("database is locked")
 
-func (f failingStore) GetOAuthClient(id string) (store.OAuthClient, error) {
+func (f failingStore) GetOAuthClient(id string) (access.OAuthClient, error) {
 	if f.getClient != nil {
-		return store.OAuthClient{}, f.getClient
+		return access.OAuthClient{}, f.getClient
 	}
 	return f.Store.GetOAuthClient(id)
 }
 
-func (f failingStore) ExchangeAuthCode(raw string, accept func(store.AuthCode) bool) (store.TokenPair, error) {
+func (f failingStore) ExchangeAuthCode(raw string, accept func(access.AuthCode) bool) (access.TokenPair, error) {
 	if f.exchange != nil {
-		return store.TokenPair{}, f.exchange
+		return access.TokenPair{}, f.exchange
 	}
 	return f.Store.ExchangeAuthCode(raw, accept)
 }
 
-func (f failingStore) RefreshGrant(raw, clientID string) (store.TokenPair, error) {
+func (f failingStore) RefreshGrant(raw, clientID string) (access.TokenPair, error) {
 	if f.refresh != nil {
-		return store.TokenPair{}, f.refresh
+		return access.TokenPair{}, f.refresh
 	}
 	return f.Store.RefreshGrant(raw, clientID)
 }
 
-func (f failingStore) ListForms(scope store.FormScope) ([]store.FormSummary, error) {
+func (f failingStore) ListForms(scope access.FormScope) ([]store.FormSummary, error) {
 	if f.listForms != nil {
 		return nil, f.listForms
 	}

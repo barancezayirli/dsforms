@@ -1,0 +1,645 @@
+import type { Locator, Page } from '@playwright/test';
+import { appThatAsks } from './asks.ts';
+import { emptyForAMember, expect, nothingYet, passphrase, type Holds, type Hosted } from './hosted.ts';
+import type { KeptMail } from './mailserver.ts';
+import { menuButton } from './menu.ts';
+import type { State } from './pages.ts';
+import { bar, button, field, fills, heading, heldPanel, main, notices, rowOf, rows, says, switcher } from './parts.ts';
+import { asksForAnotherEmail, chosen, forgets, invites, linkTo, saves, sendsTheSignUp, sentAsItIs, signsUp, untilTooMany } from './people.ts';
+import { signsIn } from './signin.ts';
+import type { Allows } from './test.ts';
+
+// The pages of the hosted service in every state they can be in, each with the longest name and email there are: 60 letters
+// without a blank (ORG-AC33). every-service-page.spec.ts looks at each, and holds the list to the templates, to the
+// addresses that the program registers, to the titles in its code and to the drawings. A new page or state goes in here.
+
+/** What a state has to work with, on a service of its own. */
+export interface Here extends Allows {
+  /** Signed in as whoever the state is for. */
+  page: Page;
+  hosted: Hosted;
+  mail: KeptMail;
+  /** Another browser, in which somebody else is signed in, or nobody. */
+  as(email?: string): Promise<Page>;
+}
+
+export interface ServiceState extends Pick<State, 'widths' | 'frame' | 'again'> {
+  name: string;
+  template: string;
+  /** Its drawing in planning/design, or why there is none of its own. */
+  drawn: string | { not: string };
+  /** Who is signed in. Without one, nobody is. */
+  who?: string;
+  /** What is in the folder, where that is not `world`. */
+  holds?: Holds;
+  path?: string | ((h: Hosted) => string);
+  act?: (here: Here) => Promise<unknown>;
+  /** What lies under something open, as a selector. */
+  except?: string;
+}
+
+const sixty = (name: string) => `${name}${'vonhohenlohelangenburgschillingsfuerst'.repeat(2)}`.slice(0, 48) + '@example.com';
+/** Who there is. The admin of the first organization owns the second one. */
+export const people = { owner: sixty('wilhelmina'), admin: sixty('maximilian'), member: sixty('bartholomea'), alone: sixty('zebulon'), newcomer: sixty('konstantinopoulou') };
+const { owner, admin, member, alone, newcomer } = people;
+export const first = 'Donaudampfschifffahrtselektrizitaetenhauptbetriebswerkbauunterbeamte'.slice(0, 60);
+export const second = 'Rindfleischetikettierungsueberwachungsaufgabenuebertragungsgesetz'.slice(0, 60);
+
+const form = { id: 'long-form', name: 'Quotes', messages: ['The first one', 'The second one'], held: ['An offer', 'Another offer'] };
+const list = { id: 'long-list', name: 'Launch', people: ['one@list.example', 'two@list.example'] };
+const team = [{ email: owner, role: 'owner' as const }, { email: admin, role: 'admin' as const }, { email: member, role: 'member' as const }];
+export const world: Holds = {
+  organizations: [
+    { name: first, members: team, forms: [form], waitlists: [list] },
+    { name: second, members: [{ email: admin, role: 'owner' }, { email: member, role: 'member' }] },
+  ],
+  alone: [alone],
+};
+/** The same, with other limits. */
+const with_ = (limits: Holds['limits'], more: Partial<Holds['organizations'][number]> = {}): Holds => ({ ...world, limits, organizations: world.organizations.map((o, n) => (n ? o : { ...o, ...more })) });
+/** Of the first organization. */
+const at = (path: string) => (h: Hosted) => h.at(first, path);
+
+const notice = (page: Page, words: string | RegExp): Promise<void> => expect(notices(page).filter({ hasText: words }).first()).toBeVisible();
+const isWrong = (page: Page, n: number) => expect(main(page).locator('.field-error')).toHaveCount(n);
+const question = (page: Page) => expect(page.getByRole('dialog').getByRole('button', { name: 'Cancel' })).toBeVisible();
+
+/** Types into the fields by their labels and presses a button; the browser stops nothing by itself. */
+const sends = async (page: Page, fields: Record<string, string>, press: string) => {
+  await sentAsItIs(page);
+  await fills(page, fields);
+  await button(page, press).click();
+};
+/** Sends messages to the form as its visitors do, each from a computer of its own. */
+const writes = async ({ page, hosted }: Here, messages: string[]) => {
+  for (const [n, message] of messages.entries()) {
+    const sent = await page.request.post(`${hosted.url}/f/${form.id}`, { form: { message }, headers: { 'X-Forwarded-For': `203.0.113.${n + 1}`, Accept: 'text/html' }, maxRedirects: 0 });
+    expect(sent.status(), 'the message is taken').toBe(302);
+  }
+};
+/** Opens the menu of the organizations; on a phone the drawer it stands in comes first, to its place. */
+export const opensTheMenu = async (page: Page) => {
+  const opens = switcher(page).locator('summary');
+  if (!(await opens.isVisible())) await menuButton(page).click();
+  await expect.poll(async () => (await opens.boundingBox())?.x ?? -1, 'the menu is in its place').toBeGreaterThanOrEqual(0);
+  await expect.poll(() => page.locator('.sidebar').evaluate((el) => el.getAnimations().length), 'the menu glides still').toBe(0);
+  await opens.click();
+  await expect(switcher(page).getByRole('link', { name: 'New organization' })).toBeVisible();
+};
+/** Opens the question of an app that has just registered. */
+const asked = async ({ page, hosted }: Here) => {
+  const { path } = await appThatAsks(hosted.url, 'Assistant', { scope: 'read write delete' });
+  await page.goto(path);
+  await heading(page, /Assistant/);
+};
+/** An invite from the owner, and the page of its link in this browser. */
+const invited = async ({ as, hosted, mail, page }: Here, email: string, role?: string) => {
+  const from = await as(owner);
+  await invites(from, hosted, first, email, role);
+  await says(from, `Invite sent to ${email}.`);
+  const link = await linkTo(mail, hosted, email);
+  await page.goto(link);
+  return link;
+};
+const stranger = sixty('aurelia');
+/** The owner types an address of nobody in the organization into a form, in a browser of their own or this one. */
+const saysWhere = async (page: Page, hosted: Hosted) => {
+  await page.goto(hosted.at(first, `/admin/forms/${form.id}/edit`));
+  await sends(page, { 'Notify address': stranger }, 'Save changes');
+  await says(page, `Saved. We sent a link to ${stranger}.`); // The next page would break off the save.
+};
+const asksStranger = async ({ page, hosted }: Here) => {
+  await saysWhere(page, hosted);
+  await page.goto(hosted.at(first, `/admin/forms/${form.id}/edit`));
+  await notice(page, `${stranger} gets no emails yet.`);
+};
+/** Opens the link that the stranger got, in this browser, in which nobody is signed in. */
+const opensItsLink = async ({ as, hosted, mail, page }: Here) => {
+  await saysWhere(await as(owner), hosted);
+  const link = await linkTo(mail, hosted, stranger);
+  await page.goto(link);
+  return link;
+};
+
+/** Picks what is held and says that it is no spam. */
+const noSpam = (many: number) => async ({ page }: Here) => {
+  const all = rows(page);
+  for (let n = 0; n < many; n++) await all.nth(n).locator('label').click();
+  await bar(page).getByRole('button', { name: 'Not spam', exact: true }).click();
+  await expect(notices(page).first()).toBeVisible();
+};
+
+/** Sends a form as a browser without a script does: nothing was asked, and the page that asks answers. */
+const sendsUnasked = async (page: Page, form: Locator, asks: string) => {
+  await form.evaluate((f: HTMLFormElement) => f.submit());
+  await says(page, asks);
+};
+
+/** Leaves the organization, and says yes to the question. */
+const leaves = async (page: Page) => {
+  await button(page, /^Leave/).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^Leave/ }).click();
+  await notice(page, 'You left');
+};
+
+const theMenu = { template: 'base.html', except: 'nav[data-live="menu"]' }; // which the open list lies over
+/** The menu of the organizations at its two places: over the page's own menu, and in the drawer of a phone. */
+const menuStates = (name: string, drawn: string, who: string, before?: (here: Here) => Promise<unknown>): ServiceState[] =>
+  [{ widths: [1280, 768], frame: true as const }, { widths: [390, 320], again: true as const }].map((where) => ({
+    ...theMenu, ...where, name: `${name}, ${where.frame ? 'beside the page' : 'on a phone'}`, drawn, who, path: at('/admin/members'),
+    act: async (here) => {
+      // Once, though the menu is opened again at each width.
+      if (before && !(await switcher(here.page).locator('.tag').count())) {
+        await before(here);
+        await here.page.reload();
+      }
+      await opensTheMenu(here.page);
+    },
+  }));
+
+/** `nothingYet`, with these names. */
+const nothing: Holds = { organizations: nothingYet.organizations.map((o, n) => ({ ...o, name: [first, second][n]!, members: [{ email: owner, role: 'owner' }, { email: member, role: 'member' }] })) };
+const noAgents = with_({ agents: false });
+/** With forms that write to somebody, who is asked about with their names when they go. */
+const tells = (email: string) => with_({}, { forms: [1, 2, 3, 4].map((n) => ({ id: `tells-${n}`, name: `Quotes number ${n}`, tells: [email] })) });
+const full = with_({ messages: 1 });
+const waitsLong = [{ daysAgo: 27, many: 9 }, { daysAgo: 1, many: 15 }, { daysAgo: 0, many: 18 }];
+const waiting = with_({ messages: 5 }, { forms: [{ ...form, waits: waitsLong }], waitlists: [{ ...list, waits: [{ daysAgo: 2, many: 7 }] }] });
+/** Of the same shape as one that is drawn. */
+const like = (what: string) => ({ not: `the box or line of "${what}" on another page` });
+const words = (what: string) => ({ not: `the page of "${what}" with another sentence` });
+
+export const ofTheService: ServiceState[] = [
+  // Signing up, and the link of its email.
+  { name: 'sign up', template: 'signup.html', path: '/signup', drawn: 'auth.signup.empty' },
+  { name: 'sign up, with mistakes', template: 'signup.html', path: '/signup', drawn: 'auth.signup.errors', act: async ({ page }) => {
+    await sends(page, { Email: 'ada@boxworks', Password: 'short' }, 'Create account');
+    await isWrong(page, 3);
+  } },
+  { name: 'sign up, asked too often', template: 'signup.html', path: '/signup', drawn: { not: 'an error over the fields of "auth.signup.errors"' }, act: async ({ page, allowStatus }) => {
+    allowStatus(429);
+    await untilTooMany(page, '/signup', { email: newcomer, password: chosen, terms: 'on' });
+    await sendsTheSignUp(page, newcomer);
+    await notice(page, 'Too many emails were asked for.');
+  } },
+  { name: 'sign up, after a link that is too old', template: 'signup.html', path: '/verify/', drawn: { not: 'a line over the fields of "auth.signup.empty"' }, act: async ({ page }) => {
+    await button(page, 'Send a new link').click();
+    await says(page, 'Fill this in again with the same email, and we send you a new link.');
+  } },
+  { name: 'sign up, before the service is open', template: 'account_state.html', drawn: words('auth.verify.old'), act: async ({ page, hosted }) => {
+    hosted.isOpen(false);
+    await page.goto('/signup');
+    await says(page, "Formward isn't open for new accounts yet.");
+  } },
+  { name: 'wait for the email', template: 'account_state.html', drawn: 'auth.verify.waiting', act: ({ page }) => signsUp(page, newcomer) },
+  { name: 'wait for the email, sent again', template: 'account_state.html', drawn: 'auth.verify.again', act: async ({ page }) => {
+    await signsUp(page, newcomer);
+    await button(page, 'Send it again').click();
+    await notice(page, 'Sent again.');
+  } },
+  { name: 'wait for the email, another sign-up meanwhile', template: 'account_state.html', drawn: { not: 'an error over the page of "auth.verify.waiting"' }, act: async ({ page }) => {
+    await signsUp(page, newcomer);
+    await signsUp(await page.context().newPage(), 'another@example.com');
+    await button(page, 'Send it again').click();
+    await notice(page, 'Another sign-up was started');
+  } },
+  { name: 'the email was not sent', template: 'account_state.html', drawn: words('auth.verify.waiting'), act: async ({ page, mail }) => {
+    await mail.stop();
+    await sendsTheSignUp(page, newcomer);
+    await heading(page, 'The email was not sent');
+  } },
+  { name: 'confirm the email', template: 'account_state.html', drawn: 'confirm.link.signup', act: async ({ page, hosted, mail }) => {
+    await signsUp(page, newcomer);
+    await page.goto(await linkTo(mail, hosted, newcomer));
+    await heading(page, 'Confirm your email');
+  } },
+  { name: 'confirm the email in another browser', template: 'account_state.html', drawn: { not: '"confirm.link.signup" with a field for the password' }, act: async ({ page, as, hosted, mail }) => {
+    await signsUp(await as(), newcomer);
+    await page.goto(await linkTo(mail, hosted, newcomer));
+    await expect(field(page, 'Password')).toBeVisible();
+  } },
+  { name: 'confirm the email with a wrong password', template: 'account_state.html', drawn: { not: '"confirm.link.signup" with a field for the password, which is wrong' }, act: async ({ page, as, hosted, mail }) => {
+    await signsUp(await as(), newcomer);
+    await page.goto(await linkTo(mail, hosted, newcomer));
+    await sends(page, { Password: 'a passphrase that is wrong' }, 'Confirm');
+    await isWrong(page, 1);
+  } },
+  { name: 'the email is confirmed', template: 'account_state.html', drawn: 'auth.verify.done', act: async ({ page, hosted, mail }) => {
+    await signsUp(page, newcomer);
+    await page.goto(await linkTo(mail, hosted, newcomer));
+    await button(page, 'Confirm').click();
+    await heading(page, 'Your email is verified');
+  } },
+  { name: 'a link to confirm that is too old', template: 'account_state.html', path: '/verify/', drawn: 'auth.verify.old', act: ({ page }) => heading(page, 'This link is too old') },
+
+  // Signing in, and a new password.
+  { name: 'sign in', template: 'login.html', path: '/admin/login', drawn: { not: '"auth.signin", drawn as batch 1 has it, with the two links of the service' } },
+  { name: 'sign in, refused', template: 'login.html', path: '/admin/login', drawn: like('auth.signin'), act: async ({ page }) => {
+    await signsIn(page, owner, 'a passphrase that is wrong');
+    await notice(page, 'Invalid email or password.');
+  } },
+  { name: 'sign in, too many wrong tries', template: 'login.html', path: '/admin/login', drawn: like('auth.signin'), act: async ({ page, allowStatus }) => {
+    allowStatus(429);
+    await untilTooMany(page, '/admin/login', { username: owner, password: 'a passphrase that is wrong' });
+    await signsIn(page, owner, 'a passphrase that is wrong');
+    await notice(page, 'Too many failed attempts.');
+  } },
+  { name: 'forgot', template: 'forgot.html', path: '/forgot', drawn: 'auth.forgot.empty' },
+  { name: 'forgot, with a mistake', template: 'forgot.html', path: '/forgot', drawn: { not: '"auth.forgot.empty" with an error at its field, as in "auth.signup.errors"' }, act: async ({ page }) => {
+    await sends(page, { Email: 'ada@boxworks' }, 'Send the link');
+    await isWrong(page, 1);
+  } },
+  { name: 'forgot, asked too often', template: 'forgot.html', path: '/forgot', drawn: { not: '"auth.forgot.empty" with an error over its field' }, act: async ({ page, allowStatus }) => {
+    allowStatus(429);
+    await untilTooMany(page, '/forgot', { email: owner });
+    await forgets(page, owner);
+    await notice(page, 'Too many emails were asked for.');
+  } },
+  { name: 'forgot, the link is on its way', template: 'account_state.html', drawn: 'auth.forgot.sent', act: async ({ page }) => {
+    await forgets(page, owner);
+    await heading(page, 'Check your email');
+  } },
+  ...([['', undefined, 'auth.reset.empty'], [', with mistakes', ['short', 'another'], 'auth.reset.errors']] as const).map(([name, types, drawn]): ServiceState => ({
+    name: `a new password${name}`, template: 'reset.html', drawn, act: async ({ page, hosted, mail }) => {
+      await forgets(page, owner);
+      await page.goto(await linkTo(mail, hosted, owner));
+      await heading(page, 'Choose a new password');
+      if (!types) return;
+      await sentAsItIs(page);
+      await saves(page, types[0], types[1]);
+      await expect(main(page).locator('.field-error').first()).toBeVisible();
+      await sentAsItIs(page);
+      await saves(page, chosen, 'another');
+      await says(page, 'The two passwords are not the same.');
+    },
+  })),
+  { name: 'a new password, too short', template: 'reset.html', drawn: { not: '"auth.reset.errors", at the other field' }, act: async ({ page, hosted, mail }) => {
+    await forgets(page, owner);
+    await page.goto(await linkTo(mail, hosted, owner));
+    await sentAsItIs(page);
+    await saves(page, 'short');
+    await says(page, 'Too short.');
+  } },
+  { name: 'the new password is saved', template: 'account_state.html', drawn: 'auth.reset.done', act: async ({ page, hosted, mail }) => {
+    await forgets(page, owner);
+    await page.goto(await linkTo(mail, hosted, owner));
+    await saves(page, chosen);
+    await heading(page, 'Password saved');
+  } },
+  { name: 'a link to a new password that is too old', template: 'account_state.html', path: '/reset/', drawn: 'auth.reset.old', act: ({ page }) => heading(page, 'This link is too old') },
+
+  // The account, and another email.
+  { name: 'account', template: 'account.html', who: owner, path: at('/admin/account'), drawn: 'settings.account.hosted' },
+  { name: 'account, another email with mistakes', template: 'account.html', who: owner, path: at('/admin/account'), drawn: 'settings.account.errors', act: async ({ page }) => {
+    await sentAsItIs(page);
+    await asksForAnotherEmail(page, 'moved@boxworks', 'a passphrase that is wrong');
+    await isWrong(page, 2);
+  } },
+  { name: 'account, another password with mistakes', template: 'account.html', who: owner, path: at('/admin/account'), drawn: 'settings.account.errors', act: async ({ page }) => {
+    await sentAsItIs(page);
+    const card = main(page).locator('form').filter({ has: page.getByRole('button', { name: 'Save password' }) });
+    for (const [label, value] of [['Current password', 'a passphrase that is wrong'], ['New password', 'short'], ['The same password again', 'another']] as const) await card.getByLabel(label, { exact: true }).fill(value);
+    await button(page, 'Save password').click();
+    await expect(card.locator('.field-error').first()).toBeVisible();
+  } },
+  { name: 'account, another email is asked for', template: 'account.html', who: owner, path: at('/admin/account'), drawn: { not: 'the line of "settings.account.done" with another sentence' }, act: async ({ page }) => {
+    await asksForAnotherEmail(page, newcomer, passphrase);
+    await notice(page, 'Open the link we sent to');
+  } },
+  { name: 'account, the password is saved', template: 'account.html', who: owner, path: at('/admin/account'), drawn: 'settings.account.done', act: async ({ page }) => {
+    const card = main(page).locator('form').filter({ has: page.getByRole('button', { name: 'Save password' }) });
+    await card.getByLabel('Current password', { exact: true }).fill(passphrase);
+    await saves(page, chosen);
+    await expect(notices(page)).toBeVisible();
+  } },
+  { name: 'account, too many wrong tries', template: 'account.html', who: owner, path: at('/admin/account'), drawn: { not: 'an error over the cards of "settings.account.errors"' }, act: async ({ page, allowStatus }) => {
+    allowStatus(429);
+    const tooMany = main(page).getByText('Too many failed attempts.');
+    for (let n = 0; n < 50 && !(await tooMany.isVisible()); n++) await asksForAnotherEmail(page, newcomer, 'a passphrase that is wrong');
+    await expect(tooMany).toBeVisible();
+  } },
+  ...([
+    ['confirm another email', 'confirm.link.address', false, 'Use this address from now on?'],
+    ['the email was changed', words('auth.verify.done'), true, 'Your address was changed'],
+  ] as const).map(([name, drawn, press, title]): ServiceState => ({
+    name, template: 'account_state.html', drawn, who: owner, path: at('/admin/account'), act: async ({ page, hosted, mail }) => {
+      await asksForAnotherEmail(page, newcomer, passphrase);
+      await page.goto(await linkTo(mail, hosted, newcomer));
+      if (press) await button(page, 'Use the new address').click();
+      await heading(page, title);
+    },
+  })),
+  { name: 'a link to another email that is too old', template: 'account_state.html', path: '/address/', drawn: words('auth.verify.old'), act: ({ page }) => heading(page, 'This link is too old') },
+
+  // Making an organization.
+  { name: 'the first organization', template: 'organization_name.html', who: alone, path: '/admin', drawn: 'org.create.first' },
+  { name: 'the first organization, with a mistake', template: 'organization_name.html', who: alone, path: '/admin', drawn: 'org.create.first-error', act: async ({ page }) => {
+    await sends(page, { Name: '' }, 'Create organization');
+    await isWrong(page, 1);
+  } },
+  { name: 'the first organization, with invites that wait', template: 'organization_name.html', who: alone, drawn: { not: 'the invites that wait beside "org.create.first"' }, act: async (here) => {
+    for (const [who, organization] of [[owner, first], [admin, second]] as const) {
+      const from = await here.as(who);
+      await invites(from, here.hosted, organization, alone);
+      await says(from, 'Invite sent to');
+    }
+    await here.page.goto('/admin');
+    await expect(main(here.page).getByRole('link', { name: 'See the invite' })).toHaveCount(2);
+  } },
+  { name: 'the first organization, after leaving the last one', template: 'organization_name.html', who: alone, holds: { ...world, organizations: [{ ...world.organizations[0]!, members: [...team, { email: alone, role: 'member' }] }], alone: [] }, path: at('/admin/organization'), drawn: { not: 'the line of "org.leave.done" over "org.create.first"' }, act: ({ page }) => leaves(page) },
+  { name: 'another organization', template: 'organization_new.html', who: owner, path: at('/admin/organizations/new'), drawn: 'org.create.another' },
+  { name: 'another organization, with a mistake', template: 'organization_new.html', who: owner, path: at('/admin/organizations/new'), drawn: { not: '"org.create.another" with the error of "org.create.first-error"' }, act: async ({ page }) => {
+    await sends(page, { Name: 'www.harbour' }, 'Create organization');
+    await isWrong(page, 1);
+  } },
+  { name: 'another organization, with a free one already', template: 'organization_new.html', who: owner, path: at('/admin/organizations/new'), drawn: { not: 'the box of "limit.reached.shapes", with "You have a free organization already."' }, act: async ({ page, hosted }) => {
+    await field(page, 'Name').fill('Harbour');
+    await button(page, 'Create organization').click();
+    await expect(switcher(page).locator('summary')).toContainText('Harbour');
+    await page.goto(hosted.at(first, '/admin/organizations/new'));
+    await notice(page, 'You have a free organization already.');
+  } },
+  ...menuStates('the menu of somebody in one organization', 'org.switch.one', owner),
+  ...menuStates('the menu of somebody in two', 'org.switch.several', admin),
+  ...menuStates('the menu with an invite', 'org.switch.invite', alone, async (here) => {
+    const from = await here.as(admin);
+    await invites(from, here.hosted, second, alone);
+    await says(from, 'Invite sent to');
+  }).map((s) => ({ ...s, holds: { ...world, organizations: [{ ...world.organizations[0]!, members: [...team, { email: alone, role: 'admin' as const }] }, world.organizations[1]!], alone: [] } })),
+
+  // The organization and leaving it.
+  { name: 'the organization, for its only owner', template: 'organization.html', who: owner, path: at('/admin/organization'), drawn: 'org.leave.owner' },
+  { name: 'the organization, for one of its owners', template: 'organization.html', who: admin, path: at('/admin/organization'), drawn: 'org.settings.owner', act: async ({ page, hosted }) => {
+    hosted.becomes(admin, first, 'owner');
+    await page.reload();
+    await says(page, 'You are an owner.');
+  } },
+  { name: 'the organization, for an admin', template: 'organization.html', who: admin, path: at('/admin/organization'), drawn: 'org.settings.admin' },
+  { name: 'the organization, for a member', template: 'organization.html', who: member, path: at('/admin/organization'), drawn: 'org.settings.member' },
+  { name: 'the organization, for a member, with owners whose emails need two lines on a phone', template: 'organization.html', who: member, path: at('/admin/organization'), drawn: { not: '"org.settings.member" with longer emails' },
+    holds: { organizations: [{ name: first, members: [...['konstantina.papadopoulou', 'bartholomew.featherstone', 'maximilian.hohenstein'].map((one) => ({ email: `${one}@example.com`, role: 'owner' as const })), { email: member, role: 'member' }] }] }, act: ({ page }) => says(page, 'maximilian.hohenstein@example.com') },
+  { name: 'the organization, with a mistake', template: 'organization.html', who: owner, path: at('/admin/organization'), drawn: { not: '"org.settings.owner" with the error of "org.create.first-error"' }, act: async ({ page }) => {
+    await sends(page, { Name: 'www.harbour' }, 'Save changes');
+    await isWrong(page, 1);
+  } },
+  { name: 'the question before leaving', template: 'organization.html', who: admin, path: at('/admin/organization'), drawn: 'org.leave.admin', act: async ({ page }) => {
+    await button(page, /^Leave/).click();
+    await question(page);
+  } },
+  { name: 'home of the other one, after leaving', template: 'home.html', who: admin, path: at('/admin/organization'), drawn: 'org.leave.done', act: ({ page }) => leaves(page) },
+
+  // Its people.
+  { name: 'the members', template: 'members.html', who: owner, path: at('/admin/members'), drawn: 'org.members.several', act: async (here) => {
+    await invites(here.page, here.hosted, first, newcomer, 'Admin');
+    await here.page.goto(here.hosted.at(first, '/admin/members')); // without what was said of it
+    await says(here.page, 'Invites waiting');
+  } },
+  { name: 'the members, for an admin, who has no word in an invite to be an owner', template: 'members.html', who: admin, path: at('/admin/members'), drawn: { not: '"org.members.several" without the buttons that are an owner\'s' }, act: async ({ page, as, hosted }) => {
+    const from = await as(owner);
+    await invites(from, hosted, first, newcomer, 'Owner');
+    await says(from, 'Invite sent to');
+    await page.reload();
+    await says(page, newcomer);
+    await expect(button(page, 'Take back')).toHaveCount(0);
+  } },
+  { name: 'the members, only one', template: 'members.html', who: owner, path: at('/admin/members'), drawn: 'org.members.only', holds: { organizations: [{ name: first, members: [team[0]!] }] } },
+  { name: 'the members, an invite was sent', template: 'members.html', who: owner, drawn: 'org.invite.sent', act: async ({ page, hosted }) => {
+    await invites(page, hosted, first, newcomer);
+    await notice(page, 'Invite sent to');
+  } },
+  { name: 'the members, the email of an invite was not sent', template: 'members.html', who: owner, path: at('/admin/members'), drawn: { not: 'an error over "org.members.several"' }, act: async ({ page, hosted }) => {
+    await invites(page, hosted, first, `${newcomer.split('@')[0]}@refused.example`);
+    await expect(async () => {
+      await page.goto(hosted.at(first, '/admin/members'));
+      await expect(main(page).getByText('could not be sent.')).toBeVisible({ timeout: 500 });
+    }).toPass({ timeout: 15_000 });
+  } },
+  { name: 'the members, another role is picked', template: 'members.html', who: owner, path: at('/admin/members'), drawn: { not: '"org.members.several" with "Save" beside the choice' }, act: async ({ page }) => {
+    await rowOf(page, member).getByRole('combobox').selectOption({ label: 'Admin' });
+    await expect(rowOf(page, member).getByRole('button', { name: /save/i })).toBeVisible();
+  } },
+  { name: 'the members, a role was changed', template: 'members.html', who: owner, path: at('/admin/members'), drawn: 'org.members.changed', act: async ({ page }) => {
+    await rowOf(page, member).getByRole('combobox').selectOption({ label: 'Admin' });
+    await rowOf(page, member).getByRole('button', { name: /save/i }).click();
+    await notice(page, 'is now an admin.');
+  } },
+  { name: 'the question before somebody is removed', template: 'members.html', who: owner, path: at('/admin/members'), drawn: 'org.members.remove', act: async ({ page }) => {
+    await rowOf(page, member).getByRole('button', { name: /remove/i }).click();
+    await question(page);
+  } },
+  { name: 'the page that asks before somebody is removed', template: 'ask.html', who: owner, path: at('/admin/members'), drawn: { not: 'the words of "org.members.remove" on a page, for a browser without a script' }, holds: tells(member), act: async ({ page }) => {
+    await sendsUnasked(page, rowOf(page, member).locator('form[data-confirm]'), `Remove ${member}?`);
+  } },
+  { name: 'the page that asks before leaving', template: 'ask.html', who: admin, path: at('/admin/organization'), drawn: { not: 'the words of "org.leave.admin" on a page, for a browser without a script' }, holds: tells(admin), act: async ({ page }) => {
+    await sendsUnasked(page, page.locator('form[data-confirm]'), `Leave ${first}?`);
+  } },
+  { name: 'the members, somebody was removed whose address was on forms', template: 'members.html', who: owner, path: at('/admin/members'), drawn: { not: 'the line of "org.members.changed" with another sentence' },
+    holds: tells(member), act: async ({ page }) => {
+      await rowOf(page, member).getByRole('button', { name: /remove/i }).click();
+      await page.getByRole('dialog').getByRole('button', { name: /^Remove/ }).click();
+      await notice(page, 'was removed.');
+    } },
+  { name: 'the members, every place is taken', template: 'members.html', who: owner, path: at('/admin/members'), drawn: 'org.members.limit', holds: with_({ users: 3 }) },
+  { name: 'the members, for who is no owner any more', template: 'members.html', who: admin, path: at('/admin/members'), drawn: { not: 'the line of "role.no.action" over "org.members.several"' }, act: async ({ page, as, hosted }) => {
+    const from = await as(owner);
+    await invites(from, hosted, first, newcomer, 'Owner');
+    await says(from, 'Invite sent to');
+    hosted.becomes(admin, first, 'owner');
+    await page.reload();
+    await expect(button(page, 'Take back')).toBeVisible();
+    hosted.becomes(admin, first, 'admin');
+    await button(page, 'Take back').click();
+    await notice(page, 'Only an owner can do this.');
+  } },
+  { name: 'invite', template: 'members_invite.html', who: owner, path: at('/admin/members/invite'), drawn: 'org.invite.empty' },
+  { name: 'invite, with mistakes', template: 'members_invite.html', who: owner, path: at('/admin/members/invite'), drawn: 'org.invite.errors', act: async ({ page }) => {
+    await main(page).getByRole('radio').evaluateAll((all) => all.forEach((one) => ((one as HTMLInputElement).checked = false)));
+    await sends(page, { Email: 'ada@boxworks' }, 'Send invite');
+    await isWrong(page, 2);
+  } },
+  { name: 'invite, asked too often', template: 'members_invite.html', who: owner, path: at('/admin/members/invite'), drawn: { not: 'an error over "org.invite.empty"' }, act: async ({ page, hosted, allowStatus }) => {
+    allowStatus(429);
+    const tooMany = main(page).getByText('Too many invites were sent.');
+    for (let n = 0; n < 20 && !(await tooMany.isVisible()); n++) {
+      await invites(page, hosted, first, newcomer);
+      await page.waitForLoadState();
+    }
+    await expect(tooMany).toBeVisible();
+  } },
+  { name: 'invite, every place is taken', template: 'members_invite.html', who: owner, path: at('/admin/members/invite'), drawn: like('org.members.limit'), holds: with_({ users: 3 }) },
+  { name: 'invite, the last place was taken meanwhile', template: 'members_invite.html', who: owner, path: at('/admin/members/invite'), drawn: like('org.members.limit'), act: async ({ page, hosted }) => {
+    hosted.allows({ users: 3 });
+    await field(page, 'Email').fill(newcomer);
+    await button(page, 'Send invite').click();
+    await expect(field(page, 'Email')).not.toBeEditable();
+  } },
+
+  // An invite, for whom it is.
+  { name: 'an invite, for who is signed in', template: 'invite.html', who: alone, drawn: 'org.accept.in', act: (here) => invited(here, alone) },
+  { name: 'an invite, for somebody new', template: 'invite.html', drawn: 'org.accept.new', act: (here) => invited(here, newcomer) },
+  { name: 'an invite, for somebody new, with mistakes', template: 'invite.html', drawn: { not: '"org.accept.new" with the errors of "auth.signup.errors"' }, act: async (here) => {
+    await invited(here, newcomer);
+    await sends(here.page, { Password: 'short' }, 'Create account and join');
+    await isWrong(here.page, 2);
+  } },
+  { name: 'an invite, for an account that is not signed in', template: 'invite.html', drawn: { not: '"org.accept.in" with "Sign in" in place of its two answers' }, act: async (here) => {
+    await invited(here, alone);
+    await expect(main(here.page).getByRole('link', { name: 'Sign in' })).toBeVisible();
+  } },
+  { name: 'an invite, for another account', template: 'invite.html', who: member, drawn: 'org.accept.other', act: async (here) => {
+    await invited(here, alone);
+    await heading(here.page, 'This invite is for someone else');
+  } },
+  { name: 'an invite, another one was opened meanwhile', template: 'invite.html', drawn: { not: 'an error over "org.accept.new"' }, act: async (here) => {
+    const { page, as, hosted, mail } = here;
+    await invited(here, newcomer);
+    const from = await as(owner);
+    await invites(from, hosted, first, 'another@example.com');
+    await says(from, 'Invite sent to another@example.com.');
+    await page.context().clearCookies();
+    await (await page.context().newPage()).goto(await linkTo(mail, hosted, 'another@example.com'));
+    await sentAsItIs(page);
+    await button(page, 'Create account and join').click();
+    await notice(page, 'Another invite was opened');
+  } },
+  { name: 'an invite that no longer works', template: 'account_state.html', path: '/invite/nothing', drawn: 'org.accept.old', act: ({ page }) => heading(page, 'This invite no longer works') },
+  { name: 'an invite to where every place is taken', template: 'account_state.html', who: alone, drawn: 'org.accept.full', act: async (here) => {
+    await invited(here, alone);
+    here.hosted.allows({ users: 3 });
+    await button(here.page, 'Join').click();
+    await heading(here.page, /has no free place/);
+  } },
+  { name: 'an invite to where one is already', template: 'account_state.html', who: alone, drawn: words('auth.verify.done'), act: async (here) => {
+    await invited(here, alone);
+    here.hosted.fills(first, alone);
+    await button(here.page, 'Join').click();
+    await heading(here.page, /^You are in/);
+  } },
+
+  // The plan and its limits.
+  { name: 'the plan', template: 'plan.html', who: owner, path: at('/admin/plan'), drawn: 'plan.usage.far' },
+  { name: 'the plan, for an admin', template: 'plan.html', who: admin, path: at('/admin/plan'), drawn: { not: '"plan.usage.far" with whom to ask in place of the button' } },
+  { name: 'the plan, a few are left', template: 'plan.html', who: owner, path: at('/admin/plan'), drawn: 'plan.usage.near', holds: with_({ messages: 10, forms: 1 }), act: async (here) => {
+    await writes(here, ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight']);
+    await here.page.reload();
+    await notice(here.page, 'left this month');
+  } },
+  { name: 'the plan, more than there is place for', template: 'plan.html', who: owner, path: at('/admin/plan'), drawn: 'plan.usage.over', holds: with_({ messages: 1, forms: 1 }), act: async (here) => {
+    here.hosted.allows({ messages: 1, forms: 1, users: 2 }); // a plan gets smaller, and nobody is sent away
+    await writes(here, ['one', 'two', 'three']);
+    await here.page.reload();
+    await notice(here.page, 'are waiting');
+  } },
+  { name: 'the plan, with an exception', template: 'plan.html', who: owner, path: at('/admin/plan'), drawn: 'plan.usage.exception', holds: with_({ forms: 5, messages: 1000, waitlistMail: false }), act: async ({ page, hosted }) => {
+    hosted.excepts(first, { forms: 8, messages: 1200 }, 400);
+    await page.reload();
+    await notice(page, '8 forms instead of 5');
+  } },
+  { name: 'new form, with every form there may be', template: 'form_new.html', who: owner, path: at('/admin/forms/new'), drawn: 'form.new.limit', holds: with_({ forms: 1 }) },
+  { name: 'new form, the last place was taken meanwhile', template: 'form_new.html', who: owner, path: at('/admin/forms/new'), drawn: 'form.new.limit', act: async ({ page, hosted }) => {
+    await field(page, 'Name').fill('One too many');
+    hosted.allows({ forms: 1 });
+    await main(page).getByRole('button', { name: /create/i }).click();
+    await notice(page, 'You use 1 of 1 form');
+  } },
+  { name: 'new form, with a plan that has no emails', template: 'form_new.html', who: owner, path: at('/admin/forms/new'), drawn: like('limit.reached.shapes'), holds: with_({ notices: false }) },
+  // An address outside of the organization (T17): it says yes before a message goes to it.
+  { name: 'form settings, an address that has not said yes', template: 'form_edit.html', who: owner, path: at(`/admin/forms/${form.id}/edit`), drawn: 'form.notify.waits', act: (here) => asksStranger(here) },
+  { name: 'form settings, an address that no link has gone to', template: 'form_edit.html', who: owner, path: at('/admin/forms/tells-1/edit'), drawn: words('form.notify.waits'), holds: tells(stranger), act: ({ page }) => notice(page, 'gets no emails yet') },
+  { name: 'form settings, an address that no link can go to', template: 'form_edit.html', who: owner, path: at('/admin/forms/tells-1/edit'), drawn: words('form.notify.waits'), holds: tells('sales@lind'), act: ({ page }) => notice(page, 'No email can be sent to this address. Check that it is written in full.') },
+  { name: 'form settings, an address that got its emails for today', template: 'form_edit.html', who: owner, path: at(`/admin/forms/${form.id}/edit`), drawn: words('form.notify.waits'), act: async (here) => {
+    await saysWhere(here.page, here.hosted);
+    for (const said of [`We sent a link to ${stranger}.`, `We sent a link to ${stranger}.`, 'This address got its emails for today. Try again tomorrow.']) {
+      await here.page.goto(at(`/admin/forms/${form.id}/edit`)(here.hosted)); // Without what the last press said.
+      await button(here.page, 'Send the link again').click();
+      await says(here.page, said);
+    }
+  } },
+  { name: 'the question whether an address gets the messages', template: 'account_state.html', drawn: 'confirm.link.notify', act: async (here) => {
+    await opensItsLink(here);
+    await expect(button(here.page, 'Yes, send them here')).toBeVisible();
+  } },
+  { name: 'the address said yes', template: 'account_state.html', drawn: 'confirm.link.notify.done', act: async (here) => {
+    await opensItsLink(here);
+    await button(here.page, 'Yes, send them here').click();
+    await heading(here.page, /^You get the new messages of/);
+  } },
+  { name: 'a link to the messages that was used', template: 'account_state.html', drawn: words('auth.verify.old'), act: async (here) => {
+    const link = await opensItsLink(here);
+    await button(here.page, 'Yes, send them here').click();
+    await heading(here.page, /^You get the new messages of/);
+    await here.page.goto(link);
+    await heading(here.page, 'This link is too old');
+  } },
+  { name: 'form settings, with a plan that has no emails', template: 'form_edit.html', who: owner, path: at(`/admin/forms/${form.id}/edit`), drawn: like('limit.reached.shapes'), holds: with_({ notices: false }) },
+  { name: 'waitlist settings, with a plan that has no emails', template: 'waitlist_edit.html', who: owner, path: at(`/admin/waitlists/${list.id}/edit`), drawn: like('limit.reached.shapes'), holds: with_({ waitlistMail: false }) },
+  { name: 'forms, with every form there may be', template: 'dashboard.html', who: admin, path: at('/admin/forms'), drawn: 'limit.reached.shapes', holds: with_({ forms: 1 }) },
+  { name: 'forms, while some wait', template: 'dashboard.html', who: owner, path: at('/admin/forms'), drawn: like('limit.waiting.some'), holds: waiting },
+  { name: 'home, while some wait', template: 'home.html', who: owner, path: at('/admin'), drawn: like('limit.waiting.some'), holds: waiting },
+  { name: 'form, while some wait and go soon', template: 'form_detail.html', who: owner, path: at(`/admin/forms/${form.id}`), drawn: 'limit.waiting.close', holds: waiting },
+  { name: 'form, while some wait', template: 'form_detail.html', who: owner, path: at(`/admin/forms/${form.id}`), drawn: 'limit.waiting.some', holds: full, act: async (here) => {
+    await writes(here, ['one', 'two', 'three']);
+    await here.page.reload();
+    await notice(here.page, 'are waiting');
+  } },
+  { name: 'form, while some wait, for a member', template: 'form_detail.html', who: member, path: at(`/admin/forms/${form.id}`), drawn: 'limit.reached.member', holds: waiting },
+  { name: 'form, after more room', template: 'form_detail.html', who: owner, path: at(`/admin/forms/${form.id}`), drawn: 'limit.waiting.released', holds: with_({}, { forms: [{ ...form, tells: [owner], waits: [{ daysAgo: 1, many: 5 }], cameIn: 5 }] }), act: ({ page }) => notice(page, 'moved to your inbox') },
+  { name: 'waitlist, while some wait', template: 'waitlist_detail.html', who: owner, path: at(`/admin/waitlists/${list.id}`), drawn: 'limit.waiting.waitlist', holds: waiting },
+  { name: 'new email, with a plan that has none', template: 'broadcast_new.html', who: owner, path: at(`/admin/waitlists/${list.id}/broadcast`), drawn: 'waitlist.write.plan', holds: with_({ waitlistMail: false }) },
+  { name: 'new email', template: 'broadcast_new.html', who: owner, path: at(`/admin/waitlists/${list.id}/broadcast`), drawn: { not: '"waitlist.write.empty" with "It goes on after you leave this page."' } },
+  { name: 'email to a waitlist, on its way', template: 'broadcast_detail.html', who: owner, path: at(`/admin/waitlists/${list.id}/broadcast`), drawn: 'waitlist.sent.sending', holds: with_({}, { waitlists: [{ ...list, people: ['one@silent.example', 'two@silent.example'] }] }), act: async ({ page }) => {
+    await field(page, 'Subject').fill('The doors are open');
+    await field(page, 'Text').fill('Come in.');
+    await button(page, /^Send to/).click();
+    await page.getByRole('dialog').getByRole('button', { name: /^Send/ }).click();
+    await expect(main(page).getByText('It goes on.')).toBeVisible();
+  } },
+  { name: 'rules', template: 'rules.html', who: owner, path: at('/admin/rules'), drawn: { not: '"spam.rules" with the sentence of the service on the threshold' } },
+
+  // Held messages and a full month.
+  { name: 'quarantine, one is no spam and waits', template: 'quarantine.html', who: owner, path: at('/admin/quarantine'), drawn: 'limit.release.one', holds: with_({ messages: 0 }), act: noSpam(1) },
+  { name: 'quarantine, two are no spam and one waits', template: 'quarantine.html', who: owner, path: at('/admin/quarantine'), drawn: 'limit.release.many', holds: full, act: noSpam(2) },
+  { name: 'quarantine, a hidden message', template: 'quarantine.html', who: owner, path: at('/admin/quarantine'), drawn: 'limit.release.hidden', holds: full, act: async (here) => {
+    await writes(here, ['one', 'two'].map((text) => `[url=http://example.com]look[/url] ${text}`));
+    const { page } = here;
+    await page.reload();
+    await expect(rows(page)).toHaveCount(4);
+    const hidden = heldPanel(page).getByText('Text and sender are hidden');
+    for (let n = 0; n < 4 && !(await hidden.isVisible()); n++) {
+      const link = rows(page).nth(n).getByRole('link').first();
+      await page.goto((await link.getAttribute('href'))!);
+    }
+    await expect(hidden).toBeVisible();
+  } },
+  { name: 'quarantine, for a member', template: 'quarantine.html', who: member, path: at('/admin/quarantine'), drawn: { not: '"spam.quarantine" without what deletes and blocks' } },
+
+  // Agents.
+  { name: 'tokens, with a plan that has no agents', template: 'tokens.html', who: owner, path: at('/admin/tokens'), drawn: 'settings.tokens.plan', holds: noAgents },
+  { name: 'tokens, with a plan that has no agents, for a member', template: 'tokens.html', who: member, path: at('/admin/tokens'), drawn: { not: '"settings.tokens.plan" with whom to ask in place of the button' }, holds: noAgents },
+  { name: 'an app asks, of somebody in two organizations', template: 'oauth_consent.html', who: admin, path: at('/admin'), drawn: 'settings.approve.org', act: asked },
+  { name: 'an app asks, with mistakes', template: 'oauth_consent.html', who: admin, path: at('/admin'), drawn: { not: '"settings.approve.errors" with the choice of "settings.approve.org"' }, act: async (here) => {
+    await asked(here);
+    await main(here.page).getByRole('checkbox', { name: /^Read / }).uncheck();
+    await main(here.page).getByText('Only the ones I choose').click();
+    await main(here.page).getByRole('button', { name: 'Allow', exact: true }).click();
+    await expect(main(here.page).locator('.field-error').first()).toBeVisible();
+  } },
+  { name: 'an app asks, with a plan that has no agents', template: 'oauth_consent.html', who: admin, path: at('/admin'), drawn: like('settings.tokens.plan'), holds: noAgents, act: asked },
+
+  // Who may not.
+  { name: 'a page that is not for a member', template: 'role_no.html', who: member, path: '/', drawn: 'role.no.page', act: async ({ page, hosted, allowStatus }) => {
+    allowStatus(403);
+    await page.goto(hosted.at(first, `/admin/forms/${form.id}/edit`));
+    await heading(page, 'This page is for owners and admins');
+  } },
+  ...emptyForAMember.map((empty): ServiceState => ({
+    name: `${empty.template} with nothing in it, for a member`, template: empty.template, who: member, path: (h) => h.at(empty.in === 'Cargo' ? first : second, empty.path),
+    drawn: { not: 'the empty page of phase 1 with the sentences for a member' }, holds: nothing,
+  })),
+  { name: 'form, a member may not delete', template: 'form_detail.html', who: admin, path: at(`/admin/forms/${form.id}`), drawn: 'role.no.action', act: async ({ page, hosted }) => {
+    hosted.becomes(admin, first, 'member');
+    await rows(page).first().getByRole('button', { name: /^Delete/ }).click();
+    await page.getByRole('dialog').getByRole('button', { name: /^Delete/ }).click();
+    await notice(page, 'Nothing was deleted.');
+  } },
+];

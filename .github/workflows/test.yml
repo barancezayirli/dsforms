@@ -32,15 +32,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # In two parts beside each other, each with about half of the tests of every
-  # package: one takes the names that the other leaves, so together they are all
-  # of them, a new one too. What is checked once stands in the first part.
+  # In ten parts beside each other, by the names of the tests. Each pattern under
+  # env has all names of the one before it, and a part takes what its pattern has
+  # and the one before has not, so a new test is in exactly one of them; the eighth
+  # part has every name that no pattern knows. The last two have the slow tests alone, which
+  # the sixth leaves out: they have thousands of databases open and time what they see. Each has
+  # about half of their time, which one part took over ten minutes for, and -v, so that the log
+  # says what each took, and the files and the memory it saw. What is checked once stands in the
+  # first part. The cuts are where the times of the tests, added up, make parts of about one
+  # length (work/test/go.jsonl of a gate has them). When a package comes near its time limit in
+  # a part, they are cut anew. One runner can take nearly twice as long as another.
   test:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        tests: ['-run=^Test[A-E]', '-skip=^Test[A-E]']
+        tests: ['-run="$P1"', '-run="$P2" -skip="$P1"', '-run="$P3" -skip="$P2"', '-run="$P4" -skip="$P3"', '-run="$P5" -skip="$P4"', '-run="$P6" -skip="$P5|$SLOW"', '-run="$P7" -skip="$P6"', '-skip="$P7"', '-v -run="$SLOW_A"', '-v -run="$SLOW" -skip="$SLOW_A"']
+    env:
+      P1: '^TestA[A-M]'
+      P2: '^TestA[A-Z]'
+      P3: '^TestA'
+      P4: '^Test[A-K]'
+      P5: '^Test[A-N]'
+      P6: '^Test([A-S]|T[a-g])'
+      P7: '^Test[A-T]'
+      SLOW_A: '^TestSlow_A'
+      SLOW: '^TestSlow_'
 
     steps:
       - uses: actions/checkout@v7
@@ -92,7 +109,7 @@ jobs:
         # -cover and the folder: what this part ran, for the job "cover".
         run: |
           mkdir -p "$RUNNER_TEMP/counts"
-          go test -race -cover -count=1 -timeout 5m "${{ matrix.tests }}" ./... -args -test.gocoverdir="$RUNNER_TEMP/counts"
+          go test -race -cover -count=1 -timeout 15m ${{ matrix.tests }} ./... -args -test.gocoverdir="$RUNNER_TEMP/counts"
 
       - uses: actions/upload-artifact@v7
         with:
@@ -101,7 +118,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Every package against its minimum (scripts/cover.sh), from what both parts ran.
+  # Every package against its minimum (scripts/cover.sh), from what all parts ran.
   cover:
     needs: test
     runs-on: ubuntu-latest
@@ -121,7 +138,7 @@ jobs:
 
       - name: coverage of every package
         run: |
-          go tool covdata percent -i="$RUNNER_TEMP/counts/counts-0,$RUNNER_TEMP/counts/counts-1" > "$RUNNER_TEMP/percent.txt"
+          go tool covdata percent -i="$RUNNER_TEMP/counts/counts-0,$RUNNER_TEMP/counts/counts-1,$RUNNER_TEMP/counts/counts-2,$RUNNER_TEMP/counts/counts-3,$RUNNER_TEMP/counts/counts-4,$RUNNER_TEMP/counts/counts-5,$RUNNER_TEMP/counts/counts-6,$RUNNER_TEMP/counts/counts-7,$RUNNER_TEMP/counts/counts-8,$RUNNER_TEMP/counts/counts-9" > "$RUNNER_TEMP/percent.txt"
           scripts/cover.sh "$RUNNER_TEMP/percent.txt"
 
   # The built program in a real browser (e2e/). Beside the Go tests, not after them.
@@ -147,3 +164,15 @@ jobs:
 
       - name: browser tests
         run: make e2e
+
+      # What the page of each failed test showed, which the log does not say. The
+      # people in it are made up, and the program is started with none of the
+      # runner's own settings. Only these files: watch.spec.ts leaves a report of a
+      # run in the same folder, which names whoever made the commit.
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: failed-browser-tests
+          path: e2e/test-results/*/error-context.md
+          if-no-files-found: ignore
+          retention-days: 3

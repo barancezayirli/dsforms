@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"html/template"
 	"log"
@@ -12,6 +13,7 @@ import (
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -26,26 +28,38 @@ type healthCheck func(context.Context) error
 var errStopping = errors.New("the program is stopping")
 
 // readsItsOwnBody names the addresses that set their own limit on what is sent
-// and read it themselves.
-func readsItsOwnBody(path string) bool {
-	return path == "/admin/backups/import" || path == "/mcp" ||
-		strings.HasPrefix(path, "/f/") || strings.HasPrefix(path, "/w/")
+// and read it themselves, among the pages at root.
+func readsItsOwnBody(root string) func(string) bool {
+	return func(path string) bool {
+		return path == root+"/admin/backups/import" || path == "/mcp" ||
+			strings.HasPrefix(path, "/f/") || strings.HasPrefix(path, "/w/")
+	}
+}
+
+// rootAt is root for a path at or below it, and none for any other: what answers
+// at a public address names no organization.
+func rootAt(root, path string) string {
+	if path == root || strings.HasPrefix(path, root+"/") {
+		return root
+	}
+	return ""
 }
 
 // emptiesBrowserCache has the browser drop what it kept of this site, so that
 // "Back" shows no private page after signing out.
 func emptiesBrowserCache(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Clear-Site-Data", `"cache"`)
+		handler.EmptyBrowser(w)
 		next.ServeHTTP(w, r)
 	})
 }
 
-// requireSignIn lets in who is signed in. When that can't be checked, a browser
-// gets the page for a failure.
-func requireSignIn(s auth.SessionStore, base handler.Base) func(http.Handler) http.Handler {
-	return auth.RequireAuth(s, auth.TryLater(func(w http.ResponseWriter) {
-		handler.ErrorPage(w, base.Templates, "500.html", http.StatusServiceUnavailable, "database unavailable", base.AssetVer)
+// requireSignIn lets in who is signed in, and sends everybody else to the
+// sign-in page at root. When that can't be checked, a browser gets the page for a
+// failure, with the links of base.
+func requireSignIn(s auth.SessionStore, root string, base handler.Base) func(http.Handler) http.Handler {
+	return auth.RequireAuth(s, root, auth.TryLater(func(w http.ResponseWriter) {
+		handler.ErrorPage(w, base.Templates, "500.html", http.StatusServiceUnavailable, "database unavailable", base.AssetVer, base.Root)
 	}))
 }
 
@@ -58,12 +72,21 @@ func requireSignIn(s auth.SessionStore, base handler.Base) func(http.Handler) ht
 // package-level variable assigned later instead, which every router in the
 // process shared. Production builds one router, so only tests saw another
 // router's page, and they raced on the variable.
-func newRouter(healthy healthCheck, templates map[string]*template.Template) *chi.Mux {
+//
+// root is that of the pages mounted on it, for the links of the error pages at or
+// below it.
+// first are what every request passes before anything is read of it.
+func newRouter(healthy healthCheck, templates map[string]*template.Template, root string, first ...func(http.Handler) http.Handler) *chi.Mux {
+	return newRouterFor(nil, healthy, templates, root, first...)
+}
+
+// newRouterFor is newRouter for the program's work, which says how a panic is logged.
+func newRouterFor(work *underway.Work, healthy healthCheck, templates map[string]*template.Template, root string, first ...func(http.Handler) http.Handler) *chi.Mux {
 	r := chi.NewRouter()
 
 	assetVer := assetVersion()
-	render := func(w http.ResponseWriter, name string, status int, fallback string) {
-		handler.ErrorPage(w, templates, name, status, fallback, assetVer)
+	render := func(w http.ResponseWriter, r *http.Request, name string, status int, fallback string) {
+		handler.ErrorPage(w, templates, name, status, fallback, assetVer, rootAt(root, r.URL.Path))
 	}
 
 	// Recovery middleware — must be first so it wraps all other middleware
@@ -74,7 +97,7 @@ func newRouter(healthy healthCheck, templates map[string]*template.Template) *ch
 				if rec == nil {
 					return
 				}
-				log.Printf("panic recovered: %v", rec)
+				log.Printf("panic recovered: %s", work.Said(rec))
 
 				// Render the styled page, but never let the recovery path panic
 				// a second time: net/http would recover that one itself and
@@ -82,11 +105,11 @@ func newRouter(healthy healthCheck, templates map[string]*template.Template) *ch
 				// recover buys a plain-text 500 instead.
 				defer func() {
 					if again := recover(); again != nil {
-						log.Printf("panic while rendering the error page: %v", again)
+						log.Printf("panic while rendering the error page: %s", work.Said(again))
 						http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 					}
 				}()
-				render(w, "500.html", http.StatusInternalServerError, "Internal Server Error")
+				render(w, r, "500.html", http.StatusInternalServerError, "Internal Server Error")
 			}()
 			next.ServeHTTP(w, r)
 		})
@@ -103,6 +126,10 @@ func newRouter(healthy healthCheck, templates map[string]*template.Template) *ch
 		})
 	})
 
+	for _, one := range first {
+		r.Use(one)
+	}
+
 	// Request body size limit (64KB), with exemptions.
 	//
 	// The cap is applied here, before any route runs, so a route that needs a
@@ -116,13 +143,14 @@ func newRouter(healthy healthCheck, templates map[string]*template.Template) *ch
 	// has exactly one owner rather than two that disagree, with the smaller
 	// silently winning and the larger one reading as a setting that does
 	// something.
+	ownBody := readsItsOwnBody(root)
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if readsItsOwnBody(r.URL.Path) {
+			if ownBody(r.URL.Path) {
 				next.ServeHTTP(w, r)
 				return
 			}
-			r.Body = http.MaxBytesReader(w, r.Body, 64*1024)
+			r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 			next.ServeHTTP(w, r)
 		})
 	})
@@ -132,7 +160,7 @@ func newRouter(healthy healthCheck, templates map[string]*template.Template) *ch
 	//
 	// The tradeoff is accepted deliberately: a transient database problem fails
 	// the healthcheck and an orchestrator may restart the container.
-	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
+	handler.Open(r, "a program that asks whether this one answers").Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
 
@@ -150,11 +178,55 @@ func newRouter(healthy healthCheck, templates map[string]*template.Template) *ch
 	})
 
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
-		render(w, "404.html", http.StatusNotFound, "Page not found")
+		render(w, r, "404.html", http.StatusNotFound, "Page not found")
 	})
 
 	return r
 }
+
+// databaseAnswers is the health check of a program that keeps its data in db.
+func databaseAnswers(work *underway.Work, db interface{ DB() *sql.DB }) healthCheck {
+	return func(ctx context.Context) error {
+		if work.Stopped() {
+			return errStopping
+		}
+		// A real query, not Ping. Ping proves a connection object exists;
+		// SELECT 1 proves the pool can actually execute, which is the difference
+		// between "the handle is there" and "the handle works".
+		//
+		// Deliberately NOT PRAGMA quick_check, which was the obvious next step
+		// and is the wrong one. quick_check reads the whole database, so it costs
+		// more every probe as the data grows — and, more importantly, corruption
+		// is not something a restart fixes. Failing a liveness probe on it turns
+		// a damaged-but-serving instance into a crash loop, which is strictly
+		// worse than serving errors with the damage in the log.
+		var ok int
+		return db.DB().QueryRowContext(ctx, "SELECT 1").Scan(&ok)
+	}
+}
+
+// posted is what takes what a website sends, and what it passes before that.
+type posted struct {
+	through chi.Middlewares
+	do      http.HandlerFunc
+}
+
+// mountVisitors mounts what a website and its visitors ask for, in either program: a form
+// and a sign-up, the page that says thanks, and the files of the pages.
+func mountVisitors(r chi.Router, visitors handler.VisitorPages, form, signUp posted, files http.Handler, success handler.AdminHandler) {
+	// Every method but POST, which is named after it and so takes its place.
+	handler.Open(r, forVisitors).Handle("/f/{formID}", http.HandlerFunc(visitors.NotAPost))
+	handler.Open(r, forVisitors).Handle("/w/{waitlistID}", http.HandlerFunc(visitors.NotAPost))
+	handler.Open(r.With(form.through...), forVisitors).Post("/f/{formID}", form.do)
+	handler.Open(r.With(signUp.through...), forVisitors).Post("/w/{waitlistID}", signUp.do)
+	// Embedded CSS, JS and the Inter woff2. Public and unauthenticated: the
+	// login page needs the stylesheet before anyone has a session.
+	handler.Open(r, publicFile).Handle("/static/*", files)
+	handler.Open(r, forVisitors).Get("/success", success.Success)
+}
+
+// maxBody is how long the body of a request may be, but where its address has its own.
+const maxBody = 64 * 1024
 
 func rateLimitMiddleware(l *ratelimit.Limiter) func(http.Handler) http.Handler {
 	return limited(l, handler.TooManyForAProgram)
@@ -165,7 +237,7 @@ func rateLimitMiddleware(l *ratelimit.Limiter) func(http.Handler) http.Handler {
 func limited(l *ratelimit.Limiter, refuse http.HandlerFunc) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ip := handler.ExtractIP(r)
+			ip := handler.CountedAs(r)
 			if !l.Allow(ip) {
 				refuse(w, r)
 				return

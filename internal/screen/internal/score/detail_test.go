@@ -1,13 +1,11 @@
 package score
 
 import (
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"reflect"
-	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/barancezayirli/formward/internal/astcheck"
 )
 
 // asks is DetailFields for a message without files, with these keywords beside the
@@ -308,10 +306,7 @@ func TestDetailWithCustomKeywordsDeduplicates(t *testing.T) {
 func TestAllChecksIsComplete(t *testing.T) {
 	t.Parallel()
 
-	declared := checkConstantsInSource(t)
-	if len(declared) == 0 {
-		t.Fatal("found no Check constants in the source; this test is asserting nothing")
-	}
+	declared := astcheck.Constants(t, ".", "Check")
 
 	listed := map[Check]bool{}
 	for _, r := range AllChecks {
@@ -322,67 +317,13 @@ func TestAllChecksIsComplete(t *testing.T) {
 	}
 
 	for name, value := range declared {
-		if !listed[value] {
+		if !listed[Check(value)] {
 			t.Errorf("constant %s (%q) is missing from AllChecks", name, value)
 		}
 	}
 	if len(AllChecks) != len(declared) {
 		t.Errorf("AllChecks has %d entries, source declares %d constants", len(AllChecks), len(declared))
 	}
-}
-
-// checkConstantsInSource returns every `X Check = "y"` constant declared in this
-// package, by name and value.
-func checkConstantsInSource(t *testing.T) map[string]Check {
-	t.Helper()
-
-	fset := token.NewFileSet()
-	pkgs, err := parser.ParseDir(fset, ".", nil, 0)
-	if err != nil {
-		t.Fatalf("parsing package source: %v", err)
-	}
-
-	out := map[string]Check{}
-	for _, pkg := range pkgs {
-		for _, file := range pkg.Files {
-			for _, decl := range file.Decls {
-				gen, ok := decl.(*ast.GenDecl)
-				if !ok || gen.Tok != token.CONST {
-					continue
-				}
-				var lastType string
-				for _, spec := range gen.Specs {
-					vs, ok := spec.(*ast.ValueSpec)
-					if !ok {
-						continue
-					}
-					// Within a const block the type carries down to entries that
-					// omit it, so remember the most recent one.
-					if id, ok := vs.Type.(*ast.Ident); ok {
-						lastType = id.Name
-					}
-					if lastType != "Check" {
-						continue
-					}
-					for i, name := range vs.Names {
-						if i >= len(vs.Values) {
-							continue
-						}
-						lit, ok := vs.Values[i].(*ast.BasicLit)
-						if !ok || lit.Kind != token.STRING {
-							continue
-						}
-						value, err := strconv.Unquote(lit.Value)
-						if err != nil {
-							t.Fatalf("unquoting %s: %v", name.Name, err)
-						}
-						out[name.Name] = Check(value)
-					}
-				}
-			}
-		}
-	}
-	return out
 }
 
 // TestDetailEmitsOnlyDeclaredRules is the behavioural half: whatever the scorer

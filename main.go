@@ -5,11 +5,13 @@ import (
 	"database/sql"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/backup"
 	"github.com/barancezayirli/formward/internal/broadcaster"
@@ -17,7 +19,7 @@ import (
 	"github.com/barancezayirli/formward/internal/config"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/mail"
-	"github.com/barancezayirli/formward/internal/safe"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
@@ -38,6 +40,7 @@ var (
 	_ broadcaster.Mailer         = (*mail.Mailer)(nil)
 
 	_ handler.WebhookSender     = (*webhook.Sender)(nil)
+	_ handler.Limits            = handler.NoLimits{}
 	_ handler.BroadcastNotifier = (*broadcaster.Worker)(nil)
 	_ auth.SessionStore         = (*store.Store)(nil)
 
@@ -97,7 +100,7 @@ func journalMode(db *sql.DB) string {
 // quarantineRetention is how long a held submission stays reviewable before it
 // is deleted. It is passed to the handlers as RetentionDays, so the figure the
 // UI states tracks this constant automatically.
-const quarantineRetention = 30 * 24 * time.Hour
+const quarantineRetention = store.HeldWithoutDays
 
 // version is stamped at build time with -ldflags "-X main.version=…" and shown
 // in the sidebar. It stays "dev" for a plain `go build`.
@@ -122,6 +125,10 @@ func main() {
 	}
 
 	cfg := loadConfig()
+	if cfg.Hosted.Dir != "" {
+		serveHosted(cfg)
+		return
+	}
 
 	s, err := cli.OpenData(cfg.Data)
 	if err != nil {
@@ -151,22 +158,7 @@ func main() {
 	// program finishes that too.
 	stopping := listenForStop(work)
 
-	// Clean expired sessions periodically. Guarded apart, so that one bad sweep
-	// does not cost the other.
-	work.Every("sweep", time.Hour, func() {
-		safe.Do("session cleanup", func() {
-			if err := s.CleanExpiredSessions(); err != nil {
-				log.Printf("session cleanup error: %v", err)
-			}
-		})
-		// Run whether or not OAuth is on now: rows written while it was
-		// on are still credentials until they expire.
-		safe.Do("oauth cleanup", func() {
-			if err := s.CleanExpiredOAuth(); err != nil {
-				log.Printf("oauth cleanup error: %v", err)
-			}
-		})
-	})
+	sweepSignIns(work, s.Accounts)
 
 	// Quarantine retention. Held submissions are reviewable for 30 days and then
 	// deleted — the promise the UI makes, and the reason holding spam does not
@@ -192,18 +184,12 @@ func main() {
 	sending, cutSending := context.WithCancel(context.Background())
 	defer cutSending()
 
+	// root stands before /admin in the links of the pages and of the emails: an
+	// install has none.
+	var root string
 	var mailer handler.Notifier
-	var sendMailer *mail.Mailer
-	if cfg.SMTPHost != "" && cfg.SMTPFrom != "" {
-		sendMailer = &mail.Mailer{
-			Host:    cfg.SMTPHost,
-			Port:    cfg.SMTPPort,
-			User:    cfg.SMTPUser,
-			Pass:    cfg.SMTPPass,
-			From:    cfg.SMTPFrom,
-			BaseURL: cfg.BaseURL,
-			Until:   sending,
-		}
+	sendMailer := newMailer(cfg, sending, root)
+	if sendMailer != nil {
 		mailer = sendMailer
 		log.Printf("email notifications enabled (SMTP: %s)", cfg.SMTPHost)
 	} else {
@@ -221,17 +207,7 @@ func main() {
 
 	webhookSender := webhook.NewSender()
 
-	worker := &broadcaster.Worker{
-		Store:       s,
-		Work:        work,
-		BatchSize:   50,
-		MaxAttempts: cfg.BroadcastMaxAttempts,
-		Throttle:    time.Duration(cfg.BroadcastThrottleMs) * time.Millisecond,
-	}
-	if sendMailer != nil {
-		worker.Mailer = sendMailer
-	}
-	worker.Start()
+	worker := startWorker(cfg, s, work, sendMailer)
 	if sendMailer == nil {
 		log.Println("broadcast worker started without SMTP — broadcasts will be marked failed until SMTP_HOST/SMTP_FROM are configured")
 	}
@@ -258,12 +234,80 @@ func main() {
 		webhook:    webhookSender,
 		worker:     worker,
 		work:       work,
+		root:       root,
+		everyone:   roles.Everything(),
+		limits:     handler.NoLimits{},
 	})
 
-	server := newServer(countRequests(work, r))
-	server.Addr = cfg.ListenAddr
-	log.Printf("starting server on %s", cfg.ListenAddr)
+	listenAndServe(cfg.ListenAddr, r, work, stopping, cutSending)
+}
+
+// listenAndServe answers until the program is asked to end, and finishes what is under way.
+func listenAndServe(addr string, h http.Handler, work *underway.Work, stopping <-chan time.Time, cutSending func()) {
+	server := newServer(countRequests(work, h))
+	server.Addr = addr
+	log.Printf("starting server on %s", addr)
 	if err := listenUntilAsked(server, work, stopping, cutSending); err != nil {
 		log.Fatalf("server error: %v", err)
 	}
+}
+
+// sweepSignIns cleans expired sessions, and what OAuth left, from time to time. Guarded
+// apart, so that one bad sweep does not cost the other.
+func sweepSignIns(work *underway.Work, people *access.Accounts) {
+	work.Every("sweep", time.Hour, func() {
+		work.Do("session cleanup", func() {
+			if err := people.CleanExpiredSessions(); err != nil {
+				log.Printf("session cleanup error: %v", err)
+			}
+		})
+		// Run whether or not OAuth is on now: rows written while it was
+		// on are still credentials until they expire.
+		work.Do("oauth cleanup", func() {
+			if err := people.CleanExpiredOAuth(); err != nil {
+				log.Printf("oauth cleanup error: %v", err)
+			}
+		})
+	})
+}
+
+// newMailer sends the emails of the pages at root, and is nil where no mail server is set.
+// until ends those that a stop can't wait for.
+func newMailer(cfg config.Config, until context.Context, root string) *mail.Mailer {
+	if cfg.SMTPHost == "" || cfg.SMTPFrom == "" {
+		return nil
+	}
+	return &mail.Mailer{
+		Host:    cfg.SMTPHost,
+		Port:    cfg.SMTPPort,
+		User:    cfg.SMTPUser,
+		Pass:    cfg.SMTPPass,
+		From:    cfg.SMTPFrom,
+		BaseURL: cfg.BaseURL,
+		Root:    root,
+		Until:   until,
+	}
+}
+
+// startWorker is newWorker, started.
+func startWorker(cfg config.Config, s broadcaster.Store, work *underway.Work, mailer *mail.Mailer) *broadcaster.Worker {
+	worker := newWorker(cfg, s, work, mailer)
+	worker.Start()
+	return worker
+}
+
+// newWorker sends the emails to the waitlists of one database. Without a mailer it
+// marks them failed.
+func newWorker(cfg config.Config, s broadcaster.Store, work *underway.Work, mailer *mail.Mailer) *broadcaster.Worker {
+	worker := &broadcaster.Worker{
+		Store:       s,
+		Work:        work,
+		BatchSize:   50,
+		MaxAttempts: cfg.BroadcastMaxAttempts,
+		Throttle:    time.Duration(cfg.BroadcastThrottleMs) * time.Millisecond,
+	}
+	if mailer != nil {
+		worker.Mailer = mailer
+	}
+	return worker
 }

@@ -10,9 +10,12 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/underway"
 )
 
 // shared is a folder for what is made once for every test of this package.
@@ -111,6 +114,37 @@ func shippedTemplates(t *testing.T) map[string]*template.Template {
 }
 
 var readOnce = sync.OnceValues(parseTemplates)
+
+// untilTheEnd is what goes on beside the requests of a program, such as the sweeping of its
+// limits, until the test ends.
+func untilTheEnd(t *testing.T) *underway.Work {
+	w := new(underway.Work)
+	t.Cleanup(w.Stop)
+	return w
+}
+
+// onAClockThatStands runs a test in which no time passes while it works, however slow the
+// computer is: how fast somebody sends, for how long a code is good or a new token is shown, and
+// how long a page waits for a mail server go by the program's own clock, not by the test's. Time
+// goes on only where everything sleeps or waits for time. Whoever listens does neither, so a
+// server that the test needs is opened outside: or what sleeps, as a write that waits for its
+// turn, sleeps for ever.
+func onAClockThatStands(t *testing.T, test func(t *testing.T)) {
+	t.Helper()
+	for _, once := range []func() error{ // every test's are made by the real clock
+		func() error { _, err := firstStart(); return err },
+		func() error { _, err := readOnce(); return err },
+	} {
+		if err := once(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now()
+	synctest.Test(t, func(t *testing.T) {
+		time.Sleep(time.Until(now)) // it begins in another year
+		test(t)
+	})
+}
 
 // contentsOf reads every file directly in a folder.
 func contentsOf(folder string) (map[string]string, error) {

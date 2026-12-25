@@ -2,12 +2,13 @@ package cli
 
 import (
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/mcpserver"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -69,6 +70,11 @@ func (c command) token(args []string) int {
 		u, ok := c.findUser(s, args[1])
 		if !ok {
 			return 1
+		}
+
+		// As the page does: a token without a name can't be told from another one.
+		if sender.TrimBlank(args[2]) == "" {
+			return c.fail("Error: a token needs a name")
 		}
 
 		// The expiry is an argument rather than MCP_TOKEN_TTL_DAYS, because that
@@ -153,29 +159,13 @@ func (c command) token(args []string) int {
 // produces a token narrower than they asked for — or, if every id goes, one
 // that reaches nothing, which reads as a broken endpoint rather than a typo.
 func validateFormIDs(s *store.Store, raw string) ([]string, error) {
-	forms, err := s.ListForms(store.AllForms())
+	forms, err := s.ListForms(access.AllForms())
 	if err != nil {
 		return nil, fmt.Errorf("reading forms: %w", err)
 	}
-	known := make(map[string]bool, len(forms))
-	for _, f := range forms {
-		known[f.ID] = true
-	}
-
-	var out, unknown []string
-	for _, id := range strings.Split(raw, ",") {
-		switch id = strings.TrimSpace(id); {
-		case id == "":
-		case known[id]:
-			if !slices.Contains(out, id) {
-				out = append(out, id)
-			}
-		default:
-			unknown = append(unknown, id)
-		}
-	}
-	if len(unknown) > 0 {
-		return nil, fmt.Errorf("no form with id %s", strings.Join(unknown, ", "))
+	out, err := store.ChosenForms(forms, strings.Split(raw, ","))
+	if err != nil {
+		return nil, err
 	}
 	if len(out) == 0 {
 		return nil, fmt.Errorf("no form ids given; omit the argument for a token that reaches every form")
@@ -206,7 +196,7 @@ func parseTokenExpiry(days string) (time.Duration, error) {
 
 // findUser resolves a username; ok is false when there is none, which has been
 // said. Every token command is scoped to a user.
-func (c command) findUser(s *store.Store, username string) (store.User, bool) {
+func (c command) findUser(s *store.Store, username string) (access.User, bool) {
 	u, err := s.GetUserByUsername(username)
 	if err != nil {
 		c.fail("Error: no user %q", username)

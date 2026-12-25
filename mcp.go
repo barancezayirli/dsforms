@@ -5,12 +5,17 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"sync"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/config"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/mcpserver"
 	"github.com/barancezayirli/formward/internal/oauth"
 	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
@@ -39,46 +44,101 @@ func mountMCP(r *chi.Mux, d serverDeps, base handler.Base) {
 	// token buckets of real form submitters, and a form submitter's traffic
 	// would count towards an API client's budget. They are different populations
 	// with different shapes.
-	limiter := ratelimit.NewLimiter(mcpRateBurst, mcpRatePerMinute, time.Now)
-	limiter.StartCleanup(d.work, 10*time.Minute, 30*time.Minute)
+	limiter := ratelimit.Running(mcpRateBurst, mcpRatePerMinute, time.Now, d.work)
 
 	guard := ratelimit.NewLoginGuard(mcpMaxTokenFailures, mcpTokenLockout, time.Now)
 	guard.StartCleanup(d.work, 30*time.Minute, 30*time.Minute)
 
-	srv := mcpserver.New(d.store, version, mcpserver.Options{
-		IncludeIPs: d.cfg.MCPIncludeIPs,
+	// Tokens and people are where the sign-in is: in the data file on an install, in
+	// the main database for an organization of the hosted service.
+	var tokens tokenStore = d.store
+	var people auth.SessionStore = d.store
+	var tools mcpserver.Store = d.store
+	if d.people != nil {
+		tokens, people, tools = d.people, d.people, organizationStore{d.people, d.store}
+	}
+	// Building the tools costs time and memory. The hosted service has a table for each
+	// open organization, most of which no agent asks; an install builds them as it starts.
+	agents := sync.OnceValue(func() http.Handler {
+		return mcpserver.New(tools, version, mcpserver.Options{IncludeIPs: d.cfg.MCPIncludeIPs, Everyone: d.everyone, Limits: d.limits,
+			SaysHidden: d.people != nil, Marks: marksOf(d.member), Answering: answeringOf(d.member)}).Handler()
 	})
+	if d.people == nil {
+		agents()
+	}
 
-	// With OAuth on, the 401 names the resource metadata, which is how a
-	// client discovers where to sign in. With it off there is nowhere to send
-	// one, and pointing anyway would advertise a flow that goes nowhere.
-	resourceMetadata := ""
 	if d.cfg.MCPOAuth {
-		resourceMetadata = oauth.ResourceMetadataURL(d.cfg.BaseURL)
 		oh := &handler.OAuthHandler{
 			Base:    base,
 			Store:   d.store,
 			Consent: oauth.NewConsentSigner(d.cfg.SecretKey, time.Now),
 		}
-		oh.Mount(r, requireSignIn(d.store, base), rateLimitMiddleware(limiter))
-		log.Printf("MCP OAuth enabled: clients sign in at %s%s", d.cfg.BaseURL, oauth.PathAuthorize)
+		if d.people == nil {
+			oh.Mount(r, requireSignIn(people, d.root, base), rateLimitMiddleware(limiter))
+			log.Printf("MCP OAuth enabled: clients sign in at %s%s", d.cfg.BaseURL, oauth.PathAuthorize)
+		} else {
+			// The front door answers what an app asks, and hands letting one in to here.
+			oh.Store, oh.Of = organizationStore{d.people, d.store}, d.member
+			oh.Full = func(userID, clientID string) error { return access.RoomForApp(d.people, userID, clientID) }
+			oh.MountApproving(r, requireSignIn(people, d.root, base))
+		}
 	}
 
 	r.Group(func(r chi.Router) {
 		r.Use(rateLimitMiddleware(limiter))
-		r.Use(bearerChallenge(resourceMetadata))
-		r.Use(mcpauth.RequireBearerToken(verifyMCPToken(d.store, guard), &mcpauth.RequireBearerTokenOptions{
+		var whoIs func(userID string) (roles.Who, error)
+		if d.member != nil {
+			whoIs = d.member.Who
+		}
+		r.Use(bearerOnly(resourceMetadata(d.cfg), verifyMCPToken(tokens, guard, whoIs))...)
+		if d.member != nil {
+			// An agent of the hosted service has as long for what it sends as anybody, and its
+			// connection no limit once that is read, when net/http lifts it.
+			r.Use(planOfAgents(d.member))
+		} else {
+			r.Use(noHurry) // an agent's connection has no limit
+		}
+		handler.Open(r, agentsAsk).Handle("/mcp", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			agents().ServeHTTP(w, r)
+		}))
+	})
+
+	if d.people == nil {
+		log.Printf("MCP endpoint enabled at %s/mcp", d.cfg.BaseURL)
+	}
+}
+
+// resourceMetadata is what a 401 names, which is how a client discovers where to sign in.
+// With OAuth off there is nowhere to send one, and pointing anyway would advertise a flow
+// that goes nowhere.
+func resourceMetadata(cfg config.Config) string {
+	if !cfg.MCPOAuth {
+		return ""
+	}
+	return oauth.ResourceMetadataURL(cfg.BaseURL)
+}
+
+// agentsAsk is why the address for agents asks nothing of a role.
+const agentsAsk = "an agent, whose person's role is asked at each tool"
+
+// tokenStore is what checking a token needs.
+type tokenStore interface {
+	GetAPIToken(raw string) (access.APIToken, error)
+	TouchAPITokenLater(id string)
+}
+
+// bearerOnly lets in who presents a token that verify knows, and answers everybody else.
+func bearerOnly(resourceMetadata string, verify mcpauth.TokenVerifier) chi.Middlewares {
+	return chi.Middlewares{
+		bearerChallenge(resourceMetadata),
+		mcpauth.RequireBearerToken(verify, &mcpauth.RequireBearerTokenOptions{
 			// Formward tokens may legitimately never expire — a client in a
 			// config file is not somewhere a rotation reminder reaches — and
 			// without this the SDK rejects every one of them for having no
 			// expiry, whatever the database says.
 			AllowMissingExpiration: true,
-		}))
-		r.Use(noHurry) // an agent's connection has no limit
-		r.Handle("/mcp", srv.Handler())
-	})
-
-	log.Printf("MCP endpoint enabled at %s/mcp", d.cfg.BaseURL)
+		}),
+	}
 }
 
 // bearerChallenge adds the WWW-Authenticate header RFC 6750 §3 asks a
@@ -164,10 +224,13 @@ var errTokensUnread = errors.New("internal error")
 // client, which either has a working token or does not. When the tokens can't be
 // read, the answer is errTokensUnread.
 //
+// whoIs says what whoever made the token may do now, at each request, where that is asked:
+// nil on an install, where mcpserver.Options.Everyone says it.
+//
 // The token value itself is never logged, here or anywhere.
-func verifyMCPToken(st *store.Store, guard *ratelimit.LoginGuard) mcpauth.TokenVerifier {
+func verifyMCPToken(st tokenStore, guard *ratelimit.LoginGuard, whoIs func(userID string) (roles.Who, error)) mcpauth.TokenVerifier {
 	return func(_ context.Context, token string, r *http.Request) (*mcpauth.TokenInfo, error) {
-		ip := handler.ExtractIP(r)
+		ip := handler.CountedAs(r)
 		if guard.IsLocked(ip) {
 			return nil, mcpauth.ErrInvalidToken
 		}
@@ -191,6 +254,17 @@ func verifyMCPToken(st *store.Store, guard *ratelimit.LoginGuard) mcpauth.TokenV
 		}
 		guard.RecordSuccess(ip)
 
+		var who roles.Who
+		if whoIs != nil {
+			// The role of now. Whoever has left is no one to this organization.
+			if who, err = whoIs(tok.UserID); errors.Is(err, store.ErrNotFound) {
+				return nil, mcpauth.ErrInvalidToken
+			} else if err != nil {
+				log.Printf("mcp: who made the token %s: %v", tok.ID, err)
+				return nil, errTokensUnread
+			}
+		}
+
 		// Best-effort and later: the request is already authenticated, and
 		// neither a column that would not write nor a wait for another writer
 		// may hold it up or refuse it.
@@ -206,12 +280,13 @@ func verifyMCPToken(st *store.Store, guard *ratelimit.LoginGuard) mcpauth.TokenV
 			// mcpserver, the only reader.
 			//
 			// The forms it may reach travel the same way. A token with none
-			// recorded reaches every form — see store.ParseFormScope, which
+			// recorded reaches every form — see access.ParseFormScope, which
 			// owns that reading — so an upgrade does not revoke what is already
 			// issued, while mcpserver's zero FormAccess still denies, because
 			// the one thing this must not do is grant on a wiring mistake.
 			Extra: map[string]any{
 				mcpserver.TokenNameKey: tok.Name,
+				mcpserver.RoleKey:      who,
 				mcpserver.FormsKey: mcpserver.FormAccess{
 					All: tok.Scope().All(),
 					IDs: tok.FormIDs,
@@ -222,5 +297,24 @@ func verifyMCPToken(st *store.Store, guard *ratelimit.LoginGuard) mcpauth.TokenV
 			// has already refused an expired one.
 			Expiration: tok.ExpiresAt,
 		}, nil
+	}
+}
+
+// planOfAgents answers an agent of an organization whose plan has none: with 403, as its
+// token is good, and it works again with the plan. A plan that can't be read lets no agent
+// in.
+func planOfAgents(plan handler.AgentsPlan) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch in, _, err := plan.Agents(); {
+			case err != nil:
+				log.Printf("mcp: the plan: %v", err)
+				http.Error(w, errTokensUnread.Error(), http.StatusServiceUnavailable)
+			case !in:
+				http.Error(w, handler.AgentsNotInPlan, http.StatusForbidden)
+			default:
+				next.ServeHTTP(w, r)
+			}
+		})
 	}
 }

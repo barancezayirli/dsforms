@@ -1,19 +1,24 @@
 package handler
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 const testSecretKey = "test-secret-key-32-chars-long!!"
@@ -43,6 +48,7 @@ func setupAuthWith(t *testing.T, now *time.Time, seen func(*store.Store) AuthSto
 		Store: seen(s),
 		Base: Base{
 			Nav:       s,
+			Everyone:  roles.Everything(),
 			SecretKey: testSecretKey,
 			BaseURL:   "https://example.com",
 			Templates: allTemplates(t),
@@ -56,7 +62,7 @@ func setupAuthWith(t *testing.T, now *time.Time, seen func(*store.Store) AuthSto
 	r.Post("/admin/logout", ah.Logout)
 
 	r.Group(func(r chi.Router) {
-		r.Use(auth.RequireAuth(s, nil))
+		r.Use(auth.RequireAuth(s, "", nil))
 		r.Get("/admin/forms", func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusOK)
 			w.Write([]byte("dashboard"))
@@ -136,7 +142,7 @@ func TestTheSignInPage(t *testing.T) {
 		if strings.Contains(w.Body.String(), "Zzaddress") {
 			t.Errorf("F2-R3 /admin/login%s has what the address says on the page", query)
 		}
-		for _, always := range []string{"Username", "Password", "Log in"} {
+		for _, always := range []string{"Username", "Password", "Sign in"} {
 			if !strings.Contains(page, always) {
 				t.Errorf("GRD-AC17 /admin/login%s has no %q", query, always)
 			}
@@ -209,6 +215,66 @@ func TestTooManyWrongTries(t *testing.T) {
 		if page := shownText(w.Body.String()); !strings.Contains(page, "15 minutes") {
 			t.Errorf("GRD-AC17 the page does not say to wait 15 minutes: %.200q", page)
 		}
+	}
+}
+
+// comparing is a store whose passwords are compared when a test lets them.
+type comparing struct {
+	AuthStore
+	at *support.Gate
+}
+
+func (c comparing) CheckPassword(username, password string) (access.User, error) {
+	c.at.Pass()
+	return c.AuthStore.CheckPassword(username, password)
+}
+
+// TestATryIsCountedBeforeItIsCompared: whoever sends many at once has no more of them compared
+// than one after another, and whoever types the right one several times at once is let in.
+func TestATryIsCountedBeforeItIsCompared(t *testing.T) { // ORG-AC7, ORG-AC29
+	t.Parallel()
+	now := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	open := func() (*support.Gate, http.Handler) {
+		gate := support.Shut()
+		_, r := setupAuthWith(t, &now, func(s *store.Store) AuthStore { return comparing{s, gate} })
+		return gate, r
+	}
+	gate, r := open()
+	var refused atomic.Int32
+	compared, err := gate.Rush(300, func(n int) {
+		if trySignIn(t, r, "admin", fmt.Sprint("wrong number ", n)).Code == http.StatusTooManyRequests {
+			refused.Add(1)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if compared == 0 || compared > 5 || int(refused.Load()) != 300-compared {
+		t.Errorf("ORG-AC7 of 300 wrong passwords at once %d are compared and %d refused, want 5 compared and the others refused", compared, refused.Load())
+	}
+	if w := trySignIn(t, r, "admin", "admin"); w.Code != http.StatusTooManyRequests {
+		t.Errorf("ORG-AC7 after them the right one is answered %d, want 429", w.Code)
+	}
+	now = now.Add(15 * time.Minute)
+	if w := trySignIn(t, r, "admin", "admin"); !signedIn(w) {
+		t.Errorf("ORG-AC7 a quarter of an hour later the right one is answered %d", w.Code)
+	}
+
+	gate, r = open()
+	var in atomic.Int32
+	right := func(int) {
+		if signedIn(trySignIn(t, r, "admin", "admin")) {
+			in.Add(1)
+		}
+	}
+	if _, err := gate.Rush(4, right); err != nil {
+		t.Fatal(err)
+	}
+	for range 8 {
+		right(0)
+	}
+	if in.Load() != 12 {
+		t.Errorf("ORG-AC7 of the right one, four times at once and eight after that, %d sign in", in.Load())
 	}
 }
 

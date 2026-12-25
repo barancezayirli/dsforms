@@ -1,7 +1,7 @@
 {{template "base" .}}
 
 {{define "header-actions"}}
-<a class="btn btn-secondary" href="/admin/waitlists/{{.Waitlist.ID}}">
+<a class="btn btn-secondary" href="{{$.Root}}/admin/waitlists/{{.Waitlist.ID}}">
   <svg class="i" aria-hidden="true"><use href="#ph-caret-left"/></svg>Back
 </a>
 {{end}}
@@ -11,11 +11,12 @@
 
 {{template "page-head" (dict "Title" "Write to everyone" "Text" .Waitlist.Name)}}
 
-{{if .NoMail}}{{template "notice" (dict "Kind" "warning" "Text" "Email is not set up on this server, so nobody will get what you send here. Set SMTP_HOST to send it.")}}{{end}}
+{{if and .NoMail (not .MailBox)}}{{template "notice" (dict "Kind" "warning" "Text" (or (and .Hosted "Email sending is off just now, so nobody will get what you send here.") "Email is not set up on this server, so nobody will get what you send here. Set SMTP_HOST to send it."))}}{{end}}
 
 <div class="row">
-  <div class="col-main">
-    <form class="stack" method="POST" action="/admin/waitlists/{{.Waitlist.ID}}/broadcast">
+  <div class="col-main{{if .MailBox}} stack{{end}}">{{with .MailBox}}
+    {{template "notice" .}}{{end}}
+    {{if or (not .MailBox) .Refused}}<form class="stack" method="POST" action="{{$.Root}}/admin/waitlists/{{.Waitlist.ID}}/broadcast">
       <input type="hidden" name="people" value="{{.Counted}}">
       <div class="card">
         {{template "field" (dict "Name" "subject" "Label" "Subject" "Value" .Subject "Required" true "Autofocus" .SubjectFocus "Error" (.At "subject"))}}
@@ -29,8 +30,8 @@
              (question.js) a subject or text of blanks, there is no question. -->
         <button class="btn btn-primary" type="submit"
                 {{if not .Nobody}}data-confirm-title="Send to {{.Whom}}?" data-confirm-names="subject"
-                {{if .NoMail}}data-confirm="Email is not set up on this server, so nobody will get it."
-                data-confirm-named="&#x201c;&#x2068;{}&#x2069;&#x201d;: email is not set up on this server, so nobody will get it."
+                {{if .NoMail}}data-confirm="{{if .Hosted}}Email sending is off just now{{else}}Email is not set up on this server{{end}}, so nobody will get it."
+                data-confirm-named="&#x201c;&#x2068;{}&#x2069;&#x201d;: {{if .Hosted}}email sending is off just now{{else}}email is not set up on this server{{end}}, so nobody will get it."
                 {{else}}data-confirm="It goes out now. You can't take it back."
                 data-confirm-named="&#x201c;&#x2068;{}&#x2069;&#x201d; goes out now. You can't take it back."{{end}}{{end}}>
           <svg class="i" aria-hidden="true"><use href="#ph-paper-plane-tilt"/></svg>Send to {{.Whom}}
@@ -38,8 +39,8 @@
         {{if not .RecipientCountKnown}}<span class="muted">The number of people is unknown.</span>{{end}}
         {{if .Nobody}}<span class="muted">This waitlist has no signups yet.</span>{{end}}
       </div>
-      <p class="muted">It goes on, also after a restart.</p>
-    </form>
+      <p class="muted">{{if .Hosted}}It goes on after you leave this page.{{else}}It goes on, also after a restart.{{end}}</p>
+    </form>{{end}}
   </div>
 
   <div class="col-side">
@@ -54,9 +55,9 @@
       <div class="split recent-row rule-b">
         <div class="person-text">
           <strong class="person-name" dir="auto">{{.Subject}}</strong>
-          <span class="step-how">{{.CreatedAt.Format "Jan 2"}}, {{if .Total}}{{count .Sent}} of {{count .Total}} sent{{if .IsSending}} · sending{{end}}{{if .Failed}} · {{count .Failed}} failed{{end}}{{else}}everyone was removed from the waitlist{{end}}</span>
+          <span class="step-how">{{.CreatedAt.Format "Jan 2"}}, {{if .Total}}{{count .Sent}} of {{count .Total}} sent{{if .IsSending}}{{if $.MailBox}} · stopped{{else}} · sending{{end}}{{end}}{{if .Failed}} · {{count .Failed}} failed{{end}}{{else}}everyone was removed from the waitlist{{end}}</span>
         </div>
-        <a class="btn btn-quiet sm" href="/admin/waitlists/{{$.Waitlist.ID}}/broadcasts/{{.ID}}" aria-label="Open {{isolate .Subject}}">Open</a>
+        <a class="btn btn-quiet sm" href="{{$.Root}}/admin/waitlists/{{$.Waitlist.ID}}/broadcasts/{{.ID}}" aria-label="Open {{isolate .Subject}}">Open</a>
       </div>
       {{end}}
     </div>

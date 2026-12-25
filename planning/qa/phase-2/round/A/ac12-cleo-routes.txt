@@ -1,0 +1,78 @@
+GET /admin 200 
+GET /admin/organizations/new 200 
+GET /admin/forms 200 
+GET /admin/waitlists 200 
+GET /admin/quarantine 200 
+GET /admin/rules 403 This page is for owners and admins
+GET /admin/organization 200 
+GET /admin/members 403 This page is for owners and admins
+GET /admin/plan 403 This page is for owners and admins
+GET /admin/tokens 200 
+GET /admin/account 200 
+GET /admin/forms/new 403 This page is for owners and admins
+GET /admin?range=7 200 
+GET /admin?range=30 200 
+GET /admin?range=90 200 
+GET /admin/forms/6408 200 
+GET /admin/forms/a357 200 
+GET /admin/forms/a357/submissions/16c0 200 
+GET /admin/forms/6408/submissions/dc74 200 
+GET /admin/forms/6408/submissions/7390 200 
+GET /admin/forms/6408/edit 403 This page is for owners and admins
+GET /admin/forms/a357/edit 403 This page is for owners and admins
+GET /admin/waitlists/new 403 This page is for owners and admins
+GET /admin/waitlists/4329 200 
+GET /admin/waitlists/4329/edit 403 This page is for owners and admins
+GET /admin/quarantine?sel=50a9 200 
+GET /admin/quarantine?sel=054c 200 
+GET /admin/members/invite 403 This page is for owners and admins
+GET /admin/tokens/new 200 
+GET /admin/forms/6408/export 403 This page is for owners and admins
+GET /admin/forms/a357/export 403 This page is for owners and admins
+GET /admin/waitlists/4329/export 403 This page is for owners and admins
+GET /admin/waitlists/4329/broadcast 403 This page is for owners and admins
+GET /admin/waitlists/4329/broadcasts/5591 403 This page is for owners and admins
+POST /admin/quarantine/empty 303 /admin unchanged
+POST /admin/quarantine/picked 303 /admin/quarantine unchanged
+POST /admin/quarantine/50a9/restore 303 /admin/quarantine?focus=054c74ff-e04e-4d CHANGED - 50a96d50-d588-47f7-a4de-db33d727c214|640890f0-f0c8-4441-a930-c156851d8163|{"Frage":"ACMESECRET second note","full-name":"Mehmet","mail":"m@example.net"}|127.0
+POST /admin/quarantine/delete?focus=054c 303 /admin unchanged
+POST /admin/rules 303 /admin unchanged
+POST /admin/quarantine/50a9/report 404 Page not found unchanged
+POST /admin/rules 303 /admin unchanged
+POST /admin/rules 303 /admin unchanged
+POST /admin/organization 303 /admin unchanged
+POST /admin/members/3ddd/role 303 /admin unchanged
+POST /admin/members/3ddd/remove 303 /admin unchanged
+POST /admin/members/28e3/role 303 /admin unchanged
+POST /admin/members/28e3/remove 303 /admin unchanged
+POST /admin/members/invites/315a/again 303 /admin unchanged
+POST /admin/members/invites/315a/back 303 /admin unchanged
+POST /admin/tokens/6622/delete 303 /admin/tokens CHANGED - 6622d6f9-df60-49aa-b51f-b0351d3ff00e|3dddc4e9-891a-49c8-95e9-6452e6e89c57|cleo agent
+POST /admin/tokens/6ed4/delete 404 Page not found unchanged
+POST /admin/tokens/874b/delete 404 Page not found unchanged
+POST /admin/tokens/grants/0fea/delete 404 Page not found unchanged
+POST /admin/forms/new 303 /admin unchanged
+POST /admin/forms/6408/read-all 302 /admin/forms/640890f0-f0c8-4441-a930-c15 CHANGED - 50a96d50-d588-47f7-a4de-db33d727c214|640890f0-f0c8-4441-a930-c156851d8163|{"Frage":"ACMESECRET second note","full-name":"Mehmet","mail":"m@example.net"}|127.0
+POST /admin/forms/6408/submissions/bulk-delete 303 /admin unchanged
+POST /admin/submissions/dc74/delete 303 /admin unchanged
+POST /admin/submissions/7390/delete 303 /admin unchanged
+POST /admin/forms/a357/read-all 302 /admin/forms/a35707b5-85cf-44e2-b9e9-4e5 unchanged
+POST /admin/forms/a357/submissions/bulk-delete 303 /admin unchanged
+POST /admin/submissions/16c0/delete 303 /admin unchanged
+POST /admin/forms/6408/edit 303 /admin unchanged
+POST /admin/forms/6408/delete 303 /admin unchanged
+POST /admin/forms/a357/edit 303 /admin unchanged
+POST /admin/forms/a357/test-webhook 303 /admin unchanged
+POST /admin/forms/a357/delete 303 /admin unchanged
+POST /admin/waitlists/new 303 /admin unchanged
+POST /admin/waitlists/4329/entries/ed5f/delete?page=1 303 /admin unchanged
+POST /admin/waitlists/4329/edit 303 /admin unchanged
+POST /admin/waitlists/4329/delete 303 /admin unchanged
+POST /admin/quarantine/054c/restore 303 /admin/quarantine?focus=50a96d50-d588-47 CHANGED - 054c74ff-e04e-4d89-8253-8402550e2965|640890f0-f0c8-4441-a930-c156851d8163|{"message":"ACMESECRET held [url=http://a.example]buy backlinks[/url] http://b.examp
+POST /admin/quarantine/delete?focus=50a9 303 /admin unchanged
+POST /admin/quarantine/054c/report 404 Page not found unchanged
+POST /admin/members/invite 303 /admin unchanged
+POST /admin/tokens 200  unchanged
+POST /admin/waitlists/4329/broadcast 303 /admin unchanged
+POST /admin/organization 303 /admin unchanged
+POST /admin/forms/6408/send-link 303 /admin unchanged

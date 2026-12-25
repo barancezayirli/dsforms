@@ -6,13 +6,13 @@ import (
 	"net/url"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // TestSubmitRedirectOffOriginRefused is the reproduction for the open redirect.
@@ -61,7 +61,7 @@ func TestSubmitDefaultRedirect(t *testing.T) {
 	t.Parallel()
 	s, m, _ := setupSubmit(t)
 	_ = s.CreateForm(store.Form{ID: "no-redir", Name: "NoRedir", EmailTo: "t@t.com"})
-	h := &SubmitHandler{Store: s, Notifier: m, BaseURL: "https://example.com", Screener: screen.New(1000)}
+	h := &SubmitHandler{Limits: NoLimits{}, Store: s, Notifier: m, BaseURL: "https://example.com", Screener: screen.New(1000)}
 	r := chi.NewRouter()
 	r.Post("/f/{formID}", h.Handle)
 	form := url.Values{"name": {"Alice"}}
@@ -150,7 +150,7 @@ func TestSubmitRedirectRefusedStillStoresSubmission(t *testing.T) {
 		t.Errorf("stored name = %q, want Alice", subs[0].Data["name"])
 	}
 	// Delivery is asynchronous, so wait for it rather than sampling.
-	if !m.Wait(2 * time.Second) {
+	if !m.Wait(support.Hangs) {
 		t.Error("no notification sent; a refused redirect must not suppress delivery")
 	}
 }
@@ -180,7 +180,7 @@ func TestSubmitRedirectWithNoAnchorsFallsBackToSuccess(t *testing.T) {
 	t.Parallel()
 	s, m, _ := setupSubmit(t)
 	_ = s.CreateForm(store.Form{ID: "bare", Name: "Bare", EmailTo: "t@example.com"})
-	h := &SubmitHandler{Store: s, Notifier: m, BaseURL: "", Screener: screen.New(1000)}
+	h := &SubmitHandler{Limits: NoLimits{}, Store: s, Notifier: m, BaseURL: "", Screener: screen.New(1000)}
 	r := chi.NewRouter()
 	r.Post("/f/{formID}", h.Handle)
 
@@ -203,7 +203,7 @@ func TestSubmitRedirectAllowedBySameOriginBaseURL(t *testing.T) {
 	t.Parallel()
 	s, m, _ := setupSubmit(t)
 	_ = s.CreateForm(store.Form{ID: "bare", Name: "Bare", EmailTo: "t@example.com"})
-	h := &SubmitHandler{Store: s, Notifier: m, BaseURL: "https://forms.example.com", Screener: screen.New(1000)}
+	h := &SubmitHandler{Limits: NoLimits{}, Store: s, Notifier: m, BaseURL: "https://forms.example.com", Screener: screen.New(1000)}
 	r := chi.NewRouter()
 	r.Post("/f/{formID}", h.Handle)
 

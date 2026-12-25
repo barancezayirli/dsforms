@@ -10,24 +10,25 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/flash"
-	"github.com/barancezayirli/formward/internal/mail"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
 
-func setupQuarantine(t *testing.T) (*store.Store, *mail.MockMailer, *chi.Mux) {
+func setupQuarantine(t *testing.T) (*store.Store, *mockMailer, *chi.Mux) {
 	s, m, _, r := setupQuarantineWithWebhook(t)
 	return s, m, r
 }
 
 // setupQuarantineWithWebhook also exposes the webhook recorder, for the tests
 // that care that a restore makes good on *both* withheld notifications.
-func setupQuarantineWithWebhook(t *testing.T) (*store.Store, *mail.MockMailer, *mockWebhookSender, *chi.Mux) {
+func setupQuarantineWithWebhook(t *testing.T) (*store.Store, *mockMailer, *mockWebhookSender, *chi.Mux) {
 	t.Helper()
-	m := mail.NewMockMailer()
+	m := newMockMailer()
 	s, wh, r := setupQuarantineWithMailer(t, m)
 	return s, m, wh, r
 }
@@ -36,7 +37,7 @@ func setupQuarantineWithWebhook(t *testing.T) (*store.Store, *mail.MockMailer, *
 // assertions about what still has to happen when the email does not.
 func setupQuarantineWithFailingMailer(t *testing.T) (*store.Store, *chi.Mux, *mockWebhookSender) {
 	t.Helper()
-	s, wh, r := setupQuarantineWithMailer(t, mail.NewFailingMockMailer(errors.New("smtp: connection refused")))
+	s, wh, r := setupQuarantineWithMailer(t, newFailingMockMailer(errors.New("smtp: connection refused")))
 	return s, r, wh
 }
 
@@ -69,9 +70,11 @@ func setupQuarantineWithMailer(t *testing.T, m Notifier) (*store.Store, *mockWeb
 
 	wh := newMockWebhookSender()
 	h := &QuarantineHandler{
-		Store: s,
+		Limits: NoLimits{},
+		Store:  s,
 		Base: Base{
 			Nav:       s,
+			Everyone:  roles.Everything(),
 			SecretKey: testSecretKey,
 			BaseURL:   "https://example.com",
 			Templates: map[string]*template.Template{"quarantine.html": page, "rules.html": rules},
@@ -84,7 +87,7 @@ func setupQuarantineWithMailer(t *testing.T, m Notifier) (*store.Store, *mockWeb
 
 	r := chi.NewRouter()
 	r.Group(func(r chi.Router) {
-		r.Use(auth.RequireAuth(s, nil))
+		r.Use(auth.RequireAuth(s, "", nil))
 		r.Get("/admin/quarantine", h.Page)
 		r.Post("/admin/quarantine/{id}/restore", h.Restore)
 		r.Post("/admin/quarantine/{id}/report", h.Report)
@@ -109,7 +112,7 @@ func flashFrom(t *testing.T, w *httptest.ResponseRecorder) (msgType, message str
 		}
 		req := httptest.NewRequest("GET", "/", nil)
 		req.AddCookie(c)
-		return flash.Get(req, httptest.NewRecorder(), testSecretKey)
+		return flash.Get(req, httptest.NewRecorder(), testSecretKey, "")
 	}
 	return "", ""
 }
@@ -123,8 +126,8 @@ func seedHeld(t *testing.T, s *store.Store, id string, score int, signals []stor
 		IP:        "203.0.113.5",
 		CreatedAt: time.Now().UTC(),
 	}
-	if err := s.CreateHeldSubmission(sub, score, screen.DefaultThreshold, signals); err != nil {
-		t.Fatalf("CreateHeldSubmission(%s): %v", id, err)
+	if _, err := s.TakeHeldSubmission(sub, score, screen.DefaultThreshold, signals, store.NoLimit()); err != nil {
+		t.Fatalf("TakeHeldSubmission(%s): %v", id, err)
 	}
 }
 
@@ -198,7 +201,7 @@ func TestQuarantineDeletesOnlyWhatWasPicked(t *testing.T) {
 	if w := doAdminRequest(t, s, r, "POST", "/admin/quarantine/delete", form.Encode()); w.Code != http.StatusSeeOther {
 		t.Fatalf("delete status = %d, want 303", w.Code)
 	}
-	held, _ := s.HeldSubmissions(store.AllForms(), 10, 0)
+	held, _ := s.HeldSubmissions(access.AllForms(), 10, 0)
 	if len(held) != 1 || held[0].ID != "h3" {
 		t.Fatalf("after bulk delete: %v, want only h3", held)
 	}
@@ -216,7 +219,7 @@ func TestQuarantineReportKeepsTheSubmission(t *testing.T) {
 	if w.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want 303", w.Code)
 	}
-	held, _ := s.HeldSubmissions(store.AllForms(), 10, 0)
+	held, _ := s.HeldSubmissions(access.AllForms(), 10, 0)
 	if len(held) != 1 {
 		t.Error("reporting a false positive must not remove the submission")
 	}
@@ -245,14 +248,15 @@ func TestSubmissionReaderRejectsHeldSubmissions(t *testing.T) {
 			`{{define "drawer"}}<span class="drawer">{{.Submission.ID}}</span>{{end}}`))
 
 	ah := &AdminHandler{
-		Store: s,
+		Limits: NoLimits{},
+		Store:  s,
 		Base: Base{
-			Nav: s, SecretKey: testSecretKey, BaseURL: "https://example.com",
+			Nav: s, Everyone: roles.Everything(), SecretKey: testSecretKey, BaseURL: "https://example.com",
 			Templates: map[string]*template.Template{"submission_detail.html": page},
 		}}
 	r := chi.NewRouter()
 	r.Group(func(r chi.Router) {
-		r.Use(auth.RequireAuth(s, nil))
+		r.Use(auth.RequireAuth(s, "", nil))
 		r.Get("/admin/forms/{formID}/submissions/{subID}", ah.SubmissionDetail)
 	})
 
@@ -271,7 +275,7 @@ func TestSubmissionReaderRejectsHeldSubmissions(t *testing.T) {
 	}
 
 	// And it must not have been marked read as a side effect.
-	held, err := s.HeldSubmissions(store.AllForms(), 10, 0)
+	held, err := s.HeldSubmissions(access.AllForms(), 10, 0)
 	if err != nil {
 		t.Fatalf("HeldSubmissions: %v", err)
 	}
@@ -292,14 +296,14 @@ func TestQuarantinePageShowsTimeInQuarantine(t *testing.T) {
 	s, _, r := setupQuarantine(t)
 	now := time.Now().UTC()
 
-	if err := s.CreateSubmission(store.Submission{ID: "marked", FormID: "f1", RawData: `{"message":"hi"}`, CreatedAt: now.Add(-40 * 24 * time.Hour)}); err != nil {
+	if _, err := s.TakeSubmission(store.Submission{ID: "marked", FormID: "f1", RawData: `{"message":"hi"}`, CreatedAt: now.Add(-40 * 24 * time.Hour)}, store.NoLimit()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.MarkSpam("marked", "admin"); err != nil {
+	if _, err := s.HoldByHand("marked", "admin", store.NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 	// Held on arrival ten days ago: its age is unchanged by any of this.
-	if err := s.CreateHeldSubmission(store.Submission{ID: "arrived", FormID: "f1", RawData: `{"message":"x"}`, CreatedAt: now.Add(-10 * 24 * time.Hour)}, 8, 6, nil); err != nil {
+	if _, err := s.TakeHeldSubmission(store.Submission{ID: "arrived", FormID: "f1", RawData: `{"message":"x"}`, CreatedAt: now.Add(-10 * 24 * time.Hour)}, 8, 6, nil, store.NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 

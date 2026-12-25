@@ -1,9 +1,11 @@
 // The program under test: started on a free port and a new empty folder, and stopped again.
 import { spawn } from 'node:child_process';
+import { createSocket } from 'node:dgram';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { connect, createServer, type AddressInfo } from 'node:net';
+import { connect, createServer, type AddressInfo, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { until } from './until.ts';
 
 export interface App {
   /** Where it answers, with no slash at the end: http://127.0.0.1:<port>. */
@@ -22,27 +24,34 @@ export interface StartOptions {
   binary: string;
   /** How long it may take to answer /healthz. */
   deadlineMs?: number;
-  /** Proposes a port, a free one by default. Asked again, a few times, when something already answers there. */
+  /** Proposes a port, a free one by default. Asked again, a few times, when that one is taken, also in between. */
   pickPort?: () => Promise<number>;
   /** The mail server it sends to. Without one, email is not set up. */
   mail?: { host: string; port: number };
-  /** Settings of its own, over those of every test. */
-  env?: Record<string, string>;
+  /** Settings of its own, over those of every test. One that is undefined is not set. */
+  env?: Record<string, string | undefined>;
+  /** Puts something into its folder before it starts there. */
+  prepare?: (folder: string) => void;
 }
 
 const HOST = '127.0.0.1';
 const PORT_TRIES = 5;
 const STOP_MS = 5_000;
 
-const freePort = () =>
-  new Promise<number>((resolve, reject) => {
-    const server = createServer();
-    server.on('error', reject);
-    server.listen(0, HOST, () => {
-      const { port } = server.address() as AddressInfo;
-      server.close(() => resolve(port));
-    });
+/** Resolves with its port once the server listens: on every address when no host is given. Port 0 is any free one. */
+export const listen = (server: Server, port: number, host?: string) =>
+  new Promise<number>((ready, failed) => {
+    server.once('error', failed);
+    server.listen(port, host, () => ready((server.address() as AddressInfo).port));
   });
+
+/** A port nobody has on 127.0.0.1. Somebody else can be given it before it is used. */
+export async function freePort(): Promise<number> {
+  const server = createServer();
+  const port = await listen(server, 0, HOST);
+  await new Promise((closed) => server.close(closed));
+  return port;
+}
 
 /** Whether something accepts a connection there. It is sent nothing. */
 const taken = (port: number) =>
@@ -56,16 +65,6 @@ const taken = (port: number) =>
     socket.once('connect', () => done(true));
     socket.once('error', () => done(false));
   });
-
-async function choosePort(pick: () => Promise<number>): Promise<number> {
-  const tried: number[] = [];
-  while (tried.length < PORT_TRIES) {
-    const port = await pick();
-    if (!(await taken(port))) return port;
-    tried.push(port);
-  }
-  throw new Error(`something already answers on every port tried: ${tried.join(', ')}`);
-}
 
 /** Everything the program is told. Nothing of the person's shell is added. */
 const settings = (folder: string, port: number, mail: StartOptions['mail']): Record<string, string> => ({
@@ -90,14 +89,65 @@ const settings = (folder: string, port: number, mail: StartOptions['mail']): Rec
   }),
 });
 
+/** Something else has the port. */
+export class PortTaken extends Error {}
+
+/**
+ * Keeps every other test, of this run or another, from starting something on this port until it is let go. A program takes
+ * a while before it listens, and two that are given one port meanwhile would both be answered by whichever is first.
+ * It has the UDP port of the same number, which nothing here uses, so that nothing is left when this process ends.
+ */
+const keep = (port: number) =>
+  new Promise<() => Promise<void>>((kept, failed) => {
+    const socket = createSocket('udp4');
+    socket.once('error', (err: NodeJS.ErrnoException) => failed(err.code === 'EADDRINUSE' ? new PortTaken('something else is being started there') : err));
+    socket.bind({ port, address: HOST, exclusive: true }, () => kept(() => new Promise((gone) => socket.close(() => gone()))));
+  });
+
+/** Does `start` on a port that `pickPort` proposes, and on another when that one was taken, five at most. */
+export async function onAPort<T>(pickPort: () => Promise<number>, start: (port: number) => Promise<T>): Promise<T> {
+  const tried: number[] = [];
+  let last = '';
+  while (tried.length < PORT_TRIES) {
+    const port = await pickPort();
+    tried.push(port);
+    let letGo: (() => Promise<void>) | undefined;
+    try {
+      letGo = await keep(port);
+      return await start(port);
+    } catch (err) {
+      if (!(err instanceof PortTaken)) throw err;
+      last = err.message;
+    } finally {
+      await letGo?.();
+    }
+  }
+  throw new Error(`every port tried was taken: ${tried.join(', ')}. The last time: ${last}`);
+}
+
 /**
  * Starts the program and resolves once it answers. When it can't, nothing of it is left, and the error holds the
  * program's own words. Nothing from the person's shell reaches it.
+ *
+ * A port that was free can be taken before the program listens on it, by any outgoing connection. Then the program is
+ * started anew on another. However else it ends, it is not tried again.
  */
-export async function startApp({ binary, deadlineMs = 30_000, pickPort = freePort, mail, env }: StartOptions): Promise<App> {
-  const port = await choosePort(pickPort);
+export function startApp({ pickPort = freePort, ...options }: StartOptions): Promise<App> {
+  return onAPort(pickPort, async (port) => {
+    if (await taken(port)) throw new PortTaken('something already answers there');
+    return startOn(port, options);
+  });
+}
+
+async function startOn(port: number, { binary, deadlineMs = 30_000, mail, env, prepare }: Omit<StartOptions, 'pickPort'>): Promise<App> {
   const url = `http://${HOST}:${port}`;
   const folder = mkdtempSync(join(tmpdir(), 'formward-e2e-'));
+  try {
+    prepare?.(folder);
+  } catch (err) {
+    rmSync(folder, { recursive: true, force: true });
+    throw err;
+  }
   const child = spawn(binary, [], { cwd: folder, env: { ...settings(folder, port, mail), ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
 
   let output = '';
@@ -134,22 +184,22 @@ export async function startApp({ binary, deadlineMs = 30_000, pickPort = freePor
       process.off('exit', lastResort);
     })());
 
-  const end = Date.now() + deadlineMs;
   let last = 'no answer';
-  for (;;) {
-    if (ended === undefined) {
-      try {
-        const res = await fetch(`${url}/healthz`, { signal: AbortSignal.timeout(Math.max(1, end - Date.now())) });
-        if (res.ok && ended === undefined) return { url, pid: child.pid!, folder, output: () => output, stop };
-        last = `status ${res.status}`;
-      } catch (err) {
-        last = String(err);
-      }
+  const over = AbortSignal.timeout(deadlineMs);
+  const answers = async () => {
+    if (ended !== undefined) return ended;
+    try {
+      const res = await fetch(`${url}/healthz`, { signal: over });
+      if (res.ok && ended === undefined) return '';
+      last = `status ${res.status}`;
+    } catch (err) {
+      last = String(err);
     }
-    if (ended !== undefined || Date.now() >= end) break;
-    await new Promise((next) => setTimeout(next, 25));
-  }
-  const why = ended ?? `waited ${deadlineMs} ms for ${url}/healthz, the last try: ${last}`;
+    return ended;
+  };
+  const why = await until(() => `${url}/healthz, the last try: ${last}`, answers, deadlineMs).catch((err: Error) => err.message);
+  if (!why) return { url, pid: child.pid!, folder, output: () => output, stop };
   await stop();
-  throw new Error(`the program did not start: ${why}. It said:\n${output}`);
+  const Reason = ended !== undefined && output.includes('address already in use') ? PortTaken : Error;
+  throw new Reason(`the program did not start: ${why}. It said:\n${output}`);
 }

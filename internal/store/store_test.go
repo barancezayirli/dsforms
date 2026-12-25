@@ -1,9 +1,10 @@
 package store
 
 import (
+	"path/filepath"
 	"testing"
 
-	"golang.org/x/crypto/bcrypt"
+	"github.com/barancezayirli/formward/internal/access"
 )
 
 func mustNew(t *testing.T) *Store {
@@ -42,43 +43,6 @@ func TestMigrationsIdempotent(t *testing.T) {
 	_ = s2
 }
 
-func TestDefaultUserSeeded(t *testing.T) {
-	t.Parallel()
-	s := mustNew(t)
-	u, err := s.GetUserByUsername("admin")
-	if err != nil {
-		t.Fatalf("GetUserByUsername(admin) error = %v", err)
-	}
-	if u.Username != "admin" {
-		t.Errorf("Username = %q, want %q", u.Username, "admin")
-	}
-	if !u.IsDefaultPassword {
-		t.Error("IsDefaultPassword = false, want true")
-	}
-}
-
-func TestDefaultUserNotReseeded(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	path := dir + "/test.db"
-	s1, err := New(path)
-	if err != nil {
-		t.Fatalf("first New() error = %v", err)
-	}
-	u, _ := s1.GetUserByUsername("admin")
-	_ = s1.UpdatePassword(u.ID, "newpassphrase")
-
-	s2, err := New(path)
-	if err != nil {
-		t.Fatalf("second New() error = %v", err)
-	}
-	u2, _ := s2.GetUserByUsername("admin")
-	err = bcrypt.CompareHashAndPassword([]byte(u2.passwordHash), []byte("newpassphrase"))
-	if err != nil {
-		t.Error("admin password was re-seeded, expected it to remain changed")
-	}
-}
-
 func TestCreateFormGetFormRoundTrip(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
@@ -107,11 +71,11 @@ func TestListFormsWithUnreadCount(t *testing.T) {
 	s := mustNew(t)
 	f := Form{ID: "form-1", Name: "Contact", EmailTo: "me@example.com"}
 	_ = s.CreateForm(f)
-	_ = s.CreateSubmission(Submission{ID: "sub-1", FormID: "form-1", RawData: `{"name":"Alice"}`})
-	_ = s.CreateSubmission(Submission{ID: "sub-2", FormID: "form-1", RawData: `{"name":"Bob"}`})
+	_, _ = s.TakeSubmission(Submission{ID: "sub-1", FormID: "form-1", RawData: `{"name":"Alice"}`}, NoLimit())
+	_, _ = s.TakeSubmission(Submission{ID: "sub-2", FormID: "form-1", RawData: `{"name":"Bob"}`}, NoLimit())
 	_ = s.MarkRead("sub-1")
 
-	forms, err := s.ListForms(AllForms())
+	forms, err := s.ListForms(access.AllForms())
 	if err != nil {
 		t.Fatalf("error = %v", err)
 	}
@@ -148,7 +112,7 @@ func TestDeleteFormCascades(t *testing.T) {
 	s := mustNew(t)
 	f := Form{ID: "form-1", Name: "Contact", EmailTo: "me@example.com"}
 	_ = s.CreateForm(f)
-	_ = s.CreateSubmission(Submission{ID: "sub-1", FormID: "form-1", RawData: `{"a":"b"}`})
+	_, _ = s.TakeSubmission(Submission{ID: "sub-1", FormID: "form-1", RawData: `{"a":"b"}`}, NoLimit())
 	if err := s.DeleteForm("form-1"); err != nil {
 		t.Fatalf("error = %v", err)
 	}
@@ -260,4 +224,17 @@ func TestInMemoryStoreIsOneDatabase(t *testing.T) {
 			t.Fatalf("concurrent read hit a different database: %v", err)
 		}
 	}
+}
+
+// fileStore is a store on a real file, as production runs: WAL and a pool of
+// connections. The in-memory store serialises everything on one connection, so
+// it cannot show what concurrent requests do to each other.
+func fileStore(t *testing.T) *Store {
+	t.Helper()
+	s, err := New(filepath.Join(t.TempDir(), "concurrent.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s
 }

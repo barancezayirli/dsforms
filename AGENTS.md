@@ -138,6 +138,10 @@ go build -o "$D/app" . && DB_PATH="$D/app.db" BACKUP_LOCAL_DIR="$D/backups" \
   BASE_URL=http://localhost:808<slot> LISTEN_ADDR=:808<slot> "$D/app"
 ```
 
+The hosted service starts the same way, with a folder in the place of `DB_PATH`, the
+settings of `docs/hosted.md` and a first plan (`"$D/app" plan set …`, same settings). It
+needs a mail server for its links; Mailpit is one.
+
 Stop it by its pid or port, never by a name pattern. `make dev-up` runs it in
 Docker on `:8080` with Mailpit on `:8025`, for anything that sends email.
 
@@ -147,7 +151,8 @@ At a phase's end, every acceptance criterion is checked by hand in the running
 app, as a person would:
 
 1. Build and start the app as above on empty data, and once on a copy of a
-   database made by the last release.
+   database made by the last release. What is hosted only: the hosted service, on
+   an empty folder.
 2. For each criterion: do it, look at the result, and save the evidence (a
    screenshot, a response, a row) in `planning/qa/phase-N/`. A test passing is
    not evidence.
@@ -176,12 +181,17 @@ main.go        config, store, start — no logic; routes.go builds the handlers
   │            and the route table, router.go what stands before them
   │            all, mcp.go /mcp, pages.go the embedded files. main.go also
   │            constructs mail, webhook and broadcaster, and routes.go wires
-  │            them into handler through the interfaces handler declares
+  │            them into handler through the interfaces handler declares.
+  │            hosted.go is the hosted service's front door: it asks service
+  │            who may, and has orgs open that organization's routes()
   └── handler  HTTP: request → store/domain calls → template
-        ├── auth                        wraps store (sessions)
-        ├── backup                      imports sqlfile alone
-        ├── store                       every SQL statement in the project
+        ├── auth                        sessions, on top of access
+        ├── backup                      copies and restores a database; on dbconn and sqlfile
+        ├── store                       forms, messages, waitlists: their SQL; a data file whole
+        │     ├── access                people, sessions, tokens, connected apps: their SQL
+        │     └── dbconn                opening a database, its queue of writers
         ├── screen                      the hold/accept decision, sealed
+        ├── roles                       what each role may do in an organization
         ├── mcpserver                   the MCP surface; owns the token scopes
         ├── redact                      what a stranger wrote that is not language
         ├── letter                      the one layout of an email, and its blanks
@@ -202,14 +212,21 @@ Nothing else crosses that edge, and `mcpserver` imports no handler.
 
 Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 
-- `handler` → auth, backup, flash, letter, mcpserver, oauth, ratelimit, redact, safe, screen, sender, sqlfile, store, underway, urlsafe
-- `cli` → backup, config, mcpserver, store
-- `store` → screen, sender, sqlfile, underway · `screen` → sender · `config` → screen, sqlfile · `broadcaster` → letter, safe, store, underway
-- `mcpserver` → redact, screen, store
-- `auth` → store · `webhook` → sender, store · `mail` → letter, sender, store · `ratelimit` → underway · `underway` → safe
-- `backup` → sqlfile
+- `handler` → access, auth, backup, dbconn, flash, letter, mcpserver, oauth, plan, ratelimit, redact, roles, safe, screen, sender, sqlfile, store, underway, urlsafe
+- `cli` → access, backup, config, mcpserver, orgs, plan, sender, service, sqlfile, store, underway
+- `orgs` (opens, keeps and closes the databases of organizations; no page, no HTTP) → store, underway, urlsafe
+- `service` (the main database of the hosted service) → access, dbconn, plan, roles, sender, sqlfile, underway
+- `hosted` (the hosted service's own pages, an organization's limits between its two
+  databases, and what goes on when nobody asks: the nightly round and the emails of
+  organizations nobody opens) → access, auth, broadcaster, flash, handler, letter, oauth, orgs,
+  plan, ratelimit, roles, safe, sender, service, sqlfile, store, underway, urlsafe
+- `store` → access, dbconn, plan, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
+- `screen` → sender · `config` → screen, sender, sqlfile, urlsafe · `broadcaster` → letter, store, underway
+- `mcpserver` → access, plan, redact, roles, screen, store
+- `auth` → access, store · `webhook` → sender, store · `mail` → letter, sender, store · `ratelimit` → underway · `underway` → safe, sender
+- `backup` → dbconn, sqlfile
 - `letter` → sender
-- `flash`, `oauth`, `redact`, `safe`, `sender`, `sqlfile` and `urlsafe` import nothing from `internal/`
+- `flash`, `oauth`, `plan` (what a plan of the hosted service allows), `redact`, `roles`, `safe`, `sender`, `sqlfile` and `urlsafe` import nothing from `internal/`
 
 `backup` used to import `store`, for the one parameter of a restore, which called
 methods on it. Naming those in an interface `backup` declares itself dropped the
@@ -224,6 +241,12 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
 
 **Rules that follow:**
 
+- **Who may do what is `internal/roles`, one table.** A route says its action where
+  it is registered (`may(roles.Delete)`, `Base.Asking`), or why it asks none
+  (`handler.Open`); a tool stands in `toolActions` of `mcpserver`; a button asks
+  the same action as its route (`{{if .Can "delete"}}`). No handler and no
+  template names a role. Nobody said who: nobody may.
+
 - **An email is a `letter.Letter`, and only `mail` sends it.** `letter` makes both
   versions; `mail` writes the head, in one function. `letter` asks `sender`, to
   cut a person's name as a list does, and nothing else of ours. A colour of the look stands
@@ -233,7 +256,7 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   one and who sends to it ask `sender.ReadAddress`.
 
 - **Leaves stay leaves.** `flash` and `safe` import nothing from `internal/` at
-  all; `ratelimit` imports only `underway`, which imports only `safe`. That is
+  all; `ratelimit` imports only `underway`, which imports only `safe` and `sender`. That is
   what makes them testable without a database.
 
   `safe` is the one permitted exception to a leaf importing anything, because it
@@ -258,12 +281,29 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   bypass was found in the seam between two of them in three consecutive review
   rounds. `store` and `config` import `screen` for the types they persist and the
   threshold bounds; nothing can reach past it.
-- **All SQL lives in `internal/store`.** Handlers never touch `db.Query`. A
-  handler that needs data needs a store method.
+- **All SQL lives in `store`, `access` or `service`**, by what it is about: forms,
+  messages and waitlists in `internal/store`; people, sessions, tokens and
+  connected apps in `internal/access`; organizations, plans and billing in
+  `internal/service` (decisions 0004, 0005). `store.go` alone asks `store` and
+  `access`: it makes an install's file and judges a backup. `dbconn` holds no
+  statement on any of them. Handlers never touch `db.Query`. A handler that needs
+  data needs a method.
+- **What only the hosted service has stands apart** (decision 0006). An install
+  runs nothing of `internal/service`, `internal/orgs` or `internal/hosted`; `cli`
+  imports the first two for the commands that are there when `HOSTED_DIR` is set, and
+  of the rest only `hosted.go` and `internal/hosted` import them. Its rules are kept by the database (constraints
+  and triggers in `service/schema.go`), and the sentence a person reads is made
+  from the refusal, not from a look before the write.
+  A start makes anew each trigger that has another text, so a corrected one is
+  corrected where it stands, and changes no other.
+- **An install's file holds both; an organization's database has no people.**
+  `store.New` and `store.Open` are an install's, `store.OpenWork` and
+  `store.OpenWorkThere`, which makes no file, an organization's; `orgs` alone
+  calls these. `access` and `dbconn` import nothing of forms and messages.
 - **Interfaces are declared by the consumer**, never by the implementer.
   `handler` declares an interface for each service capability it consumes;
   `auth` declares `SessionStore`; `broadcaster` declares its own `Store` and
-  `Mailer`. Satisfaction is checked by the compiler where `routes.go` wires the
+  `Mailer`. What only the hosted service wires is pinned in `hosted.go`. Satisfaction is checked by the compiler where `routes.go` wires the
   concrete type in, and pinned explicitly in the `var _` block at the top of
   `main.go` — a new consumer interface belongs there too. `broadcaster` pins its
   own with `var _ Store = (*store.Store)(nil)`.
@@ -276,14 +316,21 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   `DataFile`. Unless it is `New`, it is opened with `store.Open`, which makes no
   file; `store.New` makes one. The file can be gone between the look and the open,
   and an empty one in its place looks like the owner's data.
-- **Writers wait in one queue** (`internal/store/queue.go`), in the order they
+- **Writers wait in one queue** (`internal/dbconn/queue.go`), in the order they
   came; readers never do. SQLite by itself hands the turn to write to whoever
-  asks at the right moment.
+  asks at the right moment. A write waits for its turn before it takes a
+  connection: write through `conn()` or `dbconn.Queued`, never the pool as it is.
 - **A restore is one write** (`backup.Restore`, `Store.CopyFrom`). All that can fail
   for a reason of the upload is done on the staged copy; then SQLite copies it into
   the database in service, with its turn in the queue. No file is moved, no
   connection closed, nothing undone. Do not bring back a swap: each of its steps
   needed a rule of its own, and three times one was missing.
+  An organization put back (`formward org restore`) is `backup.RestoreOrganization`,
+  whose one write (`store.Restoring.Replace`) takes the rows out and puts the copy's
+  in: it makes and drops no table, index or trigger in the file in service.
+  The main database's turn is taken only once those rows are in. A database whose file
+  is gone is made beside its place (`orgs.Build`) and given it by a link, which never
+  takes the place of a file.
 - **Nothing opens the data file beside SQLite.** Closing such a handle drops
   every lock the program has on the file (`own_file_test.go` lists who may open a
   file).
@@ -299,6 +346,11 @@ Check first whether the logic belongs in an existing leaf. A package earns its
 place when it has its own vocabulary and is testable alone — `internal/screen`
 qualified (the whole hold/accept decision, no database); one helper function
 usually would not.
+
+**The front door** (`hosted.go`) asks for the session and the membership at each
+request, before anything of an organization is opened, and an error there is
+never "yes" and never "not there". A page that only an install has is left out of
+`appRoutes` and, by `Base.Hosted`, out of the menu.
 
 `internal/safe` is the deliberate exception and worth stating so nobody deletes
 it on that rule: it is a single function, but it is needed from `main`,
@@ -325,7 +377,10 @@ The signal is duplicated *shape*, not duplicated text.
 ## 4. Go rules
 
 **Dependencies — only these five.** They are the direct block in `go.mod`;
-everything else there is transitive. Adding a sixth is a discussion.
+everything else there is transitive. Adding a sixth is a discussion. One more
+stands in that block for tests only (owner, 2026-12-24): `modernc.org/libc`, which
+`internal/dbfail` needs for a disk that is slow, and which the driver brings along
+anyway. Nothing of the program imports it.
 
 ```
 github.com/go-chi/chi/v5
@@ -445,22 +500,45 @@ and `go build` was perfectly happy.
 
 ## 5. Data and SQLite
 
-**Schema.** `CREATE TABLE IF NOT EXISTS` in the `schema` constant; column
-additions in `runAlterMigrations`, which swallows only `"duplicate column"`. **A
-new column goes in both** — the CREATE TABLE for fresh databases, the ALTER for
+**Schema.** `CREATE TABLE IF NOT EXISTS` in the `schema` constant of `store`, or
+`peopleSchema` of `access`; column additions in `runAlterMigrations` or
+`access.Migrate`, the main database's in `internal/service/schema.go` or, for its
+people, `access.MigrateShared`, all through `dbconn.Alter`, which swallows only
+`"duplicate column"`. **A new column goes in both** — the CREATE TABLE for fresh databases, the ALTER for
 existing ones. An index over a newly-ALTERed column must run *after* the ALTER
 pass, not in `schema`.
 
-**Placeholders.** `?` always; never build SQL by concatenation. Scope an
-`IN (?,?,?)` by owner (`WHERE form_id = ? AND id IN (…)`) so a foreign id cannot
-reach another form's rows.
+**Two kinds of file.** An organization's database carries a number in `PRAGMA
+application_id`, set before its first table, and an install's never gets one:
+`store.OpenWork` refuses an install's file, and `store.New`, `store.Open` and a
+restore refuse one with a number.
 
-**Bound parameters cap at 32766.** An `IN (…)` built from an unbounded list must
-batch, or be rewritten as a set-based statement. "Empty quarantine" enumerated
-every id and therefore failed on exactly the queue large enough to need
-emptying — see `ClearShownHeld`.
+**What waits is left out of every read.** In an organization's database a message
+over the limit of its month has `is_held = 2`, and such a sign-up a `waits_until`.
+A statement that asks for `is_held = 0` or `1` does not find the message. Any
+other one, by id or counting all, and every one on `waitlist_entries` but those of
+`internal/store/waiting.go`, takes `arrived` or `onList` from that file
+(`TestWhatWaitsIsLeftOutByEveryRead`, `TestWhatWaitsCanNotBeReachedByItsID`).
+Two counts take in what waits, on purpose. A position on a waitlist counts all
+who signed up before, so that each keeps the number they were told (ORG-D3).
+The search index's own count (`syncSearchIndex`) is held against every row of
+`submissions`, as the index has them all.
 
-**Timestamps.** Always `sqliteTimestamp(t)`. Handing a `time.Time` to the driver
+**The shapes of a query are in `internal/dbconn/rows.go`.** `All` reads many rows,
+or none where one can't be read. `Write` does several statements as one write.
+`Changed` and `Reached` say what a statement reached. A loop over
+`rows.Next()` or a `Begin` of its own is only for what none of them can do.
+
+**Placeholders.** `?` always; never build SQL by concatenation. A list goes in as one
+value: `"… WHERE form_id = ? AND id"+dbconn.InList`, bound to `dbconn.List(ids)`.
+Scope it by owner, as here, so a foreign id cannot reach another form's rows.
+
+**Bound parameters cap at 32766.** That is why a list is one value and not a `?`
+for each. A statement over everything there is stays set-based and names no ids:
+"Empty quarantine" once enumerated every id, and failed on exactly the queue large
+enough to need emptying — see `ClearShownHeld`.
+
+**Timestamps.** Always `dbconn.Timestamp(t)`. Handing a `time.Time` to the driver
 stringifies it with an offset (`"2026-09-09T17:22:49-07:00"`, or `"… +0000 UTC"`
 depending on the value), which `date()` cannot parse; and since these columns are
 TEXT, a range comparison against a differently-formatted value is a string
@@ -496,8 +574,23 @@ both directions — over-sanitising silently breaks search for `O'Brien` and
 `Shell(w, r, title, active)` — on a path that renders, since it consumes the
 flash cookie — and render with `Render`.
 
+**Every address of the app is written behind the root of its organization.**
+`Root` is empty on a self-hosted install and `/o/<org>` on hosted, made by
+`urlsafe.Root` alone and never from anything a request brought. In a template it is
+`{{$.Root}}/admin/…`, or `(print $.Root "/admin/…")` for a part, and a part given a
+`dict` is given `Root` in it; in Go, `x.Root + "/admin/…"`. A script writes no
+address: it takes one from the page. A notice is left with `Base.tell`, so that it
+shows in its own organization. `root_guard_test.go` finds an address written any
+other way; the patterns in `routes.go` and lines of the log are free.
+
 **Mutations are POST-only**, inside the `auth.RequireAuth` group. There is no
-CSRF token; the session cookie is `SameSite=Lax` and that is the whole defence.
+CSRF token. On an install the session cookie is `SameSite=Lax` and that is the
+whole defence. The hosted service also refuses every POST that a browser says
+another site's page sent (`fromItsOwnPages` in `hosted.go`); a new address that
+other sites or programs post to is named in `sentByOthers`.
+
+**A password is counted before it is compared** (`LoginGuard.Try`,
+`handler.PasswordTries`), and the try is taken back when it was not wrong.
 The one exception is the OAuth consent form, which hands a credential to a third
 party: it carries a signature over the request it approves and the operator it
 was shown to (`oauth.ConsentSigner`), so a forged or replayed post approves
@@ -643,9 +736,11 @@ inspected *zero* queries because it looked for string literals when every query
 is a concatenation.
 
 So: express the predicate as a function, give it fixtures that must trip it and
-fixtures that must not, and run them — `internal/astcheck` has the harness. Then
-break the production code deliberately and watch the named test fail with the
-right message before you commit. Every guard on this branch that skipped that
+fixtures that must not, and run them — `internal/astcheck` has the harness. A
+guard that waits for a name of the program also asks `astcheck.Declared` for it:
+after a rename its fixtures still pass, and it sees nothing. Then break the
+production code deliberately and watch the named test fail with the right message
+before you commit. Every guard on this branch that skipped that
 step turned out hollow; every one that did it caught a real regression later.
 
 **Characterise what you depend on, not just what you wrote.** A test that pins
@@ -674,11 +769,22 @@ on a console error or a file that does not load.
 main.go routes.go        wiring only: the start, the route table,
 router.go mcp.go         what stands before every route, /mcp,
 pages.go stop.go         the embedded files and the stop
+hosted.go                the front door of the hosted service
 internal/
   config/                env → Config, and where the data file is
-  cli/                   the user, token and backup commands
+  cli/                   the user, token and backup commands; plan and org of the
+                         hosted service
   sqlfile/               a database's files, their names and SQLite addresses
-  store/                 all SQLite
+  dbconn/                opening a database, its queue of writers, a restore's copy
+  access/                people, sessions, tokens, connected apps: their SQL
+  store/                 forms, messages, waitlists: their SQL; a data file whole
+  service/               the hosted service's main database: organizations, members,
+                         invites, plans: their SQL
+  orgs/                  the databases of the organizations: opened, kept, closed
+  hosted/                the hosted service's own pages (sign up, verify, reset, another
+                         email, their letters) and an organization's limits
+  plan/                  what a plan of the hosted service allows
+  roles/                 what each role may do in an organization
   auth/ flash/           sessions, one-time messages
   screen/                the hold/accept decision; implementation sealed
                          under screen/internal/{addr,rules,score,repeat}
@@ -691,8 +797,11 @@ internal/
   astcheck/ oldname/     tooling, used by tests only: the harness for the
   dirstate/ postbox/     structural guards, the search for the old name, what a
   dbfail/                folder holds, a mail server that keeps what it gets,
-                         and a database that refuses queries
+                         and a database that refuses queries or is busy
   ownprocess/            tooling, used by tests only: a test in a process of its own
+  ownnet/                tooling, used by tests only: a network in memory, with the names,
+                         servers and connections of one test
+  leadsto/               tooling, used by tests only: where a browser goes that is sent on
   handler/               HTTP
 testdata/upgrade/        what 1.3.0 and 1.1.0 left behind, and the script that made it
 templates/               html/template, embedded

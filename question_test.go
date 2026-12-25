@@ -9,15 +9,18 @@ import (
 )
 
 // needNoQuestion are the addresses a form may send to without asking first,
-// each with why. "*" stands for what the page works out. A button that sends a
+// each with why. "*" stands for what the page works out: where that is all there is of
+// an address it says nothing, so the file stands before it. A button that sends a
 // name and a value stands here with them, so that it excuses no other button of
 // its form. Whatever is not here asks, with data-confirm on the form or on every
 // button that sends it.
 var needNoQuestion = map[string]string{
+	"ask.html /admin/*":                   "the page is the question, and its one button the yes",
 	"/admin/login":                        "signing in changes nothing",
 	"/admin/logout":                       "signing in again undoes it",
 	"/oauth/authorize action=approve":     "the page is the question: allow or deny",
 	"/oauth/authorize action=deny":        "the page is the question: allow or deny",
+	"/oauth/authorize action=show":        "shows the forms of another organization, and grants nothing",
 	"/admin/forms/new":                    "adds a form, which can be deleted",
 	"/admin/forms/*/edit":                 "saves what was typed, which can be typed again",
 	"/admin/forms/*/test-webhook":         "sends a test message to the chat address, and changes nothing here",
@@ -33,6 +36,22 @@ var needNoQuestion = map[string]string{
 	"/admin/users/new":                    "adds a person, who can be removed",
 	"/admin/tokens":                       "adds a token, which can be revoked",
 	"/admin/account/password":             "asks for the password of today and the new one twice",
+	"/admin/account/email":                "asks for the password of today, and changes nothing until the link is used",
+	"/signup":                             "makes an account, which goes away unless its email is verified",
+	"/forgot":                             "sends an email, and changes nothing",
+	"/reset/*":                            "the page asks for the new password twice",
+	"/verify/again":                       "sends an email again",
+	"/verify/*":                           "the page is the question: confirm, or close it",
+	"/notify/*":                           "the page is the question: send them here, or close it",
+	"/admin/forms/*/send-link":            "sends an email again, with a new link",
+	"/address/*":                          "the page is the question: use the new address, or close it",
+	"/invite":                             "the page is the question: join, or no thanks",
+	"/admin/organization":                 "saves what was typed, which can be typed again",
+	"/admin/organizations/new":            "adds an organization, and loses nothing",
+	"/admin/members/invite":               "sends an email, and the invite can be taken back",
+	"/admin/members/*/role":               "changes a role, which can be changed back",
+	"/admin/members/invites/*/again":      "sends an email again, with a new link",
+	"/admin/members/invites/*/back":       "takes an invite back, which can be sent again",
 }
 
 // unasked says which forms that change something could be sent without a
@@ -126,7 +145,13 @@ func unasked(templates, noQuestion map[string]string) []string {
 				if name := b.attr("name"); name != "" {
 					to += " " + name + "=" + b.attr("value")
 				}
+				if below := strings.TrimPrefix(to, workedOutMark); strings.HasPrefix(below, "/admin") {
+					to = below // what is worked out before it is the root (root_guard_test.go)
+				}
 				to = strings.ReplaceAll(to, workedOutMark, "*")
+				if to == "/admin/*" || strings.Contains(to, "*") && strings.Trim(to, "*/") == "" {
+					to = page.where + " " + to // any form could send there
+				}
 				if _, ok := noQuestion[to]; ok {
 					excused[to] = true
 					continue
@@ -167,6 +192,7 @@ func TestTheCheckOfTheQuestions(t *testing.T) { // T5-AC2
 		{"on its only button", `<form method="POST" action="/x"><input name="a"><button` + asks + `>Go</button></form>`, nil},
 		{"on a button outside", `<form id="f" method="POST" action="/x"></form><button form="f"` + asks + `>Go</button>`, nil},
 		{"in the list", `<form method="POST" action="/free/{{.ID}}"><button>Go</button></form>`, nil},
+		{"on none, and another file has leave to send where it is told", `<form method="POST" action="{{$.Root}}/admin/{{.Below}}"><button>Go</button></form>`, []string{`"a.html /admin/*" asks nothing`}},
 		{"a search, and a box that closes", `<form action="/s"><button>Go</button></form><form method="dialog"><button>No</button></form>`, nil},
 		{"nowhere", `<form method="POST" action="/x/{{.ID}}/delete"><button>Go</button></form>`, []string{`"/x/*/delete" asks nothing`}},
 		{"nowhere, in small letters and single quotes", `<FORM METHOD='post' ACTION='/x'><BUTTON>Go</BUTTON></FORM>`, []string{`"/x" asks nothing`}},
@@ -192,8 +218,8 @@ func TestTheCheckOfTheQuestions(t *testing.T) { // T5-AC2
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := unasked(map[string]string{"a.html": tc.page, "free.html": `<form method="POST" action="/free/{{.ID}}"><button>Go</button></form>`},
-				map[string]string{"/free/*": "it is free"})
+			got := unasked(map[string]string{"a.html": tc.page, "free.html": `<form method="POST" action="/free/{{.ID}}"><button>Go</button></form><form method="POST" action="{{$.Root}}/admin/{{.Below}}"><button>Go</button></form>`},
+				map[string]string{"/free/*": "it is free", "free.html /admin/*": "it is the question"})
 			for _, want := range tc.want {
 				if !slices.ContainsFunc(got, func(p string) bool { return strings.HasPrefix(p, "a.html: ") && strings.Contains(p, want) }) {
 					t.Errorf("T5-AC2 no problem says %q", want)

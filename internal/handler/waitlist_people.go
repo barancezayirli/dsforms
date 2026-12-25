@@ -6,8 +6,10 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"time"
 
-	"github.com/barancezayirli/formward/internal/flash"
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -19,9 +21,11 @@ import (
 const peoplePerPage = 25
 
 type waitlistDetailData struct {
+	CameIn map[string]any
 	PageData
-	Waitlist store.Waitlist
-	Entries  []store.WaitlistEntry
+	Addresses Addresses
+	Waitlist  store.Waitlist
+	Entries   []store.WaitlistEntry
 	// TotalCount is how many are on the waitlist. When it can't be read the
 	// pager has only the way back and on, from the fields below it.
 	TotalCount figure
@@ -30,6 +34,8 @@ type waitlistDetailData struct {
 	HasNext    bool
 	PrevPage   int
 	NextPage   int
+	// Box says how many wait for room in the plan. Nothing else is said of them.
+	Box map[string]any
 }
 
 // Pager is the control under the list.
@@ -107,18 +113,28 @@ func (h *WaitlistHandler) Detail(w http.ResponseWriter, r *http.Request) {
 		entries, err = h.Store.ListEntriesPaged(id, peoplePerPage+1, 0)
 	}
 	if err != nil {
-		h.broke(w, fmt.Errorf("waitlist detail: list entries %s: %w", id, err))
+		h.Broke(w, fmt.Errorf("waitlist detail: list entries %s: %w", id, err))
 		return
 	}
 	more := len(entries) > peoplePerPage
 	entries = entries[:min(len(entries), peoplePerPage)]
 
 	data := waitlistDetailData{
-		PageData: h.Shell(w, r, wl.Name, "waitlists"),
+		PageData: h.Shell(w, r, wl.Name, "waitlists"), Addresses: h.addresses(),
 		Waitlist: wl, Entries: entries, TotalCount: total,
 		Page: page, HasPrev: page > 1, HasNext: more, PrevPage: page - 1, NextPage: page + 1,
 	}
-	data.Degraded = data.Degraded || total == unknownFigure
+	days, err := h.whatWaits(h.Store.Waiting, access.AllForms())
+	if err != nil {
+		log.Printf("waitlist %s: waiting: %v", id, err)
+	}
+	box, whole := h.waits(r, h.Store.Tally, waitingFor(days, "", id), func(may plan.InForce) bool { return may.WaitlistMail && wl.ConfirmSubject != "" })
+	data.Box = box
+	data.Degraded = data.Degraded || total == unknownFigure || err != nil || !whole
+	came, read := h.cameIn(r, "", id, nil, func(user string, since func() (time.Time, error), now time.Time) (store.CameIn, error) {
+		return h.Store.TellCameIn("", id, user, since, now)
+	})
+	data.CameIn, data.Degraded = came, data.Degraded || !read
 	h.Render(w, "waitlist_detail.html", data)
 }
 
@@ -131,10 +147,10 @@ func (h *WaitlistHandler) DeleteEntry(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrNotFound):
 		h.NotFound(w, r)
 	case err != nil:
-		h.broke(w, fmt.Errorf("waitlist delete entry %s/%s: %w", id, entryID, err))
+		h.Broke(w, fmt.Errorf("waitlist delete entry %s/%s: %w", id, entryID, err))
 	default:
-		flash.Set(w, h.SecretKey, "success", "Person removed.")
-		to := "/admin/waitlists/" + id
+		h.tell(w, "success", "Person removed.")
+		to := h.Root + "/admin/waitlists/" + id
 		if page := pageAsked(r); page > 1 {
 			to += "?page=" + strconv.Itoa(page)
 		}
@@ -152,7 +168,7 @@ func (h *WaitlistHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 
 	entries, err := h.Store.ListEntries(id)
 	if err != nil {
-		h.broke(w, fmt.Errorf("waitlist export %s: %w", id, err))
+		h.Broke(w, fmt.Errorf("waitlist export %s: %w", id, err))
 		return
 	}
 

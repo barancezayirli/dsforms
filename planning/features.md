@@ -25,7 +25,7 @@ Every feature is in the self-hosted version, with no limits, unless it says **ho
 - **F12** Quarantine digest: a daily email about what is held.
 
 ### Being told
-- **F13** Email notifications: get an email for each new message.
+- **F13** Email notifications: get an email for each new message. On the hosted service an address outside of the organization confirms it once.
 - **F14** Webhooks: send each message to Slack, to Discord or as JSON to any address, and test it from the form's settings.
 
 ### Waitlists

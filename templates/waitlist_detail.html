@@ -1,26 +1,44 @@
 {{template "base" .}}
 
 {{define "header-actions"}}
-<a class="btn btn-secondary" href="/admin/waitlists/{{.Waitlist.ID}}/export">
+{{- if .Can "export"}}
+<a class="btn btn-secondary" href="{{$.Root}}/admin/waitlists/{{.Waitlist.ID}}/export">
   <svg class="i" aria-hidden="true"><use href="#ph-file-csv"/></svg>Export CSV
 </a>
-<a class="btn btn-primary" href="/admin/waitlists/{{.Waitlist.ID}}/broadcast">
+{{- end}}
+{{- if .Can "send"}}
+<a class="btn btn-primary" href="{{$.Root}}/admin/waitlists/{{.Waitlist.ID}}/broadcast">
   <svg class="i" aria-hidden="true"><use href="#ph-megaphone"/></svg>Write to everyone
 </a>
 {{end}}
+{{- end}}
 
 {{define "content"}}
+{{- with .CameIn}}
+{{template "notice" .}}{{end}}
 <div class="split inbox-head">
+  {{- if .Addresses.Has .Waitlist.ID}}
   {{template "page-head" (dict "Title" .Waitlist.Name "Tag" (print "/w/" .Waitlist.ID))}}
-  <a class="btn btn-secondary" href="/admin/waitlists/{{.Waitlist.ID}}/edit">
+  {{- else}}
+  {{template "page-head" (dict "Title" .Waitlist.Name)}}
+  {{- end}}
+  {{- if .Can "waitlists"}}
+  <a class="btn btn-secondary" href="{{$.Root}}/admin/waitlists/{{.Waitlist.ID}}/edit">
     <svg class="i" aria-hidden="true"><use href="#ph-gear-six"/></svg>Settings
   </a>
+  {{- end}}
 </div>
+
+{{- if not (.Addresses.Has .Waitlist.ID)}}
+{{template "notice" (dict "Kind" "warning" "Text" (.Addresses.Missing "waitlist"))}}
+{{- end}}
 
 {{if .Entries}}
 <div class="number-strip">
   {{template "number" (dict "Label" "Signups" "Value" .TotalCount "Sub" "in all")}}
-</div>
+</div>{{with .Box}}
+
+{{template "notice" .}}{{end}}
 
 <div class="card">
   <div class="list-wrap">
@@ -30,7 +48,7 @@
           <th class="cell-who">Person</th>
           <th class="cell-place">Position</th>
           <th class="cell-when">Joined</th>
-          <th class="cell-remove"><span class="unseen">Remove</span></th>
+          {{if .Can "delete"}}<th class="cell-remove"><span class="unseen">Remove</span></th>{{end}}
         </tr>
       </thead>
       <tbody>
@@ -40,26 +58,35 @@
           <td>{{template "person" (dict "Name" .Name "Email" .Under)}}</td>
           <td data-label="Position"><strong>#{{count .Position}}</strong></td>
           <td class="nowrap" data-label="Joined">{{.Joined}}</td>
+          {{- if $.Can "delete"}}
           <td class="list-end">
-            <form method="POST" action="/admin/waitlists/{{$.Waitlist.ID}}/entries/{{.ID}}/delete?page={{$page}}"
+            <form method="POST" action="{{$.Root}}/admin/waitlists/{{$.Waitlist.ID}}/entries/{{.ID}}/delete?page={{$page}}"
                   data-confirm-title="Remove {{.Asked}}?" data-confirm="{{isolate .Email}} is taken off this waitlist, and those after them move up one position. This can't be undone.">
               <button class="btn btn-quiet btn-icon sm" type="submit" title="Remove" aria-label="Remove {{.Asked}}">
                 <svg class="i" aria-hidden="true"><use href="#ph-x"/></svg>
               </button>
             </form>
           </td>
+          {{- end}}
         </tr>
         {{end}}
       </tbody>
     </table>
   </div>
 
-  {{template "pager" (dict "Pager" .Pager "URL" (print "/admin/waitlists/" .Waitlist.ID "?page="))}}
+  {{template "pager" (dict "Pager" .Pager "URL" (print $.Root "/admin/waitlists/" .Waitlist.ID "?page="))}}
 </div>
 
-{{else}}
+{{else}}{{with .Box}}
+{{template "notice" .}}{{end}}
 <div class="card">
-  {{template "empty" (dict "Under" true "Icon" "list-numbers" "Title" "Nobody yet" "Text" "Put the form on your site, and people show here from number 1." "Link" (print "/admin/waitlists/" .Waitlist.ID "/edit") "LinkText" "Get the form")}}
+  {{- if not (.Addresses.Has .Waitlist.ID)}}
+  {{template "empty" (dict "Under" true "Icon" "list-numbers" "Title" "Nobody yet")}}
+  {{- else if .Can "waitlists"}}
+  {{template "empty" (dict "Under" true "Icon" "list-numbers" "Title" "Nobody yet" "Text" "Put the form on your site, and people show here from number 1." "Link" (print $.Root "/admin/waitlists/" .Waitlist.ID "/edit") "LinkText" "Get the form")}}
+  {{- else}}
+  {{template "empty" (dict "Under" true "Icon" "list-numbers" "Title" "Nobody yet" "Text" "People show here from number 1 as they join.")}}
+  {{- end}}
 </div>
 {{end}}
 {{end}}

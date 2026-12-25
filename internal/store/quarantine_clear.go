@@ -1,9 +1,13 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/dbconn"
 )
 
 // Deleting held submissions as a set: all that a filter selects, or all that a
@@ -13,7 +17,7 @@ import (
 // value selects nothing: Forms is a FormScope, whose zero value matches no form,
 // so a filter built without a scope can never mean "all of them".
 type HeldFilter struct {
-	Forms FormScope
+	Forms access.FormScope
 	// HeldBefore, when set, keeps only spam that entered quarantine strictly
 	// before it, by quarantinedSinceExpr: when the message was held, on arrival or by
 	// someone marking it as spam, and not when it was submitted.
@@ -21,6 +25,9 @@ type HeldFilter struct {
 	// Shown, when set, keeps only what stands at the mark or after it in the
 	// list's order: nothing that came since the mark was taken.
 	Shown *HeldMark
+	// undated keeps only what has no last day of its own: what the sweep by age
+	// is for.
+	undated bool
 }
 
 // where is the one place a set-based held query's WHERE clause is built, so the
@@ -28,11 +35,14 @@ type HeldFilter struct {
 // a client reads before clearing cannot drift apart on what "held" or "older
 // than" means. (DeleteHeld, which deletes by id, builds its own.)
 func (f HeldFilter) where() (string, []any) {
-	clause, args := f.Forms.clause("form_id")
+	clause, args := f.Forms.Clause("form_id")
 	clause = " WHERE is_held = 1" + clause
+	if f.undated {
+		clause += " AND held_until = ''"
+	}
 	if !f.HeldBefore.IsZero() {
 		clause += " AND " + quarantinedSinceExpr + " < ?"
-		args = append(args, sqliteTimestamp(f.HeldBefore))
+		args = append(args, dbconn.Timestamp(f.HeldBefore))
 	}
 	if f.Shown != nil {
 		clause += " AND (" + quarantinedSinceExpr + " < ? OR (" + quarantinedSinceExpr + " = ? AND id >= ?))"
@@ -42,17 +52,9 @@ func (f HeldFilter) where() (string, []any) {
 }
 
 // deleteHeldWhere deletes everything f selects on q and reports how many went.
-func deleteHeldWhere(q execQuerier, f HeldFilter) (int, error) {
+func deleteHeldWhere(q dbconn.ExecQuerier, f HeldFilter) (int, error) {
 	where, args := f.where()
-	res, err := q.Exec("DELETE FROM submissions"+where, args...)
-	if err != nil {
-		return 0, err
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return 0, err
-	}
-	return int(n), nil
+	return dbconn.Changed(q.Exec("DELETE FROM submissions"+where, args...))
 }
 
 // CountMismatchError is ClearHeld refusing: the quarantine does not hold the
@@ -95,8 +97,8 @@ func (s *Store) NewestHeld() (HeldMark, error) {
 // are read in the transaction that deletes: after it there is nothing left to
 // fail, so what was done is never reported as not done.
 func (s *Store) ClearShownHeld(m HeldMark) (deleted, left int, err error) {
-	deleted, err = s.clearHeld(HeldFilter{Forms: AllForms(), Shown: &m}, func(q execQuerier, actual int) error {
-		held, err := countHeldWhere(q, HeldFilter{Forms: AllForms()})
+	deleted, err = s.clearHeld(HeldFilter{Forms: access.AllForms(), Shown: &m}, func(q dbconn.ExecQuerier, actual int) error {
+		held, err := countHeldWhere(q, HeldFilter{Forms: access.AllForms()})
 		if err != nil {
 			return err
 		}
@@ -121,7 +123,7 @@ func (s *Store) ClearShownHeld(m HeldMark) (deleted, left int, err error) {
 // saw every row. Quarantine can hold false positives, which is why a caller
 // should list with the same filter before clearing.
 func (s *Store) ClearHeld(f HeldFilter, expected int) (int, error) {
-	return s.clearHeld(f, func(_ execQuerier, actual int) error {
+	return s.clearHeld(f, func(_ dbconn.ExecQuerier, actual int) error {
 		if actual != expected {
 			return &CountMismatchError{Expected: expected, Actual: actual}
 		}
@@ -130,32 +132,29 @@ func (s *Store) ClearHeld(f HeldFilter, expected int) (int, error) {
 }
 
 // clearHeld deletes what f selects when agreed allows the number there is.
-func (s *Store) clearHeld(f HeldFilter, agreed func(q execQuerier, actual int) error) (int, error) {
-	tx, err := s.conn().Begin()
+func (s *Store) clearHeld(f HeldFilter, agreed func(q dbconn.ExecQuerier, actual int) error) (int, error) {
+	var n int
+	err := dbconn.Write(s.conn(), "clear held", func(tx *sql.Tx) error {
+		actual, err := countHeldWhere(tx, f)
+		if err != nil {
+			return fmt.Errorf("clear held: count: %w", err)
+		}
+		if err := agreed(tx, actual); err != nil {
+			return err
+		}
+		if n, err = deleteHeldWhere(tx, f); err != nil {
+			return fmt.Errorf("clear held: delete: %w", err)
+		}
+		// The transaction holds the write lock from BEGIN, so these cannot differ.
+		// That rests on one DSN flag (_txlock=immediate); if it is ever lost, this
+		// refuses and rolls back rather than deleting a number nobody agreed to.
+		if n != actual {
+			return fmt.Errorf("clear held: counted %d but deleted %d; nothing was committed", actual, n)
+		}
+		return nil
+	})
 	if err != nil {
-		return 0, fmt.Errorf("clear held: begin: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // no-op once Commit succeeds
-
-	actual, err := countHeldWhere(tx, f)
-	if err != nil {
-		return 0, fmt.Errorf("clear held: count: %w", err)
-	}
-	if err := agreed(tx, actual); err != nil {
 		return 0, err
-	}
-	n, err := deleteHeldWhere(tx, f)
-	if err != nil {
-		return 0, fmt.Errorf("clear held: delete: %w", err)
-	}
-	// The transaction holds the write lock from BEGIN, so these cannot differ.
-	// That rests on one DSN flag (_txlock=immediate); if it is ever lost, this
-	// refuses and rolls back rather than deleting a number nobody agreed to.
-	if n != actual {
-		return 0, fmt.Errorf("clear held: counted %d but deleted %d; nothing was committed", actual, n)
-	}
-	if err := tx.Commit(); err != nil {
-		return 0, fmt.Errorf("clear held: commit: %w", err)
 	}
 	return n, nil
 }

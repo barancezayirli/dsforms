@@ -13,8 +13,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/config"
+	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/mcpserver"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -29,10 +32,10 @@ const (
 )
 
 // aToken is the pattern of a token's value.
-var aToken = regexp.MustCompile(store.APITokenPrefix + `[A-Za-z0-9_-]{16,}`)
+var aToken = regexp.MustCompile(access.APITokenPrefix + `[A-Za-z0-9_-]{16,}`)
 
 // theAdmin is the first person of the install.
-func theAdmin(t *testing.T, s *store.Store) store.User {
+func theAdmin(t *testing.T, s *store.Store) access.User {
 	t.Helper()
 	u, err := s.GetUserByUsername("admin")
 	if err != nil {
@@ -172,7 +175,7 @@ func TestWithAgentsSwitchedOffAnAppCanStillBeDisconnected(t *testing.T) { // GRD
 	}
 	templates := shippedTemplates(t)
 	// The same data, started again without them.
-	v.r = routes(serverDeps{store: s, templates: templates, cfg: config.Config{BaseURL: site, SecretKey: strings.Repeat("a", 32), RateBurst: 100, RatePerMinute: 600}})
+	v.r = routes(serverDeps{store: s, templates: templates, everyone: roles.Everything(), limits: handler.NoLimits{}, cfg: config.Config{BaseURL: site, SecretKey: strings.Repeat("a", 32), RateBurst: 100, RatePerMinute: 600}})
 	a := must(t, v.get(addToken), 200)
 	if !strings.Contains(a.words, off) {
 		t.Errorf("GRD-AC28 agents are off, and the page does not say %q: %q", off, mainOf(a).words)

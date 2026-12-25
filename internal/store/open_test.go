@@ -1,15 +1,13 @@
 package store
 
 import (
-	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
-	"time"
 
-	"github.com/barancezayirli/formward/internal/dirstate"
+	"github.com/barancezayirli/formward/internal/access"
 )
 
 // Open is for a data file that was found. It can be gone a moment later, and what then
@@ -44,7 +42,7 @@ func dataFile(t *testing.T, path, mark string) {
 
 func formsIn(t *testing.T, s *Store) []string {
 	t.Helper()
-	forms, err := s.ListForms(AllForms())
+	forms, err := s.ListForms(access.AllForms())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,133 +114,31 @@ func TestADataFileCanHaveAnyName(t *testing.T) {
 	}
 }
 
-// TestAFileThatIsGoneIsNeverMade is GRD-AC10: a file that was found and is gone when it
-// is opened is somewhere else, set aside or moved by its owner. An empty one made in its
-// place would be taken for the owner's data.
-func TestAFileThatIsGoneIsNeverMade(t *testing.T) {
+// TestOpenIsForAFileThatIsThere is GRD-AC10: the data was found there, so when it is gone
+// an empty file in its place would be taken for it. New is for the first start. GRD-R6: a
+// file with nothing in it is there too, and 1.3.0 filled it.
+func TestOpenIsForAFileThatIsThere(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		name string
-		path func(dir string) string
-		file string // what is in the folder
-	}{
-		{"nothing is there", func(dir string) string { return dir + "/x.db" }, ""},
-		{"its parked copy is there", func(dir string) string { return dir + "/x.db" }, "x.db.rollback"},
-		{"its log is there", func(dir string) string { return dir + "/x.db" }, "x.db-wal"},
-		{"an address", func(dir string) string { return "file:" + dir + "/x.db" }, "x.db.rollback"},
-		{"an address that asks to make one", func(dir string) string { return "file:" + dir + "/x.db?mode=rwc" }, "x.db.rollback"},
-		{"a link to it", func(dir string) string { return dir + "/link" }, "x.db.rollback"},
-		{"its folder is gone", func(dir string) string { return dir + "/gone/x.db" }, ""},
-	} {
-		t.Run("GRD-AC10 "+tc.name, func(t *testing.T) {
-			dir := t.TempDir()
-			if err := os.Symlink(filepath.Join(dir, "x.db"), filepath.Join(dir, "link")); err != nil {
-				t.Fatal(err)
-			}
-			if tc.file != "" {
-				if err := os.WriteFile(filepath.Join(dir, tc.file), []byte("the owner's data"), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			}
-			before := dirstate.Of(t, dir)
-			if s, err := Open(tc.path(dir)); err == nil {
-				s.Close()
-				t.Error("a file that is not there was opened")
-			}
-			if after := dirstate.Of(t, dir); after != before {
-				t.Errorf("the folder changed.\nbefore:\n%s\nafter:\n%s", before, after)
-			}
-		})
+	dir := t.TempDir()
+	path := filepath.Join(dir, "x.db")
+	if s, err := Open(path); !os.IsNotExist(errors.Unwrap(err)) {
+		if err == nil {
+			s.Close()
+		}
+		t.Errorf("GRD-AC10 of a file that is gone it says %v, want that", err)
 	}
-}
-
-// TestLookingFirstIsNotEnough is GRD-AC10: a store opens the file by its path again
-// for every further connection, and at any of them it can be gone. So the way it is
-// opened must be one that makes no file, not a look before it.
-func TestLookingFirstIsNotEnough(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), "x.db")
-	dataFile(t, path, "mine")
+	if left, err := os.ReadDir(dir); err != nil || len(left) != 0 {
+		t.Fatalf("GRD-AC10 the folder holds %v, %v; want nothing", left, err)
+	}
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	s, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	first, err := s.DB().Conn(t.Context())
-	if err != nil {
-		t.Fatal(err)
+	if _, err := s.GetUserByUsername("admin"); err != nil {
+		t.Errorf("GRD-R6 there is no first admin: %v", err)
 	}
-	defer first.Close()
-	if err := os.Rename(path, path+".rollback"); err != nil {
-		t.Fatal(err)
-	}
-	// A store that never opens a second connection waits here until the
-	// time is up, and is right too.
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
-	defer cancel()
-	if second, err := s.DB().Conn(ctx); err == nil {
-		defer second.Close()
-		_, _ = second.ExecContext(ctx, "SELECT count(*) FROM forms")
-	}
-	if _, err := os.Lstat(path); !os.IsNotExist(err) {
-		t.Errorf("a second connection made a data file in the place of the one that was set aside: %v", err)
-	}
-}
-
-// TestAFoundFileIsOpenedAsANewOneIs is GRD-R6: the two ways to open differ in
-// nothing else. A file with nothing in it is found too, and 1.3.0 filled it.
-func TestAFoundFileIsOpenedAsANewOneIs(t *testing.T) {
-	t.Parallel()
-	settings := func(t *testing.T, s *Store) string {
-		t.Helper()
-		var said []string
-		for _, name := range []string{"journal_mode", "foreign_keys", "busy_timeout"} {
-			var value string
-			if err := s.DB().QueryRow("PRAGMA " + name).Scan(&value); err != nil {
-				t.Fatal(err)
-			}
-			said = append(said, name+" "+value)
-		}
-		return strings.Join(said, ", ")
-	}
-	const want = "journal_mode wal, foreign_keys 1, busy_timeout 30000" // F3: a rush of visitors waits its turn
-
-	t.Run("GRD-R6 a file with nothing in it", func(t *testing.T) {
-		t.Parallel()
-		path := filepath.Join(t.TempDir(), "x.db")
-		if err := os.WriteFile(path, nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		s, err := Open(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer s.Close()
-		if got := settings(t, s); got != want {
-			t.Errorf("it has %s, want %s", got, want)
-		}
-		if _, err := s.GetUserByUsername("admin"); err != nil {
-			t.Errorf("there is no first admin: %v", err)
-		}
-	})
-	t.Run("GRD-R5 an address keeps its options and gets ours", func(t *testing.T) {
-		t.Parallel()
-		path := filepath.Join(t.TempDir(), "x.db")
-		dataFile(t, path, "mine")
-		s, err := Open("file:" + path + "?_pragma=user_version(77)&cache=private")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer s.Close()
-		if got := settings(t, s); got != want {
-			t.Errorf("it has %s, want %s", got, want)
-		}
-		var option int
-		if err := s.DB().QueryRow("PRAGMA user_version").Scan(&option); err != nil || option != 77 {
-			t.Errorf("the option of the address did nothing: %d, %v", option, err)
-		}
-		if got := formsIn(t, s); !slices.Equal(got, []string{"mine"}) {
-			t.Errorf("it holds %q", got)
-		}
-	})
 }

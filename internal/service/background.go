@@ -1,0 +1,121 @@
+package service
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/dbconn"
+)
+
+// What the main database keeps for the work that nobody asks for: when the last nightly
+// round was, whom to look at after a change, and who has emails to send.
+
+// LastRound is when the last nightly round that reached every organization was done, and the
+// zero time before the first.
+func (m *Main) LastRound() (time.Time, error) {
+	var at time.Time
+	err := m.db.QueryRow("SELECT done_at FROM rounds").Scan(&at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, nil
+	}
+	if err != nil {
+		return time.Time{}, fmt.Errorf("last round: %w", err)
+	}
+	return at.UTC(), nil
+}
+
+// RoundDone notes that a round was done at a moment. One that comes late never makes it
+// earlier. But one that is noted as later than it is now was left by a clock that was
+// ahead, and gives way.
+func (m *Main) RoundDone(at time.Time) error {
+	_, err := m.db.Exec("INSERT INTO rounds (id, done_at) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET done_at = "+
+		"CASE WHEN done_at > ? THEN excluded.done_at ELSE max(done_at, excluded.done_at) END",
+		dbconn.Timestamp(at), dbconn.Timestamp(m.now()))
+	if err != nil {
+		return fmt.Errorf("note the round: %w", err)
+	}
+	return nil
+}
+
+// Look is a note that what an organization may do was changed. It is made in the write that
+// changes it.
+type Look struct {
+	Organization string
+	Change       int64 // another one after each change
+}
+
+// ToLookAt is the organizations that were noted and not looked at since, the longest noted first.
+func (m *Main) ToLookAt() ([]Look, error) {
+	out, err := dbconn.All(m.db, func(sc dbconn.RowScanner) (l Look, err error) { return l, sc.Scan(&l.Organization, &l.Change) },
+		"SELECT organization_id, change FROM to_look_at ORDER BY since, organization_id")
+	if err != nil {
+		return nil, fmt.Errorf("list whom to look at: %w", err)
+	}
+	return out, nil
+}
+
+// LookedAt takes a note away. One of a later change stays.
+func (m *Main) LookedAt(l Look) error {
+	if _, err := m.db.Exec("DELETE FROM to_look_at WHERE organization_id = ? AND change = ?", l.Organization, l.Change); err != nil {
+		return fmt.Errorf("looked at: %w", err)
+	}
+	return nil
+}
+
+// DueMail is a note that an organization has an email to a waitlist to send.
+type DueMail struct {
+	Organization string
+	Due          time.Time
+	Note         int64 // another one each time it is noted
+}
+
+// MailDue notes that an organization has an email to a waitlist to send at a moment. When it
+// has one that is due earlier, that moment stays.
+func (m *Main) MailDue(organization string, at time.Time) error {
+	res, err := m.db.Exec("INSERT INTO mail_due (organization_id, due, note) SELECT id, ?, random() FROM organizations WHERE id = ? "+
+		"ON CONFLICT (organization_id) DO UPDATE SET due = min(due, excluded.due), note = excluded.note",
+		dbconn.Timestamp(at), organization)
+	if err := dbconn.Reached(res, err, noOrganization(organization)); err != nil {
+		return fmt.Errorf("note an email that is due: %w", err)
+	}
+	return nil
+}
+
+const dueColumns = "organization_id, due, note"
+
+func scanDue(sc dbconn.RowScanner) (d DueMail, err error) {
+	err = sc.Scan(&d.Organization, &d.Due, &d.Note)
+	return d, err
+}
+
+// MailToSend is the notes whose moment has come, the longest due first.
+func (m *Main) MailToSend() ([]DueMail, error) {
+	out, err := dbconn.All(m.db, scanDue, "SELECT "+dueColumns+" FROM mail_due WHERE due <= ? ORDER BY due, organization_id",
+		dbconn.Timestamp(m.now()))
+	if err != nil {
+		return nil, fmt.Errorf("list the emails that are due: %w", err)
+	}
+	return out, nil
+}
+
+// MailNote is the note of one organization, whenever it is due, and false when it has none.
+func (m *Main) MailNote(organization string) (DueMail, bool, error) {
+	d, err := scanDue(m.db.QueryRow("SELECT "+dueColumns+" FROM mail_due WHERE organization_id = ?", organization))
+	if errors.Is(err, sql.ErrNoRows) {
+		return DueMail{}, false, nil
+	}
+	if err != nil {
+		return DueMail{}, false, fmt.Errorf("the note of an email that is due: %w", err)
+	}
+	return d, true, nil
+}
+
+// MailSent takes a note away. When it was noted again since, it stays.
+func (m *Main) MailSent(d DueMail) error {
+	if _, err := m.db.Exec("DELETE FROM mail_due WHERE organization_id = ? AND note = ?", d.Organization, d.Note); err != nil {
+		return fmt.Errorf("take a note of an email away: %w", err)
+	}
+	return nil
+}

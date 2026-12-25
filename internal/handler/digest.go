@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
@@ -26,7 +27,7 @@ type DigestMailer interface {
 // to look.
 type DigestStore interface {
 	HeldCount() (int, error)
-	HeldSubmissions(forms store.FormScope, limit, offset int) ([]store.Submission, error)
+	HeldSubmissions(forms access.FormScope, limit, offset int) ([]store.Submission, error)
 	SubmissionSignals(submissionID string) ([]store.SpamSignal, error)
 	GetForm(id string) (store.Form, error)
 }
@@ -44,6 +45,7 @@ type Digest struct {
 	BaseURL   string
 	Retention int
 	Work      *underway.Work // counts the digest, and ends it at a stop
+	Root      string         // stands before /admin in a link, as in Base
 }
 
 // Run sends one digest if there is anything to report.
@@ -56,7 +58,7 @@ func (d *Digest) Run() (bool, error) {
 		return false, nil
 	}
 
-	held, err := d.Store.HeldSubmissions(store.AllForms(), 50, 0)
+	held, err := d.Store.HeldSubmissions(access.AllForms(), 50, 0)
 	if err != nil {
 		return false, fmt.Errorf("digest: list held: %w", err)
 	}
@@ -92,7 +94,7 @@ func (d *Digest) letter(held []store.Submission, total int) letter.Letter {
 		Mark:   true,
 		Title:  plural(total, "message") + waiting,
 		Intro:  "Look for a real one before they are deleted. Each waits " + plural(d.Retention, "day") + ".",
-		Button: &letter.Link{Text: "Open quarantine", URL: strings.TrimRight(d.BaseURL, "/") + "/admin/quarantine"},
+		Button: &letter.Link{Text: "Open quarantine", URL: strings.TrimRight(d.BaseURL, "/") + d.Root + "/admin/quarantine"},
 		Foot:   "You get this once a day, only when something was held.",
 	}
 	if total > len(held) {

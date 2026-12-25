@@ -1,0 +1,334 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/postbox"
+	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
+)
+
+// Whoever runs Formward on a server of their own has no organization, no members and no plan,
+// and nothing to upgrade to (ORG-R18). What an install says is searched for such words: its
+// emails, its tools, its commands and its guides here, and its pages in e2e/pages.spec.ts.
+
+// ofTheServiceAlone are the words for what only the hosted service has.
+var ofTheServiceAlone = regexp.MustCompile(`(?i)\b(?:organi[sz]ations?|members?|plans?|upgrad\w*|invit\w*)\b`)
+
+// anInstallMaySay are the places with such a word that mean something else, and why. One that
+// is met no more has to go.
+var anInstallMaySay = []struct{ in, says, why string }{
+	{"README.md", "**[Upgrading to Formward](docs/upgrading.md)**", "a newer version of the program, not a bigger plan"},
+	{"README.md", "**[Upgrading](docs/upgrading.md)**", "a newer version of the program"},
+	{"docs/deployment.md", "[Upgrading to Formward](upgrading.md)", "a newer version of the program"},
+	{"docs/upgrading.md", "# Upgrading to Formward", "a newer version of the program"},
+	{"docs/upgrading.md", "since the upgrade", "a newer version of the program"},
+	{"docs/upgrading.md", "before the upgrade", "a newer version of the program"},
+	{"the tools", "members of the public", "whoever fills in a form on a website"},
+	{"the greeting", "member of the public", "whoever fills in a form on a website"},
+}
+
+// mayStay takes out of a text what may be said there, and says which entries of the list it met.
+func mayStay(t *testing.T, in, text string) (rest string, met []string) {
+	t.Helper()
+	for _, may := range anInstallMaySay {
+		if may.why == "" {
+			t.Errorf("%q in %s is let through, and nobody said why", may.says, may.in)
+		}
+		if may.in == in && strings.Contains(text, may.says) {
+			met = append(met, may.in+": "+may.says)
+			text = strings.ReplaceAll(text, may.says, "")
+		}
+	}
+	return text, met
+}
+
+// allMet fails for each entry of the list on one of these places that was not met there.
+func allMet(t *testing.T, met []string, here func(in string) bool) {
+	t.Helper()
+	for _, may := range anInstallMaySay {
+		if here(may.in) && !slices.Contains(met, may.in+": "+may.says) {
+			t.Errorf("%s says %q no more: take it off the list", may.in, may.says)
+		}
+	}
+}
+
+// speaksOfTheService names what a text says that only the hosted service has, each with its line.
+func speaksOfTheService(text string) (found []string) {
+	for n, line := range strings.Split(text, "\n") {
+		for _, at := range ofTheServiceAlone.FindAllStringIndex(line, -1) {
+			found = append(found, fmt.Sprintf("%q in line %d, %q", line[at[0]:at[1]], n+1, line[max(0, at[0]-50):min(len(line), at[1]+40)]))
+		}
+	}
+	return found
+}
+
+// TestTheWordsOfTheServiceAreKnown: the check itself.
+func TestTheWordsOfTheServiceAreKnown(t *testing.T) { // ORG-AC29, ORG-R18
+	t.Parallel()
+	for _, said := range []string{"Your organization is full.", "Organisations", "Ask a member.", "Not in your plan", "Upgrade now", "upgrading", "Invite somebody", "3 invites", "an invitation"} {
+		if len(speaksOfTheService(said)) != 1 {
+			t.Errorf("%q is not taken for words of the service", said)
+		}
+	}
+	for _, said := range []string{"Remember me", "As planned", "The explanation", "Your forms and your people"} {
+		if found := speaksOfTheService(said); len(found) > 0 {
+			t.Errorf("%q is taken for words of the service: %v", said, found)
+		}
+	}
+}
+
+// TestNoEmailOfAnInstallSpeaksOfTheService: each kind that an install sends, in all its parts.
+func TestNoEmailOfAnInstallSpeaksOfTheService(t *testing.T) { // ORG-AC29, ORG-R18
+	t.Parallel()
+	r, s, box, worker := mailRouter(t)
+	if err := errors.Join(
+		s.CreateForm(store.Form{ID: "f1", Name: "Contact", EmailTo: "me@example.com"}),
+		s.CreateWaitlist(store.Waitlist{ID: "wl", Name: "Places", ConfirmSubject: "You are in", ConfirmBody: "Thank you."}),
+	); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"h1", "h2"} {
+		if _, err := s.TakeHeldSubmission(store.Submission{ID: id, FormID: "f1", Data: map[string]string{"message": "A held one"}, CreatedAt: time.Now()}, 6, 6, nil, store.NoLimit()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	owner := admin(t, r)
+	// One from somebody with a name and, let through, one without: the email says it in other words.
+	must(t, newVisitor(t, r).post("/f/f1", url.Values{"name": {"Ada"}, "message": {"A new one"}}), http.StatusFound)
+	must(t, owner.post("/admin/quarantine/h1/restore", nil), http.StatusSeeOther)
+	must(t, newVisitor(t, r).post("/w/wl", url.Values{"email": {"ada@example.com"}}), http.StatusFound)
+	box.Wait(t, 3)
+	must(t, sendsLetter(t, owner, owner.get("/admin/waitlists/wl/broadcast"), url.Values{"subject": {"The doors"}, "body": {"They are open."}}), http.StatusFound)
+	if _, err := worker.RunOnce(); err != nil {
+		t.Fatal(err)
+	}
+	digest := &handler.Digest{Store: s, Mailer: worker.Mailer, To: "ops@example.com", BaseURL: site, Retention: 30}
+	if sent, err := digest.Run(); !sent || err != nil {
+		t.Fatalf("the daily summary: sent = %v, %v", sent, err)
+	}
+	for _, m := range box.Wait(t, 5) {
+		e := m.Open(t)
+		if found := speaksOfTheService(allOf(e)); len(found) > 0 {
+			t.Errorf("ORG-AC29 the email %q says %s", e.Subject, strings.Join(found, "\n\t"))
+		}
+	}
+}
+
+// TestNoToolOfAnInstallSpeaksOfTheService: the greeting, the list, and what each tool answers,
+// asked rightly and not.
+func TestNoToolOfAnInstallSpeaksOfTheService(t *testing.T) { // ORG-AC29, ORG-R18
+	t.Parallel()
+	r, s, token := mcpRouter(t, "read", "write", "delete")
+	if err := s.CreateForm(store.Form{ID: "zz-acme-f", Name: "Contact"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.TakeSubmission(store.Submission{ID: "zz-acme-1", FormID: "zz-acme-f", RawData: `{"message":"One"}`, CreatedAt: time.Now()}, store.NoLimit()); err != nil {
+		t.Fatal(err)
+	}
+	calls := func(body, token string) string {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, mcpRequest(body, token))
+		return w.Body.String()
+	}
+	var met []string
+	check := func(what, text string) {
+		t.Helper()
+		in := "the tools"
+		if what == "the greeting" {
+			in = what
+		}
+		if text == "" {
+			t.Errorf("%s is empty", what)
+		}
+		text, was := mayStay(t, in, text)
+		met = append(met, was...)
+		if found := speaksOfTheService(text); len(found) > 0 {
+			t.Errorf("ORG-AC29 %s says %s", what, strings.Join(found, "\n\t"))
+		}
+	}
+	check("the greeting", calls(initialize, token))
+	check("the refusal of a token that is none", calls(initialize, "zz-none"))
+	check("the list of the tools", calls(`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`, token))
+	tools := toolsOf(t, r, token)
+	if len(tools) < 12 {
+		t.Errorf("there are %d tools, so this asks few", len(tools))
+	}
+	for _, one := range tools {
+		for how, args := range map[string]map[string]any{"": one.args(), ", asked wrongly": {"form_id": "zz-nothing", "submission_id": "zz-nothing", "zz": 1}} {
+			body, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": map[string]any{"name": one.Name, "arguments": args}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			check("the tool "+one.Name+how, calls(string(body), token))
+		}
+	}
+	allMet(t, met, func(in string) bool { return in == "the tools" || in == "the greeting" })
+}
+
+// TestNoCommandOfAnInstallSpeaksOfTheService: the help, each command that it names, asked with
+// nothing and with a word too few, and what the server writes as it starts.
+func TestNoCommandOfAnInstallSpeaksOfTheService(t *testing.T) { // ORG-AC29, ORG-R18
+	t.Parallel()
+	p := newProgram(t, forAnyFolder(t))
+	p.start(t)
+	p.stop()
+	says := map[string]string{"the start": p.logged()}
+	run := func(args ...string) string {
+		out, _ := p.run(nil, args...).CombinedOutput() // most of them are refused, and say why
+		says[strings.Join(args, " ")] = string(out)
+		return string(out)
+	}
+	help := run("help")
+	named := regexp.MustCompile(`(?m)^  formward (\w+) <cmd>(?: \[args\])? +(.+)$`).FindAllStringSubmatch(help, -1)
+	if len(named) < 3 {
+		t.Fatalf("the help names %d commands: %s", len(named), help)
+	}
+	for _, one := range named {
+		run(one[1])
+		for _, sub := range strings.Split(one[2], ", ") {
+			run(one[1], sub)
+			run(one[1], sub, "zz-nobody")
+		}
+	}
+	for _, args := range everyCommand {
+		run(args...)
+	}
+	for what, text := range says {
+		if text == "" && what != "user list" {
+			t.Errorf("%q says nothing", what)
+		}
+		if found := speaksOfTheService(text); len(found) > 0 {
+			t.Errorf("ORG-AC29 %q says %s", what, strings.Join(found, "\n\t"))
+		}
+	}
+}
+
+// guides are the files that whoever runs an install reads: the first page, each guide that it
+// or another guide leads to, and the files that are copied and filled in.
+func guides(t *testing.T) (all []string) {
+	t.Helper()
+	all = []string{"README.md", "SECURITY.md", "docs/index.html", ".env.example"}
+	composed, err := filepath.Glob("docker-compose*.yml")
+	if err != nil || len(composed) == 0 {
+		t.Fatalf("no compose file: %v", err)
+	}
+	all = append(all, composed...)
+	links := regexp.MustCompile(`\]\(([\w./-]+\.md)(?:#[\w-]*)?\)`)
+	for i := 0; i < len(all); i++ {
+		for _, m := range links.FindAllStringSubmatch(contentOf(t, all[i]), -1) {
+			to := path.Join(path.Dir(all[i]), m[1])
+			if strings.HasPrefix(to, "docs/") && !slices.Contains(all, to) {
+				all = append(all, to)
+			}
+		}
+	}
+	return all
+}
+
+// TestNoGuideOfAnInstallSpeaksOfTheService: what stands in them for the hosted service alone
+// belongs in a guide of its own, which none of these leads to.
+func TestNoGuideOfAnInstallSpeaksOfTheService(t *testing.T) { // ORG-AC29, ORG-R18
+	t.Parallel()
+	all := guides(t)
+	if len(all) < 12 {
+		t.Errorf("only %q are guides", all)
+	}
+	var met []string
+	for _, file := range all {
+		text, was := mayStay(t, file, contentOf(t, file))
+		met = append(met, was...)
+		for _, one := range speaksOfTheService(text) {
+			t.Errorf("ORG-AC29 %s has %s", file, one)
+		}
+	}
+	allMet(t, met, func(in string) bool { return strings.Contains(in, ".") })
+}
+
+// TestAnUpgradeGainsOnlyWhatTheDesignNames: the program is started on the data of 1.3.0, and
+// once again. The first start adds the columns, the table and the two indexes of design §2,
+// each empty, and the second adds nothing. What the old rows hold is in upgrade_data_test.go.
+func TestAnUpgradeGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, GRD-R3
+	t.Parallel()
+	old, before, after := upgraded(t)
+	columns := func(file string) (all []string) {
+		for table, names := range tables(t, openRead(t, file)) {
+			for _, name := range names {
+				all = append(all, table+"."+name)
+			}
+		}
+		slices.Sort(all)
+		return all
+	}
+	others := func(file string) (all []string) {
+		if err := support.Each(openRead(t, file), "SELECT type || ' ' || name || ' on ' || tbl_name FROM sqlite_master WHERE type != 'table' ORDER BY tbl_name, name", func(row []string) error {
+			all = append(all, row[0])
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return all
+	}
+	since := func(was, is []string) []string {
+		return slices.DeleteFunc(slices.Clone(is), func(one string) bool { return slices.Contains(was, one) })
+	}
+	want := []string{
+		"forms.came_in",
+		"submissions.chat_notice", "submissions.chat_tries", "submissions.chat_until", "submissions.held_until",
+		"submissions.send_tries", "submissions.sending_until", "submissions.unread_text", "submissions.waits_until",
+		"tally.accepted", "tally.held", "tally.month",
+		"waitlist_entries.confirm_owed", "waitlist_entries.send_tries", "waitlist_entries.sending_until", "waitlist_entries.waits_until",
+		"waitlists.came_in",
+	}
+	gained := since(columns(before), columns(after))
+	if !slices.Equal(gained, want) {
+		t.Errorf("ORG-AC29 it gained the columns %q, want %q", gained, want)
+	}
+	if lost := since(columns(after), columns(before)); len(lost) > 0 {
+		t.Errorf("GRD-R3 it lost %q", lost)
+	}
+	now := openRead(t, after)
+	for _, one := range gained {
+		table, column, _ := strings.Cut(one, ".")
+		if n := value(t, now, "SELECT count(*) FROM "+table+" WHERE coalesce("+column+", '') NOT IN ('', 0, '0')"); n != "0" {
+			t.Errorf("ORG-AC29 %s is filled in %s rows", one, n)
+		}
+	}
+	was := slices.DeleteFunc(since(others(before), others(after)), func(one string) bool { return strings.Contains(one, " sqlite_autoindex_") }) // a key's, which its table brings
+	if want := []string{
+		"index idx_submissions_waiting on submissions",
+		"index idx_waitlist_entries_email on waitlist_entries", // phase 1: one person, however the address is written
+		"index idx_waitlist_entries_waiting on waitlist_entries",
+	}; !slices.Equal(was, want) {
+		t.Errorf("ORG-AC29 it gained %q beside the columns, want %q", was, want)
+	}
+
+	whole := func(file string) string {
+		return value(t, openRead(t, file), "SELECT group_concat(type || ' ' || name || ' ' || coalesce(sql, ''), char(10)) FROM (SELECT * FROM sqlite_master ORDER BY type, name)")
+	}
+	p := asOwned(t, postbox.Open(t))
+	again := p.data(oldData)
+	if err := os.WriteFile(again, []byte(contentOf(t, after)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p.startOld(t, old)
+	p.stop()
+	inOneFile(t, openOld(t, again))
+	if was, is := whole(after), whole(again); was != is {
+		t.Errorf("GRD-R3 a second start changed what the file is made of:\n%s\nwas\n%s", is, was)
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -34,7 +35,7 @@ func emptyForm(page answer) (action string, fields url.Values) {
 // theHeld are the messages in the quarantine, in no order.
 func theHeld(t *testing.T, s *store.Store) []string {
 	t.Helper()
-	held, err := s.HeldSubmissions(store.AllForms(), 1000, 0)
+	held, err := s.HeldSubmissions(access.AllForms(), 1000, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +81,7 @@ func TestEmptyingDeletesWhatWasHeldWhenThePageWasDrawn(t *testing.T) { // GRD-AC
 		{"one arrived", "/admin/quarantine", arrive("n1"), []string{"n1"}, "128 submissions deleted. 1 that arrived meanwhile is still held."},
 		{"two arrived", "/admin/quarantine?page=2", arrive("n1", "n2"), []string{"n1", "n2"}, "128 submissions deleted. 2 that arrived meanwhile are still held."},
 		{"an old one was marked as spam", "/admin/quarantine", func(t *testing.T, s *store.Store) {
-			if _, err := s.MarkSpam("old", "agent"); err != nil {
+			if _, err := s.HoldByHand("old", "agent", store.NoLimit()); err != nil {
 				t.Fatal(err)
 			}
 		}, []string{"old"}, "128 submissions deleted. 1 that arrived meanwhile is still held."},
@@ -219,7 +220,7 @@ func TestEmptyingWhileMessagesKeepComing(t *testing.T) { // GRD-AC23, T11's A2
 			if i == come/2 {
 				close(half)
 			}
-			if err := s.CreateHeldSubmission(written(t, "f1", fmt.Sprintf("new-%02d", i), 0, map[string]string{"name": "Later"}), 8, 6, markup); err != nil {
+			if _, err := s.TakeHeldSubmission(written(t, "f1", fmt.Sprintf("new-%02d", i), 0, map[string]string{"name": "Later"}), 8, 6, markup, store.NoLimit()); err != nil {
 				t.Errorf("a message that came meanwhile was not taken: %v", err)
 			}
 		}

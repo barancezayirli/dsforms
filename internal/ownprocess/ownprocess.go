@@ -5,10 +5,14 @@
 // does in one process takes its memory through one lock, so a dozen restores at once
 // each take as long as all of them.
 //
+// Whatever a test starts that could go on by itself ends with the tests (with_us.go).
+//
 // The log is one for a whole process too: what it says is read here (log.go).
 package ownprocess
 
 import (
+	"bytes"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -40,13 +44,23 @@ func Is(t T) bool {
 	if until, ok := t.Deadline(); ok { // it ends before we are ended, and says where it was
 		args = append(args, fmt.Sprint("-test.timeout=", max(time.Until(until)*9/10, time.Second)))
 	}
+	var said []byte
+	var err error
 	// What go test -cover counts there counts here too.
-	args = append(args, "-test.gocoverdir="+flag.Lookup("test.gocoverdir").Value.String())
-	again := exec.Command(os.Args[0], args...)
-	// The race detector would keep it for a second as it ends.
-	again.Env = append(os.Environ(), alone+"="+t.Name(), "GORACE=atexit_sleep_ms=0 "+os.Getenv("GORACE"))
-	said, err := again.CombinedOutput()
-	if err != nil || !strings.Contains(string(said), "--- PASS: "+t.Name()+" (") {
+	counted := Counted(flag.Lookup("test.gocoverdir").Value.String(), func(own string) {
+		again := exec.Command(os.Args[0], append(args, "-test.gocoverdir="+own)...)
+		// The race detector would keep it for a second as it ends.
+		again.Env = append(os.Environ(), alone+"="+t.Name(), "GORACE=atexit_sleep_ms=0 "+os.Getenv("GORACE"))
+		var out bytes.Buffer
+		again.Stdout, again.Stderr = &out, &out
+		var over func()
+		if over, err = Start(again); err == nil {
+			err = again.Wait()
+			over()
+		}
+		said = out.Bytes()
+	})
+	if err = errors.Join(err, counted); err != nil || !strings.Contains(string(said), "--- PASS: "+t.Name()+" (") {
 		t.Errorf("in a process of its own: %v\n%s", err, said)
 	}
 	return false

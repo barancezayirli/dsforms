@@ -4,11 +4,13 @@
 # each failure: a phase end's run is long, and one that stopped at the first would leave the rest for another run), writes each gate's output to its own log and prints one line per gate, plus each failing gate's tail. Passing
 # output never reaches the caller's context.
 #   run-gates.sh [--skip <ERE>] [--force] [--wait[=<seconds>]] [--log-dir <dir>] [--tail <lines>]
-#                [--done <progress file> <task id>] [--since <rev>] [--full]
+#                [--done <progress file> <task id>] [--since <rev>] [--full] [--every]
 # Two levels: `gate=` lines are a task's gates, affected-only where the project can say what a change affects (the
 # tests of the changed packages and the packages depending on them). `gate.full=` lines are the whole suite, run with
 # --full at an epic's end (phase-end.md), in place of the gate= lines; a project with none runs its gate= lines either
 # way. gate.always=, the test check and mutation= run at both levels.
+# --every runs every one of a task's gates past a failure, as --full does: for a builder who changed a test, whose test
+# check stays red until the test author has judged it. The rest, how long each test takes too, is checked all the same.
 # --skip drops gates whose command matches (for example `--skip e2e` when no UI or mocks changed). A
 # `gate.always=<command>` line is a gate --skip never drops, for a check an affected-only run would miss (a CSS audit);
 # it runs in its place in the order and counts like any other gate. Where the test stage ever ran, `wf test-check`
@@ -45,8 +47,9 @@
 # (the JUnit XML, or `go test -json` lines, the gate's test runner writes), a gate that passed fails when a report it wrote has a test over the
 # limit that is not marked slow (`slow_mark=<ERE>` on the test's name; slow tests are left out of a task's run, so one
 # over the limit is unmarked). On a busy computer a test's time among the others says little: a clock beside the gate
-# says how many times slower than idle the computer was, the limit is that many times longer, and each still over it (the first 60)
-# is run alone first, by its alone= line below, up to three times: within the limit once, it is noted and the gate passes. The time alone
+# says how many times slower than idle the computer was, the limit is that many times longer, and each still over it (the first 1000)
+# is run alone first, by its alone= line below, up to three times: within the limit once, it is noted and the gate passes. More than
+# eight are first timed eight at a time, and only one that isn't within the limit beside the others is run alone. The time alone
 # is the command's "took <n>s" line, or else the whole command's. When a gate fails and `alone.<glob>=<command with {test}>` lines are set (the glob
 # matches the JUnit report that named the test, so each runner gets its own command; `alone=` is the fallback for a
 # report no glob matches), each failed test in its reports (the first five) is run alone, only to classify it:
@@ -57,7 +60,7 @@
 # Exit: 0 all passed, 1 a gate failed, 2 nothing to run (no gates, or all skipped), 3 another run holds the lock.
 root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
 conf="$root/.claude/workflow.conf"
-skip='' logs='' tail_n=40 done_file='' done_task='' force='' wait='' since='' full=''
+skip='' logs='' tail_n=40 done_file='' done_task='' force='' wait='' since='' full='' every=''
 need() { [ "$1" -ge "$2" ] || { echo "run-gates: $3 needs $(( $2 - 1 )) value(s)" >&2; exit 2; }; }
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -72,7 +75,8 @@ while [ $# -gt 0 ]; do
     --tail) need $# 2 "$1"; tail_n=$2; shift 2 ;;
     --done) need $# 3 "$1"; done_file=$2; done_task=$3; shift 3 ;;
     --since) need $# 2 "$1"; since=$2; shift 2 ;;
-    --full) full=1; shift ;;
+    --full) full=1; every=1; shift ;;
+    --every) every=1; shift ;;
     *) echo "run-gates: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -340,7 +344,7 @@ load_start=$(load)
 echo "gates: load ${load_start:-?} at start, $(getconf _NPROCESSORS_ONLN 2>/dev/null || echo '?') cores"
 loads() { printf '(load %s at start, %s at end)' "${load_start:-?}" "$(load)"; }
 
-[ -n "$logs" ] || logs="${TMPDIR:-/tmp}/workflow-gates/$(basename "$root")-$(date +%Y%m%d-%H%M%S)"
+[ -n "$logs" ] || logs="${TMPDIR:-/tmp}/workflow-gates/$(basename "$root")-$(date +%Y%m%d-%H%M%S)-$$"
 mkdir -p "$logs"
 
 # alone_command <report path>: the command that runs one failed test of that report alone: the first alone.<glob>=
@@ -408,19 +412,47 @@ classify_failures() {
   done <<<"$names"
 }
 
+# time_together <gate number> <names>: runs each of the tests once, slow_together at a time, and leaves the seconds of
+# each that passed in <logs>/<gate>-slow-<n>.beside. Within the limit beside others is within it alone, when nothing is
+# taken off for a busy computer: the others are part of what makes it busy.
+slow_together=8
+time_together() {
+  local rep t secs k worker log whole
+  for ((worker = 0; worker < slow_together; worker++)); do
+    (
+      k=0
+      while IFS=$'\t' read -r rep t secs; do
+        k=$((k + 1))
+        [ $((k % slow_together)) -eq "$worker" ] && [ $k -le "${WORKFLOW_SLOW_ALONE:-1000}" ] || continue
+        log=$(printf '%s/%02d-slow-%d' "$logs" "$1" "$k")
+        run_alone "$rep" "$t" "$log-beside.log"
+        [ "$alone_state" = passed ] || continue
+        whole=$(sed -nE 's/^([0-9]+(\.[0-9]+)?)s passed, the computer was .*/\1/p' "$log-beside.log" | tail -1)
+        echo "${whole:-$alone_secs}" > "$log.beside"
+      done <<<"$2"
+    ) &
+  done
+  wait
+}
+
 # judge_slow <marker> <gate number>: a task's gates leave the slow tests out, so a test over slow_limit in a report this
 # gate wrote is one nobody marked, unless only the busy computer made it slow: its time alone decides. Prints a line for
 # each; fails when one is over the limit alone too, or its time alone isn't known.
 judge_slow() {
-  local names rep t secs k=0 log bad=0 code best over
+  local names rep t secs k=0 log bad=0 code best over beside
   over=$(awk -v l="$slow_limit" -v s="${slower:-1}" 'BEGIN { print l * (s > 1 ? s : 1) }')
   names=$(cd "$root" && "$WORKFLOW_SCRIPTS/wf" junit slow --with-report --limit "$over" \
     ${slow_mark:+--exempt "$slow_mark"} --newer-than "$1" "${junits[@]}" 2>&1); code=$?
   [ $code -ne 0 ] || return 0
   [ $code -eq 1 ] || { echo "$names"; return 1; }
+  if can_run_alone && [ "$(grep -c . <<<"$names")" -gt "$slow_together" ]; then time_together "$2" "$names"; fi
   while IFS=$'\t' read -r rep t secs; do
     k=$((k + 1)); log=$(printf '%s/%02d-slow-%d.log' "$logs" "$2" "$k")
-    if [ $k -gt 60 ] || ! can_run_alone; then
+    if beside=$(cat "${log%.log}.beside" 2>/dev/null) && awk -v a="$beside" -v l="$slow_limit" 'BEGIN { exit !(a + 0 <= l + 0) }'; then
+      echo "note: $t took ${secs}s among the others and ${beside}s beside $((slow_together - 1)) others; the computer was busy, the test isn't slow"
+      continue
+    fi
+    if [ $k -gt "${WORKFLOW_SLOW_ALONE:-1000}" ] || ! can_run_alone; then
       echo "slow: $t took ${secs}s, over slow_limit=${slow_limit}s and not marked slow ($rep)"; bad=1; continue
     fi
     best=''
@@ -471,6 +503,7 @@ for j in "${!gates[@]}"; do
   fi
   if [ $status -ne 0 ] && [ -n "$slow_out" ]; then
     printf 'FAIL %d/%d %s (%ds, a test over slow_limit)\n%s\n' "$i" "$total" "$cmd" "$secs" "$slow_out"
+    if [ -n "$every" ]; then failed+=("$i/$total"); continue; fi
     printf -- '---\ngates: failed at %d/%d; mark each slow test slow (guides/testing.md §8) so a task'"'"'s gates leave it out, or make it faster; later gates not run %s\n' "$i" "$total" "$(loads)"
     exit 1
   fi
@@ -478,7 +511,7 @@ for j in "${!gates[@]}"; do
     printf 'FAIL %d/%d %s (%ds, exit %d)\nlog: %s\n--- last %d lines ---\n' "$i" "$total" "$cmd" "$secs" "$status" "$log" "$tail_n"
     tail -n "$tail_n" "$log"
     classify_failures "$marker" "$i"
-    if [ "$level" = gate.full ]; then failed+=("$i/$total"); continue; fi
+    if [ -n "$every" ]; then failed+=("$i/$total"); continue; fi
     printf -- '---\ngates: failed at %d/%d; later gates not run %s\n' "$i" "$total" "$(loads)"
     exit 1
   fi

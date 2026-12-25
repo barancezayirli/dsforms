@@ -5,7 +5,9 @@ fail=0; n=0; tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 unset WORKFLOW_BASE WORKFLOW_SLOT
 g() { git -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
 fresh() { # <conf lines…>: a repository on feature/phase-0, one commit past main, with that conf committed
-  rm -rf "$tmp/r"; mkdir -p "$tmp/r/.claude"; cd "$tmp/r" || exit 1
+  # The logs of a run are named after the repository's folder and the second, and here every folder has one name: with the
+  # place for them shared, a run beside this one (another checkout's gates), or the case before, writes into the same logs.
+  export TMPDIR="$tmp/logs"; rm -rf "$tmp/r" "$TMPDIR"; mkdir -p "$TMPDIR" "$tmp/r/.claude"; cd "$tmp/r" || exit 1
   git init -q -b main; printf '%s\n' "$@" > .claude/workflow.conf; echo ran.log > .gitignore
   g add -A; g commit -qm init; git switch -qc feature/phase-0; echo a > a.txt; g add -A; g commit -qm a
 }
@@ -46,9 +48,22 @@ want 1 "FAIL 3/3" "--full shows the last failure's log too" "$gates" --full
 : > ran.log; want 1 "" "--full saves no pass after a failure" "$gates" --full
 [ -s ran.log ] || { echo "FAIL a failed --full run was saved as a pass"; fail=1; }
 
+# --every does the same for a task's gates: a builder who changed a test has the test check red until the test author
+# has judged it, and still needs the rest, how long each test takes too.
+fresh 'gate=echo one >> ran.log; false' 'gate=echo two >> ran.log' 'gate=echo three >> ran.log; false'
+want 1 "gates: 2 failed (1/3 3/3), every gate ran" "--every runs every gate of a task past a failure" "$gates" --every
+[ "$(tr '\n' ' ' < ran.log)" = "one two three " ] || { echo "FAIL --every stopped early: $(tr '\n' ' ' < ran.log)"; fail=1; }
+: > ran.log; want 1 "" "--every saves no pass after a failure" "$gates" --every
+[ -s ran.log ] || { echo "FAIL a failed --every run was saved as a pass"; fail=1; }
+echo "# progress" > p.md; g add p.md; g commit -qm p
+want 1 "every gate ran" "--every with --done" "$gates" --every --done p.md T1
+grep -q done p.md && { echo "FAIL a failed --every run wrote a done line"; fail=1; }
+
 fresh 'gate=echo task >> ran.log' 'gate.always=echo always >> ran.log' 'gate.full=echo full >> ran.log'
 want 0 "all 2 passed" "a task's gates" "$gates"
 [ "$(tr '\n' ' ' < ran.log)" = "task always " ] || { echo "FAIL the task level ran: $(tr '\n' ' ' < ran.log)"; fail=1; }
+: > ran.log; want 0 "all 2 passed" "--every is of a task's gates, not the full ones" "$gates" --every --force
+[ "$(tr '\n' ' ' < ran.log)" = "task always " ] || { echo "FAIL --every ran: $(tr '\n' ' ' < ran.log)"; fail=1; }
 : > ran.log; want 0 "all 2 passed" "--full" "$gates" --full
 [ "$(tr '\n' ' ' < ran.log)" = "always full " ] || { echo "FAIL the full level ran: $(tr '\n' ' ' < ran.log)"; fail=1; }
 
@@ -154,21 +169,42 @@ mkdir -p internal/a; echo one > internal/a/a_test.go; g add -A; g commit -qm $'t
 want 0 "test-check" "the test check runs" "$gates"
 echo two > internal/a/a_test.go; g commit -qam build
 want 1 "a_test.go changed since" "a changed test fails the gates" "$gates"
+want 1 "gates: 1 failed (1/2), every gate ran" "--every runs the rest after the test check" "$gates" --every
 
 # Slow and failed tests.
 fresh 'gate=mkdir -p w && printf "%s\n" "{\"Action\":\"pass\",\"Package\":\"p\",\"Test\":\"TestA\",\"Elapsed\":30}" > w/r.jsonl' 'slow_limit=10' 'slow_mark=^TestSlow_' 'junit=w/*.jsonl'
 want 1 "a test over slow_limit" "an unmarked slow test fails" "$gates"
+want 1 "gates: 1 failed (1/1), every gate ran" "--every goes on after a slow test too" "$gates" --every
 # Over the limit in a full run says little on a busy computer: the test's own time, run alone, decides.
 slow_report='gate=mkdir -p w && printf "%s\n" "{\"Action\":\"pass\",\"Package\":\"p\",\"Test\":\"TestA\",\"Elapsed\":30}" "{\"Action\":\"pass\",\"Package\":\"p\",\"Test\":\"TestB\",\"Elapsed\":31}" > w/r.jsonl'
 fresh "$slow_report" 'gate=echo later >> ran.log' 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo {test} >> ran.log; echo took 1.5s; echo 1 test passed'
 want 0 "p TestA took 30.0s among the others and 1.5s alone" "a test that is quick alone passes, and is named" "$gates"
 [ "$(tr '\n' ' ' < ran.log)" = "p TestA p TestB later " ] || { echo "FAIL quick alone: ran $(tr '\n' ' ' < ran.log)"; fail=1; }
-# On a very busy computer many are over the limit: each is run alone, up to 60 of them.
+# On a very busy computer many are over the limit: each is run alone, up to a number of them that no full run comes to (280 were seen).
 many() { printf 'gate=mkdir -p w && for n in $(seq %s); do printf "{\\"Action\\":\\"pass\\",\\"Package\\":\\"p\\",\\"Test\\":\\"Test%%s\\",\\"Elapsed\\":30}\\n" "$n"; done > w/r.jsonl' "$1"; }
 fresh "$(many 60)" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo took 1s; echo 1 test passed'
-want 0 "p Test60 took 30.0s among the others and 1s alone" "60 tests that are quick alone pass" "$gates"
-fresh "$(many 61)" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo took 1s; echo 1 test passed'
-want 1 "a test over slow_limit" "more than 60 slow tests fail the gate" "$gates"
+want 0 "p Test60 took 30.0s among the others and 1s beside 7 others" "60 tests that are quick alone pass" "$gates"
+fresh "$(many 300)" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo took 1s; echo 1 test passed'
+want 0 "p Test300 took 30.0s among the others and 1s beside 7 others" "300 tests that are quick alone pass" "$gates"
+fresh "$(many 4)" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo took 1s; echo 1 test passed'
+want 1 "a test over slow_limit" "one more slow test than are run alone fails the gate" env WORKFLOW_SLOW_ALONE=3 "$gates"
+# More than eight are timed eight at a time first: within the limit beside others is within it alone. The rest are timed alone.
+together='n=$(ls now.* 2>/dev/null | grep -c .); echo $n >> beside.log; touch now.$$; sleep 0.5; rm now.$$'
+fresh "$(many 16)" 'slow_limit=10' 'junit=w/*.jsonl' "alone.*.jsonl=$together; echo {test} >> ran.log; echo took 1s; echo 1 test passed"
+want 0 "p Test16 took 30.0s among the others and 1s beside 7 others" "16 tests are timed beside each other" "$gates"
+[ "$(sort -u ran.log | grep -c .) $(grep -c . ran.log)" = "16 16" ] || { echo "FAIL together: $(grep -c . ran.log) runs of $(sort -u ran.log | grep -c .) tests, want 16 of 16"; fail=1; }
+[ "$(sort -n beside.log | tail -1)" -ge 3 ] && [ "$(sort -n beside.log | tail -1)" -le 7 ] || { echo "FAIL together: at most $(sort -n beside.log | tail -1) others beside one, want 3 to 7"; fail=1; }
+fresh "$(many 9)" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo {test} >> ran.log; case {test} in *Test4) [ $(grep -c "Test4$" ran.log) = 1 ] && echo took 12s || echo took 6s ;; *) echo took 1s ;; esac; echo 1 test passed'
+want 0 "p Test4 took 30.0s among the others and 6s alone" "one that is over the limit beside others is judged alone" "$gates"
+fresh "$(many 9)" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=case {test} in *Test4) echo took 12s ;; *) echo took 1s ;; esac; echo 1 test passed'
+want 1 "slow: p Test4 took 30.0s, 12s alone at best" "one that is over it alone too fails the gate" "$gates"
+# Beside others the time counts as it was: what is taken off for a busy computer grows with the others.
+fresh "$(many 9)" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo {test} >> ran.log; case {test} in *Test4) echo "14.00s passed, the computer was 2.0 times slower than idle"; echo took 7s ;; *) echo took 1s ;; esac; echo 1 test passed'
+want 0 "p Test4 took 30.0s among the others and 7s alone" "beside others nothing is taken off for a busy computer" "$gates"
+fresh "$(many 9)" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=echo {test} >> ran.log; echo took 1s; case {test} in *Test4) [ $(grep -c "Test4$" ran.log) = 1 ] && { echo 1 test failed; exit 1; } ;; esac; echo 1 test passed'
+want 0 "p Test4 took 30.0s among the others and 1s alone" "one that fails beside others is judged alone" "$gates"
+fresh "$(many 9)" 'slow_limit=10' 'junit=w/*.jsonl' 'alone.*.jsonl=case {test} in *Test4) echo 1 test failed; exit 1 ;; esac; echo took 1s; echo 1 test passed'
+want 1 "a test over slow_limit" "one that fails alone too fails the gate" "$gates"
 # The computer's slowness during the gate is taken out before a test counts as over the limit. A wf that says "4 times
 # slower" stands in for a busy computer.
 mkdir -p "$tmp/busy/scripts"; cp "$gates" "$tmp/busy/scripts/"; ln -s "$here/../tool" "$tmp/busy/tool"; ln -s "$here/wf" "$tmp/busy/scripts/realwf"

@@ -100,7 +100,8 @@ skip left in the task's diff and every change to a file of the `Tests:` commit, 
 to `test-author` again, fresh, which restores a test whose change the spec doesn't support, accepts one whose reason holds, and sends unfinished code
 back to the builder. It records what it accepts in an empty commit: `Tests: <task id>`, a `Test accepted: <path>`
 line per test file, and a `Skip ok: <path>: <the line>` line per stub or skip that belongs in the code. A test
-file is checked against its own newest `Tests:` commit or accept line, and only when the branch changed it.
+file is checked against what it should be after every `Tests:` commit and accept line of the branch, and only when the branch changed it.
+A merge of two tasks needs no new accept line when it is exactly what git makes of both sides' accepted changes; a line changed, or one side dropped, while merging does.
 
 **Follow-up tests** (`Mode: add`): after the first tests, every further test of the task (a review finding's, the cross
 cases a merge brings) is written by `test-author`, from what
@@ -110,7 +111,7 @@ the builder.
 ## 8. Slow tests, and tests that depend on the machine
 
 - **A slow test is marked, and a task's gates leave it out.** A test is slow when it drives a long flow, imports thousands of rows, or waits on wall time. A Go one is named `TestSlow_…`; the full gate at the phase's end runs it. The test author marks them; a builder who adds one marks it.
-- **An unmarked slow test fails the gate** once `slow_limit=` in `workflow.conf` is on: mark it, or make it faster. It is never a reason to raise the limit. The gate judges a test by its time alone: one over the limit among the others is run up to three times by itself, and its best time counts, divided by how much slower than idle the computer was meanwhile, since a busy computer makes any test slow.
+- **An unmarked slow test fails the gate** once `slow_limit=` in `workflow.conf` is on: mark it, or make it faster. It is never a reason to raise the limit. The gate judges a test by its time alone: one over the limit among the others is run up to three times by itself, and its best time counts, divided by how much slower than idle the computer was meanwhile, since a busy computer makes any test slow. More than eight are first timed eight at a time, with nothing taken off; one within the limit there is within it alone, and only the others are run by themselves.
 - **No test depends on how fast the machine is.** This computer is never quiet. Wait for a named condition (a value reached, a count past a baseline captured before the action) with a deadline that names what it waited for, never a sleep or a longer timeout; use the fake clock for timers. Never wait for a queue to be empty or a stream to stop. A test whose result changes with load is a bug in the test.
 - **A test that fails in a task's gates and passes alone is a bug** (isolation: shared state, a port, a temp folder, an order; or timing), and goes to the test author that round. It is never rerun to green. `run-gates.sh` runs each failed test once, alone, only to say which it is; the gate stays failed either way.
 

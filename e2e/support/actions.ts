@@ -4,7 +4,7 @@ import type { App } from './app.ts';
 import { letIn } from './letin.ts';
 import { newForm, write } from './made.ts';
 import { openMenu, place } from './menu.ts';
-import { main } from './parts.ts';
+import { bar, button, field, heldPanel, main, rowOf, says, senders } from './parts.ts';
 import { seed, type Seeded } from './seed.ts';
 import { signIn } from './signin.ts';
 import { expect } from './test.ts';
@@ -28,17 +28,13 @@ export interface Action {
   run(doing: Doing): Promise<void>;
 }
 
-const press = (page: Page, name: string | RegExp) => main(page).getByRole('button', { name, ...(typeof name === 'string' && { exact: true }) });
-const field = (page: Page, name: string) => main(page).getByLabel(name, { exact: true });
-const says = (page: Page, words: string | RegExp) => expect(page.getByText(words).filter({ visible: true }).first(), `it says "${words}"`).toBeVisible();
-const rowOf = (page: Page, words: string) => main(page).locator('tbody tr').filter({ hasText: words });
 const gone = async (page: Page, path: string) => expect((await page.request.get(path)).status(), `${path} is gone`).toBe(404);
 const inbox = (d: Seeded) => `/admin/forms/${d.form.id}`;
 const waitlist = (d: Seeded) => `/admin/waitlists/${d.waitlist.id}`;
 const held = (d: Seeded) => `/admin/quarantine?sel=${d.held.id}`;
-const senders = async (page: Page, path: string) => {
+const sendersAt = async (page: Page, path: string) => {
   await page.goto(path);
-  return main(page).locator('tbody .person-name').allInnerTexts();
+  return senders(page);
 };
 /** The message of `seed` is in the inbox, and is not new any more. */
 const isRead = async (page: Page, d: Seeded) => {
@@ -69,7 +65,7 @@ export const actions: Record<string, Action[]> = {
     { name: 'make a form', post: '/admin/forms/new', run: async ({ page }) => {
       await page.goto('/admin/forms/new');
       await field(page, 'Name').fill('Made here');
-      await press(page, 'Create form').click();
+      await button(page, 'Create form').click();
       await page.waitForURL(/\/admin\/forms\/[^/]+\/edit$/);
       await says(page, 'Form created.');
       await expect(field(page, 'Name')).toHaveValue('Made here');
@@ -80,7 +76,7 @@ export const actions: Record<string, Action[]> = {
       await main(page).getByText('Strict · 4', { exact: true }).first().click();
       await field(page, 'Webhook URL').fill('https://chat.example/hook'); // without one no format is kept
       await field(page, 'Webhook format').selectOption('discord');
-      await press(page, 'Save changes').click();
+      await button(page, 'Save changes').click();
       await says(page, 'Saved.');
       await expect(field(page, 'Name')).toHaveValue('Another name');
       await expect(main(page).getByRole('radio', { name: 'Strict · 4' })).toBeChecked();
@@ -89,7 +85,7 @@ export const actions: Record<string, Action[]> = {
     { name: 'try the chat address of a form', post: '/admin/forms/{id}/test-webhook', run: async ({ page }) => {
       const id = await newForm(page, { name: 'With a chat', webhook_url: 'http://127.0.0.1:9/hook', webhook_format: 'slack' });
       await page.goto(`/admin/forms/${id}/edit`);
-      await press(page, 'Test webhook').click();
+      await button(page, 'Test webhook').click();
       await says(page, /^Failed: /); // nothing listens there; one that answers is in forms.spec.ts
     } },
     { name: 'copy the address of a form', run: async ({ page, app, d, scripts }) => {
@@ -109,7 +105,7 @@ export const actions: Record<string, Action[]> = {
     { name: 'mark every message of a form as read', post: '/admin/forms/{id}/read-all', run: async ({ page, d }) => {
       await page.goto(inbox(d));
       await expect(rowOf(page, 'A visitor').getByText('new', { exact: true })).toBeVisible();
-      await press(page, 'Mark all read').click();
+      await button(page, 'Mark all read').click();
       await isRead(page, d);
     } },
     { name: 'open a message, which reads it', run: async ({ page, d }) => {
@@ -122,7 +118,7 @@ export const actions: Record<string, Action[]> = {
     } },
     { name: 'delete a message where it is read', post: '/admin/submissions/{id}/delete', run: async ({ page, d, sure }) => {
       await page.goto(`${inbox(d)}/submissions/${d.message.id}`);
-      await sure(press(page, 'Delete submission'));
+      await sure(button(page, 'Delete submission'));
       await says(page, /^Submission deleted\./);
       await gone(page, `${inbox(d)}/submissions/${d.message.id}`);
     } },
@@ -130,14 +126,14 @@ export const actions: Record<string, Action[]> = {
       await write(page, d.form.id, [{ name: 'Ada', message: 'One question' }, { name: 'Kenji', message: 'Another question' }]);
       await page.goto(inbox(d));
       for (const who of ['Ada', 'Kenji']) await rowOf(page, who).locator('label').click();
-      await sure(press(page, 'Delete'));
+      await sure(button(page, 'Delete'));
       await says(page, '2 submissions deleted.');
-      expect(await senders(page, inbox(d))).toEqual(['A visitor']);
+      expect(await sendersAt(page, inbox(d))).toEqual(['A visitor']);
     } },
     { name: 'choose 50 rows a page', run: async ({ page, d, scripts }) => {
       await page.goto(inbox(d));
       await main(page).getByLabel('Rows').selectOption('50');
-      if (!scripts) await press(page, 'Show').click();
+      if (!scripts) await button(page, 'Show').click();
       await page.waitForURL((url) => url.searchParams.get('size') === '50');
       await expect(main(page).getByLabel('Rows')).toHaveValue('50');
     } },
@@ -160,14 +156,14 @@ export const actions: Record<string, Action[]> = {
     } },
     { name: 'delete a form', post: '/admin/forms/{id}/delete', run: async ({ page, d, sure }) => {
       await page.goto(`${inbox(d)}/edit`);
-      await sure(press(page, 'Delete form'));
+      await sure(button(page, 'Delete form'));
       await page.waitForURL('**/admin/forms');
       await says(page, 'Form deleted.');
       await gone(page, inbox(d));
     } },
     { name: 'send a message as a visitor', post: '/f/{formID}', run: async ({ page, d }) => {
       await visits(page, `/f/${d.form.id}`, { name: 'Ada', email: 'ada@example.com', message: 'A question about my order' });
-      expect(await senders(page, inbox(d))).toContain('Ada');
+      expect(await sendersAt(page, inbox(d))).toContain('Ada');
     } },
   ],
 
@@ -175,24 +171,24 @@ export const actions: Record<string, Action[]> = {
     { name: 'open a held message', run: async ({ page, d }) => {
       await page.goto('/admin/quarantine');
       await rowOf(page, d.form.name).locator('.person-name').click();
-      await expect(page.locator('#held-panel').getByText(d.held.from).first()).toBeVisible();
+      await expect(heldPanel(page).getByText(d.held.from).first()).toBeVisible();
       await page.waitForURL((url) => url.searchParams.get('sel') === d.held.id);
     } },
     { name: 'give a held message back', post: '/admin/quarantine/{id}/restore', run: async ({ page, d }) => {
       await page.goto(held(d));
-      await page.locator('#held-panel').getByRole('button', { name: 'Not spam', exact: true }).click();
+      await heldPanel(page).getByRole('button', { name: 'Not spam', exact: true }).click();
       await says(page, /^Restored to /);
-      expect(await senders(page, inbox(d))).toContain('A seller');
+      expect(await sendersAt(page, inbox(d))).toContain('A seller');
     } },
     { name: 'report a mistake', post: '/admin/quarantine/{id}/report', run: async ({ page, app, d }) => {
       await page.goto(held(d));
-      await page.locator('#held-panel').getByRole('button', { name: 'Report a mistake' }).click();
+      await heldPanel(page).getByRole('button', { name: 'Report a mistake' }).click();
       await says(page, 'Logged as a false positive.');
       expect(app.output()).toContain(`FALSE POSITIVE reported for submission ${d.held.id}`);
     } },
     { name: 'delete the open held message', post: '/admin/quarantine/delete', run: async ({ page, d, sure }) => {
       await page.goto(held(d));
-      await sure(page.locator('#held-panel').getByRole('button', { name: 'Delete', exact: true }));
+      await sure(heldPanel(page).getByRole('button', { name: 'Delete', exact: true }));
       await says(page, '1 submission deleted.');
       await page.goto('/admin/quarantine?size=100');
       await expect(rowOf(page, d.form.name)).toHaveCount(0);
@@ -202,14 +198,14 @@ export const actions: Record<string, Action[]> = {
       await page.goto('/admin/quarantine?size=100');
       await expect(rowOf(page, d.form.name)).toHaveCount(2);
       for (const n of [0, 1]) await rowOf(page, d.form.name).nth(n).locator('label').click();
-      await sure(page.locator('.bar').getByRole('button', { name: 'Delete', exact: true }));
+      await sure(bar(page).getByRole('button', { name: 'Delete', exact: true }));
       await says(page, '2 submissions deleted.');
       await page.goto('/admin/quarantine?size=100');
       await expect(rowOf(page, d.form.name)).toHaveCount(0);
     } },
     { name: 'make a rule from a held message', post: '/admin/rules', run: async ({ page, d }) => {
       await page.goto(held(d));
-      await page.locator('#held-panel').getByRole('button', { name: 'Block this sender' }).click();
+      await heldPanel(page).getByRole('button', { name: 'Block this sender' }).click();
       await says(page, /^Blocked|^Rule added/);
       await page.goto('/admin/rules');
       await expect(main(page).getByRole('button', { name: new RegExp(`^Remove rule .*${d.held.from}`) })).toBeVisible();
@@ -223,7 +219,7 @@ export const actions: Record<string, Action[]> = {
     } },
     { name: 'empty the quarantine', post: '/admin/quarantine/empty', run: async ({ page, sure }) => {
       await page.goto('/admin/quarantine');
-      await sure(press(page, 'Empty quarantine'));
+      await sure(button(page, 'Empty quarantine'));
       await says(page, /^\d+ submissions? deleted\.$/);
       await says(page, 'Quarantine is clear');
     } },
@@ -233,14 +229,14 @@ export const actions: Record<string, Action[]> = {
     { name: 'make a waitlist', post: '/admin/waitlists/new', run: async ({ page }) => {
       await page.goto('/admin/waitlists/new');
       await field(page, 'Name').fill('Made here');
-      await press(page, 'Create waitlist').click();
+      await button(page, 'Create waitlist').click();
       await page.waitForURL(/\/admin\/waitlists\/[^/]+\/edit$/);
       await expect(field(page, 'Name')).toHaveValue('Made here');
     } },
     { name: "change a waitlist's settings", post: '/admin/waitlists/{id}/edit', run: async ({ page, d }) => {
       await page.goto(`${waitlist(d)}/edit`);
       await field(page, 'Name').fill('Launch in May');
-      await press(page, 'Save changes').click();
+      await button(page, 'Save changes').click();
       await says(page, 'Saved.');
       await expect(field(page, 'Name')).toHaveValue('Launch in May');
     } },
@@ -257,7 +253,7 @@ export const actions: Record<string, Action[]> = {
       await page.goto(`${waitlist(d)}/broadcast`);
       await field(page, 'Subject').fill('It is time');
       await field(page, 'Text').fill('Come and see.');
-      await sure(press(page, 'Send to 1 person'));
+      await sure(button(page, 'Send to 1 person'));
       await page.waitForURL(/\/broadcasts\/[^/]+$/);
       await expect(main(page).getByRole('heading', { name: 'It is time' })).toBeVisible();
       await says(page, 'Come and see.');
@@ -272,7 +268,7 @@ export const actions: Record<string, Action[]> = {
     } },
     { name: 'delete a waitlist', post: '/admin/waitlists/{id}/delete', run: async ({ page, d, sure }) => {
       await page.goto(`${waitlist(d)}/edit`);
-      await sure(press(page, 'Delete waitlist'));
+      await sure(button(page, 'Delete waitlist'));
       await says(page, 'Waitlist deleted.');
       await gone(page, waitlist(d));
     } },
@@ -290,7 +286,7 @@ export const actions: Record<string, Action[]> = {
       await field(page, 'User name').fill(`${d.user.username}-too`);
       await field(page, 'Password').fill(password);
       await field(page, 'The same password again').fill(password);
-      await press(page, 'Add user').click();
+      await button(page, 'Add user').click();
       await says(page, 'User added.');
       await expect(rowOf(page, `${d.user.username}-too`)).toHaveCount(1);
     } },
@@ -335,7 +331,7 @@ export const actions: Record<string, Action[]> = {
     { name: 'sign out', post: '/admin/logout', run: async ({ page }) => {
       await page.goto('/admin/forms');
       await openMenu(page);
-      await page.getByRole('button', { name: 'Log out' }).click();
+      await page.getByRole('button', { name: 'Sign out' }).click();
       await page.waitForURL('**/admin/login');
       await page.goto('/admin/forms');
       expect(new URL(page.url()).pathname, 'signed out').toBe('/admin/login');
@@ -353,7 +349,7 @@ export const actions: Record<string, Action[]> = {
       const file = main(page).locator('input[type=file]');
       if (!scripts) await expect(file, 'the field for the file').toBeVisible(); // with one, a box to drop it on stands there
       await file.setInputFiles({ name: 'copy.db', mimeType: 'application/octet-stream', buffer: Buffer.from(copy, 'latin1') });
-      await sure(press(page, /^Restore/));
+      await sure(button(page, /^Restore/));
       await page.waitForURL('**/admin/login');
       await says(page, 'Everything is back as it was when the copy was made.');
       await signIn(page);
@@ -366,7 +362,7 @@ export const actions: Record<string, Action[]> = {
       await field(page, 'Current password').fill('admin');
       await field(page, 'New password').fill(password);
       await field(page, 'The same password again').fill(password);
-      await press(page, 'Save password').click();
+      await button(page, 'Save password').click();
       await says(page, 'Password updated.');
       await page.context().clearCookies();
       await signIn(page, { username: 'admin', password });
@@ -388,12 +384,15 @@ export const hooks: Record<string, string> = {
   autosubmit: 'choose 50 rows a page',
   bulk: 'delete two messages together', 'bulk-item': 'delete two messages together', 'bulk-action': 'delete two messages together',
   'bulk-all': 'ticks what can be ticked one by one', 'bulk-count': 'says how many are ticked, which can be seen',
-  ...Object.fromEntries(['confirm', 'confirm-title', 'confirm-names', 'confirm-named', 'confirm-one', 'confirm-many'].map((name) => [name, 'asks first; without a script it is done at once'])),
+  ...Object.fromEntries(['confirm', 'confirm-title', 'confirm-yes', 'confirm-names', 'confirm-named', 'confirm-one', 'confirm-many'].map((name) => [name, 'asks first; without a script it is done at once, but for Remove and Leave, which ask on a page'])),
+  ask: 'Remove and Leave ask on a page of the server (service-ways.spec.ts)',
   copy: 'copy the address of a form', 'copy-text': 'copy the address of a form', 'copy-label': 'copy the address of a form',
   drawer: 'open a message, which reads it', step: 'open a message, which reads it', 'row-open': 'open a message, which reads it', 'drawer-close': 'closes only what a script opened',
   dropzone: 'take a copy, and restore it', 'dropzone-name': 'take a copy, and restore it', 'dropzone-size': 'take a copy, and restore it', 'dropzone-verb': 'take a copy, and restore it', 'dropzone-submit': 'take a copy, and restore it',
   'held-link': 'open a held message', 'held-row': 'open a held message', 'held-back': 'a link back to the list (quarantine.spec.ts)',
   'menu-toggle': 'open every place of the menu', 'menu-close': 'a link that closes it (look.spec.ts)',
+  'shows-save': 'give a member another role; without a script the button is always there (organizations.spec.ts)',
+  switch: 'the menu of organizations is a disclosure of the browser, which opens and closes without it (organizations.spec.ts)',
   search: 'a key that goes to the search, which can be pressed',
   strength: 'advice; what a password needs is written under it', 'strength-min': 'advice; what a password needs is written under it',
   'test-webhook': 'try the chat address of a form', 'test-result': 'try the chat address of a form',

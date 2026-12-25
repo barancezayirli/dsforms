@@ -63,7 +63,9 @@ Every state the phase built, opened by `ui-checker` at its widths and themes, sc
 
 ## 8. Merge and close
 
-When no fix is open and the full gate passed on the branch's head:
+When no fix is open, the full gate passed on the branch's head, and GitHub's run of that same commit has finished green
+(`gh run list --commit <sha>`). The minimum of test coverage for each package is checked only there. Push nothing more to
+the branch until it has finished: a new push cancels it.
 
 1. On `release/formward`: `git merge --no-ff feature/phase-N`. The tree is the one the gates passed on; if it isn't (the release branch moved), run them again.
 2. `run-gates.sh --wait --full --done planning/progress/phase-N.md phase-N` (the base moved, so they run again).

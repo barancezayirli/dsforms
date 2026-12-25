@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -26,8 +28,11 @@ const userContextKey contextKey = "user"
 // SessionStore is the interface the auth package needs from the store.
 type SessionStore interface {
 	GetSession(token string) (userID string, err error)
-	GetUserByID(id string) (store.User, error)
+	GetUserByID(id string) (access.User, error)
 }
+
+// SessionLife is how long a sign-in lasts: the session and its cookie.
+const SessionLife = 30 * 24 * time.Hour
 
 // CreateSessionCookie wraps a session token in an HTTP cookie.
 func CreateSessionCookie(token, baseURL string) *http.Cookie {
@@ -35,7 +40,7 @@ func CreateSessionCookie(token, baseURL string) *http.Cookie {
 		Name:     CookieName,
 		Value:    token,
 		Path:     "/",
-		MaxAge:   30 * 24 * 60 * 60,
+		MaxAge:   int(SessionLife.Seconds()),
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
 		Secure:   strings.HasPrefix(baseURL, "https"),
@@ -66,7 +71,10 @@ func ClearSessionCookie() *http.Cookie {
 // that is gone signs the browser out. When the database can't be read, nobody
 // knows that, and unchecked answers: nil is TryLater without a page, which
 // keeps the cookie and says 503. Signing out has its own answer.
-func RequireAuth(ss SessionStore, unchecked http.Handler) func(http.Handler) http.Handler {
+//
+// root is what stands before /admin in the pages this guards, and so in the
+// address of their sign-in page: empty on a self-hosted install.
+func RequireAuth(ss SessionStore, root string, unchecked http.Handler) func(http.Handler) http.Handler {
 	if unchecked == nil {
 		unchecked = TryLater(nil)
 	}
@@ -87,7 +95,7 @@ func RequireAuth(ss SessionStore, unchecked http.Handler) func(http.Handler) htt
 				// A GET carries the page it asked for, so signing in comes back
 				// to it — the OAuth consent page depends on this. LoginSubmit
 				// follows it only if it is a path on this server.
-				login := "/admin/login"
+				login := root + "/admin/login"
 				if r.Method == http.MethodGet {
 					login += "?next=" + url.QueryEscape(r.URL.RequestURI())
 				}
@@ -125,6 +133,10 @@ func RequireAuth(ss SessionStore, unchecked http.Handler) func(http.Handler) htt
 	}
 }
 
+// RetryAfter is how many seconds whoever met a database that can't answer now is told to
+// wait, in a Retry-After header.
+const RetryAfter = "30"
+
 // triedLater is what somebody is told when the sign-in can't be checked.
 const triedLater = "Your sign-in can't be checked right now. Try again in a moment."
 
@@ -133,7 +145,7 @@ const triedLater = "Your sign-in can't be checked right now. Try again in a mome
 // when page is nil.
 func TryLater(page func(http.ResponseWriter)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Retry-After", "30")
+		w.Header().Set("Retry-After", RetryAfter)
 		asksForPage := strings.Contains(r.Header.Get("Accept"), "text/html")
 		switch {
 		case r.Header.Get("X-Fragment") != "":
@@ -153,12 +165,12 @@ func TryLater(page func(http.ResponseWriter)) http.Handler {
 }
 
 // UserFromContext retrieves the authenticated user from the request context.
-func UserFromContext(ctx context.Context) (store.User, bool) {
-	u, ok := ctx.Value(userContextKey).(store.User)
+func UserFromContext(ctx context.Context) (access.User, bool) {
+	u, ok := ctx.Value(userContextKey).(access.User)
 	return u, ok
 }
 
 // WithUser returns a context with the user stored. Used by middleware and tests.
-func WithUser(ctx context.Context, u store.User) context.Context {
+func WithUser(ctx context.Context, u access.User) context.Context {
 	return context.WithValue(ctx, userContextKey, u)
 }

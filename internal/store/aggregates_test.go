@@ -3,16 +3,18 @@ package store
 import (
 	"testing"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/access"
 )
 
 // seedSubmission writes an accepted submission stamped at a given time.
 func seedSubmission(t *testing.T, s *Store, id, formID string, at time.Time) {
 	t.Helper()
-	if err := s.CreateSubmission(Submission{
+	if _, err := s.TakeSubmission(Submission{
 		ID: id, FormID: formID, Data: map[string]string{"name": "Jane"},
 		RawData: `{"name":"Jane"}`, CreatedAt: at,
-	}); err != nil {
-		t.Fatalf("CreateSubmission(%s): %v", id, err)
+	}, NoLimit()); err != nil {
+		t.Fatalf("TakeSubmission(%s): %v", id, err)
 	}
 }
 
@@ -27,11 +29,11 @@ func TestSubmissionsPerDayZeroFillsQuietDays(t *testing.T) {
 	now := time.Now().UTC()
 	seedSubmission(t, s, "today", "f1", now)
 	seedSubmission(t, s, "twoAgo", "f1", now.AddDate(0, 0, -2))
-	if err := s.CreateHeldSubmission(heldFixture("heldToday", "f1", 8, now), 8, 6, nil); err != nil {
-		t.Fatalf("CreateHeldSubmission: %v", err)
+	if _, err := s.TakeHeldSubmission(heldFixture("heldToday", "f1", 8, now), 8, 6, nil, NoLimit()); err != nil {
+		t.Fatalf("TakeHeldSubmission: %v", err)
 	}
 
-	days, err := s.SubmissionsPerDay(3, AllForms())
+	days, err := s.SubmissionsPerDay(3, access.AllForms())
 	if err != nil {
 		t.Fatalf("SubmissionsPerDay: %v", err)
 	}
@@ -59,7 +61,7 @@ func TestSubmissionsPerDayZeroFillsQuietDays(t *testing.T) {
 func TestSubmissionsPerDayEmptyInstance(t *testing.T) {
 	t.Parallel()
 	s := mustNew(t)
-	days, err := s.SubmissionsPerDay(7, AllForms())
+	days, err := s.SubmissionsPerDay(7, access.AllForms())
 	if err != nil {
 		t.Fatalf("SubmissionsPerDay: %v", err)
 	}
@@ -78,8 +80,8 @@ func TestSubmissionsPerFormPerDay(t *testing.T) {
 	seedSubmission(t, s, "a", "f1", now)
 	seedSubmission(t, s, "b", "f1", now)
 	seedSubmission(t, s, "c", "f2", now.AddDate(0, 0, -1))
-	if err := s.CreateHeldSubmission(heldFixture("held", "f1", 8, now), 8, 6, nil); err != nil {
-		t.Fatalf("CreateHeldSubmission: %v", err)
+	if _, err := s.TakeHeldSubmission(heldFixture("held", "f1", 8, now), 8, 6, nil, NoLimit()); err != nil {
+		t.Fatalf("TakeHeldSubmission: %v", err)
 	}
 
 	series, err := s.SubmissionsPerFormPerDay(3)
@@ -108,11 +110,11 @@ func TestPerFormStats(t *testing.T) {
 	if err := s.MarkRead("b"); err != nil {
 		t.Fatalf("MarkRead: %v", err)
 	}
-	if err := s.CreateHeldSubmission(heldFixture("held", "f1", 8, now), 8, 6, nil); err != nil {
-		t.Fatalf("CreateHeldSubmission: %v", err)
+	if _, err := s.TakeHeldSubmission(heldFixture("held", "f1", 8, now), 8, 6, nil, NoLimit()); err != nil {
+		t.Fatalf("TakeHeldSubmission: %v", err)
 	}
 
-	stats, err := s.PerFormStats(AllForms())
+	stats, err := s.PerFormStats(access.AllForms())
 	if err != nil {
 		t.Fatalf("PerFormStats: %v", err)
 	}
@@ -132,7 +134,7 @@ func TestPerFormStatsIncludesEmptyForms(t *testing.T) {
 	s := mustNew(t)
 	seedForm(t, s, "quiet")
 
-	stats, err := s.PerFormStats(AllForms())
+	stats, err := s.PerFormStats(access.AllForms())
 	if err != nil {
 		t.Fatalf("PerFormStats: %v", err)
 	}
@@ -148,8 +150,8 @@ func TestRecentSubmissionsExcludesHeld(t *testing.T) {
 
 	now := time.Now().UTC()
 	seedSubmission(t, s, "clean", "f1", now)
-	if err := s.CreateHeldSubmission(heldFixture("spam", "f1", 8, now), 8, 6, nil); err != nil {
-		t.Fatalf("CreateHeldSubmission: %v", err)
+	if _, err := s.TakeHeldSubmission(heldFixture("spam", "f1", 8, now), 8, 6, nil, NoLimit()); err != nil {
+		t.Fatalf("TakeHeldSubmission: %v", err)
 	}
 
 	recent, err := s.RecentSubmissions(10)
@@ -178,12 +180,12 @@ func TestTopSpamSignals(t *testing.T) {
 		if i == 0 {
 			signals = append(signals, SpamSignal{Check: "keyword", Field: "message", Match: "casino", Weight: 5})
 		}
-		if err := s.CreateHeldSubmission(heldFixture(id, "f1", 8, now), 8, 6, signals); err != nil {
-			t.Fatalf("CreateHeldSubmission(%s): %v", id, err)
+		if _, err := s.TakeHeldSubmission(heldFixture(id, "f1", 8, now), 8, 6, signals, NoLimit()); err != nil {
+			t.Fatalf("TakeHeldSubmission(%s): %v", id, err)
 		}
 	}
 
-	tallies, err := s.TopSpamSignals(30, AllForms())
+	tallies, err := s.TopSpamSignals(30, access.AllForms())
 	if err != nil {
 		t.Fatalf("TopSpamSignals: %v", err)
 	}
@@ -205,11 +207,11 @@ func TestHeldSince(t *testing.T) {
 
 	now := time.Now().UTC()
 	seedSubmission(t, s, "clean", "f1", now)
-	if err := s.CreateHeldSubmission(heldFixture("spam", "f1", 8, now), 8, 6, nil); err != nil {
-		t.Fatalf("CreateHeldSubmission: %v", err)
+	if _, err := s.TakeHeldSubmission(heldFixture("spam", "f1", 8, now), 8, 6, nil, NoLimit()); err != nil {
+		t.Fatalf("TakeHeldSubmission: %v", err)
 	}
 
-	held, total, err := s.HeldSince(30, AllForms())
+	held, total, err := s.HeldSince(30, access.AllForms())
 	if err != nil {
 		t.Fatalf("HeldSince: %v", err)
 	}
@@ -219,7 +221,7 @@ func TestHeldSince(t *testing.T) {
 }
 
 // TestStoredTimestampsAreQueryable is a regression test for a bug that unit
-// tests alone could not catch: CreateHeldSubmission passed a time.Time straight
+// tests alone could not catch: TakeHeldSubmission passed a time.Time straight
 // to the driver, which stringified it as "2026-09-09 19:53:04 +0000 UTC".
 // SQLite's date()/datetime() return NULL for that, and because created_at is
 // TEXT, range comparisons against it become mismatched string comparisons — so
@@ -234,8 +236,8 @@ func TestStoredTimestampsAreQueryable(t *testing.T) {
 
 	now := time.Now().UTC()
 	seedSubmission(t, s, "accepted", "f1", now)
-	if err := s.CreateHeldSubmission(heldFixture("held", "f1", 8, now), 8, 6, nil); err != nil {
-		t.Fatalf("CreateHeldSubmission: %v", err)
+	if _, err := s.TakeHeldSubmission(heldFixture("held", "f1", 8, now), 8, 6, nil, NoLimit()); err != nil {
+		t.Fatalf("TakeHeldSubmission: %v", err)
 	}
 
 	// Assert through SQLite's own date functions rather than by string-matching
@@ -284,11 +286,11 @@ func TestPurgeHeldUsesComparableTimestamps(t *testing.T) {
 	seedForm(t, s, "f1")
 
 	now := time.Date(2026, 9, 9, 12, 0, 0, 0, time.UTC)
-	if err := s.CreateHeldSubmission(heldFixture("old", "f1", 8, now.AddDate(0, 0, -40)), 8, 6, nil); err != nil {
-		t.Fatalf("CreateHeldSubmission: %v", err)
+	if _, err := s.TakeHeldSubmission(heldFixture("old", "f1", 8, now.AddDate(0, 0, -40)), 8, 6, nil, NoLimit()); err != nil {
+		t.Fatalf("TakeHeldSubmission: %v", err)
 	}
-	if err := s.CreateHeldSubmission(heldFixture("new", "f1", 8, now), 8, 6, nil); err != nil {
-		t.Fatalf("CreateHeldSubmission: %v", err)
+	if _, err := s.TakeHeldSubmission(heldFixture("new", "f1", 8, now), 8, 6, nil, NoLimit()); err != nil {
+		t.Fatalf("TakeHeldSubmission: %v", err)
 	}
 
 	n, err := s.PurgeHeldOlderThan(now.AddDate(0, 0, -30))
@@ -298,7 +300,7 @@ func TestPurgeHeldUsesComparableTimestamps(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("purged %d, want exactly the one older than the cutoff", n)
 	}
-	held, _ := s.HeldSubmissions(AllForms(), 10, 0)
+	held, _ := s.HeldSubmissions(access.AllForms(), 10, 0)
 	if len(held) != 1 || held[0].ID != "new" {
 		t.Errorf("survivors = %+v, want only \"new\"", held)
 	}

@@ -8,8 +8,10 @@ import (
 	"log"
 	"time"
 
-	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/google/uuid"
+
+	"github.com/barancezayirli/formward/internal/dbconn"
+	"github.com/barancezayirli/formward/internal/sender"
 )
 
 // Broadcast represents one bulk message to a waitlist.
@@ -78,51 +80,40 @@ var (
 // whoever sends it was shown: with another number nothing is made. With
 // ErrNobody and ErrCountChanged the number is that of now.
 func (s *Store) BroadcastToWaitlist(b Broadcast, shown *int) (int, error) {
-	tx, err := s.conn().Begin()
-	if err != nil {
-		return 0, fmt.Errorf("broadcast to waitlist: %w", err)
-	}
-	defer tx.Rollback()
-
-	// Written first: that takes the lock, so nobody joins or leaves between the
-	// reading of the people and the end.
-	if err := insertBroadcast(tx, b); err != nil {
-		return 0, fmt.Errorf("broadcast to waitlist: %w", err)
-	}
-	rows, err := tx.Query("SELECT email FROM waitlist_entries WHERE waitlist_id = ? ORDER BY rowid DESC", b.WaitlistID)
-	if err != nil {
-		return 0, fmt.Errorf("broadcast to waitlist: its people: %w", err)
-	}
-	defer rows.Close()
-	var emails []string
-	for rows.Next() {
-		var email string
-		if err := rows.Scan(&email); err != nil {
-			return 0, fmt.Errorf("broadcast to waitlist: its people: %w", err)
+	// With ErrCountChanged the number is that of now, with any other refusal none.
+	var people int
+	err := dbconn.Write(s.conn(), "broadcast to waitlist", func(tx *sql.Tx) error {
+		// Written first: that takes the lock, so nobody joins or leaves between the
+		// reading of the people and the end.
+		if err := insertBroadcast(tx, b); err != nil {
+			return fmt.Errorf("broadcast to waitlist: %w", err)
 		}
-		emails = append(emails, email)
+		emails, err := dbconn.All(tx, dbconn.Text, "SELECT email FROM waitlist_entries WHERE waitlist_id = ? AND "+onList+" ORDER BY rowid DESC", b.WaitlistID)
+		if err != nil {
+			return fmt.Errorf("broadcast to waitlist: its people: %w", err)
+		}
+		switch {
+		case len(emails) == 0:
+			return ErrNobody
+		case shown != nil && *shown != len(emails):
+			people = len(emails)
+			return ErrCountChanged
+		}
+		if err := insertDeliveries(tx, b.ID, emails); err != nil {
+			return fmt.Errorf("broadcast to waitlist: %w", err)
+		}
+		people = len(emails)
+		return nil
+	})
+	if err != nil && !errors.Is(err, ErrCountChanged) {
+		return 0, err
 	}
-	if err := rows.Err(); err != nil {
-		return 0, fmt.Errorf("broadcast to waitlist: its people: %w", err)
-	}
-	switch {
-	case len(emails) == 0:
-		return 0, ErrNobody
-	case shown != nil && *shown != len(emails):
-		return len(emails), ErrCountChanged
-	}
-	if err := insertDeliveries(tx, b.ID, emails); err != nil {
-		return 0, fmt.Errorf("broadcast to waitlist: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return 0, fmt.Errorf("broadcast to waitlist: %w", err)
-	}
-	return len(emails), nil
+	return people, err
 }
 
 func insertBroadcast(tx *sql.Tx, b Broadcast) error {
 	_, err := tx.Exec(
-		"INSERT INTO broadcasts (id, waitlist_id, subject, body, status) VALUES (?, ?, ?, ?, 'sending')",
+		"INSERT INTO broadcasts (id, waitlist_id, subject, body, status) VALUES (?, ?, ?, ?, '"+BroadcastStatusSending+"')",
 		b.ID, b.WaitlistID, b.Subject, b.Body,
 	)
 	return err
@@ -154,6 +145,16 @@ func (s *Store) GetBroadcast(id string) (Broadcast, error) {
 	return b, nil
 }
 
+// countsOf are the numbers of a BroadcastSummary over its deliveries, in the order of its
+// fields. table is what stands before their columns. One that is under way still waits.
+func countsOf(table string) string {
+	status, under := table+"status", underWayOf(table)
+	return "COUNT(" + table + "id), " +
+		"COUNT(CASE WHEN " + status + " = '" + DeliveryStatusSent + "' THEN 1 END), " +
+		"COUNT(CASE WHEN " + status + " = '" + DeliveryStatusFailed + "' AND NOT " + under + " THEN 1 END), " +
+		"COUNT(CASE WHEN " + status + " = '" + DeliveryStatusPending + "' OR " + under + " THEN 1 END)"
+}
+
 // GetBroadcastSummary returns a broadcast with per-status delivery counts.
 func (s *Store) GetBroadcastSummary(id string) (BroadcastSummary, error) {
 	b, err := s.GetBroadcast(id)
@@ -162,11 +163,7 @@ func (s *Store) GetBroadcastSummary(id string) (BroadcastSummary, error) {
 	}
 	sum := BroadcastSummary{Broadcast: b}
 	err = s.conn().QueryRow(`
-		SELECT
-			COUNT(*),
-			COUNT(CASE WHEN status = 'sent' THEN 1 END),
-			COUNT(CASE WHEN status = 'failed' AND NOT `+underWay+` THEN 1 END),
-			COUNT(CASE WHEN status = 'pending' OR `+underWay+` THEN 1 END)
+		SELECT `+countsOf("")+`
 		FROM deliveries WHERE broadcast_id = ?`, id,
 	).Scan(&sum.Total, &sum.Sent, &sum.Failed, &sum.Pending)
 	if err != nil {
@@ -177,32 +174,19 @@ func (s *Store) GetBroadcastSummary(id string) (BroadcastSummary, error) {
 
 // ListBroadcasts returns all broadcasts for a waitlist (newest first) with counts.
 func (s *Store) ListBroadcasts(waitlistID string) ([]BroadcastSummary, error) {
-	rows, err := s.conn().Query(`
+	out, err := dbconn.All(s.conn(), func(row dbconn.RowScanner) (sum BroadcastSummary, err error) {
+		err = row.Scan(&sum.ID, &sum.WaitlistID, &sum.Subject, &sum.Body, &sum.Status, &sum.CreatedAt,
+			&sum.Total, &sum.Sent, &sum.Failed, &sum.Pending)
+		return sum, err
+	}, `
 		SELECT b.id, b.waitlist_id, b.subject, b.body, b.status, b.created_at,
-			COUNT(d.id),
-			COUNT(CASE WHEN d.status = 'sent' THEN 1 END),
-			COUNT(CASE WHEN d.status = 'failed' AND NOT `+underWayOf("d.")+` THEN 1 END),
-			COUNT(CASE WHEN d.status = 'pending' OR `+underWayOf("d.")+` THEN 1 END)
+			`+countsOf("d.")+`
 		FROM broadcasts b
 		LEFT JOIN deliveries d ON d.broadcast_id = b.id
 		WHERE b.waitlist_id = ?
 		GROUP BY b.id
 		ORDER BY b.created_at DESC, b.id DESC`, waitlistID)
 	if err != nil {
-		return nil, fmt.Errorf("list broadcasts: %w", err)
-	}
-	defer rows.Close()
-
-	var out []BroadcastSummary
-	for rows.Next() {
-		var sum BroadcastSummary
-		if err := rows.Scan(&sum.ID, &sum.WaitlistID, &sum.Subject, &sum.Body, &sum.Status, &sum.CreatedAt,
-			&sum.Total, &sum.Sent, &sum.Failed, &sum.Pending); err != nil {
-			return nil, fmt.Errorf("list broadcasts: %w", err)
-		}
-		out = append(out, sum)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("list broadcasts: %w", err)
 	}
 	return out, nil
@@ -219,7 +203,7 @@ func (s *Store) FailedTries(broadcastID string) (int, error) {
 	var n int
 	err := s.conn().QueryRow(`
 		SELECT CASE WHEN MIN(attempts) = MAX(attempts) AND SUM(error = ?) = 0 THEN MAX(attempts) ELSE 0 END
-		FROM deliveries WHERE broadcast_id = ? AND status = 'failed' AND NOT `+underWay+`
+		FROM deliveries WHERE broadcast_id = ? AND status = '`+DeliveryStatusFailed+`' AND NOT `+underWay+`
 		HAVING COUNT(*) > 0`, ReasonNoMailer, broadcastID).Scan(&n)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
@@ -235,23 +219,12 @@ func (s *Store) FailedTries(broadcastID string) (int, error) {
 // the reason and how often it was tried.
 func (s *Store) ListFailedDeliveries(broadcastID string, limit int) ([]Delivery, error) {
 	// A mail server's reason can be a megabyte: only its start is read.
-	rows, err := s.conn().Query(
-		"SELECT email, substr(error, 1, 1000), attempts FROM deliveries WHERE broadcast_id = ? AND status = 'failed' AND NOT "+underWay+" ORDER BY rowid LIMIT ?",
+	out, err := dbconn.All(s.conn(), func(row dbconn.RowScanner) (d Delivery, err error) {
+		return d, row.Scan(&d.Email, &d.Error, &d.Attempts)
+	},
+		"SELECT email, substr(error, 1, 1000), attempts FROM deliveries WHERE broadcast_id = ? AND status = '"+DeliveryStatusFailed+"' AND NOT "+underWay+" ORDER BY rowid LIMIT ?",
 		broadcastID, limit)
 	if err != nil {
-		return nil, fmt.Errorf("list failed deliveries: %w", err)
-	}
-	defer rows.Close()
-
-	var out []Delivery
-	for rows.Next() {
-		var d Delivery
-		if err := rows.Scan(&d.Email, &d.Error, &d.Attempts); err != nil {
-			return nil, fmt.Errorf("list failed deliveries: %w", err)
-		}
-		out = append(out, d)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("list failed deliveries: %w", err)
 	}
 	return out, nil
@@ -259,24 +232,13 @@ func (s *Store) ListFailedDeliveries(broadcastID string, limit int) ([]Delivery,
 
 // NextPendingDeliveries returns up to limit pending deliveries (oldest first).
 func (s *Store) NextPendingDeliveries(limit int) ([]Delivery, error) {
-	rows, err := s.conn().Query(
-		"SELECT id, broadcast_id, email, status, error, attempts, updated_at FROM deliveries WHERE status = 'pending' ORDER BY rowid LIMIT ?",
+	out, err := dbconn.All(s.conn(), func(row dbconn.RowScanner) (d Delivery, err error) {
+		return d, row.Scan(&d.ID, &d.BroadcastID, &d.Email, &d.Status, &d.Error, &d.Attempts, &d.UpdatedAt)
+	},
+		"SELECT id, broadcast_id, email, status, error, attempts, updated_at FROM deliveries WHERE status = '"+DeliveryStatusPending+"' ORDER BY rowid LIMIT ?",
 		limit,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("next pending deliveries: %w", err)
-	}
-	defer rows.Close()
-
-	var out []Delivery
-	for rows.Next() {
-		var d Delivery
-		if err := rows.Scan(&d.ID, &d.BroadcastID, &d.Email, &d.Status, &d.Error, &d.Attempts, &d.UpdatedAt); err != nil {
-			return nil, fmt.Errorf("next pending deliveries: %w", err)
-		}
-		out = append(out, d)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("next pending deliveries: %w", err)
 	}
 	return out, nil
@@ -301,7 +263,7 @@ func (s *Store) DeliveryRecipient(deliveryID string) (Recipient, error) {
 		FROM deliveries d
 		JOIN broadcasts b ON b.id = d.broadcast_id
 		JOIN waitlists w ON w.id = b.waitlist_id
-		LEFT JOIN waitlist_entries e ON e.waitlist_id = w.id AND e.email = d.email
+		LEFT JOIN waitlist_entries e ON e.waitlist_id = w.id AND e.email = d.email AND e.`+onList+`
 		WHERE d.id = ?`, deliveryID,
 	).Scan(&r.Waitlist, &data, &r.Position)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -332,26 +294,22 @@ const reasonUnderWay = "The mail server has not confirmed this email yet, so it 
 // answer of a mail server is this reason, for each of those begins with words of
 // ours.
 func underWayOf(table string) string {
-	return "(" + table + "status = 'failed' AND " + table + "error = '" + reasonUnderWay + "')"
+	return "(" + table + "status = '" + DeliveryStatusFailed + "' AND " + table + "error = '" + reasonUnderWay + "')"
 }
 
 var underWay = underWayOf("")
 
 // sentByAnOlderVersion is true of a delivery that an older version left waiting,
 // though it knew that the email had gone out.
-const sentByAnOlderVersion = "(status = 'pending' AND instr(error, '" + ReasonSentUnsaved + "') = 1)"
+const sentByAnOlderVersion = "(status = '" + DeliveryStatusPending + "' AND instr(error, '" + ReasonSentUnsaved + "') = 1)"
 
 // StartDelivery writes down that a delivery's email is about to be handed to the
 // mail server, and says false when there is no such delivery to send any more.
 func (s *Store) StartDelivery(id string) (bool, error) {
-	res, err := s.conn().Exec(`
+	n, err := dbconn.Changed(s.conn().Exec(`
 		UPDATE deliveries
-		SET status = 'failed', attempts = attempts + 1, error = ?, updated_at = datetime('now')
-		WHERE id = ? AND status = 'pending'`, reasonUnderWay, id)
-	if err != nil {
-		return false, fmt.Errorf("start delivery: %w", err)
-	}
-	n, err := res.RowsAffected()
+		SET status = '`+DeliveryStatusFailed+`', attempts = attempts + 1, error = ?, updated_at = datetime('now')
+		WHERE id = ? AND status = '`+DeliveryStatusPending+`'`, reasonUnderWay, id))
 	if err != nil {
 		return false, fmt.Errorf("start delivery: %w", err)
 	}
@@ -363,7 +321,7 @@ func (s *Store) StartDelivery(id string) (bool, error) {
 func (s *Store) ReturnDelivery(id string) error {
 	_, err := s.conn().Exec(`
 		UPDATE deliveries
-		SET status = 'pending', attempts = attempts - 1, error = '',
+		SET status = '`+DeliveryStatusPending+`', attempts = attempts - 1, error = '',
 		    updated_at = datetime('now')
 		WHERE id = ? AND `+underWay, id)
 	if err != nil {
@@ -388,8 +346,8 @@ func (s *Store) SettleDeliveries() error {
 	}
 	_, err := s.conn().Exec(`
 		UPDATE deliveries
-		SET status = CASE WHEN status = 'pending' THEN 'sent' ELSE status END,
-		    error = CASE WHEN status = 'pending' THEN '' ELSE ? END,
+		SET status = CASE WHEN status = '`+DeliveryStatusPending+`' THEN '`+DeliveryStatusSent+`' ELSE status END,
+		    error = CASE WHEN status = '`+DeliveryStatusPending+`' THEN '' ELSE ? END,
 		    updated_at = datetime('now')
 		WHERE `+underWay+" OR "+sentByAnOlderVersion, ReasonUnconfirmed)
 	if err != nil {
@@ -402,7 +360,7 @@ func (s *Store) SettleDeliveries() error {
 // service, every email to a waitlist that is under way. Who was not sent one by
 // then is marked as given up.
 func endWaitingEmails(path string) (err error) {
-	db, _, err := openFile(path)
+	db, _, err := dbconn.OpenFile(path)
 	if err != nil {
 		return err
 	}
@@ -411,7 +369,7 @@ func endWaitingEmails(path string) (err error) {
 	if err := (&Store{db: db}).SettleDeliveries(); err != nil {
 		return err
 	}
-	if _, err := db.Exec("UPDATE deliveries SET status = 'failed', error = ?, updated_at = datetime('now') WHERE status = 'pending'", ReasonRestored); err != nil {
+	if _, err := db.Exec("UPDATE deliveries SET status = '"+DeliveryStatusFailed+"', error = ?, updated_at = datetime('now') WHERE status = '"+DeliveryStatusPending+"'", ReasonRestored); err != nil {
 		return fmt.Errorf("end waiting deliveries: %w", err)
 	}
 	if _, err := db.Exec("UPDATE broadcasts SET status = ? WHERE status = ?", BroadcastStatusDone, BroadcastStatusSending); err != nil {
@@ -424,7 +382,7 @@ func endWaitingEmails(path string) (err error) {
 func (s *Store) MarkDeliverySent(id string) error {
 	// A try that was counted at its start was no failed one.
 	_, err := s.conn().Exec(
-		"UPDATE deliveries SET status = 'sent', error = '', attempts = attempts - "+underWay+", updated_at = datetime('now') WHERE id = ?",
+		"UPDATE deliveries SET status = '"+DeliveryStatusSent+"', error = '', attempts = attempts - "+underWay+", updated_at = datetime('now') WHERE id = ?",
 		id)
 	if err != nil {
 		return fmt.Errorf("mark delivery sent: %w", err)
@@ -441,9 +399,9 @@ func (s *Store) MarkDeliveryFailed(id, errMsg string, maxAttempts int) error {
 		UPDATE deliveries
 		SET attempts = attempts + 1 - `+underWay+`,
 		    error = ?,
-		    status = CASE WHEN attempts + 1 - `+underWay+` >= ? THEN 'failed' ELSE 'pending' END,
+		    status = CASE WHEN attempts + 1 - `+underWay+` >= ? THEN '`+DeliveryStatusFailed+`' ELSE '`+DeliveryStatusPending+`' END,
 		    updated_at = datetime('now')
-		WHERE id = ? AND (status = 'pending' OR `+underWay+`)`, errMsg, maxAttempts, id)
+		WHERE id = ? AND (status = '`+DeliveryStatusPending+`' OR `+underWay+`)`, errMsg, maxAttempts, id)
 	if err != nil {
 		return fmt.Errorf("mark delivery failed: %w", err)
 	}
@@ -455,7 +413,7 @@ func (s *Store) MarkDeliveryFailed(id, errMsg string, maxAttempts int) error {
 func (s *Store) HasPendingDeliveries(broadcastID string) (bool, error) {
 	var n int
 	err := s.conn().QueryRow(
-		"SELECT COUNT(*) FROM deliveries WHERE broadcast_id = ? AND (status = 'pending' OR "+underWay+")",
+		"SELECT COUNT(*) FROM deliveries WHERE broadcast_id = ? AND (status = '"+DeliveryStatusPending+"' OR "+underWay+")",
 		broadcastID,
 	).Scan(&n)
 	if err != nil {
@@ -466,20 +424,8 @@ func (s *Store) HasPendingDeliveries(broadcastID string) (bool, error) {
 
 // ListSendingBroadcasts returns the IDs of broadcasts still in 'sending' state.
 func (s *Store) ListSendingBroadcasts() ([]string, error) {
-	rows, err := s.conn().Query("SELECT id FROM broadcasts WHERE status = 'sending'")
+	ids, err := dbconn.All(s.conn(), dbconn.Text, "SELECT id FROM broadcasts WHERE status = '"+BroadcastStatusSending+"'")
 	if err != nil {
-		return nil, fmt.Errorf("list sending broadcasts: %w", err)
-	}
-	defer rows.Close()
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("list sending broadcasts: %w", err)
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("list sending broadcasts: %w", err)
 	}
 	return ids, nil
@@ -487,7 +433,7 @@ func (s *Store) ListSendingBroadcasts() ([]string, error) {
 
 // MarkBroadcastDone marks a broadcast as done.
 func (s *Store) MarkBroadcastDone(id string) error {
-	_, err := s.conn().Exec("UPDATE broadcasts SET status = 'done' WHERE id = ?", id)
+	_, err := s.conn().Exec("UPDATE broadcasts SET status = '"+BroadcastStatusDone+"' WHERE id = ?", id)
 	if err != nil {
 		return fmt.Errorf("mark broadcast done: %w", err)
 	}

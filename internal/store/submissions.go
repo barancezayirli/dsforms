@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"strings"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/dbconn"
 )
 
 // QuarantinedSince is when this submission's time in quarantine started: HeldAt, or
@@ -38,10 +40,10 @@ type Submission struct {
 	// whichever function returned the value. Guarded by
 	// TestEverySubmissionReadUsesTheSharedColumnList rather than by this comment.
 	//
-	// Write paths carry them too, now. CreateSubmission writes SpamScore and
+	// Write paths carry them too, now. TakeSubmission writes SpamScore and
 	// HeldThreshold straight from the struct — an accepted submission has a real
 	// score, and printing zero for it was the UI stating a number the submission
-	// never had. CreateHeldSubmission still takes them as parameters because it
+	// never had. TakeHeldSubmission still takes them as parameters because it
 	// also writes the signal rows. A fixture that leaves them zero is saying the
 	// message scored nothing, which for a fixture is true.
 	//
@@ -53,7 +55,7 @@ type Submission struct {
 	//
 	// That is deliberate, and it is the alternative to splitting this into
 	// separate held and accepted types. The two are one row and one lifecycle —
-	// RestoreSubmission turns one into the other with a single UPDATE — so a
+	// ReleaseHeld turns one into the other with a single UPDATE — so a
 	// split would need a conversion, and a conversion is where fields get
 	// dropped. Populating every column removes the invalid state instead of
 	// renaming it.
@@ -78,55 +80,22 @@ type Submission struct {
 	// QuarantinedSince, which owns the fallback.
 	HeldAt time.Time
 
+	// HeldUntil is the last day of a held one that has days of its own, else zero.
+	HeldUntil time.Time
+
+	// Hidden is a held one above the allowance for spam: its text, its fields and its
+	// address were left out as it was read.
+	Hidden bool
+
 	// RuleID names the filter rule that decided how this is stored, "" for none.
-	// The two writers count it on the rule in the same turn as the message, so
-	// the count and the messages agree and a visitor waits once. It is not a
-	// column: a read leaves it empty.
+	// The writers count it on the rule in the same turn as the message, so a
+	// visitor waits once. What can't be read as it comes, because it waits or is
+	// hidden, is counted on no rule, also once it can be read: the count would
+	// tell whose it is. It is not a column: a read leaves it empty.
 	RuleID string
-}
-
-// CreateSubmission creates a new submission. created_at is written explicitly so
-// the caller's Submission carries the same timestamp as the stored row — the
-// notification email formats its Date header from the in-memory struct, which
-// left to the column default would be a zero time.Time. A zero CreatedAt falls
-// back to now rather than writing a year 0001 row.
-func (s *Store) CreateSubmission(sub Submission) error {
-	createdAt := sub.CreatedAt
-	if createdAt.IsZero() {
-		createdAt = time.Now()
-	}
-	// SpamScore and HeldThreshold are written from the struct rather than taken
-	// as parameters, which is what CreateHeldSubmission does. This function has
-	// one production caller and a long tail of test fixtures that legitimately
-	// pass zero, so a signature change would be almost entirely churn — and the
-	// struct already carries both fields for reads. Writing them here is what
-	// makes them mean the same thing in both directions.
-	//
-	// The cost is that the two writers now honour the same fields under opposite
-	// conventions: this one reads sub.SpamScore, CreateHeldSubmission takes it as
-	// a parameter and ignores the field. Nothing in the types says so, which is
-	// why both doc comments do.
-	tx, err := s.conn().Begin()
-	if err != nil {
-		return fmt.Errorf("create submission: begin: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // no-op once Commit succeeds
-
-	if _, err := tx.Exec(
-		"INSERT INTO submissions (id, form_id, data, ip, created_at, spam_score, held_threshold) "+
-			"VALUES (?, ?, ?, ?, ?, ?, ?)",
-		sub.ID, sub.FormID, sub.RawData, sub.IP, sqliteTimestamp(createdAt),
-		sub.SpamScore, sub.HeldThreshold,
-	); err != nil {
-		return fmt.Errorf("create submission: %w", err)
-	}
-	if err := countRuleHit(tx, sub.RuleID); err != nil {
-		return fmt.Errorf("create submission: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("create submission: commit: %w", err)
-	}
-	return nil
+	// ChatOwed says that the chat of the form is still to be told of one that was
+	// given back or let in, and ChatTold that it was, so that it is not again.
+	ChatOwed, ChatTold bool
 }
 
 // ListSubmissions returns all submissions for a form.
@@ -159,11 +128,7 @@ func (s *Store) MarkUnread(submissionID string) error {
 // setRead says ErrNotFound when there is no such submission. That no row changed
 // does not say so: the database can have been told to leave a row as it is.
 func (s *Store) setRead(submissionID string, read bool) error {
-	res, err := s.conn().Exec("UPDATE submissions SET read = ? WHERE id = ?", read, submissionID)
-	if err != nil {
-		return err
-	}
-	n, err := res.RowsAffected()
+	n, err := dbconn.Changed(s.conn().Exec("UPDATE submissions SET read = ? WHERE id = ? AND "+arrived, read, submissionID))
 	if err != nil {
 		return err
 	}
@@ -171,7 +136,7 @@ func (s *Store) setRead(submissionID string, read bool) error {
 		return nil
 	}
 	var there int
-	if err := s.conn().QueryRow("SELECT COUNT(*) FROM submissions WHERE id = ?", submissionID).Scan(&there); err != nil {
+	if err := s.conn().QueryRow("SELECT COUNT(*) FROM submissions WHERE id = ? AND "+arrived, submissionID).Scan(&there); err != nil {
 		return err
 	}
 	if there == 0 {
@@ -237,7 +202,7 @@ func (f ReadFilter) clause() (string, bool) {
 // The query is built by appending fixed clause strings and binding every value,
 // never by interpolating one: the only input that reaches the SQL text is a
 // constant chosen by the switch above.
-func (s *Store) ListSubmissionsFiltered(formID string, read ReadFilter, forms FormScope, limit, offset int) ([]Submission, error) {
+func (s *Store) ListSubmissionsFiltered(formID string, read ReadFilter, forms access.FormScope, limit, offset int) ([]Submission, error) {
 	readClause, ok := read.clause()
 	if !ok {
 		return nil, fmt.Errorf("list submissions filtered: unknown read filter %q", read)
@@ -253,7 +218,7 @@ func (s *Store) ListSubmissionsFiltered(formID string, read ReadFilter, forms Fo
 	// LIMIT and OFFSET have already chosen is the bug this method's own comment
 	// above records for the read filter, and here it would read as "the form you
 	// are scoped to is empty" — the most convincing wrong answer available.
-	scopeClause, scopeArgs := forms.clause("form_id")
+	scopeClause, scopeArgs := forms.Clause("form_id")
 	query += scopeClause
 	args = append(args, scopeArgs...)
 	query += readClause
@@ -266,8 +231,8 @@ func (s *Store) ListSubmissionsFiltered(formID string, read ReadFilter, forms Fo
 }
 
 // CountAllSubmissions returns the total count of accepted submissions in scope.
-func (s *Store) CountAllSubmissions(forms FormScope) (int, error) {
-	scopeClause, scopeArgs := forms.clause("form_id")
+func (s *Store) CountAllSubmissions(forms access.FormScope) (int, error) {
+	scopeClause, scopeArgs := forms.Clause("form_id")
 	var count int
 	err := s.conn().QueryRow(
 		"SELECT COUNT(*) FROM submissions WHERE is_held = 0"+scopeClause, scopeArgs...).Scan(&count)
@@ -289,11 +254,7 @@ func (s *Store) MarkAllRead(formID string) error {
 // DeleteSubmission deletes a submission. ErrNotFound says there was none to
 // delete, so that nothing is reported as deleted that was already gone.
 func (s *Store) DeleteSubmission(id string) error {
-	res, err := s.conn().Exec("DELETE FROM submissions WHERE id = ?", id)
-	if err != nil {
-		return fmt.Errorf("delete submission: %w", err)
-	}
-	n, err := res.RowsAffected()
+	n, err := dbconn.Changed(s.conn().Exec("DELETE FROM submissions WHERE id = ? AND "+arrived, id))
 	if err != nil {
 		return fmt.Errorf("delete submission: %w", err)
 	}
@@ -310,23 +271,12 @@ func (s *Store) DeleteSubmissions(formID string, ids []string) (int, error) {
 	if len(ids) == 0 {
 		return 0, nil
 	}
-	placeholders := make([]string, len(ids))
-	args := make([]interface{}, 0, len(ids)+1)
-	args = append(args, formID)
-	for i, id := range ids {
-		placeholders[i] = "?"
-		args = append(args, id)
-	}
-	query := "DELETE FROM submissions WHERE form_id = ? AND id IN (" + strings.Join(placeholders, ",") + ")"
-	res, err := s.conn().Exec(query, args...)
+	n, err := dbconn.Changed(s.conn().Exec("DELETE FROM submissions WHERE "+arrived+" AND form_id = ? AND id"+dbconn.InList,
+		formID, dbconn.List(ids)))
 	if err != nil {
 		return 0, fmt.Errorf("delete submissions: %w", err)
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return 0, fmt.Errorf("delete submissions: %w", err)
-	}
-	return int(n), nil
+	return n, nil
 }
 
 // GetSubmission returns a single submission by ID.
@@ -337,7 +287,7 @@ func (s *Store) GetSubmission(id string) (Submission, error) {
 	// reader renders SpamScore beside the stored signal breakdown, so a restored
 	// submission showed "score 0" above weights summing to 11. A handler guard
 	// written against IsHeld would likewise have been a silent no-op.
-	sub, err := scanHeld(s.conn().QueryRow("SELECT "+heldColumns+" FROM submissions WHERE id = ?", id))
+	sub, err := scanHeld(s.conn().QueryRow("SELECT "+heldColumns+" FROM submissions WHERE id = ? AND "+arrived, id))
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
 			// Callers distinguish "no such submission" from a real failure.
@@ -378,17 +328,20 @@ func (s *Store) UnreadCount(formID string) (int, error) {
 	return count, nil
 }
 
-// decodeSubmissionData unmarshals a stored submission payload.
+// decodeData unmarshals what a stored submission or sign-up was sent with. what and id name
+// it in the log.
 //
 // A row whose JSON will not parse is surfaced under a "_raw" key rather than
 // dropped: the payload is the whole value of a submission, and showing an
-// operator something unreadable beats showing them nothing and no error. This
-// was inlined identically at four call sites before it was extracted here.
-func decodeSubmissionData(id, rawData string) map[string]string {
+// operator something unreadable beats showing them nothing and no error.
+func decodeData(what, id, rawData string) map[string]string {
 	var data map[string]string
 	if err := json.Unmarshal([]byte(rawData), &data); err != nil {
-		log.Printf("warning: failed to unmarshal submission %s data: %v", id, err)
+		log.Printf("warning: failed to unmarshal %s %s data: %v", what, id, err)
 		return map[string]string{"_raw": rawData}
+	}
+	if data == nil {
+		return map[string]string{}
 	}
 	return data
 }

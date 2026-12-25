@@ -13,6 +13,7 @@
   min-width: 0; overflow: hidden; overflow-wrap: anywhere;
 }
 .page-head h1 { -webkit-line-clamp: 3; }
+.page-head h1.whole { -webkit-line-clamp: none; }
 .page-head p { min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
 .page-head .tag { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 640px) {
@@ -24,6 +25,7 @@
 
 /* — card — */
 .card { display: flex; flex-direction: column; gap: 8px; padding: 24px 26px; border-radius: var(--radius-lg); background: var(--sheet); box-shadow: var(--shadow-sm); min-width: 0; }
+.card > p { overflow-wrap: anywhere; }
 .card-title { font-size: 15.5px; font-weight: 650; line-height: 1.2; overflow-wrap: anywhere; }
 .card-kicker { font-size: 13px; color: var(--quiet); }
 .card-body { font-size: 14px; color: var(--quiet); flex: 1; }
@@ -98,6 +100,11 @@
   .list:not(.list-rows, .list-held) td[data-label] { padding-left: 92px; text-align: right; }
   .list:not(.list-rows, .list-held) td[data-label]::before { content: attr(data-label); float: left; width: 92px; margin-left: -92px; text-align: left; }
   .list:not(.list-rows, .list-held) td[data-label] .cluster { justify-content: flex-end; }
+  /* A choice stands beside its label and takes the rest of the line. */
+  .list:not(.list-rows, .list-held) td[data-label]:has(select) { display: flex; align-items: center; gap: 14px; padding-left: 0; }
+  .list:not(.list-rows, .list-held) td[data-label]:has(select)::before { float: none; width: auto; margin-left: 0; }
+  .list:not(.list-rows, .list-held) td[data-label] > :has(select) { flex: 1; min-width: 0; }
+  .list:not(.list-rows, .list-held) td[data-label] select { flex: 1; min-width: 0; }
 }
 
 /* — person — */
@@ -232,8 +239,12 @@
 .notice-info .i { align-self: center; }
 .notice-warning, .notice-error { font-weight: 550; }
 .notice-link { margin-left: auto; font-weight: 650; text-decoration: underline; }
+button.notice-link { border: 0; padding: 0; background: none; color: inherit; font: inherit; font-weight: 650; cursor: pointer; }
 @media (max-width: 640px) {
   .notice-link { display: inline-flex; align-items: center; min-height: 44px; }
+  /* A button stands under the text, in line with it. */
+  .notice span:has(~ button.notice-link) { flex-basis: calc(100% - 40px); }
+  button.notice-link { margin-left: 27px; }
 }
 
 /* — empty: nothing here yet, and what to do — */
@@ -245,7 +256,7 @@
 .bare .empty h1 { font-size: 21px; }
 .bare .empty p { font-size: 15px; line-height: 1.6; color: var(--ink-2); }
 .empty h3 { font-size: 16px; }
-.empty p { font-size: 14px; color: var(--quiet); max-width: 40ch; text-wrap: pretty; }
+.empty p { font-size: 14px; color: var(--quiet); min-width: 0; max-width: min(40ch, 100%); overflow-wrap: anywhere; text-wrap: pretty; }
 
 /* — number: a figure with its label. In a strip, several share one sheet — */
 .number { gap: 6px; }
@@ -280,6 +291,8 @@
    read from the right is on the left. */
 .btn-words { display: flex; min-width: 0; white-space: pre; }
 .btn-words > .truncate { white-space: pre; }
+/* A button with a name that is cut is no wider than its line. */
+.btn:has(> .btn-words) { max-width: 100%; }
 /* Of two, the address after the name gives way first. */
 .btn-words > .truncate ~ .truncate { flex-shrink: 10000; min-width: 6ch; }
 
@@ -334,6 +347,9 @@
 .bare .card > .btn { margin-top: 22px; }
 .bare .card > h1 { margin-bottom: 14px; }
 .bare .card > .bare-note { margin-top: 18px; }
+/* The words of a card with a mark take its own room, and keep a distance to what follows. */
+.bare .card .empty { padding: 6px 0 0; }
+.bare .card .empty:not(:last-child) { padding-bottom: 24px; }
 @media (min-width: 641px) {
   .bare .btn { min-height: 42px; }
 }

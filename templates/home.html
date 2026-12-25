@@ -1,26 +1,34 @@
 {{template "base" .}}
 
 {{define "header-actions"}}
-<a class="btn btn-primary" href="/admin/forms/new">
+{{- if .Can "forms"}}
+<a class="btn btn-primary" href="{{$.Root}}/admin/forms/new">
   <svg class="i"><use href="#ph-plus"/></svg>New form
 </a>
 {{end}}
+{{- end}}
 
 {{define "content"}}
 <div class="split overview-head">
   {{template "page-head" (dict "Title" .Greeting "Text" .Summary)}}
   {{if not .FirstDay}}
   <nav class="field-choice field-choice-bar" aria-label="Date range">
-    {{range .Periods}}<a class="field-choice-opt" href="/admin?range={{.Days}}" {{if .Picked}}aria-current="true"{{end}}>{{.Days}}d</a>{{end}}
+    {{range .Periods}}<a class="field-choice-opt" href="{{$.Root}}/admin?range={{.Days}}" {{if .Picked}}aria-current="true"{{end}}>{{.Days}}d</a>{{end}}
   </nav>
   {{end}}
-</div>
+</div>{{with .Waits}}
 
-{{if .FirstDay}}
+{{template "notice" .}}{{end}}
+
+{{if and .FirstDay (not (.Can "forms"))}}
+<div class="card">
+  {{template "empty" (dict "Under" true "Icon" "tray" "Title" "No messages yet" "Text" "When a form is set up, its messages show here.")}}
+</div>
+{{else if .FirstDay}}
 <div class="card">
   <ol class="steps">
     <li class="step">
-      <span><a class="link" href="/admin/forms/new">Create a form</a>
+      <span><a class="link" href="{{$.Root}}/admin/forms/new">Create a form</a>
         <span class="step-how">Give it a name and the email address that should get the messages.</span></span>
     </li>
     <li class="step">
@@ -116,7 +124,7 @@
       <!-- The limiter is in-process and resets on restart. Saying so is the
            difference between a useful panel and one that implies a history it
            does not keep. -->
-      <p class="card-meta">Per-IP activity since the last restart</p>
+      <p class="card-meta">{{if .Hosted}}Recent activity per IP address{{else}}Per-IP activity since the last restart{{end}}</p>
       {{if .Activity}}
       <div>
         {{range .Activity}}
@@ -128,7 +136,7 @@
         {{end}}
       </div>
       {{else}}
-      <p class="muted">No form submissions since the last restart.</p>
+      <p class="muted">{{if .Hosted}}No recent form submissions.{{else}}No form submissions since the last restart.{{end}}</p>
       {{end}}
     </div>
   </div>
@@ -148,7 +156,7 @@
           <tbody>
             {{range .Forms}}
             <tr data-live="form-{{.FormID}}">
-              <td><a href="/admin/forms/{{.FormID}}"><bdi dir="auto" class="list-name" title="{{.Name}}">{{breakable .Name}}</bdi></a></td>
+              <td><a href="{{$.Root}}/admin/forms/{{.FormID}}"><bdi dir="auto" class="list-name" title="{{.Name}}">{{breakable .Name}}</bdi></a></td>
               <td class="muted" data-label="Received">{{count .Received}}</td>
               <td data-label="Held">{{if .Held}}<span class="tag">{{count .Held}}</span>{{else}}<span class="dim">{{count .Held}}</span>{{end}}</td>
               <td data-label="Unread" class="{{if .Unread}}number-accent{{else}}dim{{end}}">{{count .Unread}}</td>
@@ -177,7 +185,7 @@
       {{if .Recent}}
       <div>
         {{range .Recent}}
-        <a class="recent-row rule-b" data-live="row-{{.ID}}" href="/admin/forms/{{.FormID}}/submissions/{{.ID}}" data-drawer>
+        <a class="recent-row rule-b" data-live="row-{{.ID}}" href="{{$.Root}}/admin/forms/{{.FormID}}/submissions/{{.ID}}" data-drawer>
           <span class="recent-top">
             {{template "person" (dict "Row" true "Initial" .Initial "Name" .Name "Unread" (not .Read))}}
             <span class="dim nowrap">{{.Age}}</span>

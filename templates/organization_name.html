@@ -1,0 +1,29 @@
+{{template "bare-start" (dict "Title" "Name your organization — Formward" "AssetVer" .AssetVer "Brand" true "Hosted" true)}}
+{{with .Notice}}{{template "notice" (dict "Kind" $.NoticeKind "Icon" $.NoticeIcon "Text" . "Focus" true)}}{{end}}
+<div class="card">
+  <h1>Name your organization</h1>
+  {{if .Box}}
+  {{template "notice" .Box}}
+  {{else}}
+  <p class="muted">Your company, your client or just your name. You can change it later.</p>
+  <form class="stack name-form" method="POST" action="{{$.Root}}/admin/organizations/new">
+    <div>
+      {{$wrong := ""}}{{with .Mistakes}}{{$wrong = .At "name"}}{{end}}
+      {{template "field" (dict "Name" "name" "Label" "Name" "Value" .Typed "Autofocus" true "Autocomplete" "organization" "Placeholder" "Boxworks" "Error" $wrong)}}
+    </div>
+    <button class="btn btn-primary btn-block" type="submit">Create organization</button>
+  </form>
+  {{end}}
+</div>
+{{range .Invites}}
+<div class="card">
+  <h2 class="card-title" dir="auto">{{.Organization}}</h2>
+  <p class="muted">{{isolate .By}} invites you.</p>
+  <a class="btn btn-secondary btn-block" href="{{.Href}}">See the invite</a>
+</div>
+{{end}}
+<form class="bare-foot" method="POST" action="{{$.Root}}/admin/logout">
+  <button class="btn btn-quiet" type="submit">Sign out</button>
+</form>
+{{template "icons-hosted"}}
+{{template "bare-end"}}

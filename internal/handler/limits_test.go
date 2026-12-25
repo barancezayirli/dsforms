@@ -1,0 +1,75 @@
+package handler
+
+import (
+	"errors"
+	"net/url"
+	"testing"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/store"
+)
+
+// unread is the Limits of a plan that can't be read.
+type unread struct{}
+
+func (unread) Allowance() store.Allowance                 { return store.Allowance{} }
+func (unread) Now() time.Time                             { return time.Now() }
+func (unread) Counted()                                   {}
+func (unread) HeldDays(int) (int, bool)                   { return 0, false }
+func (unread) Make(bool, string, func() error) error      { return errors.New("the plan can't be read") }
+func (unread) Delete(_ string, remove func() error) error { return remove() }
+
+// TestWithoutLimitsNothingComesIn: a handler that was given no limits, or those of a plan
+// that can't be read, lets nothing into an inbox and makes nothing, whichever way is asked.
+func TestWithoutLimitsNothingComesIn(t *testing.T) { // ORG-AC19, ORG-AC29, E15
+	t.Parallel()
+	const comeIn = `SELECT (SELECT count(*) FROM submissions WHERE is_held = 0 AND waits_until = '') || ' messages, ' ||
+		(SELECT count(*) FROM waitlist_entries WHERE waits_until = '') || ' sign-ups, ' ||
+		(SELECT count(*) FROM forms) || ' forms, ' || (SELECT count(*) FROM waitlists) || ' waitlists'`
+	ways := []struct {
+		what, path string
+		form       url.Values
+	}{
+		{"a message", "/f/f1", url.Values{"message": {"zz-in"}}},
+		{"a sign-up", "/w/w1", url.Values{"email": {"zz-in@example.com"}}},
+		{"one given back", "/admin/quarantine/h1/restore", nil},
+		{"several given back", "/admin/quarantine/picked", url.Values{"do": {"restore"}, "ids": {"h1", "h2"}}},
+		{"a form", "/admin/forms/new", url.Values{"name": {"zz-in"}}},
+		{"a waitlist", "/admin/waitlists/new", url.Values{"name": {"zz-in"}}},
+	}
+	for what, limits := range map[string]Limits{"none": nil, "unread": unread{}, "an install's": NoLimits{}} {
+		for _, way := range ways {
+			t.Run(what+"/"+way.what, func(t *testing.T) {
+				t.Parallel()
+				in, _ := newFilled(t)
+				in.submit.Limits, in.signup.Limits, in.quarantine.Limits, in.forms.Limits, in.waitlists.Limits = limits, limits, limits, limits, limits
+				count := func() (n string) {
+					t.Helper()
+					if err := in.s.DB().QueryRow(comeIn).Scan(&n); err != nil {
+						t.Fatal(err)
+					}
+					return n
+				}
+				before := count()
+				func() {
+					defer func() {
+						if r := recover(); r != nil && limits != nil { // the program answers 500 then
+							t.Errorf("it panics: %v", r)
+						}
+					}()
+					in.post(way.path, way.form)
+				}()
+				after := count()
+				if _, all := limits.(NoLimits); all {
+					if after == before {
+						t.Errorf("an install has %s before and after, so this way leads nowhere", after)
+					}
+					return
+				}
+				if after != before {
+					t.Errorf("ORG-AC29 there were %s, and now there are %s", before, after)
+				}
+			})
+		}
+	}
+}

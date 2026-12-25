@@ -8,7 +8,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/dbconn"
 )
 
 // What somebody is told who filled in a form on a website of an owner. They have
@@ -100,7 +101,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 // refuse answers a post that is not taken: what, of the kind sent.
 func (p VisitorPages) refuse(w http.ResponseWriter, r *http.Request, sent string, what turnedAway) {
 	if what.status == http.StatusServiceUnavailable {
-		w.Header().Set("Retry-After", "30")
+		w.Header().Set("Retry-After", auth.RetryAfter)
 	}
 	if wantsJSON(r) {
 		if what.bare != "" {
@@ -142,7 +143,7 @@ func (p VisitorPages) NotAPost(w http.ResponseWriter, r *http.Request) {
 // failed answers a post that the store did not take.
 func (p VisitorPages) failed(w http.ResponseWriter, r *http.Request, sent string, err error) {
 	what := notStored
-	if store.Busy(err) {
+	if dbconn.Busy(err) {
 		what = storeBusy
 	}
 	p.refuse(w, r, sent, what)
@@ -156,6 +157,40 @@ func (p VisitorPages) unread(w http.ResponseWriter, r *http.Request, sent string
 		what = tooLong
 	}
 	p.refuse(w, r, sent, what)
+}
+
+// The front door of the hosted service answers for a form or a waitlist before the handler
+// of either is there: at an address that nobody has, and when it can't be told or opened
+// whose it is. waitlist says which of the two was posted to.
+
+// unavailable is notStored for a post that may well be taken a moment later.
+var unavailable = turnedAway{status: http.StatusServiceUnavailable, icon: notStored.icon, title: notStored.title,
+	advice: notStored.advice, error: notStored.error}
+
+// Gone answers as the handler does for one that is not there.
+func (p VisitorPages) Gone(w http.ResponseWriter, r *http.Request, waitlist bool) {
+	if waitlist {
+		p.refuse(w, r, aSignup, waitlistGone)
+		return
+	}
+	p.refuse(w, r, aMessage, formGone)
+}
+
+// Unavailable answers a post that nothing could be done with: it was not taken.
+func (p VisitorPages) Unavailable(w http.ResponseWriter, r *http.Request, waitlist bool) {
+	p.refuse(w, r, sentTo(waitlist), unavailable)
+}
+
+// TooManyPosts is TooMany for an address that no handler answers.
+func (p VisitorPages) TooManyPosts(w http.ResponseWriter, r *http.Request, waitlist bool) {
+	p.refuse(w, r, sentTo(waitlist), tooMany)
+}
+
+func sentTo(waitlist bool) string {
+	if waitlist {
+		return aSignup
+	}
+	return aMessage
 }
 
 // TooMany answers a visitor who posts to a form too often.

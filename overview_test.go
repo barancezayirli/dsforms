@@ -15,8 +15,11 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/barancezayirli/formward/internal/config"
+	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // notAll is the warning over a page that could not read everything (design E9).
@@ -75,8 +78,9 @@ func fillAmounts(t *testing.T, s *store.Store) amounts {
 		for range accepted {
 			n++
 			id := fmt.Sprintf("message-%d", n)
-			ok(s.CreateSubmission(store.Submission{ID: id, FormID: form, CreatedAt: at,
-				RawData: `{"name":"Jane Doe","email":"jane@example.com","message":"A question"}`}))
+			_, err := s.TakeSubmission(store.Submission{ID: id, FormID: form, CreatedAt: at,
+				RawData: `{"name":"Jane Doe","email":"jane@example.com","message":"A question"}`}, store.NoLimit())
+			ok(err)
 			if unread[form] > 0 {
 				unread[form]--
 			} else {
@@ -85,9 +89,10 @@ func fillAmounts(t *testing.T, s *store.Store) amounts {
 		}
 		for range held {
 			n++
-			ok(s.CreateHeldSubmission(store.Submission{ID: fmt.Sprintf("message-%d", n), FormID: form, CreatedAt: at,
+			_, err := s.TakeHeldSubmission(store.Submission{ID: fmt.Sprintf("message-%d", n), FormID: form, CreatedAt: at,
 				RawData: `{"name":"A seller","message":"[url=http://example.com]"}`}, 6, 6,
-				[]store.SpamSignal{{Check: screen.CheckMarkup, Field: "message", Match: "[url=", Weight: 6}}))
+				[]store.SpamSignal{{Check: screen.CheckMarkup, Field: "message", Match: "[url=", Weight: 6}}, store.NoLimit())
+			ok(err)
 		}
 	}
 	for _, g := range groups {
@@ -97,8 +102,8 @@ func fillAmounts(t *testing.T, s *store.Store) amounts {
 	}
 	ok(s.CreateWaitlist(store.Waitlist{ID: "list", Name: "Launch"}))
 	for i := range 5 {
-		_, _, err := s.CreateEntry(store.WaitlistEntry{ID: fmt.Sprintf("signup-%d", i), WaitlistID: "list",
-			Email: fmt.Sprintf("signup-%d@example.com", i), CreatedAt: time.Now()})
+		_, err := s.TakeEntry(store.WaitlistEntry{ID: fmt.Sprintf("signup-%d", i), WaitlistID: "list",
+			Email: fmt.Sprintf("signup-%d@example.com", i), CreatedAt: time.Now()}, store.NoLimit())
 		ok(err)
 	}
 	return made
@@ -417,7 +422,7 @@ func TestAWaitlistWithoutAFormHasItsHome(t *testing.T) { // GRD-AC18, home.overv
 			t.Fatal(err)
 		}
 		for i := range signups {
-			if _, _, err := s.CreateEntry(store.WaitlistEntry{ID: fmt.Sprint("e", i), WaitlistID: "w1", Email: fmt.Sprintf("jane%d@example.com", i)}); err != nil {
+			if _, err := s.TakeEntry(store.WaitlistEntry{ID: fmt.Sprint("e", i), WaitlistID: "w1", Email: fmt.Sprintf("jane%d@example.com", i)}, store.NoLimit()); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -553,19 +558,21 @@ func TestAMessageOnOverviewIsShownAsTyped(t *testing.T) { // GRD-AC18
 
 func TestSomeoneSendingTooFastIsNamed(t *testing.T) { // GRD-AC18, home.overview.8
 	t.Parallel()
-	r, s := routerWith(t, serverDeps{cfg: config.Config{RateBurst: 2, RatePerMinute: 1}})
-	if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact"}); err != nil { // the first day has no panels
-		t.Fatal(err)
-	}
-	for range 5 {
-		req := httptest.NewRequest("POST", site+"/f/nobody", nil)
-		req.Header.Set("X-Forwarded-For", "203.0.113.9")
-		newVisitor(t, r).send(req)
-	}
-	a := must(t, admin(t, r).get("/admin"), 200)
-	if !regexp.MustCompile(`Rate limit 2 burst · 1 / min .*203\.0\.113\.9 5 throttled`).MatchString(a.words) {
-		t.Errorf("GRD-AC18 the page does not say that 203.0.113.9 sent 5 and is slowed down: %q", a.words)
-	}
+	onAClockThatStands(t, func(t *testing.T) {
+		r, s := routerWith(t, serverDeps{cfg: config.Config{RateBurst: 2, RatePerMinute: 1}})
+		if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact"}); err != nil { // the first day has no panels
+			t.Fatal(err)
+		}
+		for range 5 {
+			req := httptest.NewRequest("POST", site+"/f/nobody", nil)
+			req.Header.Set("X-Forwarded-For", "203.0.113.9")
+			newVisitor(t, r).send(req)
+		}
+		a := must(t, admin(t, r).get("/admin"), 200)
+		if !regexp.MustCompile(`Rate limit 2 burst · 1 / min .*203\.0\.113\.9 5 throttled`).MatchString(a.words) {
+			t.Errorf("GRD-AC18 the page does not say that 203.0.113.9 sent 5 and is slowed down: %q", a.words)
+		}
+	})
 }
 
 // routerWith is testRouter with settings and services of the test's own. With a
@@ -589,7 +596,10 @@ func routerWith(t *testing.T, d serverDeps) (*chi.Mux, *store.Store) {
 	}
 	s := installAt(t, data)
 	t.Cleanup(func() { closeAll(t, s) })
-	d.store = s
+	if d.work == nil {
+		d.work = untilTheEnd(t)
+	}
+	d.store, d.everyone, d.limits = s, roles.Everything(), handler.NoLimits{}
 	return routes(d), s
 }
 
@@ -601,11 +611,7 @@ func closeAll(t *testing.T, s *store.Store) {
 	if err := s.Close(); err != nil {
 		t.Error(err)
 	}
-	for deadline := time.Now().Add(20 * time.Second); db.Stats().OpenConnections > 0; time.Sleep(time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("20 seconds after the store was closed %d connections are open", db.Stats().OpenConnections)
-		}
-	}
+	support.Comes(t, "the connections of a closed store to end", func() (any, bool) { n := db.Stats().OpenConnections; return n, n == 0 })
 }
 
 func TestAPageOfManyFormsAsksNoMoreOfTheDatabase(t *testing.T) { // T7, across all forms

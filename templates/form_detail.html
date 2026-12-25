@@ -1,35 +1,73 @@
 {{template "base" .}}
 
 {{define "header-actions"}}
-<a class="btn btn-secondary" href="/admin/forms/{{.Form.ID}}/export">
+{{- if .Can "export"}}
+<a class="btn btn-secondary" href="{{$.Root}}/admin/forms/{{.Form.ID}}/export">
   <svg class="i" aria-hidden="true"><use href="#ph-file-csv"/></svg>Export CSV
 </a>
-<a class="btn btn-primary" href="/admin/forms/{{.Form.ID}}/edit">
+{{- end}}
+{{- if .Can "forms"}}
+<a class="btn btn-primary" href="{{$.Root}}/admin/forms/{{.Form.ID}}/edit">
   <svg class="i" aria-hidden="true"><use href="#ph-gear-six"/></svg>Settings
 </a>
 {{end}}
+{{- end}}
 
 {{define "content"}}
+{{- with .CameIn}}
+{{template "notice" .}}{{end}}
 <div class="split inbox-head">
+  {{- if .Addresses.Has .Form.ID}}
   {{template "page-head" (dict "Title" .Form.Name "Tag" (print "/f/" .Form.ID))}}
-  <form method="POST" action="/admin/forms/{{.Form.ID}}/read-all">
+  {{- else}}
+  {{template "page-head" (dict "Title" .Form.Name)}}
+  {{- end}}
+  <form method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/read-all">
     <button class="btn btn-secondary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-envelope-open"/></svg>Mark all read</button>
   </form>
 </div>
+
+{{- if not (.Addresses.Has .Form.ID)}}
+{{template "notice" (dict "Kind" "warning" "Text" (.Addresses.Missing "form"))}}
+{{- end}}
 
 <div class="number-strip number-strip-3" data-live="numbers">
   {{template "number" (dict "Label" "Total" "Value" .Total "Sub" "all time")}}
   {{template "number" (dict "Label" "Unread" "Value" .Unread "Sub" .UnreadLine "Accent" (and .UnreadCount (not .UnreadUnknown)))}}
   {{template "number" (dict "Label" "Held" "Value" .Held "Sub" .HeldLine "Link" .HeldLink)}}
-</div>
+</div>{{with .Box}}
+
+{{template "notice" .}}{{end}}{{if .WaitingDays}}
+
+<div class="card">
+  <div class="list-wrap">
+    <table class="list">
+      <thead>
+        <tr><th>Came on</th><th>How many</th><th>Kept until</th></tr>
+      </thead>
+      <tbody>
+        {{range .WaitingDays}}
+        <tr>
+          <td><strong>{{.Came}}</strong></td>
+          <td data-label="How many">{{.Many}}</td>
+          <td data-label="Kept until">{{.Until}}{{with .Soon}} <span class="tag tag-sm tag-blue">{{.}}</span>{{end}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</div>{{end}}
 
 {{if or .Submissions .TotalUnknown}}
+{{- if .Can "delete"}}
 <!-- A form of its own, which the bar's button and each row's tick box name with
      form="": it can't stand around the list, whose rows have forms. -->
 <!-- Its first button sends nothing: it is what Enter on a tick box presses. -->
-<form id="bulk-form" method="POST" action="/admin/forms/{{.Form.ID}}/submissions/bulk-delete{{.Place}}" hidden><button type="submit" formmethod="dialog" hidden></button></form>
+<form id="bulk-form" method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/submissions/bulk-delete{{.Place}}" hidden><button type="submit" formmethod="dialog" hidden></button></form>
+{{- end}}
 
 <div class="card card-list" data-bulk>
+  {{- if .Can "delete"}}
   <!-- Picking all and counting are the script's: without it they are not shown. -->
   <div class="bar">
     {{template "field-tick" (dict "All" true "Label" "Select all submissions on this page")}}
@@ -42,53 +80,64 @@
       </button>
     </div>
   </div>
+  {{- end}}
 
   <div class="list-wrap">
     <table class="list list-rows list-inbox">
       <thead>
         <tr>
-          <th class="cell-tick"><span class="unseen">Select</span></th>
+          {{if .Can "delete"}}<th class="cell-tick"><span class="unseen">Select</span></th>{{end}}
           <th class="cell-from">From</th>
           <th class="cell-preview">Preview</th>
           <th class="cell-signals">Signals</th>
           <th class="cell-when">Received</th>
-          <th class="cell-delete"><span class="unseen">Delete</span></th>
+          {{if .Can "delete"}}<th class="cell-delete"><span class="unseen">Delete</span></th>{{end}}
         </tr>
       </thead>
       <tbody>
         {{range .Submissions}}
         {{$who := sender .Data}}
         <tr class="row-link {{if not .Read}}unread{{end}}" data-row-open data-live="row-{{.ID}}">
+          {{- if $.Can "delete"}}
           <td class="cell-tick">
             {{template "field-tick" (dict "Value" .ID "Form" "bulk-form" "Label" (print "Select this submission from " $who))}}
           </td>
+          {{- end}}
           <td class="cell-from">
-            {{template "person" (dict "Name" $who "Email" (emailUnder .Data) "Dot" true "Href" (print "/admin/forms/" $.Form.ID "/submissions/" .ID $.LinkPlace))}}
+            {{template "person" (dict "Name" $who "Email" (emailUnder .Data) "Dot" true "Href" (print $.Root "/admin/forms/" $.Form.ID "/submissions/" .ID $.LinkPlace))}}
           </td>
           <td class="cell-preview truncate" dir="auto">{{or (preview .Data) "—"}}</td>
           <!-- "new" says what the dot and the weight only show. -->
           <td class="cell-signals"><div class="cluster">{{if not .Read}}<span class="tag tag-blue tag-sm">new</span>{{end}}{{if hasHidden .Data}}<span class="tag tag-sm" title="Carries hidden instructions, removed before any MCP client sees it">Contains hidden instructions</span>{{end}}</div></td>
           <td class="cell-when dim nowrap">{{.CreatedAt.Format "Jan 2, 15:04"}}</td>
+          {{- if $.Can "delete"}}
           <td class="cell-delete">
-            <form method="POST" action="/admin/submissions/{{.ID}}/delete{{$.Place}}"
+            <form method="POST" action="{{$.Root}}/admin/submissions/{{.ID}}/delete{{$.Place}}"
                   data-confirm="Delete this submission? This cannot be undone.">
               <button class="btn btn-quiet btn-icon sm" type="submit" title="Delete" aria-label="Delete submission from {{isolate $who}}">
                 <svg class="i" aria-hidden="true"><use href="#ph-trash"/></svg>
               </button>
             </form>
           </td>
+          {{- end}}
         </tr>
         {{end}}
       </tbody>
     </table>
   </div>
 
-  {{template "pager" (dict "Pager" .Pager "URL" .PagesURL "Rows" (print "/admin/forms/" .Form.ID))}}
+  {{template "pager" (dict "Pager" .Pager "URL" .PagesURL "Rows" (print $.Root "/admin/forms/" .Form.ID))}}
 </div>
 
 {{else}}
 <div class="card">
-  {{template "empty" (dict "Under" true "Icon" "tray" "Title" "No submissions yet" "Text" "Paste the snippet into your site." "Link" (print "/admin/forms/" .Form.ID "/edit") "LinkText" "Get the snippet")}}
+  {{- if not (.Addresses.Has .Form.ID)}}
+  {{template "empty" (dict "Under" true "Icon" "tray" "Title" "No submissions yet")}}
+  {{- else if .Can "forms"}}
+  {{template "empty" (dict "Under" true "Icon" "tray" "Title" "No submissions yet" "Text" "Paste the snippet into your site." "Link" (print $.Root "/admin/forms/" .Form.ID "/edit") "LinkText" "Get the snippet")}}
+  {{- else}}
+  {{template "empty" (dict "Under" true "Icon" "tray" "Title" "No submissions yet" "Text" "They show here as they arrive.")}}
+  {{- end}}
 </div>
 {{end}}
 {{end}}

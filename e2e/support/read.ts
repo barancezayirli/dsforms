@@ -134,6 +134,15 @@ export async function tabTo(page: Page, what: RegExp) {
   throw new Error(`Tab does not reach ${what}, only ${passed.join(', ')}`);
 }
 
+/** Presses Tab until this has the focus. */
+export async function tabInto(page: Page, what: Locator) {
+  for (let i = 0; i < 40; i++) {
+    if (await what.evaluate((el) => el === document.activeElement)) return;
+    await page.keyboard.press('Tab');
+  }
+  throw new Error(`Tab does not reach ${what}`);
+}
+
 /** The box around some words that has to be scrolled sideways to read them all, or null when it fits. */
 export async function scrolling(words: Locator) {
   const box = await words.evaluateHandle((el) => {

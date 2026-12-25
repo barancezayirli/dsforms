@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/screen"
@@ -32,7 +33,7 @@ func TestTheQuarantineSaysWhatBecameOfEachMessage(t *testing.T) { // T15-AC2
 		return func() {
 			for i, id := range ids {
 				at := time.Now().UTC().Add(time.Duration(i+1) * time.Hour) // after all the others, for sure
-				if err := in.s.CreateHeldSubmission(store.Submission{ID: id, FormID: "f2", RawData: `{}`, CreatedAt: at}, 9, 6, nil); err != nil {
+				if _, err := in.s.TakeHeldSubmission(store.Submission{ID: id, FormID: "f2", RawData: `{}`, CreatedAt: at}, 9, 6, nil, store.NoLimit()); err != nil {
 					t.Fatal(err)
 				}
 				if _, err := in.s.DB().Exec("UPDATE submissions SET held_at = ? WHERE id = ?", at.Format(time.DateTime), id); err != nil {
@@ -44,7 +45,7 @@ func TestTheQuarantineSaysWhatBecameOfEachMessage(t *testing.T) { // T15-AC2
 	restored := func(ids ...string) func() {
 		return func() {
 			for _, id := range ids {
-				if _, err := in.s.RestoreSubmission(id); err != nil {
+				if _, err := in.s.ReleaseHeld([]string{id}, store.NoLimit()); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -113,7 +114,7 @@ func TestTheQuarantineSaysWhatBecameOfEachMessage(t *testing.T) { // T15-AC2
 // heldNow is what is held, by name.
 func (in *inside) heldNow() string {
 	in.t.Helper()
-	subs, err := in.s.HeldSubmissions(store.AllForms(), 100, 0)
+	subs, err := in.s.HeldSubmissions(access.AllForms(), 100, 0)
 	if err != nil {
 		in.t.Fatal(err)
 	}
@@ -168,15 +169,15 @@ func TestWhatWasHeldBackIsSentWhenAMessageIsGivenBack(t *testing.T) { // T15-AC2
 	in.quarantine.Webhook = chat
 	in.fill()
 	for _, id := range []string{"c1", "c2", "c3"} { // for f1, which has a chat address
-		if err := in.s.CreateHeldSubmission(store.Submission{ID: id, FormID: "f1", RawData: `{"message":"` + id + `"}`}, 9, 6, nil); err != nil {
+		if _, err := in.s.TakeHeldSubmission(store.Submission{ID: id, FormID: "f1", RawData: `{"message":"` + id + `"}`}, 9, 6, nil, store.NoLimit()); err != nil {
 			t.Fatal(err)
 		}
 	}
 	// This one was in the inbox, and the chat had it, before an agent marked it.
-	if err := in.s.CreateSubmission(store.Submission{ID: "told", FormID: "f1", RawData: `{"message":"hello"}`}); err != nil {
+	if _, err := in.s.TakeSubmission(store.Submission{ID: "told", FormID: "f1", RawData: `{"message":"hello"}`}, store.NoLimit()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := in.s.MarkSpam("told", "an agent"); err != nil {
+	if _, err := in.s.HoldByHand("told", "an agent", store.NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 	for _, tt := range []struct {
@@ -229,8 +230,8 @@ func TestTheQuarantineOpensTheMessageThatIsAskedFor(t *testing.T) { // T15-AC2
 	for i := range all {
 		id := fmt.Sprintf("m%02d", i+1) // the newest is m01
 		when := at.Add(-time.Duration(i) * time.Hour)
-		if err := in.s.CreateHeldSubmission(store.Submission{ID: id, FormID: "f", RawData: `{"message":"text of ` + id + `"}`, CreatedAt: when}, 9, 6,
-			[]store.SpamSignal{{Check: "markup", Field: "message", Match: "x", Weight: 5}, {Check: "markup", Field: "name", Match: "y", Weight: 4}}); err != nil {
+		if _, err := in.s.TakeHeldSubmission(store.Submission{ID: id, FormID: "f", RawData: `{"message":"text of ` + id + `"}`, CreatedAt: when}, 9, 6,
+			[]store.SpamSignal{{Check: "markup", Field: "message", Match: "x", Weight: 5}, {Check: "markup", Field: "name", Match: "y", Weight: 4}}, store.NoLimit()); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := in.s.DB().Exec("UPDATE submissions SET held_at = ? WHERE id = ?", when.Format(time.DateTime), id); err != nil {

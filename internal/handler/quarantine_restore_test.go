@@ -6,7 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // Giving a held submission back, and the notifications it was held without.
@@ -35,7 +37,7 @@ func TestQuarantineRestoreSendsWithheldNotification(t *testing.T) {
 		t.Error("a restored submission must be unread — nobody has seen it")
 	}
 
-	if !m.Wait(2 * time.Second) {
+	if !m.Wait(support.Hangs) {
 		t.Fatal("the notification withheld during quarantine was never sent")
 	}
 
@@ -72,10 +74,10 @@ func TestQuarantineRestoreAlsoFiresTheWebhook(t *testing.T) {
 	if w := doAdminRequest(t, s, r, "POST", "/admin/quarantine/h1/restore", ""); w.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want 303", w.Code)
 	}
-	if !m.Wait(2 * time.Second) {
+	if !m.Wait(support.Hangs) {
 		t.Error("the withheld email was not sent")
 	}
-	if !wh.wait(2 * time.Second) {
+	if !wh.wait(support.Hangs) {
 		t.Fatal("the withheld webhook was not sent")
 	}
 
@@ -103,7 +105,7 @@ func TestQuarantineRestoreAlsoFiresTheWebhook(t *testing.T) {
 //
 // submit.go, the path this was modelled on, attempts both independently. The two
 // copies had drifted, and the existing webhook test could not see it because
-// MockMailer's sends always succeeded.
+// mockMailer's sends always succeeded.
 func TestQuarantineRestoreFiresTheWebhookEvenWhenEmailFails(t *testing.T) {
 	t.Parallel()
 	s, r, wh := setupQuarantineWithFailingMailer(t)
@@ -122,7 +124,7 @@ func TestQuarantineRestoreFiresTheWebhookEvenWhenEmailFails(t *testing.T) {
 	if w := doAdminRequest(t, s, r, "POST", "/admin/quarantine/h1/restore", ""); w.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, want 303", w.Code)
 	}
-	if !wh.wait(2 * time.Second) {
+	if !wh.wait(support.Hangs) {
 		t.Fatal("email failed and the webhook was never attempted")
 	}
 
@@ -165,7 +167,7 @@ func TestQuarantineRestoreAbortsWhenTheFormIsUnreadable(t *testing.T) {
 
 	// The submission must still be held: a restore that could not notify is a
 	// restore that should not have happened.
-	held, err := s.HeldSubmissions(store.AllForms(), 10, 0)
+	held, err := s.HeldSubmissions(access.AllForms(), 10, 0)
 	if err != nil {
 		t.Fatalf("HeldSubmissions: %v", err)
 	}
@@ -187,7 +189,7 @@ func TestQuarantineRestoreIsIdempotent(t *testing.T) {
 	if w := doAdminRequest(t, s, r, "POST", "/admin/quarantine/h1/restore", ""); w.Code != http.StatusSeeOther {
 		t.Fatalf("first restore: status = %d", w.Code)
 	}
-	if !m.Wait(2 * time.Second) {
+	if !m.Wait(support.Hangs) {
 		t.Fatal("first restore sent no notification")
 	}
 	w := doAdminRequest(t, s, r, "POST", "/admin/quarantine/h1/restore", "")
@@ -199,7 +201,7 @@ func TestQuarantineRestoreIsIdempotent(t *testing.T) {
 	// disguise: it passes for the wrong reason under load, and it cannot fail
 	// fast. The second restore returns before it can spawn a goroutine, so the
 	// count is settled by the time the response is written.
-	if n := m.CallCount(); n != 1 {
+	if n := m.callCount(); n != 1 {
 		t.Errorf("notifications sent = %d, want exactly 1", n)
 	}
 
@@ -250,7 +252,7 @@ func TestQuarantineRestoreDistinguishesGoneFromAlreadyRestored(t *testing.T) {
 		t.Parallel()
 		s, _, r := setupQuarantine(t)
 		seedHeld(t, s, "gone", 6, nil)
-		if _, err := s.ClearHeld(store.HeldFilter{Forms: store.AllForms()}, 1); err != nil {
+		if _, err := s.ClearHeld(store.HeldFilter{Forms: access.AllForms()}, 1); err != nil {
 			t.Fatalf("ClearHeld: %v", err)
 		}
 

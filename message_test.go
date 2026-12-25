@@ -78,7 +78,7 @@ func TestThePanelAndThePageShowTheSame(t *testing.T) { // GRD-AC21, forms.messag
 	aForm(t, s, "f1", "Contact")
 	accepted(t, s, "f1", "newest", time.Minute, map[string]string{"name": "Omar"})
 	held(t, s, "f1", "a", time.Hour, map[string]string{"name": "Mallory", "email": "m@example.com", "message": hiddenText, "city": "Oslo"})
-	if _, err := s.RestoreSubmission("a"); err != nil {
+	if _, err := s.ReleaseHeld([]string{"a"}, store.NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 	accepted(t, s, "f1", "oldest", 9*time.Hour, map[string]string{"name": "Ada"})
@@ -170,7 +170,7 @@ func TestWhatWasTypedIsNeverOurOwnWords(t *testing.T) { // GRD-AC21
 		"Spam check passed": "score 0 / 6", `<b>"key"</b>`: "https://evil.example/b", "Reply": "javascript:alert(3)",
 	}
 	held(t, s, "f1", "a", time.Hour, fields)
-	if _, err := s.RestoreSubmission("a"); err != nil {
+	if _, err := s.ReleaseHeld([]string{"a"}, store.NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 	bothWays(t, admin(t, r), "/admin/forms/f1/submissions/a", func(where string, a answer) {
@@ -199,7 +199,7 @@ func TestTheSpamCheckOfAMessageIsTrue(t *testing.T) { // GRD-AC21, forms.message
 		t.Helper()
 		sub := written(t, "f1", id, time.Hour, map[string]string{"name": "Ada"})
 		sub.SpamScore, sub.HeldThreshold = score, threshold
-		if err := s.CreateSubmission(sub); err != nil {
+		if _, err := s.TakeSubmission(sub, store.NoLimit()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -207,7 +207,7 @@ func TestTheSpamCheckOfAMessageIsTrue(t *testing.T) { // GRD-AC21, forms.message
 	put("scored", 3, 6)
 	put("old", 0, 0) // from before scores were kept
 	held(t, s, "f1", "back", time.Hour, map[string]string{"name": "Ada", "message": "[url=http://example.com]look"})
-	if _, err := s.RestoreSubmission("back"); err != nil {
+	if _, err := s.ReleaseHeld([]string{"back"}, store.NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 	v := admin(t, r)
@@ -321,7 +321,7 @@ func TestAMessageIsNeverFalseWhicheverQueryFails(t *testing.T) { // GRD-AC21, fo
 	r, s := testRouter(t)
 	made := fillAmounts(t, s)
 	held(t, s, made.busy, "back", 500*24*time.Hour, map[string]string{"name": "Ada Lind", "city": "Oslo", "message": "Is it still there?"})
-	if _, err := s.RestoreSubmission("back"); err != nil {
+	if _, err := s.ReleaseHeld([]string{"back"}, store.NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 	v := admin(t, r)
@@ -389,11 +389,7 @@ func TestAMessageDeletedWhileItIsOpened(t *testing.T) { // GRD-AC21
 	for n := range 51 {
 		accepted(t, s, "f1", fmt.Sprintf("m%d", n), time.Hour, map[string]string{"name": "Ada", "message": "Is it still there?"})
 	}
-	other, err := s.DB().Conn(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer other.Close()
+	other := anotherWindow(t, s)
 	watchQueries(t, s).eachTime(t, func(n int) answer { return v.get(fmt.Sprintf("/admin/forms/f1/submissions/m%d", n)) },
 		func(n int) {
 			if _, err := other.ExecContext(t.Context(), "DELETE FROM submissions WHERE id = ?", fmt.Sprintf("m%d", n)); err != nil {
@@ -421,7 +417,7 @@ func TestAFieldCalledMessageIsTheTextInAnySpelling(t *testing.T) { // GRD-AC21
 	v := admin(t, r)
 	for i, name := range []string{"message", "Message", "body", "CONTENT"} {
 		id := fmt.Sprintf("m%d", i)
-		if err := s.CreateSubmission(store.Submission{ID: id, FormID: "f1", RawData: `{"` + name + `":"First line\nSecond line","name":"Ada","zip":"0150"}`}); err != nil {
+		if _, err := s.TakeSubmission(store.Submission{ID: id, FormID: "f1", RawData: `{"` + name + `":"First line\nSecond line","name":"Ada","zip":"0150"}`}, store.NoLimit()); err != nil {
 			t.Fatal(err)
 		}
 		bothWays(t, v, "/admin/forms/f1/submissions/"+id, func(where string, a answer) {

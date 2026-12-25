@@ -1,22 +1,23 @@
-{{template "bare-start" (dict "Title" "Login — Formward" "AssetVer" .AssetVer "Brand" true)}}
-<form class="card stack" method="POST" action="/admin/login">
+{{template "bare-start" (dict "Title" "Sign in — Formward" "AssetVer" .AssetVer "Brand" true)}}
+<form class="card stack" method="POST" action="{{$.Root}}/admin/login">
   {{if .Next}}<input type="hidden" name="next" value="{{.Next}}">{{end}}
   <h1>Sign in</h1>
-  {{if .Locked}}{{template "notice" (dict "Kind" "error" "Text" "Too many failed attempts. Try again in 15 minutes.")}}{{end}}
+  {{if .Locked}}{{template "notice" (dict "Kind" "error" "Text" tooManyTries)}}{{end}}
   {{if .Failed}}{{template "notice" (dict "Kind" "error" "Text" "Something went wrong. Try again.")}}{{end}}
   {{if .PasswordChanged}}{{template "notice" (dict "Kind" "info" "Text" "Your password was changed. Sign in with the new one.")}}{{end}}
   {{if .Restored}}{{template "notice" (dict "Kind" "info" "Text" "Everything is back as it was when the copy was made. Use the user name and password from then.")}}{{end}}
-  {{if .LoginError}}{{template "notice" (dict "Kind" "error" "Text" "Invalid username or password.")}}{{end}}
+  {{if .LoginError}}{{template "notice" (dict "Kind" "error" "Text" .Refusal)}}{{end}}
   <!-- The browser forgot the session; the server did not. Says what to do,
        because changing the password is the only action that ends the session
        that is still live. -->
   {{if .LogoutIncomplete}}{{template "notice" (dict "Kind" "warning" "Text" "The session could not be ended on the server. Sign in and change your password to end it.")}}{{end}}
   <div>
-    {{template "field" (dict "Name" "username" "Label" "Username" "Value" .Username "Required" true "Autofocus" true "Autocomplete" "username")}}
-    {{template "field" (dict "Name" "password" "Label" "Password" "Type" "password" "Required" true "Autocomplete" "current-password")}}
+    {{if .Hosted}}{{template "field" (dict "Name" "username" "Label" "Email" "Type" "email" "Value" .Username "Required" true "Autofocus" (not (and .LoginError .Username)) "Autocomplete" "username")}}{{else}}{{template "field" (dict "Name" "username" "Label" "Username" "Value" .Username "Required" true "Autofocus" true "Autocomplete" "username")}}{{end}}
+    {{template "field" (dict "Name" "password" "Label" "Password" "Type" "password" "Required" true "Autofocus" (and .Hosted .LoginError .Username) "Autocomplete" "current-password")}}{{if .Hosted}}
+    <p class="bare-note"><a class="link btn btn-quiet" href="/forgot">Forgot your password?</a></p>{{end}}
   </div>
-  <button class="btn btn-primary btn-block" type="submit">Log in</button>
-  <p class="bare-note">5 attempts, then a 15-minute lockout on this IP.</p>
+  <button class="btn btn-primary btn-block" type="submit">Sign in</button>
+  {{if not .Hosted}}<p class="bare-note">{{signInTries}} attempts, then a {{lockoutMinutes}}-minute lockout on this IP.</p>{{end}}
 </form>
-<p class="bare-foot">{{.Host}} · Formward {{.Version}} · self-hosted</p>
+<p class="bare-foot">{{if .Hosted}}<a class="link btn btn-quiet" href="/signup">Create an account</a>{{else}}{{.Host}} · Formward {{.Version}} · self-hosted{{end}}</p>
 {{template "bare-end"}}

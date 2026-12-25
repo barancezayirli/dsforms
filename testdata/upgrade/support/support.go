@@ -8,8 +8,10 @@ package support
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -320,30 +322,76 @@ func Ask(do func(*http.Request) (*http.Response, error), site, token, tool strin
 	return resp.StatusCode, answer.Result.Data, nil
 }
 
-// Until asks again and again until it holds, for a minute at most, and fails with
-// what it waited for and what it saw last.
+// FreeAddr is a place on this computer for a program to listen on. It was free a
+// moment ago, and an outgoing connection can take it before the program does: see
+// AgainIfTaken.
+func FreeAddr() (string, error) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return "", err
+	}
+	return l.Addr().String(), l.Close()
+}
+
+// AgainIfTaken starts a program at a FreeAddr, with start, and once more when
+// something else took the port before the program could: five times at most. start
+// returns what the program said if it ended instead of serving, or else nothing.
+// AgainIfTaken returns the same, of the last time.
+func AgainIfTaken(start func() (said string)) (said string) {
+	for range 5 {
+		if said = start(); !strings.Contains(said, "address already in use") {
+			break
+		}
+	}
+	return said
+}
+
+// Hangs is how long work may take before a test says that it hangs: far longer than any takes,
+// whatever else the computer does, and well below what the tests of a package may take.
+const Hangs = 3 * time.Minute
+
+// Until asks at once and then again and again until it holds, for a minute at most, and
+// fails with what it waited for and what it saw last.
 func Until(what string, holds func() (ok bool, last string, err error)) error {
-	const limit = time.Minute
+	return until(time.Minute, what, holds)
+}
+
+func until(limit time.Duration, what string, holds func() (ok bool, last string, err error)) error {
 	deadline := time.After(limit)
-	again := time.NewTicker(20 * time.Millisecond)
-	defer again.Stop()
-	last := "nothing yet"
-	for {
+	for pause := time.Millisecond; ; pause = min(2*pause, 20*time.Millisecond) {
+		ok, last, err := holds()
+		if err != nil {
+			return fmt.Errorf("waiting for %s: %w", what, err)
+		}
+		if ok {
+			return nil
+		}
 		select {
 		case <-deadline:
 			return fmt.Errorf("waited %s for %s, last: %s", limit, what, last)
-		case <-again.C:
-			ok, saw, err := holds()
-			if err != nil {
-				return fmt.Errorf("waiting for %s: %w", what, err)
-			}
-			if ok {
-				return nil
-			}
-			last = saw
+		case <-time.After(pause):
 		}
 	}
 }
+
+// Comes waits for what has to come within the program, and fails the test when it does not.
+// saw is the last that was seen of it. It gives up before a write does that waits for its
+// turn, which is after 30 seconds: what a test holds up is still held up then.
+func Comes(t interface {
+	Helper()
+	Fatalf(format string, args ...any)
+}, what string, is func() (saw any, ok bool)) {
+	t.Helper()
+	if err := until(20*time.Second, what, func() (bool, string, error) {
+		saw, ok := is()
+		return ok, fmt.Sprint(saw), nil
+	}); err != nil {
+		t.Fatalf("%v", err)
+	}
+}
+
+// SurelyLost is the second look at an address that the test knows to lead nowhere.
+func SurelyLost() (bool, error) { return true, nil }
 
 // Within is the next thing that comes out of from, for a test that would hang
 // without a limit. It fails the test with what it waited for.
@@ -358,4 +406,33 @@ func Within[T any](t interface {
 		t.Fatalf("waited %s for %s, and it did not come", limit, what)
 	}
 	return got
+}
+
+// HadBefore makes these addresses ones that an owner of an organization of the hosted service had
+// before: its forms write to them without a yes there (T17 of phase 2), and nothing else of the
+// organization is different for it. db is the main database. The address of a member stays
+// theirs alone.
+func HadBefore(db *sql.DB, organization string, addresses ...string) error {
+	for _, address := range addresses {
+		if strings.Contains(address, "<") {
+			continue // with a name around it: the tests write a member's so
+		}
+		address = strings.ReplaceAll(address, `"`, "") // which are no part of it
+		if _, err := db.Exec("INSERT OR IGNORE INTO former_emails (organization_id, user_id, email) "+
+			"SELECT organization_id, user_id, ?1 FROM members WHERE organization_id = ?2 AND role = 'owner' AND ?1 <> '' "+
+			"AND NOT EXISTS (SELECT 1 FROM members m JOIN users u ON u.id = m.user_id WHERE m.organization_id = ?2 AND u.username = ?1 COLLATE NOCASE) LIMIT 1", address, organization); err != nil {
+			return fmt.Errorf("an owner had %s before: %w", address, err)
+		}
+	}
+	return nil
+}
+
+// Tally is what the main database of the hosted service has copied of an organization's
+// month, and nothing for one without a copy. Only tests read it there.
+func Tally(db *sql.DB, organization, month string) (accepted, held int, err error) {
+	err = db.QueryRow("SELECT accepted, held FROM usage WHERE organization_id = ? AND month = ?", organization, month).Scan(&accepted, &held)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, 0, nil
+	}
+	return accepted, held, err
 }

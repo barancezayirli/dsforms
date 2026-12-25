@@ -1,0 +1,36 @@
+{{template "base" .}}
+
+{{define "content"}}
+{{with .Error}}{{template "notice" (dict "Kind" "error" "Text" . "Focus" true)}}{{end}}
+
+{{template "page-head" (dict "Title" "Invite someone" "Text" "They get an email with a link that works for 7 days.")}}
+
+<div class="stack narrow">
+  {{with .Box}}{{template "notice" .}}{{end}}
+  {{if .Full}}
+  {{/* What was typed stays, though nothing can be sent. */}}
+  {{with .Email}}<div class="card">{{template "field" (dict "Name" "email" "Label" "Email" "Type" "email" "Value" . "Readonly" true)}}</div>{{end}}
+  {{else}}
+  <form class="stack" method="POST" action="{{$.Root}}/admin/members/invite">
+    <div class="card">
+      {{template "field" (dict "Name" "email" "Label" "Email" "Type" "email" "Value" .Email "Required" true "Autofocus" (.FirstOrNone "email") "Autocomplete" "off" "Placeholder" "name@example.com" "Error" (.At "email"))}}
+      <div class="field-picks" role="radiogroup" aria-label="Role">
+        <span>Role</span>
+        {{range .Roles}}
+        <label class="field-pick">
+          <input type="radio" name="role" value="{{.Value}}" {{if .Picked}}checked{{end}}
+                 {{if $.At "role"}}aria-invalid="true" aria-describedby="role-error"{{end}}>
+          <span><strong>{{.Label}}</strong><small>{{.Says}}</small></span>
+        </label>
+        {{end}}
+        {{with .At "role"}}<span class="field-error" id="role-error"><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg>{{.}}</span>{{end}}
+      </div>
+    </div>
+    <div class="cluster">
+      <button class="btn btn-primary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-paper-plane-tilt"/></svg>Send invite</button>
+      <a class="btn btn-secondary" href="{{$.Root}}/admin/members">Cancel</a>
+    </div>
+  </form>
+  {{end}}
+</div>
+{{end}}

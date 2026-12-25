@@ -5,10 +5,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="light dark">
-  <title>{{.Title}} — Formward</title>
+  <title>{{block "tab" .}}{{.Title}}{{end}} — Formward</title>
   <link rel="icon" href="/static/favicon.svg?v={{.AssetVer}}" type="image/svg+xml">
   <link rel="preload" href="/static/fonts/inter-latin-wght-normal.f052ee44.woff2" as="font" type="font/woff2" crossorigin>
-  {{template "styles" .AssetVer}}
+  {{template "styles" .AssetVer}}{{if .Hosted}}
+  <link rel="stylesheet" href="/static/hosted.css?v={{.AssetVer}}">{{end}}
 </head>
 <body>
   <script>
@@ -32,34 +33,55 @@
     } catch (e) { /* private mode: the width of the window decides */ }
   </script>
 
-  {{template "icons"}}
+  {{template "icons"}}{{if .Hosted}}{{template "icons-hosted"}}{{end}}
 
   <div class="app">
     <aside class="sidebar" id="menu">
       <div class="sidebar-top">
-        <a class="brand" href="/admin" aria-label="Formward">
+        <a class="brand" href="{{$.Root}}/admin" aria-label="Formward">
           <span class="brand-mark" aria-hidden="true"><svg class="i"><use href="#ph-tray-arrow-down"/></svg></span>
           <span class="brand-word">Formward</span>
         </a>
         {{if .Version}}<span class="nav-badge">{{.Version}}</span>{{end}}
         <a class="btn btn-quiet btn-icon menu-close" href="#" data-menu-close aria-label="Close menu"><svg class="i"><use href="#ph-x"/></svg></a>
       </div>
+      {{- if .Places}}
+
+      <!-- Where else there is to go. A card over the menu below. It opens without the script; the script closes it with Escape, a click beside it, and the focus leaving it. -->
+      <details class="nav-group switch" data-switch>
+        <summary class="nav-item" title="{{.OpenPlace.Name}}">
+          <span class="person-face" aria-hidden="true">{{initial .OpenPlace.Name}}</span><span class="label truncate" dir="auto">{{.OpenPlace.Name}}</span><span class="nav-badge"><svg class="i" aria-hidden="true"><use href="#ph-caret-down"/></svg></span>
+        </summary>
+        <div class="switch-list">
+          {{- range .Places}}
+          <a class="nav-item" href="{{.Href}}" title="{{.Name}}" {{if .Open}}aria-current="true"{{end}}>
+            <span class="person-face" aria-hidden="true">{{initial .Name}}</span><span class="label truncate" dir="auto">{{.Name}}</span>
+            {{- if .Invite}} <span class="tag tag-blue tag-sm">invite</span>{{end}}
+            {{- if .Open}} <svg class="i" aria-hidden="true"><use href="#ph-check"/></svg>{{end}}
+          </a>
+          {{- end}}
+          <a class="nav-item" href="{{$.Root}}/admin/organizations/new" title="New organization">
+            <span class="person-face" aria-hidden="true"><svg class="i"><use href="#ph-plus"/></svg></span><span class="label">New organization</span>
+          </a>
+        </div>
+      </details>
+      {{- end}}
 
       <nav data-live="menu">
         <div class="nav-group">
           <div class="nav-group-title">Overview</div>
-          <a class="nav-item {{if eq .Active "home"}}on{{end}}" href="/admin" title="Home">
+          <a class="nav-item {{if eq .Active "home"}}on{{end}}" href="{{$.Root}}/admin" title="Home">
             <svg class="i"><use href="#ph-chart-line-up"/></svg><span class="label">Home</span>
           </a>
         </div>
 
         <div class="nav-group">
           <div class="nav-group-title">Collect</div>
-          <a class="nav-item {{if eq .Active "forms"}}on{{end}}" href="/admin/forms" title="Forms">
+          <a class="nav-item {{if eq .Active "forms"}}on{{end}}" href="{{$.Root}}/admin/forms" title="Forms">
             <svg class="i"><use href="#ph-tray"/></svg><span class="label">Forms</span>
             {{if .Nav.Unread}}<span class="nav-badge">{{count .Nav.Unread}}</span>{{end}}
           </a>
-          <a class="nav-item {{if eq .Active "waitlists"}}on{{end}}" href="/admin/waitlists" title="Waitlists">
+          <a class="nav-item {{if eq .Active "waitlists"}}on{{end}}" href="{{$.Root}}/admin/waitlists" title="Waitlists">
             <svg class="i"><use href="#ph-users-three"/></svg><span class="label">Waitlists</span>
             {{if .Nav.Waitlist}}<span class="nav-badge">{{count .Nav.Waitlist}}</span>{{end}}
           </a>
@@ -67,47 +89,79 @@
 
         <div class="nav-group">
           <div class="nav-group-title">Moderate</div>
-          <a class="nav-item {{if eq .Active "quarantine"}}on{{end}}" href="/admin/quarantine" title="Quarantine">
+          <a class="nav-item {{if eq .Active "quarantine"}}on{{end}}" href="{{$.Root}}/admin/quarantine" title="Quarantine">
             <svg class="i"><use href="#ph-shield-warning"/></svg><span class="label">Quarantine</span>
             {{if .Nav.Held}}<span class="nav-badge">{{count .Nav.Held}}</span>{{end}}
           </a>
-          <a class="nav-item {{if eq .Active "rules"}}on{{end}}" href="/admin/rules" title="Filter rules">
+          {{- if .Can "rules"}}
+          <a class="nav-item {{if eq .Active "rules"}}on{{end}}" href="{{$.Root}}/admin/rules" title="Filter rules">
             <svg class="i"><use href="#ph-funnel"/></svg><span class="label">Filter rules</span>
           </a>
+          {{- end}}
         </div>
 
         <div class="nav-group">
           <div class="nav-group-title">System</div>
-          <a class="nav-item {{if eq .Active "users"}}on{{end}}" href="/admin/users" title="Users">
+          {{- if not .Hosted}}
+          <a class="nav-item {{if eq .Active "users"}}on{{end}}" href="{{$.Root}}/admin/users" title="Users">
             <svg class="i"><use href="#ph-user-circle"/></svg><span class="label">Users</span>
           </a>
-          <a class="nav-item {{if eq .Active "tokens"}}on{{end}}" href="/admin/tokens" title="API tokens">
+          {{- end}}
+          {{- if .Hosted}}
+          <a class="nav-item {{if eq .Active "organization"}}on{{end}}" href="{{$.Root}}/admin/organization" title="Organization">
+            <svg class="i"><use href="#ph-buildings"/></svg><span class="label">Organization</span>
+          </a>
+          {{- if .Can "people"}}
+          <a class="nav-item {{if eq .Active "members"}}on{{end}}" href="{{$.Root}}/admin/members" title="Members">
+            <svg class="i"><use href="#ph-users"/></svg><span class="label">Members</span>
+          </a>
+          {{- end}}
+          {{- if .Can "see-plan"}}
+          <a class="nav-item {{if eq .Active "plan"}}on{{end}}" href="{{$.Root}}/admin/plan" title="Plan">
+            <svg class="i"><use href="#ph-receipt"/></svg><span class="label">Plan</span>
+          </a>
+          {{- end}}
+          {{- end}}
+          <a class="nav-item {{if eq .Active "tokens"}}on{{end}}" href="{{$.Root}}/admin/tokens" title="API tokens">
             <svg class="i"><use href="#ph-lock-key"/></svg><span class="label">API tokens</span>
           </a>
-          <a class="nav-item {{if eq .Active "backups"}}on{{end}}" href="/admin/backups" title="Backups">
+          {{- if not .Hosted}}
+          <a class="nav-item {{if eq .Active "backups"}}on{{end}}" href="{{$.Root}}/admin/backups" title="Backups">
             <svg class="i"><use href="#ph-database"/></svg><span class="label">Backups</span>
           </a>
+          {{- end}}
         </div>
       </nav>
 
       <div class="sidebar-foot stack">
+        {{- if not .Hosted}}
         <div class="db-card">
           <div class="db-card-row">
             <svg class="i"><use href="#ph-hard-drives"/></svg><span>{{.DB.Name}}</span>
           </div>
           <div class="db-card-sub">{{.DB.Size}}{{if and .DB.Size .DB.Journal}} · {{end}}{{.DB.Journal}}</div>
         </div>
+        {{- end}}
         <div class="user-row">
+          {{- if .Hosted}}
+          <a href="{{$.Root}}/admin/account" title="{{.CurrentUser.Username}}" aria-label="{{.CurrentUser.Initials}}, {{.CurrentUser.Username}}">
+            <span class="person-face">{{.CurrentUser.Initials}}</span>
+            <span class="user-text">
+              <span class="truncate" dir="auto">{{.CurrentUser.Username}}</span>
+            </span>
+          </a>
+          {{- else}}
           <!-- One link: the initials are what is left of it in a narrow menu. -->
-          <a href="/admin/account" title="{{.CurrentUser.Username}}" aria-label="{{.CurrentUser.Initials}}, {{.CurrentUser.Username}}, owner">
+          <a href="{{$.Root}}/admin/account" title="{{.CurrentUser.Username}}" aria-label="{{.CurrentUser.Initials}}, {{.CurrentUser.Username}}, owner">
             <span class="person-face">{{.CurrentUser.Initials}}</span>
             <span class="user-text">
               <span class="truncate" dir="auto">{{.CurrentUser.Username}}</span>
               <span class="dim">owner</span>
             </span>
           </a>
-          <form method="POST" action="/admin/logout">
-            <button class="btn btn-quiet btn-icon" title="Log out" aria-label="Log out">
+          {{- end}}
+          <form method="POST" action="{{$.Root}}/admin/logout">
+            <button class="btn btn-quiet btn-icon" title="Sign out" aria-label="Sign out">
               <svg class="i"><use href="#ph-sign-out"/></svg>
             </button>
           </form>
@@ -129,7 +183,7 @@
         </div>
 
         <div class="header-actions cluster">
-          <form class="search" method="GET" action="/admin/search" role="search">
+          <form class="search" method="GET" action="{{$.Root}}/admin/search" role="search">
             <!-- The whole pill is the field's label: a press anywhere in it types. -->
             <label>
             <svg class="i"><use href="#ph-magnifying-glass"/></svg>
@@ -144,7 +198,7 @@
 
       <main class="content stack">
         {{if .CurrentUser.IsDefaultPassword}}
-        {{template "notice" (dict "Kind" "warning" "Text" "The default password is still in use." "Link" "/admin/account" "LinkText" "Change it now")}}
+        {{template "notice" (dict "Kind" "warning" "Text" "The default password is still in use." "Link" (print $.Root "/admin/account") "LinkText" "Change it now")}}
         {{end}}
 
         <!-- Some of this page's data could not be read. Without this, a broken
@@ -153,7 +207,7 @@
              fragment responses, which do not go through this shell. -->
         {{template "degraded-notice" .}}
 
-        {{with .Flash}}{{template "notice" (dict "Kind" .Kind "Text" .Message "Focus" (not $.FocusElsewhere))}}{{end}}
+        {{with .Flash}}{{template "notice" (dict "Kind" .Kind "Icon" .Icon "Text" .Message "Focus" (not $.FocusElsewhere))}}{{end}}{{block "released" .}}{{with .Released}}{{template "notice" .}}{{end}}{{end}}
 
         {{template "content" .}}
       </main>
@@ -175,6 +229,6 @@
 <!-- The same signal base.html renders. Fragment responses bypass the shell
      entirely, so without this a panel swapped in by app.js is read as fact
      while the query behind it failed. -->
-{{template "notice" (dict "Kind" "warning" "Text" "Some data could not be loaded, so counts here may be wrong or missing. Check the server log.")}}
+{{template "notice" (dict "Kind" "warning" "Text" (or (and .Hosted "Some data could not be loaded, so counts here may be wrong or missing. Try again in a moment.") "Some data could not be loaded, so counts here may be wrong or missing. Check the server log."))}}
 {{end}}
 {{end}}

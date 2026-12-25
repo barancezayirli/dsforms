@@ -12,7 +12,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -29,10 +31,10 @@ func TestANewTokenWaitsAMinuteToBeShown(t *testing.T) { // GRD-AC28, decided for
 					t.Fatal(err)
 				}
 				defer s.Close()
-				h := &TokensHandler{Store: s, Base: Base{Nav: s, SecretKey: testSecretKey, BaseURL: "https://example.com", Templates: templates}}
+				h := &TokensHandler{Store: s, Base: Base{Nav: s, Everyone: roles.Everything(), SecretKey: testSecretKey, BaseURL: "https://example.com", Templates: templates}}
 				r := chi.NewRouter()
 				r.Group(func(r chi.Router) {
-					r.Use(auth.RequireAuth(s, nil))
+					r.Use(auth.RequireAuth(s, "", nil))
 					r.Get("/admin/tokens", h.Page)
 					r.Post("/admin/tokens", h.Create)
 				})
@@ -60,7 +62,7 @@ func TestANewTokenWaitsAMinuteToBeShown(t *testing.T) { // GRD-AC28, decided for
 				}
 				time.Sleep(wait)
 				page := send(httptest.NewRequest("GET", made.Header().Get("Location"), nil))
-				if page.Code != http.StatusOK || strings.Contains(page.Body.String(), store.APITokenPrefix) != shown {
+				if page.Code != http.StatusOK || strings.Contains(page.Body.String(), access.APITokenPrefix) != shown {
 					t.Errorf("GRD-AC28 %v after it was made the page answers %d, and shows the token: %v, want %v", wait, page.Code, !shown, shown)
 				}
 			})

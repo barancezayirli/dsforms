@@ -27,7 +27,7 @@
 
       {{if .Wrong "block"}}{{template "notice" (dict "Kind" "error" "ID" "rule-error" "Text" .Error)}}{{end}}
       {{$typed := .BlockTyped}}
-      <form class="rule-form" method="POST" action="/admin/rules">
+      <form class="rule-form" method="POST" action="{{$.Root}}/admin/rules">
         <input type="hidden" name="kind" value="block">
         <div class="field-choice">
           <label class="field-choice-opt"><input type="radio" name="type" value="email" {{if eq $typed.Type "email"}}checked{{end}}><span>Email</span></label>
@@ -55,7 +55,7 @@
               <td class="muted" data-label="Blocked">{{count .Hits}}</td>
               <td class="dim nowrap" data-label="Added">{{.CreatedAt.Format "Jan 2"}}</td>
               <td class="list-end">
-                <form method="POST" action="/admin/rules/{{.ID}}/delete">
+                <form method="POST" action="{{$.Root}}/admin/rules/{{.ID}}/delete">
                   <button class="btn btn-quiet btn-icon sm" type="submit" title="Remove rule" aria-label="Remove rule {{isolate .Value}}">
                     <svg class="i" aria-hidden="true"><use href="#ph-x"/></svg>
                   </button>
@@ -87,7 +87,7 @@
         {{range .Keywords}}
         <span class="tag rule-word">
           <bdi>{{.Value}}</bdi>
-          <form method="POST" action="/admin/rules/{{.ID}}/delete">
+          <form method="POST" action="{{$.Root}}/admin/rules/{{.ID}}/delete">
             <button class="btn btn-quiet btn-icon sm" type="submit" title="Remove keyword" aria-label="Remove keyword {{isolate .Value}}">
               <svg class="i" aria-hidden="true"><use href="#ph-x"/></svg>
             </button>
@@ -98,7 +98,7 @@
       {{end}}
 
       {{if .Wrong "keyword"}}{{template "notice" (dict "Kind" "error" "ID" "rule-error" "Text" .Error)}}{{end}}
-      <form class="rule-form" method="POST" action="/admin/rules">
+      <form class="rule-form" method="POST" action="{{$.Root}}/admin/rules">
         <input type="hidden" name="kind" value="block">
         <input type="hidden" name="type" value="keyword">
         <input name="value" value="{{.KeywordTyped}}" {{if .Wrong "keyword"}}aria-invalid="true" aria-describedby="rule-error" autofocus{{end}} placeholder="crypto pump" aria-label="Keyword to add" required>
@@ -114,15 +114,20 @@
         <span class="card-title">Score threshold</span>
       </div>
       <p class="card-body">
+        {{- if .Hosted}}
+        Submissions scoring at or above this are held. The default is <strong>{{.Threshold}}</strong>,
+        and each form can set its own in its settings.
+        {{- else}}
         Submissions scoring at or above this are held. The instance default is
         <strong>{{.Threshold}}</strong>, set with <code>SPAM_THRESHOLD</code>;
         each form can override it in its own settings.
+        {{- end}}
       </p>
       <!-- The weights are absolute, so the threshold decides which single
            signals are enough on their own. -->
       <div class="panel-box rule-levels">
         <div><strong>Lenient · 9</strong> <span class="dim">— a lone link-markup hit (+6) no longer holds.</span></div>
-        <div><strong>Balanced · 6</strong> <span class="dim">— the default. One markup link holds; one keyword never does.</span></div>
+        <div><strong>Balanced · 6</strong> <span class="dim">— {{if or (not .Hosted) (eq .Threshold 6)}}the default. {{end}}One markup link holds; one keyword never does.</span></div>
         <div><strong>Strict · 4</strong> <span class="dim">— a lone keyword hit (+5) now holds on its own.</span></div>
       </div>
     </div>
@@ -148,7 +153,7 @@
 
       {{if .Wrong "allow"}}{{template "notice" (dict "Kind" "error" "ID" "rule-error" "Text" .Error)}}{{end}}
       {{$typed := .AllowTyped}}
-      <form class="rule-form" method="POST" action="/admin/rules">
+      <form class="rule-form" method="POST" action="{{$.Root}}/admin/rules">
         <input type="hidden" name="kind" value="allow">
         <input type="hidden" name="type" value="email">
         <input class="rule-wide" name="value" value="{{$typed.Value}}" {{if .Wrong "allow"}}aria-invalid="true" aria-describedby="rule-error" autofocus{{end}} placeholder="ada@example.com" aria-label="Address to allow" required>
@@ -164,7 +169,7 @@
           <div class="mono rule-value" dir="auto">{{.Value}}</div>
           {{if .Note}}<div class="dim" dir="auto">{{.Note}}</div>{{end}}
         </div>
-        <form method="POST" action="/admin/rules/{{.ID}}/delete">
+        <form method="POST" action="{{$.Root}}/admin/rules/{{.ID}}/delete">
           <button class="btn btn-quiet btn-icon sm" type="submit" title="Remove rule" aria-label="Remove allow rule {{isolate .Value}}">
             <svg class="i" aria-hidden="true"><use href="#ph-x"/></svg>
           </button>

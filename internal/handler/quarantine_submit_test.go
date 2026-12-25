@@ -10,10 +10,12 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
-	"github.com/barancezayirli/formward/internal/mail"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // submitTo posts a form body to the handler and returns the recorder.
@@ -36,7 +38,7 @@ func submitTo(t *testing.T, h *SubmitHandler, formID string, fields map[string]s
 	return rr
 }
 
-func quarantineHandler(t *testing.T) (*SubmitHandler, *store.Store, *mail.MockMailer) {
+func quarantineHandler(t *testing.T) (*SubmitHandler, *store.Store, *mockMailer) {
 	t.Helper()
 	s, err := store.New(":memory:")
 	if err != nil {
@@ -45,8 +47,9 @@ func quarantineHandler(t *testing.T) (*SubmitHandler, *store.Store, *mail.MockMa
 	if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact", EmailTo: "me@example.com"}); err != nil {
 		t.Fatalf("CreateForm: %v", err)
 	}
-	m := mail.NewMockMailer()
+	m := newMockMailer()
 	h := &SubmitHandler{
+		Limits:           NoLimits{},
 		Store:            s,
 		Notifier:         m,
 		BaseURL:          "https://example.com",
@@ -71,7 +74,7 @@ func TestSubmitHoldsSpamInsteadOfDropping(t *testing.T) {
 		t.Errorf("status = %d, want a success response", rr.Code)
 	}
 
-	held, err := s.HeldSubmissions(store.AllForms(), 10, 0)
+	held, err := s.HeldSubmissions(access.AllForms(), 10, 0)
 	if err != nil {
 		t.Fatalf("HeldSubmissions: %v", err)
 	}
@@ -132,14 +135,14 @@ func TestSubmitCleanSubmissionStillNotifies(t *testing.T) {
 	if len(subs) != 1 {
 		t.Fatalf("got %d submissions, want 1", len(subs))
 	}
-	held, _ := s.HeldSubmissions(store.AllForms(), 10, 0)
+	held, _ := s.HeldSubmissions(access.AllForms(), 10, 0)
 	if len(held) != 0 {
 		t.Errorf("a clean submission was held: %v", held)
 	}
-	if !m.Wait(2 * time.Second) {
+	if !m.Wait(support.Hangs) {
 		t.Fatal("no notification sent for a clean submission")
 	}
-	if n := m.CallCount(); n != 1 {
+	if n := m.callCount(); n != 1 {
 		t.Errorf("notifications sent = %d, want 1", n)
 	}
 }
@@ -160,7 +163,7 @@ func TestSubmitHoneypotBeatsAllowRule(t *testing.T) {
 	}, "203.0.113.7")
 
 	subs, _ := s.ListSubmissions("f1")
-	held, _ := s.HeldSubmissions(store.AllForms(), 10, 0)
+	held, _ := s.HeldSubmissions(access.AllForms(), 10, 0)
 	if len(subs) != 0 || len(held) != 0 {
 		t.Errorf("honeypot-filled submission was stored (subs=%d held=%d) — the allow list "+
 			"must not be able to bypass the honeypot", len(subs), len(held))
@@ -181,7 +184,7 @@ func TestSubmitAllowRuleSkipsScoring(t *testing.T) {
 		"email": "vip@example.com", "message": "[url=http://x.example]see my site[/url]",
 	}, "203.0.113.8")
 
-	held, _ := s.HeldSubmissions(store.AllForms(), 10, 0)
+	held, _ := s.HeldSubmissions(access.AllForms(), 10, 0)
 	if len(held) != 0 {
 		t.Fatalf("an allowlisted sender was held anyway: %v", held)
 	}
@@ -189,7 +192,7 @@ func TestSubmitAllowRuleSkipsScoring(t *testing.T) {
 	if len(subs) != 1 {
 		t.Fatalf("got %d submissions, want 1", len(subs))
 	}
-	if !m.Wait(2 * time.Second) {
+	if !m.Wait(support.Hangs) {
 		t.Fatal("no notification sent for an allowlisted submission")
 	}
 
@@ -212,7 +215,7 @@ func TestSubmitBlockRuleHoldsImmediately(t *testing.T) {
 		"email": "someone@spam.example", "message": "a perfectly ordinary message",
 	}, "203.0.113.9")
 
-	held, err := s.HeldSubmissions(store.AllForms(), 10, 0)
+	held, err := s.HeldSubmissions(access.AllForms(), 10, 0)
 	if err != nil {
 		t.Fatalf("HeldSubmissions: %v", err)
 	}
@@ -259,7 +262,7 @@ func TestSubmitRepeatIPIsHeldWithItsOwnSignal(t *testing.T) {
 		submitTo(t, h, "f1", map[string]string{"message": "hello there, a normal message"}, ip)
 	}
 
-	held, err := s.HeldSubmissions(store.AllForms(), 10, 0)
+	held, err := s.HeldSubmissions(access.AllForms(), 10, 0)
 	if err != nil {
 		t.Fatalf("HeldSubmissions: %v", err)
 	}
@@ -309,7 +312,7 @@ func TestSubmitAllowRuleSkipsRepeatIP(t *testing.T) {
 		}, ip)
 	}
 
-	held, err := s.HeldSubmissions(store.AllForms(), 10, 0)
+	held, err := s.HeldSubmissions(access.AllForms(), 10, 0)
 	if err != nil {
 		t.Fatalf("HeldSubmissions: %v", err)
 	}
@@ -334,7 +337,7 @@ func TestSubmitBlockRuleLeavesFieldEmpty(t *testing.T) {
 	}
 	submitTo(t, h, "f1", map[string]string{"message": "ordinary"}, "203.0.113.9")
 
-	held, _ := s.HeldSubmissions(store.AllForms(), 10, 0)
+	held, _ := s.HeldSubmissions(access.AllForms(), 10, 0)
 	if len(held) != 1 {
 		t.Fatalf("got %d held, want 1", len(held))
 	}
@@ -365,7 +368,7 @@ func TestSubmitPerFormThresholdOverride(t *testing.T) {
 
 		submitTo(t, h, "f1", map[string]string{"message": "buy backlinks now"}, "203.0.113.11")
 
-		held, _ := s.HeldSubmissions(store.AllForms(), 10, 0)
+		held, _ := s.HeldSubmissions(access.AllForms(), 10, 0)
 		if len(held) != 1 {
 			t.Fatalf("got %d held at threshold 4, want 1 — a keyword scores 5", len(held))
 		}
@@ -385,7 +388,7 @@ func TestSubmitPerFormThresholdOverride(t *testing.T) {
 
 		submitTo(t, h, "f1", map[string]string{"message": "[url=http://x.example]hi[/url]"}, "203.0.113.12")
 
-		held, _ := s.HeldSubmissions(store.AllForms(), 10, 0)
+		held, _ := s.HeldSubmissions(access.AllForms(), 10, 0)
 		if len(held) != 0 {
 			t.Errorf("got %d held at threshold 9, want 0 — markup scores only 6", len(held))
 		}
@@ -407,7 +410,7 @@ func TestSubmitCustomKeywordPilesUpButDoesNotHoldAlone(t *testing.T) {
 	}
 
 	submitTo(t, h, "f1", map[string]string{"message": "join our telegram pump group"}, "203.0.113.13")
-	held, _ := s.HeldSubmissions(store.AllForms(), 10, 0)
+	held, _ := s.HeldSubmissions(access.AllForms(), 10, 0)
 	if len(held) != 0 {
 		t.Errorf("a single custom keyword held a submission on its own: %v", held)
 	}
@@ -416,7 +419,7 @@ func TestSubmitCustomKeywordPilesUpButDoesNotHoldAlone(t *testing.T) {
 	submitTo(t, h, "f1", map[string]string{
 		"message": "join our telegram pump group [url=http://x.example]here[/url]",
 	}, "203.0.113.14")
-	held, _ = s.HeldSubmissions(store.AllForms(), 10, 0)
+	held, _ = s.HeldSubmissions(access.AllForms(), 10, 0)
 	if len(held) != 1 {
 		t.Errorf("got %d held, want 1 once the keyword piles up with markup", len(held))
 	}
@@ -559,12 +562,13 @@ func TestAcceptedSubmissionsStoreTheirVerdict(t *testing.T) {
 func shownHeld(t *testing.T, s *store.Store, id string) string {
 	t.Helper()
 	q := &QuarantineHandler{
+		Limits:        NoLimits{},
 		Store:         s,
-		Base:          Base{Nav: s, SecretKey: testSecretKey, BaseURL: "https://example.com", Templates: allTemplates(t)},
+		Base:          Base{Nav: s, Everyone: roles.Everything(), SecretKey: testSecretKey, BaseURL: "https://example.com", Templates: allTemplates(t)},
 		RetentionDays: 30, DefaultThreshold: screen.DefaultThreshold,
 	}
 	r := chi.NewRouter()
-	r.With(auth.RequireAuth(s, nil)).Get("/admin/quarantine", q.Page)
+	r.With(auth.RequireAuth(s, "", nil)).Get("/admin/quarantine", q.Page)
 	w := doAdminRequest(t, s, r, "GET", "/admin/quarantine?sel="+id, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("the quarantine page answers %d, want 200", w.Code)
@@ -578,7 +582,7 @@ func TestARandomStringBesideAnOrdinarySentenceIsShownAsTheReason(t *testing.T) {
 	submitTo(t, h, "f1", map[string]string{
 		"name": "Anna Gfngfxr", "message": "Hello, I would like zzzxqjvbn a quote for a new kitchen.",
 	}, "203.0.113.5")
-	held, err := s.HeldSubmissions(store.AllForms(), 10, 0)
+	held, err := s.HeldSubmissions(access.AllForms(), 10, 0)
 	if err != nil {
 		t.Fatalf("HeldSubmissions: %v", err)
 	}
@@ -602,12 +606,12 @@ func TestAMessageHeldBeforeKeepsItsReasons(t *testing.T) { // GRD-R23
 		{Check: screen.CheckGibberish, Field: "company", Match: "Schwarz", Weight: 3},
 		{Check: screen.CheckGibberish, Field: "name", Match: "Schmidt", Weight: 3},
 	}
-	if err := s.CreateHeldSubmission(store.Submission{
+	if _, err := s.TakeHeldSubmission(store.Submission{
 		ID: "old", FormID: "f1", IP: "203.0.113.5", CreatedAt: time.Now().UTC().Add(-48 * time.Hour),
 		Data:    map[string]string{"name": "Schmidt", "company": "Schwarz"},
 		RawData: `{"name":"Schmidt","company":"Schwarz"}`,
-	}, 6, 6, before); err != nil {
-		t.Fatalf("CreateHeldSubmission: %v", err)
+	}, 6, 6, before, store.NoLimit()); err != nil {
+		t.Fatalf("TakeHeldSubmission: %v", err)
 	}
 	shown := shownHeld(t, s, "old")
 	for _, want := range []string{"score 6 / 6", "Gibberish token +3 field company · matched Schwarz", "Gibberish token +3 field name · matched Schmidt"} {

@@ -10,7 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/config"
+	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
@@ -34,6 +37,9 @@ func testRouterWith(t *testing.T, change func(*serverDeps)) (*chi.Mux, *store.St
 		store:     s,
 		cfg:       config.Config{DBPath: dbPath, BaseURL: "https://example.com", SecretKey: strings.Repeat("a", 32), RateBurst: 100, RatePerMinute: 600},
 		templates: shippedTemplates(t),
+		everyone:  roles.Everything(),
+		limits:    handler.NoLimits{},
+		work:      untilTheEnd(t),
 	}
 	change(&deps)
 	return routes(deps), s
@@ -191,6 +197,8 @@ func mcpRouter(t *testing.T, scopes ...string) (*chi.Mux, *store.Store, string) 
 			MCPEnabled: true,
 		},
 		templates: shippedTemplates(t),
+		everyone:  roles.Everything(),
+		limits:    handler.NoLimits{},
 	})
 	return r, s, raw
 }
@@ -292,6 +300,8 @@ func TestMCPRouteIsAbsentWhenDisabled(t *testing.T) {
 			// MCPEnabled deliberately left false.
 		},
 		templates: shippedTemplates(t),
+		everyone:  roles.Everything(),
+		limits:    handler.NoLimits{},
 	})
 
 	// Asserted on the route table, not just on a response: a 404 could equally
@@ -471,10 +481,10 @@ func TestMCPRecordsTheActingTokenInTheAuditTrail(t *testing.T) {
 	if err := s.CreateForm(store.Form{ID: "contact", Name: "Contact"}); err != nil {
 		t.Fatalf("CreateForm: %v", err)
 	}
-	if err := s.CreateSubmission(store.Submission{
+	if _, err := s.TakeSubmission(store.Submission{
 		ID: "s1", FormID: "contact", RawData: `{"message":"hello"}`, CreatedAt: time.Now(),
-	}); err != nil {
-		t.Fatalf("CreateSubmission: %v", err)
+	}, store.NoLimit()); err != nil {
+		t.Fatalf("TakeSubmission: %v", err)
 	}
 
 	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":` +
@@ -531,7 +541,7 @@ func TestATokenMadeBeforeTheNewNameWorksAsItDid(t *testing.T) {
 	if err := s.CreateForm(store.Form{ID: "careers", Name: "Careers"}); err != nil {
 		t.Fatal(err)
 	}
-	before := func(name string, scopes, forms []string, expiry time.Duration) (string, store.APIToken) {
+	before := func(name string, scopes, forms []string, expiry time.Duration) (string, access.APIToken) {
 		raw, tok, err := s.CreateAPIToken(admin.ID, name, scopes, forms, expiry)
 		if err != nil {
 			t.Fatal(err)

@@ -1,0 +1,337 @@
+index idx_api_tokens_grant_id ON api_tokens
+CREATE INDEX idx_api_tokens_grant_id ON api_tokens(grant_id)
+
+index idx_api_tokens_user_id ON api_tokens
+CREATE INDEX idx_api_tokens_user_id ON api_tokens(user_id)
+
+index idx_broadcasts_waitlist_id ON broadcasts
+CREATE INDEX idx_broadcasts_waitlist_id ON broadcasts(waitlist_id)
+
+index idx_deliveries_broadcast_id ON deliveries
+CREATE INDEX idx_deliveries_broadcast_id ON deliveries(broadcast_id)
+
+index idx_deliveries_status ON deliveries
+CREATE INDEX idx_deliveries_status ON deliveries(status)
+
+index idx_filter_rules_kind ON filter_rules
+CREATE INDEX idx_filter_rules_kind ON filter_rules(kind)
+
+index idx_oauth_grants_user_id ON oauth_grants
+CREATE INDEX idx_oauth_grants_user_id ON oauth_grants(user_id)
+
+index idx_oauth_refresh_tokens_grant ON oauth_refresh_tokens
+CREATE INDEX idx_oauth_refresh_tokens_grant ON oauth_refresh_tokens(grant_id)
+
+index idx_sessions_expires_at ON sessions
+CREATE INDEX idx_sessions_expires_at ON sessions(expires_at)
+
+index idx_sessions_user_id ON sessions
+CREATE INDEX idx_sessions_user_id ON sessions(user_id)
+
+index idx_spam_signals_submission_id ON spam_signals
+CREATE INDEX idx_spam_signals_submission_id ON spam_signals(submission_id)
+
+index idx_submissions_created_at ON submissions
+CREATE INDEX idx_submissions_created_at ON submissions(created_at)
+
+index idx_submissions_form_held ON submissions
+CREATE INDEX idx_submissions_form_held ON submissions(form_id, is_held)
+
+index idx_submissions_form_id ON submissions
+CREATE INDEX idx_submissions_form_id ON submissions(form_id)
+
+index idx_submissions_held ON submissions
+CREATE INDEX idx_submissions_held ON submissions(is_held)
+
+index idx_submissions_read ON submissions
+CREATE INDEX idx_submissions_read ON submissions(read)
+
+index idx_submissions_waiting ON submissions
+CREATE INDEX idx_submissions_waiting ON submissions(substr(waits_until, 1, 7), created_at) WHERE is_held = 2
+
+index idx_waitlist_entries_email ON waitlist_entries
+CREATE INDEX idx_waitlist_entries_email ON waitlist_entries(waitlist_id, email COLLATE NOCASE)
+
+index idx_waitlist_entries_waiting ON waitlist_entries
+CREATE INDEX idx_waitlist_entries_waiting ON waitlist_entries(substr(waits_until, 1, 7), created_at) WHERE waits_until <> ''
+
+index idx_waitlist_entries_waitlist_id ON waitlist_entries
+CREATE INDEX idx_waitlist_entries_waitlist_id ON waitlist_entries(waitlist_id)
+
+index sqlite_autoindex_api_tokens_1 ON api_tokens
+(made by SQLite)
+
+index sqlite_autoindex_api_tokens_2 ON api_tokens
+(made by SQLite)
+
+index sqlite_autoindex_broadcasts_1 ON broadcasts
+(made by SQLite)
+
+index sqlite_autoindex_deliveries_1 ON deliveries
+(made by SQLite)
+
+index sqlite_autoindex_filter_rules_1 ON filter_rules
+(made by SQLite)
+
+index sqlite_autoindex_filter_rules_2 ON filter_rules
+(made by SQLite)
+
+index sqlite_autoindex_forms_1 ON forms
+(made by SQLite)
+
+index sqlite_autoindex_oauth_auth_codes_1 ON oauth_auth_codes
+(made by SQLite)
+
+index sqlite_autoindex_oauth_clients_1 ON oauth_clients
+(made by SQLite)
+
+index sqlite_autoindex_oauth_grants_1 ON oauth_grants
+(made by SQLite)
+
+index sqlite_autoindex_oauth_refresh_tokens_1 ON oauth_refresh_tokens
+(made by SQLite)
+
+index sqlite_autoindex_sessions_1 ON sessions
+(made by SQLite)
+
+index sqlite_autoindex_submissions_1 ON submissions
+(made by SQLite)
+
+index sqlite_autoindex_tally_1 ON tally
+(made by SQLite)
+
+index sqlite_autoindex_users_1 ON users
+(made by SQLite)
+
+index sqlite_autoindex_users_2 ON users
+(made by SQLite)
+
+index sqlite_autoindex_waitlist_entries_1 ON waitlist_entries
+(made by SQLite)
+
+index sqlite_autoindex_waitlist_entries_2 ON waitlist_entries
+(made by SQLite)
+
+index sqlite_autoindex_waitlists_1 ON waitlists
+(made by SQLite)
+
+table api_tokens ON api_tokens
+CREATE TABLE api_tokens (
+    id           TEXT PRIMARY KEY,
+    user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name         TEXT NOT NULL DEFAULT '',
+    token_hash   TEXT NOT NULL UNIQUE,
+    scopes       TEXT NOT NULL DEFAULT '',
+    -- form_ids bounds the token to a set of forms, comma-separated. Empty means
+    -- every form: that is what the column holds for tokens minted before this
+    -- existed, and an upgrade must not silently revoke live credentials. Read
+    -- it through APIToken.Scope, which is the one place that reading is made.
+    form_ids     TEXT NOT NULL DEFAULT '',
+    created_at   DATETIME NOT NULL DEFAULT (datetime('now')),
+    last_used_at DATETIME NOT NULL DEFAULT '',
+    expires_at   DATETIME NOT NULL DEFAULT ''
+, grant_id TEXT NOT NULL DEFAULT '')
+
+table broadcasts ON broadcasts
+CREATE TABLE broadcasts (
+    id          TEXT PRIMARY KEY,
+    waitlist_id TEXT NOT NULL REFERENCES waitlists(id) ON DELETE CASCADE,
+    subject     TEXT NOT NULL DEFAULT '',
+    body        TEXT NOT NULL DEFAULT '',
+    status      TEXT NOT NULL DEFAULT 'sending' CHECK(status IN ('sending','done')),
+    created_at  DATETIME NOT NULL DEFAULT (datetime('now'))
+)
+
+table deliveries ON deliveries
+CREATE TABLE deliveries (
+    id           TEXT PRIMARY KEY,
+    broadcast_id TEXT NOT NULL REFERENCES broadcasts(id) ON DELETE CASCADE,
+    email        TEXT NOT NULL,
+    status       TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','sent','failed')),
+    error        TEXT NOT NULL DEFAULT '',
+    attempts     INTEGER NOT NULL DEFAULT 0,
+    updated_at   DATETIME NOT NULL DEFAULT (datetime('now'))
+)
+
+table filter_rules ON filter_rules
+CREATE TABLE filter_rules (
+    id         TEXT PRIMARY KEY,
+    kind       TEXT NOT NULL CHECK(kind IN ('block','allow')),
+    type       TEXT NOT NULL CHECK(type IN ('email','domain','ip','cidr','keyword')),
+    value      TEXT NOT NULL,
+    note       TEXT NOT NULL DEFAULT '',
+    hits       INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(kind, type, value)
+)
+
+table forms ON forms
+CREATE TABLE forms (
+    id             TEXT PRIMARY KEY,
+    name           TEXT NOT NULL,
+    email_to       TEXT NOT NULL DEFAULT '',
+    redirect       TEXT NOT NULL DEFAULT '',
+    webhook_url    TEXT NOT NULL DEFAULT '',
+    webhook_format TEXT NOT NULL DEFAULT '',
+    created_at     DATETIME NOT NULL DEFAULT (datetime('now')),
+    -- Per-form spam sensitivity. 0 means inherit the instance default, not a
+    -- literal threshold of zero, which would hold every submission.
+    spam_threshold INTEGER NOT NULL DEFAULT 0
+, came_in TEXT NOT NULL DEFAULT '')
+
+table oauth_auth_codes ON oauth_auth_codes
+CREATE TABLE oauth_auth_codes (
+    code_hash      TEXT PRIMARY KEY,
+    client_id      TEXT NOT NULL REFERENCES oauth_clients(id) ON DELETE CASCADE,
+    user_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    redirect_uri   TEXT NOT NULL,
+    code_challenge TEXT NOT NULL,
+    resource       TEXT NOT NULL DEFAULT '',
+    scopes         TEXT NOT NULL DEFAULT '',
+    form_ids       TEXT NOT NULL DEFAULT '',
+    expires_at     DATETIME NOT NULL,
+    used_at        DATETIME NOT NULL DEFAULT '',
+    grant_id       TEXT NOT NULL DEFAULT ''
+)
+
+table oauth_clients ON oauth_clients
+CREATE TABLE oauth_clients (
+    id            TEXT PRIMARY KEY,
+    name          TEXT NOT NULL,
+    redirect_uris TEXT NOT NULL,
+    grant_types   TEXT NOT NULL DEFAULT '',
+    created_at    DATETIME NOT NULL DEFAULT (datetime('now'))
+)
+
+table oauth_grants ON oauth_grants
+CREATE TABLE oauth_grants (
+    id           TEXT PRIMARY KEY,
+    client_id    TEXT NOT NULL REFERENCES oauth_clients(id) ON DELETE CASCADE,
+    user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    -- The address the approved code went to, which Connected apps shows.
+    redirect_uri TEXT NOT NULL DEFAULT '',
+    scopes       TEXT NOT NULL DEFAULT '',
+    form_ids     TEXT NOT NULL DEFAULT '',
+    created_at   DATETIME NOT NULL DEFAULT (datetime('now')),
+    last_used_at DATETIME NOT NULL DEFAULT ''
+)
+
+table oauth_refresh_tokens ON oauth_refresh_tokens
+CREATE TABLE oauth_refresh_tokens (
+    token_hash TEXT PRIMARY KEY,
+    grant_id   TEXT NOT NULL REFERENCES oauth_grants(id) ON DELETE CASCADE,
+    expires_at DATETIME NOT NULL,
+    used_at    DATETIME NOT NULL DEFAULT ''
+)
+
+table sessions ON sessions
+CREATE TABLE sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at DATETIME NOT NULL DEFAULT (datetime('now')),
+    expires_at DATETIME NOT NULL
+)
+
+table spam_signals ON spam_signals
+CREATE TABLE spam_signals (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    submission_id TEXT NOT NULL REFERENCES submissions(id) ON DELETE CASCADE,
+    rule          TEXT NOT NULL,
+    field         TEXT NOT NULL DEFAULT '',
+    match_text    TEXT NOT NULL DEFAULT '',
+    weight        INTEGER NOT NULL DEFAULT 0
+)
+
+table sqlite_sequence ON sqlite_sequence
+CREATE TABLE sqlite_sequence(name,seq)
+
+table submissions ON submissions
+CREATE TABLE submissions (
+    id             TEXT PRIMARY KEY,
+    form_id        TEXT NOT NULL REFERENCES forms(id) ON DELETE CASCADE,
+    data           TEXT NOT NULL,
+    ip             TEXT NOT NULL DEFAULT '',
+    read           INTEGER NOT NULL DEFAULT 0,
+    created_at     DATETIME NOT NULL DEFAULT (datetime('now')),
+    -- Quarantine. A held submission is stored but withheld from the form's
+    -- inbox until an operator restores or deletes it. notified stays 0 while
+    -- held so a restore can send the notification that was withheld.
+    is_held        INTEGER NOT NULL DEFAULT 0,
+    spam_score     INTEGER NOT NULL DEFAULT 0,
+    held_threshold INTEGER NOT NULL DEFAULT 0,
+    held_at        DATETIME NOT NULL DEFAULT '',
+    notified       INTEGER NOT NULL DEFAULT 1
+, waits_until DATETIME NOT NULL DEFAULT '', held_until DATETIME NOT NULL DEFAULT '', unread_text INTEGER NOT NULL DEFAULT 0, chat_notice INTEGER NOT NULL DEFAULT 0, send_tries INTEGER NOT NULL DEFAULT 0, sending_until DATETIME NOT NULL DEFAULT '', chat_tries INTEGER NOT NULL DEFAULT 0, chat_until DATETIME NOT NULL DEFAULT '')
+
+table submissions_fts ON submissions_fts
+CREATE VIRTUAL TABLE submissions_fts USING fts5(
+    data,
+    content='submissions',
+    content_rowid='rowid'
+)
+
+table submissions_fts_config ON submissions_fts_config
+CREATE TABLE 'submissions_fts_config'(k PRIMARY KEY, v) WITHOUT ROWID
+
+table submissions_fts_data ON submissions_fts_data
+CREATE TABLE 'submissions_fts_data'(id INTEGER PRIMARY KEY, block BLOB)
+
+table submissions_fts_docsize ON submissions_fts_docsize
+CREATE TABLE 'submissions_fts_docsize'(id INTEGER PRIMARY KEY, sz BLOB)
+
+table submissions_fts_idx ON submissions_fts_idx
+CREATE TABLE 'submissions_fts_idx'(segid, term, pgno, PRIMARY KEY(segid, term)) WITHOUT ROWID
+
+table tally ON tally
+CREATE TABLE tally (
+    month    TEXT PRIMARY KEY,
+    accepted INTEGER NOT NULL DEFAULT 0,
+    held     INTEGER NOT NULL DEFAULT 0
+)
+
+table users ON users
+CREATE TABLE users (
+    id                  TEXT PRIMARY KEY,
+    username            TEXT NOT NULL UNIQUE,
+    password            TEXT NOT NULL,
+    is_default_password INTEGER NOT NULL DEFAULT 1,
+    created_at          DATETIME NOT NULL DEFAULT (datetime('now'))
+)
+
+table waitlist_entries ON waitlist_entries
+CREATE TABLE waitlist_entries (
+    id          TEXT PRIMARY KEY,
+    waitlist_id TEXT NOT NULL REFERENCES waitlists(id) ON DELETE CASCADE,
+    email       TEXT NOT NULL,
+    data        TEXT NOT NULL DEFAULT '{}',
+    ip          TEXT NOT NULL DEFAULT '',
+    created_at  DATETIME NOT NULL DEFAULT (datetime('now')), waits_until DATETIME NOT NULL DEFAULT '', confirm_owed INTEGER NOT NULL DEFAULT 0, send_tries INTEGER NOT NULL DEFAULT 0, sending_until DATETIME NOT NULL DEFAULT '',
+    UNIQUE(waitlist_id, email)
+)
+
+table waitlists ON waitlists
+CREATE TABLE waitlists (
+    id              TEXT PRIMARY KEY,
+    name            TEXT NOT NULL,
+    redirect        TEXT NOT NULL DEFAULT '',
+    confirm_subject TEXT NOT NULL DEFAULT '',
+    confirm_body    TEXT NOT NULL DEFAULT '',
+    created_at      DATETIME NOT NULL DEFAULT (datetime('now'))
+, came_in TEXT NOT NULL DEFAULT '')
+
+trigger submissions_fts_ad ON submissions
+CREATE TRIGGER submissions_fts_ad AFTER DELETE ON submissions BEGIN
+    INSERT INTO submissions_fts(submissions_fts, rowid, data) VALUES ('delete', old.rowid, old.data);
+END
+
+trigger submissions_fts_ai ON submissions
+CREATE TRIGGER submissions_fts_ai AFTER INSERT ON submissions BEGIN
+    INSERT INTO submissions_fts(rowid, data) VALUES (new.rowid, new.data);
+END
+
+trigger submissions_fts_au ON submissions
+CREATE TRIGGER submissions_fts_au AFTER UPDATE ON submissions BEGIN
+    INSERT INTO submissions_fts(submissions_fts, rowid, data) VALUES ('delete', old.rowid, old.data);
+    INSERT INTO submissions_fts(rowid, data) VALUES (new.rowid, new.data);
+END
+

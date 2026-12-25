@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -50,9 +51,10 @@ func setupRedaction(t *testing.T) (*store.Store, *chi.Mux) {
 	}
 
 	ah := &AdminHandler{
-		Store: s,
+		Limits: NoLimits{},
+		Store:  s,
 		Base: Base{
-			Nav: s, SecretKey: testSecretKey,
+			Nav: s, Everyone: roles.Everything(), SecretKey: testSecretKey,
 			BaseURL: "https://example.com", Templates: templates,
 		},
 		Webhook: &noopWebhookSender{},
@@ -60,7 +62,7 @@ func setupRedaction(t *testing.T) (*store.Store, *chi.Mux) {
 
 	r := chi.NewRouter()
 	r.Group(func(r chi.Router) {
-		r.Use(auth.RequireAuth(s, nil))
+		r.Use(auth.RequireAuth(s, "", nil))
 		r.Get("/admin/forms/{id}", ah.FormDetail)
 		r.Get("/admin/forms/{formID}/submissions/{subID}", ah.SubmissionDetail)
 	})
@@ -85,11 +87,11 @@ func seedForRedaction(t *testing.T, s *store.Store) {
 		if err != nil {
 			t.Fatalf("marshalling %s: %v", sub.id, err)
 		}
-		if err := s.CreateSubmission(store.Submission{
+		if _, err := s.TakeSubmission(store.Submission{
 			ID: sub.id, FormID: "f1", RawData: string(raw),
 			CreatedAt: time.Now().UTC().Add(-time.Duration(i) * time.Hour),
-		}); err != nil {
-			t.Fatalf("CreateSubmission(%s): %v", sub.id, err)
+		}, store.NoLimit()); err != nil {
+			t.Fatalf("TakeSubmission(%s): %v", sub.id, err)
 		}
 	}
 }

@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { expectNoSidewaysScroll, phone, pushedSideways, wide } from './support/expect.ts';
-import { main } from './support/parts.ts';
+import { field, fills, main } from './support/parts.ts';
 import { focused, scrolling } from './support/read.ts';
 import { letIn } from './support/letin.ts';
 import { withoutMarks } from './support/naming.ts';
@@ -32,16 +32,16 @@ test.describe('on a phone', () => {
 for (const [name, path, fill, button, first, says] of [
   ['a new waitlist', '/admin/waitlists/new', { Name: '   ', 'Page after joining': 'shop.example/joined' }, 'Create waitlist', 'Name', ['Type a name.', 'Redirect must be a full http(s) URL']],
   ['a new user', '/admin/users/new', { 'User name': 'admin', Password: 'short', 'The same password again': 'short' }, 'Add user', 'User name', ['There is already a user with this name.', 'Too short.']],
-  ['a new password', '/admin/account', { 'Current password': 'wrong', 'New password': 'short', 'The same password again': 'other' }, 'Save password', 'Current password', ['This is not your current password.', 'Too short.', 'Passwords do not match.']],
+  ['a new password', '/admin/account', { 'Current password': 'wrong', 'New password': 'short', 'The same password again': 'other' }, 'Save password', 'Current password', ['This is not your current password.', 'Too short.', 'The two passwords are not the same.']],
 ] as const) {
   test(`GRD-AC27, GRD-AC28: ${name} with mistakes: all are said at once, and the first has the focus`, async ({ page }) => {
     await page.setViewportSize(phone);
     await signIn(page);
     await page.goto(path);
-    for (const [label, value] of Object.entries(fill)) await main(page).getByLabel(label, { exact: true }).fill(value);
+    await fills(page, fill);
     await main(page).getByRole('button', { name: button }).click();
     for (const one of says) await expect(page.getByText(one)).toBeVisible();
-    await expect(main(page).getByLabel(first, { exact: true }), 'the first mistake').toBeFocused();
+    await expect(field(page, first), 'the first mistake').toBeFocused();
     expect((await focused(page)).shown, 'and it can be seen that it has it').toBe(true);
   });
 }
@@ -50,12 +50,12 @@ test('GRD-AC28: how strong a password is has room of its own, also beside the ri
   await signIn(page);
   for (const [path, label] of [['/admin/users/new', 'Password'], ['/admin/account', 'New password']] as const) {
     await page.goto(path);
-    const field = main(page).getByLabel(label, { exact: true });
-    await field.fill('some words that are long');
-    await expect(field).toBeFocused();
+    const typed = field(page, label);
+    await typed.fill('some words that are long');
+    await expect(typed).toBeFocused();
     for (const size of [wide, phone]) {
       await page.setViewportSize(size);
-      const gaps = await field.evaluate((el) => {
+      const gaps = await typed.evaluate((el) => {
         const s = getComputedStyle(el);
         const ring = s.outlineStyle === 'none' ? 0 : parseFloat(s.outlineWidth) + parseFloat(s.outlineOffset);
         const shadow = Math.max(0, ...[...s.boxShadow.matchAll(/0px 0px 0px ([\d.]+)px/g)].map((m) => Number(m[1])));

@@ -120,7 +120,7 @@ func TestAListThatCantBeCountedKeepsItsPages(t *testing.T) { // T15-AC2
 	}
 	const all = 27 // two more than a page
 	for i := range all {
-		if err := in.s.CreateSubmission(store.Submission{ID: fmt.Sprint("m", i), FormID: "f", RawData: `{"message":"hello"}`}); err != nil {
+		if _, err := in.s.TakeSubmission(store.Submission{ID: fmt.Sprint("m", i), FormID: "f", RawData: `{"message":"hello"}`}, store.NoLimit()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -151,7 +151,7 @@ func TestAHeldMessageSaysWhatGivingItBackSends(t *testing.T) { // T15-AC2
 	in := newInside(t)
 	in.quarantine.Webhook = newMockWebhookSender()
 	in.fill()
-	if err := in.s.CreateHeldSubmission(store.Submission{ID: "c1", FormID: "f1", RawData: "{}"}, 9, 6, nil); err != nil {
+	if _, err := in.s.TakeHeldSubmission(store.Submission{ID: "c1", FormID: "f1", RawData: "{}"}, 9, 6, nil, store.NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 	const sends = "sends the notification"

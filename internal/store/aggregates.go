@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/screen"
 )
 
@@ -33,14 +35,14 @@ func firstDay(days int, now time.Time) time.Time {
 // The zero-filling is the point: the chart's x axis is time, so a quiet day has
 // to occupy its slot. Letting SQL return only non-empty days would silently
 // compress the timeline and make a sparse week look busy.
-func (s *Store) SubmissionsPerDay(days int, forms FormScope) ([]DayCounts, error) {
+func (s *Store) SubmissionsPerDay(days int, forms access.FormScope) ([]DayCounts, error) {
 	if days < 1 {
 		days = 1
 	}
 	start := firstDay(days, time.Now())
 
-	scopeClause, scopeArgs := forms.clause("form_id")
-	args := append([]any{sqliteTimestamp(start)}, scopeArgs...)
+	scopeClause, scopeArgs := forms.Clause("form_id")
+	args := append([]any{dbconn.Timestamp(start)}, scopeArgs...)
 	rows, err := s.conn().Query(`
 		SELECT date(created_at) AS day,
 		       COUNT(CASE WHEN is_held = 0 THEN 1 END),
@@ -91,7 +93,7 @@ func (s *Store) SubmissionsPerFormPerDay(days int) (map[string][]int, error) {
 		SELECT form_id, date(created_at) AS day, COUNT(*)
 		FROM submissions
 		WHERE created_at >= ? AND is_held = 0
-		GROUP BY form_id, day`, sqliteTimestamp(start))
+		GROUP BY form_id, day`, dbconn.Timestamp(start))
 	if err != nil {
 		return nil, fmt.Errorf("submissions per form per day: %w", err)
 	}
@@ -135,12 +137,14 @@ type FormStats struct {
 }
 
 // PerFormStats returns per-form totals for the overview table.
-func (s *Store) PerFormStats(forms FormScope) ([]FormStats, error) {
+func (s *Store) PerFormStats(forms access.FormScope) ([]FormStats, error) {
 	// Scoped on the form rather than on the join, so an out-of-scope form is
 	// absent entirely rather than present with zeroes — which would disclose
 	// both that it exists and what it is called.
-	scopeClause, scopeArgs := forms.clause("f.id")
-	rows, err := s.conn().Query(`
+	scopeClause, scopeArgs := forms.Clause("f.id")
+	out, err := dbconn.All(s.conn(), func(row dbconn.RowScanner) (fs FormStats, err error) {
+		return fs, row.Scan(&fs.FormID, &fs.Name, &fs.Received, &fs.Held, &fs.Unread, &fs.Read)
+	}, `
 		SELECT f.id, f.name,
 		       COUNT(CASE WHEN s.is_held = 0 THEN 1 END),
 		       COUNT(CASE WHEN s.is_held = 1 THEN 1 END),
@@ -154,19 +158,6 @@ func (s *Store) PerFormStats(forms FormScope) ([]FormStats, error) {
 	if err != nil {
 		return nil, fmt.Errorf("per form stats: %w", err)
 	}
-	defer rows.Close()
-
-	var out []FormStats
-	for rows.Next() {
-		var fs FormStats
-		if err := rows.Scan(&fs.FormID, &fs.Name, &fs.Received, &fs.Held, &fs.Unread, &fs.Read); err != nil {
-			return nil, fmt.Errorf("per form stats: %w", err)
-		}
-		out = append(out, fs)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("per form stats: %w", err)
-	}
 	return out, nil
 }
 
@@ -178,7 +169,10 @@ type RecentSubmission struct {
 
 // RecentSubmissions returns the newest accepted submissions across every form.
 func (s *Store) RecentSubmissions(n int) ([]RecentSubmission, error) {
-	rows, err := s.conn().Query(`
+	out, err := dbconn.All(s.conn(), func(row dbconn.RowScanner) (r RecentSubmission, err error) {
+		r.Submission, r.FormName, err = scanHeldWithFormName(row)
+		return r, err
+	}, `
 		SELECT `+heldColumnsWithFormName("s")+`
 		FROM submissions s
 		JOIN forms f ON f.id = s.form_id
@@ -186,20 +180,6 @@ func (s *Store) RecentSubmissions(n int) ([]RecentSubmission, error) {
 		ORDER BY s.created_at DESC, s.id
 		LIMIT ?`, n)
 	if err != nil {
-		return nil, fmt.Errorf("recent submissions: %w", err)
-	}
-	defer rows.Close()
-
-	var out []RecentSubmission
-	for rows.Next() {
-		sub, formName, err := scanHeldWithFormName(rows)
-		if err != nil {
-			return nil, fmt.Errorf("recent submissions: %w", err)
-		}
-		rs := RecentSubmission{Submission: sub, FormName: formName}
-		out = append(out, rs)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("recent submissions: %w", err)
 	}
 	return out, nil
@@ -217,33 +197,22 @@ type SignalTally struct {
 // It reads the stored spam_signals rows rather than re-scoring anything: the
 // weights in internal/screen can be retuned and the threshold is configurable, so
 // re-scoring old submissions would report reasons that were never applied.
-func (s *Store) TopSpamSignals(days int, forms FormScope) ([]SignalTally, error) {
+func (s *Store) TopSpamSignals(days int, forms access.FormScope) ([]SignalTally, error) {
 	start := firstDay(days, time.Now())
 	// Through the join: spam_signals has no form_id of its own, so the scope
 	// has to reach it by way of the submission it belongs to.
-	scopeClause, scopeArgs := forms.clause("s.form_id")
-	args := append([]any{sqliteTimestamp(start)}, scopeArgs...)
-	rows, err := s.conn().Query(`
+	scopeClause, scopeArgs := forms.Clause("s.form_id")
+	args := append([]any{dbconn.Timestamp(start)}, scopeArgs...)
+	out, err := dbconn.All(s.conn(), func(row dbconn.RowScanner) (t SignalTally, err error) {
+		return t, row.Scan(&t.Check, &t.Hits, &t.Weight)
+	}, `
 		SELECT g.rule, COUNT(*), MAX(g.weight)
 		FROM spam_signals g
 		JOIN submissions s ON s.id = g.submission_id
-		WHERE s.created_at >= ?`+scopeClause+`
+		WHERE s.created_at >= ? AND s.`+arrived+scopeClause+`
 		GROUP BY g.rule
 		ORDER BY 2 DESC`, args...)
 	if err != nil {
-		return nil, fmt.Errorf("top spam signals: %w", err)
-	}
-	defer rows.Close()
-
-	var out []SignalTally
-	for rows.Next() {
-		var t SignalTally
-		if err := rows.Scan(&t.Check, &t.Hits, &t.Weight); err != nil {
-			return nil, fmt.Errorf("top spam signals: %w", err)
-		}
-		out = append(out, t)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("top spam signals: %w", err)
 	}
 	return out, nil
@@ -251,13 +220,13 @@ func (s *Store) TopSpamSignals(days int, forms FormScope) ([]SignalTally, error)
 
 // HeldSince counts submissions held in the last n days, for the "15.7% of
 // traffic" style stats.
-func (s *Store) HeldSince(days int, forms FormScope) (held, total int, err error) {
+func (s *Store) HeldSince(days int, forms access.FormScope) (held, total int, err error) {
 	start := firstDay(days, time.Now())
-	scopeClause, scopeArgs := forms.clause("form_id")
-	args := append([]any{sqliteTimestamp(start)}, scopeArgs...)
+	scopeClause, scopeArgs := forms.Clause("form_id")
+	args := append([]any{dbconn.Timestamp(start)}, scopeArgs...)
 	row := s.conn().QueryRow(`
 		SELECT COUNT(CASE WHEN is_held = 1 THEN 1 END), COUNT(*)
-		FROM submissions WHERE created_at >= ?`+scopeClause, args...)
+		FROM submissions WHERE created_at >= ? AND `+arrived+scopeClause, args...)
 	if err := row.Scan(&held, &total); err != nil {
 		return 0, 0, fmt.Errorf("held since: %w", err)
 	}

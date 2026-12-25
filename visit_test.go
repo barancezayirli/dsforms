@@ -1,10 +1,12 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"html/template"
 	"maps"
+	"math/rand/v2"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -21,6 +23,8 @@ import (
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/ownprocess"
+	"github.com/barancezayirli/formward/internal/roles"
+	accounts "github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -30,9 +34,10 @@ const site = "https://example.com"
 // visitor is one browser: it keeps its cookies, and follows no redirect until
 // it is told to.
 type visitor struct {
-	t   *testing.T
-	r   http.Handler
-	jar *cookiejar.Jar
+	t    *testing.T
+	r    http.Handler
+	jar  *cookiejar.Jar
+	root string // of the organization whose app they open, or "" (root_test.go)
 }
 
 // answer is what a page answered, read as a browser reads it.
@@ -56,9 +61,65 @@ func newVisitor(t *testing.T, r http.Handler) *visitor {
 	return &visitor{t: t, r: r, jar: jar}
 }
 
+// lostBreak is where a page has a <wbr> that is no element, or "": written out for people to read,
+// or in an attribute. It goes by the few places that have one, as every page of every test is
+// looked at: one expression over the whole page takes most of a test's time with the race detector.
+func lostBreak(page string) string {
+	for from := 0; ; {
+		i := strings.Index(page[from:], "wbr")
+		if i < 0 {
+			return ""
+		}
+		i += from
+		from = i + len("wbr")
+		for _, less := range []string{"&lt;", "&#60;", "&amp;lt;"} {
+			if strings.HasSuffix(page[:i], less) {
+				return page[i-len(less) : from]
+			}
+		}
+		if !strings.HasSuffix(page[:i], "<") || !strings.HasPrefix(page[from:], ">") {
+			continue
+		}
+		// In an attribute, where a tag is still open and so is what its last quote began.
+		tag := strings.LastIndexAny(page[:i-1], "<>")
+		if tag < 0 || page[tag] != '<' || page[tag+1] < 'a' || page[tag+1] > 'z' {
+			continue
+		}
+		if quote := strings.LastIndexByte(page[tag:i], '"'); quote > 2 && page[tag+quote-1] == '=' {
+			return page[tag : from+1]
+		}
+	}
+}
+
+// TestALostBreakIsSeenWhereverItStands: as one expression says it, which is what it stands for, on
+// pages made of whatever could stand around one.
+func TestALostBreakIsSeenWhereverItStands(t *testing.T) { // GRD-AC32
+	t.Parallel()
+	says := regexp.MustCompile(`&(?:lt|#60|amp;lt);wbr|<[a-z][^<>]*="[^"<>]*<wbr>`)
+	pieces := []string{"&lt;", "&#60;", "&amp;lt;", "&amp;", "wbr", "wbr>", "<wbr>", "<wbr/>", "</wbr>", "<", ">", "<a ", "<A ", "</a", "a", " href=", "=", `"`, `="`, "word "}
+	random, lost := rand.New(rand.NewPCG(1, 2)), 0
+	const pages = 50_000
+	for range pages {
+		var page strings.Builder
+		for range 2 + random.IntN(9) {
+			page.WriteString(pieces[random.IntN(len(pieces))])
+		}
+		got, want := lostBreak(page.String()) != "", says.MatchString(page.String())
+		if got != want {
+			t.Fatalf("GRD-AC32 a lost break is seen in %q: %v, want %v", page.String(), got, want)
+		}
+		if got {
+			lost++
+		}
+	}
+	if lost < pages/20 || lost > pages/2 {
+		t.Errorf("%d of %d pages have one, so this tests little", lost, pages)
+	}
+}
+
 func (v *visitor) send(req *http.Request) answer {
 	v.t.Helper()
-	at := &url.URL{Scheme: "https", Host: "example.com", Path: "/"}
+	at := &url.URL{Scheme: "https", Host: "example.com", Path: cmp.Or(req.URL.Path, "/")}
 	for _, c := range v.jar.Cookies(at) {
 		req.AddCookie(c)
 	}
@@ -67,6 +128,9 @@ func (v *visitor) send(req *http.Request) answer {
 	v.jar.SetCookies(at, w.Result().Cookies())
 	a := answer{path: req.URL.RequestURI(), status: w.Code, to: w.Header().Get("Location"), header: w.Header(), cookies: w.Result().Cookies(), body: w.Body.String()}
 	if strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") || strings.HasPrefix(strings.TrimSpace(a.body), "<!DOCTYPE") {
+		if at := lostBreak(a.body); at != "" {
+			v.t.Errorf("GRD-AC32 %s shows or hides where a line may end: %.120q", a.path, at)
+		}
 		a.body = strings.ReplaceAll(a.body, "<wbr>", "") // where a line may end: nobody reads or copies it
 		a.elements, a.words = readHTML(a.body)
 	}
@@ -102,7 +166,7 @@ func (v *visitor) signIn(page answer, username, password string) answer {
 			form.Set(el.attr("name"), el.attr("value"))
 		}
 	}
-	return v.post("/admin/login", form)
+	return v.post(v.root+"/admin/login", form)
 }
 
 func (v *visitor) cookie(name string) string {
@@ -132,7 +196,7 @@ func (v *visitor) holdFromBefore(s *store.Store) string {
 	}
 	v.hold(auth.OldCookieName, session)
 	sent := httptest.NewRecorder()
-	flash.Set(sent, strings.Repeat("a", 32), "success", "From before the upgrade.")
+	flash.Set(sent, strings.Repeat("a", 32), "", "success", "From before the upgrade.")
 	v.hold(flash.OldCookieName, sent.Result().Cookies()[0].Value)
 	return session
 }
@@ -140,8 +204,15 @@ func (v *visitor) holdFromBefore(s *store.Store) string {
 // admin is a browser signed in as the first person of the install.
 func admin(t *testing.T, r http.Handler) *visitor {
 	t.Helper()
+	return adminAt(t, r, "")
+}
+
+// adminAt is admin for the app of the organization at root.
+func adminAt(t *testing.T, r http.Handler, root string) *visitor {
+	t.Helper()
 	v := newVisitor(t, r)
-	if a := v.signIn(v.get("/admin/login"), "admin", "admin"); a.status != http.StatusFound || a.to != "/admin/forms" {
+	v.root = root
+	if a := v.signIn(v.get(root+"/admin/login"), "admin", "admin"); a.status != http.StatusFound || a.to != root+"/admin/forms" {
 		t.Fatalf("the sign-in answered %d, to %q", a.status, a.to)
 	}
 	return v
@@ -235,10 +306,17 @@ func menu(a answer) (places []string, counts map[string]string) {
 // linked to it. It returns how many it opened.
 func eachPage(t *testing.T, v *visitor, look func(path, linkedFrom string, a answer)) int {
 	t.Helper()
-	from := map[string]string{"/admin": "the start", "/admin/login": "the start", "/success": "the start"}
+	pages, _ := eachPageOf(t, v, func(string) bool { return true }, look)
+	return pages
+}
+
+// eachPageOf is eachPage for the addresses that open wants. linked are all that some page
+// it opened links to, opened or not.
+func eachPageOf(t *testing.T, v *visitor, open func(path string) bool, look func(path, linkedFrom string, a answer)) (pages int, linked []string) {
+	t.Helper()
+	from := map[string]string{v.root + "/admin": "the start", v.root + "/admin/login": "the start", "/success": "the start"}
 	next := slices.Sorted(maps.Keys(from))
 	const most = 500
-	var pages int
 	for ; len(next) > 0; pages++ {
 		if pages == most {
 			t.Fatalf("%d addresses opened and there are more: %v", most, next[:min(5, len(next))])
@@ -268,7 +346,9 @@ func eachPage(t *testing.T, v *visitor, look func(path, linkedFrom string, a ans
 			u.Fragment = ""
 			if _, seen := from[u.String()]; !seen {
 				from[u.String()] = path
-				next = append(next, u.String())
+				if open(u.String()) {
+					next = append(next, u.String())
+				}
 			}
 		}
 		if a.to != "" {
@@ -286,7 +366,7 @@ func eachPage(t *testing.T, v *visitor, look func(path, linkedFrom string, a ans
 			}
 		}
 	}
-	return pages
+	return pages, slices.Sorted(maps.Keys(from))
 }
 
 // routeOf is the route that answers an address, or "" when none does.
@@ -466,6 +546,11 @@ func TestAnAddressThatDoesNotExist(t *testing.T) {
 			if a.status != http.StatusNotFound || !strings.Contains(a.words, "Page not found") {
 				t.Errorf("GRD-AC25 %s at %s: %d %.120q, want 404 and \"Page not found\"", who, path, a.status, a.words)
 			}
+			for _, words := range []string{"That page does not exist, or the form endpoint has been deleted.", "Back to the admin"} {
+				if !strings.Contains(a.words, words) {
+					t.Errorf("GRD-AC25 %s at %s: the page of an install does not say %q: %q", who, path, words, a.words)
+				}
+			}
 			for _, bit := range []string{"zz-marker", "alert(1)", "bold"} {
 				if strings.Contains(a.body, bit) {
 					t.Errorf("GRD-AC25 %s at %s: the page has %q of the address", who, path, bit)
@@ -490,6 +575,9 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 	r, s := oauthRouterWith(t, site, true, templates)
 	v := admin(t, r)
 	fill(t, v, s)
+	// Nobody said what who signs in here may do, so a page that asks is not theirs.
+	nothing, _ := testRouterWith(t, func(d *serverDeps) { d.templates, d.everyone = templates, roles.Who{} })
+	keptOut := admin(t, nothing)
 	find := func(path, pattern string) string {
 		t.Helper()
 		m := regexp.MustCompile(pattern).FindString(must(t, v.get(path), 200).body)
@@ -505,14 +593,35 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 	list := find("/admin/waitlists", `/admin/waitlists/`+id)
 	email := find(list+"/broadcast", list+`/broadcasts/`+id)
 
+	// The pages that only the hosted service has are asked of one, by somebody there.
+	const service = "hosted:"
+	theirs := theService(t, func(d *hostedDeps) { d.templates = templates })
+	stranger := theirs.browser()
+	link, err := theirs.main.CreateLink(accounts.Link{UserID: theirs.ada.ID, For: accounts.ResetPassword, Email: theirs.ada.Username, Until: theirs.now().Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reset := "/reset/" + link
+	owner := theirs.as(theirs.ada, theirs.acme)
+	inNone := theirs.browser()
+	inNone.signsIn(theirs.jon.Username, theirPassphrase)
+	raw, _, err := theirs.main.CreateInvite(accounts.Invite{Organization: theirs.acme, Email: "ivy@people.example", Role: accounts.Member, By: theirs.ada.ID, Until: theirs.now().Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	invited := theirs.browser()
+	invited.get("/invite/" + raw)
+
 	type ask struct {
 		path  string
 		form  url.Values // sent, when there is one: the page comes back with what is wrong in it
 		piece bool       // for the side panel
+		by    *visitor   // who asks, when not v
 	}
 	page := func(path string) ask { return ask{path: path} }
 	piece := func(path string) ask { return ask{path: path, piece: true} }
 	sent := func(path string, form url.Values) ask { return ask{path: path, form: form} }
+	of := func(path string) []ask { return []ask{{path: owner.root + path, by: owner}} }
 	asks := map[string][]ask{
 		"home.html":              {page("/admin")},
 		"dashboard.html":         {page("/admin/forms")},
@@ -535,12 +644,25 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"tokens.html":            {page("/admin/tokens")},
 		"token_new.html":         {page("/admin/tokens/new"), piece("/admin/tokens/new"), sent("/admin/tokens", url.Values{"name": {""}})},
 		"backups.html":           {page("/admin/backups")},
+		"role_no.html":           {{path: "/admin/rules", by: keptOut}},
 		"login.html":             {page("/admin/login")},
 		"oauth_consent.html":     {page(askForAccess(t, v)), page("/oauth/authorize?client_id=unknown")},
 		"success.html":           {page("/success")},
 		"form_gone.html":         {sent("/f/gone", url.Values{"message": {"hello"}}), sent("/w/gone", url.Values{"email": {"ada@example.com"}})},
+		"signup.html":            {page(service + "/signup")},
+		"forgot.html":            {page(service + "/forgot")},
+		"reset.html":             {page(service + reset)},
+		"account_state.html":     {sent(service+"/forgot", url.Values{"email": {"ada@people.example"}})},
 		"404.html":               {page("/no-such-page")},
 		"500.html":               {page("/admin")}, // with home.html broken too
+		"organization.html":      of("/admin/organization"),
+		"organization_new.html":  of("/admin/organizations/new"),
+		"members.html":           of("/admin/members"),
+		"plan.html":              of("/admin/plan"),
+		"ask.html":               {{path: owner.root + "/admin/members/" + theirs.mia.ID + "/remove", form: url.Values{"ask": {"first"}}, by: owner}},
+		"members_invite.html":    of("/admin/members/invite"),
+		"organization_name.html": {{path: "/admin", by: inNone}},
+		"invite.html":            {{path: "/invite", by: invited}},
 	}
 
 	logged := ownprocess.LogOf(t)
@@ -576,13 +698,17 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 			if one.form != nil {
 				method, body = "POST", one.form.Encode()
 			}
+			by, path := cmp.Or(one.by, v), one.path
+			if rest, there := strings.CutPrefix(path, service); there {
+				by, path = stranger, rest
+			}
 			ask := func() answer {
-				req := httptest.NewRequest(method, site+one.path, strings.NewReader(body))
+				req := httptest.NewRequest(method, site+path, strings.NewReader(body))
 				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 				if one.piece {
 					req.Header.Set("X-Fragment", "1")
 				}
-				return v.send(req)
+				return by.send(req)
 			}
 			a := ask()
 			maps.Copy(templates, whole)

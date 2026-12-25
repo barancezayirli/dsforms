@@ -40,6 +40,7 @@ formward/
 │   ├── postbox/               # A mail server that keeps what it gets, for tests
 │   ├── dbfail/                # A database that refuses queries, for tests
 │   ├── ownprocess/            # A test as a process of its own
+│   ├── leadsto/               # Where a browser goes that is sent on, for tests
 │   └── handler/               # HTTP handlers
 ├── templates/                 # Go html/template
 ├── static/                    # One vanilla JS file, no framework
@@ -68,3 +69,7 @@ must trip them, because a guard nobody has watched fail is not a guard.
 A green suite is necessary and not sufficient. An open redirect, a database size
 that ignored the write-ahead log, and a drawer that needed five presses of Back
 all shipped past a green suite and were found by running the thing.
+
+## The hosted mode
+
+With `HOSTED_DIR` set the program is run another way: `docs/hosted.md` is its guide.

@@ -10,7 +10,8 @@ import (
 	"testing"
 	"time"
 
-	sqlite "modernc.org/sqlite"
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/dbconn"
 )
 
 // clearFixture seeds two forms with held spam of two ages, an accepted
@@ -30,12 +31,12 @@ func clearFixture(t *testing.T) *Store {
 	}{
 		{"f1-new", "f1", now}, {"f1-old", "f1", old}, {"f2-new", "f2", now}, {"f2-old", "f2", old},
 	} {
-		if err := s.CreateHeldSubmission(heldFixture(h.id, h.form, 8, h.at), 8, 6, sig); err != nil {
+		if _, err := s.TakeHeldSubmission(heldFixture(h.id, h.form, 8, h.at), 8, 6, sig, NoLimit()); err != nil {
 			t.Fatal(err)
 		}
 	}
 	// An accepted submission in the same form: the inbox is never in reach.
-	if err := s.CreateSubmission(Submission{ID: "inbox", FormID: "f1", RawData: `{"m":"hi"}`, CreatedAt: now}); err != nil {
+	if _, err := s.TakeSubmission(Submission{ID: "inbox", FormID: "f1", RawData: `{"m":"hi"}`, CreatedAt: now}, NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 	return s
@@ -68,13 +69,13 @@ func TestClearHeld(t *testing.T) {
 		filter  HeldFilter
 		deleted []string
 	}{
-		{"every form", HeldFilter{Forms: AllForms()}, []string{"f1-new", "f1-old", "f2-new", "f2-old"}},
+		{"every form", HeldFilter{Forms: access.AllForms()}, []string{"f1-new", "f1-old", "f2-new", "f2-old"}},
 		// A form-bound token clears its own forms and nothing else.
-		{"one form", HeldFilter{Forms: OnlyForms([]string{"f1"})}, []string{"f1-new", "f1-old"}},
-		{"older than a cutoff", HeldFilter{Forms: AllForms(), HeldBefore: cutoff}, []string{"f1-old", "f2-old"}},
-		{"one form and older", HeldFilter{Forms: OnlyForms([]string{"f2"}), HeldBefore: cutoff}, []string{"f2-old"}},
+		{"one form", HeldFilter{Forms: access.OnlyForms([]string{"f1"})}, []string{"f1-new", "f1-old"}},
+		{"older than a cutoff", HeldFilter{Forms: access.AllForms(), HeldBefore: cutoff}, []string{"f1-old", "f2-old"}},
+		{"one form and older", HeldFilter{Forms: access.OnlyForms([]string{"f2"}), HeldBefore: cutoff}, []string{"f2-old"}},
 		// A scope naming no forms reaches nothing — never everything.
-		{"no forms", HeldFilter{Forms: OnlyForms(nil)}, nil},
+		{"no forms", HeldFilter{Forms: access.OnlyForms(nil)}, nil},
 		{"zero scope", HeldFilter{}, nil},
 	}
 	for _, tc := range cases {
@@ -124,7 +125,7 @@ func TestClearHeldRefusesAMismatchedCount(t *testing.T) {
 	s := clearFixture(t)
 
 	for _, expected := range []int{3, 5, 0} {
-		n, err := s.ClearHeld(HeldFilter{Forms: AllForms()}, expected)
+		n, err := s.ClearHeld(HeldFilter{Forms: access.AllForms()}, expected)
 		var mm *CountMismatchError
 		if !errors.As(err, &mm) {
 			t.Fatalf("expected %d: err = %v, want CountMismatchError", expected, err)
@@ -141,7 +142,7 @@ func TestClearHeldRefusesAMismatchedCount(t *testing.T) {
 func TestClearHeldTakesTheSignalsWithIt(t *testing.T) {
 	t.Parallel()
 	s := clearFixture(t)
-	if _, err := s.ClearHeld(HeldFilter{Forms: AllForms()}, 4); err != nil {
+	if _, err := s.ClearHeld(HeldFilter{Forms: access.AllForms()}, 4); err != nil {
 		t.Fatal(err)
 	}
 	var n int
@@ -159,10 +160,10 @@ func TestHeldSubmissionsWhereAndCountHeldMatchTheClear(t *testing.T) {
 	t.Parallel()
 	cutoff := time.Now().UTC().Add(-30 * 24 * time.Hour)
 	for _, f := range []HeldFilter{
-		{Forms: AllForms()},
-		{Forms: OnlyForms([]string{"f1"})},
-		{Forms: AllForms(), HeldBefore: cutoff},
-		{Forms: OnlyForms([]string{"f2"}), HeldBefore: cutoff},
+		{Forms: access.AllForms()},
+		{Forms: access.OnlyForms([]string{"f1"})},
+		{Forms: access.AllForms(), HeldBefore: cutoff},
+		{Forms: access.OnlyForms([]string{"f2"}), HeldBefore: cutoff},
 		{},
 	} {
 		s := clearFixture(t)
@@ -229,7 +230,7 @@ func TestClearHeldIsAtomicUnderConcurrentWrites(t *testing.T) {
 	s := fileStore(t)
 	seedForm(t, s, "f1")
 	now := time.Now().UTC()
-	all := HeldFilter{Forms: AllForms()}
+	all := HeldFilter{Forms: access.AllForms()}
 
 	// Writers left to themselves either starve the clearers of the write lock or,
 	// on a computer busy with other work, are through all their rows before a
@@ -275,14 +276,14 @@ func TestClearHeldIsAtomicUnderConcurrentWrites(t *testing.T) {
 					}
 					before = looks.Load()
 				}
-				err := s.CreateHeldSubmission(heldFixture(fmt.Sprintf("w%d-%d", w, i), "f1", 8, now), 8, 6, nil)
-				if isBusy(err) {
+				_, err := s.TakeHeldSubmission(heldFixture(fmt.Sprintf("w%d-%d", w, i), "f1", 8, now), 8, 6, nil, NoLimit())
+				if dbconn.Busy(err) {
 					// Not written: the same row is tried again.
 					busied.Add(1)
 					continue
 				}
 				if err != nil {
-					t.Errorf("CreateHeldSubmission: %v", err)
+					t.Errorf("TakeHeldSubmission: %v", err)
 					return
 				}
 				written.Add(1)
@@ -352,7 +353,7 @@ func TestClearHeldIsAtomicUnderConcurrentWrites(t *testing.T) {
 						overtaken.Add(1)
 					}
 					refused.Add(1)
-				case isBusy(err):
+				case dbconn.Busy(err):
 					// The clear never began; nothing was counted or deleted.
 					if n != 0 {
 						t.Errorf("a clear that could not get the lock reported %d deleted", n)
@@ -403,12 +404,4 @@ func TestClearHeldIsAtomicUnderConcurrentWrites(t *testing.T) {
 	t.Logf("%d rows written, %d clears succeeded, %d refused (%d for a writer in between), "+
 		"%d calls waited out the lock and were retried",
 		written.Load(), succeeded.Load(), refused.Load(), overtaken.Load(), busied.Load())
-}
-
-// isBusy reports SQLITE_BUSY: the write lock was not free within busy_timeout.
-// By the driver's error type and code rather than its text, through whatever
-// wrapping the store added.
-func isBusy(err error) bool {
-	var se *sqlite.Error
-	return errors.As(err, &se) && se.Code()&0xff == 5 // SQLITE_BUSY
 }

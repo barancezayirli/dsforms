@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/screen"
 )
 
@@ -90,7 +91,7 @@ func countAround(t *testing.T, begins time.Time, days int) counted {
 		for range held {
 			n++
 			signals := []SpamSignal{{Check: screen.CheckMarkup, Field: "message", Match: "[url=", Weight: 6}}
-			if err := s.CreateHeldSubmission(heldFixture(fmt.Sprint("h", n), "f1", 6, at), 6, 6, signals); err != nil {
+			if _, err := s.TakeHeldSubmission(heldFixture(fmt.Sprint("h", n), "f1", 6, at), 6, 6, signals, NoLimit()); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -101,7 +102,7 @@ func countAround(t *testing.T, begins time.Time, days int) counted {
 	write(time.Now(), 1, 2)
 
 	var got counted
-	perDay, err := s.SubmissionsPerDay(days, AllForms())
+	perDay, err := s.SubmissionsPerDay(days, access.AllForms())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,10 +110,10 @@ func countAround(t *testing.T, begins time.Time, days int) counted {
 		got.ChartAccepted += d.Accepted
 		got.ChartHeld += d.Held
 	}
-	if got.Held, got.Total, err = s.HeldSince(days, AllForms()); err != nil {
+	if got.Held, got.Total, err = s.HeldSince(days, access.AllForms()); err != nil {
 		t.Fatal(err)
 	}
-	signals, err := s.TopSpamSignals(days, AllForms())
+	signals, err := s.TopSpamSignals(days, access.AllForms())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -283,7 +283,7 @@ func TestOnlyTheButtonsThatCanDoSomethingAreThere(t *testing.T) { // GRD-D8, GRD
 	} {
 		sub := written(t, "f1", "a", time.Hour, tt.fields)
 		sub.IP = tt.ip
-		if err := s.CreateHeldSubmission(sub, 8, 6, markup); err != nil {
+		if _, err := s.TakeHeldSubmission(sub, 8, 6, markup, store.NoLimit()); err != nil {
 			t.Fatal(err)
 		}
 		heldBothWays(t, v, "/admin/quarantine?sel=a", func(where string, a answer) {
@@ -473,11 +473,7 @@ func TestTwoPeopleWithTheSameHeldMessage(t *testing.T) { // GRD-R20, GRD-AC23
 	}
 
 	// And while the answer is made.
-	other, err := s.DB().Conn(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer other.Close()
+	other := anotherWindow(t, s)
 	q := watchQueries(t, s)
 	for i, did := range []string{release, remove} {
 		id := func(n int) string { return fmt.Sprintf("at-%d-%d", i, n) }

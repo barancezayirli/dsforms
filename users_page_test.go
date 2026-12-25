@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/access"
 )
 
 // Who can sign in, and changing one's own password (T13).
@@ -18,7 +18,7 @@ const (
 	nameTaken  = "There is already a user with this name."
 	tooShort   = "Too short. Use at least 12 characters."
 	tooLong    = "Password is too long. Use at most 72 characters; accented letters and emoji count as more than one."
-	notTheSame = "Passwords do not match."
+	notTheSame = "The two passwords are not the same."
 	notCurrent = "This is not your current password."
 )
 
@@ -176,11 +176,7 @@ func TestANameTakenMeanwhileIsAMistakeAndNoFailure(t *testing.T) { // GRD-AC28: 
 	t.Parallel()
 	r, s := testRouter(t)
 	v := admin(t, r)
-	other, err := s.DB().Conn(t.Context()) // open before the watching begins
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer other.Close()
+	other := anotherWindow(t, s) // open before the watching begins
 	const good = "a long password"
 	taken := 0
 	watchQueries(t, s).eachTime(t, func(n int) answer {
@@ -287,8 +283,8 @@ func TestAPasswordThatCantBeChangedSaysAllThatIsWrong(t *testing.T) { // GRD-AC2
 
 func TestTheNumberOfCharactersOnThePageIsTheOneThatCounts(t *testing.T) { // GRD-AC28
 	t.Parallel()
-	if store.MinPasswordLength != 12 {
-		t.Fatalf("at least %d characters: the sentences here say 12", store.MinPasswordLength)
+	if access.MinPasswordLength != 12 {
+		t.Fatalf("at least %d characters: the sentences here say 12", access.MinPasswordLength)
 	}
 	r, _ := testRouter(t)
 	v := admin(t, r)

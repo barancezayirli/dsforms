@@ -8,8 +8,10 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
-	"github.com/barancezayirli/formward/internal/flash"
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -20,7 +22,9 @@ import (
 
 // formDetailData holds the data passed to form_detail.html.
 type formDetailData struct {
+	CameIn map[string]any
 	PageData
+	Addresses     Addresses
 	Form          store.Form
 	Submissions   []store.Submission
 	TotalCount    int
@@ -30,6 +34,10 @@ type formDetailData struct {
 	HeldCount     int
 	HeldUnknown   bool
 	Pager         Pagination
+	// Box says how many of the form's wait for room, and WaitingDays by day. Nothing else
+	// is said of them.
+	Box         map[string]any
+	WaitingDays []WaitingRow
 }
 
 // Total is what stands as the number of messages.
@@ -70,7 +78,7 @@ func (d formDetailData) HeldLink() string {
 	if d.HeldUnknown || d.HeldCount == 0 {
 		return ""
 	}
-	return "/admin/quarantine"
+	return quarantinePath(d.Root)
 }
 
 // Place is what the address of a delete says of the page of the list, and
@@ -84,7 +92,7 @@ func (d formDetailData) place() Place { return Place{Page: d.Pager.Page, Size: d
 
 // PagesURL is the address of a page of this list, up to the page's number.
 func (d formDetailData) PagesURL() string {
-	return pagesURL("/admin/forms/"+d.Form.ID, d.Pager.PageSize)
+	return pagesURL(d.Root+"/admin/forms/"+d.Form.ID, d.Pager.PageSize)
 }
 
 // pagesURL is the address of a page of the list at path, up to the page's number.
@@ -161,7 +169,7 @@ func pageWithoutTotal(r *http.Request) Pagination {
 // readForm reads the form of an address, and answers when there is none.
 func (h *AdminHandler) readForm(w http.ResponseWriter, r *http.Request, id string) (store.Form, bool) {
 	form, err := h.Store.GetForm(id)
-	return found(&h.Base, w, r, "form "+id, form, err)
+	return found(&h.Base, w, r, "form "+id, h.shown(r, form), err)
 }
 
 // FormDetail renders the paginated list of a form's messages.
@@ -184,7 +192,7 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 
 	subs, err := h.Store.ListSubmissionsPaged(formID, pager.PageSize, pager.Offset())
 	if err != nil {
-		h.broke(w, fmt.Errorf("list submissions for %s: %w", formID, err))
+		h.Broke(w, fmt.Errorf("list submissions for %s: %w", formID, err))
 		return
 	}
 	if totalErr != nil {
@@ -206,8 +214,13 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 		log.Printf("admin: held count for %s: %v", formID, heldErr)
 	}
 
+	days, waitingErr := h.Store.Waiting(access.OnlyForms([]string{formID}))
+	if waitingErr != nil {
+		log.Printf("admin: waiting for %s: %v", formID, waitingErr)
+	}
 	data := formDetailData{
 		PageData:      h.Shell(w, r, form.Name, "forms"),
+		Addresses:     h.addresses(),
 		Form:          form,
 		Submissions:   subs,
 		TotalCount:    total,
@@ -217,19 +230,49 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 		HeldCount:     held,
 		HeldUnknown:   heldErr != nil,
 		Pager:         pager,
+		WaitingDays:   h.waitingRows(days),
 	}
-	data.Degraded = data.Degraded || totalErr != nil || unreadErr != nil || heldErr != nil
+	// Both ask the address only where there is something to say of the emails.
+	mails := func(may plan.InForce, oldest func() time.Time) bool {
+		// Whoever may not see the form's address reads none, so it is read here.
+		kept, err := h.Store.GetForm(formID)
+		data.Degraded = logged("admin: the address of "+formID, err) || data.Degraded
+		return may.Notices && kept.EmailTo != "" && emailGoes(h.Consents, kept.EmailTo, oldest())
+	}
+	waitingSince := func() time.Time {
+		oldest, err := h.Store.OldestWaiting(formID)
+		data.Degraded = logged("admin: the oldest that waits for "+formID, err) || data.Degraded
+		return oldest
+	}
+	box, whole := h.waits(r, h.Store.Tally, days, func(may plan.InForce) bool { return mails(may, waitingSince) })
+	data.Box = box
+	data.Degraded = data.Degraded || !whole || totalErr != nil || unreadErr != nil || heldErr != nil || waitingErr != nil
+	var since time.Time // of the oldest that the box speaks of
+	missed := func() bool {
+		may, err := h.Plan.InForce()
+		data.Degraded = logged("admin: what is in force for "+formID, err) || data.Degraded
+		return err == nil && mails(may, func() time.Time { return since })
+	}
+	came, read := h.cameIn(r, formID, "", missed, func(user string, joined func() (time.Time, error), now time.Time) (store.CameIn, error) {
+		told, err := h.Store.TellCameIn(formID, "", user, joined, now)
+		since = told.Oldest
+		return told, err
+	})
+	data.CameIn, data.Degraded = came, data.Degraded || !read
 	h.Render(w, "form_detail.html", data)
 }
 
 // MarkAllRead handles POST to mark all submissions for a form as read.
 func (h *AdminHandler) MarkAllRead(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	if err := h.Store.MarkAllRead(id); err != nil {
-		h.broke(w, fmt.Errorf("mark all read, form %s: %w", id, err))
+	if _, ok := h.readForm(w, r, id); !ok {
 		return
 	}
-	http.Redirect(w, r, "/admin/forms/"+id, http.StatusFound)
+	if err := h.Store.MarkAllRead(id); err != nil {
+		h.Broke(w, fmt.Errorf("mark all read, form %s: %w", id, err))
+		return
+	}
+	http.Redirect(w, r, h.Root+"/admin/forms/"+id, http.StatusFound)
 }
 
 // DeleteSubmission handles POST to delete a single submission, and leads back
@@ -244,7 +287,7 @@ func (h *AdminHandler) DeleteSubmission(w http.ResponseWriter, r *http.Request) 
 		h.NotFound(w, r)
 		return
 	case err != nil:
-		h.broke(w, fmt.Errorf("delete submission %s: %w", sub.ID, err))
+		h.Broke(w, fmt.Errorf("delete submission %s: %w", sub.ID, err))
 		return
 	}
 	h.deleted(w, r, sub.FormID, 1)
@@ -254,13 +297,16 @@ func (h *AdminHandler) DeleteSubmission(w http.ResponseWriter, r *http.Request) 
 // form at once. Missing/empty "ids" deletes nothing.
 func (h *AdminHandler) BulkDeleteSubmissions(w http.ResponseWriter, r *http.Request) {
 	formID := chi.URLParam(r, "id")
+	if _, ok := h.readForm(w, r, formID); !ok {
+		return
+	}
 	ids := r.PostFormValue("ids")
 	if ids == "" {
-		flash.Set(w, h.SecretKey, "error", nothingTicked)
+		h.tell(w, "error", nothingTicked)
 	}
 	n, err := h.Store.DeleteSubmissions(formID, r.PostForm["ids"])
 	if err != nil {
-		h.broke(w, fmt.Errorf("bulk delete, form %s: %w", formID, err))
+		h.Broke(w, fmt.Errorf("bulk delete, form %s: %w", formID, err))
 		return
 	}
 	h.deleted(w, r, formID, n)
@@ -273,9 +319,9 @@ func (h *AdminHandler) deleted(w http.ResponseWriter, r *http.Request, formID st
 		if n > 1 {
 			said = plural(n, "submission") + " deleted."
 		}
-		flash.Set(w, h.SecretKey, "success", said)
+		h.tell(w, "success", said)
 	}
-	http.Redirect(w, r, "/admin/forms/"+formID+placeOf(r, "page").Query("page"), http.StatusFound)
+	http.Redirect(w, r, h.Root+"/admin/forms/"+formID+placeOf(r, "page").Query("page"), http.StatusFound)
 }
 
 // ExportCSV handles GET to export submissions as CSV.
@@ -289,7 +335,7 @@ func (h *AdminHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 
 	subs, err := h.Store.ListSubmissions(id)
 	if err != nil {
-		h.broke(w, fmt.Errorf("export csv: list submissions for %s: %w", id, err))
+		h.Broke(w, fmt.Errorf("export csv: list submissions for %s: %w", id, err))
 		return
 	}
 

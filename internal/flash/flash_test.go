@@ -11,7 +11,7 @@ const testSecret = "test-secret-key-32-chars-long!!"
 func TestSetWritesCookie(t *testing.T) {
 	t.Parallel()
 	w := httptest.NewRecorder()
-	Set(w, testSecret, "success", "Password updated.")
+	Set(w, testSecret, "", "success", "Password updated.")
 	cookies := w.Result().Cookies()
 	found := false
 	for _, c := range cookies {
@@ -31,14 +31,14 @@ func TestSetWritesCookie(t *testing.T) {
 func TestTheFlashCookieHasTheNewName(t *testing.T) {
 	t.Parallel()
 	w := httptest.NewRecorder()
-	Set(w, testSecret, "success", "Done!")
+	Set(w, testSecret, "", "success", "Done!")
 	set := w.Result().Cookies()[0]
 	if set.Name != "formward_flash" {
 		t.Errorf("GRD-D5 the cookie is named %q, want formward_flash", set.Name)
 	}
 	req := httptest.NewRequest("GET", "/", nil)
 	req.AddCookie(&http.Cookie{Name: OldCookieName, Value: set.Value})
-	if _, message := Get(req, httptest.NewRecorder(), testSecret); message != "" {
+	if _, message := Get(req, httptest.NewRecorder(), testSecret, ""); message != "" {
 		t.Errorf("GRD-D5 the old cookie still shows %q", message)
 	}
 }
@@ -46,7 +46,7 @@ func TestTheFlashCookieHasTheNewName(t *testing.T) {
 func TestGetReadsAndClears(t *testing.T) {
 	t.Parallel()
 	w1 := httptest.NewRecorder()
-	Set(w1, testSecret, "success", "Done!")
+	Set(w1, testSecret, "", "success", "Done!")
 	cookies := w1.Result().Cookies()
 
 	req := httptest.NewRequest("GET", "/", nil)
@@ -54,7 +54,7 @@ func TestGetReadsAndClears(t *testing.T) {
 		req.AddCookie(c)
 	}
 	w2 := httptest.NewRecorder()
-	msgType, message := Get(req, w2, testSecret)
+	msgType, message := Get(req, w2, testSecret, "")
 	if msgType != "success" {
 		t.Errorf("msgType = %q, want %q", msgType, "success")
 	}
@@ -77,7 +77,7 @@ func TestGetMissingCookie(t *testing.T) {
 	t.Parallel()
 	req := httptest.NewRequest("GET", "/", nil)
 	w := httptest.NewRecorder()
-	msgType, message := Get(req, w, testSecret)
+	msgType, message := Get(req, w, testSecret, "")
 	if msgType != "" || message != "" {
 		t.Errorf("expected empty strings, got %q %q", msgType, message)
 	}
@@ -86,7 +86,7 @@ func TestGetMissingCookie(t *testing.T) {
 func TestGetTamperedCookie(t *testing.T) {
 	t.Parallel()
 	w1 := httptest.NewRecorder()
-	Set(w1, testSecret, "error", "Bad thing happened")
+	Set(w1, testSecret, "", "error", "Bad thing happened")
 	cookies := w1.Result().Cookies()
 
 	req := httptest.NewRequest("GET", "/", nil)
@@ -95,7 +95,7 @@ func TestGetTamperedCookie(t *testing.T) {
 		req.AddCookie(c)
 	}
 	w2 := httptest.NewRecorder()
-	msgType, message := Get(req, w2, testSecret)
+	msgType, message := Get(req, w2, testSecret, "")
 	if msgType != "" || message != "" {
 		t.Errorf("expected empty strings for tampered, got %q %q", msgType, message)
 	}
@@ -115,13 +115,13 @@ func TestFlashRoundTripTypes(t *testing.T) {
 		t.Run(tt.msgType, func(t *testing.T) {
 			t.Parallel()
 			w1 := httptest.NewRecorder()
-			Set(w1, testSecret, tt.msgType, tt.message)
+			Set(w1, testSecret, "", tt.msgType, tt.message)
 			req := httptest.NewRequest("GET", "/", nil)
 			for _, c := range w1.Result().Cookies() {
 				req.AddCookie(c)
 			}
 			w2 := httptest.NewRecorder()
-			gotType, gotMsg := Get(req, w2, testSecret)
+			gotType, gotMsg := Get(req, w2, testSecret, "")
 			if gotType != tt.msgType {
 				t.Errorf("msgType = %q, want %q", gotType, tt.msgType)
 			}
@@ -138,7 +138,7 @@ func TestTakeLeavesAMessageForThePageItIsMeantFor(t *testing.T) { // T15-AC2
 	t.Parallel()
 	carrying := func(msgType, message, secret string) *http.Request {
 		w := httptest.NewRecorder()
-		Set(w, secret, msgType, message)
+		Set(w, secret, "", msgType, message)
 		r := httptest.NewRequest("GET", "/admin/login", nil)
 		for _, c := range w.Result().Cookies() {
 			r.AddCookie(c)
@@ -157,7 +157,7 @@ func TestTakeLeavesAMessageForThePageItIsMeantFor(t *testing.T) { // T15-AC2
 		{"none", httptest.NewRequest("GET", "/admin/login", nil), false},
 	} {
 		w := httptest.NewRecorder()
-		if took := Take(tt.r, w, testSecret, "restored"); took != tt.took {
+		if took := Take(tt.r, w, testSecret, "", "restored"); took != tt.took {
 			t.Errorf("T15-AC2 %s: taken %v, want %v", tt.name, took, tt.took)
 		}
 		var cleared bool

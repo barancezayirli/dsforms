@@ -6,12 +6,13 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/sqlfile"
@@ -24,34 +25,22 @@ import (
 func TestARowThatCanNotBeReadIsAnError(t *testing.T) { // T15-AC2
 	t.Parallel()
 	w := aWorld(t)
-	kept := dbfail.Keep(t, w.DB())
-	all := methods()
-	for _, c := range []struct{ names, damage string }{
-		{"ListAPITokens GetAPIToken", "UPDATE api_tokens SET created_at = 'zz'"},
-		{"ListBroadcasts GetBroadcast GetBroadcastSummary", "UPDATE broadcasts SET created_at = 'zz'"},
-		{"ListFailedDeliveries NextPendingDeliveries", "UPDATE deliveries SET attempts = 'zz'"},
-		{"ListFilterRules", "UPDATE filter_rules SET hits = 'zz'"},
-		{"GetForm ListForms Forms", "UPDATE forms SET spam_threshold = 'zz', created_at = 'zz' WHERE id = 'f1'"},
-		{"GetForm ListForms Forms", "UPDATE forms SET email_to = x'00' WHERE id = 'f1'"},
-		{"GetOAuthClient", "UPDATE oauth_clients SET created_at = 'zz'"},
-		{"ListOAuthGrants", "UPDATE oauth_grants SET created_at = 'zz'"},
-		{"HeldSubmissions HeldSubmissionsWhere GetHeldSubmission", "UPDATE submissions SET spam_score = 'zz' WHERE id = 'h1'"},
-		{"ListSubmissions ListSubmissionsFiltered ListSubmissionsPaged GetSubmission RecentSubmissions SearchSubmissions", "UPDATE submissions SET spam_score = 'zz' WHERE id = 's1'"},
-		{"SubmissionSignals", "UPDATE spam_signals SET weight = 'zz'"},
-		{"GetUserByUsername GetUserByID ListUsers CheckPassword HasDefaultPassword", "UPDATE users SET is_default_password = 'zz', created_at = 'zz' WHERE username = 'ada'"},
-		{"GetWaitlist ListWaitlists", "UPDATE waitlists SET created_at = 'zz'"},
-		{"ListEntries ListEntriesPaged", "UPDATE waitlist_entries SET created_at = 'zz' WHERE id = 'bea'"},
-	} {
-		if _, err := w.DB().Exec(c.damage); err != nil {
-			t.Fatal(err)
-		}
-		for _, name := range strings.Fields(c.names) {
-			if err := all[name].ask(w); err == nil || errors.Is(err, ErrNotFound) {
-				t.Errorf("T15-AC2 %s after %s answers %v, want an error that is no 'not found'", name, c.damage, err)
-			}
-		}
-		kept.Back()
-	}
+	w.someWait(t)
+	dbfail.Unreadable(t, w.DB(), w, methods(), map[string][]string{
+		"UPDATE broadcasts SET created_at = 'zz'":                                   {"ListBroadcasts", "GetBroadcast", "GetBroadcastSummary"},
+		"UPDATE deliveries SET attempts = 'zz'":                                     {"ListFailedDeliveries", "NextPendingDeliveries"},
+		"UPDATE filter_rules SET hits = 'zz'":                                       {"ListFilterRules"},
+		"UPDATE forms SET spam_threshold = 'zz', created_at = 'zz' WHERE id = 'f1'": {"GetForm", "ListForms", "Forms"},
+		"UPDATE forms SET email_to = x'00' WHERE id = 'f1'":                         {"GetForm", "ListForms", "Forms"},
+		"UPDATE submissions SET spam_score = 'zz' WHERE id = 'h1'":                  {"HeldSubmissions", "HeldSubmissionsWhere", "GetHeldSubmission"},
+		"UPDATE submissions SET spam_score = 'zz' WHERE id = 's1'":                  {"ListSubmissions", "ListSubmissionsFiltered", "ListSubmissionsPaged", "GetSubmission", "RecentSubmissions", "SearchSubmissions"},
+		"UPDATE spam_signals SET weight = 'zz'":                                     {"SubmissionSignals"},
+		"UPDATE waitlists SET created_at = 'zz'":                                    {"GetWaitlist", "ListWaitlists"},
+		"UPDATE waitlist_entries SET created_at = 'zz' WHERE id = 'bea'":            {"ListEntries", "ListEntriesPaged"},
+		"UPDATE submissions SET waits_until = 'zz' WHERE id = 'late1'":              {"Waiting"},
+		"UPDATE waitlist_entries SET waits_until = 'zz' WHERE id = 'late3'":         {"Waiting"},
+		"UPDATE tally SET accepted = 'zz', held = 'zz'":                             {"Tally"},
+	})
 }
 
 // TestWhatCanNotBeDecodedIsShownAsItIs: the text is all there is of a message, so nobody
@@ -152,19 +141,19 @@ func TestOnlyWhatWasShownIsCleared(t *testing.T) { // GRD-R20
 		t.Errorf("GRD-R20 with a page of 2 it says %d gone, %d left, %v; want none, 3, and that 3 are not 2", gone, left, err)
 	}
 	// It is held a second later, however old it says it is.
-	if err := w.CreateHeldSubmission(Submission{ID: "new", FormID: "f2", RawData: "{}", CreatedAt: time.Now().Add(time.Second)}, 9, 6, nil); err != nil {
+	if _, err := w.TakeHeldSubmission(Submission{ID: "new", FormID: "f2", RawData: "{}", CreatedAt: time.Now().Add(time.Second)}, 9, 6, nil, NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 	if gone, left, err := w.ClearShownHeld(w.mark); err != nil || gone != 3 || left != 1 {
 		t.Errorf("GRD-R20 it says %d gone, %d left, %v; want 3 and 1", gone, left, err)
 	}
-	if held, err := w.HeldSubmissions(AllForms(), 9, 0); err != nil || len(held) != 1 || held[0].ID != "new" {
+	if held, err := w.HeldSubmissions(access.AllForms(), 9, 0); err != nil || len(held) != 1 || held[0].ID != "new" {
 		t.Errorf("GRD-R20 held are %+v, %v; want the new one", held, err)
 	}
 	if _, _, err := w.ClearShownHeld(w.mark); err != nil {
 		t.Errorf("GRD-R20 asked again, it says %v", err)
 	}
-	if _, err := w.DeleteHeld([]string{"new"}, AllForms()); err != nil {
+	if _, err := w.DeleteHeld([]string{"new"}, access.AllForms()); err != nil {
 		t.Fatal(err)
 	}
 	if mark, err := w.NewestHeld(); err != nil || mark != (HeldMark{}) {
@@ -241,7 +230,7 @@ func TestAnOldFileIsBroughtUpToDateBeforeItIsUsed(t *testing.T) { // T15-AC2
 	dataFile(t, path, "old")
 	do := func(query string) {
 		t.Helper()
-		s, _, err := openFile(path)
+		s, _, err := dbconn.OpenFile(path)
 		if err == nil {
 			_, err = s.Exec(query)
 			err = errors.Join(err, s.Close())
@@ -280,7 +269,7 @@ func TestAStartThatFindsTheDiskFullCanBeTriedAgain(t *testing.T) { // T15-AC2
 	// A file of an older version has less in it, so a start has much to write.
 	old := filepath.Join(t.TempDir(), "old.db")
 	dataFile(t, old, "mine")
-	db, _, err := openFile(old)
+	db, _, err := dbconn.OpenFile(old)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -332,7 +321,7 @@ func TestAStartThatFindsTheDiskFullCanBeTriedAgain(t *testing.T) { // T15-AC2
 				if got := formsIn(t, s); !slices.Equal(got, c.forms) {
 					t.Errorf("T15-AC2 after room for %d pages the forms are %q, want %q", room, got, c.forms)
 				}
-				if found, err := s.SearchSubmissions("price", AllForms(), 9); err != nil || len(found) != c.found {
+				if found, err := s.SearchSubmissions("price", access.AllForms(), 9); err != nil || len(found) != c.found {
 					t.Errorf("T15-AC2 after room for %d pages a search finds %d, %v; want %d", room, len(found), err, c.found)
 				}
 				if err := s.Close(); err != nil {
@@ -356,7 +345,7 @@ func TestAStartWithoutAnAdminIsNone(t *testing.T) { // T15-AC2
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "data.db")
 	dataFile(t, path, "mine")
-	db, _, err := openFile(path)
+	db, _, err := dbconn.OpenFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -368,70 +357,6 @@ func TestAStartWithoutAnAdminIsNone(t *testing.T) { // T15-AC2
 		t.Errorf("T15-AC2 the start says %v, want why there is no admin", err)
 		if err == nil {
 			s.Close()
-		}
-	}
-}
-
-// TestAWriteIsKnownByItsFirstWord: comments stand before many of the store's statements,
-// and a write that isn't known as one would not wait for its turn.
-func TestAWriteIsKnownByItsFirstWord(t *testing.T) { // T15-AC2
-	t.Parallel()
-	for query, want := range map[string]bool{
-		"INSERT INTO a": true, "\n\t update a": true, "Delete\nFROM a": true, "REPLACE INTO a": true,
-		"CREATE TABLE a": true, "DROP TABLE a": true, "ALTER TABLE a": true,
-		"-- first\n-- second\nDELETE FROM a": true, "/* why */ /* and */ UPDATE a": true,
-		"SELECT 1": false, "/* INSERT */ SELECT 1": false, "-- INSERT\nSELECT 1": false,
-		"WITH a AS (SELECT 1) SELECT 1": false, "PRAGMA x": false, "BEGIN": false,
-		"": false, "-- DELETE": false, "/* DELETE": false, "INSERTED": false,
-	} {
-		if got := writes(query); got != want {
-			t.Errorf("T15-AC2 %q is a write: %v, want %v", query, got, want)
-		}
-	}
-}
-
-// TestATimeThatIsNoneIsTheZeroTime, whatever type the driver gives it in.
-func TestATimeThatIsNoneIsTheZeroTime(t *testing.T) { // T15-AC2
-	t.Parallel()
-	at := time.Date(2026, 9, 19, 0, 54, 48, 0, time.UTC)
-	for _, c := range []struct {
-		stored any
-		want   time.Time
-	}{
-		{at.In(time.FixedZone("", 3*3600)), at}, {"2026-09-19 00:54:48", at}, {[]byte("2026-09-19 00:54:48"), at},
-		{"", time.Time{}}, {"tomorrow", time.Time{}}, {[]byte("tomorrow"), time.Time{}}, {nil, time.Time{}}, {int64(1), time.Time{}},
-	} {
-		if got := sqliteTimeValue(c.stored); got != c.want {
-			t.Errorf("T15-AC2 %T %v is %v, want %v", c.stored, c.stored, got, c.want)
-		}
-	}
-	for _, c := range []struct {
-		ends time.Time
-		want bool
-	}{{time.Time{}, false}, {at.Add(time.Second), false}, {at, true}, {at.Add(-time.Second), true}} {
-		if got := (APIToken{ExpiresAt: c.ends}).Expired(at); got != c.want {
-			t.Errorf("T15-AC2 at %v a token that ends %v has ended: %v, want %v", at, c.ends, got, c.want)
-		}
-	}
-}
-
-// TestNamesForPeopleAndForms: what a page and the log call a person and a set of forms.
-func TestNamesForPeopleAndForms(t *testing.T) { // T15-AC2
-	t.Parallel()
-	for name, want := range map[string]string{
-		"ada": "AD", "a": "A", "ada lovelace": "AL", "ada.lovelace.king": "AL", "\u00e9mile": "\u00c9M", "\u4f60": "\u4f60", "": "?", " . ": "?",
-	} {
-		if got := (User{Username: name}).Initials(); got != want {
-			t.Errorf("T15-AC2 the initials of %q are %q, want %q", name, got, want)
-		}
-	}
-	for _, c := range []struct {
-		scope FormScope
-		says  string
-		ids   []string
-	}{{AllForms(), "all forms", nil}, {FormScope{}, "no forms", nil}, {OnlyForms(nil), "no forms", nil}, {OnlyForms([]string{" f1", "", "f2"}), "f1,f2", []string{"f1", "f2"}}} {
-		if got := fmt.Sprint(c.scope); got != c.says || len(c.scope.IDs()) != len(c.ids) || len(c.ids) > 0 && !reflect.DeepEqual(c.scope.IDs(), c.ids) {
-			t.Errorf("T15-AC2 a scope is called %q with %q, want %q with %q", got, c.scope.IDs(), c.says, c.ids)
 		}
 	}
 }

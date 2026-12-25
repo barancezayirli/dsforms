@@ -4,6 +4,9 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/dbconn"
 )
 
 // Time is injected rather than slept on (TDD rule 9).
@@ -16,11 +19,11 @@ func TestPurgeHeldOlderThan(t *testing.T) {
 	old := now.Add(-31 * 24 * time.Hour)
 	recent := now.Add(-29 * 24 * time.Hour)
 
-	if err := s.CreateHeldSubmission(heldFixture("old", "f1", 8, old), 8, 6, nil); err != nil {
-		t.Fatalf("CreateHeldSubmission(old): %v", err)
+	if _, err := s.TakeHeldSubmission(heldFixture("old", "f1", 8, old), 8, 6, nil, NoLimit()); err != nil {
+		t.Fatalf("TakeHeldSubmission(old): %v", err)
 	}
-	if err := s.CreateHeldSubmission(heldFixture("recent", "f1", 8, recent), 8, 6, nil); err != nil {
-		t.Fatalf("CreateHeldSubmission(recent): %v", err)
+	if _, err := s.TakeHeldSubmission(heldFixture("recent", "f1", 8, recent), 8, 6, nil, NoLimit()); err != nil {
+		t.Fatalf("TakeHeldSubmission(recent): %v", err)
 	}
 
 	n, err := s.PurgeHeldOlderThan(now.Add(-30 * 24 * time.Hour))
@@ -31,7 +34,7 @@ func TestPurgeHeldOlderThan(t *testing.T) {
 		t.Errorf("purged %d, want 1", n)
 	}
 
-	held, err := s.HeldSubmissions(AllForms(), 10, 0)
+	held, err := s.HeldSubmissions(access.AllForms(), 10, 0)
 	if err != nil {
 		t.Fatalf("HeldSubmissions: %v", err)
 	}
@@ -55,14 +58,14 @@ func TestPurgeHeldOlderThanIgnoresAcceptedSubmissions(t *testing.T) {
 	now := time.Date(2026, 9, 9, 12, 0, 0, 0, time.UTC)
 	old := now.AddDate(0, 0, -40)
 
-	if err := s.CreateSubmission(Submission{
+	if _, err := s.TakeSubmission(Submission{
 		ID: "old-accepted", FormID: "f1", Data: map[string]string{"n": "x"},
 		RawData: `{"n":"x"}`, CreatedAt: old,
-	}); err != nil {
-		t.Fatalf("CreateSubmission: %v", err)
+	}, NoLimit()); err != nil {
+		t.Fatalf("TakeSubmission: %v", err)
 	}
-	if err := s.CreateHeldSubmission(heldFixture("old-held", "f1", 6, old), 6, 6, nil); err != nil {
-		t.Fatalf("CreateHeldSubmission: %v", err)
+	if _, err := s.TakeHeldSubmission(heldFixture("old-held", "f1", 6, old), 6, 6, nil, NoLimit()); err != nil {
+		t.Fatalf("TakeHeldSubmission: %v", err)
 	}
 
 	n, err := s.PurgeHeldOlderThan(now.AddDate(0, 0, -30))
@@ -96,14 +99,14 @@ func TestHeldAgeIsCountedFromEnteringQuarantine(t *testing.T) {
 		t.Helper()
 		s := mustNew(t)
 		seedForm(t, s, "f1")
-		if err := s.CreateSubmission(Submission{ID: "m", FormID: "f1", RawData: `{"m":"hi"}`, CreatedAt: submitted}); err != nil {
+		if _, err := s.TakeSubmission(Submission{ID: "m", FormID: "f1", RawData: `{"m":"hi"}`, CreatedAt: submitted}, NoLimit()); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.MarkSpam("m", "admin"); err != nil {
+		if _, err := s.HoldByHand("m", "admin", NoLimit()); err != nil {
 			t.Fatal(err)
 		}
 		if !held.IsZero() {
-			if _, err := s.conn().Exec("UPDATE submissions SET held_at = ? WHERE id = 'm'", sqliteTimestamp(held)); err != nil {
+			if _, err := s.conn().Exec("UPDATE submissions SET held_at = ? WHERE id = 'm'", dbconn.Timestamp(held)); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -133,7 +136,7 @@ func TestHeldAgeIsCountedFromEnteringQuarantine(t *testing.T) {
 				t.Errorf("the sweep deleted %d (%v), want %d", n, err, want)
 			}
 			clear := seed(t, tc.submitted, tc.held)
-			if n, err := clear.ClearHeld(HeldFilter{Forms: AllForms(), HeldBefore: cutoff}, want); err != nil || n != want {
+			if n, err := clear.ClearHeld(HeldFilter{Forms: access.AllForms(), HeldBefore: cutoff}, want); err != nil || n != want {
 				t.Errorf("ClearHeld deleted %d (%v), want %d", n, err, want)
 			}
 		})
@@ -160,13 +163,13 @@ func TestHeldAgeFallsBackToSubmissionWhenHeldAtIsMissing(t *testing.T) {
 			t.Parallel()
 			s := mustNew(t)
 			seedForm(t, s, "f1")
-			if err := s.CreateHeldSubmission(heldFixture("h", "f1", 8, tc.submitted), 8, 6, nil); err != nil {
+			if _, err := s.TakeHeldSubmission(heldFixture("h", "f1", 8, tc.submitted), 8, 6, nil, NoLimit()); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := s.conn().Exec("UPDATE submissions SET held_at = '' WHERE id = 'h'"); err != nil {
 				t.Fatal(err)
 			}
-			if n, err := s.CountHeld(HeldFilter{Forms: AllForms(), HeldBefore: cutoff}); err != nil || n != tc.swept {
+			if n, err := s.CountHeld(HeldFilter{Forms: access.AllForms(), HeldBefore: cutoff}); err != nil || n != tc.swept {
 				t.Errorf("the filter counts %d (%v), want %d", n, err, tc.swept)
 			}
 			if n, err := s.PurgeHeldOlderThan(cutoff); err != nil || n != tc.swept {
@@ -182,10 +185,10 @@ func TestHeldBeforeIsStrict(t *testing.T) {
 	s := mustNew(t)
 	seedForm(t, s, "f1")
 	cutoff := time.Now().UTC().Truncate(time.Second).Add(-30 * 24 * time.Hour)
-	if err := s.CreateHeldSubmission(heldFixture("edge", "f1", 8, cutoff), 8, 6, nil); err != nil {
+	if _, err := s.TakeHeldSubmission(heldFixture("edge", "f1", 8, cutoff), 8, 6, nil, NoLimit()); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CreateHeldSubmission(heldFixture("past", "f1", 8, cutoff.Add(-time.Second)), 8, 6, nil); err != nil {
+	if _, err := s.TakeHeldSubmission(heldFixture("past", "f1", 8, cutoff.Add(-time.Second)), 8, 6, nil, NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 	n, err := s.PurgeHeldOlderThan(cutoff)
@@ -206,13 +209,13 @@ func TestEveryHoldRecordsWhen(t *testing.T) {
 	seedForm(t, s, "f1")
 	now := time.Now().UTC().Truncate(time.Second)
 
-	if err := s.CreateHeldSubmission(heldFixture("arrived", "f1", 8, now.Add(-2*time.Hour)), 8, 6, nil); err != nil {
+	if _, err := s.TakeHeldSubmission(heldFixture("arrived", "f1", 8, now.Add(-2*time.Hour)), 8, 6, nil, NoLimit()); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CreateSubmission(Submission{ID: "marked", FormID: "f1", RawData: `{"m":"hi"}`, CreatedAt: now.Add(-48 * time.Hour)}); err != nil {
+	if _, err := s.TakeSubmission(Submission{ID: "marked", FormID: "f1", RawData: `{"m":"hi"}`, CreatedAt: now.Add(-48 * time.Hour)}, NoLimit()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.MarkSpam("marked", "admin"); err != nil {
+	if _, err := s.HoldByHand("marked", "admin", NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -236,12 +239,12 @@ func TestEveryHoldRecordsWhen(t *testing.T) {
 	}
 
 	// Restored: no longer held, and the time is cleared with it.
-	back, err := s.RestoreSubmission("marked")
+	back, err := s.ReleaseHeld([]string{"marked"}, NoLimit())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !back.HeldAt.IsZero() {
-		t.Errorf("a restored submission still has HeldAt = %v", back.HeldAt)
+	if len(back.In) != 1 || !back.In[0].HeldAt.IsZero() {
+		t.Errorf("given back is %+v, want one that is held since never", back)
 	}
 }
 
@@ -267,20 +270,20 @@ func TestHeldSubmissionsAreOrderedByTimeInQuarantine(t *testing.T) {
 	seedForm(t, s, "f1")
 	now := time.Now().UTC()
 	// Submitted long ago, but marked as spam just now: newest in quarantine.
-	if err := s.CreateSubmission(Submission{ID: "marked-now", FormID: "f1", RawData: `{"m":"hi"}`, CreatedAt: now.Add(-40 * 24 * time.Hour)}); err != nil {
+	if _, err := s.TakeSubmission(Submission{ID: "marked-now", FormID: "f1", RawData: `{"m":"hi"}`, CreatedAt: now.Add(-40 * 24 * time.Hour)}, NoLimit()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.MarkSpam("marked-now", "admin"); err != nil {
+	if _, err := s.HoldByHand("marked-now", "admin", NoLimit()); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CreateHeldSubmission(heldFixture("held-10d", "f1", 8, now.Add(-10*24*time.Hour)), 8, 6, nil); err != nil {
+	if _, err := s.TakeHeldSubmission(heldFixture("held-10d", "f1", 8, now.Add(-10*24*time.Hour)), 8, 6, nil, NoLimit()); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CreateHeldSubmission(heldFixture("held-20d", "f1", 8, now.Add(-20*24*time.Hour)), 8, 6, nil); err != nil {
+	if _, err := s.TakeHeldSubmission(heldFixture("held-20d", "f1", 8, now.Add(-20*24*time.Hour)), 8, 6, nil, NoLimit()); err != nil {
 		t.Fatal(err)
 	}
 
-	held, err := s.HeldSubmissions(AllForms(), 10, 0)
+	held, err := s.HeldSubmissions(access.AllForms(), 10, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -14,7 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
@@ -64,6 +66,7 @@ var parsed struct {
 // comments, and without what a script, a style, a title or a picture holds. It
 // looks for the next "<" and no expression, since the sweeps read hundreds of pages.
 func shownText(page string) string {
+	page = strings.ReplaceAll(page, "<wbr>", "") // where a line may end: nobody reads it
 	var words strings.Builder
 	for {
 		text, rest, tag := strings.Cut(page, "<")
@@ -133,7 +136,7 @@ func TestBasePagesExecuteWithTheirRealData(t *testing.T) {
 			// branches that matter. Each marker appears solely inside a populated
 			// branch, so a fixture that quietly stops taking one fails here.
 			for _, marker := range pageMarkers[name] {
-				if !strings.Contains(buf.String(), marker) {
+				if !strings.Contains(strings.ReplaceAll(buf.String(), "<wbr>", ""), marker) {
 					t.Errorf("%s did not render %q — the fixture is not taking the populated branch", name, marker)
 				}
 			}
@@ -143,7 +146,10 @@ func TestBasePagesExecuteWithTheirRealData(t *testing.T) {
 
 // populatedPageData returns one fixture per base page, filled enough that every
 // {{if}} and {{range}} in the template takes its populated branch.
-func populatedPageData() map[string]any {
+func populatedPageData() map[string]any { return populatedPageDataAt("") }
+
+// populatedPageDataAt is that for the pages of the organization at root.
+func populatedPageDataAt(root string) map[string]any {
 	sub := store.Submission{
 		ID: "s1", FormID: "f1", IP: "203.0.113.5", SpamScore: 11, HeldThreshold: 6,
 		Data:      map[string]string{"name": "Jane Doe", "email": "jane@example.com", "message": "Hello"},
@@ -170,7 +176,7 @@ func populatedPageData() map[string]any {
 	// silently skips a {{if}} in base.html, which is the failure this whole test
 	// exists to catch: Query unset meant search.html rendered its empty state and
 	// the entire results branch never executed.
-	shell := PageData{Title: "T", Active: "forms", CurrentUser: store.User{Username: "admin"},
+	shell := PageData{Root: root, Who: roles.Everything(), Title: "T", Active: "forms", CurrentUser: access.User{Username: "admin"},
 		Flash: &FlashData{Type: "success", Message: "done"}, Version: "v1", Degraded: true,
 		Query: "jane",
 		Nav:   store.NavCounts{Unread: 3, Held: 12, Waitlist: 2},
@@ -181,6 +187,20 @@ func populatedPageData() map[string]any {
 		From: "Jane Doe", Age: "2d"}
 
 	return map[string]any{
+		"organization.html":     OrganizationData{PageData: shell, Name: "Acme", You: "You are a member.", Owners: []string{"ben@example.com"}, Role: "r"},
+		"organization_new.html": NewOrganizationData{PageData: shell, Typed: "t"},
+		"members.html": MembersData{PageData: shell, Name: "Acme", Facts: []RoleFact{{Role: "Owner", Can: "c"}},
+			Rows:    []PersonRow{{ID: "u1", Email: "ben@example.com", Roles: []Option{{Value: "admin", Label: "Admin", Picked: true}}, Remove: true}},
+			Waiting: []InviteRow{{ID: "i1", Email: "eve@example.com", Says: "s", Forms: true}}},
+		"members_invite.html": InviteFormData{PageData: shell, Roles: []Option{{Value: "member", Label: "Member", Picked: true}}},
+		"ask.html": AskData{PageData: shell, Question: Question{Title: "Remove ben@example.com?", Text: "t", Yes: "Remove"},
+			Below: "members/u1/remove", Back: "members"},
+		"plan.html": PlanData{PageData: shell, Name: "Acme", Plan: "Small", Has: "Small, with extras", Agreed: "You have 8 forms instead of 5.",
+			Near:  "1 submission left this month.",
+			Boxes: []map[string]any{{"Kind": "info", "Title": "2 messages are waiting", "Text": "t"}},
+			Rows:  []PlanRow{{Label: "Forms", Says: "6 of 5", Known: true, Percent: 100, Over: true, Note: "n"}, {Label: "Users", Says: "—"}},
+			Lines: []PlanLine{{Text: "8 forms", In: true, Extra: true}, {Text: "Agents"}},
+			Mail:  "mailto:hello@forms.example", Whom: []Piece{{Text: "Ask "}, {Text: "ada@example.com", Strong: true}}},
 		"dashboard.html": dashboardData{PageData: shell, TotalForms: 1, TotalUnread: 3, TotalAll: 9,
 			Cards: []formCard{{Form: form, Total: 9, Unread: 3, Held: 1,
 				Spark: Sparkline([]int{1, 4, 2}, sparkWidth, formSparkHeight, 3)}}},
@@ -196,7 +216,7 @@ func populatedPageData() map[string]any {
 			NewerID: "s0", OlderID: "s2", Position: 2, Total: 612,
 			PositionKnown: true},
 		"users.html": usersListData{PageData: shell,
-			Users: []UserWithYou{{User: store.User{ID: "u1", Username: "admin"}, IsYou: true}}},
+			Users: []UserWithYou{{User: access.User{ID: "u1", Username: "admin"}, IsYou: true}}},
 		"users_new.html": usersNewData{PageData: shell, Error: "bad", FormUsername: "new"},
 		"account.html":   accountData{PageData: shell, Error: "bad"},
 		// Populated enough to take every branch: the one-time reveal card, the
@@ -206,9 +226,9 @@ func populatedPageData() map[string]any {
 			NewToken: "dsf_shown_once", Enabled: false,
 			BaseURL: "https://x.example",
 			Tokens: []tokenRow{{
-				APIToken:  store.APIToken{ID: "t1", Name: "laptop", Scopes: []string{"read", "write"}},
+				APIToken:  access.APIToken{ID: "t1", Name: "laptop", Scopes: []string{"read", "write"}},
 				ScopeList: "read, write", Forms: []string{"All forms"}, LastUsed: "Never", Expires: "Never"}, {
-				APIToken:  store.APIToken{ID: "t2", Name: "careers bot", Scopes: []string{"read"}, FormIDs: []string{"f1"}},
+				APIToken:  access.APIToken{ID: "t2", Name: "careers bot", Scopes: []string{"read"}, FormIDs: []string{"f1"}},
 				ScopeList: "read", Forms: []string{"Contact"}, LastUsed: "Never", Expires: "Never"}},
 			OAuthEnabled: true,
 			Grants: []grantRow{{ID: "g1", ClientName: "Claude Desktop", RedirectHost: "claude.example",
@@ -223,6 +243,8 @@ func populatedPageData() map[string]any {
 				accessChoice{Scopes: []string{"read"}, Forms: []string{"f1"}, AllForms: false},
 				[]store.FormSummary{{Form: form}})},
 		"backups.html": backupPageData{PageData: shell},
+		"role_no.html": refusedPage{PageData: shell, Text: "You are a member of Acme: you read messages and mark them.",
+			Words: []Piece{{Text: " "}, {Text: "ada@example.com", Strong: true}, {Text: " and "}, {Text: "ben@example.com", Strong: true}, {Text: " can change your role."}}},
 		"waitlists.html": waitlistListData{PageData: shell,
 			Waitlists: []store.WaitlistSummary{{Waitlist: wl, EntryCount: 42}}},
 		"waitlist_new.html":  waitlistFormData{PageData: shell, Waitlist: wl, BaseURL: "https://x.example"},
@@ -263,6 +285,45 @@ func populatedPageData() map[string]any {
 	}
 }
 
+// TestEveryPartOfAPageKeepsTheRoot is ORG-AC10 for what the fixtures show and the walk
+// over the running app (root_test.go) may not: a page with everything on it.
+func TestEveryPartOfAPageKeepsTheRoot(t *testing.T) { // ORG-AC10
+	t.Parallel()
+	const root = "/o/acme"
+	templates := allTemplates(t)
+	check := func(file, part string, data any) {
+		t.Helper()
+		var page bytes.Buffer
+		if err := templates[file].ExecuteTemplate(&page, part, data); err != nil {
+			t.Errorf("ORG-AC10 %s, %s: %v", file, part, err)
+			return
+		}
+		text := page.String()
+		all, inside := strings.Count(text, "/admin"), strings.Count(text, root+"/admin")
+		visitors := file == "success.html" || file == "form_gone.html" || file == "oauth_consent.html" || file == "reset.html"
+		if file == "invite.html" && all == 0 { // the letter's page is below no organization, and may have none
+			visitors = true
+		}
+		if all != inside || (all == 0) != visitors || strings.Count(text, "/o/") != inside {
+			t.Errorf("ORG-AC10 %s, %s: %d addresses of the app, %d of them in the organization", file, part, all, inside)
+		}
+	}
+	for file, data := range populatedPageDataAt(root) {
+		check(file, "base", data)
+	}
+	for file, states := range standalonePageDataAt(root) {
+		for _, data := range states {
+			if data != nil { // nil is a page that was told nothing, so not where it lives
+				check(file, file, data)
+			}
+		}
+	}
+	pages := populatedPageDataAt(root)
+	check("submission_detail.html", "drawer", pages["submission_detail.html"])
+	check("quarantine.html", "held-panel", pages["quarantine.html"])
+	check("token_new.html", "drawer", pages["token_new.html"])
+}
+
 // pageMarkers are strings that appear only when a page's populated branch runs.
 // Without them a fixture can drift back to zero values and the execution test
 // passes on a page that rendered nothing but its empty state — which is exactly
@@ -278,6 +339,13 @@ var pageMarkers = map[string][]string{
 	"search.html":            {"/admin/forms/f1/submissions/s1", "jane"},
 	"quarantine.html":        {"/admin/quarantine/s1/restore", "Link markup"},
 	"dashboard.html":         {"/admin/forms/f1"},
+	"role_no.html":           {"ben@example.com"},
+	"organization.html":      {"ben@example.com"},
+	"organization_new.html":  {"New organization"},
+	"members.html":           {"/admin/members/invites/i1/again", "Invites waiting"},
+	"members_invite.html":    {"name@example.com"},
+	"ask.html":               {`action="/admin/members/u1/remove"`, "Cancel"},
+	"plan.html":              {"meter-over", "2 messages are waiting", "not included", "mailto:hello@forms.example"},
 	"form_detail.html":       {"/admin/forms/f1/submissions/s1", "Contains hidden instructions"},
 	"home.html":              {"203.0.113.5", "Contact", "Jane"},
 	"rules.html":             {"spam.example", "can never match"},
@@ -544,7 +612,7 @@ func TestShellDegradesOnATypedNilNavCounter(t *testing.T) {
 // nilNavCounter exists only to be a typed nil.
 type nilNavCounter struct{}
 
-func (n *nilNavCounter) NavCounts(store.FormScope) (store.NavCounts, error) {
+func (n *nilNavCounter) NavCounts(access.FormScope) (store.NavCounts, error) {
 	return store.NavCounts{}, nil
 }
 
@@ -601,5 +669,22 @@ func TestEmbedSnippetsRedirectToTheConfiguredOrigin(t *testing.T) {
 	if checked < 1 {
 		t.Fatal("inspected no snippet; the snippet regex has " +
 			"stopped matching and this guard is checking nothing")
+	}
+}
+
+// TestAnEmailThatIsGoingOutSpeaksOfNoRestartOnTheService, which no browser comes to: it is
+// over at once there (e2e/plan.spec.ts).
+func TestAnEmailThatIsGoingOutSpeaksOfNoRestartOnTheService(t *testing.T) { // ORG-R1, ORG-AC29
+	t.Parallel()
+	for hosted, want := range map[bool]string{false: "You can leave this page. It goes on, also after a restart.", true: "You can leave this page. It goes on.</p>"} {
+		data := populatedPageDataAt("")["broadcast_detail.html"].(broadcastDetailData)
+		data.Hosted = hosted
+		var out strings.Builder
+		if err := allTemplates(t)["broadcast_detail.html"].ExecuteTemplate(&out, "broadcast_detail.html", data); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("ORG-R1 hosted is %v, and the page does not say %q", hosted, want)
+		}
 	}
 }
