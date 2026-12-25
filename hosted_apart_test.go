@@ -204,14 +204,16 @@ func callsOfRoute(name string) []call {
 }
 
 // theShares are the parts of the walk, which go side by side: a call is in the first that its
-// address fits, with what it does to picked ones, and one that is added later is in the last.
+// address fits, with what it does to picked ones and the first of them, and one that is added
+// later is in the last.
 var theShares = []struct {
 	name string
 	of   *regexp.Regexp
 }{
 	{"forms", regexp.MustCompile(`^/admin/forms(/new|/\{id\}(/edit|/delete|/export|/test-webhook|/send-link)?)?$`)},
 	{"messages", regexp.MustCompile(`^/admin/(forms|submissions|search)\b`)},
-	{"picked ones to delete", regexp.MustCompile(`^/admin/quarantine/(delete|picked delete)$`)},
+	{"picked ones to delete", regexp.MustCompile(`^/admin/quarantine/(delete$|picked delete )`)},
+	{"picked ones with one of the inbox", regexp.MustCompile(`^/admin/quarantine/picked \w+ <message>`)},
 	{"picked ones", regexp.MustCompile(`^/admin/quarantine/picked `)},
 	{"held ones and rules", regexp.MustCompile(`^/admin/(quarantine|rules)\b`)},
 	{"waitlists", regexp.MustCompile(`^/admin/waitlists\b`)},
@@ -224,7 +226,7 @@ var theShares = []struct {
 func shareOf(name string, c call) string {
 	_, path, _ := strings.Cut(name, " ")
 	if do := c.fields.Get("do"); do != "" {
-		path += " " + do
+		path += " " + do + " " + c.fields.Get("ids")
 	}
 	for _, one := range theShares {
 		if one.of.MatchString(path) {
@@ -798,7 +800,11 @@ func TestNoRouteTellsWhetherAnothersIsThere(t *testing.T) { // ORG-AC9, ORG-R6, 
 						}
 					}
 				}
-				if w.asked < 20 {
+				least := 20
+				if strings.HasPrefix(share.name, "picked ones") {
+					least = 10 // each has a call or two
+				}
+				if w.asked < least {
 					t.Errorf("only %d requests were made", w.asked)
 				}
 			})

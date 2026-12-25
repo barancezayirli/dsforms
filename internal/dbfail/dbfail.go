@@ -43,6 +43,8 @@ type Queries struct {
 
 	who, last []string // who asked those that n counts, and those of the last During
 
+	keeps func(idle int) // how many connections the database keeps, nil for a file alone
+
 	with error // what a refused query answers, when not errRefused
 
 	wait   int   // if set, how many milliseconds a new connection waits for a lock
@@ -176,7 +178,9 @@ func Watch(t testing.TB, db *sql.DB) *Queries {
 	// another one that is done with it, so none is opened that could be refused.
 	db.SetMaxOpenConns(0)
 	t.Cleanup(func() { _ = open.Close() })
-	return WatchFile(t, path)
+	q := WatchFile(t, path)
+	q.keeps = db.SetMaxIdleConns
+	return q
 }
 
 // WatchFile notes every connection to a data file that may not be there yet, in a
@@ -240,7 +244,8 @@ func (q *Queries) Who() []string {
 }
 
 // Unwatched does something of the test's own, such as putting back what was
-// changed, whose queries are neither counted nor refused.
+// changed, whose queries are neither counted nor refused. Meanwhile the database keeps its
+// connections as it does in the program: to open one takes longer than most queries.
 func (q *Queries) Unwatched(do func()) {
 	set := func(away bool) {
 		q.mu.Lock()
@@ -249,8 +254,15 @@ func (q *Queries) Unwatched(do func()) {
 	}
 	set(true)
 	defer set(false)
+	if q.keeps != nil {
+		q.keeps(kept)
+		defer q.keeps(0) // before anything is counted again
+	}
 	do()
 }
+
+// kept is how many connections a database keeps while nobody watches it.
+const kept = 4
 
 // OfTheRequestAlone leaves out what a request begins in the background (underway.Work), such
 // as the note of a last use: it goes on beside the request, so that one time it is the third
@@ -348,7 +360,7 @@ func (q *Queries) EachAloneOf(t testing.TB, part, of int, do func(), check func(
 func (q *Queries) sweep(t testing.TB, part, of int, onwards []bool, do func(), check func(refused string)) int {
 	t.Helper()
 	defer q.sweeps()()
-	for n := 1 + part; n <= most; n += of {
+	for n := 1 + part; ; n += of {
 		for _, on := range onwards {
 			asked := q.During(func(at int) bool { return at == n || on && at > n }, do)
 			if asked < n {
@@ -357,6 +369,9 @@ func (q *Queries) sweep(t testing.TB, part, of int, onwards []bool, do func(), c
 				}
 				return asked
 			}
+			if asked > most {
+				t.Fatalf("it asks more than %d queries", most)
+			}
 			which := fmt.Sprintf("with query %d refused", n)
 			if on {
 				which += " and all after it"
@@ -364,8 +379,6 @@ func (q *Queries) sweep(t testing.TB, part, of int, onwards []bool, do func(), c
 			check(which)
 		}
 	}
-	t.Fatalf("it asks more than %d queries", most)
-	return 0
 }
 
 // Kept is a database as it was at one moment, to compare with and to go back to.

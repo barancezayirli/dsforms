@@ -1054,9 +1054,10 @@ func TestAYesIsNotLostWhileItCanNotBeRead(t *testing.T) { // ORG-AC36, design E1
 // and leads nowhere, also where the name could not be read at first.
 func TestWhateverCanNotBeReadLosesNoEmail(t *testing.T) { // ORG-AC36, design E15
 	t.Parallel()
-	const parts = 6
-	for part := range parts {
-		t.Run(fmt.Sprintf("part %d of %d", part+1, parts), func(t *testing.T) {
+	const parts = 5
+	for n := range 3 * parts {
+		tried, part := []string{"said", "ours", "unsaid"}[n%3], n/3
+		t.Run(fmt.Sprintf("%s, part %d of %d", tried, part+1, parts), func(t *testing.T) {
 			t.Parallel()
 			w := newWritesTo(t)
 			w.allows(plan.Change{Messages: number(100_000)})
@@ -1072,15 +1073,24 @@ func TestWhateverCanNotBeReadLosesNoEmail(t *testing.T) { // ORG-AC36, design E1
 			q.WithWhatIsLeft()
 			round, accepted := 0, map[string]bool{}
 			word := func(form string) string { return fmt.Sprintf("zz-%s-%d.", form, round) }
+			comes := func(form string) {
+				a := writes(t, w.hosted, round, "/f/"+form, chrome, "message="+word(form))
+				w.settled()
+				accepted[form] = a.status == http.StatusFound || a.status == http.StatusOK
+			}
 			q.EachOf(t, part, parts, func() {
 				round++
-				for form := range want {
-					a := writes(t, w.hosted, round, "/f/"+form, chrome, "message="+word(form))
-					w.settled()
-					accepted[form] = a.status == http.StatusFound || a.status == http.StatusOK
-				}
+				comes(tried)
 			}, func(refused string) {
 				q.Unwatched(func() {
+					for form := range want { // right after what went wrong, the others are written to as well
+						if form == tried {
+							continue
+						}
+						if comes(form); !accepted[form] {
+							t.Errorf("ORG-AC36 %s of a message to %q, one to %q is not taken right after it", refused, tried, form)
+						}
+					}
 					for form, n := range want {
 						if w.told(word(form)) > n {
 							t.Errorf("ORG-AC36 %s: the form %q has %d emails of a message, want %d at most", refused, form, w.told(word(form)), n)
