@@ -27,17 +27,21 @@ type Export struct {
 	User             string // the account that asked for it
 	Asked            time.Time
 	State            string
-	Tries            int    // how often its making was begun
+	Begun            int    // how often its making was begun
 	Name             string // what a browser keeps it as
 	Size             int64
 	Until            time.Time // its last moment, zero while it is not ready
+	Mail             int       // how often the email about it may still be sent
 }
 
-const exports = "SELECT id, organization_id, user_id, asked_at, state, tries, name, size, until FROM exports "
+// A kill can leave it unknown whether an email arrived: so it is sent once more, and no further.
+const mailSends = 2
+
+const exports = "SELECT id, organization_id, user_id, asked_at, state, begun, name, size, until, mail FROM exports "
 
 func scanExport(row dbconn.RowScanner) (e Export, err error) {
 	var until any
-	err = row.Scan(&e.ID, &e.Organization, &e.User, &e.Asked, &e.State, &e.Tries, &e.Name, &e.Size, &until)
+	err = row.Scan(&e.ID, &e.Organization, &e.User, &e.Asked, &e.State, &e.Begun, &e.Name, &e.Size, &until, &e.Mail)
 	e.Until = dbconn.TimeValue(until)
 	return e, err
 }
@@ -95,19 +99,19 @@ func (m *Main) Exports() ([]Export, error) {
 
 // ExportBegun counts that the making of one begins. ErrNotFound: it is not to be made.
 func (m *Main) ExportBegun(id string) error {
-	res, err := m.db.Exec("UPDATE exports SET tries = tries + 1 WHERE id = ? AND state = ? AND "+ofOneThatStays, id, ExportMaking)
+	res, err := m.db.Exec("UPDATE exports SET begun = begun + 1 WHERE id = ? AND state = ? AND "+ofOneThatStays, id, ExportMaking)
 	if err := dbconn.Reached(res, err, ErrNotFound); err != nil {
 		return fmt.Errorf("begin an export: %w", err)
 	}
 	return nil
 }
 
-// ExportDone notes that one is ready, and gives those of its organization that it takes the
+// ExportDone notes that one is ready and that its email is owed, and gives those of its organization that it takes the
 // place of, whose files are nobody's from then on. ErrNotFound: it was not being made.
 func (m *Main) ExportDone(id, name string, size int64, until time.Time) (replaced []string, err error) {
 	err = m.write(func(tx *sql.Tx) error {
-		res, err := tx.Exec("UPDATE exports SET state = ?, name = ?, size = ?, until = ? WHERE id = ? AND state = ? AND "+ofOneThatStays,
-			ExportReady, name, size, dbconn.Timestamp(until), id, ExportMaking)
+		res, err := tx.Exec("UPDATE exports SET state = ?, name = ?, size = ?, until = ?, mail = ? WHERE id = ? AND state = ? AND "+ofOneThatStays,
+			ExportReady, name, size, dbconn.Timestamp(until), mailSends, id, ExportMaking)
 		if err := dbconn.Reached(res, err, ErrNotFound); err != nil {
 			return err
 		}
@@ -128,6 +132,32 @@ func (m *Main) ExportDone(id, name string, size int64, until time.Time) (replace
 func (m *Main) ExportStopped(id string) error {
 	if _, err := m.db.Exec("UPDATE exports SET state = ? WHERE id = ? AND state = ?", ExportFailed, id, ExportMaking); err != nil {
 		return fmt.Errorf("note that an export failed: %w", err)
+	}
+	return nil
+}
+
+// ExportPutBack takes back that a making was begun: a stop that was asked for ended it, which
+// says nothing of the file.
+func (m *Main) ExportPutBack(id string) error {
+	if _, err := m.db.Exec("UPDATE exports SET begun = begun - 1 WHERE id = ? AND state = ? AND begun > 0", id, ExportMaking); err != nil {
+		return fmt.Errorf("take back that an export was begun: %w", err)
+	}
+	return nil
+}
+
+// ExportMailBegun counts that the email about one is about to be sent. ErrNotFound: none is owed.
+func (m *Main) ExportMailBegun(id string) error {
+	res, err := m.db.Exec("UPDATE exports SET mail = mail - 1 WHERE id = ? AND mail > 0", id)
+	if err := dbconn.Reached(res, err, ErrNotFound); err != nil {
+		return fmt.Errorf("begin the email about an export: %w", err)
+	}
+	return nil
+}
+
+// ExportMailSettled notes that nothing more is to be sent about one.
+func (m *Main) ExportMailSettled(id string) error {
+	if _, err := m.db.Exec("UPDATE exports SET mail = 0 WHERE id = ?", id); err != nil {
+		return fmt.Errorf("note that the email about an export is settled: %w", err)
 	}
 	return nil
 }

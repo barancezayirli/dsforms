@@ -42,24 +42,23 @@
   <div class="card">
     <span class="card-title">Export everything</span>
     <p class="card-body">Every form, message, waitlist and rule, as files a spreadsheet can open.</p>
-    {{if .Making}}{{template "notice" (dict "Kind" "info" "Icon" "clock" "Text" .Making)}}{{end}}
+    {{if .Making}}{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" .Making)}}{{end}}
     {{if .Failed}}{{template "notice" (dict "Kind" "info" "Icon" "warning" "Text" "The export stopped halfway. Nothing is lost. Try again, and write to us if it fails twice.")}}{{end}}
     {{if .File}}
     <div class="split">
+      {{template "person" (dict "Icon" "package" "Name" .File "Email" .About)}}
       <div class="cluster">
-        <svg class="i" aria-hidden="true"><use href="#ph-package"/></svg>
-        <div><strong dir="auto">{{breakable .File}}</strong><br><span class="muted">{{.About}}</span></div>
+        {{if not (or .Making .Failed)}}
+        <form method="POST" action="{{$.Root}}/admin/organization/data"><button class="btn btn-quiet" type="submit">Prepare a new one</button></form>
+        {{end}}
+        <a class="btn btn-primary" href="{{$.Root}}/admin/organization/data/file"><svg class="i" aria-hidden="true"><use href="#ph-download-simple"/></svg>Download</a>
       </div>
-      <a class="btn btn-primary" href="{{$.Root}}/admin/organization/data/file"><svg class="i" aria-hidden="true"><use href="#ph-download-simple"/></svg>Download</a>
     </div>
     {{end}}
-    {{if not .Making}}
-    <form method="POST" action="{{$.Root}}/admin/organization/data">
-      <div class="cluster">
-        {{if .Failed}}<button class="btn btn-primary" type="submit">Try again</button>
-        {{else if .File}}<button class="btn btn-quiet" type="submit">Prepare a new one</button>
-        {{else}}<button class="btn btn-primary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-package"/></svg>Prepare the export</button>{{end}}
-      </div>
+    {{if and (not .Making) (or .Failed (not .File))}}
+    <form class="cluster" method="POST" action="{{$.Root}}/admin/organization/data">
+      {{if .Failed}}<button class="btn btn-primary" type="submit">Try again</button>
+      {{else}}<button class="btn btn-primary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-package"/></svg>Prepare the export</button>{{end}}
     </form>
     {{end}}
   </div>
@@ -104,7 +103,7 @@
   {{with .OnlyOwners}}
   <div class="card">
     <span class="card-title">Data</span>
-    <p class="card-body">{{if eq (len .) 1}}Only the owner can export everything or delete the organization. The owner is <bdi>{{breakable (index . 0)}}</bdi>.{{else}}Only an owner can export everything or delete the organization. The owners are {{range $i, $one := .}}{{if $i}}, {{end}}<bdi>{{breakable $one}}</bdi>{{end}}.{{end}}</p>
+    <p class="card-body">{{if eq (len .) 1}}Only the owner can export everything or delete the organization. The owner is <strong dir="auto">{{breakable (index . 0)}}</strong>.{{else}}Only an owner can export everything or delete the organization. The owners are {{range $i, $one := .}}{{if $i}}, {{end}}<strong dir="auto">{{breakable $one}}</strong>{{end}}.{{end}}</p>
   </div>
   {{end}}
   {{end}}

@@ -37,6 +37,7 @@ var needNoQuestion = map[string]string{
 	"/admin/tokens":                       "adds a token, which can be revoked",
 	"/admin/account/password":             "asks for the password of today and the new one twice",
 	"/admin/account/email":                "asks for the password of today, and changes nothing until the link is used",
+	"/admin/account/delete":               "the page is the question: the password and the button, or close it",
 	"/signup":                             "makes an account, which goes away unless its email is verified",
 	"/forgot":                             "sends an email, and changes nothing",
 	"/reset/*":                            "the page asks for the new password twice",

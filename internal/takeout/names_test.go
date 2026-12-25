@@ -18,7 +18,7 @@ import (
 )
 
 // reserved are the names that Windows keeps for itself, whatever follows a dot in them.
-var reserved = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])\s*(\.|$)`)
+var reserved = regexp.MustCompile(`(?i)^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])\s*(\.|$)`)
 
 // opensAnywhere says what keeps a name of a part of the zip from being made on Windows, macOS or
 // Linux in the folder where it is opened, or "". The rules are those of their file systems.
@@ -49,52 +49,115 @@ func opensAnywhere(name string) string {
 	return ""
 }
 
+// numbered fails unless every form and waitlist has the file of its place in the list: the number
+// first, "1 Contact.csv", and then what it is called, so that no two are ever one.
+func (f *file) numbered() {
+	f.t.Helper()
+	for list, folders := range map[string]map[string]string{"forms.csv": {"messages_file": "messages/", "held_file": "held/"}, "waitlists.csv": {"people_file": "people/"}} {
+		s := f.sheet(list)
+		for column, folder := range folders {
+			for i, name := range s.all(column) {
+				if begins := fmt.Sprintf("%s%d ", folder, i+1); !strings.HasPrefix(name, begins) || !strings.HasSuffix(name, ".csv") || len(name) <= len(begins)+len(".csv") {
+					f.t.Errorf("PAY-AC34 row %d of %s has %q as its %s, want %q, a name and .csv", i+1, list, name, column, begins)
+					break // and so has each after it
+				}
+			}
+		}
+	}
+	for _, name := range f.names {
+		if wrong := opensAnywhere(name); wrong != "" {
+			f.t.Errorf("PAY-AC34 the name %q: %s", name, wrong)
+		}
+	}
+}
+
+// has makes a form and a waitlist of one name, with a message and a person in them.
+func (o *office) has(id, name string) {
+	o.t.Helper()
+	o.form(o.own, "f-"+id, name)
+	o.accepts(o.own, "f-"+id, "m-"+id, time.Hour, map[string]string{"message": "of " + id})
+	o.holds(o.own, "f-"+id, "h-"+id, time.Hour, map[string]string{"message": "held of " + id}, store.NoLimit())
+	o.must(o.own.CreateWaitlist(store.Waitlist{ID: "w-" + id, Name: name}))
+	o.joins(o.own, "w-"+id, "e-"+id, id+"@visitors.example", time.Hour, nil)
+}
+
+// hasEach fails unless what has put into each form and waitlist is in its own file.
+func (f *file) hasEach(ids ...string) {
+	f.t.Helper()
+	if want := len(always) + 3*len(ids); len(f.names) != want {
+		f.t.Errorf("PAY-AC34 there are %d files for %d forms and as many waitlists, want %d", len(f.names), len(ids), want)
+	}
+	for _, id := range ids {
+		if s := f.messages("f-" + id); len(s.rows) != 1 || s.cell(s.rows[0], "id") != "m-"+id || s.field(s.rows[0], "message") != "of "+id {
+			f.t.Errorf("PAY-AC34 the file of the form %s, %+q, has %q", id, s.name, s.rows)
+		}
+		if s := f.held("f-" + id); len(s.rows) != 1 || s.cell(s.rows[0], "id") != "h-"+id {
+			f.t.Errorf("PAY-AC34 the held ones of the form %s, %+q, are %q", id, s.name, s.rows)
+		}
+		if s := f.people("w-" + id); len(s.rows) != 1 || s.cell(s.rows[0], "email") != id+"@visitors.example" {
+			f.t.Errorf("PAY-AC34 the file of the waitlist %s, %+q, has %q", id, s.name, s.rows)
+		}
+	}
+}
+
 // TestEveryFormAndWaitlistHasAFileOfItsOwn, whatever it is called: on every computer the file
 // opens into one for each, in its own folder.
-func TestEveryFormAndWaitlistHasAFileOfItsOwn(t *testing.T) { // PAY-AC34
+func TestEveryFormAndWaitlistHasAFileOfItsOwn(t *testing.T) { // PAY-AC34, review 10 and 11
 	t.Parallel()
 	o := newOffice(t)
 	names := map[string]string{
 		"same": "Contact", "same-again": "Contact", "same-otherwise": "CONTACT", "same-as-the-second": "Contact 2", "same-as-a-second": "Contact (2)", "same-by-hand": "Contact-2",
+		"numbered": "2 Contact", "numbered-too": "12 Contact", "a-number": "7",
 		"up": "../x", "far-up": "../../../../etc/passwd", "at-the-root": "/etc/passwd", "of-windows": `C:\Windows\x`, "dots": "..", "dot": ".",
-		"signs": `a/b:c*?"<>|`, "device": "CON", "device-with-more": "nul.txt", "ends": "Contact. ", "blank": " ", "nothing": "",
+		"signs": `a/b:c*?"<>|`, "device": "CON", "device-with-more": "nul.txt", "typed-in": "CONIN$", "shown-on": "conout$.txt", "ends": "Contact. ", "blank": " ", "nothing": "",
 		"arabic": "نموذج الاتصال", "long": strings.Repeat("x", 300), "long-again": strings.Repeat("x", 300), "long-arabic": strings.Repeat("ش", 300), "faces": strings.Repeat("👩‍👩‍👧", 60),
 		"turned": "\u202egpj.exe", "breaks": "Contact\r\nus\x00\t", "an-address": "https://contact.example/?a=b", "a-file": "messages.csv", "half-a-letter": "Contact \xff\xfe",
 	}
 	for id, name := range names {
-		o.form(o.own, "f-"+id, name)
-		o.accepts(o.own, "f-"+id, "m-"+id, time.Hour, map[string]string{"message": "of " + id})
-		o.must(o.own.CreateWaitlist(store.Waitlist{ID: "w-" + id, Name: name}))
-		o.joins(o.own, "w-"+id, "e-"+id, id+"@visitors.example", time.Hour, nil)
+		o.has(id, name)
 	}
 	f := o.takes()
+	f.numbered()
 	seen := map[string]string{}
 	for _, name := range f.names {
-		if wrong := opensAnywhere(name); wrong != "" {
-			t.Errorf("PAY-AC34 the name %q: %s", name, wrong)
-		}
 		if other, there := seen[strings.ToLower(name)]; there {
 			t.Errorf("PAY-AC34 %q and %q are one file on Windows and on macOS", name, other)
 		}
 		seen[strings.ToLower(name)] = name
 	}
-	if want := len(always) + 3*len(names); len(f.names) != want {
-		t.Errorf("PAY-AC34 there are %d files for %d forms and as many waitlists, want %d", len(f.names), len(names), want)
-	}
-	for _, id := range slices.Sorted(maps.Keys(names)) {
-		if s := f.messages("f-" + id); len(s.rows) != 1 || s.cell(s.rows[0], "id") != "m-"+id || s.field(s.rows[0], "message") != "of "+id {
-			t.Errorf("PAY-AC34 the file of the form %s, %s, has %q", id, s.name, s.rows)
-		}
-		if s := f.people("w-" + id); len(s.rows) != 1 || s.cell(s.rows[0], "email") != id+"@visitors.example" {
-			t.Errorf("PAY-AC34 the file of the waitlist %s, %s, has %q", id, s.name, s.rows)
-		}
-	}
+	f.hasEach(slices.Sorted(maps.Keys(names))...)
 	// Who opens it finds a form by its name.
 	forms := f.sheet("forms.csv")
-	for id, want := range map[string]string{"f-same": "contact", "f-arabic": "نموذج الاتصال", "f-signs": "b"} {
+	for id, want := range map[string]string{"f-same": " contact.csv", "f-arabic": " نموذج الاتصال.csv", "f-signs": "b", "f-numbered": " 2 contact.csv"} {
 		if got := forms.cell(forms.row("id", id), "messages_file"); !strings.Contains(strings.ToLower(got), want) {
 			t.Errorf("PAY-AC34 the form %q has its messages in %q, which says nothing of it", names[strings.TrimPrefix(id, "f-")], got)
 		}
+	}
+}
+
+// TestTheFilesAreNumberedAsTheListIs: the newest form first, in both of its folders, and the
+// waitlists by themselves. What is called the same stands in the name as it was typed.
+func TestTheFilesAreNumberedAsTheListIs(t *testing.T) { // PAY-AC34, review 11
+	t.Parallel()
+	o := newOffice(t)
+	for i, name := range []string{"CAFÉ", "cafe\u0301", "문의", "Contact"} { // the oldest first
+		o.form(o.own, fmt.Sprint("f", i), name)
+		_, err := o.own.DB().Exec("UPDATE forms SET created_at = ? WHERE id = ?", fmt.Sprintf("2031-01-0%d 00:00:00", i+1), fmt.Sprint("f", i))
+		o.must(err)
+	}
+	o.must(o.own.CreateWaitlist(store.Waitlist{ID: "w0", Name: "Launch"}))
+	f := o.takes()
+	want := slices.Concat(always, []string{"people/1 Launch.csv"})
+	for i, name := range []string{"Contact", "문의", "cafe\u0301", "CAFÉ"} {
+		file := fmt.Sprintf("%d %s.csv", i+1, name)
+		want = append(want, "messages/"+file, "held/"+file)
+		forms := f.sheet("forms.csv")
+		if row := forms.row("id", fmt.Sprint("f", 3-i)); forms.cell(row, "messages_file") != "messages/"+file || forms.cell(row, "held_file") != "held/"+file {
+			t.Errorf("PAY-AC34 the list says %q, want messages/ and held/ with %+q", row, file)
+		}
+	}
+	if slices.Sort(want); !slices.Equal(f.names, want) {
+		t.Errorf("PAY-AC34 the files are\n%+q\nwant\n%+q", f.names, want)
 	}
 }
 
@@ -107,9 +170,8 @@ func onAMac(name string) string {
 }
 
 // TestNamesThatLookTheSameAreFilesOfTheirOwn: a letter with an accent can be one sign or two, a
-// Korean one its parts, and "ß" is "SS" in capitals. For macOS each of these is one name, also with
-// the ending that sets others apart.
-func TestNamesThatLookTheSameAreFilesOfTheirOwn(t *testing.T) { // PAY-AC34
+// Korean one its parts, and "ß" is "SS" in capitals. For macOS each of these is one name.
+func TestNamesThatLookTheSameAreFilesOfTheirOwn(t *testing.T) { // PAY-AC34, review 11
 	t.Parallel()
 	for one, two := range map[string]string{"CAFÉ": "cafe\u0301", "ậ": "a\u0302\u0323", "문의": "\u1106\u116e\u11ab\u110b\u1174", "Straße": "STRASSE"} {
 		if one == two || onAMac(one) != onAMac(two) {
@@ -117,35 +179,19 @@ func TestNamesThatLookTheSameAreFilesOfTheirOwn(t *testing.T) { // PAY-AC34
 		}
 	}
 	o := newOffice(t)
-	has := func(id, name string) {
-		o.form(o.own, "f-"+id, name)
-		o.accepts(o.own, "f-"+id, "m-"+id, time.Hour, map[string]string{"message": "of " + id})
-		o.must(o.own.CreateWaitlist(store.Waitlist{ID: "w-" + id, Name: name}))
-		o.joins(o.own, "w-"+id, "e-"+id, id+"@visitors.example", time.Hour, nil)
-	}
-	has("one-sign", "Café")
-	has("sharp", "Straße")
-	has("korean", "문의")
-	alone := o.takes()
-	for id, want := range map[string]string{"one-sign": "Café", "sharp": "Straße", "korean": "문의"} {
-		if got := alone.messages("f-" + id).name; got != "messages/"+want+".csv" {
-			t.Errorf("PAY-AC34 the only form %q has its messages in %q", want, got)
-		}
-	}
-	ids := []string{"one-sign", "sharp", "korean"}
-	for id, name := range map[string]string{
+	names := map[string]string{
+		"one-sign": "Café", "sharp": "Straße", "korean": "문의",
 		"two-signs": "Cafe\u0301", "two-signs-again": "Cafe\u0301", "capitals": "CAFE\u0301", "capitals-in-one": "CAFÉ", "by-hand": "Café (2)", "by-hand-too": "Cafe\u0301 (3)",
 		"marks": "Cha\u0302\u0323m", "marks-otherwise": "Cha\u0323\u0302m", "marks-in-one": "Chậm", "korean-in-parts": "\u1106\u116e\u11ab\u110b\u1174", "sharp-otherwise": "STRASSE",
-	} {
-		has(id, name)
-		ids = append(ids, id)
+	}
+	for id, name := range names {
+		o.has(id, name)
 	}
 	f := o.takes()
+	f.numbered()
+	f.hasEach(slices.Sorted(maps.Keys(names))...)
 	into, seen := t.TempDir(), map[string]string{}
 	for _, name := range f.names {
-		if wrong := opensAnywhere(name); wrong != "" {
-			t.Errorf("PAY-AC34 the name %q: %s", name, wrong)
-		}
 		if other, there := seen[onAMac(name)]; there {
 			t.Errorf("PAY-AC34 %+q and %+q are one file on macOS", name, other)
 		}
@@ -158,17 +204,6 @@ func TestNamesThatLookTheSameAreFilesOfTheirOwn(t *testing.T) { // PAY-AC34
 			continue
 		}
 		o.must(made.Close())
-	}
-	if want := len(always) + 3*len(ids); len(f.names) != want {
-		t.Errorf("PAY-AC34 there are %d files, want %d", len(f.names), want)
-	}
-	for _, id := range ids {
-		if s := f.messages("f-" + id); len(s.rows) != 1 || s.cell(s.rows[0], "id") != "m-"+id {
-			t.Errorf("PAY-AC34 the file of the form %s, %+q, has %q", id, s.name, s.rows)
-		}
-		if s := f.people("w-" + id); len(s.rows) != 1 || s.cell(s.rows[0], "email") != id+"@visitors.example" {
-			t.Errorf("PAY-AC34 the file of the waitlist %s, %+q, has %q", id, s.name, s.rows)
-		}
 	}
 }
 

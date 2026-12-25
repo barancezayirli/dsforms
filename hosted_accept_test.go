@@ -33,7 +33,7 @@ func TestWhoeverIsSignedInJoins(t *testing.T) { // ORG-AC11, org.accept.in
 	h, box := withMail(t)
 	jon := h.as(h.jon, h.acme)
 	link := h.invited(box, h.as(h.ada, h.acme), h.jon.Username, "admin")
-	h.settled() // that the database of the organization is there is noted beside the first page
+	h.sendsNoMore(h.acme) // the news of its waitlist, which are counted as they go out
 	people := dbfail.Keep(t, h.main.DB())
 	page := plainly(must(t, jon.opens(link), http.StatusOK))
 	page.saysAll(t, "ORG-AC11", "Join "+acmeName+"?", h.ada.Username+" invites you to "+acmeName+" as an admin.", "You can change its forms, waitlists, people and settings.", "You are signed in as "+h.jon.Username+".")

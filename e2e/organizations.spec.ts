@@ -1,3 +1,5 @@
+import { rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { pixels, tooPale } from './support/drawn.ts';
 import { expect, navigations, notAsked, ofOrganizations, passphrase, test as ofTheService, type Holds, type Hosted } from './support/hosted.ts';
@@ -843,7 +845,7 @@ test.describe('the whole way through', () => {
       ...team, alone: [jon, ivy], limits: { users: 4 },
       organizations: team.organizations.map((o) => (o.name !== 'Acme' ? o : {
         ...o,
-        forms: [{ id: 'acme-form', name: 'Acme quotes', tells: [mia] }, ...writesTo(mia, 3, 'mias'), ...writesTo('eve@example.com', 5, 'eves')],
+        forms: [{ id: 'acme-form', name: 'Acme quotes', held: ['An offer'], tells: [mia] }, ...writesTo(mia, 3, 'mias'), ...writesTo('eve@example.com', 5, 'eves')],
       })),
     },
   });
@@ -1017,6 +1019,43 @@ test.describe('the whole way through', () => {
     await look(owner, 'Second');
     await owner.goto(hosted.at('Acme', '/admin/organizations/new'));
     await look(owner, 'You have a free organization already.');
+
+    // Everything as one file: asked for, there, broken off, and being made for one who is no owner any more.
+    const [data, folder] = [hosted.at('Acme', '/admin/organization/data'), join(hosted.folder, 'hosted', 'exports')];
+    await owner.goto(settings);
+    await main(owner).getByRole('link', { name: 'Data', exact: true }).click();
+    for (const words of ['Export everything', 'as files a spreadsheet can open.', 'Prepare the export']) await look(owner, words);
+    const presses = async (name: string, leadsTo: string) => {
+      await button(owner, name).click();
+      await expect(async () => {
+        await owner.goto(data);
+        await expect(main(owner).getByText(leadsTo).first()).toBeVisible({ timeout: 1_000 });
+      }).toPass({ timeout: 30_000 });
+      await look(owner, leadsTo);
+    };
+    await presses('Prepare the export', 'Prepare a new one');
+    await Promise.all([owner.waitForEvent('download'), main(owner).getByRole('link', { name: 'Download', exact: true }).click()]);
+    rmSync(folder, { recursive: true });
+    writeFileSync(folder, ''); // no folder can be made where a file stands
+    await owner.goto(data);
+    await presses('Prepare the export', 'The export stopped halfway.');
+    await look(owner, 'Try again');
+
+    hosted.becomes(mia, 'Acme', 'owner');
+    hosted.neverEndsItsFile('Acme');
+    rmSync(folder);
+    await admin.goto(data);
+    await button(admin, 'Try again').click();
+    await owner.goto(data);
+    await look(owner, `Preparing. We email ${mia} when it is ready. You can leave this page.`);
+    hosted.becomes(mia, 'Acme', 'admin');
+    await owner.goto(data);
+    await look(owner, 'Preparing. You can leave this page.');
+    await admin.goto(settings);
+    await look(admin, 'Only the owner can export everything. The owner is');
+    hosted.becomes(ben, 'Acme', 'owner');
+    await admin.goto(settings);
+    await look(admin, 'Only an owner can export everything. The owners are');
 
     const paths = (method: string) => [...asked, ...others].filter((a) => a.method === method).map((a) => a.path);
     expect(notAsked(ofOrganizations.pages, paths('GET')), 'pages that nobody opened').toEqual([]);

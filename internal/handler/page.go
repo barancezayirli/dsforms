@@ -153,6 +153,9 @@ type PageData struct {
 	// "degraded-notice" define directly.
 	Degraded bool
 
+	// Behind says that a box lies over the page, so that nothing under it can be reached.
+	Behind bool
+
 	// FocusElsewhere is set by a page that puts the focus on something of its
 	// own after an action. Without it the notice of what happened takes it.
 	FocusElsewhere bool

@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -348,10 +349,16 @@ func TestWhicheverQuestionFailsAnEmailGoesOnce(t *testing.T) { // PAY-AC18, desi
 	of.sql(0, "UPDATE forms SET webhook_url = ''") // the email alone
 	of.hasEmails(0, 5)
 	const atOnce = 8 // questions, side by side
-	var parts [atOnce]int
+	var refused atomic.Int32
+	ran := support.WhenAllRan(t, atOnce, func() {
+		if n := refused.Load(); n < 5 {
+			t.Errorf("%d questions were refused, so this tests little", n)
+		}
+	})
 	for part := range atOnce {
 		t.Run(fmt.Sprint("part ", part+1), func(t *testing.T) {
 			t.Parallel()
+			ran()
 			for at := part + 1; ; at += atOnce {
 				f := of.copied(t)
 				r := f.starts(setup{ends: -1, still: true})
@@ -365,7 +372,7 @@ func TestWhicheverQuestionFailsAnEmailGoesOnce(t *testing.T) { // PAY-AC18, desi
 					r.stops()
 					break
 				}
-				parts[part]++
+				refused.Add(1)
 				r.nights(2)
 				if got := f.emailsOut(); len(got) != 1 {
 					t.Errorf("design E16 with question %d refused there went out %q, want one email", at, got)
@@ -375,15 +382,6 @@ func TestWhicheverQuestionFailsAnEmailGoesOnce(t *testing.T) { // PAY-AC18, desi
 			}
 		})
 	}
-	t.Cleanup(func() {
-		sum := 0
-		for _, n := range parts {
-			sum += n
-		}
-		if sum < 5 && !t.Failed() {
-			t.Errorf("%d questions were refused, so this tests little", sum)
-		}
-	})
 }
 
 // TestKilledBetweenCountingAndSending: whichever step it was, no email goes out beyond the number,

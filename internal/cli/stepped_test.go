@@ -186,7 +186,8 @@ func (p *process) said() (out, errOut string, code int) {
 
 // slice is how long it goes on between two halts: a small part of what one write to the disk
 // takes, so that few steps go by unseen. Which are seen is a matter of chance, and what is
-// asked of each holds for all.
+// asked of each holds for all. A test that needs some of them begins the command with
+// beginsInSteps.
 const slice = 100 * time.Microsecond
 
 // halts has the command go on in slices. each is called while it is halted: once as it starts,

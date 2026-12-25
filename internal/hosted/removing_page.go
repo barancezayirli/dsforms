@@ -21,9 +21,9 @@ import (
 // types its name, and the page after it, which is in no organization.
 
 const (
-	removedAt   = "/organization/deleted"
-	notTheName  = "This is not the name of the organization."
-	monthIsGone = "The rest of the month you paid for is not paid back."
+	organizationDeletedPath = "/organization/deleted"
+	notTheName              = "This is not the name of the organization."
+	monthIsGone             = "The rest of the month you paid for is not paid back."
 )
 
 // monthEnds is how long before the moment Stripe turns a month its last day is named: it turns
@@ -197,7 +197,7 @@ func (o *Organization) Delete(w http.ResponseWriter, r *http.Request) {
 		o.Broke(w, err)
 	default:
 		o.Accounts.LedOnFrom(w, user.ID) // whoever is in no other has nothing kept in their browser
-		o.Accounts.done(w, r, removedAt, organization.Name)
+		o.Accounts.done(w, r, organizationDeletedPath, organization.Name)
 	}
 }
 
@@ -208,8 +208,8 @@ func (o *Organization) ledOn(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, root+"/admin", http.StatusSeeOther)
 }
 
-// deletedPage says that the organization is deleted, to the browser that deleted it.
-func (a *Accounts) deletedPage(w http.ResponseWriter, r *http.Request) {
+// organizationDeletedPage says that the organization is deleted, to the browser that deleted it.
+func (a *Accounts) organizationDeletedPage(w http.ResponseWriter, r *http.Request) {
 	a.after(w, r, func(name string) handler.StateData {
 		d := handler.StateData{Root: a.root, Tab: "Deleted", Icon: "check-circle", Title: name + " is deleted",
 			Words: []handler.Piece{{Text: "Its forms no longer accept messages. Your own account is still here."}},

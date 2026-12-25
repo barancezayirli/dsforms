@@ -27,6 +27,11 @@ type PutBack struct {
 	// its forms sends: every address each had while they were in it, but one that a member
 	// has now, and one that said yes since (a removal ends the yes there was before).
 	Departed []string
+	// Known are the addresses that the organization knows, and it is never nil: what each
+	// member has or had, and those from outside that were asked for their yes or said it.
+	// A form of the copy that writes to another one writes to nobody, also where nothing
+	// is kept any more of whose it was.
+	Known []string
 }
 
 // BeginPutBack takes the turn to write.
@@ -52,6 +57,17 @@ func (m *Main) BeginPutBack(organization string) (*PutBack, error) {
 		p.Close()
 		return nil, fmt.Errorf("put back organization %s: who left it: %w", organization, err)
 	}
+	known, err := dbconn.All(tx, dbconn.Text,
+		`SELECT u.username FROM members m JOIN users u ON u.id = m.user_id WHERE m.organization_id = ?1
+		UNION SELECT email FROM former_emails WHERE organization_id = ?1
+			AND user_id IN (SELECT user_id FROM members WHERE organization_id = ?1)
+		UNION SELECT email FROM notice_addresses WHERE organization_id = ?1`,
+		organization)
+	if err != nil {
+		p.Close()
+		return nil, fmt.Errorf("put back organization %s: whom it knows: %w", organization, err)
+	}
+	p.Known = append([]string{}, known...)
 	return p, nil
 }
 

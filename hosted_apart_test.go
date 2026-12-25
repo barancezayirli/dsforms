@@ -78,6 +78,8 @@ var callsOf = map[string][]call{
 	"GET /admin/account":           {{no: noID}},
 	"POST /admin/account/email":    {{no: noID}},
 	"POST /admin/account/password": {{no: noID}},
+	"GET /admin/account/delete":    {{no: noID}},
+	"POST /admin/account/delete":   {{no: noID}},
 
 	"GET /admin/forms":                {{no: noID}},
 	"GET /admin/forms/new":            {{no: noID}},
@@ -172,6 +174,7 @@ var callsOf = map[string][]call{
 	"GET /verify/done":       {{no: ofTheDoor}},
 	"GET /reset/done":        {{no: ofTheDoor}},
 	"GET /address/done":      {{no: ofTheDoor}},
+	"GET /account/deleted":   {{no: ofTheDoor}},
 	"GET /notify/done":       {{no: ofTheDoor}},
 	"GET /verify/":           {{no: oneIsSecret}},
 	"POST /verify/":          {{no: oneIsSecret}},
@@ -212,14 +215,16 @@ func callsOfRoute(name string) []call {
 }
 
 // theShares are the parts of the walk, which go side by side: a call is in the first that its
-// address fits, with what it does to picked ones, and one that is added later is in the last.
+// address fits, with what it does to picked ones and the first of them, and one that is added
+// later is in the last.
 var theShares = []struct {
 	name string
 	of   *regexp.Regexp
 }{
 	{"forms", regexp.MustCompile(`^/admin/forms(/new|/\{id\}(/edit|/delete|/export|/test-webhook|/send-link)?)?$`)},
 	{"messages", regexp.MustCompile(`^/admin/(forms|submissions|search)\b`)},
-	{"picked ones to delete", regexp.MustCompile(`^/admin/quarantine/(delete|picked delete)$`)},
+	{"picked ones to delete", regexp.MustCompile(`^/admin/quarantine/(delete$|picked delete )`)},
+	{"picked ones with one of the inbox", regexp.MustCompile(`^/admin/quarantine/picked \w+ <message>`)},
 	{"picked ones", regexp.MustCompile(`^/admin/quarantine/picked `)},
 	{"held ones and rules", regexp.MustCompile(`^/admin/(quarantine|rules)\b`)},
 	{"waitlists", regexp.MustCompile(`^/admin/waitlists\b`)},
@@ -232,7 +237,7 @@ var theShares = []struct {
 func shareOf(name string, c call) string {
 	_, path, _ := strings.Cut(name, " ")
 	if do := c.fields.Get("do"); do != "" {
-		path += " " + do
+		path += " " + do + " " + c.fields.Get("ids")
 	}
 	for _, one := range theShares {
 		if one.of.MatchString(path) {
@@ -773,8 +778,9 @@ func withoutInMenu(body, id, name string) string {
 }
 
 // asWhoeverIsInBoth is an answer without what whoever owns the other one too is rightly told of
-// it: its line in the menu, its name and address where they choose one for an app, and that
-// they are led to it, with a word of it, when they left this one.
+// it: its line in the menu, its name and address where they choose one for an app or are asked
+// whether to leave both with their account, and that they are led to it, with a word of it, when
+// they left this one.
 func (w *twins) asWhoeverIsInBoth(o outcome) outcome {
 	const name = "Boxworks zz-box"
 	if path, _, _ := strings.Cut(o.path, "?"); strings.HasSuffix(path, "/admin/organization/leave") && o.to == rootOf(w.box)+"/admin" {
@@ -785,7 +791,7 @@ func (w *twins) asWhoeverIsInBoth(o outcome) outcome {
 		}
 	}
 	return o.with(func(text string) string {
-		if strings.HasPrefix(o.path, "/oauth/authorize") {
+		if path, _, _ := strings.Cut(o.path, "?"); strings.HasPrefix(path, "/oauth/authorize") || strings.HasSuffix(path, deletePage) {
 			return strings.NewReplacer(name, "", w.box, "").Replace(text)
 		}
 		return withoutInMenu(text, w.box, name)
@@ -831,7 +837,11 @@ func TestNoRouteTellsWhetherAnothersIsThere(t *testing.T) { // ORG-AC9, ORG-R6, 
 						}
 					}
 				}
-				if w.asked < 20 {
+				least := 20
+				if strings.HasPrefix(share.name, "picked ones") {
+					least = 10 // each has a call or two
+				}
+				if w.asked < least {
 					t.Errorf("only %d requests were made", w.asked)
 				}
 			})

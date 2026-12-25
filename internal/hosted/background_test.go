@@ -511,6 +511,7 @@ type setup struct {
 	still   bool             // no sender asks its queue by itself, not even at first
 	behind  int              // places of the work behind, as orgs.Limits.Behind
 	till    hosted.Till      // Stripe, nil where it isn't set up
+	opens   func(id string)  // called as a database is opened, which goes on when it returns
 }
 
 // starts is a start of the program. Nothing goes on by itself until the test says Start.
@@ -557,6 +558,9 @@ func (f *folder) starts(s setup) *running {
 			r.mu.Lock()
 			r.ready[o.ID]++
 			r.mu.Unlock()
+			if s.opens != nil {
+				s.opens(o.ID)
+			}
 			if r.life != nil { // so that each question can be refused
 				o.Store.DB().SetMaxIdleConns(0)
 				r.mu.Lock()

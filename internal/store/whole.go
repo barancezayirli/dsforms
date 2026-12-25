@@ -88,16 +88,49 @@ func (w *Whole) LeftOut() (n LeftOut, err error) {
 	return n, nil
 }
 
+// The messages of a form in its inbox, and the held ones that can be read.
+const (
+	ofInbox = "form_id = ? AND is_held = 0"
+	ofHeld  = "form_id = ? AND is_held = 1 AND unread_text = 0"
+)
+
 // Messages does do with each message of a form in its inbox, newest first, as it is read.
 func (w *Whole) Messages(formID string, do func(Submission) error) error {
-	return dbconn.Each(w.tx, scanHeld, do,
-		"SELECT "+heldColumns+" FROM submissions WHERE form_id = ? AND is_held = 0 ORDER BY created_at DESC, id", formID)
+	return w.newestFirst(ofInbox, formID, do)
 }
 
 // Held does the same with each held one that can be read.
 func (w *Whole) Held(formID string, do func(Submission) error) error {
-	return dbconn.Each(w.tx, scanHeld, do,
-		"SELECT "+heldColumns+" FROM submissions WHERE form_id = ? AND is_held = 1 AND unread_text = 0 ORDER BY created_at DESC, id", formID)
+	return w.newestFirst(ofHeld, formID, do)
+}
+
+// MessagesAsTheyCome is Messages in no order, for what needs none.
+func (w *Whole) MessagesAsTheyCome(formID string, do func(Submission) error) error {
+	return dbconn.Each(w.tx, scanHeld, do, "SELECT "+heldColumns+" FROM submissions WHERE "+ofInbox, formID)
+}
+
+// HeldAsTheyCome is Held in no order.
+func (w *Whole) HeldAsTheyCome(formID string, do func(Submission) error) error {
+	return dbconn.Each(w.tx, scanHeld, do, "SELECT "+heldColumns+" FROM submissions WHERE "+ofHeld, formID)
+}
+
+// newestFirst reads the messages of a form one by one. What a message holds is large, and
+// SQLite would write all of it once more into a file of the system's to sort it: what names the
+// rows alone is put in order.
+func (w *Whole) newestFirst(which, formID string, do func(Submission) error) error {
+	rows, err := dbconn.All(w.tx, func(row dbconn.RowScanner) (rowid int64, err error) {
+		var id string
+		return rowid, row.Scan(&id, &rowid)
+	}, "SELECT id, rowid FROM submissions WHERE "+which+" ORDER BY created_at DESC, id", formID)
+	if err != nil {
+		return err
+	}
+	for _, rowid := range rows {
+		if err := dbconn.Each(w.tx, scanHeld, do, "SELECT "+heldColumns+" FROM submissions WHERE rowid = ?", rowid); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Reasons is why a message is held.
@@ -110,11 +143,35 @@ func (w *Whole) Reasons(id string) ([]SpamSignal, error) {
 }
 
 // SignUps does do with each sign-up of a waitlist, the first to join first. Its position
-// counts all who signed up before it, those that wait too.
+// counts all who signed up before it, those that wait too. It is counted here, and each is read
+// by itself: a count of SQLite's would carry what they sent into a file of the system's.
 func (w *Whole) SignUps(waitlistID string, do func(WaitlistEntry) error) error {
-	return dbconn.Each(w.tx, scanEntry, do, `SELECT id, waitlist_id, email, data, ip, created_at, position FROM (
-		SELECT e.*, e.rowid AS n, ROW_NUMBER() OVER (ORDER BY e.rowid) AS position FROM waitlist_entries e WHERE e.waitlist_id = ?)
-		WHERE `+onList+` ORDER BY n`, waitlistID)
+	type one struct {
+		id string
+		on bool
+	}
+	all, err := dbconn.All(w.tx, func(row dbconn.RowScanner) (e one, err error) {
+		return e, row.Scan(&e.id, &e.on)
+	}, "SELECT id, "+onList+" FROM waitlist_entries WHERE waitlist_id = ? ORDER BY rowid", waitlistID)
+	if err != nil {
+		return err
+	}
+	for i, e := range all {
+		if !e.on {
+			continue
+		}
+		if err := dbconn.Each(w.tx, scanEntry, do,
+			"SELECT id, waitlist_id, email, data, ip, created_at, ? FROM waitlist_entries WHERE id = ?", i+1, e.id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// SignUpsAsTheyCome is SignUps in no order and without their positions.
+func (w *Whole) SignUpsAsTheyCome(waitlistID string, do func(WaitlistEntry) error) error {
+	return dbconn.Each(w.tx, scanEntry, do,
+		"SELECT id, waitlist_id, email, data, ip, created_at, 0 FROM waitlist_entries WHERE waitlist_id = ? AND "+onList, waitlistID)
 }
 
 // Sent does do with each email that was sent to a waitlist, the first first.

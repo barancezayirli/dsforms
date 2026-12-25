@@ -99,11 +99,28 @@ type refusal struct{ notDone, what string }
 func ownersAlone(a roles.Action) bool { return !roles.As(roles.Admin).Can(a) }
 
 var refusals = map[roles.Action]refusal{
-	roles.Delete:    {"Nothing was deleted.", "delete messages"},
-	roles.Forms:     {"Nothing was changed.", "change forms"},
-	roles.Waitlists: {"Nothing was changed.", "change waitlists"},
-	roles.Rules:     {"Nothing was changed.", "change filter rules"},
-	roles.Send:      {"Nothing was sent.", "send to a waitlist"},
+	roles.Delete:             {"Nothing was deleted.", "delete messages"},
+	roles.Forms:              {"Nothing was changed.", "change forms"},
+	roles.Waitlists:          {"Nothing was changed.", "change waitlists"},
+	roles.Rules:              {"Nothing was changed.", "change filter rules"},
+	roles.Send:               {"Nothing was sent.", "send to a waitlist"},
+	roles.TakeAll:            {"Nothing was made.", "export everything"},
+	roles.Name:               {"Nothing was changed.", "change the name"},
+	roles.DeleteOrganization: {"Nothing was deleted.", "delete the organization"},
+}
+
+// refusalOf is what is said of an action that r asks for, on a page and to what is sent.
+func (b *Base) refusalOf(r *http.Request, a roles.Action) refusal {
+	said, ok := refusals[a]
+	switch {
+	case a == roles.People:
+		return ofPeople(r.URL.Path)
+	case !ok:
+		return refusal{"Nothing was changed.", "do that"}
+	case a == roles.Delete && b.section(r) == "waitlists":
+		return notRemoved
+	}
+	return said
 }
 
 // said is what somebody reads who is a member of the organization named by now, or of none
@@ -185,21 +202,7 @@ func (b *Base) turnAway(w http.ResponseWriter, r *http.Request, a roles.Action) 
 		b.turnAwayFromPage(w, r, a, name, helpers)
 		return
 	}
-	said, ok := refusals[a]
-	switch {
-	case a == roles.People:
-		said = ofPeople(r.URL.Path)
-	case a == roles.TakeAll:
-		said = refusal{"Nothing was made.", "export everything"}
-	case a == roles.DeleteOrganization:
-		said = refusal{"Nothing was deleted.", "delete the organization"}
-	case a == roles.Name:
-		said = refusal{"Nothing was changed.", "change the name"}
-	case !ok:
-		said = refusal{"Nothing was changed.", "do that"}
-	case a == roles.Delete && b.section(r) == "waitlists":
-		said = notRemoved
-	}
+	said := b.refusalOf(r, a)
 	words := said.said(name)
 	if ownersAlone(a) {
 		words = said.toOwners(b.roleNamed(r), name)
@@ -242,7 +245,7 @@ func (b *Base) turnAwayFromPage(w http.ResponseWriter, r *http.Request, a roles.
 	if ownersAlone(a) {
 		data.OwnersOnly, data.Words = true, nil
 		if name != "" {
-			data.Text = "You are " + b.roleNamed(r) + " of " + isolate(name) + ". Only an owner can export everything."
+			data.Text = "You are " + b.roleNamed(r) + " of " + isolate(name) + ". Only an owner can " + b.refusalOf(r, a).what + "."
 		}
 	}
 	b.send(w, "role_no.html", "base", http.StatusForbidden, data)

@@ -53,9 +53,9 @@ type Limits struct {
 const Turns = 10
 
 // behindAtOnce is every work behind there can be at one moment: one for each turn of the
-// notices, the round, the look at what was changed, and what opens those with emails that
-// are due.
-const behindAtOnce = Turns + 3
+// notices, the round, the look at what was changed, what opens those with emails that are
+// due, the two exports, and deleted accounts, which take their turns as one.
+const behindAtOnce = Turns + 6
 
 // Usual is what the service runs with (design, E12).
 var Usual = Limits{Open: 500, Most: 1000, Idle: 10 * time.Minute, Connections: 2, Behind: behindAtOnce}

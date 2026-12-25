@@ -74,7 +74,7 @@
   </select>
   {{else}}
   <input id="{{.Name}}" name="{{.Name}}" type="{{or .Type "text"}}" value="{{.Value}}" dir="auto" {{if .Required}}required{{end}}
-         {{if .Autofocus}}autofocus{{end}} {{with .Max}}maxlength="{{.}}"{{end}} {{with .Autocomplete}}autocomplete="{{.}}"{{end}} {{with .Placeholder}}placeholder="{{.}}"{{end}}{{if .Readonly}} readonly{{end}}
+         {{if .Autofocus}}autofocus{{end}} {{with .Max}}maxlength="{{.}}"{{end}} {{with .Autocomplete}}autocomplete="{{.}}"{{end}} {{with .Inputmode}}inputmode="{{.}}"{{end}} {{with .Placeholder}}placeholder="{{.}}"{{end}}{{if .Readonly}} readonly{{end}}
          {{if .Strength}}data-strength="#{{.Name}}-strength" data-strength-min="{{.Strength}}"{{end}}
          {{if .Error}}aria-invalid="true" aria-describedby="{{.Name}}-error"{{end}}>
   {{if .Strength}}<span class="field-strength" id="{{.Name}}-strength" aria-hidden="true"><span></span><span></span><span></span><span></span></span>{{end}}
@@ -87,7 +87,7 @@
 {{/* person: Name, Email, Unread, Tag (a word beside a name that stands alone); Href (the name leads there, into the side
      panel), Dot (the mark of a row, in place of the initial), Head ("h1" or
      "h2": the name heads what follows) and Large; Plain (the name without a
-     mark or an initial). With Href: InPlace (app.js puts it beside the list,
+     mark or an initial), Icon (one of the sprite, for a thing that is no person). With Href: InPlace (app.js puts it beside the list,
      not over it), Current (it is the one that is open) and Focus.
      Row: the initial (Initial) and the name alone, cut to one line, for the
      first line of a row that is one link; Unread marks both */}}
@@ -105,7 +105,7 @@
 </div>
 {{else}}
 <div class="person">
-  {{if .Plain}}{{else if .Dot}}<span class="unread-dot" aria-hidden="true"></span>{{else}}<span class="person-face {{if .Large}}person-face-lg{{end}} {{if .Unread}}person-unread{{end}}" aria-hidden="true">{{initial .Name}}</span>{{end}}
+  {{if .Icon}}<svg class="i" aria-hidden="true"><use href="#ph-{{.Icon}}"/></svg>{{else if .Plain}}{{else if .Dot}}<span class="unread-dot" aria-hidden="true"></span>{{else}}<span class="person-face {{if .Large}}person-face-lg{{end}} {{if .Unread}}person-unread{{end}}" aria-hidden="true">{{initial .Name}}</span>{{end}}
   <div class="person-text">
     {{if .Href}}<a class="person-name truncate" {{if .InPlace}}data-held-link{{else}}data-drawer{{end}} dir="auto" href="{{.Href}}" {{if .Current}}aria-current="true"{{end}} {{if .Focus}}autofocus{{end}}>{{breakable .Name}}</a>
     {{else if eq (print .Head) "h1"}}<h1 class="person-name" dir="auto">{{breakable .Name}}</h1>
@@ -267,8 +267,14 @@
 
 {{/* question: Title, Text. One box for the whole app: app.js fills it in and
      shows it before something that can't be undone, and asks with the
-     browser's own box when it can't. */}}
-{{define "question"}}
+     browser's own box when it can't.
+     With Over it is only the start of a box of the same look that a page or the
+     side panel brings, open and over what is behind it: the caller writes its
+     heading (id "over-title"), its words, its form or links, one of them marked
+     data-drawer-close, and </dialog>. */}}
+{{define "question"}}{{if .Over}}
+<dialog class="question" aria-modal="true" aria-labelledby="over-title" open>
+{{- else}}
 <dialog class="question" aria-labelledby="question-title question-text" hidden>
   <h2 id="question-title" {{if not .Title}}hidden{{end}}>{{.Title}}</h2>
   <p id="question-text">{{.Text}}</p>
@@ -276,7 +282,7 @@
     <button class="btn btn-primary" value="ok" data-question-ok>Confirm</button>
     <button class="btn btn-secondary" value="cancel">Cancel</button>
   </form>
-</dialog>
+</dialog>{{end}}
 {{end}}
 
 {{/* styles: the stylesheet, its files in their order. It is given the version
