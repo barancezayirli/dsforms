@@ -48,16 +48,16 @@ func (a *Accounts) sendKept(key, to string, until time.Time, send func() error, 
 	a.mu.Unlock()
 	a.Work.Go("email", func() {
 		defer close(over)
-		var err error
+		failed := true // until send has returned without an error
 		defer func() {
 			a.mu.Lock()
 			defer a.mu.Unlock()
-			mine.failed = err != nil
+			mine.failed = failed
 			for _, end := range ended {
 				end()
 			}
 		}()
-		err = send()
+		failed = send() != nil
 	})
 	return over
 }
