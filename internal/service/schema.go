@@ -55,7 +55,13 @@ CREATE TABLE IF NOT EXISTS plans (
     held_days     INTEGER NOT NULL,
     agents        INTEGER NOT NULL,
     first         INTEGER NOT NULL DEFAULT 0 CHECK (first IN (0, 1)),
-    emails        INTEGER NOT NULL DEFAULT 0 -- for one month
+    emails        INTEGER NOT NULL DEFAULT 0, -- for one month
+    product       TEXT NOT NULL DEFAULT '', -- Stripe's id, '' for one that was made by command
+    price         TEXT NOT NULL DEFAULT '', -- Stripe's id, '' for one that isn't sold
+    cents         INTEGER NOT NULL DEFAULT 0, -- for a month, in the smallest part of the currency
+    currency      TEXT NOT NULL DEFAULT '',
+    place         INTEGER NOT NULL DEFAULT 0,
+    on_sale       INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS organizations (
@@ -156,7 +162,36 @@ CREATE TABLE IF NOT EXISTS extras (
     forms    INTEGER NOT NULL DEFAULT 0,
     users    INTEGER NOT NULL DEFAULT 0,
     messages INTEGER NOT NULL DEFAULT 0,
-    emails   INTEGER NOT NULL DEFAULT 0
+    emails   INTEGER NOT NULL DEFAULT 0,
+    product  TEXT NOT NULL DEFAULT '',
+    price    TEXT NOT NULL DEFAULT '',
+    cents    INTEGER NOT NULL DEFAULT 0,
+    currency TEXT NOT NULL DEFAULT '',
+    place    INTEGER NOT NULL DEFAULT 0,
+    on_sale  INTEGER NOT NULL DEFAULT 0
+);
+
+-- What Stripe told (news.go): that it told it, and whom it names. Never what it said of them.
+CREATE TABLE IF NOT EXISTS stripe_news (
+    id           TEXT PRIMARY KEY,
+    kind         TEXT NOT NULL,
+    about        INTEGER NOT NULL,
+    organization TEXT NOT NULL,
+    customer     TEXT NOT NULL,
+    subscription TEXT NOT NULL,
+    payment      TEXT NOT NULL,
+    at           DATETIME NOT NULL,
+    noted_at     DATETIME NOT NULL,
+    looked       INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_stripe_news_waiting ON stripe_news(about, noted_at) WHERE looked = 0;
+
+-- What is wrong in Stripe now, and whether whoever runs the service was told (catalogue.go).
+CREATE TABLE IF NOT EXISTS stripe_mistakes (
+    product TEXT NOT NULL, -- Stripe's id, '' for one of the whole list
+    said    TEXT NOT NULL,
+    told    INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (product, said)
 );
 
 -- Who has which extra, one of each. until is when one that was stopped ends, NULL one that
@@ -204,6 +239,24 @@ CREATE TABLE IF NOT EXISTS mail_due (
     due             DATETIME NOT NULL,
     note            INTEGER NOT NULL
 );
+
+-- The files with everything of an organization (exports.go). user_id is who asked: a file
+-- stays when their account goes, so it refers to nothing. until is the last moment of a
+-- ready one.
+CREATE TABLE IF NOT EXISTS exports (
+    id              TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    user_id         TEXT NOT NULL,
+    asked_at        DATETIME NOT NULL,
+    state           TEXT NOT NULL CHECK (state IN ('making', 'ready', 'failed')),
+    begun           INTEGER NOT NULL DEFAULT 0,
+    name            TEXT NOT NULL DEFAULT '',
+    size            INTEGER NOT NULL DEFAULT 0,
+    until           DATETIME NOT NULL DEFAULT '',
+    -- How often the email that it is there may still be sent: 0 where none is owed.
+    mail            INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_exports_organization ON exports(organization_id);
 
 -- Which owner was told of which limit of a month (limit_emails.go).
 CREATE TABLE IF NOT EXISTS limit_emails (
@@ -262,6 +315,9 @@ END`
 var indexes = []string{
 	"CREATE UNIQUE INDEX idx_users_email ON users(username COLLATE NOCASE)",
 	"CREATE UNIQUE INDEX idx_plans_first ON plans(first) WHERE first = 1",
+	"CREATE UNIQUE INDEX idx_plans_product ON plans(product) WHERE product <> ''",
+	"CREATE UNIQUE INDEX idx_extras_product ON extras(product) WHERE product <> ''",
+	"CREATE UNIQUE INDEX idx_exports_making ON exports(organization_id) WHERE state = 'making'",
 }
 
 // triggers are the rules. A start makes anew each that a database has with another text, so
@@ -397,6 +453,19 @@ func migrate(tx *sql.Tx) error {
 		"ALTER TABLE addresses ADD COLUMN added_at DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00'",
 		"ALTER TABLE members ADD COLUMN used INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE organizations ADD COLUMN to_make INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE plans ADD COLUMN product TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE plans ADD COLUMN price TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE plans ADD COLUMN cents INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE plans ADD COLUMN currency TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE plans ADD COLUMN place INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE plans ADD COLUMN on_sale INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE extras ADD COLUMN product TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE extras ADD COLUMN price TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE extras ADD COLUMN cents INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE extras ADD COLUMN currency TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE extras ADD COLUMN place INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE extras ADD COLUMN on_sale INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE exports ADD COLUMN mail INTEGER NOT NULL DEFAULT 0",
 	}, nil); err != nil {
 		return err
 	}

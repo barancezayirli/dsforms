@@ -139,7 +139,7 @@ func TestARestoreThatIsKilled(t *testing.T) { // ORG-AC31
 		images = nil
 		known := map[string]bool{}
 		looks := 0
-		p := begins(t, "org", "restore", s.box, s.given)
+		p := beginsInSteps(t, "org", "restore", s.box, s.given)
 		p.halts([]string{s.dir, s.backups}, func() bool {
 			looks++
 			// It is looked at in a copy, as the next program finds it: a halted one keeps its locks.
@@ -297,7 +297,7 @@ func TestAVisitorWhileAnOrganizationIsPutBack(t *testing.T) { // ORG-AC31
 		rowsOf(t, db) // it stays open, as the service has it: whoever comes first makes its log ready
 		var thanked []string
 		n, refused, put := 0, 0, false
-		p := begins(t, "org", "restore", s.box, s.given)
+		p := beginsInSteps(t, "org", "restore", s.box, s.given)
 		p.halts([]string{s.dir, s.backups}, func() bool {
 			if p.midway(s.file(s.box)) {
 				return true
@@ -397,9 +397,6 @@ func (s *story) background() background {
 	all := orgs.New(orgs.Options{Dir: s.dir, Limits: orgs.Limits{Open: 3, Idle: time.Hour, Connections: 2}, Work: work,
 		Now: main.Now, IDs: func() ([]string, error) { return []string{s.box}, nil },
 		Ready: func(o *orgs.Org) error { o.Store.DB().SetMaxIdleConns(0); return nil }})
-	// Whom its form writes to said yes long ago.
-	_, err = main.DB().Exec("INSERT INTO notice_addresses (organization_id, email, said_yes) VALUES (?, 'eve@people.example', '2020-01-01 00:00:00')", s.box)
-	s.must(err)
 	main.DB().SetMaxIdleConns(0) // so that whoever watches the file sees each question
 	told := new(outside)
 	b := background{outside: told, settled: func() {
@@ -604,7 +601,7 @@ func TestACopyOfTheServiceWhileAnOrganizationIsPutBack(t *testing.T) { // ORG-AC
 		defer open.Close()
 		var beside []*process
 		names := ""
-		p := begins(t, "org", "restore", s.box, s.given)
+		p := beginsInSteps(t, "org", "restore", s.box, s.given)
 		p.halts([]string{s.dir, s.backups}, func() bool {
 			if p.midway(s.main(), s.file(s.box)) {
 				return true

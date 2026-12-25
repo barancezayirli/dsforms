@@ -200,7 +200,7 @@ func TestRuleIconAndLabelFallBack(t *testing.T) {
 	if got := RuleIcon(screen.CheckMarkup); got != "link" {
 		t.Errorf("RuleIcon(markup) = %q, want %q", got, "link")
 	}
-	if got := RuleLabel(screen.CheckMarkup); got != "Link markup" {
+	if got := screen.RuleLabel(screen.CheckMarkup); got != "Link markup" {
 		t.Errorf("RuleLabel(markup) = %q", got)
 	}
 
@@ -208,7 +208,7 @@ func TestRuleIconAndLabelFallBack(t *testing.T) {
 	if got := RuleIcon(unknown); got != "shield-warning" {
 		t.Errorf("RuleIcon(unknown) = %q, want the fallback glyph", got)
 	}
-	if got := RuleLabel(unknown); got != string(unknown) {
+	if got := screen.RuleLabel(unknown); got != string(unknown) {
 		t.Errorf("RuleLabel(unknown) = %q, want the raw value", got)
 	}
 
@@ -224,7 +224,7 @@ func TestRuleIconAndLabelFallBack(t *testing.T) {
 		if _, ok := ruleIcons[rule]; !ok {
 			t.Errorf("rule %q has no icon", rule)
 		}
-		if _, ok := ruleLabels[rule]; !ok {
+		if screen.RuleLabel(rule) == string(rule) {
 			t.Errorf("rule %q has no label", rule)
 		}
 	}

@@ -95,12 +95,31 @@ const refusedNotice = "refused"
 // refusal says what was not done, and what only some do.
 type refusal struct{ notDone, what string }
 
+// ownersAlone says whether an admin may not do it either.
+func ownersAlone(a roles.Action) bool { return !roles.As(roles.Admin).Can(a) }
+
 var refusals = map[roles.Action]refusal{
 	roles.Delete:    {"Nothing was deleted.", "delete messages"},
 	roles.Forms:     {"Nothing was changed.", "change forms"},
 	roles.Waitlists: {"Nothing was changed.", "change waitlists"},
 	roles.Rules:     {"Nothing was changed.", "change filter rules"},
 	roles.Send:      {"Nothing was sent.", "send to a waitlist"},
+	roles.TakeAll:   {"Nothing was made.", "export everything"},
+	roles.Name:      {"Nothing was changed.", "change the name"},
+}
+
+// refusalOf is what is said of an action that r asks for, on a page and to what is sent.
+func (b *Base) refusalOf(r *http.Request, a roles.Action) refusal {
+	said, ok := refusals[a]
+	switch {
+	case a == roles.People:
+		return ofPeople(r.URL.Path)
+	case !ok:
+		return refusal{"Nothing was changed.", "do that"}
+	case a == roles.Delete && b.section(r) == "waitlists":
+		return notRemoved
+	}
+	return said
 }
 
 // said is what somebody reads who is a member of the organization named by now, or of none
@@ -110,6 +129,14 @@ func (r refusal) said(organization string) string {
 		return r.notDone
 	}
 	return r.notDone + " You are a member of " + isolate(organization) + " now, and " + onlySome(r.what)
+}
+
+// toOwners is said for what an owner alone does. who is "a member" or "an admin".
+func (r refusal) toOwners(who, organization string) string {
+	if organization == "" {
+		return r.notDone
+	}
+	return r.notDone + " You are " + who + " of " + isolate(organization) + " now, and only owners " + r.what + "."
 }
 
 // NotWithPeople is that for what is done with people, by the address of the request.
@@ -152,7 +179,8 @@ func (b *Base) section(r *http.Request) string {
 // refusedPage is the page for whoever may not see one.
 type refusedPage struct {
 	PageData
-	Text string
+	Text       string
+	OwnersOnly bool // and not admins either
 	// Words goes on after Text: those who can help, each name set apart.
 	Words []Piece
 }
@@ -170,25 +198,27 @@ func (b *Base) turnAway(w http.ResponseWriter, r *http.Request, a roles.Action) 
 		}
 	}
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
-		b.turnAwayFromPage(w, r, name, helpers)
+		b.turnAwayFromPage(w, r, a, name, helpers)
 		return
 	}
-	said, ok := refusals[a]
-	switch {
-	case a == roles.People:
-		said = ofPeople(r.URL.Path)
-	case a == roles.Name:
-		said = refusal{"Nothing was changed.", "change the name"}
-	case !ok:
-		said = refusal{"Nothing was changed.", "do that"}
-	case a == roles.Delete && b.section(r) == "waitlists":
-		said = notRemoved
+	said := b.refusalOf(r, a)
+	words := said.said(name)
+	if ownersAlone(a) {
+		words = said.toOwners(b.roleNamed(r), name)
 	}
-	b.tell(w, refusedNotice, said.said(name))
+	b.tell(w, refusedNotice, words)
 	http.Redirect(w, r, b.cameFrom(r), http.StatusSeeOther)
 }
 
-func (b *Base) turnAwayFromPage(w http.ResponseWriter, r *http.Request, name string, helpers []string) {
+// roleNamed is what somebody is who is turned away from what only owners do.
+func (b *Base) roleNamed(r *http.Request) string {
+	if b.Can(r, roles.People) {
+		return "an admin"
+	}
+	return "a member"
+}
+
+func (b *Base) turnAwayFromPage(w http.ResponseWriter, r *http.Request, a roles.Action, name string, helpers []string) {
 	title := "Home"
 	switch b.section(r) {
 	case "forms", "submissions":
@@ -209,6 +239,13 @@ func (b *Base) turnAwayFromPage(w http.ResponseWriter, r *http.Request, name str
 	if len(helpers) > 0 {
 		data.Words = append([]Piece{{Text: " "}}, named(helpers, " and ")...)
 		data.Words = append(data.Words, Piece{Text: " can change your role."})
+	}
+	// An admin can't help to what owners alone do, and an admin's words are their own.
+	if ownersAlone(a) {
+		data.OwnersOnly, data.Words = true, nil
+		if name != "" {
+			data.Text = "You are " + b.roleNamed(r) + " of " + isolate(name) + ". Only an owner can " + b.refusalOf(r, a).what + "."
+		}
 	}
 	b.send(w, "role_no.html", "base", http.StatusForbidden, data)
 }

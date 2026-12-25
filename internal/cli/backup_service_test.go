@@ -18,6 +18,7 @@ import (
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/dirstate"
 	"github.com/barancezayirli/formward/internal/ownprocess"
+	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
@@ -140,8 +141,8 @@ func (o *offices) friend(name string) access.User {
 // What a copy of the main database holds, and what it is stripped of. A new table is in one of
 // the two: does anything in it let somebody in, or do something for them?
 var (
-	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due limit_emails notice_addresses extras subscription_extras emails_used")
-	inNone  = strings.Fields("sessions api_tokens oauth_clients oauth_auth_codes oauth_grants oauth_refresh_tokens oauth_looks email_links invites")
+	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due limit_emails notice_addresses extras subscription_extras emails_used stripe_mistakes exports")
+	inNone  = strings.Fields("sessions api_tokens oauth_clients oauth_auth_codes oauth_grants oauth_refresh_tokens oauth_looks email_links invites stripe_news")
 )
 
 // TestNothingInACopyLetsAnybodyIn: no session, token, connected app, link of an email or invite
@@ -184,6 +185,9 @@ func TestNothingInACopyLetsAnybodyIn(t *testing.T) { // ORG-AC31, ORG-R19
 	o.must(err)
 	o.must(o.SetException(more))
 	o.must(support.HasExtra(o.DB(), o.box, "email", plan.Extra{Emails: 9}, time.Time{}))
+	// That a file with everything was made, which itself is in no copy (TestACopyOfTheServiceHasNoFile).
+	o.puts(o.main(), "exports", record{"id": "zz-export", "organization_id": o.box, "user_id": o.ada.ID, "asked_at": "2027-03-15 03:30:00",
+		"state": "ready", "name": "boxworks-2027-03-15.zip", "size": "9", "until": "2027-03-22 23:59:59"})
 	_, _, err = o.TakeEmail(o.box)
 	o.must(err)
 	join, _, err := o.CreateInvite(service.Invite{Organization: o.box, Email: o.mia.Username, Role: service.Member, By: o.ada.ID, Until: then.Add(hour)})
@@ -195,6 +199,12 @@ func TestNothingInACopyLetsAnybodyIn(t *testing.T) { // ORG-AC31, ORG-R19
 	asked, err := o.NewNoticeLink(o.box, "sales@people.example", then.Add(time.Hour), false, func() (func(), bool) { return func() {}, true })
 	o.must(err)
 	_, _, err = o.SayYes(asked.Secret)
+	o.must(err)
+
+	// After a restore Stripe is asked anew, so what it told before is none of a copy's (PAY, design §2).
+	o.must(o.NoteNews(pay.News{ID: "evt_zz", Kind: "product.updated", About: pay.TheProducts, At: then}))
+
+	_, err = o.KeepMistakes([]pay.Mistake{{Why: "made up"}})
 	o.must(err)
 
 	was := o.kept(o.main())
@@ -264,12 +274,15 @@ func TestACopyHasNoLinkThatSaysYes(t *testing.T) { // ORG-AC31, ORG-AC36, ORG-R1
 		}
 		secrets[which], secrets["the hash of "+which] = asked.Secret, access.LinkHash(asked.Secret)
 	}
-	rows := o.kept(o.main())["notice_addresses"]
+	asked := func(path string) []record {
+		return slices.DeleteFunc(o.kept(path)["notice_addresses"], func(r record) bool { return r["email"] != "sales@people.example" })
+	}
+	rows := asked(o.main())
 	if len(rows) != 1 || rows[0]["link_hash"] != secrets["the hash of the newest link"] || rows[0]["sent_hash"] != secrets["the hash of the link before"] {
 		t.Fatalf("the rows of the addresses are %v, want one with both links", rows)
 	}
 	folder := o.copies()
-	if rows := o.kept(filepath.Join(folder, "service.db"))["notice_addresses"]; len(rows) != 1 || rows[0]["email"] != "sales@people.example" {
+	if rows := asked(filepath.Join(folder, "service.db")); len(rows) != 1 {
 		t.Errorf("ORG-AC31 of the address the copy has %v", rows)
 	}
 	o.must(filepath.WalkDir(folder, func(path string, d fs.DirEntry, err error) error {
@@ -352,7 +365,7 @@ func TestACopyIsMadeBesideTheOpenService(t *testing.T) { // ORG-AC31, ORG-R19
 	}
 	forms, made := 0, []string{}
 	owner := o.friend("ann")
-	p := begins(t, "backup", "create")
+	p := beginsInSteps(t, "backup", "create")
 	looks := 0
 	p.halts([]string{o.backups}, func() bool {
 		if p.midway(o.main(), o.file(o.box), o.file(o.acme), o.file(o.pub)) {

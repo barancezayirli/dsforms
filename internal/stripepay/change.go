@@ -461,20 +461,33 @@ const aDay = 24 * time.Hour
 // taken back since leaves no trace at Stripe, so only its age can tell.
 const unseen = time.Hour
 
+// skew is how far ahead of our clock the moment of a change may be and still be taken for now.
+const skew = time.Minute
+
 // since says what has become of a wish: whether an invoice with its mark is paid (made), and
 // whether something else was chosen after its moment (newer). Such a wish comes from somebody
 // who went back in the browser, and takes nothing back.
 func (c *Client) since(ctx context.Context, s *stripe.Subscription, wish string, at time.Time) (made, newer bool, err error) {
-	newer = s.Schedule != nil && s.Schedule.Created > at.Unix() || s.CancelAt != 0 && s.CanceledAt > at.Unix()
 	last, err := c.latest(ctx, s.ID)
 	if err != nil {
 		return false, false, err
 	}
+	mine := func(i *stripe.Invoice) bool {
+		return i.Parent != nil && i.Parent.SubscriptionDetails != nil && i.Parent.SubscriptionDetails.Metadata[metaChange] == wish
+	}
 	for _, i := range last {
-		mine := i.Parent != nil && i.Parent.SubscriptionDetails != nil && i.Parent.SubscriptionDetails.Metadata[metaChange] == wish
-		made = made || mine && i.Status == stripe.InvoiceStatusPaid
+		if !mine(i) {
+			continue
+		}
+		made = made || i.Status == stripe.InvoiceStatusPaid
+		if t := moment(i.Created); t.Before(at) { // its moment was a little ahead
+			at = t
+		}
+	}
+	newer = s.Schedule != nil && s.Schedule.Created > at.Unix() || s.CancelAt != 0 && s.CanceledAt > at.Unix()
+	for _, i := range last {
 		// Another change since, whatever became of it.
-		newer = newer || !mine && i.BillingReason == stripe.InvoiceBillingReasonSubscriptionUpdate && i.Created > at.Unix()
+		newer = newer || !mine(i) && i.BillingReason == stripe.InvoiceBillingReasonSubscriptionUpdate && i.Created > at.Unix()
 	}
 	return made, newer, nil
 }
@@ -491,7 +504,8 @@ func periodStart(s *stripe.Subscription) time.Time {
 // Change has these prices hold from now on, for the sum that a Preview counted at a moment.
 // It ends with pay.ErrNotActive where the subscription isn't paid, and with pay.ErrChanged
 // where something else was chosen since (one that was made is still "done" for a day), or where
-// it wasn't made and its moment is more than an hour old or from an earlier month. A new
+// it wasn't made and its moment is more than an hour old or from an earlier month, and where
+// the moment is more than a minute ahead or not before the end of the paid month. A new
 // card is a new wish and needs a new key: under the old one the bank's first answer holds.
 func (c *Client) Change(ctx context.Context, wish, subscription string, prices []string, at time.Time) (pay.Result, error) {
 	ctx, done := within(ctx)
@@ -505,6 +519,15 @@ func (c *Client) Change(ctx context.Context, wish, subscription string, prices [
 		}
 		if s.Status != stripe.SubscriptionStatusActive {
 			return pay.ErrNotActive
+		}
+		// From a moment ahead the days left would cost next to nothing.
+		now := c.now()
+		if at.Sub(now) > skew || !at.Before(paidUntil(s)) {
+			return pay.ErrChanged
+		}
+		at := at // of this try
+		if at.After(now) {
+			at = now
 		}
 		if result, ok := toConfirm(s); ok && waitsFor(s, prices) {
 			out = result

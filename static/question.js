@@ -72,7 +72,22 @@
     no.focus(); // Enter alone does nothing that can't be undone
   }
 
-  function asking() { var box = $('.question'); return !!(box && box.open); }
+  function asking() { var box = $('.question:not([aria-modal])'); return !!(box && box.open); }
+
+  // A box with a form of its own, which a page or the side panel brings. The
+  // server sends it open; here it is made modal, so that the keyboard stays
+  // inside, and Escape is its way out, the link that the script closes it by.
+  var OVER = '.question[aria-modal]';
+  function showOver(box) {
+    if (!box.showModal) return;
+    box.removeAttribute('open');
+    box.showModal();
+    box.addEventListener('cancel', function (e) {
+      e.preventDefault();
+      var out = $('[data-drawer-close]', box);
+      if (out) out.click();
+    });
+  }
 
   document.addEventListener('submit', function (e) {
     var form = e.target;
@@ -88,7 +103,7 @@
     var named = by && by.getAttribute('data-confirm-names');
     var typed = named && form.elements[named] ? form.elements[named].value.replace(TURNS, '').trim() : '';
     if (typed) text = by.getAttribute('data-confirm-named').replace('{}', function () { return typed; });
-    var box = $('.question');
+    var box = $('.question:not([aria-modal])');
     // What says that nobody was asked stays out of what is sent after a yes.
     var unasked = function (off) { $$('[data-ask]', form).forEach(function (el) { el.disabled = off; }); };
     // Where the page's box can't be shown, or a yes could not send the form

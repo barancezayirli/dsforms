@@ -123,3 +123,31 @@ func hidden(text string, values ...string) string {
 	}
 	return text
 }
+
+// TestACommandReadsStripesTwoAsTheServiceDoes: both, neither, or why not.
+func TestACommandReadsStripesTwoAsTheServiceDoes(t *testing.T) { // T20
+	for name, tc := range map[string]struct {
+		key, secret string
+		set         bool
+		says        string
+	}{
+		"both":      {madeUpKey, madeUpSecret, true, ""},
+		"neither":   {"", "", false, ""},
+		"one alone": {madeUpKey, "", false, "STRIPE_WEBHOOK_SECRET"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("STRIPE_KEY", tc.key)
+			t.Setenv("STRIPE_WEBHOOK_SECRET", tc.secret)
+			key, secret, err := Stripe()
+			if tc.says == "" && err != nil || tc.says != "" && (err == nil || !strings.Contains(err.Error(), tc.says)) {
+				t.Fatalf("it says %v, want %q", err, tc.says)
+			}
+			if (key == tc.key && secret == tc.secret && key != "") != tc.set || !tc.set && key+secret != "" {
+				t.Errorf("it gives a key %v and a secret %v", key != "", secret != "")
+			}
+			if err != nil {
+				noneOf(t, err.Error(), madeUpKey)
+			}
+		})
+	}
+}

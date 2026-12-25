@@ -49,6 +49,7 @@ var fromAnywhere = map[string]string{
 	"/mcp":            "agents, which have a token and no cookie",
 	"/oauth/register": "apps, before anybody has let them in",
 	"/oauth/token":    "apps, which show a code or a token and no cookie",
+	newsAt:            "Stripe, which proves each of its news and has no cookie",
 }
 
 // postSaying is a post with these headers.
@@ -127,7 +128,11 @@ var inAPath = regexp.MustCompile(`\{[^}]*\}`)
 // new one is among them by itself, with somebody signed in who may do everything.
 func TestEveryPostOfTheServiceComesFromItsOwnPages(t *testing.T) { // ORG-AC34, ORG-AC29
 	t.Parallel()
-	h := theService(t, withApps)
+	stripe, _ := aStripe(t)
+	h := theService(t, func(d *hostedDeps) {
+		withApps(d)
+		d.paidAt(t, stripe)
+	})
 	var routes []string
 	open, pages := 0, 0
 	if err := chi.Walk(h.Handler.(chi.Router), func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {

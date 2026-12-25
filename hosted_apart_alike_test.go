@@ -105,6 +105,9 @@ func showsItsOwn(t *testing.T, both bool) {
 		look := func(path, from string, a answer) {
 			if both { // whose menu has the other one, and nothing else of it
 				a.body = withoutInMenu(a.body, sides[1-i].id, w.nameOf(sides[1-i].id))
+				if path == v.root+deletePage { // it says what somebody leaves with their account
+					a.body = strings.ReplaceAll(a.body, w.nameOf(sides[1-i].id), "")
+				}
 			}
 			seen["GET "+strings.TrimPrefix(routeOf(table, "GET", path), v.root)] += a.body
 			staysIn(t, path+", linked from "+from+",", v.root, a)
@@ -231,7 +234,7 @@ func inTwoTabs(t *testing.T, part, parts int) {
 	w.settled() // whoever looks at a message has read it
 	w.ofOwn.Back()
 	w.ofOther.Back()
-	w.ofMain.Back()
+	w.mainBack()
 	sent := 0
 	for n, name := range slices.Sorted(maps.Keys(tabs[0].offers)) {
 		if n%parts != part || !strings.HasPrefix(name, "POST /admin/") || name == "POST /admin/logout" || name == "POST /admin/login" {
@@ -275,7 +278,7 @@ func inTwoTabs(t *testing.T, part, parts int) {
 			}
 			w.ofOwn.Back()
 			w.ofOther.Back()
-			w.ofMain.Back()
+			w.mainBack()
 			v.hold(auth.CookieName, w.session)
 		}
 	}

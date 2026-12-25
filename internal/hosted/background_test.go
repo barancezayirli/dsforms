@@ -505,6 +505,8 @@ type setup struct {
 	polls   time.Duration    // how often a sender asks its queue by itself, 0 is as usual
 	still   bool             // no sender asks its queue by itself, not even at first
 	behind  int              // places of the work behind, as orgs.Limits.Behind
+	till    hosted.Till      // Stripe, nil where it isn't set up
+	opens   func(id string)  // called as a database is opened, which goes on when it returns
 }
 
 // starts is a start of the program. Nothing goes on by itself until the test says Start.
@@ -548,6 +550,9 @@ func (f *folder) starts(s setup) *running {
 			r.mu.Lock()
 			r.ready[o.ID]++
 			r.mu.Unlock()
+			if s.opens != nil {
+				s.opens(o.ID)
+			}
 			if r.life != nil { // so that each question can be refused
 				o.Store.DB().SetMaxIdleConns(0)
 				r.mu.Lock()
@@ -572,7 +577,7 @@ func (f *folder) starts(s setup) *running {
 		accounts = hosted.New(hosted.Options{Store: r.base, Mailer: owners{f.outside}, Work: r.work, BaseURL: "https://forms.example/", Contact: f.asked, Now: s.clock})
 	}
 	r.Background = hosted.NewBackground(hosted.BackgroundOptions{Main: r.base, Orgs: r.orgs, Work: r.work, Now: s.clock, Nightly: s.nightly, AtOnce: s.atOnce,
-		Webhook: chats{f.outside}, Accounts: accounts,
+		Webhook: chats{f.outside}, Accounts: accounts, Till: s.till,
 		Emails: func(string) hosted.Emails {
 			if s.noMail {
 				return nil

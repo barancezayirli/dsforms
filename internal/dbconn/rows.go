@@ -1,6 +1,7 @@
 package dbconn
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -19,24 +20,40 @@ type Querier interface {
 // All asks q one question and scans every row of the answer, or gives none: a list that
 // left out a row that can't be read would be shorter without a word.
 func All[T any](q Querier, scan func(RowScanner) (T, error), query string, args ...any) ([]T, error) {
-	rows, err := q.Query(query, args...)
+	var out []T
+	err := Each(q, scan, func(one T) error {
+		out = append(out, one)
+		return nil
+	}, query, args...)
 	if err != nil {
 		return nil, err
 	}
+	return out, nil
+}
+
+// Each asks q one question and does do with each row of the answer as it is read, for an
+// answer that is not to be held whole. It ends at the first error, do's too, which is given
+// back as it is. A nil error says that every row was read and done with.
+func Each[T any](q Querier, scan func(RowScanner) (T, error), do func(T) error, query string, args ...any) error {
+	rows, err := q.Query(query, args...)
+	if err != nil {
+		return err
+	}
 	defer rows.Close()
 
-	var out []T
 	for rows.Next() {
 		one, err := scan(rows)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		out = append(out, one)
+		if err := do(one); err != nil {
+			return err
+		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return err
 	}
-	return out, nil
+	return rows.Close()
 }
 
 // Write does all that do writes, or nothing of it: a *DB gives it its turn from the start,
@@ -98,4 +115,10 @@ func List[T string | int](values []T) string {
 		return "[]"
 	}
 	return string(b)
+}
+
+// Reading begins a transaction that only reads. It takes no turn to write, so whoever writes
+// meanwhile does not wait for it.
+func Reading(ctx context.Context, db *sql.DB) (*sql.Tx, error) {
+	return db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 }

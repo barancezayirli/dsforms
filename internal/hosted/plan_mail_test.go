@@ -224,14 +224,15 @@ func TestAnEmailToAWaitlistStopsWithEmailsAndGoesOnWithThem(t *testing.T) { // O
 		at   time.Time // a moment after that
 	}{
 		"a change of the plan": {last: night.AddDate(1, 0, 0), back: func(f *folder) {
-			support.Passes(3 * day)
+			support.Passes(7 * time.Hour) // a night goes by, and its round
 			f.by(func(m *service.Main) error { return m.EndException(f.ids[0]) })
-		}, at: night.Add(3*day + 7*time.Hour + 2*time.Minute)},
+		}, at: night.Add(day + 2*time.Hour + 2*time.Minute)},
 		"the end of an exception": {last: night, back: func(*folder) {}, at: time.Date(2027, time.March, 16, 0, 2, 0, 0, time.UTC)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			byTheClock(t, 1, func(t *testing.T, f *folder) {
+				support.Passes(12 * time.Hour) // until the evening, before midnight and the next night
 				f.writes(0, five)
 				f.due(f.now(), 0)
 				out := 0

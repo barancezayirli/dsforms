@@ -33,8 +33,9 @@ as before, with plans set by command.
 | `STRIPE_WEBHOOK_SECRET` | The secret Stripe signs its news with: it starts with `whsec_` |
 
 With only one of them, a value that isn't such a key or secret, or a blank anywhere in
-one, the service does not start. It names the setting and never the value. Nothing is
-sold yet: the pages for choosing and paying are still to come.
+one, the service does not start. It names the setting and never the value. With both,
+plans and extras are set up in Stripe ([Selling plans through Stripe](#selling-plans-through-stripe)).
+The pages for choosing and paying are still to come.
 
 ## The first start
 
@@ -77,6 +78,99 @@ formward org exception <organization> none
 - `org exception` gives one organization more, or less, up to and including a last
   day, in place of what its plan has. Its reason stands in `org list`.
 
+With [Stripe set up](#selling-plans-through-stripe), `plan set` and `org plan` are
+refused: plans are changed in Stripe. `org exception` stays.
+
+## Selling plans through Stripe
+
+The names, prices and limits of what you sell are set in Stripe, and Formward takes
+them over. Every number and price below is made up.
+
+### 1. A key
+
+Set `STRIPE_KEY` to a secret key, or to a
+[restricted key](https://docs.stripe.com/keys#limit-access). To take over the list, the
+program only reads products and prices, so it has to be allowed to read both. It
+changes nothing in them. Paying will need more rights. A restricted key has not been
+tried against Stripe yet: run `formward plan check` to see that yours is accepted.
+
+Try everything with a key of Stripe's test mode first. News of the test mode is
+refused with a live key, and the other way round.
+
+### 2. The products
+
+In Stripe's Dashboard, make one product for each plan and each extra, with:
+
+- **a name**, as customers are to read it;
+- **exactly one active price**, recurring each month, one whole sum, with **tax included**
+  ([tax behaviour](https://docs.stripe.com/tax/products-prices-tax-codes-tax-behavior)
+  "inclusive"), in the same currency as all your others;
+- **[metadata](https://docs.stripe.com/metadata)**, which are its settings. A product
+  without `formward` in it is left alone.
+
+For a plan:
+
+| Setting | Value |
+|---|---|
+| `formward` | `plan` |
+| `first` | `yes` on exactly one plan, which costs 0: new organizations get it. On the others leave it out, or `no` |
+| `place` | a number: the lower it is, the earlier the plan is listed. With the same place the cheaper one is first |
+| `forms`, `users` | how many forms and how many people |
+| `submissions` | how many messages and sign-ups in a month (`messages` in the commands) |
+| `held_days` | how long a held message is kept, up to 3650 |
+| `emails` | how many emails in a month |
+| `agents` | `yes` or `no` |
+
+A plan needs each of these but `first`. An extra has `formward` set to `extra`, a
+`place`, and one or more of `forms`, `users`, `submissions` and `emails`: what it adds.
+It costs more than nothing, and at least Stripe's smallest sum, as every plan beside
+the first does.
+
+For example, a first plan at 0 with `formward=plan`, `first=yes`, `place=1`,
+`forms=3`, `users=2`, `submissions=70`, `held_days=9`, `emails=0`, `agents=no`; a plan
+at 11 a month with `formward=plan`, `place=2`, `forms=13`, `users=12`,
+`submissions=170`, `held_days=19`, `emails=40`, `agents=yes`; and an extra at 7 a
+month with `formward=extra`, `place=1`, `emails=430`.
+
+A setting with another name, a number that is not a whole one (`1,000`, `1.5`,
+`unlimited`) or a value left empty is a mistake.
+
+**To change a price**, take two steps, as Stripe never changes one: first add the new
+price to the product, then archive the old one. In between the plan has two prices,
+which is a mistake, so the old one goes on being asked. You are written to only if it
+is still so a minute later.
+
+### 3. The address for news
+
+Add an [endpoint](https://docs.stripe.com/webhooks) in Stripe with the address
+`<BASE_URL>/stripe/news` and the events `product.created`, `product.updated`,
+`product.deleted`, `price.created`, `price.updated` and `price.deleted`. Set
+`STRIPE_WEBHOOK_SECRET` to the signing secret Stripe shows for that endpoint. Stripe
+has to reach the address from the internet.
+
+### 4. See that it is right
+
+```bash
+formward plan check
+```
+
+It reads Stripe and shows what would be sold, or every mistake with the product, the
+setting and the value. It changes nothing and needs no database.
+
+### What the service does with it
+
+- It reads the list when it starts, within a minute of Stripe's news, and each night.
+- **With one mistake nothing of the list is taken over**, also not what you changed
+  rightly: what is sold stays as it was, and one email goes to `CONTACT_EMAIL` for
+  each new mistake, once it is still there at a second look about a minute later.
+- While Stripe can't be reached, the list stays as it was.
+- A changed limit holds at once for everyone who has that plan. Nothing of theirs is
+  deleted. A changed price is for new customers.
+- A product you archive is no longer sold. Who has it keeps it, and its limits are
+  still read from it. Mistakes in an archived product don't count, so archiving a
+  wrong one is how to give it up.
+- Plans made with `plan set` before stay with whoever has them, and are not sold.
+
 ## Emails of a month
 
 A plan's `emails` is how many go out in one calendar month (UTC): the emails about new
@@ -94,6 +188,40 @@ address for its yes) are not counted.
 
 A database from before gets 1,000 for each plan that had either of the two kinds of
 email, and 0 for one that had neither. Set your own number with `plan set`.
+
+## Everything of an organization as one file
+
+An owner can prepare it under Organization, Data: a zip of files that a spreadsheet
+opens, with the forms, messages, held messages, waitlists, sign-ups, filter rules,
+members and what was sent to waitlists. Of what waits, and of held messages over the
+plan, it has the numbers alone. Webhook addresses, passwords, tokens and connected apps
+are not in it.
+
+- It is made behind the page, two at a time in the whole service. Whoever asked gets an
+  email, and only an owner can download it.
+- It is there for seven days after the day it was made, in UTC.
+- The files are in `HOSTED_DIR/exports/`, for the account that runs the service alone.
+  No copy of the service has them: after a restore an owner prepares a new one.
+- A file needs as much free room as the organization's database takes, and 100 MB
+  beside it. With less the page says that it stopped.
+
+## Deleting an account
+
+Somebody deletes their own account on the page of their account, or on "Name your
+organization" when they are in none, with their password. The only owner of an
+organization has to make somebody else an owner first.
+
+- They leave every organization: their sign-ins, access tokens, connected apps, links
+  and the invites they sent end at once. The last account of the service can go too.
+- No message goes to their address from that moment. It is taken off the forms right
+  after, and at night where that failed.
+- The address can sign up again, as one that never had an account. An invite that
+  somebody else sent to it stays.
+- A copy of the service that was made before still has the account. Whoever puts the
+  whole service back from one brings it back with its password, memberships and
+  roles, and it has to be deleted again.
+- An export that was prepared before names them among the members until it goes,
+  seven days after the day it was made at the latest.
 
 ## Organizations: copying the service and putting one back
 
@@ -115,7 +243,8 @@ others are copied, and each that failed is named with its reason) or a restore o
 an organization was cut off (the command names it: run that restore again first).
 An organization made while the copy ran may be missing, and the command names it.
 Only the account that ran the command can read the copy. No session, token,
-connected app, invite or link from an email is in it, but it does hold every
+connected app, invite or link from an email is in it, and nothing of what Stripe
+told, but it does hold every
 submission, sign-up and password hash: treat it as the live data.
 
 ### Putting one organization back
@@ -131,6 +260,10 @@ alone. `formward org list` shows the ids. The service can be running.
   form comes back without one: the command names it, and its page says so.
 - Nothing that waited to be sent in the copy is sent: no email, webhook or chat
   notice. Nobody who has left the organization is written to.
+- An address on a form of the copy is taken off where it is neither a member's,
+  now or before, nor one from outside that was asked for its yes. So the address
+  of an account that was deleted since does not come back. The command says for
+  how many forms.
 - A large organization takes minutes. Its visitors are asked to come again
   meanwhile, and whoever reads it sees what was there before. Nobody else waits.
 - What was there before is copied into `BACKUP_LOCAL_DIR` first, and the command
