@@ -13,17 +13,26 @@ const files = (ending: string) =>
     .filter((f) => f && !f.endsWith('_test.go') && !f.startsWith('.claude/'));
 const text = (file: string) => readFileSync(`${root}${file}`, 'utf8');
 
-/** The addresses that are registered for a method: written there, by a constant of oauth, or one after another in a loop. */
+/** The folder of a file, by which another package names what is in it. */
+const folder = (file: string) => file.split('/').at(-2) ?? '';
+
+/**
+ * The addresses that are registered for a method: written there, by a constant of the same package or of another one, or
+ * one after another in a loop. One that is named by anything else is given as unknown, so that no list has it.
+ */
 export function registered(method: 'Get' | 'Post'): string[] {
-  const go = files('.go').map(text);
-  const constants = Object.fromEntries(go.flatMap((t) => [...t.matchAll(/^\s*(Path\w+)\s*=\s*"([^"]+)"/gm)].map((m) => [m[1]!, m[2]!])));
-  return go.flatMap((t) => [
-    ...[...t.matchAll(new RegExp(`\\.${method}\\("(/[^"]*)"`, 'g'))].map((m) => m[1]!),
-    ...[...t.matchAll(new RegExp(`\\.${method}\\(oauth\\.(Path\\w+)`, 'g'))].map((m) => constants[m[1]!] ?? `the unknown address ${m[1]}`),
-    ...[...t.matchAll(/^(\s*)for _, (\w+) := range \[\]string\{([^\n]*)\} \{\n([\s\S]*?)\n\1\}/gm)]
-      .filter(([, , name, , body]) => body!.includes(`.${method}(${name},`))
-      .flatMap(([, , , list]) => [...list!.matchAll(/"([^"]*)"/g)].map((m) => m[1]!)),
-  ]);
+  const go = files('.go').map((file) => ({ of: folder(file), t: text(file) }));
+  const constants = Object.fromEntries(go.flatMap(({ of, t }) => [...t.matchAll(/^(?:const )?\s*(\w+)\s*=\s*"(\/[^"]*)"/gm)].map((m) => [`${of}.${m[1]}`, m[2]!])));
+  return go.flatMap(({ of, t }) => {
+    const named = (name: string) => constants[name.includes('.') ? name : `${of}.${name}`] ?? `the unknown address ${name}`;
+    const loops = [...t.matchAll(/^(\s*)for _, (\w+) := range \[\]string\{([^\n]*)\} \{\n([\s\S]*?)\n\1\}/gm)].filter(([, , name, , body]) => body!.includes(`.${method}(${name},`));
+    return [
+      ...[...t.matchAll(new RegExp(`\\.${method}\\("(/[^"]*)"`, 'g'))].map((m) => m[1]!),
+      // A flash and a client of HTTP have a method of this name too, and register nothing.
+      ...[...t.matchAll(new RegExp(`(?<!\\b(?:flash|client|http))\\.${method}\\(([a-zA-Z][\\w.]*),`, 'g'))].map((m) => m[1]!).filter((name) => !loops.some(([, , each]) => each === name)).map(named),
+      ...loops.flatMap(([, , , list]) => [...list!.matchAll(/"([^"]*)"|([a-zA-Z][\w.]*)/g)].map((m) => m[1] ?? named(m[2]!))),
+    ];
+  });
 }
 
 export const templateFiles = files('.html').filter((f) => f.startsWith('templates/')).map((f) => f.slice('templates/'.length));
@@ -43,10 +52,13 @@ export function wordsOf(file: string): string[] {
 /** The names of the fields of a template that can be wrong. Such a field is described by `<name>-error`. */
 export const canBeWrong = (file: string) => [...new Set([...template(file).matchAll(/\.At "(\w+)"/g)].map((m) => m[1]!))];
 
+/** A line that speaks to no page: a comment, a header by its name, or the log, to which `say` of a Background writes too. */
+const saysNothing = /^\s*\/\/|\blog\.Print|\bb\.say\(|\.Header(\(\))?\./;
+
 /** What the pages of these files of internal/hosted say that no template has: all that stands in quotes there and reads as a sentence. */
 export function wordsOfTheService(of: (file: string) => boolean): string[] {
   const lines = files('.go').filter((f) => f.startsWith('internal/hosted/') && !f.endsWith('/letters.go') && of(f)).flatMap((f) => text(f).split('\n'));
-  const kept = lines.filter((line) => !/^\s*\/\/|log\.Print|\.Header\(\)/.test(line));
+  const kept = lines.filter((line) => !saysNothing.test(line));
   return wordy(kept.flatMap((line) => [...line.matchAll(/"([^"]*)"/g)].map((m) => m[1]!)).filter((s) => /^[A-Z ].*[a-z]/.test(s)).flatMap((s) => s.split('%s')));
 }
 

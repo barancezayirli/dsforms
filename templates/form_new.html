@@ -9,7 +9,7 @@
 {{if not .NoFields}}<form class="stack narrow" method="POST" action="{{$.Root}}/admin/forms/new">
   <div class="card">
     {{template "field" (dict "Name" "name" "Label" "Name" "Value" .Form.Name "Required" true "Autofocus" .NameFocus "Placeholder" "Contact form" "Error" (.At "name"))}}
-    {{template "field" (dict "Name" "email_to" "Label" "Notify address" "Type" "email" "Value" .Form.EmailTo "Placeholder" "you@example.com" "Hint" "Leave empty to store submissions without emailing anyone.")}}
+    {{template "field" (dict "Name" "email_to" "Label" "Notify address" "Type" "email" "Value" .Form.EmailTo "Autofocus" (.First "email_to") "Placeholder" "you@example.com" "Hint" "Leave empty to store submissions without emailing anyone." "Error" (.At "email_to"))}}
     {{- with .MailBox}}{{template "notice" .}}{{end}}
     {{template "field" (dict "Name" "redirect" "Label" "Redirect after submit" "Value" .Form.Redirect "Autofocus" (.First "redirect") "Placeholder" "https://yoursite.com/thanks" "Hint" "If this is a full URL, it is also the allowlist for _redirect: any page on that origin is accepted." "Error" (.At "redirect"))}}
     {{template "field" (dict "Name" "webhook_url" "Label" "Webhook URL" "Value" .Form.WebhookURL "Autofocus" (.First "webhook_url") "Placeholder" "https://hooks.slack.com/services/…" "Error" (.At "webhook_url"))}}

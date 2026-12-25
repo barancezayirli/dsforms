@@ -230,7 +230,7 @@ func TestAccountsAndConnectionsStandBelowTheStore(t *testing.T) { // ORG-AC29
 // install runs imports it. The commands do, which say nothing of it on an install.
 func TestTheHostedServiceStandsApart(t *testing.T) { // ORG-AC29
 	t.Parallel()
-	ofTheService := []string{"internal/service", "internal/orgs", "internal/hosted"}
+	ofTheService := []string{"internal/service", "internal/orgs", "internal/hosted", "internal/takeout"}
 	may := func(file string) bool {
 		// The helper of the browser tests makes the folder they run on, and is in no program.
 		return file == "hosted.go" || strings.HasPrefix(file, "internal/cli/") || strings.HasPrefix(file, "e2e/support/") ||

@@ -7,6 +7,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -246,7 +247,7 @@ func (h *OverviewHandler) Page(w http.ResponseWriter, r *http.Request) {
 		for _, t := range tallies {
 			p := Percent(t.Hits, maxHits)
 			data.Signals = append(data.Signals, signalBar{
-				Label: RuleLabel(t.Check), Icon: RuleIcon(t.Check),
+				Label: screen.RuleLabel(t.Check), Icon: RuleIcon(t.Check),
 				Hits: t.Hits, Weight: t.Weight, Percent: p,
 			})
 		}

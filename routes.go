@@ -87,11 +87,12 @@ type organizationPages struct {
 	settings, rename, leave, newPage, create                   http.HandlerFunc
 	members, invitePage, invite, role, remove, again, takeBack http.HandlerFunc
 	plan                                                       http.HandlerFunc
+	data, prepare, file                                        http.HandlerFunc
 }
 
 // accountPages is what answers the page of one's own account on the hosted service. The
 // front door, which never passes its gate to them, leaves them nil.
-type accountPages struct{ page, password, email http.HandlerFunc }
+type accountPages struct{ page, password, email, ask, delete http.HandlerFunc }
 
 // sendersKnown is how many pairs of a form and an IP are remembered, for an install and
 // for each organization.
@@ -467,6 +468,9 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 			may(roles.Read).Get("/admin/organization", o.settings)
 			may(roles.Name).Post("/admin/organization", o.rename)
 			may(roles.Read).Post("/admin/organization/leave", o.leave)
+			may(roles.TakeAll).Get("/admin/organization/data", o.data)
+			may(roles.TakeAll).Post("/admin/organization/data", o.prepare)
+			may(roles.TakeAll).Get("/admin/organization/data/file", o.file)
 			may(roles.Read).Get("/admin/organizations/new", o.newPage)
 			may(roles.Read).Post("/admin/organizations/new", o.create)
 			may(roles.People).Get("/admin/members", o.members)
@@ -480,6 +484,8 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 			handler.Open(r.With(g.readable), ownAccount).Get("/admin/account", p.account.page)
 			handler.Open(r.With(g.readable), ownAccount).Post("/admin/account/password", p.account.password)
 			handler.Open(r.With(g.readable), ownAccount).Post("/admin/account/email", p.account.email)
+			handler.Open(r.With(g.readable), ownAccount).Get("/admin/account/delete", p.account.ask)
+			handler.Open(r.With(g.readable), ownAccount).Post("/admin/account/delete", p.account.delete)
 			return
 		}
 		may(roles.People).Get("/admin/users", usersHandler.ListUsers)

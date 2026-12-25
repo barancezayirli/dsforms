@@ -43,7 +43,7 @@ The gate and the browser tests were not run.
 
 | Finding | Where |
 |---|---|
-| I1 | `hosted.go` `stripeTells`: 4 from one place and 16 in all (`ratelimit.AtOnce`), 503 with nothing read, 10 s for a body (`readUntil`). `internal/stripepay/news.go` `mayProve`: a header that can prove nothing is refused before the body is read |
+| I1 | `hosted.go` `stripeTells`: 4 from one place and 64 in all (`ratelimit.AtOnce`), 503 with nothing read, 5 s for a body (`readUntil`). `internal/stripepay/news.go` `mayProve`: a header that can prove nothing is refused before the body is read |
 | M1 | `internal/hosted/till.go`: a stop ends the request to Stripe, and that look says nothing |
 | M2 | a mistake is told once two looks found it (`seenTwice`); one look alone is a reason for the next. Kept in memory: after a start there are two looks again. The guide says how a price is changed |
 | M3 | the line about the secret is for news that can't be proven alone |
@@ -54,3 +54,8 @@ The gate and the browser tests were not run.
 | L1 | with Stripe, "no first plan yet" is said when the first look has ended |
 
 Since M3, news that is refused as too long, broken off, or proven but unreadable writes no line.
+
+After the trial: `bodyInTime` (stop.go) gives whoever is answered before all of their body was read one second for the
+rest (`unreadWithin`), and the log says "there is 1 thing" or "there are 2 things to mend". The writer it wraps does not
+pass on what `MaxBytesReader` tells net/http, which then reads up to 256 KB more of a body that was too large, within
+that second.

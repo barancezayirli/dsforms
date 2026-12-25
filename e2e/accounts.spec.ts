@@ -247,11 +247,12 @@ for (const javaScriptEnabled of [true, false]) {
 
 /** Sentences of the service's own pages that no browser comes to, each with why. */
 const unseen: Record<string, string> = {
-  'Something went wrong': 'the data has to fail; hosted_untold_test.go and TestWhatCanNotBeReadIsNoOldLink make it fail',
-  'Something went wrong and your email was not changed. Try again.': 'as the one before',
+  'Something went wrong and your email was not changed. Try again.': 'the data has to fail; TestAnEmailThatCanNotBeChangedIsSaidToBeAsItWas makes it fail',
   'It worked for 7 days. Ask': 'a week has to pass; TestALinkThatNoLongerWorks lets it pass',
   'to send it again.': 'as the one before',
   'We are sending a link to':'the mail server has to be slow; the test after this one has one that is',
+  'Something to mend in Stripe': 'an email to whoever runs the service, and no page: TestAMistakeHoldsUpTheWholeListAndNothingElse',
+  "The plans and extras that are set up in Stripe couldn't be taken over. What is sold stays as it was until this is mended there.": 'as the one before',
 };
 
 // An install shows none of this, so its lists leave it out (pages.spec.ts, no-script.spec.ts): this comes to all of it.
@@ -467,7 +468,9 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
   for (const file of ofAccounts.templates.filter((f) => f !== 'icons_hosted.html')) saysAll(file, wordsOf(file), canBeWrong(file));
   for (const [file, { says, wrong = [] }] of Object.entries(ofAccounts.partsOf)) saysAll(file, says, wrong);
   const everything = Object.values(seen).join(' ');
-  expect(wordsOfTheService(ofAccounts.sentences).filter((words) => !everything.includes(words) && !(words in unseen)), 'sentences of internal/hosted that were not seen').toEqual([]);
+  const sentences = wordsOfTheService(ofAccounts.sentences);
+  expect(sentences.filter((words) => !everything.includes(words) && !(words in unseen)), 'sentences of internal/hosted that were not seen').toEqual([]);
+  expect(Object.keys(unseen).filter((words) => !sentences.includes(words)), 'on the list of what is not seen, and said nowhere').toEqual([]);
 });
 
 ofTheService.describe('with a mail server that says nothing', () => {

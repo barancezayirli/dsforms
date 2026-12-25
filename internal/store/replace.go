@@ -195,9 +195,13 @@ type Named struct {
 
 // Replacement is what else the write of Replace does.
 type Replacement struct {
-	Stop   []string // addresses that no form sends to from then on
-	Mark   int32    // noted with the write, so that whether it was made can be asked
-	Months []Month  // counts of months that the database has not, as where it is new
+	Stop []string // addresses that no form sends to from then on
+	// Known are the addresses that are somebody's: where it is not nil, no form sends to
+	// any other one from then on.
+	Known  []string
+	Off    *int    // where not nil, is given how many forms send no email now for the two
+	Mark   int32   // noted with the write, so that whether it was made can be asked
+	Months []Month // counts of months that the database has not, as where it is new
 }
 
 // Month is what was counted in one month.
@@ -281,15 +285,21 @@ func (r Restoring) Also(also Replacement) error {
 }
 
 func alsoDo(tx *sql.Tx, also Replacement) error {
-	if _, err := stopTelling(tx, also.Stop...); err != nil {
+	stopped, err := stopSending(tx, func(f Form) bool {
+		return writesTo(f, also.Stop) || also.Known != nil && mailbox(f.EmailTo) != "" && !writesTo(f, also.Known)
+	})
+	if err != nil {
 		return err
+	}
+	if also.Off != nil {
+		*also.Off = len(stopped)
 	}
 	for _, m := range also.Months {
 		if _, err := tx.Exec("INSERT INTO main.tally (month, accepted, held) VALUES (?, ?, ?)", m.Month, m.Accepted, m.Held); err != nil {
 			return fmt.Errorf("put in the counts of %s: %w", m.Month, err)
 		}
 	}
-	_, err := tx.Exec(fmt.Sprint("PRAGMA main.user_version = ", also.Mark))
+	_, err = tx.Exec(fmt.Sprint("PRAGMA main.user_version = ", also.Mark))
 	return err
 }
 

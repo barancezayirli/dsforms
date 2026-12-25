@@ -44,6 +44,17 @@ type OrganizationData struct {
 	Ask    Question // before leaving
 	Mistakes
 	Error string
+
+	Tabs       bool       // whoever looks has the tab "Data" beside this one
+	OnlyOwners []string   // who can export everything, for one who is told and can't
+	Export     *ExportBox // the tab "Data" is shown in place of the settings
+}
+
+// ExportBox is the file with everything of an organization.
+type ExportBox struct {
+	Making      string // what is said while one is made
+	Failed      bool
+	File, About string // of the one that is there, "" for none
 }
 
 // PersonRow is one member on members.html.

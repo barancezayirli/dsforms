@@ -86,6 +86,13 @@ func (m *moment) GetUserByUsername(email string) (access.User, error) {
 	return m.people.GetUserByUsername(email)
 }
 
+func (m *moment) CheckPassword(email, password string) (access.User, error) {
+	if err := m.at("CheckPassword"); err != nil {
+		return access.User{}, err
+	}
+	return m.people.CheckPassword(email, password)
+}
+
 func (m *moment) CreateSession(u access.User, life time.Duration) (string, error) {
 	if err := m.at("CreateSession"); err != nil {
 		return "", err
@@ -360,6 +367,31 @@ func TestALinkToAnotherEmailAsksWhoHasNoSession(t *testing.T) { // ORG-AC34, ORG
 }
 
 // ---- another email ----
+
+// TestAnEmailThatCanNotBeChangedIsSaidToBeAsItWas: what was typed stays there to be sent
+// again, no link goes out, and none of it counts as a wrong password.
+func TestAnEmailThatCanNotBeChangedIsSaidToBeAsItWas(t *testing.T) { // ORG-AC6
+	t.Parallel()
+	p := open(t)
+	p.verified()
+	p.account()
+	const to, moved = "/admin/account/email", "moved@people.example"
+	form, sent := url.Values{"email": {moved}, "email_password": {password}}, p.mails()
+	p.before("CheckPassword", broken, func() {
+		for range 6 { // one more than there are tries
+			p.breaks("POST", to, form)
+			p.says("POST", to, form, 500, "Something went wrong and your email was not changed. Try again.")
+			p.says("POST", to, form, 500, `value="`+moved+`"`)
+		}
+	})
+	if n := p.mails() - sent; n != 0 {
+		t.Errorf("ORG-AC6 %d emails went out about a change that was not made", n)
+	}
+	p.says("POST", to, form, 302, "")
+	if got := p.last(); got.to != moved || p.mails() != sent+1 {
+		t.Errorf("ORG-AC6 sent again there are %d emails, the last to %q", p.mails()-sent, got.to)
+	}
+}
 
 // TestAnAddressThatIsTakenAnswersAsAnyOther, before the link is sent and before it is used.
 // Nobody else's account is touched.

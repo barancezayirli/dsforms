@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -76,6 +78,8 @@ var callsOf = map[string][]call{
 	"GET /admin/account":           {{no: noID}},
 	"POST /admin/account/email":    {{no: noID}},
 	"POST /admin/account/password": {{no: noID}},
+	"GET /admin/account/delete":    {{no: noID}},
+	"POST /admin/account/delete":   {{no: noID}},
 
 	"GET /admin/forms":                {{no: noID}},
 	"GET /admin/forms/new":            {{no: noID}},
@@ -147,6 +151,9 @@ var callsOf = map[string][]call{
 	"POST /admin/members/invites/{id}/again": {{path: "/admin/members/invites/<invite>/again"}},
 	"POST /admin/members/invites/{id}/back":  {{path: "/admin/members/invites/<invite>/back"}},
 	"GET /admin/plan":                        {{no: noID}},
+	"GET /admin/organization/data":           {{no: noID}},
+	"POST /admin/organization/data":          {{no: noID}},
+	"GET /admin/organization/data/file":      {{no: noID}},
 
 	"* /f/{formID}":     {{path: "/f/<own form>", fields: fieldsWith("message", "zz-new"), no: ofVisitors}},
 	"* /w/{waitlistID}": {{path: "/w/<own waitlist>", fields: fieldsWith("email", "zz-new@example.org"), no: ofVisitors}},
@@ -164,6 +171,7 @@ var callsOf = map[string][]call{
 	"GET /verify/done":       {{no: ofTheDoor}},
 	"GET /reset/done":        {{no: ofTheDoor}},
 	"GET /address/done":      {{no: ofTheDoor}},
+	"GET /account/deleted":   {{no: ofTheDoor}},
 	"GET /notify/done":       {{no: ofTheDoor}},
 	"GET /verify/":           {{no: oneIsSecret}},
 	"POST /verify/":          {{no: oneIsSecret}},
@@ -204,14 +212,16 @@ func callsOfRoute(name string) []call {
 }
 
 // theShares are the parts of the walk, which go side by side: a call is in the first that its
-// address fits, with what it does to picked ones, and one that is added later is in the last.
+// address fits, with what it does to picked ones and the first of them, and one that is added
+// later is in the last.
 var theShares = []struct {
 	name string
 	of   *regexp.Regexp
 }{
 	{"forms", regexp.MustCompile(`^/admin/forms(/new|/\{id\}(/edit|/delete|/export|/test-webhook|/send-link)?)?$`)},
 	{"messages", regexp.MustCompile(`^/admin/(forms|submissions|search)\b`)},
-	{"picked ones to delete", regexp.MustCompile(`^/admin/quarantine/(delete|picked delete)$`)},
+	{"picked ones to delete", regexp.MustCompile(`^/admin/quarantine/(delete$|picked delete )`)},
+	{"picked ones with one of the inbox", regexp.MustCompile(`^/admin/quarantine/picked \w+ <message>`)},
 	{"picked ones", regexp.MustCompile(`^/admin/quarantine/picked `)},
 	{"held ones and rules", regexp.MustCompile(`^/admin/(quarantine|rules)\b`)},
 	{"waitlists", regexp.MustCompile(`^/admin/waitlists\b`)},
@@ -224,7 +234,7 @@ var theShares = []struct {
 func shareOf(name string, c call) string {
 	_, path, _ := strings.Cut(name, " ")
 	if do := c.fields.Get("do"); do != "" {
-		path += " " + do
+		path += " " + do + " " + c.fields.Get("ids")
 	}
 	for _, one := range theShares {
 		if one.of.MatchString(path) {
@@ -294,6 +304,7 @@ type twins struct {
 	strange []string       // what of the other one no answer may hold
 	// What the databases hold, to compare with and to go back to.
 	ofOwn, ofOther, ofMain *dbfail.Kept
+	files                  map[string]string // those made for owners, which rows of the main database name
 }
 
 // neverLike is an id of the same shape that nobody ever had.
@@ -373,6 +384,8 @@ func twoApart(t *testing.T, both bool, more ...func(w *twins)) *twins {
 	for _, add := range more {
 		add(w)
 	}
+	h.hasItsFile(h.mia, h.box)
+	h.hasItsFile(h.mia, h.acme) // which is the one used last then
 	h.usedLast(w.who, h.acme)
 	h.databaseNoted(h.acme)
 	h.databaseNoted(h.box)
@@ -380,8 +393,30 @@ func twoApart(t *testing.T, both bool, more ...func(w *twins)) *twins {
 	h.sendsNoMore(h.acme)
 	h.in(h.acme, func(s *store.Store) { w.ofOwn = dbfail.Keep(t, s.DB()) })
 	h.in(h.box, func(s *store.Store) { w.ofOther = dbfail.Keep(t, s.DB()) })
-	w.ofMain = dbfail.Keep(t, h.main.DB())
+	w.ofMain, w.files = dbfail.Keep(t, h.main.DB()), h.onTheDisk()
 	return w
+}
+
+// mainBack puts the main database back, and with it the files that its rows name.
+func (w *twins) mainBack() {
+	w.t.Helper()
+	w.ofMain.Back()
+	now := w.onTheDisk()
+	for name := range now {
+		if _, was := w.files[name]; !was {
+			if err := os.Remove(filepath.Join(w.dir, "exports", name)); err != nil {
+				w.t.Fatal(err)
+			}
+		}
+	}
+	for name, content := range w.files {
+		if is, there := now[name]; there && is == content {
+			continue
+		}
+		if err := os.WriteFile(filepath.Join(w.dir, "exports", name), []byte(content), 0o600); err != nil {
+			w.t.Fatal(err)
+		}
+	}
 }
 
 // settled waits until nothing is under way any more, but for what a test holds up itself.
@@ -531,7 +566,7 @@ func (w *twins) asksOnce() {
 	w.consent.Set("scopes", "read")
 	w.consent.Set("action", "allow")
 	w.settled() // the page is noted as looked at, which is not what is asked here
-	w.ofMain.Back()
+	w.mainBack()
 }
 
 // beside gives a request every name that a parameter with an id has anywhere, but for those it
@@ -632,7 +667,7 @@ func (w *twins) leaves(what string, out *outcome, aside *regexp.Regexp) {
 		w.ofOwn.Back()
 	}
 	if main != "" {
-		w.ofMain.Back()
+		w.mainBack()
 	}
 	out.answer = withOpenCookies(out.answer)
 }
@@ -740,8 +775,9 @@ func withoutInMenu(body, id, name string) string {
 }
 
 // asWhoeverIsInBoth is an answer without what whoever owns the other one too is rightly told of
-// it: its line in the menu, its name and address where they choose one for an app, and that
-// they are led to it, with a word of it, when they left this one.
+// it: its line in the menu, its name and address where they choose one for an app or are asked
+// whether to leave both with their account, and that they are led to it, with a word of it, when
+// they left this one.
 func (w *twins) asWhoeverIsInBoth(o outcome) outcome {
 	const name = "Boxworks zz-box"
 	if path, _, _ := strings.Cut(o.path, "?"); strings.HasSuffix(path, "/admin/organization/leave") && o.to == rootOf(w.box)+"/admin" {
@@ -752,7 +788,7 @@ func (w *twins) asWhoeverIsInBoth(o outcome) outcome {
 		}
 	}
 	return o.with(func(text string) string {
-		if strings.HasPrefix(o.path, "/oauth/authorize") {
+		if path, _, _ := strings.Cut(o.path, "?"); strings.HasPrefix(path, "/oauth/authorize") || strings.HasSuffix(path, deletePage) {
 			return strings.NewReplacer(name, "", w.box, "").Replace(text)
 		}
 		return withoutInMenu(text, w.box, name)
@@ -798,7 +834,11 @@ func TestNoRouteTellsWhetherAnothersIsThere(t *testing.T) { // ORG-AC9, ORG-R6, 
 						}
 					}
 				}
-				if w.asked < 20 {
+				least := 20
+				if strings.HasPrefix(share.name, "picked ones") {
+					least = 10 // each has a call or two
+				}
+				if w.asked < least {
 					t.Errorf("only %d requests were made", w.asked)
 				}
 			})
@@ -1033,7 +1073,7 @@ func asksForAsMuch(t *testing.T, share string) {
 					})
 				})
 				w.ofOwn.Back()
-				w.ofMain.Back()
+				w.mainBack()
 				return n
 			}
 			theirs, nobodys := count("other's"), count("never")

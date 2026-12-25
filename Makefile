@@ -35,11 +35,12 @@ lint:
 	go vet ./... ./testdata/upgrade/...
 	go build -o /dev/null .
 
+# The gofmt of that version too: another one sets some lines otherwise.
 fmt:
-	gofmt -w $$(git ls-files '*.go')
+	"$$(go env GOROOT)/bin/gofmt" -w $$(git ls-files '*.go')
 
 fmt-check:
-	@out=$$(gofmt -l $$(git ls-files --cached --others --exclude-standard '*.go')); [ -z "$$out" ] || { echo "not gofmt-clean:"; echo "$$out"; exit 1; }
+	@out=$$("$$(go env GOROOT)/bin/gofmt" -l $$(git ls-files --cached --others --exclude-standard '*.go')) && [ -z "$$out" ] || { echo "not gofmt-clean:"; echo "$$out"; exit 1; }
 
 # The gates' tests; a task leaves out the ones marked slow. Results also go to work/test/ as JSON, which run-gates.sh reads to name a failed test.
 test-changed:

@@ -57,6 +57,10 @@ type BackgroundOptions struct {
 	// Till is where plans and extras are paid, and nil where Stripe isn't set up.
 	Till Till
 
+	// Exports are the files with everything of an organization: a start takes up what was
+	// cut off, and each night removes what is past its time. Nil is none.
+	Exports *Exports
+
 	// Nightly is what the round does of each organization beside its own, and beside the
 	// look at its limits.
 	Nightly []Nightly
@@ -98,6 +102,9 @@ type Background struct {
 	// notices is how many organizations are being told of one message or sign-up at
 	// one moment: they take turns, so that one with many holds up no other.
 	notices *broadcaster.Turns
+
+	// leaving has the forms of deleted accounts seen to one account at a time (Left).
+	leaving chan struct{}
 
 	// limitMail has one sending of the emails of limits wait for its turn for each
 	// organization.
@@ -166,7 +173,8 @@ func NewBackground(o BackgroundOptions) *Background {
 		o.AtOnce = usualAtOnce
 	}
 	b := &Background{now: func() time.Time { return o.Now().UTC() }, turns: broadcaster.NewTurns(o.AtOnce),
-		freed: make(chan struct{}, 1), senders: map[string]*broadcaster.Worker{}, sending: map[string]bool{}, failed: map[string]string{},
+		leaving: make(chan struct{}, 1),
+		freed:   make(chan struct{}, 1), senders: map[string]*broadcaster.Worker{}, sending: map[string]bool{}, failed: map[string]string{},
 		looking: map[string]bool{}, notes: map[string]*mailNote{}, awaited: map[string]chan struct{}{},
 		notices:       broadcaster.NewTurns(min(o.AtOnce, max(1, o.Orgs.Limit()/2))),
 		welcomes:      slowly(welcomesToOne, 24*time.Hour/welcomesToOne, o.Now, o.Work),
@@ -197,6 +205,10 @@ func nextRound(after time.Time) time.Time {
 // Start has all of it done at its time, until a stop begins.
 func (b *Background) Start() {
 	work, ctx := b.o.Work, context.Background()
+	// Before anything is asked, and before the first round.
+	if b.o.Exports != nil {
+		b.o.Exports.Recover()
+	}
 	// Counted under no name: a stop waits for the piece that is under way, and what
 	// goes out is counted by itself.
 	work.At("", nextRound, func() { b.Round(ctx) })
@@ -262,6 +274,9 @@ func (b *Background) Round(ctx context.Context) {
 		log.Printf("night: %v", err)
 	}
 	deletes := err == nil && (last.IsZero() || began.Sub(last) >= deleteAfter && began.Sub(last) <= deleteWithin)
+	if b.o.Exports != nil && deletes {
+		b.o.Exports.Sweep(began)
+	}
 	sum := new(night)
 	var told sync.WaitGroup
 	// The tallies of many organizations are written at once: visitors wait for the same turn
@@ -1096,4 +1111,32 @@ func (q queued) BroadcastToWaitlist(one store.Broadcast, shown *int) (n int, err
 		return err
 	})
 	return n, err
+}
+
+// Left takes the addresses of those who just left off the forms of these organizations,
+// behind the request that had them leave. However many leave at once, one organization is
+// opened for it at a time. What fails or a stop cuts off is done at night.
+func (b *Background) Left(organizations []string) {
+	b.o.Work.Go("who left", func() {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		takeBack := b.o.Work.AtStop("who left", cancel)
+		defer takeBack()
+		select {
+		case b.leaving <- struct{}{}:
+			defer func() { <-b.leaving }()
+		case <-ctx.Done():
+			return
+		}
+		for _, id := range organizations {
+			if ctx.Err() != nil || b.o.Work.Stopped() {
+				return
+			}
+			if err := b.o.Orgs.UseBehind(ctx, id, func(o *orgs.Org) error {
+				return SettleLeavers(b.o.Main, o.ID, o.Store)
+			}); err != nil {
+				log.Printf("who left organization %s: %s", id, withoutPaths(err))
+			}
+		}
+	})
 }

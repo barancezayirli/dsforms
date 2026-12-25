@@ -41,7 +41,7 @@
       // drawer open — and preventDefault there left a link that did nothing at
       // all. Falling through to the href makes it navigate, which is what it
       // says it does.
-      if (!$('#drawer-root .drawer')) return;
+      if (!$('#drawer-root .drawer, #drawer-root .question')) return;
       e.preventDefault(); closeDrawer(false); return;
     }
 
@@ -241,3 +241,4 @@
   $$('[data-bulk]').forEach(refreshBulk);
   adoptHeld();
   markRows();
+  $$(OVER).forEach(showOver);

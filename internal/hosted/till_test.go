@@ -328,7 +328,8 @@ func TestAMistakeHoldsUpTheWholeListAndNothingElse(t *testing.T) { // PAY-AC3, P
 	s.hasWritten("at the first look at a mistake", 0) // it may be half of a change
 	r.catchesUp()
 	mail := s.hasWritten("with a mistake that is still there", 1)
-	s.names("the email about a mistake:", mail, "Small", "forms", "1,000")
+	s.names("the email about a mistake:", mail, "Small", "forms", "1,000", "Something to mend in Stripe",
+		"The plans and extras that are set up in Stripe couldn't be taken over. What is sold stays as it was until this is mended there.")
 	if strings.Contains(mail, stripetest.Key) || strings.Contains(mail, stripetest.Secret) {
 		t.Error("PAY-R15 the email has a secret in it")
 	}
@@ -1156,6 +1157,7 @@ func TestTheLogSaysOnceThatThereIsSomethingToMend(t *testing.T) { // PAY-AC3, PA
 	s := newShop(t, 0)
 	r := s.opens()
 	r.catchesUp()
+	mends := map[string]string{"1": "there is 1 thing to mend in Stripe", "2": "there are 2 things to mend in Stripe", "3": "there are 3 things to mend in Stripe"}
 	lines := func(what, wrong string, looks int, settings ...string) string {
 		t.Helper()
 		for _, one := range settings {
@@ -1171,8 +1173,8 @@ func TestTheLogSaysOnceThatThereIsSomethingToMend(t *testing.T) { // PAY-AC3, PA
 		for line := range strings.Lines(said) {
 			if strings.Contains(line, "formward plan check") {
 				n++
-				if !strings.Contains(line, wrong+" thing") || !strings.Contains(line, "in Stripe") {
-					t.Errorf("PAY-AC3 %s the line doesn't say that %s are to mend in Stripe: %s", what, wrong, line)
+				if want := mends[wrong]; want == "" || !strings.Contains(line, want) {
+					t.Errorf("PAY-AC3 %s the line doesn't say %q: %s", what, want, line)
 				}
 			}
 		}

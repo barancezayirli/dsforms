@@ -121,7 +121,7 @@ func TestTheMainDatabaseHasNoTableForMessages(t *testing.T) { // ORG-AC29
 	w.must(rows.Err())
 	want := append([]string{"email_links", "terms_accepted", "organizations", "members", "invites",
 		"addresses", "plans", "exceptions", "usage", "rounds", "to_look_at", "mail_due", "leavers", "former_emails", "limit_emails", "notice_addresses",
-		"extras", "subscription_extras", "emails_used",
+		"extras", "subscription_extras", "emails_used", "exports",
 		// What Stripe told, by its ids, and what whoever runs the service has typed wrongly there.
 		"stripe_news", "stripe_mistakes", "subscriptions", "deleted_organizations", "second_subscriptions", "stripe_warnings"}, access.Tables...)
 	slices.Sort(want)

@@ -153,6 +153,9 @@ type PageData struct {
 	// "degraded-notice" define directly.
 	Degraded bool
 
+	// Behind says that a box lies over the page, so that nothing under it can be reached.
+	Behind bool
+
 	// FocusElsewhere is set by a page that puts the focus on something of its
 	// own after an action. Without it the notice of what happened takes it.
 	FocusElsewhere bool
@@ -356,6 +359,9 @@ func (b *Base) dbStatus() DBStatus {
 	status.Size = humanBytes(total)
 	return status
 }
+
+// HumanBytes is a size as a person reads it, for the pages and emails of other packages.
+func HumanBytes(n int64) string { return humanBytes(n) }
 
 // humanBytes formats a file size for display. Deliberately coarse — the sidebar
 // card is a glance, not a metric.

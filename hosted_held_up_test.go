@@ -69,7 +69,7 @@ func TestNobodyWaitsForTheDatabaseOfAnother(t *testing.T) { // ORG-AC30, ORG-AC9
 						w.settled()
 					})
 					w.ofOwn.Back()
-					w.ofMain.Back()
+					w.mainBack()
 				}
 			}
 			if waited == 0 && share.name != "the door" {

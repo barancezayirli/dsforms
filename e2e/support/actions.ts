@@ -374,6 +374,7 @@ export const actions: Record<string, Action[]> = {
 export const notFromAPage: Record<string, string> = {
   '/oauth/token': 'an app asks for its token there',
   '/oauth/register': 'an app says there what it is called',
+  '/stripe/news': 'Stripe says there what has changed, to the hosted service alone',
 };
 
 /**

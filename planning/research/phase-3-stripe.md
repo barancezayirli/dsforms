@@ -77,5 +77,14 @@ The answers are in internal/stripepay/stripetest/testdata, with made-up names in
 - `[⚠]` What a customer can change with Link outside of our pages. The design doesn't count on it (E25: the next look writes down what Stripe says).
 - `[DOC]` The header of signed news. The `stripe` command would have used a login of its own, so it wasn't used. The proof is made as Stripe documents it, and is the same that its own library makes.
 - `[⚠]` What Stripe's message about a wrong key shows of it. The tests take it that its first and last letters are there, so none of the message goes into our log.
-- `[DOC]` A dispute that is won or lost.
+- `[DOC]` A dispute that is lost. (Won: tried, see the end.)
 - `[⚠]` The smallest sum in another currency than ours.
+
+## Asked again on 2026-12-25 [RAN]
+
+- Subscriptions, or invoices, of a customer that this account never had: 400 `resource_missing` with `param: customer`, not an empty list. Of a customer that was deleted: an empty list.
+- One subscription that this account never had: 404 `resource_missing`.
+- After the customer's email was changed, the next invoice has the new one as `customer_email`; the card's billing email stays the old one. `receipt_email` is empty on both. Receipts of Managed Payments are sent by Link "directly to the customer" [DOC: docs.stripe.com/payments/managed-payments]. Which address that email itself goes to can't be seen in test mode [⚠]: to be looked at with the first live payment.
+- `[RAN]` **Over a turn (2026-12-25).** `pending_update.expires_at` is the earlier of 23 hours and the subscription's turn. At the turn the change that waits is gone and its invoice void, and the month goes on at the old price: nothing can be paid late. A difference under 0.50 USD isn't asked of the bank: the change is done at once, its invoice says "paid" with 0 paid, and the sum goes to the customer's balance.
+- `[RAN]` A schedule takes a price that is no longer for sale, whether it was archived before or after it was noted, and charges it on the 1st.
+- `[RAN]` **A dispute that was won** (evidence `winning_evidence`): the dispute says `won` and its `balance_transactions` have the sum taken and given back, but the charge says `disputed: true` for good. So whether money is lost is read from the dispute's own `status` (`won` and `warning_closed` lose none), never from the charge's mark. The list of disputes takes `charge` and `payment_intent` as filters.

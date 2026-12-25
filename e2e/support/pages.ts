@@ -136,6 +136,8 @@ const send = (fields: Record<string, string>, button: string, words: string | Re
   await main(page).getByRole('button', { name: button, exact: true }).click();
   await says(page, words);
 };
+/** Every field of a form that can be wrong, and is. A browser would send this address, whose mailbox has a sign too many. */
+const formMistakes = { Name: '   ', 'Notify address': `${'a'.repeat(65)}@shop.example`, 'Redirect after submit': 'shop.example/thanks', 'Webhook URL': 'ftp://hooks.example/x' };
 /** Presses something that is asked about first, and leaves the question open. */
 const asks = (button: string | RegExp) => async ({ page }: At) => {
   await main(page).getByRole('button', { name: button }).first().click();
@@ -218,8 +220,8 @@ export const states: State[] = [
     await says(page, 'No forms yet.');
   } },
   { name: 'forms, a busy one', template: 'dashboard.html', path: '/admin/forms', data: 'full' },
-  { name: 'new form, with mistakes', template: 'form_new.html', path: '/admin/forms/new', data: 'full', act: send({ Name: '   ', 'Redirect after submit': 'shop.example/thanks', 'Webhook URL': 'ftp://hooks.example/x' }, 'Create form', 'Form name is required.') },
-  { name: 'form settings, with mistakes', template: 'form_edit.html', path: (d) => `${inbox(d)}/edit`, data: 'full', act: send({ Name: '   ', 'Redirect after submit': 'shop.example/thanks', 'Webhook URL': 'ftp://hooks.example/x' }, 'Save changes', 'Form name is required.') },
+  { name: 'new form, with mistakes', template: 'form_new.html', path: '/admin/forms/new', data: 'full', act: send(formMistakes, 'Create form', 'Form name is required.') },
+  { name: 'form settings, with mistakes', template: 'form_edit.html', path: (d) => `${inbox(d)}/edit`, data: 'full', act: send(formMistakes, 'Save changes', 'Form name is required.') },
   { name: 'form settings, a chat address that was tried', template: 'form_edit.html', path: (d) => `${inbox(d)}/edit`, data: 'full', act: async ({ page }) => {
     await main(page).getByRole('button', { name: 'Test webhook' }).click();
     await says(page, /^Failed: /);
