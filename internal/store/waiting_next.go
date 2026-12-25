@@ -73,7 +73,7 @@ func (a Allowance) next(q reader) ([]waiter, error) {
 			if places == 0 {
 				continue
 			}
-			some, err := collect(q, func(row dbconn.RowScanner) (w waiter, err error) {
+			some, err := dbconn.All(q, func(row dbconn.RowScanner) (w waiter, err error) {
 				w.month = month
 				return w, row.Scan(&w.id, &w.waitlist, &w.came, &w.stored)
 			}, list.oldest, last, places)

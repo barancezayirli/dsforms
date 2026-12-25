@@ -367,7 +367,7 @@ func TestItIsSentAgain(t *testing.T) { // ORG-AC1, ORG-AC3
 // with it or meant to change theirs to it. It is true of both.
 func saysOneHasAnAccount(t *testing.T, e postbox.Email, to string) {
 	t.Helper()
-	e.Says(t, "You have an account already", "Someone tried to use "+to+" for an account. You have one already.", "Sign in",
+	e.Says(t, "You have an account already", "Someone tried to use "+to+" for an account. You have one already, so nothing changed.", "Sign in",
 		"You forgot your password?", "It was not you? Then do nothing.")
 	e.NeverSays(t, "create an account")
 	if e.Subject != "You have an account already" {
@@ -437,7 +437,10 @@ func TestAnAccountThatWasNeverVerifiedIsNoneADayLater(t *testing.T) { // ORG-AC1
 	h.waiting(box, new, theirs)
 	h.later(24*time.Hour + time.Second)
 	v := h.browser()
-	if is, none := v.signsIn(new, theirs), h.browser().signsIn("nobody@people.example", theirs); sameAnswer(is, none) != "" {
+	is, none := v.signsIn(new, theirs), h.browser().signsIn("nobody@people.example", theirs)
+	is.saysAll(t, "ORG-AC1 the right password a day later", wrongOne)
+	is.body, none.body = strings.ReplaceAll(is.body, new, "X"), strings.ReplaceAll(none.body, "nobody@people.example", "X") // each has what was typed
+	if sameAnswer(is, none) != "" {
 		t.Errorf("ORG-AC1 the right password a day later: %s", sameAnswer(is, none))
 	}
 	if _, err := h.main.GetUserByUsername(new); !errors.Is(err, service.ErrNotFound) {

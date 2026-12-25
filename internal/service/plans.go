@@ -130,7 +130,7 @@ func newPlan(tx *sql.Tx, id string, c PlanChange) (Plan, error) {
 
 // Plans is every plan, by id.
 func (m *Main) Plans() ([]Plan, error) {
-	out, err := all(m.db, scanPlan, "SELECT "+planColumns+" FROM plans p ORDER BY p.id")
+	out, err := dbconn.All(m.db, scanPlan, "SELECT "+planColumns+" FROM plans p ORDER BY p.id")
 	if err != nil {
 		return nil, fmt.Errorf("list plans: %w", err)
 	}
@@ -159,7 +159,7 @@ func (m *Main) Over(planID string) (int, error) {
 	if !there {
 		return 0, fmt.Errorf("over a plan: %w", missing(fmt.Sprintf("no plan %q", planID)))
 	}
-	ids, err := all(m.db, func(sc dbconn.RowScanner) (id string, err error) { return id, sc.Scan(&id) },
+	ids, err := dbconn.All(m.db, dbconn.Text,
 		"SELECT id FROM organizations WHERE plan = ? ORDER BY id", planID)
 	if err != nil {
 		return 0, fmt.Errorf("over a plan: %w", err)
@@ -210,7 +210,7 @@ func (m *Main) SetException(e Exception) error {
 		"agents = excluded.agents, why = excluded.why, last_day = excluded.last_day",
 		e.Forms, e.Users, e.Messages, e.HeldDays, e.Notices, e.WaitlistMail, e.Agents, e.Why,
 		e.LastDay.UTC().Format(time.DateOnly), e.Organization)
-	if err := changed(res, err, noOrganization(e.Organization)); err != nil {
+	if err := dbconn.Reached(res, err, noOrganization(e.Organization)); err != nil {
 		return fmt.Errorf("set exception: %w", err)
 	}
 	return nil
@@ -219,7 +219,7 @@ func (m *Main) SetException(e Exception) error {
 // EndException takes it away again.
 func (m *Main) EndException(organization string) error {
 	res, err := m.db.Exec("DELETE FROM exceptions WHERE organization_id = ?", organization)
-	if err := changed(res, err, missing(fmt.Sprintf("no exception for %q", organization))); err != nil {
+	if err := dbconn.Reached(res, err, missing(fmt.Sprintf("no exception for %q", organization))); err != nil {
 		return fmt.Errorf("end exception: %w", err)
 	}
 	return nil
@@ -252,7 +252,7 @@ func (k keptException) exception(organization string) (plan.Exception, error) {
 
 // Exceptions is every one that is kept, also when its last day is over.
 func (m *Main) Exceptions() ([]Exception, error) {
-	out, err := all(m.db, func(sc dbconn.RowScanner) (e Exception, err error) {
+	out, err := dbconn.All(m.db, func(sc dbconn.RowScanner) (e Exception, err error) {
 		var kept keptException
 		if err := sc.Scan(append(kept.into(), &e.Organization, &e.Why)...); err != nil {
 			return e, err

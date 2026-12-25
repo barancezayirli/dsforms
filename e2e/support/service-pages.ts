@@ -4,8 +4,9 @@ import { emptyForAMember, expect, nothingYet, passphrase, type Holds, type Hoste
 import type { KeptMail } from './mailserver.ts';
 import { menuButton } from './menu.ts';
 import type { State } from './pages.ts';
-import { bar, main, rows, switcher } from './parts.ts';
-import { asksForAnotherEmail, button, chosen, field, forgets, invites, linkTo, says, saves, sendsTheSignUp, sentAsItIs, signsIn, signsUp, untilTooMany } from './people.ts';
+import { bar, button, field, fills, heading, heldPanel, main, notices, rowOf, rows, says, switcher } from './parts.ts';
+import { asksForAnotherEmail, chosen, forgets, invites, linkTo, saves, sendsTheSignUp, sentAsItIs, signsUp, untilTooMany } from './people.ts';
+import { signsIn } from './signin.ts';
 import type { Allows } from './test.ts';
 
 // The pages of the hosted service in every state they can be in, each with the longest name and email there are: 60 letters
@@ -59,16 +60,14 @@ const with_ = (limits: Holds['limits'], more: Partial<Holds['organizations'][num
 /** Of the first organization. */
 const at = (path: string) => (h: Hosted) => h.at(first, path);
 
-const heading = (page: Page, name: string | RegExp) => expect(page.getByRole('heading', { name }).filter({ visible: true }).first()).toBeVisible();
-const notice = (page: Page, words: string | RegExp): Promise<void> => expect(main(page).locator('.notice').filter({ hasText: words }).first()).toBeVisible();
+const notice = (page: Page, words: string | RegExp): Promise<void> => expect(notices(page).filter({ hasText: words }).first()).toBeVisible();
 const isWrong = (page: Page, n: number) => expect(main(page).locator('.field-error')).toHaveCount(n);
 const question = (page: Page) => expect(page.getByRole('dialog').getByRole('button', { name: 'Cancel' })).toBeVisible();
-const rowOf = (page: Page, email: string) => rows(page).filter({ hasText: email });
 
 /** Types into the fields by their labels and presses a button; the browser stops nothing by itself. */
 const sends = async (page: Page, fields: Record<string, string>, press: string) => {
   await sentAsItIs(page);
-  for (const [label, value] of Object.entries(fields)) await field(page, label).fill(value);
+  await fills(page, fields);
   await button(page, press).click();
 };
 /** Sends messages to the form as its visitors do, each from a computer of its own. */
@@ -102,12 +101,32 @@ const invited = async ({ as, hosted, mail, page }: Here, email: string, role?: s
   await page.goto(link);
   return link;
 };
+const stranger = sixty('aurelia');
+/** The owner types an address of nobody in the organization into a form, in a browser of their own or this one. */
+const saysWhere = async (page: Page, hosted: Hosted) => {
+  await page.goto(hosted.at(first, `/admin/forms/${form.id}/edit`));
+  await sends(page, { 'Notify address': stranger }, 'Save changes');
+  await says(page, `Saved. We sent a link to ${stranger}.`); // The next page would break off the save.
+};
+const asksStranger = async ({ page, hosted }: Here) => {
+  await saysWhere(page, hosted);
+  await page.goto(hosted.at(first, `/admin/forms/${form.id}/edit`));
+  await notice(page, `${stranger} gets no emails yet.`);
+};
+/** Opens the link that the stranger got, in this browser, in which nobody is signed in. */
+const opensItsLink = async ({ as, hosted, mail, page }: Here) => {
+  await saysWhere(await as(owner), hosted);
+  const link = await linkTo(mail, hosted, stranger);
+  await page.goto(link);
+  return link;
+};
+
 /** Picks what is held and says that it is no spam. */
 const noSpam = (many: number) => async ({ page }: Here) => {
   const all = rows(page);
   for (let n = 0; n < many; n++) await all.nth(n).locator('label').click();
   await bar(page).getByRole('button', { name: 'Not spam', exact: true }).click();
-  await expect(main(page).locator('.notice').first()).toBeVisible();
+  await expect(notices(page).first()).toBeVisible();
 };
 
 /** Sends a form as a browser without a script does: nothing was asked, and the page that asks answers. */
@@ -291,7 +310,7 @@ export const ofTheService: ServiceState[] = [
     const card = main(page).locator('form').filter({ has: page.getByRole('button', { name: 'Save password' }) });
     await card.getByLabel('Current password', { exact: true }).fill(passphrase);
     await saves(page, chosen);
-    await expect(main(page).locator('.notice')).toBeVisible();
+    await expect(notices(page)).toBeVisible();
   } },
   { name: 'account, too many wrong tries', template: 'account.html', who: owner, path: at('/admin/account'), drawn: { not: 'an error over the cards of "settings.account.errors"' }, act: async ({ page, allowStatus }) => {
     allowStatus(429);
@@ -524,6 +543,34 @@ export const ofTheService: ServiceState[] = [
     await notice(page, 'You use 1 of 1 form');
   } },
   { name: 'new form, with a plan that has no emails', template: 'form_new.html', who: owner, path: at('/admin/forms/new'), drawn: like('limit.reached.shapes'), holds: with_({ notices: false }) },
+  // An address outside of the organization (T17): it says yes before a message goes to it.
+  { name: 'form settings, an address that has not said yes', template: 'form_edit.html', who: owner, path: at(`/admin/forms/${form.id}/edit`), drawn: 'form.notify.waits', act: (here) => asksStranger(here) },
+  { name: 'form settings, an address that no link has gone to', template: 'form_edit.html', who: owner, path: at('/admin/forms/tells-1/edit'), drawn: words('form.notify.waits'), holds: tells(stranger), act: ({ page }) => notice(page, 'gets no emails yet') },
+  { name: 'form settings, an address that no link can go to', template: 'form_edit.html', who: owner, path: at('/admin/forms/tells-1/edit'), drawn: words('form.notify.waits'), holds: tells('sales@lind'), act: ({ page }) => notice(page, 'No email can be sent to this address. Check that it is written in full.') },
+  { name: 'form settings, an address that got its emails for today', template: 'form_edit.html', who: owner, path: at(`/admin/forms/${form.id}/edit`), drawn: words('form.notify.waits'), act: async (here) => {
+    await saysWhere(here.page, here.hosted);
+    for (const said of [`We sent a link to ${stranger}.`, `We sent a link to ${stranger}.`, 'This address got its emails for today. Try again tomorrow.']) {
+      await here.page.goto(at(`/admin/forms/${form.id}/edit`)(here.hosted)); // Without what the last press said.
+      await button(here.page, 'Send the link again').click();
+      await says(here.page, said);
+    }
+  } },
+  { name: 'the question whether an address gets the messages', template: 'account_state.html', drawn: 'confirm.link.notify', act: async (here) => {
+    await opensItsLink(here);
+    await expect(button(here.page, 'Yes, send them here')).toBeVisible();
+  } },
+  { name: 'the address said yes', template: 'account_state.html', drawn: 'confirm.link.notify.done', act: async (here) => {
+    await opensItsLink(here);
+    await button(here.page, 'Yes, send them here').click();
+    await heading(here.page, /^You get the new messages of/);
+  } },
+  { name: 'a link to the messages that was used', template: 'account_state.html', drawn: words('auth.verify.old'), act: async (here) => {
+    const link = await opensItsLink(here);
+    await button(here.page, 'Yes, send them here').click();
+    await heading(here.page, /^You get the new messages of/);
+    await here.page.goto(link);
+    await heading(here.page, 'This link is too old');
+  } },
   { name: 'form settings, with a plan that has no emails', template: 'form_edit.html', who: owner, path: at(`/admin/forms/${form.id}/edit`), drawn: like('limit.reached.shapes'), holds: with_({ notices: false }) },
   { name: 'waitlist settings, with a plan that has no emails', template: 'waitlist_edit.html', who: owner, path: at(`/admin/waitlists/${list.id}/edit`), drawn: like('limit.reached.shapes'), holds: with_({ waitlistMail: false }) },
   { name: 'forms, with every form there may be', template: 'dashboard.html', who: admin, path: at('/admin/forms'), drawn: 'limit.reached.shapes', holds: with_({ forms: 1 }) },
@@ -557,7 +604,7 @@ export const ofTheService: ServiceState[] = [
     const { page } = here;
     await page.reload();
     await expect(rows(page)).toHaveCount(4);
-    const hidden = page.locator('#held-panel').getByText('Text and sender are hidden');
+    const hidden = heldPanel(page).getByText('Text and sender are hidden');
     for (let n = 0; n < 4 && !(await hidden.isVisible()); n++) {
       const link = rows(page).nth(n).getByRole('link').first();
       await page.goto((await link.getAttribute('href'))!);

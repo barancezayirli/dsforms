@@ -1,0 +1,62 @@
+signed in at http://127.0.0.1:18921/admin/forms
+pages 68
+/admin 200
+/admin/forms 200
+/admin/forms/new 200
+/admin/waitlists 200
+/admin/waitlists/new 200
+/admin/quarantine 200
+/admin/rules 200
+/admin/users 200
+/admin/users/new 200
+/admin/tokens 200
+/admin/tokens/new 200
+/admin/skills 404
+/admin/backups 200
+/admin/account 200
+/admin/settings 404
+/admin/search?q=a 200
+/admin/nothing 404
+/success 200
+/forgot 404
+/signup 404
+/invite 404
+/verify/x 404
+/admin/plan 404
+/admin/members 404
+/admin/organizations 404
+/o/x/admin 404
+/oauth/authorize 400
+/nothing 404
+/admin?range=7 200
+/admin?range=30 200
+/admin?range=90 200
+/admin/forms/ID 200
+/admin/forms/ID/submissions/ID 200
+/admin/forms/ID/edit 200
+/admin/waitlists/ID 200
+/admin/waitlists/ID/edit 200
+/admin/quarantine?sel=ID 200
+/admin/forms/ID?page=1 200
+/admin/forms/ID?page=2 200
+/admin/waitlists/ID/broadcast 200
+/admin/forms/ID/submissions/ID?from=2 200
+/admin/waitlists/ID/broadcasts/ID 200
+HITS
+/admin (200): ...form Spam held 6 16% 7 awaiting review Waitlist 8 signups across every list Submissions over time Accepted Qua...
+/admin/waitlists (200): ...tlists ⌘K New waitlist Waitlists 3 waitlists · 8 signups Früher Zugang – "Launch" & more 🎈 /w/a9d448ec-20cb...
+/admin/waitlists (200): ...& more 🎈 /w/a9d448ec-20cb-4551-ae20-312eb752e60e signups 6 Signups Settings Plain /w/a3263c14-d3be-4468-bbd2-...
+/admin/waitlists (200): .../w/a9d448ec-20cb-4551-ae20-312eb752e60e signups 6 Signups Settings Plain /w/a3263c14-d3be-4468-bbd2-4c44750d52...
+/admin/waitlists (200): ...ngs Plain /w/a3263c14-d3be-4468-bbd2-4c44750d528e signups 2 Signups Settings Nobody signed up /w/940ac4ce-accf...
+/admin/waitlists (200): .../w/a3263c14-d3be-4468-bbd2-4c44750d528e signups 2 Signups Settings Nobody signed up /w/940ac4ce-accf-46f0-b336...
+/admin/waitlists (200): ...signed up /w/940ac4ce-accf-46f0-b336-96947dbdfac3 signups 0 Signups Settings New waitlist Formward Close men...
+/admin/waitlists (200): .../w/940ac4ce-accf-46f0-b336-96947dbdfac3 signups 0 Signups Settings New waitlist Formward Close menu Home For...
+/oauth/authorize (400): ...d. Start again from the app. Formward dev · self-hosted Connect a client — Formward...
+/admin?range=7 (200): ...form Spam held 4 80% 7 awaiting review Waitlist 8 signups across every list Submissions over time Accepted Qua...
+/admin?range=30 (200): ...form Spam held 6 16% 7 awaiting review Waitlist 8 signups across every list Submissions over time Accepted Qua...
+/admin?range=90 (200): ...form Spam held 7 13% 7 awaiting review Waitlist 8 signups across every list Submissions over time Accepted Qua...
+/admin/waitlists/ID (200): ... /w/a9d448ec-20cb-4551-ae20-312eb752e60e Settings Signups 6 in all Person Position Joined Remove A Ana ana@...
+/admin/waitlists/ID/edit (200): ...ner Collect Früher Zugang – "Launch" & more 🎈 ⌘K Signups Früher Zugang – "Launch" & more 🎈 /w/a9d448ec-20cb-...
+/admin/waitlists/ID/edit (200): ... </form> Copy snippet Delete this waitlist Its 6 signups go with it. Delete waitlist Formward Close menu H...
+/admin/waitlists/ID/edit (200): ...db 766.8 KB · WAL AD admin owner Collect Plain ⌘K Signups Plain /w/a3263c14-d3be-4468-bbd2-4c44750d528e Name P...
+/admin/waitlists/ID/edit (200): ...t from your own site. Delete this waitlist Its 2 signups go with it. Delete waitlist Formward Close menu H...

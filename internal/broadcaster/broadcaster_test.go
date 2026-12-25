@@ -5,7 +5,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -141,36 +140,7 @@ func (f *fakeStore) MarkBroadcastDone(id string) error {
 	return nil
 }
 
-// fakeMailer records sends and can fail on demand.
-type fakeMailer struct {
-	mu       sync.Mutex
-	sent     []string
-	failAll  bool
-	panicAll bool
-	calls    int
-}
-
-func (m *fakeMailer) SendLetter(to, subject string, l letter.Letter) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.calls++
-	if m.panicAll {
-		panic("mailer exploded")
-	}
-	if m.failAll {
-		return errors.New("smtp down")
-	}
-	m.sent = append(m.sent, to)
-	return nil
-}
-
-func (m *fakeMailer) callCount() int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.calls
-}
-
-func newTestWorker(fs *fakeStore, fm *fakeMailer) *Worker {
+func newTestWorker(fs *fakeStore, fm *post) *Worker {
 	return &Worker{
 		Store:       fs,
 		Mailer:      fm,
@@ -183,7 +153,7 @@ func newTestWorker(fs *fakeStore, fm *fakeMailer) *Worker {
 func TestRunOnceSendsAndFinalizes(t *testing.T) {
 	t.Parallel()
 	fs := newFakeStore(store.Broadcast{ID: "b1", Subject: "Hi", Body: "Body"}, []string{"a@x.com", "b@x.com"})
-	fm := &fakeMailer{}
+	fm := &post{}
 	w := newTestWorker(fs, fm)
 
 	n, err := w.RunOnce()
@@ -193,8 +163,8 @@ func TestRunOnceSendsAndFinalizes(t *testing.T) {
 	if n != 2 {
 		t.Errorf("processed = %d, want 2", n)
 	}
-	if len(fm.sent) != 2 {
-		t.Errorf("emails sent = %d, want 2", len(fm.sent))
+	if len(fm.got()) != 2 {
+		t.Errorf("emails sent = %d, want 2", len(fm.got()))
 	}
 	if len(fs.doneCalls) != 1 {
 		t.Errorf("MarkBroadcastDone calls = %d, want 1 (no pending left)", len(fs.doneCalls))
@@ -204,7 +174,7 @@ func TestRunOnceSendsAndFinalizes(t *testing.T) {
 func TestRunOnceRetriesUntilCap(t *testing.T) {
 	t.Parallel()
 	fs := newFakeStore(store.Broadcast{ID: "b1"}, []string{"a@x.com"})
-	fm := &fakeMailer{failAll: true}
+	fm := &post{says: func(string) error { return errors.New("smtp down") }}
 	w := newTestWorker(fs, fm)
 
 	for i := 0; i < 3; i++ {
@@ -242,7 +212,7 @@ func TestRunOnceReturnsErrorWhenNextPendingFails(t *testing.T) {
 	t.Parallel()
 	fs := newFakeStore(store.Broadcast{ID: "b1"}, []string{"a@x.com"})
 	fs.failNextPending = true
-	w := newTestWorker(fs, &fakeMailer{})
+	w := newTestWorker(fs, &post{})
 	n, err := w.RunOnce()
 	if err == nil {
 		t.Error("RunOnce should surface the NextPendingDeliveries error")
@@ -256,13 +226,13 @@ func TestRunOnceMarksFailedWhenGetBroadcastFails(t *testing.T) {
 	t.Parallel()
 	fs := newFakeStore(store.Broadcast{ID: "b1", Subject: "S", Body: "B"}, []string{"a@x.com"})
 	fs.failGetBroadcast = true
-	fm := &fakeMailer{}
+	fm := &post{}
 	w := newTestWorker(fs, fm)
 	if _, err := w.RunOnce(); err != nil {
 		t.Fatalf("RunOnce error = %v", err)
 	}
-	if len(fm.sent) != 0 {
-		t.Errorf("no email should be sent when broadcast lookup fails; sent = %d", len(fm.sent))
+	if len(fm.got()) != 0 {
+		t.Errorf("no email should be sent when broadcast lookup fails; sent = %d", len(fm.got()))
 	}
 	if fs.failed["a"] == 0 {
 		t.Error("delivery should be marked failed when GetBroadcast fails")
@@ -284,14 +254,14 @@ func TestRunOnceTriesAgainWhenTheWaitlistCannotBeRead(t *testing.T) {
 	} {
 		fs := newFakeStore(store.Broadcast{ID: "b1", Subject: "S", Body: "B"}, []string{"a@x.com"})
 		fs.failRecipient = tc.fails
-		fm := &fakeMailer{}
+		fm := &post{}
 		w := newTestWorker(fs, fm)
 		for range w.MaxAttempts + 2 {
 			if _, err := w.RunOnce(); err != nil {
 				t.Fatalf("RunOnce: %v", err)
 			}
 		}
-		if got := fm.callCount(); got != tc.sent {
+		if got := len(fm.got()); got != tc.sent {
 			t.Errorf("GRD-D10 after %d failures the email was sent %d times, want %d", tc.fails, got, tc.sent)
 		}
 		if got := fs.failedCount("a"); got != tc.tries {
@@ -318,7 +288,7 @@ func TestRunOnceTriesAgainWhenTheWaitlistCannotBeRead(t *testing.T) {
 func TestRunOncePanicExhaustsAttempts(t *testing.T) {
 	t.Parallel()
 	fs := newFakeStore(store.Broadcast{ID: "b1", Subject: "Hi", Body: "Body"}, []string{"a@x.com"})
-	fm := &fakeMailer{panicAll: true}
+	fm := &post{says: func(string) error { panic("mailer exploded") }}
 	w := newTestWorker(fs, fm)
 
 	for i := 0; i < w.MaxAttempts; i++ {
@@ -341,37 +311,18 @@ func TestRunOncePanicDoesNotAbortTheBatch(t *testing.T) {
 	t.Parallel()
 	fs := newFakeStore(store.Broadcast{ID: "b1", Subject: "Hi", Body: "Body"},
 		[]string{"a@x.com", "b@x.com", "c@x.com"})
-	fm := &poisonMailer{poison: "b@x.com"}
-	w := newTestWorker(fs, nil)
-	w.Mailer = fm
+	fm := &post{says: func(to string) error {
+		if to == "b@x.com" {
+			panic("poisoned recipient")
+		}
+		return nil
+	}}
+	w := newTestWorker(fs, fm)
 
 	if _, err := w.RunOnce(); err != nil {
 		t.Fatalf("RunOnce: %v", err)
 	}
-	if len(fm.delivered()) != 2 {
-		t.Errorf("delivered %v, want the two healthy recipients", fm.delivered())
+	if len(fm.got()) != 2 {
+		t.Errorf("delivered %v, want the two healthy recipients", fm.got())
 	}
-}
-
-// poisonMailer panics for one address and succeeds for the rest.
-type poisonMailer struct {
-	mu     sync.Mutex
-	poison string
-	ok     []string
-}
-
-func (m *poisonMailer) SendLetter(to, subject string, l letter.Letter) error {
-	if to == m.poison {
-		panic("poisoned recipient")
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.ok = append(m.ok, to)
-	return nil
-}
-
-func (m *poisonMailer) delivered() []string {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return append([]string(nil), m.ok...)
 }

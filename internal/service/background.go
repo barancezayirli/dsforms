@@ -48,7 +48,7 @@ type Look struct {
 
 // ToLookAt is the organizations that were noted and not looked at since, the longest noted first.
 func (m *Main) ToLookAt() ([]Look, error) {
-	out, err := all(m.db, func(sc dbconn.RowScanner) (l Look, err error) { return l, sc.Scan(&l.Organization, &l.Change) },
+	out, err := dbconn.All(m.db, func(sc dbconn.RowScanner) (l Look, err error) { return l, sc.Scan(&l.Organization, &l.Change) },
 		"SELECT organization_id, change FROM to_look_at ORDER BY since, organization_id")
 	if err != nil {
 		return nil, fmt.Errorf("list whom to look at: %w", err)
@@ -77,7 +77,7 @@ func (m *Main) MailDue(organization string, at time.Time) error {
 	res, err := m.db.Exec("INSERT INTO mail_due (organization_id, due, note) SELECT id, ?, random() FROM organizations WHERE id = ? "+
 		"ON CONFLICT (organization_id) DO UPDATE SET due = min(due, excluded.due), note = excluded.note",
 		dbconn.Timestamp(at), organization)
-	if err := changed(res, err, noOrganization(organization)); err != nil {
+	if err := dbconn.Reached(res, err, noOrganization(organization)); err != nil {
 		return fmt.Errorf("note an email that is due: %w", err)
 	}
 	return nil
@@ -92,7 +92,7 @@ func scanDue(sc dbconn.RowScanner) (d DueMail, err error) {
 
 // MailToSend is the notes whose moment has come, the longest due first.
 func (m *Main) MailToSend() ([]DueMail, error) {
-	out, err := all(m.db, scanDue, "SELECT "+dueColumns+" FROM mail_due WHERE due <= ? ORDER BY due, organization_id",
+	out, err := dbconn.All(m.db, scanDue, "SELECT "+dueColumns+" FROM mail_due WHERE due <= ? ORDER BY due, organization_id",
 		dbconn.Timestamp(m.now()))
 	if err != nil {
 		return nil, fmt.Errorf("list the emails that are due: %w", err)

@@ -17,6 +17,7 @@ import (
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // The main database has one turn to write, for all organizations. Whoever has it never waits for
@@ -105,7 +106,7 @@ func TestNobodyWaitsForTheDatabaseOfAnotherInTheBackground(t *testing.T) { // OR
 	}
 	// And one that leads to a form, and counts as gone.
 	h.addsForm(h.acme, store.Form{ID: "zz-back-f", Name: "Back"})
-	if err := h.main.AddressGone(h.acme, "zz-back-f"); err != nil {
+	if err := h.main.AddressLost(h.acme, "zz-back-f", support.SurelyLost); err != nil {
 		t.Fatal(err)
 	}
 	h.later(2 * time.Hour)
@@ -162,7 +163,7 @@ func TestARoundBringsBackTheAddressOfWhatIsThere(t *testing.T) { // ORG-AC31, OR
 			h.settled()
 			before := h.addressesOf(h.acme) + ", " + h.addressesOf(h.box)
 			for id, whose := range map[string]string{there: h.acme, both: h.box} {
-				if err := h.main.AddressGone(whose, id); err != nil {
+				if err := h.main.AddressLost(whose, id, support.SurelyLost); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -203,57 +204,61 @@ func (h *hosted) addressesOf(id string) string {
 
 // TestWhatIsDeletedWhileARoundBringsItBackStaysGone: between any two of the questions that the
 // round asks, of the organization or of the main database, somebody deletes what it has found
-// there. It is young, so no other part of the round takes its address.
+// there. It is young, so no other part of the round takes its address. Every question has a round of
+// its own, so they are shared out: each part has every sixth.
 func TestWhatIsDeletedWhileARoundBringsItBackStaysGone(t *testing.T) { // ORG-AC31, ORG-R6
 	t.Parallel()
+	const parts = 6
 	for _, one := range kinds {
 		for _, asked := range []string{"of the organization", "of the main database"} {
-			t.Run(one.kind+", before a question "+asked, func(t *testing.T) {
-				t.Parallel()
-				deleted := 0
-				for at := 1; ; at++ {
-					h := theService(t, nil)
-					id := madeID(makes(h.as(h.ada, h.acme), one.kind, "Fresh"))
-					h.settled()
-					if err := h.main.AddressGone(h.acme, id); err != nil {
-						t.Fatal(err)
-					}
-					// Who deletes has connections that are there before anything is watched.
-					inAcme := besideThe(t, h.file(h.acme))
-					inMain := openShared(t, filepath.Join(h.dir, "service.db"))
-					inMain.SetMaxOpenConns(1)
-					value(t, inMain, "SELECT count(*) FROM addresses")
-					watched := h.main.DB()
-					if asked == "of the organization" {
-						h.in(h.acme, func(s *store.Store) { watched = s.DB() })
-					}
-					q := dbfail.Watch(t, watched)
-					n := q.During(func(n int) bool {
-						if n == at {
-							if _, err := inAcme.Exec("DELETE FROM "+one.table+" WHERE id = ?", id); err != nil {
-								t.Errorf("before question %d the %s can't be deleted: %v", at, one.kind, err)
-							}
-							if _, err := inMain.Exec("UPDATE addresses SET gone = 1 WHERE id = ?", id); err != nil {
-								t.Errorf("before question %d its address can't be noted gone: %v", at, err)
-							}
-						}
-						return false
-					}, func() {
-						h.behind.Round(context.Background())
+			for first := 1; first <= parts; first++ {
+				t.Run(fmt.Sprintf("%s, before question %d %s and each sixth after it", one.kind, first, asked), func(t *testing.T) {
+					t.Parallel()
+					deleted := 0
+					for at := first; ; at += parts {
+						h := theService(t, nil)
+						id := madeID(makes(h.as(h.ada, h.acme), one.kind, "Fresh"))
 						h.settled()
-					})
-					if n < at {
-						break
+						if err := h.main.AddressLost(h.acme, id, support.SurelyLost); err != nil {
+							t.Fatal(err)
+						}
+						// Who deletes has connections that are there before anything is watched.
+						inAcme := besideThe(t, h.file(h.acme))
+						inMain := openShared(t, filepath.Join(h.dir, "service.db"))
+						inMain.SetMaxOpenConns(1)
+						value(t, inMain, "SELECT count(*) FROM addresses")
+						watched := h.main.DB()
+						if asked == "of the organization" {
+							h.in(h.acme, func(s *store.Store) { watched = s.DB() })
+						}
+						q := dbfail.Watch(t, watched)
+						n := q.During(func(n int) bool {
+							if n == at {
+								if _, err := inAcme.Exec("DELETE FROM "+one.table+" WHERE id = ?", id); err != nil {
+									t.Errorf("before question %d the %s can't be deleted: %v", at, one.kind, err)
+								}
+								if _, err := inMain.Exec("UPDATE addresses SET gone = 1 WHERE id = ?", id); err != nil {
+									t.Errorf("before question %d its address can't be noted gone: %v", at, err)
+								}
+							}
+							return false
+						}, func() {
+							h.behind.Round(context.Background())
+							h.settled()
+						})
+						if n < at {
+							break
+						}
+						deleted++
+						if now := h.addressesOf(h.acme); strings.Contains(now, id) {
+							t.Errorf("ORG-R6 deleted before question %d, the %s has an address that counts: %s", at, one.kind, now)
+						}
 					}
-					deleted++
-					if now := h.addressesOf(h.acme); strings.Contains(now, id) {
-						t.Errorf("ORG-R6 deleted before question %d, the %s has an address that counts: %s", at, one.kind, now)
+					if deleted == 0 {
+						t.Errorf("the round asked fewer than %d, so this tests nothing", first)
 					}
-				}
-				if deleted == 0 {
-					t.Errorf("the round asked nothing, so this tests nothing")
-				}
-			})
+				})
+			}
 		}
 	}
 }

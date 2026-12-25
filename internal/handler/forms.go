@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/roles"
@@ -106,6 +107,8 @@ type formEditData struct {
 	Addresses Addresses
 	// MailBox says that the plan has no emails of messages, nil where it has them.
 	MailBox map[string]any
+	// AsksYes says that the address gets none yet, nil where nothing is to be said.
+	AsksYes map[string]any
 }
 
 // Kept is the form as stored. The heading, the address and the code to copy
@@ -178,7 +181,7 @@ func (h *AdminHandler) Dashboard(w http.ResponseWriter, r *http.Request) {
 	// The list counts nothing, so the forms can be shown when the counts can't.
 	forms, err := h.Store.Forms(access.AllForms())
 	if err != nil {
-		h.broke(w, fmt.Errorf("dashboard: %w", err))
+		h.Broke(w, fmt.Errorf("dashboard: %w", err))
 		return
 	}
 
@@ -372,10 +375,10 @@ func (h *AdminHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
 		h.Render(w, "form_new.html", data)
 		return
 	case err != nil:
-		h.broke(w, fmt.Errorf("create form: %w", err))
+		h.Broke(w, fmt.Errorf("create form: %w", err))
 		return
 	}
-	h.tell(w, "success", "Form created.")
+	h.tellSaved(w, r, "Form created.", f.EmailTo)
 	http.Redirect(w, r, h.Root+"/admin/forms/"+f.ID+"/edit", http.StatusFound)
 }
 
@@ -408,6 +411,10 @@ func (h *AdminHandler) settings(w http.ResponseWriter, r *http.Request, typed st
 	data.PageData = h.Shell(w, r, title, "forms")
 	box, degraded := h.noEmail(r, hasNoticeEmails, noNoticeEmails)
 	data.MailBox, data.Degraded = box, data.Degraded || degraded
+	if box == nil {
+		data.AsksYes, degraded = h.yesBox(typed.ID, data.Kept().EmailTo)
+		data.Degraded = data.Degraded || degraded
+	}
 	data.Addresses = h.addresses()
 	stats, err := h.Store.PerFormStats(access.OnlyForms([]string{typed.ID}))
 	switch {
@@ -465,7 +472,7 @@ func (h *AdminHandler) EditForm(w http.ResponseWriter, r *http.Request) {
 		log.Printf("edit form: update %s: %v", id, err)
 		h.refuse(w, r, typed, nil, notSaved)
 	default:
-		h.tell(w, "success", "Saved.")
+		h.tellSaved(w, r, "Saved.", f.EmailTo)
 		http.Redirect(w, r, h.Root+"/admin/forms/"+id+"/edit", http.StatusFound)
 	}
 }
@@ -477,7 +484,7 @@ func (h *AdminHandler) DeleteForm(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrNotFound):
 		h.NotFound(w, r)
 	case err != nil:
-		h.broke(w, fmt.Errorf("delete form %s: %w", id, err))
+		h.Broke(w, fmt.Errorf("delete form %s: %w", id, err))
 	default:
 		h.tell(w, "success", "Form deleted.")
 		http.Redirect(w, r, h.Root+"/admin/forms", http.StatusFound)
@@ -510,12 +517,12 @@ func (h *AdminHandler) TestWebhook(w http.ResponseWriter, r *http.Request) {
 		answer(http.StatusNotFound, false, "form not found")
 		return
 	case err != nil && page:
-		h.broke(w, fmt.Errorf("test webhook: %w", err))
+		h.Broke(w, fmt.Errorf("test webhook: %w", err))
 		return
 	case err != nil:
 		log.Printf("test webhook: get form %s: %v", id, err)
 		if dbconn.Busy(err) {
-			w.Header().Set("Retry-After", "30")
+			w.Header().Set("Retry-After", auth.RetryAfter)
 			answer(http.StatusServiceUnavailable, false, "busy, try again")
 			return
 		}

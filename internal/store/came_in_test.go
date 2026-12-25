@@ -98,6 +98,45 @@ func TestWhatCameInBeforeSomebodyJoinedIsNotForThem(t *testing.T) { // ORG-AC20,
 	told("ben", joined(6), 17, 4, 15)
 }
 
+// TestTheOldestOfWhatCameIn is of the messages that somebody is told of: of each piece of one
+// release, and not of what they were told of before.
+func TestTheOldestOfWhatCameIn(t *testing.T) { // ORG-R16, ORG-AC20
+	t.Parallel()
+	b := inMemoryBox(t)
+	told := func(who string, many int, want string) {
+		t.Helper()
+		is, err := b.TellCameIn("f1", "", who, always, b.now)
+		b.must(err)
+		if is.Many != many || is.Oldest.UTC().Format(time.DateTime) != want {
+			t.Errorf("ORG-R16 %s is told of %d, the oldest from %v; want %d, from %s", who, is.Many, is.Oldest, many, want)
+		}
+	}
+	came := func(when, id string) {
+		t.Helper()
+		b.now = at(t, when)
+		b.must(second(b.TakeSubmission(b.typed(id, "f1"), b.limits(0, 0))))
+	}
+	came("2027-03-02 08:00:00", "a")
+	came("2027-03-03 08:00:00", "b")
+	came("2027-03-04 08:00:00", "c")
+	came("2027-03-05 08:00:00", "d")
+	b.now = at(t, "2027-03-06 08:00:00")
+	b.letIn(1) // two pieces, at the same moment
+	b.letIn(2)
+	told("ada", 2, "2027-03-02 08:00:00")
+	b.later()
+	b.letIn(3)
+	told("ada", 1, "2027-03-04 08:00:00")
+	b.later()
+	b.letIn(4)
+	told("ada", 1, "2027-03-05 08:00:00")
+	told("mia", 4, "2027-03-02 08:00:00")
+
+	// What was noted before the oldest was kept says of none when it came.
+	b.must(second(b.DB().Exec("UPDATE forms SET came_in = json_remove(came_in, '$.releases[1].oldest') WHERE id = 'f1'")))
+	told("jon", 4, "0001-01-01 00:00:00")
+}
+
 // TestTwoTabsAreToldOnce: both ask before either is noted down, and one of them has the news.
 func TestTwoTabsAreToldOnce(t *testing.T) { // ORG-AC20
 	t.Parallel()

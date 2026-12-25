@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
-	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
@@ -59,6 +58,29 @@ func TestInvitesToOneAddressAreSlowed(t *testing.T) { // ORG-AC11, ORG-D17
 
 	// It is a count of its own: what somebody asks for themselves is not slowed by it.
 	p.says("POST", "/forgot", map[string][]string{"email": {to}}, 200, "Check your email")
+}
+
+// TestTheInvitesOfOneAddressAreNoneOfAnother that is written alike: what one uses up is not
+// taken from the other, and capitals make no new one.
+func TestTheInvitesOfOneAddressAreNoneOfAnother(t *testing.T) { // ORG-AC11, ORG-D17, ORG-R20
+	t.Parallel()
+	const to = "mike@think.example"
+	for what, twin := range map[string]string{"the sign for kelvin": "mi\u212Ae@think.example", "a Turkish I": "m\u0130ke@think.example",
+		"a Turkish I in the domain": "mike@th\u0130nk.example"} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			p := open(t)
+			for i := range atOnceToOne {
+				p.invited("one to "+twin, fmt.Sprint("org", i), fmt.Sprint("person", i), twin, true)
+			}
+			p.invited("one more to "+twin, "org9", "person9", twin, false)
+			for i := range atOnceToOne {
+				p.invited("one to "+to, fmt.Sprint("org", i), fmt.Sprint("person", i), to, true)
+			}
+			p.invited("one more in capitals", "org9", "person9", "MIKE@THINK.example", false)
+			p.invited("one more with the sign for kelvin in the domain", "org9", "person9", "mike@thin\u212A.example", false)
+		})
+	}
 }
 
 func TestInvitesOfADayAreCounted(t *testing.T) { // ORG-AC11, ORG-D17
@@ -144,9 +166,8 @@ func organizationOfMia(t *testing.T) (main *service.Main, id string, ada, mia ac
 		dir := t.TempDir()
 		main, err := service.Open(dir)
 		must(err)
-		name, n, yes := "The first one", 9, true
-		_, err = main.SetPlan("first", service.PlanChange{Name: &name, First: true, Change: plan.Change{Forms: &n, Users: &n,
-			Messages: &n, HeldDays: &n, Notices: &yes, WaitlistMail: &yes, Agents: &yes}})
+		name := "The first one"
+		_, err = main.SetPlan("first", service.PlanChange{Name: &name, First: true, Change: small(9, 9, 9)})
 		must(err)
 		for email, to := range map[string]*access.User{"ada@people.example": &ofMia.ada, "Mia@people.example": &ofMia.mia} {
 			*to, err = main.CreateAccount(email, theirPassword, "2027-01")

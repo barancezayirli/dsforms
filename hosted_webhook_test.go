@@ -176,10 +176,12 @@ func TestEveryWebhookOfTheServiceIsGuarded(t *testing.T) { // ORG-AC28, ORG-R17
 	}
 }
 
+const webhookPkg = "github.com/barancezayirli/formward/internal/webhook"
+
 // sendersIn are the types of a file that keep a sender of webhooks, by the name of its type,
 // whichever package that is from.
 func sendersIn(f *ast.File) (holders []string) {
-	webhooks := astcheck.ImportedAs(f, "github.com/barancezayirli/formward/internal/webhook")
+	webhooks := astcheck.ImportedAs(f, webhookPkg)
 	ast.Inspect(f, func(n ast.Node) bool {
 		spec, ok := n.(*ast.TypeSpec)
 		if !ok {
@@ -225,7 +227,7 @@ var keepsASender = astcheck.Detector{
 // callsOut are the places where a file makes a sender of webhooks without a guard, or calls
 // another computer over HTTP by itself.
 func callsOut(f *ast.File) (at []token.Pos) {
-	webhooks := astcheck.ImportedAs(f, "github.com/barancezayirli/formward/internal/webhook")
+	webhooks := astcheck.ImportedAs(f, webhookPkg)
 	web := astcheck.ImportedAs(f, "net/http")
 	ast.Inspect(f, func(n ast.Node) bool {
 		s, ok := n.(*ast.SelectorExpr)
@@ -265,6 +267,7 @@ func TestWhoeverSendsAWebhookIsKnown(t *testing.T) { // ORG-AC28
 	t.Parallel()
 	keepsASender.Verify(t)
 	reachesOut.Verify(t)
+	astcheck.Declared(t, ".", webhookPkg+".Sender", webhookPkg+".NewSender", handlerPkg+".WebhookSender")
 	may := map[string]string{
 		"main.go":                     "an install, whose webhook may lead into the home network",
 		"internal/webhook/webhook.go": "it is the sender",
@@ -318,7 +321,7 @@ func (p *program) addsForm(t *testing.T, id string, f store.Form) {
 	}
 	all := orgs.New(orgs.Options{Dir: p.data(), Limits: orgs.Usual, Work: new(underway.Work)})
 	if err := errors.Join(main.AddAddress(id, service.AForm, f.ID),
-		all.Use(context.Background(), id, func(o *orgs.Org) error { return o.Store.CreateForm(f) }), all.Close(), main.Close()); err != nil {
+		all.Use(context.Background(), id, func(o *orgs.Org) error { return o.Store.CreateForm(f) }), support.HadBefore(main.DB(), id, f.EmailTo), all.Close(), main.Close()); err != nil {
 		t.Fatal(err)
 	}
 }

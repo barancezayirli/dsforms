@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
@@ -35,6 +36,7 @@ func TestMain(m *testing.M) {
 			panic(err)
 		}
 		now = func() time.Time { return time.Unix(second, 0).UTC() }
+		holdsAsTold()
 		os.Exit(Run(os.Args[1:], os.Stdout, os.Stderr))
 	}
 	code, err := inAFolder(m.Run)
@@ -69,15 +71,22 @@ type process struct {
 	args     []string
 	pid      int
 	out, err string // the files it writes to
+	over     func() // to be called once it has ended
 	ended    bool
 	code     int // -1 for one that was killed
 
 	asked map[string][]*lockable // by path, the files whose locks were asked for
 	again bool                   // what is called while it is halted wants to be called again
+	here  string                 // where it says how far it is (held_test.go)
 }
 
 // begins starts a command with the settings of the test. It goes on until it is halted.
 func begins(t *testing.T, args ...string) *process {
+	t.Helper()
+	return beginsWith(t, nil, args...)
+}
+
+func beginsWith(t *testing.T, also []string, args ...string) *process {
 	t.Helper()
 	said := t.TempDir()
 	p := &process{t: t, args: args, out: filepath.Join(said, "out"), err: filepath.Join(said, "err")}
@@ -92,11 +101,17 @@ func begins(t *testing.T, args ...string) *process {
 	}
 	// The race detector would keep it for a second as it ends.
 	env := append(os.Environ(), fmt.Sprint(commandAt, "=", now().Unix()), "GORACE=atexit_sleep_ms=0 "+os.Getenv("GORACE"))
+	env = append(env, also...)
 	started, err := os.StartProcess(os.Args[0], append([]string{os.Args[0]}, args...), &os.ProcAttr{Env: env, Files: files})
 	if err != nil {
 		t.Fatal(err)
 	}
 	p.pid = started.Pid
+	over, err := ownprocess.EndsWithUs(p.pid) // wherever it is halted
+	if err != nil {
+		t.Fatal(errors.Join(err, started.Kill()))
+	}
+	p.over = over
 	if err := started.Release(); err != nil { // awaits waits for it
 		t.Fatal(err)
 	}
@@ -120,13 +135,13 @@ func (p *process) awaits(options int) {
 		case is&0x7f == 0x7f: // halted; what Go makes of SIGSTOP is another thing on macOS
 			return
 		}
+		p.over()
 		p.ended, p.code = true, is.ExitStatus()
 	}
 }
 
-// endsSoon waits until it has ended, or for a short while: where it waits for somebody the test
-// keeps from going on, it ends later. Which of the two it is changes nothing of what is asked
-// of either then.
+// endsSoon waits until it has ended, for so long at most: whoever asks fails where it has not.
+// Whether it waits for somebody is seen by waitsOrEnds.
 func (p *process) endsSoon(within time.Duration) {
 	p.t.Helper()
 	for over := time.Now().Add(within); !p.ended && time.Now().Before(over); time.Sleep(time.Millisecond) {

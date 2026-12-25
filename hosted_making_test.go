@@ -73,7 +73,8 @@ func (h *hosted) both(id, table string, of service.AddressOf) (here, addresses i
 	return len(ids), len(has)
 }
 
-// refuses has a database refuse one statement, and gives what ends that.
+// refuses has a database refuse one statement, and gives what ends that. Another connection
+// may still know a rule of this name that is gone: "IF NOT EXISTS" has it look again.
 func refuses(t *testing.T, db *sql.DB, statement string) (again func()) {
 	t.Helper()
 	exec := func(s string) {
@@ -82,7 +83,7 @@ func refuses(t *testing.T, db *sql.DB, statement string) (again func()) {
 			t.Fatal(err)
 		}
 	}
-	exec("CREATE TRIGGER zz_refuses BEFORE " + statement + " BEGIN SELECT RAISE(ABORT, 'zz-refused'); END")
+	exec("CREATE TRIGGER IF NOT EXISTS zz_refuses BEFORE " + statement + " BEGIN SELECT RAISE(ABORT, 'zz-refused'); END")
 	return func() { t.Helper(); exec("DROP TRIGGER zz_refuses") }
 }
 
@@ -313,7 +314,7 @@ func TestAPlanHasSoManyForms(t *testing.T) { // ORG-AC18, ORG-AC29, ORG-D15, E10
 		t.Fatal(err)
 	}
 	refused("with one form and an address without one", 2)
-	if err := h.main.AddressGone(h.acme, "zz-half"); err != nil {
+	if err := h.main.AddressLost(h.acme, "zz-half", support.SurelyLost); err != nil {
 		t.Fatal(err)
 	}
 	makesOne("after two were deleted")

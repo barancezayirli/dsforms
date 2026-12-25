@@ -19,6 +19,7 @@ import (
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // notAll is the warning over a page that could not read everything (design E9).
@@ -557,19 +558,21 @@ func TestAMessageOnOverviewIsShownAsTyped(t *testing.T) { // GRD-AC18
 
 func TestSomeoneSendingTooFastIsNamed(t *testing.T) { // GRD-AC18, home.overview.8
 	t.Parallel()
-	r, s := routerWith(t, serverDeps{cfg: config.Config{RateBurst: 2, RatePerMinute: 1}})
-	if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact"}); err != nil { // the first day has no panels
-		t.Fatal(err)
-	}
-	for range 5 {
-		req := httptest.NewRequest("POST", site+"/f/nobody", nil)
-		req.Header.Set("X-Forwarded-For", "203.0.113.9")
-		newVisitor(t, r).send(req)
-	}
-	a := must(t, admin(t, r).get("/admin"), 200)
-	if !regexp.MustCompile(`Rate limit 2 burst · 1 / min .*203\.0\.113\.9 5 throttled`).MatchString(a.words) {
-		t.Errorf("GRD-AC18 the page does not say that 203.0.113.9 sent 5 and is slowed down: %q", a.words)
-	}
+	onAClockThatStands(t, func(t *testing.T) {
+		r, s := routerWith(t, serverDeps{cfg: config.Config{RateBurst: 2, RatePerMinute: 1}})
+		if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact"}); err != nil { // the first day has no panels
+			t.Fatal(err)
+		}
+		for range 5 {
+			req := httptest.NewRequest("POST", site+"/f/nobody", nil)
+			req.Header.Set("X-Forwarded-For", "203.0.113.9")
+			newVisitor(t, r).send(req)
+		}
+		a := must(t, admin(t, r).get("/admin"), 200)
+		if !regexp.MustCompile(`Rate limit 2 burst · 1 / min .*203\.0\.113\.9 5 throttled`).MatchString(a.words) {
+			t.Errorf("GRD-AC18 the page does not say that 203.0.113.9 sent 5 and is slowed down: %q", a.words)
+		}
+	})
 }
 
 // routerWith is testRouter with settings and services of the test's own. With a
@@ -593,6 +596,9 @@ func routerWith(t *testing.T, d serverDeps) (*chi.Mux, *store.Store) {
 	}
 	s := installAt(t, data)
 	t.Cleanup(func() { closeAll(t, s) })
+	if d.work == nil {
+		d.work = untilTheEnd(t)
+	}
 	d.store, d.everyone, d.limits = s, roles.Everything(), handler.NoLimits{}
 	return routes(d), s
 }
@@ -605,11 +611,7 @@ func closeAll(t *testing.T, s *store.Store) {
 	if err := s.Close(); err != nil {
 		t.Error(err)
 	}
-	for deadline := time.Now().Add(20 * time.Second); db.Stats().OpenConnections > 0; time.Sleep(time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("20 seconds after the store was closed %d connections are open", db.Stats().OpenConnections)
-		}
-	}
+	support.Comes(t, "the connections of a closed store to end", func() (any, bool) { n := db.Stats().OpenConnections; return n, n == 0 })
 }
 
 func TestAPageOfManyFormsAsksNoMoreOfTheDatabase(t *testing.T) { // T7, across all forms

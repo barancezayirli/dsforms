@@ -344,7 +344,7 @@ func (h *WaitlistHandler) BroadcastDetail(w http.ResponseWriter, r *http.Request
 		h.NotFound(w, r)
 		return
 	case err != nil:
-		h.broke(w, fmt.Errorf("broadcast detail %s: %w", bid, err))
+		h.Broke(w, fmt.Errorf("broadcast detail %s: %w", bid, err))
 		return
 	}
 

@@ -13,9 +13,9 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
-	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -70,13 +70,13 @@ func (m *mockWebhookSender) wait(timeout time.Duration) bool {
 	}
 }
 
-func setupSubmit(t *testing.T) (*store.Store, *mail.MockMailer, *chi.Mux) {
+func setupSubmit(t *testing.T) (*store.Store, *mockMailer, *chi.Mux) {
 	t.Helper()
 	s, err := store.New(":memory:")
 	if err != nil {
 		t.Fatalf("store.New error: %v", err)
 	}
-	m := mail.NewMockMailer()
+	m := newMockMailer()
 	h := &SubmitHandler{Limits: NoLimits{}, Store: s, Notifier: m, BaseURL: "https://example.com", Screener: screen.New(1000)}
 	r := chi.NewRouter()
 	r.Post("/f/{formID}", h.Handle)
@@ -146,11 +146,11 @@ func TestSubmitTriggersEmail(t *testing.T) {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
-	if !m.Wait(2 * time.Second) {
+	if !m.Wait(support.Hangs) {
 		t.Fatal("email not sent within timeout")
 	}
-	if m.CallCount() != 1 {
-		t.Errorf("email calls = %d, want 1", m.CallCount())
+	if m.callCount() != 1 {
+		t.Errorf("email calls = %d, want 1", m.callCount())
 	}
 }
 
@@ -167,10 +167,10 @@ func TestSubmitNotificationCarriesCreatedAt(t *testing.T) {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
-	if !m.Wait(2 * time.Second) {
+	if !m.Wait(support.Hangs) {
 		t.Fatal("email not sent within timeout")
 	}
-	notified := m.Calls[0].Sub
+	notified := m.calls[0].Sub
 	if notified.CreatedAt.IsZero() {
 		t.Fatal("notified submission has zero CreatedAt; email Date header would read 01 Jan 0001")
 	}
@@ -413,7 +413,7 @@ func TestSubmitWebhookFired(t *testing.T) {
 		ID: "wh-form", Name: "WH", EmailTo: "test@test.com",
 		WebhookURL: "https://hooks.example.com", WebhookFormat: "generic",
 	})
-	m := mail.NewMockMailer()
+	m := newMockMailer()
 	wh := newMockWebhookSender()
 	h := &SubmitHandler{Limits: NoLimits{}, Store: s, Notifier: m, Webhook: wh, BaseURL: "https://example.com", Screener: screen.New(1000)}
 	r := chi.NewRouter()
@@ -425,7 +425,7 @@ func TestSubmitWebhookFired(t *testing.T) {
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
-	if !wh.wait(2 * time.Second) {
+	if !wh.wait(support.Hangs) {
 		t.Fatal("webhook not called within timeout")
 	}
 	if wh.callCount() != 1 {
@@ -440,7 +440,7 @@ func TestSubmitNoWebhook(t *testing.T) {
 		t.Fatalf("store.New error: %v", err)
 	}
 	_ = s.CreateForm(store.Form{ID: "no-wh", Name: "NoWH", EmailTo: "test@test.com"})
-	m := mail.NewMockMailer()
+	m := newMockMailer()
 	wh := newMockWebhookSender()
 	h := &SubmitHandler{Limits: NoLimits{}, Store: s, Notifier: m, Webhook: wh, BaseURL: "https://example.com", Screener: screen.New(1000)}
 	r := chi.NewRouter()
@@ -453,7 +453,7 @@ func TestSubmitNoWebhook(t *testing.T) {
 	r.ServeHTTP(w, req)
 
 	// Wait for email to fire (proves goroutine ran)
-	if !m.Wait(2 * time.Second) {
+	if !m.Wait(support.Hangs) {
 		t.Fatal("email not sent")
 	}
 	// Webhook should NOT have been called

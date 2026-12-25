@@ -8,9 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
+
+	"github.com/barancezayirli/formward/internal/dbconn"
 )
 
 // User represents a user account.
@@ -31,19 +32,16 @@ func (u User) Marked(sign func(text string) string) string {
 
 // GetUserByUsername looks up a user by username.
 func (s *Accounts) GetUserByUsername(username string) (User, error) {
-	var u User
-	var isDefault int
-	err := s.conn().QueryRow(
-		"SELECT id, username, password, is_default_password, created_at FROM users WHERE username = ?"+s.sameName(),
+	u, err := scanUser(s.conn().QueryRow(
+		"SELECT "+userColumns+" FROM users WHERE username = ?"+s.sameName(),
 		username,
-	).Scan(&u.ID, &u.Username, &u.passwordHash, &isDefault, &u.CreatedAt)
+	))
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, fmt.Errorf("user not found: %w", err)
 	}
 	if err != nil {
 		return User{}, fmt.Errorf("get user by username: %w", err)
 	}
-	u.IsDefaultPassword = isDefault == 1
 	return u, nil
 }
 
@@ -56,7 +54,10 @@ func (s *Accounts) GetUserByID(id string) (User, error) {
 	return u, nil
 }
 
-const userByID = "SELECT id, username, password, is_default_password, created_at FROM users WHERE id = ?"
+// userColumns are the columns of a user, in the order scanUser reads them.
+const userColumns = "id, username, password, is_default_password, created_at"
+
+const userByID = "SELECT " + userColumns + " FROM users WHERE id = ?"
 
 func scanUser(row dbconn.RowScanner) (u User, err error) {
 	var isDefault int
@@ -67,25 +68,8 @@ func scanUser(row dbconn.RowScanner) (u User, err error) {
 
 // ListUsers returns all users.
 func (s *Accounts) ListUsers() ([]User, error) {
-	rows, err := s.conn().Query(
-		"SELECT id, username, password, is_default_password, created_at FROM users ORDER BY created_at, id",
-	)
+	users, err := dbconn.All(s.conn(), scanUser, "SELECT "+userColumns+" FROM users ORDER BY created_at, id")
 	if err != nil {
-		return nil, fmt.Errorf("list users: %w", err)
-	}
-	defer rows.Close()
-
-	var users []User
-	for rows.Next() {
-		var u User
-		var isDefault int
-		if err := rows.Scan(&u.ID, &u.Username, &u.passwordHash, &isDefault, &u.CreatedAt); err != nil {
-			return nil, fmt.Errorf("list users: %w", err)
-		}
-		u.IsDefaultPassword = isDefault == 1
-		users = append(users, u)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("list users: %w", err)
 	}
 	return users, nil
@@ -193,21 +177,19 @@ func CreateUserWith(s *Accounts, username, password string, at time.Time, also f
 	if err != nil {
 		return User{}, err
 	}
-	tx, err := s.conn().Begin()
-	if err != nil {
-		return User{}, fmt.Errorf("create user: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // no-op once Commit succeeds
-	if also != nil {
-		if err := also(tx, u.ID); err != nil {
-			return User{}, fmt.Errorf("create user: %w", err)
+	err = dbconn.Write(s.conn(), "create user", func(tx *sql.Tx) error {
+		if also != nil {
+			if err := also(tx, u.ID); err != nil {
+				return fmt.Errorf("create user: %w", err)
+			}
 		}
-	}
-	if err := InsertUser(tx, u); err != nil {
-		return User{}, fmt.Errorf("create user: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return User{}, fmt.Errorf("create user: %w", err)
+		if err := InsertUser(tx, u); err != nil {
+			return fmt.Errorf("create user: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return User{}, err
 	}
 	return u, nil
 }
@@ -281,18 +263,15 @@ func (s *Accounts) ChangePassword(u User, newPassword string) (User, error) {
 // session of the user. All of it happens or none of it does. API tokens and
 // connected apps are left as they are. With checked, it happens only while that
 // is the stored hash. It answers false when there is no such row.
-func (s *Accounts) storePassword(userID, hash string, checked *string) (bool, error) {
-	tx, err := s.conn().Begin()
+func (s *Accounts) storePassword(userID, hash string, checked *string) (stored bool, err error) {
+	err = dbconn.Write(s.conn(), "store password", func(tx *sql.Tx) (err error) {
+		stored, err = StorePasswordIn(tx, userID, hash, checked)
+		return err
+	})
 	if err != nil {
 		return false, err
 	}
-	defer tx.Rollback()
-
-	stored, err := StorePasswordIn(tx, userID, hash, checked)
-	if err != nil || !stored {
-		return false, err
-	}
-	return true, tx.Commit()
+	return stored, nil
 }
 
 // StorePasswordIn stores a hash that HashPassword made, clears IsDefaultPassword and ends
@@ -303,11 +282,7 @@ func StorePasswordIn(tx *sql.Tx, userID, hash string, checked *string) (bool, er
 	if checked != nil {
 		query, args = query+" AND password = ?", append(args, *checked)
 	}
-	result, err := tx.Exec(query, args...)
-	if err != nil {
-		return false, err
-	}
-	n, err := result.RowsAffected()
+	n, err := dbconn.Changed(tx.Exec(query, args...))
 	if err != nil || n == 0 {
 		return false, err
 	}
@@ -319,41 +294,20 @@ func StorePasswordIn(tx *sql.Tx, userID, hash string, checked *string) (bool, er
 
 // DeleteUser deletes a user. Fails if it's the last remaining user.
 func (s *Accounts) DeleteUser(id string) error {
-	tx, err := s.conn().Begin()
-	if err != nil {
-		return fmt.Errorf("delete user: %w", err)
-	}
-	defer tx.Rollback()
-
-	var count int
-	if err := tx.QueryRow("SELECT COUNT(*) FROM users").Scan(&count); err != nil {
-		return fmt.Errorf("delete user: %w", err)
-	}
-	if count <= 1 {
-		return fmt.Errorf("cannot delete the last user")
-	}
-	result, err := tx.Exec("DELETE FROM users WHERE id = ?", id)
-	if err != nil {
-		return fmt.Errorf("delete user: %w", err)
-	}
-	n, _ := result.RowsAffected()
-	if n == 0 {
-		return fmt.Errorf("delete user: user not found")
-	}
-	return tx.Commit()
-}
-
-// HasDefaultPassword checks if a user still has the default password.
-func (s *Accounts) HasDefaultPassword(userID string) (bool, error) {
-	var isDefault int
-	err := s.conn().QueryRow(
-		"SELECT is_default_password FROM users WHERE id = ?",
-		userID,
-	).Scan(&isDefault)
-	if err != nil {
-		return false, fmt.Errorf("has default password: %w", err)
-	}
-	return isDefault == 1, nil
+	return dbconn.Write(s.conn(), "delete user", func(tx *sql.Tx) error {
+		var count int
+		if err := tx.QueryRow("SELECT COUNT(*) FROM users").Scan(&count); err != nil {
+			return fmt.Errorf("delete user: %w", err)
+		}
+		if count <= 1 {
+			return fmt.Errorf("cannot delete the last user")
+		}
+		res, err := tx.Exec("DELETE FROM users WHERE id = ?", id)
+		if err := dbconn.Reached(res, err, errors.New("user not found")); err != nil {
+			return fmt.Errorf("delete user: %w", err)
+		}
+		return nil
+	})
 }
 
 // CheckPassword verifies a plaintext password against the stored hash for a user.

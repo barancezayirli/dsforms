@@ -59,9 +59,14 @@ func TestAnOrganizationSendsSoManyTestMessages(t *testing.T) { // ORG-AC30, ORG-
 	for n := range testsInAMinute {
 		goes(fmt.Sprintf("after %d others", n), people[n%2], forms[n/2%2])
 		if n == testsInAMinute/2 {
-			must(t, ben.get(ben.root+"/admin/forms"), http.StatusOK)
-			if n := h.opens(func() { must(t, people[0].get(people[0].root+"/admin/forms"), http.StatusOK) }); n != 1 {
-				t.Errorf("Acme was not closed meanwhile (%d), so this tests less than it says", n)
+			h.settled() // Acme is closed only if nothing uses it
+			// Its own sender may look for an email just then: it stays open, and Boxworks comes again.
+			if err := support.Until("Acme to be closed for Boxworks", func() (bool, string, error) {
+				must(t, ben.get(ben.root+"/admin/forms"), http.StatusOK)
+				n := h.opens(func() { must(t, people[0].get(people[0].root+"/admin/forms"), http.StatusOK) })
+				return n == 1, fmt.Sprintf("opened %d times", n), nil
+			}); err != nil {
+				t.Error(err)
 			}
 		}
 	}

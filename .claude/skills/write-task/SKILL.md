@@ -16,7 +16,7 @@ carries its own criteria, agreed in brainstorm. If something needed is still ope
 
 ## Where
 
-`planning/epics/phase-N-<slug>.md`, every task of a phase in one file: it is the index, and `wf trace` reads it. The board holds requirements, not tasks (`.claude/workflow/guides/board.md`). Task ids are `T<n>`, numbered across the repository, continuing the build plan's. A standalone task is `planning/tasks/T<n>-<slug>.md` in the same format.
+`planning/epics/phase-N-<slug>.md`, every task of a phase in one file: it is the index, and `wf trace` reads it. The board shows each task as a subtask of its phase, without its criteria (`.claude/workflow/guides/board.md`). Task ids are `T<n>`, numbered across the repository, continuing the build plan's. A standalone task is `planning/tasks/T<n>-<slug>.md` in the same format.
 
 ## The task
 

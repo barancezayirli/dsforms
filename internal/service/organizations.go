@@ -7,8 +7,9 @@ import (
 	"log"
 	"time"
 
-	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/google/uuid"
+
+	"github.com/barancezayirli/formward/internal/dbconn"
 )
 
 // Organization is what owns forms, messages, waitlists and rules.
@@ -96,7 +97,7 @@ func (m *Main) Organization(id string) (Organization, error) {
 
 // Organizations is every one, the oldest first.
 func (m *Main) Organizations() ([]Organization, error) {
-	out, err := all(m.db, scanOrganization, "SELECT "+organizationColumns+" FROM organizations ORDER BY made_at, id")
+	out, err := dbconn.All(m.db, scanOrganization, "SELECT "+organizationColumns+" FROM organizations ORDER BY made_at, id")
 	if err != nil {
 		return nil, fmt.Errorf("list organizations: %w", err)
 	}
@@ -110,7 +111,7 @@ func (m *Main) RenameOrganization(id, name string) error {
 		return fmt.Errorf("rename organization: %w", err)
 	}
 	res, err := m.db.Exec("UPDATE organizations SET name = ? WHERE id = ?", name, id)
-	if err := changed(res, err, noOrganization(id)); err != nil {
+	if err := dbconn.Reached(res, err, noOrganization(id)); err != nil {
 		return fmt.Errorf("rename organization: %w", err)
 	}
 	return nil

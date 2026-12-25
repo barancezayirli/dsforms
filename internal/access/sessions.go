@@ -52,15 +52,8 @@ func (s *Accounts) CreateSession(u User, expiry time.Duration) (string, error) {
 		"INSERT INTO sessions (token_hash, user_id, expires_at) SELECT ?, id, ? FROM users WHERE id = ? AND password = ?",
 		tokenHash, expiresAt, u.ID, u.passwordHash,
 	)
-	if err != nil {
+	if err := dbconn.Reached(res, err, ErrWrongPassword); err != nil {
 		return "", fmt.Errorf("create session: %w", err)
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return "", fmt.Errorf("create session: %w", err)
-	}
-	if n == 0 {
-		return "", fmt.Errorf("create session: %w", ErrWrongPassword)
 	}
 	return token, nil
 }

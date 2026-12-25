@@ -152,15 +152,7 @@ func prepare(db *sql.DB) error {
 	if err := dbconn.Mark(db, mainID); err != nil {
 		return err
 	}
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback() //nolint:errcheck // no-op once Commit succeeds
-	if err := migrate(tx); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return dbconn.Write(db, "prepare the main database", migrate)
 }
 
 // Close closes the database.
@@ -181,27 +173,7 @@ func (m *Main) now() time.Time {
 // write does all that do writes, or nothing of it. Others wait to write until it is done,
 // so what do reads is so until then.
 func (m *Main) write(do func(tx *sql.Tx) error) error {
-	tx, err := m.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback() //nolint:errcheck // no-op once Commit succeeds
-	if err := do(tx); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-// changed is the answer of a write that has to reach a row: nothing, where it did not.
-func changed(res sql.Result, err error, nothing error) error {
-	if err != nil {
-		return err
-	}
-	n, err := res.RowsAffected()
-	if err == nil && n == 0 {
-		return nothing
-	}
-	return err
+	return dbconn.Write(m.db, "write", do)
 }
 
 // missing is what is asked for by a name and is not there.
@@ -247,23 +219,4 @@ func failed(doing string, err error) error {
 		}
 	}
 	return fmt.Errorf("%s: %w", doing, err)
-}
-
-// all reads every row of a query.
-func all[T any](db interface {
-	Query(string, ...any) (*sql.Rows, error)
-}, scan func(dbconn.RowScanner) (T, error), query string, args ...any) (out []T, err error) {
-	rows, err := db.Query(query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		one, err := scan(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, one)
-	}
-	return out, rows.Err()
 }

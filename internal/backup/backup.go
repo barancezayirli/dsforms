@@ -62,7 +62,11 @@ var credentialTables = []string{
 // copy of it is stripped of: each holds, or stands for, something that lets somebody in or
 // does something for them. Every table of that database is in a list of the tests, so a new
 // one that is in neither is noticed.
-var serviceTables = []string{"email_links", "invites", "oauth_looks"}
+var serviceTables = []string{"email_links", "invites", "oauth_looks", "notice_addresses"}
+
+// keptRows are those of serviceTables whose rows stay, without the link that works: the
+// yes of an address is kept, and no copy can say one.
+var keptRows = map[string]string{"notice_addresses": "link_hash = NULL, until = NULL, sent_hash = NULL"}
 
 // CopyTo is a copy of the database of an organization in the file path, which is not there
 // yet, stripped like a snapshot, and one that the account which runs the program reads,
@@ -264,7 +268,11 @@ func rewrite(path string, first func(*sql.DB) error, also ...string) (err error)
 			return fmt.Errorf("stripping credentials: looking for %s: %w", table, err)
 		}
 		// The name as the schema spells it, not as this package spells it.
-		if _, err := db.Exec("DELETE FROM " + present); err != nil {
+		strip := "DELETE FROM " + present
+		if set, ok := keptRows[table]; ok {
+			strip = "UPDATE " + present + " SET " + set
+		}
+		if _, err := db.Exec(strip); err != nil {
 			return fmt.Errorf("stripping credentials: clearing %s: %w", present, err)
 		}
 	}

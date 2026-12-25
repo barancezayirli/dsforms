@@ -26,6 +26,23 @@ type news struct {
 type release struct {
 	At time.Time `json:"at"`
 	In int       `json:"in"`
+	// Oldest is when the oldest of its messages came, zero where that was not noted.
+	Oldest time.Time `json:"oldest,omitzero"`
+}
+
+// oldestAfter is when the oldest came that is among those after the first from, zero where
+// that is not known of each release of them.
+func (n news) oldestAfter(from int) (oldest time.Time) {
+	for _, one := range n.Releases {
+		switch {
+		case one.In <= from:
+		case one.Oldest.IsZero():
+			return time.Time{}
+		case oldest.IsZero() || one.Oldest.Before(oldest):
+			oldest = one.Oldest
+		}
+	}
+	return oldest
 }
 
 // by is how many had come in by then.
@@ -88,10 +105,25 @@ func noteCameIn(tx *sql.Tx, formID, waitlistID string, many int, now time.Time) 
 	}
 	n.In, n.Last = n.In+many, now.UTC()
 	// The pieces of one release are one.
+	one := release{At: n.Last, In: n.In}
 	if last := len(n.Releases) - 1; last >= 0 && n.Releases[last].At.Equal(n.Last) {
-		n.Releases = n.Releases[:last]
+		one.Oldest, n.Releases = n.Releases[last].Oldest, n.Releases[:last]
 	}
-	n.Releases = append(n.Releases, release{At: n.Last, In: n.In})
+	n.Releases = append(n.Releases, one)
+	return keepNews(tx, table, id, n)
+}
+
+// noteOldest notes, after noteCameIn in the same write, when the oldest of the messages came
+// that it has just added to a form.
+func noteOldest(tx *sql.Tx, formID string, oldest time.Time) error {
+	table, id := of(formID, "")
+	n, err := readNews(tx, table, id)
+	if err != nil || len(n.Releases) == 0 {
+		return err
+	}
+	if one := &n.Releases[len(n.Releases)-1]; one.Oldest.IsZero() || oldest.Before(one.Oldest) {
+		one.Oldest = oldest.UTC()
+	}
 	return keepNews(tx, table, id, n)
 }
 
@@ -99,6 +131,8 @@ func noteCameIn(tx *sql.Tx, formID, waitlistID string, many int, now time.Time) 
 type CameIn struct {
 	Many int
 	Last time.Time // when the last of what came in did
+	// Oldest is when the oldest of these messages was sent in, zero where that is not known.
+	Oldest time.Time
 }
 
 // TellCameIn is what came in to a form, or else to a waitlist, that the person has not been
@@ -121,14 +155,15 @@ func (s *Store) TellCameIn(formID, waitlistID, userID string, since func() (time
 		if err != nil || n.stale(now) {
 			return err
 		}
-		rest := n.In - max(n.Told[userID], n.by(joined))
+		from := max(n.Told[userID], n.by(joined))
+		rest := n.In - from
 		if rest <= 0 {
 			return nil
 		}
 		if n.Told == nil {
 			n.Told = map[string]int{}
 		}
-		n.Told[userID], told = n.In, CameIn{Many: rest, Last: n.Last}
+		n.Told[userID], told = n.In, CameIn{Many: rest, Last: n.Last, Oldest: n.oldestAfter(from)}
 		return keepNews(tx, table, id, n)
 	})
 	if err != nil {

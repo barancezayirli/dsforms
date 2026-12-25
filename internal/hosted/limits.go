@@ -63,6 +63,9 @@ func (l *Limits) allows(at time.Time, may plan.InForce) store.Allowance {
 	return store.Allow(at, may.Messages, may.Messages, may.HeldDays)
 }
 
+// Now is the service's clock.
+func (l *Limits) Now() time.Time { return l.now() }
+
 // HeldDays is the plan's, and never an install's.
 func (l *Limits) HeldDays(int) (int, bool) {
 	may, ok := l.inForce()

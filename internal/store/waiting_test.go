@@ -696,6 +696,53 @@ func TestWhatWaitsIsToldByTheDay(t *testing.T) { // ORG-AC20, ORG-AC19
 	}
 }
 
+// TestTheOldestThatWaits is of the messages that wait for one form, and of nothing else that is
+// there or was.
+func TestTheOldestThatWaits(t *testing.T) { // ORG-R16
+	t.Parallel()
+	b := inMemoryBox(t)
+	oldest := func(when, form, want string) {
+		t.Helper()
+		got, err := b.OldestWaiting(form)
+		b.must(err)
+		if is := map[bool]string{true: "none"}[got.IsZero()]; is == "" && got.UTC().Format(time.DateTime) != want || is != "" && want != is {
+			t.Errorf("ORG-R16 %s the oldest that waits for %s came %v, want %s", when, form, got, want)
+		}
+	}
+	comes := func(when, id, form string, messages int, want Outcome) {
+		t.Helper()
+		b.now = at(t, when)
+		out, err := b.TakeSubmission(b.typed(id, form), b.limits(messages, 100))
+		b.must(err)
+		b.want("what becomes of "+id, out, want)
+	}
+	oldest("with nothing there", "f1", "none")
+	comes("2027-03-01 10:00:00", "in", "f1", 1, InInbox)
+	b.now = at(t, "2027-03-02 10:00:00")
+	out, err := b.TakeHeldSubmission(b.typed("held", "f1"), 9, 5, reasons, b.limits(1, 100))
+	b.must(err)
+	b.want("what becomes of held", out, Held)
+	oldest("with one in the inbox and one held", "f1", "none")
+	b.now = at(t, "2027-03-03 10:00:00")
+	b.must(second(b.TakeEntry(b.person("someone", "w1"), b.limits(0, 0))))
+	comes("2027-03-04 10:00:00", "theirs", "f2", 1, Waits)
+	oldest("with older ones of others", "f1", "none")
+	comes("2027-03-06 10:00:00", "second", "f1", 1, Waits)
+	comes("2027-03-05 09:08:07", "first", "f1", 1, Waits)
+	comes("2027-03-07 10:00:00", "third", "f1", 1, Waits)
+	oldest("with three that wait", "f1", "2027-03-05 09:08:07")
+	oldest("with three that wait for the other", "f2", "2027-03-04 10:00:00")
+	oldest("of no form", "f9", "none")
+	b.must(second(b.DB().Exec("DELETE FROM submissions WHERE id = 'first'")))
+	oldest("once the first is gone", "f1", "2027-03-06 10:00:00")
+	// What waits goes in, the oldest first: the sign-up, the other form's, and one of this one.
+	b.letIn(4)
+	oldest("once one is let in", "f1", "2027-03-07 10:00:00")
+	oldest("once its only one is let in", "f2", "none")
+	b.letIn(9)
+	oldest("once all are let in", "f1", "none")
+}
+
 // TestASignUpOverTheLimitKeepsItsPosition: the one it was told holds on the list, before and
 // after it is let in, and signing up again changes nothing.
 func TestASignUpOverTheLimitKeepsItsPosition(t *testing.T) { // ORG-D3
@@ -840,7 +887,7 @@ func TestAStoredOneIsWhole(t *testing.T) { // ORG-AC19, ORG-AC20
 		held := b.typed("h1", "f1")
 		held.RuleID = rule.ID
 		b.must(second(b.TakeHeldSubmission(held, 11, 6, reasons, a(b))))
-		b.letIn(5)
+		b.letIn(4)
 
 		m, err := b.GetSubmission("m1")
 		b.must(err)

@@ -43,7 +43,7 @@ func isLastUsed(row func(string, ...any) *sql.Row, organization, userID string) 
 func setLastUsed(to dbconn.ExecQuerier, organization, userID string) error {
 	res, err := to.Exec(`UPDATE members SET used = (SELECT MAX(used) FROM members WHERE user_id = ?) + 1
 		WHERE organization_id = ? AND user_id = ?`, userID, organization, userID)
-	if err := changed(res, err, ErrNoMember); err != nil {
+	if err := dbconn.Reached(res, err, ErrNoMember); err != nil {
 		return fmt.Errorf("set the organization used last: %w", err)
 	}
 	return nil

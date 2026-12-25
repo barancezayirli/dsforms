@@ -38,60 +38,62 @@ func withAppsAndContact(d *hostedDeps) {
 // TestAPlanWithoutAgentsLetsNoneIn: a token and an app are told why, and keep what they have.
 func TestAPlanWithoutAgentsLetsNoneIn(t *testing.T) { // ORG-AC26, ORG-R16
 	t.Parallel()
-	h := theService(t, withAppsAndContact)
-	yes := true
-	h.except(h.box, plan.Change{Agents: &yes})
-	a, has := h.connected(h.ada, h.acme)
-	other, there := h.connected(h.ben, h.box)
-	token := h.token(h.ada, h.acme)
-	half := h.app("Half connected")
-	code := half.lets(h.as(h.ada, h.acme), h.acme)
-	left := h.token(h.mia, h.acme)
+	onAHeldClock(t, func(t *testing.T) {
+		h := theService(t, withAppsAndContact)
+		yes := true
+		h.except(h.box, plan.Change{Agents: &yes})
+		a, has := h.connected(h.ada, h.acme)
+		other, there := h.connected(h.ben, h.box)
+		token := h.token(h.ada, h.acme)
+		half := h.app("Half connected")
+		code := half.lets(h.as(h.ada, h.acme), h.acme)
+		left := h.token(h.mia, h.acme)
 
-	h.agentsIn(false)
-	h.settled()
-	before := h.granted()
-	for who, raw := range map[string]string{"a token": token, "an app": has.Access} {
-		for what, body := range map[string]string{"that begins": initialize, "that lists its tools": `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`,
-			"that uses one":           `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_forms","arguments":{}}}`,
-			"that sends what is none": `{`} {
-			w := httptest.NewRecorder()
-			h.ServeHTTP(w, mcpRequest(body, raw))
-			if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), noAgents) || strings.Contains(w.Body.String(), "zz-") || w.Header().Get("WWW-Authenticate") != "" {
-				t.Errorf("ORG-AC26 %s %s is answered %d, %q: %.300q; want 403 and why", who, what, w.Code, w.Header().Get("WWW-Authenticate"), w.Body)
+		h.agentsIn(false)
+		h.settled()
+		before := h.granted()
+		for who, raw := range map[string]string{"a token": token, "an app": has.Access} {
+			for what, body := range map[string]string{"that begins": initialize, "that lists its tools": `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`,
+				"that uses one":           `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_forms","arguments":{}}}`,
+				"that sends what is none": `{`} {
+				w := httptest.NewRecorder()
+				h.ServeHTTP(w, mcpRequest(body, raw))
+				if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), noAgents) || strings.Contains(w.Body.String(), "zz-") || w.Header().Get("WWW-Authenticate") != "" {
+					t.Errorf("ORG-AC26 %s %s is answered %d, %q: %.300q; want 403 and why", who, what, w.Code, w.Header().Get("WWW-Authenticate"), w.Body)
+				}
 			}
 		}
-	}
-	h.sees(t, "whose plan has agents", there.Access, h.box)
-	// What is wrong with a token is said first: an app has to sign in again for that.
-	h.ended(t, "of a token that never was", "fwd_zz-never")
-	if err := h.main.RemoveMember(h.acme, h.mia.ID, h.ada.ID); err != nil {
-		t.Fatal(err)
-	}
-	h.ended(t, "of somebody who was removed", left)
-	if h.granted() == before {
-		t.Error("what she had is there after she was removed")
-	}
+		h.sees(t, "whose plan has agents", there.Access, h.box)
+		// What is wrong with a token is said first: an app has to sign in again for that.
+		h.ended(t, "of a token that never was", "fwd_zz-never")
+		if err := h.main.RemoveMember(h.acme, h.mia.ID, h.ada.ID); err != nil {
+			t.Fatal(err)
+		}
+		h.ended(t, "of somebody who was removed", left)
+		if h.granted() == before {
+			t.Error("what she had is there after she was removed")
+		}
 
-	// The access of an app goes on being renewed, and one half connected gets its own.
-	renewed, late := a.renews(has.Refresh), half.fetches(code)
-	if renewed.status != http.StatusOK || late.status != http.StatusOK {
-		t.Fatalf("ORG-AC26 without agents an app renews its access: %d %q; and another fetches it: %d %q", renewed.status, renewed.said, late.status, late.said)
-	}
-	if w := h.calls("203.0.113.9", renewed.Access); w.Code != http.StatusForbidden {
-		t.Errorf("ORG-AC26 with the access it renewed an app gets %d", w.Code)
-	}
-	if got := other.renews(there.Refresh); got.status != http.StatusOK {
-		t.Errorf("ORG-AC26 an app of the other organization renews: %d", got.status)
-	}
+		// The access of an app goes on being renewed, and one half connected gets its own.
+		renewed, late := a.renews(has.Refresh), half.fetches(code)
+		if renewed.status != http.StatusOK || late.status != http.StatusOK {
+			t.Fatalf("ORG-AC26 without agents an app renews its access: %d %q; and another fetches it: %d %q", renewed.status, renewed.said, late.status, late.said)
+		}
+		if w := h.calls("203.0.113.9", renewed.Access); w.Code != http.StatusForbidden {
+			t.Errorf("ORG-AC26 with the access it renewed an app gets %d", w.Code)
+		}
+		if got := other.renews(there.Refresh); got.status != http.StatusOK {
+			t.Errorf("ORG-AC26 an app of the other organization renews: %d", got.status)
+		}
 
-	h.agentsIn(true)
-	for who, raw := range map[string]string{"a token": token, "an app": renewed.Access, "an app that was half connected": late.Access} {
-		h.sees(t, "with agents in the plan again, "+who, raw, h.acme)
-	}
-	if got := a.renews(renewed.Refresh); got.status != http.StatusOK {
-		t.Errorf("ORG-AC26 with agents in the plan again an app renews: %d %q", got.status, got.said)
-	}
+		h.agentsIn(true)
+		for who, raw := range map[string]string{"a token": token, "an app": renewed.Access, "an app that was half connected": late.Access} {
+			h.sees(t, "with agents in the plan again, "+who, raw, h.acme)
+		}
+		if got := a.renews(renewed.Refresh); got.status != http.StatusOK {
+			t.Errorf("ORG-AC26 with agents in the plan again an app renews: %d %q", got.status, got.said)
+		}
+	})
 }
 
 // TestAPlanThatCanNotBeReadLetsNoAgentIn: that is trouble, and never "not in your plan", and

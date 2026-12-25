@@ -3,16 +3,15 @@ import { expectNoSidewaysScroll, phone, pushedSideways, tablet, wide } from './s
 import { newForm, write } from './support/made.ts';
 import { afterOneMore, open } from './support/open.ts';
 import { pageOf, pages } from './support/pages.ts';
-import { bar, main, rows, senders } from './support/parts.ts';
+import { bar, heldPanel, main, rows, senders } from './support/parts.ts';
 import { focused, tabTo } from './support/read.ts';
-import { signIn } from './support/signin.ts';
+import { signIn, signsIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
 
 // The quarantine and the filter rules (T11): what only a browser shows. What they say and do is in
 // quarantine_page_test.go, quarantine_actions_test.go and rules_page_test.go, that nothing of a page is gone in
 // look.spec.ts, and the questions before a delete in question.spec.ts.
 
-const panel = (page: Page) => page.locator('#held-panel');
 const link = (page: Page, name: string) => rows(page).getByRole('link', { name, exact: true });
 const wrote = (name: string) => `Look at this, from ${name}`;
 
@@ -32,8 +31,8 @@ const everyone = Array.from({ length: 25 }, (_, i) => `Person ${String(i).padSta
 
 /** The open message begins in sight: its first line is not covered by anything, and neither is who wrote it. */
 async function beginsInSight(page: Page, name: string, when = name): Promise<void> {
-  await expect(panel(page).getByText(wrote(name)), when).toBeVisible();
-  const lines = () => panel(page).evaluate((el) => {
+  await expect(heldPanel(page).getByText(wrote(name)), when).toBeVisible();
+  const lines = () => heldPanel(page).evaluate((el) => {
     const seen = (at: Element | Range) => {
       const box = at.getBoundingClientRect();
       const hits = [box.top + 1, box.bottom - 1].map((y) => document.elementFromPoint(box.left + Math.min(box.width / 2, 20), y));
@@ -57,12 +56,12 @@ async function panelHasTheFocus(page: Page, name: string, when = name): Promise<
   expect(await page.locator(':focus').evaluate((el) => el.getAttribute('role') ?? el.tagName.toLowerCase()), `${when}: what it is`).toMatch(/^(?:region|article|group|complementary|section|aside)$/);
 }
 
-const back = (page: Page) => panel(page).getByRole('link', { name: 'Back to the list' }).or(panel(page).getByRole('button', { name: 'Back to the list' }));
+const back = (page: Page) => heldPanel(page).getByRole('link', { name: 'Back to the list' }).or(heldPanel(page).getByRole('button', { name: 'Back to the list' }));
 
 /** What is on the screen: the list with its bar, the open message, or both. */
 async function shows(page: Page, what: 'the list' | 'the message' | 'both', when: string): Promise<void> {
   await expect(rows(page).first(), `${when}: the list`).toBeVisible({ visible: what !== 'the message' });
-  await expect(panel(page).locator('.person-name'), `${when}: the message`).toBeVisible({ visible: what !== 'the list' });
+  await expect(heldPanel(page).locator('.person-name'), `${when}: the message`).toBeVisible({ visible: what !== 'the list' });
   await expect(bar(page), `${when}: the bar`).toBeVisible({ visible: what !== 'the message' });
 }
 
@@ -100,10 +99,10 @@ async function keepsFiftyRows(page: Page, scripts: boolean): Promise<void> {
   await expect(rows(page)).toHaveCount(50);
   const name = (await senders(page))[40]!;
   await link(page, name).click();
-  await expect(panel(page).getByText(wrote(name), { exact: false }).first()).toBeVisible();
+  await expect(heldPanel(page).getByText(wrote(name), { exact: false }).first()).toBeVisible();
   expect(new URL(page.url()).searchParams.get('size'), 'while it is open').toBe('50');
   await expect(main(page).getByLabel('Rows')).toHaveValue('50');
-  await panel(page).getByRole('button', { name: 'Delete', exact: true }).click();
+  await heldPanel(page).getByRole('button', { name: 'Delete', exact: true }).click();
   if (scripts) await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(page.getByText('1 submission deleted.')).toBeVisible();
   await expect(link(page, name)).toHaveCount(0);
@@ -115,7 +114,7 @@ test('T11 U8: the score runs from the light blue of the meter to the blue of wha
   await open(page, allowStatus, pages.find((p) => p.name === 'quarantine')!, seeded);
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
-    const { drawn, tokens } = await panel(page).locator('.meter > i').evaluate((el) => {
+    const { drawn, tokens } = await heldPanel(page).locator('.meter > i').evaluate((el) => {
       const colour = (token: string) => {
         const probe = document.createElement('i');
         probe.style.color = `var(${token})`;
@@ -142,7 +141,7 @@ test.describe('in an app of its own', () => {
     await panelHasTheFocus(page, last);
     await back(page).click();
     await expect(link(page, last)).toBeInViewport({ ratio: 1 });
-    await expect(panel(page).locator('.person-name')).not.toBeInViewport();
+    await expect(heldPanel(page).locator('.person-name')).not.toBeInViewport();
   });
 
   test('GRD-AC45: on a phone a message that can\'t be loaded into the panel opens as a normal page', async ({ page, allowStatus }) => {
@@ -167,8 +166,8 @@ test.describe('in an app of its own', () => {
     await link(page, last).scrollIntoViewIfNeeded();
     expect(await page.evaluate(() => scrollY), 'the list is longer than the window').toBeGreaterThan(300);
     await link(page, last).click();
-    await expect(panel(page).getByText(wrote(last))).toBeInViewport();
-    await expect(panel(page).locator('.person-name')).toBeInViewport({ ratio: 1 });
+    await expect(heldPanel(page).getByText(wrote(last))).toBeInViewport();
+    await expect(heldPanel(page).locator('.person-name')).toBeInViewport({ ratio: 1 });
     await expect.poll(async () => (await focused(page)).where).toBe('the open held message');
   });
 
@@ -179,7 +178,7 @@ test.describe('in an app of its own', () => {
       const press = async (name: string, next: string) => {
         await link(page, name).focus();
         await page.keyboard.press('Enter');
-        await expect(panel(page).getByText(wrote(name))).toBeVisible();
+        await expect(heldPanel(page).getByText(wrote(name))).toBeVisible();
         await expect.poll(async () => (await focused(page)).where, 'the focus goes along').toBe('the open held message');
         await tabTo(page, new RegExp(`^${button}$`));
         await expect.poll(() => focused(page)).toMatchObject({ name: button, where: 'the open held message', shown: true });
@@ -192,7 +191,7 @@ test.describe('in an app of its own', () => {
         }
         await expect(link(page, name), 'it is not held any more').toHaveCount(0);
         await expect.poll(() => focused(page), `after ${name}`).toMatchObject({ where: 'a row', row: next, shown: true });
-        await expect(panel(page).getByText(wrote(next)), 'and is the one that is open').toBeVisible(); // T11 U5
+        await expect(heldPanel(page).getByText(wrote(next)), 'and is the one that is open').toBeVisible(); // T11 U5
         await expect(rows(page).filter({ has: page.locator('[aria-current="true"]') }).locator('.person-name')).toHaveText([next]);
       };
       await press(names[1]!, names[2]!);
@@ -232,8 +231,8 @@ test.describe('in an app of its own', () => {
         await afterOneMore(page, '/admin/quarantine');
       }
       const when = `answered in the order ${order.map((i) => i + 1)}${broken ? ', two of them with an error' : ''}`;
-      await expect(panel(page).getByText(wrote(names[2]!)), when).toBeVisible();
-      await expect(panel(page).locator('.person-name'), when).toHaveText(names[2]!);
+      await expect(heldPanel(page).getByText(wrote(names[2]!)), when).toBeVisible();
+      await expect(heldPanel(page).locator('.person-name'), when).toHaveText(names[2]!);
       expect(new URL(page.url()).searchParams.get('sel'), when).toBe(new URL((await link(page, names[2]!).getAttribute('href'))!, page.url()).searchParams.get('sel'));
       expect(await rows(page).filter({ has: page.locator('[aria-current="true"]') }).locator('.person-name').allInnerTexts(), when).toEqual([names[2]]);
       await page.unrouteAll();
@@ -245,8 +244,8 @@ test.describe('in an app of its own', () => {
     const id = new URL((await link(page, names[2]!).getAttribute('href'))!, page.url()).searchParams.get('sel');
     await page.request.post(`/admin/quarantine/${id}/restore`, { maxRedirects: 0 });
     await link(page, names[2]!).click();
-    await expect(panel(page).getByText('no longer held')).toBeInViewport();
-    await expect(panel(page).getByRole('button', { name: 'Not spam' })).toHaveCount(0);
+    await expect(heldPanel(page).getByText('no longer held')).toBeInViewport();
+    await expect(heldPanel(page).getByRole('button', { name: 'Not spam' })).toHaveCount(0);
   });
 
   test('GRD-D2: a message opened after the sign-in has ended leads to the sign-in page, and then to the message', async ({ page, context, allowStatus }) => {
@@ -255,10 +254,8 @@ test.describe('in an app of its own', () => {
     await context.clearCookies();
     await link(page, names[1]!).click();
     await page.waitForURL((url) => url.pathname === '/admin/login');
-    await page.getByLabel('Username').fill('admin');
-    await page.getByLabel('Password').fill('admin');
-    await page.getByRole('button', { name: 'Sign in' }).click();
-    await expect(panel(page).getByText(wrote(names[1]!))).toBeVisible();
+    await signsIn(page);
+    await expect(heldPanel(page).getByText(wrote(names[1]!))).toBeVisible();
   });
 
   test('GRD-AC43, GRD-AC23: the longest names, fields and texts push nothing out of sight', async ({ page }) => {
@@ -271,7 +268,7 @@ test.describe('in an app of its own', () => {
     for (const name of Object.keys(long)) {
       await page.goto('/admin/quarantine');
       await rows(page).getByRole('link', { name: name.slice(0, 50) }).click();
-      await expect(panel(page).locator('.person-name')).toHaveText(name);
+      await expect(heldPanel(page).locator('.person-name')).toHaveText(name);
       for (const size of [wide, tablet, phone]) {
         await page.setViewportSize(size);
         await expectNoSidewaysScroll(page);
@@ -309,7 +306,7 @@ test.describe('in an app of its own', () => {
           const people = await senders(page);
           await link(page, people[open]!).click();
           await shows(page, 'the message', `${path} on a phone, one chosen`);
-          await expect(panel(page).locator('.person-name')).toHaveText(people[open]!);
+          await expect(heldPanel(page).locator('.person-name')).toHaveText(people[open]!);
           await page.setViewportSize(wide);
           await shows(page, 'both', `${path}, the window made wide`);
           await expect(back(page)).toBeHidden();
@@ -321,23 +318,23 @@ test.describe('in an app of its own', () => {
           if (scripts) await expect.poll(() => focused(page), 'the focus is on the row').toMatchObject({ where: 'a row', row: people[open] });
 
           await link(page, people[open]!).click();
-          await panel(page).getByRole('button', { name: 'Delete', exact: true }).click();
+          await heldPanel(page).getByRole('button', { name: 'Delete', exact: true }).click();
           await yes();
           await expect(page.getByText('1 submission deleted.')).toBeVisible();
           const next = people[open + 1]!;
           await shows(page, 'the message', `${path} on a phone, after "Delete"`);
-          await expect(panel(page).locator('.person-name'), 'the next one').toHaveText(next);
+          await expect(heldPanel(page).locator('.person-name'), 'the next one').toHaveText(next);
           await panelHasTheFocus(page, next, 'the next one');
           await beginsInSight(page, next, 'the next one');
-          await panel(page).getByRole('button', { name: 'Not spam', exact: true }).click();
+          await heldPanel(page).getByRole('button', { name: 'Not spam', exact: true }).click();
           await expect(page.getByText(/^Restored to Contact as unread/)).toBeVisible();
           await shows(page, 'the message', `${path} on a phone, after "Not spam"`);
-          await expect(panel(page).locator('.person-name')).not.toHaveText(next);
+          await expect(heldPanel(page).locator('.person-name')).not.toHaveText(next);
         }
         await page.setViewportSize(wide);
         await page.goto('/admin/quarantine');
         await shows(page, 'both', 'a wide screen, none chosen');
-        await expect(panel(page).locator('.person-name'), 'the first of the list').toHaveText((await senders(page))[0]!);
+        await expect(heldPanel(page).locator('.person-name'), 'the first of the list').toHaveText((await senders(page))[0]!);
       });
 
       test('T11 L3: a phone that shows the list marks no row as the open one, and a computer marks the one beside it', async ({ page }) => {
@@ -370,7 +367,7 @@ test.describe('in an app of its own', () => {
         await page.goto('/admin/quarantine');
         await one(names[0]!, 'on a computer, nothing chosen');
         await link(page, names[4]!).click();
-        await expect(panel(page).locator('.person-name')).toHaveText(names[4]!);
+        await expect(heldPanel(page).locator('.person-name')).toHaveText(names[4]!);
         await one(names[4]!, 'on a computer, one chosen');
       });
 
@@ -379,8 +376,8 @@ test.describe('in an app of its own', () => {
         const { names } = await quarantine(page, ['Ada', 'Kenji']);
         await link(page, names[0]!).click();
         for (const name of names) {
-          await expect(panel(page).locator('.person-name')).toHaveText(name);
-          await panel(page).getByRole('button', { name: 'Not spam', exact: true }).click();
+          await expect(heldPanel(page).locator('.person-name')).toHaveText(name);
+          await heldPanel(page).getByRole('button', { name: 'Not spam', exact: true }).click();
           await expect(page.getByText(/^Restored to Contact as unread/)).toBeVisible();
         }
         await expect(page.getByText('Quarantine is clear')).toBeVisible();
@@ -416,16 +413,16 @@ test.describe('in an app of its own', () => {
       const { names } = await quarantine(page, everyone);
       const [first, second] = [names[20]!, names[4]!];
       await link(page, first).click();
-      await expect(panel(page).locator('.person-name')).toHaveText(first);
+      await expect(heldPanel(page).locator('.person-name')).toHaveText(first);
       await toTheList(page);
       await atTheRow(page, first, `after ${how}`);
       await link(page, second).click();
-      await expect(panel(page).locator('.person-name')).toHaveText(second);
+      await expect(heldPanel(page).locator('.person-name')).toHaveText(second);
       await page.goBack();
       await atTheRow(page, second, 'after the second');
       await page.goForward();
       await shows(page, 'the message', 'after "Forward"');
-      await expect(panel(page).locator('.person-name'), 'after "Forward"').toHaveText(second);
+      await expect(heldPanel(page).locator('.person-name'), 'after "Forward"').toHaveText(second);
     });
   }
 
@@ -434,7 +431,7 @@ test.describe('in an app of its own', () => {
     const { names } = await quarantine(page, everyone);
     const [released, next] = [names[18]!, names[19]!];
     await link(page, released).click();
-    await panel(page).getByRole('button', { name: 'Not spam', exact: true }).click();
+    await heldPanel(page).getByRole('button', { name: 'Not spam', exact: true }).click();
     await expect(page.getByText(/^Restored to Contact as unread/)).toBeVisible();
     await panelHasTheFocus(page, next);
     await page.goBack();
@@ -450,7 +447,7 @@ test.describe('in an app of its own', () => {
     const steps = await page.evaluate(() => history.length);
     for (const n of [2, 1]) {
       await link(page, names[n]!).click();
-      await expect(panel(page).locator('.person-name')).toHaveText(names[n]!);
+      await expect(heldPanel(page).locator('.person-name')).toHaveText(names[n]!);
       expect(await page.evaluate(() => history.length), names[n]).toBe(steps);
     }
     await page.goBack();
@@ -463,7 +460,7 @@ test.describe('in an app of its own', () => {
     await expect(page.getByLabel(heldMessage(names[0]!), { exact: true }), 'the first, before any is opened').toBeVisible();
     for (const n of [2, 1, 0]) {
       await link(page, names[n]!).click();
-      await expect(panel(page).getByText(wrote(names[n]!))).toBeVisible();
+      await expect(heldPanel(page).getByText(wrote(names[n]!))).toBeVisible();
       await panelHasTheFocus(page, names[n]!);
     }
   });
@@ -480,13 +477,13 @@ test.describe('in an app of its own', () => {
       const last = names.at(-1)!;
       await link(page, last).click();
       await beginsInSight(page, last);
-      await panel(page).getByRole('link', { name: 'Back to the list' }).click();
+      await heldPanel(page).getByRole('link', { name: 'Back to the list' }).click();
       await expect(link(page, last)).toBeInViewport({ ratio: 1 });
 
       await link(page, last).click();
-      await panel(page).getByRole('button', { name: 'Delete', exact: true }).click();
+      await heldPanel(page).getByRole('button', { name: 'Delete', exact: true }).click();
       await expect(page.getByText('1 submission deleted.')).toBeVisible();
-      await panel(page).getByRole('link', { name: 'Back to the list' }).click(); // the next one is open (T11 U7)
+      await heldPanel(page).getByRole('link', { name: 'Back to the list' }).click(); // the next one is open (T11 U7)
       await expect(rows(page).first()).toBeVisible();
       expect(await senders(page)).toEqual(names.slice(0, -1));
 

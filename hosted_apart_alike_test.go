@@ -206,6 +206,17 @@ func inTwoTabs(t *testing.T, part, parts int) {
 	w := twoApart(t, true, func(w *twins) { // whose role is changed in one, or who is put out of it, is in the other too
 		w.joinsAs(w.ada, w.box, w.ben, service.Admin)
 		w.joinsAs(w.ben, w.acme, w.ada, service.Admin)
+		// A form of Acme writes to somebody of neither; alike, one of Boxworks does.
+		w.in(w.box, func(s *store.Store) {
+			f, err := s.GetForm("zz-box-f")
+			if err == nil {
+				f.EmailTo = "zz-box-notify@people.example"
+				err = s.UpdateForm(f)
+			}
+			if err != nil {
+				w.t.Error(err)
+			}
+		})
 	})
 	v := w.browser()
 	type tab struct {

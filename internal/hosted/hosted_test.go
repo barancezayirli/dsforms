@@ -404,6 +404,7 @@ func (p *pages) account() {
 	}
 	all["account.html"] = template.Must(template.New("base").Funcs(handler.TemplateFuncs()).ParseFiles(files...))
 	page := &handler.UsersHandler{Base: handler.Base{SecretKey: p.a.SecretKey, Templates: all, Hosted: true}, Store: p.main, Tries: p.a}
+	p.r.With(auth.RequireAuth(p.main, "", nil)).Get("/admin/account", p.a.AccountPage(page))
 	p.r.With(auth.RequireAuth(p.main, "", nil)).Post("/admin/account/email", p.a.ChangeEmail(page))
 	p.r.With(auth.RequireAuth(p.main, "", nil)).Post("/admin/account/password", page.UpdatePassword)
 	p.r.Get("/none", p.a.NoOrganization)
@@ -522,7 +523,7 @@ func TestWhatIsNoWrongTryIsTakenBack(t *testing.T) { // ORG-AC7
 				t.Helper()
 				for n := range times {
 					w := p.sends(way.place(n), "POST", to, way.form(password))
-					if w.Code == http.StatusTooManyRequests && !strings.Contains(w.Body.String(), "Too many emails") || strings.Contains(w.Header().Get("Location"), "error=1") {
+					if w.Code == http.StatusTooManyRequests && !strings.Contains(w.Body.String(), "Too many emails") || strings.Contains(w.Body.String(), "Invalid email or password") {
 						t.Fatalf("ORG-AC7 %s, the right one is answered %d to %q the %dth time", when, w.Code, w.Header().Get("Location"), n+1)
 					}
 					for _, c := range w.Result().Cookies() {
@@ -585,7 +586,7 @@ func TestNamesThatAreTooLongAreCountedAsOne(t *testing.T) { // ORG-AC7
 	t.Parallel()
 	p := open(t)
 	for n := range 20 {
-		if w := p.sends(manyPlaces(n), "POST", "/admin/login", url.Values{"username": {strings.Repeat("a", 4000) + fmt.Sprint(n)}, "password": {password}}); w.Code != http.StatusFound {
+		if w := p.sends(manyPlaces(n), "POST", "/admin/login", url.Values{"username": {strings.Repeat("a", 4000) + fmt.Sprint(n)}, "password": {password}}); w.Code == http.StatusTooManyRequests {
 			t.Fatalf("try %d is answered %d", n, w.Code)
 		}
 	}

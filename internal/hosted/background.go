@@ -22,10 +22,17 @@ import (
 	"github.com/barancezayirli/formward/internal/underway"
 )
 
-// Emails sends what an organization tells about its messages and sign-ups.
-type Emails interface {
+// Outbox sends what an organization tells about its messages and sign-ups.
+type Outbox interface {
 	handler.Notifier
 	handler.ConfirmationMailer
+}
+
+// Emails is what such an email is put together and handed over by.
+type Emails interface {
+	Outbox
+	// SendNotificationOutside is SendNotification to whoever is nobody in the organization.
+	SendNotificationOutside(form store.Form, sub store.Submission, organization string) error
 }
 
 // Nightly is something that is done of every organization once a night.
@@ -578,7 +585,7 @@ func each(in func(func(*orgs.Org) error) error, page func(*store.Store, int) ([]
 
 // tellMessage sends what one message is still owed, each way by itself. A plan without
 // emails sends none, and what it leaves out is not sent later: mail says so.
-func (b *Background) tellMessage(ctx context.Context, o *orgs.Org, mail Emails, id string, tried int, count *handler.Count) error {
+func (b *Background) tellMessage(ctx context.Context, o *orgs.Org, mail Outbox, id string, tried int, count *handler.Count) error {
 	sub, err := o.Store.GetSubmission(id)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil
@@ -591,8 +598,8 @@ func (b *Background) tellMessage(ctx context.Context, o *orgs.Org, mail Emails, 
 		return err
 	}
 	var broken error
-	t := handler.Telling{Work: o.Work, Webhook: b.o.Webhook, Notes: o.Store, Count: count, Now: b.now,
-		Hosted: true, Tries: tried, Trouble: func(err error) { broken = errors.Join(broken, err) }}
+	t := handler.NewTelling(b.now, handler.Telling{Work: o.Work, Webhook: b.o.Webhook, Notes: o.Store, Count: count,
+		Hosted: true, Tries: tried, Trouble: func(err error) { broken = errors.Join(broken, err) }})
 	if mail != nil {
 		t.Notifier = mail
 	}
@@ -609,7 +616,7 @@ func (b *Background) tellMessage(ctx context.Context, o *orgs.Org, mail Emails, 
 
 // confirm claims the confirmation that a sign-up is owed, sends it and notes what became of
 // it.
-func (b *Background) confirm(o *orgs.Org, mail Emails, id string, tried int, count *handler.Count) error {
+func (b *Background) confirm(o *orgs.Org, mail Outbox, id string, tried int, count *handler.Count) error {
 	entry, mine, err := o.Store.ClaimEntry(id, b.now(), tried)
 	if err != nil || !mine {
 		return err

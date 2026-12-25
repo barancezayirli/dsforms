@@ -140,10 +140,8 @@ func (z size) crowdOf(t *testing.T, kind func(n int) string) *crowd {
 
 	main, err := service.Open(c.data())
 	ok(err)
-	yes, days, numbers, few := true, 14, 1_000_000, acceptedEach+joinedEach
-	for id, messages := range map[string]*int{"first": &numbers, small: &few} {
-		_, err := main.SetPlan(id, service.PlanChange{Name: &id, First: id == "first", Change: plan.Change{Forms: &numbers, Users: &numbers,
-			Messages: messages, HeldDays: &days, Notices: &yes, WaitlistMail: &yes, Agents: &yes}})
+	for id, messages := range map[string]int{"first": 1_000_000, small: acceptedEach + joinedEach} {
+		_, err := main.SetPlan(id, service.PlanChange{Name: &id, First: id == "first", Change: allOn(1_000_000, messages)})
 		ok(err)
 	}
 	// The first is made as the program makes one. Every other one has its rows, but for what is
@@ -177,6 +175,9 @@ func (z size) crowdOf(t *testing.T, kind func(n int) string) *crowd {
 		c.all = append(c.all, it)
 	}
 	ok(copyRows(main.DB(), c.all[1:]))
+	for _, it := range c.all {
+		ok(support.HadBefore(main.DB(), it.id, it.mark+"@tells.example"))
+	}
 	if first.kind == over {
 		ok(main.PutOnPlan(first.id, small))
 	}

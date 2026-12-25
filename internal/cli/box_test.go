@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // What Boxworks has when it is copied, what becomes of it until it is put back, and what it
@@ -102,7 +103,7 @@ func (o *offices) goesOn() {
 	o.must(o.CopyTally(o.box, "2027-03", service.Tally{Accepted: 8, Held: 2}))
 	o.adds(o.box, service.AForm, "f-new", "f-making")
 	o.adds(o.box, service.AWaitlist, "w-new")
-	o.must(o.AddressGone(o.box, "f-back"))
+	o.must(o.AddressLost(o.box, "f-back", support.SurelyLost))
 	_, err := o.DB().Exec("DELETE FROM addresses WHERE id IN ('f-lost', 'w-back')")
 	o.must(err)
 }

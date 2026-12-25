@@ -220,7 +220,7 @@ func TestAnEmailToAWaitlistStopsWithEmailsAndGoesOnWithThem(t *testing.T) { // O
 				f.writes(0, five)
 				f.due(f.now(), 0)
 				out := 0
-				f.answers(func(string) error {
+				f.answersInTurn(func(string) error {
 					if out++; out == 2 {
 						f.by(func(m *service.Main) error {
 							return m.SetException(service.Exception{Organization: f.ids[0], Why: "zz", Exception: plan.Exception{Change: plan.Change{WaitlistMail: &no}, LastDay: tc.last}})

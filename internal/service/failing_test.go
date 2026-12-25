@@ -13,6 +13,7 @@ import (
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // What the main database can't give is an error, never "not found", an empty list or a zero:
@@ -27,6 +28,7 @@ type filled struct {
 	id                      string // the organization of ada, omar, who is an admin with everything, and nobody else
 	token, forNew           string // forNew invites eve, who has no account
 	inviteID, code, toShare string
+	notice                  string // the secret of a link that asks an address for its yes
 	toMia                   string // the id of toShare
 	client                  string
 	look                    service.Look
@@ -63,6 +65,9 @@ func aFilledOne(t *testing.T) *filled {
 	w.joins(f.id, f.ada, lea, service.Member)
 	w.must(w.RemoveMember(f.id, lea.ID, lea.ID))
 	f.toShare = w.invites(f.id, f.omar, f.mia.Username, service.Member)
+	asked, err := w.NewNoticeLink(f.id, "asked@x.example", noon.Add(time.Hour), false, oneMore)
+	w.must(err)
+	f.notice = asked.Secret
 	shared, err := w.LookAtInvite(f.toShare)
 	w.must(err)
 	f.toMia = shared.ID
@@ -71,7 +76,7 @@ func aFilledOne(t *testing.T) *filled {
 	f.forNew, f.inviteID = raw, invite.ID
 	w.must(w.AddAddress(f.id, service.AForm, "f1"))
 	w.must(w.AddAddress(f.id, service.AForm, "f-gone"))
-	w.must(w.AddressGone(f.id, "f-gone"))
+	w.must(w.AddressLost(f.id, "f-gone", support.SurelyLost))
 	w.except(f.id, planForms(9), noon, "a friend")
 	w.must(w.CopyTally(f.id, "2027-03", service.Tally{Accepted: 1, Held: 1}))
 	w.must(w.RoundDone(noon))
@@ -119,6 +124,8 @@ func reading() map[string]dbfail.Method[*filled] {
 		"InvitesTo":           func(f *filled) error { return second(f.InvitesTo(f.mia.ID)) },
 		"Leavers":             func(f *filled) error { return second(f.Leavers(f.id)) },
 		"AddressesOf":         func(f *filled) error { return second(f.AddressesOf(f.id, f.mia.ID)) },
+		"NoticeAddress":       func(f *filled) error { return second(f.NoticeAddress(f.id, "asked@x.example")) },
+		"LookAtNoticeLink":    func(f *filled) error { return second(f.LookAtNoticeLink(f.notice)) },
 		"LookAtInvite":        func(f *filled) error { return second(f.LookAtInvite(f.toShare)) },
 		"OrganizationAt":      func(f *filled) error { return second(f.OrganizationAt("f1")) },
 		"Plans":               func(f *filled) error { return second(f.Plans()) },
@@ -179,15 +186,16 @@ func writing() map[string]dbfail.Method[*filled] {
 		"JoinInvited":    func(f *filled) error { return second(f.JoinInvited(f.toMia, f.mia.ID)) },
 		"DeclineInvite":  func(f *filled) error { return f.DeclineInvite(f.toMia, f.mia.ID) },
 		"JoinAnew":       func(f *filled) error { return third(f.JoinAnew(f.forNew, "another passphrase", "2027-02")) },
-		"LeaverDone":     func(f *filled) error { return f.LeaverDone(f.id, "lea@x.example") },
-		"EndToken":       func(f *filled) error { return f.EndToken(f.id, f.tokenID, f.ada.ID) },
-		"EndApp":         func(f *filled) error { return f.EndApp(f.id, f.grantID, f.ada.ID) },
-		"AddAddress":     func(f *filled) error { return f.AddAddress(f.id, service.AForm, "f2") },
-		"AddressFound":   func(f *filled) error { return f.AddressFound(f.id, "f-gone") },
-		"AddressGone":    func(f *filled) error { return f.AddressGone(f.id, "f1") },
-		"AddressLost": func(f *filled) error {
-			return f.AddressLost(f.id, "f1", func() (bool, error) { return true, nil })
+		"NewNoticeLink": func(f *filled) error {
+			return second(f.NewNoticeLink(f.id, "new@x.example", noon.Add(time.Hour), false, oneMore))
 		},
+		"SayYes":       func(f *filled) error { return third(f.SayYes(f.notice)) },
+		"LeaverDone":   func(f *filled) error { return f.LeaverDone(f.id, "lea@x.example") },
+		"EndToken":     func(f *filled) error { return f.EndToken(f.id, f.tokenID, f.ada.ID) },
+		"EndApp":       func(f *filled) error { return f.EndApp(f.id, f.grantID, f.ada.ID) },
+		"AddAddress":   func(f *filled) error { return f.AddAddress(f.id, service.AForm, "f2") },
+		"AddressFound": func(f *filled) error { return f.AddressFound(f.id, "f-gone") },
+		"AddressLost":  func(f *filled) error { return f.AddressLost(f.id, "f1", support.SurelyLost) },
 		"BeginPutBack": func(f *filled) error {
 			p, err := f.BeginPutBack(f.id)
 			if err != nil {
@@ -325,3 +333,6 @@ func TestAStartThatCanNotReadTheMainDatabaseIsNone(t *testing.T) { // E15
 	is(t, "a start when all is well", err, nil)
 	q.Unwatched(func() { same(t, "E15 the people", f.people(f.id), "ada=owner omar=admin") })
 }
+
+// oneMore gives the emails that an address gets without end.
+func oneMore() (func(), bool) { return func() {}, true }

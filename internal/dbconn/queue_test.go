@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbfail"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // SQLite lets one connection write at a time, and the others try again and again:
@@ -51,12 +52,7 @@ func newWriters(t *testing.T, limit time.Duration) *writers {
 	}
 	t.Cleanup(func() { // the folder goes when nobody writes any more
 		db.Close()
-		for deadline := time.Now().Add(patience); db.Stats().OpenConnections > 0; time.Sleep(time.Millisecond) {
-			if time.Now().After(deadline) {
-				t.Errorf("after %s %d connections of a closed pool are still open", patience, db.Stats().OpenConnections)
-				return
-			}
-		}
+		support.Comes(t, "the connections of a closed pool to end", func() (any, bool) { n := db.Stats().OpenConnections; return n, n == 0 })
 	})
 	turn, err := other.Begin()
 	if err != nil {
@@ -85,11 +81,7 @@ func (c *Connector) inLine() int {
 // waits returns when so many writes are in the queue.
 func (w *writers) waits(n int) {
 	w.t.Helper()
-	for deadline := time.Now().Add(patience); w.pool.inLine() != n; time.Sleep(time.Millisecond) {
-		if time.Now().After(deadline) {
-			w.t.Fatalf("F3 after %s %d writes are in the queue, want %d", patience, w.pool.inLine(), n)
-		}
-	}
+	support.Comes(w.t, fmt.Sprintf("%d writes to be in the queue (F3)", n), func() (any, bool) { now := w.pool.inLine(); return now, now == n })
 }
 
 // now begins a write that need not wait.

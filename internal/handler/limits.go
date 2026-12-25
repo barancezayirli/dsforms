@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"time"
+
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -13,6 +15,9 @@ type Limits interface {
 	// Allowance is what holds for a message or a sign-up that comes in now, or is given back.
 	// Where that can't be read it is the zero one: it takes nothing in and loses nothing.
 	Allowance() store.Allowance
+	// Now is the moment by the clock that the plan is read by: the one that claims of what
+	// is to be sent go by.
+	Now() time.Time
 	// Counted is told after a message or a sign-up was stored or given back, so that what
 	// was counted is copied to whoever else needs it. It holds up nobody.
 	Counted()
@@ -33,6 +38,9 @@ type NoLimits struct{}
 
 // Allowance has no limit.
 func (NoLimits) Allowance() store.Allowance { return store.NoLimit() }
+
+// Now is the computer's clock.
+func (NoLimits) Now() time.Time { return time.Now() }
 
 // Counted copies nothing: nobody else needs an install's counts.
 func (NoLimits) Counted() {}

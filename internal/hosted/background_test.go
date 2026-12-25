@@ -86,6 +86,17 @@ func (o *outside) answers(says func(line string) error) {
 	o.says = says
 }
 
+// answersInTurn is answers for a says that keeps something: it is asked once at a time. An email
+// and a chat go out at the same moment, so it may not wait for another notice.
+func (o *outside) answersInTurn(says func(line string) error) {
+	var turn sync.Mutex
+	o.answers(func(line string) error {
+		turn.Lock()
+		defer turn.Unlock()
+		return says(line)
+	})
+}
+
 // all is what was told until now, in the order of the alphabet, or as it came.
 func (o *outside) all() []string { return slices.Sorted(slices.Values(o.asTold())) }
 
@@ -100,6 +111,10 @@ type emails struct{ *outside }
 
 func (e emails) SendNotification(form store.Form, sub store.Submission) error {
 	return e.take("email", form.EmailTo+" "+sub.ID)
+}
+
+func (e emails) SendNotificationOutside(form store.Form, sub store.Submission, _ string) error {
+	return e.SendNotification(form, sub)
 }
 
 func (e emails) SendLetter(to, subject string, l letter.Letter) error {
@@ -209,6 +224,7 @@ func (f *folder) must(err error) {
 const (
 	theirMessages = 9 // of a month, for each organization here
 	theirDays     = 4 // a held message is kept
+	triedAtMost   = 3 // times is whatever goes out by itself, and then it is given up (ORG-AC20, ORG-AC24)
 )
 
 func newOutside() *outside {
@@ -221,10 +237,9 @@ func newFolder(t testing.TB, n int) *folder {
 	f := &folder{t: t, dir: t.TempDir(), clock: new(atomic.Int64), outside: newOutside()}
 	f.later(night)
 	main := f.main()
-	name, yes, forms, messages, days := "The one", true, 20, theirMessages, theirDays
+	name := "The one"
 	for _, id := range []string{"first", "theirs"} {
-		_, err := main.SetPlan(id, service.PlanChange{Name: &name, First: id == "first", Change: plan.Change{Forms: &forms, Users: &forms,
-			Messages: &messages, HeldDays: &days, Notices: &yes, WaitlistMail: &yes, Agents: &yes}})
+		_, err := main.SetPlan(id, service.PlanChange{Name: &name, First: id == "first", Change: hosted.AllOn(20, 20, theirMessages, theirDays)})
 		f.must(err)
 	}
 	ada, err := main.CreateAccount("zz-ada@people.example", "a long passphrase", "2027-01")
@@ -243,6 +258,7 @@ func newFolder(t testing.TB, n int) *folder {
 		f.must(main.AddAddress(one.ID, service.AForm, form.ID))
 		f.must(main.AddAddress(one.ID, service.AWaitlist, list.ID))
 		f.must(errors.Join(own.CreateForm(form), own.CreateWaitlist(list), own.Close()))
+		f.must(support.HadBefore(main.DB(), one.ID, form.EmailTo))
 	}
 	// That they were put on a plan is no news.
 	looks, err := main.ToLookAt()

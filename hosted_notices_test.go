@@ -246,10 +246,10 @@ func TestWhatAPageLeavesOutItSays(t *testing.T) { // ORG-AC17, ORG-AC18, ORG-AC2
 				}
 				return mia.get(mia.root + "/admin" + page.path)
 			}
+			h.settled() // the count of the month, which the page names, is there
 			whole := must(t, look(), http.StatusOK)
 			notice(t, whole, page.says)
 			all := strings.Split(notices(whole), " | ")
-			h.settled()
 			h.sendsNoMore(h.acme)
 			h.in(h.acme, func(s *store.Store) {
 				looked := 0

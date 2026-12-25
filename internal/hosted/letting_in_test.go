@@ -12,6 +12,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/hosted"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
@@ -45,9 +46,8 @@ func waiting(t testing.TB, ids ...string) *folder {
 func TestMoreRoomLetsTheOldestInWithoutAPage(t *testing.T) { // ORG-AC20, ORG-R13, ORG-D4, E9
 	t.Parallel()
 	bigger := func(f *folder, m *service.Main, id string, messages int) error {
-		name, yes, some := "Bigger", true, 20
-		_, err := m.SetPlan(id, service.PlanChange{Name: &name, Change: plan.Change{Forms: &some, Users: &some, Messages: &messages,
-			HeldDays: &some, Notices: &yes, WaitlistMail: &yes, Agents: &yes}})
+		name := "Bigger"
+		_, err := m.SetPlan(id, service.PlanChange{Name: &name, Change: hosted.AllOn(20, 20, messages, 20)})
 		return err
 	}
 	for name, gives := range map[string]func(f *folder, m *service.Main) error{
@@ -255,6 +255,7 @@ func TestANoticeGoesWhereTheFormSaysNow(t *testing.T) { // ORG-AC20, ORG-R13, OR
 	}
 	f.comes(0, 0, night.Add(-day), ids...)
 	f.comes(0, 0, night.Add(-day), "s1", "s2")
+	f.by(func(m *service.Main) error { return support.HadBefore(m.DB(), f.ids[0], "new@people.example") })
 	f.sql(0, "UPDATE forms SET email_to = 'new@people.example', webhook_url = 'http://hook.example/new'")
 	f.allows(0, 2*many)
 	f.starts(setup{}).looks()
@@ -300,6 +301,7 @@ func TestWhatHadNobodyToTellIsNotToldLater(t *testing.T) { // ORG-AC20, ORG-D15
 				r.sendsBy(who)
 				f.is("ORG-AC20 there is", f.where(0), "m1 in, s1 in")
 				f.hasTold("ORG-D15 with who was there to be told", tc.want...)
+				f.by(func(m *service.Main) error { return support.HadBefore(m.DB(), f.ids[0], "late@people.example") })
 				f.sql(0, "UPDATE forms SET email_to = 'late@people.example', webhook_url = 'http://hook.example/late'", "UPDATE waitlists SET confirm_subject = 'Late'")
 				f.allows(0, 6)
 				r.looks()
@@ -442,6 +444,44 @@ func TestANoticeThatNeverArrivesIsGivenUp(t *testing.T) { // ORG-AC20
 	}
 }
 
+// TestEachKindOfEmailIsTriedThreeTimes: a message, its chat, a sign-up and the email of a limit
+// are tried at once, by the next two nights, and never again. An invite and the links of an
+// account go out when somebody asks for them, and are no work of the nights.
+func TestEachKindOfEmailIsTriedThreeTimes(t *testing.T) { // ORG-AC20, ORG-AC24
+	t.Parallel()
+	f := waiting(t, "m1", "s1")
+	f.tells, f.asked = true, "hello@forms.example"
+	kinds := map[string]string{"email 0@": "a message", "chat http://hook.example/0": "its chat", "email s1@": "a sign-up", "owner zz-ada@": "a limit"}
+	var mu sync.Mutex
+	tried := map[string]int{}
+	f.answers(func(line string) error {
+		for begins, kind := range kinds {
+			if strings.HasPrefix(line, begins) {
+				mu.Lock()
+				defer mu.Unlock()
+				tried[kind]++
+				return errors.New("550 no such address")
+			}
+		}
+		return nil
+	})
+	f.allows(0, 2) // both are let in, and the month is full
+	f.allows(1, 9) // the same owner has it, and hears nothing of it
+	r := f.starts(setup{})
+	r.looks()
+	r.takes(0, "m2") // of which the owner is told
+	for night := range triedAtMost + 2 {
+		for _, kind := range kinds {
+			want := min(night+1, triedAtMost)
+			if mu.Lock(); tried[kind] != want {
+				t.Errorf("ORG-AC20 %s was tried %d times after %d nights, want %d", kind, tried[kind], night, want)
+			}
+			mu.Unlock()
+		}
+		r.nights(1)
+	}
+}
+
 // TestWhatNotSpamLeftUnsentIsSentByTheRound: the program died after a person gave held
 // messages back. One that was in the inbox before had its notice then.
 func TestWhatNotSpamLeftUnsentIsSentByTheRound(t *testing.T) { // ORG-AC20, ORG-AC27
@@ -495,7 +535,7 @@ func TestAMessageThatIsDeletedMeanwhileIsNoTrouble(t *testing.T) { // ORG-AC20
 	f := waiting(t, "m1", "m2", "m3", "s1")
 	f.allows(0, 9)
 	gone := false
-	f.answers(func(string) error {
+	f.answersInTurn(func(string) error {
 		if !gone {
 			gone = true
 			f.sql(0, "DELETE FROM submissions WHERE id = 'm2'")

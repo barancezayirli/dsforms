@@ -98,7 +98,7 @@ func (h *QuarantineHandler) RulesPage(w http.ResponseWriter, r *http.Request) {
 func (h *QuarantineHandler) renderRules(w http.ResponseWriter, r *http.Request, errMsg string, typed screen.Rule) {
 	rules, err := h.Store.ListFilterRules()
 	if err != nil {
-		h.broke(w, fmt.Errorf("rules: list: %w", err))
+		h.Broke(w, fmt.Errorf("rules: list: %w", err))
 		return
 	}
 
@@ -153,7 +153,7 @@ func (h *QuarantineHandler) AddRule(w http.ResponseWriter, r *http.Request) {
 		case errors.As(err, &invalid):
 			kind, msg = "error", invalid.Error()
 		case held == "":
-			h.broke(w, err)
+			h.Broke(w, err)
 			return
 		default:
 			log.Printf("rules: add: %v", err)

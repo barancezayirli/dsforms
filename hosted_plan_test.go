@@ -329,7 +329,10 @@ func TestTheDaysOfWhatWaits(t *testing.T) { // ORG-AC20, ORG-D3, limit.waiting.s
 	if is := waitingDays(a); !slices.Equal(is, want) {
 		t.Errorf("limit.waiting.some the list of the days is\n%s\nwant\n%s", strings.Join(is, "\n"), strings.Join(want, "\n"))
 	}
-	plainly(notice(t, a, "71 messages are waiting")).saysAll(t, "limit.waiting.close", "9 messages are deleted in 3 days")
+	box := plainly(notice(t, a, "71 messages are waiting"))
+	if !strings.HasPrefix(strings.TrimSpace(box.reads()), "9 messages are deleted in 3 days 71 messages are waiting.") {
+		t.Errorf("limit.waiting.close the box begins %q, want what is deleted as its title and then how many wait", box.reads())
+	}
 	if found := keptBack.FindString(a.body); found != "" {
 		t.Errorf("ORG-D3 the list shows %q", found)
 	}
@@ -490,6 +493,9 @@ func TestAFormAsksForItsNewsAlone(t *testing.T) { // ORG-AC20
 	h.sendsNoMore(h.acme)
 	h.in(h.acme, func(s *store.Store) {
 		main, own := dbfail.Watch(t, h.main.DB()), dbfail.Watch(t, s.DB())
+		// What a page notes in the background is none of what it asks, and comes when it likes.
+		main.OfTheRequestAlone()
+		own.OfTheRequestAlone()
 		asks := func(path string) (ofMain, ofOwn int, a answer) {
 			ofOwn = own.During(nil, func() { ofMain = main.During(nil, func() { a = must(t, mia.get(path), http.StatusOK) }) })
 			return ofMain, ofOwn, a
@@ -497,9 +503,11 @@ func TestAFormAsksForItsNewsAlone(t *testing.T) { // ORG-AC20
 		_, _, a := asks(form)
 		a.saysAll(t, "ORG-AC20", "1 message moved to your inbox. The email you missed is on its way.")
 		usual, _, _ := asks(forms) // who asks and what they may do, as on every page
+		usually := main.Who()
 		// Its own: the form, its messages, three counts, how many wait, the menu, and what came in.
 		if ofMain, ofOwn, _ := asks(form); ofMain != usual || ofOwn > 8 {
-			t.Errorf("ORG-AC20 where nothing came in, a form asks the main database %d questions and its own %d, want %d and 8 at most", ofMain, ofOwn, usual)
+			t.Errorf("ORG-AC20 where nothing came in, a form asks the main database %d questions and its own %d, want %d and 8 at most\nthe main database is asked by\n%s\nas usual by\n%s\nand its own by\n%s",
+				ofMain, ofOwn, usual, strings.Join(main.Who(), "\n"), strings.Join(usually, "\n"), strings.Join(own.Who(), "\n"))
 		}
 	})
 }

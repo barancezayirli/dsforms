@@ -233,6 +233,41 @@ func TestTheServiceLogsNoAddressOfAnAccount(t *testing.T) { // ORG-AC34, decided
 // somebody are the names that the program has for an address, and for what may be one.
 var somebody = []string{"email", "emailto", "username", "user", "to", "before", "address", "recipient", "digestto", "query", "typed", "requested"}
 
+// writesALine are the calls that write one, and sendsSomething those that send an email or a
+// webhook, as calledAs has them.
+var (
+	writesALine    = []string{"log", "safe.Do", "Work.Do", "logf", "logUnsent", "Broke", "broke", "notSent"}
+	sendsSomething = []string{"w.send", "SendLetter", "SendNotification", "Confirm", "mail", "email", "emailReset", "emailChange", "emailAgain", "sendGuarded", "try"}
+)
+
+// calledAs is the name of what is called: "log" for all of that package, and with what it is
+// of for a way to tell of a message, since that of a page is h.send, and for what names in the
+// log the work that ended in a panic.
+func calledAs(call *ast.CallExpr) string {
+	switch to := call.Fun.(type) {
+	case *ast.Ident:
+		return to.Name
+	case *ast.SelectorExpr:
+		of := ""
+		switch x := to.X.(type) {
+		case *ast.Ident:
+			of = x.Name
+		case *ast.SelectorExpr:
+			of = x.Sel.Name
+		}
+		switch whole := of + "." + to.Sel.Name; {
+		case of == "log":
+			return "log"
+		case whole == "work.Do" || whole == "Work.Do":
+			return "Work.Do"
+		case whole == "safe.Do" || whole == "w.send":
+			return whole
+		}
+		return to.Sel.Name
+	}
+	return ""
+}
+
 // logging are the functions of a file that write a line which names somebody, or which has why
 // something could not be sent: the server's own words, and those repeat whose it was.
 func logging(f *ast.File) (naming, sending []string) {
@@ -247,32 +282,13 @@ func logging(f *ast.File) (naming, sending []string) {
 			if !ok {
 				return true
 			}
-			called, args := "", call.Args
-			switch to := call.Fun.(type) {
-			case *ast.Ident:
-				called = to.Name
-			case *ast.SelectorExpr:
-				called = to.Sel.Name
-				if from, ok := to.X.(*ast.Ident); ok && (from.Name == "log" || from.Name == "safe" && called == "Do") {
-					called = "log"
-				}
-			}
-			switch called {
-			case "send": // of a way to tell of a message; that of a page is h.send
-				if to, of := call.Fun.(*ast.SelectorExpr); of {
-					from, plain := to.X.(*ast.Ident)
-					sends = sends || plain && from.Name == "w"
-				}
-				return true
-			case "SendLetter", "SendNotification", "SendDigest", "Confirm", "mail", "email", "emailReset", "emailChange", "emailAgain", "sendGuarded", "try":
-				sends = true
-				return true
-			case "log", "logf", "logUnsent", "broke", "notSent":
-			default:
+			called := calledAs(call)
+			sends = sends || slices.Contains(sendsSomething, called)
+			if !slices.Contains(writesALine, called) {
 				return true
 			}
 			logs = true
-			for _, arg := range args {
+			for _, arg := range call.Args {
 				ast.Inspect(arg, func(n ast.Node) bool {
 					switch n := n.(type) {
 					case *ast.FuncLit:
@@ -385,12 +401,14 @@ var (
 		Name:  "a line of the log that names somebody",
 		Match: func(f *ast.File) bool { names, _ := logging(f); return len(names) > 0 },
 		Positive: map[string]string{
-			"by their name":     "package a\nfunc b() { log.Printf(\"%s\", user.Username) }\n",
-			"put together":      "package a\nfunc b(to string) { safe.Do(\"send to \"+to, func() {}) }\n",
-			"in an error":       "package a\nfunc b(query string) { h.broke(w, fmt.Errorf(\"%q\", query)) }\n",
-			"further inside":    "package a\nfunc b() { log.Print(sub.Form.EmailTo) }\n",
-			"in what is begun":  "package a\nfunc b() { go func() { log.Print(email) }() }\n",
-			"where it is asked": "package a\nfunc b() { logUnsent(w, \"email\", err, \"%s\", email) }\n",
+			"by their name":      "package a\nfunc b() { log.Printf(\"%s\", user.Username) }\n",
+			"put together":       "package a\nfunc b(to string) { safe.Do(\"send to \"+to, func() {}) }\n",
+			"in an error":        "package a\nfunc b(query string) { h.Broke(w, fmt.Errorf(\"%q\", query)) }\n",
+			"in one before":      "package a\nfunc b(query string) { a.broke(w, fmt.Errorf(\"%q\", query)) }\n",
+			"in what is counted": "package a\nfunc b(to string) { h.Work.Do(\"send to \"+to, func() {}) }\n",
+			"further inside":     "package a\nfunc b() { log.Print(sub.Form.EmailTo) }\n",
+			"in what is begun":   "package a\nfunc b() { go func() { log.Print(email) }() }\n",
+			"where it is asked":  "package a\nfunc b() { logUnsent(w, \"email\", err, \"%s\", email) }\n",
 		},
 		Negative: map[string]string{
 			"by their id":          "package a\nfunc b() { log.Printf(\"%s\", user.ID) }\n",
@@ -438,7 +456,8 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/hosted/links.go confirm":                     held,
 		"internal/hosted/account.go ChangeEmail":               held,
 		"internal/webhook/webhook.go Try":                      held,
-		"internal/hosted/plan_mail.go SendLetter":              "by the id of the organization alone; the send's error goes to who asked",
+		"internal/hosted/notify.go Ask":                        "by the id of the organization; Accounts.mail takes the addresses out, TestNoLineNamesWhoALinkWasFor",
+		"internal/hosted/letters.go mail":                      "by the ids it is given; it takes the addresses out of the answer, and the tests above send with it",
 		"internal/hosted/background.go confirm":                "the panic alone, by the id of the sign-up",
 		"internal/hosted/limit_mail.go tellLimit":              "by ids; Accounts.mail takes the addresses out, TestTheLogNamesAnOwnerByID",
 		"internal/handler/submit.go redirectTarget":            "the origin alone of where a form leads to",
@@ -449,16 +468,44 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/handler/tokens.go Delete":                    install,
 		"internal/handler/tokens.go RevokeGrant":               install,
 	}
+	unmet := map[string]bool{} // of what this watches for
+	for _, name := range slices.Concat(writesALine, sendsSomething, somebody) {
+		unmet[name] = true
+	}
+	met := map[string]bool{}
 	for _, folder := range astcheck.Folders(t, ".") {
 		_, files := astcheck.Package(t, folder)
 		for path, f := range files {
+			if strings.HasPrefix(path, "internal/ownprocess/") { // of the tests
+				continue
+			}
+			ast.Inspect(f, func(n ast.Node) bool {
+				switch n := n.(type) {
+				case *ast.CallExpr:
+					delete(unmet, calledAs(n))
+				case *ast.Ident:
+					if name := strings.ToLower(n.Name); slices.Contains(somebody, name) {
+						delete(unmet, name)
+					}
+				}
+				return true
+			})
 			names, sends := logging(f)
 			for _, fn := range append(names, sends...) {
 				where := path + " " + fn
-				if may[where] == "" && !strings.HasPrefix(path, "internal/ownprocess/") { // of the tests
+				met[where] = true
+				if may[where] == "" {
 					t.Errorf("ORG-AC34 %s writes a line that can hold somebody's address, and nobody said why it may", where)
 				}
 			}
+		}
+	}
+	for name := range unmet {
+		t.Errorf("ORG-AC34 the program has no %s any more, so this watches for nothing. Give it the name that this has now.", name)
+	}
+	for where := range may {
+		if !met[where] {
+			t.Errorf("ORG-AC34 %s writes no such line any more, or this no longer sees it", where)
 		}
 	}
 }

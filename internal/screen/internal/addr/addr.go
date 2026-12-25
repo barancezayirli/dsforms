@@ -121,9 +121,9 @@ func Canonical(v string) (string, bool) {
 func reduce(v string) (string, bool) {
 	v = Dotless(strings.TrimSpace(v))
 	if addr, err := mail.ParseAddress(v); err == nil {
-		return shaped(ASCIILower(addr.Address))
+		return shaped(sender.ASCIILower(addr.Address))
 	}
-	return shaped(ASCIILower(v))
+	return shaped(sender.ASCIILower(v))
 }
 
 // Dotless is a value without the dot at the end of a whole domain name, so that
@@ -155,12 +155,12 @@ func inDomain(v, domain string) bool {
 	if a, err := mail.ParseAddress(v); err == nil {
 		v = a.Address
 		at := strings.LastIndex(v, "@")
-		if strings.ContainsAny(v[:max(at, 0)], " \t@") && below(ASCIILower(v[at+1:]), domain) {
+		if strings.ContainsAny(v[:max(at, 0)], " \t@") && below(sender.ASCIILower(v[at+1:]), domain) {
 			return true
 		}
 	}
 	// Prose that mentions an address, or a list of them, is no address.
-	v = ASCIILower(v)
+	v = sender.ASCIILower(v)
 	if strings.Count(v, "@") != 1 || strings.ContainsAny(v, " \t\n") {
 		return false
 	}
@@ -189,23 +189,6 @@ func shaped(v string) (string, bool) {
 		return "", false
 	}
 	return v, true
-}
-
-// ASCIILower lowercases A-Z and leaves every other byte alone.
-//
-// strings.ToLower is wrong here and the difference is the security property:
-// Unicode case folding maps distinct characters onto ASCII ones, so it can turn
-// an address the operator never wrote into one they did. Bytes in a multi-byte
-// UTF-8 sequence are all >= 0x80, so they are never in the A-Z range and pass
-// through untouched.
-func ASCIILower(s string) string {
-	b := []byte(s)
-	for i := range b {
-		if b[i] >= 'A' && b[i] <= 'Z' {
-			b[i] += 'a' - 'A'
-		}
-	}
-	return string(b)
 }
 
 // DropEmptySender takes away the sender's field when it was sent empty: that is

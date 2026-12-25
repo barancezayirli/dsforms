@@ -63,11 +63,6 @@ func whyNot(err error) string {
 	return ""
 }
 
-func (o *Organization) broke(w http.ResponseWriter, err error) {
-	log.Print(err)
-	handler.ErrorPage(w, o.Templates, "500.html", http.StatusInternalServerError, "Something went wrong", o.AssetVer, o.Root)
-}
-
 // tell leaves a notice for the next page below root.
 func (o *Organization) tell(w http.ResponseWriter, root, kind, words string) {
 	flash.Set(w, o.SecretKey, root, kind, words)
@@ -196,7 +191,7 @@ func leaving(organization string, names []string) handler.Question {
 	return handler.Question{Title: "Leave " + handler.Isolate(organization) + "?",
 		Text: "You lose access at once, and your tokens and connected apps for it end. Invites you sent that still wait end too. Its forms and messages stay." +
 			willStop("Your", names),
-		Yes: "Leave " + handler.Isolate(organization)}
+		Yes: "Leave"}
 }
 
 // Settings shows the organization: to owners and admins with what they may change.
@@ -208,17 +203,17 @@ func (o *Organization) Settings(w http.ResponseWriter, r *http.Request) {
 func (o *Organization) settings(w http.ResponseWriter, r *http.Request, typed *string, wrong handler.Mistakes, failed string) {
 	organization, err := o.Main.Organization(o.ID)
 	if err != nil {
-		o.broke(w, err)
+		o.Broke(w, err)
 		return
 	}
 	_, me, owners, err := o.people(r)
 	if err != nil {
-		o.broke(w, err)
+		o.Broke(w, err)
 		return
 	}
 	names, err := o.telling(me.UserID)
 	if err != nil {
-		o.broke(w, err)
+		o.Broke(w, err)
 		return
 	}
 	d := handler.OrganizationData{PageData: o.Shell(w, r, "Organization", "organization"), Name: organization.Name,
@@ -279,12 +274,12 @@ func (o *Organization) Leave(w http.ResponseWriter, r *http.Request) {
 	user, _ := auth.UserFromContext(r.Context())
 	organization, err := o.Main.Organization(o.ID)
 	if err != nil {
-		o.broke(w, err)
+		o.Broke(w, err)
 		return
 	}
 	names, err := o.telling(user.ID)
 	if err != nil {
-		o.broke(w, err)
+		o.Broke(w, err)
 		return
 	}
 	if handler.Unasked(r) {
@@ -294,7 +289,7 @@ func (o *Organization) Leave(w http.ResponseWriter, r *http.Request) {
 			root := o.Accounts.LedOnFrom(w, user.ID)
 			http.Redirect(w, r, root+"/admin", http.StatusSeeOther)
 		case err != nil:
-			o.broke(w, err)
+			o.Broke(w, err)
 		case me.Role == service.Owner && len(owners) == 1:
 			o.back(w, r, o.Root+"/admin/organization", "error", onlyOwner)
 		default:
@@ -309,7 +304,7 @@ func (o *Organization) Leave(w http.ResponseWriter, r *http.Request) {
 	// Out already, by the same button a moment ago or by somebody else: led on the same way.
 	case errors.Is(err, service.ErrMayNot):
 	case err != nil:
-		o.broke(w, err)
+		o.Broke(w, err)
 		return
 	}
 	kind, said := o.settle("Your", names)
@@ -323,7 +318,7 @@ func (o *Organization) NewPage(w http.ResponseWriter, r *http.Request) {
 	user, _ := auth.UserFromContext(r.Context())
 	has, err := o.Main.HasFreeOne(user.ID)
 	if err != nil {
-		o.broke(w, err)
+		o.Broke(w, err)
 		return
 	}
 	o.newPage(w, r, has, "", nil)

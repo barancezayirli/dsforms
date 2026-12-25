@@ -5,55 +5,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/oldname"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/store"
 )
-
-func TestMockMailerRecordsCalls(t *testing.T) {
-	t.Parallel()
-	m := NewMockMailer()
-	form := store.Form{ID: "f1", Name: "Contact", EmailTo: "me@example.com"}
-	sub := store.Submission{ID: "s1", FormID: "f1", Data: map[string]string{"name": "Alice"}}
-	err := m.SendNotification(form, sub)
-	if err != nil {
-		t.Fatalf("error = %v", err)
-	}
-	if m.CallCount() != 1 {
-		t.Errorf("CallCount = %d, want 1", m.CallCount())
-	}
-}
-
-func TestMockMailerWait(t *testing.T) {
-	t.Parallel()
-	m := NewMockMailer()
-	form := store.Form{ID: "f1", Name: "Contact", EmailTo: "me@example.com"}
-	sub := store.Submission{ID: "s1", FormID: "f1"}
-	go func() {
-		m.SendNotification(form, sub)
-	}()
-	if !m.Wait(time.Second) {
-		t.Fatal("Wait timed out")
-	}
-}
-
-func TestMockMailerSendLetter(t *testing.T) {
-	t.Parallel()
-	m := NewMockMailer()
-	if err := m.SendLetter("to@x.com", "Subj", letter.Letter{Title: "Title"}); err != nil {
-		t.Fatalf("SendLetter error = %v", err)
-	}
-	if !m.Wait(time.Second) {
-		t.Fatal("expected SendLetter call to be signaled")
-	}
-	if got := m.SendMailCount(); got != 1 {
-		t.Errorf("SendMailCount = %d, want 1", got)
-	}
-	if m.SentMails[0].To != "to@x.com" || m.SentMails[0].Subject != "Subj" || m.SentMails[0].Letter.Title != "Title" {
-		t.Errorf("recorded mail = %+v, want To/Subject/Letter set", m.SentMails[0])
-	}
-}
 
 // TestTheNewMessageEmailSaysFormward is GRD-R1 and GRD-D7. Only the brackets
 // are the product's; the form's name and the sender's address are the owner's.

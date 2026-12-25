@@ -421,3 +421,46 @@ func TestARefusalIsAWriteToo(t *testing.T) { // ORG-AC34
 		}
 	}
 }
+
+// TestAYesLeavesNothingOfItsLink: neither of the link that was used, nor of one before it that
+// was sent. The yes stays.
+func TestAYesLeavesNothingOfItsLink(t *testing.T) { // ORG-AC36, ORG-AC29
+	t.Parallel()
+	const asked = "sales@lind.example"
+	w := newWorld(t)
+	id := w.organization("Acme", w.account("ada"))
+	var before, newest service.NoticeLink
+	for _, link := range []*service.NoticeLink{&before, &newest} {
+		var err error
+		*link, err = w.NewNoticeLink(id, asked, w.now.Add(time.Hour), true, oneMore)
+		w.must(err)
+		if link == &before {
+			w.must(link.Sent())
+		}
+	}
+	names := columns(t, w.DB(), "notice_addresses")
+	kept := func(link service.NoticeLink) (in []string) {
+		for _, name := range names {
+			var has bool
+			w.must(w.DB().QueryRow("SELECT EXISTS (SELECT 1 FROM notice_addresses WHERE instr("+name+", ?) OR instr("+name+", ?))",
+				link.Secret, access.LinkHash(link.Secret)).Scan(&has))
+			if has {
+				in = append(in, name)
+			}
+		}
+		return in
+	}
+	if len(kept(before)) != 1 || len(kept(newest)) != 1 {
+		t.Fatalf("the links are kept in %q and %q, want each once, so this tests nothing", kept(before), kept(newest))
+	}
+	_, _, err := w.SayYes(newest.Secret)
+	w.must(err)
+	for what, link := range map[string]service.NoticeLink{"before": before, "that was used": newest} {
+		if in := kept(link); len(in) > 0 {
+			t.Errorf("ORG-AC36 after the yes the link %s is still in %q", what, in)
+		}
+	}
+	if stands, err := w.NoticeAddress(id, asked); err != nil || stands.Needs() {
+		t.Errorf("ORG-AC36 after the yes the address stands as %+v, %v", stands, err)
+	}
+}

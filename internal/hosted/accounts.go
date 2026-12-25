@@ -54,6 +54,11 @@ type Store interface {
 	// LastUsed is where whoever leaves an organization is led.
 	LastUsed(userID string) (string, error)
 
+	NoticeAddress(organization, key string) (service.NoticeAddress, error)
+	NewNoticeLink(organization, key string, until time.Time, again bool, take func() (back func(), ok bool)) (service.NoticeLink, error)
+	LookAtNoticeLink(secret string) (service.NoticeQuestion, error)
+	SayYes(secret string) (organization, email string, err error)
+
 	LookAtInvite(secret string) (service.Invite, error)
 	InvitesTo(userID string) ([]service.Invite, error)
 	Join(secret, userID string) (service.Membership, error)
@@ -103,6 +108,11 @@ type Accounts struct {
 	// invitesOf counts the invites of one organization, invitesBy those of one person and
 	// invitesTo those to one address (people.go).
 	invitesOf, invitesBy, invitesTo *ratelimit.Limiter
+	// linksOf and linksBy count the links that ask an address for its yes, by organization and
+	// by person.
+	linksOf, linksBy *ratelimit.Limiter
+	// linksOnTheirWay counts, by the key of an address, the links that this program is sending.
+	linksOnTheirWay map[string]int
 
 	mu      sync.Mutex
 	signUps map[string]*signUp // by the token of the browser that waits
@@ -149,14 +159,15 @@ func New(o Options) *Accounts {
 		o.Now = time.Now
 	}
 	a := &Accounts{Options: o,
-		emails:    ratelimit.NewLoginGuard(wrongForEmail, lockout, o.Now),
-		places:    ratelimit.NewLoginGuard(wrongFromPlace, lockout, o.Now),
-		toAddress: map[string]*ratelimit.Limiter{},
-		fromPlace: ratelimit.NewLimiter(emailsFromPlace, 1, o.Now),
-		signUps:   map[string]*signUp{},
-		used:      map[string]done{},
-		turns:     map[string]*turn{},
-		sent:      map[string]*emailSent{},
+		emails:          ratelimit.NewLoginGuard(wrongForEmail, lockout, o.Now),
+		places:          ratelimit.NewLoginGuard(wrongFromPlace, lockout, o.Now),
+		toAddress:       map[string]*ratelimit.Limiter{},
+		fromPlace:       ratelimit.NewLimiter(emailsFromPlace, 1, o.Now),
+		signUps:         map[string]*signUp{},
+		used:            map[string]done{},
+		turns:           map[string]*turn{},
+		linksOnTheirWay: map[string]int{},
+		sent:            map[string]*emailSent{},
 	}
 	for _, g := range []*ratelimit.LoginGuard{a.emails, a.places} {
 		g.StartCleanup(o.Work, 30*time.Minute, 30*time.Minute)
@@ -167,7 +178,7 @@ func New(o Options) *Accounts {
 		a.toAddress[kind].StartCleanup(o.Work, 10*time.Minute, emailsAtOnce*every)
 	}
 	a.fromPlace.StartCleanup(o.Work, 10*time.Minute, time.Hour)
-	a.countInvites()
+	a.countSent()
 	o.Work.Every("sweep", time.Hour, a.sweep)
 	return a
 }
@@ -225,6 +236,9 @@ func (a *Accounts) Routes(r chi.Router, readable func(http.Handler) http.Handler
 		open.Get("/verify/done", a.verifiedPage)
 		open.Get("/reset/done", a.resetDonePage)
 		open.Get("/address/done", a.changedPage)
+		open.Get("/notify/done", a.noticeDonePage)
+		open.Get("/notify/{secret}", a.noticePage)
+		sent.Post("/notify/{secret}", a.sayYes)
 		for _, at := range []string{"/verify/", "/verify/{secret}"} {
 			open.Get(at, a.confirmPage(service.VerifyEmail))
 			sent.Post(at, a.confirm(service.VerifyEmail))
@@ -260,8 +274,8 @@ func (a *Accounts) page(w http.ResponseWriter, file string, status int, data any
 // broke answers when a page can't be made or what it needs can't be read. The reason is
 // logged, not shown; no caller puts the secret of a link in it.
 func (a *Accounts) broke(w http.ResponseWriter, err error) {
-	log.Print(err)
-	handler.ErrorPage(w, a.Templates, "500.html", http.StatusInternalServerError, "Something went wrong", a.AssetVer, a.root)
+	pages := handler.Base{Templates: a.Templates, AssetVer: a.AssetVer, Root: a.root}
+	pages.Broke(w, err)
 }
 
 func (a *Accounts) state(w http.ResponseWriter, status int, d handler.StateData) {

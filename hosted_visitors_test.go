@@ -22,6 +22,7 @@ import (
 // an install, whichever organization the form is in.
 
 // addsForm puts a form in an organization, as its page will: the address first.
+// What it writes to needs no yes (support.HadBefore): a test of that types the address on the page.
 func (h *hosted) addsForm(id string, f store.Form) {
 	h.t.Helper()
 	if err := h.main.AddAddress(id, service.AForm, f.ID); err != nil {
@@ -32,6 +33,9 @@ func (h *hosted) addsForm(id string, f store.Form) {
 			h.t.Fatal(err)
 		}
 	})
+	if err := support.HadBefore(h.main.DB(), id, f.EmailTo); err != nil {
+		h.t.Fatal(err)
+	}
 }
 
 func (h *hosted) addsWaitlist(id string, w store.Waitlist) {

@@ -300,7 +300,7 @@ func TestSigningInBeforeTheLinkWasOpened(t *testing.T) { // ORG-AC1, ORG-AC34
 				email string
 			}{"another browser": {h.browser(), email}, "the browser that signed up, with another email": {v, "eve@people.example"}} {
 				first := one.v.signsIn(one.email, theirs)
-				if !strings.HasPrefix(first.to, "/admin/login?error=1") || len(first.cookies) > 0 {
+				if first.path != "/admin/login" || first.to != "" || len(first.cookies) > 0 {
 					t.Errorf("ORG-AC34 %s is led to %q, with %v", who, first.to, first.cookies)
 				}
 				a := one.v.lands(first)

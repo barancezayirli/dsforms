@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
@@ -456,24 +455,13 @@ func TestADownloadedBackupLeavesNothingBehind(t *testing.T) {
 		t.Errorf("the download holds %q", got)
 	}
 	// The server cleans up after the last byte is sent, so it may still be at it.
-	const limit = 30 * time.Second
-	deadline := time.After(limit)
-	again := time.NewTicker(10 * time.Millisecond)
-	defer again.Stop()
-	for {
+	support.Comes(t, "the temporary folder to be empty", func() (any, bool) {
 		left, err := os.ReadDir(temp)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(left) == 0 {
-			return
-		}
-		select {
-		case <-deadline:
-			t.Fatalf("waited %s for the temporary folder to be empty, and it holds %v", limit, left)
-		case <-again.C:
-		}
-	}
+		return left, len(left) == 0
+	})
 }
 
 // exampleSettings are the settings of .env.example as Compose reads them, with

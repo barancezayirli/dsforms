@@ -1,13 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test, two } from './support/hosted.ts';
-import { bar, main, rows } from './support/parts.ts';
+import { bar, heldPanel, main, notices, rows } from './support/parts.ts';
 import { looksRight } from './support/state.ts';
 
 // What an owner reads where the plan of Acme has one message a month and one form, in a browser (T10 of phase 2). What is
 // stored, sent and refused is tested in hosted_limits_test.go and the files beside it. The numbers are made up.
 
 const ada = 'ada@example.com';
-const notices = (page: Page) => main(page).locator('.notice');
 /** The messages of a form, and not the days on which others came that wait. */
 const messages = (page: Page) => rows(page).filter({ has: page.getByRole('checkbox') });
 /** The mark of a notice: a clock where something waits, never the tick of something done. */
@@ -30,7 +29,7 @@ test('ORG-AC19: the page of a form says how many wait, and shows none of them', 
   await expect(messages(page)).toHaveCount(3); // two that were there, and the last
   await expect(notices(page)).toHaveText(/^\s*1 message waits[\s\S]*\u2068Acme\u2069 used its 1 submission of [A-Z][a-z]+\./);
   await asksUs(notices(page));
-  await expect(mark(page)).toHaveAttribute('href', '#ph-clock');
+  await expect(mark(page)).toHaveAttribute('href', '#ph-tray');
   await expect(page.locator('body')).not.toContainText('One that waits');
 });
 
@@ -54,7 +53,7 @@ test('ORG-AC21: a held message over the allowance shows why it was held, and not
   await page.goto(hosted.at('Acme', '/admin/quarantine'));
   await expect(rows(page)).toHaveCount(4); // two that were there, and these
   await rows(page).first().getByRole('link').first().click();
-  const panel = page.locator('#held-panel');
+  const panel = heldPanel(page);
   await expect(panel.locator('.held-card')).toBeVisible();
   // They came within one second, so either may stand first.
   if (await panel.getByText('can be read').count()) await rows(page).nth(1).getByRole('link').first().click();
@@ -130,7 +129,8 @@ test.describe('with messages that wait since some days', () => {
     test.slow();
     const page = await (await browserOf(ada)).newPage();
     await page.goto(hosted.at('Acme', '/admin/forms/acme-form'));
-    await expect(notices(page)).toHaveText([/^\s*42 messages are waiting[\s\S]*9 messages are deleted (in [1-4] days?|today)/]);
+    await expect(notices(page)).toHaveText([/^\s*9 messages are deleted (in [1-4] days?|today|tomorrow)\s*42 messages are waiting\. \u2068Acme\u2069 used/]);
+    await expect(notices(page).locator('strong').first()).toHaveText(/^\s*9 messages are deleted (in [1-4] days?|today|tomorrow)\s*$/);
     await expect(mark(page)).toHaveAttribute('href', '#ph-clock');
     await asksUs(notices(page));
     const days = main(page).getByRole('table').filter({ hasText: 'Came on' });
@@ -145,7 +145,7 @@ test.describe('with messages that wait since some days', () => {
 
     for (const path of ['/admin', '/admin/forms']) {
       await page.goto(hosted.at('Acme', path));
-      await expect(notices(page), `once for all of Acme, on ${path}`).toHaveText([/^\s*42 messages and 7 sign-ups are waiting/]);
+      await expect(notices(page), `once for all of Acme, on ${path}`).toHaveText([/^\s*9 messages are deleted (in [1-4] days?|today|tomorrow)\s*42 messages and 7 sign-ups are waiting\./]);
       await asksUs(notices(page));
     }
     await expect(main(page), 'the form with some says how many').toContainText(/waiting\s*42/);
@@ -157,7 +157,7 @@ test.describe('with messages that wait since some days', () => {
   test('limit.reached.member: a member reads how many, and whom to ask', async ({ browserOf, hosted }) => {
     const page = await (await browserOf('mia@example.com')).newPage();
     await page.goto(hosted.at('Acme', '/admin/forms/acme-form'));
-    await expect(notices(page)).toHaveText([/^\s*42 messages are waiting[\s\S]*Ask ada@example\.com, the owner, for more\.\s*$/]);
+    await expect(notices(page)).toHaveText([/^\s*9 messages are deleted[\s\S]*42 messages are waiting\.[\s\S]*Ask ada@example\.com, the owner, for more\.\s*$/]);
     expect(await page.content(), 'the address for an owner').not.toContain('hello@forms.example');
   });
 });

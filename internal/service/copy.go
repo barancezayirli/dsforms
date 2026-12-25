@@ -17,7 +17,7 @@ func MadeIn(path string) (ids []string, err error) {
 		return nil, fmt.Errorf("read the copy of the main database: %w", err)
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
-	ids, err = all(db, func(sc dbconn.RowScanner) (id string, err error) { return id, sc.Scan(&id) },
+	ids, err = dbconn.All(db, dbconn.Text,
 		"SELECT id FROM organizations WHERE to_make = 0 ORDER BY id")
 	if err != nil {
 		return nil, fmt.Errorf("read the copy of the main database: %w", err)

@@ -44,24 +44,19 @@ func inCopy(path string, do func(*sql.DB) error) (err error) {
 // SetLabel has the copy at path say whose it is.
 func SetLabel(path string, l Label) error {
 	err := inCopy(path, func(db *sql.DB) error {
-		tx, err := db.Begin()
-		if err != nil {
-			return err
-		}
-		defer tx.Rollback() //nolint:errcheck // no-op once Commit succeeds
-		// The database may have been a copy before, put in place with all it had.
-		for _, one := range []string{
-			"DROP TABLE IF EXISTS " + labelTable,
-			"CREATE TABLE " + labelTable + " (organization_id TEXT NOT NULL, made_at TEXT NOT NULL)",
-		} {
-			if _, err := tx.Exec(one); err != nil {
-				return err
+		return dbconn.Write(db, "label", func(tx *sql.Tx) error {
+			// The database may have been a copy before, put in place with all it had.
+			for _, one := range []string{
+				"DROP TABLE IF EXISTS " + labelTable,
+				"CREATE TABLE " + labelTable + " (organization_id TEXT NOT NULL, made_at TEXT NOT NULL)",
+			} {
+				if _, err := tx.Exec(one); err != nil {
+					return err
+				}
 			}
-		}
-		if _, err := tx.Exec("INSERT INTO "+labelTable+" VALUES (?, ?)", l.Organization, dbconn.Timestamp(l.Made)); err != nil {
+			_, err := tx.Exec("INSERT INTO "+labelTable+" VALUES (?, ?)", l.Organization, dbconn.Timestamp(l.Made))
 			return err
-		}
-		return tx.Commit()
+		})
 	})
 	if err != nil {
 		return fmt.Errorf("say whose the copy is: %w", err)

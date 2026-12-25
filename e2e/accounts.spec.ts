@@ -2,10 +2,11 @@ import type { Page } from '@playwright/test';
 import { appThatAsks } from './support/asks.ts';
 import { expect, navigations, notAsked, ofAccounts, passphrase, test as ofTheService } from './support/hosted.ts';
 import { keptMail, silentMail, type KeptMail } from './support/mailserver.ts';
-import { main } from './support/parts.ts';
-import { asksForAnotherEmail, button, chosen, field, linkTo, sendsTheSignUp, sentAsItIs, signsUp, untilTooMany } from './support/people.ts';
+import { button, field, heading, main, notices } from './support/parts.ts';
+import { asksForAnotherEmail, chosen, linkTo, sendsTheSignUp, sentAsItIs, signsUp, untilTooMany } from './support/people.ts';
 import { canBeWrong, wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
 import { tabInto, tabTo } from './support/read.ts';
+import { signsIn } from './support/signin.ts';
 import { looksRight } from './support/state.ts';
 
 // The accounts of the hosted service in a browser (ORG-R1 to R4): what each state says as it is drawn (auth.signup,
@@ -27,8 +28,6 @@ const test = ofTheService.extend<{ mail: KeptMail; signedIn: Page }>({
 });
 
 const [ada, newOne, moved] = ['ada@example.com', 'new@example.com', 'moved@example.com'];
-
-const heading = (page: Page, name: string) => expect(main(page).getByRole('heading', { name, exact: true })).toBeVisible();
 
 /** Where the button of a state stands: how much narrower than its card's text, and how far below the text. Null where a field is between. */
 const buttonOfTheState = (page: Page) =>
@@ -104,9 +103,7 @@ test('ORG-AC4: a new password, each state of it as it is drawn', async ({ page, 
   await button(page, 'Save password').click();
   await heading(page, 'Password saved');
   await main(page).getByRole('link', { name: 'Sign in' }).click();
-  await field(page, 'Email').fill(ada);
-  await field(page, 'Password').fill(chosen);
-  await button(page, 'Sign in').click();
+  await signsIn(page, ada, chosen);
   await expect(page).toHaveURL(new RegExp(hosted.at('Acme')));
 
   await page.goto(link);
@@ -139,24 +136,24 @@ test('ORG-AC6: another email, each state of it as it is drawn', async ({ signedI
 
 test('ORG-AC5: a wrong password, as whoever signs in sees it', async ({ page }) => {
   await page.goto('/admin/login');
-  await field(page, 'Email').fill(ada);
-  await field(page, 'Password').fill('a passphrase that is wrong');
-  await button(page, 'Sign in').click();
+  await signsIn(page, ada, 'a passphrase that is wrong');
   for (const words of ['Invalid email or password.', 'Just signed up? Open the link in our email first.']) await expect(main(page)).toContainText(words);
+  await expect(field(page, 'Email'), 'what was typed').toHaveValue(ada);
+  await expect(field(page, 'Password')).toBeFocused();
+  await expect(field(page, 'Password')).toHaveValue('');
+  expect(new URL(page.url()).pathname + new URL(page.url()).search, 'nothing that was typed is in the address').toBe('/admin/login');
 });
 
 test('ORG-AC7: too many tries, as whoever waits sees it', async ({ page, allowStatus }) => {
   allowStatus(429);
   for (let n = 0; n < 50; n++) {
     await page.goto('/admin/login');
-    await field(page, 'Email').fill(ada);
-    await field(page, 'Password').fill('a passphrase that is wrong');
-    const [answer] = await Promise.all([page.waitForResponse((r) => r.request().method() === 'POST'), button(page, 'Sign in').click()]);
+    const [answer] = await Promise.all([page.waitForResponse((r) => r.request().method() === 'POST'), signsIn(page, ada, 'a passphrase that is wrong')]);
     await page.waitForLoadState();
     if (answer.status() === 429) break;
   }
   await expect(main(page).getByRole('link', { name: 'Forgot your password?' })).toBeVisible();
-  await expect(main(page).locator('.notice')).toBeVisible();
+  await expect(notices(page)).toBeVisible();
 });
 
 test('ORG-AC6, ORG-AC7: what the page of the account refuses, as it is seen', async ({ signedIn: page, allowStatus }) => {
@@ -252,6 +249,8 @@ for (const javaScriptEnabled of [true, false]) {
 const unseen: Record<string, string> = {
   'Something went wrong': 'the data has to fail; hosted_untold_test.go and TestWhatCanNotBeReadIsNoOldLink make it fail',
   'Something went wrong and your email was not changed. Try again.': 'as the one before',
+  'It worked for 7 days. Ask': 'a week has to pass; TestALinkThatNoLongerWorks lets it pass',
+  'to send it again.': 'as the one before',
   'We are sending a link to':'the mail server has to be slow; the test after this one has one that is',
 };
 
@@ -335,9 +334,7 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
   await page.context().clearCookies();
   await page.goto('/admin/login');
   await look('login.html');
-  await field(page, 'Email').fill(ada);
-  await field(page, 'Password').fill('a passphrase that is wrong');
-  await button(page, 'Sign in').click();
+  await signsIn(page, ada, 'a passphrase that is wrong');
   await look('login.html');
   await page.goto('/forgot');
   await look('forgot.html');
@@ -362,9 +359,7 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
   await state();
 
   await page.goto('/admin/login');
-  await field(page, 'Email').fill(ada);
-  await field(page, 'Password').fill(chosen);
-  await button(page, 'Sign in').click();
+  await signsIn(page, ada, chosen);
   // Whoever is signed in and meets the service before it is open is led Home.
   hosted.isOpen(false);
   await page.goto('/signup');
@@ -409,6 +404,23 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
   await field(page, 'Email').fill(ada);
   await button(page, 'Send the link').click();
   await look('forgot.html');
+  // The link that asks an address outside of the organization for its yes: the question, the yes, the link used.
+  const outsider = 'sales@lind.example';
+  await mia.goto(hosted.at('Acme', '/admin/forms/acme-form/edit'));
+  await main(mia).getByLabel('Notify address', { exact: true }).fill(outsider);
+  await button(mia, 'Save changes').click();
+  await mia.waitForURL(/\/edit$/);
+  const asks = await linkTo(mail, hosted, outsider);
+  const theirs = await (await browser.newContext({ baseURL: hosted.url })).newPage();
+  await theirs.goto(asks);
+  await state(theirs);
+  await button(theirs, 'Yes, send them here').click();
+  await heading(theirs, /^You get the new messages of/);
+  await state(theirs);
+  await theirs.goto(asks);
+  await heading(theirs, 'This link is too old');
+  await state(theirs);
+
   await mail.stop();
   const account = hosted.at('Acme', '/admin/account');
   await page.goto(account);

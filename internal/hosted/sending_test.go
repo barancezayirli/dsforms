@@ -72,7 +72,7 @@ func breaks(t *testing.T, all ...string) {
 			}
 			f, want := oneWaits(t, who)
 			broke := 0
-			f.answers(func(line string) error {
+			f.answersInTurn(func(line string) error {
 				if strings.HasPrefix(line, way) && broke == 0 {
 					broke++
 					brokenHere()
@@ -156,7 +156,7 @@ func mayHaveArrived(t *testing.T, err error) {
 	for _, who := range []string{look, round, byHand, install} {
 		f, want := oneWaits(t, who)
 		handed := map[string]int{}
-		f.answers(func(line string) error {
+		f.answersInTurn(func(line string) error {
 			handed[line]++
 			return fmt.Errorf("zz: %w", err)
 		})
@@ -191,7 +191,7 @@ func TestAnInstallTriesAsOftenAsItIsAsked(t *testing.T) { // ORG-AC29, GRD-AC23
 	f.answers(func(string) error { return errors.New("not now") })
 	r := f.starts(setup{})
 	r.sendsBy(install)
-	for range store.SendTries + 1 {
+	for range triedAtMost + 1 {
 		r.marks(0, "m1")
 		r.sendsBy(install)
 	}
@@ -216,7 +216,7 @@ func TestAStopSaysWhatItLeaves(t *testing.T) { // E13, ORG-AC20
 				f, _ := oneWaits(t, who)
 				var r *running
 				var under map[string]int
-				f.answers(func(line string) error {
+				f.answersInTurn(func(line string) error {
 					if !strings.HasPrefix(line, way) || under != nil {
 						return nil
 					}

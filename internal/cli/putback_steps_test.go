@@ -368,6 +368,9 @@ func (o *outside) all() string {
 func (o *outside) SendNotification(f store.Form, m store.Submission) error {
 	return o.take("email " + f.EmailTo + " " + m.ID)
 }
+func (o *outside) SendNotificationOutside(f store.Form, m store.Submission, _ string) error {
+	return o.SendNotification(f, m)
+}
 func (o *outside) SendLetter(to, _ string, _ letter.Letter) error { return o.take("letter " + to) }
 
 type chat struct{ *outside }
@@ -394,6 +397,9 @@ func (s *story) background() background {
 	all := orgs.New(orgs.Options{Dir: s.dir, Limits: orgs.Limits{Open: 3, Idle: time.Hour, Connections: 2}, Work: work,
 		Now: main.Now, IDs: func() ([]string, error) { return []string{s.box}, nil },
 		Ready: func(o *orgs.Org) error { o.Store.DB().SetMaxIdleConns(0); return nil }})
+	// Whom its form writes to said yes long ago.
+	_, err = main.DB().Exec("INSERT INTO notice_addresses (organization_id, email, said_yes) VALUES (?, 'eve@people.example', '2020-01-01 00:00:00')", s.box)
+	s.must(err)
 	main.DB().SetMaxIdleConns(0) // so that whoever watches the file sees each question
 	told := new(outside)
 	b := background{outside: told, settled: func() {
@@ -508,8 +514,8 @@ func roundMeanwhile(t *testing.T, lost bool) {
 		night := logged(t, func() {
 			all = asked.During(func(at int) bool {
 				if at == n {
-					p = begins(t, "org", "restore", s.box, s.given)
-					p.endsSoon(time.Second)
+					p = beginsTelling(t, "org", "restore", s.box, s.given)
+					p.waitsOrEnds()
 				}
 				return false
 			}, func() { b.Round(context.Background()); b.settled() })
@@ -607,8 +613,8 @@ func TestACopyOfTheServiceWhileAnOrganizationIsPutBack(t *testing.T) { // ORG-AC
 			if is := s.addresses() + fmt.Sprint(len(s.inBackups())-len(s.whole()), s.state("beside a copy", s.kept(s.file(s.box)))); is != names && len(beside) < 3 {
 				names = is
 				s.at(later.Add(time.Duration(len(beside)+1) * time.Minute))
-				one := begins(t, "backup", "create")
-				one.endsSoon(300 * time.Millisecond) // most wait for the halted one
+				one := beginsTelling(t, "backup", "create")
+				one.waitsOrEnds() // most wait for the halted one
 				beside = append(beside, one)
 			}
 			return true

@@ -139,7 +139,7 @@ func (o *offices) friend(name string) access.User {
 // What a copy of the main database holds, and what it is stripped of. A new table is in one of
 // the two: does anything in it let somebody in, or do something for them?
 var (
-	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due limit_emails")
+	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due limit_emails notice_addresses")
 	inNone  = strings.Fields("sessions api_tokens oauth_clients oauth_auth_codes oauth_grants oauth_refresh_tokens oauth_looks email_links invites")
 )
 
@@ -187,6 +187,11 @@ func TestNothingInACopyLetsAnybodyIn(t *testing.T) { // ORG-AC31, ORG-R19
 	_, err = o.Join(join, o.mia.ID)
 	o.must(err)
 	o.must(o.RemoveMember(o.box, o.mia.ID, o.ada.ID))
+	// A yes is kept; the link that works is not (TestACopyHasNoLinkThatSaysYes).
+	asked, err := o.NewNoticeLink(o.box, "sales@people.example", then.Add(time.Hour), false, func() (func(), bool) { return func() {}, true })
+	o.must(err)
+	_, _, err = o.SayYes(asked.Secret)
+	o.must(err)
 
 	was := o.kept(o.main())
 	folder := o.copies()
@@ -239,6 +244,42 @@ func TestNothingInACopyLetsAnybodyIn(t *testing.T) { // ORG-AC31, ORG-R19
 	if diff := differs(was, o.kept(o.main())); diff != "" {
 		t.Errorf("ORG-AC31 the service itself lost something by it:\n%s", diff)
 	}
+}
+
+// TestACopyHasNoLinkThatSaysYes: the row of the address is there, and nothing of the links that
+// were sent to it, not even where they once were: of the newest, and of the one before it that is
+// noted as sent.
+func TestACopyHasNoLinkThatSaysYes(t *testing.T) { // ORG-AC31, ORG-AC36, ORG-R19
+	o := newOffices(t)
+	secrets := map[string]string{}
+	for _, which := range []string{"the link before", "the newest link"} {
+		asked, err := o.NewNoticeLink(o.box, "sales@people.example", then.Add(time.Hour), true, func() (func(), bool) { return func() {}, true })
+		o.must(err)
+		if which == "the link before" {
+			o.must(asked.Sent())
+		}
+		secrets[which], secrets["the hash of "+which] = asked.Secret, access.LinkHash(asked.Secret)
+	}
+	rows := o.kept(o.main())["notice_addresses"]
+	if len(rows) != 1 || rows[0]["link_hash"] != secrets["the hash of the newest link"] || rows[0]["sent_hash"] != secrets["the hash of the link before"] {
+		t.Fatalf("the rows of the addresses are %v, want one with both links", rows)
+	}
+	folder := o.copies()
+	if rows := o.kept(filepath.Join(folder, "service.db"))["notice_addresses"]; len(rows) != 1 || rows[0]["email"] != "sales@people.example" {
+		t.Errorf("ORG-AC31 of the address the copy has %v", rows)
+	}
+	o.must(filepath.WalkDir(folder, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		content, err := os.ReadFile(path)
+		for what, secret := range secrets {
+			if strings.Contains(string(content), secret) {
+				t.Errorf("ORG-AC31 %s is still to be read in %s", what, filepath.Base(path))
+			}
+		}
+		return err
+	}))
 }
 
 // exception is one of Boxworks for so many messages.
@@ -535,25 +576,20 @@ func TestEachThatCanNotBeReadHasItsOwnReason(t *testing.T) { // ORG-AC31
 
 // TestACopyWhosePlaceGoesAway ends there: that no organization can be written is not said of each.
 func TestACopyWhosePlaceGoesAway(t *testing.T) { // ORG-AC31
-	for name, among := range map[string]bool{"at the start": false, "between two organizations": true} {
+	for name, at := range map[string]func(o *offices) point{
+		"at the start": func(o *offices) point { return point{there: filepath.Join(o.backups, "*")} },
+		"between two organizations": func(o *offices) point {
+			return point{there: filepath.Join(o.backups, "*", "orgs", "*.db"), in: filepath.Join(o.dir, "orgs", "*.db")}
+		},
+	} {
 		t.Run(name, func(t *testing.T) {
 			o := newOffices(t)
-			p := begins(t, "backup", "create")
-			p.halts([]string{o.backups}, func() bool {
-				if !among {
-					return len(o.inBackups()) == 0
-				}
-				in, err := filepath.Glob(filepath.Join(o.backups, "*", "orgs", "*.db"))
-				o.must(err)
-				return len(in) == 0
-			})
-			if p.ended {
-				t.Fatal("it ended before it was seen")
-			}
+			p := beginsTo(t, at(o), "backup", "create")
+			p.arrives()
 			for _, name := range o.inBackups() {
 				o.must(os.RemoveAll(filepath.Join(o.backups, name)))
 			}
-			p.signal(syscall.SIGCONT)
+			p.goesOn()
 			out, errOut, code := p.ends()
 			if code != 1 || out != "" || !strings.HasPrefix(errOut, "Error") {
 				t.Errorf("ORG-AC31 it ended with %d, %q and %q; want an error of the place", code, out, errOut)
@@ -576,11 +612,8 @@ func TestACopyWhosePlaceGoesAway(t *testing.T) { // ORG-AC31
 func TestACopyWaitsForTheAddressesOfARestore(t *testing.T) { // ORG-AC31
 	s := newStory(t)
 	s.at(later.Add(time.Minute))
-	beside := begins(t, "backup", "create")
-	beside.halts([]string{s.backups}, func() bool { return len(s.inBackups()) == len(s.whole()) })
-	if beside.ended {
-		t.Fatal("it ended before it was seen")
-	}
+	beside := beginsTo(t, point{there: filepath.Join(s.backups, unfinished+"*")}, "backup", "create")
+	beside.arrives()
 	copies, met := s.inBackups(), false
 	var errOut string
 	var code int
@@ -589,7 +622,7 @@ func TestACopyWaitsForTheAddressesOfARestore(t *testing.T) { // ORG-AC31
 			return false
 		}
 		met = true
-		beside.signal(syscall.SIGCONT)
+		beside.goesOn()
 		has := func(name string) bool {
 			for _, one := range s.inBackups() {
 				if _, err := os.Stat(filepath.Join(s.backups, one, name)); err == nil && !slices.Contains(s.whole(), one) {
@@ -605,7 +638,7 @@ func TestACopyWaitsForTheAddressesOfARestore(t *testing.T) { // ORG-AC31
 		}); err != nil {
 			t.Error(err)
 		}
-		beside.endsSoon(time.Second)
+		beside.waitsOrEnds()
 		return false
 	}, func() { _, errOut, code = run("org", "restore", s.box, s.given) })
 	if code != 0 || !met {
@@ -636,7 +669,8 @@ func TestACopyThatIsKilled(t *testing.T) { // ORG-AC31
 	ids := []string{o.box, o.acme, o.pub}
 	unfinished := map[string]bool{}
 	steps := 0
-	p := begins(t, "backup", "create")
+	last := filepath.Join(o.backups, "*", "orgs", ids[2]+".db")
+	p := beginsTo(t, point{there: last}, "backup", "create")
 	p.halts([]string{o.dir, o.backups}, func() bool {
 		steps++
 		open := 0
@@ -656,8 +690,9 @@ func TestACopyThatIsKilled(t *testing.T) { // ORG-AC31
 				unfinished[name] = true
 			}
 		}
-		_, err := os.Stat(filepath.Join(o.backups, slices.Concat(o.inBackups(), []string{""})[0], "orgs", ids[2]+".db"))
-		return err != nil || steps < 5 // it is killed once some of it is there
+		there, err := filepath.Glob(last)
+		o.must(err)
+		return len(there) == 0 // it is killed once some of it is there, and goes no further by itself
 	})
 	p.kill()
 	left := o.inBackups()

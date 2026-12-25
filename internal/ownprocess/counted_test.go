@@ -73,7 +73,7 @@ func TestWhatAProcessOfItsOwnRunsIsCounted(t *testing.T) { // T15-AC2
 	const many = 12
 	dir := t.TempDir()
 	files := map[string]string{"go.mod": "module lamps.example/app\n\ngo 1.25\n"}
-	for _, name := range []string{"ownprocess.go", "counted.go"} {
+	for _, name := range []string{"ownprocess.go", "counted.go", "with_us.go"} {
 		content, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)

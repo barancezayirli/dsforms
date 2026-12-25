@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
@@ -38,16 +39,22 @@ func scanMembership(sc dbconn.RowScanner) (m Membership, err error) {
 // Role is what somebody is in an organization now. Ask it at each request, and never keep it.
 // It is ErrNotFound for anybody who is no member, and where there is no such organization.
 func (m *Main) Role(organization, userID string) (Role, error) {
-	var role Role
-	if err := m.db.QueryRow("SELECT role FROM members WHERE organization_id = ? AND user_id = ?", organization, userID).Scan(&role); err != nil {
+	role, err := roleIn(m.db.QueryRow, organization, userID)
+	if err != nil {
 		return "", fmt.Errorf("role: %w", err)
 	}
 	return role, nil
 }
 
+// roleIn reads what somebody is in an organization: sql.ErrNoRows for who is no member.
+func roleIn(queryRow func(string, ...any) *sql.Row, organization, userID string) (role Role, err error) {
+	err = queryRow("SELECT role FROM members WHERE organization_id = ? AND user_id = ?", organization, userID).Scan(&role)
+	return role, err
+}
+
 // Members is everybody in an organization, the first to come first.
 func (m *Main) Members(organization string) ([]Membership, error) {
-	out, err := all(m.db, scanMembership, memberships+"WHERE m.organization_id = ? ORDER BY m.since, m.user_id", organization)
+	out, err := dbconn.All(m.db, scanMembership, memberships+"WHERE m.organization_id = ? ORDER BY m.since, m.user_id", organization)
 	if err != nil {
 		return nil, fmt.Errorf("list members: %w", err)
 	}
@@ -56,7 +63,7 @@ func (m *Main) Members(organization string) ([]Membership, error) {
 
 // MembershipsOf is every organization somebody is in.
 func (m *Main) MembershipsOf(userID string) ([]Membership, error) {
-	out, err := all(m.db, scanMembership, memberships+"WHERE m.user_id = ? ORDER BY m.since, m.organization_id", userID)
+	out, err := dbconn.All(m.db, scanMembership, memberships+"WHERE m.user_id = ? ORDER BY m.since, m.organization_id", userID)
 	if err != nil {
 		return nil, fmt.Errorf("list memberships: %w", err)
 	}
@@ -67,9 +74,7 @@ func (m *Main) MembershipsOf(userID string) ([]Membership, error) {
 // one end. The last owner stays one: ErrLastOwner. by is the account that asks: an owner, or an
 // admin for whom is none and does not become one (ErrOwnersOnly). For anybody else it is ErrMayNot.
 func (m *Main) SetRole(organization, userID string, role Role, by string) error {
-	switch role {
-	case Owner, Admin, Member:
-	default:
+	if !slices.Contains(roles.All, role) {
 		return fmt.Errorf("set role: there is no role %q", role)
 	}
 	err := m.write(func(tx *sql.Tx) error {
@@ -77,7 +82,7 @@ func (m *Main) SetRole(organization, userID string, role Role, by string) error 
 			return err
 		}
 		res, err := tx.Exec("UPDATE members SET role = ? WHERE organization_id = ? AND user_id = ?", role, organization, userID)
-		return changed(res, err, ErrNotFound)
+		return dbconn.Reached(res, err, ErrNotFound)
 	})
 	if err != nil {
 		return failed("set role", err)
@@ -98,7 +103,7 @@ func (m *Main) RemoveMember(organization, userID, by string) error {
 			return err
 		}
 		res, err := tx.Exec("DELETE FROM members WHERE organization_id = ? AND user_id = ?", organization, userID)
-		return changed(res, err, nothing)
+		return dbconn.Reached(res, err, nothing)
 	})
 	if err != nil {
 		return failed("remove member", err)
@@ -109,8 +114,7 @@ func (m *Main) RemoveMember(organization, userID, by string) error {
 // whoIs is what somebody may do in an organization, as a write sees it: nothing for
 // whoever is no member.
 func whoIs(tx *sql.Tx, organization, userID string) (roles.Who, Role, error) {
-	var role Role
-	err := tx.QueryRow("SELECT role FROM members WHERE organization_id = ? AND user_id = ?", organization, userID).Scan(&role)
+	role, err := roleIn(tx.QueryRow, organization, userID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return roles.Who{}, "", nil
 	}

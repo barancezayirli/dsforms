@@ -66,10 +66,10 @@ func (h *SearchHandler) Page(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			// What is searched for can be somebody's address, which the service's log has none of.
 			if h.Hosted {
-				h.broke(w, fmt.Errorf("search: %w", err))
+				h.Broke(w, fmt.Errorf("search: %w", err))
 				return
 			}
-			h.broke(w, fmt.Errorf("search %q: %w", query, err))
+			h.Broke(w, fmt.Errorf("search %q: %w", query, err))
 			return
 		}
 		if len(results) > shownResults {

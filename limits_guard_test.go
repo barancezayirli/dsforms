@@ -76,6 +76,7 @@ func TestNoWayInWithoutAnAllowance(t *testing.T) { // ORG-AC19, ORG-AC21, ORG-AC
 	t.Parallel()
 	asksNoLimit.Verify(t)
 	saysNoLimit.Verify(t)
+	astcheck.Declared(t, ".", storePkg+".NoLimit")
 	looked := 0
 	for _, dir := range astcheck.Folders(t, ".") {
 		_, files := astcheck.Package(t, dir)
@@ -183,6 +184,9 @@ func TestOnlyWhoeverMakesTheProgramSaysTheLimits(t *testing.T) { // ORG-AC17, OR
 	t.Parallel()
 	roundLimits.Verify(t)
 	givesLimits.Verify(t)
+	for name, by := range throughLimits {
+		astcheck.Declared(t, ".", storePkg+"."+name, handlerPkg+"."+by)
+	}
 	says := map[string]bool{ // where it is said, and must be
 		"main.go":                    false,
 		"internal/handler/limits.go": false,

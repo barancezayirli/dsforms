@@ -2,9 +2,7 @@ package service
 
 import (
 	"database/sql"
-	"errors"
 	"fmt"
-	"log"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
 )
@@ -27,7 +25,7 @@ type PutBack struct {
 
 	// Departed are the addresses of those who are out of the organization, to which none of
 	// its forms sends: every address each had while they were in it, but one that a member
-	// has now.
+	// has now, and one that said yes since (a removal ends the yes there was before).
 	Departed []string
 }
 
@@ -38,12 +36,14 @@ func (m *Main) BeginPutBack(organization string) (*PutBack, error) {
 		return nil, fmt.Errorf("put back organization %s: %w", organization, err)
 	}
 	p := &PutBack{m: m, tx: tx, organization: organization}
-	p.Departed, err = all(tx, func(sc dbconn.RowScanner) (email string, err error) { return email, sc.Scan(&email) },
-		`SELECT email FROM leavers WHERE organization_id = ?
-		UNION SELECT email FROM former_emails WHERE organization_id = ?
-			AND user_id NOT IN (SELECT user_id FROM members WHERE organization_id = ?)
-			AND email NOT IN (SELECT u.username FROM members m JOIN users u ON u.id = m.user_id WHERE m.organization_id = ?)`,
-		organization, organization, organization, organization)
+	p.Departed, err = dbconn.All(tx, dbconn.Text,
+		`SELECT email FROM (SELECT email FROM leavers WHERE organization_id = ?1
+		UNION SELECT email FROM former_emails WHERE organization_id = ?1
+			AND user_id NOT IN (SELECT user_id FROM members WHERE organization_id = ?1)
+			AND email NOT IN (SELECT u.username FROM members m JOIN users u ON u.id = m.user_id WHERE m.organization_id = ?1))
+		WHERE email COLLATE NOCASE NOT IN
+			(SELECT email FROM notice_addresses WHERE organization_id = ?1 AND said_yes IS NOT NULL)`,
+		organization)
 	if err != nil {
 		p.Close()
 		return nil, fmt.Errorf("put back organization %s: who left it: %w", organization, err)
@@ -72,7 +72,7 @@ func (p *PutBack) Addresses(present []Address, gone []string) (taken []Address, 
 		}
 	}
 	for _, id := range gone {
-		if _, err := p.tx.Exec("UPDATE addresses SET gone = 1 WHERE id = ? AND organization_id = ?", id, p.organization); err != nil {
+		if _, err := p.tx.Exec(markGone, 1, id, p.organization); err != nil {
 			return nil, fmt.Errorf("note that the address %s is gone: %w", id, err)
 		}
 	}
@@ -81,7 +81,7 @@ func (p *PutBack) Addresses(present []Address, gone []string) (taken []Address, 
 
 // Counted are the counts of the months that the main database has of the organization.
 func (p *PutBack) Counted() ([]MonthTally, error) {
-	out, err := all(p.tx, func(sc dbconn.RowScanner) (t MonthTally, err error) {
+	out, err := dbconn.All(p.tx, func(sc dbconn.RowScanner) (t MonthTally, err error) {
 		return t, sc.Scan(&t.Month, &t.Accepted, &t.Held)
 	},
 		"SELECT month, accepted, held FROM usage WHERE organization_id = ? ORDER BY month", p.organization)
@@ -100,8 +100,4 @@ func (p *PutBack) Commit() error {
 }
 
 // Close gives the turn on. After Commit it does nothing.
-func (p *PutBack) Close() {
-	if err := p.tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
-		log.Printf("put back organization %s: rollback: %v", p.organization, err)
-	}
-}
+func (p *PutBack) Close() { dbconn.Undo(p.tx, "put back organization "+p.organization) }
