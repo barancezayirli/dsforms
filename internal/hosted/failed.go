@@ -25,6 +25,10 @@ const endRefused = "end refused/"
 // subscription that says it, the zero one where Stripe has none. It says whether something
 // was done at Stripe, so that it is read anew.
 func (b *Background) whatIsMissing(ctx context.Context, organization string, chosen pay.Subscription) (acted bool, err error) {
+	// Of one that is being deleted the deletion does all that is left (removing.go).
+	if gone, err := b.isLeaving(organization); err != nil || gone {
+		return false, err
+	}
 	kept, err := b.o.Main.Missing(organization)
 	if err != nil {
 		return false, err
@@ -135,6 +139,10 @@ func (b *Background) tryAgain(ctx context.Context, organization string, kept ser
 	if other {
 		key = fixKey(sub.Open.ID, service.WayKey(sub.Method, sub.Card))
 	}
+	// It may have begun to be deleted since this look began.
+	if gone, err := b.isLeaving(organization); err != nil || gone {
+		return false, err
+	}
 	got, err := b.o.Till.PayAgain(ctx, key, sub.Open.ID)
 	switch {
 	case errors.Is(err, pay.ErrNothingToPay):
@@ -209,6 +217,15 @@ func (b *Background) giveBackLate(ctx context.Context, organization string, kept
 		}
 	}
 	return b.o.Main.MissingOver(organization)
+}
+
+// isLeaving says that an organization is being deleted, or is gone: nobody finds it any more.
+func (b *Background) isLeaving(organization string) (bool, error) {
+	_, err := b.o.Main.Organization(organization)
+	if errors.Is(err, service.ErrNotFound) {
+		return true, nil
+	}
+	return false, err
 }
 
 // refused says that Stripe refuses a request for good: asking again doesn't help.
