@@ -5,7 +5,7 @@
 
 {{with .Said}}{{template "notice" (dict "Kind" "info" "Icon" "warning" "Text" .)}}{{end}}
 {{if .Closed}}{{template "notice" (dict "Kind" "info" "Icon" "warning" "Text" "We cannot say what it costs right now. Try again in a few minutes.")}}{{end}}
-{{if .Confirm}}{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" "Your bank wants you to confirm the payment.")}}{{end}}
+{{if .Confirm}}{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" (print "Your bank wants you to confirm the payment. " .ConfirmBy))}}{{end}}
 
 <div class="stack narrow">
   <div class="card">

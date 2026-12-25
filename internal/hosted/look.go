@@ -439,9 +439,14 @@ func (b *Background) toRunner(what string, e email) bool {
 	if b.o.Accounts == nil {
 		return true
 	}
+	return b.send(what, b.o.Accounts.Contact, e, "whoever runs the service")
+}
+
+// send writes to one address, as toRunner does.
+func (b *Background) send(what, to string, e email, whose string) bool {
 	done := b.o.Work.Begin("email")
 	defer done()
-	err := b.o.Accounts.mail(b.o.Accounts.Contact, e, "whoever runs the service")
+	err := b.o.Accounts.mail(to, e, whose)
 	if handler.Unsure(err) {
 		err = nil
 	}
@@ -451,16 +456,23 @@ func (b *Background) toRunner(what string, e email) bool {
 
 // warn tells whoever runs the service of a trouble, once until it is mended.
 func (b *Background) warn(kind string, e email) {
+	b.once(kind, func() bool { return b.toRunner("the email about a trouble with Stripe", e) })
+}
+
+// once sends an email under a name of its own that is noted when it has gone, so that it goes
+// out once until the name is forgotten. It says whether it has gone.
+func (b *Background) once(kind string, send func() bool) bool {
 	b.till.warning <- struct{}{}
 	defer func() { <-b.till.warning }()
 	warned, err := b.o.Main.Warned(kind)
 	if err == nil && !warned {
-		if !b.toRunner("the email about a trouble with Stripe", e) {
-			return
+		if !send() {
+			return false
 		}
 		err = b.o.Main.NoteWarned(kind)
 	}
 	b.say("the note of a trouble with Stripe", "", err)
+	return err == nil
 }
 
 // mended forgets that whoever runs the service was told of a trouble.

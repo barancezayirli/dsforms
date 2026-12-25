@@ -28,6 +28,7 @@ type ChangeData struct {
 	Said           string   // what the bank said, "" for nothing
 	CardAction     string   // where "Use another card" sends
 	Confirm        bool     // the bank wants the payment confirmed
+	ConfirmBy      string   // until when
 	Closed         bool     // Stripe couldn't say what it costs
 }
 

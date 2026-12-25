@@ -18,6 +18,15 @@ const (
 	ChangeMore = "more" // a bigger plan at once, which is paid for
 	ChangeLess = "less" // a smaller one from the next 1st
 	ChangeKeep = "keep" // what was noted for the plan is taken back
+	// ChangeLate is one that came too late for its month and is noted for the next one: Turn is the
+	// turn that was missed, and only the emails about it are left.
+	ChangeLate = "late"
+	// ChangeOwed is what could not be noted at Stripe after a bigger plan came to nothing: After
+	// is tried again at every look, until it is there or something else is chosen.
+	ChangeOwed = "owed"
+	// ChangeRefused is a bigger plan that the bank said no to: it is kept until an owner has
+	// read that, and what was noted before is noted again meanwhile.
+	ChangeRefused = "refused"
 )
 
 // PaidChange is what an owner chose to change and isn't finished. It is kept before Stripe is
