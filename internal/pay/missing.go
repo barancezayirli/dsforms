@@ -219,23 +219,28 @@ func without(s Subscription, began []Price, changes []Payment, gone []Price, ask
 // Beyond is how much of what was charged for a month is to be back, in all, where it should have
 // been for these: what its own prices cost more, with the tax that came on top.
 func Beyond(p Payment, should []Price) Money {
+	return Money{Currency: p.Sum.Currency, Amount: min(billedBeyond(p, should), p.Sum.Amount)}
+}
+
+// billedBeyond is what a payment's invoice asked for beyond these, however it was paid.
+// Rounded to the cent.
+func billedBeyond(p Payment, should []Price) int64 {
 	cost := func(all []Price) (n int64) {
 		for _, one := range all {
 			n += one.Sum.Amount
 		}
 		return n
 	}
-	out := Money{Currency: p.Sum.Currency}
 	was := cost(p.Prices)
-	if more := was - cost(should); more > 0 {
-		charged := p.Charged
-		if charged == 0 {
-			charged = was
-		}
-		// Rounded to the cent, and never more than was taken.
-		out.Amount = min((charged*more+was/2)/was, p.Sum.Amount)
+	more := was - cost(should)
+	if more <= 0 {
+		return 0
 	}
-	return out
+	charged := p.Charged
+	if charged == 0 {
+		charged = was
+	}
+	return (charged*more + was/2) / was
 }
 
 // Overcharged are the months that were paid with more than they should have been, each with how
@@ -252,6 +257,12 @@ func Overcharged(subscription Subscription, asked time.Time) map[string]Money {
 		}
 	}
 	return out
+}
+
+// Uncovered is how much a month was asked for beyond these and can't go back on its own payment,
+// since a credit paid it: it comes off the next month's.
+func Uncovered(p Payment, should []Price) Money {
+	return Money{Currency: p.Sum.Currency, Amount: max(min(billedBeyond(p, should)-p.Sum.Amount, p.Credited), 0)}
 }
 
 func holds(all []Price, one Price) bool {
