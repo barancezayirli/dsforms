@@ -177,6 +177,7 @@ func (w *world) fills(id string, by access.User) (grant string) {
 	w.must(w.KeepCheckout(id, service.Checkout{Key: "key-" + mark, By: by.ID, Plan: big, Prices: []string{"price_1"}, Since: noon}))
 	w.must(w.MailDue(id, noon))
 	w.must(w.NoteLimit(service.LimitEmail{Organization: id, Month: "2027-02", Kind: service.OverLimit, Limit: 9}, []string{by.ID}, false))
+	w.must(w.KeepPaidChange(id, service.PaidChange{Key: "change-" + mark, Kind: service.ChangeKeep, Turn: noon}))
 	// A second subscription that is done with. One that isn't outlives the organization
 	// (removing_notes_test.go).
 	w.must(w.NoteSecond(service.Second{Subscription: "sub_beside_" + mark, Customer: "cus_of_" + mark, Organization: id}))
