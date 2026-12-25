@@ -61,3 +61,9 @@
 - `.btn-block` wraps a long name. The done page is the one page that needed it.
 - After the whole runs: the copy of the service leaves out what its own main database no longer has (`leaveOutGone`); deletions start with `Work.Go`.
 - Red, and only a test can mend it: `TestNothingOpensTheDataFileBesideSQLite` needs `"internal/orgs/cut.go removeCut": "the note of a restore, which is no database"` (own_file_test.go); `TestTwoOwnersDeleteTheirAccountsAtOnce` races with itself (hosted_deleting_test.go:303-305); `e2e/support/read.ts:87` takes a tall primary button for a sheet; the list of every-service-page.spec.ts lacks the three sentences said without Stripe.
+
+## The last join (phase-3/T29-join: feature/phase-3 with T21, T22, T23)
+
+- Subscriptions of nobody, one way: `second_subscriptions` without `since`, with `owed`; `deleted_organizations`; an owner's deletion is noted and whoever runs the service is told once (`EndForNobody`), and one that goes on for an organization nobody deleted is only told of.
+- A plan that is over since 00:00 of the 1st (`pay.Standing.Over`): the question no longer says that a paid month goes with it. The deletion itself did not refuse it before either (`GoesOn` is false with an end).
+- `org.delete.paid` can be drawn in the browser now: a hosted service with the Stripe stand-in (e2e/support/stripe.ts), a plan bought as pay.spec.ts does, then `/admin/organization/delete`; its button "Open payment" leads to `/admin/plan`. Test author's to add; then it leaves the unreached list of every-service-page.spec.ts.

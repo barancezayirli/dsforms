@@ -75,6 +75,20 @@ func (m *Main) HasFreeOne(userID string) (has bool, err error) {
 	return has, nil
 }
 
+// FreeOneOwned is the free organization that somebody made and owns still, "" for none.
+func (m *Main) FreeOneOwned(userID string) (id string, err error) {
+	err = m.db.QueryRow("SELECT id FROM organizations WHERE made_by = ? AND "+counts+
+		" AND id IN (SELECT organization_id FROM members WHERE user_id = ? AND role = ?) ORDER BY made_at, id LIMIT 1",
+		userID, userID, Owner).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", failed("whose plans a second organization leads to", err)
+	}
+	return id, nil
+}
+
 // DatabaseMadeLater notes that the database of an organization was opened, without holding up
 // whoever opened it for the turn to write. A failure is a log line, and the next opening
 // tries again. A stop waits for it.

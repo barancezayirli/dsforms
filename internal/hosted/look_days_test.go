@@ -9,6 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/hosted"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
@@ -230,6 +231,12 @@ func TestALookLetsInWhatWaitsAtOnce(t *testing.T) { // PAY-R7, PAY-AC14, review 
 			s := newShop(t, 1)
 			s.sets("small", "submissions=2")
 			s.sets("big", "submissions=3")
+			// Until Stripe is asked it has the plan that was given by hand. A night that waits long
+			// for Stripe lets in by that, so it has room for one: the others come in by the look.
+			s.by(func(m *service.Main) error {
+				_, err := m.SetPlan("theirs", service.PlanChange{Change: hosted.AllOn(20, 20, 1, theirDays)})
+				return err
+			})
 			s.at(march)
 			r := s.opens()
 			r.catchesUp()

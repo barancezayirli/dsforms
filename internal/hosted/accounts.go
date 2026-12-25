@@ -24,6 +24,7 @@ import (
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/orgs"
+	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/underway"
@@ -32,6 +33,8 @@ import (
 
 // Store is what these pages need of the main database.
 type Store interface {
+	FreeOneOwned(userID string) (string, error)
+	WithEachPlan(organization string) (plan.InForce, []plan.InForce, error)
 	SignUp(email, password, terms string, until time.Time) (access.User, string, error)
 	Verify(link string) (access.User, error)
 	SetPasswordByLink(link, password string) (access.User, error)
@@ -100,6 +103,7 @@ type Options struct {
 	Open func(ctx context.Context, organization string, do func(*orgs.Org) error) error
 
 	Contact string                // whom to ask for more than a plan has
+	Sells   bool                  // plans can be chosen and paid: Stripe is set up
 	Make    func(id string) error // makes the database of a new organization
 
 	Now func() time.Time // the clock of every count, cookie and link; nil is time.Now

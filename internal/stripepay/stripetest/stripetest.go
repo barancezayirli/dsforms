@@ -144,22 +144,14 @@ func New(t testing.TB) *Stripe {
 	return s
 }
 
-// Serve has it answer at URL too, for a program or a browser. Transport is the way without a
-// network, which also works while a test holds the clock (testing/synctest).
+// Serve has it answer at URL too, for a program or a browser, with the pages of browser.go.
+// Transport is the way without a network, which also works while a test holds the clock
+// (testing/synctest).
 func (s *Stripe) Serve() *Stripe {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got, err := s.answer(r)
-		if err != nil {
-			panic(http.ErrAbortHandler) // the connection is cut
-		}
-		defer got.Body.Close()
-		for name, all := range got.Header {
-			w.Header()[name] = all
-		}
-		w.WriteHeader(got.StatusCode)
-		_, _ = io.Copy(w, got.Body)
-	}))
-	s.URL = server.URL
+	var all http.Handler
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { all.ServeHTTP(w, r) }))
+	all = s.At("http://" + server.Listener.Addr().String())
+	server.Start()
 	s.t.Cleanup(server.Close)
 	return s
 }

@@ -5,7 +5,9 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { BrowserContext, BrowserContextOptions } from '@playwright/test';
 import { startApp, type App, type StartOptions } from './app.ts';
+import { startStripe, type AtStripe, type Sold } from './stripe.ts';
 import { test as base } from './test.ts';
+import { until } from './until.ts';
 
 export { expect } from './test.ts';
 
@@ -79,8 +81,11 @@ function fill(folder: string, holds: Holds): { organizations: Record<string, str
   return JSON.parse(execFileSync(program, [folder], { input: JSON.stringify(want), encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }));
 }
 
+/** With `stripe`, what is sold is what is sold there, and every organization begins on its first plan. */
+export type HostedOptions = Omit<StartOptions, 'binary' | 'prepare'> & { stripe?: AtStripe };
+
 /** Starts the service on a new folder with this in it. */
-export async function startHosted(holds: Holds, { env, ...options }: Omit<StartOptions, 'binary' | 'prepare'> = {}): Promise<Hosted> {
+export async function startHosted(holds: Holds, { env, stripe, ...options }: HostedOptions = {}): Promise<Hosted> {
   const binary = process.env.E2E_BINARY;
   if (!binary) throw new Error('no built program: playwright.config.ts builds it before the run (support/build.ts)');
   let made: ReturnType<typeof fill>;
@@ -94,6 +99,7 @@ export async function startHosted(holds: Holds, { env, ...options }: Omit<StartO
       CONTACT_EMAIL: 'hello@forms.example',
       // Nobody listens there: an email that is due is not sent, and holds up no page.
       ...(!options.mail && { SMTP_HOST: '127.0.0.1', SMTP_PORT: '9', SMTP_FROM: 'forms@example.com' }),
+      ...(stripe && { STRIPE_KEY: stripe.key, STRIPE_WEBHOOK_SECRET: stripe.secret }),
       ...env,
     },
   });
@@ -111,6 +117,23 @@ export async function startHosted(holds: Holds, { env, ...options }: Omit<StartO
       db.close();
     }
   };
+  if (stripe) {
+    const sold = () => {
+      const db = new DatabaseSync(join(app.folder, 'hosted', 'service.db'), { timeout: 5_000 });
+      try {
+        return db.prepare("SELECT id FROM plans WHERE first = 1 AND on_sale = 1 AND product <> ''").get()?.id as string | undefined;
+      } finally {
+        db.close();
+      }
+    };
+    try {
+      const first = await until(() => `the service to read what is sold in Stripe. It wrote:\n${app.output()}`, sold, 20_000);
+      writes('there is no organization', 'UPDATE organizations SET plan = ?', first);
+    } catch (e) {
+      await app.stop();
+      throw e;
+    }
+  }
   return Object.assign(app, {
     id,
     at: (organization: string, path = '/admin') => `/o/${id(organization)}${path}`,
@@ -147,7 +170,11 @@ interface OfTheService {
   /** What is in the folder. Two organizations by default, with one person in both: see `two`. */
   holds: Holds;
   /** Settings of the service, over those of every test. */
-  hostedOptions: Omit<StartOptions, 'binary' | 'prepare'>;
+  hostedOptions: Omit<HostedOptions, 'stripe'>;
+  /** What is sold in Stripe, such as `sold` of support/stripe.ts. Without it Stripe is not set up. */
+  sells: Sold | undefined;
+  /** Stripe, with an account for this test alone. Only where `sells` says what is sold there. */
+  stripe: AtStripe;
   /** The service, for this test alone. `page.goto(hosted.at('Acme'))` opens a page of it. */
   hosted: Hosted;
   /** A browser of its own in which somebody is signed in. Close it, or leave it to the end of the test. */
@@ -186,7 +213,7 @@ export const ofAccounts: OnlyThere = {
     'oauth_consent.html': { says: ['Organization', "It can't see your other organizations.", 'Show its forms'] },
   },
   // limit_mail.go has the words of two emails and no page: limit_mail_test.go asks for them.
-  sentences: (file) => !ofOrganizations.sentences(file) && !ofThePlan.sentences(file) && !file.endsWith('limit_mail.go') && !ofDeleting.sentences(file) && !ofRemoving.sentences(file),
+  sentences: (file) => !ofOrganizations.sentences(file) && !ofThePlan.sentences(file) && !ofPaying.sentences(file) && !file.endsWith('limit_mail.go') && !ofDeleting.sentences(file) && !ofRemoving.sentences(file),
 };
 
 /** Of the organizations and their people: organizations.spec.ts comes to each. What is built for them is added here. */
@@ -217,6 +244,15 @@ export const ofThePlan: OnlyThere = {
   sentences: (file) => /\/plan\.go$/.test(file),
 };
 
+/** Of choosing a plan and paying: pay.spec.ts comes to each. What is built for payments is added here. */
+export const ofPaying: OnlyThere = {
+  pages: ['/admin/plan/choose', '/admin/plan/choose/{plan}'],
+  posts: ['/admin/plan/choose/{plan}'],
+  templates: ['plan_choose.html', 'plan_pay.html'],
+  partsOf: { 'plan.html': { says: ['See plans', 'Change plan', 'Next payment on', 'Your payment is being confirmed. It usually takes a few seconds, and you can leave this page.', 'Your payment is still being confirmed. This goes on by itself, and you can leave this page.'] } },
+  sentences: (file) => /\/pay\w*\.go$/.test(file),
+};
+
 /** Of the yes of an address that is nobody's in the organization: the states of every-service-page.spec.ts come to each. */
 const ofNotices = { pages: ['/notify/{secret}', '/notify/done'], posts: ['/notify/{secret}', '/admin/forms/{id}/send-link'] };
 
@@ -244,10 +280,10 @@ export const ofRemoving = {
 
 /** What only the hosted service has. The lists of an install leave these out (pages.spec.ts and no-script.spec.ts). */
 export const onlyOnTheService: Omit<OnlyThere, 'sentences'> = {
-  pages: [...ofAccounts.pages, ...ofOrganizations.pages, ...ofThePlan.pages, ...ofNotices.pages, ...ofDeleting.pages, ...ofRemoving.pages],
-  posts: [...ofAccounts.posts, ...ofOrganizations.posts, ...ofThePlan.posts, ...ofNotices.posts, ...ofDeleting.posts, ...ofRemoving.posts],
-  templates: [...ofAccounts.templates, ...ofOrganizations.templates, ...ofThePlan.templates, ...ofDeleting.templates],
-  partsOf: ofBoth(ofAccounts.partsOf, ofOrganizations.partsOf, ofThePlan.partsOf, ofDeleting.partsOf),
+  pages: [...ofAccounts.pages, ...ofOrganizations.pages, ...ofThePlan.pages, ...ofPaying.pages, ...ofNotices.pages, ...ofDeleting.pages, ...ofRemoving.pages],
+  posts: [...ofAccounts.posts, ...ofOrganizations.posts, ...ofThePlan.posts, ...ofPaying.posts, ...ofNotices.posts, ...ofDeleting.posts, ...ofRemoving.posts],
+  templates: [...ofAccounts.templates, ...ofOrganizations.templates, ...ofThePlan.templates, ...ofPaying.templates, ...ofDeleting.templates],
+  partsOf: ofBoth(ofAccounts.partsOf, ofOrganizations.partsOf, ofThePlan.partsOf, ofPaying.partsOf, ofDeleting.partsOf),
 };
 
 /** Lists of several parts of the service as one: a template may be on more than one of them. */
@@ -299,8 +335,15 @@ export const emptyForAMember = [
 export const test = base.extend<OfTheService>({
   holds: [two, { option: true }],
   hostedOptions: [{}, { option: true }],
-  hosted: async ({ holds, hostedOptions }, use) => {
-    const app = await startHosted(holds, hostedOptions);
+  sells: [undefined, { option: true }],
+  stripe: async ({ sells }, use) => {
+    if (!sells) return use(undefined as never); // a test that asks for it says what is sold
+    const stripe = await startStripe(sells);
+    await use(stripe);
+    await stripe.ends();
+  },
+  hosted: async ({ holds, hostedOptions, stripe }, use) => {
+    const app = await startHosted(holds, { ...hostedOptions, stripe });
     await use(app);
     await app.stop();
   },

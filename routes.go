@@ -89,6 +89,9 @@ type organizationPages struct {
 	plan                                                       http.HandlerFunc
 	data, prepare, file                                        http.HandlerFunc
 	question, delete                                           http.HandlerFunc
+	// paying says that Stripe is set up: only then are the next four registered.
+	paying                       bool
+	choose, payPage, pay, noPage http.HandlerFunc
 }
 
 // accountPages is what answers the page of one's own account on the hosted service. The
@@ -101,6 +104,7 @@ const sendersKnown = 10000
 
 // organizationMember is what the front door knows of an organization and its people.
 type organizationMember interface {
+	HiddenMore(changesThePlan bool) string
 	handler.Team
 	handler.Switching
 	// Who is what somebody may do in it now, and access.ErrNotFound when they are not in it.
@@ -120,6 +124,14 @@ func answeringOf(member organizationMember) func() (map[string]bool, error) {
 		return nil
 	}
 	return member.Answering
+}
+
+// hiddenMoreOf is nil for an install, which keeps no text back.
+func hiddenMoreOf(member organizationMember) func(changesThePlan bool) string {
+	if member == nil {
+		return nil
+	}
+	return member.HiddenMore
 }
 
 // marksOf is nil for an install, where each sees every mark as it was written.
@@ -484,6 +496,13 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 			may(roles.People).Post("/admin/members/invites/{id}/again", o.again)
 			may(roles.People).Post("/admin/members/invites/{id}/back", o.takeBack)
 			may(roles.SeePlan).Get("/admin/plan", o.plan)
+			if o.paying {
+				may(roles.ChangePlan).Get("/admin/plan/choose", o.choose)
+				may(roles.ChangePlan).Get("/admin/plan/choose/{plan}", o.payPage)
+				may(roles.ChangePlan).Post("/admin/plan/choose/{plan}", o.pay)
+				// Whatever else is below is asked the same, also what never was.
+				may(roles.ChangePlan).Handle("/admin/plan/*", o.noPage)
+			}
 			handler.Open(r.With(g.readable), ownAccount).Get("/admin/account", p.account.page)
 			handler.Open(r.With(g.readable), ownAccount).Post("/admin/account/password", p.account.password)
 			handler.Open(r.With(g.readable), ownAccount).Post("/admin/account/email", p.account.email)

@@ -398,6 +398,7 @@ export const hooks: Record<string, string> = {
   strength: 'advice; what a password needs is written under it', 'strength-min': 'advice; what a password needs is written under it',
   typed: 'waits for the name of what is deleted; without a script the server refuses any other (organization-delete.spec.ts)',
   'test-webhook': 'try the chat address of a form', 'test-result': 'try the chat address of a form',
+  again: 'a page that waits is loaded anew by hand (pay.spec.ts, without a script)',
   js: 'shows what only a script does', 'no-js': 'hides what a script does by itself',
   live: 'what a script puts anew after an answer', name: 'what a script says of an answer', row: 'what a script marks after an answer', 'question-ok': 'a button of the question',
 };

@@ -211,12 +211,12 @@ CREATE TABLE IF NOT EXISTS second_subscriptions (
     subscription TEXT PRIMARY KEY,
     customer     TEXT NOT NULL,
     organization TEXT NOT NULL, -- no reference: it is owed also when that one is gone
-    since        INTEGER NOT NULL, -- when the one that stands began
     noted_at     DATETIME NOT NULL,
     paid_back    INTEGER NOT NULL DEFAULT 0,
     told         INTEGER NOT NULL DEFAULT 0,
     back_cents    INTEGER NOT NULL DEFAULT 0, -- what came back, where paid_back
-    back_currency TEXT NOT NULL DEFAULT ''
+    back_currency TEXT NOT NULL DEFAULT '',
+    owed          TEXT NOT NULL DEFAULT '' -- by invoice, as JSON, once worked out
 );
 
 CREATE TABLE IF NOT EXISTS stripe_warnings (
@@ -250,6 +250,22 @@ CREATE TABLE IF NOT EXISTS subscriptions (
     asked           INTEGER NOT NULL DEFAULT 0,
     paid_plan       INTEGER NOT NULL DEFAULT 0, -- the organization's plan is one that was paid
     falls           INTEGER NOT NULL DEFAULT 0 -- set only within the write that leaves that plan
+);
+
+-- The one way to the payment page that is open for an organization (checkouts.go). Times are
+-- nanoseconds, 0 for none.
+CREATE TABLE IF NOT EXISTS checkouts (
+    organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+    key             TEXT NOT NULL CHECK (key <> ''),
+    user_id         TEXT NOT NULL,
+    plan            TEXT NOT NULL,
+    extras          TEXT NOT NULL,
+    prices          TEXT NOT NULL,
+    page            TEXT NOT NULL,
+    url             TEXT NOT NULL,
+    until           INTEGER NOT NULL,
+    since           INTEGER NOT NULL,
+    back            INTEGER NOT NULL
 );
 
 -- How many emails about messages and to waitlists were counted in a month (emails_used.go).

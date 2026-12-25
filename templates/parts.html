@@ -185,6 +185,18 @@
 </div>
 {{end}}
 
+{{/* plan-has: what a plan has and has not, from its lines */}}
+{{define "plan-has"}}
+<ul class="has plan-has">
+  {{range .}}
+  <li {{if not .In}}class="muted"{{end}}>
+    <svg class="i {{if .In}}i-accent{{end}}" aria-hidden="true"><use href="#ph-{{if .In}}check{{else}}x{{end}}"/></svg>
+    <span>{{.Text}}<span class="unseen">{{.Reads}}</span>{{with .Note}} <span class="tag tag-sm">{{.}}</span>{{end}}</span>
+  </li>
+  {{end}}
+</ul>
+{{end}}
+
 {{/* message-fields: what a person sent. Fields (each a Key and a Value),
      Message, and Hidden, the lines of it that an MCP client is not shown */}}
 {{define "message-fields"}}

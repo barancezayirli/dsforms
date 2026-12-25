@@ -247,7 +247,7 @@ func (b *Background) limitEmail(s *store.Store, one service.LimitEmail) (to stri
 	if to == "" || !so {
 		return "", email{}, false, nil
 	}
-	name, button, url, err := b.whomAbout(one.Organization)
+	name, button, url, err := b.whomAbout(one.Organization, plan.Messages)
 	if err != nil {
 		return "", email{}, false, err
 	}
@@ -263,7 +263,7 @@ func (b *Background) limitEmail(s *store.Store, one service.LimitEmail) (to stri
 
 // whomAbout is what an email about a limit says of its organization: its name, and the
 // button to ask for more.
-func (b *Background) whomAbout(id string) (name, button, url string, err error) {
+func (b *Background) whomAbout(id string, about plan.Limit) (name, button, url string, err error) {
 	organization, err := b.o.Main.Organization(id)
 	if err != nil {
 		return "", "", "", err
@@ -272,7 +272,17 @@ func (b *Background) whomAbout(id string) (name, button, url string, err error) 
 	if !ok {
 		return "", "", "", service.ErrNotFound
 	}
-	button, url = b.o.Accounts.askForMore(organization.Name, root)
+	more := handler.More{Organization: organization.Name, Contact: b.o.Accounts.Contact}
+	if b.o.Till != nil {
+		if more.Plans, err = plansFor(b.o.Main, id); err != nil {
+			return "", "", "", err
+		}
+	}
+	helps := more.Plans.Messages
+	if about == plan.Emails {
+		helps = more.Plans.Emails
+	}
+	button, url = b.o.Accounts.askForMore(more, helps, root)
 	return organization.Name, button, url, nil
 }
 
@@ -288,7 +298,7 @@ func (b *Background) emailsEmail(one service.LimitEmail) (e email, so bool, err 
 	if one.Month != plan.Month(now) || one.Limit != room.Of || room.Full() != full || !room.Near() {
 		return email{}, false, nil
 	}
-	name, button, url, err := b.whomAbout(one.Organization)
+	name, button, url, err := b.whomAbout(one.Organization, plan.Emails)
 	if err != nil {
 		return email{}, false, err
 	}
@@ -298,14 +308,18 @@ func (b *Background) emailsEmail(one service.LimitEmail) (e email, so bool, err 
 	return nearEmailsEmail(name, room, button, url), true, nil
 }
 
-// askForMore is the button of an email about a limit: an email to the service about the
-// organization, or the page of its plan where there is no address to write to.
-func (a *Accounts) askForMore(organization, root string) (button, url string) {
-	asking := handler.Asking{More: handler.More{Organization: organization, Contact: a.Contact}, Changes: true}
-	if url := asking.Mail(); url != "" {
-		return "Ask us for more", url
+// askForMore is the button of an email about a limit: the plans, where one of them has more, or
+// an email to the service about the organization, or the page of its plan where there is no
+// address to write to.
+func (a *Accounts) askForMore(more handler.More, helps bool, root string) (button, url string) {
+	button, url = handler.Asking{More: more, Changes: true}.Way(helps)
+	switch url {
+	case "":
+		return "See your plan", a.at(root + "/admin/plan")
+	case more.Plans.At:
+		return button, a.at(url)
 	}
-	return "See your plan", a.at(root + "/admin/plan")
+	return button, url
 }
 
 // nearEmail is email.account.near: four fifths of a month are used.

@@ -19,6 +19,15 @@ type More struct {
 	Organization string   // its name, as somebody typed it: what the email is about
 	Contact      string   // the address an owner writes to
 	Owners       []string // the emails of those who can change the plan
+	Plans        Plans
+}
+
+// Plans is where an owner finds a plan that has more, and of what: a plan on sale, in place of
+// theirs and with their extras and exception, would have more of it than they have now. The zero
+// one is that of a service without Stripe.
+type Plans struct {
+	At                                     string // the page of the plans, "" where none can be chosen
+	Forms, Users, Messages, Emails, Agents bool
 }
 
 // limitBox is what the part "notice" of parts.html is given for what stands in the way. For
@@ -38,7 +47,7 @@ func agentsBox(plan AgentsPlan, changesThePlan bool) (limitBox, error) {
 	}
 	const does = "With agents in your plan you can let an agent read, sort and set up your forms."
 	asking := Asking{More: more, Changes: changesThePlan}
-	return asking.box("robot", "Agents are not in your plan", does), nil
+	return asking.Box(more.Plans.Agents, "robot", "Agents are not in your plan", does), nil
 }
 
 // NamedInWords is named for a sentence that is made in Go.

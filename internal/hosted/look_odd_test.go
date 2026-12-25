@@ -79,7 +79,7 @@ func TestASecondSubscriptionIsEndedAndPaidBack(t *testing.T) { // PAY-AC32, desi
 				s.is("PAY-AC32 there are", s.money(customer), "2 taken, 1 back")
 			}
 			s.is("PAY-AC32 the other organization has", s.gets(1), onBig)
-			s.hasWritten("with a second subscription", 1)
+			s.names("the email about it:", s.hasWritten("with a second subscription", 1), "A second subscription was ended", "days that another one has paid for too", "days after its end")
 			if is := s.standing(0); is.Subscription != first {
 				t.Errorf("PAY-AC32 kept is not the earlier one")
 			}
@@ -683,7 +683,7 @@ func TestSeveralThatAreGoneAtOnceAllStay(t *testing.T) { // PAY-AC30, design E25
 	for n := range 4 {
 		s.is(fmt.Sprintf("PAY-AC30 with two of four gone number %d has", n), s.gets(n), onSmall)
 	}
-	s.hasWritten("with two of four gone", 1)
+	s.names("the email about it:", s.hasWritten("with two of four gone", 1), "Stripe says that it has no such subscription", "Nothing was changed", "STRIPE_KEY")
 }
 
 // TestAKeyThatStripeRefusesTakesNothingFromAnybody.
@@ -864,6 +864,47 @@ func TestADatabaseThatNeverHadThemEndsNothing(t *testing.T) { // PAY-AC30, desig
 				})
 			})
 		}
+	}
+}
+
+// TestEachThatIsUnknownIsToldOfOnce: one that is told of already and stays hides no other one that
+// is gone later, as with an older data folder that was put back (second review of T21, M1).
+func TestEachThatIsUnknownIsToldOfOnce(t *testing.T) { // PAY-AC30, PAY-R16, design E23, E24, second review M1
+	t.Parallel()
+	for _, starts := range []bool{false, true} {
+		t.Run(fmt.Sprint("started again ", starts), func(t *testing.T) {
+			t.Parallel()
+			s, r := opensAt(t, 5, march)
+			for n := range 5 {
+				s.buys(n, "small")
+			}
+			s.hears(r)
+			r.catchesUp()
+			s.isGone(0)
+			for range 2 {
+				s.sleeps(r)
+			}
+			first := s.hasWritten("with one that is unknown", 1)
+			if !strings.Contains(first, s.ids[0]) {
+				t.Errorf("design E23 the email doesn't name the one that is unknown:\n%s", first)
+			}
+			if starts {
+				r.stops()
+				r = s.opens()
+			}
+			for n := 1; n < 4; n++ {
+				s.isGone(n)
+			}
+			for range 3 {
+				s.sleeps(r)
+			}
+			second := s.hasWritten("with three more that are unknown", 2)
+			for n, id := range s.ids {
+				if want := n >= 1 && n < 4; strings.Contains(second, id) != want {
+					t.Errorf("design E23 that the second email names number %d is %v, want %v:\n%s", n, !want, want, second)
+				}
+			}
+		})
 	}
 }
 

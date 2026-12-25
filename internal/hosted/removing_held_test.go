@@ -2,6 +2,7 @@ package hosted_test
 
 import (
 	"context"
+	"net/http"
 	"testing"
 	"time"
 
@@ -62,5 +63,26 @@ func TestOneThatIsHeldHoldsUpNoOtherDeletion(t *testing.T) { // PAY-AC37, F7
 	r.settled()
 	if now, err := r.base.BeingDeleted(); err != nil || len(now) != 0 {
 		t.Errorf("PAY-AC37 once they have left there is still %v, %v", now, err)
+	}
+}
+
+// TestAPlanThatIsOverIsNotSaidToRunOn: a cancelled plan is over here from 00:00 of the 1st, ten
+// hours before Stripe ends it. The question doesn't say that a paid month goes with the
+// organization, and it is deleted at once.
+func TestAPlanThatIsOverIsNotSaidToRunOn(t *testing.T) { // PAY-AC36, design E7
+	t.Parallel()
+	s, r := opensAt(t, 2, march)
+	_, one := s.buys(0, "small")
+	s.cancelsIt(one)
+	s.hears(r)
+	r.catchesUp()
+	s.at(time.Date(march.Year(), march.Month()+1, 1, 0, 30, 0, 0, time.UTC))
+	s.is("Stripe has it still as", s.status(one), "active")
+	c := s.closes(r)
+	if a := c.question(0); a.code != http.StatusOK || !a.says(noWayBack) || a.says(restIsGone) {
+		t.Errorf("PAY-AC36 the question is answered %d: %s", a.code, a.words)
+	}
+	if a := c.readsAfter("over since midnight", c.presses(0, called(0))); !a.says(called(0) + " is deleted") {
+		t.Errorf("PAY-AC36 the page after it reads %s", a.words)
 	}
 }

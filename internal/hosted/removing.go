@@ -188,7 +188,7 @@ func (b *Background) endAtStripe(ctx context.Context, one service.Deleted) (othe
 				all = append(all, s.ID)
 			default:
 				// Noted before it is ended, so that a stop loses neither.
-				if err := b.o.Main.NoteSecond(service.Second{Subscription: s.ID, Customer: s.Customer, Since: s.Began}); err != nil {
+				if err := b.o.Main.NoteSecond(service.Second{Subscription: s.ID, Customer: s.Customer}); err != nil {
 					return nil, err
 				}
 				unknown = true

@@ -103,7 +103,7 @@ func (o *Organization) paying(r *http.Request, box *handler.DeleteBox, name stri
 		}
 		box.Title = "Cancel the plan first"
 		box.Paid = name + " has a paid " + what + until + ". Cancel it, then you can delete the organization at any time."
-	case stands.State != pay.Ended && len(stands.Prices) > 0 && stands.PaidUntil.After(o.Behind.now()):
+	case stands.State != pay.Ended && len(stands.Prices) > 0 && !stands.Over(o.Behind.now()) && stands.PaidUntil.After(o.Behind.now()):
 		box.Rest = monthIsGone
 	}
 	return nil

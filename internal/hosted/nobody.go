@@ -44,7 +44,7 @@ func (b *Background) EndForNobody(ctx context.Context, s pay.Subscription) error
 	case now.State == pay.Ended:
 		return nil
 	}
-	if err := b.o.Main.NoteSecond(service.Second{Subscription: s.ID, Customer: s.Customer, Since: s.Began}); err != nil {
+	if err := b.o.Main.NoteSecond(service.Second{Subscription: s.ID, Customer: s.Customer}); err != nil {
 		return err
 	}
 	b.endForNobody(ctx)

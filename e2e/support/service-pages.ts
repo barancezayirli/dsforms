@@ -10,6 +10,7 @@ import type { State } from './pages.ts';
 import { bar, button, field, fills, heading, heldPanel, main, notices, rowOf, rows, says, switcher } from './parts.ts';
 import { asksForAnotherEmail, chosen, forgets, invites, linkTo, saves, sendsTheSignUp, sentAsItIs, signsUp, untilTooMany } from './people.ts';
 import { signsIn } from './signin.ts';
+import { atStripe, leaves as leavesUnpaid, pays, sold, type AtStripe, type Sold } from './stripe.ts';
 import type { Allows } from './test.ts';
 
 // The pages of the hosted service in every state they can be in, each with the longest name and email there are: 60 letters
@@ -22,6 +23,8 @@ export interface Here extends Allows {
   page: Page;
   hosted: Hosted;
   mail: KeptMail;
+  /** Where `sells` says what is sold there. */
+  stripe: AtStripe;
   /** Another browser, in which somebody else is signed in, or nobody. */
   as(email?: string): Promise<Page>;
 }
@@ -35,6 +38,8 @@ export interface ServiceState extends Pick<State, 'widths' | 'frame' | 'again'> 
   who?: string;
   /** What is in the folder, where that is not `world`. */
   holds?: Holds;
+  /** What is sold in Stripe, where the state is one of paying. */
+  sells?: Sold;
   path?: string | ((h: Hosted) => string);
   act?: (here: Here) => Promise<unknown>;
   /** What lies under something open, as a selector. */
@@ -58,6 +63,17 @@ export const world: Holds = {
   ],
   alone: [alone],
 };
+/** What is sold, with a first plan of one form. */
+const oneForm: Sold = { ...sold, Start: { ...sold.Start, settings: { ...sold.Start.settings, forms: '1' } } };
+/** The one way to more on the page is the plans. */
+const leadsToThePlans = async ({ page }: Here) => {
+  await expect(main(page).getByRole('link', { name: 'See plans' })).toHaveCount(1);
+  await expect(main(page).getByRole('link', { name: 'Ask us for more' })).toHaveCount(0);
+};
+const tellsWhoCan = async ({ page }: Here) => {
+  await says(page, `${owner}, the owner, can change the plan.`);
+  await expect(main(page).getByRole('link', { name: 'See plans' })).toHaveCount(0);
+};
 /** The same, with other limits. */
 const with_ = (limits: Holds['limits'], more: Partial<Holds['organizations'][number]> = {}): Holds => ({ ...world, limits, organizations: world.organizations.map((o, n) => (n ? o : { ...o, ...more })) });
 /** Of the first organization. */
@@ -66,6 +82,19 @@ const at = (path: string) => (h: Hosted) => h.at(first, path);
 const notice = (page: Page, words: string | RegExp): Promise<void> => expect(notices(page).filter({ hasText: words }).first()).toBeVisible();
 const isWrong = (page: Page, n: number) => expect(main(page).locator('.field-error')).toHaveCount(n);
 const question = (page: Page) => expect(page.getByRole('dialog').getByRole('button', { name: 'Cancel' })).toBeVisible();
+
+/** To the page before the payment, of the first plan that costs something. */
+const toThePlan = async ({ page, hosted }: Here) => {
+  await page.goto(at('/admin/plan/choose')(hosted));
+  await main(page).getByRole('link', { name: 'Upgrade' }).first().click();
+  await expect(button(page, 'Go on to payment')).toBeVisible();
+};
+/** And on to the payment page. */
+const toThePayment = async (here: Here) => {
+  await toThePlan(here);
+  await button(here.page, 'Go on to payment').click();
+  await expect(atStripe(here.page)).toBeVisible();
+};
 
 /** Types into the fields by their labels and presses a button; the browser stops nothing by itself. */
 const sends = async (page: Page, fields: Record<string, string>, press: string) => {
@@ -682,6 +711,54 @@ export const ofTheService: ServiceState[] = [
     hosted.excepts(first, { forms: 8, messages: 1200 }, 400);
     await page.reload();
     await notice(page, '8 forms instead of 5');
+  } },
+  // Choosing a plan and paying (T22 of phase 3).
+  { name: 'the plan, with others on sale', template: 'plan.html', who: owner, sells: sold, path: at('/admin/plan'), drawn: { not: '"plan.usage.far" with "See plans" in place of the button' } },
+  { name: 'the plan, for an admin where others are on sale', template: 'plan.html', who: admin, sells: sold, path: at('/admin/plan'), drawn: 'plan.usage.admin' },
+  { name: 'the plan, a payment is being confirmed', template: 'plan.html', who: owner, sells: sold, drawn: 'plan.pay.waits', act: async (here) => {
+    await toThePayment(here);
+    await here.stripe.breaks('GET *', 'fails');
+    await pays(here.page);
+    await notice(here.page, 'Your payment is being confirmed.');
+  } },
+  { name: 'the plan, just paid', template: 'plan.html', who: owner, sells: sold, holds: { ...world, limits: { messages: 0 }, organizations: world.organizations.map((o, n) => (n ? o : { ...o, forms: [{ ...form, waits: [{ daysAgo: 1, many: 42 }] }] })) }, drawn: 'plan.choose.done', act: async (here) => {
+    await toThePayment(here);
+    await pays(here.page);
+    await notice(here.page, 'Your 42 waiting messages are in the inbox.');
+  } },
+  { name: 'the plans', template: 'plan_choose.html', who: owner, sells: sold, path: at('/admin/plan/choose'), drawn: 'plan.choose.three' },
+  { name: 'the plans, five of them, and names of 60 letters', template: 'plan_choose.html', who: owner, path: at('/admin/plan/choose'), drawn: words('plan.choose.three'),
+    sells: { ...sold, [second]: sold.Middle, 'خطة كبيرة جدا للشركات التي ترسل كثيرا': { ...sold.Middle, cents: 99_999_999 }, [first]: sold.Email } },
+  { name: 'the plans, one alone and no extra', template: 'plan_choose.html', who: owner, path: at('/admin/plan/choose'), drawn: words('plan.choose.three'), sells: { Start: sold.Start } },
+  { name: 'the plans, left without paying', template: 'plan_choose.html', who: owner, sells: sold, drawn: 'plan.pay.nothing', act: async (here) => {
+    await toThePayment(here);
+    await leavesUnpaid(here.page);
+    await notice(here.page, 'Nothing was paid, and nothing changed.');
+  } },
+  { name: 'before the payment page', template: 'plan_pay.html', who: owner, sells: sold, drawn: 'plan.pay.first', act: toThePlan },
+  { name: 'before the payment page, with a name of 60 letters', template: 'plan_pay.html', who: owner, sells: { Start: sold.Start, [second]: sold.Middle, [first]: sold.Email }, drawn: words('plan.pay.first'), act: toThePlan },
+  { name: 'the payment page does not open', template: 'plan_pay.html', who: owner, sells: sold, drawn: 'plan.pay.closed', act: async (here) => {
+    for (const status of [502, 503]) here.allowStatus(status);
+    await toThePlan(here);
+    await here.stripe.breaks('* *', 'away');
+    await button(here.page, 'Go on to payment').click();
+    await notice(here.page, 'The payment page does not open right now.');
+    await here.stripe.mends('* *');
+  } },
+  // A limit where a plan is sold that has more (T23 of phase 3): an owner is led to the plans, and anybody else reads who can change it.
+  { name: 'forms, with every form there may be, where a plan has more', template: 'dashboard.html', who: owner, sells: oneForm, path: at('/admin/forms'), drawn: { not: '"limit.reached.shapes" with "See plans" in place of "Ask us for more"' }, act: leadsToThePlans },
+  { name: 'forms, with every form there may be, for an admin where a plan has more', template: 'dashboard.html', who: admin, sells: oneForm, path: at('/admin/forms'), drawn: { not: '"limit.reached.shapes" with the sentence of "plan.usage.admin"' }, act: tellsWhoCan },
+  { name: 'new form, with every form there may be, where a plan has more', template: 'form_new.html', who: owner, sells: oneForm, path: at('/admin/forms/new'), drawn: { not: '"form.new.limit" with "See plans" in place of "Ask us for more"' }, act: leadsToThePlans },
+  { name: 'the members, every place is taken, where a plan has more', template: 'members.html', who: owner, sells: sold, path: at('/admin/members'), drawn: { not: '"org.members.limit" with "See plans" in place of "Ask us for more"' }, act: leadsToThePlans },
+  { name: 'invite, every place is taken, where a plan has more', template: 'members_invite.html', who: owner, sells: sold, path: at('/admin/members/invite'), drawn: { not: '"org.members.limit" with "See plans" in place of "Ask us for more"' }, act: leadsToThePlans },
+  { name: 'new email, with a plan that has none, where another has', template: 'broadcast_new.html', who: owner, sells: sold, path: at(`/admin/waitlists/${list.id}/broadcast`), drawn: { not: '"waitlist.write.plan" with "See plans" in place of "Ask us for more"' }, act: leadsToThePlans },
+  { name: 'tokens, with a plan that has no agents, where another has', template: 'tokens.html', who: owner, sells: sold, path: at('/admin/tokens'), drawn: { not: '"settings.tokens.plan" with "See plans" in place of "Ask us for more"' }, act: leadsToThePlans },
+  { name: 'tokens, with a plan that has no agents, for a member where another has', template: 'tokens.html', who: member, sells: sold, path: at('/admin/tokens'), drawn: { not: '"settings.tokens.plan" with the sentence of "plan.usage.admin"' }, act: tellsWhoCan },
+  { name: 'form, while some wait, where a plan has more', template: 'form_detail.html', who: owner, sells: sold, holds: waiting, path: at(`/admin/forms/${form.id}`), drawn: { not: '"limit.waiting.close" with "See plans" in place of "Ask us for more"' }, act: leadsToThePlans },
+  { name: 'another organization, with a free one already, where a plan is sold', template: 'organization_new.html', who: owner, sells: sold, path: at('/admin/organizations/new'), drawn: { not: 'the box of "limit.reached.shapes", with "You have a free organization already: …" and "See plans"' }, act: async (here) => {
+    // Theirs is on the first plan as soon as Stripe is set up, so none more has to be made.
+    await notice(here.page, new RegExp(`You have a free organization already: \u2068?${first}\u2069?\\.`));
+    await leadsToThePlans(here);
   } },
   { name: 'new form, with every form there may be', template: 'form_new.html', who: owner, path: at('/admin/forms/new'), drawn: 'form.new.limit', holds: with_({ forms: 1 }) },
   { name: 'new form, the last place was taken meanwhile', template: 'form_new.html', who: owner, path: at('/admin/forms/new'), drawn: 'form.new.limit', act: async ({ page, hosted }) => {

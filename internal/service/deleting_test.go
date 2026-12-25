@@ -183,6 +183,7 @@ func aParting(t *testing.T) *parting {
 	if _, _, err = w.AskExport(p.one, p.mia.ID); err != nil {
 		t.Fatal(err)
 	}
+	w.must(w.KeepCheckout(p.one, service.Checkout{Key: "key-1", By: p.mia.ID, Plan: big, Prices: []string{"price_1"}, Page: "cs_1", URL: "https://pay.example/c/cs_1", Until: noon.Add(time.Hour), Since: noon}))
 	w.must(w.NoteLimit(service.LimitEmail{Organization: p.one, Month: "2027-03", Kind: service.OverLimit, Limit: 9}, []string{p.ada.ID, p.mia.ID}, false))
 	return p
 }
@@ -249,6 +250,9 @@ func TestAnAccountGoesWithAllThatIsItsAlone(t *testing.T) { // PAY-AC39, PAY-R22
 	export, err := p.ExportsOf(p.one)
 	p.must(err)
 	same(t, "PAY-AC39 the files of the organization that are being made", len(export), 1)
+	way, err := p.Checkout(p.one)
+	p.must(err)
+	same(t, "PAY-AC39 the payment that she began, which may be paid already", way.Page, "cs_1")
 	due, err := p.LimitsDue(p.one, 9)
 	p.must(err)
 	if len(due) != 1 || due[0].User != p.ada.ID {
@@ -319,12 +323,14 @@ var ofAPerson = map[string]string{
 	"invites.email":         theirWords,
 	"organizations.made_by": "an id that leads to nobody: it says that the organization is no other's one free one",
 	"exports.user_id":       "an id that leads to nobody: the file stays for the owners that are left",
+	"checkouts.user_id":     "an id that leads to nobody: what was begun can still be paid, and is the owners' that are left. It goes once it is paid or over",
 }
 
 // ofNobody is every other column, which can hold neither.
 var ofNobody = map[string]string{
 	"addresses":             "id organization_id kind added_at gone",
 	"api_tokens":            "id name token_hash scopes form_ids created_at last_used_at expires_at grant_id organization_id",
+	"checkouts":             "organization_id key plan extras prices page url until since back",
 	"deleted_organizations": "id deleted_at",
 	"email_links":           "link_hash purpose until",
 	"emails_used":           "organization_id month emails",
@@ -346,7 +352,7 @@ var ofNobody = map[string]string{
 	"organizations":         "id name plan made_at as_made to_make leaving_at",
 	"plans":                 "id name forms users messages held_days agents first emails product price cents currency place on_sale",
 	"rounds":                "id done_at",
-	"second_subscriptions":  "subscription customer organization since noted_at paid_back told back_cents back_currency", // the customer is the organization
+	"second_subscriptions":  "subscription customer organization noted_at paid_back told back_cents back_currency owed", // the customer is the organization, and owed has sums by the invoices of Stripe
 	"sessions":              "token_hash created_at expires_at",
 	"stripe_mistakes":       "product said told",
 	"stripe_news":           "id kind about at noted_at looked organization customer subscription payment", // Stripe's customer is the organization
