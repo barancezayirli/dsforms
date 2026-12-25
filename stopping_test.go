@@ -33,8 +33,12 @@ var (
 	patient = &build{name: "patient", set: map[string]string{"stopWithin": "1m"}}
 	hasty   = &build{name: "hasty", set: map[string]string{"stopWithin": "500ms"}}
 	late    = &build{name: "late", set: map[string]string{"stopWithin": "500ms", "recordWithin": "2s"}} // less than a webhook is waited for
-	reading = &build{name: "reading", set: map[string]string{"stopWithin": "1m", "pieceWithin": "1500ms", "headersWithin": "3500ms"}}
-	strict  = &build{name: "strict", set: map[string]string{"headersWithin": "1500ms", "idleWithin": "1500ms", "postWithin": "1500ms"}}
+	reading = &build{name: "reading", set: map[string]string{"stopWithin": "1m", "pieceWithin": "1500ms"}}
+	// Each of these has one short time and the others as they are, so that whatever a test wants
+	// answered beside what is cut off needs to be no quicker than for the program itself.
+	noHeaders = &build{name: "no-headers", set: map[string]string{"headersWithin": "1500ms"}}
+	idle      = &build{name: "idle", set: map[string]string{"idleWithin": "1500ms"}}
+	strict    = &build{name: "strict", set: map[string]string{"postWithin": "1500ms"}}
 )
 
 // longest is less than a patient stop and than a pause of the program's own.
@@ -298,15 +302,22 @@ type begun struct {
 	rest string
 }
 
-// begins sends that much of a post. That the program asks for the body
-// ("100 Continue") is how the test knows.
+// begins sends that much of a post.
 func begins(t *testing.T, site, path, kind, body string, headers ...string) *begun {
+	t.Helper()
+	b := isAskedFor(t, site, path, kind, body, headers...)
+	b.sendsHalf(t)
+	return b
+}
+
+// isAskedFor sends the headers of a post, and nothing of the body that the program then asks for
+// ("100 Continue"), which is how the test knows that it reads.
+func isAskedFor(t *testing.T, site, path, kind, body string, headers ...string) *begun {
 	t.Helper()
 	b := asks(t, site, path, kind, body, append(headers, "Connection: close", "Expect: 100-continue")...)
 	if status, _, err := b.hears(longest); err != nil || status != http.StatusContinue {
 		t.Fatalf("F7 POST %s: the program answers the headers with %d, %v; want that it asks for the body", path, status, err)
 	}
-	b.sendsHalf(t)
 	return b
 }
 
@@ -315,12 +326,27 @@ func asks(t *testing.T, site, path, kind, body string, headers ...string) *begun
 	t.Helper()
 	b := newBegun(dial(t, site))
 	b.rest = body
-	head := []string{"POST " + path + " HTTP/1.1", "Host: " + strings.TrimPrefix(site, "http://"), "Content-Type: " + kind,
-		fmt.Sprintf("Content-Length: %d", len(body)), "Accept: application/json, text/event-stream"}
-	if _, err := io.WriteString(b.conn, strings.Join(append(head, headers...), "\r\n")+"\r\n\r\n"); err != nil {
+	if _, err := io.WriteString(b.conn, headOf(site, path, kind, body, headers)); err != nil {
 		t.Fatal(err)
 	}
 	return b
+}
+
+// comesWhole sends a short post in one piece, so that the program has the body with the headers
+// and no time for it can be over.
+func comesWhole(t *testing.T, site, path, kind, body string, headers ...string) *begun {
+	t.Helper()
+	b := newBegun(dial(t, site))
+	if _, err := io.WriteString(b.conn, headOf(site, path, kind, body, headers)+body); err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func headOf(site, path, kind, body string, headers []string) string {
+	head := []string{"POST " + path + " HTTP/1.1", "Host: " + strings.TrimPrefix(site, "http://"), "Content-Type: " + kind,
+		fmt.Sprintf("Content-Length: %d", len(body)), "Accept: application/json, text/event-stream"}
+	return strings.Join(append(head, headers...), "\r\n") + "\r\n\r\n"
 }
 
 // sendsHalf sends a half of the body.
