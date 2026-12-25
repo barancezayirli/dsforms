@@ -409,23 +409,23 @@ func (o *Organization) stops(t terms, chosen service.Plan, turn time.Time) ([]ha
 	}
 	var out []handler.Stops
 	if then.Messages < now.Messages {
-		out = append(out, handler.Stops{Icon: "tray-arrow-down", Title: "Fewer submissions",
+		out = append(out, handler.Stops{Icon: "tray-arrow-down", Head: "Fewer submissions",
 			Says: handler.Counted(then.Messages, "submission", "submissions") + " a month instead of " + sender.Count(now.Messages) + "."})
 	}
 	if then.HeldDays < now.HeldDays {
-		out = append(out, handler.Stops{Icon: "clock", Title: "Spam is held for less long",
+		out = append(out, handler.Stops{Icon: "clock", Head: "Spam is held for less long",
 			Says: "Held for " + handler.Counted(then.HeldDays, "day", "days") + " instead of " + sender.Count(now.HeldDays) + "."})
 	}
 	if then.Emails < now.Emails {
-		s := handler.Stops{Icon: "envelope-simple", Title: "Fewer emails",
+		s := handler.Stops{Icon: "envelope-simple", Head: "Fewer emails",
 			Says: handler.Counted(then.Emails, "email", "emails") + " a month instead of " + sender.Count(now.Emails) + "."}
 		if then.Emails == 0 {
-			s.Title, s.Says = "Emails stop", "No emails are sent any more, about new messages or to your waitlists."
+			s.Head, s.Says = "Emails stop", "No emails are sent any more, about new messages or to your waitlists."
 		}
 		out = append(out, s)
 	}
 	if now.Agents && !then.Agents {
-		out = append(out, handler.Stops{Icon: "robot", Title: "Agents stop", Says: "Agents can no longer connect."})
+		out = append(out, handler.Stops{Icon: "robot", Head: "Agents stop", Says: "Agents can no longer connect."})
 	}
 	return out, nil
 }

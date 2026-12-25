@@ -12,7 +12,7 @@ type Unfit struct {
 }
 
 // Stops is one thing that is less with what is chosen.
-type Stops struct{ Icon, Title, Says string }
+type Stops struct{ Icon, Head, Says string }
 
 // ChangeData is the page of a bigger plan.
 type ChangeData struct {
