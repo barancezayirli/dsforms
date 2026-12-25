@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"maps"
 	"slices"
 	"strings"
@@ -505,14 +506,31 @@ func (b *Background) toRunner(what string, e email) bool {
 
 // warn tells whoever runs the service of a trouble, once until it is mended.
 func (b *Background) warn(kind string, e email) {
+	b.warnOfNew([]string{kind}, func([]int) email { return e })
+}
+
+// warnOfNew is one email about those of the troubles that they weren't told of, by their places.
+func (b *Background) warnOfNew(kinds []string, write func(untold []int) email) {
 	b.till.warning <- struct{}{}
 	defer func() { <-b.till.warning }()
-	warned, err := b.o.Main.Warned(kind)
-	if err == nil && !warned {
-		if !b.toRunner("the email about a trouble with Stripe", e) {
+	var untold []int
+	var err error
+	for n, kind := range kinds {
+		var warned bool
+		if warned, err = b.o.Main.Warned(kind); err != nil {
+			break
+		}
+		if !warned {
+			untold = append(untold, n)
+		}
+	}
+	if err == nil && len(untold) > 0 {
+		if !b.toRunner("the email about a trouble with Stripe", write(untold)) {
 			return
 		}
-		err = b.o.Main.NoteWarned(kind)
+		for _, n := range untold {
+			err = errors.Join(err, b.o.Main.NoteWarned(kinds[n]))
+		}
 	}
 	b.say("the note of a trouble with Stripe", "", err)
 }
@@ -656,15 +674,25 @@ func (b *Background) leftOver(ctx context.Context, all []pay.Subscription) error
 			return err
 		default:
 			there[of] = true
+			b.mended(leftKind + "/" + of)
 		}
 	}
-	if len(unknown) == 0 {
-		b.mended(leftKind)
-	} else {
-		b.warn(leftKind, leftEmail(unknown))
+	kinds := make([]string, len(unknown))
+	for n, of := range unknown {
+		kinds[n] = leftKind + "/" + of
 	}
+	b.warnOfNew(kinds, func(untold []int) email {
+		var of []string
+		for _, n := range untold {
+			of = append(of, unknown[n])
+		}
+		return leftEmail(of)
+	})
 	return errors.Join(failed...)
 }
+
+// newsAway is how long a turn of the news goes on once Stripe didn't answer about one.
+const newsAway = 25 * time.Second
 
 // lookAtCustomers looks at whoever Stripe told something of, once for each organization. What
 // couldn't be looked at stays noted.
@@ -772,9 +800,17 @@ func (b *Background) lookAtCustomers(ctx context.Context) {
 
 	failed := map[string]bool{}
 	var gone []string
+	failedLast(b, order, func(id string) string { return id })
+	away, began := 0, time.Now() // away is how many in a row
 	for _, organization := range order {
 		if ctx.Err() != nil {
 			return
+		}
+		// Stripe may be away: the others are for another turn. One that doesn't answer takes long
+		// enough that a few of them are more than the time there is.
+		if away >= mostAway || away > 0 && time.Since(began) >= newsAway {
+			failed[organization] = true
+			continue
 		}
 		switch _, err := b.o.Main.Standing(organization); {
 		case errors.Is(err, service.ErrNotFound):
@@ -786,7 +822,14 @@ func (b *Background) lookAtCustomers(ctx context.Context) {
 			said(err)
 			failed[organization] = true
 		default:
-			failed[organization] = b.look(ctx, organization, why{customers: hints[organization]}) != nil
+			err := b.look(ctx, organization, why{customers: hints[organization]})
+			b.asking(organization, err)
+			failed[organization] = err != nil
+			if errors.Is(err, pay.ErrAway) {
+				away++
+			} else {
+				away = 0
+			}
 		}
 	}
 	if len(gone) > 0 {
@@ -844,14 +887,21 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 		said(errors.Join(ended, err))
 		return
 	}
-	// Which seventh it is goes by the day and the place among those who pay, and by nothing
-	// that the program remembers: it may start anew each day.
+	// Which seventh it is goes by the day and the id, and by nothing that the program remembers
+	// or that changes with who else there is: it may start anew each day.
+	day := uint32(asked.Unix() / int64(24*60*60))
+	// From where the last comparison stopped, and those that failed at the end.
 	slices.SortFunc(organizations, func(a, b service.Organization) int { return cmp.Compare(a.ID, b.ID) })
-	day, place := int(asked.Unix()/int64(24*60*60)), 0
+	b.mu.Lock()
+	from, _ := slices.BinarySearchFunc(organizations, b.till.resume, func(o service.Organization, id string) int { return cmp.Compare(o.ID, id) })
+	b.till.resume = ""
+	b.mu.Unlock()
+	organizations = append(organizations[from:], organizations[:from]...)
+	failedLast(b, organizations, func(o service.Organization) string { return o.ID })
 	var missing []unfound
 	var stopped error
 	away, whole := 0, true
-	for _, o := range organizations {
+	for n, o := range organizations {
 		if ctx.Err() != nil {
 			return
 		}
@@ -864,7 +914,6 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 		if !goes && (kept.Subscription == "" || kept.State == pay.Ended) {
 			continue
 		}
-		place++
 		differs, err := b.differs(kept, theirs[o.ID])
 		if err != nil {
 			ended, whole = errors.Join(ended, err), false
@@ -873,11 +922,12 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 		b.mu.Lock()
 		_, marked := b.till.lostSince[o.ID]
 		b.mu.Unlock()
-		if !differs && !marked && (place+day)%7 != 0 {
+		if !differs && !marked && (crc32.ChecksumIEEE([]byte(o.ID))+day)%7 != 0 {
 			continue
 		}
 		// Its failure is said by the look, and it is looked at again another night.
 		err = b.look(ctx, o.ID, why{listed: append([]pay.Subscription{}, theirs[o.ID]...), at: asked, lost: &missing})
+		b.asking(o.ID, err)
 		if err != nil {
 			found.unsettled[o.ID] = true
 		}
@@ -887,7 +937,13 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 			away = 0
 		}
 		if errors.Is(err, pay.ErrBusy) || away >= mostAway {
-			stopped, whole = err, false
+			stopped = err
+			if n+1 < len(organizations) {
+				whole = false
+				b.mu.Lock()
+				b.till.resume = organizations[n+1].ID
+				b.mu.Unlock()
+			}
 			break
 		}
 	}
