@@ -94,9 +94,9 @@ func (o *Organization) paysAlready(w http.ResponseWriter, r *http.Request) bool 
 	switch {
 	case err != nil:
 		o.Broke(w, err)
-	case !subscribed(standing):
+	case !subscribed(standing, o.Behind.now()):
 		return false
-	case !paid(standing):
+	case !paid(standing, o.Behind.now()):
 		http.Redirect(w, r, o.Root+"/admin/plan", http.StatusSeeOther)
 	default:
 		o.change(w, r)
@@ -533,7 +533,7 @@ func (o *Organization) Card(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := chi.URLParam(r, "plan")
-	if !paid(standing) {
+	if !paid(standing, o.Behind.now()) {
 		http.Redirect(w, r, o.Root+"/admin/plan", http.StatusSeeOther)
 		return
 	}
