@@ -8,6 +8,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/dirstate"
 	"github.com/barancezayirli/formward/internal/pay"
+	"github.com/barancezayirli/formward/internal/stripepay"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
 )
 
@@ -21,9 +22,11 @@ import (
 func sells(t *testing.T) (*stripetest.Stripe, map[string]string) {
 	t.Helper()
 	s := stripetest.New(t).Serve()
-	real := stripeAt
-	t.Cleanup(func() { stripeAt = real })
-	stripeAt = s.URL
+	real := askStripe
+	t.Cleanup(func() { askStripe = real })
+	askStripe = func(key, secret string) (*stripepay.Client, error) {
+		return stripepay.New(stripepay.Options{Key: key, Secret: secret, URL: s.URL})
+	}
 	t.Setenv("STRIPE_KEY", stripetest.Key)
 	t.Setenv("STRIPE_WEBHOOK_SECRET", stripetest.Secret)
 	id := map[string]string{}

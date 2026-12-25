@@ -20,9 +20,9 @@ import (
 // The commands of the hosted service, which is where HOSTED_DIR is set: its plans and
 // its organizations. An install knows nothing of them.
 
-// stripeAt is where Stripe answers. It is a variable only for the tests, which never ask the
-// real one.
-var stripeAt = stripepay.Address
+// askStripe makes the client of Stripe. It is a variable only for the tests, which put in one of
+// their own and never ask the real one.
+var askStripe = stripepay.Real
 
 const hostedUsage = `
 Usage:
@@ -173,7 +173,7 @@ func (c command) checkPlans() int {
 	case key == "":
 		return c.fail("Error: Stripe is not set up: STRIPE_KEY and STRIPE_WEBHOOK_SECRET are not set.")
 	}
-	client, err := stripepay.New(stripepay.Options{Key: key, Secret: secret, URL: stripeAt})
+	client, err := askStripe(key, secret)
 	if err != nil {
 		return c.fail("Error: %v", err)
 	}

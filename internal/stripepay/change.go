@@ -33,16 +33,6 @@ const (
 	shortestPage = 31 * time.Minute
 )
 
-// turn is the next 1st at 10:00 UTC after a moment, when a month is paid.
-func turn(t time.Time) time.Time {
-	t = t.UTC()
-	at := time.Date(t.Year(), t.Month(), 1, 10, 0, 0, 0, time.UTC)
-	if !at.After(t) {
-		at = at.AddDate(0, 1, 0)
-	}
-	return at
-}
-
 // keyed gives a request the key it is asked with.
 func keyed(p *stripe.Params, key string) { p.IdempotencyKey = stripe.String(key) }
 
@@ -166,7 +156,7 @@ func (c *Client) Checkout(ctx context.Context, key string, order pay.Order) (pay
 			params.LineItems = append(params.LineItems, &stripe.CheckoutSessionCreateLineItemParams{Price: stripe.String(one), Quantity: stripe.Int64(1)})
 		}
 		now := c.now()
-		if until := turn(now); until.Sub(now) < longestPage {
+		if until := pay.NextPayment(now); until.Sub(now) < longestPage {
 			if soonest := now.Add(shortestPage); until.Before(soonest) {
 				until = soonest
 			}
@@ -374,8 +364,7 @@ func (c *Client) Preview(ctx context.Context, subscription string, prices []stri
 	out.Monthly.Currency = string(i.Currency)
 	// Stripe says "due" also of what it won't take today, and where its limit is depends on a
 	// bank account that we don't see.
-	least, known := pay.Smallest(out.Today.Currency)
-	out.MaybeLater = out.Today.Amount > 0 && (!known || out.Today.Amount < 2*least)
+	out.MaybeLater = out.Today.MaybeLater()
 	return out, nil
 }
 

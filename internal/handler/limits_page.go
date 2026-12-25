@@ -14,6 +14,11 @@ type PlanData struct {
 	Lines      []PlanLine
 	Mail       string  // where "Ask us for more" leads; "" for who has no button
 	Whom       []Piece // which owner to ask, for who has no button
+	// Where Stripe is set up, for an owner: Sells has something to choose from, and Paid says
+	// that a plan is paid, with the day of the next payment. Waits says that a payment isn't
+	// confirmed yet.
+	Sells, Paid, Waits bool
+	NextOn             string
 }
 
 // PlanRow is one thing that is used up.
@@ -23,6 +28,22 @@ type PlanRow struct {
 	Percent     int    // how full the bar is, never more than the row
 	Over        bool   // the bar and the number stand out
 	Note        string // under the bar
+}
+
+// Reads is what is read out beside a line, which a mark shows to who sees it.
+func (l PlanLine) Reads() string {
+	if l.In {
+		return ": included"
+	}
+	return ": not included"
+}
+
+// Note is the word beside a line that an exception gave.
+func (l PlanLine) Note() string {
+	if l.Agreed {
+		return "agreed"
+	}
+	return ""
 }
 
 // PlanLine is one thing that the plan has or has not.
