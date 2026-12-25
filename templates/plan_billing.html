@@ -31,7 +31,7 @@
           <tbody>
             {{range .Invoices}}
             <tr>
-              <td class="nowrap" data-label="Date">{{.Date}}</td>
+              <td class="nowrap">{{.Date}}</td>
               <td class="nowrap" data-label="Amount">{{.Sum}}</td>
               <td><span class="tag nowrap">{{.State}}</span></td>
               <td class="list-end">{{with .File}}<a class="btn btn-quiet" href="{{.}}"><svg class="i" aria-hidden="true"><use href="#ph-download-simple"/></svg>PDF</a>{{end}}</td>
@@ -46,7 +46,7 @@
     {{with .Plans}}<div class="cluster"><a class="btn btn-primary" href="{{.}}">{{$.SeePlans}}</a></div>{{end}}
   </div>
   {{if .Paid}}
-  <div class="col-side">
+  <div class="col-side stack">
     <div class="card">
       <span class="card-title">Payment</span>
       <div class="field-grid field-beside">

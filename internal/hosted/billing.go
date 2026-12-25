@@ -81,7 +81,7 @@ func (o *Organization) Billing(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := handler.Isolate(organization.Name)
-	d := handler.BillData{PageData: o.Shell(w, r, "Payment and invoices", "plan"), Says: name + " is on the " + may.Name + " plan."}
+	d := handler.BillData{PageData: o.Shell(w, r, "Plan", "plan"), Says: name + " is on the " + may.Name + " plan."}
 	if pending(t.change) {
 		d.Changing = beingConfirmed
 	}
