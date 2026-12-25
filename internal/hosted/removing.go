@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/roles"
+	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
 )
@@ -17,6 +19,9 @@ import (
 // askedWithin is how long Stripe has to say how a subscription stands, while whoever deletes
 // waits for a page.
 const askedWithin = 15 * time.Second
+
+// atStripeAtOnce is of how many organizations being deleted Stripe is asked at one moment.
+const atStripeAtOnce = 4
 
 // otherKind, with the id of a subscription, is of one that the customer of a deleted
 // organization pays for another one (warn).
@@ -57,8 +62,10 @@ func (b *Background) askHowItStands(ctx context.Context, organization, by string
 }
 
 // finishDeletions does what is left of each organization that is being deleted and that nobody
-// here is at work on. One that fails is left for the next start or night, with a line in the log,
-// and holds up no other. A stop ends what is being asked of Stripe, whoever began this.
+// here is at work on. One that fails is left for the next start or night, with a line in the log.
+// Each goes by itself, so that none waits for another: somebody who reads very slowly holds the
+// files of one for as long as that takes. A stop ends what is being asked of Stripe, whoever
+// began this.
 func (b *Background) finishDeletions(ctx context.Context) {
 	ctx, done := b.endedByStop(ctx)
 	defer done()
@@ -67,6 +74,9 @@ func (b *Background) finishDeletions(ctx context.Context) {
 		log.Printf("deleting organizations: %s", withoutPaths(err))
 		return
 	}
+	var each sync.WaitGroup
+	defer each.Wait()
+	places := make(chan struct{}, atStripeAtOnce)
 	for _, one := range all {
 		if ctx.Err() != nil {
 			return
@@ -74,13 +84,20 @@ func (b *Background) finishDeletions(ctx context.Context) {
 		if !b.claimDeletion(one.ID) {
 			continue
 		}
-		err := b.finishDeletion(ctx, one)
-		b.mu.Lock()
-		delete(b.deleting, one.ID)
-		b.mu.Unlock()
-		if err != nil && ctx.Err() == nil {
-			log.Printf("deleting organization %s: %s; the next start or night goes on with it", one.ID, withoutPaths(err))
-		}
+		each.Add(1)
+		go func() {
+			defer each.Done()
+			defer func() {
+				b.mu.Lock()
+				delete(b.deleting, one.ID)
+				b.mu.Unlock()
+			}()
+			safe.Do("deleting an organization", func() {
+				if err := b.finishDeletion(ctx, places, one); err != nil && ctx.Err() == nil {
+					log.Printf("deleting organization %s: %s; the next start or night goes on with it", one.ID, withoutPaths(err))
+				}
+			}, b.o.Work.Hides())
+		}()
 	}
 }
 
@@ -95,8 +112,10 @@ func (b *Background) claimDeletion(organization string) bool {
 }
 
 // finishDeletion does the steps after the first one. Each can be done twice.
-func (b *Background) finishDeletion(ctx context.Context, one service.Deleted) error {
+func (b *Background) finishDeletion(ctx context.Context, atStripe chan struct{}, one service.Deleted) error {
+	atStripe <- struct{}{}
 	others, err := b.endAtStripe(ctx, one)
+	<-atStripe
 	if err != nil {
 		return err
 	}
@@ -132,11 +151,14 @@ func (b *Background) endAtStripe(ctx context.Context, one service.Deleted) (othe
 	if one.Customer == "" && one.Subscription == "" {
 		return nil, nil
 	}
-	// Without Stripe nothing is left to end: what goes on is not deleted at all
-	// (service.DeleteOrganization), and one that was cancelled ends by itself. What is paid on
-	// a page that was still open is seen once Stripe is set up again (EndForNobody).
+	// Without Stripe only one whose subscription has ended is done with: any other waits until
+	// Stripe is set up again, also one that was cancelled and whose last day is still to come.
 	if b.o.Till == nil {
-		return nil, nil
+		stands, err := b.o.Main.Standing(one.ID)
+		if err != nil || stands.Subscription == "" || stands.State == pay.Ended {
+			return nil, err
+		}
+		return nil, errors.New("it has a subscription at Stripe, which can't be ended without Stripe")
 	}
 	var all []string
 	if one.Subscription != "" {

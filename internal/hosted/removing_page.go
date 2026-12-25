@@ -187,25 +187,40 @@ func (o *Organization) kept() (has store.Contents, people int, err error) {
 // Delete is the button of the question.
 func (o *Organization) Delete(w http.ResponseWriter, r *http.Request) {
 	user, _ := auth.UserFromContext(r.Context())
+	// Gone already, by the same button a moment ago or by another owner, or no owner any more:
+	// whoever deleted it reads so again, and anybody else is led on as whoever is not in it.
+	goneAlready := func() {
+		if !o.Accounts.ReadsDeleted(w, r, o.ID, user.ID) {
+			o.ledOn(w, r)
+		}
+	}
 	organization, err := o.Main.Organization(o.ID)
 	if errors.Is(err, service.ErrNotFound) {
-		o.ledOn(w, r)
+		goneAlready()
 		return
 	}
 	if err != nil {
 		o.Broke(w, err)
 		return
 	}
+	members, err := o.Main.Members(o.ID)
+	if err != nil {
+		o.Broke(w, err)
+		return
+	}
+	takeBack := o.Accounts.keepDeleting(o.ID, organization.Name, members)
 	switch err := o.Behind.Delete(r.Context(), o.ID, r.PostFormValue("name"), user.ID); {
 	case errors.Is(err, service.ErrOtherName):
+		takeBack()
 		o.question(w, r, handler.Mistakes{{Field: "name", Text: notTheName}})
 	case errors.Is(err, service.ErrPaidFor):
+		takeBack()
 		o.question(w, r, nil)
-	// Deleted already, by the same button a moment ago or by another owner, or no owner any
-	// more: led on as whoever is not in it.
 	case errors.Is(err, service.ErrMayNot):
-		o.ledOn(w, r)
+		takeBack()
+		goneAlready()
 	case err != nil:
+		takeBack()
 		o.Broke(w, err)
 	default:
 		o.Accounts.LedOnFrom(w, user.ID) // whoever is in no other has nothing kept in their browser

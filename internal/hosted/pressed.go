@@ -24,6 +24,8 @@ const (
 	// namedAgain is how long the same name from the same person is the button pressed twice,
 	// and not another organization.
 	namedAgain = 10 * time.Second
+	// deletedRead is how long the owners of a deleted organization are told so again.
+	deletedRead = 5 * time.Minute
 )
 
 // done is what was done once, until its time is over: whose it was, and what a second press
@@ -33,6 +35,7 @@ type done struct {
 	answer        string // of an invite: "join" or "no"
 	link          string // the hash of the invite's link, "" where it was answered without one
 	organization  string
+	name          string // of an organization that was deleted
 	until         time.Time
 }
 
@@ -51,6 +54,52 @@ func (a *Accounts) doneBefore(key string) (done, bool) {
 	defer a.mu.Unlock()
 	d, ok := a.used[key]
 	return d, ok && a.Now().Before(d.until)
+}
+
+func deletedKey(organization, userID string) string {
+	return "deleted\x00" + organization + "\x00" + userID
+}
+
+// keepDeleting notes, for each of its owners, that an organization is about to be deleted, so
+// that whoever presses second finds that too: by then they are no members any more. takeBack
+// is for a deletion that was refused, and takes only what this noted.
+func (a *Accounts) keepDeleting(organization, name string, members []service.Membership) (takeBack func()) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	noted := map[string]done{}
+	for _, one := range members {
+		key := deletedKey(organization, one.UserID)
+		if d, ok := a.used[key]; one.Role != service.Owner || ok && a.Now().Before(d.until) {
+			continue
+		}
+		noted[key] = done{userID: one.UserID, organization: organization, name: name, until: a.Now().Add(deletedRead)}
+		a.used[key] = noted[key]
+	}
+	return func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		for key, d := range noted {
+			if a.used[key] == d {
+				delete(a.used, key)
+			}
+		}
+	}
+}
+
+// ReadsDeleted answers an owner who presses the button of an organization that is deleted
+// already with the page that says so, and says whether it has. Anybody else is not answered
+// here, and neither is an owner while it is still there.
+func (a *Accounts) ReadsDeleted(w http.ResponseWriter, r *http.Request, organization, userID string) bool {
+	d, ok := a.doneBefore(deletedKey(organization, userID))
+	if !ok {
+		return false
+	}
+	if _, err := a.Store.Organization(organization); !errors.Is(err, service.ErrNotFound) {
+		return false
+	}
+	a.LedOnFrom(w, userID)
+	a.done(w, r, organizationDeletedPath, d.name)
+	return true
 }
 
 // turn is whose it is to name an organization, for one key.

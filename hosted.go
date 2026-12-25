@@ -583,6 +583,10 @@ func (h *hosting) members(next http.Handler) http.Handler {
 				}
 				// Leaving, pressed twice or by who was never in, leads on as leaving does, and says
 				// nothing: one that is there and one that never was are answered alike.
+				// An owner whose first press deleted it reads that it is.
+				if r.Method == http.MethodPost && r.URL.Path == root+"/admin/organization/delete" && h.accounts.ReadsDeleted(w, r, id, userID) {
+					return
+				}
 				if r.Method == http.MethodPost && (r.URL.Path == root+"/admin/organization/leave" || r.URL.Path == root+"/admin/organization/delete") {
 					root := h.accounts.LedOnFrom(w, userID) // of another one, or none
 					http.Redirect(w, r, root+"/admin", http.StatusSeeOther)
@@ -605,7 +609,12 @@ func (h *hosting) members(next http.Handler) http.Handler {
 			body = follow(r)
 			defer h.keep(r, id, maxBody)()
 		}
-		h.serve(w, r.WithContext(roles.With(r.Context(), who)), id, body, func() { h.notThere(w, r) }, func() { h.trouble(w) })
+		h.serve(w, r.WithContext(roles.With(r.Context(), who)), id, body, func() {
+			if r.Method == http.MethodPost && r.URL.Path == root+"/admin/organization/delete" && h.accounts.ReadsDeleted(w, r, id, userID) {
+				return
+			}
+			h.notThere(w, r)
+		}, func() { h.trouble(w) })
 	})
 }
 
