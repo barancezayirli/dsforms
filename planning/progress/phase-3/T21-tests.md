@@ -61,3 +61,26 @@ My choices:
 - What is paid back of the one that is ended: the month that both were there in, and later. A month that was over before the other began stays paid, as it was used. With the earlier rule nobody noticed, since the later one was always ended.
 - One that is for a product that was never sold here isn't ended either beside one of ours, also where it names one of our organizations.
 - An open invoice of the one that is ended is closed with T27 (E11), not here.
+
+## After the review: I2, I4, M1 to M5, L1
+
+| Finding | Tests |
+|---|---|
+| I2: a mark is of one night | `TestAMarkIsOfOneNightAlone` |
+| I4: a quiet night, Stripe away or busy or hanging, the rest beside it | `internal/hosted/look_night_test.go`; "noted for the 1st" in `TestWhatChangesAtStripeWithoutUs` holds already and has to go on |
+| M1: ended only while another one stands | `TestASecondOneThatIsAloneMeanwhileStands` |
+| M2: an email that is still to go out asks nothing of Stripe | `TestAMailServerThatRefuses…`, `internal/service/outlives_test.go` |
+| M3: Stripe's own start | `TestTheOneThatBeganEarlierStands`, `TestASubscriptionSaysWhenItBegan` |
+| M4: tables of their own, in a copy | `TestOnlyStripesNewsIsKeptAsNews`, `outlives_test.go`, the lists of tables |
+| M5: the guide says what of a card is in a copy | `hosted_stripe_test.go` |
+| L1: a look lets in what waits at once | `TestALookLetsInWhatWaitsAtOnce` |
+
+- Stubs: `internal/service/outlives.go` with its two tables, `second_subscriptions` and `stripe_warnings`; `pay.Subscription.Began`, which `Subscription` and `Subscriptions` both fill.
+- What is noted for the 1st has to show in Stripe's list, or a quiet night doesn't see that somebody changed it there.
+- Which seventh it is may not depend on what the program remembers: it can start anew each day.
+
+My choices:
+
+- Two tables and not one: the two have no column in common.
+- After one 429 the comparison stops; after "away" five organizations at most were asked about. A quiet night with 40 who pay asks about ten at most, with 40 requests at most.
+- The log's line for it is the one there is: "Stripe: its subscriptions couldn't be compared".

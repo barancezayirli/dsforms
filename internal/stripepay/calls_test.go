@@ -1146,3 +1146,26 @@ func TestACustomerThatNeverWasHasNothingThere(t *testing.T) { // PAY-AC30, PAY-R
 		t.Errorf("the list after one that never was ends with %v, want that Stripe is away", err)
 	}
 }
+
+// TestASubscriptionSaysWhenItBegan: Stripe's own start of it, by itself and in the list, and not
+// that of a month or a change.
+func TestASubscriptionSaysWhenItBegan(t *testing.T) { // PAY-AC32, design E6, review M3
+	t.Parallel()
+	s := opened(t)
+	began := s.Now()
+	s.bought(stripetest.Good, s.small)
+	for _, later := range []time.Duration{0, 24 * time.Hour, 70 * 24 * time.Hour} {
+		s.Advance(began.Add(later))
+		if later == 24*time.Hour {
+			if _, err := s.client.Change(t.Context(), "1", s.subscription, []string{s.big}, s.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := s.stands(t).Began; !got.Equal(began) {
+			t.Errorf("after %v it began at %v, want %v", later, got, began)
+		}
+		if all, err := s.subscriptions(t.Context(), s.customer); err != nil || len(all) != 1 || !all[0].Began.Equal(began) {
+			t.Errorf("after %v the list says %+v, %v, want one that began at %v", later, all, err, began)
+		}
+	}
+}

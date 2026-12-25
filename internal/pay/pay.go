@@ -115,8 +115,9 @@ type Subscription struct {
 	ID, Customer string
 	Organization string // the id we gave it, "" where it isn't ours
 	State        State
-	Word         string  // Stripe's own for State
-	Prices       []Price // the plan and the extras that count now
+	Word         string    // Stripe's own for State
+	Prices       []Price   // the plan and the extras that count now
+	Began        time.Time // Stripe's own start of it
 	PaidUntil    time.Time
 	EndsAt       time.Time // when it ends, zero where it goes on
 	EndedAt      time.Time // zero while it is there
