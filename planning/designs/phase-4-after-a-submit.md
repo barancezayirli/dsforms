@@ -10,12 +10,12 @@ Today a form has three settings for what happens after a submit: one email addre
 
 ## 2. Data model
 
-All in a data file: an install's one, and each organization's own. Nothing new in the main database but three columns of `plans`.
+All in a data file: an install's one, and each organization's own. The main database gets three columns of `plans`; `notice_addresses` gets a random key and when somebody said no; and an organization is noted as having a try due, and when, as it is for mail today, so that one that nobody opens is not forgotten.
 
 | Table | Holds |
 |---|---|
 | `steps` | id, form, place in the list, kind (`email`, `twenty`, `slack`, `discord`, `waitlist`, `webhook`, `page`), on or off, target (the address, the page, the id of the waitlist), which field goes where (Twenty only) |
-| `runs` | one for each message and step: kind and place as they were, state (`waits`, `done`, `failed`, `left_out`), tries, not again before, claimed until, what came of it in one short sentence, when. Goes with its message. Stays when its step is removed |
+| `runs` | one for each message and step: kind and place as they were, state (`waits`, `done`, `failed`, `left_out`) with why in one word, tries, not again before, claimed until, what came of it in one short sentence, when. Goes with its message. Stays when its step is removed |
 | `connections` | one for each kind (`twenty`): address, key, until when the key holds, since when, lost since when and why |
 | `form_fields` | form, place, name, kind (`text`, `email`, `number`, `long`), required |
 | `forms` (more columns) | `chosen_fields`, `trap` (default `_honeypot`), the ready-made form's title, button, thank-you text and colours, `steps_made` |
@@ -23,10 +23,12 @@ All in a data file: an install's one, and each organization's own. Nothing new i
 | `freebie_files` | the bytes of the file, apart, so that no list reads them |
 | `gifts` | who got a freebie: form, message, name, address, a random key (128 bits), shown on the page or not, until when the key works. The email's own state is its run |
 | `waitlist_entries` (more columns) | `left_at`, `leave_key` (random, 128 bits, made with the first email to that person) |
+| `left_people` | list and a hash of the address of somebody who left and was then removed by the owner, so that no step adds them again |
+| `submissions.sent_key` | the random key of one filled-in ready-made form, so that a second try after a lost answer is not a second message |
 | `settings` | name and value; the first is `show_name` |
 | `plans` (main database) | `twenty`, `freebie`, `own_name`: yes or no |
 
-**Existing data.** When a file is opened, each form with `steps_made = 0` gets its steps from its three old settings in one transaction: email, then Slack, Discord or webhook, then page. The old columns are emptied in it, so that there are never two truths, and `steps_made` becomes 1. A copy from an older version has no such column, gets it with 0, and is converted the same way when it is restored. What an older version still owed (an email or a chat notice of a message that was let in) becomes a waiting run. Messages from before have no runs.
+**Existing data.** When a file is opened, each form with `steps_made = 0` gets its steps from its three old settings in one transaction: email, then Slack, Discord or webhook, then page. `steps_made` becomes 1. From then on only the conversion reads the old columns; whoever saves steps still writes the first active one of each kind into them, because `docs/upgrading.md` promises that the older version opens the same data and finds its forms working. What was changed while going back is not taken over; the guide says so. A copy from an older version has no such column, gets it with 0, and is converted the same way when it is restored. What an older version still owed (an email or a chat notice of a message that was let in) becomes a waiting run; on an install one of a message older than a day becomes a failed one with "Try again", so that the first start doesn't send old notices. Messages from before have no runs.
 
 **Files are in the database**, up to 10 MB for each form, because backup, restore, "Export everything" and deleting an organization know only data files. The restore takes 100 MB today; it takes what the disk has room for, and reads it to the disk, never into memory.
 
@@ -36,9 +38,9 @@ All in a data file: an install's one, and each organization's own. Nothing new i
 
 | Package | What it adds or changes |
 |---|---|
-| `internal/store` | the tables above. `TakeSubmission`, `ReleaseHeld` and `ReleaseWaiting` write the runs in their own transaction. `DueRuns(now, after)`, `ClaimRun`, `RunDone`, `RunFailed`, `RunLeftOut`, `AgainRun`. They replace the ways, claims and tries on `submissions` |
+| `internal/store` | the tables above. `TakeSubmission`, `ReleaseHeld` and `ReleaseWaiting` write the runs in their own transaction. `DueRuns(now, after)`, `ClaimRun`, `RunDone`, `RunFailed`, `RunLeftOut`, `AgainRun`; a step is added, saved, moved and removed one at a time (`AddStep`, `SaveStep`, `MoveStep`, `RemoveStep`), so that an old tab brings nothing back. They replace the ways, claims and tries on `submissions`. The confirmation of a sign-up has no run and keeps its own round |
 | `internal/steps` (new) | the one that does runs: `Runner.Message(id)` right after a message is let in, `Runner.Due(now)` for the rest. It asks a `Doer` for each kind: `Do(ctx, Run, Message) Outcome`; `Outcome` is done, try later (not before), failed for good, or left out, each with its sentence. Decides order, claims, waits and when to give up |
-| `internal/reach` (new leaf) | `Guard` and the transport, moved out of `webhook`, for every call to an address somebody typed |
+| `internal/reach` (new leaf) | `Guard`, `Guard.Judge(address)` for the moment of saving, and the transport, moved out of `webhook`, for every call to an address somebody typed |
 | `internal/twenty` (new) | `Client`: `Check`, `Fields`, `Save(Person) (Outcome)`. Only it knows Twenty. On `reach` |
 | `internal/twenty/twentytest` (new, tests only) | a Twenty that runs in a test, made from what a real one answered in T33: its limits, both shapes of its field list, a key that ended, a person deleted there |
 | `internal/webhook` | a `Doer` for `slack`, `discord` and `webhook`; a webhook gets the head `Formward-Run`, the same for every try of one run |
@@ -49,7 +51,7 @@ All in a data file: an install's one, and each organization's own. Nothing new i
 | `internal/hosted` | the nightly round and the round every 45 seconds call `Runner.Due` in place of what they do now; the page that ends emails to an outside address |
 | `internal/takeout` | steps (an address or key only as "set"), runs, fields, freebies with the file, who got one, who left |
 
-**Addresses.** Public, found by the form's or waitlist's id as today, so that hosted knows the organization: `GET /f/{form}/form` (the ready-made form), `GET /f/{form}/thanks/{key}` and `/f/{form}/thanks/{key}/file`, `GET` and `POST /w/{waitlist}/leave/{key}`, `GET /embed.js`. All behind the visitor's rate limit. Only `/f/{form}/form` may stand in a frame of another site. In the admin: `/admin/forms/{form}/after…`, `/fields`, `/freebie`, `/ready`, `/admin/twenty`, `/admin/settings/branding`; `roles.Settings` for all of them, and `roles.Mark` for "Try again".
+**Addresses.** Public, found by the form's or waitlist's id as today, so that hosted knows the organization: `GET /f/{form}/form` (the ready-made form), `GET /f/{form}/thanks/{key}` and `/f/{form}/thanks/{key}/file`, `GET` and `POST /w/{waitlist}/leave/{key}`, `GET /embed.js`; on hosted `GET` and `POST /notices/stop/{key}`. What a visitor sends stays behind the rate limit of today. Looking at a form has a wider one of its own, `embed.js` has none and is kept by browsers for an hour at most, and of the links to leave a list only those that nobody has are counted, because a mail provider leaves for many people from few addresses. In a frame of another site may stand what may today, pages for visitors, and the new ones of them; nothing else. In the admin: `/admin/forms/{form}/after…`, `/fields`, `/freebie`, `/ready`, `/admin/twenty`, `/admin/settings/branding`; `roles.Forms` for all of them (owner and admin), and `roles.Mark` for "Try again".
 
 **The ready-made form** is a page of ours in a frame that `embed.js` puts in. The visitor's browser sends from our page to our own address, so no other site gets any right to read our answers. The frame tells the script its height and, when a page of the owner's own is to follow, that address; the script listens to our origin alone and goes only to `http` and `https`.
 
@@ -62,32 +64,32 @@ All in a data file: an install's one, and each organization's own. Nothing new i
 | | Case | What happens |
 |---|---|---|
 | E1 | A message is let in: on arrival, by "Not spam", or when a waiting one is freed | its runs are written in the same transaction, from the steps that are on at that moment. No way in can forget one |
-| E2 | A message is held, or trapped | no runs. The visitor's answer is the plain thank-you page, as for an accepted one; with a freebie the page is plain too, and does not say why |
-| E3 | The order | from top to bottom, one after another. One that failed or has to wait does not hold up the next. The visitor never waits for a run |
+| E2 | A message is held, or trapped | no runs. The page step answers every visitor alike and has no run, so a held message lands on the same page as an accepted one. Only the freebie is missing on ours, without a word about why |
+| E3 | The order | from top to bottom: the next one begins when the last has ended, or 10 seconds after it began, so that a mail server that hangs holds up nobody. A step that failed or has to wait does not hold up the next. Several messages go at once. The visitor never waits for a run |
 | E4 | A step fails | tried again after 1 minute, 10 minutes, 1 hour and 6 hours, then `failed` with "Try again". An answer that no try will change (an address that is gone, a key that is refused) fails at once |
-| E5 | The service stops in the middle of a run | the claim ends after 10 minutes and the run is taken up again. An email that was handed over and never confirmed counts as sent, as today |
+| E5 | The service stops in the middle of a run | the claim ends after 10 minutes and the run is taken up again; the claim counts as a try, so a step that brings the service down ends after five. Between handing something over and writing it down it can go out twice, as today, but is never lost |
 | E6 | One run done twice (its answer was lost) | Twenty: found by our own ids, nothing is doubled. Webhook: the same `Formward-Run`. Slack and Discord: may show a message twice; they have nothing against it |
 | E7 | Two at once: a "Try again" while the worker is at it, or two clicks | one claim, one try |
-| E8 | A step is changed, switched off or removed while a run waits | changed: the run uses what the step says now. Off or removed: the run is left out, and says so. What was done stays readable |
+| E8 | A step is changed, switched off or removed while a run waits | changed: the run uses what the step says now. Off or removed: the run is left out, and says so. What was done stays readable, also after its step is gone. A step keeps its id when it is saved |
 | E9 | A step is added | it runs for messages that come after it, never for older ones |
-| E10 | A message is marked as spam while runs wait, and restored later | waiting runs are left out. "Not spam" makes them wait again; what was done is not done twice |
+| E10 | A message is marked as spam while runs wait, and restored later | waiting runs are left out because of the mark, and only those wait again after "Not spam". One that was in the inbox before and has no runs, from before the update, gets none: nobody is told a second time |
 | E11 | A message or form is deleted | its runs, gifts and files go with it. A run that is under way ends, and writes nothing |
 | E12 | The plan no longer has Twenty or the freebie, or email | the steps stay and say "Not in your plan". Their runs are left out for good, as emails are (PAY-E15). The Formward name shows again. Nothing is deleted |
 | E13 | The plan can't be read | the run waits (PAY-E16) |
-| E14 | An address inside our network, or one that leads there | refused on hosted when it is saved and again at every call; an install may call what it likes |
+| E14 | An address inside our network, or one that leads there | refused on hosted when it is saved or tested, and again at every call; an install may call what it likes. On hosted the number of an answer is shown only when the guard let the address through; for all else there is one sentence, as today |
 | E15 | Twenty answers that the key ended, was withdrawn or is unknown | the connection counts as lost: its page, every form with that step and "What happened next" say so. Runs fail at once and use up no tries. After connecting again one button tries all that were missed |
 | E16 | Twenty says that the key may not do something | failed, naming the missing right. The connection is not lost |
-| E17 | Twenty asks to slow down | not again before the time it names; one run at a time for each connection, and at most 60 calls a minute |
-| E18 | The person is in Twenty already | found by address, in small letters. Only empty fields are filled; what a colleague wrote stays. Each message adds one note |
+| E17 | Twenty asks to slow down, or the turn has not come | not again before the time it names; one run at a time for each connection, and at most 60 calls a minute. Waiting for that is no try, holds up no other step, and lasts an hour at most |
+| E18 | The person is in Twenty already | found by address, in small letters. Only empty fields are filled; what a colleague wrote stays. If Twenty says "exists already" although nobody is found, it is looked for again, then put back by its address alone, and only then filled. Each message adds one note |
 | E19 | The message has no address that can be read | a new contact, with an id made from the message, so that a second try finds it |
 | E20 | The person was deleted in Twenty | made anew (from Twenty 2.59 on), or put back by older ones: Twenty decides |
 | E21 | A name in one field | the first word is the first name, the rest the last name. One word is the first name |
-| E22 | A company | an existing one of the same name, whatever the capitals, the oldest if there are several; else a new one. Only for a person who has none |
+| E22 | A company | an existing one of the same name, whatever the capitals, the oldest if there are several; else a new one. We compare the names ourselves: a "%" in one would find somebody else's. Only for a person who has none |
 | E23 | What the visitor wrote goes into a note | as plain text: signs that Twenty would read as links or headings are made harmless |
-| E24 | A waitlist step | the person joins with the message's address and name, and gets that list's confirmation. On it already: done, "already on the list". No address: left out. Left the list earlier: left out; only the person can come back |
+| E24 | A waitlist step | the person joins with the message's address and name, and gets that list's confirmation; both are one run, so a stop in between loses neither. On it already: done, "already on the list". No address: left out. Left the list earlier: left out; only the person can come back. The list was deleted: the step stays and says so, its runs are left out |
 | E25 | Does a person added by a step count towards the plan | no: the message counted already |
-| E26 | A form accepts only chosen fields | the trap is judged first. Then other fields are dropped, and a missing required one or a value of the wrong kind is refused with 422, naming each field; nothing is stored, held or counted |
-| E27 | What a field's kind means | Email: `sender.ReadAddress`. Number: digits with a sign, and a comma or point; kept as typed. Text: one line. Empty and only blanks count as missing |
+| E26 | A form accepts only chosen fields | the order is: fields, trap, rules and spam check, limits. So a refusal is the same with and without the trap filled in, and tells a bot nothing. Other fields are dropped; a missing required one or a value of the wrong kind is refused with 422, naming each field; nothing is stored, held or counted |
+| E27 | What a field's kind means | Email: `sender.ReadAddress` and the check of today, one answer for both: always the 422, never one that names no field. Number: digits with a sign, and a comma or point; kept as typed. Text: one line. Empty and only blanks count as missing |
 | E28 | The trap field was renamed | only the new name traps. `_honeypot` stays a name that is never kept as a field |
 | E29 | A freebie for a message that was let in later | by email only |
 | E30 | The same address asks again | the page shows the freebie again; no second email, unless the owner presses "Send again". Capitals make no difference |
@@ -99,19 +101,43 @@ All in a data file: an install's one, and each organization's own. Nothing new i
 | E36 | The site forbids frames or scripts of others | the form can't show; the guide says what to allow. "Open it" gives a page of its own to link to |
 | E37 | A person leaves a waitlist | by the button on our page, or by the button of their mail program (RFC 8058): that one answers 200, without a question, a cookie or a redirect. Opening the link alone changes nothing |
 | E38 | Who left | gets nothing more from that list, not even what was under way and not sent. The place in the list stays theirs. Other spellings of the address in capitals leave with it |
-| E39 | Who left signs up again on that list | is back, in the old place, and gets the confirmation |
+| E39 | Who left signs up again on that list | is back, in the old place, and gets the confirmation: once for each leaving, and 3 a day at most for one address, so that a stranger who signs somebody up again and again can't flood them. Of two spellings only the older comes back. It takes nothing of the plan |
 | E40 | The link is wrong, or the person or list is gone | "This link does not work", the same for all |
-| E41 | An outside address no longer wants a form's emails (hosted) | a link in the foot; after a button the address counts as one that said no, and the step says so. Asking it again is up to the owner, once a day, as today |
+| E41 | An outside address no longer wants a form's emails (hosted) | a link in the foot; the page says that it ends the emails of all forms of this organization, and a button does it. The step says so. Saving the form doesn't ask it again, only the owner's button does, within the 3 a day of today |
 | E42 | The Formward name | shown on hosted until it is switched off; not shown on an install until it is switched on, so that an update changes nothing a visitor sees |
 | E43 | 10 steps, 50 fields | more are refused, and the page says so |
-| E44 | A restore of an older copy | converted as in §2. Runs that wait in a copy are done after the restore only if they are younger than a day; older ones are failed, with "Try again" |
+| E44 | A restore of an older copy | converted as in §2. Whatever waits in a copy becomes failed, with "Try again": nothing is sent by a restore, as `docs/hosted.md` says today |
+| E45 | Names of fields | read without blanks around them and without a difference between capitals, kept as the owner spells them. One name sent twice: the first counts, as today. Two spellings of one: refused |
+| E46 | The rules of a form can't be read | "Busy right now", and nothing is taken; never as if any field were accepted |
+| E47 | Rules are changed after messages came | what is there stays as it came, also when it is let in later |
+| E48 | A trap named like a field people fill in, one of the chosen ones, or `name`, `email`, `message` | refused: every real message would be thrown away unseen |
+| E49 | A required field that the owner's own form does not have | every message is refused. The log says so, and after saving the page warns when the last message did not have it |
+| E50 | A ready-made form after a lost answer, or two quick clicks | one message: each filled-in form has a random key |
+| E51 | "Too many tries", "busy" and "too long" in a ready-made form; our data can't be read | each has a sentence of its own; "can't be shown right now", never "closed" |
+| E52 | The line for a ready-made form stands twice, is loaded late, or in the head of the page | a frame for each line; late works; in the head nothing shows and the browser's console says why |
+| E53 | Leaving while an email is on its way | leaving removes that person's waiting emails in the same write. A confirmation asks right before it goes |
+| E54 | An older copy is put back | who left since, and the keys in emails, are carried over from the present data. An empty install can't know them; the guide says so |
+| E55 | The owner removes somebody who left | they are gone from the list, and no step adds them again; only the person can |
+| E56 | An install without https | the link in the foot, but not the two heads for mail programs, which must lead to https |
+| E57 | Counts of a waitlist | "signups" includes who left, "Send to" doesn't. The CSV says when somebody left |
+| E58 | An organization that nobody opens has a try due | it is noted before the message is stored. If it can't be, the message is taken all the same and the nightly round finds it |
+| E59 | "Try again" | one try, not a new series |
+| E60 | An install without a mail server | email runs are left out and say so, instead of failing five times |
+| E61 | An answer that is not Twenty's: a page of a proxy, a redirect | tried again later, never "lost", and the key is sent to no other address |
+| E62 | Twenty is disconnected, or the new key is of another workspace | runs wait for nothing: they fail and can be tried again. People and notes are looked for anew there. A late no to the old key does not end the new connection |
+| E63 | A field was removed in Twenty, or Twenty refuses a value | removed: fails at once and names it. Refused: the value goes into the note, and the rest is saved |
+| E64 | "Send a test" | an email, Slack, Discord and a webhook send a made-up message to what is typed, saved or not. Twenty is asked whether the key works, and nothing is written. A waitlist and a page have no test |
+| E65 | When a step counts as failing | when its last three runs failed; the list says so until one works |
+| E66 | One Twenty step and one page for each form | a second one is refused. Any number of the other kinds, ten in all |
+| E67 | "In your form" on Twenty's page | the chosen fields; without them name, email, company, message and the names in the last 50 messages |
+| E68 | Basics shows "Send an email to" | it is the first email step, shown there too: saved in one place, seen in both. Empty removes that step |
 
 ## 5. Risks
 
 | Risk | How we know | Then |
 |---|---|---|
 | The conversion loses or doubles a setting of an existing install | the upgrade test of a real dsforms data file: each old setting is one step, one message brings the same email, notice and page as before | the task is not done |
-| A message is told twice or never | the service is stopped between any two steps of a run, in all three ways in; afterwards every step ran once, or says why not | the phase does not end |
+| A message is told twice or never | the service is stopped between any two steps of a run, in all three ways in; afterwards every step ran, none is forgotten, and only what stopped between handing over and writing down ran twice (E5) | the phase does not end |
 | Twenty behaves differently than its code reads | T33 runs a throwaway Twenty of today and the oldest one we support, with made-up people, and records its answers | what can't be done as drawn comes back to the owner before a page is built |
 | The hosted service is used to send mail to strangers | one email for each address and form, counted against the plan; E31; one click ends it | the phase does not end |
 | Freebies make copies slow | a backup of a file with 200 MB of freebies is measured | files move beside the database, with all that follows |
@@ -129,8 +155,9 @@ All in a data file: an install's one, and each organization's own. Nothing new i
 | Freebie emails | one for each address and form | (default, told 2026-12-25) |
 | What a plan includes | switches in Stripe: Twenty, freebie, no Formward name. Everything else is in every plan | (default, told 2026-12-25) |
 | Signing up again after leaving | back on the list | (default, told 2026-12-25) |
+| A stranger signs up somebody who left | they are back, as with every sign-up form without a confirmation; E39 keeps it from being used to flood. A question by email first would be safer, and is one more email for everybody | (default) |
 | Oldest Twenty | 1.17 (February 2026): the first with what we need | (default) |
-| Where a key or address is kept | in the data file, as webhook addresses are today; never shown again, in no log, no export and no tool. Whoever has the file or a backup has them: the guide says so | (default) |
+| Where a key or address is kept | in the data file, as webhook addresses are today; a key is never shown again; an address is shown to whoever may change it, as today. Neither is in a log, an export or a tool. Whoever has the file or a backup has them: the guide says so | (default) |
 
 ## 7. Still open
 

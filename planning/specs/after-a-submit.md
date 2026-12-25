@@ -65,7 +65,7 @@ A form can tell one address, one webhook and one page today, and when a notice f
 - **R22.** An address outside of the organization can end the emails about a form's messages by itself. (F13, F57)
 
 **Self-hosted and hosted**
-- **R23.** A self-hosted install has all of this, without a limit and without a word about plans. On hosted a plan says whether Twenty, the freebie and leaving the name off are in it; what isn't says so, and how to get it. (F31, F36, F41, F45)
+- **R23.** A self-hosted install has all of this but R22, which it doesn't need, without a limit and without a word about plans. On hosted a plan says whether Twenty, the freebie and leaving the name off are in it; what isn't says so, and how to get it. (F31, F36, F41, F45)
 
 ## 5. Acceptance criteria
 **Steps**
@@ -84,7 +84,7 @@ A form can tell one address, one webhook and one page today, and when a notice f
 - **AC11.** "What happened next" on an open message matches the design, with done, failed and waiting steps. (R6)
 - **AC12.** A step that failed because the other side was away for ten minutes is done by itself afterwards. (R7)
 - **AC13.** "Try again" does that step once more and no other. (R7)
-- **AC14.** The service is stopped at any moment after a message was let in; after the next start each step was done once, or says why not. (R1, R7)
+- **AC14.** The service is stopped at any moment after a message was let in; after the next start each step was done, or says why not; only one that was being handed over at that very moment may have gone out twice. (R1, R7)
 
 **Twenty**
 - **AC15.** `connect.twenty.off`, `.on`, `.lost` and `.fields` match the design, and say where the key is made in today's Twenty. (R9, R10)
@@ -102,6 +102,8 @@ A form can tell one address, one webhook and one page today, and when a notice f
 - **AC23.** `form.fields.any`, `.list` and `.errors` match the design. (R12, R13)
 - **AC24.** With chosen fields a message keeps only those. (R12)
 - **AC25.** A message without a required field, or with a value of the wrong kind, is refused, and the visitor reads which field and why, on a page and in the answer to a script. (R12)
+- **AC51.** A new form with "Give me a ready-made form" opens on it, and one with "I have my own HTML" on its address and code. (R14)
+- **AC52.** A form's settings are in sections as drawn; saving one changes nothing in another. (R12)
 - **AC26.** After the trap field was renamed, a bot that fills in the new name is caught, and the code to copy has the new name. (R13)
 
 **The ready-made form**
@@ -148,7 +150,7 @@ A form can tell one address, one webhook and one page today, and when a notice f
 - **D7.** One freebie email for each address and form. (default)
 - **D8.** What a plan includes is set in Stripe, like its limits: Twenty, the freebie, no Formward name. (default)
 - **D9.** Signing up again brings back who had left. A step of a form never does. (default)
-- **D10.** A form can have several steps of one kind, and ten in all. (default)
+- **D10.** A form can have several steps of one kind, but one for Twenty and one page, and ten in all. (default)
 - **D11.** In Twenty only empty fields are filled, because a colleague may have corrected them. (default)
 - **D12.** Without an address a message still becomes a contact in Twenty, a new one each time. (default)
 - **D13.** The label in a ready-made form is the field's name with a capital letter and blanks for underscores. Whoever wants "How many" as a label calls the field that. (default)
@@ -156,6 +158,13 @@ A form can tell one address, one webhook and one page today, and when a notice f
 - **D15.** An install shows no Formward name until it is switched on, because an update must not change what visitors see. Hosted shows it until it is switched off. (default)
 - **D16.** Taking an address off that is not part of the organization needs no account. (default)
 - **D17.** A freebie's link works for 30 days. (default)
+- **D19.** Who ends the emails to an outside address ends those of all forms of that organization. (default)
+- **D20.** A script on somebody's own site can't read our answers, as today; the ready-made form is the way that can. (default)
+- **D21.** Pictures that name things the app doesn't know are built without them: "from Boxworks" on an install, "at boxworks.example" in the emails. (default)
+- **D23.** Going back to the version before keeps each form's first email address, webhook and page working. (default)
+- **D24.** A restored copy sends nothing by itself; what had not gone out can be sent with "Try again". (default)
+- **D25.** The channel of a pasted Slack address is not shown, because the address doesn't tell it. (default)
+- **D22.** Not drawn yet, and shown in pictures before they are built: the page of a refused message with its fields; "You are back on the list"; ending emails to an outside address; "Move up" and "Move down" for steps and fields; the button that tries all that Twenty missed. (default)
 - **D18.** The picture of the invalid link says "answer that email"; it says "ask the people who sent it" instead, because nobody may be reading the answers. (default)
 
 ## 7. Open questions
