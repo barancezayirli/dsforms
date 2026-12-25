@@ -32,9 +32,16 @@ const (
 	isDisputed = "Your payment is disputed"
 )
 
-// missing says that a payment is missing of a plan that holds at now.
+// holds says that there is a paid plan at now. s is as it was kept: At drops what says that a
+// noted end has come.
+func holds(s pay.Standing, now time.Time) bool {
+	return !s.Over(now) && paid(s.At(now), now)
+}
+
+// missing says that a payment is missing of a plan that holds at now. s is as for holds.
 func missing(s pay.Standing, now time.Time) bool {
-	return paid(s, now) && s.State == pay.Late && !s.Failed.IsZero()
+	at := s.At(now)
+	return holds(s, now) && at.State == pay.Late && !at.Failed.IsZero()
 }
 
 // Owed is the notice of a payment that is missing, for handler.Base.
@@ -45,9 +52,10 @@ func (b *Background) Owed(organization string) func(root string) (map[string]any
 			return nil, err
 		}
 		now := b.now()
-		if s = s.At(now); !missing(s, now) {
+		if !missing(s, now) {
 			return nil, nil
 		}
+		s = s.At(now)
 		since, ends := handler.Day(s.Failed), handler.Day(pay.EndsUnpaid(s.Failed))
 		says, link := "The payment of "+since+" did not go through. Fix it before "+ends+".", "Fix payment"
 		switch {
@@ -65,13 +73,13 @@ func (b *Background) Owed(organization string) func(root string) (map[string]any
 func (o *Organization) owing(w http.ResponseWriter, r *http.Request) (standing pay.Standing, ok bool) {
 	standing, err := o.Main.Standing(o.ID)
 	now := o.Behind.now()
-	switch standing = standing.At(now); {
+	switch {
 	case err != nil:
 		o.Broke(w, err)
 	case !missing(standing, now): // the invoices say how it was put right
 		http.Redirect(w, r, o.billingPage(), http.StatusSeeOther)
 	default:
-		return standing, true
+		return standing.At(now), true
 	}
 	return standing, false
 }
@@ -117,7 +125,7 @@ func (o *Organization) cameBack(w http.ResponseWriter, r *http.Request, mark str
 		return
 	}
 	now := o.Behind.now()
-	if missing(standing.At(now), now) {
+	if missing(standing, now) {
 		ctx, done := o.forStripe(r, payTime)
 		defer done()
 		release, _, err := o.looked(ctx)
@@ -132,13 +140,13 @@ func (o *Organization) cameBack(w http.ResponseWriter, r *http.Request, mark str
 		now = o.Behind.now()
 	}
 	since, _ := strconv.ParseInt(mark, 10, 64)
-	switch standing = standing.At(now); {
+	switch {
 	case missing(standing, now):
 		o.toFix(w, r)
-	case !paid(standing, now):
+	case !holds(standing, now):
 		o.over(w, r)
 	// Also where the news of the card was first. A mark that is old says nothing.
-	case standing.State == pay.Active && now.Before(pay.EndsUnpaid(time.Unix(since, 0))):
+	case standing.At(now).State == pay.Active && now.Before(pay.EndsUnpaid(time.Unix(since, 0))):
 		o.paidAgain(w, r)
 	default:
 		http.Redirect(w, r, o.Root+"/admin/plan", http.StatusSeeOther)
@@ -218,7 +226,7 @@ func (o *Organization) fixData(w http.ResponseWriter, r *http.Request, standing 
 // press of a page asks once, however often it arrives.
 func (o *Organization) Press(w http.ResponseWriter, r *http.Request) {
 	// The page of the button can be older than the end of the plan.
-	if had, err := o.Main.Standing(o.ID); err == nil && !paid(had.At(o.Behind.now()), o.Behind.now()) {
+	if had, err := o.Main.Standing(o.ID); err == nil && !holds(had, o.Behind.now()) {
 		o.over(w, r)
 		return
 	}
@@ -263,9 +271,9 @@ func (o *Organization) Press(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
-	case !paid(now.At(o.Behind.now()), o.Behind.now()):
+	case !holds(now, o.Behind.now()):
 		o.over(w, r)
-	case !missing(now.At(o.Behind.now()), o.Behind.now()):
+	case !missing(now, o.Behind.now()):
 		o.paidAgain(w, r)
 	case unsure || looked != nil:
 		o.back(w, r, o.Root+fixPage, "error", outOfReach)

@@ -86,3 +86,18 @@ The page of a bigger plan may say that there is no card before anybody presses, 
 `TestALateOneWhoseMonthIsPaidBackEndsAtOnce` in `internal/hosted/paid_back_test.go`: a month failed while nobody was there, the next one was paid with another card and is given back. Nothing was noted of it, and the first look ends it. That a change which was paid back is undone once in a look can't be seen from outside, so no test holds it.
 
 Against the build this one and `TestThatTheBankAsksIsToldByItsOwnSigns` are red, and green with a throwaway mend. The others of both sections are green there.
+
+## The table of what is chosen meanwhile
+
+`hosted_failed_grid_test.go`: 7 choices, 8 states, 3 notes, the middle of the month and the five moments around the next turn, Stripe there or away: 824 cells, of which 50 always run (any two kinds meet) and the others in `TestSlow_`. Each is held against what was decided: what is taken, what the pages say, who is told, what is there in the end, and what was paid by month, so that a month that is paid twice shows as two.
+
+Left out, since it can't come together: a payment that failed on a 1st and the next turn (it is over or paid on the 15th; only a dispute goes over it); a smaller plan that is noted beside a failed month; giving back a month that isn't paid, is disputed or is lost. There it is given back after another card or a dispute that was won.
+
+Red on the builds of T26 and T27 together:
+
+- The notice of a payment that is missing stays from midnight on, though an end that was noted has come: `Owed` asks after `At`, which forgets what `Over` reads.
+- "Keep the plan" and "Keep my plan" stand on the pages while a month is unpaid, and `Keep` does nothing then and says nothing.
+
+- A March that is given back in March and heard of in April only: the plan goes on, and April is kept.
+
+Decided since, and held here: "keep" works while a month is unpaid, and the day on which money went back counts, so that the plan ends and April isn't kept.

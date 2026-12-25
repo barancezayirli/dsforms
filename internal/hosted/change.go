@@ -51,12 +51,13 @@ func (o *Organization) terms() (t terms, err error) {
 	if t.standing, err = o.Main.Standing(o.ID); err != nil {
 		return t, err
 	}
-	now, kept := o.Behind.now(), t.standing
-	t.over, t.standing = kept.Over(now), kept.At(now)
+	t.at = o.Behind.now()
+	kept := t.standing
+	t.over, t.standing = kept.Over(t.at), kept.At(t.at)
 	if t.change, err = o.Main.PaidChange(o.ID); err != nil {
 		return t, err
 	}
-	t.begun = begun(t.change, kept, now)
+	t.begun = begun(t.change, kept, t.at)
 	if t.plans, err = o.Main.Plans(); err != nil {
 		return t, err
 	}
