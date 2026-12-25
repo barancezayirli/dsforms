@@ -4,6 +4,9 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/dbconn"
 )
 
 // Registering is open to anybody, so what one place asks for has an end (T11 of phase 2). How
@@ -59,15 +62,15 @@ func TestAnAppThatIsBeingLetInIsNotSweptAway(t *testing.T) { // ORG-AC15, E16
 		h := theService(t, withApps)
 		ada := h.as(h.ada, h.acme)
 		forgotten, open, half := h.app("Forgotten"), h.app("Open"), h.app("Half connected")
-		registered := func(ago string, all ...*app) {
+		registered := func(ago time.Duration, all ...*app) {
 			for _, one := range all {
-				if _, err := h.main.DB().Exec("UPDATE oauth_clients SET created_at = datetime('now', ?) WHERE id = ?", ago, one.id); err != nil {
+				if _, err := h.main.DB().Exec("UPDATE oauth_clients SET created_at = ? WHERE id = ?", dbconn.Timestamp(time.Now().Add(-ago)), one.id); err != nil {
 					t.Fatal(err)
 				}
 			}
 		}
-		registered("-2 hours", forgotten, half)
-		registered("-55 minutes", open)
+		registered(2*time.Hour, forgotten, half)
+		registered(55*time.Minute, open)
 		page := ada.askedBy(open)
 		code := half.lets(ada, h.acme)
 		if err := h.main.CleanExpiredOAuth(); err != nil {

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/dbfail"
@@ -348,11 +349,16 @@ func (v *visitor) makesTokenAt(name string) (to string) {
 	return a.to
 }
 
-// onAHeldClock is onAClockThatStands for a test of the service.
+// onAHeldClock is onAClockThatStands for a test of the service. Its database goes by the clock of
+// the computer, which goes on: the program's is ahead of that, so that an app's code, which is
+// good for a minute, is one there for half an hour more.
 func onAHeldClock(t *testing.T, test func(t *testing.T)) {
 	t.Helper()
 	aFolderOfTwo(t, t.TempDir()) // every test's is made by the real clock
-	onAClockThatStands(t, test)
+	onAClockThatStands(t, func(t *testing.T) {
+		time.Sleep(30 * time.Minute) // an app that nobody let in goes after an hour
+		test(t)
+	})
 }
 
 // TestATokenJustMadeIsNotLostToWhatOthersMake: colleagues and other organizations make many
