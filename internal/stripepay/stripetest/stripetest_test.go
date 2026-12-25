@@ -370,13 +370,7 @@ func TestAListOfACustomerThatNeverWas(t *testing.T) { // PAY-AC30, review I5
 	deleted, was := s.Bought("org-1", Good, price)
 	kept, _ := s.Bought("org-2", Good, price)
 	s.Deletes(deleted)
-	for _, customer := range []string{deleted, "cus_never_was"} {
-		no, _ := pageOf(s, customer, price)["error"].(map[string]any)
-		if no["code"] != "resource_missing" || no["param"] != "customer" {
-			t.Errorf("a page for a customer that isn't there is refused with %v", no)
-		}
-	}
-	for _, list := range []string{"subscriptions", "invoices", "checkout/sessions"} {
+	for _, list := range []string{"subscriptions", "invoices"} {
 		no, _ := s.Does("GET", list, "customer", "cus_never_was")["error"].(map[string]any)
 		if no["code"] != "resource_missing" || no["param"] != "customer" || no["type"] != "invalid_request_error" {
 			t.Errorf("the %s of a customer that never was are refused with %v", list, no)
@@ -393,6 +387,37 @@ func TestAListOfACustomerThatNeverWas(t *testing.T) { // PAY-AC30, review I5
 	}
 	if no, _ := s.Does("GET", "subscriptions/sub_never_was")["error"].(map[string]any); no["code"] != "resource_missing" || no["param"] != nil {
 		t.Errorf("one subscription that never was is refused with %v", no)
+	}
+}
+
+// TestPaymentPagesOfACustomerThatIsNotThere are refused, the list as a new one, and for one that
+// was deleted as for one that never was: so the real Stripe answered on 2026-12-25.
+func TestPaymentPagesOfACustomerThatIsNotThere(t *testing.T) { // PAY-AC37, PAY-AC30
+	t.Parallel()
+	s := New(t)
+	_, price := s.Sells("Made up", 1100, nil)
+	deleted, _ := s.Bought("org-1", Good, price)
+	kept, _ := s.Bought("org-2", Good, price)
+	s.Deletes(deleted)
+	for what, tt := range map[string]struct {
+		got   map[string]any
+		param string
+	}{
+		"the pages of one that never was":      {s.Does("GET", "checkout/sessions", "customer", "cus_never_was"), "customer"},
+		"the pages of one that was deleted":    {s.Does("GET", "checkout/sessions", "customer", deleted), "customer"},
+		"the open ones of one that never was":  {s.Does("GET", "checkout/sessions", "customer", "cus_never_was", "status", "open"), "customer"},
+		"the open ones of one that is deleted": {s.Does("GET", "checkout/sessions", "customer", deleted, "status", "open"), "customer"},
+		"a page for one that never was":        {pageOf(s, "cus_never_was", price), "customer"},
+		"a page for one that was deleted":      {pageOf(s, deleted, price), "customer"},
+		"a page for a price that never was":    {pageOf(s, kept, "price_never_was"), "line_items[0][price]"},
+	} {
+		no, _ := tt.got["error"].(map[string]any)
+		if no["code"] != "resource_missing" || no["param"] != tt.param || no["type"] != "invalid_request_error" {
+			t.Errorf("%s: refused with %v, want resource_missing for %s", what, no, tt.param)
+		}
+	}
+	if all, _ := s.Does("GET", "checkout/sessions", "customer", kept)["data"].([]any); len(all) != 1 {
+		t.Errorf("the pages of a customer that is there are %v, want the one they paid on", all)
 	}
 }
 
