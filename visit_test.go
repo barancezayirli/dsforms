@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html/template"
 	"maps"
+	"math/rand/v2"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -60,8 +61,61 @@ func newVisitor(t *testing.T, r http.Handler) *visitor {
 	return &visitor{t: t, r: r, jar: jar}
 }
 
-// lostBreak is a <wbr> that is no element: written out for people to read, or in an attribute.
-var lostBreak = regexp.MustCompile(`&(?:lt|#60|amp;lt);wbr|<[a-z][^<>]*="[^"<>]*<wbr>`)
+// lostBreak is where a page has a <wbr> that is no element, or "": written out for people to read,
+// or in an attribute. It goes by the few places that have one, as every page of every test is
+// looked at: one expression over the whole page takes most of a test's time with the race detector.
+func lostBreak(page string) string {
+	for from := 0; ; {
+		i := strings.Index(page[from:], "wbr")
+		if i < 0 {
+			return ""
+		}
+		i += from
+		from = i + len("wbr")
+		for _, less := range []string{"&lt;", "&#60;", "&amp;lt;"} {
+			if strings.HasSuffix(page[:i], less) {
+				return page[i-len(less) : from]
+			}
+		}
+		if !strings.HasSuffix(page[:i], "<") || !strings.HasPrefix(page[from:], ">") {
+			continue
+		}
+		// In an attribute, where a tag is still open and so is what its last quote began.
+		tag := strings.LastIndexAny(page[:i-1], "<>")
+		if tag < 0 || page[tag] != '<' || page[tag+1] < 'a' || page[tag+1] > 'z' {
+			continue
+		}
+		if quote := strings.LastIndexByte(page[tag:i], '"'); quote > 2 && page[tag+quote-1] == '=' {
+			return page[tag : from+1]
+		}
+	}
+}
+
+// TestALostBreakIsSeenWhereverItStands: as one expression says it, which is what it stands for, on
+// pages made of whatever could stand around one.
+func TestALostBreakIsSeenWhereverItStands(t *testing.T) { // GRD-AC32
+	t.Parallel()
+	says := regexp.MustCompile(`&(?:lt|#60|amp;lt);wbr|<[a-z][^<>]*="[^"<>]*<wbr>`)
+	pieces := []string{"&lt;", "&#60;", "&amp;lt;", "&amp;", "wbr", "wbr>", "<wbr>", "<wbr/>", "</wbr>", "<", ">", "<a ", "<A ", "</a", "a", " href=", "=", `"`, `="`, "word "}
+	random, lost := rand.New(rand.NewPCG(1, 2)), 0
+	const pages = 50_000
+	for range pages {
+		var page strings.Builder
+		for range 2 + random.IntN(9) {
+			page.WriteString(pieces[random.IntN(len(pieces))])
+		}
+		got, want := lostBreak(page.String()) != "", says.MatchString(page.String())
+		if got != want {
+			t.Fatalf("GRD-AC32 a lost break is seen in %q: %v, want %v", page.String(), got, want)
+		}
+		if got {
+			lost++
+		}
+	}
+	if lost < pages/20 || lost > pages/2 {
+		t.Errorf("%d of %d pages have one, so this tests little", lost, pages)
+	}
+}
 
 func (v *visitor) send(req *http.Request) answer {
 	v.t.Helper()
@@ -74,7 +128,7 @@ func (v *visitor) send(req *http.Request) answer {
 	v.jar.SetCookies(at, w.Result().Cookies())
 	a := answer{path: req.URL.RequestURI(), status: w.Code, to: w.Header().Get("Location"), header: w.Header(), cookies: w.Result().Cookies(), body: w.Body.String()}
 	if strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") || strings.HasPrefix(strings.TrimSpace(a.body), "<!DOCTYPE") {
-		if at := lostBreak.FindString(a.body); at != "" {
+		if at := lostBreak(a.body); at != "" {
 			v.t.Errorf("GRD-AC32 %s shows or hides where a line may end: %.120q", a.path, at)
 		}
 		a.body = strings.ReplaceAll(a.body, "<wbr>", "") // where a line may end: nobody reads or copies it

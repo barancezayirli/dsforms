@@ -280,6 +280,8 @@ func TestWhileTheDataRefusesWritesNobodyGetsTwo(t *testing.T) { // F7, U1
 				all := []string{"p1@example.com", "p2@example.com", "p3@example.com"}
 				page := must(t, v.get(sent.to), 200)
 				whys := whysOf(page)
+				mu.Lock()
+				defer mu.Unlock()
 				for _, who := range all {
 					if came[who] != tt.asked {
 						t.Errorf("F7 the email to %s came to the mail server %d times, want %d", who, came[who], tt.asked)
