@@ -94,6 +94,7 @@ type organizationPages struct {
 	choose, payPage, pay, card, keep, noPage     http.HandlerFunc
 	billing, invoice, billCard, receipts, cancel http.HandlerFunc
 	fix, press, fixCard                          http.HandlerFunc
+	question, delete                             http.HandlerFunc
 }
 
 // accountPages is what answers the page of one's own account on the hosted service. The
@@ -487,6 +488,8 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 			may(roles.TakeAll).Get("/admin/organization/data", o.data)
 			may(roles.TakeAll).Post("/admin/organization/data", o.prepare)
 			may(roles.TakeAll).Get("/admin/organization/data/file", o.file)
+			may(roles.DeleteOrganization).Get("/admin/organization/delete", o.question)
+			may(roles.DeleteOrganization).Post("/admin/organization/delete", o.delete)
 			may(roles.Read).Get("/admin/organizations/new", o.newPage)
 			may(roles.Read).Post("/admin/organizations/new", o.create)
 			may(roles.People).Get("/admin/members", o.members)

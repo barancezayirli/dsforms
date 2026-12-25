@@ -30,6 +30,12 @@ func TestMain(m *testing.M) {
 		}
 		return
 	}
+	if os.Getenv(haltsOften) != "" {
+		if err := haltsAllTheTime(); err != nil {
+			panic(err)
+		}
+		return
+	}
 	if at := os.Getenv(commandAt); at != "" {
 		second, err := strconv.ParseInt(at, 10, 64)
 		if err != nil {
@@ -190,20 +196,30 @@ func (p *process) said() (out, errOut string, code int) {
 // beginsInSteps.
 const slice = 100 * time.Microsecond
 
+// stands is how long nothing may change until halts wakes a command twice. On macOS one that halts
+// itself at the moment in which it is halted counts both, and one SIGCONT takes back only one: it
+// would stand there for ever, and never have a turn again. A second one does nothing to a command
+// that goes on. It isn't sent each time, as it could wake one that has just halted itself, unseen.
+const stands = 100 * time.Millisecond
+
 // halts has the command go on in slices. each is called while it is halted: once as it starts,
 // and whenever anything in these folders is not as it was at the halt before, until it says that
 // this is enough. It is never left halted where nobody could read a database of the service, or
 // one in these folders: it goes on a little then, and each is asked again.
 func (p *process) halts(folders []string, each func() (goOn bool)) {
 	p.t.Helper()
-	last := "nothing yet"
+	last, changed := "nothing yet", time.Now()
 	for over := time.Now().Add(support.Hangs); !p.ended; {
 		if time.Now().After(over) {
 			p.t.Fatalf("after %v %q has not ended; it holds %s", support.Hangs, p.args, last)
 		}
 		p.signal(syscall.SIGSTOP)
 		p.awaits(syscall.WUNTRACED)
-		if is := seen(p.t, folders); is != last || p.again {
+		is := seen(p.t, folders)
+		if is != last {
+			changed = time.Now()
+		}
+		if is != last || p.again {
 			last, p.again = is, false
 			if !each() && !p.midway(p.databasesIn(folders)...) {
 				return // halted
@@ -211,6 +227,9 @@ func (p *process) halts(folders []string, each func() (goOn bool)) {
 			last = seen(p.t, folders) // each may write too
 		}
 		p.signal(syscall.SIGCONT)
+		if time.Since(changed) > stands {
+			p.signal(syscall.SIGCONT)
+		}
 		time.Sleep(slice)
 	}
 }

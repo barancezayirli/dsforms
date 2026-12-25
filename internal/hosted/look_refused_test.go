@@ -17,7 +17,8 @@ import (
 // program that stops there is in look_stops_test.go, and the driver in look_test.go.
 
 // TestTheNextLookMakesGoodWhatOneCouldNotAsk, of each question that a look by news asks: nobody
-// loses what they paid for, nobody pays twice, and no news is dropped that wasn't worked on.
+// loses what they paid for, nobody pays twice, no news is dropped that wasn't worked on,
+// and whoever runs the service is told once.
 func TestTheNextLookMakesGoodWhatOneCouldNotAsk(t *testing.T) { // PAY-AC30, PAY-AC32, PAY-R16, E15
 	t.Parallel()
 	const most = 45 // questions: each is refused to an organization of its own
@@ -52,8 +53,9 @@ func TestTheNextLookMakesGoodWhatOneCouldNotAsk(t *testing.T) { // PAY-AC30, PAY
 					told++
 				}
 			}
-			if told != 1 && told != 2 { // sent and not noted: once more rather than never
-				s.t.Errorf("PAY-AC32 %s whoever runs the service was told %d times", when, told)
+			// Once more rather than never, and only where it went out and that couldn't be noted.
+			if told != 1 && !(told == 2 && strings.Contains(when, "SecondTold")) {
+				s.t.Errorf("PAY-AC32 %s whoever runs the service was told %d times, want once", when, told)
 			}
 		}},
 		"what a deleted organization paid for": {func(s *shop, r *running, n int) string {
@@ -80,11 +82,12 @@ func TestTheNextLookMakesGoodWhatOneCouldNotAsk(t *testing.T) { // PAY-AC30, PAY
 			next := func() { q.Unwatched(func() { customer = tt.makes(s, r, n) }) }
 			next()
 			q.EachAloneOf(t, 0, 1, func() { r.LookAtStripe(context.Background()) }, func(refused string) {
+				who := q.Who()[n] // each organization has the next question refused
 				q.Unwatched(func() {
 					r.settled()
 					r.catchesUp()
 					r.catchesUp()
-					when := "looked at again, after a look " + refused
+					when := "looked at again, after a look " + refused + ", of " + who + ","
 					tt.after(s, n, customer, when)
 					if left := s.waits(pay.ACustomer); left != 0 {
 						t.Errorf("PAY-AC30 %s %d news still wait", when, left)
@@ -105,9 +108,10 @@ func TestTheNextLookMakesGoodWhatOneCouldNotAsk(t *testing.T) { // PAY-AC30, PAY
 }
 
 // TestTheNextNightMakesGoodWhatOneCouldNotAsk, of each place that the comparison asks from: here
-// one has paid, one has ended and one was deleted, and none of it ever came as news. Nobody is
-// written to for a question that failed.
-func TestTheNextNightMakesGoodWhatOneCouldNotAsk(t *testing.T) { // PAY-AC30, PAY-R16, design E23, E24, E15
+// one has paid, one has ended and one was deleted, and none of it ever came as news. Whoever runs
+// the service is told once of each that is ended for the deleted one, and of nothing else, a
+// question that failed least of all.
+func TestTheNextNightMakesGoodWhatOneCouldNotAsk(t *testing.T) { // PAY-AC30, PAY-AC36, PAY-R16, design E23, E24, E15
 	t.Parallel()
 	const parts = 3
 	for part := range parts {
@@ -115,7 +119,7 @@ func TestTheNextNightMakesGoodWhatOneCouldNotAsk(t *testing.T) { // PAY-AC30, PA
 			t.Parallel()
 			s, r := opensAt(t, 3, march)
 			_, ends := s.buys(1, "small")
-			s.buys(2, "small")
+			_, early := s.buys(2, "small")
 			s.hears(r)
 			r.catchesUp()
 			_, first := s.buys(0, "small")
@@ -134,8 +138,24 @@ func TestTheNextNightMakesGoodWhatOneCouldNotAsk(t *testing.T) { // PAY-AC30, PA
 				})
 				return left
 			}
-			evening()
+			read := 0
+			tells := func(when string, each ...string) { // of each once since it was asked last, and of nothing else
+				t.Helper()
+				all := s.written()
+				news := strings.Join(all[read:], "\n---\n")
+				if len(all)-read != len(each) || strings.Count(news, "A payment for nobody\n") != len(each) {
+					t.Errorf("design E23 %s whoever runs the service is told %d times, want of %q:\n%s", when, len(all)-read, each, news)
+				}
+				for _, one := range each {
+					if !strings.Contains(news, one) {
+						t.Errorf("design E23 %s whoever runs the service isn't told of %s", when, one)
+					}
+				}
+				read = len(all)
+			}
+			gone := evening()
 			q.During(nil, r.round)
+			tells("after a good night", early, gone)
 			asked := q.Who()
 			var ns []int // from 1
 			for n, who := range asked {
@@ -161,8 +181,10 @@ func TestTheNextNightMakesGoodWhatOneCouldNotAsk(t *testing.T) { // PAY-AC30, PA
 				s.is("PAY-AC30 "+when+" whose has ended has", s.gets(1), onStart)
 				s.is("design E23 "+when+" what a deleted one paid for is", s.status(left), "canceled")
 				s.is("PAY-AC30 "+when+" what was paid is", s.status(first), "active")
-				s.hasWritten(when, 0)
+				tells(when, left)
 			}
+			q.Unwatched(r.round)
+			tells("a night later")
 		})
 	}
 }

@@ -16,7 +16,7 @@ func TestAnAdminReadsWhoCanExportEverything(t *testing.T) { // PAY-AC33
 	t.Parallel()
 	o := newTeam(t)
 	kim := o.joined("kim@people.example", service.Member)
-	const alone, tab = "Only the owner can export everything. The owner is ada@people.example.", "/admin/organization/data"
+	const alone, tab = "Only the owner can export everything or delete the organization. The owner is ada@people.example.", "/admin/organization/data"
 	settings := func() string { return o.sees(o.at("/organization")) }
 	if page := settings(); !strings.Contains(page, tab) || strings.Contains(seen(page), "can export everything") {
 		t.Errorf("PAY-AC33 the owner reads %q", seen(page))

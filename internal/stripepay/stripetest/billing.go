@@ -27,7 +27,7 @@ func init() { // the routes ask for what asks for them
 		"GET customers/*":                       byID("customer", "customer"),
 		"POST customers/*":                      {"email name metadata", changes("customer", "customer")},
 		"POST checkout/sessions":                {checkoutNames, makePage},
-		"GET checkout/sessions":                 byList("checkout.session", "checkout/sessions", "customer status subscription"),
+		"GET checkout/sessions":                 {"customer status subscription", listPages},
 		"GET checkout/sessions/*":               byID("checkout.session", "checkout.session"),
 		"POST checkout/sessions/*/expire":       {"", endPage},
 		"GET subscriptions":                     {"customer status", listSubscriptions},
