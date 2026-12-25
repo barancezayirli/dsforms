@@ -148,6 +148,7 @@ func reading() map[string]dbfail.Method[*filled] {
 		"FirstPlan":           func(f *filled) error { return second(f.FirstPlan()) },
 		"Seconds":             func(f *filled) error { return second(f.Seconds()) },
 		"Warned":              func(f *filled) error { return second(f.Warned("one")) },
+		"Sold":                func(f *filled) error { return third(f.Sold([]pay.Price{{ID: "price_1", Product: "prod_1"}})) },
 		"WasDeleted":          func(f *filled) error { return second(f.WasDeleted("org-gone")) },
 		"Standing":            func(f *filled) error { return second(f.Standing(f.id)) },
 		"OnSale":              func(f *filled) error { return third(f.OnSale()) },
