@@ -272,6 +272,7 @@ func writing() map[string]dbfail.Method[*filled] {
 			return f.KeepPaidChange(f.id, service.PaidChange{Key: "key-2", Kind: service.ChangeKeep, Turn: noon})
 		},
 		"PaidChangeOver": func(f *filled) error { return f.PaidChangeOver(f.id, "key-1") },
+		"RefusalRead":    func(f *filled) error { return f.RefusalRead(f.id, "key-1", nil, true) },
 		"CheckoutOver":   func(f *filled) error { return f.CheckoutOver(f.id, "key-1") },
 		"Settle": func(f *filled) error {
 			s := f.paid()

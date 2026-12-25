@@ -281,7 +281,8 @@ CREATE TABLE IF NOT EXISTS changes (
     turn            INTEGER NOT NULL,
     page            TEXT NOT NULL,
     until           INTEGER NOT NULL,
-    copied_at       INTEGER NOT NULL DEFAULT 0 -- when the copy was made that the row comes from
+    copied_at       INTEGER NOT NULL DEFAULT 0, -- when the copy was made that the row comes from
+    held            TEXT NOT NULL DEFAULT 'null' -- the prices that were paid when it was chosen
 );
 
 -- How many emails about messages and to waitlists were counted in a month (emails_used.go).

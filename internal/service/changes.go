@@ -27,6 +27,9 @@ const (
 	// ChangeRefused is a bigger plan that the bank said no to: it is kept until an owner has
 	// read that, and what was noted before is noted again meanwhile.
 	ChangeRefused = "refused"
+	// ChangeLost is a plan that was kept, or chosen in the place of an end, too late: what was
+	// noted before has begun. Only the emails about it are left.
+	ChangeLost = "lost"
 )
 
 // PaidChange is what an owner chose to change and isn't finished. It is kept before Stripe is
@@ -45,42 +48,67 @@ type PaidChange struct {
 	// that, and Until how long it can be.
 	Page  string
 	Until time.Time
+	// Held are the prices that were paid when it was chosen, and CopiedAt when the copy was made
+	// that the row comes from, zero where it was chosen here.
+	Held     []pay.Price
+	CopiedAt time.Time
 }
 
 // PaidChange is what is kept for an organization, and the zero one where there is nothing.
 func (m *Main) PaidChange(organization string) (c PaidChange, err error) {
 	var prices, before, after string
-	var turn, until int64
-	err = m.db.QueryRow("SELECT key, kind, plan, prices, before, after, turn, page, until FROM changes WHERE organization_id = ?", organization).
-		Scan(&c.Key, &c.Kind, &c.Plan, &prices, &before, &after, &turn, &c.Page, &until)
+	var held string
+	var turn, until, copied int64
+	err = m.db.QueryRow("SELECT key, kind, plan, prices, before, after, turn, page, until, held, copied_at FROM changes WHERE organization_id = ?", organization).
+		Scan(&c.Key, &c.Kind, &c.Plan, &prices, &before, &after, &turn, &c.Page, &until, &held, &copied)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PaidChange{}, nil
 	}
 	if err == nil {
-		err = errors.Join(json.Unmarshal([]byte(prices), &c.Prices), json.Unmarshal([]byte(before), &c.Before), json.Unmarshal([]byte(after), &c.After))
+		err = errors.Join(json.Unmarshal([]byte(prices), &c.Prices), json.Unmarshal([]byte(before), &c.Before), json.Unmarshal([]byte(after), &c.After), json.Unmarshal([]byte(held), &c.Held))
 	}
 	if err != nil {
 		return PaidChange{}, fmt.Errorf("read what is being changed: %w", err)
 	}
-	c.Turn, c.Until = fromNanos(turn), fromNanos(until)
+	c.Turn, c.Until, c.CopiedAt = fromNanos(turn), fromNanos(until), fromNanos(copied)
 	return c, nil
 }
 
 // KeepPaidChange keeps one in the place of what was there.
 func (m *Main) KeepPaidChange(organization string, c PaidChange) error {
-	kept := make([]string, 0, 3)
-	for _, one := range [][]pay.Price{c.Prices, c.Before, c.After} {
+	kept := make([]string, 0, 4)
+	for _, one := range [][]pay.Price{c.Prices, c.Before, c.After, c.Held} {
 		text, err := json.Marshal(one)
 		if err != nil {
 			return fmt.Errorf("keep what is being changed: %w", err)
 		}
 		kept = append(kept, string(text))
 	}
-	res, err := m.db.Exec("INSERT OR REPLACE INTO changes (organization_id, key, kind, plan, prices, before, after, turn, page, until) "+
-		"SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM organizations WHERE id = ?",
-		c.Key, c.Kind, c.Plan, kept[0], kept[1], kept[2], inNanos(c.Turn), c.Page, inNanos(c.Until), organization)
+	res, err := m.db.Exec("INSERT OR REPLACE INTO changes (organization_id, key, kind, plan, prices, before, after, turn, page, until, held, copied_at) "+
+		"SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM organizations WHERE id = ?",
+		c.Key, c.Kind, c.Plan, kept[0], kept[1], kept[2], inNanos(c.Turn), c.Page, inNanos(c.Until), kept[3], inNanos(c.CopiedAt), organization)
 	if err := dbconn.Reached(res, err, noOrganization(organization)); err != nil {
 		return fmt.Errorf("keep what is being changed: %w", err)
+	}
+	return nil
+}
+
+// RefusalRead notes that an owner was told that the bank refused the change with this key.
+// Where noted says that what was noted before it is there again the change is over, and else
+// before stays to be noted. A newer choice is never touched: it has another key, or is of
+// another kind by now.
+func (m *Main) RefusalRead(organization, key string, before []pay.Price, noted bool) error {
+	const its = " WHERE organization_id = ? AND key = ? AND kind = ?"
+	query, args := "DELETE FROM changes"+its, []any{organization, key, ChangeRefused}
+	if !noted {
+		text, err := json.Marshal(before)
+		if err != nil {
+			return fmt.Errorf("note that a refusal was read: %w", err)
+		}
+		query, args = "UPDATE changes SET kind = ?, after = ?"+its, append([]any{ChangeOwed, string(text)}, args...)
+	}
+	if _, err := m.db.Exec(query, args...); err != nil {
+		return fmt.Errorf("note that a refusal was read: %w", err)
 	}
 	return nil
 }
