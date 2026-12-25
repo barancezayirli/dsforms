@@ -228,3 +228,54 @@ func TestOfThreeAtOnceEachDayIsPaidOnce(t *testing.T) { // PAY-AC32, design E6, 
 		t.Errorf("PAY-AC32 there came back %s, want 1174 in all", s.back(customer))
 	}
 }
+
+// TestOneThatIsPaidStandsBeforeOneThatIsNot, also where it ends with the month, and what is given
+// back is counted from the days that the other one was really paid for. A subscription that is
+// late began earlier, and its month was never paid (second review of T21, I2).
+func TestOneThatIsPaidStandsBeforeOneThatIsNot(t *testing.T) { // PAY-AC32, PAY-R14, design E6, second review I2
+	t.Parallel()
+	for _, news := range []bool{true, false} {
+		look := func(s *shop, r *running) {
+			if news {
+				s.hears(r)
+				r.catchesUp()
+				return
+			}
+			s.unheard()
+			s.sleeps(r)
+		}
+		late := func(t *testing.T) (s *shop, r *running, customer, first string) {
+			s, r = opensAt(t, 1, march)
+			customer, first = s.buys(0, "small")
+			s.hears(r)
+			r.catchesUp()
+			s.paysWith(customer, stripetest.Refused)
+			s.at(inApril(2, 12))
+			return s, r, customer, first
+		}
+		t.Run(fmt.Sprint("the paid one ends, by news ", news), func(t *testing.T) {
+			t.Parallel()
+			s, r, customer, first := late(t)
+			second := s.buysAgain(0, customer, "big")
+			s.cancels(second)
+			look(s, r)
+			s.is("PAY-R14 it has", s.gets(0), onBig)
+			s.is("PAY-AC32 the one that is paid is", s.status(second), "active")
+			s.is("PAY-AC32 the one that is late is", s.status(first), "canceled")
+			s.is("PAY-AC32 of each payment there came back", s.back(customer), "0 0")
+		})
+		t.Run(fmt.Sprint("a third one goes on, by news ", news), func(t *testing.T) {
+			t.Parallel()
+			s, r, customer, first := late(t)
+			second := s.buysAgain(0, customer, "small") // 694 hours of April's 720 for 1060
+			s.cancels(second)
+			s.at(inApril(20, 12))
+			third := s.buysAgain(0, customer, "small")
+			look(s, r)
+			s.is("PAY-AC32 the one that goes on is", s.status(third), "active")
+			s.is("PAY-AC32 the first and the second are", s.status(first)+" and "+s.status(second), "canceled and canceled")
+			// From the 20th on both the second and the third are paid: 262 of the 694 hours.
+			s.is("PAY-AC32 of each payment there came back", s.back(customer), "0 401 0")
+		})
+	}
+}
