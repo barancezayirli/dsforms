@@ -62,7 +62,7 @@ var credentialTables = []string{
 // copy of it is stripped of: each holds, or stands for, something that lets somebody in or
 // does something for them. Every table of that database is in a list of the tests, so a new
 // one that is in neither is noticed.
-var serviceTables = []string{"email_links", "invites", "oauth_looks", "notice_addresses", "stripe_news", "checkouts"}
+var serviceTables = []string{"email_links", "invites", "oauth_looks", "notice_addresses", "stripe_news", "checkouts", "changes"}
 
 // keptRows are those of serviceTables whose rows stay, without the link that works: the
 // yes of an address is kept, and no copy can say one.

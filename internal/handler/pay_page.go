@@ -14,7 +14,8 @@ type PlanCard struct {
 	ID, Name string
 	Price    string // "" for one that was never sold
 	Theirs   bool
-	To       string // where "Upgrade" leads; "" where there is nothing to press
+	To       string // where its button leads; "" where there is nothing to press
+	Down     bool   // the button is "Go down", else "Upgrade"
 	Lines    []PlanLine
 }
 

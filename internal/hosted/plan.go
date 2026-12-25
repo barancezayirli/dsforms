@@ -25,6 +25,7 @@ func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 	if done {
 		return
 	}
+	o.changing(r, &d) // before the limits, which what it finds out changes
 	organization, err := o.Main.Organization(o.ID)
 	if err != nil {
 		o.Broke(w, err)

@@ -132,15 +132,28 @@ func (b *Background) look(ctx context.Context, organization string, reason why) 
 		return ctx.Err()
 	}
 	defer release()
-	err := b.ask(ctx, organization, reason)
-	if err == nil {
-		err = b.owed(ctx, organization)
-	}
+	err := b.askAll(ctx, organization, reason)
 	if err != nil && b.o.Work.Stopped() { // that has not failed: the next start looks
 		return err
 	}
 	b.say(unknownStanding, organization, err)
 	return err
+}
+
+// askAll is a look in the organization's turn: how it stands, what is owed to it, and what is
+// left of a change that was chosen.
+func (b *Background) askAll(ctx context.Context, organization string, reason why) error {
+	if err := b.ask(ctx, organization, reason); err != nil {
+		return err
+	}
+	if err := b.owed(ctx, organization); err != nil {
+		return err
+	}
+	wrote, err := b.finish(ctx, organization)
+	if !wrote {
+		return err
+	}
+	return errors.Join(err, b.ask(ctx, organization, why{}))
 }
 
 // ask does the look, in the organization's turn.
@@ -701,6 +714,15 @@ func (b *Background) lookAtCustomers(ctx context.Context) {
 			order, hints[note.Organization] = append(order, note.Organization), nil
 		}
 		hints[note.Organization] = append(hints[note.Organization], note.Customer)
+	}
+
+	// A change that was chosen and isn't finished.
+	due, err := b.o.Main.ChangesDue(b.now())
+	said(err)
+	for _, one := range due {
+		if _, known := hints[one]; !known {
+			order, hints[one] = append(order, one), nil
+		}
 	}
 
 	failed := map[string]bool{}

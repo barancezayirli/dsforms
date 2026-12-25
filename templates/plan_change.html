@@ -1,0 +1,35 @@
+{{template "base" .}}
+
+{{define "content"}}
+{{template "page-head" (dict "Title" .Title "Dir" "ltr")}}
+
+{{with .Said}}{{template "notice" (dict "Kind" "info" "Icon" "warning" "Text" .)}}{{end}}
+{{if .Closed}}{{template "notice" (dict "Kind" "info" "Icon" "warning" "Text" "We cannot say what it costs right now. Try again in a few minutes.")}}{{end}}
+{{if .Confirm}}{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" "Your bank wants you to confirm the payment.")}}{{end}}
+
+<div class="stack narrow">
+  <div class="card">
+    <div class="field-grid field-beside">
+      <div class="field-key">Plan</div><div class="field-val" dir="auto">{{.Plan}}</div>
+      <div class="field-key">Every month</div><div class="field-val">{{.Every}}, tax included</div>
+      {{with .Today}}<div class="field-key">Today</div><div class="field-val">{{.}}</div>{{end}}
+      {{with .Next}}<div class="field-key">Next payment</div><div class="field-val">{{.}}</div>{{end}}
+      {{with .Card}}<div class="field-key">Card</div><div class="field-val">{{.}}</div>{{end}}
+      {{with .Extras}}<div class="field-key">Extras</div><div class="field-val" dir="auto">{{.}}</div>{{end}}
+    </div>
+    {{range .Notes}}<p class="muted">{{.}}</p>{{end}}
+  </div>
+  <div class="cluster">
+    {{if .Pay}}
+    <form method="post" action="{{.Action}}">
+      <input type="hidden" name="offer" value="{{.Offer}}">
+      <button class="btn btn-primary" type="submit">{{.Pay}}</button>
+    </form>
+    {{end}}
+    {{if .Said}}<form method="post" action="{{.CardAction}}"><button class="btn btn-secondary" type="submit">Use another card</button></form>{{end}}
+    {{if .Confirm}}<form method="post" action="{{.Action}}"><button class="btn btn-primary" type="submit">Confirm the payment</button></form>{{end}}
+    {{if .Closed}}<a class="btn btn-primary" href="{{.Action}}">Try again</a>{{end}}
+    <a class="btn btn-secondary" href="{{.Cancel}}">Cancel</a>
+  </div>
+</div>
+{{end}}

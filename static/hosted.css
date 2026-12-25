@@ -73,6 +73,8 @@
 /* The plans side by side, each with its button at the foot, and theirs marked. */
 .plans { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); gap: 16px; }
 .plans .btn { margin-top: auto; }
+/* A card with a tag has a first line as high as the others, so that the prices stand level. */
+.plans .card-head { min-height: 24px; }
 .plans .plan-theirs { outline: 2px solid var(--blue); }
 .price { font-size: 28px; font-weight: 650; line-height: 1.15; overflow-wrap: anywhere; }
 /* The rows of what is used stand apart as drawn, and a bar clear of the line under it. */
