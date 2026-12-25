@@ -256,9 +256,15 @@
     var lookAgain = function () {
       window.setTimeout(function () {
         fetch(location.href, { credentials: 'same-origin' })
-          .then(function (r) { return r.ok ? r.text() : null; })
+          // A refusal, as where the organization is gone or the person was taken
+          // out, is what is so now: the page is loaded anew, and says it. Only
+          // where there is no answer, or the server is in trouble, it asks again.
+          .then(function (r) {
+            if (r.status >= 400 && r.status < 500) return false;
+            return r.ok ? r.text() : null;
+          })
           .then(function (html) {
-            if (html && !busy() && says(new DOMParser().parseFromString(html, 'text/html')) !== said) window.location.reload();
+            if (html === false || html && !busy() && says(new DOMParser().parseFromString(html, 'text/html')) !== said) window.location.reload();
             else lookAgain();
           })
           .catch(lookAgain);

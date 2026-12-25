@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { BrowserContextOptions, Page } from '@playwright/test';
-import { expect, navigations, notAsked, ofBilling, test as ofTheService, type Holds } from './support/hosted.ts';
+import { expect, navigations, notAsked, ofBilling, test as ofTheService, type Holds, type Hosted } from './support/hosted.ts';
 import { button, heading, main, rows, says } from './support/parts.ts';
 import { wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
 import { focused, tabInto } from './support/read.ts';
@@ -181,16 +181,21 @@ test('PAY-AC12: no page of payment has a field to type in', async ({ paying }) =
   await expect(main(page).locator('input:not([type=hidden]), textarea, select, iframe')).toHaveCount(0);
 });
 
+/** A bigger plan that the bank wants confirmed: the page is left at the bank. */
+const asksTheBank = async (page: Page, hosted: Hosted) => {
+  await button(page, change).click();
+  await picks(page, 'the bank asks');
+  await leaves(page);
+  await page.goto(hosted.at('Acme', '/admin/plan/choose'));
+  await main(page).getByRole('link', { name: 'Upgrade' }).first().click();
+  await button(page, /^Upgrade and pay /).click();
+  await expect(atStripe(page, 'invoice')).toBeVisible();
+};
+
 for (const [where, path] of Object.entries({ plan: '/admin/plan', payment: '/admin/plan/payment' })) {
   test(`PAY-AC13, design E33: the page of the ${where} shows by itself that the bank was answered in another tab, and takes nobody out of what they are at`, async ({ paying, stripe, hosted }) => {
     const page = await paying();
-    await button(page, change).click();
-    await picks(page, 'the bank asks');
-    await leaves(page);
-    await page.goto(hosted.at('Acme', '/admin/plan/choose'));
-    await main(page).getByRole('link', { name: 'Upgrade' }).first().click();
-    await button(page, /^Upgrade and pay /).click();
-    await expect(atStripe(page, 'invoice')).toBeVisible();
+    await asksTheBank(page, hosted);
     const theirs = page.url();
 
     // The page stays open for two minutes by its own clock, which nobody waits for.
@@ -221,6 +226,35 @@ for (const [where, path] of Object.entries({ plan: '/admin/plan', payment: '/adm
     await expect(confirms).toHaveCount(0);
   });
 }
+
+test('PAY-AC13: a page that waits asks again where there is no answer, and is loaded anew where it is refused', async ({ paying, hosted, allowStatus }) => {
+  for (const status of [403, 404]) allowStatus(status);
+  const page = await paying();
+  await asksTheBank(page, hosted);
+  await page.clock.install();
+  const plan = hosted.at('Acme', '/admin/plan');
+  for (const refused of [403, 404]) {
+    await page.goto(plan);
+    await says(page, 'Your bank wants you to confirm the payment.');
+    // What the page asks by itself is answered here: not at all, then by a server in trouble, then by a refusal.
+    await page.evaluate((status) => {
+      const w = window as unknown as { asked: number };
+      w.asked = 0;
+      window.fetch = async () => {
+        w.asked++;
+        if (w.asked === 1) throw new TypeError('no answer');
+        return new Response('', { status: w.asked < 4 ? 500 : status });
+      };
+    }, refused);
+    await page.route(plan, (route) => route.fulfill({ status: refused, contentType: 'text/html', body: `<main>Refused with ${refused}</main>` }));
+    // It goes on asking and the page stays, until it is refused: then whoever waits reads what is so.
+    await expect.poll(async () => {
+      await page.clock.runFor(5_000);
+      return page.locator('main').innerText().catch(() => '');
+    }).toBe(`Refused with ${refused}`);
+    await page.unroute(plan);
+  }
+});
 
 test('GRD-R11: every address and every sentence of payment and invoices is come to', async ({ paying, opens, hosted, stripe, allowStatus }) => {
   test.slow();

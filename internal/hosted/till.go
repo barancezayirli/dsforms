@@ -27,8 +27,7 @@ type Till interface {
 	// is "": one page of Stripe's list, with where the next one begins.
 	Subscription(ctx context.Context, id string) (pay.Subscription, error)
 	Subscriptions(ctx context.Context, customer, after string) (some []pay.Subscription, next string, err error)
-	// Unnamed are those that name no organization, which Subscriptions leaves out: of a customer,
-	// or of all where it is "".
+	// Unnamed are those of a customer that name no organization, which Subscriptions leaves out.
 	Unnamed(ctx context.Context, customer string) ([]pay.Subscription, error)
 	// Payer is the customer of a payment, for news that names nothing else.
 	Payer(ctx context.Context, payment string) (string, error)

@@ -1060,7 +1060,9 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 		}
 	}
 	asked := b.now()
-	all, err := b.subscriptions(ctx, "")
+	// The same walk has those that name no organization, which the list leaves out.
+	var nameless []pay.Subscription
+	all, err := b.subscriptions(pay.WithNameless(ctx, &nameless), "")
 	if err != nil {
 		said(err)
 		return
@@ -1071,11 +1073,8 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 			theirs[one.Organization] = append(theirs[one.Organization], one)
 		}
 	}
-	// The list of all has none that names no organization: they are asked for once, for all.
-	unnamed, err := b.o.Till.Unnamed(ctx, "")
-	said(err)
 	ofCustomer := map[string][]pay.Subscription{}
-	for _, one := range unnamed {
+	for _, one := range nameless {
 		ofCustomer[one.Customer] = append(ofCustomer[one.Customer], one)
 	}
 	ended := b.leftOver(ctx, all, found.notes)
