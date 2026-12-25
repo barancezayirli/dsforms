@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/service"
 )
 
@@ -90,6 +91,54 @@ func TestAWayThatIsOverTakesNoOtherWithIt(t *testing.T) { // PAY-AC15, design E2
 	w.must(w.CheckoutOver(one, "key-2"))
 	w.isKept("after both are over", one, service.Checkout{})
 	w.must(w.CheckoutOver(one, "key-2"))
+}
+
+// TestWhatIsWrittenLaterIsOfItsOwnWay: which page Stripe opened, and that somebody came back, are
+// each written alone, for the way that they are of. So nothing that was read before another one
+// was kept comes back over it, in either order.
+func TestWhatIsWrittenLaterIsOfItsOwnWay(t *testing.T) { // PAY-AC15, design E5, E29, strict review of T22, 5
+	t.Parallel()
+	w, one := soldWorld(t)
+	ben := w.account("ben")
+	other := w.organization("Two", ben)
+	page := func(n string) pay.Page {
+		return pay.Page{ID: "cs_" + n, URL: "https://pay.example/c/cs_" + n, Until: w.now.Add(24 * time.Hour)}
+	}
+	with := func(c service.Checkout, p pay.Page) service.Checkout {
+		c.Page, c.URL, c.Until = p.ID, p.URL, p.Until
+		return c
+	}
+	first, second := w.pageFor("key-1", ben.ID), w.pageFor("key-2", ben.ID)
+	second.Plan, second.Extras, second.Prices = "prod_big", nil, []string{"price_prod_big"}
+	theirs := w.pageFor("key-1", ben.ID) // the same key, of another organization
+	w.keepsCheckout(other, theirs)
+
+	w.keepsCheckout(one, first)
+	w.must(w.KeepPage(one, "key-1", page("1")))
+	first = with(first, page("1"))
+	w.isKept("with the page of the first", one, first)
+	came := w.now.Add(time.Minute)
+	w.must(w.CameBack(one, "key-1", came))
+	first.Back = came
+	w.isKept("once somebody came back", one, first)
+	w.must(w.CameBack(one, "key-1", came.Add(time.Hour)))
+	w.isKept("once another one came back", one, first)
+	w.must(w.KeepPage(one, "key-1", page("3")))
+	first = with(first, page("3"))
+	w.isKept("with another page of the same way", one, first)
+
+	w.keepsCheckout(one, second)
+	w.isKept("after another choice, where somebody had come back from the first", one, second)
+	w.must(w.CameBack(one, "key-1", came))
+	w.must(w.KeepPage(one, "key-1", page("1")))
+	w.isKept("after what is told late of the first", one, second)
+	w.must(w.CheckoutOver(one, "key-2"))
+	w.must(w.CameBack(one, "key-2", came))
+	w.must(w.KeepPage(one, "key-2", page("2")))
+	w.isKept("after what is told late of one that is over", one, service.Checkout{})
+	w.isKept("of the other organization", other, theirs)
+	w.must(w.CameBack("never", "key-1", came))
+	w.must(w.KeepPage("never", "key-1", page("1")))
 }
 
 // TestNobodyPaysForAnOrganizationThatIsNotThere.

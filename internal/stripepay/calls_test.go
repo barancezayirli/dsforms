@@ -224,6 +224,75 @@ func TestAPaymentPageIsForThisOrder(t *testing.T) { // PAY-AC10, design E5 and E
 	s.taken(t)
 }
 
+// TestAPageThatIsOnlyReadStaysAsItIs: open and still payable, paid with what began on it, ended by
+// us, run out by itself. A word that nobody knows is none of these.
+func TestAPageThatIsOnlyReadStaysAsItIs(t *testing.T) { // PAY-AC9, PAY-R16, strict review of T22, 2
+	t.Parallel()
+	shops := map[string]func(t *testing.T, s *shop) (page string, want pay.PageEnd){
+		"open": func(t *testing.T, s *shop) (string, pay.PageEnd) {
+			return s.opens(t, s.small).ID, pay.PageEnd{State: pay.PageOpen}
+		},
+		"paid": func(t *testing.T, s *shop) (string, pay.PageEnd) {
+			p := s.opens(t, s.small)
+			if err := s.Pays(p.URL, stripetest.Good); err != nil {
+				t.Fatal(err)
+			}
+			began := s.all("subscriptions", "customer", s.customer)
+			return p.ID, pay.PageEnd{State: pay.PagePaid, Subscription: began[0]["id"].(string)}
+		},
+		"ended by us": func(t *testing.T, s *shop) (string, pay.PageEnd) {
+			p := s.opens(t, s.small)
+			if _, err := s.client.EndCheckout(t.Context(), p.ID); err != nil {
+				t.Fatal(err)
+			}
+			return p.ID, pay.PageEnd{State: pay.PageEnded}
+		},
+		"run out": func(t *testing.T, s *shop) (string, pay.PageEnd) {
+			p := s.opens(t, s.small)
+			s.Advance(p.Until.Add(time.Minute))
+			return p.ID, pay.PageEnd{State: pay.PageEnded}
+		},
+	}
+	for what, makes := range shops {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			s := opened(t)
+			s.customer = s.Does("POST", "customers", "metadata[organization]", "org-1")["id"].(string)
+			page, want := makes(t, s)
+			s.between.from(nil)
+			for range 2 {
+				if got, err := s.client.ReadCheckout(t.Context(), page); err != nil || got != want {
+					t.Errorf("it is %+v, %v, want %+v", got, err, want)
+				}
+			}
+			for _, r := range s.between.requests() {
+				if r.Method != http.MethodGet {
+					t.Errorf("to read it Stripe is asked to %s %s", r.Method, r.URL.Path)
+				}
+			}
+			if is := s.Does("GET", "checkout/sessions/"+page)["status"]; (is == "open") != (what == "open") {
+				t.Errorf("after it was read it is %v", is)
+			}
+		})
+	}
+	t.Run("a word that nobody knows", func(t *testing.T) {
+		t.Parallel()
+		s := opened(t)
+		s.customer = s.Does("POST", "customers", "metadata[organization]", "org-1")["id"].(string)
+		page := s.opens(t, s.small).ID
+		s.between.from(func(_ int, r *http.Request) (*http.Response, error, bool) {
+			a, err := s.between.to.RoundTrip(r)
+			if err != nil {
+				return a, err, true
+			}
+			return with(t, a, `"open"`, `"dreaming"`), nil, true
+		})
+		if got, err := s.client.ReadCheckout(t.Context(), page); err == nil || got != (pay.PageEnd{}) {
+			t.Errorf("it is %+v, %v, want an error and nothing said", got, err)
+		}
+	})
+}
+
 // TestTheWordsOfStripeAreRead, and one we don't know is neither paid nor ended.
 func TestTheWordsOfStripeAreRead(t *testing.T) { // PAY-R16
 	t.Parallel()
