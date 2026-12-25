@@ -233,6 +233,10 @@ type night struct {
 	notices                               handler.Count
 }
 
+// stripeFirst is how long a night waits for what Stripe says of its customers, before it goes
+// on beside that.
+const stripeFirst = 3 * time.Second
+
 // Round does the work of a night, of one organization after another. It returns when that is
 // done, or as soon as ctx or the service ends. What it has to tell goes out beside the
 // nights, and holds up none of them: the round waits for it at the end.
@@ -243,17 +247,22 @@ func (b *Background) Round(ctx context.Context) {
 	}
 	defer done()
 	ctx = untilStop{ctx, b.o.Work}
-	// First, so that what waits is let in by the limits that are sold now. What Stripe says of
-	// each customer goes on beside the night: a Stripe that hangs holds up nothing of it.
+	// First, so that what waits is let in by the limits that are sold now, and that each customer
+	// has. A Stripe that answers is done in a moment; one that is slow goes on beside the night,
+	// which lets in by the limits that are known then.
 	b.soldAtStripe(ctx, true)
-	var stripe sync.WaitGroup
-	defer stripe.Wait()
-	stripe.Add(1)
+	stripe := make(chan struct{})
+	defer func() { <-stripe }()
 	b.o.Work.Go("", func() {
-		defer stripe.Done()
+		defer close(stripe)
 		b.newsAtStripe(ctx)
 		b.compare(ctx)
 	})
+	select {
+	case <-stripe:
+	case <-time.After(stripeFirst):
+	case <-b.o.Work.Stopping():
+	}
 	began := b.now()
 	last, err := b.o.Main.LastRound()
 	if err != nil {
