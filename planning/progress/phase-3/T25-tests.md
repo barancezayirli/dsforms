@@ -53,3 +53,19 @@ The commit with `Tests: T25`. Red: `tdd.sh red -- go test . -run '^Name$'`, one 
 - A program that is killed needs two steps to be tested, not four: a note alone is one request.
 - `beside`, `tabsTo`, `fitsAcross`, `cents` and `paid` stood in two specs and are in `e2e/support` now.
 - After T22's findings: a page that is opened asks Stripe nothing. `extras.spec.ts` has the news told after the payment is confirmed at the bank.
+
+## With T24 merged in, and time that passes over a step
+
+`hosted_extras_days_test.go`, with the days of `hosted_days_go_by_test.go`, which T26 has too, word for word. Gone over against a throwaway build on T24's code and against thirteen wrong ones: twelve are caught. The last, a turned month that the night doesn't see, is caught by T26's `TestTheMorningAfterATurnThatNobodyToldOf`.
+
+- An extra ends on its day without news, with Stripe away, with the service off or begun anew each day. To stop and to keep are written down before Stripe is asked, and nobody presses again.
+- Two things that are chosen while Stripe is away both hold. T24 keeps one change for each organization, and works out the next one from the copy of what Stripe has: the second would wipe the first. What waits has to count as noted, on the pages too.
+- Stopped too late: it stops with the next month, and is told once in T24's words. Kept in time, with Stripe away over midnight: it goes on. `finish` drops that today where the extra was all that is paid, since the copy here says that it is over.
+- Paid on the last evening, or waiting for the bank then: paid once, there afterwards or gone with the month, and what was noted beside it isn't lost.
+- `Turn` of a change isn't always `PaidUntil`: where the news of the last payment is lost, that is a day that is over.
+
+My choices:
+
+- Stopped in the first ten hours of a 1st it ends at once and isn't charged for that month, as T26 has it for a plan. The question says so and names no day.
+- Added in those hours, where something was noted: T24's sentence of the month that is just beginning, and no sum.
+- Kept in time and Stripe away until the extra is over there: it stays over, nothing is charged for it, and each owner and whoever runs the service are told once. The words are the builder's; they name the extra and the organization.
