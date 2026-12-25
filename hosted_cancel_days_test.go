@@ -12,55 +12,11 @@ import (
 // The way out of a plan, and time that passes over a step of it (T26 of phase 3): Stripe is away,
 // the service begins anew, no news comes, and the month turns meanwhile. What an owner chose is
 // written down before Stripe is asked, as every other choice is, and is done as soon as it can be.
-// The driver is in hosted_cancel_test.go, hosted_changing_test.go and hosted_change_turn_test.go.
+// The driver is in hosted_cancel_test.go, hosted_changing_test.go and hosted_change_turn_test.go, and the days that go by in
+// hosted_days_go_by_test.go.
 
 // smallAndMail is what the small plan and the extra have together.
 const smallAndMail = "Small with 470 emails"
-
-// aWhile is what goes on between two moments, with a look every few hours and a round each night.
-type aWhile struct{ away, off, anew bool }
-
-// aroundIt are the ways in which nobody hears of a day.
-var aroundIt = map[string]aWhile{
-	"no news comes":                         {},
-	"Stripe is away":                        {away: true},
-	"the service is off":                    {off: true},
-	"the service begins anew at every noon": {anew: true},
-}
-
-// goesBy lets time pass until a moment, and has that look and round once it is over. No news of
-// Stripe arrives. at is called at each stop on the way where the service is there.
-func (c *counter) goesBy(how aWhile, until time.Time, at func(now time.Time)) {
-	c.t.Helper()
-	mended := func() {}
-	if how.away {
-		mended = c.stripe.Breaks("* *", stripetest.Away)
-	}
-	for next := c.now().UTC().Truncate(12 * time.Hour).Add(12 * time.Hour); next.Before(until) && !how.off; next = next.Add(12 * time.Hour) {
-		c.itIs(next)
-		if how.anew && next.Hour() == 12 {
-			c.startsAgain(c.asBefore)
-		}
-		if next.Hour() == 0 {
-			at(next) // before anything was looked at
-		}
-		if next.Hour() == 0 && !how.anew {
-			c.itIs(next.Add(3*time.Hour + 30*time.Minute))
-			c.behind.Round(c.t.Context())
-		}
-		c.behind.LookAtStripe(c.t.Context())
-		c.settled()
-		at(c.now().UTC())
-	}
-	c.itIs(until)
-	mended()
-	if how.off || how.anew {
-		c.startsAgain(c.asBefore)
-	}
-	c.behind.LookAtStripe(c.t.Context())
-	c.behind.Round(c.t.Context())
-	c.settled()
-}
 
 // TestAPlanEndsOnItsDayWhateverComesBetween: at midnight, with what is known here alone, and not a
 // month later. Nothing more is charged, and nobody is told that something came too late.
