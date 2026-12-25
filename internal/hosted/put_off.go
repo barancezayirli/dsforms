@@ -3,138 +3,102 @@ package hosted
 import (
 	"context"
 	"log"
-	"strconv"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/orgs"
-	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/safe"
 )
 
-// What has waited for a month is deleted for good, and a payment could have kept it. For an
-// organization that may have paid it is therefore deleted only once this night's comparison with
-// Stripe has said how it stands, and else in a later night, however long that takes.
+// What has waited for a month is deleted for good, and a payment could have kept it. What is kept
+// here of who paid may be older than the payment, as after a folder was put back. So with Stripe
+// nothing that waits is deleted before this night's list of Stripe was read, and else in a later
+// night, however long that takes.
 
 const (
-	// heldKind is the warning that nothing is deleted for some, and heldNight that of one night,
-	// by its day: they are what counts the nights in a row, also over a start.
+	// heldKind is the warning that nothing could be deleted, and heldSince the note of since when.
 	heldKind  = "formward.held"
-	heldNight = heldKind + "/"
-	// toldAfter is after how many such nights in a row whoever runs the service is told.
+	heldSince = heldKind + "/since"
+	// toldAfter is after how many days of it whoever runs the service is told.
 	toldAfter = 7
 )
 
 // compared is what a night's comparison found out.
 type compared struct {
-	// whole says that all that had a reason to be asked about were.
-	whole bool
-	// unsettled are those of which it isn't known how they stand all the same.
+	// listed says that the list of Stripe's subscriptions was read whole.
+	listed bool
+	// notes are those of the troubles with Stripe, as they were when it began.
+	notes map[string]time.Time
+	// unsettled are those that the list names, or that are kept as paying, of which it isn't
+	// known how they stand all the same.
 	unsettled map[string]bool
-}
-
-// mayHavePaid says whether there is anything of Stripe about an organization: a customer, a
-// subscription, or news that wasn't looked at. Where that can't be read it may have.
-func (b *Background) mayHavePaid(organization string) bool {
-	if b.o.Till == nil {
-		return false
-	}
-	// The news first: what is looked at meanwhile has left a customer behind.
-	news, err := b.o.Main.NewsToLookAt(pay.ACustomer)
-	if err != nil {
-		return true
-	}
-	kept, err := b.o.Main.Standing(organization)
-	if err != nil || kept.Customer != "" || kept.Subscription != "" {
-		return true
-	}
-	for _, one := range news {
-		if one.Organization == organization {
-			return true
-		}
-	}
-	return false
-}
-
-// settled says whether it is known by tonight's comparison how an organization stands.
-func (b *Background) settled(found compared, organization string) (bool, error) {
-	if !found.whole || found.unsettled[organization] {
-		return false, nil
-	}
-	news, err := b.o.Main.NewsToLookAt(pay.ACustomer)
-	if err != nil {
-		return false, err
-	}
-	kept, err := b.o.Main.Standing(organization)
-	if err != nil {
-		return false, err
-	}
-	for _, one := range news {
-		if one.Organization == organization || kept.Customer != "" && one.Customer == kept.Customer {
-			return false, nil
-		}
-	}
-	return true, nil
 }
 
 // dropPutOff deletes what waited too long in those of which it is known now, after what has room
 // by now was let in. The others are for another night.
 func (b *Background) dropPutOff(ctx context.Context, now time.Time, found compared, putOff []string, sum *night) {
-	held := 0
 	for _, id := range putOff {
 		if ctx.Err() != nil {
 			return
 		}
-		known, err := b.settled(found, id)
-		if known {
-			err = b.o.Orgs.UseBehind(ctx, id, func(o *orgs.Org) error {
-				return safe.Error(func() error {
-					limits := NewLimits(b.o.Main, o.ID, o.Store, o.Work, b.o.Now)
-					n, err := b.letIn(ctx, limits, limits.copyTally)
-					sum.letIn += n
-					if err != nil {
-						return err
-					}
-					n, err = o.Store.DropWaiting(now)
-					sum.deleted += n
-					return err
-				})
-			})
-		} else {
-			held++
+		var err error
+		if found.listed && !found.unsettled[id] {
+			err = b.dropWaiting(ctx, now, id, sum)
 		}
 		if err != nil && ctx.Err() == nil {
 			log.Printf("night: organization %s: %v", id, err)
 		}
 	}
-	b.countHeld(now, held > 0)
+	b.countHeld(now, !found.listed, found.notes)
 }
 
-// countHeld keeps in how many nights in a row something was put off, and tells whoever runs the
-// service once after a week of them.
-func (b *Background) countHeld(now time.Time, held bool) {
-	day := now.Unix() / int64(24*60*60)
-	night := func(ago int64) string { return heldNight + strconv.FormatInt(day-ago, 10) }
+// dropWaiting deletes what waited too long in one, unless there is news of it that nobody has
+// looked at: it may have paid since the list was read. The news is read first, so that what was
+// looked at meanwhile is let in before anything is deleted.
+func (b *Background) dropWaiting(ctx context.Context, now time.Time, organization string, sum *night) error {
+	kept, err := b.o.Main.Standing(organization)
+	if err != nil {
+		return err
+	}
+	named, err := b.o.Main.NamedInNews(organization, kept.Customer, kept.Subscription)
+	if err != nil || named {
+		return err
+	}
+	return b.o.Orgs.UseBehind(ctx, organization, func(o *orgs.Org) error {
+		return safe.Error(func() error {
+			limits := NewLimits(b.o.Main, o.ID, o.Store, o.Work, b.o.Now)
+			n, err := b.letIn(ctx, limits, limits.copyTally)
+			sum.letIn += n
+			if err != nil {
+				return err
+			}
+			n, err = o.Store.DropWaiting(now)
+			sum.deleted += n
+			return err
+		})
+	})
+}
+
+// countHeld keeps since when no night could delete what waits, and tells whoever runs the service
+// once when that is a week. Days without a night are days all the same.
+func (b *Background) countHeld(now time.Time, held bool, notes map[string]time.Time) {
 	if !held {
-		for ago := range int64(toldAfter) {
-			b.mended(night(ago))
-		}
-		b.mended(heldKind)
+		b.mendedOf(notes, heldSince)
+		b.mendedOf(notes, heldKind)
 		return
 	}
-	err := b.o.Main.NoteWarned(night(0))
-	row := err == nil
-	for ago := int64(1); ago < toldAfter && row; ago++ {
-		row, err = b.o.Main.Warned(night(ago))
+	since, is := notes[heldSince]
+	if !is {
+		b.say("the note of since when nothing is deleted", "", b.o.Main.NoteWarned(heldSince))
+		return
 	}
-	b.say("the count of the nights that put deleting off", "", err)
-	b.mended(night(toldAfter))
-	if row {
+	day := func(t time.Time) int64 { return t.Unix() / int64(24*60*60) }
+	if _, told := notes[heldKind]; !told && day(now)-day(since) >= toldAfter {
 		b.warn(heldKind, heldEmail())
 	}
 }
 
 func heldEmail() email {
-	return written("Stripe hasn't said how some organizations stand", "Stripe hasn't said how some organizations stand",
-		"For a week Stripe could not say each night how some organizations stand. Messages and sign-ups that have waited for a month are not deleted for them meanwhile, since a payment could have kept them.",
+	return written("Stripe's list couldn't be read for a week", "Stripe's list couldn't be read for a week",
+		"For seven days no night could read Stripe's list of subscriptions. Messages and sign-ups that have waited for a month are not deleted meanwhile, since a payment could have kept them.",
 		"", "", "See that Stripe can be reached and that STRIPE_KEY is right. The log says what is wrong.")
 }

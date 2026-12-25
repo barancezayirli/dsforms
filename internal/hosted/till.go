@@ -70,11 +70,9 @@ type atTill struct {
 	// Stripe first said of each that it has no such subscription. Both under Background.mu.
 	looks     map[string]*orgTurn
 	lostSince map[string]time.Time
-	// failedAt is when asking about each failed last, and resume where a comparison that stopped
-	// goes on. letting are those whose waiting is to be let in, and lettingIn how many are at
+	// failedAt is when asking about each failed last, for the turns of the news. letting are those whose waiting is to be let in, and lettingIn how many are at
 	// it. All under Background.mu.
 	failedAt  map[string]time.Time
-	resume    string
 	letting   []service.Look
 	lettingIn int
 }

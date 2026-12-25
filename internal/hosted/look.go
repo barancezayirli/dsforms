@@ -229,9 +229,19 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) e
 		return err
 	}
 	b.letInNow(organization)
+	// All of them are noted before the first is worked out, and each is given the customers of
+	// all: one that is done with is noted no longer.
+	customers := []string{chosen.Customer}
+	for _, one := range others {
+		note := service.Second{Subscription: one.ID, Customer: one.Customer, Organization: organization}
+		if err := b.o.Main.NoteSecond(note); err != nil {
+			return err
+		}
+		customers = append(customers, one.Customer)
+	}
 	var ended []error
 	for _, one := range others {
-		ended = append(ended, b.second(ctx, organization, one))
+		ended = append(ended, b.second(ctx, organization, one, customers))
 	}
 	return errors.Join(ended...)
 }
@@ -312,13 +322,9 @@ func (b *Background) theirs(ctx context.Context, customer string) ([]pay.Subscri
 }
 
 // second ends a subscription that is paid beside one that goes before it, and gives back what was
-// paid for days that another one paid for too, and for those after its end. The note of it is
-// written first, in the organization's turn, as all of this is.
-func (b *Background) second(ctx context.Context, organization string, one pay.Subscription) error {
-	note := service.Second{Subscription: one.ID, Customer: one.Customer, Organization: organization}
-	if err := b.o.Main.NoteSecond(note); err != nil {
-		return err
-	}
+// paid for days that another one paid for too, and for those after its end. It is noted already,
+// and this is in the organization's turn. customers are those of all that were found.
+func (b *Background) second(ctx context.Context, organization string, one pay.Subscription, customers []string) error {
 	noted, err := b.seconds(organization)
 	if err != nil {
 		return err
@@ -338,7 +344,7 @@ func (b *Background) second(ctx context.Context, organization string, one pay.Su
 		if err != nil {
 			return err
 		}
-		return b.payBack(ctx, note, ended)
+		return b.payBack(ctx, note, ended, customers)
 	}
 	return nil
 }
@@ -373,7 +379,7 @@ func (b *Background) owed(ctx context.Context, organization string) error {
 			case errors.Is(err, pay.ErrMissing):
 				err = b.paidBack(note)
 			case err == nil && one.State == pay.Ended:
-				err = b.payBack(ctx, note, one)
+				err = b.payBack(ctx, note, one, nil)
 			}
 			failed = append(failed, err)
 		}
@@ -384,7 +390,7 @@ func (b *Background) owed(ctx context.Context, organization string) error {
 // paidBeside are the payments of the organization's other subscriptions, those of every customer
 // that it is known to have, the ended ones too. What is owed of one and not given back yet counts
 // as back. One that can't be read fails all of it: a sum that is worked out without it would stay.
-func (b *Background) paidBeside(ctx context.Context, organization string, but pay.Subscription) (out []pay.Payment, err error) {
+func (b *Background) paidBeside(ctx context.Context, organization string, but pay.Subscription, found []string) (out []pay.Payment, err error) {
 	kept, err := b.o.Main.Standing(organization)
 	if err != nil && !errors.Is(err, service.ErrNotFound) {
 		return nil, err
@@ -393,7 +399,7 @@ func (b *Background) paidBeside(ctx context.Context, organization string, but pa
 	if err != nil {
 		return nil, err
 	}
-	customers := []string{but.Customer, kept.Customer}
+	customers := append([]string{but.Customer, kept.Customer}, found...)
 	ids := []string{kept.Subscription}
 	owed := map[string]pay.Money{} // by invoice
 	for _, note := range notes {
@@ -443,9 +449,9 @@ func (b *Background) paidBeside(ctx context.Context, organization string, but pa
 // payBack gives back what is owed for one that has ended. That is worked out once, and kept
 // before the first of it is given back: what becomes of the others meanwhile changes nothing of
 // it. Each step can be done twice.
-func (b *Background) payBack(ctx context.Context, note service.Second, ended pay.Subscription) error {
+func (b *Background) payBack(ctx context.Context, note service.Second, ended pay.Subscription, customers []string) error {
 	if note.Owed == nil {
-		beside, err := b.paidBeside(ctx, note.Organization, ended)
+		beside, err := b.paidBeside(ctx, note.Organization, ended, customers)
 		if err != nil {
 			return err
 		}
@@ -545,6 +551,20 @@ func (b *Background) mended(kind string) {
 	b.say("the note of a trouble with Stripe", "", b.o.Main.WarningOver(kind))
 }
 
+// warningNotes are the troubles that were told of and aren't over, read once for all of a night.
+func (b *Background) warningNotes() map[string]time.Time {
+	notes, err := b.o.Main.Warnings()
+	b.say("the notes of troubles with Stripe", "", err)
+	return notes
+}
+
+// mendedOf is mended where there is such a note: there is none to take away else.
+func (b *Background) mendedOf(notes map[string]time.Time, kind string) {
+	if _, told := notes[kind]; told {
+		b.mended(kind)
+	}
+}
+
 // marked keeps when Stripe first had no such subscription for an organization, and says
 // whether that is so of another one too.
 func (b *Background) marked(one unfound) (first time.Time, several bool) {
@@ -571,7 +591,7 @@ func (b *Background) missed(one unfound) {
 // the wrong one, however many pay. One alone is believed to be gone where it was marked an
 // hour before or more, and never while another one is marked. whole says that all that had a
 // reason to be asked about were: then a mark of one that wasn't missed this time is dropped.
-func (b *Background) judge(ctx context.Context, all []unfound, ours, whole bool) {
+func (b *Background) judge(ctx context.Context, all []unfound, ours, whole bool, notes map[string]time.Time) {
 	if whole {
 		b.mu.Lock()
 		maps.DeleteFunc(b.till.lostSince, func(organization string, _ time.Time) bool {
@@ -587,7 +607,7 @@ func (b *Background) judge(ctx context.Context, all []unfound, ours, whole bool)
 		none := len(b.till.lostSince) == 0
 		b.mu.Unlock()
 		if none {
-			b.mended(goneKind)
+			b.mendedOf(notes, goneKind)
 		}
 	}
 	switch {
@@ -641,7 +661,7 @@ func (b *Background) anySold(all []pay.Subscription) (bool, error) {
 // database never had may be a customer all the same, with an older folder put back, or another
 // business's on the same account. For those that are for something of ours whoever runs the
 // service is told, once.
-func (b *Background) leftOver(ctx context.Context, all []pay.Subscription) error {
+func (b *Background) leftOver(ctx context.Context, all []pay.Subscription, notes map[string]time.Time) error {
 	deleted, there := map[string]bool{}, map[string]bool{} // of each organization, asked once
 	var unknown []string
 	var failed []error
@@ -679,7 +699,7 @@ func (b *Background) leftOver(ctx context.Context, all []pay.Subscription) error
 			return err
 		default:
 			there[of] = true
-			b.mended(leftKind + "/" + of)
+			b.mendedOf(notes, leftKind+"/"+of)
 		}
 	}
 	kinds := make([]string, len(unknown))
@@ -730,64 +750,78 @@ func (b *Background) lookAtCustomers(ctx context.Context) {
 		said(err)
 		return
 	}
+	owes := map[string]bool{}
+	// A turn has its time from here on, for all that it asks. Once Stripe didn't answer and the
+	// time is over, or didn't answer a few times in a row, what is left is for another turn: one
+	// that doesn't answer takes long enough that a few of them are more than the time there is.
+	away, began := 0, time.Now() // away is how many in a row
+	spent := func() bool { return away >= mostAway || away > 0 && time.Since(began) >= newsAway }
+	answered := func(err error) {
+		if errors.Is(err, pay.ErrAway) {
+			away++
+		} else {
+			away = 0
+		}
+	}
 	of := map[string]string{} // the organization of a customer, as other news name it
 	for _, n := range all {
 		if n.Organization != "" && n.Customer != "" {
 			of[n.Customer] = n.Organization
 		}
 	}
-	var done, order []string
+	var done []string
 	waits := map[string][]string{} // of each news that has organizations to look at
 	hints := map[string][]string{} // the customers of each organization
-	for _, n := range all {
-		if ctx.Err() != nil {
-			return
+	var order []string             // those that are to be looked at next
+	add := func(organization, customer string) {
+		if !slices.Contains(order, organization) {
+			order = append(order, organization)
 		}
-		customer := n.Customer
-		if customer == "" && n.Organization == "" && n.Payment != "" {
-			customer, err = b.o.Till.Payer(ctx, n.Payment)
-			if err != nil && !errors.Is(err, pay.ErrMissing) {
-				said(err)
-				continue
-			}
-		}
-		organizations := []string{n.Organization}
-		if n.Organization == "" {
-			organizations = nil
-			switch {
-			case of[customer] != "":
-				organizations = []string{of[customer]}
-			case customer != "":
-				theirs, err := b.theirs(ctx, customer)
-				if err != nil {
-					said(err)
-					continue
-				}
-				for _, one := range theirs {
-					if !slices.Contains(organizations, one.Organization) {
-						organizations = append(organizations, one.Organization)
-					}
-				}
-			}
-		}
-		if len(organizations) == 0 {
-			done = append(done, n.ID)
-			continue
-		}
-		waits[n.ID] = organizations
-		for _, one := range organizations {
-			if _, known := hints[one]; !known {
-				order, hints[one] = append(order, one), nil
-			}
-			if customer != "" {
-				hints[one] = append(hints[one], customer)
-			}
+		if customer != "" {
+			hints[organization] = append(hints[organization], customer)
 		}
 	}
+	failed := map[string]bool{} // by organization
+	var gone []string
+	lookAll := func() {
+		failedLast(b, order, func(id string) string { return id })
+		for _, organization := range order {
+			// What isn't come to isn't done: its news stays.
+			if ctx.Err() != nil || spent() {
+				failed[organization] = true
+				continue
+			}
+			switch _, err := b.o.Main.Standing(organization); {
+			case errors.Is(err, service.ErrNotFound):
+				gone = append(gone, organization)
+				if owes[organization] {
+					_ = b.look(ctx, organization, why{}) // said by the look, and noted until it is done
+				}
+			case err != nil:
+				said(err)
+				failed[organization] = true
+			default:
+				err := b.look(ctx, organization, why{customers: hints[organization]})
+				b.asking(organization, err)
+				failed[organization] = err != nil
+				answered(err)
+			}
+		}
+		order = nil
+	}
 
-	// What is left to do with a second subscription: an email that didn't go out asks nothing
-	// of Stripe, and for money that isn't back the organization is looked at.
-	owes := map[string]bool{}
+	// Those that are named need no asking who it is, and come first. With them what is left to do
+	// with a second subscription: an email that didn't go out asks nothing of Stripe, and for
+	// money that isn't back the organization is looked at.
+	var unnamed []pay.News
+	for _, n := range all {
+		if n.Organization == "" {
+			unnamed = append(unnamed, n)
+			continue
+		}
+		waits[n.ID] = []string{n.Organization}
+		add(n.Organization, n.Customer)
+	}
 	for _, note := range noted {
 		if note.PaidBack {
 			if release, ok := b.turnAt(ctx, note.Organization); ok {
@@ -797,50 +831,68 @@ func (b *Background) lookAtCustomers(ctx context.Context) {
 			continue
 		}
 		owes[note.Organization] = true
-		if _, known := hints[note.Organization]; !known {
-			order, hints[note.Organization] = append(order, note.Organization), nil
-		}
-		hints[note.Organization] = append(hints[note.Organization], note.Customer)
+		add(note.Organization, note.Customer)
 	}
+	lookAll()
 
-	failed := map[string]bool{}
-	var gone []string
-	failedLast(b, order, func(id string) string { return id })
-	away, began := 0, time.Now() // away is how many in a row
-	for _, organization := range order {
+	failedLast(b, unnamed, func(n pay.News) string { return n.ID })
+	for _, n := range unnamed {
 		if ctx.Err() != nil {
 			return
 		}
-		// Stripe may be away: the others are for another turn. One that doesn't answer takes long
-		// enough that a few of them are more than the time there is.
-		if away >= mostAway || away > 0 && time.Since(began) >= newsAway {
-			failed[organization] = true
+		customer := n.Customer
+		if customer != "" && of[customer] != "" {
+			waits[n.ID] = []string{of[customer]}
 			continue
 		}
-		switch _, err := b.o.Main.Standing(organization); {
-		case errors.Is(err, service.ErrNotFound):
-			gone = append(gone, organization)
-			if owes[organization] {
-				_ = b.look(ctx, organization, why{}) // said by the look, and noted until it is done
-			}
-		case err != nil:
-			said(err)
-			failed[organization] = true
-		default:
-			err := b.look(ctx, organization, why{customers: hints[organization]})
-			b.asking(organization, err)
-			failed[organization] = err != nil
-			if errors.Is(err, pay.ErrAway) {
-				away++
-			} else {
-				away = 0
+		if spent() {
+			continue
+		}
+		var err error
+		if customer == "" && n.Payment != "" {
+			customer, err = b.o.Till.Payer(ctx, n.Payment)
+			answered(err)
+			if errors.Is(err, pay.ErrMissing) {
+				err = nil
 			}
 		}
+		var organizations []string
+		switch {
+		case err != nil:
+		case of[customer] != "":
+			organizations = []string{of[customer]}
+		case customer != "":
+			var theirs []pay.Subscription
+			theirs, err = b.theirs(ctx, customer)
+			answered(err)
+			for _, one := range theirs {
+				if !slices.Contains(organizations, one.Organization) {
+					organizations = append(organizations, one.Organization)
+				}
+			}
+		}
+		b.asking(n.ID, err)
+		if err != nil {
+			said(err)
+			continue
+		}
+		if len(organizations) == 0 {
+			done = append(done, n.ID)
+			continue
+		}
+		waits[n.ID] = organizations
+		// Looked at as it is found: after all of them the time could be over, each turn anew.
+		for _, one := range organizations {
+			if !slices.Contains(hints[one], customer) {
+				add(one, customer)
+			}
+		}
+		lookAll()
 	}
 	if len(gone) > 0 {
 		list, err := b.subscriptions(ctx, "")
 		if err == nil {
-			err = b.leftOver(ctx, list)
+			err = b.leftOver(ctx, list, b.warningNotes())
 		}
 		said(err)
 		for _, one := range gone {
@@ -867,6 +919,7 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 	if b.o.Till == nil {
 		return
 	}
+	found.notes = b.warningNotes()
 	ctx, done := b.endedByStop(ctx)
 	defer done()
 	said := func(err error) {
@@ -886,7 +939,7 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 			theirs[one.Organization] = append(theirs[one.Organization], one)
 		}
 	}
-	ended := b.leftOver(ctx, all)
+	ended := b.leftOver(ctx, all, found.notes)
 	organizations, err := b.o.Main.Organizations()
 	if err != nil {
 		said(errors.Join(ended, err))
@@ -895,17 +948,17 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 	// Which seventh it is goes by the day and the id, and by nothing that the program remembers
 	// or that changes with who else there is: it may start anew each day.
 	day := uint32(asked.Unix() / int64(24*60*60))
-	// From where the last comparison stopped, and those that failed at the end.
+	// Where it begins goes by the day too: what ends the round at one of them does so at another
+	// one the next night.
 	slices.SortFunc(organizations, func(a, b service.Organization) int { return cmp.Compare(a.ID, b.ID) })
-	b.mu.Lock()
-	from, _ := slices.BinarySearchFunc(organizations, b.till.resume, func(o service.Organization, id string) int { return cmp.Compare(o.ID, id) })
-	b.till.resume = ""
-	b.mu.Unlock()
-	organizations = append(organizations[from:], organizations[:from]...)
-	failedLast(b, organizations, func(o service.Organization) string { return o.ID })
+	if n := len(organizations); n > 0 {
+		from := int(day) % n
+		organizations = append(organizations[from:], organizations[:from]...)
+	}
 	var missing []unfound
 	var stopped error
 	away, whole := 0, true
+	begun := time.Now()
 	for n, o := range organizations {
 		if ctx.Err() != nil {
 			return
@@ -913,6 +966,7 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 		kept, err := b.o.Main.Standing(o.ID)
 		if err != nil {
 			ended, whole = errors.Join(ended, err), false
+			found.unsettled[o.ID] = true
 			continue
 		}
 		goes := slices.ContainsFunc(theirs[o.ID], func(s pay.Subscription) bool { return s.State != pay.Ended })
@@ -922,6 +976,7 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 		differs, err := b.differs(kept, theirs[o.ID])
 		if err != nil {
 			ended, whole = errors.Join(ended, err), false
+			found.unsettled[o.ID] = true
 			continue
 		}
 		b.mu.Lock()
@@ -932,7 +987,6 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 		}
 		// Its failure is said by the look, and it is looked at again another night.
 		err = b.look(ctx, o.ID, why{listed: append([]pay.Subscription{}, theirs[o.ID]...), at: asked, lost: &missing})
-		b.asking(o.ID, err)
 		if err != nil {
 			found.unsettled[o.ID] = true
 		}
@@ -941,13 +995,16 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 		} else {
 			away = 0
 		}
-		if errors.Is(err, pay.ErrBusy) || away >= mostAway {
-			stopped = err
-			if n+1 < len(organizations) {
-				whole = false
-				b.mu.Lock()
-				b.till.resume = organizations[n+1].ID
-				b.mu.Unlock()
+		if away >= mostAway {
+			// The list was just read: where it can be read again, the trouble is theirs alone.
+			if _, _, again := b.o.Till.Subscriptions(ctx, "", ""); again == nil {
+				away = 0
+			}
+		}
+		if errors.Is(err, pay.ErrBusy) || away >= mostAway || time.Since(begun) >= b.comparing() {
+			stopped, whole = err, false
+			for _, left := range organizations[n+1:] {
+				found.unsettled[left.ID] = true // whether the list names it or not
 			}
 			break
 		}
@@ -961,15 +1018,22 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 	for _, one := range missing {
 		found.unsettled[one.organization] = true
 	}
-	found.whole = whole
+	found.listed = true
 	ours, err := b.anySold(all)
 	if err != nil {
 		said(err)
 		return
 	}
-	b.judge(ctx, missing, ours, whole)
+	b.judge(ctx, missing, ours, whole, found.notes)
 	return
 }
+
+// comparing is how long a comparison may go on: the night waits for it before it deletes. Who is
+// left is put off, and comes round with the day's starting place.
+func (b *Background) comparing() time.Duration { return cmp.Or(b.o.ComparingFor, shortComparison) }
+
+// shortComparison is its time where none is set.
+const shortComparison = 40 * time.Second
 
 // differs says whether Stripe's list says anything else of an organization than what is kept:
 // its state, the month that runs, its prices, its end or a change that waits.
@@ -999,7 +1063,7 @@ func (b *Background) differs(kept pay.Standing, listed []pay.Subscription) (bool
 
 func secondEmail(organization string, back pay.Money) email {
 	e := written("A second subscription was ended", "A second subscription was ended",
-		"An organization paid for two subscriptions at once. One stands: the one that is paid and goes on, or else the earlier one. The other was ended, and the days that both were paid for are given back.",
+		"An organization paid for two subscriptions at once. One of them stands and the other was ended. Given back is what was paid for it for days that another one has paid for too, and for days after its end.",
 		"", "", "Nothing has to be done. The organization, and what was given back:")
 	given := "nothing was paid twice"
 	if back.Amount > 0 {

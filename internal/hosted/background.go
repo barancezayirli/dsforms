@@ -56,6 +56,8 @@ type BackgroundOptions struct {
 	Accounts *Accounts
 	// Till is where plans and extras are paid, and nil where Stripe isn't set up.
 	Till Till
+	// ComparingFor is how long a night's comparison with Stripe may go on. 0 is a short time.
+	ComparingFor time.Duration
 
 	// Exports are the files with everything of an organization: a start takes up what was
 	// cut off, and each night removes what is past its time. Nil is none.
@@ -294,7 +296,7 @@ func (b *Background) Round(ctx context.Context) {
 	}
 	err = b.o.Orgs.Each(ctx, func(o *orgs.Org) error {
 		sum.organizations++
-		later := deletes && b.mayHavePaid(o.ID)
+		later := deletes && b.o.Till != nil
 		if later {
 			putOff = append(putOff, o.ID)
 		}

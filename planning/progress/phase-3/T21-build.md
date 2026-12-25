@@ -23,11 +23,10 @@
 - The night asks by id about those whose entry in the list differs, the marked ones and a seventh.
 - A list entry has of a price that is noted for later the id alone.
 - A comparison asks: what the list says other than what is kept (also the running month), and one in
-  seven by its id. Failed ones are asked last (in_turn.go, in memory).
-- Deleting what waits, for one that may have paid, is put off until the comparison has settled it
-  (put_off.go). The nights in a row are rows of `stripe_warnings`, one per day. Held ones aren't put off.
-
-## Sources
+  seven by its id. It begins where the day says and keeps nothing. A news turn asks failed ones last.
+- With Stripe, what waits is deleted only after the night's list was read, and not for those in it
+  that couldn't be read or has unread news (put_off.go). Held messages aren't put off. Since when
+  nothing could be deleted is a row of `stripe_warnings`.
 - The guide's event names: held against Stripe's list by the lead on 2026-12-25.
 - A customer that never was: 400 `resource_missing`, `param: customer` (lead, test account, 2026-12-25).
 - `start_date` (docs.stripe.com/api/subscriptions/object), invoice lines' `period`

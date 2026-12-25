@@ -102,7 +102,7 @@ Produces: `plan.Plan.Emails`, `plan.Extra`, `plan.Effective(plan, extras, except
 - [x] PAY-AC22
 
 ### T20 · Plans and extras come from Stripe
-Status: todo
+Status: done
 Covers: PAY-R1, PAY-R2, PAY-R3, PAY-R4, PAY-AC1, PAY-AC2, PAY-AC3, PAY-AC4, PAY-AC5
 Depends on: T18, T19
 Touches: internal/pay (new), internal/service, internal/hosted, internal/cli, hosted.go, router.go, docs/hosted.md
@@ -139,11 +139,11 @@ Produces: `pay.ReadCatalogue`; `service.TakeCatalogue`; `plan check`; `POST /str
 - PAY-R4: held by the cases of PAY-AC5
 
 #### Criteria
-- [ ] PAY-AC1
-- [ ] PAY-AC2
-- [ ] PAY-AC3
-- [ ] PAY-AC4
-- [ ] PAY-AC5
+- [x] PAY-AC1
+- [x] PAY-AC2
+- [x] PAY-AC3
+- [x] PAY-AC4
+- [x] PAY-AC5
 
 ### T21 · What is paid is what counts
 Status: todo
@@ -412,7 +412,7 @@ Produces: nothing
 - [ ] PAY-AC41
 
 ### T28 · Take everything with you
-Status: todo
+Status: done
 Covers: PAY-R20, PAY-AC33, PAY-AC34, PAY-AC35, PAY-AC41
 Depends on: none
 Touches: internal/takeout (new), internal/service, internal/hosted, internal/handler, internal/roles, hosted.go, templates, e2e, docs/hosted.md
@@ -447,10 +447,10 @@ Produces: `takeout.Write`; the "Data" tab of an organization's settings
 - PAY-R20: held by the cases of PAY-AC33, PAY-AC34, PAY-AC35, PAY-AC41
 
 #### Criteria
-- [ ] PAY-AC33
-- [ ] PAY-AC34
-- [ ] PAY-AC35
-- [ ] PAY-AC41
+- [x] PAY-AC33
+- [x] PAY-AC34
+- [x] PAY-AC35
+- [x] PAY-AC41
 
 ### T29 · Delete an organization
 Status: todo
@@ -492,7 +492,7 @@ Produces: `orgs.Remove(id)`
 - [ ] PAY-AC37
 
 ### T30 · Delete your account
-Status: todo
+Status: done
 Covers: PAY-R22, PAY-AC38, PAY-AC39
 Depends on: none
 Touches: internal/service, internal/access, internal/handler, internal/hosted, hosted.go, templates, e2e
@@ -528,8 +528,8 @@ Produces: nothing
 - PAY-R22: held by the cases of PAY-AC38, PAY-AC39
 
 #### Criteria
-- [ ] PAY-AC38
-- [ ] PAY-AC39
+- [x] PAY-AC38
+- [x] PAY-AC39
 
 ### T31 · The whole of it, on both kinds of service
 Status: todo

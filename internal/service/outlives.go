@@ -16,7 +16,6 @@ import (
 // Second is a subscription that an organization paid for beside another one.
 type Second struct {
 	Subscription, Customer, Organization string
-	Since                                time.Time // when another one began to be paid for the same days
 	At                                   time.Time // when it was noted first
 	PaidBack, Told                       bool
 	Back                                 pay.Money // what came back, where PaidBack
@@ -36,9 +35,9 @@ func (m *Main) NoteSecond(s Second) error {
 		}
 		owed = string(text)
 	}
-	_, err := m.db.Exec("INSERT INTO second_subscriptions (subscription, customer, organization, since, noted_at, owed) "+
-		"VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (subscription) DO UPDATE SET owed = excluded.owed WHERE second_subscriptions.owed = ''",
-		s.Subscription, s.Customer, s.Organization, inNanos(s.Since), dbconn.Timestamp(m.now()), owed)
+	_, err := m.db.Exec("INSERT INTO second_subscriptions (subscription, customer, organization, noted_at, owed) "+
+		"VALUES (?, ?, ?, ?, ?) ON CONFLICT (subscription) DO UPDATE SET owed = excluded.owed WHERE second_subscriptions.owed = ''",
+		s.Subscription, s.Customer, s.Organization, dbconn.Timestamp(m.now()), owed)
 	if err != nil {
 		return fmt.Errorf("note a second subscription: %w", err)
 	}
@@ -48,15 +47,13 @@ func (m *Main) NoteSecond(s Second) error {
 // Seconds are those that aren't both paid back and told of, the longest noted first.
 func (m *Main) Seconds() ([]Second, error) {
 	out, err := dbconn.All(m.db, func(sc dbconn.RowScanner) (s Second, err error) {
-		var since int64
 		var owed string
-		err = sc.Scan(&s.Subscription, &s.Customer, &s.Organization, &since, &s.At, &s.PaidBack, &s.Told, &s.Back.Amount, &s.Back.Currency, &owed)
+		err = sc.Scan(&s.Subscription, &s.Customer, &s.Organization, &s.At, &s.PaidBack, &s.Told, &s.Back.Amount, &s.Back.Currency, &owed)
 		if err == nil && owed != "" {
 			err = json.Unmarshal([]byte(owed), &s.Owed)
 		}
-		s.Since = fromNanos(since)
 		return s, err
-	}, "SELECT subscription, customer, organization, since, noted_at, paid_back, told, back_cents, back_currency, owed FROM second_subscriptions "+
+	}, "SELECT subscription, customer, organization, noted_at, paid_back, told, back_cents, back_currency, owed FROM second_subscriptions "+
 		"WHERE paid_back = 0 OR told = 0 ORDER BY noted_at, rowid LIMIT ?", mostNews)
 	if err != nil {
 		return nil, fmt.Errorf("list the second subscriptions: %w", err)
@@ -96,6 +93,29 @@ func (m *Main) Warned(trouble string) (bool, error) {
 	}
 	return warned, nil
 }
+
+// Warnings are all the troubles that were told of and aren't over, each with since when.
+func (m *Main) Warnings() (map[string]time.Time, error) {
+	type warning struct {
+		trouble string
+		at      time.Time
+	}
+	all, err := dbconn.All(m.db, func(sc dbconn.RowScanner) (w warning, err error) {
+		return w, sc.Scan(&w.trouble, &w.at)
+	}, "SELECT trouble, told_at FROM stripe_warnings LIMIT ?", mostWarnings)
+	if err != nil {
+		return nil, fmt.Errorf("list the troubles with Stripe that were told of: %w", err)
+	}
+	out := make(map[string]time.Time, len(all))
+	for _, one := range all {
+		out[one.trouble] = one.at
+	}
+	return out, nil
+}
+
+// mostWarnings bounds what one reading of them holds: there is one for each kind of trouble, and
+// one for each organization that is unknown.
+const mostWarnings = 10000
 
 // NoteWarned says that they were told, and WarningOver that the trouble is over.
 func (m *Main) NoteWarned(trouble string) error {

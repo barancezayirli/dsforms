@@ -5,8 +5,8 @@ import (
 	"time"
 )
 
-// Those that couldn't be asked about are asked last, so that a few that always fail hold up
-// nobody. Which failed is kept while the program runs.
+// Those that couldn't be asked about are asked last by a turn of the news, so that a few that
+// always fail hold up nobody. Which failed is kept while the program runs.
 
 // failedLast puts them at the end, the one that failed longest ago first.
 func failedLast[T any](b *Background, all []T, organization func(T) string) {
