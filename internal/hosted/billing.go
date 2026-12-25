@@ -51,6 +51,13 @@ func turnOf(s pay.Standing, now time.Time) time.Time {
 	return pay.NextPayment(now)
 }
 
+// endsAtOnce says that a cancellation now ends the plan at once. In the first hours of a month
+// the one that was paid for is over, and nothing of the new one is. The line of the page of
+// payment and the question before cancelling both go by it.
+func endsAtOnce(s pay.Standing, now time.Time) bool {
+	return !now.Before(pay.MonthBegins(turnOf(s, now)))
+}
+
 // live says that something is paid for: a plan, or an extra.
 func (t terms) live(now time.Time) bool { return paid(t.standing, now) && len(t.current()) > 0 }
 
@@ -173,7 +180,8 @@ func (o *Organization) payment(ctx context.Context, r *http.Request, d *handler.
 	for _, one := range t.extras {
 		what = append(what, handler.Unmarked(one.extra.Name))
 	}
-	turn := turnOf(t.standing, o.Behind.now())
+	now := o.Behind.now()
+	turn := turnOf(t.standing, now)
 	last := turn.AddDate(0, 0, -1)
 	d.Paid = true
 	d.Card = handler.CardName(t.standing.Card.Kind, t.standing.Card.Brand, t.standing.Card.Last4)
@@ -202,6 +210,9 @@ func (o *Organization) payment(ctx context.Context, r *http.Request, d *handler.
 		kept += " and its extras"
 	}
 	d.Keeps = "You keep " + kept + " until " + handler.Day(last) + "."
+	if endsAtOnce(t.standing, now) {
+		d.Keeps = "If you cancel, the plan ends at once."
+	}
 	d.Cancel, d.Ask = true, o.cancelQuestion(t, name)
 }
 
@@ -215,7 +226,7 @@ func (o *Organization) cancelQuestion(t terms, name string) handler.Question {
 	if len(t.extras) == 0 || t.price == nil {
 		text = strings.Replace(text, " and its extras", "", 1)
 	}
-	if !now.Before(pay.MonthBegins(turn)) {
+	if endsAtOnce(t.standing, now) {
 		text = "The plan ends at once. " + name + " is then on " + first + ", and nothing is deleted."
 	}
 	return handler.Question{Title: "Cancel the plan?", Text: text, Yes: "Cancel the plan", No: "Keep the plan"}
