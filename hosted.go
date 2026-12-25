@@ -73,9 +73,9 @@ const (
 	appsTogether      = 10_000
 )
 
-// stripeAt is where Stripe answers. It is a variable only for the tests, which never ask the
-// real one.
-var stripeAt = stripepay.Address
+// askStripe makes the client of Stripe. It is a variable only for the tests, which put in one of
+// their own and never ask the real one.
+var askStripe = stripepay.Real
 
 // serveHosted is main for the hosted service: with HOSTED_DIR set, there is no data file
 // of an install, and nothing of one.
@@ -94,7 +94,7 @@ func serveHosted(cfg config.Config) {
 	sweepSignIns(work, db.Accounts)
 	var till ofservice.Till // no typed nil: without Stripe there is none
 	if cfg.Hosted.StripeKey != "" {
-		client, err := stripepay.New(stripepay.Options{Key: cfg.Hosted.StripeKey, Secret: cfg.Hosted.StripeWebhookSecret, URL: stripeAt})
+		client, err := askStripe(cfg.Hosted.StripeKey, cfg.Hosted.StripeWebhookSecret)
 		if err != nil {
 			log.Fatalf("failed to set up Stripe: %v", err)
 		}

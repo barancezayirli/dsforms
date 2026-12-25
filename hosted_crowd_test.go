@@ -112,6 +112,7 @@ type crowd struct {
 	waits   []time.Duration // of whoever was answered
 	full    int             // answers that say to come again
 	trouble []string        // what no answer may be
+	told    map[string]bool // of what was thanked in a rush, each that an email is sent about
 }
 
 // theMark is that of the databases every other one is a copy of. No other is as long.
@@ -129,7 +130,7 @@ func (z size) crowdOf(t *testing.T, kind func(n int) string) *crowd {
 			t.Fatal(err)
 		}
 	}
-	c := &crowd{program: newProgram(t, z.as.path(t)), size: z, door: make(chan struct{}, atTheDoor), sent: map[string]*crowded{}, thanked: map[string]bool{},
+	c := &crowd{program: newProgram(t, z.as.path(t)), size: z, door: make(chan struct{}, atTheDoor), sent: map[string]*crowded{}, thanked: map[string]bool{}, told: map[string]bool{},
 		refused: map[string]bool{}, back: map[string]bool{}}
 	c.last = append(c.hosting(), "MCP_ENABLED=true", "MCP_ALLOW_INSECURE=true")
 	files := map[string][]byte{}
@@ -428,6 +429,9 @@ func (c *crowd) visits(client *http.Client, picks *rand.Rand, to *crowded, words
 		a = c.asks(client, "POST", path, fields, header)
 		c.notes(func() {
 			c.thanked[words], c.refused[words] = a.status == good, a.status == http.StatusServiceUnavailable
+			if a.status == good && strings.HasSuffix(path, "-f1") {
+				c.told[words] = true
+			}
 		})
 		if a.status == http.StatusServiceUnavailable && person && !regexp.MustCompile(tryAgain).MatchString(a.body) {
 			c.wrong("%s is told 503 and not to try again: %.200q", path, a.body)

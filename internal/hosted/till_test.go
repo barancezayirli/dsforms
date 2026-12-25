@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 	"testing/synctest"
 	"time"
 
@@ -323,7 +324,9 @@ func TestAMistakeHoldsUpTheWholeListAndNothingElse(t *testing.T) { // PAY-AC3, P
 	s.hears(r)
 	r.catchesUp()
 	s.is("PAY-AC3 with a mistake on sale are", s.sold(), asSetUp)
-	mail := s.hasWritten("with a mistake", 1)
+	s.hasWritten("at the first look at a mistake", 0) // it may be half of a change
+	r.catchesUp()
+	mail := s.hasWritten("with a mistake that is still there", 1)
 	s.names("the email about a mistake:", mail, "Small", "forms", "1,000")
 	if strings.Contains(mail, stripetest.Key) || strings.Contains(mail, stripetest.Secret) {
 		t.Error("PAY-R15 the email has a secret in it")
@@ -385,6 +388,158 @@ func TestOneEmailForEachNewMistake(t *testing.T) { // PAY-AC3, design E13
 	if n := len(s.written()); n > 6 {
 		t.Errorf("PAY-AC3 of two new mistakes there are %d emails", n-4)
 	}
+}
+
+// changesPrice does the first step of it: Stripe never changes a price, so there is a new one
+// first, and then the old one is archived. In between the plan has two. It gives the second step.
+func (s *shop) changesPrice(short string, cents int) (second func()) {
+	s.t.Helper()
+	old := s.price[short]
+	made := s.stripe.Does("POST", "prices", "product", s.product[short], "currency", "usd", "unit_amount", fmt.Sprint(cents), "recurring[interval]", "month", "tax_behavior", "inclusive")
+	s.price[short], _ = made["id"].(string)
+	if s.price[short] == "" {
+		s.t.Fatalf("Stripe makes no price: %v", made)
+	}
+	return func() {
+		s.t.Helper()
+		if got := s.stripe.Does("POST", "prices/"+old, "active", "false"); got["error"] != nil {
+			s.t.Fatalf("Stripe archives no price: %v", got["error"])
+		}
+	}
+}
+
+// TestAPriceIsChangedInTwoStepsWithoutAnEmail, also where the list is read between them, and the
+// night comes after. Meanwhile the old price is asked.
+func TestAPriceIsChangedInTwoStepsWithoutAnEmail(t *testing.T) { // PAY-AC3, PAY-AC1, review M2
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		s := newShop(t, 0)
+		s.from(night.Add(12 * time.Hour))
+		s.roundAt(s.now().Add(-time.Hour))
+		r := s.starts(setup{till: s.client, polls: day, clock: time.Now})
+		r.Start()
+		support.Passes(time.Minute)
+		began := s.reads()
+		second := s.changesPrice("small", 1500)
+		s.hears(r)
+		for end := time.Now().Add(time.Minute); s.reads() == began; {
+			if time.Now().After(end) {
+				t.Fatal("PAY-AC1 a minute after the news nobody has read the list, so this tests nothing")
+			}
+			support.Passes(time.Second)
+		}
+		s.is("PAY-AC3 between the two steps on sale are", s.sold(), asSetUp)
+		second()
+		s.hears(r)
+		support.Passes(time.Minute)
+		s.is("PAY-AC1 a minute after the second step on sale are", s.sold(), strings.Replace(asSetUp, "1100", "1500", 1))
+		support.Passes(13 * time.Hour) // the round is in an hour less
+		s.hasWritten("of a price that was changed", 0)
+		r.stops()
+	})
+}
+
+// TestAMistakeIsToldOnceItIsStillThereAMinuteLater, and not only in the night. After that nobody
+// asks Stripe until there is a reason, whether or not the email went out.
+func TestAMistakeIsToldOnceItIsStillThereAMinuteLater(t *testing.T) { // PAY-AC3, PAY-AC30, design E3, review M2
+	t.Parallel()
+	for what, refuses := range map[string]bool{"and is told": false, "and the mail server is away": true} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				s := newShop(t, 0)
+				s.from(night.Add(12 * time.Hour))
+				s.roundAt(s.now().Add(-time.Hour))
+				if refuses {
+					s.answers(func(string) error { return errors.New("zz the mail server is away") })
+				}
+				r := s.starts(setup{till: s.client, polls: day, clock: time.Now})
+				r.Start()
+				support.Passes(time.Minute)
+				began := s.reads()
+				s.sets("small", "forms=abc")
+				s.hears(r)
+				support.Passes(2 * time.Minute) // one for each of the two looks
+				if !refuses {
+					s.names("the email about a mistake:", s.hasWritten("two minutes after a mistake", 1), "Small", "forms", "abc")
+				}
+				support.Passes(10 * time.Hour)
+				if n := s.reads() - began; n != 2 {
+					t.Errorf("design E3 for one mistake Stripe's list was read %d times by the evening, want twice", n)
+				}
+				if refuses {
+					s.answers(nil)
+					support.Passes(time.Minute)
+				}
+				s.hasWritten("by the evening", 1)
+				r.stops()
+			})
+		})
+	}
+}
+
+// TestAMistakeFoundAtNightIsToldWithinAMinute: the look after that of the round is no night away.
+func TestAMistakeFoundAtNightIsToldWithinAMinute(t *testing.T) { // PAY-AC3, review M2
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		s := newShop(t, 0)
+		s.from(night.Add(12 * time.Hour))
+		s.roundAt(s.now().Add(-time.Hour))
+		r := s.starts(setup{till: s.client, polls: day, clock: time.Now})
+		r.Start()
+		support.Passes(time.Minute)
+		began := s.reads()
+		s.sets("small", "forms=abc")
+		s.unheard() // its news never comes
+		for end := time.Now().Add(day); s.reads() == began; {
+			if time.Now().After(end) {
+				t.Fatal("PAY-AC1 in a whole day nobody has read the list")
+			}
+			support.Passes(10 * time.Second)
+		}
+		support.Passes(time.Minute)
+		s.names("the email about it:", s.hasWritten("a minute after the night", 1), "Small", "forms", "abc")
+		r.stops()
+	})
+}
+
+// TestOnlyWhatIsStillThereIsTold: what was wrong at one look and is something else at the next.
+func TestOnlyWhatIsStillThereIsTold(t *testing.T) { // PAY-AC3, review M2
+	t.Parallel()
+	s := newShop(t, 0)
+	r := s.opens()
+	r.catchesUp()
+	s.sets("small", "forms=abc")
+	s.sets("big", "users=zz-u")
+	s.hears(r)
+	r.catchesUp()
+	s.sets("small", "forms=abd")
+	s.hears(r)
+	r.catchesUp()
+	one := s.hasWritten("with one that is still there", 1)
+	s.names("the email about that:", one, "Big", "users", "zz-u")
+	for _, not := range []string{"abc", "abd"} {
+		if strings.Contains(one, not) {
+			t.Errorf("PAY-AC3 the email says %q, which only one look has seen:\n%s", not, one)
+		}
+	}
+	r.catchesUp()
+	s.names("the email about the other:", s.hasWritten("with the other still there", 2), "Small", "abd")
+
+	// Mended between two looks, and made again: that is the first look at it once more.
+	s.sets("small", "forms=13")
+	s.sets("big", "users=zz-w")
+	s.hears(r)
+	r.catchesUp()
+	s.sets("big", "users=21")
+	s.hears(r)
+	r.catchesUp()
+	s.sets("big", "users=zz-w")
+	s.hears(r)
+	r.catchesUp()
+	s.hasWritten("with one that was mended and made again", 2)
+	r.catchesUp()
+	s.names("the email about it:", s.hasWritten("with it still there", 3), "zz-w")
 }
 
 // TestAnEmailAboutAMistakeThatIsRefusedGoesOutLater, without news and after a restart too, and
@@ -723,6 +878,59 @@ func TestNewsThatIsNotProvenLeavesNothingBehind(t *testing.T) { // PAY-AC31, PAY
 	}
 }
 
+// unread is a body that nobody may touch.
+type unread struct{ read bool }
+
+func (u *unread) Read([]byte) (int, error) { u.read = true; return 0, io.EOF }
+
+// TestNewsThatCanNotBeProvenIsNotEvenRead: its header says so already, and what somebody sends
+// with it costs nothing. What the proof takes is read, whatever else stands in the header.
+func TestNewsThatCanNotBeProvenIsNotEvenRead(t *testing.T) { // PAY-AC31, PAY-R15, review I1
+	t.Parallel()
+	s := newShop(t, 0)
+	r := s.opens()
+	r.catchesUp()
+	const sum = "5257a869e7ecebeda32affa62cdca3fa51cad7e77a0e56ff536d0ce8e108d8bd"
+	at := func(ago time.Duration) string { return fmt.Sprintf("t=%d", s.now().Add(-ago).Unix()) }
+	for what, proof := range map[string]string{
+		"without a header":                         "",
+		"with something else in it":                "zz",
+		"without a time":                           "v1=" + sum,
+		"with an empty time":                       "t=,v1=" + sum,
+		"with a time that is none":                 "t=zz,v1=" + sum,
+		"without a sum":                            at(0),
+		"with an empty sum":                        at(0) + ",v1=",
+		"with a sum of an older kind":              at(0) + ",v0=" + sum,
+		"from a second over five minutes ago":      at(5*time.Minute+time.Second) + ",v1=" + sum,
+		"from a year ago":                          at(365*day) + ",v1=" + sum,
+		"from the first second there was":          "t=1,v1=" + sum,
+		"with a time that no number is so big":     "t=99999999999999999999999,v1=" + sum,
+		"with a new time, and an old one after it": at(0) + "," + at(time.Hour) + ",v1=" + sum,
+	} {
+		body := new(unread)
+		if got := r.posts(body, proof); got < 400 || got > 499 {
+			t.Errorf("PAY-AC31 news %s is answered %d, want a refusal", what, got)
+		}
+		if body.read {
+			t.Errorf("PAY-AC31 news %s is read, and its header says that it can't be proven", what)
+		}
+	}
+	s.sets("small", "forms=14")
+	body := s.stripe.News()[s.told].Body
+	genuine := s.proof(body)
+	stamp, own, _ := strings.Cut(genuine, ",")
+	for what, proof := range map[string]string{
+		"as Stripe sends it":                     genuine,
+		"with an older kind beside it":           genuine + ",v0=" + sum,
+		"with two secrets, while one is changed": stamp + ",v1=" + sum + "," + own,
+		"from a second under five minutes ago":   stripetest.Proof(body, stripetest.Secret, s.now().Add(-5*time.Minute+time.Second)),
+	} {
+		if got := r.posts(bytes.NewReader(body), proof); got != http.StatusOK {
+			t.Errorf("PAY-R15 genuine news %s is answered %d, want 200", what, got)
+		}
+	}
+}
+
 // endless is a body that goes on, and counts how much of it is read.
 type endless struct{ read int }
 
@@ -852,5 +1060,185 @@ func TestWithoutStripeNothingOfItIsDone(t *testing.T) { // PAY-AC5, PAY-R4
 	f.is("PAY-R4 the plans are", f.list(-1, "SELECT id || forms || first FROM plans ORDER BY id"), before)
 	if told := f.all(); len(told) != 0 {
 		t.Errorf("PAY-R4 without Stripe somebody was told %q", told)
+	}
+}
+
+// TestAStopWaitsForNoAnswerOfStripe: Docker gives a stop ten seconds, and Stripe may take as long
+// for one answer. A look that the stop ends has not failed, and what it was for is looked at after
+// the next start.
+func TestAStopWaitsForNoAnswerOfStripe(t *testing.T) { // PAY-R16, PAY-AC10, review M1
+	t.Parallel()
+	for what, look := range map[string]func(r *running){
+		"the look of each minute": func(r *running) { r.LookAtStripe(context.Background()) },
+		"the round of the night":  func(r *running) { r.Round(context.Background()) },
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			if !ownprocess.Is(t) { // it reads the log
+				return
+			}
+			synctest.Test(t, func(t *testing.T) {
+				s := newShop(t, 0)
+				s.from(night.Add(12 * time.Hour))
+				r := s.starts(setup{till: s.client, clock: time.Now})
+				r.catchesUp()
+				s.sets("small", "forms=14")
+				s.hears(r)
+				mended := s.stripe.Breaks("* *", stripetest.Never)
+				asked := len(s.stripe.Asked())
+				var took time.Duration
+				said := ownprocess.Logged(func() {
+					ended := make(chan time.Time, 1)
+					go func() { look(r); ended <- time.Now() }()
+					support.Passes(3 * time.Second)
+					if len(s.stripe.Asked()) == asked {
+						t.Error("Stripe wasn't asked, so this tests nothing")
+					}
+					began := time.Now()
+					r.work.Stop()
+					took = (<-ended).Sub(began)
+				})
+				if took > time.Second {
+					t.Errorf("PAY-R16 a stop waits %v for an answer of Stripe, want a second at most", took)
+				}
+				if strings.Contains(said, "Stripe") || strings.Contains(said, "sign up") {
+					t.Errorf("PAY-R16 the log calls it a failure that a stop ended the look:\n%s", said)
+				}
+				r.stops()
+				mended()
+				r = s.starts(setup{till: s.client, clock: time.Now})
+				r.catchesUp()
+				s.is("PAY-AC10 after the next start on sale are", s.sold(), strings.Replace(asSetUp, "Small 13", "Small 14", 1))
+				r.stops()
+			})
+		})
+	}
+}
+
+// TestTheLineAboutAWrongSecretIsKeptForThat: a body that broke off says nothing of the secret, and
+// doesn't use up the one line that there is.
+func TestTheLineAboutAWrongSecretIsKeptForThat(t *testing.T) { // PAY-R15, PAY-AC31, review M3
+	t.Parallel()
+	if !ownprocess.Is(t) { // it reads the log
+		return
+	}
+	s := newShop(t, 0)
+	r := s.opens()
+	r.catchesUp()
+	s.sets("small", "forms=14")
+	body := s.stripe.News()[s.told].Body
+	breaksOff := func() {
+		t.Helper()
+		half := io.MultiReader(bytes.NewReader(body[:len(body)/2]), iotest.ErrReader(io.ErrUnexpectedEOF))
+		if got := r.posts(half, s.proof(body)); got == http.StatusOK {
+			t.Error("PAY-R14 half of the news is answered 200, so Stripe never sends it again")
+		}
+	}
+	if said := ownprocess.Logged(func() { breaksOff(); breaksOff() }); strings.Contains(said, "STRIPE_WEBHOOK_SECRET") {
+		t.Errorf("PAY-R15 of a body that broke off the log speaks of the secret:\n%s", said)
+	}
+	wrong := func() {
+		t.Helper()
+		if got := r.posts(bytes.NewReader(body), stripetest.Proof(body, "whsec_"+"another", s.now())); got < 400 || got > 499 {
+			t.Errorf("PAY-AC31 news of another secret is answered %d", got)
+		}
+	}
+	if said := ownprocess.Logged(func() { wrong(); breaksOff(); wrong() }); strings.Count(said, "STRIPE_WEBHOOK_SECRET") != 1 {
+		t.Errorf("PAY-R15 of a wrong secret, after a body that broke off and with one in between, the log says:\n%s\nwant one line that names the setting", said)
+	}
+}
+
+// TestTheLogSaysOnceThatThereIsSomethingToMend: whoever reads only the log sees why nothing new is
+// sold. What was typed isn't in it.
+func TestTheLogSaysOnceThatThereIsSomethingToMend(t *testing.T) { // PAY-AC3, PAY-R15, review M4
+	t.Parallel()
+	if !ownprocess.Is(t) { // it reads the log
+		return
+	}
+	s := newShop(t, 0)
+	r := s.opens()
+	r.catchesUp()
+	lines := func(what, wrong string, looks int, settings ...string) string {
+		t.Helper()
+		for _, one := range settings {
+			s.sets("small", one)
+		}
+		s.hears(r)
+		said := ownprocess.Logged(func() {
+			for range looks {
+				r.catchesUp()
+			}
+		})
+		n := 0
+		for line := range strings.Lines(said) {
+			if strings.Contains(line, "formward plan check") {
+				n++
+				if !strings.Contains(line, wrong+" thing") || !strings.Contains(line, "in Stripe") {
+					t.Errorf("PAY-AC3 %s the line doesn't say that %s are to mend in Stripe: %s", what, wrong, line)
+				}
+			}
+		}
+		if wrong != "" && n != 1 {
+			t.Errorf("PAY-AC3 %s %d lines of the log name \"formward plan check\", want one:\n%s", what, n, said)
+		}
+		for _, typed := range []string{"Small", "zz-f", "zz-u", "zz-w"} {
+			if strings.Contains(said, typed) {
+				t.Errorf("PAY-R15 %s the log has %q, which somebody typed:\n%s", what, typed, said)
+			}
+		}
+		return said
+	}
+	lines("at the first look at two mistakes", "2", 1, "forms=zz-f|users=zz-u")
+	s.changes("big", "name", "Big, still made up")
+	if said := lines("", "", 5); said != "" {
+		t.Errorf("PAY-AC3 at five more looks with the same two the log says once more:\n%s", said)
+	}
+	lines("with a third", "3", 3, "agents=zz-w")
+	if said := lines("", "", 2, "forms=13|users=12|agents=yes"); said != "" {
+		t.Errorf("PAY-AC3 with all of it mended the log says:\n%s", said)
+	}
+	lines("with one of them made again", "1", 2, "forms=zz-f")
+}
+
+// TestThatNobodyCanSignUpIsSaidOnceItIsKnown: at a first start there is no first plan until the
+// first look has ended, half a second later. That is no news. With none after that it is.
+func TestThatNobodyCanSignUpIsSaidOnceItIsKnown(t *testing.T) { // PAY-AC1, PAY-AC3, PAY-R16, the lead's L1
+	t.Parallel()
+	const line = "there is no first plan yet, so nobody can sign up"
+	for what, tc := range map[string]struct {
+		before func(s *shop)
+		had    bool // a list from before
+		says   int
+	}{
+		"all is right":                           {func(*shop) {}, false, 0},
+		"no plan is the first":                   {func(s *shop) { s.sets("start", "first=no") }, false, 1},
+		"there is a mistake elsewhere":           {func(s *shop) { s.sets("big", "forms=zz") }, false, 1},
+		"Stripe is away":                         {func(s *shop) { s.stripe.Breaks("* *", stripetest.Away) }, false, 1},
+		"a mistake, and a first one from before": {func(s *shop) { s.sets("big", "forms=zz") }, true, 0},
+		"Stripe is away, and one from before":    {func(s *shop) { s.stripe.Breaks("* *", stripetest.Away) }, true, 0},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			if !ownprocess.Is(t) { // it reads the log
+				return
+			}
+			s := newShop(t, 0)
+			s.sql(-1, "DELETE FROM plans")
+			if tc.had {
+				r := s.opens()
+				r.catchesUp()
+				r.stops()
+			}
+			tc.before(s)
+			s.unheard()
+			r := s.opens()
+			said := ownprocess.Logged(r.catchesUp)
+			if n := strings.Count(said, line); n != tc.says {
+				t.Errorf("PAY-AC1 after the first look the log says %d times that nobody can sign up, want %d:\n%s", n, tc.says, said)
+			}
+			if again := ownprocess.Logged(func() { r.catchesUp(); r.catchesUp() }); strings.Contains(again, line) {
+				t.Errorf("PAY-AC1 at the next looks the log says it again:\n%s", again)
+			}
+		})
 	}
 }

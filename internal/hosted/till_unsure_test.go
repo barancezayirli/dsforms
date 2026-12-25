@@ -11,9 +11,11 @@ func TestAnEmailAboutAMistakeThatMayHaveArrivedIsNotSentAgain(t *testing.T) { //
 	s.answers(func(string) error { return unsure{} })
 	r := s.opens()
 	r.catchesUp()
+	r.catchesUp() // still there, so now it is told
 	r.stops()
 	s.answers(nil)
 	r = s.opens()
+	r.catchesUp()
 	r.catchesUp()
 	s.hasWritten("after one that may have arrived", 0)
 }

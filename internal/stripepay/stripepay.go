@@ -68,6 +68,9 @@ func New(o Options) (*Client, error) {
 	return &Client{sc: stripe.NewClient(o.Key, stripe.WithBackends(backends)), secret: &secret, live: liveKey(o.Key), now: now}, nil
 }
 
+// Real is the Client of the program, which asks the real Stripe. It alone names Address.
+func Real(key, secret string) (*Client, error) { panic("todo") }
+
 // most is how long one call may take, whatever it asks of Stripe on its way.
 const most = 10 * time.Second
 
