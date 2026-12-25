@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -339,8 +340,173 @@ func TestOnePackageKnowsStripe(t *testing.T) { // PAY-R16, design §3
 	if !used {
 		t.Error("the program doesn't use Stripe's library: what is tested here is something else")
 	}
-	if got := ourImports(t, ".", "internal/pay"); len(got) != 0 {
-		t.Errorf("internal/pay imports %q, want nothing of ours", got)
+	// internal/plan is as pure (its leaf_test.go), and has the numbers that both judge by.
+	for _, got := range ourImports(t, ".", "internal/pay") {
+		if got != "internal/plan" {
+			t.Errorf("internal/pay imports %s, want nothing of ours but internal/plan", got)
+		}
+	}
+}
+
+const ofStripe = ownModule + "internal/stripepay"
+
+// fromStripes says whether a node names one of these of internal/stripepay, in a file where that
+// is imported under these names.
+func fromStripes(names map[string]bool, n ast.Node, any ...string) bool {
+	s, ok := n.(*ast.SelectorExpr)
+	if !ok || !slices.Contains(any, s.Sel.Name) {
+		return false
+	}
+	from, ok := s.X.(*ast.Ident)
+	return ok && names[from.Name]
+}
+
+// TestTheProgramAloneSaysWhereStripeIs: one function makes the client of the real Stripe, and it
+// takes no address. So no setting, no form and no message can lead the program, and our key with
+// it, to another place; and as it is a function, neither can whoever links the program.
+func TestTheProgramAloneSaysWhereStripeIs(t *testing.T) { // PAY-R15, design §5, ORG-AC28, review S1
+	t.Parallel()
+	program := func(rest string) string { return "package p\nimport \"" + ofStripe + "\"\n" + rest }
+	in := func(body string) string { return program("func f() { " + body + " }") }
+	const seam = "var askStripe = stripepay.Real"
+	// rightly are the nodes of the one declaration of askStripe, and of the calls of it.
+	rightly := func(f *ast.File, names map[string]bool) map[ast.Node]bool {
+		fine := map[ast.Node]bool{}
+		for _, d := range f.Decls {
+			g, ok := d.(*ast.GenDecl)
+			if !ok || g.Tok != token.VAR {
+				continue
+			}
+			for _, one := range g.Specs {
+				v := one.(*ast.ValueSpec)
+				if len(v.Names) == 1 && v.Names[0].Name == "askStripe" && v.Type == nil && len(v.Values) == 1 && fromStripes(names, v.Values[0], "Real") {
+					fine[v.Names[0]], fine[v.Values[0]] = true, true
+				}
+			}
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			if call, ok := n.(*ast.CallExpr); ok {
+				if to, ok := call.Fun.(*ast.Ident); ok && to.Name == "askStripe" {
+					fine[to] = true
+				}
+			}
+			return true
+		})
+		return fine
+	}
+	elsewhere := astcheck.Detector{
+		Name: "a client of Stripe that could be led elsewhere",
+		Match: func(f *ast.File) bool {
+			names := astcheck.ImportedAs(f, ofStripe)
+			fine := rightly(f, names)
+			return names["."] || anyNode(func(n ast.Node) bool { // nothing below would see what is imported so
+				if to, ok := n.(*ast.Ident); ok && to.Name == "askStripe" {
+					return !fine[to]
+				}
+				return fromStripes(names, n, "New", "Options", "Address") || fromStripes(names, n, "Real") && !fine[n]
+			})(f)
+		},
+		Positive: map[string]string{
+			"a client of its own":        in("stripepay.New(options)"),
+			"its options":                in("var o stripepay.Options"),
+			"its address":                in("ask(stripepay.Address)"),
+			"under another name":         "package p\nimport s \"" + ofStripe + "\"\nfunc f() { s.New(o) }",
+			"under none":                 "package p\nimport . \"" + ofStripe + "\"\nfunc f() { New(Options{URL: at}) }",
+			"set again":                  program(seam + "\nfunc f() { askStripe = other }"),
+			"set again where it is made": program(seam + "\nfunc init() { askStripe, at = other, there }"),
+			"given to who can set it":    program(seam + "\nfunc f() { change(&askStripe) }"),
+			"kept elsewhere":             program(seam + "\nfunc f() { ask := askStripe; ask(key, secret) }"),
+			"another in its place":       program("var askStripe = other"),
+			"none yet":                   program("var askStripe func(key, secret string) (*stripepay.Client, error)"),
+			"one of a function":          in("askStripe := other; askStripe(key, secret)"),
+			"asked beside it":            in("stripepay.Real(key, secret)"),
+			"under a second name":        program("var ask = stripepay.Real"),
+		},
+		Negative: map[string]string{
+			"its one place, and a call": program(seam + "\nfunc f() { askStripe(key, secret) }"),
+			"beside other variables":    program("var (\n\tat = 1\n\taskStripe = stripepay.Real\n)"),
+			"another package's":         "package p\nimport \"example.com/stripepay\"\nfunc f() { stripepay.New(stripepay.Options{URL: at}) }",
+			"whoever is given a client": in("var c *stripepay.Client; c.Catalogue(ctx)"),
+		},
+	}
+	for _, file := range whereFound(t, elsewhere) {
+		if !strings.HasPrefix(file, "internal/stripepay/") {
+			t.Errorf("%s makes a client of Stripe by another way than %q, or can change that", file, seam)
+		}
+	}
+	asks := astcheck.Detector{
+		Name:     "the variable for the client of the real Stripe",
+		Match:    func(f *ast.File) bool { return len(rightly(f, astcheck.ImportedAs(f, ofStripe))) > 0 },
+		Positive: map[string]string{"declared": program(seam)},
+		Negative: map[string]string{"of something else": program("var askStripe = other")},
+	}
+	if got, want := whereFound(t, asks), []string{"hosted.go", "internal/cli/hosted.go"}; !slices.Equal(slices.Sorted(slices.Values(got)), want) {
+		t.Errorf("the real Stripe is asked by %q, want by %q", got, want)
+	}
+	// In its own package the address is for Real alone.
+	own := astcheck.Detector{
+		Name: "a use of the address of Stripe outside Real",
+		Match: func(f *ast.File) bool {
+			if f.Name.Name != "stripepay" {
+				return false
+			}
+			for _, d := range f.Decls {
+				if fn, ok := d.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name == "Real" {
+					continue
+				}
+				declares := map[ast.Node]bool{}
+				if g, ok := d.(*ast.GenDecl); ok && g.Tok == token.CONST {
+					for _, one := range g.Specs {
+						for _, name := range one.(*ast.ValueSpec).Names {
+							declares[name] = true
+						}
+					}
+				}
+				found := false
+				ast.Inspect(d, func(n ast.Node) bool {
+					name, ok := n.(*ast.Ident)
+					found = found || ok && name.Name == "Address" && !declares[name]
+					return !found
+				})
+				if found {
+					return true
+				}
+			}
+			return false
+		},
+		Positive: map[string]string{"another function": "package stripepay\nconst Address = \"x\"\nfunc New(o Options) { o.URL = Address }"},
+		Negative: map[string]string{
+			"Real alone":        "package stripepay\nconst Address = \"x\"\nfunc Real(key, secret string) { New(Options{URL: Address}) }",
+			"another package's": "package p\nfunc f() { ask(Address) }",
+		},
+	}
+	for _, file := range whereFound(t, own) {
+		t.Errorf("%s: %s", file, own.Name)
+	}
+}
+
+// TestOneNumberSaysHowLongAHeldMessageMayBeKept: internal/plan and internal/pay both judge it, and
+// where each has a number of its own, one of them is changed alone.
+func TestOneNumberSaysHowLongAHeldMessageMayBeKept(t *testing.T) { // PAY-AC3, review M5
+	t.Parallel()
+	number := func(is func(n int64) bool) func(*ast.File) bool {
+		return anyNode(func(n ast.Node) bool {
+			lit, ok := n.(*ast.BasicLit)
+			if !ok || lit.Kind != token.INT {
+				return false
+			}
+			value, err := strconv.ParseInt(lit.Value, 0, 64)
+			return err == nil && is(value)
+		})
+	}
+	found := whereFound(t, astcheck.Detector{
+		Name:     "ten years in days, written out",
+		Match:    number(func(n int64) bool { return n == 3650 || n == 3651 }),
+		Positive: map[string]string{"a constant": "package p\nconst most = 3650", "in other digits": inside("less(n, 3_651)")},
+		Negative: map[string]string{"another number": "package p\nconst most = 365"},
+	})
+	if len(found) != 1 {
+		t.Errorf("PAY-AC3 how many days a held message may be kept is written out in %q, want one place", found)
 	}
 }
 
@@ -356,7 +522,7 @@ func TestNoTestAsksTheRealStripe(t *testing.T) { // PAY-R15, design §5
 				return at.MatchString(said)
 			}
 			sel, ok := n.(*ast.SelectorExpr)
-			if !ok || sel.Sel.Name != "Address" {
+			if !ok || sel.Sel.Name != "Address" && sel.Sel.Name != "Real" {
 				return false
 			}
 			pkg, ok := sel.X.(*ast.Ident)
@@ -365,6 +531,7 @@ func TestNoTestAsksTheRealStripe(t *testing.T) { // PAY-R15, design §5
 		Positive: map[string]string{
 			"written out":      inside("ask(\"https://api." + "stripe.com/v1\")"),
 			"of the program":   inside("stripepay.New(stripepay.Options{URL: stripepay.Address})"),
+			"the client of it": inside("stripepay.Real(key, secret)"),
 			"in a raw string":  "package p\nconst at = `https://files." + "stripe.com`",
 			"in other letters": "package p\nconst at = \"https://API." + "Stripe.com\"",
 		},
@@ -375,7 +542,7 @@ func TestNoTestAsksTheRealStripe(t *testing.T) { // PAY-R15, design §5
 		},
 	}
 	names.Verify(t)
-	// The one that says what the program's own address is asks nobody.
+	// The one that says what the program's own address is asks nobody: it is given no network.
 	const says = "internal/stripepay/away_test.go"
 	files := map[string]bool{}
 	for _, one := range allImports(t, ".") {

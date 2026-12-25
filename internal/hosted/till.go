@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/service"
 )
 
 // Till is what the service asks of Stripe. *stripepay.Client is one.
@@ -38,8 +40,14 @@ type atTill struct {
 	turn chan struct{}
 	// read says that this program has read what is sold since it started.
 	read bool
-	// untold is what is wrong there and whoever runs the service wasn't told of yet.
+	// seen is what the last look found wrong there, and again that one of it was new then: what
+	// one look alone has seen may be half of a change, so it is looked at once more.
+	seen  map[string]bool
+	again bool
+	// untold is what two looks found wrong and whoever runs the service wasn't told of yet.
 	untold []pay.Mistake
+	// ended says that a first look has ended, and with it whether somebody can sign up.
+	ended bool
 	// refusing says that the log has said that news was refused, since the last one that was
 	// taken: who sends false ones writes no line for each.
 	refusing atomic.Bool
@@ -54,7 +62,8 @@ func (b *Background) TakeNews(w http.ResponseWriter, r *http.Request) {
 	}
 	news, err := b.o.Till.News(r.Body, r.Header.Get("Stripe-Signature"))
 	if err != nil {
-		if b.till.refusing.CompareAndSwap(false, true) {
+		// A body that broke off says nothing of the secret.
+		if errors.Is(err, pay.ErrNotProven) && b.till.refusing.CompareAndSwap(false, true) {
 			log.Printf("Stripe: news was refused: %v. Is STRIPE_WEBHOOK_SECRET that of this address? The next ones are refused without a line", err)
 		}
 		status := http.StatusBadRequest
@@ -77,8 +86,9 @@ func (b *Background) TakeNews(w http.ResponseWriter, r *http.Request) {
 }
 
 // LookAtStripe reads what is sold where there is a reason to: this program hasn't read it since
-// it started, or news came of it since. And it tells whoever runs the service of each mistake
-// they weren't told of yet. It does nothing where Stripe isn't set up.
+// it started, or news came of it since, or the last look found something wrong that was new.
+// And it tells whoever runs the service of each mistake that two looks found and they weren't
+// told of yet. It does nothing where Stripe isn't set up.
 func (b *Background) LookAtStripe(ctx context.Context) { b.atStripe(ctx, false) }
 
 // atStripe is LookAtStripe, which with anyway reads without a reason, as the round does.
@@ -97,9 +107,39 @@ func (b *Background) atStripe(ctx context.Context, anyway bool) {
 		return
 	}
 	defer func() { <-b.till.turn }()
+	// Stripe may take longer for an answer than a stop waits.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	b.o.Work.Go("", func() {
+		select {
+		case <-b.o.Work.Stopping():
+			cancel()
+		case <-ctx.Done():
+		}
+	})
+	err := b.takeOver(ctx, anyway)
+	if err != nil && b.o.Work.Stopped() { // that has not failed: the next start looks
+		return
+	}
 	// Said once, until it is another reason or has worked again.
-	b.say("Stripe: what is sold couldn't be taken over, and stays as it was", "", b.takeOver(ctx, anyway))
+	b.say("Stripe: what is sold couldn't be taken over, and stays as it was", "", err)
+	b.sayWhoCanSignUp()
 	b.tellMistakes()
+}
+
+// sayWhoCanSignUp says once, when the first look has ended, that nobody can. At a first start
+// there is no first plan before that, which is no news.
+func (b *Background) sayWhoCanSignUp() {
+	if b.till.ended {
+		return
+	}
+	b.till.ended = true
+	switch _, err := b.o.Main.FirstPlan(); {
+	case errors.Is(err, service.ErrNotOpen):
+		log.Print(`there is no first plan yet, so nobody can sign up: it comes from the plan set up in Stripe with first=yes, and "formward plan check" says what is wrong there`)
+	case err != nil:
+		log.Print(err)
+	}
 }
 
 // takeOver reads what is sold and has it hold, or keeps what is wrong with it. The news is
@@ -110,7 +150,7 @@ func (b *Background) takeOver(ctx context.Context, anyway bool) error {
 	if err != nil {
 		return err
 	}
-	if !anyway && b.till.read && len(news) == 0 {
+	if !anyway && b.till.read && !b.till.again && len(news) == 0 {
 		return nil
 	}
 	products, err := b.o.Till.Catalogue(ctx)
@@ -127,7 +167,7 @@ func (b *Background) takeOver(ctx context.Context, anyway bool) error {
 	if err != nil {
 		return err
 	}
-	b.till.untold = untold
+	b.seenTwice(mistakes, untold)
 	ids := make([]string, len(news))
 	for i, one := range news {
 		ids[i] = one.ID
@@ -137,6 +177,26 @@ func (b *Background) takeOver(ctx context.Context, anyway bool) error {
 	}
 	b.till.read = true
 	return nil
+}
+
+// seenTwice takes what a look found wrong: of untold, those that the look before found too are
+// now to be told.
+func (b *Background) seenTwice(found, untold []pay.Mistake) {
+	key := func(one pay.Mistake) string { return one.Product + "\n" + one.String() }
+	seen, fresh := map[string]bool{}, false
+	for _, one := range found {
+		seen[key(one)] = true
+		fresh = fresh || !b.till.seen[key(one)]
+	}
+	b.till.untold = slices.DeleteFunc(untold, func(one pay.Mistake) bool { return !b.till.seen[key(one)] })
+	b.till.seen, b.till.again = seen, fresh
+	if fresh { // the log has their number alone: somebody typed what is in them
+		things := "things"
+		if len(found) == 1 {
+			things = "thing"
+		}
+		log.Printf(`Stripe: there are %d %s to mend in Stripe before what is sold there is taken over: "formward plan check" names them`, len(found), things)
+	}
 }
 
 // mostNamed is how many mistakes one email names.

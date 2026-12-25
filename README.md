@@ -135,7 +135,6 @@ for 404, 429, 500 and 503, and a line of plain text for 400.
 | | |
 |---|---|
 | **[Configuration](docs/configuration.md)** | Every environment variable, SMTP providers, spam filtering |
-| **[Hosted mode](docs/hosted.md)** | One program for many organizations; payments through Stripe take `STRIPE_KEY` and `STRIPE_WEBHOOK_SECRET`. An install needs neither |
 | **[Deployment](docs/deployment.md)** | Docker, reverse proxy, TLS, health checks |
 | **[Upgrading](docs/upgrading.md)** | From DSForms to Formward, and the way back |
 | **[Operations](docs/operations.md)** | Users, backups, and what happens when a restore fails |

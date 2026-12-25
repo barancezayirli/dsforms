@@ -71,11 +71,17 @@ const (
 	registerPerMinute = 10
 	appsFromOnePlace  = 20
 	appsTogether      = 10_000
+
+	// News of Stripe that is open at one moment, of all places and from one, and how long each
+	// has for its body.
+	mostNewsOpen   = 16
+	mostNewsOfOne  = 4
+	newsBodyWithin = 10 * time.Second
 )
 
-// stripeAt is where Stripe answers. It is a variable only for the tests, which never ask the
-// real one.
-var stripeAt = stripepay.Address
+// askStripe makes the client of Stripe. It is a variable only for the tests, which put in one of
+// their own and never ask the real one.
+var askStripe = stripepay.Real
 
 // serveHosted is main for the hosted service: with HOSTED_DIR set, there is no data file
 // of an install, and nothing of one.
@@ -94,20 +100,19 @@ func serveHosted(cfg config.Config) {
 	sweepSignIns(work, db.Accounts)
 	var till ofservice.Till // no typed nil: without Stripe there is none
 	if cfg.Hosted.StripeKey != "" {
-		client, err := stripepay.New(stripepay.Options{Key: cfg.Hosted.StripeKey, Secret: cfg.Hosted.StripeWebhookSecret, URL: stripeAt})
+		client, err := askStripe(cfg.Hosted.StripeKey, cfg.Hosted.StripeWebhookSecret)
 		if err != nil {
 			log.Fatalf("failed to set up Stripe: %v", err)
 		}
 		till = client
 	}
-	if _, err := db.FirstPlan(); errors.Is(err, service.ErrNotOpen) {
-		how := `make one with "formward plan set <plan> <setting=value>... first=yes"`
-		if till != nil {
-			how = `it comes from the plan set up in Stripe with first=yes, and "formward plan check" says what is wrong there`
+	// With Stripe the first look at it says this, once it is known.
+	if till == nil {
+		if _, err := db.FirstPlan(); errors.Is(err, service.ErrNotOpen) {
+			log.Print(`there is no first plan yet, so nobody can sign up: make one with "formward plan set <plan> <setting=value>... first=yes"`)
+		} else if err != nil {
+			log.Print(err)
 		}
-		log.Print("there is no first plan yet, so nobody can sign up: " + how)
-	} else if err != nil {
-		log.Print(err)
 	}
 
 	sending, cutSending := context.WithCancel(context.Background())
@@ -200,7 +205,9 @@ type hosting struct {
 	unfinished   ratelimit.AtOnce
 	visitorsKept ratelimit.AtOnce
 	kept         ratelimit.AtOnce
-	held         atomic.Int64
+	// newsFrom counts Stripe's news that is open, by place, and newsOpen all of it.
+	newsFrom, newsOpen ratelimit.AtOnce
+	held               atomic.Int64
 	// tests limits the test messages of an organization, whether or not it is open.
 	tests    *ratelimit.Limiter
 	signIns  handler.AuthHandler // of the whole service, given the root of each request
@@ -262,6 +269,8 @@ func newDoor(d hostedDeps) *door {
 		unfinished:   ratelimit.AtOnce{Most: unfinishedFromOnePlace},
 		visitorsKept: ratelimit.AtOnce{Most: heldAhead / maxBody},
 		kept:         ratelimit.AtOnce{Most: keptForOne},
+		newsFrom:     ratelimit.AtOnce{Most: mostNewsOfOne},
+		newsOpen:     ratelimit.AtOnce{Most: mostNewsOpen},
 		signIns:      handler.AuthHandler{Base: base, Store: d.main, Service: accounts},
 		accounts:     accounts,
 		senders:      screen.NewRepeats(sendersKnown, d.now),
@@ -296,7 +305,7 @@ func newDoor(d hostedDeps) *door {
 		staticHandler(true), success)
 	accounts.Routes(r, handler.ReadableForm(d.templates, base.AssetVer, root, readsItsOwnBody(root)))
 	if d.till != nil {
-		handler.Open(r, "Stripe, which proves each of its news").Post(stripeNews, h.behind.TakeNews)
+		handler.Open(r, "Stripe, which proves each of its news").Post(stripeNews, h.stripeTells)
 	}
 	if d.cfg.MCPEnabled {
 		handler.Open(r, agentsAsk).Handle("/mcp", h.agents())
@@ -438,6 +447,27 @@ func (h *hosting) serve(w http.ResponseWriter, r *http.Request, id string, body 
 		log.Print(err)
 		failed()
 	}
+}
+
+// stripeTells hands Stripe's news on, so much of it at one moment and each with so long for its
+// body: whoever sends some and doesn't end keeps nobody else's out, and costs little. Stripe
+// sends again what finds no place, of which nothing is read.
+func (h *hosting) stripeTells(w http.ResponseWriter, r *http.Request) {
+	busy := func() { http.Error(w, "try again", http.StatusServiceUnavailable) }
+	one, ok := h.newsFrom.Take(handler.CountedAs(r))
+	if !ok {
+		busy()
+		return
+	}
+	defer one()
+	all, ok := h.newsOpen.Take("")
+	if !ok {
+		busy()
+		return
+	}
+	defer all()
+	readUntil(w, time.Now().Add(newsBodyWithin))
+	h.behind.TakeNews(w, r)
 }
 
 // visitor hands a post to the organization whose form or waitlist it is for.
