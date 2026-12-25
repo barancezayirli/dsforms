@@ -251,7 +251,7 @@ func (b *Background) finish(ctx context.Context, organization string) (wrote boo
 		return over()
 	}
 	// An end that is noted counts here from midnight, ten hours before Stripe ends anything.
-	if !paid(kept) && !(kept.State == pay.Ended && b.now().Before(kept.PaidUntil)) {
+	if !paid(kept, b.now()) && !((kept.State == pay.Ended || kept.Over(b.now())) && b.now().Before(kept.PaidUntil)) {
 		return over()
 	}
 	told := func() (bool, error) {
