@@ -3,7 +3,10 @@ package main
 import (
 	"context"
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -12,6 +15,7 @@ import (
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // The way to a payment page: which page a link is of, what ends one, and when the way is over
@@ -37,7 +41,7 @@ func (c *counter) wayIsOver(what string) {
 
 const (
 	nothingPaid = "Nothing was paid, and nothing changed."
-	isConfirmed = "Your payment is being confirmed."
+	isConfirmed = "being confirmed"
 )
 
 // staysOpen fails unless this page is the one that can be paid.
@@ -150,24 +154,39 @@ func TestAWayThatWasPaidIsOver(t *testing.T) { // PAY-AC15, PAY-AC30, design E5,
 	}
 }
 
-// blindTill is a Stripe that says nothing of subscriptions while it is blind, and all else.
-type blindTill struct {
+// tillBefore is a Stripe at which something happens before each question about a page or a
+// subscription. An error of it is the answer.
+type tillBefore struct {
 	ofservice.Till
-	blind *atomic.Bool
+	before func(ctx context.Context, call string) error
 }
 
-func (b blindTill) Subscription(ctx context.Context, id string) (pay.Subscription, error) {
-	if b.blind.Load() {
-		return pay.Subscription{}, pay.ErrAway
+func (b tillBefore) Subscription(ctx context.Context, id string) (pay.Subscription, error) {
+	if err := b.before(ctx, "Subscription"); err != nil {
+		return pay.Subscription{}, err
 	}
 	return b.Till.Subscription(ctx, id)
 }
 
-func (b blindTill) Subscriptions(ctx context.Context, customer, after string) ([]pay.Subscription, string, error) {
-	if b.blind.Load() {
-		return nil, "", pay.ErrAway
+func (b tillBefore) Subscriptions(ctx context.Context, customer, after string) ([]pay.Subscription, string, error) {
+	if err := b.before(ctx, "Subscriptions"); err != nil {
+		return nil, "", err
 	}
 	return b.Till.Subscriptions(ctx, customer, after)
+}
+
+func (b tillBefore) ReadCheckout(ctx context.Context, page string) (pay.PageEnd, error) {
+	if err := b.before(ctx, "ReadCheckout"); err != nil {
+		return pay.PageEnd{}, err
+	}
+	return b.Till.ReadCheckout(ctx, page)
+}
+
+func (b tillBefore) EndCheckout(ctx context.Context, page string) (pay.PageEnd, error) {
+	if err := b.before(ctx, "EndCheckout"); err != nil {
+		return pay.PageEnd{}, err
+	}
+	return b.Till.EndCheckout(ctx, page)
 }
 
 // TestThatSomebodyIsBackIsAskedOfStripe: the address alone, typed by hand or loaded again, says
@@ -224,14 +243,25 @@ func TestThatSomebodyIsBackIsAskedOfStripe(t *testing.T) { // PAY-AC8, PAY-R7, f
 		mended := c.stripe.Breaks("* *", stripetest.Fails)
 		c.comes(ada, p.Back).claims(t, "PAY-AC8 while Stripe is away")
 		mended()
-		// With its word that nothing was paid, nobody is told of a payment any more.
-		c.comes(ada, p.Back).saysNone(t, "PAY-AC8 with Stripe's word", isConfirmed)
+		// With its word that nothing was paid, nobody is told of a payment any more. The page or
+		// the service itself may ask for it.
+		c.must(support.Until("the page of the plan to say nothing of a payment", func() (bool, string, error) {
+			says := mainOf(c.comes(ada, p.Back)).words
+			return !strings.Contains(says, isConfirmed), says, nil
+		}))
 		nobodyWaits(c, "Stripe's word")
 	})
 	t.Run("paid, and what began can't be read yet", func(t *testing.T) {
 		t.Parallel()
 		var blind atomic.Bool
-		blinds := func(d *hostedDeps) { d.till = blindTill{d.till, &blind} }
+		blinds := func(d *hostedDeps) {
+			d.till = tillBefore{d.till, func(_ context.Context, call string) error {
+				if blind.Load() && strings.HasPrefix(call, "Subscription") {
+					return pay.ErrAway
+				}
+				return nil
+			}}
+		}
 		c := aCounter(t, aMarchDay, blinds)
 		ada, mia := c.owner(), c.anotherOwner()
 		p := c.ofStripe("PAY-AC8", c.goesOn(ada, "small"))
@@ -242,7 +272,9 @@ func TestThatSomebodyIsBackIsAskedOfStripe(t *testing.T) { // PAY-AC8, PAY-R7, f
 		c.startsAgain(func(d *hostedDeps) { withContact(d); d.paidAt(t, c.stripe); blinds(d) })
 		plainly(mia.at("/plan")).saysAll(t, "PAY-AC8 after a restart", isConfirmed)
 		blind.Store(false)
-		c.untilItHas(ada, onSmall)
+		c.takesOver()
+		plainly(mainOf(mia.at("/plan"))).saysNone(t, "PAY-AC8 with Stripe's word", isConfirmed)
+		c.is("PAY-AC8 with Stripe's word it has", c.has(c.acme), onSmall)
 		c.pages(1)
 	})
 }
@@ -306,4 +338,177 @@ func (c *counter) nothingIsOpen(what string) {
 	if open := c.open(); len(open) != 0 {
 		c.t.Errorf("PAY-AC15 %s these pages can be paid: %+v", what, open)
 	}
+}
+
+// again is after how many seconds a page loads itself anew, 0 where it doesn't.
+func (a answer) again() (seconds int) {
+	if found := regexp.MustCompile(`data-again="(\d+)"`).FindStringSubmatch(a.body); found != nil {
+		seconds, _ = strconv.Atoi(found[1])
+	}
+	return seconds
+}
+
+// TestAnHourOfWaitingCostsLittle: three tabs of two owners stay open while Stripe says nothing, and
+// load themselves again as the page has it. Stripe is asked for all of them together, and not for
+// each load. After the first minute the page comes again less often.
+func TestAnHourOfWaitingCostsLittle(t *testing.T) { // PAY-AC8, design E2, E7, finding 4
+	t.Parallel()
+	const tens = 100
+	c := aCounter(t, aMarchDay)
+	ada, mia := c.owner(), c.anotherOwner()
+	p := c.ofStripe("PAY-AC8", c.goesOn(ada, "small"))
+	c.pays(p)
+	c.stripe.Breaks("GET *", stripetest.Fails)
+	asked := len(c.stripe.Asked())
+	link := strings.TrimPrefix(p.Back, c.site)
+	type tab struct {
+		loads func() answer
+		at    time.Time
+	}
+	back := func(v *visitor) func() answer { return func() answer { return plainly(v.lands(v.get(link))) } }
+	tabs := []*tab{{loads: back(ada)}, {loads: back(ada)}, {loads: func() answer { return plainly(mia.at("/plan")) }}}
+	first, last, began := 0, 0, c.now()
+	for c.now().Sub(began) < time.Hour {
+		next := began.Add(time.Hour)
+		for _, one := range tabs {
+			if !one.at.After(c.now()) {
+				a := one.loads()
+				if last = a.again(); last == 0 {
+					t.Fatalf("plan.pay.waits after %v the page doesn't load itself again: %.300s", c.now().Sub(began), mainOf(a).words)
+				}
+				if first == 0 {
+					first = last
+				}
+				one.at = c.now().Add(time.Duration(last) * time.Second)
+			}
+			if one.at.Before(next) {
+				next = one.at
+			}
+		}
+		if n := len(c.stripe.Asked()) - asked; n > tens {
+			t.Fatalf("design E7 after %v of waiting in three tabs Stripe was asked %d times, want tens in an hour", c.now().Sub(began), n)
+		}
+		c.itIs(next)
+	}
+	if first > 10 {
+		t.Errorf("design E2 at first the page comes again after %d seconds, want every few", first)
+	}
+	if last <= first {
+		t.Errorf("design E7 after an hour the page comes again every %d seconds, as at first (%d), want less often", last, first)
+	}
+}
+
+// TestNoPageOfThePlanWaitsLongForStripe: whoever is back from there gets an answer after a short
+// moment, whatever Stripe does, and the page of the plan alone asks nothing at all.
+func TestNoPageOfThePlanWaitsLongForStripe(t *testing.T) { // PAY-AC10, design E7, finding 4
+	t.Parallel()
+	const moment = 3 * time.Second
+	for name, of := range map[string]func(p page) string{"back": func(p page) string { return p.Back }, "left": func(p page) string { return p.Left }} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var mu sync.Mutex
+			calls, notes := 0, false
+			c := aCounter(t, aMarchDay, func(d *hostedDeps) {
+				d.till = tillBefore{d.till, func(ctx context.Context, call string) error {
+					mu.Lock()
+					defer mu.Unlock()
+					if !notes {
+						return nil
+					}
+					calls++
+					if end, is := ctx.Deadline(); !is || time.Until(end) > moment {
+						t.Errorf("design E7 by the link %q %s may take until %v (%v), want %v at most", name, call, end, is, moment)
+					}
+					return nil
+				}}
+			})
+			ada := c.owner()
+			p := c.ofStripe("PAY-AC8", c.goesOn(ada, "small"))
+			if name == "back" {
+				c.pays(p)
+			}
+			mu.Lock()
+			notes = true
+			mu.Unlock()
+			c.comes(ada, of(p))
+			mu.Lock()
+			defer mu.Unlock()
+			if calls == 0 {
+				t.Errorf("PAY-AC9 by the link %q Stripe isn't asked", name)
+			}
+		})
+	}
+	t.Run("the page of the plan, while Stripe hangs", func(t *testing.T) {
+		t.Parallel()
+		var hangs atomic.Bool
+		free := make(chan struct{})
+		defer close(free)
+		c := aCounter(t, aMarchDay, func(d *hostedDeps) {
+			d.till = tillBefore{d.till, func(ctx context.Context, _ string) error {
+				if hangs.Load() {
+					select {
+					case <-free:
+					case <-ctx.Done():
+					}
+					return pay.ErrAway
+				}
+				return nil
+			}}
+		})
+		ada, mia := c.owner(), c.anotherOwner()
+		p := c.ofStripe("PAY-AC8", c.goesOn(ada, "small"))
+		c.pays(p)
+		mended := c.stripe.Breaks("GET *", stripetest.Fails)
+		c.comes(ada, p.Back).saysAll(t, "plan.pay.waits", isConfirmed)
+		hangs.Store(true)
+		mended()
+		got := make(chan answer, 1)
+		go func() { got <- mia.get(mia.root + "/admin/plan") }()
+		// Far more than a page takes on a busy computer, and less than any question to Stripe may.
+		support.Within(t, 5*time.Second, got, "the page of the plan while Stripe hangs")
+	})
+}
+
+// TestTheNumberThatCameInIsSaidWhoeverLetThemIn: the news was faster than she was. All count that
+// came in since the page was opened, also what was sent while she paid. It is said once.
+func TestTheNumberThatCameInIsSaidWhoeverLetThemIn(t *testing.T) { // PAY-AC7, PAY-AC8, plan.choose.done, finding 6
+	t.Parallel()
+	for later, want := range map[int]string{0: "Your 3 waiting messages are in the inbox.", 1: "Your 4 waiting messages are in the inbox."} {
+		t.Run(fmt.Sprint(later, " more while she paid"), func(t *testing.T) {
+			t.Parallel()
+			c := aCounter(t, aMarchDay)
+			ada := c.owner()
+			c.waitsSince(1, "zz-acme-f", "", 3)
+			p := c.ofStripe("PAY-AC7", c.goesOn(ada, "small"))
+			c.waitsSince(0, "zz-acme-f", "", later)
+			c.pays(p)
+			c.takesOver()
+			c.behind.Round(t.Context()) // lets in what the news left waiting
+			c.settled()
+			if in := c.cameIn(); len(in) != 3+later {
+				t.Fatalf("PAY-AC7 with the news and the night %d came in, so this tests nothing", len(in))
+			}
+			c.passes(time.Minute)
+			c.comes(ada, p.Back).saysAll(t, "plan.choose.done after the news", "Acme zz-acme is on the Small plan now.", want)
+			c.comes(ada, p.Back).saysNone(t, "plan.choose.done, a second time", "plan now", "in the inbox")
+		})
+	}
+}
+
+// TestWhereNothingIsPaidNextNoDayOfItIsNamed: it ends with the month, as somebody had it at Stripe.
+// What is said then, if anything, is until when it runs.
+func TestWhereNothingIsPaidNextNoDayOfItIsNamed(t *testing.T) { // PAY-AC25, PAY-R8, finding 7
+	t.Parallel()
+	c := aCounter(t, aMarchDay)
+	ada := c.owner()
+	c.buys(ada, "small").saysAll(t, "plan.choose.done", "Next payment on April 1, 2027.")
+	id := fmt.Sprint(c.inStripe("GET", "subscriptions", "limit", "1")["data"].([]any)[0].(map[string]any)["id"])
+	c.inStripe("POST", "subscriptions/"+id, "cancel_at_period_end", "true")
+	c.takesOver()
+	a := plainly(mainOf(ada.at("/plan")))
+	a.saysAll(t, "PAY-AC25", "is on the Small plan")
+	a.saysNone(t, "PAY-AC25 where the plan ends with the month", "Next payment on", "April 1, 2027")
+	c.inStripe("POST", "subscriptions/"+id, "cancel_at_period_end", "false")
+	c.takesOver()
+	plainly(ada.at("/plan")).saysAll(t, "PAY-R8 taken back", "Next payment on April 1, 2027.")
 }

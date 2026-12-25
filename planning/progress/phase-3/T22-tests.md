@@ -55,3 +55,12 @@ Findings 1, 2, 3 and 5: `hosted_pay_way_test.go`, with `TestWhatIsWrittenLaterIs
 - `CameBack` is written once Stripe says that the page was paid, also where the subscription can't be read yet: then every owner reads that it is being confirmed, after a restart too. Where Stripe says nothing at all, the same is on the page, as `TestBackBeforeStripesWord` has it, and it isn't written down. It goes with Stripe's word that nothing was paid.
 - A way is over with the look that takes its payment over, with a page that Stripe says has ended unpaid, and with a subscription that has ended: then the first press opens another page.
 - The page of an owner who is one no more goes on (design E17). That a page ends with its organization is T29's: nothing deletes one yet.
+
+Findings 4, 6, 7, 8 and the lead's L1: the same file, `internal/hosted/await_test.go`, `internal/hosted/pay_named_test.go`, `e2e/pay.spec.ts`. Gone over against a rough build of all of it that makes them green, in a browser and with -race too.
+
+- Coming back asks Stripe once, and then `AwaitPayment` alone asks: every few seconds for a minute, tens of times in the hour after it, more seldom then, and never after the page's time. Asked for after that time it does nothing.
+- "A short moment" is 3 seconds for all that one answer asks, by both links. The page of the plan by itself asks nothing.
+- The words after the first minute are mine: "Your payment is still being confirmed. This goes on by itself, and you can leave this page." Between one minute and an hour either sentence is right.
+- The number of messages that came in is counted from the opening of the page to the first coming back, whoever let them in, and said once. The way itself is forgotten by then, so the number has a place of its own. A restart between the two is not asked for.
+- Where the plan ends with the month the page names no next payment. T26's words, "Small plan until March 31, 2027.", would fit; none is asked for here.
+- `TestWhoIsBackFromThePaymentPageHasItWithinSeconds` has it paid first and Stripe silent, since nobody waits any more for a page on which nothing was paid.
