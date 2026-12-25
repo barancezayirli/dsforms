@@ -248,7 +248,8 @@ CREATE TABLE IF NOT EXISTS subscriptions (
     card_last4      TEXT NOT NULL DEFAULT '',
     asked           INTEGER NOT NULL DEFAULT 0,
     paid_plan       INTEGER NOT NULL DEFAULT 0, -- the organization's plan is one that was paid
-    falls           INTEGER NOT NULL DEFAULT 0 -- set only within the write that leaves that plan
+    falls           INTEGER NOT NULL DEFAULT 0, -- set only within the write that leaves that plan
+    stopped         TEXT NOT NULL DEFAULT '[]' -- products of the extras that an owner stopped (changes.go)
 );
 
 -- The one way to the payment page that is open for an organization (checkouts.go). Times are
@@ -532,6 +533,7 @@ func migrate(tx *sql.Tx) error {
 		return fmt.Errorf("run migrations: %w", err)
 	}
 	if err := dbconn.Alter(tx, []string{
+		"ALTER TABLE subscriptions ADD COLUMN stopped TEXT NOT NULL DEFAULT '[]'",
 		"ALTER TABLE addresses ADD COLUMN added_at DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00'",
 		"ALTER TABLE members ADD COLUMN used INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE organizations ADD COLUMN to_make INTEGER NOT NULL DEFAULT 0",

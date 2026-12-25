@@ -245,18 +245,19 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 		o.buy(ctx, w, r, t, change, time.Unix(made.At, 0).UTC(), nil, func(says changeShows) { o.showChange(ctx, w, r, says) })
 		return
 	}
-	o.later(ctx, w, r, change)
+	o.later(ctx, w, r, t, change, o.Root+"/admin/plan")
 }
 
-// later notes what was chosen for the 1st, and says where Stripe did not take it.
-func (o *Organization) later(ctx context.Context, w http.ResponseWriter, r *http.Request, change service.PaidChange) {
-	if err := o.Main.KeepPaidChange(o.ID, change); err != nil {
+// later is the one way in which a press ends that changes nothing before the next 1st: what was
+// chosen is written down, Stripe is asked, and page says what came of it.
+func (o *Organization) later(ctx context.Context, w http.ResponseWriter, r *http.Request, t terms, change service.PaidChange, page string) {
+	if err := o.writeDown(t, change); err != nil {
 		o.Broke(w, err)
 		return
 	}
 	looked := o.Behind.askAll(ctx, o.ID, why{})
 	if looked != nil {
-		log.Printf("organization %s: after a plan was changed: %v", o.ID, looked)
+		log.Printf("organization %s: after something was chosen: %v", o.ID, looked)
 	}
 	left, err := o.Main.PaidChange(o.ID)
 	if err != nil {
@@ -276,13 +277,13 @@ func (o *Organization) later(ctx context.Context, w http.ResponseWriter, r *http
 			o.read(change.Key)
 		}
 	}
-	http.Redirect(w, r, o.Root+"/admin/plan", http.StatusSeeOther)
+	http.Redirect(w, r, page, http.StatusSeeOther)
 }
 
 // buy takes what was named for something that begins at once. added are the extras that were
 // chosen, none for a plan, and again shows the page that they were chosen on.
 func (o *Organization) buy(ctx context.Context, w http.ResponseWriter, r *http.Request, t terms, change service.PaidChange, at time.Time, added []service.Extra, again func(changeShows)) {
-	if err := o.Main.KeepPaidChange(o.ID, change); err != nil {
+	if err := o.writeDown(t, change); err != nil {
 		o.Broke(w, err)
 		return
 	}
@@ -499,7 +500,7 @@ func (o *Organization) notes(t terms, chosen service.Plan, turn time.Time) (all 
 	for _, one := range t.extras {
 		name := handler.Unmarked(one.extra.Name)
 		if !slices.ContainsFunc(staying, func(b bought) bool { return b.extra.ID == one.extra.ID }) {
-			all = append(all, name+" stops after "+handler.Day(turn.Add(-24*time.Hour))+", as you chose before.")
+			all = append(all, name+" until "+handler.Day(turn.Add(-24*time.Hour))+", as you chose before.")
 		} else if t.note != nil && len(t.note) == 0 {
 			all = append(all, "With this choice "+name+" goes on.")
 		}
@@ -664,30 +665,19 @@ func (o *Organization) Keep(w http.ResponseWriter, r *http.Request) {
 		to()
 		return
 	}
+	// Where all there is was stopped, to keep the plan is to keep that.
+	if t.price == nil && len(t.staying()) == 0 {
+		t.stopped = nil
+	}
 	change := service.PaidChange{Key: uuid.NewString(), Kind: service.ChangeKeep, Turn: pay.NextPayment(now), Before: t.note, After: t.then(t.price), Held: t.current()}
 	if samePrices(change.After, t.current()) {
 		change.After = nil
 	}
-	if err := o.Main.KeepPaidChange(o.ID, change); err != nil {
-		o.Broke(w, err)
-		return
+	page := o.Root + "/admin/plan"
+	if billing {
+		page = o.billingPage()
 	}
-	if err := o.Behind.askAll(ctx, o.ID, why{}); err != nil {
-		log.Printf("organization %s: after the plan was kept: %v", o.ID, err)
-		o.Behind.AwaitPayment(o.ID)
-		to()
-		return
-	}
-	after, err := o.terms()
-	if err != nil {
-		o.Broke(w, err)
-		return
-	}
-	if !after.done(keeping(after, after.current(), change.Before)) {
-		flash.Set(w, o.SecretKey, o.Root, "error", couldNotBe)
-		o.read(change.Key)
-	}
-	to()
+	o.later(ctx, w, r, t, change, page)
 }
 
 // changing puts on the page of the plan what an owner has chosen and what is noted.

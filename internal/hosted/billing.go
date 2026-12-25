@@ -37,11 +37,6 @@ func (o *Organization) billingPage() string { return o.Root + "/admin/plan/payme
 // notReached is said where Stripe didn't answer a press, and so nothing is known of what holds.
 const notReached = "We can't reach our payment provider right now. Look again in a few minutes."
 
-// ends says that nothing is paid after the month that runs.
-func ends(s pay.Standing) bool {
-	return len(s.Next) == 0 && !s.NextAt.IsZero() && !s.NextAt.After(s.PaidUntil)
-}
-
 // turnOf is the next 1st at which something is paid or ends: the end of what is paid, or, where
 // that is over because the news of the last payment was lost, the next one there is.
 func turnOf(s pay.Standing, now time.Time) time.Time {
@@ -185,7 +180,7 @@ func (o *Organization) payment(ctx context.Context, r *http.Request, d *handler.
 			d.SendToMe = true
 		}
 	}
-	if ends(t.standing) {
+	if t.cancelled() {
 		until := what[0]
 		if t.price == nil { // an extra alone is the plan that is cancelled
 			until += " plan"
@@ -195,7 +190,19 @@ func (o *Organization) payment(ctx context.Context, r *http.Request, d *handler.
 		d.Ends = "Your plan ends on " + handler.Day(last) + ". After that " + name + " is on " + t.planOf(nil).Name + ", and nothing is deleted."
 		return
 	}
+	// What was stopped by itself is not of every month: until when it works is said after it.
+	var stopping []string
+	for _, one := range t.extras {
+		if t.ends(one) {
+			stopping = append(stopping, handler.Unmarked(one.extra.Name))
+			what = slices.DeleteFunc(what, func(name string) bool { return name == stopping[len(stopping)-1] })
+			sum.Amount -= one.price.Sum.Amount
+		}
+	}
 	d.Says = sqlfile.List(what) + ", " + sum.Shown() + " every month."
+	if len(stopping) > 0 {
+		d.Says += " " + sqlfile.List(stopping) + " until " + handler.Day(last) + "."
+	}
 	d.Next = handler.FullDay(turn)
 	kept := "the plan"
 	if len(t.extras) > 0 && t.price != nil {
@@ -316,7 +323,7 @@ func (o *Organization) Cancel(w http.ResponseWriter, r *http.Request) {
 			o.Broke(w, err)
 			return
 		}
-		if !t.live(o.Behind.now()) || ends(t.standing) {
+		if !t.live(o.Behind.now()) || t.cancelled() {
 			to()
 			return
 		}
@@ -339,7 +346,7 @@ func (o *Organization) Cancel(w http.ResponseWriter, r *http.Request) {
 		o.Broke(w, err)
 		return
 	}
-	if !t.live(o.Behind.now()) || ends(t.standing) && !pending(t.change) {
+	if !t.live(o.Behind.now()) || t.cancelled() {
 		to()
 		return
 	}
@@ -347,23 +354,5 @@ func (o *Organization) Cancel(w http.ResponseWriter, r *http.Request) {
 	turn := pay.NextPayment(at)
 	change := service.PaidChange{Key: uuid.NewString(), Kind: service.ChangeLess, Plan: t.planOf(nil).ID,
 		Turn: turn, Until: confirmableUntil(at, turn), Before: t.note, After: []pay.Price{}, Held: t.current()}
-	if err := o.Main.KeepPaidChange(o.ID, change); err != nil {
-		o.Broke(w, err)
-		return
-	}
-	if err := o.Behind.askAll(ctx, o.ID, why{}); err != nil {
-		log.Printf("organization %s: after the plan was cancelled: %v", o.ID, err)
-		o.Behind.AwaitPayment(o.ID)
-		to()
-		return
-	}
-	now, err := o.terms()
-	if err != nil {
-		o.Broke(w, err)
-		return
-	}
-	if !pending(now.change) && now.live(o.Behind.now()) && !ends(now.standing) {
-		flash.Set(w, o.SecretKey, o.Root, "error", couldNotBe)
-	}
-	to()
+	o.later(ctx, w, r, t, change, o.billingPage())
 }

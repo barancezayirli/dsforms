@@ -11,7 +11,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/pay"
@@ -402,6 +401,8 @@ func (o *Organization) addAtOnce(ctx context.Context, w http.ResponseWriter, r *
 		show(t, changeShows{})
 		return
 	}
+	// One that is added is not stopped.
+	t.stopped = slices.DeleteFunc(t.stopped, func(product string) bool { return product == x.Product })
 	now := o.Behind.now()
 	turn := pay.NextPayment(now)
 	change := service.PaidChange{Key: made.Key, Kind: service.ChangeMore, Plan: x.ID, Turn: turn, Until: confirmableUntil(now, turn), Before: t.note,
@@ -505,26 +506,11 @@ func (o *Organization) stopOrKeep(ctx context.Context, w http.ResponseWriter, r 
 	}
 	change := service.PaidChange{Key: uuid.NewString(), Kind: service.ChangeLess, Plan: one.extra.ID, Turn: pay.NextPayment(o.Behind.now()),
 		Before: t.note, After: after, Held: t.current()}
-	if err := o.Main.KeepPaidChange(o.ID, change); err != nil {
-		o.Broke(w, err)
-		return
+	t.stopped = slices.DeleteFunc(t.stopped, func(product string) bool { return product == one.price.Product })
+	if stop {
+		t.stopped = append(t.stopped, one.price.Product)
 	}
-	if err := o.Behind.askAll(ctx, o.ID, why{}); err != nil {
-		log.Printf("organization %s: after an extra was stopped or kept: %v", o.ID, err)
-		o.Behind.AwaitPayment(o.ID)
-		o.toPlan(w, r)
-		return
-	}
-	now, err := o.terms()
-	if err != nil {
-		o.Broke(w, err)
-		return
-	}
-	// What is noted for a month that has begun here holds already.
-	if !sameNote(now.stripes, after) && !(now.stripes == nil && after != nil && samePrices(now.current(), after)) {
-		flash.Set(w, o.SecretKey, o.Root, "error", couldNotBe)
-	}
-	o.toPlan(w, r)
+	o.later(ctx, w, r, t, change, o.Root+"/admin/plan")
 }
 
 // usedEmails is the row of the emails of the month on the page of the plan, where Stripe is set up
@@ -600,38 +586,6 @@ func addsEmail(main *service.Main, id string, now time.Time) (string, error) {
 		return root + "/admin/plan/extras/" + would[0], nil
 	}
 	return root + "/admin/plan", nil
-}
-
-// tellGone tells of extras that an owner had chosen to keep and that Stripe ended all the same:
-// whoever runs the service, and each owner, each once. done is false while an email is still to
-// go out.
-func (b *Background) tellGone(change service.PaidChange, organization string, gone []service.Extra) (done bool, err error) {
-	if b.o.Accounts == nil {
-		return true, nil
-	}
-	of, err := b.o.Main.Organization(organization)
-	if err != nil {
-		return false, err
-	}
-	members, err := b.o.Main.Members(organization)
-	if err != nil {
-		return false, err
-	}
-	root, ok := urlsafe.Root(organization)
-	if !ok {
-		return false, service.ErrNotFound
-	}
-	var names []string
-	for _, one := range gone {
-		names = append(names, handler.Unmarked(one.Name))
-	}
-	title := sqlfile.List(names) + " could not be kept"
-	says := handler.Isolate(sender.OneLine(of.Name, sender.BreaksOrTurns)) + " chose before " + handler.Day(change.Turn) + " to keep " + sqlfile.List(names) +
-		". We could not reach our payment provider in time, so it stopped as was noted before, and nothing is charged for it. You can add it again on the page of your plan."
-	runner := goneRunnerEmail(organization, of.Name, sqlfile.List(names), change.Turn)
-	owner := written(title, title, says, "See your plan", b.o.Accounts.at(root+"/admin/plan"), "")
-	return b.tellOfATurn("formward.gone/"+organization+"/"+sqlfile.List(names)+"/"+change.Turn.UTC().Format(time.DateOnly),
-		"an extra that was not kept", runner, owner, members), nil
 }
 
 func goneRunnerEmail(organization, name, extras string, missed time.Time) email {
