@@ -282,17 +282,28 @@ func (b *Background) undoPaidBack(ctx context.Context, organization string, sub 
 	}
 	want := pay.Due(sub, b.now())
 	ended := sub.State == pay.Ended || len(want) == 0
-	for _, m := range pay.Months(sub, b.now()) {
-		if err := b.giveBackBeyond(ctx, organization, sub.ID, m.Payment, m.Should, ended); err != nil {
-			return err
+	back := func(sub pay.Subscription) error {
+		for _, m := range pay.Months(sub, b.now()) {
+			if err := b.giveBackBeyond(ctx, organization, sub.ID, m.Payment, m.Should, ended); err != nil {
+				return err
+			}
 		}
-	}
-	if sub.State == pay.Ended {
 		return nil
 	}
-	// Nothing is left of it, so it has ended. What the month was charged went back above.
+	if err := back(sub); err != nil || sub.State == pay.Ended {
+		return err
+	}
+	// Nothing is left of it, so it has ended. A month that Stripe has made and not charged yet is
+	// never charged then, and what a credit paid of it is there only now.
 	if len(want) == 0 {
-		return b.endPaidBack(ctx, organization, sub.ID)
+		if err := b.endPaidBack(ctx, organization, sub.ID); err != nil {
+			return err
+		}
+		is, err := b.o.Till.Subscription(ctx, sub.ID)
+		if err != nil {
+			return err
+		}
+		return back(is)
 	}
 	if sub.State != pay.Active || samePrices(want, sub.Prices) {
 		return nil

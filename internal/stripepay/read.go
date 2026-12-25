@@ -369,7 +369,7 @@ func (c *Client) Subscription(ctx context.Context, id string) (pay.Subscription,
 			return pay.Subscription{}, err
 		}
 	}
-	if out.Payments, err = c.paid(ctx, have, out.Customer, s.ID, last); err != nil {
+	if out.Payments, err = c.paid(ctx, have, out.Customer, s.ID, s.Status == stripe.SubscriptionStatusCanceled, last); err != nil {
 		return pay.Subscription{}, err
 	}
 	return out, nil
@@ -488,11 +488,26 @@ func (c *Client) onBalance(ctx context.Context, customer string) (map[string]int
 
 // byCredit is how much of an invoice a credit paid: what was asked for, beyond what was taken.
 // A change asks for its total; of a month charged are its own lines, without what was carried over.
+// A draft has taken nothing yet, and a credit has of it what its total is short of its lines, also
+// where that is more than they ask: the rest reaches the balance only when it is charged.
 func byCredit(i *stripe.Invoice, charged int64) int64 {
 	if i.BillingReason == stripe.InvoiceBillingReasonSubscriptionUpdate {
 		charged = i.Total
 	}
+	if i.Status == stripe.InvoiceStatusDraft {
+		return max(charged-i.Total, 0)
+	}
 	return max(charged-i.AmountPaid, 0)
+}
+
+// stranded says that an invoice is a draft that Stripe will never charge, as the month is whose
+// subscription was ended in the hour before: what a credit paid of it is on it for good.
+func (c *Client) stranded(ctx context.Context, i *stripe.Invoice) (bool, error) {
+	if i.Status != stripe.InvoiceStatusDraft || i.AutoAdvance {
+		return false, nil
+	}
+	_, _, charged, _, _, err := c.charged(ctx, i)
+	return byCredit(i, charged) > 0, err
 }
 
 // payment is an invoice that was paid, without what became of its money.
@@ -508,6 +523,10 @@ func (c *Client) payment(ctx context.Context, have known, i *stripe.Invoice) (pa
 	}
 	p.From, p.Until, p.Charged = from, until, charged
 	p.ByCredit = byCredit(i, charged)
+	if i.Status == stripe.InvoiceStatusDraft {
+		p.Charged = p.ByCredit   // the rest is never asked for
+		p.At = moment(i.Created) // it was made then, and is never paid
+	}
 	if !p.Change {
 		left = nil
 	}
@@ -699,11 +718,24 @@ func (c *Client) returned(ctx context.Context, customer string, each func(*strip
 // paid are the last paid invoices of a subscription and each earlier one of which money was
 // paid back or is disputed, the newest first. The customer's charges say which those are, in
 // one list; each of them costs one request more, which finds its invoice.
-func (c *Client) paid(ctx context.Context, have known, customer, subscription string, last []*stripe.Invoice) ([]pay.Payment, error) {
+func (c *Client) paid(ctx context.Context, have known, customer, subscription string, ended bool, last []*stripe.Invoice) ([]pay.Payment, error) {
 	var out []pay.Payment
 	for _, one := range last {
-		if one.Status != stripe.InvoiceStatusPaid || len(out) == payments {
+		if len(out) == payments {
 			continue
+		}
+		if one.Status != stripe.InvoiceStatusPaid {
+			// Of one that is stranded nothing was taken, and only what a credit paid of it counts.
+			lost := false
+			if ended {
+				var err error
+				if lost, err = c.stranded(ctx, one); err != nil {
+					return nil, err
+				}
+			}
+			if !lost {
+				continue
+			}
 		}
 		p, err := c.payment(ctx, have, one)
 		if err != nil {
