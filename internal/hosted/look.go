@@ -248,12 +248,21 @@ func (b *Background) sold(all []pay.Subscription) (out []pay.Subscription, err e
 	return out, nil
 }
 
+// farOff is an end that is after every payment.
+var farOff = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+
 // paidBeside is from when on days of one are paid for by one of these too: the first day of the
 // earliest of their payments that shares days with one of its own, zero where none does. One that
 // began earlier and never paid for those days counts for nothing.
 func paidBeside(one pay.Subscription, others []pay.Subscription) (since time.Time) {
 	for _, other := range others {
-		for _, theirs := range other.Payments {
+		payments := other.Payments
+		// Where Stripe names no payment of one that is active, its month is paid all the same,
+		// since it began. A late one has no such month.
+		if len(payments) == 0 && other.State == pay.Active {
+			payments = []pay.Payment{{From: other.Began, Until: farOff, Sum: pay.Money{Amount: 1}}}
+		}
+		for _, theirs := range payments {
 			shares := slices.ContainsFunc(one.Payments, func(own pay.Payment) bool {
 				return theirs.From.Before(own.Until) && own.From.Before(theirs.Until)
 			})
