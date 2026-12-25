@@ -70,7 +70,7 @@ The organization is in the address, never remembered beside it: two tabs can sho
 
 | | Case | What happens |
 |---|---|---|
-| E1 | A record's id of another organization, on any page or tool | not found, the same as an id that never was. What can be pressed twice (removing a member, taking an invite back, letting in or deleting a held message, leaving) answers a second press as done, and such an id gets exactly that answer too: nothing changes and nothing is told (lead, 2026-12-24, from the walkthrough) |
+| E1 | A record's id of another organization, on any page or tool | not found, the same as an id that never was. What can be pressed twice answers the second press as that button always has: removing a member, taking an invite back and leaving say that it is done; letting in or deleting a held message, and deleting a rule, lead on and say that it is no longer there; deleting anything else is not found. An id of another organization gets exactly the answer of one that never was: nothing changes and nothing is told (lead, 2026-12-24, from the walkthrough) |
 | E2 | A session, token or invite whose person was removed a moment ago | refused at the next request; roles are read each time, never kept |
 | E3 | An organization's database can't be opened | only that one answers "Something went wrong"; a visitor's message gets a 503 and is not told "ok" |
 | E4 | The program dies between saving and copying the count | the message and its organization's tally are there, written in one step; the next message or the nightly round copies the tally. It only goes up within a month |
