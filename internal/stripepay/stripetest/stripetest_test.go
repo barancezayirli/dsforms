@@ -655,3 +655,80 @@ func TestAPaymentIsPaidBackOnceItsDisputeIsWon(t *testing.T) { // PAY-R16, desig
 		}
 	}
 }
+
+// TestWhatIsPutBack: after a change that was given back Stripe goes on counting it as paid. Put back
+// with "none" the same change costs nothing. With "create_prorations" two lines wait for the next
+// invoice, with which it costs nothing either, and once they are deleted it costs what it did. So
+// the real Stripe answered on 2026-12-25 (planning/research/phase-3-stripe.md).
+func TestWhatIsPutBack(t *testing.T) { // PAY-AC29, T27 H4
+	t.Parallel()
+	for how, want := range map[string]struct{ lines int }{"none": {0}, "create_prorations": {2}} {
+		s := New(t)
+		s.Advance(time.Date(2027, time.March, 20, 12, 0, 0, 0, time.UTC))
+		_, small := s.Sells("Small", 1100, nil)
+		_, big := s.Sells("Big", 3300, nil)
+		customer, sub := s.Bought("org-a", Good, small)
+		item := s.Does("GET", "subscriptions/"+sub)["items"].(map[string]any)["data"].([]any)[0].(map[string]any)["id"].(string)
+		costs := func() float64 {
+			return s.Does("POST", "invoices/create_preview", "subscription", sub, "subscription_details[items][0][id]", item, "subscription_details[items][0][price]", big, "subscription_details[proration_behavior]", "always_invoice")["amount_due"].(float64)
+		}
+		waits := func() (ids []string) {
+			for _, one := range s.Does("GET", "invoiceitems", "customer", customer, "pending", "true")["data"].([]any) {
+				ids = append(ids, one.(map[string]any)["id"].(string))
+			}
+			return ids
+		}
+		before := costs()
+		s.Does("POST", "subscriptions/"+sub, "items[0][id]", item, "items[0][price]", big, "proration_behavior", "always_invoice", "payment_behavior", "error_if_incomplete")
+		s.Does("POST", "refunds", "payment_intent", s.Does("GET", "charges", "customer", customer)["data"].([]any)[0].(map[string]any)["payment_intent"].(string))
+		s.Does("POST", "subscriptions/"+sub, "items[0][id]", item, "items[0][price]", small, "proration_behavior", how)
+		if is := priceOfIt(s.Does("GET", "subscriptions/"+sub)); is != small {
+			t.Errorf("put back with %s it is for %v", how, is)
+		}
+		if got := costs(); got != 0 {
+			t.Errorf("put back with %s the same change costs %v, want nothing", how, got)
+		}
+		lines := waits()
+		if len(lines) != want.lines {
+			t.Errorf("put back with %s %d lines wait, want %d", how, len(lines), want.lines)
+		}
+		for _, one := range lines {
+			if got := s.Does("DELETE", "invoiceitems/"+one); got["deleted"] != true {
+				t.Errorf("a line that waits is not deleted: %v", got)
+			}
+			if got, _ := s.Does("DELETE", "invoiceitems/"+one)["error"].(map[string]any); got["code"] != "resource_missing" {
+				t.Errorf("deleted twice it is %v", got)
+			}
+		}
+		if got := costs(); how != "none" && got != before {
+			t.Errorf("with its lines deleted the same change costs %v, want %v", got, before)
+		}
+		s.Advance(time.Date(2027, time.April, 1, 12, 0, 0, 0, time.UTC))
+		if got := s.Does("GET", "charges", "customer", customer)["data"].([]any)[0].(map[string]any)["amount"]; got != 1100.0 {
+			t.Errorf("put back with %s the 1st takes %v, want 1100", how, got)
+		}
+	}
+}
+
+// TestAnUpdateTakesNoPriceThatIsOffSale, nor one of a product that is, though it was there before.
+// So the real Stripe answered on 2026-12-25.
+func TestAnUpdateTakesNoPriceThatIsOffSale(t *testing.T) { // PAY-AC4, T27 H5
+	t.Parallel()
+	for _, which := range []string{"price", "product"} {
+		s := New(t)
+		product, small := s.Sells("Small", 1100, nil)
+		_, big := s.Sells("Big", 3300, nil)
+		_, sub := s.Bought("org-a", Good, small)
+		item := s.Does("GET", "subscriptions/"+sub)["items"].(map[string]any)["data"].([]any)[0].(map[string]any)["id"].(string)
+		s.Does("POST", "subscriptions/"+sub, "items[0][id]", item, "items[0][price]", big, "proration_behavior", "always_invoice", "payment_behavior", "error_if_incomplete")
+		if which == "price" {
+			s.Does("POST", "prices/"+small, "active", "false")
+		} else {
+			s.Does("POST", "products/"+product, "active", "false")
+		}
+		got, _ := s.Does("POST", "subscriptions/"+sub, "items[0][id]", item, "items[0][price]", small, "proration_behavior", "create_prorations")["error"].(map[string]any)
+		if says, _ := got["message"].(string); !strings.HasPrefix(says, "The price specified is inactive.") || got["type"] != "invalid_request_error" {
+			t.Errorf("with its %s off sale it is answered %v", which, got)
+		}
+	}
+}

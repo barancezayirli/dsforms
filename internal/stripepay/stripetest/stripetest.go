@@ -274,10 +274,15 @@ func (s *Stripe) Forgets(ids ...string) {
 		if o == nil {
 			s.t.Fatalf("stripetest: there is no %q to forget", id)
 		}
-		delete(s.objects, id)
-		s.order = slices.DeleteFunc(s.order, func(one string) bool { return one == id })
-		s.kinds[o["object"]] = slices.DeleteFunc(s.kinds[o["object"]], func(one obj) bool { return one["id"] == id })
+		s.drop(o)
 	}
+}
+
+func (s *Stripe) drop(o obj) {
+	id := text(o["id"])
+	delete(s.objects, id)
+	s.order = slices.DeleteFunc(s.order, func(one string) bool { return one == id })
+	s.kinds[o["object"]] = slices.DeleteFunc(s.kinds[o["object"]], func(one obj) bool { return one["id"] == id })
 }
 
 // Deletes is somebody who works in Stripe and deletes a customer: what they paid for ends, and

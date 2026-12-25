@@ -149,12 +149,15 @@ type Card struct{ Kind, Brand, Last4 string }
 type Payment struct {
 	Invoice  string
 	At       time.Time
-	Prices   []Price   // what it was for
+	Prices   []Price   // what it was for: of a change only what it brought
+	Left     []Price   // of a change, what it took the place of, which Stripe credits on the same invoice
 	Change   bool      // a change in the middle of the month, and not the month itself
 	From     time.Time // the days it was for, as Stripe has them, whenever it was paid
 	Until    time.Time
 	Sum      Money
 	PaidBack Money // also what the bank took back for good: all of it once a dispute is lost
+	// WentBack is when all of it had gone back, as Stripe says. It is zero where a part is left.
+	WentBack time.Time
 	// Disputed says that the bank has taken the money back until it is decided, and DisputedAt
 	// since when. One that is won is as if nothing had been.
 	Disputed   bool
