@@ -43,7 +43,7 @@
       <button class="btn btn-primary" type="submit" {{if .Unfit}}disabled{{end}}>{{.On}}</button>
     </form>
     {{end}}
-    <a class="btn btn-secondary" href="{{.Cancel}}">Keep my plan</a>
+    <a class="btn btn-secondary" href="{{.Cancel}}">{{if .On}}Keep my plan{{else}}Cancel{{end}}</a>
   </div>
 </div>
 {{end}}

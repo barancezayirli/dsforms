@@ -254,7 +254,10 @@ func (b *Background) finish(ctx context.Context, organization string) (wrote boo
 		want = keeping(terms{plans: plans}, sub.Prices, change.Before)
 	}
 	// Whether what is left is to note again what a bigger plan took away.
-	back := change.Kind == service.ChangeOwed
+	back := change.Kind == service.ChangeOwed || change.Kind == service.ChangeRefused
+	if change.Kind == service.ChangeRefused {
+		want = change.Before
+	}
 	// What was bought is there also where what was noted beside it has begun since.
 	bought := samePrices(sub.Prices, change.Prices) || change.After != nil && samePrices(sub.Prices, change.After)
 	if change.Kind == service.ChangeMore && !bought {
@@ -316,8 +319,11 @@ func (b *Background) finish(ctx context.Context, organization string) (wrote boo
 			return wrote, b.owe(organization, change, want)
 		}
 	}
-	if refused {
+	if refused && change.Kind != service.ChangeRefused {
 		return over()
+	}
+	if change.Kind == service.ChangeRefused && !late { // until an owner has read it
+		return wrote, nil
 	}
 	if !late {
 		return over()
