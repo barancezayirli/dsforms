@@ -465,6 +465,43 @@ func gone(charge *stripe.Charge, is dispute) int64 {
 	return charge.AmountRefunded
 }
 
+// GoneBack are the customers of which money was paid back, or a payment disputed, since that
+// moment: what tells of it where no news does, for neither changes a subscription. It reads one
+// page of each list, the newest first, so the hundred latest of each are seen. One that says
+// not when it was made counts as new.
+// (https://docs.stripe.com/api/refunds/list, https://docs.stripe.com/api/disputes/list)
+func (c *Client) GoneBack(ctx context.Context, since time.Time) ([]string, error) {
+	ctx, done := within(ctx)
+	defer done()
+	var out []string
+	add := func(charge *stripe.Charge, created int64) {
+		if charge != nil && charge.Customer != nil && (created == 0 || !moment(created).Before(since)) {
+			out = append(out, charge.Customer.ID)
+		}
+	}
+	refunds := &stripe.RefundListParams{}
+	refunds.Limit, refunds.Single = stripe.Int64(pageSize), true
+	refunds.AddExpand("data.charge")
+	back, err := whole(ctx, c.sc.V1Refunds.List(ctx, refunds))
+	if err != nil {
+		return nil, failed(ctx, "reading what was paid back", err)
+	}
+	for _, one := range back {
+		add(one.Charge, one.Created)
+	}
+	disputes := &stripe.DisputeListParams{}
+	disputes.Limit, disputes.Single = stripe.Int64(pageSize), true
+	disputes.AddExpand("data.charge")
+	open, err := whole(ctx, c.sc.V1Disputes.List(ctx, disputes))
+	if err != nil {
+		return nil, failed(ctx, "reading the disputes", err)
+	}
+	for _, one := range open {
+		add(one.Charge, one.Created)
+	}
+	return out, nil
+}
+
 // returned hands over each charge of a customer of which money was paid back or is disputed,
 // with the invoice that it paid. The charges are one list, and each of those costs one request
 // more, which finds its invoice.

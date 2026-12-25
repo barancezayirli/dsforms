@@ -17,8 +17,12 @@ type Standing struct {
 	PaidUntil time.Time
 	Failed    time.Time // since when a payment is missing, zero where none is
 	Disputed  bool      // what is missing was paid, and the bank took it back until that is decided
-	Card      Card
-	Asked     time.Time // when Stripe was asked: of two, the one that was asked later counts
+	// Invoice is the open one that is missing, "" for a dispute. Confirm says that the bank
+	// wants it confirmed: no try is counted on it then.
+	Invoice string
+	Confirm bool
+	Card    Card
+	Asked   time.Time // when Stripe was asked: of two, the one that was asked later counts
 }
 
 // Stands says what a subscription gives, when Stripe was asked about it at a moment.
@@ -36,15 +40,15 @@ func Stands(s Subscription, asked time.Time) Standing {
 	if s.State != Active && s.State != Late {
 		return out
 	}
-	if monthPaidBack(s.Payments, asked) {
+	if MonthPaidBack(s, asked) {
 		out.State = Ended
 		return out
 	}
-	out.Prices = undone(s.Prices, s.Payments, asked)
+	out.Prices = Undone(s, asked)
 	if s.State == Late {
 		out.Failed = asked
 		if s.Open != nil {
-			out.Failed = s.Open.At
+			out.Failed, out.Invoice, out.Confirm = s.Open.At, s.Open.ID, s.Open.Tries == 0
 			if !s.Open.OpenSince.IsZero() {
 				out.Failed = s.Open.OpenSince
 			}
@@ -52,7 +56,7 @@ func Stands(s Subscription, asked time.Time) Standing {
 	}
 	// Money that the bank has taken back is missing too: since the one that is longest.
 	if since := disputedSince(s.Payments); !since.IsZero() && (out.Failed.IsZero() || since.Before(out.Failed)) {
-		out.State, out.Failed, out.Disputed = Late, since, true
+		out.State, out.Failed, out.Disputed, out.Invoice, out.Confirm = Late, since, true, "", false
 	}
 	end, next := turned(s.EndsAt), turned(s.NextAt)
 	// Stripe lets something be noted over an end, and ends it all the same.
@@ -71,7 +75,7 @@ func Stands(s Subscription, asked time.Time) Standing {
 	case asked.Before(end):
 		out.NextAt = end
 	default:
-		out.State, out.Prices, out.Failed, out.Disputed = Ended, nil, time.Time{}, false
+		out.State, out.Prices, out.Failed, out.Disputed, out.Invoice, out.Confirm = Ended, nil, time.Time{}, false, "", false
 	}
 	return out
 }

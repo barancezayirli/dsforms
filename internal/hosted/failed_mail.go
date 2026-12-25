@@ -1,0 +1,131 @@
+package hosted
+
+import (
+	"context"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/orgs"
+	"github.com/barancezayirli/formward/internal/pay"
+	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/urlsafe"
+)
+
+// The email to the owners about a payment that failed (email.account.failed). It goes out as
+// an email of a limit does, once, and says what is so at the moment that it goes out.
+
+// tellPayments sends the emails of a payment of an organization, of those that failed no more
+// than tried times.
+func (b *Background) tellPayments(ctx context.Context, id string, tried int) error {
+	due, err := b.o.Main.PaymentsDue(id, tried)
+	if err != nil {
+		return err
+	}
+	return tellEach(ctx, b, id, due, func(o *orgs.Org, one service.PaymentEmail) error {
+		return b.tellOnce(o, "a payment", one.Organization, one.User, onceEmail{
+			claim:   func() (bool, error) { return b.o.Main.ClaimPayment(one, b.now().Add(store.SendingFor), tried) },
+			write:   func() (string, email, bool, error) { return b.paymentEmail(one) },
+			settle:  func() error { return b.o.Main.SettlePayment(one) },
+			unclaim: func() error { return b.o.Main.UnclaimPayment(one) },
+			sent:    func() error { return b.o.Main.PaymentSent(one) },
+			failed:  func() (int, error) { return b.o.Main.PaymentFailed(one) },
+		})
+	})
+}
+
+// paymentEmail is the email of one, to whom it goes, and whether it is so still: the payment is
+// missing since then, the two weeks aren't over, and the person is an owner.
+func (b *Background) paymentEmail(one service.PaymentEmail) (to string, e email, so bool, err error) {
+	standing, err := b.o.Main.Standing(one.Organization)
+	if err != nil {
+		return "", email{}, false, err
+	}
+	now := b.now()
+	if standing.At(now).State != pay.Late || !standing.Failed.Equal(one.Since) || !now.Before(pay.EndsUnpaid(one.Since)) {
+		return "", email{}, false, nil
+	}
+	members, err := b.o.Main.Members(one.Organization)
+	if err != nil {
+		return "", email{}, false, err
+	}
+	for _, owner := range owners(members) {
+		if owner.UserID == one.User {
+			to = owner.Email
+		}
+	}
+	if to == "" {
+		return "", email{}, false, nil
+	}
+	what, err := b.failureOf(one.Organization)
+	if err != nil {
+		return "", email{}, false, err
+	}
+	organization, err := b.o.Main.Organization(one.Organization)
+	if err != nil {
+		return "", email{}, false, err
+	}
+	root, ok := urlsafe.Root(organization.ID)
+	if !ok {
+		return "", email{}, false, service.ErrNotFound
+	}
+	return to, failedEmail(organization.Name, what, b.o.Accounts.at(root+"/admin/plan/fix")), true, nil
+}
+
+// failedEmail is email.account.failed, and what it says where the bank asks, or the payment is
+// disputed, neither of which is drawn.
+func failedEmail(organization string, what failure, fix string) email {
+	title, button := "Your payment did not go through", "Fix payment"
+	says := what.refusedSays() + " "
+	switch {
+	case what.disputed:
+		title, button = "Your payment is disputed", "See your payment"
+		says = "Your payment is disputed, and the bank has taken the money back until that is decided. "
+	case what.confirm:
+		title = "Confirm your payment"
+		says = "Your bank wants you to confirm the payment. "
+	case !what.tries.IsZero():
+		says += "We try again on " + handler.Day(what.tries) + ". "
+	}
+	says += "On " + handler.Day(what.ends) + " " + quoted(organization) + " goes to the " + handler.Unmarked(what.first) + " plan, and nothing is deleted."
+	return written(title, title, says, button, fix, "")
+}
+
+// failure is what a page and an email say of a payment that is missing.
+type failure struct {
+	disputed, confirm bool
+	card              pay.Card  // the one that the bank said no to
+	tries             time.Time // when we try again, zero once that is past
+	ends              time.Time
+	first             string // the name of the plan that they go to
+}
+
+// refusedSays names how it was paid, where that is known.
+func (f failure) refusedSays() string {
+	if f.card.Kind == "" {
+		return "The bank said no."
+	}
+	return "The bank said no to " + handler.CardName(f.card.Kind, f.card.Brand, f.card.Last4) + "."
+}
+
+func (b *Background) failureOf(organization string) (f failure, err error) {
+	kept, err := b.o.Main.Missing(organization)
+	if err != nil {
+		return f, err
+	}
+	plans, err := b.o.Main.Plans()
+	if err != nil {
+		return f, err
+	}
+	for _, one := range plans {
+		if one.First {
+			f.first = one.Name
+		}
+	}
+	f.disputed, f.confirm, f.card = kept.Disputed, kept.Confirm, kept.Refused
+	f.ends = pay.EndsUnpaid(kept.Since).UTC()
+	if at := pay.TriesAgain(kept.Since); !kept.Seventh && b.now().Before(at) {
+		f.tries = at.UTC()
+	}
+	return f, nil
+}

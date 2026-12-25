@@ -141,7 +141,7 @@ func (o *offices) friend(name string) access.User {
 // What a copy of the main database holds, and what it is stripped of. A new table is in one of
 // the two: does anything in it let somebody in, or do something for them?
 var (
-	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due limit_emails notice_addresses extras subscription_extras emails_used exports stripe_mistakes subscriptions deleted_organizations second_subscriptions stripe_warnings changes")
+	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due limit_emails notice_addresses extras subscription_extras emails_used exports stripe_mistakes subscriptions deleted_organizations second_subscriptions stripe_warnings changes missing_payments payment_emails")
 	inNone  = strings.Fields("sessions api_tokens oauth_clients oauth_auth_codes oauth_grants oauth_refresh_tokens oauth_looks email_links invites stripe_news checkouts")
 )
 
@@ -181,6 +181,10 @@ func TestNothingInACopyLetsAnybodyIn(t *testing.T) { // ORG-AC31, ORG-R19
 	o.must(o.RoundDone(then.Add(-24 * hour)))
 	o.must(o.MailDue(o.box, then))
 	o.must(o.NoteLimit(service.LimitEmail{Organization: o.box, Month: "2027-03", Kind: service.OverLimit, Limit: 9}, []string{o.ada.ID}, false))
+	o.must(o.NotePayment(o.box, then, []string{o.ada.ID}))
+	_, err = o.DB().Exec("INSERT INTO missing_payments (organization_id, subscription, since, invoice, disputed, confirm, tried, refused_kind, refused_brand, refused_last4) "+
+		"VALUES (?, 'sub_1', 1, 'in_1', 0, 0, '', '', '', '')", o.box)
+	o.must(err)
 	more, err := o.exception("7")
 	o.must(err)
 	o.must(o.SetException(more))

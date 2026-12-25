@@ -204,6 +204,9 @@ func (m *Main) settle(tx *sql.Tx, organization string, s pay.Standing) error {
 		inNanos(s.Failed), s.Card.Kind, s.Card.Brand, s.Card.Last4, inNanos(s.Asked), planID != "", falls); err != nil {
 		return err
 	}
+	if err := keepMissing(tx, organization, s); err != nil {
+		return err
+	}
 	// What is paid is taken over here, so the way to the payment page is over.
 	if s.State == pay.Active || s.State == pay.Late {
 		if _, err := tx.Exec("DELETE FROM checkouts WHERE organization_id = ?", organization); err != nil {
@@ -244,9 +247,11 @@ func (m *Main) Standing(organization string) (pay.Standing, error) {
 	err := m.db.QueryRow("SELECT COALESCE(b.customer, ''), COALESCE(b.subscription, ''), COALESCE(b.state, 0), "+
 		"COALESCE(b.prices, 'null'), COALESCE(b.next, 'null'), COALESCE(b.next_at, 0), COALESCE(b.paid_until, 0), "+
 		"COALESCE(b.failed, 0), COALESCE(b.card_kind, ''), COALESCE(b.card_brand, ''), COALESCE(b.card_last4, ''), "+
-		"COALESCE(b.asked, 0) FROM organizations o LEFT JOIN subscriptions b ON b.organization_id = o.id WHERE o.id = ?",
+		"COALESCE(b.asked, 0), COALESCE(p.disputed, 0), COALESCE(p.confirm, 0), COALESCE(p.invoice, '') FROM organizations o "+
+		"LEFT JOIN subscriptions b ON b.organization_id = o.id "+
+		"LEFT JOIN missing_payments p ON p.organization_id = o.id AND p.since = b.failed WHERE o.id = ?",
 		organization).Scan(&s.Customer, &s.Subscription, &s.State, &prices, &next, &nextAt, &paidUntil, &failed,
-		&s.Card.Kind, &s.Card.Brand, &s.Card.Last4, &asked)
+		&s.Card.Kind, &s.Card.Brand, &s.Card.Last4, &asked, &s.Disputed, &s.Confirm, &s.Invoice)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		err = noOrganization(organization)

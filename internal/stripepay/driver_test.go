@@ -249,6 +249,9 @@ func everyCall() []call {
 		{"CardPage", paying, func(ctx context.Context, s *shop) (any, error) {
 			return s.client.CardPage(ctx, s.customer, "https://forms.example/o/1/admin/plan")
 		}, false},
+		{"GoneBack", func(t *testing.T, s *shop) { // only what tells of money that went back answers anything
+			s.bought(stripetest.Disputed, s.small)
+		}, func(ctx context.Context, s *shop) (any, error) { return s.client.GoneBack(ctx, time.Time{}) }, false},
 		{"Invoices", paying, func(ctx context.Context, s *shop) (any, error) { return s.client.Invoices(ctx, s.customer) }, false},
 		{"Receipts", paying, func(ctx context.Context, s *shop) (any, error) { return s.client.Receipts(ctx, s.customer) }, false},
 		{"SendReceipts", paying, func(ctx context.Context, s *shop) (any, error) {

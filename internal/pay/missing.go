@@ -5,8 +5,15 @@ import (
 	"time"
 )
 
-// wentBack says that all of a payment went back. One of nothing is never gone.
-func wentBack(p Payment) bool { return p.Sum.Amount > 0 && p.PaidBack.Amount >= p.Sum.Amount }
+// TriesAgain is when a payment that is missing since then is tried once more, on the seventh
+// day, and EndsUnpaid when the two weeks are over in which all goes on (design E11).
+func TriesAgain(since time.Time) time.Time { return since.Add(7 * 24 * time.Hour) }
+
+// EndsUnpaid is described with TriesAgain.
+func EndsUnpaid(since time.Time) time.Time { return since.Add(14 * 24 * time.Hour) }
+
+// WentBack says that all of a payment went back. One of nothing is never gone.
+func WentBack(p Payment) bool { return p.Sum.Amount > 0 && p.PaidBack.Amount >= p.Sum.Amount }
 
 // ofMonth says that a payment was for days of the month of a moment, in UTC: whenever it was
 // paid, and by the day it was paid where the days aren't known.
@@ -19,23 +26,24 @@ func ofMonth(p Payment, at time.Time) bool {
 	return a.Year() == b.Year() && a.Month() == b.Month()
 }
 
-// monthPaidBack says that all of what was paid for the running month itself went back: the plan
+// MonthPaidBack says that all of what was paid for the running month itself went back: the plan
 // is over then. A change in the middle of it, and an earlier month, end nothing.
-func monthPaidBack(payments []Payment, asked time.Time) bool {
-	return slices.ContainsFunc(payments, func(p Payment) bool { return !p.Change && wentBack(p) && ofMonth(p, asked) })
+func MonthPaidBack(subscription Subscription, asked time.Time) bool {
+	return slices.ContainsFunc(subscription.Payments, func(p Payment) bool { return !p.Change && WentBack(p) && ofMonth(p, asked) })
 }
 
-// undone is what counts once each change of the running month that was paid back in full is
+// Undone is what counts once each change of the running month that was paid back in full is
 // taken out: what it brought is gone, and what it took the place of is there again. The payments
 // are the newest first. What a change brought and took is read against the payment before it.
 // One that was bought once more since stands.
-func undone(has []Price, payments []Payment, asked time.Time) []Price {
+func Undone(subscription Subscription, asked time.Time) []Price {
+	has, payments := subscription.Prices, subscription.Payments
 	for n, p := range payments {
-		if !p.Change || !wentBack(p) || !ofMonth(p, asked) || n+1 == len(payments) {
+		if !p.Change || !WentBack(p) || !ofMonth(p, asked) || n+1 == len(payments) {
 			continue
 		}
 		again := slices.ContainsFunc(payments[:n], func(later Payment) bool {
-			return !wentBack(later) && samePrices(later.Prices, p.Prices)
+			return !WentBack(later) && samePrices(later.Prices, p.Prices)
 		})
 		if again {
 			continue
@@ -68,7 +76,7 @@ func samePrices(a, b []Price) bool {
 func disputedSince(payments []Payment) time.Time {
 	var since time.Time
 	for _, p := range payments {
-		if p.Disputed && !wentBack(p) && (since.IsZero() || p.DisputedAt.Before(since)) {
+		if p.Disputed && !WentBack(p) && (since.IsZero() || p.DisputedAt.Before(since)) {
 			since = p.DisputedAt
 		}
 	}

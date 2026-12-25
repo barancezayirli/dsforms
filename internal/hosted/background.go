@@ -347,6 +347,23 @@ func (b *Background) Round(ctx context.Context) {
 		log.Printf("night: %v", err)
 		return
 	}
+	// After Stripe was asked: no email says what was paid meanwhile.
+	if ctx.Err() == nil && b.o.Till != nil && b.o.Accounts != nil {
+		<-stripe
+		owed, err := b.o.Main.PaymentsOwed(store.SendTries - 1)
+		if err != nil {
+			log.Printf("night: %v", err)
+		}
+		for _, id := range owed {
+			told.Add(1)
+			b.o.Work.Go("", func() {
+				defer told.Done()
+				if err := b.tellPayments(ctx, id, store.SendTries-1); err != nil && ctx.Err() == nil {
+					log.Printf("night: emails of a payment of organization %s: %v", id, err)
+				}
+			})
+		}
+	}
 	if ctx.Err() == nil && deletes && b.o.Till != nil {
 		<-stripe
 		b.dropPutOff(ctx, began, found, putOff, sum)

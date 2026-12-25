@@ -144,27 +144,40 @@ func (b *Background) look(ctx context.Context, organization string, reason why) 
 // askAll is a look in the organization's turn: how it stands, what is owed to it, and what is
 // left of a change that was chosen.
 func (b *Background) askAll(ctx context.Context, organization string, reason why) error {
-	if err := b.ask(ctx, organization, reason); err != nil {
+	chosen, err := b.ask(ctx, organization, reason)
+	if err != nil {
 		return err
 	}
 	if err := b.owed(ctx, organization); err != nil {
 		return err
 	}
+	// Where what was found isn't believed yet (lost), nothing is done about money either.
+	acted, err := b.whatIsMissing(ctx, organization, chosen)
+	if err != nil {
+		return err
+	}
+	if acted {
+		if _, err := b.ask(ctx, organization, why{}); err != nil {
+			return err
+		}
+	}
 	wrote, err := b.finish(ctx, organization)
 	if !wrote {
 		return err
 	}
-	return errors.Join(err, b.ask(ctx, organization, why{}))
+	_, again := b.ask(ctx, organization, why{})
+	return errors.Join(err, again)
 }
 
-// ask does the look, in the organization's turn.
-func (b *Background) ask(ctx context.Context, organization string, reason why) error {
+// ask does the look, in the organization's turn, and gives the subscription that says how it
+// stands, the zero one where Stripe has none.
+func (b *Background) ask(ctx context.Context, organization string, reason why) (chosen pay.Subscription, _ error) {
 	kept, err := b.o.Main.Standing(organization)
 	if errors.Is(err, service.ErrNotFound) {
-		return nil // what goes on for one that isn't here is for leftOver
+		return chosen, nil // what goes on for one that isn't here is for leftOver
 	}
 	if err != nil {
-		return err
+		return chosen, err
 	}
 	// Taken before the first question: an answer is as old as that.
 	asked, listed := reason.at, reason.listed
@@ -180,7 +193,7 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) e
 			}
 			all, err := b.theirs(ctx, customer)
 			if err != nil {
-				return err
+				return chosen, err
 			}
 			listed = append(listed, all...)
 		}
@@ -204,7 +217,7 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) e
 		case errors.Is(err, pay.ErrMissing):
 			missing = missing || id == kept.Subscription
 		case err != nil:
-			return err
+			return chosen, err
 		case one.Organization == organization:
 			found = append(found, one)
 		}
@@ -214,11 +227,11 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) e
 			one := unfound{organization, kept, asked}
 			if reason.lost != nil {
 				*reason.lost = append(*reason.lost, one)
-				return nil
+				return chosen, nil
 			}
 			b.missed(one)
 		}
-		return nil
+		return chosen, nil
 	}
 	b.mu.Lock()
 	delete(b.till.lostSince, organization)
@@ -228,9 +241,8 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) e
 	// can, what is wrong with it is Settle's to say.
 	sold, err := b.sold(found)
 	if err != nil {
-		return err
+		return chosen, err
 	}
-	var chosen pay.Subscription
 	var others []pay.Subscription
 	if len(sold) > 0 {
 		chosen, others = counts(sold, kept.Subscription)
@@ -239,7 +251,7 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) e
 	}
 	// Written before the other one is ended: else the organization could be left with neither.
 	if err := b.o.Main.Settle(organization, pay.Stands(chosen, asked)); err != nil {
-		return err
+		return chosen, err
 	}
 	b.letInNow(organization)
 	// All of them are noted before the first is worked out, and each is given the customers of
@@ -248,7 +260,7 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) e
 	for _, one := range others {
 		note := service.Second{Subscription: one.ID, Customer: one.Customer, Organization: organization}
 		if err := b.o.Main.NoteSecond(note); err != nil {
-			return err
+			return chosen, err
 		}
 		customers = append(customers, one.Customer)
 	}
@@ -256,7 +268,7 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) e
 	for _, one := range others {
 		ended = append(ended, b.second(ctx, organization, one, customers))
 	}
-	return errors.Join(ended...)
+	return chosen, errors.Join(ended...)
 }
 
 // sold are those that can be taken over: all they are for is or was sold here.
@@ -879,6 +891,12 @@ func (b *Background) lookAtCustomers(ctx context.Context) {
 	for _, one := range due {
 		add(one, "")
 	}
+	// A payment that is missing, when something is to be done about it.
+	owing, err := b.o.Main.MissingDue(b.now())
+	said(err)
+	for _, one := range owing {
+		add(one, "")
+	}
 	lookAll()
 
 	failedLast(b, unnamed, func(n pay.News) string { return n.ID })
@@ -1001,6 +1019,17 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 		from := int(day) % n
 		organizations = append(organizations[from:], organizations[:from]...)
 	}
+	// Each with a payment that is missing: what to do about it shows in no list.
+	owing, err := b.o.Main.MissingAll()
+	if err != nil {
+		ended = errors.Join(ended, err)
+	}
+	// Money that went back changes no subscription: a week of it is asked for, and whatever is
+	// older a seventh has come to.
+	back, err := b.o.Till.GoneBack(ctx, asked.Add(-8*24*time.Hour))
+	if err != nil {
+		ended = errors.Join(ended, err)
+	}
 	var missing []unfound
 	var stopped error
 	away, whole := 0, true
@@ -1028,7 +1057,7 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 		b.mu.Lock()
 		_, marked := b.till.lostSince[o.ID]
 		b.mu.Unlock()
-		if !differs && !marked && (crc32.ChecksumIEEE([]byte(o.ID))+day)%7 != 0 {
+		if !differs && !marked && !slices.Contains(owing, o.ID) && !slices.Contains(back, kept.Customer) && (crc32.ChecksumIEEE([]byte(o.ID))+day)%7 != 0 {
 			continue
 		}
 		// Its failure is said by the look, and it is looked at again another night.

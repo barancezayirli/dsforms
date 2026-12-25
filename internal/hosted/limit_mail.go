@@ -42,14 +42,22 @@ func (b *Background) lookAtEmails(id string) {
 	}
 }
 
-// sendNoted has what is due sent beside all else. err is what noting it said.
+// sendNoted has what is due sent beside all else, of limits and of a payment that failed.
+// err is what noting it said.
 func (b *Background) sendNoted(id string, err error) {
+	if b.o.Accounts == nil {
+		return
+	}
 	var due []service.LimitEmail
+	var payments []service.PaymentEmail
 	if err == nil {
 		due, err = b.o.Main.LimitsDue(id, 0)
 	}
+	if err == nil {
+		payments, err = b.o.Main.PaymentsDue(id, 0)
+	}
 	b.say("emails of limits", id, err)
-	if len(due) == 0 {
+	if len(due) == 0 && len(payments) == 0 {
 		return
 	}
 	b.limitMail.Later(b.o.Work, "", id, struct{}{}, func(take func() struct{}) {
@@ -62,7 +70,7 @@ func (b *Background) sendNoted(id string, err error) {
 		}
 		take()
 		b.notices.Give()
-		b.say("emails of limits", id, b.tellLimits(ctx, id, 0))
+		b.say("emails of limits", id, errors.Join(b.tellLimits(ctx, id, 0), b.tellPayments(ctx, id, 0)))
 	})
 }
 
@@ -162,6 +170,11 @@ func (b *Background) tellLimits(ctx context.Context, id string, tried int) error
 	if err != nil {
 		return err
 	}
+	return tellEach(ctx, b, id, due, func(o *orgs.Org, one service.LimitEmail) error { return b.tellLimit(o, one, tried) })
+}
+
+// tellEach sends one email after another, each in the organization's turn.
+func tellEach[E any](ctx context.Context, b *Background, id string, due []E, tell func(*orgs.Org, E) error) error {
 	var broken error
 	for _, one := range due {
 		// Who was told to end waits for no further turn, and opens nothing more.
@@ -169,7 +182,7 @@ func (b *Background) tellLimits(ctx context.Context, id string, tried int) error
 			break
 		}
 		if err := b.inTurn(ctx, id, func(o *orgs.Org) error {
-			if err := b.tellLimit(o, one, tried); err != nil {
+			if err := tell(o, one); err != nil {
 				broken = err
 			}
 			return nil
@@ -180,30 +193,48 @@ func (b *Background) tellLimits(ctx context.Context, id string, tried int) error
 	return broken
 }
 
-// tellLimit claims one email of a limit, sends it when it is still so, and notes what
-// became of it.
-func (b *Background) tellLimit(o *orgs.Org, one service.LimitEmail, tried int) error {
-	mine, err := b.o.Main.ClaimLimit(one, b.now().Add(store.SendingFor), tried)
+// onceEmail is what is done to one email that goes out once, around the sending of it.
+type onceEmail struct {
+	claim   func() (bool, error)
+	write   func() (to string, e email, so bool, err error)
+	settle  func() error
+	unclaim func() error
+	sent    func() error
+	failed  func() (givenUp int, err error)
+}
+
+// tellOnce claims an email, sends it when it is still so, and notes what became of it.
+func (b *Background) tellOnce(o *orgs.Org, what, organization, person string, one onceEmail) error {
+	mine, err := one.claim()
 	if err != nil || !mine {
 		return err
 	}
-	to, e, so, err := b.limitEmail(o.Store, one)
+	to, e, so, err := one.write()
 	switch {
 	case err != nil:
-		return errors.Join(err, b.o.Main.UnclaimLimit(one))
+		return errors.Join(err, one.unclaim())
 	case !so:
-		return b.o.Main.SettleLimit(one)
+		return one.settle()
 	}
 	done := o.Work.Begin("email")
 	defer done()
-	err = b.o.Accounts.mail(to, e, "organization "+one.Organization, "person "+one.User)
+	err = b.o.Accounts.mail(to, e, "organization "+organization, "person "+person)
 	if err != nil {
-		log.Printf("the email of a limit: %v", err)
+		log.Printf("the email of %s: %v", what, err)
 	}
-	return handler.Answered(o.Work, "email", nil, err,
-		func() error { return b.o.Main.UnclaimLimit(one) },
-		func() error { return b.o.Main.LimitSent(one) },
-		func() (int, error) { return b.o.Main.LimitFailed(one) })
+	return handler.Answered(o.Work, "email", nil, err, one.unclaim, one.sent, one.failed)
+}
+
+// tellLimit sends one email of a limit.
+func (b *Background) tellLimit(o *orgs.Org, one service.LimitEmail, tried int) error {
+	return b.tellOnce(o, "a limit", one.Organization, one.User, onceEmail{
+		claim:   func() (bool, error) { return b.o.Main.ClaimLimit(one, b.now().Add(store.SendingFor), tried) },
+		write:   func() (string, email, bool, error) { return b.limitEmail(o.Store, one) },
+		settle:  func() error { return b.o.Main.SettleLimit(one) },
+		unclaim: func() error { return b.o.Main.UnclaimLimit(one) },
+		sent:    func() error { return b.o.Main.LimitSent(one) },
+		failed:  func() (int, error) { return b.o.Main.LimitFailed(one) },
+	})
 }
 
 // limitEmail is the email of one, to whom it goes, and whether it says what is so now: the

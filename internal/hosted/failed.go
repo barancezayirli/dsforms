@@ -1,0 +1,174 @@
+package hosted
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/pay"
+	"github.com/barancezayirli/formward/internal/service"
+)
+
+// What is done about a payment that is missing (design E11, E28, E32): all goes on for two
+// weeks, the bank is asked once more on the seventh day and once for each other card, and then
+// the plan ends. And about money that went back. All of it is done by the look, in the
+// organization's turn, from what Settle kept, so that a stop at any step loses nothing.
+
+// whatIsMissing does what is due, after how the organization stands was read. chosen is the
+// subscription that says it, the zero one where Stripe has none. It says whether something
+// was done at Stripe, so that it is read anew.
+func (b *Background) whatIsMissing(ctx context.Context, organization string, chosen pay.Subscription) (acted bool, err error) {
+	kept, err := b.o.Main.Missing(organization)
+	if err != nil {
+		return false, err
+	}
+	going := chosen.State == pay.Active || chosen.State == pay.Late
+	// All of the month went back: it is over at once.
+	if going && pay.MonthPaidBack(chosen, b.now()) {
+		return true, b.endUnpaid(ctx, chosen.ID)
+	}
+	if kept.Subscription == "" {
+		return false, b.undoPaidBack(organization, chosen)
+	}
+	sub := chosen
+	if sub.ID != kept.Subscription {
+		if sub, err = b.o.Till.Subscription(ctx, kept.Subscription); errors.Is(err, pay.ErrMissing) {
+			return false, b.o.Main.MissingOver(organization)
+		} else if err != nil {
+			return false, err
+		}
+	}
+	if kept.Ending && sub.State == pay.Ended {
+		return true, b.giveBackLate(ctx, organization, kept)
+	}
+	if sub.State != pay.Active && sub.State != pay.Late {
+		return false, nil
+	}
+	now, ends := b.now(), pay.EndsUnpaid(kept.Since)
+	if now.Before(ends) {
+		to, err := b.ownersOf(organization)
+		if err != nil {
+			return false, err
+		}
+		if err := b.o.Main.NotePayment(organization, kept.Since, to); err != nil {
+			return false, err
+		}
+		b.sendNoted(organization, nil)
+	}
+	if done, err := b.tryAgain(ctx, organization, kept, sub); err != nil || done {
+		return done, err
+	}
+	if !now.Before(ends) {
+		if err := b.o.Main.MissingEnding(organization); err != nil {
+			return false, err
+		}
+		if err := b.endUnpaid(ctx, sub.ID); err != nil {
+			return false, err
+		}
+		return true, b.giveBackLate(ctx, organization, kept)
+	}
+	next := pay.TriesAgain(kept.Since)
+	if !now.Before(next) {
+		next = ends
+	}
+	return false, b.o.Main.MissingNext(organization, next)
+}
+
+// tryAgain switches Stripe's own tries off, and has the open payment tried: once with each card
+// that wasn't tried, and once on the seventh day. It says whether nothing is missing any more.
+func (b *Background) tryAgain(ctx context.Context, organization string, kept service.Missing, sub pay.Subscription) (done bool, err error) {
+	if sub.Open == nil {
+		return false, nil
+	}
+	if err := b.o.Till.StopTries(ctx, "stop/"+sub.Open.ID, sub.Open.ID); err != nil {
+		return false, err
+	}
+	if kept.Disputed {
+		return false, nil // the open one is a later month, and waits for its turn
+	}
+	now := b.now()
+	card := service.CardKey(sub.Card)
+	other := card != kept.Tried
+	seventh := !now.Before(pay.TriesAgain(kept.Since))
+	if !other && (kept.Seventh || !seventh || !now.Before(pay.EndsUnpaid(kept.Since))) {
+		return false, nil
+	}
+	// A key of its own for each card: asked twice with one, the bank is asked once.
+	key := "seventh/" + sub.Open.ID
+	if other {
+		key = fixKey(sub.Open.ID, sub.Card)
+	}
+	got, err := b.o.Till.PayAgain(ctx, key, sub.Open.ID)
+	if errors.Is(err, pay.ErrNothingToPay) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if err := b.o.Main.MissingTried(organization, card, kept.Seventh || seventh); err != nil {
+		return false, err
+	}
+	return got.Outcome == pay.Done, nil
+}
+
+// fixKey is the key with which an open payment is tried with another card, by the look and by
+// whoever comes back from Stripe's page of the card.
+func fixKey(invoice string, card pay.Card) string {
+	return "fix/" + invoice + "/" + service.CardKey(card)
+}
+
+// endUnpaid ends a subscription at once and closes what is open of it.
+func (b *Background) endUnpaid(ctx context.Context, subscription string) error {
+	err := b.o.Till.EndNow(ctx, "unpaid/"+subscription, subscription)
+	if errors.Is(err, pay.ErrMissing) {
+		return nil
+	}
+	return err
+}
+
+// giveBackLate gives back what was paid since the payment was missing, once the plan has ended
+// for want of it: nobody has both lost the plan and paid. What is disputed is the bank's.
+func (b *Background) giveBackLate(ctx context.Context, organization string, kept service.Missing) error {
+	// What a stop left between ending it and closing what is open is closed here.
+	if err := b.endUnpaid(ctx, kept.Subscription); err != nil {
+		return err
+	}
+	ended, err := b.o.Till.Subscription(ctx, kept.Subscription)
+	if errors.Is(err, pay.ErrMissing) {
+		return b.o.Main.MissingOver(organization)
+	}
+	if err != nil {
+		return err
+	}
+	for _, p := range ended.Payments {
+		if !p.At.After(kept.Since) || p.Disputed || p.PaidBack.Amount >= p.Sum.Amount {
+			continue
+		}
+		if _, err := b.o.Till.PayBack(ctx, "late/"+p.Invoice, p.Invoice); err != nil {
+			return err
+		}
+	}
+	return b.o.Main.MissingOver(organization)
+}
+
+// undoPaidBack notes the former plan for the 1st where a change was paid back, the one way in
+// which anything is noted (change.go). By our own standing they have it at once.
+func (b *Background) undoPaidBack(organization string, sub pay.Subscription) error {
+	if sub.State != pay.Active || !sub.EndsAt.IsZero() || !sub.NextAt.IsZero() {
+		return nil
+	}
+	want := pay.Undone(sub, b.now())
+	if len(want) == 0 || samePrices(want, sub.Prices) {
+		return nil
+	}
+	change, err := b.o.Main.PaidChange(organization)
+	if err != nil || change.Key != "" {
+		return err
+	}
+	return b.o.Main.KeepPaidChange(organization, service.PaidChange{
+		Key:  "undone/" + sub.ID + "/" + strconv.FormatInt(sub.PaidUntil.Unix(), 10) + "/" + strings.Join(sorted(priceIDs(want)), "+"),
+		Kind: service.ChangeLess, Prices: []pay.Price{}, After: want, Held: sub.Prices, Turn: sub.PaidUntil.Truncate(time.Second),
+	})
+}

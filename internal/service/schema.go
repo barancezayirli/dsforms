@@ -352,6 +352,37 @@ CREATE TABLE IF NOT EXISTS limit_emails (
     sent            INTEGER NOT NULL DEFAULT 0, -- it was, or may have arrived
     PRIMARY KEY (organization_id, month, kind, bound, user_id)
 );
+
+-- A payment that is missing, while it is (missing.go). since is when it was first tried, or
+-- when a dispute began, and due when it is to be looked at again. tried is the card that the
+-- bank was last asked with, and refused_* the one that it first said no to.
+CREATE TABLE IF NOT EXISTS missing_payments (
+    organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+    subscription    TEXT NOT NULL,
+    since           INTEGER NOT NULL,
+    invoice         TEXT NOT NULL,
+    disputed        INTEGER NOT NULL,
+    confirm         INTEGER NOT NULL,
+    tried           TEXT NOT NULL,
+    refused_kind    TEXT NOT NULL,
+    refused_brand   TEXT NOT NULL,
+    refused_last4   TEXT NOT NULL,
+    seventh         INTEGER NOT NULL DEFAULT 0, -- the try of the seventh day is done
+    ending          INTEGER NOT NULL DEFAULT 0, -- it is being ended for want of it
+    due             INTEGER NOT NULL DEFAULT 0
+);
+
+-- Which owner was told of which failed payment, as limit_emails does it.
+CREATE TABLE IF NOT EXISTS payment_emails (
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    since           INTEGER NOT NULL,
+    user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    claimed_until   TEXT NOT NULL DEFAULT '',
+    tries           INTEGER NOT NULL DEFAULT 0,
+    settled         INTEGER NOT NULL DEFAULT 0,
+    sent            INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (organization_id, since, user_id)
+);
 `
 
 // ownersInvite says whether an invite i is an owner's: one whose sender is an owner now,
