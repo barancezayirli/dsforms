@@ -219,6 +219,17 @@ func copyOrganizations(m *service.Main, dir, folder string) (unread map[string]e
 			}
 			return onDisk(to)
 		})
+		// One that was deleted meanwhile is in no copy, whole or not: the main database, which
+		// is copied last, no longer has it either.
+		switch _, gone := m.Organization(one.ID); {
+		case errors.Is(gone, service.ErrNotFound):
+			if err := os.Remove(to); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return nil, err
+			}
+			continue
+		case gone != nil:
+			return nil, gone
+		}
 		if err == nil {
 			continue
 		}

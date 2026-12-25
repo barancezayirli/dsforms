@@ -55,13 +55,15 @@ type OrganizationData struct {
 
 // DeleteBox asks before an organization is deleted for good.
 type DeleteBox struct {
-	Root  string
-	Name  string // of the organization, which is typed
-	Title string
-	Label string   // of the field for the name
-	Goes  []string // what goes with it, one line each
-	Rest  string   // what becomes of what is paid and left over, "" for nothing
-	Paid  string   // why it can't be deleted yet, "" where it can
+	Root string
+	Name string // of the organization, which is typed
+	// NoPayments says that there is no page for payments to lead to.
+	NoPayments bool
+	Title      string
+	Label      string   // of the field for the name
+	Goes       []string // what goes with it, one line each
+	Rest       string   // what becomes of what is paid and left over, "" for nothing
+	Paid       string   // why it can't be deleted yet, "" where it can
 	Mistakes
 }
 

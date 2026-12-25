@@ -96,7 +96,7 @@
   {{if .Paid}}
   <p>{{.Paid}}</p>
   <div class="cluster">
-    <a class="btn btn-primary" href="{{$.Root}}/admin/plan">Open payment</a>
+    {{if not .NoPayments}}<a class="btn btn-primary" href="{{$.Root}}/admin/plan">Open payment</a>{{end}}
     <a class="btn btn-secondary" data-drawer-close href="{{$.Root}}/admin/organization/data">Close</a>
   </div>
   {{else}}

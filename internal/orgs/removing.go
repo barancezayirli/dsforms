@@ -24,7 +24,8 @@ type removal struct {
 }
 
 // Remove closes one organization for good and deletes its files: its database, what stands
-// beside that, and what a stopped restore of it left there. It returns when that is done.
+// beside that, and what a stopped restore of it left there and in the service's folder. It
+// returns when that is done.
 // Nobody gets into it from the first moment on: whoever asks is told ErrRemoved, and one that
 // is being closed isn't opened again for those who wait for it. Whoever is in it ends first,
 // and so does what goes on in its background, which is told to stop. No other organization
@@ -55,7 +56,7 @@ func (a *Orgs) Remove(id string) error {
 		close(r.done)
 	}()
 	a.closeForGood(id)
-	if r.err = removeFiles(path); r.err != nil {
+	if r.err = errors.Join(removeFiles(path), removeCut(a.o.Dir, id)); r.err != nil {
 		r.err = fmt.Errorf("organization %s: %w", id, r.err)
 	}
 	return r.err

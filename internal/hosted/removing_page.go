@@ -71,14 +71,11 @@ func (o *Organization) question(w http.ResponseWriter, r *http.Request, wrong ha
 // paying says on the page what is paid. Where that goes on by itself Stripe is asked first, as
 // it may have been cancelled a moment ago.
 func (o *Organization) paying(r *http.Request, box *handler.DeleteBox, name string) error {
-	if o.Behind.o.Till == nil {
-		return nil
-	}
 	stands, err := o.Main.Standing(o.ID)
 	if err != nil {
 		return err
 	}
-	if stands.GoesOn() {
+	if stands.GoesOn() && o.Behind.o.Till != nil {
 		user, _ := auth.UserFromContext(r.Context())
 		o.Behind.askHowItStands(r.Context(), o.ID, user.ID)
 		if stands, err = o.Main.Standing(o.ID); err != nil {
@@ -90,6 +87,15 @@ func (o *Organization) paying(r *http.Request, box *handler.DeleteBox, name stri
 		what, err := o.paidFor(stands)
 		if err != nil {
 			return err
+		}
+		if o.Behind.o.Till == nil {
+			// Nobody here could end it, and there is no page for payments to lead to.
+			box.Title, box.NoPayments = "It can't be deleted here now", true
+			box.Paid = name + " has a paid " + what + ", and payments are switched off here at the moment."
+			if to := o.Accounts.Contact; to != "" {
+				box.Paid += " Write to " + to + " to have it deleted."
+			}
+			return nil
 		}
 		until := ""
 		if stands.PaidUntil.After(o.Behind.now()) {

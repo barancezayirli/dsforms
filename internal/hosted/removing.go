@@ -130,8 +130,11 @@ func (b *Background) endAtStripe(ctx context.Context, one service.Deleted) (othe
 	if one.Customer == "" && one.Subscription == "" {
 		return nil, nil
 	}
+	// Without Stripe nothing is left to end: what goes on is not deleted at all
+	// (service.DeleteOrganization), and one that was cancelled ends by itself. What is paid on
+	// a page that was still open is seen once Stripe is set up again (EndForNobody).
 	if b.o.Till == nil {
-		return nil, errors.New("it has a subscription at Stripe, which can't be ended without Stripe")
+		return nil, nil
 	}
 	var all []string
 	if one.Subscription != "" {
