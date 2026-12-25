@@ -13,6 +13,7 @@ import (
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/urlsafe"
 )
 
 // askedWithin is how long Stripe has to say how a subscription stands, while whoever deletes
@@ -147,6 +148,14 @@ func (b *Background) finishDeletion(ctx context.Context, atStripe chan struct{},
 // One that goes on and that nobody knew of is money for nobody, as one that comes once all is
 // gone: it is noted as such, ended and told of by the same path (endForNobody).
 func (b *Background) endAtStripe(ctx context.Context, one service.Deleted) (others []pay.Subscription, err error) {
+	if b.o.Till != nil {
+		// First, so that nothing can be paid once the others are looked for.
+		if err := b.closePage(ctx, one); err != nil {
+			return nil, err
+		}
+	} else if err := b.pageRunOut(one); err != nil {
+		return nil, err
+	}
 	if one.Customer == "" && one.Subscription == "" {
 		return nil, nil
 	}
@@ -204,6 +213,54 @@ func (b *Background) endAtStripe(ctx context.Context, one service.Deleted) (othe
 		b.endForNobody(ctx)
 	}
 	return others, nil
+}
+
+// pageLives is the longest that a payment page can be paid after its way was kept, where no
+// answer said until when: Stripe's longest page, asked for again for as long as a press is led
+// to it.
+const pageLives = 24*time.Hour + givenAgain
+
+// closePage has the payment page of an organization that is being deleted paid no more. It waits
+// for a press that is at the page.
+func (b *Background) closePage(ctx context.Context, one service.Deleted) error {
+	release, ok := b.turnIn(ctx, b.paying.turns, one.ID)
+	if !ok {
+		return ctx.Err()
+	}
+	defer release()
+	kept, err := b.o.Main.Checkout(one.ID)
+	if err != nil || kept.Key == "" {
+		return err
+	}
+	base := ""
+	if b.o.Accounts != nil {
+		base = b.o.Accounts.BaseURL
+	}
+	root, _ := urlsafe.Root(one.ID)
+	err = b.endPage(ctx, kept, orderAt(base, root, one.ID, one.Customer, kept.Prices))
+	// What was paid on it before it could be closed is found among the others, which ends it and
+	// tells of it.
+	if errors.As(err, new(pay.PaidAlready)) {
+		return nil
+	}
+	return err
+}
+
+// pageRunOut is for a service without Stripe, where a page can't be closed: an error for as long
+// as that of one can be paid.
+func (b *Background) pageRunOut(one service.Deleted) error {
+	kept, err := b.o.Main.Checkout(one.ID)
+	if err != nil || kept.Page == "" && (kept.Key == "" || one.Customer == "") {
+		return err
+	}
+	until := kept.Until
+	if kept.Page == "" {
+		until = kept.Since.Add(pageLives)
+	}
+	if b.now().Before(until) {
+		return errors.New("its payment page may still be paid, and can't be closed without Stripe")
+	}
+	return nil
 }
 
 // goesOn says of a subscription that it is paid, or will be, and that nothing ends it.

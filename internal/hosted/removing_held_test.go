@@ -3,10 +3,14 @@ package hosted_test
 import (
 	"context"
 	"net/http"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/hosted"
 	"github.com/barancezayirli/formward/internal/orgs"
+	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
@@ -85,4 +89,62 @@ func TestAPlanThatIsOverIsNotSaidToRunOn(t *testing.T) { // PAY-AC36, design E7
 	if a := c.readsAfter("over since midnight", c.presses(0, called(0))); !a.says(called(0) + " is deleted") {
 		t.Errorf("PAY-AC36 the page after it reads %s", a.words)
 	}
+}
+
+// heldAtThePage is a Stripe that keeps the first press waiting for its payment page.
+type heldAtThePage struct {
+	hosted.Till
+	met  atomic.Bool
+	goOn chan struct{}
+}
+
+func (h *heldAtThePage) Checkout(ctx context.Context, key string, order pay.Order) (pay.Page, error) {
+	if h.met.CompareAndSwap(false, true) {
+		<-h.goOn
+	}
+	return h.Till.Checkout(ctx, key, order)
+}
+
+// TestTheClosingWaitsForAPressThatIsAtThePage: else the press would open a page after the closing,
+// for an organization that is gone.
+func TestTheClosingWaitsForAPressThatIsAtThePage(t *testing.T) { // PAY-AC37, design E18
+	t.Parallel()
+	atTheTill(t, func(t *testing.T, b *buyer) {
+		b.r.stops()
+		held := &heldAtThePage{Till: b.client, goOn: make(chan struct{})}
+		b.r = b.starts(setup{till: held, polls: day, clock: time.Now})
+		pressed := make(chan struct{})
+		go func() {
+			defer close(pressed)
+			b.goesOn(ada, "small")
+		}()
+		synctest.Wait()
+		b.must(b.r.deletes(0))
+		synctest.Wait()
+		if all, err := b.r.base.BeingDeleted(); err != nil || len(all) != 1 {
+			t.Errorf("PAY-AC37 with a press at the page %d deletions are, want 1: %v", len(all), err)
+		}
+		close(held.goOn)
+		<-pressed
+		b.r.settled()
+		b.onlyOpen("once it is deleted", "")
+		b.nothingOf("once it is deleted", 0)
+	})
+}
+
+// TestWithoutStripeAnOpenPageIsWaitedFor: nobody can close it then, so the organization stays
+// until the page has run out by itself.
+func TestWithoutStripeAnOpenPageIsWaitedFor(t *testing.T) { // PAY-AC37, PAY-R4
+	t.Parallel()
+	s, pages, _ := onThePage(t)
+	r := s.starts(setup{})
+	s.must(r.deletes(0))
+	r.settled()
+	if all, err := r.base.BeingDeleted(); err != nil || len(all) != 1 {
+		t.Errorf("PAY-AC37 with the page open %d deletions are, want 1: %v", len(all), err)
+	}
+	s.at(pages[0].Until.Add(time.Hour))
+	r.round()
+	r.settled()
+	s.nothingOf("once the page has run out", 0)
 }

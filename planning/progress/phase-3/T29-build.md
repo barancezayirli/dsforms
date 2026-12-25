@@ -67,3 +67,9 @@
 - Subscriptions of nobody, one way: `second_subscriptions` without `since`, with `owed`; `deleted_organizations`; an owner's deletion is noted and whoever runs the service is told once (`EndForNobody`), and one that goes on for an organization nobody deleted is only told of.
 - A plan that is over since 00:00 of the 1st (`pay.Standing.Over`): the question no longer says that a paid month goes with it. The deletion itself did not refuse it before either (`GoesOn` is false with an end).
 - `org.delete.paid` can be drawn in the browser now: a hosted service with the Stripe stand-in (e2e/support/stripe.ts), a plan bought as pay.spec.ts does, then `/admin/organization/delete`; its button "Open payment" leads to `/admin/plan`. Test author's to add; then it leaves the unreached list of every-service-page.spec.ts.
+
+## The payment page that is open (after the trial at Stripe's test account)
+
+- `endAtStripe` closes it first (`closePage`, with `endPage` of the presses, now of `Background`), in the organization's paying turn, so that a press at the page ends before. A page that is gone or ran out is done with; where Stripe is away the deletion stays and is tried again.
+- What was paid on it before is found among the customer's subscriptions: money for nobody, ended and told once. Nothing is paid back by itself (the lead's decision).
+- Without Stripe a page that can still be paid is waited for. How long one can, where no answer said: Stripe's longest page (24 h, `longestPage` in internal/stripepay) and the hour for which a press is led to it.
