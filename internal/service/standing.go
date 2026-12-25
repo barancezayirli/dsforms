@@ -184,7 +184,7 @@ func (m *Main) settle(tx *sql.Tx, organization string, s pay.Standing) error {
 		}
 	}
 	// A plan that was paid and is no more is left for the first one.
-	falls := planID == "" && paidPlan
+	falls := planID == "" && (paidPlan || s.GoneBack)
 
 	kept := make([]string, 0, 3)
 	for _, one := range []any{s.Prices, s.Next, nextExtras} {

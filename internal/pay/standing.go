@@ -29,6 +29,9 @@ type Standing struct {
 	Refused       Card
 	RefusedMethod string
 	Asked         time.Time // when Stripe was asked: of two, the one that was asked later counts
+	// GoneBack says that it has ended since its month went back: it was paid, also where nobody
+	// here ever saw it so. It is not kept.
+	GoneBack bool
 }
 
 // Over says that what was paid ends with nothing after it, and that this is so by now: the plan
@@ -47,16 +50,21 @@ func (s Standing) Over(now time.Time) bool {
 // ends it, and a change of the month that was paid back is undone. A change that waits for the
 // bank counts for nothing. With a State
 // that is Unsure nothing is known, neither that something counts nor that nothing does.
-func Stands(s Subscription, asked time.Time) Standing {
+func Stands(s Subscription, asked time.Time) Standing { return stands(s, asked, Undone) }
+
+// StandsDue is Stands with what there should be (Due), which is what the service writes down.
+func StandsDue(s Subscription, asked time.Time) Standing { return stands(s, asked, Due) }
+
+func stands(s Subscription, asked time.Time, has func(Subscription, time.Time) []Price) Standing {
 	out := Standing{Subscription: s.ID, Customer: s.Customer, State: s.State, PaidUntil: s.PaidUntil, Card: s.Card, Method: s.Method, Asked: asked}
 	if s.State != Active && s.State != Late {
 		return out
 	}
 	if MonthPaidBack(s, asked) {
-		out.State = Ended
+		out.State, out.GoneBack = Ended, true
 		return out
 	}
-	out.Prices = Undone(s, asked)
+	out.Prices = has(s, asked)
 	if s.State == Late {
 		out.Failed = asked
 		if s.Open != nil {

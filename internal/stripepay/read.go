@@ -229,13 +229,20 @@ func (c *Client) lines(ctx context.Context, i *stripe.Invoice) ([]*stripe.Invoic
 }
 
 // charged are the ids of the prices that an invoice asks money for, those that it credits, which
-// are what was left, and the days that what is asked for is for.
-func (c *Client) charged(ctx context.Context, i *stripe.Invoice) (ids, left []string, from, until time.Time, err error) {
+// are what was left, and the days that what is asked for is for. Of a month's own invoice it is
+// its own lines alone, not what was carried over from before, and sum is what they ask for with
+// the tax that comes on top.
+func (c *Client) charged(ctx context.Context, i *stripe.Invoice) (ids, left []string, sum, credit int64, from, until time.Time, err error) {
+	month := i.BillingReason != stripe.InvoiceBillingReasonSubscriptionUpdate
 	lines, err := c.lines(ctx, i)
 	if err != nil {
-		return nil, nil, time.Time{}, time.Time{}, err
+		return nil, nil, 0, 0, time.Time{}, time.Time{}, err
 	}
 	for _, line := range lines {
+		if month && carried(line) {
+			credit -= min(line.Amount, 0)
+			continue
+		}
 		var price string
 		if line.Pricing != nil && line.Pricing.PriceDetails != nil && line.Pricing.PriceDetails.Price != nil {
 			price = line.Pricing.PriceDetails.Price.ID
@@ -249,6 +256,12 @@ func (c *Client) charged(ctx context.Context, i *stripe.Invoice) (ids, left []st
 		if price != "" {
 			ids = append(ids, price)
 		}
+		sum += line.Amount
+		for _, tax := range line.Taxes {
+			if tax.TaxBehavior == stripe.InvoiceLineItemTaxTaxBehaviorExclusive {
+				sum += tax.Amount
+			}
+		}
 		if p := line.Period; p != nil {
 			if begins := moment(p.Start); !begins.IsZero() && (from.IsZero() || begins.Before(from)) {
 				from = begins
@@ -258,7 +271,13 @@ func (c *Client) charged(ctx context.Context, i *stripe.Invoice) (ids, left []st
 			}
 		}
 	}
-	return ids, left, from, until, nil
+	return ids, left, sum, credit, from, until, nil
+}
+
+// carried says that a line is one that waited for the invoice: what a change left behind, or what
+// somebody wrote by hand.
+func carried(line *stripe.InvoiceLineItem) bool {
+	return line.Parent != nil && line.Parent.InvoiceItemDetails != nil
 }
 
 // known are the prices that a call has already read, so that none is asked for twice.
@@ -453,11 +472,11 @@ func (c *Client) payment(ctx context.Context, have known, i *stripe.Invoice) (pa
 	if i.StatusTransitions != nil {
 		p.At = moment(i.StatusTransitions.PaidAt)
 	}
-	ids, left, from, until, err := c.charged(ctx, i)
+	ids, left, charged, credit, from, until, err := c.charged(ctx, i)
 	if err != nil {
 		return pay.Payment{}, err
 	}
-	p.From, p.Until = from, until
+	p.From, p.Until, p.Charged, p.Credited = from, until, charged, credit
 	if !p.Change {
 		left = nil
 	}
@@ -480,6 +499,7 @@ func (c *Client) payment(ctx context.Context, have known, i *stripe.Invoice) (pa
 type dispute struct {
 	open, lost bool
 	since      time.Time // when the bank took the money of the oldest open one
+	kept       time.Time // when it took that of the oldest one that it keeps
 }
 
 // disputed reads the disputes of a charge that is marked as disputed. The charge keeps its mark
@@ -502,6 +522,9 @@ func (c *Client) disputed(ctx context.Context, charge *stripe.Charge) (dispute, 
 		case one.Status == stripe.DisputeStatusWon || strings.HasPrefix(string(one.Status), "warning_"):
 		case one.Status == stripe.DisputeStatusLost:
 			out.lost = true
+			if at := takenAt(one); out.kept.IsZero() || at.Before(out.kept) {
+				out.kept = at
+			}
 		default:
 			if since := takenAt(one); !out.open || since.Before(out.since) {
 				out.open, out.since = true, since
@@ -534,10 +557,13 @@ func gone(charge *stripe.Charge, is dispute) int64 {
 	return charge.AmountRefunded
 }
 
-// wentBack is when the last part of a charge was paid back. When a bank kept a payment Stripe
-// doesn't say, so that it is zero for that one.
+// wentBack is when the last part of a charge was paid back. Of one that the bank keeps it is
+// when the bank took it, whenever that was decided.
 func (c *Client) wentBack(ctx context.Context, charge *stripe.Charge, is dispute) (last time.Time, _ error) {
-	if is.lost || charge.AmountRefunded == 0 {
+	if is.lost {
+		return is.kept, nil
+	}
+	if charge.AmountRefunded == 0 {
 		return last, nil
 	}
 	params := &stripe.RefundListParams{Charge: stripe.String(charge.ID)}

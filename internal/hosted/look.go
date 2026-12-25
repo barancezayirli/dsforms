@@ -214,6 +214,10 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) (
 	if kept.Subscription != "" && kept.State != pay.Ended && !slices.Contains(ids, kept.Subscription) {
 		ids = append(ids, kept.Subscription)
 	}
+	// News of one that has ended may be of money that went back since.
+	if len(ids) == 0 && kept.Subscription != "" && len(reason.customers) > 0 {
+		ids = append(ids, kept.Subscription)
+	}
 	var found []pay.Subscription
 	missing := false
 	for _, id := range ids {
@@ -255,7 +259,7 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) (
 		chosen, _ = counts(found, kept.Subscription, asked)
 	}
 	// Written before the other one is ended: else the organization could be left with neither.
-	switch err := b.o.Main.Settle(organization, pay.Stands(chosen, asked)); {
+	switch err := b.o.Main.Settle(organization, pay.StandsDue(chosen, asked)); {
 	case errors.Is(err, service.ErrNotFound):
 		return pay.Subscription{}, nil, nil // it is being deleted, which ends what it has
 	case err != nil:
@@ -1243,7 +1247,7 @@ func (b *Background) differs(kept pay.Standing, listed []pay.Subscription) (bool
 	if len(going) != 1 {
 		return len(going) > 1 || kept.Subscription != "" && kept.State != pay.Ended, nil
 	}
-	now := pay.Stands(going[0], kept.Asked)
+	now := pay.StandsDue(going[0], kept.Asked)
 	ids := func(all []pay.Price) (out []string) {
 		for _, one := range all {
 			out = append(out, one.ID)

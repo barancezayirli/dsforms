@@ -36,13 +36,18 @@ func (b *Background) whatIsMissing(ctx context.Context, organization string, cho
 	going := chosen.State == pay.Active || chosen.State == pay.Late
 	// All of the month went back: it is over at once, and what was paid for it since, a change or
 	// the month that Stripe turned before anybody looked, goes back too.
-	if month, is := pay.MonthGone(chosen, b.now()); is && going {
+	// Also where it has ended meanwhile, by a noted end: the month takes its changes with it.
+	month, is := pay.MonthGone(chosen, b.now())
+	if is && (going || chosen.State == pay.Ended) {
 		since := func(p pay.Payment) bool { return p.At.After(month.At) && !p.Disputed && !pay.WentBack(p) }
 		if slices.ContainsFunc(chosen.Payments, since) {
 			if err := b.o.Main.MissingGone(organization, chosen.ID, month.At); err != nil {
 				return false, err
 			}
 			return true, b.giveBackLate(ctx, organization, service.Missing{Subscription: chosen.ID, Since: month.At})
+		}
+		if !going {
+			return false, nil
 		}
 		// What was refused for good is not asked again.
 		if told, err := b.o.Main.Warned(endRefused + chosen.ID); err != nil || told {
@@ -59,10 +64,10 @@ func (b *Background) whatIsMissing(ctx context.Context, organization string, cho
 	// A subscription with nothing missing of its own: what was paid back of it is undone, also
 	// while something is left to do about an earlier one.
 	if kept.Subscription == "" {
-		return false, b.undoPaidBack(organization, chosen)
+		return false, b.undoPaidBack(ctx, organization, chosen)
 	}
 	if kept.Subscription != chosen.ID {
-		undone := b.undoPaidBack(organization, chosen)
+		undone := b.undoPaidBack(ctx, organization, chosen)
 		defer func() { err = errors.Join(err, undone) }()
 	}
 	sub := chosen
@@ -80,7 +85,18 @@ func (b *Background) whatIsMissing(ctx context.Context, organization string, cho
 		return false, nil
 	}
 	now, ends := b.now(), pay.EndsUnpaid(kept.Since)
+	// A card that wasn't tried is tried before anybody is written to: where it pays nobody is, and
+	// else the email is of that card and of what comes now.
+	done, tried, err := b.tryAgain(ctx, organization, kept, sub)
+	if err != nil || done {
+		return done, err
+	}
 	if now.Before(ends) {
+		if tried {
+			if _, _, err := b.ask(ctx, organization, why{}); err != nil {
+				return false, err
+			}
+		}
 		to, err := b.ownersOf(organization)
 		if err != nil {
 			return false, err
@@ -89,9 +105,6 @@ func (b *Background) whatIsMissing(ctx context.Context, organization string, cho
 			return false, err
 		}
 		b.sendNoted(organization, nil)
-	}
-	if done, err := b.tryAgain(ctx, organization, kept, sub); err != nil || done {
-		return done, err
 	}
 	if !now.Before(ends) {
 		if err := b.o.Main.MissingEnding(organization); err != nil {
@@ -111,28 +124,28 @@ func (b *Background) whatIsMissing(ctx context.Context, organization string, cho
 
 // tryAgain switches Stripe's own tries off, and has the open payment tried: once with each card
 // that wasn't tried, and once on the seventh day, or later where that was missed. It says
-// whether nothing is missing any more. Only a Stripe that is away is an error: it puts off the
+// whether nothing is missing any more, and whether the bank was asked. Only a Stripe that is away is an error: it puts off the
 // end too, which is Stripe's as well.
-func (b *Background) tryAgain(ctx context.Context, organization string, kept service.Missing, sub pay.Subscription) (done bool, err error) {
+func (b *Background) tryAgain(ctx context.Context, organization string, kept service.Missing, sub pay.Subscription) (done, tried bool, err error) {
 	if sub.Open == nil {
-		return false, nil
+		return false, false, nil
 	}
 	if err := b.o.Till.StopTries(ctx, "stop/"+sub.Open.ID, sub.Open.ID); err != nil {
 		if putsOff(ctx, err) {
-			return false, err
+			return false, false, err
 		}
 		log.Printf("organization %s: Stripe's own tries of an open payment go on: %v", organization, err)
 	}
 	// A dispute leaves an open one of a later month, which waits for its turn. With no card
 	// there is nothing to try.
 	if kept.Disputed || sub.Card.Kind == "" {
-		return false, nil
+		return false, false, nil
 	}
 	now := b.now()
 	other := service.WayKey(sub.Method, sub.Card) != kept.Tried
 	seventh := !now.Before(pay.TriesAgain(kept.Since))
 	if !other && (kept.Seventh || !seventh) {
-		return false, nil
+		return false, false, nil
 	}
 	// A key of its own for each card: asked twice with one, the bank is asked once.
 	key := "seventh/" + sub.Open.ID
@@ -141,22 +154,22 @@ func (b *Background) tryAgain(ctx context.Context, organization string, kept ser
 	}
 	// It may have begun to be deleted since this look began.
 	if gone, err := b.isLeaving(organization); err != nil || gone {
-		return false, err
+		return false, false, err
 	}
 	got, err := b.o.Till.PayAgain(ctx, key, sub.Open.ID)
 	switch {
 	case errors.Is(err, pay.ErrNothingToPay):
-		return true, nil
+		return true, true, nil
 	case err != nil && putsOff(ctx, err):
-		return false, err
+		return false, false, err
 	case err != nil:
 		// It counts as a try that was refused. The error has no id of Stripe.
 		log.Printf("organization %s: an open payment couldn't be tried: %v", organization, err)
 	}
 	if err := b.o.Main.MissingTried(organization, sub.Card, kept.Seventh || seventh, got.Outcome == pay.Refused); err != nil {
-		return false, err
+		return false, false, err
 	}
-	return got.Outcome == pay.Done, nil
+	return got.Outcome == pay.Done, true, nil
 }
 
 // putsOff says that a call is to be made again: Stripe is away, so that nothing is known of
@@ -231,54 +244,76 @@ func (b *Background) isLeaving(organization string) (bool, error) {
 // refused says that Stripe refuses a request for good: asking again doesn't help.
 func refused(err error) bool { return errors.Is(err, pay.ErrRequest) }
 
-// undoPaidBack notes that a change that was paid back is to be put back at Stripe (finish). By
-// our own standing they have at once what there is without it. What was noted for the 1st stays
-// the wish it was, without that change.
-func (b *Background) undoPaidBack(organization string, sub pay.Subscription) error {
-	if sub.State != pay.Active {
-		return nil
-	}
-	want := pay.Undone(sub, b.now())
-	if len(want) == 0 || samePrices(want, sub.Prices) {
-		return nil
-	}
+// undone begins the key of a change that puts back what was paid back.
+const undone = "undone/"
+
+// undoPaidBack does what a change that was paid back leaves to be done. What a month was charged
+// beyond what it should have been goes back, and what Stripe still has of that change is noted
+// to be put back (finish). By our own standing they have at once what there is without it. What
+// was noted for the 1st stays the wish it was, without that change.
+func (b *Background) undoPaidBack(ctx context.Context, organization string, sub pay.Subscription) error {
 	change, err := b.o.Main.PaidChange(organization)
 	if err != nil {
 		return err
 	}
-	// What is being put back is noted, and what else is under way is finished first.
+	// One that is being put back knows what was noted then, and gives back by that (putBack).
+	if change.Kind == service.ChangeBack {
+		return nil
+	}
+	for invoice, inAll := range pay.Overcharged(sub, b.now()) {
+		if err := b.giveBackBeyond(ctx, organization, sub.ID, invoice, inAll); err != nil {
+			return err
+		}
+	}
+	if sub.State != pay.Active {
+		return nil
+	}
+	want := pay.Due(sub, b.now())
+	if len(want) == 0 || samePrices(want, sub.Prices) {
+		return nil
+	}
+	after := pay.WishWithout(wished(change, notedAt(sub)), sub.Prices, want)
+	then := func(after, now []pay.Price) []pay.Price {
+		if after == nil {
+			return now
+		}
+		return after
+	}
+	// What else is under way is finished first. What is held for the 1st gives way where another
+	// change of its month went back since, and it is another wish now.
 	switch {
 	case change.Key == "":
 	case change.Kind == service.ChangeLess || change.Kind == service.ChangeKeep || change.Kind == service.ChangeOwed:
 	case change.Kind == service.ChangeRefused || change.Kind == service.ChangeUnread || change.Kind == service.ChangeDenied:
+	case change.Kind == service.ChangeHeld && !samePrices(then(change.After, change.Prices), then(after, want)):
 	default:
 		return nil
 	}
+	// Where it is the month before that is at fault, the change is kept until the running one is
+	// known to be charged (putBackTurned).
+	turn := sub.PaidUntil
+	if since := pay.DueSince(sub, b.now()); !since.IsZero() {
+		turn, after = since, nil
+	}
 	return b.o.Main.KeepPaidChange(organization, service.PaidChange{
-		Key:  "undone/" + sub.ID + "/" + strconv.FormatInt(sub.PaidUntil.Unix(), 10) + "/" + strings.Join(sorted(priceIDs(want)), "+"),
-		Kind: service.ChangeBack, Prices: want, After: wishWithout(wished(change, notedAt(sub)), sub.Prices, want), Held: sub.Prices,
-		Turn: sub.PaidUntil.Truncate(time.Second),
+		Key:  undone + sub.ID + "/" + strconv.FormatInt(sub.PaidUntil.Unix(), 10) + "/" + strings.Join(sorted(priceIDs(want)), "+"),
+		Kind: service.ChangeBack, Prices: want, After: after, Held: sub.Prices,
+		Turn: turn.Truncate(time.Second),
 	})
 }
 
-// wishWithout is what is wished for the 1st without a change that went back: has is with it, and
-// want without. It is nil where nothing is to be noted.
-func wishWithout(wish, has, want []pay.Price) []pay.Price {
-	if wish == nil {
-		return nil
+// giveBackBeyond has so much of a payment be back, in all: asked twice, it goes back once. What
+// Stripe refuses for good is left to whoever runs the service.
+func (b *Background) giveBackBeyond(ctx context.Context, organization, subscription, invoice string, inAll pay.Money) error {
+	refusedIt := "beyond refused/" + invoice
+	if told, err := b.o.Main.Warned(refusedIt); err != nil || told {
+		return err
 	}
-	without := func(all, those []pay.Price) []pay.Price {
-		return slices.DeleteFunc(slices.Clone(all), func(one pay.Price) bool {
-			return slices.ContainsFunc(those, func(p pay.Price) bool { return p.ID == one.ID })
-		})
+	_, err := b.o.Till.PayBackPart(ctx, "turned/"+invoice, invoice, inAll)
+	if refused(err) {
+		if err = b.leaveToRunner(organization, subscription, lateLeftOver); err == nil {
+			err = b.o.Main.NoteWarned(refusedIt)
+		}
 	}
-	gone := without(has, want)
-	kept := append([]pay.Price{}, without(wish, gone)...)
-	if len(kept) < len(wish) { // what it had taken the place of is wished again
-		kept = append(kept, without(without(want, has), kept)...)
-	}
-	if samePrices(kept, want) {
-		return nil
-	}
-	return kept
+	return err
 }

@@ -153,14 +153,19 @@ type Card struct{ Kind, Brand, Last4 string }
 
 // Payment is one invoice that was paid, with what became of its money.
 type Payment struct {
-	Invoice  string
-	At       time.Time
-	Prices   []Price   // what it was for: of a change only what it brought
-	Left     []Price   // of a change, what it took the place of, which Stripe credits on the same invoice
-	Change   bool      // a change in the middle of the month, and not the month itself
-	From     time.Time // the days it was for, as Stripe has them, whenever it was paid
-	Until    time.Time
-	Sum      Money
+	Invoice string
+	At      time.Time
+	Prices  []Price   // what it was for: of a change only what it brought
+	Left    []Price   // of a change, what it took the place of, which Stripe credits on the same invoice
+	Change  bool      // a change in the middle of the month, and not the month itself
+	From    time.Time // the days it was for, as Stripe has them, whenever it was paid
+	Until   time.Time
+	Sum     Money
+	// Charged is what the lines for the month itself asked for, with the tax that came on top:
+	// without what was carried over from before.
+	Charged int64
+	// Credited is how much of a month was paid by what was carried over from before.
+	Credited int64
 	PaidBack Money // also what the bank took back for good: all of it once a dispute is lost
 	// WentBack is when all of it had gone back, as Stripe says. It is zero where a part is left.
 	WentBack time.Time
