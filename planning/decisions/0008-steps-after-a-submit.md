@@ -1,6 +1,6 @@
 # 8. One list of steps, and a run for each message and step
 
-Status: Draft
+Status: Accepted (owner, 2026-12-25, with the plan of phase 4)
 The owner's decisions: Twenty is the first CRM; Slack by a pasted address; Google Sheets and an own domain after launch (2026-12-21 and 2026-12-25).
 
 ## Decision

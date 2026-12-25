@@ -1,6 +1,6 @@
 # After a submit: technical design
 
-Status: Draft
+Status: Approved (owner, 2026-12-25)
 Phase: 4 · Boards: `design/batch-3/` (`form.actions`, `form.action`, `connect.twenty`, `form.fields`, `form.freebie`, `form.recipients`, `form.embed`, `public.form`, `public.thanks`, `email.freebie`), `design/batch-4/` (`settings.branding`), `design/batch-5/` (`waitlist.people`, `waitlist.write`, `public.unsubscribe`, `email.waitlist`), `design/batch-1/message` · Research: `research/phase-4-twenty.md`, `research/phase-4-unsubscribe.md`, `research/phase-4-sheets-and-slack.md` · Code map: auditor at fe5f21fc, 2026-12-25
 Every choice below is the lead's proposal (default) unless marked with the owner's date.
 

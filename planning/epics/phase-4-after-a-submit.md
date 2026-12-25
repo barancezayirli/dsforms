@@ -1,5 +1,5 @@
 # Phase 4 — After a submit
-Status: Draft
+Status: Approved (owner, 2026-12-25)
 Spec: specs/after-a-submit.md · Design: designs/phase-4-after-a-submit.md · Handoff: the pictures in design/batch-1 (message), batch-3, batch-4 (branding) and batch-5
 Done when: a message sent through a ready-made form on another site lands in the inbox, in a Twenty contact, in Slack and on a waitlist; the visitor has the freebie on the page and by email; the message shows all of it, one step that failed is tried again; and somebody leaves the waitlist with one click. On an install and on hosted.
 

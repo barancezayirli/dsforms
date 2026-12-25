@@ -2,7 +2,7 @@
 
 **ID:** ACT
 **Phase:** 4
-**Status:** Draft. **Scope:** what a form can do with a message once it passed the spam check, what a visitor gets back, and how a form is made without writing one. Defines desired behaviour, not implementation.
+**Status:** Approved (owner, 2026-12-25). **Scope:** what a form can do with a message once it passed the spam check, what a visitor gets back, and how a form is made without writing one. Defines desired behaviour, not implementation.
 **Related:** `specs/groundwork.md`, `specs/organizations.md`, `specs/payments.md`, `design/batch-3/`, `design/batch-5/`, `designs/phase-4-after-a-submit.md`
 
 ## 1. Purpose
