@@ -244,14 +244,15 @@ func (o *Organization) Extra(w http.ResponseWriter, r *http.Request) {
 	ctx, done := o.forStripe(r, payTime)
 	defer done()
 	switch {
-	case o.justBeginning(ctx, standing):
-		d := o.extraData(w, r, x)
-		d.Said = beginning
-		o.Render(w, "plan_extra.html", d)
+	// Whoever's plan has ended has none from midnight on, and buys as whoever never had one.
 	case !subscribed(standing, o.Behind.now()) && !x.OnSale:
 		o.toPlan(w, r)
 	case !subscribed(standing, o.Behind.now()):
 		o.firstExtra(w, r, x)
+	case o.justBeginning(ctx, standing):
+		d := o.extraData(w, r, x)
+		d.Said = beginning
+		o.Render(w, "plan_extra.html", d)
 	case !paid(standing, o.Behind.now()):
 		o.toPlan(w, r)
 	default:

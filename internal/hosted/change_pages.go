@@ -650,7 +650,7 @@ func (o *Organization) Keep(w http.ResponseWriter, r *http.Request) {
 		to()
 		return
 	}
-	change := service.PaidChange{Key: uuid.NewString(), Kind: service.ChangeKeep, Turn: turnOf(t.standing, now), Before: t.note, After: t.then(t.price), Held: t.current()}
+	change := service.PaidChange{Key: uuid.NewString(), Kind: service.ChangeKeep, Turn: pay.NextPayment(now), Before: t.note, After: t.then(t.price), Held: t.current()}
 	if samePrices(change.After, t.current()) {
 		change.After = nil
 	}
