@@ -45,6 +45,7 @@ T21: its new columns go into the two lists.
 | One free organization, and signing up again | meant; the comment of `TestTheAddressCanSignUpAgain` says so |
 | Deleted accounts take one place behind together, and the number counts the exports | `TestDeletedAccountsTakeOnePlaceTogether` (`internal/hosted/left_test.go`), changed: `TestTheUsualNumbers` (16) |
 | The question names the forms that will write to nobody | `TestTheQuestionNamesTheFormsThatWriteToThem` |
+| A notify address is empty or one address | `notify_address_test.go`: `TestAFormWritesToOneAddressOrToNobody`, `TestAnOldNotifyAddressStopsNoForm`, `TestNobodyIsBlamedForAnOldAddressThatCanNotBeRead` (green, a guard); rows in `forms_test.go` and `settings_test.go`; changed: `TestAFormKeepsItsAddressWithoutTheDotAtTheEnd` and the one before it, `TestAnAddressNoLinkCanGoTo` |
 
 For the builder:
 
@@ -58,3 +59,12 @@ For the builder:
 `TestWhoeverIsSignedInJoins` compared the database while the news of a waitlist was still being sent and counted. It ends that sender first. With the counting held up it failed each time without this, and never with it.
 
 Left to the merge: `"delete-account"` in `shared` of `look_test.go`. `TestThePartsAreTheOnesOfTheDesign` is red until then.
+
+The notify address, for the builder:
+
+- "Type one email address." stands at the field on both pages, beside every other mistake. No agent's tool and no waitlist takes a notify address.
+- It is read as at the sign-up (`service.ReadEmail`), and kept as that gives it: without blanks around it and without a name ("Two <a@x.example>" is a@x.example), the domain in small letters. `internal/handler` asks nothing of `internal/service`, so the check moves to where both can ask it, such as `internal/sender`; there is one of it.
+- A value that is stored and comes back unchanged stays exactly as it is, also one that would be read otherwise today, such as "Ops <ops@example.com>". Blanks around it make no difference: a field cuts them off.
+- The stored form is read only where what was typed would not be kept as it is. When it can't be read, the page says that nothing was saved, and not that the address is wrong. `TestAMistakeIsStillSaidWhenTheDatabaseFails` holds the page of another mistake.
+- A browser stops a form whose field of the type `email` holds an old value, so that field is not of this type then.
+- My picks: a domain of one word ("ada@mailhost") and an address in quotes are refused, as at the sign-up, also on an install. A stored one goes on working.
