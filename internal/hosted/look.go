@@ -464,11 +464,18 @@ func (b *Background) lookAtCustomers(ctx context.Context) {
 		return
 	}
 	defer func() { <-b.till.news }()
+	clean := true
 	said := func(err error) {
 		if err != nil && !b.o.Work.Stopped() {
+			clean = false
 			b.say(unreadNews, "", err)
 		}
 	}
+	defer func() {
+		if clean { // so that the next failure is said again
+			b.say(unreadNews, "", nil)
+		}
+	}()
 	all, err := b.o.Main.NewsToLookAt(pay.ACustomer)
 	if err != nil || len(all) == 0 {
 		said(err)
