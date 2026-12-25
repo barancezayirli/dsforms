@@ -27,6 +27,6 @@ type PlanRow struct {
 
 // PlanLine is one thing that the plan has or has not.
 type PlanLine struct {
-	Text      string
-	In, Extra bool // Extra: an exception gave it, and the page says "agreed"
+	Text       string
+	In, Agreed bool // Agreed: an exception gave it, beyond the plan and its extras
 }

@@ -1,13 +1,18 @@
 package service_test
 
 import (
+	"errors"
 	"fmt"
 	"math/rand/v2"
+	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
@@ -108,6 +113,77 @@ func TestTheLastEmailGoesOnce(t *testing.T) { // PAY-AC18
 			w.used("PAY-AC18 then", id, 4+left)
 		}
 	}
+}
+
+// TestThatNoneIsLeftIsSaidWithoutATurnToWrite: whoever has none left asks again and again, for an
+// email that waits, and somebody else has the turn all the while. The last one that is left
+// needs a turn.
+func TestThatNoneIsLeftIsSaidWithoutATurnToWrite(t *testing.T) { // PAY-AC19, PAY-R17, ORG-AC30
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		has, uses int
+		then      int // what the plan has afterwards
+	}{
+		"none in the plan":      {0, 0, 0},
+		"all used":              {3, 3, 3},
+		"more used than it has": {3, 3, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t)
+			id := w.aSender("One", tc.has)
+			w.takes(id, tc.uses)
+			w.emails(big, tc.then)
+			letGo := dbfail.HoldTurn(t, filepath.Join(w.dir, "service.db"))
+			type answer struct {
+				ok  bool
+				err error
+			}
+			said := make(chan answer, 1)
+			go func() {
+				_, ok, err := w.TakeEmail(id)
+				said <- answer{ok, err}
+			}()
+			// A write gives up after 30 seconds, and then it says that it was busy.
+			if a := support.Within(t, 20*time.Second, said, "the answer that no email is left, while another writes"); a.ok || a.err != nil {
+				t.Errorf("PAY-AC19 with %s there is one: %v, %v; want none, and no error", name, a.ok, a.err)
+			}
+			letGo()
+			w.used("PAY-R17 with "+name, id, tc.uses)
+		})
+	}
+}
+
+// TestOfAHundredThatAskAtOnceNoneIsBeyondTheNumber: twenty in each of five programs, all of which
+// find that some are left before the first can be counted.
+func TestOfAHundredThatAskAtOnceNoneIsBeyondTheNumber(t *testing.T) { // PAY-AC18, PAY-R17
+	t.Parallel()
+	const has = 3
+	w := newWorld(t)
+	id := w.aSender("One", has)
+	var got atomic.Int32
+	var things []func(*service.Main) error
+	for range 5 {
+		things = append(things, func(m *service.Main) error {
+			var all sync.WaitGroup
+			said := make([]error, 20)
+			for i := range said {
+				all.Go(func() {
+					_, ok, err := m.TakeEmail(id)
+					if said[i] = err; ok {
+						got.Add(1)
+					}
+				})
+			}
+			all.Wait()
+			return errors.Join(said...)
+		})
+	}
+	for _, err := range w.atOnce(things...) {
+		w.must(err)
+	}
+	same(t, "PAY-AC18 of a hundred that asked at one moment had one", int(got.Load()), has)
+	w.used("PAY-AC18 then", id, has)
 }
 
 // TestAnEmailThatWasNotSentIsThereAgain, once, and in the month in which it was counted.

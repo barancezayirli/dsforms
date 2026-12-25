@@ -199,7 +199,7 @@ func populatedPageDataAt(root string) map[string]any {
 			Near:  "1 submission left this month.",
 			Boxes: []map[string]any{{"Kind": "info", "Title": "2 messages are waiting", "Text": "t"}},
 			Rows:  []PlanRow{{Label: "Forms", Says: "6 of 5", Known: true, Percent: 100, Over: true, Note: "n"}, {Label: "Users", Says: "—"}},
-			Lines: []PlanLine{{Text: "8 forms", In: true, Extra: true}, {Text: "Agents"}},
+			Lines: []PlanLine{{Text: "8 forms", In: true, Agreed: true}, {Text: "Agents"}},
 			Mail:  "mailto:hello@forms.example", Whom: []Piece{{Text: "Ask "}, {Text: "ada@example.com", Strong: true}}},
 		"dashboard.html": dashboardData{PageData: shell, TotalForms: 1, TotalUnread: 3, TotalAll: 9,
 			Cards: []formCard{{Form: form, Total: 9, Unread: 3, Held: 1,

@@ -121,14 +121,14 @@ func fill(row *handler.PlanRow, room plan.Room, over bool) {
 // extras marked.
 func lines(has, without plan.Plan) []handler.PlanLine {
 	number := func(n, usual int, one, many string) handler.PlanLine {
-		return handler.PlanLine{Text: handler.Counted(n, one, many), In: n > 0, Extra: n > usual}
+		return handler.PlanLine{Text: handler.Counted(n, one, many), In: n > 0, Agreed: n > usual}
 	}
 	return []handler.PlanLine{
 		number(has.Forms, without.Forms, "form", "forms"),
 		number(has.Users, without.Users, "user", "users"),
 		number(has.Messages, without.Messages, "submission a month", "submissions a month"),
 		number(has.Emails, without.Emails, "email a month", "emails a month"),
-		{Text: "Agents", In: has.Agents, Extra: has.Agents && !without.Agents},
+		{Text: "Agents", In: has.Agents, Agreed: has.Agents && !without.Agents},
 	}
 }
 
