@@ -21,19 +21,23 @@ import (
 // what it took away. What couldn't be noted before Stripe's turn is noted for the next one, and
 // those who have to know are told once. Nothing is paid back by itself.
 
-// monthBegins is when the month of Stripe's turn begins here.
-func monthBegins(turn time.Time) time.Time {
-	turn = turn.UTC()
-	return time.Date(turn.Year(), turn.Month(), 1, 0, 0, 0, 0, time.UTC)
-}
-
 // endsBy is how long a change can be confirmed: as long as Stripe says, and never beyond the
-// month it was chosen in.
-func endsBy(until, turn time.Time) time.Time {
-	if begins := monthBegins(turn); begins.Before(until) {
-		return begins
+// limit of the choice.
+func endsBy(until, limit time.Time) time.Time {
+	if limit.Before(until) {
+		return limit
 	}
 	return until
+}
+
+// confirmableUntil is the limit of a choice that is made at now for the turn: the month it was
+// made in ends here at midnight, and one that is made between then and Stripe's turn has until
+// that.
+func confirmableUntil(now, turn time.Time) time.Time {
+	if begins := pay.MonthBegins(turn); now.Before(begins) {
+		return begins
+	}
+	return turn
 }
 
 // justBeginning says that the new month has begun here and not at Stripe, for an organization
@@ -41,7 +45,7 @@ func endsBy(until, turn time.Time) time.Time {
 // isn't there any more.
 func (o *Organization) justBeginning(ctx context.Context, standing pay.Standing) bool {
 	now := o.Behind.now()
-	if standing.Subscription == "" || !now.Before(standing.PaidUntil) || now.Before(monthBegins(standing.PaidUntil)) {
+	if standing.Subscription == "" || !now.Before(standing.PaidUntil) || now.Before(pay.MonthBegins(standing.PaidUntil)) {
 		return false
 	}
 	sub, err := o.till().Subscription(ctx, standing.Subscription)
@@ -66,7 +70,7 @@ func dearer(these, those []pay.Price) bool {
 // pending says that something that was chosen is still to be asked of Stripe.
 func pending(c service.PaidChange) bool {
 	switch c.Kind {
-	case service.ChangeLate, service.ChangeOwed, service.ChangeRefused, service.ChangeLost:
+	case service.ChangeLate, service.ChangeOwed, service.ChangeRefused, service.ChangeLost, service.ChangeUnread, service.ChangeDenied:
 		return false
 	}
 	return c.Key != ""
@@ -117,18 +121,22 @@ func (b *Background) tellLate(change service.PaidChange, organization string, su
 	for _, one := range sub.Prices {
 		charged.Amount, charged.Currency = charged.Amount+one.Sum.Amount, one.Sum.Currency
 	}
-	key := "formward.late/" + organization + "/" + strconv.FormatInt(change.Turn.Unix(), 10)
-	done = b.once(key, func() bool {
-		return b.toRunner("the email about a change that came too late", lateRunnerEmail(organization, of.Name, wanted, missed, charged))
-	})
 	says := was + " on " + handler.Day(missed) + ". We could not reach our payment provider in time, so " + missed.Format("January") +
 		" was charged as before. " + now + handler.Day(next) + " now. Write to " + b.o.Accounts.Contact + " and we will put this right."
+	return b.tellOfATurn("formward.late/"+organization+"/"+strconv.FormatInt(change.Turn.Unix(), 10), "a change that came too late",
+		lateRunnerEmail(organization, of.Name, wanted, missed, charged), lateOwnerEmail(says), members), nil
+}
+
+// tellOfATurn sends what there is to know of a turn that was missed: to whoever runs the service
+// and to each owner, each once under the key. done is false while an email is still to go out.
+func (b *Background) tellOfATurn(key, about string, runner, owner email, members []service.Membership) (done bool) {
+	done = b.once(key, func() bool { return b.toRunner("the email about "+about, runner) })
 	for _, one := range owners(members) {
 		done = b.once(key+"/"+one.UserID, func() bool {
-			return b.send("the email to an owner about a change that came too late", one.Email, lateOwnerEmail(says), "user "+one.UserID)
+			return b.send("the email to an owner about "+about, one.Email, owner, "user "+one.UserID)
 		}) && done
 	}
-	return done, nil
+	return done
 }
 
 func lateOwnerEmail(says string) email {
@@ -164,6 +172,27 @@ func owedEmail(organization string) email {
 	return e
 }
 
+// deny keeps what Stripe refused until an owner has read that, and tells whoever runs the
+// service once.
+func (b *Background) deny(organization string, change service.PaidChange) error {
+	change.Kind, change.Page, change.CopiedAt = service.ChangeDenied, "", time.Time{}
+	if err := b.o.Main.KeepPaidChange(organization, change); err != nil {
+		return err
+	}
+	b.once("formward.denied/"+organization+"/"+change.Key, func() bool {
+		return b.toRunner("the email about a change that Stripe refused", deniedEmail(organization))
+	})
+	return nil
+}
+
+func deniedEmail(organization string) email {
+	const title = "A change could not be made"
+	e := written(title, title, "Stripe refused what an organization had chosen. The page of its plan says so to the owner.",
+		"", "", "The organization:")
+	e.Body = []letter.Span{{Text: organization}}
+	return e
+}
+
 // keeping is what is noted for whoever keeps the plan: that plan, and the extras but those whose
 // stop was chosen before. It is nil where that is all as it is.
 func keeping(t terms, has, before []pay.Price) []pay.Price {
@@ -192,10 +221,11 @@ func (b *Background) outdated(change service.PaidChange, sub pay.Subscription) b
 		(b.now().Sub(change.CopiedAt) > copyCounts || !samePrices(sub.Prices, change.Held) || notedAt(sub) != nil)
 }
 
-// lost says that a plan was kept, or chosen in the place of an end, too late: what was noted
-// before has begun at Stripe. kept is how the organization stands.
+// lost says that a plan was kept, or chosen in the place of what was noted, too late: what was
+// noted before has begun at Stripe, and what was wanted can not be noted any more. kept is how the organization stands.
 func (b *Background) lost(change service.PaidChange, kept pay.Standing, sub pay.Subscription) bool {
-	undoes := change.Kind == service.ChangeKeep || change.Kind == service.ChangeLess && len(change.Before) == 0
+	// A smaller plan that is cheaper still than what has begun is noted late, for the next 1st.
+	undoes := change.Kind == service.ChangeKeep || change.Kind == service.ChangeLess && (len(change.Before) == 0 || dearer(change.After, sub.Prices))
 	if !undoes || change.Before == nil || b.now().Before(change.Turn) {
 		return false
 	}
@@ -232,16 +262,8 @@ func (b *Background) tellLost(change service.PaidChange, organization string, ke
 	says := name + " chose before " + handler.Day(change.Turn) + " to go on with a plan. We could not reach our payment provider in time, so it is on the " +
 		handler.Unmarked(terms{plans: plans}.planOf(kept.At(b.now()).Prices).Name) + " plan now. You can choose a plan again on the page of your plan."
 	e := written(title, title, says, "See your plan", b.o.Accounts.at(root+"/admin/plan"), "")
-	key := "formward.lost/" + organization + "/" + strconv.FormatInt(change.Turn.Unix(), 10)
-	done = b.once(key, func() bool {
-		return b.toRunner("the email about a plan that was not kept", lostRunnerEmail(organization, of.Name, change.Turn))
-	})
-	for _, one := range owners(members) {
-		done = b.once(key+"/"+one.UserID, func() bool {
-			return b.send("the email to an owner about a plan that was not kept", one.Email, e, "user "+one.UserID)
-		}) && done
-	}
-	return done, nil
+	return b.tellOfATurn("formward.lost/"+organization+"/"+strconv.FormatInt(change.Turn.Unix(), 10), "a plan that was not kept",
+		lostRunnerEmail(organization, of.Name, change.Turn), e, members), nil
 }
 
 func lostRunnerEmail(organization, name string, missed time.Time) email {
