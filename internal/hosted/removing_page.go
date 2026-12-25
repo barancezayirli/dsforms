@@ -7,11 +7,13 @@ import (
 	"slices"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/urlsafe"
 )
 
@@ -111,7 +113,7 @@ func (o *Organization) paidFor(stands pay.Standing) (string, error) {
 
 // goes is what deleting takes, one line of each thing that there is.
 func (o *Organization) goes() (lines []string, err error) {
-	has, people, err := o.Store.Whole()
+	has, people, err := o.kept()
 	if err != nil {
 		return nil, err
 	}
@@ -141,6 +143,33 @@ func (o *Organization) goes() (lines []string, err error) {
 		lines = append(lines, "Access for "+counted(len(members), "member", "members")+" and their agents")
 	}
 	return lines, nil
+}
+
+// kept is what the organization has: also the messages and the sign-ups that wait, which are
+// deleted as all else is.
+func (o *Organization) kept() (has store.Contents, people int, err error) {
+	if has, err = o.Store.Contents(); err != nil {
+		return has, 0, err
+	}
+	lists, err := o.Store.ListWaitlists()
+	if err != nil {
+		return has, 0, err
+	}
+	for _, one := range lists {
+		people += one.EntryCount
+	}
+	waiting, err := o.Store.Waiting(access.AllForms())
+	if err != nil {
+		return has, 0, err
+	}
+	for _, one := range waiting {
+		if one.WaitlistID != "" {
+			people += one.Count
+		} else {
+			has.Messages += one.Count
+		}
+	}
+	return has, people, nil
 }
 
 // Delete is the button of the question.
