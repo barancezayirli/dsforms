@@ -353,6 +353,9 @@ button.notice-link { border: 0; padding: 0; background: none; color: inherit; fo
 .bare .field:last-child { margin-bottom: 0; }
 .bare .card > .btn { margin-top: 22px; }
 .bare .card > h1 { margin-bottom: 14px; }
+/* A question that is a page of its own, as "delete-account" is. */
+.bare .bare-question > p { margin-bottom: 22px; }
+.bare .bare-question > form > .cluster { margin-top: 22px; }
 .bare .card > .bare-note { margin-top: 18px; }
 /* The words of a card with a mark take its own room, and keep a distance to what follows. */
 .bare .card .empty { padding: 6px 0 0; }

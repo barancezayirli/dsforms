@@ -74,6 +74,7 @@ type StateData struct {
 type DeleteQuestion struct {
 	Root  string // of the page it is asked on
 	Back  string // where "Cancel" and "Close" lead, below Root's /admin; "" is that itself
+	Bare  bool   // it is a page of its own, outside of any organization, and no box
 	Says  []Piece
 	Owned []OwnedAlone // the organizations that keep the account: theirs is the only owner
 	Error string

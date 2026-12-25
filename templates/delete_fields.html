@@ -1,8 +1,8 @@
-{{/* delete-account: a DeleteQuestion in the box of the part "question" that lies over a page, over
-     the page of the account or a bare one. It is the question, or for an only owner what to do
-     first in each organization. It is sent open; the script makes it modal. */}}
+{{/* delete-account: a DeleteQuestion. It is the question, or for an only owner what to do first
+     in each organization. Over the page of the account it is in the box of the part "question",
+     sent open, which the script makes modal. On a bare page it is the words of its sheet. */}}
 {{define "delete-account"}}
-{{template "question" (dict "Over" true)}}
+{{if not .Bare}}{{template "question" (dict "Over" true)}}{{end}}
 {{if .Owned}}
   {{$alone := eq (len .Owned) 1}}
   {{range $i, $one := .Owned}}
@@ -17,7 +17,7 @@
   <div class="cluster"><a class="btn btn-secondary" data-drawer-close href="{{$.Root}}/admin{{with .Back}}/{{.}}{{end}}">Close</a></div>
   {{end}}
 {{else}}
-  <h2 id="over-title">Delete your account?</h2>
+  {{if .Bare}}<h1>Delete your account?</h1>{{else}}<h2 id="over-title">Delete your account?</h2>{{end}}
   {{with .Error}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
   <p>{{range .Says}}{{if .Strong}}<strong dir="auto">{{breakable .Text}}</strong>{{else}}{{.Text}}{{end}}{{end}}</p>
   <form method="POST" action="{{$.Root}}/admin/account/delete">
@@ -28,5 +28,5 @@
     </div>
   </form>
 {{end}}
-</dialog>
+{{if not .Bare}}</dialog>{{end}}
 {{end}}

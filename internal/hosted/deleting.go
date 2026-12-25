@@ -27,7 +27,7 @@ type ShowQuestion func(w http.ResponseWriter, r *http.Request, status int, q han
 
 // BareQuestion shows it outside of any organization.
 func (a *Accounts) BareQuestion(w http.ResponseWriter, _ *http.Request, status int, q handler.DeleteQuestion) {
-	q.Root = a.root
+	q.Root, q.Bare = a.root, true
 	a.state(w, status, handler.StateData{Root: a.root, Tab: "Delete your account", Delete: &q})
 }
 
