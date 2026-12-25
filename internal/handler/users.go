@@ -69,7 +69,7 @@ type accountData struct {
 	mistakes
 	// Email is what the field of the hosted service's card holds, to change it.
 	Email string
-	// Delete shows the question whether the account is to be deleted in place of its forms.
+	// Delete shows the question whether the account is to be deleted over its forms.
 	Delete *DeleteQuestion
 }
 
@@ -243,17 +243,28 @@ func (h *UsersHandler) AccountPage(w http.ResponseWriter, r *http.Request) {
 
 // ShowAccount renders that page in a state.
 func (h *UsersHandler) ShowAccount(w http.ResponseWriter, r *http.Request, status int, s AccountState) {
+	h.send(w, "account.html", "base", status, h.account(w, r, s))
+}
+
+func (h *UsersHandler) account(w http.ResponseWriter, r *http.Request, s AccountState) accountData {
 	data := accountData{PageData: h.Shell(w, r, "Your account", "account"), Error: s.Error, mistakes: s.Wrong, Email: s.Email}
 	if data.Email == "" {
 		data.Email = data.CurrentUser.Username
 	}
-	h.send(w, "account.html", "base", status, data)
+	return data
 }
 
-// ShowDeleting is the page of the account where it asks whether it is to be deleted.
+// ShowDeleting is the page of the account with the question over it whether it is to be
+// deleted, or the question alone where the script lays it over the page that is there.
 func (h *UsersHandler) ShowDeleting(w http.ResponseWriter, r *http.Request, status int, q DeleteQuestion) {
 	q.Root, q.Back = h.Root, "account"
-	h.send(w, "account.html", "base", status, accountData{PageData: h.Shell(w, r, "Your account", "account"), Delete: &q})
+	name := "base"
+	if piece(w, r) {
+		name = "drawer"
+	}
+	data := h.account(w, r, AccountState{})
+	data.Delete, data.Behind = &q, true
+	h.send(w, "account.html", name, status, data)
 }
 
 // UpdatePassword handles POST to change the current user's password.

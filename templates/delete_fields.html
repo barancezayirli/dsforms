@@ -1,29 +1,32 @@
-{{/* delete-account: a DeleteQuestion, on the page of the account or on a bare one. It is the
-     question, or for an only owner what to do first in each organization. */}}
+{{/* delete-account: a DeleteQuestion in the box of the part "question" that lies over a page, over
+     the page of the account or a bare one. It is the question, or for an only owner what to do
+     first in each organization. It is sent open; the script makes it modal. */}}
 {{define "delete-account"}}
-{{range .Owned}}
-<div class="card">
-  <h2 class="card-title"><bdi>{{breakable .Name}}</bdi> needs an owner first</h2>
-  <p class="card-body">You are its only owner. Make someone else an owner.</p>
-  <div class="cluster">
-    <a class="btn btn-primary" href="{{.Members}}">Open members</a>
-  </div>
-</div>
-{{end}}
+{{template "question" (dict "Over" true)}}
 {{if .Owned}}
-<div class="cluster"><a class="btn btn-secondary" href="{{$.Root}}/admin{{with .Back}}/{{.}}{{end}}">Close</a></div>
+  {{$alone := eq (len .Owned) 1}}
+  {{range $i, $one := .Owned}}
+  <h2 id="{{if $i}}over-title-{{$i}}{{else}}over-title{{end}}"><bdi>{{breakable .Name}}</bdi> needs an owner first</h2>
+  <p>You are its only owner. Make someone else an owner.</p>
+  <div class="cluster">
+    <a class="btn btn-primary" href="{{.Members}}" aria-describedby="{{if $i}}over-title-{{$i}}{{else}}over-title{{end}}">Open members</a>
+    {{if $alone}}<a class="btn btn-secondary" data-drawer-close href="{{$.Root}}/admin{{with $.Back}}/{{.}}{{end}}">Close</a>{{end}}
+  </div>
+  {{end}}
+  {{if not $alone}}
+  <div class="cluster"><a class="btn btn-secondary" data-drawer-close href="{{$.Root}}/admin{{with .Back}}/{{.}}{{end}}">Close</a></div>
+  {{end}}
 {{else}}
-<form method="POST" action="{{$.Root}}/admin/account/delete">
-  <div class="card">
-    <h2 class="card-title">Delete your account?</h2>
-    {{with .Error}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
-    <p class="card-body">{{range .Says}}{{if .Strong}}<strong dir="auto">{{breakable .Text}}</strong>{{else}}{{.Text}}{{end}}{{end}}</p>
+  <h2 id="over-title">Delete your account?</h2>
+  {{with .Error}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
+  <p>{{range .Says}}{{if .Strong}}<strong dir="auto">{{breakable .Text}}</strong>{{else}}{{.Text}}{{end}}{{end}}</p>
+  <form method="POST" action="{{$.Root}}/admin/account/delete">
     {{template "field" (dict "Name" "password" "Label" "Your password" "Type" "password" "Required" true "Autofocus" true "Autocomplete" "current-password" "Error" (.Wrong.At "password"))}}
     <div class="cluster">
       <button class="btn btn-primary" type="submit">Delete my account</button>
-      <a class="btn btn-secondary" href="{{$.Root}}/admin{{with .Back}}/{{.}}{{end}}">Cancel</a>
+      <a class="btn btn-secondary" data-drawer-close href="{{$.Root}}/admin{{with .Back}}/{{.}}{{end}}">Cancel</a>
     </div>
-  </div>
-</form>
+  </form>
 {{end}}
+</dialog>
 {{end}}

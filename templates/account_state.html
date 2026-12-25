@@ -19,6 +19,12 @@
   {{end}}
 </div>
 {{end}}
+{{if .Delete}}
+<script src="/static/app.js?v={{.AssetVer}}" defer></script>
+<script src="/static/panel.js?v={{.AssetVer}}" defer></script>
+<script src="/static/question.js?v={{.AssetVer}}" defer></script>
+<script src="/static/start.js?v={{.AssetVer}}" defer></script>
+{{end}}
 {{if .Foot}}<p class="card-body bare-foot">{{.Foot}}{{if .FootLink}} <a class="link" href="{{.FootLink}}">{{.FootLinkText}}</a>{{end}}</p>{{end}}
 {{template "icons-hosted"}}
 {{template "bare-end"}}

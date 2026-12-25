@@ -21,3 +21,21 @@ Widths, the two looks, `e2e/account-delete.spec.ts`, the states in `e2e/support`
 - A deleted account at the front door (`hosted.go` `members`) goes to the sign-in, not "not found".
 - A second press finds no account at the password and is led to the page that says it is gone.
 - The question is a page in place of the cards of the account, not a box over it; the only owner gets one card for each organization, with "Make someone else an owner" and no word of deleting it (T29).
+
+## Screens
+
+The question is a box over the page of the account, as drawn; this replaces the last of the decisions above.
+
+- One part for it and for T29's: `question` with `Over` in `templates/parts.html` opens the box; the caller writes the heading (`over-title`), the words, a form or links, one marked `data-drawer-close`, and `</dialog>`.
+- At its own address the server sends it open, with the card it was asked from behind it, not reachable (`PageData.Behind`). The link has `data-drawer`: the script lays the same box over the whole page. `question.js` makes either one modal: the keyboard stays inside, Escape is "Cancel".
+- An only owner of several: one box, each organization with its own "Open members", one "Close".
+- On the bare page the box lies over an empty veil; that page loads the scripts only for the question.
+
+For the test author:
+
+| Test | What it wants |
+|---|---|
+| `pages.spec.ts` T2-AC3, `no-script.spec.ts` GRD-AC35, `organizations.spec.ts` "the whole way through" | T28's: the data addresses on the lists |
+| `TestAFewOrganizationsAreAskedAtOnce` | fails on this computer under load, also on an unchanged copy of the branch before the screens |
+
+Lists changed here: `shared` in `look_test.go`, and `e2e/support/hosted.ts`, `service-pages.ts`, `every-service-page.spec.ts`.
