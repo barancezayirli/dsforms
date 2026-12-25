@@ -112,4 +112,4 @@ At the end of the build:
 
 - T25 and T26 can use `whoPays`, `offered`, `sends`, `stripeHas` and `hasNoted` of `changer_test.go`, and `noted` of `e2e/change.spec.ts`. `whoPaysOtherwise` has a Stripe that will not note something.
 - `TestARefusalOfALaterLookIsSaid`: what the fake answers goes from "away" to "refused" in one step, so nothing comes through in between.
-- Seen red, each in a copy with one line of the program changed: 28 of 30. The other two make no difference: the client drops what waits for the bank by itself, and the mark of an offer has the price of its plan.
+- Seen red, each in a copy with one line of the program changed: 24 of 26. The other two make no difference: the client drops what waits for the bank by itself, and the mark of an offer has the price of its plan.
