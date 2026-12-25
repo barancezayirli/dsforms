@@ -41,7 +41,7 @@ func isPaidAtOnce(step string) bool { return step == buysBig || step == addsMail
 // aTurnCell is one cell of the table.
 type aTurnCell struct {
 	mail  bool   // they came with Email beside Small
-	owed  bool   // a credit of 11.00 waits for April, which leaves of it just what may be too much
+	owed  int    // a credit of so much waits for April, which leaves less of it than may be too much
 	steps string // what was done, with commas
 	back  string // which went back, as "month" or the numbers of the steps
 	lost  bool   // by way of the bank, which took the money when it was paid
@@ -84,8 +84,8 @@ func (c aTurnCell) called() string {
 	if c.lost {
 		how = "lost"
 	}
-	if c.owed {
-		from += " and a credit"
+	if c.owed > 0 {
+		from += fmt.Sprint(" and a credit of ", c.owed)
 	}
 	return fmt.Sprintf("%s then %s; %s %s on %s; seen %s; %s", from, cmp.Or(c.steps, "nothing"), c.back, how, c.when, c.seen, cmp.Or(c.until, "all well"))
 }
@@ -188,6 +188,9 @@ func turnSteps(mail bool) (all [][]string) {
 func turnCells() (all []aTurnCell) {
 	inOrder := []string{"March 25", "March 31 21:00", "April 1 05:00", "April 1 10:30", "April 2", "April 9"}
 	ways := []string{"nothing changes", "nothing is dropped", "nothing answers", "stopped at 0"}
+	// Of a Big April the first leaves just what is too much. With the others that is more than the
+	// card paid: the rest is less than a month, more than one, and all of it.
+	credits := []int{1100, 1400, 2900, 3300}
 	for n := range turnStops {
 		ways = append(ways, fmt.Sprintf("stopped at %d, not arrived", n+1), fmt.Sprintf("stopped at %d, arrived", n+1))
 	}
@@ -218,7 +221,10 @@ func turnCells() (all []aTurnCell) {
 						all = append(all, one)
 						for _, one.seen = range inOrder[max(n+1, 2):] {
 							one.until = ways[len(all)%len(ways)]
-							one.owed = len(all)%5 == 0 && !slices.Contains(did, noPlan)
+							one.owed = 0
+							if n := len(all); n%5 == 0 {
+								one.owed = credits[n/5%len(credits)]
+							}
 							all = append(all, one)
 						}
 					}
@@ -268,26 +274,6 @@ const aCredit = "zz a credit"
 func (x ready) credits(cents int) {
 	x.t.Helper()
 	x.stripe.Does("POST", "invoiceitems", "subscription", x.subscription, "amount", fmt.Sprint(-cents), "currency", "usd", "description", aCredit)
-}
-
-// credited says that the month's own invoice took something off for days before it: what a change
-// left at Stripe that was half put back when the month turned.
-func (x ready) credited() (cents int) {
-	x.t.Helper()
-	rows, _ := x.stripe.Does("GET", "invoices", "customer", x.customer, "limit", "100")["data"].([]any)
-	for _, one := range rows {
-		i := one.(map[string]any)
-		if i["billing_reason"] != "subscription_cycle" {
-			continue
-		}
-		lines, _ := i["lines"].(map[string]any)["data"].([]any)
-		for _, line := range lines {
-			if parent := line.(map[string]any)["parent"].(map[string]any); parent["type"] == "invoice_item_details" {
-				cents -= int(line.(map[string]any)["amount"].(float64))
-			}
-		}
-	}
-	return cents
 }
 
 // has is how the service names what these give.
@@ -372,8 +358,8 @@ func (c aTurnCell) holds(t *testing.T) (met bool) {
 		x.r.minute()
 	}
 	paid := x.sums(x.customer)
-	if c.owed {
-		x.credits(1100)
+	if c.owed > 0 {
+		x.credits(c.owed)
 	}
 
 	// It goes back, and something is in the way.
@@ -458,7 +444,7 @@ func (c aTurnCell) holds(t *testing.T) (met bool) {
 		}
 	}
 	first, may := time.Date(2027, time.April, 1, 0, 0, 0, 0, time.UTC), time.Date(2027, time.May, 1, 0, 0, 0, 0, time.UTC)
-	isIn := func(month string, from, to time.Time, less, spare int) {
+	isIn := func(month string, months int) {
 		t.Helper()
 		x.is("PAY-R13 in "+month+" it has", x.gets(0), has(want))
 		at := map[bool]string{true: "canceled", false: "active"}[len(want) == 0]
@@ -467,18 +453,23 @@ func (c aTurnCell) holds(t *testing.T) (met bool) {
 			slices.Sort(want)
 			x.is("PAY-R13 in "+month+" at Stripe it is for", x.itemsThere(x.subscription), strings.Join(want, " "))
 		}
-		// A credit, and what was half put back at the turn, has made the months cheaper, which nobody is
-		// asked for later. Of the second May has as much as is still there: it was never theirs.
-		cost := costOf(want)
-		less = min(less, cost)
-		if got, times := x.paidFor(from, to); got < cost-less || got > cost-less+spare || times > 1 {
-			t.Errorf("PAY-R13 for %s %d was paid with %d payments, want %d, or up to %d more", month, got, times, cost-less, spare)
+		// What a change left at Stripe that was half put back had gone back to the card before. It was
+		// never theirs, so it may be used up by a month that was too dear.
+		_, left := x.byLines()
+		if got, cost := x.inAll(), months*costOf(want); got < cost || got > cost+max(left, 0) {
+			t.Errorf("PAY-R13 by %s %d is paid from April on, by card and by credit, want %d, or up to %d more: %s", month, got, cost, max(left, 0), x.reckoned())
 		}
 	}
-	less := x.credited()
-	isIn("April", first, may, less, 0)
+	isIn("April", 1)
 	if got, _ := x.paidFor(time.Time{}, first); got != keepsOfMarch {
 		t.Errorf("PAY-R13 of March %d is kept, want %d of %v", got, keepsOfMarch, paid)
+	}
+	april, times := x.paidFor(first, may)
+	if times > 1 {
+		t.Errorf("PAY-R13 April was paid with %d payments, want one at most", times)
+	}
+	if rests := x.rests(); april > 0 && len(rests) > 0 {
+		t.Errorf("PAY-R13 %v went onto the balance, while %d of April is still kept from the card", rests, april)
 	}
 	if all := x.waitsThere(x.customer); len(all) != 0 && !slices.Equal(all, []string{aCredit}) { // which stays where there is no April
 		t.Errorf("PAY-R13 these wait for the next invoice: %q", all)
@@ -486,10 +477,8 @@ func (c aTurnCell) holds(t *testing.T) (met bool) {
 	if open := x.invoices(x.customer, "open"); len(open) != 0 {
 		t.Errorf("PAY-R13 these can still be paid: %q", open)
 	}
-	april, _ := x.paidFor(first, may)
 	x.leapsTo(r, time.Date(2027, time.May, 2, 12, 0, 0, 0, time.UTC))
-	left := max(less-costOf(want), 0) // the credit itself has room in April
-	isIn("May", may, may.AddDate(0, 1, 0), left, left)
+	isIn("May", 2)
 	if got, _ := x.paidFor(first, may); got != april {
 		t.Errorf("PAY-R13 of April %d is kept in May, before it was %d", got, april)
 	}

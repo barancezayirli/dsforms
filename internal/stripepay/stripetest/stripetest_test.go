@@ -329,6 +329,28 @@ func TestWhatIsPutOnTheBalanceComesOffTheNextMonths(t *testing.T) { // PAY-R13, 
 	}
 }
 
+// TestAnInvoiceThatIsVoidedGivesBackWhatItTookOffTheBalance: a change that the bank wants confirmed and
+// that nobody confirms leaves the balance as it was. This is from Stripe's documentation, and wasn't tried.
+func TestAnInvoiceThatIsVoidedGivesBackWhatItTookOffTheBalance(t *testing.T) { // PAY-AC13, PAY-R13, T27 I1
+	t.Parallel()
+	s := New(t)
+	_, small := s.Sells("Harbour", 1000, nil)
+	_, big := s.Sells("Quay", 3000, nil)
+	customer, sub := s.Bought("org-a", Asks, small)
+	s.Does("POST", "customers/"+customer+"/balance_transactions", "amount", "-300", "currency", "usd")
+	if is := changesTo(s, sub, big); is["pending_update"] == nil {
+		t.Fatalf("the change doesn't wait for the bank, so this tests nothing: %v", is)
+	}
+	bill := s.Does("GET", "invoices", "subscription", sub)["data"].([]any)[0].(map[string]any)
+	if bill["starting_balance"] != -300.0 || bill["amount_due"] != bill["total"].(float64)-300 {
+		t.Errorf("of %v %v is due, from %v on the balance, want 300 less", bill["total"], bill["amount_due"], bill["starting_balance"])
+	}
+	s.Does("POST", "invoices/"+bill["id"].(string)+"/void")
+	if has := s.Does("GET", "customers/"+customer)["balance"]; has != -300.0 {
+		t.Errorf("the balance is %v once it is voided, want -300", has)
+	}
+}
+
 // TestADraftKeepsItsLinesWhenAPlanIsPutBack, as the real Stripe did on 2026-12-25: a former plan is put
 // back between ten and eleven of the 1st, and the month is charged as it was drawn up. The next one is
 // of the former plan.
