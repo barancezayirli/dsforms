@@ -80,9 +80,18 @@ const (
 	newsBodyWithin = 10 * time.Second
 )
 
+// stripeAt is where Stripe is asked, "" for Stripe itself. Only the build of the browser tests
+// says another address, as it is linked (-X main.stripeAt=…): no setting of the program does.
+var stripeAt string
+
 // askStripe makes the client of Stripe. It is a variable only for the tests, which put in one of
 // their own and never ask the real one.
-var askStripe = stripepay.Real
+var askStripe = func(key, secret string) (*stripepay.Client, error) {
+	if stripeAt != "" {
+		return stripepay.New(stripepay.Options{Key: key, Secret: secret, URL: stripeAt})
+	}
+	return stripepay.Real(key, secret)
+}
 
 // serveHosted is main for the hosted service: with HOSTED_DIR set, there is no data file
 // of an install, and nothing of one.
