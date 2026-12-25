@@ -657,6 +657,14 @@ export const ofTheService: ServiceState[] = [
     await notice(page, 'You use 1 of 1 form');
   } },
   { name: 'new form, with a plan that has no emails', template: 'form_new.html', who: owner, path: at('/admin/forms/new'), drawn: like('limit.reached.shapes'), holds: with_({ emails: 0 }) },
+  // Which addresses are taken is a rule of the service's own: an install takes this one, whose domain is one word (T30).
+  ...([['new form', 'form_new.html', '/admin/forms/new', 'Create form', 'form.new.errors'], ['form settings', 'form_edit.html', `/admin/forms/${form.id}/edit`, 'Save changes', 'form.settings.errors']] as const).map(([name, template, path, press, drawn]): ServiceState => ({
+    name: `${name}, an address that is none`, template, who: owner, path: at(path), drawn: { not: `"${drawn}" with the error at the address alone` }, act: async ({ page }) => {
+      await sends(page, { Name: 'Quotes', 'Notify address': 'sales@lind' }, press);
+      await isWrong(page, 1);
+      await says(page, 'Type one email address.');
+    },
+  })),
   // An address outside of the organization (T17): it says yes before a message goes to it.
   { name: 'form settings, an address that has not said yes', template: 'form_edit.html', who: owner, path: at(`/admin/forms/${form.id}/edit`), drawn: 'form.notify.waits', act: (here) => asksStranger(here) },
   { name: 'form settings, an address that no link has gone to', template: 'form_edit.html', who: owner, path: at('/admin/forms/tells-1/edit'), drawn: words('form.notify.waits'), holds: tells(stranger), act: ({ page }) => notice(page, 'gets no emails yet') },

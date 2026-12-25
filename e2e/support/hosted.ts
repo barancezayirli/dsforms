@@ -186,7 +186,7 @@ export const ofAccounts: OnlyThere = {
     'oauth_consent.html': { says: ['Organization', "It can't see your other organizations.", 'Show its forms'] },
   },
   // limit_mail.go has the words of two emails and no page: limit_mail_test.go asks for them.
-  sentences: (file) => !ofOrganizations.sentences(file) && !ofThePlan.sentences(file) && !file.endsWith('limit_mail.go') && !file.endsWith('deleting.go'),
+  sentences: (file) => !ofOrganizations.sentences(file) && !ofThePlan.sentences(file) && !file.endsWith('limit_mail.go') && !ofDeleting.sentences(file),
 };
 
 /** Of the organizations and their people: organizations.spec.ts comes to each. What is built for them is added here. */
@@ -221,9 +221,12 @@ export const ofThePlan: OnlyThere = {
 const ofNotices = { pages: ['/notify/{secret}', '/notify/done'], posts: ['/notify/{secret}', '/admin/forms/{id}/send-link'] };
 
 /** Of deleting one's account: account-delete.spec.ts goes the ways, and the states of every-service-page.spec.ts come to each. */
-const ofDeleting = {
+export const ofDeleting = {
   pages: ['/admin/account/delete', '/account/deleted'], posts: ['/admin/account/delete'], templates: ['delete_fields.html'],
   partsOf: { 'account.html': { says: ['Delete your account', 'You leave every organization you are in.', 'Delete my account'] } },
+  sentences: (file: string) => file.endsWith('/deleting.go'),
+  /** Those of them that stand on the page after it. The others are the question's. */
+  after: ['Account deleted', 'Your account is deleted', 'You are signed out everywhere.', 'Sign in'],
 };
 
 /** What only the hosted service has. The lists of an install leave these out (pages.spec.ts and no-script.spec.ts). */
