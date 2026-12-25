@@ -167,3 +167,37 @@ func TestAPaymentIsPaidBackAsAnyOtherOnceItsDisputeIsWon(t *testing.T) { // PAY-
 		is("all paid back", 384)
 	}
 }
+
+// TestAnInquiryTakesNothing: a bank asks about a payment, and the charge says "disputed" as it does of
+// a dispute, but no money has moved. It can be paid back as any other. An inquiry that becomes a
+// dispute counts from then, and not from when the bank began to ask.
+func TestAnInquiryTakesNothing(t *testing.T) { // PAY-R13, PAY-D10, design E32, T27 H7
+	t.Parallel()
+	for _, status := range []string{"warning_needs_response", "warning_under_review", "warning_closed"} {
+		t.Run(status, func(t *testing.T) {
+			t.Parallel()
+			s := opened(t)
+			s.bought(stripetest.Disputed, s.small)
+			s.Decides(s.customer, status)
+			got := s.stands(t).Payments[0]
+			if got.Disputed || !got.DisputedAt.IsZero() || got.PaidBack != usd(0) {
+				t.Errorf("T27 H7 with %s the payment is %+v, want one that is paid", status, got)
+			}
+			if back, err := s.client.PayBack(t.Context(), aKey, got.Invoice); err != nil || back != usd(384) {
+				t.Errorf("PAY-AC29 with %s all of it paid back gives %+v, %v", status, back, err)
+			}
+			if got := s.stands(t).Payments[0]; got.Disputed || got.PaidBack != usd(384) {
+				t.Errorf("PAY-AC29 with %s and all of it paid back the payment is %+v", status, got)
+			}
+		})
+	}
+	s := opened(t)
+	s.bought(stripetest.Disputed, s.small)
+	s.Decides(s.customer, "warning_needs_response")
+	s.Advance(day(time.January, 27, 9, 0))
+	s.Decides(s.customer, "needs_response")
+	s.Advance(day(time.January, 28, 9, 0))
+	if got := s.stands(t).Payments[0]; !got.Disputed || !got.DisputedAt.Equal(day(time.January, 27, 9, 0)) {
+		t.Errorf("T27 H7 an inquiry that became a dispute is disputed %v since %v, want since then", got.Disputed, got.DisputedAt)
+	}
+}

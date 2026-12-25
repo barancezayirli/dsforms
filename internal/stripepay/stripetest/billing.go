@@ -221,6 +221,7 @@ func (s *Stripe) charges(i, card obj, present bool) outcome {
 		// The sum is not the one that was paid: it went to another currency and back.
 		d := s.make("du", "dispute", obj{"amount": int64(math.Round(float64(due) * 0.96)), "created": s.unix(), "status": "needs_response", "reason": "fraudulent", "charge": charge["id"], "payment_intent": pay["id"], "currency": currency,
 			"evidence_details": obj{"due_by": s.now.AddDate(0, 0, 9).Unix()}})
+		d["balance_transactions"] = s.takes(d)
 		s.tell("charge.dispute.created", d)
 	}
 	return paid
@@ -460,7 +461,7 @@ func payBack(r request) (any, *refusal) {
 	// What is disputed has gone back already, by way of the bank. Once a dispute is won it is there
 	// again, and is paid back as any other payment, though the charge still says "disputed".
 	for _, d := range s.all("dispute", func(o obj) bool {
-		return o["charge"] == id && o["status"] != "won" && o["status"] != "warning_closed"
+		return o["charge"] == id && o["status"] != "won" && !isInquiry(text(o["status"]))
 	}) {
 		left, disputed = max(left-whole(d["amount"]), 0), true
 	}
@@ -500,6 +501,12 @@ func (s *Stripe) settleDispute(id, how string) (any, *refusal) {
 	if no != nil {
 		return nil, no
 	}
+	switch was := isInquiry(text(d["status"])); {
+	case isInquiry(how): // it was one all along, and has taken nothing
+		d["balance_transactions"] = []obj{}
+	case was: // the bank takes the money now, and the dispute is as old as the inquiry
+		d["balance_transactions"] = s.takes(d)
+	}
 	d["status"] = how
 	if how == "won" || how == "lost" || how == "warning_closed" {
 		s.tell("charge.dispute.closed", d)
@@ -509,8 +516,19 @@ func (s *Stripe) settleDispute(id, how string) (any, *refusal) {
 	return d, nil
 }
 
+// isInquiry says that a bank only asks about a payment. The charge says "disputed" all the same, and
+// no money has moved. So the real Stripe answered on 2026-12-25.
+func isInquiry(status string) bool { return strings.HasPrefix(status, "warning_") }
+
+// takes is the money that a dispute takes back, and when.
+func (s *Stripe) takes(d obj) []obj {
+	s.made++
+	return []obj{{"id": fmt.Sprintf("txn_%014d", s.made), "object": "balance_transaction", "amount": -whole(d["amount"]), "created": s.unix(), "currency": d["currency"], "type": "adjustment", "reporting_category": "dispute"}}
+}
+
 // Decides is what the bank says of the last disputed payment of a customer: the status that the
-// dispute has from then on, such as "won", "lost", "under_review" or "warning_closed".
+// dispute has from then on, such as "won", "lost", "under_review", or "warning_needs_response" for one
+// that is only an inquiry.
 func (s *Stripe) Decides(customer, status string) {
 	s.t.Helper()
 	s.mu.Lock()

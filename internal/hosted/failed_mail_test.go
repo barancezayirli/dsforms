@@ -34,6 +34,7 @@ func TestTheEmailOfAFailedPaymentSaysWhatIsDrawn(t *testing.T) { // PAY-AC41, PA
 	time.Local = time.FixedZone("zz", 13*3600) // where the failure, and the end, are on the day after
 	for name, tc := range map[string]struct {
 		card        stripetest.Card
+		gone        string    // the card was removed: "before" the month was due, or "after" the bank said no
 		until       time.Time // the mail server takes nothing before, zero where it does at once
 		title, says string    // says is a pattern
 		none        string    // and this is one that must not fit
@@ -46,6 +47,10 @@ func TestTheEmailOfAFailedPaymentSaysWhatIsDrawn(t *testing.T) { // PAY-AC41, PA
 			says: `The bank said no( again)? to Visa ending in 9995\..*` + theFirst, none: `We try again|February 8`},
 		"where the bank asks": {card: stripetest.Asks, title: ``,
 			says: `.*\b[Cc]onfirm.*` + theFirst, none: `said no|\bfailed\b`},
+		"of a month that found no card": {gone: "before", title: didNotGo,
+			says: `There is no card for this plan any more\.` + theFirst, none: `said no|[Tt]ry again`},
+		"of a card that was removed since": {card: stripetest.Poor, gone: "after", until: firstTry.Add(2 * day), title: didNotGo,
+			says: `There is no card for this plan any more\.` + theFirst, none: `said no|[Tt]ry again|9995`},
 		"of a dispute": {card: stripetest.Disputed, title: ``,
 			says: `.*\bdispute.*` + theFirst, none: `said no|[Tt]ry again|[Cc]onfirm`},
 	} {
@@ -54,7 +59,18 @@ func TestTheEmailOfAFailedPaymentSaysWhatIsDrawn(t *testing.T) { // PAY-AC41, PA
 		if !tc.until.IsZero() {
 			s.refusing("zz-", fmt.Errorf("send mail: %w", context.Canceled))
 		}
-		s.owes(r, tc.card)
+		if tc.gone == "before" {
+			customer, _ := s.buys(0, "small", "mail")
+			s.stripe.Removes(customer)
+			s.at(firstTry.Add(5 * time.Minute))
+			s.hears(r)
+			r.minute()
+		} else if customer, _ := s.owes(r, tc.card); tc.gone == "after" {
+			s.at(s.now().Add(time.Hour))
+			s.stripe.Removes(customer)
+			s.hears(r)
+			r.minute()
+		}
 		if !tc.until.IsZero() {
 			s.goesOnTo(r, tc.until)
 			s.answers(nil)
