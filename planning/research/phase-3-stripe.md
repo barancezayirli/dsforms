@@ -70,6 +70,7 @@ The answers are in internal/stripepay/stripetest/testdata, with made-up names in
 - `[RAN]` `previous_attributes.metadata` has a setting that is new as `null`.
 - `[RAN]` The time of a charge is the real one, also for a customer in a test clock.
 - `[DOC]` The smallest sum of a payment depends on the currency of the bank account that is paid out to, not only on the price's own (https://docs.stripe.com/currencies). So a page can't know it exactly.
+- `[RAN]` A change can carry a mark of ours. With `error_if_incomplete`, `metadata` in the same request is on the subscription only if the change went through, and each invoice from then on keeps it as it was (`parent.subscription_details.metadata`). With `pending_if_incomplete` Stripe leaves the metadata out without a word: there the mark goes on the open invoice itself. So "was this change made?" is answered by a paid invoice with its mark, not by comparing prices.
 
 ## Not checked
 - `[⚠]` What a customer can change with Link outside of our pages. The design doesn't count on it (E25: the next look writes down what Stripe says).

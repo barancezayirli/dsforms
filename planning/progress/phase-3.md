@@ -13,3 +13,7 @@
 - 2026-12-24 22:26 T19 fix round built 9954867b (red tests f78f87a4)
 - 2026-12-24 22:29 T19 tried by the lead in the built program, all sums made up: 12 messages at once with 5 emails left: 12 kept, 5 emails, 5 counted, the owners told once; an email to 24 people with 4 left: the question says so, 4 went, 20 waited, and with more allowed all 24 had it, none twice; one that the mail server refuses is not counted; no address in the log. Its gate waits for the end of phase 2's
 - 2026-12-24 22:29 T28 claimed by phase-3/T28, which has T19 as built in it; its tests are being written
+- 2026-12-24 22:39 T18 fix round built b8fbe9dd (red tests cdbe224f, 9ce44c0a); the lead ran it against the real Stripe again, 30 calls: the payment is at 10:00, a page that was paid is not opened again, two owners are one customer. Two loose ends go in as tests
+- 2026-12-24 22:39 T20 claimed by phase-3/T20, which has T18 and T19 in it; its tests are being written
+- 2026-12-24 22:51 phase 2 is merged into release/formward (600a5935) and from there into here. T18: whether an old change was made is known by a mark at Stripe from now on, and not by comparing prices (tried first)
+- 2026-12-24 23:03 T18: the mark is built (tests 1bf39803, 7a9c49cb) and holds against the real Stripe: a change that never came is refused after another was paid, a paid one is known, three payments for three purchases. The same run found that a preview of what one already has names the next month's price as today's; its test comes first
