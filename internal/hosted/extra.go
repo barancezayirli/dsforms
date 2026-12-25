@@ -16,6 +16,7 @@ import (
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/plan"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/sqlfile"
@@ -269,6 +270,10 @@ func (o *Organization) Extra(w http.ResponseWriter, r *http.Request) {
 	case !subscribed(standing, o.Behind.now()):
 		o.firstExtra(w, r, x)
 	case o.justBeginning(ctx, standing):
+		r, ok := o.anew(w, r, roles.ChangePlan) // Stripe was asked
+		if !ok {
+			return
+		}
 		d := o.extraData(w, r, x)
 		d.Said = beginning
 		o.Render(w, "plan_extra.html", d)
@@ -288,6 +293,10 @@ func (o *Organization) firstExtra(w http.ResponseWriter, r *http.Request, x serv
 		return
 	}
 	show := func(c choice, closed, wasOpen bool) {
+		r, ok := o.anew(w, r, roles.ChangePlan) // the payment page may just have been asked for
+		if !ok {
+			return
+		}
 		now := o.Behind.now()
 		d := o.extraData(w, r, c.offered[0])
 		named(&d, c.offered[0])
@@ -375,13 +384,26 @@ func (o *Organization) addAtOnce(ctx context.Context, w http.ResponseWriter, r *
 	prices := append(t.current(), price)
 	then := append(slices.Clone(t.wanted()), price)
 	confirm := forBank(t.change) && t.change.Plan == x.ID
-	show := func(t terms, says changeShows) {
+	// shown is false where whoever sent r didn't get the page.
+	show := func(t terms, says changeShows) (shown bool) {
+		confirms := forBank(t.change) && t.change.Plan == x.ID
+		var preview pay.Preview
+		var unsaid error
+		if !says.away && !confirms {
+			if preview, unsaid = o.till().Preview(ctx, t.standing.Subscription, priceIDs(prices)); unsaid != nil {
+				log.Printf("organization %s: what an extra costs: %v", o.ID, unsaid)
+			}
+		}
+		r, ok := o.anew(w, r, roles.ChangePlan) // Stripe was asked
+		if !ok {
+			return false
+		}
 		d := o.extraData(w, r, x)
 		named(&d, x)
-		if says.away {
+		if says.away || unsaid != nil {
 			d.Closed, d.Today = true, ""
 			o.Render(w, "plan_extra.html", d)
-			return
+			return true
 		}
 		turn := t.standing.Turn(o.Behind.now())
 		sum := pay.Money{Currency: x.Sum.Currency}
@@ -390,7 +412,7 @@ func (o *Organization) addAtOnce(ctx context.Context, w http.ResponseWriter, r *
 		}
 		d.Next = handler.FullDay(turn) + ", " + sum.Shown() + " in all"
 		d.Card = handler.CardName(t.standing.Card.Kind, t.standing.Card.Brand, t.standing.Card.Last4)
-		d.Confirm = forBank(t.change) && t.change.Plan == x.ID
+		d.Confirm = confirms
 		if d.Confirm {
 			d.ConfirmBy = confirmBy(t.change)
 		}
@@ -398,20 +420,12 @@ func (o *Organization) addAtOnce(ctx context.Context, w http.ResponseWriter, r *
 			d.Said, d.Declined = bankSaidNo(t), true
 		}
 		if !d.Confirm {
-			preview, err := o.till().Preview(ctx, t.standing.Subscription, priceIDs(prices))
-			if err != nil {
-				log.Printf("organization %s: what an extra costs: %v", o.ID, err)
-				away := o.extraData(w, r, x)
-				named(&away, x)
-				away.Closed = true
-				o.Render(w, "plan_extra.html", away)
-				return
-			}
 			d.Today = handler.TodaySays(preview.Today.Shown(), preview.MaybeLater)
 			d.Pay = "Add and pay " + preview.Today.Shown()
 			d.Offer = o.sealOffer(t, x.ID, &price, uuid.NewString(), preview.At)
 		}
 		o.Render(w, "plan_extra.html", d)
+		return true
 	}
 	if r.Method != http.MethodPost || away {
 		show(t, changeShows{away: away})
@@ -441,8 +455,7 @@ func (o *Organization) addAtOnce(ctx context.Context, w http.ResponseWriter, r *
 			o.Broke(w, err)
 			return false
 		}
-		show(now, says)
-		return true
+		return show(now, says)
 	})
 }
 
