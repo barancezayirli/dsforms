@@ -273,10 +273,6 @@ func (o *Organization) Invoice(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, done := o.forStripe(r, payTime)
 	defer done()
-	if err := o.stillMay(r); err != nil {
-		o.failed(w, r, err)
-		return
-	}
 	all, err := o.invoicesOf(ctx, standing.Customer)
 	if err != nil {
 		o.back(w, r, o.billingPage(), "error", "That invoice can't be had right now. Try again in a few minutes.")
@@ -286,6 +282,11 @@ func (o *Organization) Invoice(w http.ResponseWriter, r *http.Request) {
 	i := slices.IndexFunc(all, func(one pay.Invoice) bool { return one.ID == id && one.PDF != "" })
 	if i < 0 {
 		o.NotFound(w, r)
+		return
+	}
+	// Stripe may have taken its time: whoever was let in may be an owner no more.
+	if err := o.stillMay(r); err != nil {
+		o.failed(w, r, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
