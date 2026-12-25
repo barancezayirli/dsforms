@@ -20,11 +20,10 @@ import (
 
 const newMessagesTab = "New messages"
 
-// mayGet says whether an address gets a message that came at that moment, and whether it is
-// nobody's in the organization: nil, or
-// handler.ErrLeftOut for one that says no yes or said it later, and handler.ErrHeldBack
-// where it can't be read, which the log says once. What names no one address is left to the
-// sender, which refuses it.
+// mayGet says whether an address gets a message that came at that moment. err is nil where it
+// does, handler.ErrLeftOut for one that says no yes or said it later, and handler.ErrHeldBack
+// where it can't be read, which the log says once; what names no one address is left to the
+// sender, which refuses it. outside says that whoever gets it is nobody in the organization.
 func (b *Background) mayGet(organization, address string, came time.Time) (outside bool, err error) {
 	key, ok := service.Written(address)
 	if !ok {
