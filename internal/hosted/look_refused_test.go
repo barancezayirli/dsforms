@@ -157,26 +157,28 @@ func TestTheNextNightMakesGoodWhatOneCouldNotAsk(t *testing.T) { // PAY-AC30, PA
 			q.During(nil, r.round)
 			tells("after a good night", early, gone)
 			asked := q.Who()
-			var ns []int // from 1
-			for n, who := range asked {
-				if strings.Contains(who, "(look.go:") && !slices.Contains(asked[:n], who) {
-					ns = append(ns, n+1)
+			var places []string
+			for _, who := range asked {
+				if strings.Contains(who, "(look.go:") && !slices.Contains(places, who) {
+					places = append(places, who)
 				}
 			}
-			if len(ns) < 10 {
-				t.Fatalf("the comparison asks from %d places: %q", len(ns), asked)
+			if len(places) < 10 {
+				t.Fatalf("the comparison asks from %d places: %q", len(places), asked)
 			}
-			for at := part; at < len(ns); at += parts {
-				n := ns[at]
+			for at := part; at < len(places); at += parts {
+				who := places[at]
 				left := evening()
 				if got := []string{s.gets(0), s.gets(1)}; fmt.Sprint(got) != fmt.Sprint(before) {
 					t.Fatalf("before the night they have %q, want %q", got, before)
 				}
-				q.During(func(is int) bool { return is == n }, r.round)
-				// What is let in is asked for beside the look, so a late one may be its neighbour.
-				who := q.Who()[n-1]
+				// By its place: what is let in is asked for beside the look, so its number is another's
+				// in another night.
+				if !q.Without(who, r.round) {
+					t.Errorf("in this night %s asked nothing, so this tests nothing", who)
+				}
 				q.Unwatched(r.round)
-				when := fmt.Sprintf("after a night with question %d refused, of %s, and a good one,", n, who)
+				when := fmt.Sprintf("after a night with the question of %s refused, and a good one,", who)
 				s.is("PAY-AC30 "+when+" who has paid has", s.gets(0), onSmall)
 				s.is("PAY-AC30 "+when+" whose has ended has", s.gets(1), onStart)
 				s.is("design E23 "+when+" what a deleted one paid for is", s.status(left), "canceled")
