@@ -357,6 +357,9 @@ func (b *Base) dbStatus() DBStatus {
 	return status
 }
 
+// HumanBytes is a size as a person reads it, for the pages and emails of other packages.
+func HumanBytes(n int64) string { return humanBytes(n) }
+
 // humanBytes formats a file size for display. Deliberately coarse — the sidebar
 // card is a glance, not a metric.
 func humanBytes(n int64) string {
