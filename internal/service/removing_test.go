@@ -346,7 +346,8 @@ func notThere() map[string]func(f *filled) error {
 // refusing are the writes that somebody could still ask for with what they have: each is an
 // error, whichever, and changes nothing.
 var refusing = []string{"SetRole", "RemoveMember", "CreateInvite", "TakeBackInvite", "DeclineInvite", "NewNoticeLink", "AddAddress",
-	"AskExport", "SetException", "EndToken", "EndApp", "BeginPutBack", "For, a token", "For, a code", "For, an app"}
+	"AskExport", "SetException", "EndToken", "EndApp", "BeginPutBack", "For, a token", "For, a code", "For, an app",
+	"KeepCheckout", "KeepPaidChange"}
 
 // TestFromTheFirstStepOnNobodyFindsIt, however long the others take: neither a page nor a
 // token, an app, a visitor, an invite or a link in an email leads to it.
