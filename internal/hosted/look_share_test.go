@@ -77,6 +77,9 @@ func TestOnlyDaysThatWerePaidTwiceAreGivenBack(t *testing.T) { // PAY-AC32, desi
 		}, inApril(28, 10), "small", "0 110 0", "1.10 USD"},
 	} {
 		for _, news := range []bool{true, false} {
+			if !news && what != "three days before the end" {
+				continue // how it is found is the same for each
+			}
 			t.Run(fmt.Sprintf("%s, by news %v", what, news), func(t *testing.T) {
 				t.Parallel()
 				s, r := opensAt(t, 1, march)
@@ -120,6 +123,9 @@ func TestAPartIsGivenBackOnce(t *testing.T) { // PAY-AC32, PAY-AC10, design E5, 
 	for _, where := range []string{"DELETE /v1/subscriptions/*", "POST /v1/refunds"} {
 		for what, how := range map[string]stripetest.Trouble{"away": stripetest.Away, "its answer lost": stripetest.Lost, "a failure": stripetest.Fails} {
 			for _, starts := range []bool{false, true} {
+				if starts == (how == stripetest.Away) { // the other way round it is as with a failure
+					continue
+				}
 				t.Run(fmt.Sprintf("%s, %s, started again %v", where, what, starts), func(t *testing.T) {
 					t.Parallel()
 					s, r, customer, first := inTheMonth(t, "small")

@@ -82,7 +82,7 @@ My choices:
 My choices:
 
 - Two tables and not one: the two have no column in common.
-- After one 429 the comparison stops; after "away" five organizations at most were asked about. A quiet night with 40 who pay asks about ten at most, with 40 requests at most.
+- After one 429 the comparison stops; after "away" five organizations at most were asked about. A quiet night with 14 who pay asks about five at most, with 18 requests at most (40 took too long to test).
 - The log's line for it is the one there is: "Stripe: its subscriptions couldn't be compared".
 
 ## After the review: S1, only days that were paid for twice

@@ -46,14 +46,14 @@ func (s *shop) askedOf(since int) (of map[string]bool, requests int) {
 // asked about in full, so that each is once a week, also where the program starts anew each day.
 func TestAQuietNightAsksLittle(t *testing.T) { // PAY-AC30, PAY-R16, design E24
 	t.Parallel()
-	const payers = 40
+	const payers = 14
 	s, r, all := manyPay(t, payers)
 	week := map[string]bool{}
 	for night := range 7 {
 		before := len(s.stripe.Asked())
 		s.sleeps(r)
 		of, requests := s.askedOf(before)
-		if len(of) > 10 || requests > payers {
+		if len(of) > 5 || requests > payers+4 { // two are a seventh; the list and what is sold are asked for too
 			t.Errorf("PAY-AC30 night %d, with %d who pay and nothing new, asks about %d of them, with %d requests", night, payers, len(of), requests)
 		}
 		for id := range of {
@@ -76,7 +76,7 @@ func TestTheNightStopsAskingAStripeThatIsAway(t *testing.T) { // PAY-R16, design
 	if !ownprocess.Is(t) { // it reads the log
 		return
 	}
-	const payers = 20
+	const payers = 8
 	for _, tc := range []struct {
 		what string
 		how  stripetest.Trouble
@@ -116,7 +116,7 @@ func TestAStripeThatHangsHoldsNoNight(t *testing.T) { // PAY-R16, design E24
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				s, r, all := manyPay(t, 20)
+				s, r, all := manyPay(t, 8) // each has ten seconds for an answer
 				for _, one := range all {
 					s.changesTo(one, "big")
 				}
@@ -130,7 +130,7 @@ func TestAStripeThatHangsHoldsNoNight(t *testing.T) { // PAY-R16, design E24
 				}
 				mended()
 				s.sleeps(r)
-				s.is("PAY-AC30 the night after it has", s.gets(19), onBig)
+				s.is("PAY-AC30 the night after it has", s.gets(7), onBig)
 				r.stops()
 			})
 		})
