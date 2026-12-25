@@ -143,8 +143,20 @@ is still so a minute later.
 ### 3. The address for news
 
 Add an [endpoint](https://docs.stripe.com/webhooks) in Stripe with the address
-`<BASE_URL>/stripe/news` and the events `product.created`, `product.updated`,
-`product.deleted`, `price.created`, `price.updated` and `price.deleted`. Set
+`<BASE_URL>/stripe/news` and these
+[events](https://docs.stripe.com/api/events/types):
+
+- what you sell: `product.created`, `product.updated`, `product.deleted`,
+  `price.created`, `price.updated`, `price.deleted`
+- what your customers pay: `checkout.session.completed`,
+  `checkout.session.expired`, `customer.updated`, `customer.subscription.created`,
+  `customer.subscription.updated`, `customer.subscription.deleted`,
+  `customer.subscription.pending_update_applied`,
+  `customer.subscription.pending_update_expired`, `invoice.paid`,
+  `invoice.payment_failed`, `invoice.payment_action_required`, `invoice.voided`,
+  `charge.refunded`, `charge.dispute.created`, `charge.dispute.closed`
+
+Set
 `STRIPE_WEBHOOK_SECRET` to the signing secret Stripe shows for that endpoint. Stripe
 has to reach the address from the internet.
 
@@ -170,6 +182,25 @@ setting and the value. It changes nothing and needs no database.
   still read from it. Mistakes in an archived product don't count, so archiving a
   wrong one is how to give it up.
 - Plans made with `plan set` before stay with whoever has them, and are not sold.
+
+### What a customer pays
+
+- News is only a reason to ask Stripe how a subscription stands. The answer is what
+  counts: news that comes twice, late, in the wrong order or not at all does no harm.
+- A plan or an extra begins when Stripe says that it is paid, within a minute of the
+  news. Messages that waited for room go to the inbox then.
+- Each night Stripe's list of subscriptions is held against what is kept, so what never
+  came as news is found by the next morning.
+- A smaller plan or an end that is set for the 1st begins at 00:00 UTC of it, also
+  while Stripe can't be reached. A month that Stripe hasn't charged for yet goes on.
+- A second subscription of one organization is ended and paid back, and you are
+  written to.
+- Where Stripe says that it doesn't have a subscription, it is asked again an hour
+  later or more before anything changes. Where it says so of several organizations,
+  nothing changes and you are written to: see that `STRIPE_KEY` is of the right account.
+- A subscription of an organization that is no more is ended, without paying back.
+  Where there are several, none is ended and you are written to: see that
+  `HOSTED_DIR` is the right folder.
 
 ## Emails of a month
 
@@ -209,8 +240,9 @@ others are copied, and each that failed is named with its reason) or a restore o
 an organization was cut off (the command names it: run that restore again first).
 An organization made while the copy ran may be missing, and the command names it.
 Only the account that ran the command can read the copy. No session, token,
-connected app, invite or link from an email is in it, and nothing of what Stripe
-told, but it does hold every
+connected app, invite or link from an email is in it, and nothing of the news
+Stripe sent. It does hold who each organization is at Stripe and what it has paid,
+so that Stripe can be asked after a restore, and every
 submission, sign-up and password hash: treat it as the live data.
 
 ### Putting one organization back

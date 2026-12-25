@@ -172,7 +172,8 @@ func NewBackground(o BackgroundOptions) *Background {
 		welcomes:      slowly(welcomesToOne, 24*time.Hour/welcomesToOne, o.Now, o.Work),
 		welcomesOfOne: slowly(welcomesOfOne, 24*time.Hour/welcomesOfOne, o.Now, o.Work),
 		counting:      broadcaster.NewTurns(o.Orgs.Limit() / 2)}
-	b.till.turn = make(chan struct{}, 1)
+	b.till.turn, b.till.news, b.till.warning = make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
+	b.till.looks, b.till.lostSince = map[string]*orgTurn{}, map[string]time.Time{}
 	// Without a mail server a night does none of the work of it.
 	if o.Accounts != nil {
 		o.Nightly = append(slices.Clip(o.Nightly), Nightly{Name: "limits", Do: func(_ context.Context, one *orgs.Org) error {
@@ -244,6 +245,7 @@ func (b *Background) Round(ctx context.Context) {
 	ctx = untilStop{ctx, b.o.Work}
 	// First, so that what waits is let in by the limits that are sold now.
 	b.atStripe(ctx, true)
+	b.compare(ctx)
 	began := b.now()
 	last, err := b.o.Main.LastRound()
 	if err != nil {

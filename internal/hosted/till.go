@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/letter"
@@ -51,6 +52,14 @@ type atTill struct {
 	// refusing says that the log has said that news was refused, since the last one that was
 	// taken: who sends false ones writes no line for each.
 	refusing atomic.Bool
+
+	// news has one going through Stripe's news of customers wait for the other, and warning
+	// one email about a trouble for the other. Both are channels of one, as turn is.
+	news, warning chan struct{}
+	// looks are the turns of the organizations that are looked at, and lostSince is when
+	// Stripe first said of each that it has no such subscription. Both under Background.mu.
+	looks     map[string]*orgTurn
+	lostSince map[string]time.Time
 }
 
 // TakeNews answers POST /stripe/news: 200 once the news is noted, and it is then looked at
@@ -88,7 +97,8 @@ func (b *Background) TakeNews(w http.ResponseWriter, r *http.Request) {
 // LookAtStripe reads what is sold where there is a reason to: this program hasn't read it since
 // it started, or news came of it since, or the last look found something wrong that was new.
 // And it tells whoever runs the service of each mistake that two looks found and they weren't
-// told of yet. It does nothing where Stripe isn't set up.
+// told of yet. Then it looks at each organization that news of a customer is about. It does
+// nothing where Stripe isn't set up.
 func (b *Background) LookAtStripe(ctx context.Context) { b.atStripe(ctx, false) }
 
 // atStripe is LookAtStripe, which with anyway reads without a reason, as the round does.
@@ -101,22 +111,22 @@ func (b *Background) atStripe(ctx context.Context, anyway bool) {
 		return
 	}
 	defer done()
+	ctx, cancel := b.endedByStop(ctx)
+	defer cancel()
+	b.readSold(ctx, anyway)
+	if !b.o.Work.Stopped() {
+		b.lookAtCustomers(ctx)
+	}
+}
+
+// readSold is the part of atStripe about what is sold, in its turn.
+func (b *Background) readSold(ctx context.Context, anyway bool) {
 	select {
 	case b.till.turn <- struct{}{}:
 	case <-b.o.Work.Stopping():
 		return
 	}
 	defer func() { <-b.till.turn }()
-	// Stripe may take longer for an answer than a stop waits.
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	b.o.Work.Go("", func() {
-		select {
-		case <-b.o.Work.Stopping():
-			cancel()
-		case <-ctx.Done():
-		}
-	})
 	err := b.takeOver(ctx, anyway)
 	if err != nil && b.o.Work.Stopped() { // that has not failed: the next start looks
 		return

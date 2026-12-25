@@ -1,6 +1,67 @@
 package hosted
 
-import "context"
+import (
+	"context"
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/letter"
+	"github.com/barancezayirli/formward/internal/pay"
+	"github.com/barancezayirli/formward/internal/service"
+)
+
+// How a subscription stands is written down here alone, after Stripe was asked: news, whoever
+// is back from the payment page and the round of the night give a reason to ask, and nothing
+// they say is written down. Every step can be done twice, so that after a stop anywhere the
+// next look ends the same.
+
+const (
+	// toldOfTrouble marks, among Stripe's news, the notes of what whoever runs the service
+	// was told of, so that a start doesn't tell it again.
+	toldOfTrouble pay.About = 100
+	// secondKind is the kind of the note that a second subscription is being ended. It is
+	// written before the first step, and stays until the last one is done.
+	secondKind = "formward.second"
+	// goneKind and leftKind are of the troubles: Stripe has no such thing for several, and
+	// subscriptions go on for several organizations that are no more.
+	goneKind, leftKind = "formward.gone", "formward.left"
+	// believedGone is how long after the first answer that Stripe has no such subscription
+	// a second one is believed.
+	believedGone = time.Hour
+
+	unknownStanding = "Stripe: how a subscription stands couldn't be taken over, and stays as it was"
+	unreadNews      = "Stripe: what it told couldn't be looked at yet"
+)
+
+// why is the reason for a look, and what is known already.
+type why struct {
+	customers []string // that news or Stripe's list name as the organization's
+	// listed are the organization's subscriptions as Stripe's whole list had them, nil where
+	// that wasn't asked, and at is when it was.
+	listed []pay.Subscription
+	at     time.Time
+	// lost collects, for a round, those for which Stripe has no such subscription: they are
+	// judged when all have been looked at. nil is a look by itself.
+	lost *[]unfound
+}
+
+// unfound is an organization whose subscription Stripe says it doesn't have.
+type unfound struct {
+	organization string
+	kept         pay.Standing
+	asked        time.Time
+}
+
+// orgTurn has the looks at one organization take turns. It is a channel of one, for the reason
+// of mailNote.held.
+type orgTurn struct {
+	turn  chan struct{}
+	users int // that have it or wait for it, under Background.mu
+}
 
 // Look asks Stripe how the subscription of an organization stands, and writes that down. It is
 // the only way in: news, somebody who is back from the payment page and the round of the night
@@ -10,4 +71,578 @@ import "context"
 // The error says that it isn't known now how it stands, and then all stays as it was. There is
 // none where there is nothing to ask: without Stripe, and for an organization that Stripe
 // doesn't know as a customer.
-func (b *Background) Look(ctx context.Context, organization string) error { panic("todo") }
+func (b *Background) Look(ctx context.Context, organization string) error {
+	if b.o.Till == nil {
+		return nil
+	}
+	ctx, done := b.endedByStop(ctx)
+	defer done()
+	return b.look(ctx, organization, why{})
+}
+
+// endedByStop is ctx, ended also once a stop begins: Stripe may take longer for an answer than
+// a stop waits.
+func (b *Background) endedByStop(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(ctx)
+	b.o.Work.Go("", func() {
+		select {
+		case <-b.o.Work.Stopping():
+			cancel()
+		case <-ctx.Done():
+		}
+	})
+	return ctx, cancel
+}
+
+// turnAt waits for the turn of an organization. ok is false where ctx ended first.
+func (b *Background) turnAt(ctx context.Context, organization string) (release func(), ok bool) {
+	b.mu.Lock()
+	of := b.till.looks[organization]
+	if of == nil {
+		of = &orgTurn{turn: make(chan struct{}, 1)}
+		b.till.looks[organization] = of
+	}
+	of.users++
+	b.mu.Unlock()
+	leave := func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if of.users--; of.users == 0 {
+			delete(b.till.looks, organization)
+		}
+	}
+	select {
+	case of.turn <- struct{}{}:
+		return func() { <-of.turn; leave() }, true
+	case <-ctx.Done():
+		leave()
+		return nil, false
+	}
+}
+
+// look is Look for a reason, with its failure said once.
+func (b *Background) look(ctx context.Context, organization string, reason why) error {
+	release, ok := b.turnAt(ctx, organization)
+	if !ok {
+		return ctx.Err()
+	}
+	defer release()
+	err := b.ask(ctx, organization, reason)
+	if err != nil && b.o.Work.Stopped() { // that has not failed: the next start looks
+		return err
+	}
+	b.say(unknownStanding, organization, err)
+	return err
+}
+
+// ask does the look, in the organization's turn.
+func (b *Background) ask(ctx context.Context, organization string, reason why) error {
+	kept, err := b.o.Main.Standing(organization)
+	if errors.Is(err, service.ErrNotFound) {
+		return nil // what goes on for one that is gone is ended by leftOver
+	}
+	if err != nil {
+		return err
+	}
+	// Taken before the first question: an answer is as old as that.
+	asked, listed := reason.at, reason.listed
+	if listed == nil {
+		asked = b.now()
+		customers := reason.customers
+		if kept.Customer != "" {
+			customers = append([]string{kept.Customer}, customers...)
+		}
+		for n, customer := range customers {
+			if slices.Index(customers, customer) != n {
+				continue
+			}
+			all, err := b.subscriptions(ctx, customer)
+			if err != nil {
+				return err
+			}
+			listed = append(listed, all...)
+		}
+	}
+
+	// Those that go on, and the one that is kept, unless that has ended.
+	var ids []string
+	for _, one := range listed {
+		if one.Organization == organization && one.State != pay.Ended && !slices.Contains(ids, one.ID) {
+			ids = append(ids, one.ID)
+		}
+	}
+	if kept.Subscription != "" && kept.State != pay.Ended && !slices.Contains(ids, kept.Subscription) {
+		ids = append(ids, kept.Subscription)
+	}
+	var found []pay.Subscription
+	missing := false
+	for _, id := range ids {
+		one, err := b.o.Till.Subscription(ctx, id)
+		switch {
+		case errors.Is(err, pay.ErrMissing):
+			missing = missing || id == kept.Subscription
+		case err != nil:
+			return err
+		case one.Organization == organization:
+			found = append(found, one)
+		}
+	}
+	if len(found) == 0 {
+		if missing {
+			one := unfound{organization, kept, asked}
+			if reason.lost != nil {
+				*reason.lost = append(*reason.lost, one)
+				return nil
+			}
+			return b.missed(one)
+		}
+		return nil
+	}
+	b.mu.Lock()
+	delete(b.till.lostSince, organization)
+	b.mu.Unlock()
+
+	chosen, later := counts(found, kept.Subscription)
+	var ended []error
+	for _, one := range later {
+		ended = append(ended, b.second(ctx, organization, one))
+	}
+	// The one that stands is written whether or not the other could be ended yet.
+	return errors.Join(append(ended, b.o.Main.Settle(organization, pay.Stands(chosen, asked)))...)
+}
+
+// counts is which of an organization's subscriptions says how it stands, and those that are
+// paid beside it and began later. kept is the id of the one that was kept.
+func counts(found []pay.Subscription, kept string) (chosen pay.Subscription, later []pay.Subscription) {
+	paid := slices.DeleteFunc(slices.Clone(found), func(s pay.Subscription) bool { return s.State != pay.Active && s.State != pay.Late })
+	if len(paid) > 0 {
+		slices.SortStableFunc(paid, func(a, b pay.Subscription) int { return began(a).Compare(began(b)) })
+		return paid[0], paid[1:]
+	}
+	// None is paid: one that may yet be, or else the kept one, which has ended.
+	for _, one := range found {
+		if one.State != pay.Ended {
+			return one, nil
+		}
+	}
+	for _, one := range found {
+		if one.ID == kept {
+			return one, nil
+		}
+	}
+	return found[0], nil
+}
+
+// began is when the first payment that is named of a subscription was made, and far ahead for
+// one of which none is.
+func began(s pay.Subscription) time.Time {
+	first := time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+	for _, one := range s.Payments {
+		if one.At.Before(first) {
+			first = one.At
+		}
+	}
+	return first
+}
+
+// subscriptions are all of a customer, or all of Stripe's list for "": page by page, and all
+// of them or an error.
+func (b *Background) subscriptions(ctx context.Context, customer string) ([]pay.Subscription, error) {
+	all := []pay.Subscription{} // not nil: that says that nobody asked
+	for after := ""; ; {
+		some, next, err := b.o.Till.Subscriptions(ctx, customer, after)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, some...)
+		if next == "" {
+			return all, nil
+		}
+		after = next
+	}
+}
+
+// second ends a subscription that began beside another, and gives back what was paid for it.
+// The note of it is written first.
+func (b *Background) second(ctx context.Context, organization string, one pay.Subscription) error {
+	note := pay.News{ID: secondKind + "/" + one.ID, Kind: secondKind, About: pay.ACustomer,
+		Organization: organization, Customer: one.Customer, Subscription: one.ID, At: b.now()}
+	if err := b.o.Main.NoteNews(note); err != nil {
+		return err
+	}
+	return b.endSecond(ctx, note)
+}
+
+// endSecond goes on with what a note of second began, in the organization's turn. Each step
+// can be done twice.
+func (b *Background) endSecond(ctx context.Context, note pay.News) error {
+	id := note.Subscription
+	err := b.o.Till.EndNow(ctx, "second/"+id, id)
+	switch {
+	case errors.Is(err, pay.ErrMissing): // nothing is there to pay back
+	case err != nil:
+		return err
+	default:
+		one, err := b.o.Till.Subscription(ctx, id)
+		if err != nil {
+			return err
+		}
+		for _, paid := range one.Payments {
+			if paid.PaidBack.Amount >= paid.Sum.Amount {
+				continue
+			}
+			if _, err := b.o.Till.PayBack(ctx, "second/"+paid.Invoice, paid.Invoice); err != nil {
+				return err
+			}
+		}
+	}
+	waiting, err := b.o.Main.NewsToLookAt(pay.ACustomer)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(waiting, func(n pay.News) bool { return n.ID == note.ID }) {
+		return nil
+	}
+	// The note stays where the email didn't go out, and it is tried again.
+	if !b.toRunner("the email about a second subscription", secondEmail(note.Organization)) {
+		return nil
+	}
+	return b.o.Main.NewsLookedAt(note.ID)
+}
+
+// toRunner writes to whoever runs the service, and says whether it is done with: one that may
+// have arrived is not sent again.
+func (b *Background) toRunner(what string, e email) bool {
+	if b.o.Accounts == nil {
+		return true
+	}
+	done := b.o.Work.Begin("email")
+	defer done()
+	err := b.o.Accounts.mail(b.o.Accounts.Contact, e, "whoever runs the service")
+	if handler.Unsure(err) {
+		err = nil
+	}
+	b.say(what, "", err)
+	return err == nil
+}
+
+// warn tells whoever runs the service of a trouble, once until it is mended.
+func (b *Background) warn(kind string, e email) {
+	b.till.warning <- struct{}{}
+	defer func() { <-b.till.warning }()
+	told, err := b.o.Main.NewsToLookAt(toldOfTrouble)
+	if err == nil && !slices.ContainsFunc(told, func(n pay.News) bool { return n.Kind == kind }) {
+		if !b.toRunner("the email about a trouble with Stripe", e) {
+			return
+		}
+		err = b.o.Main.NoteNews(pay.News{ID: kind + "/" + uuid.NewString(), Kind: kind, About: toldOfTrouble, At: b.now()})
+	}
+	b.say("the note of a trouble with Stripe", "", err)
+}
+
+// mended forgets that whoever runs the service was told of a trouble.
+func (b *Background) mended(kind string) {
+	told, err := b.o.Main.NewsToLookAt(toldOfTrouble)
+	var ids []string
+	for _, one := range told {
+		if one.Kind == kind {
+			ids = append(ids, one.ID)
+		}
+	}
+	if err == nil && len(ids) > 0 {
+		err = b.o.Main.NewsLookedAt(ids...)
+	}
+	b.say("the note of a trouble with Stripe", "", err)
+}
+
+// missed is one answer that Stripe has no such subscription. It is believed when a second one
+// comes an hour later or more, and never while that is so of another organization too.
+func (b *Background) missed(one unfound) error {
+	b.mu.Lock()
+	first, marked := b.till.lostSince[one.organization]
+	if !marked {
+		first = one.asked
+		b.till.lostSince[one.organization] = first
+	}
+	several := len(b.till.lostSince) > 1
+	b.mu.Unlock()
+	switch {
+	case several:
+		b.warn(goneKind, goneEmail())
+		return nil
+	case one.asked.Sub(first) < believedGone:
+		return nil
+	}
+	err := b.o.Main.Settle(one.organization, pay.Standing{Subscription: one.kept.Subscription, Customer: one.kept.Customer,
+		State: pay.Ended, PaidUntil: one.kept.PaidUntil, Asked: one.asked})
+	if err == nil {
+		b.mu.Lock()
+		delete(b.till.lostSince, one.organization)
+		b.mu.Unlock()
+	}
+	return err
+}
+
+// judge is what a round makes of those for which Stripe has no such subscription. ours says
+// whether Stripe's list has anything of ours: an account with nothing of ours in it is more
+// likely the wrong one.
+func (b *Background) judge(ctx context.Context, all []unfound, ours bool) {
+	if ours {
+		b.mu.Lock()
+		for _, one := range all {
+			if _, marked := b.till.lostSince[one.organization]; !marked {
+				b.till.lostSince[one.organization] = one.asked
+			}
+		}
+		none := len(b.till.lostSince) == 0
+		b.mu.Unlock()
+		if none {
+			b.mended(goneKind)
+		}
+	}
+	switch {
+	case len(all) > 1:
+		b.warn(goneKind, goneEmail())
+	case len(all) == 1 && ours:
+		release, ok := b.turnAt(ctx, all[0].organization)
+		if !ok {
+			return
+		}
+		defer release()
+		b.say(unknownStanding, all[0].organization, b.missed(all[0]))
+	}
+}
+
+// leftOver ends what goes on for an organization that is no more, without paying back: one of
+// them. Where there are several, this is more likely an empty or an old database, and none is
+// ended.
+func (b *Background) leftOver(ctx context.Context, all []pay.Subscription) error {
+	var left []pay.Subscription
+	gone := map[string]bool{}
+	there := map[string]bool{}
+	for _, one := range all {
+		of := one.Organization
+		if of == "" || one.State == pay.Ended || there[of] {
+			continue
+		}
+		if !gone[of] {
+			_, err := b.o.Main.Standing(of)
+			switch {
+			case errors.Is(err, service.ErrNotFound):
+				gone[of] = true
+			case err != nil:
+				return err
+			default:
+				there[of] = true
+				continue
+			}
+		}
+		left = append(left, one)
+	}
+	switch {
+	case len(gone) == 0:
+		b.mended(leftKind)
+	case len(gone) > 1:
+		b.warn(leftKind, leftEmail())
+	default:
+		for _, one := range left {
+			err := b.o.Till.EndNow(ctx, "left/"+one.ID, one.ID)
+			if err != nil && !errors.Is(err, pay.ErrMissing) {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// lookAtCustomers looks at whoever Stripe told something of, once for each organization. What
+// couldn't be looked at stays noted.
+func (b *Background) lookAtCustomers(ctx context.Context) {
+	select {
+	case b.till.news <- struct{}{}:
+	case <-ctx.Done():
+		return
+	}
+	defer func() { <-b.till.news }()
+	said := func(err error) {
+		if err != nil && !b.o.Work.Stopped() {
+			b.say(unreadNews, "", err)
+		}
+	}
+	all, err := b.o.Main.NewsToLookAt(pay.ACustomer)
+	if err != nil || len(all) == 0 {
+		said(err)
+		return
+	}
+	of := map[string]string{} // the organization of a customer, as other news name it
+	for _, n := range all {
+		if n.Organization != "" && n.Customer != "" {
+			of[n.Customer] = n.Organization
+		}
+	}
+	var done, order []string
+	waits := map[string][]string{} // of each news that has organizations to look at
+	hints := map[string][]string{} // the customers of each organization
+	for _, n := range all {
+		if ctx.Err() != nil {
+			return
+		}
+		if n.Kind == secondKind {
+			if release, ok := b.turnAt(ctx, n.Organization); ok {
+				said(b.endSecond(ctx, n))
+				release()
+			}
+			continue
+		}
+		customer := n.Customer
+		if customer == "" && n.Organization == "" && n.Payment != "" {
+			customer, err = b.o.Till.Payer(ctx, n.Payment)
+			if err != nil && !errors.Is(err, pay.ErrMissing) {
+				said(err)
+				continue
+			}
+		}
+		organizations := []string{n.Organization}
+		if n.Organization == "" {
+			organizations = nil
+			switch {
+			case of[customer] != "":
+				organizations = []string{of[customer]}
+			case customer != "":
+				theirs, err := b.subscriptions(ctx, customer)
+				if err != nil {
+					said(err)
+					continue
+				}
+				for _, one := range theirs {
+					if !slices.Contains(organizations, one.Organization) {
+						organizations = append(organizations, one.Organization)
+					}
+				}
+			}
+		}
+		if len(organizations) == 0 {
+			done = append(done, n.ID)
+			continue
+		}
+		waits[n.ID] = organizations
+		for _, one := range organizations {
+			if _, known := hints[one]; !known {
+				order, hints[one] = append(order, one), nil
+			}
+			if customer != "" {
+				hints[one] = append(hints[one], customer)
+			}
+		}
+	}
+
+	failed := map[string]bool{}
+	var gone []string
+	for _, organization := range order {
+		if ctx.Err() != nil {
+			return
+		}
+		switch _, err := b.o.Main.Standing(organization); {
+		case errors.Is(err, service.ErrNotFound):
+			gone = append(gone, organization)
+		case err != nil:
+			said(err)
+			failed[organization] = true
+		default:
+			failed[organization] = b.look(ctx, organization, why{customers: hints[organization]}) != nil
+		}
+	}
+	if len(gone) > 0 {
+		list, err := b.subscriptions(ctx, "")
+		if err == nil {
+			err = b.leftOver(ctx, list)
+		}
+		said(err)
+		for _, one := range gone {
+			failed[one] = err != nil
+		}
+	}
+	for id, organizations := range waits {
+		if !slices.ContainsFunc(organizations, func(one string) bool { return failed[one] }) {
+			done = append(done, id)
+		}
+	}
+	if len(done) > 0 {
+		said(b.o.Main.NewsLookedAt(done...))
+	}
+}
+
+// compare holds Stripe's list against what is kept, once a night: what never came as news is
+// found by it. It asks for the list page by page, and then only about those who pay or are
+// kept as paying.
+func (b *Background) compare(ctx context.Context) {
+	if b.o.Till == nil {
+		return
+	}
+	ctx, done := b.endedByStop(ctx)
+	defer done()
+	said := func(err error) {
+		if !b.o.Work.Stopped() {
+			b.say("Stripe: its subscriptions couldn't be compared", "", err)
+		}
+	}
+	asked := b.now()
+	all, err := b.subscriptions(ctx, "")
+	if err != nil {
+		said(err)
+		return
+	}
+	theirs := map[string][]pay.Subscription{}
+	for _, one := range all {
+		if one.Organization != "" {
+			theirs[one.Organization] = append(theirs[one.Organization], one)
+		}
+	}
+	ended := b.leftOver(ctx, all)
+	organizations, err := b.o.Main.Organizations()
+	if err != nil {
+		said(errors.Join(ended, err))
+		return
+	}
+	said(ended)
+	var missing []unfound
+	for _, o := range organizations {
+		if ctx.Err() != nil {
+			return
+		}
+		kept, err := b.o.Main.Standing(o.ID)
+		if err != nil {
+			said(err)
+			continue
+		}
+		goes := slices.ContainsFunc(theirs[o.ID], func(s pay.Subscription) bool { return s.State != pay.Ended })
+		if !goes && (kept.Subscription == "" || kept.State == pay.Ended) {
+			continue
+		}
+		// Its failure is said by the look, and it is looked at again next night.
+		_ = b.look(ctx, o.ID, why{listed: append([]pay.Subscription{}, theirs[o.ID]...), at: asked, lost: &missing})
+	}
+	if ctx.Err() == nil {
+		b.judge(ctx, missing, len(theirs) > 0)
+	}
+}
+
+func secondEmail(organization string) email {
+	e := written("A second subscription was ended", "A second subscription was ended",
+		"An organization paid for a second subscription while it had one. The earlier one stands. The later one was ended, and what was paid for it is given back.",
+		"", "", "Nothing has to be done. The organization is this one:")
+	e.Body = []letter.Span{{Text: organization}}
+	return e
+}
+
+func goneEmail() email {
+	return written("Stripe says that it has no such subscription", "Stripe says that it has no such subscription",
+		"For more than one organization Stripe says that it has no subscription that was paid. Nothing was changed. Is STRIPE_KEY the key of the right account?",
+		"", "", "What organizations have stays as it is until Stripe knows them again, or their subscriptions are ended there.")
+}
+
+func leftEmail() email {
+	return written("Subscriptions of organizations that are not there", "Subscriptions of organizations that are not there",
+		"Stripe has subscriptions that go on for more than one organization that this service doesn't have. None was ended. Was the service started on an empty or an old data folder?",
+		"", "", "What is there at Stripe stays as it is.")
+}
