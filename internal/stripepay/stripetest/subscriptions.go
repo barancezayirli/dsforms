@@ -38,7 +38,7 @@ func (r request) change(sub obj, under string) (rows, lines []obj, no *refusal) 
 	// With "none" nothing is asked or credited, and Stripe goes on counting what was paid for the
 	// row before as paid for it: the way back up costs nothing then (tried on 2026-12-25).
 	quiet := r.get(named("proration_behavior")) == "none"
-	for _, row := range r.rows(named("items")) {
+	for nth, row := range r.rows(named("items")) {
 		if row["deleted"] == "true" {
 			n := slices.IndexFunc(rows, func(o obj) bool { return o["id"] == row["id"] })
 			if n < 0 {
@@ -67,7 +67,11 @@ func (r request) change(sub obj, under string) (rows, lines []obj, no *refusal) 
 		// schedule does take it.
 		is := func(o obj) bool { return o["id"] == row["id"] && o["price"].(obj)["id"] == price["id"] }
 		if of := s.objects[text(price["product"])]; !slices.ContainsFunc(rows, is) && (price["active"] == false || of["active"] == false) {
-			return nil, nil, bad("The price specified is inactive. This field only accepts active prices.")
+			no := bad("The price specified is inactive. This field only accepts active prices.")
+			if price["active"] == false { // of a product that is off sale it names no field
+				no.param = fmt.Sprintf("%s[%d][price]", named("items"), nth)
+			}
+			return nil, nil, no
 		}
 		if row["id"] == "" {
 			added := s.item(sub, row["price"])

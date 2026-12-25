@@ -431,7 +431,7 @@ func TestWhoeverIsRemovedDoesNothingMore(t *testing.T) { // ORG-AC14, E2
 		a, never := asIfAt(o.send(mia), h.acme), o
 		never.path = strings.Replace(o.path, h.acme, neverWas, 1)
 		want := http.StatusNotFound
-		if name == "POST /admin/organization/leave" {
+		if name == "POST /admin/organization/leave" || name == "POST /admin/organization/delete" {
 			want = http.StatusSeeOther // where leaving leads: hosted_leaving_test.go
 		}
 		if is := sameAnswer(a, asIfAt(never.send(stranger), neverWas)); is != "" || a.status != want {

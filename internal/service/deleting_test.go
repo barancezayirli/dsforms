@@ -353,7 +353,7 @@ var ofNobody = map[string]string{
 	"oauth_grants":          "id client_id redirect_uri scopes form_ids created_at last_used_at organization_id",
 	"oauth_looks":           "client_id until",
 	"oauth_refresh_tokens":  "token_hash grant_id expires_at used_at",
-	"organizations":         "id name plan made_at as_made to_make",
+	"organizations":         "id name plan made_at as_made to_make leaving_at",
 	"plans":                 "id name forms users messages held_days agents first emails product price cents currency place on_sale",
 	"rounds":                "id done_at",
 	"second_subscriptions":  "subscription customer organization noted_at paid_back told back_cents back_currency owed", // the customer is the organization, and owed has sums by the invoices of Stripe

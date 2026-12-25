@@ -188,8 +188,11 @@ func TestWhatWasNotTriedWithStripeFailsTheTest(t *testing.T) {
 }
 
 func pageFor(s *Stripe, price string) map[string]any {
+	return pageOf(s, s.Does("POST", "customers", "email", "ada@example.com")["id"].(string), price)
+}
+
+func pageOf(s *Stripe, customer, price string) map[string]any {
 	const anchor = "subscription_data[billing_cycle_anchor_config]"
-	customer := s.Does("POST", "customers", "email", "ada@example.com")["id"].(string)
 	return s.Does("POST", "checkout/sessions", "mode", "subscription", "customer", customer, "line_items[0][price]", price, "line_items[0][quantity]", "1", "managed_payments[enabled]", "true",
 		anchor+"[day_of_month]", "1", anchor+"[hour]", "10", "subscription_data[proration_behavior]", "create_prorations", "success_url", "https://forms.example/ok")
 }
@@ -590,6 +593,37 @@ func TestACardThatIsTakenAway(t *testing.T) { // PAY-R12, design E11
 	refused("to pay what is closed", "", "", s.Does("POST", month+"/pay"))
 }
 
+// TestPaymentPagesOfACustomerThatIsNotThere are refused, the list as a new one, and for one that
+// was deleted as for one that never was: so the real Stripe answered on 2026-12-25.
+func TestPaymentPagesOfACustomerThatIsNotThere(t *testing.T) { // PAY-AC37, PAY-AC30
+	t.Parallel()
+	s := New(t)
+	_, price := s.Sells("Made up", 1100, nil)
+	deleted, _ := s.Bought("org-1", Good, price)
+	kept, _ := s.Bought("org-2", Good, price)
+	s.Deletes(deleted)
+	for what, tt := range map[string]struct {
+		got   map[string]any
+		param string
+	}{
+		"the pages of one that never was":      {s.Does("GET", "checkout/sessions", "customer", "cus_never_was"), "customer"},
+		"the pages of one that was deleted":    {s.Does("GET", "checkout/sessions", "customer", deleted), "customer"},
+		"the open ones of one that never was":  {s.Does("GET", "checkout/sessions", "customer", "cus_never_was", "status", "open"), "customer"},
+		"the open ones of one that is deleted": {s.Does("GET", "checkout/sessions", "customer", deleted, "status", "open"), "customer"},
+		"a page for one that never was":        {pageOf(s, "cus_never_was", price), "customer"},
+		"a page for one that was deleted":      {pageOf(s, deleted, price), "customer"},
+		"a page for a price that never was":    {pageOf(s, kept, "price_never_was"), "line_items[0][price]"},
+	} {
+		no, _ := tt.got["error"].(map[string]any)
+		if no["code"] != "resource_missing" || no["param"] != tt.param || no["type"] != "invalid_request_error" {
+			t.Errorf("%s: refused with %v, want resource_missing for %s", what, no, tt.param)
+		}
+	}
+	if all, _ := s.Does("GET", "checkout/sessions", "customer", kept)["data"].([]any); len(all) != 1 {
+		t.Errorf("the pages of a customer that is there are %v, want the one they paid on", all)
+	}
+}
+
 // TestADisputeThatWasWonLeavesItsMark: the dispute says "won", and the charge says "disputed" for
 // good, as Stripe answered (planning/research/phase-3-stripe.md, the last line).
 func TestADisputeThatWasWonLeavesItsMark(t *testing.T) { // PAY-R16, design E32, third review M3
@@ -710,7 +744,8 @@ func TestWhatIsPutBack(t *testing.T) { // PAY-AC29, T27 H4
 	}
 }
 
-// TestAnUpdateTakesNoPriceThatIsOffSale, nor one of a product that is, though it was there before.
+// TestAnUpdateTakesNoPriceThatIsOffSale, nor one of a product that is, though it was there before,
+// and a preview says no sum for it. Only of a price it says which field is wrong.
 // So the real Stripe answered on 2026-12-25.
 func TestAnUpdateTakesNoPriceThatIsOffSale(t *testing.T) { // PAY-AC4, T27 H5
 	t.Parallel()
@@ -726,9 +761,18 @@ func TestAnUpdateTakesNoPriceThatIsOffSale(t *testing.T) { // PAY-AC4, T27 H5
 		} else {
 			s.Does("POST", "products/"+product, "active", "false")
 		}
-		got, _ := s.Does("POST", "subscriptions/"+sub, "items[0][id]", item, "items[0][price]", small, "proration_behavior", "create_prorations")["error"].(map[string]any)
-		if says, _ := got["message"].(string); !strings.HasPrefix(says, "The price specified is inactive.") || got["type"] != "invalid_request_error" {
-			t.Errorf("with its %s off sale it is answered %v", which, got)
+		for field, got := range map[string]map[string]any{
+			"items[0][price]": s.Does("POST", "subscriptions/"+sub, "items[0][id]", item, "items[0][price]", small, "proration_behavior", "create_prorations"),
+			"subscription_details[items][0][price]": s.Does("POST", "invoices/create_preview", "subscription", sub, "subscription_details[items][0][id]", item,
+				"subscription_details[items][0][price]", small, "subscription_details[proration_behavior]", "always_invoice"),
+		} {
+			no, _ := got["error"].(map[string]any)
+			if says, _ := no["message"].(string); !strings.HasPrefix(says, "The price specified is inactive.") || no["type"] != "invalid_request_error" {
+				t.Errorf("with its %s off sale it is answered %v", which, no)
+			}
+			if param, _ := no["param"].(string); (param == field) != (which == "price") || which == "product" && param != "" {
+				t.Errorf("with its %s off sale it names the field %q, and it was in %q", which, param, field)
+			}
 		}
 	}
 }

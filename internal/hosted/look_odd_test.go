@@ -721,8 +721,8 @@ func (s *shop) isGone(n int) {
 	s.sql(-1, "DELETE FROM organizations WHERE id = '"+s.ids[n]+"'")
 }
 
-// TestWhatADeletedOrganizationPaidForIsEnded, by its news or in the night, once and quietly, and
-// however many there are. Nothing is paid back.
+// TestWhatADeletedOrganizationPaidForIsEnded, by its news or in the night, once, and however many
+// there are. Nothing is paid back by itself, and whoever runs the service is told of each once.
 func TestWhatADeletedOrganizationPaidForIsEnded(t *testing.T) { // PAY-AC30, PAY-AC36, design E23, review C1
 	t.Parallel()
 	for _, news := range []bool{true, false} {
@@ -766,7 +766,13 @@ func TestWhatADeletedOrganizationPaidForIsEnded(t *testing.T) { // PAY-AC30, PAY
 							t.Errorf("design E23 %s of number %d there are %s", when, n, is)
 						}
 					}
-					s.hasWritten("with "+fmt.Sprint(many)+" deleted, "+when, 0)
+					// Each once, so that whoever runs the service can give the money back.
+					s.hasWritten("with "+fmt.Sprint(many)+" deleted, "+when, many)
+					for n, one := range all {
+						if told := strings.Count(strings.Join(s.written(), "\n"), one); told != 0 && n >= many || told == 0 && n < many {
+							t.Errorf("design E23 %s whoever runs the service was told %d times of number %d", when, told, n)
+						}
+					}
 					if n := s.waits(pay.ACustomer); n != 0 {
 						t.Errorf("design E23 %s %d news still wait", when, n)
 					}
@@ -838,7 +844,13 @@ func TestADatabaseThatNeverHadThemEndsNothing(t *testing.T) { // PAY-AC30, desig
 						t.Errorf("design E23 of number %d there are %s", n, is)
 					}
 				}
-				mail := s.hasWritten("with some that it doesn't have", 1)
+				s.hasWritten("with some that it doesn't have", 1+len(tc.deleted))
+				var mail string
+				for _, one := range s.written() {
+					if strings.Contains(one, s.ids[3]) {
+						mail += one
+					}
+				}
 				if !strings.Contains(mail, "data folder") || !strings.Contains(mail, s.ids[3]) {
 					t.Errorf("PAY-AC30 the email doesn't say that the data folder may be an old one, or not which organization it is about:\n%s", mail)
 				}

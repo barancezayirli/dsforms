@@ -8,8 +8,13 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
+	"modernc.org/sqlite"
+
+	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
@@ -87,6 +92,91 @@ func TestWhatIsTheTestsOwnKeepsItsConnections(t *testing.T) {
 			}
 		}); n != 3 {
 			t.Errorf("after it %d queries are counted, want 3", n)
+		}
+	}
+}
+
+// opened counts the connections that are really opened to each data file.
+var opened sync.Map
+
+func init() {
+	sqlite.RegisterConnectionHook(func(_ sqlite.ExecQuerierContext, dsn string) error {
+		path, _, _ := sqlfile.Parse(dsn)
+		n, _ := opened.LoadOrStore(asSQLiteNamesIt(path), new(atomic.Int64))
+		n.(*atomic.Int64).Add(1)
+		return nil
+	})
+}
+
+// TestASweepOpensNoDatabaseForEachQuery: every one is counted and can be refused, on a connection
+// that was open before. To open one reads the whole schema, which was most of what a sweep took.
+// It holds for a pool of the program and for any other, and ends with the database.
+func TestASweepOpensNoDatabaseForEachQuery(t *testing.T) {
+	t.Parallel()
+	for whose, open := range map[string]func(address string) (*sql.DB, error){
+		"the program's": func(address string) (*sql.DB, error) {
+			path, _, _ := sqlfile.Parse(address)
+			if err := dbconn.Create(path); err != nil {
+				return nil, err
+			}
+			db, _, err := dbconn.OpenFile(path)
+			return db, err
+		},
+		"another": func(address string) (*sql.DB, error) { return sql.Open("sqlite", address) },
+	} {
+		db, err := open(NewFile(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { db.Close() })
+		if _, err := db.Exec("CREATE TABLE a (n INTEGER)"); err != nil {
+			t.Fatal(err)
+		}
+		path := asSQLiteNamesIt(fileOf(t, db))
+		so := func() int64 {
+			n, _ := opened.LoadOrStore(path, new(atomic.Int64))
+			return n.(*atomic.Int64).Load()
+		}
+		q := Watch(t, db)
+		before, asked, refused := so(), 0, 0
+		for range 2 { // watched twice, as two sweeps of one test are
+			q.Each(t, func() {
+				for range 5 {
+					var n int
+					asked++
+					if err := db.QueryRow("SELECT COUNT(*) FROM a").Scan(&n); err != nil {
+						refused++
+					}
+				}
+			}, func(string) {})
+			q = Watch(t, db)
+		}
+		if asked != 2*11*5 || refused != 2*(5+4+3+2+1+5) {
+			t.Errorf("%s: of %d queries %d were refused, want 40 of 110", whose, asked, refused)
+		}
+		if n := so() - before; n > 4 {
+			t.Errorf("%s: for %d queries %d connections were opened, want one or two of a sweep", whose, asked, n)
+		}
+		// What was changed by one is seen by the next, and a transaction that was left is over.
+		tx, err := db.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec("INSERT INTO a VALUES (1)"); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Rollback(); err != nil {
+			t.Fatal(err)
+		}
+		var n int
+		if _, err := db.Exec("ALTER TABLE a ADD COLUMN more INTEGER"); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.QueryRow("SELECT COUNT(more) + COUNT(*) FROM a").Scan(&n); err != nil || n != 0 {
+			t.Errorf("%s: after a column more it counts %d, %v", whose, n, err)
+		}
+		if err := db.Close(); err != nil {
+			t.Errorf("%s: %v", whose, err)
 		}
 	}
 }
@@ -623,5 +713,67 @@ func TestThePartsOfAListAreAllOfIt(t *testing.T) {
 			t.Errorf("the parts have %q, and the list %q", in, want)
 		}
 		all[fmt.Sprint("method ", entries)] = Method[*asker]{}
+	}
+}
+
+// TestWhatDidNotChangeIsNotWrittenAgain, beside what did: only that is put back, with whatever
+// hangs on it, and so on, and a trigger stays where nothing is written. To write all of a large
+// database for one row of it is most of what a test like these takes.
+func TestWhatDidNotChangeIsNotWrittenAgain(t *testing.T) {
+	t.Parallel()
+	db, err := sql.Open("sqlite", NewFile(t)+"&_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	exec := func(query string) {
+		t.Helper()
+		if _, err := db.Exec(query); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	// A row that is written again gets another number, as SQLite counts them.
+	exec("CREATE TABLE lists (id TEXT PRIMARY KEY, name TEXT); INSERT INTO lists (rowid, id, name) VALUES (7, 'a', 'A')")
+	exec("CREATE TABLE people (id TEXT PRIMARY KEY, list TEXT REFERENCES Lists(id) ON DELETE CASCADE); INSERT INTO people (rowid, id, list) VALUES (7, 'ada', 'a')")
+	exec("CREATE TABLE mails (id TEXT PRIMARY KEY, person TEXT REFERENCES people(id) ON DELETE SET NULL); INSERT INTO mails (rowid, id, person) VALUES (7, 'm', 'ada')")
+	exec("CREATE TABLE alone (n INTEGER); INSERT INTO alone (rowid, n) VALUES (7, 1)")
+	for _, table := range []string{"alone", "mails"} { // rules that no row goes, as the program has some
+		exec("CREATE TRIGGER stays_" + table + " BEFORE DELETE ON " + table + " BEGIN SELECT RAISE(ABORT, 'no'); END")
+	}
+	is := func() (out string) {
+		t.Helper()
+		if err := db.QueryRow(`SELECT (SELECT rowid || id || name FROM lists) || ' ' || (SELECT rowid || id || list FROM people) || ' ' ||
+			(SELECT rowid || id || ifnull(person, '-') FROM mails) || ' ' || (SELECT rowid || '=' || n FROM alone) || ' ' ||
+			(SELECT group_concat(name) FROM (SELECT name FROM sqlite_master WHERE type = 'trigger' ORDER BY name))`).Scan(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	schema := func() (n int) {
+		t.Helper()
+		if err := db.QueryRow("PRAGMA schema_version").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	const rules = " stays_alone,stays_mails"
+	k := Keep(t, db)
+	for _, tt := range []struct{ do, want string }{
+		{"UPDATE alone SET n = 2", "7aA 7adaa 7mada 1=1"},
+		{"UPDATE mails SET person = NULL", "7aA 7adaa 1mada 1=1"},
+		{"UPDATE lists SET name = 'B'", "1aA 1adaa 1mada 1=1"}, // on which the people hang, and on them the mails
+	} {
+		exec(tt.do)
+		k.Back()
+		if now := is(); now != tt.want+rules {
+			t.Errorf("after %s it goes back to %q, want %q: what hangs on it written again, and nothing else", tt.do, now, tt.want+rules)
+		}
+	}
+	exec("DROP TRIGGER stays_alone; DROP TRIGGER stays_mails")
+	before := schema()
+	exec("UPDATE lists SET name = 'B'")
+	k.Back()
+	if n := schema(); n != before {
+		t.Errorf("with no trigger in its way it changes the schema, which everybody reads again then: %d, and it was %d", n, before)
 	}
 }

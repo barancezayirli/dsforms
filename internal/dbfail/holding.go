@@ -50,3 +50,13 @@ func Holding(t testing.TB, db *sql.DB, words ...string) (those []string) {
 	}
 	return those
 }
+
+// StaysOfADeleted is what the main database keeps of an organization that its owner deleted: that
+// it was, and when, so that a payment for it that comes later is known for what it is.
+const StaysOfADeleted = "deleted_organizations.id"
+
+// Left is Holding without that, for one that was deleted.
+func Left(t testing.TB, db *sql.DB, words ...string) []string {
+	t.Helper()
+	return slices.DeleteFunc(Holding(t, db, words...), func(column string) bool { return column == StaysOfADeleted })
+}
