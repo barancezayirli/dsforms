@@ -185,7 +185,8 @@ func (o *Organization) invite(r *http.Request, email string, role service.Role, 
 	if err != nil {
 		return "", false, err
 	}
-	if refused = o.Accounts.MayInvite(o.ID, user.ID, email); refused != "" {
+	back, refused := o.Accounts.takeInvite(o.ID, user.ID, email)
+	if refused != "" {
 		return refused, false, nil
 	}
 	raw, made, err := o.Main.CreateInvite(service.Invite{Organization: o.ID, Email: email, Role: role, By: user.ID,
@@ -200,6 +201,8 @@ func (o *Organization) invite(r *http.Request, email string, role service.Role, 
 	case errors.Is(err, service.ErrMayNotInvite):
 		return handler.NotWithPeople(r.URL.Path, organization.Name), false, nil
 	case err != nil:
+		// Nothing went to the address, and whoever reads that something broke tries again.
+		back()
 		return "", false, err
 	}
 	o.Accounts.sendInvite(o.ID, made.ID, made.Email, inviteLetter(user.Username, organization.Name, made.Role, o.Accounts.at("/invite/"+raw)))

@@ -353,7 +353,7 @@ var ofNobody = map[string]string{
 	"organizations":         "id name plan made_at as_made to_make",
 	"plans":                 "id name forms users messages held_days agents first emails product price cents currency place on_sale",
 	"rounds":                "id done_at",
-	"second_subscriptions":  "subscription customer organization since noted_at paid_back told back_cents back_currency", // the customer is the organization
+	"second_subscriptions":  "subscription customer organization noted_at paid_back told back_cents back_currency owed", // the customer is the organization, and owed has sums by the invoices of Stripe
 	"sessions":              "token_hash created_at expires_at",
 	"stripe_mistakes":       "product said told",
 	"stripe_news":           "id kind about at noted_at looked organization customer subscription payment", // Stripe's customer is the organization

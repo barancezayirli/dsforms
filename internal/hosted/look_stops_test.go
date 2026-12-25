@@ -6,11 +6,14 @@ import (
 	"slices"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/hosted"
 	"github.com/barancezayirli/formward/internal/pay"
+	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // A program that stops on its way between Stripe and the copy (T21 of phase 3, PAY-AC32). A
@@ -247,6 +250,91 @@ func TestStoppedBetweenThePageAndTheNews(t *testing.T) { // PAY-AC32, PAY-R7
 				s.is("PAY-AC32 in the inbox are", s.where(0), "m1 in, m2 in")
 				s.is("PAY-AC32 there are", s.money(customer), "1 taken, 0 back")
 				s.hasTold("PAY-AC32 of what came in", both(0, "m1", "m2")...)
+			})
+		}
+	}
+}
+
+// TestAStopAtTheFirstOfSeveralLeavesTheNewsOfAll: each piece of news names its organization, and
+// none was looked at when the stop came. All of it is still noted, and the next start sees to it.
+func TestAStopAtTheFirstOfSeveralLeavesTheNewsOfAll(t *testing.T) { // PAY-AC30, PAY-AC32, PAY-R16, design E5
+	t.Parallel()
+	const many = 3
+	for _, owed := range []bool{false, true} {
+		for _, stopped := range []bool{true, false} {
+			t.Run(fmt.Sprintf("a second one is owed money %v, the program stops %v", owed, stopped), func(t *testing.T) {
+				t.Parallel()
+				synctest.Test(t, func(t *testing.T) {
+					s, r := opensAt(t, many, march)
+					var customers []string
+					for n := range many {
+						customer, _ := s.buys(n, "small")
+						customers = append(customers, customer)
+					}
+					if owed { // each has paid twice, and nothing could be given back yet
+						for n, customer := range customers {
+							s.buysAgain(n, customer, "small")
+						}
+						s.hears(r)
+						mended := s.stripe.Breaks("POST /v1/refunds", stripetest.Fails)
+						r.catchesUp()
+						mended()
+					}
+					s.unheard()
+					noted := func() (news, seconds int) {
+						left, err := s.reading().NewsToLookAt(pay.ACustomer)
+						s.must(err)
+						second, err := s.reading().Seconds()
+						s.must(err)
+						return len(left), len(second)
+					}
+					s.sql(-1, "UPDATE stripe_news SET looked = 1") // only news that names its organization is left
+					if news, seconds := noted(); news != 0 || (seconds == many) != owed {
+						t.Fatalf("%d of the news are noted and %d are owed money, so this tests nothing", news, seconds)
+					}
+					for n, customer := range customers {
+						s.by(func(m *service.Main) error {
+							return m.NoteNews(pay.News{ID: fmt.Sprint("evt_zz", n), Kind: "customer.subscription.updated", About: pay.ACustomer, Organization: s.ids[n], Customer: customer, At: s.now()})
+						})
+					}
+
+					mended := s.stripe.Breaks("GET /v1/subscriptions*", stripetest.Never)
+					asked := len(s.stripe.Asked())
+					ctx, cancel := context.WithCancel(t.Context())
+					defer cancel()
+					turn := make(chan struct{})
+					go func() { defer close(turn); r.LookAtStripe(ctx) }()
+					support.Passes(time.Second) // a call ends after ten
+					if len(s.stripe.Asked()) == asked {
+						t.Fatal("Stripe wasn't asked, so this tests nothing")
+					}
+					if stopped {
+						r.stops()
+					} else {
+						cancel()
+					}
+					<-turn
+					r.settled()
+					mended()
+					if news, seconds := noted(); news != many || (seconds == many) != owed {
+						t.Errorf("PAY-AC30 after a stop at the first of them %d of the news are noted, want %d, and %d are owed money", news, many, seconds)
+					}
+
+					if stopped {
+						r = s.opens()
+					}
+					r.catchesUp()
+					for n, customer := range customers {
+						s.is(fmt.Sprintf("PAY-AC30 after the next look number %d has", n), s.gets(n), onSmall)
+						if owed {
+							s.is(fmt.Sprintf("PAY-AC32 after the next look of number %d there are", n), s.money(customer), "2 taken, 1 back")
+						}
+					}
+					if news, seconds := noted(); news != 0 || seconds != 0 {
+						t.Errorf("PAY-AC30 after the next look %d of the news are still noted, and %d are owed money", news, seconds)
+					}
+					r.stops()
+				})
 			})
 		}
 	}

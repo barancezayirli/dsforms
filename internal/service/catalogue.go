@@ -148,11 +148,11 @@ func (m *Main) TakeCatalogue(c pay.Catalogue) error {
 		if _, err := tx.Exec("UPDATE plans SET first = 1 WHERE id = ? AND first = 0", first); err != nil {
 			return err
 		}
-		if _, err := tx.Exec("UPDATE plans SET on_sale = 0, price = '', cents = 0, currency = '' WHERE on_sale = 1 AND id NOT"+dbconn.InList,
+		if _, err := tx.Exec("UPDATE plans SET on_sale = 0, price = '' WHERE on_sale = 1 AND id NOT"+dbconn.InList,
 			dbconn.List(plans)); err != nil {
 			return err
 		}
-		_, err := tx.Exec("UPDATE extras SET on_sale = 0, price = '', cents = 0, currency = '' WHERE on_sale = 1 AND id NOT"+dbconn.InList,
+		_, err := tx.Exec("UPDATE extras SET on_sale = 0, price = '' WHERE on_sale = 1 AND id NOT"+dbconn.InList,
 			dbconn.List(extras))
 		return err
 	})
@@ -161,6 +161,10 @@ func (m *Main) TakeCatalogue(c pay.Catalogue) error {
 	}
 	return nil
 }
+
+// sumGiven says that an offer says what it costs. One that isn't sold any more says nothing,
+// and the sum that is kept stays: whoever still pays it sees it.
+func sumGiven(o pay.Offer) bool { return o.OnSale || o.Sum != pay.Money{} }
 
 // takePlan writes one plan. Its limits are written only where they are others: the triggers
 // that note who is to be looked at go by the columns that are named, not by what changes.
@@ -175,8 +179,8 @@ func takePlan(tx *sql.Tx, p pay.Plan) (string, error) {
 		id, p.Product, n.Name, n.Forms, n.Users, n.Messages, n.HeldDays, n.Emails, n.Agents); err != nil {
 		return "", err
 	}
-	if _, err := tx.Exec("UPDATE plans SET name = ?, price = ?, cents = ?, currency = ?, place = ?, on_sale = ? WHERE id = ?",
-		n.Name, p.Price, p.Sum.Amount, p.Sum.Currency, p.Place, p.OnSale, id); err != nil {
+	if _, err := tx.Exec("UPDATE plans SET name = ?, price = ?, cents = IIF(?, ?, cents), currency = IIF(?, ?, currency), place = ?, on_sale = ? WHERE id = ?",
+		n.Name, p.Price, sumGiven(p.Offer), p.Sum.Amount, sumGiven(p.Offer), p.Sum.Currency, p.Place, p.OnSale, id); err != nil {
 		return "", err
 	}
 	_, err = tx.Exec("UPDATE plans SET forms = ?1, users = ?2, messages = ?3, held_days = ?4, agents = ?5, emails = ?6 "+
@@ -196,8 +200,8 @@ func takeExtra(tx *sql.Tx, x pay.Extra) (string, error) {
 		"ON CONFLICT (id) DO NOTHING", id, x.Product, x.Name, n.Forms, n.Users, n.Messages, n.Emails); err != nil {
 		return "", err
 	}
-	if _, err := tx.Exec("UPDATE extras SET name = ?, price = ?, cents = ?, currency = ?, place = ?, on_sale = ? WHERE id = ?",
-		x.Name, x.Price, x.Sum.Amount, x.Sum.Currency, x.Place, x.OnSale, id); err != nil {
+	if _, err := tx.Exec("UPDATE extras SET name = ?, price = ?, cents = IIF(?, ?, cents), currency = IIF(?, ?, currency), place = ?, on_sale = ? WHERE id = ?",
+		x.Name, x.Price, sumGiven(x.Offer), x.Sum.Amount, sumGiven(x.Offer), x.Sum.Currency, x.Place, x.OnSale, id); err != nil {
 		return "", err
 	}
 	_, err = tx.Exec("UPDATE extras SET forms = ?1, users = ?2, messages = ?3, emails = ?4 "+

@@ -1,8 +1,8 @@
 # T21 · build stage, with the strict review's findings (branch phase-3/T21-mend)
 
 ## Where it is
-- `pay.Stands` (standing.go): what counts, and what begins when (a 1st at 00:00 UTC). `pay.PaidTwice`
-  (twice.go): how much of a payment comes back where another subscription is paid for the same days.
+- `pay.Stands` (standing.go): what counts, and what begins when (a 1st at 00:00 UTC). `pay.GoesBack`
+  (twice.go): how much of a payment of an ended subscription comes back. Worked out once, kept in the note.
 - `service`: `Settle`, `Standing`, `KeepCustomer`, `Sold` (standing.go); `NoteDeleted`, `WasDeleted`
   (deleted.go); what outlives a stop, second subscriptions and warnings (outlives.go). Read a plan or
   extras of an organization through `InForce` or `Agreed` only.
@@ -22,9 +22,11 @@
 - Only a round believes that a subscription is gone; a mark is of one night. The mark is in memory.
 - The night asks by id about those whose entry in the list differs, the marked ones and a seventh.
 - A list entry has of a price that is noted for later the id alone.
-- A night waits up to 3 s (`stripeFirst`) for Stripe before it goes on beside it.
-
-## Sources
+- A comparison asks: what the list says other than what is kept (also the running month), and one in
+  seven by its id. It begins where the day says and keeps nothing. A news turn asks failed ones last.
+- With Stripe, what waits is deleted only after the night's list was read, and not for those in it
+  that couldn't be read or has unread news (put_off.go). Held messages aren't put off. Since when
+  nothing could be deleted is a row of `stripe_warnings`.
 - The guide's event names: held against Stripe's list by the lead on 2026-12-25.
 - A customer that never was: 400 `resource_missing`, `param: customer` (lead, test account, 2026-12-25).
 - `start_date` (docs.stripe.com/api/subscriptions/object), invoice lines' `period`
