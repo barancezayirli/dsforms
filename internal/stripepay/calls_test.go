@@ -1572,14 +1572,15 @@ func TestACustomerThatNeverWasHasNothingThere(t *testing.T) { // PAY-AC30, PAY-R
 }
 
 // TestOnlyWhatNamesNoOrganizationIsUnnamed: of one customer, the other side of what a list of theirs
-// has. For no customer in particular they are those of all, and one that isn't there has none.
+// has. For no customer nobody is asked, one that isn't there has none, and the whole list has them
+// for whoever says that they are wanted.
 func TestOnlyWhatNamesNoOrganizationIsUnnamed(t *testing.T) { // PAY-R2
 	t.Parallel()
 	s := opened(t)
 	s.bought(stripetest.Good, s.small)
 	named := s.subscription
 	foreign, byHand := s.Bought("", stripetest.Good, s.big)
-	for customer, want := range map[string][]string{foreign: {byHand}, "": {byHand}, "cus_never_was": nil} {
+	for customer, want := range map[string][]string{foreign: {byHand}, "": nil, "cus_never_was": nil} {
 		got, err := s.client.Unnamed(t.Context(), customer)
 		var ids []string
 		for _, one := range got {
@@ -1588,6 +1589,11 @@ func TestOnlyWhatNamesNoOrganizationIsUnnamed(t *testing.T) { // PAY-R2
 		if err != nil || !slices.Equal(ids, want) || slices.Contains(ids, named) {
 			t.Errorf("the unnamed ones of %q are %v, %v, want %v", customer, ids, err, want)
 		}
+	}
+	var nameless []pay.Subscription
+	all, err := s.subscriptions(pay.WithNameless(t.Context(), &nameless), "")
+	if err != nil || len(all) != 1 || all[0].ID != named || len(nameless) != 1 || nameless[0].ID != byHand {
+		t.Errorf("the whole list has %+v and beside it %+v, %v, want the one that names somebody and the other", all, nameless, err)
 	}
 }
 
