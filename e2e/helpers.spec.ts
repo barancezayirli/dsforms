@@ -267,8 +267,8 @@ test.describe('what every page of the service is held to', () => {
   }
 
   test('ORG-AC29: the words of the service and of whoever runs it are found, and what only looks like them is not', () => {
-    for (const said of ['Your organization', 'a member', 'Not in your plan', 'Upgrade', 'Invited by Ada']) expect(speaksOf(ofTheServiceAlone, said), said).toHaveLength(1);
-    for (const said of ['Remember me', 'As planned', 'An explanation']) expect(speaksOf(ofTheServiceAlone, said), said).toEqual([]);
+    for (const said of ['Your organization', 'a member', 'Not in your plan', 'Upgrade', 'Invited by Ada', 'The price', 'Paid with Stripe', 'a payment', '$12']) expect(speaksOf(ofTheServiceAlone, said), said).toHaveLength(1);
+    for (const said of ['Remember me', 'As planned', 'An explanation', 'Priceless']) expect(speaksOf(ofTheServiceAlone, said), said).toEqual([]);
     for (const said of ['on this instance', 'a self-hosted Formward', 'the data file', 'the server log', 'Set SPAM_THRESHOLD.', 'Check SMTP_HOST.']) expect(speaksOf(ofWhoeverRunsIt, said), said).not.toEqual([]);
     for (const said of ['spam_threshold', 'The default is 6.', 'Email sending is off just now.']) expect(speaksOf(ofWhoeverRunsIt, said), said).toEqual([]);
   });

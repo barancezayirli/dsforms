@@ -23,15 +23,16 @@ import (
 )
 
 // Whoever runs Formward on a server of their own has no organization, no members and no plan,
-// and nothing to upgrade to (ORG-R18). What an install says is searched for such words: its
+// nothing to upgrade to (ORG-R18), and nothing to pay (PAY-R24). What an install says is searched for such words: its
 // emails, its tools, its commands and its guides here, and its pages in e2e/pages.spec.ts.
 
 // ofTheServiceAlone are the words for what only the hosted service has.
-var ofTheServiceAlone = regexp.MustCompile(`(?i)\b(?:organi[sz]ations?|members?|plans?|upgrad\w*|invit\w*)\b`)
+var ofTheServiceAlone = regexp.MustCompile(`(?i)\b(?:organi[sz]ations?|members?|plans?|upgrad\w*|invit\w*|stripe\w*|prices?|payments?|billing|invoices?)\b|[$€£]\s?\d+(?:[.,]\d\d)?\b`)
 
 // anInstallMaySay are the places with such a word that mean something else, and why. One that
 // is met no more has to go.
 var anInstallMaySay = []struct{ in, says, why string }{
+	{"README.md", "on a $5 VPS", "what a server of one's own costs elsewhere"},
 	{"README.md", "**[Upgrading to Formward](docs/upgrading.md)**", "a newer version of the program, not a bigger plan"},
 	{"README.md", "**[Upgrading](docs/upgrading.md)**", "a newer version of the program"},
 	{"docs/deployment.md", "[Upgrading to Formward](upgrading.md)", "a newer version of the program"},
@@ -78,14 +79,15 @@ func speaksOfTheService(text string) (found []string) {
 }
 
 // TestTheWordsOfTheServiceAreKnown: the check itself.
-func TestTheWordsOfTheServiceAreKnown(t *testing.T) { // ORG-AC29, ORG-R18
+func TestTheWordsOfTheServiceAreKnown(t *testing.T) { // ORG-AC29, ORG-R18, PAY-AC42
 	t.Parallel()
-	for _, said := range []string{"Your organization is full.", "Organisations", "Ask a member.", "Not in your plan", "Upgrade now", "upgrading", "Invite somebody", "3 invites", "an invitation"} {
+	for _, said := range []string{"Your organization is full.", "Organisations", "Ask a member.", "Not in your plan", "Upgrade now", "upgrading", "Invite somebody", "3 invites", "an invitation",
+		"The price of it", "Prices", "Stripe", "A payment", "Billing", "your invoices", "$12", "€ 9.50 a month"} {
 		if len(speaksOfTheService(said)) != 1 {
 			t.Errorf("%q is not taken for words of the service", said)
 		}
 	}
-	for _, said := range []string{"Remember me", "As planned", "The explanation", "Your forms and your people"} {
+	for _, said := range []string{"Remember me", "As planned", "The explanation", "Your forms and your people", "A priceless one", "repayments", "$PATH and $1st"} {
 		if found := speaksOfTheService(said); len(found) > 0 {
 			t.Errorf("%q is taken for words of the service: %v", said, found)
 		}
@@ -93,7 +95,7 @@ func TestTheWordsOfTheServiceAreKnown(t *testing.T) { // ORG-AC29, ORG-R18
 }
 
 // TestNoEmailOfAnInstallSpeaksOfTheService: each kind that an install sends, in all its parts.
-func TestNoEmailOfAnInstallSpeaksOfTheService(t *testing.T) { // ORG-AC29, ORG-R18
+func TestNoEmailOfAnInstallSpeaksOfTheService(t *testing.T) { // ORG-AC29, ORG-R18, PAY-AC42
 	t.Parallel()
 	r, s, box, worker := mailRouter(t)
 	if err := errors.Join(
@@ -131,7 +133,7 @@ func TestNoEmailOfAnInstallSpeaksOfTheService(t *testing.T) { // ORG-AC29, ORG-R
 
 // TestNoToolOfAnInstallSpeaksOfTheService: the greeting, the list, and what each tool answers,
 // asked rightly and not.
-func TestNoToolOfAnInstallSpeaksOfTheService(t *testing.T) { // ORG-AC29, ORG-R18
+func TestNoToolOfAnInstallSpeaksOfTheService(t *testing.T) { // ORG-AC29, ORG-R18, PAY-AC42
 	t.Parallel()
 	r, s, token := mcpRouter(t, "read", "write", "delete")
 	if err := s.CreateForm(store.Form{ID: "zz-acme-f", Name: "Contact"}); err != nil {
@@ -182,7 +184,7 @@ func TestNoToolOfAnInstallSpeaksOfTheService(t *testing.T) { // ORG-AC29, ORG-R1
 
 // TestNoCommandOfAnInstallSpeaksOfTheService: the help, each command that it names, asked with
 // nothing and with a word too few, and what the server writes as it starts.
-func TestNoCommandOfAnInstallSpeaksOfTheService(t *testing.T) { // ORG-AC29, ORG-R18
+func TestNoCommandOfAnInstallSpeaksOfTheService(t *testing.T) { // ORG-AC29, ORG-R18, PAY-AC42
 	t.Parallel()
 	p := newProgram(t, forAnyFolder(t))
 	p.start(t)
@@ -242,7 +244,7 @@ func guides(t *testing.T) (all []string) {
 
 // TestNoGuideOfAnInstallSpeaksOfTheService: what stands in them for the hosted service alone
 // belongs in a guide of its own, which none of these leads to.
-func TestNoGuideOfAnInstallSpeaksOfTheService(t *testing.T) { // ORG-AC29, ORG-R18
+func TestNoGuideOfAnInstallSpeaksOfTheService(t *testing.T) { // ORG-AC29, ORG-R18, PAY-AC42
 	t.Parallel()
 	all := guides(t)
 	if len(all) < 12 {

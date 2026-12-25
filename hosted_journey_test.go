@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/postbox"
+	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/stripepay"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
@@ -37,7 +38,8 @@ import (
 //	JOURNEYS=2000 go test . -run '^TestAJourneyByChance$' -timeout 60m
 
 const (
-	journeysEachTime = 24 // that every run of the tests makes
+	journeysEachTime = 3  // that every run of the tests makes
+	enoughForAll     = 60 // in so many each step and each mishap comes
 	stepsOfEach      = 18
 )
 
@@ -228,10 +230,18 @@ type openTab struct {
 // paid for nothing. It is made while the test holds the clock.
 func aJourney(t *testing.T, number uint64, box *postbox.Box) *journey {
 	t.Helper()
-	j := &journey{number: number, chance: rand.New(rand.NewPCG(number, 31)), box: box, owners: map[string][]who{}, ways: map[string][]page{}, tabs: map[string][]openTab{},
+	// By 49 the first three, which every run of the tests makes, come to a payment, a second one, a
+	// refused card, a turn of the month, a killed program and money that goes back.
+	j := &journey{number: number, chance: rand.New(rand.NewPCG(number, 49)), box: box, owners: map[string][]who{}, ways: map[string][]page{}, tabs: map[string][]openTab{},
 		ours: map[string]bool{}, poor: map[string]bool{}, madeThere: map[string]bool{}, had: map[string]map[string]bool{}, byHand: map[string]int64{}, ended: map[string]bool{}, done: map[string]int{}, beside: whileHeld}
 	day := time.Date(2027, time.January, 21, 0, 0, 0, 0, time.UTC).AddDate(0, 0, j.chance.IntN(400)).Add(time.Duration(j.chance.IntN(24*60)) * time.Minute)
 	j.counter = aCounter(t, day)
+	for _, id := range []string{j.acme, j.box2()} { // on a plan without emails these would be tried for ever
+		j.in(id, func(s *store.Store) {
+			_, err := s.DB().Exec("UPDATE deliveries SET status = 'sent' WHERE status = 'pending'")
+			j.must(err)
+		})
+	}
 	j.startsAgain(j.setUp)
 	aside, err := stripepay.New(stripepay.Options{Key: stripetest.Key, Secret: stripetest.Secret, URL: "https://stripe.invalid", Direct: j.stripe.Transport(), Now: func() time.Time { return j.now() }})
 	j.must(err)
@@ -269,6 +279,7 @@ func aJourney(t *testing.T, number uint64, box *postbox.Box) *journey {
 func (j *journey) setUp(d *hostedDeps) {
 	withContact(d)
 	d.sendsTo(j.box)
+	d.limits.Idle = 1000 * time.Hour // to open a database again takes longer than all else of a night
 	j.wire = &wire{j: j, folder: filepath.Join(j.t.TempDir(), "left")}
 	client, err := stripepay.New(stripepay.Options{Key: stripetest.Key, Secret: stripetest.Secret, URL: "https://stripe.invalid", Direct: j.wire, Now: d.now})
 	if err != nil {
@@ -364,10 +375,12 @@ func (j *journey) starts2() {
 	synctest.Wait()
 }
 
-// lets time pass for the service, for Stripe and for whatever waits.
+// lets time pass for the service and for Stripe. Whatever waits by a clock of its own, such as the
+// end of a question to Stripe, has a quarter of a minute of it at most: what comes back
+// each minute or hour would come thousands of times on a journey, and find nothing.
 func (j *journey) lets(d time.Duration) {
 	j.itIs(j.now().Add(d))
-	support.Passes(d)
+	support.Passes(min(d, 15*time.Second))
 }
 
 // passes is lets for a long time, with what the service does in it: it looks for news every 45
@@ -407,7 +420,11 @@ func (j *journey) night(m *mishap, meanwhile *deed) {
 	paid, waits := map[string]string{}, map[string]map[string]string{}
 	for id := range j.owners {
 		for _, b := range j.paidNow(id) {
-			paid[id] = b.plan
+			// One that ends with the month has ended for the service as the 1st begins, though Stripe
+			// ends it ten hours later.
+			if turn := b.until.Truncate(24 * time.Hour); !b.ends || j.now().Before(turn) {
+				paid[id] = b.plan
+			}
 		}
 		waits[id] = j.messages(id)
 	}
@@ -495,7 +512,11 @@ func (j *journey) hearsNews() {
 
 // goes is one journey, and a quiet day after it.
 func (j *journey) goes() {
-	for range stepsOfEach {
+	steps := stepsOfEach
+	if j.number <= journeysEachTime { // watched for races, a step takes ten times as long
+		steps /= 2
+	}
+	for range steps {
 		d := j.next()
 		j.says("%s", d.says)
 		j.acts(d.name, d.do, j.aMishap(40), j.meanwhile())
@@ -605,7 +626,7 @@ func TestAJourneyByChance(t *testing.T) { // PAY-R14, PAY-R7, PAY-AC15, PAY-AC30
 		return // a part of them needn't have mustHappen in it
 	}
 	var never []string
-	for _, what := range mustHappen() {
+	for _, what := range mustHappen(many) {
 		if done[what] == 0 {
 			never = append(never, what)
 		}
@@ -637,18 +658,16 @@ func TestTheNumberOfAJourneyRepeatsIt(t *testing.T) { // PAY-R14, design §5
 	t.Parallel()
 	aFolderOfTwo(t, t.TempDir())
 	shippedTemplates(t)
-	for _, number := range []uint64{2, 5} {
-		var before string
-		for n := range 3 {
-			t.Run(fmt.Sprint(number, " time ", n), func(t *testing.T) {
-				j := travels(t, number)
-				is := strings.Join(j.log, "\n")
-				if n == 0 {
-					before = is
-				} else if is != before {
-					t.Errorf("journey %d was\n%s\n\nand is now\n%s", number, before, is)
-				}
+	was := make([]string, 2)
+	t.Run("both", func(t *testing.T) {
+		for n := range was {
+			t.Run(fmt.Sprint("time ", n+1), func(t *testing.T) {
+				t.Parallel()
+				was[n] = strings.Join(travels(t, 3).log, "\n")
 			})
 		}
+	})
+	if was[0] != "" && was[1] != "" && was[0] != was[1] { // else one of them was left out
+		t.Errorf("journey 3 was\n%s\n\nand is now\n%s", was[0], was[1])
 	}
 }

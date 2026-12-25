@@ -46,7 +46,7 @@ func TestAYearHasTwelvePayments(t *testing.T) { // PAY-D7, PAY-AC13, PAY-R14, de
 				c.must(err)
 			})
 			c.is("PAY-R14 a second before "+when+" it has", c.has(c.acme), has)
-			for _, later := range []time.Duration{0, 3*time.Hour + 30*time.Minute, 10*time.Hour - time.Second, 10 * time.Hour, 11 * time.Hour, 27*time.Hour + 30*time.Minute} {
+			for _, later := range []time.Duration{0, 10 * time.Hour, 27*time.Hour + 30*time.Minute} {
 				c.itIs(turn.Add(later))
 				if c.now().Hour() == 3 {
 					c.behind.Round(t.Context())

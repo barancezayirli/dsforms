@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -80,4 +81,35 @@ func TestThePaymentPageAsksForWhatThePageBeforeItSaid(t *testing.T) { // PAY-R9,
 			}
 		}
 	})
+}
+
+// TestWhoeverIsOnNoPaidPlanAnyMoreCanBuy: for the service a plan that ends with the month is over
+// as the 1st begins, and Stripe ends it ten hours later. Whoever comes in between, or before the
+// night when the news of it was lost, isn't sent away, and keeps what they pay for then.
+func TestWhoeverIsOnNoPaidPlanAnyMoreCanBuy(t *testing.T) { // PAY-AC7, PAY-R14, design E25; T22, journey 102
+	t.Parallel()
+	turn := time.Date(2027, time.April, 1, 0, 0, 0, 0, time.UTC)
+	for what, into := range map[string]time.Duration{"as the 1st begins": time.Second, "before Stripe ends it": 9 * time.Hour, "after the news was lost": 16 * time.Hour} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			inJourneys(t, aMarchDay, func(c *counter) {
+				p := c.ofStripe("the first time", c.goesOn(c.owner(), "small"))
+				c.pays(p)
+				c.inStripe("POST", "subscriptions/"+c.inStripe("GET", "checkout/sessions/"+p.ID)["subscription"].(string), "cancel_at_period_end", "true")
+				c.takesOver()
+				c.is("PAY-R7 until the month ends it has", c.has(c.acme), onSmall)
+				c.itIs(turn.Add(into))
+				c.is("PAY-R14 "+what+" it has", c.has(c.acme), onStart)
+				v := c.owner()
+				if a := plainly(v.get(v.root + "/admin" + c.payFor("big"))); a.status != http.StatusOK || a.buttonOf(goOn) == nil {
+					c.t.Fatalf("PAY-AC7 %s it is on no paid plan, and whoever wants Big is answered %d, to %q", what, a.status, a.to)
+				}
+				c.pays(c.ofStripe("PAY-AC7 "+what, c.goesOn(c.owner(), "big")))
+				c.takesOver()
+				c.itIs(turn.Add(27*time.Hour + 30*time.Minute))
+				c.behind.Round(c.t.Context())
+				c.is("PAY-R14 a day later it has", c.has(c.acme), onBig)
+			})
+		})
+	}
 }

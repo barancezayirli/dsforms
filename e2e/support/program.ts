@@ -65,8 +65,8 @@ export function questionsOfTheService(): string[] {
 /** The names of all settings that the program reads. */
 export const settingNames = [...new Set(files('.go').filter((f) => f.startsWith('internal/config/')).flatMap((f) => [...text(f).matchAll(/"([A-Z][A-Z0-9]*_[A-Z0-9_]*)"/g)].map((m) => m[1]!)))];
 
-/** What an install says nothing of (ORG-R18): organizations and their people, plans and what leads to a bigger one. */
-export const ofTheServiceAlone = /\b(organi[sz]ations?|members?|plans?|upgrad\w*|invit\w*)\b/gi;
+/** What an install says nothing of (ORG-R18, PAY-R24): organizations and their people, plans and what leads to a bigger one, prices and payments. */
+export const ofTheServiceAlone = /\b(organi[sz]ations?|members?|plans?|upgrad\w*|invit\w*|stripe\w*|prices?|payments?|billing|invoices?)\b|[$€£]\s?\d+([.,]\d\d)?\b/gi;
 
 /** What nobody can use who has not set the program up: where it runs, its files, its log and its settings by their names. */
 export const ofWhoeverRunsIt = [

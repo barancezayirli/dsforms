@@ -97,8 +97,11 @@ func (j *journey) isGoingOn() (now state) {
 // whileHeld are those that can happen while a request to Stripe is held.
 var whileHeld = []func(j *journey) *deed{opensAWay, pressesAnOldTab, paysAtStripe, comesBack, leavesThePage, looksAtThePlan, endsAtStripe}
 
-// mustHappen is what has to come in the journeys that each run of the tests makes.
-func mustHappen() []string {
+// mustHappen is what has to come in so many journeys: in enough of them all there is.
+func mustHappen(journeys uint64) []string {
+	if journeys < enoughForAll {
+		return []string{"news", "news that is lost", "opens a way to pay", "pays at Stripe", "the round of the night", "time passes"}
+	}
 	all := []string{"news", "the round of the night", "news that is lost", "news that comes later", holds, stopped, killedAsks, killedKnows}
 	for _, how := range troublesOfStripe {
 		all = append(all, how)

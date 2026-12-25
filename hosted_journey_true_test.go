@@ -192,7 +192,7 @@ func (j *journey) isTrue() {
 		mainOf(page).saysAll(j.t, "PAY-R14 a day later", "is on the "+plan+" plan")
 		mainOf(page).saysNone(j.t, "PAY-AC8 a day later", confirmsYet)
 		if len(now) == 1 {
-			if !now[0].ends {
+			if !now[0].ends && now[0].status == "active" { // what is said of a month that isn't paid is T27's
 				mainOf(page).saysAll(j.t, "PAY-D7 a day later", "Next payment on "+now[0].until.Format("January 2, 2006"))
 			}
 			continue
@@ -257,8 +257,13 @@ func (j *journey) isPaidOnce(id string) {
 		for _, o := range paid {
 			if o.of != p.of && o.sum > 0 {
 				from, until := o.from.Unix(), o.until.Unix()
-				keeps = append(keeps, span{from, from + (until-from)*(o.sum-o.back)/o.sum})
 				had = append(had, span{from, until})
+				// One that its customer ended, and that somebody made at Stripe for a customer of its
+				// own, is known here no more: the service has one customer for each organization.
+				by := all[slices.IndexFunc(all, func(b bought) bool { return b.id == o.of })]
+				if by.customer == mine.customer || by.ended.IsZero() || j.ours[by.id] {
+					keeps = append(keeps, span{from, from + (until-from)*(o.sum-o.back)/o.sum})
+				}
 			}
 		}
 		if !mine.ended.IsZero() {
