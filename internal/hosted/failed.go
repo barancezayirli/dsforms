@@ -40,16 +40,24 @@ func (b *Background) whatIsMissing(ctx context.Context, organization string, cho
 	month, is := pay.MonthGone(chosen, b.now())
 	if is && (going || chosen.State == pay.Ended) {
 		since := func(p pay.Payment) bool { return p.At.After(month.At) && !p.Disputed && !pay.WentBack(p) }
-		if slices.ContainsFunc(chosen.Payments, since) {
-			if err := b.o.Main.MissingGone(organization, chosen.ID, month.At); err != nil {
-				return false, err
+		if !slices.ContainsFunc(chosen.Payments, since) {
+			if !going {
+				return false, nil
 			}
-			return true, b.giveBackLate(ctx, organization, service.Missing{Subscription: chosen.ID, Since: month.At})
+			if err := b.endPaidBack(ctx, organization, chosen.ID); err != nil {
+				return true, err
+			}
+			// A month that Stripe has made and not charged yet is never charged now, and what a
+			// credit paid of it is there only from here on.
+			ended, err := b.o.Till.Subscription(ctx, chosen.ID)
+			if err != nil || ended.State != pay.Ended || !slices.ContainsFunc(ended.Payments, since) {
+				return true, err
+			}
 		}
-		if !going {
-			return false, nil
+		if err := b.o.Main.MissingGone(organization, chosen.ID, month.At); err != nil {
+			return false, err
 		}
-		return true, b.endPaidBack(ctx, organization, chosen.ID)
+		return true, b.giveBackLate(ctx, organization, service.Missing{Subscription: chosen.ID, Since: month.At})
 	}
 	// A subscription with nothing missing of its own: what was paid back of it is undone, also
 	// while something is left to do about an earlier one.
@@ -318,25 +326,29 @@ func (b *Background) undoPaidBack(ctx context.Context, organization string, sub 
 		}
 		return after
 	}
+	since := pay.DueSince(sub, b.now())
 	// What else is under way is finished first. What is held for the 1st gives way where another
-	// change of its month went back since, and it is another wish now.
+	// change of its month went back since, and it is another wish now. Where the running month was
+	// charged for the wrong thing, what an owner chose for the next 1st is noted first as well: else
+	// that they keep their plan would be lost, since Stripe's note would still say the end.
 	switch {
 	case change.Key == "":
-	case change.Kind == service.ChangeLess || change.Kind == service.ChangeKeep || change.Kind == service.ChangeOwed:
+	case since.IsZero() && (change.Kind == service.ChangeLess || change.Kind == service.ChangeKeep):
+	case change.Kind == service.ChangeOwed:
 	case change.Kind == service.ChangeRefused || change.Kind == service.ChangeUnread || change.Kind == service.ChangeDenied:
 	case change.Kind == service.ChangeHeld && !samePrices(then(change.After, change.Prices), then(after, want)):
 	default:
 		return nil
 	}
-	// Where it is the month before that is at fault, the change is kept until the running one is
-	// known to be charged (putBackTurned).
-	turn := sub.PaidUntil
-	if since := pay.DueSince(sub, b.now()); !since.IsZero() {
-		turn, after = since, nil
+	// Where the running month was charged for the wrong thing, the change is kept until it is known
+	// to be charged (putBackTurned). What is wished for the next 1st is kept apart from it.
+	turn, next := sub.PaidUntil, []pay.Price(nil)
+	if !since.IsZero() {
+		turn, next, after = since, after, nil
 	}
 	return b.o.Main.KeepPaidChange(organization, service.PaidChange{
 		Key:  undone + sub.ID + "/" + strconv.FormatInt(sub.PaidUntil.Unix(), 10) + "/" + strings.Join(sorted(priceIDs(want)), "+"),
-		Kind: service.ChangeBack, Prices: want, After: after, Held: sub.Prices,
+		Kind: service.ChangeBack, Prices: want, Before: next, After: after, Held: sub.Prices,
 		Turn: turn.Truncate(time.Second),
 	})
 }

@@ -556,6 +556,8 @@ const drafted = 3 * 24 * time.Hour
 // is what was wished for it, else what was there before the change. Stripe is set to that from
 // the start of the month, or the plan ended, and what the month was charged beyond it goes back.
 // An invoice that isn't paid yet says nothing of that: the change stays noted until it is.
+// What is wished for the 1st after it is in Before: it is noted again once the month is mended,
+// since putting back takes every note away.
 func (b *Background) putBackTurned(ctx context.Context, organization string, change service.PaidChange, sub pay.Subscription) (service.PaidChange, pay.Subscription, error) {
 	should := change.After
 	if should == nil {
@@ -581,6 +583,13 @@ func (b *Background) putBackTurned(ctx context.Context, organization string, cha
 		}
 	}
 	over := len(should) == 0 || sub.State == pay.Ended
+	// What Stripe has noted for the next 1st is kept before anything takes it away.
+	if next := pay.WishWithout(notedAt(sub), sub.Prices, should, sub.Payments); !over && change.Before == nil && next != nil {
+		change.Before = next
+		if err := b.o.Main.KeepPaidChange(organization, change); err != nil {
+			return change, sub, err
+		}
+	}
 	switch {
 	case over && (charged || !b.now().Before(change.Turn.Add(drafted))):
 		return done()
@@ -590,13 +599,22 @@ func (b *Background) putBackTurned(ctx context.Context, organization string, cha
 	err := b.o.Till.PutBack(ctx, change.Key, sub.ID, priceIDs(should))
 	if refused(err) {
 		log.Printf("organization %s: the former plan is noted for the 1st: %v", organization, err)
-		change.Prices, change.After, change.Turn = should, nil, sub.PaidUntil.Truncate(time.Second)
+		change.Prices, change.After, change.Before, change.Turn = should, change.Before, nil, sub.PaidUntil.Truncate(time.Second)
 		return change, sub, b.hold(ctx, organization, change, sub)
 	}
 	if err != nil || !charged {
 		return change, sub, err
 	}
-	return done()
+	if change.Before == nil {
+		return done()
+	}
+	change.Kind, change.Prices, change.After, change.Before = service.ChangeLess, should, change.Before, nil
+	change.Turn = sub.PaidUntil.Truncate(time.Second)
+	if err := b.o.Main.KeepPaidChange(organization, change); err != nil {
+		return change, sub, err
+	}
+	sub, err = b.o.Till.Subscription(ctx, sub.ID)
+	return change, sub, err
 }
 
 // hold notes for the 1st what Stripe won't have at once.

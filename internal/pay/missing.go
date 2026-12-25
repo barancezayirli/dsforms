@@ -29,16 +29,12 @@ func wentInTime(p Payment, asked time.Time) bool {
 // should have been charged: by hand, or by the bank.
 func wentOtherwise(p Payment) bool { return WentBack(p) && p.Ours < p.Sum.Amount }
 
-// MonthGone is the month of which all went back before it was over, for which the plan is over:
-// the running one, as Stripe has it, or the one before, where Stripe turned the month before
-// anybody looked. A change in the middle of it, and an earlier month, end nothing.
+// MonthGone is the month of which all went back before it was over, since which the plan is over,
+// however long ago that was. A change in the middle of a month ends nothing.
 func MonthGone(subscription Subscription, asked time.Time) (Payment, bool) {
-	// A day short of a month before the running one's end: where the one before it ends.
-	from := subscription.PaidUntil.AddDate(0, -1, -1)
-	for _, p := range slices.Backward(subscription.Payments) {
-		if !p.Change && wentOtherwise(p) && wentInTime(p, asked) && (subscription.PaidUntil.IsZero() || p.Until.IsZero() || !p.Until.Before(from)) {
-			return p, true
-		}
+	all, _ := months(subscription, asked)
+	if i := slices.IndexFunc(all, func(m Month) bool { return gone(m.Payment, asked) }); i >= 0 {
+		return all[i].Payment, true
 	}
 	return Payment{}, false
 }
@@ -48,6 +44,9 @@ func MonthPaidBack(subscription Subscription, asked time.Time) bool {
 	_, is := MonthGone(subscription, asked)
 	return is
 }
+
+// gone says that all of a month went back while it ran.
+func gone(p Payment, asked time.Time) bool { return wentOtherwise(p) && wentInTime(p, asked) }
 
 // What somebody has and pays goes by when something happened at Stripe, never by when anybody
 // looked. A change that went back before its month was over is as if it had never been, in that
@@ -60,9 +59,9 @@ type Month struct {
 	Should  []Price
 }
 
-// months walks them. gone are the prices of the changes of the months before the running one that
-// went back.
-func months(s Subscription, asked time.Time) (all []Month, gone []Price) {
+// months is the one walk over them, and what is asked about them is asked of it. over says that
+// one of them went back whole in its time: from that one on there should have been nothing.
+func months(s Subscription, asked time.Time) (all []Month, over bool) {
 	for _, p := range slices.Backward(s.Payments) {
 		if !p.Change {
 			all = append(all, Month{Payment: p, Should: p.Prices})
@@ -72,13 +71,18 @@ func months(s Subscription, asked time.Time) (all []Month, gone []Price) {
 		// The running one, of which nothing is known yet but what Stripe has for it.
 		all = append(all, Month{Payment: Payment{Prices: s.Prices, From: all[n-1].Until, Until: s.PaidUntil}, Should: s.Prices})
 	}
-	for n := 1; n < len(all); n++ {
-		before, this := all[n-1], &all[n]
+	for n := range all {
+		this := &all[n]
+		if over = over || gone(this.Payment, asked); over {
+			this.Should = nil
+			continue
+		}
 		// Only the month straight before says anything: between others there is a gap.
-		if this.From.Sub(before.Until).Abs() > 36*time.Hour {
+		if n == 0 || this.From.Sub(all[n-1].Until).Abs() > 36*time.Hour {
 			continue
 		}
 		// What it ended with as it was billed, and what it should have ended with.
+		before := all[n-1]
 		changes := changesOf(s, before.Until)
 		ended, should := replayed(before.Prices, changes, nil), replayed(before.Should, changes, goneBy(asked))
 		if samePrices(ended, should) {
@@ -88,14 +92,15 @@ func months(s Subscription, asked time.Time) (all []Month, gone []Price) {
 			this.Should = should
 		}
 	}
-	for _, before := range all[:max(len(all)-1, 0)] {
-		for _, p := range changesOf(s, before.Until) {
-			if goneBy(asked)(p) {
-				gone = append(gone, p.Prices...)
-			}
-		}
+	return all, over
+}
+
+// running is the month that Stripe has now, where anything is known of it.
+func running(s Subscription, all []Month) (Month, bool) {
+	if n := len(all); n > 0 && all[n-1].Until.Equal(s.PaidUntil) {
+		return all[n-1], true
 	}
-	return all, gone
+	return Month{}, false
 }
 
 func goneBy(asked time.Time) func(Payment) bool {
@@ -177,50 +182,50 @@ func replayed(began []Price, changes []Payment, left func(Payment) bool) []Price
 	return has
 }
 
-// Undone is what there is once each change of the running month that was paid back in full is
-// taken out. Where Stripe has none of what they brought, it is what Stripe has.
+// Undone is what there is by the running month alone, once each change of it that was paid back
+// in full is taken out.
 func Undone(subscription Subscription, asked time.Time) []Price {
-	n := slices.IndexFunc(subscription.Payments, func(p Payment) bool { return !p.Change && p.Until.Equal(subscription.PaidUntil) })
-	if n < 0 {
+	all, _ := months(subscription, asked)
+	month, is := running(subscription, all)
+	if !is {
 		return subscription.Prices
 	}
-	return without(subscription, subscription.Payments[n].Prices, changesOf(subscription, subscription.PaidUntil), nil, asked)
+	return mended(subscription, month.Payment, month.Prices, asked)
 }
 
-// Due is what there should be now, also where a change of the month before went back in its time
+// Due is what there should be now, also where a change of an earlier month went back in its time
 // and nobody could take it out before Stripe turned the month.
 func Due(subscription Subscription, asked time.Time) []Price {
-	all, gone := months(subscription, asked)
-	n := len(all) - 1
-	if n < 0 || !all[n].Until.Equal(subscription.PaidUntil) {
+	all, over := months(subscription, asked)
+	month, is := running(subscription, all)
+	switch {
+	case over:
+		return nil
+	case !is:
 		return subscription.Prices
 	}
-	return without(subscription, all[n].Should, changesOf(subscription, all[n].Until), gone, asked)
+	return mended(subscription, month.Payment, month.Should, asked)
 }
 
-// DueSince is when the month began that Due is wrong for since a change of the month before it,
-// and zero where it is as the running month alone says.
+// DueSince is when the month began that runs now, where it was charged for something else than it
+// should have been, and zero where it wasn't.
 func DueSince(subscription Subscription, asked time.Time) time.Time {
-	all, gone := months(subscription, asked)
-	if n := len(all) - 1; n > 0 && all[n].Until.Equal(subscription.PaidUntil) &&
-		slices.ContainsFunc(subscription.Prices, func(one Price) bool { return holds(gone, one) }) {
-		return all[n-1].Until
+	all, _ := months(subscription, asked)
+	if month, is := running(subscription, all); is && !samePrices(month.Prices, month.Should) {
+		return month.From
 	}
 	return time.Time{}
 }
 
-// without is what a month began with and these changes of it, but those that went back, where
-// Stripe still has something of what went back, then or in gone. Else it is what Stripe has.
-func without(s Subscription, began []Price, changes []Payment, gone []Price, asked time.Time) []Price {
-	for _, p := range changes {
-		if wentInTime(p, asked) {
-			gone = append(gone, p.Prices...)
-		}
-	}
-	if !slices.ContainsFunc(s.Prices, func(one Price) bool { return holds(gone, one) }) {
+// mended is what there should be in a month that was billed for its prices and should have been
+// for these. Where that and its changes come to what was billed, it is what Stripe has.
+func mended(s Subscription, month Payment, should []Price, asked time.Time) []Price {
+	changes := changesOf(s, month.Until)
+	billed, is := replayed(month.Prices, changes, nil), replayed(should, changes, goneBy(asked))
+	if samePrices(billed, is) {
 		return s.Prices
 	}
-	return replayed(began, changes, goneBy(asked))
+	return is
 }
 
 // Beyond is how much of a month is to be back in all, these being what it should have been for,

@@ -500,10 +500,12 @@ func byCredit(i *stripe.Invoice, charged int64) int64 {
 	return max(charged-i.AmountPaid, 0)
 }
 
-// stranded says that an invoice is a draft that Stripe will never charge, as the month is whose
-// subscription was ended in the hour before: what a credit paid of it is on it for good.
+// stranded says that an invoice of a subscription that has ended is a draft, which Stripe then never
+// charges, as the month is whose subscription was ended in the hour before: what a credit paid of it
+// by a line is on it for good. Until its hour is over it doesn't say so itself (tried at the test
+// account on 2026-12-25).
 func (c *Client) stranded(ctx context.Context, i *stripe.Invoice) (bool, error) {
-	if i.Status != stripe.InvoiceStatusDraft || i.AutoAdvance {
+	if i.Status != stripe.InvoiceStatusDraft {
 		return false, nil
 	}
 	_, _, charged, _, _, err := c.charged(ctx, i)
