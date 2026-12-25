@@ -340,9 +340,7 @@ func (m *Main) WithEachPlan(organization string) (has plan.InForce, with []plan.
 		return plan.InForce{}, nil, fmt.Errorf("the plans on sale: %w", err)
 	}
 	for _, one := range sold {
-		if one.sound() == nil {
-			with = append(with, of.with(one.Plan))
-		}
+		with = append(with, of.with(one.Plan))
 	}
 	return of.with(of.plan.Plan), with, nil
 }

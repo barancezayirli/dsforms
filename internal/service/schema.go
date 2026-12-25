@@ -210,12 +210,12 @@ CREATE TABLE IF NOT EXISTS second_subscriptions (
     subscription TEXT PRIMARY KEY,
     customer     TEXT NOT NULL,
     organization TEXT NOT NULL, -- no reference: it is owed also when that one is gone
-    since        INTEGER NOT NULL, -- when the one that stands began
     noted_at     DATETIME NOT NULL,
     paid_back    INTEGER NOT NULL DEFAULT 0,
     told         INTEGER NOT NULL DEFAULT 0,
     back_cents    INTEGER NOT NULL DEFAULT 0, -- what came back, where paid_back
-    back_currency TEXT NOT NULL DEFAULT ''
+    back_currency TEXT NOT NULL DEFAULT '',
+    owed          TEXT NOT NULL DEFAULT '' -- by invoice, as JSON, once worked out
 );
 
 CREATE TABLE IF NOT EXISTS stripe_warnings (
