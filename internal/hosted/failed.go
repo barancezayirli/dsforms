@@ -272,6 +272,9 @@ const undone = "undone/"
 // to be put back (finish). By our own standing they have at once what there is without it. What
 // was noted for the 1st stays the wish it was, without that change.
 func (b *Background) undoPaidBack(ctx context.Context, organization string, sub pay.Subscription) error {
+	if sub.ID == "" {
+		return nil // there is nothing of theirs
+	}
 	change, err := b.o.Main.PaidChange(organization)
 	if err != nil {
 		return err
