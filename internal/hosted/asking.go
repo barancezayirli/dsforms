@@ -2,11 +2,13 @@ package hosted
 
 import (
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/urlsafe"
 )
 
 // What the pages of one organization ask the main database about its plan, where something
@@ -14,8 +16,10 @@ import (
 
 var _ handler.PlanAsked = AgentPages{}
 
-// moreOf is whom somebody of the organization id asks for more than its plan has.
-func moreOf(main *service.Main, id, contact string) (handler.More, error) {
+// moreOf is whom somebody of the organization id asks for more than its plan has, and, where
+// plans are sold, which of them have more. Where only those can't be read the rest is given
+// beside the error.
+func moreOf(main *service.Main, id, contact string, sells bool) (handler.More, error) {
 	organization, err := main.Organization(id)
 	if err != nil {
 		return handler.More{}, err
@@ -24,7 +28,38 @@ func moreOf(main *service.Main, id, contact string) (handler.More, error) {
 	if err != nil {
 		return handler.More{}, err
 	}
-	return handler.More{Organization: organization.Name, Contact: contact, Owners: ownersOf(members)}, nil
+	more := handler.More{Organization: organization.Name, Contact: contact, Owners: ownersOf(members)}
+	if sells {
+		more.Plans, err = plansFor(main, id)
+	}
+	return more, err
+}
+
+// plansPage is where the plans of the organization id are chosen, below the service's address.
+func plansPage(id string) (string, bool) {
+	root, ok := urlsafe.Root(id)
+	return root + "/admin/plan/choose", ok
+}
+
+// plansFor says of what a plan on sale has more than the organization id has now.
+func plansFor(main *service.Main, id string) (plans handler.Plans, err error) {
+	at, ok := plansPage(id)
+	if !ok {
+		return plans, service.ErrNotFound
+	}
+	has, with, err := main.WithEachPlan(id)
+	if err != nil {
+		return plans, err
+	}
+	plans.At = at
+	for _, one := range with {
+		plans.Forms = plans.Forms || one.Forms > has.Forms
+		plans.Users = plans.Users || one.Users > has.Users
+		plans.Messages = plans.Messages || one.Messages > has.Messages
+		plans.Emails = plans.Emails || one.Emails > has.Emails
+		plans.Agents = plans.Agents || one.Agents && !has.Agents
+	}
+	return plans, nil
 }
 
 // roomOf is how one limit of the organization id and what is used of it stand to each other.
@@ -41,7 +76,21 @@ func roomOf(main *service.Main, id string, limit plan.Limit) (plan.Room, error) 
 }
 
 // More is whom to ask for more.
-func (a AgentPages) More() (handler.More, error) { return moreOf(a.Main, a.ID, a.Contact) }
+func (a AgentPages) More() (handler.More, error) { return moreOf(a.Main, a.ID, a.Contact, a.Sells) }
+
+// HiddenMore is what an agent is told after why a text is kept back, where whoever it acts for
+// may or may not change the plan.
+func (a AgentPages) HiddenMore(changesThePlan bool) string {
+	if !a.Sells {
+		return ""
+	}
+	more, err := a.More()
+	if err != nil {
+		log.Printf("organization %s: the plans for an agent: %v", a.ID, err)
+		return ""
+	}
+	return handler.Asking{More: more, Changes: changesThePlan}.ForAgent(more.Plans.Messages)
+}
 
 // InForce is what the plan and its exception allow now.
 func (a AgentPages) InForce() (plan.InForce, error) { return a.Main.InForce(a.ID) }

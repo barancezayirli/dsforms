@@ -436,7 +436,8 @@ func (o *Organization) NewPage(w http.ResponseWriter, r *http.Request) {
 func (o *Organization) newPage(w http.ResponseWriter, r *http.Request, full bool, typed string, wrong handler.Mistakes) {
 	d := handler.NewOrganizationData{PageData: o.Shell(w, r, "New organization", "organization"), Typed: typed, Mistakes: wrong}
 	if full {
-		d.Box = o.Accounts.noSecondOne()
+		user, _ := auth.UserFromContext(r.Context())
+		d.Box = o.Accounts.noSecondOne(user.ID)
 	}
 	o.Render(w, "organization_new.html", d)
 }
@@ -446,8 +447,31 @@ func (o *Organization) Create(w http.ResponseWriter, r *http.Request) {
 	o.Accounts.create(w, r, o.newPage, func(_ http.ResponseWriter, _ *http.Request, home string) string { return home })
 }
 
-func (a *Accounts) noSecondOne() map[string]any {
-	return handler.MoreBox("buildings", "", freeOne, a.Contact)
+// noSecondOne is the box of whoever has a free organization, and leads to the plans of that one
+// while they own it and something is sold that costs.
+func (a *Accounts) noSecondOne(userID string) map[string]any {
+	asking := handler.Asking{More: handler.More{Contact: a.Contact}, Changes: true}
+	if a.Sells {
+		at, err := a.plansOfTheFreeOne(userID)
+		if err != nil {
+			log.Printf("the way to the plans on the page of a new organization: %v", err)
+		}
+		asking.Plans.At = at
+	}
+	return asking.Box(asking.Plans.At != "", "buildings", "", freeOne)
+}
+
+func (a *Accounts) plansOfTheFreeOne(userID string) (string, error) {
+	id, err := a.Store.FreeOneOwned(userID)
+	if err != nil || id == "" {
+		return "", err
+	}
+	_, with, err := a.Store.WithEachPlan(id)
+	if err != nil || len(with) == 0 {
+		return "", err
+	}
+	at, _ := plansPage(id)
+	return at, nil
 }
 
 // create makes an organization of the name that was typed, and leads to it, or where then
@@ -507,8 +531,8 @@ func (a *Accounts) namePage(w http.ResponseWriter, r *http.Request, full bool, t
 	kind, notice := flash.Get(r, w, a.SecretKey, a.root)
 	d := handler.NameData{AssetVer: a.AssetVer, Root: a.root, Notice: notice, Typed: typed, Mistakes: wrong}
 	d.NoticeKind, d.NoticeIcon = handler.ShownAs(kind)
-	if full {
-		d.Box = a.noSecondOne()
+	if user, ok := auth.UserFromContext(r.Context()); ok && full {
+		d.Box = a.noSecondOne(user.ID)
 	}
 	if user, ok := auth.UserFromContext(r.Context()); ok {
 		var err error
