@@ -224,12 +224,36 @@ func (b *Background) finish(ctx context.Context, organization string) (wrote boo
 		return false, err
 	}
 	over := func() (bool, error) { return wrote, b.o.Main.PaidChangeOver(organization, change.Key) }
-	if !paid(kept) {
+	if kept.Subscription == "" {
 		return over()
 	}
 	sub, err := b.o.Till.Subscription(ctx, kept.Subscription)
+	if errors.Is(err, pay.ErrMissing) {
+		return over()
+	}
 	if err != nil {
 		return false, err
+	}
+	if b.outdated(change, sub) {
+		log.Printf("organization %s: a change of the plan out of a copy is dropped, since something newer may hold", organization)
+		return over()
+	}
+	if change.Kind == service.ChangeLost || b.lost(change, kept, sub) {
+		if change.Kind != service.ChangeLost {
+			change.Kind, change.Page, change.CopiedAt = service.ChangeLost, "", time.Time{}
+			if err := b.o.Main.KeepPaidChange(organization, change); err != nil {
+				return false, err
+			}
+		}
+		done, err := b.tellLost(change, organization, kept)
+		if err != nil || !done {
+			return false, err
+		}
+		return over()
+	}
+	// An end that is noted counts here from midnight, ten hours before Stripe ends anything.
+	if !paid(kept) && !(kept.State == pay.Ended && b.now().Before(kept.PaidUntil)) {
+		return over()
 	}
 	told := func() (bool, error) {
 		done, err := b.tellLate(change, organization, sub)
@@ -328,7 +352,7 @@ func (b *Background) finish(ctx context.Context, organization string) (wrote boo
 	if !late {
 		return over()
 	}
-	change.Kind, change.Page, change.After = service.ChangeLate, "", want
+	change.Kind, change.Page, change.After, change.CopiedAt = service.ChangeLate, "", want, time.Time{}
 	if err := b.o.Main.KeepPaidChange(organization, change); err != nil {
 		return wrote, err
 	}
