@@ -1158,6 +1158,7 @@ func TestTheLogSaysOnceThatThereIsSomethingToMend(t *testing.T) { // PAY-AC3, PA
 	s := newShop(t, 0)
 	r := s.opens()
 	r.catchesUp()
+	mends := map[string]string{"1": "there is 1 thing to mend in Stripe", "2": "there are 2 things to mend in Stripe", "3": "there are 3 things to mend in Stripe"}
 	lines := func(what, wrong string, looks int, settings ...string) string {
 		t.Helper()
 		for _, one := range settings {
@@ -1173,8 +1174,8 @@ func TestTheLogSaysOnceThatThereIsSomethingToMend(t *testing.T) { // PAY-AC3, PA
 		for line := range strings.Lines(said) {
 			if strings.Contains(line, "formward plan check") {
 				n++
-				if !strings.Contains(line, wrong+" thing") || !strings.Contains(line, "in Stripe") {
-					t.Errorf("PAY-AC3 %s the line doesn't say that %s are to mend in Stripe: %s", what, wrong, line)
+				if want := mends[wrong]; want == "" || !strings.Contains(line, want) {
+					t.Errorf("PAY-AC3 %s the line doesn't say %q: %s", what, want, line)
 				}
 			}
 		}

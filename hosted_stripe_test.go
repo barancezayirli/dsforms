@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -289,15 +288,7 @@ func TestNewsHasFiveSecondsForItsBody(t *testing.T) { // PAY-AC31, PAY-R14, revi
 		time.Sleep(time.Until(now)) // it begins in another year
 		s, small := aStripe(t)
 		h := theService(t, func(d *hostedDeps) { d.paidAt(t, s) })
-		srv := newServer(h)
-		l := pipes{make(chan net.Conn), make(chan struct{})}
-		served := make(chan error, 1)
-		go func() { served <- srv.Serve(l) }()
-		defer func() {
-			srv.Close()
-			<-served
-			support.Passes(2 * time.Second) // until each stranger has seen that nobody reads any more
-		}()
+		connect := overPipes(t, h)
 		// comes sends the body in so many parts, one each second, and gives the answer's status
 		// with how long that took. 0 is that the connection was ended without one.
 		type over struct {
@@ -305,8 +296,7 @@ func TestNewsHasFiveSecondsForItsBody(t *testing.T) { // PAY-AC31, PAY-R14, revi
 			after  time.Duration
 		}
 		comes := func(ip string, body []byte, proof string, parts int) <-chan over {
-			mine, its := net.Pipe()
-			l.come <- its
+			mine := connect()
 			ended, began := make(chan over, 1), time.Now()
 			go func() {
 				defer mine.Close()
