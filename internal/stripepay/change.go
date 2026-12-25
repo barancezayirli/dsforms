@@ -23,6 +23,9 @@ const (
 	metaWish = "wish"
 	// metaCardPage marks the one setting of Stripe's page of a card that is ours.
 	metaCardPage = "card-page"
+	// metaChange is the key of a change, whole. Stripe has it on the subscription once the
+	// change went through, and each invoice keeps it as it was then.
+	metaChange = "change"
 
 	// A payment page lasts a day at most where no end is given, and half an hour at least
 	// where one is. A minute is for a clock that isn't quite Stripe's.
@@ -452,29 +455,20 @@ const aDay = 24 * time.Hour
 // taken back since leaves no trace at Stripe, so only its age can tell.
 const unseen = time.Hour
 
-// since says what has become of a wish of a moment: whether a change for its prices was paid
-// since (made), and whether something else was chosen after it (newer). Such a wish comes
-// from somebody who went back in the browser, and takes nothing back.
-func (c *Client) since(ctx context.Context, s *stripe.Subscription, at time.Time, prices []string) (made, newer bool, err error) {
+// since says what has become of a wish: whether an invoice with its mark is paid (made), and
+// whether something else was chosen after its moment (newer). Such a wish comes from somebody
+// who went back in the browser, and takes nothing back.
+func (c *Client) since(ctx context.Context, s *stripe.Subscription, wish string, at time.Time) (made, newer bool, err error) {
 	newer = s.Schedule != nil && s.Schedule.Created > at.Unix() || s.CancelAt != 0 && s.CanceledAt > at.Unix()
 	last, err := c.latest(ctx, s.ID)
 	if err != nil {
 		return false, false, err
 	}
 	for _, i := range last {
-		if i.BillingReason != stripe.InvoiceBillingReasonSubscriptionUpdate || i.Created < at.Unix() {
-			continue
-		}
-		ids, err := c.charged(ctx, i)
-		if err != nil {
-			return false, false, err
-		}
-		other := slices.ContainsFunc(ids, func(id string) bool { return !slices.Contains(prices, id) })
-		isPaid := i.Status == stripe.InvoiceStatusPaid
-		made = made || isPaid && !other
-		if i.Created > at.Unix() && (other || isPaid && !same(priceIDs(s), prices)) {
-			newer = true
-		}
+		mine := i.Parent != nil && i.Parent.SubscriptionDetails != nil && i.Parent.SubscriptionDetails.Metadata[metaChange] == wish
+		made = made || mine && i.Status == stripe.InvoiceStatusPaid
+		// Another change since, whatever became of it.
+		newer = newer || !mine && i.BillingReason == stripe.InvoiceBillingReasonSubscriptionUpdate && i.Created > at.Unix()
 	}
 	return made, newer, nil
 }
@@ -493,12 +487,12 @@ func periodStart(s *stripe.Subscription) time.Time {
 // where something else was chosen since (one that was made is still "done" for a day), or where
 // it wasn't made and its moment is more than an hour old or from an earlier month. A new
 // card is a new wish and needs a new key: under the old one the bank's first answer holds.
-func (c *Client) Change(ctx context.Context, key, subscription string, prices []string, at time.Time) (pay.Result, error) {
+func (c *Client) Change(ctx context.Context, wish, subscription string, prices []string, at time.Time) (pay.Result, error) {
 	ctx, done := within(ctx)
 	defer done()
 	var out pay.Result
 	var again bool // Stripe repeated a success: only a look says whether it still holds
-	err := eachKey(key, func(key string) error {
+	err := eachKey(wish, func(key string) error {
 		s, err := c.retrieve(ctx, subscription)
 		if err != nil {
 			return err
@@ -510,7 +504,7 @@ func (c *Client) Change(ctx context.Context, key, subscription string, prices []
 			out = result
 			return nil
 		}
-		made, newer, err := c.since(ctx, s, at, prices)
+		made, newer, err := c.since(ctx, s, wish, at)
 		if err != nil {
 			return err
 		}
@@ -557,6 +551,7 @@ func (c *Client) Change(ctx context.Context, key, subscription string, prices []
 				}
 				params.Items = append(params.Items, item)
 			}
+			params.AddMetadata(metaChange, wish)
 			keyed(&params.Params, key)
 			err = inTurn(ctx, func() error {
 				made, err = c.sc.V1Subscriptions.Update(ctx, s.ID, params)
