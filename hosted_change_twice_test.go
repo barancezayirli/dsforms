@@ -214,13 +214,13 @@ func stripeIsAwayInTheMiddle(t *testing.T, less bool) {
 	}
 }
 
-// untilItSays opens the page of the plan until the limits are those that Stripe has, and then
-// holds the two against each other.
+// untilItSays has the service look at what it has heard of or was asked to do, as it does by itself
+// within a minute, and then holds the limits against those that Stripe has. The page of the plan
+// asks Stripe nothing.
 func (c *counter) untilItSays(v *visitor, what string) {
 	c.t.Helper()
-	now, _, _ := c.stands()
-	plan, emails := c.gives(now)
-	c.untilItHas(v, fmt.Sprintf("%s with %d emails", plan, emails))
+	c.passes(time.Minute)
+	c.takesOver()
 	c.agrees(what, v)
 }
 
