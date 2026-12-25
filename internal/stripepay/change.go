@@ -926,8 +926,8 @@ func (c *Client) CardPage(ctx context.Context, customer, back string) (string, e
 }
 
 // PayBack gives back all that was paid for an invoice, and says how much of it has come back
-// in all, also by an earlier call. Of a disputed payment that is only the rest: the bank has
-// the other part.
+// in all, also by an earlier call. Nothing of a payment whose money is gone by a dispute, or
+// may yet be (lost).
 func (c *Client) PayBack(ctx context.Context, key, invoice string) (pay.Money, error) {
 	ctx, done := within(ctx)
 	defer done()
@@ -942,7 +942,8 @@ func (c *Client) PayBack(ctx context.Context, key, invoice string) (pay.Money, e
 			return err
 		}
 		for _, m := range taken {
-			if !m.charged || m.givenBack >= m.taken {
+			// Of a disputed payment the bank has its part, or decides about it yet.
+			if !m.charged || m.disputed || m.givenBack >= m.taken {
 				continue
 			}
 			params := &stripe.RefundCreateParams{PaymentIntent: stripe.String(m.intent)}
@@ -1016,8 +1017,8 @@ func (c *Client) PayBackPart(ctx context.Context, key, invoice string, inAll pay
 	return out, nil
 }
 
-// refund asks for one. Of a disputed payment the bank has its part, and the rest may be given
-// back already.
+// refund asks for one. Where it was given back already, or is disputed by now, that is no
+// failure.
 func (c *Client) refund(ctx context.Context, params *stripe.RefundCreateParams) error {
 	err := inTurn(ctx, func() error {
 		made, err := c.sc.V1Refunds.Create(ctx, params)

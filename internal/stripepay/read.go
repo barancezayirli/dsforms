@@ -364,6 +364,7 @@ func (c *Client) invoicesOf(ctx context.Context, subscription string, status str
 type money struct {
 	intent            string
 	taken, givenBack  int64
+	// disputed says that the money is gone, or may yet be (lost).
 	disputed, charged bool
 }
 
@@ -384,7 +385,12 @@ func (c *Client) taken(ctx context.Context, invoice string) ([]money, error) {
 		intent := one.Payment.PaymentIntent
 		m := money{intent: intent.ID}
 		if charge := intent.LatestCharge; charge != nil {
-			m.charged, m.taken, m.givenBack, m.disputed = true, charge.Amount, charge.AmountRefunded, charge.Disputed
+			m.charged, m.taken, m.givenBack = true, charge.Amount, charge.AmountRefunded
+			if charge.Disputed {
+				if m.disputed, err = c.lost(ctx, charge.ID); err != nil {
+					return nil, err
+				}
+			}
 		}
 		out = append(out, m)
 	}
