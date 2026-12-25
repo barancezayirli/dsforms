@@ -807,6 +807,16 @@ export const ofTheService: ServiceState[] = [
     await here.page.goto(at('/admin/plan')(here.hosted));
     await expect(main(here.page).getByRole('link', { name: 'Payment and invoices' })).toBeVisible();
   } },
+  { name: 'payment and invoices, with a month unpaid', template: 'plan_billing.html', who: owner, sells: sold, drawn: words('plan.billing.extra'), act: async (here) => {
+    await toTheInvoices(here);
+    await paysWith(here.page, here.stripe, 'is refused');
+    await here.stripe.turnsTo(new Date(Date.UTC(here.stripe.now().getUTCFullYear(), here.stripe.now().getUTCMonth() + 1, 1, 12)));
+    // The mark of the way back from the card has the page ask Stripe how it stands.
+    await expect.poll(async () => {
+      await here.page.goto(`${at('/admin/plan/payment')(here.hosted)}?from=card`);
+      return main(here.page).getByText('Open', { exact: true }).count();
+    }, { timeout: 45_000 }).toBe(1);
+  } },
   { name: 'payment and invoices, after the plan', template: 'plan_billing.html', who: owner, sells: sold, drawn: words('plan.billing.free'), act: async (here) => {
     await toTheInvoices(here);
     await endsThere(here);
