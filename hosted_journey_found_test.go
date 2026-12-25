@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
 )
 
 // What the journeys by chance found (hosted_journey_test.go), each by itself, with the task that it
@@ -51,6 +53,29 @@ func TestADayThatIsOverIsNoNextPayment(t *testing.T) { // PAY-D7, PAY-R14, desig
 			}
 		}
 	})
+}
+
+// TestAPlanThatHasJustEndedOwesNothing: it was ended at Stripe, and the word of it hasn't come. The
+// page of any plan asks Stripe as it is opened, so it knows, and offers to buy as to anybody who pays
+// for nothing. No payment is missing.
+func TestAPlanThatHasJustEndedOwesNothing(t *testing.T) { // PAY-AC7, PAY-AC30, design E25; T24
+	t.Parallel()
+	for _, short := range []string{"small", "big"} {
+		t.Run(short, func(t *testing.T) {
+			t.Parallel()
+			inJourneys(t, aMarchDay, func(c *counter) {
+				_, subscription := c.beginsToPay(stripetest.Good, "small")
+				c.is("PAY-R7 paid it has", c.has(c.acme), onSmall)
+				c.inStripe("DELETE", "subscriptions/"+subscription)
+				page := mainOf(plainly(c.owner().at(c.payFor(short))))
+				c.is("design E25 once the page is open it has", c.has(c.acme), onStart)
+				page.saysNone(c.t, "PAY-AC30 nothing is owed, and the page of "+short, "payment is missing")
+				if page.buttonOf(goOn) == nil {
+					c.t.Errorf("PAY-AC7 whoever pays for nothing can't buy %s: %.400s", short, page.words)
+				}
+			})
+		})
+	}
 }
 
 // TestThePaymentPageAsksForWhatThePageBeforeItSaid, also where somebody goes on with the choice of

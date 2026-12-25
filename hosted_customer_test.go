@@ -24,13 +24,14 @@ import (
 // from planning/specs/payments.md (PAY-R14, R20 to R22), the epic's T31, and §4 of the design.
 // Every name, number and price is made up.
 //
-// The steps of T25 (an extra), T26 (the card and the invoices) and T27 (a payment that fails) have
-// their places in livesHere, at the words "comes here".
+// The steps of T25 (an extra) and T27 (a payment that fails) have their places in livesHere, at the
+// words "comes here".
 
 const (
 	nora     = "nora@people.example"
 	harbour  = "Harbour & Söhne"
 	herWords = "zz-harbour asks for a quote"
+	herBooks = "books@harbour.example"
 )
 
 // customer is somebody who came by the sign-up, and what is known of them outside.
@@ -94,24 +95,94 @@ func (c *customer) turns(to time.Month) {
 	c.settled()
 }
 
-// taken are the sums that Stripe took of them, the oldest first.
-func (c *customer) taken() (all []int64) {
+// paysFor is a payment by whoever has none that goes on: today's sum is named, and a month's is given.
+func (c *customer) paysFor(short string) (monthly int64) {
+	c.t.Helper()
+	page := c.opensPay(c.v, short)
+	path, form := c.ticks(c.v, page, goOn)
+	first := func(row string) int64 { return centsOf(c.t, strings.Split(page.said(c.t, row), ",")[0]) }
+	today, monthly := first("Today"), first("Every month")
+	p := c.ofStripe("PAY-AC7", c.v.post(path, form))
+	c.is("PAY-R9 the payment page asks for", fmt.Sprint(p.Cents), fmt.Sprint(today))
+	c.pays(p)
+	c.comes(c.v, p.Back).saysAll(c.t, "PAY-AC8", "is on the "+fmt.Sprint(c.sale(c.product[short])["name"])+" plan now")
+	c.takesOver()
+	is := c.subscription()
+	c.at.customer, c.at.subscription = fmt.Sprint(is["customer"]), fmt.Sprint(is["id"])
+	c.named = append(c.named, today)
+	return monthly
+}
+
+// taken are the sums that Stripe took of them, the oldest first, and the card of each.
+func (c *customer) taken() (all []int64, cards []string) {
 	c.t.Helper()
 	rows, _ := c.inStripe("GET", "charges", "limit", "100")["data"].([]any)
 	for _, one := range slices.Backward(rows) {
 		if is := one.(map[string]any); is["customer"] == c.at.customer && is["paid"] == true {
 			all = append(all, int64(is["amount"].(float64)-is["amount_refunded"].(float64)))
+			cards = append(cards, fmt.Sprint(is["payment_method_details"].(map[string]any)["card"].(map[string]any)["last4"]))
 		}
 	}
-	return all
+	return all, cards
 }
 
 // paysAsNamed fails unless Stripe took each sum that a page named, once, and no other.
 func (c *customer) paysAsNamed(when string) {
 	c.t.Helper()
-	if got := c.taken(); !slices.Equal(got, c.named) {
+	if got, _ := c.taken(); !slices.Equal(got, c.named) {
 		c.t.Fatalf("PAY-R14 %s there was taken %v, and the pages named %v", when, got, c.named)
 	}
+}
+
+// changesTheCard goes to Stripe's page of it and back, and has the receipts sent to them again after
+// somebody at Stripe wrote another address there.
+func (c *customer) changesTheCard(from, to stripetest.Card) {
+	c.t.Helper()
+	a := c.bill(c.v)
+	c.is("PAY-AC24 the card is", a.said(c.t, "Card"), "Visa ending in "+string(from))
+	c.is("PAY-R11 the receipts go", a.said(c.t, "Receipts to"), nora)
+	if a.buttonOf(sendToMe) != nil {
+		c.t.Errorf("PAY-R11 the receipts are theirs, and the page has %q", sendToMe)
+	}
+	c.stripe.Picks(c.toTheCard(c.v), to)
+	c.is("PAY-AC24 back from Stripe the card is", c.comesBack(c.v).said(c.t, "Card"), "Visa ending in "+string(to))
+
+	c.inStripe("POST", "customers/"+c.at.customer, "email", herBooks)
+	a = c.bill(c.v)
+	c.is("PAY-R11 changed at Stripe, the receipts go", a.said(c.t, "Receipts to"), herBooks)
+	c.is("PAY-R11 then they go", c.lands(c.v, c.v.press(a, sendToMe, nil)).said(c.t, "Receipts to"), nora)
+	c.is("PAY-R11 at Stripe they go", fmt.Sprint(c.inStripe("GET", "customers/"+c.at.customer)["email"]), nora)
+}
+
+// hasInvoices fails unless the page of payment lists each sum that a page named, paid on these days,
+// the oldest first, and each file is that of its own invoice.
+func (c *customer) hasInvoices(when string, days ...string) {
+	c.t.Helper()
+	if len(days) != len(c.named) {
+		c.t.Fatalf("PAY-AC23 %s there are %d days for %d sums", when, len(days), len(c.named))
+	}
+	var want []string
+	for n, day := range slices.Backward(days) {
+		want = append(want, day+", 2027 "+dollars(c.named[n])+" paid")
+	}
+	rows, there := c.bill(c.v).invoiceRows(), c.theInvoices(c.at.customer)
+	if got := saidOf(rows); !slices.Equal(got, want) {
+		c.t.Fatalf("PAY-AC23, PAY-R14 %s the invoices are\n%q, want\n%q", when, got, want)
+	}
+	for n, one := range rows {
+		if a := c.v.get(one.file); a.to == "" || a.to != there[n]["invoice_pdf"] {
+			c.t.Errorf("PAY-AC23 %s the file of %q is answered %d, to %q, want %v", when, one.says, a.status, a.to, there[n]["invoice_pdf"])
+		}
+	}
+}
+
+// stops cancels the plan, which goes on until the month is over.
+func (c *customer) stops() {
+	c.t.Helper()
+	c.cancels(c.v)
+	c.is("PAY-AC25 cancelled Stripe has", c.saidThere(), "Big; then nothing")
+	c.shows("cancelled", "Big")
+	c.saysTheSame("cancelled", c.v)
 }
 
 // livesHere is their time with the service: up to the day before they leave, with a plan that goes on.
@@ -127,17 +198,7 @@ func livesHere(t *testing.T) *customer {
 	who.collects()
 
 	// The first payment.
-	page := who.opensPay(who.v, "small")
-	path, form := who.ticks(who.v, page, goOn)
-	today, monthly := centsOf(t, strings.Split(page.said(t, "Today"), ",")[0]), centsOf(t, strings.Split(page.said(t, "Every month"), ",")[0])
-	p := who.ofStripe("PAY-AC7", who.v.post(path, form))
-	who.is("PAY-R9 the payment page asks for", fmt.Sprint(p.Cents), fmt.Sprint(today))
-	who.pays(p)
-	who.comes(who.v, p.Back).saysAll(t, "PAY-AC8", "is on the Small plan now")
-	who.takesOver()
-	is := who.subscription()
-	who.at.customer, who.at.subscription = fmt.Sprint(is["customer"]), fmt.Sprint(is["id"])
-	who.named = append(who.named, today)
+	monthly := who.paysFor("small")
 	who.paysAsNamed("with the first payment")
 	who.shows("paid", "Small")
 	// T25 comes here: they add the emails and pay for them.
@@ -167,12 +228,28 @@ func livesHere(t *testing.T) *customer {
 	who.is("PAY-AC14 taken back Stripe has", who.saidThere(), "Big")
 	who.shows("with that taken back", "Big")
 	// T27 comes here: on the 1st the card is refused, the page says so, and they pay after it.
-	// T26 comes here: another card, and the list of the invoices with these sums.
+
+	// Another card. Then they cancel, and stay after all: the button is that of the page of payment.
+	who.passes(24 * time.Hour)
+	who.hasInvoices("in April", "March 20", "April 1", "April 10")
+	who.changesTheCard(stripetest.Good, stripetest.Slow)
+	who.passes(24 * time.Hour)
+	who.stops()
+	who.passes(24 * time.Hour)
+	who.lands(who.v, who.v.press(who.bill(who.v), keepPlan, nil))
+	who.is("PAY-AC25 kept Stripe has", who.saidThere(), "Big")
+	who.shows("kept", "Big")
+	who.saysTheSame("kept", who.v)
+	who.paysAsNamed("cancelled and kept")
 
 	who.turns(time.May)
 	who.named = append(who.named, o.monthly)
 	who.paysAsNamed("after the month in which they stayed")
 	who.shows("after the month in which they stayed", "Big")
+	who.hasInvoices("in May", "March 20", "April 1", "April 10", "May 1")
+	if _, got := who.taken(); !slices.Equal(got, []string{"4242", "4242", "4242", "7726"}) {
+		t.Errorf("PAY-AC24 the sums were taken from the cards %q, want the last one from the new card", got)
+	}
 
 	// Everything along.
 	who.itIs(at(2027, 5, 11, 9, 0))
@@ -197,8 +274,7 @@ func (c *customer) leaves() {
 	c.t.Helper()
 	t := c.t
 	c.v.asksToRemove().saysAll(t, "PAY-R21 with a plan that goes on", payFirst)
-	c.goesDown(c.v, "start")
-	c.is("PAY-AC14 cancelled Stripe has", c.saidThere(), "Big; then nothing")
+	c.stops()
 	c.v.removesIt(harbour).saysAll(t, "PAY-AC36", harbour+" is deleted", "Your own account is still here.")
 	c.settled()
 	c.isLeft(t, "deleted", c.acme, false)
@@ -214,14 +290,14 @@ func (c *customer) leaves() {
 
 // theirs are the words that nobody but they brought.
 func (c *customer) theirs() []string {
-	return []string{c.acme, harbour, "Harbour quotes", nora, c.ada.ID, c.form, "zz-harbour", c.at.customer, c.at.subscription}
+	return []string{c.acme, harbour, "Harbour quotes", nora, herBooks, c.ada.ID, c.form, "zz-harbour", c.at.customer, c.at.subscription}
 }
 
 // noFileHas fails where a file of an organization, or one that was made for an owner, is theirs or
 // has something of them in it. The main database is asked by its tables.
 func (c *customer) noFileHas(when string) {
 	c.t.Helper()
-	c.closesAll() // what each holds is in its file then
+	c.closesAll()                              // what each holds is in its file then
 	if left := c.onTheDisk(); len(left) != 0 { // a zip doesn't show its words, and nobody else asked for one
 		c.t.Errorf("PAY-AC37 %s %d files with everything are left", when, len(left))
 	}
@@ -306,6 +382,54 @@ func TestACustomerFromTheSignUpToTheLastClick(t *testing.T) { // PAY-R14, PAY-R2
 	// And whoever else is here has what they had, and paid for each month.
 	c.is("PAY-R14 the other one has", c.has(c.box), onSmall)
 	c.signsUpAnew().shows("signed up again with the same address", "Start")
+}
+
+// TestACustomerWhoStopsPayingStays: the last day that was paid passes, and from its midnight on they are
+// on the first plan with all that they have, their invoices too. Nothing more is taken and nobody
+// writes to them. Months later they pay again, as the same customer.
+func TestACustomerWhoStopsPayingStays(t *testing.T) { // PAY-AC25, PAY-AC23, PAY-R8, PAY-R14, design E9, E22
+	t.Parallel()
+	c := livesHere(t)
+	c.stops()
+	c.settled()
+	changed, letters, customer := c.writes(), len(newLetters(c.letters)), c.at.customer
+	c.itIs(at(2027, 5, 31, 23, 59))
+	c.takesOver()
+	c.is("PAY-R8 in the last minute they have", c.has(c.acme), onBig)
+	c.saysTheSame("in the last minute", c.v)
+	for _, hour := range []int{0, 9} { // Stripe ends it at ten
+		c.itIs(at(2027, 6, 1, hour, 0))
+		c.takesOver()
+		c.is(fmt.Sprintf("PAY-R8 on June 1 at %d they have", hour), c.has(c.acme), onStart)
+		c.saysTheSame(fmt.Sprintf("on June 1 at %d", hour), c.v)
+	}
+	days := []string{"March 20", "April 1", "April 10", "May 1"}
+	for _, to := range []time.Month{time.June, time.July} {
+		c.turns(to)
+		c.paysAsNamed("in " + to.String())
+		c.shows("in "+to.String(), "Start")
+		c.saysTheSame("in "+to.String(), c.v)
+		c.hasInvoices("in "+to.String(), days...)
+	}
+	if n := c.writes() - changed; n != 0 {
+		t.Errorf("PAY-AC25 after the cancellation the service asked Stripe %d times to change something", n)
+	}
+	for _, one := range newLetters(c.letters)[letters:] {
+		t.Errorf("PAY-AC25 they left the plan as they wished, and an email went to %v:\n%.600s", one.To, one.Raw)
+	}
+	c.in(c.acme, func(s *store.Store) {
+		if those := dbfail.Holding(t, s.DB(), herWords); len(those) == 0 {
+			t.Error("PAY-R8 the message that they had is not there any more")
+		}
+	})
+	thanked(t, "a visitor after it", writes(t, c.hosted, 7, "/f/"+c.form, chrome, "message=zz-harbour+is+still+here"))
+
+	c.paysFor("small")
+	c.is("PAY-R14 it is paid again by the customer", c.at.customer, customer)
+	c.paysAsNamed("paid again")
+	c.shows("paid again", "Small")
+	c.saysTheSame("paid again", c.v)
+	c.hasInvoices("paid again", append(days, "July 2")...)
 }
 
 // TestACopyFromBeforeSomebodyLeft: the whole service is put back from it. They are there again as

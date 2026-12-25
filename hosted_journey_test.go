@@ -108,6 +108,13 @@ func (w *wire) isDead() bool {
 	return w.dead
 }
 
+// wentWrong says whether something happened at a request since the deed began, or Stripe is away.
+func (w *wire) wentWrong() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.met || w.j.away != 0
+}
+
 // dies leaves the folder as it is at this moment. What the program does from then on comes to nothing.
 func (w *wire) dies() {
 	w.mu.Lock()
@@ -201,6 +208,10 @@ type journey struct {
 	away      stripetest.Trouble // what every request meets for now, 0 is none
 	unsure    int                // nights in a row in which a request went wrong, and most the longest
 	most      int
+	wished    map[string]wish // what the page said after the last press to cancel or to keep
+	pressed   map[string]bool // whether anybody ever did either
+	pressing  map[string]int  // how many do so now, and presses how many did
+	presses   map[string]int
 	madeThere map[string]bool // the subscriptions that never went by a page of the service
 	asides    int             // how many payments were made aside
 	waited    int             // how many times messages were made that wait
@@ -231,9 +242,11 @@ type openTab struct {
 // paid for nothing. It is made while the test holds the clock.
 func aJourney(t *testing.T, number uint64, box *postbox.Box) *journey {
 	t.Helper()
-	// By 49 the first three, which every run of the tests makes, come to a payment, a second one, a
-	// refused card, a turn of the month, a killed program and money that goes back.
-	j := &journey{number: number, chance: rand.New(rand.NewPCG(number, 49)), box: box, owners: map[string][]who{}, ways: map[string][]page{}, tabs: map[string][]openTab{},
+	// By 90 the first three, which every run of the tests makes, come to a payment, a second one, a
+	// refused card, a turn of the month, a killed program, money that goes back, the page of the card
+	// and a plan that is cancelled.
+	j := &journey{number: number, chance: rand.New(rand.NewPCG(number, 90)), box: box, owners: map[string][]who{}, ways: map[string][]page{}, tabs: map[string][]openTab{},
+		wished: map[string]wish{}, pressed: map[string]bool{}, pressing: map[string]int{}, presses: map[string]int{},
 		ours: map[string]bool{}, poor: map[string]bool{}, madeThere: map[string]bool{}, had: map[string]map[string]bool{}, byHand: map[string]int64{}, ended: map[string]bool{}, done: map[string]int{}, beside: whileHeld}
 	day := time.Date(2027, time.January, 21, 0, 0, 0, 0, time.UTC).AddDate(0, 0, j.chance.IntN(400)).Add(time.Duration(j.chance.IntN(24*60)) * time.Minute)
 	j.counter = aCounter(t, day)

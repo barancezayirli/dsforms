@@ -16,9 +16,9 @@ import (
 
 // What one organization pays is nothing to another one, and a service that sells nothing has no
 // address of paying (T31 of phase 3). What is expected comes from planning/specs/payments.md
-// (PAY-R14, R5, R4, R24) and the epic's T31. The list of the invoices (T26) and the page of a
-// payment that failed (T27) are walked here once they are there: the pages are followed by their
-// links, and the addresses are read off the program.
+// (PAY-R14, R5, R4, R24) and the epic's T31. The pages are followed by their links, the invoices
+// and their files too, and the addresses are read off the program: so the page of a payment that
+// failed (T27) is walked here once it is there.
 
 // ofThem is all that Stripe has of one customer which only they may read: the ids, and the number
 // and the addresses of each invoice.
@@ -98,6 +98,15 @@ func TestWhatOnePaysIsNothingToAnother(t *testing.T) { // PAY-R14, PAY-R5, PAY-A
 				}
 			}
 		}
+		files := 0
+		for path, a := range one.pages {
+			if strings.HasPrefix(path, one.v.root+"/admin"+invoicesAt) && slices.Contains(one.secrets, a.to) {
+				files++
+			}
+		}
+		if files != len(one.taken) {
+			t.Errorf("PAY-AC23 %s was charged %d times, and its pages lead to %d files of its invoices", c.nameOf(id), len(one.taken), files)
+		}
 	}
 
 	// The same addresses in the session of the other: as they are, and below the other's own root.
@@ -116,7 +125,12 @@ func TestWhatOnePaysIsNothingToAnother(t *testing.T) { // PAY-R14, PAY-R5, PAY-A
 		if is := sameAnswer(asIfAt(ben.get(link), c.acme), asIfAt(ben.get(strings.Replace(link, c.acme, neverWas, 1)), neverWas)); is != "" {
 			t.Errorf("PAY-R5 in the session of another %s is told from one that never was: %s", link, is)
 		}
-		a := ben.lands(ben.get(strings.Replace(link, ada.root, ben.root, 1)))
+		a := ben.get(strings.Replace(link, ada.root, ben.root, 1))
+		if strings.Contains(a.to, "://") {
+			t.Errorf("PAY-R5 %s below the other's own root leads to %q", link, a.to)
+			continue
+		}
+		a = ben.lands(a)
 		for _, secret := range of[c.acme].secrets {
 			if strings.Contains(a.body, secret) && !strings.Contains(link, secret) {
 				t.Errorf("PAY-R14 %s below the other's own root has %q", link, secret)
@@ -156,7 +170,12 @@ func TestAServiceThatSellsNothingHasNoAddressOfPaying(t *testing.T) { // PAY-R24
 	t.Parallel()
 	c := aCounter(t, aMarchDay)
 	c.paysFor(stripetest.Good, "small")
-	ids := strings.NewReplacer("{plan}", c.product["big"], "/*", "/any")
+	rows := c.bill(c.owner()).invoiceRows()
+	if len(rows) != 1 {
+		t.Fatalf("PAY-AC23 there are the invoices %q, want one", saidOf(rows))
+	}
+	_, invoice, _ := strings.Cut(rows[0].file, invoicesAt)
+	ids := strings.NewReplacer("{plan}", c.product["big"], "{invoice}", invoice, "/*", "/any")
 	all := []string{"POST " + newsAt}
 	for _, name := range c.everyRoute() { // and not those alone that a service without Stripe lacks
 		if method, path, _ := strings.Cut(name, " "); strings.HasPrefix(path, "/admin/plan/") && method != "*" {
@@ -168,7 +187,11 @@ func TestAServiceThatSellsNothingHasNoAddressOfPaying(t *testing.T) { // PAY-R24
 	}
 	for _, name := range all { // each is there with Stripe, or this tests nothing
 		if method, path, _ := strings.Cut(name, " "); method == "GET" && strings.HasPrefix(path, "/admin") && !strings.HasSuffix(path, "/any") {
-			must(t, c.owner().get(rootOf(c.acme)+path), http.StatusOK)
+			want := http.StatusOK
+			if strings.HasPrefix(path, "/admin"+invoicesAt) { // which leads on to the file
+				want = http.StatusSeeOther
+			}
+			must(t, c.owner().get(rootOf(c.acme)+path), want)
 		}
 	}
 	c.startsAgain(withContact)

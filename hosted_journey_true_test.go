@@ -180,6 +180,7 @@ func (j *journey) isTrue() {
 		}
 		j.isPaidOnce(id)
 		j.theRightOneStands(id)
+		j.asTheyWished(id)
 		if len(now) == 1 {
 			for one, where := range j.messages(id) {
 				if where != "in" {
@@ -194,6 +195,7 @@ func (j *journey) isTrue() {
 			j.t.Errorf("PAY-R14 %s has no page of its plan", name)
 			continue
 		}
+		j.paymentIsTrue(id, v, now)
 		plan, _, _ := strings.Cut(want, " ")
 		mainOf(page).saysAll(j.t, "PAY-R14 a day later", "is on the "+plan+" plan")
 		mainOf(page).saysNone(j.t, "PAY-AC8 a day later", confirmsYet)
@@ -223,6 +225,64 @@ func (j *journey) isTrue() {
 		j.t.Errorf("design E3 a day later %d news still wait: %+v", len(waiting), waiting)
 	}
 	j.emailsAreTrue()
+}
+
+// asTheyWished fails where a page said after a press that the plan ends, or that it goes on, and
+// Stripe has the other. A plan that is over by now was kept too late, or was to end.
+func (j *journey) asTheyWished(id string) {
+	j.t.Helper()
+	is, there := j.wished[id]
+	if !there {
+		return
+	}
+	all := j.bought(id)
+	for _, b := range all {
+		if b.id != is.of && (b.ended.IsZero() || b.ended.After(is.at)) {
+			return // which of the two stands is another matter
+		}
+	}
+	for _, b := range all {
+		if b.id != is.of {
+			continue
+		}
+		j.done[map[bool]string{true: "came to: a plan that was cancelled here", false: "came to: a plan that was kept here"}[is.ends]]++
+		if b.ended.IsZero() && b.ends != is.ends {
+			j.t.Errorf("PAY-AC25, PAY-R16 on %s the page of %s said that its plan ends: %v; at Stripe it ends: %v\n%s", is.at.Format("January 2 15:04"), j.called(id), is.ends, b.ends, j.listed(id))
+		}
+	}
+}
+
+// paymentIsTrue holds the page of payment and invoices against Stripe, a quiet day later.
+func (j *journey) paymentIsTrue(id string, v *visitor, now []bought) {
+	j.t.Helper()
+	page, ok := j.shows(id, v, v.root+"/admin"+billingAt)
+	if !ok {
+		j.t.Errorf("PAY-AC23 %s has no page of payment", j.called(id))
+		return
+	}
+	cancel, keep := len(now) == 1 && !now[0].ends, len(now) == 1 && now[0].ends
+	if (page.buttonOf(cancelPlan) != nil) != cancel || (page.buttonOf(keepPlan) != nil) != keep {
+		j.t.Errorf("PAY-AC25 a day later the page of %s has the buttons %q; to cancel is right: %v, to keep: %v", j.called(id), buttonsOf(page), cancel, keep)
+	}
+	if len(now) != 1 {
+		return
+	}
+	j.is("PAY-R11 the receipts of "+j.called(id)+" go", page.said(j.t, "Receipts to"), fmt.Sprint(j.inStripe("GET", "customers/"+now[0].customer)["email"]))
+	there := slices.DeleteFunc(j.theInvoices(now[0].customer), func(one map[string]any) bool { return one["status"] == "draft" })
+	rows := mainOf(page).invoiceRows()
+	if len(rows) != len(there) {
+		j.t.Errorf("PAY-AC23 the page of %s has the invoices %q, and Stripe has %d", j.called(id), saidOf(rows), len(there))
+		return
+	}
+	for n, one := range there {
+		want := moment(one["created"]).Format("January 2, 2006") + " " + dollars(int64(one["amount_due"].(float64))) + " "
+		if says := rows[n].says; !strings.HasPrefix(says, want) || strings.HasSuffix(says, " not paid") != (one["status"] == "open") {
+			j.t.Errorf("PAY-AC23 %s has the invoice %q, and Stripe has %q, %v", j.called(id), says, want, one["status"])
+		}
+		if to := v.get(rows[n].file).to; to != one["invoice_pdf"] {
+			j.t.Errorf("PAY-AC23 the file of %q of %s is at %q, want %v", rows[n].says, j.called(id), to, one["invoice_pdf"])
+		}
+	}
 }
 
 // goesOnAtStripe says whether a subscription hasn't ended.
@@ -344,6 +404,10 @@ func (j *journey) theRightOneStands(id string) {
 	}
 }
 
+// ofALateWish are the emails about a plan that was cancelled or kept while Stripe couldn't be reached,
+// up to the turn of the month: to whoever runs the service, and to each owner.
+var ofALateWish = []string{"A change was noted a month late", "Your plan changes a month later", "A plan was not kept in time", "Your plan could not be kept"}
+
 // emailsAreTrue knows each email that a journey can bring, and what has to be so for it.
 func (j *journey) emailsAreTrue() {
 	j.t.Helper()
@@ -358,20 +422,26 @@ func (j *journey) emailsAreTrue() {
 			}
 		}
 	}
-	told := map[string]int{}
+	told, same := map[string]int{}, map[string]int{}
 	for _, m := range j.box.Got() {
 		mail, err := postbox.Read(m.Raw)
 		j.must(err)
 		of := ""
 		for id := range j.owners {
-			if strings.Contains(mail.Text, id) {
+			if strings.Contains(mail.Text, id) || strings.Contains(mail.Text, j.nameOf(id)) {
 				of = id
 			}
 		}
+		same[fmt.Sprint(m.To, mail.Subject, mail.Text)]++
 		switch {
 		case strings.HasPrefix(mail.Subject, "News zz-"): // it was on its way before the journey began
 		case mail.Subject == "A second subscription was ended" && of != "":
 			told[of]++
+		case slices.Contains(ofALateWish, mail.Subject) && j.pressed[of]:
+			j.done["came to: a wish that Stripe heard of too late"]++
+			if same[fmt.Sprint(m.To, mail.Subject, mail.Text)] > 1 {
+				j.t.Errorf("PAY-R16 %q went to %q twice:\n%s", mail.Subject, m.To, mail.Text)
+			}
 		case mail.Subject == "3 messages are waiting for you" && j.waited > 0:
 		case mail.Subject == "Stripe hasn't said how some organizations stand" && j.most >= 7: // after a week
 		case mail.Subject == "Stripe's list couldn't be read for a week" && j.most >= 7:
