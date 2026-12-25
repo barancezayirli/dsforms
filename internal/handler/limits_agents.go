@@ -28,6 +28,9 @@ type More struct {
 type Plans struct {
 	At                                     string // the page of the plans, "" where none can be chosen
 	Forms, Users, Messages, Emails, Agents bool
+	// AddEmail is where an owner adds emails to the plan that they have, "" where no extra that
+	// they can add would give more than now. For emails it comes before At.
+	AddEmail string
 }
 
 // limitBox is what the part "notice" of parts.html is given for what stands in the way. For

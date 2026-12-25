@@ -1,8 +1,8 @@
 import type { BrowserContextOptions, Page } from '@playwright/test';
 import { expect, navigations, notAsked, ofChanging, test as ofTheService, type Holds } from './support/hosted.ts';
-import { button, heading, main, notices, says } from './support/parts.ts';
+import { beside, button, fitsAcross, heading, main, notices, says, tabsTo } from './support/parts.ts';
 import { wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
-import { atStripe, pays, paysWith, picks, sold, type AtStripe } from './support/stripe.ts';
+import { atStripe, cents, paid, pays, paysWith, picks, sold } from './support/stripe.ts';
 
 // Another plan for whoever pays already, in a browser (T24 of phase 3; planning/design/batch-8 and batch-2, plan.pay.change,
 // plan.pay.down, plan.choose.unfit). What each sum is, several at once, a Stripe that is away, what stands beside a choice and
@@ -46,13 +46,6 @@ async function opens(page: Page, name: string, by: 'Upgrade' | 'Go down') {
   await card.getByRole('link', { name: by }).click();
   await heading(page, by === 'Upgrade' ? `Upgrade to the ${name} plan` : `Go down to the ${name} plan`);
 }
-
-/** What stands beside a word on the page. */
-const beside = (page: Page, word: string) => main(page).locator('.field-key', { hasText: new RegExp(`^\\s*${word}\\s*$`) }).locator('xpath=following-sibling::*[1]').innerText();
-const cents = (words: string) => Math.round(Number.parseFloat(words.match(/\$([\d,]+(?:\.\d\d)?)/)?.[1]?.replace(/,/g, '') ?? 'NaN') * 100);
-
-/** The sums that were paid, the oldest first. */
-const paid = async (stripe: AtStripe): Promise<number[]> => (await stripe.does('GET', 'invoices', 'limit', '10', 'status', 'paid')).data.map((one: { total: number }) => one.total).reverse();
 
 for (const javaScriptEnabled of [true, false]) {
   const how = javaScriptEnabled ? 'with a script' : 'without a script';
@@ -139,34 +132,26 @@ test('PAY-AC6, plan.choose.unfit: what does not fit can not be chosen, and says 
 
 test('PAY-AC13, PAY-AC14: at 320 px, by the keyboard alone, up, down and kept', async ({ paying }) => {
   const page = await paying({ viewport: { width: 320, height: 640 } });
-  const reaches = async (name: RegExp) => {
-    for (let n = 0; n < 60; n++) {
-      await page.keyboard.press('Tab');
-      if (name.test(await page.evaluate(() => document.activeElement?.textContent?.trim() ?? ''))) return;
-    }
-    throw new Error(`Tab never comes to ${name}`);
-  };
-  const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth), 'nothing is scrolled sideways').toBeLessThanOrEqual(320);
-  await reaches(/^Upgrade$/);
+  await tabsTo(page, /^Upgrade$/);
   await page.keyboard.press('Enter');
   await heading(page, 'Upgrade to the Large plan');
-  await fits();
-  await reaches(/^Upgrade and pay \$/);
+  await fitsAcross(page);
+  await tabsTo(page, /^Upgrade and pay \$/);
   await page.keyboard.press('Enter');
   await says(page, 'Acme is on the Large plan now.');
-  await fits();
-  await reaches(/^Change plan$/);
+  await fitsAcross(page);
+  await tabsTo(page, /^Change plan$/);
   await page.keyboard.press('Enter');
   await heading(page, 'Choose a plan');
-  await reaches(/^Go down$/);
+  await tabsTo(page, /^Go down$/);
   await page.keyboard.press('Enter');
   await heading(page, /^Go down to the /);
-  await fits();
-  await reaches(/^Go down on /);
+  await fitsAcross(page);
+  await tabsTo(page, /^Go down on /);
   await page.keyboard.press('Enter');
   await expect(button(page, keep)).toBeVisible();
-  await fits();
-  await reaches(/^Keep my plan$/);
+  await fitsAcross(page);
+  await tabsTo(page, /^Keep my plan$/);
   await page.keyboard.press('Enter');
   await expect(button(page, keep)).toHaveCount(0);
 });

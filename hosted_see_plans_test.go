@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,7 +20,8 @@ import (
 
 // "See plans" at every limit (T23 of phase 3, PAY-R23): an owner is led to the plans from each
 // place where a limit is met, a colleague reads who can change the plan, and where no plan that is
-// sold has more, or none is sold, it is "Ask us for more" as before. The places are in one list,
+// sold has more, or none is sold, it is "Ask us for more" as before. More emails are an extra's,
+// also for whoever has the biggest plan (T25): hosted_no_email_test.go has the words of those. The places are in one list,
 // limitPlaces, which hosted_see_plans_guard_test.go holds against the source. What the box says is
 // tested in internal/handler (limits_plans_test.go). The driver is in hosted_counter_test.go, and
 // every number is made up.
@@ -190,6 +192,10 @@ func limitPlaces() []aPlace {
 
 const notInYourPlan = "Email is not in your plan"
 
+// whereItIsAdded are the words of a place where email can be added, if they are others than those
+// where nothing is sold.
+var whereItIsAdded = map[string]string{"the settings of a form": noneAboutMessages}
+
 // heldHere has one more message held in Acme's form, and gives its id: one that can be read, or
 // one that came over what the plan has.
 func (h *hosted) heldHere(read bool) (id string) {
@@ -225,10 +231,18 @@ func TestEveryLimitLeadsToThePlans(t *testing.T) { // PAY-AC40, PAY-AC5, PAY-R23
 						}
 						ran[one.name] = true
 						item := fmt.Sprintf("PAY-AC40 %s, %s, as %s:", is, one.name, role)
-						box := notice(t, one.open(h, v), one.words)
-						if is == aBiggerOne {
+						ofEmails := one.emails >= 0
+						words := one.words
+						if other := whereItIsAdded[one.name]; other != "" && is != noStripe {
+							words = other
+						}
+						box := notice(t, one.open(h, v), words)
+						switch {
+						case ofEmails && is != noStripe:
+							box.addsEmail(t, item, owns, v.root)
+						case is == aBiggerOne:
 							box.showsPlans(t, item, owns, v.root)
-						} else {
+						default:
 							box.asksUs(t, item, owns)
 						}
 					}
@@ -490,7 +504,11 @@ func (c *counter) fiveOfEach(plans ...string) {
 	set(c.usedByNow() + 5)
 }
 
+// ofTheEmails are the subjects of those that are about the emails of a month.
+var ofTheEmails = regexp.MustCompile(`\bemails? left|\bemails? of \w+ (?:is|are) used`)
+
 // TestTheEmailsOfALimitLeadToThePlans, each of the four by its one button and in its plain text.
+// Those about emails lead to where more of them are added.
 func TestTheEmailsOfALimitLeadToThePlans(t *testing.T) { // PAY-AC40, PAY-AC5, PAY-R23, email.account.near, .over
 	t.Parallel()
 	for _, is := range []whose{aBiggerOne, theBiggest, noStripe} {
@@ -512,12 +530,21 @@ func TestTheEmailsOfALimitLeadToThePlans(t *testing.T) { // PAY-AC40, PAY-AC5, P
 				}
 				h = c.hosted
 			}
+			ofEmails := 0
 			for subject, e := range lettersOf(t, h, box) {
 				item := "PAY-AC40 " + string(is) + ", " + subject + ":"
 				plans := site + rootOf(h.acme) + "/admin" + thePlans
 				links := e.Page.Links()
 				if len(links) == 0 {
 					t.Errorf("%s it has no button", item)
+					continue
+				}
+				if is != noStripe && ofTheEmails.MatchString(subject) {
+					ofEmails++
+					to := site + rootOf(h.acme) + "/admin" + extrasAt + "/"
+					if !strings.HasPrefix(links[0], to) || !strings.Contains(e.Text, links[0]) || !strings.Contains(e.Text, addEmail) || strings.Contains(e.Raw, "mailto:") || strings.Contains(e.Text, askUs) || strings.Contains(e.Text, seePlans) {
+						t.Errorf("%s the button leads to %q, want below %s: %.600s", item, links[0], to, e.Text)
+					}
 					continue
 				}
 				if is == aBiggerOne {
@@ -529,6 +556,9 @@ func TestTheEmailsOfALimitLeadToThePlans(t *testing.T) { // PAY-AC40, PAY-AC5, P
 				if !strings.HasPrefix(links[0], "mailto:"+contact+"?subject=Acme") || !strings.Contains(e.Text, askUs) || strings.Contains(e.Text, seePlans) || strings.Contains(e.Text, "/admin/plan") {
 					t.Errorf("%s the button leads to %q, want an email to us: %.600s", item, links[0], e.Text)
 				}
+			}
+			if is != noStripe && ofEmails != 2 {
+				t.Errorf("PAY-AC40 %d emails are about the emails, want two", ofEmails)
 			}
 		})
 	}
@@ -544,7 +574,11 @@ func TestAnEmailThatWasSentBeforeStillLeadsToThePlans(t *testing.T) { // PAY-AC4
 	mia := c.anotherOwner()
 	c.becomes(c.mia, c.acme, roles.Member)
 	letters := lettersOf(t, c.hosted, box)
-	to := linkIn(t, letters[subjectsIn(letters)[0]])
+	about := slices.DeleteFunc(subjectsIn(letters), ofTheEmails.MatchString)
+	if len(about) != 2 {
+		t.Fatalf("PAY-AC40 about messages are %q", about)
+	}
+	to := linkIn(t, letters[about[0]])
 	if !strings.HasSuffix(to, "/admin"+thePlans) {
 		t.Fatalf("PAY-AC40 the email leads to %q", to)
 	}
@@ -704,7 +738,7 @@ func TestAnInstallKnowsNoPlans(t *testing.T) { // PAY-AC42, PAY-R24
 	aForm(t, s, "f1", "Contact")
 	for _, path := range []string{"", "/forms", "/forms/new", "/forms/f1", "/forms/f1/edit", "/waitlists/new", "/quarantine", "/tokens", "/tokens/new"} {
 		a := plainly(must(t, v.get("/admin"+path), http.StatusOK))
-		a.saysNone(t, "PAY-AC42 on an install "+path, seePlans, askUs, "change the plan", "your plan", "Upgrade")
+		a.saysNone(t, "PAY-AC42 on an install "+path, seePlans, askUs, "change the plan", "your plan", "Upgrade", addEmail)
 		if strings.Contains(a.body, "/admin/plan") {
 			t.Errorf("PAY-AC42 on an install /admin%s leads to a plan", path)
 		}

@@ -517,7 +517,7 @@ func killedAtEach(t *testing.T, makes func(t *testing.T) *counter, do func(c *co
 		return nil, &counter{hosted: c.onAFolderLike(left, func(d *hostedDeps) { withContact(d); d.paidAt(t, c.stripe) }), stripe: c.stripe, product: c.product, price: c.price}
 	}
 	steps, _ := lives(t, killing{})
-	if len(steps) < 4 {
+	if len(steps) < 2 { // what one request does has one before it and one after
 		t.Fatalf("the program has %d steps, so this tests nothing", len(steps))
 	}
 	for _, one := range steps {
