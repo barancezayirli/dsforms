@@ -205,8 +205,9 @@ func TestKilledAtEachStepOfADeletionThatFindsAPayment(t *testing.T) { // PAY-AC3
 	}, func(r *running) {
 		r.Round(context.Background())
 		r.settled()
-	}, func(t *testing.T, s *shop, unsure bool) {
+	}, func(t *testing.T, s *shop, _ bool) {
 		s.t = t
+		want := s.toldAfterAKill()
 		r := s.opens()
 		for range 2 {
 			s.sleeps(r)
@@ -214,9 +215,7 @@ func TestKilledAtEachStepOfADeletionThatFindsAPayment(t *testing.T) { // PAY-AC3
 		s.nothingOf("after the next night", 0)
 		s.is("PAY-AC37 what it paid is", s.ofThem(0), "canceled canceled")
 		s.is("PAY-AC37 the other one's is", s.ofThem(1), "active")
-		if n := len(s.written()); n != 1 && !(unsure && n == 2) { // handed over and not noted: once more rather than never
-			t.Errorf("PAY-AC37 whoever runs the service was told %d times, want once", n)
-		}
+		s.hasWritten("after it was killed and started again", want)
 	})
 }
 
