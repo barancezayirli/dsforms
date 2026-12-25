@@ -23,6 +23,11 @@ Left red:
   tests were written, leaving ends nothing.
 - `hosted_see_plans_test.go:386,388` wants "See plans" on a broadcast with all emails used, where
   `limits_plans_test.go` and the emails' test want "Add email".
+- `hosted_cancel_test.go:623,624` and `e2e/change.spec.ts` (its last step) fail the same on the branch
+  they come from.
+- `hosted_change_grid_test.go:191`: the sentence of the page of payment at 00:01, T26's.
 
-Own tests: `internal/hosted/extra_test.go`. From the package's own tests `internal/hosted` stays under 90%:
-the ways of `finish`, `tellGone` and most edges of stop and keep are asked by the root tests alone.
+`e2e/support/hosted.ts`: `uses` counts in the month of the Stripe clock, as `excepts` does.
+
+Own tests: `internal/hosted/extra_test.go`. From the package's own tests `internal/hosted` stays under 90%
+(82%): `finish`, `tellGone` and most edges of stop and keep are asked by the root tests alone.

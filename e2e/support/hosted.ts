@@ -151,7 +151,7 @@ export async function startHosted(holds: Holds, { env, stripe, ...options }: Hos
     },
     isOpen: (open: boolean) => writes('there is no plan', "UPDATE plans SET first = ? WHERE id = 'first'", Number(open)),
     uses: (organization: string, emails: number) =>
-      writes(`there is no ${organization}`, 'INSERT OR REPLACE INTO emails_used (organization_id, month, emails) VALUES (?, ?, ?)', id(organization), new Date().toISOString().slice(0, 7), emails),
+      writes(`there is no ${organization}`, 'INSERT OR REPLACE INTO emails_used (organization_id, month, emails) VALUES (?, ?, ?)', id(organization), (stripe?.now() ?? new Date()).toISOString().slice(0, 7), emails),
     excepts: (organization: string, limits: Partial<typeof plenty>, days: number) => {
       const names = Object.keys(columns) as (keyof typeof plenty)[];
       writes(`there is no ${organization}`, `INSERT OR REPLACE INTO exceptions (organization_id, ${names.map((n) => columns[n]).join(', ')}, why, last_day) VALUES (?, ${names.map(() => '?').join(', ')}, ?, ?)`,
