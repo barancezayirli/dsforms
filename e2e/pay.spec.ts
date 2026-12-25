@@ -1,5 +1,5 @@
 import type { BrowserContextOptions, Page } from '@playwright/test';
-import { expect, navigations, notAsked, ofExtras, ofPaying, test as ofTheService, type Holds } from './support/hosted.ts';
+import { expect, navigations, notAsked, ofPaying, test as ofTheService, type Holds } from './support/hosted.ts';
 import { beside, button, fitsAcross, heading, main, notices, says, tabsTo } from './support/parts.ts';
 import { wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
 import { atStripe, cents, leaves, pays, saysToTheBank, sold, sums } from './support/stripe.ts';
@@ -314,8 +314,7 @@ test('GRD-R11: every address and every sentence of paying is come to', async ({ 
   ];
   for (const [file, all] of words) {
     expect.soft(all.length, `the words of ${file}`).toBeGreaterThan(0);
-    const ofAnother = ofExtras.partsOf[file.replace('templates/', '')]?.says ?? []; // extras.spec.ts comes to them
-    expect.soft(all.filter((one) => !seen.includes(one) && !(one in unseen) && !ofAnother.includes(one)), `words of ${file} that were not seen`).toEqual([]);
+    expect.soft(all.filter((one) => !seen.includes(one) && !(one in unseen)), `words of ${file} that were not seen`).toEqual([]);
   }
 });
 

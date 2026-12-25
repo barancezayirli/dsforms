@@ -986,7 +986,7 @@ export const ofTheService: ServiceState[] = [
     await goesDown(here);
     await expect(button(here.page, 'Keep my plan')).toBeVisible();
   } },
-  { name: 'the plan, while the bank wants a payment confirmed', template: 'plan.html', who: owner, sells: sold, drawn: like('plan.pay.waits'), act: async (here) => {
+  { name: 'the plan, while the bank wants a payment confirmed', template: 'base.html', who: owner, sells: sold, drawn: like('plan.pay.waits'), act: async (here) => {
     await toAnother(here, 'Upgrade', { card: 'the bank asks' });
     await goesUp(here);
     await expect(atStripe(here.page, 'invoice')).toBeVisible();
@@ -994,7 +994,7 @@ export const ofTheService: ServiceState[] = [
     await notice(here.page, 'Your bank wants you to confirm the payment');
   } },
   // An extra beside a plan (T25 of phase 3).
-  { name: 'the plan, with an extra on sale', template: 'plan.html', who: owner, sells: sold, path: at('/admin/plan'), drawn: 'plan.extra.off' },
+  { name: 'the plan, with an extra on sale', template: 'parts.html', who: owner, sells: sold, path: at('/admin/plan'), drawn: 'plan.extra.off' },
   { name: 'an extra, for whoever pays', template: 'plan_extra.html', who: owner, sells: sold, drawn: 'plan.extra.add', act: (here) => toTheExtra(here) },
   { name: 'an extra, on the first plan', template: 'plan_extra.html', who: owner, sells: sold, drawn: { not: '"plan.extra.add" with the sentences and the button of "plan.pay.first"' }, act: async ({ page, hosted, stripe }) => {
     await page.goto(at(`/admin/plan/extras/${stripe.product('Email')}`)(hosted));
@@ -1041,7 +1041,7 @@ export const ofTheService: ServiceState[] = [
     await addsIt(here.page).click();
     await notice(here.page, 'Email is on.');
   } },
-  { name: 'the plan, with an extra', template: 'plan.html', who: owner, sells: sold, drawn: 'plan.extra.on', act: withTheExtra },
+  { name: 'the plan, with an extra', template: 'parts.html', who: owner, sells: sold, drawn: 'plan.extra.on', act: withTheExtra },
   { name: 'the plan, with two extras, and a name of 60 letters', template: 'plan.html', who: owner, sells: { ...sold, [first]: { cents: 99_999_999, settings: { formward: 'extra', place: '2', forms: '5', users: '5', submissions: '5000' } } }, drawn: words('plan.extra.on'), act: withTheExtra },
   { name: 'the plan, whether an extra is to stop', template: 'plan.html', who: owner, sells: sold, drawn: 'plan.extra.stop', act: async (here) => {
     await withTheExtra(here);
@@ -1069,7 +1069,7 @@ export const ofTheService: ServiceState[] = [
     await here.page.goto(at('/admin/plan/choose')(here.hosted));
     await expect(button(here.page, 'Keep it')).toBeVisible();
   } },
-  { name: 'the plan, with an extra that ends', template: 'plan.html', who: owner, sells: sold, drawn: 'plan.extra.ending', act: async (here) => {
+  { name: 'the plan, with an extra that ends', template: 'parts.html', who: owner, sells: sold, drawn: 'plan.extra.ending', act: async (here) => {
     await withTheExtra(here);
     await stopsIt(here.page).click();
     await saysYes(here.page).click();
