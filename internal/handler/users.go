@@ -69,6 +69,8 @@ type accountData struct {
 	mistakes
 	// Email is what the field of the hosted service's card holds, to change it.
 	Email string
+	// Delete shows the question whether the account is to be deleted in place of its forms.
+	Delete *DeleteQuestion
 }
 
 // AccountState is what the page of the account says beyond its forms.
@@ -246,6 +248,12 @@ func (h *UsersHandler) ShowAccount(w http.ResponseWriter, r *http.Request, statu
 		data.Email = data.CurrentUser.Username
 	}
 	h.send(w, "account.html", "base", status, data)
+}
+
+// ShowDeleting is the page of the account where it asks whether it is to be deleted.
+func (h *UsersHandler) ShowDeleting(w http.ResponseWriter, r *http.Request, status int, q DeleteQuestion) {
+	q.Root, q.Back = h.Root, "account"
+	h.send(w, "account.html", "base", status, accountData{PageData: h.Shell(w, r, "Your account", "account"), Delete: &q})
 }
 
 // UpdatePassword handles POST to change the current user's password.

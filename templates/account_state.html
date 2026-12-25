@@ -1,6 +1,7 @@
 <!-- A page of the hosted service that says how something stands: a link on its way, an
      address to confirm, a link that no longer works. At most one thing to do. -->
 {{template "bare-start" (dict "Title" (print .Tab " — Formward") "AssetVer" .AssetVer "Brand" true)}}
+{{if .Delete}}{{template "delete-account" .Delete}}{{else}}
 <div class="card">
   {{with .Notice}}{{template "notice" (dict "Kind" "info" "Text" .)}}{{end}}
   {{with .Error}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
@@ -17,6 +18,7 @@
   </form>
   {{end}}
 </div>
+{{end}}
 {{if .Foot}}<p class="card-body bare-foot">{{.Foot}}{{if .FootLink}} <a class="link" href="{{.FootLink}}">{{.FootLinkText}}</a>{{end}}</p>{{end}}
 {{template "icons-hosted"}}
 {{template "bare-end"}}

@@ -4,6 +4,10 @@
 {{with .Error}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
 
 {{template "page-head" (dict "Title" "Your account" "Text" "Signed in as" "Name" .CurrentUser.Username)}}
+{{- if .Delete}}
+
+<div class="stack narrow">{{template "delete-account" .Delete}}</div>
+{{- else}}
 {{- if .Hosted}}
 
 <form class="stack narrow" method="POST" action="{{$.Root}}/admin/account/email">
@@ -30,4 +34,17 @@
     </div>
   </div>
 </form>
+{{- if .Hosted}}
+
+<div class="stack narrow">
+  <div class="card">
+    <span class="card-title">Delete your account</span>
+    <p class="card-body">You leave every organization you are in.</p>
+    <div class="cluster">
+      <a class="btn btn-secondary" href="{{$.Root}}/admin/account/delete"><svg class="i" aria-hidden="true"><use href="#ph-trash"/></svg>Delete my account</a>
+    </div>
+  </div>
+</div>
+{{- end}}
+{{- end}}
 {{end}}

@@ -232,6 +232,7 @@ func newDoor(d hostedDeps) *door {
 		Terms: d.cfg.Hosted.Terms, Now: d.now, Contact: d.cfg.Hosted.Contact}
 	var h *hosting
 	options.Make = func(id string) error { return h.orgs.Make(id) }
+	options.Left = func(ids []string) { h.behind.Left(ids) }
 	if m := newMailer(d.cfg, d.sending, ""); m != nil {
 		options.Mailer = m
 	}
@@ -334,7 +335,8 @@ func (h *hosting) ready(o *orgs.Org) error {
 		made: h.made,
 		account: func(base handler.Base) accountPages {
 			page := &handler.UsersHandler{Base: base, Store: h.main, Tries: h.accounts}
-			return accountPages{page: h.accounts.AccountPage(page), password: page.UpdatePassword, email: h.accounts.ChangeEmail(page)}
+			return accountPages{page: h.accounts.AccountPage(page), password: page.UpdatePassword, email: h.accounts.ChangeEmail(page),
+				ask: h.accounts.AskDelete(page.ShowDeleting), delete: h.accounts.Delete(page.ShowDeleting)}
 		},
 		organization: func(base handler.Base) organizationPages {
 			page := &ofservice.Organization{Base: base, ID: o.ID, Accounts: h.accounts, Main: h.main, Store: o.Store, Exports: h.exports}
@@ -510,6 +512,12 @@ func (h *hosting) members(next http.Handler) http.Handler {
 		if err == nil {
 			who, err = inOrganization{h.main, id}.Who(userID)
 			if errors.Is(err, service.ErrNotFound) {
+				// An account that was deleted a moment ago has no session any more: that is for
+				// the sign-in, and no missing page.
+				if _, still := h.main.GetSession(token); errors.Is(still, service.ErrNotFound) {
+					next.ServeHTTP(inOneOrder{w}, r)
+					return
+				}
 				// Leaving, pressed twice or by who was never in, leads on as leaving does, and says
 				// nothing: one that is there and one that never was are answered alike.
 				if r.Method == http.MethodPost && r.URL.Path == root+"/admin/organization/leave" {
@@ -587,12 +595,22 @@ func (h *hosting) leadOn(w http.ResponseWriter, r *http.Request) {
 		handler.ReadableForm(h.templates, h.signIns.AssetVer, "", readsItsOwnBody(""))(http.HandlerFunc(h.accounts.CreateFirst)).ServeHTTP(w, r)
 		return
 	}
+	// One's account is of no organization either. Whoever is in none deletes it here.
+	deleting := r.URL.Path == h.signIns.Root+"/admin/account/delete"
+	if ok && deleting && r.Method == http.MethodPost {
+		handler.ReadableForm(h.templates, h.signIns.AssetVer, "", readsItsOwnBody(""))(h.accounts.Delete(h.accounts.BareQuestion)).ServeHTTP(w, r)
+		return
+	}
 	if !ok || r.Method != http.MethodGet && r.Method != http.MethodHead {
 		h.notThere(w, r)
 		return
 	}
 	id, err := h.main.LastUsed(user.ID)
 	if errors.Is(err, service.ErrNotFound) {
+		if deleting {
+			h.accounts.AskDelete(h.accounts.BareQuestion)(w, r)
+			return
+		}
 		h.accounts.NoOrganization(w, r)
 		return
 	}

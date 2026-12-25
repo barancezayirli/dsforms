@@ -16,7 +16,7 @@ import (
 // beside its own: the icon sprite, the access-fields block the API token form
 // and the OAuth consent page both render, and the shared parts. One list, read by main.go and
 // by the test harness, for the reason TemplateFuncs is one map.
-var TemplatePartials = []string{"icons.html", "icons_hosted.html", "access_fields.html", "waitlist_fields.html", "parts.html"}
+var TemplatePartials = []string{"icons.html", "icons_hosted.html", "access_fields.html", "waitlist_fields.html", "delete_fields.html", "parts.html"}
 
 // TemplateFuncs is the function map every template set is parsed with.
 //

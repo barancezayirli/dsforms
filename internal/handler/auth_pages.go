@@ -65,5 +65,20 @@ type StateData struct {
 	AskPassword        bool // the form asks for the password
 	Mistakes
 
+	Delete *DeleteQuestion // the page asks whether an account is to be deleted
+
 	Foot, FootLink, FootLinkText string
 }
+
+// DeleteQuestion is what is asked before somebody deletes their account.
+type DeleteQuestion struct {
+	Root  string // of the page it is asked on
+	Back  string // where "Cancel" and "Close" lead, below Root's /admin; "" is that itself
+	Says  []Piece
+	Owned []OwnedAlone // the organizations that keep the account: theirs is the only owner
+	Error string
+	Wrong Mistakes
+}
+
+// OwnedAlone is an organization that somebody is the only owner of, and its people.
+type OwnedAlone struct{ Name, Members string }

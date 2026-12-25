@@ -111,6 +111,20 @@ are not in it.
 - A file needs as much free room as the organization's database takes, and 100 MB
   beside it. With less the page says that it stopped.
 
+## Deleting an account
+
+Somebody deletes their own account on the page of their account, or on "Name your
+organization" when they are in none, with their password. The only owner of an
+organization has to make somebody else an owner first.
+
+- They leave every organization: their sign-ins, access tokens, connected apps, links
+  and the invites they sent end at once. The last account of the service can go too.
+- No message goes to their address from that moment. It is taken off the forms right
+  after, and at night where that failed.
+- The address can sign up again, as one that never had an account. An invite that
+  somebody else sent to it stays.
+- A copy of the service that was made before still has the account.
+
 ## Organizations: copying the service and putting one back
 
 With `HOSTED_DIR` set, the data is one main database and one for each

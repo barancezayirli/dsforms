@@ -1012,3 +1012,24 @@ func (q queued) BroadcastToWaitlist(one store.Broadcast, shown *int) (n int, err
 	})
 	return n, err
 }
+
+// Left takes the addresses of those who just left off the forms of these organizations,
+// behind the request that had them leave. What fails or a stop cuts off is done at night.
+func (b *Background) Left(organizations []string) {
+	b.o.Work.Go("who left", func() {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		takeBack := b.o.Work.AtStop("who left", cancel)
+		defer takeBack()
+		for _, id := range organizations {
+			if ctx.Err() != nil || b.o.Work.Stopped() {
+				return
+			}
+			if err := b.o.Orgs.UseBehind(ctx, id, func(o *orgs.Org) error {
+				return SettleLeavers(b.o.Main, o.ID, o.Store)
+			}); err != nil {
+				log.Printf("who left organization %s: %s", id, withoutPaths(err))
+			}
+		}
+	})
+}

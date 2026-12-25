@@ -66,6 +66,9 @@ type Store interface {
 	JoinAnew(secret, password, terms string) (access.User, service.Membership, error)
 	DeclineInvite(id, userID string) error
 	MembershipsOf(userID string) ([]service.Membership, error)
+
+	OnlyOwnerOf(userID string) ([]service.Organization, error)
+	DeleteAccount(u access.User) error
 }
 
 // Mailer sends an email.
@@ -85,6 +88,10 @@ type Options struct {
 
 	TermsURL, PrivacyURL string
 	Terms                string // which version of both somebody accepts
+
+	// Left takes the address of somebody who deleted their account off the forms of the
+	// organizations they were in, behind the answer.
+	Left func(organizations []string)
 
 	Contact string                // whom to ask for more than a plan has
 	Make    func(id string) error // makes the database of a new organization
@@ -237,6 +244,7 @@ func (a *Accounts) Routes(r chi.Router, readable func(http.Handler) http.Handler
 		open.Get("/reset/done", a.resetDonePage)
 		open.Get("/address/done", a.changedPage)
 		open.Get("/notify/done", a.noticeDonePage)
+		open.Get(deletedPath, a.deletedPage)
 		open.Get("/notify/{secret}", a.noticePage)
 		sent.Post("/notify/{secret}", a.sayYes)
 		for _, at := range []string{"/verify/", "/verify/{secret}"} {

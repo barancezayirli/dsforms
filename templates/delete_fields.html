@@ -1,0 +1,29 @@
+{{/* delete-account: a DeleteQuestion, on the page of the account or on a bare one. It is the
+     question, or for an only owner what to do first in each organization. */}}
+{{define "delete-account"}}
+{{range .Owned}}
+<div class="card">
+  <h2 class="card-title"><bdi>{{breakable .Name}}</bdi> needs an owner first</h2>
+  <p class="card-body">You are its only owner. Make someone else an owner.</p>
+  <div class="cluster">
+    <a class="btn btn-primary" href="{{.Members}}">Open members</a>
+  </div>
+</div>
+{{end}}
+{{if .Owned}}
+<div class="cluster"><a class="btn btn-secondary" href="{{$.Root}}/admin{{with .Back}}/{{.}}{{end}}">Close</a></div>
+{{else}}
+<form method="POST" action="{{$.Root}}/admin/account/delete">
+  <div class="card">
+    <h2 class="card-title">Delete your account?</h2>
+    {{with .Error}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
+    <p class="card-body">{{range .Says}}{{if .Strong}}<strong dir="auto">{{breakable .Text}}</strong>{{else}}{{.Text}}{{end}}{{end}}</p>
+    {{template "field" (dict "Name" "password" "Label" "Your password" "Type" "password" "Required" true "Autofocus" true "Autocomplete" "current-password" "Error" (.Wrong.At "password"))}}
+    <div class="cluster">
+      <button class="btn btn-primary" type="submit">Delete my account</button>
+      <a class="btn btn-secondary" href="{{$.Root}}/admin{{with .Back}}/{{.}}{{end}}">Cancel</a>
+    </div>
+  </div>
+</form>
+{{end}}
+{{end}}
