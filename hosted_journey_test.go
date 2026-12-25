@@ -208,8 +208,8 @@ type journey struct {
 	away      stripetest.Trouble // what every request meets for now, 0 is none
 	unsure    int                // nights in a row in which a request went wrong, and most the longest
 	most      int
-	wished    map[string]wish // what the page said after the last press to cancel or to keep
-	pressed   map[string]bool // whether anybody ever did either
+	wished    map[string]wish // what the page said after the last press to end something or to keep it
+	pressed   map[string]bool // whether anybody ever chose anything of what is paid
 	pressing  map[string]int  // how many do so now, and presses how many did
 	presses   map[string]int
 	madeThere map[string]bool // the subscriptions that never went by a page of the service
@@ -242,10 +242,10 @@ type openTab struct {
 // paid for nothing. It is made while the test holds the clock.
 func aJourney(t *testing.T, number uint64, box *postbox.Box) *journey {
 	t.Helper()
-	// By 90 the first three, which every run of the tests makes, come to a payment, a second one, a
-	// refused card, a turn of the month, a killed program, money that goes back, the page of the card
-	// and a plan that is cancelled.
-	j := &journey{number: number, chance: rand.New(rand.NewPCG(number, 90)), box: box, owners: map[string][]who{}, ways: map[string][]page{}, tabs: map[string][]openTab{},
+	// By 115 the first three, which every run of the tests makes, come to a payment, a second one, a
+	// refused card, a turn of the month, a killed program, money that goes back, a plan that is
+	// cancelled, email that is added and another plan.
+	j := &journey{number: number, chance: rand.New(rand.NewPCG(number, 115)), box: box, owners: map[string][]who{}, ways: map[string][]page{}, tabs: map[string][]openTab{},
 		wished: map[string]wish{}, pressed: map[string]bool{}, pressing: map[string]int{}, presses: map[string]int{},
 		ours: map[string]bool{}, poor: map[string]bool{}, madeThere: map[string]bool{}, had: map[string]map[string]bool{}, byHand: map[string]int64{}, ended: map[string]bool{}, done: map[string]int{}, beside: whileHeld}
 	day := time.Date(2027, time.January, 21, 0, 0, 0, 0, time.UTC).AddDate(0, 0, j.chance.IntN(400)).Add(time.Duration(j.chance.IntN(24*60)) * time.Minute)
@@ -434,7 +434,9 @@ func (j *journey) night(m *mishap, meanwhile *deed) {
 	paid, waits := map[string]string{}, map[string]map[string]string{}
 	for id := range j.owners {
 		for _, b := range j.hasNow(id) {
-			paid[id] = b.plan
+			if b.plan != "Start" { // email alone has no room for any
+				paid[id] = b.plan
+			}
 		}
 		waits[id] = j.messages(id)
 	}

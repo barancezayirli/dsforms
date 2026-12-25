@@ -23,7 +23,14 @@ type bought struct {
 	began, ended time.Time // ended is zero while it goes on
 	until        time.Time
 	ends         bool // with the month
+	mail         bool // the extra is paid
+	noted        bool // something else is to begin with the next month, and nextMail that email is in it
+	nextMail     bool
+	scheduled    bool // a schedule is on it, also one of which nothing is left to begin
 }
+
+// mailStops says that email is paid and ends with the month, with the rest or by itself.
+func (b bought) mailStops() bool { return b.mail && (b.ends || b.noted && !b.nextMail) }
 
 func moment(is any) time.Time {
 	if n, ok := is.(float64); ok {
@@ -54,6 +61,21 @@ func (j *journey) bought(id string) (all []bought) {
 			_, err := fmt.Sscan(settings["emails"].(string), &n)
 			j.must(err)
 			b.emails += n
+			b.mail = b.mail || product["id"] == j.product["mail"]
+		}
+		if k, _ := is["schedule"].(string); k != "" && b.ended.IsZero() {
+			b.scheduled = true
+			for _, one := range j.inStripe("GET", "subscription_schedules/"+k)["phases"].([]any) {
+				phase := one.(map[string]any)
+				if moment(phase["start_date"]).Before(b.until) {
+					continue
+				}
+				b.noted = true
+				for _, row := range phase["items"].([]any) {
+					price := j.inStripe("GET", "prices/"+fmt.Sprint(row.(map[string]any)["price"]))
+					b.nextMail = b.nextMail || price["product"] == j.product["mail"]
+				}
+			}
 		}
 		all = append(all, b)
 	}
@@ -181,7 +203,7 @@ func (j *journey) isTrue() {
 		j.isPaidOnce(id)
 		j.theRightOneStands(id)
 		j.asTheyWished(id)
-		if len(now) == 1 {
+		if len(now) == 1 && now[0].plan != "Start" { // which has no room for any, with email or without
 			for one, where := range j.messages(id) {
 				if where != "in" {
 					j.t.Errorf("PAY-R7, PAY-AC14 a day later %s has paid for %s, and message %s %s", name, now[0].plan, one, where)
@@ -196,6 +218,13 @@ func (j *journey) isTrue() {
 			continue
 		}
 		j.paymentIsTrue(id, v, now)
+		if row, there := j.ofEmail(page); there {
+			has := len(now) == 1 && now[0].mail && now[0].status == "active"
+			stops := has && now[0].mailStops()
+			if (row.buttonOf(stopsIt) != nil) != (has && !stops) || (row.buttonOf(keepsIt) != nil) != stops {
+				j.t.Errorf("PAY-AC16 a day later the row of email of %s is %.200q; it is paid: %v, and stops: %v\n%s", name, row.reads(), has, stops, j.listed(id))
+			}
+		}
 		plan, _, _ := strings.Cut(want, " ")
 		mainOf(page).saysAll(j.t, "PAY-R14 a day later", "is on the "+plan+" plan")
 		mainOf(page).saysNone(j.t, "PAY-AC8 a day later", confirmsYet)
@@ -227,8 +256,8 @@ func (j *journey) isTrue() {
 	j.emailsAreTrue()
 }
 
-// asTheyWished fails where a page said after a press that the plan ends, or that it goes on, and
-// Stripe has the other. A plan that is over by now was kept too late, or was to end.
+// asTheyWished fails where a page said after a press that the plan or email ends, or that it goes on,
+// and Stripe has the other. What is over by now was kept too late, or was to end.
 func (j *journey) asTheyWished(id string) {
 	j.t.Helper()
 	is, there := j.wished[id]
@@ -245,9 +274,13 @@ func (j *journey) asTheyWished(id string) {
 		if b.id != is.of {
 			continue
 		}
-		j.done[map[bool]string{true: "came to: a plan that was cancelled here", false: "came to: a plan that was kept here"}[is.ends]]++
-		if b.ended.IsZero() && b.ends != is.ends {
-			j.t.Errorf("PAY-AC25, PAY-R16 on %s the page of %s said that its plan ends: %v; at Stripe it ends: %v\n%s", is.at.Format("January 2 15:04"), j.called(id), is.ends, b.ends, j.listed(id))
+		what, there, ends := "a plan", b.ended.IsZero(), b.ends
+		if is.about == theEmail {
+			what, there, ends = "email", there && b.mail, b.mailStops()
+		}
+		j.done["came to: "+what+" that was "+map[bool]string{true: map[int]string{thePlan: "cancelled", theEmail: "stopped"}[is.about], false: "kept"}[is.ends]+" here"]++
+		if there && ends != is.ends {
+			j.t.Errorf("PAY-AC25, PAY-AC16, PAY-R16 on %s the page of %s said that %s ends: %v; at Stripe it ends: %v\n%s", is.at.Format("January 2 15:04"), j.called(id), what, is.ends, ends, j.listed(id))
 		}
 	}
 }
@@ -404,9 +437,9 @@ func (j *journey) theRightOneStands(id string) {
 	}
 }
 
-// ofALateWish are the emails about a plan that was cancelled or kept while Stripe couldn't be reached,
+// ofALateWish are the emails about what was chosen for the 1st, or kept, while Stripe couldn't be reached,
 // up to the turn of the month: to whoever runs the service, and to each owner.
-var ofALateWish = []string{"A change was noted a month late", "Your plan changes a month later", "A plan was not kept in time", "Your plan could not be kept"}
+var ofALateWish = []string{"A change was noted a month late", "Your plan changes a month later", "A plan was not kept in time", "Your plan could not be kept", "An extra was not kept in time", "Email could not be kept"}
 
 // emailsAreTrue knows each email that a journey can bring, and what has to be so for it.
 func (j *journey) emailsAreTrue() {

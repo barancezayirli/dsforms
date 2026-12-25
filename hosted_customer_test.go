@@ -24,8 +24,7 @@ import (
 // from planning/specs/payments.md (PAY-R14, R20 to R22), the epic's T31, and §4 of the design.
 // Every name, number and price is made up.
 //
-// The steps of T25 (an extra) and T27 (a payment that fails) have their places in livesHere, at the
-// words "comes here".
+// The steps of T27 (a payment that fails) have their place in livesHere, at the words "comes here".
 
 const (
 	nora     = "nora@people.example"
@@ -37,10 +36,12 @@ const (
 // customer is somebody who came by the sign-up, and what is known of them outside.
 type customer struct {
 	*counter
-	v     *visitor
-	form  string
-	named []int64 // each sum that a page named, in the order in which it was due
-	at    struct{ customer, subscription string }
+	v          *visitor
+	form, list string
+	came       int      // how many visitors came by visitorsCome
+	unsent     []string // the words and addresses of those of whom no email went out
+	named      []int64  // each sum that a page named, in the order in which it was due
+	at         struct{ customer, subscription string }
 }
 
 // signsUpAnew makes an account and an organization as anybody does. From then on the helpers of the
@@ -60,27 +61,58 @@ func (c *counter) signsUpAnew() *customer {
 	return &customer{counter: c, v: v}
 }
 
-// collects has a form made on its page, and a visitor write to it.
+// collects has a form and a waitlist made on their pages, each with an email for whoever comes, and a
+// visitor write to the form.
 func (c *customer) collects() {
 	c.t.Helper()
-	if a := c.v.post(c.v.root+"/admin/forms/new", url.Values{"name": {"Harbour quotes"}}); a.status != http.StatusFound && a.status != http.StatusSeeOther {
-		c.t.Fatalf("a form is answered %d: %.300s", a.status, mainOf(a).words)
+	for path, fields := range map[string]url.Values{
+		"/admin/forms/new":     {"name": {"Harbour quotes"}, "email_to": {nora}},
+		"/admin/waitlists/new": {"name": {"Harbour tours"}, "confirm_subject": {"You are on the list"}, "confirm_body": {"zz-harbour writes to {{email}}"}},
+	} {
+		if a := c.v.post(c.v.root+path, fields); a.status != http.StatusFound && a.status != http.StatusSeeOther {
+			c.t.Fatalf("%s is answered %d: %.300s", path, a.status, mainOf(a).words)
+		}
 	}
 	c.in(c.acme, func(s *store.Store) {
-		forms, err := s.Forms(access.AllForms())
-		c.must(err)
-		if len(forms) != 1 {
-			c.t.Fatalf("there are %d forms, want one", len(forms))
-		}
-		c.form = forms[0].ID
+		c.must(s.DB().QueryRow("SELECT id FROM forms").Scan(&c.form))
+		c.must(s.DB().QueryRow("SELECT id FROM waitlists").Scan(&c.list))
 	})
 	thanked(c.t, "a visitor of the harbour", writes(c.t, c.hosted, 7, "/f/"+c.form, chrome, "message="+url.QueryEscape(herWords)))
+}
+
+// visitorsCome is one who writes and one who joins the list. Both are thanked and are there. An email
+// goes out about each where emails are paid for, and else the pages of the form and of the list say so.
+func (c *customer) visitorsCome(when string, emails bool) {
+	c.t.Helper()
+	c.came++
+	word, joins := fmt.Sprintf("zz-harbour-word-%d", c.came), fmt.Sprintf("zz-harbour-%d@visitors.example", c.came)
+	thanked(c.t, when+", who writes", writes(c.t, c.hosted, 20+c.came, "/f/"+c.form, chrome, "message="+word))
+	thanked(c.t, when+", who joins", writes(c.t, c.hosted, 20+c.came, "/w/"+c.list, chrome, "email="+joins))
+	c.settled()
+	if in := c.fate(c.acme, word); in.In != 1 {
+		c.t.Errorf("PAY-R19 %s the message is %+v, want it in the inbox", when, in)
+	}
+	want := 0
+	if emails {
+		want = 1
+	} else {
+		c.unsent = append(c.unsent, word, joins)
+	}
+	if about, to := emailed(c.letters, word), len(lettersTo(c.letters, joins)); about != want || to != want {
+		c.t.Errorf("PAY-R7 %s there go out %d emails about a message and %d to who joined, want %d of each", when, about, to, want)
+	}
+	for path, title := range map[string]string{"/forms/" + c.form + "/edit": noneAboutMessages, "/waitlists/" + c.list + "/edit": notInYourPlan} {
+		a := plainly(mainOf(c.v.at(path)))
+		if is := strings.Contains(a.words, title); is == emails || (a.linkOrNone(addEmail) != "") == emails {
+			c.t.Errorf("PAY-AC21 %s %s says %q: %v; and it leads on by %q: %v", when, path, title, is, addEmail, a.linkOrNone(addEmail) != "")
+		}
+	}
 }
 
 // shows is the page of the plan, which has to agree with Stripe.
 func (c *customer) shows(when, plan string) {
 	c.t.Helper()
-	c.agrees("PAY-R14 "+when, c.v)
+	c.allAgrees("PAY-R14 "+when, c.v)
 	mainOf(plainly(c.v.at("/plan"))).saysAll(c.t, "PAY-R14 "+when, "is on the "+plan+" plan")
 }
 
@@ -95,22 +127,42 @@ func (c *customer) turns(to time.Month) {
 	c.settled()
 }
 
-// paysFor is a payment by whoever has none that goes on: today's sum is named, and a month's is given.
-func (c *customer) paysFor(short string) (monthly int64) {
+// paysOn is a payment by whoever has none that goes on, from the page of a plan or of an extra on, and
+// what the page says that it leads back to. Today's sum is named, and that of a month is given.
+func (c *customer) paysOn(page answer, says string) (monthly int64) {
 	c.t.Helper()
-	page := c.opensPay(c.v, short)
-	path, form := c.ticks(c.v, page, goOn)
+	path, form := c.v.fills(page, goOn, nil)
 	first := func(row string) int64 { return centsOf(c.t, strings.Split(page.said(c.t, row), ",")[0]) }
 	today, monthly := first("Today"), first("Every month")
 	p := c.ofStripe("PAY-AC7", c.v.post(path, form))
 	c.is("PAY-R9 the payment page asks for", fmt.Sprint(p.Cents), fmt.Sprint(today))
 	c.pays(p)
-	c.comes(c.v, p.Back).saysAll(c.t, "PAY-AC8", "is on the "+fmt.Sprint(c.sale(c.product[short])["name"])+" plan now")
+	c.comes(c.v, p.Back).saysAll(c.t, "PAY-AC8", says)
 	c.takesOver()
 	is := c.subscription()
 	c.at.customer, c.at.subscription = fmt.Sprint(is["customer"]), fmt.Sprint(is["id"])
 	c.named = append(c.named, today)
 	return monthly
+}
+
+// takesMore is what is paid at once by whoever pays already: a bigger plan or an extra.
+func (c *customer) takesMore(what string, o namedSum) (monthly int64) {
+	c.t.Helper()
+	if done, a := c.presses(what, c.v, o); !done {
+		c.t.Fatalf("%s: nothing was done: %.500s", what, mainOf(a).words)
+	}
+	c.takesOver()
+	c.named = append(c.named, o.today)
+	c.paysAsNamed(what)
+	return o.monthly
+}
+
+// isNoted fails unless Stripe has this, and each page of ours says it.
+func (c *customer) isNoted(when, there, plan string) {
+	c.t.Helper()
+	c.is("PAY-R14 "+when+" Stripe has", c.saidThere(), there)
+	c.shows(when, plan)
+	c.saysTheSame(when, c.v)
 }
 
 // taken are the sums that Stripe took of them, the oldest first, and the card of each.
@@ -176,15 +228,6 @@ func (c *customer) hasInvoices(when string, days ...string) {
 	}
 }
 
-// stops cancels the plan, which goes on until the month is over.
-func (c *customer) stops() {
-	c.t.Helper()
-	c.cancels(c.v)
-	c.is("PAY-AC25 cancelled Stripe has", c.saidThere(), "Big; then nothing")
-	c.shows("cancelled", "Big")
-	c.saysTheSame("cancelled", c.v)
-}
-
 // livesHere is their time with the service: up to the day before they leave, with a plan that goes on.
 func livesHere(t *testing.T) *customer {
 	t.Helper()
@@ -197,62 +240,70 @@ func livesHere(t *testing.T) *customer {
 	who.shows("signed up", "Start")
 	who.collects()
 
+	who.visitorsCome("on the first plan", false)
+
 	// The first payment.
-	monthly := who.paysFor("small")
+	monthly := who.paysOn(who.opensPay(who.v, "small"), "is on the Small plan now")
 	who.paysAsNamed("with the first payment")
-	who.shows("paid", "Small")
-	// T25 comes here: they add the emails and pay for them.
+	who.isNoted("paid", "Small", "Small")
+	who.visitorsCome("with the emails of the plan", true)
+
+	// Email beside it.
+	who.passes(time.Hour)
+	monthly += who.takesMore("PAY-AC16 with email", who.offersExtra(who.v, "mail"))
+	who.isNoted("with email", "Email, Small", "Small")
 
 	who.turns(time.April)
 	who.named = append(who.named, monthly)
 	who.paysAsNamed("a month later")
 
-	// A bigger plan, at once.
+	// Email is stopped, kept and stopped again. The bigger plan after it leaves that as it is.
+	who.passes(24 * time.Hour)
+	who.stops(who.v, "Email")
+	who.isNoted("with email stopped", "Email, Small; then Small", "Small")
+	who.passes(time.Hour)
+	who.keepsExtra(who.v, "Email")
+	who.isNoted("with email kept", "Email, Small", "Small")
+	who.passes(time.Hour)
+	who.stops(who.v, "Email")
 	who.itIs(at(2027, 4, 10, 9, 0))
-	o := who.offers(who.v, "big")
-	if done, a := who.presses("PAY-AC13 to Big", who.v, o); !done {
-		t.Fatalf("PAY-AC13 to Big nothing was done: %.500s", mainOf(a).words)
-	}
-	who.takesOver()
-	who.named = append(who.named, o.today)
-	who.paysAsNamed("with the bigger plan")
-	who.shows("with the bigger plan", "Big")
+	monthly = who.takesMore("PAY-AC13 with the bigger plan", who.offers(who.v, "big"))
+	who.isNoted("with the bigger plan", "Big, Email; then Big", "Big")
 
 	// A smaller one for the 1st, and then they stay after all.
 	who.passes(48 * time.Hour)
 	who.goesDown(who.v, "small")
-	who.is("PAY-AC14 noted Stripe has", who.saidThere(), "Big; then Small")
-	who.shows("with a smaller one noted", "Big")
+	who.isNoted("with a smaller one noted", "Big, Email; then Small", "Big")
 	who.passes(time.Hour)
 	who.keeps(who.v)
-	who.is("PAY-AC14 taken back Stripe has", who.saidThere(), "Big")
-	who.shows("with that taken back", "Big")
+	who.isNoted("with that taken back", "Big, Email; then Big", "Big")
 	// T27 comes here: on the 1st the card is refused, the page says so, and they pay after it.
 
 	// Another card. Then they cancel, and stay after all: the button is that of the page of payment.
 	who.passes(24 * time.Hour)
-	who.hasInvoices("in April", "March 20", "April 1", "April 10")
+	who.hasInvoices("in April", "March 20", "March 20", "April 1", "April 10")
 	who.changesTheCard(stripetest.Good, stripetest.Slow)
 	who.passes(24 * time.Hour)
-	who.stops()
+	who.cancels(who.v)
+	who.isNoted("cancelled", "Big, Email; then nothing", "Big")
 	who.passes(24 * time.Hour)
 	who.lands(who.v, who.v.press(who.bill(who.v), keepPlan, nil))
-	who.is("PAY-AC25 kept Stripe has", who.saidThere(), "Big")
-	who.shows("kept", "Big")
-	who.saysTheSame("kept", who.v)
+	who.isNoted("kept", "Big, Email; then Big", "Big")
 	who.paysAsNamed("cancelled and kept")
 
 	who.turns(time.May)
-	who.named = append(who.named, o.monthly)
+	who.named = append(who.named, monthly)
 	who.paysAsNamed("after the month in which they stayed")
-	who.shows("after the month in which they stayed", "Big")
-	who.hasInvoices("in May", "March 20", "April 1", "April 10", "May 1")
-	if _, got := who.taken(); !slices.Equal(got, []string{"4242", "4242", "4242", "7726"}) {
+	who.isNoted("after the month in which they stayed", "Big", "Big")
+	who.hasInvoices("in May", "March 20", "March 20", "April 1", "April 10", "May 1")
+	who.visitorsCome("without the extra, on a plan with emails", true)
+	if _, got := who.taken(); !slices.Equal(got, []string{"4242", "4242", "4242", "4242", "7726"}) {
 		t.Errorf("PAY-AC24 the sums were taken from the cards %q, want the last one from the new card", got)
 	}
 
 	// Everything along.
 	who.itIs(at(2027, 5, 11, 9, 0))
+	had := len(lettersTo(letters, nora))
 	file := inTheZip(t, who.v.loads(who.v.makesFile(nil)).body)
 	for _, want := range []string{"Harbour quotes", herWords, nora} {
 		if !strings.Contains(file, want) {
@@ -264,7 +315,7 @@ func livesHere(t *testing.T) *customer {
 			t.Errorf("PAY-R20 the file has %q, which isn't theirs", no)
 		}
 	}
-	mailTo(t, letters, nora, 2).Says(t, "Your export is ready", harbour)
+	mailTo(t, letters, nora, had+1).Says(t, "Your export is ready", harbour)
 	who.settled()
 	return who
 }
@@ -274,7 +325,8 @@ func (c *customer) leaves() {
 	c.t.Helper()
 	t := c.t
 	c.v.asksToRemove().saysAll(t, "PAY-R21 with a plan that goes on", payFirst)
-	c.stops()
+	c.cancels(c.v)
+	c.isNoted("cancelled", "Big; then nothing", "Big")
 	c.v.removesIt(harbour).saysAll(t, "PAY-AC36", harbour+" is deleted", "Your own account is still here.")
 	c.settled()
 	c.isLeft(t, "deleted", c.acme, false)
@@ -290,7 +342,7 @@ func (c *customer) leaves() {
 
 // theirs are the words that nobody but they brought.
 func (c *customer) theirs() []string {
-	return []string{c.acme, harbour, "Harbour quotes", nora, herBooks, c.ada.ID, c.form, "zz-harbour", c.at.customer, c.at.subscription}
+	return []string{c.acme, harbour, "Harbour quotes", "Harbour tours", nora, herBooks, c.ada.ID, c.form, c.list, "zz-harbour", c.at.customer, c.at.subscription}
 }
 
 // noFileHas fails where a file of an organization, or one that was made for an owner, is theirs or
@@ -386,11 +438,13 @@ func TestACustomerFromTheSignUpToTheLastClick(t *testing.T) { // PAY-R14, PAY-R2
 
 // TestACustomerWhoStopsPayingStays: the last day that was paid passes, and from its midnight on they are
 // on the first plan with all that they have, their invoices too. Nothing more is taken and nobody
-// writes to them. Months later they pay again, as the same customer.
-func TestACustomerWhoStopsPayingStays(t *testing.T) { // PAY-AC25, PAY-AC23, PAY-R8, PAY-R14, design E9, E22
+// writes to them; messages arrive, and no email goes out about them. Months later they pay for email
+// alone, as the same customer, stop that too, and its last day passes as well.
+func TestACustomerWhoStopsPayingStays(t *testing.T) { // PAY-AC25, PAY-AC23, PAY-AC16, PAY-AC19, PAY-AC21, PAY-D6, PAY-R7, PAY-R8, PAY-R14, design E9, E22
 	t.Parallel()
 	c := livesHere(t)
-	c.stops()
+	c.cancels(c.v)
+	c.isNoted("cancelled", "Big; then nothing", "Big")
 	c.settled()
 	changed, letters, customer := c.writes(), len(newLetters(c.letters)), c.at.customer
 	c.itIs(at(2027, 5, 31, 23, 59))
@@ -403,7 +457,7 @@ func TestACustomerWhoStopsPayingStays(t *testing.T) { // PAY-AC25, PAY-AC23, PAY
 		c.is(fmt.Sprintf("PAY-R8 on June 1 at %d they have", hour), c.has(c.acme), onStart)
 		c.saysTheSame(fmt.Sprintf("on June 1 at %d", hour), c.v)
 	}
-	days := []string{"March 20", "April 1", "April 10", "May 1"}
+	days := []string{"March 20", "March 20", "April 1", "April 10", "May 1"}
 	for _, to := range []time.Month{time.June, time.July} {
 		c.turns(to)
 		c.paysAsNamed("in " + to.String())
@@ -422,14 +476,35 @@ func TestACustomerWhoStopsPayingStays(t *testing.T) { // PAY-AC25, PAY-AC23, PAY
 			t.Error("PAY-R8 the message that they had is not there any more")
 		}
 	})
-	thanked(t, "a visitor after it", writes(t, c.hosted, 7, "/f/"+c.form, chrome, "message=zz-harbour+is+still+here"))
+	c.visitorsCome("on the first plan again", false)
 
-	c.paysFor("small")
+	monthly := c.paysOn(c.opensExtra(c.v, "mail"), emailIsOn)
 	c.is("PAY-R14 it is paid again by the customer", c.at.customer, customer)
-	c.paysAsNamed("paid again")
-	c.shows("paid again", "Small")
-	c.saysTheSame("paid again", c.v)
-	c.hasInvoices("paid again", append(days, "July 2")...)
+	days = append(days, "July 2")
+	c.isNoted("with email alone", "Email", "Start")
+	c.is("PAY-D6 with email alone they have", c.has(c.acme), mailOnMain)
+	c.visitorsCome("with email alone", true)
+	c.stops(c.v, "Email")
+	c.isNoted("with email alone, and stopped", "Email; then nothing", "Start")
+	c.keepsExtra(c.v, "Email")
+	c.isNoted("with email alone, and kept", "Email", "Start")
+	c.turns(time.August)
+	c.named, days = append(c.named, monthly), append(days, "August 1")
+	c.stops(c.v, "Email")
+	c.itIs(at(2027, 8, 31, 23, 59))
+	c.visitorsCome("in the last minute of email", true)
+	c.itIs(at(2027, 9, 1, 0, 0))
+	c.visitorsCome("in the first minute without", false)
+	c.turns(time.September)
+	c.shows("without email", "Start")
+	c.saysTheSame("without email", c.v)
+	c.paysAsNamed("without email")
+	c.hasInvoices("without email", days...)
+	for _, one := range c.unsent { // the first of them came in March, before anything was paid
+		if n := emailed(c.letters, one); n != 0 {
+			t.Errorf("PAY-AC19 of %s no email went out then, and %d did later", one, n)
+		}
+	}
 }
 
 // TestACopyFromBeforeSomebodyLeft: the whole service is put back from it. They are there again as
@@ -444,7 +519,7 @@ func TestACopyFromBeforeSomebodyLeft(t *testing.T) { // PAY-R14, PAY-AC37, PAY-D
 	c.leaves()
 	c.passes(24 * time.Hour)
 
-	is := &customer{counter: c.putBack(folder), form: c.form, named: c.named, at: c.at}
+	is := &customer{counter: c.putBack(folder), form: c.form, list: c.list, named: c.named, at: c.at}
 	is.v = is.browser()
 	is.v.root = rootOf(is.acme)
 	is.v.lands(is.v.signsIn(nora, hers))

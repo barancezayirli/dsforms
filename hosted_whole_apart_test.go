@@ -175,7 +175,7 @@ func TestAServiceThatSellsNothingHasNoAddressOfPaying(t *testing.T) { // PAY-R24
 		t.Fatalf("PAY-AC23 there are the invoices %q, want one", saidOf(rows))
 	}
 	_, invoice, _ := strings.Cut(rows[0].file, invoicesAt)
-	ids := strings.NewReplacer("{plan}", c.product["big"], "{invoice}", invoice, "/*", "/any")
+	ids := strings.NewReplacer("{plan}", c.product["big"], "{invoice}", invoice, "{extra}", c.product["mail"], "/*", "/any")
 	all := []string{"POST " + newsAt}
 	for _, name := range c.everyRoute() { // and not those alone that a service without Stripe lacks
 		if method, path, _ := strings.Cut(name, " "); strings.HasPrefix(path, "/admin/plan/") && method != "*" {

@@ -16,7 +16,8 @@ The commits with `Tests: T31`. Written while T24 to T27, T29 and T30 are being b
 | R14: a journey by chance | `hosted_journey_test.go`, `_steps_test.go`, `_true_test.go` |
 | R14, D7: a year with twelve payments on the 1st | `hosted_year_test.go` |
 | R14: two organizations of one owner at the same moment; the service put back from an older copy (E24) | `hosted_whole_test.go` |
-| R14, R20 to R22: one customer by the pages alone, from the sign-up over a payment, a bigger plan, a smaller one noted and taken back and the file with everything to the deletion of the organization and the account. Stripe took each sum that a page named and no other; then no row, file, page or email has anything of them, and no night asks Stripe of them | `hosted_customer_test.go` |
+| R14, R20 to R22: one customer by the pages alone, from the sign-up over a payment, email added beside it, stopped, kept and stopped again, a bigger plan with which it stays stopped, a smaller one noted and taken back, another card, where receipts go, the file of each invoice, a plan cancelled and kept, the last day of email and the file with everything to the deletion of the organization and the account. Stripe took each sum that a page named and no other; then no row, file, page or email has anything of them, and no night asks Stripe of them | `hosted_customer_test.go` |
+| AC25, AC16, AC19, AC21, R7: whoever stops paying is on the first plan from midnight on, with all that they have. Later they pay for email alone, stop, keep and stop that, and its last day passes. Whoever writes or joins a waitlist while there are no emails is thanked and is there, no email goes out, and none comes later | `TestACustomerWhoStopsPayingStays`, `hosted_customer_test.go` |
 | R14, E24: the same service put back from a copy from before they left: on the first plan, nothing taken, nothing asked to be changed; they can pay or leave again | `hosted_customer_test.go` |
 | R14, R5: the invoices of two organizations, each page of the plan, and the addresses, ways back and forms of one in the session of the other | `hosted_whole_apart_test.go` |
 | R24, R4, AC5: no address below the plan, nor that of the news, on a service without Stripe, on one that has it no more, and on an install | `hosted_whole_apart_test.go`, by the routes of the program |
@@ -26,9 +27,15 @@ The commits with `Tests: T31`. Written while T24 to T27, T29 and T30 are being b
 
 J4 (T22) is in `hosted_buys_anew_test.go`, which came with phase-3/J4: on the 1st the plan that was ended is over at 00:00, and Stripe ends it at 10:00; whoever wants to buy in between is sent back. It is red until its build is merged. J1, J2 and J3 were red and are green since the builds of T21 and T22.
 
+Three finds of the journeys are red until the product is mended, the first two in `hosted_journey_found_test.go`:
+
+- `TestAPlanThatHasJustEndedOwesNothing` (T24, T25): the page of a plan or an extra that finds the subscription ended says that a payment is missing, and has no way to buy. Opened again it is right.
+- `TestWhatStripeTookIsNotShownAsUndone` (T24, T25): Stripe took what was chosen, and can't be read in the look right after it. The page then shows what was before, without a word. `finish` forgets the choice before the look that takes it over (`askAll`), so nothing asks again either. In the test Stripe no news comes of a schedule; whether the real one sends any then isn't checked here.
+- `TestHalfACentOfTheDaysLeftIsCountedUp` (T22, `internal/pay/first_test.go`): where what is left of a month comes to exactly half a cent, `pay.DaysLeft` divides first and is sometimes a cent below what the payment page of the test Stripe asks for. How the real one rounds an exact half isn't recorded.
+
 The rest is green from the start. Each was held against a broken program: one customer for all, no look at Stripe's list at night, a setting that is logged, a token that opens a page, no guard against other sites, Stripe's answer in the log, a gap on the 1st.
 
-The one customer, the copy, the two organizations and the service without Stripe were held against six: Stripe's news kept for ever, a subscription that the deletion doesn't end, a file that it leaves, no look at Stripe, the addresses of paying without Stripe, and an offer that counts in any organization. Each made at least one of them red. That no page shows an invoice of the other holds today because no page shows one: it begins to count with T26.
+The one customer, the copy, the two organizations and the service without Stripe were held against six: Stripe's news kept for ever, a subscription that the deletion doesn't end, a file that it leaves, no look at Stripe, the addresses of paying without Stripe, and an offer that counts in any organization. Each made at least one of them red. That no page shows an invoice of the other counts since T26: the files of each organization are counted, and none leads out of the other.
 
 What names a customer longest is what Stripe told of them: 30 days (design §1), and the test looks after that.
 
@@ -50,6 +57,8 @@ What names a customer longest is what Stripe told of them: 30 days (design §1),
 - 800 journeys took under 5 minutes on a busy computer, without `-race`: 30,000 nights, 1,900 payments, 1,100 second subscriptions, 2,200 lost and 2,200 late news, 3,100 stops and kills, 455 payments that went back whole and 87 in part, 40 months that weren't paid.
 - **A new step** is a function in `hosted_journey_steps_test.go` that picks by chance and gives a `deed`, or nil where it can't be done now. It goes into `chances`, into `whileHeld` when it can come while Stripe is asked, and its name into `mustHappen`. What makes it more likely stands beside it (`state`). What has to be true for it goes into `hosted_journey_true_test.go`.
 - Its measure: 200 journeys against older builds of T21 find their faults by themselves. At a4ca5683: a night that deletes what a payment nobody has seen has room for (103, 122, 123), the paid subscription ended and the unpaid one kept (67), a sum given back that is wrong (17, 190). At the first build the second of these comes in 15 of 200.
+- Of what is paid it chooses another plan, adds, stops and keeps email, cancels and keeps the plan, picks another card and asks for the receipts. A press that names a sum takes that sum once or none, also with trouble at Stripe. What the page said after a press that ends or keeps something is what Stripe has a day later; where it says that it is being confirmed, nothing is held.
+- Chance starts at 115, so that the first three come to a payment, a second one, a refused card, a turn of the month, a killed program, money that goes back, a cancelled plan, email added and another plan chosen.
 - What isn't in it: opened databases are never closed for being idle, and what comes back each minute runs for 15 seconds of each wait. Both took most of the time.
 
 ## With Stripe beside the tests of phase 2
@@ -66,9 +75,7 @@ Run on December 25 with phase-3/J4 merged, 4 minutes at a load of 70 to 100: all
 
 ## Still to come, with the tasks that are merged later
 
-- T25: in `livesHere` (`hosted_customer_test.go`) at "T25 comes here", the emails are added after the first payment, and the sums of the months grow.
 - T27: at "T27 comes here", the card is refused on May 1, the page says so, and they pay after it.
-- T26: at "T26 comes here", another card, and the list of the invoices with the sums in `named`. `leaves` cancels by the page of the first plan until T26 has a button for it. The list is walked by `pagesOfPaying` in `hosted_whole_apart_test.go` as soon as a page links to it.
-- The journey by chance has no step yet for a change of plan (T24) and for deleting (T29), nor for T25 to T27. What is paid once (`isPaidOnce`) has to know a part of a month first.
+- The journey by chance has no step yet for a payment that fails (T27) and for deleting (T29).
 - `notHere` in `e2e/every-service-page.spec.ts` has no payment page left (R24). Phone, dark and long foreign names come by the list of pages itself.
 - The long run, once the builders are done.

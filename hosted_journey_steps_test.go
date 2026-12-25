@@ -60,6 +60,10 @@ var chances = []struct {
 	{5, cancelsThePlan, func(now state) int { return 1 + 2*now.paid }},
 	{4, keepsThePlan, func(now state) int { return 1 + 4*now.ending }},
 	{2, asksForTheReceipts, nil},
+	{5, addsEmail, nil},
+	{4, stopsEmail, func(now state) int { return 1 + 5*now.mail }},
+	{4, keepsEmail, func(now state) int { return 1 + 12*now.mailEnds }},
+	{5, choosesAnother, func(now state) int { return 1 + now.paid }},
 }
 
 // state is what is going on: of how many organizations it is so now. By chance alone the steps that
@@ -71,19 +75,26 @@ type state struct {
 	poor   int // the card will be refused
 	late   int // the month isn't paid
 	paid   int // it is paid and goes on, with a good card
+
+	mail, mailEnds int // email is paid and goes on, or ends
 }
 
 func (j *journey) isGoingOn() (now state) {
 	for id := range j.owners {
 		alive := j.paidNow(id)
 		if slices.Contains(slices.Collect(maps.Values(j.messages(id))), "waits") {
-			if len(alive) > 0 {
+			if slices.ContainsFunc(alive, func(b bought) bool { return b.plan != "Start" }) {
 				now.unseen++
 			} else {
 				now.waits++
 			}
 		}
 		for _, b := range alive {
+			if b.mailStops() {
+				now.mailEnds++
+			} else if b.mail {
+				now.mail++
+			}
 			switch {
 			case b.status == "past_due":
 				now.late++
@@ -100,7 +111,8 @@ func (j *journey) isGoingOn() (now state) {
 }
 
 // whileHeld are those that can happen while a request to Stripe is held.
-var whileHeld = []func(j *journey) *deed{opensAWay, pressesAnOldTab, paysAtStripe, comesBack, leavesThePage, looksAtThePlan, endsAtStripe, cancelsThePlan, keepsThePlan}
+var whileHeld = []func(j *journey) *deed{opensAWay, pressesAnOldTab, paysAtStripe, comesBack, leavesThePage, looksAtThePlan, endsAtStripe, cancelsThePlan, keepsThePlan,
+	addsEmail, stopsEmail, keepsEmail, choosesAnother}
 
 // mustHappen is what has to come in so many journeys: in enough of them all there is.
 func mustHappen(journeys uint64) []string {
@@ -114,7 +126,8 @@ func mustHappen(journeys uint64) []string {
 	for _, one := range []string{"opens a way to pay", "presses an old tab", "pays at Stripe", "comes back", "leaves the payment page", "looks at the plan", "time passes", "the month turns",
 		"the program stops", "the program is killed", "ends it at Stripe", "ends it with the month", "takes the end back", "gets money back", "pays for another", "the price changes",
 		"messages wait", "a card that will be refused", "a card that is good", "Stripe is away", "Stripe is there again",
-		"goes to the card", "cancels the plan", "keeps the plan", "asks for the receipts", "came to: a plan that was cancelled here", "came to: a plan that was kept here"} {
+		"goes to the card", "cancels the plan", "keeps the plan", "asks for the receipts", "adds email", "stops email", "keeps email", "chooses another plan",
+		"came to: a plan that was cancelled here", "came to: a plan that was kept here", "came to: email that was stopped here", "came to: email that was kept here"} {
 		all = append(all, one)
 	}
 	slices.Sort(all)
@@ -360,7 +373,7 @@ func cancelsThePlan(j *journey) *deed {
 		if asked.buttonOf(cancelPlan) == nil {
 			return // somebody else was quicker
 		}
-		j.wishes(id, true, func() (answer, bool) {
+		j.wishes(id, thePlan, true, func() (answer, bool) {
 			path, form := v.fills(asked, cancelPlan, nil)
 			return j.sends(id, v, path, form)
 		})
@@ -379,7 +392,7 @@ func keepsThePlan(j *journey) *deed {
 		if !ok || page.buttonOf(keepPlan) == nil {
 			return
 		}
-		j.wishes(id, false, func() (answer, bool) {
+		j.wishes(id, thePlan, false, func() (answer, bool) {
 			path, form := v.fills(page, keepPlan, nil)
 			return j.sends(id, v, path, form)
 		})
@@ -390,19 +403,165 @@ func asksForTheReceipts(j *journey) *deed {
 	return onThePage(j, "asks for the receipts", "%s has the receipts of %s sent to them", sendToMe, func(string, *visitor, answer) {})
 }
 
-// wish is what the page said after somebody had cancelled or kept a plan.
-type wish struct {
-	of   string // the subscription
-	at   time.Time
-	ends bool
+// ofEmail is the row of the extra on the page of the plan, where there is one.
+func (j *journey) ofEmail(page answer) (row answer, there bool) {
+	if !strings.Contains(page.body, `data-extra="`+j.product["mail"]+`"`) {
+		return row, false
+	}
+	return page.rowOf(j.t, "Email"), true
 }
 
-// itDidNot are the words with which a page says that a press to cancel or to keep did nothing.
-var itDidNot = []string{"could not be", "Your new month has begun", "Your plan has ended"}
+// addsEmail alone, by the payment page, or at once beside what is paid.
+func addsEmail(j *journey) *deed {
+	id := j.organization()
+	by := picks(j, j.owners[id])
+	return &deed{name: "adds email", says: fmt.Sprintf("%s wants email for %s", by.name, j.called(id)), do: func() {
+		v := by.as()
+		page, ok := j.shows(id, v, v.root+"/admin"+j.extraAt("mail"))
+		if !ok {
+			return
+		}
+		if page.buttonOf(goOn) == nil {
+			j.takesAtOnce(id, v, page, addFor, emailIsOn)
+			return
+		}
+		path, form := v.fills(page, goOn, nil)
+		today, _, _ := strings.Cut(page.said(j.t, "Today"), ",")
+		one := openTab{by: by, path: path, form: form, sum: centsIn(j.t, strings.TrimPrefix(today, "$"))}
+		j.mu.Lock()
+		j.tabs[id] = append(j.tabs[id], one)
+		j.mu.Unlock()
+		j.press(id, v, one)
+	}}
+}
 
-// wishes notes what the page says after a press, where that is certain: no other press of the kind
-// was under way, and one subscription was there. The page has it as they wished, or says why not.
-func (j *journey) wishes(id string, ends bool, press func() (answer, bool)) {
+// takesAtOnce presses the button that begins so and names a sum: that sum is taken once, or none.
+// Where the page after it has these words, it was.
+func (j *journey) takesAtOnce(id string, v *visitor, page answer, begins, done string) {
+	at := slices.IndexFunc(buttonsOf(page), func(one string) bool { return strings.HasPrefix(one, begins) })
+	if at < 0 {
+		return // it can't be chosen now
+	}
+	button := buttonsOf(page)[at]
+	named, had := centsIn(j.t, strings.TrimPrefix(button, begins+"$")), map[string]bool{}
+	for _, p := range j.payments(id) {
+		had[p.charge] = true
+	}
+	j.wishes(id, theRest, false, func() (answer, bool) {
+		path, form := v.fills(page, button, nil)
+		a, ok := j.sends(id, v, path, form)
+		if !ok || j.wire.wentWrong() { // or something else was paid meanwhile
+			return a, ok
+		}
+		var more []int64
+		for _, p := range j.payments(id) {
+			if !had[p.charge] {
+				more = append(more, p.sum)
+			}
+		}
+		if len(more) > 1 || len(more) == 1 && more[0] != named || strings.Contains(a.words, done) && len(more) == 0 && named >= 50 {
+			j.t.Errorf("PAY-AC13, PAY-AC16 the button of %s was %q, and there was taken %v: %.300s", j.called(id), button, more, mainOf(a).words)
+		}
+		return a, ok
+	})
+}
+
+// stopsEmail says yes to the question too.
+func stopsEmail(j *journey) *deed { return pressesEmail(j, "stops email", stopsIt, true) }
+
+func keepsEmail(j *journey) *deed { return pressesEmail(j, "keeps email", keepsIt, false) }
+
+func pressesEmail(j *journey, name, button string, stops bool) *deed {
+	id := j.organization()
+	if one := j.alive(id); one == nil || !one.mail || one.mailStops() == stops {
+		return nil
+	}
+	by := picks(j, j.owners[id])
+	return &deed{name: name, says: fmt.Sprintf("%s %s of %s", by.name, name, j.called(id)), do: func() {
+		v := by.as()
+		page, ok := j.shows(id, v, v.root+"/admin/plan")
+		if !ok {
+			return
+		}
+		if row, there := j.ofEmail(page); !there || row.buttonOf(button) == nil {
+			return
+		} else {
+			page = row
+		}
+		if stops {
+			path, form := v.fills(page, button, nil)
+			if page, ok = j.sends(id, v, path, form); !ok {
+				return
+			}
+			at := slices.IndexFunc(buttonsOf(mainOf(page)), func(one string) bool { return strings.HasPrefix(one, "Stop ") })
+			if at < 0 {
+				return // somebody else was quicker
+			}
+			button = buttonsOf(mainOf(page))[at]
+		}
+		j.wishes(id, theEmail, stops, func() (answer, bool) {
+			path, form := v.fills(page, button, nil)
+			return j.sends(id, v, path, form)
+		})
+	}}
+}
+
+// choosesAnother is a bigger plan at once, or a smaller one for the 1st.
+func choosesAnother(j *journey) *deed {
+	id, short := j.organization(), picks(j, []string{"small", "big"})
+	if j.alive(id) == nil {
+		return nil
+	}
+	by := picks(j, j.owners[id])
+	return &deed{name: "chooses another plan", says: fmt.Sprintf("%s chooses %s for %s", by.name, short, j.called(id)), do: func() {
+		v := by.as()
+		page, ok := j.shows(id, v, v.root+"/admin"+j.payFor(short))
+		if !ok {
+			return
+		}
+		for _, one := range buttonsOf(page) {
+			if strings.HasPrefix(one, "Go down ") {
+				j.wishes(id, theRest, false, func() (answer, bool) {
+					path, form := v.fills(page, one, nil)
+					return j.sends(id, v, path, form)
+				})
+				return
+			}
+		}
+		j.takesAtOnce(id, v, page, upgradeFor, " plan now.")
+	}}
+}
+
+// What a press is about: theRest is what changes the plan or adds to it.
+const (
+	thePlan = iota
+	theEmail
+	theRest
+)
+
+// wish is what the page said after somebody had cancelled or kept a plan, or stopped or kept email.
+type wish struct {
+	of    string // the subscription
+	at    time.Time
+	about int
+	ends  bool
+}
+
+// itDidNot are the words with which a page says that such a press did nothing.
+var itDidNot = []string{"could not be", "Your new month has begun", "Your plan has ended", "payment is missing"}
+
+// saysOfIt is what a page says of the plan or of email: that it ends, or that it goes on.
+func (j *journey) saysOfIt(about int, a answer) (ends, goesOn bool) {
+	if about == thePlan {
+		return strings.Contains(a.words, "Your plan ends on"), a.buttonOf(cancelPlan) != nil
+	}
+	row, there := j.ofEmail(a)
+	return there && row.buttonOf(keepsIt) != nil, there && row.buttonOf(stopsIt) != nil
+}
+
+// wishes notes what the page says after a press, where that is certain: no other press about what is
+// paid was under way, and one subscription was there. The page has it as they wished, or says why not.
+func (j *journey) wishes(id string, about int, ends bool, press func() (answer, bool)) {
 	j.mu.Lock()
 	alone := j.pressing[id] == 0
 	j.pressing[id]++
@@ -416,13 +575,17 @@ func (j *journey) wishes(id string, ends bool, press func() (answer, bool)) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	j.pressing[id]--
-	cancelled, goesOn := strings.Contains(a.words, "Your plan ends on"), a.buttonOf(cancelPlan) != nil
-	if !ok || !alone || mine != j.presses[id] || len(now) != 1 || cancelled == goesOn {
+	if !ok || !alone || about == theRest || mine != j.presses[id] || len(now) != 1 {
 		return
 	}
-	j.wished[id] = wish{of: now[0].id, at: j.now(), ends: cancelled}
-	if cancelled != ends && !slices.ContainsFunc(itDidNot, func(words string) bool { return strings.Contains(a.words, words) }) {
-		j.t.Errorf("PAY-AC25 somebody wished that the plan of %s ends: %v; the page after it has the other, and doesn't say why: %.500s", j.called(id), ends, mainOf(a).words)
+	over, goesOn := j.saysOfIt(about, a)
+	if over == goesOn || over != ends && strings.Contains(a.words, beingAsked) {
+		return // the page doesn't say yet what became of it
+	}
+	j.wished[id] = wish{of: now[0].id, at: j.now(), about: about, ends: over}
+	if over != ends && !slices.ContainsFunc(itDidNot, func(words string) bool { return strings.Contains(a.words, words) }) {
+		j.t.Errorf("PAY-AC25, PAY-AC16 somebody at %s wished that %s ends: %v; the page after it has the other, and doesn't say why: %.500s",
+			j.called(id), []string{"the plan", "email"}[about], ends, mainOf(a).words)
 	}
 }
 
@@ -482,7 +645,7 @@ func endsAtStripe(j *journey) *deed {
 func endsWithTheMonth(j *journey) *deed {
 	id := j.organization()
 	one := j.alive(id)
-	if one == nil || one.ends {
+	if one == nil || one.ends || one.scheduled { // over a schedule Stripe takes no end in this way
 		return nil
 	}
 	return &deed{name: "ends it with the month", says: "at Link the customer of " + j.called(id) + " cancels for the end of the month", do: func() {

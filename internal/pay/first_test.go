@@ -64,6 +64,37 @@ func TestTheDaysLeftCostTheSameAsOnThePaymentPage(t *testing.T) { // PAY-AC7, PA
 	}
 }
 
+// TestHalfACentOfTheDaysLeftIsCountedUp, as on the payment page of the test Stripe, at each minute of
+// a month of 30 days. It is counted here in whole numbers: a part of a second or of a cent that a
+// division leaves must not make a cent less of it. A journey by chance found it (T31 of phase 3).
+func TestHalfACentOfTheDaysLeftIsCountedUp(t *testing.T) { // PAY-AC7, PAY-R9
+	t.Parallel()
+	const month = 30 * 24 * 60 // minutes from any of June to the same of July
+	turn := time.Date(2027, time.July, 1, 10, 0, 0, 0, time.UTC)
+	halves, wrong := 0, 0
+	for left := int64(10*60 + 1); left <= month; left++ { // from June 1 at 10:00 to the last minute of June 30
+		now := turn.Add(-time.Duration(left) * time.Minute)
+		for _, cents := range []int64{700, 1100, 3300} {
+			if 2*cents*left%month != 0 || cents*left%month == 0 {
+				continue
+			}
+			halves++
+			want := (2*cents*left/month + 1) / 2
+			if got := pay.DaysLeft(pay.Money{Amount: cents, Currency: "usd"}, now); got.Amount != want {
+				if wrong++; wrong <= 3 {
+					t.Errorf("PAY-R9 on %v what is left of %d is %d.5 cents, and the page says %d, want %d", now, cents, want-1, got.Amount, want)
+				}
+			}
+		}
+	}
+	if halves == 0 {
+		t.Fatal("this tests nothing: no minute has half a cent")
+	}
+	if wrong > 0 {
+		t.Errorf("%d of %d such sums are a cent less", wrong, halves)
+	}
+}
+
 // TestTheDaysLeftNeverCostMoreThanTheMonth, nor less than nothing, on either side of a turn.
 func TestTheDaysLeftNeverCostMoreThanTheMonth(t *testing.T) { // PAY-AC7, PAY-R9
 	t.Parallel()
