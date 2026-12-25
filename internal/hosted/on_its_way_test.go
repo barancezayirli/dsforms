@@ -66,6 +66,7 @@ type asking struct {
 	*pages
 	store *slowToRead
 	mail  *answers
+	b     *Background
 	id    string // the organization's
 	by    string // who asks
 }
@@ -77,9 +78,9 @@ func newAsking(t *testing.T) *asking {
 	q := &asking{pages: p, store: &slowToRead{people: p.main}, id: id, by: ada.ID,
 		mail: &answers{asked: make(chan struct{}, 1), says: make(chan error, 1)}}
 	p.a.Store, p.a.Mailer = q.store, q.mail
-	b := NewBackground(BackgroundOptions{Main: main, Work: p.work, Now: p.now, Accounts: p.a,
+	q.b = NewBackground(BackgroundOptions{Main: main, Work: p.work, Now: p.now, Accounts: p.a,
 		Orgs: orgs.New(orgs.Options{Dir: t.TempDir(), Limits: orgs.Limits{Open: 1, Connections: 1}, Now: p.now, Work: p.work})})
-	q.Consents = p.a.Consents(b, id)
+	q.Consents = p.a.Consents(q.b, id)
 	return q
 }
 
