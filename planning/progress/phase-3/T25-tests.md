@@ -69,3 +69,4 @@ My choices:
 - Stopped in the first ten hours of a 1st it ends at once and isn't charged for that month, as T26 has it for a plan. The question says so and names no day.
 - Added in those hours, where something was noted: T24's sentence of the month that is just beginning, and no sum.
 - Kept in time and Stripe away until the extra is over there: it stays over, nothing is charged for it, and each owner and whoever runs the service are told once. The words are the builder's; they name the extra and the organization.
+- An extra around the turn of a month, in every order with what was noted: the table of `hosted_change_grid_test.go`, written up in `T26-tests.md`.
