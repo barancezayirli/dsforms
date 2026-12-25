@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/letter"
@@ -23,7 +24,16 @@ const outside = "sales@lind.example"
 // address stands, and before whoever asked goes on.
 type slowToRead struct {
 	*people
-	meanwhile atomic.Pointer[func()] // once
+	meanwhile  atomic.Pointer[func()] // once
+	undoBreaks bool                   // a bug of the program, once a link was refused
+}
+
+func (s *slowToRead) NewNoticeLink(organization, key string, until time.Time, again bool, take func() (func(), bool)) (service.NoticeLink, error) {
+	link, err := s.people.NewNoticeLink(organization, key, until, again, take)
+	if s.undoBreaks {
+		link.Undo = func() error { panic("a bug") }
+	}
+	return link, err
 }
 
 func (s *slowToRead) NoticeAddress(organization, key string) (service.NoticeAddress, error) {
@@ -214,5 +224,29 @@ func TestALinkIsOnItsWayOrNotSent(t *testing.T) { // ORG-AC36, design E17
 	}
 	if n := neither.Load(); n > 0 {
 		t.Errorf("ORG-AC36 while %d links were refused, %d of %d looks said neither that one is on its way nor that it could not be sent", many, n, looks.Load())
+	}
+}
+
+// TestASendThatBreaksIsOneThatFailed: a panic is a bug of the program, and whoever waits for the
+// email is told as of any other that did not go. It is noted in the one step that ends "on its way".
+func TestASendThatBreaksIsOneThatFailed(t *testing.T) { // ORG-AC36, ORG-AC11, ORG-AC7
+	t.Parallel()
+	q := newAsking(t)
+	const key = "zz-key"
+	var atItsEnd atomic.Bool
+	<-q.a.sendKept(key, outside, q.now().Add(time.Hour), func() error { panic("a bug") }, func() { atItsEnd.Store(q.a.sent[key].failed) })
+	if !atItsEnd.Load() {
+		t.Error("ORG-AC36 as a send that broke is on its way no more, it is not noted as failed")
+	}
+	if to, failed := q.a.couldNotSend(key, false); !failed || to != outside {
+		t.Errorf("ORG-AC11 of a send that broke it is told %q, %v, want that the email to %s could not be sent", to, failed, outside)
+	}
+
+	// The link of a form's address: the mail server refuses it, and then the program breaks.
+	q.store.undoBreaks = true
+	q.asks()
+	q.answered(errRefused)
+	if c := q.stands(); c.LinkOut || !c.Failed {
+		t.Errorf("ORG-AC36 after a send that broke the page says %+v, want that the link could not be sent", c)
 	}
 }
