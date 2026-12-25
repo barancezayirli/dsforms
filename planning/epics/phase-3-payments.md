@@ -258,7 +258,7 @@ Produces: nothing
 - [x] PAY-AC40
 
 ### T24 · Change the plan: more now, less later
-Status: todo
+Status: done
 Covers: PAY-R8, PAY-R10, PAY-R5, PAY-AC6, PAY-AC13, PAY-AC14
 Depends on: T22
 Touches: internal/hosted, internal/handler, templates, e2e
@@ -293,9 +293,9 @@ Produces: the page that names a sum and then takes exactly it, for T25
 - PAY-R10: held by the cases of PAY-AC6
 
 #### Criteria
-- [ ] PAY-AC6
-- [ ] PAY-AC13
-- [ ] PAY-AC14
+- [x] PAY-AC6
+- [x] PAY-AC13
+- [x] PAY-AC14
 
 ### T25 · Extras: add email, stop it
 Status: todo
@@ -453,7 +453,7 @@ Produces: `takeout.Write`; the "Data" tab of an organization's settings
 - [x] PAY-AC41
 
 ### T29 · Delete an organization
-Status: todo
+Status: done
 Covers: PAY-R21, PAY-AC36, PAY-AC37
 Depends on: T21, T28
 Touches: internal/orgs, internal/service, internal/hosted, internal/takeout, internal/roles, internal/cli, hosted.go, templates, e2e
@@ -488,8 +488,8 @@ Produces: `orgs.Remove(id)`
 - PAY-R21: held by the cases of PAY-AC36, PAY-AC37
 
 #### Criteria
-- [ ] PAY-AC36
-- [ ] PAY-AC37
+- [x] PAY-AC36
+- [x] PAY-AC37
 
 ### T30 · Delete your account
 Status: done

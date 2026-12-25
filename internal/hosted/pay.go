@@ -316,6 +316,8 @@ func (o *Organization) toPaymentPage(w http.ResponseWriter, r *http.Request, c c
 	switch {
 	case err == nil:
 		http.Redirect(w, r, url, http.StatusSeeOther)
+	case errors.Is(err, service.ErrNotFound) || errors.As(err, new(mayNot)):
+		o.failed(w, r, err)
 	case errors.Is(err, errPaid):
 		http.Redirect(w, r, o.Root+"/admin/plan?"+paidMark+"=1", http.StatusSeeOther)
 	case errors.Is(err, errChanged):
@@ -330,9 +332,12 @@ func (o *Organization) toPaymentPage(w http.ResponseWriter, r *http.Request, c c
 // a new one, after whatever was open before was ended. wasOpen says that somebody was led to a
 // page before, which may have been paid.
 func (o *Organization) openPage(ctx context.Context, r *http.Request, c choice) (url string, wasOpen bool, err error) {
-	release, ok := o.Behind.turnIn(ctx, o.Behind.paying.turns, o.ID)
-	if !ok {
+	release, err := o.payTurn(ctx, r, o.Behind.paying.turns, nil)
+	if errors.Is(err, errNoTurn) {
 		return "", true, ctx.Err() // another press is at it, which may be led there
+	}
+	if err != nil {
+		return "", false, err
 	}
 	defer release()
 	url, key, wasOpen, err := o.wayTo(ctx, r, c)
@@ -454,7 +459,7 @@ func (b *Background) endPage(ctx context.Context, kept service.Checkout, order p
 	if page == "" && kept.Key != "" && order.Customer != "" {
 		found, err := b.o.Till.Checkout(ctx, kept.Key, order)
 		switch {
-		case errors.Is(err, pay.ErrRequest): // Stripe would make none, so none was there
+		case errors.Is(err, pay.ErrRequest), errors.Is(err, pay.ErrBeside): // Stripe would make none, so none was there
 		case err != nil:
 			return err
 		default:

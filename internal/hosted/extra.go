@@ -2,6 +2,7 @@ package hosted
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net/http"
 	"slices"
@@ -319,13 +320,18 @@ func (o *Organization) firstExtra(w http.ResponseWriter, r *http.Request, x serv
 
 // moreExtra answers the page of an extra for whoever pays already.
 func (o *Organization) moreExtra(ctx context.Context, w http.ResponseWriter, r *http.Request, x service.Extra) {
-	release, held, err := o.looked(ctx)
+	release, away, err := o.looked(ctx, r)
 	defer release()
-	post, away := r.Method == http.MethodPost, err != nil
-	if post && !held {
+	post, noTurn := r.Method == http.MethodPost, errors.Is(err, errNoTurn)
+	switch {
+	case err != nil && !noTurn:
+		o.failed(w, r, err)
+		return
+	case post && noTurn:
 		o.notDone(w, r)
 		return
 	}
+	away = away || noTurn
 	t, err := o.terms()
 	if err != nil {
 		o.Broke(w, err)
@@ -487,10 +493,14 @@ func (o *Organization) inTurn(w http.ResponseWriter, r *http.Request, id string,
 	ctx, done := o.forStripe(r, payTime)
 	defer done()
 	// Where Stripe doesn't answer, what was chosen is written down all the same.
-	release, held, _ := o.looked(ctx)
+	release, _, err := o.looked(ctx, r)
 	defer release()
-	if !held {
+	switch {
+	case errors.Is(err, errNoTurn):
 		o.notDone(w, r)
+		return
+	case err != nil:
+		o.failed(w, r, err)
 		return
 	}
 	t, err := o.terms()

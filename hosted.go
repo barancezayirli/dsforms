@@ -415,11 +415,7 @@ type inOrganization struct {
 }
 
 func (o inOrganization) Who(userID string) (roles.Who, error) {
-	role, err := o.main.Role(o.id, userID)
-	if err != nil {
-		return roles.Who{}, err
-	}
-	return roles.As(role), nil
+	return ofservice.Who(o.main, o.id, userID)
 }
 
 func (o inOrganization) Organization() (string, []string, error) {

@@ -52,8 +52,12 @@ func (o *Organization) Billing(w http.ResponseWriter, r *http.Request) {
 	// Whoever comes back from the page of the card sees at once what was chosen there.
 	if r.URL.Query().Get("from") == fromCard {
 		if standing, err := o.Main.Standing(o.ID); err == nil && paid(standing, o.Behind.now()) {
-			release, _, _ := o.looked(ctx) // without an answer what is known stays
+			release, _, err := o.looked(ctx, r) // without an answer what is known stays
 			release()
+			if err != nil && !errors.Is(err, errNoTurn) {
+				o.failed(w, r, err)
+				return
+			}
 		}
 	}
 	t, err := o.terms()
@@ -373,10 +377,14 @@ func (o *Organization) Cancel(w http.ResponseWriter, r *http.Request) {
 	defer done()
 	// Where Stripe doesn't answer, the end is written down all the same, and a later look does
 	// it.
-	release, held, _ := o.looked(ctx)
+	release, _, err := o.looked(ctx, r)
 	defer release()
-	if !held { // without the organization's turn nothing is written
+	switch {
+	case errors.Is(err, errNoTurn): // without the organization's turn nothing is written
 		o.back(w, r, o.billingPage(), "error", couldNotBe)
+		return
+	case err != nil:
+		o.failed(w, r, err)
 		return
 	}
 	t, err := o.terms()

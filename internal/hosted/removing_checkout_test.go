@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"sync"
 	"testing"
 	"time"
@@ -317,6 +319,129 @@ func TestAPageThatIsOverHoldsNothingBack(t *testing.T) { // PAY-AC37, design E18
 			s.sleeps(r)
 			s.is("PAY-AC37 there are", s.money(customers[0]), "0 taken, 0 back")
 			s.hasWritten("where "+what, 0)
+		})
+	}
+}
+
+// slowForm is a form that comes once it is sent.
+type slowForm struct{ sent <-chan struct{} }
+
+func (f slowForm) Read([]byte) (int, error) {
+	<-f.sent
+	return 0, io.EOF
+}
+
+// TestNoPageIsOpenedOnceTheDeletionHasBegun: another owner pressed "Go on to payment" while the
+// organization was still there, and gets the turn once the page that was open is closed. They are
+// answered as for one that isn't there, as by any press that comes later.
+func TestNoPageIsOpenedOnceTheDeletionHasBegun(t *testing.T) { // PAY-AC37, PAY-R21, PAY-AC15, design E7, E18
+	t.Parallel()
+	for what, short := range map[string]string{"the same choice again": "small", "another choice": "big"} {
+		for when, waits := range map[string]bool{"waiting for the turn": true, "after the closing": false} {
+			t.Run(what+", "+when, func(t *testing.T) {
+				t.Parallel()
+				atTheTill(t, func(t *testing.T, b *buyer) {
+					first := b.ofStripe("before the deletion", b.goesOn(ada, "small"))
+					b.opens(mia, b.payFor(short)) // which names the prices
+					sent, answer := make(chan struct{}), make(chan got, 1)
+					go func() { answer <- b.sendsAt(0, mia, "POST", b.payFor(short), slowForm{sent}) }()
+					support.Passes(time.Second)
+					closed, letGo := b.stripe.Holds("POST /v1/checkout/sessions/*/expire")
+					b.must(b.r.deletes(0))
+					<-closed
+					if b.pageOf(first.id).status != "expired" || len(answer) != 0 {
+						t.Fatal("the page is still open, or the press is answered already, so this tests nothing")
+					}
+					if !waits {
+						letGo()
+						support.Passes(time.Second)
+					}
+					close(sent)
+					support.Passes(time.Second)
+					letGo()
+					g := <-answer
+					b.r.settled()
+					b.onlyOpen("once it is deleted", "")
+					if g.code != http.StatusNotFound {
+						t.Errorf("PAY-AC37 the press is answered %d, to %q, want 404: %s", g.code, g.to, g.words)
+					}
+					b.nothingOf("once it is deleted", 0)
+				})
+			})
+		}
+	}
+}
+
+// TestARefusalForGoodHoldsNoDeletion: the page was asked for and never answered, and Stripe won't
+// ever open one of this kind, nor has it one. So nobody can pay, and the organization goes.
+func TestARefusalForGoodHoldsNoDeletion(t *testing.T) { // PAY-AC37, PAY-AC30, design E18
+	t.Parallel()
+	is := func(s *shop) string {
+		s.t.Helper()
+		one, err := s.client.Customer(context.Background(), "", s.ids[0], "zz-0@people.example")
+		s.must(err)
+		return one
+	}
+	for what, asked := range map[string]func(s *shop) (customer string, prices []string){
+		"for a customer that never was": func(s *shop) (string, []string) { return "cus_ofthesandbox", s.priced("small") },
+		"for a customer that was deleted": func(s *shop) (string, []string) {
+			one := is(s)
+			s.stripe.Deletes(one)
+			return one, s.priced("small")
+		},
+		"for a price that never was": func(s *shop) (string, []string) { return is(s), []string{"price_ofthesandbox"} },
+		"for a plan that is sold no more": func(s *shop) (string, []string) {
+			s.stripe.Does("POST", "products/"+s.product["small"], "active", "false")
+			return is(s), s.priced("small")
+		},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			s, r := opensAt(t, 1, march)
+			customer, prices := asked(s)
+			s.customerIs(0, customer)
+			s.by(func(m *service.Main) error {
+				return m.KeepCheckout(s.ids[0], service.Checkout{Key: "way", By: s.ada, Plan: s.product["small"], Prices: prices, Since: s.now()})
+			})
+			s.unheard()
+			s.must(r.deletes(0))
+			r.settled()
+			s.nothingOf("with a page asked "+what, 0)
+			s.hasWritten("with a page asked "+what, 0)
+		})
+	}
+}
+
+// TestARefusalHoldsADeletionOnlyWhileAPageCanBePaid: Stripe doesn't let the service close a page,
+// or ask after it, and goes on so. The organization stays while somebody could still pay there,
+// and goes once the page has run out by itself.
+func TestARefusalHoldsADeletionOnlyWhileAPageCanBePaid(t *testing.T) { // PAY-AC37, design E18
+	t.Parallel()
+	for refused, answered := range map[string]bool{ // one each, as nothing is asked after a refusal
+		"GET /v1/checkout/sessions/*":         true,  // how the page stands
+		"POST /v1/checkout/sessions/*/expire": true,  // Stripe itself says later that it has run out
+		"GET /v1/checkout/sessions":           false, // is there one after all
+		"POST /v1/checkout/sessions":          false,
+	} {
+		t.Run(refused, func(t *testing.T) {
+			t.Parallel()
+			s, pages, customers := onThePage(t)
+			if !answered {
+				s.by(func(m *service.Main) error {
+					return m.KeepCheckout(s.ids[0], service.Checkout{Key: "way", By: s.ada, Plan: s.product["small"], Prices: s.priced("small"), Since: s.now()})
+				})
+			}
+			defer s.stripe.Breaks(refused, stripetest.Forbids)() // which fails where nothing asks it
+			r := s.opens()
+			s.must(r.deletes(0))
+			r.settled()
+			if all, err := r.base.BeingDeleted(); err != nil || len(all) != 1 {
+				t.Errorf("PAY-AC37 while the page can be paid %d deletions are, want 1: %v", len(all), err)
+			}
+			s.at(pages[0].Until.Add(2 * time.Hour)) // an hour more, as a press is led there again for that long
+			s.sleeps(r)
+			s.nothingOf("once the page has run out", 0)
+			s.is("PAY-AC37 there are", s.money(customers[0]), "0 taken, 0 back")
 		})
 	}
 }
