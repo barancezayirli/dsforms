@@ -58,7 +58,7 @@ func (m *Main) KeepCheckout(organization string, c Checkout) error {
 		return fmt.Errorf("keep the way to the payment page: %w", err)
 	}
 	res, err := m.db.Exec("INSERT OR REPLACE INTO checkouts (organization_id, key, user_id, plan, extras, prices, page, url, until, since, back) "+
-		"SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM organizations WHERE id = ?",
+		"SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM organizations WHERE id = ? AND leaving_at IS NULL",
 		c.Key, c.By, c.Plan, string(extras), string(prices), c.Page, c.URL, inNanos(c.Until), inNanos(c.Since), inNanos(c.Back), organization)
 	if err := dbconn.Reached(res, err, noOrganization(organization)); err != nil {
 		return fmt.Errorf("keep the way to the payment page: %w", err)

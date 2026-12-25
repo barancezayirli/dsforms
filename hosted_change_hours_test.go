@@ -333,10 +333,10 @@ func TestARefusalOfALaterLookIsSaid(t *testing.T) { // PAY-AC14, PAY-R16, design
 			} else {
 				path, form = c.downOn(ada, c.opensPay(ada, one.wants))
 			}
-			mended := c.stripe.Breaks("POST *", stripetest.Away)
+			// What asks beside the page gets one of the two at each time, and never comes through between them.
+			w.is(func() { w.notes = pay.ErrAway })
 			mainOf(plainly(ada.lands(ada.post(path, form)))).saysAll(t, "design E2 Stripe is away", beingAsked)
 			w.is(func() { w.notes = fmt.Errorf("zz: %w", pay.ErrRequest) })
-			mended()
 			c.passes(time.Minute)
 			c.behind.LookAtStripe(t.Context())
 			c.settled()

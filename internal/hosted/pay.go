@@ -296,6 +296,8 @@ func (o *Organization) Pay(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 		http.Redirect(w, r, url, http.StatusSeeOther)
+	case errors.Is(err, service.ErrNotFound) || errors.As(err, new(mayNot)):
+		o.failed(w, r, err)
 	case errors.Is(err, errPaid):
 		http.Redirect(w, r, o.Root+"/admin/plan?"+paidMark+"=1", http.StatusSeeOther)
 	case errors.Is(err, errChanged):
@@ -313,9 +315,12 @@ func (o *Organization) Pay(w http.ResponseWriter, r *http.Request) {
 // a new one, after whatever was open before was ended. wasOpen says that somebody was led to a
 // page before, which may have been paid.
 func (o *Organization) openPage(ctx context.Context, r *http.Request, c choice) (url string, wasOpen bool, err error) {
-	release, ok := o.Behind.turnIn(ctx, o.Behind.paying.turns, o.ID)
-	if !ok {
+	release, err := o.payTurn(ctx, r, o.Behind.paying.turns, nil)
+	if errors.Is(err, errNoTurn) {
 		return "", true, ctx.Err() // another press is at it, which may be led there
+	}
+	if err != nil {
+		return "", false, err
 	}
 	defer release()
 	url, key, wasOpen, err := o.wayTo(ctx, r, c)
@@ -365,7 +370,7 @@ func (o *Organization) wayTo(ctx context.Context, r *http.Request, c choice) (ur
 	same := kept.Key != "" && kept.Plan == c.plan.ID && sameSet(kept.Extras, c.ticked) && sameSet(kept.Prices, prices) &&
 		now.Sub(kept.Since) < givenAgain && c.today(kept.Since) == c.today(now)
 	if !same {
-		if err := o.endPage(ctx, kept, standing.Customer); err != nil {
+		if err := o.Behind.endPage(ctx, kept, o.order(standing.Customer, kept.Prices)); err != nil {
 			return "", key, wasOpen, err
 		}
 		user, _ := auth.UserFromContext(r.Context())
@@ -406,11 +411,16 @@ func sameSet(a, b []string) bool {
 	return slices.Equal(a, b)
 }
 
-// order is what a payment page is asked with. Its addresses are those of the service as it is
-// set up, whatever host a request names.
+// order is what a payment page is asked with.
 func (o *Organization) order(customer string, prices []string) pay.Order {
-	plan := strings.TrimRight(o.BaseURL, "/") + o.Root + "/admin/plan"
-	return pay.Order{Customer: customer, Organization: o.ID, Prices: prices,
+	return orderAt(o.BaseURL, o.Root, o.ID, customer, prices)
+}
+
+// orderAt is an order of the service at base, whose pages of the organization are under root: the
+// addresses are those of the service as it is set up, whatever host a request names.
+func orderAt(base, root, organization, customer string, prices []string) pay.Order {
+	plan := strings.TrimRight(base, "/") + root + "/admin/plan"
+	return pay.Order{Customer: customer, Organization: organization, Prices: prices,
 		Back: plan + "?" + paidMark + "=1", Left: plan + "/choose?" + leftMark + "=1"}
 }
 
@@ -423,13 +433,14 @@ func (o *Organization) paidMeanwhile(err error) error {
 	return err
 }
 
-// endPage has whatever is open of the way that was kept paid no more. customer is "" where
-// Stripe was never asked for a page. One that was paid is errPaid.
-func (o *Organization) endPage(ctx context.Context, kept service.Checkout, customer string) error {
+// endPage has whatever is open of the way that was kept paid no more. order is what its page was
+// asked with; it has no customer where Stripe was never asked for one. A page that was paid is a
+// pay.PaidAlready.
+func (b *Background) endPage(ctx context.Context, kept service.Checkout, order pay.Order) error {
 	page := kept.Page
 	// Asked for and never answered: it may be there all the same.
-	if page == "" && kept.Key != "" && customer != "" {
-		found, err := o.till().Checkout(ctx, kept.Key, o.order(customer, kept.Prices))
+	if page == "" && kept.Key != "" && order.Customer != "" {
+		found, err := b.o.Till.Checkout(ctx, kept.Key, order)
 		switch {
 		case errors.Is(err, pay.ErrRequest): // Stripe would make none, so none was there
 		case err != nil:
@@ -441,7 +452,7 @@ func (o *Organization) endPage(ctx context.Context, kept service.Checkout, custo
 	if page == "" {
 		return nil
 	}
-	end, err := o.till().EndCheckout(ctx, page)
+	end, err := b.o.Till.EndCheckout(ctx, page)
 	switch {
 	case errors.Is(err, pay.ErrMissing):
 		return nil

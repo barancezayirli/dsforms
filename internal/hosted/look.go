@@ -246,7 +246,10 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) e
 		chosen, _ = counts(found, kept.Subscription, asked)
 	}
 	// Written before the other one is ended: else the organization could be left with neither.
-	if err := b.o.Main.Settle(organization, pay.Stands(chosen, asked)); err != nil {
+	switch err := b.o.Main.Settle(organization, pay.Stands(chosen, asked)); {
+	case errors.Is(err, service.ErrNotFound):
+		return nil // it is being deleted, which ends what it has
+	case err != nil:
 		return err
 	}
 	b.letInNow(organization)
@@ -767,6 +770,9 @@ func (b *Background) believe(one unfound) error {
 		delete(b.till.lostSince, one.organization)
 		b.mu.Unlock()
 	}
+	if errors.Is(err, service.ErrNotFound) { // it is being deleted
+		return nil
+	}
 	return err
 }
 
@@ -780,11 +786,10 @@ func (b *Background) anySold(all []pay.Subscription) (bool, error) {
 	return false, nil
 }
 
-// leftOver ends what goes on for an organization that an owner deleted, without paying back
-// and without a word. Nothing else is ended for having no organization here: one that this
-// database never had may be a customer all the same, with an older folder put back, or another
-// business's on the same account. For those that are for something of ours whoever runs the
-// service is told, once.
+// leftOver ends what goes on for an organization that an owner deleted (EndForNobody). Nothing
+// else is ended for having no organization here: one that this database never had may be a
+// customer all the same, with an older folder put back, or another business's on the same
+// account. For those that are for something of ours whoever runs the service is told, once.
 func (b *Background) leftOver(ctx context.Context, all []pay.Subscription, notes map[string]time.Time) error {
 	deleted, there := map[string]bool{}, map[string]bool{} // of each organization, asked once
 	var unknown []string
@@ -803,10 +808,7 @@ func (b *Background) leftOver(ctx context.Context, all []pay.Subscription, notes
 			deleted[of] = was
 		}
 		if was {
-			err := b.o.Till.EndNow(ctx, "left/"+one.ID, one.ID)
-			if err != nil && !errors.Is(err, pay.ErrMissing) {
-				failed = append(failed, err)
-			}
+			failed = append(failed, b.EndForNobody(ctx, one))
 			continue
 		}
 		ours, _, err := b.o.Main.Sold(one.Prices)
@@ -947,6 +949,9 @@ func (b *Background) lookAtCustomers(ctx context.Context) {
 		add(n.Organization, n.Customer)
 	}
 	for _, note := range noted {
+		if note.Organization == "" { // for nobody: endForNobody's, and nothing is paid back by itself
+			continue
+		}
 		if note.PaidBack {
 			if release, ok := b.turnAt(ctx, note.Organization); ok {
 				b.tellSecond(note)

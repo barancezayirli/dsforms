@@ -2,6 +2,7 @@ package service
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -116,6 +117,12 @@ func (n limitNote) write(tx *sql.Tx) error {
 	}
 	if !does.add {
 		return nil
+	}
+	// Nobody is told of the limits of one that is being deleted.
+	if err := stays(tx, n.e.Organization); errors.Is(err, ErrNotFound) {
+		return nil
+	} else if err != nil {
+		return err
 	}
 	for _, user := range n.owners {
 		// One who hears no more has a settled row, so that the number is noted all the same.

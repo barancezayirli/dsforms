@@ -266,6 +266,15 @@ const wrongly = async ({ page }: Here) => {
   await answersWith(page, 'a passphrase that is wrong');
   await says(page, 'This is not your current password.');
 };
+const removalOfAll = at('/admin/organization/delete');
+/** The field for the name of the organization, over the page. */
+const itsName = (page: Page) => page.getByRole('dialog').getByRole('textbox', { name: /^Type .* to go on$/ });
+/** Deletes an organization, from the question that is open. */
+const goes = async (page: Page, name: string) => {
+  await itsName(page).fill(name);
+  await page.getByRole('button', { name: 'Delete everything', exact: true }).click();
+  await heading(page, new RegExp(`${name}.? is deleted$`));
+};
 /** An address as long as one may be, 254 signs. */
 const longest = `${'a'.repeat(64)}@${['b', 'c', 'd'].map((one) => one.repeat(61)).join('.')}.com`;
 /** Two organizations that both have only this owner. */
@@ -559,6 +568,49 @@ export const ofTheService: ServiceState[] = [
   } },
   { name: 'the organization, for an admin of two owners', template: 'organization.html', who: admin, path: at('/admin/organization'), drawn: { not: '"org.settings.admin" with two owners' }, act: ({ page }) => says(page, 'The owners are'),
     holds: { ...world, organizations: [{ ...world.organizations[0]!, members: [...team, { email: alone, role: 'owner' }] }, world.organizations[1]!], alone: [] } },
+
+  // Deleting the organization.
+  { name: 'delete the organization', template: 'organization.html', who: owner, path: removalOfAll, drawn: 'org.delete.confirm', act: ({ page }) => says(page, '1 form and 4 messages') },
+  { name: 'delete the organization, asked on the tab', template: 'organization.html', who: owner, path: data, drawn: { not: '"org.delete.confirm", laid over the page by the script' }, act: async ({ page }) => {
+    const opens = main(page).getByRole('link', { name: 'Delete organization', exact: true });
+    await opens.click();
+    await expect(itsName(page)).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page).toHaveURL(/\/admin\/organization\/data$/);
+    await opens.click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+  } },
+  { name: 'delete the organization, with another name typed', template: 'organization.html', who: owner, path: removalOfAll, drawn: { not: '"org.delete.confirm" with an error at its field' }, act: async ({ page }) => {
+    await page.getByRole('dialog').locator('form').evaluate((f: HTMLFormElement) => f.submit()); // as without a script
+    await says(page, 'This is not the name of the organization.');
+  } },
+  { name: 'delete the organization, while a plan is paid', template: 'organization.html', who: owner, sells: sold, drawn: 'org.delete.paid', act: async (here) => {
+    await toThePayment(here);
+    await pays(here.page);
+    await here.page.goto(removalOfAll(here.hosted));
+    await says(here.page, 'Cancel it, then you can delete the organization at any time.');
+    await expect(main(here.page).getByRole('link', { name: 'Open payment', exact: true })).toHaveAttribute('href', at('/admin/plan')(here.hosted));
+  } },
+  { name: 'delete the organization, after its plan was cancelled', template: 'organization.html', who: owner, sells: sold, drawn: { not: '"org.delete.confirm" with a sentence about the month that is paid' }, act: async (here) => {
+    await toThePayment(here);
+    await pays(here.page);
+    const [one] = (await here.stripe.does('GET', 'subscriptions', 'limit', '10')).data;
+    await here.stripe.does('POST', `subscriptions/${one.id}`, 'cancel_at_period_end', 'true');
+    await here.stripe.tells(here.hosted);
+    await expect(async () => {
+      await here.page.goto(removalOfAll(here.hosted));
+      await says(here.page, 'The rest of the month you paid for is not paid back.');
+    }).toPass({ timeout: 90_000 });
+  } },
+  { name: 'the organization is deleted', template: 'account_state.html', who: admin, path: (h) => h.at(second, '/admin/organization/delete'), drawn: 'org.delete.done', act: async ({ page }) => {
+    await goes(page, second);
+    await says(page, `Go to ${first}`);
+  } },
+  { name: 'the organization is deleted, and there is no other', template: 'account_state.html', who: owner, path: removalOfAll, drawn: { not: '"org.delete.done" with "Go on"' }, act: async ({ page }) => {
+    await goes(page, first);
+    await says(page, 'Go on');
+  } },
 
   // Deleting one's account.
   { name: 'delete your account', template: 'delete_fields.html', who: member, path: removal, drawn: 'account.delete.confirm' },

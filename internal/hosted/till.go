@@ -74,6 +74,8 @@ type atTill struct {
 	again bool
 	// untold is what two looks found wrong and whoever runs the service wasn't told of yet.
 	untold []pay.Mistake
+	// nobody has one telling of a subscription for nobody wait for the other (nobody.go).
+	nobody chan struct{}
 	// ended says that a first look has ended, and with it whether somebody can sign up.
 	ended bool
 	// refusing says that the log has said that news was refused, since the last one that was
@@ -188,6 +190,7 @@ func (b *Background) readSold(ctx context.Context, anyway bool) {
 	b.say("Stripe: what is sold couldn't be taken over, and stays as it was", "", err)
 	b.sayWhoCanSignUp()
 	b.tellMistakes()
+	b.endForNobody(ctx)
 }
 
 // sayWhoCanSignUp says once, when the first look has ended, that nobody can. At a first start

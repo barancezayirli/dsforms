@@ -88,6 +88,7 @@ type organizationPages struct {
 	members, invitePage, invite, role, remove, again, takeBack http.HandlerFunc
 	plan                                                       http.HandlerFunc
 	data, prepare, file                                        http.HandlerFunc
+	question, delete                                           http.HandlerFunc
 	// paying says that Stripe is set up: only then are the pages of paying registered.
 	paying                                       bool
 	choose, payPage, pay, card, keep, noPage     http.HandlerFunc
@@ -484,6 +485,8 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 			may(roles.TakeAll).Get("/admin/organization/data", o.data)
 			may(roles.TakeAll).Post("/admin/organization/data", o.prepare)
 			may(roles.TakeAll).Get("/admin/organization/data/file", o.file)
+			may(roles.DeleteOrganization).Get("/admin/organization/delete", o.question)
+			may(roles.DeleteOrganization).Post("/admin/organization/delete", o.delete)
 			may(roles.Read).Get("/admin/organizations/new", o.newPage)
 			may(roles.Read).Post("/admin/organizations/new", o.create)
 			may(roles.People).Get("/admin/members", o.members)

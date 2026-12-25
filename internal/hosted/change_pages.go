@@ -9,9 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-chi/chi/v5"
-	"github.com/google/uuid"
-
+	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/pay"
@@ -20,6 +18,8 @@ import (
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/sqlfile"
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 )
 
 // The pages of another plan for whoever pays already: what is chosen, and keeping the plan after
@@ -117,38 +117,93 @@ func (o *Organization) paysAlready(w http.ResponseWriter, r *http.Request) bool 
 	return true
 }
 
-// looked has the organization looked at in its turn, which release gives back. held is false
-// where the turn wasn't got: then nothing is to be written. An error beside a turn that is held
-// says that Stripe didn't answer.
-func (o *Organization) looked(ctx context.Context) (release func(), held bool, err error) {
-	release, ok := o.Behind.turnAt(ctx, o.ID)
+// errNoTurn is that the turn of an organization wasn't got: nothing is to be written then.
+var errNoTurn = errors.New("the turn of the organization wasn't got")
+
+// payTurn is how every press of an owner that has to do with paying takes its turn, among those in
+// turns. first is what is asked of Stripe before anything is done, which may take long, or nil.
+// Then what the front door asked is asked again, for it was long ago: is the organization still
+// there, and is this somebody who may change its plan. An error says that nothing more is to be
+// done, and failed answers it. release gives the turn back.
+func (o *Organization) payTurn(ctx context.Context, r *http.Request, turns map[string]*orgTurn, first func()) (release func(), err error) {
+	release, ok := o.Behind.turnIn(ctx, turns, o.ID)
 	if !ok {
-		return func() {}, false, ctx.Err()
+		return func() {}, errNoTurn
 	}
-	if err = o.Behind.askAll(ctx, o.ID, why{}); err != nil {
-		log.Printf("organization %s: a plan is to be changed: %v", o.ID, err)
+	if first != nil {
+		first()
 	}
-	return release, true, err
+	if err := o.stillMay(r); err != nil {
+		release()
+		return func() {}, err
+	}
+	return release, nil
+}
+
+// stillMay is the front door's question, asked once more.
+func (o *Organization) stillMay(r *http.Request) error {
+	if _, err := o.Main.Organization(o.ID); err != nil {
+		return err // deleted, or being deleted
+	}
+	user, _ := auth.UserFromContext(r.Context())
+	who, err := Who(o.Main, o.ID, user.ID)
+	if err != nil {
+		return err
+	}
+	if !who.Can(roles.ChangePlan) {
+		return mayNot{who}
+	}
+	return nil
+}
+
+// mayNot is that whoever pressed is in the organization and may no more change its plan.
+type mayNot struct{ who roles.Who }
+
+func (mayNot) Error() string { return "may not change the plan any more" }
+
+// looked takes the turn and has the organization looked at. away says that Stripe didn't answer.
+func (o *Organization) looked(ctx context.Context, r *http.Request) (release func(), away bool, err error) {
+	release, err = o.payTurn(ctx, r, o.Behind.till.looks, func() {
+		if err := o.Behind.askAll(ctx, o.ID, why{}); err != nil {
+			log.Printf("organization %s: a plan is to be changed: %v", o.ID, err)
+			away = true
+		}
+	})
+	return release, away, err
+}
+
+// failed answers a press that couldn't be done: one that the front door wouldn't let in any
+// more as it would answer it now.
+func (o *Organization) failed(w http.ResponseWriter, r *http.Request, err error) {
+	var refused mayNot
+	switch {
+	case errors.Is(err, service.ErrNotFound):
+		o.NotFound(w, r)
+	case errors.As(err, &refused):
+		o.Allows(w, r.WithContext(roles.With(r.Context(), refused.who)), roles.ChangePlan)
+	default:
+		o.Broke(w, err)
+	}
 }
 
 // target is the plan of the address for somebody who pays: else it says where to go instead.
-func (o *Organization) target(r *http.Request, t terms) (service.Plan, string) {
+func (o *Organization) target(r *http.Request, t terms) (service.Plan, string, error) {
 	plans, _, err := o.Main.OnSale()
 	if err != nil {
-		log.Printf("organization %s: %v", o.ID, err)
+		return service.Plan{}, "", err
 	}
 	id := chi.URLParam(r, "plan")
 	switch {
 	// The plan that is had is no choice, and a month that is unpaid allows nothing but to pay it
 	// and to cancel.
 	case t.over || id == t.plan.ID || r.Method == http.MethodPost && t.standing.State != pay.Active:
-		return service.Plan{}, o.Root + "/admin/plan"
+		return service.Plan{}, o.Root + "/admin/plan", nil
 	}
 	i := slices.IndexFunc(plans, func(p service.Plan) bool { return p.ID == id })
 	if i < 0 {
-		return service.Plan{}, o.Root + "/admin/plan/choose"
+		return service.Plan{}, o.Root + "/admin/plan/choose", nil
 	}
-	return plans[i], ""
+	return plans[i], "", nil
 }
 
 // isMore says that a plan costs more than what is paid for the plan.
@@ -164,14 +219,17 @@ func isMore(t terms, p service.Plan) bool {
 func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 	ctx, done := o.forStripe(r, payTime)
 	defer done()
-	release, held, err := o.looked(ctx)
+	release, away, err := o.looked(ctx, r)
 	defer release()
-	away := err != nil
-	if r.Method != http.MethodPost {
-		o.showChange(ctx, w, r, changeShows{away: away})
+	noTurn := errors.Is(err, errNoTurn)
+	switch {
+	case err != nil && !noTurn:
+		o.failed(w, r, err)
 		return
-	}
-	if !held {
+	case r.Method != http.MethodPost:
+		o.showChange(ctx, w, r, changeShows{away: away || noTurn})
+		return
+	case noTurn:
 		o.notDone(w, r)
 		return
 	}
@@ -199,7 +257,11 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 		o.back(w, r, o.Root+"/admin/plan", "error", paymentMissing)
 		return
 	}
-	chosen, elsewhere := o.target(r, t)
+	chosen, elsewhere, err := o.target(r, t)
+	if err != nil {
+		o.Broke(w, err)
+		return
+	}
 	if elsewhere != "" {
 		http.Redirect(w, r, elsewhere, http.StatusSeeOther)
 		return
@@ -249,7 +311,7 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 		change.After = nil
 	}
 	if err := o.Main.KeepPaidChange(o.ID, change); err != nil {
-		o.Broke(w, err)
+		o.failed(w, r, err)
 		return
 	}
 	var result pay.Result
@@ -263,14 +325,14 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 	if result.Outcome == pay.ToConfirm {
 		change.Page, change.Until = result.Page, endsBy(result.Until, change.Until)
 		if err := o.Main.KeepPaidChange(o.ID, change); err != nil {
-			o.Broke(w, err)
+			o.failed(w, r, err)
 			return
 		}
 	}
 	if result.Outcome == pay.Refused { // kept until it is read: the answer may not get to say it
 		change.Kind = service.ChangeRefused
 		if err := o.Main.KeepPaidChange(o.ID, change); err != nil {
-			o.Broke(w, err)
+			o.failed(w, r, err)
 			return
 		}
 	}
@@ -340,7 +402,11 @@ func (o *Organization) showChange(ctx context.Context, w http.ResponseWriter, r 
 		o.Broke(w, err)
 		return
 	}
-	chosen, elsewhere := o.target(r, t)
+	chosen, elsewhere, err := o.target(r, t)
+	if err != nil {
+		o.Broke(w, err)
+		return
+	}
 	if elsewhere != "" {
 		http.Redirect(w, r, elsewhere, http.StatusSeeOther)
 		return
@@ -582,6 +648,16 @@ func (o *Organization) Card(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, done := o.forStripe(r, payTime)
 	defer done()
+	release, err := o.payTurn(ctx, r, o.Behind.till.looks, nil)
+	defer release()
+	if errors.Is(err, errNoTurn) {
+		http.Redirect(w, r, o.Root+"/admin/plan/choose/"+id, http.StatusSeeOther)
+		return
+	}
+	if err != nil {
+		o.failed(w, r, err)
+		return
+	}
 	back := strings.TrimRight(o.BaseURL, "/") + o.Root + "/admin/plan/choose/" + id
 	url, err := o.till().CardPage(ctx, standing.Customer, back)
 	if err != nil {
@@ -600,7 +676,7 @@ func (o *Organization) Keep(w http.ResponseWriter, r *http.Request) {
 	defer done()
 	// Where Stripe doesn't answer, what was chosen is written down all the same, and a later
 	// look does it.
-	release, held, _ := o.looked(ctx)
+	release, _, err := o.looked(ctx, r)
 	defer release()
 	// Pressed on the page of payment, it leads back there.
 	billing := r.PostFormValue("from") == "payment"
@@ -611,9 +687,13 @@ func (o *Organization) Keep(w http.ResponseWriter, r *http.Request) {
 		}
 		http.Redirect(w, r, page, http.StatusSeeOther)
 	}
-	if !held {
+	if errors.Is(err, errNoTurn) {
 		flash.Set(w, o.SecretKey, o.Root, "error", couldNotBe)
 		to()
+		return
+	}
+	if err != nil {
+		o.failed(w, r, err)
 		return
 	}
 	t, err := o.terms()
@@ -646,7 +726,7 @@ func (o *Organization) Keep(w http.ResponseWriter, r *http.Request) {
 		change.After = nil
 	}
 	if err := o.Main.KeepPaidChange(o.ID, change); err != nil {
-		o.Broke(w, err)
+		o.failed(w, r, err)
 		return
 	}
 	if err := o.Behind.askAll(ctx, o.ID, why{}); err != nil {
