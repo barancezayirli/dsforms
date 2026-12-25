@@ -141,7 +141,9 @@ func TestAnExtraIsStoppedAndKeptWithStripeAway(t *testing.T) { // PAY-AC16, PAY-
 					}
 					b.says1("PAY-AC10 "+press.what, b.opens(ada, thePlan), beingConfirmed)
 					mended()
-					b.settles() // and nobody presses again
+					b.goes(10 * time.Second) // "It usually takes a few seconds", and nobody presses again
+					b.stands("PAY-AC10 "+press.what+", ten seconds later", press.want)
+					b.settles()
 					b.stands("PAY-AC10 "+press.what, press.want)
 					if g := b.opens(ada, thePlan); g.says(beingConfirmed) {
 						t.Errorf("PAY-AC10 %s, it still says that it is being confirmed: %s", press.what, g.words)
