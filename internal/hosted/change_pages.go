@@ -64,14 +64,9 @@ func (o *Organization) read(key string) {
 	change, err := o.Main.PaidChange(o.ID)
 	if err == nil && change.Key == key && change.Kind == service.ChangeRefused {
 		t, failed := o.terms()
-		switch {
-		case failed != nil:
-			err = failed
-		case sameNote(t.note, change.Before):
-			err = o.Main.PaidChangeOver(o.ID, key)
-		default:
-			change.Kind, change.After = service.ChangeOwed, change.Before
-			err = o.Main.KeepPaidChange(o.ID, change)
+		if err = failed; err == nil {
+			// Only the row that was read: whoever chose something meanwhile keeps it whole.
+			err = o.Main.RefusalRead(o.ID, key, change.Before, sameNote(t.note, change.Before))
 		}
 	}
 	if err != nil {
@@ -190,7 +185,7 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 		o.showChange(ctx, w, r, changeShows{})
 		return
 	}
-	change := service.PaidChange{Key: made.Key, Kind: service.ChangeLess, Plan: chosen.ID, Turn: t.standing.PaidUntil, Before: t.note, After: then}
+	change := service.PaidChange{Key: made.Key, Kind: service.ChangeLess, Plan: chosen.ID, Turn: t.standing.PaidUntil, Before: t.note, After: then, Held: t.current()}
 	if more {
 		change.Kind, change.Prices = service.ChangeMore, []pay.Price{*price}
 		for _, one := range t.extras {
@@ -558,7 +553,7 @@ func (o *Organization) Keep(w http.ResponseWriter, r *http.Request) {
 		to()
 		return
 	}
-	change := service.PaidChange{Key: uuid.NewString(), Kind: service.ChangeKeep, Turn: t.standing.PaidUntil, Before: t.note, After: t.then(t.price)}
+	change := service.PaidChange{Key: uuid.NewString(), Kind: service.ChangeKeep, Turn: t.standing.PaidUntil, Before: t.note, After: t.then(t.price), Held: t.current()}
 	if samePrices(change.After, t.current()) {
 		change.After = nil
 	}
