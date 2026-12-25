@@ -115,7 +115,7 @@ A form can tell one address, one webhook and one page today, and when a notice f
 
 **The freebie**
 - **AC32.** `form.freebie` in all its states matches the design; a file of 10 MB is taken and one of more is refused with its size. (R16)
-- **AC33.** After a submit `public.thanks.file` or `public.thanks.link` gives the freebie, and it says that it was sent by email only when it was. (R16)
+- **AC33.** After a submit `public.thanks.file` or `public.thanks.link` gives the freebie, and it speaks of an email only when one is on its way. (R16)
 - **AC34.** The email matches `email.freebie`, in light and in dark, with a plain text; its button gives the freebie. (R16)
 - **AC35.** A held message shows the plain page and sends nothing; after "Not spam" the email goes out. (R16)
 - **AC36.** The same address sent five times brings one email. (R17)
@@ -164,7 +164,10 @@ A form can tell one address, one webhook and one page today, and when a notice f
 - **D23.** Going back to the version before keeps each form's first email address, webhook and page working. (default)
 - **D24.** A restored copy sends nothing by itself; what had not gone out can be sent with "Try again". (default)
 - **D25.** The channel of a pasted Slack address is not shown, because the address doesn't tell it. (default)
-- **D22.** Not drawn yet, and shown in pictures before they are built: the page of a refused message with its fields; "You are back on the list"; ending emails to an outside address; "Move up" and "Move down" for steps and fields; the button that tries all that Twenty missed. (default)
+- **D26.** A link as a freebie can have a name, which the page shows; without one it shows the address. (default)
+- **D27.** With a freebie, a visitor whose message was held can tell, because it isn't on the page. (default)
+- **D28.** On an install the emails to visitors carry the form's name at the top, because an install has no name of its own. (default)
+- **D22.** Not drawn yet, and shown in pictures before they are built: the page of a refused message with its fields; "You are back on the list"; ending emails to an outside address; "Move up" and "Move down" for steps and fields; the button that tries all that Twenty missed; the freebie in a ready-made form; the field for a link's name. (default)
 - **D18.** The picture of the invalid link says "answer that email"; it says "ask the people who sent it" instead, because nobody may be reading the answers. (default)
 
 ## 7. Open questions

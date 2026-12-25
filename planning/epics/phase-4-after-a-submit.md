@@ -44,7 +44,7 @@ Produces: tables `steps`, `runs`; `store.Step`, `store.Run`, `store.Steps(form)`
 - ACT-AC7: "Not spam" in a full month → the message waits and has no run; freed three weeks later, by the night and by a change of the plan at the same moment, in an organization that nobody opens → each step that is on then runs once, and a freed sign-up still gets its one confirmation (design E1, E7; default)
 - ACT-AC8: forms from before with an email alone, each kind of chat address, a kind that is no known one, a page such as "/thanks", an address typed oddly, all three, and nothing → the same as steps in the order email, chat or webhook, page. One message brings the same email, notice and page as before; the forms' pages, an agent and the file of an export say the same as before (AC8, design §2)
 - ACT-AC8: the update is cut off between any two forms, is begun by two programs at once, or is followed by a second start → each old setting is one step, none is missing or there twice (design §2)
-- ACT-AC8: messages from before: one that was told of is marked as spam and restored → nothing goes out; one the filter held is restored → each step once; one in the inbox whose notice had failed → not sent by the start, but failed with "Try again" when it is more than a day old, else it waits as any other (GRD-R3; default and)
+- ACT-AC8: messages from before: one that was told of is marked as spam and restored → nothing goes out; one the filter held is restored → each step once; one in the inbox whose notice had failed → not sent by the start, but failed with "Try again" when it is more than a day old, else it waits as any other (GRD-R3, design §2)
 - ACT-R4: after the update somebody goes back to the version before, as the upgrade guide says → its forms still have their address, webhook and page, as they were last set. Nothing of this version but the update itself reads them there, and code that does fails a test (GRD-R9; default)
 - ACT-R4: while a run waits the form's settings are saved unchanged, with a new address, with Slack made Discord, with the address cleared, or its person leaves the organization → it goes out as before; to the new address; in Discord's form; the last two are left out and say so (design E8; default)
 - ACT-R4: a copy from before, and one of this version with runs that wait, are under way or failed, are put back, on an install and for one organization → steps as above; nothing that waited in the copy goes out by itself, it is failed with "Try again". What was held is told of when it is given back (docs/hosted.md; default)
@@ -126,9 +126,9 @@ Produces: the parts `step`, `step-kind` and `connection` in templates/parts.html
 - ACT-R3: a test email on hosted → goes only to an address that said yes, counts as an email of the plan, and is one of the 10 tests an organization has in a minute, whatever the kind (ORG design E16 and E17, PAY-R17; default)
 - ACT-AC1: a step is "failing" → when its newest run that ended has failed; the notice counts those that failed since the last that worked, and not those still being tried. One that works takes it away (default)
 - ACT-AC1: Slack, Discord and a webhook in the list → the server's name and the last four signs of the address, so that two of them can be told apart; no channel, since we don't know it (default; the drawing names a channel)
-- ACT-AC2: a form that has a Twenty step or a page already; one with ten steps; two tabs that add the tenth at the same moment → that kind says "Already in the list"; no kind is offered, and the page says why; one is added, the other refused with everything typed still there (design E43; open for one Twenty and one page)
+- ACT-AC2: a form that has a Twenty step or a page already; one with ten steps; two tabs that add the tenth at the same moment → that kind says "Already in the list"; no kind is offered, and the page says why; one is added, the other refused with everything typed still there (design E43; design E66)
 - ACT-AC3: an address that is empty, without https://, with another scheme, without a server, or inside our network on hosted; two email addresses in one field → its own error at the field, nothing saved, everything typed is there. Blanks at the ends are cut off. A Slack-like address of another service is taken (drawn words; default for the last)
-- ACT-AC3: the test is answered with success, with a redirect, with 404, too late, or not at all → an install names each, and how long success took; hosted names the number of an answer, and for all else says that the address could not be reached (ORG-R17;)
+- ACT-AC3: the test is answered with success, with a redirect, with 404, too late, or not at all → an install names each, and how long success took; hosted names the number of an answer, and for all else says that the address could not be reached (ORG-R17, design E14)
 - ACT-AC3: "Our thank-you page", a path, a page of another site; that step is switched off or removed → visitors land there; then on our page again, and a form's own choice of a page on that site no longer counts (default)
 - ACT-AC4: the list is put in another order in two tabs, one of them out of date → each press moves one step within the list as it is now; steps added or removed elsewhere stay so. Two who save one step: the later holds, for that step alone (default)
 - ACT-AC9: a step is switched off while a run of it waits, then on again → that run is left out for good, the next message brings none while it is off, and brings one after it (design E8, E9)
@@ -162,7 +162,7 @@ Produces: the part `runs` in templates/parts.html; `store.RunsOf(message)`
 
 #### Cases
 - ACT-AC11: a message with a step done, one failed, one that waits for its first try, one that waits for its third, and one left out → one line each in the order the list had, with what, when and why; the one that waits says when it is tried next, and only the failed one has "Try again" (design E4)
-- ACT-AC11: QA: the open message as in batch-1 message, in light and dark, on a phone, by keyboard and without JavaScript; without tags, and without the name of a Slack channel, which nobody can know from a pasted address (D2; default)
+- ACT-AC11: QA: the open message as in batch-1 message, in light and dark, on a phone, by keyboard and without JavaScript; without tags, and without the name of a Slack channel, which nobody can know from a pasted address (D2, D25)
 - ACT-AC11: a message from before the update, and one of a form without steps → the section is not there, and nothing says that something was or was not sent (design §2; default)
 - ACT-AC11: a step was changed, moved, switched off or removed since → the line keeps the kind, place, time and result it had; where the step is off or gone it says so and has no button (design E8)
 - ACT-AC11: what happened can't be read → the message is shown, and the section says that it could not be read, not that nothing happened (default)
@@ -214,6 +214,8 @@ Produces: table `connections`; `store.Connection`, `store.TryMissed(kind)`
 - ACT-AC19: the new key is of another workspace, and some messages were cut off in the middle in the first → what was missed is saved whole in the new one; what was done stays in the old one and is not done again (default)
 - ACT-R10: Disconnect → asks first and names the forms; the key is deleted, the steps stay and say "Not connected", new runs fail like those of a lost connection, and the button brings them after connecting again (default)
 - ACT-AC20: 100 messages in a minute, while another program uses up what the workspace may do, and the service starts anew in between → at most 60 calls a minute, all are saved once, waiting for a turn uses up no try, and the other steps of these messages don't wait for it (design E3, E17; default for the tries)
+- ACT-AC2: "Save in Twenty" among the kinds, before and after Twenty is connected → leads to connecting first, then to what goes where; its page and errors match the design (default)
+- ACT-AC3: each state and error of that page → as drawn, and nothing typed is lost (default)
 
 #### Criteria
 - [ ] ACT-AC2, for Twenty
@@ -254,6 +256,8 @@ Produces: nothing
 - ACT-R11: there is no waitlist yet; or the id that is sent is of none, or of another organization's → the page says so and leads to making one; an error at the field, nothing saved (default)
 - ACT-R11: two steps with two lists; two with the same list → on both, a confirmation of each; the second says "Already on the list" (D10; default)
 - ACT-R11: after the step was done the message is deleted, or marked as spam and restored → the person stays on the list, and nothing is done twice (design E10, E11; default)
+- ACT-AC2: "Add to a waitlist" among the kinds, with lists and with none yet → its page matches the design; with none it leads to making one (default)
+- ACT-AC3: each state and error of that page → as drawn, and nothing typed is lost (default)
 
 #### Criteria
 - [ ] ACT-AC2, for a waitlist
@@ -382,14 +386,14 @@ Produces: `store.Leave(list, key, now)`, `store.JoinAgain`, `store.Left(list, em
 - ACT-AC45: a person leaves while "Write to everyone" is open → pressing "Send" sends nothing and names the new number, as today; when all have left, the page says that everyone on this list has unsubscribed, and has no button to send (default)
 - ACT-R21: an old list has Hannah@ and hannah@ as two people, and one of the two links is used → both have left. Signing up or joining again brings back the older one alone, so that a sending is one email from then on (design E38, default for coming back)
 - ACT-AC42: 54 signed up and 3 of them left → 54 signups, 3 unsubscribed, "Send to 51 people"; the 3 stay in the list with mark and number, the next one is number 55, and the menu and agents still count 54. "Export CSV" and the file with everything have all 54, with a column that says when somebody left, and never the link's key (design E38, §3; default for the counts and the CSV)
-- ACT-R21: the owner removes somebody who had left → the address and all they sent are gone and their link does not work; a form's step still doesn't add that address, and signing up there makes them a new person at the end (default, open)
-- ACT-AC46: the address of who left is signed up again, by them or by a stranger, also when the month of the plan is full → back in the old place with what was typed the first time, the website gets the answer of a new person, nothing counts towards the plan's messages, and one confirmation with the link goes out for each time it had left, at most 3 a day, on an install too (design E39, default for the plan and the 3, open)
+- ACT-R21: the owner removes somebody who had left → the address and all they sent are gone and their link does not work; a form's step still doesn't add that address, and signing up there makes them a new person at the end (default)
+- ACT-AC46: the address of who left is signed up again, by them or by a stranger, also when the month of the plan is full → back in the old place with what was typed the first time, the website gets the answer of a new person, nothing counts towards the plan's messages, and one confirmation with the link goes out for each time it had left, at most 3 a day, on an install too (design E39, default for the plan and the 3)
 - ACT-AC46: "Join again", pressed once or twice, also while a sending is under way → back in the old place, the page says "You are back on the list", no email goes out, and that sending doesn't reach them any more; opening a link never joins (default)
 - ACT-R20: somebody from before the update, or whose sign-up waited over the plan's limit → no link before their first email; that email has one, two emails at the same moment have the same one, and an email whose link can't be stored is not sent yet (design §2, default for the last)
 - ACT-R20: the head of a confirmation and of a sending, with a line break in the list's name → each of the two heads once, with one https address, and nothing added. On an install whose own address is http → the link in the foot, and neither head (RFC 8058 §3.1; default for http)
 - ACT-AC43: a link that is cut, changed, of another list, of another organization's list, of somebody removed, or of a deleted list or organization → "This link does not work", the same page and status for all, and nobody leaves (design E40)
 - ACT-R20: a panic, a refused email and a page that can't be made, each for a person with a link → the key is in no log line; the page goes in no frame, no browser keeps it, and its full address is named to no other site (default)
-- ACT-R21: a copy from before somebody left is put back, on an install and on hosted → they stay out, and the links in their emails still work. On an empty install nothing can know it, and the guide says so (default, open)
+- ACT-R21: a copy from before somebody left is put back, on an install and on hosted → they stay out, and the links in their emails still work. On an empty install nothing can know it, and the guide says so (default)
 - ACT-AC42: QA: public.unsubscribe confirm, done, invalid and "You are back on the list" (not drawn), waitlist.people.unsub, waitlist.list, waitlist.write and both emails, at 1280 and 390, on an install and on hosted → as drawn, but an install names no organization, and no email says at which website somebody joined (default)
 
 #### Criteria
@@ -404,19 +408,34 @@ Status: todo
 Covers: ACT-R16, ACT-AC32, ACT-AC33, ACT-AC39
 Depends on: T32, T38, T43
 Serial with: T39
-Touches: internal/store (freebies), internal/handler (freebie, submit, thanks), internal/backup, internal/handler (backup), templates, router.go, routes.go, hosted.go, internal/takeout, own_file_test.go, e2e
+Touches: internal/store (freebies, replace, whole), internal/handler (freebie, submit, thanks), internal/backup, internal/handler (backup), templates, router.go, routes.go, hosted.go, internal/takeout, own_file_test.go, e2e
 Builder: adapter-builder, screen-builder · strict review
 Handoff: form.freebie, all states; public.thanks.plain, file, link
 
 #### Why
-A price list or a guide is the most common reason to leave an address, and it is sent by hand today. A ready-made form with a freebie is this task's. Design: §2, E2, E29, E32 to E34.
+A price list or a guide is the most common reason to leave an address, and it is sent by hand today. A ready-made form with a freebie is this task's. Design: §2, E2, E29, E32 to E34, E69, E70.
 
 #### Interfaces
 Consumes: `steps.Doer`, `runs` (T32); `InForce.Has(plan.Freebie)` (T43)
-Produces: tables `freebies`, `freebie_files`, `gifts`; `store.Freebie`, `store.Give(message, now) (Gift, error)`; `GET /f/{form}/thanks/{key}` and `/file`
+Produces: tables `freebies`, `freebie_files`, `gifts`; `store.Freebie`, `store.Gift`, written by every way in; `GET /f/{form}/thanks`, `/thanks/{key}` and `/file`
 
 #### Cases
-- to be written before approval
+- ACT-AC32: a file of exactly 10 MB (10 × 1024 × 1024 bytes), and one with one byte more, with scripts and without → the first is taken; the second is refused with its name and a size that is rounded up, so that it never reads "is 10 MB. Choose a file up to 10 MB" (AC32; default for the count and the rounding, design E34)
+- ACT-AC32: the upload is cut off, the service stops in the middle of it, the file is empty, none was chosen, or two people save at the same moment → a freebie is always one whole file with its own name and size; what is not whole changes nothing, and the page says that nothing was kept (default, design E34)
+- ACT-AC32: the disk is full, or the data file can't be written → the page says that the file was not kept and that it isn't the file's fault; the freebie from before is still given, and messages still come in (default, design E34)
+- ACT-AC32: a file's name with foreign letters, an emoji, quotes, a line break, a sign that turns the reading direction, a path of Windows or of Linux, 300 signs, or nothing but dots → the download has the last part of the path without what can't be seen, shortened before its ending; with nothing left it is called "freebie" with its ending; no name adds a head to the answer (default, design E34)
+- ACT-AC32: a program or a script, also as "Setup.EXE", "list.pdf.exe", "setup.exe." or under the name of a PDF; a zip; an HTML page → programs and scripts are refused and the page says to give a link; the other two are taken and only ever downloaded (design E34; default for the zip, the endings and the look at the first bytes, design E34)
+- ACT-AC32: a link with http or https; one with another scheme, without a host, with a line break or a password in it → the first two are kept as typed, the others are refused at the field; we never call the link ourselves (default)
+- ACT-AC32: a member, somebody signed out, somebody of another organization, or a page of another site sends 10 MB → refused as everywhere, before the file is read; every other page of the admin still refuses more than 64 KB (default; design §3)
+- ACT-AC33: a message is let in on arrival → a page with the file's name and size, or the link; "Download" gives the same bytes, never shown in the browser and kept in no cache on the way; both work until the key is 30 days old, and after that the page asks to fill in the form again (AC33, design E33, E34)
+- ACT-AC33: a message is held, caught by the trap field, or waits over the plan's limit → the plain page, the same for the three, without a word why; a key that nobody has shows the same page, and its file is not there (design E2; design E2 for the waiting one and the unknown key)
+- ACT-AC33: the page is open or was kept, and the freebie is replaced; removed, also with a new one added; the form is deleted; or somebody is in the middle of a slow download → the new one; "This is no longer given"; as for a form that isn't there; the download is all of the old file or visibly broke off, and holds up nobody who writes (default, design E33)
+- ACT-AC33: the form has a page of the owner's own, or the site names one with `_redirect` → the visitor lands there, and the freebie comes by email alone; without email too, the section says that nobody gets it (design E32; default for `_redirect`)
+- ACT-AC33: the form is sent by a script, or is a ready-made one → the script's answer names the page with the freebie, for every message of that form alike, held and trapped ones too; the ready-made form shows the freebie under its thank-you text (default, design E70; shared with T39)
+- ACT-AC33: the email goes out later, went out, failed, is not set up, is not in the plan, or none is left this month → "We also send it to …" in the first two, not a word about an email in the others; the sentence is the same for an address that asked before, so that nobody learns whose address is known (default, design E69)
+- ACT-R16: the plan loses the freebie, or can't be read, while somebody has the page or a key → what was given stays reachable for its 30 days; who comes after it is lost sees the plain page, and gets nothing later when it is back; while the plan can't be read, the page is plain and the email waits (design E12, E13; design E12 for the keys)
+- ACT-AC39: a freebie of 10 MB in a downloaded backup, one of a command, a copy of one organization and the file with everything → each holds the same bytes under a name every computer takes; put back on an install and on hosted the page gives them, and keys from before still work; the file with everything has no key in it (AC39; default for the keys)
+- ACT-AC39: a copy larger than 100 MB is put back; the upload breaks off; there is no room for it → taken without being held in memory; nothing changes and nothing is left on the disk; refused before it is read, naming what is missing, with enough room kept that messages still come in (design §2; design §2 for the room)
 
 #### Criteria
 - [ ] ACT-AC32
@@ -432,14 +451,30 @@ Builder: adapter-builder, screen-builder · strict review
 Handoff: email.freebie.file, link; form.recipients.none, filled, failed
 
 #### Why
-The page is closed quickly; the email stays. And the owner wants to know who has it. Design: E29 to E33.
+The page is closed quickly; the email stays. And the owner wants to know who has it. Design: E29 to E33, E71.
 
 #### Interfaces
-Consumes: `store.Give`, `gifts` (T41); the part `runs` (T35)
+Consumes: `store.Gift`, `gifts` (T41); the part `runs` (T35)
 Produces: `letter.Name(typed)`, what of a typed name may stand in an email to a stranger; the waitlists' emails use it too
 
 #### Cases
-- to be written before approval
+- ACT-AC34: a freebie that is a file, and one that is a link, in light, in dark and as plain text → the owner's subject and text, one button that gives the freebie through our own address, the same words in both versions, and the foot names the form (AC34; design E71 for the foot and the button's words)
+- ACT-AC34: `{{name}}` and `{{email}}` in the subject and the text, no name given, `{{position}}` or a blank we don't know, and a subject or text left empty → filled in; "Hi," without a gap; stays as typed; not saved, and the field says so. Nothing typed adds a head to the email (default)
+- ACT-AC34: while the email waits the freebie is replaced, its text is changed, it is removed, the form is deleted, or the plan loses it → the email goes out as the freebie is now; in the last three none goes, and where the message is still there it says why (design E8, E11, E12)
+- ACT-AC35: a held message, and one that waited over the plan's limit, are let in after days; the service stops right after either → one email each, whose key works for 30 days from then (design E29, E1; default for the start of the 30 days)
+- ACT-AC35: a message is marked as spam while its email waits, and later "Not spam"; a message without an address is let in → left out, then sent once; the other says that there was no address (design E10; default for the second)
+- ACT-AC36: one address asks five times, one after another and all at once, with other capitals, blanks around it, or something behind a "+" → one email, and the page shows the freebie each time (AC36, design E30; design E30 for the "+")
+- ACT-AC36: the address asks again after its email failed or was left out; after its 30 days are over; after the freebie was removed and a new one added; after the message with its email was deleted → one new email each time; while the first one waits or its key works, none (default, design E30)
+- ACT-R17: a stranger's address is typed into many forms, of one and of several organizations of the hosted service, together with sign-ups to waitlists → all of these share the few emails a day that one address gets; the rest are left out for good and say so, and the messages are in the inbox (default, design E30)
+- ACT-R17: an organization of the hosted service sends its own form with thousands of strangers' addresses → one email each until the month's emails are used up, then none; an exception that takes the freebie from this organization ends it at the next message (default, design E30; T43)
+- ACT-AC37: "Elif Demir", "Dr.Who", "O'Brien", "Ayşe-Nur Yılmaz", an emoji, a name of 60 signs → in the greeting, and so that no email program makes a link of it; one of 61 signs, with a line break, a slash, "www.", an "@", "shop.example" also with a look-alike dot or a hidden sign in it → the greeting goes without a name (design E31)
+- ACT-AC37: the same names in the subject, the plain version, a waitlist's confirmation and an email to everyone → the same rule in each; a real name of 61 to 100 signs, which stood there shortened until now, is left out from now on (design E31)
+- ACT-AC38: nobody yet; three people; one whose email failed; one without an address; one who asked four times; a name made of markup → the drawn states; "No address"; one line with the latest time; shown as typed, never run (AC38; default for the last three)
+- ACT-AC38: "Send again" is pressed twice, by two people, or while a try is under way → one email with a key that begins anew, and the old key keeps its time; only a line whose email failed or was left out has the button (design E7, E33; default for whom, design E30)
+- ACT-AC38: "Send again" when no email is left this month, email is not in the plan or not set up, the address had its emails of the day, or the freebie is gone → nothing is sent or counted, the page says which it is, and the button stays (default)
+- ACT-R18: the month's emails are used up between the page and the email → no email, also not on the 1st; the line and the message say why; "Send again" sends it once there is room, and the page the visitor has open no longer speaks of an email after it is loaded again (PAY-E15, design E69)
+- ACT-R18: a copy in which emails of the freebie waited is put back → none goes out by itself; each is listed as not sent, with "Send again" (design E44)
+- ACT-AC37: a typed name with a phone number in it → the greeting goes without the name (design E31)
 
 #### Criteria
 - [ ] ACT-AC34
@@ -456,7 +491,7 @@ Touches: internal/plan, internal/pay, internal/service, internal/cli, internal/h
 Builder: logic-builder · strict review
 
 #### Why
-A plan can only switch agents on and off. Three more switches, and one place to ask, so that no page decides by itself. Design: §2, §3, E12, E13.
+A plan can only switch agents on and off. Three more switches, and one place to ask, so that no page decides by itself. Design: §2, §3, E12, E13, E72.
 
 #### Rules
 - What a plan includes stands in no file of this repository; tests make plans up.
@@ -466,7 +501,21 @@ Consumes: nothing
 Produces: `plan.Feature` (`Agents`, `Twenty`, `Freebie`, `OwnName`), `InForce.Has(Feature) bool`; the settings `twenty`, `freebie`, `own_name` of a product in Stripe; the part `not-in-plan`
 
 #### Cases
-- to be written before approval
+- ACT-R23: a product in Stripe with `twenty`, `freebie` and `own_name` as yes or no, in each combination → the plan's page, the cards to choose from, the page before a change and the commands say the same of each, and one question answers for all of them (design §3)
+- ACT-R23: a product from before, without the three settings → read as no, and not a mistake; every other limit and price of the list is taken over as before; `plan check` names what is not set; the guide says to update the service first and to set them after, since the version before refuses a list with a setting it doesn't know (default, design §3)
+- ACT-R23: a setting that says "Yes", "true", "1" or nothing, or one with blanks around it → the first four are mistakes with the plan, the setting and the value named, and nothing of the list is taken; blanks don't matter (as `agents` today)
+- ACT-R23: an extra with one of the three settings → a mistake: an extra adds numbers only (default)
+- ACT-R23: a plan loses a switch in Stripe in the middle of a month → whoever has it is without it at the next message, nothing of theirs is deleted, no message waits because of it, and what they set up says "Not in your plan" (design E12; default for "at once", as the limits today)
+- ACT-R23: a plan gains a switch → it holds at once; what was left out before stays left out (design E12)
+- ACT-R23: an owner chooses a smaller plan without one of the three, cancels, or doesn't pay → the page names what stops before they agree; it holds until the day the change begins, and not a message longer (default, as for agents; design E22 of phase 3)
+- ACT-R23: an exception gives one organization one of the three, or takes it away, until a last day → it holds through that day in UTC, then the plan again; the others of the plan don't notice; its page says what was agreed (default, design §3)
+- ACT-R23: an exception from before the update, and one that doesn't name the three → the plan's answer stands (default, design §3)
+- ACT-R23: a plan can't be read → the answer is "can't say", never "no": no page says "Not in your plan", steps wait, and the page says that something is missing (design E13)
+- ACT-R23: without Stripe a new plan is made with a command that leaves one of the three out; an existing plan is changed without naming them → the first is refused and names what is missing; the second leaves them as they are (default, as the other settings today)
+- ACT-R23: what isn't in the plan, seen by an owner, an admin and a member → "See plans", which leads to a plan that has it; whom to ask; nothing about plans; where no plan on sale has it, no button that leads nowhere (AC48; default for the last)
+- ACT-R23: a switch added later that a page, a command, the exception or the list from Stripe doesn't know → a test fails and names the place (default)
+- ACT-R23: agents, in the plan and not → every answer as before this task, on the pages and to an agent (default)
+- ACT-R23: an install is asked for each of the three → yes, without a look at any plan (R23)
 
 #### Criteria
 - [ ] ACT-R23, for the plan page and the commands
@@ -480,14 +529,32 @@ Builder: screen-builder · strict review
 Handoff: settings.branding, all states; public.thanks.nobrand; public.form.nobrand; email.freebie.nobrand
 
 #### Why
-A business wants its own name in front of its customers. Design: E42.
+A business wants its own name in front of its customers. Design: E42, E71, E73.
+
+#### Rules
+- On hosted this takes the place of GRD-D9, whose tests are judged by name.
 
 #### Interfaces
 Consumes: `ready-form` (T39); `InForce.Has(plan.OwnName)` (T43)
 Produces: the part `made-with`, the one place the name stands in front of visitors
 
 #### Cases
-- to be written before approval
+- ACT-AC40: an install that is new, and one that was only updated → the switch is off; switched on it stays on over a restart and an update (design E42)
+- ACT-AC40: an organization of the hosted service, new or from before → the switch is on; an owner or admin with a plan that has it can switch it off; a member has no such page (design E42; default for who, as the organization's name)
+- ACT-AC40: the plan doesn't have it → the drawn box, and the switch can't be moved; a request made by hand is refused and changes nothing (AC48; default for the second)
+- ACT-AC41: the name on, and off, in every place a visitor sees: the thank-you page with and without a freebie, the ready-made form in all its states, the freebie's email, a waitlist's confirmation and an email to everyone → once in each, or in none, also not in the tab's title, its icon or the plain version (AC41)
+- ACT-AC41: a place for visitors that is added later and doesn't ask the one part → a test fails and names it (default)
+- ACT-AC41: emails to the organization's own people, and the pages behind the sign-in → keep the Formward name, whatever the switch says (default)
+- ACT-AC41: the owner's own text, form or organization has the word "Formward" in it → it stays: the switch is about our line, not about the word (default)
+- ACT-AC41: the top of a freebie's email with the name off, on hosted and on an install → the organization's name; the form's name (picture `email.freebie.nobrand`; design E71 for the install)
+- ACT-AC41: a form without a page of its own on hosted, and the old common thank-you address → visitors land on the form's own page, which goes by its organization's switch; the old address still says thanks, without any name (default, design E71)
+- ACT-R19: the switch is moved while a visitor has the thank-you page or a ready-made form open → what is open stays until it is loaded again; the form can still be sent, and the page after it goes by the switch as it is then (default)
+- ACT-R19: the switch is moved while emails wait, or in the middle of a sending to a waitlist → each email goes by the switch at the moment it is sent (default)
+- ACT-R19: two people have the page, and both press for "off" → it is off: a press says what it shall be, and never turns it round (default)
+- ACT-R19: the plan loses the switch, or an exception for it ends, and it comes back later → the name shows from then on; what the owner had chosen is kept, and holds again without a click (design E12; default for the return)
+- ACT-R19: the switch or the plan can't be read → the visitor's page and email come all the same, without the name (default)
+- ACT-R19: a copy is put back with the switch in it; one from before that has none → as in the copy; as the kind of service begins (default)
+- ACT-R19: "Made with Formward" is clicked → our public site in a new tab, with nothing in the address that says from whom; an install's leads to the same place (default)
 
 #### Criteria
 - [ ] ACT-AC40
@@ -512,7 +579,7 @@ Produces: nothing
 
 #### Cases
 - ACT-AC47: an outside address that said yes gets a message → its email has a link in the foot, also as plain text. Opening it any number of times changes nothing; its button ends the emails, and the form's step says that this address said no (design E41)
-- ACT-R22: the address is on two forms of the organization, once in capitals, and the link in an email of one form is used → the emails of both end, the page says so before the button, and both steps say it, as the yes was for all forms (ORG-AC36, default, open)
+- ACT-R22: the address is on two forms of the organization, once in capitals, and the link in an email of one form is used → the emails of both end, the page says so before the button, and both steps say it, as the yes was for all forms (ORG-AC36, default)
 - ACT-R22: two organizations write to the same address, and it ends the emails of one → the other's go on, and its page and steps say nothing of it (ORG-AC36)
 - ACT-R22: an email waits or is to be tried again when the no comes → left out with the reason, not counted, and "Try again" doesn't send it; one that the mail server already has may arrive (design E41, default)
 - ACT-R22: the form is saved again, or another form gets the address, after the no → no question goes out by itself; only the button in the step sends one, and the address gets at most 3 emails of that kind a day from one organization, as today (design E41 says once; default)
@@ -546,7 +613,22 @@ Consumes: everything above
 Produces: nothing
 
 #### Cases
-- to be written before approval
+- ACT-AC48: a plan without Twenty, the freebie and the name off, for an organization that had all three set up → each page says "Not in your plan", with "See plans" for the owner and whom to ask for an admin; the steps, the connection, the file and who got it are still there (AC48, design E12)
+- ACT-AC48: a message comes in under that plan → Twenty's step and the freebie are left out and say so on the message and to an agent; every other step is done, and the visitor has the plain page with the Formward name (design E12)
+- ACT-AC48: the plan loses the three while messages, a download and emails are under way → each run is done whole or left out with its reason; none is half done, none fails (design E12; shared with T43)
+- ACT-AC48: the owner takes a plan that has them again → the next message brings all of it, without setting anything up; what was left out is not sent by itself (design E12)
+- ACT-AC48: two organizations at once, one with the three and one without, with the same visitor's address → each as its own plan says, and neither shows what the other gave (default)
+- ACT-AC48: on hosted, a ready-made form on a page of another site is filled in → the message is in the inbox, in Twenty, Slack, Discord and a webhook, the person on the waitlist, the freebie on the page and in one email; the message shows each; the emails counted are exactly those that went out (Done when, design §5)
+- ACT-AC48: the same with one side away → that step alone fails, its page and message say so, "Try again" does only that one; then the person leaves the waitlist with one click and gets no more of its emails, but still their freebie (Done when)
+- ACT-AC48: the hosted service is updated with the data of the version before, and Stripe's products have no such switches yet → it starts, nobody loses a limit or a price, the three are "no", and setting them in Stripe brings them without a restart (default, design §3)
+- ACT-AC50: every page, email, agent tool, command, setting and guide of an install is read → none names a plan, a limit or "See plans"; the guides of the hosted service are apart (AC50)
+- ACT-AC50: the whole way on an install, with every kind of step, a freebie of 10 MB and more messages than any plan has → all done, nothing counted or left out (AC50, R23)
+- ACT-AC50: the whole way on an install without email set up → every step but the emails is done; those say what is missing; the page gives the freebie and promises no email (AC50, picture `form.freebie.nomail`)
+- ACT-AC50: an install of the last released version with every setting of its example, forms with an email, a chat and a page, held messages and a waitlist, is updated → one message to each form brings the same email, notice and page as before, visitors see no Formward name, and nobody has to touch a setting (R4, design §2 and §5)
+- ACT-AC50: that update is stopped in the middle and started again, and a backup of the old version is put back into the new one → each old setting is one step, never none or two (design §2)
+- ACT-AC50: the service is stopped at random while messages come in on arrival, by "Not spam" and by being freed → afterwards each step ran once or says why not, each address has at most one freebie email, and no visitor was told of one that did not go; the chance can be repeated from its number (design §5; an email handed over and never confirmed counts as sent)
+- ACT-AC50: hostile field names, names, addresses and a hostile file name go all the way → shown as text on every page, in every email, note and exported file; no head, link or script comes of them (default)
+- ACT-AC50: every new page and the visitor's pages on a phone, in dark, with a keyboard alone and with long foreign names → readable, nothing cut off, every button in reach (default)
 
 #### Criteria
 - [ ] ACT-AC48

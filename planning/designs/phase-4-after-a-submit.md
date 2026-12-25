@@ -10,7 +10,7 @@ Today a form has three settings for what happens after a submit: one email addre
 
 ## 2. Data model
 
-All in a data file: an install's one, and each organization's own. The main database gets three columns of `plans`; `notice_addresses` gets a random key and when somebody said no; and an organization is noted as having a try due, and when, as it is for mail today, so that one that nobody opens is not forgotten.
+All in a data file: an install's one, and each organization's own. The main database gets three columns of `plans` and of `exceptions`; `notice_addresses` gets a random key and when somebody said no; and an organization is noted as having a try due, and when, as it is for mail today, so that one that nobody opens is not forgotten.
 
 | Table | Holds |
 |---|---|
@@ -19,18 +19,18 @@ All in a data file: an install's one, and each organization's own. The main data
 | `connections` | one for each kind (`twenty`): address, key, until when the key holds, since when, lost since when and why |
 | `form_fields` | form, place, name, kind (`text`, `email`, `number`, `long`), required |
 | `forms` (more columns) | `chosen_fields`, `trap` (default `_honeypot`), the ready-made form's title, button, thank-you text and colours, `steps_made` |
-| `freebies` | one for each form: a link, or a file's name, type and size; the email's subject and text; since when |
-| `freebie_files` | the bytes of the file, apart, so that no list reads them |
-| `gifts` | who got a freebie: form, message, name, address, a random key (128 bits), shown on the page or not, until when the key works. The email's own state is its run |
+| `freebies` | one for each form: a link with a name for it, or a file's name and size; the email's subject and text; since when |
+| `freebie_files` | the bytes of the file in pieces, apart: no list reads them, and a slow download holds neither the whole file in memory nor the database |
+| `gifts` | who got a freebie: form, message, name, address, a random key (128 bits), shown on the page or not, until when the key works. The email's own state is its run, of the kind `freebie`: written with the gift in the same write that lets the message in, not in the list of steps and not one of the ten |
 | `waitlist_entries` (more columns) | `left_at`, `leave_key` (random, 128 bits, made with the first email to that person) |
 | `left_people` | list and a hash of the address of somebody who left and was then removed by the owner, so that no step adds them again |
 | `submissions.sent_key` | the random key of one filled-in ready-made form, so that a second try after a lost answer is not a second message |
 | `settings` | name and value; the first is `show_name` |
-| `plans` (main database) | `twenty`, `freebie`, `own_name`: yes or no |
+| `plans`, `exceptions` (main database) | `twenty`, `freebie`, `own_name`: yes or no; an exception may say either for one organization |
 
 **Existing data.** When a file is opened, each form with `steps_made = 0` gets its steps from its three old settings in one transaction: email, then Slack, Discord or webhook, then page. `steps_made` becomes 1. From then on only the conversion reads the old columns; whoever saves steps still writes the first active one of each kind into them, because `docs/upgrading.md` promises that the older version opens the same data and finds its forms working. What was changed while going back is not taken over; the guide says so. A copy from an older version has no such column, gets it with 0, and is converted the same way when it is restored. What an older version still owed (an email or a chat notice of a message that was let in) becomes a waiting run; on an install one of a message older than a day becomes a failed one with "Try again", so that the first start doesn't send old notices. Messages from before have no runs.
 
-**Files are in the database**, up to 10 MB for each form, because backup, restore, "Export everything" and deleting an organization know only data files. The restore takes 100 MB today; it takes what the disk has room for, and reads it to the disk, never into memory.
+**Files are in the database**, up to 10 MB for each form, because backup, restore, "Export everything" and deleting an organization know only data files. The restore takes 100 MB today; it takes any size for which three times as much and 100 MB more are free (the three is measured in T41), says no before reading if not, and reads it to the disk, never into memory.
 
 **Self-hosted and hosted** have the same tables. Only hosted has plan switches, counts emails, confirms outside addresses and keeps every call away from inner addresses.
 
@@ -47,11 +47,11 @@ All in a data file: an install's one, and each organization's own. The main data
 | `internal/mail` | a `Doer` for `email` and the freebie; heads for leaving a list (`letter.Letter.Leave`), one place writes them |
 | `internal/fields` (new leaf) | `Rules.Judge(posted) (kept, []Problem)`: what a form accepts, pure |
 | `internal/handler` | the sections After a submit, Fields, Freebie and Ready-made form; Twenty; Branding; the public addresses below. `Telling` and `ways` go |
-| `internal/plan`, `internal/pay`, `internal/service` | the three switches, read from Stripe's settings of a product as `agents` is; `InForce.Has(plan.Twenty)` is the one question |
+| `internal/plan`, `internal/pay`, `internal/service` | the three switches, read from Stripe's settings of a product; one that is missing means no and is named by `plan check`, so that the products made before the update stay right; `InForce.Has(plan.Twenty)` is the one question |
 | `internal/hosted` | the nightly round and the round every 45 seconds call `Runner.Due` in place of what they do now; the page that ends emails to an outside address |
 | `internal/takeout` | steps (an address or key only as "set"), runs, fields, freebies with the file, who got one, who left |
 
-**Addresses.** Public, found by the form's or waitlist's id as today, so that hosted knows the organization: `GET /f/{form}/form` (the ready-made form), `GET /f/{form}/thanks/{key}` and `/f/{form}/thanks/{key}/file`, `GET` and `POST /w/{waitlist}/leave/{key}`, `GET /embed.js`; on hosted `GET` and `POST /notices/stop/{key}`. What a visitor sends stays behind the rate limit of today. Looking at a form has a wider one of its own, `embed.js` has none and is kept by browsers for an hour at most, and of the links to leave a list only those that nobody has are counted, because a mail provider leaves for many people from few addresses. In a frame of another site may stand what may today, pages for visitors, and the new ones of them; nothing else. In the admin: `/admin/forms/{form}/after…`, `/fields`, `/freebie`, `/ready`, `/admin/twenty`, `/admin/settings/branding`; `roles.Forms` for all of them (owner and admin), and `roles.Mark` for "Try again".
+**Addresses.** Public, found by the form's or waitlist's id as today, so that hosted knows the organization: `GET /f/{form}/form` (the ready-made form), `GET /f/{form}/thanks`, our thank-you page, which knows its form and so whose name stands on it (`/success` stays for old links, without a name), `/f/{form}/thanks/{key}` with the freebie and `/f/{form}/thanks/{key}/file`, `GET` and `POST /w/{waitlist}/leave/{key}`, `GET /embed.js`; on hosted `GET` and `POST /notices/stop/{key}`. What a visitor sends stays behind the rate limit of today. Looking at a form has a wider one of its own, `embed.js` has none and is kept by browsers for an hour at most, and of the links to leave a list only those that nobody has are counted, because a mail provider leaves for many people from few addresses. In a frame of another site may stand what may today, pages for visitors, and the new ones of them; nothing else. In the admin: `/admin/forms/{form}/after…`, `/fields`, `/freebie`, `/ready`, `/admin/twenty`, `/admin/settings/branding`; `roles.Forms` for all of them (owner and admin), `roles.Name` for branding, and `roles.Mark` for "Try again".
 
 **The ready-made form** is a page of ours in a frame that `embed.js` puts in. The visitor's browser sends from our page to our own address, so no other site gets any right to read our answers. The frame tells the script its height and, when a page of the owner's own is to follow, that address; the script listens to our origin alone and goes only to `http` and `https`.
 
@@ -64,7 +64,7 @@ All in a data file: an install's one, and each organization's own. The main data
 | | Case | What happens |
 |---|---|---|
 | E1 | A message is let in: on arrival, by "Not spam", or when a waiting one is freed | its runs are written in the same transaction, from the steps that are on at that moment. No way in can forget one |
-| E2 | A message is held, or trapped | no runs. The page step answers every visitor alike and has no run, so a held message lands on the same page as an accepted one. Only the freebie is missing on ours, without a word about why |
+| E2 | A message is held, waits over the limit, or was trapped | no runs yet, or none. The page step answers every visitor alike and has no run, so such a message lands on the same page as an accepted one. Only a freebie is missing on ours, without a word about why: with a freebie, and only then, a held message can be told from an accepted one (decision record 0008) |
 | E3 | The order | from top to bottom: the next one begins when the last has ended, or 10 seconds after it began, so that a mail server that hangs holds up nobody. A step that failed or has to wait does not hold up the next. Several messages go at once. The visitor never waits for a run |
 | E4 | A step fails | tried again after 1 minute, 10 minutes, 1 hour and 6 hours, then `failed` with "Try again". An answer that no try will change (an address that is gone, a key that is refused) fails at once |
 | E5 | The service stops in the middle of a run | the claim ends after 10 minutes and the run is taken up again; the claim counts as a try, so a step that brings the service down ends after five. Between handing something over and writing it down it can go out twice, as today, but is never lost |
@@ -74,7 +74,7 @@ All in a data file: an install's one, and each organization's own. The main data
 | E9 | A step is added | it runs for messages that come after it, never for older ones |
 | E10 | A message is marked as spam while runs wait, and restored later | waiting runs are left out because of the mark, and only those wait again after "Not spam". One that was in the inbox before and has no runs, from before the update, gets none: nobody is told a second time |
 | E11 | A message or form is deleted | its runs, gifts and files go with it. A run that is under way ends, and writes nothing |
-| E12 | The plan no longer has Twenty or the freebie, or email | the steps stay and say "Not in your plan". Their runs are left out for good, as emails are (PAY-E15). The Formward name shows again. Nothing is deleted |
+| E12 | The plan no longer has Twenty or the freebie, or email | the steps stay and say "Not in your plan". Their runs are left out for good, as emails are (PAY-E15). Keys to a freebie that were given out work to their end. The Formward name shows again. Nothing is deleted |
 | E13 | The plan can't be read | the run waits (PAY-E16) |
 | E14 | An address inside our network, or one that leads there | refused on hosted when it is saved or tested, and again at every call; an install may call what it likes. On hosted the number of an answer is shown only when the guard let the address through; for all else there is one sentence, as today |
 | E15 | Twenty answers that the key ended, was withdrawn or is unknown | the connection counts as lost: its page, every form with that step and "What happened next" say so. Runs fail at once and use up no tries. After connecting again one button tries all that were missed |
@@ -92,11 +92,11 @@ All in a data file: an install's one, and each organization's own. The main data
 | E27 | What a field's kind means | Email: `sender.ReadAddress` and the check of today, one answer for both: always the 422, never one that names no field. Number: digits with a sign, and a comma or point; kept as typed. Text: one line. Empty and only blanks count as missing |
 | E28 | The trap field was renamed | only the new name traps. `_honeypot` stays a name that is never kept as a field |
 | E29 | A freebie for a message that was let in later | by email only |
-| E30 | The same address asks again | the page shows the freebie again; no second email, unless the owner presses "Send again". Capitals make no difference |
-| E31 | What a visitor typed goes into the freebie's email | the name only, and only up to 60 signs without a line break, a slash or anything that reads as an address; else the greeting goes without it. Same rule for the waitlists' emails |
+| E30 | The same address asks again | the page shows the freebie again; no second email while the first one waits or was sent and its key works. Capitals and what follows a "+" make no difference. On hosted the freebie shares the 3 emails a day for one address with the confirmations. "Send again" stands beside an email that failed or was left out |
+| E31 | What a visitor typed goes into an email to them | the name only, and only up to 60 signs with at most four digits, without a line break, a slash or anything that reads as an address; else the greeting goes without it. Same rule for the waitlists' emails |
 | E32 | A form with a page of the owner's own | visitors land there and get the freebie by email. Without email too, nobody gets it: the section says so |
-| E33 | A freebie's key | works for 30 days, and as long as the freebie is there. After that the page asks to fill in the form again. "Send again" makes a new one |
-| E34 | The file | always a download, never shown in the browser, with its type unread. Programs and scripts are refused; the page says to give a link instead |
+| E33 | A freebie's key | works for 30 days; then the page asks to fill in the form again. Replaced meanwhile: it gives the new one. Removed: "This is no longer given". "Send again" makes a new key |
+| E34 | The file | 10 MB are 10 × 1024 × 1024 bytes; the whole file is stored or nothing. Always a download, never shown in the browser. Programs and scripts are refused, by their ending and their first bytes; the page says to give a link instead |
 | E35 | A ready-made form of a form that is not there | "This form is closed" |
 | E36 | The site forbids frames or scripts of others | the form can't show; the guide says what to allow. "Open it" gives a page of its own to link to |
 | E37 | A person leaves a waitlist | by the button on our page, or by the button of their mail program (RFC 8058): that one answers 200, without a question, a cookie or a redirect. Opening the link alone changes nothing |
@@ -127,10 +127,15 @@ All in a data file: an install's one, and each organization's own. The main data
 | E62 | Twenty is disconnected, or the new key is of another workspace | runs wait for nothing: they fail and can be tried again. People and notes are looked for anew there. A late no to the old key does not end the new connection |
 | E63 | A field was removed in Twenty, or Twenty refuses a value | removed: fails at once and names it. Refused: the value goes into the note, and the rest is saved |
 | E64 | "Send a test" | an email, Slack, Discord and a webhook send a made-up message to what is typed, saved or not. Twenty is asked whether the key works, and nothing is written. A waitlist and a page have no test |
-| E65 | When a step counts as failing | when its last three runs failed; the list says so until one works |
+| E65 | When a step counts as failing | when its newest run that ended has failed. The notice says how many since the last one that worked, without those still being tried |
 | E66 | One Twenty step and one page for each form | a second one is refused. Any number of the other kinds, ten in all |
 | E67 | "In your form" on Twenty's page | the chosen fields; without them name, email, company, message and the names in the last 50 messages |
 | E68 | Basics shows "Send an email to" | it is the first email step, shown there too: saved in one place, seen in both. Empty removes that step |
+| E69 | What the page says about the email | "We also send it to …" while the email waits or was sent; nothing about it when there is none |
+| E70 | A freebie in a ready-made form, and for a script that sends by itself | under the thank-you text; and every JSON answer of a form with a freebie names a page of thanks, alike for all. For a message that was held or trapped that page is the plain one |
+| E71 | What an email to a visitor says about where it comes from | the form's name, as in the inbox. On an install that is also the name at the top; on hosted the organization's |
+| E72 | An older version meets the new switches in Stripe | it refuses settings it doesn't know. The guide says: update first, then set them |
+| E73 | Where "Made with Formward" leads | to our public site, the same for everybody |
 
 ## 5. Risks
 
@@ -139,7 +144,7 @@ All in a data file: an install's one, and each organization's own. The main data
 | The conversion loses or doubles a setting of an existing install | the upgrade test of a real dsforms data file: each old setting is one step, one message brings the same email, notice and page as before | the task is not done |
 | A message is told twice or never | the service is stopped between any two steps of a run, in all three ways in; afterwards every step ran, none is forgotten, and only what stopped between handing over and writing down ran twice (E5) | the phase does not end |
 | Twenty behaves differently than its code reads | T33 runs a throwaway Twenty of today and the oldest one we support, with made-up people, and records its answers | what can't be done as drawn comes back to the owner before a page is built |
-| The hosted service is used to send mail to strangers | one email for each address and form, counted against the plan; E31; one click ends it | the phase does not end |
+| The hosted service is used to send mail to strangers | one email for each address and form, 3 a day for one address in all of the service, counted against the plan; E31; an exception takes the freebie from one organization | the phase does not end |
 | Freebies make copies slow | a backup of a file with 200 MB of freebies is measured | files move beside the database, with all that follows |
 
 ## 6. Decisions
