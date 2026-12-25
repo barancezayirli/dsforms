@@ -166,3 +166,24 @@ func TestAnInquiryIsOnNoPage(t *testing.T) { // PAY-R13, PAY-AC26, T27 H7
 		t.Errorf("T27 H7 the page to put it right is answered %d, to %q, want on to the payments", a.status, a.to)
 	}
 }
+
+// TestAnotherLinkIsTriedByWhoeverComesBack: it has no digits, as the one before it, and is another
+// way to pay all the same. No id of Stripe is on the page.
+func TestAnotherLinkIsTriedByWhoeverComesBack(t *testing.T) { // PAY-AC28, T27 H9
+	t.Parallel()
+	c, ada := aFailedOne(t, stripetest.PoorLink, "small", "mail")
+	for _, with := range []stripetest.Card{stripetest.PoorLink, stripetest.ByLink} {
+		a := ada.at(fixAt)
+		if ids := regexp.MustCompile(`\b(pm|cus|sub|in|pi|ch|cs|si)_[0-9A-Za-z]{6,}`).FindAllString(a.body, -1); len(ids) != 0 {
+			t.Errorf("T27 H9 the page has %q in it", ids)
+		}
+		page, back := c.toAnotherCard(ada)
+		c.stripe.Picks(page, with)
+		if a := c.comes(ada, back); with == stripetest.ByLink {
+			notice(t, a, itWasReceived)
+		} else {
+			a.saysNone(t, "T27 H9 the second Link", itWasReceived)
+		}
+	}
+	c.is("PAY-AC28 it has", c.has(c.acme), "Small with 470 emails")
+}

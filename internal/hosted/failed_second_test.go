@@ -1,18 +1,22 @@
 package hosted_test
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
 )
 
 // What the second look at T27 found of a payment that is missing (phase 3): which card it was, an
-// inquiry of a bank, and the changes of a month that went back. What is expected was decided on
+// inquiry of a bank, the changes of a month that went back, and what Stripe refuses while no email
+// goes out. What is expected was decided on
 // 2026-12-25, with what the real Stripe answers in planning/research/phase-3-stripe.md. The driver
 // is in failed_test.go, failed_card_test.go and paid_back_test.go.
 
@@ -212,6 +216,134 @@ func TestAChangeOfAMonthThatWentBackGoesBackToo(t *testing.T) { // PAY-AC29, PAY
 		}
 		x.toRunnerOnce("T27 H11 after another night")
 	})
+}
+
+// ofStripe is an id of something at Stripe: of a card, a customer, an invoice, a payment.
+var ofStripe = regexp.MustCompile(`\b(pm|cus|sub|in|pi|ch|cs|si|price|prod)_[0-9A-Za-z]{6,}`)
+
+// TestAnotherCardIsAnotherWayOfPaying of Stripe's, whatever it looks like: a second Link has no
+// digits, and a new card can end in the same four. Each is tried once.
+func TestAnotherCardIsAnotherWayOfPaying(t *testing.T) { // PAY-AC28, PAY-R12, PAY-R14, T27 H9
+	t.Parallel()
+	for _, told := range []bool{true, false} {
+		t.Run(fmt.Sprintf("another Link, told %v", told), func(t *testing.T) {
+			t.Parallel()
+			s, r, customer, subscription := owing(t, 1, stripetest.PoorLink)
+			for n, with := range []stripetest.Card{stripetest.PoorLink, stripetest.ByLink} {
+				s.goesOnTo(r, firstTry.Add(time.Duration(n+1)*day))
+				s.paysWith(customer, with)
+				s.finds(r, told)
+			}
+			s.is("PAY-AC28 the ways to pay were", s.cards(customer), "4242, <nil> no, <nil> no, <nil>")
+			s.stillHas("PAY-AC28 with another Link", subscription)
+		})
+		t.Run(fmt.Sprintf("a card that ends in the same four, told %v", told), func(t *testing.T) {
+			t.Parallel()
+			s, r, customer, _ := owing(t, 1, stripetest.Refused)
+			s.goesOnTo(r, firstTry.Add(2*day))
+			s.paysWith(customer, stripetest.Refused)
+			s.finds(r, told)
+			s.is("PAY-R14 the cards were", s.cards(customer), "4242, 0341 no, 0341 no")
+			s.goesOnTo(r, firstTry.Add(6*day))
+			s.is("PAY-R14 each of them once, until the seventh day:", s.cards(customer), "4242, 0341 no, 0341 no")
+			s.goesOnTo(r, firstTry.Add(9*day))
+			s.is("PAY-R12 after the seventh day the cards were", s.cards(customer), "4242, 0341 no, 0341 no, 0341 no")
+		})
+	}
+}
+
+// TestTheLogOfAnotherCardHasNoIdOfStripe, where it is tried, refused, and not taken at all.
+func TestTheLogOfAnotherCardHasNoIdOfStripe(t *testing.T) { // PAY-R16, T27 H9
+	if !ownprocess.Is(t) { // it reads the log
+		return
+	}
+	s, r, customer, subscription := owing(t, 1, stripetest.Refused)
+	for _, id := range []string{customer, subscription} {
+		if ofStripe.FindString("tried: "+id) != id {
+			t.Fatalf("an id such as %q isn't seen, so this tests nothing", id)
+		}
+	}
+	said := ownprocess.Logged(func() {
+		s.goesOnTo(r, firstTry.Add(2*day))
+		s.paysWith(customer, stripetest.Poor)
+		s.finds(r, true)
+		s.stripe.Breaks(theTry, stripetest.Refuses)
+		s.paysWith(customer, stripetest.PoorLink)
+		s.finds(r, true)
+	})
+	if !strings.Contains(said, s.ids[0]) {
+		t.Fatalf("the log has no line of it, so this tests nothing: %q", said)
+	}
+	if ids := ofStripe.FindAllString(said, -1); len(ids) != 0 {
+		t.Errorf("T27 H9 the log has %q in it: %s", ids, said)
+	}
+}
+
+// TestARefusalForGoodIsNotedBeforeItsEmail: while the mail server is away nothing is asked of Stripe
+// again, not at night and not after a start, and the email goes out once it is back.
+func TestARefusalForGoodIsNotedBeforeItsEmail(t *testing.T) { // PAY-R16, PAY-R14, T27 H10
+	t.Parallel()
+	for what, tc := range map[string]struct {
+		refuses, method, ends string
+		makes                 func(t *testing.T) ready
+	}{
+		"to end it, with the month paid back": {"DELETE /v1/subscriptions/*", http.MethodDelete, "", func(t *testing.T) ready {
+			x := paying(t, march.Add(day), stripetest.Good, "small", "mail")
+			x.paysBack(x.customer, 0, 0)
+			x.hears(x.r)
+			return x
+		}},
+		"to give a change of it back": {backTo, http.MethodPost, "/refunds", func(t *testing.T) ready {
+			x := monthAndChanges(t)
+			x.hears(x.r)
+			return x
+		}},
+		"to give back what came late": {backTo, http.MethodPost, "/refunds", disputedOverTheFirst},
+		"to close it": {"POST /v1/invoices/*/void", http.MethodPost, "/void", func(t *testing.T) ready {
+			s, r, customer, subscription := owing(t, 1, stripetest.Refused)
+			s.goesOnTo(r, twoWeeks.Add(-time.Minute))
+			s.at(twoWeeks.Add(time.Minute))
+			return ready{nil, s, r, customer, subscription}
+		}},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			x := tc.makes(t)
+			x.stripe.Breaks(tc.refuses, stripetest.Refuses)
+			x.answers(func(string) error { return errors.New("the mail server is away") })
+			since := len(x.stripe.Asked())
+			x.r.minute()
+			x.r.minute()
+			if n := x.askedTo(since, tc.method, tc.ends); n == 0 {
+				t.Fatal("PAY-R14 it was never asked for, so this tests nothing")
+			}
+			since = len(x.stripe.Asked())
+			for range 5 {
+				x.at(x.now().Add(time.Minute))
+				x.r.minute()
+			}
+			if n := len(x.stripe.Asked()) - since; n != 0 {
+				t.Errorf("T27 H10 in five minutes with only an email to send Stripe is asked %d times", n)
+			}
+			x.sleeps(x.r)
+			x.r.stops()
+			x.r = x.opens()
+			x.r.catchesUp()
+			if n := x.askedTo(since, tc.method, tc.ends); n != 0 {
+				t.Errorf("T27 H10 after a night and a start it is asked for %d times more", n)
+			}
+			x.hasWritten("T27 H10 with the mail server away whoever runs the service", 0)
+
+			x.answers(nil)
+			x.at(x.now().Add(time.Hour))
+			x.r.minute()
+			x.sleeps(x.r)
+			x.toRunnerOnce("T27 H10 with the mail server back")
+			if n := x.askedTo(since, tc.method, tc.ends); n != 0 {
+				t.Errorf("T27 H10 with the mail server back it is asked for %d times more", n)
+			}
+		})
+	}
 }
 
 func texts(all []int) (out []string) {

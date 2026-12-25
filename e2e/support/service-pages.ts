@@ -155,7 +155,7 @@ export const failsThere = async ({ stripe, page }: Pick<Here, 'stripe' | 'page'>
   await stripe.turnsTo(new Date(Date.UTC(stripe.now().getUTCFullYear(), stripe.now().getUTCMonth() + 1, 1, 12)));
   await asksStripe(page);
   await page.goto(new URL('fix', page.url()).href);
-  await heading(page, 'Fix your payment');
+  await heading(page, how === 'is disputed' ? 'Your payment is disputed' : 'Fix your payment');
 };
 /** Such a page, after somebody has paid for a plan and an extra. */
 const toTheFailed = async (here: Here, how?: Parameters<typeof failsThere>[1]) => {
@@ -817,6 +817,13 @@ export const ofTheService: ServiceState[] = [
     await here.page.goto(url);
     await notice(here.page, 'Your bank wants you to confirm the payment');
   } },
+  { name: 'a bigger plan, without a card', template: 'plan_change.html', who: owner, sells: sold, drawn: words('plan.pay.change'), act: async (here) => {
+    await toAnother(here, 'Upgrade');
+    await here.stripe.removesTheCard();
+    await goesUp(here);
+    await notice(here.page, 'There is no card for this plan any more.');
+    await expect(button(here.page, 'Use another card')).toBeVisible();
+  } },
   { name: 'a bigger plan, and Stripe is away', template: 'plan_change.html', who: owner, sells: sold, drawn: words('plan.pay.closed'), act: async (here) => {
     for (const status of [502, 503]) here.allowStatus(status);
     await toAnother(here, 'Upgrade');
@@ -910,6 +917,15 @@ export const ofTheService: ServiceState[] = [
     await here.stripe.turnsTo(new Date(here.stripe.now().getTime() + 8 * 24 * 3600_000));
     await here.page.reload();
     await expect(main(here.page)).not.toContainText('We try again');
+  } },
+  { name: 'a payment to be put right, without a card', template: 'plan_fix.html', who: owner, sells: sold, drawn: words('plan.failed.pay'), act: async (here) => {
+    await toTheFailed(here);
+    await here.stripe.removesTheCard();
+    await here.page.goto(at('/admin/plan/payment')(here.hosted));
+    await asksStripe(here.page);
+    await here.page.goto(at('/admin/plan/fix')(here.hosted));
+    await says(here.page, 'There is no card for this plan any more.');
+    await expect(main(here.page).getByRole('button')).toHaveCount(1);
   } },
   { name: 'a payment to be put right, and Stripe is away', template: 'plan_fix.html', who: owner, sells: sold, drawn: words('plan.failed.pay'), act: async (here) => {
     await toTheFailed(here);
