@@ -38,3 +38,19 @@ an email that may have arrived.
 `go test -race -p 1` of pay, sender, config, service, hosted, cli, backup, mail and the root
 package: all pass but the six of the root and the list of tables named above. Vet is clean.
 The gate and the browser tests were not run.
+
+## Findings (the strict review)
+
+| Finding | Where |
+|---|---|
+| I1 | `hosted.go` `stripeTells`: 4 from one place and 16 in all (`ratelimit.AtOnce`), 503 with nothing read, 10 s for a body (`readUntil`). `internal/stripepay/news.go` `mayProve`: a header that can prove nothing is refused before the body is read |
+| M1 | `internal/hosted/till.go`: a stop ends the request to Stripe, and that look says nothing |
+| M2 | a mistake is told once two looks found it (`seenTwice`); one look alone is a reason for the next. Kept in memory: after a start there are two looks again. The guide says how a price is changed |
+| M3 | the line about the secret is for news that can't be proven alone |
+| M4 | one line for what is new and wrong, with the number of mistakes and none of what was typed |
+| M5 | `plan.MostHeldDays`; `internal/pay` imports `internal/plan` |
+| M6 | nothing to build: green already |
+| S1 | `stripepay.Real` |
+| L1 | with Stripe, "no first plan yet" is said when the first look has ended |
+
+Since M3, news that is refused as too long, broken off, or proven but unreadable writes no line.

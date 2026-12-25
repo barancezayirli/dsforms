@@ -135,6 +135,11 @@ month with `formward=extra`, `place=1`, `emails=430`.
 A setting with another name, a number that is not a whole one (`1,000`, `1.5`,
 `unlimited`) or a value left empty is a mistake.
 
+**To change a price**, take two steps, as Stripe never changes one: first add the new
+price to the product, then archive the old one. In between the plan has two prices,
+which is a mistake, so the old one goes on being asked. You are written to only if it
+is still so a minute later.
+
 ### 3. The address for news
 
 Add an [endpoint](https://docs.stripe.com/webhooks) in Stripe with the address
@@ -157,7 +162,7 @@ setting and the value. It changes nothing and needs no database.
 - It reads the list when it starts, within a minute of Stripe's news, and each night.
 - **With one mistake nothing of the list is taken over**, also not what you changed
   rightly: what is sold stays as it was, and one email goes to `CONTACT_EMAIL` for
-  each new mistake.
+  each new mistake, once it is still there at a second look about a minute later.
 - While Stripe can't be reached, the list stays as it was.
 - A changed limit holds at once for everyone who has that plan. Nothing of theirs is
   deleted. A changed price is for new customers.
