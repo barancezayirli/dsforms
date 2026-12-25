@@ -246,7 +246,7 @@ const noSpam = (many: number) => async ({ page }: Here) => {
 };
 
 /** Sends a form as a browser without a script does: nothing was asked, and the page that asks answers. */
-const sendsUnasked = async (page: Page, form: Locator, asks: string) => {
+const sendsUnasked = async (page: Page, form: Locator, asks: string | RegExp) => {
   await form.evaluate((f: HTMLFormElement) => f.submit());
   await says(page, asks);
 };
@@ -881,6 +881,13 @@ export const ofTheService: ServiceState[] = [
     await toTheInvoices(here);
     await toTheFirstHours(here);
     await sendsUnasked(here.page, here.page.locator('form[data-confirm]'), 'The plan ends at once.');
+  } },
+  { name: 'the page that asks before the plan is cancelled, with a smaller plan noted', template: 'ask.html', who: owner, sells: sold, drawn: { not: 'the same words, with what becomes of the note' }, act: async (here) => {
+    await toAnother(here, 'Go down', { extras: true }); // else it is the first plan, which is to cancel
+    await goesDown(here);
+    await expect(button(here.page, 'Keep my plan')).toBeVisible();
+    await here.page.goto(at('/admin/plan/payment')(here.hosted));
+    await sendsUnasked(here.page, here.page.locator('form[data-confirm]'), /The change to the .* plan is dropped\./);
   } },
   { name: 'payment and invoices, cancelled', template: 'plan_billing.html', who: owner, sells: sold, drawn: 'plan.billing.cancelled', act: async (here) => {
     await toTheInvoices(here, { extras: true });

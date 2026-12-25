@@ -63,12 +63,12 @@ for (const javaScriptEnabled of [true, false]) {
     expect(asked.monthly, 'each month').toBe(480_000 + 240_000);
     await pays(page);
     await says(page, 'Acme is on the Middle plan now.');
-    await says(page, '5,000 emails a month');
+    await says(page, 'of 5,000'); // in "What you use": the card has what the plan gives
     await page.reload();
     await expect(main(page).getByRole('link', { name: 'Change plan' })).toBeVisible();
   });
 
-  test(`PAY-AC8, plan.pay.waits: ${how}, back before Stripe's word`, async ({ opens, stripe }) => {
+  test(`PAY-AC8, PAY-AC7, plan.pay.waits, plan.choose.done: ${how}, back before Stripe's word`, async ({ opens, stripe }) => {
     const page = await opens(undefined, ada, { javaScriptEnabled });
     await chooses(page);
     await button(page, toPay).click();
@@ -80,12 +80,13 @@ for (const javaScriptEnabled of [true, false]) {
     await expect(page.locator('body')).not.toContainText(/failed|nothing was paid|went wrong/i);
     await stripe.mends('GET *');
     if (javaScriptEnabled) {
-      // By itself, and nobody presses anything.
+      // By itself, and nobody presses anything. What is said once is said to whoever is at the page, not to the script.
       await expect(main(page)).toContainText('is on the Middle plan', { timeout: 45_000 });
+      await says(page, 'is on the Middle plan now.');
     } else {
       await expect(async () => {
         await page.reload();
-        await expect(main(page)).toContainText('is on the Middle plan', { timeout: 500 });
+        await expect(main(page)).toContainText('is on the Middle plan now.', { timeout: 500 });
       }).toPass({ timeout: 45_000 });
     }
     await expect(main(page)).not.toContainText(waits);
