@@ -122,6 +122,20 @@ const cancels = async ({ page }: Here) => {
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel the plan' }).click();
   await expect(button(page, 'Keep the plan')).toBeVisible();
 };
+/** What a page says beside its lines, such as "Next payment". */
+const term = (page: Page, name: string) => main(page).getByText(name, { exact: true });
+/** Pays, and then the bank says no to the next month, which is open from then on. */
+const toAnUnpaidMonth = async (here: Here) => {
+  await toTheInvoices(here);
+  await paysWith(here.page, here.stripe, 'is refused');
+  const now = here.stripe.now();
+  await here.stripe.turnsTo(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 12)));
+  // The mark of the way back from the card has the page ask Stripe how it stands.
+  await expect.poll(async () => {
+    await here.page.goto(`${at('/admin/plan/payment')(here.hosted)}?from=card`);
+    return term(here.page, 'Open').count();
+  }, { timeout: 45_000 }).toBe(1);
+};
 /** The plan is ended at Stripe while its page of the card is open. Whoever comes back from there sees it at once. */
 const endsThere = async ({ stripe, page }: Here) => {
   await button(page, 'Change on the payment page').click();
@@ -878,19 +892,36 @@ export const ofTheService: ServiceState[] = [
     await here.page.goto(at('/admin/plan')(here.hosted));
     await expect(main(here.page).getByRole('link', { name: 'Payment and invoices' })).toBeVisible();
   } },
-  { name: 'payment and invoices, with a month unpaid', template: 'plan_billing.html', who: owner, sells: sold, drawn: words('plan.billing.extra'), act: async (here) => {
-    await toTheInvoices(here);
-    await paysWith(here.page, here.stripe, 'is refused');
-    await here.stripe.turnsTo(new Date(Date.UTC(here.stripe.now().getUTCFullYear(), here.stripe.now().getUTCMonth() + 1, 1, 12)));
-    // The mark of the way back from the card has the page ask Stripe how it stands.
-    await expect.poll(async () => {
-      await here.page.goto(`${at('/admin/plan/payment')(here.hosted)}?from=card`);
-      return main(here.page).getByText('Open', { exact: true }).count();
-    }, { timeout: 45_000 }).toBe(1);
-  } },
   { name: 'payment and invoices, after the plan', template: 'plan_billing.html', who: owner, sells: sold, drawn: words('plan.billing.free'), act: async (here) => {
     await toTheInvoices(here);
     await endsThere(here);
+  } },
+  { name: 'payment and invoices, with a smaller plan noted', template: 'plan_billing.html', who: owner, sells: sold, drawn: { not: '"plan.billing.extra" with what comes on the 1st under what is' }, act: async (here) => {
+    await toAnother(here, 'Go down', { extras: true });
+    await goesDown(here);
+    await expect(button(here.page, 'Keep my plan')).toBeVisible();
+    await here.page.goto(at('/admin/plan/payment')(here.hosted));
+    await says(here.page, /from [A-Z][a-z]+ 1, \$/);
+  } },
+  { name: 'payment and invoices, while the bank wants a payment confirmed', template: 'plan_billing.html', who: owner, sells: sold, drawn: { not: '"plan.billing.extra" under the notice of "plan.pay.waits"' }, act: async (here) => {
+    await toAnother(here, 'Upgrade', { card: 'the bank asks' });
+    await goesUp(here);
+    await expect(atStripe(here.page, 'invoice')).toBeVisible();
+    await here.page.goto(at('/admin/plan/payment')(here.hosted));
+    await notice(here.page, 'Your bank wants you to confirm the payment');
+  } },
+  { name: 'payment and invoices, a month is unpaid', template: 'plan_billing.html', who: owner, sells: sold, drawn: { not: '"plan.billing.extra" with what is open above the next payment' }, act: (here) => toAnUnpaidMonth(here) },
+  { name: 'payment and invoices, cancelled in a month that is unpaid', template: 'plan_billing.html', who: owner, sells: sold, drawn: { not: '"plan.billing.cancelled" with what is open above the next payment' }, act: async (here) => {
+    await toAnUnpaidMonth(here);
+    await cancels(here);
+    await expect(term(here.page, 'Open')).toBeVisible();
+  } },
+  { name: 'payment and invoices, while a cancellation is being confirmed', template: 'plan_billing.html', who: owner, sells: sold, drawn: { not: '"plan.billing.extra" under the notice of "plan.pay.waits"' }, act: async (here) => {
+    await toTheInvoices(here);
+    await here.stripe.breaks('* *', 'away');
+    await button(here.page, 'Cancel the plan').click();
+    await here.page.getByRole('dialog').getByRole('button', { name: 'Cancel the plan' }).click();
+    await notice(here.page, 'is being confirmed');
   } },
   { name: 'payment and invoices, a card was only added', template: 'plan_billing.html', who: owner, sells: sold, drawn: words('plan.billing.extra'), act: async (here) => {
     await toTheInvoices(here);

@@ -18,8 +18,8 @@ import (
 var ofTheBank = regexp.MustCompile(`Your bank wants you to confirm the payment\. .*? UTC\.`)
 
 // TestThePageOfPaymentSaysThatTheBankWaits: the same as the page of the plan, with the way there, and
-// neither of them loads itself anew, as nothing comes before the owner did it. What was chosen before
-// the bigger plan still shows, though Stripe's own copy has it no more.
+// both look again by themselves, as whoever confirms may do it in another tab (e2e/billing.spec.ts). What
+// was chosen before the bigger plan still shows, though Stripe's own copy has it no more.
 func TestThePageOfPaymentSaysThatTheBankWaits(t *testing.T) { // PAY-AC13, PAY-AC25, PAY-R9, design E30, E33
 	t.Parallel()
 	for before, one := range map[string]struct {
@@ -51,8 +51,8 @@ func TestThePageOfPaymentSaysThatTheBankWaits(t *testing.T) { // PAY-AC13, PAY-A
 			c.is("design E33 the page of payment says", ofTheBank.FindString(page.words), said)
 			for where, a := range map[string]answer{"the plan": plan, "payment": page} {
 				a.saysNone(t, "design E33 on the page of "+where, "few seconds")
-				if n := a.again(); n != 0 {
-					t.Errorf("design E33 the page of %s loads itself anew every %d seconds, and the bank waits for the owner", where, n)
+				if n := a.again(); n < 1 || n > 10 {
+					t.Errorf("design E33 the page of %s looks again after %d seconds, want every few while the bank waits", where, n)
 				}
 				if a.buttonOf("Confirm the payment") == nil {
 					t.Errorf("design E33 from the page of %s there is no way to the bank: %q", where, buttonsOf(a))
@@ -61,6 +61,9 @@ func TestThePageOfPaymentSaysThatTheBankWaits(t *testing.T) { // PAY-AC13, PAY-A
 				}
 			}
 			page.saysAll(t, "design E30 with "+before+" chosen before", one.says)
+			if strings.Contains(page.body, ">Open<") { // that is of a month that is unpaid
+				t.Errorf("design E33 the sum that the bank waits for stands as a debt: %.500s", page.words)
+			}
 			if got := page.said(t, "Next payment"); !strings.Contains(got, one.next) {
 				t.Errorf("design E30 with %s chosen before, the next payment is %q, want %q in it", before, got, one.next)
 			}
