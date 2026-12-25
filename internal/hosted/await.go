@@ -202,5 +202,5 @@ func (b *Background) asksAbout(organization, key string) (more bool) {
 	}
 	_ = b.Look(ctx, organization)
 	standing, err := b.o.Main.Standing(organization)
-	return err != nil || !paid(standing)
+	return err != nil || !paid(standing, b.now())
 }
