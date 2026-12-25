@@ -14,7 +14,7 @@ import (
 type Second struct {
 	Subscription, Customer, Organization string
 	At                                   time.Time // when it was noted first
-	Beside                               time.Time // since when another one was paid for the same days (pay.PaidTwice)
+	Since                                time.Time // when another one began to be paid for the same days (pay.PaidTwice)
 	PaidBack, Told                       bool
 	Back                                 pay.Money // what came back, where PaidBack
 }

@@ -17,7 +17,7 @@ func (w *world) seconds() string {
 	w.must(err)
 	var out []string
 	for _, one := range all {
-		out = append(out, fmt.Sprintf("%s of %s in %s since %s, beside another since %s, paid back %v (%d %s), told %v", one.Subscription, one.Customer, one.Organization, one.At.UTC().Format("15:04"), one.Beside.UTC().Format(time.RFC3339), one.PaidBack, one.Back.Amount, one.Back.Currency, one.Told))
+		out = append(out, fmt.Sprintf("%s of %s in %s since %s, beside another since %s, paid back %v (%d %s), told %v", one.Subscription, one.Customer, one.Organization, one.At.UTC().Format("15:04"), one.Since.UTC().Format(time.RFC3339), one.PaidBack, one.Back.Amount, one.Back.Currency, one.Told))
 	}
 	return strings.Join(out, "; ")
 }
@@ -30,8 +30,8 @@ func TestWhatIsLeftToDoWithASecondOneIsKept(t *testing.T) { // PAY-AC32, design 
 	id := w.organization("Acme", w.account("ada"))
 	began := w.now
 	beside := time.Date(2027, time.April, 28, 10, 0, 7, 0, time.UTC)
-	a := service.Second{Subscription: "sub_a", Customer: "cus_a", Organization: id, Beside: beside}
-	b := service.Second{Subscription: "sub_b", Customer: "cus_b", Organization: id, Beside: beside}
+	a := service.Second{Subscription: "sub_a", Customer: "cus_a", Organization: id, Since: beside}
+	b := service.Second{Subscription: "sub_b", Customer: "cus_b", Organization: id, Since: beside}
 	usd := pay.Money{Amount: 110, Currency: "usd"}
 	is := func(when string, want ...string) {
 		t.Helper()
@@ -50,7 +50,7 @@ func TestWhatIsLeftToDoWithASecondOneIsKept(t *testing.T) { // PAY-AC32, design 
 	w.must(w.NoteSecond(a))
 	is("with two", noted("b", 0, false, false), noted("a", time.Hour, false, false))
 	w.must(w.SecondPaidBack("sub_b", usd))
-	b.Beside = beside.Add(48 * time.Hour)
+	b.Since = beside.Add(48 * time.Hour)
 	w.must(w.NoteSecond(b)) // whoever comes here again after a stop notes it again, and finds the first
 	is("with one paid back", noted("b", 0, true, false), noted("a", time.Hour, false, false))
 	w.must(w.SecondTold("sub_a"))

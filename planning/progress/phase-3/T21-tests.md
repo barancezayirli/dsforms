@@ -93,7 +93,7 @@ My choices:
 | The days of a payment, and a part given back once | `TestAPaymentSaysWhichDaysItWasFor`, `TestAPartIsPaidBackOnce` in `internal/stripepay/calls_test.go`, `everyCall` |
 | Bought anew, dearer, cheaper, changed or paid late before, stopped on the way, ten times over, three at once | `internal/hosted/look_share_test.go`, and the sums in `TestTheOneThatIsPaidAndGoesOnStands` |
 
-- Stubs: `pay.PaidTwice`, `pay.Payment.From` and `Until`, `PayBackPart` (client and `Till`). `service.Second` has `Beside`, the moment to count from, since a look after a stop may not find the other one any more, and `Back`, for the email that goes out later.
+- Stubs: `pay.PaidTwice`, `pay.Payment.From` and `Until`, `PayBackPart` (client and `Till`). `service.Second` has `Since` (as the build named it already), the moment to count from, since a look after a stop may not find the other one any more, and `Back`, for the email that goes out later.
 
 Where the rule was written another way, and why:
 
