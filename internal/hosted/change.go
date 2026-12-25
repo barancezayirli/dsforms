@@ -231,6 +231,19 @@ func (b *Background) finish(ctx context.Context, organization string) (wrote boo
 	if err != nil {
 		return false, err
 	}
+	told := func() (bool, error) {
+		done, err := b.tellLate(change, organization, sub)
+		if err != nil || !done {
+			return wrote, err
+		}
+		return over()
+	}
+	if change.Kind == service.ChangeLate {
+		if samePrices(sub.Prices, change.After) { // it has begun
+			return over()
+		}
+		return told()
+	}
 	// What is noted now: nil for nothing, empty for an end.
 	var has []pay.Price
 	switch {
@@ -240,22 +253,29 @@ func (b *Background) finish(ctx context.Context, organization string) (wrote boo
 		has = append([]pay.Price{}, sub.Next...)
 	}
 	want := change.After
-	if change.Kind == service.ChangeMore && !samePrices(sub.Prices, change.Prices) {
+	// What was bought is there also where what was noted beside it has begun since.
+	bought := samePrices(sub.Prices, change.Prices) || change.After != nil && samePrices(sub.Prices, change.After)
+	if change.Kind == service.ChangeMore && !bought {
 		if sub.Waiting != nil && samePrices(sub.Waiting.Prices, change.Prices) {
-			if change.Page == "" {
-				change.Page, change.Until = sub.Waiting.Page, sub.Waiting.Until
-				return false, b.o.Main.KeepPaidChange(organization, change)
+			if until := endsBy(sub.Waiting.Until, change.Turn); b.now().Before(until) {
+				if change.Page == "" {
+					change.Page, change.Until = sub.Waiting.Page, until
+					return false, b.o.Main.KeepPaidChange(organization, change)
+				}
+				return false, nil
 			}
-			return false, nil
 		}
 		want = change.Before // refused, run out, or never asked
 	}
-	// A month that has turned since makes it too late to note anything for that 1st.
-	if !sub.PaidUntil.Equal(change.Turn) {
+	// A month that has turned at Stripe since makes it too late to note anything for that 1st:
+	// it is noted for the next one. A dearer plan is never noted for later, so that nothing
+	// costs more that nobody confirmed.
+	late := sub.PaidUntil.After(change.Turn)
+	if late && (want == nil || samePrices(want, sub.Prices) || dearer(want, sub.Prices)) {
 		return over()
 	}
 	// Something else than what waits for the bank is wanted: that is dropped first.
-	if change.Kind != service.ChangeMore && sub.Waiting != nil {
+	if sub.Waiting != nil {
 		if err := b.o.Till.KeepAsIs(ctx, change.Key, sub.ID); err != nil {
 			return false, err
 		}
@@ -281,5 +301,12 @@ func (b *Background) finish(ctx context.Context, organization string) (wrote boo
 	if err != nil {
 		return wrote, err
 	}
-	return over()
+	if !late {
+		return over()
+	}
+	change.Kind, change.Page, change.After = service.ChangeLate, "", want
+	if err := b.o.Main.KeepPaidChange(organization, change); err != nil {
+		return wrote, err
+	}
+	return told()
 }

@@ -18,6 +18,9 @@ const (
 	ChangeMore = "more" // a bigger plan at once, which is paid for
 	ChangeLess = "less" // a smaller one from the next 1st
 	ChangeKeep = "keep" // what was noted for the plan is taken back
+	// ChangeLate is one that came too late for its month and is noted for the next one: Turn is the
+	// turn that was missed, and only the emails about it are left.
+	ChangeLate = "late"
 )
 
 // PaidChange is what an owner chose to change and isn't finished. It is kept before Stripe is

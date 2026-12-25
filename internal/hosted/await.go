@@ -35,7 +35,7 @@ func (b *Background) AwaitPayment(organization string) {
 			// A failure is said by the look, and the next one tries again.
 			_ = b.Look(context.Background(), organization)
 			if kept, err := b.o.Main.Standing(organization); err == nil && paid(kept) {
-				if change, err := b.o.Main.PaidChange(organization); err == nil && change.Key == "" {
+				if change, err := b.o.Main.PaidChange(organization); err == nil && !pending(change) {
 					return
 				}
 			}

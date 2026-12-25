@@ -26,9 +26,40 @@ import (
 // all. What a form sends chooses a plan and nothing else; the sum is in the offer that the page
 // signed.
 
+// confirmBy says until when the payment of a change can be confirmed.
+func confirmBy(c service.PaidChange) string {
+	return "You can do that until " + handler.Day(c.Until) + ", " + c.Until.UTC().Format("15:04") + " UTC."
+}
+
+// showBeginning is the page of a plan in the first hours of a month.
+func (o *Organization) showBeginning(w http.ResponseWriter, r *http.Request) {
+	plans, _, err := o.Main.OnSale()
+	if err != nil {
+		o.Broke(w, err)
+		return
+	}
+	i := slices.IndexFunc(plans, func(p service.Plan) bool { return p.ID == chi.URLParam(r, "plan") })
+	if i < 0 {
+		http.Redirect(w, r, o.Root+"/admin/plan", http.StatusSeeOther)
+		return
+	}
+	name := handler.Unmarked(plans[i].Name)
+	o.Render(w, "plan_change.html", handler.ChangeData{PageData: o.Shell(w, r, name+" plan", "plan"), Plan: name,
+		Every: plans[i].Sum.Shown(), Cancel: o.Root + "/admin/plan",
+		Said: "Your new month is just beginning. You can change the plan again from 11:00 UTC today."})
+}
+
 // paysAlready answers the pages of a plan for whoever has a subscription.
 func (o *Organization) paysAlready(w http.ResponseWriter, r *http.Request) bool {
 	standing, err := o.Main.Standing(o.ID)
+	if err == nil && o.till() != nil {
+		ctx, done := o.forStripe(r)
+		defer done()
+		if o.justBeginning(ctx, standing) {
+			o.showBeginning(w, r)
+			return true
+		}
+	}
 	switch {
 	case err != nil:
 		o.Broke(w, err)
@@ -154,7 +185,7 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if result.Outcome == pay.ToConfirm {
-		change.Page, change.Until = result.Page, result.Until
+		change.Page, change.Until = result.Page, endsBy(result.Until, change.Turn)
 		if err := o.Main.KeepPaidChange(o.ID, change); err != nil {
 			o.Broke(w, err)
 			return
@@ -181,7 +212,7 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 		o.Broke(w, err)
 		return
 	}
-	if left.Key != "" {
+	if pending(left) {
 		o.Behind.AwaitPayment(o.ID)
 	} else if more {
 		standing, err := o.Main.Standing(o.ID)
@@ -275,6 +306,9 @@ func (o *Organization) showChange(ctx context.Context, w http.ResponseWriter, r 
 		Every: every.Shown(), Next: handler.FullDay(turn),
 		Card:  handler.CardName(t.standing.Card.Kind, t.standing.Card.Brand, t.standing.Card.Last4),
 		Notes: o.notes(t, chosen, turn), CardAction: action + "/card", Confirm: forBank(t.change) && t.change.Plan == chosen.ID}
+	if c.Confirm {
+		c.ConfirmBy = confirmBy(t.change)
+	}
 	var extras []string
 	for _, one := range t.extras {
 		extras = append(extras, handler.Unmarked(one.extra.Name))
@@ -495,7 +529,7 @@ func (o *Organization) changing(r *http.Request, d *handler.PlanData) {
 		return
 	}
 	t, err := o.terms()
-	if err == nil && t.change.Key != "" {
+	if err == nil && pending(t.change) {
 		ctx, done := o.forStripe(r)
 		_ = o.Behind.Look(ctx, o.ID) // said by the look
 		done()
@@ -508,8 +542,8 @@ func (o *Organization) changing(r *http.Request, d *handler.PlanData) {
 	}
 	switch {
 	case forBank(t.change):
-		d.Confirm = o.Root + "/admin/plan/choose/" + t.change.Plan
-	case t.change.Key != "":
+		d.Confirm, d.ConfirmBy = o.Root+"/admin/plan/choose/"+t.change.Plan, confirmBy(t.change)
+	case pending(t.change):
 		o.Behind.AwaitPayment(o.ID)
 		if t.change.Kind == service.ChangeMore {
 			d.Waits = true

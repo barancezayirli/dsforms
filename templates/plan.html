@@ -7,7 +7,7 @@
 {{if .Waits}}<div data-again="5">{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" "Your payment is being confirmed. It usually takes a few seconds, and you can leave this page.")}}</div>{{end}}
 {{with .Changing}}<div data-again="5">{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" .)}}</div>{{end}}
 {{with .Confirm}}
-{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" "Your bank wants you to confirm the payment.")}}
+{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" (print "Your bank wants you to confirm the payment. " $.ConfirmBy))}}
 <form method="post" action="{{.}}"><button class="btn btn-primary" type="submit">Confirm the payment</button></form>
 {{end}}
 {{with .Noted}}{{template "notice" (dict "Kind" "info" "Icon" "clock" "Text" .)}}{{end}}
