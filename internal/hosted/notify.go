@@ -9,7 +9,6 @@ import (
 	"errors"
 	"log"
 	"net/http"
-	"sync"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
@@ -82,13 +81,14 @@ func (n noticeAsks) Of(address string) (c handler.Consent, err error) {
 	if !ok {
 		return handler.Consent{Address: address, Needed: true, Nowhere: true}, nil
 	}
+	// Asked before the row is read: what is on its way no more by now has noted there, or
+	// here, what became of it.
+	onItsWay, failed := n.a.howALinkGoes(noticeKey(n.organization, key))
 	stands, err := n.a.Store.NoticeAddress(n.organization, key)
 	if err != nil {
 		return c, err
 	}
-	_, failed := n.a.couldNotSend(noticeKey(n.organization, key), false)
-	out := stands.LinkOut || n.a.linkOnItsWay(noticeKey(n.organization, key))
-	return handler.Consent{Address: to, Needed: stands.Needs(), LinkOut: out, Failed: failed}, nil
+	return handler.Consent{Address: to, Needed: stands.Needs(), LinkOut: stands.LinkOut || onItsWay, Failed: failed}, nil
 }
 
 // Gets says whether an address gets a message that came then, by the rule of mayGet.
@@ -108,8 +108,16 @@ func (a *Accounts) linkOnItsWay(key string) bool {
 	return a.linksOnTheirWay[key] > 0
 }
 
-// sendingALink notes that one is being sent, until over is called. Without another there is
-// none where one is on its way.
+// howALinkGoes is linkOnItsWay and couldNotSend of one moment.
+func (a *Accounts) howALinkGoes(key string) (onItsWay, failed bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	one := a.sent[key]
+	return a.linksOnTheirWay[key] > 0, one != nil && one.failed
+}
+
+// sendingALink notes that one is being sent, until over is called, once and with a.mu held.
+// Without another there is none where one is on its way.
 func (a *Accounts) sendingALink(key string, another bool) (over func(), ok bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -117,13 +125,11 @@ func (a *Accounts) sendingALink(key string, another bool) (over func(), ok bool)
 		return nil, false
 	}
 	a.linksOnTheirWay[key]++
-	return sync.OnceFunc(func() {
-		a.mu.Lock()
-		defer a.mu.Unlock()
+	return func() {
 		if a.linksOnTheirWay[key]--; a.linksOnTheirWay[key] == 0 {
 			delete(a.linksOnTheirWay, key)
 		}
-	}), true
+	}, true
 }
 
 // Ask sends the link that asks for a yes, after the answer, where one is due. One that was
@@ -158,7 +164,12 @@ func (n noticeAsks) Ask(address, by string, again bool) (handler.LinkAnswer, str
 	refused := handler.NoMoreLinks
 	link, err := n.a.Store.NewNoticeLink(n.organization, key, until, again, func() (func(), bool) {
 		// Inside the write, so that of two at one moment the second finds the first.
-		done, ok := n.a.sendingALink(sending, again)
+		end, ok := n.a.sendingALink(sending, again)
+		done := func() {
+			n.a.mu.Lock()
+			defer n.a.mu.Unlock()
+			end()
+		}
 		if !ok {
 			refused = handler.NoLink
 			return nil, false
@@ -175,7 +186,7 @@ func (n noticeAsks) Ask(address, by string, again bool) (handler.LinkAnswer, str
 			done()
 			return nil, false
 		}
-		giveBack, over = func() { today(); ours() }, done
+		giveBack, over = func() { today(); ours() }, end
 		return func() { giveBack(); done() }, true
 	})
 	switch {
@@ -191,7 +202,6 @@ func (n noticeAsks) Ask(address, by string, again bool) (handler.LinkAnswer, str
 	}
 	email := n.a.noticeLetter(organization.Name, to, link.Secret)
 	n.a.sendKept(sending, to, until, func() error {
-		defer over()
 		err := n.a.mail(to, email, "a link to the messages of organization "+n.organization)
 		if err != nil {
 			log.Printf("the link that asks for a yes to messages was not sent: %v", err)
@@ -208,7 +218,7 @@ func (n noticeAsks) Ask(address, by string, again bool) (handler.LinkAnswer, str
 			log.Printf("organization %s: a link that was not sent is still kept: %v", n.organization, undone)
 		}
 		return err
-	})
+	}, over)
 	return handler.LinkSent, to
 }
 

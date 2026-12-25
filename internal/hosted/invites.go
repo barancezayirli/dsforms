@@ -39,19 +39,25 @@ type emailSent struct {
 
 // sendKept sends an email after the answer, and keeps under key whether it went out. A later
 // one under the same key takes its place, and what becomes of the earlier is told no more.
-// done is closed once that is known.
-func (a *Accounts) sendKept(key, to string, until time.Time, send func() error) (done <-chan struct{}) {
+// done is closed once that is known. Each of ended is called, with a.mu held, in the one step
+// that notes it, and also where send panics.
+func (a *Accounts) sendKept(key, to string, until time.Time, send func() error, ended ...func()) (done <-chan struct{}) {
 	mine, over := &emailSent{to: to, until: until}, make(chan struct{})
 	a.mu.Lock()
 	a.sent[key] = mine
 	a.mu.Unlock()
 	a.Work.Go("email", func() {
 		defer close(over)
-		if err := send(); err != nil {
+		var err error
+		defer func() {
 			a.mu.Lock()
 			defer a.mu.Unlock()
-			mine.failed = true
-		}
+			mine.failed = err != nil
+			for _, end := range ended {
+				end()
+			}
+		}()
+		err = send()
 	})
 	return over
 }
