@@ -205,16 +205,24 @@ payment page of Stripe. No card is typed into Formward.
   news. Messages that waited for room go to the inbox then.
 - Each night Stripe's list of subscriptions is held against what is kept, so what never
   came as news is found by the next morning.
+- A message that has waited for a month is deleted for an organization that may have
+  paid only once that night's comparison has said how it stands. Else it is kept for
+  another night, and after seven such nights you are written to.
 - A smaller plan or an end that is set for the 1st begins at 00:00 UTC of it, also
   while Stripe can't be reached. A month that Stripe hasn't charged for yet goes on.
-- A second subscription of one organization is ended and paid back, and you are
-  written to.
-- Where Stripe says that it doesn't have a subscription, it is asked again an hour
-  later or more before anything changes. Where it says so of several organizations,
-  nothing changes and you are written to: see that `STRIPE_KEY` is of the right account.
-- A subscription of an organization that is no more is ended, without paying back.
-  Where there are several, none is ended and you are written to: see that
-  `HOSTED_DIR` is the right folder.
+- Where one organization pays for two subscriptions, one stands: the one that is paid
+  and goes on, or else the earlier one. The other is ended, the days of it that were
+  paid for twice are paid back, by the second, and you are written to.
+- Where Stripe says that it doesn't have a subscription, nothing changes before a
+  night's comparison has found the same, an hour later or more, on an account that has
+  other subscriptions of yours. Where it says so of several organizations, or the
+  account has none of yours, you are written to instead: see that `STRIPE_KEY` is of
+  the right account.
+- A subscription of an organization that its owner deleted is ended, without paying
+  back. No other one is ended for having no organization here. For one with your plans
+  or extras you are written to: see that `HOSTED_DIR` is the right folder, and cancel
+  in Stripe what has no organization any more. What another business sells on the same
+  account is left alone.
 
 ## Emails of a month
 
@@ -272,8 +280,9 @@ An organization made while the copy ran may be missing, and the command names it
 Only the account that ran the command can read the copy. No session, token,
 connected app, invite or link from an email is in it, and nothing of the news
 Stripe sent. It does hold who each organization is at Stripe and what it has paid,
-so that Stripe can be asked after a restore, and every
-submission, sign-up and password hash: treat it as the live data.
+so that Stripe can be asked after a restore, with the card's kind, brand and last
+four digits, and every submission, sign-up and password hash: treat it as the live
+data.
 
 ### Putting one organization back
 

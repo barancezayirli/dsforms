@@ -82,6 +82,26 @@ func soldAs(tx *sql.Tx, prices []pay.Price) (planID string, extras []string, err
 	return planID, extras, nil
 }
 
+// Sold says how much of these prices is of what is or was sold here: some of them, and all. A
+// subscription without any of that isn't ours, and one with a part of it can't be taken over.
+func (m *Main) Sold(prices []pay.Price) (some, all bool, err error) {
+	products, nameless := []string{}, false
+	for _, one := range prices {
+		switch {
+		case one.Product == "":
+			nameless = true
+		case !slices.Contains(products, one.Product):
+			products = append(products, one.Product)
+		}
+	}
+	var known int
+	if err := m.db.QueryRow("SELECT COUNT(*) FROM json_each(?) j WHERE EXISTS (SELECT 1 FROM plans WHERE product = j.value) "+
+		"OR EXISTS (SELECT 1 FROM extras WHERE product = j.value)", dbconn.List(products)).Scan(&known); err != nil {
+		return false, false, fmt.Errorf("what of these prices is sold here: %w", err)
+	}
+	return known > 0, known > 0 && known == len(products) && !nameless, nil
+}
+
 // canStand refuses what no look at Stripe gives.
 func canStand(s pay.Standing) error {
 	switch s.State {

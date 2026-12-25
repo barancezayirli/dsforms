@@ -534,7 +534,7 @@ func TestOnlyTheThingItselfIsMissing(t *testing.T) { // PAY-AC10, PAY-R16
 	for _, name := range []string{"Subscription", "Preview", "Change", "ChangeLater", "CancelAtEnd", "KeepAsIs", "EndNow"} {
 		about[name] = func(s *shop) string { return "/v1/subscriptions/" + s.subscription }
 	}
-	for _, name := range []string{"PayAgain", "StopTries", "PayBack"} {
+	for _, name := range []string{"PayAgain", "StopTries", "PayBack", "PayBackPart"} {
 		about[name] = func(s *shop) string { return "/v1/invoices/" + s.invoice }
 	}
 	for _, name := range []string{"EndCheckout", "ReadCheckout"} {

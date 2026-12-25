@@ -357,3 +357,32 @@ func TestWhatItForgetsIsNotThereAnyMore(t *testing.T) { // PAY-AC30, design E25
 		}
 	}
 }
+
+// TestAListOfACustomerThatNeverWas is refused as a wrong field, and that of one who was deleted
+// is empty: so the real Stripe answered on 2026-12-25. One subscription that never was is missing.
+func TestAListOfACustomerThatNeverWas(t *testing.T) { // PAY-AC30, review I5
+	t.Parallel()
+	s := New(t)
+	_, price := s.Sells("Made up", 1100, nil)
+	deleted, was := s.Bought("org-1", Good, price)
+	kept, _ := s.Bought("org-2", Good, price)
+	s.Deletes(deleted)
+	for _, list := range []string{"subscriptions", "invoices"} {
+		no, _ := s.Does("GET", list, "customer", "cus_never_was")["error"].(map[string]any)
+		if no["code"] != "resource_missing" || no["param"] != "customer" || no["type"] != "invalid_request_error" {
+			t.Errorf("the %s of a customer that never was are refused with %v", list, no)
+		}
+		for customer, want := range map[string]int{deleted: 0, kept: 1} {
+			got := s.Does("GET", list, "customer", customer)
+			if all, _ := got["data"].([]any); got["error"] != nil || len(all) != want {
+				t.Errorf("the %s of a customer, deleted %v, are %v, want %d", list, customer == deleted, got, want)
+			}
+		}
+	}
+	if is := s.Does("GET", "subscriptions/"+was)["status"]; is != "canceled" {
+		t.Errorf("what a deleted customer paid for is %v", is)
+	}
+	if no, _ := s.Does("GET", "subscriptions/sub_never_was")["error"].(map[string]any); no["code"] != "resource_missing" || no["param"] != nil {
+		t.Errorf("one subscription that never was is refused with %v", no)
+	}
+}

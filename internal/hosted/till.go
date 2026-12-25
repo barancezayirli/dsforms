@@ -39,6 +39,8 @@ type Till interface {
 	ReadCheckout(ctx context.Context, page string) (pay.PageEnd, error)
 	EndNow(ctx context.Context, key, subscription string) error
 	PayBack(ctx context.Context, key, invoice string) (pay.Money, error)
+	// PayBackPart gives back so much that this sum has come back in all.
+	PayBackPart(ctx context.Context, key, invoice string, inAll pay.Money) (pay.Money, error)
 }
 
 // atTill is what a Background knows of its own of Stripe.
@@ -107,10 +109,28 @@ func (b *Background) TakeNews(w http.ResponseWriter, r *http.Request) {
 // And it tells whoever runs the service of each mistake that two looks found and they weren't
 // told of yet. Then it looks at each organization that news of a customer is about. It does
 // nothing where Stripe isn't set up.
-func (b *Background) LookAtStripe(ctx context.Context) { b.atStripe(ctx, false) }
+func (b *Background) LookAtStripe(ctx context.Context) {
+	b.soldAtStripe(ctx, false)
+	b.newsAtStripe(ctx)
+}
 
-// atStripe is LookAtStripe, which with anyway reads without a reason, as the round does.
-func (b *Background) atStripe(ctx context.Context, anyway bool) {
+// soldAtStripe is the first half of LookAtStripe, which with anyway reads without a reason, as
+// the round does.
+func (b *Background) soldAtStripe(ctx context.Context, anyway bool) {
+	b.atStripe(ctx, func(ctx context.Context) { b.readSold(ctx, anyway) })
+}
+
+// newsAtStripe is the other half.
+func (b *Background) newsAtStripe(ctx context.Context) {
+	b.atStripe(ctx, func(ctx context.Context) {
+		if !b.o.Work.Stopped() {
+			b.lookAtCustomers(ctx)
+		}
+	})
+}
+
+// atStripe does something that asks Stripe, unless a stop has begun.
+func (b *Background) atStripe(ctx context.Context, do func(context.Context)) {
 	if b.o.Till == nil {
 		return
 	}
@@ -121,13 +141,10 @@ func (b *Background) atStripe(ctx context.Context, anyway bool) {
 	defer done()
 	ctx, cancel := b.endedByStop(ctx)
 	defer cancel()
-	b.readSold(ctx, anyway)
-	if !b.o.Work.Stopped() {
-		b.lookAtCustomers(ctx)
-	}
+	do(ctx)
 }
 
-// readSold is the part of atStripe about what is sold, in its turn.
+// readSold reads what is sold, in its turn.
 func (b *Background) readSold(ctx context.Context, anyway bool) {
 	select {
 	case b.till.turn <- struct{}{}:

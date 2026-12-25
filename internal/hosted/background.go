@@ -254,9 +254,19 @@ func (b *Background) Round(ctx context.Context) {
 	}
 	defer done()
 	ctx = untilStop{ctx, b.o.Work}
-	// First, so that what waits is let in by the limits that are sold now.
-	b.atStripe(ctx, true)
-	b.compare(ctx)
+	// First, so that what waits is let in by the limits that are sold now. What Stripe says of
+	// each customer goes on beside the night, which lets in by the limits that are known then: a
+	// Stripe that hangs holds up nothing but the deleting of what a payment could have kept.
+	b.soldAtStripe(ctx, true)
+	stripe := make(chan struct{})
+	defer func() { <-stripe }()
+	var found compared
+	b.o.Work.Go("", func() {
+		defer close(stripe)
+		b.newsAtStripe(ctx)
+		found = b.compare(ctx)
+	})
+	var putOff []string // whose waiting is deleted only once it is known how they stand
 	began := b.now()
 	last, err := b.o.Main.LastRound()
 	if err != nil {
@@ -280,7 +290,11 @@ func (b *Background) Round(ctx context.Context) {
 	}
 	err = b.o.Orgs.Each(ctx, func(o *orgs.Org) error {
 		sum.organizations++
-		tells, err := b.night(ctx, o, deletes, sum, read)
+		later := deletes && b.mayHavePaid(o.ID)
+		if later {
+			putOff = append(putOff, o.ID)
+		}
+		tells, err := b.night(ctx, o, deletes, later, sum, read)
 		if len(read) >= talliesAtOnce {
 			copies()
 		}
@@ -324,6 +338,10 @@ func (b *Background) Round(ctx context.Context) {
 	} else if err != nil {
 		log.Printf("night: %v", err)
 		return
+	}
+	if ctx.Err() == nil && deletes && b.o.Till != nil {
+		<-stripe
+		b.dropPutOff(ctx, began, found, putOff, sum)
 	}
 	if ctx.Err() != nil {
 		return // the next start goes on with it
@@ -379,8 +397,8 @@ func (f *failures) err() error {
 
 // night is the round of one organization, but for what it has to tell, and says whether it
 // got so far that this may be told. The order matters: what has room is let in right before
-// anything is deleted.
-func (b *Background) night(ctx context.Context, o *orgs.Org, deletes bool, sum *night, read map[service.MonthOf]service.Tally) (tells bool, err error) {
+// anything is deleted. later says that what waits is not for now (dropPutOff).
+func (b *Background) night(ctx context.Context, o *orgs.Org, deletes, later bool, sum *night, read map[service.MonthOf]service.Tally) (tells bool, err error) {
 	limits := NewLimits(b.o.Main, o.ID, o.Store, o.Work, b.o.Now)
 	now := b.now()
 	var f failures
@@ -406,8 +424,15 @@ func (b *Background) night(ctx context.Context, o *orgs.Org, deletes bool, sum *
 	}
 	if deletes {
 		f.try("", func() error {
+			// A held message has the days that were written down when it came, and no plan makes
+			// them more: only what waits is what a payment could keep.
 			for _, drop := range []func() (int, error){
-				func() (int, error) { return o.Store.DropWaiting(now) },
+				func() (int, error) {
+					if later {
+						return 0, nil
+					}
+					return o.Store.DropWaiting(now)
+				},
 				func() (int, error) { return o.Store.DropHeld(now) },
 				func() (int, error) { return o.Store.PurgeHeldOlderThan(now.Add(-store.HeldWithoutDays)) },
 			} {
@@ -695,20 +720,47 @@ func (b *Background) LookAtChanges(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		err := b.o.Orgs.UseBehind(ctx, look.Organization, func(o *orgs.Org) error {
-			return safe.Error(func() error {
-				limits := NewLimits(b.o.Main, o.ID, o.Store, o.Work, b.o.Now)
-				_, err := b.letIn(ctx, limits, limits.copyTally)
-				return err
-			})
-		})
-		var f failures
-		f.add("", err)
-		b.say("changes", look.Organization, f.err())
-		if err == nil {
-			b.tellLook(ctx, look)
-		}
+		b.lookAtChange(ctx, look)
 	}
+}
+
+// lookAtChange lets in what waits in one organization that may do more, or less.
+func (b *Background) lookAtChange(ctx context.Context, look service.Look) {
+	err := b.o.Orgs.UseBehind(ctx, look.Organization, func(o *orgs.Org) error {
+		return safe.Error(func() error {
+			limits := NewLimits(b.o.Main, o.ID, o.Store, o.Work, b.o.Now)
+			_, err := b.letIn(ctx, limits, limits.copyTally)
+			return err
+		})
+	})
+	var f failures
+	f.add("", err)
+	b.say("changes", look.Organization, f.err())
+	if err == nil {
+		b.tellLook(ctx, look)
+	}
+}
+
+// letInNow is LookAtChanges for one organization, beside whoever asks: what a look at Stripe
+// gave room for is let in at once, and not at the next turn.
+func (b *Background) letInNow(organization string) {
+	looks, err := b.o.Main.ToLookAt()
+	if err != nil {
+		log.Printf("changes: %v", err)
+		return
+	}
+	i := slices.IndexFunc(looks, func(l service.Look) bool { return l.Organization == organization })
+	if i < 0 {
+		return
+	}
+	b.o.Work.Go("", func() {
+		done, ok := b.o.Work.Round("")
+		if !ok {
+			return
+		}
+		defer done()
+		b.lookAtChange(untilStop{context.Background(), b.o.Work}, looks[i])
+	})
 }
 
 // tellLook tells, beside all else, what a change let in, unless a look is at it already. The
