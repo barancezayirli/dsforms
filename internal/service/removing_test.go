@@ -287,6 +287,11 @@ func notThere() map[string]func(f *filled) error {
 			all, err := f.MembershipsOf(f.ada.ID)
 			return none(len(all), err)
 		},
+		// So nothing keeps the account of who deleted it.
+		"OnlyOwnerOf": func(f *filled) error {
+			all, err := f.OnlyOwnerOf(f.ada.ID)
+			return none(len(all), err)
+		},
 		"LastUsed": func(f *filled) error {
 			got, err := f.LastUsed(f.ada.ID)
 			if got == f.id || err != nil && !errors.Is(err, service.ErrNotFound) {

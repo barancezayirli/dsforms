@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
-import { emptyForAMember, navigations, notAsked, ofDeleting, onlyOnTheService, startHosted } from './support/hosted.ts';
+import { emptyForAMember, navigations, notAsked, ofDeleting, ofRemoving, onlyOnTheService, startHosted } from './support/hosted.ts';
 import { look } from './support/look.ts';
 import { keptMail } from './support/mailserver.ts';
 import { withoutMarks } from './support/naming.ts';
@@ -24,11 +24,13 @@ const answers: Record<string, string[]> = {
   '/invite': ['invite.html', 'account_state.html'], '/invite/{secret}': ['invite.html', 'account_state.html'],
   '/admin/plan': ['plan.html'],
   '/admin/account/delete': ['delete_fields.html'], '/account/deleted': ['account_state.html'],
+  '/admin/organization/delete': ['organization.html'], '/organization/deleted': ['account_state.html'],
   '/notify/{secret}': ['account_state.html'], '/notify/done': ['account_state.html'],
 };
 
 /** Words that no state on the list can show, each with why. */
 const unseen: Record<string, string> = {
+  'Open payment': 'said where something is paid, for which Stripe has to answer: TestAPaidPlanIsCancelledFirst',
   '· stopped': 'said only of an email that was on its way when the plan lost its emails: limits_mail_test.go',
 };
 
@@ -86,6 +88,12 @@ test.describe('ORG-AC33: every page of the hosted service, with names and emails
       expect.soft(notAsked(Object.keys(answers).filter((route) => answers[route]![0] === file), opened), 'addresses that no state on the list comes to').toEqual([]);
       if (file === 'account_state.html') seenTitles(seen, 'account_state.html');
       if (file === 'account_state.html') expect.soft(ofDeleting.after.filter((one) => !seen.includes(one)), 'words of the page after an account is deleted').toEqual([]);
+      if (file === 'account_state.html') expect.soft(ofRemoving.after.filter((one) => !seen.includes(one)), 'words of the page after an organization is deleted').toEqual([]);
+      if (file === 'organization.html') {
+        const says = wordsOfTheService(ofRemoving.sentences);
+        expect.soft(says, 'the search finds the sentences').toEqual(expect.arrayContaining(['This is not the name of the organization.', ...ofRemoving.after, ...ofRemoving.paid]));
+        expect.soft(says.filter((one) => ![...ofRemoving.after, ...ofRemoving.paid].includes(one) && !seen.includes(one)), 'sentences of the question in internal/hosted that no state on the list has').toEqual([]);
+      }
       if (file === 'delete_fields.html') {
         const says = wordsOfTheService(ofDeleting.sentences);
         expect.soft(says, 'the search finds the sentences').toEqual(expect.arrayContaining(["This can't be undone.", ...ofDeleting.after]));
@@ -129,7 +137,7 @@ const ofTheScreens = () => [...readFileSync(`${design}screens.md`, 'utf8').match
 const notHere: Record<string, string> = {
   'plan.choose': 'payments, phase 3', 'plan.billing': 'payments, phase 3', 'plan.failed': 'payments, phase 3',
   'plan.extra': 'payments, phase 3', 'plan.pay': 'payments, phase 3', 'plan.usage.admin': 'payments, phase 3', 'form.notify.extra': 'payments, phase 3',
-  'org.delete': 'phase 3',
+  'org.delete.paid': 'Stripe has to answer: TestAPaidPlanIsCancelledFirst',
   'org.suspended': 'phase 6', 'settings.domain': 'phase 4',
   'auth.signup.used': 'nobody is told who has an account (ORG-AC34)',
   'email.account': 'emails: hosted_*_test.go and internal/hosted', 'email.new': 'emails: hosted_address_test.go, hosted_signup_test.go and hosted_notify_test.go',
@@ -138,9 +146,10 @@ const notHere: Record<string, string> = {
 /** The titles in the code are those of the pages that only say how something stands, and of an invite. */
 function seenTitles(seen: string, file: string) {
   const ofAnInvite = ['Join', 'This invite is for someone else'];
+  const ofAQuestion = ['Delete', 'Cancel the plan first']; // before an organization is deleted
   const titles = titlesOfTheService();
   expect.soft(titles, 'the search finds the titles').toEqual(expect.arrayContaining(['Password saved', 'has no free place', ...ofAnInvite]));
-  expect.soft(titles.filter((title) => !ofAnInvite.includes(title) && !seen.includes(title)), `titles in internal/hosted that no state of ${file} on the list has: add the state to support/service-pages.ts`).toEqual([]);
+  expect.soft(titles.filter((title) => ![...ofAnInvite, ...ofAQuestion].includes(title) && !seen.includes(title)), `titles in internal/hosted that no state of ${file} on the list has: add the state to support/service-pages.ts`).toEqual([]);
 }
 
 /**

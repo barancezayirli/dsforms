@@ -398,6 +398,80 @@ func TestADeletedOneIsAsOneThatNeverWas(t *testing.T) { // PAY-AC37, ORG-R6, ORG
 	}
 }
 
+// TestAPaymentThatWasBegunLeadsNowhere once its organization is deleted: whoever comes back from
+// Stripe, or opens a page of paying again, is answered as at one that never was, and Stripe is
+// asked nothing. So also where the deletion was cut off, as Stripe didn't answer.
+func TestAPaymentThatWasBegunLeadsNowhere(t *testing.T) { // PAY-AC37, PAY-AC11, ORG-R6
+	t.Parallel()
+	for when, away := range map[string]bool{"all is done": false, "it was cut off": true} {
+		t.Run(when, func(t *testing.T) {
+			t.Parallel()
+			shop, small := aStripe(t)
+			h := theService(t, func(d *hostedDeps) {
+				withContact(d)
+				d.paidAt(t, shop)
+			})
+			h.behind.LookAtStripe(t.Context())
+			h.settled()
+			customer, _ := shop.Does("POST", "customers", "email", h.ada.Username, "metadata[organization]", h.acme)["id"].(string)
+			if err := h.main.KeepCustomer(h.acme, customer); err != nil {
+				t.Fatal(err)
+			}
+			ada, mia := h.as(h.ada, h.acme), h.as(h.mia, h.acme)
+			var paying []string // with those that are added later
+			for _, name := range h.everyRoute() {
+				method, route, _ := strings.Cut(name, " ")
+				if method != "*" && strings.HasPrefix(route, "/admin/plan") {
+					paying = append(paying, method+" "+inBraces.ReplaceAllString(route, small))
+				}
+			}
+			if len(paying) == 0 {
+				t.Fatal("PAY-AC37 there is no page of the plan, so this tests nothing")
+			}
+			for _, back := range []string{"/admin/plan?paid=1", "/admin/plan/choose?left=1"} { // where Stripe leads back to
+				paying = append(paying, "GET "+back)
+			}
+
+			mended := func() {}
+			if away {
+				mended = shop.Breaks("* *", stripetest.Away)
+			}
+			ada.removesIt(acmeName).saysAll(t, "PAY-AC37", acmeName+" is deleted")
+			h.settled()
+			left, err := h.main.BeingDeleted()
+			if err != nil || (len(left) == 1) != away {
+				t.Fatalf("PAY-AC37 there is still to do %v, %v; want that it was cut off: %v", left, err, away)
+			}
+			mended()
+
+			asked := len(shop.Asked())
+			for who, v := range map[string]*visitor{"who deleted it": ada, "who was a member": mia, "nobody": h.browser()} {
+				for _, name := range paying {
+					method, path, _ := strings.Cut(name, " ")
+					at := func(id string) answer {
+						v := v.twin()
+						if method == http.MethodGet {
+							return asIfAt(v.get(rootOf(id)+path), id)
+						}
+						return asIfAt(v.post(rootOf(id)+path, url.Values{}), id)
+					}
+					was := at(h.acme)
+					if is := sameAnswer(was, at(neverWas)); is != "" {
+						t.Errorf("PAY-AC37 %s, %s is told it from one that never was: %s", name, who, is)
+					}
+					if was.status == http.StatusOK || strings.Contains(was.body+was.to, acmeName) {
+						t.Errorf("PAY-AC37 %s, %s is answered %d: %.300s", name, who, was.status, was.reads())
+					}
+				}
+			}
+			h.settled()
+			if n := len(shop.Asked()) - asked; n != 0 {
+				t.Errorf("PAY-AC37 Stripe was asked %d times for it", n)
+			}
+		})
+	}
+}
+
 // TestTheOthersKeepTheirs, byte for byte: their rows, their database and what they prepared.
 func TestTheOthersKeepTheirs(t *testing.T) { // PAY-AC37, ORG-AC9
 	t.Parallel()
@@ -703,7 +777,7 @@ func TestTheOnlyOwnerIsLedToDeletingIt(t *testing.T) { // PAY-AC38, PAY-AC36, PA
 	}
 	page := account()
 	page.saysAll(t, "PAY-AC38", acmeName+" needs an owner first")
-	question := plainly(must(t, ada.get(page.link(t, "Delete the organization")), http.StatusOK))
+	question := plainly(must(t, ada.get(page.link(t, removeIt)), http.StatusOK))
 	question.saysAll(t, "PAY-AC36", "Delete "+acmeName+"?")
 	ada.lands(ada.post(ada.typesName(question, acmeName))).saysAll(t, "PAY-AC36", " is deleted")
 	page = account()

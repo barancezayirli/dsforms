@@ -80,6 +80,22 @@ for (const javaScriptEnabled of [true, false]) {
       await expect(page).toHaveURL(new RegExp(`${hosted.at('Acme', '/admin/members')}$`));
     });
 
+    test('PAY-AC38, PAY-AC36, account.delete.owner: or to deleting the organization, by a button of the same name as there', async ({ as, hosted }) => {
+      const page = await as(ada);
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.goto(hosted.at('Acme', '/admin/account'));
+      await card(page).click();
+      await says(page, 'Acme needs an owner first');
+      const buttons = ['Open members', 'Delete organization', 'Close'].map((name) => page.getByRole('link', { name, exact: true }));
+      for (const one of buttons) await expect(one).toBeVisible();
+      const places = await Promise.all(buttons.map(async (one) => (await one.boundingBox())!));
+      expect(places.map((p) => Math.round(p.y)), 'the three stand on one line').toEqual(Array(3).fill(Math.round(places[0]!.y)));
+      expect(places.map((p) => p.x), 'in this order').toEqual(places.map((p) => p.x).sort((a, b) => a - b));
+      await buttons[1]!.click();
+      await says(page, 'Delete Acme?');
+      await expect(page).toHaveURL(new RegExp(`${hosted.at('Acme', '/admin/organization/delete')}$`));
+    });
+
     test('PAY-AC38: whoever is in no organization finds it beside naming one', async ({ as }) => {
       const page = await as(jon);
       await page.goto('/admin');
