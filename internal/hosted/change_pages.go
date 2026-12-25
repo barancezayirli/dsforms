@@ -87,8 +87,8 @@ func (o *Organization) notDone(w http.ResponseWriter, r *http.Request) {
 // paysAlready answers the pages of a plan for whoever has a subscription.
 func (o *Organization) paysAlready(w http.ResponseWriter, r *http.Request) bool {
 	standing, err := o.Main.Standing(o.ID)
-	// A plan that has ended here is bought anew, whatever Stripe's month still says.
-	if err == nil && o.till() != nil && !standing.Over(o.Behind.now()) {
+	// Whoever has nothing any more is not asked to wait: they buy anew.
+	if err == nil && o.till() != nil && subscribed(standing, o.Behind.now()) {
 		ctx, done := o.forStripe(r, payTime)
 		defer done()
 		if o.justBeginning(ctx, standing) {
@@ -351,10 +351,19 @@ func (o *Organization) showChange(ctx context.Context, w http.ResponseWriter, r 
 		d.Fits = "This does not fit in the " + name + " plan yet."
 	}
 	if !more {
+		// Here the month has turned and Stripe has yet to turn it: what is chosen now is done
+		// at once, and no day that is over is named.
+		atOnce := !o.Behind.now().Before(pay.MonthBegins(turn))
 		d.On = "Go down on " + handler.Day(turn)
+		if atOnce {
+			d.On = "Go down now"
+		}
 		if len(unfit) == 0 {
 			d.Now = names(t.plan, t.extras) + ", until " + handler.Day(turn.Add(-24*time.Hour))
 			d.From, d.Then = "From "+handler.Day(turn), o.thenSays(t, chosen)
+			if atOnce {
+				d.Now, d.From = names(t.plan, t.extras), "From now"
+			}
 			d.Notes = o.notes(t, chosen, turn)
 			d.Offer = o.sealOffer(t, chosen, uuid.NewString(), o.Behind.now())
 			if d.Stops, err = o.stops(t, chosen, turn); err != nil {
