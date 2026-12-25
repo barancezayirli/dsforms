@@ -133,8 +133,9 @@ func TestNothingIsDeletedForGoodOnAGuess(t *testing.T) { // PAY-R7, PAY-R16, PAY
 }
 
 // TestOnlyWhatAPaymentCouldKeepWaitsForStripe: nothing else of a night is held up by a Stripe that
-// is away. Whoever never was on a payment page can't have paid. A held message has the days that
-// were written down when it came, and no plan makes them more.
+// is away. What waits is kept for everybody until Stripe's list was read: what is known here of who
+// paid may be older than the payment. A held message has the days that were written down when it
+// came, and no plan makes them more.
 func TestOnlyWhatAPaymentCouldKeepWaitsForStripe(t *testing.T) { // PAY-R16, ORG-AC23, second review C1
 	t.Parallel()
 	t.Run("others", func(t *testing.T) {
@@ -148,10 +149,11 @@ func TestOnlyWhatAPaymentCouldKeepWaitsForStripe(t *testing.T) { // PAY-R16, ORG
 			}
 			mended := s.stripe.Breaks("* *", stripetest.Away)
 			s.sleeps(r)
-			s.is("ORG-AC23 with Stripe away, one that never paid has", s.where(0), "")
-			s.is("PAY-R16 with Stripe away, one that may have paid has", s.where(1), bothWait)
+			s.is("PAY-R16 with Stripe away, one of which nothing is known has", s.where(0), bothWait)
+			s.is("PAY-R16 with Stripe away, one that was on a payment page has", s.where(1), bothWait)
 			mended()
 			s.sleeps(r)
+			s.is("ORG-AC23 with Stripe there again the one that never paid has", s.where(0), "")
 			s.is("PAY-R7 with Stripe there again the one that paid has", s.where(1), bothIn)
 			r.stops()
 		})
@@ -227,6 +229,96 @@ func TestHoweverLongStripeIsAwayNothingIsDeletedOnAGuess(t *testing.T) { // PAY-
 		mended()
 		s.sleeps(r)
 		s.is("PAY-R7 with Stripe there again there is", s.where(0), bothIn)
+		r.stops()
+	})
+}
+
+// TestAFolderFromBeforeThePaymentDeletesNothing: it was put back, and knows no customer of the one
+// that has paid since, nor any news of it. Stripe's list does.
+func TestAFolderFromBeforeThePaymentDeletesNothing(t *testing.T) { // PAY-R7, PAY-R16, ORG-AC31, third review I1
+	t.Parallel()
+	for what, how := range map[string]stripetest.Trouble{"": 0, "Stripe is away at first": stripetest.Away, "Stripe has too much to do at first": stripetest.Busy, "Stripe hangs at first": stripetest.Never} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				s, r := lastDayIsOver(t, 2)
+				s.buys(0, "big")
+				s.unheard()
+				if is := s.standing(0); is.Customer != "" {
+					t.Fatalf("its customer is known here, %+v, so this tests nothing", is)
+				}
+				if what != "" {
+					mended := s.stripe.Breaks("GET /v1/subscriptions", how)
+					for range 2 {
+						s.sleeps(r)
+						s.is("PAY-R16 paid, and Stripe's list can't be read, so there is", s.where(0), bothWait)
+						s.is("PAY-R16 not paid, and Stripe's list can't be read, so there is", s.where(1), bothWait)
+					}
+					mended()
+				}
+				s.sleeps(r)
+				s.is("PAY-R7 paid, and after a good night there is", s.where(0), bothIn)
+				s.is("ORG-AC23 not paid, and after a good night there is", s.where(1), "")
+				r.stops()
+			})
+		})
+	}
+}
+
+// TestWhomTheListDoesNotNameWaitsForNobody: once the list was read whole, only those that it names
+// and that couldn't be read are put off, however many those are.
+func TestWhomTheListDoesNotNameWaitsForNobody(t *testing.T) { // ORG-AC23, PAY-R16, third review I1
+	t.Parallel()
+	for what, how := range map[string]stripetest.Trouble{"can't be read": stripetest.Fails, "are too many questions": stripetest.Busy} {
+		for _, bad := range []int{1, 3, 4} {
+			t.Run(fmt.Sprintf("%d that %s", bad, what), func(t *testing.T) {
+				t.Parallel()
+				synctest.Test(t, func(t *testing.T) {
+					s, r := lastDayIsOver(t, 6)
+					s.customerIs(5, "cus_zz") // was on a payment page, and went away
+					for n := range bad {
+						s.paysUnnoticed(r, n, false)
+					}
+					mended := s.stripe.Breaks("GET /v1/subscriptions/*", how)
+					s.sleeps(r)
+					for n := range bad {
+						s.is(fmt.Sprintf("PAY-R16 number %d, which has paid and can't be read, has", n), s.where(n), bothWait)
+					}
+					s.is("ORG-AC23 one that has paid for nothing, as Stripe's list says, has", s.where(4), "")
+					s.is("ORG-AC23 one that was on the payment page and has paid for nothing has", s.where(5), "")
+					mended()
+					s.sleeps(r)
+					for n := range bad {
+						s.is(fmt.Sprintf("PAY-R7 read again number %d has", n), s.where(n), bothIn)
+					}
+					r.stops()
+				})
+			})
+		}
+	}
+}
+
+// TestMoreNewsThanOneReadingHoldsPutsNobodyOff: the news of others, which can't be looked at, say
+// nothing of an organization that Stripe's list has read.
+func TestMoreNewsThanOneReadingHoldsPutsNobodyOff(t *testing.T) { // ORG-AC23, PAY-R16, third review I1
+	t.Parallel()
+	const oneReading = 1000
+	synctest.Test(t, func(t *testing.T) {
+		s, r := lastDayIsOver(t, 2)
+		s.buys(0, "big")
+		s.unheard()
+		s.by(func(m *service.Main) error {
+			for n := range oneReading + 1 {
+				if err := m.NoteNews(pay.News{ID: fmt.Sprint("evt_zz", n), Kind: "charge.refunded", About: pay.ACustomer, Payment: fmt.Sprint("pi_zz", n), At: s.now()}); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		s.stripe.Breaks("GET /v1/payment_intents/*", stripetest.Fails)
+		s.sleeps(r)
+		s.is("PAY-R7 paid, and beside so much news there is", s.where(0), bothIn)
+		s.is("ORG-AC23 not paid, and beside so much news there is", s.where(1), "")
 		r.stops()
 	})
 }

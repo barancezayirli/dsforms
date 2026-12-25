@@ -345,3 +345,38 @@ func TestManyLooksLeaveNoCrowdBehind(t *testing.T) { // PAY-R16, second review N
 		r.stops()
 	})
 }
+
+// TestWhereANightBeginsGoesByTheDay: with too many questions it stops at one of them each night, and
+// the program starts anew before the next. In less than three weeks each of the others had its turn.
+func TestWhereANightBeginsGoesByTheDay(t *testing.T) { // PAY-AC30, PAY-R16, design E24, third review I2
+	t.Parallel()
+	for what, bad := range map[string]struct {
+		n   int
+		how stripetest.Trouble
+	}{"one that is too many questions": {1, stripetest.Busy}, "three that fail": {3, stripetest.Fails}} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) { // the calls end after a time of their own
+				s, r, all := manyPay(t, bad.n+3)
+				order := s.byID()
+				for _, one := range all {
+					s.changesTo(one, "big")
+				}
+				for _, n := range order[:bad.n] {
+					s.stripe.Breaks("GET /v1/subscriptions/"+all[n], bad.how)
+				}
+				s.unheard()
+				for range 20 {
+					s.sleeps(r)
+					s.unheard()
+					r.stops()
+					r = s.opens()
+				}
+				for _, n := range order[bad.n:] {
+					s.is(fmt.Sprintf("PAY-AC30 after twenty nights number %d has", n), s.gets(n), onBig)
+				}
+				r.stops()
+			})
+		})
+	}
+}
