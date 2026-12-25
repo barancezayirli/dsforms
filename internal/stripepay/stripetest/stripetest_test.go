@@ -421,3 +421,34 @@ func TestADisputeThatWasWonLeavesItsMark(t *testing.T) { // PAY-R16, design E32,
 		}
 	}
 }
+
+// TestAPaymentIsPaidBackOnceItsDisputeIsWon: a part and then all that was left, as Stripe did it
+// (planning/research/phase-3-stripe.md, the last line). While it is open, and once it is lost, a
+// part is refused.
+func TestAPaymentIsPaidBackOnceItsDisputeIsWon(t *testing.T) { // PAY-R16, design E32
+	t.Parallel()
+	for status, won := range map[string]bool{"won": true, "warning_closed": true, "lost": false, "needs_response": false, "under_review": false} {
+		s := New(t)
+		_, plan := s.Sells("Harbour", 1000, nil)
+		customer, _ := s.Bought("org-a", Disputed, plan)
+		charge := func() map[string]any {
+			all, _ := s.Does("GET", "charges", "customer", customer)["data"].([]any)
+			return all[0].(map[string]any)
+		}
+		was := charge()
+		if status != "needs_response" {
+			s.Decides(customer, status)
+		}
+		part := s.Does("POST", "refunds", "payment_intent", was["payment_intent"].(string), "amount", "50")
+		if !won {
+			if no, _ := part["error"].(map[string]any); no["code"] != "charge_disputed" || charge()["amount_refunded"] != was["amount_refunded"] {
+				t.Errorf("%s: a part is answered %v, and %v is given back", status, part, charge()["amount_refunded"])
+			}
+			continue
+		}
+		rest := s.Does("POST", "refunds", "payment_intent", was["payment_intent"].(string))
+		if is := charge(); part["amount"] != 50.0 || rest["amount"] != was["amount"].(float64)-50 || is["refunded"] != true || is["disputed"] != true {
+			t.Errorf("%s: a part gives %v and the rest %v of %v, and the charge is refunded %v", status, part["amount"], rest["amount"], was["amount"], is["refunded"])
+		}
+	}
+}

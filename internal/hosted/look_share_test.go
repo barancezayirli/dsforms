@@ -479,3 +479,31 @@ func TestTheEmailOfASecondOneSaysWhatHolds(t *testing.T) { // PAY-AC32, design E
 		says(t, s, "4.04 USD", "both were paid for")
 	})
 }
+
+// TestWhatIsOwedOfAPaymentWhoseDisputeWasWonIsGivenBack: it is the first one's own payment that was
+// disputed. Once that is won its days are paid twice as any others are.
+func TestWhatIsOwedOfAPaymentWhoseDisputeWasWonIsGivenBack(t *testing.T) { // PAY-AC32, design E6, E32
+	t.Parallel()
+	for status, back := range map[string]string{"won": "404 0", "lost": "0 0"} {
+		t.Run(status, func(t *testing.T) {
+			t.Parallel()
+			s, r := opensAt(t, 1, inApril(10, 10))
+			customer := fmt.Sprint(s.stripe.Does("POST", "customers", "email", "zz@people.example")["id"])
+			page := s.page(0, customer, "small") // 21 days, 770
+			s.must(s.stripe.Pays(page.URL, stripetest.Disputed))
+			first := fmt.Sprint(s.stripe.Does("GET", "checkout/sessions/"+page.ID)["subscription"])
+			s.stripe.Decides(customer, status)
+			s.hears(r)
+			r.catchesUp()
+			s.cancels(first)
+			s.at(inApril(20, 10))
+			s.buysAgain(0, customer, "small") // 11 days
+			s.hears(r)
+			for range 2 {
+				r.catchesUp()
+			}
+			s.is("PAY-AC32 the first one is", s.status(first), "canceled")
+			s.is("PAY-AC32 of each payment there came back", s.back(customer), back)
+		})
+	}
+}
