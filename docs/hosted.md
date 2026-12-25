@@ -193,8 +193,9 @@ setting and the value. It changes nothing and needs no database.
   came as news is found by the next morning.
 - A smaller plan or an end that is set for the 1st begins at 00:00 UTC of it, also
   while Stripe can't be reached. A month that Stripe hasn't charged for yet goes on.
-- A second subscription of one organization is ended and paid back, and you are
-  written to.
+- Where one organization pays for two subscriptions, one stands: the one that is paid
+  and goes on, or else the earlier one. The other is ended, what was paid for it while
+  both were there is paid back, and you are written to.
 - Where Stripe says that it doesn't have a subscription, nothing changes before a
   night's comparison has found the same, an hour later or more, on an account that has
   other subscriptions of yours. Where it says so of several organizations, or the

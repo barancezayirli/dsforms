@@ -1,6 +1,7 @@
 package hosted
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -205,21 +206,55 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) e
 	delete(b.till.lostSince, organization)
 	b.mu.Unlock()
 
-	chosen, later := counts(found, kept.Subscription)
-	var ended []error
-	for _, one := range later {
-		ended = append(ended, b.second(ctx, organization, one))
+	// Only what can be taken over stands beside others, and only that is ended. Where nothing
+	// can, what is wrong with it is Settle's to say.
+	var sold []pay.Subscription
+	for _, one := range found {
+		_, all, err := b.o.Main.Sold(one.Prices)
+		if err != nil {
+			return err
+		}
+		if all {
+			sold = append(sold, one)
+		}
 	}
-	// The one that stands is written whether or not the other could be ended yet.
-	return errors.Join(append(ended, b.o.Main.Settle(organization, pay.Stands(chosen, asked)))...)
+	var chosen pay.Subscription
+	var others []pay.Subscription
+	if len(sold) > 0 {
+		chosen, others = counts(sold, kept.Subscription)
+	} else {
+		chosen, _ = counts(found, kept.Subscription)
+	}
+	// Written before the other one is ended: else the organization could be left with neither.
+	if err := b.o.Main.Settle(organization, pay.Stands(chosen, asked)); err != nil {
+		return err
+	}
+	since := began(chosen)
+	if len(chosen.Payments) == 0 {
+		since = asked
+	}
+	var ended []error
+	for _, one := range others {
+		ended = append(ended, b.second(ctx, organization, one, since))
+	}
+	return errors.Join(ended...)
 }
 
 // counts is which of an organization's subscriptions says how it stands, and those that are
-// paid beside it and began later. kept is the id of the one that was kept.
-func counts(found []pay.Subscription, kept string) (chosen pay.Subscription, later []pay.Subscription) {
+// paid beside it. One that is paid and goes on stands before one that is late or ends, and else
+// the one that began earlier. kept is the id of the one that was kept.
+func counts(found []pay.Subscription, kept string) (chosen pay.Subscription, others []pay.Subscription) {
 	paid := slices.DeleteFunc(slices.Clone(found), func(s pay.Subscription) bool { return s.State != pay.Active && s.State != pay.Late })
 	if len(paid) > 0 {
-		slices.SortStableFunc(paid, func(a, b pay.Subscription) int { return began(a).Compare(began(b)) })
+		behind := func(s pay.Subscription) int {
+			if s.State == pay.Active && s.EndsAt.IsZero() {
+				return 0
+			}
+			return 1
+		}
+		slices.SortStableFunc(paid, func(a, b pay.Subscription) int {
+			return cmp.Or(behind(a)-behind(b), began(a).Compare(began(b)))
+		})
 		return paid[0], paid[1:]
 	}
 	// None is paid: one that may yet be, or else the kept one, which has ended.
@@ -275,11 +310,11 @@ func (b *Background) theirs(ctx context.Context, customer string) ([]pay.Subscri
 	return all, err
 }
 
-// second ends a subscription that began beside another, and gives back what was paid for it.
-// The note of it is written first.
-func (b *Background) second(ctx context.Context, organization string, one pay.Subscription) error {
+// second ends a subscription that is paid beside the one that stands, which began at since, and
+// gives back what was paid for the time that both were there. The note of it is written first.
+func (b *Background) second(ctx context.Context, organization string, one pay.Subscription, since time.Time) error {
 	note := pay.News{ID: secondKind + "/" + one.ID, Kind: secondKind, About: pay.ACustomer,
-		Organization: organization, Customer: one.Customer, Subscription: one.ID, At: b.now()}
+		Organization: organization, Customer: one.Customer, Subscription: one.ID, At: since}
 	if err := b.o.Main.NoteNews(note); err != nil {
 		return err
 	}
@@ -301,7 +336,8 @@ func (b *Background) endSecond(ctx context.Context, note pay.News) error {
 			return err
 		}
 		for _, paid := range one.Payments {
-			if paid.PaidBack.Amount >= paid.Sum.Amount {
+			// A month that was over before the other one began was used.
+			if paid.PaidBack.Amount >= paid.Sum.Amount || !nextMonth(paid.At).After(note.At) {
 				continue
 			}
 			if _, err := b.o.Till.PayBack(ctx, "second/"+paid.Invoice, paid.Invoice); err != nil {
@@ -321,6 +357,12 @@ func (b *Background) endSecond(ctx context.Context, note pay.News) error {
 		return nil
 	}
 	return b.o.Main.NewsLookedAt(note.ID)
+}
+
+// nextMonth is when the month of t is over (UTC).
+func nextMonth(t time.Time) time.Time {
+	u := t.UTC()
+	return time.Date(u.Year(), u.Month()+1, 1, 0, 0, 0, 0, time.UTC)
 }
 
 // toRunner writes to whoever runs the service, and says whether it is done with: one that may
@@ -690,7 +732,7 @@ func (b *Background) compare(ctx context.Context) {
 
 func secondEmail(organization string) email {
 	e := written("A second subscription was ended", "A second subscription was ended",
-		"An organization paid for a second subscription while it had one. The earlier one stands. The later one was ended, and what was paid for it is given back.",
+		"An organization paid for two subscriptions at once. One stands: the one that is paid and goes on, or else the earlier one. The other was ended, and what was paid for it while both were there is given back.",
 		"", "", "Nothing has to be done. The organization is this one:")
 	e.Body = []letter.Span{{Text: organization}}
 	return e
