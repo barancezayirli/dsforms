@@ -288,10 +288,13 @@ func TestAPageOverTheTurnOfAMonth(t *testing.T) { // PAY-AC7, PAY-AC13, design E
 }
 
 // TestBackBeforeStripesWord: the page says that the payment is being confirmed, and nothing of
-// how it ended, however long it takes. The old limits hold until Stripe says otherwise.
+// how it ended, however long it takes; after a while that it goes on by itself. The old limits hold until Stripe says otherwise.
 func TestBackBeforeStripesWord(t *testing.T) { // PAY-AC8, design E2, plan.pay.waits
 	t.Parallel()
-	const waits = "Your payment is being confirmed. It usually takes a few seconds, and you can leave this page."
+	const (
+		waits = "Your payment is being confirmed. It usually takes a few seconds, and you can leave this page."
+		still = "Your payment is still being confirmed. This goes on by itself, and you can leave this page."
+	)
 	for what, how := range map[string]stripetest.Trouble{"Stripe answers errors": stripetest.Fails, "Stripe can't be reached": stripetest.Away} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
@@ -304,11 +307,15 @@ func TestBackBeforeStripesWord(t *testing.T) { // PAY-AC8, design E2, plan.pay.w
 			a := c.comes(ada, p.Back)
 			a.saysAll(t, "plan.pay.waits", waits, "Acme zz-acme is on the Start plan.", "of 70", "3 forms")
 			a.claims(t, "plan.pay.waits "+what)
-			for _, later := range []time.Duration{time.Second, 90 * time.Second, time.Hour} {
+			for _, one := range []struct {
+				later time.Duration
+				says  string
+			}{{time.Second, waits}, {90 * time.Second, "being confirmed."}, {time.Hour, still}} {
+				later := one.later
 				c.passes(later)
 				for _, v := range []*visitor{ada, mia} { // the page is of the organization, not of a browser
 					b := plainly(v.at("/plan"))
-					b.saysAll(t, fmt.Sprint("PAY-AC8 ", later, " later"), waits)
+					b.saysAll(t, fmt.Sprint("PAY-AC8 ", later, " later"), one.says)
 					b.claims(t, fmt.Sprint("PAY-AC8 ", later, " later"))
 				}
 				c.is("PAY-AC8 meanwhile it has", c.has(c.acme), onStart)
@@ -319,8 +326,9 @@ func TestBackBeforeStripesWord(t *testing.T) { // PAY-AC8, design E2, plan.pay.w
 			plainly(mainOf(c.as(c.ben, c.box).at("/plan"))).saysNone(t, "PAY-AC8", "being confirmed")
 
 			mended()
-			c.passes(10 * time.Second)
-			done := c.untilItHas(ada, onSmall)
+			c.takesOver() // that it is found without news is tested in internal/hosted/await_test.go
+			done := plainly(ada.at("/plan"))
+			c.is("PAY-AC8 with Stripe's word it has", c.has(c.acme), onSmall)
 			mainOf(done).saysNone(t, "PAY-AC8 with Stripe's word", "being confirmed")
 			done.saysAll(t, "PAY-AC8 with Stripe's word", "is on the Small plan")
 			c.is("PAY-AC15 paid is", c.paidAll(), "1 with [423]")
