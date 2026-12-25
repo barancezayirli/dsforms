@@ -73,3 +73,33 @@ func titled(word string) string {
 	}
 	return strings.ToUpper(word[:1]) + strings.ReplaceAll(word[1:], "_", " ")
 }
+
+// What plan_billing.html is given: payment and invoices (Organization.Billing).
+
+// BillData is the page of payment and invoices.
+type BillData struct {
+	PageData
+	Says string // under the heading: what is paid, or what the organization is on
+
+	// Ends says that the plan was cancelled, "" where it goes on.
+	Ends     string
+	Changing string // a choice is still being confirmed
+
+	// Nothing: no payment was ever asked for, and Plans leads to what is sold.
+	Nothing  bool
+	Plans    string // "" where there is a plan that is paid
+	Away     bool   // the invoices can't be read now
+	Invoices []BillRow
+	Pager    Pagination
+	URL      string // of the pages of the list, up to the number
+
+	Paid                 bool // something is paid: then how, and the way out
+	Card, Next, Receipts string
+	SendToMe             bool
+	Keeps                string // until when the plan is theirs, "" where it ends already
+	Cancel               bool
+	Ask                  Question
+}
+
+// BillRow is one invoice.
+type BillRow struct{ Date, Sum, State, File string }

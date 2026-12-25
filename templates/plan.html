@@ -44,6 +44,7 @@
       {{template "plan-has" .Lines}}
       {{if .Sells}}<div class="cluster"><a class="btn btn-primary" href="{{$.Root}}/admin/plan/choose">{{if .Paid}}Change plan{{else}}{{.SeePlans}}{{end}}</a></div>
       {{else if .Mail}}<div class="cluster"><a class="btn btn-primary" href="{{.Mail}}">{{.AskUs}}</a></div>{{end}}
+      {{with .Billing}}<p><a class="link" href="{{.}}">Payment and invoices</a></p>{{end}}
       {{with .Whom}}<p class="muted">{{range .}}{{if .Strong}}<strong dir="auto">{{breakable .Text}}</strong>{{else}}{{breakable .Text}}{{end}}{{end}}</p>{{end}}
     </div>
   </div>

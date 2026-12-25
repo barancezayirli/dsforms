@@ -669,6 +669,9 @@ func (o *Organization) offers(d *handler.PlanData, asking handler.Asking) {
 		log.Printf("organization %s: the plan's page: what is sold: %v", o.ID, err)
 		d.Degraded = true
 	}
+	if asking.Changes {
+		d.Billing = o.Root + billingPage
+	}
 	sells := subscribed(standing) || len(extras) > 0 || slices.ContainsFunc(plans, func(p service.Plan) bool { return p.Sum.Amount > 0 })
 	switch {
 	case !sells:
@@ -677,8 +680,7 @@ func (o *Organization) offers(d *handler.PlanData, asking handler.Asking) {
 	default:
 		d.Sells, d.Paid = true, subscribed(standing)
 		// Where it ends by then, nothing is paid next.
-		ends := len(standing.Next) == 0 && !standing.NextAt.IsZero() && !standing.NextAt.After(standing.PaidUntil)
-		if standing.State == pay.Active && !standing.PaidUntil.IsZero() && !ends {
+		if standing.State == pay.Active && !standing.PaidUntil.IsZero() && !ends(standing) {
 			d.NextOn = handler.FullDay(standing.PaidUntil)
 		}
 	}

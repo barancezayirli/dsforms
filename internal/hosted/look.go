@@ -560,7 +560,7 @@ func (b *Background) warn(kind string, e email) {
 
 // warnOfNew is one email about those of the troubles that they weren't told of, by their places.
 func (b *Background) warnOfNew(kinds []string, write func(untold []int) email) {
-	b.onceEach(kinds, func(untold []int) bool {
+	b.onceOfNew(kinds, func(untold []int) bool {
 		return b.toRunner("the email about a trouble with Stripe", write(untold))
 	})
 }
@@ -568,11 +568,12 @@ func (b *Background) warnOfNew(kinds []string, write func(untold []int) email) {
 // once sends an email under a name of its own that is noted when it has gone, so that it goes
 // out once until the name is forgotten. It says whether it has gone.
 func (b *Background) once(kind string, send func() bool) bool {
-	return b.onceEach([]string{kind}, func([]int) bool { return send() })
+	return b.onceOfNew([]string{kind}, func([]int) bool { return send() })
 }
 
-// onceEach is once for several names, with one email about those that have none noted.
-func (b *Background) onceEach(kinds []string, send func(untold []int) bool) bool {
+// onceOfNew sends one email about those of the names that nothing went out under yet, by their
+// places, and notes them when it has gone. It says whether all of them are told of.
+func (b *Background) onceOfNew(kinds []string, send func(untold []int) bool) bool {
 	b.till.warning <- struct{}{}
 	defer func() { <-b.till.warning }()
 	var untold []int
@@ -885,6 +886,8 @@ func (b *Background) lookAtCustomers(ctx context.Context) {
 		owes[note.Organization] = true
 		add(note.Organization, note.Customer)
 	}
+	lookAll()
+
 	// A change that was chosen and isn't finished.
 	due, err := b.o.Main.ChangesDue(b.now())
 	said(err)
@@ -1057,7 +1060,9 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 		b.mu.Lock()
 		_, marked := b.till.lostSince[o.ID]
 		b.mu.Unlock()
-		if !differs && !marked && !slices.Contains(owing, o.ID) && !slices.Contains(back, kept.Customer) && (crc32.ChecksumIEEE([]byte(o.ID))+day)%7 != 0 {
+		// Whose paid month is over here may have been charged the next one with no news of it.
+		over := !kept.PaidUntil.IsZero() && !asked.Before(kept.PaidUntil)
+		if !differs && !marked && !over && !slices.Contains(owing, o.ID) && !slices.Contains(back, kept.Customer) && (crc32.ChecksumIEEE([]byte(o.ID))+day)%7 != 0 {
 			continue
 		}
 		// Its failure is said by the look, and it is looked at again another night.
