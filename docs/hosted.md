@@ -123,7 +123,11 @@ organization has to make somebody else an owner first.
   after, and at night where that failed.
 - The address can sign up again, as one that never had an account. An invite that
   somebody else sent to it stays.
-- A copy of the service that was made before still has the account.
+- A copy of the service that was made before still has the account. Whoever puts the
+  whole service back from one brings it back with its password, memberships and
+  roles, and it has to be deleted again.
+- An export that was prepared before names them among the members until it goes,
+  seven days after the day it was made at the latest.
 
 ## Organizations: copying the service and putting one back
 
@@ -161,6 +165,10 @@ alone. `formward org list` shows the ids. The service can be running.
   form comes back without one: the command names it, and its page says so.
 - Nothing that waited to be sent in the copy is sent: no email, webhook or chat
   notice. Nobody who has left the organization is written to.
+- An address on a form of the copy is taken off where it is neither a member's,
+  now or before, nor one from outside that was asked for its yes. So the address
+  of an account that was deleted since does not come back. The command says for
+  how many forms.
 - A large organization takes minutes. Its visitors are asked to come again
   meanwhile, and whoever reads it sees what was there before. Nobody else waits.
 - What was there before is copied into `BACKUP_LOCAL_DIR` first, and the command

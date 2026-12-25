@@ -233,6 +233,7 @@ func newDoor(d hostedDeps) *door {
 	var h *hosting
 	options.Make = func(id string) error { return h.orgs.Make(id) }
 	options.Left = func(ids []string) { h.behind.Left(ids) }
+	options.Open = func(ctx context.Context, id string, do func(*orgs.Org) error) error { return h.orgs.Use(ctx, id, do) }
 	if m := newMailer(d.cfg, d.sending, ""); m != nil {
 		options.Mailer = m
 	}

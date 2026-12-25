@@ -4,12 +4,17 @@ package hosted
 // What goes with the account is internal/service's to say.
 
 import (
+	"context"
 	"errors"
+	"log"
 	"net/http"
+	"slices"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/urlsafe"
 )
@@ -35,7 +40,43 @@ func (a *Accounts) AskDelete(show ShowQuestion) http.HandlerFunc {
 			a.broke(w, err)
 			return
 		}
+		a.sayWhatStops(r.Context(), me.ID, &q)
 		show(w, r, http.StatusOK, q)
+	}
+}
+
+// askedFor is how long the question waits for the databases of the organizations, together.
+const askedFor = 5 * time.Second
+
+// sayWhatStops adds to the question, for each organization, which forms will notify nobody,
+// in the words that leaving it has. An organization that can't be asked just now is left out.
+func (a *Accounts) sayWhatStops(ctx context.Context, userID string, q *handler.DeleteQuestion) {
+	if len(q.Owned) > 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, askedFor)
+	defer cancel()
+	all, err := a.Store.MembershipsOf(userID)
+	if err != nil {
+		log.Printf("delete an account: %v", err)
+		return
+	}
+	var stops string
+	for _, one := range all {
+		emails, err := a.Store.AddressesOf(one.Organization, userID)
+		if err == nil {
+			err = a.Open(ctx, one.Organization, func(o *orgs.Org) error {
+				names, err := formsTelling(o.Store, emails)
+				stops += willStop("Your", names)
+				return err
+			})
+		}
+		if err != nil {
+			log.Printf("delete an account: the forms of organization %s: %s", one.Organization, withoutPaths(err))
+		}
+	}
+	if stops != "" { // before the last piece: what can't be undone is said last
+		q.Says = slices.Insert(q.Says, len(q.Says)-1, handler.Piece{Text: stops})
 	}
 }
 
@@ -85,7 +126,7 @@ func leavingAll(names []string) (says []handler.Piece) {
 		}
 		says = append(says, handler.Piece{Text: name, Strong: true})
 	}
-	return append(says, handler.Piece{Text: ", and your access tokens stop working. " + end})
+	return append(says, handler.Piece{Text: ", and your access tokens stop working."}, handler.Piece{Text: " " + end})
 }
 
 // Delete takes the password and deletes the account of whoever is signed in, whatever else the
@@ -104,15 +145,19 @@ func (a *Accounts) Delete(show ShowQuestion) http.HandlerFunc {
 			show(w, r, http.StatusOK, q)
 			return
 		}
+		again := func(status int) {
+			a.sayWhatStops(r.Context(), me.ID, &q)
+			show(w, r, status, q)
+		}
 		notCurrent := func() {
 			q.Wrong = handler.Mistakes{{Field: "password", Text: handler.NotCurrentPassword}}
-			show(w, r, http.StatusOK, q)
+			again(http.StatusOK)
 		}
 		// Counted with those of signing in.
 		back, ok := a.Try(r, me.Username)
 		if !ok {
 			q.Error = handler.TooManyTries
-			show(w, r, http.StatusTooManyRequests, q)
+			again(http.StatusTooManyRequests)
 			return
 		}
 		who, err := a.Store.CheckPassword(me.Username, password)

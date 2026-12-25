@@ -9,6 +9,7 @@
 package hosted
 
 import (
+	"context"
 	"errors"
 	"html/template"
 	"log"
@@ -22,6 +23,7 @@ import (
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/letter"
+	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/underway"
@@ -68,6 +70,7 @@ type Store interface {
 	MembershipsOf(userID string) ([]service.Membership, error)
 
 	OnlyOwnerOf(userID string) ([]service.Organization, error)
+	AddressesOf(organization, userID string) ([]string, error)
 	DeleteAccount(u access.User) error
 }
 
@@ -92,6 +95,9 @@ type Options struct {
 	// Left takes the address of somebody who deleted their account off the forms of the
 	// organizations they were in, behind the answer.
 	Left func(organizations []string)
+	// Open does something with the database of an organization, waiting for it no longer
+	// than ctx.
+	Open func(ctx context.Context, organization string, do func(*orgs.Org) error) error
 
 	Contact string                // whom to ask for more than a plan has
 	Make    func(id string) error // makes the database of a new organization
