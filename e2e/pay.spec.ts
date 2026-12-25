@@ -6,8 +6,8 @@ import { atStripe, leaves, pays, saysToTheBank, sold, sums } from './support/str
 
 // Choosing a plan and paying for it in a browser (T22 of phase 3; planning/design/batch-8 and batch-2, plan.choose.three,
 // plan.pay.first, .waits, .nothing, .closed, plan.choose.done). What each sum is, two at once, a Stripe that is away and who
-// may do it is tested in hosted_pay_test.go and beside it. How each state looks is every-service-page.spec.ts. The clock here
-// is the real one, so a sum is held against the one on the next page, never against a number. Prices are made up.
+// may do it is tested in hosted_pay_test.go and beside it. How each state looks is every-service-page.spec.ts. It is
+// noon on a 12th here (support/clock.ts); a sum is held against the one on the next page, never a number. Prices are made up.
 
 const [ada, mia] = ['ada@example.com', 'mia@example.com'];
 const holds: Holds = {

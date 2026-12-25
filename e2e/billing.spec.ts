@@ -9,7 +9,7 @@ import { adds, atStripe, leaves, pays, picks, sold, type AtStripe } from './supp
 // Payment and invoices in a browser (T26 of phase 3; planning/design/batch-2 and batch-8, plan.billing.free, .extra and
 // .cancelled): an invoice as a file, another card, and the way out with its question. Each sum and day, who may do it, two at
 // once and a Stripe that is away is tested in hosted_billing_test.go and beside it. How each state looks is
-// every-service-page.spec.ts. The clock here is the real one: a day is held against the calendar, or against another page.
+// every-service-page.spec.ts. It is noon on a 12th here, unless a test turns the clock.
 
 const [ada, mia] = ['ada@example.com', 'mia@example.com'];
 const holds: Holds = {
@@ -43,14 +43,11 @@ const test = ofTheService.extend<{ opens(path?: string, email?: string, options?
   }),
 });
 
-/** The last day that is paid for, as the page says it. From the first of a month, until Stripe has taken it at 10:00, it is the one before. */
-const lastDay = () => {
-  const now = new Date();
+/** The last day of the month there, as the page says it. */
+const lastDay = (stripe: AtStripe) => {
+  const now = stripe.now();
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
 };
-/** Then an end holds at once, and no page has a plan that is running to its end. */
-const atOnce = () => new Date().getUTCDate() === 1 && new Date().getUTCHours() < 10;
-const why = 'in the first ten hours of a month an end holds at once: TestCancelledInTheHoursBeforeStripeTakesTheMonth';
 
 /** The subscription as Stripe has it, or nothing. */
 const atTheirs = async (stripe: AtStripe) => (await stripe.does('GET', 'subscriptions', 'limit', '10')).data[0];
@@ -99,16 +96,15 @@ test('PAY-AC24: another card, chosen for the plan and only added', async ({ payi
 
 for (const javaScriptEnabled of [true, false]) {
   test(`PAY-AC25, plan.billing.cancelled: ${javaScriptEnabled ? 'with' : 'without'} a script, asked, cancelled and kept`, async ({ paying, stripe }) => {
-    test.skip(atOnce(), why);
     const page = await paying({ javaScriptEnabled });
     const stops = async () => (await atTheirs(stripe)).cancel_at_period_end;
     const box = javaScriptEnabled ? page.getByRole('dialog') : main(page);
     const no = box.getByRole(javaScriptEnabled ? 'button' : 'link', { name: keep, exact: true });
-    await says(page, `You keep the plan and its extras until ${lastDay()}.`);
+    await says(page, `You keep the plan and its extras until ${lastDay(stripe)}.`);
 
     await button(page, cancel).click();
     await expect(box).toContainText('Cancel the plan?');
-    await expect(box).toContainText(`until ${lastDay()}`);
+    await expect(box).toContainText(`until ${lastDay(stripe)}`);
     await expect(box).toContainText('nothing is deleted');
     await expect(box.getByRole('button', { name: 'Cancel', exact: true }), 'beside "Cancel the plan" nobody knows what it does').toHaveCount(0);
     expect(await stops(), 'before a yes').toBe(false);
@@ -119,7 +115,7 @@ for (const javaScriptEnabled of [true, false]) {
 
     await button(page, cancel).click();
     await box.getByRole('button', { name: cancel, exact: true }).click();
-    await says(page, `Your plan ends on ${lastDay()}.`);
+    await says(page, `Your plan ends on ${lastDay(stripe)}.`);
     await expect(button(page, cancel)).toHaveCount(0);
     expect(await stops(), 'after a yes').toBe(true);
 
@@ -131,7 +127,6 @@ for (const javaScriptEnabled of [true, false]) {
 }
 
 test('PAY-AC25: two owners, and what each page that was open says when its button is pressed', async ({ paying, opens, stripe }) => {
-  test.skip(atOnce(), why);
   const [one, other] = [await paying(), await opens(undefined, mia)];
   const cancels = async (page: Page) => {
     await button(page, cancel).click();
@@ -149,7 +144,6 @@ test('PAY-AC25: two owners, and what each page that was open says when its butto
 });
 
 test('PAY-AC25: at 320 px, by the keyboard alone', async ({ paying, stripe }) => {
-  test.skip(atOnce(), why);
   const page = await paying({ viewport: { width: 320, height: 640 } });
   const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth), 'nothing is scrolled sideways').toBeLessThanOrEqual(320);
   await fits();
@@ -256,29 +250,42 @@ test('GRD-R11: every address and every sentence of payment and invoices is come 
   await own.goto(payment);
   await button(own, cancel).click();
   await own.getByRole('dialog').getByRole('button', { name: cancel, exact: true }).click();
-  if (!atOnce()) {
-    await says(own, 'Your plan ends on');
-    await look(own);
-    await own.goto(hosted.at('Acme', '/admin/plan'));
-    await look(own);
-    // It is ended there while a page is still open with the way back. Whoever comes back from Stripe sees it at once.
-    await own.goto(payment);
-    await expect(button(own, keep)).toBeVisible();
-    await page.reload();
-    await button(page, change).click();
-    await expect(atStripe(page, 'card')).toBeVisible();
-    await stripe.does('DELETE', `subscriptions/${is.id}`);
-    await leaves(page);
-    await says(page, 'is on the Start plan');
-    await look();
-    await button(own, keep).click();
-    await says(own, 'has ended');
-    await look(own);
-  }
+  await says(own, 'Your plan ends on');
+  await look(own);
+  // In the first hours of a month Stripe hasn't taken it yet, and an end holds at once.
+  await button(own, keep).click();
+  await expect(button(own, cancel)).toBeVisible();
+  const [year, month] = [stripe.now().getUTCFullYear(), stripe.now().getUTCMonth()];
+  await stripe.turnsTo(new Date(Date.UTC(year, month + 1, 1, 3)));
+  await own.reload();
+  await look(own);
+  await button(own, cancel).click();
+  seen += await own.getByRole('dialog').innerText();
+  await expect(own.getByRole('dialog'), 'nothing is left to be kept until a day').not.toContainText('until');
+  await own.getByRole('dialog').getByRole('button', { name: keep, exact: true }).click();
+  await stripe.turnsTo(new Date(Date.UTC(year, month + 1, 12, 12)));
+  await own.reload();
+  await button(own, cancel).click();
+  await own.getByRole('dialog').getByRole('button', { name: cancel, exact: true }).click();
+  await says(own, `Your plan ends on ${lastDay(stripe)}.`);
+  await own.goto(hosted.at('Acme', '/admin/plan'));
+  await look(own);
+  // It is ended there while a page is still open with the way back. Whoever comes back from Stripe sees it at once.
+  await own.goto(payment);
+  await expect(button(own, keep)).toBeVisible();
+  await page.reload();
+  await button(page, change).click();
+  await expect(atStripe(page, 'card')).toBeVisible();
+  await stripe.does('DELETE', `subscriptions/${is.id}`);
+  await leaves(page);
+  await says(page, 'is on the Start plan');
+  await look();
+  await button(own, keep).click();
+  await says(own, 'has ended');
+  await look(own);
 
   const of = (method: string) => [...asked, ...sent, ...herWay].filter((a) => a.method === method).map((a) => a.path);
   expect(notAsked(ofBilling.pages, of('GET')), 'pages that nobody opened').toEqual([]);
-  if (atOnce()) return;
   expect(notAsked(ofBilling.posts, of('POST')), 'forms that nobody sent').toEqual([]);
   const words = [
     ...ofBilling.templates.map((file) => [`templates/${file}`, wordsOf(file)] as const),
@@ -291,10 +298,7 @@ test('GRD-R11: every address and every sentence of payment and invoices is come 
   }
 });
 
-/**
- * Sentences that no browser comes to, each with why and with the Go test that asks for it. The words for the first ten hours
- * of a month go in here too: TestCancelledInTheHoursBeforeStripeTakesTheMonth.
- */
+/** Sentences that no browser comes to, each with why and with the Go test that asks for it. */
 const unseen: Record<string, string> = {
   'No invoices yet': 'the first payment has an invoice (PAY-D16): TestThreeKindsOfNothing',
 };

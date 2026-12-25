@@ -33,4 +33,4 @@ The commit with `Tests: T26`. Red: `tdd.sh red -- go test <package> -run '^Name$
 - "Nothing to pay" is for whoever pays nothing now and has no invoice. A plan that was given by hand has no way to cancel.
 - States of an invoice: paid, partly paid back, paid back, not paid, closed. Drafts aren't shown.
 - `plan.billing.none` has no state (D16), and `plan.billing.paying` is drawn anew as `.extra`. The page of the plan leads here for every owner.
-- In the first ten hours of a month the browser tests of cancelling are left out, and the two cancelled states of `service-pages.ts` would be red: their clock is the real one. The Go tests hold those hours.
+- With `sells`, a browser test begins at noon on the next 12th, at Stripe and in the service, and `stripe.turnsTo(day)` sets both clocks forward (`e2e/support/clock.ts`). `support/build.ts` builds the program with one more line in Go's own `time.Now`; nothing of the program changes.

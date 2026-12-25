@@ -628,6 +628,13 @@ export const ofTheService: ServiceState[] = [
     await button(here.page, 'Cancel the plan').click();
     await expect(here.page.getByRole('dialog').getByRole('button', { name: 'Keep the plan' })).toBeVisible();
   } },
+  { name: 'the question before the plan is cancelled, in the first hours of a month', template: 'plan_billing.html', who: owner, sells: sold, drawn: { not: 'the box of the other questions, with the end that holds at once' }, act: async (here) => {
+    await toTheInvoices(here);
+    await here.stripe.turnsTo(new Date(Date.UTC(here.stripe.now().getUTCFullYear(), here.stripe.now().getUTCMonth() + 1, 1, 3)));
+    await here.page.reload();
+    await button(here.page, 'Cancel the plan').click();
+    await expect(here.page.getByRole('dialog').getByRole('button', { name: 'Keep the plan' })).toBeVisible();
+  } },
   { name: 'the page that asks before the plan is cancelled', template: 'ask.html', who: owner, sells: sold, drawn: { not: 'the words of the question before the plan is cancelled on a page, for a browser without a script' }, act: async (here) => {
     await toTheInvoices(here);
     await sendsUnasked(here.page, here.page.locator('form[data-confirm]'), 'Cancel the plan?');
