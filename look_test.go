@@ -26,8 +26,13 @@ var notMoved = map[string]string{}
 // name. A task that adds one changes this list and says so.
 var templateParts = []string{
 	"page-head", "notice", "empty", "field", "person", "number", "code", "pager", "question", "bare-start", "bare-end",
-	"message-fields", "reasons", "field-tick", "styles", "plan-has",
+	"message-fields", "reasons", "field-tick", "styles", "plan-has", "bank-waits",
 }
+
+// madeOfAnother are the parts that have no class of their own: each is this other part with a button
+// under it, and has no look beside theirs. The notice that the bank waits is one that two pages have,
+// plan.html and plan_billing.html, with the same way to the bank.
+var madeOfAnother = map[string]string{"bank-waits": "notice"}
 
 // classParts are the ones that hold other content, and the layout: one class each.
 var classParts = []string{"card", "list", "side-panel", "stack", "cluster", "split"}
@@ -160,7 +165,7 @@ func (l look) problems() []string {
 					}
 				}
 			}
-			if file == "parts.html" && !hasOwnClass && !strings.HasPrefix(name, "bare-") && name != "styles" && slices.Contains(templateParts, name) {
+			if file == "parts.html" && !hasOwnClass && !strings.HasPrefix(name, "bare-") && name != "styles" && madeOfAnother[name] == "" && slices.Contains(templateParts, name) {
 				note("the part %q has no class %q, so one written by hand would not be seen", name, name)
 			}
 		}
@@ -425,6 +430,17 @@ func TestThePartsAreTheOnesOfTheDesign(t *testing.T) {
 		for name := range set {
 			if name != file {
 				definedIn[name] = append(definedIn[name], file)
+			}
+			if of := madeOfAnother[name]; of != "" {
+				is := set[name].Root.String()
+				if !strings.Contains(is, `{{template "`+of+`"`) {
+					t.Errorf("T5-AC2 the part %q is not made of %q: %s", name, of, is)
+				}
+				for _, class := range regexp.MustCompile(`(?:class|style)="([^"]*)"`).FindAllStringSubmatch(is, -1) {
+					if class[1] != "btn btn-primary" {
+						t.Errorf("T5-AC2 the part %q has a look of its own, %s, want that of %q and a button alone", name, class[0], of)
+					}
+				}
 			}
 		}
 		for _, m := range regexp.MustCompile(`\{\{-?\s*template\s+"([^"]+)"`).FindAllStringSubmatch(text, -1) {
