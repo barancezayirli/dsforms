@@ -53,3 +53,5 @@ Red but where said. Each was made green by a rough mend in a copy, and one fault
 | 8 | `TestAStopHalfwayIsNotForEver`: four stops, two kills, and both mixed |
 | 9 | `steps.write` holds `store.ReadWhole` open in every test |
 | 10, 11 | `names_test.go`. `same_test.go` is gone; `same.go` and `folds.txt` go with the build. A name of ours can't be one of Windows' any more, nor can the zip's own, which has the day in it: `reserved` in `names.go` can go |
+
+In a browser: the state of finding 3 is on `support/service-pages.ts` ("being made for one who is no owner any more"), and the walk of `organizations.spec.ts` comes to the Data tab, its file and the admin's line. Both are red until finding 3 is built. "Being made" is no row written by hand any more, which finding 2 takes for one in nobody's hand: `neverEndsItsFile` (`support/hosted.ts`) gives an organization a file without an end. The two addresses are in `ofOrganizations`, not in a group of their own: the walk comes to them, so it is held to them.
