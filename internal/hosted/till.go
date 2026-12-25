@@ -44,6 +44,10 @@ type Till interface {
 	KeepAsIs(ctx context.Context, key, subscription string) error
 	CardPage(ctx context.Context, customer, back string) (string, error)
 	EndNow(ctx context.Context, key, subscription string) error
+	// PayAgain has an open invoice tried once more, with the card of the plan. StopTries has
+	// Stripe itself try it no more.
+	PayAgain(ctx context.Context, key, invoice string) (pay.Result, error)
+	StopTries(ctx context.Context, key, invoice string) error
 	PayBack(ctx context.Context, key, invoice string) (pay.Money, error)
 	// Invoices are all of a customer, the newest first. Receipts is the address that the receipts
 	// go to, and SendReceipts has them go to another one.

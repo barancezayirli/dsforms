@@ -243,7 +243,7 @@ func (s *Stripe) paysInvoice(i obj, with Card) error {
 // keeps is a new way of paying of a customer.
 func (s *Stripe) keeps(customer string, with Card) obj {
 	o := obj{"type": "card", "customer": customer, "card": obj{"brand": "visa", "last4": string(with)}, "_card": with}
-	if with == ByLink {
+	if with == ByLink || with == PoorLink {
 		o["type"] = "link"
 		delete(o, "card")
 	}

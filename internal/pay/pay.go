@@ -148,8 +148,11 @@ type Payment struct {
 	Prices   []Price // what it was for
 	Change   bool    // a change in the middle of the month, and not the month itself
 	Sum      Money
-	PaidBack Money
-	Disputed bool
+	PaidBack Money // also what the bank took back for good: all of it once a dispute is lost
+	// Disputed says that the bank has taken the money back until it is decided, and DisputedAt
+	// since when. One that is won is as if nothing had been.
+	Disputed   bool
+	DisputedAt time.Time
 }
 
 // Invoice is one sum that Stripe has asked for.
@@ -162,6 +165,7 @@ type Invoice struct {
 	Page, PDF  string // Stripe's
 	Tries      int
 	NextTry    time.Time // Stripe's own next one, zero where it has none
+	OpenSince  time.Time // when Stripe first tried to take it, about an hour after At for a month
 }
 
 // InvoiceState is how an invoice stands.

@@ -32,6 +32,10 @@ func (c *counter) waysToPay() map[string]string {
 		"POST /admin/plan/receipts":          "/admin" + receiptsAt,
 		"POST /admin/plan/cancel":            "/admin" + cancelAt,
 		"POST /admin/plan/keep":              "/admin" + stayAt, // T24 has it too, for a smaller plan
+		// A payment that failed (T27). Back from Stripe's page of the card it is the first one.
+		"GET /admin/plan/fix":       "/admin" + fixAt,
+		"POST /admin/plan/fix":      "/admin" + fixAt,
+		"POST /admin/plan/fix/card": "/admin" + otherCardAt,
 	}
 }
 

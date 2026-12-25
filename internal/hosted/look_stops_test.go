@@ -67,6 +67,20 @@ func (m *mortal) PayBack(ctx context.Context, key, invoice string) (pay.Money, e
 	return inLife(m, func() (pay.Money, error) { return m.Till.PayBack(ctx, key, invoice) })
 }
 
+func (m *mortal) PayAgain(ctx context.Context, key, invoice string) (pay.Result, error) {
+	return inLife(m, func() (pay.Result, error) { return m.Till.PayAgain(ctx, key, invoice) })
+}
+
+func (m *mortal) StopTries(ctx context.Context, key, invoice string) error {
+	_, err := inLife(m, func() (struct{}, error) { return struct{}{}, m.Till.StopTries(ctx, key, invoice) })
+	return err
+}
+
+func (m *mortal) ChangeLater(ctx context.Context, key, subscription string, prices []string) error {
+	_, err := inLife(m, func() (struct{}, error) { return struct{}{}, m.Till.ChangeLater(ctx, key, subscription, prices) })
+	return err
+}
+
 // killedAnywhere does something in a shop of its own for each step before which something was
 // written, sent or asked of Stripe, by a program that is killed there. Unlike killedAtEach, what
 // Stripe has then is of the same moment.

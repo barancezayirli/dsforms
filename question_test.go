@@ -48,6 +48,8 @@ var needNoQuestion = map[string]string{
 	"/invite":                             "the page is the question: join, or no thanks",
 	"/admin/organization":                 "saves what was typed, which can be typed again",
 	"/admin/organization/data":            "has a file made, and the one there is stays until the new one is whole",
+	"/admin/plan/fix":                     "takes the payment that is open, whose sum stands beside the button",
+	"/admin/plan/fix/card":                "leads to Stripe's page of the card, which changes nothing until it is saved there",
 	"/admin/plan/card":                    "leads to Stripe's page of the card, which changes nothing until it is saved there",
 	"/admin/plan/receipts":                "sends the receipts to whoever presses it, and another owner can have them back",
 	"/admin/plan/keep":                    "takes back what was noted for the 1st, which can be noted again",

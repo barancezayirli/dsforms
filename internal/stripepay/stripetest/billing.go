@@ -205,7 +205,7 @@ func (s *Stripe) charges(i, card obj, present bool) outcome {
 	if with == Disputed {
 		charge["disputed"] = true
 		// The sum is not the one that was paid: it went to another currency and back.
-		d := s.make("du", "dispute", obj{"amount": int64(math.Round(float64(due) * 0.96)), "status": "needs_response", "reason": "fraudulent", "charge": charge["id"], "payment_intent": pay["id"], "currency": currency,
+		d := s.make("du", "dispute", obj{"amount": int64(math.Round(float64(due) * 0.96)), "created": s.unix(), "status": "needs_response", "reason": "fraudulent", "charge": charge["id"], "payment_intent": pay["id"], "currency": currency,
 			"evidence_details": obj{"due_by": s.now.AddDate(0, 0, 9).Unix()}})
 		s.tell("charge.dispute.created", d)
 	}

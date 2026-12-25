@@ -196,8 +196,8 @@ export const ofAccounts: OnlyThere = {
     'account.html': { says: ['Email', 'We send a link to the new address first.', 'Change email'], wrong: ['email', 'email_password'] },
     'oauth_consent.html': { says: ['Organization', "It can't see your other organizations.", 'Show its forms'] },
   },
-  // limit_mail.go has the words of two emails and no page: limit_mail_test.go asks for them.
-  sentences: (file) => !ofOrganizations.sentences(file) && !ofThePlan.sentences(file) && !ofPaying.sentences(file) && !ofBilling.sentences(file) && !file.endsWith('limit_mail.go'),
+  // limit_mail.go and failed_mail.go have the words of emails and no page: limit_mail_test.go and failed_mail_test.go ask for them.
+  sentences: (file) => !ofOrganizations.sentences(file) && !ofThePlan.sentences(file) && !ofPaying.sentences(file) && !ofBilling.sentences(file) && !ofFailing.sentences(file) && !/(limit|fail\w*)_mail\.go$/.test(file),
 };
 
 /** Of the organizations and their people: organizations.spec.ts comes to each. What is built for them is added here. */
@@ -246,14 +246,22 @@ export const ofBilling: OnlyThere = {
   sentences: (file) => /\/billing\w*\.go$/.test(file),
 };
 
+/** Of a payment that failed: failed.spec.ts comes to each. Its notice is on every page of the organization, in the words of the code. */
+export const ofFailing: OnlyThere = {
+  pages: ['/admin/plan/fix'],
+  posts: ['/admin/plan/fix', '/admin/plan/fix/card'],
+  templates: ['plan_fix.html'],
+  sentences: (file) => /\/fail\w*(?<!_mail)\.go$/.test(file),
+};
+
 /** Of the yes of an address that is nobody's in the organization: the states of every-service-page.spec.ts come to each. */
 const ofNotices = { pages: ['/notify/{secret}', '/notify/done'], posts: ['/notify/{secret}', '/admin/forms/{id}/send-link'] };
 
 /** What only the hosted service has. The lists of an install leave these out (pages.spec.ts and no-script.spec.ts). */
 export const onlyOnTheService: Omit<OnlyThere, 'sentences'> = {
-  pages: [...ofAccounts.pages, ...ofOrganizations.pages, ...ofThePlan.pages, ...ofPaying.pages, ...ofBilling.pages, ...ofNotices.pages],
-  posts: [...ofAccounts.posts, ...ofOrganizations.posts, ...ofThePlan.posts, ...ofPaying.posts, ...ofBilling.posts, ...ofNotices.posts],
-  templates: [...ofAccounts.templates, ...ofOrganizations.templates, ...ofThePlan.templates, ...ofPaying.templates, ...ofBilling.templates],
+  pages: [...ofAccounts.pages, ...ofOrganizations.pages, ...ofThePlan.pages, ...ofPaying.pages, ...ofBilling.pages, ...ofFailing.pages, ...ofNotices.pages],
+  posts: [...ofAccounts.posts, ...ofOrganizations.posts, ...ofThePlan.posts, ...ofPaying.posts, ...ofBilling.posts, ...ofFailing.posts, ...ofNotices.posts],
+  templates: [...ofAccounts.templates, ...ofOrganizations.templates, ...ofThePlan.templates, ...ofPaying.templates, ...ofBilling.templates, ...ofFailing.templates],
   partsOf: ofBoth(ofAccounts.partsOf, ofOrganizations.partsOf, ofThePlan.partsOf, ofPaying.partsOf, ofBilling.partsOf),
 };
 

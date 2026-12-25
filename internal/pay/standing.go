@@ -16,6 +16,7 @@ type Standing struct {
 	// PaidUntil is Stripe's. What was paid goes on after it, until Stripe says otherwise.
 	PaidUntil time.Time
 	Failed    time.Time // since when a payment is missing, zero where none is
+	Disputed  bool      // what is missing was paid, and the bank took it back until that is decided
 	Card      Card
 	Asked     time.Time // when Stripe was asked: of two, the one that was asked later counts
 }

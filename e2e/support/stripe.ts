@@ -108,11 +108,11 @@ export async function sums(page: Page): Promise<{ now: number; monthly: number }
   return { now: await read('sum'), monthly: await read('monthly') };
 }
 
-const cards = { 'is charged': '4242', 'is refused': '0341', 'the bank asks': '3184', 'is none, but Link': 'link' };
+const cards = { 'is charged': '4242', 'is refused': '0341', 'the bank asks': '3184', 'is none, but Link': 'link', 'is Link, and refused': 'link-poor', 'is disputed': '0259' };
 
-/** Pays on the payment page that is open. With a card that is charged, Stripe leads back to the service. */
+/** Pays on the payment page that is open, or on that of an invoice. From the first one Stripe leads back to the service. */
 export async function pays(page: Page, how: keyof typeof cards = 'is charged'): Promise<void> {
-  await expect(atStripe(page)).toBeVisible();
+  await expect(atStripe(page).or(atStripe(page, 'invoice'))).toBeVisible();
   await page.getByLabel('Card').selectOption(cards[how]);
   await page.getByRole('button', { name: 'Pay', exact: true }).click();
 }

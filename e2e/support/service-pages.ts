@@ -7,7 +7,7 @@ import type { State } from './pages.ts';
 import { bar, button, field, fills, heading, heldPanel, main, notices, rowOf, rows, says, switcher } from './parts.ts';
 import { asksForAnotherEmail, chosen, forgets, invites, linkTo, saves, sendsTheSignUp, sentAsItIs, signsUp, untilTooMany } from './people.ts';
 import { signsIn } from './signin.ts';
-import { adds, atStripe, leaves as leavesUnpaid, pays, sold, type AtStripe, type Sold } from './stripe.ts';
+import { adds, atStripe, leaves as leavesUnpaid, pays, picks, sold, type AtStripe, type Sold } from './stripe.ts';
 import type { Allows } from './test.ts';
 
 // The pages of the hosted service in every state they can be in, each with the longest name and email there are: 60 letters
@@ -106,6 +106,29 @@ const endsThere = async ({ stripe, page }: Here) => {
   await stripe.does('DELETE', `subscriptions/${is.id}`);
   await leavesUnpaid(page);
   await expect(main(page).getByRole('link', { name: 'See plans' })).toBeVisible();
+};
+
+/** Has the service ask Stripe how it stands, from the page of payment and invoices: back from the page of the card it does. News alone is looked at within a minute. */
+export const asksStripe = async (page: Page) => {
+  await button(page, 'Change on the payment page').click();
+  await expect(atStripe(page, 'card')).toBeVisible();
+  await leavesUnpaid(page);
+  await heading(page, 'Payment and invoices');
+};
+/** The next month there is paid with such a card. It is an hour after Stripe tried to take it, and the service knows. */
+export const failsThere = async ({ stripe, page }: Pick<Here, 'stripe' | 'page'>, how: Parameters<typeof picks>[1] = 'is refused') => {
+  await button(page, 'Change on the payment page').click();
+  await picks(page, how);
+  await leavesUnpaid(page);
+  await stripe.turnsTo(new Date(Date.UTC(stripe.now().getUTCFullYear(), stripe.now().getUTCMonth() + 1, 1, 12)));
+  await asksStripe(page);
+  await page.goto(new URL('fix', page.url()).href);
+  await heading(page, 'Fix your payment');
+};
+/** Such a page, after somebody has paid for a plan and an extra. */
+const toTheFailed = async (here: Here, how?: Parameters<typeof failsThere>[1]) => {
+  await toTheInvoices(here, { extras: true });
+  await failsThere(here, how);
 };
 
 /** Types into the fields by their labels and presses a button; the browser stops nothing by itself. */
@@ -667,6 +690,41 @@ export const ofTheService: ServiceState[] = [
     await notice(here.page, 'does not open right now');
     await says(here.page, "can't be shown now");
     await here.stripe.mends('* *');
+  } },
+  // A payment that failed (T27 of phase 3).
+  { name: 'forms, with a payment that failed', template: 'dashboard.html', who: owner, sells: sold, drawn: 'plan.failed.notice', act: async (here) => {
+    await toTheFailed(here);
+    await here.page.goto(at('/admin/forms')(here.hosted));
+    await notice(here.page, 'did not go through');
+  } },
+  { name: 'a payment to be put right', template: 'plan_fix.html', who: owner, sells: sold, drawn: 'plan.failed.pay', act: (here) => toTheFailed(here) },
+  { name: 'a payment to be put right, by Link and with a name of 60 letters', template: 'plan_fix.html', who: owner, sells: { [second]: { ...sold.Start }, Middle: { ...sold.Middle, cents: 99_999_999 }, [first]: sold.Email }, drawn: words('plan.failed.pay'), act: (here) => toTheFailed(here, 'is Link, and refused') },
+  { name: 'a payment to be put right, once it was tried again', template: 'plan_fix.html', who: owner, sells: sold, drawn: words('plan.failed.pay'), act: async (here) => {
+    await toTheFailed(here);
+    await here.stripe.turnsTo(new Date(here.stripe.now().getTime() + 8 * 24 * 3600_000));
+    await here.page.reload();
+    await expect(main(here.page)).not.toContainText('We try again');
+  } },
+  { name: 'a payment to be put right, and Stripe is away', template: 'plan_fix.html', who: owner, sells: sold, drawn: words('plan.failed.pay'), act: async (here) => {
+    await toTheFailed(here);
+    await here.stripe.breaks('* *', 'away');
+    await button(here.page, 'Pay with another card').click();
+    await notice(here.page, 'right now');
+    await here.stripe.mends('* *');
+  } },
+  { name: 'a payment that the bank wants confirmed', template: 'plan_fix.html', who: owner, sells: sold, drawn: { not: '"plan.failed.pay" with one button, which leads to where it is confirmed' }, act: (here) => toTheFailed(here, 'the bank asks') },
+  { name: 'a payment that is disputed', template: 'plan_fix.html', who: owner, sells: sold, drawn: { not: '"plan.failed.pay" with words of its own and no button, since nothing is to be paid' }, act: (here) => toTheFailed(here, 'is disputed') },
+  { name: 'forms, with a payment that is disputed', template: 'dashboard.html', who: owner, sells: sold, drawn: { not: '"plan.failed.notice" with words of its own' }, act: async (here) => {
+    await toTheFailed(here, 'is disputed');
+    await here.page.goto(at('/admin/forms')(here.hosted));
+    await notice(here.page, /disputed?/);
+  } },
+  { name: 'payment and invoices, once it is put right', template: 'plan_billing.html', who: owner, sells: sold, drawn: 'plan.failed.fixed', act: async (here) => {
+    await toTheFailed(here);
+    await button(here.page, 'Pay with another card').click();
+    await picks(here.page, 'is charged');
+    await leavesUnpaid(here.page);
+    await notice(here.page, 'Payment received. Thank you, nothing else to do.');
   } },
   { name: 'new form, with every form there may be', template: 'form_new.html', who: owner, path: at('/admin/forms/new'), drawn: 'form.new.limit', holds: with_({ forms: 1 }) },
   { name: 'new form, the last place was taken meanwhile', template: 'form_new.html', who: owner, path: at('/admin/forms/new'), drawn: 'form.new.limit', act: async ({ page, hosted }) => {

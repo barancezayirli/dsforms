@@ -462,3 +462,21 @@ func TestADatabaseFromBeforeKnowsWhatIsPaid(t *testing.T) { // PAY-R14, design ย
 	w.must(err)
 	same(t, "design ยง2 after a start it has", agreed, planned("Small (made up)", 13, 14, 15, 15, 446, true))
 }
+
+// TestADisputeIsKeptAsOne: whoever reads how it stands is told what is missing, and why.
+func TestADisputeIsKeptAsOne(t *testing.T) { // PAY-R13, PAY-D10, design E32
+	t.Parallel()
+	w, id := soldWorld(t)
+	for _, is := range []struct{ late, disputed bool }{{}, {true, true}, {true, false}, {true, true}, {}} {
+		w.now = w.now.Add(time.Minute)
+		s := w.paid("small", "mail")
+		if s.Disputed = is.disputed; is.late {
+			s.State, s.Failed = pay.Late, w.now.Add(-time.Hour)
+		}
+		w.standsAs(id, s)
+		if kept := w.stands(id); kept.Disputed != is.disputed || said(kept) != said(s) {
+			t.Errorf("design E32 kept is %+v, want %+v", kept, s)
+		}
+		same(t, "PAY-R13 it has", w.inForce(id), planned("Small (made up)", 13, 14, 15, 15, 446, true))
+	}
+}
