@@ -63,8 +63,8 @@ Left to the merge: `"delete-account"` in `shared` of `look_test.go`. `TestThePar
 The notify address, for the builder:
 
 - "Type one email address." stands at the field on both pages, beside every other mistake. No agent's tool and no waitlist takes a notify address.
-- It is read as at the sign-up (`service.ReadEmail`), and kept as that gives it: without blanks around it and without a name ("Two <a@x.example>" is a@x.example), the domain in small letters. `internal/handler` asks nothing of `internal/service`, so the check moves to where both can ask it, such as `internal/sender`; there is one of it.
+- The service reads it as at the sign-up (`service.ReadEmail`). An install takes these too: a host without a dot ("ada@mailhost", "root@localhost"), an address in quotes, and a server by its number ("ada@[192.0.2.1]"). It refuses more than one address, and what no mail server could take.
+- It is kept without blanks around it and without a name ("Two <a@x.example>" is a@x.example), the domain in small letters, and with the quotes that it needs (`"john doe"@x.example`), so that it reads as itself. `internal/handler` asks nothing of `internal/service`, so the check moves to where both can ask it, such as `internal/sender`; there is one of it, and it is told where it is asked.
 - A value that is stored and comes back unchanged stays exactly as it is, also one that would be read otherwise today, such as "Ops <ops@example.com>". Blanks around it make no difference: a field cuts them off.
 - The stored form is read only where what was typed would not be kept as it is. When it can't be read, the page says that nothing was saved, and not that the address is wrong. `TestAMistakeIsStillSaidWhenTheDatabaseFails` holds the page of another mistake.
-- A browser stops a form whose field of the type `email` holds an old value, so that field is not of this type then.
-- My picks: a domain of one word ("ada@mailhost") and an address in quotes are refused, as at the sign-up, also on an install. A stored one goes on working.
+- The field is of the type `email`, also when what was typed is refused. It is a text field with `inputmode="email"` only for a value from before that is no address, and for a kept one that a browser's own check stops, which would let nobody save the form: in quotes, a server by its number, "иван@почта.example".

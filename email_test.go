@@ -260,8 +260,7 @@ func TestAnEmailGoesToTheAddressOnThePage(t *testing.T) {
 	for typed, want := range map[string]string{
 		`"john doe"@example.com`: "john doe@example.com", `"\"me\""@example.com`: `"me"@example.com`,
 	} {
-		// An older version kept it as it was typed. Saved again, it stays.
-		if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact", EmailTo: typed}); err != nil {
+		if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact", EmailTo: "old@example.com"}); err != nil {
 			t.Fatal(err)
 		}
 		must(t, owner.post("/admin/forms/f1/edit", url.Values{"name": {"Contact"}, "email_to": {typed}}), http.StatusFound)
@@ -287,8 +286,8 @@ func TestAnEmailGoesToTheAddressOnThePage(t *testing.T) {
 
 // F4-1: the dot at the end of a whole domain name is no part of the address that a
 // form tells of its messages: not where it is saved, on no page, and not for the mail
-// server. An older version saved it as it was typed, also with a name or in quotes; what is
-// typed today is the address alone, as at the sign-up.
+// server. An older version saved it as it was typed, also with a name; what is typed today is
+// the address alone, with the quotes that it needs.
 func TestAFormKeepsItsAddressWithoutTheDotAtTheEnd(t *testing.T) {
 	t.Parallel()
 	for typed, want := range map[string]struct{ text, address string }{
@@ -315,14 +314,10 @@ func TestAFormKeepsItsAddressWithoutTheDotAtTheEnd(t *testing.T) {
 				}
 			},
 		} {
-			older := how == "a form of an older version"
-			if !older && strings.HasPrefix(typed, `"`) {
-				continue // which nobody can type today, see TestAFormWritesToOneAddressOrToNobody
-			}
 			t.Run(how+" "+typed, func(t *testing.T) {
 				t.Parallel()
 				want := want
-				if !older {
+				if how != "a form of an older version" && !strings.HasPrefix(typed, `"`) {
 					want.text = want.address
 				}
 				r, s, box, _ := mailRouter(t)

@@ -1,16 +1,19 @@
 package main
 
 import (
+	"maps"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/store"
 )
 
-// The notify address of a form (T30 of phase 3): none, or one that an email can go to, read as
-// whoever signs up types theirs. What stops a form from being saved, and that what was typed
+// The notify address of a form (T30 of phase 3): none, or one that an email can go to. The service
+// reads it as whoever signs up types theirs. An install takes any that a mail server could, for
+// it has its own. What stops a form from being saved, and that what was typed
 // stays, is tested for every field in forms_test.go (wrongForms) and settings_test.go.
 
 const oneAddress = "Type one email address."
@@ -22,27 +25,77 @@ var notOneAddress = map[string]string{
 	"two with a semicolon":        "a@x.example; b@x.example",
 	"two in brackets":             "<a@x.example>, <b@x.example>",
 	"no domain":                   "ada",
-	"a domain of one word":        "ada@mailhost",
 	"nobody before the sign":      "@x.example",
 	"a second line":               "a@x.example\r\nBcc: b@x.example",
 	"a sign that nobody sees":     "a\u200bda@x.example",
-	"in quotes":                   `"john doe"@x.example`,
 	"longer than a mailbox's may": strings.Repeat("a", 65) + "@x.example",
+}
+
+// ofTheirOwn are addresses that the mail server of an install may know, and that nobody signs up with.
+var ofTheirOwn = map[string]string{
+	"a host of one word":     "ada@mailhost",
+	"this computer":          "root@localhost",
+	"in quotes":              `"john doe"@x.example`,
+	"a server by its number": "ada@[192.0.2.1]",
 }
 
 // onAForm is a place where a notify address is typed: an install, or an organization.
 type onAForm struct {
-	v  *visitor
-	in func(do func(s *store.Store))
+	v       *visitor
+	in      func(do func(s *store.Store))
+	refuses map[string]string // by what is wrong with it
+	takes   map[string]string // what is typed, and what is kept
+}
+
+// aBrowserTakes is what a field of the type "email" lets through, from the HTML standard
+// ("valid email address"). With anything else in it a browser sends no form.
+var aBrowserTakes = regexp.MustCompile("^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$")
+
+// addressField checks the field of the address: a browser checks it and offers a keyboard for it.
+// Where a kept value would not get through that, it is a text field with the same keyboard.
+func addressField(t *testing.T, at string, page answer, asText bool) {
+	t.Helper()
+	for _, el := range page.elements {
+		if el.name != "input" || el.attr("name") != "email_to" {
+			continue
+		}
+		kind, keys := el.attr("type"), el.attr("inputmode")
+		if asText && (kind != "" && kind != "text" || keys != "email") {
+			t.Errorf("%s: the field is of the type %q with the keyboard %q, want text with that of an email, for a browser lets nobody save the form otherwise", at, kind, keys)
+		}
+		if !asText && kind != "email" {
+			t.Errorf("%s: the field is of the type %q, want email", at, kind)
+		}
+		return
+	}
+	t.Errorf("%s: the page has no field for the address: %.200q", at, page.words)
 }
 
 func notifyPlaces(t *testing.T) map[string]onAForm {
 	t.Helper()
 	r, s := testRouter(t)
 	h := theService(t, withContact)
+	// Without blanks around it and without a name, the domain in small letters.
+	both := map[string]string{
+		"":                         "",
+		" \t ":                     "",
+		"  ada@x.example \u00a0":   "ada@x.example",
+		"Ada+news@X.Example":       "Ada+news@x.example",
+		"Two <a@x.example>":        "a@x.example",
+		"ada@x.example.":           "ada@x.example",
+		"иван@почта.example":       "иван@почта.example",
+		"o'neil@sub.shop.example ": "o'neil@sub.shop.example",
+	}
+	install := maps.Clone(both)
+	install["Ops <Root@LocalHost>"] = "Root@localhost"
+	for _, typed := range ofTheirOwn {
+		install[typed] = typed
+	}
+	service := maps.Clone(notOneAddress)
+	maps.Copy(service, ofTheirOwn)
 	return map[string]onAForm{
-		"an install":  {admin(t, r), func(do func(*store.Store)) { do(s) }},
-		"the service": {h.as(h.ada, h.acme), func(do func(*store.Store)) { h.in(h.acme, do) }},
+		"an install":  {admin(t, r), func(do func(*store.Store)) { do(s) }, notOneAddress, install},
+		"the service": {h.as(h.ada, h.acme), func(do func(*store.Store)) { h.in(h.acme, do) }, service, both},
 	}
 }
 
@@ -89,7 +142,7 @@ func TestAFormWritesToOneAddressOrToNobody(t *testing.T) { // PAY-AC39, ORG-AC36
 			return n
 		}
 		before := made()
-		for what, typed := range notOneAddress {
+		for what, typed := range o.refuses {
 			for page, a := range map[string]answer{
 				"/admin/forms/new":          o.v.post(o.v.root+"/admin/forms/new", url.Values{"name": {"zz-new"}, "email_to": {typed}}),
 				"/admin/forms/changed/edit": o.saves("changed", "zz-changed", typed),
@@ -100,6 +153,7 @@ func TestAFormWritesToOneAddressOrToNobody(t *testing.T) { // PAY-AC39, ORG-AC36
 					continue
 				}
 				saysWhy(t, at, a, map[string]string{"email_to": oneAddress})
+				addressField(t, at, a, false) // no value from before
 			}
 			if name, to := o.is(t, "changed"); name != "Old changed" || to != "old@x.example" {
 				t.Errorf("PAY-AC39 %s, %s: the form is %q and writes to %q, want it as it was", where, what, name, to)
@@ -109,21 +163,13 @@ func TestAFormWritesToOneAddressOrToNobody(t *testing.T) { // PAY-AC39, ORG-AC36
 		if n := made(); n != before {
 			t.Errorf("PAY-AC39 %s: %d forms were made, want none", where, n-before)
 		}
-		// Read as at the sign-up: without blanks around it and without a name, the domain in small letters.
-		for typed, want := range map[string]string{
-			"":                         "",
-			" \t ":                     "",
-			"  ada@x.example \u00a0":   "ada@x.example",
-			"Ada+news@X.Example":       "Ada+news@x.example",
-			"Two <a@x.example>":        "a@x.example",
-			"ada@x.example.":           "ada@x.example",
-			"иван@почта.example":       "иван@почта.example",
-			"o'neil@sub.shop.example ": "o'neil@sub.shop.example",
-		} {
+		addressField(t, "PAY-AC39 "+where+", a new form", must(t, o.v.get(o.v.root+"/admin/forms/new"), http.StatusOK), false)
+		for typed, want := range o.takes {
 			must(t, o.saves("changed", "Changed", typed), http.StatusFound)
 			if _, to := o.is(t, "changed"); to != want {
 				t.Errorf("PAY-AC39 %s: a changed form with %q writes to %q, want %q", where, typed, to, want)
 			}
+			addressField(t, "PAY-AC39 "+where+", with "+want, must(t, o.v.get(o.v.root+"/admin/forms/changed/edit"), http.StatusOK), want != "" && !aBrowserTakes.MatchString(want))
 			a := must(t, o.v.post(o.v.root+"/admin/forms/new", url.Values{"name": {"New"}, "email_to": {typed}}), http.StatusFound)
 			if _, to := o.is(t, madeID(a)); to != want {
 				t.Errorf("PAY-AC39 %s: a new form with %q writes to %q, want %q", where, typed, to, want)
@@ -139,7 +185,7 @@ func TestAnOldNotifyAddressStopsNoForm(t *testing.T) { // PAY-AC39, GRD-AC26, up
 	t.Parallel()
 	for where, o := range notifyPlaces(t) {
 		n := 0
-		for what, old := range notOneAddress {
+		for what, old := range o.refuses {
 			if strings.ContainsAny(old, "\r\n") {
 				continue // no field of one line gives that back
 			}
@@ -153,11 +199,8 @@ func TestAnOldNotifyAddressStopsNoForm(t *testing.T) { // PAY-AC39, GRD-AC26, up
 			if sent.Get("email_to") != old {
 				t.Errorf("%s: the page shows %q, want %q", at, sent.Get("email_to"), old)
 			}
-			for _, el := range page.elements {
-				if el.name == "input" && el.attr("name") == "email_to" && el.attr("type") == "email" {
-					t.Errorf("%s: the field is of a type that a browser checks, so it lets nobody save the form", at)
-				}
-			}
+			addressField(t, at, page, true)
+			addressField(t, at+", with no name", must(t, o.saves(id, "", old), http.StatusOK), true)
 			sent.Set("name", "Renamed")
 			if a := o.v.post(path, sent); a.status != http.StatusFound {
 				t.Errorf("%s: unchanged, it is answered %d with %.200q, want it saved", at, a.status, a.words)
@@ -190,7 +233,7 @@ func TestNobodyIsBlamedForAnOldAddressThatCanNotBeRead(t *testing.T) { // PAY-AC
 	t.Parallel()
 	const old = "a@x.example, b@x.example"
 	r, s := testRouter(t)
-	o := onAForm{admin(t, r), func(do func(*store.Store)) { do(s) }}
+	o := onAForm{v: admin(t, r), in: func(do func(*store.Store)) { do(s) }}
 	o.has(t, "f1", old)
 	watchQueries(t, s).eachRefused(o.v, func() answer { return o.saves("f1", "Renamed", old) }, func(where string, a answer) {
 		if strings.Contains(a.words, oneAddress) {

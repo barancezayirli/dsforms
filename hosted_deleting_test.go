@@ -217,7 +217,7 @@ func TestAWrongPasswordDeletesNothing(t *testing.T) { // PAY-AC38, ORG-AC7
 	for name, value := range map[string]string{"id": h.ben.ID, "user_id": h.ben.ID, "email": h.ben.Username, "username": h.ben.Username} {
 		form.Set(name, value)
 	}
-	v.lands(v.post(path, form)).saysAll(t, "PAY-AC38", isDeleted)
+	v.lands(v.post(path, form)).saysAll(t, "PAY-AC38", isDeleted, "You are signed out everywhere.")
 	h.isGone("PAY-AC38", h.mia.Username)
 	if !h.getsIn(h.ben.Username, theirPassphrase) {
 		t.Error("PAY-AC38 the account that the form named is gone")
