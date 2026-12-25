@@ -218,11 +218,13 @@ func DueSince(subscription Subscription, asked time.Time) time.Time {
 }
 
 // mended is what there should be in a month that was billed for its prices and should have been
-// for these. Where that and its changes come to what was billed, it is what Stripe has.
+// for these. Where Stripe has nothing of what was billed beyond that, any more or at all, it is
+// what Stripe has: the month is mended there, perhaps to what was noted for it.
 func mended(s Subscription, month Payment, should []Price, asked time.Time) []Price {
 	changes := changesOf(s, month.Until)
 	billed, is := replayed(month.Prices, changes, nil), replayed(should, changes, goneBy(asked))
-	if samePrices(billed, is) {
+	beyond := func(one Price) bool { return holds(billed, one) && !holds(is, one) }
+	if !slices.ContainsFunc(s.Prices, beyond) {
 		return s.Prices
 	}
 	return is
