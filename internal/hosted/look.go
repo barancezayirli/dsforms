@@ -547,10 +547,10 @@ func (b *Background) anySold(all []pay.Subscription) (bool, error) {
 	return false, nil
 }
 
-// leftOver ends what goes on for an organization that an owner deleted (EndForNobody). Nothing else is ended for having no organization here: one that this
-// database never had may be a customer all the same, with an older folder put back, or another
-// business's on the same account. For those that are for something of ours whoever runs the
-// service is told, once.
+// leftOver ends what goes on for an organization that an owner deleted (EndForNobody). Nothing
+// else is ended for having no organization here: one that this database never had may be a
+// customer all the same, with an older folder put back, or another business's on the same
+// account. For those that are for something of ours whoever runs the service is told, once.
 func (b *Background) leftOver(ctx context.Context, all []pay.Subscription) error {
 	deleted, there := map[string]bool{}, map[string]bool{} // of each organization, asked once
 	var unknown []string

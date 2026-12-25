@@ -444,11 +444,12 @@ func handOn(to http.Handler, w http.ResponseWriter, r *http.Request) {
 	to.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, (*chi.Context)(nil))))
 }
 
-// serve has an organization answer. When its database can't be opened, the log names it
-// and failed answers instead, or gone where it is being deleted. Whoever sends something and leaves at once has it kept all
-// the same: once it is read, their going ends nothing before the organization answers, and
-// the wait for a place is as long as anybody's. What body follows has, if it has not all come
-// by then, readOpen from the moment the organization is open. nil is nothing to limit.
+// serve has an organization answer. When its database can't be opened, the log names it and
+// failed answers instead, or gone where it is being deleted. Whoever sends something and leaves
+// at once has it kept all the same: once it is read, their going ends nothing before the
+// organization answers, and the wait for a place is as long as anybody's. What body follows
+// has, if it has not all come by then, readOpen from the moment the organization is open. nil
+// is nothing to limit.
 func (h *hosting) serve(w http.ResponseWriter, r *http.Request, id string, body *coming, gone, failed func()) {
 	until := r.Context()
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {

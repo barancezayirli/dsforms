@@ -10,12 +10,17 @@ import (
 
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/roles"
+	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
 )
 
 // askedWithin is how long Stripe has to say how a subscription stands, while whoever deletes
 // waits for a page.
 const askedWithin = 15 * time.Second
+
+// otherKind, with the id of a subscription, is of one that the customer of a deleted
+// organization pays for another one (warn).
+const otherKind = "formward.other/"
 
 // Delete deletes an organization for good, for an owner who has typed its name (design, E18). It
 // returns once nobody finds it any more. What is left is done behind, in this order: its
@@ -89,7 +94,8 @@ func (b *Background) claimDeletion(organization string) bool {
 
 // finishDeletion does the steps after the first one. Each can be done twice.
 func (b *Background) finishDeletion(ctx context.Context, one service.Deleted) error {
-	if err := b.endAtStripe(ctx, one); err != nil {
+	others, err := b.endAtStripe(ctx, one)
+	if err != nil {
 		return err
 	}
 	if err := b.o.Orgs.Remove(one.ID); err != nil {
@@ -100,40 +106,95 @@ func (b *Background) finishDeletion(ctx context.Context, one service.Deleted) er
 			return err
 		}
 	}
+	// Before the last row: an email that doesn't go out is tried again with the next night.
+	for _, s := range others {
+		b.warn(otherKind+s.ID, otherEmail(s))
+		switch told, err := b.o.Main.Warned(otherKind + s.ID); {
+		case err != nil:
+			return err
+		case !told:
+			return errors.New("whoever runs the service is still to be told what else its customer pays for")
+		}
+	}
 	return b.o.Main.OrganizationGone(one.ID)
 }
 
 // endAtStripe ends every subscription of an organization that is being deleted: the one that is
-// kept here, and any that Stripe has for its customer and that isn't known here yet. A payment
-// that was still to be made is not asked for any more.
-func (b *Background) endAtStripe(ctx context.Context, one service.Deleted) error {
+// kept here, and any that Stripe has for it and that isn't known here yet. A payment that was
+// still to be made is not asked for any more. others are those that the same customer pays for
+// another organization that is here, which stay as they are.
+//
+// One that goes on and that nobody knew of is money for nobody, as one that comes once all is
+// gone: it is noted as such, ended and told of by the same path (endForNobody).
+func (b *Background) endAtStripe(ctx context.Context, one service.Deleted) (others []pay.Subscription, err error) {
 	if one.Customer == "" && one.Subscription == "" {
-		return nil
+		return nil, nil
 	}
 	if b.o.Till == nil {
-		return errors.New("it has a subscription at Stripe, which can't be ended without Stripe")
+		return nil, errors.New("it has a subscription at Stripe, which can't be ended without Stripe")
 	}
 	var all []string
 	if one.Subscription != "" {
 		all = append(all, one.Subscription)
 	}
+	unknown := false
 	if one.Customer != "" {
 		theirs, err := b.theirs(ctx, one.Customer)
 		if err != nil {
-			return err
+			return nil, err
+		}
+		noted, err := b.seconds(one.ID)
+		if err != nil {
+			return nil, err
 		}
 		for _, s := range theirs {
-			if s.State != pay.Ended && !slices.Contains(all, s.ID) {
+			switch {
+			case s.State == pay.Ended || slices.Contains(all, s.ID):
+			case s.Organization != one.ID:
+				// One for an organization that isn't here is for the comparison (leftOver).
+				switch _, err := b.o.Main.Organization(s.Organization); {
+				case err == nil:
+					others = append(others, s)
+				case !errors.Is(err, service.ErrNotFound):
+					return nil, err
+				}
+			case !b.goesOn(s) || slices.ContainsFunc(noted, func(n service.Second) bool { return n.Subscription == s.ID }):
 				all = append(all, s.ID)
+			default:
+				// Noted before it is ended, so that a stop loses neither.
+				if err := b.o.Main.NoteSecond(service.Second{Subscription: s.ID, Customer: s.Customer, Since: s.Began}); err != nil {
+					return nil, err
+				}
+				unknown = true
 			}
 		}
 	}
 	for _, id := range all {
 		if err := b.endSubscription(ctx, "delete-"+one.ID, id); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	if unknown {
+		b.endForNobody(ctx)
+	}
+	return others, nil
+}
+
+// goesOn says of a subscription that it is paid, or will be, and that nothing ends it.
+func (b *Background) goesOn(s pay.Subscription) bool {
+	switch s.State {
+	case pay.Ended, pay.NotBegun:
+		return false
+	case pay.Unsure:
+		return s.EndsAt.IsZero()
+	}
+	return s.EndsAt.IsZero() && pay.Stands(s, b.now()).GoesOn()
+}
+
+func otherEmail(s pay.Subscription) email {
+	return written("A subscription that was left at Stripe", "A subscription that was left at Stripe",
+		"An organization was deleted. Its customer at Stripe also pays for another organization. That subscription was not ended, and nothing was paid back.",
+		"", "", "Its id at Stripe: "+s.ID+", for the organization "+sender.OneLine(s.Organization, sender.BreaksOrTurns))
 }
 
 // endSubscription ends one now. One that Stripe has as ended is done, also one that never began
