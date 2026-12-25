@@ -38,7 +38,7 @@ import (
 
 const (
 	journeysEachTime = 24 // that every run of the tests makes
-	stepsOfEach      = 14
+	stepsOfEach      = 18
 )
 
 // errKilled is what a program that was killed gets from Stripe.
@@ -138,9 +138,10 @@ func (w *wire) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	w.mu.Unlock()
 
+	how := w.j.away
 	switch now {
 	case fails:
-		w.j.stripe.Meets("* *", w.next.how)
+		how = w.next.how
 	case holds:
 		<-held
 	case stopped:
@@ -153,7 +154,17 @@ func (w *wire) RoundTrip(r *http.Request) (*http.Response, error) {
 		w.dies()
 		return nil, errKilled
 	}
+	ends, isEnd := strings.CutPrefix(r.URL.Path, "/v1/subscriptions/")
+	isEnd = isEnd && r.Method == http.MethodDelete && w.j.goesOnAtStripe(ends)
+	if how != 0 {
+		w.j.stripe.Meets(r.Method+" "+r.URL.Path, how)
+	}
 	a, err := w.j.stripe.Transport().RoundTrip(r)
+	if isEnd && !w.j.goesOnAtStripe(ends) {
+		w.j.mu.Lock()
+		w.j.ours[ends] = true
+		w.j.mu.Unlock()
+	}
 	if now == killedKnows {
 		w.dies()
 		if err == nil {
@@ -173,16 +184,27 @@ type journey struct {
 	box    *postbox.Box
 	wire   *wire
 
-	mu     sync.Mutex           // two who act at once write down what they were given
-	owners map[string][]who     // of each organization
-	ways   map[string][]page    // the payment pages that each was led to
-	tabs   map[string][]openTab // the pages before them that are still open in a browser
-	told   int                  // how much of Stripe's news has met its fate
-	later  []stripetest.News    // what is to come yet
-	had    map[string]map[string]bool
-	byHand map[string]int64 // what somebody at Stripe gave back of each payment
-	ended  map[string]bool  // the subscriptions that a customer ended at Stripe
+	mu        sync.Mutex           // two who act at once write down what they were given
+	owners    map[string][]who     // of each organization
+	ways      map[string][]page    // the payment pages that each was led to
+	tabs      map[string][]openTab // the pages before them that are still open in a browser
+	told      int                  // how much of Stripe's news has met its fate
+	later     []stripetest.News    // what is to come yet
+	had       map[string]map[string]bool
+	byHand    map[string]int64   // what somebody at Stripe gave back of each payment
+	ended     map[string]bool    // the subscriptions that a customer ended at Stripe
+	poor      map[string]bool    // the customers whose card will be refused
+	ours      map[string]bool    // those that the service ended
+	away      stripetest.Trouble // what every request meets for now, 0 is none
+	unsure    int                // nights in a row in which a request went wrong, and most the longest
+	most      int
+	madeThere map[string]bool // the subscriptions that never went by a page of the service
+	asides    int             // how many payments were made aside
+	waited    int             // how many times messages were made that wait
+	often     []int           // of each of chances, on this journey
+	mostly    string          // the organization that most happens to
 
+	aside  *stripepay.Client        // what is done at Stripe without the service
 	beside []func(j *journey) *deed // what can happen while a request is held
 
 	log  []string
@@ -207,10 +229,13 @@ type openTab struct {
 func aJourney(t *testing.T, number uint64, box *postbox.Box) *journey {
 	t.Helper()
 	j := &journey{number: number, chance: rand.New(rand.NewPCG(number, 31)), box: box, owners: map[string][]who{}, ways: map[string][]page{}, tabs: map[string][]openTab{},
-		had: map[string]map[string]bool{}, byHand: map[string]int64{}, ended: map[string]bool{}, done: map[string]int{}, beside: whileHeld}
+		ours: map[string]bool{}, poor: map[string]bool{}, madeThere: map[string]bool{}, had: map[string]map[string]bool{}, byHand: map[string]int64{}, ended: map[string]bool{}, done: map[string]int{}, beside: whileHeld}
 	day := time.Date(2027, time.January, 21, 0, 0, 0, 0, time.UTC).AddDate(0, 0, j.chance.IntN(400)).Add(time.Duration(j.chance.IntN(24*60)) * time.Minute)
 	j.counter = aCounter(t, day)
 	j.startsAgain(j.setUp)
+	aside, err := stripepay.New(stripepay.Options{Key: stripetest.Key, Secret: stripetest.Secret, URL: "https://stripe.invalid", Direct: j.stripe.Transport(), Now: func() time.Time { return j.now() }})
+	j.must(err)
+	j.aside = aside
 	j.becomes(j.mia, j.acme, "owner")
 	j.becomes(j.mia, j.box2(), "owner")
 	as := func(name string) who { return who{name: name} }
@@ -223,8 +248,19 @@ func aJourney(t *testing.T, number uint64, box *postbox.Box) *journey {
 		}
 		j.had[id] = map[string]bool{"Start": true}
 	}
-	j.told = len(j.stripe.News())
+	// The first plan has no room for a message, so that all of them wait.
+	j.inStripe("POST", "products/"+j.product["start"], "metadata[submissions]", "0")
 	j.behind.LookAtStripe(t.Context())
+	j.told = len(j.stripe.News())
+	// Whatever is as likely as anything else hardly ever comes together. So each journey leaves
+	// some of it out, and does some of it more often.
+	for _, one := range chances {
+		j.often = append(j.often, one.often*picks(j, []int{0, 1, 1, 4}))
+	}
+	for n := range 3 { // but for these, without which nothing is ever paid
+		j.often[n] = max(j.often[n], chances[n].often)
+	}
+	j.mostly = picks(j, []string{j.acme, j.box2(), ""})
 	j.says("it is %s", day.Format("Mon January 2, 2006 15:04"))
 	return j
 }
@@ -352,7 +388,7 @@ func (j *journey) passes(d time.Duration) {
 			break
 		}
 		j.lets(night.Sub(now))
-		j.acts("the round of the night", func() { j.behind.Round(j.t.Context()) }, j.aMishap(8), j.meanwhile())
+		j.night(j.aMishap(15), j.meanwhile())
 		if j.t.Failed() {
 			return
 		}
@@ -363,6 +399,39 @@ func (j *journey) passes(d time.Duration) {
 	j.behind.LookAtStripe(j.t.Context())
 	synctest.Wait()
 	j.sees()
+}
+
+// night is the round of one. What waits is deleted by nobody who has paid for room for it.
+func (j *journey) night(m *mishap, meanwhile *deed) {
+	j.t.Helper()
+	paid, waits := map[string]string{}, map[string]map[string]string{}
+	for id := range j.owners {
+		for _, b := range j.paidNow(id) {
+			paid[id] = b.plan
+		}
+		waits[id] = j.messages(id)
+	}
+	if j.unsure++; j.away == 0 && m == nil {
+		j.unsure = 0
+	}
+	j.most = max(j.most, j.unsure)
+	j.acts("the round of the night", func() { j.behind.Round(j.t.Context()) }, m, meanwhile)
+	for id, plan := range paid {
+		if len(waits[id]) > 0 && slices.Contains(slices.Collect(maps.Values(waits[id])), "waits") {
+			j.done["came to: a night with a message that waits, and a payment nobody has seen"]++
+		}
+		var gone []string
+		after := j.messages(id)
+		for one := range waits[id] {
+			if after[one] == "" {
+				gone = append(gone, one)
+			}
+		}
+		if len(gone) > 0 {
+			j.t.Errorf("PAY-R7, PAY-R16 in the night to %s the messages %v were deleted, though %s has paid for %s, which has room for them",
+				j.now().UTC().Format("January 2, 2006"), slices.Sorted(slices.Values(gone)), j.called(id), plan)
+		}
+	}
 }
 
 // aMishap is one in so many percent of all cases, or none.
@@ -437,11 +506,15 @@ func (j *journey) goes() {
 			return
 		}
 		j.hearsNews()
+		if j.likely(40) && !j.t.Failed() { // else the next one comes at the same moment
+			j.passes(j.aWhile())
+		}
 		if j.t.Failed() {
 			return
 		}
 	}
 	j.says("a quiet day")
+	j.away = 0
 	if j.likely(30) {
 		j.later = nil // the rest never comes
 	}
@@ -472,7 +545,7 @@ func (j *journey) quiet(d time.Duration) {
 			break
 		}
 		j.lets(night.Sub(now))
-		j.behind.Round(j.t.Context())
+		j.night(nil, nil)
 	}
 	j.lets(until.Sub(j.now()))
 	j.behind.LookAtStripe(j.t.Context())
@@ -523,6 +596,11 @@ func TestAJourneyByChance(t *testing.T) { // PAY-R14, PAY-R7, PAY-AC15, PAY-AC30
 			})
 		}
 	})
+	if testing.Verbose() {
+		for _, what := range slices.Sorted(maps.Keys(done)) {
+			t.Logf("%6d %s", done[what], what)
+		}
+	}
 	if ran != many || first != 1 || t.Failed() {
 		return // a part of them needn't have mustHappen in it
 	}
@@ -534,11 +612,6 @@ func TestAJourneyByChance(t *testing.T) { // PAY-R14, PAY-R7, PAY-AC15, PAY-AC30
 	}
 	if len(never) > 0 {
 		t.Errorf("in %d journeys these never happened, so they test nothing of it: %q", many, never)
-	}
-	if testing.Verbose() {
-		for _, what := range slices.Sorted(maps.Keys(done)) {
-			t.Logf("%6d %s", done[what], what)
-		}
 	}
 }
 
