@@ -214,13 +214,13 @@ Nothing else crosses that edge, and `mcpserver` imports no handler.
 Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 
 - `handler` → access, auth, backup, dbconn, flash, letter, mcpserver, oauth, plan, ratelimit, redact, roles, safe, screen, sender, sqlfile, store, underway, urlsafe
-- `cli` → access, backup, config, mcpserver, orgs, plan, sender, service, sqlfile, store, underway
+- `cli` → access, backup, config, mcpserver, orgs, pay, plan, sender, service, sqlfile, store, stripepay, underway
 - `orgs` (opens, keeps and closes the databases of organizations; no page, no HTTP) → store, underway, urlsafe
-- `service` (the main database of the hosted service) → access, dbconn, plan, roles, sender, sqlfile, underway
+- `service` (the main database of the hosted service) → access, dbconn, pay, plan, roles, sender, sqlfile, underway
 - `hosted` (the hosted service's own pages, an organization's limits between its two
   databases, and what goes on when nobody asks: the nightly round and the emails of
   organizations nobody opens) → access, auth, broadcaster, flash, handler, letter, oauth, orgs,
-  plan, ratelimit, roles, safe, sender, service, sqlfile, store, underway, urlsafe
+  pay, plan, ratelimit, roles, safe, sender, service, sqlfile, store, underway, urlsafe
 - `store` → access, dbconn, plan, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
 - `screen` → sender · `config` → screen, sender, sqlfile, urlsafe · `broadcaster` → letter, store, underway
 - `mcpserver` → access, plan, redact, roles, screen, store
@@ -228,7 +228,7 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `backup` → dbconn, sqlfile
 - `letter` → sender
 - `stripepay` (alone knows Stripe, and alone imports its library; decision record 0007) → pay.
-  The program doesn't use it yet: `hosted` will declare the interface it fills
+  `hosted` declares the interface it fills (`Till`), and `hosted.go` and `cli` make it
 - `flash`, `oauth`, `pay`, `plan` (what a plan of the hosted service allows), `redact`, `roles`, `safe`, `sender`, `sqlfile` and `urlsafe` import nothing from `internal/`
 
 `backup` used to import `store`, for the one parameter of a restore, which called

@@ -731,7 +731,8 @@ func (b *Background) tellLook(ctx context.Context, look service.Look) {
 	})
 }
 
-// say logs what fails for an organization when it is not what was said last.
+// say logs what fails for an organization, or with "" for the service, when it is not what
+// was said last.
 func (b *Background) say(what, organization string, err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -744,7 +745,10 @@ func (b *Background) say(what, organization string, err error) {
 	said := err.Error()
 	if first, _, _ := strings.Cut(said, "\n"); b.failed[key] != first {
 		b.failed[key] = first
-		log.Printf("%s: organization %s: %s", what, organization, said)
+		if organization != "" {
+			what += ": organization " + organization
+		}
+		log.Printf("%s: %s", what, said)
 	}
 }
 

@@ -28,13 +28,10 @@ type atTill struct {
 	// one that stays. It is a channel of one, and not a sync.Mutex, for the reason of
 	// mailNote.held. What stands below it is of whoever has the turn.
 	turn chan struct{}
-	// read says that this program has read what is sold since it started, failing that the
-	// log has said that it couldn't.
-	read, failing bool
-	// untold is what is wrong there and whoever runs the service wasn't told of yet, and
-	// unsent says that the log has said that the email couldn't go.
+	// read says that this program has read what is sold since it started.
+	read bool
+	// untold is what is wrong there and whoever runs the service wasn't told of yet.
 	untold []pay.Mistake
-	unsent bool
 	// refusing says that the log has said that news was refused, since the last one that was
 	// taken: who sends false ones writes no line for each.
 	refusing atomic.Bool
@@ -92,13 +89,8 @@ func (b *Background) atStripe(ctx context.Context, anyway bool) {
 		return
 	}
 	defer func() { <-b.till.turn }()
-	switch err := b.takeOver(ctx, anyway); {
-	case err == nil:
-		b.till.failing = false
-	case !b.till.failing:
-		b.till.failing = true
-		log.Printf("Stripe: what is sold couldn't be taken over, and stays as it was: %v", err)
-	}
+	// Said once, until it is another reason or has worked again.
+	b.say("Stripe: what is sold couldn't be taken over, and stays as it was", "", b.takeOver(ctx, anyway))
 	b.tellMistakes()
 }
 
@@ -151,14 +143,13 @@ func (b *Background) tellMistakes() {
 	done := b.o.Work.Begin("email")
 	defer done()
 	err := b.o.Accounts.mail(b.o.Accounts.Contact, mistakesEmail(b.till.untold), "whoever runs the service")
-	if err != nil && !handler.Unsure(err) {
-		if !b.till.unsent {
-			b.till.unsent = true
-			log.Printf("the email about what is wrong in Stripe: %v", err)
-		}
+	if handler.Unsure(err) { // it may have arrived, so it is not sent again
+		err = nil
+	}
+	b.say("the email about what is wrong in Stripe", "", err)
+	if err != nil {
 		return
 	}
-	b.till.unsent = false
 	if err := b.o.Main.MistakesTold(b.till.untold); err != nil {
 		log.Printf("Stripe: %v", err)
 		return

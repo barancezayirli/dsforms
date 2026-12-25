@@ -49,6 +49,7 @@ var (
 	_ mcpserver.Store     = organizationStore{}
 	_ handler.Limits      = (*ofservice.Limits)(nil)
 	_ organizationMember  = hostedMember{}
+	_ ofservice.Till      = (*stripepay.Client)(nil)
 	_ handler.OAuthStore  = organizationStore{}
 )
 
@@ -91,15 +92,27 @@ func serveHosted(cfg config.Config) {
 		log.Fatalf("failed to parse templates: %v", err)
 	}
 	sweepSignIns(work, db.Accounts)
+	var till ofservice.Till // no typed nil: without Stripe there is none
+	if cfg.Hosted.StripeKey != "" {
+		client, err := stripepay.New(stripepay.Options{Key: cfg.Hosted.StripeKey, Secret: cfg.Hosted.StripeWebhookSecret, URL: stripeAt})
+		if err != nil {
+			log.Fatalf("failed to set up Stripe: %v", err)
+		}
+		till = client
+	}
 	if _, err := db.FirstPlan(); errors.Is(err, service.ErrNotOpen) {
-		log.Print(`there is no first plan yet, so nobody can sign up: make one with "formward plan set <plan> <setting=value>... first=yes"`)
+		how := `make one with "formward plan set <plan> <setting=value>... first=yes"`
+		if till != nil {
+			how = `it comes from the plan set up in Stripe with first=yes, and "formward plan check" says what is wrong there`
+		}
+		log.Print("there is no first plan yet, so nobody can sign up: " + how)
 	} else if err != nil {
 		log.Print(err)
 	}
 
 	sending, cutSending := context.WithCancel(context.Background())
 	defer cutSending()
-	d := newDoor(hostedDeps{cfg: cfg, main: db, templates: templates, work: work, sending: sending, limits: orgs.Usual})
+	d := newDoor(hostedDeps{cfg: cfg, main: db, templates: templates, work: work, sending: sending, limits: orgs.Usual, till: till})
 	// Each closing writes a log into its data file.
 	defer func() {
 		if err := errors.Join(d.orgs.Close(), db.Close()); err != nil {
@@ -122,6 +135,7 @@ func sentByOthers(path string) bool {
 	return strings.HasPrefix(path, "/f/") || // the form on a visitor's own site
 		strings.HasPrefix(path, "/w/") || // and their waitlist
 		path == "/mcp" || // a program, which shows a token and no cookie
+		path == stripeNews || // Stripe, which proves each of its news
 		path == oauth.PathRegister || path == oauth.PathToken // an app, from anywhere, with no cookie
 }
 
@@ -281,6 +295,9 @@ func newDoor(d hostedDeps) *door {
 	mountVisitors(r, h.visitors, posted{do: h.visitor("formID", false)}, posted{do: h.visitor("waitlistID", true)},
 		staticHandler(true), success)
 	accounts.Routes(r, handler.ReadableForm(d.templates, base.AssetVer, root, readsItsOwnBody(root)))
+	if d.till != nil {
+		handler.Open(r, "Stripe, which proves each of its news").Post(stripeNews, h.behind.TakeNews)
+	}
 	if d.cfg.MCPEnabled {
 		handler.Open(r, agentsAsk).Handle("/mcp", h.agents())
 		if d.cfg.MCPOAuth {
