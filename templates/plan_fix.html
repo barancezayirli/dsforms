@@ -7,6 +7,7 @@
   <div class="col-main">
     <div class="card">
       {{if .Pay}}
+      <div class="stack">
       <div class="field-grid field-beside">
         {{with .Open}}<div class="field-key">Open</div><div class="field-val">{{.}}</div>{{end}}
         {{with .Card}}<div class="field-key">Card</div><div class="field-val">{{.}}</div>{{end}}
@@ -23,6 +24,7 @@
           <input type="hidden" name="press" value="{{.Press}}">
           <button class="btn btn-secondary" type="submit">Try this card again</button>
         </form>{{end}}
+      </div>
       </div>
       {{else}}
       <p>There is nothing to pay now. The bank decides.</p>

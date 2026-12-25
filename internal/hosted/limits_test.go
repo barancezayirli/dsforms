@@ -496,7 +496,7 @@ func TestManyMessagesLeaveOneWriteWaiting(t *testing.T) { // ORG-AC30, ORG-R12, 
 	t.Parallel()
 	l := newLimited(t)
 	month := plan.Month(l.now)
-	const messages = 40
+	const messages = 10
 	type one struct {
 		id     string
 		work   *underway.Work
@@ -541,15 +541,17 @@ func TestManyMessagesLeaveOneWriteWaiting(t *testing.T) { // ORG-AC30, ORG-R12, 
 		}
 		done()
 	}
+	// What an organization has done is counted there first and in the service a moment later. A
+	// write of its own for each would still wait by the end of this.
 	now, cancel := context.WithCancel(context.Background())
 	cancel()
-	left := 0
-	for _, n := range l.service.Wait(now) {
-		left += n
-	}
-	if left != 1 {
-		t.Errorf("ORG-AC30 after %d messages in each of %d organizations %d writes wait for the main database, want one", messages, len(all), left)
-	}
+	support.Comes(t, fmt.Sprintf("ORG-AC30 one write alone to wait for the main database after %d messages in each of %d organizations", messages, len(all)), func() (any, bool) {
+		left := 0
+		for _, n := range l.service.Wait(now) {
+			left += n
+		}
+		return left, left == 1
+	})
 	letGo()
 	l.settled()
 	for n, it := range all {

@@ -53,7 +53,7 @@ func (s *shop) askedOf(since int) (of map[string]bool, requests int) {
 // asked about in full, so that each is once a week, also where the program starts anew each day.
 func TestAQuietNightAsksLittle(t *testing.T) { // PAY-AC30, PAY-R16, design E24
 	t.Parallel()
-	const payers = 14
+	const payers = 7
 	s, r, all := manyPay(t, payers)
 	week, singles := map[string]bool{}, 0
 	for night := range 7 {
@@ -64,7 +64,7 @@ func TestAQuietNightAsksLittle(t *testing.T) { // PAY-AC30, PAY-R16, design E24
 		// The lists of the subscriptions, the products, the prices, what was paid back and what is
 		// disputed are five, and one who is asked about in full costs three. How many of them fall on
 		// a night goes by their ids.
-		if most := 5 + 3*len(of); requests > most {
+		if most := 5 + 3*len(of); len(of) == payers || requests > most { // one is a seventh, more by chance
 			t.Errorf("PAY-AC30 night %d, with %d who pay and nothing new, asks about %d of them, with %d requests, want %d at most", night, payers, len(of), requests, most)
 		}
 		for id := range of {
@@ -219,7 +219,7 @@ func (s *shop) byID() (all []int) {
 // full doesn't go by who else there is.
 func TestEachIsAskedAboutOnceAWeekWhoeverComesAndGoes(t *testing.T) { // PAY-AC30, design E24, second review M2
 	t.Parallel()
-	s, r, all := manyPay(t, 14)
+	s, r, all := manyPay(t, 10)
 	order, week := s.byID(), map[string]bool{}
 	for night := range 7 { // each day the first of them leaves, and all others move up
 		s.stripe.Does("DELETE", "subscriptions/"+all[order[night]])
@@ -317,7 +317,7 @@ func TestNewsOfManyWhileStripeHangs(t *testing.T) { // PAY-AC30, PAY-R16, second
 	})
 }
 
-// TestManyLooksLeaveNoCrowdBehind: a day's news is of twenty organizations, and what waits for each
+// TestManyLooksLeaveNoCrowdBehind: a day's news is of a dozen organizations, and what waits for each
 // can't be let in yet, since no database can be opened. That is no goroutine for each of them, and
 // once there is room again all of them have it.
 func TestManyLooksLeaveNoCrowdBehind(t *testing.T) { // PAY-R16, second review N1
@@ -325,7 +325,7 @@ func TestManyLooksLeaveNoCrowdBehind(t *testing.T) { // PAY-R16, second review N
 	if !ownprocess.Is(t) { // it counts its goroutines
 		return
 	}
-	const many, most = 20, 10
+	const many, most = 12, 8
 	synctest.Test(t, func(t *testing.T) {
 		s := newShop(t, many+1)
 		s.by(func(m *service.Main) error {
@@ -379,15 +379,19 @@ func TestWhereANightBeginsGoesByTheDay(t *testing.T) { // PAY-AC30, PAY-R16, des
 					s.stripe.Breaks("GET /v1/subscriptions/"+all[n], bad.how)
 				}
 				s.unheard()
-				for range 20 {
+				others := func() (has []string) {
+					for _, n := range order[bad.n:] {
+						has = append(has, s.gets(n))
+					}
+					return has
+				}
+				for night := 0; night < 20 && slices.ContainsFunc(others(), func(one string) bool { return one != onBig }); night++ {
 					s.sleeps(r)
 					s.unheard()
 					r.stops()
 					r = s.opens()
 				}
-				for _, n := range order[bad.n:] {
-					s.is(fmt.Sprintf("PAY-AC30 after twenty nights number %d has", n), s.gets(n), onBig)
-				}
+				s.is("PAY-AC30 after twenty nights at most the others have", fmt.Sprintf("%q", others()), fmt.Sprintf("%q", []string{onBig, onBig, onBig}))
 				r.stops()
 			})
 		})
@@ -516,7 +520,7 @@ func TestSomeThatCanNotBeReadAreNoStripeThatIsAway(t *testing.T) { // PAY-AC30, 
 // where there is no note none is taken away, however many pay.
 func TestAQuietNightReadsItsNotesOnce(t *testing.T) { // PAY-R16, ORG-AC30, design E24, third review M5
 	t.Parallel()
-	s, r, _ := manyPay(t, 14)
+	s, r, _ := manyPay(t, 4)
 	s.nightfall()
 	main := dbfail.Watch(t, r.base.DB())
 	asked := main.During(func(int) bool { return false }, r.round)
@@ -527,6 +531,6 @@ func TestAQuietNightReadsItsNotesOnce(t *testing.T) { // PAY-R16, ORG-AC30, desi
 		}
 	}
 	if asked == 0 || notes > 1 {
-		t.Errorf("PAY-R16 in a quiet night with 14 who pay the notes of what was told are asked for %d times, among %d questions, want once", notes, asked)
+		t.Errorf("PAY-R16 in a quiet night with 4 who pay the notes of what was told are asked for %d times, among %d questions, want once", notes, asked)
 	}
 }

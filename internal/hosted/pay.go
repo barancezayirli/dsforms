@@ -163,7 +163,7 @@ func (o *Organization) elsewhere(w http.ResponseWriter, r *http.Request) (c choi
 	case err != nil:
 		o.Broke(w, err)
 	case subscribed(standing, o.Behind.now()):
-		o.back(w, r, o.Root+"/admin/plan", "error", handler.Unmarked(c.organization.Name)+" already has a paid plan.")
+		o.back(w, r, o.Root+"/admin/plan", "error", alreadyPaid(c.organization))
 	case !sold:
 		http.Redirect(w, r, o.Root+"/admin/plan/choose", http.StatusSeeOther)
 	default:
@@ -697,7 +697,7 @@ func (o *Organization) offers(d *handler.PlanData, asking handler.Asking) {
 		d.Degraded = true
 	}
 	if asking.Changes {
-		d.Billing = o.Root + billingPage
+		d.Billing = o.billingPage()
 	}
 	sells := subscribed(standing, o.Behind.now()) || len(extras) > 0 || slices.ContainsFunc(plans, func(p service.Plan) bool { return p.Sum.Amount > 0 })
 	switch {
@@ -742,4 +742,9 @@ func (o *Organization) confirmed(r *http.Request, way notedWay) (said string, er
 		said += " " + says
 	}
 	return said, nil
+}
+
+// alreadyPaid is said to whoever would pay for the first time where that was done.
+func alreadyPaid(organization service.Organization) string {
+	return handler.Unmarked(organization.Name) + " already has a paid plan."
 }

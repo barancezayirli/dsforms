@@ -23,7 +23,12 @@ type Standing struct {
 	Confirm bool
 	Owed    Money // what that one is over
 	Card    Card
-	Asked   time.Time // when Stripe was asked: of two, the one that was asked later counts
+	// Method, Refused and RefusedMethod are those of Subscription and of its open invoice. A
+	// Standing that was kept and read again has none of them.
+	Method        string
+	Refused       Card
+	RefusedMethod string
+	Asked         time.Time // when Stripe was asked: of two, the one that was asked later counts
 }
 
 // Over says that what was paid ends with nothing after it, and that this is so by now: the plan
@@ -43,7 +48,7 @@ func (s Standing) Over(now time.Time) bool {
 // bank counts for nothing. With a State
 // that is Unsure nothing is known, neither that something counts nor that nothing does.
 func Stands(s Subscription, asked time.Time) Standing {
-	out := Standing{Subscription: s.ID, Customer: s.Customer, State: s.State, PaidUntil: s.PaidUntil, Card: s.Card, Asked: asked}
+	out := Standing{Subscription: s.ID, Customer: s.Customer, State: s.State, PaidUntil: s.PaidUntil, Card: s.Card, Method: s.Method, Asked: asked}
 	if s.State != Active && s.State != Late {
 		return out
 	}
@@ -56,6 +61,7 @@ func Stands(s Subscription, asked time.Time) Standing {
 		out.Failed = asked
 		if s.Open != nil {
 			out.Failed, out.Invoice, out.Confirm, out.Owed = s.Open.At, s.Open.ID, s.Open.Confirm, s.Open.Sum
+			out.Refused, out.RefusedMethod = s.Open.Refused, s.Open.RefusedMethod
 			if !s.Open.OpenSince.IsZero() {
 				out.Failed = s.Open.OpenSince
 			}
@@ -64,6 +70,7 @@ func Stands(s Subscription, asked time.Time) Standing {
 	// Money that the bank has taken back is missing too: since the one that is longest.
 	if since := disputedSince(s.Payments); !since.IsZero() && (out.Failed.IsZero() || since.Before(out.Failed)) {
 		out.State, out.Failed, out.Disputed, out.Invoice, out.Confirm, out.Owed = Late, since, true, "", false, Money{}
+		out.Refused, out.RefusedMethod = Card{}, ""
 	}
 	end, next := turned(s.EndsAt), turned(s.NextAt)
 	// Stripe lets something be noted over an end, and ends it all the same.
@@ -96,11 +103,30 @@ func (s Standing) At(now time.Time) Standing {
 	return s
 }
 
+// Turn is the turn of a month that a choice made at now is for: the end of what is paid, or,
+// where that is past because the news of the last payment was lost, the next one there is.
+func (s Standing) Turn(now time.Time) time.Time {
+	if s.PaidUntil.After(now) {
+		return s.PaidUntil
+	}
+	return NextPayment(now)
+}
+
+// Turning says that the month of turn has begun here, and not yet at Stripe.
+func Turning(turn, now time.Time) bool { return !now.Before(MonthBegins(turn)) && now.Before(turn) }
+
+// MonthBegins is when the month of the day of t begins here: at 00:00 UTC of its 1st, ten hours
+// before Stripe turns it.
+func MonthBegins(t time.Time) time.Time {
+	u := t.UTC()
+	return time.Date(u.Year(), u.Month(), 1, 0, 0, 0, 0, time.UTC)
+}
+
 // turned is the moment at which what is noted for t begins: with the day for a 1st, which is
 // when the counts turn, and else at its own time.
 func turned(t time.Time) time.Time {
-	if u := t.UTC(); !t.IsZero() && u.Day() == 1 {
-		return time.Date(u.Year(), u.Month(), 1, 0, 0, 0, 0, time.UTC)
+	if !t.IsZero() && t.UTC().Day() == 1 {
+		return MonthBegins(t)
 	}
 	return t
 }

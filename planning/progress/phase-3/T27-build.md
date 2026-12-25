@@ -1,27 +1,28 @@
 # T27 build: a payment fails, is disputed or is paid back
 
-Built on phase-3/T27-build, with the tests of phase-3/T27 up to 095829af.
+Built on phase-3/T27-build, with the tests of phase-3/T27-mend up to 8f7a9442. H1 to H11 and G1 to G4 are built;
+H12 waits for T29.
 
 ## Where it is
 - `internal/pay/missing.go`: the two weeks, what went back, what is undone.
-- `internal/stripepay`: oldest open invoice, disputes, `GoneBack` for the night, "no card", `requires_action`.
+- `internal/stripepay`: oldest open invoice and its refused card, disputes, `GoneBack`, `PutBack` (`change.go`).
 - `internal/hosted`: `failed.go` (the look), `failed_mail.go`, `failed_pages.go` (notice and `/admin/plan/fix`).
-- `internal/service`: new tables `missing_payments` and `payment_emails`. Nothing stored is changed.
+- `internal/service`: tables `missing_payments` and `payment_emails`, both new. Nothing stored is changed.
 
 ## Choices
 - The night asks Stripe for refunds and disputes of 8 days: money that goes back changes no subscription.
-- What Stripe refuses for good is asked no more; the runner is told by email, again until that email goes.
-- Not drawn: the disputed and the confirm wording, the runner's email, "There is no card for this plan any more."
+- What Stripe refuses for good is noted (in `stripe_warnings`), asked no more, and its email is owed until it goes.
+- A lost dispute counts by when it is seen: Stripe gives no time for it.
+- `PutBack` takes the month's own start as the proration date, so that the sum is as before.
+- Not drawn: the disputed and confirm wording, the runner's email, "Your plan has ended."
 
-## Red, and why (no test changed)
-- `internal/hosted/look_share_test.go:498` (`.../lost`): a lost dispute of the running month ends the plan at once, so
-  the test's later cancel meets a canceled subscription.
-- `e2e/billing.spec.ts:223`: it pays back the whole running month and goes on. PAY-AC29 ends the plan then.
-- `every-service-page.spec.ts`, plan.html: "Payment and invoices" is 19 px high for a finger. `templates/plan.html` is T26's.
-- `internal/service`, `TestAWriteThatTheMainDatabaseRefusesChangesNothing`, "RefusalRead": so on phase-3/T26-build too.
-- `internal/hosted/look_night_test.go:64` fails by chance, by which organizations fall on a night: a night costs 5
-  requests and 3 for each one asked about, and the test allows 18. The two lists of the night made it likelier.
+## For the lead to try at the test account
+- `PutBack`: update with `create_prorations`, then the pending prorations deleted.
+- A failed charge names its `payment_method`; the recorded answers were pared of it, so only
+  `refused_way_test.go` covers the reading of it.
 
-## Coverage from each package's own tests
-pay 96.7, stripepay 93.4, stripetest 92.0, service 91.8, handler 92.6, hosted 79.5 (with the two red ones; what
-it runs in processes of its own is not counted, and the pages are also tested from the root package).
+## Red on this branch
+- `hosted_cancel_test.go:678` `TestAThirdFreeOrganizationIsNotMade`: so on phase-3/T26-build alone.
+- `hosted_buys_anew_test.go:152`: forbids any request to `/refunds`, and the night asks for them (first choice).
+- `hosted_change_test.go:212` `TestTheNamedSumIsTakenOrNone/a_higher_price,_not_heard_of`: since the mend's
+  stripetest refuses a price that is no longer for sale.

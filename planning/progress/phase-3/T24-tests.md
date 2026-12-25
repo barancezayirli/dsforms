@@ -80,3 +80,23 @@ Added after that, on what is built of the review by then:
 - That a dropped row leaves one line in the log is held by no test.
 - Of W, red before the build were the cases that end with "kept", and the first plan alone over midnight. Where another plan is chosen second, it is sent from a page of before, which the built W takes while Stripe is away.
 - R2 waits the ten seconds of a page, with a Stripe that answers later than anybody waits. All other places that take a turn ask whether they got it.
+
+After the second strict review, about the first ten hours of a 1st (`hosted_change_hours_test.go`):
+
+| Finding | Tests |
+|---|---|
+| N1 | `TestWhatHasComeCanNotBeKept` |
+| N2 | `TestABiggerPlanOfTheFirstHoursCanBeConfirmed` |
+| N3 | `TestASmallerPlanOfTheFirstHoursIsDoneAtOnce` |
+| N4 | `TestAChoiceIsMeantForTheTurnThatItsPageNamed` |
+| N5 a, b | `TestAWishThatIsLostOverTheTurnIsTold`, `TestARefusalOfALaterLookIsSaid` |
+| N6 | `TestARefusalThatNobodyReadsAsksStripeNothing` |
+| N7 | `TestALookThatGoesOverMidnightDropsNoWish`, green since phase-3/wave-2 is merged: a guard |
+| N8 | `TestWhenAMonthTurnsIsSaidInOnePlace` (`one_place_test.go`); that `tellLate` and `tellLost` are one function is held by no test |
+| N9 | `TestWhoeverGaveThePlanUpBuysFromMidnightOn`, and `TestWhoeverIsOnNoPaidPlanAnyMoreCanBuy` of J4 |
+| All of it together | `TestTheLastWishHoldsAroundTheTurnOfAMonth`: 25 of 225 cells, any two of the four sides meet; `TestSlow_TheLastWishHoldsAroundTheTurnOfAMonth` has the others (`hosted_change_sweep_test.go`) |
+
+- What a cell expects is worked out in the test from what was decided. On the code before the build 47 of the 225 are red, all of them by N1, N3, N4, N5 a and N9.
+- A look after midnight writes `Ended` for an end that was noted, and of that `Over` says no. So whether the plan is over goes by `subscribed`, before the question whether the month is just beginning.
+- Open: a plan that costs less than the smaller one that has begun, chosen in these hours while Stripe is away. The page may take it or say that the month is just beginning; the table holds only that what happens is what the page said.
+- Each test was gone over against a rough build that makes it green.

@@ -28,8 +28,14 @@ type Missing struct {
 	Ending       bool      // it is being ended for want of it
 }
 
-// CardKey stands for a card among those that the bank was asked with.
-func CardKey(c pay.Card) string { return c.Kind + "/" + c.Brand + "/" + c.Last4 }
+// WayKey stands for a way of paying among those that the bank was asked with: Stripe's id of it,
+// and what it looks like where that isn't known.
+func WayKey(method string, c pay.Card) string {
+	if method != "" {
+		return method
+	}
+	return c.Kind + "/" + c.Brand + "/" + c.Last4
+}
 
 // keepMissing is the part of Settle that is about a payment that is missing. A new one, of
 // another moment, begins anew. One that is being ended is kept until what is left is done.
@@ -40,17 +46,28 @@ func keepMissing(tx *sql.Tx, organization string, s pay.Standing) error {
 			organization, s.State == pay.Ended, s.Subscription)
 		return err
 	}
-	_, err := tx.Exec("INSERT INTO missing_payments (organization_id, subscription, since, invoice, disputed, confirm, tried, "+
-		"refused_kind, refused_brand, refused_last4, open_cents, open_currency) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (organization_id) DO UPDATE SET "+
+	// What was refused counts as tried, and what waits to be confirmed. Where neither is known,
+	// whatever card is there is tried at once.
+	tried := ""
+	switch {
+	case s.RefusedMethod != "":
+		tried = s.RefusedMethod
+	case s.Refused.Kind != "" && s.Refused != s.Card: // another card is there already
+		tried = WayKey("", s.Refused)
+	case s.Refused.Kind != "" || s.Confirm:
+		tried = WayKey(s.Method, s.Card)
+	}
+	_, err := tx.Exec("INSERT INTO missing_payments (organization_id, subscription, since, invoice, disputed, confirm, method, tried, "+
+		"refused_kind, refused_brand, refused_last4, open_cents, open_currency) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (organization_id) DO UPDATE SET "+
 		"subscription = excluded.subscription, invoice = excluded.invoice, disputed = excluded.disputed, confirm = excluded.confirm, "+
-		"open_cents = excluded.open_cents, open_currency = excluded.open_currency, "+
+		"open_cents = excluded.open_cents, open_currency = excluded.open_currency, method = excluded.method, "+
 		"tried = IIF(since = excluded.since, tried, excluded.tried), "+
-		"refused_kind = IIF(since = excluded.since, refused_kind, excluded.refused_kind), "+
-		"refused_brand = IIF(since = excluded.since, refused_brand, excluded.refused_brand), "+
-		"refused_last4 = IIF(since = excluded.since, refused_last4, excluded.refused_last4), "+
+		"refused_kind = IIF(excluded.refused_kind <> '' OR since <> excluded.since, excluded.refused_kind, refused_kind), "+
+		"refused_brand = IIF(excluded.refused_kind <> '' OR since <> excluded.since, excluded.refused_brand, refused_brand), "+
+		"refused_last4 = IIF(excluded.refused_kind <> '' OR since <> excluded.since, excluded.refused_last4, refused_last4), "+
 		"seventh = IIF(since = excluded.since, seventh, 0), ending = IIF(since = excluded.since, ending, 0), "+
 		"due = IIF(since = excluded.since, due, 0), since = excluded.since",
-		organization, s.Subscription, inNanos(s.Failed), s.Invoice, s.Disputed, s.Confirm, CardKey(s.Card), s.Card.Kind, s.Card.Brand, s.Card.Last4,
+		organization, s.Subscription, inNanos(s.Failed), s.Invoice, s.Disputed, s.Confirm, WayKey(s.Method, s.Card), tried, s.Refused.Kind, s.Refused.Brand, s.Refused.Last4,
 		s.Owed.Amount, s.Owed.Currency)
 	return err
 }
@@ -102,12 +119,12 @@ func (m *Main) setMissing(organization, set string, args ...any) error {
 	return nil
 }
 
-// MissingTried notes that the bank was asked with a card, whether the try of the seventh day is
+// MissingTried notes that the bank was asked with the card that is there, whether the try of the seventh day is
 // done by it, and whether it said no, so that this is the card to name.
 func (m *Main) MissingTried(organization string, card pay.Card, seventh, refused bool) error {
-	return m.setMissing(organization, "tried = ?, seventh = ?, refused_kind = IIF(?, ?, refused_kind), "+
+	return m.setMissing(organization, "tried = IIF(method = '', ?, method), seventh = ?, refused_kind = IIF(?, ?, refused_kind), "+
 		"refused_brand = IIF(?, ?, refused_brand), refused_last4 = IIF(?, ?, refused_last4)",
-		CardKey(card), seventh, refused, card.Kind, refused, card.Brand, refused, card.Last4)
+		WayKey("", card), seventh, refused, card.Kind, refused, card.Brand, refused, card.Last4)
 }
 
 // MissingNext notes when it is to be looked at again.
@@ -118,6 +135,18 @@ func (m *Main) MissingNext(organization string, at time.Time) error {
 // MissingEnding notes, before Stripe is asked, that it is being ended.
 func (m *Main) MissingEnding(organization string) error {
 	return m.setMissing(organization, "ending = 1, due = 0")
+}
+
+// MissingGone notes, before Stripe is asked, that a plan is being ended of which the month went
+// back: what was paid for it after since goes back too, whatever stops in between.
+func (m *Main) MissingGone(organization, subscription string, since time.Time) error {
+	if _, err := m.db.Exec("INSERT INTO missing_payments (organization_id, subscription, since, invoice, disputed, confirm, tried, "+
+		"refused_kind, refused_brand, refused_last4, ending) VALUES (?, ?, ?, '', 0, 0, '', '', '', '', 1) "+
+		"ON CONFLICT (organization_id) DO UPDATE SET subscription = excluded.subscription, since = excluded.since, ending = 1, due = 0",
+		organization, subscription, inNanos(since)); err != nil {
+		return fmt.Errorf("note that a plan whose month went back is being ended: %w", err)
+	}
+	return nil
 }
 
 // MissingOver forgets it: nothing is left to do.

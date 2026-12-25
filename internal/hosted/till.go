@@ -29,6 +29,9 @@ type Till interface {
 	Subscriptions(ctx context.Context, customer, after string) (some []pay.Subscription, next string, err error)
 	// GoneBack are the customers of which money went back or is disputed since then.
 	GoneBack(ctx context.Context, since time.Time) ([]string, error)
+	// Unnamed are those that name no organization, which Subscriptions leaves out: of a customer,
+	// or of all where it is "".
+	Unnamed(ctx context.Context, customer string) ([]pay.Subscription, error)
 	// Payer is the customer of a payment, for news that names nothing else.
 	Payer(ctx context.Context, payment string) (string, error)
 	// Customer is who an organization is there, made where it isn't yet. Checkout opens a payment
@@ -48,6 +51,8 @@ type Till interface {
 	ChangeLater(ctx context.Context, key, subscription string, prices []string) error
 	CancelAtEnd(ctx context.Context, key, subscription string) error
 	KeepAsIs(ctx context.Context, key, subscription string) error
+	// PutBack has these prices hold again for no money, after a change that was paid back.
+	PutBack(ctx context.Context, key, subscription string, prices []string) error
 	CardPage(ctx context.Context, customer, back string) (string, error)
 	EndNow(ctx context.Context, key, subscription string) error
 	// PayAgain has an open invoice tried once more, with the card of the plan. StopTries has
@@ -138,10 +143,11 @@ func (b *Background) TakeNews(w http.ResponseWriter, r *http.Request) {
 // it started, or news came of it since, or the last look found something wrong that was new.
 // And it tells whoever runs the service of each mistake that two looks found and they weren't
 // told of yet. Then it looks at each organization that news of a customer is about. It does
-// nothing where Stripe isn't set up.
+// nothing where Stripe isn't set up. Last it sends what is owed to whoever runs the service.
 func (b *Background) LookAtStripe(ctx context.Context) {
 	b.soldAtStripe(ctx, false)
 	b.newsAtStripe(ctx)
+	b.tellByHand() // not of the round, which reads the notes once
 }
 
 // soldAtStripe is the first half of LookAtStripe, which with anyway reads without a reason, as

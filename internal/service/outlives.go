@@ -113,6 +113,16 @@ func (m *Main) Warnings() (map[string]time.Time, error) {
 	return out, nil
 }
 
+// WarningsFrom are the notes that begin with prefix, the oldest first.
+func (m *Main) WarningsFrom(prefix string) ([]string, error) {
+	out, err := dbconn.All(m.db, dbconn.Text, "SELECT trouble FROM stripe_warnings WHERE substr(trouble, 1, length(?)) = ? ORDER BY told_at, trouble LIMIT ?",
+		prefix, prefix, mostWarnings)
+	if err != nil {
+		return nil, fmt.Errorf("list what is owed of the troubles with Stripe: %w", err)
+	}
+	return out, nil
+}
+
 // mostWarnings bounds what one reading of them holds: there is one for each kind of trouble, and
 // one for each organization that is unknown.
 const mostWarnings = 10000

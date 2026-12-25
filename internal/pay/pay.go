@@ -129,6 +129,9 @@ type Subscription struct {
 	Waiting      *Waiting // a change that the bank wants confirmed
 	Open         *Invoice // one that is to be paid, and is none of Waiting
 	Card         Card
+	// Method is Stripe's id of that way of paying, by which another is told from it: two cards can
+	// look the same. It is on no page and in no log.
+	Method string
 	// Payments are the last ones, the newest first, and behind them each earlier one that was
 	// paid back or disputed, however long ago.
 	Payments []Payment
@@ -169,13 +172,17 @@ type Invoice struct {
 	ID, Number string
 	At         time.Time
 	Sum        Money
-	PaidBack   Money // how much of it came back, by us, by Stripe or by a bank
+	PaidBack   Money // how much of it came back, by us or by Stripe
 	State      InvoiceState
 	Page, PDF  string // Stripe's
 	Tries      int
 	NextTry    time.Time // Stripe's own next one, zero where it has none
 	OpenSince  time.Time // when Stripe first tried to take it, about an hour after At for a month
 	Confirm    bool      // open, and the bank waits for it to be confirmed; of Subscription.Open alone
+	// Refused is what the bank last said no to for it, and RefusedMethod Stripe's id of that way
+	// of paying: of Subscription.Open alone, and zero where none was refused or it isn't known.
+	Refused       Card
+	RefusedMethod string
 }
 
 // InvoiceState is how an invoice stands.

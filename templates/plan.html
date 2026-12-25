@@ -10,10 +10,7 @@
 <div data-again="{{if .WaitsLong}}60{{else}}5{{end}}">{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" $says)}}</div>{{end}}
 {{with .Changing}}<div data-again="5">{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" .)}}</div>{{end}}
 {{with .Refused}}{{template "notice" (dict "Kind" "info" "Icon" "warning" "Text" .)}}{{end}}
-{{with .Confirm}}
-<div data-again="5">{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" (print "Your bank wants you to confirm the payment. " $.ConfirmBy))}}</div>
-<form method="post" action="{{.}}"><button class="btn btn-primary" type="submit">Confirm the payment</button></form>
-{{end}}
+{{if .Confirm}}{{template "bank-waits" .}}{{end}}
 {{with .Noted}}{{template "notice" (dict "Kind" "info" "Icon" "clock" "Text" .)}}{{end}}
 {{with .Keep}}<form method="post" action="{{.}}"><button class="btn btn-secondary" type="submit">Keep my plan</button></form>{{end}}
 {{with .Agreed}}{{template "notice" (dict "Kind" "info" "Icon" "handshake" "Text" .)}}{{end}}
@@ -44,7 +41,7 @@
       {{template "plan-has" .Lines}}
       {{if .Sells}}<div class="cluster"><a class="btn btn-primary" href="{{$.Root}}/admin/plan/choose">{{if .Paid}}Change plan{{else}}{{.SeePlans}}{{end}}</a></div>
       {{else if .Mail}}<div class="cluster"><a class="btn btn-primary" href="{{.Mail}}">{{.AskUs}}</a></div>{{end}}
-      {{with .Billing}}<p><a class="link" href="{{.}}">Payment and invoices</a></p>{{end}}
+      {{with .Billing}}<div class="cluster"><a class="btn btn-quiet" href="{{.}}">Payment and invoices</a></div>{{end}}
       {{with .Whom}}<p class="muted">{{range .}}{{if .Strong}}<strong dir="auto">{{breakable .Text}}</strong>{{else}}{{breakable .Text}}{{end}}{{end}}</p>{{end}}
     </div>
   </div>

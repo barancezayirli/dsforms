@@ -2,8 +2,10 @@ package stripepay
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/stripe/stripe-go/v87"
@@ -226,19 +228,26 @@ func (c *Client) lines(ctx context.Context, i *stripe.Invoice) ([]*stripe.Invoic
 	return all, nil
 }
 
-// charged are the ids of the prices that an invoice asks money for, and the days that they are
-// for. What a line credits is the plan that was left.
-func (c *Client) charged(ctx context.Context, i *stripe.Invoice) (ids []string, from, until time.Time, err error) {
+// charged are the ids of the prices that an invoice asks money for, those that it credits, which
+// are what was left, and the days that what is asked for is for.
+func (c *Client) charged(ctx context.Context, i *stripe.Invoice) (ids, left []string, from, until time.Time, err error) {
 	lines, err := c.lines(ctx, i)
 	if err != nil {
-		return nil, time.Time{}, time.Time{}, err
+		return nil, nil, time.Time{}, time.Time{}, err
 	}
 	for _, line := range lines {
+		var price string
+		if line.Pricing != nil && line.Pricing.PriceDetails != nil && line.Pricing.PriceDetails.Price != nil {
+			price = line.Pricing.PriceDetails.Price.ID
+		}
+		if line.Amount < 0 && price != "" {
+			left = append(left, price)
+		}
 		if line.Amount <= 0 {
 			continue
 		}
-		if line.Pricing != nil && line.Pricing.PriceDetails != nil && line.Pricing.PriceDetails.Price != nil {
-			ids = append(ids, line.Pricing.PriceDetails.Price.ID)
+		if price != "" {
+			ids = append(ids, price)
 		}
 		if p := line.Period; p != nil {
 			if begins := moment(p.Start); !begins.IsZero() && (from.IsZero() || begins.Before(from)) {
@@ -249,7 +258,7 @@ func (c *Client) charged(ctx context.Context, i *stripe.Invoice) (ids []string, 
 			}
 		}
 	}
-	return ids, from, until, nil
+	return ids, left, from, until, nil
 }
 
 // known are the prices that a call has already read, so that none is asked for twice.
@@ -318,7 +327,7 @@ func (c *Client) Subscription(ctx context.Context, id string) (pay.Subscription,
 	// A card that was removed is still named by the subscription, with nobody whose it is
 	// (tried at the test account on 2026-12-25).
 	if m := s.DefaultPaymentMethod; m != nil && m.Customer != nil {
-		out.Card.Kind = string(m.Type)
+		out.Card.Kind, out.Method = string(m.Type), m.ID
 		if m.Card != nil {
 			out.Card.Brand, out.Card.Last4 = string(m.Card.Brand), m.Card.Last4
 		}
@@ -336,7 +345,7 @@ func (c *Client) Subscription(ctx context.Context, id string) (pay.Subscription,
 	}
 	// How often it was tried says nothing of that: a payment without a card is counted too.
 	if out.State == pay.Late && out.Open != nil {
-		if out.Open.Confirm, err = c.asks(ctx, out.Open.ID); err != nil {
+		if err := c.tried(ctx, out.Open); err != nil {
 			return pay.Subscription{}, err
 		}
 	}
@@ -367,19 +376,35 @@ func (c *Client) invoicesOf(ctx context.Context, subscription string, status str
 	return out, nil
 }
 
-// asks says whether the bank waits for the payment of an invoice to be confirmed: the payment
-// itself says so (tried at the test account on 2026-12-25).
-func (c *Client) asks(ctx context.Context, invoice string) (bool, error) {
-	params := &stripe.InvoicePaymentListParams{Invoice: stripe.String(invoice)}
+// tried reads what became of the payment of an open invoice: whether the bank waits for it to be
+// confirmed, which the payment itself says (tried at the test account on 2026-12-25), and what
+// the bank last said no to, which its last charge says
+// (https://docs.stripe.com/api/charges/object#charge_object-payment_method).
+func (c *Client) tried(ctx context.Context, open *pay.Invoice) error {
+	params := &stripe.InvoicePaymentListParams{Invoice: stripe.String(open.ID)}
 	params.Limit = stripe.Int64(pageSize)
-	params.AddExpand("data.payment.payment_intent")
+	params.AddExpand("data.payment.payment_intent.latest_charge")
 	all, err := whole(ctx, c.sc.V1InvoicePayments.List(ctx, params))
 	if err != nil {
-		return false, failed(ctx, "reading the payment of an invoice", err)
+		return failed(ctx, "reading the payment of an invoice", err)
 	}
-	return slices.ContainsFunc(all, func(one *stripe.InvoicePayment) bool {
-		return one.Payment != nil && one.Payment.PaymentIntent != nil && one.Payment.PaymentIntent.Status == stripe.PaymentIntentStatusRequiresAction
-	}), nil
+	for _, one := range all {
+		if one.Payment == nil || one.Payment.PaymentIntent == nil {
+			continue
+		}
+		intent := one.Payment.PaymentIntent
+		open.Confirm = open.Confirm || intent.Status == stripe.PaymentIntentStatusRequiresAction
+		charge := intent.LatestCharge
+		if charge == nil || charge.Status != stripe.ChargeStatusFailed || charge.PaymentMethodDetails == nil {
+			continue
+		}
+		open.RefusedMethod = charge.PaymentMethod
+		open.Refused = pay.Card{Kind: string(charge.PaymentMethodDetails.Type)}
+		if card := charge.PaymentMethodDetails.Card; card != nil {
+			open.Refused.Brand, open.Refused.Last4 = string(card.Brand), card.Last4
+		}
+	}
+	return nil
 }
 
 // money is what became of one payment of an invoice.
@@ -428,17 +453,24 @@ func (c *Client) payment(ctx context.Context, have known, i *stripe.Invoice) (pa
 	if i.StatusTransitions != nil {
 		p.At = moment(i.StatusTransitions.PaidAt)
 	}
-	ids, from, until, err := c.charged(ctx, i)
+	ids, left, from, until, err := c.charged(ctx, i)
 	if err != nil {
 		return pay.Payment{}, err
 	}
 	p.From, p.Until = from, until
-	for _, id := range ids {
+	if !p.Change {
+		left = nil
+	}
+	for n, id := range append(ids, left...) {
 		of, err := c.price(ctx, have, id)
 		if err != nil {
 			return pay.Payment{}, err
 		}
-		p.Prices = append(p.Prices, of)
+		if n < len(ids) {
+			p.Prices = append(p.Prices, of)
+		} else {
+			p.Left = append(p.Left, of)
+		}
 	}
 	return p, nil
 }
@@ -447,13 +479,13 @@ func (c *Client) payment(ctx context.Context, have known, i *stripe.Invoice) (pa
 // once the bank keeps the money.
 type dispute struct {
 	open, lost bool
-	since      time.Time // of the oldest open one
+	since      time.Time // when the bank took the money of the oldest open one
 }
 
 // disputed reads the disputes of a charge that is marked as disputed. The charge keeps its mark
 // when the dispute was won, so it is each dispute's own state that says
-// (planning/research/phase-3-stripe.md): one that was won, and a warning that was closed, take
-// nothing. A marked charge of which Stripe lists none counts as open.
+// (planning/research/phase-3-stripe.md): one that was won takes nothing, and neither does an
+// inquiry, whose state begins with "warning_", while the charge is marked all the same. A marked charge of which Stripe lists none counts as open.
 func (c *Client) disputed(ctx context.Context, charge *stripe.Charge) (dispute, error) {
 	params := &stripe.DisputeListParams{Charge: stripe.String(charge.ID)}
 	params.Limit = stripe.Int64(pageSize)
@@ -466,17 +498,31 @@ func (c *Client) disputed(ctx context.Context, charge *stripe.Charge) (dispute, 
 	}
 	var out dispute
 	for _, one := range all {
-		switch one.Status {
-		case stripe.DisputeStatusWon, stripe.DisputeStatusWarningClosed:
-		case stripe.DisputeStatusLost:
+		switch {
+		case one.Status == stripe.DisputeStatusWon || strings.HasPrefix(string(one.Status), "warning_"):
+		case one.Status == stripe.DisputeStatusLost:
 			out.lost = true
 		default:
-			if since := moment(one.Created); !out.open || since.Before(out.since) {
+			if since := takenAt(one); !out.open || since.Before(out.since) {
 				out.open, out.since = true, since
 			}
 		}
 	}
 	return out, nil
+}
+
+// takenAt is when the bank took the money of a dispute: an inquiry that became one is older than
+// that. Where no such movement is named, it is when the dispute was made.
+func takenAt(d *stripe.Dispute) (first time.Time) {
+	for _, one := range d.BalanceTransactions {
+		if at := moment(one.Created); one.Amount < 0 && (first.IsZero() || at.Before(first)) {
+			first = at
+		}
+	}
+	if first.IsZero() {
+		return moment(d.Created)
+	}
+	return first
 }
 
 // gone is how much of a charge went back for good, with what its disputes say: all of it once
@@ -486,6 +532,26 @@ func gone(charge *stripe.Charge, is dispute) int64 {
 		return charge.Amount
 	}
 	return charge.AmountRefunded
+}
+
+// wentBack is when the last part of a charge was paid back. When a bank kept a payment Stripe
+// doesn't say, so that it is zero for that one.
+func (c *Client) wentBack(ctx context.Context, charge *stripe.Charge, is dispute) (last time.Time, _ error) {
+	if is.lost || charge.AmountRefunded == 0 {
+		return last, nil
+	}
+	params := &stripe.RefundListParams{Charge: stripe.String(charge.ID)}
+	params.Limit = stripe.Int64(pageSize)
+	all, err := whole(ctx, c.sc.V1Refunds.List(ctx, params))
+	if err != nil {
+		return time.Time{}, failed(ctx, "reading the refunds of a charge", err)
+	}
+	for _, one := range all {
+		if at := moment(one.Created); one.Status != stripe.RefundStatusFailed && one.Status != stripe.RefundStatusCanceled && at.After(last) {
+			last = at
+		}
+	}
+	return last, nil
 }
 
 // GoneBack are the customers of which money was paid back, or a payment disputed, since that
@@ -596,6 +662,13 @@ func (c *Client) paid(ctx context.Context, have known, customer, subscription st
 			n, out = len(out), append(out, p)
 		}
 		out[n].PaidBack.Amount += gone(charge, is)
+		when, err := c.wentBack(ctx, charge, is)
+		if err != nil {
+			return err
+		}
+		if when.After(out[n].WentBack) {
+			out[n].WentBack = when
+		}
 		if is.open && (!out[n].Disputed || is.since.Before(out[n].DisputedAt)) {
 			out[n].Disputed, out[n].DisputedAt = true, is.since
 		}
@@ -603,6 +676,11 @@ func (c *Client) paid(ctx context.Context, have known, customer, subscription st
 	})
 	if err != nil {
 		return nil, err
+	}
+	for n := range out { // while a part is left it hasn't gone back
+		if !pay.WentBack(out[n]) {
+			out[n].WentBack = time.Time{}
+		}
 	}
 	slices.SortStableFunc(out, func(a, b pay.Payment) int { return b.At.Compare(a.At) })
 	return out, nil
@@ -614,6 +692,31 @@ func (c *Client) paid(ctx context.Context, have known, customer, subscription st
 // others on the account too. Payments, Open and Card are left out, and of a price in Next all but
 // its id: Subscription has them.
 func (c *Client) Subscriptions(ctx context.Context, customer, after string) (some []pay.Subscription, next string, err error) {
+	return c.page(ctx, customer, after, func(organization string) bool { return organization != "" })
+}
+
+// Unnamed are the subscriptions that name no organization, of a customer or with "" of all there
+// are: on a customer of ours somebody made them by hand at Stripe. None where Stripe has no such
+// customer.
+func (c *Client) Unnamed(ctx context.Context, customer string) (all []pay.Subscription, err error) {
+	for after := ""; ; {
+		some, next, err := c.page(ctx, customer, after, func(organization string) bool { return organization == "" })
+		if errors.Is(err, pay.ErrMissing) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, some...)
+		if next == "" {
+			return all, nil
+		}
+		after = next
+	}
+}
+
+// page is one page of Stripe's list, with those that keep wants by whose they say they are.
+func (c *Client) page(ctx context.Context, customer, after string, keep func(organization string) bool) (some []pay.Subscription, next string, err error) {
 	ctx, done := within(ctx)
 	defer done()
 	params := &stripe.SubscriptionListParams{Status: stripe.String("all")}
@@ -638,7 +741,7 @@ func (c *Client) Subscriptions(ctx context.Context, customer, after string) (som
 		if err := entire(ctx, one); err != nil {
 			return nil, "", err
 		}
-		if one.Metadata[metaOrganization] != "" {
+		if keep(one.Metadata[metaOrganization]) {
 			some = append(some, listed(one))
 		}
 	}
