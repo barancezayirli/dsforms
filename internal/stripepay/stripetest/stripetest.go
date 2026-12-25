@@ -46,11 +46,12 @@ const (
 	Slow     Card = "7726" // is charged, and what is paid back is on its way for days
 
 	// These were good when they were kept, and are refused at each payment since.
-	Poor     Card = "9995" // has too little money
-	Expired  Card = "0069" // has run out
-	Broken   Card = "0119" // fails on its way
-	WrongCVC Card = "0127" // has another code
-	Strange  Card = "0000" // for a reason that Stripe has no word for yet: made up, not recorded
+	Poor     Card = "9995"      // has too little money
+	Expired  Card = "0069"      // has run out
+	Broken   Card = "0119"      // fails on its way
+	WrongCVC Card = "0127"      // has another code
+	Strange  Card = "0000"      // for a reason that Stripe has no word for yet: made up, not recorded
+	PoorLink Card = "link-poor" // no card, as ByLink. That it is refused with the same words is made up
 )
 
 // refusals are the cards that the bank says no to, each with Stripe's codes for it.
@@ -60,6 +61,7 @@ var refusals = map[Card]struct{ code, decline, message string }{
 	Expired:  {"expired_card", "expired_card", "Your card has expired."},
 	Broken:   {"processing_error", "processing_error", "The card couldn't be processed."},
 	WrongCVC: {"incorrect_cvc", "incorrect_cvc", "Your card's security code is incorrect."},
+	PoorLink: {"card_declined", "insufficient_funds", "Your payment was declined."},
 	Strange:  {"made_up_reason", "made_up_reason", "Your card was refused for a reason of its own."},
 }
 

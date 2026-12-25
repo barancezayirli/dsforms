@@ -70,6 +70,20 @@ func (m *mortal) PayBack(ctx context.Context, key, invoice string) (pay.Money, e
 	return inLife(m, func() (pay.Money, error) { return m.Till.PayBack(ctx, key, invoice) })
 }
 
+func (m *mortal) PayAgain(ctx context.Context, key, invoice string) (pay.Result, error) {
+	return inLife(m, func() (pay.Result, error) { return m.Till.PayAgain(ctx, key, invoice) })
+}
+
+func (m *mortal) StopTries(ctx context.Context, key, invoice string) error {
+	_, err := inLife(m, func() (struct{}, error) { return struct{}{}, m.Till.StopTries(ctx, key, invoice) })
+	return err
+}
+
+func (m *mortal) ChangeLater(ctx context.Context, key, subscription string, prices []string) error {
+	_, err := inLife(m, func() (struct{}, error) { return struct{}{}, m.Till.ChangeLater(ctx, key, subscription, prices) })
+	return err
+}
+
 func (m *mortal) PayBackPart(ctx context.Context, key, invoice string, inAll pay.Money) (pay.Money, error) {
 	return inLife(m, func() (pay.Money, error) { return m.Till.PayBackPart(ctx, key, invoice, inAll) })
 }

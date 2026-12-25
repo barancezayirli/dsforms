@@ -12,10 +12,11 @@ import (
 
 // The pages of Stripe that a customer comes to in a browser: the payment page, that of an
 // invoice that is open, and the one of their card. They are none of Stripe's look: they have the
-// sums that are asked for, a choice of the cards, and the way back. What is done on them is Pays
-// and Picks, as a test without a browser does it.
+// sums that are asked for, a choice of the cards, and the way back. What is done on them is Pays,
+// Picks and Adds, as a test without a browser does it.
 //
 //	/c/<id>  a payment page     /i/<id>  an open invoice     /p/<id>  the card
+//	/i/<id>/pdf  an invoice as a file
 
 // Begins sets its clock to a moment, before anything is in it: for a program or a browser, whose
 // clock can't be held.
@@ -65,7 +66,7 @@ func (s *Stripe) place(host, page string) string {
 var Choices = []struct {
 	Card Card
 	Says string
-}{{Good, "is always charged"}, {Refused, "is refused"}, {Asks, "the bank asks first"}, {ByLink, "no card, but Link"}, {Disputed, "is disputed later"}}
+}{{Good, "is always charged"}, {Refused, "is refused"}, {Asks, "the bank asks first"}, {ByLink, "no card, but Link"}, {Disputed, "is disputed later"}, {PoorLink, "no card, but Link, and refused from the next payment on"}}
 
 type shown struct {
 	Kind, Title, Alert, Said string
@@ -82,7 +83,7 @@ var look = template.Must(template.New("").Parse(`<!doctype html><html lang="en">
 {{range .Lines}}<p data-line>{{.}}</p>{{end}}
 {{with .Sum}}<p>To pay now: <strong data-sum>{{.}}</strong></p>{{end}}{{with .Monthly}}<p>Each month: <strong data-monthly>{{.}}</strong></p>{{end}}
 {{if .Asks}}<form method="post"><input type="hidden" name="card" value="{{.Asks}}"><p>Your bank asks whether this is you.</p><button name="do" value="yes">Yes, it is me</button> <button name="do" value="no">No</button></form>
-{{else if .Open}}<form method="post"><label>Card <select name="card">{{range $.Choices}}<option value="{{.Card}}">{{.Card}} {{.Says}}</option>{{end}}</select></label> <button name="do" value="pay">{{if eq .Kind "card"}}Save card{{else}}Pay{{end}}</button></form>{{end}}
+{{else if .Open}}<form method="post"><label>Card <select name="card">{{range $.Choices}}<option value="{{.Card}}">{{.Card}} {{.Says}}</option>{{end}}</select></label> <button name="do" value="pay">{{if eq .Kind "card"}}Save card{{else}}Pay{{end}}</button>{{if eq .Kind "card"}} <button name="do" value="add">Only add it</button>{{end}}</form>{{end}}
 {{with .Back}}<p><a href="{{.}}">Go back</a></p>{{end}}</main></body></html>`))
 
 func (shown) Choices() any { return Choices }
@@ -94,6 +95,10 @@ func sum(cents any, currency any) string {
 // shows answers a browser.
 func (s *Stripe) shows(w http.ResponseWriter, r *http.Request) {
 	_, id, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+	if id, is := strings.CutSuffix(id, "/pdf"); is {
+		s.loads(w, id)
+		return
+	}
 	see := func(status int, page shown) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
@@ -117,6 +122,11 @@ func (s *Stripe) shows(w http.ResponseWriter, r *http.Request) {
 	}
 	card, do := Card(form.Get("card")), form.Get("do")
 	switch {
+	case page.Kind == "card" && do == "add":
+		s.Adds(id, card)
+		page.Said = "The card was added. The plan is still paid with the other one."
+		see(http.StatusOK, page)
+		return
 	case page.Kind == "card":
 		s.Picks(id, card)
 		page.Said, page.Open = "The card was saved.", false
@@ -142,6 +152,22 @@ func (s *Stripe) shows(w http.ResponseWriter, r *http.Request) {
 		page, _, _ = s.seen(id)
 		see(http.StatusOK, page)
 	}
+}
+
+// loads answers with the file of an invoice that isn't a draft, which a browser puts among the
+// downloads. It is a PDF with nothing on it.
+func (s *Stripe) loads(w http.ResponseWriter, id string) {
+	s.mu.Lock()
+	o := s.objects[id]
+	name := text(o["number"])
+	s.mu.Unlock()
+	if o["object"] != "invoice" || name == "" {
+		http.Error(w, "Nothing here", http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "application/pdf")
+	w.Header().Set("Content-Disposition", `attachment; filename="Invoice-`+name+`.pdf"`)
+	_, _ = io.WriteString(w, "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n")
 }
 
 // seen is a page as it is now, and where it leads after a payment.

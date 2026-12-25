@@ -28,6 +28,16 @@ func (c *counter) waysToPay() map[string]string {
 		// To another card on Stripe's page, and back to the plan; and what was noted is taken back.
 		"POST /admin/plan/choose/{plan}/card": "/admin" + c.payFor("small") + "/card",
 		"POST /admin/plan/keep":               "/admin" + keepAt,
+		// Payment and invoices (T26): an id of an invoice is one that never was.
+		"GET /admin/plan/payment":            "/admin" + billingAt,
+		"GET /admin/plan/invoices/{invoice}": "/admin" + invoicesAt + "in_madeup",
+		"POST /admin/plan/card":              "/admin" + cardAt,
+		"POST /admin/plan/receipts":          "/admin" + receiptsAt,
+		"POST /admin/plan/cancel":            "/admin" + cancelAt,
+		// A payment that failed (T27). Back from Stripe's page of the card it is the first one.
+		"GET /admin/plan/fix":       "/admin" + fixAt,
+		"POST /admin/plan/fix":      "/admin" + fixAt,
+		"POST /admin/plan/fix/card": "/admin" + otherCardAt,
 	}
 }
 

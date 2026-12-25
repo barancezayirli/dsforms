@@ -6,7 +6,10 @@
 //     await button(page, 'Go on to payment').click();
 //     await pays(page);               // or pays(page, 'is refused'), pays(page, 'the bank asks'), or leaves(page)
 //   });
+//
+// It is noon on a 12th there and in the service, whatever day the test runs on, and `stripe.turnsTo` sets both clocks.
 import type { Page } from '@playwright/test';
+import { midMonth, startClock } from './clock.ts';
 import { expect } from './test.ts';
 
 /** The plans and extras as somebody sets them up in Stripe, by their names: the price each month in cents, and the settings. */
@@ -15,7 +18,7 @@ export type Sold = Record<string, { cents: number; settings: Record<string, stri
 const plan = (place: number, forms: number, users: number, submissions: number, emails: number, more = {}) =>
   ({ formward: 'plan', place: `${place}`, forms: `${forms}`, users: `${users}`, submissions: `${submissions}`, held_days: '14', emails: `${emails}`, agents: 'yes', ...more });
 
-/** Three plans and an extra. They are made up, and dear, so that the days left cost something on the last day of a month too. */
+/** Three plans and an extra. They are made up. */
 export const sold = {
   Start: { cents: 0, settings: plan(1, 5, 3, 1000, 0, { first: 'yes', agents: 'no' }) },
   Middle: { cents: 480_000, settings: plan(2, 20, 10, 10_000, 0) },
@@ -27,6 +30,11 @@ export interface AtStripe {
   /** What the service is set up with. */
   readonly key: string;
   readonly secret: string;
+  /** The clock of it and of the service, and the file from which the service has it. */
+  readonly clock: string;
+  now(): Date;
+  /** Sets both forward. What falls due at Stripe on the way is done: months are charged, what was noted begins. */
+  turnsTo(day: Date): Promise<void>;
   /** The id of what is sold there, by its name. */
   product(name: string): string;
   /** One request of somebody who works in Stripe: `does('GET', 'subscriptions', 'limit', '10')`. */
@@ -53,7 +61,8 @@ export async function startStripe(sells: Sold): Promise<AtStripe> {
     if (!got.ok) throw new Error(`Stripe of the tests, ${JSON.stringify(body)}: ${got.status} ${await got.text()}`);
     return got.json();
   };
-  const { name, key, secret } = (await asks('new', {})) as { name: string; key: string; secret: string };
+  const clock = startClock(midMonth());
+  const { name, key, secret } = (await asks('new', { ahead: clock.ahead() })) as { name: string; key: string; secret: string };
   const [products, prices] = [new Map<string, string>(), new Map<string, string>()];
   for (const [called, one] of Object.entries(sells)) {
     const made = await asks(name, { do: 'sells', name: called, ...one });
@@ -68,6 +77,12 @@ export async function startStripe(sells: Sold): Promise<AtStripe> {
   const product = (of: string) => products.get(of) ?? (expect(of, 'one that is sold').toBe([...products.keys()].join(', ')) as never);
   return {
     key, secret, product, does,
+    clock: clock.file,
+    now: clock.now,
+    turnsTo: async (day) => {
+      clock.turnsTo(day);
+      await asks(name, { do: 'turns', ahead: clock.ahead() });
+    },
     costs: async (of, cents) => {
       const made = await does('POST', 'prices', 'product', product(of), 'currency', 'usd', 'unit_amount', `${cents}`, 'recurring[interval]', 'month', 'tax_behavior', 'inclusive');
       await does('POST', `prices/${prices.get(of)}`, 'active', 'false');
@@ -77,7 +92,10 @@ export async function startStripe(sells: Sold): Promise<AtStripe> {
     mends: async (match) => void (await asks(name, { do: 'mends', match })),
     asked: () => asks(name, { do: 'asked' }),
     tells: async ({ url }) => void (await asks(name, { do: 'tells', to: `${url}/stripe/news` })),
-    ends: async () => expect(await asks(name, { do: 'ends' }), 'what was asked of Stripe as the real one never was').toEqual([]),
+    ends: async () => {
+      clock.removes();
+      expect(await asks(name, { do: 'ends' }), 'what was asked of Stripe as the real one never was').toEqual([]);
+    },
   };
 }
 
@@ -90,11 +108,11 @@ export async function sums(page: Page): Promise<{ now: number; monthly: number }
   return { now: await read('sum'), monthly: await read('monthly') };
 }
 
-const cards = { 'is charged': '4242', 'is refused': '0341', 'the bank asks': '3184' };
+const cards = { 'is charged': '4242', 'is refused': '0341', 'the bank asks': '3184', 'is none, but Link': 'link', 'is Link, and refused': 'link-poor', 'is disputed': '0259' };
 
-/** Pays on the payment page that is open. With a card that is charged, Stripe leads back to the service. An open invoice leads nowhere. */
-export async function pays(page: Page, how: keyof typeof cards = 'is charged', on: 'payment' | 'invoice' = 'payment'): Promise<void> {
-  await expect(atStripe(page, on)).toBeVisible();
+/** Pays on the payment page that is open, or on that of an invoice; `on` says which of the two it has to be. From the first one Stripe leads back to the service. */
+export async function pays(page: Page, how: keyof typeof cards = 'is charged', on?: 'payment' | 'invoice'): Promise<void> {
+  await expect(on ? atStripe(page, on) : atStripe(page).or(atStripe(page, 'invoice'))).toBeVisible();
   await page.getByLabel('Card').selectOption(cards[how]);
   await page.getByRole('button', { name: 'Pay', exact: true }).click();
 }
@@ -116,6 +134,14 @@ export async function paysWith(page: Page, stripe: AtStripe, how: keyof typeof c
   await tab.goto(url);
   await picks(tab, how);
   await tab.close();
+}
+
+/** Only adds a card there, as whoever doesn't choose it for the plan does: the old one goes on paying. */
+export async function adds(page: Page, how: keyof typeof cards): Promise<void> {
+  await expect(atStripe(page, 'card')).toBeVisible();
+  await page.getByLabel('Card').selectOption(cards[how]);
+  await page.getByRole('button', { name: 'Only add it', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('still paid with the other one');
 }
 
 /** Answers the bank, after `pays(page, 'the bank asks')`. */
