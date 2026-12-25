@@ -48,6 +48,8 @@ type Till interface {
 	ChangeLater(ctx context.Context, key, subscription string, prices []string) error
 	CancelAtEnd(ctx context.Context, key, subscription string) error
 	KeepAsIs(ctx context.Context, key, subscription string) error
+	// PutBack has these prices hold again for no money, after a change that was paid back.
+	PutBack(ctx context.Context, key, subscription string, prices []string) error
 	CardPage(ctx context.Context, customer, back string) (string, error)
 	EndNow(ctx context.Context, key, subscription string) error
 	// PayAgain has an open invoice tried once more, with the card of the plan. StopTries has

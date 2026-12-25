@@ -256,6 +256,19 @@ func (b *Background) finish(ctx context.Context, organization string) (wrote boo
 		}
 		return over()
 	}
+	switch change.Kind {
+	case service.ChangeHeld:
+		if b.now().Before(change.Turn) && sub.State != pay.Ended {
+			return false, nil
+		}
+		return over()
+	case service.ChangeBack:
+		change, sub, err = b.putBack(ctx, organization, change, sub)
+		if err != nil || change.Kind != service.ChangeLess {
+			return err == nil, err
+		}
+		wrote = true
+	}
 	// An end that is noted counts here from midnight, ten hours before Stripe ends anything: until
 	// then it can still be asked to go on.
 	if sub.State != pay.Active && sub.State != pay.Late {
@@ -404,4 +417,52 @@ func begun(c service.PaidChange, kept pay.Standing, now time.Time) bool {
 // beginning.
 func (t terms) done(want []pay.Price) bool {
 	return sameNote(t.stripes, want) || want != nil && t.stripes == nil && samePrices(t.current(), want)
+}
+
+// putBack has Stripe take what was there before a change that was paid back, and gives back the
+// change as it is to be gone on with: a ChangeLess where something is to be noted for the 1st,
+// ChangeHeld where Stripe takes the former price only for the 1st, and else the zero one, with
+// which all is done. It was noted before it began, so that a stop at any step goes on.
+func (b *Background) putBack(ctx context.Context, organization string, change service.PaidChange, sub pay.Subscription) (service.PaidChange, pay.Subscription, error) {
+	done := func() (service.PaidChange, pay.Subscription, error) {
+		return service.PaidChange{}, sub, b.o.Main.PaidChangeOver(organization, change.Key)
+	}
+	if sub.State != pay.Active {
+		return done()
+	}
+	err := b.o.Till.PutBack(ctx, change.Key, sub.ID, priceIDs(change.Prices))
+	if refused(err) {
+		log.Printf("organization %s: the former plan is noted for the 1st: %v", organization, err)
+		return change, sub, b.hold(ctx, organization, change, sub)
+	}
+	if err != nil {
+		return change, sub, err
+	}
+	if change.After == nil {
+		return done()
+	}
+	change.Kind = service.ChangeLess
+	if err := b.o.Main.KeepPaidChange(organization, change); err != nil {
+		return change, sub, err
+	}
+	sub, err = b.o.Till.Subscription(ctx, sub.ID)
+	return change, sub, err
+}
+
+// hold notes for the 1st what Stripe won't have at once.
+func (b *Background) hold(ctx context.Context, organization string, change service.PaidChange, sub pay.Subscription) (err error) {
+	want := change.After
+	if want == nil {
+		want = change.Prices
+	}
+	if len(want) == 0 {
+		err = b.o.Till.CancelAtEnd(ctx, change.Key, sub.ID)
+	} else {
+		err = b.o.Till.ChangeLater(ctx, change.Key, sub.ID, priceIDs(want))
+	}
+	if err != nil {
+		return err
+	}
+	change.Kind, change.After = service.ChangeHeld, want
+	return b.o.Main.KeepPaidChange(organization, change)
 }

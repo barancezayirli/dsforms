@@ -239,6 +239,14 @@ func everyCall() []call {
 		{"KeepAsIs", noted, func(ctx context.Context, s *shop) (any, error) {
 			return nothing(s.client.KeepAsIs(ctx, aKey, s.subscription))
 		}, true},
+		{"PutBack", func(t *testing.T, s *shop) { // a change that went back
+			s.bought(stripetest.Good, s.small)
+			if _, err := s.client.Change(t.Context(), "zz-change", s.subscription, []string{s.big}, s.at); err != nil {
+				t.Fatal(err)
+			}
+		}, func(ctx context.Context, s *shop) (any, error) {
+			return nothing(s.client.PutBack(ctx, aKey, s.subscription, []string{s.small}))
+		}, true},
 		{"EndNow", owing, func(ctx context.Context, s *shop) (any, error) {
 			return nothing(s.client.EndNow(ctx, aKey, s.subscription))
 		}, true},

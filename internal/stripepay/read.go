@@ -226,19 +226,26 @@ func (c *Client) lines(ctx context.Context, i *stripe.Invoice) ([]*stripe.Invoic
 	return all, nil
 }
 
-// charged are the ids of the prices that an invoice asks money for, and the days that they are
-// for. What a line credits is the plan that was left.
-func (c *Client) charged(ctx context.Context, i *stripe.Invoice) (ids []string, from, until time.Time, err error) {
+// charged are the ids of the prices that an invoice asks money for, those that it credits, which
+// are what was left, and the days that what is asked for is for.
+func (c *Client) charged(ctx context.Context, i *stripe.Invoice) (ids, left []string, from, until time.Time, err error) {
 	lines, err := c.lines(ctx, i)
 	if err != nil {
-		return nil, time.Time{}, time.Time{}, err
+		return nil, nil, time.Time{}, time.Time{}, err
 	}
 	for _, line := range lines {
+		var price string
+		if line.Pricing != nil && line.Pricing.PriceDetails != nil && line.Pricing.PriceDetails.Price != nil {
+			price = line.Pricing.PriceDetails.Price.ID
+		}
+		if line.Amount < 0 && price != "" {
+			left = append(left, price)
+		}
 		if line.Amount <= 0 {
 			continue
 		}
-		if line.Pricing != nil && line.Pricing.PriceDetails != nil && line.Pricing.PriceDetails.Price != nil {
-			ids = append(ids, line.Pricing.PriceDetails.Price.ID)
+		if price != "" {
+			ids = append(ids, price)
 		}
 		if p := line.Period; p != nil {
 			if begins := moment(p.Start); !begins.IsZero() && (from.IsZero() || begins.Before(from)) {
@@ -249,7 +256,7 @@ func (c *Client) charged(ctx context.Context, i *stripe.Invoice) (ids []string, 
 			}
 		}
 	}
-	return ids, from, until, nil
+	return ids, left, from, until, nil
 }
 
 // known are the prices that a call has already read, so that none is asked for twice.
@@ -428,17 +435,24 @@ func (c *Client) payment(ctx context.Context, have known, i *stripe.Invoice) (pa
 	if i.StatusTransitions != nil {
 		p.At = moment(i.StatusTransitions.PaidAt)
 	}
-	ids, from, until, err := c.charged(ctx, i)
+	ids, left, from, until, err := c.charged(ctx, i)
 	if err != nil {
 		return pay.Payment{}, err
 	}
 	p.From, p.Until = from, until
-	for _, id := range ids {
+	if !p.Change {
+		left = nil
+	}
+	for n, id := range append(ids, left...) {
 		of, err := c.price(ctx, have, id)
 		if err != nil {
 			return pay.Payment{}, err
 		}
-		p.Prices = append(p.Prices, of)
+		if n < len(ids) {
+			p.Prices = append(p.Prices, of)
+		} else {
+			p.Left = append(p.Left, of)
+		}
 	}
 	return p, nil
 }
@@ -486,6 +500,26 @@ func gone(charge *stripe.Charge, is dispute) int64 {
 		return charge.Amount
 	}
 	return charge.AmountRefunded
+}
+
+// wentBack is when the last part of a charge was paid back. When a bank kept a payment Stripe
+// doesn't say, so that it is zero for that one.
+func (c *Client) wentBack(ctx context.Context, charge *stripe.Charge, is dispute) (last time.Time, _ error) {
+	if is.lost || charge.AmountRefunded == 0 {
+		return last, nil
+	}
+	params := &stripe.RefundListParams{Charge: stripe.String(charge.ID)}
+	params.Limit = stripe.Int64(pageSize)
+	all, err := whole(ctx, c.sc.V1Refunds.List(ctx, params))
+	if err != nil {
+		return time.Time{}, failed(ctx, "reading the refunds of a charge", err)
+	}
+	for _, one := range all {
+		if at := moment(one.Created); one.Status != stripe.RefundStatusFailed && one.Status != stripe.RefundStatusCanceled && at.After(last) {
+			last = at
+		}
+	}
+	return last, nil
 }
 
 // GoneBack are the customers of which money was paid back, or a payment disputed, since that
@@ -596,6 +630,13 @@ func (c *Client) paid(ctx context.Context, have known, customer, subscription st
 			n, out = len(out), append(out, p)
 		}
 		out[n].PaidBack.Amount += gone(charge, is)
+		when, err := c.wentBack(ctx, charge, is)
+		if err != nil {
+			return err
+		}
+		if when.After(out[n].WentBack) {
+			out[n].WentBack = when
+		}
 		if is.open && (!out[n].Disputed || is.since.Before(out[n].DisputedAt)) {
 			out[n].Disputed, out[n].DisputedAt = true, is.since
 		}
@@ -603,6 +644,11 @@ func (c *Client) paid(ctx context.Context, have known, customer, subscription st
 	})
 	if err != nil {
 		return nil, err
+	}
+	for n := range out { // while a part is left it hasn't gone back
+		if !pay.WentBack(out[n]) {
+			out[n].WentBack = time.Time{}
+		}
 	}
 	slices.SortStableFunc(out, func(a, b pay.Payment) int { return b.At.Compare(a.At) })
 	return out, nil

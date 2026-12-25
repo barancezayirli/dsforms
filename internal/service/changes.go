@@ -35,6 +35,12 @@ const (
 	// ChangeLost is a plan that was kept, or chosen in the place of an end, too late: what was
 	// noted before has begun. Only the emails about it are left.
 	ChangeLost = "lost"
+	// ChangeBack is a change that was paid back and is being put back at Stripe: Prices is what
+	// is to be there, and After what is noted for the 1st once it is.
+	ChangeBack = "back"
+	// ChangeHeld is one of which Stripe takes the former price only for the 1st: it is noted, and
+	// nothing is chosen until then, which is Turn.
+	ChangeHeld = "held"
 )
 
 // PaidChange is what an owner chose to change and isn't finished. It is kept before Stripe is
@@ -130,8 +136,8 @@ func (m *Main) PaidChangeOver(organization, key string) error {
 // wait for the bank, and those where its time for that is over.
 func (m *Main) ChangesDue(now time.Time) ([]string, error) {
 	ids, err := dbconn.All(m.db, dbconn.Text,
-		"SELECT organization_id FROM changes WHERE (page = '' OR until < ?) AND kind NOT IN (?, ?) ORDER BY organization_id LIMIT ?",
-		inNanos(now), ChangeUnread, ChangeDenied, mostNews)
+		"SELECT organization_id FROM changes WHERE (page = '' OR until < ?) AND kind NOT IN (?, ?) AND (kind <> ? OR turn <= ?) ORDER BY organization_id LIMIT ?",
+		inNanos(now), ChangeUnread, ChangeDenied, ChangeHeld, inNanos(now), mostNews)
 	if err != nil {
 		return nil, fmt.Errorf("list what is being changed: %w", err)
 	}

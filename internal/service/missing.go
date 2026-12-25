@@ -120,6 +120,18 @@ func (m *Main) MissingEnding(organization string) error {
 	return m.setMissing(organization, "ending = 1, due = 0")
 }
 
+// MissingGone notes, before Stripe is asked, that a plan is being ended of which the month went
+// back: what was paid for it after since goes back too, whatever stops in between.
+func (m *Main) MissingGone(organization, subscription string, since time.Time) error {
+	if _, err := m.db.Exec("INSERT INTO missing_payments (organization_id, subscription, since, invoice, disputed, confirm, tried, "+
+		"refused_kind, refused_brand, refused_last4, ending) VALUES (?, ?, ?, '', 0, 0, '', '', '', '', 1) "+
+		"ON CONFLICT (organization_id) DO UPDATE SET subscription = excluded.subscription, since = excluded.since, ending = 1, due = 0",
+		organization, subscription, inNanos(since)); err != nil {
+		return fmt.Errorf("note that a plan whose month went back is being ended: %w", err)
+	}
+	return nil
+}
+
 // MissingOver forgets it: nothing is left to do.
 func (m *Main) MissingOver(organization string) error {
 	if _, err := m.db.Exec("DELETE FROM missing_payments WHERE organization_id = ?", organization); err != nil {
