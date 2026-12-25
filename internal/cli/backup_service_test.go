@@ -367,7 +367,7 @@ func TestACopyIsMadeBesideTheOpenService(t *testing.T) { // ORG-AC31, ORG-R19
 	}
 	forms, made := 0, []string{}
 	owner := o.friend("ann")
-	p := begins(t, "backup", "create")
+	p := beginsInSteps(t, "backup", "create")
 	looks := 0
 	p.halts([]string{o.backups}, func() bool {
 		if p.midway(o.main(), o.file(o.box), o.file(o.acme), o.file(o.pub)) {

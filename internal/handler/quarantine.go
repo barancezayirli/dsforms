@@ -134,7 +134,7 @@ func (h heldRow) Rules() []string {
 			continue
 		}
 		seen[sig.Check] = true
-		out = append(out, RuleLabel(sig.Check))
+		out = append(out, screen.RuleLabel(sig.Check))
 	}
 	return out
 }

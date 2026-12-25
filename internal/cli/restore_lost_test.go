@@ -282,7 +282,7 @@ func TestALostOneIsThereWholeOrNotAtAll(t *testing.T) { // ORG-AC31
 		names = s.orgsFolder()
 		known := map[string]int{}
 		looks, main, addresses := 0, "", ""
-		p := begins(t, "org", "restore", s.box, s.given)
+		p := beginsInSteps(t, "org", "restore", s.box, s.given)
 		p.halts([]string{s.dir, s.backups}, func() bool {
 			looks++
 			when := fmt.Sprintf("at step %d", looks)

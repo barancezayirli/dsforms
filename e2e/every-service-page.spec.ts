@@ -19,7 +19,8 @@ const answers: Record<string, string[]> = {
   '/verify': ['account_state.html'], '/verify/done': ['account_state.html'], '/verify/': ['account_state.html'], '/verify/{secret}': ['account_state.html'],
   '/reset/': ['account_state.html'], '/reset/done': ['account_state.html'],
   '/address/': ['account_state.html'], '/address/{secret}': ['account_state.html'], '/address/done': ['account_state.html'],
-  '/admin/organization': ['organization.html'], '/admin/organizations/new': ['organization_new.html'],
+  '/admin/organization': ['organization.html'], '/admin/organization/data': ['organization.html'], '/admin/organization/data/file': ['organization.html'],
+  '/admin/organizations/new': ['organization_new.html'],
   '/admin/members': ['members.html'], '/admin/members/invite': ['members_invite.html'],
   '/invite': ['invite.html', 'account_state.html'], '/invite/{secret}': ['invite.html', 'account_state.html'],
   '/admin/plan': ['plan.html'], '/admin/plan/choose': ['plan_choose.html'], '/admin/plan/choose/{plan}': ['plan_pay.html'],
@@ -121,7 +122,7 @@ const ofTheScreens = () => [...readFileSync(`${design}screens.md`, 'utf8').match
 const notHere: Record<string, string> = {
   'plan.choose.unfit': 'payments, T24', 'plan.choose.confirm': 'payments, T24', 'plan.choose.upgrade': 'payments, T24', 'plan.pay.change': 'payments, T24', 'plan.pay.down': 'payments, T24',
   'plan.extra': 'payments, T25', 'form.notify.extra': 'payments, T25', 'plan.billing': 'payments, T26', 'plan.failed': 'payments, T27',
-  'org.export': 'phase 3', 'org.delete': 'phase 3', 'account.delete': 'phase 3',
+  'org.delete': 'phase 3', 'account.delete': 'phase 3',
   'org.suspended': 'phase 6', 'settings.domain': 'phase 4',
   'auth.signup.used': 'nobody is told who has an account (ORG-AC34)',
   'email.account': 'emails: hosted_*_test.go and internal/hosted', 'email.new': 'emails: hosted_address_test.go, hosted_signup_test.go and hosted_notify_test.go',

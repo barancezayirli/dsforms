@@ -10,9 +10,9 @@ import { linkTo } from './support/people.ts';
 
 // Everything of an organization as one file, in a browser (T28 of phase 3, PAY-AC33, PAY-AC35): what each state says as
 // it is drawn in planning/design/batch-2 (org.export), how it looks in every width, in light and in dark, and the way from
-// the button to the file, without a script too. "Being made" is over at once here, so
-// a row in the database says it. Once the page is built its states stand on the list of support/service-pages.ts, and
-// 'org.export' leaves `notHere` of every-service-page.spec.ts.
+// the button to the file, without a script too. "Being made" is over at once here, so the
+// last one is of an organization whose file has no end (neverEndsItsFile). Each state with long names is on the list of
+// support/service-pages.ts.
 
 const [ada, mia, ben] = ['ada@example.com', 'mia@example.com', 'ben@example.com'];
 const holds: Holds = {
@@ -98,9 +98,10 @@ test('PAY-AC33, org.export: ready to ask, failed, there and being made, in every
 
   const db = new DatabaseSync(join(hosted.folder, 'hosted', 'service.db'), { timeout: 5_000 });
   db.exec('DELETE FROM exports');
-  db.prepare("INSERT INTO exports (id, organization_id, user_id, asked_at, state) SELECT 'by-hand', ?, id, datetime('now'), 'making' FROM users WHERE username = ?").run(hosted.id('Acme'), ada);
   db.close();
+  hosted.neverEndsItsFile('Acme');
   await open();
+  await button(page, 'Prepare the export').click();
   await says(page, `Preparing. We email ${ada} when it is ready. You can leave this page.`);
   await expect(main(page).getByRole('button')).toHaveCount(0);
   expect(await look(page, {}, open), 'being made').toEqual([]);

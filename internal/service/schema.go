@@ -274,7 +274,9 @@ CREATE TABLE IF NOT EXISTS exports (
     tries           INTEGER NOT NULL DEFAULT 0,
     name            TEXT NOT NULL DEFAULT '',
     size            INTEGER NOT NULL DEFAULT 0,
-    until           DATETIME NOT NULL DEFAULT ''
+    until           DATETIME NOT NULL DEFAULT '',
+    -- How often the email that it is there may still be sent: 0 where none is owed.
+    mail            INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_exports_organization ON exports(organization_id);
 
@@ -486,6 +488,7 @@ func migrate(tx *sql.Tx) error {
 		"ALTER TABLE extras ADD COLUMN currency TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE extras ADD COLUMN place INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE extras ADD COLUMN on_sale INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE exports ADD COLUMN mail INTEGER NOT NULL DEFAULT 0",
 	}, nil); err != nil {
 		return err
 	}

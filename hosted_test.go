@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -160,8 +161,17 @@ func (h *hosted) startsAgain(change func(*hostedDeps)) {
 // is on the disk in the moment in which a program is killed.
 func (h *hosted) onAFolderLike(dir string, change func(*hostedDeps)) *hosted {
 	h.t.Helper()
-	other := &hosted{t: h.t, dir: filepath.Join(h.t.TempDir(), "copied"), work: new(underway.Work), two: h.two}
-	if err := os.CopyFS(other.dir, os.DirFS(dir)); err != nil {
+	other := &hosted{t: h.t, work: new(underway.Work), two: h.two}
+	// Where a service is still at work in the folder, a database that it closes meanwhile takes
+	// its log away: then it is copied once more.
+	if err := support.Until("a copy of the folder as it is at one moment", func() (bool, string, error) {
+		other.dir = filepath.Join(h.t.TempDir(), "copied")
+		err := os.CopyFS(other.dir, os.DirFS(dir))
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, err.Error(), nil
+		}
+		return err == nil, "", err
+	}); err != nil {
 		h.t.Fatal(err)
 	}
 	var err error
