@@ -17,6 +17,7 @@ import (
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/pay"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 )
@@ -79,7 +80,7 @@ func (o *Organization) Billing(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := handler.Isolate(organization.Name)
-	d := handler.BillData{PageData: o.Shell(w, r, "Plan", "plan"), Says: name + " is on the " + may.Name + " plan."}
+	d := handler.BillData{Says: name + " is on the " + may.Name + " plan."}
 	switch {
 	case forBank(t.change): // nothing comes before the owner did it, as the page of the plan says
 		d.Confirm, d.ConfirmBy = o.bankWaits(t)
@@ -101,6 +102,11 @@ func (o *Organization) Billing(w http.ResponseWriter, r *http.Request) {
 		d.Plans = o.Root + "/admin/plan/choose"
 		d.Nothing = !d.Away && len(d.Invoices) == 0
 	}
+	r, ok := o.anew(w, r, roles.ChangePlan)
+	if !ok {
+		return
+	}
+	d.PageData = o.Shell(w, r, "Plan", "plan")
 	o.Render(w, "plan_billing.html", d)
 }
 
@@ -274,6 +280,10 @@ func (o *Organization) Invoice(w http.ResponseWriter, r *http.Request) {
 	ctx, done := o.forStripe(r, payTime)
 	defer done()
 	all, err := o.invoicesOf(ctx, standing.Customer)
+	r, ok := o.anew(w, r, roles.ChangePlan)
+	if !ok {
+		return
+	}
 	if err != nil {
 		o.back(w, r, o.billingPage(), "error", "That invoice can't be had right now. Try again in a few minutes.")
 		return
@@ -282,11 +292,6 @@ func (o *Organization) Invoice(w http.ResponseWriter, r *http.Request) {
 	i := slices.IndexFunc(all, func(one pay.Invoice) bool { return one.ID == id && one.PDF != "" })
 	if i < 0 {
 		o.NotFound(w, r)
-		return
-	}
-	// Stripe may have taken its time: whoever was let in may be an owner no more.
-	if err := o.stillMay(r); err != nil {
-		o.failed(w, r, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
