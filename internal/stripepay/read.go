@@ -361,9 +361,11 @@ func (c *Client) paid(ctx context.Context, have known, subscription string) ([]p
 	return out, nil
 }
 
-// Subscriptions are all of a customer, and with "" all of ours there are, the ended ones too.
-// Payments, Open, Next and Card are left out: Subscription has them.
-func (c *Client) Subscriptions(ctx context.Context, customer string) ([]pay.Subscription, error) {
+// Subscriptions are those of a customer, and with "" all of ours there are, the ended ones too:
+// one page of Stripe's list, and in next where the one after it begins, "" after the last.
+// after is "" for the first page. A page can be empty and have a next: Stripe's list has those of
+// others on the account too. Payments, Open, Next and Card are left out: Subscription has them.
+func (c *Client) Subscriptions(ctx context.Context, customer, after string) (some []pay.Subscription, next string, err error) {
 	ctx, done := within(ctx)
 	defer done()
 	params := &stripe.SubscriptionListParams{Status: stripe.String("all")}
@@ -374,7 +376,7 @@ func (c *Client) Subscriptions(ctx context.Context, customer string) ([]pay.Subs
 	params.AddExpand("data.latest_invoice")
 	all, err := whole(ctx, c.sc.V1Subscriptions.List(ctx, params))
 	if err != nil {
-		return nil, failed(ctx, "reading the subscriptions", err)
+		return nil, "", failed(ctx, "reading the subscriptions", err)
 	}
 	var out []pay.Subscription
 	for _, one := range all {
@@ -382,7 +384,7 @@ func (c *Client) Subscriptions(ctx context.Context, customer string) ([]pay.Subs
 			out = append(out, summary(one))
 		}
 	}
-	return out, nil
+	return out, "", nil
 }
 
 func invoice(i *stripe.Invoice) pay.Invoice {

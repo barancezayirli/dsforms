@@ -12,8 +12,20 @@ var (
 	// ErrAway is Stripe that can't be reached, takes too long, or answers what can't be read.
 	// It says nothing about what was asked: not that it is paid, nor that it isn't there.
 	ErrAway = errors.New("Stripe doesn't answer")
-	// ErrMissing is something that Stripe says it doesn't have.
+	// ErrMissing is the thing a call is about, where Stripe says it doesn't have it. Something
+	// beside it that is missing, a price or an invoice, is ErrAway: nothing is known then.
 	ErrMissing = errors.New("Stripe has no such thing")
+	// ErrChanged is a wish that no longer fits what there is at Stripe, or that was counted for
+	// a month that is over: whoever asks looks again, and lets the customer choose anew.
+	ErrChanged = errors.New("things have changed at Stripe: look again")
+	// ErrNotActive is a change of a subscription that isn't paid, has ended or hasn't begun.
+	ErrNotActive = errors.New("the subscription isn't active")
+	// ErrNothingToPay is an invoice that is closed, so that nobody owes it.
+	ErrNothingToPay = errors.New("there is nothing to pay")
+	// ErrRequest is a request of our own that Stripe can't accept as it is written. It is a
+	// mistake of ours, and asking again doesn't help. The error names the field and Stripe's
+	// code for it, for the log.
+	ErrRequest = errors.New("Stripe refuses how we asked")
 	// ErrNotProven is news without a proof of ours, or with one that is too old.
 	ErrNotProven = errors.New("the news isn't proven to come from Stripe")
 	// ErrOtherMode is news of Stripe's test mode for a live key, or the other way round.
@@ -21,6 +33,13 @@ var (
 	// ErrTooLong is news of more than 1 MB.
 	ErrTooLong = errors.New("the news is too long")
 )
+
+// PaidAlready is what opening a payment page ends with where the same wish was paid already.
+type PaidAlready struct {
+	Subscription string // the one that began with it
+}
+
+func (PaidAlready) Error() string { return "it is paid already" }
 
 // Money is a sum in the smallest part of its currency: 1250 and "usd" is $12.50.
 type Money struct {
@@ -44,7 +63,16 @@ type Price struct {
 	Every       string
 	Count       int
 	TaxIncluded bool
+	// Monthly says that it is one whole sum each month for one piece: not in steps, not by
+	// use, not for several together, and without a part of a cent. Sum is nothing to rely on
+	// where it isn't.
+	Monthly bool
 }
+
+// Smallest is the smallest sum of a currency that Stripe takes, by its table
+// (https://docs.stripe.com/currencies). Where the limit really is depends on the bank account
+// that is paid out to. known is false for a currency that isn't in the table here.
+func Smallest(currency string) (cents int64, known bool) { panic("todo") }
 
 // State is how a subscription stands.
 type State int
@@ -72,7 +100,9 @@ type Subscription struct {
 	Waiting      *Waiting // a change that the bank wants confirmed
 	Open         *Invoice // one that is to be paid, and is none of Waiting
 	Card         Card
-	Payments     []Payment // the last ones, the newest first
+	// Payments are the last ones, the newest first, and behind them each earlier one that was
+	// paid back or disputed, however long ago.
+	Payments []Payment
 }
 
 // Waiting is a change that begins once the customer has confirmed it.
@@ -148,10 +178,12 @@ type PageEnd struct {
 
 // Preview is what a change costs.
 type Preview struct {
-	Today   Money     // is taken at once
-	Later   Money     // is too small to be taken today, and is added to the next payment
-	Monthly Money     // from the next 1st on
-	At      time.Time // when it was counted: the change is made with the same moment
+	Today Money // for the days left
+	// MaybeLater says that Today is less than twice the Smallest sum, and more than nothing.
+	// Stripe takes it today or adds it to the next payment, and nobody can know which before.
+	MaybeLater bool
+	Monthly    Money     // from the next 1st on
+	At         time.Time // when it was counted: the change is made with the same moment
 }
 
 // Outcome is what became of something that is to be paid at once.

@@ -40,3 +40,19 @@ A script kept only the fields it has on a list, and stopped at an object it didn
 2. **E34**: a smaller plan noted over an end is accepted by Stripe, and hides the end. The tests have us take the end back first, so the later choice holds.
 3. **"Fix payment" (E11, T27)**: paying on the invoice's page with another card doesn't change the card of the plan, so the next month fails again. My pick: "Fix payment" leads to the card page first, and then we have it tried again; the invoice's page only where the bank asks.
 4. **An extra while a smaller plan is noted** (E30): `Change` drops the note, also where the payment is then refused. My pick: whoever calls it (T24) notes it again.
+
+## After the review
+
+A test for each finding, named `review 0`, `I1` to `I7` and `M1` to `M8` beside the test's name. They are red on the client as it is, and every one passes on a throwaway mended copy outside the repository. `again_test.go` has what is asked twice; the others are beside the first ones.
+
+- **The test Stripe was kinder than the real one** in these, each corrected from a new recording: the minute of the 1st, more words for a refused card, a disputed payment that is paid back, a change whose invoice is closed, a month that is still a draft when the subscription ends, the failed charge of a refused change, ten lines in an invoice, prices that are no whole sum, what a product had before, and the list of charges. Its money now has the currency of the price, and `Takes` sets the account's smallest sum.
+- **Signatures that changed**: `Subscriptions(customer, after)` gives one page and where the next begins; `PayBack` gives the sum that has come back of the invoice in all. The client got only the edits that these need to compile.
+- **`Checkout` ends with `pay.PaidAlready`**, an error with the subscription in it. A field could be overlooked, and would send somebody to an empty address.
+- **`Preview` has one sum and `MaybeLater`** in the place of two sums: nobody knows the exact limit.
+- **`ErrRequest`** is the 400 of our own request. A 400 that misses something beside (`resource_missing`) stays `ErrAway`.
+- **An old `Change`** is known by its moment: what was chosen after that is not touched. Stripe has the time of each (`created` of a schedule and of an invoice, `canceled_at`).
+- **`Price.Monthly`** is false for a year, three months or one payment too.
+
+Two things are open:
+1. An old `Change` that is sent again after a day, when something bigger was bought since, asks Stripe for the smaller plan at once. My pick: `ErrChanged`, like a page that is out of date. No test yet.
+2. `ChangeLater` to a smaller plan while a change waits for the bank: Stripe takes both. My pick: the last choice holds, so the waiting one is dropped, as with "keep" and "cancel". No test yet.

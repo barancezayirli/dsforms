@@ -251,6 +251,40 @@ func TestNewsSaysWhomToLookAt(t *testing.T) { // PAY-AC31, design E1 and E23
 	}
 }
 
+// TestAProductThatIsNoLongerOursIsNews: with its setting it leaves what is sold, and Stripe says
+// only beside the product what it had before (stripetest/testdata/events.json).
+func TestAProductThatIsNoLongerOursIsNews(t *testing.T) { // PAY-AC31, design §2, review M6
+	t.Parallel()
+	s := opened(t)
+	product := s.Does("GET", "prices/"+s.small)["product"].(string)
+	theirs, _ := s.Sells("Something else on this account", 900, map[string]string{"color": "blue"})
+	for _, one := range []struct {
+		name, product string
+		form          []string
+		want          pay.About
+	}{
+		{"it lost its setting", product, []string{"metadata[formward]", ""}, pay.TheProducts},
+		{"it got it back", product, []string{"metadata[formward]", "plan"}, pay.TheProducts},
+		{"another product lost a setting of its own", theirs, []string{"metadata[color]", ""}, pay.Nothing},
+		{"another product got a new name", theirs, []string{"name", "Still something else"}, pay.Nothing},
+		{"another product became ours", theirs, []string{"metadata[formward]", "extra"}, pay.TheProducts},
+	} {
+		s.Does("POST", "products/"+one.product, one.form...)
+		news := s.News()
+		body := news[len(news)-1].Body
+		if got, err := s.hears(body, stripetest.Proof(body, stripetest.Secret, s.Now())); err != nil || got.Kind != "product.updated" || got.About != one.want {
+			t.Errorf("%s: it is %+v, %v, want about %d", one.name, got, err, one.want)
+		}
+	}
+	news := s.News()
+	for _, odd := range []any{nil, "metadata", map[string]any{"metadata": "formward"}, map[string]any{"metadata": []string{"formward"}}} {
+		body := changed(t, news[len(news)-1].Body, map[string]any{"data.object.metadata": map[string]any{}, "data.previous_attributes": odd})
+		if got, err := s.hears(body, stripetest.Proof(body, stripetest.Secret, s.Now())); err != nil || got.About != pay.Nothing {
+			t.Errorf("with %v before it is %+v, %v, want nothing of ours", odd, got, err)
+		}
+	}
+}
+
 func TestNewsThatIsNotOursChangesNothing(t *testing.T) { // PAY-AC31, design E23
 	t.Parallel()
 	s := opened(t)
@@ -376,6 +410,8 @@ func TestNoKeyIsInALogOrAnError(t *testing.T) { // PAY-R15, design §5
 			return nil, fmt.Errorf("%s %s with %v", r.Method, r.URL, r.Header)
 		}},
 		trouble{"an error that says the key back", false, says(400, "application/json", refusal("invalid_request_error", key))},
+		trouble{"an error that says a part of the key back", false, says(400, "application/json", `{"error":{"type":"invalid_request_error","code":"`+key[:10]+`","param":"`+key[8:16]+`[0]","message":"No."}}`)},
+		trouble{"an error that says a part of the secret back", false, says(400, "application/json", `{"error":{"type":"invalid_request_error","code":"`+secret[6:14]+`","param":"`+secret+`","message":"No."}}`)},
 		trouble{"a page that says the key back", false, says(502, "text/html", "<p>"+key+" "+secret)},
 	)
 	for _, one := range everyCall() {

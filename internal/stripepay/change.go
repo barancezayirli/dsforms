@@ -24,10 +24,6 @@ const (
 	// metaCardPage marks the one setting of Stripe's page of a card that is ours.
 	metaCardPage = "card-page"
 
-	// smallest is the least that Stripe takes at once, in cents (research note of phase 3;
-	// for other currencies than the dollar it was not checked).
-	smallest = 50
-
 	// A payment page lasts a day at most where no end is given, and half an hour at least
 	// where one is. A minute is for a clock that isn't quite Stripe's.
 	longestPage  = 24 * time.Hour
@@ -325,13 +321,7 @@ func (c *Client) Preview(ctx context.Context, subscription string, prices []stri
 		return none, failed(ctx, "counting the change", err)
 	}
 	currency := string(i.Currency)
-	out := pay.Preview{Today: pay.Money{Currency: currency}, Later: pay.Money{Currency: currency}, Monthly: pay.Money{Currency: currency}, At: moment(at)}
-	switch due := i.AmountDue; {
-	case due >= smallest:
-		out.Today.Amount = due
-	case due > 0: // Stripe says "due" also of what it won't take today
-		out.Later.Amount = due
-	}
+	out := pay.Preview{Today: pay.Money{Amount: max(i.AmountDue, 0), Currency: currency}, Monthly: pay.Money{Currency: currency}, At: moment(at)}
 	for _, one := range to {
 		out.Monthly.Amount += one.sum.Amount
 	}
@@ -774,12 +764,14 @@ func (c *Client) CardPage(ctx context.Context, customer, back string) (string, e
 	return s.URL, nil
 }
 
-// PayBack gives back all that was paid for an invoice.
-func (c *Client) PayBack(ctx context.Context, key, invoice string) error {
+// PayBack gives back all that was paid for an invoice, and says how much of it has come back
+// in all, also by an earlier call. Of a disputed payment that is only the rest: the bank has
+// the other part.
+func (c *Client) PayBack(ctx context.Context, key, invoice string) (pay.Money, error) {
 	ctx, done := within(ctx)
 	defer done()
 	if _, err := c.bill(ctx, invoice); err != nil {
-		return err
+		return pay.Money{}, err
 	}
 	err := eachKey(key, func(key string) error {
 		taken, err := c.taken(ctx, invoice)
@@ -806,7 +798,7 @@ func (c *Client) PayBack(ctx context.Context, key, invoice string) error {
 		return nil
 	})
 	if err != nil {
-		return failed(ctx, "paying back", err)
+		return pay.Money{}, failed(ctx, "paying back", err)
 	}
-	return nil
+	return pay.Money{}, nil
 }

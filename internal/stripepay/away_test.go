@@ -1,13 +1,16 @@
 package stripepay_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -338,7 +341,7 @@ func TestALongListIsWholeOrAnError(t *testing.T) { // PAY-R16
 				}
 			}
 		}, func(ctx context.Context, s *shop) (int, error) {
-			got, err := s.client.Subscriptions(ctx, "")
+			got, err := s.subscriptions(ctx, "")
 			return len(got), err
 		}, many},
 		{"invoices", func(s *shop) {
@@ -422,4 +425,281 @@ func TestTheRealAddressIsStripes(t *testing.T) { // PAY-R15
 	if err != nil || at.Scheme != "https" || at.Host != "api."+"stripe.com" || at.Path != "" {
 		t.Errorf("it is %q, %v", stripepay.Address, err)
 	}
+}
+
+// TestOnlyTheThingItselfIsMissing: whoever is told that a subscription isn't there takes its
+// plan away. So nothing else that is missing may say it (review I5).
+func TestOnlyTheThingItselfIsMissing(t *testing.T) { // PAY-AC10, PAY-R16
+	t.Parallel()
+	about := map[string]func(s *shop) string{}
+	for _, name := range []string{"Subscription", "Preview", "Change", "ChangeLater", "CancelAtEnd", "KeepAsIs", "EndNow"} {
+		about[name] = func(s *shop) string { return "/v1/subscriptions/" + s.subscription }
+	}
+	for _, name := range []string{"PayAgain", "StopTries", "PayBack"} {
+		about[name] = func(s *shop) string { return "/v1/invoices/" + s.invoice }
+	}
+	about["EndCheckout"] = func(s *shop) string { return "/v1/checkout/sessions/" + s.page }
+	for _, one := range everyCall() {
+		t.Run(one.name, func(t *testing.T) {
+			t.Parallel()
+			itself, named := about[one.name]
+			if named {
+				s := opened(t)
+				one.begin(t, s)
+				s.subscription, s.invoice, s.page = "sub_never_was", "in_never_was", "cs_test_never_was"
+				before := s.has()
+				got, err := one.do(t.Context(), s)
+				if !errors.Is(err, pay.ErrMissing) || errors.Is(err, pay.ErrAway) || got != nil && !reflect.ValueOf(got).IsZero() {
+					t.Errorf("of one that never was it says %+v, %v, want that there is none", got, err)
+				}
+				if after := s.has(); after != before {
+					t.Errorf("Stripe has\n%s\nwant what it had:\n%s", after, before)
+				}
+			}
+			if one.name == "Payer" { // it reads one thing, the payment
+				itself = func(*shop) string { return "" }
+			}
+			healthy := goesWell(t, one)
+			for first, asked := range healthy.requests {
+				synctest.Test(t, func(t *testing.T) {
+					s := opened(t)
+					one.begin(t, s)
+					if itself != nil && asked.Method == http.MethodGet && (asked.URL.Path == itself(s) || itself(s) == "") {
+						return // that is the thing
+					}
+					s.between.from(func(n int, r *http.Request) (*http.Response, error, bool) {
+						if n <= first || r.Method != asked.Method || r.URL.Path != asked.URL.Path {
+							return nil, nil, false
+						}
+						return answers(400, "application/json", `{"error":{"type":"invalid_request_error","code":"resource_missing","param":"items[0][price]","message":"No such price"}}`), nil, true
+					})
+					got, err := one.do(t.Context(), s)
+					if !errors.Is(err, pay.ErrAway) || errors.Is(err, pay.ErrMissing) || got != nil && !reflect.ValueOf(got).IsZero() {
+						t.Errorf("where %s %s misses something it says %+v, %v, want that Stripe is away", asked.Method, asked.URL.Path, got, err)
+					}
+				})
+			}
+		})
+	}
+	t.Run("a price that never was", func(t *testing.T) {
+		t.Parallel()
+		s := opened(t)
+		s.bought(stripetest.Good, s.small)
+		for name, do := range map[string]func() error{
+			"a preview": func() error {
+				_, err := s.client.Preview(t.Context(), s.subscription, []string{s.small, "price_never_was"})
+				return err
+			},
+			"a change": func() error {
+				_, err := s.client.Change(t.Context(), "1", s.subscription, []string{s.small, "price_never_was"}, s.at)
+				return err
+			},
+			"a note": func() error {
+				return s.client.ChangeLater(t.Context(), "2", s.subscription, []string{"price_never_was"})
+			},
+			"a page": func() error {
+				_, err := s.client.Checkout(t.Context(), "3", s.order("price_never_was"))
+				return err
+			},
+		} {
+			if err := do(); !errors.Is(err, pay.ErrAway) || errors.Is(err, pay.ErrMissing) {
+				t.Errorf("%s ends with %v, want that Stripe is away", name, err)
+			}
+		}
+	})
+}
+
+// TestARequestThatIsWrongSaysWhere: it is our own mistake, which nobody finds in "Stripe
+// doesn't answer". Of Stripe's answer only names go into the log.
+func TestARequestThatIsWrongSaysWhere(t *testing.T) { // PAY-AC10, PAY-R15, review M7
+	t.Parallel()
+	refuses := func(status int, code, param string) *http.Response {
+		body, err := json.Marshal(map[string]any{"error": map[string]string{"type": "invalid_request_error", "code": code, "param": param, "message": "Somebody at Stripe wrote this sentence"}})
+		if err != nil {
+			t.Error(err)
+		}
+		return answers(status, "application/json", string(body))
+	}
+	for _, one := range everyCall() {
+		t.Run(one.name, func(t *testing.T) {
+			t.Parallel()
+			healthy := goesWell(t, one)
+			for first := range healthy.requests {
+				synctest.Test(t, func(t *testing.T) {
+					s := opened(t)
+					one.begin(t, s)
+					s.between.from(func(n int, _ *http.Request) (*http.Response, error, bool) {
+						return refuses(400, "parameter_invalid_empty", "items[0][price]"), nil, n > first
+					})
+					got, err := one.do(t.Context(), s)
+					if !errors.Is(err, pay.ErrRequest) || errors.Is(err, pay.ErrAway) || errors.Is(err, pay.ErrMissing) || got != nil && !reflect.ValueOf(got).IsZero() {
+						t.Errorf("from request %d on it says %+v, %v, want that the request is wrong", first+1, got, err)
+						return
+					}
+					if text := err.Error(); !strings.Contains(text, "items[0][price]") || !strings.Contains(text, "parameter_invalid_empty") || strings.Contains(text, "sentence") {
+						t.Errorf("from request %d on it says %q, want the field and the code alone", first+1, text)
+					}
+				})
+			}
+		})
+	}
+	t.Run("a name that is none", func(t *testing.T) {
+		t.Parallel()
+		for _, bad := range []string{"items <b>", "a\nline of its own", "price?key=x", "straße", "../v1", strings.Repeat("long", 200)} {
+			for name, a := range map[string]func() *http.Response{
+				"field": func() *http.Response { return refuses(400, "parameter_missing", bad) },
+				"code":  func() *http.Response { return refuses(400, bad, "price") },
+			} {
+				s := opened(t)
+				s.bought(stripetest.Good, s.small)
+				s.between.from(func(int, *http.Request) (*http.Response, error, bool) { return a(), nil, true })
+				_, err := s.client.Subscription(t.Context(), s.subscription)
+				if !errors.Is(err, pay.ErrRequest) || strings.Contains(err.Error(), bad) || strings.ContainsAny(err.Error(), "<\n?ß") || len(err.Error()) > 300 {
+					t.Errorf("with %q as the %s it says %.400v", bad, name, err)
+				}
+			}
+		}
+	})
+}
+
+// TestTheListOfAllIsWalkedPageByPage: ten seconds are for each page, and whoever was stopped
+// goes on where they were (review I6).
+func TestTheListOfAllIsWalkedPageByPage(t *testing.T) { // PAY-R16, design E24
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		s := opened(t)
+		const ours, others = 1100, 150 // Stripe lists a hundred at a time, so one page is of others alone
+		want := map[string]bool{}
+		for n := range ours + others {
+			organization := fmt.Sprint("org-", n)
+			if n >= 500 && n < 500+others {
+				organization = ""
+			}
+			_, sub := s.Bought(organization, stripetest.Good, s.small)
+			if organization != "" {
+				want[sub] = true
+			}
+		}
+		fails := 6 // the request that gets no answer, once
+		s.between.from(func(n int, r *http.Request) (*http.Response, error, bool) {
+			select {
+			case <-time.After(time.Second):
+			case <-r.Context().Done():
+				return nil, r.Context().Err(), true
+			}
+			return answers(500, "application/json", refusal("api_error", "")), nil, n == fails
+		})
+		calls, failed, empty := 0, 0, 0
+		for after := ""; calls < 30 && failed < 2; calls++ {
+			began := time.Now()
+			some, next, err := s.client.Subscriptions(t.Context(), "", after)
+			if took := time.Since(began); took > most {
+				t.Errorf("one page takes %v", took)
+			}
+			if err != nil {
+				if failed++; !errors.Is(err, pay.ErrAway) || some != nil || next != "" {
+					t.Errorf("without an answer it says %v, %q, %v", some, next, err)
+				}
+				continue // on from the same place
+			}
+			for _, one := range some {
+				if !want[one.ID] {
+					t.Errorf("%s of %q is there twice, or isn't ours", one.ID, one.Organization)
+				}
+				delete(want, one.ID)
+			}
+			if len(some) == 0 {
+				empty++
+			}
+			if after = next; next == "" {
+				break
+			}
+		}
+		if len(want) != 0 || failed != 1 || empty == 0 {
+			t.Errorf("%d are missing after %d calls, of which %d failed and %d had none of ours, want all, one and at least one", len(want), calls+1, failed, empty)
+		}
+	})
+}
+
+// cut leaves one row in each list inside an answer, and says that there are more, as Stripe
+// does it with lists that are long (stripetest/testdata/many.json).
+func cut(t *testing.T, a *http.Response) *http.Response {
+	t.Helper()
+	body, err := io.ReadAll(a.Body)
+	if err != nil {
+		t.Error(err)
+	}
+	a.Body.Close()
+	in := json.NewDecoder(bytes.NewReader(body))
+	in.UseNumber()
+	var said any
+	if err := in.Decode(&said); err != nil {
+		t.Error(err)
+	}
+	var within func(v any, top bool)
+	within = func(v any, top bool) {
+		switch v := v.(type) {
+		case map[string]any:
+			if rows, ok := v["data"].([]any); ok && !top && v["object"] == "list" && len(rows) > 1 {
+				v["data"], v["has_more"] = rows[:1], true
+			}
+			for _, one := range v {
+				within(one, false)
+			}
+		case []any:
+			for _, one := range v {
+				within(one, false)
+			}
+		}
+	}
+	within(said, true)
+	if body, err = json.Marshal(said); err != nil {
+		t.Error(err)
+	}
+	a.Body, a.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
+	return a
+}
+
+// TestAListInsideAnAnswerIsWholeOrAnError: half of what a customer has bought is not it.
+func TestAListInsideAnAnswerIsWholeOrAnError(t *testing.T) { // PAY-R16, review M8
+	t.Parallel()
+	for _, one := range everyCall() {
+		t.Run(one.name, func(t *testing.T) {
+			t.Parallel()
+			healthy := goesWell(t, one)
+			synctest.Test(t, func(t *testing.T) {
+				s := opened(t)
+				one.begin(t, s)
+				before := s.has()
+				s.between.from(func(_ int, r *http.Request) (*http.Response, error, bool) {
+					a, err := s.between.to.RoundTrip(r)
+					if err == nil {
+						a = cut(t, a)
+					}
+					return a, err, true
+				})
+				got, err := one.do(t.Context(), s)
+				has := s.has()
+				if err == nil && (!reflect.DeepEqual(got, healthy.got) || has != healthy.has) {
+					t.Errorf("it says\n%+v\nwant\n%+v\nand Stripe has\n%s\nwant\n%s", got, healthy.got, has, healthy.has)
+				}
+				if err != nil && (!errors.Is(err, pay.ErrAway) || errors.Is(err, pay.ErrMissing) || has != before && has != healthy.has) {
+					t.Errorf("it ends with %v, and Stripe has\n%s", err, has)
+				}
+			})
+		})
+	}
+	t.Run("twelve things in one payment", func(t *testing.T) { // Stripe puts ten lines into an invoice
+		t.Parallel()
+		s := opened(t)
+		all := []string{s.small}
+		for n := range 11 {
+			_, price := s.Sells(fmt.Sprint("Extra ", n, " (made up)"), 500, map[string]string{"formward": "extra"})
+			all = append(all, price)
+		}
+		s.bought(stripetest.Good, all...)
+		if got := s.stands(t); !slices.Equal(ids(got.Prices), sorted(all...)) || len(got.Payments) != 1 || !slices.Equal(ids(got.Payments[0].Prices), sorted(all...)) {
+			t.Errorf("it is for %d prices, and paid with %+v, want all %d", len(got.Prices), got.Payments, len(all))
+		}
+	})
 }

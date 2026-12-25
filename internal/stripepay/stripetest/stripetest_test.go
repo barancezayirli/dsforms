@@ -240,6 +240,23 @@ func TestItsSearchIsAMinuteBehind(t *testing.T) { // as recorded in month.json
 	}
 }
 
+func TestTheSmallestSumIsUpToTheAccount(t *testing.T) { // PAY-E27
+	t.Parallel()
+	for _, one := range []struct{ smallest, cents, taken int64 }{{50, 60, 60}, {70, 60, 0}, {70, 70, 70}} {
+		s := New(t)
+		s.Takes(one.smallest)
+		s.Advance(time.Date(2027, 2, 1, 10, 0, 0, 0, time.UTC)) // the whole month is still to come
+		_, plan := s.Sells("Harbour", 1000, nil)
+		_, extra := s.Sells("Emails", int(one.cents), nil)
+		_, sub := s.Bought("org-a", Good, plan)
+		s.Does("POST", "subscriptions/"+sub, "items[0][price]", extra, "proration_behavior", "always_invoice", "payment_behavior", "error_if_incomplete")
+		newest := s.Does("GET", "invoices", "subscription", sub)["data"].([]any)[0].(map[string]any)
+		if newest["amount_due"] != float64(one.taken) || newest["total"] != float64(one.cents) {
+			t.Errorf("of %d, with %d as the smallest: %v is taken, want %d", one.cents, one.smallest, newest["amount_due"], one.taken)
+		}
+	}
+}
+
 func TestItAnswersOverHTTP(t *testing.T) { // design §5
 	t.Parallel()
 	s := New(t).Serve()

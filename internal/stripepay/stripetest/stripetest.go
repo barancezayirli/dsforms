@@ -43,7 +43,25 @@ const (
 	Asks     Card = "3184" // the bank wants a confirmation of each payment
 	Disputed Card = "0259" // is charged, and then disputed
 	ByLink   Card = "link" // no card: it has neither a brand nor last four digits
+	Slow     Card = "7726" // is charged, and what is paid back is on its way for days
+
+	// These were good when they were kept, and are refused at each payment since.
+	Poor     Card = "9995" // has too little money
+	Expired  Card = "0069" // has run out
+	Broken   Card = "0119" // fails on its way
+	WrongCVC Card = "0127" // has another code
+	Strange  Card = "0000" // for a reason that Stripe has no word for yet: made up, not recorded
 )
+
+// refusals are the cards that the bank says no to, each with Stripe's codes for it.
+var refusals = map[Card]struct{ code, decline, message string }{
+	Refused:  {"card_declined", "generic_decline", "Your card was declined."},
+	Poor:     {"card_declined", "insufficient_funds", "Your card has insufficient funds."},
+	Expired:  {"expired_card", "expired_card", "Your card has expired."},
+	Broken:   {"processing_error", "processing_error", "The card couldn't be processed."},
+	WrongCVC: {"incorrect_cvc", "incorrect_cvc", "Your card's security code is incorrect."},
+	Strange:  {"made_up_reason", "made_up_reason", "Your card was refused for a reason of its own."},
+}
 
 // ErrRefused is a payment that the bank refused.
 var ErrRefused = errors.New("the card was refused")
@@ -84,12 +102,14 @@ type Stripe struct {
 	now      time.Time
 	made     int
 	objects  map[string]obj
-	order    []string // the ids, in the order they were made
+	order    []string      // the ids, in the order they were made
+	kinds    map[any][]obj // the same by what they are, since most is asked for one kind
 	news     []News
 	asked    []Asked
 	kept     map[string]kept // answers by their key
 	underWay map[string]bool // keys whose request is being worked on
 	troubles []*trouble
+	smallest int64 // the smallest sum it takes. Less waits on the balance
 }
 
 type kept struct {
@@ -112,7 +132,7 @@ type trouble struct {
 func New(t testing.TB) *Stripe {
 	t.Helper()
 	s := &Stripe{t: t, over: make(chan struct{}), now: time.Date(2027, 1, 20, 12, 0, 0, 0, time.UTC),
-		objects: map[string]obj{}, kept: map[string]kept{}, underWay: map[string]bool{}}
+		smallest: 50, objects: map[string]obj{}, kinds: map[any][]obj{}, kept: map[string]kept{}, underWay: map[string]bool{}}
 	t.Cleanup(func() {
 		close(s.over)
 		for _, one := range s.troubles {
@@ -197,13 +217,21 @@ func (s *Stripe) Sells(name string, cents int, settings map[string]string) (prod
 	return product, price
 }
 
+// Takes sets the smallest sum it takes. That is no property of a price: it depends on the
+// currency of the bank account that is paid out to.
+func (s *Stripe) Takes(cents int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.smallest = cents
+}
+
 // Bought is an organization that has paid for the days left on a payment page, as our own opens it.
 func (s *Stripe) Bought(organization string, with Card, prices ...string) (customer, subscription string) {
 	s.t.Helper()
 	customer, _ = s.Does("POST", "customers", "email", "owner@example.com", "metadata[organization]", organization)["id"].(string)
 	const more = "subscription_data"
 	form := []string{"mode", "subscription", "customer", customer, "managed_payments[enabled]", "true",
-		more + "[billing_cycle_anchor_config][day_of_month]", "1", more + "[billing_cycle_anchor_config][hour]", "10", more + "[proration_behavior]", "create_prorations",
+		more + "[billing_cycle_anchor_config][day_of_month]", "1", more + "[billing_cycle_anchor_config][hour]", "10", more + "[billing_cycle_anchor_config][minute]", "0", more + "[billing_cycle_anchor_config][second]", "0", more + "[proration_behavior]", "create_prorations",
 		more + "[metadata][organization]", organization, "metadata[organization]", organization, "success_url", "https://forms.example/ok"}
 	for n, price := range prices {
 		form = append(form, fmt.Sprintf("line_items[%d][price]", n), price, fmt.Sprintf("line_items[%d][quantity]", n), "1")

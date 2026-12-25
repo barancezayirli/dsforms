@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -20,9 +21,21 @@ func makePrice(r request) (any, *refusal) {
 	if _, no := r.s.one("product", r.get("product"), "product"); no != nil {
 		return nil, no
 	}
-	o := r.s.make("price", "price", obj{"product": r.get("product"), "currency": r.get("currency"), "unit_amount": r.number("unit_amount"), "active": true, "billing_scheme": "per_unit", "type": "recurring",
-		"recurring":    obj{"interval": r.get("recurring[interval]"), "interval_count": max(r.number("recurring[interval_count]"), 1), "usage_type": "licensed"},
+	o := r.s.make("price", "price", obj{"product": r.get("product"), "currency": r.get("currency"), "unit_amount": nil, "unit_amount_decimal": nil, "active": true, "type": "one_time", "recurring": nil,
+		"billing_scheme": cmp.Or(r.get("billing_scheme"), "per_unit"), "tiers_mode": opt(r.get("tiers_mode")), "transform_quantity": nil,
 		"tax_behavior": cmp.Or(r.get("tax_behavior"), "unspecified"), "metadata": r.settings("metadata")})
+	if sum := cmp.Or(r.get("unit_amount_decimal"), r.get("unit_amount")); sum != "" {
+		o["unit_amount_decimal"] = sum
+		if cents, err := strconv.ParseInt(sum, 10, 64); err == nil { // there is no whole sum for parts of a cent
+			o["unit_amount"] = cents
+		}
+	}
+	if every := r.get("recurring[interval]"); every != "" {
+		o["type"], o["recurring"] = "recurring", obj{"interval": every, "interval_count": max(r.number("recurring[interval_count]"), 1), "usage_type": cmp.Or(r.get("recurring[usage_type]"), "licensed")}
+	}
+	if by := r.number("transform_quantity[divide_by]"); by > 0 {
+		o["transform_quantity"] = obj{"divide_by": by, "round": r.get("transform_quantity[round]")}
+	}
 	r.s.tell("price.created", o)
 	return o, nil
 }
@@ -43,12 +56,16 @@ func changes(object, called string) func(r request) (any, *refusal) {
 			o["active"] = r.yes("active")
 		}
 		had, _ := o["metadata"].(obj)
+		before := obj{}
 		for k, v := range r.settings("metadata") {
+			if had[k] != v {
+				before[k] = had[k] // null where it is new
+			}
 			if had[k] = v; v == "" {
 				delete(had, k)
 			}
 		}
-		r.s.tell(object+".updated", o)
+		r.s.tellFrom(object+".updated", o, before)
 		return o, nil
 	}
 }
@@ -87,7 +104,18 @@ func makePage(r request) (any, *refusal) {
 		return nil, no
 	}
 	var prices []string
-	total := int64(0)
+	const anchor = "subscription_data[billing_cycle_anchor_config]"
+	past := func(from time.Time) time.Duration { // what isn't said of the hour is as it was at the sign-up
+		minute, second := int64(from.Minute()), int64(from.Second())
+		if r.form.Has(anchor + "[minute]") {
+			minute = r.number(anchor + "[minute]")
+		}
+		if r.form.Has(anchor + "[second]") {
+			second = r.number(anchor + "[second]")
+		}
+		return time.Duration(minute)*time.Minute + time.Duration(second)*time.Second
+	}
+	total, currency := int64(0), ""
 	for _, row := range r.rows("line_items") {
 		price, no := s.one("price", row["price"], "price")
 		if no != nil {
@@ -98,10 +126,13 @@ func makePage(r request) (any, *refusal) {
 			return nil, bad("The price specified is inactive. This field only accepts active prices.")
 		}
 		prices = append(prices, row["price"])
-		total += first(whole(price["unit_amount"]), s.now, turn(s.now))
+		if price["unit_amount"] == nil || price["recurring"] == nil || price["transform_quantity"] != nil || currency != "" && price["currency"] != currency {
+			s.t.Errorf("stripetest: a payment page was only tried with whole sums for each month, in one currency")
+		}
+		currency = text(price["currency"])
+		total += first(whole(price["unit_amount"]), s.now, turn(s.now, past(s.now)))
 	}
-	const anchor = "subscription_data[billing_cycle_anchor_config]"
-	if r.get("mode") != "subscription" || !r.yes("managed_payments[enabled]") || r.get(anchor+"[day_of_month]") != "1" || r.get(anchor+"[hour]") != "10" || r.number(anchor+"[minute]")+r.number(anchor+"[second]") != 0 || r.get("subscription_data[proration_behavior]") != "create_prorations" {
+	if r.get("mode") != "subscription" || !r.yes("managed_payments[enabled]") || r.get(anchor+"[day_of_month]") != "1" || r.get(anchor+"[hour]") != "10" || r.get("subscription_data[proration_behavior]") != "create_prorations" {
 		s.t.Errorf("stripetest: a payment page is for a subscription with Stripe as the seller, from the 1st at 10:00 UTC, for the days left. Asked was %v", r.form)
 	}
 	until := s.now.Add(24 * time.Hour)
@@ -111,9 +142,9 @@ func makePage(r request) (any, *refusal) {
 		}
 	}
 	o := s.make("cs_test", "checkout.session", obj{"mode": "subscription", "status": "open", "payment_status": "unpaid", "customer": r.get("customer"), "subscription": nil, "invoice": nil,
-		"client_reference_id": opt(r.get("client_reference_id")), "metadata": r.settings("metadata"), "amount_total": total, "amount_subtotal": total, "currency": "usd",
+		"client_reference_id": opt(r.get("client_reference_id")), "metadata": r.settings("metadata"), "amount_total": total, "amount_subtotal": total, "currency": currency,
 		"expires_at": until.Unix(), "created": s.unix(), "success_url": r.get("success_url"), "cancel_url": r.get("cancel_url"), "managed_payments": obj{"enabled": true},
-		"_prices": prices, "_settings": r.settings("subscription_data[metadata]"), "_turn": turn(s.now)})
+		"_prices": prices, "_settings": r.settings("subscription_data[metadata]"), "_opened": s.now, "_past": past})
 	o["url"] = "https://pay.example/c/" + text(o["id"])
 	return o, nil
 }
@@ -157,19 +188,19 @@ func (s *Stripe) paysPage(o obj, with Card) error {
 	if o["status"] != "open" {
 		return fmt.Errorf("the payment page is %s", o["status"])
 	}
-	if with == Refused {
+	if _, no := refusals[with]; no {
 		return ErrRefused
 	}
 	// One that was opened before the 1st is for the whole new month after it.
-	next, _ := o["_turn"].(time.Time)
-	from := s.now
-	if !s.now.Before(next) {
-		from, next = turn(s.now).AddDate(0, -1, 0), turn(s.now)
+	past := o["_past"].(func(time.Time) time.Duration)(s.now)
+	from, next := s.now, turn(s.now, past)
+	if s.now.Sub(next.AddDate(0, -1, 0)) < s.now.Sub(o["_opened"].(time.Time)) {
+		from = next.AddDate(0, -1, 0)
 	}
 	customer := text(o["customer"])
 	card := s.keeps(customer, with)
 	sub := s.make("sub", "subscription", obj{"status": "active", "customer": customer, "metadata": o["_settings"], "cancel_at_period_end": false, "cancel_at": nil, "canceled_at": nil, "ended_at": nil,
-		"billing_cycle_anchor": next.Unix(), "created": s.unix(), "start_date": from.Unix(), "currency": "usd", "default_payment_method": card["id"], "latest_invoice": nil, "schedule": nil,
+		"billing_cycle_anchor": next.Unix(), "created": s.unix(), "start_date": from.Unix(), "currency": o["currency"], "default_payment_method": card["id"], "latest_invoice": nil, "schedule": nil,
 		"collection_method": "charge_automatically", "pending_update": nil, "managed_payments": obj{"enabled": true}, "_from": from.Unix(), "_until": next.Unix()})
 	var rows, lines []obj
 	prices, _ := o["_prices"].([]string)

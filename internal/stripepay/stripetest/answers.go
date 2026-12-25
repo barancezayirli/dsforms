@@ -212,13 +212,14 @@ func (s *Stripe) make(prefix, object string, o obj) obj {
 	}
 	s.objects[id] = o
 	s.order = append(s.order, id)
+	s.kinds[object] = append(s.kinds[object], o)
 	return o
 }
 
 // all are the objects of a kind that is says yes to, the newest first.
 func (s *Stripe) all(object string, is func(obj) bool) (out []obj) {
-	for _, id := range slices.Backward(s.order) {
-		if o := s.objects[id]; o["object"] == object && (is == nil || is(o)) {
+	for _, o := range slices.Backward(s.kinds[object]) {
+		if is == nil || is(o) {
 			out = append(out, o)
 		}
 	}
@@ -284,7 +285,10 @@ func byID(object, called string) route {
 // tell is one piece of news about an object. It is written as an account writes it whose news
 // has an older version than what we ask with, as the real one did: the names of some fields
 // are others there.
-func (s *Stripe) tell(kind string, o obj) {
+func (s *Stripe) tell(kind string, o obj) { s.tellFrom(kind, o, nil) }
+
+// tellFrom is news of an object whose settings have changed, with those that it had before.
+func (s *Stripe) tellFrom(kind string, o, before obj) {
 	about, _ := s.show(o, nil).(obj)
 	switch o["object"] {
 	case "invoice":
@@ -305,6 +309,9 @@ func (s *Stripe) tell(kind string, o obj) {
 		about["invoice"] = o["_invoice"]
 	}
 	e := s.make("evt", "event", obj{"type": kind, "api_version": "2024-06-20", "created": s.now.Unix(), "data": obj{"object": about}})
+	if len(before) > 0 {
+		e["data"].(obj)["previous_attributes"] = obj{"metadata": before}
+	}
 	body, err := json.MarshalIndent(s.show(e, nil), "", "  ")
 	if err != nil {
 		s.t.Fatal(err)
@@ -328,10 +335,9 @@ func opt[T comparable](v T) any {
 
 func (s *Stripe) unix() int64 { return s.now.Unix() }
 
-// turn is the next moment that a month is paid: the 1st at 10:00 UTC, after t. before is the
-// one a month earlier.
-func turn(t time.Time) time.Time {
-	at := time.Date(t.Year(), t.Month(), 1, 10, 0, 0, 0, time.UTC)
+// turn is the next moment that a month is paid: the 1st at 10:00 UTC and that much past the hour, after t.
+func turn(t time.Time, past time.Duration) time.Time {
+	at := time.Date(t.Year(), t.Month(), 1, 10, 0, 0, 0, time.UTC).Add(past)
 	if !at.After(t) {
 		at = at.AddDate(0, 1, 0)
 	}

@@ -115,6 +115,23 @@ func (s *shop) stands(t *testing.T) pay.Subscription {
 	return got
 }
 
+// subscriptions walks through all pages of the list.
+func (s *shop) subscriptions(ctx context.Context, customer string) (all []pay.Subscription, err error) {
+	for after := ""; ; {
+		some, next, err := s.client.Subscriptions(ctx, customer, after)
+		if err != nil {
+			return nil, err
+		}
+		if all = append(all, some...); next == "" {
+			return all, nil
+		}
+		if next == after {
+			return nil, fmt.Errorf("after %q it goes on at the same place", after)
+		}
+		after = next
+	}
+}
+
 // between stands between the client and Stripe, counts the requests, and can answer them.
 type between struct {
 	to http.RoundTripper
@@ -201,7 +218,7 @@ func everyCall() []call {
 			s.page = s.opens(t, s.small).ID
 		}, func(ctx context.Context, s *shop) (any, error) { return s.client.EndCheckout(ctx, s.page) }, true},
 		{"Subscription", paying, func(ctx context.Context, s *shop) (any, error) { return s.client.Subscription(ctx, s.subscription) }, false},
-		{"Subscriptions", paying, func(ctx context.Context, s *shop) (any, error) { return s.client.Subscriptions(ctx, "") }, false},
+		{"Subscriptions", paying, func(ctx context.Context, s *shop) (any, error) { return s.subscriptions(ctx, "") }, false},
 		{"Preview", paying, func(ctx context.Context, s *shop) (any, error) {
 			return s.client.Preview(ctx, s.subscription, []string{s.big, s.extra})
 		}, false},
@@ -232,7 +249,7 @@ func everyCall() []call {
 			paying(t, s)
 			s.invoice = s.Does("GET", "invoices", "subscription", s.subscription)["data"].([]any)[0].(map[string]any)["id"].(string)
 		}, func(ctx context.Context, s *shop) (any, error) {
-			return nothing(s.client.PayBack(ctx, aKey, s.invoice))
+			return s.client.PayBack(ctx, aKey, s.invoice)
 		}, true},
 		{"Payer", func(t *testing.T, s *shop) {
 			paying(t, s)

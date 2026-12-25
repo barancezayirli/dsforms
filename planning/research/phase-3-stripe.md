@@ -61,11 +61,19 @@ The answers are in internal/stripepay/stripetest/testdata, with made-up names in
 - `[RAN]` For about an hour after the 1st at 10:00 the month's invoice is a draft. A subscription ended in that hour leaves it a draft: nothing was charged in the three hours that followed.
 - `[RAN]` A setting taken off a product: the news names only what is left, and what was there before in `previous_attributes.metadata`.
 - `[RAN]` `charges` by customer says in one list which payments were paid back or disputed, and `invoice_payments` finds the invoice of one.
+- `[RAN]` `billing_cycle_anchor_config` with an hour alone: a sign-up at 12:58:17 made every month turn at 10:58:17. Minute and second 0 have to be sent too.
+- `[RAN]` `proration_date` before the month that runs now, such as from a page that was opened before the 1st: 400, without a code or a field.
+- `[RAN]` A change that the bank refuses leaves a failed charge in the customer's list of charges, but no invoice.
+- `[RAN]` An invoice has ten lines in itself and says `has_more`; the rest is at `invoices/<id>/lines`. The twelve items of a subscription came whole, also in the list.
+- `[RAN]` A price with parts of a cent has no `unit_amount` at all, only `unit_amount_decimal`. One in steps has neither.
+- `[RAN]` A refund can answer `pending` and stay so, while the charge counts it as given back at once. Paying back a disputed payment a second time: 400 `charge_disputed`.
+- `[RAN]` `previous_attributes.metadata` has a setting that is new as `null`.
+- `[RAN]` The time of a charge is the real one, also for a customer in a test clock.
 - `[DOC]` The smallest sum of a payment depends on the currency of the bank account that is paid out to, not only on the price's own (https://docs.stripe.com/currencies). So a page can't know it exactly.
 
 ## Not checked
 - `[⚠]` What a customer can change with Link outside of our pages. The design doesn't count on it (E25: the next look writes down what Stripe says).
 - `[DOC]` The header of signed news. The `stripe` command would have used a login of its own, so it wasn't used. The proof is made as Stripe documents it, and is the same that its own library makes.
 - `[⚠]` What Stripe's message about a wrong key shows of it. The tests take it that its first and last letters are there, so none of the message goes into our log.
-- `[DOC]` A dispute that is won or lost, and paying back what is disputed.
+- `[DOC]` A dispute that is won or lost.
 - `[⚠]` The smallest sum in another currency than ours.

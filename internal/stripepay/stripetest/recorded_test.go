@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -52,8 +53,8 @@ func recorded(t *testing.T, name string) (all []step) {
 // itsOwn are fields that each Stripe makes up by itself: they are there in both, of the same kind.
 var itsOwn = strings.Fields("url hosted_invoice_url invoice_pdf number message name description due_by next_payment_attempt")
 
-// byTheClockOfTheWall are times of a payment page, which the real one takes from the real day.
-var byTheClockOfTheWall = strings.Fields("created expires_at")
+// byTheClockOfTheWall are times that the real one takes from the real day, not from the one of the test.
+var byTheClockOfTheWall = map[string]string{"checkout.session": "created expires_at", "charge": "created"}
 
 var anID = regexp.MustCompile(`\b[a-z]+(?:_[a-z]+)*_1MadeUp\d+\b`)
 
@@ -193,7 +194,8 @@ func (r *replay) same(what, at string, want, got any) {
 		}
 		for _, k := range names {
 			if have, ok := g[k]; ok {
-				if w["object"] != "checkout.session" || !slices.Contains(byTheClockOfTheWall, k) {
+				of, _ := w["object"].(string)
+				if !slices.Contains(strings.Fields(byTheClockOfTheWall[of]), k) {
 					r.same(what, at+"."+k, w[k], have)
 				}
 			} else if k != "param" {
@@ -226,7 +228,7 @@ func (r *replay) same(what, at string, want, got any) {
 }
 
 // scenes are the recordings that begin with a customer of their own.
-var scenes = []string{"month", "over", "small", "dispute", "bank", "refused", "days"}
+var scenes = []string{"month", "over", "small", "dispute", "bank", "refused", "days", "hour", "draft", "wait", "many"}
 
 func (r *replay) all(name string) *replay {
 	r.t.Helper()
@@ -252,6 +254,13 @@ func TestItAnswersWhatStripeAnswered(t *testing.T) { // PAY-R16, PAY-AC13, desig
 			r.does(one)
 		}
 	})
+	t.Run("prices that are no fixed whole sum a month", func(t *testing.T) { // review M5
+		t.Parallel()
+		r := newReplay(t)
+		for _, one := range recorded(t, "prices") {
+			r.does(one)
+		}
+	})
 	t.Run("a month that waits for the bank, and we try", func(t *testing.T) {
 		t.Parallel()
 		r := newReplay(t).all("bank")
@@ -274,6 +283,100 @@ func TestItAnswersWhatStripeAnswered(t *testing.T) { // PAY-R16, PAY-AC13, desig
 			t.Errorf("%d of the 3 steps are recorded", done)
 		}
 	})
+}
+
+func TestItsCardsAreRefusedAsStripeRefusesThem(t *testing.T) { // review I3, design §5
+	t.Parallel()
+	cards := map[string]Card{"chargeDeclined": Refused, "chargeDeclinedInsufficientFunds": Poor, "chargeDeclinedExpiredCard": Expired, "chargeDeclinedProcessingError": Broken, "chargeDeclinedIncorrectCvc": WrongCVC}
+	steps := recorded(t, "cards")
+	if len(steps) != len(cards) {
+		t.Errorf("%d cards are recorded, want %d", len(steps), len(cards))
+	}
+	for _, one := range steps {
+		s := New(t)
+		_, plan := s.Sells("Harbour", 1000, nil)
+		_, bigger := s.Sells("Tower", 3000, nil)
+		customer, sub := s.Bought("org-a", Good, plan)
+		setting := s.Does("POST", "billing_portal/configurations", "features[payment_method_update][enabled]", "true")["id"].(string)
+		s.Picks(s.Does("POST", "billing_portal/sessions", "customer", customer, "configuration", setting)["url"].(string), cards[one.Note])
+		row := s.Does("GET", "subscriptions/"+sub)["items"].(map[string]any)["data"].([]any)[0].(map[string]any)
+		status, body, err := try(t.Context(), s, "POST", "/v1/subscriptions/"+sub, "", "items[0][id]", row["id"].(string), "items[0][price]", bigger, "proration_behavior", "always_invoice", "payment_behavior", "error_if_incomplete")
+		var got struct{ Error map[string]any }
+		if err != nil || json.Unmarshal([]byte(body), &got) != nil {
+			t.Fatal(err, body)
+		}
+		want := one.Answer["error"].(map[string]any)
+		if status != one.Status || got.Error["type"] != want["type"] || got.Error["code"] != want["code"] || got.Error["decline_code"] != want["decline_code"] {
+			t.Errorf("%s: %d %v, want %d %v", one.Note, status, got.Error, one.Status, want)
+		}
+	}
+}
+
+func TestMoneyThatComesBackSlowlyIsCountedAtOnce(t *testing.T) { // review M4, as recorded in refunds.json
+	t.Parallel()
+	seen := 0
+	for _, one := range recorded(t, "refunds") {
+		if one.Note != "pendingRefund, paid back" {
+			continue
+		}
+		seen++
+		s := New(t)
+		_, plan := s.Sells("Harbour", 1000, nil)
+		customer, _ := s.Bought("org-a", Slow, plan)
+		first := func() map[string]any {
+			return s.Does("GET", "charges", "customer", customer)["data"].([]any)[0].(map[string]any)
+		}
+		paid := first()
+		if got := s.Does("POST", "refunds", "payment_intent", paid["payment_intent"].(string)); got["status"] != one.Answer["status"] || got["amount"] != paid["amount"] {
+			t.Errorf("it is paid back with %v, want %v of %v", got, one.Answer["status"], paid["amount"])
+		}
+		if got := first(); got["refunded"] != true || got["amount_refunded"] != paid["amount"] {
+			t.Errorf("the charge says %v", got)
+		}
+	}
+	if seen != 1 {
+		t.Errorf("%d such steps are recorded, want 1", seen)
+	}
+}
+
+func TestTheNewsOfAProductSaysWhichSettingItHadBefore(t *testing.T) { // review M6, as recorded in events.json
+	t.Parallel()
+	seen := 0
+	for _, one := range recorded(t, "events") {
+		for _, e := range one.Answer["data"].([]any) {
+			about := e.(map[string]any)["data"].(map[string]any)
+			before, ok := about["previous_attributes"].(map[string]any)
+			if !ok {
+				continue
+			}
+			seen++
+			was, is := before["metadata"].(map[string]any), about["object"].(map[string]any)["metadata"].(map[string]any)
+			s := New(t)
+			had := map[string]string{"forms": "5"}
+			if word, ok := was["formward"].(string); ok {
+				had["formward"] = word
+			}
+			product, _ := s.Sells("Harbour", 1000, had)
+			now, _ := is["formward"].(string)
+			s.Does("POST", "products/"+product, "metadata[formward]", now)
+			var got struct {
+				Data struct {
+					Object   struct{ Metadata map[string]any }
+					Previous map[string]any `json:"previous_attributes"`
+				}
+			}
+			news := s.News()
+			if err := json.Unmarshal(news[len(news)-1].Body, &got); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got.Data.Previous, before) || got.Data.Object.Metadata["formward"] != is["formward"] {
+				t.Errorf("before: %v, now %v, want %v and %v", got.Data.Previous, got.Data.Object.Metadata, before, is)
+			}
+		}
+	}
+	if seen != 2 {
+		t.Errorf("%d are recorded, want one that lost a setting and one that got it back", seen)
+	}
 }
 
 func TestItsNewsSaysWhatTheNewsOfStripeSaid(t *testing.T) { // PAY-AC31, design §5

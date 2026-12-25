@@ -2,6 +2,7 @@ package stripetest
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 )
@@ -167,12 +168,13 @@ func (r request) changeItems(sub obj) *refusal {
 	}
 	card := s.objects[text(sub["default_payment_method"])]
 	with, _ := card["_card"].(Card)
-	taken := cost+whole(s.objects[text(sub["customer"])]["balance"]) >= smallest
+	taken := cost+whole(s.objects[text(sub["customer"])]["balance"]) >= s.smallest
 	if how == "error_if_incomplete" && taken {
-		switch with {
-		case Refused:
-			return declined()
-		case Asks:
+		if _, no := refusals[with]; no { // nothing has changed, but the try stays among the customer's charges
+			s.charge(s.payment(cost+whole(s.objects[text(sub["customer"])]["balance"]), sub["currency"], sub["customer"]), card)
+			return declined(card)
+		}
+		if with == Asks {
 			return refuse(402, "card_error", "subscription_payment_intent_requires_action", "Payment for this subscription requires additional user action, but the requested payment behavior doesn't save the invoice or PaymentIntent.")
 		}
 	}
@@ -189,7 +191,7 @@ func (r request) changeItems(sub obj) *refusal {
 		})
 	})
 	sub["pending_update"] = obj{"expires_at": s.now.Add(23 * time.Hour).Unix(), "subscription_items": changed}
-	if with == Refused { // it leaves an invoice that is tried again: never use it for that
+	if _, no := refusals[with]; no { // it leaves an invoice that is tried again: never use it for that
 		i["attempt_count"], i["next_payment_attempt"] = int64(1), s.now.Add(47*time.Hour).Unix()
 	}
 	return nil
@@ -218,7 +220,7 @@ func endSubscription(r request) (any, *refusal) {
 	return sub, nil
 }
 
-// ends leaves an open invoice as it is, but Stripe tries it no more.
+// ends leaves an open invoice as it is, and a month that is still a draft too, but Stripe tries them no more.
 func (s *Stripe) ends(sub obj) {
 	if sub["pending_update"] != nil {
 		s.drops(sub)
@@ -230,7 +232,9 @@ func (s *Stripe) ends(sub obj) {
 	if sub["canceled_at"] == nil {
 		sub["canceled_at"] = s.unix()
 	}
-	for _, i := range s.all("invoice", func(o obj) bool { return o["_subscription"] == sub["id"] && o["status"] == "open" }) {
+	for _, i := range s.all("invoice", func(o obj) bool {
+		return o["_subscription"] == sub["id"] && (o["status"] == "open" || o["status"] == "draft")
+	}) {
 		i["auto_advance"], i["next_payment_attempt"] = false, nil
 	}
 	s.tell("customer.subscription.deleted", sub)
@@ -264,7 +268,7 @@ func makeSchedule(r request) (any, *refusal) {
 	} else {
 		phases = append(phases, phase(sub["_until"], time.Unix(whole(sub["_until"]), 0).UTC().AddDate(0, 1, 0).Unix()))
 	}
-	k := s.make("sub_sched", "subscription_schedule", obj{"status": "active", "subscription": sub["id"], "released_subscription": nil, "customer": sub["customer"], "end_behavior": end,
+	k := s.make("sub_sched", "subscription_schedule", obj{"created": s.unix(), "status": "active", "subscription": sub["id"], "released_subscription": nil, "customer": sub["customer"], "end_behavior": end,
 		"current_phase": obj{"start_date": sub["_from"], "end_date": sub["_until"]},
 		"phases":        phases})
 	sub["schedule"] = k["id"]
@@ -352,7 +356,10 @@ func (s *Stripe) nextDue() (at time.Time, do func()) {
 			}
 			is(whole(o["_until"]), func() { s.turns(o) })
 		case "invoice":
-			if o["status"] == "draft" { // a month is charged an hour after it began
+			if o["status"] == "draft" { // a month is charged an hour after it began, unless it ended
+				if o["auto_advance"] != true {
+					continue
+				}
 				is(whole(o["created"])+3600, func() { s.takesMonth(o) })
 			} else if next := whole(o["next_payment_attempt"]); o["status"] == "open" && next > 0 {
 				is(next, func() { s.tries(o) })
@@ -404,6 +411,8 @@ func (s *Stripe) turns(sub obj) {
 	s.setItems(sub, rows)
 	i := s.invoice(sub, "subscription_cycle", lines)
 	i["period_start"] = before
+	i["_then_says"] = obj{"number": i["number"], "hosted_invoice_url": i["hosted_invoice_url"], "invoice_pdf": i["invoice_pdf"], "ending_balance": i["ending_balance"], "next_payment_attempt": nil}
+	i["number"], i["hosted_invoice_url"], i["invoice_pdf"], i["ending_balance"], i["next_payment_attempt"] = nil, nil, nil, nil, s.now.Add(time.Hour).Unix()
 	i["status"], i["status_transitions"].(obj)["finalized_at"] = "draft", nil
 	s.tell("invoice.created", i)
 	s.tell("customer.subscription.updated", sub)
@@ -411,6 +420,7 @@ func (s *Stripe) turns(sub obj) {
 
 func (s *Stripe) takesMonth(i obj) {
 	i["status"], i["status_transitions"].(obj)["finalized_at"] = "open", s.unix()
+	maps.Copy(i, i["_then_says"].(obj))
 	s.tries(i)
 }
 

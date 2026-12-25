@@ -8,9 +8,6 @@ import (
 	"time"
 )
 
-// smallest is the smallest sum that Stripe takes, in cents. Less waits on the balance.
-const smallest = 50
-
 var routes map[string]route
 
 func init() { // the routes ask for what asks for them
@@ -21,7 +18,7 @@ func init() { // the routes ask for what asks for them
 		"POST products/*":                       {"name active metadata", changes("product", "product")},
 		"GET prices":                            byList("price", "prices", "active product"),
 		"GET prices/*":                          byID("price", "price"),
-		"POST prices":                           {"product currency unit_amount recurring[interval] recurring[interval_count] tax_behavior metadata", makePrice},
+		"POST prices":                           {"product currency unit_amount unit_amount_decimal billing_scheme tiers_mode tiers[][up_to] tiers[][unit_amount] transform_quantity[divide_by] transform_quantity[round] recurring[interval] recurring[interval_count] recurring[usage_type] recurring[meter] tax_behavior metadata", makePrice},
 		"POST prices/*":                         {"active metadata", changes("price", "price")},
 		"POST customers":                        {"email name metadata", makeCustomer},
 		"GET customers":                         byList("customer", "customers", "email"),
@@ -46,8 +43,11 @@ func init() { // the routes ask for what asks for them
 		"POST invoices/*":                       {"auto_advance", changeInvoice},
 		"POST invoices/*/pay":                   {"", payInvoice},
 		"POST invoices/*/void":                  {"", voidInvoice},
+		"GET invoices/*/lines":                  {"", listLines},
+		"GET subscription_items":                {"subscription", listItems},
 		"GET invoice_payments":                  {"invoice payment[type] payment[payment_intent]", listInvoicePayments},
 		"GET payment_intents/*":                 byID("payment_intent", "payment_intent"),
+		"GET charges":                           byList("charge", "charges", "customer payment_intent"),
 		"GET charges/*":                         byID("charge", "charge"),
 		"GET payment_methods/*":                 byID("payment_method", "PaymentMethod"),
 		"POST refunds":                          {"payment_intent charge amount", payBack},
@@ -120,10 +120,13 @@ func items(sub obj) []obj {
 
 func (s *Stripe) line(sub, row, price obj, cents int64, part bool, from, until time.Time) obj {
 	s.made++
-	return obj{"id": fmt.Sprintf("il_%014d", s.made), "object": "line_item", "livemode": false, "amount": cents, "currency": "usd", "quantity": int64(1), "description": "",
+	return obj{"id": fmt.Sprintf("il_%014d", s.made), "object": "line_item", "livemode": false, "amount": cents, "currency": sub["currency"], "quantity": int64(1), "description": "",
 		"period": obj{"start": from.Unix(), "end": until.Unix()}, "pricing": obj{"type": "price_details", "price_details": obj{"price": price["id"], "product": price["product"]}},
 		"parent": obj{"type": "subscription_item_details", "subscription_item_details": obj{"proration": part, "subscription": sub["id"], "subscription_item": row["id"]}}}
 }
+
+// within is how many rows of an invoice are in the invoice itself. The rest is asked for by page.
+const within = 10
 
 // invoice makes one that is open. What waits on the balance is on it.
 func (s *Stripe) invoice(sub obj, reason string, lines []obj) obj {
@@ -134,8 +137,9 @@ func (s *Stripe) invoice(sub obj, reason string, lines []obj) obj {
 	i["number"], i["hosted_invoice_url"], i["invoice_pdf"] = fmt.Sprintf("MADEUP01-%04d", number), "https://invoice.example/i/"+id, "https://invoice.example/i/"+id+"/pdf"
 	i["status"], i["status_transitions"] = "open", obj{"finalized_at": s.unix(), "paid_at": nil, "voided_at": nil}
 	i["auto_advance"], i["_subscription"] = true, sub["id"]
-	i["lines"] = list("invoices/"+id+"/lines", lines, false)
-	if due := whole(i["amount_due"]); due < smallest {
+	i["lines"] = list("invoices/"+id+"/lines", lines[:min(within, len(lines))], len(lines) > within)
+	i["_lines"] = lines
+	if due := whole(i["amount_due"]); due < s.smallest {
 		i["ending_balance"], i["amount_due"], i["amount_remaining"] = due, int64(0), int64(0)
 	}
 	customer["balance"] = i["ending_balance"]
@@ -150,10 +154,10 @@ func (s *Stripe) bill(sub obj, reason string, lines []obj) obj {
 		total += whole(one["amount"])
 	}
 	had := whole(s.objects[text(sub["customer"])]["balance"])
-	return obj{"customer": sub["customer"], "billing_reason": reason, "currency": "usd", "created": s.unix(), "total": total, "subtotal": total, "starting_balance": had, "ending_balance": int64(0),
+	return obj{"customer": sub["customer"], "billing_reason": reason, "currency": sub["currency"], "created": s.unix(), "total": total, "subtotal": total, "starting_balance": had, "ending_balance": int64(0),
 		"amount_due": total + had, "amount_paid": int64(0), "amount_remaining": total + had, "attempt_count": int64(0), "attempted": false, "next_payment_attempt": nil, "auto_advance": false,
 		"period_start": sub["_from"], "period_end": s.unix(), "status": "draft",
-		"parent": obj{"type": "subscription_details", "subscription_details": obj{"subscription": sub["id"], "metadata": sub["metadata"]}}, "lines": list("invoices/upcoming/lines", lines, false)}
+		"parent": obj{"type": "subscription_details", "subscription_details": obj{"subscription": sub["id"], "metadata": sub["metadata"]}}, "lines": list("invoices/upcoming/lines", lines[:min(within, len(lines))], len(lines) > within)}
 }
 
 type outcome int
@@ -173,11 +177,12 @@ func (s *Stripe) charges(i, card obj, present bool) outcome {
 		s.isPaid(i, sub)
 		return paid
 	}
-	pay := s.objects[text(i["_payment"])]
+	pay, currency := s.objects[text(i["_payment"])], i["currency"]
 	if pay == nil {
-		pay = s.make("pi", "payment_intent", obj{"amount": due, "amount_received": int64(0), "currency": "usd", "customer": i["customer"], "latest_charge": nil, "last_payment_error": nil, "next_action": nil, "_invoice": i["id"]})
+		pay = s.payment(due, currency, i["customer"])
+		pay["_invoice"] = i["id"]
 		i["_payment"] = pay["id"]
-		s.make("inpay", "invoice_payment", obj{"invoice": i["id"], "amount_paid": nil, "amount_requested": due, "currency": "usd", "status": "open", "is_default": true, "payment": obj{"type": "payment_intent", "payment_intent": pay["id"]}})
+		s.make("inpay", "invoice_payment", obj{"invoice": i["id"], "amount_paid": nil, "amount_requested": due, "currency": currency, "status": "open", "is_default": true, "payment": obj{"type": "payment_intent", "payment_intent": pay["id"]}})
 	}
 	with, _ := card["_card"].(Card)
 	if with == Asks && !present {
@@ -185,15 +190,9 @@ func (s *Stripe) charges(i, card obj, present bool) outcome {
 		s.tell("invoice.payment_action_required", i)
 		return asks
 	}
-	charge := s.make("ch", "charge", obj{"amount": due, "amount_captured": due, "amount_refunded": int64(0), "refunded": false, "disputed": false, "paid": true, "status": "succeeded", "currency": "usd", "customer": i["customer"],
-		"payment_intent": pay["id"], "failure_code": nil, "payment_method_details": obj{"type": card["type"]}, "_invoice": i["id"]})
-	if card["card"] != nil {
-		charge["payment_method_details"] = obj{"type": "card", "card": card["card"]}
-	}
-	pay["latest_charge"], pay["next_action"] = charge["id"], nil
-	if with == Refused {
-		charge["status"], charge["paid"], charge["amount_captured"], charge["failure_code"] = "failed", false, int64(0), "card_declined"
-		pay["status"], pay["last_payment_error"] = "requires_payment_method", obj{"type": "card_error", "code": "card_declined", "decline_code": "generic_decline", "message": "Your card was declined."}
+	charge := s.charge(pay, card)
+	charge["_invoice"] = i["id"]
+	if _, no := refusals[with]; no {
 		s.tell("invoice.payment_failed", i)
 		return refused
 	}
@@ -206,11 +205,33 @@ func (s *Stripe) charges(i, card obj, present bool) outcome {
 	if with == Disputed {
 		charge["disputed"] = true
 		// The sum is not the one that was paid: it went to another currency and back.
-		d := s.make("du", "dispute", obj{"amount": int64(math.Round(float64(due) * 0.96)), "status": "needs_response", "reason": "fraudulent", "charge": charge["id"], "payment_intent": pay["id"], "currency": "usd",
+		d := s.make("du", "dispute", obj{"amount": int64(math.Round(float64(due) * 0.96)), "status": "needs_response", "reason": "fraudulent", "charge": charge["id"], "payment_intent": pay["id"], "currency": currency,
 			"evidence_details": obj{"due_by": s.now.AddDate(0, 0, 9).Unix()}})
 		s.tell("charge.dispute.created", d)
 	}
 	return paid
+}
+
+// charge is one try to take the sum of a payment from a card. It is there also where the bank says no.
+func (s *Stripe) charge(pay, card obj) obj {
+	due := pay["amount"]
+	charge := s.make("ch", "charge", obj{"amount": due, "amount_captured": due, "amount_refunded": int64(0), "refunded": false, "disputed": false, "paid": true, "status": "succeeded", "currency": pay["currency"], "customer": pay["customer"], "created": s.unix(),
+		"payment_intent": pay["id"], "failure_code": nil, "payment_method_details": obj{"type": card["type"]}, "_paid_with": card["id"]})
+	if card["card"] != nil {
+		charge["payment_method_details"] = obj{"type": "card", "card": card["card"]}
+	}
+	pay["latest_charge"], pay["next_action"] = charge["id"], nil
+	with, _ := card["_card"].(Card)
+	if why, no := refusals[with]; no {
+		charge["status"], charge["paid"], charge["amount_captured"], charge["failure_code"] = "failed", false, int64(0), why.code
+		pay["status"], pay["last_payment_error"] = "requires_payment_method", obj{"type": "card_error", "code": why.code, "decline_code": why.decline, "message": why.message}
+	}
+	return charge
+}
+
+// payment is a sum that is to be taken from a customer.
+func (s *Stripe) payment(due int64, currency, customer any) obj {
+	return s.make("pi", "payment_intent", obj{"amount": due, "amount_received": int64(0), "currency": currency, "customer": customer, "latest_charge": nil, "last_payment_error": nil, "next_action": nil})
 }
 
 func (s *Stripe) isPaid(i, sub obj) {
@@ -236,6 +257,23 @@ func listInvoices(r request) (any, *refusal) {
 	return r.page("invoices", r.s.all("invoice", func(o obj) bool {
 		return r.matches(o, "customer", "status") && (r.get("subscription") == "" || o["_subscription"] == r.get("subscription"))
 	}))
+}
+
+func listLines(r request) (any, *refusal) {
+	i, no := r.s.one("invoice", r.id, "invoice")
+	if no != nil {
+		return nil, no
+	}
+	all, _ := i["_lines"].([]obj)
+	return r.page("invoices/"+r.id+"/lines", all)
+}
+
+func listItems(r request) (any, *refusal) {
+	sub, no := r.s.one("subscription", r.get("subscription"), "subscription")
+	if no != nil {
+		return nil, no
+	}
+	return r.page("subscription_items", items(sub))
 }
 
 func listInvoicePayments(r request) (any, *refusal) {
@@ -273,18 +311,21 @@ func payInvoice(r request) (any, *refusal) {
 		r.s.t.Errorf("stripetest: to pay an invoice that is still a draft was not tried")
 	}
 	sub := r.s.objects[text(i["_subscription"])]
-	switch r.s.charges(i, r.s.objects[text(sub["default_payment_method"])], false) {
+	card := r.s.objects[text(sub["default_payment_method"])]
+	switch r.s.charges(i, card, false) {
 	case refused:
-		return nil, declined()
+		return nil, declined(card)
 	case asks:
 		return nil, refuse(402, "card_error", "invoice_payment_intent_requires_action", "The invoice payment requires additional action.")
 	}
 	return i, nil
 }
 
-func declined() *refusal {
-	no := refuse(402, "card_error", "card_declined", "Your card was declined.")
-	no.decline = "generic_decline"
+func declined(card obj) *refusal {
+	with, _ := card["_card"].(Card)
+	why := refusals[with]
+	no := refuse(402, "card_error", why.code, why.message)
+	no.decline = why.decline
 	return no
 }
 
@@ -297,6 +338,10 @@ func voidInvoice(r request) (any, *refusal) {
 		return nil, bad("You can only pass in open invoices. This invoice isn't open.")
 	}
 	r.s.voids(i)
+	if sub := r.s.objects[text(i["_subscription"])]; has(i, "_then") && sub["pending_update"] != nil { // the change that waited for it is off
+		sub["pending_update"] = nil
+		r.s.tell("customer.subscription.updated", sub)
+	}
 	return i, nil
 }
 
@@ -323,20 +368,32 @@ func payBack(r request) (any, *refusal) {
 		return nil, no
 	}
 	left := whole(charge["amount"]) - whole(charge["amount_refunded"])
+	if left > 0 { // what is disputed has already gone back, by way of the bank
+		for _, d := range s.all("dispute", func(o obj) bool { return o["charge"] == id && o["status"] != "won" }) {
+			left = max(left-whole(d["amount"]), 0)
+		}
+	}
 	cents := left
 	if r.form.Has("amount") {
 		cents = r.number("amount")
 	}
 	switch {
-	case charge["disputed"] == true: // as Stripe documents it, not tried
-		return nil, refuse(400, "invalid_request_error", "charge_disputed", "The charge has been charged back.")
+	case charge["disputed"] == true && r.form.Has("amount"):
+		s.t.Errorf("stripetest: to give back a part of a disputed payment was not tried")
+		return nil, bad("Refund amount is greater than unrefunded amount on charge")
+	case charge["disputed"] == true && left == 0:
+		return nil, refuse(400, "invalid_request_error", "charge_disputed", "Charge "+id+" has been charged back; cannot issue a refund.")
 	case left == 0:
 		return nil, refuse(400, "invalid_request_error", "charge_already_refunded", "Charge "+id+" has already been refunded.")
 	case cents > left || cents <= 0:
 		return nil, bad("Refund amount is greater than unrefunded amount on charge")
 	}
-	o := s.make("re", "refund", obj{"amount": cents, "status": "succeeded", "payment_intent": charge["payment_intent"], "charge": id, "currency": "usd"})
-	charge["amount_refunded"], charge["refunded"] = whole(charge["amount_refunded"])+cents, cents == left
+	o := s.make("re", "refund", obj{"amount": cents, "status": "succeeded", "payment_intent": charge["payment_intent"], "charge": id, "currency": charge["currency"]})
+	if card := s.objects[text(charge["_paid_with"])]; card != nil && card["_card"] == Slow { // the charge counts it all the same
+		o["status"] = "pending"
+	}
+	charge["amount_refunded"] = whole(charge["amount_refunded"]) + cents
+	charge["refunded"] = charge["amount_refunded"] == charge["amount"]
 	s.tell("charge.refunded", charge)
 	return o, nil
 }
