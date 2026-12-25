@@ -14,6 +14,9 @@ var (
 	// ErrAway is Stripe that can't be reached, takes too long, or answers what can't be read.
 	// It says nothing about what was asked: not that it is paid, nor that it isn't there.
 	ErrAway = errors.New("Stripe doesn't answer")
+	// ErrBusy stands beside ErrAway where Stripe says that it gets too many questions: whoever
+	// has more of them to ask stops for now.
+	ErrBusy = errors.New("Stripe has too many questions")
 	// ErrMissing is the thing a call is about, where Stripe says it doesn't have it. Something
 	// beside it that is missing, a price or an invoice, is ErrAway: nothing is known then.
 	ErrMissing = errors.New("Stripe has no such thing")
@@ -115,8 +118,9 @@ type Subscription struct {
 	ID, Customer string
 	Organization string // the id we gave it, "" where it isn't ours
 	State        State
-	Word         string  // Stripe's own for State
-	Prices       []Price // the plan and the extras that count now
+	Word         string    // Stripe's own for State
+	Prices       []Price   // the plan and the extras that count now
+	Began        time.Time // Stripe's own start of it
 	PaidUntil    time.Time
 	EndsAt       time.Time // when it ends, zero where it goes on
 	EndedAt      time.Time // zero while it is there
@@ -145,8 +149,10 @@ type Card struct{ Kind, Brand, Last4 string }
 type Payment struct {
 	Invoice  string
 	At       time.Time
-	Prices   []Price // what it was for
-	Change   bool    // a change in the middle of the month, and not the month itself
+	Prices   []Price   // what it was for
+	Change   bool      // a change in the middle of the month, and not the month itself
+	From     time.Time // the days it was for, as Stripe has them, whenever it was paid
+	Until    time.Time
 	Sum      Money
 	PaidBack Money
 	Disputed bool

@@ -95,6 +95,8 @@ func aFilledOne(t *testing.T) *filled {
 	w.must(w.KeepCustomer(f.id, "cus_1"))
 	w.must(w.KeepCheckout(f.id, service.Checkout{Key: "key-1", By: f.ada.ID, Plan: big, Prices: []string{"price_1"}, Since: noon}))
 	w.must(w.NoteNews(pay.News{ID: "evt_1", Kind: "product.updated", About: pay.TheProducts, At: noon}))
+	w.must(w.NoteSecond(service.Second{Subscription: "sub_1", Customer: "cus_1", Organization: f.id}))
+	w.must(w.NoteWarned("one"))
 	_, err = w.KeepMistakes([]pay.Mistake{{Why: "made up"}})
 	w.must(err)
 	export, _, err := w.AskExport(w.organization("Of Mia", f.mia), f.mia.ID)
@@ -158,6 +160,10 @@ func reading() map[string]dbfail.Method[*filled] {
 		"OrganizationAt":      func(f *filled) error { return second(f.OrganizationAt("f1")) },
 		"Plans":               func(f *filled) error { return second(f.Plans()) },
 		"FirstPlan":           func(f *filled) error { return second(f.FirstPlan()) },
+		"Seconds":             func(f *filled) error { return second(f.Seconds()) },
+		"Warned":              func(f *filled) error { return second(f.Warned("one")) },
+		"Sold":                func(f *filled) error { return third(f.Sold([]pay.Price{{ID: "price_1", Product: "prod_1"}})) },
+		"WasDeleted":          func(f *filled) error { return second(f.WasDeleted("org-gone")) },
 		"Standing":            func(f *filled) error { return second(f.Standing(f.id)) },
 		"Checkout":            func(f *filled) error { return second(f.Checkout(f.id)) },
 		"OnSale":              func(f *filled) error { return third(f.OnSale()) },
@@ -267,6 +273,15 @@ func writing() map[string]dbfail.Method[*filled] {
 			return f.Settle(f.id, s)
 		},
 		"TakeCatalogue": func(f *filled) error { return f.TakeCatalogue(catalogue()) },
+		"NoteSecond": func(f *filled) error {
+			return f.NoteSecond(service.Second{Subscription: "sub_2", Customer: "cus_1", Organization: f.id})
+		},
+		"SecondPaidBack": func(f *filled) error { return f.SecondPaidBack("sub_1", pay.Money{Amount: 1, Currency: "usd"}) },
+		"SecondTold":     func(f *filled) error { return f.SecondTold("sub_1") },
+		"NoSecond":       func(f *filled) error { return f.NoSecond("sub_1") },
+		"NoteWarned":     func(f *filled) error { return f.NoteWarned("other") },
+		"WarningOver":    func(f *filled) error { return f.WarningOver("one") },
+		"NoteDeleted":    func(f *filled) error { return f.NoteDeleted("org-gone") },
 		"NoteNews": func(f *filled) error {
 			return f.NoteNews(pay.News{ID: "evt_2", Kind: "price.updated", About: pay.TheProducts, At: noon})
 		},
