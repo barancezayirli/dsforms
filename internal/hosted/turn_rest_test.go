@@ -111,6 +111,9 @@ func (x ready) monthsAre(r *running, what string, cost int, cards ...int) {
 		if got, times := x.paidFor(from, from.AddDate(0, 1, 0)); got != want || times > 1 {
 			x.t.Errorf("%s for %s the card is left with %d in %d payments, want %d", what, from.Month(), got, times, want)
 		}
+		if !x.now().Before(from.AddDate(0, 1, 0)) {
+			continue // the next month is in it already
+		}
 		if got := x.inAll(); got != (n+1)*cost {
 			x.t.Errorf("%s by %s %d is paid in all, want %d: %s", what, from.Month(), got, (n+1)*cost, x.reckoned())
 		}
