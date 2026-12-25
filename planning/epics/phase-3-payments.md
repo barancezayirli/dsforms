@@ -146,7 +146,7 @@ Produces: `pay.ReadCatalogue`; `service.TakeCatalogue`; `plan check`; `POST /str
 - [x] PAY-AC5
 
 ### T21 · What is paid is what counts
-Status: todo
+Status: done
 Covers: PAY-R7, PAY-R14, PAY-AC30, PAY-AC32
 Depends on: T20
 Touches: internal/pay, internal/service, internal/hosted, internal/stripepay, internal/cli, hosted.go
@@ -179,11 +179,11 @@ Produces: `pay.Stands`; `hosted.Look(ctx, organization)`; `service.Settle`; the 
 - PAY-R14: an organization falls back while its owner has another one on the first plan → it falls back all the same, and a third on the first plan is still refused (D11, design §2)
 
 #### Criteria
-- [ ] PAY-AC30
-- [ ] PAY-AC32
+- [x] PAY-AC30
+- [x] PAY-AC32
 
 ### T22 · Choose a plan and pay
-Status: todo
+Status: done
 Covers: PAY-R5, PAY-R6, PAY-R9, PAY-AC1, PAY-AC7, PAY-AC8, PAY-AC9, PAY-AC10, PAY-AC11, PAY-AC12, PAY-AC15
 Depends on: T21
 Touches: internal/hosted, internal/handler, templates, static, e2e
@@ -220,17 +220,17 @@ Produces: the pages under `/o/{org}/admin/plan`; the guard of `roles.ChangePlan`
 - PAY-R9: held by the cases of PAY-AC6
 
 #### Criteria
-- [ ] PAY-AC1
-- [ ] PAY-AC7
-- [ ] PAY-AC8
-- [ ] PAY-AC9
+- [x] PAY-AC1
+- [x] PAY-AC7
+- [x] PAY-AC8
+- [x] PAY-AC9
 - [x] PAY-AC10
-- [ ] PAY-AC11
-- [ ] PAY-AC12
-- [ ] PAY-AC15
+- [x] PAY-AC11
+- [x] PAY-AC12
+- [x] PAY-AC15
 
 ### T23 · "See plans" at every limit
-Status: todo
+Status: done
 Covers: PAY-R23, PAY-AC5, PAY-AC40
 Depends on: T22
 Touches: internal/handler, internal/hosted, internal/mcpserver, templates, e2e
@@ -254,8 +254,8 @@ Produces: nothing
 - PAY-R23: a place that names a limit is added later without asking the one part → a test fails and names it (default)
 
 #### Criteria
-- [ ] PAY-AC5
-- [ ] PAY-AC40
+- [x] PAY-AC5
+- [x] PAY-AC40
 
 ### T24 · Change the plan: more now, less later
 Status: todo
