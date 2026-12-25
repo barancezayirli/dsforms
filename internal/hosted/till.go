@@ -31,6 +31,8 @@ type Till interface {
 	Payer(ctx context.Context, payment string) (string, error)
 	EndNow(ctx context.Context, key, subscription string) error
 	PayBack(ctx context.Context, key, invoice string) (pay.Money, error)
+	// PayBackPart gives back so much that this sum has come back in all.
+	PayBackPart(ctx context.Context, key, invoice string, inAll pay.Money) (pay.Money, error)
 }
 
 // atTill is what a Background knows of its own of Stripe.

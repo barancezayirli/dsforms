@@ -389,7 +389,7 @@ func (b *Background) payBack(ctx context.Context, note service.Second, ended pay
 
 // paidBack notes that nothing is left to give back, and tells whoever runs the service.
 func (b *Background) paidBack(note service.Second) error {
-	if err := b.o.Main.SecondPaidBack(note.Subscription); err != nil {
+	if err := b.o.Main.SecondPaidBack(note.Subscription, note.Back); err != nil {
 		return err
 	}
 	b.tellSecond(note)

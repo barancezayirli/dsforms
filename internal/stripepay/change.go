@@ -902,6 +902,13 @@ func (c *Client) CardPage(ctx context.Context, customer, back string) (string, e
 	return s.URL, nil
 }
 
+// PayBackPart gives back so much of an invoice that this sum has come back in all, and says how
+// much has. What came back by an earlier call or by hand counts, so twice is the same as once.
+// Nothing is asked of a disputed payment: the bank decides about it.
+func (c *Client) PayBackPart(ctx context.Context, key, invoice string, inAll pay.Money) (pay.Money, error) {
+	panic("todo")
+}
+
 // PayBack gives back all that was paid for an invoice, and says how much of it has come back
 // in all, also by an earlier call. Of a disputed payment that is only the rest: the bank has
 // the other part.

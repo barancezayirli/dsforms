@@ -245,7 +245,7 @@ func writing() map[string]dbfail.Method[*filled] {
 		"NoteSecond": func(f *filled) error {
 			return f.NoteSecond(service.Second{Subscription: "sub_2", Customer: "cus_1", Organization: f.id})
 		},
-		"SecondPaidBack": func(f *filled) error { return f.SecondPaidBack("sub_1") },
+		"SecondPaidBack": func(f *filled) error { return f.SecondPaidBack("sub_1", pay.Money{Amount: 1, Currency: "usd"}) },
 		"SecondTold":     func(f *filled) error { return f.SecondTold("sub_1") },
 		"NoSecond":       func(f *filled) error { return f.NoSecond("sub_1") },
 		"NoteWarned":     func(f *filled) error { return f.NoteWarned("other") },

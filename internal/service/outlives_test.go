@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/service"
 )
 
@@ -16,7 +17,7 @@ func (w *world) seconds() string {
 	w.must(err)
 	var out []string
 	for _, one := range all {
-		out = append(out, fmt.Sprintf("%s of %s in %s since %s, paid back %v, told %v", one.Subscription, one.Customer, one.Organization, one.At.UTC().Format("15:04"), one.PaidBack, one.Told))
+		out = append(out, fmt.Sprintf("%s of %s in %s since %s, beside another since %s, paid back %v (%d %s), told %v", one.Subscription, one.Customer, one.Organization, one.At.UTC().Format("15:04"), one.Since.UTC().Format(time.RFC3339), one.PaidBack, one.Back.Amount, one.Back.Currency, one.Told))
 	}
 	return strings.Join(out, "; ")
 }
@@ -28,22 +29,29 @@ func TestWhatIsLeftToDoWithASecondOneIsKept(t *testing.T) { // PAY-AC32, design 
 	w := newWorld(t)
 	id := w.organization("Acme", w.account("ada"))
 	began := w.now
-	a := service.Second{Subscription: "sub_a", Customer: "cus_a", Organization: id}
-	b := service.Second{Subscription: "sub_b", Customer: "cus_b", Organization: id}
+	beside := time.Date(2027, time.April, 28, 10, 0, 7, 0, time.UTC)
+	a := service.Second{Subscription: "sub_a", Customer: "cus_a", Organization: id, Since: beside}
+	b := service.Second{Subscription: "sub_b", Customer: "cus_b", Organization: id, Since: beside}
+	usd := pay.Money{Amount: 110, Currency: "usd"}
 	is := func(when string, want ...string) {
 		t.Helper()
 		same(t, "design E6 "+when+" there is", w.seconds(), strings.Join(want, "; "))
 	}
 	noted := func(name string, after time.Duration, back, told bool) string {
-		return fmt.Sprintf("sub_%s of cus_%s in %s since %s, paid back %v, told %v", name, name, id, began.Add(after).UTC().Format("15:04"), back, told)
+		sum := "0 "
+		if back {
+			sum = "110 usd"
+		}
+		return fmt.Sprintf("sub_%s of cus_%s in %s since %s, beside another since 2027-04-28T10:00:07Z, paid back %v (%s), told %v", name, name, id, began.Add(after).UTC().Format("15:04"), back, sum, told)
 	}
 	is("at first")
 	w.must(w.NoteSecond(b))
 	w.now = began.Add(time.Hour)
 	w.must(w.NoteSecond(a))
 	is("with two", noted("b", 0, false, false), noted("a", time.Hour, false, false))
-	w.must(w.SecondPaidBack("sub_b"))
-	w.must(w.NoteSecond(b)) // whoever comes here again after a stop notes it again
+	w.must(w.SecondPaidBack("sub_b", usd))
+	b.Since = beside.Add(48 * time.Hour)
+	w.must(w.NoteSecond(b)) // whoever comes here again after a stop notes it again, and finds the first
 	is("with one paid back", noted("b", 0, true, false), noted("a", time.Hour, false, false))
 	w.must(w.SecondTold("sub_a"))
 	is("with the other told of", noted("b", 0, true, false), noted("a", time.Hour, false, true))
@@ -58,7 +66,7 @@ func TestWhatIsLeftToDoWithASecondOneIsKept(t *testing.T) { // PAY-AC32, design 
 	is("with the other one standing itself")
 	w.must(w.NoteSecond(a)) // paid beside a third one, later
 	is("a second one again", noted("a", time.Hour, false, false))
-	w.must(w.SecondPaidBack("sub_never_was"))
+	w.must(w.SecondPaidBack("sub_never_was", usd))
 	w.must(w.SecondTold("sub_never_was"))
 	w.must(w.NoSecond("sub_never_was"))
 	is("after words about one that never was", noted("a", time.Hour, false, false))
