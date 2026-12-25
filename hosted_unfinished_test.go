@@ -121,7 +121,7 @@ func TestWhoeverSendsSlowlyKeepsNoOrganizationsPlace(t *testing.T) { // ORG-AC30
 			t.Parallel()
 			h := theService(t, func(d *hostedDeps) {
 				withAgents(d)
-				d.limits = orgs.Limits{Open: 1, Most: 1, Wait: 5 * time.Second, Idle: 10 * time.Minute, Connections: 2}
+				d.limits = orgs.Limits{Open: 1, Most: 1, Wait: longest, Idle: 10 * time.Minute, Connections: 2}
 			})
 			first, rest := inTwo(one.body)
 			ben := h.as(h.ben, h.box)

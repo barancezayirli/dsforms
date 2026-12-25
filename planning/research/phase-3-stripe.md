@@ -48,6 +48,7 @@ Tried on 2026-12-24 in a Stripe test account, API 2026-09-30.endive, with Manage
 - `[RAN]` A setting taken off a product: the news names only what is left, and what was there before in `previous_attributes.metadata`.
 - `[RAN]` `charges` by customer says in one list which payments were paid back or disputed, and `invoice_payments` finds the invoice of one.
 - `[DOC]` The smallest sum of a payment depends on the currency of the bank account that is paid out to, not only on the price's own (https://docs.stripe.com/currencies). So a page can't know it exactly.
+- `[RAN]` A change can carry a mark of ours. With `error_if_incomplete`, `metadata` in the same request is on the subscription only if the change went through, and each invoice from then on keeps it as it was (`parent.subscription_details.metadata`). With `pending_if_incomplete` Stripe leaves the metadata out without a word: there the mark goes on the open invoice itself. So "was this change made?" is answered by a paid invoice with its mark, not by comparing prices.
 
 ## Not checked
 - `[⚠]` What a customer can change with Link outside of our pages. The design doesn't count on it (E25: the next look writes down what Stripe says).
