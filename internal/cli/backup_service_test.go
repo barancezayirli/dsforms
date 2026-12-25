@@ -140,7 +140,7 @@ func (o *offices) friend(name string) access.User {
 // What a copy of the main database holds, and what it is stripped of. A new table is in one of
 // the two: does anything in it let somebody in, or do something for them?
 var (
-	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due limit_emails notice_addresses extras subscription_extras emails_used")
+	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due limit_emails notice_addresses extras subscription_extras emails_used exports")
 	inNone  = strings.Fields("sessions api_tokens oauth_clients oauth_auth_codes oauth_grants oauth_refresh_tokens oauth_looks email_links invites")
 )
 
@@ -184,6 +184,9 @@ func TestNothingInACopyLetsAnybodyIn(t *testing.T) { // ORG-AC31, ORG-R19
 	o.must(err)
 	o.must(o.SetException(more))
 	o.must(support.HasExtra(o.DB(), o.box, "email", plan.Extra{Emails: 9}, time.Time{}))
+	// That a file with everything was made, which itself is in no copy (TestACopyOfTheServiceHasNoFile).
+	o.puts(o.main(), "exports", record{"id": "zz-export", "organization_id": o.box, "user_id": o.ada.ID, "asked_at": "2027-03-15 03:30:00",
+		"state": "ready", "name": "boxworks-2027-03-15.zip", "size": "9", "until": "2027-03-22 23:59:59"})
 	_, _, err = o.TakeEmail(o.box)
 	o.must(err)
 	join, _, err := o.CreateInvite(service.Invite{Organization: o.box, Email: o.mia.Username, Role: service.Member, By: o.ada.ID, Until: then.Add(hour)})

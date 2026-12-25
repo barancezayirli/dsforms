@@ -53,6 +53,7 @@ var theTable = []struct {
 		"POST /admin/members/{id}/remove", "POST /admin/members/invites/{id}/again", "POST /admin/members/invites/{id}/back"}},
 	{"See the plan's page", false, []string{"GET /admin/plan"}},
 	{"Change the name", false, []string{"POST /admin/organization"}},
+	{"Everything as one file, which an owner alone has (PAY-AC35)", false, []string{"GET /admin/organization/data", "POST /admin/organization/data", "GET /admin/organization/data/file"}},
 	{"what is one's own: which organizations, leaving one, making one", true, []string{"GET /admin/organization", "POST /admin/organization/leave", "GET /admin/organizations/new", "POST /admin/organizations/new"}},
 	{"Access tokens and connected apps: own ones", true, []string{"GET /admin/tokens", "GET /admin/tokens/new", "POST /admin/tokens", "POST /admin/tokens/{id}/delete", "POST /admin/tokens/grants/{id}/delete"}},
 }
@@ -320,8 +321,8 @@ func choicesOf(a answer, form element) url.Values {
 // noSay is what an organization says to somebody whose role is too small for a page, and for
 // what they sent (planning/design/batch-7: role.no.page and role.no.action).
 var (
-	notThisPage = regexp.MustCompile(`This page is for owners and admins`)
-	notThisDeed = regexp.MustCompile(`(Nothing was [a-z ]+|Nobody was (?:removed|invited))\. You are a member of \x{2068}?Acme zz-acme\x{2069}? now, and only owners and admins [a-z ]+\.`)
+	notThisPage = regexp.MustCompile(`This page is for owners\b`)
+	notThisDeed = regexp.MustCompile(`(Nothing was [a-z ]+|Nobody was (?:removed|invited))\. You are an? (?:member|admin) of \x{2068}?Acme zz-acme\x{2069}? now, and only owners [a-z ]+\.`)
 )
 
 // apart is a name in a sentence of ours, with the two signs around it that keep the
@@ -429,6 +430,7 @@ func TestEachRoleAtEveryAddress(t *testing.T) { // ORG-AC12, ORG-R7
 			mia := h.as(h.mia, h.acme)
 			h.becomes(h.mia, h.acme, roles.Owner)
 			invite := h.hasPeople()
+			h.hasItsFile(h.mia, h.acme)
 			offers := offersOf(t, mia, table, func(string, answer) {})
 			for name, id := range map[string]string{"/admin/members/{id}/role": h.jon.ID, "/admin/members/{id}/remove": h.jon.ID,
 				"/admin/members/invites/{id}/again": invite.ID, "/admin/members/invites/{id}/back": invite.ID} {

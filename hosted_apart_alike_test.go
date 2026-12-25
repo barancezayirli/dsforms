@@ -231,7 +231,7 @@ func inTwoTabs(t *testing.T, part, parts int) {
 	w.settled() // whoever looks at a message has read it
 	w.ofOwn.Back()
 	w.ofOther.Back()
-	w.ofMain.Back()
+	w.mainBack()
 	sent := 0
 	for n, name := range slices.Sorted(maps.Keys(tabs[0].offers)) {
 		if n%parts != part || !strings.HasPrefix(name, "POST /admin/") || name == "POST /admin/logout" || name == "POST /admin/login" {
@@ -275,7 +275,7 @@ func inTwoTabs(t *testing.T, part, parts int) {
 			}
 			w.ofOwn.Back()
 			w.ofOther.Back()
-			w.ofMain.Back()
+			w.mainBack()
 			v.hold(auth.CookieName, w.session)
 		}
 	}

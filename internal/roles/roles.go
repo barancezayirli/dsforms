@@ -57,6 +57,8 @@ const (
 	MembersTokens Action = "members-tokens"
 	// AnyTokens is ending anyone's.
 	AnyTokens Action = "any-tokens"
+	// TakeAll is taking everything of the organization out as one file.
+	TakeAll Action = "take-all"
 )
 
 // Actions is every action, in the order of the table.

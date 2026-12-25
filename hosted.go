@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -154,6 +155,11 @@ type hostedDeps struct {
 	limits    orgs.Limits
 	now       func() time.Time // for what is open; nil is time.Now
 	beyond    time.Duration    // for a body beyond what is kept, once its organization is open; 0 is the usual
+
+	// takeOut writes everything of an organization into a file; nil is takeout.Write. room is how
+	// many bytes are free in a folder; nil asks the system.
+	takeOut func(ctx context.Context, w io.Writer, main *service.Main, id string, own *store.Store) error
+	room    func(dir string) (free uint64, err error)
 }
 
 // door answers for the whole service.
