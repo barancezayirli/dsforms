@@ -83,6 +83,22 @@ address for its yes) are not counted.
 A database from before gets 1,000 for each plan that had either of the two kinds of
 email, and 0 for one that had neither. Set your own number with `plan set`.
 
+## Everything of an organization as one file
+
+An owner can prepare it under Organization, Data: a zip of files that a spreadsheet
+opens, with the forms, messages, held messages, waitlists, sign-ups, filter rules,
+members and what was sent to waitlists. Of what waits, and of held messages over the
+plan, it has the numbers alone. Webhook addresses, passwords, tokens and connected apps
+are not in it.
+
+- It is made behind the page, two at a time in the whole service. Whoever asked gets an
+  email, and only an owner can download it.
+- It is there for seven days after the day it was made, in UTC.
+- The files are in `HOSTED_DIR/exports/`, for the account that runs the service alone.
+  No copy of the service has them: after a restore an owner prepares a new one.
+- A file needs as much free room as the organization's database takes, and 100 MB
+  beside it. With less the page says that it stopped.
+
 ## Organizations: copying the service and putting one back
 
 With `HOSTED_DIR` set, the data is one main database and one for each

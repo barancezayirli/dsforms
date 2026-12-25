@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -167,7 +168,7 @@ func (f *file) all(organization string, members []service.Membership) error {
 	if err != nil {
 		return err
 	}
-	if err := f.sheet("rules.csv", []string{"kind", "type", "value", "note", "hits", "created_at"}, rowsOf(rules, func(r rule) []string {
+	if err := f.sheet("rules.csv", []string{"kind", "type", "value", "note", "hits", "created_at"}, rowsOf(rules, func(r screen.Rule) []string {
 		return []string{string(r.Kind), string(r.Type), r.Value, r.Note, strconv.Itoa(r.Hits), stamp(r.CreatedAt)}
 	})); err != nil {
 		return err

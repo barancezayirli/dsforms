@@ -11,11 +11,7 @@ import (
 	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
-
-	"github.com/barancezayirli/formward/internal/screen"
 )
-
-type rule = screen.Rule
 
 const (
 	// A name of Linux has 255 bytes, and Windows counts 260 signs with the folders: what is left

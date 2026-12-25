@@ -199,6 +199,8 @@ type hosting struct {
 	webhook handler.WebhookSender
 	// behind is what the service does when nobody asks.
 	behind *ofservice.Background
+	// exports makes the files with everything of an organization.
+	exports *ofservice.Exports
 }
 
 // noCounts fills the sidebar of a page that has none.
@@ -261,8 +263,10 @@ func newDoor(d hostedDeps) *door {
 	h.tests = ratelimit.Running(testSendsAMinute, testSendsAMinute, clock, d.work)
 	h.orgs = orgs.New(orgs.Options{Dir: d.cfg.Hosted.Dir, Limits: d.limits, Now: d.now, Work: d.work, IDs: h.ids, Ready: h.ready,
 		ToMake: h.toMake, Made: d.main.DatabaseMadeLater})
+	h.exports = ofservice.NewExports(ofservice.ExportOptions{Main: d.main, Orgs: h.orgs, Work: d.work, Dir: d.cfg.Hosted.Dir,
+		Accounts: h.accounts, TakeOut: d.takeOut, Room: d.room})
 	h.behind = ofservice.NewBackground(ofservice.BackgroundOptions{Main: d.main, Orgs: h.orgs, Work: d.work, Now: d.now,
-		Webhook: h.webhook, Accounts: h.accounts,
+		Webhook: h.webhook, Accounts: h.accounts, Exports: h.exports,
 		// Who left is off the forms at once, and at night where that failed or was cut off.
 		Nightly: []ofservice.Nightly{{Name: "who left", Do: func(_ context.Context, o *orgs.Org) error {
 			return ofservice.SettleLeavers(d.main, o.ID, o.Store)
@@ -333,10 +337,11 @@ func (h *hosting) ready(o *orgs.Org) error {
 			return accountPages{page: h.accounts.AccountPage(page), password: page.UpdatePassword, email: h.accounts.ChangeEmail(page)}
 		},
 		organization: func(base handler.Base) organizationPages {
-			page := &ofservice.Organization{Base: base, ID: o.ID, Accounts: h.accounts, Main: h.main, Store: o.Store}
+			page := &ofservice.Organization{Base: base, ID: o.ID, Accounts: h.accounts, Main: h.main, Store: o.Store, Exports: h.exports}
 			return organizationPages{settings: page.Settings, rename: page.Rename, leave: page.Leave, newPage: page.NewPage, create: page.Create,
 				members: page.Members, invitePage: page.InvitePage, invite: page.SendInvite, role: page.SetRole, remove: page.Remove,
-				again: page.InviteAgain, takeBack: page.InviteBack, plan: page.Plan}
+				again: page.InviteAgain, takeBack: page.InviteBack, plan: page.Plan,
+				data: page.Data, prepare: page.Prepare, file: page.File}
 		},
 		limits:   h.behind.Limits(o),
 		consents: h.accounts.Consents(h.behind, o.ID),

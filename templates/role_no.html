@@ -2,6 +2,6 @@
 
 {{define "content"}}
 <div class="card">
-  {{template "empty" (dict "Icon" "lock-key" "Title" "This page is for owners and admins" "Text" .Text "Words" .Words "Link" (print $.Root "/admin") "LinkText" "Back to Home" "Quiet" true)}}
+  {{template "empty" (dict "Icon" "lock-key" "Title" (or (and .OwnersOnly "This page is for owners") "This page is for owners and admins") "Text" .Text "Words" .Words "Link" (print $.Root "/admin") "LinkText" "Back to Home" "Quiet" true)}}
 </div>
 {{end}}

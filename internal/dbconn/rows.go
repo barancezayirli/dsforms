@@ -1,6 +1,7 @@
 package dbconn
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -114,4 +115,10 @@ func List[T string | int](values []T) string {
 		return "[]"
 	}
 	return string(b)
+}
+
+// Reading begins a transaction that only reads. It takes no turn to write, so whoever writes
+// meanwhile does not wait for it.
+func Reading(ctx context.Context, db *sql.DB) (*sql.Tx, error) {
+	return db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 }

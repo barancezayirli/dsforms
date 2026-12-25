@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -17,7 +16,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/internal/urlsafe"
@@ -663,24 +661,4 @@ func (a *Orgs) Count() (open, opened int) {
 		}
 	}
 	return open, a.opened
-}
-
-// Size is how many bytes the database of an organization takes, its log included.
-func (a *Orgs) Size(id string) (int64, error) {
-	path, err := a.path(id)
-	if err != nil {
-		return 0, err
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return 0, fmt.Errorf("organization %s: %w", id, err)
-	}
-	size := info.Size()
-	switch log, err := os.Stat(path + sqlfile.Log); {
-	case err == nil:
-		size += log.Size()
-	case !errors.Is(err, fs.ErrNotExist):
-		return 0, fmt.Errorf("organization %s: %w", id, err)
-	}
-	return size, nil
 }

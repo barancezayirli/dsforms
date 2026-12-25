@@ -6,6 +6,38 @@
 {{template "page-head" (dict "Title" .Name "Text" .You)}}
 
 <div class="stack narrow">
+  {{if .Tabs}}
+  <nav class="field-choice field-choice-bar" aria-label="Settings">
+    <a class="field-choice-opt" href="{{$.Root}}/admin/organization" {{if not .Export}}aria-current="true"{{end}}>General</a>
+    <a class="field-choice-opt" href="{{$.Root}}/admin/organization/data" {{if .Export}}aria-current="true"{{end}}>Data</a>
+  </nav>
+  {{end}}
+  {{with .Export}}
+  <div class="card">
+    <span class="card-title">Export everything</span>
+    <p class="card-body">Every form, message, waitlist and rule, as files a spreadsheet can open.</p>
+    {{if .Making}}{{template "notice" (dict "Kind" "info" "Icon" "clock" "Text" .Making)}}{{end}}
+    {{if .Failed}}{{template "notice" (dict "Kind" "info" "Icon" "warning" "Text" "The export stopped halfway. Nothing is lost. Try again, and write to us if it fails twice.")}}{{end}}
+    {{if .File}}
+    <div class="split">
+      <div class="cluster">
+        <svg class="i" aria-hidden="true"><use href="#ph-package"/></svg>
+        <div><strong dir="auto">{{breakable .File}}</strong><br><span class="muted">{{.About}}</span></div>
+      </div>
+      <a class="btn btn-primary" href="{{$.Root}}/admin/organization/data/file"><svg class="i" aria-hidden="true"><use href="#ph-download-simple"/></svg>Download</a>
+    </div>
+    {{end}}
+    {{if not .Making}}
+    <form method="POST" action="{{$.Root}}/admin/organization/data">
+      <div class="cluster">
+        {{if .Failed}}<button class="btn btn-primary" type="submit">Try again</button>
+        {{else if .File}}<button class="btn btn-quiet" type="submit">Prepare a new one</button>
+        {{else}}<button class="btn btn-primary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-package"/></svg>Prepare the export</button>{{end}}
+      </div>
+    </form>
+    {{end}}
+  </div>
+  {{else}}
   {{if .Edits}}
   <form class="card" method="POST" action="{{$.Root}}/admin/organization">
     {{template "field" (dict "Name" "name" "Label" "Name" "Value" .Typed "Autofocus" (and (.At "name") true) "Autocomplete" "organization" "Error" (.At "name"))}}
@@ -36,5 +68,12 @@
     </form>
     {{end}}
   </div>
+  {{with .OnlyOwners}}
+  <div class="card">
+    <span class="card-title">Data</span>
+    <p class="card-body">{{if eq (len .) 1}}Only the owner can export everything. The owner is <bdi>{{breakable (index . 0)}}</bdi>.{{else}}Only an owner can export everything. The owners are {{range $i, $one := .}}{{if $i}}, {{end}}<bdi>{{breakable $one}}</bdi>{{end}}.{{end}}</p>
+  </div>
+  {{end}}
+  {{end}}
 </div>
 {{end}}
