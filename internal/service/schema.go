@@ -268,6 +268,24 @@ CREATE TABLE IF NOT EXISTS checkouts (
     back            INTEGER NOT NULL
 );
 
+-- What an owner chose to change of what is paid and isn't finished (changes.go), one for an
+-- organization. It is written before Stripe is asked. before and after are prices: null where
+-- nothing is noted, [] where nothing is paid then. Times are nanoseconds, 0 for none.
+CREATE TABLE IF NOT EXISTS changes (
+    organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+    key             TEXT NOT NULL CHECK (key <> ''),
+    kind            TEXT NOT NULL,
+    plan            TEXT NOT NULL,
+    prices          TEXT NOT NULL,
+    before          TEXT NOT NULL,
+    after           TEXT NOT NULL,
+    turn            INTEGER NOT NULL,
+    page            TEXT NOT NULL,
+    until           INTEGER NOT NULL,
+    copied_at       INTEGER NOT NULL DEFAULT 0, -- when the copy was made that the row comes from
+    held            TEXT NOT NULL DEFAULT 'null' -- the prices that were paid when it was chosen
+);
+
 -- How many emails about messages and to waitlists were counted in a month (emails_used.go).
 CREATE TABLE IF NOT EXISTS emails_used (
     organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,

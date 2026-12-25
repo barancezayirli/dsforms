@@ -133,15 +133,28 @@ func (b *Background) look(ctx context.Context, organization string, reason why) 
 		return ctx.Err()
 	}
 	defer release()
-	err := b.ask(ctx, organization, reason)
-	if err == nil {
-		err = b.owed(ctx, organization)
-	}
+	err := b.askAll(ctx, organization, reason)
 	if err != nil && b.o.Work.Stopped() { // that has not failed: the next start looks
 		return err
 	}
 	b.say(unknownStanding, organization, err)
 	return err
+}
+
+// askAll is a look in the organization's turn: how it stands, what is owed to it, and what is
+// left of a change that was chosen.
+func (b *Background) askAll(ctx context.Context, organization string, reason why) error {
+	if err := b.ask(ctx, organization, reason); err != nil {
+		return err
+	}
+	if err := b.owed(ctx, organization); err != nil {
+		return err
+	}
+	wrote, err := b.finish(ctx, organization)
+	if !wrote {
+		return err
+	}
+	return errors.Join(err, b.ask(ctx, organization, why{}))
 }
 
 // ask does the look, in the organization's turn.
@@ -521,9 +534,14 @@ func (b *Background) toRunner(what string, e email) bool {
 	if b.o.Accounts == nil {
 		return true
 	}
+	return b.send(what, b.o.Accounts.Contact, e, "whoever runs the service")
+}
+
+// send writes to one address, as toRunner does.
+func (b *Background) send(what, to string, e email, whose string) bool {
 	done := b.o.Work.Begin("email")
 	defer done()
-	err := b.o.Accounts.mail(b.o.Accounts.Contact, e, "whoever runs the service")
+	err := b.o.Accounts.mail(to, e, whose)
 	if handler.Unsure(err) {
 		err = nil
 	}
@@ -538,6 +556,20 @@ func (b *Background) warn(kind string, e email) {
 
 // warnOfNew is one email about those of the troubles that they weren't told of, by their places.
 func (b *Background) warnOfNew(kinds []string, write func(untold []int) email) {
+	b.onceOfNew(kinds, func(untold []int) bool {
+		return b.toRunner("the email about a trouble with Stripe", write(untold))
+	})
+}
+
+// once sends an email under a name of its own that is noted when it has gone, so that it goes
+// out once until the name is forgotten. It says whether it has gone.
+func (b *Background) once(kind string, send func() bool) bool {
+	return b.onceOfNew([]string{kind}, func([]int) bool { return send() })
+}
+
+// onceOfNew sends one email about those of the names that nothing went out under yet, by their
+// places, and notes them when it has gone. It says whether all of them are told of.
+func (b *Background) onceOfNew(kinds []string, send func(untold []int) bool) bool {
 	b.till.warning <- struct{}{}
 	defer func() { <-b.till.warning }()
 	var untold []int
@@ -552,14 +584,15 @@ func (b *Background) warnOfNew(kinds []string, write func(untold []int) email) {
 		}
 	}
 	if err == nil && len(untold) > 0 {
-		if !b.toRunner("the email about a trouble with Stripe", write(untold)) {
-			return
+		if !send(untold) {
+			return false
 		}
 		for _, n := range untold {
 			err = errors.Join(err, b.o.Main.NoteWarned(kinds[n]))
 		}
 	}
 	b.say("the note of a trouble with Stripe", "", err)
+	return err == nil
 }
 
 // mended forgets that whoever runs the service was told of a trouble.
@@ -850,6 +883,14 @@ func (b *Background) lookAtCustomers(ctx context.Context) {
 		}
 		owes[note.Organization] = true
 		add(note.Organization, note.Customer)
+	}
+	lookAll()
+
+	// A change that was chosen and isn't finished.
+	due, err := b.o.Main.ChangesDue(b.now())
+	said(err)
+	for _, one := range due {
+		add(one, "")
 	}
 	lookAll()
 

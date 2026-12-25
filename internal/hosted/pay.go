@@ -46,7 +46,7 @@ type paying struct {
 	// awaited are the ways that AwaitPayment asks about.
 	awaited map[string]bool
 	// ways are, of each organization, what is noted of the way that it pays by (await.go).
-	ways map[string]bought
+	ways map[string]notedWay
 }
 
 // paid says that an organization has paid for a plan that holds at now, and is paying for it.
@@ -163,7 +163,7 @@ func (o *Organization) elsewhere(w http.ResponseWriter, r *http.Request) (c choi
 	case err != nil:
 		o.Broke(w, err)
 	case subscribed(standing, o.Behind.now()):
-		o.back(w, r, o.Root+"/admin/plan", "error", handler.Unmarked(c.organization.Name)+" already has a paid plan.")
+		o.back(w, r, o.Root+"/admin/plan", "error", alreadyPaid(c.organization))
 	case !sold:
 		http.Redirect(w, r, o.Root+"/admin/plan/choose", http.StatusSeeOther)
 	default:
@@ -174,6 +174,9 @@ func (o *Organization) elsewhere(w http.ResponseWriter, r *http.Request) (c choi
 
 // PayPage is the page before the payment page: what is paid, today and every month.
 func (o *Organization) PayPage(w http.ResponseWriter, r *http.Request) {
+	if o.paysAlready(w, r) {
+		return
+	}
 	if c, gone := o.elsewhere(w, r); !gone {
 		o.showPay(w, r, c, payShows{})
 	}
@@ -267,6 +270,9 @@ func (o *Organization) wasNamed(r *http.Request, c choice) bool {
 // Pay leads to the payment page of what was chosen. It can be pressed twice, and by two owners:
 // there is one page that can be paid.
 func (o *Organization) Pay(w http.ResponseWriter, r *http.Request) {
+	if o.paysAlready(w, r) {
+		return
+	}
 	c, gone := o.elsewhere(w, r)
 	if gone {
 		return
@@ -290,8 +296,8 @@ func (o *Organization) Pay(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 		http.Redirect(w, r, url, http.StatusSeeOther)
-	case errors.Is(err, service.ErrNotFound): // being deleted, as any later press finds it
-		o.NotFound(w, r)
+	case errors.Is(err, service.ErrNotFound) || errors.As(err, new(mayNot)):
+		o.failed(w, r, err)
 	case errors.Is(err, errPaid):
 		http.Redirect(w, r, o.Root+"/admin/plan?"+paidMark+"=1", http.StatusSeeOther)
 	case errors.Is(err, errChanged):
@@ -309,9 +315,12 @@ func (o *Organization) Pay(w http.ResponseWriter, r *http.Request) {
 // a new one, after whatever was open before was ended. wasOpen says that somebody was led to a
 // page before, which may have been paid.
 func (o *Organization) openPage(ctx context.Context, r *http.Request, c choice) (url string, wasOpen bool, err error) {
-	release, ok := o.Behind.turnIn(ctx, o.Behind.paying.turns, o.ID)
-	if !ok {
+	release, err := o.payTurn(ctx, r, o.Behind.paying.turns, nil)
+	if errors.Is(err, errNoTurn) {
 		return "", true, ctx.Err() // another press is at it, which may be led there
+	}
+	if err != nil {
+		return "", false, err
 	}
 	defer release()
 	url, key, wasOpen, err := o.wayTo(ctx, r, c)
@@ -344,10 +353,6 @@ func (o *Organization) spent(ctx context.Context, err error) bool {
 
 // wayTo is openPage in the organization's turn. key is that of the way it went by.
 func (o *Organization) wayTo(ctx context.Context, r *http.Request, c choice) (url, key string, wasOpen bool, err error) {
-	// Asked in the turn: a deletion that began meanwhile has closed what was open, or is about to.
-	if _, err := o.Main.Organization(o.ID); err != nil {
-		return "", "", false, err
-	}
 	kept, err := o.Main.Checkout(o.ID)
 	if err != nil {
 		return "", "", true, err
@@ -538,13 +543,24 @@ func (o *Organization) ChoosePlan(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	d := handler.ChooseData{PageData: o.Shell(w, r, "Choose a plan", "plan"), Left: left}
+	var has terms
+	if paid(standing, o.Behind.now()) {
+		if has, err = o.terms(); err != nil {
+			o.Broke(w, err)
+			return
+		}
+		theirs = func(p service.Plan) bool { return p.ID == has.plan.ID }
+	}
 	for _, one := range sold {
 		card := handler.PlanCard{ID: one.ID, Name: handler.Unmarked(one.Name), Theirs: theirs(one), Lines: lines(one.Plan, one.Plan)}
 		if one.Sum.Currency != "" {
 			card.Price = one.Sum.Shown()
 		}
-		// A paid plan is changed on pages of their own, which are not built yet.
-		if !card.Theirs && one.Sum.Amount > 0 && one.OnSale && !subscribed(standing, o.Behind.now()) {
+		switch {
+		case card.Theirs || !one.OnSale:
+		case standing.State == pay.Active && subscribed(standing, o.Behind.now()):
+			card.To, card.Down = o.Root+"/admin/plan/choose/"+one.ID, !isMore(has, one)
+		case one.Sum.Amount > 0 && !subscribed(standing, o.Behind.now()):
 			card.To = o.Root + "/admin/plan/choose/" + one.ID
 		}
 		d.Plans = append(d.Plans, card)
@@ -649,11 +665,11 @@ func (o *Organization) cameFrom(r *http.Request, kept service.Checkout) (standin
 	switch {
 	case unsure != nil:
 		log.Printf("organization %s: the payment that somebody is back from: %v", o.ID, unsure)
-		b.ofWay(o.ID, kept.Key, func(way *bought) { way.back, way.unheard = true, true })
+		b.ofWay(o.ID, kept.Key, func(way *notedWay) { way.back, way.unheard = true, true })
 	case end.State != pay.PagePaid:
 		return standing, true, nil // ended, or open with nothing paid on it
 	default:
-		b.ofWay(o.ID, kept.Key, func(way *bought) { way.back = true })
+		b.ofWay(o.ID, kept.Key, func(way *notedWay) { way.back = true })
 		if err := o.Main.CameBack(o.ID, kept.Key, b.now()); err != nil {
 			return standing, false, err
 		}
@@ -709,7 +725,7 @@ func (o *Organization) offers(d *handler.PlanData, asking handler.Asking) {
 // confirmed is what the page of the plan says once of what was bought: after what waited has
 // been let in, so that it is in the inbox by then. All that came in since the page was opened
 // is counted, whoever let it in. The way to the payment page is over.
-func (o *Organization) confirmed(r *http.Request, way bought) (said string, err error) {
+func (o *Organization) confirmed(r *http.Request, way notedWay) (said string, err error) {
 	limits := NewLimits(o.Main, o.ID, o.Store, o.Behind.o.Work, o.Behind.o.Now)
 	if _, err := o.Behind.letIn(context.WithoutCancel(r.Context()), limits, limits.copyTally); err != nil {
 		log.Printf("organization %s: let in what waits: %v", o.ID, err)
@@ -735,4 +751,9 @@ func (o *Organization) confirmed(r *http.Request, way bought) (said string, err 
 		said += " " + says
 	}
 	return said, nil
+}
+
+// alreadyPaid is said to whoever would pay for the first time where that was done.
+func alreadyPaid(organization service.Organization) string {
+	return handler.Unmarked(organization.Name) + " already has a paid plan."
 }

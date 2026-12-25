@@ -322,7 +322,7 @@ func newDoor(d hostedDeps) *door {
 		staticHandler(true), success)
 	accounts.Routes(r, handler.ReadableForm(d.templates, base.AssetVer, root, readsItsOwnBody(root)))
 	if d.till != nil {
-		handler.Open(r, "Stripe, which proves each of its news").Post(stripeNews, h.stripeTells)
+		handler.Open(r, "Stripe, which proves each of its news").Post("/stripe/news", h.stripeTells) // written out: the browser tests read the addresses
 	}
 	if d.cfg.MCPEnabled {
 		handler.Open(r, agentsAsk).Handle("/mcp", h.agents())
@@ -379,7 +379,7 @@ func (h *hosting) ready(o *orgs.Org) error {
 		},
 		organization: func(base handler.Base) organizationPages {
 			page := &ofservice.Organization{Base: base, ID: o.ID, Accounts: h.accounts, Main: h.main, Store: o.Store, Exports: h.exports, Behind: h.behind}
-			return organizationPages{paying: h.till != nil, choose: page.ChoosePlan, payPage: page.PayPage, pay: page.Pay, noPage: page.NotFound,
+			return organizationPages{paying: h.till != nil, choose: page.ChoosePlan, payPage: page.PayPage, pay: page.Pay, card: page.Card, keep: page.Keep, noPage: page.NotFound,
 				settings: page.Settings, rename: page.Rename, leave: page.Leave, newPage: page.NewPage, create: page.Create,
 				members: page.Members, invitePage: page.InvitePage, invite: page.SendInvite, role: page.SetRole, remove: page.Remove,
 				again: page.InviteAgain, takeBack: page.InviteBack, plan: page.Plan,
@@ -413,11 +413,7 @@ type inOrganization struct {
 }
 
 func (o inOrganization) Who(userID string) (roles.Who, error) {
-	role, err := o.main.Role(o.id, userID)
-	if err != nil {
-		return roles.Who{}, err
-	}
-	return roles.As(role), nil
+	return ofservice.Who(o.main, o.id, userID)
 }
 
 func (o inOrganization) Organization() (string, []string, error) {

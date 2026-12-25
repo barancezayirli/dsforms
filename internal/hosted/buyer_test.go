@@ -54,13 +54,19 @@ const (
 
 func atTheTill(t *testing.T, do func(t *testing.T, b *buyer)) {
 	t.Helper()
+	atTheTillOf(t, func(is hosted.Till) hosted.Till { return is }, do)
+}
+
+// atTheTillOf is atTheTill where the service asks Stripe by way of something else.
+func atTheTillOf(t *testing.T, by func(hosted.Till) hosted.Till, do func(t *testing.T, b *buyer)) {
+	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
 		s := newShop(t, 2)
 		s.from(march)
 		s.goes(0)
 		b := &buyer{shop: s, people: map[string]access.User{}, jars: map[string]map[string]string{ada: {}, mia: {}, omar: {}},
 			frames: handler.Base{SecretKey: "zz-secret", BaseURL: "https://forms.example/", Templates: hosted.Frames(t), Hosted: true}}
-		b.r = s.starts(setup{till: s.client, polls: day, clock: time.Now})
+		b.r = s.starts(setup{till: by(s.client), polls: day, clock: time.Now})
 		b.r.LookAtStripe(context.Background())
 		s.goes(time.Second)
 		s.by(func(m *service.Main) error {
@@ -134,6 +140,8 @@ func (b *buyer) sendsAt(n int, who, method, path string, body io.Reader) (g got)
 			r.Get("/choose", page.ChoosePlan)
 			r.Get("/choose/{plan}", page.PayPage)
 			r.Post("/choose/{plan}", page.Pay)
+			r.Post("/choose/{plan}/card", page.Card)
+			r.Post("/keep", page.Keep)
 		})
 		r.ServeHTTP(w, req)
 		return nil

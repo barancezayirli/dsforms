@@ -42,6 +42,9 @@ var atTheFirstStep = []string{
 	"DELETE FROM mail_due WHERE organization_id = ?",
 	"DELETE FROM exceptions WHERE organization_id = ?",
 	"DELETE FROM to_look_at WHERE organization_id = ?",
+	// A change that waits would be asked of Stripe yet. What is noted there ends with the
+	// subscription.
+	"DELETE FROM changes WHERE organization_id = ?",
 }
 
 // DeleteOrganization is the first step of deleting an organization, in one write: from then on

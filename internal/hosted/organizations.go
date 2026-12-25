@@ -68,6 +68,16 @@ func whyNot(err error) string {
 	return ""
 }
 
+// Who is what somebody may do in an organization now: service.ErrNotFound for anybody who is no
+// member of it. The front door asks it at each request, and so does a press that had to wait.
+func Who(main *service.Main, organization, userID string) (roles.Who, error) {
+	role, err := main.Role(organization, userID)
+	if err != nil {
+		return roles.Who{}, err
+	}
+	return roles.As(role), nil
+}
+
 // tell leaves a notice for the next page below root.
 func (o *Organization) tell(w http.ResponseWriter, root, kind, words string) {
 	flash.Set(w, o.SecretKey, root, kind, words)

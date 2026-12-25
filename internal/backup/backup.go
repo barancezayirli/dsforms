@@ -62,11 +62,13 @@ var credentialTables = []string{
 // copy of it is stripped of: each holds, or stands for, something that lets somebody in or
 // does something for them. Every table of that database is in a list of the tests, so a new
 // one that is in neither is noticed.
-var serviceTables = []string{"email_links", "invites", "oauth_looks", "notice_addresses", "stripe_news", "checkouts"}
+var serviceTables = []string{"email_links", "invites", "oauth_looks", "notice_addresses", "stripe_news", "checkouts", "changes"}
 
 // keptRows are those of serviceTables whose rows stay, without the link that works: the
 // yes of an address is kept, and no copy can say one.
-var keptRows = map[string]string{"notice_addresses": "link_hash = NULL, until = NULL, sent_hash = NULL"}
+var keptRows = map[string]string{"notice_addresses": "link_hash = NULL, until = NULL, sent_hash = NULL",
+	// What was chosen of a plan is done after a restore too, without the page of the bank.
+	"changes": "page = ''"}
 
 // CopyTo is a copy of the database of an organization in the file path, which is not there
 // yet, stripped like a snapshot, and one that the account which runs the program reads,
@@ -75,6 +77,17 @@ func CopyTo(db *sql.DB, path string) error { return copyTo(db, path) }
 
 // CopyServiceTo is CopyTo for the main database of the hosted service.
 func CopyServiceTo(db *sql.DB, path string) error { return copyTo(db, path, serviceTables...) }
+
+// MarkCopied notes in a copy that CopyServiceTo made at a moment that what was chosen of a plan
+// comes from a copy, so that it isn't taken blindly where the copy is put back.
+func MarkCopied(path string, at time.Time) error {
+	return rewrite(path, func(copied *sql.DB) error {
+		if _, err := copied.Exec("UPDATE changes SET copied_at = ?", at.UnixNano()); err != nil {
+			return fmt.Errorf("note when the copy was made: %w", err)
+		}
+		return nil
+	})
+}
 
 func copyTo(db *sql.DB, path string, also ...string) error {
 	// VACUUM INTO takes an empty file, which keeps its rights.

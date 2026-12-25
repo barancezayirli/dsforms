@@ -177,6 +177,7 @@ func (w *world) fills(id string, by access.User) (grant string) {
 	w.must(w.KeepCheckout(id, service.Checkout{Key: "key-" + mark, By: by.ID, Plan: big, Prices: []string{"price_1"}, Since: noon}))
 	w.must(w.MailDue(id, noon))
 	w.must(w.NoteLimit(service.LimitEmail{Organization: id, Month: "2027-02", Kind: service.OverLimit, Limit: 9}, []string{by.ID}, false))
+	w.must(w.KeepPaidChange(id, service.PaidChange{Key: "change-" + mark, Kind: service.ChangeKeep, Turn: noon}))
 	// A second subscription that is done with. One that isn't outlives the organization
 	// (removing_notes_test.go).
 	w.must(w.NoteSecond(service.Second{Subscription: "sub_beside_" + mark, Customer: "cus_of_" + mark, Organization: id}))
@@ -328,6 +329,10 @@ func notThere() map[string]func(f *filled) error {
 			all, err := f.Exceptions()
 			return none(len(slices.DeleteFunc(all, func(e service.Exception) bool { return e.Organization != f.id })), err)
 		},
+		"ChangesDue": func(f *filled) error {
+			all, err := f.ChangesDue(noon)
+			return none(len(slices.DeleteFunc(all, func(id string) bool { return id != f.id })), err)
+		},
 		// What somebody would do to it or in it.
 		"RenameOrganization": func(f *filled) error { return refused(f.RenameOrganization(f.id, "Another")) },
 		"PutOnPlan":          func(f *filled) error { return refused(f.PutOnPlan(f.id, small)) },
@@ -341,7 +346,8 @@ func notThere() map[string]func(f *filled) error {
 // refusing are the writes that somebody could still ask for with what they have: each is an
 // error, whichever, and changes nothing.
 var refusing = []string{"SetRole", "RemoveMember", "CreateInvite", "TakeBackInvite", "DeclineInvite", "NewNoticeLink", "AddAddress",
-	"AskExport", "SetException", "EndToken", "EndApp", "BeginPutBack", "For, a token", "For, a code", "For, an app"}
+	"AskExport", "SetException", "EndToken", "EndApp", "BeginPutBack", "For, a token", "For, a code", "For, an app",
+	"KeepCheckout", "KeepPaidChange"}
 
 // TestFromTheFirstStepOnNobodyFindsIt, however long the others take: neither a page nor a
 // token, an app, a visitor, an invite or a link in an email leads to it.
@@ -391,7 +397,7 @@ var byItsID = []string{"GoneAddresses", "AcceptedTerms", "Waits", "LookAtLink", 
 	"AddressesOf", "NoticeAddress", "Plans", "FirstPlan", "Standing", "OnSale", "NewsToLookAt", "Over", "InForce", "Usage", "Forms",
 	"People", "Agreed", "Addresses", "LastRound", "AfterOthers", "MailNote", "HasFreeOne", "Exports", "BeingDeleted",
 	"Warned", "Seconds", "WasDeleted", "Sold", "GetUserByUsername", "CheckPassword",
-	"Warnings", "NamedInNews", "Checkout", "FreeOneOwned", "WithEachPlan"}
+	"Warnings", "NamedInNews", "Checkout", "FreeOneOwned", "WithEachPlan", "PaidChange", "Extras", "ThenInForce"}
 
 // TestAnotherFreeOneCanBeMadeAtOnce, by whoever made the one that is being deleted, whoever
 // deleted it.
