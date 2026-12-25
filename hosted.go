@@ -315,7 +315,7 @@ func newDoor(d hostedDeps) *door {
 		staticHandler(true), success)
 	accounts.Routes(r, handler.ReadableForm(d.templates, base.AssetVer, root, readsItsOwnBody(root)))
 	if d.till != nil {
-		handler.Open(r, "Stripe, which proves each of its news").Post(stripeNews, h.stripeTells)
+		handler.Open(r, "Stripe, which proves each of its news").Post("/stripe/news", h.stripeTells) // written out: the browser tests read the addresses
 	}
 	if d.cfg.MCPEnabled {
 		handler.Open(r, agentsAsk).Handle("/mcp", h.agents())

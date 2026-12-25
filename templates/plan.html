@@ -8,7 +8,7 @@
 {{with .Changing}}<div data-again="5">{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" .)}}</div>{{end}}
 {{with .Refused}}{{template "notice" (dict "Kind" "info" "Icon" "warning" "Text" .)}}{{end}}
 {{with .Confirm}}
-{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" (print "Your bank wants you to confirm the payment. " $.ConfirmBy))}}
+<div data-again="5">{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" (print "Your bank wants you to confirm the payment. " $.ConfirmBy))}}</div>
 <form method="post" action="{{.}}"><button class="btn btn-primary" type="submit">Confirm the payment</button></form>
 {{end}}
 {{with .Noted}}{{template "notice" (dict "Kind" "info" "Icon" "clock" "Text" .)}}{{end}}
