@@ -737,7 +737,7 @@ func (o *Organization) offers(d *handler.PlanData, asking handler.Asking) {
 			return
 		}
 		// Where all is to end, nothing is paid next.
-		if standing.State == pay.Active && !standing.PaidUntil.IsZero() && !t.cancelled() {
+		if standing.State == pay.Active && !standing.PaidUntil.IsZero() && !t.ending() {
 			d.NextOn = handler.FullDay(standing.PaidUntil)
 		}
 	}

@@ -37,13 +37,9 @@ func (o *Organization) billingPage() string { return o.Root + "/admin/plan/payme
 // notReached is said where Stripe didn't answer a press, and so nothing is known of what holds.
 const notReached = "We can't reach our payment provider right now. Look again in a few minutes."
 
-// turnOf is the next 1st at which something is paid or ends: the end of what is paid, or, where
-// that is over because the news of the last payment was lost, the next one there is.
-func turnOf(s pay.Standing, now time.Time) time.Time {
-	if s.PaidUntil.After(now) {
-		return s.PaidUntil
-	}
-	return pay.NextPayment(now)
+// ends says that nothing is paid after the month that runs.
+func ends(s pay.Standing) bool {
+	return len(s.Next) == 0 && !s.NextAt.IsZero() && !s.NextAt.After(s.PaidUntil)
 }
 
 // live says that something is paid for: a plan, or an extra.
@@ -77,11 +73,17 @@ func (o *Organization) Billing(w http.ResponseWriter, r *http.Request) {
 	}
 	name := handler.Isolate(organization.Name)
 	d := handler.BillData{PageData: o.Shell(w, r, "Plan", "plan"), Says: name + " is on the " + may.Name + " plan."}
-	if pending(t.change) {
+	switch {
+	case forBank(t.change): // nothing comes before the owner did it, as the page of the plan says
+		d.Confirm, d.ConfirmBy = o.bankWaits(t)
+	case pending(t.change):
 		d.Changing = beingConfirmed
 	}
 	if t.standing.Customer != "" {
 		o.invoices(ctx, r, &d, t.standing.Customer)
+	}
+	if t.standing.State != pay.Late { // an invoice is open also while the bank is waited for
+		d.Open = ""
 	}
 	if t.live(o.Behind.now()) {
 		o.payment(ctx, r, &d, t, name)
@@ -107,6 +109,15 @@ func (o *Organization) invoices(ctx context.Context, r *http.Request, d *handler
 		return
 	}
 	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	var open pay.Money
+	for _, one := range all {
+		if one.State == pay.InvoiceOpen {
+			open.Amount, open.Currency = open.Amount+one.Sum.Amount, one.Sum.Currency
+		}
+	}
+	if open.Amount > 0 {
+		d.Open = open.Shown()
+	}
 	d.Pager, d.URL = handler.NewPagination(page, invoicesAtOnce, len(all)), o.billingPage()+"?size="+strconv.Itoa(invoicesAtOnce)+"&page="
 	if len(all) == 0 {
 		return
@@ -155,20 +166,33 @@ func stateOf(i pay.Invoice) string {
 	return "paid back"
 }
 
+// named is these prices in words, the plan before its extras, and what they cost a month.
+func (t terms) named(prices []pay.Price) (what []string, sum pay.Money) {
+	var extras []string
+	for _, one := range prices {
+		sum.Amount, sum.Currency = sum.Amount+one.Sum.Amount, one.Sum.Currency
+		if p, is := t.planFor(one); is {
+			what = append(what, handler.Unmarked(p.Name)+" plan")
+		} else if i := slices.IndexFunc(t.extras, func(b bought) bool { return b.price.Product == one.Product }); i >= 0 {
+			extras = append(extras, handler.Unmarked(t.extras[i].extra.Name))
+		}
+	}
+	return append(what, extras...), sum
+}
+
+// ending says that nothing is wanted from the 1st on, by what is noted and not by Stripe's copy
+// alone: what waits to be asked of Stripe counts.
+func (t terms) ending() bool {
+	// An end that was noted by hand for a later month isn't this one's.
+	later := len(t.standing.Next) == 0 && t.standing.NextAt.After(t.standing.PaidUntil)
+	return t.note != nil && len(t.note) == 0 && !t.begun && !later
+}
+
 // payment puts on the page how a plan is paid and the way out of it.
 func (o *Organization) payment(ctx context.Context, r *http.Request, d *handler.BillData, t terms, name string) {
-	var sum pay.Money
-	for _, one := range t.current() {
-		sum.Amount, sum.Currency = sum.Amount+one.Sum.Amount, one.Sum.Currency
-	}
-	var what []string
-	if t.price != nil {
-		what = append(what, handler.Unmarked(t.plan.Name)+" plan")
-	}
-	for _, one := range t.extras {
-		what = append(what, handler.Unmarked(one.extra.Name))
-	}
-	turn := turnOf(t.standing, o.Behind.now())
+	what, sum := t.named(t.current())
+	now := o.Behind.now()
+	turn := t.standing.Turn(now)
 	last := turn.AddDate(0, 0, -1)
 	d.Paid = true
 	d.Card = handler.CardName(t.standing.Card.Kind, t.standing.Card.Brand, t.standing.Card.Last4)
@@ -180,7 +204,7 @@ func (o *Organization) payment(ctx context.Context, r *http.Request, d *handler.
 			d.SendToMe = true
 		}
 	}
-	if t.cancelled() {
+	if t.ending() {
 		until := what[0]
 		if t.price == nil { // an extra alone is the plan that is cancelled
 			until += " plan"
@@ -188,27 +212,34 @@ func (o *Organization) payment(ctx context.Context, r *http.Request, d *handler.
 		d.Says = until + " until " + handler.FullDay(last) + "."
 		d.Next = "None"
 		d.Ends = "Your plan ends on " + handler.Day(last) + ". After that " + name + " is on " + t.planOf(nil).Name + ", and nothing is deleted."
+		d.KeepHidden = pending(t.change) && t.change.Kind == service.ChangeMore
 		return
 	}
-	// What was stopped by itself is not of every month: until when it works is said after it.
+	d.Says = sqlfile.List(what) + ", " + sum.Shown() + " every month."
+	d.Next = handler.FullDay(turn)
+	if t.note != nil && !t.begun && !samePrices(t.note, t.current()) {
+		then, cost := t.named(t.note)
+		d.Then = sqlfile.List(then) + " from " + handler.Day(turn) + ", " + cost.Shown() + " every month."
+		d.Next += ", " + cost.Shown()
+	}
+	// What was stopped by itself says until when it works, on every page that shows what goes on.
 	var stopping []string
 	for _, one := range t.extras {
 		if t.ends(one) {
 			stopping = append(stopping, handler.Unmarked(one.extra.Name))
-			what = slices.DeleteFunc(what, func(name string) bool { return name == stopping[len(stopping)-1] })
-			sum.Amount -= one.price.Sum.Amount
 		}
 	}
-	d.Says = sqlfile.List(what) + ", " + sum.Shown() + " every month."
 	if len(stopping) > 0 {
-		d.Says += " " + sqlfile.List(stopping) + " until " + handler.Day(last) + "."
+		d.Then = strings.TrimSpace(d.Then + " " + sqlfile.List(stopping) + " until " + handler.Day(last) + ".")
 	}
-	d.Next = handler.FullDay(turn)
 	kept := "the plan"
 	if len(t.extras) > 0 && t.price != nil {
 		kept += " and its extras"
 	}
 	d.Keeps = "You keep " + kept + " until " + handler.Day(last) + "."
+	if pay.Turning(turn, now) {
+		d.Keeps = "If you cancel, the plan ends at once."
+	}
 	d.Cancel, d.Ask = true, o.cancelQuestion(t, name)
 }
 
@@ -216,14 +247,17 @@ func (o *Organization) payment(ctx context.Context, r *http.Request, d *handler.
 // one that was paid for is over, and nothing of the new one is, so it ends at once.
 func (o *Organization) cancelQuestion(t terms, name string) handler.Question {
 	now := o.Behind.now()
-	turn, first := turnOf(t.standing, now), t.planOf(nil).Name
+	turn, first := t.standing.Turn(now), t.planOf(nil).Name
 	text := "You keep the plan and its extras until " + handler.Day(turn.AddDate(0, 0, -1)) + ". After that " +
 		name + " is on " + first + ", and nothing is deleted."
 	if len(t.extras) == 0 || t.price == nil {
 		text = strings.Replace(text, " and its extras", "", 1)
 	}
-	if !now.Before(pay.MonthBegins(turn)) {
+	if pay.Turning(turn, now) {
 		text = "The plan ends at once. " + name + " is then on " + first + ", and nothing is deleted."
+	}
+	if then, is := t.noted(); is {
+		text += " The change to the " + handler.Unmarked(then.Name) + " plan is dropped."
 	}
 	return handler.Question{Title: "Cancel the plan?", Text: text, Yes: "Cancel the plan", No: "Keep the plan"}
 }
@@ -323,7 +357,7 @@ func (o *Organization) Cancel(w http.ResponseWriter, r *http.Request) {
 			o.Broke(w, err)
 			return
 		}
-		if !t.live(o.Behind.now()) || t.cancelled() {
+		if !t.live(o.Behind.now()) || t.ending() {
 			to()
 			return
 		}
@@ -346,12 +380,12 @@ func (o *Organization) Cancel(w http.ResponseWriter, r *http.Request) {
 		o.Broke(w, err)
 		return
 	}
-	if !t.live(o.Behind.now()) || t.cancelled() {
+	if !t.live(o.Behind.now()) || t.ending() {
 		to()
 		return
 	}
 	at := o.Behind.now()
-	turn := pay.NextPayment(at)
+	turn := t.standing.Turn(at)
 	change := service.PaidChange{Key: uuid.NewString(), Kind: service.ChangeLess, Plan: t.planOf(nil).ID,
 		Turn: turn, Until: confirmableUntil(at, turn), Before: t.note, After: []pay.Price{}, Held: t.current()}
 	o.later(ctx, w, r, t, change, o.billingPage())

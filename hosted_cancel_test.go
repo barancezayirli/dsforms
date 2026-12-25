@@ -77,7 +77,14 @@ func (c *counter) saysTheSame(what string, v *visitor) answer {
 		if !c.now().Before(next) {
 			next = next.AddDate(0, 1, 0)
 		}
-		c.is("PAY-AC25 "+what+" the next payment is", a.said(c.t, "Next payment"), next.Format("January 2, 2006"))
+		says := next.Format("January 2, 2006")
+		if _, noted, _ := c.stands(); len(noted) > 0 { // then its sum stands there too: hosted_billing_noted_test.go
+			if got := a.said(c.t, "Next payment"); !strings.HasPrefix(got, says) || !strings.Contains(got, "$") {
+				c.t.Errorf("PAY-AC25 %s the next payment is %q, want %s and its sum", what, got, says)
+			}
+		} else {
+			c.is("PAY-AC25 "+what+" the next payment is", a.said(c.t, "Next payment"), says)
+		}
 		buttons(true, false)
 	}
 	return a
@@ -242,6 +249,61 @@ func TestCancelledInTheHoursBeforeStripeTakesTheMonth(t *testing.T) { // PAY-AC2
 			c.is("PAY-AC25 paid is", strings.TrimLeft(c.paidAll(), "0123456789 "), strings.TrimLeft(had, "0123456789 "))
 			c.pages(0)
 		})
+	}
+}
+
+// TestThePageAndItsQuestionSayTheSameOfTheEnd: until when they keep the plan stands beside "Cancel" and
+// in the question behind it. Both name the same day, or both say that it ends at once, as in the hours
+// of a 1st before Stripe takes the month, and so it is.
+func TestThePageAndItsQuestionSayTheSameOfTheEnd(t *testing.T) { // PAY-AC25, PAY-R9, design E22
+	t.Parallel()
+	named, atOnce := regexp.MustCompile(`until (\w+ \d+)`), regexp.MustCompile(`(?i)\b(at once|now|today)\b`)
+	for on, last := range map[time.Time]string{ // "" where it ends at once
+		utc(time.March, 31, 23, 59): "March 31",
+		utc(time.April, 1, 0, 0):    "",
+		utc(time.April, 1, 5, 0):    "",
+		utc(time.April, 1, 9, 59):   "",
+		utc(time.April, 1, 10, 1):   "April 30",
+	} {
+		for _, paid := range [][]string{{"small"}, {"small", "mail"}, {"mail"}} {
+			t.Run(on.Format("January 2 15:04")+", "+strings.Join(paid, " and "), func(t *testing.T) {
+				t.Parallel()
+				c := aPayingOne(t, aMarchDay, paid...)
+				had := c.has(c.acme)
+				c.itIs(on)
+				c.takesOver()
+				ada := c.forYears(c.ada)
+				page := c.bill(ada)
+				f := page.formTo("/admin" + cancelAt)
+				if f == nil {
+					t.Fatalf("PAY-AC25 there is nothing to cancel with: %q", buttonsOf(page))
+				}
+				_, beside, is := strings.Cut(page.words, "Send them to me")
+				if !is {
+					beside = page.words
+				}
+				_, beside, _ = strings.Cut(beside, "Cancel ")
+				beside, _, _ = strings.Cut(beside, cancelPlan)
+				asked := plainly(mainOf(ada.press(page, cancelPlan, nil)))
+				for where, words := range map[string]string{"beside the button": beside, "the box": f.attr("data-confirm"), "the page that asks": asked.words} {
+					day := ""
+					if found := named.FindStringSubmatch(words); found != nil {
+						day = found[1]
+					}
+					if day != last || atOnce.MatchString(words) != (last == "") {
+						t.Errorf("PAY-R9 %s it says %q, want an end %q, and at once where that is empty", where, words, last)
+					}
+				}
+				c.cancels(ada)
+				c.settled()
+				want := had
+				if last == "" {
+					want = onStart
+				}
+				c.is("PAY-AC25 cancelled, it has", c.has(c.acme), want)
+				c.saysTheSame("cancelled", ada)
+			})
+		}
 	}
 }
 
@@ -620,7 +682,12 @@ func TestAThirdFreeOrganizationIsNotMade(t *testing.T) { // PAY-AC25, PAY-D11
 		ada.root = rootOf(id)
 		plainly(ada.at("/plan")).saysAll(t, "PAY-D11", "is on the Start plan")
 	}
-	ada.at("/organizations/new").saysAll(t, "PAY-D11", freeOne)
-	makes("A third one").saysAll(t, "PAY-D11 sent all the same", freeOne)
+	// Where something is sold, it names the free one that she has: here either of the two.
+	free := regexp.MustCompile(regexp.QuoteMeta(strings.TrimSuffix(freeOne, ".")) + `: (Acme zz-acme|Another one) ?\.`)
+	for what, a := range map[string]answer{"asked for": plainly(ada.at("/organizations/new")), "sent all the same": makes("A third one")} {
+		if !free.MatchString(mainOf(a).words) {
+			t.Errorf("PAY-D11 a third one, %s: the page doesn't name the free one: %.400s", what, mainOf(a).words)
+		}
+	}
 	areNow(t, "PAY-D11 then she has", c.organizationsOf(c.ada), both)
 }

@@ -234,15 +234,15 @@ func TestAnExtraIsKeptTooLate(t *testing.T) { // PAY-AC16, design E22
 func TestAnExtraBesideAPlanThatChanges(t *testing.T) { // PAY-AC16, PAY-AC14, design E9, E30
 	t.Parallel()
 	bothHold(t, map[string]besideIt{
-		"a smaller plan, then stopped":                {[]string{"big", "mail"}, []string{"small", "mail"}, []aPress{toStop("Email")}, "Big, Email; then Small"},
-		"stopped, then a smaller plan":                {[]string{"big", "mail"}, nil, []aPress{toStop("Email"), toGoDown("small")}, "Big, Email; then Small"},
-		"the first plan, then stopped":                {[]string{"big", "mail"}, []string{"mail"}, []aPress{toStop("Email")}, "Big, Email; then nothing"},
-		"a smaller plan, stopped and kept":            {[]string{"big", "mail"}, []string{"small", "mail"}, []aPress{toStop("Email"), toKeep("Email")}, "Big, Email; then Email, Small"},
-		"the first plan, stopped and kept":            {[]string{"big", "mail"}, []string{"mail"}, []aPress{toStop("Email"), toKeep("Email")}, "Big, Email; then Email"},
-		"all ends, and the extra is kept":             {[]string{"big", "mail"}, []string{}, []aPress{toKeep("Email")}, "Big, Email; then Email"},
-		"a smaller plan, and one is added":            {[]string{"big"}, []string{"small"}, []aPress{toAdd("mail")}, "Big, Email; then Email, Small"},
-		"the first plan with one, another is added":   {[]string{"big", "room"}, []string{"room"}, []aPress{toAdd("mail")}, "Big, Email, Room; then Email, Room"},
-		"stopped, and the smaller plan is taken back": {[]string{"big", "mail"}, []string{"small", "mail"}, []aPress{toStop("Email"), func(c *counter, v *visitor) { c.keeps(v) }}, "Big, Email; then Big"},
+		"a smaller plan, then stopped":                {[]string{"big", "mail"}, []string{"small", "mail"}, []anExtraPress{toStop("Email")}, "Big, Email; then Small"},
+		"stopped, then a smaller plan":                {[]string{"big", "mail"}, nil, []anExtraPress{toStop("Email"), toGoDown("small")}, "Big, Email; then Small"},
+		"the first plan, then stopped":                {[]string{"big", "mail"}, []string{"mail"}, []anExtraPress{toStop("Email")}, "Big, Email; then nothing"},
+		"a smaller plan, stopped and kept":            {[]string{"big", "mail"}, []string{"small", "mail"}, []anExtraPress{toStop("Email"), toKeep("Email")}, "Big, Email; then Email, Small"},
+		"the first plan, stopped and kept":            {[]string{"big", "mail"}, []string{"mail"}, []anExtraPress{toStop("Email"), toKeep("Email")}, "Big, Email; then Email"},
+		"all ends, and the extra is kept":             {[]string{"big", "mail"}, []string{}, []anExtraPress{toKeep("Email")}, "Big, Email; then Email"},
+		"a smaller plan, and one is added":            {[]string{"big"}, []string{"small"}, []anExtraPress{toAdd("mail")}, "Big, Email; then Email, Small"},
+		"the first plan with one, another is added":   {[]string{"big", "room"}, []string{"room"}, []anExtraPress{toAdd("mail")}, "Big, Email, Room; then Email, Room"},
+		"stopped, and the smaller plan is taken back": {[]string{"big", "mail"}, []string{"small", "mail"}, []anExtraPress{toStop("Email"), func(c *counter, v *visitor) { c.keeps(v) }}, "Big, Email; then Big"},
 	})
 }
 
@@ -250,27 +250,27 @@ func TestAnExtraBesideAPlanThatChanges(t *testing.T) { // PAY-AC16, PAY-AC14, de
 func TestAnExtraBesideAnother(t *testing.T) { // PAY-AC16, design E9, E30
 	t.Parallel()
 	bothHold(t, map[string]besideIt{
-		"one is stopped, another is added":    {[]string{"small", "room"}, nil, []aPress{toStop("Room"), toAdd("mail")}, "Email, Room, Small; then Email, Small"},
-		"one is stopped, another too":         {[]string{"small", "room", "mail"}, nil, []aPress{toStop("Room"), toStop("Email")}, "Email, Room, Small; then Small"},
-		"both are stopped, on the first plan": {[]string{"room", "mail"}, nil, []aPress{toStop("Room"), toStop("Email")}, "Email, Room; then nothing"},
-		"both are stopped, and one is kept":   {[]string{"room", "mail"}, []string{}, []aPress{toKeep("Room")}, "Email, Room; then Room"},
-		"alone, one is added":                 {[]string{"mail"}, nil, []aPress{toAdd("room")}, "Email, Room"},
-		"alone and stopped, one is added":     {[]string{"mail"}, nil, []aPress{toStop("Email"), toAdd("room")}, "Email, Room; then Room"},
+		"one is stopped, another is added":    {[]string{"small", "room"}, nil, []anExtraPress{toStop("Room"), toAdd("mail")}, "Email, Room, Small; then Email, Small"},
+		"one is stopped, another too":         {[]string{"small", "room", "mail"}, nil, []anExtraPress{toStop("Room"), toStop("Email")}, "Email, Room, Small; then Small"},
+		"both are stopped, on the first plan": {[]string{"room", "mail"}, nil, []anExtraPress{toStop("Room"), toStop("Email")}, "Email, Room; then nothing"},
+		"both are stopped, and one is kept":   {[]string{"room", "mail"}, []string{}, []anExtraPress{toKeep("Room")}, "Email, Room; then Room"},
+		"alone, one is added":                 {[]string{"mail"}, nil, []anExtraPress{toAdd("room")}, "Email, Room"},
+		"alone and stopped, one is added":     {[]string{"mail"}, nil, []anExtraPress{toStop("Email"), toAdd("room")}, "Email, Room; then Room"},
 	})
 }
 
-// aPress is one press of an owner: an extra is stopped, kept or added, or the plan goes down.
-type aPress func(c *counter, v *visitor)
+// anExtraPress is one press of an owner: an extra is stopped, kept or added, or the plan goes down.
+type anExtraPress func(c *counter, v *visitor)
 
-func toStop(name string) aPress    { return func(c *counter, v *visitor) { c.stops(v, name) } }
-func toKeep(name string) aPress    { return func(c *counter, v *visitor) { c.keepsExtra(v, name) } }
-func toAdd(short string) aPress    { return func(c *counter, v *visitor) { c.adds(v, short) } }
-func toGoDown(short string) aPress { return func(c *counter, v *visitor) { c.goesDown(v, short) } }
+func toStop(name string) anExtraPress    { return func(c *counter, v *visitor) { c.stops(v, name) } }
+func toKeep(name string) anExtraPress    { return func(c *counter, v *visitor) { c.keepsExtra(v, name) } }
+func toAdd(short string) anExtraPress    { return func(c *counter, v *visitor) { c.adds(v, short) } }
+func toGoDown(short string) anExtraPress { return func(c *counter, v *visitor) { c.goesDown(v, short) } }
 
 // besideIt is what is paid and noted before, what an owner presses then, and what holds after it.
 type besideIt struct {
 	paid, notes []string
-	does        []aPress
+	does        []anExtraPress
 	want        string
 }
 

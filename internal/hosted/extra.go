@@ -78,14 +78,8 @@ func (t terms) wanted() []pay.Price {
 }
 
 // lastDay is the last day of the month that is paid for.
-func (o *Organization) lastDay() string {
-	return handler.Day(pay.NextPayment(o.Behind.now()).Add(-24 * time.Hour))
-}
-
-// firstHours says that the new month has begun here and Stripe has not taken it yet.
-func (o *Organization) firstHours(t terms) bool {
-	now := o.Behind.now()
-	return now.Before(t.standing.PaidUntil) && !now.Before(pay.MonthBegins(t.standing.PaidUntil))
+func (o *Organization) lastDay(t terms) string {
+	return handler.Day(t.standing.Turn(o.Behind.now()).Add(-24 * time.Hour))
 }
 
 // extraRows are the extras that are sold, and those that are theirs.
@@ -109,7 +103,7 @@ func (o *Organization) extraRows(t terms) ([]handler.ExtraOffer, error) {
 		open := !t.unfinished() && (!subscribed(t.standing, o.Behind.now()) || t.standing.State == pay.Active)
 		switch {
 		case has && t.ends(one):
-			row.Until = o.lastDay()
+			row.Until = o.lastDay(t)
 			if open {
 				row.Keep = o.extraPath(x.ID) + "/keep"
 			}
@@ -164,11 +158,13 @@ func stopsAfter(first, lead string, now, then plan.InForce) string {
 // whenItStops is the first sentence of that question, what leads the others, and the yes. In the
 // first hours of a month Stripe has not taken the new one: nothing of it is charged.
 func (o *Organization) whenItStops(t terms) (at time.Time, first, lead, yes string) {
-	if o.firstHours(t) {
-		return o.Behind.now(), "Your new month has not been charged yet, so it stops now and nothing is paid for it. ", "From now on ", "Stop now"
+	now := o.Behind.now()
+	turn := t.standing.Turn(now)
+	if pay.Turning(turn, now) {
+		return now, "Your new month has not been charged yet, so it stops now and nothing is paid for it. ", "From now on ", "Stop now"
 	}
-	day := o.lastDay()
-	return pay.MonthBegins(pay.NextPayment(o.Behind.now())), "It works until " + day + ", which is paid. ", "After that ", "Stop on " + day
+	day := o.lastDay(t)
+	return pay.MonthBegins(turn), "It works until " + day + ", which is paid. ", "After that ", "Stop on " + day
 }
 
 // stopQuestion is what is asked before an extra is stopped: until when it works, and what there
@@ -327,12 +323,12 @@ func (o *Organization) moreExtra(ctx context.Context, w http.ResponseWriter, r *
 	d := o.extraData(w, r, x)
 	switch {
 	case t.standing.State != pay.Active:
-		d.Said = missingPayment
+		d.Said = paymentMissing
 	case has:
-		d.Said = handler.Isolate(x.Name) + " works until " + o.lastDay() + ". Keep it, and it goes on as before."
+		d.Said = handler.Isolate(x.Name) + " works until " + o.lastDay(t) + ". Keep it, and it goes on as before."
 		d.Keep = o.extraPath(x.ID) + "/keep"
 	case t.planEnds():
-		d.Said = "Your plan ends on " + o.lastDay() + ". Keep the plan first, then you can add this."
+		d.Said = "Your plan ends on " + o.lastDay(t) + ". Keep the plan first, then you can add this."
 		d.KeepPlan = o.Root + "/admin/plan/keep"
 	case t.unfinished() && !(forBank(t.change) && t.change.Plan == x.ID):
 		o.toPlan(w, r)
@@ -358,7 +354,7 @@ func (o *Organization) addAtOnce(ctx context.Context, w http.ResponseWriter, r *
 			o.Render(w, "plan_extra.html", d)
 			return
 		}
-		turn := pay.NextPayment(o.Behind.now())
+		turn := t.standing.Turn(o.Behind.now())
 		sum := pay.Money{Currency: x.Sum.Currency}
 		for _, one := range then {
 			sum.Amount += one.Sum.Amount
@@ -404,7 +400,7 @@ func (o *Organization) addAtOnce(ctx context.Context, w http.ResponseWriter, r *
 	// One that is added is not stopped.
 	t.stopped = slices.DeleteFunc(t.stopped, func(product string) bool { return product == x.Product })
 	now := o.Behind.now()
-	turn := pay.NextPayment(now)
+	turn := t.standing.Turn(now)
 	change := service.PaidChange{Key: made.Key, Kind: service.ChangeMore, Plan: x.ID, Turn: turn, Until: confirmableUntil(now, turn), Before: t.note,
 		Prices: prices, Held: t.current()}
 	if !samePrices(then, prices) {
@@ -504,7 +500,7 @@ func (o *Organization) stopOrKeep(ctx context.Context, w http.ResponseWriter, r 
 	if samePrices(after, t.current()) {
 		after = nil
 	}
-	change := service.PaidChange{Key: uuid.NewString(), Kind: service.ChangeLess, Plan: one.extra.ID, Turn: pay.NextPayment(o.Behind.now()),
+	change := service.PaidChange{Key: uuid.NewString(), Kind: service.ChangeLess, Plan: one.extra.ID, Turn: t.standing.Turn(o.Behind.now()),
 		Before: t.note, After: after, Held: t.current()}
 	t.stopped = slices.DeleteFunc(t.stopped, func(product string) bool { return product == one.price.Product })
 	if stop {

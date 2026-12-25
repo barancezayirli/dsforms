@@ -168,9 +168,6 @@ func (o *Organization) writeDown(t terms, change service.PaidChange) error {
 	return o.Main.KeepPaidChange(o.ID, change)
 }
 
-// cancelled says that nothing is wanted from the 1st on.
-func (t terms) cancelled() bool { return t.note != nil && len(t.note) == 0 }
-
 // priceOf is what a plan costs whoever takes it now, nil for one that is free.
 func priceOf(p service.Plan) *pay.Price {
 	if p.Sum.Amount <= 0 {
@@ -464,7 +461,7 @@ func wished(c service.PaidChange, stripes []pay.Price) []pay.Price {
 // is of a later month, or by what waits, between midnight and Stripe's turn.
 func begun(c service.PaidChange, kept pay.Standing, now time.Time) bool {
 	waits := c.Key != ""
-	if waits && !now.Before(pay.MonthBegins(c.Turn)) && now.Before(c.Turn) {
+	if waits && pay.Turning(c.Turn, now) {
 		return true
 	}
 	return !kept.NextAt.IsZero() && !now.Before(kept.NextAt) && !(waits && pay.MonthBegins(c.Turn).After(kept.NextAt))
