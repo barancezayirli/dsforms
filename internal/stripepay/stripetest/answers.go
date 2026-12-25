@@ -20,6 +20,7 @@ type obj = map[string]any
 type refusal struct {
 	status                       int
 	kind, code, decline, message string
+	param                        string // the field it is about
 }
 
 func refuse(status int, kind, code, message string) *refusal {
@@ -38,6 +39,9 @@ func (r *refusal) json(again bool) (int, []byte, bool) {
 	e := obj{"type": r.kind, "message": r.message}
 	if r.code != "" {
 		e["code"] = r.code
+	}
+	if r.param != "" {
+		e["param"] = r.param
 	}
 	if r.decline != "" {
 		e["decline_code"] = r.decline
@@ -249,6 +253,23 @@ func (s *Stripe) one(object, id, called string) (obj, *refusal) {
 		return o, nil
 	}
 	return nil, missing(called, id)
+}
+
+// ofCustomer is page for a list that can be asked of one customer. One that it never had is
+// refused as a wrong field and not as a thing that is missing, and one that was deleted has
+// none, as the real Stripe answered on 2026-12-25.
+func (r request) ofCustomer(where string, all []obj) (any, *refusal) {
+	if id := r.get("customer"); id != "" {
+		c, no := r.s.one("customer", id, "customer")
+		if no != nil {
+			no.status, no.param = 400, "customer"
+			return nil, no
+		}
+		if c["deleted"] == true {
+			all = nil
+		}
+	}
+	return r.page(where, all)
 }
 
 // page is one answer of a list, whose rows are the newest first.

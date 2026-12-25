@@ -271,6 +271,7 @@ A customer grows and shrinks, and always knows before what it costs and when it 
 #### Rules
 - The price decides whether a change is more or less; whether it fits is checked for every change.
 - The first plan's "Go down" checks and keeps the extras; "Cancel" (T26) always works and ends them.
+- The moment for which a sum was named, and the sum, stay on the server (or are signed together with the organization, the subscription and the prices). What a form sends of them decides nothing.
 
 #### Interfaces
 Consumes: `Till.Preview`, `Change`, `ChangeLater`, `KeepAsIs` (T18); the pages of T22
@@ -279,6 +280,7 @@ Produces: the page that names a sum and then takes exactly it, for T25
 #### Cases
 - PAY-AC13: a bigger plan is chosen in the middle of a month, on the 1st, on the last day, and in February → the page names the sum for the days left, exactly that sum is charged, and the full price from the next 1st (plan.pay.change, PAY-R8)
 - PAY-AC13: the page with the sum was opened an hour ago, or before the month or the price changed, and is sent now → either the sum it named is charged, or nothing is, and the page asks again with the new one (default)
+- PAY-AC13: the form is sent with another moment, sum, price or subscription than the page was made with: later today, the end of the month, last month, another organization's → nothing is changed or charged by what was sent; the page asks again (default)
 - PAY-AC13: the bank refuses the payment for the bigger plan or the extra, or wants the owner to confirm it → the old plan stays, nothing is owed, and the page says that the bank said no and offers another card (design E8)
 - PAY-AC13: the button is pressed twice, or Stripe answers the first time too late → one change and one payment; the page never says "nothing was paid" where it was (design E5, E7, PAY-AC16)
 - PAY-AC14: a smaller plan is chosen → until the last day at midnight UTC everything as before, from the 1st the smaller one, with no sum on any invoice for the change; "Keep my plan" before that leaves it as if nothing had been chosen, at the old price (plan.pay.down, design E9)

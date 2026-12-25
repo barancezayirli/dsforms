@@ -230,7 +230,8 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `letter` → sender
 - `stripepay` (alone knows Stripe, and alone imports its library; decision record 0007) → pay.
   `hosted` declares the interface it fills (`Till`), and `hosted.go` and `cli` make it
-- `flash`, `oauth`, `pay`, `plan` (what a plan of the hosted service allows), `redact`, `roles`, `safe`, `sender`, `sqlfile` and `urlsafe` import nothing from `internal/`
+- `flash`, `oauth`, `plan` (what a plan of the hosted service allows), `redact`, `roles`, `safe`, `sender`, `sqlfile` and `urlsafe` import nothing from `internal/`
+- `pay` → plan (for the number of days a held message may be kept, which both judge)
 
 `backup` used to import `store`, for the one parameter of a restore, which called
 methods on it. Naming those in an interface `backup` declares itself dropped the

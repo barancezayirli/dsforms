@@ -10,7 +10,7 @@ import (
 // The subscription.
 
 func listSubscriptions(r request) (any, *refusal) {
-	return r.page("subscriptions", r.s.all("subscription", func(o obj) bool {
+	return r.ofCustomer("subscriptions", r.s.all("subscription", func(o obj) bool {
 		status := r.get("status")
 		return r.matches(o, "customer") && (status == "all" || status == "" && o["status"] != "canceled" || o["status"] == status)
 	}))

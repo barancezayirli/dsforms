@@ -35,3 +35,22 @@ The commit with `Tests: T20`. Red: `tdd.sh red -- go test <package> -run '^Name$
 - After a start without an answer Stripe is asked each 45 s; the log says once that it is away.
 - For the commands Stripe is set up where a setting of it is set. `plan check` needs both, and no database. `org exception` stays.
 - News about customers is noted and left for T21. Looked at, it is kept 30 days.
+
+## After the strict review
+
+| Finding | Tests |
+|---|---|
+| I1 | `internal/hosted/till_test.go`: `TestNewsThatCanNotBeProvenIsNotEvenRead`; `hosted_stripe_test.go`: `TestOnlySoManyNewsAreOpenAtOnce`, `TestAFloodOfNewsKeepsLittle`, `TestNewsHasTenSecondsForItsBody` |
+| M1, M3, M4, L1 | `till_test.go`: `TestAStopWaitsForNoAnswerOfStripe`, `TestTheLineAboutAWrongSecretIsKeptForThat`, `TestTheLogSaysOnceThatThereIsSomethingToMend`, `TestThatNobodyCanSignUpIsSaidOnceItIsKnown`; L1 also in `TestTheProgramSellsWhatIsSetUpInStripe` |
+| M2 | `till_test.go`: `TestAPriceIsChangedInTwoStepsWithoutAnEmail`, `TestAMistakeIsToldOnceItIsStillThereAMinuteLater`, `TestAMistakeFoundAtNightIsToldWithinAMinute`, `TestOnlyWhatIsStillThereIsTold`; the guide in `hosted_stripe_test.go` |
+| M5 | `one_place_test.go`: `TestOneNumberSaysHowLongAHeldMessageMayBeKept`; `internal/pay/catalogue_test.go`: `TestWhatIsTakenHereIsTakenByThePlansToo` (green, a guard) |
+| M6 | the program has noted the news when it answers; its comment names the test on a held clock that has it sold within a minute |
+| S1 | `internal/stripepay/away_test.go`: `TestRealAsksTheRealStripe`; `one_place_test.go`: `TestTheProgramAloneSaysWhereStripeIs` |
+
+For the builder:
+- Stub: `stripepay.Real`. `askStripe` is wired already in both places, or a test would ask the real Stripe.
+- The limits of I1 are counted by `handler.CountedAs`. A place in the 16 is taken and given back like that of one place; the time is set after that of every post (`bodyInTime`).
+- A mistake that was seen once is a reason to look again at the next 45 s, one that was seen twice is none, also where the email was refused. Another value is another mistake.
+- The line about no first plan comes from the first look (`internal/hosted`), with Stripe; without Stripe it stays at the start. A look that a stop ended says nothing at all.
+- `internal/pay` may import `internal/plan` now, for the number; AGENTS.md §3 needs that.
+- `TestAFewOrganizationsAreAskedAtOnce` was chance: the program counts emails for half of what may be open at once (`Orgs.Limit()/2`, 2 there), and up to 11 came together. The test now has no more come than that, after the emails of its rush.

@@ -57,6 +57,8 @@ func areAskedAtOnce(t *testing.T, z size) {
 	c.comesDown(t, "after the traffic")
 	most().isWithin(t, z.usually, fmt.Sprintf("with %d at once", z.atOnce))
 
+	mails.haveCome(t, c)
+
 	// Others come as the mail server goes on, and stay. They are fewer than may be open, so it
 	// goes back to that number, and does not wait for them to go.
 	var over atomic.Bool
@@ -100,6 +102,29 @@ func (s *slowMails) about(words string) chan struct{} {
 	return came.(chan struct{})
 }
 
+var saidInARush = regexp.MustCompile(`said \d+-\d+-\d+`)
+
+// haveCome waits until the email about each message of a rush is there: until then one of them can
+// have the place where the next is counted.
+func (s *slowMails) haveCome(t *testing.T, c *crowd) {
+	t.Helper()
+	c.within(t, "the emails about the messages of the rush to be there", func() (bool, int, string) {
+		here := map[string]bool{}
+		for _, m := range s.Got() {
+			here[saidInARush.FindString(m.Raw)] = true
+		}
+		came, all := 0, 0
+		c.notes(func() {
+			for words := range c.told {
+				if all++; here[words] {
+					came++
+				}
+			}
+		})
+		return came == all, came, fmt.Sprintf("%d of %d", came, all)
+	})
+}
+
 // eachCameOnce fails unless each of so many messages was told of in one email.
 func (s *slowMails) eachCameOnce(t *testing.T, want int) {
 	t.Helper()
@@ -141,7 +166,11 @@ func (c *crowd) isHeldOpen(t *testing.T, mails *slowMails, meanwhile func()) {
 	}
 	// As many come at once as the mail server can have at its door, for the same reason: one who
 	// is thanked makes room when their email is there. Those who are refused fill it as well.
-	door := make(chan struct{}, atTheDoor)
+	//
+	// And no more than the program counts emails at once, which is for half of what may be open. An
+	// email that finds no place there is put off, its organization is not held open by it, and
+	// one more than ever may be open gets in (TestEmailsThatFoundNoPlaceToBeCountedGoAfter).
+	door := make(chan struct{}, min(atTheDoor, c.open/2))
 	together := func(which []*slow, do func(*slow)) (wait func()) {
 		var done sync.WaitGroup
 		for _, it := range which {

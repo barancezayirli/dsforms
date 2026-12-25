@@ -1,15 +1,21 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/pay"
@@ -116,6 +122,251 @@ func TestTheNewsOfStripeIsNotBehindWhatGuardsForms(t *testing.T) { // PAY-R14, P
 	}
 }
 
+// How many news may be open at one moment, of all places together and from one, and how long each
+// has for its body. Stripe sends again what finds no place.
+const (
+	newsAtOnce, newsFromOnePlace = 16, 4
+	newsHasFor                   = 10 * time.Second
+)
+
+// looksLikeNews is a header that only the body can show to be false.
+func (h *hosted) looksLikeNews() string {
+	return fmt.Sprintf("t=%d,v1=%s", h.now().Unix(), strings.Repeat("0f", 32))
+}
+
+// genuine is news that is right, another one each time, with its proof.
+func (h *hosted) genuine(s *stripetest.Stripe, product string) (body []byte, proof string) {
+	h.t.Helper()
+	began := len(s.News())
+	s.Does("POST", "products/"+product, "name", fmt.Sprint("Small, made up ", began))
+	body = s.News()[began].Body
+	return body, stripetest.Proof(body, stripetest.Secret, h.now())
+}
+
+// newsFrom sends news from a place.
+func (h *hosted) newsFrom(ip string, body io.Reader, proof string) answer {
+	req := httptest.NewRequest("POST", site+newsAt, body)
+	req.ContentLength = -1
+	req.Header.Set("X-Forwarded-For", ip)
+	req.Header.Set("Stripe-Signature", proof)
+	return newVisitor(h.t, h).send(req)
+}
+
+// untouched is a body, and says whether anybody has begun to read it.
+type untouched struct {
+	io.Reader
+	read bool
+}
+
+func (u *untouched) Read(p []byte) (int, error) { u.read = true; return u.Reader.Read(p) }
+
+// TestOnlySoManyNewsAreOpenAtOnce, and fewer from one place: whoever sends some and doesn't end
+// keeps nobody else's out. The next is told at once to come again, and nothing of it is read.
+func TestOnlySoManyNewsAreOpenAtOnce(t *testing.T) { // PAY-AC31, PAY-R14, design E23, review I1
+	t.Parallel()
+	s, small := aStripe(t)
+	h := theService(t, func(d *hostedDeps) { d.paidAt(t, s) })
+	from := func(place, n int) string { return fmt.Sprintf("2001:db8:%x::%x", place, n+1) } // one connection has them all
+	begins := func(place, n int) *partSent {
+		return sendsPart(t, fmt.Sprintf("news %d of place %d", n, place), strings.NewReader(`{"id":`), strings.NewReader("1}"), func(body io.Reader) answer {
+			return h.newsFrom(from(place, n), body, h.looksLikeNews())
+		})
+	}
+	full := func(when string, place int) {
+		t.Helper()
+		body, proof := h.genuine(s, small)
+		sent := &untouched{Reader: bytes.NewReader(body)}
+		a := soonAnswered(t, "news "+when, func() answer { return h.newsFrom(from(place, 99), sent, proof) })
+		if a.status != http.StatusServiceUnavailable {
+			t.Errorf("PAY-AC31 %s the next is answered %d, want 503 so that Stripe sends it again", when, a.status)
+		}
+		if sent.read {
+			t.Errorf("PAY-AC31 %s the next is read", when)
+		}
+	}
+	taken := func(when string, place int) {
+		t.Helper()
+		body, proof := h.genuine(s, small)
+		if a := h.newsFrom(from(place, 99), bytes.NewReader(body), proof); a.status != http.StatusOK {
+			t.Errorf("PAY-R14 %s genuine news is answered %d, want 200", when, a.status)
+		}
+	}
+	var open []*partSent
+	for n := range newsFromOnePlace {
+		open = append(open, begins(0, n))
+	}
+	full("with 4 of one place open", 0)
+	taken("with 4 of another place open", 1)
+	for place := 1; len(open) < newsAtOnce; place++ {
+		for n := range newsFromOnePlace {
+			open = append(open, begins(place, n))
+		}
+	}
+	full("with 16 open", 77)
+	thanked(t, "a visitor, with 16 news open", newVisitor(t, h).sendsFrom("203.0.113.77", "/f/zz-acme-f", chrome, urlencoded, strings.NewReader("message=zz")))
+	for n, how := range []error{io.ErrUnexpectedEOF, nil} { // it breaks off, or comes whole and is false
+		if a := open[n].ends(how); a.status < 400 || a.status > 499 {
+			t.Errorf("PAY-AC31 false news that ends with %v is answered %d, want a refusal", how, a.status)
+		}
+		taken("with one that has ended", 77)
+		open[n] = begins(0, n)
+		full("with 16 open again", 77)
+	}
+	for _, one := range open {
+		one.ends(io.ErrUnexpectedEOF)
+	}
+	for range 2 * newsAtOnce { // one after another, none is open
+		taken("one after another", 0)
+	}
+}
+
+// TestAFloodOfNewsKeepsLittle: what it costs is how many bodies are read at one moment, each of
+// up to 1 MB. Three hundred come at once, and none of them ends.
+func TestAFloodOfNewsKeepsLittle(t *testing.T) { // PAY-AC31, PAY-R15, review I1
+	t.Parallel()
+	const places, each = 30, 10
+	s, small := aStripe(t)
+	h := theService(t, func(d *hostedDeps) { d.paidAt(t, s) })
+	proof := h.looksLikeNews()
+	var of [places]atomic.Int32
+	reads, answers, goes := make(chan struct{}, places*each), make(chan int, places*each), make(chan struct{})
+	for n := range places * each {
+		body := &slowly{first: strings.NewReader("{"), began: make(chan struct{}), goes: make(chan error)}
+		go func() { answers <- h.newsFrom(fmt.Sprintf("203.0.113.%d", n%places), body, proof).status }()
+		go func() {
+			select {
+			case <-body.began:
+				of[n%places].Add(1)
+				reads <- struct{}{}
+				<-goes
+				body.goes <- io.ErrUnexpectedEOF
+			case <-goes:
+			}
+		}()
+	}
+	open, over := 0, map[int]int{}
+	for deadline := time.After(support.Hangs); open+over[0] < places*each; {
+		select {
+		case <-reads:
+			open++
+		case status := <-answers:
+			over[status]++
+			over[0]++
+		case <-deadline:
+			t.Fatalf("PAY-AC31 after %v of %d news %d are read and %v are answered", support.Hangs, places*each, open, over)
+		}
+	}
+	if open > newsAtOnce {
+		t.Errorf("PAY-AC31 of %d news that don't end %d are read at one moment, want %d at most", places*each, open, newsAtOnce)
+	}
+	for place := range of {
+		if n := of[place].Load(); n > newsFromOnePlace {
+			t.Errorf("PAY-AC31 from one place %d are read at one moment, want %d at most", n, newsFromOnePlace)
+			break
+		}
+	}
+	if over[http.StatusServiceUnavailable] != over[0] {
+		t.Errorf("PAY-AC31 those that find no place are answered %v, want 503", over)
+	}
+	close(goes)
+	for range open {
+		support.Within(t, support.Hangs, answers, "the answer to one that broke off")
+	}
+	body, right := h.genuine(s, small)
+	if a := h.newsFrom("203.0.113.1", bytes.NewReader(body), right); a.status != http.StatusOK {
+		t.Errorf("PAY-R14 after the flood genuine news is answered %d, want 200", a.status)
+	}
+}
+
+// TestNewsHasTenSecondsForItsBody: whoever sends a byte now and then keeps a place no longer than
+// that. Genuine news that comes slowly, in less, is taken.
+func TestNewsHasTenSecondsForItsBody(t *testing.T) { // PAY-AC31, PAY-R14, review I1
+	t.Parallel()
+	aFolderOfTwo(t, t.TempDir()) // what every test shares is made by the real clock
+	shippedTemplates(t)
+	now := time.Now()
+	synctest.Test(t, func(t *testing.T) {
+		time.Sleep(time.Until(now)) // it begins in another year
+		s, small := aStripe(t)
+		h := theService(t, func(d *hostedDeps) { d.paidAt(t, s) })
+		srv := newServer(h)
+		l := pipes{make(chan net.Conn), make(chan struct{})}
+		served := make(chan error, 1)
+		go func() { served <- srv.Serve(l) }()
+		defer func() {
+			srv.Close()
+			<-served
+			support.Passes(2 * time.Second) // until each stranger has seen that nobody reads any more
+		}()
+		// comes sends the body in so many parts, one each second, and gives the answer's status
+		// with how long that took. 0 is that the connection was ended without one.
+		type over struct {
+			status int
+			after  time.Duration
+		}
+		comes := func(ip string, body []byte, proof string, parts int) <-chan over {
+			mine, its := net.Pipe()
+			l.come <- its
+			ended, began := make(chan over, 1), time.Now()
+			go func() {
+				defer mine.Close()
+				resp, err := http.ReadResponse(bufio.NewReader(mine), nil)
+				if err != nil {
+					ended <- over{0, time.Since(began)}
+					return
+				}
+				resp.Body.Close()
+				ended <- over{resp.StatusCode, time.Since(began)}
+			}()
+			go func() { // a write ends with an error once nobody reads it any more
+				if _, err := fmt.Fprintf(mine, "POST %s HTTP/1.1\r\nHost: example.com\r\nX-Forwarded-For: %s\r\nStripe-Signature: %s\r\nContent-Length: %d\r\n\r\n", newsAt, ip, proof, len(body)); err != nil {
+					return
+				}
+				for n := range parts {
+					if n > 0 {
+						time.Sleep(time.Second)
+					}
+					if _, err := mine.Write(body[n*len(body)/parts : (n+1)*len(body)/parts]); err != nil {
+						return
+					}
+				}
+			}()
+			return ended
+		}
+		var strangers []<-chan over
+		for n := range newsAtOnce - 1 {
+			strangers = append(strangers, comes(fmt.Sprintf("203.0.113.%d", n/newsFromOnePlace), bytes.Repeat([]byte(" "), 600), h.looksLikeNews(), 600))
+		}
+		body, proof := h.genuine(s, small)
+		slow := comes("203.0.113.50", body, proof, 9) // the last part comes after eight seconds
+		support.Passes(7 * time.Second)
+		body, proof = h.genuine(s, small)
+		if a := <-comes("203.0.113.51", body, proof, 1); a.status != http.StatusServiceUnavailable {
+			t.Errorf("PAY-AC31 with 16 open the next is answered %d, want 503", a.status)
+		}
+		if a := <-slow; a.status != http.StatusOK {
+			t.Errorf("PAY-R14 genuine news that takes eight seconds is answered %d after %v, want 200", a.status, a.after)
+		}
+		support.Passes(3 * time.Second)
+		for n, one := range strangers {
+			select {
+			case a := <-one:
+				if a.status == http.StatusOK || a.after < newsHasFor || a.after > newsHasFor+time.Second {
+					t.Errorf("PAY-AC31 stranger %d, who sends a byte each second, is answered %d after %v, want no thanks after %v", n, a.status, a.after, newsHasFor)
+				}
+			default:
+				t.Fatalf("PAY-AC31 after 11 seconds stranger %d, who sends a byte each second, still has a place", n)
+			}
+		}
+		for n := range newsAtOnce {
+			body, proof = h.genuine(s, small)
+			if a := <-comes("203.0.113.1", body, proof, 1); a.status != http.StatusOK {
+				t.Fatalf("PAY-R14 once their time is over, genuine news %d is answered %d, want 200", n, a.status)
+			}
+		}
+	})
+}
+
 // TestWithoutStripeThereIsNoAddressForItsNews: it answers as one that never was, on the service
 // and on an install.
 func TestWithoutStripeThereIsNoAddressForItsNews(t *testing.T) { // PAY-AC5, PAY-R4
@@ -212,8 +463,10 @@ func TestTheEmailAboutAMistakeShowsANameAsItWasTyped(t *testing.T) { // PAY-AC1,
 	for name, shown := range oddNames {
 		n++
 		s.Does("POST", "products/"+small, "name", name, "metadata[forms]", "1,000 <i>")
-		h.behind.Round(context.Background())
-		h.settled()
+		for range 2 { // it is told once it is still there at the second
+			h.behind.Round(context.Background())
+			h.settled()
+		}
 		email := mailTo(t, box, contact, n)
 		said := strings.Join(strings.Fields(email.Text), " ")
 		for _, part := range []string{shown, "forms", "1,000 <i>"} {
@@ -234,7 +487,10 @@ func TestTheEmailAboutAMistakeShowsANameAsItWasTyped(t *testing.T) { // PAY-AC1,
 // postText is a raw email with its line ends as "\n".
 func postText(raw string) string { return strings.ReplaceAll(raw, "\r\n", "\n") }
 
-// TestTheProgramSellsWhatIsSetUpInStripe: started with the two settings, in an empty folder.
+// TestTheProgramSellsWhatIsSetUpInStripe: started with the two settings, in an empty folder. What
+// it is told by Stripe it has noted when it answers. That this is sold within a minute, by the
+// look that the start begins too, is held by TestWhatIsMadeInStripeIsSoldWithinAMinute in
+// internal/hosted, on a clock of its own: nobody waits a minute here.
 func TestTheProgramSellsWhatIsSetUpInStripe(t *testing.T) { // PAY-AC1, PAY-R15, design §3
 	t.Parallel()
 	s, small := aStripe(t)
@@ -271,7 +527,17 @@ func TestTheProgramSellsWhatIsSetUpInStripe(t *testing.T) { // PAY-AC1, PAY-R15,
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("PAY-R14 the program answers genuine news with %d, want 200", resp.StatusCode)
 	}
+	waits, err := beside.NewsToLookAt(pay.TheProducts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plans, _, err := beside.OnSale(); err != nil || len(waits) != 1 && (len(plans) != 2 || plans[1].Forms != 14) {
+		t.Errorf("PAY-AC1 the program has answered its news, and %d wait to be looked at while on sale are %+v, %v", len(waits), plans, err)
+	}
 	said := p.logged()
+	if strings.Contains(said, "nobody can sign up") {
+		t.Errorf("PAY-AC1 at a first start with all set up rightly it says that nobody can sign up:\n%s", said)
+	}
 	if strings.Contains(said, "formward plan set") {
 		t.Errorf("PAY-AC5 where plans are sold in Stripe it says to make one by command:\n%s", said)
 	}
@@ -334,4 +600,29 @@ func TestTheGuideNamesEverySettingOfAPlan(t *testing.T) { // PAY-AC3, design §2
 			t.Errorf("PAY-AC3 the guide in docs/hosted.md doesn't name %s", word)
 		}
 	}
+	// Stripe never changes a price. Archived first, the plan would have none for a while.
+	steps := regexp.MustCompile(`(?is)(?:^|\n)[^\n]*chang\w* a price\b.*?\b(?:add|make|create)\b.*?\bnew\b.*?\barchive\b`)
+	if said := steps.FindString(guide); said == "" || len(said) > 600 {
+		t.Error("PAY-AC3 the guide in docs/hosted.md doesn't say how to change a price: add the new one, then archive the old one")
+	}
+}
+
+// TestTheGuideSaysWhatOfACardIsInACopy: whoever keeps the copies has to know that it is there
+// (review M5 of T21).
+func TestTheGuideSaysWhatOfACardIsInACopy(t *testing.T) { // PAY-R14, design §2
+	t.Parallel()
+	raw, err := os.ReadFile("docs/hosted.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range strings.Split(string(raw), "\n## ") {
+		if title, _, _ := strings.Cut(part, "\n"); strings.Contains(title, "copying the service") {
+			guide := strings.Join(strings.Fields(part), " ")
+			if !regexp.MustCompile(`(?i)\bcard\b[^.:]*\bbrand\b[^.:]*\blast four digits\b`).MatchString(guide) {
+				t.Error("PAY-R14 the guide's part on copies doesn't say that the card's kind, brand and last four digits are in one")
+			}
+			return
+		}
+	}
+	t.Fatal("docs/hosted.md has no part on copying the service")
 }
