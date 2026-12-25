@@ -26,6 +26,12 @@ type Till interface {
 	Subscriptions(ctx context.Context, customer, after string) (some []pay.Subscription, next string, err error)
 	// Payer is the customer of a payment, for news that names nothing else.
 	Payer(ctx context.Context, payment string) (string, error)
+	// Customer is who an organization is there, made where it isn't yet. Checkout opens a payment
+	// page, the same one for the same key, and ends with pay.PaidAlready where that was paid.
+	// EndCheckout has a page paid no more, and says whether it was before.
+	Customer(ctx context.Context, key, organization, email string) (string, error)
+	Checkout(ctx context.Context, key string, order pay.Order) (pay.Page, error)
+	EndCheckout(ctx context.Context, page string) (pay.PageEnd, error)
 	EndNow(ctx context.Context, key, subscription string) error
 	PayBack(ctx context.Context, key, invoice string) (pay.Money, error)
 }

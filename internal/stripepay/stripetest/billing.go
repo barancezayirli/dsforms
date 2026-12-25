@@ -134,7 +134,7 @@ func (s *Stripe) invoice(sub obj, reason string, lines []obj) obj {
 	number := len(s.all("invoice", nil)) + 1
 	i := s.make("in", "invoice", s.bill(sub, reason, lines))
 	id := text(i["id"])
-	i["number"], i["hosted_invoice_url"], i["invoice_pdf"] = fmt.Sprintf("MADEUP01-%04d", number), "https://invoice.example/i/"+id, "https://invoice.example/i/"+id+"/pdf"
+	i["number"], i["hosted_invoice_url"], i["invoice_pdf"] = fmt.Sprintf("MADEUP01-%04d", number), s.place("invoice", "/i/"+id), s.place("invoice", "/i/"+id+"/pdf")
 	i["status"], i["status_transitions"] = "open", obj{"finalized_at": s.unix(), "paid_at": nil, "voided_at": nil}
 	i["auto_advance"], i["_subscription"] = true, sub["id"]
 	i["lines"] = list("invoices/"+id+"/lines", lines[:min(within, len(lines))], len(lines) > within)

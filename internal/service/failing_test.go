@@ -91,6 +91,7 @@ func aFilledOne(t *testing.T) *filled {
 	}
 	w.must(w.RoundDone(noon))
 	w.must(w.KeepCustomer(f.id, "cus_1"))
+	w.must(w.KeepCheckout(f.id, service.Checkout{Key: "key-1", By: f.ada.ID, Plan: big, Prices: []string{"price_1"}, Since: noon}))
 	w.must(w.NoteNews(pay.News{ID: "evt_1", Kind: "product.updated", About: pay.TheProducts, At: noon}))
 	_, err = w.KeepMistakes([]pay.Mistake{{Why: "made up"}})
 	w.must(err)
@@ -149,6 +150,7 @@ func reading() map[string]dbfail.Method[*filled] {
 		"Plans":               func(f *filled) error { return second(f.Plans()) },
 		"FirstPlan":           func(f *filled) error { return second(f.FirstPlan()) },
 		"Standing":            func(f *filled) error { return second(f.Standing(f.id)) },
+		"Checkout":            func(f *filled) error { return second(f.Checkout(f.id)) },
 		"OnSale":              func(f *filled) error { return third(f.OnSale()) },
 		"NewsToLookAt":        func(f *filled) error { return second(f.NewsToLookAt(pay.TheProducts)) },
 		"Over":                func(f *filled) error { return second(f.Over(big)) },
@@ -242,6 +244,10 @@ func writing() map[string]dbfail.Method[*filled] {
 			return second(f.SetPlan("new", service.PlanChange{Name: ptr("New"), Change: settings(1, 1, 1, 1, 1, true), First: true}))
 		},
 		"KeepCustomer": func(f *filled) error { return f.KeepCustomer(f.id, "cus_2") },
+		"KeepCheckout": func(f *filled) error {
+			return f.KeepCheckout(f.id, service.Checkout{Key: "key-2", By: f.ada.ID, Plan: big, Prices: []string{"price_1"}, Since: noon})
+		},
+		"CheckoutOver": func(f *filled) error { return f.CheckoutOver(f.id, "key-1") },
 		"Settle": func(f *filled) error {
 			s := f.paid()
 			s.State = pay.Ended
