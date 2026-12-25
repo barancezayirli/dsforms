@@ -9,8 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/pay"
@@ -24,12 +22,6 @@ import (
 // next look ends the same.
 
 const (
-	// toldOfTrouble marks, among Stripe's news, the notes of what whoever runs the service
-	// was told of, so that a start doesn't tell it again.
-	toldOfTrouble pay.About = 100
-	// secondKind is the kind of the note that a second subscription is being ended. It is
-	// written before the first step, and stays until the last one is done.
-	secondKind = "formward.second"
 	// goneKind and leftKind are of the troubles: Stripe has no such thing for what was paid,
 	// and subscriptions go on for organizations that this database doesn't have.
 	goneKind, leftKind = "formward.gone", "formward.left"
@@ -132,6 +124,9 @@ func (b *Background) look(ctx context.Context, organization string, reason why) 
 	}
 	defer release()
 	err := b.ask(ctx, organization, reason)
+	if err == nil {
+		err = b.owed(ctx, organization)
+	}
 	if err != nil && b.o.Work.Stopped() { // that has not failed: the next start looks
 		return err
 	}
@@ -296,52 +291,104 @@ func (b *Background) theirs(ctx context.Context, customer string) ([]pay.Subscri
 }
 
 // second ends a subscription that is paid beside the one that stands, which began at since, and
-// gives back what was paid for the time that both were there. The note of it is written first.
+// gives back what was paid for the time that both were there. The note of it is written first,
+// in the organization's turn, as all of this is.
 func (b *Background) second(ctx context.Context, organization string, one pay.Subscription, since time.Time) error {
-	note := pay.News{ID: secondKind + "/" + one.ID, Kind: secondKind, About: pay.ACustomer,
-		Organization: organization, Customer: one.Customer, Subscription: one.ID, At: since}
-	if err := b.o.Main.NoteNews(note); err != nil {
+	note := service.Second{Subscription: one.ID, Customer: one.Customer, Organization: organization, Since: since}
+	if err := b.o.Main.NoteSecond(note); err != nil {
 		return err
 	}
-	return b.endSecond(ctx, note)
-}
-
-// endSecond goes on with what a note of second began, in the organization's turn. Each step
-// can be done twice.
-func (b *Background) endSecond(ctx context.Context, note pay.News) error {
-	id := note.Subscription
-	err := b.o.Till.EndNow(ctx, "second/"+id, id)
-	switch {
-	case errors.Is(err, pay.ErrMissing): // nothing is there to pay back
-	case err != nil:
-		return err
-	default:
-		one, err := b.o.Till.Subscription(ctx, id)
-		if err != nil {
-			return err
-		}
-		for _, paid := range one.Payments {
-			// A month that was over before the other one began was used.
-			if paid.PaidBack.Amount >= paid.Sum.Amount || !nextMonth(paid.At).After(note.At) {
-				continue
-			}
-			if _, err := b.o.Till.PayBack(ctx, "second/"+paid.Invoice, paid.Invoice); err != nil {
-				return err
-			}
-		}
-	}
-	waiting, err := b.o.Main.NewsToLookAt(pay.ACustomer)
+	noted, err := b.seconds(organization)
 	if err != nil {
 		return err
 	}
-	if !slices.ContainsFunc(waiting, func(n pay.News) bool { return n.ID == note.ID }) {
-		return nil
+	for _, note := range noted {
+		if note.Subscription != one.ID || note.PaidBack {
+			continue
+		}
+		err := b.o.Till.EndNow(ctx, "second/"+one.ID, one.ID)
+		if errors.Is(err, pay.ErrMissing) { // nothing is there to pay back
+			return b.paidBack(note)
+		}
+		if err != nil {
+			return err
+		}
+		ended, err := b.o.Till.Subscription(ctx, one.ID)
+		if err != nil {
+			return err
+		}
+		return b.payBack(ctx, note, ended)
 	}
-	// The note stays where the email didn't go out, and it is tried again.
-	if !b.toRunner("the email about a second subscription", secondEmail(note.Organization)) {
-		return nil
+	return nil
+}
+
+// seconds is what is noted of the second subscriptions of one organization.
+func (b *Background) seconds(organization string) ([]service.Second, error) {
+	all, err := b.o.Main.Seconds()
+	return slices.DeleteFunc(all, func(s service.Second) bool { return s.Organization != organization }), err
+}
+
+// owed goes on with the notes of second subscriptions that a look didn't end: one that stands
+// itself by now is none, and of one that has ended only the pay back is left.
+func (b *Background) owed(ctx context.Context, organization string) error {
+	noted, err := b.seconds(organization)
+	if err != nil || len(noted) == 0 {
+		return err
 	}
-	return b.o.Main.NewsLookedAt(note.ID)
+	kept, err := b.o.Main.Standing(organization)
+	if err != nil && !errors.Is(err, service.ErrNotFound) {
+		return err
+	}
+	var failed []error
+	for _, note := range noted {
+		switch {
+		case note.PaidBack:
+			b.tellSecond(note)
+		case note.Subscription == kept.Subscription && (kept.State == pay.Active || kept.State == pay.Late):
+			failed = append(failed, b.o.Main.NoSecond(note.Subscription))
+		default:
+			one, err := b.o.Till.Subscription(ctx, note.Subscription)
+			switch {
+			case errors.Is(err, pay.ErrMissing):
+				err = b.paidBack(note)
+			case err == nil && one.State == pay.Ended:
+				err = b.payBack(ctx, note, one)
+			}
+			failed = append(failed, err)
+		}
+	}
+	return errors.Join(failed...)
+}
+
+// payBack gives back what was paid for one that has ended. Each step can be done twice.
+func (b *Background) payBack(ctx context.Context, note service.Second, ended pay.Subscription) error {
+	for _, paid := range ended.Payments {
+		// A month that was over before the other one began was used.
+		if paid.PaidBack.Amount >= paid.Sum.Amount || !nextMonth(paid.At).After(note.Since) {
+			continue
+		}
+		if _, err := b.o.Till.PayBack(ctx, "second/"+paid.Invoice, paid.Invoice); err != nil {
+			return err
+		}
+	}
+	return b.paidBack(note)
+}
+
+// paidBack notes that nothing is left to give back, and tells whoever runs the service.
+func (b *Background) paidBack(note service.Second) error {
+	if err := b.o.Main.SecondPaidBack(note.Subscription); err != nil {
+		return err
+	}
+	b.tellSecond(note)
+	return nil
+}
+
+// tellSecond writes the email about one that was ended. It asks nothing of Stripe: where the
+// email doesn't go out, the note stays and it is tried again.
+func (b *Background) tellSecond(note service.Second) {
+	if b.toRunner("the email about a second subscription", secondEmail(note.Organization)) {
+		b.say("the note of a second subscription", note.Organization, b.o.Main.SecondTold(note.Subscription))
+	}
 }
 
 // nextMonth is when the month of t is over (UTC).
@@ -370,29 +417,19 @@ func (b *Background) toRunner(what string, e email) bool {
 func (b *Background) warn(kind string, e email) {
 	b.till.warning <- struct{}{}
 	defer func() { <-b.till.warning }()
-	told, err := b.o.Main.NewsToLookAt(toldOfTrouble)
-	if err == nil && !slices.ContainsFunc(told, func(n pay.News) bool { return n.Kind == kind }) {
+	warned, err := b.o.Main.Warned(kind)
+	if err == nil && !warned {
 		if !b.toRunner("the email about a trouble with Stripe", e) {
 			return
 		}
-		err = b.o.Main.NoteNews(pay.News{ID: kind + "/" + uuid.NewString(), Kind: kind, About: toldOfTrouble, At: b.now()})
+		err = b.o.Main.NoteWarned(kind)
 	}
 	b.say("the note of a trouble with Stripe", "", err)
 }
 
 // mended forgets that whoever runs the service was told of a trouble.
 func (b *Background) mended(kind string) {
-	told, err := b.o.Main.NewsToLookAt(toldOfTrouble)
-	var ids []string
-	for _, one := range told {
-		if one.Kind == kind {
-			ids = append(ids, one.ID)
-		}
-	}
-	if err == nil && len(ids) > 0 {
-		err = b.o.Main.NewsLookedAt(ids...)
-	}
-	b.say("the note of a trouble with Stripe", "", err)
+	b.say("the note of a trouble with Stripe", "", b.o.Main.WarningOver(kind))
 }
 
 // marked keeps when Stripe first had no such subscription for an organization, and says
@@ -552,7 +589,12 @@ func (b *Background) lookAtCustomers(ctx context.Context) {
 		}
 	}()
 	all, err := b.o.Main.NewsToLookAt(pay.ACustomer)
-	if err != nil || len(all) == 0 {
+	if err != nil {
+		said(err)
+		return
+	}
+	noted, err := b.o.Main.Seconds()
+	if err != nil {
 		said(err)
 		return
 	}
@@ -568,13 +610,6 @@ func (b *Background) lookAtCustomers(ctx context.Context) {
 	for _, n := range all {
 		if ctx.Err() != nil {
 			return
-		}
-		if n.Kind == secondKind {
-			if release, ok := b.turnAt(ctx, n.Organization); ok {
-				said(b.endSecond(ctx, n))
-				release()
-			}
-			continue
 		}
 		customer := n.Customer
 		if customer == "" && n.Organization == "" && n.Payment != "" {
@@ -618,6 +653,24 @@ func (b *Background) lookAtCustomers(ctx context.Context) {
 		}
 	}
 
+	// What is left to do with a second subscription: an email that didn't go out asks nothing
+	// of Stripe, and for money that isn't back the organization is looked at.
+	owes := map[string]bool{}
+	for _, note := range noted {
+		if note.PaidBack {
+			if release, ok := b.turnAt(ctx, note.Organization); ok {
+				b.tellSecond(note)
+				release()
+			}
+			continue
+		}
+		owes[note.Organization] = true
+		if _, known := hints[note.Organization]; !known {
+			order, hints[note.Organization] = append(order, note.Organization), nil
+		}
+		hints[note.Organization] = append(hints[note.Organization], note.Customer)
+	}
+
 	failed := map[string]bool{}
 	var gone []string
 	for _, organization := range order {
@@ -627,6 +680,9 @@ func (b *Background) lookAtCustomers(ctx context.Context) {
 		switch _, err := b.o.Main.Standing(organization); {
 		case errors.Is(err, service.ErrNotFound):
 			gone = append(gone, organization)
+			if owes[organization] {
+				_ = b.look(ctx, organization, why{}) // said by the look, and noted until it is done
+			}
 		case err != nil:
 			said(err)
 			failed[organization] = true

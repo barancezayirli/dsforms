@@ -204,6 +204,23 @@ CREATE TABLE IF NOT EXISTS subscription_extras (
 );
 CREATE INDEX IF NOT EXISTS idx_subscription_extras_extra ON subscription_extras(extra);
 
+-- What of Stripe has to outlive a stop (outlives.go): a second subscription that is ended and
+-- paid back, and the troubles that whoever runs the service was told of.
+CREATE TABLE IF NOT EXISTS second_subscriptions (
+    subscription TEXT PRIMARY KEY,
+    customer     TEXT NOT NULL,
+    organization TEXT NOT NULL, -- no reference: it is owed also when that one is gone
+    since        INTEGER NOT NULL, -- when the one that stands began
+    noted_at     DATETIME NOT NULL,
+    paid_back    INTEGER NOT NULL DEFAULT 0,
+    told         INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS stripe_warnings (
+    trouble TEXT PRIMARY KEY,
+    told_at DATETIME NOT NULL
+);
+
 -- The organizations that an owner deleted (deleted.go). Kept when the rest of them is gone.
 CREATE TABLE IF NOT EXISTS deleted_organizations (
     id         TEXT PRIMARY KEY,
