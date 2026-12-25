@@ -95,6 +95,41 @@ func TestWhatIsPressedWhileStripeIsAwayIsDoneLater(t *testing.T) { // PAY-AC25, 
 	}
 }
 
+// TestCancelledAndKeptWhileStripeIsAway, or the other way round, by two owners: the later one
+// holds, though Stripe has heard of neither when it is pressed.
+func TestCancelledAndKeptWhileStripeIsAway(t *testing.T) { // PAY-AC25, PAY-AC32, PAY-R16, design E4, E7, E9
+	t.Parallel()
+	for what, one := range map[string]struct {
+		before      []string // what is noted, nil for nothing and empty for the end
+		first, then func(*visitor) answer
+		want        string
+	}{
+		"cancelled, then kept": {nil, toCancel, toKeep, "Email, Small"},
+		"kept, then cancelled": {[]string{}, toKeep, toCancel, "Email, Small; then nothing"},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			c := aPayerWithMail(t, midMarch(), "small", "mail")
+			if one.before != nil {
+				c.notes(one.before...)
+			}
+			ada, mia := c.owner(), c.as(c.mia, c.acme)
+			mended := c.stripe.Breaks("* *", stripetest.Away)
+			c.lands(ada, one.first(ada))
+			c.passes(time.Minute)
+			c.lands(mia, one.then(mia))
+			mended()
+			c.passes(time.Minute)
+			c.behind.LookAtStripe(t.Context()) // with no news
+			c.settled()
+			ada = c.owner()
+			c.is("PAY-AC32 with Stripe back it has", c.saidThere(), one.want)
+			c.saysTheSame("with Stripe back", ada).saysNone(t, "PAY-AC25 with Stripe back", beingAsked)
+			c.agrees("PAY-AC25 with Stripe back", ada)
+		})
+	}
+}
+
 // TestACancellationThatComesTooLate: Stripe could not be reached until its month had turned. It
 // ends with the next month, which the page names, whoever runs the service and each owner are
 // told once, and nothing is paid back by itself. As with a smaller plan (T24, C1).
