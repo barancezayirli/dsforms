@@ -78,6 +78,8 @@ var callsOf = map[string][]call{
 	"GET /admin/account":           {{no: noID}},
 	"POST /admin/account/email":    {{no: noID}},
 	"POST /admin/account/password": {{no: noID}},
+	"GET /admin/account/delete":    {{no: noID}},
+	"POST /admin/account/delete":   {{no: noID}},
 
 	"GET /admin/forms":                {{no: noID}},
 	"GET /admin/forms/new":            {{no: noID}},
@@ -169,6 +171,7 @@ var callsOf = map[string][]call{
 	"GET /verify/done":       {{no: ofTheDoor}},
 	"GET /reset/done":        {{no: ofTheDoor}},
 	"GET /address/done":      {{no: ofTheDoor}},
+	"GET /account/deleted":   {{no: ofTheDoor}},
 	"GET /notify/done":       {{no: ofTheDoor}},
 	"GET /verify/":           {{no: oneIsSecret}},
 	"POST /verify/":          {{no: oneIsSecret}},
@@ -770,8 +773,9 @@ func withoutInMenu(body, id, name string) string {
 }
 
 // asWhoeverIsInBoth is an answer without what whoever owns the other one too is rightly told of
-// it: its line in the menu, its name and address where they choose one for an app, and that
-// they are led to it, with a word of it, when they left this one.
+// it: its line in the menu, its name and address where they choose one for an app or are asked
+// whether to leave both with their account, and that they are led to it, with a word of it, when
+// they left this one.
 func (w *twins) asWhoeverIsInBoth(o outcome) outcome {
 	const name = "Boxworks zz-box"
 	if path, _, _ := strings.Cut(o.path, "?"); strings.HasSuffix(path, "/admin/organization/leave") && o.to == rootOf(w.box)+"/admin" {
@@ -782,7 +786,7 @@ func (w *twins) asWhoeverIsInBoth(o outcome) outcome {
 		}
 	}
 	return o.with(func(text string) string {
-		if strings.HasPrefix(o.path, "/oauth/authorize") {
+		if path, _, _ := strings.Cut(o.path, "?"); strings.HasPrefix(path, "/oauth/authorize") || strings.HasSuffix(path, deletePage) {
 			return strings.NewReplacer(name, "", w.box, "").Replace(text)
 		}
 		return withoutInMenu(text, w.box, name)
