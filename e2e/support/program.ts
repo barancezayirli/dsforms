@@ -82,10 +82,28 @@ export function titlesOfTheService(): string[] {
   return wordy(lines.filter((line) => /\bTitle(:| =|, state|\s*\+=)/.test(line) && !line.includes('handler.Question{')).flatMap(quotedOn).filter((s) => /^[A-Z ].*[a-z]/.test(s)));
 }
 
-/** What the questions of the service say, each asked on a page too, for a browser without a script. */
+/**
+ * What the questions of the service say, each asked on a page too, for a browser without a script: all that stands in
+ * quotes from where one is made on, and each sentence that is made elsewhere for it. That is in the function that makes
+ * it, in one that gives it a text, however far off, and in a constant.
+ */
 export function questionsOfTheService(): string[] {
-  const from = files('.go').filter((f) => f.startsWith('internal/hosted/')).flatMap((f) => [...text(f).matchAll(/handler\.Question\{[\s\S]*?\n\}/g)].map((m) => m[0]));
-  return wordy(from.flatMap((one) => [...one.matchAll(/"([^"]*)"/g)].map((m) => m[1]!)));
+  const go = files('.go').filter((f) => f.startsWith('internal/hosted/')).map(text).join('\n');
+  const quoted = (s: string) => s.split('\n').filter((line) => !saysNothing.test(line)).flatMap((line) => [...line.matchAll(/"([^"]*)"/g)].map((m) => m[1]!));
+  const functions = [...go.matchAll(/^func (?:\([^)]*\) )?(\w+)\([^\n]*\{\n[\s\S]*?\n\}/gm)].map((m) => ({ name: m[1]!, all: m[0], givesText: /\)[^)]*\bstring\b[^)]*\)? \{$/.test(m[0].split('\n')[0]!) }));
+  const consts = [...go.matchAll(/^const (?:\([\s\S]*?\n\)|\w+ = "[^"\n]*")/gm)].map((m) => m[0]).join('\n');
+  const constants = [...consts.matchAll(/(\w+)\s*=\s*("[^"\n]*")/g)].map((m) => ({ name: m[1]!, all: m[2]! }));
+  const ask = functions.filter((f) => f.all.includes('handler.Question{'));
+  const made = new Set<{ name: string; all: string }>(ask);
+  for (const one of made) { // it grows while it is gone through
+    const bare = one.all.replace(/"[^"\n]*"/g, '""');
+    const [called, named] = [new Set(bare.match(/\w+(?=\()/g)), new Set(bare.match(/\w+/g))];
+    for (const f of [...functions.filter((f) => f.givesText && called.has(f.name)), ...constants.filter((c) => named.has(c.name))]) made.add(f);
+  }
+  return wordy([
+    ...ask.flatMap((f) => quoted(f.all.slice(f.all.indexOf('handler.Question{')))),
+    ...[...made].flatMap((f) => quoted(f.all)).filter((s) => /^[A-Z ].*[a-z]/.test(s)),
+  ]);
 }
 
 /** The names of all settings that the program reads. */

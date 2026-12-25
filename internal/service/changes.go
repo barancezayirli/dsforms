@@ -18,8 +18,9 @@ const (
 	ChangeMore = "more" // a bigger plan at once, which is paid for
 	ChangeLess = "less" // a smaller one from the next 1st
 	ChangeKeep = "keep" // what was noted for the plan is taken back
-	// ChangeLate is one that came too late for its month and is noted for the next one: Turn is the
-	// turn that was missed, and only the emails about it are left.
+	// ChangeLate is one that came too late for its month, and only the emails about it are left.
+	// Turn is the turn that was missed. Before is what was wanted from it on, Held what had begun,
+	// and After what is noted for the next 1st, nil where nothing is.
 	ChangeLate = "late"
 	// ChangeOwed is what could not be noted at Stripe after a bigger plan came to nothing: After
 	// is tried again at every look, until it is there or something else is chosen.
@@ -32,9 +33,6 @@ const (
 	ChangeUnread = "unread"
 	// ChangeDenied is one that Stripe refused at a look after the press: it only waits to be read.
 	ChangeDenied = "denied"
-	// ChangeLost is a plan that was kept, or chosen in the place of an end, too late: what was
-	// noted before has begun. Only the emails about it are left.
-	ChangeLost = "lost"
 )
 
 // PaidChange is what an owner chose to change and isn't finished. It is kept before Stripe is
@@ -181,4 +179,35 @@ func (m *Main) ThenInForce(organization, planID string, extraIDs []string, at ti
 		}
 	}
 	return plan.Effective(plans[i].Plan, extras, exception, at), nil
+}
+
+// StoppedExtras are the products of the extras that an owner stopped. A stop holds whatever is
+// chosen for the plan meanwhile, also where all of it was to end and is kept after all.
+func (m *Main) StoppedExtras(organization string) (products []string, err error) {
+	var kept string
+	err = m.db.QueryRow("SELECT s.products FROM stopped_extras s JOIN subscriptions b "+
+		"ON b.organization_id = s.organization_id AND b.subscription = s.subscription WHERE s.organization_id = ?", organization).Scan(&kept)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err == nil {
+		err = json.Unmarshal([]byte(kept), &products)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read which extras were stopped: %w", err)
+	}
+	return products, nil
+}
+
+// KeepStoppedExtras keeps them in the place of what was there, for an organization that pays.
+func (m *Main) KeepStoppedExtras(organization string, products []string) error {
+	text, err := json.Marshal(append([]string{}, products...))
+	if err != nil {
+		return fmt.Errorf("keep which extras were stopped: %w", err)
+	}
+	if _, err := m.db.Exec("INSERT OR REPLACE INTO stopped_extras (organization_id, subscription, products) "+
+		"SELECT organization_id, subscription, ? FROM subscriptions WHERE organization_id = ?", string(text), organization); err != nil {
+		return fmt.Errorf("keep which extras were stopped: %w", err)
+	}
+	return nil
 }

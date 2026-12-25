@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -22,6 +23,7 @@ import (
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/hosted"
 	"github.com/barancezayirli/formward/internal/orgs"
+	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
@@ -38,6 +40,7 @@ import (
 type buyer struct {
 	*shop
 	r      *running
+	till   *mayRefuse
 	people map[string]access.User
 	jars   map[string]map[string]string
 	frames handler.Base
@@ -66,7 +69,8 @@ func atTheTillOf(t *testing.T, by func(hosted.Till) hosted.Till, do func(t *test
 		s.goes(0)
 		b := &buyer{shop: s, people: map[string]access.User{}, jars: map[string]map[string]string{ada: {}, mia: {}, omar: {}},
 			frames: handler.Base{SecretKey: "zz-secret", BaseURL: "https://forms.example/", Templates: hosted.Frames(t), Hosted: true}}
-		b.r = s.starts(setup{till: by(s.client), polls: day, clock: time.Now})
+		b.till = &mayRefuse{Till: by(s.client)}
+		b.r = s.starts(setup{till: b.till, polls: day, clock: time.Now})
 		b.r.LookAtStripe(context.Background())
 		s.goes(time.Second)
 		s.by(func(m *service.Main) error {
@@ -97,6 +101,31 @@ func atTheTillOf(t *testing.T, by func(hosted.Till) hosted.Till, do func(t *test
 		s.goes(time.Second)
 		b.r.stops()
 	})
+}
+
+// mayRefuse is Stripe, which refuses to note anything for the 1st as long as the test says so.
+type mayRefuse struct {
+	hosted.Till
+	no atomic.Bool
+}
+
+func (m *mayRefuse) noting(does func() error) error {
+	if m.no.Load() {
+		return fmt.Errorf("zz: %w", pay.ErrRequest)
+	}
+	return does()
+}
+
+func (m *mayRefuse) ChangeLater(ctx context.Context, key, subscription string, prices []string) error {
+	return m.noting(func() error { return m.Till.ChangeLater(ctx, key, subscription, prices) })
+}
+
+func (m *mayRefuse) CancelAtEnd(ctx context.Context, key, subscription string) error {
+	return m.noting(func() error { return m.Till.CancelAtEnd(ctx, key, subscription) })
+}
+
+func (m *mayRefuse) KeepAsIs(ctx context.Context, key, subscription string) error {
+	return m.noting(func() error { return m.Till.KeepAsIs(ctx, key, subscription) })
 }
 
 // got is an answer: its page as it is read, and where it leads.
@@ -140,12 +169,17 @@ func (b *buyer) sendsAt(n int, who, method, path string, body io.Reader) (g got)
 			r.Get("/choose", page.ChoosePlan)
 			r.Get("/choose/{plan}", page.PayPage)
 			r.Post("/choose/{plan}", page.Pay)
+			r.Post("/choose/{plan}/card", page.Card)
+			r.Get("/extras/{extra}", page.Extra)
+			r.Post("/extras/{extra}", page.Extra)
+			r.Post("/extras/{extra}/card", page.ExtraCard)
+			r.Post("/extras/{extra}/stop", page.StopExtra)
+			r.Post("/extras/{extra}/keep", page.KeepExtra)
 			r.Get("/payment", page.Billing)
 			r.Get("/invoices/{invoice}", page.Invoice)
 			r.Post("/card", page.BillCard)
 			r.Post("/receipts", page.SendReceipts)
 			r.Post("/cancel", page.Cancel)
-			r.Post("/choose/{plan}/card", page.Card)
 			r.Post("/keep", page.Keep)
 		})
 		r.ServeHTTP(w, req)

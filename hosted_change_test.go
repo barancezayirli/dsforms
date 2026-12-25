@@ -265,13 +265,21 @@ func TestTwoPagesHaveTwoSums(t *testing.T) { // PAY-AC13, PAY-AC15, PAY-R9
 // fields made up, left out or taken from another page nothing is taken but what was named.
 func TestWhatAFormOfAChangeSendsNamesNoSum(t *testing.T) { // PAY-AC13, PAY-R5, PAY-R9
 	t.Parallel()
-	const day, small, huge = "2027-03-16", "small", "huge"
-	begins := func(t *testing.T) (c *counter, ada *visitor, o namedSum) {
-		c = aPayer(t, at(2027, 3, 16, 22, 0), small)
-		c.alsoSells(huge, "Huge", 5500, "formward=plan place=4 forms=90 users=90 submissions=9900 held_days=29 emails=900 agents=yes")
+	whatAFormSendsNamesNoSum(t, func(t *testing.T) (c *counter, ada *visitor, o namedSum) {
+		c = aPayer(t, at(2027, 3, 16, 22, 0), "small")
+		c.alsoSells("huge", "Huge", 5500, "formward=plan place=4 forms=90 users=90 submissions=9900 held_days=29 emails=900 agents=yes")
 		ada = c.owner()
 		return c, ada, c.offers(ada, "big")
-	}
+	}, onBig, func(c *counter, v *visitor) url.Values { return c.offers(v, "huge").form },
+		func(c *counter, v *visitor) url.Values { return c.offers(v, "big").form })
+}
+
+// whatAFormSendsNamesNoSum changes each field of a page that names a sum in each way. has is what
+// Acme has where the form as it is was obeyed, another the form of something else that is sold,
+// and the same that of the same page for somebody else.
+func whatAFormSendsNamesNoSum(t *testing.T, begins func(t *testing.T) (*counter, *visitor, namedSum), has string, another, same func(c *counter, v *visitor) url.Values) {
+	t.Helper()
+	const day = "2027-03-16"
 	c, ada, o := begins(t)
 	turn := at(2027, 4, 1, 9, 59).Unix()
 	secrets := regexp.MustCompile(`price_|cus_|sub_|https?:`)
@@ -285,12 +293,11 @@ func TestWhatAFormOfAChangeSendsNamesNoSum(t *testing.T) { // PAY-AC13, PAY-R5, 
 		}
 		sends[name+" is left out"] = func(_ *counter, o *namedSum) { o.form.Del(name) }
 		sends[name+" is there twice"] = func(_ *counter, o *namedSum) { o.form.Add(name, "zz") }
-		sends[name+" is that of a dearer plan"] = func(c *counter, o *namedSum) { o.form.Set(name, c.offers(c.owner(), huge).form.Get(name)) }
+		sends[name+" is that of something else"] = func(c *counter, o *namedSum) { o.form.Set(name, another(c, c.owner()).Get(name)) }
 		sends[name+" is that of another organization"] = func(c *counter, o *namedSum) {
-			c.stripe.Bought(c.box, stripetest.Good, c.price[small])
+			c.stripe.Bought(c.box, stripetest.Good, c.price["small"])
 			c.takesOver()
-			ben := c.as(c.ben, c.box)
-			o.form.Set(name, c.offerOn(ben, plainly(ben.at(c.payFor("big"))), upgradeFor).form.Get(name))
+			o.form.Set(name, same(c, c.as(c.ben, c.box)).Get(name))
 		}
 		if len(values[0]) > 3 {
 			sends[name+" has one letter changed"] = func(_ *counter, o *namedSum) {
@@ -302,7 +309,7 @@ func TestWhatAFormOfAChangeSendsNamesNoSum(t *testing.T) { // PAY-AC13, PAY-R5, 
 	}
 	sends["all is made up"] = func(c *counter, o *namedSum) {
 		for name, value := range map[string]string{"at": fmt.Sprint(turn), "moment": fmt.Sprint(turn), "now": fmt.Sprint(turn), "proration_date": fmt.Sprint(turn), "until": "2027-04-01", "today": "1", "sum": "1", "amount": "1", "cents": "1", "monthly": "1",
-			"currency": "jpy", "price": c.price["start"], "prices": c.price["start"], "subscription": "sub_never", "customer": "cus_never", "organization": c.box, "by": c.ben.ID, "wish": "zz", "key": "zz", "plan": c.product[small], "extra": c.product["mail"]} {
+			"currency": "jpy", "price": c.price["start"], "prices": c.price["start"], "subscription": "sub_never", "customer": "cus_never", "organization": c.box, "by": c.ben.ID, "wish": "zz", "key": "zz", "plan": c.product["small"], "extra": c.product["mail"]} {
 			o.form.Set(name, value)
 		}
 		o.path += "?at=" + fmt.Sprint(turn) + "&today=1&price=" + c.price["start"]
@@ -319,7 +326,7 @@ func TestWhatAFormOfAChangeSendsNamesNoSum(t *testing.T) { // PAY-AC13, PAY-R5, 
 				t.Fatalf("PAY-R9 it is answered %d, to %q", a.status, a.to)
 			}
 			switch more := c.billed()[len(had):]; {
-			case len(more) == 1 && more[0] == o.today && c.has(c.acme) == onBig: // what was sent decided nothing
+			case len(more) == 1 && more[0] == o.today && c.has(c.acme) == has: // what was sent decided nothing
 			case len(more) > 0 || c.saidThere() != was:
 				t.Errorf("PAY-AC13 the page named %d, taken is %v, and Stripe has %s", o.today, more, c.saidThere())
 			}
@@ -327,8 +334,55 @@ func TestWhatAFormOfAChangeSendsNamesNoSum(t *testing.T) { // PAY-AC13, PAY-R5, 
 			c.agrees("PAY-AC13", ada)
 		})
 	}
+	for name, values := range o.form {
+		if len(values[0]) > 20 {
+			t.Run(name+" has a letter changed anywhere", func(t *testing.T) {
+				t.Parallel()
+				changedAnywhere(t, name, begins)
+			})
+		}
+	}
 	if done, a := c.presses("as it was", ada, o); !done { // or none of this tests anything
 		t.Errorf("PAY-AC13 the form as it is does nothing: %.500s", mainOf(a).words)
+	}
+}
+
+// changedAnywhere changes a long value of such a form in some sixty places, one after another.
+// Whatever is in it, it was made by the service and is obeyed whole or not at all. Its last letter
+// may have a part that says nothing. A value that isn't needed may be anything.
+func changedAnywhere(t *testing.T, name string, begins func(t *testing.T) (*counter, *visitor, namedSum)) {
+	t.Helper()
+	c, ada, o := begins(t)
+	without := maps.Clone(o.form)
+	delete(without, name)
+	taken := func(form url.Values) []int64 {
+		had := len(c.billed())
+		ada.post(o.path, form)
+		return c.billed()[had:]
+	}
+	if len(taken(without)) > 0 {
+		return
+	}
+	value, obeyed := o.form.Get(name), 0
+	for at := 0; at < len(value); at += 1 + len(value)/60 {
+		letters := []byte(value)
+		if letters[at] == 'a' {
+			letters[at] = 'b'
+		} else {
+			letters[at] = 'a'
+		}
+		form := maps.Clone(o.form)
+		form[name] = []string{string(letters)}
+		if sums := taken(form); len(sums) == 0 {
+			continue
+		} else if len(sums) > 1 || sums[0] != o.today {
+			t.Fatalf("PAY-R9 with letter %d of %q changed %v is taken, and the page named %d", at, name, sums, o.today)
+		}
+		if obeyed++; obeyed > 2 {
+			t.Fatalf("PAY-R9 %q is obeyed with letters changed, the last one is %d of %d", name, at, len(value))
+		}
+		c, ada, o = begins(t)
+		value = o.form.Get(name)
 	}
 }
 

@@ -286,6 +286,14 @@ CREATE TABLE IF NOT EXISTS changes (
     held            TEXT NOT NULL DEFAULT 'null' -- the prices that were paid when it was chosen
 );
 
+-- The extras that an owner stopped, by their products (changes.go): a stop is of the
+-- subscription in which it was chosen.
+CREATE TABLE IF NOT EXISTS stopped_extras (
+    organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+    subscription    TEXT NOT NULL,
+    products        TEXT NOT NULL
+);
+
 -- How many emails about messages and to waitlists were counted in a month (emails_used.go).
 CREATE TABLE IF NOT EXISTS emails_used (
     organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,

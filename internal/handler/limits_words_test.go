@@ -85,8 +85,9 @@ func TestTheWordsOfPaying(t *testing.T) { // PAY-AC7, PAY-AC16, plan.choose.done
 	for has, want := range map[[4]int]string{
 		{}:                "",
 		{0, 0, 0, 5000}:   "5,000 emails",
-		{1, 1, 1, 1}:      "1 form and 1 user and 1 submission and 1 email",
+		{1, 1, 1, 1}:      "1 form, 1 user, 1 submission and 1 email",
 		{2, 0, 1000, 0}:   "2 forms and 1,000 submissions",
+		{5, 5, 5000, 0}:   "5 forms, 5 users and 5,000 submissions", // D2
 		{0, 12, 0, 43210}: "12 users and 43,210 emails",
 	} {
 		if got := Gives(has[0], has[1], has[2], has[3]); got != want {

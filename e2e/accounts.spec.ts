@@ -251,12 +251,16 @@ const unseen: Record<string, string> = {
   'It worked for 7 days. Ask': 'a week has to pass; TestALinkThatNoLongerWorks lets it pass',
   'to send it again.': 'as the one before',
   'We are sending a link to':'the mail server has to be slow; the test after this one has one that is',
-  // Two emails, and no page has their words. They go out after a month has turned with Stripe away, and the clock here is the real one.
-  ...Object.fromEntries(['was to go down to', 'It goes down on', 'was to stop for', 'It stops on', 'was charged as before.', 'now. Write to', 'and we will put this right.']
+  // The emails about a turn that was missed, and no page has their words. They go out after a month has turned with Stripe away, and the clock here is the real one.
+  ...Object.fromEntries(['Your plan changes a month later', 'was to go down to', 'It goes down on', 'was to stop for', 'It stops on', 'We could not reach our payment provider in time, so', 'was charged as before.', 'now.', 'Write to',
+    'and we will put this right.']
     .map((words) => [words, 'the email about a change that came too late: TestAChoiceThatStripeHearsOfTooLate reads all of it'])),
-  ...Object.fromEntries(['Your plan could not be kept', 'chose before', 'to go on with a plan. We could not reach our payment provider in time, so', 'The plan has ended.',
-    'plan now. You can choose a plan again on the page of your plan.', 'See your plan']
+  ...Object.fromEntries(['Your plan could not be kept', 'chose before', 'to go on with a plan.', 'The plan has ended.', 'plan now.', 'You can choose a plan again on the page of your plan.', 'See your plan']
     .map((words) => [words, 'the email about a plan that was kept too late: TestAPlanThatIsKeptTooLate reads all of it'])),
+  ...Object.fromEntries(['could not be kept', 'to keep', 'You can add it again on the page of your plan.']
+    .map((words) => [words, 'the email about an extra that was kept too late: TestAnExtraThatIsKeptTooLateStaysOver reads all of it'])),
+  ...Object.fromEntries(['was to stop on', 'It changes on', 'The plan that was chosen last could not be put back: it is on the', 'stopped as was noted before, and nothing is charged for it.']
+    .map((words) => [words, 'the email about two choices that came too late: TestTwoChoicesThatCameTooLateAreToldInOneEmail reads all of it'])),
 };
 
 // An install shows none of this, so its lists leave it out (pages.spec.ts, no-script.spec.ts): this comes to all of it.
