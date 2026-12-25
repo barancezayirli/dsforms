@@ -13,6 +13,7 @@ import (
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/pay"
+	"github.com/barancezayirli/formward/internal/roles"
 )
 
 // A payment that is missing, as its owners see it (design E11, E32, E33): the notice on every
@@ -160,6 +161,10 @@ func (o *Organization) cameBack(w http.ResponseWriter, r *http.Request, mark str
 		}
 		now = o.Behind.now()
 	}
+	r, ok := o.anew(w, r, roles.ChangePlan)
+	if !ok {
+		return
+	}
 	since, _ := strconv.ParseInt(mark, 10, 64)
 	switch {
 	case missing(standing, now):
@@ -283,6 +288,10 @@ func (o *Organization) Press(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if page != "" {
+			r, ok := o.anew(w, r, roles.ChangePlan)
+			if !ok {
+				return
+			}
 			http.Redirect(w, r, page, http.StatusSeeOther)
 			return
 		}
@@ -292,6 +301,10 @@ func (o *Organization) Press(w http.ResponseWriter, r *http.Request) {
 	now, err := o.Main.Standing(o.ID)
 	if err != nil {
 		o.Broke(w, err)
+		return
+	}
+	r, ok = o.anew(w, r, roles.ChangePlan)
+	if !ok {
 		return
 	}
 	switch {
@@ -351,6 +364,9 @@ func (o *Organization) FixCard(w http.ResponseWriter, r *http.Request) {
 	}
 	back := strings.TrimRight(o.BaseURL, "/") + fixPage(o.Root) + "?" + cameFrom + "=" + strconv.FormatInt(standing.Failed.Unix(), 10)
 	url, err := o.till().CardPage(ctx, standing.Customer, back)
+	if r, ok = o.anew(w, r, roles.ChangePlan); !ok {
+		return
+	}
 	if err != nil {
 		o.unanswered("the page of the card", err)
 		o.back(w, r, fixPage(o.Root), "error", "The payment page does not open right now. Try again in a few minutes.")
