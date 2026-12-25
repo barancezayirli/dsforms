@@ -229,10 +229,7 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) e
 	if err := b.o.Main.Settle(organization, pay.Stands(chosen, asked)); err != nil {
 		return err
 	}
-	since := began(chosen)
-	if len(chosen.Payments) == 0 {
-		since = asked
-	}
+	since := chosen.Began
 	var ended []error
 	for _, one := range others {
 		ended = append(ended, b.second(ctx, organization, one, since))
@@ -253,7 +250,7 @@ func counts(found []pay.Subscription, kept string) (chosen pay.Subscription, oth
 			return 1
 		}
 		slices.SortStableFunc(paid, func(a, b pay.Subscription) int {
-			return cmp.Or(behind(a)-behind(b), began(a).Compare(began(b)))
+			return cmp.Or(behind(a)-behind(b), a.Began.Compare(b.Began))
 		})
 		return paid[0], paid[1:]
 	}
@@ -269,18 +266,6 @@ func counts(found []pay.Subscription, kept string) (chosen pay.Subscription, oth
 		}
 	}
 	return found[0], nil
-}
-
-// began is when the first payment that is named of a subscription was made, and far ahead for
-// one of which none is.
-func began(s pay.Subscription) time.Time {
-	first := time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
-	for _, one := range s.Payments {
-		if one.At.Before(first) {
-			first = one.At
-		}
-	}
-	return first
 }
 
 // subscriptions are all of a customer, or all of Stripe's list for "": page by page, and all

@@ -129,7 +129,7 @@ func paidUntil(s *stripe.Subscription) time.Time {
 // change that waits.
 func summary(s *stripe.Subscription) pay.Subscription {
 	out := pay.Subscription{ID: s.ID, Organization: s.Metadata[metaOrganization], State: state(s.Status), Word: string(s.Status),
-		PaidUntil: paidUntil(s), EndsAt: moment(s.CancelAt), EndedAt: moment(s.EndedAt)}
+		Began: moment(s.StartDate), PaidUntil: paidUntil(s), EndsAt: moment(s.CancelAt), EndedAt: moment(s.EndedAt)}
 	if s.Customer != nil {
 		out.Customer = s.Customer.ID
 	}
