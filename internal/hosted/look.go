@@ -967,7 +967,7 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 }
 
 // differs says whether Stripe's list says anything else of an organization than what is kept:
-// its state, its prices, its end or a change that waits.
+// its state, the month that runs, its prices, its end or a change that waits.
 func (b *Background) differs(kept pay.Standing, listed []pay.Subscription) (bool, error) {
 	going := slices.DeleteFunc(slices.Clone(listed), func(s pay.Subscription) bool { return s.State == pay.Ended })
 	sold, err := b.sold(going)
@@ -988,7 +988,7 @@ func (b *Background) differs(kept pay.Standing, listed []pay.Subscription) (bool
 		slices.Sort(out)
 		return out
 	}
-	return now.Subscription != kept.Subscription || now.State != kept.State || !now.NextAt.Equal(kept.NextAt) ||
+	return now.Subscription != kept.Subscription || now.State != kept.State || !now.PaidUntil.Equal(kept.PaidUntil) || !now.NextAt.Equal(kept.NextAt) ||
 		!slices.Equal(ids(now.Prices), ids(kept.Prices)) || !slices.Equal(ids(now.Next), ids(kept.Next)), nil
 }
 

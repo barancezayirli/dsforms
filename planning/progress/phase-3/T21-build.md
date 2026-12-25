@@ -22,6 +22,8 @@
 - Only a round believes that a subscription is gone; a mark is of one night. The mark is in memory.
 - The night asks by id about those whose entry in the list differs, the marked ones and a seventh.
 - A list entry has of a price that is noted for later the id alone.
+- A comparison asks: what the list says other than what is kept (also the running month), and one in
+  seven by its id. Failed ones are asked last (in_turn.go, in memory).
 - Deleting what waits, for one that may have paid, is put off until the comparison has settled it
   (put_off.go). The nights in a row are rows of `stripe_warnings`, one per day. Held ones aren't put off.
 
