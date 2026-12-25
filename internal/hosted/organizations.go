@@ -191,7 +191,7 @@ func leaving(organization string, names []string) handler.Question {
 	return handler.Question{Title: "Leave " + handler.Isolate(organization) + "?",
 		Text: "You lose access at once, and your tokens and connected apps for it end. Invites you sent that still wait end too. Its forms and messages stay." +
 			willStop("Your", names),
-		Yes: "Leave " + handler.Isolate(organization)}
+		Yes: "Leave"}
 }
 
 // Settings shows the organization: to owners and admins with what they may change.

@@ -30,9 +30,9 @@
     {{else}}
     <p class="card-body">You lose access to its messages at once.</p>
     <form method="POST" action="{{$.Root}}/admin/organization/leave"
-          data-confirm-title="{{.Ask.Title}}" data-confirm="{{.Ask.Text}}">
+          data-confirm-title="{{.Ask.Title}}" data-confirm="{{.Ask.Text}}" data-confirm-yes="{{.Ask.Yes}}">
       <input type="hidden" name="ask" value="first" data-ask>
-      <button class="btn btn-secondary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-sign-out"/></svg><span class="rule-word">Leave {{isolate .Name}}</span></button>
+      <button class="btn btn-secondary" type="submit" title="Leave {{isolate .Name}}"><svg class="i" aria-hidden="true"><use href="#ph-sign-out"/></svg><span class="btn-words"><span>Leave </span><span class="truncate" dir="auto">{{.Name}}</span></span></button>
     </form>
     {{end}}
   </div>
