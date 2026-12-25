@@ -754,7 +754,7 @@ func (o *Organization) Keep(w http.ResponseWriter, r *http.Request) {
 	}
 	now := o.Behind.now()
 	if billing && t.standing.Subscription != "" && !t.live(now) {
-		o.back(w, r, o.billingPage(), "error", "Your plan has ended.")
+		o.back(w, r, o.billingPage(), "error", planHasEnded)
 		return
 	}
 	// The page of payment takes back the end of an extra alone too, where no plan is noted.

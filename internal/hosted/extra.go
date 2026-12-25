@@ -462,7 +462,7 @@ func (o *Organization) ExtraCard(w http.ResponseWriter, r *http.Request) {
 func (o *Organization) StopExtra(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "extra")
 	if !handler.Unasked(r) {
-		o.inTurn(w, r, id, true)
+		o.extraPress(w, r, id, true)
 		return
 	}
 	t, err := o.terms()
@@ -486,10 +486,10 @@ func (o *Organization) StopExtra(w http.ResponseWriter, r *http.Request) {
 
 // KeepExtra takes back that an extra stops, while its month runs.
 func (o *Organization) KeepExtra(w http.ResponseWriter, r *http.Request) {
-	o.inTurn(w, r, chi.URLParam(r, "extra"), false)
+	o.extraPress(w, r, chi.URLParam(r, "extra"), false)
 }
 
-func (o *Organization) inTurn(w http.ResponseWriter, r *http.Request, id string, stop bool) {
+func (o *Organization) extraPress(w http.ResponseWriter, r *http.Request, id string, stop bool) {
 	ctx, done := o.forStripe(r, payTime)
 	defer done()
 	// Where Stripe doesn't answer, what was chosen is written down all the same.

@@ -37,6 +37,9 @@ func (o *Organization) billingPage() string { return o.Root + "/admin/plan/payme
 // notReached is said where Stripe didn't answer a press, and so nothing is known of what holds.
 const notReached = "We can't reach our payment provider right now. Look again in a few minutes."
 
+// planHasEnded is said on the page of payment to whoever presses a button of a plan that is over.
+const planHasEnded = "Your plan has ended."
+
 // ends says that nothing is paid after the month that runs.
 func ends(s pay.Standing) bool {
 	return len(s.Next) == 0 && !s.NextAt.IsZero() && !s.NextAt.After(s.PaidUntil)
@@ -295,6 +298,11 @@ func (o *Organization) Invoice(w http.ResponseWriter, r *http.Request) {
 		o.NotFound(w, r)
 		return
 	}
+	// Stripe may have taken its time: whoever was let in may be an owner no more.
+	if err := o.stillMay(r); err != nil {
+		o.failed(w, r, err)
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	http.Redirect(w, r, all[i].PDF, http.StatusSeeOther)
 }
@@ -313,14 +321,34 @@ func (o *Organization) payer(w http.ResponseWriter, r *http.Request) (standing p
 	return standing, false
 }
 
+// inTurn takes the turn for a press of the page of payment, and asks in it what the front door
+// asked (payTurn). ok is false where the answer is given.
+func (o *Organization) inTurn(ctx context.Context, w http.ResponseWriter, r *http.Request) (release func(), ok bool) {
+	release, err := o.payTurn(ctx, r, o.Behind.till.looks, nil)
+	switch {
+	case errors.Is(err, errNoTurn):
+		o.back(w, r, o.billingPage(), "error", couldNotBe)
+	case err != nil:
+		o.failed(w, r, err)
+	default:
+		return release, true
+	}
+	return release, false
+}
+
 // BillCard sends an owner to Stripe's page of the card, which leads back to ours.
 func (o *Organization) BillCard(w http.ResponseWriter, r *http.Request) {
+	ctx, done := o.forStripe(r, payTime)
+	defer done()
+	release, ok := o.inTurn(ctx, w, r)
+	defer release()
+	if !ok {
+		return
+	}
 	standing, ok := o.payer(w, r)
 	if !ok {
 		return
 	}
-	ctx, done := o.forStripe(r, payTime)
-	defer done()
 	url, err := o.till().CardPage(ctx, standing.Customer, strings.TrimRight(o.BaseURL, "/")+o.billingPage()+"?from="+fromCard)
 	if err != nil {
 		o.unanswered("the page of the card", err)
@@ -332,12 +360,17 @@ func (o *Organization) BillCard(w http.ResponseWriter, r *http.Request) {
 
 // SendReceipts has the receipts go to whoever presses, and nowhere that a form names.
 func (o *Organization) SendReceipts(w http.ResponseWriter, r *http.Request) {
+	ctx, done := o.forStripe(r, payTime)
+	defer done()
+	release, ok := o.inTurn(ctx, w, r)
+	defer release()
+	if !ok {
+		return
+	}
 	standing, ok := o.payer(w, r)
 	if !ok {
 		return
 	}
-	ctx, done := o.forStripe(r, payTime)
-	defer done()
 	user, _ := auth.UserFromContext(r.Context())
 	if err := o.till().SendReceipts(ctx, standing.Customer, user.Username); err != nil {
 		o.unanswered("where the receipts go", err)
