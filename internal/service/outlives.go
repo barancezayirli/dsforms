@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -15,18 +16,29 @@ import (
 // Second is a subscription that an organization paid for beside another one.
 type Second struct {
 	Subscription, Customer, Organization string
-	Since                                time.Time // when another one began to be paid for the same days (pay.PaidTwice)
+	Since                                time.Time // when another one began to be paid for the same days
 	At                                   time.Time // when it was noted first
 	PaidBack, Told                       bool
 	Back                                 pay.Money // what came back, where PaidBack
+	// Owed is what is to be back of each invoice, nil while that isn't worked out.
+	Owed map[string]pay.Money
 }
 
 // NoteSecond keeps that one is to be ended, before anything is done. Noted again it stays as it
-// is, with what was done of it.
+// is, with what was done of it: only what is owed of it is taken where none was kept yet, so that
+// it is worked out once.
 func (m *Main) NoteSecond(s Second) error {
-	_, err := m.db.Exec("INSERT INTO second_subscriptions (subscription, customer, organization, since, noted_at) "+
-		"VALUES (?, ?, ?, ?, ?) ON CONFLICT (subscription) DO NOTHING",
-		s.Subscription, s.Customer, s.Organization, inNanos(s.Since), dbconn.Timestamp(m.now()))
+	owed := ""
+	if s.Owed != nil {
+		text, err := json.Marshal(s.Owed)
+		if err != nil {
+			return fmt.Errorf("note a second subscription: %w", err)
+		}
+		owed = string(text)
+	}
+	_, err := m.db.Exec("INSERT INTO second_subscriptions (subscription, customer, organization, since, noted_at, owed) "+
+		"VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (subscription) DO UPDATE SET owed = excluded.owed WHERE second_subscriptions.owed = ''",
+		s.Subscription, s.Customer, s.Organization, inNanos(s.Since), dbconn.Timestamp(m.now()), owed)
 	if err != nil {
 		return fmt.Errorf("note a second subscription: %w", err)
 	}
@@ -37,10 +49,14 @@ func (m *Main) NoteSecond(s Second) error {
 func (m *Main) Seconds() ([]Second, error) {
 	out, err := dbconn.All(m.db, func(sc dbconn.RowScanner) (s Second, err error) {
 		var since int64
-		err = sc.Scan(&s.Subscription, &s.Customer, &s.Organization, &since, &s.At, &s.PaidBack, &s.Told, &s.Back.Amount, &s.Back.Currency)
+		var owed string
+		err = sc.Scan(&s.Subscription, &s.Customer, &s.Organization, &since, &s.At, &s.PaidBack, &s.Told, &s.Back.Amount, &s.Back.Currency, &owed)
+		if err == nil && owed != "" {
+			err = json.Unmarshal([]byte(owed), &s.Owed)
+		}
 		s.Since = fromNanos(since)
 		return s, err
-	}, "SELECT subscription, customer, organization, since, noted_at, paid_back, told, back_cents, back_currency FROM second_subscriptions "+
+	}, "SELECT subscription, customer, organization, since, noted_at, paid_back, told, back_cents, back_currency, owed FROM second_subscriptions "+
 		"WHERE paid_back = 0 OR told = 0 ORDER BY noted_at, rowid LIMIT ?", mostNews)
 	if err != nil {
 		return nil, fmt.Errorf("list the second subscriptions: %w", err)

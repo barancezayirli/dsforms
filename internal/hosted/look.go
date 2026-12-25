@@ -223,13 +223,9 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) e
 		return err
 	}
 	b.letInNow(organization)
-	// Each is counted against all that go before it, the one that stands first: days that two of
-	// those that end had in common would else stay paid twice.
-	before := []pay.Subscription{chosen}
 	var ended []error
 	for _, one := range others {
-		ended = append(ended, b.second(ctx, organization, one, paidBeside(one, before)))
-		before = append(before, one)
+		ended = append(ended, b.second(ctx, organization, one))
 	}
 	return errors.Join(ended...)
 }
@@ -246,32 +242,6 @@ func (b *Background) sold(all []pay.Subscription) (out []pay.Subscription, err e
 		}
 	}
 	return out, nil
-}
-
-// farOff is an end that is after every payment.
-var farOff = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
-
-// paidBeside is from when on days of one are paid for by one of these too: the first day of the
-// earliest of their payments that shares days with one of its own, zero where none does. One that
-// began earlier and never paid for those days counts for nothing.
-func paidBeside(one pay.Subscription, others []pay.Subscription) (since time.Time) {
-	for _, other := range others {
-		payments := other.Payments
-		// Where Stripe names no payment of one that is active, its month is paid all the same,
-		// since it began. A late one has no such month.
-		if len(payments) == 0 && other.State == pay.Active {
-			payments = []pay.Payment{{From: other.Began, Until: farOff, Sum: pay.Money{Amount: 1}}}
-		}
-		for _, theirs := range payments {
-			shares := slices.ContainsFunc(one.Payments, func(own pay.Payment) bool {
-				return theirs.From.Before(own.Until) && own.From.Before(theirs.Until)
-			})
-			if theirs.Sum.Amount > 0 && shares && (since.IsZero() || theirs.From.Before(since)) {
-				since = theirs.From
-			}
-		}
-	}
-	return since
 }
 
 // counts is which of an organization's subscriptions says how it stands, and those that are
@@ -336,10 +306,10 @@ func (b *Background) theirs(ctx context.Context, customer string) ([]pay.Subscri
 }
 
 // second ends a subscription that is paid beside one that goes before it, and gives back what was
-// paid for the days that both are paid for, from since on. The note of it is written first,
-// in the organization's turn, as all of this is.
-func (b *Background) second(ctx context.Context, organization string, one pay.Subscription, since time.Time) error {
-	note := service.Second{Subscription: one.ID, Customer: one.Customer, Organization: organization, Since: since}
+// paid for days that another one paid for too, and for those after its end. The note of it is
+// written first, in the organization's turn, as all of this is.
+func (b *Background) second(ctx context.Context, organization string, one pay.Subscription) error {
+	note := service.Second{Subscription: one.ID, Customer: one.Customer, Organization: organization}
 	if err := b.o.Main.NoteSecond(note); err != nil {
 		return err
 	}
@@ -405,22 +375,97 @@ func (b *Background) owed(ctx context.Context, organization string) error {
 	return errors.Join(failed...)
 }
 
-// payBack gives back the days of one that has ended that were paid for twice. Each step can be
-// done twice.
+// paidBeside are the payments of the organization's other subscriptions, those of every customer
+// that it is known to have, the ended ones too. What is owed of one and not given back yet counts
+// as back. One that can't be read fails all of it: a sum that is worked out without it would stay.
+func (b *Background) paidBeside(ctx context.Context, organization string, but pay.Subscription) (out []pay.Payment, err error) {
+	kept, err := b.o.Main.Standing(organization)
+	if err != nil && !errors.Is(err, service.ErrNotFound) {
+		return nil, err
+	}
+	notes, err := b.seconds(organization)
+	if err != nil {
+		return nil, err
+	}
+	customers := []string{but.Customer, kept.Customer}
+	ids := []string{kept.Subscription}
+	owed := map[string]pay.Money{} // by invoice
+	for _, note := range notes {
+		customers, ids = append(customers, note.Customer), append(ids, note.Subscription)
+		maps.Copy(owed, note.Owed)
+	}
+	slices.Sort(customers)
+	for _, customer := range slices.Compact(customers) {
+		if customer == "" {
+			continue
+		}
+		all, err := b.theirs(ctx, customer)
+		if err != nil {
+			return nil, err
+		}
+		for _, one := range all {
+			if one.Organization == organization {
+				ids = append(ids, one.ID)
+			}
+		}
+	}
+	slices.Sort(ids)
+	for _, id := range slices.Compact(ids) {
+		if id == "" || id == but.ID {
+			continue
+		}
+		one, err := b.o.Till.Subscription(ctx, id)
+		if errors.Is(err, pay.ErrMissing) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if one.Organization != organization {
+			continue
+		}
+		for _, payment := range one.Payments {
+			if back, is := owed[payment.Invoice]; is && back.Amount > payment.PaidBack.Amount {
+				payment.PaidBack = back
+			}
+			out = append(out, payment)
+		}
+	}
+	return out, nil
+}
+
+// payBack gives back what is owed for one that has ended. That is worked out once, and kept
+// before the first of it is given back: what becomes of the others meanwhile changes nothing of
+// it. Each step can be done twice.
 func (b *Background) payBack(ctx context.Context, note service.Second, ended pay.Subscription) error {
+	if note.Owed == nil {
+		beside, err := b.paidBeside(ctx, note.Organization, ended)
+		if err != nil {
+			return err
+		}
+		note.Owed = map[string]pay.Money{}
+		for _, paid := range ended.Payments {
+			if owed := pay.GoesBack(paid, ended.EndedAt, beside); owed.Amount > 0 {
+				note.Owed[paid.Invoice] = owed
+			}
+		}
+		if err := b.o.Main.NoteSecond(note); err != nil {
+			return err
+		}
+	}
 	for _, paid := range ended.Payments {
-		twice := pay.PaidTwice(paid, note.Since)
-		if twice.Amount <= 0 {
+		owed, is := note.Owed[paid.Invoice]
+		if !is {
 			continue
 		}
 		back := paid.PaidBack
-		if back.Amount < twice.Amount {
+		if back.Amount < owed.Amount {
 			var err error
-			if back, err = b.o.Till.PayBackPart(ctx, "second/"+paid.Invoice, paid.Invoice, twice); err != nil {
+			if back, err = b.o.Till.PayBackPart(ctx, "second/"+paid.Invoice, paid.Invoice, owed); err != nil {
 				return err
 			}
 		}
-		note.Back.Amount, note.Back.Currency = note.Back.Amount+back.Amount, twice.Currency
+		note.Back.Amount, note.Back.Currency = note.Back.Amount+back.Amount, owed.Currency
 	}
 	return b.paidBack(note)
 }

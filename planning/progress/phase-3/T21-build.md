@@ -1,8 +1,8 @@
 # T21 · build stage, with the strict review's findings (branch phase-3/T21-mend)
 
 ## Where it is
-- `pay.Stands` (standing.go): what counts, and what begins when (a 1st at 00:00 UTC). `pay.PaidTwice`
-  (twice.go): how much of a payment comes back where another subscription is paid for the same days.
+- `pay.Stands` (standing.go): what counts, and what begins when (a 1st at 00:00 UTC). `pay.GoesBack`
+  (twice.go): how much of a payment of an ended subscription comes back. Worked out once, kept in the note.
 - `service`: `Settle`, `Standing`, `KeepCustomer`, `Sold` (standing.go); `NoteDeleted`, `WasDeleted`
   (deleted.go); what outlives a stop, second subscriptions and warnings (outlives.go). Read a plan or
   extras of an organization through `InForce` or `Agreed` only.

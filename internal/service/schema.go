@@ -215,7 +215,8 @@ CREATE TABLE IF NOT EXISTS second_subscriptions (
     paid_back    INTEGER NOT NULL DEFAULT 0,
     told         INTEGER NOT NULL DEFAULT 0,
     back_cents    INTEGER NOT NULL DEFAULT 0, -- what came back, where paid_back
-    back_currency TEXT NOT NULL DEFAULT ''
+    back_currency TEXT NOT NULL DEFAULT '',
+    owed          TEXT NOT NULL DEFAULT '' -- by invoice, as JSON, once worked out
 );
 
 CREATE TABLE IF NOT EXISTS stripe_warnings (
