@@ -25,6 +25,9 @@ func (c *counter) waysToPay() map[string]string {
 		"GET /admin/plan/choose":         "/admin" + thePlans,
 		"GET /admin/plan/choose/{plan}":  "/admin" + c.payFor("small"),
 		"POST /admin/plan/choose/{plan}": "/admin" + c.payFor("small"),
+		// To another card on Stripe's page, and back to the plan; and what was noted is taken back.
+		"POST /admin/plan/choose/{plan}/card": "/admin" + c.payFor("small") + "/card",
+		"POST /admin/plan/keep":               "/admin" + keepAt,
 	}
 }
 

@@ -7,7 +7,7 @@ import type { State } from './pages.ts';
 import { bar, button, field, fills, heading, heldPanel, main, notices, rowOf, rows, says, switcher } from './parts.ts';
 import { asksForAnotherEmail, chosen, forgets, invites, linkTo, saves, sendsTheSignUp, sentAsItIs, signsUp, untilTooMany } from './people.ts';
 import { signsIn } from './signin.ts';
-import { atStripe, leaves as leavesUnpaid, pays, sold, type AtStripe, type Sold } from './stripe.ts';
+import { atStripe, leaves as leavesUnpaid, pays, paysWith, sold, type AtStripe, type Sold } from './stripe.ts';
 import type { Allows } from './test.ts';
 
 // The pages of the hosted service in every state they can be in, each with the longest name and email there are: 60 letters
@@ -81,6 +81,25 @@ const toThePayment = async (here: Here) => {
   await button(here.page, 'Go on to payment').click();
   await expect(atStripe(here.page)).toBeVisible();
 };
+
+/** Pays for the second plan, with each extra where that is said, and goes back to the plans. */
+const toThePlansAgain = async (here: Here, extras = false) => {
+  await toThePlan(here);
+  if (extras) for (const one of await main(here.page).getByRole('checkbox').all()) await one.check();
+  await button(here.page, 'Go on to payment').click();
+  await pays(here.page);
+  await says(here.page, /plan now\.$/);
+  await here.page.goto(at('/admin/plan/choose')(here.hosted));
+};
+/** And from there to the page of a bigger one or a smaller one. */
+const toAnother = async (here: Here, which: 'Upgrade' | 'Go down', { card, extras }: { card?: 'is refused' | 'the bank asks'; extras?: boolean } = {}) => {
+  await toThePlansAgain(here, extras);
+  if (card) await paysWith(here.page, here.stripe, card);
+  await main(here.page).getByRole('link', { name: which }).first().click();
+  await heading(here.page, which === 'Upgrade' ? /^Upgrade to the / : /^Go down to the /);
+};
+const goesUp = async ({ page }: Here) => main(page).getByRole('button', { name: /^Upgrade and pay / }).click();
+const goesDown = async ({ page }: Here) => main(page).getByRole('button', { name: /^Go down on / }).click();
 
 /** Types into the fields by their labels and presses a button; the browser stops nothing by itself. */
 const sends = async (page: Page, fields: Record<string, string>, press: string) => {
@@ -585,6 +604,54 @@ export const ofTheService: ServiceState[] = [
     await button(here.page, 'Go on to payment').click();
     await notice(here.page, 'The payment page does not open right now.');
     await here.stripe.mends('* *');
+  } },
+  // Another plan, for whoever pays (T24 of phase 3).
+  { name: 'the plans, for whoever pays for one', template: 'plan_choose.html', who: owner, sells: sold, drawn: words('plan.choose.three'), act: async (here) => {
+    await toThePlansAgain(here);
+    await expect(main(here.page).getByRole('link', { name: 'Go down' })).toBeVisible();
+  } },
+  { name: 'a bigger plan', template: 'plan_change.html', who: owner, sells: sold, drawn: 'plan.pay.change', act: (here) => toAnother(here, 'Upgrade') },
+  { name: 'a bigger plan, with names of 60 letters', template: 'plan_change.html', who: owner, sells: { ...sold, [second]: { ...sold.Middle, cents: 99_999_999 }, [first]: sold.Email }, drawn: words('plan.pay.change'), act: async (here) => {
+    await toAnother(here, 'Upgrade', { extras: true });
+    await here.page.goto(here.hosted.at(first, `/admin/plan/choose/${here.stripe.product(second)}`));
+    await heading(here.page, `Upgrade to the ${second} plan`);
+  } },
+  { name: 'a bigger plan, and the bank said no', template: 'plan_change.html', who: owner, sells: sold, drawn: words('plan.pay.change'), act: async (here) => {
+    await toAnother(here, 'Upgrade', { card: 'is refused' });
+    await goesUp(here);
+    await notice(here.page, 'The bank said no');
+  } },
+  { name: 'a bigger plan, that the bank wants confirmed', template: 'plan_change.html', who: owner, sells: sold, drawn: words('plan.pay.change'), act: async (here) => {
+    await toAnother(here, 'Upgrade', { card: 'the bank asks' });
+    const url = here.page.url();
+    await goesUp(here);
+    await expect(atStripe(here.page, 'invoice')).toBeVisible();
+    await here.page.goto(url);
+    await notice(here.page, 'Your bank wants you to confirm the payment');
+  } },
+  { name: 'a bigger plan, and Stripe is away', template: 'plan_change.html', who: owner, sells: sold, drawn: words('plan.pay.closed'), act: async (here) => {
+    for (const status of [502, 503]) here.allowStatus(status);
+    await toAnother(here, 'Upgrade');
+    await here.stripe.breaks('* *', 'away');
+    await here.page.reload();
+    await notice(here.page, 'Try again in a few minutes.');
+    await here.stripe.mends('* *');
+  } },
+  { name: 'a smaller plan', template: 'plan_down.html', who: owner, sells: sold, drawn: 'plan.pay.down', act: (here) => toAnother(here, 'Go down') },
+  { name: 'a smaller plan, with what stays and what stops', template: 'plan_down.html', who: owner, sells: { ...sold, [first]: sold.Email }, drawn: words('plan.pay.down'), act: (here) => toAnother(here, 'Go down', { extras: true }) },
+  { name: 'a smaller plan that does not fit yet', template: 'plan_down.html', who: owner, sells: sold, drawn: 'plan.choose.unfit', act: (here) => toAnother(here, 'Go down'),
+    holds: with_(undefined, { forms: [form, ...[2, 3, 4, 5, 6, 7, 8].map((n) => ({ id: `long-form-${n}`, name: `Quotes ${n}` }))] }) },
+  { name: 'the plan, with a smaller one noted', template: 'plan.html', who: owner, sells: sold, drawn: { not: '"plan.pay.down" as it is noted, on the page of the plan' }, act: async (here) => {
+    await toAnother(here, 'Go down');
+    await goesDown(here);
+    await expect(button(here.page, 'Keep my plan')).toBeVisible();
+  } },
+  { name: 'the plan, while the bank wants a payment confirmed', template: 'plan.html', who: owner, sells: sold, drawn: like('plan.pay.waits'), act: async (here) => {
+    await toAnother(here, 'Upgrade', { card: 'the bank asks' });
+    await goesUp(here);
+    await expect(atStripe(here.page, 'invoice')).toBeVisible();
+    await here.page.goto(here.hosted.at(first, '/admin/plan'));
+    await notice(here.page, 'Your bank wants you to confirm the payment');
   } },
   { name: 'new form, with every form there may be', template: 'form_new.html', who: owner, path: at('/admin/forms/new'), drawn: 'form.new.limit', holds: with_({ forms: 1 }) },
   { name: 'new form, the last place was taken meanwhile', template: 'form_new.html', who: owner, path: at('/admin/forms/new'), drawn: 'form.new.limit', act: async ({ page, hosted }) => {

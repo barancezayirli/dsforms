@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { contrast } from './support/drawn.ts';
-import { expect, navigations, notAsked, ofPaying, ofThePlan, test as ofTheService, type Holds } from './support/hosted.ts';
+import { expect, navigations, notAsked, ofChanging, ofPaying, ofThePlan, test as ofTheService, type Holds } from './support/hosted.ts';
 import { place } from './support/menu.ts';
 import { main, notices, says } from './support/parts.ts';
 import { wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
@@ -149,7 +149,7 @@ test('GRD-R11: every sentence of the plan and its limits is come to', async ({ o
   ];
   for (const [file, all] of words) {
     expect.soft(all.length, `the words of ${file}`).toBeGreaterThan(0);
-    expect.soft(all.filter((one) => !seen.includes(one) && !(one in unseen) && !ofPaying.partsOf['plan.html']!.says.includes(one)), `words of ${file} that were not seen`).toEqual([]);
+    expect.soft(all.filter((one) => !seen.includes(one) && !(one in unseen) && ![...ofPaying.partsOf['plan.html']!.says, ...ofChanging.partsOf['plan.html']!.says].includes(one)), `words of ${file} that were not seen`).toEqual([]);
   }
   const known = words.flatMap(([, all]) => all);
   expect.soft(Object.keys(unseen).filter((one) => !known.includes(one)), 'on the list of what is not seen, and said nowhere').toEqual([]);
