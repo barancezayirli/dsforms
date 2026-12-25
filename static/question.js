@@ -46,7 +46,7 @@
   // two buttons and from Escape, never from "close": the browser tells of a
   // closing late, when the box may already be asking the next question. Each
   // question replaces the handlers of the one before.
-  function ask(box, title, text, name, yes) {
+  function ask(box, title, text, name, other, yes) {
     var ok = $('[data-question-ok]', box);
     var no = $('[value="cancel"]', box);
     function answer(said) {
@@ -60,6 +60,7 @@
     heading.hidden = !title;
     breakable($('p', box), text);
     words(ok, name || 'Confirm');
+    words(no, other || 'Cancel');
     ok.removeAttribute('title');
     ok.onclick = function (e) { e.preventDefault(); answer(true); };
     no.onclick = function (e) { e.preventDefault(); answer(false); };
@@ -116,7 +117,7 @@
     e.preventDefault();
     // The server can name the yes itself, where the button says more.
     var name = form.getAttribute('data-confirm-yes') || (by ? by.textContent.trim() || by.getAttribute('aria-label') : '');
-    ask(box, title, text, name, function () {
+    ask(box, title, text, name, form.getAttribute('data-confirm-no'), function () {
       answered = form;
       unasked(true);
       try {
