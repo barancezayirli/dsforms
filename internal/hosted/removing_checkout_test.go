@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -17,8 +16,9 @@ import (
 
 // Somebody stands on the payment page while the organization is deleted (T29 of phase 3). The page
 // that is kept as open is closed at Stripe before the last of the organization goes. What was paid
-// on it by then is ended and given back whole, since nobody ever had anything for it, and whoever
-// runs the service is told once. The driver is in removing_test.go and look_stops_test.go.
+// on it by then is money for nobody, as any other (nobody_test.go): it is ended, whoever runs the
+// service is told once, and nothing is paid back by itself. The driver is in removing_test.go and
+// look_stops_test.go.
 
 // opensPage is an owner of organization n who was led to the payment page, and stands there.
 func (s *shop) opensPage(n int) (page pay.Page, customer string) {
@@ -65,26 +65,22 @@ func (s *shop) isClosed(when string, page pay.Page) {
 	s.unheard()
 }
 
-// wasGivenBack fails unless the one payment of organization 0 is back whole, and its subscription
-// ended.
-func (s *shop) wasGivenBack(when, customer string) {
+// wasEnded fails unless the one payment of organization 0 is for a subscription that has ended,
+// and nothing of it was paid back.
+func (s *shop) wasEnded(when, customer string) {
 	s.t.Helper()
 	s.is("PAY-AC37 "+when+" its subscription is", s.ofThem(0), "canceled")
-	s.is("PAY-AC37 "+when+" there are", s.money(customer), "1 taken, 1 back")
+	s.is("PAY-AC37 "+when+" there are", s.money(customer), "1 taken, 0 back")
 }
 
-// saysItIsBack is about the email to whoever runs the service: they find the payment by it, and
-// aren't asked to pay back what is back already.
-func (s *shop) saysItIsBack(mail, customer string) {
+// namesIt is about the email to whoever runs the service: they find the payment by it.
+func (s *shop) namesIt(mail, customer string) {
 	s.t.Helper()
 	all, _ := s.stripe.Does("GET", "subscriptions", "customer", customer, "status", "all")["data"].([]any)
 	if len(all) != 1 {
 		s.t.Fatalf("the customer has %d subscriptions, want one", len(all))
 	}
-	s.names("of what was paid as it was deleted", mail, fmt.Sprint(all[0].(map[string]any)["id"]))
-	if strings.Contains(strings.ToLower(mail), "nothing was paid back") {
-		s.t.Errorf("PAY-AC37 the email says that nothing was paid back:\n%s", mail)
-	}
+	s.names("of what was paid as it was deleted", mail, "A payment for nobody", fmt.Sprint(all[0].(map[string]any)["id"]))
 }
 
 // TestThePaymentPageIsClosedWithTheOrganization: whoever stands on it can't pay any more. That of
@@ -123,7 +119,7 @@ func TestOneThatStripeNeverAnsweredForIsClosedToo(t *testing.T) { // PAY-AC37, P
 
 // TestAPaymentAtAnyMomentOfADeletion: before and after each question that the deletion asks of
 // Stripe. Where it is known to be paid before the button does anything, nothing is deleted. Where
-// the page is closed by then, nobody can pay. In between it is ended and given back whole.
+// the page is closed by then, nobody can pay. In between it is ended, and told of once.
 func TestAPaymentAtAnyMomentOfADeletion(t *testing.T) { // PAY-AC37, PAY-AC36, PAY-AC32, design E18, E23
 	t.Parallel()
 	// deletes presses the button in a shop of its own, where moment comes before and after each question.
@@ -143,7 +139,7 @@ func TestAPaymentAtAnyMomentOfADeletion(t *testing.T) { // PAY-AC37, PAY-AC36, P
 	if err != nil || steps < 4 {
 		t.Fatalf("the deletion asks %d questions, %v", steps/2, err)
 	}
-	const refused, givenBack, tooLate = "it is refused", "it is given back", "nobody can pay any more"
+	const refused, ended, tooLate = "it is refused", "it is ended", "nobody can pay any more"
 	var mu sync.Mutex
 	ends := map[string]int{}
 	t.Run("paid", func(t *testing.T) {
@@ -156,7 +152,7 @@ func TestAPaymentAtAnyMomentOfADeletion(t *testing.T) { // PAY-AC37, PAY-AC36, P
 						paid = s.stripe.Pays(page.URL, stripetest.Good)
 					}
 				})
-				end := givenBack
+				end := ended
 				switch {
 				case errors.Is(err, service.ErrPaidFor):
 					end = refused
@@ -185,19 +181,19 @@ func TestAPaymentAtAnyMomentOfADeletion(t *testing.T) { // PAY-AC37, PAY-AC36, P
 					s.hasWritten("where nobody could pay", 0)
 					return
 				}
-				s.wasGivenBack("paid meanwhile,", customer)
-				s.saysItIsBack(s.hasWritten("of what was paid meanwhile", 1), customer)
+				s.wasEnded("paid meanwhile,", customer)
+				s.namesIt(s.hasWritten("of what was paid meanwhile", 1), customer)
 			})
 		}
 	})
-	if !t.Failed() && (ends[givenBack] == 0 || ends[tooLate] == 0) {
+	if !t.Failed() && (ends[ended] == 0 || ends[tooLate] == 0) {
 		t.Errorf("the payments ended as %v, so this doesn't test both", ends)
 	}
 }
 
 // TestAPageIsClosedOnceStripeAnswers: it was away when the button was pressed. The organization is
 // found by nobody meanwhile, and the next night or the next start closes the page. What was paid
-// on it until then is given back.
+// on it until then is ended.
 func TestAPageIsClosedOnceStripeAnswers(t *testing.T) { // PAY-AC37, PAY-R16, design E18
 	t.Parallel()
 	for _, paid := range []bool{false, true} {
@@ -233,8 +229,8 @@ func TestAPageIsClosedOnceStripeAnswers(t *testing.T) { // PAY-AC37, PAY-R16, de
 				mended()
 				r = goesOn(s, r)
 				if paid {
-					s.wasGivenBack("after "+what, customers[0])
-					s.saysItIsBack(s.hasWritten("after "+what, 1), customers[0])
+					s.wasEnded("after "+what, customers[0])
+					s.namesIt(s.hasWritten("after "+what, 1), customers[0])
 				} else {
 					s.isClosed("after "+what, pages[0])
 					s.hasWritten("after "+what, 0)
@@ -249,7 +245,7 @@ func TestAPageIsClosedOnceStripeAnswers(t *testing.T) { // PAY-AC37, PAY-R16, de
 }
 
 // TestKilledAtEachStepOfClosingAPage: after the next night the page is closed, or what was paid on
-// it is back, once, wherever the program stopped.
+// it is ended, and told of, wherever the program stopped.
 func TestKilledAtEachStepOfClosingAPage(t *testing.T) { // PAY-AC37, PAY-AC32, design E18
 	t.Parallel()
 	for _, paid := range []bool{false, true} {
@@ -284,7 +280,7 @@ func TestKilledAtEachStepOfClosingAPage(t *testing.T) { // PAY-AC37, PAY-AC32, d
 						continue
 					}
 					if paid {
-						s.wasGivenBack("after the next night", customer)
+						s.wasEnded("after the next night", customer)
 						continue
 					}
 					s.isClosed("after the next night", pay.Page{ID: id, URL: "/c/" + id, Until: time.Unix(int64(is["expires_at"].(float64)), 0)})
