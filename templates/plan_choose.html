@@ -12,7 +12,7 @@
       <h2 class="card-title" dir="auto">{{.Name}}</h2>
       {{if .Theirs}}<span class="tag tag-blue">your plan</span>{{end}}
     </div>
-    {{with .Price}}<p><span class="price">{{.}}</span> <span class="muted">a month</span></p>{{end}}
+    {{with .Price}}<p><span class="price">{{.}}</span> <span class="muted nowrap">a month</span></p>{{end}}
     {{template "plan-has" .Lines}}
     {{if .To}}<a class="btn btn-primary" href="{{.To}}">Upgrade</a>
     {{else if .Theirs}}<button class="btn btn-secondary" type="button" disabled>Your plan</button>{{end}}
