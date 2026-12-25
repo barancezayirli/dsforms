@@ -68,13 +68,12 @@ Every feature is in the self-hosted version, with no limits, unless it says **ho
 ### Phase 4: after-submit actions
 - **F36** Actions: choose what happens after a submit, per form, one step after another, the page visitors land on included, only for messages that pass the spam checks. (FW-10) · screens: a form's actions, add and edit an action
 - **F37** Twenty: save the person as a contact in Twenty CRM. (FW-10) · screens: connect Twenty, choose what goes where
-- **F38** Send it on: to a webhook, to Slack or to a sheet. (FW-10) · screens: connect Slack, connect a sheet
+- **F38** Send it on: to a webhook, or to Slack or Discord by an address you paste. (FW-10) · screens: part of F36, with the steps to get the address
 - **F39** Add to a list: put the person on one of your waitlists. (FW-10) · screens: part of F36
 - **F40** Action history: see on each message which actions ran and which failed, and retry one. (FW-10) · screens: history on a message, retry
 - **F41** Freebie: give a file or a link to whoever fills in the form, on the thank-you page and by email. (FW-4) · screens: freebie setup, thank-you page with the freebie, freebie email
 - **F42** Who got it: see who received the freebie. (FW-4) · screens: recipients
 - **F43** Embeddable form: paste a ready-made form into a site, with no form of your own to build. (FW-10) · screens: embed setup with a preview, the form itself with its error and thank-you states
-- **F44** Your own domain: serve an organization's forms from its own domain. (FW-3) · screens: add and verify a domain
 - **F45** No Formward branding: take the Formward name off the thank-you page, the embedded form and the emails. (FW-3) · screens: a setting
 - **F56** Field rules: choose which fields a form accepts and which are required, and rename the trap field. (issue #30) · screens: a form's fields
 - **F57** Unsubscribe: everyone who gets a waitlist email can leave the list with one click, and is not emailed again. (owner, 2026-12-21) · screens: you have unsubscribed, unsubscribed people in a waitlist
@@ -97,3 +96,6 @@ Every feature is in the self-hosted version, with no limits, unless it says **ho
 - **F55** Lifetime deal: redeem a code for a plan that does not expire. (FW-6, hosted only) `[later]` (owner, 2026-12-21) · screens: redeem a code
 - **F59** Other languages: use the app in your own language, starting from the work in pull request #31. (PR #31) `[later]` (owner, 2026-12-21) · screens: choose a language
 - **F60** Switch from other form services: the same one-change switch as F46, for the most used ones first. (FW-12) `[later]` (owner, 2026-12-21) · screens: a guide each
+- **F44** Your own domain: serve an organization's forms from its own domain. (FW-3) `[later]` (owner, 2026-12-25) · screens: add and verify a domain
+- **F63** Google Sheets: a row in a sheet for each message. (FW-10) `[later]` (owner, 2026-12-25) · screens: connect a sheet
+- **F64** Connect Slack: allow it with one click and pick a channel, instead of pasting an address. (FW-10) `[later]` (owner, 2026-12-25) · screens: connect Slack
