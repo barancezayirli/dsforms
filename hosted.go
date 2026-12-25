@@ -300,7 +300,9 @@ func newDoor(d hostedDeps) *door {
 	h.exports = ofservice.NewExports(ofservice.ExportOptions{Main: d.main, Orgs: h.orgs, Work: d.work, Dir: d.cfg.Hosted.Dir,
 		Accounts: h.accounts, TakeOut: d.takeOut, Room: d.room})
 	h.behind = ofservice.NewBackground(ofservice.BackgroundOptions{Main: d.main, Orgs: h.orgs, Work: d.work, Now: d.now,
-		Webhook: h.webhook, Accounts: h.accounts, Exports: h.exports, Till: d.till,
+		// As long as a night may take: the others of the night are done long before.
+		ComparingFor: time.Hour,
+		Webhook:      h.webhook, Accounts: h.accounts, Exports: h.exports, Till: d.till,
 		// Who left is off the forms at once, and at night where that failed or was cut off.
 		Nightly: []ofservice.Nightly{{Name: "who left", Do: func(_ context.Context, o *orgs.Org) error {
 			return ofservice.SettleLeavers(d.main, o.ID, o.Store)

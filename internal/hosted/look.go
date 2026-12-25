@@ -953,7 +953,7 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 	var missing []unfound
 	var stopped error
 	away, whole := 0, true
-	var lost time.Duration // to those that Stripe didn't answer about
+	begun := time.Now()
 	for n, o := range organizations {
 		if ctx.Err() != nil {
 			return
@@ -981,14 +981,12 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 			continue
 		}
 		// Its failure is said by the look, and it is looked at again another night.
-		began := time.Now()
 		err = b.look(ctx, o.ID, why{listed: append([]pay.Subscription{}, theirs[o.ID]...), at: asked, lost: &missing})
 		if err != nil {
 			found.unsettled[o.ID] = true
 		}
 		if errors.Is(err, pay.ErrAway) {
 			away++
-			lost += time.Since(began)
 		} else {
 			away = 0
 		}
@@ -998,7 +996,7 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 				away = 0
 			}
 		}
-		if errors.Is(err, pay.ErrBusy) || away >= mostAway || away > 0 && lost >= mostLost {
+		if errors.Is(err, pay.ErrBusy) || away >= mostAway || time.Since(begun) >= b.comparing() {
 			stopped, whole = err, false
 			for _, left := range organizations[n+1:] {
 				found.unsettled[left.ID] = true // whether the list names it or not
@@ -1025,9 +1023,12 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 	return
 }
 
-// mostLost is how long a comparison waits in all for answers that don't come, the list being
-// there or not: the night waits for it before it deletes.
-const mostLost = 40 * time.Second
+// comparing is how long a comparison may go on: the night waits for it before it deletes. Who is
+// left is put off, and comes round with the day's starting place.
+func (b *Background) comparing() time.Duration { return cmp.Or(b.o.ComparingFor, shortComparison) }
+
+// shortComparison is its time where none is set.
+const shortComparison = 40 * time.Second
 
 // differs says whether Stripe's list says anything else of an organization than what is kept:
 // its state, the month that runs, its prices, its end or a change that waits.
