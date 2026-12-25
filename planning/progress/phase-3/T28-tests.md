@@ -36,3 +36,20 @@ The commit with `Tests: T28`. Red: `tdd.sh red -- go test <package> -run '^Name$
 - A copy of the service may have the rows of `exports`, never the files.
 - A cut-off file is made anew once or said to have stopped, never a third time.
 - The text says "waitlist and rule", as there are no tags yet; the admin's line leaves out deleting (T29). No refresh by itself while it is made.
+
+## The findings of the strict review
+
+Red but where said. Each was made green by a rough mend in a copy, and one fault at a time in that mend was caught.
+
+| Finding | Test |
+|---|---|
+| 1 | `TestNoColumnIsLostHoweverManyNamesThereAre` (`internal/handler`): the rule of before written once more. `TestNamesWithoutEndAreNotHeld` (`internal/takeout`), green: what is in use while the file is made. It replaces the test in `internal/sheet` that looked into `Columns` |
+| 2 | `TestAFileInNobodysHandIsNotForEver`; `TestAFileInSomebodysHandNeverCountsAsStopped`, green: it catches a mend that asks "in a hand?" at another moment than it reads the row. It is in a hand before others can see the row, and until the row says ready |
+| 3 | `TestNobodyIsPromisedAnEmailThatDoesNotCome` |
+| 4 | `TestTheMessagesAreNotWrittenOnceMoreToSortThem`: the bytes in files without a name, at every row that is read. Sign-ups are asked too: the count of their positions carries their text in the same way |
+| 5 | `TestTwoFilesDoNotCountOnTheSameRoom`; `TestWhatIsWrittenIsNotAskedForAgain`, green |
+| 6 | `TestAPageForOwnersSaysWhatOnlyTheyDo`: page and deed in the same words, for each action of owners alone |
+| 7 | `TestTheEmailThatAKillCutOffGoesOutAfterTheStart` (none to an admin by then, nor after the last day), `TestAnEmailThatMayHaveArrivedIsSentOnceMoreAtMost`; `TestAnEmailThatWentOutIsNotSentAgain`, green |
+| 8 | `TestAStopHalfwayIsNotForEver`: four stops, two kills, and both mixed |
+| 9 | `steps.write` holds `store.ReadWhole` open in every test |
+| 10, 11 | `names_test.go`. `same_test.go` is gone; `same.go` and `folds.txt` go with the build. A name of ours can't be one of Windows' any more, nor can the zip's own, which has the day in it: `reserved` in `names.go` can go |
