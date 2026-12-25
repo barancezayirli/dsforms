@@ -61,6 +61,9 @@ func TestThePageOfPaymentSaysThatTheBankWaits(t *testing.T) { // PAY-AC13, PAY-A
 				}
 			}
 			page.saysAll(t, "design E30 with "+before+" chosen before", one.says)
+			if strings.Contains(page.body, ">Open<") { // that is of a month that is unpaid
+				t.Errorf("design E33 the sum that the bank waits for stands as a debt: %.500s", page.words)
+			}
 			if got := page.said(t, "Next payment"); !strings.Contains(got, one.next) {
 				t.Errorf("design E30 with %s chosen before, the next payment is %q, want %q in it", before, got, one.next)
 			}

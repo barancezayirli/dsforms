@@ -881,6 +881,33 @@ func TestTheReceiptsGoElsewhere(t *testing.T) { // PAY-R11, design E17
 	}
 }
 
+// TestTheReceiptsOfNobody: a customer that was deleted has no address, though Stripe answers with one
+// that is there; and what is no id, or no address, isn't asked.
+func TestTheReceiptsOfNobody(t *testing.T) { // PAY-R11, PAY-R16, design E17
+	t.Parallel()
+	s := opened(t)
+	s.bought(stripetest.Good, s.small)
+	asked := len(s.Asked())
+	for _, id := range []string{"", "cus_1/../cus_2", "cus_1?expand=x", "cus 1"} {
+		if got, err := s.client.Receipts(t.Context(), id); err == nil || got != "" {
+			t.Errorf("the receipts of %q go to %q, %v, want an error", id, got, err)
+		}
+		if err := s.client.SendReceipts(t.Context(), id, "second@example.com"); err == nil {
+			t.Errorf("the receipts of %q can be sent elsewhere", id)
+		}
+	}
+	if err := s.client.SendReceipts(t.Context(), s.customer, ""); err == nil {
+		t.Error("the receipts can be sent to no address")
+	}
+	if n := len(s.Asked()) - asked; n != 0 {
+		t.Errorf("Stripe is asked %d times, want none", n)
+	}
+	s.Deletes(s.customer)
+	if got, err := s.client.Receipts(t.Context(), s.customer); !errors.Is(err, pay.ErrMissing) || got != "" {
+		t.Errorf("the receipts of a customer that was deleted go to %q, %v, want that it is missing", got, err)
+	}
+}
+
 func TestWhatWasPaidBackOrDisputedIsKnown(t *testing.T) { // PAY-AC10, design §3, E28 and E32
 	t.Parallel()
 	s := opened(t)

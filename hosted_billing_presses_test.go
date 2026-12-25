@@ -112,21 +112,23 @@ func TestNoPressLeadsBackWithoutAWord(t *testing.T) { // PAY-AC25, PAY-R8, PAY-R
 		paid []string // nil for one that never paid
 		does []func(c *counter, v *visitor)
 	}{
-		"never paid":                {},
-		"paid":                      {paid: both},
-		"with a smaller plan noted": {both, []func(*counter, *visitor){func(c *counter, _ *visitor) { c.notes("mail") }}},
-		"with an extra that stops":  {both, []func(*counter, *visitor){func(c *counter, _ *visitor) { c.notes("small") }}},
-		"cancelled":                 {both, []func(*counter, *visitor){cancelled}},
-		"while the bank waits":      {both, []func(*counter, *visitor){bank}},
-		"cancelled, while it waits": {both, []func(*counter, *visitor){cancelled, bank}},
-		"with a month unpaid":       {both, []func(*counter, *visitor){unpaid}},
-		"cancelled in such a month": {both, []func(*counter, *visitor){unpaid, cancelled}},
-		"an extra alone":            {paid: alone},
-		"an extra alone, cancelled": {alone, []func(*counter, *visitor){cancelled}},
-		"in the first hours":        {both, []func(*counter, *visitor){func(c *counter, _ *visitor) { c.itIs(utc(time.April, 1, 5, 0)); c.takesOver() }}},
-		"over, and Stripe has it":   {both, []func(*counter, *visitor){cancelled, func(c *counter, _ *visitor) { c.itIs(utc(time.April, 1, 5, 0)); c.takesOver() }}},
-		"over, and Stripe ended it": {both, []func(*counter, *visitor){cancelled, func(c *counter, _ *visitor) { c.turnsTo(utc(time.April, 1, 12, 0)) }}},
-		"cancelled, and kept too":   {both, []func(*counter, *visitor){cancelled, func(c *counter, v *visitor) { c.lands(v, v.press(c.bill(v), keepPlan, nil)) }}},
+		"never paid":                  {},
+		"paid":                        {paid: both},
+		"with a smaller plan noted":   {both, []func(*counter, *visitor){func(c *counter, _ *visitor) { c.notes("mail") }}},
+		"with an extra that stops":    {both, []func(*counter, *visitor){func(c *counter, _ *visitor) { c.notes("small") }}},
+		"cancelled":                   {both, []func(*counter, *visitor){cancelled}},
+		"while the bank waits":        {both, []func(*counter, *visitor){bank}},
+		"cancelled, while it waits":   {both, []func(*counter, *visitor){cancelled, bank}},
+		"with a month unpaid":         {both, []func(*counter, *visitor){unpaid}},
+		"unpaid, a smaller one noted": {both, []func(*counter, *visitor){unpaid, func(c *counter, _ *visitor) { c.notes("mail") }}},
+		"unpaid, and an extra stops":  {both, []func(*counter, *visitor){unpaid, func(c *counter, _ *visitor) { c.notes("small") }}},
+		"cancelled in such a month":   {both, []func(*counter, *visitor){unpaid, cancelled}},
+		"an extra alone":              {paid: alone},
+		"an extra alone, cancelled":   {alone, []func(*counter, *visitor){cancelled}},
+		"in the first hours":          {both, []func(*counter, *visitor){func(c *counter, _ *visitor) { c.itIs(utc(time.April, 1, 5, 0)); c.takesOver() }}},
+		"over, and Stripe has it":     {both, []func(*counter, *visitor){cancelled, func(c *counter, _ *visitor) { c.itIs(utc(time.April, 1, 5, 0)); c.takesOver() }}},
+		"over, and Stripe ended it":   {both, []func(*counter, *visitor){cancelled, func(c *counter, _ *visitor) { c.turnsTo(utc(time.April, 1, 12, 0)) }}},
+		"cancelled, and kept too":     {both, []func(*counter, *visitor){cancelled, func(c *counter, v *visitor) { c.lands(v, v.press(c.bill(v), keepPlan, nil)) }}},
 	} {
 		t.Run(state, func(t *testing.T) {
 			t.Parallel()
