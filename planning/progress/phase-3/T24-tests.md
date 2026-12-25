@@ -70,8 +70,11 @@ Added after that, on what is built of the review by then:
 | Q: what was noted before has begun, though the owner kept the plan or chose a smaller one in the place of the end | `TestWhatWasNotedHasBegunAllTheSame`; the stops of keeping and of less for an end over the turn |
 | M4: a change out of a copy counts for 24 hours, and while Stripe has what it was chosen from with nothing noted | `TestAChangeOutOfACopyCounts` (`hosted_change_copy_test.go`); `TestACopyKeepsWhatWasChosenWithoutItsPage` for the moment of the copy |
 | R1: reading the no of the bank undoes no newer choice | `TestTheNoOfTheBankIsReadBesideANewerChoice` |
+| W 1, 2: what waits for Stripe counts as noted, and can be taken back | `TestWhatWaitsForStripeCountsAsNoted` (`hosted_change_waits_test.go`) |
+| W 3: kept before midnight, and Stripe is away until five | `TestKeptInTheLastMinuteWhileStripeIsAway` |
 
 - Stub: the column `copied_at` of `changes`, in nanoseconds as the other times there, 0 for none. The copy gets the moment of the clock of the command that makes it (`now` in `internal/cli`).
 - The owners' email of Q has the name, "We could not reach our payment provider in time", "is on the Small plan now", "again", and a link to the page of the plan. Whether whoever runs the service is told too is held by no test.
 - An end that was noted counts here from midnight, ten hours before Stripe's turn. The look in between must not drop what the owner chose instead.
 - That a dropped row leaves one line in the log is held by no test.
+- Of W, red before the build are the cases that end with "kept", and the first plan alone over midnight. The others are guards: while a choice waits, the page of a plan says that it can't be chosen now, so the second one is chosen when Stripe is back. The test takes a page that can be used in between too.
