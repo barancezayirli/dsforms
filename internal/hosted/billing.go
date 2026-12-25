@@ -355,6 +355,11 @@ func (o *Organization) BillCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	url, err := o.till().CardPage(ctx, standing.Customer, strings.TrimRight(o.BaseURL, "/")+o.billingPage()+"?from="+fromCard)
+	// Stripe was asked: whatever it answered, it is to whoever may still have it.
+	r, ok = o.anew(w, r, roles.ChangePlan)
+	if !ok {
+		return
+	}
 	if err != nil {
 		o.unanswered("the page of the card", err)
 		o.back(w, r, o.billingPage(), "error", "The payment page does not open right now. Try again in a few minutes.")

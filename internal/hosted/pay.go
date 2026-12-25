@@ -313,6 +313,11 @@ func (o *Organization) toPaymentPage(w http.ResponseWriter, r *http.Request, c c
 	ctx, done := o.forStripe(r, payTime)
 	defer done()
 	url, wasOpen, err := o.openPage(ctx, r, c)
+	// Stripe was asked: whatever is answered, it is to whoever may still have it.
+	r, ok := o.anew(w, r, roles.ChangePlan)
+	if !ok {
+		return
+	}
 	switch {
 	case err == nil:
 		http.Redirect(w, r, url, http.StatusSeeOther)

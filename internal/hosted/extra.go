@@ -459,7 +459,7 @@ func (o *Organization) addAtOnce(ctx context.Context, w http.ResponseWriter, r *
 		return
 	}
 	if confirm {
-		http.Redirect(w, r, t.change.Page, http.StatusSeeOther)
+		o.toStripe(w, r, t.change.Page)
 		return
 	}
 	made, holds := o.offerHolds(r.PostFormValue("offer"), t, x.ID, &price)

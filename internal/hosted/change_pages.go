@@ -231,6 +231,14 @@ func (o *Organization) anew(w http.ResponseWriter, r *http.Request, a roles.Acti
 	return r.WithContext(roles.With(r.Context(), who)), true
 }
 
+// toStripe sends whoever pressed on to a page of Stripe, to pay, to give a card or to confirm
+// there: unless they are out, or may no longer do that, by the time Stripe has answered.
+func (o *Organization) toStripe(w http.ResponseWriter, r *http.Request, url string) {
+	if _, ok := o.anew(w, r, roles.ChangePlan); ok {
+		http.Redirect(w, r, url, http.StatusSeeOther)
+	}
+}
+
 // mayNot is that whoever sent a request is in the organization and may do that no more.
 type mayNot struct {
 	who  roles.Who
@@ -369,7 +377,7 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 		o.showChange(ctx, w, r, changeShows{})
 		return
 	case more && forBank(t.change) && t.change.Plan == chosen.ID:
-		http.Redirect(w, r, t.change.Page, http.StatusSeeOther)
+		o.toStripe(w, r, t.change.Page)
 		return
 	}
 	made, holds := o.offerHolds(sent, t, chosen.ID, priceOf(chosen))
@@ -464,7 +472,7 @@ func (o *Organization) buy(ctx context.Context, w http.ResponseWriter, r *http.R
 	}
 	switch result.Outcome {
 	case pay.ToConfirm:
-		http.Redirect(w, r, result.Page, http.StatusSeeOther)
+		o.toStripe(w, r, result.Page)
 		return
 	case pay.Refused:
 		if looked == nil {
@@ -803,6 +811,11 @@ func (o *Organization) toCard(w http.ResponseWriter, r *http.Request, at string)
 		return
 	}
 	url, err := o.till().CardPage(ctx, standing.Customer, strings.TrimRight(o.BaseURL, "/")+at)
+	// Stripe was asked: whatever it answered, it is to whoever may still have it.
+	r, ok := o.anew(w, r, roles.ChangePlan)
+	if !ok {
+		return
+	}
 	if err != nil {
 		if !errors.Is(err, context.Canceled) {
 			log.Printf("organization %s: the page of the card: %v", o.ID, err)
