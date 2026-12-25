@@ -1,6 +1,10 @@
 package service
 
-import "time"
+import (
+	"time"
+
+	"github.com/barancezayirli/formward/internal/pay"
+)
 
 // What has to outlive a stop, and a restore too: a second subscription that is being ended and
 // paid back, in the table second_subscriptions, and which troubles with Stripe whoever runs the
@@ -10,7 +14,9 @@ import "time"
 type Second struct {
 	Subscription, Customer, Organization string
 	At                                   time.Time // when it was noted first
+	Beside                               time.Time // since when another one was paid for the same days (pay.PaidTwice)
 	PaidBack, Told                       bool
+	Back                                 pay.Money // what came back, where PaidBack
 }
 
 // NoteSecond keeps that one is to be ended, before anything is done. Noted again it stays as it
@@ -20,8 +26,9 @@ func (m *Main) NoteSecond(s Second) error { panic("todo") }
 // Seconds are those that aren't both paid back and told of, the longest noted first.
 func (m *Main) Seconds() ([]Second, error) { panic("todo") }
 
-// SecondPaidBack says that it is ended and nothing is left to give back.
-func (m *Main) SecondPaidBack(subscription string) error { panic("todo") }
+// SecondPaidBack says that it is ended and nothing is left to give back, and what came back in all:
+// the email says it, also where that goes out later.
+func (m *Main) SecondPaidBack(subscription string, back pay.Money) error { panic("todo") }
 
 // SecondTold says that whoever runs the service knows of it.
 func (m *Main) SecondTold(subscription string) error { panic("todo") }

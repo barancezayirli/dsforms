@@ -88,24 +88,24 @@ func TestASecondSubscriptionIsEndedAndPaidBack(t *testing.T) { // PAY-AC32, desi
 }
 
 // TestTheOneThatIsPaidAndGoesOnStands, though it began later: whoever pays anew because the first
-// one is unpaid or was cancelled wants the new one. The other is ended. Of what was paid for it a
-// month that is over isn't given back, and the one that both were there in is.
+// one is unpaid or was cancelled wants the new one. The other is ended, and the days that both were
+// paid for are given back (look_share_test.go).
 func TestTheOneThatIsPaidAndGoesOnStands(t *testing.T) { // PAY-AC32, PAY-R14, design E6, review I3
 	t.Parallel()
 	april := time.Date(2027, 4, 2, 12, 0, 0, 0, time.UTC)
 	for what, tc := range map[string]struct {
 		first func(s *shop, customer, subscription string)
 		at    time.Time // when the second one is paid
-		money string
+		back  string    // of each payment, in cents
 	}{
-		"the first is unpaid": {func(s *shop, customer, _ string) { s.paysWith(customer, stripetest.Refused) }, april, "2 taken, 0 back"},
+		"the first is unpaid": {func(s *shop, customer, _ string) { s.paysWith(customer, stripetest.Refused) }, april, "0 0"},
 		"the first was cancelled for the 1st": {func(s *shop, _, subscription string) {
 			s.must(s.client.CancelAtEnd(context.Background(), "zz", subscription))
-		}, march.Add(time.Hour), "2 taken, 1 back"},
+		}, march.Add(time.Hour), "422 0"}, // 285 of 286 hours of 423
 		"the first was cancelled, after months": {func(s *shop, _, subscription string) {
 			s.at(april.AddDate(0, 1, 0))
 			s.must(s.client.CancelAtEnd(context.Background(), "zz", subscription))
-		}, april.AddDate(0, 1, 1), "4 taken, 1 back"},
+		}, april.AddDate(0, 1, 1), "0 0 1027 0"}, // 694 of 744 hours of 1100,
 	} {
 		for _, news := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s, by news %v", what, news), func(t *testing.T) {
@@ -131,7 +131,7 @@ func TestTheOneThatIsPaidAndGoesOnStands(t *testing.T) { // PAY-AC32, PAY-R14, d
 					s.is("PAY-AC32 "+when+" it has", s.gets(0), onBig)
 					s.is("PAY-AC32 "+when+" the one that is paid and goes on is", s.status(second), "active")
 					s.is("PAY-AC32 "+when+" the other one is", s.status(first), "canceled")
-					s.is("PAY-AC32 "+when+" there are", s.money(customer), tc.money)
+					s.is("PAY-AC32 "+when+" there came back", s.back(customer), tc.back)
 					s.hasWritten("with a second subscription, "+when, 1)
 				}
 				check("at once")

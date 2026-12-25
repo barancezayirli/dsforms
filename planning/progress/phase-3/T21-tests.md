@@ -58,7 +58,7 @@ The commit with `Tests: T21`. Red: `tdd.sh red -- go test <package> -run '^Name$
 
 My choices:
 
-- What is paid back of the one that is ended: the month that both were there in, and later. A month that was over before the other began stays paid, as it was used. With the earlier rule nobody noticed, since the later one was always ended.
+- What is paid back of the one that is ended: see S1 below.
 - One that is for a product that was never sold here isn't ended either beside one of ours, also where it names one of our organizations.
 - An open invoice of the one that is ended is closed with T27 (E11), not here.
 
@@ -84,3 +84,21 @@ My choices:
 - Two tables and not one: the two have no column in common.
 - After one 429 the comparison stops; after "away" five organizations at most were asked about. A quiet night with 40 who pay asks about ten at most, with 40 requests at most.
 - The log's line for it is the one there is: "Stripe: its subscriptions couldn't be compared".
+
+## After the review: S1, only days that were paid for twice
+
+| What | Tests |
+|---|---|
+| The rule | `internal/pay/twice_test.go` |
+| The days of a payment, and a part given back once | `TestAPaymentSaysWhichDaysItWasFor`, `TestAPartIsPaidBackOnce` in `internal/stripepay/calls_test.go`, `everyCall` |
+| Bought anew, dearer, cheaper, changed or paid late before, stopped on the way, ten times over, three at once | `internal/hosted/look_share_test.go`, and the sums in `TestTheOneThatIsPaidAndGoesOnStands` |
+
+- Stubs: `pay.PaidTwice`, `pay.Payment.From` and `Until`, `PayBackPart` (client and `Till`). `service.Second` has `Beside`, the moment to count from, since a look after a stop may not find the other one any more, and `Back`, for the email that goes out later.
+
+Where the rule was written another way, and why:
+
+- The days are those that Stripe names on the lines of the invoice, and not from when it was paid until the 1st: a month that is paid on the 10th was for the time from the 1st on, and counted from the 10th too much would come back.
+- With three at once each one is counted from the earliest one that goes before it (the one that stands, then the earlier ones), and not only from the one that stands. Otherwise days on which only the two that end were there stay paid twice.
+- "The same day gives back all" is by the second: all but the hours that were used. By whole days somebody could buy anew each night and pay for next to nothing.
+- `PayBackPart` is told how much is to be back in all, not how much more: so what came back by hand counts, and asked twice under any key it is paid once.
+- Nothing is given back by us of a payment that is disputed: a part of one was never tried at Stripe, and the bank decides.

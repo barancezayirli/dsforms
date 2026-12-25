@@ -1169,3 +1169,92 @@ func TestASubscriptionSaysWhenItBegan(t *testing.T) { // PAY-AC32, design E6, re
 		}
 	}
 }
+
+// TestAPaymentSaysWhichDaysItWasFor, and not only when it was paid: a month can be paid late.
+func TestAPaymentSaysWhichDaysItWasFor(t *testing.T) { // PAY-AC32, design E6 and E11, review S1
+	t.Parallel()
+	s := opened(t)
+	began := s.Now()
+	s.bought(stripetest.Good, s.small)
+	s.Advance(began.Add(24 * time.Hour))
+	if _, err := s.client.Change(t.Context(), aKey, s.subscription, []string{s.big}, s.Now()); err != nil {
+		t.Fatal(err)
+	}
+	first := day(time.February, 1, 10, 0)
+	is := func(when string, got pay.Payment, from, until time.Time) {
+		t.Helper()
+		if !got.From.Equal(from) || !got.Until.Equal(until) {
+			t.Errorf("%s is for %v to %v, want %v to %v", when, got.From, got.Until, from, until)
+		}
+	}
+	all := s.stands(t).Payments
+	if len(all) != 2 {
+		t.Fatalf("paid was %+v", all)
+	}
+	is("the first payment", all[1], began, first)
+	is("the bigger plan", all[0], began.Add(24*time.Hour), first)
+
+	s.picks(stripetest.Refused)
+	s.Advance(first.Add(9 * 24 * time.Hour))
+	s.picks(stripetest.Good)
+	owed := s.stands(t).Open
+	if owed == nil {
+		t.Fatal("nothing is to be paid, so this tests nothing")
+	}
+	if _, err := s.client.PayAgain(t.Context(), aKey, owed.ID); err != nil {
+		t.Fatal(err)
+	}
+	late := s.stands(t).Payments[0]
+	is("a month that was paid nine days late", late, first, day(time.March, 1, 10, 0))
+	if late.At.Before(first.Add(8 * 24 * time.Hour)) {
+		t.Errorf("it was paid at %v, want nine days after the 1st", late.At)
+	}
+}
+
+// TestAPartIsPaidBackOnce, however often it is asked for and whatever came back before.
+func TestAPartIsPaidBackOnce(t *testing.T) { // PAY-AC32, PAY-AC10, design E6, review S1
+	t.Parallel()
+	for _, tc := range []struct {
+		name        string
+		card        stripetest.Card
+		before      string // given back by hand
+		inAll, want int64
+	}{
+		{"a part", stripetest.Good, "", 100, 100}, {"a part, on its way for days", stripetest.Slow, "", 100, 100}, {"all of it", stripetest.Good, "", 384, 384},
+		{"more than was paid", stripetest.Good, "", 9999, 384}, {"nothing", stripetest.Good, "", 0, 0}, {"less than nothing", stripetest.Good, "", -5, 0},
+		{"some came back before", stripetest.Good, "40", 100, 100}, {"more came back before", stripetest.Good, "150", 100, 150},
+		{"disputed", stripetest.Disputed, "", 100, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := opened(t)
+			s.bought(tc.card, s.small)
+			invoice := s.stands(t).Payments[0].Invoice
+			if tc.before != "" {
+				paid := s.all("invoice_payments", "invoice", invoice)[0]["payment"].(map[string]any)["payment_intent"].(string)
+				s.Does("POST", "refunds", "payment_intent", paid, "amount", tc.before)
+			}
+			for _, key := range []string{"1", "1", "2"} { // and once more, a day later
+				if got, err := s.client.PayBackPart(t.Context(), key, invoice, usd(tc.inAll)); err != nil || got != usd(tc.want) {
+					t.Errorf("it says %+v, %v, want %d", got, err, tc.want)
+				}
+				s.Advance(s.Now().Add(13 * time.Hour))
+			}
+			if got := s.stands(t).Payments[0].PaidBack; got != usd(tc.want) {
+				t.Errorf("then %+v came back, want %d", got, tc.want)
+			}
+		})
+	}
+	t.Run("another currency", func(t *testing.T) {
+		t.Parallel()
+		s := opened(t)
+		s.bought(stripetest.Good, s.small)
+		invoice := s.stands(t).Payments[0].Invoice
+		if got, err := s.client.PayBackPart(t.Context(), aKey, invoice, pay.Money{Amount: 100, Currency: "eur"}); err == nil || got != (pay.Money{}) {
+			t.Errorf("it says %+v, %v, want an error", got, err)
+		}
+		if got := s.stands(t).Payments[0].PaidBack.Amount; got != 0 {
+			t.Errorf("then %d came back", got)
+		}
+	})
+}

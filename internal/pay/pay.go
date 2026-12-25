@@ -146,8 +146,10 @@ type Card struct{ Kind, Brand, Last4 string }
 type Payment struct {
 	Invoice  string
 	At       time.Time
-	Prices   []Price // what it was for
-	Change   bool    // a change in the middle of the month, and not the month itself
+	Prices   []Price   // what it was for
+	Change   bool      // a change in the middle of the month, and not the month itself
+	From     time.Time // the days it was for, as Stripe has them, whenever it was paid
+	Until    time.Time
 	Sum      Money
 	PaidBack Money
 	Disputed bool
