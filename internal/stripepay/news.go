@@ -40,7 +40,10 @@ func (c *Client) News(body io.Reader, signature string) (pay.News, error) {
 		ID, Type string
 		Livemode bool
 		Created  int64
-		Data     struct{ Object map[string]any }
+		Data     struct {
+			Object map[string]any
+			Before any `json:"previous_attributes"`
+		}
 	}
 	if err := json.Unmarshal(payload, &event); err != nil {
 		return none, fmt.Errorf("stripepay: reading the news: %w", err)
@@ -53,7 +56,7 @@ func (c *Client) News(body io.Reader, signature string) (pay.News, error) {
 		log.Printf("stripepay: news of Stripe's %s mode is refused: the key is for %s mode", mode[event.Livemode], mode[c.live])
 		return none, fmt.Errorf("stripepay: reading the news: %w", pay.ErrOtherMode)
 	}
-	out := about(event.Type, event.Data.Object)
+	out := about(event.Type, event.Data.Object, event.Data.Before)
 	out.ID, out.Kind, out.At = event.ID, event.Type, moment(event.Created)
 	return out, nil
 }
@@ -108,8 +111,17 @@ var kinds = []struct{ begins, object string }{
 	{"charge.", "charge"},
 }
 
-// about says what a piece of news gives a reason to look at, with those that it names.
-func about(kind string, o map[string]any) pay.News {
+// isOurs says whether these fields have the setting of what is sold here.
+func isOurs(fields any) bool {
+	o, _ := fields.(map[string]any)
+	settings, _ := o["metadata"].(map[string]any)
+	_, ours := settings[metaOurs]
+	return ours
+}
+
+// about says what a piece of news gives a reason to look at, with those that it names. before
+// is what Stripe says that the object had before.
+func about(kind string, o map[string]any, before any) pay.News {
 	var object string
 	for _, one := range kinds {
 		if strings.HasPrefix(kind, one.begins) {
@@ -123,10 +135,8 @@ func about(kind string, o map[string]any) pay.News {
 	}
 	switch object {
 	case "product":
-		if settings, ok := o["metadata"].(map[string]any); ok {
-			if _, ours := settings[metaOurs]; ours {
-				out.About = pay.TheProducts
-			}
+		if isOurs(o) || isOurs(before) { // also one that has lost its setting
+			out.About = pay.TheProducts
 		}
 		return out
 	case "price":
