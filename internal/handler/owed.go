@@ -70,6 +70,7 @@ type Waiting struct {
 	Entry bool // a sign-up, else a message
 	ID    string
 	Tried int
+	Came  time.Time // when the message or the sign-up came in
 }
 
 // HeldBackFor is ErrHeldBack of a sender that says when it can be asked again: Owed is called
@@ -230,7 +231,7 @@ func (t Telling) send(w way, form store.Form, id string) {
 		log.Printf("%s: %s failed for submission %s: %s", t.Log, w.called, id, t.Work.Cleaned(err))
 	}
 	unclaim := func() error {
-		return HeldBack(err, Waiting{ID: id, Tried: t.Tries}, func() error { return t.Notes.Unclaim(id, w.of) })
+		return HeldBack(err, Waiting{ID: id, Tried: t.Tries, Came: sub.CreatedAt}, func() error { return t.Notes.Unclaim(id, w.of) })
 	}
 	t.trouble(Answered(t.Work, w.kind, t.Count, err, unclaim,
 		func() error { t.told(w, id); return nil },

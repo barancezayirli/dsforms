@@ -60,7 +60,7 @@ func deliveries(work *underway.Work, ctx string, n Notifier, wh WebhookSender, f
 				switch err := w.send(form, sub); {
 				case err == nil, errors.Is(err, ErrLeftOut):
 				case errors.Is(err, ErrHeldBack):
-					if err := HeldBack(err, Waiting{ID: sub.ID}, func() error { return owe(sub.ID) }); err != nil {
+					if err := HeldBack(err, Waiting{ID: sub.ID, Came: sub.CreatedAt}, func() error { return owe(sub.ID) }); err != nil {
 						log.Printf("%s: %v", ctx, err)
 					}
 				default:

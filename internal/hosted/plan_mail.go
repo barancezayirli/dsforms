@@ -83,9 +83,8 @@ var errNoPlace = fmt.Errorf("no place to be counted: %w", handler.ErrHeldBack)
 
 // count is oneEmail for a message or a sign-up. One that finds no place to be counted says,
 // once it is noted as owed, that it is to be told of again: no other look would, before the
-// night. after is told what became
-// of the email; one that is given back is given back beside all else, so that noting it waits
-// for nothing.
+// night. after is told what became of the email; one that is given back is given back beside all
+// else, so that noting it waits for nothing.
 func (p planned) count(emails int) (after func(err error) (handed bool), err error) {
 	went, err := p.b.oneEmail(p.organization, emails)
 	if errors.Is(err, errNoPlace) {
@@ -104,19 +103,79 @@ func (p planned) count(emails int) (after func(err error) (handed bool), err err
 	}, nil
 }
 
-// tellCounted tells one email of an organization once a place to count is free: until then
-// nothing is open for it. It is kept in memory alone: after a stop the data has it as owed.
-func (b *Background) tellCounted(id string, one handler.Waiting) {
+// unsent is what is held in memory of the emails of one organization that found no place to be
+// counted, under Background.mu.
+type unsent struct {
+	kept    map[handler.Waiting]int // noted, for a look that waits for a place; each with when, among these
+	telling int                     // those that a look has in hand
+	more    bool                    // there were more than are held: all of it is to be looked at
+}
+
+func (b *Background) unsentOf(id string) *unsent {
+	of := b.uncounted[id]
+	if of == nil {
+		of = &unsent{kept: map[handler.Waiting]int{}}
+		b.uncounted[id] = of
+	}
+	return of
+}
+
+// full says that no more emails of the organization are held in memory: those in hand count as
+// those that are kept do.
+func (b *Background) full(of *unsent) bool { return len(of.kept)+of.telling >= b.o.Uncounted }
+
+func (b *Background) forgetWhereNone(id string, of *unsent) {
+	if len(of.kept) == 0 && of.telling == 0 && !of.more {
+		delete(b.uncounted, id)
+	}
+}
+
+// hand has a look hold one more email, which it gives up with done. Where no more are held it
+// says no, and the organization is looked at in full later.
+func (b *Background) hand(id string) bool {
 	b.mu.Lock()
-	// Beyond so many, one is left for the next change or night.
-	if of := b.uncounted[id]; len(of) < b.o.Uncounted {
-		if of == nil {
-			of = map[handler.Waiting]bool{}
-			b.uncounted[id] = of
-		}
-		of[one] = true
+	of := b.unsentOf(id)
+	held := !b.full(of)
+	if held {
+		of.telling++
+	} else {
+		of.more = true
 	}
 	b.mu.Unlock()
+	if !held {
+		b.tellLater(id)
+	}
+	return held
+}
+
+func (b *Background) done(id string, emails int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	of := b.unsentOf(id)
+	of.telling -= emails
+	b.forgetWhereNone(id, of)
+}
+
+// tellCounted tells one email of an organization once a place to count is free: until then
+// nothing is open for it. It is kept in memory alone: after a stop the data has it as owed.
+// Beyond so many only a mark is kept, and the whole organization is looked at for what never
+// failed. One that did, in an earlier night, as after "Not spam", may then wait for the night.
+func (b *Background) tellCounted(id string, one handler.Waiting) {
+	b.mu.Lock()
+	of := b.unsentOf(id)
+	switch _, held := of.kept[one]; {
+	case held:
+	case b.full(of):
+		of.more = true
+	default:
+		of.kept[one] = len(of.kept)
+	}
+	b.mu.Unlock()
+	b.tellLater(id)
+}
+
+// tellLater has one look for the organization wait for a place, where none does.
+func (b *Background) tellLater(id string) {
 	b.countLater.Later(b.o.Work, "", id, struct{}{}, func(take func() struct{}) {
 		if !b.counting.Take(b.o.Work.Stopping()) {
 			return
@@ -124,14 +183,25 @@ func (b *Background) tellCounted(id string, one handler.Waiting) {
 		b.counting.Give()
 		take()
 		b.mu.Lock()
-		waiting := slices.Collect(maps.Keys(b.uncounted[id]))
-		delete(b.uncounted, id)
+		of := b.unsentOf(id)
+		// As they were noted: that is the order of those that came in within one second.
+		waiting := slices.SortedFunc(maps.Keys(of.kept), func(x, y handler.Waiting) int { return of.kept[x] - of.kept[y] })
+		more := of.more
+		of.telling += len(waiting)
+		clear(of.kept)
+		of.more = false
+		b.forgetWhereNone(id, of)
 		b.mu.Unlock()
-		b.say("emails that waited to be counted", id, b.tellWaiting(untilStop{context.Background(), b.o.Work}, id, waiting, new(handler.Count)))
+		ctx, count := untilStop{context.Background(), b.o.Work}, new(handler.Count)
+		err := b.tellWaiting(ctx, id, waiting, count)
+		if more {
+			err = errors.Join(err, b.tell(ctx, id, 0, count))
+		}
+		b.say("emails that waited to be counted", id, err)
 	})
 }
 
-// usualUncounted bounds what is kept of one organization while the main database is busy.
+// usualUncounted bounds what is held in memory of one organization while the main database is busy.
 const usualUncounted = 1000
 
 // Mail sends the emails of an organization by m, for its pages and for what goes on when
