@@ -37,6 +37,7 @@ type latePress struct {
 	goesOn  bool // what is paid for isn't cancelled, so nobody can delete Acme meanwhile
 	idle    bool // there is nothing left to do for it, however long it waited
 	unpaid  bool // the month after is refused by the bank before the plan is cancelled
+	leads   bool // it leads to a page of Stripe, to pay there, to give a card or to confirm
 }
 
 // latePresses has a line for each POST of paying and each thing that it can do. A task that adds a
@@ -44,15 +45,26 @@ type latePress struct {
 // at the beginning of presses, and what the page would send; until then the test below names it.
 var latePresses = map[string]map[string]latePress{
 	"POST /admin/plan/choose/{plan}": {
-		"the first payment": {presses: func(c *counter, v *visitor) (string, url.Values) { return c.ticks(v, c.opensPay(v, "small"), goOn) }},
+		"the first payment": {leads: true, presses: func(c *counter, v *visitor) (string, url.Values) { return c.ticks(v, c.opensPay(v, "small"), goOn) }},
 		"a bigger plan": {paid: []string{"small"}, presses: func(c *counter, v *visitor) (string, url.Values) {
 			o := c.offers(v, "big")
+			return o.path, o.form
+		}},
+		"a bigger plan, and the bank asks": {paid: []string{"small"}, leads: true, presses: func(c *counter, v *visitor) (string, url.Values) {
+			c.picks(stripetest.Asks)
+			o := c.offers(v, "big")
+			return o.path, o.form
+		}},
+		"a bigger plan that waits for the bank": {paid: []string{"small"}, leads: true, idle: true, goesOn: true, presses: func(c *counter, v *visitor) (string, url.Values) {
+			c.picks(stripetest.Asks)
+			o := c.offers(v, "big")
+			c.owner().post(o.path, o.form)
 			return o.path, o.form
 		}},
 		"a smaller plan": {paid: []string{"big"}, presses: func(c *counter, v *visitor) (string, url.Values) { return c.downOn(v, c.opensPay(v, "small")) }},
 	},
 	"POST /admin/plan/choose/{plan}/card": {
-		"another card": {paid: []string{"small"}, presses: func(c *counter, v *visitor) (string, url.Values) {
+		"another card": {paid: []string{"small"}, leads: true, presses: func(c *counter, v *visitor) (string, url.Values) {
 			return v.root + "/admin" + c.payFor("big") + "/card", nil
 		}},
 	},
@@ -63,7 +75,7 @@ var latePresses = map[string]map[string]latePress{
 		"to cancel, and it is already": {paid: []string{"small"}, presses: byItself(cancelAt), idle: true},
 	},
 	"POST /admin/plan/card": {
-		"the card, on the page of payment": {paid: []string{"small"}, presses: byItself(cardAt)},
+		"the card, on the page of payment": {paid: []string{"small"}, leads: true, presses: byItself(cardAt)},
 	},
 	"POST /admin/plan/receipts": {
 		"to have the receipts": {paid: []string{"small"}, presses: byItself(receiptsAt)},
@@ -76,17 +88,22 @@ var latePresses = map[string]map[string]latePress{
 		"to pay the month that is unpaid": {paid: []string{"small"}, unpaid: true, presses: byItself("/plan/fix")},
 	},
 	"POST /admin/plan/fix/card": {
-		"another card for the month that is unpaid": {paid: []string{"small"}, unpaid: true, presses: byItself("/plan/fix/card")},
+		"another card for the month that is unpaid": {paid: []string{"small"}, unpaid: true, leads: true, presses: byItself("/plan/fix/card")},
 	},
 	"POST /admin/plan/extras/{extra}": {
-		"the first payment of an extra": {paid: nil, presses: func(c *counter, v *visitor) (string, url.Values) { return v.fills(c.opensExtra(v, "mail"), goOn, nil) }},
+		"the first payment of an extra": {paid: nil, leads: true, presses: func(c *counter, v *visitor) (string, url.Values) { return v.fills(c.opensExtra(v, "mail"), goOn, nil) }},
 		"one more extra": {paid: []string{"small"}, goesOn: true, presses: func(c *counter, v *visitor) (string, url.Values) {
+			o := c.offersExtra(v, "mail")
+			return o.path, o.form
+		}},
+		"one more extra, and the bank asks": {paid: []string{"small"}, leads: true, goesOn: true, presses: func(c *counter, v *visitor) (string, url.Values) {
+			c.picks(stripetest.Asks)
 			o := c.offersExtra(v, "mail")
 			return o.path, o.form
 		}},
 	},
 	"POST /admin/plan/extras/{extra}/card": {
-		"another card": {paid: []string{"small"}, presses: func(c *counter, v *visitor) (string, url.Values) {
+		"another card": {paid: []string{"small"}, leads: true, presses: func(c *counter, v *visitor) (string, url.Values) {
 			return v.root + "/admin" + c.extraAt("mail") + "/card", nil
 		}},
 	},
@@ -287,4 +304,81 @@ func (p latePress) counter(t *testing.T) *counter {
 	c := aCounter(t, midMarch(), func(d *hostedDeps) { d.sendsTo(letters) })
 	c.letters = letters
 	return c
+}
+
+// slow is the counter of a press with a Stripe whose answers can be kept back.
+func (p latePress) slow(t *testing.T) (c *counter, s *lateStripe, mia *visitor, path string, form url.Values) {
+	t.Helper()
+	c = p.counter(t)
+	s = &lateStripe{RoundTripper: c.stripe.Transport(), asked: make(chan struct{}, 1), free: make(chan struct{})}
+	c.startsAgain(func(d *hostedDeps) {
+		c.asBefore(d)
+		d.paidThrough(t, s)
+	})
+	c.takesOver()
+	mia = c.anotherOwner()
+	path, form = p.presses(c, mia)
+	c.settled()
+	return c, s, mia, path, form
+}
+
+// TestNobodyWhoIsOutIsLedToStripe: whoever is taken out, or is no owner any more, while the last answer
+// of Stripe is awaited is answered as on their next press, and led to no page of Stripe: not to pay,
+// not to the card, and not to the page of the bank. Every line of latePresses says whether it leads there.
+func TestNobodyWhoIsOutIsLedToStripe(t *testing.T) { // PAY-AC11, PAY-R5, PAY-R11, design §3, E8, E18, T27 J3
+	t.Parallel()
+	becomes := func(is roles.Role) func(c *counter) error {
+		return func(c *counter) error { c.becomes(c.mia, c.acme, is); return nil }
+	}
+	for name, states := range latePresses {
+		for what, one := range states {
+			t.Run(name+", "+what, func(t *testing.T) {
+				t.Parallel()
+				_, s, mia, path, form := one.slow(t)
+				s.begins(0, false)
+				a := mia.post(path, form)
+				last := s.ends()
+				if leads := strings.HasPrefix(a.to, "https://"); leads != one.leads {
+					t.Fatalf("PAY-AC11 it leads to %q (%d), and latePresses says that it leads to Stripe: %v. %.300s", a.to, a.status, one.leads, mainOf(a).words)
+				}
+				if !one.leads {
+					return
+				}
+				if last == 0 {
+					t.Fatal("Stripe is asked nothing on the way there, so this tests nothing")
+				}
+				for happens, do := range map[string]func(c *counter) error{
+					"she is taken out":           func(c *counter) error { return c.main.RemoveMember(c.acme, c.mia.ID, c.ada.ID) },
+					"she is made a plain member": becomes(roles.Member),
+					"she is made an admin":       becomes(roles.Admin),
+				} {
+					for ends, away := range map[string]bool{"Stripe answers": false, "Stripe has no answer": true} {
+						t.Run(happens+", and "+ends, func(t *testing.T) {
+							t.Parallel()
+							c, s, mia, path, form := one.slow(t)
+							s.begins(last, away)
+							answers := make(chan answer, 1)
+							go func() { answers <- mia.post(path, form) }()
+							support.Comes(t, "the last question to Stripe", func() (any, bool) {
+								return len(answers), len(s.asked) > 0 || len(answers) > 0
+							})
+							if len(answers) > 0 {
+								t.Fatalf("it is answered before question %d to Stripe, so this tests nothing", last)
+							}
+							c.must(do(c))
+							close(s.free)
+							a := support.Within(t, support.Hangs, answers, "the answer to the press")
+							next := mia.post(path, form)
+							if a.status != next.status || a.to != next.to || mainOf(a).words != mainOf(next).words {
+								t.Errorf("PAY-AC11 it is answered %d, to %q: %.300s\nand the next one %d, to %q: %.300s", a.status, a.to, mainOf(a).words, next.status, next.to, mainOf(next).words)
+							}
+							if strings.HasPrefix(next.to, "https://") {
+								t.Errorf("PAY-AC11 %s is led to %q all the same afterwards", happens, next.to)
+							}
+						})
+					}
+				}
+			})
+		}
+	}
 }
