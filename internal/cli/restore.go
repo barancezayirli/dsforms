@@ -468,6 +468,7 @@ type write struct {
 	holds   store.Holds
 	comes   []store.Named // of a lost one, until its addresses are written
 	taken   []service.Address
+	off     int // forms of the copy that send no email any more
 }
 
 func (r *restoring) newWrite(s *store.Store) (*write, error) {
@@ -562,7 +563,7 @@ func (w *write) meanwhile(here, comes []store.Named) (also store.Replacement, er
 	if w.main, err = w.restoring.main.BeginPutBack(w.organization); err != nil {
 		return also, err
 	}
-	also = store.Replacement{Stop: w.main.Departed, Mark: w.mark}
+	also = store.Replacement{Stop: w.main.Departed, Known: w.main.Known, Off: &w.off, Mark: w.mark}
 	if w.lost {
 		counted, err := w.main.Counted()
 		if err != nil {
@@ -693,6 +694,12 @@ func (w *write) says() {
 	}
 	if w.cut {
 		fmt.Fprintln(w.out, "An earlier restore was cut off, and nothing was changed by it.")
+	}
+	switch {
+	case w.off == 1:
+		fmt.Fprintln(w.out, "1 form sends no email any more.")
+	case w.off > 1:
+		fmt.Fprintf(w.out, "%d forms send no email any more.\n", w.off)
 	}
 	w.saysTaken(w.taken)
 }

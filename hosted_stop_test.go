@@ -165,7 +165,7 @@ func TestAStopWhileMessagesArriveForMany(t *testing.T) { // ORG-AC30, E13
 // that says what was cut off.
 func TestAStopCountsWhatIsNotFinishedInEach(t *testing.T) { // ORG-AC30, E13
 	t.Parallel()
-	p := newProgram(t, hasty.path(t))
+	p := newProgram(t, cutting.path(t))
 	ids := p.aFolderOfMany(t, 3)
 	box, mails := slowToGreet(t) // which never says a word
 	p.last = append(p.hosting(), mailingBy(box)...)

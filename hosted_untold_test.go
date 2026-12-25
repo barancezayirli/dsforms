@@ -98,13 +98,20 @@ var asksOfAnAddress = map[string]func(h *hosted, email string) []answer{
 // alike asks for each kind of address, and fails when an answer says which it is.
 func alike(t *testing.T, item string, h *hosted, ask func(h *hosted, email string) []answer) {
 	t.Helper()
+	alikeAre(t, item, h, threeKinds, ask)
+}
+
+// alikeAre is alike for other addresses of one length, the last of them without an account.
+func alikeAre(t *testing.T, item string, h *hosted, kinds []string, ask func(h *hosted, email string) []answer) {
+	t.Helper()
+	unknown := kinds[len(kinds)-1]
 	all := map[string][]answer{}
-	for _, email := range threeKinds {
+	for _, email := range kinds {
 		for _, a := range ask(h, email) {
 			all[email] = append(all[email], told(a, email))
 		}
 	}
-	for _, email := range threeKinds[:2] {
+	for _, email := range kinds[:len(kinds)-1] {
 		if len(all[email]) != len(all[unknown]) {
 			t.Fatalf("%s: %s gets %d answers, an address without an account %d", item, email, len(all[email]), len(all[unknown]))
 		}

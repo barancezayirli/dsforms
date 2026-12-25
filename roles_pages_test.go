@@ -46,9 +46,10 @@ func tooMuch(root, path string, a answer) (found []string) {
 		return nil
 	}
 	// Whoever makes an organization owns it, whatever they are in this one.
-	own := map[string]string{"/admin/login": "Create an account", "/admin/account": "Change email", "/admin/organizations/new": "Create organization"}
+	own := map[string][]string{"/admin/login": {"Create an account"}, "/admin/account": {"Change email", "Delete my account"},
+		"/admin/account/delete": {"Delete my account"}, "/admin/organizations/new": {"Create organization"}}
 	for _, button := range pressables(a) {
-		if notOffered.MatchString(button) && (own[below] == "" || strings.TrimSpace(button) != own[below]) {
+		if notOffered.MatchString(button) && !slices.Contains(own[below], strings.TrimSpace(button)) {
 			found = append(found, button)
 		}
 	}

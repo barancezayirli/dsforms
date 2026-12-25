@@ -152,7 +152,7 @@ func (e *Exports) of(organization string) ([]service.Export, error) {
 // takeUp begins one that was cut off, or notes that it failed where that was so twice, and
 // says whether it is being made.
 func (e *Exports) takeUp(x service.Export) bool {
-	if x.Tries >= mostBegun {
+	if x.Begun >= mostBegun {
 		log.Printf("export: organization %s: cut off twice", x.Organization)
 		e.stopped(x)
 		return false
@@ -278,7 +278,7 @@ func (e *Exports) make(x service.Export) *service.Export {
 	takeBack := e.o.Work.AtStop("export", cancel)
 	defer takeBack()
 
-	tries := x.Tries
+	begun := x.Begun
 	err := safe.Error(func() error { return e.produce(ctx, &x) })
 	switch {
 	case err == nil:
@@ -290,7 +290,7 @@ func (e *Exports) make(x service.Export) *service.Export {
 	e.remove(x.ID, whole)
 	// What a stop cut off is made at the next start, and the try doesn't count.
 	if ctx.Err() != nil || e.o.Work.Stopped() {
-		if x.Tries > tries {
+		if x.Begun > begun {
 			if err := e.o.Main.ExportPutBack(x.ID); err != nil {
 				log.Printf("export: organization %s: %s", x.Organization, withoutPaths(err))
 			}
@@ -327,7 +327,7 @@ func (e *Exports) produce(ctx context.Context, x *service.Export) error {
 	case err != nil:
 		return err
 	}
-	x.Tries++
+	x.Begun++
 	organization, err := e.o.Main.Organization(x.Organization)
 	if err != nil {
 		return err

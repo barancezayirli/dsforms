@@ -339,7 +339,7 @@ func TestAStopDuringAnEmailToAWaitlist(t *testing.T) { // F7, decided 1 and 2
 // with one try allowed, it is still sent.
 func TestAnEmailThatCannotHaveArrivedIsSentAfterTheStart(t *testing.T) { // F7, decided 2
 	t.Parallel()
-	p := installed(t, hasty)
+	p := installed(t, cutting)
 	p.anEmailToAll(t, 3)
 	var asked atomic.Int32
 	box := postbox.Start(t, &postbox.Box{Step: func(step string) string {
@@ -368,7 +368,7 @@ func TestAnEmailThatCannotHaveArrivedIsSentAfterTheStart(t *testing.T) { // F7, 
 // may have arrived.
 func TestAStopDoesNotWaitForEver(t *testing.T) { // F7, decided 1 and 2
 	t.Parallel()
-	p := installed(t, hasty)
+	p := installed(t, late)
 	quick, never := newService(t), newService(t)
 	quick.letGo()
 	p.sql(t, "INSERT INTO forms (id, name, email_to, webhook_url, webhook_format) VALUES ('both', 'Both', 'owner@example.com', '"+quick.url+"', 'generic'), ('hook', 'Hook', '', '"+never.url+"', 'slack')",
