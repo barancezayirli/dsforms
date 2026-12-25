@@ -269,6 +269,18 @@ func (s *Stripe) Picks(at string, with Card) {
 	s.tell("customer.updated", customer)
 }
 
+// Removes takes the card of a customer away, so that there is nothing to pay with.
+func (s *Stripe) Removes(customer string) {
+	s.t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.objects[customer]["invoice_settings"] = obj{"default_payment_method": nil}
+	for _, sub := range s.all("subscription", func(sub obj) bool { return sub["customer"] == customer && sub["status"] != "canceled" }) {
+		sub["default_payment_method"] = nil
+		s.tell("customer.subscription.updated", sub)
+	}
+}
+
 // Adds is a customer who types a new card on that page and leaves. It is among theirs then, and
 // the plan is paid with the one it was paid with: nothing about it is told.
 func (s *Stripe) Adds(at string, with Card) {

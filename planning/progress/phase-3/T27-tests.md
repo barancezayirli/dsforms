@@ -52,3 +52,17 @@ The commit with `Tests: T27`. Red: `tdd.sh red -- go test <package> -run '^Name$
 - Of several open invoices the oldest is `Subscription.Open`: Stripe goes on with the next month, and by the newest one the 14 days would begin anew each month.
 - The try of the seventh day is made as soon as it can be, also some days later, once and before the end. That is my choice.
 - Gone over against the rough build with T21's mend of the client: all green, and red with each of eight wrong ones.
+
+## A step that Stripe refuses for good
+
+`internal/hosted/failed_refused_test.go`. Only Stripe that is away puts a step off, and what comes after it. A request that it refuses as it is written (`pay.ErrRequest`) is done with, and the next step is made in the same look. Gone over against the build: `TestAwayFromTheThirteenthDayToTheSixteenth` and "and the last one is paid" are guards, the others are red there, and all are green with a throwaway mend.
+
+- The try: none without a card, and one that is refused as a request counts as made for that card and invoice, with one line in the log. What Stripe says to a payment without a card is from the documentation and not recorded: by its code it would read as "away", so it must not be asked.
+- `StopTries` comes before the try and the end, for a dispute with a later open month too.
+- To give back for a second subscription (`ask`, `owed`) comes before all that is done about a missing month: the email, the seventh day, the end.
+- To give back a late payment, or to close what is open, after the end: the other payments, a change that is paid back and what was noted of their next plan wait for it, and it is asked for each minute.
+- The emails hold nothing up.
+
+My choice: what Stripe refuses to give back or to close is asked for no more, and whoever runs the service is told once, with the organization and that it wasn't done. The words are the builder's.
+
+New in the test Stripe: `Refuses`, `Removes` for a card, and a month without a card isn't paid.
