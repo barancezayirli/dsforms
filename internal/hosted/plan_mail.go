@@ -2,6 +2,8 @@ package hosted
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log"
 
 	"github.com/barancezayirli/formward/internal/handler"
@@ -33,17 +35,15 @@ func (b *Background) mayMail(organization string) (emails int, err error) {
 // oneEmail counts one email of a month that has so many, right before it is handed over:
 // handler.ErrLeftOut where none is left, and handler.ErrHeldBack where that can't be said or
 // noted. went is told what became of it, with false for one that surely was not sent, which
-// is given back. One that leaves few, or none, has the owners told.
+// is given back. One that leaves few, or none, has the owners told, beside all else: whoever
+// calls went has noted what became of the email, or does so right after.
 func (b *Background) oneEmail(organization string, emails int) (went func(handed bool), err error) {
 	// A count waits where the main database is busy, and whoever sends is held open for it.
 	// So few wait at once: the rest stay owed, and are told when a place is free.
-	select {
-	case b.counting <- struct{}{}:
-		defer func() { <-b.counting }()
-	default:
-		b.tellCounted(organization)
-		return nil, handler.ErrHeldBack
+	if !b.counting.Try() {
+		return nil, errNoPlace
 	}
+	defer b.counting.Give()
 	of, ok, err := b.o.Main.TakeEmail(organization)
 	back := func() {
 		if err := b.o.Main.GiveEmailBack(of); err != nil {
@@ -71,8 +71,33 @@ func (b *Background) oneEmail(organization string, emails int) (went func(handed
 		case !handed:
 			back()
 		case few:
-			b.lookAtEmails(organization)
+			b.o.Work.Go("", func() { b.lookAtEmails(organization) })
 		}
+	}, nil
+}
+
+// errNoPlace is that of an email that found no place to be counted.
+var errNoPlace = fmt.Errorf("no place to be counted: %w", handler.ErrHeldBack)
+
+// count is oneEmail for a message or a sign-up. One that finds no place to be counted is told
+// of again once there is one: no other look would, before the night. after is told what became
+// of the email; one that is given back is given back beside all else, so that noting it waits
+// for nothing.
+func (p planned) count(emails int) (after func(err error) (handed bool), err error) {
+	went, err := p.b.oneEmail(p.organization, emails)
+	if errors.Is(err, errNoPlace) {
+		p.b.tellCounted(p.organization)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return func(sent error) bool {
+		if sent == nil || handler.Unsure(sent) {
+			went(true)
+			return true
+		}
+		p.b.o.Work.Go("", func() { went(false) })
+		return false
 	}, nil
 }
 
@@ -80,12 +105,10 @@ func (b *Background) oneEmail(organization string, emails int) (went func(handed
 // nothing is open for it.
 func (b *Background) tellCounted(id string) {
 	b.countLater.Later(b.o.Work, "", id, struct{}{}, func(take func() struct{}) {
-		select {
-		case b.counting <- struct{}{}:
-			<-b.counting
-		case <-b.o.Work.Stopping():
+		if !b.counting.Take(b.o.Work.Stopping()) {
 			return
 		}
+		b.counting.Give()
 		take()
 		b.say("emails that waited to be counted", id, b.tell(untilStop{context.Background(), b.o.Work}, id, 0, new(handler.Count)))
 	})
@@ -129,12 +152,12 @@ func (p planned) SendNotification(form store.Form, sub store.Submission) error {
 		}
 		send = func() error { return p.emails.SendNotificationOutside(form, sub, quoted(organization.Name)) }
 	}
-	went, err := p.b.oneEmail(p.organization, emails)
+	after, err := p.count(emails)
 	if err != nil {
 		return err
 	}
 	err = send()
-	went(err == nil || handler.Unsure(err))
+	after(err)
 	return err
 }
 
@@ -150,15 +173,13 @@ func (p planned) SendLetter(to, subject string, l letter.Letter) error {
 	if !ok {
 		return handler.ErrLeftOut
 	}
-	went, err := p.b.oneEmail(p.organization, emails)
+	after, err := p.count(emails)
 	if err != nil {
 		back()
 		return err
 	}
 	err = p.emails.SendLetter(to, subject, l)
-	handed := err == nil || handler.Unsure(err)
-	went(handed)
-	if !handed {
+	if !after(err) {
 		back()
 	}
 	return err

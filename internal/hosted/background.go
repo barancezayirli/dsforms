@@ -103,7 +103,7 @@ type Background struct {
 
 	// counting is a place for each email that is being counted, and countLater has one
 	// telling of an organization wait for such a place (oneEmail).
-	counting   chan struct{}
+	counting   *broadcaster.Turns
 	countLater underway.Latest[struct{}]
 
 	mu      sync.Mutex
@@ -167,7 +167,7 @@ func NewBackground(o BackgroundOptions) *Background {
 		notices:       broadcaster.NewTurns(min(o.AtOnce, max(1, o.Orgs.Limit()/2))),
 		welcomes:      slowly(welcomesToOne, 24*time.Hour/welcomesToOne, o.Now, o.Work),
 		welcomesOfOne: slowly(welcomesOfOne, 24*time.Hour/welcomesOfOne, o.Now, o.Work),
-		counting:      make(chan struct{}, max(1, o.Orgs.Limit()/2))}
+		counting:      broadcaster.NewTurns(o.Orgs.Limit() / 2)}
 	// Without a mail server a night does none of the work of it.
 	if o.Accounts != nil {
 		o.Nightly = append(slices.Clip(o.Nightly), Nightly{Name: "limits", Do: func(_ context.Context, one *orgs.Org) error {

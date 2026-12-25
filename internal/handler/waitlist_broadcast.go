@@ -40,6 +40,8 @@ type broadcastNewData struct {
 	Refused bool
 	// UsedBox says that the emails of the month are used: what is written waits.
 	UsedBox map[string]any
+	// Later is asked before sending where not all get it now; "" where they do.
+	Later string
 	mistakes
 }
 
@@ -87,6 +89,7 @@ func (h *WaitlistHandler) compose(w http.ResponseWriter, r *http.Request, wl sto
 	data.Broadcasts, data.BroadcastsUnread = past, err != nil
 	box, degraded := h.noEmail(r, toWriteTo(data.EntryCount))
 	data.MailBox = box
+	data.Later = h.later(data.EntryCount)
 	if box == nil {
 		var unsure bool
 		data.UsedBox, unsure = h.usedUp(r, func(again string) string {
@@ -157,6 +160,7 @@ func (h *WaitlistHandler) CreateBroadcast(w http.ResponseWriter, r *http.Request
 	case errors.Is(err, store.ErrCountChanged):
 		data := h.compose(w, r, wl, subject, body)
 		data.EntryCount, data.RecipientCountKnown = figure(n), true
+		data.Later = h.later(data.EntryCount)
 		data.Error = "Nothing was sent: the number of people has changed. It would go to " + Counted(n, "person", "people") + " now."
 		h.Render(w, "broadcast_new.html", data)
 		return

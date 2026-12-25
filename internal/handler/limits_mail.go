@@ -48,15 +48,42 @@ func (b *Base) usedUp(r *http.Request, still func(again string) string) (box map
 	return a.box("envelope", EmailsAllUsed(room.Of, now), still(Day(plan.NextMonth(now)))), logged("emails: whom to ask", err)
 }
 
-// emailLeft says whether one more email could go out now, so that a page may promise one.
-// Where that can't be read nothing is held back from what the page says.
-func (b *Base) emailLeft() bool {
+// emailsLeft says whether so many more emails could all go out now, so that a page may promise
+// them. Where that can't be read nothing is held back from what the page says.
+func (b *Base) emailsLeft(n int) bool {
 	if isNil(b.Plan) {
 		return true
 	}
 	room, err := b.Plan.Room(plan.Emails)
-	return logged("emails: the count", err) || !room.Full()
+	return logged("emails: the count", err) || room.Fits(n) == n
 }
+
+// later is what is asked before an email to a waitlist where not all of its people may get it
+// now, and "" where they do. people is how many they are, or unknownFigure.
+func (b *Base) later(people figure) string {
+	if isNil(b.Plan) {
+		return ""
+	}
+	room, err := b.Plan.Room(plan.Emails)
+	if logged("emails: the count", err) {
+		return unsureWhoGetsIt
+	}
+	again := "from " + Day(plan.NextMonth(b.Plan.Now())) + ", or sooner with more emails."
+	switch {
+	case room.Full():
+		return "It waits, and goes out " + again
+	case people == unknownFigure:
+		return unsureWhoGetsIt
+	case room.Fits(int(people)) == int(people):
+		return ""
+	}
+	left := room.Of - room.Used
+	return sender.Count(left) + " of the " + Counted(int(people), "person", "people") + " " + noun(left, "gets", "get") +
+		" it now. The rest wait, and get it " + again
+}
+
+// unsureWhoGetsIt is asked where nobody knows whether the emails that are left are enough.
+const unsureWhoGetsIt = "It goes out as far as the emails of this month reach, and the rest wait."
 
 // EmailsAllUsed is what is said where all the emails of a month are used: of is how many it
 // has, and month a moment of it.

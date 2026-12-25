@@ -15,7 +15,21 @@ import (
 // TakeEmail counts one email of this month. ok is false where none is left, and nothing is
 // counted then. of is what GiveEmailBack gives back: an email belongs to the month in which it
 // was counted.
+//
+// That none is left is said by reading alone: an email that waits asks again and again, and
+// takes no turn to write by it.
 func (m *Main) TakeEmail(organization string) (of MonthOf, ok bool, err error) {
+	used, err := m.EmailsUsed(organization)
+	if err != nil {
+		return MonthOf{}, false, fmt.Errorf("count an email of organization %q: %w", organization, err)
+	}
+	has, err := m.InForce(organization)
+	if err != nil {
+		return MonthOf{}, false, fmt.Errorf("count an email of organization %q: %w", organization, err)
+	}
+	if used >= has.Emails {
+		return MonthOf{}, false, nil
+	}
 	err = m.write(func(tx *sql.Tx) error {
 		may, err := m.inForce(tx.QueryRow, organization)
 		if err != nil {

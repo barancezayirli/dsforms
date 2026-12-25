@@ -236,7 +236,6 @@ func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (b
 	// server would get the email twice.
 	var answer func() error
 	var lost mayHaveArrived
-	sent(sendErr == nil || errors.As(sendErr, &lost) || errors.Is(sendErr, errPanicked))
 	switch {
 	case errors.As(sendErr, &lost):
 		// Never sent again: its one try was the last.
@@ -264,7 +263,11 @@ func (w *Worker) sendOne(d store.Delivery, bcache map[string]store.Broadcast) (b
 			return err
 		}
 	}
-	if err := answer(); err != nil {
+	// Told after the answer is noted: nothing that whoever is told does holds that up.
+	handed := sendErr == nil || errors.As(sendErr, &lost) || errors.Is(sendErr, errPanicked)
+	err = answer()
+	sent(handed)
+	if err != nil {
 		w.keep(answer)
 		return true, err
 	}
