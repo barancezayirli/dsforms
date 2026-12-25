@@ -33,6 +33,7 @@ type Organization struct {
 	Main     *service.Main
 	Store    *store.Store // the organization's own database
 	Exports  *Exports
+	Behind   *Background // which deletes it
 }
 
 // The words of a role. can is what it may do where the roles stand side by side, and
@@ -256,7 +257,7 @@ func (o *Organization) Data(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d := handler.OrganizationData{PageData: o.Shell(w, r, "Organization", "organization"), Name: organization.Name,
-		You: "You are " + saysOf[me.Role].one + ".", Tabs: true, Export: &handler.ExportBox{Failed: standing.Failed}}
+		You: "You are " + saysOf[me.Role].one + ".", Tabs: true, Deletes: o.Can(r, roles.DeleteOrganization), Export: &handler.ExportBox{Failed: standing.Failed}}
 	if me.Role == service.Owner && len(owners) == 1 {
 		d.You = "You are the owner."
 	}

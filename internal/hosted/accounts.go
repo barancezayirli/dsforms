@@ -237,6 +237,7 @@ func (a *Accounts) Routes(r chi.Router, readable func(http.Handler) http.Handler
 		open.Get("/reset/done", a.resetDonePage)
 		open.Get("/address/done", a.changedPage)
 		open.Get("/notify/done", a.noticeDonePage)
+		open.Get(removedAt, a.deletedPage)
 		open.Get("/notify/{secret}", a.noticePage)
 		sent.Post("/notify/{secret}", a.sayYes)
 		for _, at := range []string{"/verify/", "/verify/{secret}"} {

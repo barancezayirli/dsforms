@@ -191,6 +191,8 @@ func (b *Base) turnAway(w http.ResponseWriter, r *http.Request, a roles.Action) 
 		said = ofPeople(r.URL.Path)
 	case a == roles.TakeAll:
 		said = refusal{"Nothing was made.", "export everything"}
+	case a == roles.DeleteOrganization:
+		said = refusal{"Nothing was deleted.", "delete the organization"}
 	case a == roles.Name:
 		said = refusal{"Nothing was changed.", "change the name"}
 	case !ok:

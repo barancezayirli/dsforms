@@ -360,11 +360,11 @@ func (h *hosting) ready(o *orgs.Org) error {
 			return accountPages{page: h.accounts.AccountPage(page), password: page.UpdatePassword, email: h.accounts.ChangeEmail(page)}
 		},
 		organization: func(base handler.Base) organizationPages {
-			page := &ofservice.Organization{Base: base, ID: o.ID, Accounts: h.accounts, Main: h.main, Store: o.Store, Exports: h.exports}
+			page := &ofservice.Organization{Base: base, ID: o.ID, Accounts: h.accounts, Main: h.main, Store: o.Store, Exports: h.exports, Behind: h.behind}
 			return organizationPages{settings: page.Settings, rename: page.Rename, leave: page.Leave, newPage: page.NewPage, create: page.Create,
 				members: page.Members, invitePage: page.InvitePage, invite: page.SendInvite, role: page.SetRole, remove: page.Remove,
 				again: page.InviteAgain, takeBack: page.InviteBack, plan: page.Plan,
-				data: page.Data, prepare: page.Prepare, file: page.File}
+				data: page.Data, prepare: page.Prepare, file: page.File, question: page.Question, delete: page.Delete}
 		},
 		limits:   h.behind.Limits(o),
 		consents: h.accounts.Consents(h.behind, o.ID),
@@ -430,11 +430,11 @@ func handOn(to http.Handler, w http.ResponseWriter, r *http.Request) {
 }
 
 // serve has an organization answer. When its database can't be opened, the log names it
-// and failed answers instead. Whoever sends something and leaves at once has it kept all
+// and failed answers instead, or gone where it is being deleted. Whoever sends something and leaves at once has it kept all
 // the same: once it is read, their going ends nothing before the organization answers, and
 // the wait for a place is as long as anybody's. What body follows has, if it has not all come
 // by then, readOpen from the moment the organization is open. nil is nothing to limit.
-func (h *hosting) serve(w http.ResponseWriter, r *http.Request, id string, body *coming, failed func()) {
+func (h *hosting) serve(w http.ResponseWriter, r *http.Request, id string, body *coming, gone, failed func()) {
 	until := r.Context()
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		until = context.WithoutCancel(until)
@@ -446,6 +446,11 @@ func (h *hosting) serve(w http.ResponseWriter, r *http.Request, id string, body 
 		handOn(o.Serves, w, r)
 		return nil
 	}); err != nil {
+		// One that was deleted since the door is answered as at the door.
+		if _, e := h.main.Organization(id); errors.Is(e, service.ErrNotFound) {
+			gone()
+			return
+		}
 		log.Print(err)
 		failed()
 	}
@@ -479,7 +484,7 @@ func (h *hosting) visitor(param string, waitlist bool) http.HandlerFunc {
 			} else {
 				defer done() // it is unfinished until the organization has read it
 			}
-			h.serve(w, r, id, body, func() { h.visitors.Unavailable(w, r, waitlist) })
+			h.serve(w, r, id, body, func() { h.visitors.Gone(w, r, waitlist) }, func() { h.visitors.Unavailable(w, r, waitlist) })
 		}
 	}
 }
@@ -535,7 +540,7 @@ func (h *hosting) members(next http.Handler) http.Handler {
 			if errors.Is(err, service.ErrNotFound) {
 				// Leaving, pressed twice or by who was never in, leads on as leaving does, and says
 				// nothing: one that is there and one that never was are answered alike.
-				if r.Method == http.MethodPost && r.URL.Path == root+"/admin/organization/leave" {
+				if r.Method == http.MethodPost && (r.URL.Path == root+"/admin/organization/leave" || r.URL.Path == root+"/admin/organization/delete") {
 					root := h.accounts.LedOnFrom(w, userID) // of another one, or none
 					http.Redirect(w, r, root+"/admin", http.StatusSeeOther)
 					return
@@ -557,7 +562,7 @@ func (h *hosting) members(next http.Handler) http.Handler {
 			body = follow(r)
 			defer h.keep(r, id, maxBody)()
 		}
-		h.serve(w, r.WithContext(roles.With(r.Context(), who)), id, body, func() { h.trouble(w) })
+		h.serve(w, r.WithContext(roles.With(r.Context(), who)), id, body, func() { h.notThere(w, r) }, func() { h.trouble(w) })
 	})
 }
 
@@ -643,10 +648,11 @@ func (h *hosting) agents() http.HandlerFunc {
 			case err == nil:
 				body := follow(r)
 				defer h.keep(r, id, mcpserver.MaxRequestBody)()
-				h.serve(w, r, id, body, func() {
+				unread := func() {
 					w.Header().Set("Retry-After", auth.RetryAfter)
 					http.Error(w, errTokensUnread.Error(), http.StatusServiceUnavailable)
-				})
+				}
+				h.serve(w, r, id, body, unread, unread)
 				return
 			case !errors.Is(err, service.ErrNotFound):
 				log.Printf("mcp: verifying a token: %v", err)
@@ -769,7 +775,7 @@ func (h *hosting) approving(pages *handler.OAuthHandler) http.HandlerFunc {
 			h.trouble(w)
 		default:
 			ctx := handler.WithChoice(roles.With(r.Context(), who), all, chosen)
-			h.serve(w, r.WithContext(ctx), chosen, body, func() { h.trouble(w) })
+			h.serve(w, r.WithContext(ctx), chosen, body, func() { h.notThere(w, r) }, func() { h.trouble(w) })
 		}
 	}
 }

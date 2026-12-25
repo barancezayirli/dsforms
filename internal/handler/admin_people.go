@@ -48,6 +48,19 @@ type OrganizationData struct {
 	Tabs       bool       // whoever looks has the tab "Data" beside this one
 	OnlyOwners []string   // who can export everything, for one who is told and can't
 	Export     *ExportBox // the tab "Data" is shown in place of the settings
+
+	Deletes bool       // the tab "Data" leads to deleting the organization
+	Delete  *DeleteBox // the question before deleting it is shown in place of the rest
+}
+
+// DeleteBox asks before an organization is deleted for good.
+type DeleteBox struct {
+	Title string
+	Label string   // of the field for the name
+	Goes  []string // what goes with it, one line each
+	Rest  string   // what becomes of what is paid and left over, "" for nothing
+	Paid  string   // why it can't be deleted yet, "" where it can
+	Mistakes
 }
 
 // ExportBox is the file with everything of an organization.

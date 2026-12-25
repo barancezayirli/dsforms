@@ -1,0 +1,225 @@
+package hosted
+
+import (
+	"errors"
+	"log"
+	"net/http"
+	"slices"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/pay"
+	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/urlsafe"
+)
+
+// The pages of deleting an organization for good (PAY-R21): the question, where its owner
+// types its name, and the page after it, which is in no organization.
+
+const (
+	removedAt   = "/organization/deleted"
+	notTheName  = "This is not the name of the organization."
+	monthIsGone = "The rest of the month you paid for is not paid back."
+)
+
+// monthEnds is how long before the moment Stripe turns a month its last day is named: it turns
+// them at 10:00 UTC of the 1st, and the page says "until December 31".
+const monthEnds = 11 * time.Hour
+
+// Question shows what deleting the organization takes, and asks for its name.
+func (o *Organization) Question(w http.ResponseWriter, r *http.Request) {
+	o.question(w, r, nil)
+}
+
+// question is that page. Where something is paid that goes on it says to cancel that first.
+func (o *Organization) question(w http.ResponseWriter, r *http.Request, wrong handler.Mistakes) {
+	organization, err := o.Main.Organization(o.ID)
+	if errors.Is(err, service.ErrNotFound) {
+		o.ledOn(w, r)
+		return
+	}
+	if err != nil {
+		o.Broke(w, err)
+		return
+	}
+	box := &handler.DeleteBox{Title: "Delete " + organization.Name + "?",
+		Label: "Type " + organization.Name + " to go on", Mistakes: wrong}
+	if err := o.paying(r, box, organization.Name); err != nil {
+		o.Broke(w, err)
+		return
+	}
+	if box.Paid == "" {
+		if box.Goes, err = o.goes(); err != nil {
+			o.Broke(w, err)
+			return
+		}
+	}
+	o.Render(w, "organization.html", handler.OrganizationData{PageData: o.Shell(w, r, "Organization", "organization"),
+		Name: organization.Name, Delete: box})
+}
+
+// paying says on the page what is paid. Where that goes on by itself Stripe is asked first, as
+// it may have been cancelled a moment ago.
+func (o *Organization) paying(r *http.Request, box *handler.DeleteBox, name string) error {
+	if o.Behind.o.Till == nil {
+		return nil
+	}
+	stands, err := o.Main.Standing(o.ID)
+	if err != nil {
+		return err
+	}
+	if stands.GoesOn() {
+		user, _ := auth.UserFromContext(r.Context())
+		o.Behind.askHowItStands(r.Context(), o.ID, user.ID)
+		if stands, err = o.Main.Standing(o.ID); err != nil {
+			return err
+		}
+	}
+	switch {
+	case stands.GoesOn():
+		what, err := o.paidFor(stands)
+		if err != nil {
+			return err
+		}
+		until := ""
+		if stands.PaidUntil.After(o.Behind.now()) {
+			until = " until " + handler.Day(stands.PaidUntil.Add(-monthEnds))
+		}
+		box.Title = "Cancel the plan first"
+		box.Paid = name + " has a paid " + what + until + ". Cancel it, then you can delete the organization at any time."
+	case stands.State != pay.Ended && len(stands.Prices) > 0 && stands.PaidUntil.After(o.Behind.now()):
+		box.Rest = monthIsGone
+	}
+	return nil
+}
+
+// paidFor is "plan", and "extra" where no plan is among what is paid.
+func (o *Organization) paidFor(stands pay.Standing) (string, error) {
+	plans, err := o.Main.Plans()
+	if err != nil {
+		return "", err
+	}
+	if slices.ContainsFunc(plans, func(p service.Plan) bool {
+		return slices.ContainsFunc(stands.Prices, func(price pay.Price) bool { return price.Product != "" && price.Product == p.Product })
+	}) {
+		return "plan", nil
+	}
+	return "extra", nil
+}
+
+// goes is what deleting takes, one line of each thing that there is.
+func (o *Organization) goes() (lines []string, err error) {
+	has, people, err := o.Store.Whole()
+	if err != nil {
+		return nil, err
+	}
+	members, err := o.Main.Members(o.ID)
+	if err != nil {
+		return nil, err
+	}
+	counted := func(n int, one, many string) string {
+		if n == 1 {
+			return "1 " + one
+		}
+		return sender.Count(n) + " " + many
+	}
+	line := func(n int, one, many string, withIt int, oneWith, manyWith, between string) {
+		if n == 0 {
+			return
+		}
+		said := counted(n, one, many)
+		if withIt > 0 {
+			said += " " + between + " " + counted(withIt, oneWith, manyWith)
+		}
+		lines = append(lines, said)
+	}
+	line(has.Forms, "form", "forms", has.Messages, "message", "messages", "and")
+	line(has.Waitlists, "waitlist", "waitlists", people, "person on it", "people on it", "and")
+	if len(members) > 1 {
+		lines = append(lines, "Access for "+counted(len(members), "member", "members")+" and their agents")
+	}
+	return lines, nil
+}
+
+// Delete is the button of the question.
+func (o *Organization) Delete(w http.ResponseWriter, r *http.Request) {
+	user, _ := auth.UserFromContext(r.Context())
+	organization, err := o.Main.Organization(o.ID)
+	if errors.Is(err, service.ErrNotFound) {
+		o.ledOn(w, r)
+		return
+	}
+	if err != nil {
+		o.Broke(w, err)
+		return
+	}
+	switch err := o.Behind.Delete(r.Context(), o.ID, r.PostFormValue("name"), user.ID); {
+	case errors.Is(err, service.ErrOtherName):
+		o.question(w, r, handler.Mistakes{{Field: "name", Text: notTheName}})
+	case errors.Is(err, service.ErrPaidFor):
+		o.question(w, r, nil)
+	// Deleted already, by the same button a moment ago or by another owner, or no owner any
+	// more: led on as whoever is not in it.
+	case errors.Is(err, service.ErrMayNot):
+		o.ledOn(w, r)
+	case err != nil:
+		o.Broke(w, err)
+	default:
+		o.Accounts.LedOnFrom(w, user.ID) // whoever is in no other has nothing kept in their browser
+		o.Accounts.done(w, r, removedAt, organization.Name)
+	}
+}
+
+// ledOn sends whoever asks to the organization that is left to them, or to naming one.
+func (o *Organization) ledOn(w http.ResponseWriter, r *http.Request) {
+	user, _ := auth.UserFromContext(r.Context())
+	root := o.Accounts.LedOnFrom(w, user.ID)
+	http.Redirect(w, r, root+"/admin", http.StatusSeeOther)
+}
+
+// deletedPage says that the organization is deleted, to the browser that deleted it.
+func (a *Accounts) deletedPage(w http.ResponseWriter, r *http.Request) {
+	a.after(w, r, func(name string) handler.StateData {
+		d := handler.StateData{Root: a.root, Tab: "Deleted", Icon: "check-circle", Title: name + " is deleted",
+			Words: []handler.Piece{{Text: "Its forms no longer accept messages. Your own account is still here."}},
+			Link:  a.root + "/admin", LinkText: "Go on"}
+		next, to, err := a.usedLast(r)
+		if err != nil {
+			log.Printf("after a deletion: %v", err) // the page leads on all the same
+		} else if next != "" {
+			d.Link, d.LinkText = a.root+to+"/admin", "Go to "+next
+		}
+		return d
+	})
+}
+
+// usedLast is the organization that whoever asks used last: its name and its root, "" for who
+// is signed out or in none.
+func (a *Accounts) usedLast(r *http.Request) (name, root string, err error) {
+	token, ok := auth.GetSessionToken(r)
+	if !ok {
+		return "", "", nil
+	}
+	userID, err := a.Store.GetSession(token)
+	if errors.Is(err, service.ErrNotFound) {
+		return "", "", nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+	id, err := a.Store.LastUsed(userID)
+	if errors.Is(err, service.ErrNotFound) {
+		return "", "", nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+	organization, err := a.Store.Organization(id)
+	if err != nil {
+		return "", "", err
+	}
+	root, _ = urlsafe.Root(id)
+	return organization.Name, root, nil
+}

@@ -19,3 +19,13 @@ func (s *Store) Contents() (Contents, error) {
 	}
 	return c, nil
 }
+
+// Whole is Contents with the messages that wait too, and how many are on the waitlists.
+func (s *Store) Whole() (c Contents, people int, err error) {
+	err = s.conn().QueryRow("SELECT (SELECT COUNT(*) FROM forms), (SELECT COUNT(*) FROM submissions), (SELECT COUNT(*) FROM waitlists), "+
+		"(SELECT COUNT(*) FROM waitlist_entries)").Scan(&c.Forms, &c.Messages, &c.Waitlists, &people)
+	if err != nil {
+		return Contents{}, 0, fmt.Errorf("count all that is in the data file: %w", err)
+	}
+	return c, people, nil
+}
