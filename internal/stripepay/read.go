@@ -362,8 +362,8 @@ func (c *Client) invoicesOf(ctx context.Context, subscription string, status str
 
 // money is what became of one payment of an invoice.
 type money struct {
-	intent            string
-	taken, givenBack  int64
+	intent           string
+	taken, givenBack int64
 	// disputed says that the money is gone, or may yet be (lost).
 	disputed, charged bool
 }
