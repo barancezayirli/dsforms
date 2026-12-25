@@ -378,6 +378,7 @@ func (h *hosting) ready(o *orgs.Org) error {
 		organization: func(base handler.Base) organizationPages {
 			page := &ofservice.Organization{Base: base, ID: o.ID, Accounts: h.accounts, Main: h.main, Store: o.Store, Exports: h.exports, Behind: h.behind}
 			return organizationPages{paying: h.till != nil, choose: page.ChoosePlan, payPage: page.PayPage, pay: page.Pay, card: page.Card, keep: page.Keep, noPage: page.NotFound,
+				extra: page.Extra, stopExtra: page.StopExtra, keepExtra: page.KeepExtra, extraCard: page.ExtraCard,
 				settings: page.Settings, rename: page.Rename, leave: page.Leave, newPage: page.NewPage, create: page.Create,
 				members: page.Members, invitePage: page.InvitePage, invite: page.SendInvite, role: page.SetRole, remove: page.Remove,
 				again: page.InviteAgain, takeBack: page.InviteBack, plan: page.Plan,

@@ -183,8 +183,8 @@ func sorted(all []string) []string {
 	return all
 }
 
-func (o *Organization) sealOffer(t terms, plan service.Plan, key string, at time.Time) string {
-	text, err := json.Marshal(offer{Organization: o.ID, Plan: plan.ID, Key: key, Mark: o.offerMark(t, priceOf(plan)), At: at.Unix()})
+func (o *Organization) sealOffer(t terms, id string, price *pay.Price, key string, at time.Time) string {
+	text, err := json.Marshal(offer{Organization: o.ID, Plan: id, Key: key, Mark: o.offerMark(t, price), At: at.Unix()})
 	if err != nil {
 		log.Printf("organization %s: %v", o.ID, err)
 		return ""
@@ -197,9 +197,9 @@ func (o *Organization) signed(offer []byte) string {
 	return flash.Mark(o.SecretKey, "change\n"+string(offer))
 }
 
-// offerHolds says whether what was sent back is of a page of this plan that names what holds
-// now: an hour at most old, and of the month that runs.
-func (o *Organization) offerHolds(sent string, t terms, plan service.Plan) (offer, bool) {
+// offerHolds says whether what was sent back is of a page of this plan or extra that names what
+// holds now: an hour at most old, and of the month that runs.
+func (o *Organization) offerHolds(sent string, t terms, id string, price *pay.Price) (offer, bool) {
 	var made offer
 	payload, signature, _ := strings.Cut(sent, ".")
 	text, err := base64.RawURLEncoding.DecodeString(payload)
@@ -207,7 +207,7 @@ func (o *Organization) offerHolds(sent string, t terms, plan service.Plan) (offe
 		return made, false
 	}
 	now, at := o.Behind.now(), time.Unix(made.At, 0)
-	return made, made.Organization == o.ID && made.Plan == plan.ID && made.Mark == o.offerMark(t, priceOf(plan)) &&
+	return made, made.Organization == o.ID && made.Plan == id && made.Mark == o.offerMark(t, price) &&
 		now.Sub(at) <= time.Hour && pay.NextPayment(at).Equal(pay.NextPayment(now))
 }
 
@@ -237,7 +237,11 @@ func (b *Background) finish(ctx context.Context, organization string) (wrote boo
 		log.Printf("organization %s: a change of the plan out of a copy is dropped, since something newer may hold", organization)
 		return over()
 	}
-	if change.Kind == service.ChangeLost || b.lost(change, kept, sub) {
+	ofExtra, gone, err := b.overThere(change, sub)
+	if err != nil {
+		return false, err
+	}
+	if change.Kind == service.ChangeLost || !ofExtra && b.lost(change, kept, sub) {
 		if change.Kind != service.ChangeLost {
 			change.Kind, change.Page, change.CopiedAt = service.ChangeLost, "", time.Time{}
 			if err := b.o.Main.KeepPaidChange(organization, change); err != nil {
@@ -249,6 +253,13 @@ func (b *Background) finish(ctx context.Context, organization string) (wrote boo
 			return false, err
 		}
 		return over()
+	}
+	// An extra that was to go on and that Stripe has ended meanwhile stays over.
+	if len(gone) > 0 {
+		done, err := b.tellGone(change, organization, gone)
+		if err != nil || !done {
+			return false, err
+		}
 	}
 	// An end that is noted counts here from midnight, ten hours before Stripe ends anything.
 	if !paid(kept) && !(kept.State == pay.Ended && b.now().Before(kept.PaidUntil)) {
@@ -275,6 +286,11 @@ func (b *Background) finish(ctx context.Context, organization string) (wrote boo
 			return false, err
 		}
 		want = keeping(terms{plans: plans}, sub.Prices, change.Before)
+	}
+	if want != nil {
+		want = slices.DeleteFunc(slices.Clone(want), func(p pay.Price) bool {
+			return slices.ContainsFunc(gone, func(x service.Extra) bool { return x.Product == p.Product })
+		})
 	}
 	// Whether what is left is to note again what a bigger plan took away.
 	back := change.Kind == service.ChangeOwed || change.Kind == service.ChangeRefused
@@ -356,6 +372,36 @@ func (b *Background) finish(ctx context.Context, organization string) (wrote boo
 		return wrote, err
 	}
 	return told()
+}
+
+// overThere says whether a row is a choice about an extra, and gives the extras that a choice
+// wanted to go on and that Stripe ended all the same, at a turn that came before it was asked.
+func (b *Background) overThere(change service.PaidChange, sub pay.Subscription) (ofExtra bool, gone []service.Extra, err error) {
+	if change.Kind != service.ChangeLess && change.Kind != service.ChangeKeep {
+		return false, nil, nil
+	}
+	extras, err := b.o.Main.Extras()
+	if err != nil {
+		return false, nil, err
+	}
+	ofExtra = slices.ContainsFunc(extras, func(x service.Extra) bool { return x.ID == change.Plan })
+	ended := sub.State == pay.Ended && !b.now().Before(change.Turn)
+	if !ended && !sub.PaidUntil.After(change.Turn) {
+		return ofExtra, nil, nil
+	}
+	wanted := change.After
+	if wanted == nil {
+		wanted = change.Held
+	}
+	for _, x := range extras {
+		has := func(all []pay.Price) bool {
+			return slices.ContainsFunc(all, func(p pay.Price) bool { return p.Product == x.Product })
+		}
+		if has(wanted) && has(change.Held) && (ended || !has(sub.Prices)) {
+			gone = append(gone, x)
+		}
+	}
+	return ofExtra, gone, nil
 }
 
 // notedAt is what Stripe has noted: nil for nothing, empty for an end.

@@ -88,6 +88,7 @@ func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	d.Rows = []handler.PlanRow{messages, forms, users}
+	o.usedEmails(&d, may, now)
 
 	days, err := o.Store.Waiting(access.AllForms())
 	missing("what waits", err)

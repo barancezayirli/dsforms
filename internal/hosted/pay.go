@@ -89,8 +89,12 @@ type choice struct {
 	ticked       []string        // the ids of those that were ticked and are on sale
 }
 
+// The plan is the zero one where an extra alone is chosen.
 func (c choice) prices() []string {
-	all := []string{c.plan.Price}
+	var all []string
+	if c.plan.Price != "" {
+		all = append(all, c.plan.Price)
+	}
 	for _, one := range c.offered {
 		if slices.Contains(c.ticked, one.ID) {
 			all = append(all, one.Price)
@@ -268,6 +272,19 @@ func (o *Organization) Pay(w http.ResponseWriter, r *http.Request) {
 		o.showPay(w, r, c, payShows{withdrawn: withdrawn})
 		return
 	}
+	o.toPaymentPage(w, r, c, func(c choice, closed, wasOpen bool) {
+		o.showPay(w, r, c, payShows{closed: closed, wasOpen: wasOpen})
+	}, func() {
+		if now, gone := o.elsewhere(w, r); !gone {
+			now.ticked = c.ticked
+			o.showPay(w, r, now, payShows{})
+		}
+	})
+}
+
+// toPaymentPage leads to the payment page of a choice. show is the page that it was made on,
+// where Stripe opens none, and changed answers where what is sold is not what was chosen.
+func (o *Organization) toPaymentPage(w http.ResponseWriter, r *http.Request, c choice, show func(c choice, closed, wasOpen bool), changed func()) {
 	ctx, done := o.forStripe(r, payTime)
 	defer done()
 	url, wasOpen, err := o.openPage(ctx, r, c)
@@ -277,13 +294,10 @@ func (o *Organization) Pay(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, errPaid):
 		http.Redirect(w, r, o.Root+"/admin/plan?"+paidMark+"=1", http.StatusSeeOther)
 	case errors.Is(err, errChanged):
-		if now, gone := o.elsewhere(w, r); !gone {
-			now.ticked = c.ticked
-			o.showPay(w, r, now, payShows{})
-		}
+		changed()
 	default:
 		log.Printf("organization %s: the payment page: %v", o.ID, err)
-		o.showPay(w, r, c, payShows{closed: true, wasOpen: wasOpen})
+		show(c, true, wasOpen)
 	}
 }
 
@@ -483,7 +497,7 @@ func (o *Organization) ChoosePlan(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	sold, extras, err := o.Main.OnSale()
+	sold, _, err := o.Main.OnSale()
 	if err != nil {
 		o.Broke(w, err)
 		return
@@ -527,8 +541,15 @@ func (o *Organization) ChoosePlan(w http.ResponseWriter, r *http.Request) {
 		}
 		d.Plans = append(d.Plans, card)
 	}
-	for _, one := range extras {
-		d.Extras = append(d.Extras, offerOf(one))
+	if !paid(standing) {
+		if has, err = o.terms(); err != nil {
+			o.Broke(w, err)
+			return
+		}
+	}
+	if d.Extras, err = o.extraRows(has); err != nil {
+		o.Broke(w, err)
+		return
 	}
 	o.Render(w, "plan_choose.html", d)
 }
@@ -676,18 +697,46 @@ func (o *Organization) offers(d *handler.PlanData, asking handler.Asking) {
 		d.Whom = asking.WhoChanges()
 	default:
 		d.Sells, d.Paid = true, subscribed(standing)
-		// Where it ends by then, nothing is paid next.
-		ends := len(standing.Next) == 0 && !standing.NextAt.IsZero() && !standing.NextAt.After(standing.PaidUntil)
+		t, err := o.terms()
+		if err == nil {
+			d.Extras, err = o.extraRows(t)
+		}
+		if err != nil {
+			log.Printf("organization %s: the plan's page: its extras: %v", o.ID, err)
+			d.Degraded = true
+			return
+		}
+		// Where all is to end, nothing is paid next.
+		ends := t.note != nil && len(t.note) == 0
 		if standing.State == pay.Active && !standing.PaidUntil.IsZero() && !ends {
 			d.NextOn = handler.FullDay(standing.PaidUntil)
 		}
 	}
 }
 
+// added says what was just added: the extras that were chosen, or, for whoever paid nothing
+// and pays for no plan now, those that are paid. It is "" where a plan was bought.
+func (o *Organization) added(extras []service.Extra) (string, error) {
+	if len(extras) == 0 {
+		t, err := o.terms()
+		if err != nil || t.price != nil {
+			return "", err
+		}
+		for _, one := range t.extras {
+			extras = append(extras, one.extra)
+		}
+	}
+	var all []string
+	for _, one := range extras {
+		all = append(all, isOn(one))
+	}
+	return strings.Join(all, " "), nil
+}
+
 // confirmed is what the page of the plan says once of what was bought: after what waited has
 // been let in, so that it is in the inbox by then. All that came in since the page was opened
 // is counted, whoever let it in. The way to the payment page is over.
-func (o *Organization) confirmed(r *http.Request, way notedWay) (said string, err error) {
+func (o *Organization) confirmed(r *http.Request, way notedWay, extras ...service.Extra) (said string, err error) {
 	limits := NewLimits(o.Main, o.ID, o.Store, o.Behind.o.Work, o.Behind.o.Now)
 	if _, err := o.Behind.letIn(context.WithoutCancel(r.Context()), limits, limits.copyTally); err != nil {
 		log.Printf("organization %s: let in what waits: %v", o.ID, err)
@@ -704,7 +753,12 @@ func (o *Organization) confirmed(r *http.Request, way notedWay) (said string, er
 	if err != nil {
 		return "", err
 	}
-	said = handler.Isolate(organization.Name) + " is on the " + may.Name + " plan now."
+	if said, err = o.added(extras); err != nil {
+		return "", err
+	}
+	if said == "" {
+		said = handler.Isolate(organization.Name) + " is on the " + may.Name + " plan now."
+	}
 	came, err := o.Store.LetInSince(way.since)
 	if err != nil {
 		log.Printf("organization %s: what came in: %v", o.ID, err)

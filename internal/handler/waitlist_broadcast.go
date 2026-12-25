@@ -87,7 +87,7 @@ func (h *WaitlistHandler) compose(w http.ResponseWriter, r *http.Request, wl sto
 		log.Printf("broadcast page: list broadcasts %s: %v", wl.ID, err)
 	}
 	data.Broadcasts, data.BroadcastsUnread = past, err != nil
-	box, degraded := h.noEmail(r, toWriteTo(data.EntryCount))
+	box, degraded := h.noEmailOr(r, toWriteTo(data.EntryCount), toWriteToAdded(data.EntryCount))
 	data.MailBox = box
 	data.Later = h.later(data.EntryCount)
 	if box == nil {

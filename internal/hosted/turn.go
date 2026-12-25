@@ -118,17 +118,21 @@ func (b *Background) tellLate(change service.PaidChange, organization string, su
 		charged.Amount, charged.Currency = charged.Amount+one.Sum.Amount, one.Sum.Currency
 	}
 	key := "formward.late/" + organization + "/" + strconv.FormatInt(change.Turn.Unix(), 10)
-	done = b.once(key, func() bool {
-		return b.toRunner("the email about a change that came too late", lateRunnerEmail(organization, of.Name, wanted, missed, charged))
-	})
 	says := was + " on " + handler.Day(missed) + ". We could not reach our payment provider in time, so " + missed.Format("January") +
 		" was charged as before. " + now + handler.Day(next) + " now. Write to " + b.o.Accounts.Contact + " and we will put this right."
+	return b.tellOnce(key, members, "the email about a change that came too late", lateRunnerEmail(organization, of.Name, wanted, missed, charged), lateOwnerEmail(says)), nil
+}
+
+// tellOnce tells whoever runs the service and each owner, each once by the key. It is false
+// while an email is still to go out.
+func (b *Background) tellOnce(key string, members []service.Membership, about string, runner, owner email) bool {
+	done := b.once(key, func() bool { return b.toRunner(about, runner) })
 	for _, one := range owners(members) {
 		done = b.once(key+"/"+one.UserID, func() bool {
-			return b.send("the email to an owner about a change that came too late", one.Email, lateOwnerEmail(says), "user "+one.UserID)
+			return b.send(about+", to an owner", one.Email, owner, "user "+one.UserID)
 		}) && done
 	}
-	return done, nil
+	return done
 }
 
 func lateOwnerEmail(says string) email {
@@ -233,15 +237,7 @@ func (b *Background) tellLost(change service.PaidChange, organization string, ke
 		handler.Unmarked(terms{plans: plans}.planOf(kept.At(b.now()).Prices).Name) + " plan now. You can choose a plan again on the page of your plan."
 	e := written(title, title, says, "See your plan", b.o.Accounts.at(root+"/admin/plan"), "")
 	key := "formward.lost/" + organization + "/" + strconv.FormatInt(change.Turn.Unix(), 10)
-	done = b.once(key, func() bool {
-		return b.toRunner("the email about a plan that was not kept", lostRunnerEmail(organization, of.Name, change.Turn))
-	})
-	for _, one := range owners(members) {
-		done = b.once(key+"/"+one.UserID, func() bool {
-			return b.send("the email to an owner about a plan that was not kept", one.Email, e, "user "+one.UserID)
-		}) && done
-	}
-	return done, nil
+	return b.tellOnce(key, members, "the email about a plan that was not kept", lostRunnerEmail(organization, of.Name, change.Turn), e), nil
 }
 
 func lostRunnerEmail(organization, name string, missed time.Time) email {

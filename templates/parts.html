@@ -297,6 +297,26 @@
 </dialog>{{end}}
 {{end}}
 
+{{/* extra-rows: the extras of an organization, each with what can be done with it. */}}
+{{define "extra-rows"}}
+<ul class="has">
+  {{range .}}
+  <li data-extra="{{.ID}}">
+    <svg class="i i-accent" aria-hidden="true"><use href="#ph-envelope-simple"/></svg>
+    <span><strong dir="auto">{{.Name}}</strong> {{if .On}}<span class="tag tag-blue">on</span>{{else if .Until}}<span class="tag">until {{.Until}}</span>{{end}}<br>{{if and .Emails (not .Theirs)}}Emails about new messages, and emails to your waitlists. {{end}}{{.Gives}} for {{.Price}} a month.</span>
+    {{if .Add}}<a class="btn btn-secondary" href="{{.Add}}">Add</a>{{end}}
+    {{with .Stop}}
+    <form method="post" action="{{.Action}}" data-confirm="{{.Ask.Text}}" data-confirm-title="{{.Ask.Title}}" data-confirm-yes="{{.Ask.Yes}}" data-confirm-no="{{.Ask.No}}">
+      <input type="hidden" name="ask" value="first" data-ask>
+      <button class="btn btn-secondary" type="submit">Stop</button>
+    </form>
+    {{end}}
+    {{if .Keep}}<form method="post" action="{{.Keep}}"><button class="btn btn-secondary" type="submit">Keep it</button></form>{{end}}
+  </li>
+  {{end}}
+</ul>
+{{end}}
+
 {{/* styles: the stylesheet, its files in their order. It is given the version
      that they are cached by. */}}
 {{define "styles"}}

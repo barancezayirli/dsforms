@@ -91,6 +91,7 @@ type organizationPages struct {
 	// paying says that Stripe is set up: only then are the pages of paying registered.
 	paying                                   bool
 	choose, payPage, pay, card, keep, noPage http.HandlerFunc
+	extra, stopExtra, keepExtra, extraCard   http.HandlerFunc
 }
 
 // accountPages is what answers the page of one's own account on the hosted service. The
@@ -499,6 +500,11 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 				may(roles.ChangePlan).Post("/admin/plan/choose/{plan}", o.pay)
 				may(roles.ChangePlan).Post("/admin/plan/choose/{plan}/card", o.card)
 				may(roles.ChangePlan).Post("/admin/plan/keep", o.keep)
+				may(roles.ChangePlan).Get("/admin/plan/extras/{extra}", o.extra)
+				may(roles.ChangePlan).Post("/admin/plan/extras/{extra}", o.extra)
+				may(roles.ChangePlan).Post("/admin/plan/extras/{extra}/card", o.extraCard)
+				may(roles.ChangePlan).Post("/admin/plan/extras/{extra}/stop", o.stopExtra)
+				may(roles.ChangePlan).Post("/admin/plan/extras/{extra}/keep", o.keepExtra)
 				// Whatever else is below is asked the same, also what never was.
 				may(roles.ChangePlan).Handle("/admin/plan/*", o.noPage)
 			}

@@ -46,8 +46,14 @@ func (o *Organization) showBeginning(w http.ResponseWriter, r *http.Request) {
 	name := handler.Unmarked(plans[i].Name)
 	o.Render(w, "plan_change.html", handler.ChangeData{PageData: o.Shell(w, r, name+" plan", "plan"), Plan: name,
 		Every: plans[i].Sum.Shown(), Cancel: o.Root + "/admin/plan",
-		Said: "Your new month is just beginning. You can change the plan again from 11:00 UTC today."})
+		Said: beginning})
 }
+
+// beginning is said in the first hours of a month, and missingPayment while one is unpaid.
+const (
+	beginning      = "Your new month is just beginning. You can change the plan again from 11:00 UTC today."
+	missingPayment = "A payment is missing. Until it is paid, nothing else can be chosen."
+)
 
 // couldNotBe is said where Stripe did not take what was chosen.
 const couldNotBe = "That could not be done. Your plan is as it was before. Try again in a few minutes."
@@ -187,7 +193,7 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, t.change.Page, http.StatusSeeOther)
 		return
 	}
-	made, holds := o.offerHolds(r.PostFormValue("offer"), t, chosen)
+	made, holds := o.offerHolds(r.PostFormValue("offer"), t, chosen.ID, priceOf(chosen))
 	if !holds {
 		o.showChange(ctx, w, r, changeShows{})
 		return
@@ -204,17 +210,53 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 	} else if samePrices(then, t.current()) {
 		change.After = nil
 	}
+	if more {
+		o.buy(ctx, w, r, t, change, time.Unix(made.At, 0).UTC(), nil, func(says changeShows) { o.showChange(ctx, w, r, says) })
+		return
+	}
+	o.later(ctx, w, r, change)
+}
+
+// later notes what was chosen for the 1st, and says where Stripe did not take it.
+func (o *Organization) later(ctx context.Context, w http.ResponseWriter, r *http.Request, change service.PaidChange) {
 	if err := o.Main.KeepPaidChange(o.ID, change); err != nil {
 		o.Broke(w, err)
 		return
 	}
-	var result pay.Result
-	var unsure error
-	if more {
-		result, unsure = o.till().Change(ctx, change.Key, t.standing.Subscription, priceIDs(change.Prices), time.Unix(made.At, 0).UTC())
-		if unsure != nil {
-			log.Printf("organization %s: a bigger plan: %v", o.ID, unsure)
+	looked := o.Behind.askAll(ctx, o.ID, why{})
+	if looked != nil {
+		log.Printf("organization %s: after a plan was changed: %v", o.ID, looked)
+	}
+	left, err := o.Main.PaidChange(o.ID)
+	if err != nil {
+		o.Broke(w, err)
+		return
+	}
+	if pending(left) {
+		o.Behind.AwaitPayment(o.ID)
+	} else {
+		now, err := o.terms()
+		if err != nil {
+			o.Broke(w, err)
+			return
 		}
+		if looked == nil && !sameNote(now.stripes, change.After) {
+			flash.Set(w, o.SecretKey, o.Root, "error", couldNotBe)
+		}
+	}
+	http.Redirect(w, r, o.Root+"/admin/plan", http.StatusSeeOther)
+}
+
+// buy takes what was named for something that begins at once. added are the extras that were
+// chosen, none for a plan, and again shows the page that they were chosen on.
+func (o *Organization) buy(ctx context.Context, w http.ResponseWriter, r *http.Request, t terms, change service.PaidChange, at time.Time, added []service.Extra, again func(changeShows)) {
+	if err := o.Main.KeepPaidChange(o.ID, change); err != nil {
+		o.Broke(w, err)
+		return
+	}
+	result, unsure := o.till().Change(ctx, change.Key, t.standing.Subscription, priceIDs(change.Prices), at)
+	if unsure != nil {
+		log.Printf("organization %s: something bigger: %v", o.ID, unsure)
 	}
 	if result.Outcome == pay.ToConfirm {
 		change.Page, change.Until = result.Page, endsBy(result.Until, change.Turn)
@@ -234,7 +276,7 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 	began := o.Behind.now()
 	looked := o.Behind.askAll(ctx, o.ID, why{})
 	if looked != nil {
-		log.Printf("organization %s: after a plan was changed: %v", o.ID, looked)
+		log.Printf("organization %s: after something was bought: %v", o.ID, looked)
 	}
 	switch result.Outcome {
 	case pay.ToConfirm:
@@ -242,7 +284,7 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 		return
 	case pay.Refused:
 		if looked == nil {
-			o.showChange(ctx, w, r, changeShows{refused: true})
+			again(changeShows{refused: true})
 			o.read(change.Key)
 		} else {
 			http.Redirect(w, r, o.Root+"/admin/plan", http.StatusSeeOther)
@@ -256,15 +298,6 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 	}
 	if pending(left) {
 		o.Behind.AwaitPayment(o.ID)
-	} else if !more {
-		now, err := o.terms()
-		if err != nil {
-			o.Broke(w, err)
-			return
-		}
-		if looked == nil && !sameNote(now.stripes, change.After) {
-			flash.Set(w, o.SecretKey, o.Root, "error", couldNotBe)
-		}
 	} else {
 		standing, err := o.Main.Standing(o.ID)
 		if err != nil {
@@ -272,10 +305,10 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !samePrices(standing.Prices, change.Prices) { // nothing was done
-			o.showChange(ctx, w, r, changeShows{away: unsure != nil && !errors.Is(unsure, pay.ErrChanged) && !errors.Is(unsure, pay.ErrNotActive)})
+			again(changeShows{away: unsure != nil && !errors.Is(unsure, pay.ErrChanged) && !errors.Is(unsure, pay.ErrNotActive)})
 			return
 		}
-		said, err := o.confirmed(r, notedWay{since: began})
+		said, err := o.confirmed(r, notedWay{since: began}, added...)
 		if err != nil {
 			o.Broke(w, err)
 			return
@@ -317,7 +350,7 @@ func (o *Organization) showChange(ctx context.Context, w http.ResponseWriter, r 
 	stay := o.Root + "/admin/plan"
 	if t.standing.State != pay.Active {
 		o.Render(w, "plan_change.html", handler.ChangeData{PageData: o.Shell(w, r, title, "plan"), Plan: name, Cancel: stay,
-			Every: chosen.Sum.Shown(), Said: "A payment is missing. Until it is paid, nothing else can be chosen."})
+			Every: chosen.Sum.Shown(), Said: missingPayment})
 		return
 	}
 	cancel := o.Root + "/admin/plan/choose"
@@ -338,7 +371,7 @@ func (o *Organization) showChange(ctx context.Context, w http.ResponseWriter, r 
 			d.Now = names(t.plan, t.extras) + ", until " + handler.Day(turn.Add(-24*time.Hour))
 			d.From, d.Then = "From "+handler.Day(turn), o.thenSays(t, chosen)
 			d.Notes = o.notes(t, chosen, turn)
-			d.Offer = o.sealOffer(t, chosen, uuid.NewString(), o.Behind.now())
+			d.Offer = o.sealOffer(t, chosen.ID, priceOf(chosen), uuid.NewString(), o.Behind.now())
 			if d.Stops, err = o.stops(t, chosen, turn); err != nil {
 				o.Broke(w, err)
 				return
@@ -381,7 +414,7 @@ func (o *Organization) showChange(ctx context.Context, w http.ResponseWriter, r 
 		}
 		c.Today = handler.TodaySays(preview.Today.Shown(), preview.MaybeLater)
 		c.Pay = "Upgrade and pay " + preview.Today.Shown()
-		c.Offer = o.sealOffer(t, chosen, uuid.NewString(), preview.At)
+		c.Offer = o.sealOffer(t, chosen.ID, priceOf(chosen), uuid.NewString(), preview.At)
 	}
 	o.Render(w, "plan_change.html", c)
 }
@@ -517,25 +550,28 @@ func (o *Organization) stops(t terms, chosen service.Plan, turn time.Time) ([]ha
 
 // Card leads to Stripe's page of the card, which leads back to this plan.
 func (o *Organization) Card(w http.ResponseWriter, r *http.Request) {
+	o.toCard(w, r, o.Root+"/admin/plan/choose/"+chi.URLParam(r, "plan"))
+}
+
+// toCard leads to Stripe's page of the card, and from there back to the page at.
+func (o *Organization) toCard(w http.ResponseWriter, r *http.Request, at string) {
 	standing, err := o.Main.Standing(o.ID)
 	if err != nil {
 		o.Broke(w, err)
 		return
 	}
-	id := chi.URLParam(r, "plan")
 	if !paid(standing) {
 		http.Redirect(w, r, o.Root+"/admin/plan", http.StatusSeeOther)
 		return
 	}
 	ctx, done := o.forStripe(r, payTime)
 	defer done()
-	back := strings.TrimRight(o.BaseURL, "/") + o.Root + "/admin/plan/choose/" + id
-	url, err := o.till().CardPage(ctx, standing.Customer, back)
+	url, err := o.till().CardPage(ctx, standing.Customer, strings.TrimRight(o.BaseURL, "/")+at)
 	if err != nil {
 		if !errors.Is(err, context.Canceled) {
 			log.Printf("organization %s: the page of the card: %v", o.ID, err)
 		}
-		http.Redirect(w, r, o.Root+"/admin/plan/choose/"+id, http.StatusSeeOther)
+		http.Redirect(w, r, at, http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, url, http.StatusSeeOther)
@@ -604,6 +640,9 @@ func (o *Organization) changing(r *http.Request, d *handler.PlanData) {
 	switch {
 	case forBank(t.change):
 		d.Confirm, d.ConfirmBy = o.Root+"/admin/plan/choose/"+t.change.Plan, confirmBy(t.change)
+		if !slices.ContainsFunc(t.plans, func(p service.Plan) bool { return p.ID == t.change.Plan }) {
+			d.Confirm = o.extraPath(t.change.Plan)
+		}
 	case pending(t.change):
 		if t.change.Kind == service.ChangeMore {
 			d.Waits = true
