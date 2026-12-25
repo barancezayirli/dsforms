@@ -744,7 +744,8 @@ func TestWhatIsPutBack(t *testing.T) { // PAY-AC29, T27 H4
 	}
 }
 
-// TestAnUpdateTakesNoPriceThatIsOffSale, nor one of a product that is, though it was there before.
+// TestAnUpdateTakesNoPriceThatIsOffSale, nor one of a product that is, though it was there before,
+// and a preview says no sum for it. Only of a price it says which field is wrong.
 // So the real Stripe answered on 2026-12-25.
 func TestAnUpdateTakesNoPriceThatIsOffSale(t *testing.T) { // PAY-AC4, T27 H5
 	t.Parallel()
@@ -760,9 +761,18 @@ func TestAnUpdateTakesNoPriceThatIsOffSale(t *testing.T) { // PAY-AC4, T27 H5
 		} else {
 			s.Does("POST", "products/"+product, "active", "false")
 		}
-		got, _ := s.Does("POST", "subscriptions/"+sub, "items[0][id]", item, "items[0][price]", small, "proration_behavior", "create_prorations")["error"].(map[string]any)
-		if says, _ := got["message"].(string); !strings.HasPrefix(says, "The price specified is inactive.") || got["type"] != "invalid_request_error" {
-			t.Errorf("with its %s off sale it is answered %v", which, got)
+		for field, got := range map[string]map[string]any{
+			"items[0][price]": s.Does("POST", "subscriptions/"+sub, "items[0][id]", item, "items[0][price]", small, "proration_behavior", "create_prorations"),
+			"subscription_details[items][0][price]": s.Does("POST", "invoices/create_preview", "subscription", sub, "subscription_details[items][0][id]", item,
+				"subscription_details[items][0][price]", small, "subscription_details[proration_behavior]", "always_invoice"),
+		} {
+			no, _ := got["error"].(map[string]any)
+			if says, _ := no["message"].(string); !strings.HasPrefix(says, "The price specified is inactive.") || no["type"] != "invalid_request_error" {
+				t.Errorf("with its %s off sale it is answered %v", which, no)
+			}
+			if param, _ := no["param"].(string); (param == field) != (which == "price") || which == "product" && param != "" {
+				t.Errorf("with its %s off sale it names the field %q, and it was in %q", which, param, field)
+			}
 		}
 	}
 }
