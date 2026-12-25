@@ -204,6 +204,134 @@ func TestNothingIsEndedBeforeTheOtherIsWrittenDown(t *testing.T) { // PAY-AC32, 
 	s.is("PAY-AC32 then there are", s.money(customer), "2 taken, 1 back")
 }
 
+// TestTheOneThatBeganEarlierStands by Stripe's own start of it, also where its first payment is
+// named later or not at all.
+func TestTheOneThatBeganEarlierStands(t *testing.T) { // PAY-AC32, design E6, review M3
+	t.Parallel()
+	s, r := opensAt(t, 1, march)
+	r.stops()
+	customer, first := s.buys(0, "small")
+	s.at(march.Add(time.Hour))
+	second := s.buysAgain(0, customer, "big")
+	r = s.starts(setup{till: bent{s.client, func(one *pay.Subscription) {
+		if one.ID == first {
+			one.Payments = nil
+		}
+	}}})
+	s.hears(r)
+	r.catchesUp()
+	s.is("PAY-AC32 it has", s.gets(0), onSmall)
+	s.is("PAY-AC32 the one that began earlier is", s.status(first), "active")
+	s.is("PAY-AC32 the other one is", s.status(second), "canceled")
+	s.is("PAY-AC32 there are", s.money(customer), "2 taken, 1 back")
+}
+
+// TestASecondOneThatIsAloneMeanwhileStands: it couldn't be ended at once, and then the other one
+// ended. One that is ended already is only paid back.
+func TestASecondOneThatIsAloneMeanwhileStands(t *testing.T) { // PAY-AC32, PAY-R14, design E6, review M1
+	t.Parallel()
+	for what, tc := range map[string]struct{ fails, has, second, money string }{
+		"it isn't ended yet":       {"DELETE /v1/subscriptions/*", onBig, "active", "2 taken, 0 back"},
+		"it is only not paid back": {"POST /v1/refunds", onStart, "canceled", "2 taken, 1 back"},
+	} {
+		for _, starts := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, started again %v", what, starts), func(t *testing.T) {
+				t.Parallel()
+				s, r := opensAt(t, 1, march)
+				customer, first := s.buys(0, "small")
+				s.hears(r)
+				r.catchesUp()
+				s.at(march.Add(time.Hour))
+				second := s.buysAgain(0, customer, "big")
+				mended := s.stripe.Breaks(tc.fails, stripetest.Fails)
+				s.hears(r)
+				r.catchesUp()
+				s.is("design E6 before the other one ends there are", s.money(customer), "2 taken, 0 back")
+				mended()
+				s.stripe.Does("DELETE", "subscriptions/"+first)
+				s.unheard()
+				if starts {
+					r.stops()
+					r = s.opens()
+				}
+				for range 2 {
+					r.catchesUp()
+					s.sleeps(r)
+				}
+				s.is("PAY-R14 "+what+", and the other one has ended: it has", s.gets(0), tc.has)
+				s.is("PAY-AC32 "+what+", and the other one has ended: it is", s.status(second), tc.second)
+				s.is("PAY-AC32 "+what+", and the other one has ended: there are", s.money(customer), tc.money)
+				if tc.second == "active" {
+					s.hasWritten("where none was ended", 0)
+				}
+			})
+		}
+	}
+}
+
+// TestAMailServerThatRefusesAsksNothingOfStripe: that the email is still to go out is no reason to
+// ask again whether the money is back.
+func TestAMailServerThatRefusesAsksNothingOfStripe(t *testing.T) { // PAY-AC32, PAY-R16, review M2
+	t.Parallel()
+	s, r := opensAt(t, 1, march)
+	customer, _ := s.buys(0, "small")
+	s.hears(r)
+	r.catchesUp()
+	s.at(march.Add(time.Hour))
+	s.buysAgain(0, customer, "big")
+	s.answers(func(string) error { return fmt.Errorf("zz the mail server is away") })
+	s.hears(r)
+	r.catchesUp()
+	s.is("PAY-AC32 while the mail server refuses there are", s.money(customer), "2 taken, 1 back")
+	s.unheard()
+	for _, starts := range []bool{false, false, true} {
+		if starts { // the first turn of a program reads what is sold
+			r.stops()
+			r = s.opens()
+		}
+		before := s.asks("/v1/subscriptions") + s.asks("/v1/invoices") + s.asks("/v1/refunds")
+		r.catchesUp()
+		if n := s.asks("/v1/subscriptions") + s.asks("/v1/invoices") + s.asks("/v1/refunds") - before; n != 0 {
+			t.Errorf("PAY-AC32 a turn that only has an email to send, after a start %v, asks Stripe %d times", starts, n)
+		}
+	}
+	s.answers(nil)
+	r.catchesUp()
+	s.hasWritten("when the mail server is back", 1)
+}
+
+// TestOnlyStripesNewsIsKeptAsNews: a copy has none of it, so nothing that has to outlive a
+// restore may stand there.
+func TestOnlyStripesNewsIsKeptAsNews(t *testing.T) { // PAY-AC32, review M4
+	t.Parallel()
+	s, r := opensAt(t, 3, march)
+	customer, _ := s.buys(0, "small")
+	s.buys(1, "small")
+	s.buys(2, "small")
+	s.hears(r)
+	r.catchesUp()
+	s.at(march.Add(time.Hour))
+	s.buysAgain(0, customer, "big")
+	mended := s.stripe.Breaks("POST /v1/refunds", stripetest.Fails)
+	s.isGone(1) // and nobody noted why
+	s.hears(r)
+	r.catchesUp()
+	s.sleeps(r)
+	known := map[string]bool{}
+	for _, one := range s.stripe.News() {
+		known[one.Kind] = true
+	}
+	for _, kind := range strings.Split(s.list(-1, "SELECT DISTINCT kind FROM stripe_news ORDER BY 1"), ", ") {
+		if !known[kind] {
+			t.Errorf("PAY-AC32 among the news of Stripe there is %q, which Stripe never told", kind)
+		}
+	}
+	mended()
+	r.catchesUp()
+	s.sleeps(r)
+	s.is("PAY-AC32 then there are", s.money(customer), "2 taken, 1 back")
+}
+
 // TestTheSecondOneIsFoundByItsNews, within a minute and not only at night.
 func TestTheSecondOneIsFoundByItsNews(t *testing.T) { // PAY-AC32, design E6
 	t.Parallel()
@@ -362,6 +490,63 @@ func TestOneThatIsThereAgainCountsAnew(t *testing.T) { // PAY-AC30, design E25
 		r.stops()
 	}
 	s.is("design E25 three times gone for a moment it has", s.gets(0), onSmall)
+}
+
+// TestAMarkIsOfOneNightAlone: that one was gone before says nothing of another one that is gone
+// now, neither when that organization went too nor when it was there again.
+func TestAMarkIsOfOneNightAlone(t *testing.T) { // PAY-AC30, design E25, review I2
+	t.Parallel()
+	for _, again := range []bool{false, true} {
+		t.Run(fmt.Sprint("there again ", again), func(t *testing.T) {
+			t.Parallel()
+			s, r := opensAt(t, 3, march)
+			c0, a := s.buys(0, "small")
+			c1, b := s.buys(1, "small")
+			s.buys(2, "small")
+			s.hears(r)
+			r.catchesUp()
+			r.stops()
+			away := true
+			r = s.starts(setup{till: goneWhile{gone{s.client, s.otherAccount(), a, c0}, &away}})
+			s.sleeps(r)
+			s.is("design E25 gone for one night it has", s.gets(0), onSmall)
+			away = !again
+			if !again {
+				s.isGone(0)
+			}
+			s.stripe.Forgets(b, c1)
+			s.sleeps(r)
+			s.is("design E25 the other one, gone for one night, has", s.gets(1), onSmall)
+			s.sleeps(r)
+			s.is("design E25 the other one, gone for two nights, has", s.gets(1), onStart)
+			s.is("design E25 a third one has", s.gets(2), onSmall)
+			if again {
+				away = true
+				s.sleeps(r)
+				s.is("design E25 gone for a night, and days later for another, it has", s.gets(0), onSmall)
+			}
+		})
+	}
+}
+
+// goneWhile is gone, and only while away says so.
+type goneWhile struct {
+	gone
+	away *bool
+}
+
+func (g goneWhile) Subscription(ctx context.Context, id string) (pay.Subscription, error) {
+	if !*g.away {
+		return g.Till.Subscription(ctx, id)
+	}
+	return g.gone.Subscription(ctx, id)
+}
+
+func (g goneWhile) Subscriptions(ctx context.Context, customer, after string) ([]pay.Subscription, string, error) {
+	if !*g.away {
+		return g.Till.Subscriptions(ctx, customer, after)
+	}
+	return g.gone.Subscriptions(ctx, customer, after)
 }
 
 // otherAccount is a client of another account at Stripe, where nothing of ours is.

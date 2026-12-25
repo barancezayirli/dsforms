@@ -141,7 +141,7 @@ func (o *offices) friend(name string) access.User {
 // What a copy of the main database holds, and what it is stripped of. A new table is in one of
 // the two: does anything in it let somebody in, or do something for them?
 var (
-	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due limit_emails notice_addresses extras subscription_extras emails_used stripe_mistakes subscriptions deleted_organizations")
+	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due limit_emails notice_addresses extras subscription_extras emails_used stripe_mistakes subscriptions deleted_organizations second_subscriptions stripe_warnings")
 	inNone  = strings.Fields("sessions api_tokens oauth_clients oauth_auth_codes oauth_grants oauth_refresh_tokens oauth_looks email_links invites stripe_news")
 )
 
@@ -207,6 +207,9 @@ func TestNothingInACopyLetsAnybodyIn(t *testing.T) { // ORG-AC31, ORG-R19
 	// Who somebody is at Stripe and what they have paid is in a copy: a restore asks Stripe with it.
 	o.must(o.KeepCustomer(o.box, "cus_zz"))
 	o.must(o.NoteDeleted("org-gone"))
+	// And so is what is still to be paid back, and what whoever runs the service knows.
+	o.must(o.NoteSecond(service.Second{Subscription: "sub_zz", Customer: "cus_zz", Organization: o.box}))
+	o.must(o.NoteWarned("zz"))
 
 	was := o.kept(o.main())
 	folder := o.copies()
