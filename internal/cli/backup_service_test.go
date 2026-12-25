@@ -267,12 +267,15 @@ func TestACopyHasNoLinkThatSaysYes(t *testing.T) { // ORG-AC31, ORG-AC36, ORG-R1
 		}
 		secrets[which], secrets["the hash of "+which] = asked.Secret, access.LinkHash(asked.Secret)
 	}
-	rows := o.kept(o.main())["notice_addresses"]
+	asked := func(path string) []record {
+		return slices.DeleteFunc(o.kept(path)["notice_addresses"], func(r record) bool { return r["email"] != "sales@people.example" })
+	}
+	rows := asked(o.main())
 	if len(rows) != 1 || rows[0]["link_hash"] != secrets["the hash of the newest link"] || rows[0]["sent_hash"] != secrets["the hash of the link before"] {
 		t.Fatalf("the rows of the addresses are %v, want one with both links", rows)
 	}
 	folder := o.copies()
-	if rows := o.kept(filepath.Join(folder, "service.db"))["notice_addresses"]; len(rows) != 1 || rows[0]["email"] != "sales@people.example" {
+	if rows := asked(filepath.Join(folder, "service.db")); len(rows) != 1 {
 		t.Errorf("ORG-AC31 of the address the copy has %v", rows)
 	}
 	o.must(filepath.WalkDir(folder, func(path string, d fs.DirEntry, err error) error {

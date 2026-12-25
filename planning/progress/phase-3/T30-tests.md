@@ -29,9 +29,32 @@ Green from the start, and they stay so: `TestAnInstallDeletesNoOwnAccount`, `Tes
 - A password changed since it was checked deletes nothing.
 - A yes that the address gave another organization ends too. An invite to it stays, for whoever signs up with it.
 - `organizations.made_by` and `exports.user_id` keep an id that leads to nobody; why stands in `ofAPerson`.
-- The question does not name the forms that will write to nobody.
+- The question names the forms that will write to nobody, for each organization, in the words of leaving one (see Findings).
 
 ## For T29
 
 The page for an only owner says nothing of deleting the organization, and a test holds that. T29 takes "delete the organization" out of `saysNone` in `TestTheOnlyOwnerIsToldWhatToDoFirst`, asks there for the link, and tries the way: delete it, come back, delete the account.
 T21: its new columns go into the two lists.
+
+## Findings
+
+| What was found | Tests |
+|---|---|
+| A restore brings back no address that nobody there knows | `TestAnOrganizationThatIsPutBackHasNoAddressOfTheirs` (`hosted_deleting_test.go`), changed: `TestAnOrganizationPutBackFromACopy`, `TestWhoeverLeftGetsNoEmailOfTheFormsThatComeBack` |
+| A copy of the whole service that is put back brings accounts back | none, it is a line in `docs/hosted.md` |
+| One free organization, and signing up again | meant; the comment of `TestTheAddressCanSignUpAgain` says so |
+| Deleted accounts take one place behind together, and the number counts the exports | `TestDeletedAccountsTakeOnePlaceTogether` (`internal/hosted/left_test.go`), changed: `TestTheUsualNumbers` (16) |
+| The question names the forms that will write to nobody | `TestTheQuestionNamesTheFormsThatWriteToThem` |
+
+For the builder:
+
+- The command says "2 forms send no email any more", and nothing of it where there is none. For one form it is my pick: "1 form sends no email any more". It counts every form that lost an address in this restore, also the address of somebody who left. It names none.
+- Known is: a member's address of now or before, or a row in `notice_addresses` of this organization, asked or yes. A yes to another organization does not count, and whoever left stays off as today.
+- An account can be deleted with its addresses still on the forms: the restore takes them off too.
+- `Left` waits for its turn in a way that a stop ends; the night does what is left.
+- The question asks each organization for itself and waits no longer than a page does. One that can't be opened is left out, also after a wrong password.
+- The forms of Boxworks in `internal/cli` write to two addresses from outside. The fixture has their yes now, so what comes back there stays as it was.
+
+`TestWhoeverIsSignedInJoins` compared the database while the news of a waitlist was still being sent and counted. It ends that sender first. With the counting held up it failed each time without this, and never with it.
+
+Left to the merge: `"delete-account"` in `shared` of `look_test.go`. `TestThePartsAreTheOnesOfTheDesign` is red until then.

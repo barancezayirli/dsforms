@@ -16,6 +16,7 @@ import (
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
@@ -103,6 +104,80 @@ func TestTheQuestionNamesWhatIsLeft(t *testing.T) { // PAY-AC38, account.delete.
 	page := plainly(must(t, v.get(home.link(t, deleteMine)), http.StatusOK))
 	page.saysAll(t, "PAY-AC38", "Delete your account?", noWayBack, herPassword)
 	page.saysNone(t, "PAY-AC38", "You leave")
+}
+
+// TestTheQuestionNamesTheFormsThatWriteToThem, at any address they had here, for each
+// organization and in the words that leaving it has. One that can't be opened just then is left
+// out, and the question is asked all the same.
+func TestTheQuestionNamesTheFormsThatWriteToThem(t *testing.T) { // PAY-AC38, ORG-AC14, ORG-D15
+	t.Parallel()
+	const before = "mia-before@people.example"
+	// tells is the service with forms that write to her in both, and what leaving each says of them.
+	tells := func(t *testing.T, change func(*hostedDeps)) (h *hosted, ofAcme, ofBox string) {
+		t.Helper()
+		h = theService(t, change)
+		h.emailWas(h.mia, before)
+		h.tells(h.acme, "Hers", "Mia <MIA@people.example>")
+		h.tellsAt(h.acme, "Of before", before)
+		h.tells(h.acme, "Of Ada", h.ada.Username)
+		h.tells(h.box, "At Boxworks", h.mia.Username)
+		leaving := func(id string) string {
+			h.closesAll() // or there is no place where one is all there are
+			v := h.as(h.mia, id)
+			asks := plainly(answer{words: v.question(v.at("/organization"), "/admin/organization/leave")}).words
+			_, says, _ := strings.Cut(asks, "Its forms and messages stay. ")
+			return says
+		}
+		ofAcme, ofBox = leaving(h.acme), leaving(h.box)
+		for _, one := range [][2]string{{ofAcme, "Hers"}, {ofAcme, "Of before"}, {ofAcme, "send no email."}, {ofBox, "At Boxworks, which then sends no email."}} {
+			if !strings.Contains(one[0], one[1]) {
+				t.Fatalf("leaving says %q, want %q in it", one[0], one[1])
+			}
+		}
+		h.settled()
+		return h, ofAcme, ofBox
+	}
+	t.Run("in both", func(t *testing.T) {
+		t.Parallel()
+		h, ofAcme, ofBox := tells(t, withContact)
+		page := plainly(mainOf(h.as(h.mia, h.acme).asksToDelete()))
+		page.saysAll(t, "PAY-AC38", "Delete your account?", noWayBack, ofAcme, ofBox)
+		page.saysNone(t, "PAY-AC38", "Of Ada", "Quotes")
+		// Whom no form writes to reads nothing of forms.
+		ben := h.as(h.ben, h.box)
+		h.joinsAs(h.ada, h.box, h.ben, service.Owner)
+		plainly(mainOf(ben.asksToDelete())).saysNone(t, "PAY-AC38 to somebody whom no form writes to", "taken off", "no email", "At Boxworks")
+	})
+	for what, closes := range map[string]struct {
+		change func(*hostedDeps)
+		stops  func(t *testing.T, h *hosted)
+	}{
+		"a file that is away": {withContact, func(t *testing.T, h *hosted) {
+			h.closesAll()
+			if err := os.Rename(h.file(h.box), h.file(h.box)+".away"); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		"no place is free": {func(d *hostedDeps) {
+			withContact(d)
+			d.limits = orgs.Limits{Open: 1, Most: 1, Wait: 50 * time.Millisecond, Idle: 10 * time.Minute, Connections: 2}
+		}, func(_ *testing.T, h *hosted) { h.closesAll() }},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			h, ofAcme, _ := tells(t, closes.change)
+			mia := h.as(h.mia, h.acme)
+			closes.stops(t, h)
+			for when, page := range map[string]answer{
+				"asked":                       mia.asksToDelete(),
+				"asked again after a mistake": mia.post(mia.root+deletePage, url.Values{"password": {theirs}}),
+			} {
+				page = plainly(mainOf(must(t, page, http.StatusOK)))
+				page.saysAll(t, "PAY-AC38 "+when, "Delete your account?", herPassword, acmeName, boxName, ofAcme)
+				page.saysNone(t, "PAY-AC38 "+when, "At Boxworks")
+			}
+		})
+	}
 }
 
 // TestAWrongPasswordDeletesNothing: nor does an empty one, another's id in the form, or the
@@ -488,6 +563,17 @@ func TestTheFormsWriteToThemNoMore(t *testing.T) { // PAY-AC39, ORG-D15
 	}
 }
 
+// tellsAt adds a form that writes to an address, and notes nothing of whose that is, as tells does.
+func (h *hosted) tellsAt(id, name, address string) {
+	h.t.Helper()
+	h.tells(id, name, "")
+	h.in(id, func(s *store.Store) {
+		if _, err := s.DB().Exec("UPDATE forms SET email_to = ? WHERE name = ?", address, name); err != nil {
+			h.t.Fatal(err)
+		}
+	})
+}
+
 // emailWas gives somebody an earlier email, as if they had changed it to the one they have.
 func (h *hosted) emailWas(who access.User, before string) {
 	h.t.Helper()
@@ -592,6 +678,71 @@ func TestTheAddressGetsNothingWhateverWasLeftUndone(t *testing.T) { // PAY-AC39,
 			areNow(t, "PAY-AC39 after the night the forms write to", h.toldBy(h.acme), "Hers=, Of Ada=ada@people.example, Quotes zz-acme=")
 			if left, err := h.main.Leavers(h.acme); err != nil || len(left) != 0 {
 				t.Errorf("PAY-AC39 after the night %q are still to be taken off the forms, %v", left, err)
+			}
+		})
+	}
+}
+
+// TestAnOrganizationThatIsPutBackHasNoAddressOfTheirs: the copy is from before they went, and a
+// restore brings neither the address of now nor one from before back onto a form, whether what
+// their going left to do was done by then or not.
+func TestAnOrganizationThatIsPutBackHasNoAddressOfTheirs(t *testing.T) { // PAY-AC39, ORG-AC31, ORG-D15
+	t.Parallel()
+	const before = "mia-before@people.example"
+	for when, first := range map[string]func(t *testing.T, h *hosted){
+		"after the night": func(_ *testing.T, h *hosted) {
+			h.as(h.mia, h.acme).deletes(theirPassphrase)
+			h.settled()
+			h.behind.Round(context.Background())
+			h.settled()
+		},
+		"before anything was taken off": func(t *testing.T, h *hosted) {
+			u, err := h.main.CheckPassword(h.mia.Username, theirPassphrase)
+			if err == nil {
+				err = h.main.DeleteAccount(u)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(when, func(t *testing.T) {
+			t.Parallel()
+			h, box := withMail(t)
+			h.emailWas(h.mia, before)
+			h.tells(h.acme, "Hers", "Mia <MIA@people.example>")
+			h.tellsAt(h.acme, "Of before", before)
+			h.tells(h.acme, "Of Ada", h.ada.Username)
+			p, backups := h.beside()
+			given := h.copies(p, backups)
+			first(t, h)
+			h.isGone("PAY-AC39", h.mia.Username)
+			said, err := p.run(nil, "org", "restore", h.acme, given).CombinedOutput()
+			if err != nil {
+				t.Fatalf("PAY-AC39 the restore: %v\n%s", err, said)
+			}
+			if !strings.Contains(string(said), "2 forms send no email any more") || strings.Contains(string(said), "@") {
+				t.Errorf("PAY-AC39 the command says\n%s\nwant for how many forms it took an address off, and none of them", said)
+			}
+			want := "Hers=, Of Ada=ada@people.example, Of before=, Quotes zz-acme="
+			areNow(t, "PAY-AC39 put back, the forms write to", h.toldBy(h.acme), want)
+			h.behind.Round(context.Background())
+			h.settled()
+			areNow(t, "PAY-AC39 after the next night the forms write to", h.toldBy(h.acme), want)
+			for n, form := range []string{"form-hers", "form-of-before", "form-of-ada"} {
+				thanked(t, "a visitor", writes(t, h, n, "/f/"+form, chrome, "message=zz-asked"))
+			}
+			h.settled()
+			mailTo(t, box, h.ada.Username, 1)
+			for _, address := range []string{h.mia.Username, before} {
+				for _, m := range lettersTo(box, address) {
+					if strings.Contains(m.Raw, "zz-asked") {
+						t.Errorf("PAY-AC39 a message goes to %s", address)
+					}
+				}
+			}
+			if those := dbfail.Holding(t, h.main.DB(), h.mia.Username, before); len(those) > 0 {
+				t.Errorf("PAY-AC39 the main database has an address of theirs in %q", those)
 			}
 		})
 	}

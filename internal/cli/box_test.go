@@ -74,8 +74,17 @@ func (o *offices) fillsTheBox() {
 	}
 	o.adds(o.box, service.AForm, "f-stays", "f-back", "f-lost", "f-half")
 	o.adds(o.box, service.AWaitlist, "w-stays", "w-back")
+	o.saidYes(o.box, "eve@people.example", "shop@elsewhere.example") // neither is a member
 	for month, t := range map[string]service.Tally{"2027-02": {Accepted: 12, Held: 4}, "2027-03": {Accepted: 3, Held: 1}} {
 		o.must(o.CopyTally(o.box, month, t))
+	}
+}
+
+// saidYes has addresses outside of an organization, which said yes to its messages long ago.
+func (h *hosted) saidYes(organization string, emails ...string) {
+	h.t.Helper()
+	for _, email := range emails {
+		h.does(h.main(), "INSERT INTO notice_addresses (organization_id, email, said_yes) VALUES ('"+organization+"', '"+email+"', '2020-01-01 00:00:00')")
 	}
 }
 
