@@ -18,7 +18,7 @@ func MadeIn(path string) (ids []string, err error) {
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
 	ids, err = dbconn.All(db, dbconn.Text,
-		"SELECT id FROM organizations WHERE to_make = 0 ORDER BY id")
+		"SELECT id FROM organizations WHERE to_make = 0 AND leaving_at IS NULL ORDER BY id")
 	if err != nil {
 		return nil, fmt.Errorf("read the copy of the main database: %w", err)
 	}

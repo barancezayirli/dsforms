@@ -36,6 +36,10 @@ func (m *Main) BeginPutBack(organization string) (*PutBack, error) {
 		return nil, fmt.Errorf("put back organization %s: %w", organization, err)
 	}
 	p := &PutBack{m: m, tx: tx, organization: organization}
+	if err := stays(tx, organization); err != nil {
+		p.Close()
+		return nil, fmt.Errorf("put back organization %s: %w", organization, err)
+	}
 	p.Departed, err = dbconn.All(tx, dbconn.Text,
 		`SELECT email FROM (SELECT email FROM leavers WHERE organization_id = ?1
 		UNION SELECT email FROM former_emails WHERE organization_id = ?1

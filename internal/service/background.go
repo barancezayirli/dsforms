@@ -81,7 +81,7 @@ type DueMail struct {
 // MailDue notes that an organization has an email to a waitlist to send at a moment. When it
 // has one that is due earlier, that moment stays.
 func (m *Main) MailDue(organization string, at time.Time) error {
-	res, err := m.db.Exec("INSERT INTO mail_due (organization_id, due, note) SELECT id, ?, random() FROM organizations WHERE id = ? "+
+	res, err := m.db.Exec("INSERT INTO mail_due (organization_id, due, note) SELECT id, ?, random() FROM organizations WHERE id = ? AND leaving_at IS NULL "+
 		"ON CONFLICT (organization_id) DO UPDATE SET due = min(due, excluded.due), note = excluded.note",
 		dbconn.Timestamp(at), organization)
 	if err := dbconn.Reached(res, err, noOrganization(organization)); err != nil {

@@ -46,6 +46,9 @@ func scanExport(row dbconn.RowScanner) (e Export, err error) {
 // is being made already, which stays as it is. One that failed is gone then.
 func (m *Main) AskExport(organization, userID string) (e Export, asked bool, err error) {
 	err = m.write(func(tx *sql.Tx) error {
+		if err := stays(tx, organization); err != nil {
+			return err
+		}
 		var making int
 		if err := tx.QueryRow("SELECT COUNT(*) FROM exports WHERE organization_id = ? AND state = ?", organization, ExportMaking).Scan(&making); err != nil {
 			return err

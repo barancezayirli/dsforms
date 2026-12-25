@@ -87,6 +87,8 @@ var may = map[Action][]Role{
 	MembersTokens: {Owner, Admin},
 	AnyTokens:     {Owner},
 	TakeAll:       {Owner},
+
+	DeleteOrganization: {Owner},
 }
 
 // Who is what somebody may do now. The zero value may do nothing.

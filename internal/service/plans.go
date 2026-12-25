@@ -166,7 +166,7 @@ func (m *Main) Over(planID string) (int, error) {
 		return 0, fmt.Errorf("over a plan: %w", missing(fmt.Sprintf("no plan %q", planID)))
 	}
 	ids, err := dbconn.All(m.db, dbconn.Text,
-		"SELECT id FROM organizations WHERE plan = ? ORDER BY id", planID)
+		"SELECT id FROM organizations WHERE plan = ? AND leaving_at IS NULL ORDER BY id", planID)
 	if err != nil {
 		return 0, fmt.Errorf("over a plan: %w", err)
 	}
@@ -210,7 +210,7 @@ func (m *Main) SetException(e Exception) error {
 		return fmt.Errorf("set exception: %w", err)
 	}
 	res, err := m.db.Exec("INSERT INTO exceptions (organization_id, forms, users, messages, held_days, emails, agents, why, last_day) "+
-		"SELECT id, ?, ?, ?, ?, ?, ?, ?, ? FROM organizations WHERE id = ? "+
+		"SELECT id, ?, ?, ?, ?, ?, ?, ?, ? FROM organizations WHERE id = ? AND leaving_at IS NULL "+
 		"ON CONFLICT (organization_id) DO UPDATE SET forms = excluded.forms, users = excluded.users, messages = excluded.messages, "+
 		"held_days = excluded.held_days, emails = excluded.emails, "+
 		"agents = excluded.agents, why = excluded.why, last_day = excluded.last_day",
