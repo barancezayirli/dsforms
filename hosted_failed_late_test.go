@@ -104,6 +104,12 @@ var waitsForThePutBack = map[string]string{
 	"GET /admin/plan/fix":                 "nothing is missing then, and it leads on",
 	"POST /admin/plan/fix":                "nothing is missing then, and it leads on",
 	"POST /admin/plan/fix/card":           "nothing is missing then, and it leads on",
+	// An extra (T25): to add one names a sum and asks for it.
+	"GET /admin/plan/extras/{extra}":       "",
+	"POST /admin/plan/extras/{extra}":      "",
+	"POST /admin/plan/extras/{extra}/stop": "whoever wants to stop may always say so, or they would pay the next month",
+	"POST /admin/plan/extras/{extra}/keep": "it takes a stop back, and changes no plan",
+	"POST /admin/plan/extras/{extra}/card": "leads to Stripe's page of the card, which charges nothing",
 }
 
 // givenBack is Acme with Small, who bought Big, and has that money back. held is that Small isn't
@@ -159,7 +165,7 @@ func TestEveryPageOfAChangeWaitsWhileOneIsPutBack(t *testing.T) { // PAY-AC11, P
 					c := givenBack(t, held)
 					ada := c.owner()
 					method, path, _ := strings.Cut(route, " ")
-					path = ada.root + strings.NewReplacer("{plan}", strings.TrimPrefix(c.payFor("big"), "/plan/choose/"), "{invoice}", "in_zz").Replace(path)
+					path = ada.root + strings.NewReplacer("{plan}", strings.TrimPrefix(c.payFor("big"), "/plan/choose/"), "{invoice}", "in_zz", "{extra}", c.product["mail"]).Replace(path)
 					before := len(c.stripe.Asked())
 					var a answer
 					if method == "GET" {

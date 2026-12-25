@@ -342,14 +342,16 @@ func TestAMonthPaidWhileAnotherIsDisputed(t *testing.T) { // PAY-R14, PAY-D10, d
 		}
 	})
 
-	// Lost after the month has turned, it was an earlier month that went back.
+	// Lost after the month has turned, it counts from when the bank took the money (T27 I4): March went
+	// back in March, so the plan is over since then, and April goes back.
 	x := paying(t, march.Add(time.Hour), stripetest.Disputed, "small", "mail")
 	x.paysWith(x.customer, stripetest.Good)
 	x.leapsTo(x.r, time.Date(2027, time.April, 1, 12, 0, 0, 0, time.UTC))
 	x.decides(false)
 	x.hears(x.r)
 	x.r.minute()
-	x.stillHas("PAY-AC29 with the dispute of March lost in April", x.subscription)
-	x.leapsTo(x.r, march.Add(16*day))
-	x.stillHas("PAY-AC29 with its two weeks over", x.subscription)
+	if got, _ := x.paidFor(aprilBegins, mayBegins); got != 0 {
+		t.Errorf("PAY-AC29 with the dispute of March lost in April %d of April is kept, want all of it back", got)
+	}
+	x.isOver(x.r, "PAY-AC29 with the dispute of March lost in April", x.customer, x.subscription)
 }

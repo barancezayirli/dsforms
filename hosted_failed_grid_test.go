@@ -479,7 +479,9 @@ func (w aMissingCell) comesInApril(taken bool, today int64) whatComes {
 			out.told = 1
 		}
 	}
-	if w.state == disputeOpen { // the two weeks end on April 3
+	// The two weeks end on April 3. One that is lost is March's money that went back when the bank took
+	// it (T27 I4): the plan is over since then.
+	if w.state == disputeOpen || w.state == disputeLost {
 		out.there = noThing
 		for n := range out.paid {
 			out.paid[n] += " back"

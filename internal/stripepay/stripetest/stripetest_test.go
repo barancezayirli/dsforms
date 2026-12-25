@@ -330,7 +330,7 @@ func TestWhatIsPutOnTheBalanceComesOffTheNextMonths(t *testing.T) { // PAY-R13, 
 }
 
 // TestAnInvoiceThatIsVoidedGivesBackWhatItTookOffTheBalance: a change that the bank wants confirmed and
-// that nobody confirms leaves the balance as it was. This is from Stripe's documentation, and wasn't tried.
+// that nobody confirms leaves the balance as it was. Tried on 2026-12-25.
 func TestAnInvoiceThatIsVoidedGivesBackWhatItTookOffTheBalance(t *testing.T) { // PAY-AC13, PAY-R13, T27 I1
 	t.Parallel()
 	s := New(t)
@@ -348,6 +348,47 @@ func TestAnInvoiceThatIsVoidedGivesBackWhatItTookOffTheBalance(t *testing.T) { /
 	s.Does("POST", "invoices/"+bill["id"].(string)+"/void")
 	if has := s.Does("GET", "customers/"+customer)["balance"]; has != -300.0 {
 		t.Errorf("the balance is %v once it is voided, want -300", has)
+	}
+}
+
+// TestACopyGoesOnByItself: it has all that was there and does the same from then on, and what is done
+// with one of the two is nothing to the other.
+func TestACopyGoesOnByItself(t *testing.T) { // PAY-R13, T27 I1
+	t.Parallel()
+	s := New(t)
+	_, small := s.Sells("Harbour", 1000, nil)
+	_, big := s.Sells("Quay", 3000, nil)
+	customer, sub := s.Bought("org-a", Good, small)
+	changesTo(s, sub, big)
+	s.Does("POST", "customers/"+customer+"/balance_transactions", "amount", "-300", "currency", "usd")
+	if status, _, err := try(t.Context(), s, "POST", "/v1/invoiceitems", "a key", "subscription", sub, "amount", "-100", "currency", "usd"); err != nil || status != 200 {
+		t.Fatal(status, err)
+	}
+	told, turns := len(s.News()), time.Date(s.Now().Year(), s.Now().Month()+1, 1, 12, 0, 0, 0, time.UTC)
+	c := s.Copied(t)
+
+	s.Does("DELETE", "subscriptions/"+sub)
+	s.Does("POST", "customers/"+customer, "name", "Another name", "balance", "0")
+	s.Advance(turns)
+	if len(c.News()) != told || !c.Now().Before(turns) {
+		t.Errorf("the copy has %d pieces of news and it is %v there, want %d and the day it was", len(c.News()), c.Now(), told)
+	}
+	// The key is known there, so nothing is done a second time.
+	if status, _, err := try(t.Context(), c, "POST", "/v1/invoiceitems", "a key", "subscription", sub, "amount", "-100", "currency", "usd"); err != nil || status != 200 {
+		t.Fatal(status, err)
+	}
+	c.Advance(turns)
+	month := c.Does("GET", "invoices", "subscription", sub)["data"].([]any)[0].(map[string]any)
+	if month["billing_reason"] != "subscription_cycle" || month["total"] != 2900.0 || month["amount_paid"] != 2600.0 {
+		t.Errorf("the new month of the copy is a %v of %v, of which %v was paid, want 2900 and 2600", month["billing_reason"], month["total"], month["amount_paid"])
+	}
+	if is := c.Does("GET", "subscriptions/"+sub); is["status"] != "active" || is["latest_invoice"] != month["id"] {
+		t.Errorf("the plan of the copy is %v with %v, want active with %v", is["status"], is["latest_invoice"], month["id"])
+	}
+	for of, one := range map[string]*Stripe{"the first": s, "the copy": c} {
+		if name := one.Does("GET", "customers/"+customer)["name"]; (name == "Another name") != (one == s) {
+			t.Errorf("the customer of %s is called %v", of, name)
+		}
 	}
 }
 

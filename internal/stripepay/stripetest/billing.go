@@ -492,7 +492,7 @@ func voidInvoice(r request) (any, *refusal) {
 func (s *Stripe) voids(i obj) {
 	i["status"], i["auto_advance"], i["next_payment_attempt"] = "void", false, nil
 	i["status_transitions"].(obj)["voided_at"] = s.unix()
-	if back := whole(i["starting_balance"]) - whole(i["ending_balance"]); back != 0 { // as Stripe's documentation has it; not tried
+	if back := whole(i["starting_balance"]) - whole(i["ending_balance"]); back != 0 { // tried on 2026-12-25
 		s.moves(s.objects[text(i["customer"])], back, "unapplied_from_invoice", obj{"invoice": i["id"], "currency": i["currency"]})
 	}
 	if pay := s.objects[text(i["_payment"])]; pay != nil {

@@ -177,11 +177,11 @@ func (w *world) fills(id string, by access.User) (grant string) {
 	w.must(w.KeepCheckout(id, service.Checkout{Key: "key-" + mark, By: by.ID, Plan: big, Prices: []string{"price_1"}, Since: noon}))
 	w.must(w.MailDue(id, noon))
 	w.must(w.NoteLimit(service.LimitEmail{Organization: id, Month: "2027-02", Kind: service.OverLimit, Limit: 9}, []string{by.ID}, false))
-	w.must(w.KeepPaidChange(id, service.PaidChange{Key: "change-" + mark, Kind: service.ChangeKeep, Turn: noon}))
-	w.must(w.KeepStoppedExtras(id, []string{"prod_of_" + mark}))
+	w.must(w.KeepPaidChange(id, service.PaidChange{Key: "key-" + mark, Kind: service.ChangeKeep, Turn: noon}))
 	w.must(w.NotePayment(id, noon, []string{by.ID}))
 	w.must(second(w.DB().Exec("INSERT OR REPLACE INTO missing_payments (organization_id, subscription, since, invoice, disputed, confirm, tried, refused_kind, refused_brand, refused_last4) "+
 		"VALUES (?, ?, 1, ?, 0, 0, '', '', '', '')", id, "sub_of_"+mark, "in_"+mark)))
+	w.must(w.KeepStoppedExtras(id, []string{"prod_of_" + mark}))
 	// A second subscription that is done with. One that isn't outlives the organization
 	// (removing_notes_test.go).
 	w.must(w.NoteSecond(service.Second{Subscription: "sub_beside_" + mark, Customer: "cus_of_" + mark, Organization: id}))
@@ -411,7 +411,7 @@ var byItsID = []string{"GoneAddresses", "AcceptedTerms", "Waits", "LookAtLink", 
 	"AddressesOf", "NoticeAddress", "Plans", "FirstPlan", "Standing", "OnSale", "NewsToLookAt", "Over", "InForce", "Usage", "Forms",
 	"People", "Agreed", "Addresses", "LastRound", "AfterOthers", "MailNote", "HasFreeOne", "Exports", "BeingDeleted",
 	"Warned", "Seconds", "WasDeleted", "Sold", "GetUserByUsername", "CheckPassword",
-	"Warnings", "NamedInNews", "Checkout", "FreeOneOwned", "WithEachPlan", "PaidChange", "Extras", "ThenInForce", "PlanHas", "StoppedExtras", "Missing", "WarningsFrom"}
+	"Warnings", "NamedInNews", "Checkout", "FreeOneOwned", "WithEachPlan", "Missing", "PaidChange", "ThenInForce", "Extras", "WarningsFrom", "PlanHas", "StoppedExtras"}
 
 // TestAnotherFreeOneCanBeMadeAtOnce, by whoever made the one that is being deleted, whoever
 // deleted it.
