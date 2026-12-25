@@ -289,12 +289,19 @@ func TestADisputeRunsLikeAFailedMonth(t *testing.T) { // PAY-R13, PAY-D10, desig
 // disputedOverTheFirst is a payment of March 20 that is disputed at once, while the card for April
 // is good: the month turns within the two weeks, and is paid.
 func disputedOverTheFirst(t *testing.T) ready {
+	x := disputedUntilTheEnd(t)
+	x.at(march.Add(14*day + time.Minute))
+	return x
+}
+
+// disputedUntilTheEnd is the same two hours before the two weeks are over.
+func disputedUntilTheEnd(t *testing.T) ready {
+	t.Helper()
 	x := paying(t, march.Add(time.Hour), stripetest.Disputed, "small", "mail")
 	x.paysWith(x.customer, stripetest.Good)
 	x.leapsTo(x.r, march.Add(14*day-2*time.Hour))
 	x.is("PAY-D10 before the two weeks are over it has", x.gets(0), hadAll)
 	x.is("April was paid, so the money is", x.money(x.customer), "2 taken, 0 back")
-	x.at(march.Add(14*day + time.Minute))
 	return x
 }
 

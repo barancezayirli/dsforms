@@ -177,6 +177,10 @@ func (s *Stripe) charges(i, card obj, present bool) outcome {
 		s.isPaid(i, sub)
 		return paid
 	}
+	if card == nil { // no bank is asked
+		s.tell("invoice.payment_failed", i)
+		return refused
+	}
 	pay, currency := s.objects[text(i["_payment"])], i["currency"]
 	if pay == nil {
 		pay = s.payment(due, currency, i["customer"])
@@ -315,6 +319,9 @@ func payInvoice(r request) (any, *refusal) {
 	}
 	sub := r.s.objects[text(i["_subscription"])]
 	card := r.s.objects[text(sub["default_payment_method"])]
+	if card == nil { // from the documentation, and not recorded yet
+		return nil, refuse(400, "invalid_request_error", "resource_missing", "This customer has no attached payment source or default payment method.")
+	}
 	switch r.s.charges(i, card, false) {
 	case refused:
 		return nil, declined(card)

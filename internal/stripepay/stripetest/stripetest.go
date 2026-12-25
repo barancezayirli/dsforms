@@ -78,6 +78,7 @@ const (
 	Fails                  // 500, nothing is done, and the same key gets the same 500 for a day
 	Busy                   // 429, and nothing is done
 	Garbled                // it is done, and half of the answer comes
+	Refuses                // 400, as for a request that is wrong, however often it comes, and nothing is done
 )
 
 // Asked is one request that came.
@@ -423,6 +424,8 @@ func (s *Stripe) answer(r *http.Request) (*http.Response, error) {
 		case <-s.over:
 			return nil, errCut
 		}
+	case Refuses:
+		return respond(bad("This can't be done as it was asked.").json(false)), nil
 	case Busy:
 		return respond(refuse(429, "invalid_request_error", "rate_limit", "Too many requests hit the API too quickly.").json(false)), nil
 	}
