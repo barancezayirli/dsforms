@@ -337,6 +337,7 @@ var ofNobody = map[string]string{
 	"exceptions":            "organization_id forms users messages held_days agents why last_day emails",
 	"exports":               "id organization_id asked_at state begun name size until mail",
 	"extras":                "id name forms users messages emails product price cents currency place on_sale",
+	"changes":               "organization_id key kind plan prices before after turn page until held copied_at",
 	"former_emails":         "organization_id",
 	"invites":               "id organization_id role link_hash sent_at until",
 	"leavers":               "organization_id",

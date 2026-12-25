@@ -284,6 +284,9 @@ func copyMain(m *service.Main, folder string) (missing []string, err error) {
 	if err := backup.CopyServiceTo(m.DB(), to); err != nil {
 		return nil, err
 	}
+	if err := backup.MarkCopied(to, now()); err != nil {
+		return nil, err
+	}
 	ids, err := service.MadeIn(to)
 	if err != nil {
 		return nil, err

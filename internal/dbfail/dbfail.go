@@ -102,13 +102,6 @@ func (q *Queries) comes(conn sqlite.ExecQuerierContext) error {
 	return err
 }
 
-// opens says that each query has to open a connection of its own, see again.
-func (q *Queries) opens() bool {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	return q.wait != 0 || q.with != nil
-}
-
 // waitOf is how many milliseconds a connection waits for a lock before it gives up.
 func waitOf(conn sqlite.ExecQuerierContext) (int, error) {
 	rows, err := conn.QueryContext(context.Background(), "PRAGMA busy_timeout", nil)
@@ -177,7 +170,8 @@ func NewFile(t testing.TB) string {
 }
 
 // Watch starts to watch a database in a file, after the test has filled it. From
-// then on each query asks for a connection of its own, which is what can be refused.
+// then on each query opens a connection of its own, which is what can be refused. The program
+// may be asking the database all the while, so nothing is set in it but by its own methods.
 func Watch(t testing.TB, db *sql.DB) *Queries {
 	t.Helper()
 	Unsynced(t, db)
@@ -192,7 +186,6 @@ func Watch(t testing.TB, db *sql.DB) *Queries {
 	// another one that is done with it, so none is opened that could be refused.
 	db.SetMaxOpenConns(0)
 	t.Cleanup(func() { _ = open.Close() })
-	reuses(t, db, asSQLiteNamesIt(path))
 	q := WatchFile(t, path)
 	q.keeps = db.SetMaxIdleConns
 	return q
@@ -339,7 +332,7 @@ func whoAsks() (who string, beside bool) {
 		name, ours := strings.CutPrefix(frame.Function, program)
 		file := filepath.Base(frame.File)
 		// Neither this file nor what each query goes through says anything.
-		silent := !ours || file == "dbfail.go" || file == "again.go" || strings.HasPrefix(name, "internal/dbconn.")
+		silent := !ours || file == "dbfail.go" || strings.HasPrefix(name, "internal/dbconn.")
 		if strings.HasPrefix(name, "internal/underway.(*Work).") {
 			return who + ", beside the request", true
 		}
