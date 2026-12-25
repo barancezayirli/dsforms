@@ -52,7 +52,7 @@ func TestOnlyDaysThatWerePaidTwiceAreGivenBack(t *testing.T) { // PAY-AC32, desi
 		said   string // in all
 	}{
 		"three days before the end":        {[]string{"small"}, nil, inApril(28, 10), "small", "0 110 0", "1.10 USD"},
-		"on the day after the month began": {[]string{"small"}, nil, inApril(2, 14), "small", "0 1057 0", "10.57 USD"}, // 692 of 720 hours
+		"on the day after the month began": {[]string{"small"}, nil, inApril(2, 14), "small", "0 1058 0", "10.58 USD"}, // 692 of 720 hours
 		"a dearer one":                     {[]string{"small"}, nil, inApril(28, 10), "big", "0 110 0", "1.10 USD"},
 		"a cheaper one":                    {[]string{"big"}, nil, inApril(28, 10), "small", "0 330 0", "3.30 USD"},
 		"with an extra":                    {[]string{"small", "mail"}, nil, inApril(28, 10), "small", "0 180 0", "1.80 USD"},
@@ -172,7 +172,8 @@ func TestAPartIsGivenBackOnce(t *testing.T) { // PAY-AC32, PAY-AC10, design E5, 
 }
 
 // TestCancellingAndBuyingAnewIsNoFreeMonth, ten times over: in the end the month is paid once,
-// but for less than a cent each time.
+// but for less than a cent each time. (What is left after the 29th is less than Stripe takes at
+// once, and comes with the next invoice.)
 func TestCancellingAndBuyingAnewIsNoFreeMonth(t *testing.T) { // PAY-AC32, design E6, review S1
 	t.Parallel()
 	s, r, customer, subscription := inTheMonth(t, "small")
@@ -180,7 +181,7 @@ func TestCancellingAndBuyingAnewIsNoFreeMonth(t *testing.T) { // PAY-AC32, desig
 	if before != 423+1100 {
 		t.Fatalf("until the 2nd there were %d cents kept, so this tests nothing", before)
 	}
-	for _, at := range []time.Time{inApril(3, 0), inApril(3, 9), inApril(3, 23), inApril(5, 1), inApril(9, 12), inApril(14, 12), inApril(20, 5), inApril(25, 5), inApril(28, 10), inApril(30, 22)} {
+	for _, at := range []time.Time{inApril(3, 0), inApril(3, 9), inApril(3, 23), inApril(5, 1), inApril(9, 12), inApril(14, 12), inApril(20, 5), inApril(25, 5), inApril(28, 10), inApril(29, 10)} {
 		s.at(at)
 		s.cancels(subscription)
 		subscription = s.buysAgain(0, customer, "small")

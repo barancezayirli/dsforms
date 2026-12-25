@@ -102,3 +102,7 @@ Where the rule was written another way, and why:
 - "The same day gives back all" is by the second: all but the hours that were used. By whole days somebody could buy anew each night and pay for next to nothing.
 - `PayBackPart` is told how much is to be back in all, not how much more: so what came back by hand counts, and asked twice under any key it is paid once.
 - Nothing is given back by us of a payment that is disputed: a part of one was never tried at Stripe, and the bank decides.
+
+Gone over against a rough build on top of phase-3/T21-mend (68a961ff): all of the review's tests can be met, and seven wrong versions of this rule are each caught.
+
+The build's new method `Sold` belongs into `reading()` of `internal/service/failing_test.go`, and this is the line, accepted here: `"Sold": func(f *filled) error { return third(f.Sold([]pay.Price{{ID: "price_1", Product: "prod_1"}})) },`
