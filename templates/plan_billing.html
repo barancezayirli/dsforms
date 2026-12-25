@@ -57,7 +57,7 @@
       <form method="post" action="{{$.Root}}/admin/plan/card">
         <button class="btn btn-secondary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-receipt"/></svg>Change on the payment page</button>
       </form>
-      <p class="muted">To pay with another card, choose it there as the card of your plan and save.</p>
+      <p class="muted">To pay with another card, choose it there for the plan and save.</p>
       {{if .SendToMe}}<form method="post" action="{{$.Root}}/admin/plan/receipts"><button class="btn btn-secondary" type="submit">Send them to me</button></form>{{end}}
     </div>
     {{if .Cancel}}
