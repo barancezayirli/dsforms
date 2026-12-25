@@ -273,7 +273,7 @@ export const ofChanging: OnlyThere = {
   pages: [],
   posts: ['/admin/plan/choose/{plan}/card'],
   templates: ['plan_change.html', 'plan_down.html'],
-  partsOf: { 'plan.html': { says: ['Keep my plan', 'Your bank wants you to confirm the payment.', 'Confirm the payment'] }, 'plan_choose.html': { says: ['Go down'] } },
+  partsOf: { 'plan.html': { says: ['Keep my plan'] }, 'base.html': { says: ['Your bank wants you to confirm the payment.', 'Confirm the payment'] }, 'plan_choose.html': { says: ['Go down'] } },
   sentences: (file) => /\/change\w*\.go$/.test(file),
 };
 
@@ -282,7 +282,7 @@ export const ofExtras: OnlyThere = {
   pages: ['/admin/plan/extras/{extra}'],
   posts: ['/admin/plan/extras/{extra}', '/admin/plan/extras/{extra}/card', '/admin/plan/extras/{extra}/stop', '/admin/plan/extras/{extra}/keep'],
   templates: ['plan_extra.html'],
-  partsOf: { 'plan.html': { says: ['Extras', 'Added to any plan. Add or stop one at any time.', 'Emails about new messages, and emails to your waitlists.', 'Add', 'Stop', 'Keep it', 'until'] }, 'plan_choose.html': { says: ['Stop', 'Keep it', 'until'] } },
+  partsOf: { 'plan.html': { says: ['Extras', 'Added to any plan. Add or stop one at any time.'] }, 'parts.html': { says: ['Emails about new messages, and emails to your waitlists.', 'a month.', 'Add', 'Stop', 'Keep it', 'until'] } },
   sentences: (file) => /\/extra\w*\.go$/.test(file),
 };
 
