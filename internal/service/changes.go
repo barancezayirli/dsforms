@@ -185,7 +185,8 @@ func (m *Main) ThenInForce(organization, planID string, extraIDs []string, at ti
 // chosen for the plan meanwhile, also where all of it was to end and is kept after all.
 func (m *Main) StoppedExtras(organization string) (products []string, err error) {
 	var kept string
-	err = m.db.QueryRow("SELECT stopped FROM subscriptions WHERE organization_id = ?", organization).Scan(&kept)
+	err = m.db.QueryRow("SELECT s.products FROM stopped_extras s JOIN subscriptions b "+
+		"ON b.organization_id = s.organization_id AND b.subscription = s.subscription WHERE s.organization_id = ?", organization).Scan(&kept)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -204,7 +205,8 @@ func (m *Main) KeepStoppedExtras(organization string, products []string) error {
 	if err != nil {
 		return fmt.Errorf("keep which extras were stopped: %w", err)
 	}
-	if _, err := m.db.Exec("UPDATE subscriptions SET stopped = ? WHERE organization_id = ?", string(text), organization); err != nil {
+	if _, err := m.db.Exec("INSERT OR REPLACE INTO stopped_extras (organization_id, subscription, products) "+
+		"SELECT organization_id, subscription, ? FROM subscriptions WHERE organization_id = ?", string(text), organization); err != nil {
 		return fmt.Errorf("keep which extras were stopped: %w", err)
 	}
 	return nil

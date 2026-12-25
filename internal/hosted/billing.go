@@ -185,7 +185,11 @@ func (t terms) named(prices []pay.Price) (what []string, sum pay.Money) {
 func (t terms) ending() bool {
 	// An end that was noted by hand for a later month isn't this one's.
 	later := len(t.standing.Next) == 0 && t.standing.NextAt.After(t.standing.PaidUntil)
-	return t.note != nil && len(t.note) == 0 && !t.begun && !later
+	// The stop of the last thing beside a plan that goes on is no cancelling of the plan, while it
+	// waits to be asked of Stripe.
+	stop := pending(t.change) && t.change.Kind == service.ChangeLess && t.price != nil &&
+		slices.ContainsFunc(t.extras, func(one bought) bool { return one.extra.ID == t.change.Plan })
+	return t.note != nil && len(t.note) == 0 && !t.begun && !later && !stop
 }
 
 // payment puts on the page how a plan is paid and the way out of it.
@@ -217,7 +221,7 @@ func (o *Organization) payment(ctx context.Context, r *http.Request, d *handler.
 	}
 	d.Says = sqlfile.List(what) + ", " + sum.Shown() + " every month."
 	d.Next = handler.FullDay(turn)
-	if t.note != nil && !t.begun && !samePrices(t.note, t.current()) {
+	if len(t.note) > 0 && !t.begun && !samePrices(t.note, t.current()) {
 		then, cost := t.named(t.note)
 		d.Then = sqlfile.List(then) + " from " + handler.Day(turn) + ", " + cost.Shown() + " every month."
 		d.Next += ", " + cost.Shown()

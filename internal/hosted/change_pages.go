@@ -432,7 +432,13 @@ func (o *Organization) showChange(ctx context.Context, w http.ResponseWriter, r 
 			d.On = "Go down now"
 		}
 		if len(unfit) == 0 {
-			d.Now = names(t.plan, t.extras) + ", until " + handler.Day(turn.Add(-24*time.Hour))
+			d.Now = names(t.plan, t.staying()) + ", until " + handler.Day(turn.Add(-24*time.Hour))
+			// What was stopped by itself says so, after what a choice has go on.
+			for _, one := range t.extras {
+				if t.stops(one) {
+					d.Now += ". " + handler.Unmarked(one.extra.Name) + " until " + handler.Day(turn.Add(-24*time.Hour))
+				}
+			}
 			d.From, d.Then = "From "+handler.Day(turn), o.thenSays(t, chosen)
 			if atOnce {
 				d.Now, d.From = names(t.plan, t.extras), "From now"
@@ -462,7 +468,11 @@ func (o *Organization) showChange(ctx context.Context, w http.ResponseWriter, r 
 	}
 	var extras []string
 	for _, one := range t.extras {
-		extras = append(extras, handler.Unmarked(one.extra.Name))
+		says := handler.Unmarked(one.extra.Name)
+		if t.stops(one) {
+			says += " until " + handler.Day(turn.Add(-24*time.Hour))
+		}
+		extras = append(extras, says)
 	}
 	c.Extras = sqlfile.List(extras)
 	if says.refused {
@@ -525,7 +535,7 @@ func (o *Organization) notes(t terms, chosen service.Plan, turn time.Time) (all 
 	for _, one := range t.extras {
 		name := handler.Unmarked(one.extra.Name)
 		if !slices.ContainsFunc(staying, func(b bought) bool { return b.extra.ID == one.extra.ID }) {
-			all = append(all, name+" until "+handler.Day(turn.Add(-24*time.Hour))+", as you chose before.")
+			all = append(all, name+" stops after "+handler.Day(turn.Add(-24*time.Hour))+", as you chose before.")
 		} else if t.note != nil && len(t.note) == 0 {
 			all = append(all, "With this choice "+name+" goes on.")
 		}

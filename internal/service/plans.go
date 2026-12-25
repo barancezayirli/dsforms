@@ -298,14 +298,14 @@ func (m *Main) Agreed(organization string) (plan.Plan, time.Time, error) {
 	return plan.Effective(p.Plan, extras, plan.Exception{}, now).Plan, last, nil
 }
 
-// PlanHas is what the plan of an organization gives by itself, with what was agreed beside it
-// (with) and without (usual): what it added to its plan is in neither.
-func (m *Main) PlanHas(organization string) (with, usual plan.Plan, err error) {
+// PlanHas is InForce, and beside it what the plan of the organization gives by itself, with what
+// was agreed beside it (with) and without (usual): what it added to its plan is in neither.
+func (m *Main) PlanHas(organization string) (all plan.InForce, with, usual plan.Plan, err error) {
 	of, err := m.partsOf(m.db.QueryRow, organization)
 	if err != nil {
-		return plan.Plan{}, plan.Plan{}, err
+		return plan.InForce{}, plan.Plan{}, plan.Plan{}, err
 	}
-	return plan.Effective(of.plan.Plan, nil, of.exception, of.now).Plan, of.plan.Plan, nil
+	return of.with(of.plan.Plan), plan.Effective(of.plan.Plan, nil, of.exception, of.now).Plan, of.plan.Plan, nil
 }
 
 // InForce is what an organization may use now: its plan and extras, with its exception. One that is

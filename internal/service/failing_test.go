@@ -184,6 +184,8 @@ func reading() map[string]dbfail.Method[*filled] {
 		"Over":                func(f *filled) error { return second(f.Over(big)) },
 		"Exceptions":          func(f *filled) error { return second(f.Exceptions()) },
 		"InForce":             func(f *filled) error { return second(f.InForce(f.id)) },
+		"PlanHas":             func(f *filled) error { _, _, _, err := f.PlanHas(f.id); return err },
+		"StoppedExtras":       func(f *filled) error { return second(f.StoppedExtras(f.id)) },
 		"Usage":               func(f *filled) error { return second(f.Usage(f.id)) },
 		"Forms":               func(f *filled) error { return second(f.Forms(f.id)) },
 		"People":              func(f *filled) error { return second(f.People(f.id)) },
@@ -335,11 +337,12 @@ func writing() map[string]dbfail.Method[*filled] {
 		"NoteLimit": func(f *filled) error {
 			return f.NoteLimit(service.LimitEmail{Organization: f.id, Month: "2027-03", Kind: service.OverLimit, Limit: 9}, []string{f.ada.ID}, false)
 		},
-		"ClaimLimit":   func(f *filled) error { return second(f.ClaimLimit(f.limit, noon.Add(time.Hour), 2)) },
-		"LimitSent":    func(f *filled) error { return f.LimitSent(f.limit) },
-		"SettleLimit":  func(f *filled) error { return f.SettleLimit(f.limit) },
-		"UnclaimLimit": func(f *filled) error { return f.UnclaimLimit(f.claimed) },
-		"LimitFailed":  func(f *filled) error { return second(f.LimitFailed(f.limit)) },
+		"ClaimLimit":        func(f *filled) error { return second(f.ClaimLimit(f.limit, noon.Add(time.Hour), 2)) },
+		"LimitSent":         func(f *filled) error { return f.LimitSent(f.limit) },
+		"SettleLimit":       func(f *filled) error { return f.SettleLimit(f.limit) },
+		"UnclaimLimit":      func(f *filled) error { return f.UnclaimLimit(f.claimed) },
+		"LimitFailed":       func(f *filled) error { return second(f.LimitFailed(f.limit)) },
+		"KeepStoppedExtras": func(f *filled) error { return f.KeepStoppedExtras(f.id, nil) },
 		// What For gives, which writes the organization too.
 		"For, a token": func(f *filled) error { return third(f.For(f.id).CreateAPIToken(f.omar.ID, "Phone", nil, nil, 0)) },
 		"For, a code": func(f *filled) error {

@@ -46,10 +46,11 @@ type Asking struct {
 // AddEmail is the button that leads to where more emails are added.
 const AddEmail = "Add email"
 
-// ForEmail is who meets a limit of emails: where emails can be added to the plan that they
-// have, the button leads there, and whether a plan has more doesn't matter.
-func (a Asking) ForEmail() (of Asking, helps bool) {
-	if a.Plans.AddEmail == "" {
+// ForEmail is who meets a limit of emails. Where emails can be added to the plan that they
+// have, the button leads there; but once those of a month are spent, or nearly, and a plan has
+// more of them, it leads to the plans.
+func (a Asking) ForEmail(spent bool) (of Asking, helps bool) {
+	if a.Plans.AddEmail == "" || spent && a.Plans.Emails {
 		return a, a.Plans.Emails
 	}
 	a.Plans.At, a.button = a.Plans.AddEmail, AddEmail

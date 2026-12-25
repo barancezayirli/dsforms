@@ -210,9 +210,7 @@ func (m *Main) settle(tx *sql.Tx, organization string, s pay.Standing) error {
 		"next = excluded.next, next_at = excluded.next_at, next_plan = excluded.next_plan, next_extras = excluded.next_extras, "+
 		"paid_until = excluded.paid_until, failed = excluded.failed, card_kind = excluded.card_kind, "+
 		"card_brand = excluded.card_brand, card_last4 = excluded.card_last4, asked = excluded.asked, "+
-		"paid_plan = excluded.paid_plan, falls = excluded.falls, "+
-		// A stop is of the subscription in which it was chosen.
-		"stopped = CASE WHEN subscriptions.subscription = excluded.subscription THEN subscriptions.stopped ELSE '[]' END",
+		"paid_plan = excluded.paid_plan, falls = excluded.falls",
 		organization, s.Customer, s.Subscription, s.State, kept[0], kept[1], nextAt, nextPlan, kept[2], inNanos(s.PaidUntil),
 		inNanos(s.Failed), s.Card.Kind, s.Card.Brand, s.Card.Last4, inNanos(s.Asked), planID != "", falls); err != nil {
 		return err

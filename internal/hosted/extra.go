@@ -80,6 +80,12 @@ func (t terms) ends(one bought) bool {
 	return t.note != nil && !slices.ContainsFunc(t.note, func(p pay.Price) bool { return p.Product == one.price.Product })
 }
 
+// stops says that an extra that is paid stops with the month whatever is chosen for the plan:
+// it is not one of those that a choice has go on.
+func (t terms) stops(one bought) bool {
+	return !slices.ContainsFunc(t.staying(), func(b bought) bool { return b.extra.ID == one.extra.ID })
+}
+
 // planEnds says that a plan that is paid ends with the month: it is kept before anything is added.
 func (t terms) planEnds() bool { return t.price != nil && t.note != nil && len(t.note) == 0 }
 

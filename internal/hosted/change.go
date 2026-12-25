@@ -89,6 +89,14 @@ func (o *Organization) terms() (t terms, err error) {
 		t.extras = slices.DeleteFunc(t.extras, t.ends)
 	}
 	stopped, err := o.Main.StoppedExtras(o.ID)
+	// What a note with a plan does without was stopped, also where that was done at Stripe.
+	if slices.ContainsFunc(t.note, func(p pay.Price) bool { _, is := t.planFor(p); return is }) {
+		for _, one := range t.extras {
+			if !hasProduct(t.note, one.price.Product) {
+				stopped = append(stopped, one.price.Product)
+			}
+		}
+	}
 	// One that is noted to go on was kept by another way since, or Stripe did not take the stop.
 	t.stopped = slices.DeleteFunc(stopped, func(product string) bool {
 		return t.note == nil || len(t.note) > 0 && hasProduct(t.note, product)
