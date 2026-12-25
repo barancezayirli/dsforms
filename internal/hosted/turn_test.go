@@ -122,6 +122,10 @@ func TestAChangeThatIsPutBackAfterTheTurn(t *testing.T) { // PAY-AC29, PAY-R13, 
 			x.at(turnMoments["April 2"])
 			mended()
 			x.heard(x.r)
+			x.r.minute()
+			if got, _ := x.paidFor(aprilBegins, mayBegins); got != costOf(tc.want) {
+				t.Errorf("T27 I1 a minute after Stripe takes a change again %d is paid for April, want %d", got, costOf(tc.want))
+			}
 			x.aprilIs(x.r, "T27 I1", tc.charged, tc.want...)
 		})
 	}
@@ -193,24 +197,60 @@ func TestAChangeCountsByTheDayItWentBack(t *testing.T) { // PAY-AC29, PAY-R13, T
 				x.at(turnMoments[seen])
 				r := x.opens()
 				x.heard(r)
-				charged, want := 3300, []string{"small"}
-				if seen == "April 1 10:30" { // Stripe takes April half an hour later, and may be told before it does
-					charged = 0
-				}
+				// At half past ten April is a draft, which is charged as it is at eleven (tried on 2026-12-25).
+				want := []string{"small"}
 				if !counts {
 					want = []string{"big"}
 				}
-				if charged > 0 {
-					x.aprilIs(r, "T27 I2", charged, want...)
-					return
-				}
-				x.leapsTo(r, turnMoments["April 9"].Add(day))
-				x.is("T27 I2 in April it has", x.gets(0), has(want))
-				if got, times := x.paidFor(aprilBegins, mayBegins); got != costOf(want) || times != 1 {
-					t.Errorf("T27 I2 for April %d was paid with %d payments, want %d", got, times, costOf(want))
-				}
+				x.aprilIs(r, "T27 I2", 3300, want...)
 			})
 		}
+	}
+}
+
+// TestStoppedWhileAChangeIsPutBackBeforeAprilIsCharged: between ten and eleven of the 1st its invoice
+// is a draft, and is charged as it was (tried at the real Stripe on 2026-12-25). What is too much goes
+// back then, once, also where the program is stopped at any request, or Stripe is away from then on
+// until the next day.
+func TestStoppedWhileAChangeIsPutBackBeforeAprilIsCharged(t *testing.T) { // PAY-AC29, PAY-AC32, PAY-R13, T27 I1
+	t.Parallel()
+	makes := func(offSale bool) func(t *testing.T) ready {
+		return func(t *testing.T) ready {
+			x := paying(t, march.Add(day), stripetest.Good, "small")
+			x.changesTo(x.subscription, "big")
+			x.heard(x.r)
+			if offSale {
+				x.changes("small", "active", "false")
+			}
+			x.at(lateInMarch)
+			x.paysBack(x.customer, 0, 0)
+			x.at(time.Date(2027, time.April, 1, 10, 20, 0, 0, time.UTC))
+			if _, times := x.paidFor(aprilBegins, mayBegins); times != 0 {
+				t.Fatal("April is charged already, so this tests nothing")
+			}
+			x.hears(x.r)
+			return x
+		}
+	}
+	for name, offSale := range map[string]bool{"the former plan is sold": false, "it isn't any more": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			atEachStop(t, makes(offSale), func(_ *testing.T, stopped string, r *running, x ready) {
+				x.aprilIs(r, "T27 I1 "+stopped, 3300, "small")
+			})
+			t.Run("then Stripe is away", func(t *testing.T) {
+				t.Parallel()
+				x := makes(offSale)(t)
+				x.r.minute()
+				x.from(func(int) (cut, lost bool) { return true, false })
+				for _, at := range []time.Duration{40 * time.Minute, 2 * time.Hour, 10 * time.Hour} { // eleven and after
+					x.at(monthTurns.Add(at))
+					x.r.minute()
+				}
+				x.from(nil)
+				x.aprilIs(x.r, "T27 I1 with Stripe away from the draft on", 3300, "small")
+			})
+		})
 	}
 }
 
