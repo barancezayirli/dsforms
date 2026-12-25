@@ -417,8 +417,13 @@ func TestARefusalForGoodHoldsNoDeletion(t *testing.T) { // PAY-AC37, PAY-AC30, d
 // and goes once the page has run out by itself.
 func TestARefusalHoldsADeletionOnlyWhileAPageCanBePaid(t *testing.T) { // PAY-AC37, design E18
 	t.Parallel()
-	for what, answered := range map[string]bool{"a page": true, "one that was never answered for": false} {
-		t.Run(what, func(t *testing.T) {
+	for refused, answered := range map[string]bool{ // one each, as nothing is asked after a refusal
+		"GET /v1/checkout/sessions/*":         true,  // how the page stands
+		"POST /v1/checkout/sessions/*/expire": true,  // Stripe itself says later that it has run out
+		"GET /v1/checkout/sessions":           false, // is there one after all
+		"POST /v1/checkout/sessions":          false,
+	} {
+		t.Run(refused, func(t *testing.T) {
 			t.Parallel()
 			s, pages, customers := onThePage(t)
 			if !answered {
@@ -426,9 +431,7 @@ func TestARefusalHoldsADeletionOnlyWhileAPageCanBePaid(t *testing.T) { // PAY-AC
 					return m.KeepCheckout(s.ids[0], service.Checkout{Key: "way", By: s.ada, Plan: s.product["small"], Prices: s.priced("small"), Since: s.now()})
 				})
 			}
-			for _, one := range []string{"GET /v1/checkout/sessions", "GET /v1/checkout/sessions/*", "POST /v1/checkout/sessions", "POST /v1/checkout/sessions/*/expire"} {
-				defer s.stripe.Breaks(one, stripetest.Forbids)()
-			}
+			defer s.stripe.Breaks(refused, stripetest.Forbids)() // which fails where nothing asks it
 			r := s.opens()
 			s.must(r.deletes(0))
 			r.settled()
