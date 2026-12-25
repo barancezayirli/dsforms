@@ -45,6 +45,8 @@ var namesNoWay = map[string]string{
 	"internal/hosted/turn.go owedEmail":                   "to whoever runs the service, of a note that Stripe does not take",
 	"internal/hosted/change_pages.go showChange":          "a line of the log",
 	"internal/hosted/change_pages.go change":              "a line of the log",
+	"internal/hosted/change_pages.go bankSaidNo":          "of the card that pays for a plan, and no limit",
+	"internal/hosted/failed_pages.go noCardAny":           "of the card that pays for a plan, and no limit",
 	"internal/service/organizations.go HasFreeOne":        "what an error in the log is about",
 	"internal/service/notice_addresses.go ErrNoMoreLinks": "of an address that has got too many links, which no plan changes",
 }

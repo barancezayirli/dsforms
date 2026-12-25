@@ -148,7 +148,8 @@ func TestWhoeverIsOnNoPaidPlanAnyMoreCanBuy(t *testing.T) { // PAY-AC7, PAY-R14,
 					t.Errorf("PAY-R14 at the end %d go on, and the one that stands is the old one: %v; want one, the new one", alive, kept.Subscription == old)
 				}
 				for _, one := range c.stripe.Asked() {
-					if strings.HasSuffix(one.Path, "/refunds") || one.Method == "DELETE" {
+					// Each night reads the list of what went back (T27), which gives nothing back.
+					if one.Method == "POST" && strings.HasSuffix(one.Path, "/refunds") || one.Method == "DELETE" {
 						t.Errorf("PAY-AC32 the service asked %s %s, and there was nothing to end or to pay back", one.Method, one.Path)
 					}
 				}
