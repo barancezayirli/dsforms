@@ -280,8 +280,9 @@ test.describe('quotedOn', () => {
     ['a sentence that is put there', 'box["Text"] = "You have one already."', ['You have one already.']],
     ['a sentence that is looked up', 'said["You have one already."]', ['You have one already.']],
     ['a list of one word', 'all := []string{"Owner"}', ['Owner']],
+    ['the layout of a date', 'says := "for " + missed.Format("January") + " it was charged."', ['for ', ' it was charged.']],
     ['a map that is written down', 'return map[string]string{"Owner": "Can do all."}', ['Owner', 'Can do all.']],
   ] as const) {
-    test(`GRD-R11: ${what}: only the word of a lookup is left out`, () => expect(quotedOn(line)).toEqual(words));
+    test(`GRD-R11: ${what}: only the word of a lookup and the layout of a date are left out`, () => expect(quotedOn(line)).toEqual(words));
   }
 });
