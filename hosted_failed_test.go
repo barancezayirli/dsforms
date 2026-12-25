@@ -368,6 +368,66 @@ func TestTheOtherCardIsRefusedToo(t *testing.T) { // PAY-AC26, PAY-R14, design E
 	c.is("PAY-AC26 it has", c.has(c.acme), "Small with 470 emails")
 }
 
+// TestTheNewsOfACardAndItsOwner come one after the other, or at once: the bank is asked once in
+// all. Whoever comes back reads what became of it, also where the news was first. Who stays away
+// has it in the notice, which goes once it is paid.
+func TestTheNewsOfACardAndItsOwner(t *testing.T) { // PAY-AC28, PAY-R14, design E11
+	t.Parallel()
+	for card, says := range map[stripetest.Card]string{stripetest.Slow: "7726", stripetest.Poor: "9995 no"} {
+		for _, how := range []string{"news first", "owner first", "at once", "never back"} {
+			t.Run(says+", "+how, func(t *testing.T) {
+				t.Parallel()
+				c, ada := aFailedOne(t, stripetest.Refused, "small")
+				mia := c.anotherForYears()
+				c.goesTo(utc(time.February, 11, 12, 0))
+				page, back := c.toAnotherCard(ada)
+				c.stripe.Picks(page, card)
+				comes := func() answer { return ada.get(strings.TrimPrefix(back, c.site)) }
+				var a answer
+				switch how {
+				case "news first":
+					c.takesOver()
+					c.settled()
+					a = comes()
+				case "owner first":
+					a = comes()
+					c.takesOver()
+				case "at once":
+					for _, one := range c.stripe.News() {
+						c.hears(one)
+					}
+					a = atOnce(comes, func() answer { c.behind.LookAtStripe(t.Context()); return answer{} })[0]
+				case "never back":
+					c.takesOver()
+				}
+				c.settled()
+				if how != "never back" {
+					a = plainly(ada.lands(a))
+					if card == stripetest.Slow {
+						notice(t, a, itWasReceived)
+					} else {
+						a.saysAll(t, "design E11 "+how, "The bank said no to Visa ending in 9995")
+						a.saysNone(t, "design E11 "+how, itWasReceived)
+					}
+				}
+				for day := 12; day <= 13; day++ {
+					c.goesTo(utc(time.February, day, 12, 0))
+				}
+				cards := []string{"4242", "0341 no", "0341 no", says}
+				if card == stripetest.Slow {
+					c.isRight(how, cards, ada, mia)
+					return
+				}
+				if got := c.chargedTo(); !slices.Equal(got, cards) {
+					t.Errorf("PAY-R14 %s the cards were asked %q, want %q", how, got, cards)
+				}
+				notice(t, plainly(mia.at("/forms")), ofFebruary)
+				c.fix(ada).saysAll(t, "design E11 "+how, "The bank said no to Visa ending in 9995")
+			})
+		}
+	}
+}
+
 // TestTheSameCardIsTriedAtEachPress: the bank is asked anew by a page that was opened anew, and
 // once by two clicks. When it says yes, it is paid.
 func TestTheSameCardIsTriedAtEachPress(t *testing.T) { // PAY-AC28, PAY-R14, plan.failed.pay

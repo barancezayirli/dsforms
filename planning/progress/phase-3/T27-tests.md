@@ -8,6 +8,7 @@ The commit with `Tests: T27`. Red: `tdd.sh red -- go test <package> -run '^Name$
 | AC26: the notice on every page, for owners alone; the page as drawn; no brand and no digits | `hosted_failed_test.go`, `e2e/failed.spec.ts` |
 | AC27, E22: 14 whole days, the end, Stripe away or answering late, no news at all; more forms than the first plan has | `internal/hosted/failed_test.go`, `hosted_failed_test.go` |
 | AC28, R14: the try of day 7; another card, the same card; two owners at once and beside our own try; an answer that is lost | the same two |
+| AC28, R14: a new card whose owner never comes back; two cards; its news twice, lost, or beside its owner; nothing open; stops | `internal/hosted/failed_card_test.go`, `hosted_failed_test.go` |
 | AC27, AC32, R14: paid at, stopped at and killed at each step | `internal/hosted/failed_crossing_test.go` |
 | AC29, E28: paid back in all, in two parts, in part; an earlier month; a change alone; stops | `internal/hosted/paid_back_test.go`, `internal/pay/missing_test.go` |
 | R13, D10, E32: a dispute, open, won, won too late, lost; with the next month paid meanwhile | `internal/hosted/paid_back_test.go`, `internal/stripepay/dispute_test.go`, `hosted_failed_test.go` |
@@ -22,6 +23,7 @@ The commit with `Tests: T27`. Red: `tdd.sh red -- go test <package> -run '^Name$
 - For E28 `ChangeLater` notes the former plan for the 1st. They have it at once by our own standing. Nothing is charged or given back for it.
 - New tables and what writes to them go into the lists of `internal/service/open_test.go` and `failing_test.go`, and into those of the backup.
 - `/plan/fix` (page, and by POST "Try this card again" or "Confirm the payment") and `/plan/fix/card`. Stripe's page of the card leads back to `/plan/fix` with something behind it that says so: only with another card than the refused one the bank is asked, once.
+- The look and the way back ask with the same key, of the invoice and the card: so both together ask once. Whoever comes back after the look has done it reads the same.
 - `plan_fix.html`; words in `internal/hosted/fail*.go`, those of the email in one that ends in `_mail.go`. Another name is changed in `ofFailing` of `e2e/support/hosted.ts`. Lists that name what is new: as for T26.
 - That the bank asks shows in the open invoice alone: no try is counted on it (`Invoice.Tries` is 0). `Standing` has no field for it yet; the notice, the page and the email need one.
 - The page names the card that was refused, also when another one is chosen by then and Stripe didn't answer.
@@ -35,5 +37,5 @@ The commit with `Tests: T27`. Red: `tdd.sh red -- go test <package> -run '^Name$
 - A dispute of any month still open counts, 14 days from the dispute. Lost, one of an earlier month changes nothing. Where the next month was paid meanwhile and the 14 days end, that month is given back with the plan.
 - All of the month paid back, and a change of it not: the plan ends, and nothing more goes back by itself.
 - A dispute has a notice, a page and an email of its own words, and no button to pay. "Confirm the payment" is the button where the bank asks. Neither is drawn.
-- Back from Stripe's page without another card asks the bank for nothing. A new card whose owner never comes back is tried on day 7 at the latest, and after that not by itself.
+- Back from Stripe's page without another card asks the bank for nothing. Decided since: a new card is tried once with the open payment by the look that follows its news, or by the night, also after day 7 and before the plan is ended, whether its owner comes back or not. Refused, it changes nothing and no email goes out. The try of day 7 is made beside it, unless the card was found on that day.
 - `plan.failed.page` is drawn anew as `plan.failed.pay`.

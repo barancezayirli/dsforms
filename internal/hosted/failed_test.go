@@ -356,12 +356,12 @@ func TestItIsTriedAgainOnTheSeventhDay(t *testing.T) { // PAY-AC26, PAY-R12, des
 	}
 }
 
-// TestTheTryThatWorksLeavesAllAsItWas: another card was chosen at Stripe, and nobody came back
-// from there. It pays on the seventh day at the latest, and each month after it.
+// TestTheTryThatWorksLeavesAllAsItWas: another card is found on the seventh day. It pays, and each
+// month after it.
 func TestTheTryThatWorksLeavesAllAsItWas(t *testing.T) { // PAY-AC28, PAY-R12
 	t.Parallel()
 	s, r, customer, subscription := owing(t, 1, stripetest.Refused)
-	s.goesOnTo(r, firstTry.Add(5*day))
+	s.goesOnTo(r, firstTry.Add(7*day-time.Minute))
 	s.paysWith(customer, stripetest.Slow) // a good one, with other digits
 	s.goesOnTo(r, firstTry.Add(7*day+2*time.Minute))
 	s.stillHas("PAY-AC28 after the seventh day", subscription)

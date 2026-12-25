@@ -85,13 +85,10 @@ type ready struct {
 }
 
 // owingUntil is owing at a later moment.
-func owingUntil(at time.Time, prepares ...func(s *shop, customer string)) func(t *testing.T) ready {
+func owingUntil(at time.Time) func(t *testing.T) ready {
 	return func(t *testing.T) ready {
 		b, s, r := opensBetween(t, firstTry.AddDate(0, 0, -9))
 		customer, subscription := s.owes(r, stripetest.Refused)
-		for _, do := range prepares {
-			do(s, customer)
-		}
 		s.leapsTo(r, at.Add(-2*time.Hour))
 		s.at(at)
 		return ready{b, s, r, customer, subscription}
@@ -206,8 +203,11 @@ func TestPaidWhileItIsBeingEnded(t *testing.T) { // PAY-AC27, PAY-R14, design E1
 // that is good by now. The month is paid once.
 func TestPaidWhileItIsTriedAgain(t *testing.T) { // PAY-AC28, PAY-R14
 	t.Parallel()
-	good := func(s *shop, customer string) { s.paysWith(customer, stripetest.Slow) }
-	atEachRequest(t, owingUntil(firstTry.Add(7*day+time.Minute), good), func(t *testing.T, n int, x ready) {
+	atEachRequest(t, func(t *testing.T) ready {
+		x := owingUntil(firstTry.Add(7*day + time.Minute))(t)
+		x.paysWith(x.customer, stripetest.Slow) // in that minute: else it is tried before
+		return x
+	}, func(t *testing.T, n int, x ready) {
 		page := x.invoices(x.customer, "open")[0]
 		x.from(func(is int) (bool, bool) {
 			if is == n {
@@ -271,7 +271,7 @@ func TestKilledAtEachStepOfTheEnd(t *testing.T) { // PAY-AC27, PAY-AC32
 	})
 }
 
-func killedOwing(t *testing.T, at time.Time, owners []string, check func(s *shop, r *running, customer, subscription string)) {
+func killedOwing(t *testing.T, at time.Time, owners []string, check func(s *shop, r *running, customer, subscription string), prepares ...func(s *shop, r *running, customer string)) {
 	t.Helper()
 	of := &sync.Map{} // of each shop, the customer and the subscription
 	killedAnywhere(t, func(t *testing.T) *shop {
@@ -291,6 +291,9 @@ func killedOwing(t *testing.T, at time.Time, owners []string, check func(s *shop
 			customer, subscription = s.owes(r, stripetest.Refused)
 			s.leapsTo(r, at.Add(-2*time.Hour))
 			s.at(at)
+		}
+		for _, do := range prepares {
+			do(s, r, customer)
 		}
 		r.stops()
 		of.Store(s, [2]string{customer, subscription})
