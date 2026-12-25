@@ -207,7 +207,7 @@
              fragment responses, which do not go through this shell. -->
         {{template "degraded-notice" .}}
 
-        {{with .Flash}}{{template "notice" (dict "Kind" .Kind "Icon" .Icon "Text" .Message "Focus" (not $.FocusElsewhere))}}{{end}}{{block "released" .}}{{with .Released}}{{template "notice" .}}{{end}}{{end}}
+        {{with .Flash}}{{template "notice" (dict "Kind" .Kind "Icon" .Icon "Text" .Message "Once" true "Focus" (not $.FocusElsewhere))}}{{end}}{{block "released" .}}{{with .Released}}{{template "notice" .}}{{end}}{{end}}
 
         {{template "content" .}}
       </main>
@@ -231,4 +231,12 @@
      while the query behind it failed. -->
 {{template "notice" (dict "Kind" "warning" "Text" (or (and .Hosted "Some data could not be loaded, so counts here may be wrong or missing. Try again in a moment.") "Some data could not be loaded, so counts here may be wrong or missing. Check the server log."))}}
 {{end}}
+{{end}}
+
+{{/* bank-waits: the words of one notice, on the page of the plan and on that of payment, with the
+     way to the bank; Confirm and ConfirmBy */}}
+{{define "bank-waits"}}
+{{/* it looks again: whoever confirms may do it in another tab */}}
+<div data-again="5">{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" (print "Your bank wants you to confirm the payment. " .ConfirmBy))}}</div>
+<form method="post" action="{{.Confirm}}"><button class="btn btn-primary" type="submit">Confirm the payment</button></form>
 {{end}}

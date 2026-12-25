@@ -70,7 +70,7 @@ export interface Hosted extends App {
 }
 
 /** Fills an empty folder, and says what is in it. */
-function fill(folder: string, holds: Holds): { organizations: Record<string, string>; sessions: Record<string, string> } {
+function fill(folder: string, holds: Holds, env: Record<string, string>): { organizations: Record<string, string>; sessions: Record<string, string> } {
   const program = process.env.E2E_HOSTED_FOLDER;
   if (!program) throw new Error('nothing to fill the folder with: playwright.config.ts builds it before the run (support/build.ts)');
   mkdirSync(folder, { mode: 0o700 });
@@ -78,7 +78,7 @@ function fill(folder: string, holds: Holds): { organizations: Record<string, str
     passphrase, limits: { ...plenty, ...holds.limits }, alone: holds.alone ?? [],
     organizations: holds.organizations.map((o) => ({ ...o, forms: o.forms ?? [], waitlists: o.waitlists ?? [] })),
   };
-  return JSON.parse(execFileSync(program, [folder], { input: JSON.stringify(want), encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }));
+  return JSON.parse(execFileSync(program, [folder], { input: JSON.stringify(want), encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...env } }));
 }
 
 /** With `stripe`, what is sold is what is sold there, and every organization begins on its first plan. */
@@ -89,9 +89,10 @@ export async function startHosted(holds: Holds, { env, stripe, ...options }: Hos
   const binary = process.env.E2E_BINARY;
   if (!binary) throw new Error('no built program: playwright.config.ts builds it before the run (support/build.ts)');
   let made: ReturnType<typeof fill>;
+  const clock: Record<string, string> = stripe ? { E2E_CLOCK: stripe.clock } : {};
   const app = await startApp({
     binary, ...options,
-    prepare: (folder) => (made = fill(join(folder, 'hosted'), holds)),
+    prepare: (folder) => (made = fill(join(folder, 'hosted'), holds, clock)),
     env: {
       HOSTED_DIR: 'hosted', // below its own folder, where it is started
       DB_PATH: undefined, BACKUP_LOCAL_DIR: undefined, MCP_OAUTH: undefined,
@@ -100,6 +101,7 @@ export async function startHosted(holds: Holds, { env, stripe, ...options }: Hos
       // Nobody listens there: an email that is due is not sent, and holds up no page.
       ...(!options.mail && { SMTP_HOST: '127.0.0.1', SMTP_PORT: '9', SMTP_FROM: 'forms@example.com' }),
       ...(stripe && { STRIPE_KEY: stripe.key, STRIPE_WEBHOOK_SECRET: stripe.secret }),
+      ...clock,
       ...env,
     },
   });
@@ -149,7 +151,7 @@ export async function startHosted(holds: Holds, { env, stripe, ...options }: Hos
     excepts: (organization: string, limits: Partial<typeof plenty>, days: number) => {
       const names = Object.keys(columns) as (keyof typeof plenty)[];
       writes(`there is no ${organization}`, `INSERT OR REPLACE INTO exceptions (organization_id, ${names.map((n) => columns[n]).join(', ')}, why, last_day) VALUES (?, ${names.map(() => '?').join(', ')}, ?, ?)`,
-        id(organization), ...names.map((n) => (limits[n] === undefined ? null : Number(limits[n]))), 'A reason for us alone', new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10));
+        id(organization), ...names.map((n) => (limits[n] === undefined ? null : Number(limits[n]))), 'A reason for us alone', new Date((stripe?.now().getTime() ?? Date.now()) + days * 86_400_000).toISOString().slice(0, 10));
     },
     neverEndsItsFile: (organization: string) => {
       const db = new DatabaseSync(join(app.folder, 'hosted', 'orgs', `${id(organization)}.db`), { timeout: 5_000 });
@@ -171,7 +173,7 @@ interface OfTheService {
   holds: Holds;
   /** Settings of the service, over those of every test. */
   hostedOptions: Omit<HostedOptions, 'stripe'>;
-  /** What is sold in Stripe, such as `sold` of support/stripe.ts. Without it Stripe is not set up. */
+  /** What is sold in Stripe, such as `sold` of support/stripe.ts. Without it Stripe is not set up, and the clock is the real one. */
   sells: Sold | undefined;
   /** Stripe, with an account for this test alone. Only where `sells` says what is sold there. */
   stripe: AtStripe;
@@ -213,7 +215,7 @@ export const ofAccounts: OnlyThere = {
     'oauth_consent.html': { says: ['Organization', "It can't see your other organizations.", 'Show its forms'] },
   },
   // limit_mail.go has the words of two emails and no page: limit_mail_test.go asks for them.
-  sentences: (file) => !ofOrganizations.sentences(file) && !ofThePlan.sentences(file) && !ofPaying.sentences(file) && !ofChanging.sentences(file) && !file.endsWith('limit_mail.go') && !ofDeleting.sentences(file) && !ofRemoving.sentences(file),
+  sentences: (file) => !ofOrganizations.sentences(file) && !ofThePlan.sentences(file) && !ofPaying.sentences(file) && !ofBilling.sentences(file) && !ofChanging.sentences(file) && !file.endsWith('limit_mail.go') && !ofDeleting.sentences(file) && !ofRemoving.sentences(file),
 };
 
 /** Of the organizations and their people: organizations.spec.ts comes to each. What is built for them is added here. */
@@ -253,10 +255,19 @@ export const ofPaying: OnlyThere = {
   sentences: (file) => /\/pay\w*\.go$/.test(file),
 };
 
+/** Of payment and invoices: billing.spec.ts comes to each. The address of an invoice leads to its file. */
+export const ofBilling: OnlyThere = {
+  pages: ['/admin/plan/payment', '/admin/plan/invoices/{invoice}'],
+  posts: ['/admin/plan/card', '/admin/plan/receipts', '/admin/plan/cancel', '/admin/plan/keep'],
+  templates: ['plan_billing.html'],
+  partsOf: { 'plan.html': { says: ['Payment and invoices'] } },
+  sentences: (file) => /\/billing\w*\.go$/.test(file),
+};
+
 /** Of changing what is paid: change.spec.ts comes to each. */
 export const ofChanging: OnlyThere = {
   pages: [],
-  posts: ['/admin/plan/choose/{plan}/card', '/admin/plan/keep'],
+  posts: ['/admin/plan/choose/{plan}/card'],
   templates: ['plan_change.html', 'plan_down.html'],
   partsOf: { 'plan.html': { says: ['Keep my plan', 'Your bank wants you to confirm the payment.', 'Confirm the payment'] }, 'plan_choose.html': { says: ['Go down'] } },
   sentences: (file) => /\/change\w*\.go$/.test(file),
@@ -286,10 +297,10 @@ export const ofRemoving = {
 
 /** What only the hosted service has. The lists of an install leave these out (pages.spec.ts and no-script.spec.ts). */
 export const onlyOnTheService: Omit<OnlyThere, 'sentences'> = {
-  pages: [...ofAccounts.pages, ...ofOrganizations.pages, ...ofThePlan.pages, ...ofPaying.pages, ...ofChanging.pages, ...ofNotices.pages, ...ofDeleting.pages, ...ofRemoving.pages],
-  posts: [...ofAccounts.posts, ...ofOrganizations.posts, ...ofThePlan.posts, ...ofPaying.posts, ...ofChanging.posts, ...ofNotices.posts, ...ofDeleting.posts, ...ofRemoving.posts],
-  templates: [...ofAccounts.templates, ...ofOrganizations.templates, ...ofThePlan.templates, ...ofPaying.templates, ...ofChanging.templates, ...ofDeleting.templates],
-  partsOf: ofBoth(ofAccounts.partsOf, ofOrganizations.partsOf, ofThePlan.partsOf, ofPaying.partsOf, ofChanging.partsOf, ofDeleting.partsOf),
+  pages: [...ofAccounts.pages, ...ofOrganizations.pages, ...ofThePlan.pages, ...ofPaying.pages, ...ofBilling.pages, ...ofChanging.pages, ...ofNotices.pages, ...ofDeleting.pages, ...ofRemoving.pages],
+  posts: [...ofAccounts.posts, ...ofOrganizations.posts, ...ofThePlan.posts, ...ofPaying.posts, ...ofBilling.posts, ...ofChanging.posts, ...ofNotices.posts, ...ofDeleting.posts, ...ofRemoving.posts],
+  templates: [...ofAccounts.templates, ...ofOrganizations.templates, ...ofThePlan.templates, ...ofPaying.templates, ...ofBilling.templates, ...ofChanging.templates, ...ofDeleting.templates],
+  partsOf: ofBoth(ofAccounts.partsOf, ofOrganizations.partsOf, ofThePlan.partsOf, ofPaying.partsOf, ofBilling.partsOf, ofChanging.partsOf, ofDeleting.partsOf),
 };
 
 /** Lists of several parts of the service as one: a template may be on more than one of them. */

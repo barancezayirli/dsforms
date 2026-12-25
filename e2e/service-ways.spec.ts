@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import type { Locator, Page } from '@playwright/test';
 import { appThatAsks } from './support/asks.ts';
-import { expect, onlyOnTheService, test as ofTheService } from './support/hosted.ts';
+import { expect, onlyOnTheService, test as ofTheService, type Hosted } from './support/hosted.ts';
 import { keptMail, type KeptMail } from './support/mailserver.ts';
 import { phone } from './support/expect.ts';
 import { withoutMarks } from './support/naming.ts';
@@ -10,6 +10,7 @@ import { button, field, main, rowOf, says, switcher } from './support/parts.ts';
 import { acceptsTheTerms, chosen, invites, linkTo, signsUp } from './support/people.ts';
 import { focused, tabInto } from './support/read.ts';
 import { first, people, second, world } from './support/service-pages.ts';
+import { pays, sold } from './support/stripe.ts';
 
 // The hosted service without a script and without a mouse (ORG-AC33). The whole way of one person is gone once, from the
 // sign-up on; what each page does is tested in accounts.spec.ts, organizations.spec.ts and the Go tests of the pages.
@@ -129,10 +130,13 @@ test.describe('without a script, on a phone', () => {
 });
 
 test.describe('with the keyboard alone', () => {
+  test.use({ sells: sold }); // for the question of the plan
   /** What opens something over the page, what of it is reached from there, and what closes it by its own button. */
   interface Opens {
     who: string;
     path: string;
+    /** What comes before the page is opened. */
+    before?: (here: { page: Page; hosted: Hosted }) => Promise<void>;
     opener: (page: Page) => Locator;
     over: (page: Page) => Locator;
     /** What has the focus once it is open. */
@@ -143,10 +147,18 @@ test.describe('with the keyboard alone', () => {
     closes: (page: Page) => Locator;
   }
   const dialog = (page: Page) => page.getByRole('dialog');
-  const question = (name: RegExp): Pick<Opens, 'over' | 'at' | 'inside' | 'closes'> => ({
-    over: dialog, at: (page) => dialog(page).getByRole('button', { name: 'Cancel' }), closes: (page) => dialog(page).getByRole('button', { name: 'Cancel' }),
-    inside: (page) => [dialog(page).getByRole('button', { name }), dialog(page).getByRole('button', { name: 'Cancel' })],
+  const question = (name: RegExp, no = 'Cancel'): Pick<Opens, 'over' | 'at' | 'inside' | 'closes'> => ({
+    over: dialog, at: (page) => dialog(page).getByRole('button', { name: no }), closes: (page) => dialog(page).getByRole('button', { name: no }),
+    inside: (page) => [dialog(page).getByRole('button', { name }), dialog(page).getByRole('button', { name: no })],
   });
+  /** Pays for the second plan. */
+  const begins = async ({ page, hosted }: { page: Page; hosted: Hosted }) => {
+    await page.goto(hosted.at(first, '/admin/plan/choose'));
+    await main(page).getByRole('link', { name: 'Upgrade' }).first().click();
+    await button(page, 'Go on to payment').click();
+    await pays(page);
+    await says(page, /plan now\.$/);
+  };
   const all: Record<string, Opens> = {
     'the menu of the organizations': {
       who: people.admin, path: '/admin/members', opener: (page) => switcher(page).locator('summary'), over: (page) => switcher(page).locator('.switch-list'),
@@ -155,6 +167,7 @@ test.describe('with the keyboard alone', () => {
     },
     'the question before somebody is removed (members.html)': { who: people.owner, path: '/admin/members', opener: (page) => rowOf(page, people.member).getByRole('button', { name: /remove/i }), ...question(/^Remove/) },
     'the question before leaving (organization.html)': { who: people.admin, path: '/admin/organization', opener: (page) => button(page, /^Leave/), ...question(/^Leave/) },
+    'the question before the plan is cancelled (plan_billing.html)': { who: people.owner, path: '/admin/plan/payment', before: begins, opener: (page) => button(page, 'Cancel the plan'), ...question(/^Cancel the plan/, 'Keep the plan') },
   };
 
   test('ORG-AC33: every question that only the service asks is gone through here', () => {
@@ -169,6 +182,7 @@ test.describe('with the keyboard alone', () => {
   for (const [name, it] of Object.entries(all)) {
     test(`ORG-AC33: ${name}: opened, gone through, closed with Escape and by its button, and the focus is back where it was`, async ({ browserOf, hosted }) => {
       const page = await (await browserOf(it.who)).newPage();
+      await it.before?.({ page, hosted });
       const posted: string[] = [];
       page.on('request', (r) => void (r.method() === 'POST' && posted.push(r.url())));
       await page.goto(hosted.at(first, it.path));

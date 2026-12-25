@@ -274,7 +274,7 @@ func makeSchedule(r request) (any, *refusal) {
 	if sub["schedule"] != nil {
 		return nil, bad("You cannot migrate a subscription that is already attached to a schedule: `%s`.", sub["schedule"])
 	}
-	if sub["status"] != "active" {
+	if sub["status"] != "active" && sub["status"] != "past_due" { // which stays so, with its invoices
 		s.t.Errorf("stripetest: to note something for a subscription that is %s was not tried", sub["status"])
 	}
 	var now []obj

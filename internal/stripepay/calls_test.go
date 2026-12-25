@@ -791,6 +791,123 @@ func TestTheInvoicesAreListed(t *testing.T) { // PAY-R16
 	}
 }
 
+// TestAnInvoiceSaysHowMuchCameBack: by us, by whoever works at Stripe, in part, and on whichever
+// of the payments. One that was never paid back says nothing of it.
+func TestAnInvoiceSaysHowMuchCameBack(t *testing.T) { // PAY-AC23, PAY-R11
+	t.Parallel()
+	s := opened(t)
+	s.bought(stripetest.Good, s.small)
+	for _, on := range []time.Time{day(time.February, 1, 12, 0), day(time.March, 1, 12, 0), day(time.April, 1, 12, 0)} {
+		s.Advance(on)
+	}
+	back := func() (all []int64) {
+		t.Helper()
+		got, err := s.client.Invoices(t.Context(), s.customer)
+		if err != nil || len(got) != 4 {
+			t.Fatalf("there are %+v, %v, want four", got, err)
+		}
+		for _, one := range got {
+			if one.PaidBack.Currency != one.Sum.Currency || one.State != pay.InvoicePaid {
+				t.Errorf("it is %+v, want paid, and in the same currency", one)
+			}
+			all = append(all, one.PaidBack.Amount)
+		}
+		return all
+	}
+	if got := back(); !slices.Equal(got, []int64{0, 0, 0, 0}) {
+		t.Errorf("with nothing paid back it says %v", got)
+	}
+	of := func(n int) string {
+		got, err := s.client.Invoices(t.Context(), s.customer)
+		if err != nil || len(got) <= n {
+			t.Fatalf("there are %+v, %v", got, err)
+		}
+		return got[n].ID
+	}
+	if _, err := s.client.PayBack(t.Context(), aKey, of(1)); err != nil {
+		t.Fatal(err)
+	}
+	paid := s.all("invoice_payments", "invoice", of(2))[0]["payment"].(map[string]any)["payment_intent"].(string)
+	s.Does("POST", "refunds", "payment_intent", paid, "amount", "250")
+	if got := back(); !slices.Equal(got, []int64{0, 1000, 250, 0}) {
+		t.Errorf("one month paid back whole and one in part, it says %v, want [0 1000 250 0]", got)
+	}
+	s.Does("POST", "refunds", "payment_intent", paid, "amount", "50")
+	if got := back(); !slices.Equal(got, []int64{0, 1000, 300, 0}) {
+		t.Errorf("a second part later, it says %v, want [0 1000 300 0]", got)
+	}
+}
+
+// TestTheReceiptsGoElsewhere: of the same customer, who has the same card and invoices, and is
+// found again by the organization.
+func TestTheReceiptsGoElsewhere(t *testing.T) { // PAY-R11, design E17
+	t.Parallel()
+	s := opened(t)
+	s.bought(stripetest.Good, s.small)
+	s.Does("POST", "customers/"+s.customer, "email", "first@example.com")
+	other, _ := s.Bought("org-2", stripetest.Good, s.small)
+	theirs, err := s.client.Receipts(t.Context(), other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	had := s.stands(t)
+	goes := func(want string) {
+		t.Helper()
+		if got, err := s.client.Receipts(t.Context(), s.customer); err != nil || got != want {
+			t.Errorf("the receipts go to %q, %v, want %q", got, err, want)
+		}
+	}
+	goes("first@example.com")
+	for range 2 {
+		if err := s.client.SendReceipts(t.Context(), s.customer, "second@example.com"); err != nil {
+			t.Fatal(err)
+		}
+		goes("second@example.com")
+	}
+	if got := s.stands(t); got.Card != had.Card || got.State != had.State || !slices.Equal(ids(got.Prices), ids(had.Prices)) {
+		t.Errorf("then it stands as %+v, and before as %+v", got, had)
+	}
+	s.Advance(s.Now().Add(2 * time.Minute)) // Stripe's search is a minute behind
+	if id, err := s.client.Customer(t.Context(), aKey, "org-1", "third@example.com"); err != nil || id != s.customer {
+		t.Errorf("the organization is the customer %q, %v, want %q", id, err, s.customer)
+	}
+	goes("second@example.com")
+	if got, err := s.client.Receipts(t.Context(), other); err != nil || got != theirs {
+		t.Errorf("those of another one go to %q, %v, want %q", got, err, theirs)
+	}
+	s.Forgets(other)
+	if _, err := s.client.Receipts(t.Context(), other); !errors.Is(err, pay.ErrMissing) {
+		t.Errorf("of a customer that Stripe doesn't have it ends with %v, want that it is missing", err)
+	}
+}
+
+// TestTheReceiptsOfNobody: a customer that was deleted has no address, though Stripe answers with one
+// that is there; and what is no id, or no address, isn't asked.
+func TestTheReceiptsOfNobody(t *testing.T) { // PAY-R11, PAY-R16, design E17
+	t.Parallel()
+	s := opened(t)
+	s.bought(stripetest.Good, s.small)
+	asked := len(s.Asked())
+	for _, id := range []string{"", "cus_1/../cus_2", "cus_1?expand=x", "cus 1"} {
+		if got, err := s.client.Receipts(t.Context(), id); err == nil || got != "" {
+			t.Errorf("the receipts of %q go to %q, %v, want an error", id, got, err)
+		}
+		if err := s.client.SendReceipts(t.Context(), id, "second@example.com"); err == nil {
+			t.Errorf("the receipts of %q can be sent elsewhere", id)
+		}
+	}
+	if err := s.client.SendReceipts(t.Context(), s.customer, ""); err == nil {
+		t.Error("the receipts can be sent to no address")
+	}
+	if n := len(s.Asked()) - asked; n != 0 {
+		t.Errorf("Stripe is asked %d times, want none", n)
+	}
+	s.Deletes(s.customer)
+	if got, err := s.client.Receipts(t.Context(), s.customer); !errors.Is(err, pay.ErrMissing) || got != "" {
+		t.Errorf("the receipts of a customer that was deleted go to %q, %v, want that it is missing", got, err)
+	}
+}
+
 func TestWhatWasPaidBackOrDisputedIsKnown(t *testing.T) { // PAY-AC10, design §3, E28 and E32
 	t.Parallel()
 	s := opened(t)
@@ -1451,6 +1568,32 @@ func TestACustomerThatNeverWasHasNothingThere(t *testing.T) { // PAY-AC30, PAY-R
 	// What is missing beside the customer is no word about them.
 	if _, _, err := s.client.Subscriptions(t.Context(), "", "sub_never_was"); !errors.Is(err, pay.ErrAway) || errors.Is(err, pay.ErrMissing) {
 		t.Errorf("the list after one that never was ends with %v, want that Stripe is away", err)
+	}
+}
+
+// TestOnlyWhatNamesNoOrganizationIsUnnamed: of one customer, the other side of what a list of theirs
+// has. For no customer nobody is asked, one that isn't there has none, and the whole list has them
+// for whoever says that they are wanted.
+func TestOnlyWhatNamesNoOrganizationIsUnnamed(t *testing.T) { // PAY-R2
+	t.Parallel()
+	s := opened(t)
+	s.bought(stripetest.Good, s.small)
+	named := s.subscription
+	foreign, byHand := s.Bought("", stripetest.Good, s.big)
+	for customer, want := range map[string][]string{foreign: {byHand}, "": nil, "cus_never_was": nil} {
+		got, err := s.client.Unnamed(t.Context(), customer)
+		var ids []string
+		for _, one := range got {
+			ids = append(ids, one.ID)
+		}
+		if err != nil || !slices.Equal(ids, want) || slices.Contains(ids, named) {
+			t.Errorf("the unnamed ones of %q are %v, %v, want %v", customer, ids, err, want)
+		}
+	}
+	var nameless []pay.Subscription
+	all, err := s.subscriptions(pay.WithNameless(t.Context(), &nameless), "")
+	if err != nil || len(all) != 1 || all[0].ID != named || len(nameless) != 1 || nameless[0].ID != byHand {
+		t.Errorf("the whole list has %+v and beside it %+v, %v, want the one that names somebody and the other", all, nameless, err)
 	}
 }
 
