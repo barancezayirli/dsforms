@@ -46,7 +46,7 @@ func (b *Background) whatIsMissing(ctx context.Context, organization string, cho
 		}
 		err := b.endUnpaid(ctx, chosen.ID)
 		if refused(err) {
-			if err = b.byHand(organization, chosen.ID, paidBackLeftOpen); err == nil {
+			if err = b.leaveToRunner(organization, chosen.ID, paidBackLeftOpen); err == nil {
 				err = b.o.Main.NoteWarned(endRefused + chosen.ID)
 			}
 		}
@@ -204,7 +204,7 @@ func (b *Background) giveBackLate(ctx context.Context, organization string, kept
 		}
 	}
 	if left {
-		if err := b.byHand(organization, kept.Subscription, lateLeftOver); err != nil {
+		if err := b.leaveToRunner(organization, kept.Subscription, lateLeftOver); err != nil {
 			return err
 		}
 	}

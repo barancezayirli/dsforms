@@ -103,6 +103,18 @@ func (s Standing) At(now time.Time) Standing {
 	return s
 }
 
+// Turn is the turn of a month that a choice made at now is for: the end of what is paid, or,
+// where that is past because the news of the last payment was lost, the next one there is.
+func (s Standing) Turn(now time.Time) time.Time {
+	if s.PaidUntil.After(now) {
+		return s.PaidUntil
+	}
+	return NextPayment(now)
+}
+
+// Turning says that the month of turn has begun here, and not yet at Stripe.
+func Turning(turn, now time.Time) bool { return !now.Before(MonthBegins(turn)) && now.Before(turn) }
+
 // MonthBegins is when the month of the day of t begins here: at 00:00 UTC of its 1st, ten hours
 // before Stripe turns it.
 func MonthBegins(t time.Time) time.Time {

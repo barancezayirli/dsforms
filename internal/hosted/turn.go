@@ -45,7 +45,7 @@ func confirmableUntil(now, turn time.Time) time.Time {
 // isn't there any more.
 func (o *Organization) justBeginning(ctx context.Context, standing pay.Standing) bool {
 	now := o.Behind.now()
-	if standing.Subscription == "" || !now.Before(standing.PaidUntil) || now.Before(pay.MonthBegins(standing.PaidUntil)) {
+	if standing.Subscription == "" || !pay.Turning(standing.PaidUntil, now) {
 		return false
 	}
 	sub, err := o.till().Subscription(ctx, standing.Subscription)

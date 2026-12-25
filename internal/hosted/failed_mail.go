@@ -151,10 +151,10 @@ const (
 // byHandOwed begins the note of an email that whoever runs the service is still to have.
 const byHandOwed = "owed by hand/"
 
-// byHand notes that Stripe refuses something for good, so that whoever runs the service is told
+// leaveToRunner notes that Stripe refuses something for good, so that whoever runs the service is told
 // once for a subscription. The note comes first and the email is owed: with the mail server away
 // nothing of it is asked of Stripe again.
-func (b *Background) byHand(organization, subscription, what string) error {
+func (b *Background) leaveToRunner(organization, subscription, what string) error {
 	note := strings.Join([]string{byHandOwed + subscription, organization, what}, "\n")
 	if err := b.o.Main.NoteWarned(note); err != nil {
 		return err
@@ -163,7 +163,7 @@ func (b *Background) byHand(organization, subscription, what string) error {
 	return nil
 }
 
-// tellByHand sends the emails of byHand that are owed, until one doesn't go.
+// tellByHand sends the emails of leaveToRunner that are owed, until one doesn't go.
 func (b *Background) tellByHand() {
 	owed, err := b.o.Main.WarningsFrom(byHandOwed)
 	if err != nil {

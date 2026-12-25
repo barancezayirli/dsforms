@@ -78,6 +78,11 @@ func titled(word string) string {
 
 // BillData is the page of payment and invoices.
 type BillData struct {
+	// Confirm leads to the payment that the bank wants confirmed, and ConfirmBy says until when.
+	Confirm, ConfirmBy string
+	Then               string // what is noted for the next 1st, where something else is
+	Open               string // what is owed for a month that is unpaid
+	KeepHidden         bool   // while a bigger plan isn't finished there is nothing to keep
 	PageData
 	Says string // under the heading: what is paid, or what the organization is on
 

@@ -2,6 +2,7 @@ package stripepay
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -691,6 +692,31 @@ func (c *Client) paid(ctx context.Context, have known, customer, subscription st
 // others on the account too. Payments, Open and Card are left out, and of a price in Next all but
 // its id: Subscription has them.
 func (c *Client) Subscriptions(ctx context.Context, customer, after string) (some []pay.Subscription, next string, err error) {
+	return c.page(ctx, customer, after, func(organization string) bool { return organization != "" })
+}
+
+// Unnamed are the subscriptions that name no organization, of a customer or with "" of all there
+// are: on a customer of ours somebody made them by hand at Stripe. None where Stripe has no such
+// customer.
+func (c *Client) Unnamed(ctx context.Context, customer string) (all []pay.Subscription, err error) {
+	for after := ""; ; {
+		some, next, err := c.page(ctx, customer, after, func(organization string) bool { return organization == "" })
+		if errors.Is(err, pay.ErrMissing) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, some...)
+		if next == "" {
+			return all, nil
+		}
+		after = next
+	}
+}
+
+// page is one page of Stripe's list, with those that keep wants by whose they say they are.
+func (c *Client) page(ctx context.Context, customer, after string, keep func(organization string) bool) (some []pay.Subscription, next string, err error) {
 	ctx, done := within(ctx)
 	defer done()
 	params := &stripe.SubscriptionListParams{Status: stripe.String("all")}
@@ -715,7 +741,7 @@ func (c *Client) Subscriptions(ctx context.Context, customer, after string) (som
 		if err := entire(ctx, one); err != nil {
 			return nil, "", err
 		}
-		if one.Metadata[metaOrganization] != "" {
+		if keep(one.Metadata[metaOrganization]) {
 			some = append(some, listed(one))
 		}
 	}
