@@ -455,18 +455,21 @@ func (o *Organization) endPage(ctx context.Context, kept service.Checkout, custo
 	return nil
 }
 
-// whatIsSold reads again what is sold, after Stripe refused a page: a price may be another one
-// there by now. It is errChanged where the choice is not what it was.
-func (o *Organization) whatIsSold(ctx context.Context, c choice, refused error) error {
-	b := o.Behind
+// readAgain reads anew what is sold, in its turn, after Stripe refused a price of it.
+func (b *Background) readAgain(ctx context.Context) error {
 	select {
 	case b.till.turn <- struct{}{}:
 	case <-ctx.Done():
-		return refused
+		return ctx.Err()
 	}
-	err := b.takeOver(ctx, true)
-	<-b.till.turn
-	if err != nil {
+	defer func() { <-b.till.turn }()
+	return b.takeOver(ctx, true)
+}
+
+// whatIsSold reads again what is sold, after Stripe refused a page: a price may be another one
+// there by now. It is errChanged where the choice is not what it was.
+func (o *Organization) whatIsSold(ctx context.Context, c choice, refused error) error {
+	if err := o.Behind.readAgain(ctx); err != nil {
 		return errors.Join(refused, err)
 	}
 	plans, extras, err := o.Main.OnSale()
