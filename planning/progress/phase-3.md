@@ -17,3 +17,4 @@
 - 2026-12-24 22:39 T20 claimed by phase-3/T20, which has T18 and T19 in it; its tests are being written
 - 2026-12-24 22:51 phase 2 is merged into release/formward (600a5935) and from there into here. T18: whether an old change was made is known by a mark at Stripe from now on, and not by comparing prices (tried first)
 - 2026-12-24 23:03 T18: the mark is built (tests 1bf39803, 7a9c49cb) and holds against the real Stripe: a change that never came is refused after another was paid, a paid one is known, three payments for three purchases. The same run found that a preview of what one already has names the next month's price as today's; its test comes first
+- 2026-12-24 23:16 T28 tests 9f709d9e, being built; T20 tests 25c189eb, being built; T30 claimed by phase-3/T30, its tests are being written. T18 (9b9ef8c1) and T19 (61bc5218) are done and joined at 16aae930; one full gate for both runs there
