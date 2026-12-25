@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/sheet"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -102,7 +102,7 @@ func (f *file) sheet(name string, header []string, read func(row func([]string) 
 			return nil
 		})
 	})
-	if err := handler.WriteCSV(w, header, 0, rows); err != nil {
+	if err := sheet.Write(w, header, 0, rows); err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}
 	if failed != nil {
@@ -127,7 +127,7 @@ func rowsOf[T any](all []T, line func(T) []string) func(func([]string) error) er
 // once for the names of the columns and once for the rows, so that they are never held.
 func records[T any](f *file, name string, fixed []string, each func(do func(T) error) error,
 	data func(T) map[string]string, line func(T) ([]string, error)) error {
-	var columns handler.Columns
+	var columns sheet.Columns
 	if err := each(func(one T) error {
 		columns.Add(data(one))
 		return f.ctx.Err()
@@ -258,7 +258,7 @@ func (f *file) forms() error {
 func reasons(all []store.SpamSignal) string {
 	said := make([]string, len(all))
 	for i, one := range all {
-		said[i] = handler.RuleLabel(one.Check)
+		said[i] = screen.RuleLabel(one.Check)
 		if one.Field != "" {
 			said[i] += " in " + one.Field
 		}

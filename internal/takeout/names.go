@@ -62,18 +62,18 @@ type names struct {
 
 func newNames(none string) *names { return &names{none, map[string]bool{}} }
 
-// next is the name of the file for what is called name. Two that differ in capitals alone are one
-// file on Windows and macOS, so they get a number.
+// next is the name of the file for what is called name. Two that are one file on Windows or
+// macOS get a number.
 func (n *names) next(name string) string {
 	base := kept(name)
 	if base == "" {
 		base = n.none
 	}
 	out := base
-	for i := 2; n.given[strings.ToLower(strings.ToUpper(out))]; i++ {
+	for i := 2; n.given[asCompared(out)]; i++ {
 		out = base + " (" + strconv.Itoa(i) + ")"
 	}
-	n.given[strings.ToLower(strings.ToUpper(out))] = true
+	n.given[asCompared(out)] = true
 	return out + ".csv"
 }
 

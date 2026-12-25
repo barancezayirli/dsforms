@@ -1,3 +1,6 @@
+import { rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type { Locator, Page } from '@playwright/test';
 import { appThatAsks } from './asks.ts';
 import { emptyForAMember, expect, nothingYet, passphrase, type Holds, type Hosted } from './hosted.ts';
@@ -141,6 +144,26 @@ const leaves = async (page: Page) => {
   await page.getByRole('dialog').getByRole('button', { name: /^Leave/ }).click();
   await notice(page, 'You left');
 };
+
+const data = at('/admin/organization/data');
+/** Writes into the database of the running service, for what is over at once or takes days. */
+const writesDown = (hosted: Hosted, sql: string, ...values: string[]) => {
+  const db = new DatabaseSync(join(hosted.folder, 'hosted', 'service.db'), { timeout: 5_000 });
+  db.prepare(sql).run(...values);
+  db.close();
+};
+/** Notes that the owner asked for an export, which stands so. */
+const asksForExport = (hosted: Hosted, state: 'making' | 'failed') =>
+  writesDown(hosted, "INSERT INTO exports (id, organization_id, user_id, asked_at, state) SELECT 'by-hand', ?, id, datetime('now'), ? FROM users WHERE username = ?", hosted.id(first), state, owner);
+/** Presses for an export and waits until there is what the press leads to. The page can be left meanwhile. */
+const prepares = async (page: Page, press: string, leadsTo: Locator) => {
+  await button(page, press).click();
+  await expect(async () => {
+    await page.reload();
+    await expect(leadsTo).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 30_000 });
+};
+const exported = (page: Page) => prepares(page, 'Prepare the export', main(page).getByRole('link', { name: 'Download', exact: true }));
 
 const theMenu = { template: 'base.html', except: 'nav[data-live="menu"]' }; // which the open list lies over
 /** The menu of the organizations at its two places: over the page's own menu, and in the drawer of a phone. */
@@ -387,6 +410,42 @@ export const ofTheService: ServiceState[] = [
     await question(page);
   } },
   { name: 'home of the other one, after leaving', template: 'home.html', who: admin, path: at('/admin/organization'), drawn: 'org.leave.done', act: ({ page }) => leaves(page) },
+
+  // Everything of the organization as one file.
+  { name: 'the data, ready to ask', template: 'organization.html', who: owner, path: data, drawn: 'org.export.ready' },
+  { name: 'the data, being made', template: 'organization.html', who: owner, path: data, drawn: 'org.export.making', act: async ({ page, hosted }) => {
+    asksForExport(hosted, 'making');
+    await page.reload();
+    await says(page, 'Preparing. We email');
+  } },
+  { name: 'the data, ready', template: 'organization.html', who: owner, path: data, drawn: 'org.export.done', act: ({ page }) => exported(page) },
+  { name: 'the data, ready while a new one is made', template: 'organization.html', who: owner, path: data, drawn: { not: '"org.export.done" with the line of "org.export.making"' }, act: async ({ page, hosted }) => {
+    await exported(page);
+    asksForExport(hosted, 'making');
+    await page.reload();
+    await says(page, 'Preparing. We email');
+  } },
+  { name: 'the data, failed', template: 'organization.html', who: owner, path: data, drawn: 'org.export.failed', act: async ({ page, hosted }) => {
+    // No folder can be made where a file stands.
+    const folder = join(hosted.folder, 'hosted', 'exports');
+    rmSync(folder, { recursive: true, force: true });
+    writeFileSync(folder, '');
+    await prepares(page, 'Prepare the export', button(page, 'Try again'));
+  } },
+  { name: 'the data, a new one failed and the old one is there', template: 'organization.html', who: owner, path: data, drawn: { not: '"org.export.failed" with the file of "org.export.done"' }, act: async ({ page, hosted }) => {
+    await exported(page);
+    asksForExport(hosted, 'failed');
+    await page.reload();
+    await says(page, 'The export stopped halfway.');
+  } },
+  { name: 'the data, after the last day of the file', template: 'organization.html', who: owner, path: data, drawn: { not: '"org.export.ready" again' }, act: async ({ page, hosted }) => {
+    await exported(page);
+    writesDown(hosted, "UPDATE exports SET until = '2000-01-01 00:00:00'");
+    await page.goto(hosted.at(first, '/admin/organization/data/file')); // An old link leads to the page.
+    await expect(button(page, 'Prepare the export')).toBeVisible();
+  } },
+  { name: 'the organization, for an admin of two owners', template: 'organization.html', who: admin, path: at('/admin/organization'), drawn: { not: '"org.settings.admin" with two owners' }, act: ({ page }) => says(page, 'The owners are'),
+    holds: { ...world, organizations: [{ ...world.organizations[0]!, members: [...team, { email: alone, role: 'owner' }] }, world.organizations[1]!], alone: [] } },
 
   // Its people.
   { name: 'the members', template: 'members.html', who: owner, path: at('/admin/members'), drawn: 'org.members.several', act: async (here) => {

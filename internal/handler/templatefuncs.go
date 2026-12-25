@@ -9,6 +9,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/redact"
+	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/sender"
 )
 
@@ -48,7 +49,7 @@ func TemplateFuncs() template.FuncMap {
 		"ChartViewBox":     ChartViewBox,
 		"BarWidth":         BarWidth,
 		"ruleIcon":         RuleIcon,
-		"ruleLabel":        RuleLabel,
+		"ruleLabel":        screen.RuleLabel,
 		"initial":          Initial,
 		"isolate":          isolate,
 		"breakable":        breakable,

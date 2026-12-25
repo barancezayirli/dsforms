@@ -120,7 +120,7 @@ const ofTheScreens = () => [...readFileSync(`${design}screens.md`, 'utf8').match
 const notHere: Record<string, string> = {
   'plan.choose': 'payments, phase 3', 'plan.billing': 'payments, phase 3', 'plan.failed': 'payments, phase 3',
   'plan.extra': 'payments, phase 3', 'plan.pay': 'payments, phase 3', 'plan.usage.admin': 'payments, phase 3', 'form.notify.extra': 'payments, phase 3',
-  'org.export': 'phase 3', 'org.delete': 'phase 3', 'account.delete': 'phase 3',
+  'org.delete': 'phase 3', 'account.delete': 'phase 3',
   'org.suspended': 'phase 6', 'settings.domain': 'phase 4',
   'auth.signup.used': 'nobody is told who has an account (ORG-AC34)',
   'email.account': 'emails: hosted_*_test.go and internal/hosted', 'email.new': 'emails: hosted_address_test.go, hosted_signup_test.go and hosted_notify_test.go',

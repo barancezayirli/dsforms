@@ -20,10 +20,12 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/takeout"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
@@ -612,6 +614,112 @@ func TestAFileIsThereWhateverBecomesOfItsEmail(t *testing.T) { // PAY-AC33
 		if got := ada.loads(ada.comesTo("the file to be there", isThere)).body; got != wholeFile(1) {
 			t.Errorf("PAY-AC33 %s: the file is %q", what, got)
 		}
+	}
+}
+
+// TestTheLogNamesNobodyWhoIsToldOfAFile: a mail server says the address that it refuses.
+func TestTheLogNamesNobodyWhoIsToldOfAFile(t *testing.T) { // PAY-AC33, ORG-AC34
+	if !ownprocess.Is(t) { // it reads the log
+		return
+	}
+	var tells telltale
+	s := inSteps()
+	h, _ := exports(t, s, func(d *hostedDeps) { d.sendsTo(postbox.Open(t, tells.box())) })
+	tells.of.Store([]string{h.ada.Username})
+	tells.refuses.Store(true)
+	log := ownprocess.LogOf(t)
+	h.as(h.ada, h.acme).makesFile(s)
+	h.settled()
+	said := log.String()
+	for _, one := range []string{"export", h.acme, unknownThere} {
+		if !strings.Contains(said, one) {
+			t.Errorf("PAY-AC33 the email about a file was refused, and the log does not say %q: %s", one, said)
+		}
+	}
+	for _, one := range []string{"@", "people.example", acmeName} {
+		if strings.Contains(strings.ToLower(said), strings.ToLower(one)) {
+			t.Errorf("ORG-AC34 the log has %q in it: %s", one, said)
+		}
+	}
+}
+
+// TestAZipThatTheDiskDoesNotTakeIsNoFile: the disk is full while the real zip is written, at its
+// end too, or all is written and can't be kept. It says that it failed, no part is served or
+// stays, and the one from before is there still.
+func TestAZipThatTheDiskDoesNotTakeIsNoFile(t *testing.T) { // PAY-AC33, E20
+	t.Parallel()
+	type writes func(ctx context.Context, w io.Writer, m *service.Main, id string, own *store.Store) error
+	full := func(room int) writes {
+		return func(ctx context.Context, w io.Writer, m *service.Main, id string, own *store.Store) error {
+			return takeout.Write(ctx, &support.FullDisk{W: w, Left: room}, m, id, own)
+		}
+	}
+	for what, fault := range map[string]writes{
+		"full at the first byte": full(0),
+		"full halfway":           full(1000),
+		// Where in the zip's own list it ends is in internal/takeout: an email that goes out meanwhile
+		// makes the next one of another length.
+		"full at the last byte": func(ctx context.Context, w io.Writer, m *service.Main, id string, own *store.Store) error {
+			var all bytes.Buffer
+			if err := takeout.Write(ctx, &all, m, id, own); err != nil {
+				return nil // and the test says that it was made
+			}
+			_, err := io.Copy(&support.FullDisk{W: w, Left: all.Len() - 1}, &all)
+			return err
+		},
+		// Whatever is asked of the file after it fails: to be kept on the disk, and to be closed.
+		"not kept": func(ctx context.Context, w io.Writer, m *service.Main, id string, own *store.Store) error {
+			err := takeout.Write(ctx, w, m, id, own)
+			file, ok := w.(io.Closer)
+			if !ok {
+				return nil // and the test says that it was made
+			}
+			return errors.Join(err, file.Close())
+		},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			var breaks atomic.Bool
+			h, box := exports(t, nil, func(d *hostedDeps) {
+				d.takeOut = func(ctx context.Context, w io.Writer, m *service.Main, id string, own *store.Store) error {
+					if breaks.Load() {
+						return fault(ctx, w, m, id, own)
+					}
+					return takeout.Write(ctx, w, m, id, own)
+				}
+			})
+			ada := h.as(h.ada, h.acme)
+			failed := func(when string) answer {
+				t.Helper()
+				return ada.comesTo(when+" the page to say that it failed", func(a answer) bool { return strings.Contains(a.reads(), halfway) })
+			}
+			breaks.Store(true)
+			ada.asksForFile(prepare)
+			failed("the first time").saysNone(t, "PAY-AC33 "+what, isMade, ".zip", download)
+			h.settled()
+			if left := h.onTheDisk(); len(left) != 0 || aboutFiles(box) != 0 {
+				t.Errorf("PAY-AC33 %s: %d files are left, and %d emails say that it is there", what, len(left), aboutFiles(box))
+			}
+			if a := ada.get(ada.root + theFile); strings.HasPrefix(a.body, "PK") {
+				t.Errorf("PAY-AC33 %s: a part of the zip can be had", what)
+			}
+
+			breaks.Store(false)
+			ada.asksForFile(onceMore)
+			whole := ada.loads(ada.comesTo("the file to be there", isThere)).body
+			if _, err := zip.NewReader(strings.NewReader(whole), int64(len(whole))); err != nil {
+				t.Errorf("PAY-AC33 %s: the file of the next try is no zip: %v", what, err)
+			}
+			breaks.Store(true)
+			ada.asksForFile(prepareNew)
+			if got := ada.loads(failed("with a file there")).body; got != whole {
+				t.Errorf("PAY-AC33 %s: the file from before is another now, of %d bytes and not %d", what, len(got), len(whole))
+			}
+			h.settled()
+			if left := h.onTheDisk(); len(left) != 1 {
+				t.Errorf("PAY-AC33 %s: there are %d files, want the one from before", what, len(left))
+			}
+		})
 	}
 }
 

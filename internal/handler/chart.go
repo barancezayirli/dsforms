@@ -221,18 +221,6 @@ var ruleIcons = map[screen.Check]string{
 	screen.CheckManual:     "flag",
 }
 
-var ruleLabels = map[screen.Check]string{
-	screen.CheckMarkup:     "Link markup",
-	screen.CheckKeyword:    "Keyword hit",
-	screen.CheckSQL:        "SQL probe",
-	screen.CheckGibberish:  "Gibberish token",
-	screen.CheckURLInName:  "URL in a name field",
-	screen.CheckExtraLinks: "Multiple raw URLs",
-	screen.CheckRepeatIP:   "Repeat submissions from this IP",
-	screen.CheckBlocked:    "Blocked by a filter rule",
-	screen.CheckManual:     "Marked as spam by hand",
-}
-
 // RuleIcon returns the icon name for a spam rule. The fallback matters: a row
 // written by a newer binary must still render something rather than nothing.
 func RuleIcon(rule screen.Check) string {
@@ -240,14 +228,6 @@ func RuleIcon(rule screen.Check) string {
 		return name
 	}
 	return "shield-warning"
-}
-
-// RuleLabel returns the human-readable name for a spam rule.
-func RuleLabel(rule screen.Check) string {
-	if label, ok := ruleLabels[rule]; ok {
-		return label
-	}
-	return string(rule)
 }
 
 // Initial returns the first character of a name, uppercased, for an avatar.

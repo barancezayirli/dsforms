@@ -5,9 +5,9 @@ import (
 	"database/sql"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // TestATransactionThatOnlyReadsHoldsNoWriter: a write begun while it is open is done at once,
@@ -36,7 +36,7 @@ func TestATransactionThatOnlyReadsHoldsNoWriter(t *testing.T) { // PAY-AC33, E20
 		return n
 	}
 	count()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), support.Hangs)
 	defer cancel()
 	_, err = dbconn.Queued(db).ExecContext(ctx, "INSERT INTO a VALUES (1)")
 	must(err)
