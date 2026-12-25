@@ -842,6 +842,7 @@ func TestTheEmailThatAKillCutOffGoesOutAfterTheStart(t *testing.T) { // PAY-AC33
 		"an owner still":    {func(*hosted) error { return nil }, 1},
 		"an admin now":      {func(h *hosted) error { return h.main.SetRole(h.acme, h.ada.ID, service.Admin, h.mia.ID) }, 0},
 		"its days are over": {func(h *hosted) error { h.later(9 * 24 * time.Hour); return nil }, 0},
+		"the file is gone":  {func(h *hosted) error { return os.RemoveAll(filepath.Join(h.dir, "exports")) }, 0},
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()

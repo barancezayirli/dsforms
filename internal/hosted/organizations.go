@@ -262,21 +262,36 @@ func (o *Organization) Data(w http.ResponseWriter, r *http.Request) {
 	}
 	if x := standing.Making; x != nil {
 		d.Export.Making = "Preparing. You can leave this page."
-		// Who asked is told by email, where there is one to send it and they are still here.
-		asker, err := o.Main.GetUserByID(x.User)
-		switch {
-		case errors.Is(err, service.ErrNotFound):
-		case err != nil:
+		// Who asked is told by email, where there is one to send it and they are still an owner.
+		asker, err := o.asker(*x)
+		if err != nil {
 			o.Broke(w, err)
 			return
-		case o.Accounts.Mailer != nil:
-			d.Export.Making = "Preparing. We email " + asker.Username + " when it is ready. You can leave this page."
+		}
+		if asker != "" && o.Accounts.Mailer != nil {
+			d.Export.Making = "Preparing. We email " + asker + " when it is ready. You can leave this page."
 		}
 	}
 	if x := standing.Ready; x != nil {
 		d.Export.File, d.Export.About = x.Name, handler.HumanBytes(x.Size)+", until "+handler.Day(x.Until)
 	}
 	o.Render(w, "organization.html", d)
+}
+
+// asker is the address of whoever asked for x and may still have it, "" where nobody is.
+func (o *Organization) asker(x service.Export) (string, error) {
+	role, err := o.Main.Role(o.ID, x.User)
+	if errors.Is(err, service.ErrNotFound) || err == nil && !roles.As(role).Can(roles.TakeAll) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	user, err := o.Main.GetUserByID(x.User)
+	if errors.Is(err, service.ErrNotFound) {
+		return "", nil
+	}
+	return user.Username, err
 }
 
 // Prepare asks for the file.
