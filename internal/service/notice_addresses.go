@@ -45,8 +45,9 @@ const ofTheOrganization = `SELECT EXISTS (
     UNION ALL
     SELECT 1 FROM former_emails f JOIN members m ON m.organization_id = f.organization_id AND m.user_id = f.user_id
         WHERE f.organization_id = ?1 AND f.email = ?2 COLLATE NOCASE
-        -- but one that somebody else has by now, who is no member
-        AND NOT EXISTS (SELECT 1 FROM users u WHERE u.username = ?2 COLLATE NOCASE
+        -- but one that somebody else has by now, who is no member and has shown that the
+        -- address is theirs: a sign-up that waits showed nothing
+        AND NOT EXISTS (SELECT 1 FROM users u WHERE u.username = ?2 COLLATE NOCASE AND u.waits = 0
             AND u.id NOT IN (SELECT user_id FROM members WHERE organization_id = ?1)))`
 
 // NoticeAddress says how an address, as Written gives it, stands with an organization.
@@ -64,23 +65,23 @@ func (m *Main) NoticeAddress(organization, key string) (a NoticeAddress, err err
 	return a, nil
 }
 
-// keptLink is the newest link as its row has it. sent says that it was handed over, or may
-// have been.
+// keptLink is the newest link as its row has it.
 type keptLink struct {
 	hash  sql.NullString
 	until sql.NullTime
-	sent  bool
 }
 
-// noticeRow reads the row of an address. A link is out that was sent and still works.
+// noticeRow reads the row of an address. A link is out that still works and was handed over,
+// or may have been.
 func noticeRow(row func(query string, args ...any) *sql.Row, organization, key string, now time.Time) (a NoticeAddress, link keptLink, err error) {
 	var said sql.NullTime
-	err = row("SELECT said_yes, link_hash, until, sent FROM notice_addresses WHERE organization_id = ? AND email = ?",
-		organization, key).Scan(&said, &link.hash, &link.until, &link.sent)
+	var sent sql.NullString // the hash of the link that was handed over
+	err = row("SELECT said_yes, link_hash, until, sent_hash FROM notice_addresses WHERE organization_id = ? AND email = ?",
+		organization, key).Scan(&said, &link.hash, &link.until, &sent)
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, keptLink{}, nil
 	}
-	a.SaidYes, a.LinkOut = said.Time, link.sent && link.hash.String != "" && link.until.Time.After(now)
+	a.SaidYes, a.LinkOut = said.Time, link.hash.String != "" && link.hash == sent && link.until.Time.After(now)
 	return a, link, err
 }
 
@@ -131,7 +132,7 @@ func (m *Main) NewNoticeLink(organization, key string, until time.Time, again bo
 		}
 		back = taken
 		_, err := tx.Exec("INSERT INTO notice_addresses (organization_id, email, link_hash, until) VALUES (?, ?, ?, ?) "+
-			"ON CONFLICT (organization_id, email) DO UPDATE SET link_hash = excluded.link_hash, until = excluded.until, sent = 0",
+			"ON CONFLICT (organization_id, email) DO UPDATE SET link_hash = excluded.link_hash, until = excluded.until",
 			organization, key, hash, dbconn.Timestamp(until))
 		return err
 	})
@@ -144,9 +145,10 @@ func (m *Main) NewNoticeLink(organization, key string, until time.Time, again bo
 	}
 	link.Secret = raw
 	link.Sent = func() error {
-		// Only while it is still the newest, as for Undo.
-		if _, err := m.db.Exec("UPDATE notice_addresses SET sent = 1 WHERE organization_id = ? AND email = ? AND link_hash = ?",
-			organization, key, hash); err != nil {
+		// Noted also where a newer one was kept meanwhile, which may yet be refused and give its
+		// place back; but never over the note of the newest.
+		if _, err := m.db.Exec("UPDATE notice_addresses SET sent_hash = ? WHERE organization_id = ? AND email = ? "+
+			"AND (link_hash = ? OR link_hash IS NOT sent_hash)", hash, organization, key, hash); err != nil {
 			return failed("note a notice link as sent", err)
 		}
 		return nil
@@ -157,8 +159,8 @@ func (m *Main) NewNoticeLink(organization, key string, until time.Time, again bo
 			beforeUntil = dbconn.Timestamp(was.until.Time)
 		}
 		// Only while it is still the newest.
-		if _, err := m.db.Exec("UPDATE notice_addresses SET link_hash = ?, until = ?, sent = ? WHERE organization_id = ? AND email = ? AND link_hash = ?",
-			was.hash, beforeUntil, was.sent, organization, key, hash); err != nil {
+		if _, err := m.db.Exec("UPDATE notice_addresses SET link_hash = ?, until = ? WHERE organization_id = ? AND email = ? AND link_hash = ?",
+			was.hash, beforeUntil, organization, key, hash); err != nil {
 			return failed("take back a notice link", err)
 		}
 		return nil
@@ -189,7 +191,7 @@ func (m *Main) LookAtNoticeLink(raw string) (q NoticeQuestion, err error) {
 func (m *Main) SayYes(raw string) (organization, email string, err error) {
 	now := dbconn.Timestamp(m.now())
 	err = m.write(func(tx *sql.Tx) error {
-		return tx.QueryRow("UPDATE notice_addresses SET said_yes = ?, link_hash = NULL, until = NULL "+
+		return tx.QueryRow("UPDATE notice_addresses SET said_yes = ?, link_hash = NULL, until = NULL, sent_hash = NULL "+
 			"WHERE link_hash = ? AND until > ? RETURNING organization_id, email", now, access.LinkHash(raw), now).Scan(&organization, &email)
 	})
 	if errors.Is(err, sql.ErrNoRows) {

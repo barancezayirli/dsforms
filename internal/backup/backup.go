@@ -66,7 +66,7 @@ var serviceTables = []string{"email_links", "invites", "oauth_looks", "notice_ad
 
 // keptRows are those of serviceTables whose rows stay, without the link that works: the
 // yes of an address is kept, and no copy can say one.
-var keptRows = map[string]string{"notice_addresses": "link_hash = NULL, until = NULL"}
+var keptRows = map[string]string{"notice_addresses": "link_hash = NULL, until = NULL, sent_hash = NULL"}
 
 // CopyTo is a copy of the database of an organization in the file path, which is not there
 // yet, stripped like a snapshot, and one that the account which runs the program reads,

@@ -537,8 +537,7 @@ func (s *Store) Waiting(forms access.FormScope) ([]WaitingDay, error) {
 // OldestWaiting is when the oldest message that waits for a form came, zero with none.
 func (s *Store) OldestWaiting(formID string) (time.Time, error) {
 	var oldest any
-	var many int // an aggregate, which reads no Submission
-	err := s.conn().QueryRow("SELECT COUNT(*), MIN(created_at) FROM submissions WHERE form_id = ? AND is_held = ?", formID, stateWaits).Scan(&many, &oldest)
+	err := s.conn().QueryRow("SELECT MIN(created_at) FROM submissions WHERE form_id = ? AND is_held = ?", formID, stateWaits).Scan(&oldest)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("the oldest that waits for %s: %w", formID, err)
 	}
