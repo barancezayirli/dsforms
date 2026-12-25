@@ -17,17 +17,16 @@ Choices:
 - phase-3/T26-build is merged. Names that two tasks' tests both declared are renamed in T26's
   (`aCell` to `aTableCell`, `toKeep` to `toStay`), and its second entry for `POST /admin/plan/keep` is gone.
 
-Left red:
+Mend (D1 to D9): a stop of an extra is its own fact (table `stopped_extras`), "Email until March 31" stands in the
+Extras row and the smaller plan's Now row; every press takes T24's turn (`looked`).
 
-- `hosted_extras_test.go:284` wants a payment page that was left to be ended. Since b78fc226, after these
-  tests were written, leaving ends nothing.
-- `hosted_see_plans_test.go:386,388` wants "See plans" on a broadcast with all emails used, where
-  `limits_plans_test.go` and the emails' test want "Add email".
-- `hosted_cancel_test.go:623,624` and `e2e/change.spec.ts` (its last step) fail the same on the branch
-  they come from.
-- `hosted_change_grid_test.go:191`: the sentence of the page of payment at 00:01, T26's.
+Left red, none of it an extra's code:
+
+- `e2e/pay.spec.ts:66` wants "5,000 emails a month" on the plan's card; D1 has the card list the plan alone.
+- `e2e/pay.spec.ts` GRD-R11 does not see "plan now.": the same on phase-3/T26-build alone.
+- `e2e/every-service-page.spec.ts` ask.html: no state shows the cancel question with a smaller plan noted
+  ("The change to the ... plan is dropped.", T26's). The wider search for questions came with the phase.
+- `hosted_see_plans_test.go:243` wants "Add email" with all emails used where bigger plans have more; the
+  rule and `TestTheEmailsOfALimitLeadToThePlans` want "See plans" there.
 
 `e2e/support/hosted.ts`: `uses` counts in the month of the Stripe clock, as `excepts` does.
-
-Own tests: `internal/hosted/extra_test.go`. From the package's own tests `internal/hosted` stays under 90%
-(82%): `finish`, `tellGone` and most edges of stop and keep are asked by the root tests alone.
