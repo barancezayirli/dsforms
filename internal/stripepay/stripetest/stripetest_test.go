@@ -630,7 +630,7 @@ func TestADisputeThatWasWonLeavesItsMark(t *testing.T) { // PAY-R16, design E32,
 // part is refused.
 func TestAPaymentIsPaidBackOnceItsDisputeIsWon(t *testing.T) { // PAY-R16, design E32
 	t.Parallel()
-	for status, won := range map[string]bool{"won": true, "warning_closed": true, "lost": false, "needs_response": false, "under_review": false} {
+	for status, won := range map[string]bool{"won": true, "warning_closed": true, "warning_needs_response": true, "warning_under_review": true, "lost": false, "needs_response": false, "under_review": false} {
 		s := New(t)
 		_, plan := s.Sells("Harbour", 1000, nil)
 		customer, _ := s.Bought("org-a", Disputed, plan)

@@ -44,6 +44,8 @@ export interface AtStripe {
   /** Has what matches go wrong until it is mended: "* *" is all, "POST /v1/checkout/sessions" one thing. */
   breaks(match: string, how: 'away' | 'fails' | 'busy'): Promise<void>;
   mends(match: string): Promise<void>;
+  /** Takes the card of the one who pays away, as Stripe does when somebody removes it. */
+  removesTheCard(): Promise<void>;
   /** What the service has asked so far: "POST /v1/customers". */
   asked(): Promise<string[]>;
   /** Tells the service all its news, as Stripe does soon after something happened. It tells nothing by itself. */
@@ -90,6 +92,10 @@ export async function startStripe(sells: Sold): Promise<AtStripe> {
     },
     breaks: async (match, how) => void (await asks(name, { do: 'breaks', match, how })),
     mends: async (match) => void (await asks(name, { do: 'mends', match })),
+    removesTheCard: async () => {
+      const [who] = (await does('GET', 'subscriptions', 'limit', '10')).data;
+      await asks(name, { do: 'removes', customer: who.customer });
+    },
     asked: () => asks(name, { do: 'asked' }),
     tells: async ({ url }) => void (await asks(name, { do: 'tells', to: `${url}/stripe/news` })),
     ends: async () => {

@@ -1,4 +1,4 @@
-import type { BrowserContextOptions, Page } from '@playwright/test';
+import type { BrowserContextOptions, Locator, Page } from '@playwright/test';
 import { navigations, notAsked, ofFailing, test as ofTheService, expect, type Holds } from './support/hosted.ts';
 import { button, heading, main, notices, says } from './support/parts.ts';
 import { wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
@@ -122,6 +122,23 @@ test('PAY-AC28: at 320 px, by the keyboard alone', async ({ failing, hosted }) =
   await expect(atStripe(page, 'card')).toBeVisible();
 });
 
+for (const width of [1280, 390]) {
+  test(`T27 G3: at ${width} px the buttons stand as far under what is above them as on the page of paying`, async ({ failing, hosted, opens }) => {
+    const under = (one: Locator) => one.evaluate((el) => {
+      const row = el.closest('.cluster')!;
+      return Math.round(row.getBoundingClientRect().top - row.previousElementSibling!.getBoundingClientRect().bottom);
+    });
+    const options = { viewport: { width, height: 900 } };
+    const paying = await opens('/admin/plan/choose', ada, options);
+    await main(paying).getByRole('link', { name: 'Upgrade' }).first().click();
+    const there = await under(button(paying, 'Go on to payment'));
+    expect(there, 'there is a gap on the page of paying').toBeGreaterThan(0);
+    const page = await failing(options);
+    await page.goto(hosted.at('Acme', '/admin/plan/fix'));
+    expect(await under(button(page, other))).toBe(there);
+  });
+}
+
 test('GRD-R11: every address and every sentence of a payment that failed is come to', async ({ failing, hosted, stripe, allowStatus }) => {
   test.slow();
   for (const status of [502, 503]) allowStatus(status);
@@ -168,7 +185,25 @@ test('GRD-R11: every address and every sentence of a payment that failed is come
   await asksStripe(page);
   await page.goto(fix); // with nothing to be put right it leads on
   await heading(page, 'Payment and invoices');
+  // Without a card there is only the way to another one.
+  await turns('is refused');
+  await stripe.removesTheCard();
+  await page.goto(hosted.at('Acme', '/admin/plan/payment'));
+  await asksStripe(page);
+  await page.goto(fix);
+  await look();
+  await pay();
   await turns('is disputed');
+  const [dispute] = (await stripe.does('GET', 'disputes')).data;
+  await stripe.does('POST', `disputes/${dispute.id}`, 'evidence[uncategorized_text]', 'winning_evidence');
+  await page.goto(hosted.at('Acme', '/admin/plan/payment'));
+  await asksStripe(page);
+  // A button of a page that is open since before the two weeks were over.
+  await turns('is refused');
+  await stripe.turnsTo(new Date(stripe.now().getTime() + 14 * 24 * 3600_000));
+  await button(page, same).click();
+  await says(page, 'Your plan has ended.');
+  await look();
 
   expect(notAsked(ofFailing.pages, sent.filter((one) => one.method === 'GET').map((one) => one.path)), 'addresses that nobody came to').toEqual([]);
   expect(notAsked(ofFailing.posts, sent.filter((one) => one.method === 'POST').map((one) => one.path)), 'forms that nobody sent').toEqual([]);
