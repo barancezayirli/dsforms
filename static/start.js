@@ -255,7 +255,9 @@
     var said = says(document);
     var lookAgain = function () {
       window.setTimeout(function () {
-        fetch(location.href, { credentials: 'same-origin' })
+        // The header says that this only looks: what is said once is left for the
+        // page that is loaded anew.
+        fetch(location.href, { credentials: 'same-origin', cache: 'no-store', headers: { 'X-Formward-Look': '1' } })
           // A refusal, as where the organization is gone or the person was taken
           // out, is what is so now: the page is loaded anew, and says it. Only
           // where there is no answer, or the server is in trouble, it asks again.

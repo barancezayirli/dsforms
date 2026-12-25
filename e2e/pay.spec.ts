@@ -84,12 +84,13 @@ for (const javaScriptEnabled of [true, false]) {
     await expect(page.locator('body')).not.toContainText(/failed|nothing was paid|went wrong/i);
     await stripe.mends('GET *');
     if (javaScriptEnabled) {
-      // By itself, and nobody presses anything.
-      await expect(main(page)).toContainText('is on the Middle plan', { timeout: 45_000 });
+      // By itself, and nobody presses anything. What is said once is said to them too (plan.choose.done).
+      await expect(main(page)).toContainText('is on the Middle plan now.', { timeout: 45_000 });
     } else {
+      // Read as it is there, however long that takes: the page after the one that says it says it no more.
       await expect(async () => {
         await page.reload();
-        await expect(main(page)).toContainText('is on the Middle plan', { timeout: 500 });
+        expect(await main(page).innerText()).toContain('is on the Middle plan now.');
       }).toPass({ timeout: 45_000 });
     }
     await expect(main(page)).not.toContainText(waits);
