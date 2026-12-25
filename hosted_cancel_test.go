@@ -245,6 +245,61 @@ func TestCancelledInTheHoursBeforeStripeTakesTheMonth(t *testing.T) { // PAY-AC2
 	}
 }
 
+// TestThePageAndItsQuestionSayTheSameOfTheEnd: until when they keep the plan stands beside "Cancel" and
+// in the question behind it. Both name the same day, or both say that it ends at once, as in the hours
+// of a 1st before Stripe takes the month, and so it is.
+func TestThePageAndItsQuestionSayTheSameOfTheEnd(t *testing.T) { // PAY-AC25, PAY-R9, design E22
+	t.Parallel()
+	named, atOnce := regexp.MustCompile(`until (\w+ \d+)`), regexp.MustCompile(`(?i)\b(at once|now|today)\b`)
+	for on, last := range map[time.Time]string{ // "" where it ends at once
+		utc(time.March, 31, 23, 59): "March 31",
+		utc(time.April, 1, 0, 0):    "",
+		utc(time.April, 1, 5, 0):    "",
+		utc(time.April, 1, 9, 59):   "",
+		utc(time.April, 1, 10, 1):   "April 30",
+	} {
+		for _, paid := range [][]string{{"small"}, {"small", "mail"}, {"mail"}} {
+			t.Run(on.Format("January 2 15:04")+", "+strings.Join(paid, " and "), func(t *testing.T) {
+				t.Parallel()
+				c := aPayingOne(t, aMarchDay, paid...)
+				had := c.has(c.acme)
+				c.itIs(on)
+				c.takesOver()
+				ada := c.forYears(c.ada)
+				page := c.bill(ada)
+				f := page.formTo("/admin" + cancelAt)
+				if f == nil {
+					t.Fatalf("PAY-AC25 there is nothing to cancel with: %q", buttonsOf(page))
+				}
+				_, beside, is := strings.Cut(page.words, "Send them to me")
+				if !is {
+					beside = page.words
+				}
+				_, beside, _ = strings.Cut(beside, "Cancel ")
+				beside, _, _ = strings.Cut(beside, cancelPlan)
+				asked := plainly(mainOf(ada.press(page, cancelPlan, nil)))
+				for where, words := range map[string]string{"beside the button": beside, "the box": f.attr("data-confirm"), "the page that asks": asked.words} {
+					day := ""
+					if found := named.FindStringSubmatch(words); found != nil {
+						day = found[1]
+					}
+					if day != last || atOnce.MatchString(words) != (last == "") {
+						t.Errorf("PAY-R9 %s it says %q, want an end %q, and at once where that is empty", where, words, last)
+					}
+				}
+				c.cancels(ada)
+				c.settled()
+				want := had
+				if last == "" {
+					want = onStart
+				}
+				c.is("PAY-AC25 cancelled, it has", c.has(c.acme), want)
+				c.saysTheSame("cancelled", ada)
+			})
+		}
+	}
+}
+
 // TestCancelAlwaysWorks: whatever is there that the first plan has no room for, whatever is noted,
 // owed or no longer sold.
 func TestCancelAlwaysWorks(t *testing.T) { // PAY-AC25, PAY-R8, PAY-AC6, design E30, E34

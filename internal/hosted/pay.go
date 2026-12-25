@@ -697,7 +697,7 @@ func (o *Organization) offers(d *handler.PlanData, asking handler.Asking) {
 		d.Degraded = true
 	}
 	if asking.Changes {
-		d.Billing = o.Root + billingPage
+		d.Billing = o.billingPage()
 	}
 	sells := subscribed(standing, o.Behind.now()) || len(extras) > 0 || slices.ContainsFunc(plans, func(p service.Plan) bool { return p.Sum.Amount > 0 })
 	switch {

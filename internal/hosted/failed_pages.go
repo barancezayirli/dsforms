@@ -66,7 +66,7 @@ func (o *Organization) owing(w http.ResponseWriter, r *http.Request) (standing p
 	case err != nil:
 		o.Broke(w, err)
 	case !missing(standing, now): // the invoices say how it was put right
-		http.Redirect(w, r, o.Root+"/admin/plan/payment", http.StatusSeeOther)
+		http.Redirect(w, r, o.billingPage(), http.StatusSeeOther)
 	default:
 		return standing, true
 	}
@@ -79,7 +79,7 @@ func (o *Organization) toFix(w http.ResponseWriter, r *http.Request) {
 
 // paidAgain leads to the page of the payments, which says that it is received.
 func (o *Organization) paidAgain(w http.ResponseWriter, r *http.Request) {
-	o.back(w, r, o.Root+billingPage, "success", received)
+	o.back(w, r, o.billingPage(), "success", received)
 }
 
 // Fix is the page on which a payment is put right.

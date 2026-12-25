@@ -104,7 +104,7 @@ func aFilledOne(t *testing.T) *filled {
 		"VALUES (?, 'sub_1', 1, 'in_1', 0, 0, '', 'card', 'visa', '4242')", f.id)
 	w.must(err)
 	w.must(w.KeepCheckout(f.id, service.Checkout{Key: "key-1", By: f.ada.ID, Plan: big, Prices: []string{"price_1"}, Since: noon}))
-	w.must(w.KeepPaidChange(f.id, service.PaidChange{Key: "key-1", Kind: service.ChangeLess, Plan: small, After: []pay.Price{{ID: "price_1", Product: "prod_1"}}, Turn: noon}))
+	w.must(w.KeepPaidChange(f.id, service.PaidChange{Key: "key-1", Kind: service.ChangeRefused, Plan: small, After: []pay.Price{{ID: "price_1", Product: "prod_1"}}, Turn: noon}))
 	w.must(w.NoteNews(pay.News{ID: "evt_1", Kind: "product.updated", About: pay.TheProducts, At: noon}))
 	w.must(w.NoteSecond(service.Second{Subscription: "sub_1", Customer: "cus_1", Organization: f.id}))
 	w.must(w.NoteWarned("one"))

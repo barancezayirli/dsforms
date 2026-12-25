@@ -284,6 +284,7 @@ func TestItIsPaidAndThenStripeIsAway(t *testing.T) { // PAY-AC8, PAY-AC13, desig
 		time.Sleep(50 * time.Millisecond)
 	}
 	c.is("design E2 with Stripe back, and nobody who opens a page, it has", c.has(c.acme), onBig)
+	c.settled() // the plan is there a moment before the note that it is being confirmed goes
 	c.agrees("design E2 with Stripe back", ada)
 	mainOf(plainly(ada.at("/plan"))).saysNone(t, "design E2 with Stripe back", beingAsked)
 	c.is("PAY-AC15 paid is", c.paidAll(), "1 with [350 1100 1100]")
