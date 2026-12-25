@@ -2,6 +2,7 @@ package main
 
 import (
 	"go/ast"
+	"go/parser"
 	"go/token"
 	"maps"
 	"path/filepath"
@@ -303,5 +304,175 @@ func TestOneHelperOfTheTestsReachesBelowTheDriver(t *testing.T) { // GRD-R2
 	}
 	if !slices.Contains(forTests, "internal/dbfail") {
 		t.Error("GRD-R2 internal/dbfail is no more among what only tests import")
+	}
+}
+
+// TestOnePackageKnowsStripe: its library is in internal/stripepay alone (decision record
+// 0007), and the words for paying know of neither, so that whoever uses them doesn't either.
+func TestOnePackageKnowsStripe(t *testing.T) { // PAY-R16, design §3
+	t.Parallel()
+	library := regexp.MustCompile(`^github\.com/stripe/`)
+	who := func(base string) (out []string) {
+		for _, one := range allImports(t, base) {
+			if library.MatchString(one.pkg) {
+				out = append(out, one.file)
+			}
+		}
+		slices.Sort(out)
+		return slices.Compact(out)
+	}
+	tree := writeTree(t, map[string]string{
+		"a/a.go":      "package a\n\nimport \"github.com/stripe/stripe-go/v87\"\n",
+		"a/a_test.go": "package a\n\nimport _ \"github.com/stripe/stripe-go/v99/webhook\"\n",
+		"b/b.go":      "package b\n\nimport \"example.com/github.com/stripe/x\"\n\n// \"github.com/stripe/stripe-go\"\n",
+	})
+	if got, want := who(tree), []string{"a/a.go", "a/a_test.go"}; !slices.Equal(got, want) {
+		t.Fatalf("it finds %q, want %q", got, want)
+	}
+	used := false
+	for _, file := range who(".") {
+		used = used || !strings.HasSuffix(file, "_test.go")
+		if filepath.ToSlash(filepath.Dir(file)) != "internal/stripepay" {
+			t.Errorf("%s imports Stripe's library, and only internal/stripepay may", file)
+		}
+	}
+	if !used {
+		t.Error("the program doesn't use Stripe's library: what is tested here is something else")
+	}
+	if got := ourImports(t, ".", "internal/pay"); len(got) != 0 {
+		t.Errorf("internal/pay imports %q, want nothing of ours", got)
+	}
+}
+
+// TestTheProgramAloneSaysWhereStripeIs: whoever makes a client gives it the address that is
+// written in the code, there and then. So no setting, no form and no message can lead it, and
+// our key with it, to another place.
+func TestTheProgramAloneSaysWhereStripeIs(t *testing.T) { // PAY-R15, design §5, ORG-AC28
+	t.Parallel()
+	const pkg = "github.com/barancezayirli/formward/internal/stripepay"
+	program := func(body string) string {
+		return "package p\nimport \"" + pkg + "\"\nfunc f() { " + body + " }"
+	}
+	elsewhere := astcheck.Detector{
+		Name: "a client of Stripe that could be led elsewhere",
+		Match: func(f *ast.File) bool {
+			names := astcheck.ImportedAs(f, pkg)
+			if names["."] {
+				return true // nothing below would see it
+			}
+			is := func(n ast.Node, name string) bool {
+				s, ok := n.(*ast.SelectorExpr)
+				if !ok || s.Sel.Name != name {
+					return false
+				}
+				from, ok := s.X.(*ast.Ident)
+				return ok && names[from.Name]
+			}
+			fine := map[ast.Node]bool{}
+			ast.Inspect(f, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				if !ok || !is(call.Fun, "New") || len(call.Args) != 1 {
+					return true
+				}
+				with, ok := call.Args[0].(*ast.CompositeLit)
+				if !ok || !is(with.Type, "Options") {
+					return true
+				}
+				own := false
+				for _, one := range with.Elts {
+					field, ok := one.(*ast.KeyValueExpr)
+					if !ok {
+						return true
+					}
+					key, _ := field.Key.(*ast.Ident)
+					switch {
+					case key == nil || key.Name == "Direct":
+						return true
+					case key.Name == "URL":
+						own = is(field.Value, "Address")
+					}
+				}
+				if own {
+					fine[call.Fun], fine[with.Type] = true, true
+				}
+				return true
+			})
+			return anyNode(func(n ast.Node) bool { return (is(n, "New") || is(n, "Options")) && !fine[n] })(f)
+		},
+		Positive: map[string]string{
+			"a setting":           program("stripepay.New(stripepay.Options{Key: key, URL: os.Getenv(\"AT\")})"),
+			"written out":         program("stripepay.New(stripepay.Options{URL: \"https://pay.example\"})"),
+			"a part added":        program("stripepay.New(stripepay.Options{URL: stripepay.Address + rest})"),
+			"no address":          program("stripepay.New(stripepay.Options{Key: key})"),
+			"another way out":     program("stripepay.New(stripepay.Options{URL: stripepay.Address, Direct: other})"),
+			"without names":       program("stripepay.New(stripepay.Options{key, secret, at, nil, nil})"),
+			"changed before":      program("o := stripepay.Options{URL: stripepay.Address}; o.URL = at; stripepay.New(o)"),
+			"from somewhere else": program("stripepay.New(options())"),
+			"made by another":     program("make := stripepay.New; make(options())"),
+			"under another name":  "package p\nimport s \"" + pkg + "\"\nfunc f() { s.New(s.Options{URL: at}) }",
+			"under none":          "package p\nimport . \"" + pkg + "\"\nfunc f() { New(Options{URL: at}) }",
+		},
+		Negative: map[string]string{
+			"its own":                   program("stripepay.New(stripepay.Options{Key: key, Secret: secret, URL: stripepay.Address, Now: now})"),
+			"its own, under a new name": "package p\nimport s \"" + pkg + "\"\nfunc f() { s.New(s.Options{URL: s.Address}) }",
+			"another package's":         "package p\nimport \"example.com/stripepay\"\nfunc f() { stripepay.New(stripepay.Options{URL: at}) }",
+			"whoever is given a client": program("var c *stripepay.Client; c.Catalogue(ctx)"),
+		},
+	}
+	for _, file := range whereFound(t, elsewhere) {
+		t.Errorf("%s makes a client of Stripe with another address than stripepay.Address, or one that could be changed", file)
+	}
+}
+
+// TestNoTestAsksTheRealStripe: none says its address, and none takes it from the program.
+// What a client asks is only the address that it is given (TestItAsksOnlyTheAddressItIsGiven).
+func TestNoTestAsksTheRealStripe(t *testing.T) { // PAY-R15, design §5
+	t.Parallel()
+	at := regexp.MustCompile(`(?i)\b(?:api|files|connect|meter-events)\.stripe\.com`)
+	names := astcheck.Detector{
+		Name: "the address of the real Stripe",
+		Match: anyNode(func(n ast.Node) bool {
+			if said, ok := writtenOut(n); ok {
+				return at.MatchString(said)
+			}
+			sel, ok := n.(*ast.SelectorExpr)
+			if !ok || sel.Sel.Name != "Address" {
+				return false
+			}
+			pkg, ok := sel.X.(*ast.Ident)
+			return ok && pkg.Name == "stripepay"
+		}),
+		Positive: map[string]string{
+			"written out":      inside("ask(\"https://api." + "stripe.com/v1\")"),
+			"of the program":   inside("stripepay.New(stripepay.Options{URL: stripepay.Address})"),
+			"in a raw string":  "package p\nconst at = `https://files." + "stripe.com`",
+			"in other letters": "package p\nconst at = \"https://API." + "Stripe.com\"",
+		},
+		Negative: map[string]string{
+			"its guide":         "package p\nconst read = \"https://docs.stripe.com/webhooks\"",
+			"the one of a test": inside("stripepay.New(stripepay.Options{URL: s.URL})"),
+			"another's":         inside("ask(server.Address)"),
+		},
+	}
+	names.Verify(t)
+	// The one that says what the program's own address is asks nobody.
+	const says = "internal/stripepay/away_test.go"
+	files := map[string]bool{}
+	for _, one := range allImports(t, ".") {
+		if strings.HasSuffix(one.file, "_test.go") || strings.HasPrefix(one.file, "internal/stripepay/stripetest/") || strings.HasPrefix(one.file, "e2e/") {
+			files[one.file] = true
+		}
+	}
+	for one := range files {
+		f, err := parser.ParseFile(token.NewFileSet(), one, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if names.Match(f) && one != says {
+			t.Errorf("%s names the address of the real Stripe", one)
+		}
+	}
+	if len(files) < 100 {
+		t.Errorf("%d files were read, which can't be all", len(files))
 	}
 }

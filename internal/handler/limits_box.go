@@ -462,7 +462,7 @@ func (b *Base) waits(r *http.Request, tallyOf func(month string) (store.Tally, e
 	whole := !logged("waiting: the plan", err)
 	if whole {
 		if mail != nil {
-			w.Mail = mail(may)
+			w.Mail = mail(may) && b.emailsLeft(1)
 		}
 		months := map[string]bool{}
 		for _, day := range days {

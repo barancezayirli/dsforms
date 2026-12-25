@@ -18,7 +18,7 @@ import (
 // The numbers here are made up: no plan of the service is in this repository (ORG-D5).
 var (
 	small = plan.Plan{Name: "Small", Forms: 2, Users: 4, Messages: 6, HeldDays: 8, Agents: true}
-	large = plan.Plan{Name: "Big", Forms: 30, Users: 40, Messages: 70, HeldDays: 21, Notices: true, WaitlistMail: true, Agents: true}
+	large = plan.Plan{Name: "Big", Forms: 30, Users: 40, Messages: 70, HeldDays: 21, Emails: 90, Agents: true}
 )
 
 func set[T any](v T) *T { return &v }
@@ -93,7 +93,7 @@ func TestAPlanIsWhatWasSet(t *testing.T) { // ORG-AC17, ORG-R10
 		small,
 		large,
 		{Name: "Small"}, // every number 0, every switch off: none of anything, and still a plan
-		{Name: "Big", Forms: math.MaxInt, Users: 1, Messages: 1, HeldDays: 1, WaitlistMail: true},
+		{Name: "Big", Forms: math.MaxInt, Users: 1, Messages: 1, HeldDays: 1, Emails: math.MaxInt},
 	} {
 		got, err := plan.New(want.Name, all(want))
 		if err != nil || got != want {
@@ -200,7 +200,7 @@ func TestAnExceptionNeedsALastDay(t *testing.T) { // ORG-AC17
 	with := small
 	with.Forms = 9
 	for now, want := range map[string]plan.Plan{"2027-01-31T23:59:59Z": with, "2027-02-01T00:00:00Z": small} {
-		if got := plan.Effective(small, e, at(t, now)).Plan; got != want {
+		if got := plan.Effective(small, nil, e, at(t, now)).Plan; got != want {
 			t.Errorf("at %s: %+v, want %+v", now, got, want)
 		}
 	}
@@ -232,7 +232,7 @@ func TestEverySettingIsKnownEverywhere(t *testing.T) { // ORG-AC17, ORG-R10
 		var want plan.Plan
 		reflect.ValueOf(&want).Elem().FieldByName(f.Name).Set(reflect.ValueOf(v))
 		e := plan.Exception{Change: says(plan.Change{}, f.Name, v), LastDay: day}
-		if got := plan.Effective(plan.Plan{}, e, day).Plan; got != want {
+		if got := plan.Effective(plan.Plan{}, nil, e, day).Plan; got != want {
 			t.Errorf("an exception for %s alone gives %+v, want %+v", f.Name, got, want)
 		}
 	}
@@ -251,21 +251,20 @@ func TestAnExceptionChangesOnlyWhatItNames(t *testing.T) { // ORG-AC17, ORG-R10
 		{"more people", plan.Change{Users: set(9)}, func(p *plan.Plan) { p.Users = 9 }},
 		{"more messages", plan.Change{Messages: set(9)}, func(p *plan.Plan) { p.Messages = 9 }},
 		{"more days", plan.Change{HeldDays: set(9)}, func(p *plan.Plan) { p.HeldDays = 9 }},
-		{"notices", plan.Change{Notices: set(true)}, func(p *plan.Plan) { p.Notices = true }},
-		{"emails to waitlists", plan.Change{WaitlistMail: set(true)}, func(p *plan.Plan) { p.WaitlistMail = true }},
+		{"emails", plan.Change{Emails: set(9)}, func(p *plan.Plan) { p.Emails = 9 }},
 		{"no agents", plan.Change{Agents: set(false)}, func(p *plan.Plan) { p.Agents = false }},
 		{"fewer forms", plan.Change{Forms: set(1)}, func(p *plan.Plan) { p.Forms = 1 }},
 		{"no messages at all", plan.Change{Messages: set(0)}, func(p *plan.Plan) { p.Messages = 0 }},
-		{"a number and a switch", plan.Change{Users: set(5), Notices: set(true)}, func(p *plan.Plan) { p.Users, p.Notices = 5, true }},
+		{"a number and a switch", plan.Change{Users: set(5), Agents: set(false)}, func(p *plan.Plan) { p.Users, p.Agents = 5, false }},
 		{"everything but the name", all(large), func(p *plan.Plan) { *p = large; p.Name = "Small" }},
 	} {
 		want := small
 		tt.want(&want)
-		if got := plan.Effective(small, plan.Exception{Change: tt.change, LastDay: day}, day).Plan; got != want {
+		if got := plan.Effective(small, nil, plan.Exception{Change: tt.change, LastDay: day}, day).Plan; got != want {
 			t.Errorf("%s: %+v, want %+v", tt.name, got, want)
 		}
 	}
-	if got := plan.Effective(small, plan.Exception{}, day).Plan; got != small {
+	if got := plan.Effective(small, nil, plan.Exception{}, day).Plan; got != small {
 		t.Errorf("without an exception: %+v, want the plan %+v", got, small)
 	}
 }
@@ -274,15 +273,15 @@ func TestAnExceptionIsForOneOrganizationAlone(t *testing.T) { // ORG-AC17
 	t.Parallel()
 	now := at(t, "2027-03-10T12:00:00Z")
 	shared := small
-	extra := plan.Exception{Change: plan.Change{Forms: set(9)}, LastDay: now}
+	more := plan.Exception{Change: plan.Change{Forms: set(9)}, LastDay: now}
 	for _, tt := range []struct {
 		org       string
 		exception plan.Exception
 		forms     int
-	}{{"first", plan.Exception{}, 2}, {"second", extra, 9}, {"third", plan.Exception{}, 2}, {"first again", plan.Exception{}, 2}} {
+	}{{"first", plan.Exception{}, 2}, {"second", more, 9}, {"third", plan.Exception{}, 2}, {"first again", plan.Exception{}, 2}} {
 		want := small
 		want.Forms = tt.forms
-		if got := plan.Effective(shared, tt.exception, now).Plan; got != want {
+		if got := plan.Effective(shared, nil, tt.exception, now).Plan; got != want {
 			t.Errorf("the %s organization has %+v, want %+v", tt.org, got, want)
 		}
 	}
@@ -319,12 +318,12 @@ func anExceptionHoldsThroughItsLastDayInUTC(t *testing.T) {
 			want.Forms, want.Agents = 9, false
 		}
 		e := plan.Exception{Change: plan.Change{Forms: set(9), Agents: set(false)}, LastDay: at(t, tt.lastDay)}
-		if got := plan.Effective(small, e, at(t, tt.now)).Plan; got != want {
+		if got := plan.Effective(small, nil, e, at(t, tt.now)).Plan; got != want {
 			t.Errorf("%s: last day %s, now %s: %+v, want %+v", tt.name, tt.lastDay, tt.now, got, want)
 		}
 	}
 	forgotten := plan.Exception{Change: plan.Change{Forms: set(9)}}
-	if got := plan.Effective(small, forgotten, at(t, "2027-01-31T00:00:00Z")).Plan; got != small {
+	if got := plan.Effective(small, nil, forgotten, at(t, "2027-01-31T00:00:00Z")).Plan; got != small {
 		t.Errorf("an exception without a last day holds: %+v, want the plan", got)
 	}
 }
@@ -337,11 +336,11 @@ func TestWhenAnExceptionIsOverTheRoomIsThatOfASmallerPlan(t *testing.T) {
 func whenAnExceptionIsOverTheRoomIsThatOfASmallerPlan(t *testing.T) {
 	e := plan.Exception{Change: plan.Change{Forms: set(9)}, LastDay: at(t, "2027-01-31T00:00:00Z")}
 	used := plan.Usage{Forms: 7}
-	before := plan.Effective(small, e, at(t, "2027-01-31T23:59:59Z")).Room(plan.Forms, used)
+	before := plan.Effective(small, nil, e, at(t, "2027-01-31T23:59:59Z")).Room(plan.Forms, used)
 	if before != (plan.Room{Limit: plan.Forms, Used: 7, Of: 9}) || before.Full() || before.Fits(5) != 2 {
 		t.Errorf("on the last day: %+v, full %v, %d of 5 fit; want 7 of 9 and 2", before, before.Full(), before.Fits(5))
 	}
-	after := plan.Effective(small, e, at(t, "2027-02-01T00:00:00Z")).Room(plan.Forms, used)
+	after := plan.Effective(small, nil, e, at(t, "2027-02-01T00:00:00Z")).Room(plan.Forms, used)
 	if after != (plan.Room{Limit: plan.Forms, Used: 7, Of: 2}) || !after.Full() || after.Fits(5) != 0 {
 		t.Errorf("the day after: %+v, full %v, %d of 5 fit; want 7 of 2 and none", after, after.Full(), after.Fits(5))
 	}
@@ -418,9 +417,9 @@ func TestTheEdgesOfALimit(t *testing.T) { // ORG-AC17, ORG-AC18, ORG-AC24
 		{70, 70, true, true},
 		{70, 900, true, true},
 	} {
-		p := plan.InForce{Plan: plan.Plan{Name: "Big", Forms: tt.of, Users: tt.of, Messages: tt.of}}
-		used := plan.Usage{Forms: tt.used, Users: tt.used, Messages: tt.used, Held: tt.used}
-		for _, l := range []plan.Limit{plan.Forms, plan.Users, plan.Messages, plan.Held} {
+		p := plan.InForce{Plan: plan.Plan{Name: "Big", Forms: tt.of, Users: tt.of, Messages: tt.of, Emails: tt.of}}
+		used := plan.Usage{Forms: tt.used, Users: tt.used, Messages: tt.used, Held: tt.used, Emails: tt.used}
+		for _, l := range []plan.Limit{plan.Forms, plan.Users, plan.Messages, plan.Held, plan.Emails} {
 			r := p.Room(l, used)
 			if r.Near() != tt.near || r.Full() != tt.full {
 				t.Errorf("%s, %d of %d: near %v, full %v; want %v, %v", l, tt.used, tt.of, r.Near(), r.Full(), tt.near, tt.full)
@@ -518,8 +517,8 @@ func TestTheAnswersHoldForEveryNumber(t *testing.T) { // ORG-AC17
 func TestSelfHostedHasNoLimits(t *testing.T) { // ORG-AC17, ORG-R18
 	t.Parallel()
 	for _, n := range []int{0, 1, 1000000, math.MaxInt} {
-		for _, l := range []plan.Limit{plan.Forms, plan.Users, plan.Messages, plan.Held} {
-			r := plan.NoLimits{}.Room(l, plan.Usage{Forms: n, Users: n, Messages: n, Held: n})
+		for _, l := range []plan.Limit{plan.Forms, plan.Users, plan.Messages, plan.Held, plan.Emails} {
+			r := plan.NoLimits{}.Room(l, plan.Usage{Forms: n, Users: n, Messages: n, Held: n, Emails: n})
 			if !r.Unlimited() || r.Limit != l || r.Used != n {
 				t.Errorf("%s with %d used: %+v, want no limit", l, n, r)
 			}
@@ -535,12 +534,12 @@ func TestSelfHostedHasNoLimits(t *testing.T) { // ORG-AC17, ORG-R18
 
 func TestABigNumberIsStillALimit(t *testing.T) { // ORG-AC17
 	t.Parallel()
-	p := plan.InForce{Plan: plan.Plan{Name: "Big", Forms: math.MaxInt, Users: math.MaxInt, Messages: math.MaxInt}}
-	for _, l := range []plan.Limit{plan.Forms, plan.Users, plan.Messages, plan.Held} {
+	p := plan.InForce{Plan: plan.Plan{Name: "Big", Forms: math.MaxInt, Users: math.MaxInt, Messages: math.MaxInt, Emails: math.MaxInt}}
+	for _, l := range []plan.Limit{plan.Forms, plan.Users, plan.Messages, plan.Held, plan.Emails} {
 		if r := p.Room(l, plan.Usage{}); r.Unlimited() || r.Of != math.MaxInt || r.Full() {
 			t.Errorf("%s: %+v, full %v; want a limit with room", l, r, r.Full())
 		}
-		r := p.Room(l, plan.Usage{Forms: math.MaxInt, Users: math.MaxInt, Messages: math.MaxInt, Held: math.MaxInt})
+		r := p.Room(l, plan.Usage{Forms: math.MaxInt, Users: math.MaxInt, Messages: math.MaxInt, Held: math.MaxInt, Emails: math.MaxInt})
 		if r.Unlimited() || !r.Full() || r.Fits(1) != 0 {
 			t.Errorf("%s, all used: %+v, full %v, %d of 1 fits; want full", l, r, r.Full(), r.Fits(1))
 		}

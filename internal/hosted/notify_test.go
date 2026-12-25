@@ -279,26 +279,27 @@ func TestWhoGetsWhichEmail(t *testing.T) { // ORG-AC36, ORG-R20, ORG-R16
 	y, k := newYeses(t), &twoKinds{}
 	y.saysYes(y.link(outside))
 	const ours, theirs = "the one for its people to %s of m", "the one of “\u2068Acme\u2069” to %s of m"
-	yes, no := true, false
+	many, none := 99, 0
+	yes, no := &many, &none
 	now, before := y.now().Add(time.Second), y.now().Add(-time.Second)
 	for _, c := range []struct {
 		what, to string
 		came     time.Time
-		notices  *bool
+		emails   *int
 		want     string // "" for none
 		err      error
 	}{
-		{"a member", "mia@people.example", before, &yes, ours, nil},
-		{"a member, in capitals and with a name", "Mia <MIA@People.Example>", now, &yes, ours, nil},
-		{"one that said yes", outside, now, &yes, theirs, nil},
-		{"one that said yes, in capitals", strings.ToUpper(outside), now, &yes, theirs, nil},
-		{"one that said yes later", outside, before, &yes, "", handler.ErrLeftOut},
-		{"one that said nothing", "other@lind.example", now, &yes, "", handler.ErrLeftOut},
-		{"what is no one address, which the sender refuses", "a@lind.example, b@lind.example", now, &yes, ours, nil},
-		{"one that said yes, in a plan without these emails", outside, now, &no, "", handler.ErrLeftOut},
-		{"a member, in a plan without these emails", "mia@people.example", now, &no, "", handler.ErrLeftOut},
+		{"a member", "mia@people.example", before, yes, ours, nil},
+		{"a member, in capitals and with a name", "Mia <MIA@People.Example>", now, yes, ours, nil},
+		{"one that said yes", outside, now, yes, theirs, nil},
+		{"one that said yes, in capitals", strings.ToUpper(outside), now, yes, theirs, nil},
+		{"one that said yes later", outside, before, yes, "", handler.ErrLeftOut},
+		{"one that said nothing", "other@lind.example", now, yes, "", handler.ErrLeftOut},
+		{"what is no one address, which the sender refuses", "a@lind.example, b@lind.example", now, yes, ours, nil},
+		{"one that said yes, in a plan without these emails", outside, now, no, "", handler.ErrLeftOut},
+		{"a member, in a plan without these emails", "mia@people.example", now, no, "", handler.ErrLeftOut},
 	} {
-		y.must(y.main.SetException(service.Exception{Organization: y.id, Why: "zz", Exception: plan.Exception{Change: plan.Change{Notices: c.notices}, LastDay: y.now().AddDate(1, 0, 0)}}))
+		y.must(y.main.SetException(service.Exception{Organization: y.id, Why: "zz", Exception: plan.Exception{Change: plan.Change{Emails: c.emails}, LastDay: y.now().AddDate(1, 0, 0)}}))
 		want := c.want
 		if want != "" {
 			want = fmt.Sprintf(want, c.to)
@@ -315,7 +316,7 @@ func TestWhoGetsWhichEmail(t *testing.T) { // ORG-AC36, ORG-R20, ORG-R16
 		t.Errorf("ORG-R16 without these emails an address is asked: %d of %q", answer, whom)
 	}
 
-	y.must(y.main.SetException(service.Exception{Organization: y.id, Why: "zz", Exception: plan.Exception{Change: plan.Change{Notices: &yes}, LastDay: y.now().AddDate(1, 0, 0)}}))
+	y.must(y.main.SetException(service.Exception{Organization: y.id, Why: "zz", Exception: plan.Exception{Change: plan.Change{Emails: yes}, LastDay: y.now().AddDate(1, 0, 0)}}))
 	k.says = errors.New("452 full")
 	for _, to := range []string{outside, "mia@people.example"} {
 		if _, err := y.mailed(k, to, now); !errors.Is(err, k.says) {

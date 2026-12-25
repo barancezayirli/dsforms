@@ -15,9 +15,12 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"reflect"
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/plan"
 )
 
 // MadeUp is made-up.json: what a person or a program of the old install knows and
@@ -435,4 +438,40 @@ func Tally(db *sql.DB, organization, month string) (accepted, held int, err erro
 		return 0, 0, nil
 	}
 	return accepted, held, err
+}
+
+// SwitchedOn is c with every setting on that is on or off and that c leaves open: a plan of a
+// test has everything but what the test is about.
+func SwitchedOn(c plan.Change) plan.Change {
+	all := reflect.ValueOf(&c).Elem()
+	for i := range all.NumField() {
+		if one, on := all.Field(i), true; one.Type() == reflect.TypeFor[*bool]() && one.IsNil() {
+			one.Set(reflect.ValueOf(&on))
+		}
+	}
+	return c
+}
+
+// Plenty is a number of emails a month that no test uses up which is not about it.
+const Plenty = 1_000_000
+
+// HasExtra gives an organization of the hosted service something that is paid beside its plan, as
+// it stands in the main database once it is paid for (PAY-R17). until is when it ends, for one
+// that was stopped, and the zero time for one that goes on. An extra that is there gets these
+// numbers.
+func HasExtra(db *sql.DB, organization, extra string, adds plan.Extra, until time.Time) error {
+	if _, err := db.Exec("INSERT INTO extras (id, name, forms, users, messages, emails) VALUES (?1, ?1, ?2, ?3, ?4, ?5) "+
+		"ON CONFLICT (id) DO UPDATE SET forms = excluded.forms, users = excluded.users, messages = excluded.messages, emails = excluded.emails",
+		extra, adds.Forms, adds.Users, adds.Messages, adds.Emails); err != nil {
+		return fmt.Errorf("the extra %s: %w", extra, err)
+	}
+	var ends any
+	if !until.IsZero() {
+		ends = until.UTC().Format(time.DateTime)
+	}
+	if _, err := db.Exec("INSERT INTO subscription_extras (organization_id, extra, until) VALUES (?, ?, ?) "+
+		"ON CONFLICT (organization_id, extra) DO UPDATE SET until = excluded.until", organization, extra, ends); err != nil {
+		return fmt.Errorf("organization %s has the extra %s: %w", organization, extra, err)
+	}
+	return nil
 }

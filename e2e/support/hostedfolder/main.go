@@ -65,8 +65,8 @@ func each(all []waits, do func(n int, at time.Time, full store.Allowance) error)
 
 // limits are those of the one plan there is.
 type limits struct {
-	Forms, Users, Messages, HeldDays int
-	Notices, WaitlistMail, Agents    bool
+	Forms, Users, Messages, HeldDays, Emails int
+	Agents                                   bool
 }
 
 // made is what a test needs to know of it.
@@ -135,7 +135,7 @@ func (f *folder) fill(want asked) error {
 	for _, id := range []string{first, other} {
 		l, name := want.Limits, strings.ToUpper(id[:1])+id[1:]
 		if _, err := f.main.SetPlan(id, service.PlanChange{Name: &name, First: id == first, Change: plan.Change{Forms: &l.Forms, Users: &l.Users,
-			Messages: &l.Messages, HeldDays: &l.HeldDays, Notices: &l.Notices, WaitlistMail: &l.WaitlistMail, Agents: &l.Agents}}); err != nil {
+			Messages: &l.Messages, HeldDays: &l.HeldDays, Emails: &l.Emails, Agents: &l.Agents}}); err != nil {
 			return err
 		}
 	}

@@ -37,6 +37,7 @@ type filled struct {
 	reset, change, waiting  string // links of ada, and of somebody who is not verified
 	// Two emails of limits to ada that are still to be sent, the second claimed.
 	limit, claimed service.LimitEmail
+	email          service.MonthOf // one that is counted
 }
 
 func aFilledOne(t *testing.T) *filled {
@@ -79,6 +80,13 @@ func aFilledOne(t *testing.T) *filled {
 	w.must(w.AddressLost(f.id, "f-gone", support.SurelyLost))
 	w.except(f.id, planForms(9), noon, "a friend")
 	w.must(w.CopyTally(f.id, "2027-03", service.Tally{Accepted: 1, Held: 1}))
+	w.must(support.HasExtra(w.DB(), f.id, "more", plan.Extra{Emails: 5}, time.Time{}))
+	var left bool
+	f.email, left, err = w.TakeEmail(f.id)
+	w.must(err)
+	if !left {
+		t.Fatal("no email is left")
+	}
 	w.must(w.RoundDone(noon))
 	w.must(w.MailDue(f.id, noon))
 	looks, err := w.ToLookAt()
@@ -113,6 +121,7 @@ func reading() map[string]dbfail.Method[*filled] {
 		"OrganizationOfToken": func(f *filled) error { return third(f.OrganizationOfToken(f.token)) },
 		"Waits":               func(f *filled) error { return second(f.Waits(f.ada.ID)) },
 		"LookAtLink":          func(f *filled) error { return second(f.LookAtLink(f.waiting, service.VerifyEmail)) },
+		"EmailsUsed":          func(f *filled) error { return second(f.EmailsUsed(f.id)) },
 		"Organization":        func(f *filled) error { return second(f.Organization(f.id)) },
 		"Organizations":       func(f *filled) error { return second(f.Organizations()) },
 		"Role":                func(f *filled) error { return second(f.Role(f.id, f.ada.ID)) },
@@ -211,7 +220,7 @@ func writing() map[string]dbfail.Method[*filled] {
 			return second(f.SetPlan(big, service.PlanChange{Change: plan.Change{Forms: ptr(8)}, First: true}))
 		},
 		"SetPlan, a new one": func(f *filled) error {
-			return second(f.SetPlan("new", service.PlanChange{Name: ptr("New"), Change: settings(1, 1, 1, 1, true, true, true), First: true}))
+			return second(f.SetPlan("new", service.PlanChange{Name: ptr("New"), Change: settings(1, 1, 1, 1, 1, true), First: true}))
 		},
 		"SetException": func(f *filled) error {
 			return f.SetException(service.Exception{Organization: f.id, Exception: plan.Exception{Change: planForms(5), LastDay: noon}, Why: "x"})
@@ -223,10 +232,12 @@ func writing() map[string]dbfail.Method[*filled] {
 			of := service.MonthOf{Organization: f.id, Month: "2027-03"}
 			return f.CopyTallies(map[service.MonthOf]service.Tally{of: {Accepted: 9, Held: 9}})[f.id]
 		},
-		"RoundDone": func(f *filled) error { return f.RoundDone(noon.Add(time.Hour)) },
-		"LookedAt":  func(f *filled) error { return f.LookedAt(f.look) },
-		"MailDue":   func(f *filled) error { return f.MailDue(f.id, noon.Add(-time.Hour)) },
-		"MailSent":  func(f *filled) error { return f.MailSent(f.mail) },
+		"TakeEmail":     func(f *filled) error { return third(f.TakeEmail(f.id)) },
+		"GiveEmailBack": func(f *filled) error { return f.GiveEmailBack(f.email) },
+		"RoundDone":     func(f *filled) error { return f.RoundDone(noon.Add(time.Hour)) },
+		"LookedAt":      func(f *filled) error { return f.LookedAt(f.look) },
+		"MailDue":       func(f *filled) error { return f.MailDue(f.id, noon.Add(-time.Hour)) },
+		"MailSent":      func(f *filled) error { return f.MailSent(f.mail) },
 		"NoteLimit": func(f *filled) error {
 			return f.NoteLimit(service.LimitEmail{Organization: f.id, Month: "2027-03", Kind: service.OverLimit, Limit: 9}, []string{f.ada.ID}, false)
 		},

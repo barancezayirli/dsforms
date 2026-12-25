@@ -78,7 +78,7 @@ func TestAServiceIsNotOpenUntilItHasAPlan(t *testing.T) { // ORG-AC16, ORG-D10
 	_, err = w.CreateOrganization("Boxworks", ada.ID)
 	is(t, "ORG-AC16 an organization without a plan", err, service.ErrNotOpen)
 
-	_, err = w.opened().SetPlan(small, service.PlanChange{Name: ptr("Small"), Change: settings(1, 1, 1, 1, true, true, true)})
+	_, err = w.opened().SetPlan(small, service.PlanChange{Name: ptr("Small"), Change: settings(1, 1, 1, 1, 1, true)})
 	w.must(err)
 	if p, err := w.FirstPlan(); err != nil || p.ID != small || !p.First || p.Name != "Small" {
 		t.Errorf("ORG-AC16 with one plan the first one is %+v, %v", p, err)
@@ -141,7 +141,7 @@ func TestOneOrganizationOnTheFirstPlan(t *testing.T) { // ORG-AC35
 func TestANewFirstPlanGivesNobodyASecondFreeOrganization(t *testing.T) { // ORG-AC35, ORG-D11
 	t.Parallel()
 	w := newWorld(t)
-	w.plan("mid", settings(6, 6, 6, 14, true, true, true))
+	w.plan("mid", settings(6, 6, 6, 14, 6, true))
 	ada, omar, mia := w.account("ada"), w.account("omar"), w.account("mia")
 	paid := w.organization("Paid", ada)
 	w.must(w.PutOnPlan(paid, "mid"))

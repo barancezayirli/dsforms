@@ -38,8 +38,8 @@ func (w *world) inForce(id string) plan.Plan {
 	return p.Plan
 }
 
-func planned(name string, forms, users, messages, days int, notices, mail, agents bool) plan.Plan {
-	return plan.Plan{Name: name, Forms: forms, Users: users, Messages: messages, HeldDays: days, Notices: notices, WaitlistMail: mail, Agents: agents}
+func planned(name string, forms, users, messages, days, emails int, agents bool) plan.Plan {
+	return plan.Plan{Name: name, Forms: forms, Users: users, Messages: messages, HeldDays: days, Emails: emails, Agents: agents}
 }
 
 // TestAPlanHoldsFromTheNextQuestionOn, changed by a command beside the running service. What
@@ -48,10 +48,10 @@ func TestAPlanHoldsFromTheNextQuestionOn(t *testing.T) { // ORG-AC16, ORG-R10
 	t.Parallel()
 	w := bare(t)
 	command := w.opened()
-	w.plan(small, settings(3, 4, 5, 14, true, false, true))
-	w.plan(big, settings(30, 40, 50, 15, false, true, false))
+	w.plan(small, settings(3, 4, 5, 14, 6, true))
+	w.plan(big, settings(30, 40, 50, 15, 0, false))
 	id := w.organization("Boxworks", w.account("ada"))
-	want := planned("The small one", 3, 4, 5, 14, true, false, true)
+	want := planned("The small one", 3, 4, 5, 14, 6, true)
 	same(t, "ORG-AC16 at first", w.inForce(id), want)
 
 	// Each setting by itself, zero and off among them: 0 means none.
@@ -63,8 +63,7 @@ func TestAPlanHoldsFromTheNextQuestionOn(t *testing.T) { // ORG-AC16, ORG-R10
 		"users":       {service.PlanChange{Change: plan.Change{Users: ptr(9)}}, func(p *plan.Plan) { p.Users = 9 }},
 		"messages":    {service.PlanChange{Change: plan.Change{Messages: ptr(1 << 40)}}, func(p *plan.Plan) { p.Messages = 1 << 40 }},
 		"held days":   {service.PlanChange{Change: plan.Change{HeldDays: ptr(7)}}, func(p *plan.Plan) { p.HeldDays = 7 }},
-		"notices":     {service.PlanChange{Change: plan.Change{Notices: ptr(false)}}, func(p *plan.Plan) { p.Notices = false }},
-		"waitlists":   {service.PlanChange{Change: plan.Change{WaitlistMail: ptr(true)}}, func(p *plan.Plan) { p.WaitlistMail = true }},
+		"emails":      {service.PlanChange{Change: plan.Change{Emails: ptr(1 << 40)}}, func(p *plan.Plan) { p.Emails = 1 << 40 }},
 		"agents":      {service.PlanChange{Change: plan.Change{Agents: ptr(false)}}, func(p *plan.Plan) { p.Agents = false }},
 		"its name":    {service.PlanChange{Name: ptr("Starter")}, func(p *plan.Plan) { p.Name = "Starter" }},
 		"two of them": {service.PlanChange{Change: plan.Change{Forms: ptr(8), Users: ptr(6)}}, func(p *plan.Plan) { p.Forms, p.Users = 8, 6 }},
@@ -78,7 +77,7 @@ func TestAPlanHoldsFromTheNextQuestionOn(t *testing.T) { // ORG-AC16, ORG-R10
 	plans, err := w.Plans()
 	w.must(err)
 	same(t, "ORG-AC16 every plan", plans, []service.Plan{
-		{ID: big, Plan: planned("The big one", 30, 40, 50, 15, false, true, false)},
+		{ID: big, Plan: planned("The big one", 30, 40, 50, 15, 0, false)},
 		{ID: small, Plan: want, First: true},
 	})
 }
@@ -86,7 +85,7 @@ func TestAPlanHoldsFromTheNextQuestionOn(t *testing.T) { // ORG-AC16, ORG-R10
 func TestAPlanThatIsRefusedChangesNothing(t *testing.T) { // ORG-AC16
 	t.Parallel()
 	w := newWorld(t)
-	all := settings(1, 2, 3, 4, true, true, true)
+	all := settings(1, 2, 3, 4, 5, true)
 	without := func(leave func(*plan.Change)) plan.Change { c := all; leave(&c); return c }
 	name := ptr("New")
 	for what, tc := range map[string]struct {
@@ -102,8 +101,7 @@ func TestAPlanThatIsRefusedChangesNothing(t *testing.T) { // ORG-AC16
 		"new, no users":      {"new", service.PlanChange{Name: name, Change: without(func(c *plan.Change) { c.Users = nil })}, "users"},
 		"new, no messages":   {"new", service.PlanChange{Name: name, Change: without(func(c *plan.Change) { c.Messages = nil })}, "messages"},
 		"new, no held days":  {"new", service.PlanChange{Name: name, Change: without(func(c *plan.Change) { c.HeldDays = nil })}, "held days"},
-		"new, no notices":    {"new", service.PlanChange{Name: name, Change: without(func(c *plan.Change) { c.Notices = nil })}, "notices"},
-		"new, no waitlists":  {"new", service.PlanChange{Name: name, Change: without(func(c *plan.Change) { c.WaitlistMail = nil })}, "waitlist mail"},
+		"new, no emails":     {"new", service.PlanChange{Name: name, Change: without(func(c *plan.Change) { c.Emails = nil })}, "emails"},
 		"new, no agents":     {"new", service.PlanChange{Name: name, Change: without(func(c *plan.Change) { c.Agents = nil }), First: true}, "agents"},
 		"new, below zero":    {"new", service.PlanChange{Name: name, Change: without(func(c *plan.Change) { c.Messages = ptr(-1) })}, "messages"},
 		"an id with a blank": {"a b", service.PlanChange{Name: name, Change: all}, "a b"},
@@ -116,8 +114,8 @@ func TestAPlanThatIsRefusedChangesNothing(t *testing.T) { // ORG-AC16
 	plans, err := w.Plans()
 	w.must(err)
 	same(t, "ORG-AC16 the plans", plans, []service.Plan{
-		{ID: big, Plan: planned("The big one", 30, 40, 50, 14, true, true, true)},
-		{ID: small, Plan: planned("The small one", 3, 4, 5, 14, true, true, true), First: true},
+		{ID: big, Plan: planned("The big one", 30, 40, 50, 14, 60, true)},
+		{ID: small, Plan: planned("The small one", 3, 4, 5, 14, 6, true), First: true},
 	})
 }
 
@@ -140,7 +138,7 @@ func TestAnotherPlanBecomesTheFirst(t *testing.T) { // ORG-AC16
 	for _, p := range plans {
 		same(t, "ORG-AC16 "+p.ID+" is the first one", p.First, p.ID == big)
 	}
-	w.plan("new", settings(1, 1, 1, 1, true, true, true))
+	w.plan("new", settings(1, 1, 1, 1, 1, true))
 	first, err := w.FirstPlan()
 	w.must(err)
 	same(t, "ORG-AC16 after a third was made the first one", first.ID, big)
@@ -159,7 +157,7 @@ func TestAnExceptionIsForOneOrganizationUntilItsLastDay(t *testing.T) { // ORG-A
 	forms(3, "without one")
 	w.except(one, plan.Change{Forms: ptr(9), Agents: ptr(false)}, last, "their campaign")
 	forms(9, "with one")
-	same(t, "ORG-AC17 all of it", w.inForce(one), planned("The small one", 9, 4, 5, 14, true, true, false))
+	same(t, "ORG-AC17 all of it", w.inForce(one), planned("The small one", 9, 4, 5, 14, 6, false))
 	_, err := w.SetPlan(small, service.PlanChange{Change: plan.Change{Users: ptr(6)}})
 	w.must(err)
 	same(t, "ORG-AC17 the rest is the plan's", w.inForce(one).Users, 6)
@@ -180,7 +178,7 @@ func TestAnExceptionIsForOneOrganizationUntilItsLastDay(t *testing.T) { // ORG-A
 	forms(3, "with another in its place")
 	same(t, "ORG-AC17 people with the other", w.inForce(one).Users, 8)
 	w.must(w.PutOnPlan(one, big))
-	same(t, "ORG-AC17 it stays with another plan", w.inForce(one), planned("The big one", 30, 8, 50, 14, true, true, true))
+	same(t, "ORG-AC17 it stays with another plan", w.inForce(one), planned("The big one", 30, 8, 50, 14, 60, true))
 	w.must(w.EndException(one))
 	same(t, "ORG-AC17 when it was taken away", w.inForce(one).Users, 40)
 	is(t, "ORG-AC17 taking away none", w.EndException(one), service.ErrNotFound)
@@ -246,13 +244,15 @@ func TestWhatIsBrokenInTheDataIsAnError(t *testing.T) { // ORG-AC17, ORG-AC16
 		"too many days of an exception":       {"exceptions", "3333", "99999"},
 		"a number of a plan below zero":       {"plans", "1234", "-1"},
 		"a number of a plan that is none":     {"plans", "1234", "many"},
+		"emails of a plan below zero":         {"plans", "5678", "-1"},
+		"emails of an exception below zero":   {"exceptions", "2222", "-1"},
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
 			w := bare(t)
-			w.plan(small, settings(3, 1234, 5, 14, true, true, true))
+			w.plan(small, settings(3, 1234, 5, 14, 5678, true))
 			one, other := w.organization("One", w.account("ada")), w.organization("Other", w.account("omar"))
-			w.except(one, plan.Change{Forms: ptr(4711), HeldDays: ptr(3333)}, time.Date(2027, time.March, 31, 0, 0, 0, 0, time.UTC), "x")
+			w.except(one, plan.Change{Forms: ptr(4711), HeldDays: ptr(3333), Emails: ptr(2222)}, time.Date(2027, time.March, 31, 0, 0, 0, 0, time.UTC), "x")
 			column := columnWith(t, w.DB(), tc.table, tc.from, one)
 			if _, err := w.DB().Exec("UPDATE "+tc.table+" SET "+column+" = replace("+column+", ?, ?)", tc.from, tc.to); err != nil {
 				return // the database refuses it

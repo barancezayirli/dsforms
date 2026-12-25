@@ -184,7 +184,7 @@ func (h *WaitlistHandler) NewPage(w http.ResponseWriter, r *http.Request) {
 
 func (h *WaitlistHandler) newWaitlist(w http.ResponseWriter, r *http.Request, typed store.Waitlist) waitlistFormData {
 	data := waitlistFormData{PageData: h.Shell(w, r, "New waitlist", "waitlists"), Waitlist: typed, BaseURL: h.BaseURL, New: true}
-	box, degraded := h.noEmail(r, hasWaitlistMail, noConfirmation)
+	box, degraded := h.noEmail(r, noConfirmation)
 	data.MailBox, data.Degraded = box, data.Degraded || degraded
 	return data
 }
@@ -264,7 +264,7 @@ func (h *WaitlistHandler) settings(w http.ResponseWriter, r *http.Request, typed
 		data.People = unknownFigure
 	}
 	data.Waiting = waiting
-	box, degraded := h.noEmail(r, hasWaitlistMail, noConfirmation)
+	box, degraded := h.noEmail(r, noConfirmation)
 	data.MailBox = box
 	data.Degraded = data.Degraded || degraded || data.People == unknownFigure
 	return data

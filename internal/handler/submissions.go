@@ -237,7 +237,7 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 		// Whoever may not see the form's address reads none, so it is read here.
 		kept, err := h.Store.GetForm(formID)
 		data.Degraded = logged("admin: the address of "+formID, err) || data.Degraded
-		return may.Notices && kept.EmailTo != "" && emailGoes(h.Consents, kept.EmailTo, oldest())
+		return may.Emails > 0 && kept.EmailTo != "" && emailGoes(h.Consents, kept.EmailTo, oldest())
 	}
 	waitingSince := func() time.Time {
 		oldest, err := h.Store.OldestWaiting(formID)
@@ -251,7 +251,7 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 	missed := func() bool {
 		may, err := h.Plan.InForce()
 		data.Degraded = logged("admin: what is in force for "+formID, err) || data.Degraded
-		return err == nil && mails(may, func() time.Time { return since })
+		return err == nil && h.emailsLeft(1) && mails(may, func() time.Time { return since })
 	}
 	came, read := h.cameIn(r, formID, "", missed, func(user string, joined func() (time.Time, error), now time.Time) (store.CameIn, error) {
 		told, err := h.Store.TellCameIn(formID, "", user, joined, now)

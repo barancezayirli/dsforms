@@ -29,16 +29,16 @@ type PlanChange struct {
 var planID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 // planColumns are of a table that is named p.
-const planColumns = "p.id, p.name, p.forms, p.users, p.messages, p.held_days, p.notices, p.waitlist_mail, p.agents, p.first"
+const planColumns = "p.id, p.name, p.forms, p.users, p.messages, p.held_days, p.emails, p.agents, p.first"
 
 // into is where planColumns are read to.
 func (p *Plan) into() []any {
-	return []any{&p.ID, &p.Name, &p.Forms, &p.Users, &p.Messages, &p.HeldDays, &p.Notices, &p.WaitlistMail, &p.Agents, &p.First}
+	return []any{&p.ID, &p.Name, &p.Forms, &p.Users, &p.Messages, &p.HeldDays, &p.Emails, &p.Agents, &p.First}
 }
 
 // sound refuses a plan as it was read, when a number of it is none that can be set.
 func (p Plan) sound() error {
-	numbers := plan.Change{Forms: &p.Forms, Users: &p.Users, Messages: &p.Messages, HeldDays: &p.HeldDays}
+	numbers := plan.Change{Forms: &p.Forms, Users: &p.Users, Messages: &p.Messages, HeldDays: &p.HeldDays, Emails: &p.Emails}
 	if err := numbers.Check(); err != nil {
 		return fmt.Errorf("plan %q as it is kept: %w", p.ID, err)
 	}
@@ -68,11 +68,11 @@ func (m *Main) SetPlan(id string, c PlanChange) (Plan, error) {
 			}
 			set.First = true
 		}
-		_, err = tx.Exec("INSERT INTO plans (id, name, forms, users, messages, held_days, notices, waitlist_mail, agents, first) "+
-			"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, forms = excluded.forms, "+
-			"users = excluded.users, messages = excluded.messages, held_days = excluded.held_days, notices = excluded.notices, "+
-			"waitlist_mail = excluded.waitlist_mail, agents = excluded.agents, first = excluded.first",
-			set.ID, set.Name, set.Forms, set.Users, set.Messages, set.HeldDays, set.Notices, set.WaitlistMail, set.Agents, set.First)
+		_, err = tx.Exec("INSERT INTO plans (id, name, forms, users, messages, held_days, emails, agents, first) "+
+			"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, forms = excluded.forms, "+
+			"users = excluded.users, messages = excluded.messages, held_days = excluded.held_days, "+
+			"emails = excluded.emails, agents = excluded.agents, first = excluded.first",
+			set.ID, set.Name, set.Forms, set.Users, set.Messages, set.HeldDays, set.Emails, set.Agents, set.First)
 		return err
 	})
 	if err != nil {
@@ -203,12 +203,12 @@ func (m *Main) SetException(e Exception) error {
 	if _, err := plan.NewException(e.Change, e.LastDay); err != nil {
 		return fmt.Errorf("set exception: %w", err)
 	}
-	res, err := m.db.Exec("INSERT INTO exceptions (organization_id, forms, users, messages, held_days, notices, waitlist_mail, agents, why, last_day) "+
-		"SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM organizations WHERE id = ? "+
+	res, err := m.db.Exec("INSERT INTO exceptions (organization_id, forms, users, messages, held_days, emails, agents, why, last_day) "+
+		"SELECT id, ?, ?, ?, ?, ?, ?, ?, ? FROM organizations WHERE id = ? "+
 		"ON CONFLICT (organization_id) DO UPDATE SET forms = excluded.forms, users = excluded.users, messages = excluded.messages, "+
-		"held_days = excluded.held_days, notices = excluded.notices, waitlist_mail = excluded.waitlist_mail, "+
+		"held_days = excluded.held_days, emails = excluded.emails, "+
 		"agents = excluded.agents, why = excluded.why, last_day = excluded.last_day",
-		e.Forms, e.Users, e.Messages, e.HeldDays, e.Notices, e.WaitlistMail, e.Agents, e.Why,
+		e.Forms, e.Users, e.Messages, e.HeldDays, e.Emails, e.Agents, e.Why,
 		e.LastDay.UTC().Format(time.DateOnly), e.Organization)
 	if err := dbconn.Reached(res, err, noOrganization(e.Organization)); err != nil {
 		return fmt.Errorf("set exception: %w", err)
@@ -225,7 +225,7 @@ func (m *Main) EndException(organization string) error {
 	return nil
 }
 
-const exceptionColumns = "e.forms, e.users, e.messages, e.held_days, e.notices, e.waitlist_mail, e.agents, e.last_day"
+const exceptionColumns = "e.forms, e.users, e.messages, e.held_days, e.emails, e.agents, e.last_day"
 
 // keptException is exceptionColumns as they are read.
 type keptException struct {
@@ -235,7 +235,7 @@ type keptException struct {
 
 func (k *keptException) into() []any {
 	c := &k.change
-	return []any{&c.Forms, &c.Users, &c.Messages, &c.HeldDays, &c.Notices, &c.WaitlistMail, &c.Agents, &k.lastDay}
+	return []any{&c.Forms, &c.Users, &c.Messages, &c.HeldDays, &c.Emails, &c.Agents, &k.lastDay}
 }
 
 // exception is what was read, or why it can't be one.
@@ -266,15 +266,21 @@ func (m *Main) Exceptions() ([]Exception, error) {
 	return out, nil
 }
 
-// Agreed is what an organization's plan has without its exception, and the last day of the
+// Agreed is what an organization's plan and extras have without its exception, and the last day of the
 // exception, zero without one: what a page names of one. Its reason is not read.
 func (m *Main) Agreed(organization string) (plan.Plan, time.Time, error) {
 	var p Plan
-	var day string
-	err := m.db.QueryRow("SELECT "+planColumns+", COALESCE(e.last_day, '') FROM organizations o JOIN plans p ON p.id = o.plan "+
-		"LEFT JOIN exceptions e ON e.organization_id = o.id WHERE o.id = ?", organization).Scan(append(p.into(), &day)...)
+	var day, had string
+	now := m.now()
+	err := m.db.QueryRow("SELECT "+planColumns+", COALESCE(e.last_day, ''), "+hadExtras+" FROM organizations o JOIN plans p ON p.id = o.plan "+
+		"LEFT JOIN exceptions e ON e.organization_id = o.id WHERE o.id = ?",
+		dbconn.Timestamp(now), organization).Scan(append(p.into(), &day, &had)...)
 	if err == nil {
 		err = p.sound()
+	}
+	var extras []plan.Extra
+	if err == nil {
+		extras, err = readExtras(had)
 	}
 	var last time.Time
 	if err == nil && day != "" {
@@ -283,10 +289,10 @@ func (m *Main) Agreed(organization string) (plan.Plan, time.Time, error) {
 	if err != nil {
 		return plan.Plan{}, time.Time{}, fmt.Errorf("what was agreed with organization %q: %w", organization, err)
 	}
-	return p.Plan, last, nil
+	return plan.Effective(p.Plan, extras, plan.Exception{}, now).Plan, last, nil
 }
 
-// InForce is what an organization may use now: its plan with its exception. One that is
+// InForce is what an organization may use now: its plan and extras, with its exception. One that is
 // broken in the data is an error.
 func (m *Main) InForce(organization string) (plan.InForce, error) {
 	return m.inForce(m.db.QueryRow, organization)
@@ -297,13 +303,19 @@ func (m *Main) inForce(row func(string, ...any) *sql.Row, organization string) (
 	var p Plan
 	var kept keptException
 	var excepted bool
-	err := row("SELECT "+planColumns+", e.organization_id IS NOT NULL, "+exceptionColumns+
+	var had string
+	now := m.now()
+	err := row("SELECT "+planColumns+", "+hadExtras+", e.organization_id IS NOT NULL, "+exceptionColumns+
 		" FROM organizations o JOIN plans p ON p.id = o.plan LEFT JOIN exceptions e ON e.organization_id = o.id WHERE o.id = ?",
-		organization).Scan(append(append(p.into(), &excepted), kept.into()...)...)
+		dbconn.Timestamp(now), organization).Scan(append(append(p.into(), &had, &excepted), kept.into()...)...)
 	if err != nil {
 		return plan.InForce{}, fmt.Errorf("what is in force for organization %q: %w", organization, err)
 	}
 	if err := p.sound(); err != nil {
+		return plan.InForce{}, fmt.Errorf("what is in force for organization %q: %w", organization, err)
+	}
+	extras, err := readExtras(had)
+	if err != nil {
 		return plan.InForce{}, fmt.Errorf("what is in force for organization %q: %w", organization, err)
 	}
 	var e plan.Exception
@@ -312,5 +324,5 @@ func (m *Main) inForce(row func(string, ...any) *sql.Row, organization string) (
 			return plan.InForce{}, err
 		}
 	}
-	return plan.Effective(p.Plan, e, m.now()), nil
+	return plan.Effective(p.Plan, extras, e, now), nil
 }

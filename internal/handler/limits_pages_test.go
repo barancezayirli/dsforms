@@ -27,7 +27,8 @@ type aPlan struct {
 	asked  []string
 	forms  int // more than the one
 
-	noNotices, noWaitlistMail bool
+	noEmails   bool // else it has ten a month
+	usedEmails int
 }
 
 func (p *aPlan) ask(what string) error {
@@ -47,12 +48,16 @@ func (p *aPlan) More() (More, error) {
 }
 
 func (p *aPlan) InForce() (plan.InForce, error) {
-	return plan.InForce{Plan: plan.Plan{Forms: 1 + p.forms, Messages: 1, Notices: !p.noNotices, WaitlistMail: !p.noWaitlistMail}}, p.ask("in force")
+	has := plan.Plan{Forms: 1 + p.forms, Messages: 1, Emails: 10}
+	if p.noEmails {
+		has.Emails = 0
+	}
+	return plan.InForce{Plan: has}, p.ask("in force")
 }
 
 func (p *aPlan) Room(limit plan.Limit) (plan.Room, error) {
 	may, _ := p.InForce()
-	return may.Room(limit, plan.Usage{Forms: 1, Messages: 1}), p.ask("room")
+	return may.Room(limit, plan.Usage{Forms: 1, Messages: 1, Emails: p.usedEmails}), p.ask("room")
 }
 
 func (p *aPlan) Now() time.Time { return p.now }
@@ -177,13 +182,13 @@ func TestWhatCameInIsAskedForAPageThatIsSeen(t *testing.T) { // ORG-AC20, ORG-R1
 
 // TestTheBoxOfWhatWaitsSaysWhetherItIsWhole: with a part of the plan unread the box stands
 // with what is known.
-func TestTheBoxOfWhatWaitsSaysWhetherItIsWhole(t *testing.T) { // ORG-AC20, ORG-R13
+func TestTheBoxOfWhatWaitsSaysWhetherItIsWhole(t *testing.T) { // ORG-AC20, ORG-R13, PAY-AC19
 	t.Parallel()
 	now := time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
 	until := time.Date(2027, 1, 20, 0, 0, 0, 0, time.UTC)
 	days := []store.WaitingDay{{WaitlistID: "w", Came: now, Until: until, Count: 2}}
 	tally := func(string) (store.Tally, error) { return store.Tally{Accepted: 1}, nil }
-	mails := func(may plan.InForce) bool { return may.WaitlistMail }
+	mails := func(may plan.InForce) bool { return may.Emails > 0 }
 	for _, broken := range []string{"", "in force", "more"} {
 		box, whole := onTheService(&aPlan{now: now, broken: broken}).waits(ofAnOwner(nil), tally, days, mails)
 		_, words := drawnBox(t, box)
@@ -192,8 +197,12 @@ func TestTheBoxOfWhatWaitsSaysWhetherItIsWhole(t *testing.T) { // ORG-AC20, ORG-
 			t.Errorf("with %q unread it is whole: %v, and reads %q", broken, whole, words)
 		}
 	}
+	box, whole := onTheService(&aPlan{now: now, usedEmails: 10}).waits(ofAnOwner(nil), tally, days, mails)
+	if _, words := drawnBox(t, box); !whole || strings.Contains(words, "get their email") {
+		t.Errorf("PAY-AC19 with all emails of the month used it is whole: %v, and reads %q", whole, words)
+	}
 	unread := func(string) (store.Tally, error) { return store.Tally{}, errPlanUnread }
-	box, whole := onTheService(&aPlan{now: now}).Waiting(ofAnOwner(nil), unread, days)
+	box, whole = onTheService(&aPlan{now: now}).Waiting(ofAnOwner(nil), unread, days)
 	if _, words := drawnBox(t, box); whole || strings.Contains(words, "used") {
 		t.Errorf("a month that can't be read is whole: %v, and reads %q", whole, words)
 	}

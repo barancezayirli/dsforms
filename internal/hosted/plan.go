@@ -98,11 +98,7 @@ func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 	if missing("what was agreed", err) {
 		agreed, last = may.Plan, time.Time{}
 	}
-	var extras int
-	d.Lines, extras = lines(may.Plan, agreed)
-	if extras > 0 {
-		d.Has += ", with extras"
-	}
+	d.Lines = lines(may.Plan, agreed)
 	if changed := changes(may.Plan, agreed); len(changed) > 0 {
 		d.Agreed = "You have " + sqlfile.List(changed) + ", agreed with us until " + handler.DaySince(last, now) + "."
 	}
@@ -121,28 +117,19 @@ func fill(row *handler.PlanRow, room plan.Room, over bool) {
 	}
 }
 
-// lines are what the plan has, with what is more than agreed marked, and how many are.
-func lines(has, agreed plan.Plan) (all []handler.PlanLine, extras int) {
+// lines are what the organization has, with what its exception gives beyond its plan and
+// extras marked.
+func lines(has, without plan.Plan) []handler.PlanLine {
 	number := func(n, usual int, one, many string) handler.PlanLine {
-		return handler.PlanLine{Text: handler.Counted(n, one, many), In: n > 0, Extra: n > usual}
+		return handler.PlanLine{Text: handler.Counted(n, one, many), In: n > 0, Agreed: n > usual}
 	}
-	on := func(text string, is, usual bool) handler.PlanLine {
-		return handler.PlanLine{Text: text, In: is, Extra: is && !usual}
+	return []handler.PlanLine{
+		number(has.Forms, without.Forms, "form", "forms"),
+		number(has.Users, without.Users, "user", "users"),
+		number(has.Messages, without.Messages, "submission a month", "submissions a month"),
+		number(has.Emails, without.Emails, "email a month", "emails a month"),
+		{Text: "Agents", In: has.Agents, Agreed: has.Agents && !without.Agents},
 	}
-	all = []handler.PlanLine{
-		number(has.Forms, agreed.Forms, "form", "forms"),
-		number(has.Users, agreed.Users, "user", "users"),
-		number(has.Messages, agreed.Messages, "submission a month", "submissions a month"),
-		on("Emails for new messages", has.Notices, agreed.Notices),
-		on("Emails to waitlists", has.WaitlistMail, agreed.WaitlistMail),
-		on("Agents", has.Agents, agreed.Agents),
-	}
-	for _, one := range all {
-		if one.Extra {
-			extras++
-		}
-	}
-	return all, extras
 }
 
 // changes names each thing that the organization has otherwise than its plan.
@@ -158,16 +145,12 @@ func changes(has, agreed plan.Plan) (all []string) {
 	if has.HeldDays != agreed.HeldDays {
 		all = append(all, "spam held for "+handler.Counted(has.HeldDays, "day", "days")+" instead of "+sender.Count(agreed.HeldDays))
 	}
-	on := func(is, usual bool, what string) {
-		switch {
-		case is && !usual:
-			all = append(all, what)
-		case !is && usual:
-			all = append(all, "no "+what)
-		}
+	number(has.Emails, agreed.Emails, "email a month", "emails a month")
+	switch {
+	case has.Agents && !agreed.Agents:
+		all = append(all, "agents")
+	case !has.Agents && agreed.Agents:
+		all = append(all, "no agents")
 	}
-	on(has.Notices, agreed.Notices, "emails for new messages")
-	on(has.WaitlistMail, agreed.WaitlistMail, "emails to waitlists")
-	on(has.Agents, agreed.Agents, "agents")
 	return all
 }

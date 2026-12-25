@@ -17,6 +17,7 @@ import (
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // The plan's page (T12 of phase 2), over a real main database and a real file of messages.
@@ -41,11 +42,11 @@ func (o *team) has(name string, c plan.Change) {
 // small is a plan with these numbers, and 14 days for a held message.
 func small(forms, users, messages int) plan.Change { return AllOn(forms, users, messages, 14) }
 
-// AllOn is a plan with these numbers, and with everything that is on or off on, for the tests
-// from outside of this package too.
+// AllOn is a plan with these numbers, more emails than any test sends, and with everything that
+// is on or off on, for the tests from outside of this package too.
 func AllOn(forms, users, messages, days int) plan.Change {
-	yes := true
-	return plan.Change{Forms: &forms, Users: &users, Messages: &messages, HeldDays: &days, Notices: &yes, WaitlistMail: &yes, Agents: &yes}
+	emails := support.Plenty
+	return support.SwitchedOn(plan.Change{Forms: &forms, Users: &users, Messages: &messages, HeldDays: &days, Emails: &emails})
 }
 
 // excepts agrees on something else until a day.
@@ -284,23 +285,20 @@ func TestWhatThePlanHasInWords(t *testing.T) { // ORG-AC17, plan.usage.small
 	o := newTeam(t)
 	o.on("2026-12-22T09:00:00Z")
 	no := regexp.MustCompile(`(?i)\bnot\b|\bno\b`)
-	yes, none := true, false
-	for of, set := range map[string]func(c *plan.Change, on *bool){
-		"Emails for new messages": func(c *plan.Change, on *bool) { c.Notices = on },
-		"Emails to waitlists":     func(c *plan.Change, on *bool) { c.WaitlistMail = on },
-		"Agents":                  func(c *plan.Change, on *bool) { c.Agents = on },
-	} {
-		for _, on := range []*bool{&yes, &none} {
+	for _, agents := range []bool{true, false} {
+		for emails, says := range map[int]string{0: "", 1: "1 email a month", 2500: "2,500 emails a month"} {
 			c := small(5, 3, 1000)
-			set(&c, on)
+			c.Agents, c.Emails = &agents, &emails
 			o.has("Small", c)
 			p := o.planPage()
-			for _, line := range []string{"Emails for new messages", "Emails to waitlists", "Agents"} {
-				words, want := p.line(t, line), line != of || *on
+			for line, want := range map[string]bool{"Agents": agents, "email": emails > 0} {
+				words := p.line(t, line)
 				if no.MatchString(words) == want || len(words) <= len(line) {
-					t.Errorf("ORG-AC17 with %s %v the line of %s reads %q, which does not say in words that it is %v", of, *on, line, words, want)
+					t.Errorf("ORG-AC17 with agents %v and %d emails the line of %s reads %q, which does not say in words that it is %v", agents, emails, line, words, want)
 				}
 			}
+			p.has(t, "PAY-R17", says)
+			p.hasNot(t, "PAY-R17", `(?i)emails (for new messages|to waitlists)`)
 		}
 	}
 }
@@ -416,8 +414,8 @@ func TestNoneOfSomethingIsNotIncluded(t *testing.T) { // ORG-AC17, plan.usage.sm
 				t.Errorf("ORG-AC17 the plan has none, and a line with a tick reads %q", readable(item))
 			}
 		}
-		if ticked != 5 { // two numbers, and the three that are on
-			t.Errorf("ORG-AC17 %d lines have a tick, want 5: %s", ticked, p.words)
+		if ticked != 4 { // two numbers, that of the emails, and the agents
+			t.Errorf("ORG-AC17 %d lines have a tick, want 4: %s", ticked, p.words)
 		}
 		for _, one := range c.rest {
 			if line := p.line(t, one); strings.Contains(line, "not included") {
@@ -486,7 +484,8 @@ func TestThePlansPageSaysWhatWaits(t *testing.T) { // ORG-AC17, ORG-AC20, ORG-R1
 	o.planPage().has(t, "ORG-D3 two days before", "3 messages are deleted in 2 days")
 }
 
-// TestAnExceptionIsNamed: what is different, and until when. What is more is marked as extra.
+// TestAnExceptionIsNamed: what is different, and until when. What is more is marked as agreed,
+// and never as an extra: that is something else, which is paid.
 func TestAnExceptionIsNamed(t *testing.T) { // ORG-AC17, ORG-D6, plan.usage.exception
 	t.Parallel()
 	n := func(n int) *int { return &n }
@@ -495,16 +494,17 @@ func TestAnExceptionIsNamed(t *testing.T) { // ORG-AC17, ORG-D6, plan.usage.exce
 		change       plan.Change
 		until, today string
 		says, none   []string
-		extras       int
+		marked       int
 	}{
 		"more forms": {plan.Change{Forms: n(8)}, "2027-03-31", "2026-12-22", []string{"8 forms instead of 5", "March 31", "3 users"}, []string{`instead of 3\b`, `instead of 1,000`}, 1},
 		"more of everything": {plan.Change{Forms: n(8), Users: n(7), Messages: n(2500), HeldDays: n(60)}, "2027-03-31", "2026-12-22",
 			[]string{"8 forms instead of 5", "7 users instead of 3", "2,500 submissions a month instead of 1,000", "60 days instead of 14", "March 31"}, nil, 3},
 		"fewer users, more forms": {plan.Change{Forms: n(8), Users: n(1)}, "2027-03-31", "2026-12-22", []string{"8 forms instead of 5", "1 user instead of 3"}, nil, 1},
 		"fewer alone":             {plan.Change{Users: n(2)}, "2027-03-31", "2026-12-22", []string{"2 users instead of 3"}, nil, 0},
-		"less of everything":      {plan.Change{Forms: n(2), Users: n(1), Messages: n(400), HeldDays: n(7), Notices: &no}, "2027-03-31", "2026-12-22", []string{"2 forms instead of 5", "400 submissions a month instead of 1,000", "7 days instead of 14"}, nil, 0},
+		"less of everything":      {plan.Change{Forms: n(2), Users: n(1), Messages: n(400), HeldDays: n(7), Emails: n(0)}, "2027-03-31", "2026-12-22", []string{"2 forms instead of 5", "400 submissions a month instead of 1,000", "7 days instead of 14", "0 emails a month instead of 80"}, nil, 0},
+		"more emails":             {plan.Change{Emails: n(1200)}, "2027-03-31", "2026-12-22", []string{"1,200 emails a month instead of 80", "March 31"}, nil, 1},
 		"agents too":              {plan.Change{Agents: &yes}, "2027-03-31", "2026-12-22", []string{"March 31"}, nil, 1},
-		"the same as the plan":    {plan.Change{Forms: n(5), Notices: &yes}, "2027-03-31", "2026-12-22", nil, []string{`instead of`, `March 31`}, 0},
+		"the same as the plan":    {plan.Change{Forms: n(5), Emails: n(80)}, "2027-03-31", "2026-12-22", nil, []string{`instead of`, `March 31`}, 0},
 		"part of it the same":     {plan.Change{Forms: n(5), Users: n(4)}, "2027-03-31", "2026-12-22", []string{"4 users instead of 3"}, []string{`forms instead`}, 1},
 		"until next year but one": {plan.Change{Forms: n(8)}, "2028-03-31", "2026-12-22", []string{"March 31, 2028"}, nil, 1},
 		"on its last day":         {plan.Change{Forms: n(8)}, "2026-12-22", "2026-12-22", []string{"8 forms instead of 5", "December 22"}, nil, 1},
@@ -515,17 +515,18 @@ func TestAnExceptionIsNamed(t *testing.T) { // ORG-AC17, ORG-D6, plan.usage.exce
 			o := newTeam(t)
 			o.on(c.today + "T23:30:00Z")
 			has := small(5, 3, 1000)
-			has.Agents = &no
+			has.Agents, has.Emails = &no, n(80)
 			o.has("Small", has)
 			o.excepts(c.until, c.change)
 			p := o.planPage()
 			p.has(t, "ORG-D6", c.says...)
 			p.hasNot(t, "ORG-D6", append(c.none, `(?i)\bagreed\b.*\bon December\b`)...)
-			if is := len(regexp.MustCompile(`(?i)\bextra\b`).FindAllString(p.words, -1)); is != c.extras {
-				t.Errorf("ORG-D6 %d things are marked as extra, want %d: %s", is, c.extras, p.words)
+			p.hasNot(t, "PAY-AC17, design §3", `(?i)\bextras?\b`)
+			if is := len(regexp.MustCompile(`(?i)\bagreed\b`).FindAllString(p.words, -1)) - strings.Count(p.words, "agreed with us"); is != c.marked {
+				t.Errorf("ORG-D6 %d things are marked as agreed, want %d: %s", is, c.marked, p.words)
 			}
 			if what == "agents too" {
-				if line := p.line(t, "Agents"); !strings.Contains(line, "extra") || regexp.MustCompile(`(?i)\bnot\b`).MatchString(line) {
+				if line := p.line(t, "Agents"); !strings.Contains(line, "agreed") || regexp.MustCompile(`(?i)\bnot\b`).MatchString(line) {
 					t.Errorf("ORG-D6 agents came with the exception, and their line reads %q", line)
 				}
 			}

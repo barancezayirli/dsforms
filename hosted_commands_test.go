@@ -13,7 +13,7 @@ import (
 func TestThePlansOfTheServiceInTheProgram(t *testing.T) { // ORG-AC16, ORG-AC29
 	t.Parallel()
 	built := forAnyFolder(t)
-	set := []string{"plan", "set", "small", "name=Small", "forms=3", "users=2", "messages=70", "held-days=9", "notices=yes", "waitlist-mail=no", "agents=yes"}
+	set := []string{"plan", "set", "small", "name=Small", "forms=3", "users=2", "messages=70", "held-days=9", "emails=40", "agents=yes"}
 
 	t.Run("on the hosted service", func(t *testing.T) {
 		t.Parallel()

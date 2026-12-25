@@ -18,6 +18,7 @@ import (
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/dirstate"
 	"github.com/barancezayirli/formward/internal/ownprocess"
+	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
@@ -139,7 +140,7 @@ func (o *offices) friend(name string) access.User {
 // What a copy of the main database holds, and what it is stripped of. A new table is in one of
 // the two: does anything in it let somebody in, or do something for them?
 var (
-	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due limit_emails notice_addresses")
+	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due limit_emails notice_addresses extras subscription_extras emails_used")
 	inNone  = strings.Fields("sessions api_tokens oauth_clients oauth_auth_codes oauth_grants oauth_refresh_tokens oauth_looks email_links invites")
 )
 
@@ -182,6 +183,9 @@ func TestNothingInACopyLetsAnybodyIn(t *testing.T) { // ORG-AC31, ORG-R19
 	more, err := o.exception("7")
 	o.must(err)
 	o.must(o.SetException(more))
+	o.must(support.HasExtra(o.DB(), o.box, "email", plan.Extra{Emails: 9}, time.Time{}))
+	_, _, err = o.TakeEmail(o.box)
+	o.must(err)
 	join, _, err := o.CreateInvite(service.Invite{Organization: o.box, Email: o.mia.Username, Role: service.Member, By: o.ada.ID, Until: then.Add(hour)})
 	o.must(err)
 	_, err = o.Join(join, o.mia.ID)

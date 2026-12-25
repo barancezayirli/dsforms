@@ -424,7 +424,7 @@ func (s *story) background() background {
 // allows is how many messages a month Boxworks has.
 func (s *story) allows(messages string) {
 	s.t.Helper()
-	works(s.t, "org", "extra", s.box, "messages="+messages, "until=2030-12-31", "why=zz")
+	works(s.t, "org", "exception", s.box, "messages="+messages, "until=2030-12-31", "why=zz")
 }
 
 // TestAfterARestoreNothingOfTheCopyGoesOut: what was owed when it was made is told to nobody. What

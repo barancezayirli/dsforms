@@ -24,6 +24,18 @@ The other settings of an install hold too, but for `DIGEST_TO`, which is left ou
 would send what every organization holds to one address. Agents need `MCP_ENABLED=true`, and a
 `BASE_URL` with `https://`.
 
+Payments through Stripe take two more, both or neither. Without them the service runs
+as before, with plans set by command.
+
+| Setting | What it is |
+|---|---|
+| `STRIPE_KEY` | Stripe's secret or restricted key: it starts with `sk_` or `rk_`, then `test_` or `live_` |
+| `STRIPE_WEBHOOK_SECRET` | The secret Stripe signs its news with: it starts with `whsec_` |
+
+With only one of them, a value that isn't such a key or secret, or a blank anywhere in
+one, the service does not start. It names the setting and never the value. Nothing is
+sold yet: the pages for choosing and paying are still to come.
+
 ## The first start
 
 New organizations get the plan that is marked as the first one. Until there is one, the
@@ -32,7 +44,7 @@ the plan, without a restart. The numbers here are made up:
 
 ```bash
 formward plan set start name=Start forms=5 users=3 messages=500 held-days=14 \
-  notices=yes waitlist-mail=no agents=yes first=yes
+  emails=200 agents=yes first=yes
 ```
 
 Run every command with the same settings as the service, inside the container for
@@ -45,8 +57,8 @@ formward plan list
 formward plan set <plan> <setting=value>...
 formward org list
 formward org plan <organization> <plan>
-formward org extra <organization> <setting=value>... until=<last day> why=<reason>
-formward org extra <organization> none
+formward org exception <organization> <setting=value>... until=<last day> why=<reason>
+formward org exception <organization> none
 ```
 
 | Setting | What it allows |
@@ -54,8 +66,7 @@ formward org extra <organization> none
 | `forms`, `users` | How many forms, and how many people with the invites that wait |
 | `messages` | How many messages and waitlist sign-ups in a month. Held ones don't count, and as many of them can be read |
 | `held-days` | How long a held message is kept |
-| `notices` | Emails about new messages (yes or no) |
-| `waitlist-mail` | Emails to the people on a waitlist (yes or no) |
+| `emails` | How many emails go out in a month, about new messages and to the people on a waitlist, each to one address |
 | `agents` | Access tokens and connected apps (yes or no) |
 
 - `plan set` changes only what it names. A new plan needs every setting but `first`.
@@ -63,8 +74,26 @@ formward org extra <organization> none
   what is there keeps working, and they can't add more.
 - What comes over the month's number is kept for a month and comes in when there is
   more room.
-- `org extra` gives one organization more, or less, up to and including a last day.
-  Its reason stands in `org list`.
+- `org exception` gives one organization more, or less, up to and including a last
+  day, in place of what its plan has. Its reason stands in `org list`.
+
+## Emails of a month
+
+A plan's `emails` is how many go out in one calendar month (UTC): the emails about new
+messages, the confirmations of sign-ups and each email to a waitlist. The emails the
+service sends for itself (sign-up, password, invite, limits, the link that asks an
+address for its yes) are not counted.
+
+- With all of them used, new messages and sign-ups still arrive, and no email is sent
+  about them, also not later. Chat and webhook notices go on.
+- An email to a waitlist stops at the last one and goes on by itself in the next month,
+  or as soon as there are more.
+- The owners are written to when four fifths are used and when all are.
+- One that was surely not handed to the mail server is not counted.
+- A plan with `emails=0` sends none, and asks no address for its yes.
+
+A database from before gets 1,000 for each plan that had either of the two kinds of
+email, and 0 for one that had neither. Set your own number with `plan set`.
 
 ## Organizations: copying the service and putting one back
 

@@ -471,7 +471,7 @@ func goesOut(t *testing.T, messages int, more ...func(*hostedDeps)) (h *hosted, 
 
 // ofALimit is the subject of the emails that tell an owner of a limit, which are about no message
 // of their own (T14, hosted_mail_plan_test.go).
-var ofALimit = regexp.MustCompile(`(?m)^Subject: .*(?:left this month|waiting for you)\r?$`)
+var ofALimit = regexp.MustCompile(`(?m)^Subject: .*(?:left this month|waiting for you|emails? of [A-Z][a-z]+ (?:is|are) used)\r?$`)
 
 // emailed is how many new emails there are to somebody, or with a word in them. Without a word
 // it is how many tell of a message or a sign-up.
