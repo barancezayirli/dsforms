@@ -163,7 +163,7 @@ func (o *Organization) elsewhere(w http.ResponseWriter, r *http.Request) (c choi
 	case err != nil:
 		o.Broke(w, err)
 	case subscribed(standing, o.Behind.now()):
-		o.back(w, r, o.Root+"/admin/plan", "error", handler.Unmarked(c.organization.Name)+" already has a paid plan.")
+		o.back(w, r, o.Root+"/admin/plan", "error", alreadyPaid(c.organization))
 	case !sold:
 		http.Redirect(w, r, o.Root+"/admin/plan/choose", http.StatusSeeOther)
 	default:
@@ -740,4 +740,9 @@ func (o *Organization) confirmed(r *http.Request, way notedWay) (said string, er
 		said += " " + says
 	}
 	return said, nil
+}
+
+// alreadyPaid is said to whoever would pay for the first time where that was done.
+func alreadyPaid(organization service.Organization) string {
+	return handler.Unmarked(organization.Name) + " already has a paid plan."
 }
