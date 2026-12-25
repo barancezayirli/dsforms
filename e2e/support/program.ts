@@ -56,6 +56,12 @@ export const canBeWrong = (file: string) => [...new Set([...template(file).match
 const saysNothing = /^\s*\/\/|\blog\.Print|\bb\.say\(|\.Header(\(\))?\./;
 
 /**
+ * What stands in quotes on a line of Go. The one word by which something is looked up, as in box["Text"], is said to nobody.
+ * A key where a map is written down is kept, since a page may show it.
+ */
+export const quotedOn = (line: string) => [...line.replace(/(?<=\w)\["\w+"\]/g, '').matchAll(/"([^"]*)"/g)].map((m) => m[1]!);
+
+/**
  * What the pages of these files of internal/hosted say that no template has: all that stands in quotes there and reads as a
  * sentence. A function that gives an email has the words of no page, which the Go tests ask for, nor has a constant for the log.
  */
@@ -66,13 +72,13 @@ export function wordsOfTheService(of: (file: string) => boolean): string[] {
     return go.split('\n').filter((line) => !logged.includes(/^\s*(?:const )?(\w+)\s*=/.exec(line)?.[1] ?? ''));
   });
   const kept = lines.filter((line) => !saysNothing.test(line));
-  return wordy(kept.flatMap((line) => [...line.matchAll(/"([^"]*)"/g)].map((m) => m[1]!)).filter((s) => /^[A-Z ].*[a-z]/.test(s)).flatMap((s) => s.split('%s')));
+  return wordy(kept.flatMap(quotedOn).filter((s) => /^[A-Z ].*[a-z]/.test(s)).flatMap((s) => s.split('%s')));
 }
 
 /** The titles of the pages that are written in internal/hosted, each of a state of its own, with what else stands on their lines. */
 export function titlesOfTheService(): string[] {
   const lines = files('.go').filter((f) => f.startsWith('internal/hosted/') && !f.endsWith('/letters.go')).flatMap((f) => text(f).split('\n'));
-  return wordy(lines.filter((line) => /\bTitle(:| =|, state|\s*\+=)/.test(line) && !line.includes('handler.Question{')).flatMap((line) => [...line.matchAll(/"([^"]*)"/g)].map((m) => m[1]!)).filter((s) => /^[A-Z ].*[a-z]/.test(s)));
+  return wordy(lines.filter((line) => /\bTitle(:| =|, state|\s*\+=)/.test(line) && !line.includes('handler.Question{')).flatMap(quotedOn).filter((s) => /^[A-Z ].*[a-z]/.test(s)));
 }
 
 /** What the questions of the service say, each asked on a page too, for a browser without a script. */

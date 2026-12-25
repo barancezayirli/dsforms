@@ -2,7 +2,7 @@ import { contrast, tooPale } from './support/drawn.ts';
 import { brokenWords, expectAccessible, expectFitForAFinger, expectNoSidewaysScroll } from './support/expect.ts';
 import { byKeyboard, notInOrderOfThePage } from './support/keyboard.ts';
 import { noApp } from './support/harness.ts';
-import { ofTheServiceAlone, ofWhoeverRunsIt, speaksOf } from './support/program.ts';
+import { ofTheServiceAlone, ofWhoeverRunsIt, quotedOn, speaksOf } from './support/program.ts';
 import { notSaid, unknownFields } from './support/said.ts';
 import { seed } from './support/seed.ts';
 import { signIn } from './support/signin.ts';
@@ -272,4 +272,16 @@ test.describe('what every page of the service is held to', () => {
     for (const said of ['on this instance', 'a self-hosted Formward', 'the data file', 'the server log', 'Set SPAM_THRESHOLD.', 'Check SMTP_HOST.']) expect(speaksOf(ofWhoeverRunsIt, said), said).not.toEqual([]);
     for (const said of ['spam_threshold', 'The default is 6.', 'Email sending is off just now.']) expect(speaksOf(ofWhoeverRunsIt, said), said).toEqual([]);
   });
+});
+
+test.describe('quotedOn', () => {
+  for (const [what, line, words] of [
+    ['what is looked up by a word', 'box["Text"] = strings.TrimSuffix(freeOne, ".") + ": "', ['.', ': ']],
+    ['a sentence that is put there', 'box["Text"] = "You have one already."', ['You have one already.']],
+    ['a sentence that is looked up', 'said["You have one already."]', ['You have one already.']],
+    ['a list of one word', 'all := []string{"Owner"}', ['Owner']],
+    ['a map that is written down', 'return map[string]string{"Owner": "Can do all."}', ['Owner', 'Can do all.']],
+  ] as const) {
+    test(`GRD-R11: ${what}: only the word of a lookup is left out`, () => expect(quotedOn(line)).toEqual(words));
+  }
 });
