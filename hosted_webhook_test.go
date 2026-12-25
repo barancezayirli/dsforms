@@ -260,6 +260,80 @@ var reachesOut = astcheck.Detector{
 	},
 }
 
+// besideItsGuard are the places where the client of Stripe reaches out in any other way than its
+// one: a client whose transport is guard{next}, and the network of Go as that next.
+func besideItsGuard(f *ast.File) (at []token.Pos) {
+	web := astcheck.ImportedAs(f, "net/http")
+	of := func(n ast.Node, name string) (token.Pos, bool) {
+		s, ok := n.(*ast.SelectorExpr)
+		if !ok || s.Sel.Name != name {
+			return token.NoPos, false
+		}
+		from, ok := s.X.(*ast.Ident)
+		return s.Pos(), ok && web[from.Name]
+	}
+	fine, guarded := map[token.Pos]bool{}, map[string]bool{}
+	ast.Inspect(f, func(n ast.Node) bool {
+		client, ok := n.(*ast.CompositeLit)
+		if !ok || len(client.Elts) != 1 {
+			return true
+		}
+		pos, ok := of(client.Type, "Client")
+		if !ok {
+			return true
+		}
+		if by, ok := client.Elts[0].(*ast.KeyValueExpr); ok {
+			key, _ := by.Key.(*ast.Ident)
+			with, _ := by.Value.(*ast.CompositeLit)
+			if key == nil || key.Name != "Transport" || with == nil || len(with.Elts) != 1 {
+				return true
+			}
+			kind, _ := with.Type.(*ast.Ident)
+			next, _ := with.Elts[0].(*ast.Ident)
+			if kind != nil && kind.Name == "guard" && next != nil {
+				fine[pos], guarded[next.Name] = true, true
+			}
+		}
+		return true
+	})
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			if len(n.Lhs) == 1 && len(n.Rhs) == 1 {
+				to, _ := n.Lhs[0].(*ast.Ident)
+				if pos, ok := of(n.Rhs[0], "DefaultTransport"); ok && to != nil && guarded[to.Name] {
+					fine[pos] = true
+				}
+			}
+		case *ast.SelectorExpr: // next.RoundTrip goes around the guard
+			if x, ok := n.X.(*ast.Ident); ok && guarded[x.Name] {
+				at = append(at, n.Pos())
+			}
+		}
+		return true
+	})
+	return append(at, slices.DeleteFunc(callsOut(f), func(pos token.Pos) bool { return fine[pos] })...)
+}
+
+var leavesItsGuard = astcheck.Detector{
+	Name:  "a call to Stripe that its guard doesn't see",
+	Match: func(f *ast.File) bool { return len(besideItsGuard(f)) > 0 },
+	Positive: map[string]string{
+		"no transport":           "package a\nimport \"net/http\"\nvar b = &http.Client{}\n",
+		"the network by itself":  "package a\nimport \"net/http\"\nfunc b() { next := http.DefaultTransport; c(&http.Client{Transport: next}) }\n",
+		"another guard":          "package a\nimport \"net/http\"\nfunc b() { next := http.DefaultTransport; c(&http.Client{Transport: open{next}}) }\n",
+		"a second client":        "package a\nimport \"net/http\"\nfunc b() { next := http.DefaultTransport; c(&http.Client{Transport: guard{next}}, &http.Client{Timeout: 1}) }\n",
+		"around it":              "package a\nimport \"net/http\"\nfunc b() { next := http.DefaultTransport; c(&http.Client{Transport: guard{next}}); next.RoundTrip(nil) }\n",
+		"the network once more":  "package a\nimport \"net/http\"\nfunc b() { next := http.DefaultTransport; c(&http.Client{Transport: guard{next}}, http.DefaultTransport) }\n",
+		"the client of all":      "package a\nimport w \"net/http\"\nfunc b() { w.DefaultClient.Do(nil) }\n",
+		"in one step, with none": "package a\nimport \"net/http\"\nfunc b() { http.Get(\"\") }\n",
+	},
+	Negative: map[string]string{
+		"behind it":         "package a\nimport \"net/http\"\nfunc b(next http.RoundTripper) { if next == nil { next = http.DefaultTransport }; c(&http.Client{Transport: guard{next}}) }\n",
+		"no call to Stripe": "package a\nimport \"net/http\"\nfunc b(w http.ResponseWriter) {}\n",
+	},
+}
+
 // TestWhoeverSendsAWebhookIsKnown reads the whole program: which handlers keep a sender, so
 // that the test above goes every way, and who makes one or calls out beside it. The door is
 // given a guard and no sender, so that there is none without.
@@ -267,12 +341,18 @@ func TestWhoeverSendsAWebhookIsKnown(t *testing.T) { // ORG-AC28
 	t.Parallel()
 	keepsASender.Verify(t)
 	reachesOut.Verify(t)
+	leavesItsGuard.Verify(t)
 	astcheck.Declared(t, ".", webhookPkg+".Sender", webhookPkg+".NewSender", handlerPkg+".WebhookSender")
 	may := map[string]string{
 		"main.go":                     "an install, whose webhook may lead into the home network",
 		"internal/webhook/webhook.go": "it is the sender",
 		"internal/screen/internal/score/maketable/main.go": "it is a tool, and no part of the program",
 	}
+	// It has a guard of its own, and may reach out through that alone. It asks one address, which
+	// nobody can type: TestTheProgramAloneSaysWhereStripeIs.
+	const stripes = "internal/stripepay/stripepay.go"
+	unused := maps.Clone(may)
+	unused[stripes] = "it asks Stripe"
 	handOver := []string{"serverDeps", "hosting", "Telling"} // what the routes, the door and a send are made with
 	keep := map[string]bool{}
 	for _, folder := range astcheck.Folders(t, ".") {
@@ -283,12 +363,22 @@ func TestWhoeverSendsAWebhookIsKnown(t *testing.T) { // ORG-AC28
 					keep[holder] = true
 				}
 			}
+			out := callsOut(f)
+			if len(out) > 0 {
+				delete(unused, path)
+			}
+			if path == stripes {
+				out = besideItsGuard(f)
+			}
 			if may[path] == "" {
-				for _, pos := range callsOut(f) {
+				for _, pos := range out {
 					t.Errorf("ORG-AC28 %s reaches out without a guard", fset.Position(pos))
 				}
 			}
 		}
+	}
+	for path, why := range unused {
+		t.Errorf("ORG-AC28 %s may reach out (%s), and doesn't any more", path, why)
 	}
 	got, want := slices.Sorted(maps.Keys(keep)), slices.Sorted(maps.Keys(webhookWays))
 	if !slices.Equal(got, want) {

@@ -344,6 +344,86 @@ func TestOnePackageKnowsStripe(t *testing.T) { // PAY-R16, design §3
 	}
 }
 
+// TestTheProgramAloneSaysWhereStripeIs: whoever makes a client gives it the address that is
+// written in the code, there and then. So no setting, no form and no message can lead it, and
+// our key with it, to another place.
+func TestTheProgramAloneSaysWhereStripeIs(t *testing.T) { // PAY-R15, design §5, ORG-AC28
+	t.Parallel()
+	const pkg = "github.com/barancezayirli/formward/internal/stripepay"
+	program := func(body string) string {
+		return "package p\nimport \"" + pkg + "\"\nfunc f() { " + body + " }"
+	}
+	elsewhere := astcheck.Detector{
+		Name: "a client of Stripe that could be led elsewhere",
+		Match: func(f *ast.File) bool {
+			names := astcheck.ImportedAs(f, pkg)
+			if names["."] {
+				return true // nothing below would see it
+			}
+			is := func(n ast.Node, name string) bool {
+				s, ok := n.(*ast.SelectorExpr)
+				if !ok || s.Sel.Name != name {
+					return false
+				}
+				from, ok := s.X.(*ast.Ident)
+				return ok && names[from.Name]
+			}
+			fine := map[ast.Node]bool{}
+			ast.Inspect(f, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				if !ok || !is(call.Fun, "New") || len(call.Args) != 1 {
+					return true
+				}
+				with, ok := call.Args[0].(*ast.CompositeLit)
+				if !ok || !is(with.Type, "Options") {
+					return true
+				}
+				own := false
+				for _, one := range with.Elts {
+					field, ok := one.(*ast.KeyValueExpr)
+					if !ok {
+						return true
+					}
+					key, _ := field.Key.(*ast.Ident)
+					switch {
+					case key == nil || key.Name == "Direct":
+						return true
+					case key.Name == "URL":
+						own = is(field.Value, "Address")
+					}
+				}
+				if own {
+					fine[call.Fun], fine[with.Type] = true, true
+				}
+				return true
+			})
+			return anyNode(func(n ast.Node) bool { return (is(n, "New") || is(n, "Options")) && !fine[n] })(f)
+		},
+		Positive: map[string]string{
+			"a setting":           program("stripepay.New(stripepay.Options{Key: key, URL: os.Getenv(\"AT\")})"),
+			"written out":         program("stripepay.New(stripepay.Options{URL: \"https://pay.example\"})"),
+			"a part added":        program("stripepay.New(stripepay.Options{URL: stripepay.Address + rest})"),
+			"no address":          program("stripepay.New(stripepay.Options{Key: key})"),
+			"another way out":     program("stripepay.New(stripepay.Options{URL: stripepay.Address, Direct: other})"),
+			"without names":       program("stripepay.New(stripepay.Options{key, secret, at, nil, nil})"),
+			"changed before":      program("o := stripepay.Options{URL: stripepay.Address}; o.URL = at; stripepay.New(o)"),
+			"from somewhere else": program("stripepay.New(options())"),
+			"made by another":     program("make := stripepay.New; make(options())"),
+			"under another name":  "package p\nimport s \"" + pkg + "\"\nfunc f() { s.New(s.Options{URL: at}) }",
+			"under none":          "package p\nimport . \"" + pkg + "\"\nfunc f() { New(Options{URL: at}) }",
+		},
+		Negative: map[string]string{
+			"its own":                   program("stripepay.New(stripepay.Options{Key: key, Secret: secret, URL: stripepay.Address, Now: now})"),
+			"its own, under a new name": "package p\nimport s \"" + pkg + "\"\nfunc f() { s.New(s.Options{URL: s.Address}) }",
+			"another package's":         "package p\nimport \"example.com/stripepay\"\nfunc f() { stripepay.New(stripepay.Options{URL: at}) }",
+			"whoever is given a client": program("var c *stripepay.Client; c.Catalogue(ctx)"),
+		},
+	}
+	for _, file := range whereFound(t, elsewhere) {
+		t.Errorf("%s makes a client of Stripe with another address than stripepay.Address, or one that could be changed", file)
+	}
+}
+
 // TestNoTestAsksTheRealStripe: none says its address, and none takes it from the program.
 // What a client asks is only the address that it is given (TestItAsksOnlyTheAddressItIsGiven).
 func TestNoTestAsksTheRealStripe(t *testing.T) { // PAY-R15, design §5

@@ -21,7 +21,7 @@ T19, T28 and T30 need nothing of Stripe and can be built before there is a test 
 - W8: T31
 
 ### T18 · Stripe: every call we need, tried and recorded
-Status: todo
+Status: done
 Covers: PAY-R15, PAY-R16, PAY-AC10, PAY-AC31
 Depends on: none
 Touches: internal/stripepay (new), internal/stripepay/stripetest (new), internal/config, go.mod, AGENTS.md §3 and §4
@@ -56,11 +56,11 @@ Produces: `stripepay.Client` with every call of `Till` (design §3); `News(body 
 - PAY-R15: a made-up key and secret, with each of the failures above and with Stripe's own message about a wrong key → neither, nor a part of one, is in a log or an error; a test that would reach the real Stripe fails (design §5)
 
 #### Criteria
-- [ ] PAY-AC10
-- [ ] PAY-AC31
+- [x] PAY-AC10
+- [x] PAY-AC31
 
 ### T19 · Email is a number, and an extra adds to a plan
-Status: todo
+Status: done
 Covers: PAY-R17, PAY-R18, PAY-AC17, PAY-AC18, PAY-AC19, PAY-AC20, PAY-AC22
 Depends on: none
 Touches: internal/plan, internal/service, internal/hosted, internal/broadcaster, internal/handler, internal/cli, e2e/support/hostedfolder, docs/hosted.md
@@ -95,11 +95,11 @@ Produces: `plan.Plan.Emails`, `plan.Extra`, `plan.Effective(plan, extras, except
 - PAY-R18: held by the cases of PAY-AC18, PAY-AC19, PAY-AC20
 
 #### Criteria
-- [ ] PAY-AC17
-- [ ] PAY-AC18
-- [ ] PAY-AC19
-- [ ] PAY-AC20
-- [ ] PAY-AC22
+- [x] PAY-AC17
+- [x] PAY-AC18
+- [x] PAY-AC19
+- [x] PAY-AC20
+- [x] PAY-AC22
 
 ### T20 · Plans and extras come from Stripe
 Status: todo
@@ -224,7 +224,7 @@ Produces: the pages under `/o/{org}/admin/plan`; the guard of `roles.ChangePlan`
 - [ ] PAY-AC7
 - [ ] PAY-AC8
 - [ ] PAY-AC9
-- [ ] PAY-AC10
+- [x] PAY-AC10
 - [ ] PAY-AC11
 - [ ] PAY-AC12
 - [ ] PAY-AC15
@@ -271,6 +271,7 @@ A customer grows and shrinks, and always knows before what it costs and when it 
 #### Rules
 - The price decides whether a change is more or less; whether it fits is checked for every change.
 - The first plan's "Go down" checks and keeps the extras; "Cancel" (T26) always works and ends them.
+- The moment for which a sum was named, and the sum, stay on the server (or are signed together with the organization, the subscription and the prices). What a form sends of them decides nothing.
 
 #### Interfaces
 Consumes: `Till.Preview`, `Change`, `ChangeLater`, `KeepAsIs` (T18); the pages of T22
@@ -279,6 +280,7 @@ Produces: the page that names a sum and then takes exactly it, for T25
 #### Cases
 - PAY-AC13: a bigger plan is chosen in the middle of a month, on the 1st, on the last day, and in February → the page names the sum for the days left, exactly that sum is charged, and the full price from the next 1st (plan.pay.change, PAY-R8)
 - PAY-AC13: the page with the sum was opened an hour ago, or before the month or the price changed, and is sent now → either the sum it named is charged, or nothing is, and the page asks again with the new one (default)
+- PAY-AC13: the form is sent with another moment, sum, price or subscription than the page was made with: later today, the end of the month, last month, another organization's → nothing is changed or charged by what was sent; the page asks again (default)
 - PAY-AC13: the bank refuses the payment for the bigger plan or the extra, or wants the owner to confirm it → the old plan stays, nothing is owed, and the page says that the bank said no and offers another card (design E8)
 - PAY-AC13: the button is pressed twice, or Stripe answers the first time too late → one change and one payment; the page never says "nothing was paid" where it was (design E5, E7, PAY-AC16)
 - PAY-AC14: a smaller plan is chosen → until the last day at midnight UTC everything as before, from the 1st the smaller one, with no sum on any invoice for the change; "Keep my plan" before that leaves it as if nothing had been chosen, at the old price (plan.pay.down, design E9)
@@ -324,7 +326,7 @@ Produces: the extras on the plan page
 
 #### Criteria
 - [ ] PAY-AC16
-- [ ] PAY-AC17
+- [x] PAY-AC17
 - [ ] PAY-AC21
 
 ### T26 · Invoices, card, cancel
