@@ -219,7 +219,7 @@ export const ofAccounts: OnlyThere = {
     'oauth_consent.html': { says: ['Organization', "It can't see your other organizations.", 'Show its forms'] },
   },
   // limit_mail.go and failed_mail.go have the words of emails and no page: limit_mail_test.go and failed_mail_test.go ask for them.
-  sentences: (file) => !ofOrganizations.sentences(file) && !ofThePlan.sentences(file) && !ofPaying.sentences(file) && !ofBilling.sentences(file) && !ofChanging.sentences(file) && !ofExtras.sentences(file) && !ofFailing.sentences(file) && !ofDeleting.sentences(file) && !ofRemoving.sentences(file) && !/(limit|fail\w*)_mail\.go$/.test(file),
+  sentences: (file) => !ofOrganizations.sentences(file) && !ofThePlan.sentences(file) && !ofPaying.sentences(file) && !ofBilling.sentences(file) && !ofFailing.sentences(file) && !ofChanging.sentences(file) && !ofExtras.sentences(file) && !ofDeleting.sentences(file) && !ofRemoving.sentences(file) && !/(limit|fail\w*)_mail\.go$/.test(file),
 };
 
 /** Of the organizations and their people: organizations.spec.ts comes to each. What is built for them is added here. */
@@ -259,15 +259,6 @@ export const ofPaying: OnlyThere = {
   sentences: (file) => /\/pay\w*\.go$/.test(file),
 };
 
-/** Of changing what is paid: change.spec.ts comes to each. */
-export const ofChanging: OnlyThere = {
-  pages: [],
-  posts: ['/admin/plan/choose/{plan}/card', '/admin/plan/keep'],
-  templates: ['plan_change.html', 'plan_down.html'],
-  partsOf: { 'plan.html': { says: ['Keep my plan', 'Your bank wants you to confirm the payment.', 'Confirm the payment'] }, 'plan_choose.html': { says: ['Go down'] } },
-  sentences: (file) => /\/change\w*\.go$/.test(file),
-};
-
 /** Of payment and invoices: billing.spec.ts comes to each. The address of an invoice leads to its file. */
 export const ofBilling: OnlyThere = {
   pages: ['/admin/plan/payment', '/admin/plan/invoices/{invoice}'],
@@ -285,12 +276,21 @@ export const ofFailing: OnlyThere = {
   sentences: (file) => /\/fail\w*(?<!_mail)\.go$/.test(file),
 };
 
+/** Of changing what is paid: change.spec.ts comes to each. */
+export const ofChanging: OnlyThere = {
+  pages: [],
+  posts: ['/admin/plan/choose/{plan}/card'],
+  templates: ['plan_change.html', 'plan_down.html'],
+  partsOf: { 'plan.html': { says: ['Keep my plan'] }, 'base.html': { says: ['Your bank wants you to confirm the payment.', 'Confirm the payment'] }, 'plan_choose.html': { says: ['Go down'] } },
+  sentences: (file) => /\/change\w*\.go$/.test(file),
+};
+
 /** Of an extra beside a plan, and of pages without email: extras.spec.ts comes to each. */
 export const ofExtras: OnlyThere = {
   pages: ['/admin/plan/extras/{extra}'],
   posts: ['/admin/plan/extras/{extra}', '/admin/plan/extras/{extra}/card', '/admin/plan/extras/{extra}/stop', '/admin/plan/extras/{extra}/keep'],
   templates: ['plan_extra.html'],
-  partsOf: { 'plan.html': { says: ['Extras', 'Added to any plan. Add or stop one at any time.', 'Emails about new messages, and emails to your waitlists.', 'Add', 'Stop', 'Keep it', 'until'] }, 'plan_choose.html': { says: ['Stop', 'Keep it', 'until'] } },
+  partsOf: { 'plan.html': { says: ['Extras', 'Added to any plan. Add or stop one at any time.'] }, 'parts.html': { says: ['Emails about new messages, and emails to your waitlists.', 'a month.', 'Add', 'Stop', 'Keep it', 'until'] } },
   sentences: (file) => /\/extra\w*\.go$/.test(file),
 };
 

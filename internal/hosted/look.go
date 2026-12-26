@@ -157,9 +157,14 @@ func (b *Background) askAll(ctx context.Context, organization string, reason why
 		_, more, err := b.ask(ctx, organization, why{})
 		missing = errors.Join(missing, more, err)
 	}
-	wrote, finished := b.finish(ctx, organization)
+	var taken string
+	wrote, finished := b.finish(ctx, organization, &taken)
 	if wrote {
 		_, more, err := b.ask(ctx, organization, why{})
+		// What Stripe has just taken stays noted until a look has seen it there.
+		if err == nil && taken != "" {
+			err = b.o.Main.PaidChangeOver(organization, taken)
+		}
 		finished = errors.Join(finished, more, err)
 	}
 	return errors.Join(beside, owed, missing, finished)
@@ -214,6 +219,10 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) (
 	if kept.Subscription != "" && kept.State != pay.Ended && !slices.Contains(ids, kept.Subscription) {
 		ids = append(ids, kept.Subscription)
 	}
+	// News of one that has ended may be of money that went back since.
+	if len(ids) == 0 && kept.Subscription != "" && len(reason.customers) > 0 {
+		ids = append(ids, kept.Subscription)
+	}
 	var found []pay.Subscription
 	missing := false
 	for _, id := range ids {
@@ -255,7 +264,7 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) (
 		chosen, _ = counts(found, kept.Subscription, asked)
 	}
 	// Written before the other one is ended: else the organization could be left with neither.
-	switch err := b.o.Main.Settle(organization, pay.Stands(chosen, asked)); {
+	switch err := b.o.Main.Settle(organization, pay.StandsDue(chosen, asked)); {
 	case errors.Is(err, service.ErrNotFound):
 		return pay.Subscription{}, nil, nil // it is being deleted, which ends what it has
 	case err != nil:
@@ -280,29 +289,27 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) (
 }
 
 // byHand tells whoever runs the service, once for each, of subscriptions of an organization that
-// are for nothing that was ever sold here: somebody made them at Stripe, by a mistake that only
-// they can mend. named are those that name an organization. The organization's customers are the
-// one that is kept and those that something of ours was bought on: another one that merely names
-// it counts for nothing. unnamedOf are those of a customer that name none. Nothing is changed.
+// somebody made at Stripe by a mistake that only they can mend: one for nothing that was ever
+// sold here, and one that names no organization, so that who pays for it gets nothing. named are
+// those that name an organization. The organization's customers are the one that is kept and
+// those that something of ours was bought on: another one that merely names it counts for
+// nothing. unnamedOf are those of a customer that name none. Nothing is changed.
 func (b *Background) byHand(organization, customer string, named []pay.Subscription,
 	unnamedOf func(customer string) ([]pay.Subscription, error)) error {
 	customers := []string{customer}
-	var unsold []pay.Subscription
-	sort := func(one pay.Subscription) error {
-		some, _, err := b.o.Main.Sold(one.Prices)
-		if some {
-			customers = append(customers, one.Customer)
-		} else {
-			unsold = append(unsold, one)
-		}
-		return err
-	}
+	var odd []madeByHand
 	for _, one := range named {
 		if one.Organization != organization {
 			continue
 		}
-		if err := sort(one); err != nil {
+		some, _, err := b.o.Main.Sold(one.Prices)
+		if err != nil {
 			return err
+		}
+		if some {
+			customers = append(customers, one.Customer)
+		} else {
+			odd = append(odd, madeByHand{one, false})
 		}
 	}
 	slices.Sort(customers)
@@ -317,25 +324,36 @@ func (b *Background) byHand(organization, customer string, named []pay.Subscript
 			if err != nil {
 				return err
 			}
-			if !some {
-				unsold = append(unsold, one)
-			}
+			odd = append(odd, madeByHand{one, some})
 		}
 	}
-	for _, one := range unsold {
+	for _, one := range odd {
 		if one.State != pay.Ended && slices.Contains(customers, one.Customer) {
 			b.once("formward.byhand/"+one.ID, func() bool {
-				return b.toRunner("the email about a subscription for nothing that is sold here", byHandEmail(organization))
+				return b.toRunner("the email about a subscription that was made by hand", byHandEmail(organization, one.sold))
 			})
 		}
 	}
 	return nil
 }
 
-func byHandEmail(organization string) email {
-	e := written("A subscription for nothing that is sold here", "A subscription for nothing that is sold here",
-		"An organization's customer at Stripe has a subscription for a product without the settings of this service. Nothing was changed, and it gives the organization nothing.",
-		"", "", "End it in Stripe, or give its product the settings. The organization:")
+// madeByHand is one of them, and whether it is for something that is sold here: else its
+// product says nothing of what it gives.
+type madeByHand struct {
+	pay.Subscription
+	sold bool
+}
+
+func byHandEmail(organization string, sold bool) email {
+	title := "A subscription for nothing that is sold here"
+	what := "An organization's customer at Stripe has a subscription for a product without the settings of this service. Nothing was changed, and it gives the organization nothing."
+	then := "End it in Stripe, or give its product the settings. The organization:"
+	if sold {
+		title = "A subscription that names no organization"
+		what = "An organization's customer at Stripe has a subscription that names no organization. Nothing was changed, and it gives the organization nothing."
+		then = "End it in Stripe. The organization:"
+	}
+	e := written(title, title, what, "", "", then)
 	e.Body = []letter.Span{{Text: organization}}
 	return e
 }
@@ -1090,7 +1108,9 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 		}
 	}
 	asked := b.now()
-	all, err := b.subscriptions(ctx, "")
+	// The same walk has those that name no organization, which the list leaves out.
+	var nameless []pay.Subscription
+	all, err := b.subscriptions(pay.WithNameless(ctx, &nameless), "")
 	if err != nil {
 		said(err)
 		return
@@ -1101,11 +1121,8 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 			theirs[one.Organization] = append(theirs[one.Organization], one)
 		}
 	}
-	// The list of all has none that names no organization: they are asked for once, for all.
-	unnamed, err := b.o.Till.Unnamed(ctx, "")
-	said(err)
 	ofCustomer := map[string][]pay.Subscription{}
-	for _, one := range unnamed {
+	for _, one := range nameless {
 		ofCustomer[one.Customer] = append(ofCustomer[one.Customer], one)
 	}
 	ended := b.leftOver(ctx, all, found.notes)
@@ -1235,7 +1252,7 @@ func (b *Background) differs(kept pay.Standing, listed []pay.Subscription) (bool
 	if len(going) != 1 {
 		return len(going) > 1 || kept.Subscription != "" && kept.State != pay.Ended, nil
 	}
-	now := pay.Stands(going[0], kept.Asked)
+	now := pay.StandsDue(going[0], kept.Asked)
 	ids := func(all []pay.Price) (out []string) {
 		for _, one := range all {
 			out = append(out, one.ID)

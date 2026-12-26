@@ -64,6 +64,37 @@ var (
 	ErrHeldBack = errors.New("whether it may be sent can't be said")
 )
 
+// Waiting is one email that was held back: that of a message, or the confirmation of a
+// sign-up. Tried is how often it may have failed for whoever asked for it to still send it.
+type Waiting struct {
+	Entry bool // a sign-up, else a message
+	ID    string
+	Tried int
+	Came  time.Time // when the message or the sign-up came in
+}
+
+// HeldBackFor is ErrHeldBack of a sender that says when it can be asked again: Owed is called
+// once it is noted that the email is owed, and not before, or whoever looks then finds nothing.
+type HeldBackFor struct {
+	Err  error
+	Owed func(Waiting)
+}
+
+func (h *HeldBackFor) Error() string { return h.Err.Error() }
+
+func (h *HeldBackFor) Unwrap() []error { return []error{h.Err, ErrHeldBack} }
+
+// HeldBack notes with owe that the email stays owed, and then tells whoever held it back
+// which it is. err is what the send said: after any other, owe is all that is done.
+func HeldBack(err error, one Waiting, owe func() error) error {
+	noted := owe()
+	var until *HeldBackFor
+	if errors.As(err, &until) {
+		until.Owed(one)
+	}
+	return noted
+}
+
 // Answered notes what became of a notice that was claimed and handed over: err is what the
 // send said. unclaim gives the claim back with no try counted, sent notes that the notice
 // is owed no more, and failed counts a try and says how many ways it gave up.
@@ -199,7 +230,9 @@ func (t Telling) send(w way, form store.Form, id string) {
 	case err != nil && !cutOff(err) && !notGiven(err) && t.Log != "":
 		log.Printf("%s: %s failed for submission %s: %s", t.Log, w.called, id, t.Work.Cleaned(err))
 	}
-	unclaim := func() error { return t.Notes.Unclaim(id, w.of) }
+	unclaim := func() error {
+		return HeldBack(err, Waiting{ID: id, Tried: t.Tries, Came: sub.CreatedAt}, func() error { return t.Notes.Unclaim(id, w.of) })
+	}
 	t.trouble(Answered(t.Work, w.kind, t.Count, err, unclaim,
 		func() error { t.told(w, id); return nil },
 		func() (int, error) {

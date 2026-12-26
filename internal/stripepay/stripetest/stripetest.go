@@ -17,10 +17,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"path"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -148,6 +150,67 @@ func New(t testing.TB) *Stripe {
 	return s
 }
 
+// Copied is the same account once more, for another test: from now on neither knows of the other. What
+// went wrong with requests of the first one isn't in it.
+func (s *Stripe) Copied(t testing.TB) *Stripe {
+	t.Helper()
+	c := New(t)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// An object is in more than one place, and is one object in the copy too.
+	done := map[uintptr]obj{}
+	var same func(any) any
+	object := func(o obj) obj {
+		if o == nil {
+			return nil
+		}
+		at := reflect.ValueOf(o).Pointer()
+		if done[at] == nil {
+			done[at] = make(obj, len(o))
+			for name, value := range o {
+				done[at][name] = same(value)
+			}
+		}
+		return done[at]
+	}
+	same = func(value any) any {
+		switch v := value.(type) {
+		case obj:
+			return object(v)
+		case []obj:
+			all := make([]obj, len(v))
+			for n, one := range v {
+				all[n] = object(one)
+			}
+			return all
+		case []any:
+			all := make([]any, len(v))
+			for n, one := range v {
+				all[n] = same(one)
+			}
+			return all
+		case []string:
+			return slices.Clone(v)
+		case time.Time, func(time.Time) time.Duration: // which holds nothing
+			return v
+		}
+		switch reflect.ValueOf(value).Kind() {
+		case reflect.Map, reflect.Slice, reflect.Pointer, reflect.Func, reflect.Chan, reflect.Struct:
+			t.Fatalf("stripetest: a copy would share this %T with the first one: %v", value, value)
+		}
+		return value
+	}
+	c.URL, c.now, c.made, c.smallest = s.URL, s.now, s.made, s.smallest
+	c.order, c.news, c.asked, c.kept = slices.Clone(s.order), slices.Clone(s.news), slices.Clone(s.asked), maps.Clone(s.kept)
+	for id, o := range s.objects {
+		c.objects[id] = object(o)
+	}
+	for kind, all := range s.kinds {
+		c.kinds[kind] = same(all).([]obj)
+	}
+	return c
+}
+
 // Serve has it answer at URL too, for a program or a browser, with the pages of browser.go.
 // Transport is the way without a network, which also works while a test holds the clock
 // (testing/synctest).
@@ -183,6 +246,7 @@ func (s *Stripe) Now() time.Time {
 // what was noted begins, pages run out.
 func (s *Stripe) Advance(to time.Time) {
 	s.t.Helper()
+	to = to.UTC() // Stripe counts its months there, wherever a test runs
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if to.Before(s.now) {

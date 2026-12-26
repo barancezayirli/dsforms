@@ -74,8 +74,7 @@ type Asks struct {
 }
 
 func (a Asks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if a.None == "" && !a.base.Can(r, a.Action) {
-		a.base.turnAway(w, r, a.Action)
+	if a.None == "" && !a.base.Allows(w, r, a.Action) {
 		return
 	}
 	a.then.ServeHTTP(w, r)
@@ -184,6 +183,15 @@ type refusedPage struct {
 	OwnersOnly bool // and not admins either
 	// Words goes on after Text: those who can help, each name set apart.
 	Words []Piece
+}
+
+// Allows says whether whoever sent r may do a, and answers them where they may not.
+func (b *Base) Allows(w http.ResponseWriter, r *http.Request, a roles.Action) bool {
+	if b.Can(r, a) {
+		return true
+	}
+	b.turnAway(w, r, a)
+	return false
 }
 
 // turnAway answers whoever may not do this: a page that was asked for says who can help, and

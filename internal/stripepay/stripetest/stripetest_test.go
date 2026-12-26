@@ -10,6 +10,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -258,6 +259,211 @@ func TestTheSmallestSumIsUpToTheAccount(t *testing.T) { // PAY-E27
 		if newest["amount_due"] != float64(one.taken) || newest["total"] != float64(one.cents) {
 			t.Errorf("of %d, with %d as the smallest: %v is taken, want %d", one.cents, one.smallest, newest["amount_due"], one.taken)
 		}
+	}
+}
+
+// TestACreditThatIsLeftOverIsTakenOffTheNextMonth: a month that costs less than what comes back on its
+// invoice takes nothing, and leaves the rest.
+func TestACreditThatIsLeftOverIsTakenOffTheNextMonth(t *testing.T) { // PAY-R13, T27 I1
+	t.Parallel()
+	s := New(t)
+	_, plan := s.Sells("Harbour", 1000, nil)
+	customer, sub := s.Bought("org-a", Good, plan)
+	s.Does("POST", "invoiceitems", "subscription", sub, "amount", "-1014", "currency", "usd", "description", "zz back")
+	for n, want := range []float64{0, 986, 1000} {
+		s.Advance(time.Date(s.Now().Year(), s.Now().Month()+1, 1, 12, 0, 0, 0, time.UTC))
+		newest := s.Does("GET", "invoices", "subscription", sub)["data"].([]any)[0].(map[string]any)
+		if newest["amount_due"] != want || newest["status"] != "paid" {
+			t.Errorf("month %d after it takes %v and is %v, want %v; the customer has %v", n+1, newest["amount_due"], newest["status"], want, s.Does("GET", "customers/"+customer)["balance"])
+		}
+	}
+}
+
+// TestWhatIsPutOnTheBalanceComesOffTheNextMonths. So the real Stripe did on 2026-12-25, where a month of
+// 700 after 300 was put there was 400. An invoice takes no more of it than it is itself, and the rest
+// stays for the one after.
+func TestWhatIsPutOnTheBalanceComesOffTheNextMonths(t *testing.T) { // PAY-R13, T27 I1
+	t.Parallel()
+	for _, one := range []struct {
+		put  string
+		due  []float64 // of each month after it
+		left []float64 // on the balance after that month
+	}{
+		{"-300", []float64{400, 700}, []float64{0, 0}},
+		{"-700", []float64{0, 700}, []float64{0, 0}},
+		{"-1600", []float64{0, 0, 500, 700}, []float64{-900, -200, 0, 0}},
+	} {
+		s := New(t)
+		_, plan := s.Sells("Harbour", 700, nil)
+		customer, sub := s.Bought("org-a", Good, plan)
+		where := "customers/" + customer + "/balance_transactions"
+		cents, _ := strconv.ParseFloat(one.put, 64)
+		for range 2 { // the same again with its key does nothing more
+			status, _, err := try(t.Context(), s, "POST", "/v1/"+where, "a key", "amount", one.put, "currency", "usd", "description", "Paid too much",
+				"metadata[formward]", "beyond", "metadata[invoice]", "in_1")
+			if err != nil || status != 200 {
+				t.Fatalf("%s: %d %v", one.put, status, err)
+			}
+		}
+		all := s.Does("GET", where)["data"].([]any)
+		if len(all) != 1 {
+			t.Fatalf("%s: it is there %d times, want once", one.put, len(all))
+		}
+		put := all[0].(map[string]any)
+		if marks := put["metadata"].(map[string]any); put["type"] != "adjustment" || put["amount"] != cents || put["ending_balance"] != cents || marks["formward"] != "beyond" || marks["invoice"] != "in_1" {
+			t.Errorf("%s: it reads as %v", one.put, put)
+		}
+		had := cents
+		for n, due := range one.due {
+			s.Advance(time.Date(s.Now().Year(), s.Now().Month()+1, 1, 12, 0, 0, 0, time.UTC))
+			month := s.Does("GET", "invoices", "subscription", sub)["data"].([]any)[0].(map[string]any)
+			if month["total"] != 700.0 || month["starting_balance"] != had || month["amount_due"] != due || month["amount_paid"] != due || month["ending_balance"] != one.left[n] || month["status"] != "paid" {
+				t.Errorf("%s: month %d is %v of 700, takes %v and paid %v, from %v to %v on the balance; want %v, from %v to %v", one.put, n+1, month["status"], month["amount_due"], month["amount_paid"],
+					month["starting_balance"], month["ending_balance"], due, had, one.left[n])
+			}
+			had = one.left[n]
+			if is := s.Does("GET", "customers/"+customer)["balance"]; is != had {
+				t.Errorf("%s: after month %d the customer has %v, want %v", one.put, n+1, is, had)
+			}
+		}
+	}
+}
+
+// TestAnInvoiceThatIsVoidedGivesBackWhatItTookOffTheBalance: a change that the bank wants confirmed and
+// that nobody confirms leaves the balance as it was. Tried on 2026-12-25.
+func TestAnInvoiceThatIsVoidedGivesBackWhatItTookOffTheBalance(t *testing.T) { // PAY-AC13, PAY-R13, T27 I1
+	t.Parallel()
+	s := New(t)
+	_, small := s.Sells("Harbour", 1000, nil)
+	_, big := s.Sells("Quay", 3000, nil)
+	customer, sub := s.Bought("org-a", Asks, small)
+	s.Does("POST", "customers/"+customer+"/balance_transactions", "amount", "-300", "currency", "usd")
+	if is := changesTo(s, sub, big); is["pending_update"] == nil {
+		t.Fatalf("the change doesn't wait for the bank, so this tests nothing: %v", is)
+	}
+	bill := s.Does("GET", "invoices", "subscription", sub)["data"].([]any)[0].(map[string]any)
+	if bill["starting_balance"] != -300.0 || bill["amount_due"] != bill["total"].(float64)-300 {
+		t.Errorf("of %v %v is due, from %v on the balance, want 300 less", bill["total"], bill["amount_due"], bill["starting_balance"])
+	}
+	s.Does("POST", "invoices/"+bill["id"].(string)+"/void")
+	if has := s.Does("GET", "customers/"+customer)["balance"]; has != -300.0 {
+		t.Errorf("the balance is %v once it is voided, want -300", has)
+	}
+}
+
+// TestACopyGoesOnByItself: it has all that was there and does the same from then on, and what is done
+// with one of the two is nothing to the other.
+func TestACopyGoesOnByItself(t *testing.T) { // PAY-R13, T27 I1
+	t.Parallel()
+	s := New(t)
+	_, small := s.Sells("Harbour", 1000, nil)
+	_, big := s.Sells("Quay", 3000, nil)
+	customer, sub := s.Bought("org-a", Good, small)
+	changesTo(s, sub, big)
+	s.Does("POST", "customers/"+customer+"/balance_transactions", "amount", "-300", "currency", "usd")
+	if status, _, err := try(t.Context(), s, "POST", "/v1/invoiceitems", "a key", "subscription", sub, "amount", "-100", "currency", "usd"); err != nil || status != 200 {
+		t.Fatal(status, err)
+	}
+	told, turns := len(s.News()), time.Date(s.Now().Year(), s.Now().Month()+1, 1, 12, 0, 0, 0, time.UTC)
+	c := s.Copied(t)
+
+	s.Does("DELETE", "subscriptions/"+sub)
+	s.Does("POST", "customers/"+customer, "name", "Another name", "balance", "0")
+	s.Advance(turns)
+	if len(c.News()) != told || !c.Now().Before(turns) {
+		t.Errorf("the copy has %d pieces of news and it is %v there, want %d and the day it was", len(c.News()), c.Now(), told)
+	}
+	// The key is known there, so nothing is done a second time.
+	if status, _, err := try(t.Context(), c, "POST", "/v1/invoiceitems", "a key", "subscription", sub, "amount", "-100", "currency", "usd"); err != nil || status != 200 {
+		t.Fatal(status, err)
+	}
+	c.Advance(turns)
+	month := c.Does("GET", "invoices", "subscription", sub)["data"].([]any)[0].(map[string]any)
+	if month["billing_reason"] != "subscription_cycle" || month["total"] != 2900.0 || month["amount_paid"] != 2600.0 {
+		t.Errorf("the new month of the copy is a %v of %v, of which %v was paid, want 2900 and 2600", month["billing_reason"], month["total"], month["amount_paid"])
+	}
+	if is := c.Does("GET", "subscriptions/"+sub); is["status"] != "active" || is["latest_invoice"] != month["id"] {
+		t.Errorf("the plan of the copy is %v with %v, want active with %v", is["status"], is["latest_invoice"], month["id"])
+	}
+	for of, one := range map[string]*Stripe{"the first": s, "the copy": c} {
+		if name := one.Does("GET", "customers/"+customer)["name"]; (name == "Another name") != (one == s) {
+			t.Errorf("the customer of %s is called %v", of, name)
+		}
+	}
+}
+
+// TestADraftKeepsItsLinesWhenAPlanIsPutBack, as the real Stripe did on 2026-12-25: a former plan is put
+// back between ten and eleven of the 1st, and the month is charged as it was drawn up. The next one is
+// of the former plan.
+func TestADraftKeepsItsLinesWhenAPlanIsPutBack(t *testing.T) { // PAY-R13, T27 I1
+	t.Parallel()
+	s := New(t)
+	_, small := s.Sells("Harbour", 1000, nil)
+	_, big := s.Sells("Quay", 3000, nil)
+	customer, sub := s.Bought("org-a", Good, big)
+	turn := time.Date(s.Now().Year(), s.Now().Month()+1, 1, 10, 0, 0, 0, time.UTC)
+	s.Advance(turn.Add(20 * time.Minute))
+	row := s.Does("GET", "subscriptions/"+sub)["items"].(map[string]any)["data"].([]any)[0].(map[string]any)["id"].(string)
+	s.Does("POST", "subscriptions/"+sub, "items[0][id]", row, "items[0][price]", small, "proration_behavior", "create_prorations", "proration_date", fmt.Sprint(turn.Unix()))
+	waits := s.Does("GET", "invoiceitems", "customer", customer, "pending", "true")["data"].([]any)
+	if len(waits) != 2 {
+		t.Errorf("%d lines wait, want two", len(waits))
+	}
+	for _, one := range waits {
+		s.Does("DELETE", "invoiceitems/"+one.(map[string]any)["id"].(string))
+	}
+	newest := func() map[string]any {
+		return s.Does("GET", "invoices", "subscription", sub)["data"].([]any)[0].(map[string]any)
+	}
+	if is := newest(); is["status"] != "draft" || is["total"] != 3000.0 {
+		t.Errorf("the invoice is %v of %v, want the draft of 3000", is["status"], is["total"])
+	}
+	s.Advance(turn.Add(2 * time.Hour))
+	if is := newest(); is["status"] != "paid" || is["amount_paid"] != 3000.0 {
+		t.Errorf("the invoice is %v, and %v is paid, want 3000", is["status"], is["amount_paid"])
+	}
+	s.Advance(turn.AddDate(0, 1, 0).Add(2 * time.Hour))
+	if is := newest(); is["amount_paid"] != 1000.0 {
+		t.Errorf("the next month is paid with %v, want 1000", is["amount_paid"])
+	}
+}
+
+// TestADraftThatIsLeftTookNothingOffTheBalance, as the real Stripe did on 2026-12-25: the month is made,
+// and the plan ends before it is charged. What the customer has stays on the balance, for good. A month
+// that is charged takes it then, and not when it is made.
+func TestADraftThatIsLeftTookNothingOffTheBalance(t *testing.T) { // PAY-R13, T27 I1
+	t.Parallel()
+	for _, ended := range []bool{true, false} {
+		s := New(t)
+		_, small := s.Sells("Harbour", 1800, nil)
+		customer, sub := s.Bought("org-a", Good, small)
+		s.Does("POST", "customers/"+customer+"/balance_transactions", "amount", "-900", "currency", "usd")
+		turn := time.Date(s.Now().Year(), s.Now().Month()+1, 1, 10, 0, 0, 0, time.UTC)
+		is := func(when, status string, auto bool, balance float64, moves int) {
+			t.Helper()
+			i := s.Does("GET", "invoices", "subscription", sub)["data"].([]any)[0].(map[string]any)
+			if i["status"] != status || i["total"] != 1800.0 || i["amount_due"] != 900.0 || i["auto_advance"] != auto {
+				t.Errorf("ended %v, %s it is %v, %v of %v is due and it goes on by itself: %v; want %s, 900 of 1800, %v", ended, when, i["status"], i["amount_due"], i["total"], i["auto_advance"], status, auto)
+			}
+			if has := s.Does("GET", "customers/"+customer)["balance"]; has != balance {
+				t.Errorf("ended %v, %s the balance is %v, want %v", ended, when, has, balance)
+			}
+			if all := s.Does("GET", "customers/"+customer+"/balance_transactions")["data"].([]any); len(all) != moves {
+				t.Errorf("ended %v, %s the balance has moved %d times, want %d", ended, when, len(all), moves)
+			}
+		}
+		s.Advance(turn.Add(20 * time.Minute))
+		is("before it is charged", "draft", true, -900, 1)
+		if !ended {
+			s.Advance(turn.Add(2 * time.Hour))
+			is("once it is charged", "paid", false, 0, 2)
+			continue
+		}
+		s.Does("DELETE", "subscriptions/"+sub)
+		s.Advance(turn.Add(3 * time.Hour))
+		is("three hours later", "draft", false, -900, 1)
+		s.Advance(turn.AddDate(0, 0, 8))
+		is("a week later", "draft", false, -900, 1)
 	}
 }
 
@@ -794,7 +1000,8 @@ func TestWhatIsPutBack(t *testing.T) { // PAY-AC29, T27 H4
 	}
 }
 
-// TestAnUpdateTakesNoPriceThatIsOffSale, nor one of a product that is, though it was there before.
+// TestAnUpdateTakesNoPriceThatIsOffSale, nor one of a product that is, though it was there before,
+// and a preview says no sum for it. Only of a price it says which field is wrong.
 // So the real Stripe answered on 2026-12-25.
 func TestAnUpdateTakesNoPriceThatIsOffSale(t *testing.T) { // PAY-AC4, T27 H5
 	t.Parallel()
@@ -810,9 +1017,60 @@ func TestAnUpdateTakesNoPriceThatIsOffSale(t *testing.T) { // PAY-AC4, T27 H5
 		} else {
 			s.Does("POST", "products/"+product, "active", "false")
 		}
-		got, _ := s.Does("POST", "subscriptions/"+sub, "items[0][id]", item, "items[0][price]", small, "proration_behavior", "create_prorations")["error"].(map[string]any)
-		if says, _ := got["message"].(string); !strings.HasPrefix(says, "The price specified is inactive.") || got["type"] != "invalid_request_error" {
-			t.Errorf("with its %s off sale it is answered %v", which, got)
+		for field, got := range map[string]map[string]any{
+			"items[0][price]": s.Does("POST", "subscriptions/"+sub, "items[0][id]", item, "items[0][price]", small, "proration_behavior", "create_prorations"),
+			"subscription_details[items][0][price]": s.Does("POST", "invoices/create_preview", "subscription", sub, "subscription_details[items][0][id]", item,
+				"subscription_details[items][0][price]", small, "subscription_details[proration_behavior]", "always_invoice"),
+		} {
+			no, _ := got["error"].(map[string]any)
+			if says, _ := no["message"].(string); !strings.HasPrefix(says, "The price specified is inactive.") || no["type"] != "invalid_request_error" {
+				t.Errorf("with its %s off sale it is answered %v", which, no)
+			}
+			if param, _ := no["param"].(string); (param == field) != (which == "price") || which == "product" && param != "" {
+				t.Errorf("with its %s off sale it names the field %q, and it was in %q", which, param, field)
+			}
 		}
 	}
+}
+
+// TestAnUnpaidMonthTakesWhatIsNoted: an end that is taken back, and a smaller plan that is released, as Stripe did it
+// (planning/research/phase-3-stripe.md, the last line). It stays past_due, and what is owed stays as it was.
+func TestAnUnpaidMonthTakesWhatIsNoted(t *testing.T) { // PAY-R12, design E9 and E11
+	t.Parallel()
+	s := New(t)
+	_, big := s.Sells("Harbour", 2000, nil)
+	_, small := s.Sells("Quay", 1000, nil)
+	customer, subscription := s.Bought("org-a", Good, big)
+	setting := s.Does("POST", "billing_portal/configurations", "features[payment_method_update][enabled]", "true")["id"].(string)
+	s.Picks(s.Does("POST", "billing_portal/sessions", "customer", customer, "configuration", setting)["url"].(string), Refused)
+	s.Advance(time.Date(s.Now().Year(), s.Now().Month()+1, 1, 12, 0, 0, 0, time.UTC))
+	sub := func() map[string]any { return s.Does("GET", "subscriptions/"+subscription) }
+	owed := func() string {
+		all, _ := s.Does("GET", "invoices", "customer", customer, "status", "open")["data"].([]any)
+		if len(all) != 1 {
+			t.Fatalf("there are %d open invoices, want the month's", len(all))
+		}
+		one := all[0].(map[string]any)
+		return fmt.Sprint(one["id"], one["amount_due"], one["attempt_count"])
+	}
+	was := owed()
+	stays := func(what string, ends, noted bool) {
+		t.Helper()
+		if is := sub(); is["status"] != "past_due" || (is["cancel_at"] != nil) != ends || (is["schedule"] != nil) != noted || owed() != was {
+			t.Errorf("%s it is %v, ends at %v, has the schedule %v, and owed is %s, before %s", what, is["status"], is["cancel_at"], is["schedule"], owed(), was)
+		}
+	}
+	stays("at first", false, false)
+	s.Does("POST", "subscriptions/"+subscription, "cancel_at_period_end", "true")
+	stays("cancelled", true, false)
+	s.Does("POST", "subscriptions/"+subscription, "cancel_at_period_end", "false")
+	stays("taken back", false, false)
+	k := s.Does("POST", "subscription_schedules", "from_subscription", subscription)
+	first := k["phases"].([]any)[0].(map[string]any)
+	s.Does("POST", "subscription_schedules/"+k["id"].(string), "end_behavior", "release",
+		"phases[0][items][0][price]", big, "phases[0][items][0][quantity]", "1", "phases[0][start_date]", fmt.Sprintf("%.0f", first["start_date"]), "phases[0][end_date]", fmt.Sprintf("%.0f", first["end_date"]),
+		"phases[1][items][0][price]", small, "phases[1][items][0][quantity]", "1", "phases[1][duration][interval]", "month", "phases[1][proration_behavior]", "none")
+	stays("with a smaller plan noted", false, true)
+	s.Does("POST", "subscription_schedules/"+k["id"].(string)+"/release")
+	stays("released", false, false)
 }

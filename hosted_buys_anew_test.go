@@ -66,13 +66,16 @@ func TestWhoeverIsOnNoPaidPlanAnyMoreCanBuy(t *testing.T) { // PAY-AC7, PAY-R14,
 		at    time.Time
 		short string
 		lost  bool // the news of the end
+		down  bool // in the night of the 1st, so that nobody has looked since March
 	}{
-		"as the 1st begins, the plan they had": {aprilComes, "small", false},
-		"as the 1st begins, another one":       {aprilComes, "big", false},
-		"as it begins, and no news of the end": {aprilComes.Add(time.Second), "big", true},
-		"after the night":                      {aprilComes.Add(9 * time.Hour), "big", false},
-		"after the night, the plan they had":   {aprilComes.Add(9 * time.Hour), "small", true},
-		"after an end that nobody told of":     {aprilComes.Add(16 * time.Hour), "big", true},
+		"as the 1st begins, the plan they had": {aprilComes, "small", false, false},
+		"as the 1st begins, another one":       {aprilComes, "big", false, false},
+		"as it begins, and no news of the end": {aprilComes.Add(time.Second), "big", true, false},
+		"after the night":                      {aprilComes.Add(9 * time.Hour), "big", false, false},
+		"after the night, the plan they had":   {aprilComes.Add(9 * time.Hour), "small", true, false},
+		"after an end that nobody told of":     {aprilComes.Add(16 * time.Hour), "big", true, false},
+		"before it ends, and no night":         {aprilComes.Add(9 * time.Hour), "big", false, true},
+		"after an end, no news and no night":   {aprilComes.Add(16 * time.Hour), "big", true, true},
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
@@ -80,7 +83,7 @@ func TestWhoeverIsOnNoPaidPlanAnyMoreCanBuy(t *testing.T) { // PAY-AC7, PAY-R14,
 			inJourneys(t, aMarchDay, func(c *counter) {
 				t := c.t
 				old := c.hasEnded()
-				if tc.at.After(aprilComes.Add(4 * time.Hour)) {
+				if !tc.down && tc.at.After(aprilComes.Add(4*time.Hour)) {
 					c.nightOf(1)
 				}
 				c.itIs(tc.at)
@@ -148,7 +151,8 @@ func TestWhoeverIsOnNoPaidPlanAnyMoreCanBuy(t *testing.T) { // PAY-AC7, PAY-R14,
 					t.Errorf("PAY-R14 at the end %d go on, and the one that stands is the old one: %v; want one, the new one", alive, kept.Subscription == old)
 				}
 				for _, one := range c.stripe.Asked() {
-					if strings.HasSuffix(one.Path, "/refunds") || one.Method == "DELETE" {
+					// Each night reads the list of what went back (T27), which gives nothing back.
+					if one.Method == "POST" && strings.HasSuffix(one.Path, "/refunds") || one.Method == "DELETE" {
 						t.Errorf("PAY-AC32 the service asked %s %s, and there was nothing to end or to pay back", one.Method, one.Path)
 					}
 				}

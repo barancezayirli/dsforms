@@ -34,16 +34,16 @@ func (c *counter) waysToPay() map[string]string {
 		"POST /admin/plan/card":              "/admin" + cardAt,
 		"POST /admin/plan/receipts":          "/admin" + receiptsAt,
 		"POST /admin/plan/cancel":            "/admin" + cancelAt,
+		// A payment that failed (T27). Back from Stripe's page of the card it is the first one.
+		"GET /admin/plan/fix":       "/admin" + fixAt,
+		"POST /admin/plan/fix":      "/admin" + fixAt,
+		"POST /admin/plan/fix/card": "/admin" + otherCardAt,
 		// An extra (T25): added, with another card, stopped, and kept after all.
 		"GET /admin/plan/extras/{extra}":       "/admin" + c.extraAt("mail"),
 		"POST /admin/plan/extras/{extra}":      "/admin" + c.extraAt("mail"),
 		"POST /admin/plan/extras/{extra}/card": "/admin" + c.extraAt("mail") + "/card",
 		"POST /admin/plan/extras/{extra}/stop": "/admin" + c.extraAt("mail") + "/stop",
 		"POST /admin/plan/extras/{extra}/keep": "/admin" + c.extraAt("mail") + "/keep",
-		// A payment that failed (T27). Back from Stripe's page of the card it is the first one.
-		"GET /admin/plan/fix":       "/admin" + fixAt,
-		"POST /admin/plan/fix":      "/admin" + fixAt,
-		"POST /admin/plan/fix/card": "/admin" + otherCardAt,
 	}
 }
 
@@ -56,6 +56,11 @@ func (c *counter) addressesOfPaying() map[string]routeAsks {
 	maps.DeleteFunc(all, func(name string, _ routeAsks) bool { _, before := had[name]; return before })
 	return all
 }
+
+// onlyWithStripe says that an address below /admin is there where plans are sold alone. Who may
+// ask there is held by the tests in this file, so the walks of the organizations leave it out where
+// WITH_STRIPE gives each service a Stripe. That all of them are below it is held just below.
+func onlyWithStripe(path string) bool { return strings.HasPrefix(path, "/admin/plan/") }
 
 // TestEveryAddressOfPayingAsksForAnOwner: by its route, whatever its page does then.
 func TestEveryAddressOfPayingAsksForAnOwner(t *testing.T) { // PAY-AC11, PAY-R5, design §3

@@ -145,6 +145,8 @@ func (b *Background) failureOf(organization string) (f failure, err error) {
 // What is left to whoever runs the service, after a payment that was missing.
 const (
 	paidBackLeftOpen = "A plan whose month was paid back was to end, and an open invoice could not be closed."
+	billLeftOpen     = "A subscription was ended with its organization, and an open invoice of it could not be closed."
+	creditLeft       = "A plan has ended. A credit for what it was charged too much stays on the customer's balance at Stripe."
 	lateLeftOver     = "A plan has ended. What was paid for it since was not all given back, or an open invoice not closed."
 )
 

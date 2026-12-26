@@ -38,7 +38,7 @@ func (r request) change(sub obj, under string) (rows, lines []obj, no *refusal) 
 	// With "none" nothing is asked or credited, and Stripe goes on counting what was paid for the
 	// row before as paid for it: the way back up costs nothing then (tried on 2026-12-25).
 	quiet := r.get(named("proration_behavior")) == "none"
-	for _, row := range r.rows(named("items")) {
+	for nth, row := range r.rows(named("items")) {
 		if row["deleted"] == "true" {
 			n := slices.IndexFunc(rows, func(o obj) bool { return o["id"] == row["id"] })
 			if n < 0 {
@@ -67,7 +67,11 @@ func (r request) change(sub obj, under string) (rows, lines []obj, no *refusal) 
 		// schedule does take it.
 		is := func(o obj) bool { return o["id"] == row["id"] && o["price"].(obj)["id"] == price["id"] }
 		if of := s.objects[text(price["product"])]; !slices.ContainsFunc(rows, is) && (price["active"] == false || of["active"] == false) {
-			return nil, nil, bad("The price specified is inactive. This field only accepts active prices.")
+			no := bad("The price specified is inactive. This field only accepts active prices.")
+			if price["active"] == false { // of a product that is off sale it names no field
+				no.param = fmt.Sprintf("%s[%d][price]", named("items"), nth)
+			}
+			return nil, nil, no
 		}
 		if row["id"] == "" {
 			added := s.item(sub, row["price"])
@@ -291,7 +295,8 @@ func endSubscription(r request) (any, *refusal) {
 	return sub, nil
 }
 
-// ends leaves an open invoice as it is, and a month that is still a draft too, but Stripe tries them no more.
+// ends leaves an open invoice as it is, but Stripe tries it no more. A month that is still a draft stays
+// one for good: nothing is taken for it, and once its hour is over it says so (nextDue).
 func (s *Stripe) ends(sub obj) {
 	if sub["pending_update"] != nil {
 		s.drops(sub)
@@ -304,7 +309,7 @@ func (s *Stripe) ends(sub obj) {
 		sub["canceled_at"] = s.unix()
 	}
 	for _, i := range s.all("invoice", func(o obj) bool {
-		return o["_subscription"] == sub["id"] && (o["status"] == "open" || o["status"] == "draft")
+		return o["_subscription"] == sub["id"] && o["status"] == "open"
 	}) {
 		i["auto_advance"], i["next_payment_attempt"] = false, nil
 	}
@@ -322,7 +327,7 @@ func makeSchedule(r request) (any, *refusal) {
 	if sub["schedule"] != nil {
 		return nil, bad("You cannot migrate a subscription that is already attached to a schedule: `%s`.", sub["schedule"])
 	}
-	if sub["status"] != "active" {
+	if sub["status"] != "active" && sub["status"] != "past_due" { // which stays so, with its invoices
 		s.t.Errorf("stripetest: to note something for a subscription that is %s was not tried", sub["status"])
 	}
 	var now []obj
@@ -431,7 +436,13 @@ func (s *Stripe) nextDue() (at time.Time, do func()) {
 				if o["auto_advance"] != true {
 					continue
 				}
-				is(whole(o["created"])+3600, func() { s.takesMonth(o) })
+				is(whole(o["created"])+3600, func() {
+					if s.objects[text(o["_subscription"])]["status"] == "canceled" { // tried on 2026-12-25
+						o["auto_advance"], o["next_payment_attempt"] = false, nil
+						return
+					}
+					s.takesMonth(o)
+				})
 			} else if next := whole(o["next_payment_attempt"]); o["status"] == "open" && next > 0 {
 				is(next, func() { s.tries(o) })
 			}
@@ -462,7 +473,7 @@ func (s *Stripe) turns(sub obj) {
 	s.setItems(sub, rows)
 	i := s.invoice(sub, "subscription_cycle", lines)
 	i["period_start"] = before
-	i["_then_says"] = obj{"number": i["number"], "hosted_invoice_url": i["hosted_invoice_url"], "invoice_pdf": i["invoice_pdf"], "ending_balance": i["ending_balance"], "next_payment_attempt": nil}
+	i["_then_says"] = obj{"number": i["number"], "hosted_invoice_url": i["hosted_invoice_url"], "invoice_pdf": i["invoice_pdf"], "next_payment_attempt": nil}
 	i["number"], i["hosted_invoice_url"], i["invoice_pdf"], i["ending_balance"], i["next_payment_attempt"] = nil, nil, nil, nil, s.now.Add(time.Hour).Unix()
 	i["status"], i["status_transitions"].(obj)["finalized_at"] = "draft", nil
 	s.tell("invoice.created", i)
@@ -508,6 +519,7 @@ func (s *Stripe) month(sub obj, rows []obj, from time.Time) (lines []obj) {
 func (s *Stripe) takesMonth(i obj) {
 	i["status"], i["status_transitions"].(obj)["finalized_at"] = "open", s.unix()
 	maps.Copy(i, i["_then_says"].(obj))
+	s.takesBalance(i)
 	s.tries(i)
 }
 

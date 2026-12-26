@@ -21,9 +21,8 @@
 - Two kinds of row only wait to be read (`unread`, `denied`), and no look asks Stripe about them.
 - While Stripe is away between 00:00 and 10:00, what the copy here had noted says that the month is just beginning.
 
-## Red at the end
-- `e2e/change.spec.ts` GRD-R11 opens `/admin/plan` after a payment confirmed at the bank without `await stripe.tells(hosted)`; the page asks Stripe nothing, so it needs the news. With that line, only its list of unseen words is left to fill.
-- `TestARefusalOfALaterLookIsSaid` and `TestAConfirmationOfWhoIsLetInCountsToo` failed once each on a loaded machine and pass alone. The first can lose a race inside its fake: the 4 s waiting loop reads `tillThat.notes` before the test sets it.
+## At the end
+What was red then is mended in the tests: see the last part of `T24-tests.md`.
 
 ## Not covered by a test
 Keeping a plan while Stripe is away (written down, done by a later look).

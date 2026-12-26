@@ -233,14 +233,15 @@ func TestEveryLimitLeadsToThePlans(t *testing.T) { // PAY-AC40, PAY-AC5, PAY-R23
 						}
 						ran[one.name] = true
 						item := fmt.Sprintf("PAY-AC40 %s, %s, as %s:", is, one.name, role)
-						ofEmails := one.emails >= 0
+						// Email is added where the plan has none, and where they are used and no plan has more.
+						adds := one.emails == 0 || one.emails == 1 && is == theBiggest
 						words := one.words
 						if other := whereItIsAdded[one.name]; other != "" && is != noStripe {
 							words = other
 						}
 						box := notice(t, one.open(h, v), words)
 						switch {
-						case ofEmails && is != noStripe:
+						case adds && is != noStripe:
 							box.addsEmail(t, item, owns, v.root)
 						case is == aBiggerOne:
 							box.showsPlans(t, item, owns, v.root)

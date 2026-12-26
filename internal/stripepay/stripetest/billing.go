@@ -3,6 +3,7 @@ package stripetest
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -25,7 +26,9 @@ func init() { // the routes ask for what asks for them
 		"GET customers":                         byList("customer", "customers", "email"),
 		"GET customers/search":                  {"query", searchCustomers},
 		"GET customers/*":                       byID("customer", "customer"),
-		"POST customers/*":                      {"email name metadata", changes("customer", "customer")},
+		"POST customers/*/balance_transactions": {"amount currency description metadata", makeBalance},
+		"GET customers/*/balance_transactions":  {"", listBalance},
+		"POST customers/*":                      {"email name metadata balance", changeCustomer},
 		"POST checkout/sessions":                {checkoutNames, makePage},
 		"GET checkout/sessions":                 {"customer status subscription", listPages},
 		"GET checkout/sessions/*":               byID("checkout.session", "checkout.session"),
@@ -54,7 +57,7 @@ func init() { // the routes ask for what asks for them
 		"GET charges":                           byList("charge", "charges", "customer payment_intent"),
 		"GET charges/*":                         byID("charge", "charge"),
 		"GET payment_methods/*":                 byID("payment_method", "PaymentMethod"),
-		"POST refunds":                          {"payment_intent charge amount", payBack},
+		"POST refunds":                          {"payment_intent charge amount metadata", payBack},
 		"GET refunds":                           byList("refund", "refunds", "payment_intent charge"),
 		"GET disputes":                          byList("dispute", "disputes", "payment_intent charge"),
 		"GET disputes/*":                        byID("dispute", "dispute"),
@@ -97,6 +100,15 @@ func first(cents int64, from, end time.Time) int64 {
 	return share(cents, from, end, monthLater(from).Sub(from))
 }
 
+// HalfACent says whether what the days until end cost, of a price of so much a month, is exactly so
+// many cents and a half. The real Stripe counts such a half up at some moments and down at others,
+// by no rule that was found: of 1100, 379.5 is 380 and 896.5 is 896 (tried on 2026-12-25). Here it
+// is always counted up, so whoever compares a sum with one of these allows a cent then.
+func HalfACent(monthly int64, from, end time.Time) bool {
+	left, whole := int64(end.Sub(from)/time.Second), int64(monthLater(from).Sub(from)/time.Second)
+	return monthly*left%whole != 0 && 2*monthly*left%whole == 0
+}
+
 // monthLater is the same day a month later, or the last one of a month that is too short.
 func monthLater(t time.Time) time.Time {
 	at := t.AddDate(0, 1, 0)
@@ -134,7 +146,6 @@ const within = 10
 
 // invoice makes one that is open. What waits on the balance is on it.
 func (s *Stripe) invoice(sub obj, reason string, lines []obj) obj {
-	customer := s.objects[text(sub["customer"])]
 	number := len(s.all("invoice", nil)) + 1
 	waited := s.waiting(sub)
 	lines = append(s.linesOf(waited), lines...)
@@ -148,12 +159,55 @@ func (s *Stripe) invoice(sub obj, reason string, lines []obj) obj {
 	for _, one := range waited { // it is on this one now, and waits no more
 		one["invoice"] = id
 	}
-	if due := whole(i["amount_due"]); due < s.smallest {
-		i["ending_balance"], i["amount_due"], i["amount_remaining"] = due, int64(0), int64(0)
+	if reason != "subscription_cycle" { // the draft of a month does it once it is charged
+		s.takesBalance(i)
 	}
-	customer["balance"] = i["ending_balance"]
 	sub["latest_invoice"] = id
 	return i
+}
+
+// takesBalance has an invoice use what the customer has on the balance: no more than it is itself, and
+// the rest stays for the next one. So the real Stripe did on 2026-12-25. What is less than the
+// smallest sum, and what an invoice credits beyond its own lines, is on the balance after it.
+func (s *Stripe) takesBalance(i obj) {
+	customer := s.objects[text(i["customer"])]
+	total, had := whole(i["total"]), whole(customer["balance"])
+	due, left := max(total+had, 0), min(total+had, 0)
+	kind := "applied_to_invoice"
+	if due > 0 && due < s.smallest {
+		due, left, kind = 0, due, "invoice_too_small"
+	}
+	i["starting_balance"], i["ending_balance"], i["amount_due"], i["amount_remaining"] = had, left, due, due
+	if left != had {
+		s.moves(customer, left-had, kind, obj{"invoice": i["id"], "currency": i["currency"]})
+	}
+}
+
+// moves puts a sum on the balance of a customer, or takes it off, and keeps that it did. Below zero is
+// what the customer has.
+func (s *Stripe) moves(customer obj, cents int64, kind string, says obj) obj {
+	customer["balance"] = whole(customer["balance"]) + cents
+	o := obj{"amount": cents, "created": s.unix(), "customer": customer["id"], "ending_balance": customer["balance"], "type": kind, "invoice": nil, "description": nil, "metadata": obj{}, "currency": customer["currency"]}
+	maps.Copy(o, says)
+	return s.make("cbtxn", "customer_balance_transaction", o)
+}
+
+func makeBalance(r request) (any, *refusal) {
+	c, no := r.s.one("customer", r.id, "customer")
+	if no != nil {
+		return nil, no
+	}
+	if r.number("amount") == 0 || r.get("currency") == "" {
+		return nil, bad("Missing required param: amount or currency.") // the words are made up
+	}
+	return r.s.moves(c, r.number("amount"), "adjustment", obj{"currency": r.get("currency"), "description": r.get("description"), "metadata": r.settings("metadata")}), nil
+}
+
+func listBalance(r request) (any, *refusal) {
+	if _, no := r.s.one("customer", r.id, "customer"); no != nil {
+		return nil, no
+	}
+	return r.page("customers/"+r.id+"/balance_transactions", r.s.all("customer_balance_transaction", func(o obj) bool { return o["customer"] == r.id }))
 }
 
 // bill is what an invoice says, whether it is made or only looked at.
@@ -231,7 +285,7 @@ func (s *Stripe) charges(i, card obj, present bool) outcome {
 func (s *Stripe) charge(pay, card obj) obj {
 	due := pay["amount"]
 	charge := s.make("ch", "charge", obj{"amount": due, "amount_captured": due, "amount_refunded": int64(0), "refunded": false, "disputed": false, "paid": true, "status": "succeeded", "currency": pay["currency"], "customer": pay["customer"], "created": s.unix(),
-		"payment_intent": pay["id"], "failure_code": nil, "payment_method_details": obj{"type": card["type"]}, "_paid_with": card["id"]})
+		"payment_intent": pay["id"], "failure_code": nil, "payment_method": card["id"], "payment_method_details": obj{"type": card["type"]}})
 	if card["card"] != nil {
 		charge["payment_method_details"] = obj{"type": "card", "card": card["card"]}
 	}
@@ -438,6 +492,9 @@ func voidInvoice(r request) (any, *refusal) {
 func (s *Stripe) voids(i obj) {
 	i["status"], i["auto_advance"], i["next_payment_attempt"] = "void", false, nil
 	i["status_transitions"].(obj)["voided_at"] = s.unix()
+	if back := whole(i["starting_balance"]) - whole(i["ending_balance"]); back != 0 { // tried on 2026-12-25
+		s.moves(s.objects[text(i["customer"])], back, "unapplied_from_invoice", obj{"invoice": i["id"], "currency": i["currency"]})
+	}
 	if pay := s.objects[text(i["_payment"])]; pay != nil {
 		pay["status"], pay["next_action"] = "canceled", nil
 		for _, one := range s.all("invoice_payment", func(o obj) bool { return o["invoice"] == i["id"] }) {
@@ -448,6 +505,18 @@ func (s *Stripe) voids(i obj) {
 }
 
 // Paid back, and disputed.
+
+// changeCustomer is also how somebody at Stripe gives a customer a credit: a balance below zero.
+func changeCustomer(r request) (any, *refusal) {
+	if r.form.Has("balance") {
+		c, no := r.s.one("customer", r.id, "customer")
+		if no != nil {
+			return nil, no
+		}
+		r.s.moves(c, r.number("balance")-whole(c["balance"]), "adjustment", nil)
+	}
+	return changes("customer", "customer")(r)
+}
 
 func payBack(r request) (any, *refusal) {
 	s := r.s
@@ -478,7 +547,10 @@ func payBack(r request) (any, *refusal) {
 		return nil, bad("Refund amount is greater than unrefunded amount on charge")
 	}
 	o := s.make("re", "refund", obj{"amount": cents, "created": s.unix(), "status": "succeeded", "payment_intent": charge["payment_intent"], "charge": id, "currency": charge["currency"]})
-	if card := s.objects[text(charge["_paid_with"])]; card != nil && card["_card"] == Slow { // the charge counts it all the same
+	if marks := r.settings("metadata"); len(marks) > 0 {
+		o["metadata"] = marks
+	}
+	if card := s.objects[text(charge["payment_method"])]; card != nil && card["_card"] == Slow { // the charge counts it all the same
 		o["status"] = "pending"
 	}
 	charge["amount_refunded"] = whole(charge["amount_refunded"]) + cents

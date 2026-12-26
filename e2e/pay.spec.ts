@@ -1,5 +1,5 @@
 import type { BrowserContextOptions, Page } from '@playwright/test';
-import { expect, navigations, notAsked, ofExtras, ofPaying, test as ofTheService, type Holds } from './support/hosted.ts';
+import { expect, navigations, notAsked, ofPaying, test as ofTheService, type Holds } from './support/hosted.ts';
 import { beside, button, fitsAcross, heading, main, notices, says, tabsTo } from './support/parts.ts';
 import { wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
 import { atStripe, cents, leaves, pays, saysToTheBank, sold, sums } from './support/stripe.ts';
@@ -63,12 +63,12 @@ for (const javaScriptEnabled of [true, false]) {
     expect(asked.monthly, 'each month').toBe(480_000 + 240_000);
     await pays(page);
     await says(page, 'Acme is on the Middle plan now.');
-    await says(page, '5,000 emails a month');
+    await says(page, 'of 5,000'); // in "What you use": the card has what the plan gives
     await page.reload();
     await expect(main(page).getByRole('link', { name: 'Change plan' })).toBeVisible();
   });
 
-  test(`PAY-AC8, plan.pay.waits: ${how}, back before Stripe's word`, async ({ opens, stripe }) => {
+  test(`PAY-AC8, PAY-AC7, plan.pay.waits, plan.choose.done: ${how}, back before Stripe's word`, async ({ opens, stripe }) => {
     const page = await opens(undefined, ada, { javaScriptEnabled });
     await chooses(page);
     await button(page, toPay).click();
@@ -80,12 +80,13 @@ for (const javaScriptEnabled of [true, false]) {
     await expect(page.locator('body')).not.toContainText(/failed|nothing was paid|went wrong/i);
     await stripe.mends('GET *');
     if (javaScriptEnabled) {
-      // By itself, and nobody presses anything.
-      await expect(main(page)).toContainText('is on the Middle plan', { timeout: 45_000 });
+      // By itself, and nobody presses anything. What is said once is said to them too (plan.choose.done).
+      await expect(main(page)).toContainText('is on the Middle plan now.', { timeout: 45_000 });
     } else {
+      // Read as it is there, however long that takes: the page after the one that says it says it no more.
       await expect(async () => {
         await page.reload();
-        await expect(main(page)).toContainText('is on the Middle plan', { timeout: 500 });
+        expect(await main(page).innerText()).toContain('is on the Middle plan now.');
       }).toPass({ timeout: 45_000 });
     }
     await expect(main(page)).not.toContainText(waits);
@@ -313,8 +314,7 @@ test('GRD-R11: every address and every sentence of paying is come to', async ({ 
   ];
   for (const [file, all] of words) {
     expect.soft(all.length, `the words of ${file}`).toBeGreaterThan(0);
-    const ofAnother = ofExtras.partsOf[file.replace('templates/', '')]?.says ?? []; // extras.spec.ts comes to them
-    expect.soft(all.filter((one) => !seen.includes(one) && !(one in unseen) && !ofAnother.includes(one)), `words of ${file} that were not seen`).toEqual([]);
+    expect.soft(all.filter((one) => !seen.includes(one) && !(one in unseen)), `words of ${file} that were not seen`).toEqual([]);
   }
 });
 

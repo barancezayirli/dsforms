@@ -2,6 +2,7 @@ package hosted
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net/http"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/plan"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/sqlfile"
@@ -78,6 +80,12 @@ func (t terms) theirs(id string) (bought, bool) {
 // ends says that an extra that is paid stops with the month.
 func (t terms) ends(one bought) bool {
 	return t.note != nil && !slices.ContainsFunc(t.note, func(p pay.Price) bool { return p.Product == one.price.Product })
+}
+
+// stops says that an extra that is paid stops with the month whatever is chosen for the plan:
+// it is not one of those that a choice has go on.
+func (t terms) stops(one bought) bool {
+	return !slices.ContainsFunc(t.staying(), func(b bought) bool { return b.extra.ID == one.extra.ID })
 }
 
 // planEnds says that a plan that is paid ends with the month: it is kept before anything is added.
@@ -262,6 +270,10 @@ func (o *Organization) Extra(w http.ResponseWriter, r *http.Request) {
 	case !subscribed(standing, o.Behind.now()):
 		o.firstExtra(w, r, x)
 	case o.justBeginning(ctx, standing):
+		r, ok := o.anew(w, r, roles.ChangePlan) // Stripe was asked
+		if !ok {
+			return
+		}
 		d := o.extraData(w, r, x)
 		d.Said = beginning
 		o.Render(w, "plan_extra.html", d)
@@ -281,6 +293,10 @@ func (o *Organization) firstExtra(w http.ResponseWriter, r *http.Request, x serv
 		return
 	}
 	show := func(c choice, closed, wasOpen bool) {
+		r, ok := o.anew(w, r, roles.ChangePlan) // the payment page may just have been asked for
+		if !ok {
+			return
+		}
 		now := o.Behind.now()
 		d := o.extraData(w, r, c.offered[0])
 		named(&d, c.offered[0])
@@ -313,16 +329,28 @@ func (o *Organization) firstExtra(w http.ResponseWriter, r *http.Request, x serv
 
 // moreExtra answers the page of an extra for whoever pays already.
 func (o *Organization) moreExtra(ctx context.Context, w http.ResponseWriter, r *http.Request, x service.Extra) {
-	release, held, err := o.looked(ctx)
+	release, away, err := o.looked(ctx, r)
 	defer release()
-	post, away := r.Method == http.MethodPost, err != nil
-	if post && !held {
+	post, noTurn := r.Method == http.MethodPost, errors.Is(err, errNoTurn)
+	switch {
+	case err != nil && !noTurn:
+		o.failed(w, r, err)
+		return
+	case post && noTurn:
 		o.notDone(w, r)
 		return
 	}
+	away = away || noTurn
 	t, err := o.terms()
 	if err != nil {
 		o.Broke(w, err)
+		return
+	}
+	if t.nothingPaid(o.Behind.now()) {
+		o.Extra(w, r) // the page of whoever buys
+		return
+	}
+	if o.putting(w, r, t) {
 		return
 	}
 	one, has := t.theirs(x.ID)
@@ -359,17 +387,50 @@ func (o *Organization) moreExtra(ctx context.Context, w http.ResponseWriter, r *
 
 // addAtOnce shows what one more extra costs, or takes what was named.
 func (o *Organization) addAtOnce(ctx context.Context, w http.ResponseWriter, r *http.Request, t terms, x service.Extra, away bool) {
-	price := pay.Price{ID: x.Price, Product: x.Product, Sum: x.Sum}
-	prices := append(t.current(), price)
-	then := append(slices.Clone(t.wanted()), price)
+	var price pay.Price
+	var prices, then []pay.Price
+	offers := func(t terms, now service.Extra) {
+		x, price = now, pay.Price{ID: now.Price, Product: now.Product, Sum: now.Sum}
+		prices = append(t.current(), price)
+		then = append(slices.Clone(t.wanted()), price)
+	}
+	offers(t, x)
 	confirm := forBank(t.change) && t.change.Plan == x.ID
-	show := func(t terms, says changeShows) {
+	// shown is false where whoever sent r didn't get the page.
+	var show func(t terms, says changeShows) (shown bool)
+	show = func(t terms, says changeShows) (shown bool) {
+		confirms := forBank(t.change) && t.change.Plan == x.ID
+		var preview pay.Preview
+		var unsaid error
+		if !says.away && !confirms {
+			if preview, unsaid = o.till().Preview(ctx, t.standing.Subscription, priceIDs(prices)); unsaid != nil {
+				log.Printf("organization %s: what an extra costs: %v", o.ID, unsaid)
+			}
+			if o.readsAgain(ctx, unsaid, &says) {
+				now, is, err := o.extraOfAddress(r)
+				again, failed := o.terms()
+				switch err = errors.Join(err, failed); {
+				case err != nil:
+					o.Broke(w, err)
+				case !is || !now.OnSale:
+					o.toPlan(w, r)
+				default:
+					offers(again, now)
+					return show(again, says)
+				}
+				return false
+			}
+		}
+		r, ok := o.anew(w, r, roles.ChangePlan) // Stripe was asked
+		if !ok {
+			return false
+		}
 		d := o.extraData(w, r, x)
 		named(&d, x)
-		if says.away {
+		if says.away || unsaid != nil {
 			d.Closed, d.Today = true, ""
 			o.Render(w, "plan_extra.html", d)
-			return
+			return !says.refused // which this page doesn't say
 		}
 		turn := t.standing.Turn(o.Behind.now())
 		sum := pay.Money{Currency: x.Sum.Currency}
@@ -378,7 +439,7 @@ func (o *Organization) addAtOnce(ctx context.Context, w http.ResponseWriter, r *
 		}
 		d.Next = handler.FullDay(turn) + ", " + sum.Shown() + " in all"
 		d.Card = handler.CardName(t.standing.Card.Kind, t.standing.Card.Brand, t.standing.Card.Last4)
-		d.Confirm = forBank(t.change) && t.change.Plan == x.ID
+		d.Confirm = confirms
 		if d.Confirm {
 			d.ConfirmBy = confirmBy(t.change)
 		}
@@ -386,27 +447,19 @@ func (o *Organization) addAtOnce(ctx context.Context, w http.ResponseWriter, r *
 			d.Said, d.Declined = bankSaidNo(t), true
 		}
 		if !d.Confirm {
-			preview, err := o.till().Preview(ctx, t.standing.Subscription, priceIDs(prices))
-			if err != nil {
-				log.Printf("organization %s: what an extra costs: %v", o.ID, err)
-				away := o.extraData(w, r, x)
-				named(&away, x)
-				away.Closed = true
-				o.Render(w, "plan_extra.html", away)
-				return
-			}
 			d.Today = handler.TodaySays(preview.Today.Shown(), preview.MaybeLater)
 			d.Pay = "Add and pay " + preview.Today.Shown()
 			d.Offer = o.sealOffer(t, x.ID, &price, uuid.NewString(), preview.At)
 		}
 		o.Render(w, "plan_extra.html", d)
+		return true
 	}
 	if r.Method != http.MethodPost || away {
 		show(t, changeShows{away: away})
 		return
 	}
 	if confirm {
-		http.Redirect(w, r, t.change.Page, http.StatusSeeOther)
+		o.toStripe(w, r, t.change.Page)
 		return
 	}
 	made, holds := o.offerHolds(r.PostFormValue("offer"), t, x.ID, &price)
@@ -423,13 +476,13 @@ func (o *Organization) addAtOnce(ctx context.Context, w http.ResponseWriter, r *
 	if !samePrices(then, prices) {
 		change.After = then
 	}
-	o.buy(ctx, w, r, t, change, time.Unix(made.At, 0).UTC(), []service.Extra{x}, func(says changeShows) {
+	o.buy(ctx, w, r, t, change, time.Unix(made.At, 0).UTC(), []service.Extra{x}, func(says changeShows) bool {
 		now, err := o.terms()
 		if err != nil {
 			o.Broke(w, err)
-			return
+			return false
 		}
-		show(now, says)
+		return show(now, says)
 	})
 }
 
@@ -450,7 +503,7 @@ func (o *Organization) ExtraCard(w http.ResponseWriter, r *http.Request) {
 func (o *Organization) StopExtra(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "extra")
 	if !handler.Unasked(r) {
-		o.inTurn(w, r, id, true)
+		o.extraPress(w, r, id, true)
 		return
 	}
 	t, err := o.terms()
@@ -474,17 +527,21 @@ func (o *Organization) StopExtra(w http.ResponseWriter, r *http.Request) {
 
 // KeepExtra takes back that an extra stops, while its month runs.
 func (o *Organization) KeepExtra(w http.ResponseWriter, r *http.Request) {
-	o.inTurn(w, r, chi.URLParam(r, "extra"), false)
+	o.extraPress(w, r, chi.URLParam(r, "extra"), false)
 }
 
-func (o *Organization) inTurn(w http.ResponseWriter, r *http.Request, id string, stop bool) {
+func (o *Organization) extraPress(w http.ResponseWriter, r *http.Request, id string, stop bool) {
 	ctx, done := o.forStripe(r, payTime)
 	defer done()
 	// Where Stripe doesn't answer, what was chosen is written down all the same.
-	release, held, _ := o.looked(ctx)
+	release, _, err := o.looked(ctx, r)
 	defer release()
-	if !held {
+	switch {
+	case errors.Is(err, errNoTurn):
 		o.notDone(w, r)
+		return
+	case err != nil:
+		o.failed(w, r, err)
 		return
 	}
 	t, err := o.terms()

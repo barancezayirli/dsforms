@@ -15,7 +15,7 @@ import (
 // hosted_change*_test.go.
 
 // chooses opens the page of a plan and presses its button.
-func (b *buyer) chooses(short string) got {
+func (b *buyer) choosesPlan(short string) got {
 	b.t.Helper()
 	g := b.opens(ada, b.payFor(short))
 	m := offered.FindStringSubmatch(g.body)
@@ -38,7 +38,7 @@ func TestAPlanIsChangedAndKept(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-R8, PA
 		}
 		b.says1("an offer that is none", b.presses1(b.payFor("big"), url.Values{"offer": {"zz"}}), "Upgrade and pay $")
 		b.stands("PAY-R9 nothing was paid", "mail+small")
-		if g := b.chooses("big"); g.to != thePlan {
+		if g := b.choosesPlan("big"); g.to != thePlan {
 			t.Errorf("PAY-AC13 it is answered %d, to %q: %s", g.code, g.to, g.words)
 		}
 		b.stands("PAY-AC13 bigger", "big+mail")
@@ -46,11 +46,11 @@ func TestAPlanIsChangedAndKept(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-R8, PA
 
 		b.says1("smaller", b.opens(ada, b.payFor("small")), "Go down to the Small plan", "Big and Email, until March 31", "From April 1",
 			"Small and Email, $18.00 every month", "170 submissions a month instead of 710", "19 days instead of 29", "470 emails a month instead of 840")
-		b.chooses("small")
+		b.choosesPlan("small")
 		b.stands("PAY-AC14 smaller", "big+mail, then mail+small")
 		b.is("PAY-R8 until then it has", b.gets(0), "Big with 840 emails")
 		b.says1("the first plan", b.opens(ada, b.payFor("start")), "Your change to the Small plan on April 1 is taken back.", "Agents can no longer connect.")
-		b.chooses("start")
+		b.choosesPlan("start")
 		b.stands("PAY-AC14 the first plan, beside an extra", "big+mail, then mail")
 		b.keepsPlan()
 		b.stands("PAY-AC14 kept", "big+mail")
@@ -89,7 +89,7 @@ func TestAPlanIsChangedWithStripeAwayOrRefusing(t *testing.T) { // PAY-AC10, PAY
 		b.stands("PAY-AC10 kept", "big")
 
 		// A bigger one needs a sum of Stripe.
-		b.chooses("small")
+		b.choosesPlan("small")
 		b.goesTo(inApril(1, 12))
 		b.hears(b.r)
 		b.settles()
@@ -105,12 +105,12 @@ func TestABankThatSaysNoToABiggerPlan(t *testing.T) { // PAY-AC13, PAY-AC14, des
 		b.buysMail("small")
 		b.stopsMail()
 		b.paysWith(b.standing(0).Customer, stripetest.Refused)
-		b.says1("the bank says no", b.chooses("big"), "The bank said no to")
+		b.says1("the bank says no", b.choosesPlan("big"), "The bank said no to")
 		b.settles()
 		b.stands("PAY-AC13 what was noted before is noted still", "mail+small, then small")
 
 		b.paysWith(b.standing(0).Customer, stripetest.Asks)
-		if g := b.chooses("big"); g.code != http.StatusSeeOther || g.to == thePlan {
+		if g := b.choosesPlan("big"); g.code != http.StatusSeeOther || g.to == thePlan {
 			t.Fatalf("design E33 the bank wants it confirmed, and it is answered %d, to %q: %s", g.code, g.to, g.words)
 		}
 		b.says1("design E33", b.opens(ada, b.payFor("big")), "Confirm the payment")
@@ -119,6 +119,49 @@ func TestABankThatSaysNoToABiggerPlan(t *testing.T) { // PAY-AC13, PAY-AC14, des
 		b.settles()
 		b.stands("design E33 it runs out", "mail+small, then small")
 	})
+}
+
+// TestARefusalIsSaidOnThePageThatCanSayIt: where Stripe can't say the price, the page that answers the
+// press doesn't have what the bank said. That is kept until the page of the plan says it, once.
+func TestARefusalIsSaidOnThePageThatCanSayIt(t *testing.T) { // PAY-AC13, PAY-AC16, design E8
+	t.Parallel()
+	const no, thePrice = "The bank said no to", "POST /v1/invoices/create_preview"
+	for what, at := range map[string]func(b *buyer) string{
+		"a bigger plan": func(b *buyer) string { return b.payFor("big") },
+		"an extra":      (*buyer).extraPage,
+	} {
+		for how, breaks := range map[string]func(b *buyer) (mended func()){
+			"the price is there": func(*buyer) func() { return func() {} },
+			"Stripe is away":     func(b *buyer) func() { return b.stripe.Breaks(thePrice, stripetest.Away) },
+			"it can't be read":   func(b *buyer) func() { return b.stripe.Breaks(thePrice, stripetest.Garbled) },
+		} {
+			t.Run(what+", and "+how, func(t *testing.T) {
+				t.Parallel()
+				atTheTill(t, func(t *testing.T, b *buyer) {
+					b.paidFor("small")
+					b.paysWith(b.standing(0).Customer, stripetest.Refused)
+					m := offered.FindStringSubmatch(b.opens(ada, at(b)).body)
+					if m == nil {
+						t.Fatal("the page has nothing to choose")
+					}
+					mended := breaks(b)
+					answer, next := b.presses1(at(b), url.Values{"offer": {m[1]}}), b.opens(ada, at(b))
+					if how == "the price is there" {
+						b.reads("design E8 the answer", answer, no, "You keep the Small plan.")
+						b.reads("design E8 the page of the plan then", b.opens(ada, thePlan), "not: "+no)
+						return
+					}
+					b.reads("design E8 the answer", answer, noSumNow, "not: "+no)
+					b.reads("design E8 the same page again", next, noSumNow, "not: "+no)
+					mended()
+					b.settles()
+					b.reads("design E8 the page of the plan", b.opens(ada, thePlan), no, "You keep the Small plan.")
+					b.reads("design E8 the page of the plan again", b.opens(ada, thePlan), "not: "+no)
+					b.stands("PAY-AC13 nothing changed", "small")
+				})
+			})
+		}
+	}
 }
 
 // leaves takes somebody out of the first organization.
@@ -148,7 +191,7 @@ func TestWhatDoesNotFitInASmallerPlan(t *testing.T) { // PAY-AC14, design E10
 }
 
 // TestAPlanThatIsKeptTooLate: the one that was noted holds, and each owner is told once.
-func TestAPlanThatIsKeptTooLate(t *testing.T) { // PAY-AC14, design E22
+func TestAPlanThatIsKeptTooLateWithAnExtra(t *testing.T) { // PAY-AC14, design E22
 	t.Parallel()
 	for noted, one := range map[string]struct{ then, has, told string }{
 		"small": {"small", onSmall, "it is on the Small plan now"},
@@ -160,7 +203,7 @@ func TestAPlanThatIsKeptTooLate(t *testing.T) { // PAY-AC14, design E22
 				b.leaves(omar) // or it does not fit
 				b.leaves(mia)
 				b.paidFor("big")
-				b.chooses(noted)
+				b.choosesPlan(noted)
 				b.goesTo(theLastHour)
 				mended := b.stripe.Breaks("* *", stripetest.Away)
 				b.keepsPlan()
@@ -169,7 +212,7 @@ func TestAPlanThatIsKeptTooLate(t *testing.T) { // PAY-AC14, design E22
 				b.settles()
 				b.settles()
 				b.is("design E22 it has", b.gets(0), one.has)
-				all := b.told(ada, "Your plan could not be kept")
+				all := b.toldOf(ada, "Your plan could not be kept")
 				if len(all) != 1 {
 					t.Fatalf("design E22 ada has %d emails, want one", len(all))
 				}
@@ -184,7 +227,7 @@ func TestAPlanInTheFirstHoursOfAMonth(t *testing.T) { // PAY-AC14, design E22
 	t.Parallel()
 	atTheTill(t, func(t *testing.T, b *buyer) {
 		b.paidFor("big")
-		b.chooses("small")
+		b.choosesPlan("small")
 		b.goesTo(inApril(1, 5))
 		b.is("design E22 at 05:00 it has", b.gets(0), onSmall)
 		b.says1("design E22 at 05:00", b.opens(ada, b.payFor("big")), "Your new month")

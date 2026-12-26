@@ -11,6 +11,7 @@ import (
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // Every choice while a payment is missing, as hosted_change_sweep_test.go has them where all is paid
@@ -24,8 +25,9 @@ import (
 //   - A dispute counts the same and has nothing to pay. Won, all goes on; lost, the running month is
 //     as paid back, and an earlier one changes nothing. Where the 14 days end in the next month, that
 //     one is given back.
-//   - The running month paid back ends it at once. The day on which it went back counts, and not the one
-//     on which that is heard of: what was taken for the next month meanwhile goes back too.
+//   - The running month paid back ends it at once. When it went back counts, and not when that is heard
+//     of: what was taken for the next month meanwhile goes back too. It runs until 10:00 on the 1st, and
+//     from then on it is an earlier month, which ends nothing.
 //   - To keep the plan works also while a month is unpaid.
 //   - What was noted comes on the 1st all the same, and what is chosen in its first ten hours holds
 //     from then on (hosted_change_sweep_test.go).
@@ -457,8 +459,8 @@ func (w aMissingCell) comesInApril(taken bool, today int64) whatComes {
 	out := noted
 	switch {
 	case !taken || w.choice == withAnother:
-	case w.choice == isGivenBack:
-		if !on.come() {
+	case w.choice == isGivenBack: // before its days are over, which is at 10:00 (T27 H3)
+		if !on.turned() {
 			out.there = noThing
 			if out.paid = nil; w.away { // Stripe has taken it before we hear
 				for _, one := range monthOf("April", began) {
@@ -477,7 +479,9 @@ func (w aMissingCell) comesInApril(taken bool, today int64) whatComes {
 			out.told = 1
 		}
 	}
-	if w.state == disputeOpen { // the two weeks end on April 3
+	// The two weeks end on April 3. One that is lost is March's money that went back when the bank took
+	// it (T27 I4): the plan is over since then.
+	if w.state == disputeOpen || w.state == disputeLost {
 		out.there = noThing
 		for n := range out.paid {
 			out.paid[n] += " back"
@@ -598,53 +602,16 @@ func (w aMissingCell) kinds() []string {
 	if w.choice == toKeepNow && w.noted != nothingNoted && !w.of().come() {
 		when += ", with something to keep"
 	}
-	if w.choice == isGivenBack && w.away && !w.at.IsZero() && !w.of().come() {
+	if w.choice == isGivenBack && w.away && !w.at.IsZero() && !w.of().turned() {
 		when += ", heard of in the next month"
 	}
 	return []string{w.choice, state, noted, when, fmt.Sprint("away ", w.away)}
 }
 
-// also are the state and the moment of a cell by themselves, each of which is among the few.
-func (w aMissingCell) also() []string { return []string{w.state, w.at.String()} }
-
-// inPairs are as few of all as it takes for any two kinds that come together to meet, with each of
-// also among them. The one with the most that is new comes first.
-func inPairs[T interface {
-	kinds() []string
-	also() []string
-}](all []T) (few []T) {
-	brings := make([][]string, len(all))
-	for n, one := range all {
-		sides := one.kinds()
-		for i, a := range sides {
-			for _, b := range sides[i+1:] {
-				brings[n] = append(brings[n], a+" / "+b)
-			}
-		}
-		brings[n] = append(brings[n], one.also()...)
-	}
-	met := map[string]bool{}
-	for {
-		best, most := 0, 0
-		for i := range all {
-			n := 0
-			for _, what := range brings[i] {
-				if !met[what] {
-					n++
-				}
-			}
-			if n > most {
-				best, most = i, n
-			}
-		}
-		if most == 0 {
-			return few
-		}
-		few = append(few, all[best])
-		for _, what := range brings[best] {
-			met[what] = true
-		}
-	}
+// inPairs are as few of them as it takes for any two kinds that come together to meet, with each
+// state and each moment among them.
+func inPairs(all []aMissingCell) []aMissingCell {
+	return support.InPairs(all, func(w aMissingCell) (sides, more []string) { return w.kinds(), []string{w.state, w.at.String()} })
 }
 
 func missingTable(t *testing.T, cells []aMissingCell) {

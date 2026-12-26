@@ -202,6 +202,22 @@ func TestAFewNamesOfAGreatLengthAllHaveAColumn(t *testing.T) { // PAY-AC34
 	}
 }
 
+// TestLongNamesAreForgottenByTheirBytes too, however few they are: what is held of them stays small.
+func TestLongNamesAreForgottenByTheirBytes(t *testing.T) { // PAY-AC34
+	t.Parallel()
+	c := &Columns{Sparing: true}
+	for n := range 2000 { // fewer than are too many by their number
+		c.Add(map[string]string{fmt.Sprint(strings.Repeat("n", 10_000), n): "x"})
+		held := 0
+		for name := range c.has {
+			held += len(name)
+		}
+		if held > 4<<20+10_004 {
+			t.Fatalf("PAY-AC34 after %d records %d bytes of names are held", n+1, held)
+		}
+	}
+}
+
 // full takes so many bytes, as a disk or a browser that goes away does.
 type full struct{ left int }
 

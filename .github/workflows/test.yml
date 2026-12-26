@@ -32,31 +32,63 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # In ten parts beside each other, by the names of the tests. Each pattern under
-  # env has all names of the one before it, and a part takes what its pattern has
-  # and the one before has not, so a new test is in exactly one of them; the eighth
-  # part has every name that no pattern knows. The last two have the slow tests alone, which
-  # the sixth leaves out: they have thousands of databases open and time what they see. Each has
-  # about half of their time, which one part took over ten minutes for, and -v, so that the log
-  # says what each took, and the files and the memory it saw. What is checked once stands in the
-  # first part. The cuts are where the times of the tests, added up, make parts of about one
-  # length (work/test/go.jsonl of a gate has them). When a package comes near its time limit in
-  # a part, they are cut anew. One runner can take nearly twice as long as another.
+  # In nineteen parts beside each other, by the names of the tests, which with the
+  # browser job are the 20 that may run at once. Each pattern under env has all
+  # names of the one before it, and a part takes what its pattern has and the one before has not, so
+  # a new test is in exactly one of them; the twelfth part has every name that no pattern knows. The
+  # last seven have the slow tests alone, by a chain of their own, which the seventh part leaves out:
+  # they have thousands of databases open and time what they see. They have -v, so that the log says
+  # what each took, and the files and the memory it saw. What is checked once stands in the first
+  # part, which has less to run for it.
+  #
+  # The cuts are where the times of the tests, added up by name, make parts of about one length: some
+  # seven minutes, of which one and a half are there before the first test runs. One runner can take
+  # nearly twice as long as another. When a part comes near its time limit, they are cut anew, by
+  # what each test takes here (go test -v) and the minutes that each part took on GitHub: SQLite runs
+  # many times slower under -race, so the seconds here alone say too little.
   test:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        tests: ['-run="$P1"', '-run="$P2" -skip="$P1"', '-run="$P3" -skip="$P2"', '-run="$P4" -skip="$P3"', '-run="$P5" -skip="$P4"', '-run="$P6" -skip="$P5|$SLOW"', '-run="$P7" -skip="$P6"', '-skip="$P7"', '-v -run="$SLOW_A"', '-v -run="$SLOW" -skip="$SLOW_A"']
+        tests:
+          - '-run="$P1"'
+          - '-run="$P2" -skip="$P1"'
+          - '-run="$P3" -skip="$P2"'
+          - '-run="$P4" -skip="$P3"'
+          - '-run="$P5" -skip="$P4"'
+          - '-run="$P6" -skip="$P5"'
+          - '-run="$P7" -skip="$P6|$SLOW"'
+          - '-run="$P8" -skip="$P7"'
+          - '-run="$P9" -skip="$P8"'
+          - '-run="$P10" -skip="$P9"'
+          - '-run="$P11" -skip="$P10"'
+          - '-skip="$P11"'
+          - '-v -run="$SLOW1"'
+          - '-v -run="$SLOW2" -skip="$SLOW1"'
+          - '-v -run="$SLOW3" -skip="$SLOW2"'
+          - '-v -run="$SLOW4" -skip="$SLOW3"'
+          - '-v -run="$SLOW5" -skip="$SLOW4"'
+          - '-v -run="$SLOW6" -skip="$SLOW5"'
+          - '-v -run="$SLOW" -skip="$SLOW6"'
     env:
-      P1: '^TestA[A-M]'
-      P2: '^TestA[A-Z]'
-      P3: '^TestA'
-      P4: '^Test[A-K]'
-      P5: '^Test[A-N]'
-      P6: '^Test([A-S]|T[a-g])'
-      P7: '^Test[A-T]'
-      SLOW_A: '^TestSlow_A'
+      P1: '^TestA[A-D]'
+      P2: '^TestA([A-O]|Pa)'
+      P3: '^TestA([A-Z]|[a-m])'
+      P4: '^Test(A|[B-D]|E[a-m])'
+      P5: '^Test([A-J]|KilledAt)'
+      P6: '^Test([A-M]|No[A-Zb])'
+      P7: '^Test([A-R]|S[a-s])'
+      P8: '^Test([A-S]|T[a-g]|The[A-L])'
+      P9: '^Test([A-S]|T[a-v])'
+      P10: '^Test([A-V]|What[A-H])'
+      P11: '^Test([A-V]|What[A-Z])'
+      SLOW1: '^TestSlow_A[A-LN-Z]'
+      SLOW2: '^TestSlow_A'
+      SLOW3: '^TestSlow_(A|Ea)'
+      SLOW4: '^TestSlow_[AE]'
+      SLOW5: '^TestSlow_([A-S]|The)'
+      SLOW6: '^TestSlow_[A-T]'
       SLOW: '^TestSlow_'
 
     steps:
@@ -138,7 +170,7 @@ jobs:
 
       - name: coverage of every package
         run: |
-          go tool covdata percent -i="$RUNNER_TEMP/counts/counts-0,$RUNNER_TEMP/counts/counts-1,$RUNNER_TEMP/counts/counts-2,$RUNNER_TEMP/counts/counts-3,$RUNNER_TEMP/counts/counts-4,$RUNNER_TEMP/counts/counts-5,$RUNNER_TEMP/counts/counts-6,$RUNNER_TEMP/counts/counts-7,$RUNNER_TEMP/counts/counts-8,$RUNNER_TEMP/counts/counts-9" > "$RUNNER_TEMP/percent.txt"
+          go tool covdata percent -i="$RUNNER_TEMP/counts/counts-0,$RUNNER_TEMP/counts/counts-1,$RUNNER_TEMP/counts/counts-2,$RUNNER_TEMP/counts/counts-3,$RUNNER_TEMP/counts/counts-4,$RUNNER_TEMP/counts/counts-5,$RUNNER_TEMP/counts/counts-6,$RUNNER_TEMP/counts/counts-7,$RUNNER_TEMP/counts/counts-8,$RUNNER_TEMP/counts/counts-9,$RUNNER_TEMP/counts/counts-10,$RUNNER_TEMP/counts/counts-11,$RUNNER_TEMP/counts/counts-12,$RUNNER_TEMP/counts/counts-13,$RUNNER_TEMP/counts/counts-14,$RUNNER_TEMP/counts/counts-15,$RUNNER_TEMP/counts/counts-16,$RUNNER_TEMP/counts/counts-17,$RUNNER_TEMP/counts/counts-18" > "$RUNNER_TEMP/percent.txt"
           scripts/cover.sh "$RUNNER_TEMP/percent.txt"
 
   # The built program in a real browser (e2e/). Beside the Go tests, not after them.

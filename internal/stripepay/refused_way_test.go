@@ -1,68 +1,43 @@
 package stripepay_test
 
 import (
-	"bytes"
-	"encoding/json"
-	"io"
-	"net/http"
-	"strings"
 	"testing"
 
-	"github.com/barancezayirli/formward/internal/stripepay"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
 )
 
-// naming adds to each charge that failed the way of paying that it was made with, which a charge
-// of Stripe has (https://docs.stripe.com/api/charges/object#charge_object-payment_method) and the
-// recorded answers were pared of.
-type naming struct{ to http.RoundTripper }
-
-const refusedWay = "pm_MadeUp0000000000000099"
-
-func (n naming) RoundTrip(r *http.Request) (*http.Response, error) {
-	answer, err := n.to.RoundTrip(r)
-	if err != nil || !strings.Contains(r.URL.Path, "/invoice_payments") {
-		return answer, err
-	}
-	defer answer.Body.Close()
-	var said any
-	if err := json.NewDecoder(answer.Body).Decode(&said); err != nil {
-		return nil, err
-	}
-	var walk func(any)
-	walk = func(v any) {
-		switch v := v.(type) {
-		case map[string]any:
-			if v["object"] == "charge" && v["status"] == "failed" {
-				v["payment_method"] = refusedWay
-			}
-			for _, one := range v {
-				walk(one)
-			}
-		case []any:
-			for _, one := range v {
-				walk(one)
-			}
-		}
-	}
-	walk(said)
-	body, err := json.Marshal(said)
-	answer.Body, answer.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
-	answer.Header.Del("Content-Length")
-	return answer, err
-}
-
 // TestTheOpenInvoiceNamesWhatTheBankSaidNoTo: from the failed charge of its payment, by what it
-// looks like and by Stripe's id of the way of paying. The way that is there now has its own.
+// looks like and by Stripe's id of the way of paying. One that is there since has its own, also
+// where it looks the same, and once the bank said no to that too it is the one that is named.
 func TestTheOpenInvoiceNamesWhatTheBankSaidNoTo(t *testing.T) { // T27 H6, H9
 	t.Parallel()
 	s := opened(t).owes(t, stripetest.Refused)
-	s.client = asking(t, stripepay.Options{Key: stripetest.Key, Secret: stripetest.Secret, URL: given, Direct: naming{s.between}, Now: s.Now})
-	got := s.stands(t)
-	if got.Open == nil || got.Open.Refused.Last4 != string(stripetest.Refused) || got.Open.Refused.Kind != "card" || got.Open.RefusedMethod != refusedWay {
-		t.Fatalf("T27 H6 the open invoice is %+v", got.Open)
+	first := s.stands(t)
+	if first.Open == nil || first.Open.Refused.Last4 != string(stripetest.Refused) || first.Open.Refused.Kind != "card" {
+		t.Fatalf("T27 H6 the open invoice is %+v", first.Open)
 	}
-	if got.Method == "" || got.Method == refusedWay {
-		t.Errorf("T27 H9 the way of paying that is there is %q", got.Method)
+	if first.Method == "" || first.Open.RefusedMethod != first.Method {
+		t.Fatalf("T27 H9 refused was %q, want what the plan is paid with, %q", first.Open.RefusedMethod, first.Method)
+	}
+	s.picks(stripetest.Refused)
+	then := s.stands(t)
+	if then.Card != first.Card || then.Method == first.Method || then.Open.RefusedMethod != first.Method {
+		t.Fatalf("T27 H9 with another one that looks the same it is %q, %+v, and refused was %q, want %q", then.Method, then.Card, then.Open.RefusedMethod, first.Method)
+	}
+	if _, err := s.client.PayAgain(t.Context(), "again", s.invoice); err != nil {
+		t.Fatal(err)
+	}
+	if last := s.stands(t); last.Open == nil || last.Open.RefusedMethod != then.Method {
+		t.Errorf("T27 H9 after it was tried the open invoice is %+v, want %q as refused", last.Open, then.Method)
+	}
+}
+
+// TestARefusalOfLinkHasNoDigits, and is told from another Link by Stripe's id alone.
+func TestARefusalOfLinkHasNoDigits(t *testing.T) { // T27 H6, H9
+	t.Parallel()
+	s := opened(t).owes(t, stripetest.PoorLink)
+	is := s.stands(t)
+	if is.Open == nil || is.Open.Refused.Kind != "link" || is.Open.Refused.Last4 != "" || is.Open.RefusedMethod != is.Method {
+		t.Errorf("T27 H6 of Link the open invoice is %+v, want no digits, and %q as refused", is.Open, is.Method)
 	}
 }

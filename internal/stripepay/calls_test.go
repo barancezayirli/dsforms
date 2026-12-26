@@ -881,6 +881,33 @@ func TestTheReceiptsGoElsewhere(t *testing.T) { // PAY-R11, design E17
 	}
 }
 
+// TestTheReceiptsOfNobody: a customer that was deleted has no address, though Stripe answers with one
+// that is there; and what is no id, or no address, isn't asked.
+func TestTheReceiptsOfNobody(t *testing.T) { // PAY-R11, PAY-R16, design E17
+	t.Parallel()
+	s := opened(t)
+	s.bought(stripetest.Good, s.small)
+	asked := len(s.Asked())
+	for _, id := range []string{"", "cus_1/../cus_2", "cus_1?expand=x", "cus 1"} {
+		if got, err := s.client.Receipts(t.Context(), id); err == nil || got != "" {
+			t.Errorf("the receipts of %q go to %q, %v, want an error", id, got, err)
+		}
+		if err := s.client.SendReceipts(t.Context(), id, "second@example.com"); err == nil {
+			t.Errorf("the receipts of %q can be sent elsewhere", id)
+		}
+	}
+	if err := s.client.SendReceipts(t.Context(), s.customer, ""); err == nil {
+		t.Error("the receipts can be sent to no address")
+	}
+	if n := len(s.Asked()) - asked; n != 0 {
+		t.Errorf("Stripe is asked %d times, want none", n)
+	}
+	s.Deletes(s.customer)
+	if got, err := s.client.Receipts(t.Context(), s.customer); !errors.Is(err, pay.ErrMissing) || got != "" {
+		t.Errorf("the receipts of a customer that was deleted go to %q, %v, want that it is missing", got, err)
+	}
+}
+
 func TestWhatWasPaidBackOrDisputedIsKnown(t *testing.T) { // PAY-AC10, design §3, E28 and E32
 	t.Parallel()
 	s := opened(t)
@@ -1553,14 +1580,15 @@ func TestACustomerThatNeverWasHasNothingThere(t *testing.T) { // PAY-AC30, PAY-R
 }
 
 // TestOnlyWhatNamesNoOrganizationIsUnnamed: of one customer, the other side of what a list of theirs
-// has. For no customer in particular they are those of all, and one that isn't there has none.
+// has. For no customer nobody is asked, one that isn't there has none, and the whole list has them
+// for whoever says that they are wanted.
 func TestOnlyWhatNamesNoOrganizationIsUnnamed(t *testing.T) { // PAY-R2
 	t.Parallel()
 	s := opened(t)
 	s.bought(stripetest.Good, s.small)
 	named := s.subscription
 	foreign, byHand := s.Bought("", stripetest.Good, s.big)
-	for customer, want := range map[string][]string{foreign: {byHand}, "": {byHand}, "cus_never_was": nil} {
+	for customer, want := range map[string][]string{foreign: {byHand}, "": nil, "cus_never_was": nil} {
 		got, err := s.client.Unnamed(t.Context(), customer)
 		var ids []string
 		for _, one := range got {
@@ -1569,6 +1597,11 @@ func TestOnlyWhatNamesNoOrganizationIsUnnamed(t *testing.T) { // PAY-R2
 		if err != nil || !slices.Equal(ids, want) || slices.Contains(ids, named) {
 			t.Errorf("the unnamed ones of %q are %v, %v, want %v", customer, ids, err, want)
 		}
+	}
+	var nameless []pay.Subscription
+	all, err := s.subscriptions(pay.WithNameless(t.Context(), &nameless), "")
+	if err != nil || len(all) != 1 || all[0].ID != named || len(nameless) != 1 || nameless[0].ID != byHand {
+		t.Errorf("the whole list has %+v and beside it %+v, %v, want the one that names somebody and the other", all, nameless, err)
 	}
 }
 

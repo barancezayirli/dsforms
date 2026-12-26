@@ -533,9 +533,7 @@ func killedAtEach(t *testing.T, makes func(t *testing.T) *counter, do func(c *co
 		m := &mortal{RoundTripper: c.stripe.Transport(), ends: ends, folder: c.dir, leaves: func() { c.must(os.CopyFS(left, os.DirFS(c.dir))) }}
 		c.startsAgain(func(d *hostedDeps) {
 			c.asBefore(d)
-			client, err := stripepay.New(stripepay.Options{Key: stripetest.Key, Secret: stripetest.Secret, URL: "https://stripe.invalid", Direct: m, Now: d.now})
-			c.must(err)
-			d.till = client
+			d.paidThrough(t, m)
 		})
 		c.takesOver() // what is sold is read at a start, and that is no step of what is done here
 		m.mu.Lock()

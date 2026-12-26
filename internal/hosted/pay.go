@@ -313,11 +313,16 @@ func (o *Organization) toPaymentPage(w http.ResponseWriter, r *http.Request, c c
 	ctx, done := o.forStripe(r, payTime)
 	defer done()
 	url, wasOpen, err := o.openPage(ctx, r, c)
+	// Stripe was asked: whatever is answered, it is to whoever may still have it.
+	r, ok := o.anew(w, r, roles.ChangePlan)
+	if !ok {
+		return
+	}
 	switch {
 	case err == nil:
 		http.Redirect(w, r, url, http.StatusSeeOther)
-	case errors.Is(err, service.ErrNotFound): // being deleted, as any later press finds it
-		o.NotFound(w, r)
+	case errors.Is(err, service.ErrNotFound) || errors.As(err, new(mayNot)):
+		o.failed(w, r, err)
 	case errors.Is(err, errPaid):
 		http.Redirect(w, r, o.Root+"/admin/plan?"+paidMark+"=1", http.StatusSeeOther)
 	case errors.Is(err, errChanged):
@@ -332,9 +337,12 @@ func (o *Organization) toPaymentPage(w http.ResponseWriter, r *http.Request, c c
 // a new one, after whatever was open before was ended. wasOpen says that somebody was led to a
 // page before, which may have been paid.
 func (o *Organization) openPage(ctx context.Context, r *http.Request, c choice) (url string, wasOpen bool, err error) {
-	release, ok := o.Behind.turnIn(ctx, o.Behind.paying.turns, o.ID)
-	if !ok {
+	release, err := o.payTurn(ctx, r, o.Behind.paying.turns, nil)
+	if errors.Is(err, errNoTurn) {
 		return "", true, ctx.Err() // another press is at it, which may be led there
+	}
+	if err != nil {
+		return "", false, err
 	}
 	defer release()
 	url, key, wasOpen, err := o.wayTo(ctx, r, c)
@@ -367,10 +375,6 @@ func (o *Organization) spent(ctx context.Context, err error) bool {
 
 // wayTo is openPage in the organization's turn. key is that of the way it went by.
 func (o *Organization) wayTo(ctx context.Context, r *http.Request, c choice) (url, key string, wasOpen bool, err error) {
-	// Asked in the turn: a deletion that began meanwhile has closed what was open, or is about to.
-	if _, err := o.Main.Organization(o.ID); err != nil {
-		return "", "", false, err
-	}
 	kept, err := o.Main.Checkout(o.ID)
 	if err != nil {
 		return "", "", true, err
@@ -484,18 +488,21 @@ func (b *Background) endPage(ctx context.Context, kept service.Checkout, order p
 	return nil
 }
 
-// whatIsSold reads again what is sold, after Stripe refused a page: a price may be another one
-// there by now. It is errChanged where the choice is not what it was.
-func (o *Organization) whatIsSold(ctx context.Context, c choice, refused error) error {
-	b := o.Behind
+// readAgain reads anew what is sold, in its turn, after Stripe refused a price of it.
+func (b *Background) readAgain(ctx context.Context) error {
 	select {
 	case b.till.turn <- struct{}{}:
 	case <-ctx.Done():
-		return refused
+		return ctx.Err()
 	}
-	err := b.takeOver(ctx, true)
-	<-b.till.turn
-	if err != nil {
+	defer func() { <-b.till.turn }()
+	return b.takeOver(ctx, true)
+}
+
+// whatIsSold reads again what is sold, after Stripe refused a page: a price may be another one
+// there by now. It is errChanged where the choice is not what it was.
+func (o *Organization) whatIsSold(ctx context.Context, c choice, refused error) error {
+	if err := o.Behind.readAgain(ctx); err != nil {
 		return errors.Join(refused, err)
 	}
 	plans, extras, err := o.Main.OnSale()
@@ -528,8 +535,12 @@ func (o *Organization) ChoosePlan(w http.ResponseWriter, r *http.Request) {
 	}
 	left := false
 	if r.URL.Query().Has(leftMark) && !subscribed(standing, o.Behind.now()) {
-		var back bool
-		if left, back = o.leftUnpaid(r); back {
+		var back, ok bool
+		left, back = o.leftUnpaid(r)
+		if r, ok = o.anew(w, r, roles.ChangePlan); !ok {
+			return
+		}
+		if back {
 			http.Redirect(w, r, o.Root+"/admin/plan?"+paidMark+"=1", http.StatusSeeOther)
 			return
 		}
@@ -623,40 +634,48 @@ func (o *Organization) leftUnpaid(r *http.Request) (unpaid, wasPaid bool) {
 // Stripe led to is left for the plain one, and done says so; on the plain one said is what the
 // page says once. The address alone says nothing: that somebody came back is written down once
 // Stripe says that the page was paid.
-func (o *Organization) confirming(w http.ResponseWriter, r *http.Request, d *handler.PlanData) (said string, done bool) {
+func (o *Organization) confirming(w http.ResponseWriter, r *http.Request, d *handler.PlanData) (now *http.Request, said string, done bool) {
 	if o.till() == nil || !o.Can(r, roles.ChangePlan) {
-		return "", false
+		return r, "", false
 	}
 	b := o.Behind
 	back := r.URL.Query().Has(paidMark)
 	kept, err := o.Main.Checkout(o.ID)
 	if err != nil {
 		o.Broke(w, err)
-		return "", true
+		return r, "", true
 	}
 	if kept.Key != "" {
 		b.paysBy(o.ID, kept)
 	}
 	way := b.wayOf(o.ID)
 	if way.key == "" || !back && !way.back && kept.Back.IsZero() {
-		return "", false
+		return r, "", false
 	}
 	standing, err := o.Main.Standing(o.ID)
 	if err != nil {
 		o.Broke(w, err)
-		return "", true
+		return r, "", true
 	}
 	if !paid(standing, o.Behind.now()) {
 		if kept.Page == "" {
-			return "", false
+			return r, "", false
 		}
 		if kept.Back.IsZero() && !way.unheard {
-			var over bool
-			if standing, over, err = o.cameFrom(r, kept); err != nil {
+			var over, ok bool
+			standing, over, err = o.cameFrom(r, kept)
+			// Whoever is no owner any more has the page of the plan as they have it now.
+			if r, ok = o.anew(w, r, roles.SeePlan); !ok {
+				return r, "", true
+			}
+			if !o.Can(r, roles.ChangePlan) {
+				return r, "", false
+			}
+			if err != nil {
 				o.Broke(w, err)
-				return "", true
+				return r, "", true
 			} else if over {
-				return "", false
+				return r, "", false
 			}
 		}
 	}
@@ -665,18 +684,22 @@ func (o *Organization) confirming(w http.ResponseWriter, r *http.Request, d *han
 			b.AwaitPayment(o.ID)
 			d.Waits, d.WaitsLong = true, b.waitedFor(o.ID, kept.Key) >= time.Minute
 		}
-		return "", false
+		return r, "", false
+	}
+	// It ends the way, and says once what came in: a look leaves that to the page loaded anew.
+	if handler.OnlyLooks(r) {
+		return r, "", false
 	}
 	if said, err = o.confirmed(r, way); err != nil {
 		o.Broke(w, err)
-		return "", true
+		return r, "", true
 	}
 	if !back {
-		return said, false
+		return r, said, false
 	}
 	flash.Set(w, o.SecretKey, o.Root, "success", said)
 	http.Redirect(w, r, o.Root+"/admin/plan", http.StatusSeeOther)
-	return "", true
+	return r, "", true
 }
 
 // cameFrom asks Stripe, once, how the page of a way stands for somebody who is back from it,
@@ -752,7 +775,7 @@ func (o *Organization) offers(d *handler.PlanData, asking handler.Asking) {
 			return
 		}
 		// Where all is to end, nothing is paid next.
-		if standing.State == pay.Active && !standing.PaidUntil.IsZero() && !t.ending() {
+		if standing.State == pay.Active && !standing.PaidUntil.IsZero() && !ends(standing) && (t.note == nil || len(t.note) > 0) {
 			d.NextOn = handler.FullDay(standing.PaidUntil)
 		}
 	}

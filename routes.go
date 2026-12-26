@@ -89,13 +89,13 @@ type organizationPages struct {
 	members, invitePage, invite, role, remove, again, takeBack http.HandlerFunc
 	plan                                                       http.HandlerFunc
 	data, prepare, file                                        http.HandlerFunc
-	question, delete                                           http.HandlerFunc
 	// paying says that Stripe is set up: only then are the pages of paying registered.
 	paying                                       bool
 	choose, payPage, pay, card, keep, noPage     http.HandlerFunc
 	billing, invoice, billCard, receipts, cancel http.HandlerFunc
-	extra, stopExtra, keepExtra, extraCard       http.HandlerFunc
 	fix, press, fixCard                          http.HandlerFunc
+	question, delete                             http.HandlerFunc
+	extra, stopExtra, keepExtra, extraCard       http.HandlerFunc
 }
 
 // accountPages is what answers the page of one's own account on the hosted service. The

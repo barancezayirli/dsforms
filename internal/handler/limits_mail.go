@@ -48,7 +48,7 @@ func (b *Base) noEmailOr(r *http.Request, still string, added emailWords) (box m
 		return nil, err != nil
 	}
 	a, err := b.asking(r)
-	of, helps := a.ForEmail()
+	of, helps := a.ForEmail(false)
 	says := emailWords{noEmailTitle, still}
 	if a.Plans.AddEmail != "" {
 		says = added
@@ -73,7 +73,7 @@ func (b *Base) usedUp(r *http.Request, still func(again string) string) (box map
 	}
 	now := b.Plan.Now()
 	a, err := b.asking(r)
-	a, helps := a.ForEmail()
+	a, helps := a.ForEmail(true)
 	return a.Box(helps, "envelope", EmailsAllUsed(room.Of, now), still(Day(plan.NextMonth(now)))), logged("emails: whom to ask", err)
 }
 

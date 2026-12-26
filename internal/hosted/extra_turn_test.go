@@ -67,7 +67,7 @@ func (b *buyer) from1st() string {
 }
 
 // told are the emails with this subject to somebody.
-func (b *buyer) told(who, subject string) (all []string) {
+func (b *buyer) toldOf(who, subject string) (all []string) {
 	b.outside.mu.Lock()
 	defer b.outside.mu.Unlock()
 	for _, l := range b.letters {
@@ -83,7 +83,7 @@ func (b *buyer) told(who, subject string) (all []string) {
 func (b *buyer) isTold(item, subject string, says ...string) {
 	b.t.Helper()
 	for who, want := range map[string]int{ada: 1, mia: 1, omar: 0} {
-		all := b.told(who, subject)
+		all := b.toldOf(who, subject)
 		if len(all) != want {
 			b.t.Errorf("%s %s has %d emails %q, want %d", item, who, len(all), subject, want)
 			continue
@@ -141,7 +141,9 @@ func TestAnExtraIsStoppedAndKeptWithStripeAway(t *testing.T) { // PAY-AC16, PAY-
 					}
 					b.says1("PAY-AC10 "+press.what, b.opens(ada, thePlan), beingConfirmed)
 					mended()
-					b.settles() // and nobody presses again
+					b.goes(10 * time.Second) // "It usually takes a few seconds", and nobody presses again
+					b.stands("PAY-AC10 "+press.what+", ten seconds later", press.want)
+					b.settles()
 					b.stands("PAY-AC10 "+press.what, press.want)
 					if g := b.opens(ada, thePlan); g.says(beingConfirmed) {
 						t.Errorf("PAY-AC10 %s, it still says that it is being confirmed: %s", press.what, g.words)
@@ -197,14 +199,15 @@ func TestAnExtraThatIsKeptTooLateStaysOver(t *testing.T) { // PAY-AC16, PAY-AC10
 							return nil
 						})
 						b.settles()
-						if n := len(b.told(mia, notKept)); n != 0 {
+						if n := len(b.toldOf(mia, notKept)); n != 0 {
 							t.Fatalf("mia has %d emails, and each was refused", n)
 						}
 						b.outside.answers(nil)
 						b.goes(2 * time.Hour)
 					}
 					b.settles()
-					b.isTold("design E22", notKept, "keep Email", "nothing is charged for it")
+					b.isTold("design E22", notKept, " chose before April 1 to keep Email. We could not reach our payment provider in time, so it stopped as was noted before, and nothing is charged for it.",
+						"You can add it again on the page of your plan.")
 					b.names("design E22 kept too late", b.hasWritten("design E22 kept too late", 1), "Email", b.ids[0])
 					b.hears(b.r)
 					b.settles()
@@ -213,6 +216,64 @@ func TestAnExtraThatIsKeptTooLateStaysOver(t *testing.T) { // PAY-AC16, PAY-AC10
 				})
 			})
 		}
+	}
+}
+
+// TestTwoChoicesThatCameTooLateAreToldInOneEmail, as sentences: what was wanted of the plan and of the
+// extra, and what there is instead. Which of them comes out is asked by TestTwoChoicesWhileStripeIsAwayOverTheTurn.
+func TestTwoChoicesThatCameTooLateAreToldInOneEmail(t *testing.T) { // PAY-AC14, PAY-AC16, PAY-R16, design E7, E22; D5
+	t.Parallel()
+	const (
+		later, over = "Your plan changes a month later", "Your plan could not be kept"
+		away        = "We could not reach our payment provider in time, so "
+		charged     = away + "April was charged as before."
+		stopped     = "Email stopped as was noted before, and nothing is charged for it."
+		rights      = "Write to " + runner + " and we will put this right."
+	)
+	smaller := func(b *buyer, form url.Values) got { return b.sends(ada, "small", form) }
+	keep := func(b *buyer, _ url.Values) got { return b.keepsPlan() }
+	stopIt := func(b *buyer, _ url.Values) got { return b.stopsMail() }
+	keepIt := func(b *buyer, _ url.Values) got { return b.keepsMail() }
+	for what, one := range map[string]struct {
+		noted           string
+		first, second   func(b *buyer, form url.Values) got
+		stripe, subject string
+		says            string
+	}{
+		"a smaller plan, and no email": {"", smaller, stopIt, "big mail; then small", later,
+			"zz-name 0 was to go down to Small and Email was to stop on April 1. " + charged + " It changes on May 1 now. " + rights},
+		"a smaller plan, and email after all": {"big", smaller, keepIt, "big; then small", later,
+			"zz-name 0 was to go down to Small on April 1. " + charged + " It goes down on May 1 now. " + stopped + " " + rights},
+		"the plan after all, and no email": {"small mail", keep, stopIt, "small mail; then small", later,
+			"Email was to stop for zz-name 0 on April 1. " + charged + " It stops on May 1 now. The plan that was chosen last could not be put back: it is on the Small plan now. " + rights},
+		"the plan and email after all": {"small", keep, keepIt, "small", over,
+			"zz-name 0 chose before April 1 to go on with a plan. " + away + "it is on the Small plan now. " + stopped + " You can choose a plan again on the page of your plan."},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			whoPays(t, "big mail", func(t *testing.T, b *buyer) {
+				if one.noted != "" {
+					b.hasNoted(one.noted)
+				}
+				b.goesTo(theLastHour)
+				_, form, _ := b.offered(ada, "small")
+				mended := b.stripe.Breaks("* *", stripetest.Away)
+				defer mended()
+				one.first(b, form)
+				one.second(b, form)
+				b.reads("design E7", b.opens(ada, thePlan), stillAsked)
+				b.goesTo(inApril(1, 12))
+				mended()
+				b.hearsAll()
+				b.lastsUntilDone()
+				b.is("PAY-AC14 Stripe has", b.stripeHas(), one.stripe)
+				b.itIs(b.now().Add(day))
+				b.isTold("PAY-R16", one.subject) // and an admin is not
+				for _, who := range []string{ada, mia} {
+					b.hasOneLetter("PAY-R16", who, one.subject, one.says)
+				}
+			})
+		})
 	}
 }
 

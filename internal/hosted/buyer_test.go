@@ -57,13 +57,19 @@ const (
 
 func atTheTill(t *testing.T, do func(t *testing.T, b *buyer)) {
 	t.Helper()
+	atTheTillOf(t, func(is hosted.Till) hosted.Till { return is }, do)
+}
+
+// atTheTillOf is atTheTill where the service asks Stripe by way of something else.
+func atTheTillOf(t *testing.T, by func(hosted.Till) hosted.Till, do func(t *testing.T, b *buyer)) {
+	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
 		s := newShop(t, 2)
 		s.from(march)
 		s.goes(0)
 		b := &buyer{shop: s, people: map[string]access.User{}, jars: map[string]map[string]string{ada: {}, mia: {}, omar: {}},
 			frames: handler.Base{SecretKey: "zz-secret", BaseURL: "https://forms.example/", Templates: hosted.Frames(t), Hosted: true}}
-		b.till = &mayRefuse{Till: s.client}
+		b.till = &mayRefuse{Till: by(s.client)}
 		b.r = s.starts(setup{till: b.till, polls: day, clock: time.Now})
 		b.r.LookAtStripe(context.Background())
 		s.goes(time.Second)
@@ -155,21 +161,31 @@ func (b *buyer) sendsAt(n int, who, method, path string, body io.Reader) (g got)
 	b.must(b.r.orgs.Use(context.Background(), id, func(o *orgs.Org) error {
 		base := b.frames
 		base.Root, base.Nav = "/o/"+id, o.Store
+		base.Owed = b.r.Owed(id)
 		base.Plan = hosted.AgentPages{Main: b.r.base, ID: id, Contact: runner, Clock: time.Now, Sells: true}
 		page := &hosted.Organization{Base: base, ID: id, Accounts: b.accountsOf(b.r), Main: b.r.base, Store: o.Store, Behind: b.r.Background}
 		r := chi.NewRouter()
 		r.Route("/o/{org}/admin/plan", func(r chi.Router) {
 			r.Get("/", page.Plan)
+			r.Get("/payment", page.Billing)
+			r.Get("/fix", page.Fix)
+			r.Post("/fix", page.Press)
+			r.Post("/fix/card", page.FixCard)
 			r.Get("/choose", page.ChoosePlan)
 			r.Get("/choose/{plan}", page.PayPage)
 			r.Post("/choose/{plan}", page.Pay)
 			r.Post("/choose/{plan}/card", page.Card)
-			r.Post("/keep", page.Keep)
 			r.Get("/extras/{extra}", page.Extra)
 			r.Post("/extras/{extra}", page.Extra)
 			r.Post("/extras/{extra}/card", page.ExtraCard)
 			r.Post("/extras/{extra}/stop", page.StopExtra)
 			r.Post("/extras/{extra}/keep", page.KeepExtra)
+			r.Get("/payment", page.Billing)
+			r.Get("/invoices/{invoice}", page.Invoice)
+			r.Post("/card", page.BillCard)
+			r.Post("/receipts", page.SendReceipts)
+			r.Post("/cancel", page.Cancel)
+			r.Post("/keep", page.Keep)
 		})
 		r.ServeHTTP(w, req)
 		return nil

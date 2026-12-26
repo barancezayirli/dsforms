@@ -177,6 +177,11 @@ func (w *world) fills(id string, by access.User) (grant string) {
 	w.must(w.KeepCheckout(id, service.Checkout{Key: "key-" + mark, By: by.ID, Plan: big, Prices: []string{"price_1"}, Since: noon}))
 	w.must(w.MailDue(id, noon))
 	w.must(w.NoteLimit(service.LimitEmail{Organization: id, Month: "2027-02", Kind: service.OverLimit, Limit: 9}, []string{by.ID}, false))
+	w.must(w.KeepPaidChange(id, service.PaidChange{Key: "key-" + mark, Kind: service.ChangeKeep, Turn: noon}))
+	w.must(w.NotePayment(id, noon, []string{by.ID}))
+	w.must(second(w.DB().Exec("INSERT OR REPLACE INTO missing_payments (organization_id, subscription, since, invoice, disputed, confirm, tried, refused_kind, refused_brand, refused_last4) "+
+		"VALUES (?, ?, 1, ?, 0, 0, '', '', '', '')", id, "sub_of_"+mark, "in_"+mark)))
+	w.must(w.KeepStoppedExtras(id, []string{"prod_of_" + mark}))
 	// A second subscription that is done with. One that isn't outlives the organization
 	// (removing_notes_test.go).
 	w.must(w.NoteSecond(service.Second{Subscription: "sub_beside_" + mark, Customer: "cus_of_" + mark, Organization: id}))
@@ -277,6 +282,11 @@ func notThere() map[string]func(f *filled) error {
 		}
 		return nil
 	}
+	hasNot := func(f *filled) func(ids []string, err error) error {
+		return func(ids []string, err error) error {
+			return none(len(slices.DeleteFunc(ids, func(id string) bool { return id != f.id })), err)
+		}
+	}
 	return map[string]func(f *filled) error{
 		"Organization": func(f *filled) error { return refused(second(f.Organization(f.id))) },
 		"Organizations": func(f *filled) error {
@@ -320,6 +330,15 @@ func notThere() map[string]func(f *filled) error {
 			all, err := f.LimitsDue(f.id, 9)
 			return none(len(all), err)
 		},
+		// T27 H12: nobody is told of a payment, no card is tried and nothing is changed for it.
+		"PaymentsDue": func(f *filled) error {
+			all, err := f.PaymentsDue(f.id, 9)
+			return none(len(all), err)
+		},
+		"PaymentsOwed": func(f *filled) error { return hasNot(f)(f.PaymentsOwed(9)) },
+		"MissingDue":   func(f *filled) error { return hasNot(f)(f.MissingDue(f.now)) },
+		"MissingAll":   func(f *filled) error { return hasNot(f)(f.MissingAll()) },
+		"ChangesDue":   func(f *filled) error { return hasNot(f)(f.ChangesDue(f.now)) },
 		"ExportsOf": func(f *filled) error {
 			all, err := f.ExportsOf(f.id)
 			return none(len(all), err)
@@ -341,7 +360,8 @@ func notThere() map[string]func(f *filled) error {
 // refusing are the writes that somebody could still ask for with what they have: each is an
 // error, whichever, and changes nothing.
 var refusing = []string{"SetRole", "RemoveMember", "CreateInvite", "TakeBackInvite", "DeclineInvite", "NewNoticeLink", "AddAddress",
-	"AskExport", "SetException", "EndToken", "EndApp", "BeginPutBack", "For, a token", "For, a code", "For, an app"}
+	"AskExport", "SetException", "EndToken", "EndApp", "BeginPutBack", "For, a token", "For, a code", "For, an app",
+	"KeepCheckout", "KeepPaidChange"}
 
 // TestFromTheFirstStepOnNobodyFindsIt, however long the others take: neither a page nor a
 // token, an app, a visitor, an invite or a link in an email leads to it.
@@ -391,7 +411,7 @@ var byItsID = []string{"GoneAddresses", "AcceptedTerms", "Waits", "LookAtLink", 
 	"AddressesOf", "NoticeAddress", "Plans", "FirstPlan", "Standing", "OnSale", "NewsToLookAt", "Over", "InForce", "Usage", "Forms",
 	"People", "Agreed", "Addresses", "LastRound", "AfterOthers", "MailNote", "HasFreeOne", "Exports", "BeingDeleted",
 	"Warned", "Seconds", "WasDeleted", "Sold", "GetUserByUsername", "CheckPassword",
-	"Warnings", "NamedInNews", "Checkout", "FreeOneOwned", "WithEachPlan"}
+	"Warnings", "NamedInNews", "Checkout", "FreeOneOwned", "WithEachPlan", "Missing", "PaidChange", "ThenInForce", "Extras", "WarningsFrom", "PlanHas", "StoppedExtras"}
 
 // TestAnotherFreeOneCanBeMadeAtOnce, by whoever made the one that is being deleted, whoever
 // deleted it.

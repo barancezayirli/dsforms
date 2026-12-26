@@ -109,6 +109,9 @@ func (c *counter) invoices() (all []int64) {
 
 func centsIn(t *testing.T, dollars string) int64 {
 	t.Helper()
+	if dollars == "0" {
+		return 0
+	}
 	var whole, cents int64
 	if _, err := fmt.Sscanf(dollars, "%d.%02d", &whole, &cents); err != nil {
 		t.Fatalf("%q is no sum: %v", dollars, err)

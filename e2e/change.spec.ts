@@ -20,7 +20,7 @@ const holds: Holds = {
   ],
 };
 const test = ofTheService.extend<{ paying(options?: BrowserContextOptions, of?: string, extra?: boolean): Promise<Page> }>({
-  sells: sold,
+  sells: { ...sold, Large: { ...sold.Large, settings: { ...sold.Large.settings, held_days: '30' } } }, // more of everything than the others
   holds,
   // The page of the plans, of an organization that pays for the plan in the middle.
   paying: async ({ browserOf, hosted }, use) => use(async (options, of = 'Acme', extra = false) => {
@@ -173,7 +173,7 @@ test('GRD-R11: every address and every sentence of a change is come to', async (
   const page = await paying(undefined, 'Boxworks', true);
   const asked = navigations(page.context());
   let seen = '';
-  const look = async () => void (seen += await wordsOn(page));
+  const look = async (at = page) => void (seen += await wordsOn(at));
   const plans = async () => {
     await page.goto(hosted.at('Boxworks', '/admin/plan/choose'));
     await look();
@@ -213,6 +213,7 @@ test('GRD-R11: every address and every sentence of a change is come to', async (
   await button(page, confirm).click();
   await pays(page, 'is charged', 'invoice');
   await expect(page.locator('main')).toContainText('was paid');
+  await stripe.tells(hosted);
   await page.goto(hosted.at('Boxworks', '/admin/plan'));
   await expect(main(page)).toContainText('is on the Large plan', { timeout: 45_000 });
   await plans();
@@ -228,6 +229,23 @@ test('GRD-R11: every address and every sentence of a change is come to', async (
   await button(page, keep).click();
   await expect(button(page, keep)).toHaveCount(0);
 
+  // Acme has all that there is, fits in the first plan, and has the stop of its extra noted at Stripe.
+  const other = await paying(undefined, 'Acme', true);
+  await opens(other, 'Large', 'Upgrade');
+  await up(other).click();
+  await says(other, 'Acme is on the Large plan now.');
+  await noted(stripe, 'Large');
+  await other.goto(hosted.at('Acme', '/admin/plan/choose'));
+  await opens(other, 'Start', 'Go down');
+  await look(other);
+  await stripe.breaks('POST *', 'away');
+  await down(other).click();
+  await expect(main(other)).toContainText('Your change is being confirmed.');
+  await look(other);
+  await stripe.mends('POST *');
+  await expect(main(other)).not.toContainText('Your change is being confirmed.', { timeout: 45_000 });
+  await expect(button(other, keep)).toBeVisible();
+
   const of = (method: string) => asked.filter((a) => a.method === method).map((a) => a.path);
   expect(notAsked(ofChanging.posts, of('POST')), 'forms that nobody sent').toEqual([]);
   const words = [
@@ -239,7 +257,32 @@ test('GRD-R11: every address and every sentence of a change is come to', async (
     expect.soft(all.length, `the words of ${file}`).toBeGreaterThan(0);
     expect.soft(all.filter((one) => !seen.includes(one) && !(one in unseen)), `words of ${file} that were not seen`).toEqual([]);
   }
+  const known = words.flatMap(([, all]) => all);
+  expect.soft(Object.keys(unseen).filter((one) => !known.includes(one) || seen.includes(one)), 'on the list of what is not seen, and said nowhere or seen').toEqual([]);
 });
 
+/** Has Stripe note for the next 1st that the newest subscription is for these alone from then on. */
+async function noted(stripe: AtStripe, ...names: (keyof typeof sold)[]) {
+  const [of] = (await stripe.does('GET', 'subscriptions', 'limit', '10')).data;
+  const schedule = await stripe.does('POST', 'subscription_schedules', 'from_subscription', of.id);
+  const [now] = schedule.phases;
+  const prices = (all: string[], phase: number) => all.flatMap((id, n) => [`phases[${phase}][items][${n}][price]`, id, `phases[${phase}][items][${n}][quantity]`, '1']);
+  const then = of.items.data.map((one: { price: { id: string; product: string } }) => one.price).filter((one: { product: string }) => names.some((name) => stripe.product(name) === one.product));
+  await stripe.does('POST', `subscription_schedules/${schedule.id}`, 'end_behavior', 'release',
+    'phases[0][start_date]', `${now.start_date}`, 'phases[0][end_date]', `${now.end_date}`, 'phases[0][proration_behavior]', 'none', ...prices(now.items.map((one: { price: string }) => one.price), 0),
+    'phases[1][proration_behavior]', 'none', 'phases[1][duration][interval]', 'month', 'phases[1][duration][interval_count]', '1', ...prices(then.map((one: { id: string }) => one.id), 1));
+}
+
 /** Sentences that no browser comes to, each with why and with the Go test that asks for it. */
-const unseen: Record<string, string> = {};
+const unseen: Record<string, string> = Object.fromEntries(Object.entries({
+  // The Go tests are in internal/hosted.
+  'said only in the first hours of a month, and the clock here is the real one: TestInTheFirstHoursNothingElseIsChosen, TestWhatHasBegunCanNotBeKept, TestInTheFirstHoursWithNothingNoted': [
+    'Your new month is just beginning. You can change the plan again from 11:00 UTC today.', 'Your new month has begun.', 'Go down now', 'From now',
+  ],
+  'said only after a month that was not paid has turned, and the clock here is the real one: TestWhileAMonthIsUnpaidThereIsNoChoice': [
+    'A payment is missing. Until it is paid, nothing else can be chosen.',
+  ],
+  'said only where Stripe refuses what the service has checked before: TestStripeWillNotNoteIt': [
+    'That could not be done. Your plan is as it was before. Try again in a few minutes.',
+  ],
+}).flatMap(([why, all]) => all.map((words) => [words, why])));

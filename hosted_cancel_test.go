@@ -63,7 +63,7 @@ func (c *counter) saysTheSame(what string, v *visitor) answer {
 	case !end.IsZero():
 		last := turn.AddDate(0, 0, -1)
 		a.saysAll(c.t, "plan.billing.cancelled "+what, "plan until "+last.Format("January 2, 2006")+".",
-			"Your plan ends on "+last.Format("January 2")+". After that Acme zz-acme is on Start, and nothing is deleted.")
+			"Your plan ends on "+last.Format("January 2")+". After that "+c.nameOf(c.acme)+" is on Start, and nothing is deleted.")
 		a.saysNone(c.t, "plan.billing.cancelled "+what, "every month")
 		c.is("plan.billing.cancelled "+what+" the next payment is", a.said(c.t, "Next payment"), "None")
 		buttons(false, true)

@@ -21,7 +21,7 @@ const unread = "—"
 func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 	// Before all else is read: what is paid may have been confirmed just now.
 	var d handler.PlanData
-	said, done := o.confirming(w, r, &d)
+	r, said, done := o.confirming(w, r, &d)
 	if done {
 		return
 	}
@@ -31,14 +31,16 @@ func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 		o.Broke(w, err)
 		return
 	}
-	may, err := o.Main.InForce(o.ID)
+	may, with, usual, err := o.Main.PlanHas(o.ID)
 	if err != nil {
 		o.Broke(w, err)
 		return
 	}
 	now := o.Base.Plan.Now()
 
+	degraded := d.Degraded
 	d.PageData, d.Name = o.Shell(w, r, "Plan", "plan"), handler.Isolate(organization.Name)
+	d.Degraded = d.Degraded || degraded
 	d.Plan, d.Has = may.Name, may.Name
 	if said != "" {
 		d.Flash = &handler.FlashData{Type: "success", Message: said}
@@ -112,10 +114,6 @@ func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 	}
 	// The card with the plan's name lists what the plan has: what was added to it stands in the
 	// card of the extras, and all of it together in what is used.
-	with, usual, err := o.Main.PlanHas(o.ID)
-	if missing("what the plan has", err) {
-		with, usual = may.Plan, may.Plan
-	}
 	d.Lines = lines(with, usual)
 	if changed := changes(may.Plan, agreed); len(changed) > 0 {
 		d.Agreed = "You have " + sqlfile.List(changed) + ", agreed with us until " + handler.DaySince(last, now) + "."

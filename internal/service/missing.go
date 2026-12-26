@@ -93,15 +93,18 @@ func (m *Main) Missing(organization string) (p Missing, err error) {
 // and those that are due longest come first.
 const mostMissing = 1000
 
+// notLeaving keeps out of a list what is being deleted: its row stays for the deletion alone.
+const notLeaving = "organization_id NOT IN (SELECT id FROM organizations WHERE leaving_at IS NOT NULL)"
+
 // MissingDue are the organizations with a payment that is missing and is to be looked at by now,
 // and MissingAll every one with such a payment.
 func (m *Main) MissingDue(now time.Time) ([]string, error) {
-	return m.missingOf("SELECT organization_id FROM missing_payments WHERE due <= ? ORDER BY due, organization_id LIMIT ?", inNanos(now), mostMissing)
+	return m.missingOf("SELECT organization_id FROM missing_payments WHERE due <= ? AND "+notLeaving+" ORDER BY due, organization_id LIMIT ?", inNanos(now), mostMissing)
 }
 
 // MissingAll is described with MissingDue. The night looks at each of them.
 func (m *Main) MissingAll() ([]string, error) {
-	return m.missingOf("SELECT organization_id FROM missing_payments ORDER BY due, organization_id LIMIT ?", mostMissing)
+	return m.missingOf("SELECT organization_id FROM missing_payments WHERE "+notLeaving+" ORDER BY due, organization_id LIMIT ?", mostMissing)
 }
 
 func (m *Main) missingOf(query string, args ...any) ([]string, error) {
@@ -175,8 +178,9 @@ func (m *Main) NotePayment(organization string, since time.Time, owners []string
 	err := m.db.QueryRow("SELECT EXISTS (SELECT 1 FROM payment_emails WHERE organization_id = ? AND since = ?)", organization, inNanos(since)).Scan(&noted)
 	if err == nil && !noted {
 		_, err = m.db.Exec("INSERT OR IGNORE INTO payment_emails (organization_id, since, user_id) SELECT ?, ?, value FROM json_each(?) "+
-			"WHERE NOT EXISTS (SELECT 1 FROM payment_emails WHERE organization_id = ? AND since = ?)",
-			organization, inNanos(since), dbconn.List(owners), organization, inNanos(since))
+			"WHERE EXISTS (SELECT 1 FROM organizations WHERE id = ? AND leaving_at IS NULL) "+
+			"AND NOT EXISTS (SELECT 1 FROM payment_emails WHERE organization_id = ? AND since = ?)",
+			organization, inNanos(since), dbconn.List(owners), organization, organization, inNanos(since))
 	}
 	if err != nil {
 		return fmt.Errorf("note a payment that failed for organization %q: %w", organization, err)

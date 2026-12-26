@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // All that can be chosen, whatever is paid and however that stands (T31 of phase 3): what the tables
@@ -901,6 +902,11 @@ func (w aWholeCell) also() []string {
 	return all
 }
 
+// fewWhole are those that always run.
+func fewWhole() []aWholeCell {
+	return support.InPairs(wholeCells(false), func(w aWholeCell) (sides, more []string) { return w.kinds(), w.also() })
+}
+
 func wholeTable(t *testing.T, cells []aWholeCell) {
 	t.Helper()
 	for _, one := range cells {
@@ -914,7 +920,7 @@ func wholeTable(t *testing.T, cells []aWholeCell) {
 // TestWhateverIsChosenOnWhateverStands is as much of the table as it takes for any two kinds to meet.
 func TestWhateverIsChosenOnWhateverStands(t *testing.T) { // PAY-R8, PAY-R12, PAY-R13, PAY-R14, PAY-R16, PAY-R21, PAY-AC14, PAY-AC16, PAY-AC25 to PAY-AC29, PAY-AC37, design E7, E18, E22, E30, E32
 	t.Parallel()
-	few := inPairs(wholeCells(false))
+	few := fewWhole()
 	if len(few) < len(allChoices)*4 { // each choice with each kind of trouble
 		t.Errorf("%d cells run, want %d at least", len(few), len(allChoices)*4)
 	}
@@ -924,6 +930,6 @@ func TestWhateverIsChosenOnWhateverStands(t *testing.T) { // PAY-R8, PAY-R12, PA
 // TestSlow_WhateverIsChosenOnWhateverStands is the thin table, but for those.
 func TestSlow_WhateverIsChosenOnWhateverStands(t *testing.T) { // PAY-R8, PAY-R12, PAY-R13, PAY-R14, PAY-R16, PAY-R21, PAY-AC14, PAY-AC16, PAY-AC25 to PAY-AC29, PAY-AC37, design E7, E18, E22, E30, E32
 	t.Parallel()
-	few := inPairs(wholeCells(false))
+	few := fewWhole()
 	wholeTable(t, slices.DeleteFunc(wholeCells(true), func(one aWholeCell) bool { return slices.Contains(few, one) }))
 }
