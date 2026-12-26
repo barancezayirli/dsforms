@@ -69,7 +69,7 @@ What names a customer longest is what Stripe told of them: 30 days (design §1),
 - When something went back or was decided counts, not how it stands at the end: a dispute that is won after the plan ended brings nothing back (E32), and all of a month that is over ends nothing (AC29).
 - Chance starts at 242, so that the first three come to a payment, a second one, a refused card, a month that isn't paid, a killed program, email added and an organization that is deleted, in few nights.
 - With T27's steps 1 to 800 are green on December 25, at a load above 100 (400 of them in 87 to 146 s). Seven breaks were tried: the end after 21 days, the try on day 9, no email, a month that went back and ends nothing, a change that went back and stays, another card that isn't tried, a deletion that ends nothing at Stripe. Each makes the customer's tests red, and 250 journeys all but the second.
-- To be tried at the real Stripe: in the last minutes before 10:00 UTC on the 1st email costs $0.00, and the service asks for a change of nothing. The test Stripe says that this was never tried, and a journey that comes there fails with that sentence (start 147, number 2).
+- In the last minutes before 10:00 UTC on the 1st email or a bigger plan costs nothing. The real Stripe does it at once, with a paid invoice of 0, and bills the new month whole (tried on December 25); so does the test Stripe now (`TestMoreInTheLastSecondsCostsNothing`). The page of payment then lists that invoice as "$0 paid". Start 147, number 2 came there.
 - What isn't in it: opened databases are never closed for being idle, and what comes back each minute runs for 15 seconds of each wait. Both took most of the time.
 
 ## With Stripe beside the tests of phase 2
