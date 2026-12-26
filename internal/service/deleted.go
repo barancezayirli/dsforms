@@ -33,6 +33,11 @@ func (m *Main) NoteDeleted(organization string) error {
 	return nil
 }
 
+// DeletedAt is when an owner deleted this organization, and zero where nobody did.
+func (m *Main) DeletedAt(organization string) (time.Time, error) {
+	panic("todo")
+}
+
 // WasDeleted says whether an owner deleted this organization. One that never was here wasn't.
 // when, where one is given, is told since when.
 func (m *Main) WasDeleted(organization string, when ...*time.Time) (bool, error) {
