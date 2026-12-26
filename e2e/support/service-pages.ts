@@ -181,6 +181,27 @@ export const failsThere = async ({ stripe, page }: Pick<Here, 'stripe' | 'page'>
   await page.goto(new URL('fix', page.url()).href);
   await heading(page, how === 'is disputed' ? 'Your payment is disputed' : 'Fix your payment');
 };
+/** The bigger plan was bought, and its money went back in Stripe by hand. The one from before isn't sold any more, so Stripe has it again only from the next 1st, and the service knows. It begins and ends at payment and invoices. */
+export const goesBackThere = async ({ stripe, page }: Pick<Here, 'stripe' | 'page'>, former: string) => {
+  const [last] = (await stripe.does('GET', 'charges', 'limit', '1')).data;
+  await stripe.does('POST', 'refunds', 'payment_intent', last.payment_intent);
+  await stripe.does('POST', `products/${stripe.product(former)}`, 'active', 'false');
+  await asksStripe(page);
+};
+/** What a page of a plan or of an extra says then: the sentence with the day of the next 1st. */
+export const from1st = (stripe: AtStripe) => {
+  const next = new Date(Date.UTC(stripe.now().getUTCFullYear(), stripe.now().getUTCMonth() + 1, 1));
+  return `You can change the plan again from ${next.toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' })}.`;
+};
+const whileHeld = async (here: Here, path: string) => {
+  await toAnother(here, 'Upgrade');
+  await goesUp(here);
+  await says(here.page, /is on the Large plan now\.$/);
+  await here.page.goto(at('/admin/plan/payment')(here.hosted));
+  await goesBackThere(here, 'Middle');
+  await here.page.goto(at(path)(here.hosted));
+  await says(here.page, from1st(here.stripe));
+};
 /** Such a page, after somebody has paid for a plan and an extra. */
 const toTheFailed = async (here: Here, how?: Parameters<typeof failsThere>[1]) => {
   await toTheInvoices(here, { extras: true });
@@ -909,6 +930,8 @@ export const ofTheService: ServiceState[] = [
     await notice(here.page, 'Try again in a few minutes.');
     await here.stripe.mends('* *');
   } },
+  { name: 'a bigger plan, that waits for the 1st since a payment went back', template: 'plan_change.html', who: owner, sells: sold, drawn: { not: '"plan.pay.change" with the sentence of the 1st in the place of the sum and the button' },
+    act: (here) => whileHeld(here, `/admin/plan/choose/${here.stripe.product('Large')}`) },
   { name: 'a smaller plan', template: 'plan_down.html', who: owner, sells: sold, drawn: 'plan.pay.down', act: (here) => toAnother(here, 'Go down') },
   { name: 'a smaller plan, with what stays and what stops', template: 'plan_down.html', who: owner, sells: { ...sold, [first]: sold.Email }, drawn: words('plan.pay.down'), act: (here) => toAnother(here, 'Go down', { extras: true }) },
   { name: 'a smaller plan that does not fit yet', template: 'plan_down.html', who: owner, sells: sold, drawn: 'plan.choose.unfit', act: (here) => toAnother(here, 'Go down'),
@@ -1102,6 +1125,8 @@ export const ofTheService: ServiceState[] = [
     await here.page.goto(at(`/admin/plan/extras/${here.stripe.product('Email')}`)(here.hosted));
     await expect(button(here.page, 'Keep my plan')).toBeVisible();
   } },
+  { name: 'an extra, that waits for the 1st since a payment went back', template: 'plan_extra.html', who: owner, sells: sold, drawn: { not: '"plan.extra.add" with the sentence of the 1st in the place of the sum and the button' },
+    act: (here) => whileHeld(here, `/admin/plan/extras/${here.stripe.product('Email')}`) },
   { name: 'an extra that ends, on its page', template: 'plan_extra.html', who: owner, sells: sold, drawn: { not: '"plan.extra.ending" on the page of the extra' }, act: async (here) => {
     await withTheExtra(here);
     await stopsIt(here.page).click();

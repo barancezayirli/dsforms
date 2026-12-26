@@ -251,6 +251,7 @@ const unseen: Record<string, string> = {
   'It worked for 7 days. Ask': 'a week has to pass; TestALinkThatNoLongerWorks lets it pass',
   'to send it again.': 'as the one before',
   'We are sending a link to':'the mail server has to be slow; the test after this one has one that is',
+  'What was paid twice with a second subscription was not all given back.': 'the email to whoever runs the service, and no page has it: TestAMonthFailsAndWhatIsOwedCanNotBeGivenBack reads it',
   // The emails about a turn that was missed, and no page has their words. They go out after a month has turned with Stripe away, and the clock here is the real one.
   ...Object.fromEntries(['Your plan changes a month later', 'was to go down to', 'It goes down on', 'was to stop for', 'It stops on', 'We could not reach our payment provider in time, so', 'was charged as before.', 'now.', 'Write to',
     'and we will put this right.']

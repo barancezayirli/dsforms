@@ -230,7 +230,7 @@ func TestKilledAsWhatWasTakenAfterADeletionGoesBack(t *testing.T) { // PAY-AC37,
 	}, func(r *running) {
 		r.Round(context.Background())
 		r.settled()
-	}, func(t *testing.T, s *shop, _ bool) {
+	}, func(t *testing.T, s *shop) {
 		s.t = t
 		want := s.toldAfterAKill()
 		r := s.opens()
@@ -317,7 +317,7 @@ func TestKilledAtEachStepOfADeletionThatFindsAPayment(t *testing.T) { // PAY-AC3
 	}, func(r *running) {
 		r.Round(context.Background())
 		r.settled()
-	}, func(t *testing.T, s *shop, _ bool) {
+	}, func(t *testing.T, s *shop) {
 		s.t = t
 		want := s.toldAfterAKill()
 		r := s.opens()

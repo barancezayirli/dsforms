@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -305,7 +306,15 @@ func killedOwing(t *testing.T, at time.Time, owners []string, check func(s *shop
 		r.stops()
 		of.Store(s, [2]string{customer, subscription})
 		return s
-	}, func(r *running) { r.minute() }, func(t *testing.T, s *shop, unsure bool) {
+	}, func(r *running) { r.minute() }, func(t *testing.T, s *shop) {
+		// One that was handed over and isn't noted yet may have arrived: it goes out once more rather
+		// than never. They go one after another, so there is one of these at most.
+		noted, err := strconv.Atoi(s.list(-1, "SELECT count(*) FROM payment_emails WHERE sent = 1"))
+		s.must(err)
+		unsure := len(s.toOwners()) - noted
+		if unsure < 0 || unsure > 1 {
+			t.Errorf("PAY-AC26 as it is killed %q are out and %d are noted, want one more at most", s.toOwners(), noted)
+		}
 		r := s.opens()
 		r.minute()
 		s.sleeps(r)
@@ -313,7 +322,7 @@ func killedOwing(t *testing.T, at time.Time, owners []string, check func(s *shop
 		is, _ := of.Load(s)
 		check(s, r, is.([2]string)[0], is.([2]string)[1])
 		told, want := s.toOwners(), toEach(didNotGo, owners...)
-		if once := slices.Compact(slices.Clone(told)); !slices.Equal(once, want) || len(told) > len(want) && !(unsure && len(told) == len(want)+1) {
+		if once := slices.Compact(slices.Clone(told)); !slices.Equal(once, want) || len(told) > len(want)+unsure {
 			t.Errorf("PAY-AC26 the owners were told %q, want each once", told)
 		}
 	})

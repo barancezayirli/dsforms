@@ -1,7 +1,6 @@
 # T27 build: a payment fails, is disputed or is paid back
 
-Built on phase-3/T27-build, with the tests of phase-3/T27-mend (d41f00d1), feature/phase-3 (T24, T29) and
-phase-3/T26-build (ac9cd47a) merged in. H1 to H12 and G1 to G4 are built.
+Built on phase-3/T27-build, with T27-mend, feature/phase-3 and T26-build merged in: H1-H12, G1-G4, I, J, K.
 
 ## Where it is
 - `internal/pay/missing.go`: the two weeks, what went back, what is undone.
@@ -17,10 +16,7 @@ phase-3/T26-build (ac9cd47a) merged in. H1 to H12 and G1 to G4 are built.
 - Not drawn: the disputed and confirm wording, the runner's email, "Your plan has ended."
 - A deletion (H12) is finished by `finishDeletion` alone (`removing.go`, `endDeleted`): the organization stays
   until Stripe has closed the bill and given back what is owed. A bill it refuses to close goes to whoever runs it.
-
-## For the lead to try at the test account
-- `PutBack`: update with `create_prorations`, then the pending prorations deleted.
-- A failed charge names its `payment_method`; only `refused_way_test.go` covers the reading of it.
+- For the lead to try: `PutBack`'s proration, and the `payment_method` a failed charge names.
 
 ## The turn of the month (I1 to I6, J1 to J4)
 - One walk over the months (`pay/missing.go`, `months`) says what each should have been for, and whether
@@ -28,13 +24,17 @@ phase-3/T26-build (ac9cd47a) merged in. H1 to H12 and G1 to G4 are built.
   `DueSince` ask it.
 - What was billed beyond that goes back once: to the card what the card paid (a refund marked as ours),
   to the customer's balance what a credit paid (a transaction marked with the invoice).
-- A change being put back keeps two wishes apart: `After` for the month, `Before` for the next 1st.
-  An invoice that isn't paid yet says nothing of what was charged: the change stays noted until it is.
+- While a month is put back, what is wished from a 1st on is in `Later`, with that 1st in `NextFrom`: pages,
+  presses and the standing go by it. Once the 1st has passed the row moves on (`movedOn`).
+- The row names its `Subscription`, and each reader goes by it, the extras query too; '' (older rows) means
+  whichever stands. A newer note hands an unfinished one to whoever runs the service (`handsOn`).
 - A month still a draft when its plan ends is never charged; what a credit line paid of it goes to the balance.
 - Every way to a page of Stripe asks again who is there.
 
-## Red on this branch
-- `change.spec.ts:170` GRD-R11: nothing there comes to "You can change the plan again from", which the
-  pages of a plan say while the former one is held. It needs such a state, or its line.
+## Red on this branch (K)
+- `turn_waits_test.go:180`, a choice noted by a schedule (8 runs): the made-up Stripe tells of no schedule
+  change, so the run with nothing gone back never sees it. All pass where it tells one.
+- `turn_waits_test.go:321,329,353`, "Email stopped": lines left by `PutBack` are more than May asks, so
+  Stripe puts the rest on the balance and June takes less than its price. Ours adds May's 700; both borne.
 - Seen under a load above 70, pass alone: `TestKilledAtEachStepOfAMonthThatFails`, `TestAPlaceLost...`,
   `TestAWrongPasswordIsCounted...`, `TestTheQuestionSaysWhatIsLeftInOneSentence`.
