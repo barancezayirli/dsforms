@@ -55,6 +55,17 @@ func (h holding) names() (all []string) {
 	return all
 }
 
+// shorts are the short names of what is sold.
+func (h holding) shorts() (all []string) {
+	if h.plan != "" {
+		all = append(all, h.plan)
+	}
+	if h.mail {
+		all = append(all, "mail")
+	}
+	return all
+}
+
 func (h holding) cost() int64 { return costOfNames(h.names()) }
 
 // aLastWish is what is paid now and what is wanted from the 1st on. stopped is that email was
@@ -112,7 +123,17 @@ type howItStands struct {
 	before bool   // the month before went back, before the choice
 	ended  bool   // the 14 days were over before the choice
 	since  bool   // Stripe is away since the 14th of March
+	came   string // how they came in March to what they pay for, "" where they had it since February
 }
+
+// What came before the choice, in March: a choice of another part, and what became of its payment.
+const (
+	emailCame    = "email was added"
+	emailLapsed  = "email was stopped and is over"
+	emailUndone  = "email was added and given back"
+	biggerUndone = "a bigger plan was given back"
+	biggerLost   = "a bigger plan was disputed and lost"
+)
 
 var allStands = []howItStands{
 	{name: "paid", card: stripetest.Good, day: 10},
@@ -128,6 +149,12 @@ var allStands = []howItStands{
 	{name: "disputed, and lost after it", card: stripetest.Disputed, day: 3, bank: "lost"},
 	{name: "disputed, the month before went back, and won after it", card: stripetest.Disputed, day: 3, bank: "won", before: true},
 	{name: "given back", card: stripetest.Good, day: 3, back: true},
+	{name: "disputed and lost", card: stripetest.Disputed, day: 5, back: true},
+	{name: emailCame, card: stripetest.Good, day: 10, came: emailCame},
+	{name: emailLapsed, card: stripetest.Good, day: 10, came: emailLapsed},
+	{name: emailUndone, card: stripetest.Good, day: 10, came: emailUndone},
+	{name: biggerUndone, card: stripetest.Good, day: 10, came: biggerUndone},
+	{name: biggerLost, card: stripetest.Good, day: 10, came: biggerLost},
 
 	{name: "paid", over: true, card: stripetest.Good},
 	{name: "April is unpaid", over: true, card: stripetest.Refused},
@@ -138,6 +165,11 @@ var allStands = []howItStands{
 	{name: "disputed, and won after it", over: true, card: stripetest.Disputed, bank: "won"},
 	{name: "disputed, and lost after it", over: true, card: stripetest.Disputed, bank: "lost"},
 	{name: "given back", over: true, card: stripetest.Good, back: true},
+	{name: emailCame, over: true, card: stripetest.Good, came: emailCame},
+	{name: emailLapsed, over: true, card: stripetest.Good, came: emailLapsed},
+	{name: emailUndone, over: true, card: stripetest.Good, came: emailUndone},
+	{name: biggerUndone, over: true, card: stripetest.Good, came: biggerUndone},
+	{name: biggerLost, over: true, card: stripetest.Good, came: biggerLost},
 }
 
 const aPlanAlone, aPlanWithEmail, emailAlone = "a plan", "a plan with email", "email alone"
@@ -173,6 +205,8 @@ func (w aWholeCell) missing() bool {
 func (w aWholeCell) canBe() bool {
 	switch s := w.stands; {
 	case w.noted == aSmallerPlan && w.paid == emailAlone, w.noted == emailStops && w.paid != aPlanWithEmail:
+		return false
+	case s.came == emailCame && w.paid != aPlanWithEmail, (s.came == emailLapsed || s.came == emailUndone) && w.paid != aPlanAlone:
 		return false
 	case w.noted != nothingNoted && (s.back && !s.over || s.ended): // it ended with all the rest
 		return false
@@ -298,7 +332,8 @@ func (w aWholeCell) comes(taken bool, today int64) itComesTo {
 			out.told = 0
 		}
 		then = holding{}
-	case s.card == stripetest.Disputed && s.bank == "": // over by April 3
+	// Over by April 3, or since the bank took March back, whenever that is decided (T27, I4).
+	case s.card == stripetest.Disputed && s.bank != "won":
 		april, then = 0, holding{}
 	case s.card == stripetest.Refused && april > 0:
 		if out.told++; !s.paid {
@@ -342,18 +377,19 @@ type aWitness struct {
 	// runner is how many emails whoever runs the service is to have after a deletion: as many as before,
 	// for its owner had cancelled, and one more where Stripe took something after it all the same.
 	runner int
+	lost   any // the id of the payment that the bank took back before the choice
 }
 
 // monthIn is the month that is paid for at a moment: at Stripe the old one runs until 10:00 of the 1st.
 func monthIn(at time.Time) string { return at.UTC().Add(-10 * time.Hour).Format("January") }
 
-// netOf is what was taken in each month, less what went back, by its name.
+// netOf is what was taken in each month, less what went back and what the bank took back, by its name.
 func (c *aWitness) netOf() map[string]int64 {
 	c.t.Helper()
 	all := map[string]int64{}
 	rows, _ := c.inStripe("GET", "charges", "limit", "100")["data"].([]any)
 	for _, one := range rows {
-		if is := one.(map[string]any); is["paid"] == true {
+		if is := one.(map[string]any); is["paid"] == true && is["id"] != c.lost {
 			all[monthIn(time.Unix(int64(is["created"].(float64)), 0))] += int64(is["amount"].(float64)) - int64(is["amount_refunded"].(float64))
 		}
 	}
@@ -501,7 +537,7 @@ func (w aWholeCell) choosesAny(c *aWitness) (taken bool, today int64, last answe
 				return false, 0, a
 			}
 			c.cancelled = true
-			c.settled()
+			c.settledButForStripe()
 		}
 		page := v.asksToRemove()
 		if mainOf(page).buttonOf(removeAll) == nil {
@@ -548,6 +584,13 @@ func (c *aWitness) givesBack(charge map[string]any) {
 	c.inStripe("POST", "refunds", "payment_intent", fmt.Sprint(charge["payment_intent"]))
 }
 
+// loses has the bank decide against the service on the last payment, which is disputed.
+func (c *aWitness) loses(customer string) {
+	c.t.Helper()
+	c.lost = c.charges()[0]["id"]
+	c.stripe.Decides(customer, "lost")
+}
+
 func (c *aWitness) charges() (all []map[string]any) {
 	c.t.Helper()
 	rows, _ := c.inStripe("GET", "charges", "limit", "100")["data"].([]any)
@@ -581,15 +624,15 @@ func (w aWholeCell) run(t *testing.T) {
 	if s.over && s.card == stripetest.Disputed {
 		first = s.card
 	}
-	var shorts []string
-	if is := whatIsPaid[w.paid]; is.plan != "" {
-		shorts = append(shorts, is.plan)
+	start := whatIsPaid[w.paid]
+	if s.came == emailCame || s.came == emailLapsed {
+		start.mail = !start.mail
 	}
-	if whatIsPaid[w.paid].mail {
-		shorts = append(shorts, "mail")
+	customer, _ := c.beginsToPay(first, start.shorts()...)
+	c.had(start)
+	if s.came == emailLapsed {
+		c.notes(whatIsPaid[w.paid].shorts()...)
 	}
-	customer, _ := c.beginsToPay(first, shorts...)
-	c.had(whatIsPaid[w.paid])
 	turn := func(day time.Time) {
 		c.goesTo(day)
 		c.had(whatIsPaid[w.paid])
@@ -623,11 +666,12 @@ func (w aWholeCell) run(t *testing.T) {
 	} else {
 		turn(utc(time.March, 1, 12, 0))
 	}
+	c.comesTo(s.came, customer, start)
 	switch w.noted {
 	case anEnd:
 		c.notes()
 	case aSmallerPlan:
-		c.notes(map[bool][]string{true: {"small", "mail"}, false: {"small"}}[whatIsPaid[w.paid].mail]...)
+		c.notes(holding{"small", whatIsPaid[w.paid].mail}.shorts()...)
 	case emailStops:
 		c.notes("big")
 	}
@@ -654,6 +698,8 @@ func (w aWholeCell) run(t *testing.T) {
 		mended = c.nobodyAnswers()
 	}
 	switch charges := c.charges(); {
+	case s.back && s.card == stripetest.Disputed:
+		c.loses(customer)
 	case s.back:
 		c.givesBack(charges[0])
 	case s.before:
@@ -671,6 +717,47 @@ func (w aWholeCell) run(t *testing.T) {
 	} else {
 		w.inMarch(c, customer, at, paid, told, mended)
 	}
+}
+
+// comesTo has what came before chosen on March 5, by who pays, and its payment go back on March 7.
+func (c *aWitness) comesTo(came, customer string, from holding) {
+	c.t.Helper()
+	if came == "" || came == emailLapsed {
+		return
+	}
+	c.itIs(utc(time.March, 5, 10, 0))
+	c.takesOver()
+	if came == biggerLost {
+		c.picks(stripetest.Disputed)
+	}
+	then := holding{"huge", from.mail}
+	if came == emailCame || came == emailUndone {
+		then = holding{from.plan, true}
+		c.adds(c.who, "mail")
+	} else if taken, _, last := c.wishes(c.who, "huge"); !taken {
+		c.t.Fatalf("PAY-AC13 a bigger plan isn't taken: %.300s", mainOf(last).words)
+	}
+	c.takesOver()
+	c.settled()
+	c.had(then)
+	c.is("PAY-R14 once it is added Stripe has", c.saidThere(), strings.Join(then.names(), ", "))
+	if came == emailCame {
+		return
+	}
+	c.itIs(utc(time.March, 7, 10, 0))
+	if came == biggerLost {
+		c.picks(stripetest.Good)
+		c.loses(customer)
+	} else {
+		c.givesBack(c.charges()[0])
+	}
+	c.takesOver()
+	c.settled()
+	c.itIs(utc(time.March, 7, 10, 5))
+	c.takesOver()
+	c.settled()
+	c.holds("once " + came)
+	c.is("PAY-AC29 once "+came+" Stripe has", c.saidThere(), strings.Join(from.names(), ", "))
 }
 
 // chosen has it chosen now, and holds it against what was decided and what every page says.
@@ -773,7 +860,7 @@ func (w aWholeCell) overTheTurn(c *aWitness, customer string, paid int64, told i
 		} else {
 			c.takesOver()
 		}
-		c.settled()
+		c.settledButForStripe()
 		if now.Equal(w.at) {
 			taken, today = w.chosen(c)
 			deleted = taken && w.choice == toDelete
@@ -833,20 +920,29 @@ func (w aWholeCell) cameToAll(c *aWitness, paid int64, told int, want itComesTo)
 
 // ---- the table ----
 
-// wholeCells is the table. The thin one has each choice on each of what stands at one moment, with
-// Stripe there or away: both go round, and any two sides meet in it often.
+// notedFor is how many of sideNoted there can be for what is paid: they are in that order.
+func notedFor(paid string) int {
+	return map[string]int{emailAlone: 2, aPlanAlone: 3, aPlanWithEmail: 4}[paid]
+}
+
+// wholeCells is the table. The thin one has each choice on each of what stands once for each of what is
+// paid: what was noted, the moment, and whether Stripe is there take turns, and any two sides meet in it
+// often. In both what was noted takes turns with how they came to what they pay for.
 func wholeCells(thin bool) (all []aWholeCell) {
 	round := 0
 	for _, paid := range []string{aPlanAlone, aPlanWithEmail, emailAlone} {
-		for _, stands := range allStands {
+		for k, stands := range allStands {
 			moments := []time.Time{{}}
 			if stands.over {
 				moments = sweepMoments
 			}
-			for _, noted := range sideNoted {
+			for i, noted := range sideNoted {
 				round++ // or each choice would always meet the same moment
-				for _, choice := range allChoices {
+				for j, choice := range allChoices {
 					round++
+					if n := notedFor(paid); (thin || stands.came != "") && (i >= n || i != (k+j)%n) {
+						continue // what was noted takes turns too
+					}
 					for n, at := range moments {
 						for _, away := range []bool{false, true} {
 							if thin && (n != round/2%len(moments) || away != (round%2 == 0 || stands.since)) {
@@ -927,9 +1023,22 @@ func TestWhateverIsChosenOnWhateverStands(t *testing.T) { // PAY-R8, PAY-R12, PA
 	wholeTable(t, few)
 }
 
-// TestSlow_WhateverIsChosenOnWhateverStands is the thin table, but for those.
-func TestSlow_WhateverIsChosenOnWhateverStands(t *testing.T) { // PAY-R8, PAY-R12, PAY-R13, PAY-R14, PAY-R16, PAY-R21, PAY-AC14, PAY-AC16, PAY-AC25 to PAY-AC29, PAY-AC37, design E7, E18, E22, E30, E32
-	t.Parallel()
+// wholeRest is the thin table for one of the two: around the 1st, or in March.
+func wholeRest(over bool) []aWholeCell {
 	few := fewWhole()
-	wholeTable(t, slices.DeleteFunc(wholeCells(true), func(one aWholeCell) bool { return slices.Contains(few, one) }))
+	return slices.DeleteFunc(wholeCells(true), func(one aWholeCell) bool {
+		return one.stands.over != over || slices.Contains(few, one)
+	})
+}
+
+// TestSlow_WhateverIsChosenAroundTheFirst is the thin table at the turn of the month, but for those.
+func TestSlow_WhateverIsChosenAroundTheFirst(t *testing.T) { // PAY-R8, PAY-R12, PAY-R13, PAY-R14, PAY-R16, PAY-R21, PAY-AC14, PAY-AC16, PAY-AC25 to PAY-AC29, PAY-AC37, design E7, E18, E22, E30, E32
+	t.Parallel()
+	wholeTable(t, wholeRest(true))
+}
+
+// TestSlow_WhateverIsChosenInAMonth is the rest of it.
+func TestSlow_WhateverIsChosenInAMonth(t *testing.T) { // PAY-R12, PAY-R13, PAY-R14, PAY-R16, PAY-R21, PAY-AC14, PAY-AC16, PAY-AC26 to PAY-AC29, PAY-AC37, design E7, E18, E30, E32
+	t.Parallel()
+	wholeTable(t, wholeRest(false))
 }

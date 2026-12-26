@@ -58,7 +58,7 @@ func TestACancelThatWaitsForStripeLetsItBeDeleted(t *testing.T) { // PAY-AC36, P
 					t.Fatalf("PAY-AC36 it is cancelled, and can't be deleted: %.300s", question.words)
 				}
 				ada.removesIt(acmeName).saysAll(t, "PAY-AC36 it is cancelled", acmeName+" is deleted")
-				c.settled()
+				c.settledButForStripe()
 				c.isLeft(t, "with Stripe away", c.acme, false)
 
 				c.itIs(now.Add(3 * time.Hour)) // before the month turns at Stripe
@@ -109,7 +109,7 @@ func TestAKeepThatWaitsForStripeLetsItNotBeDeleted(t *testing.T) { // PAY-AC36, 
 						t.Errorf("PAY-AC36 it is kept, and %s can delete it", what)
 					}
 				}
-				c.settled()
+				c.settledButForStripe()
 				c.isLeft(t, "once it is kept", c.acme, true)
 
 				c.itIs(now.Add(3 * time.Hour)) // before the month turns at Stripe
@@ -157,7 +157,7 @@ func TestACancelInTheFirstHoursIsSoOnEveryPage(t *testing.T) { // PAY-AC25, PAY-
 				isOver("at once")
 				c.itIs(now.Add(time.Minute))
 				c.behind.LookAtStripe(t.Context())
-				c.settled()
+				c.settledButForStripe()
 				isOver("a minute later")
 				mended()
 				c.takesOver()
