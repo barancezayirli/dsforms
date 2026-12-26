@@ -161,7 +161,7 @@ func TestKilledWhileItIsDeletedWithAPaymentMissing(t *testing.T) { // PAY-AC37, 
 				_ = r.deletes(0)
 				r.settled()
 				r.LookAtStripe(context.Background())
-			}, func(t *testing.T, s *shop, _ bool) {
+			}, func(t *testing.T, s *shop) {
 				s.t = t
 				of, _ := all.Load(s)
 				x := of.(was)

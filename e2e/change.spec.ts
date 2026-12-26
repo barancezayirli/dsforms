@@ -2,6 +2,7 @@ import type { BrowserContextOptions, Page } from '@playwright/test';
 import { expect, navigations, notAsked, ofChanging, test as ofTheService, type Holds } from './support/hosted.ts';
 import { beside, button, fitsAcross, heading, main, notices, says, tabsTo } from './support/parts.ts';
 import { wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
+import { from1st, goesBackThere } from './support/service-pages.ts';
 import { atStripe, cents, paid, pays, paysWith, picks, sold } from './support/stripe.ts';
 
 // Another plan for whoever pays already, in a browser (T24 of phase 3; planning/design/batch-8 and batch-2, plan.pay.change,
@@ -245,6 +246,20 @@ test('GRD-R11: every address and every sentence of a change is come to', async (
   await stripe.mends('POST *');
   await expect(main(other)).not.toContainText('Your change is being confirmed.', { timeout: 45_000 });
   await expect(button(other, keep)).toBeVisible();
+
+  // The money of the bigger plan goes back, and the one from before is off sale: it is held for the 1st.
+  await button(other, keep).click();
+  await expect(button(other, keep)).toHaveCount(0);
+  await other.goto(hosted.at('Acme', '/admin/plan/payment'));
+  await goesBackThere({ page: other, stripe }, 'Middle');
+  await other.goto(hosted.at('Acme', '/admin/plan'));
+  await says(other, 'Acme is on the Middle plan');
+  for (const name of ['Large', 'Start'] as const) {
+    await other.goto(hosted.at('Acme', `/admin/plan/choose/${stripe.product(name)}`));
+    await says(other, from1st(stripe));
+    await expect(up(other).or(down(other)), 'nothing is bought or left until then').toHaveCount(0);
+    await look(other);
+  }
 
   const of = (method: string) => asked.filter((a) => a.method === method).map((a) => a.path);
   expect(notAsked(ofChanging.posts, of('POST')), 'forms that nobody sent').toEqual([]);

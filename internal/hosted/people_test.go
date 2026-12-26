@@ -181,6 +181,9 @@ func organizationOfMia(t *testing.T) (main *service.Main, id string, ada, mia ac
 		for id, to := range map[string]string{"hers": "Mia <mia@people.example>", "too": "mia@people.example", "adas": "ada@people.example", "none": ""} {
 			must(s.CreateForm(store.Form{ID: id, Name: id, EmailTo: to}))
 		}
+		// All are made in one second, or their order on a page would be that in which they were made here.
+		_, err = s.DB().Exec("UPDATE forms SET created_at = (SELECT min(created_at) FROM forms)")
+		must(err)
 		must(s.Close()) // which leaves all of it in the files themselves
 		must(main.Close())
 		all, err := os.ReadDir(dir)
