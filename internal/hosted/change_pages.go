@@ -117,7 +117,7 @@ const couldNotBe = "That could not be done. Your plan is as it was before. Try a
 // bankSaidNo is said once after the bank refused the payment of a bigger plan.
 func bankSaidNo(t terms) string {
 	if t.standing.Card.Kind == "" {
-		return "There is no card for this plan any more."
+		return noCardAny
 	}
 	card := handler.CardName(t.standing.Card.Kind, t.standing.Card.Brand, t.standing.Card.Last4)
 	return "The bank said no to " + card + ". You keep the " + handler.Unmarked(t.plan.Name) + " plan."

@@ -22,22 +22,19 @@ phase-3/T26-build (ac9cd47a) merged in. H1 to H12 and G1 to G4 are built.
 - `PutBack`: update with `create_prorations`, then the pending prorations deleted.
 - A failed charge names its `payment_method`; only `refused_way_test.go` covers the reading of it.
 
-## The turn of the month (I1 to I6)
-- One walk over the months (`pay/missing.go`, `months`) says what each should have been for. What was
-  billed beyond it goes back once: to the card what the card paid (a refund marked as ours), to the
-  customer's balance what a credit paid (a transaction marked with the invoice).
-- An invoice that isn't paid yet says nothing of what was charged: the change stays noted until it is.
-- A month still a draft when its plan ends is never charged; what a credit paid of it goes to the balance.
-  Not tried at the test account: that Stripe leaves such a draft, and never finalizes it later.
-
-## Tests thought wrong
-- `turn_grid_test.go`, the 14 cells "plan off, Big; 1+3 back": buying Big took the note back at Stripe, so
-  nothing holds it that could be put back.
-- `turn_rest_test.go:340` (`monthsAre`, 6 cells of the second change): April has two charges there by
-  construction, both given back; it allows one. With that alone relaxed they pass.
-- `paid_back_test.go:345` expects April to go on after March's dispute is lost; I4 (`turn_test.go`) says it has ended.
+## The turn of the month (I1 to I6, J1 to J4)
+- One walk over the months (`pay/missing.go`, `months`) says what each should have been for, and whether
+  one went back whole in its time, since which the plan is over. `MonthGone`, `Undone`, `Due` and
+  `DueSince` ask it.
+- What was billed beyond that goes back once: to the card what the card paid (a refund marked as ours),
+  to the customer's balance what a credit paid (a transaction marked with the invoice).
+- A change being put back keeps two wishes apart: `After` for the month, `Before` for the next 1st.
+  An invoice that isn't paid yet says nothing of what was charged: the change stays noted until it is.
+- A month still a draft when its plan ends is never charged; what a credit line paid of it goes to the balance.
+- Every way to a page of Stripe asks again who is there.
 
 ## Red on this branch
-- Last seen red on phase-3/T26-build alone: `TestAPlanThatIsKeptTooLate/nothing`, `TestThePartsAreTheOnesOfTheDesign`,
-  `change.spec.ts:185` GRD-R11. Not run again since feature/phase-3 came in.
-- Seen once each: `TestAPressThatWaited.../to_keep_the_plan`, `TestAVisitorAsItIsDeleted` (disk I/O error).
+- `change.spec.ts:170` GRD-R11: nothing there comes to "You can change the plan again from", which the
+  pages of a plan say while the former one is held. It needs such a state, or its line.
+- Seen under a load above 70, pass alone: `TestKilledAtEachStepOfAMonthThatFails`, `TestAPlaceLost...`,
+  `TestAWrongPasswordIsCounted...`, `TestTheQuestionSaysWhatIsLeftInOneSentence`.
