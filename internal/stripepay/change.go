@@ -778,7 +778,9 @@ func (c *Client) KeepAsIs(ctx context.Context, _, subscription string) error {
 // Stripe would go on counting what went back as paid, so the change is prorated, and what that
 // leaves for the next invoice is deleted (tried at the test account on 2026-12-25). Between
 // the two the same change would cost nothing: it is asked until it ends without an error. A
-// price that isn't sold any more is refused with pay.ErrRequest.
+// price that isn't sold any more is refused with pay.ErrRequest. Lines that aren't deleted before
+// the month turns make that month cheaper for the customer: we bear that and never charge it
+// later.
 func (c *Client) PutBack(ctx context.Context, key, subscription string, prices []string) error {
 	ctx, done := within(ctx)
 	defer done()

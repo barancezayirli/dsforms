@@ -270,7 +270,7 @@ func TestKilledAtEachStepOfClosingAPage(t *testing.T) { // PAY-AC37, PAY-AC32, d
 			}, func(r *running) {
 				r.Round(context.Background())
 				r.settled()
-			}, func(t *testing.T, s *shop, _ bool) {
+			}, func(t *testing.T, s *shop) {
 				s.t = t
 				told := 0
 				if paid {

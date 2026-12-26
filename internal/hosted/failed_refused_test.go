@@ -272,6 +272,7 @@ func TestAMonthFailsAndWhatIsOwedCanNotBeGivenBack(t *testing.T) { // PAY-AC26, 
 	s.goesOnTo(r, twoWeeks.Add(time.Minute))
 	s.isOver(r, "PAY-AC27 with the two weeks over", customer, subscription)
 	s.toRunnerOnce("of what can't be given back")
+	s.names("of what can't be given back", s.hasWritten("in all", 1), "paid twice", "second subscription", "not all given back")
 }
 
 // TestWhatIsLeftOfAPlanCanNotBeDone: it has ended, and Stripe refuses to give back a month that was

@@ -103,10 +103,10 @@ func (m *mortal) PayBackPart(ctx context.Context, key, invoice string, inAll pay
 // killedAnywhere does something in a shop of its own for each step before which something was
 // written, sent or asked of Stripe, by a program that is killed there. Unlike killedAtEach, what
 // Stripe has then is of the same moment.
-func killedAnywhere(t *testing.T, makes func(t *testing.T) *shop, do func(r *running), after func(t *testing.T, s *shop, unsure bool)) {
+func killedAnywhere(t *testing.T, makes func(t *testing.T) *shop, do func(r *running), after func(t *testing.T, s *shop)) {
 	t.Helper()
 	var at []int
-	lives := func(s *shop, ends int) (steps int, unsure bool) {
+	lives := func(s *shop, ends int) (steps int) {
 		m := &mortal{Till: s.client}
 		r := s.starts(setup{till: m, ends: ends})
 		m.life = r.life
@@ -118,10 +118,9 @@ func killedAnywhere(t *testing.T, makes func(t *testing.T) *shop, do func(r *run
 				}
 			}
 		}
-		steps = r.lives(func() { do(r) })
-		return steps, r.life.sent > 0 && r.life.at-r.life.sent <= lost
+		return r.lives(func() { do(r) })
 	}
-	steps, _ := lives(makes(t), -1)
+	steps := lives(makes(t), -1)
 	at = append(at, steps) // and before the last thing it does
 	t.Logf("of %d steps it is killed at %d", steps, len(at))
 	if len(at) < 8 {
@@ -131,11 +130,11 @@ func killedAnywhere(t *testing.T, makes func(t *testing.T) *shop, do func(r *run
 		t.Run(fmt.Sprint("at step ", n), func(t *testing.T) {
 			t.Parallel()
 			s := makes(t)
-			_, unsure := lives(s, n)
+			lives(s, n)
 			s.outside.mu.Lock()
 			s.life = nil
 			s.outside.mu.Unlock()
-			after(t, s, unsure)
+			after(t, s)
 		})
 	}
 }
@@ -200,8 +199,8 @@ func TestKilledAtEachStepOfASecondSubscription(t *testing.T) { // PAY-AC32, desi
 		s.hears(r)
 		r.stops()
 		return s
-	}, func(r *running) { r.LookAtStripe(context.Background()) }, func(t *testing.T, s *shop, unsure bool) {
-		first := s.standing(0)
+	}, func(r *running) { r.LookAtStripe(context.Background()) }, func(t *testing.T, s *shop) {
+		first, told := s.standing(0), s.toldAfterAKill()
 		r := s.opens()
 		for range 2 {
 			r.catchesUp()
@@ -210,8 +209,8 @@ func TestKilledAtEachStepOfASecondSubscription(t *testing.T) { // PAY-AC32, desi
 		s.is("PAY-AC32 it has", s.gets(0), onSmall)
 		s.is("PAY-AC32 the earlier one is", s.status(first.Subscription), "active")
 		s.is("PAY-AC32 there are", s.money(first.Customer), "2 taken, 1 back")
-		if n := len(s.written()); n != 1 && !(unsure && n == 2) { // handed over and not noted: once more rather than never
-			t.Errorf("PAY-AC32 whoever runs the service was told %d times, want once", n)
+		if n := len(s.written()); n != told {
+			t.Errorf("PAY-AC32 whoever runs the service was told %d times, want %d", n, told)
 		}
 		live, _ := s.stripe.Does("GET", "subscriptions", "customer", first.Customer)["data"].([]any)
 		s.is("PAY-AC32 at Stripe go on", fmt.Sprint(len(live)), "1")

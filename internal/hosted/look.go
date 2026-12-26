@@ -264,7 +264,11 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) (
 		chosen, _ = counts(found, kept.Subscription, asked)
 	}
 	// Written before the other one is ended: else the organization could be left with neither.
-	switch err := b.o.Main.Settle(organization, pay.StandsDue(chosen, asked)); {
+	change, err := b.o.Main.PaidChange(organization)
+	if err != nil {
+		return chosen, nil, err
+	}
+	switch err := b.o.Main.Settle(organization, waited(pay.StandsDue(chosen, asked), change)); {
 	case errors.Is(err, service.ErrNotFound):
 		return pay.Subscription{}, nil, nil // it is being deleted, which ends what it has
 	case err != nil:
@@ -1297,4 +1301,30 @@ func leftEmail(organizations []string) email {
 	}
 	e.Body = []letter.Span{{Text: strings.Join(lines, "\n")}}
 	return e
+}
+
+// waited is how an organization stands with what is wished while a change that was paid back is
+// put back: Stripe may not have it until that is done, and it holds from its day all the same.
+func waited(s pay.Standing, c service.PaidChange) pay.Standing {
+	c = current(c, s.Subscription)
+	back := c.Kind == service.ChangeBack
+	if s.State != pay.Active && s.State != pay.Late || !back && !(c.Kind == service.ChangeLess && strings.HasPrefix(c.Key, undone)) {
+		return s
+	}
+	// The month that the wish was for has come, and Stripe isn't set to it yet.
+	if back && c.After != nil && s.PaidUntil.After(c.Turn) {
+		s.Prices = c.After
+	}
+	from, wish := c.NextFrom, c.Later
+	if from.IsZero() {
+		if c.After == nil {
+			return s
+		}
+		from, wish = c.Turn, c.After
+	}
+	s.Next, s.NextAt = wish, time.Time{}
+	if wish != nil {
+		s.NextAt = pay.MonthBegins(from)
+	}
+	return s
 }

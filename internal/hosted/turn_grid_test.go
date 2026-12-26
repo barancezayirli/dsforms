@@ -620,7 +620,8 @@ func (c aTurnCell) holds(t *testing.T, march aMarch) (met bool) {
 			x.is(what+" at Stripe it is for", x.itemsThere(x.subscription), strings.Join(want, " "))
 		}
 		// What a change left at Stripe that was half put back had gone back to the card before. It was
-		// never theirs, so it may be used up by a month that was too dear.
+		// never theirs, so it may be used up by a month that was too dear. Where it makes a month cheaper,
+		// since its lines were still there as the month turned, that is borne and never charged later.
 		_, left := x.byLines()
 		cost := costOf(ofApril) + bought + months*costOf(fromMay)
 		if got := x.inAll(); got < cost || got > cost+max(left, 0) {

@@ -283,7 +283,10 @@ CREATE TABLE IF NOT EXISTS changes (
     page            TEXT NOT NULL,
     until           INTEGER NOT NULL,
     copied_at       INTEGER NOT NULL DEFAULT 0, -- when the copy was made that the row comes from
-    held            TEXT NOT NULL DEFAULT 'null' -- the prices that were paid when it was chosen
+    held            TEXT NOT NULL DEFAULT 'null', -- the prices that were paid when it was chosen
+    later           TEXT NOT NULL DEFAULT 'null', -- the prices wished from next_from on, as after
+    next_from       INTEGER NOT NULL DEFAULT 0, -- the 1st that later is for
+    subscription    TEXT NOT NULL DEFAULT '' -- whose mending it is; '' in older rows: of whichever stands
 );
 
 -- The extras that an owner stopped, by their products (changes.go): a stop is of the
@@ -592,6 +595,9 @@ func migrate(tx *sql.Tx) error {
 		"ALTER TABLE extras ADD COLUMN place INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE extras ADD COLUMN on_sale INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE exports ADD COLUMN mail INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE changes ADD COLUMN later TEXT NOT NULL DEFAULT 'null'",
+		"ALTER TABLE changes ADD COLUMN next_from INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE changes ADD COLUMN subscription TEXT NOT NULL DEFAULT ''",
 	}, nil); err != nil {
 		return err
 	}

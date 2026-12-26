@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -154,16 +153,6 @@ func (f *firstAway) Checkout(ctx context.Context, key string, order pay.Order) (
 	return f.Till.Checkout(ctx, key, order)
 }
 
-// standsInTheTurn says whether what was begun with this label waits for the turn of an
-// organization now: nothing else of the program tells of it.
-func standsInTheTurn(label string) bool {
-	var all bytes.Buffer
-	_ = pprof.Lookup("goroutine").WriteTo(&all, 1)
-	return slices.ContainsFunc(strings.Split(all.String(), "\n\n"), func(one string) bool {
-		return strings.Contains(one, fmt.Sprintf("%q", label)) && strings.Contains(one, ".turnIn+")
-	})
-}
-
 // TestAPressThatWaitedIsAskedForAnew: once it has the turn it is answered as the front door answers
 // the next one. Stripe is asked for nothing that takes money or changes something, nothing is
 // written down, also not for later, and nobody has an email. Where nothing happens meanwhile the
@@ -224,7 +213,7 @@ func TestAPressThatWaitedIsAskedForAnew(t *testing.T) { // PAY-AC11, PAY-AC37, P
 					answers := make(chan answer, 1)
 					go pprof.Do(context.Background(), pprof.Labels("press", t.Name()), func(context.Context) { answers <- mia.post(path, form) })
 					support.Comes(t, "the press to stand in the turn, or to be answered", func() (any, bool) {
-						return nil, len(answers) > 0 || standsInTheTurn(t.Name())
+						return nil, len(answers) > 0 || support.StandsIn(t.Name(), ".turnIn")
 					})
 					if len(answers) > 0 {
 						t.Errorf("PAY-AC37 it takes no turn: it is answered while another one has it, %d", (<-answers).status)

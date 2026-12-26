@@ -184,6 +184,28 @@ type aWholeCell struct {
 	choice string
 	at     time.Time // around the 1st of April, and zero in March
 	away   bool      // Stripe, from before the choice until the afternoon
+	beside string    // what else there is at Stripe as it is deleted, "" for nothing
+}
+
+// What else there can be at Stripe as an organization is deleted with Stripe away: a credit that pays a
+// part of April, and a second subscription that was found and couldn't be ended yet.
+const (
+	aCreditPays = "a credit pays a part"
+	aSecondOne  = "a second subscription is still to be ended"
+
+	creditOf = 500 // less than anything costs in a month
+)
+
+// besideADeletion has the two take turns in the cells in which April is taken from somebody who was deleted.
+func besideADeletion(all []aWholeCell) []aWholeCell {
+	n := 0
+	for i, w := range all {
+		if w.choice == toDelete && w.away && w.stands.over && w.stands.card == stripetest.Good && !w.stands.back && w.noted != anEnd {
+			all[i].beside = []string{aCreditPays, aSecondOne}[n%2]
+			n++
+		}
+	}
+	return all
 }
 
 func (w aWholeCell) called() string {
@@ -193,6 +215,9 @@ func (w aWholeCell) called() string {
 	}
 	if w.away {
 		stripe = "Stripe is away"
+	}
+	if w.beside != "" {
+		stripe += ", and " + w.beside
 	}
 	return strings.Join([]string{w.paid + ", " + w.stands.name, "noted is " + w.noted, w.choice + " at " + when, stripe}, "; ")
 }
@@ -378,6 +403,8 @@ type aWitness struct {
 	// for its owner had cancelled, and one more where Stripe took something after it all the same.
 	runner int
 	lost   any // the id of the payment that the bank took back before the choice
+	// more is how many emails they may have beyond that: of a second subscription there can be its own.
+	more int
 }
 
 // monthIn is the month that is paid for at a moment: at Stripe the old one runs until 10:00 of the 1st.
@@ -505,8 +532,8 @@ func (c *aWitness) isGoneAll(when string, told int) {
 	if n := c.told(); n != told {
 		c.t.Errorf("PAY-AC37 %s who owned it has %d emails, and had %d as it was deleted", when, n, told)
 	}
-	if n := len(lettersTo(c.letters, contact)); n != c.runner {
-		c.t.Errorf("PAY-AC37 %s whoever runs the service has %d emails, want %d", when, n, c.runner)
+	if n := len(lettersTo(c.letters, contact)); n < c.runner || n > c.runner+c.more {
+		c.t.Errorf("PAY-AC37 %s whoever runs the service has %d emails, want %d and at most %d more", when, n, c.runner, c.more)
 	}
 	c.toldOnce(when)
 }
@@ -694,9 +721,14 @@ func (w aWholeCell) run(t *testing.T) {
 		c.takesOver()
 	}
 	c.settled()
+	ends := func() {}
+	if w.beside == aSecondOne {
+		ends = c.findsASecondOne()
+	}
 	if w.away && !s.since {
 		mended = c.nobodyAnswers()
 	}
+	ends()
 	switch charges := c.charges(); {
 	case s.back && s.card == stripetest.Disputed:
 		c.loses(customer)
@@ -864,6 +896,9 @@ func (w aWholeCell) overTheTurn(c *aWitness, customer string, paid int64, told i
 		if now.Equal(w.at) {
 			taken, today = w.chosen(c)
 			deleted = taken && w.choice == toDelete
+			if w.beside == aCreditPays {
+				c.inStripe("POST", "customers/"+customer, "balance", fmt.Sprint(-creditOf))
+			}
 		}
 	}
 	c.itIs(theFirst(13, 0))
@@ -894,6 +929,25 @@ func (w aWholeCell) overTheTurn(c *aWitness, customer string, paid int64, told i
 		step(day)
 	}
 	w.cameToAll(c, paid, told, w.comes(taken, today))
+	if w.beside == aCreditPays {
+		c.is("PAY-AC37 in the end the balance is", fmt.Sprint(c.inStripe("GET", "customers/"+customer)["balance"]), fmt.Sprint(-creditOf))
+	}
+}
+
+// findsASecondOne has them pay for a small plan on another payment page, which is found while Stripe ends
+// nothing. It ends again once ends is called.
+func (c *aWitness) findsASecondOne() (ends func()) {
+	c.t.Helper()
+	ends = c.stripe.Breaks("DELETE *", stripetest.Away)
+	c.stripe.Bought(c.acme, stripetest.Good, c.pricesOf("small")...)
+	c.takesOver()
+	noted, err := c.main.Seconds()
+	c.must(err)
+	if len(noted) != 1 || noted[0].Organization != c.acme {
+		c.t.Fatalf("noted are %+v, want the second one, or this tests nothing", noted)
+	}
+	c.more = 1
+	return ends
 }
 
 // cameToAll fails unless it is so in the end, here and at Stripe.
@@ -948,7 +1002,7 @@ func wholeCells(thin bool) (all []aWholeCell) {
 							if thin && (n != round/2%len(moments) || away != (round%2 == 0 || stands.since)) {
 								continue
 							}
-							if one := (aWholeCell{paid, stands, noted, choice, at, away}); one.canBe() {
+							if one := (aWholeCell{paid: paid, stands: stands, noted: noted, choice: choice, at: at, away: away}); one.canBe() {
 								all = append(all, one)
 							}
 						}
@@ -1005,7 +1059,7 @@ func fewWhole() []aWholeCell {
 
 func wholeTable(t *testing.T, cells []aWholeCell) {
 	t.Helper()
-	for _, one := range cells {
+	for _, one := range besideADeletion(cells) {
 		t.Run(one.called(), func(t *testing.T) {
 			t.Parallel()
 			one.run(t)

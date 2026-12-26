@@ -154,11 +154,16 @@ func (b *Background) AwaitPayment(organization string) {
 		log.Printf("organization %s: %v", organization, err)
 		return
 	}
+	stands, err := b.o.Main.Standing(organization)
+	if err != nil && !errors.Is(err, service.ErrNotFound) {
+		log.Printf("organization %s: %v", organization, err)
+		return
+	}
 	var key string
 	var more func() bool
 	every := awaitAfter
 	switch {
-	case pending(change): // whoever has one pays already, so no page is waited for
+	case pending(change) && stands.State != pay.Ended: // whoever has one pays already, so no page is waited for
 		looks := 0
 		every = func(time.Duration) time.Duration { return awaitAfter(0) }
 		key, more = change.Key, func() bool {

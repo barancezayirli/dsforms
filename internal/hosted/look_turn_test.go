@@ -75,8 +75,8 @@ func TestKilledAtEachStepOfASecondOneWhileTheMonthTurns(t *testing.T) { // PAY-A
 		s.hears(r)
 		r.stops()
 		return s
-	}, func(r *running) { r.LookAtStripe(context.Background()) }, func(t *testing.T, s *shop, unsure bool) {
-		first := s.standing(0)
+	}, func(r *running) { r.LookAtStripe(context.Background()) }, func(t *testing.T, s *shop) {
+		first, told := s.standing(0), s.toldAfterAKill()
 		s.at(inApril(1, 13))
 		r := s.opens()
 		r.catchesUp()
@@ -87,8 +87,8 @@ func TestKilledAtEachStepOfASecondOneWhileTheMonthTurns(t *testing.T) { // PAY-A
 		if got != "4 taken, 2 back" && got != "3 taken, 1 back" {
 			t.Errorf("PAY-R14 there are %s, want each month of the second one back", got)
 		}
-		if n := len(s.written()); n != 1 && !(unsure && n == 2) {
-			t.Errorf("PAY-AC32 whoever runs the service was told %d times, want once", n)
+		if n := len(s.written()); n != told {
+			t.Errorf("PAY-AC32 whoever runs the service was told %d times, want %d", n, told)
 		}
 	})
 }
