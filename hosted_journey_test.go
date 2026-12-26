@@ -39,8 +39,8 @@ import (
 //	JOURNEYS=2000 go test . -run '^TestAJourneyByChance$' -timeout 60m
 
 const (
-	journeysEachTime = 3  // that every run of the tests makes
-	enoughForAll     = 60 // in so many each step and each mishap comes
+	journeysEachTime = 3   // that every run of the tests makes
+	enoughForAll     = 250 // in so many each step and each mishap comes
 	stepsOfEach      = 18
 )
 
@@ -201,12 +201,13 @@ type journey struct {
 	told      int                  // how much of Stripe's news has met its fate
 	later     []stripetest.News    // what is to come yet
 	had       map[string]map[string]bool
-	byHand    map[string]int64   // what somebody at Stripe gave back of each payment
-	ended     map[string]bool    // the subscriptions that a customer ended at Stripe
-	poor      map[string]bool    // the customers whose card will be refused
-	ours      map[string]bool    // those that the service ended
-	away      stripetest.Trouble // what every request meets for now, 0 is none
-	unsure    int                // nights in a row in which a request went wrong, and most the longest
+	byHand    map[string]int64     // what somebody at Stripe gave back of each payment
+	backAt    map[string]time.Time // and when they did last
+	ended     map[string]bool      // the subscriptions that a customer ended at Stripe
+	poor      map[string]bool      // the customers whose card will be refused, or questioned
+	ours      map[string]bool      // those that the service ended
+	away      stripetest.Trouble   // what every request meets for now, 0 is none
+	unsure    int                  // nights in a row in which a request went wrong, and most the longest
 	most      int
 	wished    map[string]wish // what the page said after the last press to end something or to keep it
 	pressed   map[string]bool // whether anybody ever chose anything of what is paid
@@ -217,6 +218,10 @@ type journey struct {
 	waited    int             // how many times messages were made that wait
 	often     []int           // of each of chances, on this journey
 	mostly    string          // the organization that most happens to
+	names     map[string]string
+	gone      map[string]time.Time // since when nobody finds an organization that was deleted
+	decided   map[string]time.Time // when the bank decided a dispute, by its payment
+	knew      map[string]bool      // the subscriptions that the service had as it deleted their organization
 
 	aside  *stripepay.Client        // what is done at Stripe without the service
 	beside []func(j *journey) *deed // what can happen while a request is held
@@ -243,12 +248,12 @@ type openTab struct {
 // paid for nothing. It is made while the test holds the clock.
 func aJourney(t *testing.T, number uint64, box *postbox.Box) *journey {
 	t.Helper()
-	// By 115 the first three, which every run of the tests makes, come to a payment, a second one, a
-	// refused card, a turn of the month, a killed program, money that goes back, a plan that is
-	// cancelled, email that is added and another plan.
-	j := &journey{number: number, chance: rand.New(rand.NewPCG(number, 115)), box: box, owners: map[string][]who{}, ways: map[string][]page{}, tabs: map[string][]openTab{},
-		wished: map[string]wish{}, pressed: map[string]bool{}, pressing: map[string]int{}, presses: map[string]int{},
-		ours: map[string]bool{}, poor: map[string]bool{}, madeThere: map[string]bool{}, had: map[string]map[string]bool{}, byHand: map[string]int64{}, ended: map[string]bool{}, done: map[string]int{}, beside: whileHeld}
+	// By 242 the first three, which every run of the tests makes, come to a payment, a second one, a
+	// refused card, a month that isn't paid, a killed program, email that is added and an organization
+	// that is deleted, in few nights: those take the time.
+	j := &journey{number: number, chance: rand.New(rand.NewPCG(number, 242)), box: box, owners: map[string][]who{}, ways: map[string][]page{}, tabs: map[string][]openTab{},
+		names: map[string]string{}, gone: map[string]time.Time{}, decided: map[string]time.Time{}, knew: map[string]bool{}, wished: map[string]wish{}, pressed: map[string]bool{}, pressing: map[string]int{}, presses: map[string]int{},
+		ours: map[string]bool{}, poor: map[string]bool{}, madeThere: map[string]bool{}, had: map[string]map[string]bool{}, byHand: map[string]int64{}, backAt: map[string]time.Time{}, ended: map[string]bool{}, done: map[string]int{}, beside: whileHeld}
 	day := time.Date(2027, time.January, 21, 0, 0, 0, 0, time.UTC).AddDate(0, 0, j.chance.IntN(400)).Add(time.Duration(j.chance.IntN(24*60)) * time.Minute)
 	j.counter = aCounter(t, day)
 	for _, id := range []string{j.acme, j.box2()} { // on a plan without emails these would be tried for ever
@@ -271,7 +276,7 @@ func aJourney(t *testing.T, number uint64, box *postbox.Box) *journey {
 			user := map[string]int{"ada": 0, "ben": 1, "mia": 2}[all[n].name]
 			all[n].as = func() *visitor { return j.as([]accessUser{j.ada, j.ben, j.mia}[user], id) }
 		}
-		j.had[id] = map[string]bool{"Start": true}
+		j.had[id], j.names[id] = map[string]bool{"Start": true}, j.nameOf(id)
 	}
 	// The first plan has no room for a message, so that all of them wait.
 	j.inStripe("POST", "products/"+j.product["start"], "metadata[submissions]", "0")

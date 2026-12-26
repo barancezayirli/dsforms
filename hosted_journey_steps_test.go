@@ -42,7 +42,7 @@ var chances = []struct {
 	{8, comesBack, nil},
 	{5, leavesThePage, nil},
 	{4, looksAtThePlan, nil},
-	{4, theMonthTurns, func(now state) int { return 1 + 12*now.poor }},
+	{4, theMonthTurns, func(now state) int { return 1 + 25*now.poor }},
 	{4, theProgramStops, nil},
 	{4, theProgramIsKilled, nil},
 	{4, endsAtStripe, nil},
@@ -52,7 +52,7 @@ var chances = []struct {
 	{4, paysForAnother, func(now state) int { return 1 + 5*now.ending + 12*now.late }},
 	{2, thePriceChanges, nil},
 	{8, someWait, nil},
-	{5, aCardThatWillBeRefused, func(now state) int { return 1 + 2*now.paid }},
+	{5, aCardThatWillBeRefused, func(now state) int { return 1 + 3*now.paid }},
 	{2, aCardThatIsGood, nil},
 	{4, stripeIsAway, func(now state) int { return 1 + 4*now.waits }},
 	{6, stripeIsThereAgain, nil},
@@ -64,6 +64,11 @@ var chances = []struct {
 	{4, stopsEmail, func(now state) int { return 1 + 5*now.mail }},
 	{4, keepsEmail, func(now state) int { return 1 + 12*now.mailEnds }},
 	{5, choosesAnother, func(now state) int { return 1 + now.paid }},
+	{4, aCardWithQuestions, func(now state) int { return 1 + 2*now.paid }},
+	{1, theCardIsTakenAway, nil},
+	{8, putsItRight, func(now state) int { return 1 + 20*now.late }},
+	{3, theBankDecides, func(now state) int { return 1 + 8*now.disputed }},
+	{2, deletesIt, func(now state) int { return 1 + 2*now.ending }},
 }
 
 // state is what is going on: of how many organizations it is so now. By chance alone the steps that
@@ -77,6 +82,7 @@ type state struct {
 	paid   int // it is paid and goes on, with a good card
 
 	mail, mailEnds int // email is paid and goes on, or ends
+	disputed       int // the bank has a payment back until it decides
 }
 
 func (j *journey) isGoingOn() (now state) {
@@ -95,6 +101,9 @@ func (j *journey) isGoingOn() (now state) {
 			} else if b.mail {
 				now.mail++
 			}
+			if slices.ContainsFunc(j.payments(id), func(p payment) bool { return p.of == b.id && p.taken() && p.bank != "lost" }) {
+				now.disputed++
+			}
 			switch {
 			case b.status == "past_due":
 				now.late++
@@ -112,7 +121,7 @@ func (j *journey) isGoingOn() (now state) {
 
 // whileHeld are those that can happen while a request to Stripe is held.
 var whileHeld = []func(j *journey) *deed{opensAWay, pressesAnOldTab, paysAtStripe, comesBack, leavesThePage, looksAtThePlan, endsAtStripe, cancelsThePlan, keepsThePlan,
-	addsEmail, stopsEmail, keepsEmail, choosesAnother}
+	addsEmail, stopsEmail, keepsEmail, choosesAnother, putsItRight, theBankDecides}
 
 // mustHappen is what has to come in so many journeys: in enough of them all there is.
 func mustHappen(journeys uint64) []string {
@@ -127,6 +136,8 @@ func mustHappen(journeys uint64) []string {
 		"the program stops", "the program is killed", "ends it at Stripe", "ends it with the month", "takes the end back", "gets money back", "pays for another", "the price changes",
 		"messages wait", "a card that will be refused", "a card that is good", "Stripe is away", "Stripe is there again",
 		"goes to the card", "cancels the plan", "keeps the plan", "asks for the receipts", "adds email", "stops email", "keeps email", "chooses another plan",
+		"a card with questions", "the card is taken away", "puts a payment right", "the bank decides", "deletes the organization",
+		"came to: a payment that is put right", "came to: a payment that is confirmed at the bank", "came to: a payment that is missing, and is said", "came to: an email about a payment", "came to: an organization that is deleted",
 		"came to: a plan that was cancelled here", "came to: a plan that was kept here", "came to: email that was stopped here", "came to: email that was kept here"} {
 		all = append(all, one)
 	}
@@ -159,10 +170,10 @@ func (j *journey) next() *deed {
 func (j *journey) box2() string { return j.two.box }
 
 func (j *journey) organization() string {
-	if j.mostly != "" && j.likely(80) {
+	if j.owners[j.mostly] != nil && j.likely(80) {
 		return j.mostly
 	}
-	return picks(j, []string{j.acme, j.box2()})
+	return picks(j, slices.DeleteFunc([]string{j.acme, j.box2()}, func(id string) bool { return j.owners[id] == nil }))
 }
 
 // ---- on our pages ----
@@ -179,7 +190,7 @@ func (j *journey) shows(id string, v *visitor, path string) (a answer, ok bool) 
 		}
 		a = v.get(a.to)
 	}
-	if w.isDead() || j.work.Stopped() {
+	if w.isDead() || j.work.Stopped() || a.status == http.StatusNotFound && !j.isThere(id) {
 		return a, false
 	}
 	if a.status != http.StatusOK {
@@ -246,7 +257,12 @@ func pressesAnOldTab(j *journey) *deed {
 	}
 	one := picks(j, j.tabs[id])
 	one.sum = -1
-	return &deed{name: "presses an old tab", says: fmt.Sprintf("%s presses the button of an old tab for %s", one.by.name, j.called(id)), do: func() { j.press(id, one.by.as(), one) }}
+	return &deed{name: "presses an old tab", says: fmt.Sprintf("%s presses the button of an old tab for %s", one.by.name, j.called(id)), do: func() {
+		j.mu.Lock()
+		delete(j.wished, id) // to add what is about to stop keeps it
+		j.mu.Unlock()
+		j.press(id, one.by.as(), one)
+	}}
 }
 
 // sends sends a form, and gives the page of ours at the end or one of Stripe's as the answer names
@@ -352,13 +368,7 @@ func goesToTheCard(j *journey) *deed {
 		if !strings.Contains(a.to, "/p/") {
 			return // it doesn't open now, which the page says
 		}
-		customer, link := "", ""
-		for _, one := range j.stripe.Asked() { // the last one is this page
-			if to, ours := strings.CutPrefix(one.Form.Get("return_url"), j.site); ours {
-				customer, link = one.Form.Get("customer"), to
-			}
-		}
-		j.picksAt(a.to, customer, card)
+		link := j.picksAndLeads(id, a.to, card)
 		if !back {
 			return
 		}
@@ -373,12 +383,25 @@ func goesToTheCard(j *journey) *deed {
 	})
 }
 
+// picksAndLeads chooses a card at the page of Stripe that one of ours just led to, and says where that
+// leads back to.
+func (j *journey) picksAndLeads(id, page string, card stripetest.Card) (link string) {
+	customer := ""
+	for _, one := range j.stripe.Asked() { // the last one is this page
+		if to, ours := strings.CutPrefix(one.Form.Get("return_url"), j.site); ours && strings.HasPrefix(to, rootOf(id)+"/") {
+			customer, link = one.Form.Get("customer"), to
+		}
+	}
+	j.picksAt(page, customer, card)
+	return link
+}
+
 // picksAt chooses a card at Stripe's page of it.
 func (j *journey) picksAt(page, customer string, card stripetest.Card) {
 	j.stripe.Picks(page, card)
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	j.poor[customer] = card == stripetest.Refused || card == stripetest.Poor
+	j.poor[customer] = card != stripetest.Good && card != stripetest.Slow
 }
 
 // cancelsThePlan says yes to the question too.
@@ -603,6 +626,11 @@ func (j *journey) wishes(id string, about int, ends bool, press func() (answer, 
 // paysAtStripe is a card on any payment page that somebody was ever led to, the last most of all.
 func paysAtStripe(j *journey) *deed {
 	id := j.organization()
+	for _, one := range []string{j.acme, j.box2()} { // a page that was open as it was deleted
+		if !j.gone[one].IsZero() && len(j.ways[one]) > 0 && j.likely(30) {
+			id = one
+		}
+	}
 	all := j.ways[id]
 	if len(all) == 0 {
 		return nil
@@ -613,9 +641,12 @@ func paysAtStripe(j *journey) *deed {
 	}
 	card := stripetest.Good
 	if j.likely(35) {
-		card = picks(j, []stripetest.Card{stripetest.Refused, stripetest.Poor, stripetest.Asks, stripetest.ByLink, stripetest.Slow})
+		card = picks(j, []stripetest.Card{stripetest.Refused, stripetest.Poor, stripetest.Asks, stripetest.ByLink, stripetest.Slow, stripetest.Disputed})
 	}
-	by, back := picks(j, j.owners[id]), j.likely(70)
+	by, back := who{name: "somebody"}, j.owners[id] != nil && j.likely(70)
+	if back {
+		by = picks(j, j.owners[id])
+	}
 	paid := false
 	return &deed{name: "pays at Stripe", says: fmt.Sprintf("%s pays %d for %s with card %s", by.name, p.Cents, j.called(id), card), do: func() {
 		paid = j.stripe.Pays(p.URL, card) == nil
@@ -684,7 +715,7 @@ func takesTheEndBack(j *journey) *deed {
 // getsMoneyBack is a part of the last payment, or all of it, that somebody at Stripe gives back.
 func getsMoneyBack(j *journey) *deed {
 	id := j.organization()
-	all := slices.DeleteFunc(j.payments(id), func(p payment) bool { return p.back > 0 || p.sum < 4 })
+	all := slices.DeleteFunc(j.payments(id), func(p payment) bool { return p.back > 0 || p.sum < 4 || p.taken() })
 	if len(all) == 0 {
 		return nil
 	}
@@ -694,6 +725,7 @@ func getsMoneyBack(j *journey) *deed {
 	}
 	return &deed{name: "gets money back", says: fmt.Sprintf("at Stripe %d of the %d of %s are given back", part, one.sum, j.called(id)), do: func() {
 		j.byHand[one.charge] += part
+		j.backAt[one.charge] = j.now()
 		j.inStripe("POST", "refunds", "charge", one.charge, "amount", fmt.Sprint(part))
 	}}
 }
@@ -751,6 +783,146 @@ func takesCard(j *journey, name string, cards ...stripetest.Card) *deed {
 
 func aCardThatWillBeRefused(j *journey) *deed {
 	return takesCard(j, "a card that will be refused", stripetest.Refused, stripetest.Poor)
+}
+
+// aCardWithQuestions is one of which the bank wants each payment confirmed, or takes it back until it
+// has decided.
+func aCardWithQuestions(j *journey) *deed {
+	return takesCard(j, "a card with questions", stripetest.Asks, stripetest.Disputed)
+}
+
+func theCardIsTakenAway(j *journey) *deed {
+	id := j.organization()
+	one := j.alive(id)
+	if one == nil {
+		return nil
+	}
+	return &deed{name: "the card is taken away", says: "the customer of " + j.called(id) + " has no card any more", do: func() {
+		j.stripe.Removes(one.customer)
+		j.mu.Lock()
+		defer j.mu.Unlock()
+		j.poor[one.customer] = true
+	}}
+}
+
+// theBankDecides one of the disputes of an organization, for its customer or against them.
+func theBankDecides(j *journey) *deed {
+	id := j.organization()
+	all := slices.DeleteFunc(j.payments(id), func(p payment) bool { return !p.taken() || p.bank == "lost" })
+	if len(all) == 0 {
+		return nil
+	}
+	one, how, says := picks(j, all), "losing_evidence", "lost"
+	if j.likely(50) {
+		how, says = "winning_evidence", "won"
+	}
+	return &deed{name: "the bank decides", says: fmt.Sprintf("the dispute of %d of %s is %s", one.sum, j.called(id), says), do: func() {
+		j.mu.Lock()
+		j.decided[one.charge] = j.now()
+		j.mu.Unlock()
+		for _, row := range j.inStripe("GET", "disputes", "limit", "100")["data"].([]any) {
+			if is := row.(map[string]any); is["charge"] == one.charge {
+				j.inStripe("POST", "disputes/"+is["id"].(string), "evidence[uncategorized_text]", how)
+			}
+		}
+	}}
+}
+
+// putsItRight is an owner on the page of a payment that is missing: the same card again, another
+// one, or what the bank wants confirmed. Where the page after it says that it is received, it is.
+func putsItRight(j *journey) *deed {
+	id := ""
+	for _, one := range []string{j.acme, j.box2()} { // in the same order each time
+		if j.owners[one] == nil {
+			continue
+		}
+		if is := j.alive(one); is != nil && slices.ContainsFunc(j.months(*is), func(m month) bool { return m.state == "open" }) {
+			id = one
+		}
+	}
+	if id == "" {
+		return nil
+	}
+	by, which := picks(j, j.owners[id]), j.chance.IntN(4) // half of them have another card
+	card, back := picks(j, []stripetest.Card{stripetest.Good, stripetest.Good, stripetest.Good, stripetest.Slow, stripetest.Refused, stripetest.Asks}), j.likely(75)
+	says := fmt.Sprintf("%s wants to pay what is missing of %s, if with another card with %s", by.name, j.called(id), card)
+	return &deed{name: "puts a payment right", says: says, do: func() {
+		v := by.as()
+		page, ok := j.shows(id, v, v.root+"/admin"+fixAt)
+		if !ok {
+			return
+		}
+		offers := slices.DeleteFunc([]string{anotherCard, sameCard, confirmIt}, func(one string) bool { return page.buttonOf(one) == nil })
+		if len(offers) == 0 {
+			return // it was paid or ended meanwhile, or the service hasn't heard of it yet
+		}
+		button := offers[which%len(offers)]
+		j.says("  the page has %q, and they press %q", offers, button)
+		path, form := v.fills(page, button, nil)
+		a, ok := j.sends(id, v, path, form)
+		switch {
+		case !ok:
+			return
+		case strings.Contains(a.to, "/i/"):
+			if err := j.stripe.Pays(a.to, ""); err == nil { // or somebody else was quicker
+				j.mu.Lock()
+				defer j.mu.Unlock()
+				j.done["came to: a payment that is confirmed at the bank"]++
+			}
+			return
+		case strings.Contains(a.to, "/p/"):
+			link := j.picksAndLeads(id, a.to, card)
+			if !back {
+				return
+			}
+			if !strings.HasPrefix(link, v.root+"/admin"+fixAt) {
+				j.t.Errorf("design E11 the page of the card of %s leads back to %q", j.called(id), link)
+				return
+			}
+			if a, ok = j.shows(id, v, link); !ok {
+				return
+			}
+		}
+		if !strings.Contains(a.words, itWasReceived) {
+			return
+		}
+		j.mu.Lock()
+		j.done["came to: a payment that is put right"]++
+		j.mu.Unlock()
+		if one := j.paidNow(id); len(one) == 1 && len(j.missing(id, one[0])) > 0 {
+			j.t.Errorf("PAY-AC28 %s reads %q, and a payment is missing since %v:\n%s", j.called(id), itWasReceived, j.missing(id, one[0]), j.listed(id))
+		}
+	}}
+}
+
+// deletesIt is an owner who types the name. Only where nothing is paid that goes on does it go, and
+// one of the two stays, so that there is somebody to go on with.
+func deletesIt(j *journey) *deed {
+	id := j.organization()
+	if len(j.owners) < 2 {
+		return nil
+	}
+	by := picks(j, j.owners[id])
+	return &deed{name: "deletes the organization", says: fmt.Sprintf("%s wants %s deleted", by.name, j.called(id)), do: func() {
+		v := by.as()
+		page, ok := j.shows(id, v, v.root+dataPage)
+		if !ok {
+			return
+		}
+		if page, ok = j.shows(id, v, page.link(j.t, removeIt)); !ok || page.buttonOf(removeAll) == nil {
+			return // something is paid that goes on
+		}
+		path, form := v.typesName(page, j.names[id])
+		stands, err := j.main.Standing(id)
+		j.must(err)
+		j.mu.Lock()
+		j.knew[stands.Subscription] = true
+		j.mu.Unlock()
+		a := v.post(path, form)
+		if !j.wire.isDead() && !j.work.Stopped() && a.status != http.StatusFound && a.status != http.StatusSeeOther && a.status != http.StatusOK {
+			j.t.Errorf("PAY-AC36 the button to delete %s answers %d", j.called(id), a.status)
+		}
+	}}
 }
 
 func aCardThatIsGood(j *journey) *deed {

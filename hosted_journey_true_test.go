@@ -26,6 +26,7 @@ type bought struct {
 	mail         bool // the extra is paid
 	noted        bool // something else is to begin with the next month, and nextMail that email is in it
 	nextMail     bool
+	nextPlan     string
 	scheduled    bool // a schedule is on it, also one of which nothing is left to begin
 }
 
@@ -64,7 +65,7 @@ func (j *journey) bought(id string) (all []bought) {
 			b.mail = b.mail || product["id"] == j.product["mail"]
 		}
 		if k, _ := is["schedule"].(string); k != "" && b.ended.IsZero() {
-			b.scheduled = true
+			b.scheduled, b.nextPlan = true, "Start"
 			for _, one := range j.inStripe("GET", "subscription_schedules/"+k)["phases"].([]any) {
 				phase := one.(map[string]any)
 				if moment(phase["start_date"]).Before(b.until) {
@@ -74,6 +75,11 @@ func (j *journey) bought(id string) (all []bought) {
 				for _, row := range phase["items"].([]any) {
 					price := j.inStripe("GET", "prices/"+fmt.Sprint(row.(map[string]any)["price"]))
 					b.nextMail = b.nextMail || price["product"] == j.product["mail"]
+					for short, name := range map[string]string{"small": "Small", "big": "Big"} {
+						if price["product"] == j.product[short] {
+							b.nextPlan = name
+						}
+					}
 				}
 			}
 		}
@@ -86,13 +92,25 @@ func (j *journey) bought(id string) (all []bought) {
 type payment struct {
 	of, charge  string // the subscription
 	from, until time.Time
+	at          time.Time // when it was taken
 	sum, back   int64
+	change      bool   // in the middle of a month
+	bank        string // what became of its dispute, "" where there never was one
+}
+
+// taken says that the bank has the money of a dispute: it is still to decide, or has.
+func (p payment) taken() bool {
+	return p.bank != "" && p.bank != "won" && !strings.HasPrefix(p.bank, "warning_")
 }
 
 // payments are all of an organization, the oldest first.
 func (j *journey) payments(id string) (all []payment) {
 	j.t.Helper()
-	asked := map[string]bool{}
+	asked, bank := map[string]bool{}, map[string]string{}
+	for _, row := range j.inStripe("GET", "disputes", "limit", "100")["data"].([]any) {
+		is := row.(map[string]any)
+		bank[is["charge"].(string)] = is["status"].(string)
+	}
 	for _, b := range j.bought(id) {
 		if asked[b.customer] {
 			continue
@@ -101,7 +119,7 @@ func (j *journey) payments(id string) (all []payment) {
 		rows, _ := j.inStripe("GET", "invoices", "customer", b.customer, "limit", "100")["data"].([]any)
 		for _, row := range slices.Backward(rows) {
 			is := row.(map[string]any)
-			p := payment{of: is["parent"].(map[string]any)["subscription_details"].(map[string]any)["subscription"].(string)}
+			p := payment{of: is["parent"].(map[string]any)["subscription_details"].(map[string]any)["subscription"].(string), change: is["billing_reason"] == "subscription_update"}
 			for _, line := range is["lines"].(map[string]any)["data"].([]any) {
 				of := line.(map[string]any)["period"].(map[string]any)
 				p.from, p.until = moment(of["start"]), moment(of["end"])
@@ -111,6 +129,7 @@ func (j *journey) payments(id string) (all []payment) {
 				for _, one := range j.inStripe("GET", "charges", "payment_intent", with)["data"].([]any) {
 					if charge := one.(map[string]any); charge["paid"] == true {
 						p.charge, p.sum, p.back = charge["id"].(string), int64(charge["amount"].(float64)), int64(charge["amount_refunded"].(float64))
+						p.at, p.bank = moment(charge["created"]), bank[p.charge]
 						all = append(all, p)
 					}
 				}
@@ -120,14 +139,90 @@ func (j *journey) payments(id string) (all []payment) {
 	return all
 }
 
+// month is an invoice of a whole month that Stripe has tried to take.
+type month struct {
+	of, state string    // the subscription, and Stripe's word
+	since     time.Time // when it was first tried
+}
+
+func (j *journey) months(b bought) (all []month) {
+	j.t.Helper()
+	for _, is := range j.theInvoices(b.customer) {
+		of := is["parent"].(map[string]any)["subscription_details"].(map[string]any)["subscription"].(string)
+		if since := moment(is["status_transitions"].(map[string]any)["finalized_at"]); of == b.id && is["billing_reason"] == "subscription_cycle" && !since.IsZero() {
+			all = append(all, month{of: of, state: is["status"].(string), since: since})
+		}
+	}
+	return all
+}
+
+// missing are the moments since which a payment of a subscription is missing: an open month, or one
+// that the bank has back until it decides. Two weeks after the first of them the plan ends.
+func (j *journey) missing(id string, b bought) (since []time.Time) {
+	j.t.Helper()
+	for _, one := range j.months(b) {
+		if one.state == "open" {
+			since = append(since, one.since)
+		}
+	}
+	for _, p := range j.payments(id) {
+		if p.of == b.id && p.taken() && p.bank != "lost" && p.back < p.sum {
+			since = append(since, p.at)
+		}
+	}
+	slices.SortFunc(since, time.Time.Compare)
+	return since
+}
+
+// isOver is since when a subscription is to be over for want of its money: a month of which all went
+// back, one that was lost to the bank, or one that was never paid. It is zero where there is none.
+func (j *journey) isOver(id string, b bought) (since time.Time) {
+	j.t.Helper()
+	first := func(at time.Time) {
+		if since.IsZero() || at.Before(since) {
+			since = at
+		}
+	}
+	for _, one := range j.months(b) {
+		if one.state == "void" || one.state == "uncollectible" {
+			first(one.since)
+		}
+	}
+	for _, p := range j.payments(id) {
+		// All of a month that is over ends nothing any more (PAY-AC29).
+		back := j.byHand[p.charge] >= p.sum && p.sum > 0 && j.backAt[p.charge].Before(p.until.Truncate(24*time.Hour))
+		if p.of == b.id && !p.change && (p.bank == "lost" || back) {
+			first(p.at)
+		}
+		// Two weeks of a dispute that nobody has decided end the plan, whatever that payment was for.
+		// One that is won after that brings nothing back (design, E32).
+		decided, is := j.decided[p.charge]
+		open := p.taken() && p.bank != "lost" || is && decided.After(b.ended)
+		if p.of == b.id && open && !b.ended.Before(p.at.Add(14*24*time.Hour)) {
+			first(p.at)
+		}
+	}
+	return since
+}
+
 // sees notes which plans Stripe has had for each: a page may be behind, and never ahead.
 func (j *journey) sees() {
 	j.t.Helper()
 	for id := range j.owners {
+		if !j.isThere(id) {
+			delete(j.owners, id)
+			j.gone[id] = j.now()
+			continue
+		}
 		for _, b := range j.bought(id) {
 			j.had[id][b.plan] = true
 		}
 	}
+}
+
+func (j *journey) isThere(id string) bool {
+	_, err := j.main.Organization(id)
+	return err == nil
 }
 
 func (j *journey) paidNow(id string) (all []bought) {
@@ -162,6 +257,9 @@ func (j *journey) saysTrue(id string, a answer) {
 	defer j.mu.Unlock()
 	for _, b := range all {
 		j.had[id][b.plan] = true
+		if b.noted && !j.now().Before(b.until.Truncate(24*time.Hour)) { // Stripe turns the month ten hours after us
+			j.had[id][b.nextPlan] = true
+		}
 	}
 	for _, said := range isOnThePlan.FindAllStringSubmatch(words, -1) {
 		if !j.had[id][said[1]] {
@@ -185,6 +283,10 @@ func (j *journey) isTrue() {
 	customers := map[string]string{}
 	for _, id := range []string{j.acme, j.box2()} {
 		name, now := j.called(id), j.paidNow(id)
+		if _, is := j.gone[id]; is {
+			j.isGoneThere(id)
+			continue
+		}
 		if len(now) > 1 {
 			j.t.Errorf("PAY-R14 %s pays for %d subscriptions at once: %+v", name, len(now), now)
 			continue
@@ -218,7 +320,13 @@ func (j *journey) isTrue() {
 			continue
 		}
 		j.paymentIsTrue(id, v, now)
-		if row, there := j.ofEmail(page); there {
+		j.whatIsMissingIsSaid(id, v, now)
+		late := len(now) == 1 && (now[0].status != "active" || len(j.missing(id, now[0])) > 0)
+		if row, there := j.ofEmail(page); there && late { // nothing is sold to whoever owes a month
+			if row.linkOrNone("Add") != "" {
+				j.t.Errorf("PAY-R12 a payment of %s is missing, and email is offered: %.200q\n%s", name, row.reads(), j.listed(id))
+			}
+		} else if there {
 			has := len(now) == 1 && now[0].mail && now[0].status == "active"
 			stops := has && now[0].mailStops()
 			if (row.buttonOf(stopsIt) != nil) != (has && !stops) || (row.buttonOf(keepsIt) != nil) != stops {
@@ -229,7 +337,7 @@ func (j *journey) isTrue() {
 		mainOf(page).saysAll(j.t, "PAY-R14 a day later", "is on the "+plan+" plan")
 		mainOf(page).saysNone(j.t, "PAY-AC8 a day later", confirmsYet)
 		if len(now) == 1 {
-			if !now[0].ends && now[0].status == "active" { // what is said of a month that isn't paid is T27's
+			if !now[0].ends && !late { // whatIsMissingIsSaid has the others
 				mainOf(page).saysAll(j.t, "PAY-D7 a day later", "Next payment on "+now[0].until.Format("January 2, 2006"))
 			}
 			continue
@@ -318,6 +426,72 @@ func (j *journey) paymentIsTrue(id string, v *visitor, now []bought) {
 	}
 }
 
+// toldOf says that whoever runs the service was told that a subscription paid for nobody.
+func (j *journey) toldOf(subscription string) bool {
+	j.t.Helper()
+	return slices.ContainsFunc(j.box.Got(), func(m postbox.Mail) bool {
+		mail := m.Open(j.t)
+		return mail.Subject == "A payment for nobody" && strings.Contains(mail.Text, subscription)
+	})
+}
+
+// isGoneThere fails where something of an organization that was deleted goes on at Stripe, is owed, or
+// was paid since and is kept, and nobody was told of it (design, E23).
+func (j *journey) isGoneThere(id string) {
+	j.t.Helper()
+	j.done["came to: an organization that is deleted"]++
+	for _, b := range j.bought(id) {
+		if b.ended.IsZero() {
+			j.t.Errorf("PAY-AC37 %s is deleted since %v, and %s goes on at Stripe:\n%s", j.called(id), j.gone[id].UTC(), b.id, j.listed(id))
+		}
+		for _, one := range j.months(b) {
+			if one.state == "open" {
+				j.t.Errorf("PAY-AC37 %s is deleted since %v, and a month since %v is owed", j.called(id), j.gone[id].UTC(), one.since)
+			}
+		}
+	}
+	for _, p := range j.payments(id) {
+		if p.at.After(j.gone[id]) && p.back < p.sum && !j.toldOf(p.of) {
+			j.t.Errorf("PAY-AC37 %s is deleted since %v, and of the %d that were taken on %v %d went back:\n%s", j.called(id), j.gone[id].UTC(), p.sum, p.at, p.back, j.listed(id))
+		}
+	}
+}
+
+// whatIsMissingIsSaid: an owner reads on every page of a payment that is missing, and until when all
+// goes on, for two weeks and no longer. Where none is, nothing says so.
+func (j *journey) whatIsMissingIsSaid(id string, v *visitor, now []bought) {
+	j.t.Helper()
+	page, ok := j.shows(id, v, v.root+"/admin/forms")
+	if !ok {
+		j.t.Errorf("PAY-R12 %s has no page of its forms", j.called(id))
+		return
+	}
+	var says []string
+	for _, one := range strings.Split(notices(page), " | ") {
+		if strings.Contains(one, "he payment of ") {
+			says = append(says, one)
+		}
+	}
+	var since []time.Time
+	if len(now) == 1 {
+		since = j.missing(id, now[0])
+	}
+	if len(since) == 0 {
+		if len(says) > 0 {
+			j.t.Errorf("PAY-AC28 a day later no payment of %s is missing, and it reads %q:\n%s", j.called(id), says, j.listed(id))
+		}
+		return
+	}
+	j.done["came to: a payment that is missing, and is said"]++
+	ends := since[0].Add(14 * 24 * time.Hour)
+	if j.now().After(ends.Add(time.Hour)) {
+		j.t.Errorf("PAY-AC27 a payment of %s is missing since %v, and its plan goes on:\n%s", j.called(id), since[0], j.listed(id))
+	}
+	if len(says) != 1 || !strings.Contains(says[0], since[0].Format("January 2")) || !strings.Contains(says[0], ends.Format("January 2")) {
+		j.t.Errorf("PAY-AC26 a payment of %s is missing since %v, and its owner reads %q:\n%s", j.called(id), since[0], says, j.listed(id))
+	}
+}
+
 // goesOnAtStripe says whether a subscription hasn't ended.
 func (j *journey) goesOnAtStripe(id string) bool {
 	is := j.stripe.Does("GET", "subscriptions/"+id)
@@ -360,6 +534,9 @@ func (j *journey) isPaidOnce(id string) {
 				// One that its customer ended, and that somebody made at Stripe for a customer of its
 				// own, is known here no more: the service has one customer for each organization.
 				by := all[slices.IndexFunc(all, func(b bought) bool { return b.id == o.of })]
+				if o.taken() {
+					continue
+				}
 				if by.customer == mine.customer || by.ended.IsZero() || j.ours[by.id] {
 					keeps = append(keeps, span{from, from + (until-from)*(o.sum-o.back)/o.sum})
 				}
@@ -374,6 +551,15 @@ func (j *journey) isPaidOnce(id string) {
 			return (p.sum*inCommon(one, others) + one.until - one.from - 1) / (one.until - one.from)
 		}
 		least, most := max(part(keeps), hand), min(part(had)+hand, p.sum)
+		if over := j.isOver(id, mine); !over.IsZero() && j.ours[p.of] { // it ended for want of its money
+			least = hand
+			if p.at.After(over) { // and nobody has both lost the plan and paid
+				least, most = p.sum, p.sum
+			}
+		}
+		if p.taken() { // what the bank has can't be given back
+			least, most = 0, p.sum
+		}
 		if !j.ours[p.of] { // whoever ended it before the service saw it needn't have anything back
 			least = hand
 		}
@@ -424,8 +610,9 @@ func (j *journey) theRightOneStands(id string) {
 	if len(now) != 1 || now[0].status != "past_due" {
 		return
 	}
+	since := j.missing(id, now[0])
 	for _, b := range j.bought(id) {
-		if !j.ours[b.id] {
+		if !j.ours[b.id] || len(since) == 0 || since[0].After(b.ended) { // nothing was missing yet as it was ended
 			continue
 		}
 		has := func(one bought) bool {
@@ -441,13 +628,49 @@ func (j *journey) theRightOneStands(id string) {
 // up to the turn of the month: to whoever runs the service, and to each owner.
 var ofALateWish = []string{"A change was noted a month late", "Your plan changes a month later", "A plan was not kept in time", "Your plan could not be kept", "An extra was not kept in time", "Email could not be kept"}
 
+// ofAPayment are the emails to an owner about a payment that is missing.
+var ofAPayment = []string{"Your payment did not go through", "Your payment is disputed", "Confirm your payment"}
+
+var untilWhen = regexp.MustCompile(`On \w+ \d+ `)
+
+// endsOf are the days on which a plan of an organization would have ended for want of a payment.
+func (j *journey) endsOf(id string) (all []string) {
+	j.t.Helper()
+	ends := func(since time.Time) { all = append(all, since.Add(14*24*time.Hour).Format("On January 2 ")) }
+	for _, b := range j.bought(id) {
+		for _, one := range j.months(b) {
+			ends(one.since)
+		}
+	}
+	for _, p := range j.payments(id) {
+		if p.bank != "" {
+			ends(p.at)
+		}
+	}
+	return all
+}
+
+// wasForNobody says that an email names a subscription that went on after its organization was deleted,
+// and that the service hadn't heard of then: one that it knew it has ended with the deletion.
+func (j *journey) wasForNobody(text string) bool {
+	j.t.Helper()
+	for id, since := range j.gone {
+		if slices.ContainsFunc(j.bought(id), func(b bought) bool {
+			return strings.Contains(text, b.id) && !j.knew[b.id] && (b.ended.IsZero() || !b.ended.Before(since))
+		}) {
+			return true
+		}
+	}
+	return false
+}
+
 // emailsAreTrue knows each email that a journey can bring, and what has to be so for it.
 func (j *journey) emailsAreTrue() {
 	j.t.Helper()
 	// Of each organization, those that the service ended, or somebody else in the same moment:
 	// then what comes back is the service's.
 	seconds := map[string]int{}
-	for id := range j.owners {
+	for id := range j.names {
 		paid := j.payments(id)
 		for _, b := range j.bought(id) {
 			if j.ours[b.id] || slices.ContainsFunc(paid, func(p payment) bool { return p.of == b.id && p.back > j.byHand[p.charge] }) {
@@ -460,8 +683,8 @@ func (j *journey) emailsAreTrue() {
 		mail, err := postbox.Read(m.Raw)
 		j.must(err)
 		of := ""
-		for id := range j.owners {
-			if strings.Contains(mail.Text, id) || strings.Contains(mail.Text, j.nameOf(id)) {
+		for id, name := range j.names {
+			if strings.Contains(mail.Text, id) || strings.Contains(mail.Text, name) {
 				of = id
 			}
 		}
@@ -475,6 +698,21 @@ func (j *journey) emailsAreTrue() {
 			if same[fmt.Sprint(m.To, mail.Subject, mail.Text)] > 1 {
 				j.t.Errorf("PAY-R16 %q went to %q twice:\n%s", mail.Subject, m.To, mail.Text)
 			}
+		case slices.Contains(ofAPayment, mail.Subject) && of != "":
+			j.done["came to: an email about a payment"]++
+			until := untilWhen.FindString(mail.Text)
+			if !slices.Contains(j.endsOf(of), until) {
+				j.t.Errorf("PAY-AC26 of %s no payment was missing until that day, and %q went to %q:\n%s\n%s", j.called(of), mail.Subject, m.To, mail.Text, j.listed(of))
+			}
+			if one := fmt.Sprint(m.To, of, until); same[one] > 0 {
+				j.t.Errorf("PAY-AC26 %q of one payment of %s went to %q for the second time:\n%s", mail.Subject, j.called(of), m.To, mail.Text)
+			}
+			same[fmt.Sprint(m.To, of, until)]++
+		case mail.Subject == "A payment for nobody" && j.wasForNobody(mail.Text):
+			j.done["came to: a payment for nobody"]++
+			if same[fmt.Sprint(m.To, mail.Subject, mail.Text)] > 1 {
+				j.t.Errorf("PAY-AC37 %q went to %q twice:\n%s", mail.Subject, m.To, mail.Text)
+			}
 		case mail.Subject == "3 messages are waiting for you" && j.waited > 0:
 		case mail.Subject == "Stripe hasn't said how some organizations stand" && j.most >= 7: // after a week
 		case mail.Subject == "Stripe's list couldn't be read for a week" && j.most >= 7:
@@ -482,7 +720,7 @@ func (j *journey) emailsAreTrue() {
 			j.t.Errorf("PAY-R14 on a journey nobody has a reason for the email %q to %q:\n%s", mail.Subject, m.To, mail.Text)
 		}
 	}
-	for id := range j.owners {
+	for id := range j.names {
 		if told[id] > seconds[id] {
 			j.t.Errorf("design E6 whoever runs the service was told %d times that a second subscription of %s was ended, and there were %d:\n%s", told[id], j.called(id), seconds[id], j.listed(id))
 		}
