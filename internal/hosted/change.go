@@ -178,8 +178,13 @@ func hasProduct(all []pay.Price, product string) bool {
 }
 
 // writeDown writes down what was chosen, before Stripe is asked, and with it which extras stay
-// stopped from then on.
+// stopped from then on. While a month is put back, what takes effect on the 1st is noted beside
+// that, which goes on.
 func (o *Organization) writeDown(t terms, change service.PaidChange) error {
+	if back := t.change; back.Kind == service.ChangeBack && !back.NextFrom.IsZero() && change.Kind != service.ChangeMore {
+		back.Later = change.After
+		change = back
+	}
 	if err := o.Main.KeepStoppedExtras(o.ID, t.stopped); err != nil {
 		return err
 	}
@@ -495,6 +500,8 @@ func wished(c service.PaidChange, stripes []pay.Price) []pay.Price {
 	// While the bank waits, and after its no, what was chosen before still counts.
 	case forBank(c) || c.Kind == service.ChangeRefused || c.Kind == service.ChangeUnread:
 		return c.Before
+	case c.Kind == service.ChangeBack && !c.NextFrom.IsZero():
+		return c.Later
 	}
 	return c.After
 }
@@ -532,12 +539,12 @@ func (b *Background) putBack(ctx context.Context, organization string, change se
 	err := b.o.Till.PutBack(ctx, change.Key, sub.ID, priceIDs(change.Prices))
 	if refused(err) {
 		log.Printf("organization %s: the former plan is noted for the 1st: %v", organization, err)
-		return change, sub, b.hold(ctx, organization, change, sub)
+		return change, sub, b.hold(ctx, organization, forThe1st(change), sub)
 	}
 	if err != nil {
 		return change, sub, err
 	}
-	if change.After == nil {
+	if change = forThe1st(change); change.After == nil {
 		return done()
 	}
 	change.Kind = service.ChangeLess
@@ -548,24 +555,40 @@ func (b *Background) putBack(ctx context.Context, organization string, change se
 	return change, sub, err
 }
 
+// forThe1st is a change that is put back once all that is left of it is what is wished for the
+// next 1st, which is then what it wants after its turn.
+func forThe1st(c service.PaidChange) service.PaidChange {
+	if !c.NextFrom.IsZero() {
+		c.After, c.Turn = c.Later, c.NextFrom
+		c.Later, c.NextFrom = nil, time.Time{}
+	}
+	return c
+}
+
 // drafted is how long after the turn an invoice of a month that isn't known to be charged is
 // still waited for, once the plan has ended.
 const drafted = 3 * 24 * time.Hour
 
-// putBackTurned is putBack once Stripe has turned the month. What the new month should have been
-// is what was wished for it, else what was there before the change. Stripe is set to that from
-// the start of the month, or the plan ended, and what the month was charged beyond it goes back.
-// An invoice that isn't paid yet says nothing of that: the change stays noted until it is.
-// What is wished for the 1st after it is in Before: it is noted again once the month is mended,
-// since putting back takes every note away.
+// putBackTurned is putBack once Stripe has turned the month. What a month should have been is
+// what was wished for it, else what was there before the change. Stripe is set to what the
+// running one should be from its start, or the plan ended, and what the months were charged
+// beyond theirs goes back. An invoice that isn't paid yet says nothing of that: the change stays
+// noted until it is. What is wished for the next 1st is in Later: it is noted again once the
+// month is mended, since putting back takes every note away.
 func (b *Background) putBackTurned(ctx context.Context, organization string, change service.PaidChange, sub pay.Subscription) (service.PaidChange, pay.Subscription, error) {
-	should := change.After
-	if should == nil {
-		should = change.Prices
+	of := func(until time.Time) []pay.Price {
+		switch {
+		case change.Later != nil && until.Truncate(time.Second).After(change.NextFrom):
+			return change.Later
+		case change.After != nil:
+			return change.After
+		}
+		return change.Prices
 	}
 	done := func() (service.PaidChange, pay.Subscription, error) {
 		return service.PaidChange{}, sub, b.o.Main.PaidChangeOver(organization, change.Key)
 	}
+	should := of(sub.PaidUntil)
 	if len(should) == 0 && sub.State != pay.Ended {
 		if err := b.endUnpaid(ctx, sub.ID); err != nil {
 			return change, sub, err
@@ -578,14 +601,19 @@ func (b *Background) putBackTurned(ctx context.Context, organization string, cha
 		}
 		charged = true
 		ended := len(should) == 0 || sub.State == pay.Ended
-		if err := b.giveBackBeyond(ctx, organization, sub.ID, p, should, ended); err != nil {
+		if err := b.giveBackBeyond(ctx, organization, sub.ID, p, of(p.Until), ended); err != nil {
 			return change, sub, err
 		}
 	}
 	over := len(should) == 0 || sub.State == pay.Ended
-	// What Stripe has noted for the next 1st is kept before anything takes it away.
-	if next := pay.WishWithout(notedAt(sub), sub.Prices, should, sub.Payments); !over && change.Before == nil && next != nil {
-		change.Before = next
+	// What Stripe has noted for the next 1st is kept before anything takes it away. So is that
+	// the month which was wished for has come: what is chosen from now on is for the one after.
+	if came := !change.NextFrom.IsZero() && sub.PaidUntil.Truncate(time.Second).After(change.NextFrom); !over && (came || change.NextFrom.IsZero()) {
+		if came {
+			change.After, change.Turn = should, change.NextFrom
+		}
+		change.Later = pay.WishWithout(notedAt(sub), sub.Prices, should, sub.Payments)
+		change.NextFrom = sub.PaidUntil.Truncate(time.Second)
 		if err := b.o.Main.KeepPaidChange(organization, change); err != nil {
 			return change, sub, err
 		}
@@ -599,17 +627,17 @@ func (b *Background) putBackTurned(ctx context.Context, organization string, cha
 	err := b.o.Till.PutBack(ctx, change.Key, sub.ID, priceIDs(should))
 	if refused(err) {
 		log.Printf("organization %s: the former plan is noted for the 1st: %v", organization, err)
-		change.Prices, change.After, change.Before, change.Turn = should, change.Before, nil, sub.PaidUntil.Truncate(time.Second)
-		return change, sub, b.hold(ctx, organization, change, sub)
+		change.Prices, change.After = should, nil
+		return change, sub, b.hold(ctx, organization, forThe1st(change), sub)
 	}
 	if err != nil || !charged {
 		return change, sub, err
 	}
-	if change.Before == nil {
+	if change.Later == nil {
 		return done()
 	}
-	change.Kind, change.Prices, change.After, change.Before = service.ChangeLess, should, change.Before, nil
-	change.Turn = sub.PaidUntil.Truncate(time.Second)
+	change.Kind, change.Prices = service.ChangeLess, should
+	change = forThe1st(change)
 	if err := b.o.Main.KeepPaidChange(organization, change); err != nil {
 		return change, sub, err
 	}

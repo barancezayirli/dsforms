@@ -61,41 +61,46 @@ type PaidChange struct {
 	// that the row comes from, zero where it was chosen here.
 	Held     []pay.Price
 	CopiedAt time.Time
+	// Later is what is wished from the 1st NextFrom on, while the month before it is put back:
+	// nil where all goes on. A zero NextFrom says that nothing is known of that yet.
+	Later    []pay.Price
+	NextFrom time.Time
 }
 
 // PaidChange is what is kept for an organization, and the zero one where there is nothing.
 func (m *Main) PaidChange(organization string) (c PaidChange, err error) {
 	var prices, before, after string
-	var held string
-	var turn, until, copied int64
-	err = m.db.QueryRow("SELECT key, kind, plan, prices, before, after, turn, page, until, held, copied_at FROM changes WHERE organization_id = ?", organization).
-		Scan(&c.Key, &c.Kind, &c.Plan, &prices, &before, &after, &turn, &c.Page, &until, &held, &copied)
+	var held, later string
+	var turn, until, copied, nextFrom int64
+	err = m.db.QueryRow("SELECT key, kind, plan, prices, before, after, turn, page, until, held, copied_at, later, next_from FROM changes WHERE organization_id = ?", organization).
+		Scan(&c.Key, &c.Kind, &c.Plan, &prices, &before, &after, &turn, &c.Page, &until, &held, &copied, &later, &nextFrom)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PaidChange{}, nil
 	}
 	if err == nil {
-		err = errors.Join(json.Unmarshal([]byte(prices), &c.Prices), json.Unmarshal([]byte(before), &c.Before), json.Unmarshal([]byte(after), &c.After), json.Unmarshal([]byte(held), &c.Held))
+		err = errors.Join(json.Unmarshal([]byte(prices), &c.Prices), json.Unmarshal([]byte(before), &c.Before), json.Unmarshal([]byte(after), &c.After), json.Unmarshal([]byte(held), &c.Held), json.Unmarshal([]byte(later), &c.Later))
 	}
 	if err != nil {
 		return PaidChange{}, fmt.Errorf("read what is being changed: %w", err)
 	}
 	c.Turn, c.Until, c.CopiedAt = fromNanos(turn), fromNanos(until), fromNanos(copied)
+	c.NextFrom = fromNanos(nextFrom)
 	return c, nil
 }
 
 // KeepPaidChange keeps one in the place of what was there.
 func (m *Main) KeepPaidChange(organization string, c PaidChange) error {
-	kept := make([]string, 0, 4)
-	for _, one := range [][]pay.Price{c.Prices, c.Before, c.After, c.Held} {
+	kept := make([]string, 0, 5)
+	for _, one := range [][]pay.Price{c.Prices, c.Before, c.After, c.Held, c.Later} {
 		text, err := json.Marshal(one)
 		if err != nil {
 			return fmt.Errorf("keep what is being changed: %w", err)
 		}
 		kept = append(kept, string(text))
 	}
-	res, err := m.db.Exec("INSERT OR REPLACE INTO changes (organization_id, key, kind, plan, prices, before, after, turn, page, until, held, copied_at) "+
-		"SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM organizations WHERE id = ? AND leaving_at IS NULL",
-		c.Key, c.Kind, c.Plan, kept[0], kept[1], kept[2], inNanos(c.Turn), c.Page, inNanos(c.Until), kept[3], inNanos(c.CopiedAt), organization)
+	res, err := m.db.Exec("INSERT OR REPLACE INTO changes (organization_id, key, kind, plan, prices, before, after, turn, page, until, held, copied_at, later, next_from) "+
+		"SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM organizations WHERE id = ? AND leaving_at IS NULL",
+		c.Key, c.Kind, c.Plan, kept[0], kept[1], kept[2], inNanos(c.Turn), c.Page, inNanos(c.Until), kept[3], inNanos(c.CopiedAt), kept[4], inNanos(c.NextFrom), organization)
 	if err := dbconn.Reached(res, err, noOrganization(organization)); err != nil {
 		return fmt.Errorf("keep what is being changed: %w", err)
 	}
