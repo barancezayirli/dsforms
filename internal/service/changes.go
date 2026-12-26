@@ -65,6 +65,8 @@ type PaidChange struct {
 	// nil where all goes on. A zero NextFrom says that nothing is known of that yet.
 	Later    []pay.Price
 	NextFrom time.Time
+	// Subscription is the one whose mending this is, "" where the row is of whichever stands.
+	Subscription string
 }
 
 // PaidChange is what is kept for an organization, and the zero one where there is nothing.
@@ -72,8 +74,8 @@ func (m *Main) PaidChange(organization string) (c PaidChange, err error) {
 	var prices, before, after string
 	var held, later string
 	var turn, until, copied, nextFrom int64
-	err = m.db.QueryRow("SELECT key, kind, plan, prices, before, after, turn, page, until, held, copied_at, later, next_from FROM changes WHERE organization_id = ?", organization).
-		Scan(&c.Key, &c.Kind, &c.Plan, &prices, &before, &after, &turn, &c.Page, &until, &held, &copied, &later, &nextFrom)
+	err = m.db.QueryRow("SELECT key, kind, plan, prices, before, after, turn, page, until, held, copied_at, later, next_from, subscription FROM changes WHERE organization_id = ?", organization).
+		Scan(&c.Key, &c.Kind, &c.Plan, &prices, &before, &after, &turn, &c.Page, &until, &held, &copied, &later, &nextFrom, &c.Subscription)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PaidChange{}, nil
 	}
@@ -98,9 +100,9 @@ func (m *Main) KeepPaidChange(organization string, c PaidChange) error {
 		}
 		kept = append(kept, string(text))
 	}
-	res, err := m.db.Exec("INSERT OR REPLACE INTO changes (organization_id, key, kind, plan, prices, before, after, turn, page, until, held, copied_at, later, next_from) "+
-		"SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM organizations WHERE id = ? AND leaving_at IS NULL",
-		c.Key, c.Kind, c.Plan, kept[0], kept[1], kept[2], inNanos(c.Turn), c.Page, inNanos(c.Until), kept[3], inNanos(c.CopiedAt), kept[4], inNanos(c.NextFrom), organization)
+	res, err := m.db.Exec("INSERT OR REPLACE INTO changes (organization_id, key, kind, plan, prices, before, after, turn, page, until, held, copied_at, later, next_from, subscription) "+
+		"SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM organizations WHERE id = ? AND leaving_at IS NULL",
+		c.Key, c.Kind, c.Plan, kept[0], kept[1], kept[2], inNanos(c.Turn), c.Page, inNanos(c.Until), kept[3], inNanos(c.CopiedAt), kept[4], inNanos(c.NextFrom), c.Subscription, organization)
 	if err := dbconn.Reached(res, err, noOrganization(organization)); err != nil {
 		return fmt.Errorf("keep what is being changed: %w", err)
 	}

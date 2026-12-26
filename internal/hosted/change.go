@@ -1,6 +1,7 @@
 package hosted
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"encoding/base64"
@@ -63,6 +64,12 @@ func (o *Organization) terms() (t terms, err error) {
 	t.over, t.standing = kept.Over(t.at), kept.At(t.at)
 	if t.change, err = o.Main.PaidChange(o.ID); err != nil {
 		return t, err
+	}
+	t.change = current(t.change, kept.Subscription)
+	// Once the 1st of a wish has passed, what is chosen is for the next one, also while the month
+	// before is still being put back.
+	if c, turn := t.change, kept.Turn(t.at); c.Kind == service.ChangeBack && !c.NextFrom.IsZero() && turn.Truncate(time.Second).After(c.NextFrom) {
+		t.change = movedOn(c, monthShould(c, turn), nil, turn)
 	}
 	t.begun = begun(t.change, kept, t.at)
 	if t.plans, err = o.Main.Plans(); err != nil {
@@ -181,6 +188,13 @@ func hasProduct(all []pay.Price, product string) bool {
 // stopped from then on. While a month is put back, what takes effect on the 1st is noted beside
 // that, which goes on.
 func (o *Organization) writeDown(t terms, change service.PaidChange) error {
+	old, err := o.Main.PaidChange(o.ID)
+	if err != nil {
+		return err
+	}
+	if err := o.Behind.handsOn(o.ID, old, t.standing.Subscription); err != nil {
+		return err
+	}
 	if back := t.change; back.Kind == service.ChangeBack && !back.NextFrom.IsZero() && change.Kind != service.ChangeMore {
 		back.Later = change.After
 		change = back
@@ -274,10 +288,12 @@ func (b *Background) finish(ctx context.Context, organization string, taken *str
 		return false, err
 	}
 	over := func() (bool, error) { return wrote, b.o.Main.PaidChangeOver(organization, change.Key) }
-	if kept.Subscription == "" {
+	// A mending is done at its own subscription, also where another one stands by now.
+	of := cmp.Or(change.Subscription, kept.Subscription)
+	if of == "" {
 		return over()
 	}
-	sub, err := b.o.Till.Subscription(ctx, kept.Subscription)
+	sub, err := b.o.Till.Subscription(ctx, of)
 	if errors.Is(err, pay.ErrMissing) {
 		return over()
 	}
@@ -555,6 +571,50 @@ func (b *Background) putBack(ctx context.Context, organization string, change se
 	return change, sub, err
 }
 
+// current is c where it is of this subscription, and the zero one where it is left of the mending
+// of another, which has no part in what stands.
+func current(c service.PaidChange, subscription string) service.PaidChange {
+	if c.Subscription != "" && c.Subscription != subscription {
+		return service.PaidChange{}
+	}
+	return c
+}
+
+// mending says that months may still owe something by this row.
+func mending(c service.PaidChange) bool {
+	return c.Kind == service.ChangeBack || c.Kind == service.ChangeLess && strings.HasPrefix(c.Key, undone)
+}
+
+// handsOn is called before old gives way to a note of another subscription: what old still owed
+// is left to whoever runs the service.
+func (b *Background) handsOn(organization string, old service.PaidChange, subscription string) error {
+	if !mending(old) || current(old, subscription).Key != "" {
+		return nil
+	}
+	return b.leaveToRunner(organization, old.Subscription, lateLeftOver)
+}
+
+// monthShould is what the month that ends then should be for by a change that is put back.
+func monthShould(c service.PaidChange, until time.Time) []pay.Price {
+	switch {
+	case c.Later != nil && until.Truncate(time.Second).After(c.NextFrom):
+		return c.Later
+	case c.After != nil:
+		return c.After
+	}
+	return c.Prices
+}
+
+// movedOn is c with next wished for the 1st to. The month that was wished for before has then
+// come: should is what it should be for, and what is older is before it.
+func movedOn(c service.PaidChange, should, next []pay.Price, to time.Time) service.PaidChange {
+	if !c.NextFrom.IsZero() {
+		c.After, c.Turn = should, c.NextFrom
+	}
+	c.Later, c.NextFrom = next, to.Truncate(time.Second)
+	return c
+}
+
 // forThe1st is a change that is put back once all that is left of it is what is wished for the
 // next 1st, which is then what it wants after its turn.
 func forThe1st(c service.PaidChange) service.PaidChange {
@@ -576,19 +636,10 @@ const drafted = 3 * 24 * time.Hour
 // noted until it is. What is wished for the next 1st is in Later: it is noted again once the
 // month is mended, since putting back takes every note away.
 func (b *Background) putBackTurned(ctx context.Context, organization string, change service.PaidChange, sub pay.Subscription) (service.PaidChange, pay.Subscription, error) {
-	of := func(until time.Time) []pay.Price {
-		switch {
-		case change.Later != nil && until.Truncate(time.Second).After(change.NextFrom):
-			return change.Later
-		case change.After != nil:
-			return change.After
-		}
-		return change.Prices
-	}
 	done := func() (service.PaidChange, pay.Subscription, error) {
 		return service.PaidChange{}, sub, b.o.Main.PaidChangeOver(organization, change.Key)
 	}
-	should := of(sub.PaidUntil)
+	should := monthShould(change, sub.PaidUntil)
 	if len(should) == 0 && sub.State != pay.Ended {
 		if err := b.endUnpaid(ctx, sub.ID); err != nil {
 			return change, sub, err
@@ -601,7 +652,7 @@ func (b *Background) putBackTurned(ctx context.Context, organization string, cha
 		}
 		charged = true
 		ended := len(should) == 0 || sub.State == pay.Ended
-		if err := b.giveBackBeyond(ctx, organization, sub.ID, p, of(p.Until), ended); err != nil {
+		if err := b.giveBackBeyond(ctx, organization, sub.ID, p, monthShould(change, p.Until), ended); err != nil {
 			return change, sub, err
 		}
 	}
@@ -609,11 +660,7 @@ func (b *Background) putBackTurned(ctx context.Context, organization string, cha
 	// What Stripe has noted for the next 1st is kept before anything takes it away. So is that
 	// the month which was wished for has come: what is chosen from now on is for the one after.
 	if came := !change.NextFrom.IsZero() && sub.PaidUntil.Truncate(time.Second).After(change.NextFrom); !over && (came || change.NextFrom.IsZero()) {
-		if came {
-			change.After, change.Turn = should, change.NextFrom
-		}
-		change.Later = pay.WishWithout(notedAt(sub), sub.Prices, should, sub.Payments)
-		change.NextFrom = sub.PaidUntil.Truncate(time.Second)
+		change = movedOn(change, should, pay.WishWithout(notedAt(sub), sub.Prices, should, sub.Payments), sub.PaidUntil)
 		if err := b.o.Main.KeepPaidChange(organization, change); err != nil {
 			return change, sub, err
 		}

@@ -1306,6 +1306,7 @@ func leftEmail(organizations []string) email {
 // waited is how an organization stands with what is wished while a change that was paid back is
 // put back: Stripe may not have it until that is done, and it holds from its day all the same.
 func waited(s pay.Standing, c service.PaidChange) pay.Standing {
+	c = current(c, s.Subscription)
 	back := c.Kind == service.ChangeBack
 	if s.State != pay.Active && s.State != pay.Late || !back && !(c.Kind == service.ChangeLess && strings.HasPrefix(c.Key, undone)) {
 		return s

@@ -283,10 +283,11 @@ func (b *Background) undoPaidBack(ctx context.Context, organization string, sub 
 	if sub.ID == "" {
 		return nil // there is nothing of theirs
 	}
-	change, err := b.o.Main.PaidChange(organization)
+	kept, err := b.o.Main.PaidChange(organization)
 	if err != nil {
 		return err
 	}
+	change := current(kept, sub.ID)
 	// One that is being put back knows what was noted then, and gives back by that (putBack).
 	if change.Kind == service.ChangeBack {
 		return nil
@@ -349,7 +350,10 @@ func (b *Background) undoPaidBack(ctx context.Context, organization string, sub 
 	noted := service.PaidChange{
 		Key:  undone + sub.ID + "/" + strconv.FormatInt(sub.PaidUntil.Unix(), 10) + "/" + strings.Join(sorted(priceIDs(want)), "+"),
 		Kind: service.ChangeBack, Prices: want, Later: after, NextFrom: sub.PaidUntil.Truncate(time.Second), Held: sub.Prices,
-		Turn: turn.Truncate(time.Second),
+		Turn: turn.Truncate(time.Second), Subscription: sub.ID,
+	}
+	if err := b.handsOn(organization, kept, sub.ID); err != nil {
+		return err
 	}
 	if err := b.o.Main.KeepPaidChange(organization, noted); err != nil {
 		return err

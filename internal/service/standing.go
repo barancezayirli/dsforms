@@ -32,8 +32,10 @@ const (
 		"(SELECT s.extra FROM subscription_extras s WHERE b.organization_id IS NULL AND s.organization_id = o.id AND (s.until IS NULL OR s.until > ?) " +
 		"UNION ALL SELECT j.value FROM json_each(b.next_extras) j) AND NOT EXISTS (SELECT 1 FROM changes c WHERE c.organization_id = o.id " +
 		"AND c.kind IN ('" + ChangeMore + "', '" + ChangeLess + "', '" + ChangeKeep + "', '" + ChangeOwed + "', '" + ChangeRefused + "', '" + ChangeUnread + "') " +
-		"AND c.turn - 36000000000000 <= ? AND " + wishOf + " <> 'null' " +
+		"AND c.turn - 36000000000000 <= ? AND " + wishOf + " <> 'null' " + ofItsOwn +
 		"AND NOT EXISTS (SELECT 1 FROM json_each(" + wishOf + ") w WHERE json_extract(w.value, '$.Product') = x.product)))"
+	// ofItsOwn leaves out what is left of the mending of another subscription than the one that stands.
+	ofItsOwn = "AND (c.subscription = '' OR c.subscription IN (SELECT subscription FROM subscriptions WHERE organization_id = o.id)) "
 	// wishOf is what a choice wants from the 1st on: what was noted before it, while the bank
 	// waits and after its no.
 	wishOf = "CASE WHEN c.page <> '' OR c.kind IN ('" + ChangeRefused + "', '" + ChangeUnread + "') THEN c.before ELSE c.after END"
