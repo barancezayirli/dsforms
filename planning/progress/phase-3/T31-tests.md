@@ -76,20 +76,25 @@ Run on December 25 with phase-3/J4 merged, 4 minutes at a load of 70 to 100: all
 
 ## Still to be built, each with its smallest red test
 
-Red on phase-3/T27-build with T24 to T27 and T29 in it.
+Red on phase-3/grid-tests, which is phase-3/grid-build with T27 up to its section L. What stood here before is built: a cancellation or a keep that waits for Stripe counts, a cancellation in the first ten hours is so on every page, and what Stripe takes after a deletion goes back once.
 
-| Smallest red test | What should happen |
-|---|---|
-| `go test . -run '^TestACancelThatWaitsForStripeLetsItBeDeleted$/^a_plan,_on_March_10'` | A cancellation that Stripe hasn't heard of yet counts as one: the organization can be deleted, by the page that asks and by the press, and then nothing goes on at Stripe |
-| `go test . -run '^TestAKeepThatWaitsForStripeLetsItNotBeDeleted$/^a_plan,_on_March_10'` | A plan that is kept, and Stripe hasn't heard of it yet, goes on: the page and the press say that it is cancelled first |
-| `go test . -run '^TestACancelInTheFirstHoursIsSoOnEveryPage$/^a_plan,_at_05:00'` | Cancelled between 00:00 and 10:00 of the 1st with Stripe away: over at once, plan and email together, and no page offers to cancel or says "every month" |
-| `go test ./internal/hosted -run '^TestWhatStripeTakesAfterADeletionGoesBack$/^a_month$'` | What Stripe takes after an organization was deleted goes back once, and whoever runs the service is told once; what was paid before stays paid |
+| Item | Red test | What should happen |
+|---|---|---|
+| M1 | `./internal/hosted TestASecondSubscriptionIsStillOwedAfterADeletion` | A second subscription that was found before a deletion is ended after it, and what was paid for it goes back, whichever customer it is of |
+| M2 | `./internal/hosted TestWhatACreditPaidAfterADeletionGoesBackToTheBalance` | One email, which says what happened: the card's part went to the card and the credit to the balance |
+| M3 | `./internal/hosted TestWhatIsBoughtAnewHasNoPartInAChoiceThatWaited`, `TestWhoeverBuysIsLookedAtFirstWhereAChoiceWaits` | A choice is of the subscription it was made for. Whoever buys is looked at first |
+| M4 | `./internal/service TestARowThatOnlyWaitsIsNoChoice` | Where nothing waits to be asked, what Stripe has counts |
+| M5 | `./internal/hosted TestWhatIsRefusedAfterADeletionIsLeftByOneEmail` | One email, which says that a part is to be done by hand |
+| M6 | `./internal/hosted TestAPaymentInTheSecondOfADeletionGoesBack` | A payment in the same second as the deletion goes back |
+| M7 | `./internal/service`, the lists and `deleted_test.go` | `DeletedAt` gives the time, and `WasDeleted` goes |
+| M8 | `./internal/hosted TestWhatTheOldPlanOwesOutlivesANewChoice` | What an old subscription owes goes back though something is chosen for the new one, and nothing is asked by hand where nothing is owed |
+| With T27 | `./internal/service TestWhatIsWishedBesideAMonthThatIsPutBack`, `. TestThePagesFollowWhatIsWishedBesideAMonthThatIsPutBack` | While a month is put back, `Later` from `NextFrom` on is the wish. Without a date, or of another subscription, what Stripe has counts |
 
-The last one holds for each way that such a payment is found: the subscription that was known and goes on at Stripe (`endDeleted`), one that nobody knew of, a page that was paid late, and news of one that has long been gone (`endForNobody`). "After" counts from the first step of the deletion, whose time is in `deleted_organizations`. `endDeleted` gives back already what was taken since a month went back (T27, H12), and tells nobody; after any other deletion it gives nothing back. Red until then too, with such a payment in them: `TestKilledAsWhatWasTakenAfterADeletionGoesBack`, and of T29 `TestAPaymentThatComesAfterTheDeletion`, `TestAPaymentThatTheDeletionFindsIsToldOf`, `TestKilledAtEachStepOfADeletionThatFindsAPayment`, `TestAPaymentAtAnyMomentOfADeletion`, `TestAPageIsClosedOnceStripeAnswers`, `TestKilledAtEachStepOfClosingAPage`, `TestWhoeverRunsTheServiceIsToldOfAPaymentForNobody`, `TestWhatADeletedOrganizationPaidForIsEnded`. They were changed for it, and in their drivers time passes between a payment and a deletion.
+A bigger plan can't be chosen while Stripe takes no refund for the old one: its page asks to try again. Nothing is lost by it, so no test asks for more. A bigger plan whose request never came to Stripe leaves nothing that waits, and is no case of M3.
 
 ## The table over all parts
 
-`hosted_all_grid_test.go`. Red: `tdd.sh red -- go test . -run '^TestWhateverIsChosenOnWhateverStands$'`, by the first three of the list above and nothing else.
+`hosted_all_grid_test.go`. Red: `tdd.sh red -- go test . -run '^TestWhateverIsChosenOnWhateverStands$'`, by M2 in the one cell with a credit.
 
 | Side | What it has |
 |---|---|
@@ -100,7 +105,7 @@ The last one holds for each way that such a payment is found: the subscription t
 | What is chosen | bigger, smaller, cancel, keep, add email, stop email, keep email, delete the organization (cancelled first where that is asked) |
 | When | in March, and five moments around April 1; Stripe there, or away until the afternoon |
 
-Any two sides meet in the few cells that always run (53). Two slow tests, `TestSlow_WhateverIsChosenAroundTheFirst` (202) and `TestSlow_WhateverIsChosenInAMonth` (292), have each choice on each of what stands for each of what is paid. What was noted, the moment and Stripe take turns there: all of it multiplied took 25 minutes on GitHub. What goes back around the turn is in T27's own table (`internal/hosted/turn_grid_test.go`) and not here.
+Any two sides meet in the few cells that always run (53). Two slow tests, `TestSlow_WhateverIsChosenAroundTheFirst` (202) and `TestSlow_WhateverIsChosenInAMonth` (292), have each choice on each of what stands for each of what is paid. What was noted, the moment and Stripe take turns there: all of it multiplied took 25 minutes on GitHub. Where April is taken from somebody who was deleted, a credit that pays a part and a second subscription that is still to be ended take turns beside it (`besideADeletion`), without a cell more. What goes back around the turn is in T27's own table (`internal/hosted/turn_grid_test.go`) and not here.
 
 What must always hold is one list, `holds`, `saysTheWish`, `isGoneAll` and `cameToAll`. What a cell comes to is worked out from the last wish (`aLastWish`) and never from the program.
 

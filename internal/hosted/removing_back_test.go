@@ -32,54 +32,74 @@ var (
 // with them.
 func TestASecondSubscriptionIsStillOwedAfterADeletion(t *testing.T) { // PAY-AC32, PAY-AC37, design E6, E18, T31 M1
 	t.Parallel()
-	s, r := opensAt(t, 2, march)
-	customer, first := s.buys(0, "small")
-	s.hears(r)
-	r.catchesUp()
-	s.at(march.Add(time.Hour))
-	ends := s.stripe.Breaks("DELETE *", stripetest.Away)
-	second := s.buysAgain(0, customer, "big")
-	s.hears(r)
-	r.catchesUp()
-	s.by(func(m *service.Main) error {
-		noted, err := m.Seconds()
-		if len(noted) != 1 || noted[0].Subscription != second || noted[0].Organization != s.ids[0] {
-			t.Fatalf("noted are %+v, want the second one, or this tests nothing", noted)
-		}
-		return err
-	})
-	// The first one is cancelled, and the answer is lost.
-	s.cancels(first)
-	mended := s.stripe.Breaks("* *", stripetest.Away)
-	ends()
-	s.by(func(m *service.Main) error {
-		stands, err := m.Standing(s.ids[0])
-		if err != nil {
-			return err
-		}
-		return m.KeepPaidChange(s.ids[0], service.PaidChange{Key: "zz-cancel", Kind: service.ChangeLess, After: []pay.Price{}, Held: stands.Prices, Turn: stands.PaidUntil})
-	})
-	s.at(march.Add(2 * time.Hour))
-	s.must(r.deletes(0))
-	r.settled()
-	s.at(noonOfApril)
-	s.is("PAY-AC37 before Stripe is back there are", s.money(customer), "3 taken, 0 back")
-	mended()
-	for range 3 {
-		s.sleeps(r)
+	for _, another := range []bool{false, true} {
+		t.Run(fmt.Sprintf("as another customer %v", another), func(t *testing.T) {
+			t.Parallel()
+			s, r := opensAt(t, 2, march)
+			customer, first := s.buys(0, "small")
+			s.hears(r)
+			r.catchesUp()
+			s.at(march.Add(time.Hour))
+			ends := s.stripe.Breaks("DELETE *", stripetest.Away)
+			payer, second := customer, ""
+			if another {
+				payer, second = s.buys(0, "big")
+			} else {
+				second = s.buysAgain(0, customer, "big")
+			}
+			// money is what was taken and went back, of both.
+			money := func(both, first, second string) {
+				t.Helper()
+				if !another {
+					s.is("PAY-AC32 there are", s.money(customer), both)
+					return
+				}
+				s.is("PAY-AC32 of the earlier customer there are", s.money(customer), first)
+				s.is("PAY-AC32 of the later customer there are", s.money(payer), second)
+			}
+			s.hears(r)
+			r.catchesUp()
+			s.by(func(m *service.Main) error {
+				noted, err := m.Seconds()
+				if len(noted) != 1 || noted[0].Subscription != second || noted[0].Organization != s.ids[0] {
+					t.Fatalf("noted are %+v, want the second one, or this tests nothing", noted)
+				}
+				return err
+			})
+			// The first one is cancelled, and the answer is lost.
+			s.cancels(first)
+			mended := s.stripe.Breaks("* *", stripetest.Away)
+			ends()
+			s.by(func(m *service.Main) error {
+				stands, err := m.Standing(s.ids[0])
+				if err != nil {
+					return err
+				}
+				return m.KeepPaidChange(s.ids[0], service.PaidChange{Key: "zz-cancel", Kind: service.ChangeLess, After: []pay.Price{}, Held: stands.Prices, Turn: stands.PaidUntil})
+			})
+			s.at(march.Add(2 * time.Hour))
+			s.must(r.deletes(0))
+			r.settled()
+			s.at(noonOfApril)
+			money("3 taken, 0 back", "1 taken, 0 back", "2 taken, 0 back")
+			mended()
+			for range 3 {
+				s.sleeps(r)
+			}
+			s.is("PAY-AC37 the first one and the second one are", s.status(first)+", "+s.status(second), "canceled, canceled")
+			money("3 taken, 2 back", "1 taken, 0 back", "2 taken, 2 back") // all of the second one
+			said := s.hasWritten("of the second one", 1)
+			if !saysItWentBack.MatchString(said) || saysNoneDid.MatchString(said) {
+				t.Errorf("PAY-AC32 it went back, and whoever runs the service reads:\n%s", said)
+			}
+			s.nothingOf("nights later", 0)
+			r.stops()
+			r = s.opens()
+			s.sleeps(r)
+			money("3 taken, 2 back", "1 taken, 0 back", "2 taken, 2 back")
+			s.hasWritten("after another start", 1)
+		})
 	}
-	s.is("PAY-AC37 the first one and the second one are", s.status(first)+", "+s.status(second), "canceled, canceled")
-	s.is("PAY-AC32 all of the second one went back, there are", s.money(customer), "3 taken, 2 back")
-	said := s.hasWritten("of the second one", 1)
-	if !saysItWentBack.MatchString(said) || saysNoneDid.MatchString(said) {
-		t.Errorf("PAY-AC32 it went back, and whoever runs the service reads:\n%s", said)
-	}
-	s.nothingOf("nights later", 0)
-	r.stops()
-	r = s.opens()
-	s.sleeps(r)
-	s.is("PAY-AC32 after another start there are", s.money(customer), "3 taken, 2 back")
-	s.hasWritten("after another start", 1)
 }
 
 // TestWhatACreditPaidAfterADeletionGoesBackToTheBalance, and what the card paid to the card. Whoever

@@ -543,3 +543,64 @@ func TestWhateverIsDoneAsItIsDeleted(t *testing.T) { // PAY-AC37, ORG-AC13, desi
 		oneOf(t, "ORG-AC13 deleted as she is made a member", got, service.ErrMayNot)
 	})
 }
+
+// TestWhatIsWishedBesideAMonthThatIsPutBack: the month before is put back, and beside it is kept what is
+// wished from the 1st on. That is the choice, and not what the change itself had noted. Where nothing is
+// known of it yet, and for the row of another subscription, what Stripe has counts. The row alone moves
+// no plan.
+func TestWhatIsWishedBesideAMonthThatIsPutBack(t *testing.T) { // PAY-AC14, PAY-AC36, PAY-R13, PAY-R21, design E9, E28, T31 with T27
+	t.Parallel()
+	first := time.Date(2027, 4, 1, 0, 0, 0, 0, time.UTC)
+	type row struct{ later, after []pay.Price }
+	for wants, noted := range map[string]row{
+		"the end, though the change had none":    {later: []pay.Price{}, after: prices("small")},
+		"to go on, though the change had an end": {later: nil, after: []pay.Price{}},
+		"a smaller one, the change had an end":   {later: prices("small"), after: []pay.Price{}},
+	} {
+		for of, tc := range map[string]struct {
+			subscription string
+			from         time.Time
+			counts       bool // what is wished, and not what Stripe has
+		}{
+			"it stands":                       {"sub_1", first, true},
+			"it stands, nothing is known yet": {"sub_1", time.Time{}, false},
+			"another one stands":              {"sub_old", first, false},
+		} {
+			for _, ends := range []bool{true, false} {
+				t.Run(fmt.Sprintf("%s, %s, it ends at Stripe %v", wants, of, ends), func(t *testing.T) {
+					t.Parallel()
+					w, id := soldWorld(t)
+					by := w.anOwner(id, "")
+					s := w.paid("big")
+					if ends {
+						s.NextAt = first
+					}
+					w.standsAs(id, s)
+					w.must(w.KeepPaidChange(id, service.PaidChange{Key: "zz-back", Kind: service.ChangeBack, Plan: "prod_small", Prices: prices("small"),
+						After: noted.after, Held: prices("big"), Turn: s.PaidUntil, Later: noted.later, NextFrom: tc.from, Subscription: tc.subscription}))
+					goesOn := !ends
+					if tc.counts {
+						goesOn = noted.later == nil || len(noted.later) > 0
+					}
+					stands, err := w.Standing(id)
+					w.must(err)
+					same(t, "PAY-AC14 it goes on", stands.GoesOn(), goesOn)
+					w.now = first.Add(-time.Minute)
+					same(t, "PAY-R13 until the 1st it is on", w.onPlan(id), "Big (made up)")
+					w.now = first.Add(time.Minute)
+					plan := "Big (made up)"
+					if ends {
+						plan = "Start (made up)"
+					}
+					same(t, "PAY-R13 from the 1st on it is on", w.onPlan(id), plan)
+					w.now = noon
+					want := service.ErrPaidFor
+					if !goesOn {
+						want = nil
+					}
+					is(t, "PAY-AC36 to delete it", w.DeleteOrganization(id, "One", by), want)
+				})
+			}
+		}
+	}
+}
