@@ -32,7 +32,19 @@ type Standing struct {
 	// GoneBack says that it has ended since its month went back: it was paid, also where nobody
 	// here ever saw it so. It is not kept.
 	GoneBack bool
+	// Chosen is what an owner chose last about going on, while that isn't finished. It is read
+	// with what was kept, and never kept with it.
+	Chosen Choice
 }
+
+// Choice is what was chosen about going on.
+type Choice int
+
+const (
+	ChoseNothing Choice = iota
+	ChoseToEnd
+	ChoseToGoOn
+)
 
 // Over says that what was paid ends with nothing after it, and that this is so by now: the plan
 // is over here, though Stripe may not have ended the subscription yet.

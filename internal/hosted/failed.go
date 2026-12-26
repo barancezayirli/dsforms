@@ -217,32 +217,53 @@ func (b *Background) giveBackLate(ctx context.Context, organization string, kept
 	if closing != nil && ended.State != pay.Ended { // the end itself wasn't taken
 		return closing
 	}
-	left := closing != nil
-	for _, p := range ended.Payments {
-		// What a credit paid of it goes back too, to the balance: it should have asked for nothing.
-		byCredit := p.ByCredit > 0
-		if !p.At.After(kept.Since) || p.Disputed || !byCredit && p.PaidBack.Amount >= p.Sum.Amount {
-			continue
-		}
-		var err error
-		if byCredit {
-			err = b.giveBackBeyond(ctx, organization, kept.Subscription, p, nil, true)
-		} else {
-			_, err = b.o.Till.PayBack(ctx, "late/"+p.Invoice, p.Invoice)
-		}
-		switch {
-		case refused(err):
-			left = true
-		case err != nil:
-			return err
-		}
+	given, err := b.giveBackSince(ctx, organization, kept.Subscription, ended.Payments, kept.Since)
+	if err != nil {
+		return err
 	}
-	if left {
+	if closing != nil || given.left {
 		if err := b.leaveToRunner(organization, kept.Subscription, lateLeftOver); err != nil {
 			return err
 		}
 	}
 	return b.o.Main.MissingOver(organization)
+}
+
+// gaveBack is what became of the payments since a moment.
+type gaveBack struct {
+	took bool      // something was taken since
+	back pay.Money // and so much of it is back on the card
+	left bool      // Stripe refuses some of it for good
+}
+
+// giveBackSince gives back what was paid for an ended subscription after since: asked again, it
+// goes back once. What is disputed is the bank's.
+func (b *Background) giveBackSince(ctx context.Context, organization, subscription string, payments []pay.Payment, since time.Time) (out gaveBack, err error) {
+	for _, p := range payments {
+		// What a credit paid of it goes back too, to the balance: it should have asked for nothing.
+		byCredit := p.ByCredit > 0
+		if !p.At.After(since) || p.Disputed || !byCredit && p.Sum.Amount <= 0 {
+			continue
+		}
+		out.took = true
+		back := p.PaidBack
+		var err error
+		switch {
+		case byCredit:
+			err = b.giveBackBeyond(ctx, organization, subscription, p, nil, true)
+		case back.Amount < p.Sum.Amount:
+			back, err = b.o.Till.PayBack(ctx, "late/"+p.Invoice, p.Invoice)
+		}
+		switch {
+		case refused(err):
+			out.left = true
+		case err != nil:
+			return out, err
+		case back.Amount > 0:
+			out.back.Amount, out.back.Currency = out.back.Amount+back.Amount, back.Currency
+		}
+	}
+	return out, nil
 }
 
 // isLeaving says that an organization is being deleted, or is gone: nobody finds it any more.

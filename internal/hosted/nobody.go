@@ -83,24 +83,34 @@ func (b *Background) endForNobody(ctx context.Context) {
 		if note.Organization != "" {
 			continue
 		}
+		back := note.Back
 		if !note.PaidBack {
 			err := b.endSubscription(ctx, "left/"+note.Subscription, "", note.Subscription)
 			if err == nil {
-				err = b.o.Main.SecondPaidBack(note.Subscription, pay.Money{}) // none is given back
+				var given gaveBack
+				if given, err = b.afterDeletion(ctx, "", note.Subscription); err == nil {
+					back = given.back
+					err = b.o.Main.SecondPaidBack(note.Subscription, back)
+				}
 			}
 			b.say("Stripe: subscription "+note.Subscription+" pays for no organization", "", err)
 			if err != nil {
 				continue
 			}
 		}
-		if b.toRunner("the email about a payment for nobody", nobodyEmail(note.Subscription)) {
+		if b.toRunner("the email about a payment for nobody", nobodyEmail(note.Subscription, back)) {
 			b.say("the note of a subscription for nobody", "", b.o.Main.SecondTold(note.Subscription))
 		}
 	}
 }
 
-func nobodyEmail(subscription string) email {
+// nobodyEmail: back is what was taken after the deletion, and has gone back.
+func nobodyEmail(subscription string, back pay.Money) email {
+	money := "Nothing was paid back: see in Stripe whether to do that."
+	if back.Amount > 0 {
+		money = "What was taken since the deletion has been paid back."
+	}
 	return written("A payment for nobody", "A payment for nobody",
-		"A subscription at Stripe paid for an organization that its owner deleted. It is ended now. Nothing was paid back: see in Stripe whether to do that.",
+		"A subscription at Stripe paid for an organization that its owner deleted. It is ended now. "+money,
 		"", "", "Its id at Stripe: "+subscription)
 }

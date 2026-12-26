@@ -34,11 +34,18 @@ func (m *Main) NoteDeleted(organization string) error {
 }
 
 // WasDeleted says whether an owner deleted this organization. One that never was here wasn't.
-func (m *Main) WasDeleted(organization string) (bool, error) {
-	var was bool
-	err := m.db.QueryRow("SELECT EXISTS (SELECT 1 FROM deleted_organizations WHERE id = ?)", organization).Scan(&was)
+// when, where one is given, is told since when.
+func (m *Main) WasDeleted(organization string, when ...*time.Time) (bool, error) {
+	var at time.Time
+	err := m.db.QueryRow("SELECT deleted_at FROM deleted_organizations WHERE id = ?", organization).Scan(&at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
 	if err != nil {
 		return false, fmt.Errorf("whether organization %q was deleted: %w", organization, err)
 	}
-	return was, nil
+	for _, one := range when {
+		*one = at
+	}
+	return true, nil
 }
