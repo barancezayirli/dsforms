@@ -341,16 +341,21 @@ func (b *Background) undoPaidBack(ctx context.Context, organization string, sub 
 		return nil
 	}
 	// Where the running month was charged for the wrong thing, the change is kept until it is known
-	// to be charged (putBackTurned). What is wished for the next 1st is kept apart from it.
-	turn, next := sub.PaidUntil, []pay.Price(nil)
+	// to be charged (putBackTurned). What is wished for the next 1st is kept with its date.
+	turn := sub.PaidUntil
 	if !since.IsZero() {
-		turn, next, after = since, after, nil
+		turn = since
 	}
-	return b.o.Main.KeepPaidChange(organization, service.PaidChange{
+	noted := service.PaidChange{
 		Key:  undone + sub.ID + "/" + strconv.FormatInt(sub.PaidUntil.Unix(), 10) + "/" + strings.Join(sorted(priceIDs(want)), "+"),
-		Kind: service.ChangeBack, Prices: want, Before: next, After: after, Held: sub.Prices,
+		Kind: service.ChangeBack, Prices: want, Later: after, NextFrom: sub.PaidUntil.Truncate(time.Second), Held: sub.Prices,
 		Turn: turn.Truncate(time.Second),
-	})
+	}
+	if err := b.o.Main.KeepPaidChange(organization, noted); err != nil {
+		return err
+	}
+	// Said at once: Stripe may be away from here until past the day that the wish is for.
+	return b.o.Main.Settle(organization, waited(pay.StandsDue(sub, b.now()), noted))
 }
 
 // giveBackBeyond has what a month was charged beyond these be back: asked twice, it goes back
