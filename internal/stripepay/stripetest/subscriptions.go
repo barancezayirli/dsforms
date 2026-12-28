@@ -337,7 +337,9 @@ func endSubscription(r request) (any, *refusal) {
 	if r.yes("prorate") || r.yes("invoice_now") {
 		r.s.t.Errorf("stripetest: to end a subscription with an invoice was not tried")
 	}
+	k := sub["schedule"]
 	r.s.ends(sub)
+	sub["schedule"] = k // it is canceled too, and stays named (tried on 2026-12-28)
 	return sub, nil
 }
 
@@ -445,9 +447,6 @@ func changeSchedule(r request) (any, *refusal) {
 	alone := len(phases) == 1 && !later && (ends || r.get("end_behavior") == "release") // this month and then its end, or nothing noted any more (tried on 2026-12-28)
 	if !alone && (len(phases) != 2 || phases[1]["proration_behavior"] != "none" || r.get("end_behavior") != "release") || phases[0]["start_date"] != first["start_date"] || phases[0]["end_date"] != month {
 		s.t.Errorf("stripetest: a schedule was only tried with this month as it is, and then its end, or released after it or after one month more, with nothing to pay between them. Asked was %v", r.form)
-	}
-	if notesNothing(k) {
-		s.t.Errorf("stripetest: a schedule of this month alone, with nothing after it, was only tried to be left as it is or released, not to get other phases")
 	}
 	k["phases"], k["end_behavior"] = phases, r.get("end_behavior")
 	if later { // released after the phases, it ends no more (tried on 2026-12-27)

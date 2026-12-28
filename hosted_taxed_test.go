@@ -444,9 +444,8 @@ func (c *counter) took(day time.Time, want int64) {
 }
 
 // TestAScheduleThatNotesNothingIsInNobodysWay: whatever is chosen next can be done, in the same month and in the one
-// after it. Where Stripe goes on refusing to let it go, what begins at once is done all the same, since the schedule puts
-// nothing back (tried on 2026-12-28), and of everything else an owner reads what is so: nobody is charged for a plan that
-// they read was cancelled.
+// after it, also where Stripe goes on refusing to let it go: the schedule puts nothing back, and takes another note (tried
+// on 2026-12-28).
 func TestAScheduleThatNotesNothingIsInNobodysWay(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC16, PAY-AC25, PAY-R8, design E7, E30, Q7
 	t.Parallel()
 	const huge = 99000
@@ -455,18 +454,17 @@ func TestAScheduleThatNotesNothingIsInNobodysWay(t *testing.T) { // PAY-AC13, PA
 		paid, notes []string
 		keeps, does pressIt
 		had, then   string // what Stripe has before it and after it
-		atOnce      bool   // it begins at once, or there is nothing to do
 		month, next int64  // what the 1st takes without it and after it, 0 for nothing
 	}{
-		"a bigger plan":                  {big, small, pressing(keepAt), up("huge"), "Big", "Huge", true, 3300, huge},
-		"a bigger plan beside an extra":  {both, []string{"small", "mail"}, pressing(keepAt), up("huge"), "Big, Email", "Email, Huge", true, 4000, huge + 700},
-		"a smaller plan":                 {big, small, pressing(keepAt), down("small"), "Big", "Big; then Small", false, 3300, 1100},
-		"an extra":                       {big, small, pressing(keepAt), addsTheEmail, "Big", "Big, Email", true, 3300, 4000},
-		"to stop an extra":               {both, []string{"small", "mail"}, pressing(keepAt), stopsTheEmail, "Big, Email", "Big, Email; then Big", false, 4000, 3300},
-		"the end":                        {big, small, pressing(keepAt), pressing(cancelAt), "Big", "Big; then nothing", false, 3300, 0},
-		"the end, an extra was to stop":  {both, big, keepsTheEmail, pressing(cancelAt), "Big, Email", "Big, Email; then nothing", false, 4000, 0},
-		"to keep it, on an old page":     {big, small, pressing(keepAt), pressing(keepAt), "Big", "Big", true, 3300, 3300},
-		"to keep an extra, on one of it": {both, big, keepsTheEmail, keepsTheEmail, "Big, Email", "Big, Email", true, 4000, 4000},
+		"a bigger plan":                  {big, small, pressing(keepAt), up("huge"), "Big", "Huge", 3300, huge},
+		"a bigger plan beside an extra":  {both, []string{"small", "mail"}, pressing(keepAt), up("huge"), "Big, Email", "Email, Huge", 4000, huge + 700},
+		"a smaller plan":                 {big, small, pressing(keepAt), down("small"), "Big", "Big; then Small", 3300, 1100},
+		"an extra":                       {big, small, pressing(keepAt), addsTheEmail, "Big", "Big, Email", 3300, 4000},
+		"to stop an extra":               {both, []string{"small", "mail"}, pressing(keepAt), stopsTheEmail, "Big, Email", "Big, Email; then Big", 4000, 3300},
+		"the end":                        {big, small, pressing(keepAt), pressing(cancelAt), "Big", "Big; then nothing", 3300, 0},
+		"the end, an extra was to stop":  {both, big, keepsTheEmail, pressing(cancelAt), "Big, Email", "Big, Email; then nothing", 4000, 0},
+		"to keep it, on an old page":     {big, small, pressing(keepAt), pressing(keepAt), "Big", "Big", 3300, 3300},
+		"to keep an extra, on one of it": {both, big, keepsTheEmail, keepsTheEmail, "Big, Email", "Big, Email", 4000, 4000},
 	} {
 		for when, is := range map[string]struct{ turns, refuses bool }{
 			"in the same month": {}, "after the turn": {turns: true}, "and it is still refused": {refuses: true},
@@ -486,19 +484,14 @@ func TestAScheduleThatNotesNothingIsInNobodysWay(t *testing.T) { // PAY-AC13, PA
 
 				a := mainOf(c.reads(one.does, c.owner()))
 				c.settled()
-				then, month := one.then, one.next
-				if is.refuses && !one.atOnce && strings.Contains(a.words, couldNotBe) {
-					then, month = one.had, one.month
-				} else {
-					a.saysNone(t, "design E7 then", couldNotBe, beingAsked)
-				}
-				c.is("PAY-AC14 then Stripe has", c.saidThere(), then)
+				a.saysNone(t, "design E7 then", couldNotBe, beingAsked)
+				c.is("PAY-AC14 then Stripe has", c.saidThere(), one.then)
 				c.agrees("design E30 then", c.owner())
-				c.took(first, month)
-				if _, after, _ := strings.Cut(then, "; then "); after == "nothing" {
+				c.took(first, one.next)
+				if _, after, _ := strings.Cut(one.then, "; then "); after == "nothing" {
 					c.is("PAY-AC25 on the 1st Stripe has", c.saidThere(), "")
 				} else {
-					c.is("PAY-AC14 on the 1st Stripe has", c.saidThere(), cmp.Or(after, then))
+					c.is("PAY-AC14 on the 1st Stripe has", c.saidThere(), cmp.Or(after, one.then))
 				}
 				c.agrees("PAY-AC14 on the 1st", c.owner())
 			})

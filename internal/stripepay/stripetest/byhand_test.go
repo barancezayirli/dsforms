@@ -506,7 +506,8 @@ func TestANotedEndOutlivesARefusedSchedule(t *testing.T) { // PAY-AC14, design E
 }
 
 // TestANoteIsReplacedInOneStep, by the phases of the schedule that has it: a smaller plan by the end, the end by nothing,
-// the end by a smaller plan and back, and a smaller plan or a stopped extra by nothing.
+// the end by a smaller plan and back, and a smaller plan or a stopped extra by nothing, which another note
+// takes the place of.
 func TestANoteIsReplacedInOneStep(t *testing.T) { // PAY-AC14, design E30, phase 3 Q7, tried on 2026-12-28
 	t.Parallel()
 	const smaller, end, nothing = "a smaller plan", "the end", "nothing"
@@ -524,6 +525,8 @@ func TestANoteIsReplacedInOneStep(t *testing.T) { // PAY-AC14, design E30, phase
 		"the end by a smaller plan, back, let go": {[]string{end, smaller, end}, true, "canceled", "[1100]", "released", false},
 		"a smaller plan by nothing":               {[]string{smaller, nothing}, false, "active", "[1100 1100]", "released", false},
 		"a stopped extra by nothing":              {[]string{smaller, nothing}, false, "active", "[1600 1600]", "released", true},
+		"nothing by a smaller plan":               {[]string{smaller, nothing, smaller}, false, "active", "[700 1100]", "active", false},
+		"nothing by the end":                      {[]string{smaller, nothing, end}, false, "canceled", "[1100]", "completed", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -622,6 +625,31 @@ func TestWhatIsChosenOverAScheduleOfThisMonthAlone(t *testing.T) { // PAY-AC13, 
 			}
 			if is, k := s.Does("GET", "subscriptions/"+sub), s.Does("GET", "subscription_schedules/"+id); is["status"] != "active" || fmt.Sprint(paid) != one.paid || k["status"] != "released" {
 				t.Errorf("in April it is %v with %v paid and the schedule %v, want active, %s and released", is["status"], paid, k["status"], one.paid)
+			}
+		})
+	}
+}
+
+// TestASubscriptionIsDeletedWithItsSchedule, whatever that has after this month.
+func TestASubscriptionIsDeletedWithItsSchedule(t *testing.T) { // PAY-AC37, phase 3 Q7, tried on 2026-12-28
+	t.Parallel()
+	for _, ends := range []string{"release", "cancel"} {
+		t.Run(ends, func(t *testing.T) {
+			t.Parallel()
+			s := New(t)
+			s.Advance(theFirst(time.March))
+			_, has := s.Sells("Lake", 1100, nil)
+			_, sub := s.Bought("org-a", Good, has)
+			id := s.Does("POST", "subscription_schedules", "from_subscription", sub)["id"].(string)
+			form := thisMonth(s.Does("GET", "subscription_schedules/"+id))
+			form[1] = ends
+			s.Does("POST", "subscription_schedules/"+id, form...)
+			if is, k := s.Does("DELETE", "subscriptions/"+sub), s.Does("GET", "subscription_schedules/"+id); is["status"] != "canceled" || is["schedule"] != id || k["status"] != "canceled" {
+				t.Errorf("it is %v with the schedule %v, and that is %v, want canceled, %s and canceled", is["status"], is["schedule"], k["status"], id)
+			}
+			s.Advance(theFirst(time.April).Add(2 * time.Hour))
+			if n := len(ofIt(s, "invoices", sub)); n != 1 {
+				t.Errorf("in April it has %d invoices, want the one of March", n)
 			}
 		})
 	}
