@@ -206,17 +206,17 @@ func fieldsOf(a answer, which int) url.Values {
 		}
 		switch {
 		case el.name == "textarea":
-			out.Set(name, el.text)
+			out.Add(name, el.text)
 		case el.name == "select":
 			if value, any := chosenIn(a.elements[i+1:]); any {
-				out.Set(name, value)
+				out.Add(name, value)
 			}
 		case el.name == "input" && slices.Contains([]string{"radio", "checkbox"}, el.attr("type")):
 			if el.has("checked") {
-				out.Set(name, el.attr("value"))
+				out.Add(name, el.attr("value"))
 			}
 		case el.name == "input":
-			out.Set(name, el.attr("value"))
+			out.Add(name, el.attr("value"))
 		}
 	}
 	return out
@@ -253,7 +253,7 @@ func TestAFormMadeWithOnlyANameWorksWithItsExampleCode(t *testing.T) { // GRD-AC
 	form.Set("name", "Contact")
 	made := must(t, v.post("/admin/forms/new", form), 302)
 	f := onlyForm(t, s)
-	if want := (store.Form{ID: f.ID, Name: "Contact", CreatedAt: f.CreatedAt}); f != want {
+	if want := (store.Form{ID: f.ID, Name: "Contact", CreatedAt: f.CreatedAt, Trap: "_honeypot"}); f != want {
 		t.Errorf("GRD-AC26 the new form is %+v, want %+v", f, want)
 	}
 	if want := "/admin/forms/" + f.ID + "/edit"; made.to != want {
