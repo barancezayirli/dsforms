@@ -2,6 +2,7 @@ package hosted_test
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -19,7 +20,7 @@ import (
 // goesBack are the ways on which a change goes back, for one of April 5. each gives it as it is right before, and what has
 // it go.
 var goesBack = map[string]func(t *testing.T, d aDispute) (x ready, goes func()){
-	"paid back by hand": func(t *testing.T, d aDispute) (ready, func()) {
+	isPaidBack: func(t *testing.T, d aDispute) (ready, func()) {
 		x := paying(t, midApril, stripetest.Good, d.came...)
 		x.changesWith(stripetest.Good, d.to...)
 		return x, func() { x.paysBack(x.customer, 0, 0); x.heard(x.r) }
@@ -45,7 +46,27 @@ var goneBack = map[string]struct {
 	"an extra":                   {disputes["an extra"], 1},
 	"a bigger plan":              {disputes["a bigger plan"], 3},
 	"a bigger plan beside Email": {disputes["a bigger plan beside Email"], 3},
-	"both at once":               {aDispute{came: []string{"small"}, to: []string{"big", "mail"}}, 4},
+	allOfThem:                    {aDispute{came: []string{"small"}, to: []string{"big", "mail"}}, 4},
+}
+
+const (
+	isPaidBack = "paid back by hand"
+	allOfThem  = "both at once"
+	onceAlone  = -2 // the first one is refused, once
+	eachOfThem = -1 // all of them are
+)
+
+// isProvedBy says which cells run. All ways lead to the same putting back, and all changes to the same deleting. So each
+// line alone is refused where there are the most of them, each change goes back by hand, and each way has the change with
+// the most lines and the one with a single one.
+func isProvedBy(way, what string, nth int, overTheTurn bool) bool {
+	switch {
+	case way == isPaidBack:
+		return nth < 0 || what == allOfThem
+	case what == allOfThem: // a line on the bill of May is paid back beside what the bank took
+		return nth < 0 || overTheTurn
+	}
+	return what == "an extra" && nth == eachOfThem
 }
 
 // refusedLine names the nth of so many lines, and all of them below zero.
@@ -123,19 +144,19 @@ func TestALineThatStripeRefusesToDeleteIsAskedForAgain(t *testing.T) { // PAY-AC
 	t.Parallel()
 	for way, goes := range goesBack {
 		for what, d := range goneBack {
-			for nth := -2; nth < d.lines; nth++ { // -2 for once, -1 for all of them, and one after the other
-				if nth == 0 && d.lines == 1 {
+			for nth := onceAlone; nth < d.lines; nth++ {
+				if !isProvedBy(way, what, nth, false) {
 					continue
 				}
 				how := refusedLine(nth, d.lines) + ", for an hour"
-				if nth == -2 {
+				if nth == onceAlone {
 					how = "the first one, once"
 				}
 				t.Run(fmt.Sprintf("%s/%s/%s", way, what, how), func(t *testing.T) {
 					t.Parallel()
 					x, goes := goes(t, d.aDispute)
 					told := len(x.written())
-					if nth == -2 {
+					if nth == onceAlone {
 						x.stripe.Does("POST", "invoiceitems", "subscription", x.subscription, "amount", "500", "currency", "usd", "description", madeByHand)
 						x.stripe.Meets(aLine, stripetest.Refuses)
 						goes()
@@ -155,15 +176,16 @@ func TestALineThatStripeRefusesToDeleteIsAskedForAgain(t *testing.T) { // PAY-AC
 							x.at(x.now().Add(time.Minute))
 							x.r.minute()
 						}
-						asked := 0
+						tries := map[string]int{} // by the line
 						for _, one := range x.stripe.Asked()[since:] {
 							if one.Method == http.MethodDelete && strings.HasPrefix(one.Path, "/v1/invoiceitems/") {
-								asked++
+								tries[one.Path]++
 							}
 						}
-						// By the gaps of 45 seconds, 2, 5, 15 and 60 minutes these are five tries at most, and one more for the news.
-						if asked < 3 || asked > 6*d.lines {
-							t.Errorf("T27 H4 in an hour Stripe was asked %d times to delete %d lines, want 3 to %d", asked, d.lines, 6*d.lines)
+						// By the gaps of 45 seconds, 2, 5, 15 and 60 minutes these are five tries at most, and one more for the news. A try
+						// may end at the first line that is refused, so it is the most of any line that counts.
+						if most := slices.Max(append(slices.Collect(maps.Values(tries)), 0)); most < 3 || most > 6 {
+							t.Errorf("T27 H4 in an hour Stripe was asked %d times to delete the same line, want 3 to 6 times", most)
 						}
 						x.toRunnerOnce("while a line stays")
 						mended()
@@ -192,8 +214,8 @@ func TestALineThatStripeRefusesToDeleteUntilTheMonthHasTurned(t *testing.T) { //
 	t.Parallel()
 	for way, goes := range goesBack {
 		for what, d := range goneBack {
-			for nth := -1; nth < d.lines; nth++ {
-				if nth == 0 && d.lines == 1 {
+			for nth := eachOfThem; nth < d.lines; nth++ {
+				if !isProvedBy(way, what, nth, true) {
 					continue
 				}
 				t.Run(fmt.Sprintf("%s/%s/%s", way, what, refusedLine(nth, d.lines)), func(t *testing.T) {
