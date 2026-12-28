@@ -807,6 +807,7 @@ func TestSomethingBiggerIsBoughtOverANote(t *testing.T) { // PAY-AC13, PAY-AC14,
 		card  Card
 		paid  bool // it is paid at once
 		clear bool // and then the note goes
+		later bool // it waits, and is paid then
 	}
 	for note, noted := range notes {
 		for what, bought := range map[string]struct {
@@ -815,11 +816,18 @@ func TestSomethingBiggerIsBoughtOverANote(t *testing.T) { // PAY-AC13, PAY-AC14,
 			holds string
 		}{plan: {3900, 2800, "[big]"}, extra: {1600, 500, "[has more]"}} {
 			for how, one := range map[string]asked{
-				"paid, and the note goes":  {Good, true, true},
-				"paid, and the note stays": {Good, true, false},
-				"the bank asks":            {Asks, false, false},
-				"the bank says no":         {Refused, false, false},
+				"paid, and the note goes":                    {Good, true, true, false},
+				"paid, and the note stays":                   {Good, true, false, false},
+				"the bank asks":                              {Asks, false, false, false},
+				"the bank says no":                           {Refused, false, false, false},
+				"confirmed later, and the note goes":         {Asks, false, true, true},
+				"confirmed later, and the note stays":        {Asks, false, false, true},
+				"refused and paid later, and the note goes":  {Refused, false, true, true},
+				"refused and paid later, and the note stays": {Refused, false, false, true},
 			} {
+				if one.later && what != plan { // an extra was not tried
+					continue
+				}
 				t.Run(what+" over "+note+", "+how, func(t *testing.T) {
 					t.Parallel()
 					s := New(t)
@@ -890,29 +898,43 @@ func TestSomethingBiggerIsBoughtOverANote(t *testing.T) { // PAY-AC13, PAY-AC14,
 					}
 					s.Does("POST", "subscriptions/"+sub, form...)
 
+					if !one.paid {
+						is("while it waits", "[has]", true, noted.ends, noted.phases)
+						open := s.Does("GET", "invoices", "subscription", sub, "status", "open")["data"].([]any)
+						if len(open) != 1 || open[0].(map[string]any)["total"] != bought.today {
+							t.Fatalf("open are %v, want one of %v", open, bought.today)
+						}
+						if i := open[0].(map[string]any); one.later {
+							if err := s.Pays(i["hosted_invoice_url"].(string), Good); err != nil {
+								t.Fatal(err)
+							}
+						} else {
+							s.Does("POST", "invoices/"+i["id"].(string)+"/void")
+							is("once that is void", "[has]", false, noted.ends, noted.phases)
+						}
+						picks(Good)
+					}
 					want := []any{1100.0}
-					if one.paid {
-						over := strings.Replace(noted.phases, "[has]", bought.holds, 1)
+					if one.paid || one.later {
+						over := noted.phases // the month that runs is as it was there, where it is paid later
+						if one.paid {
+							over = strings.Replace(over, "[has]", bought.holds, 1)
+						}
 						is("once it is bought", bought.holds, false, noted.ends, over)
 						want = append([]any{bought.today}, want...)
 						if one.clear {
 							if id == "" {
 								s.Does("POST", "subscriptions/"+sub, "cancel_at_period_end", "false")
 							} else {
-								s.Does("POST", "subscription_schedules/"+id, thisMonth(s.Does("GET", "subscription_schedules/"+id))...)
+								form := thisMonth(s.Does("GET", "subscription_schedules/"+id))
+								if one.later {
+									form[slices.Index(form, "phases[0][items][0][price]")+1] = price["big"]
+								}
+								s.Does("POST", "subscription_schedules/"+id, form...)
 								over = "[" + bought.holds + "]"
 							}
 							is("with the note gone", bought.holds, false, false, over)
 						}
-					} else {
-						is("while it waits", "[has]", true, noted.ends, noted.phases)
-						open := s.Does("GET", "invoices", "subscription", sub, "status", "open")["data"].([]any)
-						if len(open) != 1 || open[0].(map[string]any)["total"] != bought.today {
-							t.Fatalf("open are %v, want one of %v", open, bought.today)
-						}
-						s.Does("POST", "invoices/"+open[0].(map[string]any)["id"].(string)+"/void")
-						is("once that is void", "[has]", false, noted.ends, noted.phases)
-						picks(Good)
 					}
 					status, april := noted.status, noted.april
 					if one.clear {

@@ -298,7 +298,8 @@ func TestANoteStaysUntilSomethingBiggerIsBought(t *testing.T) { // PAY-AC13, PAY
 	}
 }
 
-// TestSomethingBiggerIsConfirmedOverANote: until it is, the note stays, and then it goes. Where the program is off from
+// TestSomethingBiggerIsConfirmedOverANote: until it is, the note stays, and then it goes. The schedule still has the former
+// price for the month that runs then (tried on 2026-12-28): whoever copies that takes away what was bought. Where the program is off from
 // before that until after the 1st, the note has come, and the owners read what became of it.
 func TestSomethingBiggerIsConfirmedOverANote(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC16, PAY-R8, design E22, E30, E33, Q7
 	t.Parallel()
