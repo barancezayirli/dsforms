@@ -75,16 +75,19 @@ func (o *Organization) till() Till {
 }
 
 // forStripe is for the questions of one answer: it goes on where the browser leaves, and ends
-// after so long or at a stop. Where the loads of pages have asked too much (page_asks.go) it has
-// ended before it begins, and the page is as with Stripe away.
+// after so long or at a stop. Where the loads of pages have asked too much (page_asks.go) it was
+// given up before it begins, nothing is sent, and the page is as with Stripe away.
 func (o *Organization) forStripe(r *http.Request, long time.Duration) (context.Context, func()) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), long)
 	ctx, done := o.Behind.endedByStop(ctx)
 	release, ok := o.Behind.pageTurn(ctx, r, o.ID)
-	if !ok {
-		cancel()
+	end := func() { release(); done(); cancel() }
+	if !ok { // given up, also where its time ran out in the wait for a turn
+		none, giveUp := context.WithCancel(context.Background())
+		giveUp()
+		return none, end
 	}
-	return ctx, func() { release(); done(); cancel() }
+	return ctx, end
 }
 
 // choice is what somebody wants to pay for.

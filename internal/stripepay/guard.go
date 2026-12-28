@@ -54,8 +54,8 @@ func without(err error) noAnswer {
 }
 
 func (g guard) RoundTrip(r *http.Request) (*http.Response, error) {
-	// What has ended before it began isn't sent, whatever stands below.
-	if err := r.Context().Err(); err != nil {
+	// What was given up before it began isn't sent, whatever stands below.
+	if err := r.Context().Err(); errors.Is(err, context.Canceled) {
 		return nil, without(err)
 	}
 	res, err := g.next.RoundTrip(r)
