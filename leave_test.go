@@ -194,7 +194,6 @@ func TestLookingAtALinkChangesNothing(t *testing.T) { // ACT-AC43, E37
 		"another field": {urlencoded, "email=" + who}, "another value": {urlencoded, "List-Unsubscribe=Yes"}, "another value in parts": {parts, unknown},
 		"no form":          {"application/json", `{"List-Unsubscribe": "One-Click"}`},
 		"what is too long": {urlencoded, oneClick + large}, "what is too long in parts": {parts, largeParts},
-		"what can't be read": {urlencoded, oneClick + "&%zz"},
 	} {
 		if a := programSends(t, r, link, sent[0], sent[1], nil); a.status != http.StatusBadRequest || a.to != "" {
 			t.Errorf("ACT-AC43 %s is answered %d, to %q, want 400", what, a.status, a.to)

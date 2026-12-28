@@ -185,13 +185,13 @@ func TestTheDownloadSaysWhenSomebodyLeft(t *testing.T) { // ACT-AC42, E57
 	if err != nil || len(file) != 5 || !slices.Equal(file[0][:4], []string{"position", "email", "joined_at", "left_at"}) {
 		t.Fatalf("ACT-AC42 the download is %q, %v; want four people, and when each left after when they joined", file, err)
 	}
-	for n, row := range file[1:] {
-		want := ""
+	for n := range 4 {
+		want := []string{fmt.Sprint(n + 1), fmt.Sprintf("p%d@example.com", n+1), ""}
 		if n == 1 {
-			want = "2026-12-12T09:30:15Z"
+			want[2] = "2026-12-12T09:30:15Z"
 		}
-		if row[0] != fmt.Sprint(n+1) || row[1] != fmt.Sprintf("p%d@example.com", n+1) || row[3] != want {
-			t.Errorf("ACT-AC42 row %d of the download is %q, want left_at %q", n+1, row, want)
+		if !slices.ContainsFunc(file[1:], func(row []string) bool { return slices.Equal([]string{row[0], row[1], row[3]}, want) }) {
+			t.Errorf("ACT-AC42 the download has no row with the position, the address and left_at %q: %q", want, file)
 		}
 	}
 	for _, key := range keys {

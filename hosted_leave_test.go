@@ -216,6 +216,7 @@ func TestComingBackIsNoneOfThePlan(t *testing.T) { // ACT-AC46, E39
 func TestWhoComesBackLosesNoConfirmation(t *testing.T) { // ACT-AC46
 	t.Parallel()
 	h, box, _ := goesOut(t, 1000)
+	h.letterIsOver()
 	var who []string
 	for n := range 60 {
 		who = append(who, fmt.Sprintf("n%d@example.org", n))
@@ -225,6 +226,7 @@ func TestWhoComesBackLosesNoConfirmation(t *testing.T) { // ACT-AC46
 		h.leaves("ACT-AC46", email)
 	}
 	q, n, back := dbfail.Watch(t, h.main.DB()), 0, []string{}
+	q.WithWhatIsLeft() // the email goes out beside the answer
 	q.Each(t, func() {
 		if n == len(who) {
 			t.Fatal("more is asked of the main database than there are people here")
@@ -250,6 +252,7 @@ func TestWhoComesBackLosesNoConfirmation(t *testing.T) { // ACT-AC46
 func TestAConfirmationThatIsOwedIsNotSentToWhoLeft(t *testing.T) { // ACT-AC45, ACT-AC46, E53
 	t.Parallel()
 	h, box, _ := goesOut(t, 1000)
+	h.letterIsOver() // the one that Acme owes from before takes emails of the month too
 	h.spring("left@example.org", "back@example.org", "stays@example.org")
 	h.in(h.acme, func(s *store.Store) {
 		if _, err := s.DB().Exec("UPDATE waitlist_entries SET confirm_owed = 1 WHERE waitlist_id = 'w1'"); err != nil {

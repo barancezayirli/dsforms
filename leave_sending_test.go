@@ -300,6 +300,7 @@ func TestNoConfirmationGoesWithoutItsLink(t *testing.T) { // ACT-R20
 	t.Parallel()
 	l := lettersAt(t, site, 0)
 	q := watchQueries(t, l.s)
+	q.WithWhatIsLeft() // the email goes out beside the answer
 	n := 0
 	q.Each(t, func() {
 		n++
