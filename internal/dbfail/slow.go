@@ -35,8 +35,9 @@ func SlowToClose(by time.Duration) {
 
 // OneCache has all connections to a data file share what one of them has read, in the whole process and from then on: a
 // new one doesn't read the whole schema again, which is most of what a small query on one takes. Where one waits for
-// another in the cache the driver has it wait. It is for a program that opens its files itself, see NewFile, and the test
-// has a process of its own (internal/ownprocess).
+// another in the cache it waits as long as that takes: nothing says that the database is busy, and no deadline ends it. So
+// it is not for a test of either. It is for a program that opens its files itself, see NewFile, and the test has a process
+// of its own (internal/ownprocess).
 func OneCache() {
 	tls := libc.NewTLS()
 	defer tls.Close()

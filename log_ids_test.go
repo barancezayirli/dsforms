@@ -269,7 +269,8 @@ func (w *logged) inTrouble(what string, ask func(), looks func(what string, line
 		q.Watched(func() {
 			refused := map[string]bool{}
 			for met := true; met; {
-				w.now(what, func() { met = q.WithoutAnother(refused, ask) }, func(what string, lines []string) {
+				// What it leaves to the background is in it, whenever that comes, or a query of it is refused by chance.
+				w.now(what, func() { met = q.WithoutAnother(refused, func() { ask(); w.under() }) }, func(what string, lines []string) {
 					if met {
 						what += fmt.Sprintf(", with query %d of database %d refused", len(refused), n+1)
 					}
