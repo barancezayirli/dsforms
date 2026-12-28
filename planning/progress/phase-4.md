@@ -3,3 +3,4 @@
 - 2026-12-28 06:39 the owner has it start beside the end of phase 3; feature/phase-3 merged in
 - 2026-12-28 06:55 T32 claimed by phase-4/t32-steps; its tests are being written
 - 2026-12-28 06:55 T33 claimed by phase-4/t33-twenty; first every call is tried against a throwaway Twenty, today's and 1.17
+- 2026-12-28 07:28 T32 tests 81fe79e4 (49 red; 39 older test files changed, each with its reason); their defaults are taken, also that a notice is given up after five tries however often "Not spam" is pressed (lead, design E4). Build started
