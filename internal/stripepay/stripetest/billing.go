@@ -125,8 +125,21 @@ func (s *Stripe) item(sub obj, price string) obj {
 	return s.make("si", "subscription_item", obj{"price": s.objects[price], "quantity": int64(1), "subscription": sub["id"], "current_period_start": sub["_from"], "current_period_end": sub["_until"]})
 }
 
+// setItems changes what a subscription is for. A schedule of this month alone goes with it: its phase has the new prices,
+// also of a change that is put back (tried on 2026-12-28).
 func (s *Stripe) setItems(sub obj, rows []obj) {
 	sub["items"] = list("subscription_items?subscription="+text(sub["id"]), rows, false)
+	if k := s.objects[text(sub["schedule"])]; k != nil && notesNothing(k) {
+		k["phases"].([]obj)[0]["items"] = pricesOf(rows)
+	}
+}
+
+// pricesOf are rows as the phase of a schedule has them.
+func pricesOf(rows []obj) (out []obj) {
+	for _, one := range rows {
+		out = append(out, obj{"price": one["price"].(obj)["id"], "quantity": int64(1)})
+	}
+	return out
 }
 
 func items(sub obj) []obj {

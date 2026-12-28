@@ -643,6 +643,79 @@ func TestWhatIsChosenOverAScheduleOfThisMonthAlone(t *testing.T) { // PAY-AC13, 
 	}
 }
 
+// TestAPriceUnderAScheduleOfThisMonthAlone: a bigger plan that is bought over it is in its phase. A smaller one is noted
+// then with that price for the month that runs, or with the former one, which takes the bigger one away at once. And the
+// bigger one is put back.
+func TestAPriceUnderAScheduleOfThisMonthAlone(t *testing.T) { // PAY-AC13, PAY-AC14, phase 3 Q7, tried on 2026-12-28
+	t.Parallel()
+	const kept, former, back = "the bigger price", "the former price", "put back"
+	for sent, one := range map[string]struct {
+		holds    string // in March
+		totals   string // of the invoices in April, the newest first
+		schedule string
+	}{
+		kept:   {"bigger", "[700 2800 1100]", "active"},
+		former: {"has", "[-2100 2800 1100]", "active"},
+		back:   {"has", "[1100 2800 1100]", "released"},
+	} {
+		t.Run(sent, func(t *testing.T) {
+			t.Parallel()
+			s := New(t)
+			s.Advance(theFirst(time.March))
+			price := map[string]string{}
+			for name, cents := range map[string]int{"has": 1100, "bigger": 3900, "smaller": 700} {
+				_, price[name] = s.Sells("Lake "+name, cents, nil)
+			}
+			customer, sub := s.Bought("org-a", Good, price["has"])
+			id := s.Does("POST", "subscription_schedules", "from_subscription", sub)["id"].(string)
+			s.Does("POST", "subscription_schedules/"+id, thisMonth(s.Does("GET", "subscription_schedules/"+id))...)
+			of := func(o map[string]any) any {
+				return o["items"].(map[string]any)["data"].([]any)[0].(map[string]any)["price"].(map[string]any)["id"]
+			}
+			phase := func() any {
+				return s.Does("GET", "subscription_schedules/"+id)["phases"].([]any)[0].(map[string]any)["items"].([]any)[0].(map[string]any)["price"]
+			}
+			item := s.Does("GET", "subscriptions/"+sub)["items"].(map[string]any)["data"].([]any)[0].(map[string]any)["id"].(string)
+			s.Does("POST", "subscriptions/"+sub, "items[0][id]", item, "items[0][price]", price["bigger"], "proration_behavior", "always_invoice", "payment_behavior", "pending_if_incomplete")
+			if got := phase(); got != price["bigger"] {
+				t.Errorf("once it is bought the phase has %v, want the bigger price %s", got, price["bigger"])
+			}
+			if sent == back {
+				s.Does("POST", "subscriptions/"+sub, "items[0][id]", item, "items[0][price]", price["has"], "proration_behavior", "create_prorations", "proration_date", fmt.Sprint(theFirst(time.March).Unix()))
+				var left []any
+				for _, one := range s.Does("GET", "invoiceitems", "customer", customer, "pending", "true")["data"].([]any) {
+					line := one.(map[string]any)
+					left = append(left, line["amount"])
+					s.Does("DELETE", "invoiceitems/"+line["id"].(string))
+				}
+				if got := fmt.Sprint(left); got != "[-3900 1100]" && got != "[1100 -3900]" {
+					t.Errorf("put back, there wait %s, want -3900 and 1100", got)
+				}
+				if got := phase(); got != price["has"] {
+					t.Errorf("put back, the phase has %v, want the former price %s", got, price["has"])
+				}
+			} else {
+				form := phasesTo(s.Does("GET", "subscription_schedules/"+id), price["smaller"])
+				if sent == former {
+					form[slices.Index(form, "phases[0][items][0][price]")+1] = price["has"]
+				}
+				s.Does("POST", "subscription_schedules/"+id, form...)
+			}
+			if got := of(s.Does("GET", "subscriptions/"+sub)); got != price[one.holds] {
+				t.Errorf("in March it is for %v, want %s", got, price[one.holds])
+			}
+			s.Advance(theFirst(time.April).Add(2 * time.Hour))
+			var totals []any
+			for _, i := range ofIt(s, "invoices", sub) {
+				totals = append(totals, i.(map[string]any)["total"])
+			}
+			if is, k := s.Does("GET", "subscriptions/"+sub), s.Does("GET", "subscription_schedules/"+id); is["status"] != "active" || fmt.Sprint(totals) != one.totals || k["status"] != one.schedule {
+				t.Errorf("in April it is %v with invoices of %v and the schedule %v, want active, %s and %s", is["status"], totals, k["status"], one.totals, one.schedule)
+			}
+		})
+	}
+}
+
 // TestASubscriptionIsDeletedWithItsSchedule, whatever that has after this month.
 func TestASubscriptionIsDeletedWithItsSchedule(t *testing.T) { // PAY-AC37, phase 3 Q7, tried on 2026-12-28
 	t.Parallel()

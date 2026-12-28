@@ -512,6 +512,43 @@ func TestAScheduleThatNotesNothingIsInNobodysWay(t *testing.T) { // PAY-AC13, PA
 	}
 }
 
+// TestABiggerPlanStaysOverASchedule that notes nothing: it is bought, then cancelled, then a smaller one is chosen in the
+// place of the end. What was paid holds until the 1st, whatever the schedule says of the month before it was bought, and
+// nothing is given back or taken for it.
+func TestABiggerPlanStaysOverASchedule(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC25, PAY-R8, design E30, Q7
+	t.Parallel()
+	for when, refuses := range map[string]bool{"it can be let go": false, "it is still refused": true} {
+		t.Run(when, func(t *testing.T) {
+			t.Parallel()
+			c, mended := hasAScheduleLeft(t, []string{"big"}, []string{"small"}, pressing(keepAt))
+			if !refuses {
+				mended()
+			}
+			does := func(what string, one pressIt, want string) {
+				t.Helper()
+				c.reads(one, c.owner()).saysNone(t, "design E7 "+what, couldNotBe, beingAsked)
+				c.settled()
+				c.is("PAY-AC14 "+what+", Stripe has", c.saidThere(), want)
+				c.agrees("design E30 "+what, c.owner())
+			}
+			does("a bigger plan", up("huge"), "Huge")
+			paid := c.billed()
+			does("then the end", pressing(cancelAt), "Huge; then nothing")
+			does("then a smaller plan", down("small"), "Huge; then Small")
+			c.passes(time.Hour)
+			c.behind.Round(t.Context())
+			c.settled()
+			c.is("PAY-AC14 an hour later Stripe has", c.saidThere(), "Huge; then Small")
+			if got := c.billed(); !slices.Equal(got, paid) || len(c.owed()) > 0 {
+				t.Errorf("PAY-R8 after the bigger plan paid is %v, and open are %v, want %v and none", got, c.owed(), paid)
+			}
+			c.took(theFirst(13, 0), 1100)
+			c.is("PAY-AC14 on the 1st Stripe has", c.saidThere(), "Small")
+			c.agrees("PAY-AC14 on the 1st", c.owner())
+		})
+	}
+}
+
 // TestAnOrganizationIsDeletedOverASchedule, one that notes nothing or one that holds the end: it is cancelled first, its
 // subscription ends with it, and the 1st takes nothing.
 func TestAnOrganizationIsDeletedOverASchedule(t *testing.T) { // PAY-AC36, PAY-AC37, PAY-R21, Q7
