@@ -396,7 +396,7 @@ func TestHowOftenAStepIsTried(t *testing.T) { // ACT-AC12, ACT-R7, E4
 func TestAClockThatWasWrongPutsNoTryOff(t *testing.T) { // ACT-AC12
 	t.Parallel()
 	const year = 400 * 24 * time.Hour
-	for _, wrong := range []time.Duration{year, -year, 7 * time.Hour} {
+	for _, wrong := range []time.Duration{year, -year, 8 * time.Hour} {
 		for _, killed := range []bool{false, true} {
 			t.Run(fmt.Sprintf("by %v, killed %v", wrong, killed), func(t *testing.T) {
 				t.Parallel()
