@@ -69,6 +69,7 @@ func TestNothingOpensTheDataFileBesideSQLite(t *testing.T) {
 		"internal/hosted/export.go Open":           "a finished zip, in a folder with no database",
 		"internal/hosted/export.go write":          "a zip that is being made there, and only where there is none of its name",
 		"internal/hosted/export.go syncFolder":     "that folder, which is no database",
+		"internal/astcheck/flow.go Whole":          "for tests: the source of the program, and its types as they were built",
 		"internal/dirstate/dirstate.go Of":         "for tests",
 		"internal/dirstate/halfwritten.go -":       "for tests",
 	}
