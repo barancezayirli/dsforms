@@ -200,10 +200,11 @@ func (o *Organization) showChange(ctx context.Context, w http.ResponseWriter, r 
 			}
 			d.Notes = o.notes(t, chosen, turn)
 			d.Offer = o.sealOffer(t, chosen.ID, priceOf(chosen), uuid.NewString(), o.Behind.now())
-			if d.Stops, err = o.stops(t, chosen, turn); err != nil {
-				o.Broke(w, err)
-				return false
-			}
+		}
+		// Said also while something is to go first.
+		if d.Stops, err = o.stops(t, chosen, turn); err != nil {
+			o.Broke(w, err)
+			return false
 		}
 	}
 	if !more || len(unfit) > 0 {
