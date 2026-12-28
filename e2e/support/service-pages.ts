@@ -171,6 +171,8 @@ export const asksStripe = async (page: Page) => {
   await expect(atStripe(page, 'card')).toBeVisible();
   await leavesUnpaid(page);
   await heading(page, 'Payment and invoices');
+  // An organization's pages ask Stripe only so often. One that got no turn says so, and looks again by itself.
+  await expect(main(page).getByText("Your invoices can't be shown now.")).toHaveCount(0, { timeout: 30_000 });
 };
 /** The next month there is paid with such a card. It is an hour after Stripe tried to take it, and the service knows. */
 export const failsThere = async ({ stripe, page }: Pick<Here, 'stripe' | 'page'>, how: Parameters<typeof picks>[1] = 'is refused') => {

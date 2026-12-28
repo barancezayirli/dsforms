@@ -165,7 +165,14 @@ func eachLogged(t *testing.T, do func(t *testing.T, w *logged)) {
 			said := ownprocess.LogOf(t)
 			w := program(t)
 			w.reads(said)
-			do(t, w)
+			// Its databases keep their connections but for the one that is swept: to open one for each query takes
+			// most of the time.
+			asks := func() { do(t, w) }
+			for _, one := range w.watched {
+				inner := asks
+				asks = func() { one.Unwatched(inner) }
+			}
+			asks()
 		})
 	}
 }
@@ -238,13 +245,7 @@ func (w *logged) inTrouble(what string, ask func(), looks func(what string, line
 				}
 			}
 		}
-		// The others keep their connections meanwhile: to open one for each query takes most of the time.
-		for other, of := range w.watched {
-			if inner := sweep; other != n {
-				sweep = func() { of.Unwatched(inner) }
-			}
-		}
-		sweep()
+		q.Watched(sweep)
 	}
 }
 

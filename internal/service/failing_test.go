@@ -106,6 +106,7 @@ func aFilledOne(t *testing.T) *filled {
 	w.must(err)
 	w.must(w.KeepCheckout(f.id, service.Checkout{Key: "key-1", By: f.ada.ID, Plan: big, Prices: []string{"price_1"}, Since: noon}))
 	w.must(w.KeepPaidChange(f.id, service.PaidChange{Key: "key-1", Kind: service.ChangeRefused, Plan: small, After: []pay.Price{{ID: "price_1", Product: "prod_1"}}, Turn: noon}))
+	w.must(w.Watch(f.id, service.PaidChange{Key: "key-1", Kind: service.ChangeMore, Turn: noon}))
 	w.must(w.NoteNews(pay.News{ID: "evt_1", Kind: "product.updated", About: pay.TheProducts, At: noon}))
 	w.must(w.NoteSecond(service.Second{Subscription: "sub_1", Customer: "cus_1", Organization: f.id}))
 	w.must(w.NoteWarned("one"))
@@ -203,6 +204,7 @@ func reading() map[string]dbfail.Method[*filled] {
 		"Exceptions":          func(f *filled) error { return second(f.Exceptions()) },
 		"InForce":             func(f *filled) error { return second(f.InForce(f.id)) },
 		"PlanHas":             func(f *filled) error { _, _, _, err := f.PlanHas(f.id); return err },
+		"Watched":             func(f *filled) error { return second(f.Watched(f.id)) },
 		"StoppedExtras":       func(f *filled) error { return second(f.StoppedExtras(f.id)) },
 		"Usage":               func(f *filled) error { return second(f.Usage(f.id)) },
 		"Forms":               func(f *filled) error { return second(f.Forms(f.id)) },
@@ -324,6 +326,12 @@ func writing() map[string]dbfail.Method[*filled] {
 		"KeepPaidChange": func(f *filled) error {
 			return f.KeepPaidChange(f.id, service.PaidChange{Key: "key-2", Kind: service.ChangeKeep, Turn: noon})
 		},
+		"Watch": func(f *filled) error {
+			return f.Watch(f.id, service.PaidChange{Key: "key-2", Kind: service.ChangeMore, Turn: noon})
+		},
+		"ChosenSince":    func(f *filled) error { return f.ChosenSince(f.id, "key-2") },
+		"LookedFor":      func(f *filled) error { return f.LookedFor(f.id, "key-1", noon) },
+		"WatchOver":      func(f *filled) error { return f.WatchOver(f.id, "key-1") },
 		"PaidChangeOver": func(f *filled) error { return f.PaidChangeOver(f.id, "key-1") },
 		"RefusalRead":    func(f *filled) error { return f.RefusalRead(f.id, "key-1", nil, true) },
 		"CheckoutOver":   func(f *filled) error { return f.CheckoutOver(f.id, "key-1") },

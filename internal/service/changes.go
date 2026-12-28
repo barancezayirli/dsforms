@@ -229,8 +229,10 @@ func (m *Main) ChangeAnswered(organization, key string) error {
 // wait for the bank, and those where its time for that is over.
 func (m *Main) ChangesDue(now time.Time) ([]string, error) {
 	ids, err := dbconn.All(m.db, dbconn.Text,
-		"SELECT DISTINCT organization_id FROM changes WHERE (page = '' OR until < ?) AND kind NOT IN (?, ?) AND (kind <> ? OR turn <= ?) AND due <= ? ORDER BY organization_id LIMIT ?",
-		inNanos(now), ChangeUnread, ChangeDenied, ChangeHeld, inNanos(now), inNanos(now), mostNews)
+		"SELECT organization_id FROM changes WHERE (page = '' OR until < ?) AND kind NOT IN (?, ?) AND (kind <> ? OR turn <= ?) AND due <= ? "+
+			"UNION SELECT w.organization_id FROM watched_purchases w JOIN organizations o ON o.id = w.organization_id AND o.leaving_at IS NULL "+
+			"WHERE w.due <= ? ORDER BY organization_id LIMIT ?",
+		inNanos(now), ChangeUnread, ChangeDenied, ChangeHeld, inNanos(now), inNanos(now), inNanos(now), mostNews)
 	if err != nil {
 		return nil, fmt.Errorf("list what is being changed: %w", err)
 	}

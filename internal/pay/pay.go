@@ -31,6 +31,9 @@ var (
 	// ErrChanged is a wish that no longer fits what there is at Stripe, or that was counted for
 	// a month that is over: whoever asks looks again, and lets the customer choose anew.
 	ErrChanged = errors.New("things have changed at Stripe: look again")
+	// ErrUnconfirmed stands beside the error of a Change whose request that buys was sent, and
+	// ended with no answer that says nothing was made: it may still be taken.
+	ErrUnconfirmed = errors.New("it isn't known whether it was bought")
 	// ErrNotActive is a change of a subscription that isn't paid, has ended or hasn't begun.
 	ErrNotActive = errors.New("the subscription isn't active")
 	// ErrNothingToPay is an invoice that is closed, so that nobody owes it.
@@ -202,6 +205,7 @@ type Waiting struct {
 	Prices []Price // the plan and the extras that count then
 	Page   string  // Stripe's, where it is confirmed
 	Until  time.Time
+	Wish   string // the wish that Change was asked with
 }
 
 // Card is how it is paid: "card" with its brand and last four digits, or another word such as
@@ -236,6 +240,8 @@ type Payment struct {
 	Lapsed bool
 	// WentBack is when all of it had gone back, as Stripe says. It is zero where a part is left.
 	WentBack time.Time
+	// Wish is of a change: the wish that Change was asked with.
+	Wish string
 	// Disputed says that the bank has taken the money back until it is decided, and DisputedAt
 	// since when. One that is won is as if nothing had been.
 	Disputed   bool
@@ -312,6 +318,10 @@ type Preview struct {
 	Monthly    Money     // from the next 1st on
 	At         time.Time // when it was counted: the change is made with the same moment
 }
+
+// StillWanted is how long after it was chosen something bigger may still be taken by Stripe,
+// where no answer said what became of the request. Later it can't be any more.
+const StillWanted = time.Hour
 
 // Outcome is what became of something that is to be paid at once.
 type Outcome int

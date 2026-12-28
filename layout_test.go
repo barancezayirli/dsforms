@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -76,7 +77,7 @@ func longFiles(t *testing.T, base, dir string) []string {
 }
 
 // forTests are the packages that must never be linked into the program.
-var forTests = []string{"internal/astcheck", "internal/dbfail", "internal/dirstate", "internal/leadsto", "internal/oldname", "internal/ownprocess", "internal/postbox", "internal/stripepay/stripetest"}
+var forTests = []string{"internal/astcheck", "internal/dbfail", "internal/dirstate", "internal/leadsto", "internal/oldname", "internal/ownnet", "internal/ownprocess", "internal/postbox", "internal/stripepay/stripetest"}
 
 // importsForTests names each Go file under base that is no test and imports a
 // package of forTests, under whatever name. The Stripe of the browser tests is a program of
@@ -157,6 +158,58 @@ func TestOnlyTestsImportWhatIsMadeForTests(t *testing.T) { // GRD-R2
 	}
 }
 
+// notListed names each package that has the package testing in a file that is no test, and that forTests
+// lacks. internal/access asks it whether it runs in a test, and the Stripe of the browser tests is a main.
+func notListed(t *testing.T, base string) (out []string) {
+	t.Helper()
+	for _, one := range allImports(t, base) {
+		of := path.Dir(one.file)
+		if one.pkg == "testing" && !strings.HasSuffix(one.file, "_test.go") && !slices.Contains(forTests, of) &&
+			one.file != "internal/access/users.go" && one.file != "e2e/support/stripe/main.go" {
+			out = append(out, of)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+func TestWhatIsMadeForTestsIsListed(t *testing.T) { // GRD-R2
+	t.Parallel()
+	for _, one := range notListed(t, ".") {
+		t.Errorf("GRD-R2 %s is made for tests and isn't in forTests, so the program may import it unseen", one)
+	}
+	const imports = "\n\nimport \"testing\"\n"
+	got := notListed(t, writeTree(t, map[string]string{
+		"internal/a/a.go": "package a" + imports, "internal/b/b_test.go": "package b" + imports, "internal/dbfail/dbfail.go": "package dbfail" + imports,
+		"internal/access/users.go": "package access" + imports, "internal/access/more.go": "package access" + imports,
+	}))
+	if want := []string{"internal/a", "internal/access"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// TestTheProgramHasNothingOfTheTestsInIt goes by what is linked, also by way of a folder that the
+// checks above leave out.
+func TestTheProgramHasNothingOfTheTestsInIt(t *testing.T) { // GRD-R2
+	t.Parallel()
+	list := exec.Command("go", "list", "-deps", ".")
+	list.Env = append(os.Environ(), "GOOS=linux", "CGO_ENABLED=0") // as it is shipped
+	out, err := list.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	linked := strings.Fields(string(out))
+	if !slices.Contains(linked, ownModule+"internal/handler") {
+		t.Fatalf("the program is made of %d packages without its pages, so this looks at another one", len(linked))
+	}
+	for _, one := range linked {
+		ours, is := strings.CutPrefix(one, ownModule)
+		if is && (strings.Contains("/"+ours+"/", "/testdata/") || slices.Contains(forTests, ours)) {
+			t.Errorf("GRD-R2 %s is linked into the program, and is for tests alone", one)
+		}
+	}
+}
+
 func TestTheImportCheckFindsEachFileThatIsNoTest(t *testing.T) { // GRD-R2
 	t.Parallel()
 	const old = "\"example.com/x/internal/oldname\""
@@ -176,7 +229,7 @@ func TestTheImportCheckFindsEachFileThatIsNoTest(t *testing.T) { // GRD-R2
 	}
 	want := []string{"e2e/support/stripe/main.go imports internal/oldname", "internal/a/a.go imports internal/oldname", "internal/b/b.go imports internal/astcheck", "internal/dbfail/more/a.go imports internal/oldname", "main.go imports internal/oldname"}
 	// T15-V4: each of them, written out here so that the list can't lose one.
-	for _, pkg := range []string{"astcheck", "dbfail", "dirstate", "leadsto", "oldname", "ownprocess", "postbox", "stripepay/stripetest"} {
+	for _, pkg := range []string{"astcheck", "dbfail", "dirstate", "leadsto", "oldname", "ownnet", "ownprocess", "postbox", "stripepay/stripetest"} {
 		files["internal/z/"+pkg+".go"] = "package z\n\nimport \"example.com/x/internal/" + pkg + "\"\n"
 		want = append(want, "internal/z/"+pkg+".go imports internal/"+pkg)
 	}

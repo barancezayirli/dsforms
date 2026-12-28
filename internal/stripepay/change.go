@@ -204,7 +204,7 @@ const aDay = 24 * time.Hour
 
 // unseen is how old a change that wasn't made may be and still be wanted. What was noted and
 // taken back since leaves no trace at Stripe, so only its age can tell.
-const unseen = time.Hour
+const unseen = pay.StillWanted
 
 // skew is how far ahead of our clock the moment of a change may be and still be taken for now.
 const skew = time.Minute
@@ -258,6 +258,7 @@ func (c *Client) Change(ctx context.Context, wish, subscription string, prices [
 	var out pay.Result
 	var again bool    // Stripe repeated a success: only a look says whether it still holds
 	var selling error // what the request ended with that has the prices hold
+	var open bool     // that request was sent, and nothing said that it made nothing
 	err := eachKey(wish, func(key string) error {
 		selling = nil
 		s, err := c.retrieve(ctx, subscription)
@@ -336,7 +337,7 @@ func (c *Client) Change(ctx context.Context, wish, subscription string, prices [
 				made, err = c.sc.V1Subscriptions.Update(ctx, s.ID, params)
 				return err
 			})
-			selling = err
+			selling, open = err, err == nil || !madeNothing(err)
 			return made, err
 		}
 		answer, err := ask("error_if_incomplete", key)
@@ -375,7 +376,17 @@ func (c *Client) Change(ctx context.Context, wish, subscription string, prices [
 		return errUnsure
 	})
 	if err != nil {
-		return pay.Result{}, sale(selling, failed(ctx, "changing the subscription", err))
+		held, out := sale(selling, failed(ctx, "changing the subscription", err), func() (bool, error) {
+			s, err := c.retrieve(ctx, subscription)
+			return err == nil && pay.SameIDs(priceIDs(s), prices), err
+		})
+		if held {
+			return pay.Result{Outcome: pay.Done}, nil
+		}
+		if open {
+			out = fmt.Errorf("%w: %w", pay.ErrUnconfirmed, out)
+		}
+		return pay.Result{}, out
 	}
 	return out, nil
 }

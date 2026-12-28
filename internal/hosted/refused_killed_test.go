@@ -59,7 +59,7 @@ func TestKilledAtEachStepOfARefusalTheNoteComesBack(t *testing.T) { // PAY-AC13,
 							return !answerLost, answerLost
 						}
 						way.mu.Unlock()
-						b.presses1(path, form)
+						_ = b.presses1(path, form) // whatever it says as it is killed
 						b.lastsUntilDone()
 						b.r.stops()
 						way.mu.Lock()
