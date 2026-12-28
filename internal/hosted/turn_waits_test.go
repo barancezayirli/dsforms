@@ -50,7 +50,10 @@ func by(does func(b *buyer), may string) pressed {
 
 // fromAnOldPage presses a plan on the page that names a sum of before.
 func fromAnOldPage(short, may string) pressed {
-	return pressed{does: func(b *buyer, open map[string]url.Values) { b.t.Helper(); b.sends(ada, short, open[short]) }, may: may, cannot: true}
+	return pressed{does: func(b *buyer, open map[string]url.Values) {
+		b.t.Helper()
+		b.says1("PAY-R13 from an old page", b.sends(ada, short, open[short]), notDone)
+	}, may: may, cannot: true}
 }
 
 // without is what Stripe has now, but for one of it.

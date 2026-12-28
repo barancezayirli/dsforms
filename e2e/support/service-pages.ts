@@ -1096,6 +1096,11 @@ export const ofTheService: ServiceState[] = [
     await here.page.reload();
     await expect(main(here.page)).not.toContainText('We try again');
   } },
+  { name: 'a payment to be put right, and the bank said no again', template: 'plan_fix.html', who: owner, sells: sold, drawn: words('plan.failed.pay'), act: async (here) => {
+    await toTheFailed(here);
+    await button(here.page, 'Try this card again').click();
+    await notice(here.page, 'The bank said no again. Nothing was charged.');
+  } },
   { name: 'a payment to be put right, without a card', template: 'plan_fix.html', who: owner, sells: sold, drawn: words('plan.failed.pay'), act: async (here) => {
     await toTheFailed(here);
     await here.stripe.removesTheCard();

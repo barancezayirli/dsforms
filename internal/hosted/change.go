@@ -403,6 +403,8 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 		}
 		want = keeping(terms{plans: plans, stopped: stopped}, sub.Prices, change.Before)
 	}
+	// never says that a bigger plan was not taken, and that nobody was asked to confirm it.
+	never := false
 	// Whether what is left is to note again what a bigger plan took away.
 	back := change.Kind == service.ChangeOwed || change.Kind == service.ChangeRefused
 	if change.Kind == service.ChangeRefused {
@@ -429,6 +431,7 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 			}
 		}
 		want, back = change.Before, true // refused, run out, or never asked
+		never = change.Page == "" && sub.Waiting == nil
 	}
 	// A month that has turned at Stripe since makes it too late to note anything for that 1st:
 	// what takes something away is noted for the next one, and nothing is brought back, so that
@@ -489,6 +492,28 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 	if refused {
 		log.Printf("organization %s: the change that was chosen: %v", organization, err)
 	}
+	// What Stripe doesn't sell isn't waited for. The owner reads that it couldn't be done: at
+	// once where they pressed just now, and else when one comes. Only a note that would have
+	// something new hold sells: what only takes away is told as any refusal is.
+	if errors.Is(err, pay.ErrNotSold) && change.Kind == service.ChangeLess && !turned && sells(want, slices.Concat(sub.Prices, sub.Next)) {
+		b.notSold(ctx, slices.Concat(sub.Prices, sub.Next), want)
+		// What Stripe had noted stands: a refusal takes nothing away. What was chosen before
+		// and Stripe hasn't got yet is still to be noted.
+		if before := change.Before; before != nil && !sameNote(notedAt(sub), before) {
+			if len(before) == 0 {
+				err = b.o.Till.CancelAtEnd(ctx, change.Key, sub.ID)
+			} else {
+				err = b.o.Till.ChangeLater(ctx, change.Key+"/before", sub.ID, pay.IDs(before))
+			}
+			if errors.Is(err, pay.ErrRequest) {
+				return wrote, b.owe(organization, change, before)
+			}
+			if err != nil {
+				return wrote, err
+			}
+		}
+		return wrote, b.denied(organization, change)
+	}
 	if back && want != nil && (refused || wrote) {
 		taken := !refused
 		if taken {
@@ -513,6 +538,9 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 		return wrote, b.o.Main.KeepPaidChange(organization, change)
 	}
 	if !turned {
+		if never { // until an owner has read it, which the press that is still there does at once
+			return wrote, b.denied(organization, change)
+		}
 		if wrote {
 			*taken = append(*taken, change.Key)
 			return wrote, nil
@@ -533,6 +561,12 @@ func (b *Background) tellAndForget(change service.PaidChange, organization strin
 		return false, err
 	}
 	return false, b.o.Main.PaidChangeOver(organization, change.Key)
+}
+
+// sells says whether want has a price that isn't in has, which is what is paid and what is noted.
+func sells(want, has []pay.Price) bool {
+	ids := pay.IDs(has)
+	return slices.ContainsFunc(want, func(one pay.Price) bool { return !slices.Contains(ids, one.ID) })
 }
 
 // less is what can still be noted of a wish once what it was to take the place of has begun: of

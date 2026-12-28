@@ -56,84 +56,155 @@ func (c *Client) unnote(ctx context.Context, s *stripe.Subscription) error {
 	if err := c.drop(ctx, s); err != nil {
 		return err
 	}
-	if err := c.release(ctx, s); err != nil {
+	// One that notes nothing stops nothing: Stripe takes a bigger plan and an extra over it.
+	if k := s.Schedule; k != nil && len(k.Phases) == 1 && k.EndBehavior != stripe.SubscriptionScheduleEndBehaviorCancel {
+		c.letGo(ctx, s, k)
+	} else if err := c.release(ctx, s); err != nil {
 		return err
 	}
 	return c.goesOn(ctx, s)
+}
+
+// next is what is noted for the next 1st: these prices, the end, or, where it is neither,
+// nothing.
+type next struct {
+	prices []string
+	end    bool
+}
+
+// note has this noted in the place of whatever was, by one request that Stripe takes whole or
+// not at all: nothing is let go or taken back before it (tried at the test account on
+// 2026-12-28: the update of a schedule's phases replaces a note, and an end, in one step). A
+// change that waits for the bank is dropped after it. selling gets what the request that has
+// prices hold ended with. key is "" where the request does the same however often it is sent.
+func (c *Client) note(ctx context.Context, s *stripe.Subscription, want next, key string, selling *error) error {
+	if err := c.replace(ctx, s, want, key, selling); err != nil {
+		return err
+	}
+	return c.drop(ctx, s)
+}
+
+func (c *Client) replace(ctx context.Context, s *stripe.Subscription, want next, key string, selling *error) (err error) {
+	until := paidUntil(s)
+	if k := s.Schedule; k != nil && k.EndBehavior != stripe.SubscriptionScheduleEndBehaviorCancel && len(k.Phases) != 1 &&
+		!slices.ContainsFunc(k.Phases, func(p *stripe.SubscriptionSchedulePhase) bool { return !moment(p.StartDate).Before(until) }) {
+		// Its change has begun, and it takes no other: letting it go loses nothing.
+		if err := c.release(ctx, s); err != nil {
+			return err
+		}
+	}
+	k := s.Schedule
+	endsThen := s.CancelAt != 0 && s.CancelAt == until.Unix()
+	note, _ := noted(s)
+	switch {
+	case want.prices != nil:
+		if note != nil && pay.SameIDs(note, want.prices) {
+			return nil
+		}
+	case want.end && endsThen && (k == nil || k.EndBehavior == stripe.SubscriptionScheduleEndBehaviorCancel):
+		return nil
+	case !want.end && k != nil && note == nil && s.CancelAt == 0: // nothing is noted: at most it is tidied
+		c.letGo(ctx, s, k)
+		return nil
+	case k == nil:
+		// An end that somebody noted by hand for a later month doesn't end this one.
+		if want.end || s.CancelAt != 0 {
+			_, err := c.sc.V1Subscriptions.Update(ctx, s.ID, &stripe.SubscriptionUpdateParams{CancelAtPeriodEnd: stripe.Bool(want.end)})
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if k == nil {
+		params := &stripe.SubscriptionScheduleCreateParams{FromSubscription: stripe.String(s.ID)}
+		keyed(&params.Params, key+"/schedule")
+		if err := inTurn(ctx, func() error {
+			k, err = c.sc.V1SubscriptionSchedules.Create(ctx, params)
+			return err
+		}); err != nil {
+			return err
+		}
+		if repeated(k.LastResponse) { // it may have been let go since
+			return errStale
+		}
+	}
+	if len(k.Phases) == 0 {
+		return errUnsure
+	}
+	now := k.Phases[0]
+	// Over an end that somebody noted for a later month, the phase goes on to that.
+	this := &stripe.SubscriptionScheduleUpdatePhaseParams{StartDate: stripe.Int64(now.StartDate), EndDate: stripe.Int64(min(now.EndDate, until.Unix())), ProrationBehavior: stripe.String("none")}
+	for _, one := range now.Items {
+		if one.Price == nil {
+			return errUnsure
+		}
+		this.Items = append(this.Items, &stripe.SubscriptionScheduleUpdatePhaseItemParams{Price: stripe.String(one.Price.ID), Quantity: stripe.Int64(1)})
+	}
+	params := &stripe.SubscriptionScheduleUpdateParams{EndBehavior: stripe.String("release"), Phases: []*stripe.SubscriptionScheduleUpdatePhaseParams{this}}
+	if want.end {
+		params.EndBehavior = stripe.String("cancel")
+	}
+	if want.prices != nil {
+		then := &stripe.SubscriptionScheduleUpdatePhaseParams{ProrationBehavior: stripe.String("none"),
+			Duration: &stripe.SubscriptionScheduleUpdatePhaseDurationParams{Interval: stripe.String("month"), IntervalCount: stripe.Int64(1)}}
+		for _, one := range want.prices {
+			then.Items = append(then.Items, &stripe.SubscriptionScheduleUpdatePhaseItemParams{Price: stripe.String(one), Quantity: stripe.Int64(1)})
+		}
+		params.Phases = append(params.Phases, then)
+	}
+	if key != "" {
+		keyed(&params.Params, key+"/phases")
+	}
+	err = inTurn(ctx, func() error {
+		made, err := c.sc.V1SubscriptionSchedules.Update(ctx, k.ID, params)
+		if err == nil && repeated(made.LastResponse) {
+			return errStale
+		}
+		return err
+	})
+	if want.prices != nil {
+		*selling = err
+	}
+	// A schedule that notes nothing is tidied away, after a refusal or once it is taken. One
+	// that was made over an end stays after a refusal: it holds the end, and the next try uses it.
+	var said *stripe.Error
+	left, _ := noted(s)
+	idle := left == nil && k.EndBehavior != stripe.SubscriptionScheduleEndBehaviorCancel && errors.As(err, &said) && refusal(said)
+	if idle || err == nil && want.prices == nil && !want.end {
+		c.letGo(ctx, s, k)
+	}
+	return err
+}
+
+// letGo releases a schedule that notes nothing. Where Stripe refuses that, or doesn't answer,
+// nothing has failed: such a one, with this month alone, lets go by itself at the turn (tried at
+// the test account on 2026-12-28), and until then it counts as nothing noted.
+func (c *Client) letGo(ctx context.Context, s *stripe.Subscription, k *stripe.SubscriptionSchedule) {
+	if _, err := c.sc.V1SubscriptionSchedules.Release(ctx, k.ID, nil); err == nil {
+		s.Schedule = nil
+	}
 }
 
 // ChangeLater notes these prices for the next 1st, in the place of what was noted before.
 func (c *Client) ChangeLater(ctx context.Context, key, subscription string, prices []string) error {
 	ctx, done := within(ctx)
 	defer done()
+	var selling error
 	err := eachKey(key, func(key string) error {
+		selling = nil
 		s, err := c.retrieve(ctx, subscription)
 		if err != nil {
 			return err
 		}
-		if err := c.drop(ctx, s); err != nil {
-			return err
+		want := next{prices: prices}
+		if pay.SameIDs(priceIDs(s), prices) { // nothing is to be noted: what is, is taken back
+			want = next{}
 		}
-		if s.CancelAt != 0 { // Stripe would take both, and hide the end
-			if err := c.unnote(ctx, s); err != nil {
-				return err
-			}
-		}
-		if pay.SameIDs(priceIDs(s), prices) {
-			return c.release(ctx, s)
-		}
-		until := paidUntil(s)
-		if k := s.Schedule; k != nil && !slices.ContainsFunc(k.Phases, func(p *stripe.SubscriptionSchedulePhase) bool { return !moment(p.StartDate).Before(until) }) {
-			// Its change has begun, and it takes no other.
-			if err := c.release(ctx, s); err != nil {
-				return err
-			}
-		}
-		if next, _ := noted(s); next != nil && pay.SameIDs(next, prices) {
-			return nil
-		}
-		k := s.Schedule
-		if k == nil {
-			params := &stripe.SubscriptionScheduleCreateParams{FromSubscription: stripe.String(s.ID)}
-			keyed(&params.Params, key+"/schedule")
-			if err := inTurn(ctx, func() error {
-				k, err = c.sc.V1SubscriptionSchedules.Create(ctx, params)
-				return err
-			}); err != nil {
-				return err
-			}
-			if repeated(k.LastResponse) { // it may have been let go since
-				return errStale
-			}
-		}
-		if len(k.Phases) == 0 {
-			return errUnsure
-		}
-		now := k.Phases[0]
-		this := &stripe.SubscriptionScheduleUpdatePhaseParams{StartDate: stripe.Int64(now.StartDate), EndDate: stripe.Int64(now.EndDate), ProrationBehavior: stripe.String("none")}
-		for _, one := range now.Items {
-			if one.Price == nil {
-				return errUnsure
-			}
-			this.Items = append(this.Items, &stripe.SubscriptionScheduleUpdatePhaseItemParams{Price: stripe.String(one.Price.ID), Quantity: stripe.Int64(1)})
-		}
-		then := &stripe.SubscriptionScheduleUpdatePhaseParams{ProrationBehavior: stripe.String("none"),
-			Duration: &stripe.SubscriptionScheduleUpdatePhaseDurationParams{Interval: stripe.String("month"), IntervalCount: stripe.Int64(1)}}
-		for _, one := range prices {
-			then.Items = append(then.Items, &stripe.SubscriptionScheduleUpdatePhaseItemParams{Price: stripe.String(one), Quantity: stripe.Int64(1)})
-		}
-		params := &stripe.SubscriptionScheduleUpdateParams{EndBehavior: stripe.String("release"), Phases: []*stripe.SubscriptionScheduleUpdatePhaseParams{this, then}}
-		keyed(&params.Params, key+"/phases")
-		return inTurn(ctx, func() error {
-			made, err := c.sc.V1SubscriptionSchedules.Update(ctx, k.ID, params)
-			if err == nil && repeated(made.LastResponse) {
-				return errStale
-			}
-			return err
-		})
+		return c.note(ctx, s, want, key, &selling)
 	})
 	if err != nil {
-		return failed(ctx, "noting the change", err)
+		return sale(selling, failed(ctx, "noting the change", err))
 	}
 	return nil
 }
@@ -146,22 +217,10 @@ func (c *Client) CancelAtEnd(ctx context.Context, _, subscription string) error 
 	if err != nil {
 		return err
 	}
-	if err := c.drop(ctx, s); err != nil {
-		return failed(ctx, "noting the end", err)
-	}
-	if s.Schedule == nil && s.CancelAt != 0 && s.CancelAt == paidUntil(s).Unix() {
-		return nil
-	}
-	if err := c.release(ctx, s); err != nil {
+	if err := c.note(ctx, s, next{end: true}, "", nil); err != nil {
 		return c.unless(ctx, "noting the end", subscription, err, func(s *stripe.Subscription) bool {
-			return s.Schedule == nil && s.CancelAt != 0 && s.CancelAt <= paidUntil(s).Unix()
+			return s.CancelAt != 0 && s.CancelAt <= paidUntil(s).Unix() && s.PendingUpdate == nil
 		})
-	}
-	// One that somebody noted by hand for a later month doesn't end this one.
-	if s.CancelAt == 0 || s.CancelAt > paidUntil(s).Unix() {
-		if _, err := c.sc.V1Subscriptions.Update(ctx, s.ID, &stripe.SubscriptionUpdateParams{CancelAtPeriodEnd: stripe.Bool(true)}); err != nil {
-			return failed(ctx, "noting the end", err)
-		}
 	}
 	return nil
 }
@@ -183,9 +242,10 @@ func (c *Client) KeepAsIs(ctx context.Context, _, subscription string) error {
 	if err != nil {
 		return err
 	}
-	if err := c.unnote(ctx, s); err != nil {
+	if err := c.note(ctx, s, next{}, "", nil); err != nil {
 		return c.unless(ctx, "keeping it as it is", subscription, err, func(s *stripe.Subscription) bool {
-			return s.Schedule == nil && s.CancelAt == 0 && s.PendingUpdate == nil
+			note, _ := noted(s)
+			return note == nil && s.CancelAt == 0 && s.PendingUpdate == nil
 		})
 	}
 	return nil

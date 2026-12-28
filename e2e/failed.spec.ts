@@ -1,5 +1,6 @@
 import type { BrowserContextOptions, Locator, Page } from '@playwright/test';
 import { navigations, notAsked, ofFailing, test as ofTheService, expect, type Holds } from './support/hosted.ts';
+import { pixels } from './support/drawn.ts';
 import { button, heading, main, notices, says } from './support/parts.ts';
 import { wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
 import { focused, tabInto } from './support/read.ts';
@@ -19,6 +20,7 @@ const holds: Holds = {
   ],
 };
 const [other, same] = ['Pay with another card', 'Try this card again'];
+const refusedAgain = 'The bank said no again. Nothing was charged.';
 const received = 'Payment received. Thank you, nothing else to do.';
 
 const test = ofTheService.extend<{ opens(path?: string, email?: string, options?: BrowserContextOptions): Promise<Page>; failing(options?: BrowserContextOptions, how?: Parameters<typeof failsThere>[1]): Promise<Page> }>({
@@ -68,7 +70,11 @@ for (const javaScriptEnabled of [true, false]) {
     await button(page, same).click();
     await heading(page, 'Fix your payment');
     await says(page, 'The bank said no to Visa ending in 0341');
+    await expect(notices(page).filter({ hasText: refusedAgain }), 'Q1: the press is answered').toHaveCount(1);
     expect(await asked(stripe)).toEqual(['0341 no', '0341 no', '4242']);
+    await page.reload();
+    await heading(page, 'Fix your payment');
+    await expect(notices(page), 'Q1: it is said once').toHaveCount(0);
 
     await button(page, other).click();
     await expect(atStripe(page, 'card')).toBeVisible();
@@ -139,6 +145,35 @@ for (const width of [1280, 390]) {
   });
 }
 
+for (const [colorScheme, dot] of [['light', [0x2f, 0x9b, 0xe0]], ['dark', [0x56, 0xb0, 0xea]]] as const) {
+  for (const width of [1280, 320]) {
+    test(`plan.failed.pay, Q2: ${colorScheme}, at ${width} px, what happens next is a list with a dot before each day`, async ({ failing, stripe }) => {
+      const page = await failing({ colorScheme, viewport: { width, height: 1400 } });
+      const days = main(page).getByRole('list').filter({ hasText: 'We try again' });
+      await expect(days, 'it is one list').toHaveCount(1);
+      expect(await days.evaluate((el) => el.tagName), 'its order counts').toBe('OL');
+      await expect(days.getByRole('listitem').locator('strong')).toHaveText([day(1, stripe), day(8, stripe), day(15, stripe)]);
+
+      // As drawn: 9 px round, 6 px under the top of its entry, and the words 22 px from its side.
+      const entries = await days.getByRole('listitem').evaluateAll((all) => all.map((li) => {
+        const words = document.createRange();
+        words.selectNodeContents(li);
+        const { left, top } = li.getBoundingClientRect();
+        return { x: Math.round(left), y: Math.round(top), words: Math.round(Math.min(...[...words.getClientRects()].map((one) => one.left)) - left) };
+      }));
+      expect(entries.map((one) => one.words)).toEqual([22, 22, 22]);
+      const seen = await pixels(page, entries.map(({ x, y }) => ({ x, y, width: 20, height: 21 })));
+      for (const [i, square] of seen.entries()) {
+        const marked = square.flatMap((c, at) => (c.every((v, n) => Math.abs(v - dot[n]!) <= 6) ? [[at % 20, Math.floor(at / 20)] as const] : []));
+        const [xs, ys] = [marked.map(([x]) => x), marked.map(([, y]) => y)];
+        expect.soft(marked.length, `the dot of day ${i + 1} is there, and round: 64 px of a circle of 9, 81 of a square`).toBeGreaterThan(35);
+        expect.soft(marked.length, `the dot of day ${i + 1} is round`).toBeLessThan(75);
+        for (const [is, drawn] of [[Math.min(...xs), 0], [Math.max(...xs), 8], [Math.min(...ys), 6], [Math.max(...ys), 14]] as const) expect.soft(Math.abs(is - drawn), `the dot of day ${i + 1}: a side at ${is}, drawn at ${drawn}`).toBeLessThanOrEqual(1);
+      }
+    });
+  }
+}
+
 test('GRD-R11: every address and every sentence of a payment that failed is come to', async ({ failing, opens, hosted, stripe, allowStatus }) => {
   test.slow();
   for (const status of [502, 503]) allowStatus(status);
@@ -152,6 +187,9 @@ test('GRD-R11: every address and every sentence of a payment that failed is come
   await page.goto(hosted.at('Acme', '/admin/forms'));
   await look();
   await page.goto(fix);
+  await button(page, same).click();
+  await says(page, refusedAgain);
+  await look();
   await stripe.breaks('* *', 'away');
   for (const one of [other, same]) {
     await button(page, one).click();

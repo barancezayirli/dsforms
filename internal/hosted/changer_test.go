@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/astcheck"
 	"github.com/barancezayirli/formward/internal/hosted"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/service"
@@ -138,10 +139,12 @@ func (b *buyer) sends(who, short string, form url.Values) got {
 func (b *buyer) lands(who string, g got) got {
 	b.t.Helper()
 	if g.code != http.StatusSeeOther || !strings.HasPrefix(g.to, thePlan) {
+		astcheck.Seen(b.t, 0, "a press", g.wentWrong("POST"))
 		return g
 	}
 	page := b.opens(who, g.to)
-	page.to = g.to
+	page.to, page.told = g.to, g.told
+	astcheck.Seen(b.t, 0, "a press", page.wentWrong("GET"))
 	return page
 }
 

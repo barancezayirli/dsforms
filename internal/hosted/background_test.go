@@ -743,7 +743,7 @@ func (r *running) lives(do func()) (steps int) {
 	inside := func() { do(); r.settled(); r.stops() }
 	for _, q := range r.asks {
 		deeper := inside
-		inside = func() { q.During(func(int) bool { return !r.life.step("") }, deeper) }
+		inside = func() { _ = q.During(func(int) bool { return !r.life.step("") }, deeper) }
 	}
 	inside()
 	r.life.mu.Lock()

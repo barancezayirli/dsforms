@@ -92,7 +92,11 @@ func (c *Client) Catalogue(ctx context.Context) ([]pay.Product, error) {
 	var out []pay.Product
 	for _, one := range products {
 		if _, ours := one.Metadata[metaOurs]; ours {
-			out = append(out, pay.Product{ID: one.ID, Name: one.Name, OnSale: one.Active, Settings: one.Metadata, Prices: of[one.ID]})
+			read := pay.Product{ID: one.ID, Name: one.Name, OnSale: one.Active, Settings: one.Metadata, Prices: of[one.ID]}
+			if one.TaxCode != nil {
+				read.TaxCode = one.TaxCode.ID
+			}
+			out = append(out, read)
 		}
 	}
 	return out, nil
@@ -422,7 +426,7 @@ func (c *Client) tried(ctx context.Context, open *pay.Invoice) error {
 		if charge == nil || charge.Status != stripe.ChargeStatusFailed || charge.PaymentMethodDetails == nil {
 			continue
 		}
-		open.RefusedMethod = charge.PaymentMethod
+		open.RefusedMethod, open.RefusedAt = charge.PaymentMethod, time.Unix(charge.Created, 0).UTC()
 		open.Refused = pay.Card{Kind: string(charge.PaymentMethodDetails.Type)}
 		if card := charge.PaymentMethodDetails.Card; card != nil {
 			open.Refused.Brand, open.Refused.Last4 = string(card.Brand), card.Last4

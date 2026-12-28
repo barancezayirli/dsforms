@@ -323,7 +323,11 @@ func TestALimitThroughTrouble(t *testing.T) { // ORG-AC24, E15
 		r := f.starts(setup{})
 		main := dbfail.Watch(t, r.base.DB())
 		f.answersInTurn(func(string) error { sentAt = main.Asked(); return nil })
-		main.During(func(n int) bool { return n == refused }, r.round)
+		var refuses func(n int) bool
+		if refused > 0 {
+			refuses = func(n int) bool { return n == refused }
+		}
+		main.During(refuses, r.round)
 		r.stops()
 		f.starts(setup{}).round() // it keeps its connections, and is faster
 		f.toldOwners(fmt.Sprintf("E15 with question %d refused", refused), toEach(oneWaiting, "zz-ada")...)

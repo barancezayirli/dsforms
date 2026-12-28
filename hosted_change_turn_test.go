@@ -177,7 +177,8 @@ func TestNothingElseIsChosenInTheFirstHours(t *testing.T) { // PAY-AC14, PAY-R9,
 				}
 			}
 			if keep != nil {
-				ada.lands(c.notToStripe("PAY-AC14 kept after midnight", ada.post(ada.root+"/admin"+keepAt, keep)))
+				a := ada.lands(c.notToStripe("PAY-AC14 kept after midnight", ada.post(ada.root+"/admin"+keepAt, keep)))
+				a.saysAll(t, "PAY-AC14 kept after midnight", hasBegun)
 			}
 			for _, now := range []time.Time{theFirst(0, 10), theFirst(5, 0), theFirst(9, 59)} {
 				c.itIs(now)

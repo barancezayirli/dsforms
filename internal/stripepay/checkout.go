@@ -111,7 +111,9 @@ func (c *Client) Checkout(ctx context.Context, key string, order pay.Order) (pay
 	ctx, done := within(ctx)
 	defer done()
 	var found *stripe.CheckoutSession
+	var selling error // what the request for a page ended with
 	err := eachKey(key, func(asked string) error {
+		selling = nil
 		open, over, err := c.pages(ctx, order.Customer, key)
 		if err != nil || open != nil {
 			found = open
@@ -145,6 +147,7 @@ func (c *Client) Checkout(ctx context.Context, key string, order pay.Order) (pay
 		keyed(&params.Params, fmt.Sprintf("%s/p%d", asked, over))
 		return inTurn(ctx, func() error {
 			made, err := c.sc.V1CheckoutSessions.Create(ctx, params)
+			selling = err
 			if err != nil {
 				return err
 			}
@@ -165,7 +168,7 @@ func (c *Client) Checkout(ctx context.Context, key string, order pay.Order) (pay
 		})
 	})
 	if err != nil {
-		return pay.Page{}, failed(ctx, "opening the payment page", err)
+		return pay.Page{}, sale(selling, failed(ctx, "opening the payment page", err))
 	}
 	if found.ID == "" || found.URL == "" {
 		return pay.Page{}, failed(ctx, "opening the payment page", errUnsure)

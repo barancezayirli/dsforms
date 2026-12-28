@@ -39,6 +39,10 @@ var (
 	// mistake of ours, and asking again doesn't help. The error names the field and Stripe's
 	// code for it, for the log.
 	ErrRequest = errors.New("Stripe refuses how we asked")
+	// ErrNotSold stands beside ErrRequest where the refusal names neither a field nor a code:
+	// so Stripe refuses a product that it won't sell, as one without a right tax code (tried at
+	// its test account on 2026-12-28).
+	ErrNotSold = errors.New("Stripe doesn't sell it")
 	// ErrNotProven is news without a proof of ours, or with one that is too old.
 	ErrNotProven = errors.New("the news isn't proven to come from Stripe")
 	// ErrOtherMode is news of Stripe's test mode for a live key, or the other way round.
@@ -119,6 +123,7 @@ type Product struct {
 	OnSale   bool
 	Settings map[string]string
 	Prices   []Price // those that are on sale
+	TaxCode  string  // what it is to Stripe's tax, "" where nobody said so
 }
 
 // Price is what a product costs for each Count of Every ("month").
@@ -256,6 +261,7 @@ type Invoice struct {
 	// of paying: of Subscription.Open alone, and zero where none was refused or it isn't known.
 	Refused       Card
 	RefusedMethod string
+	RefusedAt     time.Time // when the bank said so, by Stripe's clock
 }
 
 // InvoiceState is how an invoice stands.

@@ -247,7 +247,7 @@ func TestWhoeverIsRefusedUnreadHearsItAtOnce(t *testing.T) { // PAY-AC31, PAY-R1
 			owner := admin(t, r)
 			// often leaves the sender no post for the next minute, whether this is their first or not.
 			often := func() {
-				newVisitor(t, r).sendsFrom("203.0.113.9", "/f/often", chrome, urlencoded, strings.NewReader("message=zz"))
+				_ = newVisitor(t, r).sendsFrom("203.0.113.9", "/f/often", chrome, urlencoded, strings.NewReader("message=zz"))
 			}
 			areToldAtOnce(t, overPipes(t, r), map[string]refusal{
 				"a form that is asked too often, in a browser": {"/f/often", []string{"X-Forwarded-For: 203.0.113.9", "Accept: text/html"}, http.StatusTooManyRequests, "", often},

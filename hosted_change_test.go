@@ -357,7 +357,7 @@ func changedAnywhere(t *testing.T, name string, begins func(t *testing.T) (*coun
 	delete(without, name)
 	taken := func(form url.Values) []int64 {
 		had := len(c.billed())
-		ada.post(o.path, form)
+		_ = ada.post(o.path, form) // whatever it says, what is taken is looked at
 		return c.billed()[had:]
 	}
 	if len(taken(without)) > 0 {

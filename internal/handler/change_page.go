@@ -128,7 +128,7 @@ type FixStep struct{ Day, Says string }
 
 // OwedNotice is what every page says while a payment is missing, with the way to put it right.
 func OwedNotice(says, link, to string) map[string]any {
-	return map[string]any{"Kind": "info", "Icon": "receipt", "Text": says, "Link": to, "LinkText": link}
+	return map[string]any{"Kind": "info", "Icon": "credit-card", "Text": says, "Link": to, "LinkText": link}
 }
 
 // SeePlans is what the button that leads to the plans says.

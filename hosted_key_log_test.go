@@ -52,7 +52,7 @@ func TestTheLogOfTheServiceHasNoNameOfAKey(t *testing.T) { // ORG-AC34, decided 
 
 	step("made, and the data refuses it", refused, func() {
 		mends := breaks("zz_made", "INSERT")
-		mia.post(mia.root+"/admin/tokens", form)
+		must(t, mia.post(mia.root+"/admin/tokens", form), http.StatusInternalServerError)
 		mends()
 	})
 	var raw string
@@ -74,8 +74,11 @@ func TestTheLogOfTheServiceHasNoNameOfAKey(t *testing.T) { // ORG-AC34, decided 
 	at := ada.root + "/admin/tokens/" + id + "/delete"
 	step("deleted, and the data refuses it", itsID, func() {
 		mends := breaks("zz_gone", "DELETE")
-		ada.post(at, nil)
+		must(t, ada.post(at, nil), http.StatusSeeOther)
 		mends()
+		if n := value(t, h.main.DB(), "SELECT count(*) FROM api_tokens WHERE id = ?", id); n != "1" {
+			t.Fatalf("of the key there is %s left, so nothing refused it", n)
+		}
 	})
 	step("deleted by a colleague", itsID, func() { must(t, ada.post(at, nil), http.StatusSeeOther) })
 	if n := value(t, h.main.DB(), "SELECT count(*) FROM api_tokens WHERE id = ?", id); n != "0" {

@@ -507,26 +507,27 @@ func killedWhile(t *testing.T, more bool) {
 	}
 }
 
-// sends opens the page of a bigger plan and presses its button, whatever comes of it.
-func (c *counter) sends(v *visitor, short string) {
+// sendsOn opens a page of ours, presses its button that begins with this, and says what comes of it. Where there is no
+// such button, that is the page.
+func (c *counter) sendsOn(v *visitor, path, button string) answer {
 	c.t.Helper()
-	page := plainly(v.get(v.root + "/admin" + c.payFor(short)))
+	page := plainly(v.get(v.root + "/admin" + path))
 	for _, one := range buttonsOf(page) {
-		if strings.HasPrefix(one, upgradeFor) {
-			v.post(v.fills(page, one, nil))
-			return
+		if strings.HasPrefix(one, button) {
+			return v.post(v.fills(page, one, nil))
 		}
 	}
+	return page
+}
+
+// sends goes to a bigger plan, whatever comes of it.
+func (c *counter) sends(v *visitor, short string) {
+	c.t.Helper()
+	_ = c.sendsOn(v, c.payFor(short), upgradeFor)
 }
 
 // sendsDown is sends for a smaller one.
 func (c *counter) sendsDown(v *visitor, short string) {
 	c.t.Helper()
-	page := plainly(v.get(v.root + "/admin" + c.payFor(short)))
-	for _, one := range buttonsOf(page) {
-		if strings.HasPrefix(one, goDown) {
-			v.post(v.fills(page, one, nil))
-			return
-		}
-	}
+	_ = c.sendsOn(v, c.payFor(short), goDown)
 }
