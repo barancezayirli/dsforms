@@ -503,7 +503,8 @@ type request struct {
 	at     string // the address, without the root
 	fields url.Values
 	args   string
-	theirs []string // the ids in it that are not one's own, as they were written
+	theirs []string            // the ids in it that are not one's own, as they were written
+	as     func(*http.Request) // changes how it is sent, nil for as a browser does
 }
 
 // fill writes ids into a call. whose says for the nth place where an id stands whose it is
@@ -638,6 +639,9 @@ func (w *twins) sends(method string, r request, root, way string) answer {
 	// Each from a computer of its own, or one of two that are compared is the one too many.
 	n := w.hosted.asked.Add(1)
 	req.RemoteAddr = fmt.Sprintf("198.18.%d.%d:1234", 100+n/100%100, 100+n%100)
+	if r.as != nil {
+		r.as(req)
+	}
 	rec := httptest.NewRecorder()
 	w.ServeHTTP(rec, req)
 	return answer{path: path, status: rec.Code, to: rec.Header().Get("Location"), header: rec.Header(), cookies: rec.Result().Cookies(), body: rec.Body.String()}
