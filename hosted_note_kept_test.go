@@ -99,7 +99,7 @@ func (w *aWay) RoundTrip(r *http.Request) (*http.Response, error) {
 		one.Body = io.NopCloser(bytes.NewReader(body))
 		return one
 	}
-	if ok, _ := path.Match("/v1/subscriptions/*", r.URL.Path); w.bought || !ok || !bytes.Contains(body, []byte("items")) {
+	if ok, _ := path.Match(thePurchase, r.URL.Path); w.bought || !ok || !bytes.Contains(body, []byte("items")) {
 		if w.bought && w.cut {
 			return nil, errDead
 		}
@@ -219,6 +219,17 @@ func (b *aBuyer) reads(when string) (times int) {
 	return times
 }
 
+// eachNoted is an organization with each note, from which the tests have copies.
+func eachNoted(t *testing.T) (all map[string]*counter) {
+	t.Helper()
+	all = map[string]*counter{}
+	for note := range buysOver {
+		all[note] = hasNoted(t, note, stripetest.Good)
+		all[note].stopped()
+	}
+	return all
+}
+
 // overEach are the purchases over each note, in one order.
 func overEach() (all [][2]string) {
 	for _, note := range slices.Sorted(maps.Keys(buysOver)) {
@@ -233,7 +244,7 @@ func overEach() (all [][2]string) {
 // each ending with each of what comes between once, and the purchases in turn.
 func keptTable(t *testing.T, thin bool) (ran int) {
 	t.Helper()
-	all := overEach()
+	all, from := overEach(), eachNoted(t)
 	for i, how := range slices.Sorted(maps.Keys(eachEnding)) {
 		for j, comes := range slices.Sorted(maps.Keys(between)) {
 			for k, over := range all {
@@ -243,7 +254,7 @@ func keptTable(t *testing.T, thin bool) (ran int) {
 				ran++
 				t.Run(over[1]+" over "+over[0]+"/"+how+"/"+comes, func(t *testing.T) {
 					t.Parallel()
-					staysBought(t, over[0], buysOver[over[0]][over[1]], eachEnding[how], comes)
+					staysBought(t, from[over[0]], over[0], buysOver[over[0]][over[1]], eachEnding[how], comes)
 				})
 			}
 		}
@@ -253,9 +264,9 @@ func keptTable(t *testing.T, thin bool) (ran int) {
 
 // staysBought is one of them: taken is what they have in April, and no page says that it could not be done, or that the plan
 // ends. Not taken is as it was noted, and that is said once.
-func staysBought(t *testing.T, note string, buys aPurchase, ends anEnding, comes string) {
+func staysBought(t *testing.T, from *counter, note string, buys aPurchase, ends anEnding, comes string) {
 	t.Helper()
-	b := buyer(hasNoted(t, note, stripetest.Good), eachNote[note], buys)
+	b := buyer(from.again(t), eachNote[note], buys)
 	w := &aWay{RoundTripper: b.stripe.Transport(), ends: ends, cut: between[comes].cut}
 	b.asksThrough(w)
 	before, _ := b.copiedAsItIs()
@@ -301,10 +312,12 @@ func TestWhatStripeTookIsKeptHoweverItEnded(t *testing.T) { // PAY-AC13, PAY-AC1
 		t.Errorf("%d cells ran, want 98", ran)
 	}
 	for _, note := range []string{"the end", "a smaller plan"} {
+		from := hasNoted(t, note, stripetest.Good)
+		from.stopped()
 		for how, comes := range map[string]string{"answered": "a copy of the moment", "cut off, and taken then": "nothing"} {
 			t.Run("found over "+note+"/"+how+"/"+comes, func(t *testing.T) {
 				t.Parallel()
-				staysBought(t, note, buysOver[note]["a bigger plan"], eachEnding[how], comes)
+				staysBought(t, from, note, buysOver[note]["a bigger plan"], eachEnding[how], comes)
 			})
 		}
 	}
@@ -369,7 +382,7 @@ func (b *aBuyer) byHand(shorts ...string) {
 // notedAfter is every note, purchase, later note and what comes then. The thin one has the notes in turn.
 func notedAfter(t *testing.T, thin bool) (ran int) {
 	t.Helper()
-	notes := slices.Sorted(maps.Keys(buysOver))
+	notes, from := slices.Sorted(maps.Keys(buysOver)), eachNoted(t)
 	for i, later := range slices.Sorted(maps.Keys(laterNotes)) {
 		for j, how := range []string{"answered", "cut off, and taken then", notYetReplaced} {
 			for k, comes := range []string{"nothing", "a restart", "a copy of before", "a copy of the moment", "a copy of after"} {
@@ -380,7 +393,7 @@ func notedAfter(t *testing.T, thin bool) (ran int) {
 					ran++
 					t.Run(note+", "+how+"/"+later+"/"+comes, func(t *testing.T) {
 						t.Parallel()
-						staysAfter(t, note, how, laterNotes[later], comes)
+						staysAfter(t, from[note], note, how, laterNotes[later], comes)
 					})
 				}
 			}
@@ -392,9 +405,9 @@ func notedAfter(t *testing.T, thin bool) (ran int) {
 // notYetReplaced is a purchase that was answered, and then the service can't reach Stripe to take away what was noted.
 const notYetReplaced = "answered, and what was noted is still there"
 
-func staysAfter(t *testing.T, note, how string, later aLaterNote, comes string) {
+func staysAfter(t *testing.T, from *counter, note, how string, later aLaterNote, comes string) {
 	t.Helper()
-	b := buyer(hasNoted(t, note, stripetest.Good), eachNote[note], buysOver[note]["a bigger plan"])
+	b := buyer(from.again(t), eachNote[note], buysOver[note]["a bigger plan"])
 	w := &aWay{RoundTripper: b.stripe.Transport(), ends: eachEnding["answered"], cut: how == notYetReplaced}
 	want, had := later.then(note), b.buys.then
 	if how == notYetReplaced {
@@ -448,5 +461,146 @@ func TestSlow_WhatIsNotedAfterAPurchaseStays(t *testing.T) { // PAY-AC14, PAY-AC
 	t.Parallel()
 	if ran := notedAfter(t, false); ran != 300 {
 		t.Errorf("%d cells ran, want 300", ran)
+	}
+}
+
+// Not found within a minute, and made after all (decided for Q7 on 2026-12-28): for the owner an ending that is no definite
+// refusal is being confirmed for a minute, then it could not be done, once, and every choice is open. We go on asking what
+// became of it for an hour.
+
+// sinceThen is what an owner chooses after that minute, and before Stripe takes the purchase after all.
+var sinceThen = map[string]struct {
+	does pressIt // nil for nothing
+	then func(note string) string
+	pays func(note string) int64
+}{
+	"nothing":             {nil, nil, nil}, // as any purchase
+	"the end":             {pressing(cancelAt), always("Email, Huge; then nothing"), always[int64](0)},
+	"a smaller plan":      {down("small"), stoppedBefore("Email, Huge; then Small", "Email, Huge; then Email, Small"), stoppedBefore[int64](1100, 1800)},
+	"the same once again": {up("huge"), nil, nil},
+}
+
+// foundLate has nothing come of a purchase for a while, and then it is made. Stripe tells nothing of it, or does.
+func foundLate(t *testing.T, from *counter, note, how, since string, after time.Duration, told bool) {
+	t.Helper()
+	one := sinceThen[since]
+	b := buyer(from.again(t), eachNote[note], buysOver[note]["a bigger plan"])
+	w := &aWay{RoundTripper: b.stripe.Transport(), ends: eachEnding[how]}
+	b.asksThrough(w)
+	looks := func() {
+		b.t.Helper()
+		if told {
+			b.takesOver()
+			return
+		}
+		b.behind.LookAtStripe(b.t.Context())
+	}
+	said := 0
+	reads := func(who *visitor) (page answer) {
+		b.t.Helper()
+		page = mainOf(plainly(who.at("/plan")))
+		said += strings.Count(page.words, couldNotBe)
+		return page
+	}
+	ada := b.owner()
+	press := plainly(ada.lands(b.notToStripe("design E7", b.buys.does(b.counter, ada))))
+	if strings.Contains(press.words, couldNotBe) {
+		t.Errorf("design E7 nobody knows yet, and they read %q", couldNotBe)
+	}
+	for range 2 {
+		reads(ada).saysAll(t, "design E7 in the first minute", beingAsked)
+		b.passes(25 * time.Second)
+		looks()
+	}
+	if said > 0 {
+		t.Errorf("design E7 in the first minute they read %q", couldNotBe)
+	}
+	b.passes(15 * time.Second)
+	looks()
+	reads(ada)
+	reads(b.anotherOwner()).saysNone(t, "design E7 after the first minute", beingAsked)
+	reads(ada)
+	if said != 1 {
+		t.Errorf("design E7 after the first minute they read %q %d times, want once", couldNotBe, said)
+	}
+	b.is("design E30 after the first minute Stripe has", b.saidThere(), b.noted.stays)
+	charges := func() []any { return b.inStripe("GET", "charges", "limit", "100")["data"].([]any) }
+	before := map[any]bool{}
+	for _, one := range charges() {
+		before[one.(map[string]any)["id"]] = true
+	}
+	if one.does != nil {
+		_ = one.does(b.counter, ada)
+	}
+	b.passes(after)
+	looks()
+	w.lands()
+	if !b.isBought(b.saidThere()) {
+		t.Fatalf("Stripe has %q, so this tests nothing", b.saidThere())
+	}
+	for range 3 {
+		b.passes(5 * time.Minute)
+		looks()
+	}
+	want, april := b.buys.then, b.buys.april
+	if one.then != nil {
+		want, april = one.then(note), one.pays(note)
+	}
+	said = 0
+	for range 2 {
+		b.is("PAY-AC13 found, Stripe has", b.saidThere(), want)
+		reads(ada)
+		if one.then == nil {
+			b.saysItIsBought("found")
+		}
+		b.agrees("PAY-AC13 found", b.anotherOwner()).saysNone(t, "design E7 found", beingAsked)
+		if said > 0 {
+			t.Errorf("design E7 found, and they read %q %d times more", couldNotBe, said)
+		}
+		b.passes(25 * time.Hour)
+		b.goesOn()
+	}
+	kept, back := 0.0, 0
+	for _, one := range charges() {
+		if c := one.(map[string]any); !before[c["id"]] && c["paid"] == true {
+			kept += c["amount"].(float64) - c["amount_refunded"].(float64)
+			if c["amount_refunded"] != 0.0 {
+				back++
+			}
+		}
+	}
+	// Half of the month is left when it is first pressed, and a minute less when it is pressed again.
+	if most := (99000.0 - 3300) / 2; kept > most || kept < most-5 || back > 1 {
+		t.Errorf("PAY-R14 for March %v is kept, and %d payments went back, want %v and one at most", kept, back, most)
+	}
+	b.took(theFirst(13, 0), april)
+	b.agrees("PAY-AC14 on the 1st", b.owner())
+}
+
+// TestAPurchaseIsFoundWithinTheHour, whatever was chosen since: what was chosen last is what the 1st brings, and until then
+// they have what they paid for, once.
+func TestAPurchaseIsFoundWithinTheHour(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC25, PAY-R8, PAY-R14, design E4, E7, E30, Q7
+	t.Parallel()
+	from, ran := eachNoted(t), 0
+	for i, how := range []string{"given up after ten seconds, and taken then", "cut off, and taken then", "500, and taken then"} {
+		for note := range buysOver {
+			for since, one := range sinceThen {
+				if one.then != nil { // what is noted already is no choice
+					_, was, _ := strings.Cut(eachNote[note].stays, "; then ")
+					if _, is, _ := strings.Cut(one.then(note), "; then "); is == was {
+						continue
+					}
+				}
+				ran++
+				after, told := []time.Duration{2 * time.Minute, 20 * time.Minute, 40 * time.Minute}[i], i == 1
+				t.Run(fmt.Sprintf("%s, %s/%s since/taken %v later", note, how, since, after), func(t *testing.T) {
+					t.Parallel()
+					foundLate(t, from[note], note, how, since, after, told)
+				})
+			}
+		}
+	}
+	if ran != 48 {
+		t.Errorf("%d cells ran, want 48", ran)
 	}
 }

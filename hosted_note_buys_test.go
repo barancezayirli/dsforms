@@ -207,9 +207,9 @@ func (c *counter) ownersRead(what string, words ...string) {
 
 // buysWhere has it bought where something goes wrong at the nth request that changes something, 0 for none, and gives
 // what was asked.
-func buysWhere(t *testing.T, note string, buys aPurchase, card stripetest.Card, nth int, refuses bool) (asked []string) {
+func buysWhere(t *testing.T, c *counter, note string, buys aPurchase, card stripetest.Card, nth int, refuses bool) (asked []string) {
 	t.Helper()
-	b := buyer(hasNoted(t, note, card), eachNote[note], buys)
+	b := buyer(c.again(t), eachNote[note], buys)
 	l := &crossed{nth: nth, refuses: refuses, after: func(asked string) { b.stands("after " + asked) }}
 	b.goesThrough(l)
 	ada := b.owner()
@@ -221,7 +221,11 @@ func buysWhere(t *testing.T, note string, buys aPurchase, card stripetest.Card, 
 	if !toTheBank {
 		a = mainOf(plainly(must(t, ada.lands(a), http.StatusOK)))
 	}
-	b.settled()
+	if nth == 0 {
+		b.settled()
+	} else { // what isn't finished is asked for beside the page, for a minute of real time: a next start ends that
+		b.goesThrough(l)
+	}
 	asked = l.all()
 	has := b.stands("then")
 	says := strings.Contains(a.words, couldNotBe)
@@ -265,47 +269,50 @@ func buysWhere(t *testing.T, note string, buys aPurchase, card stripetest.Card, 
 func TestANoteStaysUntilSomethingBiggerIsBought(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC16, PAY-AC25, PAY-AC32, PAY-R8, PAY-R14, design E7, E30, E33, Q7
 	t.Parallel()
 	for note, all := range buysOver {
-		for what, buys := range all {
-			for how, card := range map[string]stripetest.Card{"paid": stripetest.Good, "the bank says no": stripetest.Refused, "the bank asks": stripetest.Asks} {
-				t.Run(what+" over "+note+", "+how, func(t *testing.T) {
-					t.Parallel()
+		for how, card := range map[string]stripetest.Card{"paid": stripetest.Good, "the bank says no": stripetest.Refused, "the bank asks": stripetest.Asks} {
+			t.Run(note+", "+how, func(t *testing.T) {
+				t.Parallel()
+				c := hasNoted(t, note, card)
+				c.stopped()
+				for what, buys := range all {
 					var asked []string
-					t.Run("nothing goes wrong", func(t *testing.T) { asked = buysWhere(t, note, buys, card, 0, true) })
+					t.Run(what+", nothing goes wrong", func(t *testing.T) { asked = buysWhere(t, c, note, buys, card, 0, true) })
 					if len(asked) == 0 {
 						t.Fatal("Stripe was asked to change nothing, so this tests nothing")
 					}
 					for n := range asked {
 						for wrong, refuses := range map[string]bool{"refused from request %d on": true, "answer %d is lost": false} {
-							t.Run(fmt.Sprintf(wrong, n+1), func(t *testing.T) {
+							t.Run(fmt.Sprintf(what+", "+wrong, n+1), func(t *testing.T) {
 								t.Parallel()
-								buysWhere(t, note, buys, card, n+1, refuses)
+								buysWhere(t, c, note, buys, card, n+1, refuses)
 							})
 						}
 					}
-					for when, off := range map[string]bool{"killed": false, "killed, and off until after the 1st": true} {
-						t.Run(when, func(t *testing.T) {
-							t.Parallel()
-							killedAtEach(t, func(t *testing.T) *counter { return hasNoted(t, note, card) },
-								func(c *counter) { _ = buys.does(c, c.owner()) },
-								func(c *counter) {
-									b := buyer(c, eachNote[note], buys)
-									has := b.stands("at the kill")
-									if off {
-										b.isOffOverThe1st(has)
-										return
-									}
-									b.goesOn()
-									b.passes(25 * time.Hour)
-									b.goesOn()
-									b.ends(has)
-								})
-						})
+					from := "" // until it is asked for, nothing depends on the bank
+					if card != stripetest.Good {
+						from = thePurchase
 					}
-				})
-			}
+					t.Run(what+", killed", func(t *testing.T) {
+						t.Parallel()
+						killedFrom(t, from, c.again, func(c *counter) { _ = buys.does(c, c.owner()) }, func(c *counter) {
+							off := buyer(c.again(c.t), eachNote[note], buys) // until after the 1st
+							off.isOffOverThe1st(off.stands("at the kill, and off"))
+							b := buyer(c, eachNote[note], buys)
+							has := b.stands("at the kill")
+							b.goesOn()
+							b.passes(25 * time.Hour)
+							b.goesOn()
+							b.ends(has)
+						})
+					})
+				}
+			})
 		}
 	}
 }
+
+// thePurchase is the request that buys, as path.Match takes it.
+const thePurchase = "/v1/subscriptions/*"
 
 // TestSomethingBiggerIsConfirmedOverANote: until it is, the note stays, and then it goes. The schedule still has the former
 // price for the month that runs then (tried on 2026-12-28): whoever copies that takes away what was bought. Where the program is off from
