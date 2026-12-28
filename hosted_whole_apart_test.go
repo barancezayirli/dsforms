@@ -140,7 +140,8 @@ func TestWhatOnePaysIsNothingToAnother(t *testing.T) { // PAY-R14, PAY-R5, PAY-A
 
 	// And a form: that of a sum which was named to somebody else takes nothing.
 	huge := c.offers(ada, "huge")
-	if own := c.offers(ben, "huge"); own.today == huge.today {
+	own := c.offers(ben, "huge")
+	if own.today == huge.today {
 		t.Fatal("both are asked for the same sum, so this tests nothing")
 	}
 	c.settled()
@@ -148,7 +149,7 @@ func TestWhatOnePaysIsNothingToAnother(t *testing.T) { // PAY-R14, PAY-R5, PAY-A
 	if is := sameAnswer(asIfAt(ben.post(huge.path, huge.form), c.acme), asIfAt(ben.post(strings.Replace(huge.path, c.acme, neverWas, 1), huge.form), neverWas)); is != "" {
 		t.Errorf("PAY-R5 the button of one, pressed by the owner of the other, is told from one that never was: %s", is)
 	}
-	ben.post(strings.Replace(huge.path, ada.root, ben.root, 1), huge.form)
+	must(t, ben.post(strings.Replace(huge.path, ada.root, ben.root, 1), huge.form), http.StatusOK).saysAll(t, "PAY-AC13 asked again, for what it costs him", dollars(own.today))
 	c.settled()
 	if got := c.billed()[billed:]; len(got) != 0 {
 		t.Errorf("PAY-AC13 with a form that named %d to another, there was taken %v", huge.today, got)

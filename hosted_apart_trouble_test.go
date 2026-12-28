@@ -233,8 +233,8 @@ func TestOneNoticesNothingOfTheTroubleOfAnother(t *testing.T) { // ORG-AC9, ORG-
 					})
 					return all
 				}
-				w.ofOther = nil                                             // it can't be read all the time
-				writes(t, w, 1, "/f/zz-acme-f", chrome, "message=zz-first") // so that Home knows the visitor
+				w.ofOther = nil                                                                      // it can't be read all the time
+				thanked(t, "a message", writes(t, w, 1, "/f/zz-acme-f", chrome, "message=zz-first")) // so that Home knows the visitor
 				back()
 				before := ada()
 				end := sync.OnceFunc(trouble.begin(t, w))

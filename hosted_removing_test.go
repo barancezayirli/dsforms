@@ -134,7 +134,7 @@ func TestAWrongNameDeletesNothing(t *testing.T) { // PAY-AC36, ORG-AC9
 		plainly(ada.lands(ada.post(ada.root+removePage, form))).saysAll(t, "PAY-AC36 with "+what, notItsName)
 	}
 	// The first of two counts, or neither does.
-	ada.post(ada.root+removePage, url.Values{"name": {h.nameOf(h.box), acmeName}})
+	plainly(ada.lands(ada.post(ada.root+removePage, url.Values{"name": {h.nameOf(h.box), acmeName}}))).saysAll(t, "PAY-AC36 with two names", notItsName)
 	// An address that names it is no button.
 	ada.get(ada.root + removePage + "?name=" + url.QueryEscape(acmeName))
 	h.settled()

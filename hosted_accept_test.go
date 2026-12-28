@@ -78,7 +78,11 @@ func TestADeadInviteSaysNothingMore(t *testing.T) { // ORG-AC11, ORG-AC34
 	t.Parallel()
 	h, box := withMail(t)
 	ada := h.as(h.ada, h.acme)
-	links := map[string]string{"never there": "/invite/" + strings.Repeat("0123456789abcdef", 4), "of no shape": "/invite/zzz", "of letters that need care": "/invite/%3Cb%3E%00"}
+	// This one first: a week later all the others would be too old as well, whatever became of them.
+	tooOld := h.invited(box, ada, "old@people.example", "member")
+	h.later(7*24*time.Hour + time.Minute)
+	ada = h.as(h.ada, h.acme)
+	links := map[string]string{"too old": tooOld, "never there": "/invite/" + strings.Repeat("0123456789abcdef", 4), "of no shape": "/invite/zzz", "of letters that need care": "/invite/%3Cb%3E%00"}
 	links["used"] = h.invited(box, ada, h.jon.Username, "member")
 	jon := h.as(h.jon, h.acme)
 	jon.press(jon.opens(links["used"]), "Join", nil)
@@ -86,8 +90,6 @@ func TestADeadInviteSaysNothingMore(t *testing.T) { // ORG-AC11, ORG-AC34
 	h.invited(box, ada, ivy, "member")
 	links["taken back"] = h.invited(box, ada, "eve@people.example", "member")
 	ada.sendsTo("/members/invites/"+h.inviteOf(h.acme, "eve@people.example").ID+"/back", nil)
-	links["too old"] = h.invited(box, ada, "old@people.example", "member")
-	h.later(7*24*time.Hour + time.Minute)
 
 	for who, browser := range map[string]func() *visitor{"signed out": h.browser, "signed in": func() *visitor { return h.as(h.ben, h.box) }} {
 		var first answer

@@ -171,7 +171,7 @@ func TestWhoEndsWhoseTokensAndApps(t *testing.T) { // ORG-AC15, ORG-R7, E1
 		// Everybody's is ended, before the next of them gets a set.
 		for one, c := range have {
 			if ada := s.as(s.ada, s.acme); !slices.Contains(may, one) {
-				ada.post(ada.root+c.end, nil)
+				must(t, ada.post(ada.root+c.end, nil), http.StatusSeeOther)
 			}
 		}
 	}
