@@ -66,7 +66,7 @@ func TestAnInstallIsTheSameWithTheSettingsOfStripe(t *testing.T) { // PAY-AC42, 
 		eachPageOf(t, v, one, func(path, _ string, a answer) {
 			pages[path] = fmt.Sprint(a.status, " ", a.to)
 			if a.elements != nil { // a file that is downloaded has the time in it
-				pages[path] += ofEachAnswer.ReplaceAllString(a.body, "")
+				pages[path] += ofEachAnswer.ReplaceAllString(withoutAges(a.body), "")
 			}
 		})
 		what := fmt.Sprintf("an install with %d settings of Stripe", len(set))

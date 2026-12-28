@@ -25,6 +25,40 @@ const neverWas = "Zk3Wq9TnBx"
 // noOrganization are ids with characters that no organization has, as an address writes them.
 var noOrganization = []string{"a%20b", "..", "%2e%2e", "a%2fb", "..%2fservice", "a%00", "a%0a", "a.db", "caf%c3%a9", "%3Cscript%3E", strings.Repeat("a", 65), "a;b", "%ff"}
 
+// anAge is how long ago something was, where a page says it of a message (handler.Age): alone in its place, with what stands
+// before it. The "7d" of a link to seven days is none.
+var anAge = regexp.MustCompile(`(<span class="dim nowrap">|<div class="dim">|</bdi> · |>oldest )(?:just now|\d+[mhd])(</)`)
+
+// withoutAges is a page without the ages alone, for two that are asked for one after the other: their places and all else of
+// a row stay, so that a row that is another one, or stands elsewhere, is still a difference.
+func withoutAges(body string) string { return anAge.ReplaceAllString(body, "${1}${2}") }
+
+// TestAnAgeAloneIsNoDifference between two pages, and all else of a row is one.
+func TestAnAgeAloneIsNoDifference(t *testing.T) {
+	t.Parallel()
+	const held, week = `<bdi title="Contact">Contact</bdi> · 2m</div><div>oldest 2m</div>`, `<a href="/admin?range=7">7d</a>`
+	row := func(age, says string) string {
+		return `<a class="recent-row"><span class="dim nowrap">` + age + `</span><span>` + says + `</span></a>`
+	}
+	page := withoutAges(row("1m", "A question") + row("3h", "2m") + held + week)
+	if other := withoutAges(row("just now", "A question") + row("4h", "2m") + strings.ReplaceAll(held, "2m", "12d") + week); other != page {
+		t.Errorf("with other ages the page is\n%s\nand not\n%s", other, page)
+	}
+	for what, other := range map[string]string{
+		"another text":              row("1m", "An answer") + row("3h", "2m") + held + week,
+		"a text like an age":        row("1m", "A question") + row("3h", "1m") + held + week,
+		"the rows the other way":    row("3h", "2m") + row("1m", "A question") + held + week,
+		"a row less":                row("1m", "A question") + held + week,
+		"no place for the age":      strings.Replace(row("1m", "A question"), `<span class="dim nowrap">1m</span>`, "", 1) + row("3h", "2m") + held + week,
+		"another number of days":    row("1m", "A question") + row("3h", "2m") + held + strings.Replace(week, "7d", "30d", 1),
+		"a word in the age's place": row("soon", "A question") + row("3h", "2m") + held + week,
+	} {
+		if withoutAges(other) == page {
+			t.Errorf("%s is no difference", what)
+		}
+	}
+}
+
 // sameAnswer says in what two answers differ, or "".
 func sameAnswer(a, b answer) string {
 	header := func(a answer) string {
