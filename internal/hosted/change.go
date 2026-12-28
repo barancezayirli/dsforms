@@ -330,7 +330,7 @@ var (
 	// errWaits is of a change of which nothing can be done until something happens at Stripe.
 	errWaits = errors.New("it waits for Stripe")
 	// errForGood is of one of which Stripe refuses what is left.
-	errForGood = errors.New("Stripe refuses it")
+	errForGood = errors.New("refused by Stripe for good")
 )
 
 // finishOne is finish for one of them.
