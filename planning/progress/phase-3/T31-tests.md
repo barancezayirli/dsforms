@@ -142,7 +142,13 @@ The few cells that always run turn red with each of five: a month that went back
 
 ## The parts on GitHub
 
-Twenty-three, eleven of them slow; the browser job takes longer than any, so that the last four wait for a free place costs nothing. A cell takes about half a second of a part there for each second of processor time with `-race` here. With that measure each part stays under eight minutes; what they really take shows with the first run there. `TestSlow_WhatIsChosenWhileAPaymentIsMissing` is two tests now, by Stripe there or away, with every cell as it was. A cell in which a choice waits for Stripe no longer waits out the minute in which it is asked again (`settledButForStripe`).
+Thirty-four, twenty-one of them slow; 20 jobs run at once, and the browser job begins first. Run 52211150643 (feature/phase-3, T27 merged) had four parts stopped after fifteen minutes. What it was:
+
+- Each request of the pages' driver in `internal/hosted` made accounts of its own, and each went on sweeping every hour for all the months that a test lets go by. A program has one now, which sweeps nothing (`unswept`). What is bought anew over an old mending: 13 seconds of processor time instead of 101.
+- The wishes that are stopped at each request (T27 J1, K2) are slow tests now, in four; the cells without a stop still always run.
+- The tables of the root were 322 of 796 cells far. They are dealt out in even shares (`support.Share`), and `TestEachShareOfATableHasItsTest` holds each cell to one share and each share to a test. Of the grid of the turn the biggest third is in two: what went back, and what was lost at the bank.
+
+Every cell is as it was: 864 of the wishes and 1265 of the root's tables have the same names before and after. A second of processor time here without `-race` is 6 seconds of a part there in `internal/hosted`, and 13 in the root's slow tables. So each part should take seven to nine minutes, and all of it about eighteen. A cell in which a choice waits for Stripe doesn't wait out the minute in which it is asked again (`settledButForStripe`).
 
 ## Still to come, with the tasks that are merged later
 

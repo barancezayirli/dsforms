@@ -188,8 +188,8 @@ func TestAWishForTheNextMonthOutlivesTheMending(t *testing.T) { // PAY-R13, PAY-
 	}
 }
 
-// TestStoppedWhileAWishWaitsForTheNextMonth, at each request of the mending: both are done, once.
-func TestStoppedWhileAWishWaitsForTheNextMonth(t *testing.T) { // PAY-AC14, PAY-AC32, PAY-R13, T27 J1
+// TestSlow_StoppedWhileAWishWaitsForTheNextMonth, at each request of the mending: both are done, once.
+func TestSlow_StoppedWhileAWishWaitsForTheNextMonth(t *testing.T) { // PAY-AC14, PAY-AC32, PAY-R13, T27 J1
 	t.Parallel()
 	for name, w := range wishes {
 		for _, offSale := range []bool{false, true} {
@@ -234,13 +234,15 @@ func boughtAnew(noted []string) func(t *testing.T) ready {
 	}
 }
 
+var wishesAnew = map[string]struct{ noted, may []string }{
+	"cancelled": {}, "a smaller plan": {[]string{"small", "mail"}, []string{"small"}}, "Email stopped": {[]string{"big"}, []string{"big"}},
+}
+
 // TestAWishStaysWhereAnOlderMonthHadTheSamePlan: Big went back in March, and that says nothing of the Big
 // that was bought in April. Only Email is taken out, and what was chosen for May stays.
 func TestAWishStaysWhereAnOlderMonthHadTheSamePlan(t *testing.T) { // PAY-R13, PAY-AC14, PAY-AC29, PAY-AC30, design E28, E30, T27 J1
 	t.Parallel()
-	for name, tc := range map[string]struct{ noted, may []string }{
-		"cancelled": {}, "a smaller plan": {[]string{"small", "mail"}, []string{"small"}}, "Email stopped": {[]string{"big"}, []string{"big"}},
-	} {
+	for name, tc := range wishesAnew {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			x := boughtAnew(tc.noted)(t)
@@ -250,7 +252,14 @@ func TestAWishStaysWhereAnOlderMonthHadTheSamePlan(t *testing.T) { // PAY-R13, P
 			x.is("design E28 with Email given back it has", x.gets(0), has([]string{"big"}))
 			x.isMended(x.r, "T27 J1", []string{"big"}, tc.may, 1100+all[len(all)-2])
 		})
-		t.Run(name+", stopped", func(t *testing.T) {
+	}
+}
+
+// TestSlow_StoppedWhereAnOlderMonthHadTheSamePlan is that with the program stopped at each request.
+func TestSlow_StoppedWhereAnOlderMonthHadTheSamePlan(t *testing.T) { // PAY-R13, PAY-AC14, PAY-AC29, PAY-AC30, design E28, E30, T27 J1
+	t.Parallel()
+	for name, tc := range wishesAnew {
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			atEachStop(t, boughtAnew(tc.noted), func(_ *testing.T, stopped string, r *running, x ready) {
 				all := x.sums(x.customer)
