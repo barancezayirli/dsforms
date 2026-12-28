@@ -10,8 +10,7 @@ import (
 )
 
 // What somebody does by hand at Stripe, as the real one answered on 2026-12-27: an end for a later
-// month, a month that is given up, a customer that is
-// deleted. A discount follows Stripe's own pages.
+// month, a month that is given up, a customer that is deleted, a discount.
 
 // theFirst is the turn of that month at Stripe.
 func theFirst(m time.Month) time.Time { return time.Date(2027, m, 1, 10, 0, 0, 0, time.UTC) }
@@ -63,26 +62,55 @@ func TestAnEndForALaterMonth(t *testing.T) { // PAY-AC14, phase 3 M1
 	}
 }
 
-func TestWhatWasNotTriedOfAnEndFailsTheTest(t *testing.T) { // phase 3 M1
+// TestAnEndForALaterMonthIsTakenBack, by itself and with the end of the month put over it: it goes on.
+func TestAnEndForALaterMonthIsTakenBack(t *testing.T) { // PAY-AC14, phase 3 M1
+	t.Parallel()
+	for name, over := range map[string]bool{"by itself": false, "with the end of the month over it": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := New(t)
+			s.Advance(theFirst(time.March))
+			_, price := s.Sells("Harbour", 1100, nil)
+			_, sub := s.Bought("org-a", Good, price)
+			s.Does("POST", "subscriptions/"+sub, "cancel_at", fmt.Sprint(theFirst(time.May).Unix()))
+			if over {
+				s.Does("POST", "subscriptions/"+sub, "cancel_at_period_end", "true")
+			}
+			is := s.Does("POST", "subscriptions/"+sub, "cancel_at_period_end", "false")
+			if is["status"] != "active" || is["cancel_at"] != nil || is["cancel_at_period_end"] != false {
+				t.Errorf("it is %v, ends at %v, at the end of the month: %v, want no end", is["status"], is["cancel_at"], is["cancel_at_period_end"])
+			}
+			s.Advance(theFirst(time.June).Add(2 * time.Hour))
+			if is := s.Does("GET", "subscriptions/"+sub); is["status"] != "active" || len(ofIt(s, "invoices", sub)) != 4 {
+				t.Errorf("in June it is %v with %d invoices, want active with 4", is["status"], len(ofIt(s, "invoices", sub)))
+			}
+		})
+	}
+}
+
+func TestWhatWasNotTriedFailsTheTest(t *testing.T) { // phase 3 M1
 	t.Parallel()
 	early, june := fmt.Sprint(theFirst(time.March).AddDate(0, 0, 9).Unix()), fmt.Sprint(theFirst(time.June).Unix())
 	for _, one := range []struct {
-		name string
-		does func(s *Stripe, sub string)
+		name, says string
+		does       func(s *Stripe, sub string)
 	}{
-		{"an end within the month", func(s *Stripe, sub string) { s.Does("POST", "subscriptions/"+sub, "cancel_at", early) }},
-		{"an end with a change", func(s *Stripe, sub string) {
+		{"an end within the month", "for the end of the month or later", func(s *Stripe, sub string) { s.Does("POST", "subscriptions/"+sub, "cancel_at", early) }},
+		{"an end with a change", "by itself", func(s *Stripe, sub string) {
 			s.Does("POST", "subscriptions/"+sub, "cancel_at", june, "cancel_at_period_end", "true")
 		}},
-		{"a later end that is taken back", func(s *Stripe, sub string) {
-			s.Does("POST", "subscriptions/"+sub, "cancel_at", june)
-			s.Does("POST", "subscriptions/"+sub, "cancel_at_period_end", "false")
+		{"a discount on more than one line", "with one line", func(s *Stripe, _ string) {
+			_, plan := s.Sells("Lake", 1200, nil)
+			_, more := s.Sells("Mail", 700, nil)
+			_, both := s.Bought("org-b", Good, plan, more)
+			s.Discounts(both, 400)
+			s.Advance(theFirst(time.April).Add(2 * time.Hour))
 		}},
-		{"a schedule over a later end", func(s *Stripe, sub string) {
+		{"a schedule over a later end", "over an end in a later month", func(s *Stripe, sub string) {
 			s.Does("POST", "subscriptions/"+sub, "cancel_at", june)
 			s.Does("POST", "subscription_schedules", "from_subscription", sub)
 		}},
-		{"an end within a later month", func(s *Stripe, sub string) {
+		{"an end within a later month", "a short one", func(s *Stripe, sub string) {
 			s.Does("POST", "subscriptions/"+sub, "cancel_at", fmt.Sprint(theFirst(time.April).AddDate(0, 0, 9).Unix()))
 			s.Advance(theFirst(time.April))
 		}},
@@ -94,8 +122,8 @@ func TestWhatWasNotTriedOfAnEndFailsTheTest(t *testing.T) { // phase 3 M1
 			s.Advance(theFirst(time.March))
 			_, price := s.Sells("Harbour", 1100, nil)
 			_, sub := s.Bought("org-a", Good, price)
-			if one.does(s, sub); len(w.said) == 0 {
-				t.Error("nothing was said")
+			if one.does(s, sub); !strings.Contains(fmt.Sprint(w.said), one.says) {
+				t.Errorf("it says %q, want something of %q", w.said, one.says)
 			}
 		})
 	}
@@ -206,19 +234,26 @@ func TestADiscountIsTakenOffEachMonth(t *testing.T) { // phase 3 M8
 	s.Advance(theFirst(time.March))
 	_, price := s.Sells("Harbour", 1100, nil)
 	_, sub := s.Bought("org-a", Good, price)
-	s.Discounts(sub, 400)
+	s.Discounts(sub, 550)
 	s.Advance(theFirst(time.May).Add(2 * time.Hour))
 	all := ofIt(s, "invoices", sub)
 	if len(all) != 3 {
 		t.Fatalf("there are %d invoices, want 3", len(all))
 	}
-	for n, off := range []float64{400, 400, 0} { // the newest first
+	for n, off := range []float64{550, 550, 0} { // the newest first
 		i := all[n].(map[string]any)
-		line := i["lines"].(map[string]any)["data"].([]any)[0].(map[string]any)["amount"]
-		var says float64
-		rows, _ := i["total_discount_amounts"].([]any)
-		for _, row := range rows {
-			says += row.(map[string]any)["amount"].(float64)
+		first := i["lines"].(map[string]any)["data"].([]any)[0].(map[string]any)
+		line := first["amount"]
+		said := func(rows any) (cents float64) {
+			all, _ := rows.([]any)
+			for _, row := range all {
+				cents += row.(map[string]any)["amount"].(float64)
+			}
+			return cents
+		}
+		says := said(i["total_discount_amounts"])
+		if of := said(first["discount_amounts"]); of != off || i["starting_balance"] != 0.0 || i["ending_balance"] != 0.0 {
+			t.Errorf("invoice %d has a line that says %v was taken off, want %v, and a balance of %v before and %v after, want none", n, of, off, i["starting_balance"], i["ending_balance"])
 		}
 		if line != 1100.0 || i["subtotal"] != 1100.0 || i["total"] != 1100-off || i["amount_paid"] != 1100-off || says != off {
 			t.Errorf("invoice %d has a line of %v, %v before and %v after the discount, %v paid, and says %v was taken off", n, line, i["subtotal"], i["total"], i["amount_paid"], says)

@@ -369,7 +369,7 @@ func makePortal(r request) (any, *refusal) {
 func openPortal(r request) (any, *refusal) {
 	s := r.s
 	c, no := s.one("customer", r.get("customer"), "customer")
-	if no == nil && c["deleted"] == true { // taken to be as for a payment page: not tried
+	if no == nil && c["deleted"] == true { // as for a payment page (tried on 2026-12-27)
 		no = missing("customer", r.get("customer"))
 	}
 	if no != nil {
