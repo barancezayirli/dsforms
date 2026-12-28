@@ -158,7 +158,7 @@ func (b *Background) askAll(ctx context.Context, organization string, reason why
 		missing = errors.Join(missing, more, err)
 	}
 	var taken []string
-	wrote, finished := b.finish(ctx, organization, &taken)
+	wrote, finished := b.finish(ctx, organization, reason.listed != nil, &taken)
 	// Whether a look after it failed, which no row keeps.
 	var unseen error
 	if wrote {

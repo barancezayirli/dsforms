@@ -193,7 +193,7 @@ func (o *Organization) writeDown(t terms, change service.PaidChange) error {
 	// refuse it, or it would be noted over the plan.
 	if was := t.change; was.Kind == service.ChangeMore && was.Page == "" && was.Key != change.Key &&
 		(change.Kind != service.ChangeMore || !samePrices(change.Prices, was.Prices)) {
-		chosen, _, err := o.Main.ChangeTried(o.ID, was.Key)
+		chosen, _, _, err := o.Main.ChangeTried(o.ID, was.Key)
 		if err != nil {
 			return err
 		}
@@ -285,7 +285,7 @@ func (o *Organization) offerHolds(sent string, t terms, id string, price *pay.Pr
 // read, in its turn. It says whether it asked Stripe to change something. taken gets the key of
 // a change that Stripe has just taken: it stays noted until a look after that has succeeded, and
 // the page says meanwhile that it is being confirmed.
-func (b *Background) finish(ctx context.Context, organization string, taken *[]string) (wrote bool, err error) {
+func (b *Background) finish(ctx context.Context, organization string, night bool, taken *[]string) (wrote bool, err error) {
 	read, err := b.o.Main.PaidChange(organization)
 	if err != nil || read.Key == "" {
 		return false, err
@@ -303,6 +303,17 @@ func (b *Background) finish(ctx context.Context, organization string, taken *[]s
 		}
 		if change.Kind == service.ChangeUnread || change.Kind == service.ChangeDenied {
 			continue
+		}
+		// The night looks at some of them also without that, and tries nothing that was put off: a
+		// round has just tried what is due.
+		if night {
+			switch _, _, due, err := b.o.Main.ChangeTried(organization, change.Key); {
+			case err != nil:
+				failed = append(failed, err)
+				continue
+			case due.After(b.now()):
+				continue
+			}
 		}
 		did, err := b.finishOne(ctx, organization, kept, change, taken)
 		forGood := refused(err) || errors.Is(err, errForGood)
@@ -415,7 +426,7 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 		// Of one that was just pressed, and that the bank was not asked about, nothing says yet
 		// that Stripe won't have it: what was noted before is not noted over it.
 		if change.Page == "" && sub.Waiting == nil && b.now().Before(change.Turn) {
-			chosen, _, err := b.o.Main.ChangeTried(organization, change.Key)
+			chosen, _, _, err := b.o.Main.ChangeTried(organization, change.Key)
 			if err != nil || b.now().Sub(chosen) < stillOnItsWay {
 				return false, err
 			}

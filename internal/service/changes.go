@@ -194,18 +194,18 @@ func (m *Main) PaidChangeOver(organization, key string) error {
 	return nil
 }
 
-// ChangeTried is when the one with this key was first kept, and how often it couldn't be
-// finished since it is of its kind. Zero where there is none such.
-func (m *Main) ChangeTried(organization, key string) (chosen time.Time, tried int, err error) {
-	var at int64
-	err = m.db.QueryRow("SELECT chosen_at, tried FROM changes WHERE organization_id = ? AND key = ? LIMIT 1", organization, key).Scan(&at, &tried)
+// ChangeTried is when the one with this key was first kept, how often it couldn't be finished
+// since it is of its kind, and when it is due again. Zero where there is none such.
+func (m *Main) ChangeTried(organization, key string) (chosen time.Time, tried int, due time.Time, err error) {
+	var at, next int64
+	err = m.db.QueryRow("SELECT chosen_at, tried, due FROM changes WHERE organization_id = ? AND key = ? LIMIT 1", organization, key).Scan(&at, &tried, &next)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		return time.Time{}, 0, nil
+		return time.Time{}, 0, time.Time{}, nil
 	case err != nil:
-		return time.Time{}, 0, fmt.Errorf("read how often a change was tried: %w", err)
+		return time.Time{}, 0, time.Time{}, fmt.Errorf("read how often a change was tried: %w", err)
 	}
-	return fromNanos(at), tried, nil
+	return fromNanos(at), tried, fromNanos(next), nil
 }
 
 // PutOffChange notes that the one with this key couldn't be finished, and is due again at due.

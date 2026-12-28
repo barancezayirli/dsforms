@@ -13,14 +13,14 @@ import (
 var tryGaps = []time.Duration{45 * time.Second, 2 * time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour}
 
 const (
-	// refusedAfter is the gap of what Stripe refuses for good: once a night is enough.
-	refusedAfter = 24 * time.Hour
 	// stillOnItsWay is how long a bigger plan can be on its way to Stripe unanswered. Before it
 	// is over, one that Stripe doesn't show was not "never asked".
 	stillOnItsWay = time.Minute
 	// What was chosen has to be at Stripe before the month turns there. From lastHours before
 	// that no gap is longer than nearTurn, and in the lastHour it is tried at every round.
-	lastHours, nearTurn = 12 * time.Hour, 5 * time.Minute
+	// nearTurn leaves room for the round that finds it due, so that it is tried within five
+	// minutes.
+	lastHours, nearTurn = 12 * time.Hour, 5*time.Minute - 45*time.Second
 	lastHour            = time.Hour
 )
 
@@ -43,8 +43,8 @@ func seldom(tried int, err error) error {
 
 // dueAgain is when something that has been tried so often is tried again.
 func (b *Background) dueAgain(tried int, forGood bool) time.Time {
-	if forGood {
-		return b.now().Add(refusedAfter)
+	if forGood { // once a night is enough
+		return nextRound(b.now())
 	}
 	return b.now().Add(tryGaps[min(tried, len(tryGaps)-1)])
 }
@@ -58,7 +58,7 @@ func (b *Background) putOffChange(organization string, change service.PaidChange
 	if change.Page != "" && change.Until.After(now) || change.Kind == service.ChangeHeld && change.Turn.After(now) {
 		return 0, nil
 	}
-	chosen, tried, err := b.o.Main.ChangeTried(organization, change.Key)
+	chosen, tried, _, err := b.o.Main.ChangeTried(organization, change.Key)
 	if err != nil {
 		return 0, err
 	}
