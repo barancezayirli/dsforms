@@ -106,7 +106,7 @@ func (o *Organization) Billing(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	d.PageData = o.knowing(t.standing).Shell(w, r, "Plan", "plan")
+	d.PageData = o.knowing(t.standing).underPlan(w, r, "Payment and invoices")
 	o.Render(w, "plan_billing.html", d)
 }
 

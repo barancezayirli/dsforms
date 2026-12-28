@@ -230,7 +230,7 @@ func (o *Organization) toPlan(w http.ResponseWriter, r *http.Request) {
 // extraData is the page of an extra before anything is said on it.
 func (o *Organization) extraData(w http.ResponseWriter, r *http.Request, x service.Extra) handler.ExtraData {
 	title := "Add " + o.word(x)
-	return handler.ExtraData{PageData: o.Shell(w, r, title, "plan"), Action: o.extraPath(x.ID),
+	return handler.ExtraData{PageData: o.underPlan(w, r, title), Action: o.extraPath(x.ID),
 		Cancel: o.Root + "/admin/plan", CardAction: o.extraPath(x.ID) + "/card"}
 }
 
@@ -506,6 +506,10 @@ func (o *Organization) StopExtra(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	one, has := t.theirs(id)
+	if !t.over && t.standing.State == pay.Late { // whatever became of the extra
+		o.back(w, r, o.Root+"/admin/plan", "error", paymentMissing)
+		return
+	}
 	if !has || t.ends(one) || t.standing.State != pay.Active {
 		o.toPlan(w, r)
 		return
@@ -515,7 +519,7 @@ func (o *Organization) StopExtra(w http.ResponseWriter, r *http.Request) {
 		o.Broke(w, err)
 		return
 	}
-	o.Render(w, "ask.html", handler.AskData{PageData: o.Shell(w, r, handler.Unmarked(ask.Title), "plan"), Question: ask,
+	o.Render(w, "ask.html", handler.AskData{PageData: o.underPlan(w, r, handler.Unmarked(ask.Title)), Question: ask,
 		Below: "plan/extras/" + one.extra.ID + "/stop", Back: "plan"})
 }
 
@@ -550,6 +554,10 @@ func (o *Organization) extraPress(w http.ResponseWriter, r *http.Request, id str
 // month, or goes on after all.
 func (o *Organization) stopOrKeep(ctx context.Context, w http.ResponseWriter, r *http.Request, t terms, id string, stop bool) {
 	one, has := t.theirs(id)
+	if !t.over && t.standing.State == pay.Late { // whatever became of the extra
+		o.back(w, r, o.Root+"/admin/plan", "error", paymentMissing)
+		return
+	}
 	if !has || t.ends(one) == stop || t.standing.State != pay.Active || t.unfinished() {
 		o.toPlan(w, r)
 		return

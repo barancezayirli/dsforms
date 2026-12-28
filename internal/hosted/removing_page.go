@@ -151,7 +151,16 @@ func (o *Organization) goes() (lines []string, err error) {
 	}
 	line(has.Forms, "form", "forms", has.Messages, "message", "messages", "and")
 	line(has.Waitlists, "waitlist", "waitlists", people, "person on it", "people on it", "and")
-	if len(members) > 1 {
+	// Of one person it is named where they have a token or a connected app here to lose.
+	with := len(members) > 1
+	if len(members) == 1 {
+		tokens, apps, err := o.Main.TokensFor(o.ID, members[0].UserID)
+		if err != nil {
+			return nil, err
+		}
+		with = len(tokens)+len(apps) > 0
+	}
+	if with {
 		lines = append(lines, "Access for "+counted(len(members), "member", "members")+" and their agents")
 	}
 	return lines, nil
