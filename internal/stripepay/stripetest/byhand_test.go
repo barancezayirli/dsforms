@@ -2,6 +2,7 @@ package stripetest
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -150,14 +151,21 @@ func TestWhatWasNotTriedFailsTheTest(t *testing.T) { // phase 3 M1
 			s.Advance(theFirst(time.April))
 		}},
 		{"a tax code", "the tax code", func(s *Stripe, _ string) { s.Does("POST", "products", "name", "Lake", "tax_code", "txcd_madeup") }},
-		{"a tax code that is taken off what nobody bought", "never sold", func(s *Stripe, _ string) {
-			product, _ := s.Sells("Lake", 1200, nil)
-			s.Does("POST", "products/"+product, "tax_code", "")
-		}},
-		{"another tax code of what a page is open for", "a payment page was opened for", func(s *Stripe, _ string) {
+		{"a page for what has another tax code since", "to pay on a page", func(s *Stripe, _ string) {
 			product, price := s.Sells("Lake", 1200, nil)
-			pageFor(s, price)
+			page := pageFor(s, price)["url"].(string)
 			s.Does("POST", "products/"+product, "tax_code", Untaxed)
+			if err := s.Pays(page, Good); err != nil {
+				panic(err)
+			}
+		}},
+		{"the turn to what has another tax code since", "the turn to a product", func(s *Stripe, sub string) {
+			product, price := s.Sells("Lake", 700, nil)
+			if k, body := s.noting(sub, "a key", price); k != 200 {
+				panic(body)
+			}
+			s.Does("POST", "products/"+product, "tax_code", Untaxed)
+			s.Advance(theFirst(time.April))
 		}},
 		{"what was sold and never had a tax code", "was sold", func(s *Stripe, sub string) {
 			of := s.Does("GET", "subscriptions/"+sub)["items"].(map[string]any)["data"].([]any)[0].(map[string]any)
@@ -379,11 +387,7 @@ func TestASubscriptionDoesNotGetWhatIsNotSold(t *testing.T) { // PAY-AC13, PAY-R
 			is("refused,", has, 1)
 
 			k := s.Does("POST", "subscription_schedules", "from_subscription", sub)
-			first := k["phases"].([]any)[0].(map[string]any)
-			at := func(name string) string { return fmt.Sprintf("%.0f", first[name]) }
-			refused("a note for the 1st:", "Invalid phases[1].items[0]: "+wrong, "note", "subscription_schedules/"+k["id"].(string), "end_behavior", "release",
-				"phases[0][start_date]", at("start_date"), "phases[0][end_date]", at("end_date"), "phases[0][proration_behavior]", "none", "phases[0][items][0][price]", has, "phases[0][items][0][quantity]", "1",
-				"phases[1][proration_behavior]", "none", "phases[1][duration][interval]", "month", "phases[1][duration][interval_count]", "1", "phases[1][items][0][price]", price, "phases[1][items][0][quantity]", "1")
+			refused("a note for the 1st:", "Invalid phases[1].items[0]: "+wrong, "note", "subscription_schedules/"+k["id"].(string), phasesTo(k, price)...)
 			if now := s.Does("GET", "subscription_schedules/"+k["id"].(string)); fmt.Sprint(now) != fmt.Sprint(k) {
 				t.Errorf("refused, the schedule is %v, want it as it was made: %v", now, k)
 			}
@@ -402,6 +406,114 @@ func TestASubscriptionDoesNotGetWhatIsNotSold(t *testing.T) { // PAY-AC13, PAY-R
 			}
 			is("mended", price, 3)
 		})
+	}
+}
+
+// phasesTo are those of ours for a schedule: this month as it is, and one with this price.
+func phasesTo(schedule map[string]any, price string) []string {
+	first := schedule["phases"].([]any)[0].(map[string]any)
+	at := func(name string) string { return fmt.Sprintf("%.0f", first[name]) }
+	return []string{"end_behavior", "release",
+		"phases[0][start_date]", at("start_date"), "phases[0][end_date]", at("end_date"), "phases[0][proration_behavior]", "none", "phases[0][items][0][price]", first["items"].([]any)[0].(map[string]any)["price"].(string), "phases[0][items][0][quantity]", "1",
+		"phases[1][proration_behavior]", "none", "phases[1][duration][interval]", "month", "phases[1][duration][interval_count]", "1", "phases[1][items][0][price]", price, "phases[1][items][0][quantity]", "1"}
+}
+
+// noting makes a schedule where there is none, and asks for the phases of ours to this price.
+func (s *Stripe) noting(sub, key, price string) (status int, body string) {
+	s.t.Helper()
+	id, _ := s.Does("GET", "subscriptions/"+sub)["schedule"].(string)
+	if id == "" {
+		id = s.Does("POST", "subscription_schedules", "from_subscription", sub)["id"].(string)
+	}
+	status, body, err := try(context.Background(), s, "POST", "/v1/subscription_schedules/"+id, key, phasesTo(s.Does("GET", "subscription_schedules/"+id), price)...)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return status, body
+}
+
+// TestANotedEndOutlivesARefusedSchedule that is made over it, and is gone only once our phases are taken.
+func TestANotedEndOutlivesARefusedSchedule(t *testing.T) { // PAY-AC14, design E30, phase 3 Q7, tried on 2026-12-28
+	t.Parallel()
+	made := func(t *testing.T) (s *Stripe, product, price, sub string) {
+		s = New(t)
+		s.Advance(theFirst(time.March))
+		_, has := s.Sells("Lake", 3300, nil)
+		product, price = s.Sells("Harbour", 1100, nil)
+		_, sub = s.Bought("org-a", Good, has)
+		s.NeverTaxed(product)
+		s.Does("POST", "subscriptions/"+sub, "cancel_at_period_end", "true")
+		if status, body := s.noting(sub, "a key", price); status != 400 {
+			t.Fatalf("it is answered %d, want 400: %s", status, body)
+		}
+		return s, product, price, sub
+	}
+	t.Run("nobody asks again", func(t *testing.T) {
+		t.Parallel()
+		s, _, _, sub := made(t)
+		is := s.Does("GET", "subscriptions/"+sub)
+		k := s.Does("GET", "subscription_schedules/"+is["schedule"].(string))
+		if is["cancel_at"] != float64(theFirst(time.April).Unix()) || is["cancel_at_period_end"] != false || k["status"] != "active" || k["end_behavior"] != "cancel" || len(k["phases"].([]any)) != 1 {
+			t.Errorf("it ends at %v (%v), with a schedule %v, %v, of %v, want the end as it was and one phase up to it", is["cancel_at"], is["cancel_at_period_end"], k["status"], k["end_behavior"], k["phases"])
+		}
+		s.Advance(theFirst(time.April).Add(2 * time.Hour))
+		if now := s.Does("GET", "subscriptions/"+sub); now["status"] != "canceled" || len(ofIt(s, "invoices", sub)) != 1 {
+			t.Errorf("in April it is %v with %d invoices, want it ended with one", now["status"], len(ofIt(s, "invoices", sub)))
+		}
+	})
+	t.Run("the product is mended", func(t *testing.T) {
+		t.Parallel()
+		s, product, price, sub := made(t)
+		s.Does("POST", "products/"+product, "tax_code", Taxed)
+		if status, _ := s.noting(sub, "a key", price); status != 400 {
+			t.Errorf("by the same key it is answered %d, want the refusal again", status)
+		}
+		if status, body := s.noting(sub, "another", price); status != 200 {
+			t.Errorf("by a new key it is answered %d: %s", status, body)
+		}
+		if is := s.Does("GET", "subscriptions/"+sub); is["cancel_at"] != nil || is["cancel_at_period_end"] != false {
+			t.Errorf("with our phases it ends at %v (%v), want no end", is["cancel_at"], is["cancel_at_period_end"])
+		}
+		s.Advance(theFirst(time.April).Add(2 * time.Hour))
+		if now := s.Does("GET", "subscriptions/"+sub); now["status"] != "active" || len(ofIt(s, "invoices", sub)) != 2 {
+			t.Errorf("in April it is %v with %d invoices, want active with two", now["status"], len(ofIt(s, "invoices", sub)))
+		}
+	})
+}
+
+// TestATaxCodeChangesWhereNobodyHasBought, and the news says what it was: also where a payment page is open for the
+// product, or it is noted for the 1st.
+func TestATaxCodeChangesWhereNobodyHasBought(t *testing.T) { // phase 3 Q7, tried on 2026-12-28
+	t.Parallel()
+	for what, does := range map[string]func(s *Stripe, sub, price string){
+		"never sold": func(*Stripe, string, string) {}, "a page is open": func(s *Stripe, _, price string) { pageFor(s, price) },
+		"it is noted": func(s *Stripe, sub, price string) { s.noting(sub, "a key", price) },
+	} {
+		for _, code := range []string{"", Untaxed} {
+			t.Run(what+", "+code, func(t *testing.T) {
+				t.Parallel()
+				s := New(t)
+				s.Advance(theFirst(time.March))
+				_, has := s.Sells("Lake", 3300, nil)
+				product, price := s.Sells("Harbour", 1100, nil)
+				_, sub := s.Bought("org-a", Good, has)
+				does(s, sub, price)
+				s.Does("POST", "products/"+product, "tax_code", code)
+				if is := s.Does("GET", "products/"+product)["tax_code"]; is != opt(code) {
+					t.Errorf("it has %v, want %q", is, code)
+				}
+				news := s.News()
+				var says struct {
+					Data struct {
+						Was map[string]any `json:"previous_attributes"`
+					}
+				}
+				last := news[len(news)-1]
+				if err := json.Unmarshal(last.Body, &says); err != nil || last.Kind != "product.updated" || says.Data.Was["tax_code"] != Taxed {
+					t.Errorf("the news of it is %s, %v: %s", last.Kind, err, last.Body)
+				}
+			})
+		}
 	}
 }
 

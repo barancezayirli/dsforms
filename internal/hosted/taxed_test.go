@@ -560,3 +560,31 @@ func TestWhatWasNotedBeforeStaysNoted(t *testing.T) { // PAY-AC13, PAY-AC14, des
 		}
 	}
 }
+
+// TestATaxCodeThatIsTakenOffSinceItWasNoted: Stripe lets go of the one of a product that nobody has bought yet, though it
+// is noted for the 1st. That is a mistake like the others, named before the turn, and what is sold and noted stays.
+func TestATaxCodeThatIsTakenOffSinceItWasNoted(t *testing.T) { // PAY-AC3, PAY-R2, PAY-R8, design E13, Q7
+	t.Parallel()
+	whoPays(t, "big", func(t *testing.T, b *buyer) {
+		b.hasNoted("small")
+		was := b.sold()
+		b.changes("small", "tax_code", "")
+		b.hearsAll()
+		b.r.catchesUp()
+		b.r.catchesUp()
+		said := b.hasWritten("Q7 with the tax code taken off", 1)
+		b.names("the email about it:", said, "Something to mend in Stripe", "Small", "tax code")
+		b.saysNothingOfACustomer(said)
+		b.is("Q7 on sale are", b.sold(), was)
+		b.is("Q7 Stripe has", b.stripeHas(), "big; then small")
+		b.theNight()
+		b.hasWritten("Q7 after the night", 1)
+
+		b.changes("small", "tax_code", stripetest.Taxed)
+		b.hearsAll()
+		b.itIs(aprilThe(1, 12, 0))
+		b.is("Q7 mended, on April 1 Stripe has", b.stripeHas(), "small")
+		b.is("Q7 mended, on April 1 on sale are", b.sold(), was)
+		b.hasWritten("Q7 on April 1", 1)
+	})
+}

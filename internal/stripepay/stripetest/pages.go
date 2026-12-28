@@ -33,32 +33,13 @@ func (r request) knowsTax() {
 	}
 }
 
-// taxChanges refuses to take the tax code off a product that Managed Payments has sold. Tried was
-// that with "", and in Stripe's words it is so for each code that Managed Payments doesn't take.
+// taxChanges refuses to have a product that Managed Payments has sold be one that it doesn't take:
+// tried with none and with services in general. One that a payment page is open for, or that is only
+// noted for the 1st, does change. What Stripe does then on that page, and at the turn, was not tried.
 func (r request) taxChanges(product obj) *refusal {
 	r.knowsTax()
-	if r.get("tax_code") == Taxed {
-		return nil
-	}
-	if r.s.wasSold(product) {
+	if r.get("tax_code") != Taxed && r.s.wasSold(product) {
 		return bad("This product's tax code cannot be updated to a Managed Payments ineligible code because the product has already been used with Managed Payments.")
-	}
-	if r.get("tax_code") == "" {
-		r.s.t.Errorf("stripetest: to take the tax code off a product that was never sold was not tried")
-	}
-	for _, price := range r.s.all("price", func(o obj) bool { return o["product"] == product["id"] }) {
-		for _, page := range r.s.all("checkout.session", nil) {
-			if prices, _ := page["_prices"].([]string); slices.Contains(prices, text(price["id"])) {
-				r.s.t.Errorf("stripetest: another tax code was not tried for a product that a payment page was opened for and nobody has bought")
-			}
-		}
-		for _, k := range r.s.all("subscription_schedule", nil) {
-			for _, phase := range k["phases"].([]obj) {
-				if slices.ContainsFunc(phase["items"].([]obj), func(o obj) bool { return o["price"] == price["id"] }) {
-					r.s.t.Errorf("stripetest: another tax code was not tried for a product that is only noted for the 1st")
-				}
-			}
-		}
 	}
 	return nil
 }
@@ -129,6 +110,15 @@ func changes(object, called string) func(r request) (any, *refusal) {
 		if no != nil {
 			return nil, no
 		}
+		was := obj{}
+		if r.form.Has("tax_code") {
+			if no := r.taxChanges(o); no != nil {
+				return nil, no
+			}
+			if now := opt(r.get("tax_code")); o["tax_code"] != now { // it names tax_details too, and what is in them wasn't kept
+				was["tax_code"], o["tax_code"] = o["tax_code"], now
+			}
+		}
 		for _, name := range []string{"name", "email"} {
 			if r.form.Has(name) {
 				o[name] = r.get(name)
@@ -136,12 +126,6 @@ func changes(object, called string) func(r request) (any, *refusal) {
 		}
 		if r.form.Has("active") {
 			o["active"] = r.yes("active")
-		}
-		if r.form.Has("tax_code") {
-			if no := r.taxChanges(o); no != nil {
-				return nil, no
-			}
-			o["tax_code"] = opt(r.get("tax_code"))
 		}
 		had, _ := o["metadata"].(obj)
 		before := obj{}
@@ -151,9 +135,11 @@ func changes(object, called string) func(r request) (any, *refusal) {
 			}
 		}
 		r.marks(o)
-		var was obj
 		if len(before) > 0 {
-			was = obj{"metadata": before}
+			was["metadata"] = before
+		}
+		if len(was) == 0 {
+			was = nil
 		}
 		r.s.tellFrom(object+".updated", o, was)
 		return o, nil
@@ -322,6 +308,9 @@ func (s *Stripe) paysPage(o obj, with Card) error {
 	var rows, lines []obj
 	prices, _ := o["_prices"].([]string)
 	for _, price := range prices {
+		if s.managed(s.objects[price], "") != nil {
+			s.t.Errorf("stripetest: to pay on a page for a product whose tax code was changed since was not tried")
+		}
 		row := s.item(sub, price)
 		rows = append(rows, row)
 		p := s.objects[price]

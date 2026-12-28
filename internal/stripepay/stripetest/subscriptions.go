@@ -447,9 +447,9 @@ func changeSchedule(r request) (any, *refusal) {
 	k["phases"], k["end_behavior"] = phases, r.get("end_behavior")
 	if later { // released after the phases, it ends no more (tried on 2026-12-27)
 		k["current_phase"] = obj{"start_date": phases[0]["start_date"], "end_date": month}
-		sub["cancel_at"], sub["canceled_at"] = nil, nil
 	}
-	s.tell("subscription_schedule.updated", k) // and nothing of the subscription
+	sub["cancel_at"], sub["canceled_at"] = nil, nil // also the end of this month (tried on 2026-12-28)
+	s.tell("subscription_schedule.updated", k)      // and nothing of the subscription
 	return k, nil
 }
 
@@ -468,6 +468,10 @@ func release(r request) (any, *refusal) {
 	}
 	if toLaterEnd(k, r.s.objects[text(k["subscription"])]) {
 		r.s.t.Errorf("stripetest: to release a schedule up to an end in a later month was not tried")
+	}
+	if k["end_behavior"] == "cancel" { // that of a schedule whose phases were just refused was not tried by itself: it is what is harder for whoever asks
+		sub := r.s.objects[text(k["subscription"])]
+		sub["cancel_at"], sub["canceled_at"] = nil, nil
 	}
 	r.s.releases(k)
 	return k, nil
@@ -529,6 +533,11 @@ func (s *Stripe) turns(sub obj) {
 		return
 	}
 	rows, begins := s.next(sub)
+	for _, row := range rows {
+		if s.managed(row["price"].(obj), "") != nil {
+			s.t.Errorf("stripetest: the turn to a product whose tax code was changed since it was noted was not tried")
+		}
+	}
 	if k := s.objects[text(sub["schedule"])]; begins != nil {
 		k["current_phase"] = obj{"start_date": begins["start_date"], "end_date": begins["end_date"]}
 	} else if k != nil { // its last month is over
