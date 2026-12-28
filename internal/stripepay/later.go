@@ -228,6 +228,20 @@ func (c *Client) KeepAsIs(ctx context.Context, _, subscription string) error {
 	return nil
 }
 
+// DropWaiting closes a change that waits for the bank, and leaves what is noted as it is.
+func (c *Client) DropWaiting(ctx context.Context, subscription string) error {
+	ctx, done := within(ctx)
+	defer done()
+	s, err := c.retrieve(ctx, subscription)
+	if err != nil {
+		return err
+	}
+	if err := c.drop(ctx, s); err != nil {
+		return failed(ctx, "closing a change that waits", err)
+	}
+	return nil
+}
+
 // PutBack has a subscription for these prices again, for no money either way: what a change
 // that was paid back took the place of. Whatever was noted is taken back first. With "none"
 // Stripe would go on counting what went back as paid, so the change is prorated, and what that
