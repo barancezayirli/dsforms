@@ -1,6 +1,7 @@
 package stripepay
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -374,20 +375,24 @@ func (c *Client) loose(ctx context.Context, s *stripe.Subscription) ([]*stripe.I
 	}), nil
 }
 
-// dropProrations deletes them.
+// dropProrations deletes them, those that charge something first, so that what stays over the
+// turn is in the customer's favour. Each is asked by itself: one that is refused holds up none
+// of the others.
 func (c *Client) dropProrations(ctx context.Context, s *stripe.Subscription) error {
 	all, err := c.loose(ctx, s)
 	if err != nil {
 		return err
 	}
+	slices.SortStableFunc(all, func(a, b *stripe.InvoiceItem) int { return cmp.Compare(b.Amount, a.Amount) })
+	var stay []error
 	for _, one := range all {
 		if _, err := c.sc.V1InvoiceItems.Delete(ctx, one.ID, nil); err != nil {
 			if err := missing(ctx, "deleting a line that waits", err); !errors.Is(err, pay.ErrMissing) {
-				return err
+				stay = append(stay, err)
 			}
 		}
 	}
-	return nil
+	return errors.Join(stay...)
 }
 
 // EndNow ends one at once, and closes what it still owes.

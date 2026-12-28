@@ -160,13 +160,8 @@ func (b *Background) backToNewer(ctx context.Context, organization string, sub p
 		err = b.o.Till.TakeBack(ctx, "undone/"+late.Invoice, late.Invoice)
 	}
 	if refused(err) {
-		// Who was told of a line that stays is not told of the same purchase again.
-		lines, err := b.o.Main.Warned(linesLeft(organization, sub))
-		if err != nil {
-			return sub, err
-		}
 		if !b.once(newerLeft, func() bool {
-			return lines || b.toRunner("the email about a newer plan that is left", newerStaysEmail(organization))
+			return b.toRunner("the email about a newer plan that is left", newerStaysEmail(organization))
 		}) {
 			return sub, errors.New("whoever runs the service is still to be told of a newer plan that is left")
 		}

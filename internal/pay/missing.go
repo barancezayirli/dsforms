@@ -252,7 +252,8 @@ func mended(s Subscription, month Payment, should []Price, asked time.Time) []Pr
 // Beyond is how much of a month is to be back in all, these being what it should have been for,
 // and whether some of that is still to go. It is what its invoice asked for beyond them, rounded
 // to the cent, whether money or a credit paid it. Nothing is to go of one that is disputed, or of
-// a month that went back otherwise. Of a change that went back all is to be back, also what a
+// a month that went back otherwise. So is what lines of our own putting back added to a month
+// (Carried). Of a change that went back all is to be back, also what a
 // credit paid of it.
 func Beyond(p Payment, should []Price) (inAll Money, still bool) {
 	cost := func(all []Price) (n int64) {
@@ -273,14 +274,18 @@ func Beyond(p Payment, should []Price) (inAll Money, still bool) {
 	}
 	was := cost(p.Prices)
 	more := was - cost(should)
-	if p.Invoice == "" || p.Disputed || wentOtherwise(p) || more <= 0 {
+	added := max(p.Carried, 0)
+	if p.Invoice == "" || p.Disputed || wentOtherwise(p) || more <= 0 && added == 0 {
 		return inAll, false
 	}
 	charged := p.Charged
 	if charged == 0 {
 		charged = was
 	}
-	inAll.Amount = (charged*more + was/2) / was
+	inAll.Amount = added
+	if more > 0 {
+		inAll.Amount += (charged*more + was/2) / was
+	}
 	return inAll, inAll.Amount > p.PaidBack.Amount+p.ToBalance
 }
 

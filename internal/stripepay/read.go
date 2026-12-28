@@ -284,6 +284,25 @@ func (c *Client) charged(ctx context.Context, i *stripe.Invoice) (ids, left []st
 	return ids, left, max(sum, 0), from, until, nil
 }
 
+// ourCarried is what lines of our own putting back added to the month that begins at from:
+// prorations from the start of the month before, the moment that PutBack asks with (loose).
+// One that somebody wrote by hand is no proration.
+func ourCarried(lines []*stripe.InvoiceLineItem, from time.Time) (sum int64) {
+	for _, line := range lines {
+		if !carried(line) || !line.Parent.InvoiceItemDetails.Proration || line.Period == nil ||
+			!moment(line.Period.End).Equal(from) || !moment(line.Period.Start).Equal(from.AddDate(0, -1, 0)) {
+			continue
+		}
+		sum += line.Amount
+		for _, tax := range line.Taxes {
+			if tax.TaxBehavior == stripe.InvoiceLineItemTaxTaxBehaviorExclusive {
+				sum += tax.Amount
+			}
+		}
+	}
+	return sum
+}
+
 // carried says that a line is one that waited for the invoice: what a change left behind, or what
 // somebody wrote by hand.
 func carried(line *stripe.InvoiceLineItem) bool {
@@ -394,7 +413,9 @@ func (c *Client) subscription(ctx context.Context, id string) (_ pay.Subscriptio
 		return pay.Subscription{}, "", err
 	}
 	// Only where a change went back can lines of putting it back be left.
-	if s.Status == stripe.SubscriptionStatusActive && slices.ContainsFunc(out.Payments, func(p pay.Payment) bool { return p.Change && (pay.Gone(p) || p.Sum.Amount == 0) }) {
+	if s.Status == stripe.SubscriptionStatusActive && slices.ContainsFunc(out.Payments, func(p pay.Payment) bool {
+		return p.Change && (pay.Gone(p) || p.Sum.Amount == 0 || p.Lapsed || !p.DisputedAt.IsZero())
+	}) {
 		lines, err := c.loose(ctx, s)
 		if err != nil {
 			return pay.Subscription{}, "", failed(ctx, "reading the lines that wait", err)
@@ -591,6 +612,13 @@ func (c *Client) payment(ctx context.Context, have known, i *stripe.Invoice) (pa
 		return pay.Payment{}, err
 	}
 	p.From, p.Until, p.Charged = from, until, charged
+	if !p.Change {
+		lines, err := c.lines(ctx, i)
+		if err != nil {
+			return pay.Payment{}, err
+		}
+		p.Carried = ourCarried(lines, from)
+	}
 	p.ByCredit = byCredit(i, charged)
 	if i.Status == stripe.InvoiceStatusDraft {
 		p.Charged = p.ByCredit   // the rest is never asked for
