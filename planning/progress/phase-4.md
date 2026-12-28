@@ -8,3 +8,4 @@
 - 2026-12-28 08:25 T33 tests 2ba16034 (62 red, both versions; each passes against a throwaway build). An unreadable address and no name: nobody to save (lead). Build started
 - 2026-12-28 08:38 T33 built e37e1b40; review started
 - 2026-12-28 08:42 T32 is built in part (f3cf4849): the store, the runner, the doers and the handler are green; hosted, cli and takeout go on with a second builder
+- 2026-12-28 09:01 T33 reviewed: 0 critical, 4 important, 5 minor, 1 suggestion, all decided (T33-decisions.md); fixes b5e1a71e, being judged and tried against a real Twenty
