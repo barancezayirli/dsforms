@@ -20,7 +20,21 @@ CREATE TABLE IF NOT EXISTS forms (
     -- literal threshold of zero, which would hold every submission.
     spam_threshold INTEGER NOT NULL DEFAULT 0,
     -- What waited and was let in, and who was told of it (came_in.go). Empty on an install.
-    came_in        TEXT NOT NULL DEFAULT ''
+    came_in        TEXT NOT NULL DEFAULT '',
+    chosen_fields  INTEGER NOT NULL DEFAULT 0,
+    trap           TEXT NOT NULL DEFAULT '_honeypot'
+);
+
+-- The fields chosen for a form, in the owner's order. Kept also while any field is accepted:
+-- forms.chosen_fields is 1 where only these are (fields.go). forms.trap is the name of the field
+-- that people don't see.
+CREATE TABLE IF NOT EXISTS form_fields (
+    form_id  TEXT NOT NULL REFERENCES forms(id) ON DELETE CASCADE,
+    place    INTEGER NOT NULL,
+    name     TEXT NOT NULL,
+    kind     TEXT NOT NULL CHECK(kind IN ('text','email','number','long')),
+    required INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(form_id, place)
 );
 
 CREATE TABLE IF NOT EXISTS submissions (
@@ -204,6 +218,8 @@ func runAlterMigrations(db *sql.DB) error {
 		"ALTER TABLE waitlist_entries ADD COLUMN sending_until DATETIME NOT NULL DEFAULT ''",
 		"ALTER TABLE forms ADD COLUMN came_in TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE waitlists ADD COLUMN came_in TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE forms ADD COLUMN chosen_fields INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE forms ADD COLUMN trap TEXT NOT NULL DEFAULT '_honeypot'",
 	}
 	// Indexes over columns the ALTERs above may have just introduced. They
 	// cannot live in the schema constant: that runs before this function, so on

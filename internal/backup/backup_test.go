@@ -439,7 +439,7 @@ func TestTheOperationsPageNamesAllThatIsNotInASnapshot(t *testing.T) { // GRD-AC
 // dataTables are the tables a backup exists to keep. Together with
 // credentialTables they must name every table in the schema.
 var dataTables = []string{
-	"users", "forms", "submissions", "spam_signals", "filter_rules",
+	"users", "forms", "form_fields", "submissions", "spam_signals", "filter_rules",
 	"waitlists", "waitlist_entries", "broadcasts", "deliveries", "submissions_fts",
 	"tally", // it goes with the messages it counts
 }

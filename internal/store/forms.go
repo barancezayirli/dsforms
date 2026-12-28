@@ -131,11 +131,11 @@ func formRows(db dbconn.Querier, clause string, args ...any) ([]Form, error) {
 const newestFirst = " ORDER BY f.created_at DESC, f.id"
 
 // formColumns are the columns of a form, in the order of Form.columns.
-const formColumns = "id, name, email_to, redirect, webhook_url, webhook_format, created_at, spam_threshold"
+const formColumns = "id, name, email_to, redirect, webhook_url, webhook_format, created_at, spam_threshold, trap"
 
 // columns are where a row of formColumns is read into.
 func (f *Form) columns() []any {
-	return []any{&f.ID, &f.Name, (*address)(&f.EmailTo), &f.Redirect, &f.WebhookURL, &f.WebhookFormat, &f.CreatedAt, &f.SpamThreshold}
+	return []any{&f.ID, &f.Name, (*address)(&f.EmailTo), &f.Redirect, &f.WebhookURL, &f.WebhookFormat, &f.CreatedAt, &f.SpamThreshold, &f.Trap}
 }
 
 // address is a form's address as it is read: an older version saved one with the
