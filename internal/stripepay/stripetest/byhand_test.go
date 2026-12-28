@@ -997,6 +997,59 @@ func TestSomethingBiggerIsBoughtOverANote(t *testing.T) { // PAY-AC13, PAY-AC14,
 	}
 }
 
+// TestTheSameIsBoughtTwice, by two requests with two keys. A plan is taken twice and paid once, since the item has that price
+// by then. An extra is refused the second time, in the way in which what isn't sold is: with neither code nor param.
+func TestTheSameIsBoughtTwice(t *testing.T) { // PAY-AC13, PAY-AC16, PAY-R14, design E4, phase 3 Q7, tried on 2026-12-28
+	t.Parallel()
+	for what, one := range map[string]struct {
+		today, april float64
+		refused      bool
+	}{"a bigger plan": {2800, 3900, false}, "an extra": {500, 1600, true}} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			s := New(t)
+			s.Advance(theFirst(time.March))
+			_, has := s.Sells("Lake", 1100, nil)
+			_, big := s.Sells("Lake big", 3900, nil)
+			_, more := s.Sells("Lake more", 500, nil)
+			_, sub := s.Bought("org-a", Good, has)
+			form := []string{"items[0][price]", more, "proration_behavior", "always_invoice", "payment_behavior", "pending_if_incomplete",
+				"proration_date", fmt.Sprint(theFirst(time.March).Unix())}
+			if !one.refused {
+				form[1] = big
+				form = append(form, "items[0][id]", s.Does("GET", "subscriptions/"+sub)["items"].(map[string]any)["data"].([]any)[0].(map[string]any)["id"].(string))
+			}
+			first := s.Does("POST", "subscriptions/"+sub, form...)
+			if first["error"] != nil {
+				t.Fatalf("the first is refused: %v", first["error"])
+			}
+			switch said, _ := s.Does("POST", "subscriptions/"+sub, form...)["error"].(map[string]any); {
+			case !one.refused && said != nil:
+				t.Errorf("the second is refused: %v", said)
+			case one.refused:
+				words := fmt.Sprint(said["message"])
+				if said["type"] != "invalid_request_error" || said["code"] != nil || said["param"] != nil ||
+					!strings.Contains(words, "can't be added to this Subscription because an existing Subscription Item") || !strings.Contains(words, "is already using that Price") {
+					t.Errorf("the second is answered %v, want a refusal with neither code nor param that says why", said)
+				}
+			}
+			paid := func() (all []any) {
+				for _, one := range ofIt(s, "invoices", sub) {
+					all = append(all, one.(map[string]any)["amount_paid"])
+				}
+				return all
+			}
+			if got, want := fmt.Sprint(paid()), fmt.Sprint([]any{one.today, 1100.0}); got != want {
+				t.Errorf("paid are %v, want %v", got, want)
+			}
+			s.Advance(theFirst(time.April).Add(2 * time.Hour))
+			if got, want := fmt.Sprint(paid()), fmt.Sprint([]any{one.april, one.today, 1100.0}); got != want {
+				t.Errorf("in April paid are %v, want %v", got, want)
+			}
+		})
+	}
+}
+
 // TestASubscriptionIsDeletedWithItsSchedule, whatever that has after this month.
 func TestASubscriptionIsDeletedWithItsSchedule(t *testing.T) { // PAY-AC37, phase 3 Q7, tried on 2026-12-28
 	t.Parallel()
