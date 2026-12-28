@@ -212,12 +212,22 @@ func (l LeftOut) Error() string { return ErrLeftOut.Error() + ": " + l.Said }
 
 func (l LeftOut) Unwrap() error { return ErrLeftOut }
 
+// ContextNotifier is a Notifier whose send ends with a context.
+type ContextNotifier interface {
+	SendNotificationContext(ctx context.Context, form store.Form, sub store.Submission) error
+}
+
 type mailDoer struct{ n Notifier }
 
-func (d mailDoer) Do(_ context.Context, run store.Run, m runs.Message) runs.Outcome {
+func (d mailDoer) Do(ctx context.Context, run store.Run, m runs.Message) runs.Outcome {
 	form := m.Form
 	form.EmailTo = run.Target
-	err := d.n.SendNotification(form, m.Submission)
+	var err error
+	if within, can := d.n.(ContextNotifier); can {
+		err = within.SendNotificationContext(ctx, form, m.Submission)
+	} else {
+		err = d.n.SendNotification(form, m.Submission)
+	}
 	var left LeftOut
 	var until *HeldBackFor
 	switch {

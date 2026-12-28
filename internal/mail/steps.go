@@ -16,11 +16,25 @@ func (m *Mailer) Do(ctx context.Context, run store.Run, of steps.Message) steps.
 	}
 	form := of.Form
 	form.EmailTo = run.Target
-	// What ends the sender's sends ends this one, and so does the end of the try.
+	return steps.Result(m.under(ctx, func(one *Mailer) error { return one.SendNotification(form, of.Submission) }))
+}
+
+// SendNotificationContext is SendNotification, which the end of ctx ends.
+func (m *Mailer) SendNotificationContext(ctx context.Context, form store.Form, sub store.Submission) error {
+	return m.under(ctx, func(one *Mailer) error { return one.SendNotification(form, sub) })
+}
+
+// SendNotificationOutsideContext is SendNotificationOutside, which the end of ctx ends.
+func (m *Mailer) SendNotificationOutsideContext(ctx context.Context, form store.Form, sub store.Submission, organization string) error {
+	return m.under(ctx, func(one *Mailer) error { return one.SendNotificationOutside(form, sub, organization) })
+}
+
+// under sends with a mailer that ctx ends too, beside whatever ends all of its sends.
+func (m *Mailer) under(ctx context.Context, send func(*Mailer) error) error {
 	until, cancel := context.WithCancel(cmp.Or(m.Until, context.Background()))
 	defer cancel()
 	defer context.AfterFunc(ctx, cancel)()
 	one := *m
 	one.Until = until
-	return steps.Result(one.SendNotification(form, of.Submission))
+	return send(&one)
 }

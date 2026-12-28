@@ -84,8 +84,10 @@ type Data interface {
 const (
 	// Beside is how long the next step of a message waits for the one before.
 	Beside = 10 * time.Second
-	// ownTime is how long one try has. It is far less than the claim on it.
-	ownTime = time.Minute
+	// ownTime is how long one try has, and emailTime that of an email, whose server may take
+	// its time for each step of the talk. Both are less than the claim on it.
+	ownTime   = time.Minute
+	emailTime = 8 * time.Minute
 	// atOnce is how many tries of one step are under way, so that the many of one form take
 	// no more than that of whoever answers them.
 	atOnce = 8
@@ -515,7 +517,11 @@ func (r *Runner) do(run store.Run, sub store.Submission, by from) Outcome {
 	var out Outcome
 	// The context is made in here too: it asks Until, which is somebody else's code.
 	err = safe.Error(func() error {
-		ctx, cancel := context.WithTimeout(r.until(), ownTime)
+		has := ownTime
+		if run.Kind == store.StepEmail {
+			has = emailTime
+		}
+		ctx, cancel := context.WithTimeout(r.until(), has)
 		defer cancel()
 		out = doer.Do(ctx, run, Message{Form: form, Submission: sub})
 		// A try whose own time was up is one that failed, however its send says that it ended.
