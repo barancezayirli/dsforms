@@ -188,6 +188,74 @@ func TestACreditPaidAPartOfADisputedChange(t *testing.T) { // PAY-D10, PAY-R13, 
 	}
 }
 
+// TestAllOfADisputedChangeIsPaidBackByHandInTheNextMonth: it was made on March 28 and went on April 11, and
+// the bank decided for us a day too late. Whoever has lost the change has what a credit paid of it on the
+// balance again, once. With no dispute the change has had its month by then: it stays, and so does the credit.
+func TestAllOfADisputedChangeIsPaidBackByHandInTheNextMonth(t *testing.T) { // PAY-D10, PAY-R13, design E28, E32, P1
+	t.Parallel()
+	const credit = 30 // of the 90 cents that Email costs for the last days of March
+	made := marchThe(28, 12, 0)
+	over := made.Add(14 * day)
+	for _, name := range []string{"an extra", "a bigger plan"} {
+		d := disputes[name]
+		for _, disputed := range []bool{true, false} {
+			for _, away := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s, disputed %v, seen later %v", name, disputed, away), func(t *testing.T) {
+					t.Parallel()
+					card, now, balance, ofApril := stripetest.Good, d.to, 0, 0
+					if disputed {
+						card, now, balance, ofApril = stripetest.Disputed, d.came, credit, costOf(d.to)-costOf(d.came)
+					}
+					x := paying(t, made, stripetest.Good, d.came...)
+					x.stripe.Does("POST", "customers/"+x.customer, "balance", fmt.Sprint(-credit))
+					x.changesWith(card, d.to...)
+					if is := x.standing(0); is.Disputed != disputed || x.balance() != 0 {
+						t.Fatalf("it is disputed: %v, and the balance is %d, so this tests nothing", is.Disputed, x.balance())
+					}
+					x.leapsTo(x.r, over.Add(-20*time.Hour))
+					paid := x.sums(x.customer)
+					if len(paid) != 3 || paid[2] != costOf(d.to) {
+						t.Fatalf("%v is paid, want the first days, the change and April with it, or this tests nothing", paid)
+					}
+					mended := func() {}
+					if away {
+						mended = x.stripe.Breaks(all, stripetest.Away)
+					}
+					x.leapsTo(x.r, over.Add(day))
+					if disputed {
+						x.stripe.Decides(x.customer, "won")
+					}
+					x.leapsTo(x.r, over.Add(2*day))
+					x.paysBack(x.customer, 1, 0)
+					x.leapsTo(x.r, over.Add(3*day))
+					mended()
+					x.heard(x.r)
+					for _, at := range []time.Time{over.Add(3*day + time.Hour), over.Add(5 * day), over.Add(8 * day)} {
+						x.leapsTo(x.r, at)
+						x.r.minute()
+						on := "P1 on " + at.Format("January 2")
+						x.is(on+" it has", x.gets(0), has(now))
+						if got := x.balance(); got != balance {
+							t.Errorf("%s %d is on the balance, want %d", on, got, balance)
+						}
+						x.is(on+" of each payment there went back to the card", x.back(x.customer), fmt.Sprint(0, " ", paid[1], " ", ofApril))
+					}
+					for n, month := range []time.Time{mayBegins, juneBegins} {
+						x.leapsTo(x.r, month.AddDate(0, 0, 1).Add(12*time.Hour))
+						want := costOf(now)
+						if n == 0 {
+							want -= balance
+						}
+						if got, times := x.paidFor(month, month.AddDate(0, 1, 0)); got != want || times != 1 || x.balance() != 0 {
+							t.Errorf("P1 for %s the card pays %d with %d payments, and the balance is %d; want %d with 1, and 0", month.Format("January"), got, times, x.balance(), want)
+						}
+					}
+				})
+			}
+		}
+	}
+}
+
 // TestAMonthIsDisputedBesideADisputedChange: April's own payment. Once the change has gone it stays gone,
 // and the month has its own two weeks for what is left. Before that it goes by the month, and with the
 // month won the change has had its two weeks.
