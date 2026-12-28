@@ -788,6 +788,45 @@ func TestAPriceUnderAScheduleOfThisMonthAlone(t *testing.T) { // PAY-AC13, PAY-A
 	}
 }
 
+// TestAChangeIsPutBackOverTwoPhases: only that of the month that runs goes with it, so the other one says what the 1st takes.
+func TestAChangeIsPutBackOverTwoPhases(t *testing.T) { // PAY-AC29, design E28, phase 3 Q7, tried on 2026-12-28
+	t.Parallel()
+	for then, want := range map[string]string{"big": "[3900 3900]", "small": "[1100 3900]"} {
+		t.Run(then+" from the 1st on", func(t *testing.T) {
+			t.Parallel()
+			s := New(t)
+			s.Advance(theFirst(time.March))
+			price := map[string]string{}
+			_, price["big"] = s.Sells("Lake", 3900, nil)
+			_, price["small"] = s.Sells("Harbour", 1100, nil)
+			customer, sub := s.Bought("org-a", Good, price["big"])
+			k := s.Does("POST", "subscription_schedules", "from_subscription", sub)
+			id := k["id"].(string)
+			s.Does("POST", "subscription_schedules/"+id, phasesTo(k, price[then])...)
+			item := s.Does("GET", "subscriptions/"+sub)["items"].(map[string]any)["data"].([]any)[0].(map[string]any)["id"].(string)
+			s.Does("POST", "subscriptions/"+sub, "items[0][id]", item, "items[0][price]", price["small"], "proration_behavior", "create_prorations", "proration_date", fmt.Sprint(theFirst(time.March).Unix()))
+			for _, one := range s.Does("GET", "invoiceitems", "customer", customer, "pending", "true")["data"].([]any) {
+				s.Does("DELETE", "invoiceitems/"+one.(map[string]any)["id"].(string))
+			}
+			var phases []any
+			for _, one := range s.Does("GET", "subscription_schedules/"+id)["phases"].([]any) {
+				phases = append(phases, one.(map[string]any)["items"].([]any)[0].(map[string]any)["price"])
+			}
+			if got := fmt.Sprint(phases); got != fmt.Sprint([]string{price["small"], price[then]}) {
+				t.Errorf("put back, the phases have %s, want %s and then %s", got, price["small"], price[then])
+			}
+			s.Advance(theFirst(time.April).Add(2 * time.Hour))
+			var paid []any
+			for _, i := range ofIt(s, "invoices", sub) {
+				paid = append(paid, i.(map[string]any)["amount_paid"])
+			}
+			if fmt.Sprint(paid) != want {
+				t.Errorf("in April paid are %v, want %s", paid, want)
+			}
+		})
+	}
+}
+
 // TestSomethingBiggerIsBoughtOverANote: it begins at once and the note stays, also where the bank has to be asked first or
 // says no, and nobody pays. Once it is paid the note can go by itself, in one step.
 func TestSomethingBiggerIsBoughtOverANote(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC16, design E30, E33, phase 3 Q7, tried on 2026-12-28
