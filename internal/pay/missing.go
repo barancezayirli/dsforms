@@ -12,8 +12,11 @@ func TriesAgain(since time.Time) time.Time { return since.Add(7 * 24 * time.Hour
 // EndsUnpaid is described with TriesAgain.
 func EndsUnpaid(since time.Time) time.Time { return since.Add(14 * 24 * time.Hour) }
 
-// WentBack says that all of a payment went back. One of nothing is never gone.
-func WentBack(p Payment) bool { return p.Sum.Amount > 0 && p.PaidBack.Amount >= p.Sum.Amount }
+// WentBack says that all of a payment went back, or counts as gone since it lapsed. One of
+// nothing is never gone.
+func WentBack(p Payment) bool {
+	return p.Lapsed || p.Sum.Amount > 0 && p.PaidBack.Amount >= p.Sum.Amount
+}
 
 // wentInTime says that all of a payment went back while its days were still running: by when the money
 // went back, and not by when somebody looks. Where Stripe says not when, it is by then.
@@ -251,7 +254,11 @@ func Beyond(p Payment, should []Price) (inAll Money, still bool) {
 		return n
 	}
 	inAll.Currency = p.Sum.Currency
-	// A change that went back should have asked for nothing at all.
+	// A change that went back should have asked for nothing at all. One that lapsed has had
+	// nothing go back, and what was paid for it stays.
+	if p.Lapsed {
+		return inAll, false
+	}
 	if p.Change {
 		inAll.Amount = p.Sum.Amount + p.ByCredit
 		return inAll, !p.Disputed && inAll.Amount > p.PaidBack.Amount+p.ToBalance
@@ -276,7 +283,7 @@ func Months(subscription Subscription, asked time.Time) []Month {
 	all, _ := months(subscription, asked)
 	all = slices.DeleteFunc(all, func(m Month) bool { return m.Invoice == "" })
 	for _, p := range subscription.Payments {
-		if p.Change && p.ByCredit > 0 && wentInTime(p, asked) {
+		if p.Change && !p.Lapsed && p.ByCredit > 0 && wentInTime(p, asked) {
 			all = append(all, Month{Payment: p})
 		}
 	}

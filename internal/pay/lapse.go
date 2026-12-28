@@ -47,7 +47,7 @@ func decided(s Subscription, asked time.Time) Subscription {
 func lost(s Subscription, i int, taken time.Time) Subscription {
 	s.Payments = slices.Clone(s.Payments)
 	p := &s.Payments[i]
-	p.Disputed, p.PaidBack, p.WentBack, p.WonTaken, p.WonBack = false, p.Sum, taken, time.Time{}, time.Time{}
+	p.Disputed, p.Lapsed, p.WentBack, p.WonTaken, p.WonBack = false, true, taken, time.Time{}, time.Time{}
 	return s
 }
 

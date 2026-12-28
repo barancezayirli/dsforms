@@ -181,6 +181,10 @@ type Payment struct {
 	// was beyond. It is not in PaidBack, which is of the card.
 	ToBalance int64
 	PaidBack  Money // also what the bank took back for good: all of it once a dispute is lost
+	// Lapsed says of a change that it counts as lost since its dispute wasn't decided in time,
+	// though no money has gone back by that: it is out of what they have, and nothing of it is to
+	// be given back. It is set by this package alone, never read from Stripe.
+	Lapsed bool
 	// WentBack is when all of it had gone back, as Stripe says. It is zero where a part is left.
 	WentBack time.Time
 	// Disputed says that the bank has taken the money back until it is decided, and DisputedAt
