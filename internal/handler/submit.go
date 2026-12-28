@@ -313,6 +313,8 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		RuleID:        ruleID,
 	}
 	noteTries(h.Limits)
+	// Kept for this request from before it can be seen, and given up where it waits for room.
+	defer h.runner().Arriving(sub.ID)()
 	where, err := h.Store.TakeSubmission(sub, h.Limits.Allowance())
 	if err != nil {
 		log.Printf("submit: failed to save submission: %v", err)
@@ -326,10 +328,14 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	// After the answer, which waits for no step. One that waits for room has none yet: it
 	// gets them when it is let in.
 	if where == store.InInbox {
-		h.own.of(h.Runner, func() *runs.Runner {
-			return NewRunner(h.Notifier, h.Webhook, h.Store, h.Limits, h.Work, h.Work.Hides())
-		}).Message(sub.ID)
+		h.runner().Message(sub.ID)
 	}
+}
+
+func (h *SubmitHandler) runner() *runs.Runner {
+	return h.own.of(h.Runner, func() *runs.Runner {
+		return NewRunner(h.Notifier, h.Webhook, h.Store, h.Limits, h.Work, h.Work.Hides())
+	})
 }
 
 // trapped says that the field people don't see is filled in. It is asked after

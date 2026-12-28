@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"cmp"
 	"context"
 
 	"github.com/barancezayirli/formward/internal/sender"
@@ -15,11 +16,10 @@ func (m *Mailer) Do(ctx context.Context, run store.Run, of steps.Message) steps.
 	}
 	form := of.Form
 	form.EmailTo = run.Target
-	until, cancel := context.WithCancel(ctx)
+	// What ends the sender's sends ends this one, and so does the end of the try.
+	until, cancel := context.WithCancel(cmp.Or(m.Until, context.Background()))
 	defer cancel()
-	if m.Until != nil {
-		defer context.AfterFunc(m.Until, cancel)()
-	}
+	defer context.AfterFunc(ctx, cancel)()
 	one := *m
 	one.Until = until
 	return steps.Result(one.SendNotification(form, of.Submission))

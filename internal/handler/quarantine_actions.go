@@ -95,11 +95,19 @@ func (h *QuarantineHandler) release(ids []string, forms map[string]store.Form) (
 	if allowed.Unread() {
 		return out, 0, errUnreadPlan
 	}
+	// Kept for runSteps from before they can be seen; what is not let in is given up here.
+	over := h.runner().Arriving(ids...)
 	if out, err = h.Store.ReleaseHeld(ids, allowed); err != nil {
+		over()
 		log.Printf("quarantine: restore: %v", err)
 		return out, 0, err
 	}
 	h.Limits.Counted()
+	in := make([]string, len(out.In))
+	for i, sub := range out.In {
+		in[i] = sub.ID
+	}
+	over(in...) // what waits for room has no run yet
 	chat, ways := false, 0
 	var emails []owedEmail
 	for _, sub := range out.In {
@@ -128,14 +136,17 @@ func (h *QuarantineHandler) runSteps(in []store.Submission) {
 	if len(in) == 0 {
 		return
 	}
-	runner := h.own.of(h.Runner, func() *runs.Runner {
-		return NewRunner(h.Notifier, h.Webhook, h.Store, h.Limits, h.Work, h.Hosted)
-	})
 	ids := make([]string, len(in))
 	for i, sub := range in {
 		ids[i] = sub.ID
 	}
-	runner.Messages(ids)
+	h.runner().Messages(ids)
+}
+
+func (h *QuarantineHandler) runner() *runs.Runner {
+	return h.own.of(h.Runner, func() *runs.Runner {
+		return NewRunner(h.Notifier, h.Webhook, h.Store, h.Limits, h.Work, h.Hosted)
+	})
 }
 
 // owedEmail is an email that a message given back has still to be told by: where it goes, and
