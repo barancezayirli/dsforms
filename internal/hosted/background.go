@@ -165,9 +165,12 @@ type dueNote struct {
 	// those who wait on a channel.
 	held   chan struct{}
 	coming int // those that are noted and may not be written yet
-	// none says that the main database has no note of the emails. Only Queue makes one, so
-	// until the next of its calls there is nothing to ask.
+	// none says, of the emails, that the main database has no note: only Queue makes one, so
+	// until the next of its calls there is nothing to ask. Of the steps it says that the last
+	// look found nothing that waits.
 	none bool
+	// counted is how many steps have been counted as coming, ever.
+	counted int
 }
 
 // noteOf is the dueNote of an organization in notes, held: whoever asks for it lets go of it.
@@ -640,54 +643,64 @@ func (b *Background) tell(ctx context.Context, id string, tried int, count *hand
 	return errors.Join(err, b.tellWaiting(ctx, id, left, count), broken)
 }
 
-// notesSteps has l hold the note of steps of o for each message that is coming, and take it
-// away once nothing waits there.
+// notesSteps has l hold the note of steps of o for what is coming: a message, and the writing
+// of a note. It has l take the note away once nothing waits there.
 func (b *Background) notesSteps(l *Limits, o *orgs.Org) {
 	l.coming = func() (over func()) {
-		count := func(by int) {
+		of := b.noteOf(b.stepNotes, o.ID)
+		defer of.letGo()
+		of.coming++
+		of.counted++
+		of.none = false
+		return func() {
 			of := b.noteOf(b.stepNotes, o.ID)
 			defer of.letGo()
-			of.coming += by
+			of.coming--
+			b.takeStepsNote(o.ID, of)
 		}
-		count(1)
-		return func() { count(-1) }
 	}
 	l.ran = func() { b.stepsOver(o.ID, o.Store) }
 }
 
-// stepsOver takes the note of steps of an organization away where nothing waits there, so
-// that nobody opens it for nothing. It opens none: the caller has it open. The note is read
-// first, and not taken while a message is coming: one that comes from then on makes another
-// note, which stays. The taking is done beside the caller, who may wait for no other's write.
+// stepsOver looks whether anything of the messages of an organization waits, and takes the
+// note of its steps away where nothing does, so that nobody opens it for nothing. It opens
+// none: the caller has it open. Where something was counted while it looked, the look is
+// worth nothing, and whoever counted it looks after.
 func (b *Background) stepsOver(organization string, s *store.Store) {
-	note, may := b.readStepsNote(organization)
-	if !may {
+	of := b.noteOf(b.stepNotes, organization)
+	counted := of.counted
+	of.letGo()
+	_, waits, err := s.NextRun()
+	if err != nil {
+		log.Printf("organization %s: %v", organization, err)
 		return
 	}
-	switch _, waits, err := s.NextRun(); {
-	case err != nil:
+	of = b.noteOf(b.stepNotes, organization)
+	defer of.letGo()
+	if of.counted == counted {
+		of.none = !waits
+		b.takeStepsNote(organization, of)
+	}
+}
+
+// takeStepsNote takes the note away where the last look found nothing that waits and nothing
+// is coming. of is held, so a message that comes from then on makes another note, which stays.
+// The taking is done beside the caller, who may wait for no other's write.
+func (b *Background) takeStepsNote(organization string, of *dueNote) {
+	if !of.none || of.coming > 0 {
+		return
+	}
+	note, found, err := b.o.Main.StepsNote(organization)
+	if err != nil {
 		log.Printf("organization %s: %v", organization, err)
-	case !waits:
+	}
+	if found {
 		b.o.Work.Go("", func() {
 			if err := b.o.Main.StepsNext(note, time.Time{}); err != nil {
 				log.Printf("organization %s: %v", organization, err)
 			}
 		})
 	}
-}
-
-func (b *Background) readStepsNote(organization string) (note service.DueNote, mayTake bool) {
-	of := b.noteOf(b.stepNotes, organization)
-	defer of.letGo()
-	if of.coming > 0 {
-		return note, false
-	}
-	note, found, err := b.o.Main.StepsNote(organization)
-	if err != nil {
-		log.Printf("organization %s: %v", organization, err)
-		return note, false
-	}
-	return note, found
 }
 
 // runner is what does the steps of one message of an organization behind. Once ctx has ended

@@ -72,9 +72,13 @@ func (l *Limits) allows(at time.Time, may plan.InForce) store.Allowance {
 // organization is opened for it (handler.NotesTries). One that can't be noted holds up no
 // message: the night finds it.
 func (l *Limits) StepsDue(at time.Time) {
+	// The write is counted too: it may end after the message it is for, and nobody else
+	// would then take the note away.
+	written := l.counts()
 	noted := make(chan struct{})
 	l.notes.Go("", func() {
 		defer close(noted)
+		defer written()
 		if err := l.main.StepsDue(l.id, at); err != nil {
 			log.Printf("organization %s: %v", l.id, err)
 		}
@@ -89,10 +93,7 @@ func (l *Limits) StepsDue(at time.Time) {
 // Coming is StepsDue for a message that is about to be let in (handler.NotesTries): until
 // over is called, nobody takes the note away.
 func (l *Limits) Coming(at time.Time) (over func()) {
-	stored := func() {}
-	if l.coming != nil {
-		stored = l.coming()
-	}
+	stored := l.counts()
 	l.StepsDue(at)
 	return func() {
 		stored()
@@ -105,6 +106,14 @@ func (l *Limits) Ran() {
 	if l.ran != nil {
 		l.ran()
 	}
+}
+
+// counts holds the note of steps until over is called.
+func (l *Limits) counts() (over func()) {
+	if l.coming == nil {
+		return func() {}
+	}
+	return l.coming()
 }
 
 // noteWithin is how long whoever has a note made waits for it.

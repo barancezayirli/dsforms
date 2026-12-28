@@ -80,3 +80,22 @@ func TestANoteStaysForAMessageThatIsNotYetWritten(t *testing.T) { // ACT-AC14
 	r.settled()
 	f.is("ACT-AC14 notes once it is stored and told of", notes(), "0")
 }
+
+// TestANoteWrittenAfterItsMessageIsDoneIsTakenAway: another has the turn to write to the main
+// database for longer than a message waits for its note.
+func TestANoteWrittenAfterItsMessageIsDoneIsTakenAway(t *testing.T) { // ORG-AC30, E12
+	t.Parallel()
+	f := newFolder(t, 1)
+	r := f.starts(setup{})
+	letGo := dbfail.HoldTurn(t, f.file(-1))
+	defer letGo()
+	// The steps of a message write to the main database themselves, so the message here is
+	// one that is refused: noted, and over before the note is written.
+	r.must(r.orgs.Use(context.Background(), r.ids[0], func(o *orgs.Org) error {
+		r.Limits(o).Coming(night.Add(time.Minute))()
+		return nil
+	}))
+	letGo()
+	r.settled()
+	f.is("ORG-AC30 notes once the note is written", f.list(-1, "SELECT count(*) FROM steps_due"), "0")
+}
