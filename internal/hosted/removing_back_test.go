@@ -206,3 +206,69 @@ func TestAPaymentInTheSecondOfADeletionGoesBack(t *testing.T) { // PAY-AC37, T31
 		t.Errorf("PAY-AC37 it went back, and whoever runs the service reads:\n%s", said)
 	}
 }
+
+// TestWhatIsTakenAfterADeletionIsToldOfThoughTheMonthBeforeWentBack: March was given back at Stripe, which
+// nobody here has heard of, and April is taken before the subscription could be ended.
+func TestWhatIsTakenAfterADeletionIsToldOfThoughTheMonthBeforeWentBack(t *testing.T) { // PAY-AC37, PAY-R13, design E18, T31 Q2
+	t.Parallel()
+	s := cancelled(t, 2)
+	is := s.standing(0)
+	mended := s.stripe.Breaks("* *", stripetest.Away)
+	s.paysBack(is.Customer, 0, 0)
+	r := s.opens()
+	s.at(s.now().Add(time.Hour))
+	s.must(r.deletes(0))
+	r.settled()
+	s.stripe.Does("POST", "subscriptions/"+is.Subscription, "cancel_at_period_end", "false")
+	s.at(noonOfApril)
+	s.unheard()
+	s.is("PAY-AC37 before Stripe is back there are", s.money(is.Customer), "2 taken, 1 back")
+	mended()
+	for range 3 {
+		s.sleeps(r)
+	}
+	s.is("PAY-AC37 the subscription is", s.status(is.Subscription), "canceled")
+	s.is("PAY-AC37 there are", s.money(is.Customer), "2 taken, 2 back")
+	said := s.hasWritten("of what was taken after the deletion", 1)
+	if !saysItWentBack.MatchString(said) || saysNoneDid.MatchString(said) {
+		t.Errorf("PAY-AC37 April went back, and whoever runs the service reads:\n%s", said)
+	}
+}
+
+// TestTwoThingsThatAreRefusedOfOneSubscriptionAreBothToldOf: April was taken after a deletion and can't be
+// given back, and the bill of May is open and can't be closed. Whoever runs the service has both to do by
+// hand, and reads of each once.
+func TestTwoThingsThatAreRefusedOfOneSubscriptionAreBothToldOf(t *testing.T) { // PAY-AC3, PAY-AC37, PAY-R16, T31 Q3
+	t.Parallel()
+	s, r, customer, mended := goesOnAfterADeletion(t, true)
+	s.at(noonOfApril)
+	mended() // and nothing here looks until the night
+	s.paysWith(customer, stripetest.Refused)
+	s.at(noonOfMay)
+	s.unheard()
+	if open := s.invoices(customer, "open"); len(open) != 1 || s.money(customer) != "2 taken, 0 back" {
+		t.Fatalf("%d bills are open, and there are %s, so this tests nothing", len(open), s.money(customer))
+	}
+	s.stripe.Breaks("POST /v1/refunds", stripetest.Refuses)
+	s.stripe.Breaks(toClose, stripetest.Refuses)
+	for range 3 {
+		s.sleeps(r)
+	}
+	s.is("PAY-AC37 the subscription is", s.ofThem(0), "canceled")
+	for _, when := range []string{"nights later", "after another start"} {
+		for what, words := range map[string]string{"the bill": "could not be closed", "the money": "not all given back"} {
+			n := 0
+			for _, one := range s.written() {
+				if saysByHand.MatchString(one) && strings.Contains(one, words) {
+					n++
+				}
+			}
+			if n != 1 {
+				t.Errorf("T31 Q3 %s whoever runs the service has %d emails about %s, want 1:\n%s", when, n, what, strings.Join(s.written(), "\n"))
+			}
+		}
+		r.stops()
+		r = s.opens()
+		s.sleeps(r)
+	}
+}

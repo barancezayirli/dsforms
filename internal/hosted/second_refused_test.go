@@ -131,3 +131,72 @@ func TestOneSecondSubscriptionHoldsUpNoOther(t *testing.T) { // PAY-R14, PAY-R16
 		}
 	}
 }
+
+// TestASecondSubscriptionOfAnotherOrganizationByNowIsLeftAlone: it was noted beside the one that stands
+// and couldn't be ended. Then somebody at Stripe gave it to another organization, which stands on it.
+func TestASecondSubscriptionOfAnotherOrganizationByNowIsLeftAlone(t *testing.T) { // PAY-R14, PAY-AC32, PAY-AC37, design E6, E18, T31 Q1
+	t.Parallel()
+	for _, deleted := range []bool{false, true} {
+		t.Run(fmt.Sprint("the first one is deleted ", deleted), func(t *testing.T) {
+			t.Parallel()
+			s, r := opensAt(t, 2, march)
+			_, first := s.buys(0, "small")
+			s.hears(r)
+			r.catchesUp()
+			s.at(march.Add(time.Hour))
+			ends := s.stripe.Breaks("DELETE *", stripetest.Away)
+			payer, second := s.buys(0, "big")
+			s.hears(r)
+			r.catchesUp()
+			noted := func() (n int) {
+				s.by(func(m *service.Main) error {
+					all, err := m.Seconds()
+					n = len(all)
+					return err
+				})
+				return n
+			}
+			if noted() != 1 {
+				t.Fatal("the second one isn't noted, so this tests nothing")
+			}
+			s.stripe.Does("POST", "subscriptions/"+second, "metadata[organization]", s.ids[1])
+			s.customerIs(1, payer)
+			s.unheard() // or the first one is looked at before it is deleted
+			s.must(s.lookedAt(r, 1))
+			s.is("PAY-R14 the other organization has", s.gets(1), onBig)
+			stands := "active"
+			if deleted {
+				stands = "canceled"
+				s.cancels(first) // and the answer is lost
+				s.by(func(m *service.Main) error {
+					is, err := m.Standing(s.ids[0])
+					if err != nil {
+						return err
+					}
+					return m.KeepPaidChange(s.ids[0], service.PaidChange{Key: "zz-cancel", Kind: service.ChangeLess, After: []pay.Price{}, Held: is.Prices, Turn: is.PaidUntil, Subscription: first})
+				})
+				ends()
+				s.at(s.now().Add(time.Minute))
+				s.must(r.deletes(0))
+				r.settled()
+			} else {
+				ends()
+			}
+			for range 3 {
+				s.sleeps(r)
+			}
+			s.is("T31 Q1 the first one is", s.status(first), stands)
+			s.is("T31 Q1 the one of the other organization is", s.status(second), "active")
+			s.is("T31 Q1 of the other organization there are", s.money(payer), "1 taken, 0 back")
+			s.is("PAY-R14 nights later the other organization has", s.gets(1), onBig)
+			if n := noted(); n != 0 {
+				t.Errorf("T31 Q1 %d are still noted, want none", n)
+			}
+			for _, one := range s.written() {
+				if strings.Contains(one, "was ended") {
+					t.Errorf("T31 Q1 nothing was ended for it, and whoever runs the service reads:\n%s", one)
+				}
+			}
+		})
+	}
+}
