@@ -18,8 +18,8 @@ const (
 )
 
 // pageAsks is what one load of a page has of the limit: it is counted once and holds one turn,
-// however often it passes forStripe.
-type pageAsks struct{ counted, over, holds bool }
+// however often it passes forStripe. refused says that it got none, so that it asked nothing.
+type pageAsks struct{ counted, over, holds, refused bool }
 
 type pageAsksKey struct{}
 
@@ -43,12 +43,21 @@ func (b *Background) pageTurn(ctx context.Context, r *http.Request, organization
 		load.counted, load.over = true, !b.till.pages.Allow(organization)
 	}
 	if load.over {
+		load.refused = true
 		return none, false
 	}
 	give, ok := b.turnsIn(ctx, b.till.asking, organization, pagesAtOnce)
 	if !ok {
+		load.refused = true
 		return none, false
 	}
 	load.holds = true
 	return func() { load.holds = false; give() }, true
+}
+
+// turnedAway says that this load of a page got no turn to ask Stripe. Nothing is known from it,
+// and nothing is begun behind it for what it didn't ask: the page looks again.
+func turnedAway(r *http.Request) bool {
+	load, _ := r.Context().Value(pageAsksKey{}).(*pageAsks)
+	return load != nil && load.refused
 }

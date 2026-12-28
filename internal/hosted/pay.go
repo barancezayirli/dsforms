@@ -550,10 +550,11 @@ func (o *Organization) ChoosePlan(w http.ResponseWriter, r *http.Request) {
 		o.Broke(w, err)
 		return
 	}
-	left := false
+	left, again := false, false
 	if r.URL.Query().Has(leftMark) && !subscribed(standing, o.Behind.now()) {
 		var back, ok bool
 		left, back = o.leftUnpaid(r)
+		again = turnedAway(r)
 		if r, ok = o.anew(w, r, roles.ChangePlan); !ok {
 			return
 		}
@@ -588,7 +589,7 @@ func (o *Organization) ChoosePlan(w http.ResponseWriter, r *http.Request) {
 			sold = slices.Insert(sold, after, one)
 		}
 	}
-	d := handler.ChooseData{PageData: o.Shell(w, r, "Choose a plan", "plan"), Left: left}
+	d := handler.ChooseData{PageData: o.Shell(w, r, "Choose a plan", "plan"), Left: left, Again: again}
 	var has terms
 	if paid(standing, o.Behind.now()) {
 		if has, err = o.terms(); err != nil {
@@ -698,7 +699,9 @@ func (o *Organization) confirming(w http.ResponseWriter, r *http.Request, d *han
 	}
 	if !paid(standing, o.Behind.now()) {
 		if b.now().Before(kept.Until) {
-			b.AwaitPayment(o.ID)
+			if !turnedAway(r) {
+				b.AwaitPayment(o.ID)
+			}
 			d.Waits, d.WaitsLong = true, b.waitedFor(o.ID, kept.Key) >= time.Minute
 		}
 		return r, "", false
@@ -730,7 +733,8 @@ func (o *Organization) cameFrom(r *http.Request, kept service.Checkout) (standin
 	switch {
 	case unsure != nil:
 		log.Printf("organization %s: the payment that somebody is back from: %v", o.ID, unsure)
-		b.ofWay(o.ID, kept.Key, func(way *notedWay) { way.back, way.unheard = true, true })
+		unheard := !turnedAway(r) // else nobody was asked: the next load asks for itself
+		b.ofWay(o.ID, kept.Key, func(way *notedWay) { way.back, way.unheard = true, unheard })
 	case end.State != pay.PagePaid:
 		return standing, true, nil // ended, or open with nothing paid on it
 	default:

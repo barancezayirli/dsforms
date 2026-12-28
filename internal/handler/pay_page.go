@@ -39,6 +39,7 @@ type ChooseData struct {
 	Plans  []PlanCard
 	Extras []ExtraOffer
 	Left   bool // somebody came back without paying, and Stripe says that nothing was
+	Again  bool // Stripe wasn't asked about that now: the page looks again
 }
 
 // ExtraPick is an extra with its box to tick, or, where the page can only be tried again,
