@@ -451,6 +451,7 @@ func (o *Organization) wayTo(ctx context.Context, r *http.Request, c choice) (ur
 	case err != nil:
 		return "", key, wasOpen, err
 	}
+	o.Behind.pageOpened(c)
 	if err := o.Main.KeepPage(o.ID, kept.Key, page); err != nil {
 		return "", key, wasOpen, err
 	}
@@ -467,32 +468,51 @@ func (b *Background) givenUp(ctx context.Context, organization string, kept serv
 	return b.o.Main.CheckoutOver(organization, kept.Key)
 }
 
-// pageRefused tells whoever runs the service that Stripe opens no payment page for what was
-// chosen, once for each of its products. It can't be read from a product why: a tax code that
-// Managed Payments doesn't take is one reason.
-func (b *Background) pageRefused(c choice) {
-	var products []string
+// productsOf are the products of what was chosen.
+func productsOf(c choice) (ids, names []string) {
 	if c.plan.Price != "" {
-		products = append(products, c.plan.Product)
+		ids, names = append(ids, c.plan.Product), append(names, c.plan.Name)
 	}
 	for _, one := range c.offered {
 		if slices.Contains(c.ticked, one.ID) {
-			products = append(products, one.Product)
+			ids, names = append(ids, one.Product), append(names, one.Name)
 		}
 	}
-	kinds := make([]string, len(products))
-	for n, product := range products {
-		kinds[n] = refusedPageKind + product
-	}
+	return ids, names
+}
+
+// pageRefused tells whoever runs the service that Stripe opens no payment page for what was
+// chosen, once for each of its products until a page opens for it again. It can't be read from a
+// product why: a tax code that Managed Payments doesn't take is one reason.
+func (b *Background) pageRefused(c choice) {
+	ids, names := productsOf(c)
 	b.o.Work.Go("", func() {
+		b.till.turn <- struct{}{}
+		untaxed := b.till.untaxed
+		<-b.till.turn
+		var kinds, of []string
+		for n, id := range ids {
+			if !untaxed[id] {
+				kinds, of = append(kinds, refusedPageKind+id), append(of, names[n])
+			}
+		}
 		b.warnOfNew(kinds, func(untold []int) email {
 			var named []string
 			for _, n := range untold {
-				named = append(named, products[n])
+				named = append(named, `"`+of[n]+`"`)
 			}
 			return refusedPageEmail(named)
 		})
 	})
+}
+
+// pageOpened forgets that a page was refused for these products.
+func (b *Background) pageOpened(c choice) {
+	ids, _ := productsOf(c)
+	notes := b.warningNotes()
+	for _, id := range ids {
+		b.mendedOf(notes, refusedPageKind+id)
+	}
 }
 
 const refusedPageKind = "page refused/"

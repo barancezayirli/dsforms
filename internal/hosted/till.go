@@ -82,6 +82,9 @@ type atTill struct {
 	again bool
 	// untold is what two looks found wrong and whoever runs the service wasn't told of yet.
 	untold []pay.Mistake
+	// untaxed are the products that the last look found without a tax code. The email about
+	// what is wrong names them, so a page that is refused for one is not told of by itself.
+	untaxed map[string]bool
 	// nobody has one telling of a subscription for nobody wait for the other (nobody.go).
 	nobody chan struct{}
 	// ended says that a first look has ended, and with it whether somebody can sign up.
@@ -252,6 +255,12 @@ func (b *Background) takeOver(ctx context.Context, anyway bool) error {
 		return err
 	}
 	b.seenTwice(mistakes, untold)
+	b.till.untaxed = map[string]bool{}
+	for _, one := range mistakes {
+		if one.Setting == pay.SettingTaxCode {
+			b.till.untaxed[one.Product] = true
+		}
+	}
 	ids := make([]string, len(news))
 	for i, one := range news {
 		ids[i] = one.ID
