@@ -94,6 +94,9 @@ type Price struct {
 	// then, "" for none.
 	Lapses bool
 	For    string
+	// DisputedPaid is when the payment was made that is disputed, in seconds, on every price of
+	// whoever has such a dispute running.
+	DisputedPaid int64 `json:",omitempty"`
 }
 
 // Smallest is the smallest sum of a currency that Stripe takes, by its table
@@ -184,6 +187,9 @@ type Payment struct {
 	// since when. One that is won is as if nothing had been.
 	Disputed   bool
 	DisputedAt time.Time
+	// WonTaken and WonBack are of a dispute that was won: when the bank had taken the money and
+	// when it came back. Of several it is the one for which that lasted longest.
+	WonTaken, WonBack time.Time
 }
 
 // Invoice is one sum that Stripe has asked for.

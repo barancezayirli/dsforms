@@ -2,6 +2,7 @@ package hosted
 
 import (
 	"slices"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/pay"
@@ -61,6 +62,17 @@ func (b *Background) lapsesOf(prices []pay.Price) (out lapses, err error) {
 		}
 	}
 	return out, nil
+}
+
+// disputedPayment is the day of the payment that is disputed, as the words name it: the day on
+// which it was made, while the two weeks run from when the bank took the money.
+func disputedPayment(s pay.Standing) time.Time {
+	for _, one := range s.Prices {
+		if one.DisputedPaid != 0 {
+			return time.Unix(one.DisputedPaid, 0).UTC()
+		}
+	}
+	return s.Failed
 }
 
 // stopping is "Email stops".

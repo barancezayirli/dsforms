@@ -552,6 +552,8 @@ type dispute struct {
 	open, lost bool
 	since      time.Time // when the bank took the money of the oldest open one
 	kept       time.Time // when it took that of the oldest one that it keeps
+	// Of the won one that had the money longest: when the bank took it, and when it came back.
+	wonTaken, wonBack time.Time
 }
 
 // disputed reads the disputes of a charge that is marked as disputed. The charge keeps its mark
@@ -571,7 +573,11 @@ func (c *Client) disputed(ctx context.Context, charge *stripe.Charge) (dispute, 
 	var out dispute
 	for _, one := range all {
 		switch {
-		case one.Status == stripe.DisputeStatusWon || strings.HasPrefix(string(one.Status), "warning_"):
+		case one.Status == stripe.DisputeStatusWon:
+			if taken, back := takenAt(one), cameBack(one); !back.IsZero() && (out.wonBack.IsZero() || back.Sub(taken) > out.wonBack.Sub(out.wonTaken)) {
+				out.wonTaken, out.wonBack = taken, back
+			}
+		case strings.HasPrefix(string(one.Status), "warning_"):
 		case one.Status == stripe.DisputeStatusLost:
 			out.lost = true
 			if at := takenAt(one); out.kept.IsZero() || at.Before(out.kept) {
@@ -598,6 +604,17 @@ func takenAt(d *stripe.Dispute) (first time.Time) {
 		return moment(d.Created)
 	}
 	return first
+}
+
+// cameBack is when the money of a dispute that was won came back, zero where no such movement is
+// named (planning/research/phase-3-stripe.md).
+func cameBack(d *stripe.Dispute) (last time.Time) {
+	for _, one := range d.BalanceTransactions {
+		if at := moment(one.Created); string(one.ReportingCategory) == "dispute_reversal" && at.After(last) {
+			last = at
+		}
+	}
+	return last
 }
 
 // gone is how much of a charge went back for good, with what its disputes say: all of it once
@@ -694,7 +711,7 @@ func (c *Client) returned(ctx context.Context, customer string, each func(*strip
 			if is, err = c.disputed(ctx, charge); err != nil {
 				return err
 			}
-			if !is.open && !is.lost && charge.AmountRefunded == 0 {
+			if !is.open && !is.lost && is.wonBack.IsZero() && charge.AmountRefunded == 0 {
 				continue
 			}
 		}
@@ -769,6 +786,9 @@ func (c *Client) paid(ctx context.Context, have known, customer, subscription st
 		}
 		if is.open && (!out[n].Disputed || is.since.Before(out[n].DisputedAt)) {
 			out[n].Disputed, out[n].DisputedAt = true, is.since
+		}
+		if !is.wonBack.IsZero() && is.wonBack.Sub(is.wonTaken) > out[n].WonBack.Sub(out[n].WonTaken) {
+			out[n].WonTaken, out[n].WonBack = is.wonTaken, is.wonBack
 		}
 		return nil
 	})

@@ -73,7 +73,7 @@ func (b *Background) owedNotice(s pay.Standing, root string) (map[string]any, er
 		if err != nil {
 			return nil, err
 		}
-		says, link = "The payment of "+since+" is disputed. All works until "+ends+gone.then()+".", "See what happens"
+		says, link = "The payment of "+handler.Day(disputedPayment(s))+" is disputed. All works until "+ends+gone.then()+".", "See what happens"
 	case s.Confirm:
 		says = "Confirm the payment of " + since + " before " + ends + "."
 	}
@@ -215,7 +215,7 @@ func (o *Organization) fixData(w http.ResponseWriter, r *http.Request, standing 
 	begins := "The payment failed. Everything still works."
 	switch {
 	case standing.Disputed:
-		d.Says = "The payment of " + handler.Day(since) + " is disputed, and the bank has taken the money back until that is decided."
+		d.Says = "The payment of " + handler.Day(disputedPayment(standing)) + " is disputed, and the bank has taken the money back until that is decided."
 		begins = "The payment was disputed. Everything still works."
 	case standing.Confirm:
 		d.Says = "Your bank wants you to confirm the payment of " + handler.Day(since) + "."

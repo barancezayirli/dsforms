@@ -81,9 +81,10 @@ func stands(s Subscription, asked time.Time, has func(Subscription, time.Time) [
 		}
 	}
 	// Money that the bank has taken back is missing too: since the one that is longest.
-	since, without, alone := disputeRuns(s, asked)
-	if !since.IsZero() && (out.Failed.IsZero() || since.Before(out.Failed)) {
-		out.State, out.Failed, out.Disputed, out.Invoice, out.Confirm, out.Owed = Late, since, true, "", false, Money{}
+	// A month that was refused goes before a dispute over a change.
+	d := disputeRuns(s, asked)
+	if !d.since.IsZero() && (out.Failed.IsZero() || d.since.Before(out.Failed) && !(d.alone && s.Open != nil)) {
+		out.State, out.Failed, out.Disputed, out.Invoice, out.Confirm, out.Owed = Late, d.since, true, "", false, Money{}
 		out.Refused, out.RefusedMethod = Card{}, ""
 	}
 	end, next := turned(s.EndsAt), turned(s.NextAt)
@@ -94,7 +95,7 @@ func stands(s Subscription, asked time.Time, has func(Subscription, time.Time) [
 			if !samePrices(s.Next, out.Prices) {
 				out.Next, out.NextAt = s.Next, next
 			}
-			return out.marked(without, alone)
+			return out.marked(d)
 		}
 		out.Prices = s.Next
 	}
@@ -105,14 +106,13 @@ func stands(s Subscription, asked time.Time, has func(Subscription, time.Time) [
 	default:
 		out.State, out.Prices, out.Failed, out.Disputed, out.Invoice, out.Confirm, out.Owed = Ended, nil, time.Time{}, false, "", false, Money{}
 	}
-	return out.marked(without, alone)
+	return out.marked(d)
 }
 
-// marked is out with what goes with a disputed change named, where its two weeks are the ones
-// that run.
-func (out Standing) marked(without []Price, alone bool) Standing {
-	if out.Disputed && alone {
-		out.Prices = lapsing(out.Prices, without)
+// marked is out with what is said of a disputed payment, where that is what is missing.
+func (out Standing) marked(d dispute) Standing {
+	if out.Disputed {
+		out.Prices = marked(out.Prices, d)
 	}
 	return out
 }

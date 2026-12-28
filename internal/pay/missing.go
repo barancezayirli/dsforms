@@ -226,7 +226,12 @@ func DueSince(subscription Subscription, asked time.Time) time.Time {
 func mended(s Subscription, month Payment, should []Price, asked time.Time) []Price {
 	changes := changesOf(s, month.Until)
 	billed, is := replayed(month.Prices, changes, nil), replayed(should, changes, goneBy(asked))
-	beyond := func(one Price) bool { return holds(billed, one) && !holds(is, one) }
+	// Also what a change brought that went back and had given way to another since: Stripe can
+	// have it again once that one was taken out.
+	came := func(one Price) bool {
+		return holds(billed, one) || slices.ContainsFunc(changes, func(p Payment) bool { return wentInTime(p, asked) && holds(p.Prices, one) })
+	}
+	beyond := func(one Price) bool { return came(one) && !holds(is, one) }
 	if !slices.ContainsFunc(s.Prices, beyond) {
 		return s.Prices
 	}
