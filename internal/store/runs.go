@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
+	"github.com/barancezayirli/formward/internal/sender"
 )
 
 // RunState is where a run is.
@@ -60,7 +61,7 @@ const (
 	// ClaimedFor is how long a run is one worker's alone.
 	ClaimedFor = 10 * time.Minute
 	// RunTries is how often a run is tried by itself.
-	RunTries = 5
+	RunTries = sender.RunTries
 	// FarAhead is how far ahead of a clock a time of a run can rightly be. One that is farther
 	// off was written by a clock that was wrong, and puts nothing off.
 	FarAhead = 6 * time.Hour

@@ -185,10 +185,8 @@ func (r *Runner) Run(id string, noted Noted) {
 }
 
 // Message begins what a message that was just let in still waits for, and returns at once.
+// Where the program has to end, nothing is begun, and what waits is counted as given up.
 func (r *Runner) Message(id string) {
-	if r.ended() {
-		return
-	}
 	runs, err := r.waiting(id)
 	if err != nil {
 		r.arrived(id) // the next look does it
@@ -292,9 +290,6 @@ func (r *Runner) counted(runs []store.Run) job {
 // Messages is Message for several that were let in together: their emails go out one after
 // another, in the order of ids, and nothing else waits for that. It returns at once.
 func (r *Runner) Messages(ids []string) {
-	if r.ended() {
-		return
-	}
 	// Counted before this returns, so that no stop misses them.
 	r.Work.Go("", func() {
 		defer r.arrived(ids...)
@@ -510,11 +505,16 @@ func (r *Runner) do(run store.Run, sub store.Submission, by from) Outcome {
 	if err != nil {
 		return Outcome{Is: NotYet, Said: "The form could not be read", Err: err}
 	}
-	ctx, cancel := context.WithTimeout(r.until(), ownTime)
-	defer cancel()
 	var out Outcome
+	// The context is made in here too: it asks Until, which is somebody else's code.
 	err = safe.Error(func() error {
+		ctx, cancel := context.WithTimeout(r.until(), ownTime)
+		defer cancel()
 		out = doer.Do(ctx, run, Message{Form: form, Submission: sub})
+		// A try whose own time was up is one that failed, however its send says that it ended.
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) && errors.Is(out.Err, context.Canceled) {
+			out.Err = fmt.Errorf("its time was up: %v", out.Err)
+		}
 		return nil
 	})
 	var broke *safe.Panic
@@ -527,10 +527,6 @@ func (r *Runner) do(run store.Run, sub store.Submission, by from) Outcome {
 		}
 		log.Printf("panic in %s: %s\n%s", what, broke.Words(r.Hosted), broke.Stack)
 		return Outcome{Is: Failed, Said: "It broke"}
-	}
-	// A try whose own time was up is one that failed, however its send says that it ended.
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) && errors.Is(out.Err, context.Canceled) {
-		out.Err = fmt.Errorf("its time was up: %v", out.Err)
 	}
 	return out
 }
@@ -570,7 +566,7 @@ func (r *Runner) write(run store.Run, form string, out Outcome, by from, noted N
 		later = again
 	}
 	r.note(run, err)
-	if (out.Is == Failed || out.Is == Refused) && out.Err != nil && !r.Quiet {
+	if (out.Is == Failed || out.Is == Refused || out.Unsure) && out.Err != nil && !r.Quiet {
 		of := "steps"
 		switch by {
 		case fromSubmit:

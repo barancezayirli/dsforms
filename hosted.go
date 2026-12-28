@@ -52,6 +52,7 @@ var (
 	_ handler.TokensStore = organizationStore{}
 	_ mcpserver.Store     = organizationStore{}
 	_ handler.Limits      = (*ofservice.Limits)(nil)
+	_ handler.NotesTries  = (*ofservice.Limits)(nil)
 	_ organizationMember  = hostedMember{}
 	_ ofservice.Till      = (*stripepay.Client)(nil)
 	_ handler.OAuthStore  = organizationStore{}

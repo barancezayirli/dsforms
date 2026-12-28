@@ -238,7 +238,7 @@ func (w *Work) InTurn(kind string, do ...func()) {
 
 // Carry is Go for work that its caller has counted already (Begin), and that do says it has
 // done: a stop waits for that count, and nothing is counted twice.
-func (w *Work) Carry(do func()) { go w.Do("in the background", do) }
+func (w *Work) Carry(do func()) { go safe.Do("in the background", do, w.Hides()) }
 
 // Every does something again and again, with this long in between, until a stop
 // begins. Only a round that has begun is under way.

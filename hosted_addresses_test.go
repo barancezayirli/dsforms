@@ -333,6 +333,7 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/webhook/steps.go Do":                         held,
 		"internal/mail/steps.go Do":                            held,
 		"internal/steps/steps.go write":                        held,
+		"internal/steps/steps.go try":                          data,
 		"internal/steps/steps.go do":                           "the panic alone and its type on the service, by the id of the submission",
 		"internal/handler/search.go Page":                      held,
 		"internal/handler/oauth.go AuthorizeSubmit":            held + ", by loggedUser",

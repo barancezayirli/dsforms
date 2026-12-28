@@ -18,7 +18,6 @@ import (
 	"github.com/barancezayirli/formward/internal/cli"
 	"github.com/barancezayirli/formward/internal/config"
 	"github.com/barancezayirli/formward/internal/handler"
-	ofservice "github.com/barancezayirli/formward/internal/hosted"
 	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
@@ -45,7 +44,6 @@ var (
 	_ runs.Data                 = (*store.Store)(nil)
 	_ runs.Doer                 = (*mail.Mailer)(nil)
 	_ runs.Doer                 = (*webhook.Sender)(nil)
-	_ handler.NotesTries        = (*ofservice.Limits)(nil)
 	_ handler.Limits            = handler.NoLimits{}
 	_ handler.BroadcastNotifier = (*broadcaster.Worker)(nil)
 	_ auth.SessionStore         = (*store.Store)(nil)
