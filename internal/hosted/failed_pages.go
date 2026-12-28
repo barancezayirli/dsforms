@@ -379,7 +379,7 @@ func (o *Organization) FixCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	back := strings.TrimRight(o.BaseURL, "/") + fixPage(o.Root) + "?" + cameFrom + "=" + strconv.FormatInt(standing.Failed.Unix(), 10)
-	url, err := o.till().CardPage(ctx, standing.Customer, back)
+	url, err := o.cardPage(ctx, r, standing.Customer, back)
 	if r, ok = o.anew(w, r, roles.ChangePlan); !ok {
 		return
 	}

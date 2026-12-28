@@ -461,8 +461,8 @@ func otherEmail(s pay.Subscription) email {
 // have at all. A bill that Stripe refuses for good to close is left to whoever runs the service.
 // organization is "" where it is nobody's.
 func (b *Background) endSubscription(ctx context.Context, key, organization, subscription string) error {
-	err := b.o.Till.EndNow(ctx, key, subscription)
-	if err == nil || errors.Is(err, pay.ErrMissing) {
+	err := b.endNow(ctx, key, subscription)
+	if err == nil {
 		return nil
 	}
 	if s, read := b.o.Till.Subscription(ctx, subscription); read == nil && s.State == pay.Ended {

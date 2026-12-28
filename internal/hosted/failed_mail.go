@@ -178,7 +178,7 @@ const (
 )
 
 // byHandOwed begins the note of an email that whoever runs the service is still to have.
-const byHandOwed = "owed by hand/"
+const byHandOwed = service.OwedByHand
 
 // leaveToRunner notes that Stripe refuses something for good, so that whoever runs the service is told
 // once of each such thing of a subscription, in whichever words. The note comes first and the email is owed: with the mail server away

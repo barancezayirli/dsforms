@@ -196,13 +196,11 @@ func (t terms) named(prices []pay.Price) (what []string, sum pay.Money) {
 // ending says that nothing is wanted from the 1st on, by what is noted and not by Stripe's copy
 // alone: what waits to be asked of Stripe counts.
 func (t terms) ending() bool {
-	// An end that was noted by hand for a later month isn't this one's.
-	later := len(t.standing.Next) == 0 && t.standing.NextAt.After(t.standing.PaidUntil)
 	// The stop of the last thing beside a plan that goes on is no cancelling of the plan, while it
 	// waits to be asked of Stripe.
 	stop := pending(t.change) && t.change.Kind == service.ChangeLess && t.price != nil &&
 		slices.ContainsFunc(t.extras, func(one bought) bool { return one.extra.ID == t.change.Plan })
-	return t.note != nil && len(t.note) == 0 && !t.begun && !later && !stop
+	return t.note != nil && len(t.note) == 0 && !t.begun && !stop
 }
 
 // payment puts on the page how a plan is paid and the way out of it.
@@ -354,7 +352,7 @@ func (o *Organization) BillCard(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	url, err := o.till().CardPage(ctx, standing.Customer, strings.TrimRight(o.BaseURL, "/")+o.billingPage()+"?from="+fromCard)
+	url, err := o.cardPage(ctx, r, standing.Customer, strings.TrimRight(o.BaseURL, "/")+o.billingPage()+"?from="+fromCard)
 	// Stripe was asked: whatever it answered, it is to whoever may still have it.
 	r, ok = o.anew(w, r, roles.ChangePlan)
 	if !ok {

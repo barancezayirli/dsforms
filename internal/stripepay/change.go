@@ -38,12 +38,19 @@ func keyed(p *stripe.Params, key string) { p.IdempotencyKey = stripe.String(key)
 
 // Customer is the id of an organization at Stripe. It is made where there is none. There is
 // one for an organization whoever asks, so the key it is made with is the organization's own
-// and not the caller's, and the email, which differs from owner to owner, is written after.
-func (c *Client) Customer(ctx context.Context, _, organization, email string) (string, error) {
+// and not the caller's, and the email, which differs from owner to owner, is written after. A key
+// that begins with pay.After names one that was deleted: the new one has a key of its own, since
+// Stripe answers the old key with the deleted one.
+func (c *Client) Customer(ctx context.Context, asked, organization, email string) (string, error) {
 	ctx, done := within(ctx)
 	defer done()
 	var there *stripe.Customer
-	err := eachKey("formward-customer/"+organization, func(key string) error {
+	own := "formward-customer/" + organization
+	gone, replaces := strings.CutPrefix(asked, pay.After)
+	if replaces {
+		own += "/" + asked
+	}
+	err := eachKey(own, func(key string) error {
 		// Stripe's search finds one only about a minute after it was made; the key covers that.
 		search := &stripe.CustomerSearchParams{}
 		search.Query = fmt.Sprintf("metadata['%s']:'%s'", metaOrganization, quoted(organization))
@@ -52,7 +59,7 @@ func (c *Client) Customer(ctx context.Context, _, organization, email string) (s
 			if err != nil {
 				return err
 			}
-			if one.Metadata[metaOrganization] == organization {
+			if one.Metadata[metaOrganization] == organization && one.ID != gone {
 				there = one // the oldest, which is the last
 			}
 		}
@@ -738,9 +745,12 @@ func (c *Client) CancelAtEnd(ctx context.Context, _, subscription string) error 
 		return nil
 	}
 	if err := c.release(ctx, s); err != nil {
-		return c.unless(ctx, "noting the end", subscription, err, func(s *stripe.Subscription) bool { return s.Schedule == nil && s.CancelAt != 0 })
+		return c.unless(ctx, "noting the end", subscription, err, func(s *stripe.Subscription) bool {
+			return s.Schedule == nil && s.CancelAt != 0 && s.CancelAt <= paidUntil(s).Unix()
+		})
 	}
-	if s.CancelAt == 0 {
+	// One that somebody noted by hand for a later month doesn't end this one.
+	if s.CancelAt == 0 || s.CancelAt > paidUntil(s).Unix() {
 		if _, err := c.sc.V1Subscriptions.Update(ctx, s.ID, &stripe.SubscriptionUpdateParams{CancelAtPeriodEnd: stripe.Bool(true)}); err != nil {
 			return failed(ctx, "noting the end", err)
 		}

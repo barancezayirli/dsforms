@@ -190,7 +190,9 @@ formward plan check
 ```
 
 It reads Stripe and shows what would be sold, or every mistake with the product, the
-setting and the value. It changes nothing and needs no database.
+setting and the value. It changes nothing and needs no database. Where `HOSTED_DIR`
+has one, it also names a product that was sold as a plan and is an extra now, or the
+other way round.
 
 ### What the service does with it
 

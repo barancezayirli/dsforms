@@ -215,7 +215,9 @@ CREATE TABLE IF NOT EXISTS second_subscriptions (
     told         INTEGER NOT NULL DEFAULT 0,
     back_cents    INTEGER NOT NULL DEFAULT 0, -- what came back, where paid_back
     back_currency TEXT NOT NULL DEFAULT '',
-    owed          TEXT NOT NULL DEFAULT '' -- by invoice, as JSON, once worked out
+    owed          TEXT NOT NULL DEFAULT '', -- by invoice, as JSON, once worked out
+    tried         INTEGER NOT NULL DEFAULT 0, -- as those of changes
+    due           INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS stripe_warnings (
@@ -286,6 +288,9 @@ CREATE TABLE IF NOT EXISTS changes (
     later           TEXT NOT NULL DEFAULT 'null', -- the prices wished from next_from on, as after
     next_from       INTEGER NOT NULL DEFAULT 0, -- the 1st that later is for
     subscription    TEXT NOT NULL DEFAULT '', -- whose choice it is; '' in older rows: of whichever stands
+    chosen_at       INTEGER NOT NULL DEFAULT 0, -- when this one was first kept
+    tried           INTEGER NOT NULL DEFAULT 0, -- how often it couldn't be finished
+    due             INTEGER NOT NULL DEFAULT 0, -- when it is asked of Stripe again
     PRIMARY KEY (organization_id, subscription)
 );
 
@@ -598,6 +603,11 @@ func migrate(tx *sql.Tx) error {
 		"ALTER TABLE changes ADD COLUMN later TEXT NOT NULL DEFAULT 'null'",
 		"ALTER TABLE changes ADD COLUMN next_from INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE changes ADD COLUMN subscription TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE changes ADD COLUMN chosen_at INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE changes ADD COLUMN tried INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE changes ADD COLUMN due INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE second_subscriptions ADD COLUMN tried INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE second_subscriptions ADD COLUMN due INTEGER NOT NULL DEFAULT 0",
 	}, nil); err != nil {
 		return err
 	}

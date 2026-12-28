@@ -4,12 +4,14 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"path/filepath"
 
 	"github.com/google/uuid"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/plan"
+	"github.com/barancezayirli/formward/internal/sqlfile"
 )
 
 // Extra is what is paid beside a plan.
@@ -110,6 +112,65 @@ func keptAs(tx *sql.Tx, table, product string) (string, error) {
 		return uuid.NewString(), nil
 	}
 	return product, nil
+}
+
+// Turned are the products of the list that were sold here as the other kind, as mistakes in
+// Stripe: a plan that is an extra there by now, or the other way round. A list with one is not
+// taken over.
+func (m *Main) Turned(c pay.Catalogue) ([]pay.Mistake, error) { return turned(m.db, c) }
+
+// TurnedIn is Turned for a command: it reads the main database in dir and changes nothing. There
+// is none before the first start, and then nothing has been sold.
+func TurnedIn(dir string, c pay.Catalogue) (out []pay.Mistake, err error) {
+	name, err := sqlfile.Clean(filepath.Join(dir, "service.db"))
+	if err != nil {
+		return nil, err
+	}
+	address := sqlfile.Address(name, "")
+	made, err := isMade(name, address)
+	if err != nil || !made {
+		return nil, err
+	}
+	err = dbconn.Look(address, func(db *sql.DB, _ int32) (err error) {
+		// A folder from before anything was sold through Stripe has no products.
+		var sells bool
+		if err := db.QueryRow("SELECT EXISTS (SELECT 1 FROM pragma_table_info('plans') WHERE name = 'product') " +
+			"AND EXISTS (SELECT 1 FROM pragma_table_info('extras') WHERE name = 'product')").Scan(&sells); err != nil || !sells {
+			return err
+		}
+		out, err = turned(db, c)
+		return err
+	})
+	return out, err
+}
+
+func turned(db interface {
+	QueryRow(query string, args ...any) *sql.Row
+}, c pay.Catalogue) (out []pay.Mistake, err error) {
+	// table is that of the other kind.
+	sold := func(table string, o pay.Offer, name, is, was string) error {
+		var there bool
+		err := db.QueryRow("SELECT EXISTS (SELECT 1 FROM "+table+" WHERE product = ?)", o.Product).Scan(&there)
+		if err != nil {
+			return fmt.Errorf("what was sold as another kind: %w", err)
+		}
+		if there {
+			out = append(out, pay.Mistake{Product: o.Product, Name: name, Setting: "formward", Value: is,
+				Why: "it was sold as the other kind, " + was + ", which can't be changed: set it back, and make a new product for the " + is})
+		}
+		return nil
+	}
+	for _, p := range c.Plans {
+		if err := sold("extras", p.Offer, p.Name, "plan", "an extra"); err != nil {
+			return nil, err
+		}
+	}
+	for _, x := range c.Extras {
+		if err := sold("plans", x.Offer, x.Name, "extra", "a plan"); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // TakeCatalogue has what is sold in Stripe hold here, in one write: all of it or nothing. The

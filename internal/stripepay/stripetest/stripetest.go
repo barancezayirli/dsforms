@@ -131,7 +131,9 @@ type trouble struct {
 	match string
 	how   Trouble
 	once  bool
-	holds func() // instead of how
+	holds func()      // instead of how
+	field string      // that the request has to have, "" for any
+	late  chan func() // instead of how: gets what does the request
 	met   bool
 	over  bool
 }
@@ -406,6 +408,25 @@ func (s *Stripe) Holds(match string) (done <-chan struct{}, letGo func()) {
 	return is, sync.OnceFunc(func() { close(free) })
 }
 
+// Late is still working on the next request that matches and has this field when whoever asked gives up.
+// lands has it done then, as Stripe does with a request that takes long. Until then its key is in use.
+func (s *Stripe) Late(match, field string) (lands func()) {
+	s.t.Helper()
+	late := make(chan func(), 1)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.troubles = append(s.troubles, &trouble{match: match, field: field, once: true, late: late})
+	return func() {
+		s.t.Helper()
+		select {
+		case does := <-late:
+			does()
+		default:
+			s.t.Fatalf("stripetest: %q with %q isn't being worked on", match, field)
+		}
+	}
+}
+
 // SaysWhen has each 429 from now on say when to ask again, in the header "Retry-After": "7" is seven
 // seconds. "" has it say nothing, as at first.
 func (s *Stripe) SaysWhen(after string) {
@@ -436,11 +457,11 @@ func Proof(body []byte, secret string, at time.Time) string {
 }
 
 // meets is the trouble of a request, if there is any.
-func (s *Stripe) meets(what string) *trouble {
+func (s *Stripe) meets(what string, form url.Values) *trouble {
 	for _, one := range s.troubles {
 		method, where, _ := strings.Cut(one.match, " ")
 		gotMethod, got, _ := strings.Cut(what, " ")
-		if one.over || method != "*" && method != gotMethod {
+		if one.over || method != "*" && method != gotMethod || one.field != "" && !form.Has(one.field) {
 			continue
 		}
 		if ok, err := path.Match(where, got); where != "*" && (err != nil || !ok) {
@@ -474,11 +495,11 @@ func (s *Stripe) answer(r *http.Request) (*http.Response, error) {
 		key = ""
 	}
 	s.mu.Lock()
-	one := s.meets(r.Method + " " + r.URL.Path)
+	one := s.meets(r.Method+" "+r.URL.Path, form)
 	mine := len(s.asked)
 	s.asked = append(s.asked, Asked{Method: r.Method, Path: r.URL.Path, Key: key, Form: form, At: time.Now()})
 	how := Trouble(-1)
-	if one != nil && one.holds == nil {
+	if one != nil && one.holds == nil && one.late == nil {
 		how = one.how
 	}
 	respond := func(status int, body []byte, again bool) *http.Response {
@@ -532,7 +553,26 @@ func (s *Stripe) answer(r *http.Request) (*http.Response, error) {
 			return respond(was.status, was.body, true), nil
 		}
 		s.underWay[key] = true
-		defer delete(s.underWay, key)
+		if one == nil || one.late == nil {
+			defer delete(s.underWay, key)
+		}
+	}
+	if one != nil && one.late != nil {
+		one.late <- func() {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			delete(s.underWay, key)
+			status, body := s.does(r.Method, r.URL.Path, form)
+			s.kept[key] = kept{of, status, body, s.now}
+		}
+		s.mu.Unlock()
+		defer s.mu.Lock()
+		select {
+		case <-r.Context().Done():
+			return nil, context.Cause(r.Context())
+		case <-s.over:
+			return nil, errCut
+		}
 	}
 	var status int
 	var body []byte

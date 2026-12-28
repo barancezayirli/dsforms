@@ -92,7 +92,7 @@ func searchCustomers(r request) (any, *refusal) {
 	}
 	found := r.s.all("customer", func(o obj) bool {
 		settings, _ := o["metadata"].(obj)
-		return settings[m[1]] == m[2] && r.s.unix()-whole(o["_made"]) >= 60
+		return o["deleted"] != true && settings[m[1]] == m[2] && r.s.unix()-whole(o["_made"]) >= 60
 	})
 	return obj{"object": "search_result", "data": found, "has_more": false, "url": "/v1/customers/search"}, nil
 }
@@ -368,8 +368,12 @@ func makePortal(r request) (any, *refusal) {
 
 func openPortal(r request) (any, *refusal) {
 	s := r.s
-	if _, no := s.one("customer", r.get("customer"), "customer"); no != nil {
-		no.status = 400
+	c, no := s.one("customer", r.get("customer"), "customer")
+	if no == nil && c["deleted"] == true { // as for a payment page (tried on 2026-12-27)
+		no = missing("customer", r.get("customer"))
+	}
+	if no != nil {
+		no.status, no.param = 400, "customer"
 		return nil, no
 	}
 	by, no := s.one("billing_portal.configuration", r.get("configuration"), "configuration")

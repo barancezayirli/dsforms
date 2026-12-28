@@ -51,18 +51,7 @@ func (o *Organization) justBeginning(ctx context.Context, standing pay.Standing)
 		log.Printf("organization %s: whether its month is just beginning: %v", o.ID, err)
 		return !standing.NextAt.IsZero()
 	}
-	return !sub.EndsAt.IsZero() || !sub.NextAt.IsZero()
-}
-
-// dearer says whether the first prices cost more a month than the second.
-func dearer(these, those []pay.Price) bool {
-	sum := func(all []pay.Price) (n int64) {
-		for _, one := range all {
-			n += one.Sum.Amount
-		}
-		return n
-	}
-	return sum(these) > sum(those)
+	return notedAt(sub) != nil
 }
 
 // pending says that something that was chosen is still to be asked of Stripe.

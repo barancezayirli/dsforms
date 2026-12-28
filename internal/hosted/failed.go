@@ -197,9 +197,18 @@ func putsOff(ctx context.Context, err error) bool {
 // whoever comes back from Stripe's page of the card.
 func fixKey(invoice, way string) string { return "fix/" + invoice + "/" + way }
 
-// endUnpaid ends a subscription at once and closes what is open of it.
+// unpaidKey is what Stripe is asked with to end a subscription for want of its money.
+func unpaidKey(subscription string) string { return "unpaid/" + subscription }
+
+// endUnpaid ends a subscription at once and closes what is open of it, and leaves what Stripe
+// refuses to whoever called.
 func (b *Background) endUnpaid(ctx context.Context, subscription string) error {
-	err := b.o.Till.EndNow(ctx, "unpaid/"+subscription, subscription)
+	return b.endNow(ctx, unpaidKey(subscription), subscription)
+}
+
+// endNow ends a subscription at once; one that Stripe doesn't have at all is ended.
+func (b *Background) endNow(ctx context.Context, key, subscription string) error {
+	err := b.o.Till.EndNow(ctx, key, subscription)
 	if errors.Is(err, pay.ErrMissing) {
 		return nil
 	}

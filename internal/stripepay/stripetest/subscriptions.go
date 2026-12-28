@@ -133,7 +133,7 @@ func preview(r request) (any, *refusal) {
 	}
 	next := len(lines) == 0 // nothing changes: the answer is the invoice of the next month, and not of today
 	if next {
-		if sub["cancel_at"] != nil {
+		if at := whole(sub["cancel_at"]); at != 0 && at <= whole(sub["_until"]) { // with a later end it is taken to be as without one: not tried
 			return nil, refuse(404, "invalid_request_error", "invoice_upcoming_none", fmt.Sprintf("No upcoming invoices for customer: %s", sub["customer"]))
 		}
 		if sub["status"] != "active" || sub["pending_update"] != nil {
@@ -185,6 +185,11 @@ func changeSubscription(r request) (any, *refusal) {
 			sub["cancel_at"], sub["canceled_at"] = sub["_until"], s.unix()
 		}
 	}
+	if r.form.Has("cancel_at") {
+		if no := r.endsLater(sub); no != nil {
+			return nil, no
+		}
+	}
 	if len(r.rows("items")) == 0 {
 		r.marks(sub)
 	} else if no := r.changeItems(sub); no != nil {
@@ -192,6 +197,23 @@ func changeSubscription(r request) (any, *refusal) {
 	}
 	s.tell("customer.subscription.updated", sub)
 	return sub, nil
+}
+
+// endsLater notes the end for a moment, as somebody does by hand: that of the month, or a later one. The
+// one that was noted last counts, by whichever name (tried on 2026-12-27).
+func (r request) endsLater(sub obj) *refusal {
+	at := r.number("cancel_at")
+	if r.get("cancel_at") == "min_period_end" {
+		at = whole(sub["_until"])
+	}
+	switch {
+	case sub["schedule"] != nil:
+		return bad("The subscription is managed by the subscription schedule `%s`, and updating any cancelation behavior directly is not allowed.", sub["schedule"])
+	case at < whole(sub["_until"]) || r.form.Has("cancel_at_period_end") || len(r.rows("items")) > 0:
+		r.s.t.Errorf("stripetest: an end was only tried by itself, for the end of the month or later, and not with %v", r.form)
+	}
+	sub["cancel_at"], sub["cancel_at_period_end"], sub["canceled_at"] = at, false, r.s.unix()
+	return nil
 }
 
 func (r request) changeItems(sub obj) *refusal {
@@ -358,13 +380,13 @@ func makeSchedule(r request) (any, *refusal) {
 		return obj{"start_date": from, "end_date": until, "items": now, "proration_behavior": "create_prorations"}
 	}
 	phases := []obj{phase(sub["_from"], sub["_until"])}
-	if sub["cancel_at"] != nil {
-		end, sub["cancel_at_period_end"] = "cancel", false
+	if at := whole(sub["cancel_at"]); at != 0 { // also one in a later month, which the phase goes on to
+		phases[0]["end_date"], end, sub["cancel_at_period_end"] = at, "cancel", false
 	} else {
 		phases = append(phases, phase(sub["_until"], time.Unix(whole(sub["_until"]), 0).UTC().AddDate(0, 1, 0).Unix()))
 	}
 	k := s.make("sub_sched", "subscription_schedule", obj{"created": s.unix(), "status": "active", "subscription": sub["id"], "released_subscription": nil, "customer": sub["customer"], "end_behavior": end,
-		"current_phase": obj{"start_date": sub["_from"], "end_date": sub["_until"]},
+		"current_phase": obj{"start_date": sub["_from"], "end_date": phases[0]["end_date"]},
 		"phases":        phases})
 	sub["schedule"] = k["id"]
 	s.tellFrom("customer.subscription.updated", sub, obj{"schedule": nil})
@@ -380,7 +402,11 @@ func changeSchedule(r request) (any, *refusal) {
 	if k["status"] != "active" {
 		return nil, bad("You cannot update a subscription schedule that is currently in the `%s` status.", k["status"])
 	}
-	first := k["phases"].([]obj)[0]
+	first, sub := k["phases"].([]obj)[0], s.objects[text(k["subscription"])]
+	month, later := first["end_date"], toLaterEnd(k, sub)
+	if later {
+		month = sub["_until"]
+	}
 	var phases []obj
 	for n := 0; r.form.Has(fmt.Sprintf("phases[%d][items][0][price]", n)); n++ {
 		of := fmt.Sprintf("phases[%d]", n)
@@ -404,12 +430,21 @@ func changeSchedule(r request) (any, *refusal) {
 		one["items"] = now
 		phases = append(phases, one)
 	}
-	if len(phases) != 2 || phases[0]["start_date"] != first["start_date"] || phases[0]["end_date"] != first["end_date"] || phases[1]["proration_behavior"] != "none" || r.get("end_behavior") != "release" {
+	if len(phases) != 2 || phases[0]["start_date"] != first["start_date"] || phases[0]["end_date"] != month || phases[1]["proration_behavior"] != "none" || r.get("end_behavior") != "release" {
 		s.t.Errorf("stripetest: a schedule was only tried with this month as it is, then one month more, nothing to pay between them, and released after it. Asked was %v", r.form)
 	}
 	k["phases"], k["end_behavior"] = phases, r.get("end_behavior")
+	if later { // released after the phases, it ends no more (tried on 2026-12-27)
+		k["current_phase"] = obj{"start_date": phases[0]["start_date"], "end_date": month}
+		sub["cancel_at"], sub["canceled_at"] = nil, nil
+	}
 	s.tell("subscription_schedule.updated", k) // and nothing of the subscription
 	return k, nil
+}
+
+// toLaterEnd says that a schedule was made over an end in a later month, and has no phases of ours yet.
+func toLaterEnd(k, sub obj) bool {
+	return whole(k["phases"].([]obj)[0]["end_date"]) > whole(sub["_until"])
 }
 
 func release(r request) (any, *refusal) {
@@ -419,6 +454,9 @@ func release(r request) (any, *refusal) {
 	}
 	if k["status"] != "active" {
 		return nil, bad("You cannot release a subscription schedule that is currently in the `%s` status. It must be in `not_started, active` status to be released.", k["status"])
+	}
+	if toLaterEnd(k, r.s.objects[text(k["subscription"])]) {
+		r.s.t.Errorf("stripetest: to release a schedule up to an end in a later month was not tried")
 	}
 	r.s.releases(k)
 	return k, nil
@@ -483,10 +521,16 @@ func (s *Stripe) turns(sub obj) {
 	if k := s.objects[text(sub["schedule"])]; begins != nil {
 		k["current_phase"] = obj{"start_date": begins["start_date"], "end_date": begins["end_date"]}
 	} else if k != nil { // its last month is over
+		if toLaterEnd(k, sub) {
+			s.t.Errorf("stripetest: a turn under a schedule up to an end in a later month was not tried")
+		}
 		s.releases(k)
 	}
 	before := sub["_from"]
 	sub["_from"], sub["_until"] = from.Unix(), from.AddDate(0, 1, 0).Unix()
+	if at := whole(sub["cancel_at"]); at != 0 && at < whole(sub["_until"]) {
+		s.t.Errorf("stripetest: an end in the middle of a month, which makes that month a short one, was not tried")
+	}
 	lines := s.month(sub, rows, from)
 	for n, row := range rows {
 		row["current_period_start"], row["current_period_end"], row["_paid"] = sub["_from"], sub["_until"], lines[n]

@@ -340,7 +340,7 @@ var ofNobody = map[string]string{
 	"exceptions":            "organization_id forms users messages held_days agents why last_day emails",
 	"exports":               "id organization_id asked_at state begun name size until mail",
 	"extras":                "id name forms users messages emails product price cents currency place on_sale",
-	"changes":               "organization_id key kind plan prices before after turn page until held copied_at later next_from subscription",
+	"changes":               "organization_id key kind plan prices before after turn page until held copied_at later next_from subscription chosen_at tried due",
 	"former_emails":         "organization_id",
 	"invites":               "id organization_id role link_hash sent_at until",
 	"leavers":               "organization_id",
@@ -356,7 +356,7 @@ var ofNobody = map[string]string{
 	"organizations":         "id name plan made_at as_made to_make leaving_at",
 	"plans":                 "id name forms users messages held_days agents first emails product price cents currency place on_sale",
 	"rounds":                "id done_at",
-	"second_subscriptions":  "subscription customer organization noted_at paid_back told back_cents back_currency owed", // the customer is the organization, and owed has sums by the invoices of Stripe
+	"second_subscriptions":  "subscription customer organization noted_at paid_back told back_cents back_currency owed tried due", // the customer is the organization, and owed has sums by the invoices of Stripe
 	"sessions":              "token_hash created_at expires_at",
 	"stripe_mistakes":       "product said told",
 	"stripe_news":           "id kind about at noted_at looked organization customer subscription payment", // Stripe's customer is the organization

@@ -35,7 +35,7 @@ func init() { // the routes ask for what asks for them
 		"POST checkout/sessions/*/expire":       {"", endPage},
 		"GET subscriptions":                     {"customer status", listSubscriptions},
 		"GET subscriptions/*":                   byID("subscription", "subscription"),
-		"POST subscriptions/*":                  {changeNames("") + " payment_behavior cancel_at_period_end metadata", changeSubscription},
+		"POST subscriptions/*":                  {changeNames("") + " payment_behavior cancel_at_period_end cancel_at metadata", changeSubscription},
 		"DELETE subscriptions/*":                {"prorate invoice_now", endSubscription},
 		"POST subscription_schedules":           {"from_subscription", makeSchedule},
 		"GET subscription_schedules/*":          byID("subscription_schedule", "subscription schedule"),
@@ -47,6 +47,7 @@ func init() { // the routes ask for what asks for them
 		"POST invoices/*":                       {"auto_advance metadata", changeInvoice},
 		"POST invoices/*/pay":                   {"payment_method", payInvoice},
 		"POST invoices/*/void":                  {"", voidInvoice},
+		"POST invoices/*/mark_uncollectible":    {"", giveUpInvoice},
 		"GET invoices/*/lines":                  {"", listLines},
 		"GET subscription_items":                {"subscription", listItems},
 		"GET invoiceitems":                      {"customer pending", listWaiting},
@@ -216,11 +217,31 @@ func (s *Stripe) bill(sub obj, reason string, lines []obj) obj {
 	for _, one := range lines {
 		total += whole(one["amount"])
 	}
+	asked, off := total, obj{} // which an invoice without a discount doesn't name here
+	if d, _ := sub["_discount"].(obj); d != nil {
+		if reason != "subscription_cycle" && reason != "upcoming" {
+			s.t.Errorf("stripetest: a discount was only made for a whole month")
+		}
+		if len(lines) > 2 {
+			s.t.Errorf("stripetest: a discount was only tried of an invoice with one or two lines, and not with %d", len(lines))
+		}
+		less := min(whole(d["amount"]), total)
+		total, off["total_discount_amounts"] = total-less, []any{obj{"amount": less, "discount": d["id"]}}
+		seen, given := int64(0), int64(0)
+		for _, one := range lines { // each keeps its whole amount, and has its share
+			seen += whole(one["amount"])
+			share := (2*less*seen+asked)/max(2*asked, 1) - given // rounded so that all of them are the sum
+			given += share
+			one["discount_amounts"] = []any{obj{"amount": share, "discount": d["id"]}}
+		}
+	}
 	had := whole(s.objects[text(sub["customer"])]["balance"])
-	return obj{"metadata": obj{}, "customer": sub["customer"], "billing_reason": reason, "currency": sub["currency"], "created": s.unix(), "total": total, "subtotal": total, "starting_balance": had, "ending_balance": min(total+had, 0),
+	out := obj{"metadata": obj{}, "customer": sub["customer"], "billing_reason": reason, "currency": sub["currency"], "created": s.unix(), "total": total, "subtotal": asked, "starting_balance": had, "ending_balance": min(total+had, 0),
 		"amount_due": max(total+had, 0), "amount_paid": int64(0), "amount_remaining": max(total+had, 0), "attempt_count": int64(0), "attempted": false, "next_payment_attempt": nil, "auto_advance": false,
 		"period_start": sub["_from"], "period_end": s.unix(), "status": "draft",
 		"parent": obj{"type": "subscription_details", "subscription_details": obj{"subscription": sub["id"], "metadata": sub["metadata"]}}, "lines": list("invoices/upcoming/lines", lines[:min(within, len(lines))], len(lines) > within)}
+	maps.Copy(out, off)
+	return out
 }
 
 type outcome int
@@ -310,13 +331,21 @@ func (s *Stripe) isPaid(i, sub obj) {
 		mark(sub, settings)
 		sub["pending_update"] = nil
 	}
-	if sub["status"] == "past_due" && len(s.all("invoice", func(o obj) bool { return o["_subscription"] == sub["id"] && o["status"] == "open" })) == 0 {
-		sub["status"] = "active"
-	}
+	s.owesNothing(sub)
 	s.tell("invoice.paid", i)
 	if i["billing_reason"] != "subscription_create" {
 		s.tell("customer.subscription.updated", sub)
 	}
+}
+
+// owesNothing has a subscription that was late be active again once nothing of it is open, and says
+// whether it did. Its month stays as it is.
+func (s *Stripe) owesNothing(sub obj) bool {
+	if sub["status"] != "past_due" || len(s.all("invoice", func(o obj) bool { return o["_subscription"] == sub["id"] && o["status"] == "open" })) > 0 {
+		return false
+	}
+	sub["status"] = "active"
+	return true
 }
 
 func listInvoices(r request) (any, *refusal) {
@@ -432,6 +461,8 @@ func payInvoice(r request) (any, *refusal) {
 		return nil, bad("Invoice is already paid")
 	case "void":
 		return nil, bad("Voided invoices cannot be paid.")
+	case "uncollectible":
+		r.s.t.Errorf("stripetest: to pay an invoice that was given up was not tried")
 	case "draft":
 		r.s.t.Errorf("stripetest: to pay an invoice that is still a draft was not tried")
 	}
@@ -473,6 +504,9 @@ func voidInvoice(r request) (any, *refusal) {
 	if no != nil {
 		return nil, no
 	}
+	if i["status"] == "uncollectible" {
+		r.s.t.Errorf("stripetest: to void an invoice that was given up was not tried")
+	}
 	if i["status"] != "open" {
 		return nil, bad("You can only pass in open invoices. This invoice isn't open.")
 	}
@@ -482,6 +516,33 @@ func voidInvoice(r request) (any, *refusal) {
 		r.s.tell("customer.subscription.updated", sub)
 	}
 	return i, nil
+}
+
+// giveUpInvoice is "uncollectible": Stripe asks for it no more. A month that is given up, or voided, has
+// its subscription active at once, and it stays so (tried on 2026-12-27).
+func giveUpInvoice(r request) (any, *refusal) {
+	i, no := r.s.one("invoice", r.id, "invoice")
+	if no != nil {
+		return nil, no
+	}
+	if i["status"] != "open" {
+		return nil, bad("You can only pass in open invoices. This invoice isn't open.")
+	}
+	if has(i, "_then") || whole(i["starting_balance"]) != whole(i["ending_balance"]) {
+		r.s.t.Errorf("stripetest: only a month was given up of which a credit paid nothing")
+	}
+	i["status"], i["auto_advance"], i["next_payment_attempt"] = "uncollectible", false, nil
+	i["status_transitions"].(obj)["marked_uncollectible_at"] = r.s.unix()
+	r.s.tell("invoice.marked_uncollectible", i)
+	r.s.isLateNoMore(i)
+	return i, nil
+}
+
+// isLateNoMore is for an invoice that is asked for no more.
+func (s *Stripe) isLateNoMore(i obj) {
+	if sub := s.objects[text(i["_subscription"])]; sub != nil && s.owesNothing(sub) {
+		s.tellFrom("customer.subscription.updated", sub, obj{"status": "past_due"})
+	}
 }
 
 func (s *Stripe) voids(i obj) {
@@ -497,6 +558,23 @@ func (s *Stripe) voids(i obj) {
 		}
 	}
 	s.tell("invoice.voided", i)
+	s.isLateNoMore(i)
+}
+
+// Discounts is somebody who works in Stripe and takes so much off each month of a subscription from the
+// next one on. An invoice then says in "total" what is asked, and in its lines what it would cost without, and
+// what is taken off (tried on 2026-12-27).
+func (s *Stripe) Discounts(subscription string, cents int64) {
+	s.t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sub, no := s.one("subscription", subscription, "subscription")
+	if no != nil {
+		s.t.Fatalf("stripetest: there is no %q to take something off", subscription)
+	}
+	s.made++
+	sub["_discount"] = obj{"id": fmt.Sprintf("di_%014d", s.made), "amount": cents}
+	s.tell("customer.subscription.updated", sub)
 }
 
 // Paid back, and disputed.

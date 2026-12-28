@@ -433,7 +433,11 @@ func (o *Organization) wayTo(ctx context.Context, r *http.Request, c choice) (ur
 			return "", key, wasOpen, err
 		}
 	}
-	page, err := o.till().Checkout(ctx, kept.Key, o.order(customer, prices))
+	var page pay.Page
+	err = o.asCustomer(ctx, r, customer, func(customer string) (err error) {
+		page, err = o.till().Checkout(ctx, kept.Key, o.order(customer, prices))
+		return err
+	})
 	switch {
 	case errors.Is(err, pay.ErrRequest):
 		return "", key, wasOpen, o.whatIsSold(ctx, c, err)
@@ -444,6 +448,37 @@ func (o *Organization) wayTo(ctx context.Context, r *http.Request, c choice) (ur
 		return "", key, wasOpen, err
 	}
 	return page.URL, key, wasOpen, nil
+}
+
+// asCustomer asks Stripe as this customer. Where that one was deleted there, a new one is made,
+// kept in its place and asked once more.
+func (o *Organization) asCustomer(ctx context.Context, r *http.Request, customer string, ask func(customer string) error) error {
+	refused := ask(customer)
+	if !errors.Is(refused, pay.ErrBeside) && !errors.Is(refused, pay.ErrMissing) {
+		return refused
+	}
+	// Something else may be what is gone: only of the customer does this say so.
+	if _, err := o.till().Receipts(ctx, customer); !errors.Is(err, pay.ErrMissing) {
+		return refused
+	}
+	user, _ := auth.UserFromContext(r.Context())
+	next, err := o.till().Customer(ctx, pay.After+customer, o.ID, user.Username)
+	if err != nil {
+		return err
+	}
+	if err := o.Main.KeepCustomer(o.ID, next); err != nil {
+		return err
+	}
+	return ask(next)
+}
+
+// cardPage is Stripe's page of the card, for the customer that is kept or the one in its place.
+func (o *Organization) cardPage(ctx context.Context, r *http.Request, customer, back string) (url string, err error) {
+	err = o.asCustomer(ctx, r, customer, func(customer string) (err error) {
+		url, err = o.till().CardPage(ctx, customer, back)
+		return err
+	})
+	return url, err
 }
 
 func sameSet(a, b []string) bool {
