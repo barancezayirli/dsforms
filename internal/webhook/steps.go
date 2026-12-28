@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/barancezayirli/formward/internal/reach"
 	"github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
 )
@@ -29,6 +30,14 @@ func (s *Sender) Do(ctx context.Context, run store.Run, m steps.Message) steps.O
 		out.Is, out.Said = steps.Done, "Sent"
 		if sentOn {
 			out.Said = "Sent. The address passed it on, so it may not have been taken"
+		}
+		return out
+	case errors.Is(err, reach.ErrRefused):
+		// No try will change it (E4, E14). The reason says nothing about what stands there,
+		// so it is told on hosted too.
+		out.Is, out.Said = steps.Refused, reach.ErrRefused.Error()
+		if s.guarded {
+			out.Err = s.log(form, m.Submission, err)
 		}
 		return out
 	case errors.As(err, &answered):

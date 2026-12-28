@@ -128,6 +128,9 @@ func (s *Sender) tryOnce(ctx context.Context, form store.Form, sub store.Submiss
 		req.Header.Set("Formward-Run", run)
 	}
 	resp, err := client.Do(req)
+	if errors.Is(err, reach.ErrRefused) {
+		return false, fmt.Errorf("send webhook: %w", reach.ErrRefused) // and nothing about what stands there
+	}
 	if err != nil {
 		return false, fmt.Errorf("send webhook: %s", reason(err))
 	}
