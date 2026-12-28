@@ -25,13 +25,14 @@ the guard is really moved, so they are green, and were seen red with the guard, 
 - An error has neither the key nor who wrote in it: the address of a request holds the visitor's, so `*url.Error` can't be handed on.
 - `callsOut` sees `net`, `crypto/tls`, `net/smtp` and an opened guard too. Whoever may: `main.go`, `reach/guard.go`, `webhook.go`, `mail/smtp.go`.
 
-## What the build should know
-- Look for people and companies with `[ilike]` and `_` for the signs of the source note, then compare the whole address or name: lookalikes come too
-  (tried since, on both versions; `lookalikes_test.go`).
-- A key with characters lost or added at its end is 400 "Unknown token error." today and 401 on 1.17: lost on both.
-- `pages_test.go` is the builder's. Accepted, and widened to the looks for people, living and deleted.
-- After "duplicate", ask by the id: 404 is a colleague's delete, and nothing more is written.
+## After the review (T33-decisions.md): red until it is built
+- A1, A2: `between_test.go`. A colleague writes before each request in turn. One moment is left out, since Twenty can't be told "only if it is empty": the write
+  that follows a look at the person at once.
+- A4 and the names of inside: `internal/reach/judge_test.go`, at a call and behind a redirect too. The standard library has nothing that reads the
+  other signs but `net/http` itself, and there is no `x/net` or `x/text` in go.mod.
+- A5: `pages_test.go`. `Saved.NoCompany` is added for "the run says so"; a save asks 20 times at most, all counted.
+- A7, A8, A10: `bounds_test.go`. A8 counts all memory asked for: 100 MB at most, where to read 8 MB alone is 40 and the build took 200 to 475.
+- A9: `told_test.go`. A key with a blank or a line break inside, or none at all, is lost.
 
 ## Left
-- The builder: AGENTS.md §3 (`reach`, `twenty`).
 - At the merge with T32: a webhook's run fails at once for `reach.ErrRefused`. That is its Doer's, and has no test here.

@@ -74,18 +74,107 @@ func TestAnAddressInsideIsRefusedWhenItIsSaved(t *testing.T) { // ACT-AC49
 }
 
 // TestAnInsideAddressWrittenInAnotherWayIsRefusedWhenItIsSaved, on a system that reads it and
-// on one that doesn't: no name ends in a number, so one that does is an address.
+// on one that doesn't: no name ends in a number, so one that does is an address. net/http makes
+// plain digits, letters and dots of the signs that look like them, so what it calls is judged.
 func TestAnInsideAddressWrittenInAnotherWayIsRefusedWhenItIsSaved(t *testing.T) { // ACT-AC49
 	t.Parallel()
 	for host, leads := range otherWays {
 		g := newGuarded(t)
-		ascii := strings.IndexFunc(host, func(r rune) bool { return r > 127 }) < 0
-		if name := strings.TrimSuffix(strings.ToLower(host), "."); ascii && name != "localhost" {
-			g.isRefused("where no such name is found", theirs(host))
-		}
+		g.isRefused("where no such name is found", theirs(host))
 		if leads != "" {
 			g.Name(host, leads)
 			g.isRefused("where the system reads it", theirs(host))
+		}
+	}
+}
+
+// TestAPublicNumberInOtherSignsMayBeSaved, and is called where it leads.
+func TestAPublicNumberInOtherSignsMayBeSaved(t *testing.T) { // ACT-AC49
+	t.Parallel()
+	for _, host := range []string{"９３.184.215.14", "93。184。215。14", "⑨③.184.215.14"} {
+		g := newGuarded(t)
+		g.ServeEveryone(takesIt)
+		g.maySave("in other signs", theirs(host))
+		if err := g.send(theirs(host)); err != nil || !slices.Equal(g.Reached(), []string{outside + ":80"}) {
+			t.Errorf("ACT-AC49 %s: the call says %v and went to %q", host, err, g.Reached())
+		}
+	}
+}
+
+// insideNames are names that only a network inside has.
+var insideNames = []string{
+	"localhost", "router", "db", "internal", "ｌｏｃａｌｈｏｓｔ", "metadata.google.internal", "printer.local", "app.localhost", "nas.lan", "a.b.lan",
+	"router.home.arpa", "wiki.intranet", "ad.corp", "printer．local", "nas。lan",
+}
+
+// written are the ways to write a name that mean the same.
+func written(name string) []string {
+	return []string{name, strings.ToUpper(name), name + ".", strings.ToUpper(name) + "."}
+}
+
+// TestANameThatOnlyANetworkInsideHasIsRefusedBeforeItIsLookedUp, wherever it would lead, by the
+// one sentence: whoever saves would learn else which names there are. As it is saved, at a call,
+// and behind a redirect.
+func TestANameThatOnlyANetworkInsideHasIsRefusedBeforeItIsLookedUp(t *testing.T) { // ACT-AC49, design E14
+	t.Parallel()
+	for _, name := range insideNames {
+		for _, host := range written(name) {
+			t.Run(host, func(t *testing.T) {
+				t.Parallel()
+				g := newGuarded(t)
+				g.ServeEveryone(takesIt)
+				g.Serve(outside+":80", http.RedirectHandler(theirs(host), http.StatusTemporaryRedirect).ServeHTTP)
+				asked := make(chan string, 9)
+				g.guard.Lookup = func(_ context.Context, name string) ([]netip.Addr, error) {
+					asked <- name
+					return []netip.Addr{netip.MustParseAddr(outside2)}, nil
+				}
+				g.Client = reach.Client(g.guard)
+				g.isRefused("a name of inside", theirs(host))
+				if err := g.guard.Judge(theirs(host)); err == nil || err.Error() != reach.ErrRefused.Error() {
+					t.Errorf("ACT-AC49 %s: it says %v, want the one sentence %q", host, err, reach.ErrRefused)
+				}
+				if err := g.send(theirs(host)); !errors.Is(err, reach.ErrRefused) || len(g.Reached()) > 0 {
+					t.Errorf("ACT-AC49 %s: the call says %v and went to %q, want it refused", host, err, g.Reached())
+				}
+				if err := g.send(theirs(outside)); !errors.Is(err, reach.ErrRefused) || !slices.Equal(g.Reached(), []string{outside + ":80"}) {
+					t.Errorf("ACT-AC49 sent on to %s it says %v and went to %q, want it refused there", host, err, g.Reached())
+				}
+				select {
+				case name := <-asked:
+					t.Errorf("ACT-AC49 %s: the resolver was asked for %q", host, name)
+				default:
+				}
+			})
+		}
+	}
+}
+
+// TestANameThatOnlyLooksLikeOneOfInsideMayBeSaved, and is called.
+func TestANameThatOnlyLooksLikeOneOfInsideMayBeSaved(t *testing.T) { // ACT-AC49, design E14
+	t.Parallel()
+	for _, name := range []string{"internal.example", "local.example", "localhost.example", "hook.mylan", "hook.notlocal", "hook.corporate", "hook.arpa", "intranet.example", "corp.example"} {
+		for _, host := range written(name) {
+			g := newGuarded(t)
+			g.ServeEveryone(takesIt)
+			g.Name(name, outside)
+			g.maySave("a name of outside", theirs(host))
+			if err := g.send(theirs(host)); err != nil || !slices.Equal(g.Reached(), []string{outside + ":80"}) {
+				t.Errorf("ACT-AC49 %s: the call says %v and went to %q", host, err, g.Reached())
+			}
+		}
+	}
+}
+
+// TestAnInstallMaySaveANameOfItsOwnNetwork, in whatever way it or a number is written.
+func TestAnInstallMaySaveANameOfItsOwnNetwork(t *testing.T) { // ACT-AC49, ACT-R23, design E14
+	t.Parallel()
+	open := reach.Guard{Open: true, Lookup: ownnet.New(t).Lookup}
+	for _, name := range append([]string{"１２７.０.０.１", "2130706433"}, insideNames...) {
+		for _, host := range written(name) {
+			if err := open.Judge(theirs(host)); err != nil {
+				t.Errorf("ACT-AC49 an install may not save %s: %v", host, err)
+			}
 		}
 	}
 }

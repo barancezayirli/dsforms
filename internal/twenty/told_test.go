@@ -43,6 +43,44 @@ func TestAKeyThatHoldsNoMoreIsLost(t *testing.T) { // ACT-AC18, design E15
 	})
 }
 
+// asks makes a call of each kind with a key.
+func (d *driver) asks(key string) map[string]error {
+	c := twenty.New(d.guard, twentytest.Address, key, d.now)
+	_, save := c.Save(d.ctx, grace("m1"))
+	_, check := c.Check(d.ctx)
+	_, fields := c.Fields(d.ctx)
+	return map[string]error{"a save": save, "a check": check, "the fields": fields}
+}
+
+// TestAKeyMayBePastedWithBlanksAround, and line breaks. One that has them inside is a wrong key,
+// and not a Twenty that did not answer. With no key at all /metadata need not be asked: nobody
+// tried that.
+func TestAKeyMayBePastedWithBlanksAround(t *testing.T) { // ACT-AC18, design E15
+	type row struct{ before, inside, behind, want string }
+	each(t, map[string]row{
+		"a line break behind": {"", "", "\n", "saved"}, "two behind": {"", "", "\r\n\r\n", "saved"}, "one before": {"\n", "", "", "saved"},
+		"blanks": {" \t", "", "\u00a0 ", "saved"}, "a line break inside": {"", "\n", "", "lost"}, "another one": {"", "\r\n", "", "lost"},
+		"a blank inside": {"", " ", "", "lost"}, "a zero character inside": {"", "\x00", "", "lost"}, "both": {"\n", "\n", "\n", "lost"},
+	}, func(t *testing.T, d *driver, row row) {
+		half := len(d.Key) / 2
+		pasted := row.before + d.Key[:half] + row.inside + d.Key[half:] + row.behind
+		for what, err := range d.asks(pasted) {
+			d.tellsNothing(err)
+			if err != nil && (strings.Contains(err.Error(), d.Key[:half]) || strings.Contains(err.Error(), d.Key[half:])) {
+				t.Errorf("ACT-AC18 %s: a part of the key stands in the error: %v", what, err)
+			}
+			d.ends(what, err, row.want)
+		}
+	})
+	for _, blanks := range []string{"", "\n", " \r\n"} {
+		for what, err := range drive(t, twentytest.Today).asks(blanks) {
+			if got := outcome(err); got != "lost" {
+				t.Errorf("ACT-AC18 %s with %q for a key ends as %q (%v), want lost", what, blanks, got, err)
+			}
+		}
+	}
+}
+
 // TestAKeyThatEndsInTheMiddleOfASaveIsLost, at each request, and with a new one the save is
 // whole.
 func TestAKeyThatEndsInTheMiddleOfASaveIsLost(t *testing.T) { // ACT-AC18, design E15

@@ -121,4 +121,8 @@ type Person struct {
 // Saved is what became of a person.
 type Saved struct {
 	Refused []string // the labels of the fields that Twenty can't take, which stand in the note
+
+	// NoCompany says that the company they typed could not be settled, since too many there look
+	// like it: none is made or linked.
+	NoCompany bool
 }
