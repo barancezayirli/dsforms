@@ -160,3 +160,51 @@ func TestTheLogOfAFailedPaymentNamesNobody(t *testing.T) { // PAY-R16, PAY-AC26
 		}
 	}
 }
+
+// TestTheLogOfAnEmailToTheRunnerHasNoAddress: the mail server refuses each email to whoever runs the service, and
+// names them as it does. The log says why, and of which email, and has no address.
+func TestTheLogOfAnEmailToTheRunnerHasNoAddress(t *testing.T) { // ORG-AC34, PAY-R16, phase 3 D7
+	if !ownprocess.Is(t) { // it reads the log
+		return
+	}
+	for _, one := range []struct {
+		says string // of the email in the log
+		does func(s *shop, r *running)
+	}{
+		{"what is wrong in Stripe", func(s *shop, _ *running) { s.sets("small", "forms=zz") }},
+		{"a second subscription", func(s *shop, _ *running) { s.buys(0, "small"); s.buys(0, "big") }},
+		{"what Stripe refuses", func(s *shop, _ *running) {
+			s.buys(0, "small")
+			s.buys(0, "big")
+			s.stripe.Breaks(backTo, stripetest.Refuses)
+		}},
+		{"a payment for nobody", func(s *shop, r *running) {
+			s.buys(0, "small")
+			s.hears(r)
+			r.catchesUp()
+			s.isDeleted(0)
+			s.at(noonOfApril)
+		}},
+	} {
+		s, r := opensAt(t, 1, march)
+		s.answers(func(string) error { return errors.New("550 5.1.1 <" + runner + ">: unknown") })
+		said := ownprocess.Logged(func() {
+			one.does(s, r)
+			s.stripeTellsAll(r)
+			for range 3 {
+				r.minute()
+			}
+			s.sleeps(r)
+		})
+		found := false
+		for line := range strings.Lines(said) {
+			found = found || strings.Contains(line, one.says) && strings.Contains(line, "550 5.1.1")
+		}
+		if !found {
+			t.Errorf("PAY-R16 no line says why the email about %s was not sent: %s", one.says, said)
+		}
+		if strings.Contains(said, "@") || strings.Contains(said, "forms.example") {
+			t.Errorf("ORG-AC34 of the email about %s the log has an address: %s", one.says, said)
+		}
+	}
+}

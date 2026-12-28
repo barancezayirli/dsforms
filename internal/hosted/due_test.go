@@ -323,3 +323,92 @@ func TestWhatStripeRefusesForGoodIsTriedOnceANight(t *testing.T) { // PAY-R16, d
 		b.hasOneLetter("PAY-R16", runner, "What was noted could not be put back", b.ids[0])
 	})
 }
+
+// TestWhatIsRefusedIsNotAskedForAtEachRound: Big went back, and Stripe refuses for good to put Small back, at once and
+// for the 1st. After the first tries an hour of rounds asks it nothing, and the night tries once more. It is tried
+// up to the turn all the same, and once Stripe takes it April is the former plan's.
+func TestWhatIsRefusedIsNotAskedForAtEachRound(t *testing.T) { // PAY-R16, PAY-R8, PAY-AC29, design E3, E28, phase 3 M3, N1
+	t.Parallel()
+	whoPays(t, "small", func(t *testing.T, b *buyer) {
+		b.startHasRoom()
+		is := b.standing(0)
+		b.itIs(marchThe(27, 12, 0))
+		b.paysWith(is.Customer, stripetest.Disputed)
+		b.changesTo(is.Subscription, "big")
+		b.paysWith(is.Customer, stripetest.Good)
+		b.hearsAll()
+		b.lastsUntilDone()
+		var mended []func()
+		for _, match := range []string{overThe1st[1], "POST /v1/subscription_schedules"} {
+			mended = append(mended, b.stripe.Breaks(match, stripetest.Refuses))
+		}
+		tries := func() int { return b.asks("POST /v1/subscription") }
+		b.stripe.Decides(is.Customer, "lost")
+		b.hearsAll()
+		b.lastsUntilDone()
+		if b.changing().Kind == "" || tries() == 0 {
+			t.Fatalf("what waits is %q after %d tries, so this tests nothing", b.changing().Kind, tries())
+		}
+		b.isLeftToTheNight(tries)
+
+		b.itIs(marchThe(31, 21, 0))
+		since := b.now()
+		b.isTriedUpToTheTurn(since, append(b.turnsUntil(aprilThe(1, 9, 35), 4*often, tries), aprilThe(1, 9, 35)), 4*often)
+		for _, does := range mended {
+			does()
+		}
+		b.turnsUntil(aprilThe(1, 9, 59).Add(55*time.Second), often, tries)
+		b.itIs(aprilThe(1, 12, 0))
+		b.settles()
+		b.is("PAY-AC29 on April 1 it has", b.gets(0), smallAndAll)
+		b.is("PAY-AC29 on April 1 left to be done is", b.changing().Kind, "")
+		if cents, _ := (ready{shop: b.shop, r: b.r, customer: is.Customer}).paidFor(aprilBegins, mayBegins); cents != 1100 {
+			t.Errorf("PAY-AC29 of April %d is kept, want 1100", cents)
+		}
+	})
+}
+
+// TestASecondOneThatCanNotBeEndedIsNotAskedForAtEachRound: a second subscription was paid, and Stripe refuses for
+// good to end it. It is left to the night too, and ends and goes back once Stripe takes it.
+func TestASecondOneThatCanNotBeEndedIsNotAskedForAtEachRound(t *testing.T) { // PAY-R14, PAY-R16, design E3, E6, phase 3 M3
+	t.Parallel()
+	whoPays(t, "small", func(t *testing.T, b *buyer) {
+		mended := b.stripe.Breaks("DELETE *", stripetest.Refuses)
+		b.goes(time.Hour) // of two that began in one second neither is the earlier one
+		second, subscription := b.buys(0, "mail")
+		b.hearsAll()
+		b.lastsUntilDone()
+		tries := func() int { return b.asks("DELETE /v1/subscriptions/") }
+		if tries() == 0 {
+			t.Fatal("nobody tried to end it, so this tests nothing")
+		}
+		b.isLeftToTheNight(tries)
+		mended()
+		b.theNight()
+		b.settles()
+		b.is("PAY-R14 the second one is", b.status(subscription), "canceled")
+		b.is("PAY-R14 of the second one there are", b.money(second), "1 taken, 1 back")
+	})
+}
+
+// isLeftToTheNight fails where the rounds of an hour ask Stripe anything, after some minutes for the first tries,
+// or where the night doesn't try once more, or the hour after it asks again.
+func (b *buyer) isLeftToTheNight(tries func() int) {
+	b.t.Helper()
+	quiet := func(when string) {
+		b.t.Helper()
+		b.turnsFor(5*time.Minute, often, b.askedOfStripe)
+		before, tried := b.askedOfStripe(), tries()
+		b.turnsFor(time.Hour, often, b.askedOfStripe)
+		if n := b.askedOfStripe() - before; n != 0 {
+			b.t.Errorf("design E3 %s the rounds of an hour send Stripe %d requests, %d of them tries, want none", when, n, tries()-tried)
+		}
+	}
+	quiet("after the first refusals")
+	before := tries()
+	b.theNight()
+	if tries() == before {
+		b.t.Error("PAY-R16 the night doesn't try it again")
+	}
+	quiet("after the night")
+}

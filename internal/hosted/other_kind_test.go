@@ -43,6 +43,8 @@ func TestAProductOfAnotherKindIsNotTakenOver(t *testing.T) { // PAY-R1, PAY-R2, 
 
 			// Whoever has it keeps it, and whoever pays for it now has it.
 			s.buys(1, "small", "mail")
+			s.hears(r)
+			r.catchesUp()
 			s.must(s.lookedAt(r, 0))
 			s.must(s.lookedAt(r, 1))
 			for n := range 2 {
