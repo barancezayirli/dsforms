@@ -437,7 +437,7 @@ func TestARestoreWhileItLooks(t *testing.T) {
 			if chosen.set {
 				t.Setenv("DB_PATH", path)
 			}
-			steps := [3]func() error{
+			steps := []func() error{
 				func() error { return os.Rename(path, path+".rollback") },
 				func() error { return os.WriteFile(path, []byte("restored"), 0o600) },
 				func() error { return os.Remove(path + ".rollback") },

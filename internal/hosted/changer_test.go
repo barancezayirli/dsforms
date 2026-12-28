@@ -28,6 +28,7 @@ const (
 	keepIt     = thePlan + "/keep"
 	keepMine   = "Keep my plan"
 	stillAsked = "Your change is being confirmed."
+	payingYet  = "Your payment is being confirmed."
 	notDone    = "That could not be done. Your plan is as it was before."
 	noSumNow   = "We cannot say what it costs right now. Try again in a few minutes."
 	beginning  = "Your new month is just beginning. You can change the plan again from 11:00 UTC today."
