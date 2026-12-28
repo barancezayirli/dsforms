@@ -1,8 +1,10 @@
 package hosted_test
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -268,5 +270,121 @@ func TestEachMonthThatWasChargedTooMuchIsToldOf(t *testing.T) { // PAY-R16, PAY-
 			}
 			x.is("T31 S2 it is", x.status(x.subscription), "active")
 		})
+	}
+}
+
+// ---- the mail server is away ----
+
+// toldLater are things that whoever runs the service is told of, each once and by so many emails. plays goes
+// on until each has happened and was looked at, with the mail as it is after meanwhile.
+var toldLater = map[string]struct {
+	emails int
+	plays  func(t *testing.T, meanwhile func(x ready)) ready
+	holds  func(x ready, what string) // what is so by then, whether or not an email went out
+}{
+	"its subscription was moved to a living one": {1, func(t *testing.T, meanwhile func(x ready)) ready { // S3
+		x := twoOf(t, stripetest.Good, "small", "mail")
+		x.givesIt(x.subscription, x.ids[1])
+		meanwhile(x)
+		x.heard(x.r)
+		x.sleeps(x.r) // the news is the other one's, so this one is looked at in the night
+		x.r.minute()
+		return x
+	}, func(x ready, what string) { x.isWithoutIt(what) }},
+	"a second one was moved to a deleted one": {1, func(t *testing.T, meanwhile func(x ready)) ready { // S1
+		x := twoOf(t, stripetest.Good, "small")
+		x.must(x.r.deletes(1))
+		x.r.settled()
+		x.at(x.now().Add(time.Minute))
+		mended := x.stripe.Breaks(noEnd, stripetest.Away)
+		x.customer, x.subscription = x.buys(0, "big")
+		x.heard(x.r)
+		x.isNoted("")
+		x.givesIt(x.subscription, x.ids[1])
+		meanwhile(x)
+		x.unheard()
+		mended()
+		x.sleeps(x.r)
+		x.r.minute()
+		return x
+	}, func(x ready, what string) {
+		x.is(what+" it is", x.status(x.subscription), "canceled")
+		x.is(what+" of what was paid for it there are", x.money(x.customer), "1 taken, 1 back")
+		x.is(what+" the first organization has", x.gets(0), onSmall)
+	}},
+	"two months were charged too much, and it can't be given back": {2, func(t *testing.T, meanwhile func(x ready)) ready { // S2
+		x := paying(t, march.Add(day), stripetest.Good, "small")
+		x.changesTo(x.subscription, "big")
+		x.heard(x.r)
+		x.at(lateInMarch)
+		x.paysBack(x.customer, 0, 0)
+		x.stripe.Breaks("POST /v1/subscriptions/*", stripetest.Away)
+		x.stripe.Breaks(backTo, stripetest.Refuses)
+		x.heard(x.r)
+		meanwhile(x)
+		for _, month := range []time.Time{aprilBegins, mayBegins} {
+			x.leapsTo(x.r, month.Add(12*time.Hour))
+			x.r.minute()
+		}
+		return x
+	}, func(x ready, what string) {
+		x.is(what+" it is", x.status(x.subscription), "active")
+		x.is(what+" the organization has", x.gets(0), onSmall)
+	}},
+}
+
+// words are the emails to whoever runs the service, without what is another one's in each service.
+func (x ready) words() []string {
+	x.t.Helper()
+	all := x.written()
+	for n := range all {
+		for i, id := range x.ids {
+			all[n] = strings.ReplaceAll(all[n], id, fmt.Sprint("organization ", i))
+		}
+	}
+	return all
+}
+
+// TestWhatTheMailServerDidNotTakeIsToldOfLater, once and in the same words, also by a program that was
+// started since. What is done does not wait for the email.
+func TestWhatTheMailServerDidNotTakeIsToldOfLater(t *testing.T) { // PAY-R16, PAY-AC3, PAY-AC30, PAY-AC32, design E6, E23, E28, T31 S1, S2, S3
+	t.Parallel()
+	for name, one := range toldLater {
+		for _, startedAgain := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, started again %v", name, startedAgain), func(t *testing.T) {
+				t.Parallel()
+				at := one.plays(t, func(ready) {})
+				at.sleeps(at.r)
+				at.r.minute()
+				at.hasWritten("T31 with the mail server there", one.emails)
+				want := at.words()
+
+				x := one.plays(t, func(x ready) {
+					x.answers(func(string) error { return errors.New("the mail server is away") })
+				})
+				one.holds(x, "T31 with the mail server away")
+				for range 2 {
+					x.sleeps(x.r)
+					x.r.minute()
+					if startedAgain {
+						x.r.stops()
+						x.r = x.opens()
+					}
+				}
+				one.holds(x, "T31 two nights later")
+				x.hasWritten("T31 with the mail server away", 0)
+				x.answers(nil)
+				for _, when := range []string{"in the night after the mail server is back", "a night later", "after another start"} {
+					x.sleeps(x.r)
+					x.r.minute()
+					if got := x.words(); !slices.Equal(got, want) {
+						t.Errorf("T31 %s whoever runs the service has %d emails, want %d as with the mail server there:\n%s\nwant\n%s", when, len(got), len(want), strings.Join(got, "\n---\n"), strings.Join(want, "\n---\n"))
+					}
+					x.r.stops()
+					x.r = x.opens()
+				}
+				one.holds(x, "T31 in the end")
+			})
+		}
 	}
 }
