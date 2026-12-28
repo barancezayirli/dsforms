@@ -442,7 +442,7 @@ func changeSchedule(r request) (any, *refusal) {
 		phases = append(phases, one)
 	}
 	ends := r.get("end_behavior") == "cancel"
-	alone := len(phases) == 1 && !later && (ends || r.get("end_behavior") == "release" && sub["cancel_at"] != nil) // this month and then its end, or no end any more (tried on 2026-12-28)
+	alone := len(phases) == 1 && !later && (ends || r.get("end_behavior") == "release") // this month and then its end, or nothing noted any more (tried on 2026-12-28)
 	if !alone && (len(phases) != 2 || phases[1]["proration_behavior"] != "none" || r.get("end_behavior") != "release") || phases[0]["start_date"] != first["start_date"] || phases[0]["end_date"] != month {
 		s.t.Errorf("stripetest: a schedule was only tried with this month as it is, and then its end, or released after it or after one month more, with nothing to pay between them. Asked was %v", r.form)
 	}

@@ -402,13 +402,22 @@ func TestASubscriptionDoesNotGetWhatIsNotSold(t *testing.T) { // PAY-AC13, PAY-R
 	}
 }
 
-// phasesTo are those of ours for a schedule: this month as it is, and one with this price.
-func phasesTo(schedule map[string]any, price string) []string {
+// thisMonth is the phase of ours for the month that runs, as it is, with nothing after it.
+func thisMonth(schedule map[string]any) []string {
 	first := schedule["phases"].([]any)[0].(map[string]any)
 	at := func(name string) string { return fmt.Sprintf("%.0f", first[name]) }
-	return []string{"end_behavior", "release",
-		"phases[0][start_date]", at("start_date"), "phases[0][end_date]", at("end_date"), "phases[0][proration_behavior]", "none", "phases[0][items][0][price]", first["items"].([]any)[0].(map[string]any)["price"].(string), "phases[0][items][0][quantity]", "1",
-		"phases[1][proration_behavior]", "none", "phases[1][duration][interval]", "month", "phases[1][duration][interval_count]", "1", "phases[1][items][0][price]", price, "phases[1][items][0][quantity]", "1"}
+	form := []string{"end_behavior", "release", "phases[0][start_date]", at("start_date"), "phases[0][end_date]", at("end_date"), "phases[0][proration_behavior]", "none"}
+	for n, one := range first["items"].([]any) {
+		of := fmt.Sprintf("phases[0][items][%d]", n)
+		form = append(form, of+"[price]", one.(map[string]any)["price"].(string), of+"[quantity]", "1")
+	}
+	return form
+}
+
+// phasesTo are those of ours for a schedule: this month as it is, and one with this price.
+func phasesTo(schedule map[string]any, price string) []string {
+	return append(thisMonth(schedule),
+		"phases[1][proration_behavior]", "none", "phases[1][duration][interval]", "month", "phases[1][duration][interval_count]", "1", "phases[1][items][0][price]", price, "phases[1][items][0][quantity]", "1")
 }
 
 // noting makes a schedule where there is none, and asks for the phases of ours to this price.
@@ -497,7 +506,7 @@ func TestANotedEndOutlivesARefusedSchedule(t *testing.T) { // PAY-AC14, design E
 }
 
 // TestANoteIsReplacedInOneStep, by the phases of the schedule that has it: a smaller plan by the end, the end by nothing,
-// and the end by a smaller plan and back.
+// the end by a smaller plan and back, and a smaller plan or a stopped extra by nothing.
 func TestANoteIsReplacedInOneStep(t *testing.T) { // PAY-AC14, design E30, phase 3 Q7, tried on 2026-12-28
 	t.Parallel()
 	const smaller, end, nothing = "a smaller plan", "the end", "nothing"
@@ -507,11 +516,14 @@ func TestANoteIsReplacedInOneStep(t *testing.T) { // PAY-AC14, design E30, phase
 		status   string
 		paid     string // of the invoices, the newest first
 		schedule string // in April
+		extra    bool   // it pays for one too, and noted is that this one stops, in the place of a smaller plan
 	}{
-		"a smaller plan by the end":               {[]string{smaller, end}, false, "canceled", "[1100]", "completed"},
-		"the end by nothing":                      {[]string{end, nothing}, false, "active", "[1100 1100]", "released"},
-		"the end by a smaller plan and back":      {[]string{end, smaller, end}, false, "canceled", "[1100]", "completed"},
-		"the end by a smaller plan, back, let go": {[]string{end, smaller, end}, true, "canceled", "[1100]", "released"},
+		"a smaller plan by the end":               {[]string{smaller, end}, false, "canceled", "[1100]", "completed", false},
+		"the end by nothing":                      {[]string{end, nothing}, false, "active", "[1100 1100]", "released", false},
+		"the end by a smaller plan and back":      {[]string{end, smaller, end}, false, "canceled", "[1100]", "completed", false},
+		"the end by a smaller plan, back, let go": {[]string{end, smaller, end}, true, "canceled", "[1100]", "released", false},
+		"a smaller plan by nothing":               {[]string{smaller, nothing}, false, "active", "[1100 1100]", "released", false},
+		"a stopped extra by nothing":              {[]string{smaller, nothing}, false, "active", "[1600 1600]", "released", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -519,17 +531,23 @@ func TestANoteIsReplacedInOneStep(t *testing.T) { // PAY-AC14, design E30, phase
 			s.Advance(theFirst(time.March))
 			_, has := s.Sells("Lake", 1100, nil)
 			_, small := s.Sells("Harbour", 700, nil)
-			_, sub := s.Bought("org-a", Good, has)
+			prices, then := []string{has}, small
+			if one.extra {
+				_, more := s.Sells("Mail", 500, nil)
+				prices, then = append(prices, more), has
+			}
+			_, sub := s.Bought("org-a", Good, prices...)
 			if one.steps[0] == end {
 				s.Does("POST", "subscriptions/"+sub, "cancel_at_period_end", "true")
 			}
 			id := s.Does("POST", "subscription_schedules", "from_subscription", sub)["id"].(string)
 			for _, step := range one.steps {
-				form := phasesTo(s.Does("GET", "subscription_schedules/"+id), small)
-				if step != smaller { // the first six of them are the end behaviour and this month
-					form = form[:12]
-				}
-				if step == end {
+				k := s.Does("GET", "subscription_schedules/"+id)
+				form := thisMonth(k)
+				switch step {
+				case smaller:
+					form = phasesTo(k, then)
+				case end:
 					form[1] = "cancel"
 				}
 				s.Does("POST", "subscription_schedules/"+id, form...)
