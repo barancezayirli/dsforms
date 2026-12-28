@@ -286,18 +286,46 @@ func (q *Queries) Who() []string {
 // Unwatched does something of the test's own, such as putting back what was
 // changed, whose queries are neither counted nor refused. Meanwhile the database keeps its
 // connections as it does in the program: to open one takes longer than most queries.
-func (q *Queries) Unwatched(do func()) {
-	set := func(away bool) {
+func (q *Queries) Unwatched(do func()) { q.unwatched(true, do) }
+
+// Watched has the queries counted and refused again within an Unwatched, for a test that mostly asks for
+// something in which nothing is refused.
+func (q *Queries) Watched(do func()) { q.unwatched(false, do) }
+
+func (q *Queries) unwatched(away bool, do func()) {
+	set := func(away bool) (was bool) {
 		q.mu.Lock()
 		defer q.mu.Unlock()
-		q.away = away
+		was, q.away = q.away, away
+		return was
 	}
-	set(true)
-	defer set(false)
-	if q.keeps != nil {
-		q.keeps(kept)
-		defer q.keeps(0) // before anything is counted again
+	keeps := func(away bool) {
+		if q.keeps == nil {
+			return
+		}
+		if away {
+			q.keeps(kept)
+		} else {
+			q.keeps(0)
+		}
 	}
+	// What is kept is let go before anything is counted again.
+	if !away {
+		keeps(false)
+	}
+	was := set(away)
+	if away {
+		keeps(true)
+	}
+	defer func() {
+		if !was {
+			keeps(false)
+		}
+		set(was)
+		if was {
+			keeps(true)
+		}
+	}()
 	do()
 }
 

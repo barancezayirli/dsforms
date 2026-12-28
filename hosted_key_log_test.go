@@ -76,6 +76,9 @@ func TestTheLogOfTheServiceHasNoNameOfAKey(t *testing.T) { // ORG-AC34, decided 
 		mends := breaks("zz_gone", "DELETE")
 		must(t, ada.post(at, nil), http.StatusSeeOther)
 		mends()
+		if n := value(t, h.main.DB(), "SELECT count(*) FROM api_tokens WHERE id = ?", id); n != "1" {
+			t.Fatalf("of the key there is %s left, so nothing refused it", n)
+		}
 	})
 	step("deleted by a colleague", itsID, func() { must(t, ada.post(at, nil), http.StatusSeeOther) })
 	if n := value(t, h.main.DB(), "SELECT count(*) FROM api_tokens WHERE id = ?", id); n != "0" {

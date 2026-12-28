@@ -23,6 +23,10 @@ func (s *step) press(name string) int { return s.post(name) }
 
 func (s *step) lands(int) int { return s.press("lands") }
 
+func plainly(n int) int { return n }
+
+func (s *step) comes() int { return plainly(s.press("comes")) }
+
 func (s *step) looksAtIt() { _ = s.press("it") + 1 }
 
 // TestAnAnswerThatNobodyLooksAtIsSeen: in each way in which a test calls a step.
@@ -40,6 +44,9 @@ func TestAnAnswerThatNobodyLooksAtIsSeen(t *testing.T) {
 		"over several lines":           {func(s *step) { s.press(strings.Join([]string{"a", "b"}, "")) }, 1},
 		"at the end":                   {func(s *step) { defer s.press("a") }, 1},
 		"what another one was given":   {func(s *step) { s.lands(s.press("a")) }, 1}, // the outer one
+		"through one that hands it on": {func(s *step) { plainly(s.press("a")) }, 1},
+		"handed on through such a one": {func(s *step) { s.comes() }, 1},
+		"looked at after such a one":   {func(s *step) { _ = s.comes() }, 0},
 		"compared": {func(s *step) {
 			if s.press("a") != 0 {
 				t.Error("not 0")
