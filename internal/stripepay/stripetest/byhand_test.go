@@ -825,9 +825,6 @@ func TestSomethingBiggerIsBoughtOverANote(t *testing.T) { // PAY-AC13, PAY-AC14,
 				"refused and paid later, and the note goes":  {Refused, false, true, true},
 				"refused and paid later, and the note stays": {Refused, false, false, true},
 			} {
-				if one.later && what != plan { // an extra was not tried
-					continue
-				}
 				t.Run(what+" over "+note+", "+how, func(t *testing.T) {
 					t.Parallel()
 					s := New(t)
@@ -928,7 +925,11 @@ func TestSomethingBiggerIsBoughtOverANote(t *testing.T) { // PAY-AC13, PAY-AC14,
 							} else {
 								form := thisMonth(s.Does("GET", "subscription_schedules/"+id))
 								if one.later {
-									form[slices.Index(form, "phases[0][items][0][price]")+1] = price["big"]
+									if what == plan {
+										form[slices.Index(form, "phases[0][items][0][price]")+1] = price["big"]
+									} else {
+										form = append(form, "phases[0][items][1][price]", price["more"], "phases[0][items][1][quantity]", "1")
+									}
 								}
 								s.Does("POST", "subscription_schedules/"+id, form...)
 								over = "[" + bought.holds + "]"
