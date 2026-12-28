@@ -83,7 +83,7 @@ func pressesBoth(c *counter, note, order, choice string) (b *aBuyer, w *aWay, co
 		b.t.Helper()
 		if how.lands == when {
 			b.passes(time.Second)
-			w.lands()
+			w.landing()()
 		}
 	}
 	if how.noteFirst {
@@ -215,7 +215,7 @@ func TestTheSameChosenAgainHolds(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC16
 					b.is("this tests what it says: before the purchase is taken Stripe has", b.saidThere(), had)
 					copies["a copy of after"], _ = b.copiedAsItIs()
 					b.passes(20 * time.Minute)
-					w.lands()
+					w.landing()()
 					switch {
 					case copies[comes] != "":
 						b = b.comesBack(copies[comes])
@@ -391,8 +391,8 @@ func TestAPurchaseThatWentBackStaysGone(t *testing.T) { // PAY-AC29, PAY-AC32, P
 							b.takesOver()
 							b.settled()
 						}
-						if w.lands != nil {
-							w.lands()
+						if lands := w.landing(); lands != nil {
+							lands()
 						}
 						b.passes(time.Minute)
 						if how != unseen {
@@ -520,7 +520,7 @@ func TestAPurchaseThatWentBackTakesNoNote(t *testing.T) { // PAY-AC14, PAY-AC32,
 				_ = b.buys.does(b.counter, b.owner())
 				b.asksThrough(w)
 				b.passes(2 * time.Minute)
-				w.lands()
+				w.landing()()
 				if !b.isBought(b.saidThere()) {
 					t.Fatalf("Stripe has %q, so this tests nothing", b.saidThere())
 				}

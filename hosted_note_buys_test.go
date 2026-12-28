@@ -524,6 +524,13 @@ func (w *crossesOnce) RoundTrip(r *http.Request) (*http.Response, error) {
 	return a, err
 }
 
+// isMet says whether that request came.
+func (w *crossesOnce) isMet() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.met
+}
+
 const aClosing = "/v1/invoices/*/void"
 
 // refusedWhileOneWaits are the smaller choices, beside each note, that Stripe refuses while a bigger plan waits for the
@@ -610,7 +617,7 @@ func TestABiggerPlanIsPaidWhileARefusedChoiceClosesIt(t *testing.T) { // PAY-AC1
 			c.asksThrough(w)
 			back := c.stripe.Breaks("POST "+one.asks, stripetest.Names)
 			a := mainOf(c.reads(one.does, c.owner()))
-			if !w.met {
+			if !w.isMet() {
 				t.Fatal("nothing was closed, so this tests nothing")
 			}
 			a.saysNone(t, "design E7 the press", couldNotBe)

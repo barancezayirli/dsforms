@@ -88,7 +88,7 @@ func (n aNewer) isBought(from *counter, t *testing.T) (b *aBuyer, copies map[str
 	press(n.after)
 	b.is("before Stripe takes the older one it has", b.saidThere(), n.has.then)
 	return b, copies, func() {
-		w.lands()
+		w.landing()()
 		if has, _, _ := strings.Cut(b.saidThere(), "; then "); has == now {
 			b.t.Fatalf("Stripe has %q, so it did not take the older one", b.saidThere())
 		}
@@ -855,7 +855,7 @@ func TestADearerPurchaseIsDisputedAsItsMoneyGoesBack(t *testing.T) { // PAY-AC13
 						}
 						b.takesOver()
 						b.settled()
-						if !w.met {
+						if !w.isMet() {
 							continue
 						}
 						if of := b.inStripe("GET", "disputes", "charge", id)["data"].([]any)[0].(map[string]any); !w.reads {
@@ -867,7 +867,7 @@ func TestADearerPurchaseIsDisputedAsItsMoneyGoesBack(t *testing.T) { // PAY-AC13
 							t.Errorf("PAY-R8 while the bank decides it has %v of the last one, and the balance is %d after %d movements; want %d taken, no more than %d back, and 0 after %d", all[0], b.onTheBalance(), moved(), late, rest, had)
 						}
 					}
-					if !w.met {
+					if !w.isMet() {
 						t.Fatal("nobody asked for the money back, so this tests nothing")
 					}
 					b.stripe.DecidesOf(id, decides)

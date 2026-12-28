@@ -325,7 +325,7 @@ func TestDeletedWhileACardIsAboutToBeTried(t *testing.T) { // PAY-AC37, PAY-R21,
 			return false, false
 		})
 		x.r.minute()
-		came := slices.Clone(x.came)
+		came := x.requests()
 		x.from(nil)
 		x.must(no)
 		tried := slices.IndexFunc(came, func(one string) bool { return strings.HasSuffix(one, "/pay") }) + 1
