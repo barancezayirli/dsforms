@@ -3,6 +3,8 @@ package hosted_test
 import (
 	"fmt"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -91,7 +93,7 @@ func TestWhatWasSoldWithoutATaxCodeStaysAsItWas(t *testing.T) { // PAY-AC3, PAY-
 	r.catchesUp()
 	s.pays(0, "Small")
 	was := s.sold()
-	s.stripe.NeverTaxed(s.product["small"])
+	s.stripe.NeverTaxed(s.product["big"]) // nobody can have bought them
 	s.stripe.NeverTaxed(s.product["mail"])
 	r.stops()
 	r = s.opens()
@@ -99,10 +101,10 @@ func TestWhatWasSoldWithoutATaxCodeStaysAsItWas(t *testing.T) { // PAY-AC3, PAY-
 	r.catchesUp()
 	r.round()
 	s.is("Q7 on sale are", s.sold(), was)
-	s.names("the email about both:", s.hasWritten("with two that have none", 1), "Small", "Email", "tax code")
+	s.names("the email about both:", s.hasWritten("with two that have none", 1), "Big", "Email", "tax code")
 	s.by(func(m *service.Main) error {
 		p, err := m.InForce(s.ids[0])
-		s.is("Q7 whoever has it may have", fmt.Sprint(p.Forms, p.Users, p.Messages), "13 12 170")
+		s.is("Q7 whoever has Small may have", fmt.Sprint(p.Forms, p.Users, p.Messages), "13 12 170")
 		return err
 	})
 }
@@ -122,22 +124,7 @@ func TestWhatStripeSellsToNobodyIsToldOnce(t *testing.T) { // PAY-R9, PAY-AC3, P
 				b.r.catchesUp()
 				said := b.hasWritten(what+", after the first press", 1)
 				b.names("the email about it:", said, "Small", "tax code")
-				theirs := []string{ada, mia, omar, b.ids[0], b.ids[1], "cus_", b.price["small"], stripetest.Key, stripetest.Secret}
-				b.by(func(m *service.Main) error {
-					for _, id := range b.ids {
-						is, err := m.Organization(id)
-						if err != nil {
-							return err
-						}
-						theirs = append(theirs, is.Name)
-					}
-					return nil
-				})
-				for _, one := range theirs {
-					if strings.Contains(said, one) {
-						t.Errorf("Q7 the email about it has %q in it: %s", one, said)
-					}
-				}
+				b.saysNothingOfACustomer(said)
 				for range 2 {
 					b.noneIsSold("pressed again", b.presses(ada, "small"))
 					b.noneIsSold("pressed by another owner", b.goesOn(mia, "small"))
@@ -164,6 +151,27 @@ func TestWhatStripeSellsToNobodyIsToldOnce(t *testing.T) { // PAY-R9, PAY-AC3, P
 				b.names("the email about another:", b.hasWritten(what+", of another plan too", 2), "Big", "tax code")
 			})
 		})
+	}
+}
+
+// saysNothingOfACustomer fails where an email about a product has something of whoever wanted it.
+func (b *buyer) saysNothingOfACustomer(said string) {
+	b.t.Helper()
+	theirs := []string{ada, mia, omar, "cus_", "sub_", "sub_sched_", stripetest.Key, stripetest.Secret}
+	b.by(func(m *service.Main) error {
+		for _, id := range b.ids {
+			is, err := m.Organization(id)
+			if err != nil {
+				return err
+			}
+			theirs = append(theirs, id, is.Name)
+		}
+		return nil
+	})
+	for _, one := range theirs {
+		if strings.Contains(said, one) {
+			b.t.Errorf("Q7 the email about a product has %q in it: %s", one, said)
+		}
 	}
 }
 
@@ -359,5 +367,196 @@ func TestSomethingBiggerIsPaidOnceAfterARefusal(t *testing.T) { // PAY-AC13, PAY
 				b.is("PAY-AC15 in the end the customer has", b.money(b.standing(0).Customer), "2 taken, 0 back")
 			})
 		})
+	}
+}
+
+// What an organization that pays already chooses, and Stripe doesn't sell. The page of it has a sum all the same: a
+// preview is taken, and only the change, or the note for the 1st, is refused (tried on 2026-12-28).
+var choices = map[string]struct {
+	has, wrong, name string // what it pays for, the product that isn't sold, and its name
+	then             string // what Stripe has where it goes through
+	asks             string // the request that is refused
+	path             func(b *buyer) string
+	bought           string // what was taken by then, where it goes through
+}{
+	"a smaller plan": {"big", "small", "Small", "big; then small", "POST /v1/subscription_schedules/*", func(b *buyer) string { return b.payFor("small") }, "1 taken, 0 back"},
+	"a bigger plan":  {"small", "big", "Big", "big", "POST /v1/subscriptions/*", func(b *buyer) string { return b.payFor("big") }, "2 taken, 0 back"},
+	"an extra":       {"small", "mail", "Email", "small mail", "POST /v1/subscriptions/*", func(b *buyer) string { return b.extraPage() }, "2 taken, 0 back"},
+}
+
+// form is what the button of a page sends.
+func (b *buyer) form(who, path string) url.Values {
+	b.t.Helper()
+	g := b.opens(who, path)
+	m := offered.FindStringSubmatch(g.body)
+	if m == nil {
+		b.t.Fatalf("PAY-AC13 there is nothing to press. It is answered %d, to %q: %s", g.code, g.to, g.words)
+	}
+	return url.Values{"offer": {m[1]}}
+}
+
+// taken is what was paid by organization 0 so far.
+func (b *buyer) taken() string { b.t.Helper(); return b.money(b.standing(0).Customer) }
+
+// TestWhatIsNotSoldIsNotPromised to whoever pays already: they read once that it could not be done. It doesn't wait,
+// Stripe isn't asked for it again, whoever runs the service has one email, and the 1st goes by as if it was never chosen.
+func TestWhatIsNotSoldIsNotPromised(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC16, PAY-R16, design E3, E7, Q7
+	t.Parallel()
+	for what, breaks := range wrongTax {
+		for name, one := range choices {
+			t.Run(name+", "+what, func(t *testing.T) {
+				t.Parallel()
+				whoPays(t, one.has, func(t *testing.T, b *buyer) {
+					breaks(b.shop, one.wrong)
+					path, plan := one.path(b), "is on the "+map[string]string{"big": "Big", "small": "Small"}[one.has]+" plan."
+					form := b.form(ada, path)
+					before := len(b.stripe.Asked())
+					b.reads("Q7 refused", b.lands(ada, b.presses1(path, form)), notDone, "not: "+stillAsked, "not: tax code")
+					if !slices.ContainsFunc(b.stripe.Asked()[before:], func(a stripetest.Asked) bool {
+						return a.Method == "POST" && strings.HasPrefix(a.Path, strings.TrimSuffix(strings.TrimPrefix(one.asks, "POST "), "*"))
+					}) {
+						t.Fatalf("Stripe wasn't asked for it, so this tests nothing")
+					}
+					b.lastsUntilDone()
+					b.hearsAll()
+					stays := func(when, taken string) {
+						t.Helper()
+						b.is("Q7 "+when+" Stripe has", b.stripeHas(), one.has)
+						b.is("Q7 "+when+" the customer has", b.taken(), taken)
+						for _, who := range []string{ada, mia} {
+							b.reads("Q7 "+when, b.opens(who, thePlan), plan, "not: "+stillAsked, "not: "+notDone, "not: From April 1 it is", "not: From May 1 it is")
+						}
+						b.is("Q7 "+when+" there waits", b.changing().Kind, "")
+					}
+					stays("refused,", "1 taken, 0 back")
+
+					b.turnsFor(5*time.Minute, often, b.askedOfStripe)
+					asked := b.askedOfStripe()
+					b.turnsFor(time.Hour, often, b.askedOfStripe)
+					if n := b.askedOfStripe() - asked; n != 0 {
+						t.Errorf("design E3 the rounds of an hour send Stripe %d requests, want none", n)
+					}
+					tries := b.asks(one.asks[:len(one.asks)-1])
+					b.theNight()
+					b.theNight()
+					if n := b.asks(one.asks[:len(one.asks)-1]) - tries; n != 0 {
+						t.Errorf("Q7 what they read could not be done is tried %d times more by itself", n)
+					}
+					said := b.hasWritten("Q7 "+name+" that isn't sold,", 1)
+					b.names("the email about it:", said, one.name, "tax code")
+					b.saysNothingOfACustomer(said)
+
+					b.itIs(aprilThe(1, 12, 0))
+					b.lastsUntilDone()
+					stays("on April 1", "2 taken, 0 back")
+					b.hasWritten("Q7 "+name+" that isn't sold, on April 1", 1)
+				})
+			})
+		}
+	}
+}
+
+// TestAMendedProductGoesThroughAtTheNextPress, also of the page that was open. Stripe repeats its refusal to the key of
+// the first press for a day. Where that refusal was lost, it goes through at the second press at the latest.
+func TestAMendedProductGoesThroughAtTheNextPress(t *testing.T) { // PAY-AC13, PAY-AC15, PAY-AC16, design E5, E7, Q7
+	t.Parallel()
+	for what, breaks := range wrongTax {
+		for name, one := range choices {
+			for how, is := range map[string]struct{ lost, samePage bool }{
+				"": {}, ", on the page that was open": {samePage: true}, ", and the refusal was lost": {lost: true},
+			} {
+				t.Run(name+", "+what+how, func(t *testing.T) {
+					t.Parallel()
+					whoPays(t, one.has, func(t *testing.T, b *buyer) {
+						breaks(b.shop, one.wrong)
+						path := one.path(b)
+						form := b.form(ada, path)
+						if is.lost {
+							b.stripe.Meets(one.asks, stripetest.Lost)
+						}
+						b.lands(ada, b.presses1(path, form))
+						b.lastsUntilDone()
+						b.is("Q7 refused, Stripe has", b.stripeHas(), one.has)
+						b.mendsTax(one.wrong)
+						if !is.samePage {
+							form = b.form(ada, path)
+						}
+						b.lands(ada, b.presses1(path, form))
+						b.lastsUntilDone()
+						b.hearsAll()
+						if is.lost && b.stripeHas() == one.has {
+							b.lands(ada, b.presses1(path, b.form(ada, path)))
+							b.lastsUntilDone()
+							b.hearsAll()
+						}
+						b.is("Q7 mended, Stripe has", b.stripeHas(), one.then)
+						b.is("Q7 mended, the customer has", b.taken(), one.bought)
+						b.reads("Q7 mended", b.opens(ada, thePlan), "not: "+stillAsked, "not: "+notDone)
+						b.is("Q7 mended, there waits", b.changing().Kind, "")
+					})
+				})
+			}
+		}
+	}
+}
+
+// TestAProductIsToldOnceWhoeverWantsIt: an organization that pays already, and one that would for the first time.
+func TestAProductIsToldOnceWhoeverWantsIt(t *testing.T) { // PAY-R16, PAY-AC3, Q7
+	t.Parallel()
+	for what, breaks := range wrongTax {
+		for name, one := range choices {
+			t.Run(name+", "+what, func(t *testing.T) {
+				t.Parallel()
+				whoPays(t, one.has, func(t *testing.T, b *buyer) {
+					breaks(b.shop, one.wrong)
+					path := one.path(b)
+					for range 2 {
+						b.lands(ada, b.presses1(path, b.form(ada, path)))
+						b.lastsUntilDone()
+						b.asksAt(1, ada, "GET", path, nil)
+						if g := b.asksAt(1, ada, "POST", path, nil); g.code != http.StatusOK || !g.says(noPageNow) {
+							t.Errorf("PAY-AC10 the one that pays nothing yet is answered %d, to %q: %s", g.code, g.to, g.words)
+						}
+						b.goes(2 * time.Minute)
+						b.r.catchesUp()
+						b.r.catchesUp()
+					}
+					b.startsAgainAt(b.now().Add(time.Hour))
+					b.lands(mia, b.asksAt(0, mia, "POST", path, b.form(mia, path)))
+					b.lastsUntilDone()
+					b.names("the email about it:", b.hasWritten("Q7 of one product", 1), one.name, "tax code")
+				})
+			})
+		}
+	}
+}
+
+// TestWhatWasNotedBeforeStaysNoted where what is chosen then isn't sold.
+func TestWhatWasNotedBeforeStaysNoted(t *testing.T) { // PAY-AC13, PAY-AC14, design E30, Q7
+	t.Parallel()
+	for what, breaks := range wrongTax {
+		for name, one := range map[string]struct{ has, noted, choice, is, says string }{
+			"a bigger plan, and an end was noted":           {"small", "nothing", "a bigger plan", "small; then nothing", "From April 1 it is the Start plan."},
+			"a smaller plan, and an end was noted":          {"big", "nothing", "a smaller plan", "big; then nothing", "From April 1 it is the Start plan."},
+			"a smaller plan, and an extra was to be let go": {"big mail", "big", "a smaller plan", "big mail; then big", "until March 31"},
+		} {
+			t.Run(name+", "+what, func(t *testing.T) {
+				t.Parallel()
+				whoPays(t, one.has, func(t *testing.T, b *buyer) {
+					b.startHasRoom()
+					b.hasNoted(one.noted)
+					b.is("at first Stripe has", b.stripeHas(), one.is)
+					breaks(b.shop, choices[one.choice].wrong)
+					path := choices[one.choice].path(b)
+					b.reads("Q7 refused", b.lands(ada, b.presses1(path, b.form(ada, path))), notDone)
+					b.lastsUntilDone()
+					b.hearsAll()
+					b.is("design E30 Stripe has", b.stripeHas(), one.is)
+					b.reads("design E30 what was noted counts", b.opens(ada, thePlan), one.says, "not: "+stillAsked)
+					b.theNight()
+					b.is("design E30 after the night Stripe has", b.stripeHas(), one.is)
+				})
+			})
+		}
 	}
 }

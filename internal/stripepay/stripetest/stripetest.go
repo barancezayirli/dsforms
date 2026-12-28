@@ -295,6 +295,9 @@ func (s *Stripe) NeverTaxed(product string) {
 	if no != nil {
 		s.t.Fatalf("stripetest: there is no %q", product)
 	}
+	if s.wasSold(o) {
+		s.t.Errorf("stripetest: %q was sold, and Stripe sells nothing that never had a tax code", product)
+	}
 	o["tax_code"] = nil
 }
 
