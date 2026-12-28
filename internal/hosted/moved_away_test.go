@@ -149,6 +149,8 @@ var waysToEnd = map[string]aWay{
 		x.unheard()
 		return moving{x, posts, false}
 	}},
+	"a cheaper purchase came late, and is to be undone": {note: "PaidChange", by: "backToNewer", undone: true, makes: func(t *testing.T) moving { return cameLate(t, cheaperLate, noPost) }},
+	"a dearer purchase came late, and is to go back":    {note: "PaidChange", by: "backToNewer", undone: true, makes: func(t *testing.T) moving { return cameLate(t, dearerLate, noPost) }},
 	"an end that was chosen waits for Stripe": {note: "PaidChange", by: "finishOne", makes: func(t *testing.T) moving {
 		x := twoOf(t, stripetest.Good, "small")
 		posts := x.stripe.Breaks(noPost, stripetest.Away)
@@ -260,9 +262,17 @@ func (x ready) stands() (is string, kept int) {
 	return fmt.Sprintf("%v, %s, ends %v, %d open", of["status"], x.itemsThere(x.subscription), of["cancel_at_period_end"], len(x.invoices(x.customer, "open"))), x.kept(x.customer)
 }
 
-// isMoved is somebody at Stripe who gives the subscription to organization 1. It goes on from there, and
-// what is open is paid.
+// isMoved is givesAway, and the service hears of it.
 func (x ready) isMoved() {
+	x.t.Helper()
+	x.givesAway()
+	x.hears(x.r)
+	x.r.catchesUp()
+}
+
+// givesAway is somebody at Stripe who gives the subscription to organization 1. It goes on from there, and
+// what is open is paid.
+func (x ready) givesAway() {
 	x.t.Helper()
 	form := []string{"metadata[organization]", x.ids[1]}
 	if x.status(x.subscription) != "canceled" {
@@ -274,8 +284,6 @@ func (x ready) isMoved() {
 	for _, page := range x.invoices(x.customer, "open") {
 		x.must(x.stripe.Pays(page, stripetest.Good))
 	}
-	x.hears(x.r)
-	x.r.catchesUp()
 }
 
 var saysItEnded = regexp.MustCompile(`(was|is|has) ended|not all given back`)

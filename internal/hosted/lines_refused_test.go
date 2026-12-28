@@ -264,3 +264,143 @@ func TestALineThatStripeRefusesToDeleteUntilTheMonthHasTurned(t *testing.T) { //
 		}
 	}
 }
+
+// TestALineThatChargesIsDeletedBeforeThoseThatGive: right before the month turns the program is stopped between two of them,
+// or Stripe refuses the rest. What stays is on the bill of May, and it is never dearer by it: no money has to go back.
+func TestALineThatChargesIsDeletedBeforeThoseThatGive(t *testing.T) { // PAY-AC29, PAY-R8, PAY-R13, PAY-R14, design E28, E32, Q7
+	t.Parallel()
+	for what, d := range goneBack {
+		for gone := 1; gone < d.lines; gone++ {
+			for _, how := range []string{"it is stopped", "the rest is refused"} {
+				t.Run(fmt.Sprintf("%s/%s after %d of %d", what, how, gone, d.lines), func(t *testing.T) {
+					t.Parallel()
+					x, goes := goesBack[isPaidBack](t, d.aDispute)
+					x.leapsTo(x.r, mayBegins.Add(-10*time.Minute))
+					stopped := how == "it is stopped"
+					var before map[string]int
+					asked, cut, mended := 0, false, func() {}
+					x.from(func(n int) (bool, bool) {
+						x.between.mu.Lock()
+						one := x.came[n-1]
+						x.between.mu.Unlock()
+						if strings.HasPrefix(one, "DELETE /v1/invoiceitems/") {
+							if asked++; asked == 1 {
+								_, before = x.lines()
+							}
+							if asked == gone+1 {
+								if cut = stopped; !stopped {
+									mended = x.stripe.Breaks(aLine, stripetest.Refuses)
+								}
+							}
+						}
+						return cut, false
+					})
+					goes()
+					if stopped {
+						x.r.stops()
+					}
+					x.from(nil)
+					ids, cents := x.lines()
+					if len(before) != d.lines || len(ids) != d.lines-gone {
+						t.Fatalf("%d of %d lines wait, want %d of %d, or this tests nothing", len(ids), len(before), d.lines-gone, d.lines)
+					}
+					left := 0
+					for _, one := range cents {
+						left += one
+					}
+					if left > 0 {
+						t.Errorf("PAY-R8 of the lines %v these are left right before the turn: %v, which charge %d", before, cents, left)
+					}
+					if stopped {
+						x.at(inMay)
+						x.r = x.opens()
+						x.r.minute()
+					} else {
+						x.leapsTo(x.r, inMay)
+						mended()
+					}
+					x.leapsTo(x.r, mayBegins.AddDate(0, 0, 9))
+					x.is("design E28 in May it has", x.gets(0), has(d.came))
+					if got, times := x.paidFor(mayBegins, juneBegins); got > costOf(d.came) || times > 1 {
+						t.Errorf("PAY-R14 %d is paid for May in %d payments, want %d at most", got, times, costOf(d.came))
+					}
+					if got := x.partsBackOf(mayBegins, juneBegins); len(got) != 0 {
+						t.Errorf("PAY-R14 of May went back %v, so it was charged too much", got)
+					}
+				})
+			}
+		}
+	}
+}
+
+// TestAnExtraThatSomebodyAddsByHandForTheWholeMonthIsPaidOnce: whoever runs the service adds Email at Stripe from the first
+// moment of the month on. Its line has the shape of one that a putting back leaves, and it is theirs: it stays, May charges
+// it, and nothing of it goes back.
+func TestAnExtraThatSomebodyAddsByHandForTheWholeMonthIsPaidOnce(t *testing.T) { // PAY-AC29, PAY-R8, PAY-R14, design E28, Q7
+	t.Parallel()
+	for what, tc := range map[string]struct {
+		has   []string // with Email
+		makes func(x ready)
+	}{
+		"a purchase was paid by a credit alone": {[]string{"big", "mail"}, func(x ready) {
+			x.stripe.Does("POST", "customers/"+x.customer+"/balance_transactions", "amount", fmt.Sprint(-x.today("big")), "currency", "usd")
+			had := len(x.sums(x.customer))
+			x.changesTo(x.subscription, "big")
+			x.heard(x.r)
+			if len(x.sums(x.customer)) != had || x.balance() != 0 {
+				x.t.Fatalf("the bank took %v and %d is on the balance, so the credit did not pay it and this tests nothing", x.sums(x.customer), x.balance())
+			}
+		}},
+		"a purchase was put back": {[]string{"small", "mail"}, func(x ready) {
+			x.changesTo(x.subscription, "big")
+			x.heard(x.r)
+			x.paysBack(x.customer, 0, 0)
+			x.heard(x.r)
+			x.r.minute()
+			if x.itemsThere(x.subscription) != "small" || len(x.waitsThere(x.customer)) != 0 {
+				x.t.Fatalf("Stripe has %q and %q waits, so it is not put back and this tests nothing", x.itemsThere(x.subscription), x.waitsThere(x.customer))
+			}
+		}},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			x := paying(t, midApril, stripetest.Good, "small")
+			tc.makes(x)
+			back := x.partsBackOf(aprilBegins, mayBegins)
+			x.at(x.now().Add(time.Hour))
+			item := x.stripe.Does("GET", "subscriptions/"+x.subscription)["items"].(map[string]any)["data"].([]any)[0].(map[string]any)
+			if got := x.stripe.Does("POST", "subscriptions/"+x.subscription, "items[0][price]", x.price["mail"], "proration_behavior", "create_prorations", "proration_date", fmt.Sprintf("%.0f", item["current_period_start"])); got["error"] != nil {
+				t.Fatalf("Stripe refuses it: %v", got["error"])
+			}
+			ids, cents := x.lines()
+			if len(ids) != 1 || cents[ids[0]] != 700 {
+				t.Fatalf("these lines wait: %v, want one of 700, or this tests nothing", cents)
+			}
+			x.heard(x.r)
+			for _, at := range []time.Time{x.now().Add(time.Hour), x.now().Add(3 * day), aprilThe(30, 12, 0)} {
+				x.leapsTo(x.r, at)
+				on := "on " + at.Format("January 2")
+				if now, _ := x.lines(); !slices.Equal(now, ids) {
+					t.Errorf("PAY-R8 %s these lines wait: %q, want the one by hand", on, now)
+				}
+				x.is(on+" it has", x.gets(0), has(tc.has))
+			}
+			for _, at := range []time.Time{inMay, mayBegins.AddDate(0, 0, 9), juneBegins.Add(36 * time.Hour)} {
+				x.leapsTo(x.r, at)
+				on := "on " + at.Format("January 2")
+				if got, times := x.paidFor(mayBegins, juneBegins); got != costOf(tc.has)+700 || times != 1 {
+					t.Errorf("PAY-R14 %s %d is kept for May in %d payments, want %d in one, with 700 for April", on, got, times, costOf(tc.has)+700)
+				}
+				if got := append(x.partsBackOf(aprilBegins, mayBegins), x.partsBackOf(mayBegins, juneBegins)...); !slices.Equal(got, back) {
+					t.Errorf("PAY-R14 %s went back %v, want %v as before it was added", on, got, back)
+				}
+				if left := x.balance(); left != 0 {
+					t.Errorf("PAY-R8 %s the balance is %d, want 0", on, left)
+				}
+			}
+			if got, times := x.paidFor(juneBegins, juneBegins.AddDate(0, 1, 0)); got != costOf(tc.has) || times != 1 {
+				t.Errorf("PAY-R14 %d is paid for June in %d payments, want %d in one", got, times, costOf(tc.has))
+			}
+		})
+	}
+}
