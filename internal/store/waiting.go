@@ -45,6 +45,15 @@ type Allowance struct {
 	messages, held, heldDays int
 	dated                    bool // a held one gets a last day of its own, heldDays on
 	unlimited                bool
+	// around is what Around set, nil for nothing. A pointer, so that two can be compared.
+	around *func() (over func())
+}
+
+// Around has ReleaseWaiting call begins where there is somebody to let in, before that is
+// written, and what begins gives once it is, or is not.
+func (a Allowance) Around(begins func() (over func())) Allowance {
+	a.around = &begins
+	return a
 }
 
 // Unread says that what is allowed could not be read: this is the zero Allowance.
@@ -191,6 +200,11 @@ func (s *Store) TakeSubmission(sub Submission, a Allowance) (Outcome, error) {
 			sub.SpamScore, sub.HeldThreshold, state, notified, waitsUntil,
 		); err != nil {
 			return err
+		}
+		if in {
+			if err := addRuns(tx, sub.FormID, sub.ID, true, true); err != nil {
+				return err
+			}
 		}
 		return countRuleHit(tx, ruleID)
 	})
@@ -383,7 +397,7 @@ func (s *Store) HoldByHand(id, actor string, a Allowance) (Submission, error) {
 		); err != nil {
 			return fmt.Errorf("signal: %w", err)
 		}
-		return nil
+		return leaveOutRuns(tx, id, heldAt)
 	})
 	if err != nil {
 		return Submission{}, err
@@ -553,6 +567,9 @@ func (s *Store) ReleaseWaiting(a Allowance) (LetIn, error) {
 		}
 		return out, err
 	}
+	if a.around != nil {
+		defer (*a.around)()()
+	}
 	err := s.write("release waiting", func(tx *sql.Tx) error {
 		next, err := a.next(tx)
 		if err != nil {
@@ -657,9 +674,27 @@ func (s *Store) DropHeld(now time.Time) (int, error) {
 	return n, nil
 }
 
-// toInbox puts one message in the inbox as unread, from the state it is in, with nothing
-// left of what held it back. ErrNotFound says it is not in that state.
+// toInbox puts a message of the state from in the inbox, and reads it. One that was never
+// in the inbox gets the runs of the steps that are on now, in this write. One that somebody
+// marked as spam was there before: only what waited then takes up again.
 func toInbox(tx *sql.Tx, id string, from int) (Submission, error) {
+	was, err := scanHeld(tx.QueryRow("SELECT "+heldColumns+" FROM submissions WHERE id = ? AND is_held = ?", id, from))
+	if err != nil {
+		return Submission{}, err
+	}
+	// Only one that was let in before has runs.
+	var ran bool
+	if err = takeUpRuns(tx, id); err == nil {
+		err = tx.QueryRow("SELECT EXISTS (SELECT 1 FROM runs WHERE submission_id = ?)", id).Scan(&ran)
+	}
+	// One that was marked before it ever had a run is told as one that was never in the inbox.
+	if err == nil && !ran {
+		// What a version from before the steps still had to tell is named by two columns.
+		err = addRuns(tx, was.FormID, id, !was.Notified, was.ChatOwed || !was.Notified && !was.ChatTold)
+	}
+	if err != nil {
+		return Submission{}, err
+	}
 	return scanHeld(tx.QueryRow(
 		"UPDATE submissions SET is_held = ?, read = 0, held_at = '', held_until = '', unread_text = 0, waits_until = '' "+
 			// One that nobody was told of is now to be told of.

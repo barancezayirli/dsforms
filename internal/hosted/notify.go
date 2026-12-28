@@ -15,6 +15,7 @@ import (
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -35,7 +36,7 @@ func (b *Background) mayGet(organization, address string, came time.Time) (outsi
 	case err != nil:
 		return false, handler.ErrHeldBack
 	case !stands.Gets(came):
-		return false, handler.ErrLeftOut
+		return false, handler.LeftOut{Reason: store.WhyNotAgreed, Said: "The address has not said yes"}
 	}
 	return !stands.Own, nil
 }

@@ -338,6 +338,13 @@ CREATE TABLE IF NOT EXISTS mail_due (
     note            INTEGER NOT NULL
 );
 
+-- Who has a step of a message to be done, and from when.
+CREATE TABLE IF NOT EXISTS steps_due (
+    organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+    due             DATETIME NOT NULL,
+    note            INTEGER NOT NULL
+);
+
 -- The files with everything of an organization (exports.go). user_id is who asked: a file
 -- stays when their account goes, so it refers to nothing. until is the last moment of a
 -- ready one.

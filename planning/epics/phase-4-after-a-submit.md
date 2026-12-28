@@ -48,7 +48,7 @@ Produces: tables `steps`, `runs`; `store.Step`, `store.Run`, `store.Steps(form)`
 - ACT-R4: after the update somebody goes back to the version before, as the upgrade guide says → its forms still have their address, webhook and page, as they were last set. Nothing of this version but the update itself reads them there, and code that does fails a test (GRD-R9; default)
 - ACT-R4: while a run waits the form's settings are saved unchanged, with a new address, with Slack made Discord, with the address cleared, or its person leaves the organization → it goes out as before; to the new address; in Discord's form; the last two are left out and say so (design E8; default)
 - ACT-R4: a copy from before, and one of this version with runs that wait, are under way or failed, are put back, on an install and for one organization → steps as above; nothing that waited in the copy goes out by itself, it is failed with "Try again". What was held is told of when it is given back (docs/hosted.md; default)
-- ACT-AC12: the other side is away for ten minutes; for eight hours; answers what no try will change → done at the third try, 11 minutes on; failed after the fifth, 7 hours and 11 minutes on; failed at the first. A clock that was wrong for a while puts no try off by more than 6 hours (design E4; the clock is a default)
+- ACT-AC12: the other side is away for ten minutes; for eight hours; answers what no try will change → done at the third try, 11 minutes on; failed after the fifth, 7 hours and 11 minutes on; failed at the first. A clock that was wrong for a while puts no try off by more than 7 hours, a little over the longest gap, so that a clock set back by a moment uses up no try (design E4; the clock is a default, the hour from the review, lead, 2026-12-28)
 - ACT-AC12: the same in a hosted organization that nobody opens and whose data is closed by then → each try is made within a minute of its time; where that could not be noted, the next night makes it (default)
 - ACT-AC14: the service is killed before the message is stored, before a step is begun, while it is under way, after it was handed over and before that is noted, and between two steps, for each way in → never lost: what was under way is taken up 10 minutes later, and what was handed over and not noted may go out twice, a webhook with the same number. Stopped in order → what was cut off is done right after the start and counts as no try. A step that brings the service down each time is failed after five (design E5, E6; default)
 - ACT-R7: the plan can't be read → the run waits and no try is counted. The plan has no emails, they are used up, the address has not said yes, or an install has no mail server → left out for good with its reason, chat and webhook go out, and nothing is sent later when there is room again (design E12, E13, PAY-E15, PAY-E16; the mail server is a default)
@@ -280,7 +280,7 @@ Handoff: form.fields.any, list, errors; form.connect.html, copied; form.settings
 A form keeps whatever is sent to it, and nobody can say that a field is needed (issue #30). The settings are one long page with one save; the drawn sections come here, because every later task adds one. Design: E26 to E28, E43, E45 to E49.
 
 #### Rules
-- The code to copy and the sentence beside it follow the chosen fields. The Formspree card waits for phase 5.
+- The code to copy and the sentence beside it follow the chosen fields. The Formspree card comes after launch (F46).
 
 #### Interfaces
 Consumes: nothing

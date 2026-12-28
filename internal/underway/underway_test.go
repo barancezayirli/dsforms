@@ -324,3 +324,28 @@ func TestAClockSetBackMeanwhileGivesNoSecondOneThatDay(t *testing.T) { // M6, C4
 		})
 	}
 }
+
+// TestWhatIsCarriedIsNotCountedAgain: it runs under safety, and a stop waits for the count that
+// its caller made, which it gives up itself.
+func TestWhatIsCarriedIsNotCountedAgain(t *testing.T) { // T32
+	t.Parallel()
+	w := new(Work)
+	done := w.Begin("email")
+	goOn := make(chan struct{})
+	w.Carry(func() {
+		defer done()
+		<-goOn
+		panic("zz")
+	})
+	over, cancel := context.WithCancel(context.Background())
+	cancel()
+	if left := w.Wait(over); len(left) != 1 || left["email"] != 1 {
+		t.Errorf("under way is %v, want the one email", left)
+	}
+	close(goOn)
+	ctx, stop := context.WithTimeout(context.Background(), soon)
+	defer stop()
+	if left := w.Wait(ctx); len(left) != 0 {
+		t.Errorf("after it there is %v left", left)
+	}
+}

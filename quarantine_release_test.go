@@ -142,7 +142,7 @@ func TestNotSpamSaysWhatWasDone(t *testing.T) { // GRD-D18, spam.quarantine.9
 			for id, part := range map[string]*regexp.Regexp{"read": openedAt, "picked": pickedBar} {
 				held(t, s, "f1", id, time.Hour, map[string]string{"name": "Ada"})
 				if tt.alreadyNotified {
-					if err := s.MarkNotified(id); err != nil {
+					if _, err := s.DB().Exec("UPDATE submissions SET notified = 1 WHERE id = ?", id); err != nil {
 						t.Fatal(err)
 					}
 				}

@@ -13,10 +13,13 @@ import (
 //
 // Nothing that is copied in is sent by itself: the emails to waitlists that are
 // under way in the file at path are ended there first, because a copy does not
-// know whom they reached since.
+// know whom they reached since. So are the steps that wait for a message.
 func (s *Store) CopyFrom(path string) error {
 	if err := endWaitingEmails(path); err != nil {
 		return fmt.Errorf("%w: ending the emails that wait in it: %w", sqlfile.ErrNotMadeReady, err)
+	}
+	if err := endWaitingRuns(path); err != nil {
+		return fmt.Errorf("%w: ending the steps that wait in it: %w", sqlfile.ErrNotMadeReady, err)
 	}
 	if err := s.conn().CopyOver(path); err != nil {
 		return fmt.Errorf("copy into the database: %w", err)

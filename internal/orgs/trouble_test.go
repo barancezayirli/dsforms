@@ -200,7 +200,7 @@ func TestOneThatOpensSlowlyHoldsUpNoOther(t *testing.T) { // ORG-AC19, ORG-AC30,
 var older = []string{"ALTER TABLE forms DROP COLUMN webhook_format", "DROP TABLE filter_rules"}
 
 func upToDate(o *orgs.Org) error {
-	err := o.Store.CreateForm(store.Form{ID: "new", Name: "New", WebhookFormat: "slack"})
+	err := o.Store.CreateForm(store.Form{ID: "new", Name: "New", WebhookURL: "https://hooks.example/a", WebhookFormat: "slack"})
 	if err != nil {
 		return err
 	}

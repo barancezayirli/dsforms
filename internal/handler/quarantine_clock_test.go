@@ -45,7 +45,7 @@ func TestAHeldMessageGivenBackIsClaimedByTheClockOfTheLimits(t *testing.T) { // 
 		t.Fatal(err)
 	}
 	mail := claimed{saw: make(chan string, 1), read: func() (until string, err error) {
-		err = in.s.DB().QueryRow("SELECT sending_until FROM submissions WHERE id = 'h'").Scan(&until)
+		err = in.s.DB().QueryRow("SELECT claimed_until FROM runs WHERE submission_id = 'h'").Scan(&until)
 		return until, err
 	}}
 	in.quarantine.Limits = atMoment{now: time.Date(2001, 2, 3, 4, 5, 6, 0, time.UTC)}

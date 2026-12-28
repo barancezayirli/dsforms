@@ -120,6 +120,7 @@ func (r *running) take(n int, id string) error {
 			_, err = o.Store.TakeEntry(signUp(n, id, r.now()), limits.Allowance())
 		} else {
 			_, err = o.Store.TakeSubmission(message(n, id, r.now()), limits.Allowance())
+			err = errors.Join(err, wasTold(o.Store, id))
 		}
 		limits.Counted()
 		return err

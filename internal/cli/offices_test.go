@@ -157,6 +157,13 @@ func (h *hosted) puts(path, table string, rows ...record) {
 			h.t.Fatalf("%s: %v", table, err)
 		}
 	}
+	// A form written by its columns is one of before there were steps: it is given them, as
+	// every form of a file that is opened.
+	if table == "forms" {
+		s, err := store.OpenWork(path)
+		h.must(err)
+		h.must(s.Close())
+	}
 }
 
 // does runs statements on a file as it is.

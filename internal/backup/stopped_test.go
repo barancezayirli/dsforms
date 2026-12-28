@@ -133,6 +133,8 @@ func TestARestoreWithNoRoomForIt(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// In a folder of its own, as Stage has it: a refusal can leave a log beside the last one.
+		uploaded = filepath.Join(t.TempDir(), "upload.db")
 		if err := os.WriteFile(uploaded, content, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -195,5 +197,5 @@ func TestARestoreWithNoRoomForIt(t *testing.T) {
 			refused = half
 		}
 	}
-	before.serves(t, live, path, filepath.Base(uploaded))
+	before.serves(t, live, path)
 }

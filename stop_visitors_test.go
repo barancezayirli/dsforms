@@ -34,7 +34,7 @@ func TestAStopInTheMiddleOfARush(t *testing.T) { // F7, decided 1 and 3
 	p := installed(t, patient)
 	box := postbox.Open(t)
 	p.last = mailingBy(box)
-	p.sql(t, "UPDATE forms SET email_to = 'me@example.com'")
+	p.sql(t, support.EmailTo("", "me@example.com"))
 	site := p.start(t)
 
 	const visitors = 8
@@ -151,7 +151,7 @@ func TestASlowServiceHoldsUpNoOther(t *testing.T) { // F7, decided 1 and in its 
 				until("what was slow to arrive", late, want)
 				if want == 2 {
 					until("both to be recorded as sent", func() int {
-						n, err := strconv.Atoi(value(t, s.DB(), "SELECT count(*) FROM submissions WHERE notified = 1"))
+						n, err := strconv.Atoi(value(t, s.DB(), "SELECT count(*) FROM runs WHERE kind = 'email' AND state = 'done'"))
 						if err != nil {
 							t.Fatal(err)
 						}

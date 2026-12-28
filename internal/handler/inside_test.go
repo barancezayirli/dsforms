@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -23,6 +24,7 @@ import (
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/underway"
 )
 
 // inside is the program behind the sign-in, without the backups: the shipped
@@ -104,6 +106,14 @@ func insideOf(t *testing.T, address string) *inside {
 	signup := &WaitlistSubmitHandler{Limits: NoLimits{}, Store: s, BaseURL: base.BaseURL, Pages: visitors}
 
 	in.submit, in.signup, in.quarantine, in.forms, in.waitlists = submit, signup, quarantine, forms, waitlists
+	// What runs after an answer has ended before the file is closed and removed.
+	submit.Work = new(underway.Work)
+	quarantine.Work = submit.Work
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		submit.Work.Wait(ctx)
+	})
 
 	in.r.HandleFunc("/f/{formID}", visitors.NotAPost)
 	in.r.Post("/f/{formID}", submit.Handle)

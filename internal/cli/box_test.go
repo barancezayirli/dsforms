@@ -32,6 +32,9 @@ var boxHas = []struct {
 		{"form_id": "f-stays", "place": "2", "name": "zz-email", "kind": "email"},
 		{"form_id": "f-back", "place": "1", "name": "zz-message", "kind": "number"}, // chosen once, and any field is accepted again
 	}},
+	// Beside those that the forms were given, one that is off.
+	{"steps", []record{{"id": "st-off", "form_id": "f-stays", "place": "9", "kind": "webhook", "is_on": "0",
+		"target": "https://hook.example/zz-off", "fields": `{"zz":1}`}}},
 	{"submissions", []record{
 		{"id": "m-in", "form_id": "f-stays", "data": `{"message":"zz-lamp"}`, "ip": "203.0.113.9", "read": "1", "created_at": "2027-03-02 03:04:05"},
 		{"id": "m-back", "form_id": "f-back", "data": `{"message":"zz-chair"}`, "created_at": "2027-03-03 03:04:05", "chat_notice": "2"},
@@ -42,6 +45,16 @@ var boxHas = []struct {
 		// Owed both ways, tried once each, and with a sender when the copy was made.
 		{"id": "m-owed", "form_id": "f-stays", "data": `{"message":"zz-desk"}`, "created_at": "2027-03-11 03:04:05", "notified": "0", "chat_notice": "1",
 			"send_tries": "1", "sending_until": "2027-03-15 03:35:00", "chat_tries": "2", "chat_until": "2027-03-15 03:36:00"},
+	}},
+	// One of each state, and one that waits for what is held.
+	{"runs", []record{
+		{"id": "n-waits", "submission_id": "m-in", "step_id": "st-off", "kind": "webhook", "place": "9", "tries": "2",
+			"not_before": "2027-03-15 04:00:00", "claimed_until": "2027-03-15 03:35:00", "said": "zz-not-taken"},
+		{"id": "n-done", "submission_id": "m-back", "step_id": "st-one", "kind": "email", "place": "1", "state": "done", "tries": "1",
+			"said": "zz-sent", "ended_at": "2027-03-03 03:05:05"},
+		{"id": "n-failed", "submission_id": "m-in", "step_id": "st-two", "kind": "slack", "place": "2", "state": "failed", "why": "tries",
+			"tries": "5", "said": "zz-refused", "ended_at": "2027-03-03 03:06:05"},
+		{"id": "n-held", "submission_id": "m-held", "step_id": "st-one", "kind": "email", "place": "1"},
 	}},
 	{"spam_signals", []record{{"id": "41", "submission_id": "m-held", "rule": "keyword", "field": "message", "match_text": "zz-casino", "weight": "9"}}},
 	{"filter_rules", []record{{"id": "r1", "kind": "block", "type": "keyword", "value": "zz-casino", "note": "zz-note", "hits": "3", "created_at": "2027-01-06 03:04:05"}}},
@@ -143,8 +156,10 @@ func (h *hosted) main() string { return h.dir + "/service.db" }
 // or its table is ofNow. A new column that is in none fails TestEveryColumnOfACopyIsKnown:
 // may something go out because of it, or does it name somebody? Then it is settled.
 var comesBack = map[string]string{
-	"forms":            "id name redirect webhook_url webhook_format created_at spam_threshold chosen_fields trap",
+	"forms":            "id name redirect webhook_url webhook_format created_at spam_threshold steps_made chosen_fields trap",
 	"form_fields":      "form_id place name kind required",
+	"steps":            "id form_id place kind is_on target fields",
+	"runs":             "id submission_id step_id kind place tries",
 	"submissions":      "id form_id data ip read created_at is_held spam_score held_threshold held_at waits_until held_until unread_text",
 	"spam_signals":     "id submission_id rule field match_text weight",
 	"filter_rules":     "id kind type value note hits created_at",
@@ -158,6 +173,17 @@ var comesBack = map[string]string{
 const ofNow = "tally"
 
 func same(was, is string) bool { return was == is }
+
+// ofARun is what a run that waited in the copy has of a column: what went out since is not
+// known, so it waits no more. Every other run has it as it was.
+func ofARun(column string, then func(was record, is string) bool) func(was record, is string) bool {
+	return func(was record, is string) bool {
+		if was["state"] != "waits" {
+			return is == was[column]
+		}
+		return then(was, is)
+	}
+}
 
 // settled is what each other column is allowed to be, where it was so in the copy.
 var settled = map[string]map[string]func(was record, is string) bool{
@@ -185,6 +211,20 @@ var settled = map[string]map[string]func(was record, is string) bool{
 		"confirm_owed":  func(_ record, is string) bool { return is == "0" },
 		"send_tries":    func(_ record, is string) bool { return is == "0" },
 		"sending_until": func(_ record, is string) bool { return is == "" },
+	},
+	"runs": {
+		// One of a held message is taken up when somebody says that it is no spam; every other
+		// is tried only when somebody asks.
+		"state": ofARun("state", func(was record, is string) bool {
+			return is == map[bool]string{true: "left_out", false: "failed"}[was["submission_id"] == "m-held"]
+		}),
+		"why": ofARun("why", func(was record, is string) bool {
+			return is == map[bool]string{true: "spam", false: "copy"}[was["submission_id"] == "m-held"]
+		}),
+		"not_before":    ofARun("not_before", func(_ record, is string) bool { return is == "" }),
+		"claimed_until": ofARun("claimed_until", func(_ record, is string) bool { return is == "" }),
+		"said":          ofARun("said", func(_ record, is string) bool { return is == "" }),
+		"ended_at":      ofARun("ended_at", func(_ record, is string) bool { return is != "" }),
 	},
 	"broadcasts": {"status": func(_ record, is string) bool { return is == "done" }},
 	"deliveries": {

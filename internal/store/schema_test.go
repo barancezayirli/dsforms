@@ -213,7 +213,10 @@ func TestAnInstallGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, ORG-R
 	gained := slices.DeleteFunc(slices.Clone(after), func(c string) bool { return slices.Contains(before, c) })
 	want := []string{
 		"form_fields.form_id", "form_fields.kind", "form_fields.name", "form_fields.place", "form_fields.required",
-		"forms.came_in", "forms.chosen_fields", "forms.trap", "submissions.chat_notice", "submissions.chat_tries", "submissions.chat_until", "submissions.held_until", "submissions.send_tries", "submissions.sending_until",
+		"forms.came_in", "forms.chosen_fields", "forms.steps_made", "forms.trap",
+		"runs.claimed_until", "runs.ended_at", "runs.id", "runs.kind", "runs.not_before", "runs.place", "runs.said", "runs.state", "runs.step_id", "runs.submission_id", "runs.tries", "runs.why",
+		"steps.fields", "steps.form_id", "steps.id", "steps.is_on", "steps.kind", "steps.place", "steps.target",
+		"submissions.chat_notice", "submissions.chat_tries", "submissions.chat_until", "submissions.held_until", "submissions.send_tries", "submissions.sending_until",
 		"submissions.unread_text", "submissions.waits_until", "tally.accepted", "tally.held", "tally.month",
 		"waitlist_entries.confirm_owed", "waitlist_entries.send_tries", "waitlist_entries.sending_until", "waitlist_entries.waits_until",
 		"waitlists.came_in",

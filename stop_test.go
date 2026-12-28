@@ -121,7 +121,7 @@ func TestAStopFinishesWhatBelongsToStoredMessages(t *testing.T) { // F7, decided
 			t.Errorf("F7 the %s got %q, want its message", who, got)
 		}
 	}
-	if got := p.rows(t, "SELECT id FROM submissions WHERE form_id = 'kept' AND is_held = 0 AND notified = 1 ORDER BY id"); !slices.Equal(got, held) {
+	if got := p.rows(t, "SELECT s.id FROM submissions s JOIN runs r ON r.submission_id = s.id WHERE s.form_id = 'kept' AND s.is_held = 0 AND r.kind = 'email' AND r.state = 'done' ORDER BY s.id"); !slices.Equal(got, held) {
 		t.Errorf("F7 of the messages given back %q are recorded as sent, want %q", got, held)
 	}
 }
@@ -135,7 +135,7 @@ func TestARequestUnderWayIsAnsweredDuringAStop(t *testing.T) { // F7, decided 1
 	box, mails := slowToGreet(t)
 	hook := newService(t)
 	p.last = append(mailingBy(box), "MCP_ENABLED=true", "MCP_ALLOW_INSECURE=true")
-	p.sql(t, "UPDATE forms SET email_to = 'me@example.com'", "INSERT INTO forms (id, name, webhook_url, webhook_format) VALUES ('hook', 'Hook', '"+hook.url+"', 'generic')",
+	p.sql(t, support.EmailTo("", "me@example.com"), "INSERT INTO forms (id, name, webhook_url, webhook_format) VALUES ('hook', 'Hook', '"+hook.url+"', 'generic')",
 		"INSERT INTO waitlists (id, name, confirm_subject, confirm_body) VALUES ('launch', 'Launch', 'You are in', 'Hi')", "INSERT INTO forms (id, name) VALUES ('big', 'Big')")
 	token := p.aToken(t)
 	site := p.start(t)
@@ -279,7 +279,8 @@ func (p *program) anEmailToAll(t *testing.T, people int) {
 }
 
 // goesOn starts the program again with a mail server that takes everything, waits
-// until the email to all has gone out, stops it, and returns who got what.
+// until the email to all has gone out and no step of a message waits, stops it, and
+// returns who got what.
 func (p *program) goesOn(t *testing.T) (to []string) {
 	t.Helper()
 	box := postbox.Open(t)
@@ -289,6 +290,10 @@ func (p *program) goesOn(t *testing.T) (to []string) {
 	p.until(t, "the email to all to have gone out", func() (bool, string) {
 		status := value(t, db, "SELECT status FROM broadcasts")
 		return status == "done", status
+	})
+	p.until(t, "no step of a message to wait", func() (bool, string) {
+		waiting := value(t, db, "SELECT count(*) FROM runs WHERE state = 'waits'")
+		return waiting == "0", waiting
 	})
 	db.Close()
 	p.stops(t, site, syscall.SIGTERM)
@@ -363,10 +368,11 @@ func TestAnEmailThatCannotHaveArrivedIsSentAfterTheStart(t *testing.T) { // F7, 
 }
 
 // TestAStopDoesNotWaitForEver: a mail server, a webhook and a visitor that never
-// come to an end. The program ends well, says once how many of each kind it leaves,
-// and stores nothing about them. Of the waitlist's emails it leaves out the one that
-// may have arrived.
-func TestAStopDoesNotWaitForEver(t *testing.T) { // F7, decided 1 and 2
+// come to an end. The program ends well and says once how many of each kind it leaves.
+// Of the waitlist's emails it leaves out the one that may have arrived. The steps of a
+// message that it cut off were no try, and are done right after the start: its email can
+// come twice so, and is never lost.
+func TestAStopDoesNotWaitForEver(t *testing.T) { // F7, decided 1 and 2, ACT-AC14, E5
 	t.Parallel()
 	p := installed(t, late)
 	quick, never := newService(t), newService(t)
@@ -422,8 +428,14 @@ func TestAStopDoesNotWaitForEver(t *testing.T) { // F7, decided 1 and 2
 		}
 	}
 
-	// Who may have it doesn't get it again. The message's email and the confirmation
-	// are not sent later: nothing was stored for them.
+	const steps = "SELECT s.form_id, r.kind, r.state, r.tries FROM runs r JOIN submissions s ON s.id = r.submission_id ORDER BY s.form_id, r.place"
+	if got, want := p.rows(t, steps), []string{"both email waits 0", "both webhook done 1", "hook slack waits 0"}; !slices.Equal(got, want) {
+		t.Errorf("ACT-AC14 after the stop the steps of the messages are %q, want %q", got, want)
+	}
+
+	// Who of the waitlist may have it doesn't get it again, and the owner does. The
+	// confirmation is not sent later: nothing was stored for it.
+	never.letGo()
 	var had []string
 	for _, m := range append(box.Got(), box.Held()...) {
 		if strings.HasPrefix(m.To[0], "p") {
@@ -431,8 +443,14 @@ func TestAStopDoesNotWaitForEver(t *testing.T) { // F7, decided 1 and 2
 		}
 	}
 	all := append(slices.Clone(had), p.goesOn(t)...)
-	if want := []string{"p1@example.com", "p2@example.com", "p3@example.com", "p4@example.com"}; !slices.Equal(slices.Sorted(slices.Values(all)), want) || len(had) != 2 {
-		t.Errorf("F7 before the stop %q had an email, and in all %q; want 2, and each of %q once", had, all, want)
+	if want := []string{"owner@example.com", "p1@example.com", "p2@example.com", "p3@example.com", "p4@example.com"}; !slices.Equal(slices.Sorted(slices.Values(all)), want) || len(had) != 2 {
+		t.Errorf("F7 before the stop %q of the waitlist had an email, and with those after the start %q; want 2, and each of %q once", had, all, want)
+	}
+	if got, want := p.rows(t, steps), []string{"both email done 1", "both webhook done 1", "hook slack done 1"}; !slices.Equal(got, want) {
+		t.Errorf("ACT-AC14 at the end the steps of the messages are %q, want %q", got, want)
+	}
+	if told, chat := quick.arrived(), never.arrived(); len(told) != 1 || len(chat) != 1 || !strings.Contains(chat[0], "zz-private to hook") {
+		t.Errorf("ACT-AC14 the webhook that was told before the stop has %q, and the one that was cut off %q; want one message each", told, chat)
 	}
 	if got, want := p.rows(t, "SELECT status, count(*), error FROM deliveries GROUP BY status, error ORDER BY status"), []string{"failed 1 " + mayHaveArrived, "sent 3 "}; !slices.Equal(got, want) {
 		t.Errorf("F7 of the waitlist's emails there are %q, want %q", got, want)
@@ -508,7 +526,7 @@ func TestASecondSignalEndsAStopAtOnce(t *testing.T) { // F7, decided 1
 			p := installed(t, patient)
 			box, mails := slowToGreet(t)
 			p.last = mailingBy(box)
-			p.sql(t, "UPDATE forms SET email_to = 'me@example.com'")
+			p.sql(t, support.EmailTo("", "me@example.com"))
 			site := p.start(t)
 			if a := sends(site, "/f/ada", 1, url.Values{"message": {"before both"}}); a.status != http.StatusOK {
 				t.Fatalf("a message: %+v", a)

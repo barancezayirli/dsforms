@@ -102,7 +102,7 @@ func TestNoOldMessageIsToldAnew(t *testing.T) { // GRD-R3, GRD-AC23, ORG-AC20
 		mails, chats, work := make(mailbox, 500), make(mailbox, 500), new(underway.Work)
 		r, s := routerWith(t, serverDeps{cfg: config.Config{DBPath: after, BaseURL: oldAddress}, mailer: mails, webhook: chats, work: work})
 		// By now every form tells both ways, so that none is quiet for want of an address.
-		if _, err := s.DB().Exec("UPDATE forms SET email_to = 'owner@example.com', webhook_url = 'https://hooks.example.com/x', webhook_format = 'slack'"); err != nil {
+		if _, err := s.DB().Exec(support.EmailTo("", "owner@example.com") + "; " + support.ChatTo("", "slack", "https://hooks.example.com/x")); err != nil {
 			t.Fatal(err)
 		}
 		var ids, untold []string

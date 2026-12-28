@@ -21,6 +21,7 @@ import (
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // Emails about new messages go to people in the organization, and to any other address only
@@ -1180,7 +1181,7 @@ func TestAnOrganizationPutBackFromACopy(t *testing.T) { // ORG-AC36, ORG-AC31, P
 	w.saves(ada, gone, "other@lind.example")
 	unknown := w.form(w.acme, "unknown")
 	w.in(w.acme, func(s *store.Store) { // as one is on it whose account is gone since
-		if _, err := s.DB().Exec("UPDATE forms SET email_to = 'lost@lind.example' WHERE id = ?", unknown); err != nil {
+		if _, err := s.DB().Exec(support.EmailTo("id = '"+unknown+"'", "lost@lind.example")); err != nil {
 			t.Fatal(err)
 		}
 	})

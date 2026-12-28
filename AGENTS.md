@@ -98,9 +98,9 @@ first.
 
 `.claude/workflow/scripts/run-gates.sh` runs the lines of `.claude/workflow.conf`:
 
-- **Every task:** failing tests first, the build, one review, the tests of the
-  changed packages and of everything that depends on them, and the browser tests
-  when a page changed.
+- **Every task:** failing tests first, the build, one review, the tests of what
+  changed, and the browser tests of a changed page.
+- **Every merge into the phase's branch:** the full suite, once, on GitHub.
 - **Every phase:** the gap analysis, one full review, every test with `-race`,
   the browser tests in Chromium, the QA round, the report.
 - **Before the release:** six reviews and a security review, three browsers,
@@ -202,6 +202,7 @@ main.go        config, store, start — no logic; routes.go builds the handlers
         ├── twenty                      the calls to Twenty, on reach and sender
         ├── logline                     what a line of the log may name of what came from outside
         ├── underway                    what goes on in the background, for a stop to wait for
+        ├── steps                       what happens after a submit: the runs, done and tried again
         ├── oauth                       the OAuth protocol rules: PKCE, redirects,
         │                               registration, consent signature, metadata
         ├── pay                         the words of paying: what is sold and bought
@@ -217,7 +218,7 @@ Nothing else crosses that edge, and `mcpserver` imports no handler.
 
 Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 
-- `handler` → access, auth, backup, dbconn, fields, flash, letter, logline, mcpserver, oauth, plan, ratelimit, redact, roles, safe, screen, sender, sheet, sqlfile, store, underway, urlsafe
+- `handler` → access, auth, backup, dbconn, fields, flash, letter, logline, mcpserver, oauth, plan, ratelimit, redact, roles, screen, sender, sheet, sqlfile, steps, store, underway, urlsafe
 - `cli` → access, backup, config, mcpserver, orgs, pay, plan, sender, service, sqlfile, store, stripepay, underway
 - `orgs` (opens, keeps and closes the databases of organizations; no page, no HTTP) → store, underway, urlsafe
 - `takeout` (the file with everything of an organization) → fields, screen, service, sheet, store
@@ -226,12 +227,13 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `hosted` (the hosted service's own pages, an organization's limits between its two
   databases, and what goes on when nobody asks: the nightly round and the emails of
   organizations nobody opens) → access, auth, broadcaster, flash, handler, letter, oauth, orgs,
-  pay, plan, ratelimit, roles, safe, sender, service, sqlfile, store, takeout, underway, urlsafe
-- `store` → access, dbconn, fields, plan, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
+  pay, plan, ratelimit, roles, safe, sender, service, sqlfile, steps, store, takeout, underway, urlsafe
+- `steps` (the runner of what follows a submit, and what a doer of a kind of step is) → safe, store, underway
+- `store` → access, dbconn, fields, logline, plan, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
 - `fields` (what a form accepts, judged from values alone) → sender
 - `screen` → sender · `config` → screen, sender, sqlfile, urlsafe · `broadcaster` → letter, store, underway
 - `mcpserver` → access, plan, redact, roles, screen, store
-- `auth` → access, store · `webhook` → reach, sender, store · `mail` → letter, sender, store · `ratelimit` → underway · `underway` → safe, sender
+- `auth` → access, store · `webhook` → reach, sender, steps, store · `mail` → letter, sender, steps, store · `ratelimit` → underway · `underway` → safe, sender
 - `backup` → dbconn, sqlfile
 - `letter` → sender
 - `reach` (the one guard of a typed address, as it is saved and at every call, with the words for why a call failed) imports nothing

@@ -36,3 +36,6 @@ Commits: aed72de8 (`internal/fields`), f5f8f677 (store, takeout), eca2db58 (subm
 - Not ours: `TestWhatStripeTakesLongFor…`, `TestWhatIsNotedComesOverABiggerPlan`, `TestWhatWasThereBeforeCanNotBePutBack`,
   `TestSlow_ARoundThroughAThousandOnASlowDisk`.
 - Close: pages.spec "form_edit.html" took 27 s of its 30.
+- Joined with T32 (`base-t32`): `SaveBasics` and `SaveAfterSubmit` write the steps (`saveSetting`, `steps.go`).
+  `TestTwoSectionsSavedAtOnceBothStand` is red: its other person writes `forms.email_to`, `redirect` and `webhook_*`,
+  which only the version before reads now. It passes when that person writes their steps too.

@@ -116,13 +116,13 @@ func lettingInKilled(t *testing.T, without string, do func(r *running), told ...
 
 func TestKilledAtEachStepOfTheRound(t *testing.T) { // ORG-AC20, ORG-AC27, ORG-AC23, E4
 	t.Parallel()
-	lettingInKilled(t, "UPDATE forms SET webhook_url = ''", func(r *running) { r.Round(context.Background()) },
+	lettingInKilled(t, support.NoChat, func(r *running) { r.Round(context.Background()) },
 		append(byEmail(0, "h1", "m1"), welcomed("s1")...)...)
 }
 
 func TestKilledAtEachStepAfterAChange(t *testing.T) { // ORG-AC20, ORG-AC23, E4
 	t.Parallel()
-	lettingInKilled(t, "UPDATE forms SET email_to = ''; UPDATE waitlists SET confirm_subject = ''",
+	lettingInKilled(t, support.NoEmail+"; UPDATE waitlists SET confirm_subject = ''",
 		func(r *running) { r.LookAtChanges(context.Background()) }, byChat(0, "h1", "m1")...)
 }
 

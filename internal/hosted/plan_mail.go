@@ -29,7 +29,7 @@ func (b *Background) mayMail(organization string) (emails int, err error) {
 	case err != nil:
 		return 0, handler.ErrHeldBack
 	case may.Emails == 0:
-		return 0, handler.ErrLeftOut
+		return 0, handler.LeftOut{Reason: store.WhyPlan, Said: "The plan has no emails"}
 	}
 	return may.Emails, nil
 }
@@ -65,7 +65,7 @@ func (b *Background) oneEmail(organization string, emails int) (went func(handed
 	case err != nil:
 		return nil, handler.ErrHeldBack
 	case !ok:
-		return nil, handler.ErrLeftOut
+		return nil, handler.LeftOut{Reason: store.WhyUsedUp, Said: "The emails of the month are used up"}
 	}
 	few := plan.Room{Of: emails, Used: used}.Near()
 	return func(handed bool) {
@@ -225,6 +225,36 @@ type planned struct {
 	// noted is called once an email that found no place to be counted is noted as owed: not
 	// before, or whoever looks then finds nothing.
 	noted func(handler.Waiting)
+}
+
+// withContext is what of the Emails of the program ends a send with a context.
+type withContext interface {
+	Sending(ctx context.Context) func(store.Form, store.Submission) error
+	SendingOutside(ctx context.Context) func(store.Form, store.Submission, string) error
+}
+
+// Within is p for one send of a message, which the end of ctx ends where the sender of the
+// program can be ended (handler.ContextNotifier).
+func (p planned) Within(ctx context.Context) handler.Notifier {
+	if ends, can := p.emails.(withContext); can {
+		p.emails = endsWith{p.emails, ends, ctx} // of this send alone: p is a copy
+	}
+	return p
+}
+
+// endsWith is the Emails of the program whose sends of a message end with ctx.
+type endsWith struct {
+	Emails
+	ends withContext
+	ctx  context.Context
+}
+
+func (e endsWith) SendNotification(form store.Form, sub store.Submission) error {
+	return e.ends.Sending(e.ctx)(form, sub)
+}
+
+func (e endsWith) SendNotificationOutside(form store.Form, sub store.Submission, organization string) error {
+	return e.ends.SendingOutside(e.ctx)(form, sub, organization)
 }
 
 func (p planned) SendNotification(form store.Form, sub store.Submission) error {

@@ -25,6 +25,7 @@ import (
 // one look at whether its owners are to be told of a limit, as each night is.
 func (b *Background) Limits(o *orgs.Org) *Limits {
 	l := NewLimits(b.o.Main, o.ID, o.Store, o.Work, b.o.Now)
+	b.notesSteps(l)
 	if b.o.Accounts != nil {
 		l.counted = func() { b.lookAtLimits(o) }
 	}

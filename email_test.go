@@ -309,7 +309,7 @@ func TestAFormKeepsItsAddressWithoutTheDotAtTheEnd(t *testing.T) {
 			},
 			"a form of an older version": func(t *testing.T, _ *visitor, s *store.Store) {
 				aForm(t, s, "f1", "Contact")
-				if _, err := s.DB().Exec("UPDATE forms SET email_to = ?", typed); err != nil {
+				if _, err := s.DB().Exec(support.EmailTo("", typed)); err != nil {
 					t.Fatal(err)
 				}
 			},
