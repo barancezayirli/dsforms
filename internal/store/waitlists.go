@@ -35,6 +35,8 @@ type WaitlistEntry struct {
 	IP         string
 	Position   int // computed signup rank; set only by ListEntries/ListEntriesPaged. TakeEntry returns position separately, not via this field.
 	CreatedAt  time.Time
+	LeftAt     time.Time // when they left, zero for who gets the emails
+	By         JoinedBy  // who signs them up; asked by TakeEntry alone, and not stored
 }
 
 // CreateWaitlist creates a new waitlist.

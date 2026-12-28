@@ -260,6 +260,7 @@ type Joined struct {
 	Position int
 	Already  bool // the address was on the list, or waits for it
 	Waits    bool
+	Left     bool // they left the list, so a step doesn't add them: nothing was changed
 }
 
 // TakeEntry puts a sign-up on a waitlist, unless its address is there already. Addresses
