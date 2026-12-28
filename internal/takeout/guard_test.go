@@ -114,7 +114,7 @@ var ofTheMain = map[string]string{
 	"subscriptions": "of the plan, and how Stripe knows it", "changes": "of the plan, while a change is unfinished", "stopped_extras": "of the plan", "checkouts": "what Stripe is asked with, while a payment page is open",
 	"missing_payments": "what the service has to do", "payment_emails": "what the service has to do",
 	"second_subscriptions": "a payment too many that is paid back, which Stripe has among its payments", "stripe_news": "what the service has to do",
-	"emails_used": "of the plan", "limit_emails": "of the plan", "to_look_at": "what the service has to do", "mail_due": "what the service has to do",
+	"emails_used": "of the plan", "limit_emails": "of the plan", "to_look_at": "what the service has to do", "mail_due": "what the service has to do", "steps_due": "what the service has to do",
 	"api_tokens": "it lets an agent in", "oauth_auth_codes": "it lets an app in", "oauth_grants": "it lets an app in", "exports": "of these files themselves",
 }
 
