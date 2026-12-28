@@ -3,6 +3,7 @@ package hosted_test
 import (
 	"fmt"
 	"maps"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -261,6 +262,176 @@ func TestALineThatStripeRefusesToDeleteUntilTheMonthHasTurned(t *testing.T) { //
 					x.toRunnerOnce("while a line stays")
 				})
 			}
+		}
+	}
+}
+
+// TestALineThatChargesIsDeletedBeforeThoseThatGive: right before the month turns the program is stopped between two of them,
+// or Stripe refuses the rest. What stays is on the bill of May, and it is never dearer by it: no money has to go back.
+func TestALineThatChargesIsDeletedBeforeThoseThatGive(t *testing.T) { // PAY-AC29, PAY-R8, PAY-R13, PAY-R14, design E28, E32, Q7
+	t.Parallel()
+	for what, d := range goneBack {
+		for gone := 1; gone < d.lines; gone++ {
+			for _, how := range []string{"it is stopped", "the rest is refused"} {
+				t.Run(fmt.Sprintf("%s/%s after %d of %d", what, how, gone, d.lines), func(t *testing.T) {
+					t.Parallel()
+					x, goes := goesBack[isPaidBack](t, d.aDispute)
+					x.leapsTo(x.r, mayBegins.Add(-10*time.Minute))
+					stopped := how == "it is stopped"
+					var before map[string]int
+					asked, cut, mended := 0, false, func() {}
+					x.from(func(n int) (bool, bool) {
+						x.between.mu.Lock()
+						one := x.came[n-1]
+						x.between.mu.Unlock()
+						if strings.HasPrefix(one, "DELETE /v1/invoiceitems/") {
+							if asked++; asked == 1 {
+								_, before = x.lines()
+							}
+							if asked == gone+1 {
+								if cut = stopped; !stopped {
+									mended = x.stripe.Breaks(aLine, stripetest.Refuses)
+								}
+							}
+						}
+						return cut, false
+					})
+					goes()
+					if stopped {
+						x.r.stops()
+					}
+					x.from(nil)
+					ids, cents := x.lines()
+					if len(before) != d.lines || len(ids) != d.lines-gone {
+						t.Fatalf("%d of %d lines wait, want %d of %d, or this tests nothing", len(ids), len(before), d.lines-gone, d.lines)
+					}
+					left := 0
+					for _, one := range cents {
+						left += one
+					}
+					if left > 0 {
+						t.Errorf("PAY-R8 of the lines %v these are left right before the turn: %v, which charge %d", before, cents, left)
+					}
+					if stopped {
+						x.at(inMay)
+						x.r = x.opens()
+						x.r.minute()
+					} else {
+						x.leapsTo(x.r, inMay)
+						mended()
+					}
+					x.leapsTo(x.r, mayBegins.AddDate(0, 0, 9))
+					x.is("design E28 in May it has", x.gets(0), has(d.came))
+					if got, times := x.paidFor(mayBegins, juneBegins); got > costOf(d.came) || times > 1 {
+						t.Errorf("PAY-R14 %d is paid for May in %d payments, want %d at most", got, times, costOf(d.came))
+					}
+					if got := x.partsBackOf(mayBegins, juneBegins); len(got) != 0 {
+						t.Errorf("PAY-R14 of May went back %v, so it was charged too much", got)
+					}
+				})
+			}
+		}
+	}
+}
+
+// TestAnExtraThatSomebodyAddsByHandIsPaidOnce: whoever runs the service adds Email at Stripe, from today on or from the first
+// moment of the month. Its line has the shape of one that a putting back leaves, but a day of its own, and it is theirs: it
+// stays, May charges it, and nothing of it goes back. Where a line of ours is still there beside it, that one goes.
+func TestAnExtraThatSomebodyAddsByHandIsPaidOnce(t *testing.T) { // PAY-AC29, PAY-R8, PAY-R14, design E28, Q7
+	t.Parallel()
+	none := func() {}
+	goesBack := func(x ready) {
+		x.changesTo(x.subscription, "big")
+		x.heard(x.r)
+		x.at(x.now().Add(time.Hour))
+		x.paysBack(x.customer, 0, 0)
+		x.heard(x.r)
+		x.r.minute()
+	}
+	for what, tc := range map[string]struct {
+		has   []string // with Email
+		ours  int      // how many lines of ours are still there as it is added
+		makes func(x ready) (mended func())
+	}{
+		"a purchase was paid by a credit alone": {has: []string{"big", "mail"}, makes: func(x ready) func() {
+			x.stripe.Does("POST", "customers/"+x.customer+"/balance_transactions", "amount", fmt.Sprint(-x.today("big")), "currency", "usd")
+			had := len(x.sums(x.customer))
+			x.changesTo(x.subscription, "big")
+			x.heard(x.r)
+			if len(x.sums(x.customer)) != had || x.balance() != 0 {
+				x.t.Fatalf("the bank took %v and %d is on the balance, so the credit did not pay it and this tests nothing", x.sums(x.customer), x.balance())
+			}
+			return none
+		}},
+		"a purchase was put back": {has: []string{"small", "mail"}, makes: func(x ready) func() {
+			goesBack(x)
+			// By hand where the service left one, so that this tells of the extra alone.
+			ids, _ := x.lines()
+			for _, id := range ids {
+				x.stripe.Does("DELETE", "invoiceitems/"+id)
+			}
+			return none
+		}},
+		"a purchase is put back, and its lines are still there": {has: []string{"small", "mail"}, ours: 3, makes: func(x ready) func() {
+			mended := x.stripe.Breaks(aLine, stripetest.Refuses)
+			goesBack(x)
+			return mended
+		}},
+	} {
+		for _, whole := range []bool{true, false} { // from the first moment of the month, or from today
+			t.Run(fmt.Sprintf("%s/for the whole month %v", what, whole), func(t *testing.T) {
+				t.Parallel()
+				x := paying(t, midApril, stripetest.Good, "small")
+				mended := tc.makes(x)
+				back := x.partsBackOf(aprilBegins, mayBegins)
+				ours, _ := x.lines()
+				if x.itemsThere(x.subscription) != tc.has[0] || len(ours) != tc.ours {
+					t.Fatalf("Stripe has %q and %d lines wait, want %q and %d, or this tests nothing", x.itemsThere(x.subscription), len(ours), tc.has[0], tc.ours)
+				}
+				x.at(x.now().Add(time.Hour))
+				item := x.stripe.Does("GET", "subscriptions/"+x.subscription)["items"].(map[string]any)["data"].([]any)[0].(map[string]any)
+				begins, ends := item["current_period_start"].(float64), item["current_period_end"].(float64)
+				from := begins
+				if !whole {
+					from = float64(x.now().Unix())
+				}
+				line := int(math.Round(float64(costOf([]string{"mail"})) * (ends - from) / (ends - begins)))
+				if got := x.stripe.Does("POST", "subscriptions/"+x.subscription, "items[0][price]", x.price["mail"], "proration_behavior", "create_prorations", "proration_date", fmt.Sprintf("%.0f", from)); got["error"] != nil {
+					t.Fatalf("Stripe refuses it: %v", got["error"])
+				}
+				all, cents := x.lines()
+				theirs := slices.DeleteFunc(all, func(id string) bool { return slices.Contains(ours, id) })
+				if len(theirs) != 1 || cents[theirs[0]] != line {
+					t.Fatalf("these lines wait: %v, want one of %d more, or this tests nothing", cents, line)
+				}
+				mended()
+				x.heard(x.r)
+				for _, at := range []time.Time{x.now().Add(2 * time.Hour), x.now().Add(3 * day), aprilThe(30, 12, 0)} {
+					x.leapsTo(x.r, at)
+					on := "on " + at.Format("January 2")
+					if now, cents := x.lines(); !slices.Equal(now, theirs) {
+						t.Errorf("PAY-R8 %s these lines wait: %v, want the one by hand of %d", on, cents, line)
+					}
+					x.is(on+" it has", x.gets(0), has(tc.has))
+				}
+				want := costOf(tc.has) + line
+				for _, at := range []time.Time{inMay, mayBegins.AddDate(0, 0, 9), juneBegins.Add(36 * time.Hour)} {
+					x.leapsTo(x.r, at)
+					on := "on " + at.Format("January 2")
+					if got, times := x.paidFor(mayBegins, juneBegins); got != want || times != 1 {
+						t.Errorf("PAY-R14 %s %d is kept for May in %d payments, want %d in one, with %d for April", on, got, times, want, line)
+					}
+					if got := append(x.partsBackOf(aprilBegins, mayBegins), x.partsBackOf(mayBegins, juneBegins)...); !slices.Equal(got, back) {
+						t.Errorf("PAY-R14 %s went back %v, want %v as before it was added", on, got, back)
+					}
+					if left := x.balance(); left != 0 {
+						t.Errorf("PAY-R8 %s the balance is %d, want 0", on, left)
+					}
+				}
+				if got, times := x.paidFor(juneBegins, juneBegins.AddDate(0, 1, 0)); got != costOf(tc.has) || times != 1 {
+					t.Errorf("PAY-R14 %d is paid for June in %d payments, want %d in one", got, times, costOf(tc.has))
+				}
+			})
 		}
 	}
 }

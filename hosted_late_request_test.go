@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -23,11 +24,13 @@ type aNewer struct {
 	cheaper       bool
 	paid          []string
 	before, after pressIt
-	has           aPurchase // what Stripe has at last, and what April costs
+	between       time.Duration // from asking for the older one to the newer, 0 for two minutes
+	has           aPurchase     // what Stripe has at last, and what April costs
 }
 
 var eachNewer = map[string]aNewer{
 	"alone":                       {paid: []string{"small"}, has: aPurchase{then: "Huge", april: 99000}},
+	"50 minutes between":          {paid: []string{"small"}, between: 50 * time.Minute, has: aPurchase{then: "Huge", april: 99000}}, // of which Stripe credits Small too
 	"an extra beside":             {paid: []string{"small", "mail"}, has: aPurchase{then: "Email, Huge", april: 99700}},
 	"the end noted before":        {paid: []string{"small"}, before: pressing(cancelAt), has: aPurchase{then: "Huge", april: 99000}},
 	"a smaller plan noted before": {paid: []string{"small"}, before: down("none"), has: aPurchase{then: "Huge", april: 99000}},
@@ -71,7 +74,7 @@ func (n aNewer) isBought(from *counter, t *testing.T) (b *aBuyer, copies map[str
 	copies["a copy of neither"], _ = b.copiedAsItIs()
 	_ = plainly(b.owner().lands(up(older)(b.counter, b.owner())))
 	b.asksThrough(w)
-	b.passes(2 * time.Minute)
+	b.passes(cmp.Or(n.between, 2*time.Minute))
 	b.takesOver()
 	b.settled()
 	_ = b.owner().at("/plan") // which says once that it could not be done
@@ -203,6 +206,15 @@ func TestAnOlderPurchaseThatComesLateGivesWay(t *testing.T) { // PAY-AC13, PAY-A
 	}
 }
 
+// paysAnExtra has somebody add Email, which a part of the credit pays.
+func paysAnExtra(b *aBuyer, credit int64) {
+	b.t.Helper()
+	b.inStripe("POST", fmt.Sprint("subscriptions/", b.subscription()["id"]), "items[0][price]", b.price["mail"], "proration_behavior", "always_invoice", "payment_behavior", "error_if_incomplete")
+	if has := b.onTheBalance(); has <= -credit || has >= 0 {
+		b.t.Fatalf("the balance is %d of %d, so the extra was not paid from it and this tests nothing", has, -credit)
+	}
+}
+
 // TestTheCreditOfAnOlderPurchaseIsTakenAsFarAsItIsThere: somebody used a part of it, or all, before the late one was undone.
 // Only what is left is taken, and no card is asked for the rest. What was on the balance before stays there. Where nothing
 // is left, a cent may be given to have it noted at Stripe, and no more (decided on 2026-12-28).
@@ -213,17 +225,15 @@ func TestTheCreditOfAnOlderPurchaseIsTakenAsFarAsItIsThere(t *testing.T) { // PA
 	for what, is := range map[string]struct {
 		before int64                         // on the balance, of their own
 		uses   func(b *aBuyer, credit int64) // nil for nothing
+		gives  int64                         // by hand after that, and before anybody looks
 		has    aPurchase
 	}{
 		"beside a credit of their own": {before: -500, has: one.has},
 		"a part was used":              {uses: func(b *aBuyer, _ int64) { b.hasOnTheBalance(20000) }, has: one.has},
 		"all of it was used":           {uses: func(b *aBuyer, credit int64) { b.hasOnTheBalance(credit) }, has: one.has},
-		"an extra was paid from it": {uses: func(b *aBuyer, credit int64) {
-			b.inStripe("POST", fmt.Sprint("subscriptions/", b.subscription()["id"]), "items[0][price]", b.price["mail"], "proration_behavior", "always_invoice", "payment_behavior", "error_if_incomplete")
-			if has := b.onTheBalance(); has <= -credit || has >= 0 {
-				b.t.Fatalf("the balance is %d of %d, so the extra was not paid from it and this tests nothing", has, -credit)
-			}
-		}, has: aPurchase{then: "Email, Huge", april: 99700}},
+		"an extra was paid from it":    {uses: paysAnExtra, has: aPurchase{then: "Email, Huge", april: 99700}},
+		"an extra was paid from it, and then 100 dollars are given by hand": {uses: paysAnExtra, gives: -10000, has: aPurchase{then: "Email, Huge", april: 99700}},
+		"nothing was used, and 100 dollars are given by hand":               {gives: -10000, has: one.has},
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
@@ -239,8 +249,9 @@ func TestTheCreditOfAnOlderPurchaseIsTakenAsFarAsItIsThere(t *testing.T) { // PA
 			if is.uses != nil {
 				is.uses(b, credit)
 			}
+			b.hasOnTheBalance(is.gives)
 			b.buys = is.has
-			balance := is.before
+			balance := is.before + is.gives
 			if what == "all of it was used" {
 				for range 2 {
 					b.passes(time.Minute)
@@ -307,7 +318,8 @@ func TestTheCreditOfAnOlderPurchaseIsNotTakenAtOnce(t *testing.T) { // PAY-AC13,
 
 // TestTheCreditIsTakenAlsoWhereThePriceIsHeld: Stripe refuses the price, or that a line of it is deleted, so the newer plan is
 // noted for the 1st. The credit of the late one is taken all the same. Where that is cut off it is not said to be done, and
-// the next look does it. Where it is refused too, whoever runs the service is told, once. Once Stripe takes all of it again,
+// the next look does it. Whoever runs the service is told once of lines that stay, and once more where the credit is refused
+// too: these are two facts, and each is to be done by hand by itself. Once Stripe takes all of it again,
 // no line is left that April would be charged for beside its price.
 func TestTheCreditIsTakenAlsoWhereThePriceIsHeld(t *testing.T) { // PAY-AC13, PAY-AC32, PAY-R8, PAY-R14, PAY-R16, design E28, Q7
 	t.Parallel()
@@ -352,8 +364,22 @@ func TestTheCreditIsTakenAlsoWhereThePriceIsHeld(t *testing.T) { // PAY-AC13, PA
 				b.hasARunner()
 				b.takesOver()
 				b.settled()
-				if told := b.toldTheRunner(); len(told) != want || want == 1 && !strings.Contains(told[0], b.acme) {
-					t.Errorf("PAY-R16 whoever runs the service has %d emails, want %d: %q", len(told), want, told)
+				// The lines that stay and the credit are two facts, with an email each.
+				lines, told := 0, b.toldTheRunner()
+				for _, one := range told {
+					if strings.Contains(one, "next invoice") {
+						lines++
+					}
+					if !strings.Contains(one, b.acme) {
+						t.Errorf("PAY-R16 whoever runs the service isn't told whose it is: %q", one)
+					}
+				}
+				stays := 0
+				if held == "a line stays" {
+					stays = 1
+				}
+				if lines != stays || len(told)-lines != want {
+					t.Errorf("PAY-R16 whoever runs the service has %d emails of lines and %d of the credit, want %d and %d: %q", lines, len(told)-lines, stays, want, told)
 				}
 				if got := b.byCard(); !slices.Equal(got, had) {
 					t.Errorf("PAY-R8 the bank has taken %v, want no more than %v", got, had)
@@ -556,6 +582,7 @@ func (b *aBuyer) toldTheRunner() (all []string) {
 // eachCheaper is Big, bought after Huge was asked for: the card is charged for Huge when that comes, and all of it goes back.
 var eachCheaper = map[string]aNewer{
 	"alone":                      {cheaper: true, paid: []string{"small"}, has: aPurchase{then: "Big", april: 3300}},
+	"50 minutes between":         {cheaper: true, paid: []string{"small"}, between: 50 * time.Minute, has: aPurchase{then: "Big", april: 3300}},
 	"an extra beside":            {cheaper: true, paid: []string{"small", "mail"}, has: aPurchase{then: "Big, Email", april: 4000}},
 	"the end noted before":       {cheaper: true, paid: []string{"small"}, before: pressing(cancelAt), has: aPurchase{then: "Big", april: 3300}},
 	"the end noted after":        {cheaper: true, paid: []string{"small"}, after: pressing(cancelAt), has: aPurchase{then: "Big; then nothing"}},
@@ -983,6 +1010,84 @@ func TestAMomentThatHasNotComeCountsForNothing(t *testing.T) { // PAY-AC13, PAY-
 						b.holdsLast(want, b.saidThere())
 					})
 				}
+			}
+		}
+	}
+}
+
+// TestAPurchaseThatCameInTimeIsNeverUndone: the clock of the service was ahead when Big was bought, or at both purchases, and
+// it was put right. By what the service wrote Big was chosen after Huge, but Stripe took each at once, so none came late.
+// Huge holds, also once the moment has come that was written with Big, and no money moves.
+func TestAPurchaseThatCameInTimeIsNeverUndone(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-R8, PAY-R14, design E7, E24, Q7
+	t.Parallel()
+	huge := aPurchase{then: "Huge", april: 99000}
+	for what, one := range map[string]struct {
+		paid []string
+		gap  time.Duration
+		note pressIt // half of the gap after Big
+		has  aPurchase
+	}{
+		"at once":                          {paid: []string{"small"}, has: huge},
+		"two minutes later":                {paid: []string{"small"}, gap: 2 * time.Minute, has: huge},
+		"a smaller plan is noted between":  {paid: []string{"small"}, gap: 2 * time.Minute, note: down("small"), has: huge},
+		"the end is noted between":         {paid: []string{"small"}, gap: 2 * time.Minute, note: pressing(cancelAt), has: huge},
+		"that an extra stops, in between,": {paid: []string{"small", "mail"}, gap: 2 * time.Minute, note: stopsTheEmail, has: aPurchase{then: "Email, Huge; then Huge", april: 99000}},
+	} {
+		from := aNewer{paid: one.paid}.begins(t)
+		for _, by := range []time.Duration{10 * time.Second, 50 * time.Second, 3 * time.Hour, 24 * time.Hour} {
+			for _, both := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/%v ahead/at both %v", what, by, both), func(t *testing.T) {
+					t.Parallel()
+					b := &aBuyer{counter: from.again(t), buys: one.has}
+					w := &aWay{RoundTripper: b.stripe.Transport(), ends: eachEnding["answered"]}
+					b.asksThrough(w)
+					press := func(ahead bool, does pressIt) {
+						t.Helper()
+						presses := func() { _ = plainly(b.owner().lands(does(b.counter, b.owner()))) }
+						if ahead {
+							b.ahead(by, w, presses)
+						} else {
+							presses()
+							b.settled()
+						}
+					}
+					press(true, up("big"))
+					if has, _, _ := strings.Cut(b.saidThere(), "; then "); !strings.Contains(has, "Big") {
+						t.Fatalf("Stripe has %q, so this tests nothing", has)
+					}
+					if one.note != nil {
+						b.passes(one.gap / 2)
+						press(both, one.note)
+						if !strings.Contains(b.saidThere(), "; then ") {
+							t.Fatalf("Stripe has %q, so nothing is noted and this tests nothing", b.saidThere())
+						}
+						b.passes(one.gap / 2)
+					} else {
+						b.passes(one.gap)
+					}
+					press(both, up("huge"))
+					b.is("before anybody looks Stripe has", b.saidThere(), one.has.then)
+					had := b.byCard()
+					holds := func(when string) {
+						t.Helper()
+						b.takesOver()
+						b.settled()
+						if err := b.behind.Look(t.Context(), b.acme); err != nil { // which no news asks for by then
+							t.Errorf("PAY-R14 %s the look ends with %v", when, err)
+						}
+						b.settled()
+						b.is("PAY-AC13 "+when+" Stripe has", b.saidThere(), one.has.then)
+						if got := b.byCard(); !slices.Equal(got, had) {
+							t.Errorf("PAY-R8 %s the bank has taken %v, want no more than %v", when, got, had)
+						}
+						b.nothingIsPaidBack()
+						b.isAsBefore(when, 0)
+					}
+					holds("right after")
+					b.passes(by + time.Second)
+					holds("once that moment has come")
+					b.staysNewer(had, 0)
+				})
 			}
 		}
 	}
