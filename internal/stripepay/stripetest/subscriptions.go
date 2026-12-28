@@ -441,15 +441,20 @@ func changeSchedule(r request) (any, *refusal) {
 		one["items"] = now
 		phases = append(phases, one)
 	}
-	if len(phases) != 2 || phases[0]["start_date"] != first["start_date"] || phases[0]["end_date"] != month || phases[1]["proration_behavior"] != "none" || r.get("end_behavior") != "release" {
-		s.t.Errorf("stripetest: a schedule was only tried with this month as it is, then one month more, nothing to pay between them, and released after it. Asked was %v", r.form)
+	ends := r.get("end_behavior") == "cancel"
+	alone := len(phases) == 1 && !later && (ends || r.get("end_behavior") == "release" && sub["cancel_at"] != nil) // this month and then its end, or no end any more (tried on 2026-12-28)
+	if !alone && (len(phases) != 2 || phases[1]["proration_behavior"] != "none" || r.get("end_behavior") != "release") || phases[0]["start_date"] != first["start_date"] || phases[0]["end_date"] != month {
+		s.t.Errorf("stripetest: a schedule was only tried with this month as it is, and then its end, or released after it or after one month more, with nothing to pay between them. Asked was %v", r.form)
 	}
 	k["phases"], k["end_behavior"] = phases, r.get("end_behavior")
 	if later { // released after the phases, it ends no more (tried on 2026-12-27)
 		k["current_phase"] = obj{"start_date": phases[0]["start_date"], "end_date": month}
 	}
 	sub["cancel_at"], sub["canceled_at"] = nil, nil // also the end of this month (tried on 2026-12-28)
-	s.tell("subscription_schedule.updated", k)      // and nothing of the subscription
+	if ends {
+		sub["cancel_at"], sub["canceled_at"] = month, s.unix() // and cancel_at_period_end stays false
+	}
+	s.tell("subscription_schedule.updated", k) // and nothing of the subscription
 	return k, nil
 }
 
