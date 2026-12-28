@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -239,6 +240,56 @@ func newFolder(t testing.TB, n int) *folder {
 	t.Helper()
 	f := &folder{t: t, dir: t.TempDir(), clock: new(atomic.Int64), outside: newOutside()}
 	f.later(night)
+	if n > oftenMade {
+		f.isNew(n)
+		return f
+	}
+	made.Lock()
+	defer made.Unlock()
+	is := made.of[n]
+	if is.files == nil {
+		f.isNew(n)
+		is = aFilledFolder{ids: f.ids, ada: f.ada, files: map[string][]byte{}}
+		f.must(filepath.WalkDir(f.dir, func(path string, what fs.DirEntry, err error) error {
+			if err != nil || what.IsDir() {
+				return err
+			}
+			name, err := filepath.Rel(f.dir, path)
+			if err == nil {
+				is.files[name], err = os.ReadFile(path)
+			}
+			return err
+		}))
+		made.of[n] = is
+		return f
+	}
+	f.ids, f.ada = slices.Clone(is.ids), is.ada
+	for name, holds := range is.files {
+		f.must(os.MkdirAll(filepath.Dir(filepath.Join(f.dir, name)), 0o700))
+		f.must(os.WriteFile(filepath.Join(f.dir, name), holds, 0o600))
+	}
+	return f
+}
+
+// oftenMade is how many organizations most tests have at most. A folder with so many is made once, and
+// each test has a copy: to make the tables anew was a quarter of the time of them all. Nothing in it goes
+// by the clock of who made it.
+const oftenMade = 3
+
+type aFilledFolder struct {
+	files map[string][]byte // by their name in the folder
+	ids   []string
+	ada   string
+}
+
+var made = struct {
+	sync.Mutex
+	of map[int]aFilledFolder
+}{of: map[int]aFilledFolder{}}
+
+// isNew makes all that is in a new folder.
+func (f *folder) isNew(n int) {
+	f.t.Helper()
 	main := f.main()
 	name := "The one"
 	for _, id := range []string{"first", "theirs"} {
@@ -271,7 +322,6 @@ func newFolder(t testing.TB, n int) *folder {
 		f.must(main.LookedAt(one))
 	}
 	f.must(main.Close())
-	return f
 }
 
 // copied is the same folder again, for another life, with nothing outside.

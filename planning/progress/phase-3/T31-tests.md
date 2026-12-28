@@ -142,13 +142,24 @@ The few cells that always run turn red with each of five: a month that went back
 
 ## The parts on GitHub
 
-Thirty-four, twenty-one of them slow; 20 jobs run at once, and the browser job begins first. Run 52211150643 (feature/phase-3, T27 merged) had four parts stopped after fifteen minutes. What it was:
+Fifty-two, twenty-three of them slow; 20 jobs run at once, and the browser job begins first. Run 52211150643 (feature/phase-3, T27 merged) had four parts stopped after fifteen minutes. What it was:
 
 - Each request of the pages' driver in `internal/hosted` made accounts of its own, and each went on sweeping every hour for all the months that a test lets go by. A program has one now, which sweeps nothing (`unswept`). What is bought anew over an old mending: 13 seconds of processor time instead of 101.
 - The wishes that are stopped at each request (T27 J1, K2) are slow tests now, in four; the cells without a stop still always run.
 - The tables of the root were 322 of 796 cells far. They are dealt out in even shares (`support.Share`), and `TestEachShareOfATableHasItsTest` holds each cell to one share and each share to a test. Of the grid of the turn the biggest third is in two: what went back, and what was lost at the bank.
 
-Every cell is as it was: 864 of the wishes and 1265 of the root's tables have the same names before and after. A second of processor time here without `-race` is 6 seconds of a part there in `internal/hosted`, and 13 in the root's slow tables. So each part should take seven to nine minutes, and all of it about eighteen. A cell in which a choice waits for Stripe doesn't wait out the minute in which it is asked again (`settledButForStripe`).
+Every cell is as it was: 864 of the wishes and 1265 of the root's tables have the same names before and after. A cell in which a choice waits for Stripe doesn't wait out the minute in which it is asked again (`settledButForStripe`).
+
+Run 52229842566 (a99292d7) had one of the thirty-four stopped after fifteen minutes and eleven more above ten. What it was:
+
+- My prices were wrong. A second of processor time here without `-race` is about 12 seconds of a part in `internal/hosted`, not 6, and 3 or 4 in the root, and each test costs about one more. A part is as long as all that is in it, since its packages share the processors. With that the time of each ordinary part comes out within a quarter, but for P2, which took half as long.
+- Each test in `internal/hosted` filled a folder of its own, a quarter of the processor time of P8 to P13. A folder is made once now and copied (`newFolder`); under `-race` the small tests take 13 % less.
+- The tables of T27's disputed changes came in between (`TestTheMonthTurnsWithinTheTwoWeeks` alone 28 seconds of processor time). They stay ordinary tests, in parts with less beside them.
+- Of the grid of the turn two more slow tables are in two, by what went back and what was lost: 544 and 442, 442 and 442 cells, which are the 986 and 884 from before.
+
+The log of each part ends with what its packages and its longest tests took (`scripts/test-log.sh`), so the next cut can go by that. Each part should take five to eight minutes and all of it about eighteen.
+
+The browser job took 15.4 minutes. Two halves are not worth it while the Go parts need longer than that: they would take a place from those. `--shard` goes by the number of tests, and `every-service-page.spec.ts` alone has a third of the time, so the first half would have two thirds.
 
 ## Still to come, with the tasks that are merged later
 

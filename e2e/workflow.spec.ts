@@ -24,6 +24,9 @@ const covers = (patterns: string[], branch: string) =>
 const jobsThatRun = (command: RegExp) =>
   Object.keys(file.jobs).filter((name) => file.jobs[name].steps.some((s) => command.test(s.run ?? '')));
 
+/** The Go tests, by the script that runs a part of them or by a command of its own. */
+const goTests = /\bgo-part\.sh\b|\bgo test\b|\bmake test(-full)?\b/;
+
 const linesOf = (run: string) => run.trim().split('\n').map((line) => line.trim());
 
 for (const branch of ['main', 'release/formward', 'feature/phase-1', 'feature/phase-12']) {
@@ -43,7 +46,7 @@ test('T2-AC2: every pull request runs them, whatever branch it goes to', () => {
 });
 
 test('T2-AC2: the Go tests and the browser tests are two jobs that do not wait for each other', () => {
-  const go = jobsThatRun(/\bgo test\b|\bmake test(-full)?\b/);
+  const go = jobsThatRun(goTests);
   const browser = jobsThatRun(/\bmake e2e\b(?!-)/);
   expect(go).toHaveLength(1);
   expect(browser).toHaveLength(1);
@@ -52,13 +55,13 @@ test('T2-AC2: the Go tests and the browser tests are two jobs that do not wait f
 });
 
 test('T2-AC2: either of the two failing fails the run', () => {
-  const both = [...jobsThatRun(/\bgo test\b|\bmake test(-full)?\b/), ...jobsThatRun(/\bmake e2e\b(?!-)/)];
+  const both = [...jobsThatRun(goTests), ...jobsThatRun(/\bmake e2e\b(?!-)/)];
   expect(both).toHaveLength(2);
   for (const name of both) {
     const job = file.jobs[name];
     expect(job['continue-on-error'], `${name} may fail unnoticed`).toBeUndefined();
     expect(job.if, `${name} may be left out`).toBeUndefined();
-    for (const step of job.steps.filter((s) => /\bgo test\b|\bmake (test|e2e)\b/.test(s.run ?? ''))) {
+    for (const step of job.steps.filter((s) => goTests.test(s.run ?? '') || /\bmake e2e\b/.test(s.run ?? ''))) {
       expect(step['continue-on-error']).toBeUndefined();
       expect(step.if).toBeUndefined();
       expect(step.run, 'a pipe or an "or" would hide the failure').not.toMatch(/\|/);
@@ -75,7 +78,7 @@ test('T13: when browser tests fail, what each page showed is kept for three days
   // test has no such file, which is no second failure.
   expect(saves).toEqual([{
     if: 'failure()',
-    uses: file.jobs[jobsThatRun(/\bgo test\b/)[0]].steps.find((s) => s.uses?.startsWith('actions/upload-artifact@'))!.uses,
+    uses: file.jobs[jobsThatRun(goTests)[0]].steps.find((s) => s.uses?.startsWith('actions/upload-artifact@'))!.uses,
     with: { name: 'failed-browser-tests', path: 'e2e/test-results/*/error-context.md', 'if-no-files-found': 'ignore', 'retention-days': 3 },
   }]);
   expect(steps.indexOf(saves[0])).toBeGreaterThan(steps.findIndex((s) => /\bmake e2e\b/.test(s.run ?? '')));
@@ -138,22 +141,19 @@ function testProgram(dir: string, names: string[]): string {
   return join(dir, 'names.test');
 }
 
-test('T2-AC2, F5: the Go tests run in thirty-four parts beside each other, and every test is in exactly one', async ({ scratch }) => {
-  const [name] = jobsThatRun(/\bgo test\b/);
+test('T2-AC2, F5: the Go tests run in fifty-two parts beside each other, and every test is in exactly one', async ({ scratch }) => {
+  const [name] = jobsThatRun(goTests);
   const job = file.jobs[name];
-  const steps = job.steps.filter((s) => /\bgo test\b/.test(s.run ?? ''));
-  expect(steps.map((s) => linesOf(s.run!))).toEqual([[
-    'mkdir -p "$RUNNER_TEMP/counts"',
-    'go test -race -cover -count=1 -timeout 15m ${{ matrix.tests }} ./... -args -test.gocoverdir="$RUNNER_TEMP/counts"',
-  ]]);
+  const steps = job.steps.filter((s) => goTests.test(s.run ?? ''));
+  expect(steps.map((s) => linesOf(s.run!))).toEqual([['scripts/go-part.sh ${{ matrix.tests }}']]);
   const { tests, ...others } = job.strategy!.matrix;
   expect(others, 'nothing else makes parts').toEqual({});
-  expect(tests, 'fifteen more than run at once beside the browser job').toHaveLength(34);
+  expect(tests, 'thirty-three more than run at once beside the browser job').toHaveLength(52);
   expect(job.strategy!['fail-fast'], 'a part that fails does not stop the others').toBe(false);
 
-  // Each part's command, run by the shell as GitHub does. This `go` only says what it was asked for.
+  // Each part's command, run by the shell as GitHub does. This `go` only writes down what it was asked for.
   mkdirSync(join(scratch, 'bin'));
-  writeFileSync(join(scratch, 'bin/go'), '#!/bin/sh\nprintf \'%s\\n\' "$@"\n', { mode: 0o755 });
+  writeFileSync(join(scratch, 'bin/go'), '#!/bin/sh\nprintf \'%s\\n\' "$@" > "$RUNNER_TEMP/asked"\n', { mode: 0o755 });
   const env = { ...file.env, ...job.env, ...steps[0].env, RUNNER_TEMP: scratch, PATH: `${scratch}/bin:${process.env.PATH}` };
   const patterns = Object.values(job.env!);
   expect(startsOf('^Test([B-K]|A[a-m]|No)'), 'it finds where a pattern cuts').toEqual(['Test', 'TestA', 'TestNo']);
@@ -163,11 +163,12 @@ test('T2-AC2, F5: the Go tests run in thirty-four parts beside each other, and e
   const ran: string[] = [];
   let slowParts = 0;
   for (const part of tests) {
-    const asked = await run('bash', ['-e', '-c', steps[0].run!.replace('${{ matrix.tests }}', () => part)], { cwd: scratch, env }).ended;
+    const asked = await run('bash', ['-e', '-c', steps[0].run!.replace('${{ matrix.tests }}', () => part)], { cwd: root, env }).ended;
     expect(asked.code, asked.output).toBe(0);
-    const args = asked.output.trim().split('\n');
-    const chosen = args.slice(args.indexOf('-timeout') + 2, args.indexOf('./...'));
-    for (const arg of chosen.filter((it) => it !== '-v')) expect(arg, 'a part only chooses tests').toMatch(/^-(run|skip)=./);
+    const args = readFileSync(join(scratch, 'asked'), 'utf8').trim().split('\n');
+    const chosen = args.splice(7, args.indexOf('./...') - 7);
+    expect(args).toEqual(['test', '-race', '-cover', '-count=1', '-timeout', '15m', '-json', './...', '-args', `-test.gocoverdir=${scratch}/counts`]);
+    for (const arg of chosen) expect(arg, 'a part only chooses tests').toMatch(/^-(run|skip)=./);
 
     // Go itself says which of the names that is.
     const result = await run(program, ['-test.v', ...chosen.map((arg) => arg.replace(/^-/, '-test.'))], { cwd: scratch }).ended;
@@ -177,20 +178,18 @@ test('T2-AC2, F5: the Go tests run in thirty-four parts beside each other, and e
     // Beside a slow test, which has thousands of databases open, nothing else runs.
     const slow = here.some((n) => n.startsWith('TestSlow_'));
     if (slow) expect(here.filter((n) => !n.startsWith('TestSlow_')), `${part} runs slow tests alone`).toEqual([]);
-    // And the log has the time of each, with what it says of its files and memory, also when it passes: else go says it of
-    // the whole package alone, and nobody sees which one became slower.
-    expect(chosen.includes('-v'), `${part} says what each test took`).toBe(slow);
+    // What each of them took, and what it says of its files and memory, is in the log: go_part_test.go.
     if (slow) slowParts++;
     ran.push(...here);
   }
   const all = names.flatMap((n) => (n.startsWith('Test') ? [n, `${n}/TestAA`, `${n}/TestZZ`] : [n]));
-  expect(slowParts, 'the slow tests are too long for one part').toBe(21);
+  expect(slowParts, 'the slow tests are too long for one part').toBe(23);
   expect(ran.filter((n, i) => ran.indexOf(n) !== i), 'in two parts').toEqual([]);
   expect(all.filter((n) => !ran.includes(n)), 'in no part').toEqual([]);
 });
 
 test('F5: what is checked once stands in the first part alone', () => {
-  const [name] = jobsThatRun(/\bgo test\b/);
+  const [name] = jobsThatRun(goTests);
   const { steps } = file.jobs[name];
   for (const once of [/\bgofmt\b/, /\bmake lint\b/, /\bself-test\.sh\b/]) {
     expect(jobsThatRun(once), `${once}`).toEqual([name]);
@@ -200,7 +199,7 @@ test('F5: what is checked once stands in the first part alone', () => {
 });
 
 test('T15-AC1: GitHub holds every package to its minimum, by what all parts ran', () => {
-  const [tests] = jobsThatRun(/\bgo test\b/);
+  const [tests] = jobsThatRun(goTests);
   const names = jobsThatRun(/\bcover\.sh\b|\bmake cover\b/);
   expect(names, 'one job judges').toHaveLength(1);
   const [parts, job] = [file.jobs[tests], file.jobs[names[0]]];
@@ -217,13 +216,13 @@ test('T15-AC1: GitHub holds every package to its minimum, by what all parts ran'
   // Each part saves its counts under a name of its own, and says when it has none.
   const saved = step(parts, 'upload-artifact');
   expect(saved.with).toMatchObject({ name: 'counts-${{ strategy.job-index }}', path: '${{ runner.temp }}/counts', 'if-no-files-found': 'error' });
-  expect(parts.steps.indexOf(saved)).toBeGreaterThan(parts.steps.findIndex((s) => /\bgo test\b/.test(s.run ?? '')));
+  expect(parts.steps.indexOf(saved)).toBeGreaterThan(parts.steps.findIndex((s) => goTests.test(s.run ?? '')));
 
   // The job reads what every part saved. Each is in a folder of its name, so none replaces another.
   const read = step(job, 'download-artifact');
   expect(read.with).toEqual({ pattern: 'counts-*', path: '${{ runner.temp }}/counts' });
   const folders = parts.strategy!.matrix.tests.map((_, part) => `$RUNNER_TEMP/counts/counts-${part}`);
-  expect(folders).toHaveLength(34);
+  expect(folders).toHaveLength(52);
   const judge = job.steps.filter((s) => s.run);
   expect(judge.map((s) => linesOf(s.run!))).toEqual([[
     `go tool covdata percent -i="${folders.join(',')}" > "$RUNNER_TEMP/percent.txt"`,
