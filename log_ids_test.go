@@ -203,17 +203,26 @@ func (w *logged) once(what string, ask func(), looks func(what string, lines []s
 func (w *logged) inTrouble(what string, ask func(), looks func(what string, lines []string)) {
 	w.t.Helper()
 	for n, q := range w.watched {
-		for at, refused := 1, true; refused; at++ { // dbfail's own sweep ends the test where nothing is asked, as of some it is
-			w.once(what, func() { refused = q.During(func(n int) bool { return n == at }, ask) >= at }, func(what string, lines []string) {
-				if refused {
-					what += fmt.Sprintf(", with query %d of database %d refused", at, n+1)
+		sweep := func() {
+			for at, refused := 1, true; refused; at++ { // dbfail's own sweep ends the test where nothing is asked, as of some it is
+				w.once(what, func() { refused = q.During(func(n int) bool { return n == at }, ask) >= at }, func(what string, lines []string) {
+					if refused {
+						what += fmt.Sprintf(", with query %d of database %d refused", at, n+1)
+					}
+					looks(what, lines)
+				})
+				if at > 80 {
+					w.t.Fatalf("%s asks without end", what)
 				}
-				looks(what, lines)
-			})
-			if at > 80 {
-				w.t.Fatalf("%s asks without end", what)
 			}
 		}
+		// The others keep their connections meanwhile: to open one for each query takes most of the time.
+		for other, of := range w.watched {
+			if inner := sweep; other != n {
+				sweep = func() { of.Unwatched(inner) }
+			}
+		}
+		sweep()
 	}
 }
 
