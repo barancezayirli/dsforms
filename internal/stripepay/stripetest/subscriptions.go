@@ -219,7 +219,7 @@ func (r request) changeItems(sub obj) *refusal {
 		s.t.Errorf("stripetest: something is noted for the end of the month: release it first, or it comes back on the 1st")
 	case sub["status"] != "active":
 		s.t.Errorf("stripetest: a change of a subscription that is %s was not tried", sub["status"])
-	case cost <= 0:
+	case cost <= 0 && !(how == "error_if_incomplete" && ofNothing(lines) && monthly(rows) > monthly(items(sub))):
 		s.t.Errorf("stripetest: a change that costs %d today was not tried: less begins on the 1st, with a schedule", cost)
 	}
 	for _, one := range s.waiting(sub) {
@@ -270,6 +270,20 @@ func (r request) changeItems(sub obj) *refusal {
 		i["attempt_count"], i["next_payment_attempt"] = int64(1), s.now.Add(47*time.Hour).Unix()
 	}
 	return nil
+}
+
+// ofNothing says that each line is 0: of more in the last minutes before the turn nothing is left to
+// pay. The real Stripe does that at once, with an invoice of 0 that is paid (tried on 2026-12-25).
+func ofNothing(lines []obj) bool {
+	return !slices.ContainsFunc(lines, func(one obj) bool { return whole(one["amount"]) != 0 })
+}
+
+// monthly is what rows cost a month.
+func monthly(rows []obj) (cents int64) {
+	for _, one := range rows {
+		cents += whole(one["price"].(obj)["unit_amount"])
+	}
+	return cents
 }
 
 // drops takes away a change that waited for the bank.
