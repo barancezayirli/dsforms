@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
@@ -184,6 +185,38 @@ func TestTheCardOfAStrangersCustomerCostsNothing(t *testing.T) { // PAY-AC31, PA
 	r.catchesUp()
 	if got := s.standing(0).Card; got != visa("7726") {
 		t.Errorf("PAY-AC24 after them our own card is %+v, want %+v", got, visa("7726"))
+	}
+}
+
+// TestNewsOfACardThatNobodyCouldLookUpIsToldAgain: while our own database can't say whose customer it is, the
+// news is not answered 200, or Stripe would never send it again.
+func TestNewsOfACardThatNobodyCouldLookUpIsToldAgain(t *testing.T) { // PAY-AC24, PAY-R14, design E1, E3
+	t.Parallel()
+	s, r := opensAt(t, 1, march)
+	customer, subscription := s.buys(0, "small")
+	s.saysNotWhose(customer)
+	s.stripe.RemovesOwn(subscription)
+	s.hears(r)
+	r.catchesUp()
+	s.unheard()
+	s.stripe.Chooses(customer, stripetest.Slow)
+	all := s.stripe.News()
+	news := all[len(all)-1]
+	if news.Kind != "customer.updated" {
+		t.Fatalf("the last news is %s, want that of the customer, or this tests nothing", news.Kind)
+	}
+	got := 0
+	dbfail.Watch(t, r.base.DB()).Each(t, func() { got = r.posts(bytes.NewReader(news.Body), s.proof(news.Body)) }, func(refused string) {
+		if got < 500 {
+			t.Errorf("design E3 %s the news of a card is answered %d, want a 5xx", refused, got)
+		}
+	})
+	if got != http.StatusOK {
+		t.Fatalf("design E3 told again it is answered %d, want 200", got)
+	}
+	r.catchesUp()
+	if is := s.standing(0).Card; is != visa("7726") {
+		t.Errorf("PAY-AC24 told again the card is %+v, want %+v", is, visa("7726"))
 	}
 }
 

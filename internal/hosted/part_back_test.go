@@ -120,13 +120,11 @@ func TestAPurchaseOfWhichAPartIsBackStays(t *testing.T) { // PAY-AC29, PAY-R13, 
 						if back == all {
 							is, april = one.was, one.then
 						}
-						has := map[string]string{"small": onSmall, "big": onBig, "small mail": hadAll}[strings.Split(is, ";")[0]]
+						theirs, _, _ := strings.Cut(is, ";")
 						stands := func(when string) {
 							t.Helper()
 							b.is("PAY-AC29 "+when+" Stripe has", b.stripeHas(), is)
-							if has != "" {
-								b.is("PAY-AC29 "+when+" they have", b.gets(0), has)
-							}
+							b.is("PAY-AC29 "+when+" they have", b.gets(0), has(strings.Fields(theirs)))
 							if now := b.paid(); now != keeps {
 								t.Errorf("PAY-R14 %s %d is kept of what was paid, want %d", when, now, keeps)
 							}

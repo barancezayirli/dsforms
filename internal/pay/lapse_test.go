@@ -34,7 +34,9 @@ func reads(s pay.Standing) string {
 	var all []string
 	for _, one := range s.Prices {
 		says := one.Product
-		if one.Lapses {
+		if one.Lapses && one.ID == mail.ID {
+			says += ">" // nothing takes the place of an extra, and nobody reads there what would
+		} else if one.Lapses {
 			says += ">" + one.For
 		} else if one.For != "" {
 			says += " for " + one.For // which nothing says of one that stays
@@ -79,7 +81,7 @@ func TestADisputeDayByDay(t *testing.T) { // PAY-R12, PAY-R13, PAY-D10, design E
 			"2027-03-26 09:00:00": "paid: small",
 		}},
 		"a bigger plan and an extra by one payment": {having(prices{big, mail}, since(changed(9, 2000, prices{small}, big, mail), "2027-03-12 09:00:00"), month), map[string]string{
-			"2027-03-26 08:59:59": march12 + ", paid Mar 9: big>small mail>small",
+			"2027-03-26 08:59:59": march12 + ", paid Mar 9: big>small mail>",
 			"2027-03-26 09:00:00": "paid: small",
 		}},
 		"an extra, with a bigger plan bought after it": {having(prices{big, mail}, changed(15, 900, prices{small}, big), since(changed(9, 500, nil, mail), "2027-03-12 09:00:00"), month), map[string]string{
