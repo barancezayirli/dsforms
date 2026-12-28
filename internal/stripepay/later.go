@@ -56,13 +56,31 @@ func (c *Client) unnote(ctx context.Context, s *stripe.Subscription) error {
 	if err := c.drop(ctx, s); err != nil {
 		return err
 	}
-	// One that notes nothing stops nothing: Stripe takes a bigger plan and an extra over it.
-	if k := s.Schedule; k != nil && len(k.Phases) == 1 && k.EndBehavior != stripe.SubscriptionScheduleEndBehaviorCancel {
-		c.letGo(ctx, s, k)
+	if notesNothing(s) {
+		c.letGo(ctx, s, s.Schedule)
 	} else if err := c.release(ctx, s); err != nil {
 		return err
 	}
 	return c.goesOn(ctx, s)
+}
+
+// notesNothing says that a schedule is on whose every phase has the prices of now, and which
+// ends with "release".
+func notesNothing(s *stripe.Subscription) bool {
+	k := s.Schedule
+	if k == nil || k.EndBehavior == stripe.SubscriptionScheduleEndBehaviorCancel || len(k.Phases) == 0 {
+		return false
+	}
+	has := priceIDs(s)
+	return !slices.ContainsFunc(k.Phases, func(p *stripe.SubscriptionSchedulePhase) bool {
+		var ids []string
+		for _, one := range p.Items {
+			if one.Price != nil {
+				ids = append(ids, one.Price.ID)
+			}
+		}
+		return !pay.SameIDs(ids, has)
+	})
 }
 
 // next is what is noted for the next 1st: these prices, the end, or, where it is neither,
@@ -129,17 +147,20 @@ func (c *Client) replace(ctx context.Context, s *stripe.Subscription, want next,
 			return errStale
 		}
 	}
-	if len(k.Phases) == 0 {
+	// Read again, right before the update: it sends this month as it is, and with a price that
+	// is not the one of now it would take away what was bought since.
+	fresh, err := c.retrieve(ctx, s.ID)
+	if err != nil {
+		return err
+	}
+	if fresh.Schedule == nil || fresh.Schedule.ID != k.ID || len(fresh.Schedule.Phases) == 0 {
 		return errUnsure
 	}
-	now := k.Phases[0]
+	now := fresh.Schedule.Phases[0]
 	// Over an end that somebody noted for a later month, the phase goes on to that.
 	this := &stripe.SubscriptionScheduleUpdatePhaseParams{StartDate: stripe.Int64(now.StartDate), EndDate: stripe.Int64(min(now.EndDate, until.Unix())), ProrationBehavior: stripe.String("none")}
-	for _, one := range now.Items {
-		if one.Price == nil {
-			return errUnsure
-		}
-		this.Items = append(this.Items, &stripe.SubscriptionScheduleUpdatePhaseItemParams{Price: stripe.String(one.Price.ID), Quantity: stripe.Int64(1)})
+	for _, one := range priceIDs(fresh) {
+		this.Items = append(this.Items, &stripe.SubscriptionScheduleUpdatePhaseItemParams{Price: stripe.String(one), Quantity: stripe.Int64(1)})
 	}
 	params := &stripe.SubscriptionScheduleUpdateParams{EndBehavior: stripe.String("release"), Phases: []*stripe.SubscriptionScheduleUpdatePhaseParams{this}}
 	if want.end {
@@ -177,9 +198,10 @@ func (c *Client) replace(ctx context.Context, s *stripe.Subscription, want next,
 	return err
 }
 
-// letGo releases a schedule that notes nothing. Where Stripe refuses that, or doesn't answer,
-// nothing has failed: such a one, with this month alone, lets go by itself at the turn (tried at
-// the test account on 2026-12-28), and until then it counts as nothing noted.
+// letGo releases a schedule that notes nothing: one with this month alone, or one whose phases
+// all have the prices of now, as from_subscription makes it, each with "release". Where Stripe
+// refuses that, or doesn't answer, nothing has failed: such a one stops nothing that is chosen
+// next (tried at the test account on 2026-12-28), and until it goes it counts as nothing noted.
 func (c *Client) letGo(ctx context.Context, s *stripe.Subscription, k *stripe.SubscriptionSchedule) {
 	if _, err := c.sc.V1SubscriptionSchedules.Release(ctx, k.ID, nil); err == nil {
 		s.Schedule = nil
