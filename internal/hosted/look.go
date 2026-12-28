@@ -29,7 +29,6 @@ const (
 	mostAway = 3
 
 	unknownStanding = "Stripe: how a subscription stands couldn't be taken over, and stays as it was"
-	unreadNews      = "Stripe: what it told couldn't be looked at yet"
 )
 
 // why is the reason for a look, and what is known already.

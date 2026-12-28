@@ -17,6 +17,8 @@ import (
 	"github.com/barancezayirli/formward/internal/service"
 )
 
+const unreadNews = "Stripe: what it told couldn't be looked at yet"
+
 // unfound is an organization whose subscription Stripe says it doesn't have.
 type unfound struct {
 	organization string
