@@ -663,6 +663,86 @@ func TestAChangeThatWaitsIsGoneAtTheTurn(t *testing.T) { // PAY-AC13, design E33
 	}
 }
 
+// TestMoreInTheLastSecondsCostsNothing: it is there at once, with an invoice of 0 that is paid, and the
+// new month is billed whole. So the real Stripe did on 2026-12-25, ten seconds before the turn. Less, and
+// a change that may wait for the bank, were not tried then.
+func TestMoreInTheLastSecondsCostsNothing(t *testing.T) { // PAY-E27, PAY-AC13, PAY-AC16
+	t.Parallel()
+	turn := time.Date(2027, time.April, 1, 10, 0, 0, 0, time.UTC)
+	for _, one := range []struct {
+		name, how string
+		from, to  int  // what the plan costs, and what comes
+		beside    bool // it comes beside the plan, not in its place
+		lines     int
+		month     float64
+		tried     bool
+	}{
+		{"email beside a plan", "error_if_incomplete", 1100, 700, true, 1, 1800, true},
+		{"a bigger plan", "error_if_incomplete", 1100, 3900, false, 2, 3900, true},
+		{"a smaller plan", "error_if_incomplete", 3900, 1100, false, 0, 0, false},
+		{"one that may wait", "pending_if_incomplete", 1100, 3900, false, 0, 0, false},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			t.Parallel()
+			w := &watched{TB: t}
+			s := New(w)
+			s.Advance(time.Date(2027, time.March, 1, 10, 0, 0, 0, time.UTC))
+			_, had := s.Sells("Harbour", one.from, nil)
+			_, price := s.Sells("More", one.to, nil)
+			_, sub := s.Bought("org-a", Good, had)
+			s.Advance(turn.Add(-10 * time.Second))
+			items := []string{"[items][0][price]", price}
+			if !one.beside {
+				row := s.Does("GET", "subscriptions/"+sub)["items"].(map[string]any)["data"].([]any)[0].(map[string]any)["id"].(string)
+				items = append(items, "[items][0][id]", row)
+			}
+			look := []string{"subscription", sub, "subscription_details[proration_behavior]", "always_invoice"}
+			change := []string{"proration_behavior", "always_invoice", "payment_behavior", one.how}
+			for n := 0; n < len(items); n += 2 {
+				look = append(look, "subscription_details"+items[n], items[n+1])
+				change = append(change, strings.Replace(items[n], "[items]", "items", 1), items[n+1])
+			}
+			zeros := func(what string, i map[string]any) {
+				t.Helper()
+				lines := i["lines"].(map[string]any)["data"].([]any)
+				if len(lines) != one.lines || i["total"] != 0.0 || i["amount_due"] != 0.0 {
+					t.Errorf("%s is of %v, %v due, with %d lines; want 0 with %d", what, i["total"], i["amount_due"], len(lines), one.lines)
+				}
+				for _, line := range lines {
+					if line.(map[string]any)["amount"] != 0.0 {
+						t.Errorf("%s has a line of %v", what, line.(map[string]any)["amount"])
+					}
+				}
+			}
+			if one.tried {
+				zeros("the preview", s.Does("POST", "invoices/create_preview", look...))
+			}
+			is := s.Does("POST", "subscriptions/"+sub, change...)
+			if said := len(w.said) == 0; said != one.tried {
+				t.Fatalf("it says %q; it was tried: %v", w.said, one.tried)
+			}
+			if !one.tried {
+				return
+			}
+			if n := len(is["items"].(map[string]any)["data"].([]any)); is["status"] != "active" || is["pending_update"] != nil || n != map[bool]int{true: 2, false: 1}[one.beside] {
+				t.Errorf("then it is %v with %d prices, and waits so: %v", is["status"], n, is["pending_update"])
+			}
+			newest := func() map[string]any {
+				return s.Does("GET", "invoices", "subscription", sub)["data"].([]any)[0].(map[string]any)
+			}
+			bill := newest()
+			if bill["billing_reason"] != "subscription_update" || bill["status"] != "paid" {
+				t.Errorf("its invoice is a %v and %v", bill["billing_reason"], bill["status"])
+			}
+			zeros("its invoice", bill)
+			s.Advance(turn.Add(90 * time.Minute))
+			if month := newest(); month["billing_reason"] != "subscription_cycle" || month["status"] != "paid" || month["total"] != one.month {
+				t.Errorf("the new month is a %v of %v and %v, want %v", month["billing_reason"], month["total"], month["status"], one.month)
+			}
+		})
+	}
+}
+
 // TestTooLittleIsAskedOfNoBank: the change is there at once, its bill is paid with nothing, and the
 // sum waits on the balance. So the real Stripe did on 2026-12-25.
 func TestTooLittleIsAskedOfNoBank(t *testing.T) { // PAY-E27, design E33
