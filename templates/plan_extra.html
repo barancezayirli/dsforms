@@ -35,10 +35,10 @@
     {{end}}
     {{with .KeepPlan}}<form method="post" action="{{.}}"><button class="btn btn-primary" type="submit">Keep my plan</button></form>{{end}}
     {{with .Keep}}<form method="post" action="{{.}}"><button class="btn btn-primary" type="submit">Keep it</button></form>{{end}}
-    {{if .Declined}}<form method="post" action="{{.CardAction}}"><button class="btn btn-secondary" type="submit">Use another card</button></form>{{end}}
+    {{if or .Declined .NoCard}}<form method="post" action="{{.CardAction}}"><button class="btn {{if .NoCard}}btn-primary{{else}}btn-secondary{{end}}" type="submit">Use another card</button></form>{{end}}
     {{if .Confirm}}<form method="post" action="{{.Action}}"><button class="btn btn-primary" type="submit">Confirm the payment</button></form>{{end}}
     {{if and .Closed (not .New)}}<a class="btn btn-primary" href="{{.Action}}">Try again</a>{{end}}
-    <a class="btn btn-secondary" href="{{.Cancel}}">Cancel</a>
+    <a class="btn btn-secondary" href="{{.Cancel}}">{{.Leaves}}</a>
   </div>
 </div>
 {{end}}

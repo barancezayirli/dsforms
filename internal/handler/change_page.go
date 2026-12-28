@@ -30,6 +30,7 @@ type ChangeData struct {
 	Confirm        bool     // the bank wants the payment confirmed
 	ConfirmBy      string   // until when
 	Closed         bool     // Stripe couldn't say what it costs
+	NoCard         bool     // there is no card to pay with: another one is the way on
 }
 
 // DownData is the page of a smaller plan, and of one of either size that has no room for what
@@ -133,3 +134,19 @@ func OwedNotice(says, link, to string) map[string]any {
 
 // SeePlans is what the button that leads to the plans says.
 func (BillData) SeePlans() string { return SeePlans }
+
+// Leaves is what the way out of the page is called. Where nothing else can be pressed it leads
+// back: "Cancel" would be read there as cancelling the plan.
+func (d ChangeData) Leaves() string {
+	return leaves(d.Pay != "" || d.Said != "" && d.CardAction != "" || d.NoCard || d.Confirm || d.Closed)
+}
+
+// Leaves is the same of a page of a smaller plan that has no button to go on with.
+func (d DownData) Leaves() string { return leaves(false) }
+
+func leaves(somethingToPress bool) string {
+	if somethingToPress {
+		return "Cancel"
+	}
+	return "Back to the plan"
+}

@@ -46,6 +46,15 @@ type unnamed struct {
 func (u unnamed) Error() string { return u.said }
 func (u unnamed) Unwrap() error { return u.err }
 
+// listed is an email to whoever runs the service about a list. lead are the words that lead in to
+// it, and stand right before it; then says what is to be done or known after it. The subject is
+// the title.
+func listed(title, says, lead string, list []string, then string) email {
+	e := written(title, title, strings.TrimSpace(says+" "+lead), "", "", then)
+	e.Body = []letter.Span{{Text: strings.Join(list, "\n")}}
+	return e
+}
+
 // written is an email of the service: subject, title, what it says, its button and the
 // quiet lines under that.
 func written(subject, title, says, button, url, after string) email {

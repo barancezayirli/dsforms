@@ -278,6 +278,7 @@ type Invoice struct {
 	At         time.Time
 	Sum        Money
 	PaidBack   Money // how much of it came back, by us or by Stripe
+	Disputed   bool  // the bank has taken the money back until it is decided
 	State      InvoiceState
 	Page, PDF  string // Stripe's
 	Tries      int

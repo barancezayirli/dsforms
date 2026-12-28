@@ -30,5 +30,11 @@ type ExtraData struct {
 	Keep       string // where "Keep it" sends, for this extra that ends
 	// Closed says that Stripe didn't answer: nothing is named of today. On a first payment
 	// WasOpen says that somebody was led to a payment page before.
+	NoCard          bool // there is no card to pay with: another one is the way on
 	Closed, WasOpen bool
+}
+
+// Leaves is what the way out of the page is called, as on the page of a bigger plan.
+func (d ExtraData) Leaves() string {
+	return leaves(d.Pay != "" || d.KeepPlan != "" || d.Keep != "" || d.Declined || d.NoCard || d.Confirm || d.Closed && !d.New)
 }

@@ -38,7 +38,7 @@ func TestInTheFirstHoursNothingElseIsChosen(t *testing.T) { // PAY-AC14, PAY-R9,
 					}
 					for _, at := range []time.Time{aprilThe(1, 0, 10), aprilThe(1, 9, 59)} {
 						b.goes(time.Until(at))
-						b.reads("design E22 at "+at.Format("15:04"), b.opens(ada, b.payFor(one.to)), beginning, "Cancel", "not: "+noSumNow, "not: Upgrade and pay", "not: Go down on", "not: Go down now")
+						b.reads("design E22 at "+at.Format("15:04"), b.opens(ada, b.payFor(one.to)), beginning, "Back to the plan", "not: Cancel", "not: "+noSumNow, "not: Upgrade and pay", "not: Go down on", "not: Go down now")
 						b.reads("design E22 sent at "+at.Format("15:04"), b.sends(ada, one.to, nil), beginning)
 					}
 					if g := b.opens(ada, thePlans+"/prod_never"); g.to != thePlan {

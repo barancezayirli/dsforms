@@ -63,6 +63,13 @@ func (b *between) from(meets func(n int) (cut, lost bool)) {
 	b.came, b.meets = nil, meets
 }
 
+// requests are those that came since from.
+func (b *between) requests() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Clone(b.came)
+}
+
 // opensBetween is opensAt for one organization, with this way to Stripe.
 func opensBetween(t testing.TB, day time.Time) (b *between, s *shop, r *running) {
 	t.Helper()
@@ -109,7 +116,7 @@ func asksOfAMinute(t *testing.T, makes func(t *testing.T) ready) []string {
 	x := makes(t)
 	x.from(func(int) (bool, bool) { return false, false })
 	x.r.minute()
-	came := slices.Clone(x.came)
+	came := x.requests()
 	t.Logf("it asks %d times: %s", len(came), strings.Join(came, ", "))
 	if !slices.ContainsFunc(came, changes) {
 		t.Fatal("nothing is changed at Stripe in that minute, so this tests nothing")
