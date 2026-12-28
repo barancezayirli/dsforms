@@ -200,6 +200,7 @@ Consumes: `twenty.Client` (T33); `handler.StepPage`, `connection` (T34); `InForc
 Produces: table `connections`; `store.Connection`, `store.TryMissed(kind)`
 
 #### Cases
+- ACT-R8: two messages at once, of two people or of one, that name the same new company → one company: runs of one connection go one after the other, on hosted also between two organizations with the same Twenty as far as they share a connection (design E17; lead, from the review of T33)
 - ACT-AC15: the address has blanks, a path or a slash at its end, no https://, or is that of Twenty's pages and not of its programs → blanks and path are cut off; without a scheme it is an error; where no Twenty answers the page says so and names https://api.twenty.com for Twenty's own cloud. http is taken on an install alone (default)
 - ACT-AC15: the key has blanks around it, is wrong, or Twenty doesn't answer while connecting → blanks are cut off; else nothing is saved, an earlier connection stays, the address stays in its field and the key does not (default)
 - ACT-AC15: a Twenty older than 1.17, or a key that may not read people, companies or notes → not connected, and the page names the version or the right. A missing right to write shows at the first message, by name (design E16, §6; default)
