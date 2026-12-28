@@ -116,6 +116,16 @@ func (s *Store) CountEntries(waitlistID string) (int, error) {
 	return n, nil
 }
 
+// CountSubscribed is how many of them an email to everyone goes to: those who have not left.
+func (s *Store) CountSubscribed(waitlistID string) (int, error) {
+	var n int
+	err := s.conn().QueryRow("SELECT COUNT(*) FROM waitlist_entries WHERE waitlist_id = ? AND left_at = '' AND "+onList, waitlistID).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("count who gets the emails: %w", err)
+	}
+	return n, nil
+}
+
 // scanEntry reads one entry row (with a trailing position column).
 func scanEntry(row dbconn.RowScanner) (e WaitlistEntry, err error) {
 	var rawData string

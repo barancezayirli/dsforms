@@ -79,7 +79,7 @@ func (h *WaitlistHandler) compose(w http.ResponseWriter, r *http.Request, wl sto
 	data := broadcastNewData{
 		PageData: h.Shell(w, r, "Write to everyone", "waitlists"),
 		Waitlist: wl, Subject: subject, Body: body,
-		EntryCount: h.people(wl.ID),
+		EntryCount: h.subscribed(wl.ID),
 		NoMail:     h.NoMail,
 	}
 	data.RecipientCountKnown = data.EntryCount != unknownFigure

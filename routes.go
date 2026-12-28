@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"html/template"
 	"log"
@@ -73,7 +74,11 @@ type serverDeps struct {
 	member organizationMember
 	// made is where the new tokens of the whole hosted service wait; nil on an install.
 	made *handler.MadeTokens
-	owed func(root string) (map[string]any, error) // the notice of a missing payment, where Stripe is set up
+	// from is the name of the organization, on the hosted service, and unknown the limit of
+	// its front door on what asks for what nobody has.
+	from    func() (string, error)
+	unknown *ratelimit.Limiter
+	owed    func(root string) (map[string]any, error) // the notice of a missing payment, where Stripe is set up
 	// screener is given where what it remembers is to outlive these routes; nil makes
 	// one here.
 	screener *screen.Screener
@@ -363,6 +368,7 @@ func routes(d serverDeps) *chi.Mux {
 	limit := func(refuse http.HandlerFunc) chi.Middlewares { return chi.Middlewares{limited(limiter, refuse)} }
 	mountVisitors(r, visitors, posted{limit(submitHandler.TooMany), submitHandler.Handle},
 		posted{limit(waitlistSubmitHandler.TooMany), waitlistSubmitHandler.Handle},
+		(&handler.LeaveHandler{Store: d.store, Pages: visitors, Unknown: cmp.Or(d.unknown, limiter), From: d.from}).ServeHTTP,
 		staticHandler(d.member != nil), success)
 	mountMCP(r, d, public)
 

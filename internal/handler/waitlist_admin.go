@@ -34,6 +34,7 @@ type BroadcastNotifier interface {
 type WaitlistStore interface {
 	TellCameIn(formID, waitlistID, userID string, since func() (time.Time, error), now time.Time) (store.CameIn, error)
 	CountEntries(waitlistID string) (int, error)
+	CountSubscribed(waitlistID string) (int, error)
 	Tally(month string) (store.Tally, error)
 	BroadcastToWaitlist(b store.Broadcast, shown *int) (int, error)
 	CreateWaitlist(wl store.Waitlist) error
@@ -285,6 +286,16 @@ func (h *WaitlistHandler) people(id string) figure {
 	n, err := h.Store.CountEntries(id)
 	if err != nil {
 		log.Printf("waitlist %s: count entries: %v", id, err)
+		return unknownFigure
+	}
+	return figure(n)
+}
+
+// subscribed is how many an email to everyone goes to, or unknownFigure.
+func (h *WaitlistHandler) subscribed(id string) figure {
+	n, err := h.Store.CountSubscribed(id)
+	if err != nil {
+		log.Printf("waitlist %s: count who gets the emails: %v", id, err)
 		return unknownFigure
 	}
 	return figure(n)
