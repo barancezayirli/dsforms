@@ -28,9 +28,9 @@ type ExtraData struct {
 	ConfirmBy  string
 	KeepPlan   string // where "Keep my plan" sends, for a plan that ends
 	Keep       string // where "Keep it" sends, for this extra that ends
+	NoCard     bool   // there is no card to pay with: another one is the way on
 	// Closed says that Stripe didn't answer: nothing is named of today. On a first payment
 	// WasOpen says that somebody was led to a payment page before.
-	NoCard          bool // there is no card to pay with: another one is the way on
 	Closed, WasOpen bool
 }
 
