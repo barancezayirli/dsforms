@@ -117,11 +117,23 @@ func migrate(db *sql.DB) error {
 	if err := access.Migrate(db); err != nil {
 		return err
 	}
-	return migrateWork(db)
+	if err := migrateTables(db); err != nil {
+		return err
+	}
+	// The first start after the update sends no old notices.
+	return stepsFromSettings(db, oldNotice)
 }
 
-// migrateWork brings the tables of forms, messages and waitlists up to date.
+// migrateWork brings the tables of forms, messages and waitlists up to date. What an
+// organization still owed waits, as it was promised.
 func migrateWork(db *sql.DB) error {
+	if err := migrateTables(db); err != nil {
+		return err
+	}
+	return stepsFromSettings(db, 0)
+}
+
+func migrateTables(db *sql.DB) error {
 	if err := runMigrations(db); err != nil {
 		return err
 	}

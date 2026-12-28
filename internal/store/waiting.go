@@ -192,6 +192,11 @@ func (s *Store) TakeSubmission(sub Submission, a Allowance) (Outcome, error) {
 		); err != nil {
 			return err
 		}
+		if in {
+			if err := addRuns(tx, sub.FormID, sub.ID, true, true); err != nil {
+				return err
+			}
+		}
 		return countRuleHit(tx, ruleID)
 	})
 	if err != nil {
@@ -383,7 +388,7 @@ func (s *Store) HoldByHand(id, actor string, a Allowance) (Submission, error) {
 		); err != nil {
 			return fmt.Errorf("signal: %w", err)
 		}
-		return nil
+		return leaveOutRuns(tx, id, heldAt)
 	})
 	if err != nil {
 		return Submission{}, err
@@ -657,9 +662,27 @@ func (s *Store) DropHeld(now time.Time) (int, error) {
 	return n, nil
 }
 
-// toInbox puts one message in the inbox as unread, from the state it is in, with nothing
-// left of what held it back. ErrNotFound says it is not in that state.
+// toInbox puts a message of the state from in the inbox, and reads it. One that was never
+// in the inbox gets the runs of the steps that are on now, in this write. One that somebody
+// marked as spam was there before: only what waited then takes up again.
 func toInbox(tx *sql.Tx, id string, from int) (Submission, error) {
+	was, err := scanHeld(tx.QueryRow("SELECT "+heldColumns+" FROM submissions WHERE id = ? AND is_held = ?", id, from))
+	if err != nil {
+		return Submission{}, err
+	}
+	before, err := heldByHand(tx, id)
+	if err != nil {
+		return Submission{}, err
+	}
+	if before {
+		err = takeUpRuns(tx, id)
+	} else {
+		// What a version from before the steps still had to tell is named by two columns.
+		err = addRuns(tx, was.FormID, id, !was.Notified, was.ChatOwed || !was.Notified && !was.ChatTold)
+	}
+	if err != nil {
+		return Submission{}, err
+	}
 	return scanHeld(tx.QueryRow(
 		"UPDATE submissions SET is_held = ?, read = 0, held_at = '', held_until = '', unread_text = 0, waits_until = '' "+
 			// One that nobody was told of is now to be told of.
