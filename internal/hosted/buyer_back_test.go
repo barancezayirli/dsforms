@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbfail"
+	"github.com/barancezayirli/formward/internal/hosted"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
 )
@@ -61,7 +62,11 @@ func TestWhatWasPaidIsThereWhateverIsRefused(t *testing.T) { // PAY-R7, PAY-AC8,
 	for part := range parts {
 		t.Run([]string{"one half", "the other"}[part], func(t *testing.T) {
 			t.Parallel()
-			atTheTill(t, func(t *testing.T, b *buyer) {
+			// A page that says that it is being confirmed has Stripe asked beside it. Stripe takes a moment, and
+			// so that comes after the page, which is of the plan as it was: or it would be a matter of chance
+			// what the page asks, and how much.
+			moment := func(is hosted.Till) hosted.Till { return slowly{is, time.Millisecond} }
+			atTheTillOf(t, moment, func(t *testing.T, b *buyer) {
 				b.twoWait()
 				p := b.ofStripe("PAY-R7", b.goesOn(ada, "small"))
 				b.paysOn(p)

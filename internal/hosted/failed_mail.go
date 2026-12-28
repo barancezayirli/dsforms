@@ -163,17 +163,24 @@ const (
 	paidBackLeftOpen = "A plan whose month was paid back was to end, and an open invoice could not be closed."
 	billLeftOpen     = "A subscription was ended, and an open invoice of it could not be closed."
 	creditLeft       = "A plan has ended. A credit for what it was charged too much stays on the customer's balance at Stripe."
-	lateLeftOver     = "A plan has ended. What was paid for it since was not all given back, or an open invoice not closed."
+	lateLeftOver     = "A plan has ended. What was paid for it since was not all given back."
+)
+
+// What of a subscription is refused: whoever runs the service is told once of each.
+const (
+	theBill   = "bill"
+	theMoney  = "money"
+	theCredit = "credit"
 )
 
 // byHandOwed begins the note of an email that whoever runs the service is still to have.
 const byHandOwed = "owed by hand/"
 
 // leaveToRunner notes that Stripe refuses something for good, so that whoever runs the service is told
-// once of each such thing of a subscription. The note comes first and the email is owed: with the mail server away
+// once of each such thing of a subscription, in whichever words. The note comes first and the email is owed: with the mail server away
 // nothing of it is asked of Stripe again.
-func (b *Background) leaveToRunner(organization, subscription, what string) error {
-	note := strings.Join([]string{byHandOwed + subscription, organization, what}, "\n")
+func (b *Background) leaveToRunner(organization, subscription, thing, what string) error {
+	note := strings.Join([]string{byHandOwed + subscription + "/" + thing, organization, what}, "\n")
 	if err := b.o.Main.NoteWarned(note); err != nil {
 		return err
 	}
@@ -193,13 +200,13 @@ func (b *Background) tellByHand() {
 		if len(parts) != 3 {
 			continue
 		}
-		subscription, organization, what := parts[0], parts[1], parts[2]
+		refusal, organization, what := parts[0], parts[1], parts[2] // refusal is the subscription and the thing
 		o, err := b.o.Main.Organization(organization)
 		if err != nil && !errors.Is(err, service.ErrNotFound) {
 			b.say("the emails about what Stripe refuses", "", err)
 			return
 		}
-		if !b.once("refused/"+subscription+"/"+what, func() bool {
+		if !b.once("refused/"+refusal, func() bool {
 			return b.toRunner("the email about what Stripe refuses", refusedEmail(o.Name, organization, what))
 		}) {
 			return

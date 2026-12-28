@@ -312,6 +312,9 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 	if err != nil {
 		return false, err
 	}
+	if moved, err := b.another(organization, sub); err != nil || moved {
+		return false, err
+	}
 	if b.outdated(change, sub) {
 		log.Printf("organization %s: a change of the plan out of a copy is dropped, since something newer may hold", organization)
 		return over()

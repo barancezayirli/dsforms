@@ -94,7 +94,7 @@ func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 
 	days, err := o.Store.Waiting(access.AllForms())
 	missing("what waits", err)
-	box, whole := o.Waiting(r, o.Store.Tally, days)
+	box, whole := o.WaitingFor(asking, o.Store.Tally, days)
 	d.Degraded = d.Degraded || !whole
 	switch {
 	case box != nil:
