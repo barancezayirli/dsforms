@@ -22,7 +22,7 @@ type DigestMailer interface {
 
 // DigestStore is what the quarantine digest needs from storage.
 //
-// Read-only. The digest reports what is held; MarkNotified and the restore path
+// Read-only. The digest reports what is held; the restore path
 // belong to the operator acting on the screen, not to the mail that tells them
 // to look.
 type DigestStore interface {

@@ -276,15 +276,6 @@ func classifyMarkSpamMiss(q dbconn.ExecQuerier, id string) error {
 	return missed(q, id, "already held", "classifying a failed mark")
 }
 
-// MarkNotified records that a restored submission's withheld notification has
-// been sent, so a second restore cannot send it twice.
-func (s *Store) MarkNotified(id string) error {
-	if _, err := s.conn().Exec("UPDATE submissions SET notified = 1, sending_until = '' WHERE id = ? AND "+arrived, id); err != nil {
-		return fmt.Errorf("mark notified: %w", err)
-	}
-	return nil
-}
-
 // DeleteHeld permanently removes held submissions and reports how many rows
 // actually went. The is_held = 1 guard scopes the delete to the quarantine
 // queue: an accepted submission's id arriving on this path is either a bug or

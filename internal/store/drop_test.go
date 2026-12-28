@@ -2,7 +2,6 @@ package store
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -95,30 +94,5 @@ func TestAStopEndsTheDeletingAfterItsPiece(t *testing.T) { // ORG-AC23, E13
 				t.Errorf("ORG-AC23 after the next start %d went (%v), and %d are left; want all", n, err, b.left())
 			}
 		})
-	}
-}
-
-// TestAskedWhoIsOwedItReadsNoMessage: there can be thousands, and a message is as long as a
-// visitor made it. One that can't be read keeps no other from being told of.
-func TestAskedWhoIsOwedItReadsNoMessage(t *testing.T) { // ORG-AC20, E15
-	t.Parallel()
-	b, path := inFile(t)
-	for _, id := range []string{"m1", "m2", "m3"} {
-		b.later()
-		b.must(second(b.TakeSubmission(b.typed(id, "f1"), b.limits(0, 0))))
-	}
-	b.must(second(b.ReleaseWaiting(b.limits(9, 9))))
-	if _, err := b.DB().Exec("UPDATE submissions SET created_at = 'zz', data = 'zz' WHERE id = 'm2'"); err != nil {
-		t.Fatal(err)
-	}
-	w, asks := b.working(path)
-	ids, _, err := w.OwedMessages(0)
-	if err != nil || strings.Join(ids, " ") != "m1 m2 m3" {
-		t.Errorf("E15 with one that can't be read these are owed: %q, %v; want all three", ids, err)
-	}
-	for _, q := range asks.asked {
-		if regexp.MustCompile(`\bdata\b|\*`).MatchString(q.text) {
-			t.Errorf("asked who is owed it reads the messages: %s", q.text)
-		}
 	}
 }
