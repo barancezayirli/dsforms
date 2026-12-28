@@ -60,6 +60,35 @@ func TestACardPaysWhenNobodyComesBack(t *testing.T) { // PAY-AC28, PAY-R14
 	}
 }
 
+// TestTheCustomersCardPaysAMissingMonth, where the plan has none of its own: it is tried on the seventh
+// day like any other, and another one that the customer chooses as soon as it is found.
+func TestTheCustomersCardPaysAMissingMonth(t *testing.T) { // T31, PAY-AC28, PAY-R12, PAY-R14, design E11
+	t.Parallel()
+	for _, told := range []bool{true, false} {
+		t.Run(fmt.Sprint("told ", told), func(t *testing.T) {
+			t.Parallel()
+			s, r := opensAt(t, 1, firstTry.AddDate(0, 0, -9))
+			customer, subscription := s.buys(0, "small", "mail")
+			s.stripe.Chooses(customer, stripetest.Refused)
+			s.stripe.RemovesOwn(subscription)
+			s.hears(r)
+			r.minute()
+			s.at(firstTry.Add(5 * time.Minute))
+			s.hears(r)
+			r.minute()
+			s.goesOnTo(r, firstTry.Add(6*day))
+			s.is("PAY-R14 before the seventh day the cards were", s.cards(customer), "4242, 0341 no")
+			s.goesOnTo(r, firstTry.Add(9*day))
+			s.is("PAY-R12 after it the cards were", s.cards(customer), "4242, 0341 no, 0341 no")
+			s.stripe.Chooses(customer, stripetest.Slow)
+			s.finds(r, told)
+			s.is("PAY-AC28 with another one the cards were", s.cards(customer), "4242, 0341 no, 0341 no, 7726")
+			s.stillHas("PAY-AC28 with another one", subscription)
+			s.toldOwners("PAY-AC28 all the while", toEach(didNotGo, "zz-ada")...)
+		})
+	}
+}
+
 // TestACardIsTriedBeforeThePlanIsEnded: it was chosen in the last hours, its news was lost, and no
 // night came between. The look that would end the plan finds it. If the bank says no, it ends.
 func TestACardIsTriedBeforeThePlanIsEnded(t *testing.T) { // PAY-AC27, PAY-AC28, design E22

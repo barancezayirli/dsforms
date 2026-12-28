@@ -148,7 +148,35 @@ func summary(s *stripe.Subscription) pay.Subscription {
 		}
 	}
 	out.Waiting = waiting(s)
+	out.Card, out.Method = chargedTo(s)
 	return out
+}
+
+// theirCard is the method that the customer of a subscription has chosen, for a call that reads
+// that customer with it (https://docs.stripe.com/api/customers/object#customer_object-invoice_settings).
+const theirCard = "customer.invoice_settings.default_payment_method"
+
+// chargedTo is the way of paying that Stripe charges a subscription to: its own, and where it has
+// none the one that its customer has chosen
+// (https://docs.stripe.com/api/subscriptions/object#subscription_object-default_payment_method).
+// One that was removed is still named for a while, with nobody whose it is, and is none (tried at
+// the test account on 2026-12-25 and 2026-12-28). Both have to be expanded.
+func chargedTo(s *stripe.Subscription) (card pay.Card, method string) {
+	ways := []*stripe.PaymentMethod{s.DefaultPaymentMethod}
+	if s.Customer != nil && s.Customer.InvoiceSettings != nil {
+		ways = append(ways, s.Customer.InvoiceSettings.DefaultPaymentMethod)
+	}
+	for _, m := range ways {
+		if m == nil || m.Customer == nil {
+			continue
+		}
+		card.Kind = string(m.Type)
+		if m.Card != nil {
+			card.Brand, card.Last4 = string(m.Card.Brand), m.Card.Last4
+		}
+		return card, m.ID
+	}
+	return pay.Card{}, ""
 }
 
 // waiting is a change that begins once it is paid. Stripe names only what changes.
@@ -196,7 +224,7 @@ func (c *Client) retrieve(ctx context.Context, id string) (*stripe.Subscription,
 		return nil, noSuch("subscription")
 	}
 	params := &stripe.SubscriptionRetrieveParams{}
-	for _, one := range []string{"items.data.price.product", "default_payment_method", "latest_invoice", "schedule"} {
+	for _, one := range []string{"items.data.price.product", "default_payment_method", theirCard, "latest_invoice", "schedule"} {
 		params.AddExpand(one)
 	}
 	s, err := c.sc.V1Subscriptions.Retrieve(ctx, id, params)
@@ -462,14 +490,6 @@ func (c *Client) subscription(ctx context.Context, id string) (_ pay.Subscriptio
 			return pay.Subscription{}, "", err
 		}
 		out.Next, out.NextAt = append(out.Next, p), at
-	}
-	// A card that was removed is still named by the subscription, with nobody whose it is
-	// (tried at the test account on 2026-12-25).
-	if m := s.DefaultPaymentMethod; m != nil && m.Customer != nil {
-		out.Card.Kind, out.Method = string(m.Type), m.ID
-		if m.Card != nil {
-			out.Card.Brand, out.Card.Last4 = string(m.Card.Brand), m.Card.Last4
-		}
 	}
 	last, err := c.latest(ctx, s.ID)
 	if err != nil {
@@ -1001,8 +1021,8 @@ func (c *Client) paid(ctx context.Context, have known, customer, subscription st
 // Subscriptions are those of a customer, and with "" all of ours there are, the ended ones too:
 // one page of Stripe's list, and in next where the one after it begins, "" after the last.
 // after is "" for the first page. A page can be empty and have a next: Stripe's list has those of
-// others on the account too. Payments, Open and Card are left out, and of a price in Next all but
-// its id: Subscription has them.
+// others on the account too. Payments and Open are left out, and of a price in Next all but its
+// id: Subscription has them.
 func (c *Client) Subscriptions(ctx context.Context, customer, after string) (some []pay.Subscription, next string, err error) {
 	return c.page(ctx, customer, after, func(organization string) bool { return organization != "" })
 }
@@ -1047,6 +1067,8 @@ func (c *Client) page(ctx context.Context, customer, after string, keep func(org
 	params.Limit, params.Single = stripe.Int64(pageSize), true
 	params.AddExpand("data.latest_invoice")
 	params.AddExpand("data.schedule")
+	params.AddExpand("data.default_payment_method")
+	params.AddExpand("data." + theirCard)
 	list := c.sc.V1Subscriptions.List(ctx, params)
 	all, err := whole(ctx, list)
 	if err != nil {
