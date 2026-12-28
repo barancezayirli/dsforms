@@ -881,3 +881,25 @@ func TestWhatWasSentIsWrittenHoweverTheWriteFails(t *testing.T) { // ACT-AC14, A
 		})
 	}
 }
+
+// TestWhatFailedIsWrittenOnceWhereTheWriteFailsAtOnce: to do that again harms nobody, and what fails at once is
+// not mended by asking. The claim ends, and it is tried again.
+func TestWhatFailedIsWrittenOnceWhereTheWriteFailsAtOnce(t *testing.T) { // ACT-AC14, E5
+	t.Parallel()
+	atTheBench(t, func(t *testing.T, b *bench) {
+		b.has("f1", mailTo)
+		b.comes("f1", "m1")
+		b.answers(func(_ context.Context, c call) steps.Outcome {
+			if c.nth == 1 {
+				b.refusing.Store(time.Now().Add(9 * time.Minute).UnixNano())
+				return steps.Outcome{Is: steps.Failed, Said: "Zz", Err: errors.New("no answer")}
+			}
+			return done
+		})
+		b.Message("m1")
+		support.Passes(8 * time.Minute)
+		b.is("E5 in eight minutes it was written", b.refused.Load(), 1)
+		b.passes(20 * time.Minute)
+		b.is("E5 once the claim is over", b.ran("m1"), "email done 2")
+	})
+}

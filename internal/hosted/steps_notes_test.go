@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -531,4 +532,36 @@ func TestASignUpThatTheNightLetInIsWelcomedAfterAStop(t *testing.T) { // ORG-AC2
 	}
 	f.welcomesAll()
 	f.hasTold("ORG-AC20 after the start", welcomed("s1", "s2", "s3")...)
+}
+
+// TestAConfirmationThatFailedIsLeftToTheNight: it keeps no note, or its organization would be opened for it
+// every minute of the day, and nothing be sent.
+func TestAConfirmationThatFailedIsLeftToTheNight(t *testing.T) { // ORG-AC20, ORG-AC30, ACT-AC14, E58
+	t.Parallel()
+	f := signedUp(t)
+	refuses := true
+	var tried atomic.Int64
+	f.answers(func(string) error {
+		tried.Add(1)
+		if refuses {
+			return errors.New("the mail server is away")
+		}
+		return nil
+	})
+	r := f.starts(setup{})
+	r.Round(context.Background())
+	r.settled()
+	f.is("ORG-AC20 the night let in", f.where(0), "s1 in, s2 in, s3 in")
+	f.is("ORG-AC20 confirmations that were tried", fmt.Sprint(tried.Load()), "3")
+	f.is("ORG-AC30 notes once each has failed", f.notes(), "0")
+	f.later(night.Add(store.SendingFor + time.Minute))
+	r.SendMail(context.Background())
+	r.settled()
+	f.is("ORG-AC20 by day there were tried", fmt.Sprint(tried.Load()), "3")
+	refuses = false
+	f.later(night.Add(day))
+	r.Round(context.Background())
+	r.settled()
+	f.is("ORG-AC20 the next night there were tried", fmt.Sprint(tried.Load()), "6")
+	f.is("ORG-AC30 notes after that", f.notes(), "0")
 }
