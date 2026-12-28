@@ -128,11 +128,14 @@ type Background struct {
 
 	mu      sync.Mutex
 	looking map[string]bool // that a look is telling now
-	// stepping are those whose steps are being done by a round.
-	stepping map[string]bool
-	senders  map[string]*broadcaster.Worker // of the organizations that are open
-	sending  map[string]bool                // that have emails to send now
-	failed   map[string]string              // what the log said last of each that fails
+	// stepping are those whose steps are being done by a round, each with one of
+	// steppingPlaces. beginning says that a round is still at beginning them.
+	stepping       map[string]bool
+	steppingPlaces chan struct{}
+	beginning      bool
+	senders        map[string]*broadcaster.Worker // of the organizations that are open
+	sending        map[string]bool                // that have emails to send now
+	failed         map[string]string              // what the log said last of each that fails
 
 	// awaited is closed by the next look of an organization's sender, for whoever opened
 	// it for that look.
@@ -213,6 +216,7 @@ func NewBackground(o BackgroundOptions) *Background {
 		}})
 	}
 	b.o = o
+	b.steppingPlaces = make(chan struct{}, b.mostSending())
 	return b
 }
 
@@ -706,15 +710,42 @@ func counting(count *handler.Count) steps.Noted {
 }
 
 // stepsToDo opens each organization that has a note of a step whose time has come, and does
-// what is due there, each beside the others.
+// what is due there, each beside the others. It returns at once. There can be thousands of
+// notes: no more are begun than may be open for work like this, the longest due first.
 func (b *Background) stepsToDo(ctx context.Context) {
 	due, err := b.o.Main.StepsToDo()
 	if err != nil {
 		log.Printf("steps that are due: %v", err)
 		return
 	}
+	if len(due) == 0 {
+		return
+	}
+	b.mu.Lock()
+	at := b.beginning
+	b.beginning = true
+	b.mu.Unlock()
+	if at {
+		return // the next look takes what this one does not come to
+	}
+	b.o.Work.Go("", func() {
+		defer func() {
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			b.beginning = false
+		}()
+		b.beginSteps(ctx, due)
+	})
+}
+
+// beginSteps begins the steps of each note as there is a place for it.
+func (b *Background) beginSteps(ctx context.Context, due []service.DueNote) {
 	for _, note := range due {
 		id := note.Organization
+		select {
+		case b.steppingPlaces <- struct{}{}:
+		case <-b.o.Work.Stopping():
+		}
 		if ctx.Err() != nil {
 			return
 		}
@@ -723,10 +754,12 @@ func (b *Background) stepsToDo(ctx context.Context) {
 		b.stepping[id] = true
 		b.mu.Unlock()
 		if at {
+			<-b.steppingPlaces
 			continue
 		}
 		b.o.Work.Go("", func() {
 			defer func() {
+				<-b.steppingPlaces
 				b.mu.Lock()
 				defer b.mu.Unlock()
 				delete(b.stepping, id)
