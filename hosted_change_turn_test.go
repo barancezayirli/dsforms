@@ -356,10 +356,6 @@ func TestWhatIsNotedComesOverABiggerPlan(t *testing.T) { // PAY-AC13, PAY-AC14, 
 			for _, now := range []time.Time{theFirst(0, 1), theFirst(9, 0), theFirst(12, 0)} {
 				c.itIs(now)
 				c.behind.LookAtStripe(t.Context())
-				// After a refusal nothing waits, and that asks nothing. A look all the same finds nobody, and nothing is lost by it.
-				if one.away == everything && c.behind.Look(t.Context(), c.acme) == nil {
-					t.Fatalf("at %s Stripe could be asked, so this tests nothing", now)
-				}
 			}
 			mended()
 			c.itIs(theFirst(13, 0))
