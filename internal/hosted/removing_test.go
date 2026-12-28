@@ -172,7 +172,11 @@ func paidBy(t testing.TB, organizations, payers, ends int) *shop {
 	for n, id := range s.ids { // once nobody looks any more what the plan has room for
 		s.comes(n, 2, march.Add(-time.Hour), "m1", "s1", "m2")
 		s.holds(n, march.Add(-time.Hour), store.Allow(march, 9, 9, theirDays), "h1")
-		s.must(r.files.Ask(id, s.ada))
+		// As if each had been asked for at another time: one person has so many at one moment (P1).
+		_, _, err := r.base.AskExport(id, s.ada)
+		s.must(err)
+		_, err = r.files.Of(id)
+		s.must(err)
 	}
 	r.settled()
 	r.stops()
