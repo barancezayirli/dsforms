@@ -362,53 +362,6 @@ func TestUpgradeFromPreQuarantineSchema(t *testing.T) {
 
 }
 
-// TestMarkNotifiedRecordsDelivery covers the column directly.
-//
-// It was reachable only through the restore handler, and not really even there:
-// a message is given back while it is held alone, so a second restore finds
-// none and the handler bails before the !sub.Notified guard. The
-// idempotency test therefore proved the is_held guard, not the notified column,
-// and would have passed identically with MarkNotified as a no-op.
-//
-// The flag means "the withheld notification was actually delivered", which is
-// why the restore path sets it only after a successful send.
-func TestMarkNotifiedRecordsDelivery(t *testing.T) {
-	t.Parallel()
-	s := mustNew(t)
-	if err := s.CreateForm(Form{ID: "f1", Name: "Contact"}); err != nil {
-		t.Fatalf("CreateForm: %v", err)
-	}
-
-	now := time.Now().UTC()
-	if _, err := s.TakeHeldSubmission(heldFixture("h1", "f1", 8, now), 8, 6, nil, NoLimit()); err != nil {
-		t.Fatalf("TakeHeldSubmission: %v", err)
-	}
-
-	// A held submission has notified = 0: that is the whole point of holding it.
-	held, err := s.GetHeldSubmission("h1")
-	if err != nil {
-		t.Fatalf("GetHeldSubmission: %v", err)
-	}
-	if held.Notified {
-		t.Fatal("a held submission must not be marked notified")
-	}
-
-	if _, err := s.ReleaseHeld([]string{"h1"}, NoLimit()); err != nil {
-		t.Fatalf("ReleaseHeld: %v", err)
-	}
-	if err := s.MarkNotified("h1"); err != nil {
-		t.Fatalf("MarkNotified: %v", err)
-	}
-
-	got, err := s.GetSubmission("h1")
-	if err != nil {
-		t.Fatalf("GetSubmission: %v", err)
-	}
-	if !got.Notified {
-		t.Error("MarkNotified did not set the column")
-	}
-}
-
 // HeldCountForForm drives the "—" vs "0" distinction on the form detail page.
 func TestHeldCountForForm(t *testing.T) {
 	t.Parallel()

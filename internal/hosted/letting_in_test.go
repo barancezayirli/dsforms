@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -122,8 +123,8 @@ func TestWhatIsLetInAtOnceIsOneRelease(t *testing.T) { // ORG-AC20, ORG-R13
 		t.Run(how, func(t *testing.T) {
 			t.Parallel()
 			f := waiting(t, "m1", "s1")
-			// Of the many somebody was told before: to tell of each by itself is most of the work.
-			f.sql(0, "UPDATE submissions SET notified = 1 WHERE id = 'm1'")
+			// Nobody is told of the many: to tell of each by itself is most of the work.
+			f.sql(0, "DELETE FROM steps")
 			f.many(0, 4*store.Piece, "m1")
 			f.many(0, 2*store.Piece, "s1")
 			var asked atomic.Int64
@@ -258,7 +259,7 @@ func TestANoticeGoesWhereTheFormSaysNow(t *testing.T) { // ORG-AC20, ORG-R13, OR
 	f.comes(0, 0, night.Add(-day), ids...)
 	f.comes(0, 0, night.Add(-day), "s1", "s2")
 	f.by(func(m *service.Main) error { return support.HadBefore(m.DB(), f.ids[0], "new@people.example") })
-	f.sql(0, "UPDATE forms SET email_to = 'new@people.example', webhook_url = 'http://hook.example/new'")
+	f.sql(0, support.EmailTo("", "new@people.example"), support.ChatTo("", "slack", "http://hook.example/new"))
 	f.allows(0, 2*many)
 	f.starts(setup{}).looks()
 	f.hasTold("ORG-AC20 of what was let in", append(want, welcomed("s1", "s2")...)...)
@@ -280,7 +281,7 @@ func TestANoticeGoesWhereTheFormSaysNow(t *testing.T) { // ORG-AC20, ORG-R13, OR
 // without a confirmation, gets one after the message or sign-up was let in.
 func TestWhatHadNobodyToTellIsNotToldLater(t *testing.T) { // ORG-AC20, ORG-D15
 	t.Parallel()
-	const noEmail, noChat, noWords = "UPDATE forms SET email_to = ''", "UPDATE forms SET webhook_url = ''", "UPDATE waitlists SET confirm_subject = ''"
+	const noEmail, noChat, noWords = support.NoEmail, support.NoChat, "UPDATE waitlists SET confirm_subject = ''"
 	for name, tc := range map[string]struct {
 		without []string
 		want    []string
@@ -304,7 +305,7 @@ func TestWhatHadNobodyToTellIsNotToldLater(t *testing.T) { // ORG-AC20, ORG-D15
 				f.is("ORG-AC20 there is", f.where(0), "m1 in, s1 in")
 				f.hasTold("ORG-D15 with who was there to be told", tc.want...)
 				f.by(func(m *service.Main) error { return support.HadBefore(m.DB(), f.ids[0], "late@people.example") })
-				f.sql(0, "UPDATE forms SET email_to = 'late@people.example', webhook_url = 'http://hook.example/late'", "UPDATE waitlists SET confirm_subject = 'Late'")
+				f.sql(0, support.EmailTo("", "late@people.example"), support.ChatTo("", "slack", "http://hook.example/late"), "UPDATE waitlists SET confirm_subject = 'Late'")
 				f.allows(0, 6)
 				r.looks()
 				f.later(night.Add(day))
@@ -410,7 +411,8 @@ func TestANoticeThatNeverArrivesIsGivenUp(t *testing.T) { // ORG-AC20
 		tries[line]++
 		return errors.New("no such address")
 	})
-	// Each of the three, the email, the chat and the confirmation, was tried so many times.
+	// Each of the three, the email, the chat and the confirmation, was tried so many times, and
+	// the confirmation no more than an email that is no step.
 	tried := func(when string, want int) {
 		t.Helper()
 		mu.Lock()
@@ -418,6 +420,10 @@ func TestANoticeThatNeverArrivesIsGivenUp(t *testing.T) { // ORG-AC20
 		ways := 0
 		for line, n := range tries {
 			ways++
+			want := want
+			if strings.HasSuffix(line, " Welcome") {
+				want = min(want, mailedAtMost)
+			}
 			if n != want {
 				t.Errorf("ORG-AC20 %s %q was tried %d times, want %d", when, line, n, want)
 			}
@@ -430,22 +436,27 @@ func TestANoticeThatNeverArrivesIsGivenUp(t *testing.T) { // ORG-AC20
 	r := f.starts(setup{})
 	r.looks()
 	tried("at once", 1)
-	three, when := regexp.MustCompile(`\b3\b`), regexp.MustCompile(`\d+/\d+/\d+ \d+:\d+:\d+`)
-	var said []string // by the log of each night, without the time
-	for n, want := range []int{2, 3, 3, 3} {
+	counts := regexp.MustCompile(`to be tried again (\d+), given up (\d+)`)
+	var said []string // by the log of each night
+	for n, want := range []int{2, 3, 4, 5, 5, 5} {
 		f.later(f.now().Add(day))
-		said = append(said, when.ReplaceAllString(ownprocess.Logged(r.round), ""))
+		night := ownprocess.Logged(r.round)
+		if is := counts.FindStringSubmatch(night); is != nil {
+			night = is[1] + " again, " + is[2] + " given up"
+		}
+		said = append(said, night)
 		tried(fmt.Sprint("after round ", n+1), want)
 	}
-	// The three are counted in the night that gives them up, in other words than those that
-	// are tried again, and in no later one.
-	if !three.MatchString(said[1]) || said[1] == said[0] || three.MatchString(said[2]+said[3]) {
-		t.Errorf("ORG-AC20 the log of four nights is %q, want the three that are given up counted in the second", said)
+	// Those that are given up are counted in the night that does so, in other words than those
+	// that are tried again, and in no later one: the confirmation in the second, the two steps in
+	// the fourth.
+	if want := []string{"3 again, 0 given up", "2 again, 1 given up", "2 again, 0 given up", "0 again, 2 given up", "0 again, 0 given up", "0 again, 0 given up"}; !slices.Equal(said, want) {
+		t.Errorf("ORG-AC20 the log of six nights is %q, want %q", said, want)
 	}
 }
 
-// TestEachKindOfEmailIsTriedThreeTimes: a message, its chat, a sign-up and the email of a limit
-// are tried at once, by the next two nights, and never again. An invite and the links of an
+// TestEachKindOfEmailIsTriedThreeTimes, and a step of a message five times: a message, its chat,
+// a sign-up and the email of a limit are tried at once, by the next nights, and never again. An invite and the links of an
 // account go out when somebody asks for them, and are no work of the nights.
 func TestEachKindOfEmailIsTriedThreeTimes(t *testing.T) { // ORG-AC20, ORG-AC24
 	t.Parallel()
@@ -472,7 +483,11 @@ func TestEachKindOfEmailIsTriedThreeTimes(t *testing.T) { // ORG-AC20, ORG-AC24
 	r.takes(0, "m2") // of which the owner is told
 	for night := range triedAtMost + 2 {
 		for _, kind := range kinds {
-			want := min(night+1, triedAtMost)
+			most := mailedAtMost
+			if kind == "a message" || kind == "its chat" {
+				most = triedAtMost
+			}
+			want := min(night+1, most)
 			if mu.Lock(); tried[kind] != want {
 				t.Errorf("ORG-AC20 %s was tried %d times after %d nights, want %d", kind, tried[kind], night, want)
 			}

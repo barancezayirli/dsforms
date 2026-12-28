@@ -289,7 +289,9 @@ func TestAnUpgradeGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, GRD-R
 		return slices.DeleteFunc(slices.Clone(is), func(one string) bool { return slices.Contains(was, one) })
 	}
 	want := []string{
-		"forms.came_in",
+		"forms.came_in", "forms.steps_made",
+		"runs.claimed_until", "runs.ended_at", "runs.id", "runs.kind", "runs.not_before", "runs.place", "runs.said", "runs.state", "runs.step_id", "runs.submission_id", "runs.tries", "runs.why",
+		"steps.fields", "steps.form_id", "steps.id", "steps.is_on", "steps.kind", "steps.place", "steps.target",
 		"submissions.chat_notice", "submissions.chat_tries", "submissions.chat_until", "submissions.held_until",
 		"submissions.send_tries", "submissions.sending_until", "submissions.unread_text", "submissions.waits_until",
 		"tally.accepted", "tally.held", "tally.month",
@@ -306,14 +308,20 @@ func TestAnUpgradeGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, GRD-R
 	now := openRead(t, after)
 	for _, one := range gained {
 		table, column, _ := strings.Cut(one, ".")
+		if table == "steps" || one == "forms.steps_made" {
+			continue // what each form's settings were made of (upgrade_steps_test.go)
+		}
 		if n := value(t, now, "SELECT count(*) FROM "+table+" WHERE coalesce("+column+", '') NOT IN ('', 0, '0')"); n != "0" {
 			t.Errorf("ORG-AC29 %s is filled in %s rows", one, n)
 		}
 	}
 	was := slices.DeleteFunc(since(others(before), others(after)), func(one string) bool { return strings.Contains(one, " sqlite_autoindex_") }) // a key's, which its table brings
 	if want := []string{
+		"index idx_runs_waiting on runs",
+		"index idx_steps_form_id on steps",
 		"index idx_submissions_waiting on submissions",
 		"index idx_waitlist_entries_email on waitlist_entries", // phase 1: one person, however the address is written
+		"index idx_waitlist_entries_owed on waitlist_entries",  // phase 4: the next that is due is asked often
 		"index idx_waitlist_entries_waiting on waitlist_entries",
 	}; !slices.Equal(was, want) {
 		t.Errorf("ORG-AC29 it gained %q beside the columns, want %q", was, want)

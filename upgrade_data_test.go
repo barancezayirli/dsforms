@@ -70,6 +70,8 @@ var columnsSince = map[string]string{
 	// What waited and was let in: an install has none.
 	"forms.came_in":     "came_in = ''",
 	"waitlists.came_in": "came_in = ''",
+	// Its settings are steps (upgrade_steps_test.go).
+	"forms.steps_made": "steps_made = 1",
 }
 
 func inPlace(old *oldInstall, condition string) string {

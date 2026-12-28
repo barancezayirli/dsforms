@@ -22,10 +22,10 @@ import (
 var inTheFile = map[string]struct{ sheet, column, stored, says string }{
 	"forms.id":             {"forms.csv", "id", "", "zz-form"},
 	"forms.name":           {"forms.csv", "name", "zz name", "zz name"},
-	"forms.email_to":       {"forms.csv", "notifies", "zz@notify.example", "zz@notify.example"},
-	"forms.redirect":       {"forms.csv", "redirect", "https://zz.example", "https://zz.example"},
-	"forms.webhook_url":    {"forms.csv", "webhook", "https://zz-left-out.example", "set"}, // that there is one, and never which
-	"forms.webhook_format": {"forms.csv", "webhook_format", "discord", "discord"},
+	"forms.email_to":       {"forms.csv", "notifies", "", "zz@notify.example"},
+	"forms.redirect":       {"forms.csv", "redirect", "", "https://zz.example"},
+	"forms.webhook_url":    {"forms.csv", "webhook", "", "set"}, // that there is one, and never which
+	"forms.webhook_format": {"forms.csv", "webhook_format", "", "discord"},
 	"forms.created_at":     {"forms.csv", "created_at", "2031-01-02 03:04:05", "2031-01-02T03:04:05Z"},
 	"forms.spam_threshold": {"forms.csv", "spam_threshold", "8", "8"},
 
@@ -84,10 +84,15 @@ var inTheFile = map[string]struct{ sheet, column, stored, says string }{
 const (
 	onItsWay = "how far the program is with a notice that is to be sent"
 	forWaits = "of what waits the file has the number alone"
+	ofAStep  = "the first of each kind is in forms.csv, as the settings it was made of were (ACT-AC8)"
 )
 
 var notInTheFile = map[string]string{
 	"forms.came_in": onItsWay, "waitlists.came_in": onItsWay,
+	"forms.steps_made": "whether the program made steps of the settings",
+	"steps.id":         ofAStep, "steps.form_id": ofAStep, "steps.place": ofAStep, "steps.kind": ofAStep, "steps.is_on": ofAStep, "steps.target": ofAStep, "steps.fields": ofAStep,
+	"runs.id": onItsWay, "runs.submission_id": onItsWay, "runs.step_id": onItsWay, "runs.kind": onItsWay, "runs.place": onItsWay, "runs.state": onItsWay, "runs.why": onItsWay,
+	"runs.tries": onItsWay, "runs.not_before": onItsWay, "runs.claimed_until": onItsWay, "runs.said": onItsWay, "runs.ended_at": onItsWay,
 	"submissions.is_held":     "which of the files a message stands in",
 	"submissions.unread_text": "of a held one over the plan the file has the number alone",
 	"submissions.waits_until": forWaits, "waitlist_entries.waits_until": forWaits,
@@ -109,7 +114,7 @@ var ofTheMain = map[string]string{
 	"subscriptions": "of the plan, and how Stripe knows it", "changes": "of the plan, while a change is unfinished", "stopped_extras": "of the plan", "checkouts": "what Stripe is asked with, while a payment page is open",
 	"missing_payments": "what the service has to do", "payment_emails": "what the service has to do",
 	"second_subscriptions": "a payment too many that is paid back, which Stripe has among its payments", "stripe_news": "what the service has to do",
-	"emails_used": "of the plan", "limit_emails": "of the plan", "to_look_at": "what the service has to do", "mail_due": "what the service has to do",
+	"emails_used": "of the plan", "limit_emails": "of the plan", "to_look_at": "what the service has to do", "mail_due": "what the service has to do", "steps_due": "what the service has to do",
 	"api_tokens": "it lets an agent in", "oauth_auth_codes": "it lets an app in", "oauth_grants": "it lets an app in", "exports": "of these files themselves",
 }
 
@@ -172,6 +177,8 @@ func TestEachColumnStandsWhereTheListSays(t *testing.T) { // PAY-AC34
 	t.Parallel()
 	o := newOffice(t)
 	o.form(o.own, "zz-form", "Contact")
+	o.must(o.own.UpdateForm(store.Form{ID: "zz-form", Name: "Contact", EmailTo: "zz@notify.example", Redirect: "https://zz.example",
+		WebhookURL: "https://zz-left-out.example", WebhookFormat: "discord"}))
 	o.accepts(o.own, "zz-form", "zz-message", time.Hour, map[string]string{"zz-field": "x"})
 	o.holds(o.own, "zz-form", "zz-held", time.Hour, map[string]string{"zz-field": "x"}, store.NoLimit())
 	_, err := o.own.AddFilterRule(screen.KindBlock, screen.TypeKeyword, "casino", "")

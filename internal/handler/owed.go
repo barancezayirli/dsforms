@@ -1,31 +1,20 @@
 package handler
 
 import (
+	"context"
 	"errors"
-	"fmt"
-	"log"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/letter"
-	"github.com/barancezayirli/formward/internal/safe"
+	runs "github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
 )
 
-// What a message that was given back or let in is still to be told of, and the telling of
-// it. Whoever gives one back and the hosted service's night both send from here, and may
-// do so at one moment: each way of each message is claimed right before it is handed over,
-// and the claim alone decides whether it is still owed.
-
-// Notes is what the data keeps of what was told of a message.
-type Notes interface {
-	ClaimMessage(id string, way store.Way, now time.Time, tried int) (store.Submission, bool, error)
-	Unclaim(id string, way store.Way) error
-	MarkNotified(id string) error
-	MarkChatTold(id string) error
-	SendFailed(id string, way store.Way) (givenUp int, err error)
-}
+// What goes out by itself and is counted: the notices of messages, which internal/steps
+// sends, and the confirmations of sign-ups.
 
 // Count is what became of notices, for whoever wants to say it. A nil one counts nothing.
 // Sends that run beside each other may share one.
@@ -124,55 +113,6 @@ func (c *Count) GaveUp(n int) {
 	}
 }
 
-// Telling is whoever sends what messages are still to be told of.
-type Telling struct {
-	Work     *underway.Work
-	Log      string // begins the log line of a send that fails; "" writes none
-	Notifier Notifier
-	Webhook  WebhookSender
-	Notes    Notes
-	Count    *Count
-	now      func() time.Time // the clock that claims go by: NewTelling takes it
-
-	// Hosted says that a night sends again what failed: an attempt is counted, a way
-	// that nobody can be told by is not told later, and of a panic the log has the type
-	// alone.
-	Hosted bool
-	Tries  int // what failed more often than this is left
-
-	// Trouble is told what the data could not do. Nil writes it to the log.
-	Trouble func(error)
-}
-
-// NewTelling is t, with the clock that its claims go by. It is the one way to make a
-// Telling that can send, so that none goes by another clock than the night that sends again.
-func NewTelling(now func() time.Time, t Telling) Telling {
-	t.now = now
-	return t
-}
-
-// way is one of the ways in which a message is told of.
-type way struct {
-	of           store.Way
-	kind, called string
-	wanted       bool // the form says where, and there is something to send with
-	send         func(store.Form, store.Submission) error
-}
-
-// ways are the email and the webhook of a form. They are separate promises to the
-// operator, sent apart, so that a slow or dead server of one costs the other nothing.
-func ways(n Notifier, wh WebhookSender, form store.Form) []way {
-	email := way{of: store.ByEmail, kind: emailKind, called: "email", wanted: emails(n, form)}
-	chat := way{of: store.ByChat, kind: webhookKind, called: "webhook", wanted: chats(wh, form)}
-	if email.wanted {
-		email.send = n.SendNotification
-	}
-	if chat.wanted {
-		chat.send = wh.Send
-	}
-	return []way{email, chat}
-}
-
 // owes says which of the two a form has still to be told of a message that is held: what
 // giving it back would send. It is for the page to say so, and decides nothing that is sent.
 func owes(n Notifier, wh WebhookSender, form store.Form, sub store.Submission) (email, chat bool) {
@@ -180,85 +120,145 @@ func owes(n Notifier, wh WebhookSender, form store.Form, sub store.Submission) (
 		(sub.ChatOwed || !sub.Notified && !sub.ChatTold) && chats(wh, form)
 }
 
-// Owed is what goes out about a message that is in the inbox again, or at last: a send for
-// each way that it has still to be told by. Each hands over only what it can claim, so what
-// is read of sub here does no more than leave out what can't be claimed. Where a night sends
-// again, a way that nobody is there to be told by is noted as told right here.
-func (t Telling) Owed(form store.Form, sub store.Submission) (out []Outbound) {
-	for _, w := range ways(t.Notifier, t.Webhook, form) {
-		switch {
-		case w.of == store.ByEmail && sub.Notified, w.of == store.ByChat && !sub.ChatOwed:
-		case w.wanted:
-			out = append(out, Outbound{w.kind, func() { t.send(w, form, sub.ID) }})
-		case t.Hosted:
-			if _, mine := t.claim(w, sub.ID); mine {
-				t.told(w, sub.ID)
-			}
-		}
-	}
-	return out
-}
-
-func (t Telling) claim(w way, id string) (sub store.Submission, mine bool) {
-	sub, mine, err := t.Notes.ClaimMessage(id, w.of, t.now(), t.Tries)
-	if err != nil {
-		t.trouble(fmt.Errorf("claim the %s of submission %s: %w", w.called, id, err))
-	}
-	return sub, mine
-}
-
-// told notes that a way of a message is owed no more.
-func (t Telling) told(w way, id string) {
-	mark := t.Notes.MarkNotified
-	if w.of == store.ByChat {
-		mark = t.Notes.MarkChatTold
-	}
-	t.trouble(mark(id))
-}
-
-// send claims one way of one message, hands it over and notes what became of it.
-func (t Telling) send(w way, form store.Form, id string) {
-	sub, mine := t.claim(w, id)
-	if !mine {
-		return
-	}
-	err := safe.Error(func() error { return w.send(form, sub) })
-	var broke *safe.Panic
-	switch {
-	case errors.As(err, &broke):
-		log.Printf("panic in the %s of submission %s: %s\n%s", w.called, id, broke.Words(t.Hosted), broke.Stack)
-	case err != nil && !cutOff(err) && !notGiven(err) && t.Log != "":
-		log.Printf("%s: %s failed for submission %s: %s", t.Log, w.called, id, t.Work.Cleaned(err))
-	}
-	unclaim := func() error {
-		return HeldBack(err, Waiting{ID: id, Tried: t.Tries, Came: sub.CreatedAt}, func() error { return t.Notes.Unclaim(id, w.of) })
-	}
-	t.trouble(Answered(t.Work, w.kind, t.Count, err, unclaim,
-		func() error { t.told(w, id); return nil },
-		func() (int, error) {
-			if t.Hosted {
-				return t.Notes.SendFailed(id, w.of)
-			}
-			return 0, unclaim() // an install tries as often as it is asked
-		}))
-}
-
-// notGiven says that nothing was handed over, because of the plan.
-func notGiven(err error) bool { return errors.Is(err, ErrLeftOut) || errors.Is(err, ErrHeldBack) }
-
-func (t Telling) trouble(err error) {
-	switch {
-	case err == nil:
-	case t.Trouble != nil:
-		t.Trouble(err)
-	default:
-		log.Printf("note what was told: %v", err)
-	}
-}
-
 // Confirm sends the confirmation of a sign-up, in the words of its waitlist.
 func Confirm(m ConfirmationMailer, wl store.Waitlist, email, name string, position int) error {
 	subject, l := letter.ForWaitlist(wl.Name, wl.ConfirmSubject, wl.ConfirmBody,
 		letter.Person{Name: name, Email: email, Position: position})
 	return m.SendLetter(email, subject, l)
+}
+
+// What happens after a submit is done by internal/steps. This is what it is given to do it with:
+// whoever sends emails and notices here.
+
+// NewRunner is what does the runs of a data file with n and wh. A nil one of them is a kind that
+// is not done here. limits gives the clock, and is told of a try that is due where it keeps note
+// of those (NotesTries).
+func NewRunner(n Notifier, wh WebhookSender, data runs.Data, limits Limits, work *underway.Work, hosted bool) *runs.Runner {
+	r := &runs.Runner{Do: doers(n, wh), Data: data, Work: work, Now: limits.Now, Hosted: hosted}
+	if notes, is := limits.(NotesTries); is {
+		r.Later, r.Ran = notes.StepsDue, notes.Ran
+	}
+	if ends, is := limits.(Halts); is {
+		r.Halted = ends.Halted
+	}
+	return r
+}
+
+// Halts is a Limits of a data file that can be on its way out: once Halted says so, no further
+// step is begun.
+type Halts interface{ Halted() bool }
+
+// NotesTries is a Limits that keeps note that a step of a message is due, for a data file
+// that nobody may open by then.
+type NotesTries interface {
+	// StepsDue notes that a run is to be tried again then.
+	StepsDue(at time.Time)
+	// Coming notes it before a message is let in, and keeps the note until over is called:
+	// once the message is stored, or is not.
+	Coming(at time.Time) (over func())
+	// Ran takes the note away where nothing waits any more.
+	Ran()
+}
+
+// firstTry is how long after a message is let in the note says that something of it is to be
+// done, in case nobody lived to do it.
+const firstTry = time.Minute
+
+// noteTries has that noted before a message is let in. The caller defers over.
+func noteTries(limits Limits) (over func()) {
+	if notes, is := limits.(NotesTries); is {
+		return notes.Coming(limits.Now().Add(firstTry))
+	}
+	return func() {}
+}
+
+// runners holds the runner of a handler that was given none, made at its first use.
+type runners struct {
+	once sync.Once
+	made *runs.Runner
+}
+
+func (r *runners) of(given *runs.Runner, make func() *runs.Runner) *runs.Runner {
+	if given != nil {
+		return given
+	}
+	r.once.Do(func() { r.made = make() })
+	return r.made
+}
+
+// doers is who does each kind of step. One that does its own steps is asked, and any other is
+// given the form as it was before there were steps, with the target of the run.
+func doers(n Notifier, wh WebhookSender) map[string]runs.Doer {
+	all := map[string]runs.Doer{}
+	if n != nil {
+		if own, does := n.(runs.Doer); does {
+			all[string(store.StepEmail)] = own
+		} else {
+			all[string(store.StepEmail)] = mailDoer{n}
+		}
+	}
+	if wh != nil {
+		chat, does := wh.(runs.Doer)
+		if !does {
+			chat = chatDoer{wh}
+		}
+		for _, kind := range []store.StepKind{store.StepSlack, store.StepDiscord, store.StepWebhook} {
+			all[string(kind)] = chat
+		}
+	}
+	return all
+}
+
+// LeftOut is ErrLeftOut of a sender that says why it sends none.
+type LeftOut struct {
+	Reason store.Why
+	Said   string
+}
+
+func (l LeftOut) Error() string { return ErrLeftOut.Error() + ": " + l.Said }
+
+func (l LeftOut) Unwrap() error { return ErrLeftOut }
+
+// ContextNotifier is a Notifier whose sends can be ended: Within gives it for one send, which
+// the end of ctx ends.
+type ContextNotifier interface {
+	Within(ctx context.Context) Notifier
+}
+
+type mailDoer struct{ n Notifier }
+
+func (d mailDoer) Do(ctx context.Context, run store.Run, m runs.Message) runs.Outcome {
+	form := m.Form
+	form.EmailTo = run.Target
+	n := d.n
+	if ends, can := n.(ContextNotifier); can {
+		n = ends.Within(ctx)
+	}
+	err := n.SendNotification(form, m.Submission)
+	var left LeftOut
+	var until *HeldBackFor
+	switch {
+	case errors.As(err, &left):
+		return runs.Outcome{Is: runs.LeftOut, Why: left.Reason, Said: left.Said}
+	case errors.Is(err, ErrLeftOut):
+		return runs.Outcome{Is: runs.LeftOut, Why: store.WhyPlan, Said: "Not sent"}
+	case errors.Is(err, ErrHeldBack):
+		out := runs.Outcome{Is: runs.NotYet, Said: "Whether it may be sent can't be said"}
+		if errors.As(err, &until) {
+			out.After = func() { until.Owed(Waiting{ID: m.ID, Came: m.CreatedAt}) }
+		}
+		return out
+	}
+	return runs.Result(err)
+}
+
+type chatDoer struct{ wh WebhookSender }
+
+func (d chatDoer) Do(_ context.Context, run store.Run, m runs.Message) runs.Outcome {
+	form := m.Form
+	form.WebhookURL, form.WebhookFormat = run.Target, string(run.Kind)
+	if run.Kind == store.StepWebhook {
+		form.WebhookFormat = "generic"
+	}
+	return runs.Result(d.wh.Send(form, m.Submission))
 }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -459,7 +460,7 @@ func TestListFormsShowsAnAddressWithoutTheDotAtTheEnd(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, "read")
 	h.seed(t)
-	if _, err := h.store.DB().Exec("UPDATE forms SET email_to = 'me@example.com.'"); err != nil {
+	if _, err := h.store.DB().Exec(support.EmailTo("", "me@example.com.")); err != nil {
 		t.Fatal(err)
 	}
 	out := decode[listFormsOut](t, call(t, h.connect(t), "list_forms", nil))

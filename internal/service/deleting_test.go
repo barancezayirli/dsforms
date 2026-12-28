@@ -346,6 +346,7 @@ var ofNobody = map[string]string{
 	"leavers":               "organization_id",
 	"limit_emails":          "organization_id month kind bound claimed_until tries settled sent",
 	"mail_due":              "organization_id due note",
+	"steps_due":             "organization_id due note",
 	"members":               "organization_id role since used",
 	"notice_addresses":      "organization_id link_hash until sent_hash said_yes",
 	"oauth_auth_codes":      "code_hash client_id redirect_uri code_challenge resource scopes form_ids expires_at used_at grant_id organization_id",

@@ -52,6 +52,7 @@ var (
 	_ handler.TokensStore = organizationStore{}
 	_ mcpserver.Store     = organizationStore{}
 	_ handler.Limits      = (*ofservice.Limits)(nil)
+	_ handler.NotesTries  = (*ofservice.Limits)(nil)
 	_ organizationMember  = hostedMember{}
 	_ ofservice.Till      = (*stripepay.Client)(nil)
 	_ handler.OAuthStore  = organizationStore{}
@@ -385,7 +386,7 @@ func newDoor(d hostedDeps) *door {
 	h.behind = ofservice.NewBackground(ofservice.BackgroundOptions{Main: d.main, Orgs: h.orgs, Work: d.work, Now: d.now,
 		// As long as a night may take: the others of the night are done long before.
 		ComparingFor: time.Hour,
-		Webhook:      h.webhook, Accounts: h.accounts, Exports: h.exports, Till: d.till,
+		Webhook:      h.webhook, Accounts: h.accounts, Exports: h.exports, Till: d.till, Until: d.sending,
 		// Who left is off the forms at once, and at night where that failed or was cut off.
 		Nightly: []ofservice.Nightly{{Name: "who left", Do: func(_ context.Context, o *orgs.Org) error {
 			return ofservice.SettleLeavers(d.main, o.ID, o.Store)
@@ -489,6 +490,7 @@ func (h *hosting) ready(o *orgs.Org) error {
 	worker := newWorker(cfg, o.Store, o.Work, d.sendMailer)
 	h.behind.StartSender(o, worker)
 	d.worker, d.waitlists = worker, h.behind.Waitlists(o.ID, o.Store)
+	d.sending = h.sending
 	o.Serves = routes(d)
 	return nil
 }

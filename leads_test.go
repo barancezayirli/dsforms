@@ -17,6 +17,7 @@ import (
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/leadsto"
 	"github.com/barancezayirli/formward/internal/roles"
+	"github.com/barancezayirli/formward/internal/store"
 )
 
 // Where a browser is sent on by an address that came with a request or from a setting,
@@ -71,10 +72,15 @@ func TestAPostLeadsToAPlainAddressOrToThePageOfItsForm(t *testing.T) { // ORG-AC
 	owner, visitor := admin(t, r), newVisitor(t, r)
 	setTo := func(to string) {
 		t.Helper()
-		for _, table := range []string{"forms", "waitlists"} {
-			if _, err := s.DB().Exec("UPDATE "+table+" SET redirect = ?", to); err != nil {
-				t.Fatal(err)
-			}
+		_, err := s.DB().Exec("DELETE FROM steps WHERE kind = 'page'")
+		if err == nil && to != "" { // the page is checked, and the store takes any
+			_, err = s.AddStep(store.Step{FormID: "f1", Kind: store.StepPage, On: true, Target: to})
+		}
+		if err == nil {
+			_, err = s.DB().Exec("UPDATE waitlists SET redirect = ?", to)
+		}
+		if err != nil {
+			t.Fatal(err)
 		}
 	}
 	// leads sends to both, by each way out, and looks where the browser goes.

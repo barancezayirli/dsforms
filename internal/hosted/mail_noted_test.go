@@ -35,12 +35,12 @@ func ofEachKind() map[string]anEmail {
 		"a message after Not spam": {
 			before: func(f *folder) { f.holds(0, came, store.Allow(came, 9, 9, theirDays), "h1") },
 			goes:   func(r *running) { r.meets(0, "/picked", url.Values{"do": {"restore"}, "ids": {"h1"}}) },
-			owed:   "SELECT notified FROM submissions WHERE is_held = 0", done: "1",
+			owed:   "SELECT state FROM runs WHERE kind = 'email'", done: "done",
 		},
 		"a message that was let in": {
 			before: func(f *folder) { f.comes(0, 0, came, "m1") },
 			goes:   lookedAt,
-			owed:   "SELECT notified FROM submissions WHERE is_held = 0", done: "1",
+			owed:   "SELECT state FROM runs WHERE kind = 'email'", done: "done",
 		},
 		"a sign-up that was let in": {
 			before: func(f *folder) { f.comes(0, 0, came, "s1") },
@@ -89,7 +89,7 @@ func TestWhatBecameOfAnEmailIsNotedBeforeTheOwnersAreTold(t *testing.T) { // PAY
 			t.Run(kind+", and "+ends, func(t *testing.T) {
 				t.Parallel()
 				f := ofLimits(t, 1)
-				f.sql(0, "UPDATE forms SET webhook_url = ''")
+				f.sql(0, support.NoChat)
 				one.before(f)
 				f.hasEmails(0, 5) // and more messages, so there is something to look at
 				f.usedUp(0, 3)
@@ -130,7 +130,7 @@ func TestWhatIsLeftOutIsNotedWhileAnotherWrites(t *testing.T) { // PAY-AC18, PAY
 	t.Parallel()
 	one := ofEachKind()["a message after Not spam"]
 	f := newFolder(t, 1)
-	f.sql(0, "UPDATE forms SET webhook_url = ''")
+	f.sql(0, support.NoChat)
 	one.before(f)
 	f.hasEmails(0, 3)
 	f.usedUp(0, 3)
@@ -138,8 +138,8 @@ func TestWhatIsLeftOutIsNotedWhileAnotherWrites(t *testing.T) { // PAY-AC18, PAY
 	letGo := dbfail.HoldTurn(t, f.file(-1))
 	one.goes(r)
 	support.Comes(t, "that it is left out to be noted, while another writes to the main database", func() (any, bool) {
-		is := f.list(0, one.owed)
-		return is, is == one.done
+		is := f.list(0, "SELECT state || ' ' || why FROM runs WHERE kind = 'email'")
+		return is, is == "left_out used_up" // ACT-R7
 	})
 	letGo()
 	f.hasEmails(0, 9)

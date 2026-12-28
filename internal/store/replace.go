@@ -18,7 +18,7 @@ import (
 
 // restored are the tables that come from the copy, each after those it points to. What was
 // counted stays counted: tally is not among them (TestEveryColumnOfACopyIsKnown).
-var restored = []string{"forms", "submissions", "spam_signals", "filter_rules", "waitlists", "waitlist_entries", "broadcasts", "deliveries"}
+var restored = []string{"forms", "steps", "submissions", "runs", "spam_signals", "filter_rules", "waitlists", "waitlist_entries", "broadcasts", "deliveries"}
 
 // ErrNewer says that a copy has something that this version does not know.
 var ErrNewer = errors.New("it is of a newer version")
@@ -67,6 +67,8 @@ func (r Restoring) Usable(path string) error {
 // states are the numbers that a column that says where something stands can have. The words
 // of one are the schema's own, which refuses any other.
 var states = map[string][]int{
+	"forms.steps_made":              {0, 1},
+	"steps.is_on":                   {0, 1},
 	"submissions.read":              {0, 1},
 	"submissions.is_held":           {stateInbox, stateHeld, stateWaits},
 	"submissions.notified":          {0, 1},
@@ -160,6 +162,9 @@ func (r Restoring) CopyFrom(path string) error {
 // is held keeps that it was not told of, and is told of when somebody lets it in, as ever.
 func owesNothing(path string) (err error) {
 	if err := endWaitingEmails(path); err != nil {
+		return err
+	}
+	if err := endWaitingRuns(path); err != nil {
 		return err
 	}
 	db, _, err := dbconn.OpenFile(path)
@@ -285,8 +290,9 @@ func (r Restoring) Also(also Replacement) error {
 }
 
 func alsoDo(tx *sql.Tx, also Replacement) error {
-	stopped, err := stopSending(tx, func(f Form) bool {
-		return writesTo(f, also.Stop) || also.Known != nil && mailbox(f.EmailTo) != "" && !writesTo(f, also.Known)
+	stopped, err := stopSending(tx, func(address string) bool {
+		f := Form{EmailTo: address}
+		return writesTo(f, also.Stop) || also.Known != nil && mailbox(address) != "" && !writesTo(f, also.Known)
 	})
 	if err != nil {
 		return err

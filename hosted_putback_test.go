@@ -73,7 +73,7 @@ func TestTheOpenServiceGoesOnWithWhatWasPutBack(t *testing.T) { // ORG-AC31, ORG
 		t.Fatal(err)
 	}
 	for _, one := range []string{
-		"UPDATE submissions SET notified = 0, chat_notice = 1",
+		"UPDATE runs SET state = 'waits', tries = 0, ended_at = ''",
 		"UPDATE waitlist_entries SET confirm_owed = 1",
 		"INSERT INTO broadcasts (id, waitlist_id, subject, body) VALUES ('zz-b', 'w1', 'zz-owed', 'zz-owed')",
 		"INSERT INTO deliveries (id, broadcast_id, email) SELECT 'zz-d' || id, 'zz-b', email FROM waitlist_entries WHERE waitlist_id = 'w1'",

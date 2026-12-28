@@ -152,7 +152,7 @@ func TestAnOrganizationsDatabaseDoesTheWorkOfAnInstall(t *testing.T) { // ORG-AC
 	must(errors.Join(err, older.Close()))
 
 	s = openWork(t, path)
-	if f, err := s.GetForm("f1"); err != nil || f.Name != "Contact" || f.WebhookURL != "https://chat.example/a" || f.WebhookFormat != "" {
+	if f, err := s.GetForm("f1"); err != nil || f.Name != "Contact" || f.WebhookURL != "https://chat.example/a" || f.SentAs() != "generic" {
 		t.Errorf("ORG-AC29 opened again the form is %+v, %v", f, err)
 	}
 	if rules, err := s.ListFilterRules(); err != nil || len(rules) != 0 {

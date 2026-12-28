@@ -262,8 +262,8 @@ func TestAcceptedReadsCarryEveryColumn(t *testing.T) {
 	if _, err := s.ReleaseHeld([]string{"r1"}, NoLimit()); err != nil {
 		t.Fatalf("ReleaseHeld: %v", err)
 	}
-	if err := s.MarkNotified("r1"); err != nil {
-		t.Fatalf("MarkNotified: %v", err)
+	if _, err := s.DB().Exec("UPDATE submissions SET notified = 1 WHERE id = 'r1'"); err != nil {
+		t.Fatal(err)
 	}
 
 	find := func(subs []Submission) (Submission, bool) {

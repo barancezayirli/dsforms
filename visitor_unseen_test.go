@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"net/http"
@@ -14,6 +15,8 @@ import (
 	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/underway"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // TestWhatAPersonCannotSeeChangesNoAnswer: whatever is posted, the answer is the same to
@@ -23,10 +26,10 @@ import (
 func TestWhatAPersonCannotSeeChangesNoAnswer(t *testing.T) { // T14-7
 	t.Parallel()
 	box := postbox.Open(t)
-	passedOn := make(chan store.Submission, 1000)
+	passedOn, work := make(chan store.Submission, 1000), new(underway.Work)
 	r, s, _ := public(t, func(d *serverDeps) {
 		m := &mail.Mailer{Host: box.Host, Port: box.Port, From: "hello@boxworks.example", BaseURL: site}
-		d.mailer, d.sendMailer, d.webhook = m, m, noted(passedOn)
+		d.mailer, d.sendMailer, d.webhook, d.work = m, m, noted(passedOn), work
 	})
 	for _, f := range []store.Form{{ID: "f2", Name: "Shop"}, {ID: "f3", Name: "Shop", Redirect: "https://shop.example/thanks?from=form"}} {
 		f.EmailTo, f.WebhookURL = "owner@example.org", "https://chat.example/x"
@@ -49,6 +52,12 @@ func TestWhatAPersonCannotSeeChangesNoAnswer(t *testing.T) { // T14-7
 	reader := another(t, s)
 	written := func() (version int) {
 		t.Helper()
+		// What became of the steps of a message that was taken is written after its answer.
+		ctx, cancel := context.WithTimeout(t.Context(), support.Hangs)
+		defer cancel()
+		if left := work.Wait(ctx); len(left) > 0 {
+			t.Fatalf("after %v there is still under way: %v", support.Hangs, left)
+		}
 		if err := reader.QueryRowContext(t.Context(), "PRAGMA data_version").Scan(&version); err != nil {
 			t.Fatal(err)
 		}
