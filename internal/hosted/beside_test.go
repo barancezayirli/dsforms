@@ -40,11 +40,9 @@ func busyWith(t *testing.T, by string, busy int, s setup) (f *folder, r *running
 	r.Start()
 	if by == round { // with its room there for hours and no change noted, only the night finds it
 		time.Sleep(5 * time.Minute)
-	}
-	for n := range busy {
-		f.allows(n, 2*each)
-	}
-	if by == round {
+		for n := range busy {
+			f.allows(n, 2*each)
+		}
 		time.Sleep(2 * time.Minute) // the look has seen the change by then
 	}
 	for n := range busy {
@@ -53,7 +51,7 @@ func busyWith(t *testing.T, by string, busy int, s setup) (f *folder, r *running
 	}
 	if by == round {
 		time.Sleep(time.Until(night))
-	} else {
+	} else { // all are there before there is room: a look in between would let the one in that is copied
 		for n := range busy {
 			f.allows(n, 2*each+1)
 		}

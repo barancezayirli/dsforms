@@ -589,6 +589,7 @@ func TestTheOldestThatWaitForAPlaceHaveTheLastEmailsOfTheMonth(t *testing.T) { /
 			f.sql(0, support.NoChat)
 			f.holds(0, f.now(), store.Allow(f.now(), 99, 99, theirDays), "h1")
 			f.sql(0, "UPDATE submissions SET created_at = replace(created_at, '2027', '2026')") // a page has the clock of the computer
+			f.notesClaimsBack(0, "submissions")
 			f.hasEmails(0, places+left)
 			r := f.starts(setup{open: open})
 			letGo := dbfail.HoldTurn(t, f.file(-1))
@@ -599,6 +600,7 @@ func TestTheOldestThatWaitForAPlaceHaveTheLastEmailsOfTheMonth(t *testing.T) { /
 			}
 			if givesBack {
 				r.meets(0, "/picked", url.Values{"do": {"restore"}, "ids": {"h1"}})
+				f.givesClaimsBack(0, 1, "h1") // its email begins after the page is answered
 				r.hasUnderWay(places)
 			}
 			waiting := strings.Split(f.list(0, "SELECT s.id FROM submissions s JOIN runs r ON r.submission_id = s.id WHERE r.kind = 'email' AND r.state = 'waits' AND r.claimed_until = '' ORDER BY s.created_at, s.rowid"), ", ")
