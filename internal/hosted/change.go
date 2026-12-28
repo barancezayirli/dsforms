@@ -322,7 +322,10 @@ func (b *Background) finish(ctx context.Context, organization string, night bool
 		}
 		if ctx.Err() == nil {
 			tried, off := b.putOffChange(organization, change, forGood)
-			err = errors.Join(seldom(tried, err), off)
+			if !forGood { // what is refused for good waits for its night, with its news
+				err = seldom(tried, err)
+			}
+			err = errors.Join(err, off)
 		}
 		wrote, failed = wrote || did, append(failed, err)
 	}
