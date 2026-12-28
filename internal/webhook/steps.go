@@ -2,6 +2,8 @@ package webhook
 
 import (
 	"context"
+	"errors"
+	"net/http"
 
 	"github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
@@ -11,5 +13,37 @@ import (
 // of the run. Every try of one run has the same Formward-Run in its head, so that a webhook that
 // gets it twice can tell.
 func (s *Sender) Do(ctx context.Context, run store.Run, m steps.Message) steps.Outcome {
-	panic("todo")
+	form := m.Form
+	form.WebhookURL, form.WebhookFormat = run.Target, string(run.Kind)
+	if run.Kind == store.StepWebhook {
+		form.WebhookFormat = "generic"
+	}
+	if form.WebhookURL == "" {
+		return steps.Outcome{Is: steps.Refused, Said: "No address is set"}
+	}
+	sentOn, err := s.tryOnce(ctx, form, m.Submission, run.ID)
+	var answered *statusError
+	out := steps.Outcome{Is: steps.Failed, Err: err}
+	switch {
+	case err == nil:
+		out.Is, out.Said = steps.Done, "Sent"
+		if sentOn {
+			out.Said = "Sent. The address passed it on, so it may not have been taken"
+		}
+		return out
+	case errors.As(err, &answered):
+		switch answered.code {
+		case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther,
+			http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusGone:
+			out.Is = steps.Refused
+		}
+		out.Said = answered.Error()
+	default:
+		out.Said = err.Error()
+	}
+	if s.guarded {
+		out.Said = errUntold.Error()
+		out.Err = s.log(form, m.Submission, err)
+	}
+	return out
 }

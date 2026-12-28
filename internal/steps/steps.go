@@ -2,9 +2,16 @@
 package steps
 
 import (
+	"cmp"
 	"context"
+	"errors"
+	"log"
+	"net/textproto"
+	"slices"
+	"sync"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
 )
@@ -26,6 +33,27 @@ type Outcome struct {
 	Why       store.Why // of one that was left out
 	Said      string    // one short sentence
 	NotBefore time.Time // of Failed and NotYet, where the other side named a time
+
+	Unsure bool   // of Done: it may have arrived, which nobody can find out
+	Err    error  // why it did not work, for the log alone: it has no secret
+	After  func() // called once what came of it is written down
+}
+
+// Result is what came of something that was handed over, by what the send said: nil is that it
+// was taken, an error with Unconfirmed that it may have been, and a mail server's answer from
+// 500 on that no try will change it.
+func Result(err error) Outcome {
+	var unsure interface{ Unconfirmed() string }
+	var answer *textproto.Error
+	switch {
+	case err == nil:
+		return Outcome{Is: Done, Said: "Sent"}
+	case errors.As(err, &unsure):
+		return Outcome{Is: Done, Said: "Handed over, but not confirmed", Unsure: true, Err: err}
+	case errors.As(err, &answer) && answer.Code >= 500:
+		return Outcome{Is: Refused, Said: "The mail server refused it", Err: err}
+	}
+	return Outcome{Is: Failed, Said: "It was not taken", Err: err}
 }
 
 // Message is what a step is done with.
@@ -51,6 +79,21 @@ type Data interface {
 	RunPutBack(id string, notBefore time.Time) error
 }
 
+// How a Runner goes about it (design/phase-4-after-a-submit.md E3 to E5).
+const (
+	// Beside is how long the next step of a message waits for the one before.
+	Beside = 10 * time.Second
+	// ownTime is how long one try has. It is far less than the claim on it.
+	ownTime = time.Minute
+	// atOnce is how many tries of one step are under way, so that the many of one form take
+	// no more than that of whoever answers them.
+	atOnce = 8
+)
+
+// after is how long after a failed try the next one is, by the number that failed. With
+// store.RunTries there is none.
+var after = [store.RunTries - 1]time.Duration{time.Minute, 10 * time.Minute, time.Hour, 6 * time.Hour}
+
 // Runner does the runs of one data file.
 type Runner struct {
 	Do   map[string]Doer // by store.StepKind
@@ -63,11 +106,392 @@ type Runner struct {
 
 	// Hosted: of what broke the log has no words of a stranger.
 	Hosted bool
+
+	// Later is told when a run is to be tried again. nil is nobody.
+	Later func(at time.Time)
+	// Only is the one kind that is done, the rest left to others. "" is every kind.
+	Only store.StepKind
+
+	mu      sync.Mutex
+	busy    map[string]bool // by message: true is that it was asked for again
+	running map[string]chan struct{}
 }
 
+// Noted is told what came of one run, and whether it is given up with that.
+type Noted func(out Outcome, gaveUp bool)
+
 // Message begins what a message that was just let in still waits for, and returns at once.
-func (r *Runner) Message(id string) { panic("todo") }
+func (r *Runner) Message(id string) { r.message(id, nil) }
+
+// Run does what a message waits for, and returns when that has ended.
+func (r *Runner) Run(id string) {
+	var all sync.WaitGroup
+	r.message(id, &all)
+	all.Wait()
+}
+
+func (r *Runner) message(id string, wait *sync.WaitGroup) {
+	if r.ended() {
+		return
+	}
+	runs, err := r.waiting(id)
+	if err != nil {
+		log.Printf("steps of submission %s: %v", id, err)
+		return
+	}
+	r.begin(id, runs, nil, wait)
+}
 
 // Due begins every run that is to be done at a moment, and returns at once. The error is of
 // the data.
-func (r *Runner) Due(now time.Time) error { panic("todo") }
+func (r *Runner) Due(now time.Time) error {
+	_, err := r.DueNoted(now, nil)
+	return err
+}
+
+// DueNoted is Due that tells noted what came of each run, and gives a wait for all it began.
+func (r *Runner) DueNoted(now time.Time, noted Noted) (wait func(), err error) {
+	var all sync.WaitGroup
+	if r.ended() {
+		return all.Wait, nil
+	}
+	var order []string
+	messages := map[string][]store.Run{}
+	for from := 0; ; {
+		runs, last, err := r.Data.DueRuns(now, from)
+		if err != nil {
+			return all.Wait, err
+		}
+		if len(runs) == 0 {
+			break
+		}
+		for _, one := range runs {
+			if len(messages[one.SubmissionID]) == 0 {
+				order = append(order, one.SubmissionID)
+			}
+			messages[one.SubmissionID] = append(messages[one.SubmissionID], one)
+		}
+		from = last
+	}
+	for _, id := range order {
+		runs := messages[id]
+		slices.SortStableFunc(runs, func(a, b store.Run) int { return cmp.Compare(a.Place, b.Place) })
+		r.begin(id, runs, noted, &all)
+	}
+	return all.Wait, nil
+}
+
+func (r *Runner) waiting(id string) ([]store.Run, error) {
+	runs, err := r.Data.Runs(id)
+	return slices.DeleteFunc(runs, func(one store.Run) bool { return one.State != store.RunWaits }), err
+}
+
+func (r *Runner) until() context.Context {
+	if r.Until == nil {
+		return context.Background()
+	}
+	return r.Until
+}
+
+func (r *Runner) ended() bool { return r.until().Err() != nil }
+
+func (r *Runner) now() time.Time {
+	if r.Now == nil {
+		return time.Now()
+	}
+	return r.Now()
+}
+
+// kindOf is what the log of a stop calls a step.
+func kindOf(k store.StepKind) string {
+	if k == store.StepEmail {
+		return "email"
+	}
+	return "webhook"
+}
+
+// job is the runs of one message that are about to be done, each counted as under way.
+type job struct {
+	runs []store.Run
+	done []func()
+}
+
+func (r *Runner) counted(runs []store.Run) job {
+	if r.Only != "" {
+		runs = slices.DeleteFunc(runs, func(one store.Run) bool { return one.Kind != r.Only })
+	}
+	j := job{runs: runs}
+	for _, one := range runs {
+		j.done = append(j.done, r.Work.Begin(kindOf(one.Kind)))
+	}
+	return j
+}
+
+// Messages is Message for several that were let in together: their emails go out one after
+// another, in the order of ids, and nothing else waits for that. It returns at once.
+func (r *Runner) Messages(ids []string) {
+	if r.ended() {
+		return
+	}
+	type one struct {
+		id string
+		j  job
+	}
+	var all []one
+	for _, id := range ids {
+		runs, err := r.waiting(id)
+		if err != nil {
+			log.Printf("steps of submission %s: %v", id, err)
+			continue
+		}
+		if r.mine(id) {
+			// Counted before this returns, so that no stop misses one.
+			all = append(all, one{id, r.counted(runs)})
+		}
+	}
+	r.Work.Go("", func() {
+		for _, m := range all {
+			mailed := make(chan struct{})
+			r.Work.Go("", func() { r.follow(m.id, m.j, nil, func() { close(mailed) }) })
+			<-mailed
+		}
+	})
+}
+
+// mine says whether the caller is to do a message. Where it is being done already it is looked
+// at again afterwards.
+func (r *Runner) mine(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, busy := r.busy[id]; busy {
+		r.busy[id] = true
+		return false
+	}
+	if r.busy == nil {
+		r.busy = map[string]bool{}
+	}
+	r.busy[id] = false
+	return true
+}
+
+// begin does the runs of one message one after another, beside whoever asks.
+func (r *Runner) begin(id string, runs []store.Run, noted Noted, wait *sync.WaitGroup) {
+	if !r.mine(id) {
+		return
+	}
+	// Counted before this returns, so that no stop misses one.
+	j := r.counted(runs)
+	if wait != nil {
+		wait.Add(1)
+	}
+	r.Work.Go("", func() {
+		if wait != nil {
+			defer wait.Done()
+		}
+		r.follow(id, j, noted, nil)
+	})
+}
+
+// follow does a message until nobody asked for it again. mailed is called once, when the
+// emails it began with have ended.
+func (r *Runner) follow(id string, j job, noted Noted, mailed func()) {
+	for {
+		r.chain(id, j, noted, mailed)
+		mailed = nil
+		r.mu.Lock()
+		again := r.busy[id]
+		if again && !r.ended() {
+			r.busy[id] = false
+		} else {
+			delete(r.busy, id)
+			again = false
+		}
+		r.mu.Unlock()
+		if !again {
+			return
+		}
+		runs, err := r.waiting(id)
+		if err != nil {
+			log.Printf("steps of submission %s: %v", id, err)
+		}
+		j = r.counted(runs)
+	}
+}
+
+// chain begins each step when the one before has ended, or has had Beside, and returns when
+// all have ended.
+func (r *Runner) chain(id string, j job, noted Noted, mailed func()) {
+	var all, emails sync.WaitGroup
+	for i, run := range j.runs {
+		if r.ended() {
+			r.Work.GiveUp(kindOf(run.Kind))
+			j.done[i]()
+			continue
+		}
+		over := make(chan struct{})
+		if run.Kind == store.StepEmail {
+			emails.Add(1)
+		}
+		all.Go(func() {
+			defer close(over)
+			defer j.done[i]()
+			if run.Kind == store.StepEmail {
+				defer emails.Done()
+			}
+			r.Work.Do("step of submission "+id, func() { r.try(run, noted) })
+		})
+		select {
+		case <-over:
+		case <-time.After(Beside):
+		case <-r.until().Done():
+		}
+	}
+	if mailed != nil {
+		emails.Wait()
+		mailed()
+	}
+	all.Wait()
+}
+
+// turn waits until fewer than atOnce tries of a step are under way. A stop does not wait.
+func (r *Runner) turn(step string) (done func(), ok bool) {
+	r.mu.Lock()
+	if r.running == nil {
+		r.running = map[string]chan struct{}{}
+	}
+	places := r.running[step]
+	if places == nil {
+		places = make(chan struct{}, atOnce)
+		r.running[step] = places
+	}
+	r.mu.Unlock()
+	done = func() { <-places }
+	select {
+	case places <- struct{}{}:
+		return done, true
+	default:
+	}
+	select {
+	case places <- struct{}{}:
+		return done, true
+	case <-r.until().Done():
+	case <-r.Work.Stopping():
+	}
+	return nil, false
+}
+
+func (r *Runner) try(waiting store.Run, noted Noted) {
+	kind := kindOf(waiting.Kind)
+	done, ok := r.turn(waiting.StepID)
+	if !ok || r.ended() {
+		if ok {
+			done()
+		}
+		r.Work.GiveUp(kind)
+		return
+	}
+	defer done()
+	run, sub, mine, err := r.Data.ClaimRun(waiting.ID, r.now())
+	if err != nil {
+		log.Printf("claim the %s of submission %s: %v", kind, waiting.SubmissionID, err)
+	}
+	if err != nil || !mine {
+		return
+	}
+	out := r.do(run, sub)
+	// One that a stop cut off was no try; one that is done, or that no try will change, is
+	// written down all the same.
+	if r.ended() && (out.Is == Failed || out.Is == NotYet) {
+		defer r.Work.GiveUp(kind)
+		r.note(run, r.Data.RunPutBack(run.ID, time.Time{}))
+		return
+	}
+	r.write(run, out, noted)
+}
+
+// do has the doer of a run do it.
+func (r *Runner) do(run store.Run, sub store.Submission) Outcome {
+	doer := r.Do[string(run.Kind)]
+	if doer == nil {
+		if run.Kind == store.StepEmail {
+			return Outcome{Is: LeftOut, Why: store.WhyNoServer, Said: "No mail server is set up"}
+		}
+		return Outcome{Is: LeftOut, Why: store.WhyNobodyDoes, Said: "Nothing here does this step"}
+	}
+	form, err := r.Data.GetForm(sub.FormID)
+	if err != nil {
+		return Outcome{Is: NotYet, Said: "The form could not be read", Err: err}
+	}
+	ctx, cancel := context.WithTimeout(r.until(), ownTime)
+	defer cancel()
+	var out Outcome
+	err = safe.Error(func() error {
+		out = doer.Do(ctx, run, Message{Form: form, Submission: sub})
+		return nil
+	})
+	var broke *safe.Panic
+	if errors.As(err, &broke) {
+		log.Printf("panic in the %s of submission %s: %s\n%s", kindOf(run.Kind), sub.ID, broke.Words(r.Hosted), broke.Stack)
+		return Outcome{Is: Failed, Said: "It broke"}
+	}
+	return out
+}
+
+// write notes what came of a claimed run.
+func (r *Runner) write(run store.Run, out Outcome, noted Noted) {
+	now := r.now()
+	gaveUp := false
+	var err error
+	switch out.Is {
+	case Done:
+		err = r.Data.RunDone(run.ID, out.Said, now)
+	case Refused:
+		gaveUp = true
+		err = r.Data.RunFailed(run.ID, store.WhyRefused, out.Said, now, time.Time{})
+	case LeftOut:
+		err = r.Data.RunLeftOut(run.ID, out.Why, out.Said, now)
+	case NotYet:
+		at := out.NotBefore
+		if at.After(now.Add(store.FarAhead)) {
+			at = now.Add(store.FarAhead)
+		}
+		err = r.Data.RunPutBack(run.ID, at)
+		r.later(cmp.Or(at, now))
+	default:
+		var again time.Time
+		if run.Tries < store.RunTries {
+			again = now.Add(after[max(run.Tries, 1)-1])
+			if out.NotBefore.After(again) && !out.NotBefore.After(now.Add(store.FarAhead)) {
+				again = out.NotBefore
+			}
+		} else {
+			gaveUp = true
+		}
+		err = r.Data.RunFailed(run.ID, "", out.Said, now, again)
+		if !gaveUp {
+			r.later(again)
+		}
+	}
+	r.note(run, err)
+	if (out.Is == Failed || out.Is == Refused) && out.Err != nil {
+		log.Printf("steps: %s failed for submission %s: %s", kindOf(run.Kind), run.SubmissionID, r.Work.Cleaned(out.Err))
+	}
+	if out.After != nil {
+		out.After()
+	}
+	if noted != nil {
+		noted(out, gaveUp)
+	}
+}
+
+func (r *Runner) later(at time.Time) {
+	if r.Later != nil {
+		r.Later(at)
+	}
+}
+
+func (r *Runner) note(run store.Run, err error) {
+	if err != nil {
+		log.Printf("note the %s of submission %s: %v", kindOf(run.Kind), run.SubmissionID, err)
+	}
+}
