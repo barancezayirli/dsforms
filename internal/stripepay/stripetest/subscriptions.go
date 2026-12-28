@@ -126,6 +126,9 @@ func unused(row obj, at, end time.Time) int64 {
 	if over == nil { // it was added with "none", so nothing was paid for it
 		return 0
 	}
+	if begins := time.Unix(whole(over["start"]), 0); at.Before(begins) { // never more than was paid (tried on 2026-12-28)
+		at = begins
+	}
 	return share(whole(line["amount"]), at, end, time.Duration(whole(over["end"])-whole(over["start"]))*time.Second)
 }
 
@@ -255,6 +258,7 @@ func (r request) changeItems(sub obj) *refusal {
 		s.t.Errorf("stripetest: a change was only tried that is paid at once, or put back without a payment, not with %v", r.form)
 	case sub["status"] != "active":
 		s.t.Errorf("stripetest: a change of a subscription that is %s was not tried", sub["status"])
+	case cost <= 0 && r.isLate(items(sub)): // what is left over is on the customer's balance (tried on 2026-12-28)
 	case cost <= 0 && !(how == "error_if_incomplete" && ofNothing(lines) && monthly(rows) > monthly(items(sub))):
 		s.t.Errorf("stripetest: a change that costs %d today was not tried: less begins on the 1st, with a schedule", cost)
 	}
@@ -306,6 +310,15 @@ func (r request) changeItems(sub obj) *refusal {
 		i["attempt_count"], i["next_payment_attempt"] = int64(1), s.now.Add(47*time.Hour).Unix()
 	}
 	return nil
+}
+
+// isLate says that a change was asked for before something that was bought meanwhile: it is for days from before that.
+func (r request) isLate(rows []obj) bool {
+	return r.form.Has("proration_date") && slices.ContainsFunc(rows, func(row obj) bool {
+		line, _ := row["_paid"].(obj)
+		over, _ := line["period"].(obj)
+		return over != nil && r.number("proration_date") < whole(over["start"])
+	})
 }
 
 // ofNothing says that each line is 0: of more in the last minutes before the turn nothing is left to

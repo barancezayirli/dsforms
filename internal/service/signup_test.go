@@ -381,7 +381,7 @@ func TestANewEmailThatSomebodyHasByNow(t *testing.T) { // ORG-AC6
 func TestOneEmailSignsUpAndWaitsTwiceAtTheSameMoment(t *testing.T) { // ORG-AC1
 	t.Parallel()
 	w := bare(t)
-	var links [3]string
+	links := make([]string, 3)
 	signs := func(n int, email string) func(m *service.Main) error {
 		return func(m *service.Main) (err error) {
 			_, links[n], err = m.SignUp(email, fmt.Sprint("passphrase number ", n), "2027-01", noon.Add(day))
