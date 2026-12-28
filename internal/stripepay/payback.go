@@ -1,0 +1,169 @@
+package stripepay
+
+import (
+	"context"
+	"slices"
+
+	"github.com/barancezayirli/formward/internal/pay"
+	"github.com/stripe/stripe-go/v87"
+)
+
+// PayBack gives back all that was paid for an invoice, and says how much of it has come back
+// in all, also by an earlier call. Nothing of a payment whose money is gone by a dispute, or
+// may yet be (lost).
+func (c *Client) PayBack(ctx context.Context, key, invoice string) (pay.Money, error) {
+	ctx, done := within(ctx)
+	defer done()
+	i, err := c.bill(ctx, invoice)
+	if err != nil {
+		return pay.Money{}, err
+	}
+	out := pay.Money{Currency: string(i.Currency)}
+	err = eachKey(key, func(key string) error {
+		taken, err := c.taken(ctx, invoice)
+		if err != nil {
+			return err
+		}
+		for _, m := range taken {
+			// Of a disputed payment the bank has its part, or decides about it yet.
+			if !m.charged || m.disputed || m.givenBack >= m.taken {
+				continue
+			}
+			params := &stripe.RefundCreateParams{PaymentIntent: stripe.String(m.intent)}
+			keyed(&params.Params, key+"/"+m.intent)
+			if err := c.refund(ctx, params); err != nil {
+				return err
+			}
+		}
+		if taken, err = c.taken(ctx, invoice); err != nil {
+			return err
+		}
+		out.Amount = 0
+		for _, m := range taken {
+			out.Amount += m.givenBack
+		}
+		return nil
+	})
+	if err != nil {
+		return pay.Money{}, failed(ctx, "paying back", err)
+	}
+	return out, nil
+}
+
+// PayBackPart gives back so much of an invoice that this sum has come back in all, and says how
+// much has: first on the payment, and what is beyond what was paid, which a credit paid, onto the
+// customer's balance, which Stripe takes off the next invoices. What came back by an earlier call
+// or by hand counts, so twice is the same as once. Nothing is asked of the card of a disputed
+// payment, and nothing at all while the bank still decides.
+func (c *Client) PayBackPart(ctx context.Context, key, invoice string, inAll pay.Money) (pay.Money, error) {
+	ctx, done := within(ctx)
+	defer done()
+	i, err := c.bill(ctx, invoice)
+	if err != nil {
+		return pay.Money{}, err
+	}
+	out := pay.Money{Currency: string(i.Currency)}
+	if inAll.Currency != out.Currency {
+		return pay.Money{}, failed(ctx, "paying back a part in another currency", errUnsure)
+	}
+	// What a credit paid of it: what its lines asked for, beyond what it took.
+	var credited int64
+	if i.Customer != nil && inAll.Amount > i.AmountPaid {
+		_, _, charged, _, _, err := c.charged(ctx, i)
+		if err != nil {
+			return pay.Money{}, err
+		}
+		credited = min(byCredit(i, charged), inAll.Amount-i.AmountPaid)
+	}
+	err = eachKey(key, func(key string) error {
+		taken, err := c.taken(ctx, invoice)
+		if err != nil {
+			return err
+		}
+		var onBalance int64
+		if credited > 0 {
+			all, err := c.onBalance(ctx, i.Customer.ID)
+			if err != nil {
+				return err
+			}
+			onBalance = all[invoice]
+		}
+		rest := inAll.Amount - onBalance
+		for _, m := range taken {
+			rest -= m.givenBack
+		}
+		for _, m := range taken {
+			if !m.charged || m.disputed || m.givenBack >= m.taken || rest <= 0 {
+				continue
+			}
+			part := min(rest, m.taken-m.givenBack)
+			params := &stripe.RefundCreateParams{PaymentIntent: stripe.String(m.intent), Amount: stripe.Int64(part)}
+			// Told apart from what goes back by hand, or by the bank (pay.Payment.Ours).
+			// (https://docs.stripe.com/api/refunds/create)
+			params.AddMetadata(metaOurs, metaBeyond)
+			keyed(&params.Params, key+"/"+m.intent)
+			if err := c.refund(ctx, params); err != nil {
+				return err
+			}
+			rest -= part
+		}
+		if credit := min(rest, credited-onBalance); credit > 0 && !slices.ContainsFunc(taken, func(m money) bool { return m.undecided }) {
+			if err := c.toBalance(ctx, key, i, credit); err != nil {
+				return err
+			}
+			onBalance += credit
+		}
+		if taken, err = c.taken(ctx, invoice); err != nil {
+			return err
+		}
+		out.Amount = onBalance
+		for _, m := range taken {
+			out.Amount += m.givenBack
+		}
+		return nil
+	})
+	if err != nil {
+		return pay.Money{}, failed(ctx, "paying back a part", err)
+	}
+	return out, nil
+}
+
+// toBalance writes a credit of so much onto the balance of the customer of an invoice, marked
+// with that invoice. (https://docs.stripe.com/api/customer_balance_transactions/create)
+func (c *Client) toBalance(ctx context.Context, key string, i *stripe.Invoice, cents int64) error {
+	params := &stripe.CustomerBalanceTransactionCreateParams{Customer: stripe.String(i.Customer.ID),
+		Amount: stripe.Int64(-cents), Currency: stripe.String(string(i.Currency)),
+		Metadata: map[string]string{metaOurs: metaBeyond, metaInvoice: i.ID}}
+	keyed(&params.Params, key+"/balance")
+	return inTurn(ctx, func() error {
+		made, err := c.sc.V1CustomerBalanceTransactions.Create(ctx, params)
+		switch {
+		case err != nil:
+			return err
+		case repeated(made.LastResponse): // what is there already was read just now
+			return errStale
+		}
+		return nil
+	})
+}
+
+// refund asks for one. Where it was given back already, or is disputed by now, that is no
+// failure.
+func (c *Client) refund(ctx context.Context, params *stripe.RefundCreateParams) error {
+	err := inTurn(ctx, func() error {
+		made, err := c.sc.V1Refunds.Create(ctx, params)
+		switch {
+		case err != nil:
+			return err
+		case repeated(made.LastResponse): // what is still to give back was looked at just now
+			return errStale
+		case made.Status != stripe.RefundStatusSucceeded && made.Status != stripe.RefundStatusPending:
+			return errUnsure
+		}
+		return nil
+	})
+	if said(err, "charge_already_refunded", "charge_disputed") {
+		return nil
+	}
+	return err
+}
