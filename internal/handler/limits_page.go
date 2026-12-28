@@ -34,7 +34,6 @@ type PlanRow struct {
 	Known       bool   // the number could be read, so it has a bar
 	Percent     int    // how full the bar is, never more than the row
 	Over        bool   // the bar and the number stand out
-	Note        string // under the bar
 }
 
 // Reads is what is read out beside a line, which a mark shows to who sees it.

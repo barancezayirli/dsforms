@@ -30,7 +30,6 @@
             {{if .Over}}<strong class="nowrap">{{.Says}}</strong>{{else}}<span class="muted">{{.Says}}</span>{{end}}
           </div>
           {{if .Known}}<div class="meter {{if .Over}}meter-over{{end}}"><i style="width:{{.Percent}}%"></i></div>{{end}}
-          {{with .Note}}<p class="card-meta">{{.}}</p>{{end}}
         </div>
         {{end}}
       </div>
