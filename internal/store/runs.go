@@ -64,7 +64,7 @@ const (
 	RunTries = sender.RunTries
 	// FarAhead is how far ahead of a clock a time of a run can rightly be. One that is farther
 	// off was written by a clock that was wrong, and puts nothing off.
-	FarAhead = 6 * time.Hour
+	FarAhead = 7 * time.Hour
 )
 
 // Due says whether a run that waits is to be tried at a moment: its time has come and nobody
