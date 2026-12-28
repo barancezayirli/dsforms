@@ -9,9 +9,9 @@
 {{$said := "The payment page does not open right now."}}
 {{if not .WasOpen}}{{$said = print $said " Nothing was paid."}}{{end}}
 {{template "notice" (dict "Kind" "info" "Icon" "warning" "Text" (print $said " Try again in a few minutes."))}}
-{{else}}{{template "notice" (dict "Kind" "info" "Icon" "warning" "Text" "We cannot say what it costs right now. Try again in a few minutes.")}}{{end}}
+{{else}}<div data-again="5">{{template "notice" (dict "Kind" "info" "Icon" "warning" "Text" "We cannot say what it costs right now. Try again in a few minutes.")}}</div>{{end}}
 {{end}}
-{{if .Confirm}}{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" (print "Your bank wants you to confirm the payment. " .ConfirmBy))}}{{end}}
+{{if .Confirm}}{{template "bank-waits" (dict "ConfirmBy" .ConfirmBy)}}{{end}}
 
 <div class="stack narrow">
   {{if .Extra}}

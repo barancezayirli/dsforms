@@ -306,9 +306,15 @@ const noSpam = (many: number) => async ({ page }: Here) => {
   await expect(notices(page).first()).toBeVisible();
 };
 
-/** Sends a form as a browser without a script does: nothing was asked, and the page that asks answers. */
+/**
+ * Sends a form as a browser without a script does: nothing was asked, and the page that asks answers, at the address
+ * that the form sends to. What it asks can stand on the page before it too, so that alone doesn't say that it is there.
+ */
 const sendsUnasked = async (page: Page, form: Locator, asks: string | RegExp) => {
+  const to = await form.evaluate((f: HTMLFormElement) => new URL(f.action).pathname);
+  expect(new URL(page.url()).pathname, 'the page before the question has another address').not.toBe(to);
   await form.evaluate((f: HTMLFormElement) => f.submit());
+  await page.waitForURL((url) => url.pathname === to);
   await says(page, asks);
 };
 
@@ -341,6 +347,21 @@ const prepares = async (page: Page, press: string, leadsTo: Locator) => {
   }).toPass({ timeout: 30_000 });
 };
 const exported = (page: Page) => prepares(page, 'Prepare the export', main(page).getByRole('link', { name: 'Download', exact: true }));
+/** Has a first file made, on the page of the data, and then new ones until it is said that there were too many. */
+export const tooOften = async (page: Page) => {
+  const [tooMany, again, there] = [main(page).getByText(/Too many [a-z ]+\. Try again later\./), button(page, 'Prepare a new one'), page.url()];
+  await exported(page);
+  for (let n = 0; n < 5; n++) {
+    await again.click();
+    await page.waitForLoadState();
+    if (await tooMany.isVisible()) break;
+    await expect(async () => {
+      await page.goto(there);
+      await expect(again).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 30_000 });
+  }
+  await expect(tooMany).toBeVisible();
+};
 
 const removal = at('/admin/account/delete');
 const mine = (page: Page) => page.getByRole('button', { name: 'Delete my account', exact: true });
@@ -646,6 +667,11 @@ export const ofTheService: ServiceState[] = [
     writesDown(hosted, "INSERT INTO exports (id, organization_id, user_id, asked_at, state) SELECT 'by-hand', organization_id, user_id, asked_at, 'failed' FROM exports");
     await page.reload();
     await says(page, 'The export stopped halfway.');
+  } },
+  { name: 'the data, asked for too often', template: 'organization.html', who: owner, path: data, drawn: { not: '"org.export.done" with the line that says so' }, act: async ({ page, allowStatus }) => {
+    allowStatus(429);
+    await tooOften(page);
+    await expect(main(page).getByRole('link', { name: 'Download', exact: true })).toBeVisible();
   } },
   { name: 'the data, after the last day of the file', template: 'organization.html', who: owner, path: data, drawn: { not: '"org.export.ready" again' }, act: async ({ page, hosted }) => {
     await exported(page);

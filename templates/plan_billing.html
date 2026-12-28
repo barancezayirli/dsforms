@@ -22,7 +22,7 @@
     <div class="card">
       <span class="card-title">Invoices</span>
       {{if .Away}}
-      <p>Your invoices can't be shown now. Try again in a few minutes.</p>
+      <p data-again="5">Your invoices can't be shown now. Try again in a few minutes.</p>
       {{else if not .Invoices}}
       <p class="muted">No invoices yet</p>
       {{else}}

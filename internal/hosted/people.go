@@ -17,13 +17,19 @@ const (
 	invitesToOne  = 3             // at once to one address
 	nextInviteTo  = 4 * time.Hour // and one more after this
 	invitesInADay = 20            // by one organization, and by one person
+	exportsAtATry = 5             // files of everything, by one organization and by one person
+	nextExport    = 5 * time.Hour // and one more after this
 )
 
 // tooManyInvites is the same whichever count refused, and whatever is known of the address.
 const tooManyInvites = "Too many invites were sent. Try again later."
 
-// countSent makes the counts of the invites, and those of the links that ask an address for
-// its yes: as large, and of their own (notify.go).
+// tooManyExports is said of a file of everything that was not begun.
+const tooManyExports = "Too many exports were asked for. Try again later."
+
+// countSent makes the counts of the invites, those of the links that ask an address for its
+// yes, as large and of their own (notify.go), and those of the files that are asked for, each
+// of which sends an email (export.go).
 func (a *Accounts) countSent() {
 	count := func(burst int, every time.Duration) *ratelimit.Limiter {
 		return slowly(burst, every, a.Now, a.Work)
@@ -31,6 +37,7 @@ func (a *Accounts) countSent() {
 	day := func() *ratelimit.Limiter { return count(invitesInADay, 24*time.Hour/invitesInADay) }
 	a.invitesOf, a.invitesBy, a.invitesTo = day(), day(), count(invitesToOne, nextInviteTo)
 	a.linksOf, a.linksBy = day(), day()
+	a.exportsOf, a.exportsBy = count(exportsAtATry, nextExport), count(exportsAtATry, nextExport)
 }
 
 // slowly is a count that fills up again slowly, and is kept until it is full, so that none

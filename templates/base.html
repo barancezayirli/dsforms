@@ -235,10 +235,11 @@
 {{end}}
 {{end}}
 
-{{/* bank-waits: the words of one notice, on the page of the plan and on that of payment, with the
-     way to the bank; Confirm and ConfirmBy */}}
+{{/* bank-waits: the notice that the bank wants a payment confirmed, on every page that says it,
+     with ConfirmBy, which says until when; and with the way to the bank where Confirm is its
+     address. */}}
 {{define "bank-waits"}}
 {{/* it looks again: whoever confirms may do it in another tab */}}
 <div data-again="5">{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" (print "Your bank wants you to confirm the payment. " .ConfirmBy))}}</div>
-<form method="post" action="{{.Confirm}}"><button class="btn btn-primary" type="submit">Confirm the payment</button></form>
+{{with .Confirm}}<form method="post" action="{{.}}"><button class="btn btn-primary" type="submit">Confirm the payment</button></form>{{end}}
 {{end}}

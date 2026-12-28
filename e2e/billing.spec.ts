@@ -271,6 +271,22 @@ test('PAY-AC13: a page that waits asks again where there is no answer, and is lo
   }
 });
 
+test('PAY-R16, phase 3 end P2: whoever loads the page too often reads it as with Stripe away, and has the real one by itself', async ({ paying, hosted }) => {
+  const page = await paying();
+  const [at, missing] = [hosted.at('Acme', '/admin/plan/payment'), "Your invoices can't be shown now."];
+  await expect(rows(page)).toHaveCount(1);
+  // One more load is allowed each second, and this computer may take longer than that to open the page: then once more.
+  await expect(async () => {
+    const often = await Promise.all(Array.from({ length: 60 }, () => page.request.get(at)));
+    expect(new Set(often.map((one) => one.status())), 'each of them is answered').toEqual(new Set([200]));
+    await page.goto(at);
+    await expect(main(page)).toContainText(missing, { timeout: 1_000 });
+  }).toPass({ timeout: 10_000 });
+  await heading(page, 'Payment and invoices');
+  await expect(rows(page), 'the page has its invoices again, and nobody pressed anything').toHaveCount(1, { timeout: 12_000 });
+  await expect(main(page)).not.toContainText(missing);
+});
+
 test('GRD-R11: every address and every sentence of payment and invoices is come to', async ({ paying, opens, hosted, stripe, allowStatus }) => {
   test.slow();
   for (const status of [502, 503]) allowStatus(status);

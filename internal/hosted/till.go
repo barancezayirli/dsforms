@@ -15,6 +15,7 @@ import (
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/pay"
+	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
 )
@@ -97,7 +98,10 @@ type atTill struct {
 	news, warning chan struct{}
 	// looks are the turns of the organizations that are looked at, and lostSince is when
 	// Stripe first said of each that it has no such subscription. Both under Background.mu.
-	looks     map[string]*orgTurn
+	looks map[string]*orgTurn
+	// pages and asking bound what the loads of pages ask Stripe (page_asks.go).
+	pages     *ratelimit.Limiter
+	asking    map[string]*orgTurn
 	lostSince map[string]time.Time
 	// failedAt is when asking about each failed last, for the turns of the news. letting are those whose waiting is to be let in, and lettingIn how many are at
 	// it. All under Background.mu.

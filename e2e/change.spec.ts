@@ -2,7 +2,7 @@ import type { BrowserContextOptions, Page } from '@playwright/test';
 import { expect, navigations, notAsked, ofChanging, test as ofTheService, type Holds } from './support/hosted.ts';
 import { beside, button, fitsAcross, heading, main, notices, says, tabsTo } from './support/parts.ts';
 import { wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
-import { from1st, goesBackThere } from './support/service-pages.ts';
+import { asksStripe, from1st, goesBackThere } from './support/service-pages.ts';
 import { atStripe, cents, paid, pays, paysWith, picks, sold } from './support/stripe.ts';
 
 // Another plan for whoever pays already, in a browser (T24 of phase 3; planning/design/batch-8 and batch-2, plan.pay.change,
@@ -107,8 +107,8 @@ test('PAY-AC13: the bank wants to know who it is, and the way there is found aga
   await expect(page.locator('main')).toContainText('was paid');
   await stripe.tells(hosted); // the page of the plan asks Stripe nothing by itself
   await page.goto(hosted.at('Acme', '/admin/plan'));
-  await expect(main(page)).toContainText('is on the Large plan', { timeout: 45_000 });
-  await expect(button(page, confirm)).toHaveCount(0);
+  // The plan is theirs a moment before all of the change is done, and the page that says both looks again by itself.
+  await expect(main(page).filter({ hasNot: page.getByRole('button', { name: confirm, exact: true }) })).toContainText('is on the Large plan', { timeout: 45_000 });
 });
 
 test('PAY-AC15: a button that is pressed twice, fast, is one payment', async ({ paying, stripe }) => {
@@ -251,7 +251,16 @@ test('GRD-R11: every address and every sentence of a change is come to', async (
   await button(other, keep).click();
   await expect(button(other, keep)).toHaveCount(0);
   await other.goto(hosted.at('Acme', '/admin/plan/payment'));
+  // Until Stripe has taken the plan from before, there is nothing to choose.
+  await stripe.breaks('POST /v1/subscriptions/*', 'away');
   await goesBackThere({ page: other, stripe }, 'Middle');
+  await other.goto(hosted.at('Acme', `/admin/plan/choose/${stripe.product('Start')}`));
+  await says(other, 'Your plan is being put back. Try again in a few minutes.');
+  await expect(up(other).or(down(other)), 'nothing is bought or left while it is put back').toHaveCount(0);
+  await look(other);
+  await stripe.mends('POST /v1/subscriptions/*');
+  await other.goto(hosted.at('Acme', '/admin/plan/payment'));
+  await asksStripe(other);
   await other.goto(hosted.at('Acme', '/admin/plan'));
   await says(other, 'Acme is on the Middle plan');
   for (const name of ['Large', 'Start'] as const) {

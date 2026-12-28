@@ -28,7 +28,7 @@
     {{range .}}
     <label class="field-pick">
       <input type="checkbox" name="extra" value="{{.ID}}" {{if .Ticked}}checked{{end}}>
-      <span><strong dir="auto">{{.Name}}, {{.Each}} a month</strong>
+      <span><strong dir="auto">{{.Name}}, {{.Each}}</strong>
         <small>{{if .Emails}}Emails about new messages, and emails to your waitlists. {{end}}{{.Price}} a month, {{.Today}} today.</small>
       </span>
     </label>
