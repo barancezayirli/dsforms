@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
 )
 
@@ -336,6 +337,54 @@ func TestNoExtraIsKeptWhileAPaymentIsMissing(t *testing.T) { // PAY-AC16, PAY-R1
 
 			c.turnsTo(utc(time.February, 20, 12, 0))
 			press("after the plan has ended").saysNone(t, "PAY-AC28 to keep it after the plan has ended", nothingElse)
+		})
+	}
+}
+
+// TestAPlanThatIsOverMissesNoPayment: it was cancelled, the bank took a payment back, and its month ended a few minutes
+// ago. Stripe hasn't ended it yet, and nobody could ask. An extra is not stopped or kept, and no payment is said to be
+// missing, which would name a way that is closed.
+func TestAPlanThatIsOverMissesNoPayment(t *testing.T) { // PAY-AC16, PAY-AC25, PAY-R12, design E11, E32, Q1
+	t.Parallel()
+	for what, form := range map[string]func(c *counter, ada *visitor) (string, url.Values){
+		"the button that stops": func(c *counter, ada *visitor) (string, url.Values) {
+			return ada.fills(plainly(ada.at("/plan")).rowOf(c.t, "Email"), stopsIt, nil)
+		},
+		"the yes to it": func(c *counter, ada *visitor) (string, url.Values) { return c.saysYes(ada, c.asksToStop(ada, "Email")) },
+		"the one that keeps": func(c *counter, ada *visitor) (string, url.Values) {
+			c.stops(ada, "Email")
+			return ada.fills(plainly(ada.at("/plan")).rowOf(c.t, "Email"), keepsIt, nil)
+		},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			c := aCounter(t, utc(time.January, 22, 12, 0))
+			c.beginsToPay(stripetest.Good, "small", "mail")
+			ada := c.forYears(c.ada)
+			path, fields := form(c, ada)
+			c.cancels(ada)
+			c.goesTo(utc(time.January, 28, 12, 0))
+			c.stripe.Disputes(c.inStripe("GET", "charges")["data"].([]any)[0].(map[string]any)["id"].(string))
+			c.takesOver()
+			c.settled()
+			press := func() answer {
+				return plainly(must(t, ada.lands(c.notToStripe("design E11 "+what, ada.post(path, fields))), http.StatusOK))
+			}
+			saidOnce(t, "Q1 on the last days, "+what, ada, press(), nothingElse)
+
+			c.itIs(utc(time.February, 1, 0, 10))
+			defer c.stripe.Breaks("* *", stripetest.Away)()
+			if err := c.behind.Look(t.Context(), c.acme); err == nil {
+				t.Fatal("Stripe could be asked, so this tests nothing")
+			}
+			if is, err := c.main.Standing(c.acme); err != nil || is.State != pay.Late || !is.Over(c.now()) {
+				t.Fatalf("the plan is %+v (%v), want one that is over with a payment missing, or this tests nothing", is, err)
+			}
+			a := press()
+			if a.path != ada.root+"/admin/plan" {
+				t.Errorf("PAY-AC16 %s leads to %s, want to the page of the plan", what, a.path)
+			}
+			a.saysNone(t, "PAY-AC25 once the plan is over, "+what, nothingElse)
 		})
 	}
 }
