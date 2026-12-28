@@ -19,38 +19,37 @@ func TestOverAScheduleThatWasLeftHanging(t *testing.T) { // PAY-AC14, design E34
 		does  func(t *testing.T, s *shop) error
 		has   func(s *shop) []string // today
 		after func(s *shop) []string // after the turn, nil where it has ended
-		let   bool                   // the release arrives again: see below
 	}{
 		"all as it is": {func(t *testing.T, s *shop) error {
 			return s.client.KeepAsIs(t.Context(), "3", s.subscription)
-		}, func(s *shop) []string { return sorted(s.small) }, func(s *shop) []string { return sorted(s.small) }, false},
+		}, func(s *shop) []string { return sorted(s.small) }, func(s *shop) []string { return sorted(s.small) }},
 		"a bigger plan": {func(t *testing.T, s *shop) error {
 			_, err := s.client.Change(t.Context(), "3", s.subscription, []string{s.big}, s.Now())
 			return err
-		}, func(s *shop) []string { return sorted(s.big) }, func(s *shop) []string { return sorted(s.big) }, true},
+		}, func(s *shop) []string { return sorted(s.big) }, func(s *shop) []string { return sorted(s.big) }},
 		"what one has, paid at once": {func(t *testing.T, s *shop) error {
 			_, err := s.client.Change(t.Context(), "3", s.subscription, []string{s.small}, s.Now())
 			return err
-		}, func(s *shop) []string { return sorted(s.small) }, func(s *shop) []string { return sorted(s.small) }, false},
+		}, func(s *shop) []string { return sorted(s.small) }, func(s *shop) []string { return sorted(s.small) }},
 		"an extra": {func(t *testing.T, s *shop) error {
 			_, err := s.client.Change(t.Context(), "3", s.subscription, []string{s.small, s.extra}, s.Now())
 			return err
-		}, func(s *shop) []string { return sorted(s.small, s.extra) }, func(s *shop) []string { return sorted(s.small, s.extra) }, true},
+		}, func(s *shop) []string { return sorted(s.small, s.extra) }, func(s *shop) []string { return sorted(s.small, s.extra) }},
 		"a change for the 1st": {func(t *testing.T, s *shop) error {
 			return s.client.ChangeLater(t.Context(), "3", s.subscription, []string{s.big})
-		}, func(s *shop) []string { return sorted(s.small) }, func(s *shop) []string { return sorted(s.big) }, false},
+		}, func(s *shop) []string { return sorted(s.small) }, func(s *shop) []string { return sorted(s.big) }},
 		"the end": {func(t *testing.T, s *shop) error {
 			return s.client.CancelAtEnd(t.Context(), "3", s.subscription)
-		}, func(s *shop) []string { return sorted(s.small) }, func(*shop) []string { return nil }, false},
+		}, func(s *shop) []string { return sorted(s.small) }, func(*shop) []string { return nil }},
 		"the end, and it is taken back": {func(t *testing.T, s *shop) error {
 			if err := s.client.CancelAtEnd(t.Context(), "3", s.subscription); err != nil {
 				return err
 			}
 			return s.client.KeepAsIs(t.Context(), "4", s.subscription)
-		}, func(s *shop) []string { return sorted(s.small) }, func(s *shop) []string { return sorted(s.small) }, false},
+		}, func(s *shop) []string { return sorted(s.small) }, func(s *shop) []string { return sorted(s.small) }},
 		"a change that is put back": {func(t *testing.T, s *shop) error {
 			return s.client.PutBack(t.Context(), "3", s.subscription, []string{s.small})
-		}, func(s *shop) []string { return sorted(s.small) }, func(s *shop) []string { return sorted(s.small) }, false},
+		}, func(s *shop) []string { return sorted(s.small) }, func(s *shop) []string { return sorted(s.small) }},
 	} {
 		for _, turned := range []bool{false, true} {
 			when := ", before the turn"
@@ -82,11 +81,6 @@ func TestOverAScheduleThatWasLeftHanging(t *testing.T) { // PAY-AC14, design E34
 				}
 				if turned {
 					s.Advance(day(time.February, 1, 12, 0))
-				}
-				// The real Stripe takes a bigger plan and an extra over such a schedule (tried on
-				// 2026-12-28); the made-up one doesn't, so there the schedule can be let go again.
-				if one.let {
-					s.between.from(nil)
 				}
 				if err := one.does(t, s); err != nil {
 					t.Fatalf("it is not done: %v", err)
