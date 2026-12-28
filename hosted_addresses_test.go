@@ -457,7 +457,7 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 	const (
 		held    = "an install has the address; TestTheServiceLogsNoAddress and the one after it have the service without"
 		install = "an install alone"
-		toldOf  = "what the data could not do; why the email was not sent is said in look.go send"
+		toldOf  = "what the data could not do; why the email was not sent is said in warnings.go send"
 	)
 	may := map[string]string{
 		"internal/broadcaster/broadcaster.go sendGuarded":      held,
@@ -478,10 +478,10 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/hosted/limit_mail.go tellOnce":               "by ids; Accounts.mail takes the addresses out, TestTheLogNamesAnOwnerByID and TestTheLogOfAFailedPaymentNamesNobody",
 		"internal/hosted/failed_pages.go Press":                "what the data could not do; its try is one of a payment, and no email",
 		"internal/hosted/export.go tell":                       "by the id of the organization; Accounts.mail takes the addresses out, TestTheLogNamesNobodyWhoIsToldOfAFile",
-		"internal/hosted/look.go send":                         "why an email was not sent; Accounts.mail takes the addresses out, TestTheLogOfAnEmailToTheRunnerHasNoAddress",
+		"internal/hosted/warnings.go send":                     "why an email was not sent; Accounts.mail takes the addresses out, TestTheLogOfAnEmailToTheRunnerHasNoAddress",
 		"internal/hosted/till.go tellMistakes":                 toldOf,
 		"internal/hosted/failed_mail.go tellByHand":            toldOf,
-		"internal/hosted/look.go tellSecond":                   toldOf,
+		"internal/hosted/seconds.go tellSecond":                toldOf,
 		"internal/hosted/nobody.go endForNobody":               toldOf,
 		"internal/hosted/plan_mail.go SendNotification":        "what the data could not do, by the id of the organization; why it was not sent is given back, and goes to deliveries",
 		"internal/handler/limits_box.go waitsOf":               "what the data could not do; its mail is whether emails are switched on",
