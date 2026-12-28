@@ -624,10 +624,8 @@ func (o *Organization) showChange(ctx context.Context, w http.ResponseWriter, r 
 		o.Render(w, "plan_down.html", d)
 		return true
 	}
-	every := pay.Money{Currency: chosen.Sum.Currency}
-	for _, one := range t.then(priceOf(chosen)) { // an extra that stops is not of every month
-		every.Amount += one.Sum.Amount
-	}
+	then := t.then(priceOf(chosen)) // an extra that stops is not of every month
+	every := pay.Money{Amount: pay.Sum("", then).Amount, Currency: chosen.Sum.Currency}
 	c := handler.ChangeData{PageData: d.PageData, Plan: name, Action: action, Cancel: cancel,
 		Every: every.Shown(), Next: handler.FullDay(turn),
 		Card:  handler.CardName(t.standing.Card.Kind, t.standing.Card.Brand, t.standing.Card.Last4),
@@ -694,11 +692,7 @@ func names(p service.Plan, extras []bought) string {
 // thenSays is what there is from the 1st on with a smaller plan: "Small, $11.00 every month, tax
 // included".
 func (o *Organization) thenSays(t terms, chosen service.Plan) string {
-	then := t.then(priceOf(chosen))
-	sum := pay.Money{Currency: chosen.Sum.Currency}
-	for _, one := range then {
-		sum.Amount, sum.Currency = sum.Amount+one.Sum.Amount, one.Sum.Currency
-	}
+	sum := pay.Sum(chosen.Sum.Currency, t.then(priceOf(chosen)))
 	says := names(chosen, t.staying()) + ", " + sum.Shown() + " every month"
 	if sum.Amount > 0 {
 		says += ", tax included"

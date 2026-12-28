@@ -107,10 +107,7 @@ func (b *Background) tellMissed(change service.PaidChange, organization string, 
 	var runner, owner email
 	switch {
 	case late:
-		var charged pay.Money
-		for _, one := range had {
-			charged.Amount, charged.Currency = charged.Amount+one.Sum.Amount, one.Sum.Currency
-		}
+		charged := pay.Sum("", had)
 		if lost || len(gone) > 0 {
 			named += "; not brought back: " + strings.Join(slices.Concat(lostPlan(lost, wanted.Name), gone), ", ")
 		}

@@ -75,6 +75,16 @@ type Money struct {
 	Currency string
 }
 
+// Sum is what these prices come to together, in the currency of the last of them, and in the
+// one that is given where there is none.
+func Sum(currency string, prices []Price) Money {
+	out := Money{Currency: currency}
+	for _, one := range prices {
+		out.Amount, out.Currency = out.Amount+one.Sum.Amount, one.Sum.Currency
+	}
+	return out
+}
+
 // String is the sum as a person reads it: "12.50 USD". Where the currency has no smaller part,
 // as jpy, the number is the sum itself (https://docs.stripe.com/currencies#zero-decimal).
 func (m Money) String() string {
