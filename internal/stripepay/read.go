@@ -344,6 +344,12 @@ func (c *Client) Subscription(ctx context.Context, id string) (pay.Subscription,
 	for _, one := range out.Prices {
 		have[one.ID] = one
 	}
+	if k := s.Schedule; k != nil && k.Status == stripe.SubscriptionScheduleStatusActive {
+		out.NotedSince = moment(k.Created)
+	}
+	if at := moment(s.CanceledAt); s.CancelAt != 0 && at.After(out.NotedSince) {
+		out.NotedSince = at
+	}
 	next, at := noted(s)
 	for _, id := range next {
 		p, err := c.price(ctx, have, id)
@@ -524,6 +530,9 @@ func (c *Client) stranded(ctx context.Context, i *stripe.Invoice) (bool, error) 
 func (c *Client) payment(ctx context.Context, have known, i *stripe.Invoice) (pay.Payment, error) {
 	p := pay.Payment{Invoice: i.ID, Change: i.BillingReason == stripe.InvoiceBillingReasonSubscriptionUpdate,
 		Sum: pay.Money{Amount: i.AmountPaid, Currency: string(i.Currency)}, PaidBack: pay.Money{Currency: string(i.Currency)}}
+	if p.Change && i.Parent != nil && i.Parent.SubscriptionDetails != nil {
+		p.Wish = i.Parent.SubscriptionDetails.Metadata[metaChange]
+	}
 	if i.StatusTransitions != nil {
 		p.At = moment(i.StatusTransitions.PaidAt)
 	}
