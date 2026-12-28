@@ -37,6 +37,12 @@ one, the service does not start. It names the setting and never the value. With 
 plans and extras are set up in Stripe ([Selling plans through Stripe](#selling-plans-through-stripe)).
 The pages for choosing and paying are still to come.
 
+Once somebody pays, both settings have to stay. While an organization here has a
+subscription that hasn't ended, or something is still to be ended or paid back at Stripe,
+the service doesn't start without them: it says so, and how many organizations pay.
+Put them back. To try something on a copy, start from a folder without subscriptions,
+never from a copy of the live data.
+
 ## The first start
 
 New organizations get the plan that is marked as the first one. Until there is one, the

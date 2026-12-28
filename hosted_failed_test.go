@@ -677,6 +677,8 @@ func TestWithoutStripeNobodyIsAskedForAPayment(t *testing.T) { // PAY-R4, PAY-AC
 	h := theService(t, withContact)
 	h.isSoldWith(t, "Small (made up)")
 	left := pay.Standing{Customer: "cus_madeup00000001", Subscription: "sub_madeup00000001", State: pay.Late, Prices: []pay.Price{{ID: "price_prod_b", Product: "prod_b", Sum: pay.Money{Amount: 1100, Currency: "usd"}}}, Failed: h.now().Add(-time.Hour), Asked: h.now()}
+	// Cancelled too: the program doesn't start without Stripe where something paid goes on (design E31).
+	left.NextAt = h.now().AddDate(0, 1, 0)
 	if err := h.main.Settle(h.acme, left); err != nil {
 		t.Fatal(err)
 	}

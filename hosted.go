@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -24,6 +25,7 @@ import (
 	"github.com/barancezayirli/formward/internal/mcpserver"
 	"github.com/barancezayirli/formward/internal/oauth"
 	"github.com/barancezayirli/formward/internal/orgs"
+	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
@@ -87,12 +89,92 @@ const (
 // their own and never ask the real one.
 var askStripe = stripepay.Real
 
+// neededStripe is why the service can't run without Stripe's two settings, "" where it can
+// (design E31): nobody could cancel, end a plan or give money back. It names nobody and no sum.
+func neededStripe(db *service.Main) (string, error) {
+	// runs says whether an organization has a subscription that hasn't ended.
+	runs := func(id string) (bool, error) {
+		stands, err := db.Standing(id)
+		return stands.Subscription != "" && stands.State != pay.Ended, err
+	}
+	here, err := db.Organizations()
+	if err != nil {
+		return "", err
+	}
+	paying := 0
+	for _, one := range here {
+		is, err := runs(one.ID)
+		if err != nil {
+			return "", err
+		}
+		if is {
+			paying++
+		}
+	}
+	what := "something is still to be ended or paid back at Stripe"
+	switch {
+	case paying == 1:
+		what = "1 organization pays through Stripe here"
+	case paying > 1:
+		what = fmt.Sprintf("%d organizations pay through Stripe here", paying)
+	default:
+		noted, err := stillAtStripe(db, runs)
+		if err != nil || !noted {
+			return "", err
+		}
+	}
+	return what + ", and STRIPE_KEY and STRIPE_WEBHOOK_SECRET are not set: put them back, or try things on a copy " +
+		"in a folder without subscriptions (docs/hosted.md)", nil
+}
+
+// stillAtStripe says whether something noted is still to be ended or paid back there: of a
+// deleted organization, of a second subscription, or of a plan that is being ended.
+func stillAtStripe(db *service.Main, runs func(id string) (bool, error)) (bool, error) {
+	seconds, err := db.Seconds()
+	if err != nil || slices.ContainsFunc(seconds, func(s service.Second) bool { return !s.PaidBack }) {
+		return err == nil, err
+	}
+	deleted, err := db.BeingDeleted()
+	if err != nil {
+		return false, err
+	}
+	for _, one := range deleted {
+		if is, err := runs(one.ID); err != nil || is {
+			return is, err
+		}
+	}
+	missing, err := db.MissingAll()
+	if err != nil {
+		return false, err
+	}
+	for _, id := range missing {
+		if one, err := db.Missing(id); err != nil || one.Ending {
+			return one.Ending, err
+		}
+	}
+	return false, nil
+}
+
 // serveHosted is main for the hosted service: with HOSTED_DIR set, there is no data file
 // of an install, and nothing of one.
 func serveHosted(cfg config.Config) {
 	db, err := service.Open(cfg.Hosted.Dir)
 	if err != nil {
 		log.Fatalf("failed to open database: %v", err)
+	}
+	// Before anything is written: a start that is refused leaves the folder as it was.
+	if cfg.Hosted.StripeKey == "" {
+		why, err := neededStripe(db)
+		if err != nil {
+			why = err.Error()
+		}
+		if why != "" {
+			if err := db.Close(); err != nil {
+				log.Printf("closing the database: %v", err)
+			}
+			fmt.Fprintf(os.Stderr, "Error: %s\n", why)
+			os.Exit(1)
+		}
 	}
 	work := new(underway.Work)
 	db.Work = work
