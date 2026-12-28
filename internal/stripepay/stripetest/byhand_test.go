@@ -1090,6 +1090,62 @@ func TestWhatIsWrittenOnASchedule(t *testing.T) { // PAY-AC13, PAY-AC14, design 
 	}
 }
 
+// TestAnOlderRequestLandsAfterANewerPurchase: something bigger was asked for, and something bigger still was bought before
+// Stripe took that request. It takes it all the same, and what the newer one cost is on the customer's balance, from which
+// a change back is paid without a card.
+func TestAnOlderRequestLandsAfterANewerPurchase(t *testing.T) { // PAY-AC13, PAY-R8, phase 3 Q7, tried on 2026-12-28
+	t.Parallel()
+	for back, one := range map[string]struct {
+		byToday            bool
+		costs, left, april float64
+	}{"by today": {true, 64380, -38, 98962}, "by the day of the older one": {false, 64423, 5, 99005}} {
+		t.Run(back, func(t *testing.T) {
+			t.Parallel()
+			s := New(t)
+			begins := theFirst(time.March)
+			s.Advance(begins)
+			_, small := s.Sells("Lake", 1100, nil)
+			_, big := s.Sells("Lake big", 3900, nil)
+			_, huge := s.Sells("Lake huge", 99000, nil)
+			customer, sub := s.Bought("org-a", Good, small)
+			item := s.Does("GET", "subscriptions/"+sub)["items"].(map[string]any)["data"].([]any)[0].(map[string]any)["id"].(string)
+			older := begins.Add(10 * 24 * time.Hour)
+			buys := func(price string, from time.Time) {
+				t.Helper()
+				if said := s.Does("POST", "subscriptions/"+sub, "items[0][id]", item, "items[0][price]", price, "proration_behavior", "always_invoice",
+					"payment_behavior", "error_if_incomplete", "proration_date", fmt.Sprint(from.Unix())); said["error"] != nil {
+					t.Fatalf("it is refused: %v", said["error"])
+				}
+			}
+			is := func(when string, total, paid, had, left float64) {
+				t.Helper()
+				i := ofIt(s, "invoices", sub)[0].(map[string]any)
+				got := []any{i["total"], i["amount_paid"], i["starting_balance"], i["status"], s.Does("GET", "customers/"+customer)["balance"]}
+				if want := []any{total, paid, had, "paid", left}; fmt.Sprint(got) != fmt.Sprint(want) {
+					t.Errorf("%s its sum, what is paid, the balance before it, how it is and the balance are %v, want %v", when, got, want)
+				}
+				if loose := s.Does("GET", "invoiceitems", "customer", customer, "pending", "true")["data"].([]any); len(loose) > 0 {
+					t.Errorf("%s these lines wait: %v", when, loose)
+				}
+			}
+			s.Advance(older.Add(2 * time.Minute))
+			buys(huge, older.Add(2*time.Minute))
+			is("the newer one:", 66315, 66315, 0, 0)
+			buys(big, older)
+			is("the older one:", -64418, 0, 0, -64418)
+			s.Advance(older.Add(20 * time.Minute))
+			from := older
+			if one.byToday {
+				from = older.Add(20 * time.Minute)
+			}
+			buys(huge, from)
+			is("back again:", one.costs, 0, -64418, one.left)
+			s.Advance(theFirst(time.April).Add(2 * time.Hour))
+			is("in April:", 99000, one.april, one.left, 0)
+		})
+	}
+}
+
 // picks has this customer pay with another card from now on, on the page of Stripe for it.
 func (s *Stripe) picks(customer string, card Card) {
 	s.t.Helper()

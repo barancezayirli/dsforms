@@ -460,6 +460,47 @@ func TestAPurchaseThatWentBackStaysGone(t *testing.T) { // PAY-AC29, PAY-AC32, P
 	}
 }
 
+// TestAPutBackOutOfACopyIsDoneAtItsFirstLook, for it can be the only one before Stripe turns the month: the copy has a bigger
+// plan that is being put back, and at Stripe nothing of that is done. What the copy knows of it counts for nothing, and
+// that is no reason to leave it for the next look.
+func TestAPutBackOutOfACopyIsDoneAtItsFirstLook(t *testing.T) { // PAY-AC29, PAY-R8, ORG-AC31, design E24, E28, Q7
+	t.Parallel()
+	for note, one := range map[string]struct {
+		does pressIt
+		has  aPurchase
+	}{
+		"nothing": {nil, aPurchase{then: "Small", april: 1100}},
+		"the end": {pressing(cancelAt), aPurchase{then: "Small; then nothing"}},
+	} {
+		t.Run(note, func(t *testing.T) {
+			t.Parallel()
+			b := &aBuyer{counter: aPayer(t, midMarch(), "small")}
+			_ = up("big")(b.counter, b.owner())
+			b.takesOver()
+			b.settled()
+			if one.does != nil {
+				_ = plainly(b.owner().lands(one.does(b.counter, b.owner())))
+				b.settled()
+			}
+			b.itIs(utc(time.March, 31, 18, 0))
+			mended := b.stripe.Breaks("POST *", stripetest.Away)
+			b.paysBack(b.lastInvoice(), 0)
+			b.takesOver()
+			b.settled()
+			unfinished, rows := b.copiedAsItIs()
+			if !strings.HasPrefix(b.saidThere(), "Big") {
+				t.Fatalf("Stripe has %q, and the copy %v, so this tests nothing", b.saidThere(), rows)
+			}
+			mended()
+			b = b.comesBack(unfinished)
+			b.settled()
+			b.is("design E28 after one look out of the copy Stripe has", b.saidThere(), one.has.then)
+			b.took(theFirst(13, 0), one.has.april)
+			b.agrees("PAY-R8 in April", b.owner())
+		})
+	}
+}
+
 // TestAPurchaseThatWentBackTakesNoNote: nobody here knew of a bigger plan before its money was back. Whoever finds it then
 // has it put back, and what was noted before it holds as if it had never been bought.
 func TestAPurchaseThatWentBackTakesNoNote(t *testing.T) { // PAY-AC14, PAY-AC32, PAY-R8, design E28, E30, Q7
