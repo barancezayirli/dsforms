@@ -8,7 +8,7 @@ Every line you read or print is paid for again on each later turn.
 
 - Read by range. Search for the symbol first. Never read a whole file over about 20K characters, a whole epic or a whole spec. Don't read a file twice unless it changed.
 - Run the narrowest test (`go test ./internal/store -run 'TestPurge$'`), with its output to a file and only the failures read.
-- Run `.claude/workflow/scripts/run-gates.sh --wait` once, when your stage is done, with its output to the file your brief names: `> <file> 2>&1; echo exit=$?`. Never pipe it. On failure read its tail, fix with narrow runs, and run it once more.
+- Run only the tests of what you changed: vet, `make fmt-check`, the changed packages, and the task's tests in the root package and `internal/hosted` by `-run`; a changed page's browser specs. Never the whole of the root package or `internal/hosted`, and no whole `-race` run: the full suite runs at the merge, on GitHub, and the long tests at the end of the phase (owner, 2026-12-28). Say in your report what you did not run.
 - Do one stage and stop. At about 100 turns with work left: commit, write the hand-off note, and report, without running the gate.
 
 ## Hand-off note

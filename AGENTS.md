@@ -98,9 +98,9 @@ first.
 
 `.claude/workflow/scripts/run-gates.sh` runs the lines of `.claude/workflow.conf`:
 
-- **Every task:** failing tests first, the build, one review, the tests of the
-  changed packages and of everything that depends on them, and the browser tests
-  when a page changed.
+- **Every task:** failing tests first, the build, one review, the tests of what
+  changed, and the browser tests of a changed page.
+- **Every merge into the phase's branch:** the full suite, once, on GitHub.
 - **Every phase:** the gap analysis, one full review, every test with `-race`,
   the browser tests in Chromium, the QA round, the report.
 - **Before the release:** six reviews and a security review, three browsers,
