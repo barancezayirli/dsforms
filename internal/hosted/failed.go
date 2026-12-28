@@ -365,7 +365,7 @@ func (b *Background) undoPaidBack(ctx context.Context, organization string, sub 
 		return err
 	}
 	// Said at once: Stripe may be away from here until past the day that the wish is for.
-	return b.o.Main.Settle(organization, waited(pay.StandsDue(sub, b.now()), noted))
+	return b.keepWaiting(organization, sub, b.now(), noted)
 }
 
 // giveBackBeyond has what a month was charged beyond these be back: asked twice, it goes back

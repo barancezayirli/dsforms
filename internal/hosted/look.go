@@ -268,7 +268,7 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) (
 	if err != nil {
 		return chosen, nil, err
 	}
-	switch err := b.o.Main.Settle(organization, waited(pay.StandsDue(chosen, asked), change)); {
+	switch err := b.keepWaiting(organization, chosen, asked, change); {
 	case errors.Is(err, service.ErrNotFound):
 		return pay.Subscription{}, nil, nil // it is being deleted, which ends what it has
 	case err != nil:
@@ -1301,6 +1301,11 @@ func leftEmail(organizations []string) email {
 	}
 	e.Body = []letter.Span{{Text: strings.Join(lines, "\n")}}
 	return e
+}
+
+// keepWaiting keeps how a subscription stands at asked, with the change that waits on it.
+func (b *Background) keepWaiting(organization string, sub pay.Subscription, asked time.Time, c service.PaidChange) error {
+	return b.o.Main.Settle(organization, waited(pay.StandsDue(sub, asked), c))
 }
 
 // waited is how an organization stands with what is wished while a change that was paid back is
