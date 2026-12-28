@@ -46,6 +46,8 @@ const test = base.extend<object, { site: Site; visitor: Page }>({
       if (path === '/here.css') return void res.writeHead(200, { 'content-type': 'text/css' }).end('body{margin:0}');
       if (path === '/cut.png') return void res.destroy();
       if (path === '/never.png' || path === '/held') return void open.push(res);
+      if (path === '/signed-out') return void res.writeHead(302, { location: '/admin/login' }).end();
+      if (path === '/admin/login') return void res.writeHead(200, { 'content-type': 'text/html' }).end(page('', 'Sign in'));
       const [status, html] = pages[path] ?? [404, 'nothing here'];
       res.writeHead(status, { 'content-type': 'text/html' }).end(html);
     });
@@ -111,6 +113,8 @@ test('posts a form into /held and moves on', async ({ page, site }) => {
 
 test('sends to /server-error by itself', async ({ page }) => void (await page.request.post('/server-error')));
 test('sends to /form by itself, which is the form again', async ({ page }) => void (await page.request.post('/form')));
+test('sends to /signed-out by itself, which leads to the sign-in', async ({ page }) => void (await page.request.post('/signed-out')));
+test('sends to /signed-out by itself, and is not led on', async ({ page }) => void (await page.request.post('/signed-out', { maxRedirects: 0 })));
 test('sends to /server-error by itself and looks', async ({ page }) => {
   expect((await page.request.post('/server-error')).status()).toBe(500);
 });

@@ -19,7 +19,8 @@ import (
 // happened, and the function that makes it knows whether the answer is a good one, but not
 // whether anybody reads it. The source does: a call that is a statement by itself drops what it
 // returns, one after "return" hands it on to the next caller, and any other use of it is a look.
-// "_ = " is one too: it says that any answer will do.
+// "_ = " is one too: it says that any answer will do. What is given to one of handsOn is used as
+// what that one returns is.
 //
 // above is how many functions stand between the one that returns the answer and this: 0 if it asks
 // for itself.
@@ -97,6 +98,10 @@ func useOf(t testing.TB, file string, line int, name string) use {
 	return slices.MinFunc(there, func(a, b callAt) int { return cmp.Compare(a.size, b.size) }).use
 }
 
+// handsOn are helpers that return the answer they are given and don't judge it: "return
+// plainly(v.lands(a))" is no look at where it lands.
+var handsOn = []string{"plainly", "mainOf", "notToStripe"}
+
 // readCalls reads the calls of a file, or of src if there is one.
 func readCalls(file string, src any) (all []callAt, err error) {
 	fset := token.NewFileSet()
@@ -121,6 +126,11 @@ func readCalls(file string, src any) (all []callAt, err error) {
 			name := ""
 			if id := called(n.Fun); id != nil {
 				name = id.Name
+			}
+			if slices.Contains(handsOn, name) { // it is read before what it is given
+				for _, arg := range n.Args {
+					uses[arg] = uses[n]
+				}
 			}
 			all = append(all, callAt{name, fset.Position(n.Pos()).Line, fset.Position(n.End()).Line, n.End() - n.Pos(), uses[n]})
 		}
