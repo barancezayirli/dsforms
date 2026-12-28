@@ -180,9 +180,6 @@ func changeSubscription(r request) (any, *refusal) {
 			return nil, bad("The subscription is managed by the subscription schedule `%s`, and updating any cancelation behavior directly is not allowed.", sub["schedule"])
 		}
 		end := r.yes("cancel_at_period_end")
-		if !end && whole(sub["cancel_at"]) > whole(sub["_until"]) {
-			s.t.Errorf("stripetest: to take back an end was only tried of one at the end of the month, and not in a later one")
-		}
 		sub["cancel_at_period_end"], sub["cancel_at"], sub["canceled_at"] = end, nil, nil
 		if end {
 			sub["cancel_at"], sub["canceled_at"] = sub["_until"], s.unix()

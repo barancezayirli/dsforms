@@ -222,8 +222,14 @@ func (s *Stripe) bill(sub obj, reason string, lines []obj) obj {
 		if reason != "subscription_cycle" && reason != "upcoming" {
 			s.t.Errorf("stripetest: a discount was only made for a whole month")
 		}
+		if len(lines) != 1 {
+			s.t.Errorf("stripetest: a discount was only tried of an invoice with one line, and not with %d", len(lines))
+		}
 		less := min(whole(d["amount"]), total)
 		total, off["total_discount_amounts"] = total-less, []any{obj{"amount": less, "discount": d["id"]}}
+		for _, one := range lines { // which keeps its whole amount
+			one["discount_amounts"] = off["total_discount_amounts"]
+		}
 	}
 	had := whole(s.objects[text(sub["customer"])]["balance"])
 	out := obj{"metadata": obj{}, "customer": sub["customer"], "billing_reason": reason, "currency": sub["currency"], "created": s.unix(), "total": total, "subtotal": asked, "starting_balance": had, "ending_balance": min(total+had, 0),
@@ -552,8 +558,8 @@ func (s *Stripe) voids(i obj) {
 }
 
 // Discounts is somebody who works in Stripe and takes so much off each month of a subscription from the
-// next one on. An invoice then says in "total" what is asked, and in its lines what it would cost without:
-// so Stripe's own pages about invoices have it. It was not tried.
+// next one on. An invoice then says in "total" what is asked, and in its lines what it would cost without, and
+// what is taken off (tried on 2026-12-27).
 func (s *Stripe) Discounts(subscription string, cents int64) {
 	s.t.Helper()
 	s.mu.Lock()
