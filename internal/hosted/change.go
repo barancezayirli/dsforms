@@ -190,9 +190,9 @@ func hasProduct(all []pay.Price, product string) bool {
 // that, which goes on.
 func (o *Organization) writeDown(t terms, change service.PaidChange) error {
 	// While a bigger plan may still be on its way to Stripe nothing else is chosen: Stripe would
-	// refuse it, or it would be noted over the plan.
-	if was := t.change; was.Kind == service.ChangeMore && was.Page == "" && was.Key != change.Key &&
-		(change.Kind != service.ChangeMore || !samePrices(change.Prices, was.Prices)) {
+	// refuse it, take its sum a second time, or note it over the plan. An end is always possible.
+	ends := change.Kind == service.ChangeLess && (change.EndsAll() || change.Plan == t.planOf(nil).ID)
+	if was := t.change; was.Kind == service.ChangeMore && was.Page == "" && was.Key != change.Key && !ends {
 		chosen, _, _, err := o.Main.ChangeTried(o.ID, was.Key)
 		if err != nil {
 			return err
