@@ -386,11 +386,11 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 	}
 	// What Stripe says was bought by this wish is bought, whatever else has happened since and
 	// wherever the row comes from.
-	asked, made := chosen, false
+	asked, made, paidAt := chosen, false, time.Time{}
 	if change.Kind == service.ChangeMore {
 		for _, p := range sub.Payments {
 			if p.Change && p.Wish == change.Key && p.PaidBack.Amount == 0 {
-				asked, made = p.Asked, true
+				asked, made, paidAt = p.Asked, true, p.At
 			}
 		}
 	}
@@ -469,9 +469,10 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 	// noted stays, by hand at Stripe or out of a copy, and so does the same noted since it was paid.
 	if change.Kind == service.ChangeMore && bought && !turned && has != nil && !sameNote(has, want) &&
 		(!sameNote(has, change.Before) || newer(sub.NotedAsked, asked)) {
-		// What is newer stays. Where all it does is stop an extra, it stays on the bigger plan.
+		// What is newer stays. One that was chosen before the purchase was there, and keeps the
+		// plan of before it, is of its extras alone: it stays on the bigger plan.
 		moved, ok := (terms{plans: plans}).onPlan(has, change.Held, sub.Prices)
-		if !ok || !newer(sub.NotedAsked, asked) {
+		if !ok || !newer(sub.NotedAsked, asked) || !newer(paidAt, sub.NotedAsked) {
 			return over()
 		}
 		want, ctx = moved, pay.AskedAt(ctx, sub.NotedAsked)
