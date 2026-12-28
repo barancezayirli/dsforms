@@ -352,6 +352,9 @@ func TestWhatIsNotedComesOverABiggerPlan(t *testing.T) { // PAY-AC13, PAY-AC14, 
 			had := len(c.billed())
 			if one.away == everything {
 				mended = c.stripe.Breaks(one.away, stripetest.Away)
+				if err := c.behind.Look(t.Context(), c.acme); err == nil { // once here: where the bank refused, nobody has to ask
+					t.Error("PAY-R16 a look finds Stripe, which can't be reached")
+				}
 			}
 			for _, now := range []time.Time{theFirst(0, 1), theFirst(9, 0), theFirst(12, 0)} {
 				c.itIs(now)
