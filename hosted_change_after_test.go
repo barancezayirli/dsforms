@@ -117,7 +117,13 @@ func (c *counter) chooses(v *visitor, choice string) {
 	if !taken {
 		c.t.Errorf("design E30 %q isn't taken: %s says %.400s", choice, last.path, mainOf(last).words)
 	}
-	// A choice that waits for Stripe is asked about for a whole minute, which nothing here is to wait for.
+	c.settledButForStripe()
+}
+
+// settledButForStripe is settled where no choice waits for Stripe. One that does is asked about for a
+// whole minute, which nothing here is to wait for.
+func (c *counter) settledButForStripe() {
+	c.t.Helper()
 	kept, err := c.main.PaidChange(c.acme)
 	c.must(err)
 	if kept.Key == "" {

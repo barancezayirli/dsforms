@@ -157,13 +157,16 @@ func (b *Background) askAll(ctx context.Context, organization string, reason why
 		_, more, err := b.ask(ctx, organization, why{})
 		missing = errors.Join(missing, more, err)
 	}
-	var taken string
+	var taken []string
 	wrote, finished := b.finish(ctx, organization, &taken)
 	if wrote {
 		_, more, err := b.ask(ctx, organization, why{})
 		// What Stripe has just taken stays noted until a look has seen it there.
-		if err == nil && taken != "" {
-			err = b.o.Main.PaidChangeOver(organization, taken)
+		for _, key := range taken {
+			if err != nil {
+				break
+			}
+			err = b.o.Main.PaidChangeOver(organization, key)
 		}
 		finished = errors.Join(finished, more, err)
 	}
@@ -257,17 +260,17 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) (
 	if err != nil {
 		return chosen, nil, err
 	}
-	var others []pay.Subscription
-	if len(sold) > 0 {
-		chosen, others = counts(sold, kept.Subscription, asked)
-	} else {
-		chosen, _ = counts(found, kept.Subscription, asked)
-	}
-	// Written before the other one is ended: else the organization could be left with neither.
 	change, err := b.o.Main.PaidChange(organization)
 	if err != nil {
 		return chosen, nil, err
 	}
+	var others []pay.Subscription
+	if len(sold) > 0 {
+		chosen, others = counts(endedByChoice(sold, change), kept.Subscription, asked)
+	} else {
+		chosen, _ = counts(endedByChoice(found, change), kept.Subscription, asked)
+	}
+	// Written before the other one is ended: else the organization could be left with neither.
 	switch err := b.keepWaiting(organization, chosen, asked, change); {
 	case errors.Is(err, service.ErrNotFound):
 		return pay.Subscription{}, nil, nil // it is being deleted, which ends what it has
@@ -376,6 +379,23 @@ func (b *Background) sold(all []pay.Subscription) (out []pay.Subscription, err e
 	return out, nil
 }
 
+// endedByChoice are these, where there are several, with the end that was chosen for one of them
+// and that Stripe has yet to hear of: it counts from the midnight at which its month begins here,
+// so that nothing is paid beside it.
+func endedByChoice(found []pay.Subscription, c service.PaidChange) []pay.Subscription {
+	if len(found) < 2 {
+		return found
+	}
+	out := slices.Clone(found)
+	for n, one := range out {
+		of := current(c, one.ID)
+		if of.Subscription == one.ID && pending(of) && of.EndsAll() && one.EndsAt.IsZero() {
+			out[n].EndsAt = pay.MonthBegins(of.Turn)
+		}
+	}
+	return out
+}
+
 // counts is which of an organization's subscriptions says how it stands, and those that are
 // paid beside it. One that is paid and goes on stands before one that is paid and ends, that one
 // before one that is late, and else the one that began earlier. kept is the id of the one that was kept.
@@ -457,20 +477,31 @@ func (b *Background) second(ctx context.Context, organization string, one pay.Su
 		if note.Subscription != one.ID || note.PaidBack {
 			continue
 		}
-		err := b.o.Till.EndNow(ctx, "second/"+one.ID, one.ID)
-		if errors.Is(err, pay.ErrMissing) { // nothing is there to pay back
-			return b.paidBack(note)
-		}
-		if err != nil {
-			return err
-		}
-		ended, err := b.o.Till.Subscription(ctx, one.ID)
-		if err != nil {
-			return err
-		}
-		return b.payBack(ctx, note, ended, customers)
+		return b.endSecond(ctx, note, customers)
 	}
 	return nil
+}
+
+// endSecond ends the subscription of a note, closes what it owes, and gives back. The note is
+// done only after that, so that a bill that can't be closed for now is closed by a later look.
+func (b *Background) endSecond(ctx context.Context, note service.Second, customers []string) error {
+	if err := b.endSubscription(ctx, "second/"+note.Subscription, note.Organization, note.Subscription); err != nil {
+		return err
+	}
+	ended, err := b.o.Till.Subscription(ctx, note.Subscription)
+	if errors.Is(err, pay.ErrMissing) { // nothing is there to pay back
+		return b.paidBack(note)
+	}
+	if err != nil {
+		return err
+	}
+	return b.payBack(ctx, note, ended, customers)
+}
+
+// movedAway says that a noted subscription names another organization at Stripe by now: it is
+// not to be ended any more, and its note goes.
+func movedAway(note service.Second, s pay.Subscription) bool {
+	return s.Organization != "" && s.Organization != note.Organization
 }
 
 // seconds is what is noted of the second subscriptions of one organization.
@@ -502,8 +533,10 @@ func (b *Background) owed(ctx context.Context, organization string) error {
 			switch {
 			case errors.Is(err, pay.ErrMissing):
 				err = b.paidBack(note)
+			case err == nil && movedAway(note, one):
+				err = b.o.Main.NoSecond(note.Subscription)
 			case err == nil && one.State == pay.Ended:
-				err = b.payBack(ctx, note, one, nil)
+				err = b.endSecond(ctx, note, nil)
 			}
 			failed = append(failed, err)
 		}
@@ -843,7 +876,9 @@ func (b *Background) leftOver(ctx context.Context, all []pay.Subscription, notes
 		was, asked := deleted[of]
 		if !asked {
 			var err error
-			if was, err = b.o.Main.WasDeleted(of); err != nil {
+			var at time.Time
+			at, err = b.o.Main.DeletedAt(of)
+			if was = !at.IsZero(); err != nil {
 				return err
 			}
 			deleted[of] = was

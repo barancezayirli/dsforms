@@ -417,11 +417,12 @@ func (o *Organization) later(ctx context.Context, w http.ResponseWriter, r *http
 	if looked != nil {
 		log.Printf("organization %s: after something was chosen: %v", o.ID, looked)
 	}
-	left, err := o.Main.PaidChange(o.ID)
+	read, err := o.Main.PaidChange(o.ID)
 	if err != nil {
 		o.Broke(w, err)
 		return
 	}
+	left := current(read, t.standing.Subscription)
 	if pending(left) {
 		o.Behind.AwaitPayment(o.ID)
 	} else {
@@ -484,11 +485,12 @@ func (o *Organization) buy(ctx context.Context, w http.ResponseWriter, r *http.R
 		}
 		return
 	}
-	left, err := o.Main.PaidChange(o.ID)
+	read, err := o.Main.PaidChange(o.ID)
 	if err != nil {
 		o.Broke(w, err)
 		return
 	}
+	left := current(read, t.standing.Subscription)
 	if pending(left) {
 		o.Behind.AwaitPayment(o.ID)
 	} else {

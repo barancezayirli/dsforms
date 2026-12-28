@@ -347,7 +347,7 @@ func (w aMissingCell) inTheMonth(t *testing.T) {
 	}
 	c.itIs(at)
 	taken, _ := w.chosenAt(c, ada, w.can(), true)
-	c.settled()
+	c.settledButForStripe()
 	c.itIs(at.Add(2 * time.Hour))
 	mended()
 	c.takesOver()
@@ -639,14 +639,26 @@ func TestWhatIsChosenWhileAPaymentIsMissing(t *testing.T) { // PAY-R12, PAY-R13,
 	missingTable(t, few)
 }
 
-// TestSlow_WhatIsChosenWhileAPaymentIsMissing is the rest of it.
-func TestSlow_WhatIsChosenWhileAPaymentIsMissing(t *testing.T) { // PAY-R12, PAY-R13, PAY-R14, PAY-AC26 to PAY-AC29, design E11, E22, E30, E32, E33
-	t.Parallel()
+// missingRest is the rest of it, for one of the two: Stripe is there, or away.
+func missingRest(t *testing.T, away bool) []aMissingCell {
+	t.Helper()
 	all := missingCells()
 	few := inPairs(all)
 	rest := slices.DeleteFunc(slices.Clone(all), func(one aMissingCell) bool { return slices.Contains(few, one) })
 	if len(rest)+len(few) != 824 {
 		t.Errorf("the table has %d cells, want 824", len(rest)+len(few))
 	}
-	missingTable(t, rest)
+	return slices.DeleteFunc(rest, func(one aMissingCell) bool { return one.away != away })
+}
+
+// TestSlow_WhileAPaymentIsMissing is the rest of it where Stripe is there.
+func TestSlow_WhileAPaymentIsMissing(t *testing.T) { // PAY-R12, PAY-R13, PAY-R14, PAY-AC26 to PAY-AC29, design E11, E22, E30, E32, E33
+	t.Parallel()
+	missingTable(t, missingRest(t, false))
+}
+
+// TestSlow_WithStripeAwayWhileAPaymentIsMissing is the rest of it.
+func TestSlow_WithStripeAwayWhileAPaymentIsMissing(t *testing.T) { // PAY-R12, PAY-R13, PAY-R14, PAY-AC26 to PAY-AC29, design E7, E11, E22, E30, E32
+	t.Parallel()
+	missingTable(t, missingRest(t, true))
 }

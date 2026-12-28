@@ -337,6 +337,18 @@ func (o *Organization) toPaymentPage(w http.ResponseWriter, r *http.Request, c c
 // a new one, after whatever was open before was ended. wasOpen says that somebody was led to a
 // page before, which may have been paid.
 func (o *Organization) openPage(ctx context.Context, r *http.Request, c choice) (url string, wasOpen bool, err error) {
+	// A choice that still waits is brought to Stripe before anybody is sent to pay, so that what
+	// it ends is never charged beside what is bought now.
+	switch change, err := o.Main.PaidChange(o.ID); {
+	case err != nil:
+		return "", false, err
+	case change.Key != "":
+		release, _, err := o.looked(ctx, r)
+		release()
+		if err != nil && !errors.Is(err, errNoTurn) {
+			return "", false, err
+		}
+	}
 	release, err := o.payTurn(ctx, r, o.Behind.paying.turns, nil)
 	if errors.Is(err, errNoTurn) {
 		return "", true, ctx.Err() // another press is at it, which may be led there

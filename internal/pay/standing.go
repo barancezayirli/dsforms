@@ -32,7 +32,19 @@ type Standing struct {
 	// GoneBack says that it has ended since its month went back: it was paid, also where nobody
 	// here ever saw it so. It is not kept.
 	GoneBack bool
+	// Chosen is what an owner chose last about going on, while that isn't finished. It is read
+	// with what was kept, and never kept with it.
+	Chosen Choice
 }
+
+// Choice is what was chosen about going on.
+type Choice int
+
+const (
+	ChoseNothing Choice = iota
+	ChoseToEnd
+	ChoseToGoOn
+)
 
 // Over says that what was paid ends with nothing after it, and that this is so by now: the plan
 // is over here, though Stripe may not have ended the subscription yet.
@@ -53,7 +65,17 @@ func (s Standing) Over(now time.Time) bool {
 func Stands(s Subscription, asked time.Time) Standing { return stands(s, asked, Undone) }
 
 // StandsDue is Stands with what there should be (Due), which is what the service writes down.
-func StandsDue(s Subscription, asked time.Time) Standing { return stands(s, asked, Due) }
+// There what was noted for a 1st stays noted once it has begun, until Stripe has turned too: in
+// the hours between it is how one knows, also with Stripe away, that the new month is just
+// beginning.
+func StandsDue(s Subscription, asked time.Time) Standing {
+	out := stands(s, asked, Due)
+	next := turned(s.NextAt)
+	if (out.State == Active || out.State == Late) && out.NextAt.IsZero() && !next.IsZero() && !asked.Before(next) && asked.Before(s.PaidUntil) {
+		out.Next, out.NextAt = s.Next, next
+	}
+	return out
+}
 
 func stands(s Subscription, asked time.Time, has func(Subscription, time.Time) []Price) Standing {
 	out := Standing{Subscription: s.ID, Customer: s.Customer, State: s.State, PaidUntil: s.PaidUntil, Card: s.Card, Method: s.Method, Asked: asked}

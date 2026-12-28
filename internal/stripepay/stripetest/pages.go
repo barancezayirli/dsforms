@@ -63,7 +63,11 @@ func changes(object, called string) func(r request) (any, *refusal) {
 			}
 		}
 		r.marks(o)
-		r.s.tellFrom(object+".updated", o, before)
+		var was obj
+		if len(before) > 0 {
+			was = obj{"metadata": before}
+		}
+		r.s.tellFrom(object+".updated", o, was)
 		return o, nil
 	}
 }

@@ -168,6 +168,11 @@ func changeSubscription(r request) (any, *refusal) {
 		return nil, no
 	}
 	if sub["status"] == "canceled" {
+		if only := r.settings("metadata"); len(only) > 0 && len(only) == len(r.form) { // its own words, below
+			r.marks(sub)
+			s.tell("customer.subscription.updated", sub)
+			return sub, nil
+		}
 		return nil, refuse(400, "invalid_request_error", "invalid_canceled_subscription_fields", "A canceled subscription can only update its cancellation_details and metadata.")
 	}
 	if r.form.Has("cancel_at_period_end") {
@@ -362,6 +367,7 @@ func makeSchedule(r request) (any, *refusal) {
 		"current_phase": obj{"start_date": sub["_from"], "end_date": sub["_until"]},
 		"phases":        phases})
 	sub["schedule"] = k["id"]
+	s.tellFrom("customer.subscription.updated", sub, obj{"schedule": nil})
 	return k, nil
 }
 
@@ -402,6 +408,7 @@ func changeSchedule(r request) (any, *refusal) {
 		s.t.Errorf("stripetest: a schedule was only tried with this month as it is, then one month more, nothing to pay between them, and released after it. Asked was %v", r.form)
 	}
 	k["phases"], k["end_behavior"] = phases, r.get("end_behavior")
+	s.tell("subscription_schedule.updated", k) // and nothing of the subscription
 	return k, nil
 }
 
@@ -420,7 +427,7 @@ func release(r request) (any, *refusal) {
 func (s *Stripe) releases(k obj) {
 	sub := s.objects[text(k["subscription"])]
 	k["status"], k["released_subscription"], k["subscription"], k["current_phase"], sub["schedule"] = "released", sub["id"], nil, nil, nil
-	s.tell("customer.subscription.updated", sub)
+	s.tellFrom("customer.subscription.updated", sub, obj{"schedule": k["id"]})
 }
 
 // nextDue is the next thing that time brings, and nil where nothing is on its way.

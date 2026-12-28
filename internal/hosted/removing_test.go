@@ -150,7 +150,7 @@ func cancelled(t testing.TB, organizations int) *shop {
 }
 
 // paidBy is cancelled where so many have paid and the others never have, and where so many of
-// those who paid have cancelled.
+// those who paid have cancelled. An hour has passed since.
 func paidBy(t testing.TB, organizations, payers, ends int) *shop {
 	t.Helper()
 	s := newShop(t, organizations)
@@ -179,6 +179,7 @@ func paidBy(t testing.TB, organizations, payers, ends int) *shop {
 	if n := len(s.files("exports")); n != len(s.ids) {
 		t.Fatalf("there are %d files, want one of each", n)
 	}
+	s.at(march.Add(time.Hour))
 	return s
 }
 
@@ -547,17 +548,19 @@ func TestWhoeverPaidNothingIsNoCustomerOfStripe(t *testing.T) { // PAY-AC5, PAY-
 }
 
 // TestAPaymentThatComesAfterTheDeletion: the page was open in another tab. The subscription is
-// ended by its news, and whoever runs the service can give the money back.
+// ended by its news, what was paid goes back, and whoever runs the service is told.
 func TestAPaymentThatComesAfterTheDeletion(t *testing.T) { // PAY-AC37, design E23
 	t.Parallel()
 	s, r := opensAt(t, 2, march)
 	s.must(r.deletes(0))
 	r.settled()
-	_, one := s.buys(0, "small")
+	s.at(s.now().Add(time.Hour))
+	customer, one := s.buys(0, "small")
 	s.hears(r)
 	r.catchesUp()
 	s.sleeps(r)
 	s.is("design E23 the subscription is", s.ofThem(0), "canceled")
+	s.is("PAY-AC37 there are", s.money(customer), "1 taken, 1 back")
 	s.names("of a payment after the deletion", s.hasWritten("of a payment after the deletion", 1), one)
 	s.nothingButNews("after that payment", 0)
 }
@@ -843,8 +846,9 @@ func TestAFileThatCanNotBeDeletedNow(t *testing.T) { // PAY-AC37, design E18
 // Somebody pays for an organization that its owner deleted here: the payment came afterwards. One
 // that isn't there and that nobody deleted is in look_odd_test.go, and nothing of it is ended.
 
-// TestWhoeverRunsTheServiceIsToldOfAPaymentForNobody, by its id at Stripe, so that it can be paid
-// back. It is told once, however often there is news of it or a night passes.
+// TestWhoeverRunsTheServiceIsToldOfAPaymentForNobody, by its id at Stripe, so that what was paid
+// before the deletion can be paid back. What was taken after it goes back by itself. It is told once,
+// however often there is news of it or a night passes.
 func TestWhoeverRunsTheServiceIsToldOfAPaymentForNobody(t *testing.T) { // PAY-AC30, design E23, E24
 	t.Parallel()
 	for _, news := range []bool{true, false} {
@@ -856,7 +860,10 @@ func TestWhoeverRunsTheServiceIsToldOfAPaymentForNobody(t *testing.T) { // PAY-A
 			s.hears(r)
 			r.catchesUp()
 			s.isDeleted(0)
+			s.at(s.now().Add(time.Hour))
+			want := "1 taken, 0 back"
 			if news {
+				want = "2 taken, 1 back"
 				s.changesTo(one, "big") // anything
 				s.hears(r)
 				r.catchesUp()
@@ -872,9 +879,7 @@ func TestWhoeverRunsTheServiceIsToldOfAPaymentForNobody(t *testing.T) { // PAY-A
 				}
 			}
 			s.is("design E23 it is", s.status(one), "canceled")
-			if n := s.asks("POST /v1/refunds"); n != 0 {
-				t.Errorf("design E23 %d payments were given back by the service itself: %s", n, s.money(customer))
-			}
+			s.is("design E23 there are", s.money(customer), want)
 			s.stripeTellsAll(r)
 			r.catchesUp()
 			s.sleeps(r)

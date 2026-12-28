@@ -79,7 +79,7 @@ func TestWhatStripeDoesNotSayOfOneForNobody(t *testing.T) { // design E23, E2
 }
 
 // TestANoteForNobodyIsNotTakenForASecondSubscription: the news is looked at while the email about it
-// has not gone out. It is told as what it is, and nothing is given back.
+// has not gone out. It is told as what it is, and nothing is given back: it was paid before the deletion.
 func TestANoteForNobodyIsNotTakenForASecondSubscription(t *testing.T) { // PAY-AC30, design E23
 	t.Parallel()
 	s, r := opensAt(t, 2, march)
@@ -98,6 +98,6 @@ func TestANoteForNobodyIsNotTakenForASecondSubscription(t *testing.T) { // PAY-A
 	r.catchesUp()
 	s.names("once the mail server is back", s.hasWritten("once the mail server is back", 1), one)
 	if is := s.money(customer); !strings.HasSuffix(is, " 0 back") {
-		t.Errorf("design E23 there are %s, and nothing is given back by itself", is)
+		t.Errorf("design E23 there are %s, and what was paid before the deletion isn't given back by itself", is)
 	}
 }
