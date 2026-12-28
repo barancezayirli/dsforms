@@ -38,7 +38,7 @@ func (o *Organization) toCard(w http.ResponseWriter, r *http.Request, at string)
 	release, err := o.payTurn(ctx, r, o.Behind.till.looks, nil)
 	defer release()
 	if errors.Is(err, errNoTurn) {
-		http.Redirect(w, r, at, http.StatusSeeOther)
+		o.back(w, r, at, "error", pageShut)
 		return
 	}
 	if err != nil {
@@ -55,7 +55,7 @@ func (o *Organization) toCard(w http.ResponseWriter, r *http.Request, at string)
 		if !errors.Is(err, context.Canceled) {
 			log.Printf("organization %s: the page of the card: %v", o.ID, err)
 		}
-		http.Redirect(w, r, at, http.StatusSeeOther)
+		o.back(w, r, at, "error", pageShut)
 		return
 	}
 	http.Redirect(w, r, url, http.StatusSeeOther)

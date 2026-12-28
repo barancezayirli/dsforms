@@ -264,6 +264,9 @@ func (o *Organization) fixData(w http.ResponseWriter, r *http.Request, standing 
 	return d, nil
 }
 
+// refusedAgain is said of a card that was tried once more and refused.
+const refusedAgain = "The bank said no again. Nothing was charged."
+
 // Press has the bank asked again with the card there is, or leads to where it is confirmed. One
 // press of a page asks once, however often it arrives.
 func (o *Organization) Press(w http.ResponseWriter, r *http.Request) {
@@ -296,10 +299,11 @@ func (o *Organization) Press(w http.ResponseWriter, r *http.Request) {
 		o.failed(w, r, err)
 		return
 	}
+	saidNo := false
 	if !unsure {
 		// The look may have paid it, with a card that was changed meanwhile.
 		var page string
-		if page, unsure, err = o.try(ctx, press.String()); err != nil {
+		if page, saidNo, unsure, err = o.try(ctx, press.String()); err != nil {
 			o.Broke(w, err)
 			return
 		}
@@ -330,34 +334,37 @@ func (o *Organization) Press(w http.ResponseWriter, r *http.Request) {
 		o.paidAgain(w, r)
 	case unsure || looked != nil:
 		o.back(w, r, fixPage(o.Root), "error", outOfReach)
+	case saidNo:
+		o.back(w, r, fixPage(o.Root), "error", refusedAgain)
 	default:
 		o.toFix(w, r)
 	}
 }
 
 // try has the open payment tried once for a press, where one is still open. page is where it is
-// confirmed, and unsure says that nothing is known of what became of it. The organization's
-// turn is held.
-func (o *Organization) try(ctx context.Context, press string) (page string, unsure bool, err error) {
+// confirmed, saidNo that the bank refused it, and unsure that nothing is known of what became of
+// it. The organization's turn is held.
+func (o *Organization) try(ctx context.Context, press string) (page string, saidNo, unsure bool, err error) {
 	kept, err := o.Main.Missing(o.ID)
 	if err != nil || kept.Invoice == "" {
-		return "", false, err
+		return "", false, false, err
 	}
 	standing, err := o.Main.Standing(o.ID)
 	if err != nil {
-		return "", false, err
+		return "", false, false, err
 	}
 	got, err := o.till().PayAgain(ctx, strings.Join([]string{"press", kept.Invoice, press}, "/"), kept.Invoice)
 	switch {
 	case errors.Is(err, pay.ErrNothingToPay):
-		return "", false, nil
+		return "", false, false, nil
 	case err != nil:
 		o.unanswered("trying the open payment", err)
-		return "", true, nil
+		return "", false, true, nil
 	case got.Outcome == pay.ToConfirm:
-		return got.Page, false, nil
+		return got.Page, false, false, nil
 	}
-	return "", false, o.Main.MissingTried(o.ID, standing.Card, kept.Seventh, got.Outcome == pay.Refused)
+	saidNo = got.Outcome == pay.Refused
+	return "", saidNo, false, o.Main.MissingTried(o.ID, standing.Card, kept.Seventh, saidNo)
 }
 
 // FixCard sends an owner to Stripe's page of the card, which leads back to the page that puts
