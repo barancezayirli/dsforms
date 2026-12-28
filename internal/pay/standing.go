@@ -23,12 +23,12 @@ type Standing struct {
 	Confirm bool
 	Owed    Money // what that one is over
 	Card    Card
-	// Method, Refused and RefusedMethod are those of Subscription and of its open invoice. A
+	// Method, Refused, RefusedMethod and RefusedAt are those of Subscription and of its open invoice. A
 	// Standing that was kept and read again has none of them.
 	Method        string
 	Refused       Card
 	RefusedMethod string
-	RefusedAt     time.Time
+	RefusedAt     time.Time // and when, by Stripe's clock
 	Asked         time.Time // when Stripe was asked: of two, the one that was asked later counts
 	// GoneBack says that it has ended since its month went back: it was paid, also where nobody
 	// here ever saw it so. It is not kept.

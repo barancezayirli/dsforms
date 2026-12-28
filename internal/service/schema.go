@@ -373,8 +373,8 @@ CREATE TABLE IF NOT EXISTS limit_emails (
 -- A payment that is missing, while it is (missing.go). since is when it was first tried, or
 -- when a dispute began, and due when it is to be looked at again. tried is the card that the
 -- bank was last asked with, and refused_* the one that it last said no to. refused_at is when
--- it first did so to that one, where it wasn't known at first, and else 0. refused_of is the
--- moment since and the card that refused_at is of: beside another it says nothing.
+-- it first did so to that one. refused_of is the moment since and the card that refused_at is
+-- of: beside another moment or card it says nothing.
 CREATE TABLE IF NOT EXISTS missing_payments (
     organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
     subscription    TEXT NOT NULL,
