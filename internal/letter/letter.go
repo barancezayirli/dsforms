@@ -50,6 +50,15 @@ type Span struct {
 	Own  bool
 }
 
+// LeaveAt is the whole address at which the person with this key leaves a waitlist, on the
+// site at site.
+func LeaveAt(site, waitlistID, key string) string {
+	return strings.TrimRight(site, "/") + "/w/" + waitlistID + "/leave/" + key
+}
+
+// leaveIt is what the link is called.
+const leaveIt = "Leave the list"
+
 // Person is who a waitlist email goes to.
 type Person struct {
 	Name     string

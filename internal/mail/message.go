@@ -39,19 +39,31 @@ func compose(sentBy, to, subject string, l letter.Letter, date time.Time) ([]byt
 	}
 
 	var msg bytes.Buffer
-	for _, header := range [][2]string{
+	head := [][2]string{
 		{"From", sentBy},
 		{"To", to},
 		{"Subject", words(oneLine(subject))},
 		{"Date", date.Format(time.RFC1123Z)},
 		{"MIME-Version", "1.0"},
 		{"Content-Type", mime.FormatMediaType("multipart/alternative", map[string]string{"boundary": versions.Boundary()})},
-	} {
+	}
+	// The button of a mail program to leave a list (RFC 8058 §3.1), which needs https.
+	if oneClickable(l.Leave) {
+		head = append(head, [2]string{"List-Unsubscribe", "<" + l.Leave + ">"}, [2]string{"List-Unsubscribe-Post", "List-Unsubscribe=One-Click"})
+	}
+	for _, header := range head {
 		msg.WriteString(header[0] + ": " + header[1] + "\r\n")
 	}
 	msg.WriteString("\r\n")
 	msg.Write(body.Bytes())
 	return msg.Bytes(), nil
+}
+
+// oneClickable says that an address to leave by is one a head may hold: https, with nothing
+// that would end it or the line.
+func oneClickable(address string) bool {
+	return strings.HasPrefix(address, "https://") &&
+		strings.IndexFunc(address, func(r rune) bool { return r <= ' ' || r > '~' || r == '<' || r == '>' || r == ',' }) < 0
 }
 
 // version adds one version of the email. Quoted-printable keeps every line short

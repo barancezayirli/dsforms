@@ -12,6 +12,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/broadcaster"
 	"github.com/barancezayirli/formward/internal/handler"
+	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/ratelimit"
@@ -57,6 +58,7 @@ type BackgroundOptions struct {
 	Until context.Context
 	// Accounts sends the emails of the service itself, those about a limit too. Nil sends none.
 	Accounts *Accounts
+	Site     string // the service's own address, for the link to leave a waitlist
 	// Till is where plans and extras are paid, and nil where Stripe isn't set up.
 	Till Till
 	// ComparingFor is how long a night's comparison with Stripe may go on. 0 is a short time.
@@ -1033,8 +1035,17 @@ func (b *Background) confirm(o *orgs.Org, mail Outbox, id string, tried int, cou
 	}
 	done := o.Work.Begin("email")
 	defer done()
+	key, err := o.Store.LeaveKey(list.ID, entry.Email)
+	if errors.Is(err, store.ErrNotFound) {
+		return o.Store.EntrySent(entry.ID) // they left
+	}
+	if err != nil {
+		// Without its link it is not sent: it goes later.
+		return errors.Join(err, o.Store.UnclaimEntry(entry.ID))
+	}
 	err = safe.Error(func() error {
-		return handler.Confirm(mail, list, entry.Email, sender.NameTyped(entry.Data), entry.Position)
+		return handler.Confirm(mail, list, entry.Email, sender.NameTyped(entry.Data), entry.Position,
+			letter.LeaveAt(b.o.Site, list.ID, key))
 	})
 	var broke *safe.Panic
 	if errors.As(err, &broke) {

@@ -313,6 +313,13 @@ func routes(d serverDeps) *chi.Mux {
 		Pages:   visitors,
 		Work:    d.work,
 	}
+	if !hosted {
+		// Three a day to one address, as whoever sends counts them on the hosted service.
+		waitlistSubmitHandler.Confirmed = ratelimit.NewSlowLimiter(3, 8*time.Hour, time.Now)
+		if d.work != nil {
+			waitlistSubmitHandler.Confirmed.StartCleanup(d.work, time.Hour, 24*time.Hour)
+		}
+	}
 	switch {
 	case d.confirms != nil:
 		waitlistSubmitHandler.Mailer = d.confirms
