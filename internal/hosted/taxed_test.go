@@ -631,26 +631,37 @@ func TestWhatWasNotedComesThoughItIsSoldNoMore(t *testing.T) { // PAY-AC14, PAY-
 	}
 }
 
-// TestWhatWasNotedIsPutBackAtNight: Small was noted, its product went bad, and an extra that the bank refuses took the note
-// away. Whoever runs the service hears of it. Once the product is mended the next night puts it back, though Stripe
+// TestAnExtraOverANoteThatIsNotSoldAnyMore: Small was noted, and its product went bad. Where the bank refuses the extra
+// the note is untouched, and nobody is told. Where it is paid Stripe won't have it noted beside Small, and it would stop on
+// the 1st: whoever runs the service hears of it, and once the product is mended the next night has it there, though Stripe
 // repeats its refusal to the key of before for a day.
-func TestWhatWasNotedIsPutBackAtNight(t *testing.T) { // PAY-AC14, PAY-R16, design E3, E30, Q7
+func TestAnExtraOverANoteThatIsNotSoldAnyMore(t *testing.T) { // PAY-AC14, PAY-AC16, PAY-R16, design E3, E30, Q7
 	t.Parallel()
 	whoPays(t, "big", func(t *testing.T, b *buyer) {
 		b.hasNoted("small")
 		b.changes("small", "tax_code", stripetest.Untaxed)
 		b.unheard()
-		b.paysWith(b.standing(0).Customer, stripetest.Refused)
+		customer := b.standing(0).Customer
+		b.paysWith(customer, stripetest.Refused)
 		b.reads("PAY-AC24", b.lands(ada, b.presses1(b.extraPage(), b.form(ada, b.extraPage()))), "The bank said no")
 		b.lastsUntilDone()
 		b.reads("design E30 what was noted counts", b.opens(ada, thePlan), "From April 1 it is the Small plan.")
+		b.is("design E30 refused, Stripe has", b.stripeHas(), "big; then small")
+		b.is("design E30 refused, there waits", b.changing().Kind, "")
+		b.hasWritten("design E30 refused", 0)
+
+		b.paysWith(customer, stripetest.Good)
+		b.reads("PAY-AC16", b.lands(ada, b.presses1(b.extraPage(), b.form(ada, b.extraPage()))), "not: "+notDone)
+		b.lastsUntilDone()
+		b.is("design E30 paid, Stripe has", b.stripeHas(), "big mail; then small")
+		b.reads("design E30 what was noted counts", b.opens(ada, thePlan), "From April 1 it is the Small plan.", "not: "+notDone)
 		told := b.written()
 		if len(told) == 0 {
 			t.Error("PAY-R16 whoever runs the service isn't told")
 		}
 		b.mendsTax("small")
 		b.theNight()
-		b.is("Q7 mended, after the next night Stripe has", b.stripeHas(), "big; then small")
+		b.is("Q7 mended, after the next night Stripe has", b.stripeHas(), "big mail; then small mail")
 		b.is("Q7 mended, there waits", b.changing().Kind, "")
 		b.hasWritten("Q7 after that night", len(told))
 	})

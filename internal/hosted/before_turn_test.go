@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/pay"
-	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
 )
 
 // What has to be at Stripe before the month turns there, at 10:00 UTC of the 1st, is never put off past it (the
@@ -31,17 +30,8 @@ var beforeTheTurn = []struct {
 	{"a cancellation that is taken back", "small", "nothing", theyKeep, "small", smallAndAll, 1100, false},
 	{"a smaller plan that is taken back", "big", "small", theyKeep, "big", onBig, 3300, false},
 	{"an extra that goes on after all", "small mail", "small", theyKeepMail, "small mail", hadAll, 1800, false},
-	{"a bigger plan that takes back an end, and is refused", "small", "nothing", refusedBig, "small; then nothing", onStart, 0, true},
+	{"a bigger plan that takes back an end", "small", "nothing", func(b *buyer) { b.chooses(ada, "big") }, "big", onBig, 3300, true},
 	{"a bigger plan while an extra stops", "small mail", "small", func(b *buyer) { b.chooses(ada, "big") }, "big mail; then big", onBig, 3300, true},
-}
-
-// refusedBig chooses Big with a card that the bank refuses. The next charge would be paid.
-func refusedBig(b *buyer) {
-	b.t.Helper()
-	customer := b.standing(0).Customer
-	b.paysWith(customer, stripetest.Refused)
-	b.says1("PAY-AC10", b.chooses(ada, "big"), "The bank said no to")
-	b.paysWith(customer, stripetest.Good)
 }
 
 // turnsUntil is the service by itself until a moment, with the night between, and gives when something was to
@@ -113,8 +103,8 @@ func TestWhatHasToBeThereBeforeTheTurnIsNotPutOffPastIt(t *testing.T) { // PAY-R
 			if one.early {
 				when.chosen = marchThe(30, 12, 0)
 			}
-			if errors.Is(when.how, pay.ErrRequest) && one.name != "a bigger plan that takes back an end, and is refused" {
-				continue // it is said at the press that nothing was done
+			if errors.Is(when.how, pay.ErrRequest) && !one.early {
+				continue // it is said at the press that nothing was done, unless something was paid
 			}
 			if when.name == "and it was chosen the day before" && one.name != "a cancellation" {
 				continue // the gaps are the same
