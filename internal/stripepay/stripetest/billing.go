@@ -179,6 +179,9 @@ func (s *Stripe) invoice(sub obj, reason string, lines []obj) obj {
 	i["auto_advance"], i["_subscription"] = true, sub["id"]
 	i["lines"] = list("invoices/"+id+"/lines", lines[:min(within, len(lines))], len(lines) > within)
 	i["_lines"] = lines
+	for _, one := range lines {
+		one["_invoice"] = id
+	}
 	for _, one := range waited { // it is on this one now, and waits no more
 		one["invoice"] = id
 	}

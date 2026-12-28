@@ -111,12 +111,19 @@ func (r request) change(sub obj, under string) (rows, lines []obj, no *refusal) 
 		if quiet {
 			continue
 		}
-		// From a day before what was there last: also what is left of the ones before that, from that day on.
+		// From a day before what was there last: also what is left of the ones before that, from that day on. An invoice
+		// has a line for each of them first, also over 0 cents, for the time until the next one was there, and the line of
+		// the last one begins with it and names its invoice (tried on 2026-12-28). Which days a line has that only waits
+		// was not tried, and 0 cents were not among those.
+		billed := r.get(named("proration_behavior")) == "always_invoice"
 		var before []obj
 		for _, one := range former(rows[n]) {
 			from := time.Unix(whole(one["from"]), 0)
-			if cents := unused(one, at, end) - unused(one, from, end); at.Before(from) && cents != 0 {
+			if cents := unused(one, at, end) - unused(one, from, end); at.Before(from) && (cents != 0 || billed) {
 				more(next, -cents, "Unused", one["price"].(obj))
+				if billed {
+					lines[len(lines)-1]["period"] = obj{"start": max(at.Unix(), paidFrom(one)), "end": from.Unix()}
+				}
 			}
 			before = append(before, obj{"_paid": one["_paid"], "price": one["price"], "from": min(whole(one["from"]), at.Unix())})
 		}
@@ -125,6 +132,11 @@ func (r request) change(sub obj, under string) (rows, lines []obj, no *refusal) 
 		}
 		next["_former"] = before
 		more(next, -unused(next, at, end), "Unused", was)
+		if begins := paidFrom(next); billed && at.Unix() < begins {
+			line := lines[len(lines)-1]
+			line["period"] = obj{"start": begins, "end": end.Unix()}
+			line["parent"].(obj)["subscription_item_details"].(obj)["proration_details"] = obj{"credited_items": obj{"invoice": next["_paid"].(obj)["_invoice"]}}
+		}
 		more(next, costs(price), "Remaining", price)
 		next["_paid"] = lines[len(lines)-1]
 	}
@@ -136,6 +148,13 @@ func (r request) change(sub obj, under string) (rows, lines []obj, no *refusal) 
 func former(row obj) []obj {
 	all, _ := row["_former"].([]obj)
 	return all
+}
+
+// paidFrom is the first moment that was paid for a row, 0 where nothing was.
+func paidFrom(row obj) int64 {
+	line, _ := row["_paid"].(obj)
+	over, _ := line["period"].(obj)
+	return whole(over["start"])
 }
 
 // unused is the part of what was paid for a row that is still to come. It is of the sum that
