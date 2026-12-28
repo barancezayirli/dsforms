@@ -372,11 +372,12 @@ func (c *Client) prorations(ctx context.Context, s *stripe.Subscription) ([]*str
 }
 
 // loose are the lines that putting a change back left for the next invoice. PutBack asks from the
-// start of the days that are paid, so one that begins then is ours. So are those that Stripe
-// writes beside it for what was bought in between, which begin on the day of that (putBacks, of
-// the invoices of these days), and all that were written at one moment with one of these (their
-// "date", https://docs.stripe.com/api/invoiceitems/object). A line that somebody wrote by hand is
-// no proration.
+// start of the days that are paid, so one that begins then, of a price that the invoices of these
+// days or of the days before them bill, is ours. So are those that Stripe writes beside it for
+// what was bought in between, which begin on the day of that (putBacks), and all that were
+// written at one moment with one of these (their "date",
+// https://docs.stripe.com/api/invoiceitems/object). Somebody's proration of a price that was not
+// bought, written at a moment of its own, is theirs.
 func (c *Client) loose(ctx context.Context, s *stripe.Subscription) ([]*stripe.InvoiceItem, error) {
 	all, err := c.prorations(ctx, s)
 	if err != nil || len(all) == 0 {
@@ -384,29 +385,34 @@ func (c *Client) loose(ctx context.Context, s *stripe.Subscription) ([]*stripe.I
 	}
 	begins := periodStart(s)
 	atStart := func(one *stripe.InvoiceItem) bool { return one.Period != nil && moment(one.Period.Start).Equal(begins) }
-	of := putBacks{}
-	if slices.ContainsFunc(all, func(one *stripe.InvoiceItem) bool { return !atStart(one) }) {
-		invoices, err := c.invoicesOf(ctx, s.ID, stripe.InvoiceStatusPaid)
+	of, billed := putBacks{}, []string{}
+	invoices, err := c.invoicesOf(ctx, s.ID, stripe.InvoiceStatusPaid)
+	if err != nil {
+		return nil, err
+	}
+	for _, i := range invoices {
+		lines, err := c.lines(ctx, i)
 		if err != nil {
 			return nil, err
 		}
-		for _, i := range invoices {
-			lines, err := c.lines(ctx, i)
-			if err != nil {
-				return nil, err
+		for _, line := range lines {
+			price := linePrice(line)
+			if line.Period == nil || moment(line.Period.End).Before(begins) || price == nil {
+				continue
 			}
-			for _, line := range lines {
-				price := linePrice(line)
-				if line.Period == nil || !moment(line.Period.Start).After(begins) || price == nil {
-					continue
-				}
+			billed = append(billed, price.ID)
+			if moment(line.Period.Start).After(begins) {
 				of.from, of.prices = append(of.from, moment(line.Period.Start)), append(of.prices, price.ID)
 			}
 		}
 	}
 	dates := map[int64]bool{}
 	ours := func(one *stripe.InvoiceItem) bool {
-		return atStart(one) || one.Period != nil && one.Pricing != nil && one.Pricing.PriceDetails != nil && of.has(moment(one.Period.Start), one.Pricing.PriceDetails.Price)
+		if one.Period == nil || one.Pricing == nil || one.Pricing.PriceDetails == nil || one.Pricing.PriceDetails.Price == nil {
+			return false
+		}
+		price := one.Pricing.PriceDetails.Price
+		return atStart(one) && slices.Contains(billed, price.ID) || of.has(moment(one.Period.Start), price)
 	}
 	for _, one := range all {
 		if ours(one) {

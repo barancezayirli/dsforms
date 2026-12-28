@@ -96,6 +96,29 @@ func (b *Background) linesStay(ctx context.Context, organization string, sub pay
 	return fmt.Errorf("%w: lines of putting back are still there: %v", errWaits, err)
 }
 
+// beside is what a subscription is put back to that has has: only what the change took or
+// brought goes back, as what it holds (Held) and what it is to hold (want) say, and whatever
+// else stands on it by then stays. Where that is another plan, no plan comes back beside it.
+func (b *Background) beside(has []pay.Price, change service.PaidChange, want []pay.Price) ([]pay.Price, error) {
+	if change.Held == nil {
+		return want, nil
+	}
+	plans, err := b.o.Main.Plans()
+	if err != nil {
+		return nil, err
+	}
+	in := func(all []pay.Price, one pay.Price) bool { return slices.Contains(pay.IDs(all), one.ID) }
+	isPlan := func(one pay.Price) bool { _, is := (terms{plans: plans}).planFor(one); return is }
+	out := slices.DeleteFunc(slices.Clone(has), func(one pay.Price) bool { return in(change.Held, one) && !in(want, one) })
+	other := slices.ContainsFunc(out, func(one pay.Price) bool { return isPlan(one) && !in(change.Held, one) && !in(want, one) })
+	for _, one := range want {
+		if !in(change.Held, one) && !in(out, one) && !(other && isPlan(one)) {
+			out = append(out, one)
+		}
+	}
+	return out, nil
+}
+
 // lateKey is that of the row by which the prices go back to what they were before a late
 // purchase.
 const lateKey = undone + "late/"
