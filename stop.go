@@ -52,6 +52,20 @@ func newServer(routes http.Handler) *http.Server {
 	}
 }
 
+// panicsUnsaid is the server's log where a panic's words can be a visitor's. net/http
+// recovers what gets past the routes and writes its words and its stack, in one write: of
+// that it says one line. All else it writes as it is.
+type panicsUnsaid struct{}
+
+func (panicsUnsaid) Write(p []byte) (int, error) {
+	said := string(p)
+	if strings.HasPrefix(said, "http: panic serving ") {
+		said = "http: panic serving a request; what broke is not logged"
+	}
+	log.Print(said)
+	return len(p), nil
+}
+
 // bodyInTime gives whatever sends a body so long for it, whether or not anything
 // reads it: net/http reads the rest itself before it answers on a connection that is
 // kept. It ends with the body, so a request that then takes long is not cut off.

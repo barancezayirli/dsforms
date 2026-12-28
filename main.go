@@ -246,6 +246,9 @@ func main() {
 func listenAndServe(addr string, h http.Handler, work *underway.Work, stopping <-chan time.Time, cutSending func()) {
 	server := newServer(countRequests(work, h))
 	server.Addr = addr
+	if work.Hides() {
+		server.ErrorLog = log.New(panicsUnsaid{}, "", 0)
+	}
 	log.Printf("starting server on %s", addr)
 	if err := listenUntilAsked(server, work, stopping, cutSending); err != nil {
 		log.Fatalf("server error: %v", err)
