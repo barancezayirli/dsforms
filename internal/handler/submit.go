@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
@@ -188,7 +189,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 			h.Pages.refuse(w, r, aMessage, formGone)
 			return
 		}
-		log.Printf("submit: failed to get form %s: %v", formID, err)
+		log.Printf("submit: failed to get form %s: %v", logline.ID(formID), err)
 		h.Pages.failed(w, r, aMessage, err)
 		return
 	}
@@ -221,13 +222,13 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	// "I submitted and never heard back" has nothing to correlate against.
 	// Field values are not logged, only the reason.
 	if !h.Screener.SenderOK(data, files) || !h.Screener.DropEmptyAddress(data, r.PostForm) {
-		log.Printf("submit: rejected submission for form %s from %s (invalid or ambiguous email field)", formID, ExtractIP(r))
+		log.Printf("submit: rejected submission for form %s from %s (invalid or ambiguous email field)", formID, logline.Address(ExtractIP(r)))
 		h.Pages.refuse(w, r, aMessage, badAddress)
 		return
 	}
 
 	if len(data) == 0 {
-		log.Printf("submit: rejected submission for form %s from %s (no form data)", formID, ExtractIP(r))
+		log.Printf("submit: rejected submission for form %s from %s (no form data)", formID, logline.Address(ExtractIP(r)))
 		h.Pages.refuse(w, r, aMessage, noFields)
 		return
 	}
@@ -284,7 +285,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		// Field values are never logged — the reason is diagnosable without
 		// copying submission content, or a spam payload, into the log.
 		log.Printf("submit: held submission for form %s from %s (score=%d threshold=%d signals=%d)",
-			formID, ip, score, threshold, len(signals))
+			formID, logline.Address(ip), score, threshold, len(signals))
 
 		sub := store.Submission{
 			ID:        uuid.New().String(),
@@ -372,7 +373,7 @@ func trapped(r *http.Request, ctx string) bool {
 	if r.FormValue("_honeypot") == "" {
 		return false
 	}
-	log.Printf("%s from %s (honeypot)", ctx, ExtractIP(r))
+	log.Printf("%s from %s (honeypot)", ctx, logline.Address(ExtractIP(r)))
 	return true
 }
 
@@ -406,8 +407,8 @@ func redirectTarget(r *http.Request, ctx, configured, baseURL, ip string) string
 	requested := r.FormValue("_redirect")
 	target, refused := urlsafe.Redirect(requested, configured, baseURL)
 	if refused {
-		log.Printf("%s: refused off-origin _redirect to %s from %s; set this form's "+
-			"Redirect to that origin to allow it", ctx, urlsafe.Origin(requested), ip)
+		log.Printf("%s: refused off-origin _redirect to %q from %s; set this form's "+
+			"Redirect to that origin to allow it", ctx, urlsafe.Origin(requested), logline.Address(ip))
 	}
 	return target
 }

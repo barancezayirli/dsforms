@@ -1,0 +1,320 @@
+By hand at Stripe: the subscription was given an end on 2027-03-01 (cancel_at).
+Plan page then:
+Plan
+⁨Acme⁩ is on the Guide third (made up) plan.
+Next payment on January 1, 2027.
+What you use
+Submissions this month
+72 of 900
+Counts start again on January 1.
+Forms
+4 of 31
+Users
+4 of 30
+Emails this month
+2 of 80
+Extras
+Added to any plan. Add or stop one at any time.
+Guide extra (made up)
+Emails about new messages, and emails to your waitlists. 430 emails for $7.00 a month.
+Add
+Guide third (made up)
+31 forms
+: included
+30 users
+: included
+900 submissions a month
+: included
+80 emails a month
+: included
+Agents
+: included
+Change plan
+Payment and invoices
+
+Payment and invoices:
+Payment and invoices
+Guide third (made up) plan, $39.00 every month.
+Invoices
+Date	Amount	
+State
+File
+December 28, 2026	$3.67	paid	
+PDF
+December 28, 2026	$1.44	paid	
+PDF
+Payment
+Card
+Visa ending in 4242
+Next payment
+January 1, 2027
+Receipts to
+ada@example.com
+Change on the payment page
+To pay with another card, choose it there for the plan and save.
+Cancel
+You keep the plan until December 31.
+Cancel the plan
+subscriptions at Stripe: 1
+  status=active cancel_at_period_end=False cancel_at=2027-03-01 10:00:00 schedule=no items=[(3900, '2027-01-01 10:00:00')]
+invoices (the newest first): [('subscription_update', 367, 'paid'), ('subscription_create', 144, 'paid')]
+payment pages: [('complete', 'paid')]
+balance: 0
+
+After the press on 'Cancel the plan':
+/o/cdca7fa4-4b5f-4cfb-b02c-cc72b9ed98c7/admin/plan/payment
+Payment and invoices
+Guide third (made up) plan, $39.00 every month.
+Invoices
+Date	Amount	
+State
+File
+December 28, 2026	$3.67	paid	
+PDF
+December 28, 2026	$1.44	paid	
+PDF
+Payment
+Card
+Visa ending in 4242
+Next payment
+January 1, 2027
+Receipts to
+ada@example.com
+Change on the payment page
+To pay with another card, choose it there for the plan and save.
+Cancel
+You keep the plan until December 31.
+Cancel the plan
+subscriptions at Stripe: 1
+  status=active cancel_at_period_end=False cancel_at=2027-03-01 10:00:00 schedule=no items=[(3900, '2027-01-01 10:00:00')]
+invoices (the newest first): [('subscription_update', 367, 'paid'), ('subscription_create', 144, 'paid')]
+payment pages: [('complete', 'paid')]
+balance: 0
+
+/admin/plan:
+Plan
+⁨Acme⁩ is on the Guide third (made up) plan.
+Next payment on January 1, 2027.
+What you use
+Submissions this month
+72 of 900
+Counts start again on January 1.
+Forms
+4 of 31
+Users
+4 of 30
+Emails this month
+2 of 80
+Extras
+Added to any plan. Add or stop one at any time.
+Guide extra (made up)
+Emails about new messages, and emails to your waitlists. 430 emails for $7.00 a month.
+Add
+Guide third (made up)
+31 forms
+: included
+30 users
+: included
+900 submissions a month
+: included
+80 emails a month
+: included
+Agents
+: included
+Change plan
+Payment and invoices
+
+/admin/plan/payment:
+Payment and invoices
+Guide third (made up) plan, $39.00 every month.
+Invoices
+Date	Amount	
+State
+File
+December 28, 2026	$3.67	paid	
+PDF
+December 28, 2026	$1.44	paid	
+PDF
+Payment
+Card
+Visa ending in 4242
+Next payment
+January 1, 2027
+Receipts to
+ada@example.com
+Change on the payment page
+To pay with another card, choose it there for the plan and save.
+Cancel
+You keep the plan until December 31.
+Cancel the plan
+
+After Cancel the plan, confirmed in the dialog:
+/o/cdca7fa4-4b5f-4cfb-b02c-cc72b9ed98c7/admin/plan/payment
+Payment and invoices
+Guide third (made up) plan until December 31, 2026.
+Your plan ends on December 31. After that ⁨Acme⁩ is on Guide first (made up), and nothing is deleted.
+Keep the plan
+Invoices
+Date	Amount	
+State
+File
+December 28, 2026	$3.67	paid	
+PDF
+December 28, 2026	$1.44	paid	
+PDF
+Payment
+Card
+Visa ending in 4242
+Next payment
+None
+Receipts to
+ada@example.com
+Change on the payment page
+To pay with another card, choose it there for the plan and save.
+subscriptions at Stripe: 1
+  status=active cancel_at_period_end=True cancel_at=2027-01-01 10:00:00 schedule=no items=[(3900, '2027-01-01 10:00:00')]
+invoices (the newest first): [('subscription_update', 367, 'paid'), ('subscription_create', 144, 'paid')]
+payment pages: [('complete', 'paid')]
+balance: 0
+
+/admin/plan:
+Plan
+⁨Acme⁩ is on the Guide third (made up) plan.
+Until December 31 you keep the Guide third (made up) plan. From January 1 it is the Guide first (made up) plan.
+Keep my plan
+What you use
+Submissions this month
+72 of 900
+Counts start again on January 1.
+Forms
+4 of 31
+Users
+4 of 30
+Emails this month
+2 of 80
+Extras
+Added to any plan. Add or stop one at any time.
+Guide extra (made up)
+Emails about new messages, and emails to your waitlists. 430 emails for $7.00 a month.
+Guide third (made up)
+31 forms
+: included
+30 users
+: included
+900 submissions a month
+: included
+80 emails a month
+: included
+Agents
+: included
+Change plan
+Payment and invoices
+
+/admin/plan/payment:
+Payment and invoices
+Guide third (made up) plan until December 31, 2026.
+Your plan ends on December 31. After that ⁨Acme⁩ is on Guide first (made up), and nothing is deleted.
+Keep the plan
+Invoices
+Date	Amount	
+State
+File
+December 28, 2026	$3.67	paid	
+PDF
+December 28, 2026	$1.44	paid	
+PDF
+Payment
+Card
+Visa ending in 4242
+Next payment
+None
+Receipts to
+ada@example.com
+Change on the payment page
+To pay with another card, choose it there for the plan and save.
+
+After Keep the plan:
+Payment and invoices
+Guide third (made up) plan, $39.00 every month.
+Invoices
+Date	Amount	
+State
+File
+December 28, 2026	$3.67	paid	
+PDF
+December 28, 2026	$1.44	paid	
+PDF
+Payment
+Card
+Visa ending in 4242
+Next payment
+January 1, 2027
+Receipts to
+ada@example.com
+Change on the payment page
+To pay with another card, choose it there for the plan and save.
+Cancel
+You keep the plan until December 31.
+Cancel the plan
+subscriptions at Stripe: 1
+  status=active cancel_at_period_end=False cancel_at=None schedule=no items=[(3900, '2027-01-01 10:00:00')]
+invoices (the newest first): [('subscription_update', 367, 'paid'), ('subscription_create', 144, 'paid')]
+payment pages: [('complete', 'paid')]
+balance: 0
+
+/admin/plan:
+Plan
+⁨Acme⁩ is on the Guide third (made up) plan.
+Next payment on January 1, 2027.
+What you use
+Submissions this month
+72 of 900
+Counts start again on January 1.
+Forms
+4 of 31
+Users
+4 of 30
+Emails this month
+2 of 80
+Extras
+Added to any plan. Add or stop one at any time.
+Guide extra (made up)
+Emails about new messages, and emails to your waitlists. 430 emails for $7.00 a month.
+Add
+Guide third (made up)
+31 forms
+: included
+30 users
+: included
+900 submissions a month
+: included
+80 emails a month
+: included
+Agents
+: included
+Change plan
+Payment and invoices
+
+/admin/plan/payment:
+Payment and invoices
+Guide third (made up) plan, $39.00 every month.
+Invoices
+Date	Amount	
+State
+File
+December 28, 2026	$3.67	paid	
+PDF
+December 28, 2026	$1.44	paid	
+PDF
+Payment
+Card
+Visa ending in 4242
+Next payment
+January 1, 2027
+Receipts to
+ada@example.com
+Change on the payment page
+To pay with another card, choose it there for the plan and save.
+Cancel
+You keep the plan until December 31.
+Cancel the plan

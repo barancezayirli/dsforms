@@ -1,0 +1,14 @@
+/o/4aff16b6-a237-4466-a920-166789f7b866/admin/plan/extras/prod_…
+
+Add email
+Extra
+Email, 10 a month
+Every month
+$7.00, tax included
+Today
+$4.50, for the days left this month
+Next payment
+February 1, 2027
+You type your card on the page of Stripe, our payment service, which may show the sum in your own currency. The receipt comes from Link, a part of Stripe, which sells Formward for us.
+Go on to payment
+Cancel

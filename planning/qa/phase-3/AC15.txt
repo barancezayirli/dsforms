@@ -1,0 +1,9 @@
+three presses, each sent twice, by ada in two tabs and by the second owner: lead to 1 different address(es): cs_test_… (the same as the first) | cs_test_… (the same as the first) | cs_test_… (the same as the first)
+At Stripe, payment pages of this customer: open/unpaid
+
+Both owners then typed a card into that one page and pressed Pay at the same moment. One came back to the plan page; the other stayed on the Stripe page.
+subscriptions at Stripe: 1
+  status=active cancel_at_period_end=False cancel_at=None schedule=no items=[(1100, '2027-01-01 10:00:00')]
+invoices (the newest first): [('subscription_create', 144, 'paid')]
+payment pages: [('complete', 'paid')]
+balance: 0

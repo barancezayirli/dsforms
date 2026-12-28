@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/letter"
+	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
@@ -57,7 +58,7 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 			h.Pages.refuse(w, r, aSignup, waitlistGone)
 			return
 		}
-		log.Printf("waitlist submit: get %s: %v", waitlistID, err)
+		log.Printf("waitlist submit: get %s: %v", logline.ID(waitlistID), err)
 		h.Pages.failed(w, r, aSignup, err)
 		return
 	}

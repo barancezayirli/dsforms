@@ -1,0 +1,12 @@
+Content types of the email: multipart/alternative, text/plain, text/html
+Subject: Your export is ready
+
+Formward
+
+Your export is ready
+
+Everything from “⁨Acme⁩” is in one file, 4.5 KB. The link works until January 19.
+
+Download: http://127.0.0.1:52896/o/4aff16b6-a237-4466-a920-166789f7b866/admin/organization/data
+
+Formward, a home for your website's forms.

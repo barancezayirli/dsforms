@@ -1,0 +1,173 @@
+Set right again (forms=9 submissions=111). Ben's plan page:
+Plan
+⁨Boxworks⁩ is on the QA-A plan (made up) plan.
+Next payment on January 1, 2027.
+1 message waits
+The message moves to the inbox when there is more room. It is deleted on January 28.
+See plans
+What you use
+Submissions this month
+3 of 111
+Counts start again on January 1.
+Forms
+1 of 9
+Users
+1 of 6, you
+Emails this month
+0 of 25
+Extras
+Added to any plan. Add or stop one at any time.
+Guide extra (made up)
+Emails about new messages, and emails to your waitlists. 430 emails for $7.00 a month.
+Add
+QA-A plan (made up)
+9 forms
+: included
+6 users
+: included
+111 submissions a month
+: included
+25 emails a month
+: included
+Agents
+: not included
+Change plan
+Payment and invoices
+
+=== impossible: forms='unlimited', and submissions=500 changed rightly beside it
+emails to runner@example.com: 1, the first after 48 s
+Subject: Something to mend in Stripe
+Formward
+
+Something to mend in Stripe
+
+The plans and extras that are set up in Stripe couldn't be taken over. What is sold stays as it was until this is mended there.
+
+"QA-A plan (made up)": setting forms "unlimited": it is not a whole number, or too big
+
+"formward plan check" says at once whether it is right.
+
+Formward, a home for your website's forms.
+
+Ben's limits (9 forms, 6 users, 111 submissions, 25 emails, no agents) unchanged.
+The plan on the choose page:
+QA-A plan (made up)
+
+$23.00
+a month
+
+9 forms
+: included
+6 users
+: included
+111 submissions a month
+: included
+25 emails a month
+: included
+Agents
+: not included
+Go down
+
+=== missing: held_days taken away (forms put right)
+emails to runner@example.com: 1, the first after 48 s
+Subject: Something to mend in Stripe
+Formward
+
+Something to mend in Stripe
+
+The plans and extras that are set up in Stripe couldn't be taken over. What is sold stays as it was until this is mended there.
+
+"QA-A plan (made up)": setting held_days: it is not set
+
+"formward plan check" says at once whether it is right.
+
+Formward, a home for your website's forms.
+
+Ben's limits (9 forms, 6 users, 111 submissions, 25 emails, no agents) unchanged.
+The plan on the choose page:
+QA-A plan (made up)
+
+$23.00
+a month
+
+9 forms
+: included
+6 users
+: included
+111 submissions a month
+: included
+25 emails a month
+: included
+Agents
+: not included
+Go down
+
+=== unknown: a setting 'colour', and held_days back
+emails to runner@example.com: 1, the first after 48 s
+Subject: Something to mend in Stripe
+Formward
+
+Something to mend in Stripe
+
+The plans and extras that are set up in Stripe couldn't be taken over. What is sold stays as it was until this is mended there.
+
+"QA-A plan (made up)": setting colour "blue": no setting of this name is known
+
+"formward plan check" says at once whether it is right.
+
+Formward, a home for your website's forms.
+
+Ben's limits (9 forms, 6 users, 111 submissions, 25 emails, no agents) unchanged.
+The plan on the choose page:
+QA-A plan (made up)
+
+$23.00
+a month
+
+9 forms
+: included
+6 users
+: included
+111 submissions a month
+: included
+25 emails a month
+: included
+Agents
+: not included
+Go down
+
+=== impossible: agents='maybe', colour taken away
+emails to runner@example.com: 1, the first after 48 s
+Subject: Something to mend in Stripe
+Formward
+
+Something to mend in Stripe
+
+The plans and extras that are set up in Stripe couldn't be taken over. What is sold stays as it was until this is mended there.
+
+"QA-A plan (made up)": setting agents "maybe": it is neither yes nor no
+
+"formward plan check" says at once whether it is right.
+
+Formward, a home for your website's forms.
+
+Ben's limits (9 forms, 6 users, 111 submissions, 25 emails, no agents) unchanged.
+The plan on the choose page:
+QA-A plan (made up)
+
+$23.00
+a month
+
+9 forms
+: included
+6 users
+: included
+111 submissions a month
+: included
+25 emails a month
+: included
+Agents
+: not included
+Go down
+
+Put right again; limits as at the start. (The page differs from the first one only in that the one waiting message has moved to the inbox since: 4 of 111.)

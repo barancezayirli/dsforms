@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -165,7 +166,7 @@ func (h *WaitlistHandler) CreateBroadcast(w http.ResponseWriter, r *http.Request
 		h.Render(w, "broadcast_new.html", data)
 		return
 	case err != nil:
-		h.notSent(w, r, wl, subject, body, fmt.Errorf("broadcast create %s: %w", id, err))
+		h.notSent(w, r, wl, subject, body, fmt.Errorf("broadcast create %s: %w", logline.ID(id), err))
 		return
 	}
 
@@ -357,7 +358,7 @@ func (h *WaitlistHandler) BroadcastDetail(w http.ResponseWriter, r *http.Request
 		h.NotFound(w, r)
 		return
 	case err != nil:
-		h.Broke(w, fmt.Errorf("broadcast detail %s: %w", bid, err))
+		h.Broke(w, fmt.Errorf("broadcast detail %s: %w", logline.ID(bid), err))
 		return
 	}
 
