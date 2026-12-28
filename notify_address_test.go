@@ -16,17 +16,21 @@ import (
 // it has its own. What stops a form from being saved, and that what was typed
 // stays, is tested for every field in forms_test.go (wrongForms) and settings_test.go.
 
-const oneAddress = "Type one email address."
+const oneAddress = "Type one email address." // where several were typed; isNoAddress is said of a text that is none
 
-// notOneAddress are texts that a browser's own field would stop, sent by whatever sends them.
-var notOneAddress = map[string]string{
-	"two":                         "a@x.example,b@x.example",
-	"two with a blank":            "a@x.example, b@x.example",
-	"two with a semicolon":        "a@x.example; b@x.example",
-	"two in brackets":             "<a@x.example>, <b@x.example>",
+// severalAddresses and noAddress are texts that a browser's own field would stop, sent by whatever sends them.
+var severalAddresses = map[string]string{
+	"two":                      "a@x.example,b@x.example",
+	"two with a blank":         "a@x.example, b@x.example",
+	"two with a blank alone":   "a@x.example b@x.example",
+	"two with a semicolon":     "a@x.example; b@x.example",
+	"two in brackets":          "<a@x.example>, <b@x.example>",
+	"another in a second line": "a@x.example\r\nBcc: b@x.example",
+}
+
+var noAddress = map[string]string{
 	"no domain":                   "ada",
 	"nobody before the sign":      "@x.example",
-	"a second line":               "a@x.example\r\nBcc: b@x.example",
 	"a sign that nobody sees":     "a\u200bda@x.example",
 	"longer than a mailbox's may": strings.Repeat("a", 65) + "@x.example",
 }
@@ -37,6 +41,17 @@ var ofTheirOwn = map[string]string{
 	"this computer":          "root@localhost",
 	"in quotes":              `"john doe"@x.example`,
 	"a server by its number": "ada@[192.0.2.1]",
+}
+
+// addressWrong is what the page says of a text that names no one address.
+func addressWrong(typed string) map[string]string {
+	says := isNoAddress
+	for _, two := range severalAddresses {
+		if typed == two {
+			says = oneAddress
+		}
+	}
+	return map[string]string{"email_to": says}
 }
 
 // onAForm is a place where a notify address is typed: an install, or an organization.
@@ -91,10 +106,12 @@ func notifyPlaces(t *testing.T) map[string]onAForm {
 	for _, typed := range ofTheirOwn {
 		install[typed] = typed
 	}
-	service := maps.Clone(notOneAddress)
+	refused := maps.Clone(noAddress)
+	maps.Copy(refused, severalAddresses)
+	service := maps.Clone(refused)
 	maps.Copy(service, ofTheirOwn)
 	return map[string]onAForm{
-		"an install":  {admin(t, r), func(do func(*store.Store)) { do(s) }, notOneAddress, install},
+		"an install":  {admin(t, r), func(do func(*store.Store)) { do(s) }, refused, install},
 		"the service": {h.as(h.ada, h.acme), func(do func(*store.Store)) { h.in(h.acme, do) }, service, both},
 	}
 }
@@ -152,7 +169,7 @@ func TestAFormWritesToOneAddressOrToNobody(t *testing.T) { // PAY-AC39, ORG-AC36
 					t.Errorf("%s: it is answered %d, to %q; want the page again", at, a.status, a.to)
 					continue
 				}
-				saysWhy(t, at, a, map[string]string{"email_to": oneAddress})
+				saysWhy(t, at, a, addressWrong(typed))
 				addressField(t, at, a, false) // no value from before
 			}
 			if name, to := o.is(t, "changed"); name != "Old changed" || to != "old@x.example" {
@@ -216,7 +233,7 @@ func TestAnOldNotifyAddressStopsNoForm(t *testing.T) { // PAY-AC39, GRD-AC26, up
 				}
 			}
 			// What isn't there any more is no old value.
-			saysWhy(t, at+", once it was changed", must(t, o.saves(id, "Renamed", old), http.StatusOK), map[string]string{"email_to": oneAddress})
+			saysWhy(t, at+", once it was changed", must(t, o.saves(id, "Renamed", old), http.StatusOK), addressWrong(old))
 		}
 		// A field gives a value back without the blanks around it.
 		o.has(t, "blanks", " a@x.example, b@x.example ")
@@ -236,8 +253,10 @@ func TestNobodyIsBlamedForAnOldAddressThatCanNotBeRead(t *testing.T) { // PAY-AC
 	o := onAForm{v: admin(t, r), in: func(do func(*store.Store)) { do(s) }}
 	o.has(t, "f1", old)
 	watchQueries(t, s).eachRefused(o.v, func() answer { return o.saves("f1", "Renamed", old) }, func(where string, a answer) {
-		if strings.Contains(a.words, oneAddress) {
-			t.Errorf("PAY-AC39 %s: the page says %q", where, oneAddress)
+		for _, blame := range []string{oneAddress, isNoAddress} {
+			if strings.Contains(a.words, blame) {
+				t.Errorf("PAY-AC39 %s: the page says %q", where, blame)
+			}
 		}
 		if a.status == http.StatusFound {
 			return
