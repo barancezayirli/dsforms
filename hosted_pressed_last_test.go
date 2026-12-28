@@ -459,3 +459,46 @@ func TestAPurchaseThatWentBackStaysGone(t *testing.T) { // PAY-AC29, PAY-AC32, P
 		}
 	}
 }
+
+// TestAPurchaseThatWentBackTakesNoNote: nobody here knew of a bigger plan before its money was back. Whoever finds it then
+// has it put back, and what was noted before it holds as if it had never been bought.
+func TestAPurchaseThatWentBackTakesNoNote(t *testing.T) { // PAY-AC14, PAY-AC32, PAY-R8, design E28, E30, Q7
+	t.Parallel()
+	for _, note := range []string{"the end", "a smaller plan"} {
+		from := hasNoted(t, note, stripetest.Good)
+		from.stopped()
+		for _, comes := range []string{"nothing", "a restart", "a copy of before", "a copy of the moment"} {
+			t.Run(note+"/"+comes, func(t *testing.T) {
+				t.Parallel()
+				b := buyer(from.again(t), eachNote[note], buysOver[note]["a bigger plan"])
+				w := &aWay{RoundTripper: b.stripe.Transport(), ends: eachEnding["given up after ten seconds, and taken then"]}
+				b.asksThrough(w)
+				copies := map[string]string{}
+				copies["a copy of before"], _ = b.copiedAsItIs()
+				w.then = func() { copies["a copy of the moment"], _ = b.copiedAsItIs() }
+				_ = b.buys.does(b.counter, b.owner())
+				b.asksThrough(w)
+				b.passes(2 * time.Minute)
+				w.lands()
+				if !b.isBought(b.saidThere()) {
+					t.Fatalf("Stripe has %q, so this tests nothing", b.saidThere())
+				}
+				b.paysBack(b.lastInvoice(), 0)
+				switch {
+				case copies[comes] != "":
+					b = b.comesBack(copies[comes])
+				case comes == "a restart":
+					b.startsAgain(b.asBefore)
+				}
+				for range 2 {
+					b.goesOn()
+					b.passes(25 * time.Hour)
+				}
+				b.goesOn()
+				b.is("PAY-AC32 it went back, and Stripe has", b.saidThere(), b.noted.stays)
+				b.took(theFirst(13, 0), b.noted.april)
+				b.agrees("PAY-AC14 on the 1st", b.owner())
+			})
+		}
+	}
+}
