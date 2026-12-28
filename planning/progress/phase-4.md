@@ -11,3 +11,4 @@
 - 2026-12-28 09:01 T33 reviewed: 0 critical, 4 important, 5 minor, 1 suggestion, all decided (T33-decisions.md); fixes b5e1a71e, being judged and tried against a real Twenty
 - 2026-12-28 09:32 T33 done, merged e5550b2e: its fixes and a last one (793efd26, an answer that says a name twice) are judged; the built client was tried at b5e1a71e against a real Twenty 2.75.3 and 1.17.0, every case as expected. T36 has to hold one run at a time per connection
 - 2026-12-28 09:32 T38 claimed by phase-4/t38-fields; its tests are being written
+- 2026-12-28 10:45 T38 tests 562d61cf; its defaults are taken, the words of the drawn pages count. Build started with everything but the pages; the visitor's page for a refused message is shown to the owner first
