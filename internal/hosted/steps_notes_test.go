@@ -345,3 +345,190 @@ func TestANoteWrittenAfterItsMessageIsDoneIsTakenAway(t *testing.T) { // ORG-AC3
 	r.settled()
 	f.is("ORG-AC30 notes once the note is written", f.notes(), "0")
 }
+
+// TestALookThatReadBeforeAMessageTakesNoNoteOfIt: while one message is noted, stored or refused,
+// and over, a step of another ends and looks whether anything waits. What it read can be older
+// than what it finds when it comes to the note. Every order there is of the three and of the
+// look's beginning, reading and end; each is forced by the one connection that the look has.
+func TestALookThatReadBeforeAMessageTakesNoNoteOfIt(t *testing.T) { // ACT-AC14, ORG-AC30, E12, E58
+	t.Parallel()
+	message3, look3 := []string{"noted", "stored", "over"}, []string{"the look begins", "it reads", "it ends"}
+	var orders [][]string
+	var next func(so, message, look []string)
+	next = func(so, message, look []string) {
+		if len(message)+len(look) == 0 {
+			orders = append(orders, slices.Clone(so))
+			return
+		}
+		if len(message) > 0 {
+			next(append(slices.Clone(so), message[0]), message[1:], look)
+		}
+		if len(look) > 0 {
+			next(append(slices.Clone(so), look[0]), message, look[1:])
+		}
+	}
+	next(nil, message3, look3)
+	if len(orders) != 20 {
+		t.Fatalf("there are %d orders, want 20", len(orders))
+	}
+	for name, refused := range map[string]bool{"it is stored": false, "it is refused": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFolder(t, 1)
+			f.allows(0, 9999)
+			r := f.starts(setup{})
+			r.must(r.orgs.Use(t.Context(), r.ids[0], func(o *orgs.Org) error {
+				limits := r.Limits(o)
+				for n, order := range orders {
+					own, err := store.OpenWorkThere(f.file(0))
+					f.must(err)
+					own.DB().SetMaxOpenConns(1)
+					conn, err := own.DB().Conn(t.Context())
+					f.must(err)
+					look := r.Limits(&orgs.Org{ID: o.ID, Store: own, Work: o.Work})
+					var over func()
+					var ended <-chan struct{}
+					id := fmt.Sprint("m", n)
+					for _, does := range order {
+						switch does {
+						case "noted":
+							over = limits.Coming(f.now().Add(time.Minute))
+						case "stored":
+							if !refused {
+								_, err := o.Store.TakeSubmission(message(0, id, f.now()), store.Allow(f.now(), 9999, 9, theirDays))
+								f.must(err)
+							}
+						case "over":
+							over()
+						case "the look begins":
+							ended = begins(look.Ran)
+							support.Comes(t, "the look to be about to read", func() (any, bool) { n := own.DB().Stats().WaitCount; return n, n == 1 })
+						case "it reads": // what a connection has read once it goes on reading, until its end
+							_, err := conn.ExecContext(t.Context(), "BEGIN")
+							f.must(err)
+							var waits int
+							f.must(conn.QueryRowContext(t.Context(), "SELECT count(*) FROM runs WHERE state = 'waits'").Scan(&waits))
+						case "it ends":
+							f.must(conn.Close()) // the look has it now
+							support.Within(t, support.Hangs, ended, "the end of the look")
+						}
+					}
+					r.settled()
+					want := "1"
+					if refused {
+						want = "0"
+					}
+					if is := f.notes(); is != want {
+						t.Errorf("ACT-AC14 after %q there are %s notes, want %s", order, is, want)
+					}
+					f.must(errors.Join(own.Close(), wasTold(o.Store, id)))
+					limits.Ran()
+					r.settled()
+					f.is("ORG-AC30 notes once all is done", f.notes(), "0")
+				}
+				return nil
+			}))
+		})
+	}
+}
+
+// TestANightWritesNoNoteWhereNothingCanBeLetIn: a write to the main database is one that every
+// visitor waits behind. Messages and sign-ups wait in a full month; one organization has room, and
+// is noted as ever.
+func TestANightWritesNoNoteWhereNothingCanBeLetIn(t *testing.T) { // ORG-AC30, ACT-AC14, ACT-R2, E58
+	t.Parallel()
+	const full, more, room = 0, 1, 2 // more has the limit of the month used, and full has none
+	for name, does := range map[string]func(r *running){
+		"a night":             func(r *running) { r.Round(context.Background()) },
+		"a plan that changed": func(r *running) { r.LookAtChanges(context.Background()) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFolder(t, 3)
+			f.comes(full, 0, night.Add(-day), "m1", "s1")
+			f.comes(more, 1, night.Add(-day), "m1", "m2", "s1")
+			f.comes(room, 0, night.Add(-day), "m1")
+			f.allows(full, 0)
+			f.allows(more, 1)
+			f.allows(room, 5)
+			r := f.starts(setup{}) // which makes tables anew, and a trigger would go with one
+			f.sql(-1, "CREATE TABLE zz (organization, does)")
+			for _, table := range []string{"steps_due", "mail_due"} {
+				for does, row := range map[string]string{"INSERT": "NEW", "UPDATE": "NEW", "DELETE": "OLD"} {
+					f.sql(-1, fmt.Sprintf("CREATE TRIGGER zz_%s_%s AFTER %[2]s ON %[1]s BEGIN INSERT INTO zz VALUES (%[3]s.organization_id, '%[2]s'); END", table, does, row))
+				}
+			}
+			does(r)
+			r.settled()
+			writes := func(n int) string { return f.list(-1, "SELECT does FROM zz WHERE organization = ?", f.ids[n]) }
+			f.is("ORG-AC30 in a month with no room there waits", f.where(full), "m1 waits, s1 waits")
+			f.is("ORG-AC30 in a month that is used up there is", f.where(more), "m1 in, m2 waits, s1 waits")
+			f.is("ORG-AC30 its notes are written", writes(full), "")
+			f.is("ORG-AC30 the notes of the other are written", writes(more), "")
+			f.is("ORG-AC20 with room there is", f.where(room), "m1 in")
+			if got := writes(room); !strings.HasPrefix(got, "INSERT") {
+				t.Errorf("E58 with room these writes were made of its note: %q, want it noted", got)
+			}
+			f.hasTold("ORG-AC20 of what was let in", both(room, "m1")...)
+		})
+	}
+}
+
+// signedUp is organization 0 with three sign-ups that wait, and room for them.
+func signedUp(t *testing.T) *folder {
+	t.Helper()
+	f := newFolder(t, 1)
+	f.comes(0, 0, night.Add(-day), "s1", "s2", "s3")
+	f.allows(0, 9)
+	return f
+}
+
+// welcomesAll has the program do what it does after a start, long after whoever was at a
+// confirmation: no night, no page, and no plan that changed.
+func (f *folder) welcomesAll() {
+	f.t.Helper()
+	f.later(night.Add(store.SendingFor + time.Minute))
+	f.sql(-1, "DELETE FROM to_look_at")
+	r := f.starts(setup{})
+	r.SendMail(context.Background())
+	r.settled()
+}
+
+// TestASignUpThatTheNightLetInIsWelcomedAfterAKill, at each of its steps: by a note alone.
+func TestASignUpThatTheNightLetInIsWelcomedAfterAKill(t *testing.T) { // ORG-AC20, ACT-AC14, E58
+	t.Parallel()
+	killedAtEach(t, signedUp(t), func(r *running) { r.Round(context.Background()) }, func(t *testing.T, f *left) {
+		in := f.list(0, "SELECT id FROM waitlist_entries WHERE waits_until = '' ORDER BY id")
+		f.welcomesAll()
+		if in == "" {
+			f.onceEach()
+			return
+		}
+		f.onceEach(welcomed(strings.Split(in, ", ")...)...)
+	})
+}
+
+// TestASignUpThatTheNightLetInIsWelcomedAfterAStop: the round is noted as done by then, so the
+// next one is a day away.
+func TestASignUpThatTheNightLetInIsWelcomedAfterAStop(t *testing.T) { // ORG-AC20, ACT-AC14, E58
+	t.Parallel()
+	f := signedUp(t)
+	at, goOn := make(chan struct{}, 9), make(chan struct{})
+	goesOn := sync.OnceFunc(func() { close(goOn) })
+	t.Cleanup(goesOn)
+	f.answers(func(string) error { at <- struct{}{}; <-goOn; return nil })
+	r := f.starts(setup{})
+	over := begins(func() { r.Round(context.Background()) })
+	support.Within(t, support.Hangs, at, "the first confirmation")
+	support.Comes(t, "the round to be noted", func() (any, bool) { last, err := r.base.LastRound(); return last, err == nil && last.Equal(night) })
+	r.work.Stop()
+	goesOn()
+	support.Within(t, support.Hangs, over, "the end of the round")
+	r.stops()
+	f.answers(nil)
+	if got := len(f.all()); got == 3 {
+		t.Fatal("all were welcomed before the stop, so this tests nothing")
+	}
+	f.welcomesAll()
+	f.hasTold("ORG-AC20 after the start", welcomed("s1", "s2", "s3")...)
+}

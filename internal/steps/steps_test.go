@@ -37,6 +37,8 @@ type bench struct {
 	*steps.Runner // of the program that runs now
 	ahead         atomic.Int64
 	writing       atomic.Int64 // until when another program has the turn to write
+	refusing      atomic.Int64 // until when each write fails at once
+	refused       atomic.Int64 // writes that did
 	kill          func()       // ends that program as a power cut does
 	stop          context.CancelFunc
 }
@@ -80,12 +82,15 @@ type mortal struct {
 	*store.Store
 	dead    *atomic.Bool
 	writing *atomic.Int64
+	b       *bench
 }
 
 // aWait is how long a write waits for its turn.
 const aWait = 30 * time.Second
 
 var errBusy = errors.New("the database is busy with another write")
+
+var errRefused = errors.New("the disk is full")
 
 var errKilled = errors.New("the program is no more")
 
@@ -97,6 +102,10 @@ func (m mortal) ClaimRun(id string, now time.Time) (store.Run, store.Submission,
 }
 
 func (m mortal) alive(do func() error) error {
+	if time.Now().UnixNano() < m.b.refusing.Load() {
+		m.b.refused.Add(1)
+		return errRefused
+	}
 	if left := time.Until(time.Unix(0, m.writing.Load())); left > 0 {
 		time.Sleep(min(left, aWait))
 		if left > aWait {
@@ -159,7 +168,7 @@ func (b *bench) starts() {
 	for _, kind := range []string{"email", "slack", "discord", "webhook"} {
 		do[kind] = doer{b, kind}
 	}
-	b.Runner = &steps.Runner{Do: do, Data: mortal{b.Store, dead, &b.writing}, Work: new(underway.Work), Now: b.now, Until: until}
+	b.Runner = &steps.Runner{Do: do, Data: mortal{b.Store, dead, &b.writing, b}, Work: new(underway.Work), Now: b.now, Until: until}
 	b.kill, b.stop = func() { dead.Store(true); stop() }, stop
 }
 
@@ -799,4 +808,76 @@ func TestAStopDoesNotWaitForATurnToWrite(t *testing.T) { // ACT-AC14, E5
 		b.passes(5 * time.Minute)
 		b.is("ACT-AC14 after the start", b.ran("m1"), "email done 2")
 	})
+}
+
+// TestWhatWasSentIsWrittenHoweverTheWriteFails: also where it fails at once, or it would be sent
+// again. It is tried less and less often, and no longer than the claim lasts or the program does.
+func TestWhatWasSentIsWrittenHoweverTheWriteFails(t *testing.T) { // ACT-AC14, ACT-R2, E5
+	t.Parallel()
+	const forGood = 100 * time.Hour
+	underWay := func(b *bench) int {
+		now, cancel := context.WithCancel(context.Background())
+		cancel()
+		return len(b.Work.Wait(now))
+	}
+	for name, out := range map[string]steps.Outcome{
+		"it was sent":           done,
+		"it may have been sent": {Is: steps.Done, Said: "Not confirmed", Unsure: true, Err: errors.New("no answer")},
+	} {
+		fails := func(b *bench, held time.Duration) {
+			b.has("f1", mailTo)
+			b.comes("f1", "m1")
+			b.answers(func(_ context.Context, c call) steps.Outcome {
+				if c.nth == 1 {
+					b.refusing.Store(time.Now().Add(held).UnixNano())
+				}
+				return out
+			})
+			b.Message("m1")
+		}
+		for _, held := range []time.Duration{time.Millisecond, 5 * time.Second, 9 * time.Minute} {
+			t.Run(fmt.Sprintf("%s, and it fails for %v", name, held), func(t *testing.T) {
+				t.Parallel()
+				atTheBench(t, func(t *testing.T, b *bench) {
+					fails(b, held)
+					support.Passes(10 * time.Minute) // as long as it has the run
+					b.is("ACT-AC14 once it can be written", b.told()+" / "+b.ran("m1"), "0s email / email done 1")
+					b.passes(time.Hour)
+					b.is("ACT-AC14 an hour later", b.told()+" / "+b.ran("m1"), "0s email / email done 1")
+				})
+			})
+		}
+		t.Run(name+", and it fails for good", func(t *testing.T) {
+			t.Parallel()
+			atTheBench(t, func(t *testing.T, b *bench) {
+				fails(b, forGood)
+				support.Passes(9 * time.Minute)
+				if n := b.refused.Load(); n < 5 || n > 60 {
+					t.Errorf("ACT-AC14 in nine minutes it was written %d times, want it tried again, and less and less often", n)
+				}
+				support.Passes(2 * time.Minute)
+				b.is("E5 under way once the claim is over", underWay(b), 0)
+				was := b.refused.Load()
+				support.Passes(time.Hour)
+				b.is("E5 writes after that", b.refused.Load()-was, 0)
+			})
+		})
+		t.Run(name+", and the program stops", func(t *testing.T) {
+			t.Parallel()
+			atTheBench(t, func(t *testing.T, b *bench) {
+				fails(b, forGood)
+				support.Passes(2 * time.Minute)
+				b.is("ACT-AC14 under way, two minutes on", underWay(b), 1)
+				b.Work.Stop()
+				b.stop()
+				support.Passes(time.Second)
+				b.is("E5 under way a second after the end of a stop", underWay(b), 0)
+				b.refusing.Store(0)
+				support.Passes(time.Minute)
+				b.starts()
+				b.passes(20 * time.Minute)
+				b.is("E5 after the start", b.ran("m1"), "email done 2")
+			})
+		})
+	}
 }
