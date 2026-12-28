@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -861,6 +862,59 @@ func TestADisputeThatWasWonLeavesItsMark(t *testing.T) { // PAY-R16, design E32,
 		}
 		if is := one("charges", "customer", customer); is["disputed"] != true || is["amount_refunded"] != charge["amount_refunded"] {
 			t.Errorf("%s: won, the charge says disputed %v and %v given back", how, is["disputed"], is["amount_refunded"])
+		}
+	}
+}
+
+// TestAPaymentIsDisputedAndDecidedLater, of two the one that is named: a dispute has one movement of the
+// money, and once it is won a second one, of the moment at which it was won, with the first as it was. So
+// the real Stripe answered on 2026-12-27 (planning/research/phase-3-stripe.md).
+func TestAPaymentIsDisputedAndDecidedLater(t *testing.T) { // PAY-D10, design E32, T27 O1
+	t.Parallel()
+	for status, back := range map[string]bool{"won": true, "lost": false, "under_review": false} {
+		s := New(t)
+		_, small := s.Sells("Harbour", 1000, nil)
+		customer, _ := s.Bought("org-a", Good, small)
+		s.Bought("org-b", Disputed, small)
+		of := func() (all []map[string]any) {
+			rows, _ := s.Does("GET", "charges", "customer", customer)["data"].([]any)
+			charge := rows[0].(map[string]any)["id"].(string)
+			rows, _ = s.Does("GET", "disputes", "charge", charge)["data"].([]any)
+			for _, one := range rows {
+				all = append(all, one.(map[string]any))
+			}
+			return all
+		}
+		moved := func(d map[string]any) (all []string) {
+			rows, _ := d["balance_transactions"].([]any)
+			for _, one := range rows {
+				is := one.(map[string]any)
+				all = append(all, fmt.Sprint(is["amount"], " ", is["type"], " ", is["reporting_category"], " ", int64(is["created"].(float64))))
+			}
+			return all
+		}
+		rows, _ := s.Does("GET", "charges", "customer", customer)["data"].([]any)
+		charge := rows[0].(map[string]any)["id"].(string)
+		if got := of(); len(got) != 0 {
+			t.Fatalf("before it is disputed there are %v", got)
+		}
+		opened := s.Now().Add(26 * time.Hour).Truncate(time.Second)
+		won := opened.Add(50 * time.Hour)
+		s.Advance(opened)
+		s.Disputes(charge)
+		sum := int64(math.Round(rows[0].(map[string]any)["amount"].(float64) * 0.96)) // as of one that is disputed at once
+		want := []string{fmt.Sprint(-sum, " adjustment dispute ", opened.Unix())}
+		if got := of(); len(got) != 1 || got[0]["status"] != "needs_response" || !slices.Equal(moved(got[0]), want) || got[0]["created"] != float64(opened.Unix()) {
+			t.Fatalf("disputed later there is %v, want one that moved %q", got, want)
+		}
+		s.Advance(won)
+		s.DecidesOf(charge, status)
+		if back {
+			want = append(want, fmt.Sprint(sum, " adjustment dispute_reversal ", won.Unix()))
+		}
+		got := of()[0]
+		if got["status"] != status || !slices.Equal(moved(got), want) || got["created"] != float64(opened.Unix()) {
+			t.Errorf("%s: it is %v and moved %q, want %q, and the day that it was opened", status, got["status"], moved(got), want)
 		}
 	}
 }

@@ -1,0 +1,449 @@
+package hosted_test
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
+)
+
+// A dispute over a change beside something else: the bank decides, or a month is disputed, once the change
+// has gone; two changes are disputed; a month is refused. What counts is when it happened at Stripe, and
+// not when anybody looked. What is expected comes from the design's E28 and E32, PAY-D10 and the epic's
+// T27. The drivers are in disputed_change_test.go.
+
+// charge is the id of a payment that went through: 0 is the newest, 1 the one before it.
+func (s *shop) charge(customer string, before int) string {
+	s.t.Helper()
+	rows, _ := s.stripe.Does("GET", "charges", "customer", customer, "limit", "100")["data"].([]any)
+	for _, one := range rows {
+		if is := one.(map[string]any); is["paid"] == true {
+			if before == 0 {
+				return is["id"].(string)
+			}
+			before--
+		}
+	}
+	s.t.Fatal("so many payments didn't go through")
+	return ""
+}
+
+// ---- what has gone stays gone ----
+
+// meanwhile has Stripe not answer from the evening before the two weeks are over until the night after it,
+// where that is wanted, and does something at Stripe meanwhile.
+func (x ready) meanwhile(away bool, at time.Time, do func()) {
+	x.t.Helper()
+	x.leapsTo(x.r, overTheTurn.Add(-20*time.Hour))
+	mended := func() {}
+	if away {
+		mended = x.stripe.Breaks(all, stripetest.Away)
+	}
+	for _, to := range []time.Time{overTheTurn.Add(-2 * time.Minute), overTheTurn.Add(20 * time.Second)} {
+		if to.Before(at) {
+			x.goesOnTo(x.r, to)
+		}
+	}
+	x.at(at)
+	do()
+	if away {
+		x.goesOnTo(x.r, overTheTurn.Add(14*time.Hour))
+		mended()
+	}
+	x.heard(x.r)
+}
+
+// TestADisputeThatIsWonAroundTheFourteenthDay: a minute before it is over the change stays, a minute after
+// it that is too late. The same where the program sees it only later, and where the former plan isn't for
+// sale any more, so that Stripe still has the bigger one until the 1st.
+func TestADisputeThatIsWonAroundTheFourteenthDay(t *testing.T) { // PAY-D10, PAY-R13, design E28, E32, O1
+	t.Parallel()
+	for _, name := range []string{"an extra", "a bigger plan"} {
+		d := disputes[name]
+		for _, offSale := range []bool{false, true} {
+			for _, away := range []bool{false, true} {
+				for _, late := range []bool{false, true} {
+					t.Run(fmt.Sprintf("%s, off sale %v, seen later %v, too late %v", name, offSale, away, late), func(t *testing.T) {
+						t.Parallel()
+						x := d.isDisputedOn(t, inMarch)
+						charge := x.charge(x.customer, 0)
+						inMarch, _ := x.paidFor(march, aprilBegins)
+						if offSale {
+							x.changes(d.came[0], "active", "false")
+						}
+						at, now := overTheTurn.Add(-time.Minute), d.to
+						if late {
+							at, now = overTheTurn.Add(time.Minute), d.came
+						}
+						x.meanwhile(away, at, func() { x.stripe.DecidesOf(charge, "won") })
+						x.isMended(x.r, "O1", now, now, costOf(now))
+						if got, _ := x.paidFor(march, aprilBegins); got != inMarch {
+							t.Errorf("O1 of March %d is kept, want %d: what the bank gave back is ours", got, inMarch)
+						}
+					})
+				}
+			}
+		}
+	}
+}
+
+// TestAMonthIsDisputedBesideADisputedChange: April's own payment. Once the change has gone it stays gone,
+// and the month has its own two weeks for what is left. Before that it goes by the month, and with the
+// month won the change has had its two weeks.
+func TestAMonthIsDisputedBesideADisputedChange(t *testing.T) { // PAY-D10, PAY-R13, design E28, E32, O1, N2
+	t.Parallel()
+	d := disputes["a bigger plan"]
+	for _, tc := range []struct{ gone, away bool }{{true, false}, {true, true}, {false, false}} {
+		for _, offSale := range []bool{false, true} {
+			for _, won := range []bool{false, true} {
+				t.Run(fmt.Sprintf("the change has gone %v, seen later %v, off sale %v, won %v", tc.gone, tc.away, offSale, won), func(t *testing.T) {
+					t.Parallel()
+					x := d.isDisputedOn(t, inMarch)
+					if offSale {
+						x.changes(d.came[0], "active", "false")
+					}
+					x.leapsTo(x.r, aprilThe(2, 12, 0))
+					month := x.charge(x.customer, 0)
+					since, has1 := overTheTurn.Add(-time.Hour), d.to
+					if tc.gone {
+						since, has1 = overTheTurn.Add(6*time.Hour), d.came
+					}
+					x.meanwhile(tc.away, since, func() { x.stripe.Disputes(month) })
+					stands := func(on string) {
+						t.Helper()
+						x.is("O1 "+on+" it has", x.gets(0), has(has1))
+						if is := x.standing(0); !is.Disputed || !is.Failed.Equal(since) {
+							t.Errorf("O1 %s it is disputed: %v, since %v, want since %v", on, is.Disputed, is.Failed, since)
+						}
+					}
+					x.leapsTo(x.r, aprilThe(12, 12, 0))
+					stands("three days later")
+					if !won {
+						x.leapsTo(x.r, since.Add(14*day-time.Minute))
+						stands("a minute before the two weeks of the month are over")
+						x.leapsTo(x.r, since.Add(14*day+time.Minute))
+						x.isOver(x.r, "O1 with the two weeks of the month over", x.customer, x.subscription)
+						return
+					}
+					x.stripe.DecidesOf(month, "won")
+					x.heard(x.r)
+					x.leapsTo(x.r, aprilThe(20, 12, 0))
+					x.is("O1 with the month won it has", x.gets(0), has(d.came))
+					if got, _ := x.paidFor(aprilBegins, mayBegins); got != costOf(d.came) {
+						t.Errorf("PAY-R13 with the month won %d is kept for April, want %d", got, costOf(d.came))
+					}
+					x.leapsTo(x.r, inMay)
+					x.isInMay("with the month won", d.came)
+				})
+			}
+		}
+	}
+}
+
+// isInMay fails unless they have these in May, paid once, and nothing is missing.
+func (x ready) isInMay(what string, products []string) {
+	x.t.Helper()
+	x.is("PAY-D10 "+what+" in May it has", x.gets(0), has(products))
+	if is := x.standing(0); is.Disputed || !is.Failed.IsZero() {
+		x.t.Errorf("PAY-D10 %s in May it stands as missing since %v, disputed: %v", what, is.Failed, is.Disputed)
+	}
+	x.costsInMay(what, products)
+}
+
+// ---- two of them, and what is said ----
+
+// aSaid is what is said on a day: the day on which something goes, and what does, in the notice, on the
+// page and in the last email. With no day nothing is.
+type aSaid struct {
+	on                    time.Time
+	ends                  string
+	notice, onPage, email string
+	letters               int // of a dispute, that Ada has by then
+	has                   []string
+}
+
+// aStory is what somebody with the Small plan did and what the bank did, by the hour.
+type aStory struct {
+	does []aDeed
+	says []aSaid
+}
+
+type aDeed struct {
+	at       time.Time
+	buys     []string // what they have after it
+	disputed []string // by which of these came, several hours apart, and the program hears of it after all
+}
+
+const (
+	backToSmall = "then you go back to the Small plan"
+	pageToSmall = "zz-name 0 goes back to the Small plan"
+	noneGone    = ", and nothing is deleted."
+)
+
+var stories = map[string]aStory{
+	"what was bought first is disputed last": {
+		does: []aDeed{{at: aprilThe(5, 12, 0), buys: []string{"small", "mail"}}, {at: aprilThe(10, 12, 0), buys: []string{"big", "mail"}},
+			{at: aprilThe(12, 12, 0), disputed: []string{"big mail"}}, {at: aprilThe(20, 12, 0), disputed: []string{"small mail"}}},
+		says: []aSaid{
+			{aprilThe(12, 13, 0), "April 26", backToSmall + ".", pageToSmall + ". Nothing", pageToSmall + noneGone, 1, []string{"big", "mail"}},
+			{aprilThe(20, 13, 0), "April 26", backToSmall + ".", pageToSmall + ". Nothing", pageToSmall + noneGone, 1, []string{"big", "mail"}},
+			{aprilThe(26, 13, 0), "May 4", "then Email stops.", "Email stops, and the Small plan stays. Nothing", "Email stops for zz-name 0. The Small plan stays" + noneGone, 2, []string{"small", "mail"}},
+			{on: mayBegins.AddDate(0, 0, 3).Add(13 * time.Hour), letters: 2, has: []string{"small"}},
+		}},
+	"both on one day": {
+		does: []aDeed{{at: aprilThe(5, 12, 0), buys: []string{"small", "mail"}}, {at: aprilThe(10, 12, 0), buys: []string{"big", "mail"}},
+			{at: aprilThe(12, 10, 0), disputed: []string{"small mail", "big mail"}}},
+		says: []aSaid{
+			{aprilThe(12, 17, 0), "April 26", backToSmall + " and Email stops.", pageToSmall + " and Email stops. Nothing", pageToSmall + " and Email stops" + noneGone, 1, []string{"big", "mail"}},
+			{on: aprilThe(26, 17, 0), letters: 1, has: []string{"small"}},
+		}},
+	"Big and then Huge": { // with Huge there nothing goes on the day of Big
+		does: []aDeed{{at: aprilThe(5, 12, 0), buys: []string{"big"}}, {at: aprilThe(10, 12, 0), buys: []string{"huge"}},
+			{at: aprilThe(12, 12, 0), disputed: []string{"big"}}, {at: aprilThe(14, 12, 0), disputed: []string{"huge"}}},
+		says: []aSaid{
+			{aprilThe(14, 13, 0), "April 28", backToSmall + ".", pageToSmall + ". Nothing", pageToSmall + noneGone, 1, []string{"huge"}},
+			{aprilThe(26, 13, 0), "April 28", backToSmall + ".", pageToSmall + ". Nothing", pageToSmall + noneGone, 1, []string{"huge"}},
+			{on: aprilThe(28, 13, 0), letters: 1, has: []string{"small"}},
+		}},
+	"Huge and then Big": {
+		does: []aDeed{{at: aprilThe(5, 12, 0), buys: []string{"big"}}, {at: aprilThe(10, 12, 0), buys: []string{"huge"}},
+			{at: aprilThe(12, 12, 0), disputed: []string{"huge"}}, {at: aprilThe(14, 12, 0), disputed: []string{"big"}}},
+		says: []aSaid{
+			{aprilThe(14, 13, 0), "April 26", "then you go back to the Big plan.", "zz-name 0 goes back to the Big plan. Nothing", "zz-name 0 goes back to the Big plan" + noneGone, 1, []string{"huge"}},
+			{aprilThe(26, 13, 0), "April 28", backToSmall + ".", pageToSmall + ". Nothing", pageToSmall + noneGone, 2, []string{"big"}},
+			{on: aprilThe(28, 13, 0), letters: 2, has: []string{"small"}},
+		}},
+	"a month, once the change has gone": {
+		does: []aDeed{{at: inMarch, buys: []string{"big"}}, {at: inMarch.Add(time.Minute), disputed: []string{"big"}},
+			{at: aprilThe(9, 18, 0), disputed: []string{"the month"}}},
+		says: []aSaid{
+			{inMarch.Add(time.Hour), "April 9", backToSmall + ".", pageToSmall + ". Nothing", pageToSmall + noneGone, 1, []string{"big"}},
+			{on: aprilThe(9, 13, 0), letters: 1, has: []string{"small"}},
+			{aprilThe(9, 19, 0), "April 23", "", "zz-name 0 goes to the Start plan and email stops. Nothing", "zz-name 0 goes to the Start plan" + noneGone, 2, []string{"small"}},
+		}},
+}
+
+// TestTwoDisputesSayWhatGoesFirst: the earliest day on which something goes is named, with all that goes
+// on it and the plan that is there after it. Once it is over the next one is, with an email of its own.
+func TestTwoDisputesSayWhatGoesFirst(t *testing.T) { // PAY-D10, PAY-R13, PAY-AC26, PAY-AC41, design E32, O2, O1
+	t.Parallel()
+	for name, story := range stories {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			whoPays(t, "small", func(t *testing.T, b *buyer) {
+				b.sells("huge", "Huge", 9900, "formward=plan place=4 forms=90 users=90 submissions=2000 held_days=39 emails=2000 agents=yes")
+				b.hearsAll()
+				customer, charges := b.standing(0).Customer, map[string]string{}
+				does := story.does
+				for _, said := range story.says {
+					for ; len(does) > 0 && does[0].at.Before(said.on); does = does[1:] {
+						deed := does[0]
+						b.itIs(deed.at)
+						if len(deed.buys) > 0 {
+							b.changesTo(b.standing(0).Subscription, deed.buys...)
+							charges[strings.Join(deed.buys, " ")] = b.charge(customer, 0)
+						}
+						for n, which := range deed.disputed {
+							if n > 0 {
+								b.goes(4 * time.Hour)
+							}
+							if which == "the month" {
+								charges[which] = b.charge(customer, 0)
+							}
+							b.stripe.Disputes(charges[which])
+						}
+						b.hearsAll()
+						b.lastsUntilDone()
+					}
+					b.itIs(said.on)
+					b.lastsUntilDone()
+					b.says(said)
+				}
+			})
+		})
+	}
+}
+
+// says fails unless the notice, the page and the last email are those.
+func (b *buyer) says(want aSaid) {
+	b.t.Helper()
+	on := "O2 on " + want.on.Format("January 2 15:04")
+	if want.has[0] != "huge" { // which gets has no name for
+		b.is(on+" it has", b.gets(0), has(want.has))
+	}
+	plan := b.opens(ada, thePlan)
+	letters := b.lettersOf(ada, "Your payment is disputed")
+	if len(letters) != want.letters {
+		b.t.Errorf("%s Ada has %d emails of a dispute, want %d: %q", on, len(letters), want.letters, letters)
+	}
+	if want.ends == "" {
+		if words := bare(plan.all()); strings.Contains(words, "is disputed") {
+			b.t.Errorf("%s something is still said to be disputed: %.400s", on, words)
+		}
+		return
+	}
+	notice := " is disputed. All works until " + want.ends + "."
+	if want.notice != "" {
+		notice = " is disputed. All works until " + want.ends + ", " + want.notice
+	}
+	if words := bare(plan.all()); !strings.Contains(words, notice) {
+		b.t.Errorf("%s no notice says %q: %.400s", on, notice, words)
+	}
+	b.reads(on, b.opens(ada, toFix), want.ends+" "+want.onPage+" is deleted.")
+	if len(letters) == 0 || !strings.Contains(letters[len(letters)-1], "On "+want.ends+" "+want.email) {
+		b.t.Errorf("%s the last email doesn't say %q: %q", on, "On "+want.ends+" "+want.email, letters)
+	}
+}
+
+// lettersOf are the emails to somebody with this subject.
+func (b *buyer) lettersOf(who, subject string) (all []string) {
+	b.t.Helper()
+	for _, one := range b.lettersTo(who) {
+		if strings.HasPrefix(one, subject+"\n") {
+			all = append(all, bare(one))
+		}
+	}
+	return all
+}
+
+// ---- a month that was refused beside it ----
+
+// refusedBeside is a disputed Email, with April refused on the 1st: added in March, and disputed then or
+// only in April, when the month was refused already. What the bank takes once March is over ends nothing of
+// April, as in turn_grid_test.go, so that of the second one nothing goes and nothing is said.
+var refusedBeside = map[string]time.Time{"disputed before it": inMarch, "disputed after it": aprilThe(3, 12, 0)}
+
+// TestARefusedMonthIsSaidBeforeADisputedChange, in the notice, on the page and in an email of its own, by
+// its own two weeks and with a way to pay it. Of the dispute there is something said once it is paid.
+func TestARefusedMonthIsSaidBeforeADisputedChange(t *testing.T) { // PAY-D10, PAY-AC26, PAY-R12, PAY-AC41, design E11, E32, O3
+	t.Parallel()
+	for name, since := range refusedBeside {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			whoPays(t, "small", func(t *testing.T, b *buyer) {
+				customer := b.standing(0).Customer
+				b.itIs(inMarch)
+				b.changesTo(b.standing(0).Subscription, "small", "mail")
+				mail := b.charge(customer, 0)
+				if since.Equal(inMarch) {
+					b.stripe.Disputes(mail)
+				}
+				b.paysWith(customer, stripetest.Refused)
+				b.hearsAll()
+				b.itIs(theAprilTry)
+				b.lastsUntilDone()
+				if since.After(theAprilTry) {
+					b.itIs(since)
+					b.stripe.Disputes(mail)
+					b.hearsAll()
+					b.lastsUntilDone()
+				}
+				b.itIs(aprilThe(3, 13, 0))
+				all := b.opens(ada, thePlan).all()
+				for _, words := range []string{"The payment of April 1 did not go through. Fix it before April 15.", "Fix payment"} {
+					if !strings.Contains(all, words) {
+						t.Errorf("O3 no notice says %q: %.400s", words, all)
+					}
+				}
+				g := b.opens(ada, toFix)
+				b.reads("O3", g, "Fix your payment", "The bank said no to Visa ending in 0341 on April 1.", "$18.00", "April 1 The payment failed. Everything still works.",
+					"April 8 We try again.", "April 15 zz-name 0 goes to the Start plan and email stops. Nothing is deleted.", "not: disputed")
+				b.is("O3 the page has the buttons", strings.Join(pressedOn(g), ", "), "Pay with another card, Try this card again")
+				refused := b.lettersOf(ada, "Your payment did not go through")
+				if len(refused) != 1 || !strings.Contains(refused[0], "On April 15 zz-name 0 goes to the Start plan, and nothing is deleted.") {
+					t.Errorf("O3 of April's payment Ada is told %q, want once, with April 15", refused)
+				}
+
+				b.itIs(aprilThe(5, 12, 0))
+				b.paysWith(customer, stripetest.Good)
+				b.hearsAll()
+				b.lastsUntilDone()
+				if !since.Equal(inMarch) {
+					b.reads("O3 with April paid", b.opens(ada, thePlan), "not: is disputed", "not: did not go through")
+					if told := b.lettersOf(ada, "Your payment is disputed"); len(told) != 0 {
+						t.Errorf("O3 of a dispute that takes nothing Ada is told %q", told)
+					}
+					return
+				}
+				ends := since.Add(14 * day).Format("January 2")
+				if all := bare(b.opens(ada, thePlan).all()); !strings.Contains(all, " is disputed. All works until "+ends+", then Email stops.") || strings.Contains(all, "did not go through") {
+					t.Errorf("O3 with April paid no notice says that Email stops on %s: %.400s", ends, all)
+				}
+				b.reads("O3 with April paid", b.opens(ada, toFix), "Your payment is disputed", ends+" Email stops, and the Small plan stays. Nothing is deleted.", "not: Fix your payment")
+				told := b.lettersOf(ada, "Your payment is disputed")
+				if len(told) != 1 || !strings.Contains(told[0], "On "+ends+" Email stops for zz-name 0. The Small plan stays, and nothing is deleted.") {
+					t.Errorf("O3 of the dispute Ada is told %q, want once, with %s", told, ends)
+				}
+			})
+		})
+	}
+}
+
+// TestARefusedMonthHasItsOwnTwoWeeksBesideADisputedChange: it is over on April 15, however early or late
+// the dispute was, unless it is paid. Then the change alone goes on its own day, once.
+func TestARefusedMonthHasItsOwnTwoWeeksBesideADisputedChange(t *testing.T) { // PAY-D10, PAY-R12, PAY-R13, PAY-AC27, design E11, E28, E32, O3
+	t.Parallel()
+	for name, since := range refusedBeside {
+		for _, paid := range []time.Time{{}, aprilThe(5, 12, 0), aprilThe(12, 12, 0)} {
+			t.Run(fmt.Sprintf("%s, paid %v on %s", name, !paid.IsZero(), paid.Format("January 2")), func(t *testing.T) {
+				t.Parallel()
+				x := paying(t, inMarch, stripetest.Good, "small")
+				x.changesTo(x.subscription, "small", "mail")
+				mail, came, all, goes := x.charge(x.customer, 0), []string{"small"}, []string{"small", "mail"}, since.Add(14*day)
+				if !since.Equal(inMarch) {
+					came = all
+				}
+				if since.Equal(inMarch) {
+					x.stripe.Disputes(mail)
+				}
+				x.paysWith(x.customer, stripetest.Refused)
+				x.heard(x.r)
+				x.leapsTo(x.r, aprilThe(2, 12, 0))
+				failed := x.standing(0).Failed
+				if first := aprilThe(1, 10, 0); failed.Before(first) || failed.After(first.Add(3*time.Hour)) {
+					t.Errorf("O3 a payment is missing since %v, want since April 1", failed)
+				}
+				if !since.Equal(inMarch) {
+					x.leapsTo(x.r, since)
+					x.stripe.Disputes(mail)
+					x.heard(x.r)
+				}
+				for _, at := range []time.Time{aprilThe(4, 12, 0), aprilThe(8, 13, 0), aprilThe(11, 12, 0), aprilThe(15, 9, 0)} {
+					if !paid.IsZero() && at.After(paid) {
+						break
+					}
+					x.leapsTo(x.r, at)
+					had, on := all, at.Format("January 2")
+					if !at.Before(goes) {
+						had = came
+					}
+					x.is("O3 on "+on+" it has", x.gets(0), has(had))
+					if is := x.standing(0); is.Disputed || !is.Failed.Equal(failed) || is.Failed.IsZero() {
+						t.Errorf("O3 on %s it is disputed: %v, missing since %v, want refused since April 1", on, is.Disputed, is.Failed)
+					}
+				}
+				if paid.IsZero() {
+					x.leapsTo(x.r, aprilThe(15, 14, 0))
+					x.isOver(x.r, "O3 with the two weeks of the month over", x.customer, x.subscription)
+					return
+				}
+				x.at(paid)
+				x.paysWith(x.customer, stripetest.Good)
+				x.heard(x.r)
+				if paid.Before(goes) {
+					x.leapsTo(x.r, goes.Add(-time.Minute))
+					x.is("O3 paid, a minute before the two weeks of the dispute are over it has", x.gets(0), has(all))
+				}
+				x.leapsTo(x.r, aprilThe(20, 12, 0))
+				x.is("O3 paid, with the two weeks of the dispute over it has", x.gets(0), has(came))
+				if got, _ := x.paidFor(aprilBegins, mayBegins); got != costOf(came) {
+					t.Errorf("PAY-R13 %d is kept for April, want %d", got, costOf(came))
+				}
+				x.leapsTo(x.r, inMay)
+				x.isInMay("with April paid", came)
+			})
+		}
+	}
+}
