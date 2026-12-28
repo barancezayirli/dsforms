@@ -42,7 +42,13 @@ func newFiling(t *testing.T) *filing {
 	o.must(err)
 	o.must(own.Close())
 	all := orgs.New(orgs.Options{Dir: o.dir, Limits: orgs.Limits{Open: 2, Idle: time.Hour, Connections: 2}, Now: o.now, Work: o.work,
-		IDs: func() ([]string, error) { return []string{o.id}, nil }})
+		IDs: func() (ids []string, err error) {
+			made, err := o.main.Organizations()
+			for _, one := range made {
+				ids = append(ids, one.ID)
+			}
+			return ids, err
+		}})
 	t.Cleanup(func() { all.Close() })
 	o.exports = NewExports(ExportOptions{Main: o.main.Main, Orgs: all, Work: o.work, Dir: o.dir, Accounts: o.a,
 		TakeOut: func(_ context.Context, w io.Writer, _ *service.Main, _ string, _ *store.Store) error {

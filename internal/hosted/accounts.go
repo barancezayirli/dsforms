@@ -128,6 +128,8 @@ type Accounts struct {
 	// linksOf and linksBy count the links that ask an address for its yes, by organization and
 	// by person.
 	linksOf, linksBy *ratelimit.Limiter
+	// exportsOf and exportsBy count the files of everything, by organization and by person.
+	exportsOf, exportsBy *ratelimit.Limiter
 	// linksOnTheirWay counts, by the key of an address, the links that this program is sending.
 	linksOnTheirWay map[string]int
 

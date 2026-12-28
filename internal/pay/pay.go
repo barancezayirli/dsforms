@@ -46,6 +46,22 @@ var (
 	ErrTooLong = errors.New("the news is too long")
 )
 
+// Busy is ErrBusy with how long Stripe says to wait before it is asked again, 0 where it says
+// nothing.
+func Busy(wait time.Duration) error { return busy{wait} }
+
+type busy struct{ wait time.Duration }
+
+func (busy) Error() string   { return ErrBusy.Error() }
+func (busy) Is(e error) bool { return e == ErrBusy }
+
+// Wait is how long Stripe says with err to wait, 0 where it says nothing.
+func Wait(err error) time.Duration {
+	var said busy
+	errors.As(err, &said)
+	return said.wait
+}
+
 // PaidAlready is what opening a payment page ends with where the same wish was paid already.
 type PaidAlready struct {
 	Subscription string // the one that began with it

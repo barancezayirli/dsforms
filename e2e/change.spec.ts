@@ -107,8 +107,8 @@ test('PAY-AC13: the bank wants to know who it is, and the way there is found aga
   await expect(page.locator('main')).toContainText('was paid');
   await stripe.tells(hosted); // the page of the plan asks Stripe nothing by itself
   await page.goto(hosted.at('Acme', '/admin/plan'));
-  await expect(main(page)).toContainText('is on the Large plan', { timeout: 45_000 });
-  await expect(button(page, confirm)).toHaveCount(0);
+  // The plan is theirs a moment before all of the change is done, and the page that says both looks again by itself.
+  await expect(main(page).filter({ hasNot: page.getByRole('button', { name: confirm, exact: true }) })).toContainText('is on the Large plan', { timeout: 45_000 });
 });
 
 test('PAY-AC15: a button that is pressed twice, fast, is one payment', async ({ paying, stripe }) => {

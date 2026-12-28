@@ -88,7 +88,8 @@ const (
 type Asked struct {
 	Method, Path, Key string
 	Form              url.Values
-	Status            int // 0 where no answer went out
+	Status            int       // 0 where no answer went out
+	At                time.Time // by the clock of whoever asks, which goes on by itself
 }
 
 // News is one thing that Stripe tells. It is sent by the test: once, twice, late or never.
@@ -115,7 +116,8 @@ type Stripe struct {
 	kept     map[string]kept // answers by their key
 	underWay map[string]bool // keys whose request is being worked on
 	troubles []*trouble
-	smallest int64 // the smallest sum it takes. Less waits on the balance
+	smallest int64  // the smallest sum it takes. Less waits on the balance
+	later    string // when a question may come again, as a 429 says it, "" for no word of it
 }
 
 type kept struct {
@@ -425,6 +427,14 @@ func (s *Stripe) Late(match, field string) (lands func()) {
 	}
 }
 
+// SaysWhen has each 429 from now on say when to ask again, in the header "Retry-After": "7" is seven
+// seconds. "" has it say nothing, as at first.
+func (s *Stripe) SaysWhen(after string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.later = after
+}
+
 // Asked is every request that came so far.
 func (s *Stripe) Asked() []Asked {
 	s.mu.Lock()
@@ -487,7 +497,7 @@ func (s *Stripe) answer(r *http.Request) (*http.Response, error) {
 	s.mu.Lock()
 	one := s.meets(r.Method+" "+r.URL.Path, form)
 	mine := len(s.asked)
-	s.asked = append(s.asked, Asked{Method: r.Method, Path: r.URL.Path, Key: key, Form: form})
+	s.asked = append(s.asked, Asked{Method: r.Method, Path: r.URL.Path, Key: key, Form: form, At: time.Now()})
 	how := Trouble(-1)
 	if one != nil && one.holds == nil && one.late == nil {
 		how = one.how
@@ -497,6 +507,9 @@ func (s *Stripe) answer(r *http.Request) (*http.Response, error) {
 		h := http.Header{"Content-Type": {"application/json"}, "Request-Id": {fmt.Sprint("req_", mine)}}
 		if again {
 			h.Set("Idempotent-Replayed", "true")
+		}
+		if status == http.StatusTooManyRequests && s.later != "" {
+			h.Set("Retry-After", s.later)
 		}
 		return &http.Response{StatusCode: status, Status: fmt.Sprint(status, " ", http.StatusText(status)), Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
 			Header: h, Body: io.NopCloser(strings.NewReader(string(body))), ContentLength: int64(len(body)), Request: r}

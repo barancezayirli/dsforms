@@ -136,8 +136,8 @@ func givenBack(t *testing.T, held bool) *counter {
 }
 
 // TestEveryPageOfAChangeWaitsWhileOneIsPutBack: until it is, Stripe would name a wrong sum. So none
-// is asked for on any of them, each that asks for a change says that it can't be done, and the page
-// of the payments never names the sum of the plan that went back.
+// is asked for on any of them, each press that asks for a change is told that it can't be done, a page
+// that is only opened says when to look again (phase 3 end, P4), and the page of the payments never names the sum of the plan that went back.
 func TestEveryPageOfAChangeWaitsWhileOneIsPutBack(t *testing.T) { // PAY-AC11, PAY-AC29, design E28, T27 I6
 	t.Parallel()
 	for name, held := range map[string]bool{"while it is put back": false, "while it is held for the 1st": true} {
@@ -181,6 +181,11 @@ func TestEveryPageOfAChangeWaitsWhileOneIsPutBack(t *testing.T) { // PAY-AC11, P
 					}
 					if strings.HasPrefix(a.to, "/") {
 						a = ada.lands(a)
+					}
+					says := says
+					if method == "GET" && !held {
+						says = "in a few minutes"
+						a.saysNone(t, "phase 3 end P4 nothing was pressed, and "+route, "could not be done")
 					}
 					if page := plainly(a); !strings.Contains(page.words, says) {
 						t.Errorf("T27 I6 %s is answered %d with %.400s, want %q", route, a.status, mainOf(page).words, says)

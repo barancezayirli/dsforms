@@ -58,7 +58,7 @@ type unfound struct {
 }
 
 // orgTurn has the looks at one organization take turns. It is a channel of one, for the reason
-// of mailNote.held.
+// of mailNote.held; of more where so many may go on at once (turnsIn).
 type orgTurn struct {
 	turn  chan struct{}
 	users int // that have it or wait for it, under Background.mu
@@ -102,10 +102,16 @@ func (b *Background) turnAt(ctx context.Context, organization string) (release f
 
 // turnIn waits for the turn of an organization among those in turns.
 func (b *Background) turnIn(ctx context.Context, turns map[string]*orgTurn, organization string) (release func(), ok bool) {
+	return b.turnsIn(ctx, turns, organization, 1)
+}
+
+// turnsIn is turnIn where so many of an organization go on at once. Every call with the same
+// turns says the same number.
+func (b *Background) turnsIn(ctx context.Context, turns map[string]*orgTurn, organization string, atOnce int) (release func(), ok bool) {
 	b.mu.Lock()
 	of := turns[organization]
 	if of == nil {
-		of = &orgTurn{turn: make(chan struct{}, 1)}
+		of = &orgTurn{turn: make(chan struct{}, atOnce)}
 		turns[organization] = of
 	}
 	of.users++
@@ -1293,8 +1299,9 @@ func (b *Background) lookAtCustomers(ctx context.Context) {
 // compare holds Stripe's list against what is kept, once a night: what never came as news is
 // found by it. It asks for the list page by page, and then in full about those whose entry
 // there differs from what is kept, those that are marked as gone, and a seventh of the others,
-// so that each is asked about once a week. It stops for the night where Stripe has too many
-// questions, or doesn't answer some in a row.
+// so that each is asked about once a week. Where Stripe has too many questions it waits and goes
+// on (patiently); it stops for the night where that doesn't help, or Stripe doesn't answer some
+// in a row.
 func (b *Background) compare(ctx context.Context) (found compared) {
 	found.unsettled = map[string]bool{}
 	if b.o.Till == nil {
@@ -1309,9 +1316,14 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 		}
 	}
 	asked := b.now()
+	begun := time.Now()
 	// The same walk has those that name no organization, which the list leaves out.
-	var nameless []pay.Subscription
-	all, err := b.subscriptions(pay.WithNameless(ctx, &nameless), "")
+	var nameless, all []pay.Subscription
+	err := b.patiently(ctx, begun, func() (err error) {
+		nameless = nil
+		all, err = b.subscriptions(pay.WithNameless(ctx, &nameless), "")
+		return err
+	})
 	if err != nil {
 		said(err)
 		return
@@ -1349,14 +1361,17 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 	}
 	// Money that went back changes no subscription: a week of it is asked for, and whatever is
 	// older a seventh has come to.
-	back, err := b.o.Till.GoneBack(ctx, asked.Add(-8*24*time.Hour))
+	var back []string
+	err = b.patiently(ctx, begun, func() (err error) {
+		back, err = b.o.Till.GoneBack(ctx, asked.Add(-8*24*time.Hour))
+		return err
+	})
 	if err != nil {
 		ended = errors.Join(ended, err)
 	}
 	var missing []unfound
 	var stopped error
 	away, whole := 0, true
-	begun := time.Now()
 	for n, o := range organizations {
 		if ctx.Err() != nil {
 			return
@@ -1390,7 +1405,9 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 			continue
 		}
 		// Its failure is said by the look, and it is looked at again another night.
-		err = b.look(ctx, o.ID, why{listed: append([]pay.Subscription{}, theirs[o.ID]...), at: asked, lost: &missing})
+		err = b.patiently(ctx, begun, func() error {
+			return b.look(ctx, o.ID, why{listed: append([]pay.Subscription{}, theirs[o.ID]...), at: asked, lost: &missing})
+		})
 		if err != nil {
 			found.unsettled[o.ID] = true
 		}
@@ -1438,6 +1455,34 @@ func (b *Background) comparing() time.Duration { return cmp.Or(b.o.ComparingFor,
 
 // shortComparison is its time where none is set.
 const shortComparison = 40 * time.Second
+
+// After an answer that there are too many questions the comparison waits as long as Stripe
+// says, a few seconds where it says nothing, and never longer than longestWait. It asks the
+// same so many times more.
+const (
+	usualWait, longestWait = 3 * time.Second, 10 * time.Second
+	mostWaits              = 3
+)
+
+// patiently is ask, asked again after a wait while Stripe has too many questions. It gives up
+// where the wait would go past the time of a comparison that began at begun.
+func (b *Background) patiently(ctx context.Context, begun time.Time, ask func() error) error {
+	for n := 0; ; n++ {
+		err := ask()
+		if !errors.Is(err, pay.ErrBusy) || n >= mostWaits {
+			return err
+		}
+		wait := min(cmp.Or(pay.Wait(err), usualWait), longestWait)
+		if time.Since(begun)+wait >= b.comparing() {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(wait):
+		}
+	}
+}
 
 // differs says whether Stripe's list says anything else of an organization than what is kept:
 // its state, the month that runs, its prices, its end or a change that waits.

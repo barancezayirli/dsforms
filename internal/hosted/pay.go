@@ -75,11 +75,19 @@ func (o *Organization) till() Till {
 }
 
 // forStripe is for the questions of one answer: it goes on where the browser leaves, and ends
-// after so long or at a stop.
+// after so long or at a stop. Where the loads of pages have asked too much (page_asks.go) it was
+// given up before it begins, nothing is sent, and the page is as with Stripe away.
 func (o *Organization) forStripe(r *http.Request, long time.Duration) (context.Context, func()) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), long)
 	ctx, done := o.Behind.endedByStop(ctx)
-	return ctx, func() { done(); cancel() }
+	release, ok := o.Behind.pageTurn(ctx, r, o.ID)
+	end := func() { release(); done(); cancel() }
+	if !ok { // given up, also where its time ran out in the wait for a turn
+		none, giveUp := context.WithCancel(context.Background())
+		giveUp()
+		return none, end
+	}
+	return ctx, end
 }
 
 // choice is what somebody wants to pay for.
@@ -226,8 +234,8 @@ func offerOf(x service.Extra) handler.ExtraOffer {
 	if x.Emails > 0 {
 		offer.Icon = "envelope-simple"
 	}
-	if offer.Emails {
-		offer.Each = sender.Count(x.Emails)
+	if offer.Emails { // alone they are counted by the month, which the other words don't say
+		offer.Each = sender.Count(x.Emails) + " a month"
 	}
 	return offer
 }
@@ -580,10 +588,11 @@ func (o *Organization) ChoosePlan(w http.ResponseWriter, r *http.Request) {
 		o.Broke(w, err)
 		return
 	}
-	left := false
+	left, again := false, false
 	if r.URL.Query().Has(leftMark) && !subscribed(standing, o.Behind.now()) {
 		var back, ok bool
 		left, back = o.leftUnpaid(r)
+		again = turnedAway(r)
 		if r, ok = o.anew(w, r, roles.ChangePlan); !ok {
 			return
 		}
@@ -618,7 +627,7 @@ func (o *Organization) ChoosePlan(w http.ResponseWriter, r *http.Request) {
 			sold = slices.Insert(sold, after, one)
 		}
 	}
-	d := handler.ChooseData{PageData: o.Shell(w, r, "Choose a plan", "plan"), Left: left}
+	d := handler.ChooseData{PageData: o.Shell(w, r, "Choose a plan", "plan"), Left: left, Again: again}
 	var has terms
 	if paid(standing, o.Behind.now()) {
 		if has, err = o.terms(); err != nil {
@@ -728,7 +737,9 @@ func (o *Organization) confirming(w http.ResponseWriter, r *http.Request, d *han
 	}
 	if !paid(standing, o.Behind.now()) {
 		if b.now().Before(kept.Until) {
-			b.AwaitPayment(o.ID)
+			if !turnedAway(r) {
+				b.AwaitPayment(o.ID)
+			}
 			d.Waits, d.WaitsLong = true, b.waitedFor(o.ID, kept.Key) >= time.Minute
 		}
 		return r, "", false
@@ -760,7 +771,8 @@ func (o *Organization) cameFrom(r *http.Request, kept service.Checkout) (standin
 	switch {
 	case unsure != nil:
 		log.Printf("organization %s: the payment that somebody is back from: %v", o.ID, unsure)
-		b.ofWay(o.ID, kept.Key, func(way *notedWay) { way.back, way.unheard = true, true })
+		unheard := !turnedAway(r) // else nobody was asked: the next load asks for itself
+		b.ofWay(o.ID, kept.Key, func(way *notedWay) { way.back, way.unheard = true, unheard })
 	case end.State != pay.PagePaid:
 		return standing, true, nil // ended, or open with nothing paid on it
 	default:

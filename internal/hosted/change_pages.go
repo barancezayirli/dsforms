@@ -66,40 +66,40 @@ func (o *Organization) showSaid(w http.ResponseWriter, r *http.Request, chosen s
 }
 
 // putting answers a page of a plan or of an extra while a change that was paid back is being put
-// back at Stripe, which would name a wrong sum until it is.
+// back at Stripe, which would name a wrong sum until it is, and while one is held. A page that is
+// opened says it where it is; a press for what is being put back is told that it was not done.
 func (o *Organization) putting(w http.ResponseWriter, r *http.Request, t terms) bool {
-	switch t.change.Kind {
-	case service.ChangeBack:
-		o.notDone(w, r)
-		return true
-	case service.ChangeHeld:
-		if !o.Behind.now().Before(t.change.Turn) {
-			return false
-		}
-		says := "You can change the plan again from " + handler.Day(t.change.Turn) + "."
-		if i := slices.IndexFunc(t.plans, func(p service.Plan) bool { return p.ID == chi.URLParam(r, "plan") }); i >= 0 {
-			o.showSaid(w, r, t.plans[i], says)
+	says := "Your plan is being put back. Try again in a few minutes."
+	switch {
+	case t.change.Kind == service.ChangeBack:
+		if r.Method == http.MethodPost {
+			o.notDone(w, r)
 			return true
 		}
-		x, is, err := o.extraOfAddress(r)
-		switch {
-		case err != nil:
-			o.Broke(w, err)
-		case is:
-			d := o.extraData(w, r, x)
-			d.Said = says
-			o.Render(w, "plan_extra.html", d)
-		}
-		return is || err != nil
+	case t.change.Kind == service.ChangeHeld && o.Behind.now().Before(t.change.Turn):
+		says = "You can change the plan again from " + handler.Day(t.change.Turn) + "."
+	default:
+		return false
 	}
-	return false
+	if i := slices.IndexFunc(t.plans, func(p service.Plan) bool { return p.ID == chi.URLParam(r, "plan") }); i >= 0 {
+		o.showSaid(w, r, t.plans[i], says)
+		return true
+	}
+	x, is, err := o.extraOfAddress(r)
+	switch {
+	case err != nil:
+		o.Broke(w, err)
+	case is:
+		d := o.extraData(w, r, x)
+		named(&d, x)
+		d.Said = says
+		o.Render(w, "plan_extra.html", d)
+	}
+	return is || err != nil
 }
 
-// beginning is said in the first hours of a month, and missingPayment while one is unpaid.
-const (
-	beginning      = "Your new month is just beginning. You can change the plan again from 11:00 UTC today."
-	missingPayment = "A payment is missing. Until it is paid, nothing else can be chosen."
-)
+// beginning is said in the first hours of a month.
+const beginning = "Your new month is just beginning. You can change the plan again from 11:00 UTC today."
 
 // readsAgain says that a sum Stripe would not name is worth asking for again: a price that is
 // off sale is refused. What is sold is read again, once, and the page names what it costs now.
