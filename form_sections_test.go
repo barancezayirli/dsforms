@@ -354,3 +354,43 @@ func TestTheConnectPageSaysWhetherItWorks(t *testing.T) { // ACT-AC52, drawn: fo
 		t.Errorf("ACT-AC52 with 3 messages the page says %q", mainOf(a).words)
 	}
 }
+
+// TestASectionThatThereIsNot: an address beside those of the sections is a page that is not there,
+// whoever asks, and one that saves nothing takes nothing.
+func TestASectionThatThereIsNot(t *testing.T) { // ACT-AC52
+	t.Parallel()
+	r, s := testRouter(t)
+	settled(t, s, "f1")
+	v := admin(t, r)
+	before := ofTheForm(t, s.DB(), "f1")
+	all := url.Values{}
+	for _, one := range theSections {
+		maps.Copy(all, one.saves)
+	}
+	for _, path := range []string{"/zz", "/Fields", "/fields/", "/fields/zz", "/basics", "/settings", "/edit/fields", "/%66ields%2f", "/ready-made", "/freebie"} {
+		at := "/admin/forms/f1" + path
+		if a := v.get(at); a.status != http.StatusNotFound || !strings.Contains(a.body, "</html>") {
+			t.Errorf("ACT-AC52 %s: %d %.200q, want the page that says there is none", at, a.status, a.words)
+		}
+		if a := v.post(at, all); a.status != http.StatusNotFound {
+			t.Errorf("ACT-AC52 %s is sent something: %d, want 404", at, a.status)
+		}
+	}
+	if a := v.post("/admin/forms/f1/connect", all); a.status != http.StatusNotFound && a.status != http.StatusMethodNotAllowed {
+		t.Errorf("ACT-AC52 the page of the code is sent something: %d", a.status)
+	}
+	for _, one := range theSections { // whoever is not signed in is told nothing of the form
+		at := "/admin/forms/f1" + one.path
+		for how, a := range map[string]answer{"asked": newVisitor(t, r).get(at), "sent something": newVisitor(t, r).post(at, all)} {
+			if one.saves == nil && how != "asked" {
+				continue
+			}
+			if a.status != http.StatusFound || !strings.HasPrefix(a.to, "/admin/login") || strings.Contains(a.body, "Quote request") {
+				t.Errorf("ACT-AC52 %s, %s by whoever is not signed in: %d to %q", at, how, a.status, a.to)
+			}
+		}
+	}
+	if after := ofTheForm(t, s.DB(), "f1"); !maps.Equal(after, before) {
+		t.Errorf("ACT-AC52 the form is %v, was %v", after, before)
+	}
+}

@@ -357,3 +357,92 @@ func TestFieldsAreSavedWholeOrTheirPageSaysNot(t *testing.T) { // ACT-AC23, ACT-
 		q.Unwatched(func() { choose(t, s, "f1", "website", needed("kept", fields.Text)) })
 	}
 }
+
+// TestTwoPeopleSaveTheFieldsAtOnce: one of them saves all of it before any query of the other's
+// save. Whoever wrote last has all of theirs, and no part of the other's.
+func TestTwoPeopleSaveTheFieldsAtOnce(t *testing.T) { // ACT-AC23, ACT-R12
+	t.Parallel()
+	r, s := testRouter(t)
+	aForm(t, s, "f1", "Contact")
+	v := admin(t, r)
+	other := another(t, s)
+	do := func(statements string) {
+		t.Helper()
+		if _, err := other.ExecContext(t.Context(), statements); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const (
+		first  = `BEGIN; DELETE FROM form_fields; INSERT INTO form_fields (form_id, place, name, kind, required) VALUES ('f1', 1, 'first', 'text', 0); UPDATE forms SET trap = 'at first', chosen_fields = 1; COMMIT`
+		theirs = `BEGIN; DELETE FROM form_fields; INSERT INTO form_fields (form_id, place, name, kind, required) VALUES ('f1', 1, 'theirs', 'long', 1), ('f1', 2, 'too', 'text', 0), ('f1', 3, 'also', 'text', 0); UPDATE forms SET trap = 'their trap', chosen_fields = 0; COMMIT`
+	)
+	q := watchQueries(t, s)
+	is := func() string {
+		var of map[string]string
+		q.Unwatched(func() { of = ofTheForm(t, s.DB(), "f1") })
+		return of["chosen_fields"] + ", " + of["trap"] + ", " + of["form_fields"]
+	}
+	const mine, their = "1, my trap, 1 mine number 1; 2 more text 0", "0, their trap, 1 theirs long 1; 2 too text 0; 3 also text 0"
+	met := map[string]bool{}
+	for n := 1; n < 60; n++ {
+		do(first)
+		var a answer
+		asked := q.During(func(at int) bool {
+			if at == n {
+				do(theirs)
+			}
+			return false
+		}, func() {
+			a = v.post(theFields, typedFields(acceptsList, "my trap", aRow{"mine", "number", true}, aRow{"more", "text", false}))
+		})
+		got := is()
+		if a.status != http.StatusFound || got != mine && got != their {
+			t.Errorf("ACT-AC23 with theirs saved before query %d of %d: %d, and it accepts %q; want %q or %q", n, asked, a.status, got, mine, their)
+		}
+		met[got] = true
+		if asked < n {
+			break
+		}
+	}
+	if !met[mine] {
+		t.Errorf("ACT-AC23 what was saved last never stood: %v", met)
+	}
+}
+
+// TestFiftyFieldsWork, which is the most: on their page, in the code to copy, in a message that
+// has them all and in one that has none.
+func TestFiftyFieldsWork(t *testing.T) { // ACT-AC23, ACT-AC24, ACT-AC25, design E43
+	t.Parallel()
+	r, s := testRouter(t)
+	aForm(t, s, "f1", "Contact")
+	v := admin(t, r)
+	var rows []aRow
+	var names []string
+	filledIn, want := url.Values{}, map[string]string{}
+	var wrong []aWrong
+	for i := range 50 {
+		name := fmt.Sprintf("%s %02d", strings.Repeat("ö", 60), i+1) // which are long, and in an address three times as long
+		rows, names = append(rows, aRow{name, "text", true}), append(names, name)
+		filledIn.Set(name, fmt.Sprint("zz-", i))
+		want[name] = fmt.Sprint("zz-", i)
+		wrong = append(wrong, aWrong{name, name, isMissing})
+	}
+	must(t, v.post(theFields, typedFields(acceptsList, "website", rows...)), http.StatusFound)
+	if _, trap, got := shownFields(t, must(t, v.get(theFields), http.StatusOK), theFields); trap != "website" || !slices.Equal(got, rows) {
+		t.Errorf("ACT-AC23 the page has the trap %q and %d rows, want the 50", trap, len(got))
+	}
+	if _, got := codeToCopy(t, must(t, v.get("/admin/forms/f1/connect"), http.StatusOK)); !slices.Equal(got, append(slices.Clone(names), "website")) {
+		t.Errorf("ACT-R12 the code to copy has %d fields, want the 50 and the trap", len(got))
+	}
+	filledIn.Set("more", "zz-more")
+	must(t, newVisitor(t, r).post("/f/f1", filledIn), http.StatusFound)
+	if got, n := lastOf(t, s, "/f/f1"); n != 1 || !maps.Equal(got.fields, want) {
+		t.Errorf("ACT-AC24 %d messages are kept, the last with %d fields; want one with the 50", n, len(got.fields))
+	}
+	saysTheFields(t, "ACT-AC25 with none of 50", asJSON, newVisitor(t, r).sends("/f/f1", asJSON, urlencoded, "more=zz"), wrong...)
+	// One more is typed: the page is there with all 51, and says so.
+	a := must(t, v.post(theFields, typedFields(acceptsList, "website", append(slices.Clone(rows), aRow{"one more", "text", false})...)), http.StatusOK)
+	if _, _, got := shownFields(t, a, theFields); len(got) != 51 || !strings.Contains(a.words, whyTooMany) {
+		t.Errorf("ACT-AC23 with a 51st the page has %d rows, and says %q: %v", len(got), whyTooMany, strings.Contains(a.words, whyTooMany))
+	}
+}

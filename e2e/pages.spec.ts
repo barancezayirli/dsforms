@@ -5,7 +5,7 @@ import { openState } from './support/open.ts';
 import { everything, pages, templates, type State } from './support/pages.ts';
 import { canBeWrong, ofTheServiceAlone, registered, speaksOf, templateFiles, wordsOf, wordsOn } from './support/program.ts';
 import { seed } from './support/seed.ts';
-import { expect, test } from './support/test.ts';
+import { expect, test, type Allows, type Apps, type Own } from './support/test.ts';
 
 // That support/pages.ts has every page, and each in every state it can be in (GRD-R11). every-page.spec.ts goes over it.
 
@@ -52,11 +52,18 @@ test('GRD-R11: every template is on the list, or is a part of others', () => {
   expect(Object.values(shared).flat().filter((name) => !names.includes(name))).toEqual([]);
 });
 
+/** How many states one test opens: some start an app of their own, and each test has the same time. */
+const atATime = 4;
+
 test.describe('GRD-R11: every state a template can be in is on the list', () => {
   for (const file of templateFiles) {
     const looks = everything.filter((s) => (file in shared ? shared[file]!.includes(s.name) : s.template === file));
     if (!looks.length) continue;
-    test(file, async ({ browser, emptyApp, app, seeded, full, startOwn, allowStatus }) => {
+    const parts = Array.from({ length: Math.ceil(looks.length / atATime) }, (_, n) => looks.slice(n * atATime, (n + 1) * atATime));
+    /** The words of each part, by the tests before the last one, which opens its own and judges all of them. */
+    const read: string[] = [];
+    type Given = Pick<Apps & Own & Allows, 'emptyApp' | 'app' | 'seeded' | 'full' | 'startOwn' | 'allowStatus'> & { browser: Browser };
+    const reads = async (n: number, { browser, emptyApp, app, seeded, full, startOwn, allowStatus }: Given) => {
       const at = async (state: State) => {
         if (state.data === 'full') return full;
         if (state.data === 'seeded') return { app, d: seeded };
@@ -64,14 +71,29 @@ test.describe('GRD-R11: every state a template can be in is on the list', () => 
         const own = await startOwn(state.env);
         return { app: own, d: state.data === 'own' ? await seed(own) : seeded };
       };
-      let seen = '';
-      for (const state of looks) seen += await wordsIn(browser, await at(state), state, allowStatus);
-      const there = onlyOnTheService.partsOf[file];
-      const missing = wordsOf(file).filter((words) => !seen.includes(words) && !(words in unseen) && !there?.says.includes(words) && !emptyForAMember.some((e) => e.template === file && e.says.includes(words)));
-      expect.soft(speaksOf(ofTheServiceAlone, seen), 'ORG-AC29, PAY-AC42: an install names no organization, member, plan, upgrade or invite, and no price, payment or Stripe').toEqual([]);
-      expect(missing, `words of templates/${file} that no state on the list shows: add the state to support/pages.ts`).toEqual([]);
-      const wrong = canBeWrong(file).filter((name) => !seen.includes(`${name}-error`) && !there?.wrong?.includes(name));
-      expect(wrong, 'fields that can be wrong, and are in no state on the list').toEqual([]);
+      let words = '';
+      for (const state of parts[n]!) words += await wordsIn(browser, await at(state), state, allowStatus);
+      read[n] = words;
+    };
+    test.describe(() => {
+      test.describe.configure({ mode: 'serial' }); // one after another in one worker, so that the last has what the others read
+      for (const n of parts.keys()) {
+        if (n === parts.length - 1) break;
+        test(`${file}, its states from ${n * atATime + 1} on`, async ({ browser, emptyApp, app, seeded, full, startOwn, allowStatus }) => {
+          await reads(n, { browser, emptyApp, app, seeded, full, startOwn, allowStatus });
+        });
+      }
+      test(file, async ({ browser, emptyApp, app, seeded, full, startOwn, allowStatus }) => {
+        await reads(parts.length - 1, { browser, emptyApp, app, seeded, full, startOwn, allowStatus });
+        expect(Object.keys(read), `this one judges what the tests before it read, so run them all: -g ${file}`).toHaveLength(parts.length);
+        const seen = read.join('');
+        const there = onlyOnTheService.partsOf[file];
+        const missing = wordsOf(file).filter((words) => !seen.includes(words) && !(words in unseen) && !there?.says.includes(words) && !emptyForAMember.some((e) => e.template === file && e.says.includes(words)));
+        expect.soft(speaksOf(ofTheServiceAlone, seen), 'ORG-AC29, PAY-AC42: an install names no organization, member, plan, upgrade or invite, and no price, payment or Stripe').toEqual([]);
+        expect(missing, `words of templates/${file} that no state on the list shows: add the state to support/pages.ts`).toEqual([]);
+        const wrong = canBeWrong(file).filter((name) => !seen.includes(`${name}-error`) && !there?.wrong?.includes(name));
+        expect(wrong, 'fields that can be wrong, and are in no state on the list').toEqual([]);
+      });
     });
   }
 });

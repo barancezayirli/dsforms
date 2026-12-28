@@ -483,15 +483,27 @@ func TestTheReasonOfAnExceptionIsReadByTheCommandsAlone(t *testing.T) { // ORG-A
 	const ofAMistake = "internal/pay/catalogue.go"
 	// And why a field of a form is refused, which its visitor is told. That file reads nothing of the service.
 	const ofAField = "internal/handler/submit_chosen.go"
-	met := false
+	met, metField := false, false
 	for _, file := range whereFound(t, reads) {
-		met = met || file == ofAMistake
+		met, metField = met || file == ofAMistake, metField || file == ofAField
 		if file != ofAMistake && file != ofAField && !strings.HasPrefix(file, "internal/service/") && !strings.HasPrefix(file, "internal/cli/") {
 			t.Errorf("ORG-AC17 %s: %s", file, reads.Name)
 		}
 	}
 	if !met {
 		t.Errorf("ORG-AC17 %s has no such name any more, so take it out here", ofAMistake)
+	}
+	if !metField {
+		t.Errorf("ORG-AC17 %s has no such name any more, so take it out here", ofAField)
+	}
+	source, err := os.ReadFile(ofAField)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, of := range []string{"internal/service", "internal/hosted", "internal/plan"} { // where an exception could come from
+		if strings.Contains(string(source), ownModule+of) {
+			t.Errorf("ORG-AC17 %s knows %s, so its reasons may be those of an exception", ofAField, of)
+		}
 	}
 }
 
