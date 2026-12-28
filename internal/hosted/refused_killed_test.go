@@ -75,10 +75,14 @@ func TestKilledAtEachStepOfARefusalTheNoteComesBack(t *testing.T) { // PAY-AC13,
 							b.reads("Q7 it was said", b.opens(ada, thePlan), "not: "+notDone)
 						}
 						b.is("Q7 after the kill there waits", b.changing().Kind, "")
-						// A refused schedule is left only where it holds an end.
-						held := b.stripe.Does("GET", "subscriptions/"+b.standing(0).Subscription)["schedule"]
-						if !strings.Contains(one.is, "; then ") && held != nil {
-							t.Errorf("Q7 a schedule that notes nothing stays at Stripe: %v", held)
+						// A refused schedule is left only where it holds an end, or notes nothing: such a
+						// one lets go by itself at the turn.
+						held, _ := b.stripe.Does("GET", "subscriptions/"+b.standing(0).Subscription)["schedule"].(string)
+						if held != "" && !strings.Contains(one.is, "; then ") {
+							k := b.stripe.Does("GET", "subscription_schedules/"+held)
+							if phases, _ := k["phases"].([]any); len(phases) != 1 || k["end_behavior"] != "release" {
+								t.Errorf("Q7 a schedule that notes something stays at Stripe: %v", k)
+							}
 						}
 					})
 				})
