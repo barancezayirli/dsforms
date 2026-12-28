@@ -31,7 +31,7 @@ const (
 )
 
 // entryOwed is true of a sign-up that is still owed its confirmation.
-const entryOwed = "confirm_owed = 1 AND " + onList
+const entryOwed = "confirm_owed = 1 AND left_at = '' AND " + onList
 
 // OwedEntries is a Piece of the sign-ups that are owed their confirmation, those after the row
 // after in the order they were stored, and the row of the last. It reads no sign-up.
@@ -96,7 +96,7 @@ func (s *Store) ClaimEntry(id string, now time.Time, tried int) (e WaitlistEntry
 // OweConfirmation has a sign-up that was stored as told of owed its confirmation after all:
 // whether one may go out could not be said when it was to be sent.
 func (s *Store) OweConfirmation(id string) error {
-	if _, err := s.conn().Exec("UPDATE waitlist_entries SET confirm_owed = 1 WHERE id = ? AND "+onList, id); err != nil {
+	if _, err := s.conn().Exec("UPDATE waitlist_entries SET confirm_owed = 1 WHERE id = ? AND left_at = '' AND "+onList, id); err != nil {
 		return fmt.Errorf("owe a confirmation: %w", err)
 	}
 	return nil

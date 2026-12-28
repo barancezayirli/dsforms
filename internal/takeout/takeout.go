@@ -287,12 +287,16 @@ func (f *file) waitlists(lists []store.Waitlist) error {
 		return err
 	}
 	for i, list := range lists {
-		if err := records(f, files[i], []string{"waitlist", "position", "email", "joined_at", "ip"},
+		if err := records(f, files[i], []string{"waitlist", "position", "email", "joined_at", "left_at", "ip"},
 			func(do func(store.WaitlistEntry) error) error { return f.from.SignUpsAsTheyCome(list.ID, do) },
 			func(do func(store.WaitlistEntry) error) error { return f.from.SignUps(list.ID, do) },
 			func(e store.WaitlistEntry) map[string]string { return e.Data },
 			func(e store.WaitlistEntry) ([]string, error) {
-				return []string{list.Name, strconv.Itoa(e.Position), e.Email, stamp(e.CreatedAt), e.IP}, nil
+				left := "" // for who is on the list
+				if !e.LeftAt.IsZero() {
+					left = stamp(e.LeftAt)
+				}
+				return []string{list.Name, strconv.Itoa(e.Position), e.Email, stamp(e.CreatedAt), left, e.IP}, nil
 			}); err != nil {
 			return err
 		}

@@ -173,8 +173,12 @@ func (h *WaitlistHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err = sendCSV(w, wl.ID+"-waitlist.csv", []string{"position", "email", "joined_at"}, entries, func(e store.WaitlistEntry) ([]string, map[string]string) {
-		return []string{strconv.Itoa(e.Position), e.Email, e.CreatedAt.Format("2006-01-02T15:04:05Z")}, e.Data
+	err = sendCSV(w, wl.ID+"-waitlist.csv", []string{"position", "email", "joined_at", "left_at"}, entries, func(e store.WaitlistEntry) ([]string, map[string]string) {
+		left := "" // for who is on the list
+		if !e.LeftAt.IsZero() {
+			left = e.LeftAt.Format("2006-01-02T15:04:05Z")
+		}
+		return []string{strconv.Itoa(e.Position), e.Email, e.CreatedAt.Format("2006-01-02T15:04:05Z"), left}, e.Data
 	})
 	if err != nil {
 		log.Printf("waitlist export: waitlist %s download is truncated: %v", id, err)

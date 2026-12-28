@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -118,9 +119,11 @@ func (s *Store) CountEntries(waitlistID string) (int, error) {
 // scanEntry reads one entry row (with a trailing position column).
 func scanEntry(row dbconn.RowScanner) (e WaitlistEntry, err error) {
 	var rawData string
-	if err := row.Scan(&e.ID, &e.WaitlistID, &e.Email, &rawData, &e.IP, &e.CreatedAt, &e.Position); err != nil {
+	var left string
+	if err := row.Scan(&e.ID, &e.WaitlistID, &e.Email, &rawData, &e.IP, &e.CreatedAt, &left, &e.Position); err != nil {
 		return e, err
 	}
+	e.LeftAt = dbconn.TimeValue(left)
 	e.RawData = rawData
 	e.Data = decodeData("entry", e.ID, rawData)
 	return e, nil
@@ -136,7 +139,7 @@ func scanEntries(q dbconn.Querier, query string, args ...any) ([]WaitlistEntry, 
 }
 
 const entrySelectWithPosition = `
-	SELECT e.id, e.waitlist_id, e.email, e.data, e.ip, e.created_at,
+	SELECT e.id, e.waitlist_id, e.email, e.data, e.ip, e.created_at, CAST(e.left_at AS TEXT),
 	       (SELECT COUNT(*) FROM waitlist_entries e2
 	        WHERE e2.waitlist_id = e.waitlist_id AND e2.rowid <= e.rowid) AS position
 	FROM waitlist_entries e
@@ -167,7 +170,23 @@ func (s *Store) ListEntries(waitlistID string) ([]WaitlistEntry, error) {
 // Returns ErrNotFound if no matching entry exists.
 func (s *Store) DeleteEntry(waitlistID, id string) error {
 	return s.write("delete entry", func(tx *sql.Tx) error {
-		_, err := tx.Exec(`
+		// Of who left, a hash stays.
+		var email, left string
+		err := tx.QueryRow("SELECT email, CAST(left_at AS TEXT) FROM waitlist_entries WHERE id = ? AND waitlist_id = ? AND "+onList,
+			id, waitlistID).Scan(&email, &left)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("the sign-up: %w", err)
+		}
+		if left != "" {
+			if _, err := tx.Exec("INSERT OR IGNORE INTO waitlist_left (waitlist_id, person, left_at) VALUES (?, ?, ?)",
+				waitlistID, person(waitlistID, email), left); err != nil {
+				return fmt.Errorf("that they left: %w", err)
+			}
+		}
+		_, err = tx.Exec(`
 		DELETE FROM deliveries
 		WHERE (status = '`+DeliveryStatusPending+`' OR `+underWay+`)
 		  AND broadcast_id IN (SELECT id FROM broadcasts WHERE waitlist_id = ?)

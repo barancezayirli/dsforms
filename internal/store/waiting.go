@@ -296,13 +296,28 @@ func (s *Store) TakeEntry(e WaitlistEntry, a Allowance) (Joined, error) {
 	err := s.write("take entry", func(tx *sql.Tx) error {
 		// NOCASE folds A to Z alone, and not LIKE: _ and % are letters of an address.
 		var row int64
-		err := tx.QueryRow(`SELECT rowid, NOT (`+onList+`) FROM waitlist_entries
+		var left bool
+		err := tx.QueryRow(`SELECT rowid, NOT (`+onList+`), left_at <> '' FROM waitlist_entries
 			WHERE waitlist_id = ? AND email = ? COLLATE NOCASE ORDER BY rowid LIMIT 1`,
-			e.WaitlistID, e.Email).Scan(&row, &j.Waits)
+			e.WaitlistID, e.Email).Scan(&row, &j.Waits, &left)
 		switch {
+		case err == nil && left && e.By == AStep:
+			j = Joined{Left: true}
+			return nil
+		case err == nil && left:
+			// Back in the old place: to the website this is a new one, and to the plan nothing.
+			if err := comeBack(tx, e.WaitlistID, e.Email); err != nil {
+				return fmt.Errorf("come back: %w", err)
+			}
 		case err == nil:
 			j.Already = true
 		case errors.Is(err, sql.ErrNoRows):
+			if e.By == AStep {
+				if gone, err := removedLeft(tx, e.WaitlistID, e.Email); err != nil || gone {
+					j.Left = gone
+					return err
+				}
+			}
 			now := orNow(a.now)
 			in, err := a.admit(tx, plan.Month(now), Tally{Accepted: 1})
 			if err != nil {
@@ -324,6 +339,12 @@ func (s *Store) TakeEntry(e WaitlistEntry, a Allowance) (Joined, error) {
 			}
 		default:
 			return fmt.Errorf("look for the address: %w", err)
+		}
+		// Who typed it themselves is on the list, whatever was before.
+		if e.By == ThePerson {
+			if err := forget(tx, e.WaitlistID, e.Email); err != nil {
+				return fmt.Errorf("that they left: %w", err)
+			}
 		}
 		// Those who wait have their places too.
 		err = tx.QueryRow("SELECT COUNT(*) FROM waitlist_entries WHERE waitlist_id = ? AND rowid <= ?",
