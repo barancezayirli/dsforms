@@ -548,7 +548,7 @@ func TestRealAsksTheRealStripe(t *testing.T) { // PAY-R15, review S1
 func TestOnlyTheThingItselfIsMissing(t *testing.T) { // PAY-AC10, PAY-R16
 	t.Parallel()
 	about := map[string]func(s *shop) string{}
-	for _, name := range []string{"Subscription", "Preview", "Change", "ChangeLater", "CancelAtEnd", "KeepAsIs", "EndNow"} {
+	for _, name := range []string{"Subscription", "Preview", "Change", "ChangeLater", "CancelAtEnd", "KeepAsIs", "DropWaiting", "EndNow"} {
 		about[name] = func(s *shop) string { return "/v1/subscriptions/" + s.subscription }
 	}
 	for _, name := range []string{"PayAgain", "StopTries", "PayBack", "PayBackPart"} {

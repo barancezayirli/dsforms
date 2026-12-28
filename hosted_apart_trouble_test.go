@@ -147,9 +147,9 @@ func spoiled(t *testing.T, w *twins, how string) (mended func()) {
 	}
 }
 
-// goesOn is what a page says otherwise a while later: how often one computer has sent something,
-// the part of the day, and how long ago something was.
-var goesOn = regexp.MustCompile(`<span class="muted nowrap">\d+</span>|Good (morning|afternoon|evening)|\b(just now|\d+[mhd])\b`)
+// goesOn is what a page says otherwise a while later, beside how long ago something was (withoutAges): how often one computer
+// has sent something, and the part of the day.
+var goesOn = regexp.MustCompile(`<span class="muted nowrap">\d+</span>|Good (morning|afternoon|evening)`)
 
 // leaves says of a route whether it ends what somebody has with an organization: pressed again by
 // whoever has nothing with it any more, it leads to their own (hosted_leaving_test.go).
@@ -209,7 +209,7 @@ func TestOneNoticesNothingOfTheTroubleOfAnother(t *testing.T) { // ORG-AC9, ORG-
 				ada := func() map[string]outcome {
 					all := map[string]outcome{}
 					each(rootOf(w.acme), -1, func(name string, a answer) {
-						a.body = goesOn.ReplaceAllString(a.body, "")
+						a.body = goesOn.ReplaceAllString(withoutAges(a.body), "")
 						all[name] = outcome{answer: withOpenCookies(a)}
 						back()
 					})

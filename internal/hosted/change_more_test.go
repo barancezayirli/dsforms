@@ -275,8 +275,10 @@ func TestAnotherChoiceWhileTheBankWaits(t *testing.T) { // PAY-AC14, design E30,
 	})
 }
 
-// TestStripeIsAwayForABiggerPlan: no sum is named and nothing is taken, now or once it is back. Where it was asked for
-// the plan, the first owner who comes then reads once that it could not be done.
+// TestStripeIsAwayForABiggerPlan: nothing is taken, now or once it is back. Where it can't be reached nothing was asked of
+// it: no sum is named, and nobody hears of it later. Where it was asked for the plan and didn't answer, that is being
+// confirmed for a minute, for whoever comes and whatever is pressed, and the first owner who comes then reads once that it
+// could not be done.
 func TestStripeIsAwayForABiggerPlan(t *testing.T) { // PAY-AC10, PAY-AC13, design E2, E7
 	t.Parallel()
 	for what, one := range map[string]struct{ match, says string }{"it can't be reached": {"* *", "not: " + notDone}, "it changes nothing": {"POST *", notDone}} {
@@ -286,8 +288,17 @@ func TestStripeIsAwayForABiggerPlan(t *testing.T) { // PAY-AC10, PAY-AC13, desig
 				_, form, _ := b.offered(ada, "big")
 				had := b.paid()
 				mended := b.stripe.Breaks(one.match, stripetest.Away)
-				for _, g := range []got{b.opens(ada, b.payFor("big")), b.sends(ada, "big", form)} {
-					b.reads("design E7", g, "Upgrade to the Big plan", noSumNow, "Try again", "not: Upgrade and pay", "not: plan now")
+				if one.says == notDone {
+					for range 2 {
+						for _, g := range []got{b.sends(ada, "big", form), b.sends(mia, "big", form), b.opens(ada, thePlan), b.opens(mia, thePlan)} {
+							b.reads("design E7 in the first minute", g, payingYet, "not: "+notDone, "not: "+noSumNow, "not: plan now")
+						}
+						b.goes(20 * time.Second)
+					}
+				} else {
+					for _, g := range []got{b.opens(ada, b.payFor("big")), b.sends(ada, "big", form)} {
+						b.reads("design E7", g, "Upgrade to the Big plan", noSumNow, "Try again", "not: Upgrade and pay", "not: plan now")
+					}
 				}
 				b.is("PAY-AC10 it has", b.gets(0), onSmall)
 				mended()

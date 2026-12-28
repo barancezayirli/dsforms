@@ -84,7 +84,7 @@ func (o *Organization) Billing(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case forBank(t.change): // nothing comes before the owner did it, as the page of the plan says
 		d.Confirm, d.ConfirmBy = o.bankWaits(t)
-	case pending(t.change):
+	case t.toConfirm():
 		d.Changing = beingConfirmed
 	}
 	if t.standing.Customer != "" {
@@ -171,6 +171,8 @@ func stateOf(i pay.Invoice) string {
 		return "not paid"
 	case i.State == pay.InvoiceClosed:
 		return "closed"
+	case i.Disputed:
+		return "disputed"
 	case i.PaidBack.Amount <= 0:
 		return "paid"
 	case i.PaidBack.Amount < i.Sum.Amount:
@@ -435,7 +437,8 @@ func (o *Organization) Cancel(w http.ResponseWriter, r *http.Request) {
 		o.Broke(w, err)
 		return
 	}
-	if !t.live(o.Behind.now()) || t.ending() {
+	// One that ends already is cancelled again all the same: it counts from now (finishOne).
+	if !t.live(o.Behind.now()) {
 		to()
 		return
 	}

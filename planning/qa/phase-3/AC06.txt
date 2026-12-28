@@ -1,62 +1,147 @@
-plan.pay.first as text:
-/o/cdca7fa4-4b5f-4cfb-b02c-cc72b9ed98c7/admin/plan/choose/prod_…
-Upgrade to the Guide second (made up) plan
+Commit d81408ec. The built program, hosted, on an empty folder filled by the browser tests' helper, with the made-up Stripe and its clock (made-up plans). Chromium. Each page as text, with the top bar and the tab; pictures are the files of the same name (-phone 390 wide, -dark).
+Looked at again at 2cc1b5a5 (merged into phase-3/qa-last): choose.three and choose.unfit.
+
+=== choose.three
+url: /o/<organization>/admin/plan/choose
+tab: Choose a plan — Formward
+bar: System | Plan | ⌘K
+Choose a plan
+
+Change it at any time.
+
+Free
+your plan
+
+$0
+a month
+
+5 forms
+: included
+3 users
+: included
+1,000 submissions a month
+: included
+0 emails a month
+: not included
+Agents
+: not included
+Your plan
+Second plan
+
+$11.00
+a month
+
+20 forms
+: included
+10 users
+: included
+10,000 submissions a month
+: included
+0 emails a month
+: not included
+Agents
+: included
+Upgrade
+Third plan
+
+$39.00
+a month
+
+50 forms
+: included
+30 users
+: included
+50,000 submissions a month
+: included
+0 emails a month
+: not included
+Agents
+: included
+Upgrade
+Extras
+
+Added to any plan. Add or stop one at any time.
+
+Email
+Emails about new messages, and emails to your waitlists. 5,000 emails for $7.00 a month.
+Add
+
+=== pay.first
+url: /o/<organization>/admin/plan/choose/prod_…
+tab: Upgrade to the Second plan plan — Formward
+bar: System | Plan | ⌘K
+Upgrade to the Second plan plan
 Plan
-Guide second (made up)
+Second plan
 Every month
 $11.00, tax included
 Today
-$1.44, for the days left this month
+$7.07, for the days left this month
 Next payment
-January 1, 2027
-Guide extra (made up), 430 a month
-Emails about new messages, and emails to your waitlists. $7.00 a month, $0.92 today.
+February 1, 2027
+Email, 5,000 a month
+Emails about new messages, and emails to your waitlists. $7.00 a month, $4.50 today.
+
 You type your card on the page of Stripe, our payment service, which may show the sum in your own currency. The receipt comes from Link, a part of Stripe, which sells Formward for us.
+
 Go on to payment
 Cancel
 
-plan.pay.change as text:
-/o/cdca7fa4-4b5f-4cfb-b02c-cc72b9ed98c7/admin/plan/choose/prod_…
-Upgrade to the Guide third (made up) plan
+=== pay.change
+url: /o/<organization>/admin/plan/choose/prod_…
+tab: Upgrade to the Third plan plan — Formward
+bar: System | Plan | ⌘K
+Upgrade to the Third plan plan
 Plan
-Guide third (made up)
+Third plan
 Every month
-$39.00, tax included
+$46.00, tax included
 Today
-$3.67, for the days left this month
+$17.99, for the days left this month
 Next payment
-January 1, 2027
+February 1, 2027
 Card
 Visa ending in 4242
-Upgrade and pay $3.67
+Extras
+Email
+Upgrade and pay $17.99
 Cancel
 
-plan.choose.unfit as text:
-/o/cdca7fa4-4b5f-4cfb-b02c-cc72b9ed98c7/admin/plan/choose/prod_…
-Go down to the Guide first (made up) plan
-This does not fit in the Guide first (made up) plan yet.
-4 forms, Guide first (made up) has 3
-Delete 1 form. Export their messages first if you need them.
-Open forms
-4 users, Guide first (made up) has 2
-Remove 2 people.
-Open members
-Go down on January 1
+=== pay.down
+url: /o/<organization>/admin/plan/choose/prod_…
+tab: Go down to the Second plan plan — Formward
+bar: System | Plan | ⌘K
+Go down to the Second plan plan
+Now
+Third plan and Email, until January 31
+From February 1
+Second plan and Email, $18.00 every month, tax included
+Fewer submissions
+10,000 submissions a month instead of 50,000.
+
+Nothing is paid today, and nothing is deleted.
+
+Go down on February 1
 Keep my plan
 
-plan.pay.down as text:
-/o/cdca7fa4-4b5f-4cfb-b02c-cc72b9ed98c7/admin/plan/choose/prod_…
-Go down to the Guide second (made up) plan
-Now
-Guide third (made up), until December 31
-From January 1
-Guide second (made up), $11.00 every month, tax included
+=== choose.unfit
+url: /o/<organization>/admin/plan/choose/prod_…
+tab: Go down to the Free plan — Formward
+bar: System | Plan | ⌘K
+Go down to the Free plan
+
+This does not fit in the Free plan yet.
+
+8 forms, Free has 5
+Delete 3 forms. Export their messages first if you need them.
+Open forms
+5 users, Free has 3
+Remove 2 people.
+Open members
 Fewer submissions
-170 submissions a month instead of 900.
-Spam is held for less long
-Held for 19 days instead of 29.
-Fewer emails
-40 emails a month instead of 80.
-Nothing is paid today, and nothing is deleted.
-Go down on January 1
+1,000 submissions a month instead of 50,000.
+Agents stop
+Agents can no longer connect.
+Go down on February 1
 Keep my plan
+

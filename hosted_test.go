@@ -163,16 +163,14 @@ func (h *hosted) startsAgain(change func(*hostedDeps)) {
 	h.starts(change)
 }
 
-// onAFolderLike is a service of its own on a copy of a folder: of what a backup holds, or of what
-// is on the disk in the moment in which a program is killed.
-func (h *hosted) onAFolderLike(dir string, change func(*hostedDeps)) *hosted {
+// folderLike is a copy of a folder as it is at one moment.
+func (h *hosted) folderLike(dir string) (made string) {
 	h.t.Helper()
-	other := &hosted{t: h.t, work: new(underway.Work), two: h.two}
 	// Where a service is still at work in the folder, a database that it closes meanwhile takes
 	// its log away: then it is copied once more.
 	if err := support.Until("a copy of the folder as it is at one moment", func() (bool, string, error) {
-		other.dir = filepath.Join(h.t.TempDir(), "copied")
-		err := os.CopyFS(other.dir, os.DirFS(dir))
+		made = filepath.Join(h.t.TempDir(), "copied")
+		err := os.CopyFS(made, os.DirFS(dir))
 		if errors.Is(err, fs.ErrNotExist) {
 			return false, err.Error(), nil
 		}
@@ -180,6 +178,15 @@ func (h *hosted) onAFolderLike(dir string, change func(*hostedDeps)) *hosted {
 	}); err != nil {
 		h.t.Fatal(err)
 	}
+	return made
+}
+
+// onAFolderLike is a service of its own on a copy of a folder: of what a backup holds, or of what
+// is on the disk in the moment in which a program is killed.
+func (h *hosted) onAFolderLike(dir string, change func(*hostedDeps)) *hosted {
+	h.t.Helper()
+	other := &hosted{t: h.t, work: new(underway.Work), two: h.two}
+	other.dir = h.folderLike(dir)
 	var err error
 	if other.main, err = service.Open(other.dir); err != nil {
 		h.t.Fatal(err)

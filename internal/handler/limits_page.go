@@ -10,6 +10,7 @@ type PlanData struct {
 	Agreed     string // what an exception changes, and until when; "" without one
 	Near       string // how many messages are left, where few are
 	Boxes      []map[string]any
+	Again      string // when the counts start again, said over all the rows
 	Rows       []PlanRow
 	Lines      []PlanLine
 	// Extras are what can be added beside the plan, for an owner where Stripe is set up.
@@ -33,7 +34,6 @@ type PlanRow struct {
 	Known       bool   // the number could be read, so it has a bar
 	Percent     int    // how full the bar is, never more than the row
 	Over        bool   // the bar and the number stand out
-	Note        string // under the bar
 }
 
 // Reads is what is read out beside a line, which a mark shows to who sees it.

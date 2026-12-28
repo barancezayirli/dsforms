@@ -409,7 +409,10 @@ func TestAnEmailThatDidNotGoOutIsToldOfThatOneAlone(t *testing.T) { // M4, ORG-A
 					if s.does == refused {
 						err = errors.New("refused")
 					}
-					server.letters[s.n-1] <- err
+					server.mu.Lock()
+					its := server.letters[s.n-1]
+					server.mu.Unlock()
+					its <- err
 					answered[s.n] = true
 					o.until("the letter is done with", func() bool { return o.sending() == before-len(answered) })
 					continue

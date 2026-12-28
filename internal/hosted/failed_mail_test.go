@@ -35,6 +35,7 @@ func TestTheEmailOfAFailedPaymentSaysWhatIsDrawn(t *testing.T) { // PAY-AC41, PA
 	for name, tc := range map[string]struct {
 		card        stripetest.Card
 		gone        string    // the card was removed: "before" the month was due, or "after" the bank said no
+		theirs      bool      // the plan has no card of its own, and its customer has chosen this one
 		until       time.Time // the mail server takes nothing before, zero where it does at once
 		title, says string    // says is a pattern
 		none        string    // and this is one that must not fit
@@ -51,6 +52,8 @@ func TestTheEmailOfAFailedPaymentSaysWhatIsDrawn(t *testing.T) { // PAY-AC41, PA
 			says: `There is no card for this plan any more\.` + theFirst, none: `said no|[Tt]ry again`},
 		"of a card that was removed since": {card: stripetest.Poor, gone: "after", until: firstTry.Add(2 * day), title: didNotGo,
 			says: `There is no card for this plan any more\.` + theFirst, none: `said no|[Tt]ry again|9995`},
+		"with the card of the customer alone": {card: stripetest.Poor, theirs: true, title: didNotGo,
+			says: `The bank said no to Visa ending in 9995\. We try again on February 8\.` + theFirst, none: `no card`},
 		"of a dispute": {card: stripetest.Disputed, title: ``,
 			says: `.*\bdispute.*` + theFirst, none: `said no|[Tt]ry again|[Cc]onfirm`},
 	} {
@@ -59,9 +62,14 @@ func TestTheEmailOfAFailedPaymentSaysWhatIsDrawn(t *testing.T) { // PAY-AC41, PA
 		if !tc.until.IsZero() {
 			s.refusing("zz-", fmt.Errorf("send mail: %w", context.Canceled))
 		}
-		if tc.gone == "before" {
-			customer, _ := s.buys(0, "small", "mail")
-			s.stripe.Removes(customer)
+		if tc.gone == "before" || tc.theirs {
+			customer, subscription := s.buys(0, "small", "mail")
+			if tc.theirs {
+				s.stripe.Chooses(customer, tc.card)
+				s.stripe.RemovesOwn(subscription)
+			} else {
+				s.stripe.Removes(customer)
+			}
 			s.at(firstTry.Add(5 * time.Minute))
 			s.hears(r)
 			r.minute()

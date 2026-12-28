@@ -68,8 +68,8 @@ func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 	d.Mail, d.Whom = asking.Mail(), asking.Whom()
 	o.offers(&d, asking)
 
-	messages := handler.PlanRow{Label: "Submissions this month", Says: unread,
-		Note: "Counts start again on " + handler.Day(plan.NextMonth(now)) + "."}
+	d.Again = "Counts start again on " + handler.Day(plan.NextMonth(now)) + "."
+	messages := handler.PlanRow{Label: "Submissions this month", Says: unread}
 	tally, err := o.Store.Tally(plan.Month(now))
 	room := may.Room(plan.Messages, plan.Usage{Messages: tally.Accepted})
 	if !missing("the messages of the month", err) {

@@ -13,7 +13,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/barancezayirli/formward/internal/handler"
-	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/roles"
@@ -440,10 +439,15 @@ func (o *Organization) addAtOnce(ctx context.Context, w http.ResponseWriter, r *
 		if says.refused {
 			d.Said, d.Declined = bankSaidNo(t), true
 		}
+		if d.NoCard = !d.Confirm && t.standing.Card.Kind == ""; d.NoCard {
+			d.Said = noCardAny
+		}
 		if !d.Confirm {
 			d.Today = handler.TodaySays(preview.Today.Shown(), preview.MaybeLater)
-			d.Pay = "Add and pay " + preview.Today.Shown()
-			d.Offer = o.sealOffer(t, x.ID, &price, uuid.NewString(), preview.At)
+			if !d.NoCard {
+				d.Pay = "Add and pay " + preview.Today.Shown()
+				d.Offer = o.sealOffer(t, x.ID, &price, uuid.NewString(), preview.At)
+			}
 		}
 		o.Render(w, "plan_extra.html", d)
 		return true
@@ -661,9 +665,7 @@ func addsEmail(main *service.Main, id string, now time.Time) (string, error) {
 }
 
 func goneRunnerEmail(organization, name, extras string, missed time.Time) email {
-	e := written("An extra was not kept in time", "An extra was not kept in time",
+	return listed("An extra was not kept in time",
 		"Stripe could not be reached before the month turned there. The extra that an owner had chosen to keep has ended, and nothing is charged for it.",
-		"", "", "The organization, the extra, and the day:")
-	e.Body = []letter.Span{{Text: organization + "\n" + sender.OneLine(name, sender.BreaksOrTurns) + "\n" + extras + "\n" + handler.Day(missed)}}
-	return e
+		"The organization, the extra, and the day:", []string{organization, sender.OneLine(name, sender.BreaksOrTurns), extras, handler.Day(missed)}, "")
 }

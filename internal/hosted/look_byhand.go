@@ -5,7 +5,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/service"
 )
@@ -69,15 +68,13 @@ type madeByHand struct {
 func byHandEmail(organization string, sold bool) email {
 	title := "A subscription for nothing that is sold here"
 	what := "An organization's customer at Stripe has a subscription for a product without the settings of this service. Nothing was changed, and it gives the organization nothing."
-	then := "End it in Stripe, or give its product the settings. The organization:"
+	then := "End it in Stripe, or give its product the settings."
 	if sold {
 		title = "A subscription that names no organization"
 		what = "An organization's customer at Stripe has a subscription that names no organization. Nothing was changed, and it gives the organization nothing."
-		then = "End it in Stripe. The organization:"
+		then = "End it in Stripe."
 	}
-	e := written(title, title, what, "", "", then)
-	e.Body = []letter.Span{{Text: organization}}
-	return e
+	return listed(title, what, "The organization:", []string{organization}, then)
 }
 
 // sold are those that can be taken over: all they are for is or was sold here.
@@ -120,9 +117,7 @@ func (b *Background) givenAway(organization string, s pay.Subscription, asked ti
 
 // givenEmail names the two organizations by our ids of them.
 func givenEmail(organization, subscription string) email {
-	e := written("A subscription was given to another organization", "A subscription was given to another organization",
+	return listed("A subscription was given to another organization",
 		"At Stripe, the subscription of an organization names another one now. The first one has no subscription any more and is on the first plan. Nothing at Stripe was changed, and nothing was paid back.",
-		"", "", "The organization that had it, and its id at Stripe:")
-	e.Body = []letter.Span{{Text: organization + "\n" + subscription}}
-	return e
+		"The organization that had it, and its id at Stripe:", []string{organization, subscription}, "")
 }

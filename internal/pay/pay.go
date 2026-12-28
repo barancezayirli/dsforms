@@ -31,6 +31,9 @@ var (
 	// ErrChanged is a wish that no longer fits what there is at Stripe, or that was counted for
 	// a month that is over: whoever asks looks again, and lets the customer choose anew.
 	ErrChanged = errors.New("things have changed at Stripe: look again")
+	// ErrUnconfirmed stands beside the error of a Change whose request that buys was sent, and
+	// ended with no answer that says nothing was made: it may still be taken.
+	ErrUnconfirmed = errors.New("it isn't known whether it was bought")
 	// ErrNotActive is a change of a subscription that isn't paid, has ended or hasn't begun.
 	ErrNotActive = errors.New("the subscription isn't active")
 	// ErrNothingToPay is an invoice that is closed, so that nobody owes it.
@@ -186,9 +189,18 @@ type Subscription struct {
 	EndedAt      time.Time // zero while it is there
 	Next         []Price   // what counts from NextAt on, nil where nothing else is noted
 	NextAt       time.Time
-	Waiting      *Waiting // a change that the bank wants confirmed
-	Open         *Invoice // one that is to be paid, and is none of Waiting
-	Card         Card
+	// Loose says that lines of putting a change back are still there for the next invoice, and
+	// LooseSum what they come to.
+	Loose    bool
+	LooseSum Money
+	// NotedAsked is when what is noted was chosen, as AskedAt gave it with the request that noted
+	// it, and else when Stripe says it was begun: zero for nothing.
+	NotedAsked time.Time
+	// NotedHere says that what is noted was noted by a request of ours, which said when.
+	NotedHere bool
+	Waiting   *Waiting // a change that the bank wants confirmed
+	Open      *Invoice // one that is to be paid, and is none of Waiting
+	Card      Card
 	// Method is Stripe's id of that way of paying, by which another is told from it: two cards can
 	// look the same. It is on no page and in no log.
 	Method string
@@ -202,6 +214,7 @@ type Waiting struct {
 	Prices []Price // the plan and the extras that count then
 	Page   string  // Stripe's, where it is confirmed
 	Until  time.Time
+	Wish   string // the wish that Change was asked with
 }
 
 // Card is how it is paid: "card" with its brand and last four digits, or another word such as
@@ -221,6 +234,9 @@ type Payment struct {
 	// Charged is what the lines for the month itself asked for, with the tax that came on top:
 	// without what was carried over from before.
 	Charged int64
+	// Carried is what lines of our own putting back, that stayed over the turn, added to a
+	// month, below zero where they made it cheaper. What they added goes back (Beyond).
+	Carried int64
 	// ByCredit is how much of what was asked a credit paid, by lines or by the customer's balance.
 	ByCredit int64
 	// Ours is how much of PaidBack we gave back since it was beyond what should have been charged.
@@ -234,8 +250,19 @@ type Payment struct {
 	// though no money has gone back by that: it is out of what they have, and nothing of it is to
 	// be given back. It is set by this package alone, never read from Stripe.
 	Lapsed bool
+	// Undone says of a change that came late that what it did to the balance was taken back (Till's
+	// TakeBack). It counts as one that went back, at WentBack, and nothing of it is to be given back.
+	Undone bool
 	// WentBack is when all of it had gone back, as Stripe says. It is zero where a part is left.
 	WentBack time.Time
+	// Wish is of a change: the wish that Change was asked with.
+	Wish string
+	// Asked is of a change: when it was chosen, as AskedAt gave it, and else when its invoice was
+	// made.
+	Asked time.Time
+	// Made is when Stripe made its invoice: no choice is later than that, and one that is long
+	// before it waited on its way there.
+	Made time.Time
 	// Disputed says that the bank has taken the money back until it is decided, and DisputedAt
 	// since when. One that is won is as if nothing had been.
 	Disputed   bool
@@ -251,6 +278,7 @@ type Invoice struct {
 	At         time.Time
 	Sum        Money
 	PaidBack   Money // how much of it came back, by us or by Stripe
+	Disputed   bool  // the bank has taken the money back until it is decided
 	State      InvoiceState
 	Page, PDF  string // Stripe's
 	Tries      int
@@ -312,6 +340,10 @@ type Preview struct {
 	Monthly    Money     // from the next 1st on
 	At         time.Time // when it was counted: the change is made with the same moment
 }
+
+// StillWanted is how long after it was chosen something bigger may still be taken by Stripe,
+// where no answer said what became of the request. Later it can't be any more.
+const StillWanted = time.Hour
 
 // Outcome is what became of something that is to be paid at once.
 type Outcome int

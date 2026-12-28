@@ -2,8 +2,6 @@ package main
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -20,17 +18,25 @@ import (
 // copy, and without the page of the bank.
 func (c *counter) copied() (folder string) {
 	c.t.Helper()
-	folder = filepath.Join(c.t.TempDir(), "copied")
-	c.must(os.CopyFS(folder, os.DirFS(c.dir)))
+	folder, rows := c.copiedAsItIs()
+	if rows != 1 {
+		c.t.Fatalf("the copy has %d changes, so this tests nothing", rows)
+	}
+	return folder
+}
+
+// copiedAsItIs is copied, whatever is being changed.
+func (c *counter) copiedAsItIs() (folder string, rows int64) {
+	c.t.Helper()
+	folder = c.folderLike(c.dir)
 	there, err := service.Open(folder)
 	c.must(err)
 	res, err := there.DB().Exec("UPDATE changes SET page = '', copied_at = ? WHERE organization_id = ?", c.now().UnixNano(), c.acme)
 	c.must(err)
-	if n, err := res.RowsAffected(); err != nil || n != 1 {
-		c.t.Fatalf("the copy has %d changes, %v, so this tests nothing", n, err)
-	}
+	rows, err = res.RowsAffected()
+	c.must(err)
 	c.must(there.Close())
-	return folder
+	return folder, rows
 }
 
 // putBack is the service on a copy, with the same Stripe, after the first one is gone.
