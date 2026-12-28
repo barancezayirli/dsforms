@@ -236,8 +236,8 @@ var somebody = []string{"email", "emailto", "username", "user", "to", "before", 
 // writesALine are the calls that write one, and sendsSomething those that send an email or a
 // webhook, as calledAs has them.
 var (
-	writesALine    = []string{"log", "safe.Do", "Work.Do", "logf", "logUnsent", "Broke", "broke", "notSent"}
-	sendsSomething = []string{"w.send", "SendLetter", "SendNotification", "Confirm", "mail", "email", "emailReset", "emailChange", "emailAgain", "sendGuarded", "try"}
+	writesALine    = []string{"log", "safe.Do", "Work.Do", "logf", "logUnsent", "Broke", "broke", "notSent", "say", "trouble", "logged", "unanswered"}
+	sendsSomething = []string{"w.send", "SendLetter", "SendNotification", "Confirm", "mail", "email", "emailReset", "emailChange", "emailAgain", "sendGuarded", "try", "b.send", "toRunner"}
 )
 
 // calledAs is the name of what is called: "log" for all of that package, and with what it is
@@ -262,10 +262,21 @@ func calledAs(call *ast.CallExpr) string {
 			return "Work.Do"
 		case whole == "safe.Do" || whole == "w.send":
 			return whole
+		case whole == "b.send" && !toAPage(call):
+			return whole
 		}
 		return to.Sel.Name
 	}
 	return ""
+}
+
+// toAPage says that what is sent goes to whoever asked for a page, which stands first there.
+func toAPage(call *ast.CallExpr) bool {
+	if len(call.Args) == 0 {
+		return false
+	}
+	first, plain := call.Args[0].(*ast.Ident)
+	return plain && first.Name == "w"
 }
 
 // logging are the functions of a file that write a line which names somebody, or which has why
@@ -424,9 +435,13 @@ var (
 			"a way":         "package a\nfunc b() { if err := w.send(f, s); err != nil { log.Print(err) } }\n",
 			"beside it":     "package a\nfunc b() { Work.Go(\"\", func() { log.Print(a.mail(to, e)) }) }\n",
 			"what is given": "package a\nfunc b(email func() error) { log.Print(email()) }\n",
+			"said once":     "package a\nfunc b() { err := b.o.Accounts.mail(to, e); b.say(\"it\", \"\", err) }\n",
+			"of the runner": "package a\nfunc b() { if !b.toRunner(\"it\", e) { log.Print(err) } }\n",
+			"to an owner":   "package a\nfunc b() { b.send(\"it\", to, e, \"\"); b.say(\"it\", \"\", err) }\n",
 		},
 		Negative: map[string]string{
 			"a page":       "package a\nfunc b() { h.send(w, n, 200, d); log.Print(err) }\n",
+			"a page of b":  "package a\nfunc b() { b.send(w, n, 200, d); log.Print(err) }\n",
 			"without line": "package a\nfunc b() error { return m.SendLetter(to, s, l) }\n",
 		},
 	}
@@ -442,6 +457,7 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 	const (
 		held    = "an install has the address; TestTheServiceLogsNoAddress and the one after it have the service without"
 		install = "an install alone"
+		toldOf  = "what the data could not do; why the email was not sent is said in look.go send"
 	)
 	may := map[string]string{
 		"internal/broadcaster/broadcaster.go sendGuarded":      held,
@@ -462,7 +478,13 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/hosted/limit_mail.go tellOnce":               "by ids; Accounts.mail takes the addresses out, TestTheLogNamesAnOwnerByID and TestTheLogOfAFailedPaymentNamesNobody",
 		"internal/hosted/failed_pages.go Press":                "what the data could not do; its try is one of a payment, and no email",
 		"internal/hosted/export.go tell":                       "by the id of the organization; Accounts.mail takes the addresses out, TestTheLogNamesNobodyWhoIsToldOfAFile",
-		"internal/hosted/till.go tellMistakes":                 "by the ids of Stripe's products; it goes to CONTACT_EMAIL alone, and Accounts.mail takes the addresses out",
+		"internal/hosted/look.go send":                         "why an email was not sent; Accounts.mail takes the addresses out, TestTheLogOfAnEmailToTheRunnerHasNoAddress",
+		"internal/hosted/till.go tellMistakes":                 toldOf,
+		"internal/hosted/failed_mail.go tellByHand":            toldOf,
+		"internal/hosted/look.go tellSecond":                   toldOf,
+		"internal/hosted/nobody.go endForNobody":               toldOf,
+		"internal/hosted/plan_mail.go SendNotification":        "what the data could not do, by the id of the organization; why it was not sent is given back, and goes to deliveries",
+		"internal/handler/limits_box.go waitsOf":               "what the data could not do; its mail is whether emails are switched on",
 		"internal/handler/submit.go redirectTarget":            "the origin alone of where a form leads to",
 		"internal/handler/auth.go LoginSubmit":                 "what the data could not do; neither the name nor the password",
 		"internal/hosted/signup.go createAccount":              "what the data could not do; its email goes out in send",
