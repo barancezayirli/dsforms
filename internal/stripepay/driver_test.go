@@ -287,6 +287,12 @@ func everyCall() []call {
 		}, func(ctx context.Context, s *shop) (any, error) {
 			return s.client.PayBackPart(ctx, aKey, s.invoice, usd(100))
 		}, true},
+		{"TakeBack", func(t *testing.T, s *shop) {
+			paying(t, s)
+			s.invoice = s.Does("GET", "invoices", "subscription", s.subscription)["data"].([]any)[0].(map[string]any)["id"].(string)
+		}, func(ctx context.Context, s *shop) (any, error) {
+			return nothing(s.client.TakeBack(ctx, aKey, s.invoice))
+		}, true},
 		{"Payer", func(t *testing.T, s *shop) {
 			paying(t, s)
 			s.invoice = s.Does("GET", "invoices", "subscription", s.subscription)["data"].([]any)[0].(map[string]any)["id"].(string)
