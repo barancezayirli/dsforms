@@ -230,7 +230,7 @@ func (o *Organization) toPlan(w http.ResponseWriter, r *http.Request) {
 // extraData is the page of an extra before anything is said on it.
 func (o *Organization) extraData(w http.ResponseWriter, r *http.Request, x service.Extra) handler.ExtraData {
 	title := "Add " + o.word(x)
-	return handler.ExtraData{PageData: o.Shell(w, r, title, "plan"), Action: o.extraPath(x.ID),
+	return handler.ExtraData{PageData: o.underPlan(w, r, title), Action: o.extraPath(x.ID),
 		Cancel: o.Root + "/admin/plan", CardAction: o.extraPath(x.ID) + "/card"}
 }
 
@@ -519,7 +519,7 @@ func (o *Organization) StopExtra(w http.ResponseWriter, r *http.Request) {
 		o.Broke(w, err)
 		return
 	}
-	o.Render(w, "ask.html", handler.AskData{PageData: o.Shell(w, r, handler.Unmarked(ask.Title), "plan"), Question: ask,
+	o.Render(w, "ask.html", handler.AskData{PageData: o.underPlan(w, r, handler.Unmarked(ask.Title)), Question: ask,
 		Below: "plan/extras/" + one.extra.ID + "/stop", Back: "plan"})
 }
 

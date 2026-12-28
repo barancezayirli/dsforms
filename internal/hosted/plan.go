@@ -18,6 +18,14 @@ const unread = "—"
 
 // Plan is the plan's page: what an organization uses beside what its plan has, what its
 // exception changes, and what waits.
+// underPlan is the shell of a page under Plan: the header says where it is, and the tab what
+// the page itself is headed.
+func (o *Organization) underPlan(w http.ResponseWriter, r *http.Request, heading string) handler.PageData {
+	d := o.Shell(w, r, heading, "plan")
+	d.Bar = "Plan"
+	return d
+}
+
 func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 	// Before all else is read: what is paid may have been confirmed just now.
 	var d handler.PlanData
@@ -39,7 +47,7 @@ func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 	now := o.Base.Plan.Now()
 
 	degraded := d.Degraded
-	d.PageData, d.Name = o.Shell(w, r, "Plan", "plan"), handler.Isolate(organization.Name)
+	d.PageData, d.Name = o.underPlan(w, r, "Plan"), handler.Isolate(organization.Name)
 	d.Degraded = d.Degraded || degraded
 	d.Plan, d.Has = may.Name, may.Name
 	if said != "" {

@@ -204,7 +204,7 @@ func (o *Organization) showPay(w http.ResponseWriter, r *http.Request, c choice,
 	next := pay.NextPayment(now)
 	today := pay.DaysLeft(c.plan.Sum, now)
 	d := handler.PayData{
-		PageData: o.Shell(w, r, "Upgrade to the "+handler.Unmarked(c.plan.Name)+" plan", "plan"),
+		PageData: o.underPlan(w, r, "Upgrade to the "+handler.Unmarked(c.plan.Name)+" plan"),
 		Plan:     handler.Unmarked(c.plan.Name),
 		Action:   o.Root + "/admin/plan/choose/" + c.plan.ID,
 		Cancel:   o.Root + "/admin/plan/choose",
@@ -620,7 +620,7 @@ func (o *Organization) ChoosePlan(w http.ResponseWriter, r *http.Request) {
 			sold = slices.Insert(sold, after, one)
 		}
 	}
-	d := handler.ChooseData{PageData: o.Shell(w, r, "Choose a plan", "plan"), Left: left, Again: again}
+	d := handler.ChooseData{PageData: o.underPlan(w, r, "Choose a plan"), Left: left, Again: again}
 	var has terms
 	if paid(standing, o.Behind.now()) {
 		if has, err = o.terms(); err != nil {

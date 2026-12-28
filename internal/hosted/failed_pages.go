@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/pay"
@@ -138,6 +139,12 @@ func (o *Organization) Fix(w http.ResponseWriter, r *http.Request) {
 	o.Render(w, "plan_fix.html", d)
 }
 
+// goer is whoever leaves for Stripe's page of the card, or comes back from it.
+func (o *Organization) goer(r *http.Request) string {
+	user, _ := auth.UserFromContext(r.Context())
+	return o.ID + "/" + user.ID
+}
+
 // cameBack answers whoever comes back from Stripe's page of the card. The look tries another
 // card than the refused one, once.
 func (o *Organization) cameBack(w http.ResponseWriter, r *http.Request, mark string) {
@@ -172,6 +179,16 @@ func (o *Organization) cameBack(w http.ResponseWriter, r *http.Request, mark str
 	since, _ := strconv.ParseInt(mark, 10, 64)
 	switch {
 	case missing(standing, now):
+		kept, err := o.Main.Missing(o.ID)
+		if err != nil {
+			o.Broke(w, err)
+			return
+		}
+		// Another card than the one they left with was asked with, and the one there was refused.
+		if was, left := o.Behind.till.leftWith.LoadAndDelete(o.goer(r)); left && was != kept.Tried && kept.Refused == standing.Card {
+			o.back(w, r, fixPage(o.Root), "error", refusedAgain)
+			return
+		}
 		o.toFix(w, r)
 	case !holds(standing, now):
 		o.over(w, r)
@@ -210,7 +227,7 @@ func (o *Organization) fixData(w http.ResponseWriter, r *http.Request, standing 
 	if standing.Disputed { // there is nothing to fix: it was paid, and the bank decides
 		heading = isDisputed
 	}
-	d = handler.FixData{PageData: o.Shell(w, r, heading, "plan"), Heading: heading, Press: uuid.NewString()}
+	d = handler.FixData{PageData: o.underPlan(w, r, heading), Heading: heading, Press: uuid.NewString()}
 	noCard := !standing.Disputed && !standing.Confirm && standing.Card.Kind == ""
 	begins := "The payment failed. Everything still works."
 	switch {
@@ -385,6 +402,12 @@ func (o *Organization) FixCard(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	kept, err := o.Main.Missing(o.ID)
+	if err != nil {
+		o.Broke(w, err)
+		return
+	}
+	o.Behind.till.leftWith.Store(o.goer(r), kept.Tried)
 	back := strings.TrimRight(o.BaseURL, "/") + fixPage(o.Root) + "?" + cameFrom + "=" + strconv.FormatInt(standing.Failed.Unix(), 10)
 	url, err := o.cardPage(ctx, r, standing.Customer, back)
 	if r, ok = o.anew(w, r, roles.ChangePlan); !ok {

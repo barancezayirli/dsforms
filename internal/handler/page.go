@@ -130,6 +130,7 @@ type DBStatus struct {
 // Page-specific data structs embed it.
 type PageData struct {
 	Title       string
+	Bar         string // what the header says, where that is not the title
 	Active      string // which sidebar item is current
 	Crumb       string // the small line above the title in the header
 	Query       string // current search term, so the header input keeps it
