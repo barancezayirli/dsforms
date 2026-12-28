@@ -482,6 +482,10 @@ func (r *Runner) try(waiting store.Run, by from, noted Noted) {
 		return
 	}
 	defer done()
+	// Asked again after the wait for a turn, which can have been long.
+	if r.Halted != nil && r.Halted() {
+		return
+	}
 	run, sub, mine, err := r.Data.ClaimRun(waiting.ID, r.now())
 	if err != nil {
 		r.trouble(fmt.Errorf("claim the %s of submission %s: %w", kind, waiting.SubmissionID, err))

@@ -682,6 +682,7 @@ func (b *Background) notesSteps(l *Limits) {
 	l.coming = holds(func(n *dueNote) *int { return &n.coming })
 	l.writing = holds(func(n *dueNote) *int { return &n.writing })
 	l.ran = func() { b.stepsOver(id, data) }
+	l.deleted = func() bool { return b.o.Orgs.Removing(id) }
 }
 
 // stepsOver looks whether anything of the messages of an organization waits, and takes the
@@ -740,7 +741,7 @@ func (b *Background) runner(ctx context.Context, o *orgs.Org, mail Outbox, note 
 	b.notesSteps(limits)
 	r := handler.NewRunner(notifier, b.o.Webhook, o.Store, limits, o.Work, true)
 	r.Now, r.Until, r.Quiet, r.OneByOne = b.now, b.o.Until, true, true
-	r.Halted = func() bool { return ctx.Err() != nil }
+	r.Halted = func() bool { return ctx.Err() != nil || limits.Halted() }
 	r.Trouble = func(err error) {
 		mu.Lock()
 		defer mu.Unlock()

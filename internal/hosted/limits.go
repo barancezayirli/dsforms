@@ -25,6 +25,8 @@ type Limits struct {
 	// (Background.notesSteps). nil is none of it.
 	coming, writing func() (over func())
 	ran             func()
+	// deleted says that the organization is being deleted (Background.notesSteps). nil is never.
+	deleted func() bool
 
 	copies underway.Latest[struct{}] // the months whose tally is waiting to be read
 	// reading is held from reading a tally until it is handed on, so that a later reading
@@ -115,6 +117,9 @@ func held(by func() (over func())) (over func()) {
 	}
 	return by()
 }
+
+// Halted says that no further step of the organization is to be begun (handler.Halts).
+func (l *Limits) Halted() bool { return l.deleted != nil && l.deleted() }
 
 // noteWithin is how long whoever has a note made waits for it.
 const noteWithin = time.Second

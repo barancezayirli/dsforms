@@ -138,8 +138,15 @@ func NewRunner(n Notifier, wh WebhookSender, data runs.Data, limits Limits, work
 	if notes, is := limits.(NotesTries); is {
 		r.Later, r.Ran = notes.StepsDue, notes.Ran
 	}
+	if ends, is := limits.(Halts); is {
+		r.Halted = ends.Halted
+	}
 	return r
 }
+
+// Halts is a Limits of a data file that can be on its way out: once Halted says so, no further
+// step is begun.
+type Halts interface{ Halted() bool }
 
 // NotesTries is a Limits that keeps note that a step of a message is due, for a data file
 // that nobody may open by then.
