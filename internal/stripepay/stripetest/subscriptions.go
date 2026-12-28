@@ -454,6 +454,9 @@ func changeSchedule(r request) (any, *refusal) {
 	}
 	r.changesNow(sub, phases[0]["items"].([]obj))
 	k["phases"], k["end_behavior"] = phases, r.get("end_behavior")
+	if len(r.settings("metadata")) > 0 { // in the same step, and what is refused leaves the former ones (tried on 2026-12-28)
+		r.marks(k)
+	}
 	if later { // released after the phases, it ends no more (tried on 2026-12-27)
 		k["current_phase"] = obj{"start_date": phases[0]["start_date"], "end_date": month}
 	}

@@ -39,7 +39,7 @@ func init() { // the routes ask for what asks for them
 		"DELETE subscriptions/*":                {"prorate invoice_now", endSubscription},
 		"POST subscription_schedules":           {"from_subscription", makeSchedule},
 		"GET subscription_schedules/*":          byID("subscription_schedule", "subscription schedule"),
-		"POST subscription_schedules/*":         {"end_behavior phases[][start_date] phases[][end_date] phases[][proration_behavior] phases[][items][][price] phases[][items][][quantity] phases[][duration][interval] phases[][duration][interval_count]", changeSchedule},
+		"POST subscription_schedules/*":         {"end_behavior phases[][start_date] phases[][end_date] phases[][proration_behavior] phases[][items][][price] phases[][items][][quantity] phases[][duration][interval] phases[][duration][interval_count] metadata", changeSchedule},
 		"POST subscription_schedules/*/release": {"", release},
 		"POST invoices/create_preview":          {"subscription " + changeNames("subscription_details"), preview},
 		"GET invoices":                          {"customer subscription status", listInvoices},
