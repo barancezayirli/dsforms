@@ -355,10 +355,8 @@ func (c *Client) PutBack(ctx context.Context, key, subscription string, prices [
 	return c.KeepAsIs(ctx, key, subscription)
 }
 
-// loose are the lines that putting a change back left for the next invoice: prorations of this
-// subscription from the start of the days that are paid, which is the moment that PutBack asks
-// with. A line that somebody wrote by hand, or of another moment, is none of them.
-func (c *Client) loose(ctx context.Context, s *stripe.Subscription) ([]*stripe.InvoiceItem, error) {
+// prorations are the prorations of this subscription that wait for the next invoice.
+func (c *Client) prorations(ctx context.Context, s *stripe.Subscription) ([]*stripe.InvoiceItem, error) {
 	if s.Customer == nil {
 		return nil, errUnsure
 	}
@@ -368,11 +366,54 @@ func (c *Client) loose(ctx context.Context, s *stripe.Subscription) ([]*stripe.I
 	if err != nil {
 		return nil, err
 	}
-	from := periodStart(s).Unix()
 	return slices.DeleteFunc(all, func(one *stripe.InvoiceItem) bool {
-		return !one.Proration || one.Parent == nil || one.Parent.SubscriptionDetails == nil || one.Parent.SubscriptionDetails.Subscription != s.ID ||
-			one.Period == nil || one.Period.Start != from
+		return !one.Proration || one.Parent == nil || one.Parent.SubscriptionDetails == nil || one.Parent.SubscriptionDetails.Subscription != s.ID
 	}), nil
+}
+
+// loose are the lines that putting a change back left for the next invoice. PutBack asks from the
+// start of the days that are paid, so one that begins then is ours. So are those that Stripe
+// writes beside it for what was bought in between, which begin on the day of that (putBacks, of
+// the invoices of these days), and all that were written at one moment with one of these (their
+// "date", https://docs.stripe.com/api/invoiceitems/object). A line that somebody wrote by hand is
+// no proration.
+func (c *Client) loose(ctx context.Context, s *stripe.Subscription) ([]*stripe.InvoiceItem, error) {
+	all, err := c.prorations(ctx, s)
+	if err != nil || len(all) == 0 {
+		return nil, err
+	}
+	begins := periodStart(s)
+	atStart := func(one *stripe.InvoiceItem) bool { return one.Period != nil && moment(one.Period.Start).Equal(begins) }
+	of := putBacks{}
+	if slices.ContainsFunc(all, func(one *stripe.InvoiceItem) bool { return !atStart(one) }) {
+		invoices, err := c.invoicesOf(ctx, s.ID, stripe.InvoiceStatusPaid)
+		if err != nil {
+			return nil, err
+		}
+		for _, i := range invoices {
+			lines, err := c.lines(ctx, i)
+			if err != nil {
+				return nil, err
+			}
+			for _, line := range lines {
+				price := linePrice(line)
+				if line.Period == nil || !moment(line.Period.Start).After(begins) || price == nil {
+					continue
+				}
+				of.from, of.prices = append(of.from, moment(line.Period.Start)), append(of.prices, price.ID)
+			}
+		}
+	}
+	dates := map[int64]bool{}
+	ours := func(one *stripe.InvoiceItem) bool {
+		return atStart(one) || one.Period != nil && one.Pricing != nil && one.Pricing.PriceDetails != nil && of.has(moment(one.Period.Start), one.Pricing.PriceDetails.Price)
+	}
+	for _, one := range all {
+		if ours(one) {
+			dates[one.Date] = true
+		}
+	}
+	return slices.DeleteFunc(all, func(one *stripe.InvoiceItem) bool { return !dates[one.Date] }), nil
 }
 
 // dropProrations deletes them, those that charge something first, so that what stays over the
@@ -392,7 +433,21 @@ func (c *Client) dropProrations(ctx context.Context, s *stripe.Subscription) err
 			}
 		}
 	}
-	return errors.Join(stay...)
+	if len(stay) > 0 || len(all) == 0 {
+		return errors.Join(stay...)
+	}
+	// Looked at once more: one that was written with these and is there still says that this
+	// isn't done.
+	left, err := c.prorations(ctx, s)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(left, func(one *stripe.InvoiceItem) bool {
+		return slices.ContainsFunc(all, func(of *stripe.InvoiceItem) bool { return of.Date == one.Date })
+	}) {
+		return errUnsure
+	}
+	return nil
 }
 
 // EndNow ends one at once, and closes what it still owes.

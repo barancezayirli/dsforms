@@ -12,6 +12,16 @@ import (
 	"github.com/barancezayirli/formward/internal/service"
 )
 
+// chosenAt is when a purchase was chosen, as far as it can be true: its invoice came of the
+// choice, so a moment later than that, as of a clock of ours that was ahead then, says none, also
+// once that moment has come. Stripe's moment is of whole seconds.
+func chosenAt(p pay.Payment) time.Time {
+	if p.Asked.Before(p.Made.Add(time.Second)) {
+		return p.Asked
+	}
+	return p.Made
+}
+
 // latePurchase is the newest purchase of a plan of sub that is not undone yet and came
 // late: one that was asked for after it had reached Stripe before it. Whatever has become of
 // that newer one since, the late one is undone, for it replaced a plan that it never was meant
@@ -30,11 +40,11 @@ func latePurchase(plans []service.Plan, sub pay.Subscription) (pay.Payment, bool
 		// Only one that was on its way for so long that something else could be bought meanwhile
 		// (stillOnItsWay) can have come late. In doubt it has not: to leave a late one is wrong for
 		// some days, to undo a right one takes away what was paid.
-		if !ofPlan(late) || done || late.Disputed || late.Lapsed || late.Made.Sub(late.Asked) < stillOnItsWay {
+		if !ofPlan(late) || done || late.Disputed || late.Lapsed || late.Made.Sub(chosenAt(late)) < stillOnItsWay {
 			continue
 		}
 		if slices.ContainsFunc(sub.Payments[i+1:], func(p pay.Payment) bool {
-			return ofPlan(p) && p.Wish != late.Wish && newer(p.Asked, late.Asked)
+			return ofPlan(p) && p.Wish != late.Wish && newer(chosenAt(p), chosenAt(late))
 		}) {
 			return late, true
 		}

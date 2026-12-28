@@ -325,27 +325,45 @@ func (held lastCredits) prices() (out []string) {
 	return out
 }
 
-// ourCarried is what lines of our own putting back added to this month: prorations from the
-// start of the month before, the moment that PutBack asks with (loose), of a price that the
-// changes of that month took or brought, where one of them went back. Somebody's proration from
-// that very moment in a month where nothing went back is none of them.
+// putBacks are what tells the lines that a putting back of ours leaves in a month: the prices
+// that were bought or credited in it, and the moments from which they were. Put back with
+// create_prorations from the month's start, Stripe credits each price from the day on which it
+// came, so such a line begins at the start of the month or at one of those moments (tried at
+// the test account on 2026-12-28). A proration that somebody made by hand begins at neither.
+type putBacks struct {
+	from   []time.Time
+	prices []string
+}
+
+// has says whether a proration of these days and this price is one of them.
+func (of putBacks) has(begins time.Time, price *stripe.Price) bool {
+	return price != nil && slices.Contains(of.prices, price.ID) && slices.ContainsFunc(of.from, begins.Equal)
+}
+
+// linePrice is the price of a line of an invoice, nil where it has none.
+func linePrice(line *stripe.InvoiceLineItem) *stripe.Price {
+	if line.Pricing == nil || line.Pricing.PriceDetails == nil {
+		return nil
+	}
+	return line.Pricing.PriceDetails.Price
+}
+
+// ourCarried is what lines of our own putting back added to this month: prorations of the month
+// before (putBacks), where a change of that month went back. Somebody's proration in a month
+// where nothing went back is none of them.
 func ourCarried(lines []*stripe.InvoiceLineItem, month pay.Payment, all []pay.Payment) (sum int64) {
-	var ours []string
-	back := false
+	of, back := putBacks{from: []time.Time{month.From.AddDate(0, -1, 0)}}, false
 	for _, p := range all {
 		if p.Change && p.Until.Equal(month.From) {
 			back = back || wentOrMay(p)
-			ours = append(ours, append(pay.IDs(p.Prices), pay.IDs(p.Left)...)...)
+			of.from, of.prices = append(of.from, p.From), append(of.prices, append(pay.IDs(p.Prices), pay.IDs(p.Left)...)...)
 		}
 	}
 	if !back {
 		return 0
 	}
 	for _, line := range lines {
-		if !carried(line) || !line.Parent.InvoiceItemDetails.Proration || line.Period == nil ||
-			!moment(line.Period.End).Equal(month.From) || !moment(line.Period.Start).Equal(month.From.AddDate(0, -1, 0)) ||
-			line.Pricing == nil || line.Pricing.PriceDetails == nil || line.Pricing.PriceDetails.Price == nil ||
-			!slices.Contains(ours, line.Pricing.PriceDetails.Price.ID) {
+		if !carried(line) || !line.Parent.InvoiceItemDetails.Proration || line.Period == nil || !of.has(moment(line.Period.Start), linePrice(line)) {
 			continue
 		}
 		sum += line.Amount
@@ -664,10 +682,8 @@ func (c *Client) payment(ctx context.Context, have known, i *stripe.Invoice) (pa
 		if i.Parent != nil && i.Parent.SubscriptionDetails != nil {
 			metadata = i.Parent.SubscriptionDetails.Metadata
 		}
-		// The invoice came of the choice, so one that says a later moment, as of a clock of ours
-		// that was ahead then, says none. Stripe's moment is of whole seconds.
 		p.Made = moment(i.Created)
-		p.Asked = askedAt(metadata, metaAsked, p.Made.Add(time.Second-time.Nanosecond-skew), p.Made)
+		p.Asked = askedAt(metadata, metaAsked, c.now(), p.Made)
 	}
 	if i.StatusTransitions != nil {
 		p.At = moment(i.StatusTransitions.PaidAt)
