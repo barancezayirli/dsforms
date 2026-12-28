@@ -118,14 +118,6 @@ func stillNotedEmail(organization string) email {
 	return e
 }
 
-func newerStaysEmail(organization string) email {
-	const title = "A newer plan was not given back"
-	e := written(title, title, "A bigger plan that was asked for before another one reached Stripe after it, and took its place. Putting the newer one back would cost something today, or Stripe does not do it, so it is left.",
-		"", "", "Look at the subscription and the customer's balance at Stripe. The organization:")
-	e.Body = []letter.Span{{Text: organization}}
-	return e
-}
-
 // denied keeps what Stripe refused until an owner has read that.
 func (b *Background) denied(organization string, change service.PaidChange) error {
 	change.Kind, change.Page, change.CopiedAt = service.ChangeDenied, "", time.Time{}

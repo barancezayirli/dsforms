@@ -393,6 +393,12 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 				asked, made, paidAt = p.Asked, true, p.At
 			}
 		}
+		// A plan that was bought again after a late one (backToNewer) was there from the first time.
+		for _, p := range sub.Payments {
+			if made && p.Change && p.Asked.Equal(asked) && p.At.Before(paidAt) {
+				paidAt = p.At
+			}
+		}
 	}
 	// What puts something back is over once Stripe has it as before and nothing of it is left to go
 	// (putBack), however long that takes. One out of a copy has the prices and the note of then,
