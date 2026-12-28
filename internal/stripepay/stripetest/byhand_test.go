@@ -1,6 +1,8 @@
 package stripetest
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -221,5 +223,42 @@ func TestADiscountIsTakenOffEachMonth(t *testing.T) { // phase 3 M8
 		if line != 1100.0 || i["subtotal"] != 1100.0 || i["total"] != 1100-off || i["amount_paid"] != 1100-off || says != off {
 			t.Errorf("invoice %d has a line of %v, %v before and %v after the discount, %v paid, and says %v was taken off", n, line, i["subtotal"], i["total"], i["amount_paid"], says)
 		}
+	}
+}
+
+// TestARequestThatLandsLate: whoever asked gives up, and Stripe does it all the same. Meanwhile the same key is
+// in use, and after it the answer is the one it would have had.
+func TestARequestThatLandsLate(t *testing.T) { // PAY-AC10, phase 3 M7, as recorded in keys.json
+	t.Parallel()
+	s := New(t)
+	lands := s.Late("POST /v1/customers", "email")
+	ctx, cancel := context.WithCancel(t.Context())
+	gone := make(chan error, 1)
+	go func() {
+		_, _, err := try(ctx, s, "POST", "/v1/customers", "a key", "email", "ada@example.com")
+		gone <- err
+	}()
+	for end := time.Now().Add(10 * time.Second); len(s.Asked()) == 0; {
+		if time.Now().After(end) {
+			t.Fatal("the request never came")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if status, _, err := try(t.Context(), s, "POST", "/v1/customers", "a key", "email", "ada@example.com"); status != 409 || err != nil {
+		t.Errorf("the same key meanwhile is answered %d %v, want 409", status, err)
+	}
+	cancel()
+	if err := <-gone; !errors.Is(err, context.Canceled) {
+		t.Errorf("whoever gave up has %v", err)
+	}
+	if n := customers(s); n != 0 {
+		t.Errorf("before it lands there are %d customers", n)
+	}
+	lands()
+	if n := customers(s); n != 1 {
+		t.Errorf("once it has landed there are %d customers, want 1", n)
+	}
+	if status, _, err := try(t.Context(), s, "POST", "/v1/customers", "a key", "email", "ada@example.com"); status != 200 || err != nil || customers(s) != 1 {
+		t.Errorf("asked again it is %d %v with %d customers, want the one", status, err, customers(s))
 	}
 }

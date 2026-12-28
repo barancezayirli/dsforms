@@ -239,3 +239,44 @@ func TestPlanCheckNeedsNoDatabase(t *testing.T) { // PAY-AC3
 		t.Errorf("PAY-AC3 a check before the first start has made something:\n%s", after)
 	}
 }
+
+// TestPlanCheckNamesAProductOfAnotherKind: the service sells it as a plan or an extra already, and at Stripe it is
+// the other by now. Mended, all is right. With no service there it is what Stripe says.
+func TestPlanCheckNamesAProductOfAnotherKind(t *testing.T) { // PAY-AC3, PAY-R1, design E13, phase 3 M6
+	plan := []string{"formward", "plan", "place", "4", "forms", "14", "users", "13", "submissions", "180", "held_days", "20", "emails", "430", "agents", "yes"}
+	extra := []string{"formward", "extra", "place", "2", "forms", "", "users", "", "submissions", "", "held_days", "", "emails", "40", "agents", ""}
+	for _, one := range []struct {
+		short, name string
+		becomes     []string
+	}{{"mail", "Email", plan}, {"small", "Small", extra}} {
+		t.Run(one.name, func(t *testing.T) {
+			h := newHosted(t)
+			s, id := sells(t)
+			client, err := askStripe(stripetest.Key, stripetest.Secret)
+			h.must(err)
+			products, err := client.Catalogue(t.Context())
+			h.must(err)
+			list, mistakes := pay.ReadCatalogue(products)
+			if len(mistakes) > 0 {
+				t.Fatalf("the list is wrong at first: %v", mistakes)
+			}
+			h.must(h.TakeCatalogue(list))
+			var form []string
+			for n := 0; n < len(one.becomes); n += 2 {
+				form = append(form, "metadata["+one.becomes[n]+"]", one.becomes[n+1])
+			}
+			s.Does("POST", "products/"+id[one.short], form...)
+			before, asked := h.all(), len(s.Asked())
+			out, errOut, code := run("plan", "check")
+			if code != 1 || !strings.Contains(errOut, one.name) || !strings.Contains(errOut, "formward") {
+				t.Errorf("PAY-AC3 of another kind it ends with %d, want 1 and a line that names %s and its setting formward:\n%s", code, one.name, out+errOut)
+			}
+			if h.all() != before {
+				t.Error("PAY-AC3 a check changed something")
+			}
+			asksOnly(t, s, asked)
+			t.Setenv("HOSTED_DIR", filepath.Join(t.TempDir(), "new"))
+			works(t, "plan", "check")
+		})
+	}
+}
