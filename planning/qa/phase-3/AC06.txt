@@ -1,4 +1,5 @@
 Commit d81408ec. The built program, hosted, on an empty folder filled by the browser tests' helper, with the made-up Stripe and its clock (made-up plans). Chromium. Each page as text, with the top bar and the tab; pictures are the files of the same name (-phone 390 wide, -dark).
+Looked at again at 2cc1b5a5 (merged into phase-3/qa-last): choose.three and choose.unfit.
 
 === choose.three
 url: /o/<organization>/admin/plan/choose
@@ -59,7 +60,7 @@ Agents
 Upgrade
 Extras
 
-Added to any plan.
+Added to any plan. Add or stop one at any time.
 
 Email
 Emails about new messages, and emails to your waitlists. 5,000 emails for $7.00 a month.
@@ -137,10 +138,10 @@ Open forms
 5 users, Free has 3
 Remove 2 people.
 Open members
+Fewer submissions
+1,000 submissions a month instead of 50,000.
+Agents stop
+Agents can no longer connect.
 Go down on February 1
 Keep my plan
 
-Open forms disabled=null x=803 right=912 card=938
-Open members disabled=null x=779 right=912 card=938
-Go down on February 1 disabled=true x=258 right=442 card=-
-Keep my plan disabled=null x=450 right=571 card=-
