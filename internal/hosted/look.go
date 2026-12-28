@@ -159,6 +159,8 @@ func (b *Background) askAll(ctx context.Context, organization string, reason why
 	}
 	var taken []string
 	wrote, finished := b.finish(ctx, organization, &taken)
+	// Whether a look after it failed, which no row keeps.
+	var unseen error
 	if wrote {
 		_, more, err := b.ask(ctx, organization, why{})
 		// What Stripe has just taken stays noted until a look has seen it there.
@@ -168,10 +170,20 @@ func (b *Background) askAll(ctx context.Context, organization string, reason why
 			}
 			err = b.o.Main.PaidChangeOver(organization, key)
 		}
-		finished = errors.Join(finished, more, err)
+		unseen = errors.Join(more, err)
 	}
-	return errors.Join(beside, owed, missing, finished)
+	failed := errors.Join(beside, owed, finished)
+	if failed != nil && missing == nil && unseen == nil {
+		return onRows{failed}
+	}
+	return errors.Join(failed, missing, unseen)
 }
+
+// onRows is the failure of a look of which all that failed stands on a row that says when it is
+// due again. News that led to the look need not be kept for it.
+type onRows struct{ error }
+
+func (e onRows) Unwrap() error { return e.error }
 
 // ask does the look, in the organization's turn, and gives the subscription that says how it
 // stands, the zero one where Stripe has none. beside is what went wrong with a second
@@ -513,18 +525,20 @@ func (b *Background) second(ctx context.Context, organization string, one pay.Su
 		if note.Subscription != one.ID || note.PaidBack {
 			continue
 		}
-		err := b.endSecond(ctx, note, customers)
-		if ctx.Err() == nil {
-			err = errors.Join(err, b.o.Main.PutOffSecond(note.Subscription, b.dueAgain(note.Tried, refused(err))))
-		}
-		return err
+		return b.endSecond(ctx, note, customers)
 	}
 	return nil
 }
 
 // endSecond ends the subscription of a note, closes what it owes, and gives back. The note is
 // done only after that, so that a bill that can't be closed for now is closed by a later look.
-func (b *Background) endSecond(ctx context.Context, note service.Second, customers []string) error {
+func (b *Background) endSecond(ctx context.Context, note service.Second, customers []string) (err error) {
+	// However it ends, one that is not done with is put off.
+	defer func() {
+		if ctx.Err() == nil {
+			err = errors.Join(err, b.o.Main.PutOffSecond(note.Subscription, b.dueAgain(note.Tried, refused(err))))
+		}
+	}()
 	switch s, err := b.o.Till.Subscription(ctx, note.Subscription); {
 	case errors.Is(err, pay.ErrMissing):
 	case err != nil:
@@ -1147,7 +1161,8 @@ func (b *Background) lookAtCustomers(ctx context.Context) {
 			default:
 				err := b.look(ctx, organization, why{customers: hints[organization]})
 				b.asking(organization, err)
-				failed[organization] = err != nil
+				var kept onRows
+				failed[organization] = err != nil && !errors.As(err, &kept)
 				answered(err)
 			}
 		}

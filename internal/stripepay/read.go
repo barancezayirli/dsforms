@@ -258,10 +258,6 @@ func (c *Client) charged(ctx context.Context, i *stripe.Invoice) (ids, left []st
 			ids = append(ids, price)
 		}
 		sum += line.Amount
-		// What a discount takes off is not asked for, so no credit paid it.
-		for _, off := range line.DiscountAmounts {
-			sum -= off.Amount
-		}
 		for _, tax := range line.Taxes {
 			if tax.TaxBehavior == stripe.InvoiceLineItemTaxTaxBehaviorExclusive {
 				sum += tax.Amount
@@ -276,7 +272,11 @@ func (c *Client) charged(ctx context.Context, i *stripe.Invoice) (ids, left []st
 			}
 		}
 	}
-	return ids, left, sum, from, until, nil
+	// What a discount of the invoice takes off is not asked for, so no credit paid it.
+	for _, off := range i.TotalDiscountAmounts {
+		sum -= off.Amount
+	}
+	return ids, left, max(sum, 0), from, until, nil
 }
 
 // carried says that a line is one that waited for the invoice: what a change left behind, or what
