@@ -1,0 +1,181 @@
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/postbox"
+	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/webhook"
+)
+
+// "Send a test" on the page of a step (T34 of phase 4; ACT-R3, ACT-AC3, design E14 and E64,
+// form.action.worked and failed). What each failure is called is in chat_address_test.go, and on
+// hosted in webhook_guard_test.go and hosted_form_steps_test.go.
+
+const testWords = "This is a test from Formward"
+
+var (
+	tookSoLong = regexp.MustCompile(regexp.QuoteMeta(cameThrough) + ` The address answered in \d+\.\d seconds?\.`)
+	isNotSaved = regexp.MustCompile(`(?i)\b(not|isn't|isn’t|hasn't) (yet )?(been )?saved\b`) // "it isn't saved yet", in whichever words
+)
+
+// triesStep opens the page of the nth step of a form, presses "Send a test", and gives the page after.
+func (v *visitor) triesStep(form string, n int) answer {
+	v.t.Helper()
+	return plainly(v.lands(v.press(v.opensStep(form, n), sendATest, nil)))
+}
+
+// TestATestSendsWhatIsTyped, of a new step and of one that is there: to the address that stands in
+// the field, in the format of its kind. Nothing is saved, all of it stays, and the page says so.
+func TestATestSendsWhatIsTyped(t *testing.T) { // ACT-R3, E64, form.action.worked
+	t.Parallel()
+	v, s, server, at := aChat(t)
+	aForm(t, s, "new", "Quote request")
+	aForm(t, s, "there", "Quote request")
+	body := map[store.StepKind]string{store.StepSlack: `"blocks"`, store.StepDiscord: `"embeds"`, store.StepWebhook: `"form_name"`}
+	for i, kind := range theKinds[1:4] {
+		ofSteps(t, s, "there", string(kind.kind)+" "+at+"/saved/"+string(kind.kind))
+		before := flow(t, s, "there")
+		for what, page := range map[string]answer{"a new step": v.adds("new", kind), "a step that is there": v.opensStep("there", i+1)} {
+			where := fmt.Sprintf("ACT-R3 %s, %s", what, kind.kind)
+			typed := at + "/typed/" + string(kind.kind) + "?a=1&b=2"
+			a := plainly(v.lands(v.press(page, sendATest, typing{kind.field: "  " + typed + " "})))
+			sent := server.got()
+			if len(sent) != 1 || !strings.HasPrefix(sent[0], "/typed/"+string(kind.kind)+"?a=1&b=2 ") || !strings.Contains(sent[0], testWords) || !strings.Contains(sent[0], body[kind.kind]) {
+				t.Errorf("%s: this was sent, %q; want one test message to what is typed", where, sent)
+			}
+			if !tookSoLong.MatchString(notices(a)) {
+				t.Errorf("%s: the page says %q, want that it arrived and how long it took", where, notices(a))
+			}
+			if !isNotSaved.MatchString(mainOf(a).words) || strings.Contains(notices(a), "Saved.") {
+				t.Errorf("%s: the page does not say that it isn't saved yet: %q", where, mainOf(a).words)
+			}
+			if got, wrong := stands(t, a, kind.field); strings.TrimSpace(got) != typed || wrong {
+				t.Errorf("%s: in the field stands %q, marked as wrong: %v; want what was typed, %q", where, got, wrong, typed)
+			}
+			if !strings.Contains(a.body, `data-unsaved="changed"`) {
+				t.Errorf("%s: nobody is asked before they leave the page and lose it", where)
+			}
+			if flow(t, s, "there") != before || flow(t, s, "new") != "" {
+				t.Fatalf("%s: a test saves %q and %q", where, flow(t, s, "there"), flow(t, s, "new"))
+			}
+			// The page after a test is as good as the one before: it saves.
+			if what == "a new step" {
+				v.lands(v.press(a, saveAction, nil))
+				if got := flow(t, s, "new"); got != string(kind.kind)+" "+typed {
+					t.Errorf("%s: saved after the test, the steps are %q", where, got)
+				}
+				all, err := s.Steps("new")
+				if err != nil || len(all) != 1 {
+					t.Fatal(all, err)
+				}
+				if err := s.RemoveStep(all[0].ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		a := v.triesStep("there", i+1)
+		if sent := server.got(); len(sent) != 1 || !strings.HasPrefix(sent[0], "/saved/"+string(kind.kind)+" ") || !tookSoLong.MatchString(notices(a)) {
+			t.Errorf("ACT-R3 the saved address is tried: %q is sent, and the page says %q", sent, notices(a))
+		}
+		if isNotSaved.MatchString(mainOf(a).words) || strings.Contains(a.body, `data-unsaved="changed"`) {
+			t.Errorf("ACT-R3 the saved address is tried, and the page says that it isn't saved: %q", mainOf(a).words)
+		}
+	}
+	if n, err := s.CountAllSubmissions(access.AllForms()); err != nil || n != 0 {
+		t.Errorf("GRD-R13 trying it left %d messages in the inbox (%v)", n, err)
+	}
+	if runs := value(t, s.DB(), "SELECT count(*) FROM runs"); runs != "0" {
+		t.Errorf("ACT-R3 trying it left %s runs", runs)
+	}
+}
+
+// TestAStepThatIsOffCanBeTried, and stays off.
+func TestAStepThatIsOffCanBeTried(t *testing.T) { // ACT-R3, E64
+	t.Parallel()
+	v, s, server, at := aChat(t)
+	aForm(t, s, "f1", "Quote request")
+	ofSteps(t, s, "f1", "-webhook "+at+"/off")
+	if a := v.triesStep("f1", 1); len(server.got()) != 1 || !tookSoLong.MatchString(notices(a)) || flow(t, s, "f1") != "-webhook "+at+"/off" {
+		t.Errorf("ACT-R3 a step that is off is tried: the page says %q, and the steps are %q", notices(a), flow(t, s, "f1"))
+	}
+}
+
+// TestATestIsSaidOnce, not on the next page that is opened.
+func TestATestIsSaidOnce(t *testing.T) { // GRD-R13
+	t.Parallel()
+	v, s, _, at := aChat(t)
+	aForm(t, s, "f1", "Quote request")
+	ofSteps(t, s, "f1", "webhook "+at+"/one")
+	v.triesStep("f1", 1)
+	for _, page := range []answer{v.opensStep("f1", 1), v.theList("f1")} {
+		if says := notices(page); says != "" {
+			t.Errorf("GRD-R13 opened again, %s still says %q", page.path, says)
+		}
+	}
+}
+
+// TestATestEmailGoesToWhatIsTyped, on an install, to whoever that is.
+func TestATestEmailGoesToWhatIsTyped(t *testing.T) { // ACT-R3, E64, form.action.email
+	t.Parallel()
+	r, s, box, _ := mailRouter(t)
+	v := admin(t, r)
+	aForm(t, s, "f1", "Quote request")
+	ofSteps(t, s, "f1", "email saved@example.com")
+	a := plainly(v.lands(v.press(v.opensStep("f1", 1), sendATest, typing{"To": " typed@example.com "})))
+	mail := box.Only(t)
+	if mail.To.Address != "typed@example.com" || !strings.Contains(mail.Text, testWords) || !strings.Contains(mail.Subject, "Quote request") {
+		t.Errorf("ACT-R3 the test is to %q, with the subject %q: %.300q", mail.To.Address, mail.Subject, mail.Text)
+	}
+	if got, _ := stands(t, a, "To"); strings.TrimSpace(got) != "typed@example.com" || notices(a) == "" || strings.Contains(notices(a), notArrived) || !isNotSaved.MatchString(mainOf(a).words) {
+		t.Errorf("ACT-R3 after a test email in the field stands %q, and the page says %q", got, mainOf(a).words)
+	}
+	if got := flow(t, s, "f1"); got != "email saved@example.com" {
+		t.Errorf("ACT-R3 a test saves %q", got)
+	}
+}
+
+// TestATestEmailThatDoesNotGo: the mail server refuses it, or there is none.
+func TestATestEmailThatDoesNotGo(t *testing.T) { // ACT-AC3, E60, form.action.failed
+	t.Parallel()
+	refuses, _, refused, _ := mailRouter(t, &postbox.Box{Answer: func(postbox.Mail) string { return "550 zz-no such person" }})
+	without, _ := testRouter(t)
+	for what, r := range map[string]http.Handler{"it is refused": refuses, "there is no mail server": without} {
+		v := newVisitor(t, r)
+		must(t, v.signIn(v.get("/admin/login"), "admin", "admin"), http.StatusFound)
+		id := madeID(v.press(v.at("/forms/new"), "Create form", typing{"Name": "Quote request"}))
+		a := plainly(v.lands(v.press(v.adds(id, kindNamed(store.StepEmail)), sendATest, typing{"To": "typed@example.com"})))
+		if says := notices(a); says == "" || strings.Contains(says, cameThrough) || what == "it is refused" && !strings.Contains(says, notArrived) {
+			t.Errorf("ACT-AC3 %s, and the page says %q", what, says)
+		}
+		if got, wrong := stands(t, a, "To"); got != "typed@example.com" || wrong {
+			t.Errorf("ACT-AC3 %s: in the field stands %q, marked as wrong: %v", what, got, wrong)
+		}
+	}
+	if got := refused.Got(); len(got) != 0 {
+		t.Errorf("ACT-AC3 %d emails were taken, so this tests nothing", len(got))
+	}
+}
+
+// TestAnAnswerThatIsNoSuccessNamesItsNumber, in the words that are drawn.
+func TestAnAnswerThatIsNoSuccessNamesItsNumber(t *testing.T) { // ACT-AC3, form.action.failed
+	t.Parallel()
+	net := newMemoryNetwork(t)
+	sender := webhook.NewSender()
+	sender.Client.Transport = net.transport()
+	r, s := routerWith(t, serverDeps{webhook: sender})
+	v := admin(t, r)
+	aForm(t, s, "f1", "Quote request")
+	for status, says := range map[int]string{404: "The address answered 404, not found. Check it and try again.", 410: "410", 500: "500", 429: "429"} {
+		at := net.serve(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) })
+		a := plainly(v.lands(v.press(v.adds("f1", kindNamed(store.StepWebhook)), sendATest, typing{"Address": at + "/zz"})))
+		if got := notices(a); !strings.Contains(got, notArrived) || !strings.Contains(got, says) || strings.Contains(got, cameThrough) {
+			t.Errorf("ACT-AC3 an answer of %d: the page says %q, want %q", status, got, notArrived+" "+says)
+		}
+	}
+}

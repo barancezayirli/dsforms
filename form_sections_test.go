@@ -223,15 +223,7 @@ func TestTwoSectionsSavedAtOnceBothStand(t *testing.T) { // ACT-AC52, ACT-R12, A
 			t.Fatal(err)
 		}
 	}
-	colleague, err := store.Open(value(t, s.DB(), "SELECT file FROM pragma_database_list WHERE name = 'main'"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { colleague.Close() })
-	colleague.DB().SetMaxOpenConns(1) // open before the queries are watched, so theirs are not among them
-	if _, err := colleague.GetForm("f1"); err != nil {
-		t.Fatal(err)
-	}
+	colleague := colleagueOf(t, s)
 	theirsAre := map[string]string{"name": "zz-theirs", "email_to": "theirs@example.com", "trap": "zz-theirs", "chosen_fields": "0", "form_fields": "1 theirs number 0",
 		"spam_threshold": "6", "redirect": "/theirs", "webhook_url": "https://theirs.example/x", "webhook_format": "generic"}
 	saves := map[string]func() error{ // by another person, in each section
@@ -276,6 +268,7 @@ func TestTwoSectionsSavedAtOnceBothStand(t *testing.T) { // ACT-AC52, ACT-R12, A
 			var steps store.Form
 			q.Unwatched(func() {
 				got = ofTheForm(t, s.DB(), "f1")
+				var err error
 				if steps, err = s.GetForm("f1"); err != nil {
 					t.Fatal(err)
 				}

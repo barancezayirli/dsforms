@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -29,6 +30,12 @@ const (
 // StepKinds is every kind there is. One that nobody does fails
 // TestEveryKindOfAStepHasSomebodyWhoDoesIt.
 var StepKinds = []StepKind{StepEmail, StepSlack, StepDiscord, StepWebhook, StepPage}
+
+// What a list of steps refuses.
+var (
+	ErrStepsFull = errors.New("the form has as many steps as it can have")
+	ErrStepTwice = errors.New("the form has a step of this kind, and can have one")
+)
 
 // Step is one thing that happens after a submit. Its id stays when it is saved or moved.
 type Step struct {
