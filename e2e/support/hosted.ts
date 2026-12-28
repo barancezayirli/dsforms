@@ -273,6 +273,7 @@ export const ofFailing: OnlyThere = {
   pages: ['/admin/plan/fix'],
   posts: ['/admin/plan/fix', '/admin/plan/fix/card'],
   templates: ['plan_fix.html'],
+  partsOf: {},
   sentences: (file) => /\/fail\w*(?<!_mail)\.go$/.test(file),
 };
 
