@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"runtime/pprof"
 	"slices"
 	"strings"
 	"sync"
@@ -469,9 +470,13 @@ func TestAPlaceLostToVisitorsAgainAndAgainHoldsUpNoOther(t *testing.T) { // PAY-
 	r.looks()
 	f.hasEmails(2, 50) // a change, to be looked at below
 	letGo := visitorsTakeAll()
-	ended := begins(func() { r.Round(context.Background()) })
+	ended := begins(func() {
+		pprof.Do(context.Background(), pprof.Labels("night", t.Name()), func(ctx context.Context) { r.Round(ctx) })
+	})
 	f.givesClaimsBack(0, 1, "m1")
 	for lost := range times {
+		// Before that it opens the organization once more, to see what else is owed.
+		support.Comes(t, "the night to wait for a place", func() (any, bool) { return nil, support.StandsIn(t.Name(), ".(*Turns).take", ".tellWaiting") })
 		support.Comes(t, "the one that waits for a place to be closed", func() (any, bool) {
 			f.later(f.now().Add(11 * time.Minute)) // each time: the night may have used one just now
 			r.orgs.CloseIdle()

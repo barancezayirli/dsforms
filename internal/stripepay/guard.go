@@ -162,6 +162,14 @@ func declined(err error) bool {
 		!strings.HasSuffix(string(e.Code), "_requires_action")
 }
 
+// withoutCard says whether a change of a subscription failed for want of a card: Stripe says
+// that something is missing and names no field (tried at the test account on 2026-12-25).
+func withoutCard(err error) bool {
+	var e *stripe.Error
+	return errors.As(err, &e) && e.HTTPStatusCode == http.StatusBadRequest && e.Type == stripe.ErrorTypeInvalidRequest &&
+		e.Code == stripe.ErrorCodeResourceMissing && e.Param == ""
+}
+
 // said says whether Stripe refused with this code.
 func said(err error, codes ...string) bool {
 	var e *stripe.Error

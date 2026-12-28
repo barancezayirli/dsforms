@@ -26,6 +26,7 @@ import (
 	"github.com/barancezayirli/formward/internal/roles"
 	accounts "github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
 )
 
 // site is where the visits happen: https, so that a browser sends the cookies.
@@ -600,6 +601,12 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 	// And in one of them somebody pays, as the pages of another plan need.
 	paying := aPayerAt(t, midMarch(), func(d *hostedDeps) { d.templates = templates }, "small")
 	changer := paying.owner()
+	// And in one a payment is missing, as the page that puts it right needs.
+	failing := aCounter(t, time.Date(2027, 1, 22, 12, 0, 0, 0, time.UTC), func(d *hostedDeps) { d.templates = templates })
+	failing.beginsToPay(stripetest.Good, "small")
+	failing.paysNextWith(stripetest.Refused)
+	failing.goesTo(time.Date(2027, 2, 1, 12, 0, 0, 0, time.UTC))
+	owes := failing.forYears(failing.ada)
 	const service = "hosted:"
 	theirs := theService(t, func(d *hostedDeps) { d.templates = templates })
 	stranger := theirs.browser()
@@ -671,6 +678,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"plan_down.html":         {{path: changer.root + "/admin/plan/choose/" + paying.product["start"], by: changer}},
 		"plan_extra.html":        {{path: payer.root + "/admin/plan/extras/" + shop.product["mail"], by: payer}},
 		"plan_billing.html":      {{path: changer.root + "/admin/plan/payment", by: changer}},
+		"plan_fix.html":          {{path: owes.root + "/admin/plan/fix", by: owes}},
 		"ask.html":               {{path: owner.root + "/admin/members/" + theirs.mia.ID + "/remove", form: url.Values{"ask": {"first"}}, by: owner}},
 		"members_invite.html":    of("/admin/members/invite"),
 		"organization_name.html": {{path: "/admin", by: inNone}},

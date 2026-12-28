@@ -84,7 +84,7 @@ func (b *Background) endForNobody(ctx context.Context) {
 			continue
 		}
 		if !note.PaidBack {
-			err := b.endSubscription(ctx, "left/"+note.Subscription, note.Subscription)
+			err := b.endSubscription(ctx, "left/"+note.Subscription, "", note.Subscription)
 			if err == nil {
 				err = b.o.Main.SecondPaidBack(note.Subscription, pay.Money{}) // none is given back
 			}

@@ -32,8 +32,10 @@ const (
 		"(SELECT s.extra FROM subscription_extras s WHERE b.organization_id IS NULL AND s.organization_id = o.id AND (s.until IS NULL OR s.until > ?) " +
 		"UNION ALL SELECT j.value FROM json_each(b.next_extras) j) AND NOT EXISTS (SELECT 1 FROM changes c WHERE c.organization_id = o.id " +
 		"AND c.kind IN ('" + ChangeMore + "', '" + ChangeLess + "', '" + ChangeKeep + "', '" + ChangeOwed + "', '" + ChangeRefused + "', '" + ChangeUnread + "') " +
-		"AND c.turn - 36000000000000 <= ? AND " + wishOf + " <> 'null' " +
+		"AND c.turn - 36000000000000 <= ? AND " + wishOf + " <> 'null' " + ofItsOwn +
 		"AND NOT EXISTS (SELECT 1 FROM json_each(" + wishOf + ") w WHERE json_extract(w.value, '$.Product') = x.product)))"
+	// ofItsOwn leaves out what is left of the mending of another subscription than the one that stands.
+	ofItsOwn = "AND (c.subscription = '' OR c.subscription IN (SELECT subscription FROM subscriptions WHERE organization_id = o.id)) "
 	// wishOf is what a choice wants from the 1st on: what was noted before it, while the bank
 	// waits and after its no.
 	wishOf = "CASE WHEN c.page <> '' OR c.kind IN ('" + ChangeRefused + "', '" + ChangeUnread + "') THEN c.before ELSE c.after END"
@@ -193,7 +195,7 @@ func (m *Main) settle(tx *sql.Tx, organization string, s pay.Standing) error {
 		}
 	}
 	// A plan that was paid and is no more is left for the first one.
-	falls := planID == "" && paidPlan
+	falls := planID == "" && (paidPlan || s.GoneBack)
 
 	kept := make([]string, 0, 3)
 	for _, one := range []any{s.Prices, s.Next, nextExtras} {
@@ -213,6 +215,9 @@ func (m *Main) settle(tx *sql.Tx, organization string, s pay.Standing) error {
 		"paid_plan = excluded.paid_plan, falls = excluded.falls",
 		organization, s.Customer, s.Subscription, s.State, kept[0], kept[1], nextAt, nextPlan, kept[2], inNanos(s.PaidUntil),
 		inNanos(s.Failed), s.Card.Kind, s.Card.Brand, s.Card.Last4, inNanos(s.Asked), planID != "", falls); err != nil {
+		return err
+	}
+	if err := keepMissing(tx, organization, s); err != nil {
 		return err
 	}
 	// What is paid is taken over here, so the way to the payment page is over.
@@ -255,9 +260,11 @@ func (m *Main) Standing(organization string) (pay.Standing, error) {
 	err := m.db.QueryRow("SELECT COALESCE(b.customer, ''), COALESCE(b.subscription, ''), COALESCE(b.state, 0), "+
 		"COALESCE(b.prices, 'null'), COALESCE(b.next, 'null'), COALESCE(b.next_at, 0), COALESCE(b.paid_until, 0), "+
 		"COALESCE(b.failed, 0), COALESCE(b.card_kind, ''), COALESCE(b.card_brand, ''), COALESCE(b.card_last4, ''), "+
-		"COALESCE(b.asked, 0) FROM organizations o LEFT JOIN subscriptions b ON b.organization_id = o.id WHERE o.id = ?",
+		"COALESCE(b.asked, 0), COALESCE(p.disputed, 0), COALESCE(p.confirm, 0), COALESCE(p.invoice, '') FROM organizations o "+
+		"LEFT JOIN subscriptions b ON b.organization_id = o.id "+
+		"LEFT JOIN missing_payments p ON p.organization_id = o.id AND p.since = b.failed WHERE o.id = ?",
 		organization).Scan(&s.Customer, &s.Subscription, &s.State, &prices, &next, &nextAt, &paidUntil, &failed,
-		&s.Card.Kind, &s.Card.Brand, &s.Card.Last4, &asked)
+		&s.Card.Kind, &s.Card.Brand, &s.Card.Last4, &asked, &s.Disputed, &s.Confirm, &s.Invoice)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		err = noOrganization(organization)

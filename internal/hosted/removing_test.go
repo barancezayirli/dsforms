@@ -248,7 +248,7 @@ func TestKilledAtEachStepOfADeletion(t *testing.T) { // PAY-AC37, PAY-AC32, desi
 		_ = r.deletes(0)
 		r.settled()
 		r.LookAtStripe(context.Background()) // as it does a minute later
-	}, func(t *testing.T, s *shop, _ bool) {
+	}, func(t *testing.T, s *shop) {
 		s.t = t
 		var there bool
 		s.by(func(m *service.Main) error {
@@ -923,16 +923,17 @@ func TestKilledAsItEndsAPaymentForNobody(t *testing.T) { // design E23, PAY-AC32
 		s.hears(r)
 		r.stops()
 		return s
-	}, func(r *running) { r.LookAtStripe(context.Background()) }, func(t *testing.T, s *shop, unsure bool) {
+	}, func(r *running) { r.LookAtStripe(context.Background()) }, func(t *testing.T, s *shop) {
 		s.t = t
+		told := s.toldAfterAKill()
 		r := s.opens()
 		r.catchesUp()
 		s.sleeps(r)
 		s.sleeps(r)
 		s.is("design E23 after the next start it is", s.ofThem(0), "canceled")
 		s.is("design E23 the other one is", s.ofThem(1), "active")
-		if n := len(s.written()); n != 1 && !(unsure && n == 2) {
-			t.Errorf("design E23 whoever runs the service was told %d times, want once:\n%s", n, strings.Join(s.written(), "\n---\n"))
+		if n := len(s.written()); n != told {
+			t.Errorf("design E23 whoever runs the service was told %d times, want %d:\n%s", n, told, strings.Join(s.written(), "\n---\n"))
 		}
 	})
 }

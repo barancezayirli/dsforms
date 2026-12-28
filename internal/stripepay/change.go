@@ -304,12 +304,22 @@ type row struct{ item, price string }
 // product, or else of the same kind (the plan's, an extra's); what is left is added. A change
 // at once takes nothing away: a wish that would is from before something else was bought.
 func rows(s *stripe.Subscription, to []wanted) ([]row, error) {
-	var out []row
-	var old []*stripe.SubscriptionItem
+	out, left, err := paired(s, to)
+	if err == nil && len(left) > 0 {
+		err = fmt.Errorf("stripepay: a change at once takes nothing away: %w", pay.ErrChanged)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// paired are the rows, and the items that none of what is wanted takes the place of.
+func paired(s *stripe.Subscription, to []wanted) (out []row, old []*stripe.SubscriptionItem, _ error) {
 	added := slices.Clone(to)
 	for _, item := range items(s) {
 		if item.Price == nil || item.Price.Product == nil {
-			return nil, errStale
+			return nil, nil, errStale
 		}
 		if n := slices.IndexFunc(added, func(w wanted) bool { return w.id == item.Price.ID }); n >= 0 {
 			added = slices.Delete(added, n, n+1)
@@ -331,13 +341,10 @@ func rows(s *stripe.Subscription, to []wanted) ([]row, error) {
 			return true
 		})
 	}
-	if len(old) > 0 {
-		return nil, fmt.Errorf("stripepay: a change at once takes nothing away: %w", pay.ErrChanged)
-	}
 	for _, one := range added {
 		out = append(out, row{price: one.id})
 	}
-	return out, nil
+	return out, old, nil
 }
 
 // Preview is what it costs to have these prices from now on.
@@ -604,7 +611,7 @@ func (c *Client) Change(ctx context.Context, wish, subscription string, prices [
 		case err == nil:
 			out = pay.Result{Outcome: pay.Done}
 			return nil
-		case declined(err):
+		case declined(err), withoutCard(err):
 			out = pay.Result{Outcome: pay.Refused}
 			return nil
 		case !said(err, "subscription_payment_intent_requires_action"):
@@ -762,6 +769,100 @@ func (c *Client) KeepAsIs(ctx context.Context, _, subscription string) error {
 		return c.unless(ctx, "keeping it as it is", subscription, err, func(s *stripe.Subscription) bool {
 			return s.Schedule == nil && s.CancelAt == 0 && s.PendingUpdate == nil
 		})
+	}
+	return nil
+}
+
+// PutBack has a subscription for these prices again, for no money either way: what a change
+// that was paid back took the place of. Whatever was noted is taken back first. With "none"
+// Stripe would go on counting what went back as paid, so the change is prorated, and what that
+// leaves for the next invoice is deleted (tried at the test account on 2026-12-25). Between
+// the two the same change would cost nothing: it is asked until it ends without an error. A
+// price that isn't sold any more is refused with pay.ErrRequest. Lines that aren't deleted before
+// the month turns make that month cheaper for the customer: we bear that and never charge it
+// later.
+func (c *Client) PutBack(ctx context.Context, key, subscription string, prices []string) error {
+	ctx, done := within(ctx)
+	defer done()
+	if err := c.KeepAsIs(ctx, key, subscription); err != nil {
+		return err
+	}
+	err := eachKey(key, func(key string) error {
+		s, err := c.retrieve(ctx, subscription)
+		if err != nil {
+			return err
+		}
+		if s.Status != stripe.SubscriptionStatusActive {
+			return pay.ErrNotActive
+		}
+		if !same(priceIDs(s), prices) {
+			to, err := c.wanted(ctx, s, prices)
+			if err != nil {
+				return err
+			}
+			change, left, err := paired(s, to)
+			if err != nil {
+				return err
+			}
+			// From the start of the days that are paid, so that what is there again counts as paid
+			// for all of them, as it was before the change.
+			params := &stripe.SubscriptionUpdateParams{ProrationBehavior: stripe.String("create_prorations"),
+				ProrationDate: stripe.Int64(periodStart(s).Unix())}
+			for _, one := range change {
+				item := &stripe.SubscriptionUpdateItemParams{Price: stripe.String(one.price)}
+				if one.item != "" {
+					item.ID = stripe.String(one.item)
+				}
+				params.Items = append(params.Items, item)
+			}
+			for _, one := range left {
+				params.Items = append(params.Items, &stripe.SubscriptionUpdateItemParams{ID: stripe.String(one.ID), Deleted: stripe.Bool(true)})
+			}
+			// The same key again would be answered and do nothing, where the prices are others once more.
+			if s.LatestInvoice != nil {
+				key += "/" + s.LatestInvoice.ID
+			}
+			keyed(&params.Params, key)
+			var made *stripe.Subscription
+			if err := inTurn(ctx, func() error {
+				made, err = c.sc.V1Subscriptions.Update(ctx, s.ID, params)
+				return err
+			}); err != nil {
+				return err
+			}
+			if repeated(made.LastResponse) {
+				return errStale
+			}
+		}
+		return c.dropProrations(ctx, s)
+	})
+	if err != nil {
+		return failed(ctx, "putting a change back", err)
+	}
+	return nil
+}
+
+// dropProrations deletes what a change left for the next invoice. A line that somebody wrote by
+// hand is no proration and stays.
+func (c *Client) dropProrations(ctx context.Context, s *stripe.Subscription) error {
+	if s.Customer == nil {
+		return errUnsure
+	}
+	params := &stripe.InvoiceItemListParams{Customer: stripe.String(s.Customer.ID), Pending: stripe.Bool(true)}
+	params.Limit = stripe.Int64(pageSize)
+	all, err := whole(ctx, c.sc.V1InvoiceItems.List(ctx, params))
+	if err != nil {
+		return err
+	}
+	for _, one := range all {
+		if !one.Proration || one.Parent == nil || one.Parent.SubscriptionDetails == nil || one.Parent.SubscriptionDetails.Subscription != s.ID {
+			continue
+		}
+		if _, err := c.sc.V1InvoiceItems.Delete(ctx, one.ID, nil); err != nil {
+			if err := missing(ctx, "deleting a line that waits", err); !errors.Is(err, pay.ErrMissing) {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -976,8 +1077,10 @@ func (c *Client) PayBack(ctx context.Context, key, invoice string) (pay.Money, e
 }
 
 // PayBackPart gives back so much of an invoice that this sum has come back in all, and says how
-// much has. What came back by an earlier call or by hand counts, so twice is the same as once.
-// Nothing is asked of a disputed payment: the bank decides about it.
+// much has: first on the payment, and what is beyond what was paid, which a credit paid, onto the
+// customer's balance, which Stripe takes off the next invoices. What came back by an earlier call
+// or by hand counts, so twice is the same as once. Nothing is asked of the card of a disputed
+// payment, and nothing at all while the bank still decides.
 func (c *Client) PayBackPart(ctx context.Context, key, invoice string, inAll pay.Money) (pay.Money, error) {
 	ctx, done := within(ctx)
 	defer done()
@@ -989,12 +1092,29 @@ func (c *Client) PayBackPart(ctx context.Context, key, invoice string, inAll pay
 	if inAll.Currency != out.Currency {
 		return pay.Money{}, failed(ctx, "paying back a part in another currency", errUnsure)
 	}
+	// What a credit paid of it: what its lines asked for, beyond what it took.
+	var credited int64
+	if i.Customer != nil && inAll.Amount > i.AmountPaid {
+		_, _, charged, _, _, err := c.charged(ctx, i)
+		if err != nil {
+			return pay.Money{}, err
+		}
+		credited = min(byCredit(i, charged), inAll.Amount-i.AmountPaid)
+	}
 	err = eachKey(key, func(key string) error {
 		taken, err := c.taken(ctx, invoice)
 		if err != nil {
 			return err
 		}
-		rest := inAll.Amount
+		var onBalance int64
+		if credited > 0 {
+			all, err := c.onBalance(ctx, i.Customer.ID)
+			if err != nil {
+				return err
+			}
+			onBalance = all[invoice]
+		}
+		rest := inAll.Amount - onBalance
 		for _, m := range taken {
 			rest -= m.givenBack
 		}
@@ -1004,16 +1124,25 @@ func (c *Client) PayBackPart(ctx context.Context, key, invoice string, inAll pay
 			}
 			part := min(rest, m.taken-m.givenBack)
 			params := &stripe.RefundCreateParams{PaymentIntent: stripe.String(m.intent), Amount: stripe.Int64(part)}
+			// Told apart from what goes back by hand, or by the bank (pay.Payment.Ours).
+			// (https://docs.stripe.com/api/refunds/create)
+			params.AddMetadata(metaOurs, metaBeyond)
 			keyed(&params.Params, key+"/"+m.intent)
 			if err := c.refund(ctx, params); err != nil {
 				return err
 			}
 			rest -= part
 		}
+		if credit := min(rest, credited-onBalance); credit > 0 && !slices.ContainsFunc(taken, func(m money) bool { return m.undecided }) {
+			if err := c.toBalance(ctx, key, i, credit); err != nil {
+				return err
+			}
+			onBalance += credit
+		}
 		if taken, err = c.taken(ctx, invoice); err != nil {
 			return err
 		}
-		out.Amount = 0
+		out.Amount = onBalance
 		for _, m := range taken {
 			out.Amount += m.givenBack
 		}
@@ -1023,6 +1152,25 @@ func (c *Client) PayBackPart(ctx context.Context, key, invoice string, inAll pay
 		return pay.Money{}, failed(ctx, "paying back a part", err)
 	}
 	return out, nil
+}
+
+// toBalance writes a credit of so much onto the balance of the customer of an invoice, marked
+// with that invoice. (https://docs.stripe.com/api/customer_balance_transactions/create)
+func (c *Client) toBalance(ctx context.Context, key string, i *stripe.Invoice, cents int64) error {
+	params := &stripe.CustomerBalanceTransactionCreateParams{Customer: stripe.String(i.Customer.ID),
+		Amount: stripe.Int64(-cents), Currency: stripe.String(string(i.Currency)),
+		Metadata: map[string]string{metaOurs: metaBeyond, metaInvoice: i.ID}}
+	keyed(&params.Params, key+"/balance")
+	return inTurn(ctx, func() error {
+		made, err := c.sc.V1CustomerBalanceTransactions.Create(ctx, params)
+		switch {
+		case err != nil:
+			return err
+		case repeated(made.LastResponse): // what is there already was read just now
+			return errStale
+		}
+		return nil
+	})
 }
 
 // refund asks for one. Where it was given back already, or is disputed by now, that is no

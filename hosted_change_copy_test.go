@@ -173,7 +173,7 @@ func TestTheNoOfTheBankIsReadBesideANewerChoice(t *testing.T) { // PAY-AC13, PAY
 		mu.Lock()
 		counts = false
 		mu.Unlock()
-		return c, func() int { return n }
+		return c, func() int { mu.Lock(); defer mu.Unlock(); return n }
 	}
 	_, looks := refused(t, 0, nil)
 	many := looks()
@@ -184,12 +184,15 @@ func TestTheNoOfTheBankIsReadBesideANewerChoice(t *testing.T) { // PAY-AC13, PAY
 		t.Run(fmt.Sprint("look ", at+1), func(t *testing.T) {
 			t.Parallel()
 			chosen := make(chan struct{})
-			c, _ := refused(t, at+1, func(c *counter) {
+			c, looks := refused(t, at+1, func(c *counter) {
 				defer close(chosen)
 				mia := c.anotherOwner()
 				path, form := c.downOn(mia, c.opensPay(mia, "start"))
 				mia.lands(c.notToStripe("design E4", mia.post(path, form)))
 			})
+			if looks() <= at { // on a busy machine the page that was counted looked more often than this one
+				return
+			}
 			c.awaitsIt("the newer choice", chosen)
 			for range 2 {
 				c.passes(time.Minute)

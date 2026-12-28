@@ -6,6 +6,7 @@
 package support
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -17,6 +18,7 @@ import (
 	"os"
 	"reflect"
 	"regexp"
+	"runtime/pprof"
 	"strings"
 	"time"
 
@@ -391,6 +393,24 @@ func Comes(t interface {
 	}); err != nil {
 		t.Fatalf("%v", err)
 	}
+}
+
+// StandsIn says whether something that was begun with this label (pprof.Do) is in all of these
+// functions now, each by the end of its name, such as ".turnIn". Nothing else of the program tells that
+// it waits there.
+func StandsIn(label string, functions ...string) bool {
+	var all bytes.Buffer
+	_ = pprof.Lookup("goroutine").WriteTo(&all, 1)
+	for one := range strings.SplitSeq(all.String(), "\n\n") {
+		in := strings.Contains(one, fmt.Sprintf("%q", label))
+		for _, function := range functions {
+			in = in && strings.Contains(one, function+"+")
+		}
+		if in {
+			return true
+		}
+	}
+	return false
 }
 
 // SurelyLost is the second look at an address that the test knows to lead nowhere.

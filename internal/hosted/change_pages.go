@@ -55,10 +55,44 @@ func (o *Organization) showBeginning(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, o.Root+"/admin/plan", http.StatusSeeOther)
 		return
 	}
-	name := handler.Unmarked(plans[i].Name)
+	o.showSaid(w, r, plans[i], beginning)
+}
+
+// showSaid is the page of a plan of which nothing can be chosen now.
+func (o *Organization) showSaid(w http.ResponseWriter, r *http.Request, chosen service.Plan, says string) {
+	name := handler.Unmarked(chosen.Name)
 	o.Render(w, "plan_change.html", handler.ChangeData{PageData: o.Shell(w, r, name+" plan", "plan"), Plan: name,
-		Every: plans[i].Sum.Shown(), Cancel: o.Root + "/admin/plan",
-		Said: beginning})
+		Every: chosen.Sum.Shown(), Cancel: o.Root + "/admin/plan", Said: says})
+}
+
+// putting answers a page of a plan or of an extra while a change that was paid back is being put
+// back at Stripe, which would name a wrong sum until it is.
+func (o *Organization) putting(w http.ResponseWriter, r *http.Request, t terms) bool {
+	switch t.change.Kind {
+	case service.ChangeBack:
+		o.notDone(w, r)
+		return true
+	case service.ChangeHeld:
+		if !o.Behind.now().Before(t.change.Turn) {
+			return false
+		}
+		says := "You can change the plan again from " + handler.Day(t.change.Turn) + "."
+		if i := slices.IndexFunc(t.plans, func(p service.Plan) bool { return p.ID == chi.URLParam(r, "plan") }); i >= 0 {
+			o.showSaid(w, r, t.plans[i], says)
+			return true
+		}
+		x, is, err := o.extraOfAddress(r)
+		switch {
+		case err != nil:
+			o.Broke(w, err)
+		case is:
+			d := o.extraData(w, r, x)
+			d.Said = says
+			o.Render(w, "plan_extra.html", d)
+		}
+		return is || err != nil
+	}
+	return false
 }
 
 // beginning is said in the first hours of a month, and missingPayment while one is unpaid.
@@ -67,11 +101,24 @@ const (
 	missingPayment = "A payment is missing. Until it is paid, nothing else can be chosen."
 )
 
+// readsAgain says that a sum Stripe would not name is worth asking for again: a price that is
+// off sale is refused. What is sold is read again, once, and the page names what it costs now.
+func (o *Organization) readsAgain(ctx context.Context, unsaid error, says *changeShows) bool {
+	if !refused(unsaid) || says.reread || o.Behind.readAgain(ctx) != nil {
+		return false
+	}
+	says.reread = true
+	return true
+}
+
 // couldNotBe is said where Stripe did not take what was chosen.
 const couldNotBe = "That could not be done. Your plan is as it was before. Try again in a few minutes."
 
 // bankSaidNo is said once after the bank refused the payment of a bigger plan.
 func bankSaidNo(t terms) string {
+	if t.standing.Card.Kind == "" {
+		return noCardAny
+	}
 	card := handler.CardName(t.standing.Card.Kind, t.standing.Card.Brand, t.standing.Card.Last4)
 	return "The bank said no to " + card + ". You keep the " + handler.Unmarked(t.plan.Name) + " plan."
 }
@@ -184,6 +231,14 @@ func (o *Organization) anew(w http.ResponseWriter, r *http.Request, a roles.Acti
 	return r.WithContext(roles.With(r.Context(), who)), true
 }
 
+// toStripe sends whoever pressed on to a page of Stripe, to pay, to give a card or to confirm
+// there: unless they are out, or may no longer do that, by the time Stripe has answered.
+func (o *Organization) toStripe(w http.ResponseWriter, r *http.Request, url string) {
+	if _, ok := o.anew(w, r, roles.ChangePlan); ok {
+		http.Redirect(w, r, url, http.StatusSeeOther)
+	}
+}
+
 // mayNot is that whoever sent a request is in the organization and may do that no more.
 type mayNot struct {
 	who  roles.Who
@@ -269,6 +324,9 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 		o.Broke(w, err)
 		return
 	}
+	if o.putting(w, r, t) {
+		return
+	}
 	// A press that names no offer, and confirms nothing, is of a page of the first payment that was
 	// kept open since before the plan was bought. Where something is noted, the page of the change
 	// says more than that sentence.
@@ -319,7 +377,7 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 		o.showChange(ctx, w, r, changeShows{})
 		return
 	case more && forBank(t.change) && t.change.Plan == chosen.ID:
-		http.Redirect(w, r, t.change.Page, http.StatusSeeOther)
+		o.toStripe(w, r, t.change.Page)
 		return
 	}
 	made, holds := o.offerHolds(sent, t, chosen.ID, priceOf(chosen))
@@ -414,7 +472,7 @@ func (o *Organization) buy(ctx context.Context, w http.ResponseWriter, r *http.R
 	}
 	switch result.Outcome {
 	case pay.ToConfirm:
-		http.Redirect(w, r, result.Page, http.StatusSeeOther)
+		o.toStripe(w, r, result.Page)
 		return
 	case pay.Refused:
 		if looked == nil {
@@ -440,7 +498,7 @@ func (o *Organization) buy(ctx context.Context, w http.ResponseWriter, r *http.R
 			return
 		}
 		if !samePrices(standing.Prices, change.Prices) { // nothing was done
-			again(changeShows{away: unsure != nil && !errors.Is(unsure, pay.ErrChanged) && !errors.Is(unsure, pay.ErrNotActive)})
+			again(changeShows{away: unsure != nil && !refused(unsure) && !errors.Is(unsure, pay.ErrChanged) && !errors.Is(unsure, pay.ErrNotActive)})
 			return
 		}
 		said, err := o.confirmed(r, notedWay{since: began}, added...)
@@ -454,7 +512,7 @@ func (o *Organization) buy(ctx context.Context, w http.ResponseWriter, r *http.R
 }
 
 // changeShows is what the page of another plan says beside what it names.
-type changeShows struct{ away, refused bool }
+type changeShows struct{ away, refused, reread bool }
 
 // showChange is the page of a bigger or a smaller plan, in the organization's turn. shown is
 // false where whoever sent r didn't get it.
@@ -467,6 +525,9 @@ func (o *Organization) showChange(ctx context.Context, w http.ResponseWriter, r 
 	if t.nothingPaid(o.Behind.now()) {
 		o.PayPage(w, r)
 		return false
+	}
+	if o.putting(w, r, t) {
+		return
 	}
 	chosen, elsewhere, err := o.target(r, t)
 	if err != nil {
@@ -570,6 +631,10 @@ func (o *Organization) showChange(ctx context.Context, w http.ResponseWriter, r 
 			prices = append(prices, one.price.ID)
 		}
 		preview, err := o.till().Preview(ctx, t.standing.Subscription, prices)
+		if o.readsAgain(ctx, err, &says) {
+			o.showChange(ctx, w, r, says)
+			return
+		}
 		if err != nil {
 			log.Printf("organization %s: what a bigger plan costs: %v", o.ID, err)
 		}
@@ -746,6 +811,11 @@ func (o *Organization) toCard(w http.ResponseWriter, r *http.Request, at string)
 		return
 	}
 	url, err := o.till().CardPage(ctx, standing.Customer, strings.TrimRight(o.BaseURL, "/")+at)
+	// Stripe was asked: whatever it answered, it is to whoever may still have it.
+	r, ok := o.anew(w, r, roles.ChangePlan)
+	if !ok {
+		return
+	}
 	if err != nil {
 		if !errors.Is(err, context.Canceled) {
 			log.Printf("organization %s: the page of the card: %v", o.ID, err)

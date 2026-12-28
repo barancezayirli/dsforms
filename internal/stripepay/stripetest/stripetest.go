@@ -17,10 +17,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"path"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -46,11 +48,12 @@ const (
 	Slow     Card = "7726" // is charged, and what is paid back is on its way for days
 
 	// These were good when they were kept, and are refused at each payment since.
-	Poor     Card = "9995" // has too little money
-	Expired  Card = "0069" // has run out
-	Broken   Card = "0119" // fails on its way
-	WrongCVC Card = "0127" // has another code
-	Strange  Card = "0000" // for a reason that Stripe has no word for yet: made up, not recorded
+	Poor     Card = "9995"      // has too little money
+	Expired  Card = "0069"      // has run out
+	Broken   Card = "0119"      // fails on its way
+	WrongCVC Card = "0127"      // has another code
+	Strange  Card = "0000"      // for a reason that Stripe has no word for yet: made up, not recorded
+	PoorLink Card = "link-poor" // no card, as ByLink. That it is refused with the same words is made up
 )
 
 // refusals are the cards that the bank says no to, each with Stripe's codes for it.
@@ -60,6 +63,7 @@ var refusals = map[Card]struct{ code, decline, message string }{
 	Expired:  {"expired_card", "expired_card", "Your card has expired."},
 	Broken:   {"processing_error", "processing_error", "The card couldn't be processed."},
 	WrongCVC: {"incorrect_cvc", "incorrect_cvc", "Your card's security code is incorrect."},
+	PoorLink: {"card_declined", "insufficient_funds", "Your payment was declined."},
 	Strange:  {"made_up_reason", "made_up_reason", "Your card was refused for a reason of its own."},
 }
 
@@ -76,6 +80,7 @@ const (
 	Fails                  // 500, nothing is done, and the same key gets the same 500 for a day
 	Busy                   // 429, and nothing is done
 	Garbled                // it is done, and half of the answer comes
+	Refuses                // 400, as for a request that is wrong, however often it comes, and nothing is done
 	Forbids                // 403, as for a key that may not ask this, and nothing is done
 )
 
@@ -143,6 +148,67 @@ func New(t testing.TB) *Stripe {
 		}
 	})
 	return s
+}
+
+// Copied is the same account once more, for another test: from now on neither knows of the other. What
+// went wrong with requests of the first one isn't in it.
+func (s *Stripe) Copied(t testing.TB) *Stripe {
+	t.Helper()
+	c := New(t)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// An object is in more than one place, and is one object in the copy too.
+	done := map[uintptr]obj{}
+	var same func(any) any
+	object := func(o obj) obj {
+		if o == nil {
+			return nil
+		}
+		at := reflect.ValueOf(o).Pointer()
+		if done[at] == nil {
+			done[at] = make(obj, len(o))
+			for name, value := range o {
+				done[at][name] = same(value)
+			}
+		}
+		return done[at]
+	}
+	same = func(value any) any {
+		switch v := value.(type) {
+		case obj:
+			return object(v)
+		case []obj:
+			all := make([]obj, len(v))
+			for n, one := range v {
+				all[n] = object(one)
+			}
+			return all
+		case []any:
+			all := make([]any, len(v))
+			for n, one := range v {
+				all[n] = same(one)
+			}
+			return all
+		case []string:
+			return slices.Clone(v)
+		case time.Time, func(time.Time) time.Duration: // which holds nothing
+			return v
+		}
+		switch reflect.ValueOf(value).Kind() {
+		case reflect.Map, reflect.Slice, reflect.Pointer, reflect.Func, reflect.Chan, reflect.Struct:
+			t.Fatalf("stripetest: a copy would share this %T with the first one: %v", value, value)
+		}
+		return value
+	}
+	c.URL, c.now, c.made, c.smallest = s.URL, s.now, s.made, s.smallest
+	c.order, c.news, c.asked, c.kept = slices.Clone(s.order), slices.Clone(s.news), slices.Clone(s.asked), maps.Clone(s.kept)
+	for id, o := range s.objects {
+		c.objects[id] = object(o)
+	}
+	for kind, all := range s.kinds {
+		c.kinds[kind] = same(all).([]obj)
+	}
+	return c
 }
 
 // Serve has it answer at URL too, for a program or a browser, with the pages of browser.go.
@@ -273,10 +339,15 @@ func (s *Stripe) Forgets(ids ...string) {
 		if o == nil {
 			s.t.Fatalf("stripetest: there is no %q to forget", id)
 		}
-		delete(s.objects, id)
-		s.order = slices.DeleteFunc(s.order, func(one string) bool { return one == id })
-		s.kinds[o["object"]] = slices.DeleteFunc(s.kinds[o["object"]], func(one obj) bool { return one["id"] == id })
+		s.drop(o)
 	}
+}
+
+func (s *Stripe) drop(o obj) {
+	id := text(o["id"])
+	delete(s.objects, id)
+	s.order = slices.DeleteFunc(s.order, func(one string) bool { return one == id })
+	s.kinds[o["object"]] = slices.DeleteFunc(s.kinds[o["object"]], func(one obj) bool { return one["id"] == id })
 }
 
 // Deletes is somebody who works in Stripe and deletes a customer: what they paid for ends, and
@@ -423,6 +494,8 @@ func (s *Stripe) answer(r *http.Request) (*http.Response, error) {
 		case <-s.over:
 			return nil, errCut
 		}
+	case Refuses:
+		return respond(bad("This can't be done as it was asked.").json(false)), nil
 	case Busy:
 		return respond(refuse(429, "invalid_request_error", "rate_limit", "Too many requests hit the API too quickly.").json(false)), nil
 	case Forbids:

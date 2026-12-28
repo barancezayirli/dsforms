@@ -3,7 +3,9 @@ package stripetest
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"strings"
 	"time"
 )
@@ -24,7 +26,9 @@ func init() { // the routes ask for what asks for them
 		"GET customers":                         byList("customer", "customers", "email"),
 		"GET customers/search":                  {"query", searchCustomers},
 		"GET customers/*":                       byID("customer", "customer"),
-		"POST customers/*":                      {"email name metadata", changes("customer", "customer")},
+		"POST customers/*/balance_transactions": {"amount currency description metadata", makeBalance},
+		"GET customers/*/balance_transactions":  {"", listBalance},
+		"POST customers/*":                      {"email name metadata balance", changeCustomer},
 		"POST checkout/sessions":                {checkoutNames, makePage},
 		"GET checkout/sessions":                 {"customer status subscription", listPages},
 		"GET checkout/sessions/*":               byID("checkout.session", "checkout.session"),
@@ -41,16 +45,19 @@ func init() { // the routes ask for what asks for them
 		"GET invoices":                          {"customer subscription status", listInvoices},
 		"GET invoices/*":                        byID("invoice", "invoice"),
 		"POST invoices/*":                       {"auto_advance metadata", changeInvoice},
-		"POST invoices/*/pay":                   {"", payInvoice},
+		"POST invoices/*/pay":                   {"payment_method", payInvoice},
 		"POST invoices/*/void":                  {"", voidInvoice},
 		"GET invoices/*/lines":                  {"", listLines},
 		"GET subscription_items":                {"subscription", listItems},
+		"GET invoiceitems":                      {"customer pending", listWaiting},
+		"POST invoiceitems":                     {"customer subscription amount currency description", makeWaiting},
+		"DELETE invoiceitems/*":                 {"", dropWaiting},
 		"GET invoice_payments":                  {"invoice payment[type] payment[payment_intent]", listInvoicePayments},
 		"GET payment_intents/*":                 byID("payment_intent", "payment_intent"),
 		"GET charges":                           byList("charge", "charges", "customer payment_intent"),
 		"GET charges/*":                         byID("charge", "charge"),
 		"GET payment_methods/*":                 byID("payment_method", "PaymentMethod"),
-		"POST refunds":                          {"payment_intent charge amount", payBack},
+		"POST refunds":                          {"payment_intent charge amount metadata", payBack},
 		"GET refunds":                           byList("refund", "refunds", "payment_intent charge"),
 		"GET disputes":                          byList("dispute", "disputes", "payment_intent charge"),
 		"GET disputes/*":                        byID("dispute", "dispute"),
@@ -68,7 +75,7 @@ const checkoutNames = "mode customer client_reference_id line_items[][price] lin
 
 // changeNames are the names a change has, by itself or under another one.
 func changeNames(under string) string {
-	out := strings.Fields("items[][id] items[][price] items[][quantity] proration_behavior proration_date")
+	out := strings.Fields("items[][id] items[][price] items[][quantity] items[][deleted] proration_behavior proration_date")
 	if under != "" {
 		for n, one := range out {
 			first, rest, _ := strings.Cut(one, "[")
@@ -139,8 +146,9 @@ const within = 10
 
 // invoice makes one that is open. What waits on the balance is on it.
 func (s *Stripe) invoice(sub obj, reason string, lines []obj) obj {
-	customer := s.objects[text(sub["customer"])]
 	number := len(s.all("invoice", nil)) + 1
+	waited := s.waiting(sub)
+	lines = append(s.linesOf(waited), lines...)
 	i := s.make("in", "invoice", s.bill(sub, reason, lines))
 	id := text(i["id"])
 	i["number"], i["hosted_invoice_url"], i["invoice_pdf"] = fmt.Sprintf("MADEUP01-%04d", number), s.place("invoice", "/i/"+id), s.place("invoice", "/i/"+id+"/pdf")
@@ -148,12 +156,58 @@ func (s *Stripe) invoice(sub obj, reason string, lines []obj) obj {
 	i["auto_advance"], i["_subscription"] = true, sub["id"]
 	i["lines"] = list("invoices/"+id+"/lines", lines[:min(within, len(lines))], len(lines) > within)
 	i["_lines"] = lines
-	if due := whole(i["amount_due"]); due < s.smallest {
-		i["ending_balance"], i["amount_due"], i["amount_remaining"] = due, int64(0), int64(0)
+	for _, one := range waited { // it is on this one now, and waits no more
+		one["invoice"] = id
 	}
-	customer["balance"] = i["ending_balance"]
+	if reason != "subscription_cycle" { // the draft of a month does it once it is charged
+		s.takesBalance(i)
+	}
 	sub["latest_invoice"] = id
 	return i
+}
+
+// takesBalance has an invoice use what the customer has on the balance: no more than it is itself, and
+// the rest stays for the next one. So the real Stripe did on 2026-12-25. What is less than the
+// smallest sum, and what an invoice credits beyond its own lines, is on the balance after it.
+func (s *Stripe) takesBalance(i obj) {
+	customer := s.objects[text(i["customer"])]
+	total, had := whole(i["total"]), whole(customer["balance"])
+	due, left := max(total+had, 0), min(total+had, 0)
+	kind := "applied_to_invoice"
+	if due > 0 && due < s.smallest {
+		due, left, kind = 0, due, "invoice_too_small"
+	}
+	i["starting_balance"], i["ending_balance"], i["amount_due"], i["amount_remaining"] = had, left, due, due
+	if left != had {
+		s.moves(customer, left-had, kind, obj{"invoice": i["id"], "currency": i["currency"]})
+	}
+}
+
+// moves puts a sum on the balance of a customer, or takes it off, and keeps that it did. Below zero is
+// what the customer has.
+func (s *Stripe) moves(customer obj, cents int64, kind string, says obj) obj {
+	customer["balance"] = whole(customer["balance"]) + cents
+	o := obj{"amount": cents, "created": s.unix(), "customer": customer["id"], "ending_balance": customer["balance"], "type": kind, "invoice": nil, "description": nil, "metadata": obj{}, "currency": customer["currency"]}
+	maps.Copy(o, says)
+	return s.make("cbtxn", "customer_balance_transaction", o)
+}
+
+func makeBalance(r request) (any, *refusal) {
+	c, no := r.s.one("customer", r.id, "customer")
+	if no != nil {
+		return nil, no
+	}
+	if r.number("amount") == 0 || r.get("currency") == "" {
+		return nil, bad("Missing required param: amount or currency.") // the words are made up
+	}
+	return r.s.moves(c, r.number("amount"), "adjustment", obj{"currency": r.get("currency"), "description": r.get("description"), "metadata": r.settings("metadata")}), nil
+}
+
+func listBalance(r request) (any, *refusal) {
+	if _, no := r.s.one("customer", r.id, "customer"); no != nil {
+		return nil, no
+	}
+	return r.page("customers/"+r.id+"/balance_transactions", r.s.all("customer_balance_transaction", func(o obj) bool { return o["customer"] == r.id }))
 }
 
 // bill is what an invoice says, whether it is made or only looked at.
@@ -193,6 +247,11 @@ func (s *Stripe) charges(i, card obj, present bool) outcome {
 		i["_payment"] = pay["id"]
 		s.make("inpay", "invoice_payment", obj{"invoice": i["id"], "amount_paid": nil, "amount_requested": due, "currency": currency, "status": "open", "is_default": true, "payment": obj{"type": "payment_intent", "payment_intent": pay["id"]}})
 	}
+	if card == nil { // no bank is asked, so the payment has no error of one
+		pay["status"], pay["next_action"] = "requires_payment_method", nil
+		s.tell("invoice.payment_failed", i)
+		return refused
+	}
 	with, _ := card["_card"].(Card)
 	if with == Asks && !present {
 		pay["status"], pay["next_action"] = "requires_action", obj{"type": "use_stripe_sdk"}
@@ -214,8 +273,9 @@ func (s *Stripe) charges(i, card obj, present bool) outcome {
 	if with == Disputed {
 		charge["disputed"] = true
 		// The sum is not the one that was paid: it went to another currency and back.
-		d := s.make("du", "dispute", obj{"amount": int64(math.Round(float64(due) * 0.96)), "status": "needs_response", "reason": "fraudulent", "charge": charge["id"], "payment_intent": pay["id"], "currency": currency,
+		d := s.make("du", "dispute", obj{"amount": int64(math.Round(float64(due) * 0.96)), "created": s.unix(), "status": "needs_response", "reason": "fraudulent", "charge": charge["id"], "payment_intent": pay["id"], "currency": currency,
 			"evidence_details": obj{"due_by": s.now.AddDate(0, 0, 9).Unix()}})
+		d["balance_transactions"] = s.takes(d)
 		s.tell("charge.dispute.created", d)
 	}
 	return paid
@@ -225,7 +285,7 @@ func (s *Stripe) charges(i, card obj, present bool) outcome {
 func (s *Stripe) charge(pay, card obj) obj {
 	due := pay["amount"]
 	charge := s.make("ch", "charge", obj{"amount": due, "amount_captured": due, "amount_refunded": int64(0), "refunded": false, "disputed": false, "paid": true, "status": "succeeded", "currency": pay["currency"], "customer": pay["customer"], "created": s.unix(),
-		"payment_intent": pay["id"], "failure_code": nil, "payment_method_details": obj{"type": card["type"]}, "_paid_with": card["id"]})
+		"payment_intent": pay["id"], "failure_code": nil, "payment_method": card["id"], "payment_method_details": obj{"type": card["type"]}})
 	if card["card"] != nil {
 		charge["payment_method_details"] = obj{"type": "card", "card": card["card"]}
 	}
@@ -295,6 +355,64 @@ func listInvoicePayments(r request) (any, *refusal) {
 	}))
 }
 
+// What waits for the next invoice: an invoice item, as Stripe calls it. Tried on 2026-12-25 with
+// what a change left there with create_prorations. One made by hand has no proration.
+
+// waiting are those of a subscription, the oldest first.
+func (s *Stripe) waiting(sub obj) []obj {
+	all := s.all("invoiceitem", func(o obj) bool { return o["invoice"] == nil && o["_subscription"] == sub["id"] })
+	slices.Reverse(all)
+	return all
+}
+
+// linesOf are the lines that they become.
+func (s *Stripe) linesOf(waited []obj) (lines []obj) {
+	for _, one := range waited {
+		s.made++
+		lines = append(lines, obj{"id": fmt.Sprintf("il_%014d", s.made), "object": "line_item", "livemode": false, "amount": one["amount"], "currency": one["currency"], "quantity": int64(1), "description": one["description"],
+			"period": one["period"], "pricing": one["pricing"],
+			"parent": obj{"type": "invoice_item_details", "invoice_item_details": obj{"invoice_item": one["id"], "proration": one["proration"], "subscription": one["_subscription"]}}})
+	}
+	return lines
+}
+
+// waits has the lines of a change wait for the next invoice.
+func (s *Stripe) waits(sub obj, lines []obj) {
+	for _, one := range lines {
+		of := one["parent"].(obj)["subscription_item_details"].(obj)
+		s.make("ii", "invoiceitem", obj{"amount": one["amount"], "currency": one["currency"], "customer": sub["customer"], "date": s.unix(), "description": one["description"], "invoice": nil, "period": one["period"], "pricing": one["pricing"], "proration": true, "quantity": int64(1), "_subscription": sub["id"],
+			"parent": obj{"type": "subscription_details", "subscription_details": obj{"subscription": sub["id"], "subscription_item": of["subscription_item"]}}})
+	}
+}
+
+func listWaiting(r request) (any, *refusal) {
+	return r.ofCustomer("invoiceitems", r.s.all("invoiceitem", func(o obj) bool {
+		pending := r.get("pending")
+		return r.matches(o, "customer") && (pending == "" || (pending == "true") == (o["invoice"] == nil))
+	}))
+}
+
+func makeWaiting(r request) (any, *refusal) {
+	sub, no := r.s.one("subscription", r.get("subscription"), "subscription")
+	if no != nil {
+		return nil, no
+	}
+	return r.s.make("ii", "invoiceitem", obj{"amount": r.number("amount"), "currency": r.get("currency"), "customer": sub["customer"], "date": r.s.unix(), "description": r.get("description"), "invoice": nil, "period": obj{"start": r.s.unix(), "end": r.s.unix()}, "pricing": nil, "proration": false, "quantity": int64(1),
+		"_subscription": sub["id"], "parent": obj{"type": "subscription_details", "subscription_details": obj{"subscription": sub["id"]}}}), nil
+}
+
+func dropWaiting(r request) (any, *refusal) {
+	one, no := r.s.one("invoiceitem", r.id, "invoiceitem")
+	if no != nil {
+		return nil, no
+	}
+	if one["invoice"] != nil {
+		return nil, bad("This invoice item is on an invoice already, and can't be deleted.")
+	}
+	r.s.drop(one)
+	return obj{"id": r.id, "object": "invoiceitem", "deleted": true}, nil
+}
+
 func changeInvoice(r request) (any, *refusal) {
 	i, no := r.s.one("invoice", r.id, "invoice")
 	if no != nil {
@@ -323,7 +441,21 @@ func payInvoice(r request) (any, *refusal) {
 		r.s.t.Errorf("stripetest: to pay an invoice that is still a draft was not tried")
 	}
 	sub := r.s.objects[text(i["_subscription"])]
-	card := r.s.objects[text(sub["default_payment_method"])]
+	if r.form.Has("payment_method") { // tried on 2026-12-25 with a card that was removed; the words are made up
+		if one := r.s.objects[r.get("payment_method")]; one == nil || one["customer"] != nil {
+			r.s.t.Errorf("stripetest: to pay with a card by its id was tried with one that was removed alone")
+		}
+		no := bad("The payment method that was given can't be used here.")
+		no.param = "payment_method"
+		return nil, no
+	}
+	card := r.s.cardOf(sub)
+	if card == nil { // tried on 2026-12-25, and it counts as a try all the same; the words are made up
+		i["attempt_count"] = max(whole(i["attempt_count"]), 1)
+		no := refuse(400, "invalid_request_error", "missing", "There is no card to pay this with.")
+		no.param = "card"
+		return nil, no
+	}
 	switch r.s.charges(i, card, false) {
 	case refused:
 		return nil, declined(card)
@@ -360,6 +492,9 @@ func voidInvoice(r request) (any, *refusal) {
 func (s *Stripe) voids(i obj) {
 	i["status"], i["auto_advance"], i["next_payment_attempt"] = "void", false, nil
 	i["status_transitions"].(obj)["voided_at"] = s.unix()
+	if back := whole(i["starting_balance"]) - whole(i["ending_balance"]); back != 0 { // tried on 2026-12-25
+		s.moves(s.objects[text(i["customer"])], back, "unapplied_from_invoice", obj{"invoice": i["id"], "currency": i["currency"]})
+	}
 	if pay := s.objects[text(i["_payment"])]; pay != nil {
 		pay["status"], pay["next_action"] = "canceled", nil
 		for _, one := range s.all("invoice_payment", func(o obj) bool { return o["invoice"] == i["id"] }) {
@@ -370,6 +505,18 @@ func (s *Stripe) voids(i obj) {
 }
 
 // Paid back, and disputed.
+
+// changeCustomer is also how somebody at Stripe gives a customer a credit: a balance below zero.
+func changeCustomer(r request) (any, *refusal) {
+	if r.form.Has("balance") {
+		c, no := r.s.one("customer", r.id, "customer")
+		if no != nil {
+			return nil, no
+		}
+		r.s.moves(c, r.number("balance")-whole(c["balance"]), "adjustment", nil)
+	}
+	return changes("customer", "customer")(r)
+}
 
 func payBack(r request) (any, *refusal) {
 	s := r.s
@@ -383,7 +530,7 @@ func payBack(r request) (any, *refusal) {
 	// What is disputed has gone back already, by way of the bank. Once a dispute is won it is there
 	// again, and is paid back as any other payment, though the charge still says "disputed".
 	for _, d := range s.all("dispute", func(o obj) bool {
-		return o["charge"] == id && o["status"] != "won" && o["status"] != "warning_closed"
+		return o["charge"] == id && o["status"] != "won" && !isInquiry(text(o["status"]))
 	}) {
 		left, disputed = max(left-whole(d["amount"]), 0), true
 	}
@@ -399,8 +546,11 @@ func payBack(r request) (any, *refusal) {
 	case cents > left || cents <= 0:
 		return nil, bad("Refund amount is greater than unrefunded amount on charge")
 	}
-	o := s.make("re", "refund", obj{"amount": cents, "status": "succeeded", "payment_intent": charge["payment_intent"], "charge": id, "currency": charge["currency"]})
-	if card := s.objects[text(charge["_paid_with"])]; card != nil && card["_card"] == Slow { // the charge counts it all the same
+	o := s.make("re", "refund", obj{"amount": cents, "created": s.unix(), "status": "succeeded", "payment_intent": charge["payment_intent"], "charge": id, "currency": charge["currency"]})
+	if marks := r.settings("metadata"); len(marks) > 0 {
+		o["metadata"] = marks
+	}
+	if card := s.objects[text(charge["payment_method"])]; card != nil && card["_card"] == Slow { // the charge counts it all the same
 		o["status"] = "pending"
 	}
 	charge["amount_refunded"] = whole(charge["amount_refunded"]) + cents
@@ -423,6 +573,12 @@ func (s *Stripe) settleDispute(id, how string) (any, *refusal) {
 	if no != nil {
 		return nil, no
 	}
+	switch was := isInquiry(text(d["status"])); {
+	case isInquiry(how): // it was one all along, and has taken nothing
+		d["balance_transactions"] = []obj{}
+	case was: // the bank takes the money now, and the dispute is as old as the inquiry
+		d["balance_transactions"] = s.takes(d)
+	}
 	d["status"] = how
 	if how == "won" || how == "lost" || how == "warning_closed" {
 		s.tell("charge.dispute.closed", d)
@@ -432,8 +588,19 @@ func (s *Stripe) settleDispute(id, how string) (any, *refusal) {
 	return d, nil
 }
 
+// isInquiry says that a bank only asks about a payment. The charge says "disputed" all the same, and
+// no money has moved. So the real Stripe answered on 2026-12-25.
+func isInquiry(status string) bool { return strings.HasPrefix(status, "warning_") }
+
+// takes is the money that a dispute takes back, and when.
+func (s *Stripe) takes(d obj) []obj {
+	s.made++
+	return []obj{{"id": fmt.Sprintf("txn_%014d", s.made), "object": "balance_transaction", "amount": -whole(d["amount"]), "created": s.unix(), "currency": d["currency"], "type": "adjustment", "reporting_category": "dispute"}}
+}
+
 // Decides is what the bank says of the last disputed payment of a customer: the status that the
-// dispute has from then on, such as "won", "lost", "under_review" or "warning_closed".
+// dispute has from then on, such as "won", "lost", "under_review", or "warning_needs_response" for one
+// that is only an inquiry.
 func (s *Stripe) Decides(customer, status string) {
 	s.t.Helper()
 	s.mu.Lock()

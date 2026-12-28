@@ -61,8 +61,11 @@ func TestAQuietNightAsksLittle(t *testing.T) { // PAY-AC30, PAY-R16, design E24
 		s.sleeps(r)
 		of, requests := s.askedOf(before)
 		singles += len(of)
-		if len(of) == payers || requests > 3*len(of)+4 { // one is a seventh, more by chance; a look has three requests, and the list and what is sold are asked for too
-			t.Errorf("PAY-AC30 night %d, with %d who pay and nothing new, asks about %d of them, with %d requests", night, payers, len(of), requests)
+		// The lists of the subscriptions, the products, the prices, what was paid back and what is
+		// disputed are five, and one who is asked about in full costs three. How many of them fall on
+		// a night goes by their ids.
+		if most := 5 + 3*len(of); len(of) == payers || requests > most { // one is a seventh, more by chance
+			t.Errorf("PAY-AC30 night %d, with %d who pay and nothing new, asks about %d of them, with %d requests, want %d at most", night, payers, len(of), requests, most)
 		}
 		for id := range of {
 			week[id] = true

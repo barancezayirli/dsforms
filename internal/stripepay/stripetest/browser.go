@@ -66,7 +66,7 @@ func (s *Stripe) place(host, page string) string {
 var Choices = []struct {
 	Card Card
 	Says string
-}{{Good, "is always charged"}, {Refused, "is refused"}, {Asks, "the bank asks first"}, {ByLink, "no card, but Link"}, {Disputed, "is disputed later"}}
+}{{Good, "is always charged"}, {Refused, "is refused"}, {Asks, "the bank asks first"}, {ByLink, "no card, but Link"}, {Disputed, "is disputed later"}, {PoorLink, "no card, but Link, and refused from the next payment on"}}
 
 type shown struct {
 	Kind, Title, Alert, Said string

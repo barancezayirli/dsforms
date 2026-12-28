@@ -35,7 +35,24 @@ func (r request) change(sub obj, under string) (rows, lines []obj, no *refusal) 
 		return share(whole(price["unit_amount"]), at, end, end.Sub(end.AddDate(0, -1, 0)))
 	}
 	rows = slices.Clone(items(sub))
-	for _, row := range r.rows(named("items")) {
+	// With "none" nothing is asked or credited, and Stripe goes on counting what was paid for the
+	// row before as paid for it: the way back up costs nothing then (tried on 2026-12-25).
+	quiet := r.get(named("proration_behavior")) == "none"
+	for nth, row := range r.rows(named("items")) {
+		if row["deleted"] == "true" {
+			n := slices.IndexFunc(rows, func(o obj) bool { return o["id"] == row["id"] })
+			if n < 0 {
+				return nil, nil, missing("subscription_item", row["id"])
+			}
+			gone := rows[n]
+			rows = slices.Delete(slices.Clone(rows), n, n+1)
+			if was, _ := gone["price"].(obj); !quiet {
+				line := s.line(sub, gone, was, -unused(gone, at, end), true, at, end)
+				line["description"] = "Unused time on " + s.called(was) + " after " + at.Format("02 Jan 2006")
+				lines = append(lines, line)
+			}
+			continue
+		}
 		price, no := s.one("price", row["price"], "price")
 		if no != nil {
 			no.status = 400
@@ -46,9 +63,22 @@ func (r request) change(sub obj, under string) (rows, lines []obj, no *refusal) 
 			line["description"] = says + " time on " + s.called(of) + " after " + at.Format("02 Jan 2006")
 			lines = append(lines, line)
 		}
+		// It takes none that is not sold any more, but for the one that is there already. A
+		// schedule does take it.
+		is := func(o obj) bool { return o["id"] == row["id"] && o["price"].(obj)["id"] == price["id"] }
+		if of := s.objects[text(price["product"])]; !slices.ContainsFunc(rows, is) && (price["active"] == false || of["active"] == false) {
+			no := bad("The price specified is inactive. This field only accepts active prices.")
+			if price["active"] == false { // of a product that is off sale it names no field
+				no.param = fmt.Sprintf("%s[%d][price]", named("items"), nth)
+			}
+			return nil, nil, no
+		}
 		if row["id"] == "" {
 			added := s.item(sub, row["price"])
 			rows = append(rows, added)
+			if quiet {
+				continue
+			}
 			more(added, costs(price), "Remaining", price)
 			added["_paid"] = lines[len(lines)-1]
 			continue
@@ -67,6 +97,9 @@ func (r request) change(sub obj, under string) (rows, lines []obj, no *refusal) 
 		}
 		next["price"] = price
 		rows[n] = next
+		if quiet {
+			continue
+		}
 		more(next, -unused(next, at, end), "Unused", was)
 		more(next, costs(price), "Remaining", price)
 		next["_paid"] = lines[len(lines)-1]
@@ -79,6 +112,9 @@ func (r request) change(sub obj, under string) (rows, lines []obj, no *refusal) 
 func unused(row obj, at, end time.Time) int64 {
 	line, _ := row["_paid"].(obj)
 	over, _ := line["period"].(obj)
+	if over == nil { // it was added with "none", so nothing was paid for it
+		return 0
+	}
 	return share(whole(line["amount"]), at, end, time.Duration(whole(over["end"])-whole(over["start"]))*time.Second)
 }
 
@@ -106,6 +142,7 @@ func preview(r request) (any, *refusal) {
 		rows, _ := r.s.next(sub)
 		lines = r.s.month(sub, rows, time.Unix(whole(sub["_until"]), 0).UTC())
 	}
+	lines = append(r.s.linesOf(r.s.waiting(sub)), lines...)
 	out := r.s.bill(sub, "upcoming", lines)
 	r.s.made++
 	out["id"], out["object"], out["livemode"] = fmt.Sprintf("upcoming_in_%014d", r.s.made), "invoice", false
@@ -158,6 +195,15 @@ func (r request) changeItems(sub obj) *refusal {
 	if no != nil {
 		return no
 	}
+	if kind := r.get("proration_behavior"); how == "" && (kind == "none" || kind == "create_prorations") {
+		if kind != "none" && (sub["schedule"] != nil || sub["pending_update"] != nil) {
+			s.t.Errorf("stripetest: to put something back was only tried where nothing is noted and nothing waits for the bank")
+		}
+		s.setItems(sub, rows)
+		s.waits(sub, lines)
+		r.marks(sub)
+		return nil
+	}
 	if len(lines) == 0 {
 		r.marks(sub)
 		return nil
@@ -168,7 +214,7 @@ func (r request) changeItems(sub obj) *refusal {
 	}
 	switch {
 	case r.get("proration_behavior") != "always_invoice" || how != "error_if_incomplete" && how != "pending_if_incomplete":
-		s.t.Errorf("stripetest: a change was only tried that is paid at once, not with %v", r.form)
+		s.t.Errorf("stripetest: a change was only tried that is paid at once, or put back without a payment, not with %v", r.form)
 	case sub["schedule"] != nil:
 		s.t.Errorf("stripetest: something is noted for the end of the month: release it first, or it comes back on the 1st")
 	case sub["status"] != "active":
@@ -176,11 +222,17 @@ func (r request) changeItems(sub obj) *refusal {
 	case cost <= 0:
 		s.t.Errorf("stripetest: a change that costs %d today was not tried: less begins on the 1st, with a schedule", cost)
 	}
+	for _, one := range s.waiting(sub) {
+		cost += whole(one["amount"])
+	}
+	card := s.cardOf(sub)
+	if card == nil { // tried on 2026-12-25: with no param; the words are made up
+		return refuse(400, "invalid_request_error", "resource_missing", "There is no card to pay this with.")
+	}
 	// Another change takes the place of one that waits for the bank, also where it fails itself.
 	if sub["pending_update"] != nil {
 		s.drops(sub)
 	}
-	card := s.objects[text(sub["default_payment_method"])]
 	with, _ := card["_card"].(Card)
 	taken := cost+whole(s.objects[text(sub["customer"])]["balance"]) >= s.smallest
 	if how == "error_if_incomplete" && taken {
@@ -243,7 +295,8 @@ func endSubscription(r request) (any, *refusal) {
 	return sub, nil
 }
 
-// ends leaves an open invoice as it is, and a month that is still a draft too, but Stripe tries them no more.
+// ends leaves an open invoice as it is, but Stripe tries it no more. A month that is still a draft stays
+// one for good: nothing is taken for it, and once its hour is over it says so (nextDue).
 func (s *Stripe) ends(sub obj) {
 	if sub["pending_update"] != nil {
 		s.drops(sub)
@@ -256,7 +309,7 @@ func (s *Stripe) ends(sub obj) {
 		sub["canceled_at"] = s.unix()
 	}
 	for _, i := range s.all("invoice", func(o obj) bool {
-		return o["_subscription"] == sub["id"] && (o["status"] == "open" || o["status"] == "draft")
+		return o["_subscription"] == sub["id"] && o["status"] == "open"
 	}) {
 		i["auto_advance"], i["next_payment_attempt"] = false, nil
 	}
@@ -383,7 +436,13 @@ func (s *Stripe) nextDue() (at time.Time, do func()) {
 				if o["auto_advance"] != true {
 					continue
 				}
-				is(whole(o["created"])+3600, func() { s.takesMonth(o) })
+				is(whole(o["created"])+3600, func() {
+					if s.objects[text(o["_subscription"])]["status"] == "canceled" { // tried on 2026-12-25
+						o["auto_advance"], o["next_payment_attempt"] = false, nil
+						return
+					}
+					s.takesMonth(o)
+				})
 			} else if next := whole(o["next_payment_attempt"]); o["status"] == "open" && next > 0 {
 				is(next, func() { s.tries(o) })
 			}
@@ -414,7 +473,7 @@ func (s *Stripe) turns(sub obj) {
 	s.setItems(sub, rows)
 	i := s.invoice(sub, "subscription_cycle", lines)
 	i["period_start"] = before
-	i["_then_says"] = obj{"number": i["number"], "hosted_invoice_url": i["hosted_invoice_url"], "invoice_pdf": i["invoice_pdf"], "ending_balance": i["ending_balance"], "next_payment_attempt": nil}
+	i["_then_says"] = obj{"number": i["number"], "hosted_invoice_url": i["hosted_invoice_url"], "invoice_pdf": i["invoice_pdf"], "next_payment_attempt": nil}
 	i["number"], i["hosted_invoice_url"], i["invoice_pdf"], i["ending_balance"], i["next_payment_attempt"] = nil, nil, nil, nil, s.now.Add(time.Hour).Unix()
 	i["status"], i["status_transitions"].(obj)["finalized_at"] = "draft", nil
 	s.tell("invoice.created", i)
@@ -460,6 +519,7 @@ func (s *Stripe) month(sub obj, rows []obj, from time.Time) (lines []obj) {
 func (s *Stripe) takesMonth(i obj) {
 	i["status"], i["status_transitions"].(obj)["finalized_at"] = "open", s.unix()
 	maps.Copy(i, i["_then_says"].(obj))
+	s.takesBalance(i)
 	s.tries(i)
 }
 
@@ -467,11 +527,11 @@ func (s *Stripe) takesMonth(i obj) {
 func (s *Stripe) tries(i obj) {
 	sub := s.objects[text(i["_subscription"])]
 	i["next_payment_attempt"] = nil
-	switch s.charges(i, s.objects[text(sub["default_payment_method"])], false) {
+	switch s.charges(i, s.cardOf(sub), false) {
 	case paid:
 		return
 	case refused:
-		n := whole(i["attempt_count"]) + 1
+		n := whole(i["attempt_count"]) + 1 // also without a card; whether it goes on trying then was not tried
 		if i["attempt_count"] = n; n < 4 {
 			i["next_payment_attempt"] = s.now.Add(46 * time.Hour).Unix()
 		}

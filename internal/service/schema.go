@@ -283,7 +283,10 @@ CREATE TABLE IF NOT EXISTS changes (
     page            TEXT NOT NULL,
     until           INTEGER NOT NULL,
     copied_at       INTEGER NOT NULL DEFAULT 0, -- when the copy was made that the row comes from
-    held            TEXT NOT NULL DEFAULT 'null' -- the prices that were paid when it was chosen
+    held            TEXT NOT NULL DEFAULT 'null', -- the prices that were paid when it was chosen
+    later           TEXT NOT NULL DEFAULT 'null', -- the prices wished from next_from on, as after
+    next_from       INTEGER NOT NULL DEFAULT 0, -- the 1st that later is for
+    subscription    TEXT NOT NULL DEFAULT '' -- whose mending it is; '' in older rows: of whichever stands
 );
 
 -- The extras that an owner stopped, by their products (changes.go): a stop is of the
@@ -360,6 +363,40 @@ CREATE TABLE IF NOT EXISTS limit_emails (
     settled         INTEGER NOT NULL DEFAULT 0, -- nothing more is to be sent
     sent            INTEGER NOT NULL DEFAULT 0, -- it was, or may have arrived
     PRIMARY KEY (organization_id, month, kind, bound, user_id)
+);
+
+-- A payment that is missing, while it is (missing.go). since is when it was first tried, or
+-- when a dispute began, and due when it is to be looked at again. tried is the card that the
+-- bank was last asked with, and refused_* the one that it first said no to.
+CREATE TABLE IF NOT EXISTS missing_payments (
+    organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+    subscription    TEXT NOT NULL,
+    since           INTEGER NOT NULL,
+    invoice         TEXT NOT NULL,
+    disputed        INTEGER NOT NULL,
+    confirm         INTEGER NOT NULL,
+    open_cents      INTEGER NOT NULL DEFAULT 0, -- what the open invoice is over
+    open_currency   TEXT NOT NULL DEFAULT '',
+    method          TEXT NOT NULL DEFAULT '', -- Stripe's id of the way of paying that is there now
+    tried           TEXT NOT NULL,
+    refused_kind    TEXT NOT NULL,
+    refused_brand   TEXT NOT NULL,
+    refused_last4   TEXT NOT NULL,
+    seventh         INTEGER NOT NULL DEFAULT 0, -- the try of the seventh day is done
+    ending          INTEGER NOT NULL DEFAULT 0, -- it is being ended for want of it
+    due             INTEGER NOT NULL DEFAULT 0
+);
+
+-- Which owner was told of which failed payment, as limit_emails does it.
+CREATE TABLE IF NOT EXISTS payment_emails (
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    since           INTEGER NOT NULL,
+    user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    claimed_until   TEXT NOT NULL DEFAULT '',
+    tries           INTEGER NOT NULL DEFAULT 0,
+    settled         INTEGER NOT NULL DEFAULT 0,
+    sent            INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (organization_id, since, user_id)
 );
 `
 
@@ -558,6 +595,9 @@ func migrate(tx *sql.Tx) error {
 		"ALTER TABLE extras ADD COLUMN place INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE extras ADD COLUMN on_sale INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE exports ADD COLUMN mail INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE changes ADD COLUMN later TEXT NOT NULL DEFAULT 'null'",
+		"ALTER TABLE changes ADD COLUMN next_from INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE changes ADD COLUMN subscription TEXT NOT NULL DEFAULT ''",
 	}, nil); err != nil {
 		return err
 	}

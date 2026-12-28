@@ -4,6 +4,7 @@ import { expect, navigations, notAsked, ofBilling, test as ofTheService, type Ho
 import { button, heading, main, rows, says } from './support/parts.ts';
 import { wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
 import { focused, tabInto } from './support/read.ts';
+import { asksStripe } from './support/service-pages.ts';
 import { adds, atStripe, leaves, pays, picks, sold, type AtStripe } from './support/stripe.ts';
 
 // Payment and invoices in a browser (T26 of phase 3; planning/design/batch-2 and batch-8, plan.billing.free, .extra and
@@ -192,6 +193,20 @@ const asksTheBank = async (page: Page, hosted: Hosted) => {
   await expect(atStripe(page, 'invoice')).toBeVisible();
 };
 
+test('PAY-AC29: all of the running month is paid back, and the page says that the plan is over', async ({ paying, stripe }) => {
+  const page = await paying();
+  const [one] = (await stripe.does('GET', 'invoices', 'limit', '10')).data;
+  const [through] = (await stripe.does('GET', 'invoice_payments', 'invoice', one.id)).data;
+  await stripe.does('POST', 'refunds', 'payment_intent', through.payment.payment_intent);
+  await asksStripe(page);
+  await says(page, 'Acme is on the Start plan.');
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page)).toContainText('paid back');
+  await expect(main(page).getByRole('link', { name: 'See plans' })).toBeVisible();
+  for (const gone of [cancel, keep, change]) await expect(button(page, gone)).toHaveCount(0);
+  expect(await atTheirs(stripe), 'nothing goes on at Stripe').toBeUndefined();
+});
+
 for (const [where, path] of Object.entries({ plan: '/admin/plan', payment: '/admin/plan/payment' })) {
   test(`PAY-AC13, design E33: the page of the ${where} shows by itself that the bank was answered in another tab, and takes nobody out of what they are at`, async ({ paying, stripe, hosted }) => {
     const page = await paying();
@@ -294,17 +309,14 @@ test('GRD-R11: every address and every sentence of payment and invoices is come 
   await expect(button(own, 'Keep my plan')).toHaveCount(0);
   await own.goto(payment);
 
-  // What became of each invoice: a part comes back, then all of it, one that the bank refused, and one that was closed.
+  // What became of each invoice: a part comes back, one that the bank refused, and one that was closed. All of it comes back
+  // below, once its month is over: all of the running one would end the plan.
   const paid = async () => (await stripe.does('GET', 'invoices', 'limit', '10')).data;
   const [one] = await paid();
   const [through] = (await stripe.does('GET', 'invoice_payments', 'invoice', one.id)).data;
   await stripe.does('POST', 'refunds', 'payment_intent', through.payment.payment_intent, 'amount', '300');
   await own.reload();
   await says(own, 'partly paid back');
-  await look(own);
-  await stripe.does('POST', 'refunds', 'payment_intent', through.payment.payment_intent);
-  await own.reload();
-  await expect(main(own)).not.toContainText('partly');
   await look(own);
   await button(own, change).click();
   await picks(own, 'the bank asks');
@@ -366,6 +378,10 @@ test('GRD-R11: every address and every sentence of payment and invoices is come 
     await own.goto(payment);
     return main(own).getByText('Open', { exact: true }).count();
   }, 'the bank was never answered, so the month is open').toBe(1);
+  await stripe.does('POST', 'refunds', 'payment_intent', through.payment.payment_intent);
+  await own.reload();
+  await expect(main(own)).not.toContainText('partly');
+  await expect(rows(own).filter({ hasText: 'paid back' })).toHaveCount(1);
   await look(own);
   await button(own, cancel).click();
   await own.getByRole('dialog').getByRole('button', { name: cancel, exact: true }).click();

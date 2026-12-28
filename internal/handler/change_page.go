@@ -109,5 +109,27 @@ type BillData struct {
 // BillRow is one invoice.
 type BillRow struct{ Date, Sum, State, File string }
 
+// FixData is what plan_fix.html is given: a payment that is missing (hosted.Organization.Fix).
+type FixData struct {
+	PageData
+	Heading, Says string
+	// Open and Card are what is owed and the card of the plan, "" where there is neither.
+	Open, Card string
+	// Press is the name of this page's press, so that two clicks ask the bank once.
+	Press string
+	// Pay says that there is something to pay, Same that the card there is can be tried
+	// again, and Confirm that the bank wants it confirmed.
+	Pay, Same, Confirm bool
+	Next               []FixStep
+}
+
+// FixStep is one line of what happens next.
+type FixStep struct{ Day, Says string }
+
+// OwedNotice is what every page says while a payment is missing, with the way to put it right.
+func OwedNotice(says, link, to string) map[string]any {
+	return map[string]any{"Kind": "info", "Icon": "receipt", "Text": says, "Link": to, "LinkText": link}
+}
+
 // SeePlans is what the button that leads to the plans says.
 func (BillData) SeePlans() string { return SeePlans }

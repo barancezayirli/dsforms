@@ -188,8 +188,8 @@ func NewBackground(o BackgroundOptions) *Background {
 		o.Uncounted = usualUncounted
 	}
 	b := &Background{now: func() time.Time { return o.Now().UTC() }, turns: broadcaster.NewTurns(o.AtOnce),
-		leaving: make(chan struct{}, 1),
-		freed:   make(chan struct{}, 1), told: make(chan struct{}, 1), senders: map[string]*broadcaster.Worker{}, sending: map[string]bool{}, failed: map[string]string{},
+		leaving: make(chan struct{}, 1), told: make(chan struct{}, 1),
+		freed: make(chan struct{}, 1), senders: map[string]*broadcaster.Worker{}, sending: map[string]bool{}, failed: map[string]string{},
 		looking: map[string]bool{}, deleting: map[string]bool{}, notes: map[string]*mailNote{}, awaited: map[string]chan struct{}{},
 		notices:       broadcaster.NewTurns(min(o.AtOnce, max(1, o.Orgs.Limit()/2))),
 		welcomes:      slowly(welcomesToOne, 24*time.Hour/welcomesToOne, o.Now, o.Work),
@@ -361,6 +361,23 @@ func (b *Background) Round(ctx context.Context) {
 	} else if err != nil {
 		log.Printf("night: %v", err)
 		return
+	}
+	// After Stripe was asked: no email says what was paid meanwhile.
+	if ctx.Err() == nil && b.o.Till != nil && b.o.Accounts != nil {
+		<-stripe
+		owed, err := b.o.Main.PaymentsOwed(store.SendTries - 1)
+		if err != nil {
+			log.Printf("night: %v", err)
+		}
+		for _, id := range owed {
+			told.Add(1)
+			b.o.Work.Go("", func() {
+				defer told.Done()
+				if err := b.tellPayments(ctx, id, store.SendTries-1); err != nil && ctx.Err() == nil {
+					log.Printf("night: emails of a payment of organization %s: %v", id, err)
+				}
+			})
+		}
 	}
 	if ctx.Err() == nil && deletes && b.o.Till != nil {
 		<-stripe

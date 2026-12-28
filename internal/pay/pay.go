@@ -132,6 +132,9 @@ type Subscription struct {
 	Waiting      *Waiting // a change that the bank wants confirmed
 	Open         *Invoice // one that is to be paid, and is none of Waiting
 	Card         Card
+	// Method is Stripe's id of that way of paying, by which another is told from it: two cards can
+	// look the same. It is on no page and in no log.
+	Method string
 	// Payments are the last ones, the newest first, and behind them each earlier one that was
 	// paid back or disputed, however long ago.
 	Payments []Payment
@@ -150,15 +153,32 @@ type Card struct{ Kind, Brand, Last4 string }
 
 // Payment is one invoice that was paid, with what became of its money.
 type Payment struct {
-	Invoice  string
-	At       time.Time
-	Prices   []Price   // what it was for
-	Change   bool      // a change in the middle of the month, and not the month itself
-	From     time.Time // the days it was for, as Stripe has them, whenever it was paid
-	Until    time.Time
-	Sum      Money
-	PaidBack Money
-	Disputed bool
+	Invoice string
+	At      time.Time
+	Prices  []Price   // what it was for: of a change only what it brought
+	Left    []Price   // of a change, what it took the place of, which Stripe credits on the same invoice
+	Change  bool      // a change in the middle of the month, and not the month itself
+	From    time.Time // the days it was for, as Stripe has them, whenever it was paid
+	Until   time.Time
+	Sum     Money
+	// Charged is what the lines for the month itself asked for, with the tax that came on top:
+	// without what was carried over from before.
+	Charged int64
+	// ByCredit is how much of what was asked a credit paid, by lines or by the customer's balance.
+	ByCredit int64
+	// Ours is how much of PaidBack we gave back since it was beyond what should have been charged.
+	// That ends nothing, also where it is all that was paid.
+	Ours int64
+	// ToBalance is how much we gave back onto the customer's balance, where a credit had paid what
+	// was beyond. It is not in PaidBack, which is of the card.
+	ToBalance int64
+	PaidBack  Money // also what the bank took back for good: all of it once a dispute is lost
+	// WentBack is when all of it had gone back, as Stripe says. It is zero where a part is left.
+	WentBack time.Time
+	// Disputed says that the bank has taken the money back until it is decided, and DisputedAt
+	// since when. One that is won is as if nothing had been.
+	Disputed   bool
+	DisputedAt time.Time
 }
 
 // Invoice is one sum that Stripe has asked for.
@@ -171,6 +191,12 @@ type Invoice struct {
 	Page, PDF  string // Stripe's
 	Tries      int
 	NextTry    time.Time // Stripe's own next one, zero where it has none
+	OpenSince  time.Time // when Stripe first tried to take it, about an hour after At for a month
+	Confirm    bool      // open, and the bank waits for it to be confirmed; of Subscription.Open alone
+	// Refused is what the bank last said no to for it, and RefusedMethod Stripe's id of that way
+	// of paying: of Subscription.Open alone, and zero where none was refused or it isn't known.
+	Refused       Card
+	RefusedMethod string
 }
 
 // InvoiceState is how an invoice stands.

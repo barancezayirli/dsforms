@@ -204,8 +204,16 @@ func (b *Background) endAtStripe(ctx context.Context, one service.Deleted) (othe
 			}
 		}
 	}
+	// One that was being ended for want of a payment has more to do than its end.
+	kept, err := b.o.Main.Missing(one.ID)
+	if err != nil {
+		return nil, err
+	}
+	if kept.Ending && !slices.Contains(all, kept.Subscription) {
+		all = append(all, kept.Subscription)
+	}
 	for _, id := range all {
-		if err := b.endSubscription(ctx, "delete-"+one.ID, id); err != nil {
+		if err := b.endDeleted(ctx, one.ID, id, kept); err != nil {
 			return nil, err
 		}
 	}
@@ -213,6 +221,36 @@ func (b *Background) endAtStripe(ctx context.Context, one service.Deleted) (othe
 		b.endForNobody(ctx)
 	}
 	return others, nil
+}
+
+// endDeleted ends one subscription of an organization that is being deleted, with what is to be
+// done about money first: where it was being ended for want of a payment, or all of its month went
+// back, what was paid since goes back too. Its open bill is closed. What Stripe doesn't take yet
+// keeps the organization here, and the next start or night goes on with it.
+func (b *Background) endDeleted(ctx context.Context, organization, id string, kept service.Missing) error {
+	since := time.Time{}
+	if kept.Ending && kept.Subscription == id {
+		since = kept.Since
+	} else {
+		sub, err := b.o.Till.Subscription(ctx, id)
+		if errors.Is(err, pay.ErrMissing) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if month, is := pay.MonthGone(sub, b.now()); is {
+			since = month.At
+			// Noted before anything is ended: the month may be told apart no longer later.
+			if err := b.o.Main.MissingGone(organization, id, since); err != nil {
+				return err
+			}
+		}
+	}
+	if !since.IsZero() {
+		return b.giveBackLate(ctx, organization, service.Missing{Subscription: id, Since: since})
+	}
+	return b.endSubscription(ctx, "delete-"+organization, organization, id)
 }
 
 // pageLives is the longest that a payment page can be paid after its way was kept, where no
@@ -288,15 +326,22 @@ func otherEmail(s pay.Subscription) email {
 		"", "", "Its id at Stripe: "+s.ID+", for the organization "+sender.OneLine(s.Organization, sender.BreaksOrTurns))
 }
 
-// endSubscription ends one now. One that Stripe has as ended is done, also one that never began
-// and so can't be cancelled, and one that Stripe doesn't have at all.
-func (b *Background) endSubscription(ctx context.Context, key, subscription string) error {
+// endSubscription ends one now, and closes what it owes. One that Stripe has as ended with nothing
+// open is done, also one that never began and so can't be cancelled, and one that Stripe doesn't
+// have at all. A bill that Stripe refuses for good to close is left to whoever runs the service.
+// organization is "" where it is nobody's.
+func (b *Background) endSubscription(ctx context.Context, key, organization, subscription string) error {
 	err := b.o.Till.EndNow(ctx, key, subscription)
 	if err == nil || errors.Is(err, pay.ErrMissing) {
 		return nil
 	}
 	if s, read := b.o.Till.Subscription(ctx, subscription); read == nil && s.State == pay.Ended {
-		return nil
+		switch {
+		case s.Open == nil:
+			return nil
+		case refused(err):
+			return b.leaveToRunner(organization, subscription, billLeftOpen)
+		}
 	}
-	return fmt.Errorf("end the subscription %s: %w", subscription, err)
+	return fmt.Errorf("end a subscription: %w", err)
 }

@@ -162,6 +162,7 @@ type told struct {
 	Method   string
 	Path     string
 	Form     []string
+	Customer string
 	Match    string
 	How      string
 	To       string
@@ -210,6 +211,9 @@ func (a *account) isTold(w http.ResponseWriter, r *http.Request) {
 		a.ahead = time.Duration(want.Ahead) * time.Second
 		a.clock.Unlock()
 		a.moves()
+		says(w, true)
+	case "removes":
+		a.stripe.Removes(want.Customer)
 		says(w, true)
 	case "asked":
 		out := []string{}

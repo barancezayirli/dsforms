@@ -106,7 +106,7 @@ func (o *Organization) Billing(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	d.PageData = o.Shell(w, r, "Plan", "plan")
+	d.PageData = o.knowing(t.standing).Shell(w, r, "Plan", "plan")
 	o.Render(w, "plan_billing.html", d)
 }
 
@@ -326,13 +326,13 @@ func (o *Organization) payer(w http.ResponseWriter, r *http.Request) (standing p
 	return standing, false
 }
 
-// inTurn takes the turn for a press of the page of payment, and asks in it what the front door
-// asked (payTurn). ok is false where the answer is given.
-func (o *Organization) inTurn(ctx context.Context, w http.ResponseWriter, r *http.Request) (release func(), ok bool) {
+// inTurn takes the turn for a press that asks no look first, and asks in it what the front door
+// asked (payTurn). Where ok is false the answer is given: without the turn it goes back to page.
+func (o *Organization) inTurn(ctx context.Context, w http.ResponseWriter, r *http.Request, page string) (release func(), ok bool) {
 	release, err := o.payTurn(ctx, r, o.Behind.till.looks, nil)
 	switch {
 	case errors.Is(err, errNoTurn):
-		o.back(w, r, o.billingPage(), "error", couldNotBe)
+		o.back(w, r, page, "error", couldNotBe)
 	case err != nil:
 		o.failed(w, r, err)
 	default:
@@ -345,7 +345,7 @@ func (o *Organization) inTurn(ctx context.Context, w http.ResponseWriter, r *htt
 func (o *Organization) BillCard(w http.ResponseWriter, r *http.Request) {
 	ctx, done := o.forStripe(r, payTime)
 	defer done()
-	release, ok := o.inTurn(ctx, w, r)
+	release, ok := o.inTurn(ctx, w, r, o.billingPage())
 	defer release()
 	if !ok {
 		return
@@ -355,6 +355,11 @@ func (o *Organization) BillCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	url, err := o.till().CardPage(ctx, standing.Customer, strings.TrimRight(o.BaseURL, "/")+o.billingPage()+"?from="+fromCard)
+	// Stripe was asked: whatever it answered, it is to whoever may still have it.
+	r, ok = o.anew(w, r, roles.ChangePlan)
+	if !ok {
+		return
+	}
 	if err != nil {
 		o.unanswered("the page of the card", err)
 		o.back(w, r, o.billingPage(), "error", "The payment page does not open right now. Try again in a few minutes.")
@@ -367,7 +372,7 @@ func (o *Organization) BillCard(w http.ResponseWriter, r *http.Request) {
 func (o *Organization) SendReceipts(w http.ResponseWriter, r *http.Request) {
 	ctx, done := o.forStripe(r, payTime)
 	defer done()
-	release, ok := o.inTurn(ctx, w, r)
+	release, ok := o.inTurn(ctx, w, r, o.billingPage())
 	defer release()
 	if !ok {
 		return
@@ -407,7 +412,7 @@ func (o *Organization) Cancel(w http.ResponseWriter, r *http.Request) {
 			to()
 			return
 		}
-		o.ask(w, r, "Plan", "plan", handler.AskData{Question: o.cancelQuestion(t, handler.Isolate(organization.Name)),
+		o.knowing(t.standing).ask(w, r, "Plan", "plan", handler.AskData{Question: o.cancelQuestion(t, handler.Isolate(organization.Name)),
 			Below: "plan/cancel", Back: "plan/payment"})
 		return
 	}

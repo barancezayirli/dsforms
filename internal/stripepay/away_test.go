@@ -664,7 +664,8 @@ func TestARequestThatIsWrongSaysWhere(t *testing.T) { // PAY-AC10, PAY-R15, revi
 }
 
 // TestWhatIsMissingBesideIsNamedInTheLog: a price that is gone is still "away" to whoever asks,
-// but "answer 400" alone would tell nobody which one to look for.
+// but "answer 400" alone would tell nobody which one to look for. The change itself is the one
+// request where no field is named for another reason: there is no card (card_removed_test.go).
 func TestWhatIsMissingBesideIsNamedInTheLog(t *testing.T) { // PAY-AC10, PAY-R15
 	t.Parallel()
 	missing := func(param string) *http.Response {
@@ -697,6 +698,12 @@ func TestWhatIsMissingBesideIsNamedInTheLog(t *testing.T) { // PAY-AC10, PAY-R15
 							return missing(param), nil, n > first
 						})
 						got, err := one.do(t.Context(), s)
+						if param == "" && asked.Method == http.MethodPost && asked.URL.Path == "/v1/subscriptions/"+s.subscription {
+							if err != nil || !reflect.DeepEqual(got, pay.Result{Outcome: pay.Refused}) {
+								t.Errorf("it says %+v, %v, want that it is refused", got, err)
+							}
+							return
+						}
 						if !errors.Is(err, pay.ErrAway) || errors.Is(err, pay.ErrMissing) || errors.Is(err, pay.ErrRequest) || !reflect.ValueOf(got).IsZero() {
 							t.Fatalf("it says %+v, %v, want that Stripe is away", got, err)
 						}

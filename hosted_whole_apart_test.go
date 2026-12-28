@@ -188,7 +188,7 @@ func TestAServiceThatSellsNothingHasNoAddressOfPaying(t *testing.T) { // PAY-R24
 	for _, name := range all { // each is there with Stripe, or this tests nothing
 		if method, path, _ := strings.Cut(name, " "); method == "GET" && strings.HasPrefix(path, "/admin") && !strings.HasSuffix(path, "/any") {
 			want := http.StatusOK
-			if strings.HasPrefix(path, "/admin"+invoicesAt) { // which leads on to the file
+			if strings.HasPrefix(path, "/admin"+invoicesAt) || path == "/admin"+fixAt { // which leads on to the file, and where nothing is missing to the payments
 				want = http.StatusSeeOther
 			}
 			must(t, c.owner().get(rootOf(c.acme)+path), want)

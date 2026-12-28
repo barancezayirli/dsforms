@@ -58,6 +58,8 @@ var needNoQuestion = map[string]string{
 	"base.html *":                         "to confirm a payment leads to the page where the bank is answered, and changes nothing by itself",
 	"plan_change.html *":                  "the page is the question: upgrade and pay the sum that it names, use another card, or cancel",
 	"plan_down.html *":                    "the page is the question: go down on the day that it names, or keep the plan",
+	"/admin/plan/fix":                     "takes the payment that is open, whose sum stands beside the button",
+	"/admin/plan/fix/card":                "leads to Stripe's page of the card, which changes nothing until it is saved there",
 	"plan_extra.html *":                   "the page is the question: add the extra and pay the sum that it names, keep what there is, use another card, or cancel",
 	"parts.html *":                        "\"Keep it\" takes back that an extra stops, which can be stopped again",
 	"/admin/organizations/new":            "adds an organization, and loses nothing",

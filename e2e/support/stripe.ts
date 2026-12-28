@@ -44,6 +44,8 @@ export interface AtStripe {
   /** Has what matches go wrong until it is mended: "* *" is all, "POST /v1/checkout/sessions" one thing. */
   breaks(match: string, how: 'away' | 'fails' | 'busy'): Promise<void>;
   mends(match: string): Promise<void>;
+  /** Takes the card of the one who pays away, as Stripe does when somebody removes it. */
+  removesTheCard(): Promise<void>;
   /** What the service has asked so far: "POST /v1/customers". */
   asked(): Promise<string[]>;
   /** Tells the service all its news, as Stripe does soon after something happened. It tells nothing by itself. */
@@ -90,6 +92,10 @@ export async function startStripe(sells: Sold): Promise<AtStripe> {
     },
     breaks: async (match, how) => void (await asks(name, { do: 'breaks', match, how })),
     mends: async (match) => void (await asks(name, { do: 'mends', match })),
+    removesTheCard: async () => {
+      const [who] = (await does('GET', 'subscriptions', 'limit', '10')).data;
+      await asks(name, { do: 'removes', customer: who.customer });
+    },
     asked: () => asks(name, { do: 'asked' }),
     tells: async ({ url }) => void (await asks(name, { do: 'tells', to: `${url}/stripe/news` })),
     ends: async () => {
@@ -114,11 +120,11 @@ export const cents = (words: string) => Math.round(Number.parseFloat(words.match
 /** The sums that were paid, the oldest first. */
 export const paid = async (stripe: AtStripe): Promise<number[]> => (await stripe.does('GET', 'invoices', 'limit', '10', 'status', 'paid')).data.map((one: { total: number }) => one.total).reverse();
 
-const cards = { 'is charged': '4242', 'is refused': '0341', 'the bank asks': '3184', 'is none, but Link': 'link' };
+const cards = { 'is charged': '4242', 'is refused': '0341', 'the bank asks': '3184', 'is none, but Link': 'link', 'is Link, and refused': 'link-poor', 'is disputed': '0259' };
 
-/** Pays on the payment page that is open. With a card that is charged, Stripe leads back to the service. An open invoice leads nowhere. */
-export async function pays(page: Page, how: keyof typeof cards = 'is charged', on: 'payment' | 'invoice' = 'payment'): Promise<void> {
-  await expect(atStripe(page, on)).toBeVisible();
+/** Pays on the payment page that is open, or on that of an invoice; `on` says which of the two it has to be. From the first one Stripe leads back to the service. */
+export async function pays(page: Page, how: keyof typeof cards = 'is charged', on?: 'payment' | 'invoice'): Promise<void> {
+  await expect(on ? atStripe(page, on) : atStripe(page).or(atStripe(page, 'invoice'))).toBeVisible();
   await page.getByLabel('Card').selectOption(cards[how]);
   await page.getByRole('button', { name: 'Pay', exact: true }).click();
 }
@@ -131,14 +137,6 @@ export async function picks(page: Page, how: keyof typeof cards): Promise<void> 
   await expect(page.getByRole('status')).toContainText('saved');
 }
 
-/** Only adds a card there, as whoever doesn't choose it for the plan does: the old one goes on paying. */
-export async function adds(page: Page, how: keyof typeof cards): Promise<void> {
-  await expect(atStripe(page, 'card')).toBeVisible();
-  await page.getByLabel('Card').selectOption(cards[how]);
-  await page.getByRole('button', { name: 'Only add it', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('still paid with the other one');
-}
-
 /** Has the one who pays, pay with another card from now on, in a tab of its own. */
 export async function paysWith(page: Page, stripe: AtStripe, how: keyof typeof cards): Promise<void> {
   const [who] = (await stripe.does('GET', 'subscriptions', 'limit', '10')).data;
@@ -148,6 +146,14 @@ export async function paysWith(page: Page, stripe: AtStripe, how: keyof typeof c
   await tab.goto(url);
   await picks(tab, how);
   await tab.close();
+}
+
+/** Only adds a card there, as whoever doesn't choose it for the plan does: the old one goes on paying. */
+export async function adds(page: Page, how: keyof typeof cards): Promise<void> {
+  await expect(atStripe(page, 'card')).toBeVisible();
+  await page.getByLabel('Card').selectOption(cards[how]);
+  await page.getByRole('button', { name: 'Only add it', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('still paid with the other one');
 }
 
 /** Answers the bank, after `pays(page, 'the bank asks')`. */

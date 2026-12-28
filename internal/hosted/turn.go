@@ -68,7 +68,7 @@ func dearer(these, those []pay.Price) bool {
 // pending says that something that was chosen is still to be asked of Stripe.
 func pending(c service.PaidChange) bool {
 	switch c.Kind {
-	case service.ChangeLate, service.ChangeOwed, service.ChangeRefused, service.ChangeUnread, service.ChangeDenied:
+	case service.ChangeLate, service.ChangeOwed, service.ChangeRefused, service.ChangeUnread, service.ChangeDenied, service.ChangeBack, service.ChangeHeld:
 		return false
 	}
 	return c.Key != ""
