@@ -60,6 +60,91 @@ func TestTheSameCardIsRefusedAgain(t *testing.T) { // PAY-AC28, PAY-R14, plan.fa
 	}
 }
 
+// TestTheNewCardIsRefusedToo: whoever chose it at Stripe reads once, when they are back, that the bank said no again,
+// also where the news of the card was first. The page then names that card, with the day on which it was refused.
+func TestTheNewCardIsRefusedToo(t *testing.T) { // PAY-AC26, PAY-AC28, PAY-R14, plan.failed.pay, Q1
+	t.Parallel()
+	for name, card := range map[string]stripetest.Card{"too little money": stripetest.Poor, "a card that has run out": stripetest.Expired, "a reason that has no word yet": stripetest.Strange} {
+		for _, how := range []string{"owner first", "news first", "at once"} {
+			t.Run(name+", "+how, func(t *testing.T) {
+				t.Parallel()
+				c, ada := aFailedOne(t, stripetest.Refused, "small")
+				mia := c.anotherForYears()
+				c.goesTo(utc(time.February, 5, 12, 0))
+				page, back := c.toAnotherCard(ada)
+				before := c.tries()
+				c.stripe.Picks(page, card)
+				comes := func() answer { return ada.get(strings.TrimPrefix(back, c.site)) }
+				var a answer
+				switch how {
+				case "owner first":
+					a = comes()
+				case "news first":
+					c.takesOver()
+					c.settled()
+					a = comes()
+				case "at once":
+					a = atOnce(comes, func() answer { c.takesOver(); return answer{} })[0]
+				}
+				a = plainly(must(t, ada.lands(a), http.StatusOK))
+				if a.path != ada.root+"/admin"+fixAt {
+					t.Errorf("design E11 refused, they end on %s", a.path)
+				}
+				saidOnce(t, "Q1 the new card", ada, a, refusedAgain)
+				c.settled()
+				says := "The bank said no to Visa ending in " + string(card) + " on February 5."
+				mainOf(a).saysAll(t, "Q1 the new card", says)
+				c.is("Q1 the card shown is", mainOf(a).said(t, "Card"), "Visa ending in "+string(card))
+				plainly(ada.lands(comes())).saysNone(t, "Q1 back a second time by the same link", refusedAgain)
+				if got := c.tries() - before; got != 1 {
+					t.Errorf("PAY-R14 the bank was asked %d times, want once", got)
+				}
+				other := c.fix(mia)
+				other.saysAll(t, "Q1 the other owner", says)
+				plainly(mia.at(fixAt)).saysNone(t, "Q1 the other owner, who pressed nothing", refusedAgain)
+
+				c.goesTo(utc(time.February, 6, 12, 0))
+				a = plainly(must(t, ada.lands(ada.press(c.fix(ada), sameCard, nil)), http.StatusOK))
+				saidOnce(t, "Q1 the new card a day later", ada, a, refusedAgain)
+				mainOf(a).saysAll(t, "Q1 the new card a day later", says)
+			})
+		}
+	}
+}
+
+// TestBackFromTheCardWithNothingRefused: the bank wasn't asked about a new card, wants a confirmation, or nobody knows
+// what it said.
+func TestBackFromTheCardWithNothingRefused(t *testing.T) { // PAY-AC26, PAY-AC28, PAY-R14, PAY-R16, design E11, E33, Q1
+	t.Parallel()
+	const ofTheFirst = "The bank said no to Visa ending in 0341 on February 1."
+	for what, one := range map[string]struct {
+		does func(c *counter, page string)
+		says []string
+	}{
+		"no other card was chosen, and ours was tried meanwhile": {func(c *counter, _ string) { c.goesTo(utc(time.February, 9, 12, 0)) }, []string{ofTheFirst}},
+		"a confirmation is wanted":                               {func(c *counter, page string) { c.stripe.Picks(page, stripetest.Asks) }, []string{"Your bank wants you to confirm the payment of February 1."}},
+		"Stripe can't be reached": {func(c *counter, page string) {
+			c.stripe.Picks(page, stripetest.Poor)
+			c.stripe.Breaks("POST /v1/invoices/*/pay", stripetest.Away)
+		}, []string{ofTheFirst, "right now"}},
+		"Stripe fails": {func(c *counter, page string) {
+			c.stripe.Picks(page, stripetest.Poor)
+			c.stripe.Breaks("POST /v1/invoices/*/pay", stripetest.Fails)
+		}, []string{ofTheFirst, "right now"}},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			c, ada := aFailedOne(t, stripetest.Refused, "small")
+			c.goesTo(utc(time.February, 5, 12, 0))
+			page, back := c.toAnotherCard(ada)
+			one.does(c, page)
+			a := c.comes(ada, back)
+			a.saysAll(t, "Q1 "+what, one.says...)
+			a.saysNone(t, "Q1 "+what, refusedAgain, "Nothing was charged")
+		})
+	}
+}
+
 // TestAPressThatArrivesTwiceSaysItOnce: two clicks, of which the browser shows what the last one leads to.
 func TestAPressThatArrivesTwiceSaysItOnce(t *testing.T) { // PAY-AC28, PAY-R14, plan.failed.pay, Q1
 	t.Parallel()
