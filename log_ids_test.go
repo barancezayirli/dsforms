@@ -148,8 +148,10 @@ func loggedInstall(t *testing.T, name string) *logged {
 	w.consent = v.get(w.app.question).buttonOf("Allow").values
 	w.consent.Set("scopes", "read")
 	w.consent.Set("action", "approve")
+	kept, q := dbfail.Keep(t, s.DB()), dbfail.Watch(t, s.DB())
+	q.OfTheRequestAlone() // what one leaves to the background may still go on as the next is counted
 	return &logged{twins: w, agent: token, under: func() {}, routes: slices.Sorted(maps.Keys(asksOf(t, r, ""))),
-		before: []*dbfail.Kept{dbfail.Keep(t, s.DB())}, watched: []*dbfail.Queries{dbfail.Watch(t, s.DB())}}
+		before: []*dbfail.Kept{kept}, watched: []*dbfail.Queries{q}}
 }
 
 // eachLogged does something with each kind of program, by itself: the log is one for all that run together.
@@ -404,7 +406,7 @@ func (w *logged) walksLogged(name, method string, c call, names map[string]bool)
 		req.Header.Set("Content-Type", urlencoded)
 		v := newVisitor(w.t, w)
 		v.hold(auth.CookieName, w.session)
-		v.send(req)
+		_ = v.send(req)
 	}, w.namesNone)
 }
 

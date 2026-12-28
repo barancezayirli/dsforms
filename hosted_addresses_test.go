@@ -216,7 +216,7 @@ func TestTheServiceLogsNoAddressOfAnAccount(t *testing.T) { // ORG-AC34, decided
 		{"the email to a new address", []string{hersNext, adas}, anyOfThese, func(_ *testing.T, b *breaking, begin func()) {
 			v := b.as(b.ada, b.acme)
 			begin()
-			v.asksForEmail(hersNext, theirPassphrase)
+			_ = v.asksForEmail(hersNext, theirPassphrase)
 		}, ada},
 		{"the email to an old address", []string{adas, hersNext}, anyOfThese, func(_ *testing.T, b *breaking, begin func()) {
 			v, link := b.aLink(b.box, service.ChangeEmail)

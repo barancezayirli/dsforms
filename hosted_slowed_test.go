@@ -65,7 +65,7 @@ func TestOneEmailIsTriedFromManyPlaces(t *testing.T) { // ORG-AC7, ORG-AC34
 	v.asksForReset(known).saysAll(t, "ORG-AC7", checkMail)
 	v.resets(linkIn(t, mailTo(t, box, known, 1)), hers).saysAll(t, "ORG-AC7", "Password saved")
 	for range aLot {
-		h.browser().signsIn(known, theirs)
+		_ = h.browser().signsIn(known, theirs)
 	}
 	if v.signsIn(known, hers); !reachesApp(v) {
 		t.Error("ORG-AC7 whoever has chosen a new password by email does not get in")

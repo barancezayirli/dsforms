@@ -61,6 +61,7 @@ test('ORG-AC12: the button that tries a chat address says to who became a member
   await page.goto(hosted.at('Acme', '/admin/forms/acme-form/edit'));
   await main(page).getByLabel('Webhook URL').fill('https://hooks.example.com/services/of-acme');
   await main(page).getByRole('button', { name: 'Save changes' }).click();
+  await expect(notices(page)).toHaveText([/Saved\./]);
   await page.goto(hosted.at('Acme', '/admin/forms/acme-form/edit'));
   hosted.becomes(mia, 'Acme', 'member');
   await page.getByRole('button', { name: 'Test webhook' }).click();

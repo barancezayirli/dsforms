@@ -57,7 +57,7 @@ func TestWithoutLimitsNothingComesIn(t *testing.T) { // ORG-AC19, ORG-AC29, E15
 							t.Errorf("it panics: %v", r)
 						}
 					}()
-					in.post(way.path, way.form)
+					_ = in.post(way.path, way.form) // a page, a word or a 500: what counts is what is there after it
 				}()
 				after := count()
 				if _, all := limits.(NoLimits); all {

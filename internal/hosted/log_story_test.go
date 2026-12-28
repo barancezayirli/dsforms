@@ -54,8 +54,7 @@ func TestTheLogOfAWholeStoryHasNoIdOfStripe(t *testing.T) { // PAY-R15, PAY-R16,
 		// page that was open still, twice.
 		s.cancelsIt(subscriptions[1])
 		turn()
-		s.must(r.deletes(1))
-		r.settled()
+		troubled("DELETE *", stripetest.Away, func() { s.must(r.deletes(1)); r.settled() })
 		s.stripe.Does("POST", "subscriptions/"+subscriptions[1], "cancel_at_period_end", "false")
 		s.paysWith(customers[0], stripetest.Refused)
 		s.paysWith(customers[2], stripetest.Disputed)

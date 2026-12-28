@@ -22,6 +22,7 @@ import (
 
 	"modernc.org/sqlite"
 
+	"github.com/barancezayirli/formward/internal/astcheck"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 )
 
@@ -33,6 +34,8 @@ var errRefused = errors.New(Word + ": the database can't be read")
 // Queries counts what is asked of one database, and refuses the ones it is told
 // to. A transaction counts as one: it is refused as a whole.
 type Queries struct {
+	t testing.TB
+
 	mu   sync.Mutex
 	n    int
 	fail func(n int) bool
@@ -195,7 +198,7 @@ func Watch(t testing.TB, db *sql.DB) *Queries {
 // folder that is. A query on a connection that is kept is not counted.
 func WatchFile(t testing.TB, path string) *Queries {
 	t.Helper()
-	q := &Queries{}
+	q := &Queries{t: t}
 	path = asSQLiteNamesIt(path)
 	watched.Store(path, q)
 	t.Cleanup(func() { watched.Delete(path) })
@@ -227,8 +230,19 @@ func (q *Queries) Waits() []int {
 }
 
 // During does one thing while the queries that fail says are refused, counted
-// from 1, and returns how many were asked. A nil fail refuses none.
+// from 1, and returns how many were asked. A nil fail refuses none. Where another refused none
+// either, the test fails, unless it looks at how many were asked: it tests less than it says.
 func (q *Queries) During(fail func(n int) bool, do func()) int {
+	refused := 0
+	if says := fail; says != nil {
+		fail = func(n int) bool { // which is asked by one query at a time
+			is := says(n)
+			if is {
+				refused++
+			}
+			return is
+		}
+	}
 	set := func(fail func(n int) bool) int {
 		q.mu.Lock()
 		defer q.mu.Unlock()
@@ -239,7 +253,11 @@ func (q *Queries) During(fail func(n int) bool, do func()) int {
 	}
 	set(fail)
 	do()
-	return set(nil)
+	asked := set(nil)
+	if fail != nil && refused == 0 {
+		astcheck.Seen(q.t, 0, "what was to be refused", fmt.Sprintf("is none of the %d queries that were asked", asked))
+	}
+	return asked
 }
 
 // Without does one thing while the first query of one who asks, as Who names them, is refused,

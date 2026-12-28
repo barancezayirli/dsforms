@@ -68,12 +68,14 @@ export async function untilTooMany(page: Page, to: string, form: Record<string, 
   throw new Error(`${to} was sent 50 times, and never too often`);
 }
 
-/** Sends an invite from the page for it. */
+/** Sends an invite from the page for it, and waits for the page that comes. */
 export async function invites(page: Page, hosted: Hosted, organization: string, email: string, role = 'Member') {
   await page.goto(hosted.at(organization, '/admin/members/invite'));
   await field(page, 'Email').fill(email);
   await main(page).getByText(role, { exact: true }).click();
+  const answered = page.waitForResponse((answer) => answer.request().method() === 'POST' && answer.request().isNavigationRequest());
   await button(page, 'Send invite').click();
+  await answered;
 }
 
 /** Says yes to the question over the page. */
