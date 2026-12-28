@@ -93,8 +93,8 @@ test.describe('ORG-AC33: every page of the hosted service, with names and emails
       if (file === 'account_state.html') expect.soft(ofRemoving.after.filter((one) => !seen.includes(one)), 'words of the page after an organization is deleted').toEqual([]);
       if (file === 'organization.html') {
         const says = wordsOfTheService(ofRemoving.sentences);
-        expect.soft(says, 'the search finds the sentences').toEqual(expect.arrayContaining(['This is not the name of the organization.', ...ofRemoving.after, ...ofRemoving.off]));
-        expect.soft(says.filter((one) => ![...ofRemoving.after, ...ofRemoving.off].includes(one) && !seen.includes(one)), 'sentences of the question in internal/hosted that no state on the list has').toEqual([]);
+        expect.soft(says, 'the search finds the sentences').toEqual(expect.arrayContaining(['This is not the name of the organization.', ...ofRemoving.after]));
+        expect.soft(says.filter((one) => !ofRemoving.after.includes(one) && !seen.includes(one)), 'sentences of the question in internal/hosted that no state on the list has').toEqual([]);
       }
       if (file === 'delete_fields.html') {
         const says = wordsOfTheService(ofDeleting.sentences);

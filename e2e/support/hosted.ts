@@ -312,8 +312,6 @@ export const ofRemoving = {
   sentences: (file: string) => /\/removing\w*\.go$/.test(file),
   /** Those of them that stand on the page after it. The others are the question's. */
   after: ['Deleted', 'is deleted', 'Its forms no longer accept messages. Your own account is still here.', 'Go on', 'Go to'],
-  /** Those that stand on the question where payments were switched off since something was paid (TestWithPaymentsOffWhoeverPaysIsToldWhatToDo). */
-  off: ["It can't be deleted here now", 'Write to', 'to have it deleted.'],
 };
 
 /** What only the hosted service has. The lists of an install leave these out (pages.spec.ts and no-script.spec.ts). */
