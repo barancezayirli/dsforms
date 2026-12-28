@@ -4,9 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -447,6 +449,19 @@ func (c *counter) asBefore(d *hostedDeps) {
 	}
 }
 
+// again is the same organization once more, for another test, with a Stripe, a folder and a mail server of its own. What
+// was made for the first one is not made anew.
+func (c *counter) again(t *testing.T) *counter {
+	t.Helper()
+	is := &counter{hosted: &hosted{t: t, two: c.two}, stripe: c.stripe.Copied(t), product: maps.Clone(c.product), price: maps.Clone(c.price)}
+	if c.letters != nil {
+		is.letters = postbox.Open(t)
+	}
+	is.clock.Store(c.clock.Load())
+	is.hosted = is.onAFolderLike(c.dir, is.asBefore)
+	return is
+}
+
 // ---- a program that is killed ----
 
 var errDead = errors.New("the program was killed")
@@ -470,6 +485,7 @@ type mortal struct {
 	ends  killing
 	asked int
 	dead  bool
+	from  string    // steps count from the first request like this one that was done, as path.Match takes it. "" for all
 	kept  string    // the folder at the last of the steps
 	steps []killing // those at which something is otherwise than at the one before
 }
@@ -506,7 +522,7 @@ func (m *mortal) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	m.asked++
 	at := killing{m.asked, false}
-	if m.writes() { // else it would leave what it left at the one before
+	if m.writes() && m.from == "" { // else it would leave what it left at the one before
 		m.steps = append(m.steps, at)
 	}
 	if m.dies(at) {
@@ -514,6 +530,12 @@ func (m *mortal) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	a, err := m.RoundTripper.RoundTrip(r)
 	if at.done = true; r.Method != http.MethodGet && r.URL.Path != "/v1/invoices/create_preview" {
+		if is, _ := path.Match(m.from, r.URL.Path); is {
+			m.from = ""
+		}
+		if m.from != "" {
+			return a, err
+		}
 		m.steps = append(m.steps, at)
 	}
 	if m.dies(at) && err == nil {
@@ -527,10 +549,17 @@ func (m *mortal) RoundTrip(r *http.Request) (*http.Response, error) {
 // Stripe and a folder of its own. after has the next start of it, on what it left.
 func killedAtEach(t *testing.T, makes func(t *testing.T) *counter, do func(c *counter), after func(c *counter)) {
 	t.Helper()
+	killedFrom(t, "", makes, do, after)
+}
+
+// killedFrom is killedAtEach for the steps after the first request like that one: what comes before it is the same as in
+// another test.
+func killedFrom(t *testing.T, from string, makes func(t *testing.T) *counter, do func(c *counter), after func(c *counter)) {
+	t.Helper()
 	lives := func(t *testing.T, ends killing) (steps []killing, next *counter) {
 		t.Helper()
 		c, left := makes(t), filepath.Join(t.TempDir(), "left")
-		m := &mortal{RoundTripper: c.stripe.Transport(), ends: ends, folder: c.dir, leaves: func() { c.must(os.CopyFS(left, os.DirFS(c.dir))) }}
+		m := &mortal{RoundTripper: c.stripe.Transport(), ends: ends, from: from, folder: c.dir, leaves: func() { c.must(os.CopyFS(left, os.DirFS(c.dir))) }}
 		c.startsAgain(func(d *hostedDeps) {
 			c.asBefore(d)
 			d.paidThrough(t, m)
@@ -558,7 +587,7 @@ func killedAtEach(t *testing.T, makes func(t *testing.T) *counter, do func(c *co
 		return nil, &counter{hosted: c.onAFolderLike(left, c.asBefore), stripe: c.stripe, product: c.product, price: c.price, letters: c.letters}
 	}
 	steps, _ := lives(t, killing{})
-	if len(steps) < 2 { // what one request does has one before it and one after
+	if len(steps) == 0 || from == "" && len(steps) < 2 { // what one request does has one before it and one after
 		t.Fatalf("the program has %d steps, so this tests nothing", len(steps))
 	}
 	for _, one := range steps {
