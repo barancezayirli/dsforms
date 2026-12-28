@@ -19,6 +19,7 @@ type Limits struct {
 	id    string
 	store *store.Store
 	work  *underway.Work
+	notes *underway.Work // of what notes a step in the main database
 	now   func() time.Time
 
 	copies underway.Latest[struct{}] // the months whose tally is waiting to be read
@@ -35,7 +36,7 @@ func NewLimits(main *service.Main, id string, s *store.Store, work *underway.Wor
 	if now == nil {
 		now = time.Now
 	}
-	return &Limits{main: main, id: id, store: s, work: work, now: now, reading: make(chan struct{}, 1)}
+	return &Limits{main: main, id: id, store: s, work: work, notes: work, now: now, reading: make(chan struct{}, 1)}
 }
 
 // inForce is what holds now. ok is false where that can't be read, which the log says.
@@ -68,7 +69,7 @@ func (l *Limits) allows(at time.Time, may plan.InForce) store.Allowance {
 // message: the night finds it.
 func (l *Limits) StepsDue(at time.Time) {
 	noted := make(chan struct{})
-	l.work.Go("", func() {
+	l.notes.Go("", func() {
 		defer close(noted)
 		if err := l.main.StepsDue(l.id, at); err != nil {
 			log.Printf("organization %s: %v", l.id, err)
