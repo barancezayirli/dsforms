@@ -23,11 +23,12 @@ Also yours: a store write for each section, added with every new Store method to
 - Words that are not drawn: "Type a name.", "A name has to be one line.", "The form uses this name itself.", "This is the name of the trap field.", "A form can have 50 fields.",
   "Choose at least one field.", "Real messages have a field with this name.", and those of the 422 (`form_fields_support_test.go:41`).
 - A hosted form's first strictness stays "Default · N"; an install has the drawn "As for every form". The question before deleting keeps its sentence of today; only the card has the drawn one.
-- A wrong address in Basics keeps "Type one email address."; "This is not an email address." is drawn. Say which.
+- A notify address that is none reads "This is not an email address.", and several "Type one email address.", in Basics and for a new form (one `checkForm`).
+- "Accept any field" is saved with mistakes in the rows too, and the stored list stays; a mistake in the trap is still refused.
 - The icon buttons of a row are 44 px high and wide on a phone, and an error has its sign (`every-page.spec.ts`): the rough build failed this, so these states are not proven green.
 
 ## Not tested
-- "No step" of a refused post: there are no steps before T32. Rows with mistakes while "any" is chosen: pick, keep the stored list.
+- "No step" of a refused post: there are no steps before T32. The title of the 422 page is not pinned, until the owner has said yes.
 - The whole root suite and the browser specs that name no form page were not run. The page of the 422 has no picture: the owner sees it first.
 
 ## Where T32 meets this at the merge

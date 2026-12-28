@@ -1276,7 +1276,7 @@ export const ofTheService: ServiceState[] = [
     name: `${name}, an address that is none`, template, who: owner, path: at(path), drawn: { not: `"${drawn}" with the error at the address alone` }, act: async ({ page }) => {
       await sends(page, { Name: 'Quotes', [press === 'Create form' ? 'Notify address' : 'Send an email to']: 'sales@lind' }, press);
       await isWrong(page, 1);
-      await says(page, 'Type one email address.');
+      await says(page, 'This is not an email address.');
     },
   })),
   // An address outside of the organization (T17): it says yes before a message goes to it.

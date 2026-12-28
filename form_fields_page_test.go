@@ -249,6 +249,24 @@ func TestFieldsThatCanNotBeSavedSaySoAtTheirRow(t *testing.T) { // ACT-AC23, ACT
 		t.Errorf("ACT-AC23 a kind that is none is kept: %+v, %v", got, err)
 	}
 
+	// While any field is accepted the rows are not looked at: the list stays the one that was saved.
+	for what, rows := range map[string][]aRow{
+		"no name": {{"", "text", false}, ok}, "a name twice": {ok, ok}, "a line break": {{"two\nlines", "text", false}},
+		"a name of our own": {{"_redirect", "text", true}}, "the trap's name": {ok, {"website", "text", false}}, "a 51st": list(51),
+	} {
+		where := "ACT-AC23 any field, with a mistake in the rows, " + what
+		choose(t, s, "f1", usualTrap, needed("kept", fields.Text))
+		a := v.post(theFields, typedFields(acceptsAny, "website", rows...))
+		if a.status != http.StatusFound {
+			t.Errorf("%s: %d %.300q, want it saved", where, a.status, mainOf(a).words)
+			continue
+		}
+		rulesAre(t, where, s, fields.Rules{Any: true, List: []fields.Field{needed("kept", fields.Text)}}, "website")
+		if _, _, shown := shownFields(t, must(t, v.get(a.to), http.StatusOK), theFields); !slices.Equal(shown, []aRow{{"kept", "text", true}}) {
+			t.Errorf("%s: the page has the rows %+v, want the saved one", where, shown)
+		}
+	}
+
 	for what, sent := range map[string]url.Values{
 		"50 fields": typedFields(acceptsList, "website", list(50)...),
 		"a trap that only a held message has filled in": typedFields(acceptsList, "fax", ok),

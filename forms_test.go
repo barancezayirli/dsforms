@@ -325,7 +325,7 @@ var wrongForms = []struct{ name, field, value, says string }{
 	{"a landing page that is a script", "redirect", "javascript:alert(1)", "Redirect must be a full http(s) URL or a path starting with /."},
 	{"a chat address that is no web address", "webhook_url", "ftp://hooks.example/x", "Webhook URL must use http or https."},
 	{"two notify addresses", "email_to", "a@x.example,b@x.example", oneAddress},
-	{"a notify address that is none", "email_to", "sales", oneAddress},
+	{"a notify address that is none", "email_to", "sales", isNoAddress},
 }
 
 // typed is what a person filled in: something of their own in every field, and
