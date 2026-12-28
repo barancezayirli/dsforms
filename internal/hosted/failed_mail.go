@@ -84,7 +84,7 @@ func failedEmail(organization string, what failure, fix string) email {
 	switch {
 	case what.disputed:
 		title, button = "Your payment is disputed", "See your payment"
-		says = "Your payment is disputed, and the bank has taken the money back until that is decided. "
+		says = "The payment of " + handler.Day(what.paid) + " is disputed, and the bank has taken the money back until that is decided. "
 	case what.confirm:
 		title = "Confirm your payment"
 		says = "Your bank wants you to confirm the payment. "
@@ -112,8 +112,9 @@ type failure struct {
 	card              pay.Card  // the one that the bank said no to
 	tries             time.Time // when we try again, zero once that is past
 	ends              time.Time
-	first             string // the name of the plan that they go to
-	lapses            lapses // where only a change is disputed, what goes in its place
+	first             string    // the name of the plan that they go to
+	lapses            lapses    // where only a change is disputed, what goes in its place
+	paid              time.Time // of a disputed one, the day of the payment
 }
 
 // refusedSays names how it was paid, where that is known.
@@ -144,6 +145,7 @@ func (b *Background) failureOf(organization string) (f failure, err error) {
 	}
 	f.disputed, f.confirm, f.card = kept.Disputed, kept.Confirm, kept.Refused
 	if f.disputed {
+		f.paid = disputedPayment(standing)
 		if f.lapses, err = b.lapsesOf(standing.Prices); err != nil {
 			return f, err
 		}

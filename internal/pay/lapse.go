@@ -81,15 +81,21 @@ func disputeRuns(s Subscription, asked time.Time) (out dispute) {
 	// The one that runs out first is first.
 	slices.SortStableFunc(open, func(a, b int) int { return s.Payments[a].DisputedAt.Compare(s.Payments[b].DisputedAt) })
 	day := func(i int) time.Time { return EndsUnpaid(s.Payments[i].DisputedAt).UTC().Truncate(24 * time.Hour) }
-	has, then := Due(s, asked), s
+	has, then, first := Due(s, asked), s, -1
 	for n, i := range open {
 		then = lost(then, i, s.Payments[i].DisputedAt)
+		if first < 0 {
+			first = i
+		}
 		if n+1 < len(open) && day(open[n+1]).Equal(day(i)) {
 			continue // the rest of the day
 		}
 		if after := Due(then, asked); !samePrices(has, after) {
-			return dispute{since: s.Payments[i].DisputedAt, paid: s.Payments[i].At, alone: true, without: after}
+			// The clock is that of the last of the day, so that nothing is told anew as the
+			// others run out; the payment that is named is that of the first.
+			return dispute{since: s.Payments[i].DisputedAt, paid: s.Payments[first].At, alone: true, without: after}
 		}
+		first = -1
 	}
 	return out
 }
