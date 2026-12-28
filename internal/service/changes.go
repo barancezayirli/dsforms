@@ -140,7 +140,7 @@ func (m *Main) KeepPaidChange(organization string, c PaidChange) error {
 		// One that is written again stays as old as it is, and one of the same kind keeps its gap.
 		var kind string
 		var chosen, tried, due, asked int64
-		switch err := tx.QueryRow("SELECT kind, chosen_at, tried, due, asked_at FROM changes WHERE organization_id = ? AND key = ? LIMIT 1", organization, c.Key).
+		switch err := tx.QueryRow("SELECT kind, chosen_at, tried, due, "+askedAt+" FROM changes WHERE organization_id = ? AND key = ? LIMIT 1", organization, c.Key).
 			Scan(&kind, &chosen, &tried, &due, &asked); {
 		case errors.Is(err, sql.ErrNoRows):
 			chosen = inNanos(m.now())
@@ -201,11 +201,14 @@ func (m *Main) PaidChangeOver(organization, key string) error {
 	return nil
 }
 
+// askedAt is when a row was chosen: a row without that was chosen when it was first kept.
+const askedAt = "CASE asked_at WHEN 0 THEN chosen_at ELSE asked_at END"
+
 // ChangeAsked is when the one with this key was chosen: it stays once Stripe has answered. Zero
 // where there is none such.
 func (m *Main) ChangeAsked(organization, key string) (time.Time, error) {
 	var at int64
-	err := m.db.QueryRow("SELECT asked_at FROM changes WHERE organization_id = ? AND key = ? LIMIT 1", organization, key).Scan(&at)
+	err := m.db.QueryRow("SELECT "+askedAt+" FROM changes WHERE organization_id = ? AND key = ? LIMIT 1", organization, key).Scan(&at)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return time.Time{}, fmt.Errorf("read when a change was chosen: %w", err)
 	}

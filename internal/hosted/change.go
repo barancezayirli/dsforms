@@ -394,9 +394,10 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 			}
 		}
 	}
-	// What puts something back is not out of date: it is over once Stripe has it as before, and
-	// nothing of it is left to go (putBack).
-	if !made && !mending(change) && b.outdated(change, sub) {
+	// What puts something back is over once Stripe has it as before and nothing of it is left to go
+	// (putBack), however long that takes. One out of a copy has the prices and the note of then,
+	// and is never done: undoPaidBack makes it anew from what there is now.
+	if ofCopy := mending(change) && !change.CopiedAt.IsZero(); ofCopy || !made && !mending(change) && b.outdated(change, sub) {
 		log.Printf("organization %s: a change of the plan out of a copy is dropped, since something newer may hold", organization)
 		return over()
 	}

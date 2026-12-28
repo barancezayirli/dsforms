@@ -367,6 +367,9 @@ func (b *Background) undoPaidBack(ctx context.Context, organization string, sub 
 		return err
 	}
 	change := current(kept, sub.ID)
+	if mending(change) && !change.CopiedAt.IsZero() {
+		change = service.PaidChange{} // out of a copy: nothing of it counts (finishOne)
+	}
 	// One that is being put back knows what was noted then, and gives back by that (putBack).
 	if change.Kind == service.ChangeBack {
 		return nil

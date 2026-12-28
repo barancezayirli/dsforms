@@ -47,7 +47,11 @@ func scanWatched(row dbconn.RowScanner) (w Watched, err error) {
 		return w, err
 	}
 	w.ChosenAt, w.Due = fromNanos(chosen), fromNanos(due)
-	return w, json.Unmarshal([]byte(text), &w.Change)
+	err = json.Unmarshal([]byte(text), &w.Change)
+	if w.Change.Asked.IsZero() {
+		w.Change.Asked = w.ChosenAt
+	}
+	return w, err
 }
 
 // LookedFor has a purchase be looked for again at due.

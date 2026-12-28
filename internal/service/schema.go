@@ -598,6 +598,10 @@ func migrate(tx *sql.Tx) error {
 	if _, err := tx.Exec(tables); err != nil {
 		return fmt.Errorf("run migrations: %w", err)
 	}
+	var asked bool
+	if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM pragma_table_info('changes') WHERE name = 'asked_at')").Scan(&asked); err != nil {
+		return err
+	}
 	if err := dbconn.Alter(tx, []string{
 		"ALTER TABLE addresses ADD COLUMN added_at DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00'",
 		"ALTER TABLE members ADD COLUMN used INTEGER NOT NULL DEFAULT 0",
@@ -629,6 +633,12 @@ func migrate(tx *sql.Tx) error {
 		"ALTER TABLE second_subscriptions ADD COLUMN due INTEGER NOT NULL DEFAULT 0",
 	}, nil); err != nil {
 		return err
+	}
+	// A row from before the column was chosen when it was first kept.
+	if !asked {
+		if _, err := tx.Exec("UPDATE changes SET asked_at = chosen_at"); err != nil {
+			return fmt.Errorf("note when what is changing was chosen: %w", err)
+		}
 	}
 	if err := keyChanges(tx); err != nil {
 		return fmt.Errorf("give each subscription its own change: %w", err)
