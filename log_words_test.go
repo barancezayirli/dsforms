@@ -134,7 +134,7 @@ var unreadable = map[string][2]string{
 func TestWhatWasTypedStandsInQuotesInTheLog(t *testing.T) { // ORG-AC34, decided at the end of phase 3
 	t.Parallel()
 	names, headers := namesRead(t), headersRead(t)
-	eachLogged(t, func(t *testing.T, w *logged) {
+	eachLogged(t, inFour, func(t *testing.T, w *logged) {
 		w.eachCall(func(name, method string, c call) { w.walksTyped(name, method, c, names, headers) })
 		if w.agent != "" {
 			for _, one := range toolsOf(t, w, w.agent) {
@@ -143,7 +143,7 @@ func TestWhatWasTypedStandsInQuotesInTheLog(t *testing.T) { // ORG-AC34, decided
 				}
 			}
 		}
-		if w.asked < 300 {
+		if w.asked < 300/w.of {
 			t.Errorf("only %d requests were made", w.asked)
 		}
 	})
@@ -281,7 +281,7 @@ func (w *logged) asVisitor(of, header, from string) (said string) {
 // address, and otherwise the same words for all that is none.
 func TestTheLogNamesAVisitorByAnAddress(t *testing.T) { // ORG-AC34, decided at the end of phase 3
 	t.Parallel()
-	eachLogged(t, func(t *testing.T, w *logged) {
+	eachLogged(t, nil, func(t *testing.T, w *logged) {
 		if w.agent == "" {
 			return // it has no form
 		}

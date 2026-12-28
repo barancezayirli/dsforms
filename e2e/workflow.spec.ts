@@ -147,14 +147,14 @@ function testProgram(dir: string, names: string[]): string {
   return join(dir, 'names.test');
 }
 
-test('T2-AC2, F5: the Go tests run in fifty-nine parts beside each other, and every test is in exactly one', async ({ scratch }) => {
+test('T2-AC2, F5: the Go tests run in sixty-four parts beside each other, and every test is in exactly one', async ({ scratch }) => {
   const [name] = jobsThatRun(goTests);
   const job = file.jobs[name];
   const steps = job.steps.filter((s) => goTests.test(s.run ?? ''));
   expect(steps.map((s) => linesOf(s.run!))).toEqual([['scripts/go-part.sh ${{ matrix.tests }}']]);
   const { tests, ...others } = job.strategy!.matrix;
   expect(others, 'nothing else makes parts').toEqual({});
-  expect(tests, 'forty more than run at once beside the browser job').toHaveLength(59);
+  expect(tests, 'forty-five more than run at once beside the browser job').toHaveLength(64);
   expect(job.strategy!['fail-fast'], 'a part that fails does not stop the others').toBe(false);
 
   // Each part's command, run by the shell as GitHub does. This `go` only writes down what it was asked for.
@@ -233,7 +233,7 @@ test('T15-AC1: GitHub holds every package to its minimum, by what all parts ran'
   const read = step(job, 'download-artifact');
   expect(read.with).toEqual({ pattern: 'counts-*', path: '${{ runner.temp }}/counts' });
   const folders = parts.strategy!.matrix.tests.map((_, part) => `$RUNNER_TEMP/counts/counts-${part}`);
-  expect(folders).toHaveLength(59);
+  expect(folders).toHaveLength(64);
   const judge = job.steps.filter((s) => s.run);
   expect(judge.map((s) => linesOf(s.run!))).toEqual([[
     `go tool covdata percent -i="${folders.join(',')}" > "$RUNNER_TEMP/percent.txt"`,

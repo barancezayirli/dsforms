@@ -68,11 +68,11 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
 
-  # In fifty-nine parts, by the names of the tests. 20 jobs run at once, of which the browser job is one
+  # In sixty-four parts, by the names of the tests. 20 jobs run at once, of which the browser job is one
   # and begins first, as it takes the longest; the others begin as places are free. Each pattern under
   # env has all names of the one before it, and a part takes what its pattern has and the one before has
-  # not, so a new test is in exactly one of them; the thirty-fourth part has every name that no pattern
-  # knows. The last twenty-five have the slow tests alone, by a chain of their own, which the twentieth
+  # not, so a new test is in exactly one of them; the thirty-ninth part has every name that no pattern
+  # knows. The last twenty-five have the slow tests alone, by a chain of their own, which the twenty-fifth
   # part leaves out: they have thousands of databases open and time what they see, or are the rest of a
   # table of which a few cells always run. What is checked once stands in the first part.
   #
@@ -80,9 +80,10 @@ jobs:
   # eight minutes, of which nearly two are there before the first test runs. One runner can take a good
   # quarter longer than another. When a part takes more than nine, they are cut anew: the log of each says
   # what its packages and its longest tests took there. Packages run beside each other and share the
-  # processors, so a part is as long as all that is in it. A table that is too long for one part is shared
-  # out (support.Share). The slow crowds of hosted_crowds_test.go compare how long visitors wait, so no
-  # slow test of another package stands beside them: those of one package wait for each other.
+  # processors, so a part is as long as all that is in it, and never shorter than a test that goes one step
+  # after another. A table that is too long for one part is shared out (support.Share). The slow crowds of
+  # hosted_crowds_test.go compare how long visitors wait, so no slow test of another package stands beside
+  # them: those of one package wait for each other.
   test:
     runs-on: ubuntu-latest
     strategy:
@@ -108,12 +109,12 @@ jobs:
           - '-run="$P17" -skip="$P16"'
           - '-run="$P18" -skip="$P17"'
           - '-run="$P19" -skip="$P18"'
-          - '-run="$P20" -skip="$P19|$SLOW"'
+          - '-run="$P20" -skip="$P19"'
           - '-run="$P21" -skip="$P20"'
           - '-run="$P22" -skip="$P21"'
           - '-run="$P23" -skip="$P22"'
           - '-run="$P24" -skip="$P23"'
-          - '-run="$P25" -skip="$P24"'
+          - '-run="$P25" -skip="$P24|$SLOW"'
           - '-run="$P26" -skip="$P25"'
           - '-run="$P27" -skip="$P26"'
           - '-run="$P28" -skip="$P27"'
@@ -122,7 +123,12 @@ jobs:
           - '-run="$P31" -skip="$P30"'
           - '-run="$P32" -skip="$P31"'
           - '-run="$P33" -skip="$P32"'
-          - '-skip="$P33"'
+          - '-run="$P34" -skip="$P33"'
+          - '-run="$P35" -skip="$P34"'
+          - '-run="$P36" -skip="$P35"'
+          - '-run="$P37" -skip="$P36"'
+          - '-run="$P38" -skip="$P37"'
+          - '-skip="$P38"'
           - '-run="$SLOW1"'
           - '-run="$SLOW2" -skip="$SLOW1"'
           - '-run="$SLOW3" -skip="$SLOW2"'
@@ -149,39 +155,44 @@ jobs:
           - '-run="$SLOW24" -skip="$SLOW23"'
           - '-run="$SLOW" -skip="$SLOW24"'
     env:
-      P1: '^TestA([AB]|Ca|Change([A-S]|ThatW))'
-      P2: '^TestA([AB]|C[a-p])'
-      P3: '^TestA[A-H]'
-      P4: '^TestA([A-K]|L[a-i]|Look[A-I])'
-      P5: '^TestA([A-M]|N[a-i]|NoteI)'
-      P6: '^TestA([A-M]|N[a-o])'
-      P7: '^TestA([A-N]|Pa)'
-      P8: '^TestA([A-N]|P[a-r])'
-      P9: '^TestA([A-R]|S[a-c])'
-      P10: '^TestA([A-V]|W[a-i])'
-      P11: '^TestA([A-Z]|[a-l]|n[A-E])'
-      P12: '^TestA'
-      P13: '^Test([A-D]|Ea)'
-      P14: '^Test[A-I]'
-      P15: '^Test([A-J]|KilledA(s|tEachStepOfA[A-M]))'
-      P16: '^Test([A-J]|KilledA)'
-      P17: '^Test[A-M]'
-      P18: '^Test([A-M]|N[a-i]|No[A-Za-r])'
-      P19: '^Test([A-R]|S[a-e])'
-      P20: '^Test([A-R]|S[a-s]|Stopped([AB]|Whe))'
-      P21: '^Test[A-S]'
-      P22: '^Test([A-S]|T[a-g]|The[A-L]|TheM[a-i])'
-      P23: '^Test([A-S]|T[a-g]|The[A-M])'
-      P24: '^Test([A-S]|T[a-g]|The[A-N])'
-      P25: '^Test([A-S]|T[a-g]|The[A-R])'
-      P26: '^Test([A-V]|WhatA[A-D])'
-      P27: '^Test([A-V]|What[A-H])'
-      P28: '^Test([A-V]|What([A-H]|Is[A-K]))'
-      P29: '^Test([A-V]|What[A-I])'
-      P30: '^Test([A-V]|What[A-T])'
-      P31: '^Test([A-V]|What([A-V]|Was[A-S]))'
-      P32: '^Test([A-V]|What[A-W])'
-      P33: '^Test([A-V]|What([A-W]|ever[A-I]))'
+      P1: '^TestA([AB]|Ca|Change[A-O])'
+      P2: '^TestA([AB]|C[a-h])'
+      P3: '^TestA([A-C]|Da)'
+      P4: '^TestA[A-F]'
+      P5: '^TestA([A-K]|L[a-h])'
+      P6: '^TestA([A-K]|L[a-h]|Lin(e|k[A-L]))'
+      P7: '^TestA([A-L]|M[a-i])'
+      P8: '^TestA([A-M]|N[a-i])'
+      P9: '^TestA([A-M]|N[a-o])'
+      P10: '^TestA([A-N]|Pa)'
+      P11: '^TestA([A-N]|P[a-r])'
+      P12: '^TestA([A-Q]|Re)'
+      P13: '^TestA([A-R]|S[a-t])'
+      P14: '^TestA([A-Z]|[a-e]|fterA)'
+      P15: '^TestA([A-Z]|[a-f])'
+      P16: '^TestA([A-Z]|[a-l]|nA|nE[a-m])'
+      P17: '^TestA([A-Z]|[a-l]|n[A-N])'
+      P18: '^Test[AB]'
+      P19: '^Test[A-E]'
+      P20: '^Test([A-J]|KilledA(s|tEachStepOfA[A-M]))'
+      P21: '^Test([A-J]|KilledA)'
+      P22: '^Test([A-M]|Na)'
+      P23: '^Test([A-M]|N[a-i]|No[A-W]|Nobody[A-I])'
+      P24: '^Test([A-N]|O[a-n])'
+      P25: '^Test([A-R]|S[a-s]|StoppedA)'
+      P26: '^Test([A-R]|S[a-s]|Stopped([AB]|Whe|WhileA))'
+      P27: '^Test([A-S]|T[a-g]|The([AB]|C[a-o]))'
+      P28: '^Test([A-S]|T[a-g]|The([A-L]|M[a-i]))'
+      P29: '^Test([A-S]|T[a-g]|The[A-M])'
+      P30: '^Test([A-S]|T[a-g]|The[A-R])'
+      P31: '^Test([A-S]|T[a-i])'
+      P32: '^Test([A-V]|What[A-G])'
+      P33: '^Test([A-V]|What([A-H]|Is[A-C]))'
+      P34: '^Test([A-V]|What([A-H]|Is[A-N]))'
+      P35: '^Test([A-V]|What[A-S])'
+      P36: '^Test([A-V]|What([A-V]|Was([A-O]|Pa)))'
+      P37: '^Test([A-V]|What([A-V]|Wa))'
+      P38: '^Test([A-V]|What([A-W]|ever([A-H]|Is[A-P])))'
       SLOW1: '^TestSlow_A([A-L]|MonthIsPaidOnceWhateverWas)'
       SLOW2: '^TestSlow_A[A-M]'
       SLOW3: '^TestSlow_A[A-R]'
@@ -192,20 +203,20 @@ jobs:
       SLOW8: '^TestSlow_([A-D]|Ea|EveryMonthIsPaidOnceWhateverWas)'
       SLOW9: '^TestSlow_[A-E]'
       SLOW10: '^TestSlow_([A-R]|StoppedWhere)'
-      SLOW11: '^TestSlow_[A-S]'
-      SLOW12: '^TestSlow_([A-S]|The)'
-      SLOW13: '^TestSlow_[A-T]'
-      SLOW14: '^TestSlow_([A-V]|WhatIsC)'
-      SLOW15: '^TestSlow_([A-V]|WhatIs([CS]|NotedAfterAPurchaseStays_1)|WhateverIsChosenInAMonth_1)'
-      SLOW16: '^TestSlow_([A-V]|WhatI|WhateverIsChosenInAMonth_[13])'
-      SLOW17: '^TestSlow_([A-V]|WhatI|WhateverIsChosen(I|AroundTheFirst_1))'
-      SLOW18: '^TestSlow_([A-V]|What(I|e)|WhileAPaymentIsMissing_1)'
-      SLOW19: '^TestSlow_([A-V]|What(I|e|StripeTookIsKeptHoweverItEnded_1)|WhileAPaymentIsMissing_1)'
-      SLOW20: '^TestSlow_([A-V]|What(I|e|StripeTookIsKeptHoweverItEnded_[12])|WhileAPaymentIsMissing_1)'
-      SLOW21: '^TestSlow_([A-V]|What|WhileAPaymentIsMissing_1)'
-      SLOW22: '^TestSlow_([A-V]|Wh)'
-      SLOW23: '^TestSlow_([A-V]|Wh|WithStripeAwayWhileAPaymentIsMissing_1)'
-      SLOW24: '^TestSlow_([A-V]|Wh|WithStripeAwayWhileAPaymentIsMissing_[12])'
+      SLOW11: '^TestSlow_([A-R]|StoppedWh(ere|ileAWishWaitsForT))'
+      SLOW12: '^TestSlow_[A-S]'
+      SLOW13: '^TestSlow_([A-S]|The)'
+      SLOW14: '^TestSlow_[A-T]'
+      SLOW15: '^TestSlow_([A-V]|WhatIsC)'
+      SLOW16: '^TestSlow_([A-V]|WhatIs([CS]|NotedAfterAPurchaseStays_1))'
+      SLOW17: '^TestSlow_([A-V]|WhatI|WhateverIsChosenInAMonth_3)'
+      SLOW18: '^TestSlow_([A-V]|WhatI|WhateverIsChosenInAMonth_[23]|WhateverIsChosenAroundTheFirst_1)'
+      SLOW19: '^TestSlow_([A-V]|What(I|e))'
+      SLOW20: '^TestSlow_([A-V]|What(I|e|StripeTookIsKeptHoweverItEnded_1))'
+      SLOW21: '^TestSlow_([A-V]|What(I|e|StripeTookIsKeptHoweverItEnded_[12]))'
+      SLOW22: '^TestSlow_([A-V]|What)'
+      SLOW23: '^TestSlow_([A-V]|What|WhileAPaymentIsMissing_[23])'
+      SLOW24: '^TestSlow_([A-V]|Wh|WithStripeAwayWhileAPaymentIsMissing_1)'
       SLOW: '^TestSlow_'
 
     steps:
@@ -277,5 +288,5 @@ jobs:
 
       - name: coverage of every package
         run: |
-          go tool covdata percent -i="$RUNNER_TEMP/counts/counts-0,$RUNNER_TEMP/counts/counts-1,$RUNNER_TEMP/counts/counts-2,$RUNNER_TEMP/counts/counts-3,$RUNNER_TEMP/counts/counts-4,$RUNNER_TEMP/counts/counts-5,$RUNNER_TEMP/counts/counts-6,$RUNNER_TEMP/counts/counts-7,$RUNNER_TEMP/counts/counts-8,$RUNNER_TEMP/counts/counts-9,$RUNNER_TEMP/counts/counts-10,$RUNNER_TEMP/counts/counts-11,$RUNNER_TEMP/counts/counts-12,$RUNNER_TEMP/counts/counts-13,$RUNNER_TEMP/counts/counts-14,$RUNNER_TEMP/counts/counts-15,$RUNNER_TEMP/counts/counts-16,$RUNNER_TEMP/counts/counts-17,$RUNNER_TEMP/counts/counts-18,$RUNNER_TEMP/counts/counts-19,$RUNNER_TEMP/counts/counts-20,$RUNNER_TEMP/counts/counts-21,$RUNNER_TEMP/counts/counts-22,$RUNNER_TEMP/counts/counts-23,$RUNNER_TEMP/counts/counts-24,$RUNNER_TEMP/counts/counts-25,$RUNNER_TEMP/counts/counts-26,$RUNNER_TEMP/counts/counts-27,$RUNNER_TEMP/counts/counts-28,$RUNNER_TEMP/counts/counts-29,$RUNNER_TEMP/counts/counts-30,$RUNNER_TEMP/counts/counts-31,$RUNNER_TEMP/counts/counts-32,$RUNNER_TEMP/counts/counts-33,$RUNNER_TEMP/counts/counts-34,$RUNNER_TEMP/counts/counts-35,$RUNNER_TEMP/counts/counts-36,$RUNNER_TEMP/counts/counts-37,$RUNNER_TEMP/counts/counts-38,$RUNNER_TEMP/counts/counts-39,$RUNNER_TEMP/counts/counts-40,$RUNNER_TEMP/counts/counts-41,$RUNNER_TEMP/counts/counts-42,$RUNNER_TEMP/counts/counts-43,$RUNNER_TEMP/counts/counts-44,$RUNNER_TEMP/counts/counts-45,$RUNNER_TEMP/counts/counts-46,$RUNNER_TEMP/counts/counts-47,$RUNNER_TEMP/counts/counts-48,$RUNNER_TEMP/counts/counts-49,$RUNNER_TEMP/counts/counts-50,$RUNNER_TEMP/counts/counts-51,$RUNNER_TEMP/counts/counts-52,$RUNNER_TEMP/counts/counts-53,$RUNNER_TEMP/counts/counts-54,$RUNNER_TEMP/counts/counts-55,$RUNNER_TEMP/counts/counts-56,$RUNNER_TEMP/counts/counts-57,$RUNNER_TEMP/counts/counts-58" > "$RUNNER_TEMP/percent.txt"
+          go tool covdata percent -i="$RUNNER_TEMP/counts/counts-0,$RUNNER_TEMP/counts/counts-1,$RUNNER_TEMP/counts/counts-2,$RUNNER_TEMP/counts/counts-3,$RUNNER_TEMP/counts/counts-4,$RUNNER_TEMP/counts/counts-5,$RUNNER_TEMP/counts/counts-6,$RUNNER_TEMP/counts/counts-7,$RUNNER_TEMP/counts/counts-8,$RUNNER_TEMP/counts/counts-9,$RUNNER_TEMP/counts/counts-10,$RUNNER_TEMP/counts/counts-11,$RUNNER_TEMP/counts/counts-12,$RUNNER_TEMP/counts/counts-13,$RUNNER_TEMP/counts/counts-14,$RUNNER_TEMP/counts/counts-15,$RUNNER_TEMP/counts/counts-16,$RUNNER_TEMP/counts/counts-17,$RUNNER_TEMP/counts/counts-18,$RUNNER_TEMP/counts/counts-19,$RUNNER_TEMP/counts/counts-20,$RUNNER_TEMP/counts/counts-21,$RUNNER_TEMP/counts/counts-22,$RUNNER_TEMP/counts/counts-23,$RUNNER_TEMP/counts/counts-24,$RUNNER_TEMP/counts/counts-25,$RUNNER_TEMP/counts/counts-26,$RUNNER_TEMP/counts/counts-27,$RUNNER_TEMP/counts/counts-28,$RUNNER_TEMP/counts/counts-29,$RUNNER_TEMP/counts/counts-30,$RUNNER_TEMP/counts/counts-31,$RUNNER_TEMP/counts/counts-32,$RUNNER_TEMP/counts/counts-33,$RUNNER_TEMP/counts/counts-34,$RUNNER_TEMP/counts/counts-35,$RUNNER_TEMP/counts/counts-36,$RUNNER_TEMP/counts/counts-37,$RUNNER_TEMP/counts/counts-38,$RUNNER_TEMP/counts/counts-39,$RUNNER_TEMP/counts/counts-40,$RUNNER_TEMP/counts/counts-41,$RUNNER_TEMP/counts/counts-42,$RUNNER_TEMP/counts/counts-43,$RUNNER_TEMP/counts/counts-44,$RUNNER_TEMP/counts/counts-45,$RUNNER_TEMP/counts/counts-46,$RUNNER_TEMP/counts/counts-47,$RUNNER_TEMP/counts/counts-48,$RUNNER_TEMP/counts/counts-49,$RUNNER_TEMP/counts/counts-50,$RUNNER_TEMP/counts/counts-51,$RUNNER_TEMP/counts/counts-52,$RUNNER_TEMP/counts/counts-53,$RUNNER_TEMP/counts/counts-54,$RUNNER_TEMP/counts/counts-55,$RUNNER_TEMP/counts/counts-56,$RUNNER_TEMP/counts/counts-57,$RUNNER_TEMP/counts/counts-58,$RUNNER_TEMP/counts/counts-59,$RUNNER_TEMP/counts/counts-60,$RUNNER_TEMP/counts/counts-61,$RUNNER_TEMP/counts/counts-62,$RUNNER_TEMP/counts/counts-63" > "$RUNNER_TEMP/percent.txt"
           scripts/cover.sh "$RUNNER_TEMP/percent.txt"

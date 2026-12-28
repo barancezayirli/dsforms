@@ -274,6 +274,25 @@ func (q *Queries) Without(who string, do func()) (met bool) {
 	return met
 }
 
+// WithoutAnother does one thing while the first of its queries that isn't in refused is refused, and notes it there. It says
+// whether there was one, so that called again and again it refuses each query once. A query is known by who asks, as Who
+// names them, and by how many of theirs came before: what goes on beside a request comes at another place each time, and
+// the n-th query is another one then.
+func (q *Queries) WithoutAnother(refused map[string]bool, do func()) (met bool) {
+	seen := map[string]int{}
+	q.During(func(int) bool {
+		who := q.who[len(q.who)-1]
+		seen[who]++
+		one := fmt.Sprint(who, ", ", seen[who])
+		if met || refused[one] {
+			return false
+		}
+		met, refused[one] = true, true
+		return true
+	}, do)
+	return met
+}
+
 // Who is who asked each query that the last During counted, in turn: the function and its line,
 // what that did it for, and whether it was beside the request. With it a test says why a number
 // is not as wanted.
@@ -520,7 +539,7 @@ func Keep(t testing.TB, db *sql.DB) *Kept {
 	})
 	path := fileOf(t, db)
 	// It has a cache of its own: what one cache shares it does not count.
-	own, err := sql.Open("sqlite", sqlfile.Address(path, "mode=ro"))
+	own, err := sql.Open("sqlite", sqlfile.Address(path, "mode=ro&cache=private"))
 	if err != nil {
 		t.Fatal(err)
 	}
