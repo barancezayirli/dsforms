@@ -46,7 +46,7 @@ func refusedBig(b *buyer) {
 
 // turnsUntil is the service by itself until a moment, with the night between, and gives when something was to
 // be noted. Its turns are the real ones in the last hour before the month turns, and a step apart until then.
-func (b *buyer) turnsUntil(at time.Time, step time.Duration, o *otherwise) (tried []time.Time) {
+func (b *buyer) turnsUntil(at time.Time, step time.Duration, tries func() int) (tried []time.Time) {
 	b.t.Helper()
 	night := b.nextNight()
 	for b.now().Before(at) {
@@ -57,18 +57,42 @@ func (b *buyer) turnsUntil(at time.Time, step time.Duration, o *otherwise) (trie
 		case b.now().Before(marchThe(31, 21, 0)):
 			long = 10 * time.Minute
 		}
-		before := o.times() // what a page still does in between counts too
+		before := tries() // what a page still does in between counts too
 		b.goes(min(long, at.Sub(b.now())))
 		if !b.now().Before(night) {
 			b.r.round()
 			night = night.AddDate(0, 0, 1)
 		}
 		b.r.catchesUp()
-		if o.times() > before {
+		if tries() > before {
 			tried = append(tried, b.now())
 		}
 	}
 	return tried
+}
+
+// isTriedUpToTheTurn fails where the tries since a moment are too far apart in the last twelve hours before the turn
+// of April 1. The turns of the service were a step apart until 09:00.
+func (b *buyer) isTriedUpToTheTurn(since time.Time, tried []time.Time, step time.Duration) {
+	b.t.Helper()
+	last := aprilThe(1, 10, 0).Add(-12 * time.Hour)
+	if since.After(last) {
+		last = since
+	}
+	for _, at := range tried {
+		if at.Before(last) {
+			continue
+		}
+		most := 5*time.Minute + step // the turn after it
+		if last.After(aprilThe(1, 9, 0)) {
+			most = 2 * often
+		}
+		if at.Sub(last) > most {
+			b.t.Errorf("phase 3 N1 between %v and %v it isn't tried, want at least every %v", last, at, most)
+			return
+		}
+		last = at
+	}
 }
 
 func TestWhatHasToBeThereBeforeTheTurnIsNotPutOffPastIt(t *testing.T) { // PAY-R8, PAY-R14, PAY-AC14, PAY-AC25, design E7, E30, phase 3 N1
@@ -112,27 +136,10 @@ func TestWhatHasToBeThereBeforeTheTurnIsNotPutOffPastIt(t *testing.T) { // PAY-R
 						t.Fatalf("what waits is %q after %d tries, and Stripe has %q, so this tests nothing", kind, o.times(), b.stripeHas())
 					}
 					had, since := b.paid(), b.now() // the press and its page have tried it until here
-					tried := b.turnsUntil(when.answers, when.step, o)
-					last := aprilThe(1, 10, 0).Add(-12 * time.Hour)
-					if since.After(last) {
-						last = since
-					}
-					for _, at := range append(tried, when.answers) {
-						if at.Before(last) {
-							continue
-						}
-						most := 5*time.Minute + when.step // the turn after it
-						if last.After(aprilThe(1, 9, 0)) {
-							most = 2 * often
-						}
-						if at.Sub(last) > most {
-							t.Errorf("phase 3 N1 between %v and %v it isn't tried, want at least every %v", last, at, most)
-							break
-						}
-						last = at
-					}
+					tried := b.turnsUntil(when.answers, when.step, o.times)
+					b.isTriedUpToTheTurn(since, append(tried, when.answers), when.step)
 					o.is(nil, false)
-					b.turnsUntil(aprilThe(1, 9, 59).Add(55*time.Second), often, o)
+					b.turnsUntil(aprilThe(1, 9, 59).Add(55*time.Second), often, o.times)
 					b.is("PAY-R8 before the month turns Stripe has", b.stripeHas(), one.by)
 					b.itIs(aprilThe(1, 12, 0))
 					b.lastsUntilDone()
