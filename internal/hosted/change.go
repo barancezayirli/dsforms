@@ -467,7 +467,10 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 	bought = bought || made
 	// Nothing but what the row knows is ever taken away for a purchase: anything else that is
 	// noted stays, by hand at Stripe or out of a copy, and so does the same noted since it was paid.
-	if change.Kind == service.ChangeMore && bought && !turned && has != nil && !sameNote(has, want) &&
+	// The prices of before the purchase, on a schedule from before it, are no choice: a refusal
+	// leaves such a one, of which only this month moves with a purchase. It goes with that.
+	leftOver := samePrices(has, change.Held) && !newer(sub.NotedAsked, asked)
+	if change.Kind == service.ChangeMore && bought && !turned && has != nil && !sameNote(has, want) && !leftOver &&
 		(!sameNote(has, change.Before) || newer(sub.NotedAsked, asked)) {
 		// What is newer stays. One that was chosen before the purchase was there, and keeps the
 		// plan of before it, is of its extras alone: it stays on the bigger plan.
