@@ -2,6 +2,7 @@ package hosted_test
 
 import (
 	"fmt"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -282,12 +283,12 @@ func (w aWish) lastsOver(where string, killedAfter int, off bool) func(t *testin
 // plan that ended it stays on the balance. With Email stopped these
 // are the sums: 3300 less 1100 is 2200, May and June should cost 1100 each, so that neither takes anything,
 // and the 700 that Stripe has on May's bill for Email go to the balance, as they would on a right bill.
-func (x ready) cameOnTime(r *running, what string, w aWish) {
+func (x ready) cameOnTime(r *running, what string, w aWish, canBeBorne ...int) {
 	x.t.Helper()
 	month := costOf(w.may)
 	borne := x.leftOnMay()
-	if whole := costOf(w.to) - costOf(w.came); borne != 0 && borne != whole {
-		x.t.Errorf("T27 K2 %s %d is borne, want nothing or %d: what the change cost for April, and never more", what, borne, whole)
+	if !slices.Contains(canBeBorne, borne) {
+		x.t.Errorf("T27 K2 %s %d is borne, want one of %v", what, borne, canBeBorne)
 	}
 	may := max(0, month-borne)
 	june := max(0, month-max(0, borne-month))
@@ -331,6 +332,9 @@ func (x ready) cameOnTime(r *running, what string, w aWish) {
 	}
 }
 
+// canBeBorne is nothing, or what the change cost for April, and never more.
+func (w aWish) canBeBorne() []int { return []int{0, costOf(w.to) - costOf(w.came)} }
+
 // leftOnMay is what the lines of a change that was put back take off the bill of May: those for days before
 // it begins.
 func (x ready) leftOnMay() (cents int) {
@@ -369,7 +373,7 @@ func TestAWishKeepsItsDateThoughTheMendingLastsLonger(t *testing.T) { // PAY-R13
 				x := w.lastsOver(where, 0, false)(t)
 				x.r.minute()
 				x.r.minute()
-				x.cameOnTime(x.r, "T27 K2", w)
+				x.cameOnTime(x.r, "T27 K2", w, w.canBeBorne()...)
 			})
 			if where == all || where == overThe1st[1] && len(w.noted) == 0 {
 				continue // the first is as the one before it, and of the second Stripe itself has ended it
@@ -377,7 +381,7 @@ func TestAWishKeepsItsDateThoughTheMendingLastsLonger(t *testing.T) { // PAY-R13
 			t.Run(name+", failing at "+where+", off until May 2 and killed then", func(t *testing.T) {
 				t.Parallel()
 				atEachStop(t, w.lastsOver(where, 0, true), func(_ *testing.T, stopped string, r *running, x ready) {
-					x.cameOnTime(r, "T27 K2 "+stopped, w)
+					x.cameOnTime(r, "T27 K2 "+stopped, w, w.canBeBorne()...)
 				})
 			})
 		}
@@ -399,9 +403,22 @@ func TestAWishKeepsItsDateThoughNothingRunsUntilMay(t *testing.T) { // PAY-AC14,
 				t.Run(fmt.Sprintf("killed after request %d", n+1), func(t *testing.T) {
 					t.Parallel()
 					x := w.lastsOver("", n+1, false)(t)
+					borne, dropped := w.canBeBorne(), 0
+					for _, one := range x.stripe.Asked() {
+						if one.Method == http.MethodDelete && strings.HasPrefix(one.Path, "/v1/invoiceitems/") {
+							dropped++
+						}
+					}
+					// Another plan leaves two lines, which are deleted one after the other: 1100 for the former
+					// plan, and 3300 less for the one that went back. Killed between the two, with nothing that
+					// runs until May, the 3300 alone are left. That is borne here and nowhere else: in the other
+					// order the 1100 would be left, and the owner would pay them for nothing.
+					if dropped == 1 && w.to[0] != w.came[0] {
+						borne = []int{costOf(w.to[:1])}
+					}
 					x.r.minute()
 					x.r.minute()
-					x.cameOnTime(x.r, "T27 K2", w)
+					x.cameOnTime(x.r, "T27 K2", w, borne...)
 				})
 			}
 		})

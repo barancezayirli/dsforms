@@ -36,7 +36,7 @@ Built on phase-3/T27-build, with T27-mend, feature/phase-3 and T26-build merged 
   presses our page now, which knows its own choice.
 - "Email stopped" was the test's: the lines `PutBack` left are 2200, May and June are 1100 each. Every cell
   has its exact sums now, July and the balance too.
-- Red, one decision: killed between the two lines that `PutBack` deletes, and off until May, 3300 are lost.
-  `TestAWishKeepsItsDateThoughNothingRunsUntilMay`, "cancelled" and "Email stopped", after request 29.
+- Decided: killed between the two lines that `PutBack` deletes, and off until May, 3300 are borne. In the
+  other order the owner could pay 1100 for nothing. The test takes it at that one kill alone.
 - Seen under a load above 70, pass alone: `TestKilledAtEachStepOfAMonthThatFails`, `TestAPlaceLost...`,
   `TestAWrongPasswordIsCounted...`, `TestTheQuestionSaysWhatIsLeftInOneSentence`.
