@@ -549,6 +549,38 @@ func TestABiggerPlanStaysOverASchedule(t *testing.T) { // PAY-AC13, PAY-AC14, PA
 	}
 }
 
+// TestWhatIsPaidStaysOverTheScheduleOfARefusal: a smaller plan was refused, and Stripe lets go of the schedule that was
+// made for it no more, which has this month and the next with the prices of before. A bigger plan is bought and holds on
+// the 1st too, or it couldn't be done and nothing is paid.
+func TestWhatIsPaidStaysOverTheScheduleOfARefusal(t *testing.T) { // PAY-AC13, PAY-R8, design E7, E30, Q7
+	t.Parallel()
+	const huge = 99000
+	c := aPayer(t, midMarch(), "big")
+	c.sellsHuge()
+	c.inStripe("POST", "products/"+c.product["small"], "tax_code", stripetest.Untaxed)
+	c.stripe.Breaks("POST /v1/subscription_schedules/*/release", stripetest.Refuses)
+	c.reads(down("small"), c.owner()).saysAll(t, "design E7 refused", couldNotBe)
+	c.settled()
+	c.notesNothing("refused,", "Big")
+	if c.subscription()["schedule"] == nil {
+		t.Fatal("Stripe has no schedule left, so this tests nothing")
+	}
+	had := len(c.billed())
+	a := c.reads(up("huge"), c.owner())
+	c.settled()
+	then, april := "Huge", int64(huge)
+	if strings.Contains(a.words, couldNotBe) {
+		then, april = "Big", 3300
+	}
+	c.is("PAY-AC13 then Stripe has", c.saidThere(), then)
+	if paid := len(c.billed()) > had; paid != (then == "Huge") {
+		t.Errorf("PAY-AC13 Stripe has %s, and that something was paid is %v", then, paid)
+	}
+	c.took(theFirst(13, 0), april)
+	c.is("PAY-AC14 on the 1st Stripe has", c.saidThere(), then)
+	c.agrees("PAY-AC14 on the 1st", c.owner())
+}
+
 // TestAnOrganizationIsDeletedOverASchedule, one that notes nothing or one that holds the end: it is cancelled first, its
 // subscription ends with it, and the 1st takes nothing.
 func TestAnOrganizationIsDeletedOverASchedule(t *testing.T) { // PAY-AC36, PAY-AC37, PAY-R21, Q7
