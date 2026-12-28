@@ -153,10 +153,12 @@ func (s *Store) DueRuns(now time.Time, after int) (runs []Run, last int, err err
 }
 
 // NextRun is when the next of the runs that wait is to be tried, which may be over, or when the
-// claim on it ends. waits is false when there is none.
+// claim on it ends. A confirmation of a sign-up that is owed and was never tried counts as such a
+// run; one that failed is the night's. waits is false when there is none.
 func (s *Store) NextRun() (at time.Time, waits bool, err error) {
 	var next sql.NullString
-	err = s.conn().QueryRow("SELECT MIN(max(not_before, claimed_until)) FROM runs INDEXED BY idx_runs_waiting WHERE state = 'waits'").Scan(&next)
+	err = s.conn().QueryRow("SELECT MIN(at) FROM (SELECT max(not_before, claimed_until) AS at FROM runs INDEXED BY idx_runs_waiting WHERE state = 'waits'" +
+		" UNION ALL SELECT sending_until FROM waitlist_entries WHERE " + entryOwed + " AND send_tries = 0)").Scan(&next)
 	if err != nil {
 		return time.Time{}, false, fmt.Errorf("next run: %w", err)
 	}

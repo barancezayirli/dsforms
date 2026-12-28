@@ -642,13 +642,29 @@ func (b *Background) tell(ctx context.Context, id string, tried int, count *hand
 	}
 	err := b.doSteps(ctx, in, mail, count, note, tried > 0)
 	if err == nil {
-		err = each(in, (*store.Store).OwedEntries, func(o *orgs.Org, entry string) error {
-			note(b.confirm(o, mail(), entry, tried, count))
-			return nil
-		})
+		err = b.welcome(in, mail, tried, count, note)
 	}
 	// Whatever ended the look, those that wait are told.
 	return errors.Join(err, b.tellWaiting(ctx, id, left, count), broken)
+}
+
+// welcome sends each confirmation of a sign-up that is owed and failed no more than tried
+// times. note hears what becomes of one that goes wrong.
+func (b *Background) welcome(in func(func(*orgs.Org) error) error, mail func() Outbox, tried int, count *handler.Count, note func(error)) error {
+	welcomed := false
+	err := each(in, (*store.Store).OwedEntries, func(o *orgs.Org, entry string) error {
+		welcomed = true
+		note(b.confirm(o, mail(), entry, tried, count))
+		return nil
+	})
+	if err != nil || !welcomed {
+		return err
+	}
+	// The note that was kept for them goes, once what became of each is written.
+	return in(func(o *orgs.Org) error {
+		b.stepsOver(o.ID, o.Store)
+		return nil
+	})
 }
 
 // notesSteps has l hold the note of steps of its organization for what is coming, a message,
@@ -864,7 +880,13 @@ func (b *Background) stepsOf(ctx context.Context, due service.DueNote) error {
 	mail := func() Outbox {
 		return b.noting(due.Organization, func(one handler.Waiting) { b.tellCounted(due.Organization, one) })
 	}
-	err := b.doSteps(ctx, in, mail, new(handler.Count), func(err error) { broken = errors.Join(broken, err) }, true)
+	note := func(err error) { broken = errors.Join(broken, err) }
+	err := b.doSteps(ctx, in, mail, new(handler.Count), note, true)
+	// A sign-up that was let in and not yet welcomed is noted as a step is. Only those that
+	// never failed: the others are the night's.
+	if err == nil {
+		err = b.welcome(in, mail, 0, new(handler.Count), note)
+	}
 	if err == nil {
 		err = in(func(o *orgs.Org) error {
 			at, waits, err := o.Store.NextRun()
