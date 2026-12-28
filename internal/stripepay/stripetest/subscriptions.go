@@ -168,6 +168,11 @@ func changeSubscription(r request) (any, *refusal) {
 		return nil, no
 	}
 	if sub["status"] == "canceled" {
+		if only := r.settings("metadata"); len(only) > 0 && len(only) == len(r.form) { // its own words, below
+			r.marks(sub)
+			s.tell("customer.subscription.updated", sub)
+			return sub, nil
+		}
 		return nil, refuse(400, "invalid_request_error", "invalid_canceled_subscription_fields", "A canceled subscription can only update its cancellation_details and metadata.")
 	}
 	if r.form.Has("cancel_at_period_end") {
