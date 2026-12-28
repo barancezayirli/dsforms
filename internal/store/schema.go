@@ -250,6 +250,7 @@ func runAlterMigrations(db *sql.DB) error {
 		// The oldest that wait, month by month (waiting_next.go).
 		"CREATE INDEX IF NOT EXISTS idx_submissions_waiting ON submissions(substr(waits_until, 1, 7), created_at) WHERE is_held = 2",
 		"CREATE INDEX IF NOT EXISTS idx_waitlist_entries_waiting ON waitlist_entries(substr(waits_until, 1, 7), created_at) WHERE waits_until <> ''",
+		"CREATE INDEX IF NOT EXISTS idx_waitlist_entries_owed ON waitlist_entries(confirm_owed) WHERE confirm_owed = 1",
 	}
 	return dbconn.Alter(db, alters, indexes)
 }
