@@ -65,7 +65,17 @@ func (s Standing) Over(now time.Time) bool {
 func Stands(s Subscription, asked time.Time) Standing { return stands(s, asked, Undone) }
 
 // StandsDue is Stands with what there should be (Due), which is what the service writes down.
-func StandsDue(s Subscription, asked time.Time) Standing { return stands(s, asked, Due) }
+// There what was noted for a 1st stays noted once it has begun, until Stripe has turned too: in
+// the hours between it is how one knows, also with Stripe away, that the new month is just
+// beginning.
+func StandsDue(s Subscription, asked time.Time) Standing {
+	out := stands(s, asked, Due)
+	next := turned(s.NextAt)
+	if (out.State == Active || out.State == Late) && out.NextAt.IsZero() && !next.IsZero() && !asked.Before(next) && asked.Before(s.PaidUntil) {
+		out.Next, out.NextAt = s.Next, next
+	}
+	return out
+}
 
 func stands(s Subscription, asked time.Time, has func(Subscription, time.Time) []Price) Standing {
 	out := Standing{Subscription: s.ID, Customer: s.Customer, State: s.State, PaidUntil: s.PaidUntil, Card: s.Card, Method: s.Method, Asked: asked}
