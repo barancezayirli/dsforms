@@ -400,6 +400,9 @@ func (c *Client) subscription(ctx context.Context, id string) (_ pay.Subscriptio
 			return pay.Subscription{}, "", failed(ctx, "reading the lines that wait", err)
 		}
 		out.Loose = len(lines) > 0
+		for _, one := range lines {
+			out.LooseSum = pay.Money{Amount: out.LooseSum.Amount + one.Amount, Currency: string(one.Currency)}
+		}
 	}
 	if s.PendingUpdate != nil && s.LatestInvoice != nil {
 		waited = s.LatestInvoice.ID

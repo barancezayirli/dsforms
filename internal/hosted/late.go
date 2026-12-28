@@ -3,6 +3,7 @@ package hosted
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -23,8 +24,9 @@ func latePurchase(plans []service.Plan, sub pay.Subscription) (pay.Payment, bool
 		})
 	}
 	for i, late := range sub.Payments { // the newest paid first
-		// Done with: undone, back on the balance, or paid back with nothing of the balance in it.
-		done := late.Undone || late.ToBalance > 0 || pay.Gone(late) && late.ByCredit == 0
+		// Done with: marked as undone or given back to the balance, or all that the card paid is
+		// back and the balance paid nothing of it. A part paid back, as of a dispute, is not all.
+		done := late.Undone || late.ToBalance > 0 || late.ByCredit == 0 && late.Sum.Amount > 0 && late.PaidBack.Amount >= late.Sum.Amount
 		if !ofPlan(late) || done || late.Disputed || late.Lapsed {
 			continue
 		}
@@ -43,6 +45,42 @@ func newerStaysEmail(organization string) email {
 		"", "", "Look at the subscription and the customer's balance at Stripe. The organization:")
 	e.Body = []letter.Span{{Text: organization}}
 	return e
+}
+
+// linesLeft is the name under which whoever runs the service is told of lines that stay at this
+// subscription, once for the days that are paid.
+func linesLeft(organization string, sub pay.Subscription) string {
+	return fmt.Sprintf("formward.lines/%s/%s/%d", organization, sub.ID, sub.PaidUntil.Unix())
+}
+
+func linesStayEmail(organization string, would pay.Money) email {
+	const title = "Lines wait for the next invoice"
+	e := written(title, title, "A plan was put back, and Stripe refuses that its lines for the next invoice are deleted. It is asked again. Where they stay, the next invoice charges "+would.String()+" for them.",
+		"", "", "Delete them at Stripe by hand. The organization:")
+	e.Body = []letter.Span{{Text: organization}}
+	return e
+}
+
+// linesStay is err of putting these prices back, told apart where the prices are there all the
+// same and only lines of it stay: that is not done, and is asked again by the gaps like what got
+// no answer, never left to the 1st as a refused price is. Whoever runs the service is told at
+// the first refusal.
+func (b *Background) linesStay(ctx context.Context, organization string, sub pay.Subscription, prices []pay.Price, err error) error {
+	if !refused(err) {
+		return err
+	}
+	now, read := b.o.Till.Subscription(ctx, sub.ID)
+	if read != nil {
+		return read
+	}
+	if !now.Loose || !samePrices(now.Prices, prices) {
+		return err
+	}
+	b.once(linesLeft(organization, now), func() bool {
+		return b.toRunner("the email about lines that stay", linesStayEmail(organization, now.LooseSum))
+	})
+	// As one that waits for Stripe: the gaps go on, and no refusal is kept of it.
+	return fmt.Errorf("%w: lines of putting back are still there: %v", errWaits, err)
 }
 
 // lateKey is that of the row by which the prices go back to what they were before a late
@@ -102,7 +140,9 @@ func (b *Background) backToNewer(ctx context.Context, organization string, sub p
 			return sub, err
 		}
 		change := current(kept, sub.ID)
-		if change.Key == lateKey+late.Invoice && change.Kind == service.ChangeHeld {
+		// Once the price is there, or noted, the credit waits for nothing: not for a line of it
+		// that Stripe still keeps.
+		if change.Key == lateKey+late.Invoice && (!there || change.Kind == service.ChangeHeld) {
 			err = b.o.Till.TakeBack(ctx, "undone/"+late.Invoice, late.Invoice)
 			break
 		}
@@ -120,8 +160,13 @@ func (b *Background) backToNewer(ctx context.Context, organization string, sub p
 		err = b.o.Till.TakeBack(ctx, "undone/"+late.Invoice, late.Invoice)
 	}
 	if refused(err) {
+		// Who was told of a line that stays is not told of the same purchase again.
+		lines, err := b.o.Main.Warned(linesLeft(organization, sub))
+		if err != nil {
+			return sub, err
+		}
 		if !b.once(newerLeft, func() bool {
-			return b.toRunner("the email about a newer plan that is left", newerStaysEmail(organization))
+			return lines || b.toRunner("the email about a newer plan that is left", newerStaysEmail(organization))
 		}) {
 			return sub, errors.New("whoever runs the service is still to be told of a newer plan that is left")
 		}

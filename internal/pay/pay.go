@@ -189,8 +189,10 @@ type Subscription struct {
 	EndedAt      time.Time // zero while it is there
 	Next         []Price   // what counts from NextAt on, nil where nothing else is noted
 	NextAt       time.Time
-	// Loose says that lines of putting a change back are still there for the next invoice.
-	Loose bool
+	// Loose says that lines of putting a change back are still there for the next invoice, and
+	// LooseSum what they come to.
+	Loose    bool
+	LooseSum Money
 	// NotedAsked is when what is noted was chosen, as AskedAt gave it with the request that noted
 	// it, and else when Stripe says it was begun: zero for nothing.
 	NotedAsked time.Time

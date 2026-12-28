@@ -869,7 +869,7 @@ func (b *Background) putBack(ctx context.Context, organization string, change se
 	if sub.State != pay.Active {
 		return done()
 	}
-	err := b.o.Till.PutBack(ctx, change.Key, sub.ID, pay.IDs(change.Prices))
+	err := b.linesStay(ctx, organization, sub, change.Prices, b.o.Till.PutBack(ctx, change.Key, sub.ID, pay.IDs(change.Prices)))
 	if refused(err) {
 		log.Printf("organization %s: the former plan is noted for the 1st: %v", organization, err)
 		return change, sub, b.hold(ctx, organization, forThe1st(change), sub)
@@ -992,7 +992,7 @@ func (b *Background) putBackTurned(ctx context.Context, organization string, cha
 		}
 		return change, sub, errWaits
 	}
-	err := b.o.Till.PutBack(ctx, change.Key, sub.ID, pay.IDs(should))
+	err := b.linesStay(ctx, organization, sub, should, b.o.Till.PutBack(ctx, change.Key, sub.ID, pay.IDs(should)))
 	if refused(err) {
 		log.Printf("organization %s: the former plan is noted for the 1st: %v", organization, err)
 		change.Prices, change.After = should, nil
