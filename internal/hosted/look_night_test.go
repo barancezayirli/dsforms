@@ -53,8 +53,14 @@ func (s *shop) askedOf(since int) (of map[string]bool, requests int) {
 // asked about in full, so that each is once a week, also where the program starts anew each day.
 func TestAQuietNightAsksLittle(t *testing.T) { // PAY-AC30, PAY-R16, design E24
 	t.Parallel()
-	const payers = 7
-	s, r, all := manyPay(t, payers)
+	s, r, all := manyPay(t, 7)
+	s.quietWeek(t, r, all)
+}
+
+// quietWeek is a week of nights with nothing new for these, each of whom is asked about in full once.
+func (s *shop) quietWeek(t *testing.T, r *running, all []string) {
+	t.Helper()
+	payers := len(all)
 	week, singles := map[string]bool{}, 0
 	for night := range 7 {
 		before := len(s.stripe.Asked())

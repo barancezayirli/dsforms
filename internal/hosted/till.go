@@ -140,6 +140,19 @@ func (b *Background) TakeNews(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b.till.refusing.Store(false)
+	// News of a customer that names no organization is another product's on the same account,
+	// unless the customer is kept here: it is forgotten before anything is written or asked.
+	if news.Kind == "customer.updated" && news.Organization == "" {
+		kept, err := b.o.Main.KeepsCustomer(news.Customer)
+		if err != nil {
+			log.Printf("Stripe: %v", err)
+			http.Error(w, "try again", http.StatusServiceUnavailable)
+			return
+		}
+		if !kept {
+			news.About = pay.Nothing
+		}
+	}
 	if news.About != pay.Nothing {
 		// Stripe tells it again where it isn't answered 200.
 		if err := b.o.Main.NoteNews(news); err != nil {

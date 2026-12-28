@@ -183,6 +183,7 @@ func reading() map[string]dbfail.Method[*filled] {
 		"Warnings":            func(f *filled) error { return second(f.Warnings()) },
 		"WarningsFrom":        func(f *filled) error { return second(f.WarningsFrom("trouble")) },
 		"NamedInNews":         func(f *filled) error { return second(f.NamedInNews(f.id, "cus_1", "sub_1")) },
+		"KeepsCustomer":       func(f *filled) error { return second(f.KeepsCustomer("cus_1")) },
 		"Sold":                func(f *filled) error { return third(f.Sold([]pay.Price{{ID: "price_1", Product: "prod_1"}})) },
 		"DeletedAt":           func(f *filled) error { return second(f.DeletedAt("org-gone")) },
 		"Standing":            func(f *filled) error { return second(f.Standing(f.id)) },
