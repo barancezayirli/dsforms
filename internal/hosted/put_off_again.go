@@ -24,6 +24,23 @@ const (
 	lastHour            = time.Hour
 )
 
+// newsTries is how often the news that led to a failure still has it looked at, before the gaps
+// of the row alone decide.
+const newsTries = 2
+
+// young marks the failure of something that has been tried so seldom: its news is kept.
+type young struct{ error }
+
+func (y young) Unwrap() error { return y.error }
+
+// seldom is err as young where it was tried so often before.
+func seldom(tried int, err error) error {
+	if err != nil && tried < newsTries {
+		return young{err}
+	}
+	return err
+}
+
 // dueAgain is when something that has been tried so often is tried again.
 func (b *Background) dueAgain(tried int, forGood bool) time.Time {
 	if forGood {
@@ -34,12 +51,18 @@ func (b *Background) dueAgain(tried int, forGood bool) time.Time {
 
 // putOffChange sets when a change that is still there is due again. A moment from which on more
 // can be done of it is not slept through.
-func (b *Background) putOffChange(organization string, change service.PaidChange, forGood bool) error {
+func (b *Background) putOffChange(organization string, change service.PaidChange, forGood bool) (before int, _ error) {
+	// What waits for the bank, or for its month to turn, is not asked for by the clock until
+	// then, so it has no gap: nothing is written of it.
+	now := b.now()
+	if change.Page != "" && change.Until.After(now) || change.Kind == service.ChangeHeld && change.Turn.After(now) {
+		return 0, nil
+	}
 	chosen, tried, err := b.o.Main.ChangeTried(organization, change.Key)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	due, now := b.dueAgain(tried, forGood), b.now()
+	due := b.dueAgain(tried, forGood)
 	moments := []time.Time{change.Until}
 	if !change.Turn.IsZero() {
 		moments = append(moments, pay.MonthBegins(change.Turn), change.Turn)
@@ -64,5 +87,5 @@ func (b *Background) putOffChange(organization string, change service.PaidChange
 			due = latest
 		}
 	}
-	return b.o.Main.PutOffChange(organization, change.Key, due)
+	return tried, b.o.Main.PutOffChange(organization, change.Key, due)
 }

@@ -173,7 +173,8 @@ func (b *Background) askAll(ctx context.Context, organization string, reason why
 		unseen = errors.Join(more, err)
 	}
 	failed := errors.Join(beside, owed, finished)
-	if failed != nil && missing == nil && unseen == nil {
+	var fresh young
+	if failed != nil && !errors.As(failed, &fresh) && missing == nil && unseen == nil {
 		return onRows{failed}
 	}
 	return errors.Join(failed, missing, unseen)
@@ -537,7 +538,7 @@ func (b *Background) endSecond(ctx context.Context, note service.Second, custome
 	// that time has come.
 	defer func() {
 		if ctx.Err() == nil && !note.Due.After(b.now()) {
-			err = errors.Join(err, b.o.Main.PutOffSecond(note.Subscription, b.dueAgain(note.Tried, refused(err))))
+			err = errors.Join(seldom(note.Tried, err), b.o.Main.PutOffSecond(note.Subscription, b.dueAgain(note.Tried, refused(err))))
 		}
 	}()
 	switch s, err := b.o.Till.Subscription(ctx, note.Subscription); {

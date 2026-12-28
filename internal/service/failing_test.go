@@ -332,9 +332,10 @@ func writing() map[string]dbfail.Method[*filled] {
 			s.State = pay.Ended
 			return f.Settle(f.id, s)
 		},
-		"TakeCatalogue": func(f *filled) error { return f.TakeCatalogue(catalogue()) },
-		"PutOffChange":  func(f *filled) error { return f.PutOffChange(f.id, "key-1", noon) },
-		"PutOffSecond":  func(f *filled) error { return f.PutOffSecond("sub_1", noon) },
+		"TakeCatalogue":  func(f *filled) error { return f.TakeCatalogue(catalogue()) },
+		"ChangeAnswered": func(f *filled) error { return f.ChangeAnswered(f.id, "key-1") },
+		"PutOffChange":   func(f *filled) error { return f.PutOffChange(f.id, "key-1", noon) },
+		"PutOffSecond":   func(f *filled) error { return f.PutOffSecond("sub_1", noon) },
 		"NoteSecond": func(f *filled) error {
 			return f.NoteSecond(service.Second{Subscription: "sub_2", Customer: "cus_1", Organization: f.id})
 		},

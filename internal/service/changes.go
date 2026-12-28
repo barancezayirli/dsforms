@@ -216,6 +216,15 @@ func (m *Main) PutOffChange(organization, key string, due time.Time) error {
 	return nil
 }
 
+// ChangeAnswered notes that the request of this one is not under way at Stripe any more: what
+// ChangeTried says of when it was chosen is nothing from here on.
+func (m *Main) ChangeAnswered(organization, key string) error {
+	if _, err := m.db.Exec("UPDATE changes SET chosen_at = 0 WHERE organization_id = ? AND key = ?", organization, key); err != nil {
+		return fmt.Errorf("note that a change was answered: %w", err)
+	}
+	return nil
+}
+
 // ChangesDue are the organizations with a change that is to be finished at now: those that don't
 // wait for the bank, and those where its time for that is over.
 func (m *Main) ChangesDue(now time.Time) ([]string, error) {

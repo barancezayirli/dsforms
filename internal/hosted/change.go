@@ -310,7 +310,8 @@ func (b *Background) finish(ctx context.Context, organization string, taken *[]s
 			err = nil
 		}
 		if ctx.Err() == nil {
-			err = errors.Join(err, b.putOffChange(organization, change, forGood))
+			tried, off := b.putOffChange(organization, change, forGood)
+			err = errors.Join(seldom(tried, err), off)
 		}
 		wrote, failed = wrote || did, append(failed, err)
 	}
