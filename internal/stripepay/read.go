@@ -355,13 +355,7 @@ func (c *Client) subscription(ctx context.Context, id string) (_ pay.Subscriptio
 	for _, one := range out.Prices {
 		have[one.ID] = one
 	}
-	if k := s.Schedule; k != nil && k.Status == stripe.SubscriptionScheduleStatusActive {
-		out.NotedAsked = askedAt(k.Metadata, metaAsked, moment(k.Created))
-	}
-	// An end without a schedule that notes one is on the subscription itself.
-	if k := s.Schedule; s.CancelAt != 0 && (k == nil || k.EndBehavior != stripe.SubscriptionScheduleEndBehaviorCancel) {
-		out.NotedAsked = askedAt(s.Metadata, metaEnded, moment(s.CanceledAt))
-	}
+	out.NotedAsked = notedAsked(s)
 	next, at := noted(s)
 	for _, id := range next {
 		p, err := c.price(ctx, have, id)
@@ -402,6 +396,19 @@ func (c *Client) subscription(ctx context.Context, id string) (_ pay.Subscriptio
 		waited = s.LatestInvoice.ID
 	}
 	return out, waited, nil
+}
+
+// notedAsked is when what is noted was chosen: zero for nothing. An end without a schedule that
+// notes one is on the subscription itself.
+func notedAsked(s *stripe.Subscription) (at time.Time) {
+	k := s.Schedule
+	if k != nil && k.Status == stripe.SubscriptionScheduleStatusActive {
+		at = askedAt(k.Metadata, metaAsked, moment(k.Created))
+	}
+	if s.CancelAt != 0 && (k == nil || k.EndBehavior != stripe.SubscriptionScheduleEndBehaviorCancel) {
+		at = askedAt(s.Metadata, metaEnded, moment(s.CanceledAt))
+	}
+	return at
 }
 
 // latest are the last invoices of a subscription, the newest first.

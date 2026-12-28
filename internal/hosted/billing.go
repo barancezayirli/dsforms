@@ -435,7 +435,8 @@ func (o *Organization) Cancel(w http.ResponseWriter, r *http.Request) {
 		o.Broke(w, err)
 		return
 	}
-	if !t.live(o.Behind.now()) || t.ending() {
+	// One that ends already is cancelled again all the same: it counts from now (finishOne).
+	if !t.live(o.Behind.now()) {
 		to()
 		return
 	}

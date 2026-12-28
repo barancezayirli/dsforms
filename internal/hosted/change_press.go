@@ -12,6 +12,7 @@ import (
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 )
 
 // target is the plan of the address for somebody who pays: else it says where to go instead.
@@ -105,8 +106,13 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	then := t.then(price)
-	if !more && t.note != nil && samePrices(t.note, then) { // noted already
-		http.Redirect(w, r, o.Root+"/admin/plan", http.StatusSeeOther)
+	// Noted already: it is chosen all the same, against a bigger plan that waits for the bank or
+	// is still on its way.
+	if !more && t.note != nil && samePrices(t.note, then) {
+		now := o.Behind.now()
+		turn := t.standing.Turn(now)
+		o.later(ctx, w, r, t, service.PaidChange{Key: uuid.NewString(), Kind: service.ChangeLess, Plan: chosen.ID, Turn: turn,
+			Until: confirmableUntil(now, turn), Before: t.note, After: then, Held: t.current()}, o.Root+"/admin/plan")
 		return
 	}
 	unfit, err := o.unfit(t, chosen, more)

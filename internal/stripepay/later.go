@@ -71,27 +71,23 @@ func (c *Client) replace(ctx context.Context, s *stripe.Subscription, want next,
 	note, _ := noted(s)
 	switch {
 	case want.prices != nil:
-		if note != nil && pay.SameIDs(note, want.prices) {
+		if note != nil && pay.SameIDs(note, want.prices) && !chosenSince(ctx, s) {
 			return nil
 		}
 	case want.end && endsThen && (k == nil || k.EndBehavior == stripe.SubscriptionScheduleEndBehaviorCancel):
-		return nil
+		if !chosenSince(ctx, s) {
+			return nil
+		}
+		if k == nil {
+			return c.endThen(ctx, s, true)
+		}
 	case !want.end && k != nil && note == nil && s.CancelAt == 0: // nothing is noted: at most it is tidied
 		c.letGo(ctx, s, k)
 		return nil
 	case k == nil:
 		// An end that somebody noted by hand for a later month doesn't end this one.
 		if want.end || s.CancelAt != 0 {
-			params := &stripe.SubscriptionUpdateParams{CancelAtPeriodEnd: stripe.Bool(want.end)}
-			ended := ""
-			if want.end {
-				ended = c.asked(ctx)
-			}
-			params.AddMetadata(metaEnded, ended)
-			_, err := c.sc.V1Subscriptions.Update(ctx, s.ID, params)
-			if err != nil {
-				return err
-			}
+			return c.endThen(ctx, s, want.end)
 		}
 		return nil
 	}
@@ -158,6 +154,26 @@ func (c *Client) replace(ctx context.Context, s *stripe.Subscription, want next,
 		c.letGo(ctx, s, k)
 	}
 	return err
+}
+
+// endThen has the subscription end with the paid month, or no longer, and notes in the same
+// request when that was chosen.
+func (c *Client) endThen(ctx context.Context, s *stripe.Subscription, end bool) error {
+	params := &stripe.SubscriptionUpdateParams{CancelAtPeriodEnd: stripe.Bool(end)}
+	ended := ""
+	if end {
+		ended = c.asked(ctx)
+	}
+	params.AddMetadata(metaEnded, ended)
+	_, err := c.sc.V1Subscriptions.Update(ctx, s.ID, params)
+	return err
+}
+
+// chosenSince says whether what ctx asks for was chosen after what is noted: then what is noted
+// already is written once more, so that it counts from that moment.
+func chosenSince(ctx context.Context, s *stripe.Subscription) bool {
+	at := pay.Asked(ctx)
+	return !at.IsZero() && at.After(notedAsked(s))
 }
 
 // letGo releases a schedule that notes nothing: one with this month alone, or one whose phases

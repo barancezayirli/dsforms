@@ -519,16 +519,19 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 	// Something else than what waits for the bank is wanted: whatever notes it drops that too,
 	// after the note is there, so also where the note stays as it is.
 	waits := sub.Waiting != nil
+	// What is noted already and was chosen again since is noted once more, so that it counts
+	// from then: a purchase that was asked for before it and is taken late doesn't undo it.
+	again := change.Kind != service.ChangeMore && !mending(change) && has != nil && newer(asked, sub.NotedAsked)
 	switch {
 	case want == nil:
 		if waits || has != nil {
 			wrote, err = true, b.o.Till.KeepAsIs(ctx, change.Key, sub.ID)
 		}
 	case len(want) == 0:
-		if waits || has == nil || len(has) > 0 {
+		if waits || again || has == nil || len(has) > 0 {
 			wrote, err = true, b.o.Till.CancelAtEnd(ctx, change.Key, sub.ID)
 		}
-	case waits || has == nil || !samePrices(has, want):
+	case waits || again || has == nil || !samePrices(has, want):
 		wrote, err = true, b.o.Till.ChangeLater(ctx, change.Key, sub.ID, pay.IDs(want))
 	}
 	// What Stripe won't do is not asked for again, but what was noted before a bigger plan is.
