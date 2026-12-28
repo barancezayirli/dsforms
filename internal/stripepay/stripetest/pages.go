@@ -28,43 +28,75 @@ const (
 
 // knowsTax fails the test where a product gets a tax code that was not tried.
 func (r request) knowsTax() {
-	if r.form.Has("tax_code") && !slices.Contains([]string{Taxed, Untaxed, "txcd_99999999"}, r.get("tax_code")) { // the last is goods in general
+	if r.form.Has("tax_code") && !slices.Contains([]string{Taxed, Untaxed, "txcd_99999999", ""}, r.get("tax_code")) { // the third is goods in general
 		r.s.t.Errorf("stripetest: the tax code %q was not tried with the real Stripe", r.get("tax_code"))
 	}
 }
 
-// managed refuses to sell a product by Managed Payments that has no tax code, or none that is right
-// for it. Its key is used up by that: mended, the product is refused under the same key for a day.
-// Only the words up to the colon are Stripe's own.
-func (s *Stripe) managed(price obj) *refusal {
-	if whole(price["unit_amount"]) == 0 {
-		s.t.Errorf("stripetest: a payment page was not tried with what costs nothing")
-	}
-	var no *refusal
-	switch s.taxed(price) {
-	case Taxed:
+// taxChanges refuses to take the tax code off a product that Managed Payments has sold. Tried was
+// that with "", and in Stripe's words it is so for each code that Managed Payments doesn't take.
+func (r request) taxChanges(product obj) *refusal {
+	r.knowsTax()
+	if r.get("tax_code") == Taxed {
 		return nil
-	case "":
-		no = bad("the product tax code is missing: made up is what follows")
-	default:
-		no = bad("ineligible for Managed Payments: made up is what follows")
 	}
+	if r.s.wasSold(product) {
+		return bad("This product's tax code cannot be updated to a Managed Payments ineligible code because the product has already been used with Managed Payments.")
+	}
+	if r.get("tax_code") == "" {
+		r.s.t.Errorf("stripetest: to take the tax code off a product that was never sold was not tried")
+	}
+	for _, price := range r.s.all("price", func(o obj) bool { return o["product"] == product["id"] }) {
+		for _, page := range r.s.all("checkout.session", nil) {
+			if prices, _ := page["_prices"].([]string); slices.Contains(prices, text(price["id"])) {
+				r.s.t.Errorf("stripetest: another tax code was not tried for a product that a payment page was opened for and nobody has bought")
+			}
+		}
+		for _, k := range r.s.all("subscription_schedule", nil) {
+			for _, phase := range k["phases"].([]obj) {
+				if slices.ContainsFunc(phase["items"].([]obj), func(o obj) bool { return o["price"] == price["id"] }) {
+					r.s.t.Errorf("stripetest: another tax code was not tried for a product that is only noted for the 1st")
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// wasSold says that a subscription has or had it: it is on an invoice.
+func (s *Stripe) wasSold(product obj) bool {
+	return len(s.all("invoice", func(i obj) bool {
+		lines, _ := i["_lines"].([]obj)
+		return slices.ContainsFunc(lines, func(line obj) bool {
+			of, _ := line["pricing"].(obj)["price_details"].(obj)
+			return of["product"] == product["id"]
+		})
+	})) > 0
+}
+
+// What Stripe says of a product that Managed Payments doesn't sell. Only the words up to the colon
+// that is followed by "made up" are its own.
+const (
+	taxMissing    = "the product tax code is missing"
+	taxIneligible = "this product tax code is ineligible for Managed Payments"
+)
+
+// managed refuses to sell what has this price by Managed Payments where its product has no tax code,
+// or none that is right for it. where is what the words begin with. Its key is used up by that: mended,
+// the product is refused under the same key for a day.
+func (s *Stripe) managed(price obj, where string) *refusal {
+	says := ""
+	switch code, _ := s.objects[text(price["product"])]["tax_code"].(string); {
+	case code == Taxed || whole(price["unit_amount"]) == 0:
+		return nil
+	case code == "":
+		says = taxMissing
+	default:
+		says = taxIneligible
+	}
+	no := bad("%s%s: made up is what follows", where, says)
 	no.tried = true
 	return no
-}
-
-// taxed is the tax code of what has this price, "" for none.
-func (s *Stripe) taxed(price obj) string {
-	code, _ := s.objects[text(price["product"])]["tax_code"].(string)
-	return code
-}
-
-// onlyTaxed fails the test where a subscription is to have something that no payment page sells:
-// what the real Stripe says to that was not tried.
-func (s *Stripe) onlyTaxed(price obj) {
-	if whole(price["unit_amount"]) > 0 && s.taxed(price) != Taxed {
-		s.t.Errorf("stripetest: a subscription was not tried with a product that has the tax code %q", s.taxed(price))
-	}
 }
 
 func makePrice(r request) (any, *refusal) {
@@ -106,8 +138,10 @@ func changes(object, called string) func(r request) (any, *refusal) {
 			o["active"] = r.yes("active")
 		}
 		if r.form.Has("tax_code") {
-			r.knowsTax()
-			o["tax_code"] = r.get("tax_code")
+			if no := r.taxChanges(o); no != nil {
+				return nil, no
+			}
+			o["tax_code"] = opt(r.get("tax_code"))
 		}
 		had, _ := o["metadata"].(obj)
 		before := obj{}
@@ -202,7 +236,10 @@ func makePage(r request) (any, *refusal) {
 		if price["active"] != true || s.objects[text(price["product"])]["active"] != true {
 			return nil, bad("The price specified is inactive. This field only accepts active prices.")
 		}
-		if no := s.managed(price); no != nil {
+		if whole(price["unit_amount"]) == 0 {
+			s.t.Errorf("stripetest: a payment page was not tried with what costs nothing")
+		}
+		if no := s.managed(price, ""); no != nil {
 			return nil, no
 		}
 		prices = append(prices, row["price"])

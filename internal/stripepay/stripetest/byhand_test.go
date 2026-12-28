@@ -150,10 +150,18 @@ func TestWhatWasNotTriedFailsTheTest(t *testing.T) { // phase 3 M1
 			s.Advance(theFirst(time.April))
 		}},
 		{"a tax code", "the tax code", func(s *Stripe, _ string) { s.Does("POST", "products", "name", "Lake", "tax_code", "txcd_madeup") }},
-		{"a subscription with what has no tax code", "that has the tax code", func(s *Stripe, sub string) {
+		{"a tax code that is taken off what nobody bought", "never sold", func(s *Stripe, _ string) {
+			product, _ := s.Sells("Lake", 1200, nil)
+			s.Does("POST", "products/"+product, "tax_code", "")
+		}},
+		{"another tax code of what a page is open for", "a payment page was opened for", func(s *Stripe, _ string) {
 			product, price := s.Sells("Lake", 1200, nil)
-			s.NeverTaxed(product)
-			s.Does("POST", "invoices/create_preview", "subscription", sub, "subscription_details[items][0][price]", price)
+			pageFor(s, price)
+			s.Does("POST", "products/"+product, "tax_code", Untaxed)
+		}},
+		{"what was sold and never had a tax code", "was sold", func(s *Stripe, sub string) {
+			of := s.Does("GET", "subscriptions/"+sub)["items"].(map[string]any)["data"].([]any)[0].(map[string]any)
+			s.NeverTaxed(of["price"].(map[string]any)["product"].(string))
 		}},
 		{"an end within a later month", "a short one", func(s *Stripe, sub string) {
 			s.Does("POST", "subscriptions/"+sub, "cancel_at", fmt.Sprint(theFirst(time.April).AddDate(0, 0, 9).Unix()))
@@ -321,6 +329,97 @@ func TestWhatHasNoTaxCodeIsNotSold(t *testing.T) { // PAY-R9, phase 3 Q7, tried 
 				t.Errorf("a day later it is answered %d: %s", status, body)
 			}
 		})
+	}
+}
+
+// TestASubscriptionDoesNotGetWhatIsNotSold: it refuses a bigger plan, an extra and a note for the 1st, each with nothing
+// done, though its preview had a sum. The key of such a request is used up here too.
+func TestASubscriptionDoesNotGetWhatIsNotSold(t *testing.T) { // PAY-AC13, PAY-R8, phase 3 Q7, tried on 2026-12-28
+	t.Parallel()
+	const none, wrong = "the product tax code is missing", "this product tax code is ineligible for Managed Payments"
+	for what, one := range map[string]struct {
+		breaks func(s *Stripe, product string)
+		says   string // to a change, and to a schedule it is always the second
+	}{
+		"none":                {func(s *Stripe, product string) { s.NeverTaxed(product) }, none},
+		"services in general": {func(s *Stripe, product string) { s.Does("POST", "products/"+product, "tax_code", Untaxed) }, wrong},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			s := New(t)
+			s.Advance(theFirst(time.March))
+			_, has := s.Sells("Harbour", 1100, nil)
+			product, price := s.Sells("Lake", 3300, nil)
+			_, sub := s.Bought("org-a", Good, has)
+			one.breaks(s, product)
+			item := s.Does("GET", "subscriptions/"+sub)["items"].(map[string]any)["data"].([]any)[0].(map[string]any)["id"].(string)
+			if got := s.Does("POST", "invoices/create_preview", "subscription", sub, "subscription_details[proration_behavior]", "always_invoice", "subscription_details[items][0][id]", item, "subscription_details[items][0][price]", price); got["total"] != 2200.0 {
+				t.Errorf("its preview is %v, want 2200", got["total"])
+			}
+			refused := func(when, says, key, where string, form ...string) {
+				t.Helper()
+				status, body, err := try(t.Context(), s, "POST", "/v1/"+where, key, form...)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if status != 400 || !strings.Contains(body, says) || !strings.Contains(body, `"invalid_request_error"`) || strings.Contains(body, `"code"`) || strings.Contains(body, `"param"`) {
+					t.Errorf("%s it is answered %d, want 400 %q without a code or a field: %s", when, status, says, body)
+				}
+			}
+			is := func(when string, price string, invoices int) {
+				t.Helper()
+				rows := s.Does("GET", "subscriptions/"+sub)["items"].(map[string]any)["data"].([]any)
+				if got := rows[0].(map[string]any)["price"].(map[string]any)["id"]; len(rows) != 1 || got != price || len(ofIt(s, "invoices", sub)) != invoices {
+					t.Errorf("%s it has %d rows, the first of %v, and %d invoices, want one of %s and %d", when, len(rows), got, len(ofIt(s, "invoices", sub)), price, invoices)
+				}
+			}
+			bigger := []string{"items[0][id]", item, "items[0][price]", price, "proration_behavior", "always_invoice", "payment_behavior", "pending_if_incomplete"}
+			refused("a bigger plan:", "Invalid subscription_items[0]: "+one.says, "bigger", "subscriptions/"+sub, bigger...)
+			refused("an extra:", "Invalid subscription_items[0]: "+one.says, "extra", "subscriptions/"+sub, "items[0][price]", price, "proration_behavior", "always_invoice", "payment_behavior", "error_if_incomplete")
+			is("refused,", has, 1)
+
+			k := s.Does("POST", "subscription_schedules", "from_subscription", sub)
+			first := k["phases"].([]any)[0].(map[string]any)
+			at := func(name string) string { return fmt.Sprintf("%.0f", first[name]) }
+			refused("a note for the 1st:", "Invalid phases[1].items[0]: "+wrong, "note", "subscription_schedules/"+k["id"].(string), "end_behavior", "release",
+				"phases[0][start_date]", at("start_date"), "phases[0][end_date]", at("end_date"), "phases[0][proration_behavior]", "none", "phases[0][items][0][price]", has, "phases[0][items][0][quantity]", "1",
+				"phases[1][proration_behavior]", "none", "phases[1][duration][interval]", "month", "phases[1][duration][interval_count]", "1", "phases[1][items][0][price]", price, "phases[1][items][0][quantity]", "1")
+			if now := s.Does("GET", "subscription_schedules/"+k["id"].(string)); fmt.Sprint(now) != fmt.Sprint(k) {
+				t.Errorf("refused, the schedule is %v, want it as it was made: %v", now, k)
+			}
+			s.Advance(theFirst(time.April).Add(2 * time.Hour))
+			is("over the turn", has, 2)
+
+			s.Does("POST", "subscription_schedules/"+k["id"].(string)+"/release") // or it comes back on the next 1st
+			s.Does("POST", "products/"+product, "tax_code", Taxed)
+			late := append(bigger[:4:4], "proration_behavior", "always_invoice", "payment_behavior", "pending_if_incomplete")
+			s.Does("POST", "products/"+product, "tax_code", Untaxed)
+			refused("in April:", "Invalid subscription_items[0]: "+wrong, "april", "subscriptions/"+sub, late...)
+			s.Does("POST", "products/"+product, "tax_code", Taxed)
+			refused("mended, by the same key:", "Invalid subscription_items[0]: "+wrong, "april", "subscriptions/"+sub, late...)
+			if status, body, err := try(t.Context(), s, "POST", "/v1/subscriptions/"+sub, "another", late...); err != nil || status != 200 {
+				t.Errorf("mended, by a new key it is answered %d, %v: %s", status, err, body)
+			}
+			is("mended", price, 3)
+		})
+	}
+}
+
+// TestWhatWasSoldKeepsItsTaxCode: it can't be taken off, so nobody has something that isn't sold any more by that.
+func TestWhatWasSoldKeepsItsTaxCode(t *testing.T) { // phase 3 Q7, tried on 2026-12-28 with none
+	t.Parallel()
+	for _, code := range []string{"", Untaxed} {
+		s := New(t)
+		product, price := s.Sells("Harbour", 1100, nil)
+		s.Bought("org-a", Good, price)
+		told := len(s.News())
+		status, body, err := try(t.Context(), s, "POST", "/v1/products/"+product, "a key", "tax_code", code)
+		if err != nil || status != 400 || !strings.Contains(body, "cannot be updated to a Managed Payments ineligible code") || strings.Contains(body, `"code"`) || strings.Contains(body, `"param"`) {
+			t.Errorf("to %q it is answered %d, %v: %s", code, status, err, body)
+		}
+		if is := s.Does("GET", "products/"+product)["tax_code"]; is != Taxed || len(s.News()) != told {
+			t.Errorf("after %q it has %v, with %d news of it, want %s and none", code, is, len(s.News())-told, Taxed)
+		}
 	}
 }
 

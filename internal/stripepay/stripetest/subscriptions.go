@@ -73,8 +73,10 @@ func (r request) change(sub obj, under string) (rows, lines []obj, no *refusal) 
 			}
 			return nil, nil, no
 		}
-		if !slices.ContainsFunc(rows, is) {
-			s.onlyTaxed(price)
+		if under == "" && !slices.ContainsFunc(rows, is) { // a preview takes it, and has a sum
+			if no := s.managed(price, fmt.Sprintf("Invalid subscription_items[%d]: ", nth)); no != nil {
+				return nil, nil, no
+			}
 		}
 		if row["id"] == "" {
 			added := s.item(sub, row["price"])
@@ -422,14 +424,17 @@ func changeSchedule(r request) (any, *refusal) {
 			}
 		}
 		var now []obj
-		for _, row := range r.rows(of + "[items]") {
+		for nth, row := range r.rows(of + "[items]") {
 			price, no := s.one("price", row["price"], "price")
 			if no != nil {
 				no.status = 400
 				return nil, no
 			}
 			if !slices.ContainsFunc(items(sub), func(o obj) bool { return o["price"].(obj)["id"] == price["id"] }) {
-				s.onlyTaxed(price)
+				if no := s.managed(price, ""); no != nil { // for a missing one it has the same words
+					no.message = fmt.Sprintf("Invalid phases[%d].items[%d]: %s: made up is what follows", n, nth, taxIneligible)
+					return nil, no // that its key is used up too was not looked at: it is what is harder for whoever asks
+				}
 			}
 			now = append(now, obj{"price": price["id"], "quantity": int64(1)})
 		}
