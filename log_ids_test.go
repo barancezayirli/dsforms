@@ -93,7 +93,11 @@ func realOnes(t *testing.T, s *store.Store) map[string]string {
 var theLogged = map[string]func(t *testing.T) *logged{
 	"the service": func(t *testing.T) *logged {
 		w := twoApart(t, false, func(w *twins) {
-			w.in(w.acme, func(s *store.Store) { maps.Copy(w.ids["own"], realOnes(t, s)) })
+			w.in(w.acme, func(s *store.Store) {
+				maps.Copy(w.ids["own"], realOnes(t, s))
+				areTyped(t, s.DB())
+			})
+			areTyped(t, w.main.DB(), "users.username") // which is an email there, and stands in no line
 			for kind, of := range map[string]service.AddressOf{"form": service.AForm, "form2": service.AForm, "waitlist": service.AWaitlist} {
 				if err := w.main.AddAddress(w.acme, of, w.ids["own"][kind]); err != nil {
 					t.Fatal(err)
@@ -120,21 +124,32 @@ var theLogged = map[string]func(t *testing.T) *logged{
 		one.before, one.watched = append(one.before, dbfail.Keep(t, c.main.DB())), append(one.watched, dbfail.Watch(t, c.main.DB()))
 		return one
 	},
-	"an install": func(t *testing.T) *logged {
-		v, r, s, token := installOf(t, roles.Everything())
-		own := realOnes(t, s)
-		for kind, query := range map[string]string{"person": "SELECT id FROM users WHERE username = 'admin'", "token": "SELECT min(id) FROM api_tokens",
-			"theirtoken": "SELECT max(id) FROM api_tokens", "app": "SELECT min(id) FROM oauth_grants"} {
-			own[kind] = value(t, s.DB(), query)
+	"an install": func(t *testing.T) *logged { return loggedInstall(t, "") },
+}
+
+// loggedInstall is one where whoever is signed in has such a name, or with "" one as they are typed.
+func loggedInstall(t *testing.T, name string) *logged {
+	t.Helper()
+	v, r, s, token := installOf(t, roles.Everything())
+	own := realOnes(t, s)
+	for kind, query := range map[string]string{"person": "SELECT id FROM users WHERE username = 'admin'", "token": "SELECT min(id) FROM api_tokens",
+		"theirtoken": "SELECT max(id) FROM api_tokens", "app": "SELECT min(id) FROM oauth_grants"} {
+		own[kind] = value(t, s.DB(), query)
+	}
+	own["organization"], own["any"] = "zz-none", "zz-none"
+	who := value(t, s.DB(), "SELECT id FROM users WHERE username = 'jonas'")
+	areTyped(t, s.DB())
+	if name != "" {
+		if _, err := s.DB().Exec("UPDATE users SET username = ? WHERE id = ?", name, who); err != nil {
+			t.Fatal(err)
 		}
-		own["organization"], own["any"] = "zz-none", "zz-none"
-		w := &twins{hosted: &hosted{door: &door{Handler: r}, t: t}, session: v.cookie(auth.CookieName), app: &app{question: askForAccess(t, v)}, ids: map[string]map[string]string{"own": own}}
-		w.consent = v.get(w.app.question).buttonOf("Allow").values
-		w.consent.Set("scopes", "read")
-		w.consent.Set("action", "allow")
-		return &logged{twins: w, agent: token, under: func() {}, routes: slices.Sorted(maps.Keys(asksOf(t, r, ""))),
-			before: []*dbfail.Kept{dbfail.Keep(t, s.DB())}, watched: []*dbfail.Queries{dbfail.Watch(t, s.DB())}}
-	},
+	}
+	w := &twins{hosted: &hosted{door: &door{Handler: r}, t: t}, session: v.cookie(auth.CookieName), app: &app{question: askForAccess(t, v)}, ids: map[string]map[string]string{"own": own}}
+	w.consent = v.get(w.app.question).buttonOf("Allow").values
+	w.consent.Set("scopes", "read")
+	w.consent.Set("action", "approve")
+	return &logged{twins: w, agent: token, under: func() {}, routes: slices.Sorted(maps.Keys(asksOf(t, r, ""))),
+		before: []*dbfail.Kept{dbfail.Keep(t, s.DB())}, watched: []*dbfail.Queries{dbfail.Watch(t, s.DB())}}
 }
 
 // eachLogged does something with each kind of program, by itself: the log is one for all that run together.
@@ -147,22 +162,27 @@ func eachLogged(t *testing.T, do func(t *testing.T, w *logged)) {
 			}
 			said := ownprocess.LogOf(t)
 			w := program(t)
-			w.said, w.met = said, map[string]bool{}
-			own := w.ids["own"]
-			own["any"] = cmp.Or(own["any"], "zz-none")
-			if w.app != nil {
-				question, err := url.Parse(w.app.question)
-				if err != nil {
-					t.Fatal(err)
-				}
-				own["client"] = question.Query().Get("client_id")
-			}
-			w.ids["nobody's"], w.ids["nobody's, in JSON"] = map[string]string{}, map[string]string{}
-			for kind := range own {
-				w.ids["nobody's"][kind], w.ids["nobody's, in JSON"][kind] = nobodys, inJSON
-			}
+			w.reads(said)
 			do(t, w)
 		})
+	}
+}
+
+// reads has a program read the log, and gives it what nobody has for each kind that it has.
+func (w *logged) reads(said *ownprocess.Said) {
+	w.said, w.met = said, map[string]bool{}
+	own := w.ids["own"]
+	own["any"] = cmp.Or(own["any"], "zz-none")
+	if w.app != nil {
+		question, err := url.Parse(w.app.question)
+		if err != nil {
+			w.t.Fatal(err)
+		}
+		own["client"] = question.Query().Get("client_id")
+	}
+	w.ids["nobody's"], w.ids["nobody's, in JSON"] = map[string]string{}, map[string]string{}
+	for kind := range own {
+		w.ids["nobody's"][kind], w.ids["nobody's, in JSON"][kind] = nobodys, inJSON
 	}
 }
 
@@ -259,42 +279,9 @@ func aloneIn(at int, whose string) func(int, string) (string, string) {
 // tool of an agent in each place.
 func TestALineOfTheLogNamesWhatWasFound(t *testing.T) { // ORG-AC34, decided at the end of phase 3
 	t.Parallel()
-	names := map[string]bool{}
-	for _, in := range []string{"*.go", "internal/handler/*.go", "internal/hosted/*.go", "internal/oauth/*.go"} {
-		files, err := filepath.Glob(in)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, file := range files {
-			text, err := os.ReadFile(file)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, m := range readsName.FindAllStringSubmatch(string(text), -1) {
-				if !strings.HasSuffix(file, "_test.go") {
-					names[m[1]+m[2]] = true
-				}
-			}
-		}
-	}
-	for _, one := range []string{"ids", "form_ids", "client_id", "newest_id", "organization", "focus", "sel"} {
-		if !names[one] {
-			t.Errorf("no request is seen to be read for %q, so this looks at too little", one)
-		}
-	}
+	names := namesRead(t)
 	eachLogged(t, func(t *testing.T, w *logged) {
-		for _, name := range w.routes {
-			method, _, _ := strings.Cut(name, " ")
-			if method == "*" {
-				method = http.MethodPost
-			}
-			if method != http.MethodGet && method != http.MethodPost {
-				continue
-			}
-			for _, c := range w.callsWith(name) {
-				w.walksLogged(name, method, c, names)
-			}
-		}
+		w.eachCall(func(name, method string, c call) { w.walksLogged(name, method, c, names) })
 		if w.root != "" {
 			below := "/o/" + strings.ReplaceAll(url.QueryEscape(nobodys), "%40", "@")
 			for _, method := range []string{http.MethodGet, http.MethodPost} {
@@ -322,6 +309,51 @@ func TestALineOfTheLogNamesWhatWasFound(t *testing.T) { // ORG-AC34, decided at 
 			t.Errorf("only %d requests were made", w.asked)
 		}
 	})
+}
+
+// namesRead are the names that a request is read for, from the source.
+func namesRead(t *testing.T) map[string]bool {
+	t.Helper()
+	names := map[string]bool{}
+	for _, in := range []string{"*.go", "internal/handler/*.go", "internal/hosted/*.go", "internal/oauth/*.go"} {
+		files, err := filepath.Glob(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range files {
+			text, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range readsName.FindAllStringSubmatch(string(text), -1) {
+				if !strings.HasSuffix(file, "_test.go") {
+					names[m[1]+m[2]] = true
+				}
+			}
+		}
+	}
+	for _, one := range []string{"ids", "form_ids", "client_id", "newest_id", "organization", "focus", "sel"} {
+		if !names[one] {
+			t.Errorf("no request is seen to be read for %q, so this looks at too little", one)
+		}
+	}
+	return names
+}
+
+// eachCall gives every route of the program and each way to call it.
+func (w *logged) eachCall(do func(name, method string, c call)) {
+	for _, name := range w.routes {
+		method, _, _ := strings.Cut(name, " ")
+		if method == "*" {
+			method = http.MethodPost
+		}
+		if method != http.MethodGet && method != http.MethodPost {
+			continue
+		}
+		for _, c := range w.callsWith(name) {
+			do(name, method, c)
+		}
+	}
 }
 
 // walksLogged calls a route with nobody's id wherever one can stand.

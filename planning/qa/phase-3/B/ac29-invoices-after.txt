@@ -1,0 +1,25 @@
+/o/05e1cdcb-5608-40cc-a935-db4cb96b622f/admin/plan/payment
+
+Payment and invoices
+Team plan, $11.00 every month.
+Invoices
+Date	Amount	
+State
+	
+File
+January 20, 2027	$2.80	paid back	
+PDF
+January 20, 2027	$4.40	paid	
+PDF
+Payment
+Card
+Visa ending in 4242
+Next payment
+February 1, 2027
+Receipts to
+lea@example.com
+Change on the payment page
+To pay with another card, choose it there for the plan and save.
+Cancel
+You keep the plan until January 31.
+Cancel the plan

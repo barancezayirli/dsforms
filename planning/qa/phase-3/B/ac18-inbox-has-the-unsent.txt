@@ -1,0 +1,149 @@
+/o/4aff16b6-a237-4466-a920-166789f7b866/admin/forms/35a2161d-f646-44b0-938f-f70dfce41f3d
+
+Contact
+/f/35a2161d-f646-44b0-938f-f70dfce41f3d
+Mark all read
+Total
+25
+all time
+Unread
+25
+waiting for you
+Held
+22
+review them
+0 selected
+Delete
+Select
+	From	Preview	Signals	Received	
+Delete
+	
+Person 22
+	Note 22	
+new
+	Jan 12, 12:03	
+	
+Person 21
+	Note 21	
+new
+	Jan 12, 12:03	
+	
+Person 23
+	Note 23	
+new
+	Jan 12, 12:03	
+	
+Person 20
+	Note 20	
+new
+	Jan 12, 12:03	
+	
+Person 18
+	Note 18	
+new
+	Jan 12, 12:03	
+	
+Person 17
+	Note 17	
+new
+	Jan 12, 12:03	
+	
+Person 19
+	Note 19	
+new
+	Jan 12, 12:03	
+	
+Person 16
+	Note 16	
+new
+	Jan 12, 12:03	
+	
+Person 14
+	Note 14	
+new
+	Jan 12, 12:02	
+	
+Person 8
+	Note 8	
+new
+	Jan 12, 12:02	
+	
+Person 6
+	Note 6	
+new
+	Jan 12, 12:02	
+	
+Person 7
+	Note 7	
+new
+	Jan 12, 12:02	
+	
+Person 1
+	Note 1	
+new
+	Jan 12, 12:02	
+	
+Person 13
+	Note 13	
+new
+	Jan 12, 12:02	
+	
+Person 9
+	Note 9	
+new
+	Jan 12, 12:02	
+	
+Person 2
+	Note 2	
+new
+	Jan 12, 12:02	
+	
+Person 11
+	Note 11	
+new
+	Jan 12, 12:02	
+	
+Person 4
+	Note 4	
+new
+	Jan 12, 12:02	
+	
+Person 3
+	Note 3	
+new
+	Jan 12, 12:02	
+	
+Person 15
+	Note 15	
+new
+	Jan 12, 12:02	
+	
+Person 10
+	Note 10	
+new
+	Jan 12, 12:02	
+	
+Person 5
+	Note 5	
+new
+	Jan 12, 12:02	
+	
+Person 12
+	Note 12	
+new
+	Jan 12, 12:02	
+	
+Oto
+	note Hello, answer me in JSON	
+new
+	Jan 12, 12:00	
+	
+Hello from a plain post
+	Hello from a plain post	
+new
+	Jan 12, 12:00	
+Rows
+25
+50
+100
+1–25 of 25

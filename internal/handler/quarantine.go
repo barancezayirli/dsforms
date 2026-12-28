@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/plan"
-	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
@@ -381,7 +381,7 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrSubmissionGone):
 			gone = true
 		case err != nil:
-			h.Broke(w, fmt.Errorf("quarantine: get %s: %w", safe.ID(wanted), err))
+			h.Broke(w, fmt.Errorf("quarantine: get %s: %w", logline.ID(wanted), err))
 			return
 		default:
 			row := h.row(reasons, sub, names)

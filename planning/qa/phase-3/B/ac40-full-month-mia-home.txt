@@ -1,0 +1,61 @@
+Good morning, mia@example.com
+2 forms · 6 submissions held in quarantine
+7d
+30d
+90d
+2 sign-ups are waiting
+⁨Acme⁩ used its 6 submissions of January. The 2 people got their place in line. You see them when there is more room. The first is deleted on February 12. ada@example.com, the owner, can change the plan.
+Submissions
+2 —
+vs. 0 previous 30d
+Unread
+2
+across every form
+Spam held
+6 75%
+6 awaiting review
+Waitlist
+4
+signups across every list
+Submissions over time
+Accepted
+Quarantined
+8
+5
+2
+0
+Dec 14
+Dec 21
+Dec 28
+Jan 4
+Jan 12
+Top spam signals
+Weighted hits from the stored breakdowns, last 30 days
+Repeat submissions from this IP
+6 · w6
+Rate limit
+1,000 burst · 1,000 / min
+Recent activity per IP address
+127.0.0.1
+15
+ok
+By form
+All time
+Form	Received	Held	Unread	Read rate
+Contact
+	2	6	2	
+0%
+Quotes
+	0	0	0	
+0%
+Recent
+O
+Oto
+just now
+note Hello, answer me in JSON
+Contact
+H
+Hello from a plain post
+just now
+Hello from a plain post
+Contact

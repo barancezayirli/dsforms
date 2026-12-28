@@ -26,10 +26,11 @@ var callsOfTools = map[string][]call{
 	"search_submissions": {{args: `{"query": "About <word>", "limit": 100}`}},
 	"list_quarantine": {{args: `{"form_id": "<form>", "limit": 100}`},
 		{args: `{"older_than_days": 0, "offset": 0}`, no: "it lists what every form has"}},
-	"mark_read":          {{args: `{"submission_id": "<message>", "read": true}`}},
-	"mark_all_read":      {{args: `{"form_id": "<form>"}`}},
-	"mark_spam":          {{args: `{"submission_id": "<message>"}`}},
-	"add_block_rule":     {{args: `{"type": "keyword", "value": "casino <word>", "note": "<word>"}`, idle: "a rule may be of any word"}},
+	"mark_read":     {{args: `{"submission_id": "<message>", "read": true}`}},
+	"mark_all_read": {{args: `{"form_id": "<form>"}`}},
+	"mark_spam":     {{args: `{"submission_id": "<message>"}`}},
+	"add_block_rule": {{args: `{"type": "keyword", "value": "casino <word>", "note": "<word>"}`, idle: "a rule may be of any word"},
+		{args: `{"type": "keyword", "value": "zz-new", "note": "<word>"}`, idle: "a note may say anything"}},
 	"delete_submission":  {{args: `{"submission_id": "<message>"}`}},
 	"delete_quarantined": {{args: `{"submission_ids": ["<held>", "<held2>"]}`, some: true}, {args: `{"submission_ids": ["<message>", "<held2>"]}`, idle: "the first is not held"}},
 	"empty_quarantine":   {{args: `{"form_id": "<form>", "expected_count": 3, "older_than_days": 0}`}},
@@ -78,6 +79,16 @@ func (w *twins) asksATool(token, tool, args string) (out outcome) {
 	return out
 }
 
+// works fails unless a token lists the forms of her own organization, and nothing of the other: one
+// that is refused crosses nowhere, and proves nothing.
+func (w *twins) works(when, token string) {
+	w.t.Helper()
+	got := outcome{answer: w.usesATool(token, "list_forms", `{}`)}
+	if found := w.holdsOf(got); got.status != http.StatusOK || !strings.Contains(got.body, w.ids["own"]["form"]) || strings.Contains(got.body, `"isError":true`) || len(found) > 0 {
+		w.t.Fatalf("ORG-AC9 %s, a token is told %d %.300q with %q of the other one, want the forms of its own", when, got.status, got.body, found)
+	}
+}
+
 func (w *twins) usesATool(token, tool, args string) answer {
 	n := w.hosted.asked.Add(1) // each comes from a computer of its own, or it asks too often
 	req := mcpRequest(fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":%q,"arguments":%s}}`, tool, args), token)
@@ -100,7 +111,7 @@ var notTaken = regexp.MustCompile(`\[(\\+"[a-z_]+\\+" ?)+\]`)
 var itsLastUse = regexp.MustCompile(`(?m)^[+-] (api_tokens|oauth_grants|oauth_access_tokens|oauth_tokens) .*\n`)
 
 // TestNoToolTellsWhetherAnothersIsThere: every tool there is, by a token of somebody who is in
-// one organization, and by a token and an app of somebody who owns both.
+// one organization and by one of somebody who owns both, and by an app that they let in.
 func TestNoToolTellsWhetherAnothersIsThere(t *testing.T) { // ORG-AC9, ORG-AC15, ORG-R9, E1
 	t.Parallel()
 	for who, by := range map[string]struct {
@@ -109,6 +120,7 @@ func TestNoToolTellsWhetherAnothersIsThere(t *testing.T) { // ORG-AC9, ORG-AC15,
 	}{
 		"a token":                             {false, func(w *twins) string { return w.token }},
 		"a token of an owner of both":         {true, func(w *twins) string { return w.token }},
+		"an app":                              {false, func(w *twins) string { return w.granted }},
 		"an app that an owner of both let in": {true, func(w *twins) string { return w.granted }},
 	} {
 		t.Run(who, func(t *testing.T) {
@@ -116,6 +128,7 @@ func TestNoToolTellsWhetherAnothersIsThere(t *testing.T) { // ORG-AC9, ORG-AC15,
 			w := twoApart(t, by.both)
 			w.both = false // whoever owns the other one too has nothing of it here
 			token := by.of(w)
+			w.works("before anything is asked", token)
 			for _, name := range slices.Sorted(maps.Keys(callsOfTools)) {
 				for _, c := range callsOfTools[name] {
 					w.walksATool(name, c, token)
@@ -164,4 +177,55 @@ func (w *twins) walksATool(name string, c call, token string) {
 		}
 		return request{args: string(text), theirs: slices.Collect(maps.Values(ids))}
 	})
+}
+
+// TestNoAddressOpensForTheTokenOfAnAgent: a token, of a person or of an app, that works where the
+// tools are, sent to every address of the other organization and of the service, is answered as
+// one that sends none, whoever's it is.
+func TestNoAddressOpensForTheTokenOfAnAgent(t *testing.T) { // ORG-AC9, ORG-AC15, ORG-R9
+	t.Parallel()
+	for who, both := range map[string]bool{"of one": false, "of both": true} {
+		t.Run(who, func(t *testing.T) {
+			t.Parallel()
+			w := twoApart(t, both)
+			tokens, asked := map[string]string{"a token": w.token, "an app": w.granted}, 0
+			for by, token := range tokens {
+				w.works(by+" before anything is asked", token)
+			}
+			w.settled()
+			w.mainBack()
+			for _, name := range w.everyRoute() {
+				method, path, _ := strings.Cut(name, " ")
+				if path == "/mcp" || method == http.MethodConnect {
+					continue // where the tools are, which are asked above
+				}
+				for _, c := range callsOfRoute(name) {
+					with := func(token string) outcome {
+						r := w.fill(c, name, everywhere("other's"))
+						r.as = func(req *http.Request) {
+							req.Header.Del("Cookie")
+							if token != "" {
+								req.Header.Set("Authorization", "Bearer "+token)
+							}
+						}
+						return w.does(name, method, r, rootOf(w.box), "")
+					}
+					none := with("")
+					for by, token := range tokens {
+						asked++
+						got := with(token)
+						if is := w.differ(got, none, nil); is != "" {
+							t.Errorf("ORG-AC9 %s of the other organization, by %s and with none: %s", name, by, is)
+						}
+					}
+				}
+			}
+			if asked < 200 {
+				t.Errorf("only %d requests were made with a token", asked)
+			}
+			for by, token := range tokens {
+				w.works(by+" after all was asked", token)
+			}
+		})
+	}
 }

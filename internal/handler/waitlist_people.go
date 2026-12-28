@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/plan"
-	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -148,7 +148,7 @@ func (h *WaitlistHandler) DeleteEntry(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrNotFound):
 		h.NotFound(w, r)
 	case err != nil:
-		h.Broke(w, fmt.Errorf("waitlist delete entry %s/%s: %w", safe.ID(id), safe.ID(entryID), err))
+		h.Broke(w, fmt.Errorf("waitlist delete entry %s/%s: %w", logline.ID(id), logline.ID(entryID), err))
 	default:
 		h.tell(w, "success", "Person removed.")
 		to := h.Root + "/admin/waitlists/" + id
