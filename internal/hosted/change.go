@@ -505,8 +505,10 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 			} else {
 				err = b.o.Till.ChangeLater(ctx, change.Key+"/before", sub.ID, pay.IDs(before))
 			}
+			// Where that is refused too, what was chosen comes to nothing with it: nothing is
+			// waited for, the owner reads so, and whoever runs the service is told.
 			if errors.Is(err, pay.ErrRequest) {
-				return wrote, b.owe(organization, change, before)
+				return wrote, b.deny(organization, change)
 			}
 			if err != nil {
 				return wrote, err

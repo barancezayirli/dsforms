@@ -495,7 +495,13 @@ func (b *Background) notSold(ctx context.Context, has, want []pay.Price) {
 	if err := b.readAgain(ctx); err != nil {
 		log.Printf("Stripe: after a refusal: %v", err)
 	}
-	plans, extras, err := b.o.Main.OnSale()
+	// Those that are off sale too: one that Stripe has archived is off sale here by now.
+	plans, err := b.o.Main.Plans()
+	if err != nil {
+		log.Printf("Stripe: after a refusal: %v", err)
+		return
+	}
+	extras, err := b.o.Main.Extras()
 	if err != nil {
 		log.Printf("Stripe: after a refusal: %v", err)
 		return
@@ -551,7 +557,7 @@ const refusedPageKind = "page refused/"
 
 func refusedPageEmail(products []string) email {
 	return written("Stripe doesn't sell a product", "Stripe doesn't sell a product",
-		"Stripe refuses to sell what somebody chose, and asking again doesn't help. Look at the tax code of the products in Stripe: it has to be one that Managed Payments takes.",
+		"Stripe refuses to sell what somebody chose, and asking again doesn't help. See in Stripe that each of these products is active and has an eligible tax code, one that Managed Payments takes.",
 		"", "", "The products are these: "+sender.OneLine(strings.Join(products, ", "), sender.BreaksOrTurns))
 }
 
