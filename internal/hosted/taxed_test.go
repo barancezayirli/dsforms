@@ -588,3 +588,142 @@ func TestATaxCodeThatIsTakenOffSinceItWasNoted(t *testing.T) { // PAY-AC3, PAY-R
 		b.hasWritten("Q7 on April 1", 1)
 	})
 }
+
+// TestWhatWasNotedComesThoughItIsSoldNoMore: its product has no tax code any more by the turn, or one that isn't taken.
+// Stripe begins it all the same, and so it is here.
+func TestWhatWasNotedComesThoughItIsSoldNoMore(t *testing.T) { // PAY-AC14, PAY-R8, Q7
+	t.Parallel()
+	for _, code := range []string{"", stripetest.Untaxed} {
+		t.Run("to "+code, func(t *testing.T) {
+			t.Parallel()
+			whoPays(t, "big", func(t *testing.T, b *buyer) {
+				b.hasNoted("small")
+				b.changes("small", "tax_code", code)
+				b.hearsAll()
+				paid := b.paid()
+				b.itIs(aprilThe(1, 12, 0))
+				b.lastsUntilDone()
+				b.is("PAY-AC14 on April 1 Stripe has", b.stripeHas(), "small")
+				b.is("PAY-AC14 for April is taken", fmt.Sprint(b.paid()-paid), "1100")
+				b.reads("PAY-AC14 on April 1", b.opens(ada, thePlan), "is on the Small plan.", "not: "+stillAsked, "not: "+notDone)
+				b.theNight()
+				b.is("PAY-AC14 after the night Stripe has", b.stripeHas(), "small")
+			})
+		})
+	}
+}
+
+// TestWhatWasNotedIsPutBackAtNight: Small was noted, its product went bad, and an extra that the bank refuses took the note
+// away. Whoever runs the service hears of it. Once the product is mended the next night puts it back, though Stripe
+// repeats its refusal to the key of before for a day.
+func TestWhatWasNotedIsPutBackAtNight(t *testing.T) { // PAY-AC14, PAY-R16, design E3, E30, Q7
+	t.Parallel()
+	whoPays(t, "big", func(t *testing.T, b *buyer) {
+		b.hasNoted("small")
+		b.changes("small", "tax_code", stripetest.Untaxed)
+		b.unheard()
+		b.paysWith(b.standing(0).Customer, stripetest.Refused)
+		b.reads("PAY-AC24", b.lands(ada, b.presses1(b.extraPage(), b.form(ada, b.extraPage()))), "The bank said no")
+		b.lastsUntilDone()
+		b.reads("design E30 what was noted counts", b.opens(ada, thePlan), "From April 1 it is the Small plan.")
+		told := b.written()
+		if len(told) == 0 {
+			t.Error("PAY-R16 whoever runs the service isn't told")
+		}
+		b.mendsTax("small")
+		b.theNight()
+		b.is("Q7 mended, after the next night Stripe has", b.stripeHas(), "big; then small")
+		b.is("Q7 mended, there waits", b.changing().Kind, "")
+		b.hasWritten("Q7 after that night", len(told))
+	})
+}
+
+// plainRefusals are all that whoever pays can choose, over nothing and over something noted. Stripe answers it with 400 and
+// neither a code nor a field, which it says of a product that it doesn't sell, and also of much else.
+var plainRefusals = map[string]struct {
+	has, noted string // "" for nothing noted
+	refuses    string
+	path       func(b *buyer) string // where the button leads
+	page       bool                  // it is on a page of its own, which names what it does
+	is         string                // what Stripe has then, and still has
+	april      int                   // what the 1st takes
+	sells      bool                  // something new, whose product can be the reason
+}{
+	"cancelling":                                {"big", "", "POST /v1/subscriptions/*", func(*buyer) string { return cancelling }, false, "big", 3300, false},
+	"cancelling, a smaller plan was noted":      {"big", "small", "POST /v1/subscriptions/*", func(*buyer) string { return cancelling }, false, "big; then small", 1100, false},
+	"stopping an extra":                         {"big mail", "", "POST /v1/subscription_schedules/*", func(b *buyer) string { return b.extraPage() + "/stop" }, false, "big mail", 4000, false},
+	"stopping an extra, a smaller plan noted":   {"big mail", "small mail", "POST /v1/subscription_schedules/*", func(b *buyer) string { return b.extraPage() + "/stop" }, false, "big mail; then small mail", 1800, false},
+	"keeping the plan, an end was noted":        {"big", "nothing", "POST /v1/subscriptions/*", func(*buyer) string { return keepIt }, false, "big; then nothing", 0, false},
+	"keeping the plan, a smaller one was noted": {"big", "small", "POST /v1/subscription_schedules/*/release", func(*buyer) string { return keepIt }, false, "big; then small", 1100, false},
+	"a smaller plan":                            {"big", "", "POST /v1/subscription_schedules/*", func(b *buyer) string { return b.payFor("small") }, true, "big", 3300, true},
+	"a smaller plan, an end was noted":          {"big", "nothing", "POST /v1/subscription_schedules/*", func(b *buyer) string { return b.payFor("small") }, true, "big; then nothing", 0, true},
+	"a bigger plan":                             {"small", "", "POST /v1/subscriptions/*", func(b *buyer) string { return b.payFor("big") }, true, "small", 1100, true},
+	"a bigger plan, an extra was to stop":       {"small mail", "small", "POST /v1/subscriptions/*", func(b *buyer) string { return b.payFor("big") }, true, "small mail; then small", 1100, true},
+	"an extra":                                  {"big", "", "POST /v1/subscriptions/*", func(b *buyer) string { return b.extraPage() }, true, "big", 3300, true},
+	"an extra, a smaller plan was noted":        {"big", "small", "POST /v1/subscriptions/*", func(b *buyer) string { return b.extraPage() }, true, "big; then small", 1100, true},
+}
+
+// TestAPlainRefusalIsReadOnce, by the owner who pressed, or by the first who comes where the answer didn't get to a program
+// that was stopped then, and the next one is refused. What was noted before stands, and the 1st takes what it names.
+func TestAPlainRefusalIsReadOnce(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC16, PAY-R8, PAY-R16, design E7, E30, Q7
+	t.Parallel()
+	for name, one := range plainRefusals {
+		for _, later := range []bool{false, true} {
+			t.Run(name+map[bool]string{false: ", in the press", true: ", by the background"}[later], func(t *testing.T) {
+				t.Parallel()
+				whoPays(t, one.has, func(t *testing.T, b *buyer) {
+					b.startHasRoom()
+					if one.noted != "" {
+						b.hasNoted(one.noted)
+					}
+					b.is("at first Stripe has", b.stripeHas(), one.is)
+					paid, posts := b.paid(), func() int { return b.asks("POST /v1/subscription") }
+					path, form := one.path(b), url.Values(nil)
+					if one.page {
+						form = b.form(ada, path)
+					}
+					asked := posts()
+					if later {
+						away := b.stripe.Breaks("POST *", stripetest.Away)
+						b.reads("design E7 with no answer", b.lands(ada, b.presses1(path, form)), "not: "+notDone)
+						if posts() == asked {
+							t.Fatal("Stripe was asked for nothing, so this tests nothing")
+						}
+						away()
+						mended := func() {}
+						if !one.sells || one.refuses != "POST /v1/subscriptions/*" { // nothing is bought by itself, so nobody asks for that again
+							mended = b.stripe.Breaks(one.refuses, stripetest.Refuses)
+						}
+						b.startsAgainAt(b.now().Add(time.Second))
+						b.turnsFor(2*time.Hour, 5*time.Minute, posts)
+						b.reads("design E7 the first owner who comes", b.opens(mia, thePlan), notDone, "not: "+stillAsked)
+						mended()
+					} else {
+						mended := b.stripe.Breaks(one.refuses, stripetest.Refuses)
+						b.reads("design E7", b.lands(ada, b.presses1(path, form)), notDone, "not: "+stillAsked)
+						if posts() == asked {
+							t.Fatal("Stripe was asked for nothing, so this tests nothing")
+						}
+						b.lastsUntilDone()
+						mended()
+					}
+					for _, who := range []string{ada, mia} {
+						b.reads("design E7 it was said", b.opens(who, thePlan), "not: "+notDone, "not: "+stillAsked)
+					}
+					b.theNight()
+					b.is("design E30 Stripe has", b.stripeHas(), one.is)
+					b.is("Q7 there waits", b.changing().Kind, "")
+					b.is("PAY-AC15 the customer paid", fmt.Sprint(b.paid()-paid), "0")
+					for _, said := range b.written() {
+						if !one.sells && (strings.Contains(said, "tax code") || strings.Contains(said, "sell")) {
+							t.Errorf("Q7 nothing was to be sold, and whoever runs the service reads: %s", said)
+						}
+					}
+					b.itIs(aprilThe(1, 12, 0))
+					b.lastsUntilDone()
+					b.is("PAY-R8 on April 1 is taken", fmt.Sprint(b.paid()-paid), fmt.Sprint(one.april))
+				})
+			})
+		}
+	}
+}
