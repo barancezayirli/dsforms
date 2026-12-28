@@ -89,13 +89,16 @@ func (b *Background) backToNewer(ctx context.Context, organization string, sub p
 	there := has >= 0 && before >= 0 && slices.Contains(pay.IDs(late.Prices), sub.Prices[has].ID)
 	switch {
 	case late.Sum.Amount > 0:
-		// What the balance paid of it goes back there, which also marks it as undone.
-		if _, err = b.o.Till.PayBack(ctx, "newer/"+late.Invoice, late.Invoice); err == nil && late.ByCredit > 0 {
+		// What the balance paid of it goes back there, which also marks it as undone: once all
+		// that the card paid is back, and not while the bank has some of it (PayBack). Until then
+		// a later look goes on.
+		var back pay.Money
+		if back, err = b.o.Till.PayBack(ctx, "newer/"+late.Invoice, late.Invoice); err == nil && back.Amount >= late.Sum.Amount && late.ByCredit > 0 {
 			err = b.o.Till.TakeBack(ctx, "undone/"+late.Invoice, late.Invoice)
 		}
 	case there || sub.Loose:
-		kept, err := b.o.Main.PaidChange(organization)
-		if err != nil {
+		var kept service.PaidChange
+		if kept, err = b.o.Main.PaidChange(organization); err != nil {
 			return sub, err
 		}
 		change := current(kept, sub.ID)
