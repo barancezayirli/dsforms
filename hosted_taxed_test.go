@@ -313,105 +313,111 @@ func TestANoteIsReplacedInOneStep(t *testing.T) { // PAY-AC14, PAY-AC16, PAY-AC2
 	for from, all := range replaces {
 		for to, one := range all {
 			before, then := eachNote[from], eachNote[one.then]
-			makes := func(t *testing.T) *counter {
-				t.Helper()
-				c := aPayer(t, midMarch(), "big", "mail")
-				if before.notes != nil {
-					c.notes(before.notes...)
-				}
-				c.is("at first Stripe has", c.saidThere(), before.stays)
-				return c
-			}
-			either := func(c *counter, when string) (is aNote) {
-				c.t.Helper()
-				switch got := c.saidThere(); got {
-				case before.stays:
-					return before
-				case then.stays:
-				default:
-					c.t.Errorf("design E30 %s Stripe has %q, want %q or %q", when, got, before.stays, then.stays)
-				}
-				return then
-			}
-			// ends has the time go on over the 1st.
-			ends := func(c *counter) {
-				c.t.Helper()
-				is, had := either(c, "in the end"), len(c.billed())
-				c.agrees("design E30 in the end", c.owner())
-				c.turnsTo(theFirst(13, 0))
-				got, want := c.billed()[had:], []int64{is.april}
-				if is.april == 0 {
-					want = nil
-				}
-				if !slices.Equal(got, want) || len(c.owed()) > 0 {
-					c.t.Errorf("PAY-R8 with %q noted paid is %v for April, and open are %v, want %v and none", is.stays, got, c.owed(), want)
-				}
-			}
-			goesOn := func(c *counter) {
-				c.t.Helper()
-				c.passes(time.Minute)
-				c.takesOver()
-				c.passes(time.Hour)
-				c.behind.Round(c.t.Context())
-				c.settled()
-			}
-			lives := func(t *testing.T, nth int, refuses bool) (asked []string) {
-				t.Helper()
-				c := makes(t)
-				l := &crossed{nth: nth, refuses: refuses, after: func(asked string) { either(c, "after "+asked) }}
-				c.goesThrough(l)
-				a := c.reads(one.does, c.owner())
-				c.settled()
-				asked = l.all()
-				if is := c.saidThere(); strings.Contains(a.words, couldNotBe) != (is == before.stays) {
-					t.Errorf("design E7 Stripe has %q, and they read: %s", is, mainOf(a).words)
-				}
-				goesOn(c)
-				if nth == 0 || !refuses {
-					c.is("PAY-AC14 taken, Stripe has", c.saidThere(), then.stays)
-				}
-				if len(asked) < nth {
-					t.Fatalf("only %v were asked, so nothing goes wrong with one", asked)
-				}
-				l.mu.Lock()
-				l.nth = 0 // it refuses nothing any more
-				l.mu.Unlock()
-				ends(c)
-				return asked
-			}
 			t.Run(from+" by "+to, func(t *testing.T) {
 				t.Parallel()
-				var asked []string
-				t.Run("all are taken", func(t *testing.T) { asked = lives(t, 0, true) })
-				if len(asked) == 0 {
-					t.Fatal("Stripe was asked to change nothing, so this tests nothing")
-				}
-				for n := range asked {
-					t.Run(fmt.Sprintf("refused from request %d on", n+1), func(t *testing.T) {
-						t.Parallel()
-						lives(t, n+1, true)
-					})
-					t.Run(fmt.Sprintf("answer %d is lost", n+1), func(t *testing.T) {
-						t.Parallel()
-						lives(t, n+1, false)
-					})
-				}
-				t.Run("killed", func(t *testing.T) {
-					t.Parallel()
-					killedAtEach(t, makes, func(c *counter) { _ = one.does(c, c.owner()) }, func(c *counter) {
-						either(c, "at the kill")
-						kept, err := c.main.PaidChange(c.acme)
-						c.must(err)
-						goesOn(c)
-						if kept.Key != "" { // it was written down, so it is done
-							c.is("PAY-AC32 after the kill Stripe has", c.saidThere(), then.stays)
-						}
-						ends(c)
-					})
-				})
+				replacedInOneStep(t, func(t *testing.T) *counter {
+					t.Helper()
+					c := aPayer(t, midMarch(), "big", "mail")
+					if before.notes != nil {
+						c.notes(before.notes...)
+					}
+					c.is("at first Stripe has", c.saidThere(), before.stays)
+					return c
+				}, one.does, before, then)
 			})
 		}
 	}
+}
+
+// replacedInOneStep has a note put in the place of another, in an organization that each test makes for itself, with all
+// that can go wrong at each request and at each step.
+func replacedInOneStep(t *testing.T, makes func(t *testing.T) *counter, does pressIt, before, then aNote) {
+	t.Helper()
+	either := func(c *counter, when string) (is aNote) {
+		c.t.Helper()
+		switch got := c.saidThere(); got {
+		case before.stays:
+			return before
+		case then.stays:
+		default:
+			c.t.Errorf("design E30 %s Stripe has %q, want %q or %q", when, got, before.stays, then.stays)
+		}
+		return then
+	}
+	// ends has the time go on over the 1st.
+	ends := func(c *counter) {
+		c.t.Helper()
+		is, had := either(c, "in the end"), len(c.billed())
+		c.agrees("design E30 in the end", c.owner())
+		c.turnsTo(theFirst(13, 0))
+		got, want := c.billed()[had:], []int64{is.april}
+		if is.april == 0 {
+			want = nil
+		}
+		if !slices.Equal(got, want) || len(c.owed()) > 0 {
+			c.t.Errorf("PAY-R8 with %q noted paid is %v for April, and open are %v, want %v and none", is.stays, got, c.owed(), want)
+		}
+	}
+	goesOn := func(c *counter) {
+		c.t.Helper()
+		c.passes(time.Minute)
+		c.takesOver()
+		c.passes(time.Hour)
+		c.behind.Round(c.t.Context())
+		c.settled()
+	}
+	lives := func(t *testing.T, nth int, refuses bool) (asked []string) {
+		t.Helper()
+		c := makes(t)
+		l := &crossed{nth: nth, refuses: refuses, after: func(asked string) { either(c, "after "+asked) }}
+		c.goesThrough(l)
+		a := c.reads(does, c.owner())
+		c.settled()
+		asked = l.all()
+		if is := c.saidThere(); strings.Contains(a.words, couldNotBe) != (is == before.stays) {
+			t.Errorf("design E7 Stripe has %q, and they read: %s", is, mainOf(a).words)
+		}
+		goesOn(c)
+		if nth == 0 || !refuses {
+			c.is("PAY-AC14 taken, Stripe has", c.saidThere(), then.stays)
+		}
+		if len(asked) < nth {
+			t.Fatalf("only %v were asked, so nothing goes wrong with one", asked)
+		}
+		l.mu.Lock()
+		l.nth = 0 // it refuses nothing any more
+		l.mu.Unlock()
+		ends(c)
+		return asked
+	}
+	var asked []string
+	t.Run("all are taken", func(t *testing.T) { asked = lives(t, 0, true) })
+	if len(asked) == 0 {
+		t.Fatal("Stripe was asked to change nothing, so this tests nothing")
+	}
+	for n := range asked {
+		t.Run(fmt.Sprintf("refused from request %d on", n+1), func(t *testing.T) {
+			t.Parallel()
+			lives(t, n+1, true)
+		})
+		t.Run(fmt.Sprintf("answer %d is lost", n+1), func(t *testing.T) {
+			t.Parallel()
+			lives(t, n+1, false)
+		})
+	}
+	t.Run("killed", func(t *testing.T) {
+		t.Parallel()
+		killedAtEach(t, makes, func(c *counter) { _ = does(c, c.owner()) }, func(c *counter) {
+			either(c, "at the kill")
+			kept, err := c.main.PaidChange(c.acme)
+			c.must(err)
+			goesOn(c)
+			if kept.Key != "" { // it was written down, so it is done
+				c.is("PAY-AC32 after the kill Stripe has", c.saidThere(), then.stays)
+			}
+			ends(c)
+		})
+	})
 }
 
 // hasAScheduleLeft is an organization that keeps what it has, after something else was noted for the 1st, and Stripe

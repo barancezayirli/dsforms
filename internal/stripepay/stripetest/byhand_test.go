@@ -1050,6 +1050,55 @@ func TestTheSameIsBoughtTwice(t *testing.T) { // PAY-AC13, PAY-AC16, PAY-R14, de
 	}
 }
 
+// TestWhatIsWrittenOnASchedule changes with its phases or its end, in one step. A refusal leaves the former words with the
+// former phases, and a purchase leaves them as they are: its own words are on its invoice and on the subscription.
+func TestWhatIsWrittenOnASchedule(t *testing.T) { // PAY-AC13, PAY-AC14, design E30, phase 3 Q7, tried on 2026-12-28
+	t.Parallel()
+	s := New(t)
+	s.Advance(theFirst(time.March))
+	_, has := s.Sells("Lake", 1100, nil)
+	_, big := s.Sells("Lake big", 3900, nil)
+	_, small := s.Sells("Lake small", 700, nil)
+	_, sub := s.Bought("org-a", Good, has)
+	id := s.Does("POST", "subscription_schedules", "from_subscription", sub)["id"].(string)
+	const mark = "metadata[mark]"
+	is := func(when, words, ends string, phases int) {
+		t.Helper()
+		k := s.Does("GET", "subscription_schedules/"+id)
+		if got := fmt.Sprint(k["metadata"]); got != fmt.Sprint(map[string]any{"mark": words}) || k["end_behavior"] != ends || len(k["phases"].([]any)) != phases {
+			t.Errorf("%s the schedule has %s, %v and %d phases, want the mark %q, %q and %d", when, got, k["end_behavior"], len(k["phases"].([]any)), words, ends, phases)
+		}
+	}
+	change := func(more ...string) map[string]any {
+		return s.Does("POST", "subscription_schedules/"+id, append(phasesTo(s.Does("GET", "subscription_schedules/"+id), small), more...)...)
+	}
+	change(mark, "one")
+	is("noted", "one", "release", 2)
+	form := thisMonth(s.Does("GET", "subscription_schedules/"+id))
+	form[1] = "cancel"
+	s.Does("POST", "subscription_schedules/"+id, append(form, mark, "two")...)
+	is("with the end in its place", "two", "cancel", 1)
+	change(mark, "three")
+	is("noted again", "three", "release", 2)
+
+	refused := phasesTo(s.Does("GET", "subscription_schedules/"+id), "price_that_is_not_there")
+	if no, _ := s.Does("POST", "subscription_schedules/"+id, append(refused, mark, "four")...)["error"].(map[string]any); no["code"] != "resource_missing" {
+		t.Fatalf("a price that isn't there is answered %v, want resource_missing", no)
+	}
+	is("refused", "three", "release", 2)
+
+	item := s.Does("GET", "subscriptions/"+sub)["items"].(map[string]any)["data"].([]any)[0].(map[string]any)["id"].(string)
+	s.Does("POST", "subscriptions/"+sub, "items[0][id]", item, "items[0][price]", big, "proration_behavior", "always_invoice", "payment_behavior", "pending_if_incomplete", mark, "five")
+	is("bought over it", "three", "release", 2)
+	if got := s.Does("GET", "subscriptions/"+sub)["metadata"].(map[string]any)["mark"]; got != "five" {
+		t.Errorf("the subscription has the mark %v, want that of the purchase", got)
+	}
+	last := ofIt(s, "invoices", sub)[0].(map[string]any)
+	if got := last["parent"].(map[string]any)["subscription_details"].(map[string]any)["metadata"].(map[string]any)["mark"]; got != "five" {
+		t.Errorf("the invoice has the mark %v, want that of the purchase", got)
+	}
+}
+
 // TestASubscriptionIsDeletedWithItsSchedule, whatever that has after this month.
 func TestASubscriptionIsDeletedWithItsSchedule(t *testing.T) { // PAY-AC37, phase 3 Q7, tried on 2026-12-28
 	t.Parallel()
