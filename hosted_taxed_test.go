@@ -299,7 +299,7 @@ var replaces = map[string]map[string]struct {
 	"a stopped extra": {"nothing": {keepsTheEmail, "nothing"}, "the end": {pressing(cancelAt), "the end"},
 		"a smaller plan": {down("small"), "both of the last"}},
 	"both of the last": {"the plan": {pressing(keepAt), "a stopped extra"}, "the end": {pressing(cancelAt), "the end"},
-		"the extra": {func(c *counter, v *visitor) { pressing(c.extraAt("mail")+"/keep")(c, v) }, "a smaller plan"}},
+		"the extra": {keepsTheEmail, "a smaller plan"}},
 }
 
 // TestANoteIsReplacedInOneStep: at no moment does Stripe have neither what was noted before nor what takes its place,

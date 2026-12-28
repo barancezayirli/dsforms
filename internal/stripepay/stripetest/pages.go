@@ -68,7 +68,10 @@ const (
 func (s *Stripe) managed(price obj, where string) *refusal {
 	says := ""
 	switch code, _ := s.objects[text(price["product"])]["tax_code"].(string); {
-	case code == Taxed || whole(price["unit_amount"]) == 0:
+	case code == Taxed:
+		return nil
+	case whole(price["unit_amount"]) == 0:
+		s.t.Errorf("stripetest: to sell what costs nothing without a right tax code was not tried")
 		return nil
 	case code == "":
 		says = taxMissing
