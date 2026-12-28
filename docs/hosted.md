@@ -35,7 +35,6 @@ as before, with plans set by command.
 With only one of them, a value that isn't such a key or secret, or a blank anywhere in
 one, the service does not start. It names the setting and never the value. With both,
 plans and extras are set up in Stripe ([Selling plans through Stripe](#selling-plans-through-stripe)).
-The pages for choosing and paying are still to come.
 
 ## The first start
 
@@ -89,10 +88,19 @@ them over. Every number and price below is made up.
 ### 1. A key
 
 Set `STRIPE_KEY` to a secret key, or to a
-[restricted key](https://docs.stripe.com/keys#limit-access). To take over the list, the
-program only reads products and prices, so it has to be allowed to read both. It
-changes nothing in them. Paying will need more rights. A restricted key has not been
-tried against Stripe yet: run `formward plan check` to see that yours is accepted.
+[restricted key](https://docs.stripe.com/keys#limit-access). A restricted key needs
+these rights:
+
+- **to read** products, prices, charges, disputes, payment intents and the payments of
+  invoices;
+- **to write** customers and their balance, payment pages (Checkout sessions),
+  subscriptions and their schedules, invoices and invoice items, refunds, and the
+  customer portal, for which the program makes a setting of its own: the page where a
+  card is changed.
+
+It changes nothing in your products and prices. A restricted key has not been tried
+against Stripe: `formward plan check` shows only that products and prices can be read.
+Make a whole payment in test mode before you rely on one.
 
 Try everything with a key of Stripe's test mode first. News of the test mode is
 refused with a live key, and the other way round.
@@ -160,7 +168,16 @@ Set
 `STRIPE_WEBHOOK_SECRET` to the signing secret Stripe shows for that endpoint. Stripe
 has to reach the address from the internet.
 
-### 4. See that it is right
+### 4. Two settings of your Stripe account
+
+- **Switch on [Managed Payments](https://docs.stripe.com/payments/managed-payments).**
+  Stripe is then the seller, and it adds and pays the tax. Without it no payment page
+  opens.
+- **Switch off Stripe's own emails about failed payments.** Formward writes to the
+  owners itself and has the payment tried again when it says so. The program can't check
+  this setting.
+
+### 5. See that it is right
 
 ```bash
 formward plan check
@@ -243,6 +260,84 @@ it goes.
   or extras you are written to: see that `HOSTED_DIR` is the right folder, and cancel
   in Stripe what has no organization any more. What another business sells on the same
   account is left alone.
+
+## After the sale
+
+What an owner does and what happens by itself, with [Stripe set
+up](#selling-plans-through-stripe). Only owners see and do any of it.
+
+### Extras
+
+An extra is added and stopped at any time. Added, it holds as soon as it is paid, and
+today only the days left in the month are paid. Stopped, it works until the month ends.
+On the first plan, where no card is known yet, adding one goes through the payment page.
+
+### Card and invoices
+
+The page "Payment and invoices" shows each invoice with its PDF, the card that is used
+and the next payment. The card is changed on a page of Stripe: it has to be chosen there
+for the plan and saved. Stripe's brand Link writes the receipts.
+
+### Cancel and keep
+
+Cancelling ends the plan and its extras with the month that was paid for. Until then "Keep
+the plan" takes it back. In the first hours of the 1st, before the month is paid, a
+cancel holds at once. Nothing is deleted: the organization is on the first plan.
+
+### A payment that fails
+
+- Nothing changes for 14 days. Each owner gets one email for that month, and every page
+  says it.
+- On day 7 the card is tried once more. "Fix payment" lets the owner change the card and
+  pay at once, or confirm the payment where the bank asks.
+- Paid within the 14 days, all stays as it was. Else the subscription is ended, the open
+  invoice is closed, and the organization is on the first plan without extras.
+
+You get no email about it.
+
+### Money paid back by hand
+
+Refunding in Stripe's Dashboard counts:
+
+- **A whole month** ends what it paid for, at once.
+- **The whole payment for a change** within the month (an extra, or a bigger plan) takes
+  back that change alone.
+- **A part** of either changes nothing.
+
+### A dispute
+
+A payment that a customer disputes with their bank is treated as one that failed, and
+the owners get the email, the notice and the page saying that it is disputed.
+
+- **A month:** 14 days, then the first plan.
+- **A change alone:** after 14 days only that change goes, and the plan and extras from
+  before it stay. Where the month is disputed too, the month's rule holds.
+- **Won within the 14 days:** nothing changes.
+- **Lost:** what it paid for is gone at once.
+- **Won after the 14 days:** nothing comes back by itself, and the money stays with you.
+  The owner can choose it again. Give the money back in Stripe if that is right.
+
+### Emails to you
+
+They go to `CONTACT_EMAIL`, each once. Every organization is named by its id, which
+`formward org list` shows with its name.
+
+| Subject | What to do |
+|---|---|
+| Something to mend in Stripe | Mend the product it names; `formward plan check` says whether it is right |
+| Stripe's list couldn't be read for a week | See that Stripe can be reached and that `STRIPE_KEY` is right; the log says what is wrong |
+| Stripe says that it has no such subscription | See that `STRIPE_KEY` is of the right account |
+| Subscriptions of organizations that are not there | Start the service on the right data folder; cancel in Stripe what has no organization any more |
+| A subscription that names no organization | End it in Stripe |
+| A subscription for nothing that is sold here | End it in Stripe, or give its product the settings |
+| A subscription was given to another organization | Nothing was changed at Stripe and nothing paid back: check there that this was meant |
+| A subscription that was left at Stripe | A deleted organization's customer pays for another one too: look at it in Stripe |
+| A second subscription was ended | Nothing: it says what was given back |
+| A payment for nobody | Where it says that nothing was paid back, decide in Stripe whether to do that |
+| Something is to be done by hand at Stripe | Do what it says in Stripe: Stripe refused it to the program, which doesn't ask again |
+| A change could not be made | The owner reads it on the page of the plan |
+| What was noted could not be put back | It is tried again until Stripe takes it or the owner chooses something else |
+| A change was noted a month late, A plan was not kept in time, An extra was not kept in time | Stripe was away over the 1st. Nothing is paid back by itself: decide whether to |
 
 ## Emails of a month
 

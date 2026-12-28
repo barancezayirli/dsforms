@@ -171,7 +171,7 @@ Produces: `pay.Stands`; `hosted.Look(ctx, organization)`; `service.Settle`; the 
 - PAY-AC30: a copy from before a payment is put back → within a day the organization has what it paid for (design E24; shared with T29)
 - PAY-AC30: the subscription is changed, cancelled or deleted at Stripe without us → the organization has what Stripe says, on the first plan where nothing is left, with nothing deleted (design E25; shared with T26)
 - PAY-AC32: the service is stopped after each step: payment page made, paid, news noted, looked, written, messages let in → after the next start the plan is there, paid once, and each waiting message is in the inbox once (AC32)
-- PAY-AC32: a second subscription of one organization, and a stop between ending it and paying it back → the earlier one stands, the later one is ended and paid back once, and the service's owner is told once (design E6)
+- PAY-AC32: a second subscription of one organization, and a stop between ending it and paying it back → the better one stands (paid and going on, then paid and ending, then late; of two alike the earlier), the other is ended and paid back once, and the service's owner is told once (design E6)
 - PAY-R7: the payment page was left, has run out, or the bank is still thinking → nothing counts until Stripe says "paid" (R7)
 - PAY-R7: a bigger plan is paid while more messages wait than it has room for → the oldest come in up to its number, the rest wait; an email extra that is paid lets a stopped sending go on from that moment (R7, AC17; shared with T24)
 - PAY-R14: it is the 1st and Stripe charges an hour later, or is away for three days → plan and extras go on without a gap (design E22; shared with T27)
