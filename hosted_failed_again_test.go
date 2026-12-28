@@ -244,7 +244,9 @@ func TestARefusalThatAnOlderBuildWroteHasNoWrongDay(t *testing.T) { // PAY-AC26,
 	c.picksUnseen(stripetest.Expired)
 	kept, err := c.main.Missing(c.acme)
 	c.must(err)
-	c.stripe.Does("POST", "invoices/"+kept.Invoice+"/pay") // as the older build did
+	if a := c.stripe.Does("POST", "invoices/"+kept.Invoice+"/pay"); !strings.Contains(fmt.Sprint(a["error"]), "expired") { // as the older build did
+		t.Fatalf("the bank was to refuse it, and Stripe answers %v", a)
+	}
 	way := fmt.Sprint(c.subscription()["default_payment_method"])
 	_, err = c.main.DB().Exec("UPDATE missing_payments SET refused_kind = 'card', refused_brand = 'visa', refused_last4 = ?, method = ?, tried = ? WHERE organization_id = ?",
 		string(stripetest.Expired), way, way, c.acme)

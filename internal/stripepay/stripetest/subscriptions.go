@@ -247,7 +247,7 @@ func (r request) changeItems(sub obj) *refusal {
 	switch {
 	case r.get("proration_behavior") != "always_invoice" || how != "error_if_incomplete" && how != "pending_if_incomplete":
 		s.t.Errorf("stripetest: a change was only tried that is paid at once, or put back without a payment, not with %v", r.form)
-	case sub["schedule"] != nil:
+	case sub["schedule"] != nil && !notesNothing(s.objects[text(sub["schedule"])]):
 		s.t.Errorf("stripetest: something is noted for the end of the month: release it first, or it comes back on the 1st")
 	case sub["status"] != "active":
 		s.t.Errorf("stripetest: a change of a subscription that is %s was not tried", sub["status"])
@@ -446,6 +446,9 @@ func changeSchedule(r request) (any, *refusal) {
 	if !alone && (len(phases) != 2 || phases[1]["proration_behavior"] != "none" || r.get("end_behavior") != "release") || phases[0]["start_date"] != first["start_date"] || phases[0]["end_date"] != month {
 		s.t.Errorf("stripetest: a schedule was only tried with this month as it is, and then its end, or released after it or after one month more, with nothing to pay between them. Asked was %v", r.form)
 	}
+	if notesNothing(k) {
+		s.t.Errorf("stripetest: a schedule of this month alone, with nothing after it, was only tried to be left as it is or released, not to get other phases")
+	}
 	k["phases"], k["end_behavior"] = phases, r.get("end_behavior")
 	if later { // released after the phases, it ends no more (tried on 2026-12-27)
 		k["current_phase"] = obj{"start_date": phases[0]["start_date"], "end_date": month}
@@ -457,6 +460,10 @@ func changeSchedule(r request) (any, *refusal) {
 	s.tell("subscription_schedule.updated", k) // and nothing of the subscription
 	return k, nil
 }
+
+// notesNothing says that a schedule has this month alone and ends with it. What is changed at once while such a one is
+// on stays so on the 1st (tried on 2026-12-28).
+func notesNothing(k obj) bool { return len(k["phases"].([]obj)) == 1 && k["end_behavior"] == "release" }
 
 // toLaterEnd says that a schedule was made over an end in a later month, and has no phases of ours yet.
 func toLaterEnd(k, sub obj) bool {
