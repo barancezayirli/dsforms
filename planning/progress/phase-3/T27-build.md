@@ -34,7 +34,7 @@ Built on phase-3/T27-build, with T27-mend, feature/phase-3 and T26-build merged 
 ## Red on this branch (K)
 - `turn_waits_test.go:180`, a choice noted by a schedule (8 runs): the made-up Stripe tells of no schedule
   change, so the run with nothing gone back never sees it. All pass where it tells one.
-- `turn_waits_test.go:321,329,353`, "Email stopped": lines left by `PutBack` are more than May asks, so
-  Stripe puts the rest on the balance and June takes less than its price. Ours adds May's 700; both borne.
+- `turn_waits_test.go:321,329,353`, "Email stopped": the lines `PutBack` left (-2200) are worth more than May
+  should cost (1100), so June takes nothing: borne. May's 700 of Email goes back, as with a right invoice.
 - Seen under a load above 70, pass alone: `TestKilledAtEachStepOfAMonthThatFails`, `TestAPlaceLost...`,
   `TestAWrongPasswordIsCounted...`, `TestTheQuestionSaysWhatIsLeftInOneSentence`.
