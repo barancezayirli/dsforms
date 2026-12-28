@@ -199,8 +199,8 @@ there too. Do not restore your copy for this: a restore would remove what came
 in after you made it. Everyone signs in again.
 
 While you are on the older version, better leave a form's email address, webhook
-and page after a message as they are: when you upgrade again, the form has those
-from before you went back.
+and page after a message as they are: when you change to the newer version again,
+the form has those from before you went back.
 
 ### One container
 
