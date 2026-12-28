@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -137,6 +139,42 @@ func TestThePageOfTheCardDoesNotOpenFromAnother(t *testing.T) { // PAY-AC24, PAY
 	}
 }
 
+// TestThePageOfTheCardDoesNotGetItsTurn while a look of the service is under way: that is said too.
+func TestThePageOfTheCardDoesNotGetItsTurn(t *testing.T) { // PAY-AC24, design E4, E7, Q1
+	t.Parallel()
+	for from, at := range map[string]func(c *counter) string{
+		"a plan":   func(c *counter) string { return c.payFor("big") },
+		"an extra": func(c *counter) string { return c.extraAt("mail") },
+	} {
+		t.Run(from, func(t *testing.T) {
+			t.Parallel()
+			c := aPayer(t, midMarch(), "small")
+			slow := &slowTill{}
+			c.startsAgain(func(d *hostedDeps) {
+				c.asBefore(d)
+				slow.Till, d.till = d.till, slow
+			})
+			ada := c.owner()
+			asked, letGo := slow.holds("a look")
+			defer letGo()
+			over := make(chan struct{})
+			go func() { defer close(over); _ = c.behind.Look(context.WithoutCancel(t.Context()), c.acme) }()
+			c.awaitsIt("Stripe to be asked", asked)
+			got := make(chan answer, 1)
+			go func() { got <- ada.post(ada.root+"/admin"+at(c)+"/card", nil) }()
+			var a answer
+			select {
+			case a = <-got:
+			case <-time.After(20 * time.Second):
+				t.Fatal("design E7 after 20 seconds it is not answered")
+			}
+			letGo()
+			c.awaitsIt("the look", over)
+			saidOnce(t, "Q1 without its turn", ada, plainly(must(t, ada.lands(c.notToStripe("design E7", a)), http.StatusOK)), couldNotBe)
+		})
+	}
+}
+
 // TestNoExtraIsStoppedWhileAPaymentIsMissing: the button and the yes, on pages of before, say why, as a press for
 // another plan does.
 func TestNoExtraIsStoppedWhileAPaymentIsMissing(t *testing.T) { // PAY-AC16, PAY-R12, design E11, Q1
@@ -161,5 +199,24 @@ func TestNoExtraIsStoppedWhileAPaymentIsMissing(t *testing.T) { // PAY-AC16, PAY
 		a := plainly(must(t, ada.lands(c.notToStripe("design E11 "+what, press())), http.StatusOK))
 		c.is("design E11 after "+what+" Stripe has", c.saidThere(), was)
 		saidOnce(t, "Q1 "+what, ada, a, nothingElse)
+	}
+}
+
+// TestAPaymentHasTheIconOfACard: in the notice of one that failed, and on the way to another card.
+func TestAPaymentHasTheIconOfACard(t *testing.T) { // PAY-AC26, PAY-AC24, plan.failed.notice, plan.billing.extra, Q3
+	t.Parallel()
+	_, ada := aFailedOne(t, stripetest.Refused, "small")
+	owed, billing := ada.at("/forms"), ada.at(billingAt)
+	button := regexp.MustCompile(`<button[^>]*>\s*(?:<svg[^>]*><use[^>]*></svg>)?\s*Change on the payment page`).FindString(billing.body)
+	for what, one := range map[string]struct {
+		page answer
+		part string
+	}{"the notice": {owed, notice(t, owed, "did not go through").body}, "the button": {billing, button}} {
+		if icon := theIcon.FindStringSubmatch(one.part); icon == nil || icon[1] != "ph-credit-card" {
+			t.Errorf("Q3 %s has the icon %q, want that of a card: %s", what, icon, one.part)
+		}
+		if n := strings.Count(one.page.body, `<symbol id="ph-credit-card"`); n != 1 {
+			t.Errorf("Q3 %s has the picture of a card %d times, want once", one.page.path, n)
+		}
 	}
 }
