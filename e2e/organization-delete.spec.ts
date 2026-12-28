@@ -1,8 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test as ofTheService, type Holds } from './support/hosted.ts';
 import { look } from './support/look.ts';
-import { withoutMarks } from './support/naming.ts';
-import { main } from './support/parts.ts';
+import { main, pageSays as says } from './support/parts.ts';
 
 // An owner deletes the organization, in a browser (T29 of phase 3, PAY-AC36, PAY-AC37): what each state says as it is
 // drawn in planning/design/batch-2 (org.delete), how it looks in every width, in light and in dark, and the way from the
@@ -30,8 +29,6 @@ const question = '/admin/organization/delete';
 const card = (page: Page) => page.getByRole('link', { name: 'Delete organization', exact: true });
 const name = (page: Page, of: string) => page.getByRole('textbox', { name: new RegExp(`^Type .?${of}.? to go on$`) });
 const all = (page: Page) => page.getByRole('button', { name: 'Delete everything', exact: true });
-const says = (page: Page, words: string) =>
-  expect.poll(async () => withoutMarks(await page.locator('body').innerText()).replace(/\s+/g, ' '), 'what the page says').toContain(words);
 
 for (const javaScriptEnabled of [true, false]) {
   test.describe(javaScriptEnabled ? 'with a script' : 'without a script', () => {

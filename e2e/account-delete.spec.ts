@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, passphrase, test as ofTheService, type Holds } from './support/hosted.ts';
 import { look } from './support/look.ts';
-import { withoutMarks } from './support/naming.ts';
+import { pageSays as says } from './support/parts.ts';
 
 // Somebody deletes their account, in a browser (T30 of phase 3, PAY-AC38): what each state says as it is drawn in
 // planning/design/batch-2 and batch-4 (account.delete), how it looks in every width, in light and in dark, and the way
@@ -27,8 +27,6 @@ const mine = 'Delete my account';
 const card = (page: Page) => page.getByRole('link', { name: mine, exact: true });
 const password = (page: Page) => page.getByLabel('Your password', { exact: true });
 const answers = (page: Page) => page.locator('form').filter({ has: password(page) }).getByRole('button', { name: mine, exact: true });
-const says = (page: Page, words: string) =>
-  expect.poll(async () => withoutMarks(await page.locator('body').innerText()).replace(/\s+/g, ' '), 'what the page says').toContain(words);
 
 for (const javaScriptEnabled of [true, false]) {
   test.describe(javaScriptEnabled ? 'with a script' : 'without a script', () => {

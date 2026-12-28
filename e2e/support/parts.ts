@@ -64,3 +64,7 @@ export async function tabsTo(page: Page, name: string | RegExp) {
 /** Fails where the page has to be scrolled sideways. */
 export const fitsAcross = async (page: Page) =>
   expect(await page.evaluate(() => document.documentElement.scrollWidth), 'nothing is scrolled sideways').toBeLessThanOrEqual(page.viewportSize()!.width);
+
+/** What the whole page says, the box over it too, however its lines are broken. */
+export const pageSays = (page: Page, words: string) =>
+  expect.poll(async () => withoutMarks(await page.locator('body').innerText()).replace(/\s+/g, ' '), 'what the page says').toContain(words);
