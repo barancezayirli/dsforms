@@ -11,6 +11,7 @@ import { button, field, heading, main, rowOf, rows, says, switcher } from './sup
 import { acceptsTheTerms, chosen, invites, linkTo, saysYes, sentAsItIs } from './support/people.ts';
 import { wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
 import { focused, tabInto } from './support/read.ts';
+import { tooOften } from './support/service-pages.ts';
 import { signsIn } from './support/signin.ts';
 
 // The organizations of the hosted service and their people in a browser (ORG-R5, ORG-R6): what each state says as
@@ -1018,6 +1019,7 @@ test.describe('the whole way through', () => {
     await field(owner, 'Name').fill('Second');
     await button(owner, 'Create organization').click();
     await look(owner, 'Second');
+    const second = owner.url();
     await owner.goto(hosted.at('Acme', '/admin/organizations/new'));
     await look(owner, 'You have a free organization already.');
 
@@ -1057,6 +1059,10 @@ test.describe('the whole way through', () => {
     hosted.becomes(ben, 'Acme', 'owner');
     await admin.goto(settings);
     await look(admin, 'Only an owner can export everything or delete the organization. The owners are');
+    // Files of her other one, until there were too many: each is counted for her too, so nothing after this needs one.
+    await owner.goto(new URL(second).pathname.replace(/\/admin.*/, '/admin/organization/data'));
+    await tooOften(owner);
+    await look(owner, 'Too many exports were asked for. Try again later.');
     // The question before it is deleted. The way to its end is in organization-delete.spec.ts.
     await owner.goto(data);
     await look(owner, 'Its forms, messages, waitlists and members go with it.');

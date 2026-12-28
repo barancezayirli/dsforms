@@ -7,10 +7,10 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // How often the pages of one organization ask Stripe (phase 3 end, P2): thirty loads at once and one more
@@ -218,7 +218,7 @@ func TestThreePagesOfAnOrganizationAskAtATime(t *testing.T) { // PAY-R16, phase 
 		for i := range words {
 			waiting.Go(func() { words[i] = b.opens(mia, thePayments).words; there.Add(1) })
 		}
-		synctest.Wait()
+		support.Passes(time.Second)
 		if n, came := b.askedOfStripe()-before, there.Load(); n != 0 || came != 0 {
 			t.Errorf("PAY-R16 beside three that are unanswered the next ones ask Stripe %d times, and %d are answered. Want them to wait", n, came)
 		}
@@ -252,7 +252,7 @@ func TestAPageWaitsNoLongerThanItHas(t *testing.T) { // PAY-R16, PAY-E7, phase 3
 				}
 			})
 		}
-		synctest.Wait()
+		support.Passes(time.Second)
 		if n := b.askedOfStripe() - before; n != asksAtOnce {
 			t.Errorf("PAY-R16 of nine pages at one moment %d ask Stripe, want %d", n, asksAtOnce)
 		}

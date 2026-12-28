@@ -138,7 +138,6 @@ func TestAStopEndsTheWaitOfTheNight(t *testing.T) { // PAY-R16, phase 3 end P2b
 		ended := make(chan struct{})
 		go func() { defer close(ended); r.Round(t.Context()) }()
 		s.goes(time.Second)
-		synctest.Wait()
 		select {
 		case <-ended:
 			t.Error("PAY-R16 the night is over a second after Stripe said to ask again in twenty")

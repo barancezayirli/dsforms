@@ -347,6 +347,21 @@ const prepares = async (page: Page, press: string, leadsTo: Locator) => {
   }).toPass({ timeout: 30_000 });
 };
 const exported = (page: Page) => prepares(page, 'Prepare the export', main(page).getByRole('link', { name: 'Download', exact: true }));
+/** Has a first file made, on the page of the data, and then new ones until it is said that there were too many. */
+export const tooOften = async (page: Page) => {
+  const [tooMany, again, there] = [main(page).getByText(/Too many [a-z ]+\. Try again later\./), button(page, 'Prepare a new one'), page.url()];
+  await exported(page);
+  for (let n = 0; n < 5; n++) {
+    await again.click();
+    await page.waitForLoadState();
+    if (await tooMany.isVisible()) break;
+    await expect(async () => {
+      await page.goto(there);
+      await expect(again).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 30_000 });
+  }
+  await expect(tooMany).toBeVisible();
+};
 
 const removal = at('/admin/account/delete');
 const mine = (page: Page) => page.getByRole('button', { name: 'Delete my account', exact: true });
@@ -653,20 +668,9 @@ export const ofTheService: ServiceState[] = [
     await page.reload();
     await says(page, 'The export stopped halfway.');
   } },
-  { name: 'the data, asked for too often', template: 'organization.html', who: owner, path: data, drawn: { not: '"org.export.done" with the line that says so' }, act: async ({ page, hosted, allowStatus }) => {
+  { name: 'the data, asked for too often', template: 'organization.html', who: owner, path: data, drawn: { not: '"org.export.done" with the line that says so' }, act: async ({ page, allowStatus }) => {
     allowStatus(429);
-    const tooMany = main(page).getByText(/Too many [a-z ]+\. Try again later\./);
-    await exported(page);
-    for (let n = 0; n < 5; n++) {
-      await button(page, 'Prepare a new one').click();
-      await page.waitForLoadState();
-      if (await tooMany.isVisible()) break;
-      await expect(async () => {
-        await page.goto(data(hosted));
-        await expect(button(page, 'Prepare a new one')).toBeVisible({ timeout: 1_000 });
-      }).toPass({ timeout: 30_000 });
-    }
-    await expect(tooMany).toBeVisible();
+    await tooOften(page);
     await expect(main(page).getByRole('link', { name: 'Download', exact: true })).toBeVisible();
   } },
   { name: 'the data, after the last day of the file', template: 'organization.html', who: owner, path: data, drawn: { not: '"org.export.ready" again' }, act: async ({ page, hosted }) => {
