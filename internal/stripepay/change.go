@@ -261,13 +261,6 @@ func priceIDs(s *stripe.Subscription) (out []string) {
 	return out
 }
 
-func same(a, b []string) bool {
-	a, b = slices.Clone(a), slices.Clone(b)
-	slices.Sort(a)
-	slices.Sort(b)
-	return slices.Equal(a, b)
-}
-
 // wanted is a price that is to hold, with its product.
 type wanted struct {
 	id      string
@@ -472,7 +465,7 @@ func waitsFor(s *stripe.Subscription, prices []string) bool {
 	for _, one := range w.Prices {
 		ids = append(ids, one.ID)
 	}
-	return same(ids, prices)
+	return pay.SameIDs(ids, prices)
 }
 
 // aDay is how long a change that was made and then replaced is still answered "done", as long
@@ -570,7 +563,7 @@ func (c *Client) Change(ctx context.Context, wish, subscription string, prices [
 			return pay.ErrChanged
 		}
 		var change []row
-		if !same(priceIDs(s), prices) {
+		if !pay.SameIDs(priceIDs(s), prices) {
 			if again {
 				return errUnsure
 			}
@@ -639,7 +632,7 @@ func (c *Client) Change(ctx context.Context, wish, subscription string, prices [
 			out = result
 			return nil
 		}
-		if same(priceIDs(s), prices) {
+		if pay.SameIDs(priceIDs(s), prices) {
 			out = pay.Result{Outcome: pay.Done}
 			return nil
 		}
@@ -671,7 +664,7 @@ func (c *Client) ChangeLater(ctx context.Context, key, subscription string, pric
 				return err
 			}
 		}
-		if same(priceIDs(s), prices) {
+		if pay.SameIDs(priceIDs(s), prices) {
 			return c.release(ctx, s)
 		}
 		until := paidUntil(s)
@@ -681,7 +674,7 @@ func (c *Client) ChangeLater(ctx context.Context, key, subscription string, pric
 				return err
 			}
 		}
-		if next, _ := noted(s); next != nil && same(next, prices) {
+		if next, _ := noted(s); next != nil && pay.SameIDs(next, prices) {
 			return nil
 		}
 		k := s.Schedule
@@ -805,7 +798,7 @@ func (c *Client) PutBack(ctx context.Context, key, subscription string, prices [
 		if s.Status != stripe.SubscriptionStatusActive {
 			return pay.ErrNotActive
 		}
-		if !same(priceIDs(s), prices) {
+		if !pay.SameIDs(priceIDs(s), prices) {
 			to, err := c.wanted(ctx, s, prices)
 			if err != nil {
 				return err

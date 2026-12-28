@@ -220,15 +220,8 @@ func priceOf(p service.Plan) *pay.Price {
 	return &pay.Price{ID: p.Price, Product: p.Product, Sum: p.Sum}
 }
 
-func priceIDs(all []pay.Price) (ids []string) {
-	for _, one := range all {
-		ids = append(ids, one.ID)
-	}
-	return ids
-}
-
 // samePrices says whether two lists are for the same prices.
-func samePrices(a, b []pay.Price) bool { return sameSet(priceIDs(a), priceIDs(b)) }
+func samePrices(a, b []pay.Price) bool { return pay.SameIDs(pay.IDs(a), pay.IDs(b)) }
 
 // offer is what a page that named something sends back, signed: which plan it was, when, and
 // the key it is chosen with. Mark stands for all that the page named.
@@ -240,7 +233,7 @@ type offer struct {
 // offerMark stands for what a page named: what is paid, what is noted, and what was chosen.
 func (o *Organization) offerMark(t terms, chosen *pay.Price) string {
 	noted, _ := json.Marshal(t.note == nil)
-	all := []string{"offer", o.ID, strings.Join(sorted(priceIDs(t.current())), " "), string(noted), strings.Join(sorted(priceIDs(t.note)), " "),
+	all := []string{"offer", o.ID, strings.Join(sorted(pay.IDs(t.current())), " "), string(noted), strings.Join(sorted(pay.IDs(t.note)), " "),
 		t.standing.PaidUntil.UTC().Format(time.RFC3339)}
 	if chosen != nil {
 		all = append(all, chosen.ID)
@@ -485,7 +478,7 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 			wrote, err = true, b.o.Till.CancelAtEnd(ctx, change.Key, sub.ID)
 		}
 	case has == nil || !samePrices(has, want):
-		wrote, err = true, b.o.Till.ChangeLater(ctx, change.Key, sub.ID, priceIDs(want))
+		wrote, err = true, b.o.Till.ChangeLater(ctx, change.Key, sub.ID, pay.IDs(want))
 	}
 	// What Stripe won't do is not asked for again, but what was noted before a bigger plan is.
 	refused := errors.Is(err, pay.ErrRequest) || errors.Is(err, pay.ErrNotActive) || errors.Is(err, pay.ErrChanged) || errors.Is(err, pay.ErrMissing)
@@ -624,7 +617,7 @@ func (b *Background) putBack(ctx context.Context, organization string, change se
 	if sub.State != pay.Active {
 		return done()
 	}
-	err := b.o.Till.PutBack(ctx, change.Key, sub.ID, priceIDs(change.Prices))
+	err := b.o.Till.PutBack(ctx, change.Key, sub.ID, pay.IDs(change.Prices))
 	if refused(err) {
 		log.Printf("organization %s: the former plan is noted for the 1st: %v", organization, err)
 		return change, sub, b.hold(ctx, organization, forThe1st(change), sub)
@@ -747,7 +740,7 @@ func (b *Background) putBackTurned(ctx context.Context, organization string, cha
 		}
 		return change, sub, errWaits
 	}
-	err := b.o.Till.PutBack(ctx, change.Key, sub.ID, priceIDs(should))
+	err := b.o.Till.PutBack(ctx, change.Key, sub.ID, pay.IDs(should))
 	if refused(err) {
 		log.Printf("organization %s: the former plan is noted for the 1st: %v", organization, err)
 		change.Prices, change.After = should, nil
@@ -777,7 +770,7 @@ func (b *Background) hold(ctx context.Context, organization string, change servi
 	if len(want) == 0 {
 		err = b.o.Till.CancelAtEnd(ctx, change.Key, sub.ID)
 	} else {
-		err = b.o.Till.ChangeLater(ctx, change.Key, sub.ID, priceIDs(want))
+		err = b.o.Till.ChangeLater(ctx, change.Key, sub.ID, pay.IDs(want))
 	}
 	if err != nil {
 		return err

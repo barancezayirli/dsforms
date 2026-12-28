@@ -400,7 +400,7 @@ func (o *Organization) addAtOnce(ctx context.Context, w http.ResponseWriter, r *
 		var preview pay.Preview
 		var unsaid error
 		if !says.away && !confirms {
-			if preview, unsaid = o.till().Preview(ctx, t.standing.Subscription, priceIDs(prices)); unsaid != nil {
+			if preview, unsaid = o.till().Preview(ctx, t.standing.Subscription, pay.IDs(prices)); unsaid != nil {
 				log.Printf("organization %s: what an extra costs: %v", o.ID, unsaid)
 			}
 			if o.readsAgain(ctx, unsaid, &says) {

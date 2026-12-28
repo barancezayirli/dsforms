@@ -1509,15 +1509,8 @@ func (b *Background) differs(kept pay.Standing, listed []pay.Subscription) (bool
 		return len(going) > 1 || kept.Subscription != "" && kept.State != pay.Ended, nil
 	}
 	now := pay.StandsDue(going[0], kept.Asked)
-	ids := func(all []pay.Price) (out []string) {
-		for _, one := range all {
-			out = append(out, one.ID)
-		}
-		slices.Sort(out)
-		return out
-	}
 	return now.Subscription != kept.Subscription || now.State != kept.State || !now.PaidUntil.Equal(kept.PaidUntil) || !now.NextAt.Equal(kept.NextAt) ||
-		!slices.Equal(ids(now.Prices), ids(kept.Prices)) || !slices.Equal(ids(now.Next), ids(kept.Next)), nil
+		!pay.SameIDs(pay.IDs(now.Prices), pay.IDs(kept.Prices)) || !pay.SameIDs(pay.IDs(now.Next), pay.IDs(kept.Next)), nil
 }
 
 // givenEmail names the two organizations by our ids of them.

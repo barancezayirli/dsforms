@@ -5,6 +5,7 @@ package pay
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -73,6 +74,19 @@ func (PaidAlready) Error() string { return "it is paid already" }
 type Money struct {
 	Amount   int64
 	Currency string
+}
+
+// IDs are the ids of these prices, in their order, nil for none.
+func IDs(prices []Price) (ids []string) {
+	for _, one := range prices {
+		ids = append(ids, one.ID)
+	}
+	return ids
+}
+
+// SameIDs says whether two lists name the same, each as often, in whatever order.
+func SameIDs(a, b []string) bool {
+	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
 }
 
 // Sum is what these prices come to together, in the currency of the last of them, and in the
