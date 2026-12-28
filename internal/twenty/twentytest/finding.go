@@ -248,8 +248,11 @@ func (tw *Twenty) metadata(r Request) ([]byte, *refusal) {
 			panic(err)
 		}
 		code := "UNAUTHENTICATED"
-		if no.status == http.StatusForbidden {
+		switch no.status {
+		case http.StatusForbidden:
 			code = "FORBIDDEN"
+		case http.StatusBadRequest:
+			code = "BAD_USER_INPUT"
 		}
 		return failed(code, said.Messages[0])
 	}

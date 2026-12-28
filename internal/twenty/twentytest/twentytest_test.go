@@ -112,13 +112,16 @@ func TestAKeyIsAnsweredAsTheRealOnesDid(t *testing.T) { // ACT-R8
 		a.EndKey(ended)
 		a.WithdrawKey(withdrawn)
 		for what, tt := range map[string]struct{ key, want string }{
-			"no key":                 {"", `403 "messages":["Missing authentication token"]`},
-			"not a key":              {"not-a-key", a.old(`401 "messages":["No payload"]`, `401 "messages":["Token invalid."]`)},
-			"another server's":       {"zz.other.server", `401 "messages":["Token invalid."]`},
-			"signed otherwise":       {OddKey, a.old(`401 "messages":["Token invalid."]`, `400 "messages":["Unknown token error."]`)},
-			"ended":                  {ended, a.old(`401 "messages":["Token invalid."]`, `401 "messages":["Token has expired."]`)},
-			"withdrawn":              {withdrawn, `403 "messages":["This API Key is revoked"]`},
-			"with a blank behind it": {a.Key + " ", "200 "},
+			"no key":                      {"", `403 "messages":["Missing authentication token"]`},
+			"not a key":                   {"not-a-key", a.old(`401 "messages":["No payload"]`, `401 "messages":["Token invalid."]`)},
+			"another server's":            {"zz.other.server", `401 "messages":["Token invalid."]`},
+			"characters lost at its end":  {a.Key[:len(a.Key)-4], a.old(`401 "messages":["Token invalid."]`, `400 "messages":["Unknown token error."]`)},
+			"characters added at its end": {a.Key + "AAAA", a.old(`401 "messages":["Token invalid."]`, `400 "messages":["Unknown token error."]`)},
+			"other characters at its end": {a.Key[:len(a.Key)-4] + "AAAA", `401 "messages":["Token invalid."]`},
+			"without its last part":       {a.Key[:strings.LastIndex(a.Key, ".")+1], `401 "messages":["Token invalid."]`},
+			"ended":                       {ended, a.old(`401 "messages":["Token invalid."]`, `401 "messages":["Token has expired."]`)},
+			"withdrawn":                   {withdrawn, `403 "messages":["This API Key is revoked"]`},
+			"with a blank behind it":      {a.Key + " ", "200 "},
 		} {
 			status, answer := a.with(tt.key, "GET", "/rest/people?limit=1", nil)
 			if got := fmt.Sprint(status, " ", answer); !strings.HasPrefix(got, tt.want[:4]) || !strings.Contains(got, tt.want[4:]) {
@@ -126,6 +129,9 @@ func TestAKeyIsAnsweredAsTheRealOnesDid(t *testing.T) { // ACT-R8
 			}
 		}
 		// At /metadata it is 200 with the same words.
+		if status, answer := a.with(a.Key+"AAAA", "POST", "/metadata", nil); status != 200 || !strings.Contains(answer, a.old("Token invalid.", "Unknown token error.")) {
+			t.Errorf("ACT-R8 /metadata answers a key with characters added %d %s", status, answer)
+		}
 		if status, answer := a.with(ended, "POST", "/metadata", nil); status != 200 || !strings.Contains(answer, `"code":"UNAUTHENTICATED"`) {
 			t.Errorf("ACT-R8 /metadata answers an ended key %d %s", status, answer)
 		}
@@ -203,6 +209,48 @@ func TestPeopleAreMadeAndFoundAsTheRealOnesDid(t *testing.T) { // ACT-R8
 		a.says("a second address", "GET", "/rest/people"+where(`emails.primaryEmail[eq]:"second@example.com"`), nil, none)
 		a.says("a second address", "POST", "/rest/people", Record{"emails": address("second@example.com")}, "201 ")
 		a.says("over what is there", "POST", "/rest/people?upsert=true", Record{"emails": address("ada@example.com"), "name": Record{"firstName": "Over"}}, `201 "firstName":"Over"`)
+	})
+}
+
+func TestAnAddressIsFoundByAPatternAsTheRealOnesDid(t *testing.T) { // ACT-R8
+	both(t, func(t *testing.T, a *asks) {
+		for _, at := range []string{"a)b.1@example.com", "axb.1@example.com", "a(b.1@example.com", "a_b.1@example.com", "a%b.1@example.com", "a[b].1@example.com", "a'o.1@example.com", "ada+x.1@example.com"} {
+			a.Add(People, Record{"emails": address(at)})
+		}
+		finds := func(filter string, want ...string) {
+			t.Helper()
+			status, answer := a.ask("GET", "/rest/people"+where(filter), nil)
+			var got struct {
+				Data struct {
+					People []struct{ Emails struct{ PrimaryEmail string } }
+				}
+			}
+			if err := json.Unmarshal([]byte(answer), &got); err != nil || status != 200 {
+				t.Fatalf("ACT-R8 %s is answered %d %s, %v", filter, status, answer, err)
+			}
+			var all []string
+			for _, p := range got.Data.People {
+				all = append(all, p.Emails.PrimaryEmail)
+			}
+			if !slices.Equal(all, want) {
+				t.Errorf("ACT-R8 %s finds %q, want %q", filter, all, want)
+			}
+		}
+		alike := []string{"a)b.1@example.com", "axb.1@example.com", "a(b.1@example.com", "a_b.1@example.com", "a%b.1@example.com"}
+		finds(`emails.primaryEmail[ilike]:"a_b.1@example.com"`, alike...)
+		finds(`emails.primaryEmail[ilike]:"A_B.1@EXAMPLE.COM"`, alike...)
+		finds(`emails.primaryEmail[ilike]:"a%b.1@example.com"`, "a)b.1@example.com", "axb.1@example.com", "a(b.1@example.com", "a_b.1@example.com", "a%b.1@example.com")
+		finds(`emails.primaryEmail[ilike]:"axb.1@example.com"`, "axb.1@example.com")
+		finds(`emails.primaryEmail[ilike]:"a_b_.1@example.com"`, "a[b].1@example.com")
+		finds(`emails.primaryEmail[ilike]:"a_o.1@example.com"`, "a'o.1@example.com")
+		finds(`emails.primaryEmail[ilike]:"ada+x.1@example.com"`, "ada+x.1@example.com")
+		finds(`emails.primaryEmail[ilike]:"1@example.com"`)
+		finds(`emails.primaryEmail[ilike]:"a_b.1"`)
+		for _, p := range a.Live(People)[3:5] {
+			a.Delete(People, p.ID())
+		}
+		finds(`emails.primaryEmail[ilike]:"a_b.1@example.com"`, alike[:3]...)
+		finds(`emails.primaryEmail[ilike]:"a_b.1@example.com",deletedAt[is]:NOT_NULL`, alike[3:]...)
 	})
 }
 

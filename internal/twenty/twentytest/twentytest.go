@@ -45,9 +45,6 @@ const (
 // Unsaid is a Wait that names no time.
 const Unsaid = " "
 
-// OddKey is a key that is signed in another way than this Twenty signs its own.
-const OddKey = "zz-odd.signed.key"
-
 // The kinds of records, as the addresses of Twenty name them.
 const (
 	People      = "people"
@@ -604,7 +601,7 @@ func (tw *Twenty) judge(r Request) (*key, *refusal) {
 		return no(http.StatusForbidden, forbidden, "Missing authentication token")
 	case k == nil && tw.is == Old && strings.Count(name, ".") != 2:
 		return no(http.StatusUnauthorized, "UNAUTHENTICATED", "No payload")
-	case name == OddKey && tw.is == Today:
+	case k == nil && tw.is == Today && tw.spoiled(name):
 		return no(http.StatusBadRequest, "INVALID_INPUT", "Unknown token error.")
 	case k == nil, k.ended && tw.is == Old:
 		return no(http.StatusUnauthorized, "UNAUTHENTICATED", "Token invalid.")
@@ -614,6 +611,18 @@ func (tw *Twenty) judge(r Request) (*key, *refusal) {
 		return no(http.StatusForbidden, forbidden, "This API Key is revoked")
 	}
 	return k, nil
+}
+
+// spoiled says whether a key is one of ours whose last part, the signature, is longer or shorter
+// than it was. One of the same length, or none at all, is like any other wrong key.
+func (tw *Twenty) spoiled(name string) bool {
+	at := strings.LastIndex(name, ".") + 1
+	for ours := range tw.keys {
+		if strings.LastIndex(ours, ".")+1 == at && ours[:at] == name[:at] {
+			return len(name) > at && len(name) != len(ours)
+		}
+	}
+	return false
 }
 
 // tooFast counts a request. One that is refused costs nothing.

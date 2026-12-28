@@ -26,9 +26,10 @@ the guard is really moved, so they are green, and were seen red with the guard, 
 - `callsOut` sees `net`, `crypto/tls`, `net/smtp` and an opened guard too. Whoever may: `main.go`, `reach/guard.go`, `webhook.go`, `mail/smtp.go`.
 
 ## What the build should know
-- Look for people and companies with `[ilike]` and `_` for the signs of the source note, then compare. `[ilike]` on an address was not among the raw
-  answers; the note's table expects it, and `twentytest` answers it.
-- Today's Twenty says 400 "Unknown token error." for a key signed in another way. It is in the raw answers and not in the note: a lost key.
+- Look for people and companies with `[ilike]` and `_` for the signs of the source note, then compare the whole address or name: lookalikes come too
+  (tried since, on both versions; `lookalikes_test.go`).
+- A key with characters lost or added at its end is 400 "Unknown token error." today and 401 on 1.17: lost on both.
+- `pages_test.go` is the builder's. Accepted, and widened to the looks for people, living and deleted.
 - After "duplicate", ask by the id: 404 is a colleague's delete, and nothing more is written.
 
 ## Left

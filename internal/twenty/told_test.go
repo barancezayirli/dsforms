@@ -22,7 +22,9 @@ var theKeys = map[string]func(d *driver){
 	"ended":                     func(d *driver) { d.EndKey(d.Key) },
 	"withdrawn":                 func(d *driver) { d.WithdrawKey(d.Key) },
 	"of another Twenty":         func(d *driver) { d.Key = "zz.another.twentys" },
-	"signed in another way":     func(d *driver) { d.Key = twentytest.OddKey },
+	"cut at its end":            func(d *driver) { d.Key = d.Key[:len(d.Key)-4] },
+	"longer at its end":         func(d *driver) { d.Key += "AAAA" },
+	"wrong at its end":          func(d *driver) { d.Key = d.Key[:len(d.Key)-4] + "AAAA" },
 	"no key at all, but a word": func(d *driver) { d.Key = "zz-a-word" },
 }
 
