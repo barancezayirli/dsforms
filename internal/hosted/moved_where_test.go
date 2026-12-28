@@ -262,6 +262,12 @@ func TestEachMonthThatWasChargedTooMuchIsToldOf(t *testing.T) { // PAY-R16, PAY-
 				if len(all) != n+1 {
 					t.Errorf("T31 S2 in %s whoever runs the service has %d emails about what is to be done by hand, want %d:\n%s", month.name, len(all), n+1, strings.Join(x.written(), "\n---\n"))
 				}
+				x.namesOnce("T31 S2 in "+month.name, all, x.invoicesOf(month.from, 1)...)
+				for _, one := range all[:min(n, len(all))] {
+					if strings.Contains(one, x.invoicesOf(month.from, 1)[0]) {
+						t.Errorf("T31 S2 the email of the month before names the invoice of %s:\n%s", month.name, one)
+					}
+				}
 				for _, one := range all {
 					if saysThePlanEnded.MatchString(one) || !saysTooMuch.MatchString(one) || !tc.words.MatchString(one) {
 						t.Errorf("T31 S2 the plan goes on and %s was charged too much, which couldn't be given back %s. It reads:\n%s", month.name, name, one)
@@ -281,6 +287,8 @@ var toldLater = map[string]struct {
 	emails int
 	plays  func(t *testing.T, meanwhile func(x ready)) ready
 	holds  func(x ready, what string) // what is so by then, whether or not an email went out
+	// the invoices that the emails are about, which may then be fewer. Without any they are the same emails
+	about func(x ready) []string
 }{
 	"its subscription was moved to a living one": {1, func(t *testing.T, meanwhile func(x ready)) ready { // S3
 		x := twoOf(t, stripetest.Good, "small", "mail")
@@ -290,7 +298,7 @@ var toldLater = map[string]struct {
 		x.sleeps(x.r) // the news is the other one's, so this one is looked at in the night
 		x.r.minute()
 		return x
-	}, func(x ready, what string) { x.isWithoutIt(what) }},
+	}, func(x ready, what string) { x.isWithoutIt(what) }, nil},
 	"a second one was moved to a deleted one": {1, func(t *testing.T, meanwhile func(x ready)) ready { // S1
 		x := twoOf(t, stripetest.Good, "small")
 		x.must(x.r.deletes(1))
@@ -311,7 +319,7 @@ var toldLater = map[string]struct {
 		x.is(what+" it is", x.status(x.subscription), "canceled")
 		x.is(what+" of what was paid for it there are", x.money(x.customer), "1 taken, 1 back")
 		x.is(what+" the first organization has", x.gets(0), onSmall)
-	}},
+	}, nil},
 	"two months were charged too much, and it can't be given back": {2, func(t *testing.T, meanwhile func(x ready)) ready { // S2
 		x := paying(t, march.Add(day), stripetest.Good, "small")
 		x.changesTo(x.subscription, "big")
@@ -330,7 +338,42 @@ var toldLater = map[string]struct {
 	}, func(x ready, what string) {
 		x.is(what+" it is", x.status(x.subscription), "active")
 		x.is(what+" the organization has", x.gets(0), onSmall)
-	}},
+	}, func(x ready) []string { return append(x.invoicesOf(aprilBegins, 1), x.invoicesOf(mayBegins, 1)...) }},
+}
+
+var marchBegins = time.Date(2027, time.March, 1, 0, 0, 0, 0, time.UTC)
+
+// invoicesOf are the ids of the invoices that were made for this customer in the month that begins then, and
+// it fails unless there are so many.
+func (x ready) invoicesOf(from time.Time, want int) (ids []string) {
+	x.t.Helper()
+	rows, _ := x.stripe.Does("GET", "invoices", "customer", x.customer, "limit", "100")["data"].([]any)
+	for _, one := range rows {
+		i := one.(map[string]any)
+		if at := time.Unix(int64(i["created"].(float64)), 0); !at.Before(from) && at.Before(from.AddDate(0, 1, 0)) {
+			ids = append(ids, i["id"].(string))
+		}
+	}
+	if len(ids) != want {
+		x.t.Fatalf("in the month from %s there are the invoices %v, want %d, or this tests nothing", from.Format("January 2"), ids, want)
+	}
+	return ids
+}
+
+// namesOnce fails unless each of these invoices is named by one of the emails, and by no other one.
+func (x ready) namesOnce(what string, emails []string, invoices ...string) {
+	x.t.Helper()
+	for _, id := range invoices {
+		n := 0
+		for _, one := range emails {
+			if strings.Contains(one, id) {
+				n++
+			}
+		}
+		if n != 1 {
+			x.t.Errorf("%s %d emails name the invoice %s, want 1:\n%s", what, n, id, strings.Join(emails, "\n---\n"))
+		}
+	}
 }
 
 // words are the emails to whoever runs the service, without what is another one's in each service.
@@ -346,7 +389,8 @@ func (x ready) words() []string {
 }
 
 // TestWhatTheMailServerDidNotTakeIsToldOfLater, once and in the same words, also by a program that was
-// started since. What is done does not wait for the email.
+// started since. What is done does not wait for the email. Two refusals that wait at the same time may go in
+// one email, which names the invoice of each.
 func TestWhatTheMailServerDidNotTakeIsToldOfLater(t *testing.T) { // PAY-R16, PAY-AC3, PAY-AC30, PAY-AC32, design E6, E23, E28, T31 S1, S2, S3
 	t.Parallel()
 	for name, one := range toldLater {
@@ -377,7 +421,14 @@ func TestWhatTheMailServerDidNotTakeIsToldOfLater(t *testing.T) { // PAY-R16, PA
 				for _, when := range []string{"in the night after the mail server is back", "a night later", "after another start"} {
 					x.sleeps(x.r)
 					x.r.minute()
-					if got := x.words(); !slices.Equal(got, want) {
+					if one.about != nil {
+						x.namesOnce("T31 "+when, x.written(), one.about(x)...)
+						for _, email := range x.written() {
+							if saysThePlanEnded.MatchString(email) || !saysTooMuch.MatchString(email) {
+								t.Errorf("T31 %s it isn't said that a month was charged too much, or that the plan ended, which goes on:\n%s", when, email)
+							}
+						}
+					} else if got := x.words(); !slices.Equal(got, want) {
 						t.Errorf("T31 %s whoever runs the service has %d emails, want %d as with the mail server there:\n%s\nwant\n%s", when, len(got), len(want), strings.Join(got, "\n---\n"), strings.Join(want, "\n---\n"))
 					}
 					x.r.stops()
@@ -386,5 +437,60 @@ func TestWhatTheMailServerDidNotTakeIsToldOfLater(t *testing.T) { // PAY-R16, PA
 				one.holds(x, "T31 in the end")
 			})
 		}
+	}
+}
+
+// ---- which invoice it is about ----
+
+// TestWhatIsToBeDoneByHandNamesItsInvoices: whoever has to give money back, or to close a bill, needs to know
+// of which. All that is refused of one plan at the same time is in one email.
+func TestWhatIsToBeDoneByHandNamesItsInvoices(t *testing.T) { // PAY-R16, PAY-AC3, PAY-AC29, PAY-AC32, PAY-AC37, design E6, E18, E28, T31 S2
+	t.Parallel()
+	for name, one := range map[string]func(t *testing.T) (x ready, invoices []string){
+		"a plan has ended, and two payments since can't be given back": func(t *testing.T) (ready, []string) {
+			x := twoOf(t, stripetest.Disputed, "small")
+			x.paysWith(x.customer, stripetest.Good)
+			first := x.invoicesOf(marchBegins, 1)[0]
+			x.changesTo(x.subscription, "small", "mail")
+			x.heard(x.r)
+			x.leapsTo(x.r, march.Add(14*day-2*time.Hour))
+			x.stripe.Breaks(backTo, stripetest.Refuses)
+			x.at(march.Add(14*day + time.Minute))
+			x.r.minute()
+			x.is("the plan has ended, and at Stripe it is", x.status(x.subscription), "canceled")
+			ids := append(x.invoicesOf(marchBegins, 2), x.invoicesOf(aprilBegins, 1)...)
+			return x, slices.DeleteFunc(ids, func(id string) bool { return id == first })
+		},
+		"a plan has ended, and its bill can't be closed": func(t *testing.T) (ready, []string) {
+			x := unpaid(t)
+			x.goesOnTo(x.r, twoWeeks.Add(-time.Minute))
+			x.stripe.Breaks(toClose, stripetest.Refuses)
+			x.at(twoWeeks.Add(time.Minute))
+			x.r.minute()
+			return x, x.invoicesOf(firstTry.Add(-11*time.Hour), 1)
+		},
+		"a second one was paid twice": func(t *testing.T) (ready, []string) {
+			x := twoOf(t, stripetest.Good, "small")
+			x.stripe.Breaks(backTo, stripetest.Refuses)
+			x.customer, x.subscription = x.buys(0, "big")
+			x.heard(x.r)
+			return x, x.invoicesOf(marchBegins, 1)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			x, invoices := one(t)
+			for range 2 {
+				x.sleeps(x.r)
+				x.r.minute()
+				x.r.stops()
+				x.r = x.opens()
+			}
+			said := x.hasWritten("T31 S2", 1)
+			if !saysByHand.MatchString(said) {
+				t.Fatalf("this is no email about what is to be done by hand, so this tests nothing:\n%s", said)
+			}
+			x.namesOnce("T31 S2", []string{said}, invoices...)
+		})
 	}
 }
