@@ -295,6 +295,8 @@ func (e *Exports) begin(x service.Export) {
 			e.rows.Lock()
 			defer e.rows.Unlock()
 			e.note(e.hand, x.ID, false)
+			// However it ended, also with its organization deleted: a failure gave the try back.
+			e.counted(x.ID, false)
 		}()
 		if !e.turns.Take(e.o.Work.Stopping()) {
 			return
@@ -323,7 +325,6 @@ func (e *Exports) make(x service.Export) *service.Export {
 	err := safe.Error(func() error { return e.produce(ctx, &x) })
 	switch {
 	case err == nil:
-		e.counted(x.ID, false)
 		return &x
 	case errors.Is(err, errNotToBeMade):
 		return nil

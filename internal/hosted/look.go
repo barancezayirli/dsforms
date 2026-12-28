@@ -1381,7 +1381,9 @@ func (b *Background) compare(ctx context.Context) (found compared) {
 			continue
 		}
 		// Its failure is said by the look, and it is looked at again another night.
+		before := len(missing)
 		err = b.patiently(ctx, begun, func() error {
+			missing = missing[:before] // what a try that is run again noted is not noted twice
 			return b.look(ctx, o.ID, why{listed: append([]pay.Subscription{}, theirs[o.ID]...), at: asked, lost: &missing})
 		})
 		if err != nil {
