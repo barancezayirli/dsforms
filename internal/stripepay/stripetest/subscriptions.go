@@ -49,6 +49,7 @@ func (r request) change(sub obj, under string) (rows, lines []obj, no *refusal) 
 			rows = slices.Delete(slices.Clone(rows), n, n+1)
 			if was, _ := gone["price"].(obj); !quiet {
 				line := s.line(sub, gone, was, -unused(gone, at, end), true, at, end)
+				credits(line, gone, at, end) // as with a price that is replaced: of an item that goes the days were not looked at
 				line["description"] = "Unused time on " + s.called(was) + " after " + at.Format("02 Jan 2006")
 				lines = append(lines, line)
 			}
@@ -111,11 +112,51 @@ func (r request) change(sub obj, under string) (rows, lines []obj, no *refusal) 
 		if quiet {
 			continue
 		}
+		// From a day before what was there last: also what is left of the ones before that, from that day on. There is a
+		// line for each of them first, for the time until the next one was there. An invoice has it also over 0 cents, and
+		// of those that wait there was none (tried on 2026-12-28).
+		billed := r.get(named("proration_behavior")) == "always_invoice"
+		var before []obj
+		for _, one := range former(rows[n]) {
+			from := time.Unix(whole(one["from"]), 0)
+			if cents := unused(one, at, end) - unused(one, from, end); at.Before(from) && (cents != 0 || billed) {
+				more(next, -cents, "Unused", one["price"].(obj))
+				credits(lines[len(lines)-1], one, at, from)
+			}
+			before = append(before, obj{"_paid": one["_paid"], "price": one["price"], "from": min(whole(one["from"]), at.Unix())})
+		}
+		if next["_paid"] != nil {
+			before = append(before, obj{"_paid": next["_paid"], "price": was, "from": at.Unix()})
+		}
+		next["_former"] = before
 		more(next, -unused(next, at, end), "Unused", was)
+		credits(lines[len(lines)-1], next, at, end)
 		more(next, costs(price), "Remaining", price)
 		next["_paid"] = lines[len(lines)-1]
 	}
 	return rows, lines, nil
+}
+
+// former are the prices that a row had before in this month, each with what was paid for it, and from when on that was
+// credited (tried on 2026-12-28).
+func former(row obj) []obj {
+	all, _ := row["_former"].([]obj)
+	return all
+}
+
+// credits has a line of unused time begin no sooner than what was paid for the row did. Then it names the invoice that it was
+// paid with, as each line does that waits (tried on 2026-12-28). On any other invoice there is no such name (recorded).
+func credits(line, row obj, at, until time.Time) {
+	paid, _ := row["_paid"].(obj)
+	over, _ := paid["period"].(obj)
+	line["period"] = obj{"start": max(at.Unix(), whole(over["start"])), "end": until.Unix()}
+	if paid["_invoice"] == nil {
+		return
+	}
+	line["_credits"] = obj{"credited_items": obj{"invoice": paid["_invoice"]}}
+	if at.Unix() < whole(over["start"]) {
+		line["parent"].(obj)["subscription_item_details"].(obj)["proration_details"] = line["_credits"]
+	}
 }
 
 // unused is the part of what was paid for a row that is still to come. It is of the sum that
@@ -125,6 +166,9 @@ func unused(row obj, at, end time.Time) int64 {
 	over, _ := line["period"].(obj)
 	if over == nil { // it was added with "none", so nothing was paid for it
 		return 0
+	}
+	if begins := time.Unix(whole(over["start"]), 0); at.Before(begins) { // never more than was paid (tried on 2026-12-28)
+		at = begins
 	}
 	return share(whole(line["amount"]), at, end, time.Duration(whole(over["end"])-whole(over["start"]))*time.Second)
 }
@@ -255,6 +299,7 @@ func (r request) changeItems(sub obj) *refusal {
 		s.t.Errorf("stripetest: a change was only tried that is paid at once, or put back without a payment, not with %v", r.form)
 	case sub["status"] != "active":
 		s.t.Errorf("stripetest: a change of a subscription that is %s was not tried", sub["status"])
+	case cost <= 0 && r.isLate(items(sub)): // what is left over is on the customer's balance (tried on 2026-12-28)
 	case cost <= 0 && !(how == "error_if_incomplete" && ofNothing(lines) && monthly(rows) > monthly(items(sub))):
 		s.t.Errorf("stripetest: a change that costs %d today was not tried: less begins on the 1st, with a schedule", cost)
 	}
@@ -306,6 +351,15 @@ func (r request) changeItems(sub obj) *refusal {
 		i["attempt_count"], i["next_payment_attempt"] = int64(1), s.now.Add(47*time.Hour).Unix()
 	}
 	return nil
+}
+
+// isLate says that a change was asked for before something that was bought meanwhile: it is for days from before that.
+func (r request) isLate(rows []obj) bool {
+	return r.form.Has("proration_date") && slices.ContainsFunc(rows, func(row obj) bool {
+		line, _ := row["_paid"].(obj)
+		over, _ := line["period"].(obj)
+		return over != nil && r.number("proration_date") < whole(over["start"])
+	})
 }
 
 // ofNothing says that each line is 0: of more in the last minutes before the turn nothing is left to
@@ -607,6 +661,7 @@ func (s *Stripe) turns(sub obj) {
 	lines := s.month(sub, rows, from)
 	for n, row := range rows {
 		row["current_period_start"], row["current_period_end"], row["_paid"] = sub["_from"], sub["_until"], lines[n]
+		row["_former"] = nil
 	}
 	s.setItems(sub, rows)
 	i := s.invoice(sub, "subscription_cycle", lines)

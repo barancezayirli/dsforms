@@ -48,7 +48,7 @@ func (b *Background) findOne(ctx context.Context, organization string, w service
 	// Bought is what has its mark on an invoice, or what holds: Stripe writes no invoice for one that
 	// was bought before under another wish.
 	made := samePrices(sub.Prices, w.Change.Prices) ||
-		slices.ContainsFunc(sub.Payments, func(p pay.Payment) bool { return p.Change && p.Wish == wish && p.PaidBack.Amount == 0 })
+		slices.ContainsFunc(sub.Payments, func(p pay.Payment) bool { return p.Change && p.Wish == wish && !pay.Gone(p) })
 	switch {
 	case waits && made:
 		return over()
@@ -64,6 +64,14 @@ func (b *Background) findOne(ctx context.Context, organization string, w service
 		return over()
 	case !made:
 		return b.o.Main.LookedFor(organization, wish, b.now().Add(lookAgain))
+	}
+	// One that took the place of a newer plan is not finished: the look has that one back (backToNewer).
+	plans, err := b.o.Main.Plans()
+	if err != nil {
+		return err
+	}
+	if late, is := latePurchase(plans, sub); is && late.Wish == wish {
+		return over()
 	}
 	// A choice that waits and is newer than this purchase keeps its place. One that is done with
 	// by now is what Stripe has noted, which stays where it is newer (finishOne).

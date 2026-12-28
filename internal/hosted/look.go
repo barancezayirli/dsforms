@@ -281,6 +281,12 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) (
 	} else {
 		chosen, _ = counts(endedByChoice(found, change), kept.Subscription, asked)
 	}
+	if chosen, err = b.backToNewer(ctx, organization, chosen); err != nil {
+		return chosen, nil, err
+	}
+	if change, err = b.o.Main.PaidChange(organization); err != nil {
+		return chosen, nil, err
+	}
 	if err := b.boughtBesideACopy(organization, kept, chosen, change); err != nil {
 		return chosen, nil, err
 	}

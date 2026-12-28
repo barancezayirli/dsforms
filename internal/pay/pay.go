@@ -189,8 +189,10 @@ type Subscription struct {
 	EndedAt      time.Time // zero while it is there
 	Next         []Price   // what counts from NextAt on, nil where nothing else is noted
 	NextAt       time.Time
-	// Loose says that lines of putting a change back are still there for the next invoice.
-	Loose bool
+	// Loose says that lines of putting a change back are still there for the next invoice, and
+	// LooseSum what they come to.
+	Loose    bool
+	LooseSum Money
 	// NotedAsked is when what is noted was chosen, as AskedAt gave it with the request that noted
 	// it, and else when Stripe says it was begun: zero for nothing.
 	NotedAsked time.Time
@@ -232,6 +234,9 @@ type Payment struct {
 	// Charged is what the lines for the month itself asked for, with the tax that came on top:
 	// without what was carried over from before.
 	Charged int64
+	// Carried is what lines of our own putting back, that stayed over the turn, added to a
+	// month, below zero where they made it cheaper. What they added goes back (Beyond).
+	Carried int64
 	// ByCredit is how much of what was asked a credit paid, by lines or by the customer's balance.
 	ByCredit int64
 	// Ours is how much of PaidBack we gave back since it was beyond what should have been charged.
@@ -245,6 +250,9 @@ type Payment struct {
 	// though no money has gone back by that: it is out of what they have, and nothing of it is to
 	// be given back. It is set by this package alone, never read from Stripe.
 	Lapsed bool
+	// Undone says of a change that came late that what it did to the balance was taken back (Till's
+	// TakeBack). It counts as one that went back, at WentBack, and nothing of it is to be given back.
+	Undone bool
 	// WentBack is when all of it had gone back, as Stripe says. It is zero where a part is left.
 	WentBack time.Time
 	// Wish is of a change: the wish that Change was asked with.
@@ -252,6 +260,9 @@ type Payment struct {
 	// Asked is of a change: when it was chosen, as AskedAt gave it, and else when its invoice was
 	// made.
 	Asked time.Time
+	// Made is when Stripe made its invoice: no choice is later than that, and one that is long
+	// before it waited on its way there.
+	Made time.Time
 	// Disputed says that the bank has taken the money back until it is decided, and DisputedAt
 	// since when. One that is won is as if nothing had been.
 	Disputed   bool

@@ -50,9 +50,12 @@ func (c *Client) asked(ctx context.Context) string {
 }
 
 // askedAt reads what asked wrote, and gives otherwise where it isn't there.
-func askedAt(metadata map[string]string, key string, otherwise time.Time) time.Time {
+func askedAt(metadata map[string]string, key string, now, otherwise time.Time) time.Time {
 	if n, err := strconv.ParseInt(metadata[key], 10, 64); err == nil {
-		return time.Unix(0, n).UTC()
+		// One that is ahead of our clock is no moment: it would be newer than all that is chosen.
+		if at := time.Unix(0, n).UTC(); at.Sub(now) <= skew {
+			return at
+		}
 	}
 	return otherwise
 }

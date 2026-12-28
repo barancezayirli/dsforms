@@ -389,7 +389,7 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 	asked, made, paidAt := chosen, false, time.Time{}
 	if change.Kind == service.ChangeMore {
 		for _, p := range sub.Payments {
-			if p.Change && p.Wish == change.Key && p.PaidBack.Amount == 0 {
+			if p.Change && p.Wish == change.Key && !pay.Gone(p) {
 				asked, made, paidAt = p.Asked, true, p.At
 			}
 		}
@@ -467,7 +467,10 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 	bought = bought || made
 	// Nothing but what the row knows is ever taken away for a purchase: anything else that is
 	// noted stays, by hand at Stripe or out of a copy, and so does the same noted since it was paid.
-	if change.Kind == service.ChangeMore && bought && !turned && has != nil && !sameNote(has, want) &&
+	// The prices of before the purchase, on a schedule from before it, are no choice: a refusal
+	// leaves such a one, of which only this month moves with a purchase. It goes with that.
+	leftOver := samePrices(has, change.Held) && !newer(sub.NotedAsked, asked)
+	if change.Kind == service.ChangeMore && bought && !turned && has != nil && !sameNote(has, want) && !leftOver &&
 		(!sameNote(has, change.Before) || newer(sub.NotedAsked, asked)) {
 		// What is newer stays. One that was chosen before the purchase was there, and keeps the
 		// plan of before it, is of its extras alone: it stays on the bigger plan.
@@ -579,9 +582,9 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 			return wrote, err
 		}
 	}
-	// What was paid last counts: the bigger plan may have been paid in another tab, or as this
-	// choice was refused. Then it is a purchase like any other, and not a choice that failed.
-	if refused && !turned && (change.Kind == service.ChangeLess || change.Kind == service.ChangeKeep) {
+	// What was paid last counts: the bigger plan may have been paid in another tab, as this choice
+	// was refused or noted. Then it is a purchase like any other, and not a choice that failed.
+	if (refused || wrote && waits) && !turned && (change.Kind == service.ChangeLess || change.Kind == service.ChangeKeep) {
 		now, err := b.o.Till.Subscription(ctx, sub.ID)
 		if err != nil {
 			return wrote, err
@@ -596,6 +599,9 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 			paid.Subscription = change.Subscription
 			if paid.After, err = b.carried(paid.Prices, change.Before, change.Held); err != nil {
 				return wrote, err
+			}
+			if !refused { // what was just noted is what the row knows, and gives way to it
+				paid.Before = want
 			}
 			if err := b.o.Main.KeepPaidChange(organization, paid); err != nil {
 				return wrote, err
@@ -752,7 +758,7 @@ func isIn(c service.PaidChange, has []pay.Price) bool {
 func boughtSince(sub pay.Subscription, c service.PaidChange, chosen time.Time) (service.PaidChange, bool) {
 	held := pay.IDs(c.Held)
 	for _, p := range sub.Payments {
-		if p.Change && p.Wish != "" && p.PaidBack.Amount == 0 && newer(p.Asked, chosen) && p.Until.Truncate(time.Second).Equal(c.Turn) &&
+		if p.Change && p.Wish != "" && !pay.Gone(p) && newer(p.Asked, chosen) && p.Until.Truncate(time.Second).Equal(c.Turn) &&
 			slices.ContainsFunc(pay.IDs(p.Prices), func(id string) bool { return !slices.Contains(held, id) && slices.Contains(pay.IDs(sub.Prices), id) }) {
 			return service.PaidChange{Key: p.Wish, Asked: p.Asked, Kind: service.ChangeMore, Prices: sub.Prices, Before: c.Before, Held: c.Held, Turn: c.Turn, Until: c.Until}, true
 		}
@@ -863,7 +869,11 @@ func (b *Background) putBack(ctx context.Context, organization string, change se
 	if sub.State != pay.Active {
 		return done()
 	}
-	err := b.o.Till.PutBack(ctx, change.Key, sub.ID, pay.IDs(change.Prices))
+	prices, err := b.beside(sub.Prices, change, change.Prices)
+	if err != nil {
+		return change, sub, err
+	}
+	err = b.linesStay(ctx, organization, sub, prices, b.o.Till.PutBack(ctx, change.Key, sub.ID, pay.IDs(prices)))
 	if refused(err) {
 		log.Printf("organization %s: the former plan is noted for the 1st: %v", organization, err)
 		return change, sub, b.hold(ctx, organization, forThe1st(change), sub)
@@ -986,7 +996,11 @@ func (b *Background) putBackTurned(ctx context.Context, organization string, cha
 		}
 		return change, sub, errWaits
 	}
-	err := b.o.Till.PutBack(ctx, change.Key, sub.ID, pay.IDs(should))
+	prices, err := b.beside(sub.Prices, change, should)
+	if err != nil {
+		return change, sub, err
+	}
+	err = b.linesStay(ctx, organization, sub, prices, b.o.Till.PutBack(ctx, change.Key, sub.ID, pay.IDs(prices)))
 	if refused(err) {
 		log.Printf("organization %s: the former plan is noted for the 1st: %v", organization, err)
 		change.Prices, change.After = should, nil

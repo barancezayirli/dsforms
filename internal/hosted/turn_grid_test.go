@@ -385,6 +385,8 @@ func has(products []string) string {
 			plan, emails = "Small", emails+40
 		case "big":
 			plan, emails = "Big", emails+410
+		case "mid": // sold in moved_late_test.go
+			plan, emails = "Mid", emails+140
 		case "mail":
 			emails += 430
 		}
