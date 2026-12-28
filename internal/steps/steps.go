@@ -586,7 +586,7 @@ func (r *Runner) write(run store.Run, form string, out Outcome, by from, noted N
 		said = func() error { return r.Data.RunFailed(run.ID, "", out.Said, now, again) }
 		later = again
 	}
-	r.keep(run, said)
+	r.keep(run, out.Is == Done, said)
 	if (out.Is == Failed || out.Is == Refused || out.Unsure) && out.Err != nil && !r.Quiet {
 		of := "steps"
 		switch by {
@@ -611,15 +611,16 @@ func (r *Runner) write(run store.Run, form string, out Outcome, by from, noted N
 }
 
 // keep writes down what came of a claimed run, and tries again while the claim on it lasts,
-// as another may have the turn to write for long: a run that says nothing is done again. It
-// tries again only what failed after a wait, as a write does that did not get its turn: what
-// fails at once is not mended by asking. The waits grow. It gives up at the end of a stop,
+// as another may have the turn to write for long: a run that says nothing is done again. Of
+// what was done that would be twice, so it is written however the write fails. Anything else
+// is tried again only where it failed after a wait, as a write does that did not get its
+// turn: what fails at once is not mended by asking. The waits grow. It gives up at the end of a stop,
 // which leaves the claim, and where no more is to be done of the data.
-func (r *Runner) keep(run store.Run, write func() error) {
+func (r *Runner) keep(run store.Run, done bool, write func() error) {
 	began := time.Now()
 	err := write()
 	r.note(run, err)
-	for wait := time.Second; err != nil && time.Since(began) >= aTurn; wait = min(2*wait, longestWait) {
+	for wait := time.Second; err != nil && (done || time.Since(began) >= aTurn); wait = min(2*wait, longestWait) {
 		if !r.now().Add(wait).Before(run.ClaimedUntil) || r.Halted != nil && r.Halted() {
 			return
 		}
