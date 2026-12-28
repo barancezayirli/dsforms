@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -23,11 +25,13 @@ import (
 	"github.com/barancezayirli/formward/internal/mcpserver"
 	"github.com/barancezayirli/formward/internal/oauth"
 	"github.com/barancezayirli/formward/internal/orgs"
+	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/stripepay"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/internal/urlsafe"
 	"github.com/barancezayirli/formward/internal/webhook"
@@ -48,6 +52,7 @@ var (
 	_ mcpserver.Store     = organizationStore{}
 	_ handler.Limits      = (*ofservice.Limits)(nil)
 	_ organizationMember  = hostedMember{}
+	_ ofservice.Till      = (*stripepay.Client)(nil)
 	_ handler.OAuthStore  = organizationStore{}
 )
 
@@ -69,7 +74,86 @@ const (
 	registerPerMinute = 10
 	appsFromOnePlace  = 20
 	appsTogether      = 10_000
+
+	// News of Stripe that is open at one moment, of all places and from one, and how long each
+	// has for its body, which Stripe sends at once. Who sends slowly from many places can take
+	// all of them all the same, and then Stripe's own is answered 503. Nothing is lost by it:
+	// Stripe sends again for days, the return from the payment page asks Stripe itself, and the
+	// night compares.
+	mostNewsOpen   = 64
+	mostNewsOfOne  = 4
+	newsBodyWithin = 5 * time.Second
 )
+
+// askStripe makes the client of Stripe. It is a variable only for the tests, which put in one of
+// their own and never ask the real one.
+var askStripe = stripepay.Real
+
+// neededStripe is why the service can't run without Stripe's two settings, "" where it can
+// (design E31): nobody could cancel, end a plan or give money back. It names nobody and no sum.
+func neededStripe(db *service.Main) (string, error) {
+	// runs says whether an organization has a subscription that hasn't ended.
+	runs := func(id string) (bool, error) {
+		stands, err := db.Standing(id)
+		return stands.Subscription != "" && stands.State != pay.Ended, err
+	}
+	here, err := db.Organizations()
+	if err != nil {
+		return "", err
+	}
+	paying := 0
+	for _, one := range here {
+		is, err := runs(one.ID)
+		if err != nil {
+			return "", err
+		}
+		if is {
+			paying++
+		}
+	}
+	what := "something is still to be ended or paid back at Stripe"
+	switch {
+	case paying == 1:
+		what = "1 organization pays through Stripe here"
+	case paying > 1:
+		what = fmt.Sprintf("%d organizations pay through Stripe here", paying)
+	default:
+		noted, err := stillAtStripe(db, runs)
+		if err != nil || !noted {
+			return "", err
+		}
+	}
+	return what + ", and STRIPE_KEY and STRIPE_WEBHOOK_SECRET are not set: put them back, or try things on a copy " +
+		"in a folder without subscriptions (docs/hosted.md)", nil
+}
+
+// stillAtStripe says whether something noted is still to be ended or paid back there: of a
+// deleted organization, of a second subscription, or of a plan that is being ended.
+func stillAtStripe(db *service.Main, runs func(id string) (bool, error)) (bool, error) {
+	seconds, err := db.Seconds()
+	if err != nil || slices.ContainsFunc(seconds, func(s service.Second) bool { return !s.PaidBack }) {
+		return err == nil, err
+	}
+	deleted, err := db.BeingDeleted()
+	if err != nil {
+		return false, err
+	}
+	for _, one := range deleted {
+		if is, err := runs(one.ID); err != nil || is {
+			return is, err
+		}
+	}
+	missing, err := db.MissingAll()
+	if err != nil {
+		return false, err
+	}
+	for _, id := range missing {
+		if one, err := db.Missing(id); err != nil || one.Ending {
+			return one.Ending, err
+		}
+	}
+	return false, nil
+}
 
 // serveHosted is main for the hosted service: with HOSTED_DIR set, there is no data file
 // of an install, and nothing of one.
@@ -77,6 +161,20 @@ func serveHosted(cfg config.Config) {
 	db, err := service.Open(cfg.Hosted.Dir)
 	if err != nil {
 		log.Fatalf("failed to open database: %v", err)
+	}
+	// Before anything is written: a start that is refused leaves the folder as it was.
+	if cfg.Hosted.StripeKey == "" {
+		why, err := neededStripe(db)
+		if err != nil {
+			why = err.Error()
+		}
+		if why != "" {
+			if err := db.Close(); err != nil {
+				log.Printf("closing the database: %v", err)
+			}
+			fmt.Fprintf(os.Stderr, "Error: %s\n", why)
+			os.Exit(1)
+		}
 	}
 	work := new(underway.Work)
 	db.Work = work
@@ -86,15 +184,26 @@ func serveHosted(cfg config.Config) {
 		log.Fatalf("failed to parse templates: %v", err)
 	}
 	sweepSignIns(work, db.Accounts)
-	if _, err := db.FirstPlan(); errors.Is(err, service.ErrNotOpen) {
-		log.Print(`there is no first plan yet, so nobody can sign up: make one with "formward plan set <plan> <setting=value>... first=yes"`)
-	} else if err != nil {
-		log.Print(err)
+	var till ofservice.Till // no typed nil: without Stripe there is none
+	if cfg.Hosted.StripeKey != "" {
+		client, err := askStripe(cfg.Hosted.StripeKey, cfg.Hosted.StripeWebhookSecret)
+		if err != nil {
+			log.Fatalf("failed to set up Stripe: %v", err)
+		}
+		till = client
+	}
+	// With Stripe the first look at it says this, once it is known.
+	if till == nil {
+		if _, err := db.FirstPlan(); errors.Is(err, service.ErrNotOpen) {
+			log.Print(`there is no first plan yet, so nobody can sign up: make one with "formward plan set <plan> <setting=value>... first=yes"`)
+		} else if err != nil {
+			log.Print(err)
+		}
 	}
 
 	sending, cutSending := context.WithCancel(context.Background())
 	defer cutSending()
-	d := newDoor(hostedDeps{cfg: cfg, main: db, templates: templates, work: work, sending: sending, limits: orgs.Usual})
+	d := newDoor(hostedDeps{cfg: cfg, main: db, templates: templates, work: work, sending: sending, limits: orgs.Usual, till: till})
 	// Each closing writes a log into its data file.
 	defer func() {
 		if err := errors.Join(d.orgs.Close(), db.Close()); err != nil {
@@ -117,6 +226,7 @@ func sentByOthers(path string) bool {
 	return strings.HasPrefix(path, "/f/") || // the form on a visitor's own site
 		strings.HasPrefix(path, "/w/") || // and their waitlist
 		path == "/mcp" || // a program, which shows a token and no cookie
+		path == stripeNews || // Stripe, which proves each of its news
 		path == oauth.PathRegister || path == oauth.PathToken // an app, from anywhere, with no cookie
 }
 
@@ -153,7 +263,13 @@ type hostedDeps struct {
 	sending   context.Context // ends the emails that a stop can't wait for; nil is none
 	limits    orgs.Limits
 	now       func() time.Time // for what is open; nil is time.Now
+	till      ofservice.Till   // Stripe, nil where it isn't set up
 	beyond    time.Duration    // for a body beyond what is kept, once its organization is open; 0 is the usual
+
+	// takeOut writes everything of an organization into a file; nil is takeout.Write. room is how
+	// many bytes are free in a folder; nil asks the system.
+	takeOut func(ctx context.Context, w io.Writer, main *service.Main, id string, own *store.Store) error
+	room    func(dir string) (free uint64, err error)
 }
 
 // door answers for the whole service.
@@ -180,7 +296,9 @@ type hosting struct {
 	unfinished   ratelimit.AtOnce
 	visitorsKept ratelimit.AtOnce
 	kept         ratelimit.AtOnce
-	held         atomic.Int64
+	// newsFrom counts Stripe's news that is open, by place, and newsOpen all of it.
+	newsFrom, newsOpen ratelimit.AtOnce
+	held               atomic.Int64
 	// tests limits the test messages of an organization, whether or not it is open.
 	tests    *ratelimit.Limiter
 	signIns  handler.AuthHandler // of the whole service, given the root of each request
@@ -193,6 +311,8 @@ type hosting struct {
 	webhook handler.WebhookSender
 	// behind is what the service does when nobody asks.
 	behind *ofservice.Background
+	// exports makes the files with everything of an organization.
+	exports *ofservice.Exports
 }
 
 // noCounts fills the sidebar of a page that has none.
@@ -221,9 +341,11 @@ func newDoor(d hostedDeps) *door {
 
 	options := ofservice.Options{Store: d.main, Work: d.work, Templates: d.templates, AssetVer: base.AssetVer,
 		SecretKey: d.cfg.SecretKey, BaseURL: d.cfg.BaseURL, TermsURL: d.cfg.Hosted.TermsURL, PrivacyURL: d.cfg.Hosted.PrivacyURL,
-		Terms: d.cfg.Hosted.Terms, Now: d.now, Contact: d.cfg.Hosted.Contact}
+		Terms: d.cfg.Hosted.Terms, Now: d.now, Contact: d.cfg.Hosted.Contact, Sells: d.till != nil}
 	var h *hosting
 	options.Make = func(id string) error { return h.orgs.Make(id) }
+	options.Left = func(ids []string) { h.behind.Left(ids) }
+	options.Open = func(ctx context.Context, id string, do func(*orgs.Org) error) error { return h.orgs.Use(ctx, id, do) }
 	if m := newMailer(d.cfg, d.sending, ""); m != nil {
 		options.Mailer = m
 	}
@@ -242,6 +364,8 @@ func newDoor(d hostedDeps) *door {
 		unfinished:   ratelimit.AtOnce{Most: unfinishedFromOnePlace},
 		visitorsKept: ratelimit.AtOnce{Most: heldAhead / maxBody},
 		kept:         ratelimit.AtOnce{Most: keptForOne},
+		newsFrom:     ratelimit.AtOnce{Most: mostNewsOfOne},
+		newsOpen:     ratelimit.AtOnce{Most: mostNewsOpen},
 		signIns:      handler.AuthHandler{Base: base, Store: d.main, Service: accounts},
 		accounts:     accounts,
 		senders:      screen.NewRepeats(sendersKnown, d.now),
@@ -255,8 +379,12 @@ func newDoor(d hostedDeps) *door {
 	h.tests = ratelimit.Running(testSendsAMinute, testSendsAMinute, clock, d.work)
 	h.orgs = orgs.New(orgs.Options{Dir: d.cfg.Hosted.Dir, Limits: d.limits, Now: d.now, Work: d.work, IDs: h.ids, Ready: h.ready,
 		ToMake: h.toMake, Made: d.main.DatabaseMadeLater})
+	h.exports = ofservice.NewExports(ofservice.ExportOptions{Main: d.main, Orgs: h.orgs, Work: d.work, Dir: d.cfg.Hosted.Dir,
+		Accounts: h.accounts, TakeOut: d.takeOut, Room: d.room})
 	h.behind = ofservice.NewBackground(ofservice.BackgroundOptions{Main: d.main, Orgs: h.orgs, Work: d.work, Now: d.now,
-		Webhook: h.webhook, Accounts: h.accounts,
+		// As long as a night may take: the others of the night are done long before.
+		ComparingFor: time.Hour,
+		Webhook:      h.webhook, Accounts: h.accounts, Exports: h.exports, Till: d.till,
 		// Who left is off the forms at once, and at night where that failed or was cut off.
 		Nightly: []ofservice.Nightly{{Name: "who left", Do: func(_ context.Context, o *orgs.Org) error {
 			return ofservice.SettleLeavers(d.main, o.ID, o.Store)
@@ -275,6 +403,9 @@ func newDoor(d hostedDeps) *door {
 	mountVisitors(r, h.visitors, posted{do: h.visitor("formID", false)}, posted{do: h.visitor("waitlistID", true)},
 		staticHandler(true), success)
 	accounts.Routes(r, handler.ReadableForm(d.templates, base.AssetVer, root, readsItsOwnBody(root)))
+	if d.till != nil {
+		handler.Open(r, "Stripe, which proves each of its news").Post("/stripe/news", h.stripeTells) // written out: the browser tests read the addresses
+	}
 	if d.cfg.MCPEnabled {
 		handler.Open(r, agentsAsk).Handle("/mcp", h.agents())
 		if d.cfg.MCPOAuth {
@@ -283,10 +414,11 @@ func newDoor(d hostedDeps) *door {
 	}
 	// The sign-in pages, and whatever somebody who is not signed in is answered: at the
 	// addresses of old links, and below an organization, where members are handed on.
-	r.Group(func(r chi.Router) { appRoutes(r, h.gate(h.leadOn), pageHandlers{}, true) })
+	paying := pageHandlers{organization: organizationPages{paying: d.till != nil}}
+	r.Group(func(r chi.Router) { appRoutes(r, h.gate(h.leadOn), paying, true) })
 	r.Route("/o/{org}", func(r chi.Router) {
 		r.Use(h.members)
-		appRoutes(r, h.gate(h.notThere), pageHandlers{}, true)
+		appRoutes(r, h.gate(h.notThere), paying, true)
 	})
 	return &door{Handler: r, orgs: h.orgs, behind: h.behind}
 }
@@ -320,17 +452,22 @@ func (h *hosting) ready(o *orgs.Org) error {
 	}
 	cfg := h.cfg
 	d := serverDeps{store: o.Store, people: h.main.For(o.ID), cfg: cfg, templates: h.templates, webhook: h.webhook, work: o.Work, root: root,
-		screener: h.senders.For(o.ID), member: hostedMember{inOrganization{h.main, o.ID}, ofservice.AgentPages{Main: h.main, ID: o.ID, Contact: cfg.Hosted.Contact, Clock: h.now}},
+		screener: h.senders.For(o.ID), member: hostedMember{inOrganization{h.main, o.ID}, ofservice.AgentPages{Main: h.main, ID: o.ID, Contact: cfg.Hosted.Contact, Clock: h.now, Sells: h.till != nil}},
 		made: h.made,
 		account: func(base handler.Base) accountPages {
 			page := &handler.UsersHandler{Base: base, Store: h.main, Tries: h.accounts}
-			return accountPages{page: h.accounts.AccountPage(page), password: page.UpdatePassword, email: h.accounts.ChangeEmail(page)}
+			return accountPages{page: h.accounts.AccountPage(page), password: page.UpdatePassword, email: h.accounts.ChangeEmail(page),
+				ask: h.accounts.AskDelete(page.ShowDeleting), delete: h.accounts.Delete(page.ShowDeleting)}
 		},
 		organization: func(base handler.Base) organizationPages {
-			page := &ofservice.Organization{Base: base, ID: o.ID, Accounts: h.accounts, Main: h.main, Store: o.Store}
-			return organizationPages{settings: page.Settings, rename: page.Rename, leave: page.Leave, newPage: page.NewPage, create: page.Create,
+			page := &ofservice.Organization{Base: base, ID: o.ID, Accounts: h.accounts, Main: h.main, Store: o.Store, Exports: h.exports, Behind: h.behind}
+			return organizationPages{paying: h.till != nil, choose: page.ChoosePlan, payPage: page.PayPage, pay: page.Pay, card: page.Card, keep: page.Keep, noPage: page.NotFound,
+				extra: page.Extra, stopExtra: page.StopExtra, keepExtra: page.KeepExtra, extraCard: page.ExtraCard,
+				billing: page.Billing, fix: page.Fix, press: page.Press, fixCard: page.FixCard, invoice: page.Invoice, billCard: page.BillCard, receipts: page.SendReceipts, cancel: page.Cancel,
+				settings: page.Settings, rename: page.Rename, leave: page.Leave, newPage: page.NewPage, create: page.Create,
 				members: page.Members, invitePage: page.InvitePage, invite: page.SendInvite, role: page.SetRole, remove: page.Remove,
-				again: page.InviteAgain, takeBack: page.InviteBack, plan: page.Plan}
+				again: page.InviteAgain, takeBack: page.InviteBack, plan: page.Plan,
+				data: page.Data, prepare: page.Prepare, file: page.File, question: page.Question, delete: page.Delete}
 		},
 		limits:   h.behind.Limits(o),
 		consents: h.accounts.Consents(h.behind, o.ID),
@@ -340,6 +477,9 @@ func (h *hosting) ready(o *orgs.Org) error {
 			}
 			return ofservice.TooManyTries
 		}}
+	if h.till != nil {
+		d.owed = h.behind.Owed(o.ID)
+	}
 	if m := newMailer(cfg, h.sending, root); m != nil {
 		// What goes out about a message or a sign-up goes by the plan, asked before each.
 		planned := h.behind.Mail(o.ID, m)
@@ -360,11 +500,7 @@ type inOrganization struct {
 }
 
 func (o inOrganization) Who(userID string) (roles.Who, error) {
-	role, err := o.main.Role(o.id, userID)
-	if err != nil {
-		return roles.Who{}, err
-	}
-	return roles.As(role), nil
+	return ofservice.Who(o.main, o.id, userID)
 }
 
 func (o inOrganization) Organization() (string, []string, error) {
@@ -395,12 +531,13 @@ func handOn(to http.Handler, w http.ResponseWriter, r *http.Request) {
 	to.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, (*chi.Context)(nil))))
 }
 
-// serve has an organization answer. When its database can't be opened, the log names it
-// and failed answers instead. Whoever sends something and leaves at once has it kept all
-// the same: once it is read, their going ends nothing before the organization answers, and
-// the wait for a place is as long as anybody's. What body follows has, if it has not all come
-// by then, readOpen from the moment the organization is open. nil is nothing to limit.
-func (h *hosting) serve(w http.ResponseWriter, r *http.Request, id string, body *coming, failed func()) {
+// serve has an organization answer. When its database can't be opened, the log names it and
+// failed answers instead, or gone where it is being deleted. Whoever sends something and leaves
+// at once has it kept all the same: once it is read, their going ends nothing before the
+// organization answers, and the wait for a place is as long as anybody's. What body follows
+// has, if it has not all come by then, readOpen from the moment the organization is open. nil
+// is nothing to limit.
+func (h *hosting) serve(w http.ResponseWriter, r *http.Request, id string, body *coming, gone, failed func()) {
 	until := r.Context()
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		until = context.WithoutCancel(until)
@@ -412,9 +549,35 @@ func (h *hosting) serve(w http.ResponseWriter, r *http.Request, id string, body 
 		handOn(o.Serves, w, r)
 		return nil
 	}); err != nil {
+		// One that was deleted since the door is answered as at the door.
+		if _, e := h.main.Organization(id); errors.Is(e, service.ErrNotFound) {
+			gone()
+			return
+		}
 		log.Print(err)
 		failed()
 	}
+}
+
+// stripeTells hands Stripe's news on, so much of it at one moment and each with so long for its
+// body: whoever sends some and doesn't end keeps nobody else's out, and costs little. Stripe
+// sends again what finds no place, of which nothing is read.
+func (h *hosting) stripeTells(w http.ResponseWriter, r *http.Request) {
+	busy := func() { http.Error(w, "try again", http.StatusServiceUnavailable) }
+	one, ok := h.newsFrom.Take(handler.CountedAs(r))
+	if !ok {
+		busy()
+		return
+	}
+	defer one()
+	all, ok := h.newsOpen.Take("")
+	if !ok {
+		busy()
+		return
+	}
+	defer all()
+	readUntil(w, time.Now().Add(newsBodyWithin))
+	h.behind.TakeNews(w, r)
 }
 
 // visitor hands a post to the organization whose form or waitlist it is for.
@@ -445,7 +608,7 @@ func (h *hosting) visitor(param string, waitlist bool) http.HandlerFunc {
 			} else {
 				defer done() // it is unfinished until the organization has read it
 			}
-			h.serve(w, r, id, body, func() { h.visitors.Unavailable(w, r, waitlist) })
+			h.serve(w, r, id, body, func() { h.visitors.Gone(w, r, waitlist) }, func() { h.visitors.Unavailable(w, r, waitlist) })
 		}
 	}
 }
@@ -499,9 +662,19 @@ func (h *hosting) members(next http.Handler) http.Handler {
 		if err == nil {
 			who, err = inOrganization{h.main, id}.Who(userID)
 			if errors.Is(err, service.ErrNotFound) {
+				// An account that was deleted a moment ago has no session any more: that is for
+				// the sign-in, and no missing page.
+				if _, still := h.main.GetSession(token); errors.Is(still, service.ErrNotFound) {
+					next.ServeHTTP(inOneOrder{w}, r)
+					return
+				}
 				// Leaving, pressed twice or by who was never in, leads on as leaving does, and says
 				// nothing: one that is there and one that never was are answered alike.
-				if r.Method == http.MethodPost && r.URL.Path == root+"/admin/organization/leave" {
+				// An owner whose first press deleted it reads that it is.
+				if r.Method == http.MethodPost && r.URL.Path == root+"/admin/organization/delete" && h.accounts.ReadsDeleted(w, r, id, userID) {
+					return
+				}
+				if r.Method == http.MethodPost && (r.URL.Path == root+"/admin/organization/leave" || r.URL.Path == root+"/admin/organization/delete") {
 					root := h.accounts.LedOnFrom(w, userID) // of another one, or none
 					http.Redirect(w, r, root+"/admin", http.StatusSeeOther)
 					return
@@ -523,7 +696,12 @@ func (h *hosting) members(next http.Handler) http.Handler {
 			body = follow(r)
 			defer h.keep(r, id, maxBody)()
 		}
-		h.serve(w, r.WithContext(roles.With(r.Context(), who)), id, body, func() { h.trouble(w) })
+		h.serve(w, r.WithContext(roles.With(r.Context(), who)), id, body, func() {
+			if r.Method == http.MethodPost && r.URL.Path == root+"/admin/organization/delete" && h.accounts.ReadsDeleted(w, r, id, userID) {
+				return
+			}
+			h.notThere(w, r)
+		}, func() { h.trouble(w) })
 	})
 }
 
@@ -576,12 +754,22 @@ func (h *hosting) leadOn(w http.ResponseWriter, r *http.Request) {
 		handler.ReadableForm(h.templates, h.signIns.AssetVer, "", readsItsOwnBody(""))(http.HandlerFunc(h.accounts.CreateFirst)).ServeHTTP(w, r)
 		return
 	}
+	// One's account is of no organization either. Whoever is in none deletes it here.
+	deleting := r.URL.Path == h.signIns.Root+"/admin/account/delete"
+	if ok && deleting && r.Method == http.MethodPost {
+		handler.ReadableForm(h.templates, h.signIns.AssetVer, "", readsItsOwnBody(""))(h.accounts.Delete(h.accounts.BareQuestion)).ServeHTTP(w, r)
+		return
+	}
 	if !ok || r.Method != http.MethodGet && r.Method != http.MethodHead {
 		h.notThere(w, r)
 		return
 	}
 	id, err := h.main.LastUsed(user.ID)
 	if errors.Is(err, service.ErrNotFound) {
+		if deleting {
+			h.accounts.AskDelete(h.accounts.BareQuestion)(w, r)
+			return
+		}
 		h.accounts.NoOrganization(w, r)
 		return
 	}
@@ -609,10 +797,11 @@ func (h *hosting) agents() http.HandlerFunc {
 			case err == nil:
 				body := follow(r)
 				defer h.keep(r, id, mcpserver.MaxRequestBody)()
-				h.serve(w, r, id, body, func() {
+				unread := func() {
 					w.Header().Set("Retry-After", auth.RetryAfter)
 					http.Error(w, errTokensUnread.Error(), http.StatusServiceUnavailable)
-				})
+				}
+				h.serve(w, r, id, body, unread, unread)
 				return
 			case !errors.Is(err, service.ErrNotFound):
 				log.Printf("mcp: verifying a token: %v", err)
@@ -735,7 +924,7 @@ func (h *hosting) approving(pages *handler.OAuthHandler) http.HandlerFunc {
 			h.trouble(w)
 		default:
 			ctx := handler.WithChoice(roles.With(r.Context(), who), all, chosen)
-			h.serve(w, r.WithContext(ctx), chosen, body, func() { h.trouble(w) })
+			h.serve(w, r.WithContext(ctx), chosen, body, func() { h.notThere(w, r) }, func() { h.trouble(w) })
 		}
 	}
 }

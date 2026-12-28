@@ -490,16 +490,16 @@ func TestHandlersDoNotDependOnDatabaseSQL(t *testing.T) {
 	t.Logf("scanned %d files", checked)
 }
 
-// ownCSVDetector reports whether a file writes CSV anywhere but in this
-// package's writeCSV, which is where a name or a value becomes text.
+// ownCSVDetector reports whether a file writes CSV anywhere but in
+// sheet.Write, which is where a name or a value becomes text.
 func ownCSVDetector() astcheck.Detector {
 	return astcheck.Detector{
-		Name: "CSV written outside writeCSV",
+		Name: "CSV written outside sheet.Write",
 		Match: func(f *ast.File) bool {
 			local := astcheck.ImportedAs(f, "encoding/csv")
 			found := false
 			for _, decl := range f.Decls {
-				if fn, ok := decl.(*ast.FuncDecl); ok && f.Name.Name == "handler" && fn.Recv == nil && fn.Name.Name == "writeCSV" {
+				if fn, ok := decl.(*ast.FuncDecl); ok && f.Name.Name == "sheet" && fn.Recv == nil && fn.Name.Name == "Write" {
 					continue
 				}
 				ast.Inspect(decl, func(n ast.Node) bool {
@@ -522,20 +522,20 @@ func Export(w io.Writer) { cw := csv.NewWriter(w); cw.Flush() }`,
 			"under another name": `package handler
 import table "encoding/csv"
 func Export(w io.Writer) { table.NewWriter(w).Flush() }`,
-			"a method called writeCSV": `package handler
+			"a method called Write": `package sheet
 import "encoding/csv"
-func (h *Handler) writeCSV(w io.Writer) { csv.NewWriter(w).Flush() }`,
-			"a writeCSV of another package": `package mcpserver
+func (s *Sheet) Write(w io.Writer) { csv.NewWriter(w).Flush() }`,
+			"a Write of another package": `package mcpserver
 import "encoding/csv"
-func writeCSV(w io.Writer) { csv.NewWriter(w).Flush() }`,
+func Write(w io.Writer) { csv.NewWriter(w).Flush() }`,
 			"a writer made without its constructor": `package handler
 import "encoding/csv"
 var out csv.Writer`,
 		},
 		Negative: map[string]string{
-			"the shared function": `package handler
+			"the shared function": `package sheet
 import "encoding/csv"
-func writeCSV(w io.Writer) { csv.NewWriter(w).Flush() }`,
+func Write(w io.Writer) { csv.NewWriter(w).Flush() }`,
 			"reading CSV": `package handler
 import "encoding/csv"
 func Import(r io.Reader) { csv.NewReader(r).ReadAll() }`,
@@ -570,7 +570,7 @@ func TestEveryExportGoesThroughWriteCSV(t *testing.T) {
 		_, files := astcheck.Package(t, dir)
 		for path, f := range files {
 			if own.Match(f) {
-				t.Errorf("F1-R1 %s writes CSV itself. Call writeCSV: it writes every name and value as text.", path)
+				t.Errorf("F1-R1 %s writes CSV itself. Call sheet.Write: it writes every name and value as text.", path)
 			}
 		}
 	}

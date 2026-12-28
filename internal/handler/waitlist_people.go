@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
@@ -128,7 +129,7 @@ func (h *WaitlistHandler) Detail(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Printf("waitlist %s: waiting: %v", id, err)
 	}
-	box, whole := h.waits(r, h.Store.Tally, waitingFor(days, "", id), func(may plan.InForce) bool { return may.WaitlistMail && wl.ConfirmSubject != "" })
+	box, whole := h.waits(r, h.Store.Tally, waitingFor(days, "", id), func(may plan.InForce) bool { return may.Emails > 0 && wl.ConfirmSubject != "" })
 	data.Box = box
 	data.Degraded = data.Degraded || total == unknownFigure || err != nil || !whole
 	came, read := h.cameIn(r, "", id, nil, func(user string, since func() (time.Time, error), now time.Time) (store.CameIn, error) {
@@ -147,7 +148,7 @@ func (h *WaitlistHandler) DeleteEntry(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrNotFound):
 		h.NotFound(w, r)
 	case err != nil:
-		h.Broke(w, fmt.Errorf("waitlist delete entry %s/%s: %w", id, entryID, err))
+		h.Broke(w, fmt.Errorf("waitlist delete entry %s/%s: %w", logline.ID(id), logline.ID(entryID), err))
 	default:
 		h.tell(w, "success", "Person removed.")
 		to := h.Root + "/admin/waitlists/" + id

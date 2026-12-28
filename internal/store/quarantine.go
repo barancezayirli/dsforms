@@ -9,6 +9,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/dbconn"
+	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/screen"
 )
 
@@ -64,11 +65,11 @@ func missed(q dbconn.ExecQuerier, id, there, doing string) error {
 	var isHeld int
 	switch err := q.QueryRow("SELECT is_held FROM submissions WHERE id = ? AND "+arrived, id).Scan(&isHeld); {
 	case errors.Is(err, ErrNotFound):
-		return fmt.Errorf("submission %s: %w", id, ErrSubmissionGone)
+		return fmt.Errorf("submission %s: %w", logline.ID(id), ErrSubmissionGone)
 	case err != nil:
-		return fmt.Errorf("submission %s: %s: %w", id, doing, err)
+		return fmt.Errorf("submission %s: %s: %w", logline.ID(id), doing, err)
 	default:
-		return fmt.Errorf("submission %s: %s: %w", id, there, ErrNotFound)
+		return fmt.Errorf("submission %s: %s: %w", logline.ID(id), there, ErrNotFound)
 	}
 }
 
@@ -249,13 +250,16 @@ const reasonsOf = `SELECT g.rule,
 	WHERE g.submission_id = ? AND s.` + arrived + `
 	ORDER BY g.id`
 
+// scanSignal reads one row of reasonsOf.
+func scanSignal(sc dbconn.RowScanner) (sig SpamSignal, err error) {
+	return sig, sc.Scan(&sig.Check, &sig.Field, &sig.Match, &sig.Weight)
+}
+
 // SubmissionSignals returns the stored breakdown for a submission, in insertion
 // order — which is the order internal/screen emitted them, and the order the
 // quarantine panel renders them.
 func (s *Store) SubmissionSignals(submissionID string) ([]SpamSignal, error) {
-	out, err := dbconn.All(s.conn(), func(sc dbconn.RowScanner) (sig SpamSignal, err error) {
-		return sig, sc.Scan(&sig.Check, &sig.Field, &sig.Match, &sig.Weight)
-	}, reasonsOf, submissionID)
+	out, err := dbconn.All(s.conn(), scanSignal, reasonsOf, submissionID)
 	if err != nil {
 		return nil, fmt.Errorf("submission signals: %w", err)
 	}

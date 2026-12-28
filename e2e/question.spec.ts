@@ -14,6 +14,9 @@ interface Sent {
   fields: [string, string][];
 }
 
+/** What a question is to send, where a part of it may be said by what it is like. */
+type Expected = { [K in keyof Sent]: Sent[K] | ReturnType<typeof expect.stringMatching> };
+
 interface Asks {
   name: string;
   path: (d: Seeded) => string;
@@ -26,7 +29,7 @@ interface Asks {
   /** The heading over it. Most questions have none. */
   title?: (d: Seeded) => string | RegExp;
   yes: string | RegExp;
-  sends: (d: Seeded) => Sent;
+  sends: (d: Seeded) => Expected;
 }
 
 const tick = (page: Page, who: string) => page.getByRole('row').filter({ hasText: who }).locator('label').click();

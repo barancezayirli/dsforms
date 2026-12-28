@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"net"
@@ -23,7 +22,6 @@ import (
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
-	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
@@ -471,7 +469,7 @@ func goesOut(t *testing.T, messages int, more ...func(*hostedDeps)) (h *hosted, 
 
 // ofALimit is the subject of the emails that tell an owner of a limit, which are about no message
 // of their own (T14, hosted_mail_plan_test.go).
-var ofALimit = regexp.MustCompile(`(?m)^Subject: .*(?:left this month|waiting for you)\r?$`)
+var ofALimit = regexp.MustCompile(`(?m)^Subject: .*(?:left this month|waiting for you|emails? of [A-Z][a-z]+ (?:is|are) used)\r?$`)
 
 // emailed is how many new emails there are to somebody, or with a word in them. Without a word
 // it is how many tell of a message or a sign-up.
@@ -526,17 +524,7 @@ func TestAStopLosesNoCount(t *testing.T) { // ORG-AC19, E4, E13
 	t.Parallel()
 	h := theService(t, nil)
 	thanked(t, "the last before the stop", writes(t, h, 0, "/f/zz-acme-f", chrome, "message=zz-early"))
-	h.work.Stop()
-	ctx, done := context.WithTimeout(context.Background(), support.Hangs)
-	defer done()
-	if left := h.work.Wait(ctx); len(left) > 0 {
-		t.Fatalf("%v after the stop there is %v under way", support.Hangs, left)
-	}
-	if err := h.orgs.Close(); err != nil {
-		t.Fatal(err)
-	}
-	h.work = new(underway.Work)
-	h.starts(nil)
+	h.startsAgain(nil)
 	thanked(t, "the first after the start", writes(t, h, 1, "/f/zz-acme-f", chrome, "message=zz-fresh"))
 	h.counts("after the start", h.acme, service.Tally{Accepted: 2})
 }

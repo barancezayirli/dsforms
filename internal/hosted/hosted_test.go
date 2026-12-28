@@ -398,11 +398,7 @@ func TestThereIsNoMailServer(t *testing.T) {
 func (p *pages) account() {
 	p.t.Helper()
 	all := p.a.Templates
-	files := []string{"../../templates/base.html", "../../templates/account.html"}
-	for _, partial := range handler.TemplatePartials {
-		files = append(files, "../../templates/"+partial)
-	}
-	all["account.html"] = template.Must(template.New("base").Funcs(handler.TemplateFuncs()).ParseFiles(files...))
+	all["account.html"] = framed("account.html")
 	page := &handler.UsersHandler{Base: handler.Base{SecretKey: p.a.SecretKey, Templates: all, Hosted: true}, Store: p.main, Tries: p.a}
 	p.r.With(auth.RequireAuth(p.main, "", nil)).Get("/admin/account", p.a.AccountPage(page))
 	p.r.With(auth.RequireAuth(p.main, "", nil)).Post("/admin/account/email", p.a.ChangeEmail(page))

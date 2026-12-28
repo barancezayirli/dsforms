@@ -347,6 +347,7 @@ func TestAnAddressNoLinkCanGoTo(t *testing.T) { // ORG-AC36, ORG-R20
 	form := w.form(w.acme, "quotes")
 	const inFull = "No email can be sent to this address. Check that it is written in full."
 	for id, part := range map[string]string{"zz-part.": "sales@lind", "zz-name.": "postmaster"} {
+		w.namesOn(form, part) // from before, for nobody can type it today
 		after := w.saves(ada, form, part)
 		page := w.settings(ada, form)
 		asSaid(t, "ORG-AC36", "the settings with "+part, page.reads(), inFull)

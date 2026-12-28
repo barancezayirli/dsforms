@@ -1,3 +1,5 @@
+import { rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { pixels, tooPale } from './support/drawn.ts';
 import { expect, navigations, notAsked, ofOrganizations, passphrase, test as ofTheService, type Holds, type Hosted } from './support/hosted.ts';
@@ -9,6 +11,7 @@ import { button, field, heading, main, rowOf, rows, says, switcher } from './sup
 import { acceptsTheTerms, chosen, invites, linkTo, saysYes, sentAsItIs } from './support/people.ts';
 import { wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
 import { focused, tabInto } from './support/read.ts';
+import { tooOften } from './support/service-pages.ts';
 import { signsIn } from './support/signin.ts';
 
 // The organizations of the hosted service and their people in a browser (ORG-R5, ORG-R6): what each state says as
@@ -830,7 +833,8 @@ const unseen: Record<string, string> = Object.fromEntries(Object.entries({
   ],
   'an invite of days ago, for which the clock would have to be another': ['days ago'],
   'an invite to an address that a member has had since': ['You are in', 'already', 'Go to Home'],
-  'no sentence, but a date as Go names it, and the tab of an error page': ['Jan 2, 2006', 'Page not found'],
+  'said where something is paid, for which Stripe has to answer: TestAPaidPlanIsCancelledFirst': ['Open payment'],
+  'no sentence, but the tab of an error page': ['Page not found'],
 }).flatMap(([why, all]) => all.map((words) => [words, why])));
 
 // An install shows none of this, so its lists leave it out (pages.spec.ts, no-script.spec.ts): this comes to all of it.
@@ -843,7 +847,7 @@ test.describe('the whole way through', () => {
       ...team, alone: [jon, ivy], limits: { users: 4 },
       organizations: team.organizations.map((o) => (o.name !== 'Acme' ? o : {
         ...o,
-        forms: [{ id: 'acme-form', name: 'Acme quotes', tells: [mia] }, ...writesTo(mia, 3, 'mias'), ...writesTo('eve@example.com', 5, 'eves')],
+        forms: [{ id: 'acme-form', name: 'Acme quotes', held: ['An offer'], tells: [mia] }, ...writesTo(mia, 3, 'mias'), ...writesTo('eve@example.com', 5, 'eves')],
       })),
     },
   });
@@ -1015,8 +1019,55 @@ test.describe('the whole way through', () => {
     await field(owner, 'Name').fill('Second');
     await button(owner, 'Create organization').click();
     await look(owner, 'Second');
+    const second = owner.url();
     await owner.goto(hosted.at('Acme', '/admin/organizations/new'));
     await look(owner, 'You have a free organization already.');
+
+    // Everything as one file: asked for, there, broken off, and being made for one who is no owner any more.
+    const [data, folder] = [hosted.at('Acme', '/admin/organization/data'), join(hosted.folder, 'hosted', 'exports')];
+    await owner.goto(settings);
+    await main(owner).getByRole('link', { name: 'Data', exact: true }).click();
+    for (const words of ['Export everything', 'as files a spreadsheet can open.', 'Prepare the export']) await look(owner, words);
+    const presses = async (name: string, leadsTo: string) => {
+      await button(owner, name).click();
+      await expect(async () => {
+        await owner.goto(data);
+        await expect(main(owner).getByText(leadsTo).first()).toBeVisible({ timeout: 1_000 });
+      }).toPass({ timeout: 30_000 });
+      await look(owner, leadsTo);
+    };
+    await presses('Prepare the export', 'Prepare a new one');
+    await Promise.all([owner.waitForEvent('download'), main(owner).getByRole('link', { name: 'Download', exact: true }).click()]);
+    rmSync(folder, { recursive: true });
+    writeFileSync(folder, ''); // no folder can be made where a file stands
+    await owner.goto(data);
+    await presses('Prepare the export', 'The export stopped halfway.');
+    await look(owner, 'Try again');
+
+    hosted.becomes(mia, 'Acme', 'owner');
+    hosted.neverEndsItsFile('Acme');
+    rmSync(folder);
+    await admin.goto(data);
+    await button(admin, 'Try again').click();
+    await owner.goto(data);
+    await look(owner, `Preparing. We email ${mia} when it is ready. You can leave this page.`);
+    hosted.becomes(mia, 'Acme', 'admin');
+    await owner.goto(data);
+    await look(owner, 'Preparing. You can leave this page.');
+    await admin.goto(settings);
+    await look(admin, 'Only the owner can export everything or delete the organization. The owner is');
+    hosted.becomes(ben, 'Acme', 'owner');
+    await admin.goto(settings);
+    await look(admin, 'Only an owner can export everything or delete the organization. The owners are');
+    // Files of her other one, until there were too many: each is counted for her too, so nothing after this needs one.
+    await owner.goto(new URL(second).pathname.replace(/\/admin.*/, '/admin/organization/data'));
+    await tooOften(owner);
+    await look(owner, 'Too many exports were asked for. Try again later.');
+    // The question before it is deleted. The way to its end is in organization-delete.spec.ts.
+    await owner.goto(data);
+    await look(owner, 'Its forms, messages, waitlists and members go with it.');
+    await main(owner).getByRole('link', { name: 'Delete organization', exact: true }).click();
+    await look(owner, 'Delete everything');
 
     const paths = (method: string) => [...asked, ...others].filter((a) => a.method === method).map((a) => a.path);
     expect(notAsked(ofOrganizations.pages, paths('GET')), 'pages that nobody opened').toEqual([]);

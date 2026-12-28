@@ -115,7 +115,7 @@ var whatever = map[string]struct {
 	"with everything full": {func(_ *testing.T, d *hostedDeps) { withAppsAndContact(d) }, func(h *hosted) {
 		no := false
 		h.letterIsOver() // on a plan without emails it would wait for another one
-		h.allows(plan.Change{Forms: number(1), Users: number(1), Messages: number(0), Agents: &no, Notices: &no, WaitlistMail: &no})
+		h.allows(plan.Change{Forms: number(1), Users: number(1), Messages: number(0), Agents: &no, Emails: number(0)})
 		h.puts()
 		h.hides()
 	}},
@@ -184,7 +184,7 @@ func TestInTroubleNoPageSpeaksToWhoeverRunsTheService(t *testing.T) { // ORG-R1,
 		for _, path := range paths {
 			for _, from := range []int{1, 3} {
 				var a answer
-				q.During(func(at int) bool { return at >= from }, func() { a = ada.get(ada.root + "/admin" + path) })
+				_ = q.During(func(at int) bool { return at >= from }, func() { a = ada.get(ada.root + "/admin" + path) })
 				if strings.Contains(a.words, notAll) {
 					missing++
 				}
@@ -210,7 +210,7 @@ func TestInTroubleNoPageSpeaksToWhoeverRunsTheService(t *testing.T) { // ORG-R1,
 		for _, from := range []int{1, 3} {
 			ada.hold("formward_session", session)
 			var a answer
-			q.During(func(at int) bool { return at >= from }, func() { a = ada.get(path); h.settled() })
+			_ = q.During(func(at int) bool { return at >= from }, func() { a = ada.get(path); h.settled() })
 			if a.status >= 500 {
 				wrong++
 			}

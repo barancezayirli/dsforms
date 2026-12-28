@@ -1,0 +1,47 @@
+
+== /admin -> 200 (See plans links: 0)
+6 awaiting review
+Waitlist
+Rate limit
+
+== /admin/forms -> 200 (See plans links: 0)
+The forms you have keep working. ada@example.com, the owner, can change the plan.
+
+== /admin/forms/new -> 200 (See plans links: 0)
+The forms you have keep working. ada@example.com, the owner, can change the plan.
+New messages still arrive in the inbox. Add email to your plan, and each new message is sent to the address below. ada@example.com, the owner, can change the plan.
+
+== /admin/waitlists -> 200 (See plans links: 0)
+Waitlists
+1 waitlist · 1 signup
+New waitlist
+
+== /admin/waitlists/new -> 200 (See plans links: 0)
+New waitlist
+Leave it empty for our own page. If this is a full URL, it is also the allowlist for _redirect: any page on that origin is accepted.
+Email is not in your plan
+New sign-ups still join the list, and get no confirmation. What you write here is kept, and used once email is in your plan. ada@example.com, the owner, can change the plan.
+Create waitlist
+
+== /admin/members -> 200 (See plans links: 0)
+No place is free for another one. The people you have keep their place. ada@example.com, the owner, can change the plan.
+	Owner	Jan 12, 2027	
+Owner
+Everything, the plan too
+Forms, waitlists, people and settings
+
+== /admin/members/invite -> 200 (See plans links: 0)
+No place is free for another one. The people you have keep their place. ada@example.com, the owner, can change the plan.
+
+== /admin/tokens -> 200 (See plans links: 0)
+Agents are not in your plan
+With agents in your plan you can let an agent read, sort and set up your forms. ada@example.com, the owner, can change the plan.
+
+== /admin/plan -> 200 (See plans links: 0)
+Plan
+⁨Acme⁩ is on the Small plan.
+Submissions this month
+6 submissions a month
+0 emails a month
+ada@example.com, the owner, can change the plan.
+

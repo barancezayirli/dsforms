@@ -172,24 +172,25 @@ func plural(n int, one string) string {
 	return fmt.Sprintf("%d %ss", n, one)
 }
 
-// TestMissedEmailsAreNamedWhereTheyGoOut: only with emails in the plan, and with somebody that
+// TestMissedEmailsAreNamedWhereTheyGoOut: only with emails in the plan that are left, and with somebody that
 // a form writes to or something that a waitlist writes.
-func TestMissedEmailsAreNamedWhereTheyGoOut(t *testing.T) { // ORG-AC20, ORG-R13, ORG-R16
+func TestMissedEmailsAreNamedWhereTheyGoOut(t *testing.T) { // ORG-AC20, ORG-R13, ORG-R16, PAY-R18
 	t.Parallel()
-	yes, no := true, false
 	const to = "one@people.example"
 	for what, c := range map[string]struct {
-		change plan.Change
-		form   store.Form
-		list   store.Waitlist
-		want   bool
+		left int // emails of this month, or -1 for a plan without
+		form store.Form
+		list store.Waitlist
+		want bool
 	}{
-		"in the plan, to an address":           {plan.Change{Notices: &yes, WaitlistMail: &no}, store.Form{ID: "zz-mails", EmailTo: to}, store.Waitlist{}, true},
-		"in the plan, to nobody":               {plan.Change{Notices: &yes, WaitlistMail: &yes}, store.Form{ID: "zz-mails"}, store.Waitlist{}, false},
-		"not in the plan":                      {plan.Change{Notices: &no, WaitlistMail: &yes}, store.Form{ID: "zz-mails", EmailTo: to}, store.Waitlist{}, false},
-		"a confirmation":                       {plan.Change{Notices: &no, WaitlistMail: &yes}, store.Form{}, store.Waitlist{ID: "zz-mails", ConfirmSubject: "You are in"}, true},
-		"no confirmation":                      {plan.Change{Notices: &yes, WaitlistMail: &yes}, store.Form{}, store.Waitlist{ID: "zz-mails", ConfirmBody: "Thank you."}, false},
-		"a confirmation that the plan has not": {plan.Change{Notices: &yes, WaitlistMail: &no}, store.Form{}, store.Waitlist{ID: "zz-mails", ConfirmSubject: "You are in"}, false},
+		"in the plan, to an address":           {2, store.Form{ID: "zz-mails", EmailTo: to}, store.Waitlist{}, true},
+		"in the plan, to nobody":               {2, store.Form{ID: "zz-mails"}, store.Waitlist{}, false},
+		"not in the plan":                      {-1, store.Form{ID: "zz-mails", EmailTo: to}, store.Waitlist{}, false},
+		"in the plan, and all used":            {0, store.Form{ID: "zz-mails", EmailTo: to}, store.Waitlist{}, false},
+		"a confirmation":                       {2, store.Form{}, store.Waitlist{ID: "zz-mails", ConfirmSubject: "You are in"}, true},
+		"no confirmation":                      {2, store.Form{}, store.Waitlist{ID: "zz-mails", ConfirmBody: "Thank you."}, false},
+		"a confirmation that the plan has not": {-1, store.Form{}, store.Waitlist{ID: "zz-mails", ConfirmSubject: "You are in"}, false},
+		"a confirmation, and all used":         {0, store.Form{}, store.Waitlist{ID: "zz-mails", ConfirmSubject: "You are in"}, false},
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
@@ -203,7 +204,11 @@ func TestMissedEmailsAreNamedWhereTheyGoOut(t *testing.T) { // ORG-AC20, ORG-R13
 				h.addsWaitlist(h.acme, c.list)
 				path, kind, promise = "/waitlists/zz-mails", "sign-up", "and they get their email."
 			}
-			h.allows(c.change)
+			if c.left < 0 {
+				h.allows(plan.Change{Emails: number(0)})
+			} else {
+				h.emailsLeft(c.left)
+			}
 			h.waitsSince(1, c.form.ID, c.list.ID, 3)
 			ada := h.as(h.ada, h.acme)
 			box := notice(t, ada.at(path), waitFor(3, kind))

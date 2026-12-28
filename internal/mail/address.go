@@ -89,7 +89,9 @@ var word = regexp.MustCompile("^[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]+$")
 //
 // A text in quotes is one word in 3 and 4, whatever it holds.
 func findSender(s string) (name, address string, found bool) {
-	if a, err := netmail.ParseAddress(s); err == nil {
+	// A word of a name that net/mail can't read it drops where it stands last, and says
+	// nothing: such a text is read by the other rules, which keep it.
+	if a, err := netmail.ParseAddress(s); err == nil && allRead(s) {
 		return a.Name, a.Address, true
 	}
 	shape := s
@@ -107,6 +109,14 @@ func findSender(s string) (name, address string, found bool) {
 		}
 	}
 	return firstSender(s, shape)
+}
+
+// allRead says that each encoded word in s can be read here.
+func allRead(s string) bool {
+	return !slices.ContainsFunc(encodedWord.FindAllString(s, -1), func(w string) bool {
+		_, err := new(mime.WordDecoder).Decode(w)
+		return err != nil
+	})
 }
 
 // firstSender is the first address in "<...>", or without one the first word that

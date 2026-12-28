@@ -161,6 +161,21 @@ func Hidden(r rune) bool { return Unseen(r) || unicode.IsControl(r) && !unicode.
 // Breaks says that a character can end a line.
 func Breaks(r rune) bool { return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' }
 
+// BreaksOrTurns says that a character ends a line, or changes the direction of what comes
+// after it.
+func BreaksOrTurns(r rune) bool { return Breaks(r) || unicode.Is(unicode.Bidi_Control, r) }
+
+// OneLine is a text somebody else typed as one line: each character that away says is a
+// blank there. An email's head takes Breaks, a terminal BreaksOrTurns.
+func OneLine(s string, away func(rune) bool) string {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		if away(r) {
+			return ' '
+		}
+		return r
+	}, s))
+}
+
 // anAddress is whatever reads as an email address in a text somebody else wrote: what stands
 // before an "@", in quotes or not, and what stands behind it, in any letters.
 var anAddress = regexp.MustCompile(`(?:\\?"[^"<>]*?\\?"|[^\s<>()\[\],;:"\\@]+)@(?:\[[^\]]*\]|[^\s<>()\[\],;:"'\\@]+)`)

@@ -3,14 +3,25 @@
 {{define "content"}}
 {{template "page-head" (dict "Title" "Plan" "Dir" "ltr" "Text" (print .Name " is on the " .Plan " plan."))}}
 
+{{with .NextOn}}<p class="muted">Next payment on {{.}}.</p>{{end}}
+{{if .Waits}}
+{{- $says := "Your payment is being confirmed. It usually takes a few seconds, and you can leave this page."}}
+{{- if .WaitsLong}}{{$says = "Your payment is still being confirmed. This goes on by itself, and you can leave this page."}}{{end}}
+<div data-again="{{if .WaitsLong}}60{{else}}5{{end}}">{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" $says)}}</div>{{end}}
+{{with .Changing}}<div data-again="5">{{template "notice" (dict "Kind" "info" "Icon" "hourglass-medium" "Text" .)}}</div>{{end}}
+{{with .Refused}}{{template "notice" (dict "Kind" "info" "Icon" "warning" "Text" .)}}{{end}}
+{{if .Confirm}}{{template "bank-waits" .}}{{end}}
+{{with .Noted}}{{template "notice" (dict "Kind" "info" "Icon" "clock" "Text" .)}}{{end}}
+{{with .Keep}}<form method="post" action="{{.}}"><button class="btn btn-secondary" type="submit">Keep my plan</button></form>{{end}}
 {{with .Agreed}}{{template "notice" (dict "Kind" "info" "Icon" "handshake" "Text" .)}}{{end}}
 {{with .Near}}{{template "notice" (dict "Kind" "info" "Icon" "clock" "Text" .)}}{{end}}
 {{range .Boxes}}{{template "notice" .}}{{end}}
 
 <div class="row">
-  <div class="col-main">
+  <div class="col-main stack">
     <div class="card">
       <span class="card-title">What you use</span>
+      <p class="card-meta">{{.Again}}</p>
       <div class="signals usage">
         {{range .Rows}}
         <div>
@@ -19,24 +30,29 @@
             {{if .Over}}<strong class="nowrap">{{.Says}}</strong>{{else}}<span class="muted">{{.Says}}</span>{{end}}
           </div>
           {{if .Known}}<div class="meter {{if .Over}}meter-over{{end}}"><i style="width:{{.Percent}}%"></i></div>{{end}}
-          {{with .Note}}<p class="card-meta">{{.}}</p>{{end}}
         </div>
         {{end}}
       </div>
     </div>
+    {{with .Extras}}
+    <div class="card">
+      <span class="card-title">Extras</span>
+      <p class="card-meta">Added to any plan. Add or stop one at any time.</p>
+      {{template "extra-rows" .}}
+    </div>
+    {{end}}
   </div>
   <div class="col-side">
     <div class="card">
       <span class="card-title">{{.Has}}</span>
-      <ul class="has">
-        {{range .Lines}}
-        <li {{if not .In}}class="muted"{{end}}>
-          <svg class="i {{if .In}}i-accent{{end}}" aria-hidden="true"><use href="#ph-{{if .In}}check{{else}}x{{end}}"/></svg>
-          <span>{{.Text}}<span class="unseen">: {{if .In}}included{{else}}not included{{end}}</span>{{if .Extra}} <span class="tag tag-sm">extra</span>{{end}}</span>
-        </li>
-        {{end}}
-      </ul>
-      {{if .Mail}}<div class="cluster"><a class="btn btn-primary" href="{{.Mail}}">Ask us for more</a></div>{{end}}
+      {{template "plan-has" .Lines}}
+      {{if or .Sells .Mail .Billing}}
+      <div class="cluster">
+        {{if .Sells}}<a class="btn btn-primary" href="{{$.Root}}/admin/plan/choose">{{if .Paid}}Change plan{{else}}{{.SeePlans}}{{end}}</a>
+        {{else if .Mail}}<a class="btn btn-primary" href="{{.Mail}}">{{.AskUs}}</a>{{end}}
+        {{with .Billing}}<a class="btn btn-secondary" href="{{.}}">Payment and invoices</a>{{end}}
+      </div>
+      {{end}}
       {{with .Whom}}<p class="muted">{{range .}}{{if .Strong}}<strong dir="auto">{{breakable .Text}}</strong>{{else}}{{breakable .Text}}{{end}}{{end}}</p>{{end}}
     </div>
   </div>

@@ -10,6 +10,7 @@ import (
 	"github.com/barancezayirli/formward/internal/broadcaster"
 	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/postbox"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // An email to a waitlist and a restore of a backup that was made while it went out: with
@@ -74,7 +75,7 @@ func TestNobodyGetsAWaitlistEmailOnceMoreAfterARestore(t *testing.T) { // GRD-AC
 				defer close(done)
 				inARow(t, 1, worker.RunOnce)
 			}()
-			late := time.After(20 * time.Second)
+			late := time.After(support.Hangs)
 			for going := true; going; {
 				select {
 				case who := <-came:
@@ -97,7 +98,7 @@ func TestNobodyGetsAWaitlistEmailOnceMoreAfterARestore(t *testing.T) { // GRD-AC
 				case <-done:
 					going = false
 				case <-late:
-					t.Fatal("F7 the round has not ended in 20 seconds")
+					t.Fatalf("F7 after %v the round has not ended", support.Hangs)
 				}
 			}
 			mu.Lock()

@@ -13,7 +13,7 @@ if [ "${1:-}" = --if-changed ]; then
     exit 0
   fi
 fi
-unformatted() { local out; out=$(gofmt -l .claude/workflow/tool) && [ -z "$out" ] || { echo "$out"; return 1; }; }
+unformatted() { local out; out=$("$(go env GOROOT)/bin/gofmt" -l .claude/workflow/tool) && [ -z "$out" ] || { echo "$out"; return 1; }; }
 tool() { env -u GOFLAGS -u GOCOVERDIR GOWORK=off go "$1" -C .claude/workflow/tool "${@:2}" ./...; }
 out=$(mktemp -d) || exit 1
 trap 'rm -rf "$out"' EXIT

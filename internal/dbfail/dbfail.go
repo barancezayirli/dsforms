@@ -22,6 +22,7 @@ import (
 
 	"modernc.org/sqlite"
 
+	"github.com/barancezayirli/formward/internal/astcheck"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 )
 
@@ -33,6 +34,8 @@ var errRefused = errors.New(Word + ": the database can't be read")
 // Queries counts what is asked of one database, and refuses the ones it is told
 // to. A transaction counts as one: it is refused as a whole.
 type Queries struct {
+	t testing.TB
+
 	mu   sync.Mutex
 	n    int
 	fail func(n int) bool
@@ -42,6 +45,8 @@ type Queries struct {
 	left  bool // a sweep counts it all the same, see WithWhatIsLeft
 
 	who, last []string // who asked those that n counts, and those of the last During
+
+	keeps func(idle int) // how many connections the database keeps, nil for a file alone
 
 	with error // what a refused query answers, when not errRefused
 
@@ -69,28 +74,35 @@ func init() {
 		if !ok {
 			return nil
 		}
-		q := found.(*Queries)
-		q.mu.Lock()
-		defer q.mu.Unlock()
-		who, beside := whoAsks()
-		if q.away || q.alone && beside {
-			return nil
-		}
-		q.n++
-		q.who = append(q.who, who)
-		if q.fail != nil && q.fail(q.n) {
-			if q.with != nil {
-				return q.with
-			}
-			return errRefused
-		}
-		wait, err := waitOf(conn)
-		q.waited = append(q.waited, wait)
-		if err == nil && q.wait != 0 {
-			_, err = conn.ExecContext(context.Background(), fmt.Sprint("PRAGMA busy_timeout = ", q.wait), nil)
-		}
-		return err
+		return found.(*Queries).comes(conn)
 	})
+}
+
+// comes counts a query as it is given its connection, or refuses it.
+func (q *Queries) comes(conn sqlite.ExecQuerierContext) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.away {
+		return nil
+	}
+	who, beside := whoAsks()
+	if q.alone && beside {
+		return nil
+	}
+	q.n++
+	q.who = append(q.who, who)
+	if q.fail != nil && q.fail(q.n) {
+		if q.with != nil {
+			return q.with
+		}
+		return errRefused
+	}
+	wait, err := waitOf(conn)
+	q.waited = append(q.waited, wait)
+	if err == nil && q.wait != 0 {
+		_, err = conn.ExecContext(context.Background(), fmt.Sprint("PRAGMA busy_timeout = ", q.wait), nil)
+	}
+	return err
 }
 
 // waitOf is how many milliseconds a connection waits for a lock before it gives up.
@@ -161,7 +173,8 @@ func NewFile(t testing.TB) string {
 }
 
 // Watch starts to watch a database in a file, after the test has filled it. From
-// then on each query opens a connection of its own, which is what can be refused.
+// then on each query opens a connection of its own, which is what can be refused. The program
+// may be asking the database all the while, so nothing is set in it but by its own methods.
 func Watch(t testing.TB, db *sql.DB) *Queries {
 	t.Helper()
 	Unsynced(t, db)
@@ -176,14 +189,16 @@ func Watch(t testing.TB, db *sql.DB) *Queries {
 	// another one that is done with it, so none is opened that could be refused.
 	db.SetMaxOpenConns(0)
 	t.Cleanup(func() { _ = open.Close() })
-	return WatchFile(t, path)
+	q := WatchFile(t, path)
+	q.keeps = db.SetMaxIdleConns
+	return q
 }
 
 // WatchFile notes every connection to a data file that may not be there yet, in a
 // folder that is. A query on a connection that is kept is not counted.
 func WatchFile(t testing.TB, path string) *Queries {
 	t.Helper()
-	q := &Queries{}
+	q := &Queries{t: t}
 	path = asSQLiteNamesIt(path)
 	watched.Store(path, q)
 	t.Cleanup(func() { watched.Delete(path) })
@@ -215,8 +230,19 @@ func (q *Queries) Waits() []int {
 }
 
 // During does one thing while the queries that fail says are refused, counted
-// from 1, and returns how many were asked. A nil fail refuses none.
+// from 1, and returns how many were asked. A nil fail refuses none. Where another refused none
+// either, the test fails, unless it looks at how many were asked: it tests less than it says.
 func (q *Queries) During(fail func(n int) bool, do func()) int {
+	refused := 0
+	if says := fail; says != nil {
+		fail = func(n int) bool { // which is asked by one query at a time
+			is := says(n)
+			if is {
+				refused++
+			}
+			return is
+		}
+	}
 	set := func(fail func(n int) bool) int {
 		q.mu.Lock()
 		defer q.mu.Unlock()
@@ -227,7 +253,44 @@ func (q *Queries) During(fail func(n int) bool, do func()) int {
 	}
 	set(fail)
 	do()
-	return set(nil)
+	asked := set(nil)
+	if fail != nil && refused == 0 {
+		astcheck.Seen(q.t, 0, "what was to be refused", fmt.Sprintf("is none of the %d queries that were asked", asked))
+	}
+	return asked
+}
+
+// Without does one thing while the first query of one who asks, as Who names them, is refused,
+// and says whether there was one. Where several ask beside each other, the number of a query
+// is another's the next time.
+func (q *Queries) Without(who string, do func()) (met bool) {
+	q.During(func(int) bool {
+		if met || q.who[len(q.who)-1] != who {
+			return false
+		}
+		met = true
+		return true
+	}, do)
+	return met
+}
+
+// WithoutAnother does one thing while the first of its queries that isn't in refused is refused, and notes it there. It says
+// whether there was one, so that called again and again it refuses each query once. A query is known by who asks, as Who
+// names them, and by how many of theirs came before: what goes on beside a request comes at another place each time, and
+// the n-th query is another one then.
+func (q *Queries) WithoutAnother(refused map[string]bool, do func()) (met bool) {
+	seen := map[string]int{}
+	q.During(func(int) bool {
+		who := q.who[len(q.who)-1]
+		seen[who]++
+		one := fmt.Sprint(who, ", ", seen[who])
+		if met || refused[one] {
+			return false
+		}
+		met, refused[one] = true, true
+		return true
+	}, do)
+	return met
 }
 
 // Who is who asked each query that the last During counted, in turn: the function and its line,
@@ -240,17 +303,53 @@ func (q *Queries) Who() []string {
 }
 
 // Unwatched does something of the test's own, such as putting back what was
-// changed, whose queries are neither counted nor refused.
-func (q *Queries) Unwatched(do func()) {
-	set := func(away bool) {
+// changed, whose queries are neither counted nor refused. Meanwhile the database keeps its
+// connections as it does in the program: to open one takes longer than most queries.
+func (q *Queries) Unwatched(do func()) { q.unwatched(true, do) }
+
+// Watched has the queries counted and refused again within an Unwatched, for a test that mostly asks for
+// something in which nothing is refused.
+func (q *Queries) Watched(do func()) { q.unwatched(false, do) }
+
+func (q *Queries) unwatched(away bool, do func()) {
+	set := func(away bool) (was bool) {
 		q.mu.Lock()
 		defer q.mu.Unlock()
-		q.away = away
+		was, q.away = q.away, away
+		return was
 	}
-	set(true)
-	defer set(false)
+	keeps := func(away bool) {
+		if q.keeps == nil {
+			return
+		}
+		if away {
+			q.keeps(kept)
+		} else {
+			q.keeps(0)
+		}
+	}
+	// What is kept is let go before anything is counted again.
+	if !away {
+		keeps(false)
+	}
+	was := set(away)
+	if away {
+		keeps(true)
+	}
+	defer func() {
+		if !was {
+			keeps(false)
+		}
+		set(was)
+		if was {
+			keeps(true)
+		}
+	}()
 	do()
 }
+
+// kept is how many connections a database keeps while nobody watches it.
+const kept = 4
 
 // OfTheRequestAlone leaves out what a request begins in the background (underway.Work), such
 // as the note of a last use: it goes on beside the request, so that one time it is the third
@@ -317,8 +416,9 @@ func whoAsks() (who string, beside bool) {
 	}
 }
 
-// most is more than anything in the program asks for.
-const most = 60
+// most is more than anything in the program asks for, so that what never ends is found. It judges no
+// page: a choice of a plan asks 61.
+const most = 80
 
 // Each does one thing again and again, each time with another of its queries
 // refused: with all after it, and then alone. It ends when none is left to
@@ -348,7 +448,7 @@ func (q *Queries) EachAloneOf(t testing.TB, part, of int, do func(), check func(
 func (q *Queries) sweep(t testing.TB, part, of int, onwards []bool, do func(), check func(refused string)) int {
 	t.Helper()
 	defer q.sweeps()()
-	for n := 1 + part; n <= most; n += of {
+	for n := 1 + part; ; n += of {
 		for _, on := range onwards {
 			asked := q.During(func(at int) bool { return at == n || on && at > n }, do)
 			if asked < n {
@@ -357,6 +457,9 @@ func (q *Queries) sweep(t testing.TB, part, of int, onwards []bool, do func(), c
 				}
 				return asked
 			}
+			if asked > most {
+				t.Fatalf("it asks more than %d queries", most)
+			}
 			which := fmt.Sprintf("with query %d refused", n)
 			if on {
 				which += " and all after it"
@@ -364,8 +467,6 @@ func (q *Queries) sweep(t testing.TB, part, of int, onwards []bool, do func(), c
 			check(which)
 		}
 	}
-	t.Fatalf("it asks more than %d queries", most)
-	return 0
 }
 
 // Kept is a database as it was at one moment, to compare with and to go back to.
@@ -373,6 +474,7 @@ type Kept struct {
 	t      testing.TB
 	db     *sql.DB
 	tables []string
+	hang   map[string][]string // on each table those that refer to it, by their names in small letters
 	// aside is a connection that writes nothing, for SQLite to tell it whether
 	// another has, and as the answer when the rows were last as they were kept.
 	aside *sql.Conn
@@ -384,7 +486,7 @@ type Kept struct {
 type look struct {
 	at      int64
 	changed string
-	same    bool // also in how often each row is there
+	tables  map[string]bool // those with a row that is new, gone, or there another number of times
 }
 
 const copied = "zz_kept_"
@@ -413,6 +515,23 @@ func Keep(t testing.TB, db *sql.DB) *Kept {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
+	k.hang = map[string][]string{}
+	for _, name := range k.tables {
+		to, err := db.Query(`SELECT DISTINCT lower("table") FROM pragma_foreign_key_list(?)`, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for to.Next() {
+			var on string
+			if err := to.Scan(&on); err != nil {
+				t.Fatal(err)
+			}
+			k.hang[on] = append(k.hang[on], name)
+		}
+		if err := errors.Join(to.Err(), to.Close()); err != nil {
+			t.Fatal(err)
+		}
+	}
 	k.do(func(exec func(string)) {
 		for _, name := range k.tables {
 			exec(fmt.Sprintf("CREATE TABLE %s%s AS SELECT * FROM %s", copied, name, name))
@@ -420,7 +539,7 @@ func Keep(t testing.TB, db *sql.DB) *Kept {
 	})
 	path := fileOf(t, db)
 	// It has a cache of its own: what one cache shares it does not count.
-	own, err := sql.Open("sqlite", sqlfile.Address(path, "mode=ro"))
+	own, err := sql.Open("sqlite", sqlfile.Address(path, "mode=ro&cache=private"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -443,28 +562,43 @@ func (k *Kept) version() (n int64) {
 
 // Back puts every row back to where it was. When they are there it does nothing, also when
 // something else was written since, such as a trigger of a sweep: a sweep asks far more often
-// than it changes, and to write every table again is most of what it costs.
+// than it changes, and to write every table again is most of what it costs. So it writes only
+// the tables that changed, and those that hang on them, whose rows may go with theirs.
 func (k *Kept) Back() {
 	k.t.Helper()
 	if k.version() == k.as {
 		return
 	}
 	defer func() { k.as = k.version() }()
-	if k.look().same {
+	touched := map[string]bool{}
+	var touch func(name string)
+	touch = func(name string) {
+		if !touched[name] {
+			touched[name] = true
+			for _, one := range k.hang[strings.ToLower(name)] {
+				touch(one)
+			}
+		}
+	}
+	for name := range k.look().tables {
+		touch(name)
+	}
+	if len(touched) == 0 {
 		return
 	}
 	// A rule that the database keeps by a trigger would refuse a table without its rows,
 	// or change what is put back. Those that keep a search are needed for it.
-	rules := k.rules()
+	rules := k.rules(touched)
 	k.do(func(exec func(string)) {
 		exec("PRAGMA defer_foreign_keys = ON")
 		for name := range rules {
 			exec("DROP TRIGGER " + name)
 		}
-		for _, name := range k.tables {
+		written := slices.DeleteFunc(slices.Clone(k.tables), func(name string) bool { return !touched[name] })
+		for _, name := range written {
 			exec("DELETE FROM " + name)
 		}
-		for _, name := range k.tables {
+		for _, name := range written {
 			exec(fmt.Sprintf("INSERT INTO %s SELECT * FROM %s%s", name, copied, name))
 		}
 		for _, name := range slices.Sorted(maps.Keys(rules)) {
@@ -473,11 +607,16 @@ func (k *Kept) Back() {
 	})
 }
 
-// rules is the triggers that don't write to a table SQLite keeps for a search, and what
-// makes each.
-func (k *Kept) rules() map[string]string {
+// rules is the triggers of these tables that don't write to one SQLite keeps for a search, and
+// what makes each. To take one off and put it on again changes the schema, which every
+// connection reads anew then.
+func (k *Kept) rules(of map[string]bool) map[string]string {
 	k.t.Helper()
-	rows, err := k.db.Query(`SELECT name, sql FROM sqlite_master t WHERE type = 'trigger'
+	var names []string
+	for name := range of {
+		names = append(names, "'"+strings.ToLower(name)+"'")
+	}
+	rows, err := k.db.Query(`SELECT name, sql FROM sqlite_master t WHERE type = 'trigger' AND lower(tbl_name) IN (` + strings.Join(names, ", ") + `)
 		AND NOT EXISTS (SELECT 1 FROM sqlite_master v WHERE v.sql LIKE 'CREATE VIRTUAL%' AND instr(t.sql, v.name) > 0)`)
 	if err != nil {
 		k.t.Fatal(err)
@@ -534,7 +673,7 @@ func (k *Kept) look() look {
 	// In one go: each query by itself takes the lock of the file and gives it back.
 	k.rows("BEGIN")
 	defer k.rows("COMMIT")
-	now, counts := look{at: at}, []string{}
+	now, counts := look{at: at, tables: map[string]bool{}}, []string{}
 	for _, name := range k.tables {
 		for sign, query := range map[string]string{
 			"+ ": fmt.Sprintf("SELECT * FROM %s EXCEPT SELECT * FROM %s%s", name, copied, name),
@@ -542,11 +681,16 @@ func (k *Kept) look() look {
 		} {
 			for _, row := range k.rows(query) {
 				now.changed += sign + name + " " + row + "\n"
+				now.tables[name] = true
 			}
 		}
-		counts = append(counts, fmt.Sprintf("(SELECT COUNT(*) FROM %s) <> (SELECT COUNT(*) FROM %s%s)", name, copied, name))
+		counts = append(counts, fmt.Sprintf("SELECT '%s' WHERE (SELECT COUNT(*) FROM %s) <> (SELECT COUNT(*) FROM %s%s)", name, name, copied, name))
 	}
-	now.same = now.changed == "" && k.rows("SELECT " + strings.Join(append(counts, "0"), " OR "))[0] == "0"
+	if len(counts) > 0 {
+		for _, name := range k.rows(strings.Join(counts, " UNION ALL ")) {
+			now.tables[name] = true
+		}
+	}
 	k.last = now
 	return now
 }

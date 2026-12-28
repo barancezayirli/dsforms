@@ -24,7 +24,7 @@ const (
 
 // An organization counts as its maker's free one while it is on the first plan, and,
 // having been made there (as_made), until it gets another plan.
-const counts = `(as_made = 1 OR plan = (SELECT id FROM plans WHERE first = 1))`
+const counts = `leaving_at IS NULL AND (as_made = 1 OR plan = (SELECT id FROM plans WHERE first = 1))`
 
 const tables = `
 
@@ -52,10 +52,15 @@ CREATE TABLE IF NOT EXISTS plans (
     users         INTEGER NOT NULL,
     messages      INTEGER NOT NULL,
     held_days     INTEGER NOT NULL,
-    notices       INTEGER NOT NULL,
-    waitlist_mail INTEGER NOT NULL,
     agents        INTEGER NOT NULL,
-    first         INTEGER NOT NULL DEFAULT 0 CHECK (first IN (0, 1))
+    first         INTEGER NOT NULL DEFAULT 0 CHECK (first IN (0, 1)),
+    emails        INTEGER NOT NULL DEFAULT 0, -- for one month
+    product       TEXT NOT NULL DEFAULT '', -- Stripe's id, '' for one that was made by command
+    price         TEXT NOT NULL DEFAULT '', -- Stripe's id, '' for one that isn't sold
+    cents         INTEGER NOT NULL DEFAULT 0, -- for a month, in the smallest part of the currency
+    currency      TEXT NOT NULL DEFAULT '',
+    place         INTEGER NOT NULL DEFAULT 0,
+    on_sale       INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS organizations (
@@ -65,7 +70,8 @@ CREATE TABLE IF NOT EXISTS organizations (
     made_by TEXT NOT NULL,
     made_at DATETIME NOT NULL,
     as_made INTEGER NOT NULL DEFAULT 1,
-    to_make INTEGER NOT NULL DEFAULT 0 -- its database was never opened yet
+    to_make INTEGER NOT NULL DEFAULT 0, -- its database was never opened yet
+    leaving_at DATETIME -- since when it is being deleted: nobody finds it from then on
 );
 CREATE INDEX IF NOT EXISTS idx_organizations_made_by ON organizations(made_by);
 
@@ -143,11 +149,177 @@ CREATE TABLE IF NOT EXISTS exceptions (
     users           INTEGER,
     messages        INTEGER,
     held_days       INTEGER,
-    notices         INTEGER,
-    waitlist_mail   INTEGER,
     agents          INTEGER,
     why             TEXT NOT NULL,
-    last_day        TEXT NOT NULL
+    last_day        TEXT NOT NULL,
+    emails          INTEGER
+);
+
+-- What can be paid beside a plan, and what it adds to it (plan.Extra).
+CREATE TABLE IF NOT EXISTS extras (
+    id       TEXT PRIMARY KEY CHECK (id <> ''),
+    name     TEXT NOT NULL,
+    forms    INTEGER NOT NULL DEFAULT 0,
+    users    INTEGER NOT NULL DEFAULT 0,
+    messages INTEGER NOT NULL DEFAULT 0,
+    emails   INTEGER NOT NULL DEFAULT 0,
+    product  TEXT NOT NULL DEFAULT '',
+    price    TEXT NOT NULL DEFAULT '',
+    cents    INTEGER NOT NULL DEFAULT 0,
+    currency TEXT NOT NULL DEFAULT '',
+    place    INTEGER NOT NULL DEFAULT 0,
+    on_sale  INTEGER NOT NULL DEFAULT 0
+);
+
+-- What Stripe told (news.go): that it told it, and whom it names. Never what it said of them.
+CREATE TABLE IF NOT EXISTS stripe_news (
+    id           TEXT PRIMARY KEY,
+    kind         TEXT NOT NULL,
+    about        INTEGER NOT NULL,
+    organization TEXT NOT NULL,
+    customer     TEXT NOT NULL,
+    subscription TEXT NOT NULL,
+    payment      TEXT NOT NULL,
+    at           DATETIME NOT NULL,
+    noted_at     DATETIME NOT NULL,
+    looked       INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_stripe_news_waiting ON stripe_news(about, noted_at) WHERE looked = 0;
+
+-- What is wrong in Stripe now, and whether whoever runs the service was told (catalogue.go).
+CREATE TABLE IF NOT EXISTS stripe_mistakes (
+    product TEXT NOT NULL, -- Stripe's id, '' for one of the whole list
+    said    TEXT NOT NULL,
+    told    INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (product, said)
+);
+
+-- Who has which extra, one of each. until is when one that was stopped ends, NULL one that
+-- goes on.
+CREATE TABLE IF NOT EXISTS subscription_extras (
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    extra           TEXT NOT NULL REFERENCES extras(id) ON DELETE CASCADE,
+    until           DATETIME,
+    PRIMARY KEY (organization_id, extra)
+);
+CREATE INDEX IF NOT EXISTS idx_subscription_extras_extra ON subscription_extras(extra);
+
+-- What of Stripe has to outlive a stop (outlives.go): a second subscription that is ended and
+-- paid back, and the troubles that whoever runs the service was told of.
+CREATE TABLE IF NOT EXISTS second_subscriptions (
+    subscription TEXT PRIMARY KEY,
+    customer     TEXT NOT NULL,
+    organization TEXT NOT NULL, -- no reference: it is owed also when that one is gone
+    noted_at     DATETIME NOT NULL,
+    paid_back    INTEGER NOT NULL DEFAULT 0,
+    told         INTEGER NOT NULL DEFAULT 0,
+    back_cents    INTEGER NOT NULL DEFAULT 0, -- what came back, where paid_back
+    back_currency TEXT NOT NULL DEFAULT '',
+    owed          TEXT NOT NULL DEFAULT '', -- by invoice, as JSON, once worked out
+    tried         INTEGER NOT NULL DEFAULT 0, -- as those of changes
+    due           INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS stripe_warnings (
+    trouble TEXT PRIMARY KEY,
+    told_at DATETIME NOT NULL
+);
+
+-- The organizations that an owner deleted (deleted.go). Kept when the rest of them is gone.
+CREATE TABLE IF NOT EXISTS deleted_organizations (
+    id         TEXT PRIMARY KEY,
+    deleted_at DATETIME NOT NULL
+);
+
+-- How the subscription of an organization stands, as Stripe said when it was asked
+-- (standing.go). Times are nanoseconds, 0 for none.
+CREATE TABLE IF NOT EXISTS subscriptions (
+    organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+    customer        TEXT NOT NULL DEFAULT '',
+    subscription    TEXT NOT NULL DEFAULT '',
+    state           INTEGER NOT NULL DEFAULT 0, -- pay.State
+    prices          TEXT NOT NULL DEFAULT 'null',
+    next            TEXT NOT NULL DEFAULT 'null', -- what counts from next_at on
+    next_at         INTEGER NOT NULL DEFAULT 0,
+    next_plan       TEXT NOT NULL DEFAULT '', -- "" the organization's, "*" the first one, or an id
+    next_extras     TEXT NOT NULL DEFAULT '[]',
+    paid_until      INTEGER NOT NULL DEFAULT 0,
+    failed          INTEGER NOT NULL DEFAULT 0,
+    card_kind       TEXT NOT NULL DEFAULT '',
+    card_brand      TEXT NOT NULL DEFAULT '',
+    card_last4      TEXT NOT NULL DEFAULT '',
+    asked           INTEGER NOT NULL DEFAULT 0,
+    paid_plan       INTEGER NOT NULL DEFAULT 0, -- the organization's plan is one that was paid
+    falls           INTEGER NOT NULL DEFAULT 0 -- set only within the write that leaves that plan
+);
+
+-- The one way to the payment page that is open for an organization (checkouts.go). Times are
+-- nanoseconds, 0 for none.
+CREATE TABLE IF NOT EXISTS checkouts (
+    organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+    key             TEXT NOT NULL CHECK (key <> ''),
+    user_id         TEXT NOT NULL,
+    plan            TEXT NOT NULL,
+    extras          TEXT NOT NULL,
+    prices          TEXT NOT NULL,
+    page            TEXT NOT NULL,
+    url             TEXT NOT NULL,
+    until           INTEGER NOT NULL,
+    since           INTEGER NOT NULL,
+    back            INTEGER NOT NULL
+);
+
+-- What an owner chose to change of what is paid and isn't finished (changes.go), one for each
+-- subscription of an organization. It is written before Stripe is asked. before and after are prices: null where
+-- nothing is noted, [] where nothing is paid then. Times are nanoseconds, 0 for none.
+CREATE TABLE IF NOT EXISTS changes (
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    key             TEXT NOT NULL CHECK (key <> ''),
+    kind            TEXT NOT NULL,
+    plan            TEXT NOT NULL,
+    prices          TEXT NOT NULL,
+    before          TEXT NOT NULL,
+    after           TEXT NOT NULL,
+    turn            INTEGER NOT NULL,
+    page            TEXT NOT NULL,
+    until           INTEGER NOT NULL,
+    copied_at       INTEGER NOT NULL DEFAULT 0, -- when the copy was made that the row comes from
+    held            TEXT NOT NULL DEFAULT 'null', -- the prices that were paid when it was chosen
+    later           TEXT NOT NULL DEFAULT 'null', -- the prices wished from next_from on, as after
+    next_from       INTEGER NOT NULL DEFAULT 0, -- the 1st that later is for
+    subscription    TEXT NOT NULL DEFAULT '', -- whose choice it is; '' in older rows: of whichever stands
+    chosen_at       INTEGER NOT NULL DEFAULT 0, -- when this one was first kept
+    tried           INTEGER NOT NULL DEFAULT 0, -- how often it couldn't be finished
+    due             INTEGER NOT NULL DEFAULT 0, -- when it is asked of Stripe again
+    asked_at        INTEGER NOT NULL DEFAULT 0, -- when it was chosen, which stays once it is answered
+    PRIMARY KEY (organization_id, subscription)
+);
+
+-- A purchase of which no answer said whether it was made: it is looked for by its wish for as long
+-- as it may still be taken, whatever is chosen meanwhile (watched.go).
+CREATE TABLE IF NOT EXISTS watched_purchases (
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    wish            TEXT NOT NULL CHECK (wish <> ''),
+    chosen          TEXT NOT NULL, -- the change as it was chosen
+    chosen_at       INTEGER NOT NULL,
+    due             INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (organization_id, wish)
+);
+
+-- The extras that an owner stopped, by their products (changes.go): a stop is of the
+-- subscription in which it was chosen.
+CREATE TABLE IF NOT EXISTS stopped_extras (
+    organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+    subscription    TEXT NOT NULL,
+    products        TEXT NOT NULL
+);
+
+-- How many emails about messages and to waitlists were counted in a month (emails_used.go).
+CREATE TABLE IF NOT EXISTS emails_used (
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    month           TEXT NOT NULL,
+    emails          INTEGER NOT NULL,
+    PRIMARY KEY (organization_id, month)
 );
 
 CREATE TABLE IF NOT EXISTS usage (
@@ -178,11 +350,29 @@ CREATE TABLE IF NOT EXISTS mail_due (
     note            INTEGER NOT NULL
 );
 
+-- The files with everything of an organization (exports.go). user_id is who asked: a file
+-- stays when their account goes, so it refers to nothing. until is the last moment of a
+-- ready one.
+CREATE TABLE IF NOT EXISTS exports (
+    id              TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    user_id         TEXT NOT NULL,
+    asked_at        DATETIME NOT NULL,
+    state           TEXT NOT NULL CHECK (state IN ('making', 'ready', 'failed')),
+    begun           INTEGER NOT NULL DEFAULT 0,
+    name            TEXT NOT NULL DEFAULT '',
+    size            INTEGER NOT NULL DEFAULT 0,
+    until           DATETIME NOT NULL DEFAULT '',
+    -- How often the email that it is there may still be sent: 0 where none is owed.
+    mail            INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_exports_organization ON exports(organization_id);
+
 -- Which owner was told of which limit of a month (limit_emails.go).
 CREATE TABLE IF NOT EXISTS limit_emails (
     organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
     month           TEXT NOT NULL,
-    kind            TEXT NOT NULL CHECK (kind IN ('near', 'over')),
+    kind            TEXT NOT NULL CHECK (kind IN ('near', 'over', 'emails-near', 'emails-over')),
     bound           INTEGER NOT NULL, -- the limit in force
     user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     claimed_until   TEXT NOT NULL DEFAULT '',
@@ -190,6 +380,44 @@ CREATE TABLE IF NOT EXISTS limit_emails (
     settled         INTEGER NOT NULL DEFAULT 0, -- nothing more is to be sent
     sent            INTEGER NOT NULL DEFAULT 0, -- it was, or may have arrived
     PRIMARY KEY (organization_id, month, kind, bound, user_id)
+);
+
+-- A payment that is missing, while it is (missing.go). since is when it was first tried, or
+-- when a dispute began, and due when it is to be looked at again. tried is the card that the
+-- bank was last asked with, and refused_* the one that it last said no to. refused_at is when
+-- it first did so to that one. refused_of is the moment since and the card that refused_at is
+-- of: beside another moment or card it says nothing.
+CREATE TABLE IF NOT EXISTS missing_payments (
+    organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+    subscription    TEXT NOT NULL,
+    since           INTEGER NOT NULL,
+    invoice         TEXT NOT NULL,
+    disputed        INTEGER NOT NULL,
+    confirm         INTEGER NOT NULL,
+    open_cents      INTEGER NOT NULL DEFAULT 0, -- what the open invoice is over
+    open_currency   TEXT NOT NULL DEFAULT '',
+    method          TEXT NOT NULL DEFAULT '', -- Stripe's id of the way of paying that is there now
+    tried           TEXT NOT NULL,
+    refused_kind    TEXT NOT NULL,
+    refused_brand   TEXT NOT NULL,
+    refused_last4   TEXT NOT NULL,
+    refused_at      INTEGER NOT NULL DEFAULT 0,
+    refused_of      TEXT NOT NULL DEFAULT '',
+    seventh         INTEGER NOT NULL DEFAULT 0, -- the try of the seventh day is done
+    ending          INTEGER NOT NULL DEFAULT 0, -- it is being ended for want of it
+    due             INTEGER NOT NULL DEFAULT 0
+);
+
+-- Which owner was told of which failed payment, as limit_emails does it.
+CREATE TABLE IF NOT EXISTS payment_emails (
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    since           INTEGER NOT NULL,
+    user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    claimed_until   TEXT NOT NULL DEFAULT '',
+    tries           INTEGER NOT NULL DEFAULT 0,
+    settled         INTEGER NOT NULL DEFAULT 0,
+    sent            INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (organization_id, since, user_id)
 );
 `
 
@@ -226,7 +454,7 @@ func noted(name, when, of string) string {
 	return "CREATE TRIGGER " + name + " AFTER " + when + `
 BEGIN
     INSERT INTO to_look_at (organization_id, since, change)
-        SELECT id, (SELECT COALESCE(MAX(since), 0) + 1 FROM to_look_at), random() FROM organizations WHERE ` + of + `
+        SELECT id, (SELECT COALESCE(MAX(since), 0) + 1 FROM to_look_at), random() FROM organizations WHERE leaving_at IS NULL AND (` + of + `)
         ON CONFLICT (organization_id) DO UPDATE SET change = excluded.change;
 END`
 }
@@ -235,6 +463,9 @@ END`
 var indexes = []string{
 	"CREATE UNIQUE INDEX idx_users_email ON users(username COLLATE NOCASE)",
 	"CREATE UNIQUE INDEX idx_plans_first ON plans(first) WHERE first = 1",
+	"CREATE UNIQUE INDEX idx_plans_product ON plans(product) WHERE product <> ''",
+	"CREATE UNIQUE INDEX idx_extras_product ON extras(product) WHERE product <> ''",
+	"CREATE UNIQUE INDEX idx_exports_making ON exports(organization_id) WHERE state = 'making'",
 }
 
 // triggers are the rules. A start makes anew each that a database has with another text, so
@@ -244,7 +475,12 @@ var triggers = append(append(emailTriggers(),
 	noted("exceptions_to_look_at", "INSERT ON exceptions", "id = NEW.organization_id"),
 	noted("exceptions_changed_to_look_at", "UPDATE ON exceptions", "id = NEW.organization_id"),
 	noted("exceptions_ended_to_look_at", "DELETE ON exceptions", "id = OLD.organization_id"),
-	noted("plans_to_look_at", "UPDATE OF forms, users, messages, held_days, notices, waitlist_mail, agents ON plans", "plan = NEW.id")),
+	noted("plans_to_look_at", "UPDATE OF forms, users, messages, held_days, agents, emails ON plans", "plan = NEW.id"),
+	noted("extras_had_to_look_at", "INSERT ON subscription_extras", "id = NEW.organization_id"),
+	noted("extras_had_changed_to_look_at", "UPDATE ON subscription_extras", "id = NEW.organization_id"),
+	noted("extras_had_ended_to_look_at", "DELETE ON subscription_extras", "id = OLD.organization_id"),
+	noted("extras_to_look_at", "UPDATE OF forms, users, messages, emails ON extras",
+		"id IN (SELECT organization_id FROM subscription_extras WHERE extra = NEW.id)")),
 	`CREATE TRIGGER users_accept_terms BEFORE INSERT ON users
 WHEN NOT EXISTS (SELECT 1 FROM terms_accepted WHERE user_id = NEW.id)
 BEGIN SELECT RAISE(ABORT, '`+saysNoTerms+`'); END`,
@@ -255,14 +491,15 @@ BEGIN SELECT RAISE(ABORT, '`+saysOneOnFirstPlan+`'); END`,
 	`CREATE TRIGGER organizations_one_moved BEFORE UPDATE OF plan ON organizations
 WHEN NEW.plan <> OLD.plan AND NEW.plan = (SELECT id FROM plans WHERE first = 1)
     AND EXISTS (SELECT 1 FROM organizations WHERE made_by = NEW.made_by AND id <> OLD.id AND `+counts+`)
+    AND NOT EXISTS (SELECT 1 FROM subscriptions WHERE organization_id = OLD.id AND falls = 1)
 BEGIN SELECT RAISE(ABORT, '`+saysOneOnFirstPlan+`'); END`,
 	`CREATE TRIGGER organizations_another_plan AFTER UPDATE OF plan ON organizations
 WHEN NEW.plan <> OLD.plan
 BEGIN UPDATE organizations SET as_made = 0 WHERE id = NEW.id; END`,
 	// The last owner stays, also when their account is deleted. An organization that is
-	// deleted takes everybody with it.
+	// being deleted takes everybody with it.
 	`CREATE TRIGGER members_last_owner_stays BEFORE DELETE ON members
-WHEN OLD.role = 'owner' AND EXISTS (SELECT 1 FROM organizations WHERE id = OLD.organization_id)
+WHEN OLD.role = 'owner' AND EXISTS (SELECT 1 FROM organizations WHERE id = OLD.organization_id AND leaving_at IS NULL)
     AND NOT EXISTS (SELECT 1 FROM members WHERE organization_id = OLD.organization_id AND role = 'owner' AND user_id <> OLD.user_id)
 BEGIN SELECT RAISE(ABORT, '`+saysLastOwner+`'); END`,
 	`CREATE TRIGGER members_last_owner_keeps_the_role BEFORE UPDATE ON members
@@ -361,12 +598,53 @@ func migrate(tx *sql.Tx) error {
 	if _, err := tx.Exec(tables); err != nil {
 		return fmt.Errorf("run migrations: %w", err)
 	}
+	var asked bool
+	if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM pragma_table_info('changes') WHERE name = 'asked_at')").Scan(&asked); err != nil {
+		return err
+	}
 	if err := dbconn.Alter(tx, []string{
 		"ALTER TABLE addresses ADD COLUMN added_at DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00'",
 		"ALTER TABLE members ADD COLUMN used INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE organizations ADD COLUMN to_make INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE organizations ADD COLUMN leaving_at DATETIME",
+		"ALTER TABLE plans ADD COLUMN product TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE plans ADD COLUMN price TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE plans ADD COLUMN cents INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE plans ADD COLUMN currency TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE plans ADD COLUMN place INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE plans ADD COLUMN on_sale INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE extras ADD COLUMN product TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE extras ADD COLUMN price TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE extras ADD COLUMN cents INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE extras ADD COLUMN currency TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE extras ADD COLUMN place INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE extras ADD COLUMN on_sale INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE exports ADD COLUMN mail INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE missing_payments ADD COLUMN refused_at INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE missing_payments ADD COLUMN refused_of TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE changes ADD COLUMN later TEXT NOT NULL DEFAULT 'null'",
+		"ALTER TABLE changes ADD COLUMN next_from INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE changes ADD COLUMN subscription TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE changes ADD COLUMN chosen_at INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE changes ADD COLUMN tried INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE changes ADD COLUMN due INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE changes ADD COLUMN asked_at INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE second_subscriptions ADD COLUMN tried INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE second_subscriptions ADD COLUMN due INTEGER NOT NULL DEFAULT 0",
 	}, nil); err != nil {
 		return err
+	}
+	// A row from before the column was chosen when it was first kept.
+	if !asked {
+		if _, err := tx.Exec("UPDATE changes SET asked_at = chosen_at"); err != nil {
+			return fmt.Errorf("note when what is changing was chosen: %w", err)
+		}
+	}
+	if err := keyChanges(tx); err != nil {
+		return fmt.Errorf("give each subscription its own change: %w", err)
+	}
+	if err := numberEmails(tx); err != nil {
+		return fmt.Errorf("give the plans their number of emails: %w", err)
 	}
 	if err := makeRules(tx); err != nil {
 		return fmt.Errorf("make the rules: %w", err)

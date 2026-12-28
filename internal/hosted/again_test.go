@@ -121,7 +121,7 @@ func TestAQuestionNeverWrites(t *testing.T) { // ORG-AC33, ORG-AC13, ORG-AC12
 				q.Unwatched(kept.Back)
 				did = n == 0 && does() // before the request came
 				var got *httptest.ResponseRecorder
-				q.During(func(query int) bool {
+				_ = q.During(func(query int) bool {
 					if query == n {
 						did = does()
 					}
@@ -176,7 +176,7 @@ func TestWhatWasDoneAlreadyIsNoError(t *testing.T) { // M1, ORG-AC13, ORG-AC11
 				q.Unwatched(kept.Back)
 				did = n == 0 && isDone() // before the request came
 				var second *httptest.ResponseRecorder
-				q.During(func(query int) bool {
+				_ = q.During(func(query int) bool {
 					if query == n {
 						did = isDone()
 					}
@@ -409,7 +409,10 @@ func TestAnEmailThatDidNotGoOutIsToldOfThatOneAlone(t *testing.T) { // M4, ORG-A
 					if s.does == refused {
 						err = errors.New("refused")
 					}
-					server.letters[s.n-1] <- err
+					server.mu.Lock()
+					its := server.letters[s.n-1]
+					server.mu.Unlock()
+					its <- err
 					answered[s.n] = true
 					o.until("the letter is done with", func() bool { return o.sending() == before-len(answered) })
 					continue

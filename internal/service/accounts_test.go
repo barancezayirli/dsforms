@@ -182,7 +182,7 @@ func TestOnlyOnePlanCanBeTheFirst(t *testing.T) { // ORG-AC16
 	t.Parallel()
 	w := newWorld(t)
 	name := "The " + small + " one"
-	_, err := w.SetPlan("twin", service.PlanChange{Name: &name, Change: settings(3, 4, 5, 14, true, true, true)})
+	_, err := w.SetPlan("twin", service.PlanChange{Name: &name, Change: settings(3, 4, 5, 14, 6, true)})
 	w.must(err)
 	if _, err := w.DB().Exec(anotherRow(t, w.DB(), "plans", "id"), "copy", "twin"); err != nil {
 		t.Fatalf("a copy of a plan that isn't the first one is refused, so the next one says nothing: %v", err)

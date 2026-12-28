@@ -75,6 +75,20 @@ func (m *Main) HasFreeOne(userID string) (has bool, err error) {
 	return has, nil
 }
 
+// FreeOneOwned is the free organization that somebody made and owns still, "" for none.
+func (m *Main) FreeOneOwned(userID string) (id string, err error) {
+	err = m.db.QueryRow("SELECT id FROM organizations WHERE made_by = ? AND "+counts+
+		" AND id IN (SELECT organization_id FROM members WHERE user_id = ? AND role = ?) ORDER BY made_at, id LIMIT 1",
+		userID, userID, Owner).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", failed("whose plans a second organization leads to", err)
+	}
+	return id, nil
+}
+
 // DatabaseMadeLater notes that the database of an organization was opened, without holding up
 // whoever opened it for the turn to write. A failure is a log line, and the next opening
 // tries again. A stop waits for it.
@@ -86,9 +100,21 @@ func (m *Main) DatabaseMadeLater(organization string) {
 	})
 }
 
+// stays is ErrNotFound for an organization that is being deleted, and for none such.
+func stays(tx *sql.Tx, organization string) error {
+	var there bool
+	if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM organizations WHERE id = ? AND leaving_at IS NULL)", organization).Scan(&there); err != nil {
+		return err
+	}
+	if !there {
+		return noOrganization(organization)
+	}
+	return nil
+}
+
 // Organization is one by its id.
 func (m *Main) Organization(id string) (Organization, error) {
-	o, err := scanOrganization(m.db.QueryRow("SELECT "+organizationColumns+" FROM organizations WHERE id = ?", id))
+	o, err := scanOrganization(m.db.QueryRow("SELECT "+organizationColumns+" FROM organizations WHERE id = ? AND leaving_at IS NULL", id))
 	if err != nil {
 		return Organization{}, fmt.Errorf("get organization: %w", err)
 	}
@@ -97,7 +123,7 @@ func (m *Main) Organization(id string) (Organization, error) {
 
 // Organizations is every one, the oldest first.
 func (m *Main) Organizations() ([]Organization, error) {
-	out, err := dbconn.All(m.db, scanOrganization, "SELECT "+organizationColumns+" FROM organizations ORDER BY made_at, id")
+	out, err := dbconn.All(m.db, scanOrganization, "SELECT "+organizationColumns+" FROM organizations WHERE leaving_at IS NULL ORDER BY made_at, id")
 	if err != nil {
 		return nil, fmt.Errorf("list organizations: %w", err)
 	}
@@ -110,7 +136,7 @@ func (m *Main) RenameOrganization(id, name string) error {
 	if err != nil {
 		return fmt.Errorf("rename organization: %w", err)
 	}
-	res, err := m.db.Exec("UPDATE organizations SET name = ? WHERE id = ?", name, id)
+	res, err := m.db.Exec("UPDATE organizations SET name = ? WHERE id = ? AND leaving_at IS NULL", name, id)
 	if err := dbconn.Reached(res, err, noOrganization(id)); err != nil {
 		return fmt.Errorf("rename organization: %w", err)
 	}
@@ -122,7 +148,7 @@ func (m *Main) RenameOrganization(id, name string) error {
 func (m *Main) PutOnPlan(organization, plan string) error {
 	err := m.write(func(tx *sql.Tx) error {
 		var there, known bool
-		if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM organizations WHERE id = ?), EXISTS (SELECT 1 FROM plans WHERE id = ?)",
+		if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM organizations WHERE id = ? AND leaving_at IS NULL), EXISTS (SELECT 1 FROM plans WHERE id = ?)",
 			organization, plan).Scan(&there, &known); err != nil {
 			return err
 		}

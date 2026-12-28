@@ -3,6 +3,7 @@ package hosted
 import (
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/letter"
@@ -44,6 +45,15 @@ type unnamed struct {
 
 func (u unnamed) Error() string { return u.said }
 func (u unnamed) Unwrap() error { return u.err }
+
+// listed is an email to whoever runs the service about a list. lead are the words that lead in to
+// it, and stand right before it; then says what is to be done or known after it. The subject is
+// the title.
+func listed(title, says, lead string, list []string, then string) email {
+	e := written(title, title, strings.TrimSpace(says+" "+lead), "", "", then)
+	e.Body = []letter.Span{{Text: strings.Join(list, "\n")}}
+	return e
+}
 
 // written is an email of the service: subject, title, what it says, its button and the
 // quiet lines under that.
@@ -104,6 +114,15 @@ func (a *Accounts) noticeLetter(organization, to, secret string) email {
 		name+" wants to send every new message of its forms to "+to+". Open this link to say yes. It works for 7 days.",
 		"See and confirm", a.at("/notify/"+secret),
 		"You don't know "+name+"? Then do nothing, and no messages come.")
+}
+
+// exportReady tells whoever asked for it that the file with everything of an organization is
+// there: how large it is, and the last day on which the page has it.
+// The email leads to the page, which asks who opens it, and never to the file.
+func (a *Accounts) exportReady(organization, id string, size int64, last time.Time) email {
+	return written("Your export is ready", "Your export is ready",
+		"Everything from "+quoted(organization)+" is in one file, "+handler.HumanBytes(size)+". The link works until "+
+			handler.Day(last)+".", "Download", a.at(exportsPage(id)), "")
 }
 
 func (a *Accounts) addressChanged(now, before string) email {

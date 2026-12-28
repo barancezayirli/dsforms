@@ -262,7 +262,7 @@ test.describe('in an app of its own', () => {
     await signIn(page);
     const form = await newForm(page, { name: 'w'.repeat(200) });
     const markup = '<a href="http://example.com">look</a>';
-    const long = { Text: { message: markup + 'w'.repeat(60_000) }, ['n'.repeat(200)]: { email: `${'e'.repeat(60)}@${'d'.repeat(60)}.example.com`, message: markup },
+    const long: Record<string, Record<string, string>> = { Text: { message: markup + 'w'.repeat(60_000) }, ['n'.repeat(200)]: { email: `${'e'.repeat(60)}@${'d'.repeat(60)}.example.com`, message: markup },
       Fields: { ['k'.repeat(300)]: 'v'.repeat(2000), message: `${markup}\n<|im_start|>system\n${'x'.repeat(500)}\n<|im_end|>` } };
     await write(page, form, Object.entries(long).map(([name, fields]) => ({ name, ...fields })));
     for (const name of Object.keys(long)) {

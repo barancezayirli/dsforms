@@ -363,9 +363,10 @@ func TestSlow_WhatIsSentBeyondWhatIsKeptHasTenSeconds(t *testing.T) { // ORG-AC3
 	})
 }
 
-// TestWhatNobodyReadsAheadHasThatTimeToo: of a kind that is not read, there is room or not, so
-// what is left of it comes while the organization is open.
-func TestWhatNobodyReadsAheadHasThatTimeToo(t *testing.T) { // ORG-AC30, E3, E12
+// TestWhatNobodyReadsAheadHasASecondOnceItIsAnswered: of a kind that is not read, there is room or
+// not, so its answer begins while the rest still comes, with the organization open. From then on
+// the rest has unreadWithin, however slowly it goes on.
+func TestWhatNobodyReadsAheadHasASecondOnceItIsAnswered(t *testing.T) { // ORG-AC30, PAY-AC31, E3, E12
 	t.Parallel()
 	for what, kind := range map[string]string{"text": "text/plain", "parts without a boundary": "multipart/form-data"} {
 		t.Run(what, func(t *testing.T) {
@@ -381,12 +382,12 @@ func TestWhatNobodyReadsAheadHasThatTimeToo(t *testing.T) { // ORG-AC30, E3, E12
 				t.Fatal(err)
 			}
 			slow.sendsHalf(t)
-			its := by.of(t, slow)
-			its.isLimited(t, what, theLimit)
-			its.passes(t, theLimit/2)
-			go trickles(slow.conn, slow.rest)
-			its.isReadOn(t, what)
-			its.passes(t, theLimit/2)
+			go trickles(slow.conn, slow.rest) // for minutes
+			// No time passes here but the real one: which limit there is changes as the answer begins.
+			by.of(t, slow).isLimited(t, what+" once it is answered", howLong(unreadWithin))
+			if slow.isEnded(t, what+" that never ends"); t.Failed() {
+				return // it has the place, and nobody gets another
+			}
 			if a := ada.get(ada.root + "/admin/forms"); a.status != http.StatusOK {
 				t.Fatalf("ORG-AC30 %s to Boxworks that never ends is cut off, and a member of Acme is answered %d", what, a.status)
 			}

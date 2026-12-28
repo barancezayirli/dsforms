@@ -11,6 +11,7 @@ import (
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/ownprocess"
+	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
@@ -26,6 +27,7 @@ type filled struct {
 	*world
 	ada, omar, mia          access.User
 	id                      string // the organization of ada, omar, who is an admin with everything, and nobody else
+	going                   string // one of omar's that is being deleted
 	token, forNew           string // forNew invites eve, who has no account
 	inviteID, code, toShare string
 	notice                  string // the secret of a link that asks an address for its yes
@@ -33,10 +35,15 @@ type filled struct {
 	client                  string
 	look                    service.Look
 	mail                    service.DueMail
-	tokenID, grantID        string // of omar
-	reset, change, waiting  string // links of ada, and of somebody who is not verified
+	tokenID, grantID        string               // of omar
+	reset, change, waiting  string               // links of ada, and of somebody who is not verified
+	export                  string               // one that is being made and was begun, of mia's own organization
+	mailed                  string               // one that is ready and whose email is owed
+	payment, sending        service.PaymentEmail // to ada, still to be sent, the second claimed
 	// Two emails of limits to ada that are still to be sent, the second claimed.
 	limit, claimed service.LimitEmail
+	email          service.MonthOf // one that is counted
+	checkedOmar    access.User     // as his password lets him in
 }
 
 func aFilledOne(t *testing.T) *filled {
@@ -79,7 +86,44 @@ func aFilledOne(t *testing.T) *filled {
 	w.must(w.AddressLost(f.id, "f-gone", support.SurelyLost))
 	w.except(f.id, planForms(9), noon, "a friend")
 	w.must(w.CopyTally(f.id, "2027-03", service.Tally{Accepted: 1, Held: 1}))
+	w.must(support.HasExtra(w.DB(), f.id, "more", plan.Extra{Emails: 5}, time.Time{}))
+	var left bool
+	f.email, left, err = w.TakeEmail(f.id)
+	w.must(err)
+	if !left {
+		t.Fatal("no email is left")
+	}
 	w.must(w.RoundDone(noon))
+	w.must(w.KeepCustomer(f.id, "cus_1"))
+	f.payment = service.PaymentEmail{Organization: f.id, Since: noon, User: f.ada.ID}
+	w.must(w.NotePayment(f.id, noon, []string{f.ada.ID}))
+	f.sending = service.PaymentEmail{Organization: f.id, Since: noon.Add(-time.Hour), User: f.ada.ID}
+	w.must(w.NotePayment(f.id, f.sending.Since, []string{f.ada.ID}))
+	_, err = w.ClaimPayment(f.sending, noon.Add(time.Hour), 2)
+	w.must(err)
+	_, err = w.DB().Exec("INSERT INTO missing_payments (organization_id, subscription, since, invoice, disputed, confirm, tried, refused_kind, refused_brand, refused_last4) "+
+		"VALUES (?, 'sub_1', 1, 'in_1', 0, 0, '', 'card', 'visa', '4242')", f.id)
+	w.must(err)
+	w.must(w.KeepCheckout(f.id, service.Checkout{Key: "key-1", By: f.ada.ID, Plan: big, Prices: []string{"price_1"}, Since: noon}))
+	w.must(w.KeepPaidChange(f.id, service.PaidChange{Key: "key-1", Kind: service.ChangeRefused, Plan: small, After: []pay.Price{{ID: "price_1", Product: "prod_1"}}, Turn: noon}))
+	w.must(w.Watch(f.id, service.PaidChange{Key: "key-1", Kind: service.ChangeMore, Turn: noon}))
+	w.must(w.NoteNews(pay.News{ID: "evt_1", Kind: "product.updated", About: pay.TheProducts, At: noon}))
+	w.must(w.NoteSecond(service.Second{Subscription: "sub_1", Customer: "cus_1", Organization: f.id}))
+	w.must(w.NoteWarned("one"))
+	_, err = w.KeepMistakes([]pay.Mistake{{Why: "made up"}})
+	w.must(err)
+	export, _, err := w.AskExport(w.organization("Of Mia", f.mia), f.mia.ID)
+	w.must(err)
+	f.export = export.ID
+	f.going = w.organization("Going", f.omar)
+	w.must(w.AddAddress(f.going, service.AForm, "f-going"))
+	w.must(w.DeleteOrganization(f.going, "Going", f.omar.ID))
+	w.must(w.ExportBegun(f.export))
+	nan := w.account("nan")
+	ready, _, err := w.AskExport(w.organization("Of Nan", nan), nan.ID)
+	w.must(err)
+	f.mailed = ready.ID
+	w.must(second(w.ExportDone(f.mailed, "b.zip", 1, noon.Add(time.Hour))))
 	w.must(w.MailDue(f.id, noon))
 	looks, err := w.ToLookAt()
 	w.must(err)
@@ -94,6 +138,7 @@ func aFilledOne(t *testing.T) *filled {
 		w.must(w.NoteLimit(*one, []string{f.ada.ID}, false))
 	}
 	w.must(second(w.ClaimLimit(f.claimed, noon.Add(time.Hour), 2)))
+	f.checkedOmar = w.checked(f.omar.Username)
 	return f
 }
 
@@ -113,8 +158,11 @@ func reading() map[string]dbfail.Method[*filled] {
 		"OrganizationOfToken": func(f *filled) error { return third(f.OrganizationOfToken(f.token)) },
 		"Waits":               func(f *filled) error { return second(f.Waits(f.ada.ID)) },
 		"LookAtLink":          func(f *filled) error { return second(f.LookAtLink(f.waiting, service.VerifyEmail)) },
+		"EmailsUsed":          func(f *filled) error { return second(f.EmailsUsed(f.id)) },
 		"Organization":        func(f *filled) error { return second(f.Organization(f.id)) },
 		"Organizations":       func(f *filled) error { return second(f.Organizations()) },
+		"FreeOneOwned":        func(f *filled) error { return second(f.FreeOneOwned(f.ada.ID)) },
+		"WithEachPlan":        func(f *filled) error { return third(f.WithEachPlan(f.id)) },
 		"Role":                func(f *filled) error { return second(f.Role(f.id, f.ada.ID)) },
 		"Members":             func(f *filled) error { return second(f.Members(f.id)) },
 		"MembershipsOf":       func(f *filled) error { return second(f.MembershipsOf(f.ada.ID)) },
@@ -130,9 +178,36 @@ func reading() map[string]dbfail.Method[*filled] {
 		"OrganizationAt":      func(f *filled) error { return second(f.OrganizationAt("f1")) },
 		"Plans":               func(f *filled) error { return second(f.Plans()) },
 		"FirstPlan":           func(f *filled) error { return second(f.FirstPlan()) },
+		"Seconds":             func(f *filled) error { return second(f.Seconds()) },
+		"Warned":              func(f *filled) error { return second(f.Warned("one")) },
+		"Warnings":            func(f *filled) error { return second(f.Warnings()) },
+		"WarningsFrom":        func(f *filled) error { return second(f.WarningsFrom("trouble")) },
+		"NamedInNews":         func(f *filled) error { return second(f.NamedInNews(f.id, "cus_1", "sub_1")) },
+		"KeepsCustomer":       func(f *filled) error { return second(f.KeepsCustomer("cus_1")) },
+		"Sold":                func(f *filled) error { return third(f.Sold([]pay.Price{{ID: "price_1", Product: "prod_1"}})) },
+		"DeletedAt":           func(f *filled) error { return second(f.DeletedAt("org-gone")) },
+		"Standing":            func(f *filled) error { return second(f.Standing(f.id)) },
+		"Missing":             func(f *filled) error { return second(f.Missing(f.id)) },
+		"MissingDue":          func(f *filled) error { return second(f.MissingDue(noon)) },
+		"MissingAll":          func(f *filled) error { return second(f.MissingAll()) },
+		"PaymentsDue":         func(f *filled) error { return second(f.PaymentsDue(f.id, 2)) },
+		"PaymentsOwed":        func(f *filled) error { return second(f.PaymentsOwed(2)) },
+		"Checkout":            func(f *filled) error { return second(f.Checkout(f.id)) },
+		"OnSale":              func(f *filled) error { return third(f.OnSale()) },
+		"PaidChange":          func(f *filled) error { return second(f.PaidChange(f.id)) },
+		"ChangeTried":         func(f *filled) error { _, _, _, err := f.ChangeTried(f.id, "made-up"); return err },
+		"ChangeAsked":         func(f *filled) error { return second(f.ChangeAsked(f.id, "made-up")) },
+		"Turned":              func(f *filled) error { return second(f.Turned(catalogue())) },
+		"ChangesDue":          func(f *filled) error { return second(f.ChangesDue(noon)) },
+		"Extras":              func(f *filled) error { return second(f.Extras()) },
+		"ThenInForce":         func(f *filled) error { return second(f.ThenInForce(f.id, big, nil, noon)) },
+		"NewsToLookAt":        func(f *filled) error { return second(f.NewsToLookAt(pay.TheProducts)) },
 		"Over":                func(f *filled) error { return second(f.Over(big)) },
 		"Exceptions":          func(f *filled) error { return second(f.Exceptions()) },
 		"InForce":             func(f *filled) error { return second(f.InForce(f.id)) },
+		"PlanHas":             func(f *filled) error { _, _, _, err := f.PlanHas(f.id); return err },
+		"Watched":             func(f *filled) error { return second(f.Watched(f.id)) },
+		"StoppedExtras":       func(f *filled) error { return second(f.StoppedExtras(f.id)) },
 		"Usage":               func(f *filled) error { return second(f.Usage(f.id)) },
 		"Forms":               func(f *filled) error { return second(f.Forms(f.id)) },
 		"People":              func(f *filled) error { return second(f.People(f.id)) },
@@ -145,6 +220,10 @@ func reading() map[string]dbfail.Method[*filled] {
 		"MailNote":            func(f *filled) error { return third(f.MailNote(f.id)) },
 		"LimitsDue":           func(f *filled) error { return second(f.LimitsDue(f.id, 2)) },
 		"HasFreeOne":          func(f *filled) error { return second(f.HasFreeOne(f.ada.ID)) },
+		"OnlyOwnerOf":         func(f *filled) error { return second(f.OnlyOwnerOf(f.ada.ID)) },
+		"ExportsOf":           func(f *filled) error { return second(f.ExportsOf(f.id)) },
+		"Exports":             func(f *filled) error { return second(f.Exports()) },
+		"BeingDeleted":        func(f *filled) error { return second(f.BeingDeleted()) },
 		// Of access, and asked here for what the service does with an email.
 		"GetUserByUsername": func(f *filled) error { return second(f.GetUserByUsername("Ada <ada@x.example>")) },
 		"CheckPassword":     func(f *filled) error { return second(f.CheckPassword("Ada <ada@x.example>", passphrase)) },
@@ -175,6 +254,8 @@ func writing() map[string]dbfail.Method[*filled] {
 		"CreateOrganization": func(f *filled) error { return second(f.CreateOrganization("New", f.ada.ID)) },
 		"RenameOrganization": func(f *filled) error { return f.RenameOrganization(f.id, "Another") },
 		"PutOnPlan":          func(f *filled) error { return f.PutOnPlan(f.id, small) },
+		"DeleteOrganization": func(f *filled) error { return f.DeleteOrganization(f.id, "Boxworks", f.ada.ID) },
+		"OrganizationGone":   func(f *filled) error { return f.OrganizationGone(f.going) },
 		"SetRole":            func(f *filled) error { return f.SetRole(f.id, f.omar.ID, service.Member, f.ada.ID) },
 		"RemoveMember":       func(f *filled) error { return f.RemoveMember(f.id, f.omar.ID, f.ada.ID) },
 		"SetLastUsed":        func(f *filled) error { return f.SetLastUsed(f.id, f.omar.ID) },
@@ -207,34 +288,106 @@ func writing() map[string]dbfail.Method[*filled] {
 			}
 			return p.Commit()
 		},
+		"AskExport":         func(f *filled) error { return third(f.AskExport(f.id, f.ada.ID)) },
+		"ExportBegun":       func(f *filled) error { return f.ExportBegun(f.export) },
+		"ExportDone":        func(f *filled) error { return second(f.ExportDone(f.export, "a.zip", 1, noon.Add(time.Hour))) },
+		"ExportStopped":     func(f *filled) error { return f.ExportStopped(f.export) },
+		"ExportPutBack":     func(f *filled) error { return f.ExportPutBack(f.export) },
+		"ExportMailBegun":   func(f *filled) error { return f.ExportMailBegun(f.mailed) },
+		"ExportMailSettled": func(f *filled) error { return f.ExportMailSettled(f.mailed) },
+		"DropExport":        func(f *filled) error { return f.DropExport(f.export) },
 		"SetPlan": func(f *filled) error {
 			return second(f.SetPlan(big, service.PlanChange{Change: plan.Change{Forms: ptr(8)}, First: true}))
 		},
 		"SetPlan, a new one": func(f *filled) error {
-			return second(f.SetPlan("new", service.PlanChange{Name: ptr("New"), Change: settings(1, 1, 1, 1, true, true, true), First: true}))
+			return second(f.SetPlan("new", service.PlanChange{Name: ptr("New"), Change: settings(1, 1, 1, 1, 1, true), First: true}))
 		},
+		"KeepCustomer": func(f *filled) error { return f.KeepCustomer(f.id, "cus_2") },
+		"MissingTried": func(f *filled) error {
+			return f.MissingTried(f.id, pay.Card{Kind: "card", Brand: "visa", Last4: "4242"}, true, true)
+		},
+		"MissingNext":   func(f *filled) error { return f.MissingNext(f.id, noon) },
+		"MissingEnding": func(f *filled) error { return f.MissingEnding(f.id) },
+		"MissingOver":   func(f *filled) error { return f.MissingOver(f.id) },
+		"MissingGone":   func(f *filled) error { return f.MissingGone(f.id, "sub_1", noon) },
+		"NotePayment":   func(f *filled) error { return f.NotePayment(f.id, noon.Add(time.Hour), []string{f.ada.ID}) },
+		"ClaimPayment": func(f *filled) error {
+			return second(f.ClaimPayment(f.payment, noon.Add(time.Hour), 2))
+		},
+		"SettlePayment":  func(f *filled) error { return f.SettlePayment(f.payment) },
+		"PaymentSent":    func(f *filled) error { return f.PaymentSent(f.payment) },
+		"UnclaimPayment": func(f *filled) error { return f.UnclaimPayment(f.sending) },
+		"PaymentFailed":  func(f *filled) error { return second(f.PaymentFailed(f.payment)) },
+		"KeepCheckout": func(f *filled) error {
+			return f.KeepCheckout(f.id, service.Checkout{Key: "key-2", By: f.ada.ID, Plan: big, Prices: []string{"price_1"}, Since: noon})
+		},
+		"KeepPage": func(f *filled) error {
+			return f.KeepPage(f.id, "key-1", pay.Page{ID: "cs_1", URL: "https://pay.example/c/cs_1", Until: noon})
+		},
+		"CameBack": func(f *filled) error { return f.CameBack(f.id, "key-1", noon) },
+		"KeepPaidChange": func(f *filled) error {
+			return f.KeepPaidChange(f.id, service.PaidChange{Key: "key-2", Kind: service.ChangeKeep, Turn: noon})
+		},
+		"Watch": func(f *filled) error {
+			return f.Watch(f.id, service.PaidChange{Key: "key-2", Kind: service.ChangeMore, Turn: noon})
+		},
+		"LookedFor":      func(f *filled) error { return f.LookedFor(f.id, "key-1", noon) },
+		"WatchOver":      func(f *filled) error { return f.WatchOver(f.id, "key-1") },
+		"PaidChangeOver": func(f *filled) error { return f.PaidChangeOver(f.id, "key-1") },
+		"RefusalRead":    func(f *filled) error { return f.RefusalRead(f.id, "key-1", nil, true) },
+		"CheckoutOver":   func(f *filled) error { return f.CheckoutOver(f.id, "key-1") },
+		"Settle": func(f *filled) error {
+			s := f.paid()
+			s.State = pay.Ended
+			return f.Settle(f.id, s)
+		},
+		"TakeCatalogue":  func(f *filled) error { return f.TakeCatalogue(catalogue()) },
+		"ChangeAnswered": func(f *filled) error { return f.ChangeAnswered(f.id, "key-1") },
+		"PutOffChange":   func(f *filled) error { return f.PutOffChange(f.id, "key-1", noon) },
+		"PutOffSecond":   func(f *filled) error { return f.PutOffSecond("sub_1", noon) },
+		"NoteSecond": func(f *filled) error {
+			return f.NoteSecond(service.Second{Subscription: "sub_2", Customer: "cus_1", Organization: f.id})
+		},
+		"SecondPaidBack": func(f *filled) error { return f.SecondPaidBack("sub_1", pay.Money{Amount: 1, Currency: "usd"}) },
+		"SecondTold":     func(f *filled) error { return f.SecondTold("sub_1") },
+		"NoSecond":       func(f *filled) error { return f.NoSecond("sub_1") },
+		"NoteWarned":     func(f *filled) error { return f.NoteWarned("other") },
+		"WarningOver":    func(f *filled) error { return f.WarningOver("one") },
+		"NoteDeleted":    func(f *filled) error { return f.NoteDeleted("org-gone") },
+		"NoteNews": func(f *filled) error {
+			return f.NoteNews(pay.News{ID: "evt_2", Kind: "price.updated", About: pay.TheProducts, At: noon})
+		},
+		"NewsLookedAt": func(f *filled) error { return f.NewsLookedAt("evt_1") },
+		"KeepMistakes": func(f *filled) error {
+			return second(f.KeepMistakes([]pay.Mistake{{Product: "prod_x", Setting: "forms", Why: "made up"}}))
+		},
+		"MistakesTold": func(f *filled) error { return f.MistakesTold([]pay.Mistake{{Why: "made up"}}) },
 		"SetException": func(f *filled) error {
 			return f.SetException(service.Exception{Organization: f.id, Exception: plan.Exception{Change: planForms(5), LastDay: noon}, Why: "x"})
 		},
-		"DeleteUser":   func(f *filled) error { return f.DeleteUser(f.omar.ID) },
-		"EndException": func(f *filled) error { return f.EndException(f.id) },
-		"CopyTally":    func(f *filled) error { return f.CopyTally(f.id, "2027-03", service.Tally{Accepted: 9, Held: 9}) },
+		"DeleteUser":    func(f *filled) error { return f.DeleteUser(f.omar.ID) },
+		"DeleteAccount": func(f *filled) error { return f.DeleteAccount(f.checkedOmar) },
+		"EndException":  func(f *filled) error { return f.EndException(f.id) },
+		"CopyTally":     func(f *filled) error { return f.CopyTally(f.id, "2027-03", service.Tally{Accepted: 9, Held: 9}) },
 		"CopyTallies": func(f *filled) error {
 			of := service.MonthOf{Organization: f.id, Month: "2027-03"}
 			return f.CopyTallies(map[service.MonthOf]service.Tally{of: {Accepted: 9, Held: 9}})[f.id]
 		},
-		"RoundDone": func(f *filled) error { return f.RoundDone(noon.Add(time.Hour)) },
-		"LookedAt":  func(f *filled) error { return f.LookedAt(f.look) },
-		"MailDue":   func(f *filled) error { return f.MailDue(f.id, noon.Add(-time.Hour)) },
-		"MailSent":  func(f *filled) error { return f.MailSent(f.mail) },
+		"TakeEmail":     func(f *filled) error { return third(f.TakeEmail(f.id)) },
+		"GiveEmailBack": func(f *filled) error { return f.GiveEmailBack(f.email) },
+		"RoundDone":     func(f *filled) error { return f.RoundDone(noon.Add(time.Hour)) },
+		"LookedAt":      func(f *filled) error { return f.LookedAt(f.look) },
+		"MailDue":       func(f *filled) error { return f.MailDue(f.id, noon.Add(-time.Hour)) },
+		"MailSent":      func(f *filled) error { return f.MailSent(f.mail) },
 		"NoteLimit": func(f *filled) error {
 			return f.NoteLimit(service.LimitEmail{Organization: f.id, Month: "2027-03", Kind: service.OverLimit, Limit: 9}, []string{f.ada.ID}, false)
 		},
-		"ClaimLimit":   func(f *filled) error { return second(f.ClaimLimit(f.limit, noon.Add(time.Hour), 2)) },
-		"LimitSent":    func(f *filled) error { return f.LimitSent(f.limit) },
-		"SettleLimit":  func(f *filled) error { return f.SettleLimit(f.limit) },
-		"UnclaimLimit": func(f *filled) error { return f.UnclaimLimit(f.claimed) },
-		"LimitFailed":  func(f *filled) error { return second(f.LimitFailed(f.limit)) },
+		"ClaimLimit":        func(f *filled) error { return second(f.ClaimLimit(f.limit, noon.Add(time.Hour), 2)) },
+		"LimitSent":         func(f *filled) error { return f.LimitSent(f.limit) },
+		"SettleLimit":       func(f *filled) error { return f.SettleLimit(f.limit) },
+		"UnclaimLimit":      func(f *filled) error { return f.UnclaimLimit(f.claimed) },
+		"LimitFailed":       func(f *filled) error { return second(f.LimitFailed(f.limit)) },
+		"KeepStoppedExtras": func(f *filled) error { return f.KeepStoppedExtras(f.id, nil) },
 		// What For gives, which writes the organization too.
 		"For, a token": func(f *filled) error { return third(f.For(f.id).CreateAPIToken(f.omar.ID, "Phone", nil, nil, 0)) },
 		"For, a code": func(f *filled) error {

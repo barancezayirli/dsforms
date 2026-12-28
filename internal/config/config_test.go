@@ -408,12 +408,14 @@ func TestMCPOAuth(t *testing.T) {
 // ofTheService are the settings that docs/configuration.md leaves out, and why: it is the
 // guide to an install, which has none of them.
 var ofTheService = map[string]string{
-	"HOSTED_DIR":    "with it the program is the hosted service, and no install",
-	"TERMS_URL":     "an install has no sign-up, so nobody accepts anything there",
-	"PRIVACY_URL":   "as TERMS_URL",
-	"TERMS_VERSION": "as TERMS_URL",
-	"OWN_ADDRESSES": "whoever runs an install makes its webhooks",
-	"CONTACT_EMAIL": "an install has no plan to ask more of",
+	"HOSTED_DIR":            "with it the program is the hosted service, and no install",
+	"TERMS_URL":             "an install has no sign-up, so nobody accepts anything there",
+	"PRIVACY_URL":           "as TERMS_URL",
+	"TERMS_VERSION":         "as TERMS_URL",
+	"OWN_ADDRESSES":         "whoever runs an install makes its webhooks",
+	"CONTACT_EMAIL":         "an install has no plan to ask more of",
+	"STRIPE_KEY":            "an install sells nothing",
+	"STRIPE_WEBHOOK_SECRET": "as STRIPE_KEY",
 }
 
 var (

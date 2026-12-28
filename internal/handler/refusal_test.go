@@ -27,18 +27,26 @@ func (o team) Organization() (string, []string, error) { return "Acme", o.can, o
 // refusedBy asks for a page and a deed that only owners and admins may have, as a member.
 func refusedBy(t *testing.T, of Team) (b *Base, ask func(method string, cookies ...*http.Cookie) *httptest.ResponseRecorder) {
 	t.Helper()
+	return refusedAs(t, of, roles.Member, roles.Rules)
+}
+
+// refusedAs asks for a page and a deed that somebody with this role may not have.
+func refusedAs(t *testing.T, of Team, role roles.Role, action roles.Action) (b *Base, ask func(method string, cookies ...*http.Cookie) *httptest.ResponseRecorder) {
+	t.Helper()
 	b = &Base{SecretKey: testSecretKey, Templates: allTemplates(t), Team: of}
 	r := chi.NewRouter()
-	never := func(http.ResponseWriter, *http.Request) { t.Error("ORG-AC12 a member gets through to what is refused") }
-	b.Asking(r, roles.Rules, nil).Get("/admin/rules", never)
-	b.Asking(r, roles.Rules, nil).Post("/admin/rules", never)
+	never := func(http.ResponseWriter, *http.Request) {
+		t.Errorf("ORG-AC12 a role that is too small, %s, gets through to what is refused", role)
+	}
+	b.Asking(r, action, nil).Get("/admin/rules", never)
+	b.Asking(r, action, nil).Post("/admin/rules", never)
 	return b, func(method string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, "/admin/rules", nil)
 		for _, c := range cookies {
 			req.AddCookie(c)
 		}
 		w := httptest.NewRecorder()
-		r.ServeHTTP(w, req.WithContext(roles.With(req.Context(), roles.As(roles.Member))))
+		r.ServeHTTP(w, req.WithContext(roles.With(req.Context(), roles.As(role))))
 		return w
 	}
 }
@@ -70,6 +78,48 @@ func TestEveryoneWhoCanHelpIsNamedInOneSentence(t *testing.T) { // ORG-AC12, rol
 		if said := strings.Join(strings.Fields(tags.ReplaceAllString(ask("GET").Body.String(), "")), " "); !strings.Contains(said, want) {
 			t.Errorf("ORG-AC12 with %d who can help the page does not say %q: %q", len(can), want, said)
 		}
+	}
+}
+
+// TestAPageForOwnersSaysWhatOnlyTheyDo: that of the export says so of the export, and every other
+// one what it is itself for, in the words that a deed is refused with.
+func TestAPageForOwnersSaysWhatOnlyTheyDo(t *testing.T) { // ORG-AC12, PAY-R20, T28 review 6
+	t.Parallel()
+	tags := regexp.MustCompile(`<[^>]*>`)
+	deed := regexp.MustCompile(`and only owners ([^.]+)\.`)
+	says := func(w *httptest.ResponseRecorder) string {
+		_, main, _ := strings.Cut(w.Body.String(), "<main")
+		return strings.NewReplacer("\u2068", "", "\u2069", "").Replace(strings.Join(strings.Fields(tags.ReplaceAllString("<main"+main, "")), " "))
+	}
+	n := 0
+	for _, action := range roles.Actions {
+		if !ownersAlone(action) {
+			continue
+		}
+		n++
+		for role, who := range map[roles.Role]string{roles.Admin: "an admin", roles.Member: "a member"} {
+			b, ask := refusedAs(t, team{can: []string{"ada@people.example"}}, role, action)
+			shown := httptest.NewRecorder()
+			next := httptest.NewRequest("GET", "/admin", nil)
+			for _, c := range ask("POST").Result().Cookies() {
+				next.AddCookie(c)
+			}
+			b.send(shown, "role_no.html", "base", http.StatusOK, refusedPage{PageData: b.Shell(shown, next, "Home", "home")})
+			found := deed.FindStringSubmatch(says(shown))
+			if found == nil {
+				t.Fatalf("ORG-AC12 %s is refused the deed %q with %.600q", who, action, says(shown))
+			}
+			page := says(ask("GET"))
+			if want := "You are " + who + " of Acme. Only an owner can " + found[1] + "."; !strings.Contains(page, want) || !strings.Contains(page, "This page is for owners") || strings.Contains(page, "owners and admins") {
+				t.Errorf("ORG-AC12 the page for %q does not say %q to %s: %.900q", action, want, who, page)
+			}
+			if about := strings.Contains(page, "export everything"); about != (action == roles.TakeAll) {
+				t.Errorf("PAY-R20 the page for %q speaks of the export: %v", action, about)
+			}
+		}
+	}
+	if n < 2 {
+		t.Fatalf("%d actions are for owners alone, so this tests too little", n)
 	}
 }
 

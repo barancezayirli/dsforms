@@ -1,11 +1,12 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
-import { emptyForAMember, navigations, notAsked, onlyOnTheService, startHosted } from './support/hosted.ts';
+import { emptyForAMember, navigations, notAsked, ofDeleting, ofRemoving, onlyOnTheService, startHosted } from './support/hosted.ts';
 import { look } from './support/look.ts';
 import { keptMail } from './support/mailserver.ts';
 import { withoutMarks } from './support/naming.ts';
-import { canBeWrong, ofWhoeverRunsIt, questionsOfTheService, speaksOf, titlesOfTheService, wordsOf, wordsOn } from './support/program.ts';
+import { canBeWrong, ofWhoeverRunsIt, questionsOfTheService, speaksOf, titlesOfTheService, wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
 import { ofTheService, world, type ServiceState } from './support/service-pages.ts';
+import { startStripe, type AtStripe } from './support/stripe.ts';
 import { expect, test } from './support/test.ts';
 
 // Every page of the hosted service in every state, at every width, in light and dark, by axe and with the keyboard
@@ -18,15 +19,20 @@ const answers: Record<string, string[]> = {
   '/verify': ['account_state.html'], '/verify/done': ['account_state.html'], '/verify/': ['account_state.html'], '/verify/{secret}': ['account_state.html'],
   '/reset/': ['account_state.html'], '/reset/done': ['account_state.html'],
   '/address/': ['account_state.html'], '/address/{secret}': ['account_state.html'], '/address/done': ['account_state.html'],
-  '/admin/organization': ['organization.html'], '/admin/organizations/new': ['organization_new.html'],
+  '/admin/organization': ['organization.html'], '/admin/organization/data': ['organization.html'], '/admin/organization/data/file': ['organization.html'],
+  '/admin/organizations/new': ['organization_new.html'],
   '/admin/members': ['members.html'], '/admin/members/invite': ['members_invite.html'],
   '/invite': ['invite.html', 'account_state.html'], '/invite/{secret}': ['invite.html', 'account_state.html'],
-  '/admin/plan': ['plan.html'],
+  '/admin/plan': ['plan.html'], '/admin/plan/choose': ['plan_choose.html'], '/admin/plan/choose/{plan}': ['plan_pay.html', 'plan_change.html', 'plan_down.html'], '/admin/plan/extras/{extra}': ['plan_extra.html'],
+  '/admin/account/delete': ['delete_fields.html'], '/account/deleted': ['account_state.html'],
+  '/admin/plan/payment': ['plan_billing.html'], '/admin/plan/fix': ['plan_fix.html'], '/admin/plan/invoices/{invoice}': [], // a file: billing.spec.ts
+  '/admin/organization/delete': ['organization.html'], '/organization/deleted': ['account_state.html'],
   '/notify/{secret}': ['account_state.html'], '/notify/done': ['account_state.html'],
 };
 
 /** Words that no state on the list can show, each with why. */
 const unseen: Record<string, string> = {
+  'No invoices yet': 'the first payment has an invoice (PAY-D16): TestThreeKindsOfNothing asks for it',
   '· stopped': 'said only of an email that was on its way when the plan lost its emails: limits_mail_test.go',
 };
 
@@ -46,6 +52,7 @@ const asksFor: Record<string, Record<string, keyof typeof filledIn>> = {
   'account_state.html': { Password: 'my password' },
   'account.html': { Email: 'my email', 'Current password': 'my password', 'New password': 'a new password', 'The same password again': 'a new password' },
   'invite.html': { Email: 'my email', Password: 'a new password' },
+  'delete_fields.html': { 'Your password': 'my password', 'Current password': 'my password', 'New password': 'a new password', 'The same password again': 'a new password' },
   'members_invite.html': { Email: "somebody else's" },
   'form_new.html': { 'Notify address': 'where messages go' },
   'form_edit.html': { 'Notify address': 'where messages go' },
@@ -82,6 +89,18 @@ test.describe('ORG-AC33: every page of the hosted service, with names and emails
       expect.soft(Object.keys(unseen).filter((one) => words.includes(one) && seen.includes(one)), 'on the list of what is not seen, and seen').toEqual([]);
       expect.soft(notAsked(Object.keys(answers).filter((route) => answers[route]![0] === file), opened), 'addresses that no state on the list comes to').toEqual([]);
       if (file === 'account_state.html') seenTitles(seen, 'account_state.html');
+      if (file === 'account_state.html') expect.soft(ofDeleting.after.filter((one) => !seen.includes(one)), 'words of the page after an account is deleted').toEqual([]);
+      if (file === 'account_state.html') expect.soft(ofRemoving.after.filter((one) => !seen.includes(one)), 'words of the page after an organization is deleted').toEqual([]);
+      if (file === 'organization.html') {
+        const says = wordsOfTheService(ofRemoving.sentences);
+        expect.soft(says, 'the search finds the sentences').toEqual(expect.arrayContaining(['This is not the name of the organization.', ...ofRemoving.after]));
+        expect.soft(says.filter((one) => !ofRemoving.after.includes(one) && !seen.includes(one)), 'sentences of the question in internal/hosted that no state on the list has').toEqual([]);
+      }
+      if (file === 'delete_fields.html') {
+        const says = wordsOfTheService(ofDeleting.sentences);
+        expect.soft(says, 'the search finds the sentences').toEqual(expect.arrayContaining(["This can't be undone.", ...ofDeleting.after]));
+        expect.soft(says.filter((one) => !ofDeleting.after.includes(one) && !seen.includes(one)), 'sentences of the question in internal/hosted that no state on the list has').toEqual([]);
+      }
       if (file === 'ask.html') {
         const says = questionsOfTheService();
         expect.soft(says, 'the search finds the questions').toEqual(expect.arrayContaining(['Remove', 'Leave']));
@@ -118,8 +137,8 @@ const drawn = () => readdirSync(design).filter((d) => d.startsWith('batch-')).fl
 const ofTheScreens = () => [...readFileSync(`${design}screens.md`, 'utf8').matchAll(/^\| `([\w.]+)` \|.*\| hosted \| \w+ \|/gm)].map((m) => m[1]!);
 /** What is drawn of those screens and is no page of this version, each with why. */
 const notHere: Record<string, string> = {
-  'plan.choose': 'payments, phase 3', 'plan.billing': 'payments, phase 3', 'plan.failed': 'payments, phase 3',
-  'org.export': 'phase 3', 'org.delete': 'phase 3', 'account.delete': 'phase 3',
+  'plan.choose.confirm': 'drawn anew as plan.pay.change', 'plan.choose.upgrade': 'drawn anew as plan.choose.three',
+  'plan.billing.paying': 'drawn anew as plan.billing.extra', 'plan.billing.none': "can't be: the first payment has an invoice (PAY-D16)", 'plan.failed.page': 'drawn anew as plan.failed.pay',
   'org.suspended': 'phase 6', 'settings.domain': 'phase 4',
   'auth.signup.used': 'nobody is told who has an account (ORG-AC34)',
   'email.account': 'emails: hosted_*_test.go and internal/hosted', 'email.new': 'emails: hosted_address_test.go, hosted_signup_test.go and hosted_notify_test.go',
@@ -128,9 +147,10 @@ const notHere: Record<string, string> = {
 /** The titles in the code are those of the pages that only say how something stands, and of an invite. */
 function seenTitles(seen: string, file: string) {
   const ofAnInvite = ['Join', 'This invite is for someone else'];
+  const ofAQuestion = ['Delete', 'Cancel the plan first']; // before an organization is deleted
   const titles = titlesOfTheService();
   expect.soft(titles, 'the search finds the titles').toEqual(expect.arrayContaining(['Password saved', 'has no free place', ...ofAnInvite]));
-  expect.soft(titles.filter((title) => !ofAnInvite.includes(title) && !seen.includes(title)), `titles in internal/hosted that no state of ${file} on the list has: add the state to support/service-pages.ts`).toEqual([]);
+  expect.soft(titles.filter((title) => ![...ofAnInvite, ...ofAQuestion].includes(title) && !seen.includes(title)), `titles in internal/hosted that no state of ${file} on the list has: add the state to support/service-pages.ts`).toEqual([]);
 }
 
 /**
@@ -163,10 +183,30 @@ async function iconOutOfPlace(page: Page) {
   return wrong;
 }
 
+/** The pages under Plan, by their addresses: those of the plan, and what asks before something of it ends. */
+const underPlan = (page: Page) => /\/admin\/plan(\/|$)/.test(new URL(page.url()).pathname);
+
+/**
+ * How the top bar of a page under Plan differs from the drawings, which all have "System" and "Plan" there (batch-2 and
+ * batch-8, `D` in planning/design/sketch/gen/b2.py): it says where one is, and the heading what the page is. The tab of
+ * the browser is named by the heading. (Q5 of the QA of phase 3.)
+ */
+async function notWhereItIs(page: Page) {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const text = async (what: string) => withoutMarks((await page.locator(what).first().textContent({ timeout: 5_000 }))!).replace(/\s+/g, ' ').trim();
+  const [heading, tab] = [await text('main h1'), withoutMarks(await page.title())];
+  const bar = [await text('.header .crumb'), await text('.header .crumb-title')].join(' / ');
+  return [
+    ...(bar === 'System / Plan' ? [] : [`the top bar of "${heading}" says "${bar}", and is drawn as "System / Plan"`]),
+    ...(tab === `${heading} — Formward` ? [] : [`the tab of "${heading}" is named "${tab}"`]),
+  ];
+}
+
 /** Opens a state on a service of its own, looks at it, and says what it had. */
 async function visit(browser: Browser, state: ServiceState, allowStatus: (status: number) => void) {
   const mail = await keptMail();
-  const hosted = await startHosted(state.holds ?? world, { mail, env: { MCP_ENABLED: 'true', MCP_OAUTH: 'true' } });
+  const stripe = state.sells && (await startStripe(state.sells));
+  const hosted = await startHosted(state.holds ?? world, { mail, stripe, env: { MCP_ENABLED: 'true', MCP_OAUTH: 'true' } });
   const open: BrowserContext[] = [];
   const as = async (email?: string) => {
     const context = await browser.newContext({ baseURL: hosted.url });
@@ -180,17 +220,19 @@ async function visit(browser: Browser, state: ServiceState, allowStatus: (status
   try {
     found = await look(page, state, async () => {
       if (state.path) await page.goto(typeof state.path === 'string' ? state.path : state.path(hosted));
-      await state.act?.({ page, hosted, mail, as, allowStatus });
+      await state.act?.({ page, hosted, mail, stripe: stripe as AtStripe, as, allowStatus });
       words ||= withoutMarks(await wordsOn(page));
       unfilled ??= await mistaken(page, state.template);
     });
     found.push(...(unfilled ?? []).map((one) => `for a password manager: ${one}`));
     if (state.template === 'account_state.html' || state.template === 'invite.html') found.push(...(await iconOutOfPlace(page)));
+    if (underPlan(page)) found.push(...(await notWhereItIs(page)));
   } catch (e) {
     found = [`it was not looked at to the end: ${(e as Error).message}`];
   }
   await Promise.all(open.map((context) => context.close()));
   await hosted.stop();
   await mail.stop();
+  await stripe?.ends();
   return { words, found, paths: asked.map((a) => a.path) };
 }

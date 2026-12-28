@@ -61,14 +61,19 @@ func (s *Store) AddFilterRule(kind, ruleType, value, note string) (screen.Rule, 
 // tens of rows, not thousands — and the submit path needs all of it on every
 // submission anyway to decide allow-before-block.
 func (s *Store) ListFilterRules() ([]screen.Rule, error) {
-	out, err := dbconn.All(s.conn(), func(row dbconn.RowScanner) (r screen.Rule, err error) {
-		return r, row.Scan(&r.ID, &r.Kind, &r.Type, &r.Value, &r.Note, &r.Hits, &r.CreatedAt)
-	},
-		"SELECT id, kind, type, value, note, hits, created_at FROM filter_rules ORDER BY kind, created_at DESC")
+	out, err := filterRules(s.conn())
 	if err != nil {
 		return nil, fmt.Errorf("list filter rules: %w", err)
 	}
 	return out, nil
+}
+
+// filterRules is the rules of a database, or of a transaction, in the order of ListFilterRules.
+func filterRules(q dbconn.Querier) ([]screen.Rule, error) {
+	return dbconn.All(q, func(row dbconn.RowScanner) (r screen.Rule, err error) {
+		return r, row.Scan(&r.ID, &r.Kind, &r.Type, &r.Value, &r.Note, &r.Hits, &r.CreatedAt)
+	},
+		"SELECT id, kind, type, value, note, hits, created_at FROM filter_rules ORDER BY kind, created_at DESC")
 }
 
 // DeleteFilterRule removes one rule and reports whether a row actually went.

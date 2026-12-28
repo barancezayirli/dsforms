@@ -70,6 +70,7 @@ type serverDeps struct {
 	member organizationMember
 	// made is where the new tokens of the whole hosted service wait; nil on an install.
 	made *handler.MadeTokens
+	owed func(root string) (map[string]any, error) // the notice of a missing payment, where Stripe is set up
 	// screener is given where what it remembers is to outlive these routes; nil makes
 	// one here.
 	screener *screen.Screener
@@ -87,11 +88,19 @@ type organizationPages struct {
 	settings, rename, leave, newPage, create                   http.HandlerFunc
 	members, invitePage, invite, role, remove, again, takeBack http.HandlerFunc
 	plan                                                       http.HandlerFunc
+	data, prepare, file                                        http.HandlerFunc
+	// paying says that Stripe is set up: only then are the pages of paying registered.
+	paying                                       bool
+	choose, payPage, pay, card, keep, noPage     http.HandlerFunc
+	billing, invoice, billCard, receipts, cancel http.HandlerFunc
+	fix, press, fixCard                          http.HandlerFunc
+	question, delete                             http.HandlerFunc
+	extra, stopExtra, keepExtra, extraCard       http.HandlerFunc
 }
 
 // accountPages is what answers the page of one's own account on the hosted service. The
 // front door, which never passes its gate to them, leaves them nil.
-type accountPages struct{ page, password, email http.HandlerFunc }
+type accountPages struct{ page, password, email, ask, delete http.HandlerFunc }
 
 // sendersKnown is how many pairs of a form and an IP are remembered, for an install and
 // for each organization.
@@ -99,6 +108,7 @@ const sendersKnown = 10000
 
 // organizationMember is what the front door knows of an organization and its people.
 type organizationMember interface {
+	HiddenMore(changesThePlan bool) string
 	handler.Team
 	handler.Switching
 	// Who is what somebody may do in it now, and access.ErrNotFound when they are not in it.
@@ -118,6 +128,14 @@ func answeringOf(member organizationMember) func() (map[string]bool, error) {
 		return nil
 	}
 	return member.Answering
+}
+
+// hiddenMoreOf is nil for an install, which keeps no text back.
+func hiddenMoreOf(member organizationMember) func(changesThePlan bool) string {
+	if member == nil {
+		return nil
+	}
+	return member.HiddenMore
 }
 
 // marksOf is nil for an install, where each sees every mark as it was written.
@@ -211,6 +229,7 @@ func routes(d serverDeps) *chi.Mux {
 		base.Team, base.Switching, base.Plan = d.member, d.member, d.member
 		base.Answering = answeringOf(d.member)
 	}
+	base.Owed = d.owed
 
 	// public is base for what answers outside the pages of the app, whose error
 	// pages name no organization.
@@ -467,6 +486,11 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 			may(roles.Read).Get("/admin/organization", o.settings)
 			may(roles.Name).Post("/admin/organization", o.rename)
 			may(roles.Read).Post("/admin/organization/leave", o.leave)
+			may(roles.TakeAll).Get("/admin/organization/data", o.data)
+			may(roles.TakeAll).Post("/admin/organization/data", o.prepare)
+			may(roles.TakeAll).Get("/admin/organization/data/file", o.file)
+			may(roles.DeleteOrganization).Get("/admin/organization/delete", o.question)
+			may(roles.DeleteOrganization).Post("/admin/organization/delete", o.delete)
 			may(roles.Read).Get("/admin/organizations/new", o.newPage)
 			may(roles.Read).Post("/admin/organizations/new", o.create)
 			may(roles.People).Get("/admin/members", o.members)
@@ -477,9 +501,33 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 			may(roles.People).Post("/admin/members/invites/{id}/again", o.again)
 			may(roles.People).Post("/admin/members/invites/{id}/back", o.takeBack)
 			may(roles.SeePlan).Get("/admin/plan", o.plan)
+			if o.paying {
+				may(roles.ChangePlan).Get("/admin/plan/choose", o.choose)
+				may(roles.ChangePlan).Get("/admin/plan/choose/{plan}", o.payPage)
+				may(roles.ChangePlan).Post("/admin/plan/choose/{plan}", o.pay)
+				may(roles.ChangePlan).Post("/admin/plan/choose/{plan}/card", o.card)
+				may(roles.ChangePlan).Post("/admin/plan/keep", o.keep)
+				may(roles.ChangePlan).Get("/admin/plan/extras/{extra}", o.extra)
+				may(roles.ChangePlan).Post("/admin/plan/extras/{extra}", o.extra)
+				may(roles.ChangePlan).Post("/admin/plan/extras/{extra}/card", o.extraCard)
+				may(roles.ChangePlan).Post("/admin/plan/extras/{extra}/stop", o.stopExtra)
+				may(roles.ChangePlan).Post("/admin/plan/extras/{extra}/keep", o.keepExtra)
+				may(roles.ChangePlan).Get("/admin/plan/payment", o.billing)
+				may(roles.ChangePlan).Get("/admin/plan/invoices/{invoice}", o.invoice)
+				may(roles.ChangePlan).Post("/admin/plan/card", o.billCard)
+				may(roles.ChangePlan).Post("/admin/plan/receipts", o.receipts)
+				may(roles.ChangePlan).Post("/admin/plan/cancel", o.cancel)
+				may(roles.ChangePlan).Get("/admin/plan/fix", o.fix)
+				may(roles.ChangePlan).Post("/admin/plan/fix", o.press)
+				may(roles.ChangePlan).Post("/admin/plan/fix/card", o.fixCard)
+				// Whatever else is below is asked the same, also what never was.
+				may(roles.ChangePlan).Handle("/admin/plan/*", o.noPage)
+			}
 			handler.Open(r.With(g.readable), ownAccount).Get("/admin/account", p.account.page)
 			handler.Open(r.With(g.readable), ownAccount).Post("/admin/account/password", p.account.password)
 			handler.Open(r.With(g.readable), ownAccount).Post("/admin/account/email", p.account.email)
+			handler.Open(r.With(g.readable), ownAccount).Get("/admin/account/delete", p.account.ask)
+			handler.Open(r.With(g.readable), ownAccount).Post("/admin/account/delete", p.account.delete)
 			return
 		}
 		may(roles.People).Get("/admin/users", usersHandler.ListUsers)

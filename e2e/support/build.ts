@@ -1,23 +1,71 @@
-// Builds the program once for a run, and what fills a folder of the hosted service, into a new folder of its own, and
-// removes it after.
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+// Builds the program once for a run, what fills a folder of the hosted service, and the Stripe that all of the run ask,
+// into a new folder of its own, and removes it after. The program has no switch for where Stripe is, and gets none: a file
+// that is in that folder alone is laid over its source for this one build, and asks the Stripe of the tests.
+// The program and what fills a folder have a clock that a test can set (support/clock.ts). Without one they have the real one.
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { clockIn } from './clock.ts';
 
-export default function build(): () => void {
+/** Starts it, and gives the address that it says first. It ends when its input does, so also with this process. */
+async function starts(program: string): Promise<{ address: string; process: ChildProcess }> {
+  const process = spawn(program, [], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const address = await new Promise<string>((said, failed) => {
+    process.once('error', failed);
+    process.once('exit', (code) => failed(new Error(`the Stripe of the tests ended with ${code}`)));
+    createInterface({ input: process.stdout! }).once('line', said);
+  });
+  return { address, process };
+}
+
+const root = new URL('../..', import.meta.url).pathname.replace(/\/$/, '');
+
+/** What is laid over the source so that the program asks this Stripe. The source has no such file, before and after. */
+function asks(address: string, folder: string): Record<string, string> {
+  const [file, there] = [join(folder, 'asks.go'), join(root, 'stripe_of_the_browser_tests.go')];
+  if (existsSync(there)) throw new Error(`${there} is there: it belongs to no program`);
+  writeFileSync(file, `package main
+
+import "github.com/barancezayirli/formward/internal/stripepay"
+
+func init() {
+	askStripe = func(key, secret string) (*stripepay.Client, error) {
+		return stripepay.New(stripepay.Options{Key: key, Secret: secret, URL: ${JSON.stringify(address)}})
+	}
+}
+`);
+  return { [there]: file };
+}
+
+export default async function build(): Promise<() => void> {
   const folder = mkdtempSync(join(tmpdir(), 'formward-e2e-build-'));
-  const remove = () => rmSync(folder, { recursive: true, force: true });
+  let stripe: ChildProcess | undefined;
+  const remove = () => {
+    stripe?.stdin?.end();
+    rmSync(folder, { recursive: true, force: true });
+  };
   const binary = join(folder, 'app');
   const hostedFolder = join(folder, 'hostedfolder');
+  const go = (args: string[], { by = 'go', env = {} }: { by?: string; env?: Record<string, string> } = {}) =>
+    execFileSync(by, args, { cwd: new URL('../..', import.meta.url), stdio: 'pipe', encoding: 'utf8', env: { ...process.env, ...env } });
   try {
-    for (const [to, from] of [[binary, '.'], [hostedFolder, './e2e/support/hostedfolder']]) {
-      execFileSync('go', ['build', '-o', to, from], { cwd: new URL('../..', import.meta.url), stdio: 'pipe' });
-    }
+    const goRoot = go(['env', 'GOROOT']).trim();
+    const withClock = (over: Record<string, string>, ...args: string[]) => {
+      const clock = clockIn(goRoot, mkdtempSync(join(folder, 'clock-')), over);
+      return go(['build', ...clock.args, ...args], { by: join(goRoot, 'bin/go'), env: clock.env });
+    };
+    withClock({}, '-o', hostedFolder, './e2e/support/hostedfolder');
+    go(['build', '-o', join(folder, 'stripe'), './e2e/support/stripe']);
+    const { address, process: started } = await starts(join(folder, 'stripe'));
+    stripe = started;
+    process.env.E2E_STRIPE = address;
+    withClock(asks(address, folder), '-o', binary, '.');
   } catch (err) {
     remove();
-    const { stderr, message } = err as Error & { stderr?: Buffer };
-    throw new Error(`the program did not build:\n${stderr?.toString() || message}`);
+    const { stderr, message } = err as Error & { stderr?: string };
+    throw new Error(`the program did not build:\n${stderr || message}`);
   }
   // The workers start after this and inherit them.
   process.env.E2E_BINARY = binary;

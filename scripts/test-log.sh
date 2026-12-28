@@ -1,0 +1,38 @@
+#!/bin/bash
+# What a run of go test -json said, for whoever reads it: why it failed, and how each package went.
+#   scripts/test-log.sh [--times] <file>
+# With --times also what took long, for the cut of the parts on GitHub (.github/workflows/test.yml), and what the slow
+# tests say of the files and the memory they saw.
+times=
+[ "$1" = --times ] && { times=1; shift; }
+# A build error reaches stderr or a build-output line; a failed test's own output is printed for that test alone.
+jq -rs '
+  def name: .Package + " " + (.Test // "");
+  # Tests that ended, and those that were still running as the time was up or the program broke off.
+  (map(select(.Test != null and (.Action == "pass" or .Action == "fail" or .Action == "skip")) | {(name): .Action}) | add // {}) as $ended
+  | (map(select(.Action == "run") | select($ended[name] == null) | {(name): .Test}) | add // {}) as $open
+  | ([.[] | select(.Action == "fail" and .Test != null) | .Package] + [.[] | select(.Action == "run") | select($open[name]) | .Package] | unique) as $told
+  | ([.[] | select(.Action == "fail" and .Test == null) | .Package] - $told) as $whole
+  | (map(select(.Action == "build-output") | .Output) | add // ""),
+  # A package that failed with no test to blame (a TestMain, a panic at start): its own output says why.
+  (map(select(.Action == "output" and (.Package as $p | any($whole[]; . == $p))) | .Output) | add // ""),
+  (map(select(.Action == "output" and .Test != null) | select($ended[name] == "fail") | .Output) | add // ""),
+  # What broke it off stands in the output of one of those that ran, or of the package.
+  ([.[] | select(.Package as $p | any($told[]; . == $p)) | select(.Action == "output" and (.Test == null or $open[name] != null))]
+   | group_by(name) | map(map(.Output) | (map(test("^(panic|fatal error): ")) | index(true)) as $from | if $from then .[$from:] | add else empty end) | add // ""),
+  ($open | if length > 0 then "still running at the end:", (to_entries[] | "  " + .key) else empty end),
+  (.[] | select(.Test == null and (.Action == "pass" or .Action == "fail")) | "\(.Action)\t\(.Package)\t\(.Elapsed)s")
+' "$1" || exit 1
+[ -n "$times" ] || exit 0
+# A test with others in it takes what those take together: they run beside each other, some four at once.
+jq -c 'select(.Test != null and (.Action == "pass" or .Action == "fail")) | [.Package, .Test, .Elapsed]' "$1" | jq -rs --arg module "$(sed -n 's/^module //p' "$(dirname "$0")/../go.mod")" '
+  (reduce .[] as [$p, $t, $s] ({}; ($t | split("/")) as $at | reduce range(1; $at | length) as $n (.; .[$p + " " + ($at[:$n] | join("/"))] = 1))) as $has
+  | group_by([.[0], (.[1] | split("/")[0])])
+  | map({p: .[0][0], t: (.[0][1] | split("/")[0]), n: (length - 1),
+         s: ([(map(select($has[.[0] + " " + .[1]] == null) | .[2]) | add), (map(.[2]) | max)] | max)})
+  | sort_by(-.s)
+  | "", "what took three seconds or more, with all that is in it:",
+    (.[] | select(.s >= 3) | "\(.s * 10 | round / 10)s\t\(.p | ltrimstr($module) | ltrimstr("/") | if . == "" then "." else . end)\t\(.t)" + if .n > 0 then "\t\(.n) in it" else "" end),
+    "all of them: \(map(.s) | add // 0 | round)s"
+' || exit 1
+jq -r 'select(.Action == "output" and ((.Test // "") | startswith("TestSlow_"))) | select(.Output | test("^ +\\w+_test\\.go:[0-9]+: ")) | (.Test | split("/")[0]) + .Output' "$1" | tr -d '\r'

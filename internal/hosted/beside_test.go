@@ -10,6 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
@@ -263,10 +264,12 @@ func (f *folder) changed() (all []int) {
 	return all
 }
 
-// TestAllOfALongListIsTold: more messages, and more sign-ups, than are read at once.
+// TestAllOfALongListIsTold: more messages, and more sign-ups, than are read at once. Somebody else is
+// sending all but those at the ends of each piece, so that many are listed and few are sent.
 func TestAllOfALongListIsTold(t *testing.T) { // ORG-AC20
 	t.Parallel()
-	const many = 2*store.Piece + 30
+	const many = store.Piece + 2
+	ends := []int{1, store.Piece, store.Piece + 1, many}
 	for _, by := range []string{look, round} {
 		t.Run(by, func(t *testing.T) {
 			t.Parallel()
@@ -274,6 +277,10 @@ func TestAllOfALongListIsTold(t *testing.T) { // ORG-AC20
 			f.comes(0, 0, night.Add(-time.Hour), "m1", "s1")
 			f.many(0, many-1, "m1")
 			f.many(0, many-1, "s1")
+			free, until := strings.Trim(fmt.Sprint(ends), "[]"), dbconn.Timestamp(f.now().Add(store.SendingFor))
+			free = strings.ReplaceAll(free, " ", ", ")
+			f.sql(0, "UPDATE submissions SET sending_until = '"+until+"', chat_until = '"+until+"' WHERE rowid NOT IN ("+free+")",
+				"UPDATE waitlist_entries SET sending_until = '"+until+"' WHERE rowid NOT IN ("+free+")")
 			f.allows(0, 2*many)
 			r := f.starts(setup{still: true})
 			if by == look {
@@ -281,6 +288,7 @@ func TestAllOfALongListIsTold(t *testing.T) { // ORG-AC20
 			} else {
 				r.round()
 			}
+			f.is("ORG-AC20 what still waits is", f.list(0, "SELECT id FROM submissions WHERE is_held <> 0 UNION ALL SELECT id FROM waitlist_entries WHERE waits_until <> ''"), "")
 			told := map[string]int{}
 			for _, line := range f.asTold() {
 				told[line]++
@@ -290,8 +298,8 @@ func TestAllOfALongListIsTold(t *testing.T) { // ORG-AC20
 					t.Errorf("ORG-AC20 %q was told %d times", line, n)
 				}
 			}
-			if len(told) != 3*many {
-				t.Errorf("ORG-AC20 %d notices were told, want an email and a chat message for each of %[2]d messages and an email for each of %[2]d sign-ups", len(told), many)
+			if len(told) != 3*len(ends) {
+				t.Errorf("ORG-AC20 %d notices were told, want an email and a chat message for each of %[2]d messages and an email for each of %[2]d sign-ups: %[3]v", len(told), len(ends), told)
 			}
 		})
 	}

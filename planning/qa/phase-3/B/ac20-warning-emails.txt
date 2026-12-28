@@ -1,0 +1,47 @@
+To: ola@example.com
+Subject: 4 emails left this month
+Formward
+
+4 emails left this month
+
+“⁨Acme⁩” used 16 of its 20 emails. After the last one new messages still arrive in the inbox, and nobody is emailed about them.
+
+See plans: http://127.0.0.1:52896/o/4aff16b6-a237-4466-a920-166789f7b866/admin/plan/choose
+
+Formward, a home for your website's forms.
+----
+To: ada@example.com
+Subject: 4 emails left this month
+Formward
+
+4 emails left this month
+
+“⁨Acme⁩” used 16 of its 20 emails. After the last one new messages still arrive in the inbox, and nobody is emailed about them.
+
+See plans: http://127.0.0.1:52896/o/4aff16b6-a237-4466-a920-166789f7b866/admin/plan/choose
+
+Formward, a home for your website's forms.
+----
+To: ola@example.com
+Subject: The 20 emails of January are used
+Formward
+
+The 20 emails of January are used
+
+“⁨Acme⁩” has no email left this month. New messages still arrive in the inbox, and nobody is emailed about them. An email to a waitlist waits. They start again on February 1.
+
+See plans: http://127.0.0.1:52896/o/4aff16b6-a237-4466-a920-166789f7b866/admin/plan/choose
+
+Formward, a home for your website's forms.
+----
+To: ada@example.com
+Subject: The 20 emails of January are used
+Formward
+
+The 20 emails of January are used
+
+“⁨Acme⁩” has no email left this month. New messages still arrive in the inbox, and nobody is emailed about them. An email to a waitlist waits. They start again on February 1.
+
+See plans: http://127.0.0.1:52896/o/4aff16b6-a237-4466-a920-166789f7b866/admin/plan/choose
+
+Formward, a home for your website's forms.

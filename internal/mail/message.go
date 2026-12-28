@@ -72,14 +72,7 @@ func version(to *multipart.Writer, kind, content string) error {
 }
 
 // oneLine is s with every line break and control character as a space.
-func oneLine(s string) string {
-	return strings.TrimSpace(strings.Map(func(r rune) rune {
-		if sender.Breaks(r) {
-			return ' '
-		}
-		return r
-	}, s))
-}
+func oneLine(s string) string { return sender.OneLine(s, sender.Breaks) }
 
 // The longest a value is written as it is, and the most bytes of it in one
 // encoded word, so that a header's lines stay within what email allows.

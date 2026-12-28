@@ -67,30 +67,25 @@ func TestAPlanMadeSmallerWhileManyAreLetIn(t *testing.T) { // ORG-AC20, ORG-AC19
 	}
 }
 
-// TestAPlanThatStopsEmailsWhileTheyGoOut: from the first one on the plan has none, of
-// messages or to waitlists. What the plan still has goes out, and nothing comes later.
+// TestAPlanThatStopsEmailsWhileTheyGoOut: from the first one on the plan has none, whether that
+// one is of a message or to a waitlist. The chat is told of all, and nothing comes later.
 func TestAPlanThatStopsEmailsWhileTheyGoOut(t *testing.T) { // ORG-R16, ORG-AC20, ORG-AC25
 	t.Parallel()
-	no := false
 	for _, who := range []string{look, round} {
-		for first, change := range map[string]plan.Change{"email 0@": {Notices: &no}, "email s": {WaitlistMail: &no}} {
+		for first, before := range map[string][]string{"email 0@": nil, "email s": byEmail(0, "m1", "m2", "m3")} { // messages go first
 			t.Run(who+", "+strings.Trim(first, "@"), func(t *testing.T) {
 				t.Parallel()
-				change.Messages = number(9)
 				f := waiting(t, "m1", "m2", "m3", "s1", "s2", "s3")
 				f.allows(0, 9)
 				stopped := false
 				f.answersInTurn(func(line string) error {
 					if strings.HasPrefix(line, first) && !stopped {
 						stopped = true
-						f.excepts(0, change)
+						f.excepts(0, plan.Change{Messages: number(9), Emails: number(0)})
 					}
 					return nil
 				})
-				rest := append(byChat(0, "m1", "m2", "m3"), welcomed("s1", "s2", "s3")...)
-				if first == "email s" {
-					rest = both(0, "m1", "m2", "m3")
-				}
+				rest := append(byChat(0, "m1", "m2", "m3"), before...)
 				r := f.starts(setup{})
 				is := func(when string) {
 					t.Helper()

@@ -53,6 +53,8 @@ var theTable = []struct {
 		"POST /admin/members/{id}/remove", "POST /admin/members/invites/{id}/again", "POST /admin/members/invites/{id}/back"}},
 	{"See the plan's page", false, []string{"GET /admin/plan"}},
 	{"Change the name", false, []string{"POST /admin/organization"}},
+	{"Everything as one file, which an owner alone has (PAY-AC35)", false, []string{"GET /admin/organization/data", "POST /admin/organization/data", "GET /admin/organization/data/file"}},
+	{"Delete the organization, which an owner alone does (PAY-R21, PAY-AC36)", false, []string{"GET /admin/organization/delete", "POST /admin/organization/delete"}},
 	{"what is one's own: which organizations, leaving one, making one", true, []string{"GET /admin/organization", "POST /admin/organization/leave", "GET /admin/organizations/new", "POST /admin/organizations/new"}},
 	{"Access tokens and connected apps: own ones", true, []string{"GET /admin/tokens", "GET /admin/tokens/new", "POST /admin/tokens", "POST /admin/tokens/{id}/delete", "POST /admin/tokens/grants/{id}/delete"}},
 }
@@ -320,8 +322,8 @@ func choicesOf(a answer, form element) url.Values {
 // noSay is what an organization says to somebody whose role is too small for a page, and for
 // what they sent (planning/design/batch-7: role.no.page and role.no.action).
 var (
-	notThisPage = regexp.MustCompile(`This page is for owners and admins`)
-	notThisDeed = regexp.MustCompile(`(Nothing was [a-z ]+|Nobody was (?:removed|invited))\. You are a member of \x{2068}?Acme zz-acme\x{2069}? now, and only owners and admins [a-z ]+\.`)
+	notThisPage = regexp.MustCompile(`This page is for owners\b`)
+	notThisDeed = regexp.MustCompile(`(Nothing was [a-z ]+|Nobody was (?:removed|invited))\. You are an? (?:member|admin) of \x{2068}?Acme zz-acme\x{2069}? now, and only owners [a-z ]+\.`)
 )
 
 // apart is a name in a sentence of ours, with the two signs around it that keep the
@@ -409,7 +411,7 @@ func TestEveryRouteSaysWhoMayUseIt(t *testing.T) { // ORG-AC12
 			}
 		}
 		slices.Sort(none)
-		if want := []string{"GET /admin/account", "GET /admin/login", "POST /admin/account/email", "POST /admin/account/password", "POST /admin/login", "POST /admin/logout"}; !slices.Equal(none, want) {
+		if want := []string{"GET /admin/account", "GET /admin/account/delete", "GET /admin/login", "POST /admin/account/delete", "POST /admin/account/email", "POST /admin/account/password", "POST /admin/login", "POST /admin/logout"}; !slices.Equal(none, want) {
 			t.Errorf("ORG-AC12 of an organization these ask for no role: %q, want %q", none, want)
 		}
 	}
@@ -429,6 +431,7 @@ func TestEachRoleAtEveryAddress(t *testing.T) { // ORG-AC12, ORG-R7
 			mia := h.as(h.mia, h.acme)
 			h.becomes(h.mia, h.acme, roles.Owner)
 			invite := h.hasPeople()
+			h.hasItsFile(h.mia, h.acme)
 			offers := offersOf(t, mia, table, func(string, answer) {})
 			for name, id := range map[string]string{"/admin/members/{id}/role": h.jon.ID, "/admin/members/{id}/remove": h.jon.ID,
 				"/admin/members/invites/{id}/again": invite.ID, "/admin/members/invites/{id}/back": invite.ID} {
@@ -451,7 +454,7 @@ func TestEachRoleAtEveryAddress(t *testing.T) { // ORG-AC12, ORG-R7
 			var idle []string // what a role may do, and changes nothing
 			for _, name := range slices.Sorted(maps.Keys(all)) {
 				asks := all[name]
-				if asks.none != "" {
+				if _, path, _ := strings.Cut(name, " "); asks.none != "" || onlyWithStripe(path) {
 					continue
 				}
 				o, ok := offers[name]
@@ -492,10 +495,14 @@ func TestEachRoleAtEveryAddress(t *testing.T) { // ORG-AC12, ORG-R7
 				work.Back()
 				people.Back()
 			}
-			// These say something and write nothing: a report goes to the log, a test to the chat.
+			// These say something and write nothing: a report goes to the log, a test to the chat, and
+			// an organization is not deleted without its name typed (TestAWrongNameDeletesNothing).
 			want := []string{"POST /admin/forms/{id}/test-webhook", "POST /admin/quarantine/{id}/report"}
-			if role == roles.Member {
+			switch role {
+			case roles.Member:
 				want = want[1:]
+			case roles.Owner:
+				want = slices.Insert(want, 1, "POST /admin/organization/delete")
 			}
 			if !slices.Equal(idle, want) {
 				t.Errorf("as %s these did nothing, so that they are not refused is not known: %q, want only %q", role, idle, want)

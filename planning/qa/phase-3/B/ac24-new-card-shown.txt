@@ -1,0 +1,26 @@
+AC24: after saving the card 0341 (the made-up Stripe's card that is refused) on the card page
+/o/8705b91a-d490-451c-b5a6-5b29dfa01e65/admin/plan/payment
+
+Payment and invoices
+Team plan and Email, $18.00 every month.
+Invoices
+Date	Amount	
+State
+	
+File
+January 12, 2027	$4.50	paid	
+PDF
+January 12, 2027	$7.07	paid	
+PDF
+Payment
+Card
+Visa ending in 0341
+Next payment
+February 1, 2027
+Receipts to
+fay@example.com
+Change on the payment page
+To pay with another card, choose it there for the plan and save.
+Cancel
+You keep the plan and its extras until January 31.
+Cancel the plan

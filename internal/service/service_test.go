@@ -63,8 +63,8 @@ func (w *world) opened() *service.Main {
 func newWorld(t testing.TB) *world {
 	t.Helper()
 	w := bare(t)
-	w.plan(small, settings(3, 4, 5, 14, true, true, true))
-	w.plan(big, settings(30, 40, 50, 14, true, true, true))
+	w.plan(small, settings(3, 4, 5, 14, 6, true))
+	w.plan(big, settings(30, 40, 50, 14, 60, true))
 	return w
 }
 
@@ -76,9 +76,8 @@ func (w *world) must(err error) {
 }
 
 // settings is a change that says everything.
-func settings(forms, users, messages, days int, notices, mail, agents bool) plan.Change {
-	return plan.Change{Forms: &forms, Users: &users, Messages: &messages, HeldDays: &days,
-		Notices: &notices, WaitlistMail: &mail, Agents: &agents}
+func settings(forms, users, messages, days, emails int, agents bool) plan.Change {
+	return support.SwitchedOn(plan.Change{Forms: &forms, Users: &users, Messages: &messages, HeldDays: &days, Emails: &emails, Agents: &agents})
 }
 
 func (w *world) plan(id string, c plan.Change) service.Plan {

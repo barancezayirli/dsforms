@@ -1,0 +1,7 @@
+[
+{"note":"chargeDeclined","method":"POST","path":"payment_intents","status":402,"answer":{"error":{"code":"card_declined","decline_code":"generic_decline","message":"Your card was declined.","type":"card_error"}}},
+{"note":"chargeDeclinedInsufficientFunds","method":"POST","path":"payment_intents","status":402,"answer":{"error":{"code":"card_declined","decline_code":"insufficient_funds","message":"Your card has insufficient funds. Use a different payment method to complete this purchase.","type":"card_error"}}},
+{"note":"chargeDeclinedExpiredCard","method":"POST","path":"payment_intents","status":402,"answer":{"error":{"code":"expired_card","decline_code":"expired_card","message":"Your card has expired.","param":"exp_month","type":"card_error"}}},
+{"note":"chargeDeclinedProcessingError","method":"POST","path":"payment_intents","status":402,"answer":{"error":{"code":"processing_error","decline_code":"processing_error","message":"The card couldn't be processed. Try the payment again. If it still fails, contact your card issuer.","type":"card_error"}}},
+{"note":"chargeDeclinedIncorrectCvc","method":"POST","path":"payment_intents","status":402,"answer":{"error":{"code":"incorrect_cvc","decline_code":"incorrect_cvc","message":"Your card's security code is incorrect.","param":"cvc","type":"card_error"}}}
+]

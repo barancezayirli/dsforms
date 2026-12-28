@@ -30,9 +30,33 @@ func (m *Main) LastRound() (time.Time, error) {
 // earlier. But one that is noted as later than it is now was left by a clock that was
 // ahead, and gives way.
 func (m *Main) RoundDone(at time.Time) error {
-	_, err := m.db.Exec("INSERT INTO rounds (id, done_at) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET done_at = "+
-		"CASE WHEN done_at > ? THEN excluded.done_at ELSE max(done_at, excluded.done_at) END",
-		dbconn.Timestamp(at), dbconn.Timestamp(m.now()))
+	err := m.write(func(tx *sql.Tx) error {
+		if _, err := tx.Exec("INSERT INTO rounds (id, done_at) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET done_at = "+
+			"CASE WHEN done_at > ? THEN excluded.done_at ELSE max(done_at, excluded.done_at) END",
+			dbconn.Timestamp(at), dbconn.Timestamp(m.now())); err != nil {
+			return err
+		}
+		// News of Stripe that was looked at is forgotten after a month.
+		if _, err := tx.Exec("DELETE FROM stripe_news WHERE looked = 1 AND noted_at < ?", dbconn.Timestamp(at.Add(-newsKept))); err != nil {
+			return err
+		}
+		// Nor is what is done with: warnings that were told, and emails of payments.
+		old := at.Add(-notesKept)
+		if _, err := tx.Exec("DELETE FROM stripe_warnings WHERE told_at < ? AND substr(trouble, 1, length(?)) <> ?",
+			dbconn.Timestamp(old), OwedByHand, OwedByHand); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("DELETE FROM payment_emails WHERE since < ? AND settled = 1", inNanos(old)); err != nil {
+			return err
+		}
+		// A note of money that was settled after its organization was deleted would keep its id.
+		// One of a payment for nobody stays as long as news of it may come again, which would
+		// have it told twice.
+		_, err := tx.Exec("DELETE FROM second_subscriptions WHERE paid_back = 1 AND told = 1 "+
+			"AND (organization IN (SELECT id FROM deleted_organizations) OR organization = '' AND noted_at < ?)",
+			dbconn.Timestamp(at.Add(-newsKept)))
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("note the round: %w", err)
 	}
@@ -74,7 +98,7 @@ type DueMail struct {
 // MailDue notes that an organization has an email to a waitlist to send at a moment. When it
 // has one that is due earlier, that moment stays.
 func (m *Main) MailDue(organization string, at time.Time) error {
-	res, err := m.db.Exec("INSERT INTO mail_due (organization_id, due, note) SELECT id, ?, random() FROM organizations WHERE id = ? "+
+	res, err := m.db.Exec("INSERT INTO mail_due (organization_id, due, note) SELECT id, ?, random() FROM organizations WHERE id = ? AND leaving_at IS NULL "+
 		"ON CONFLICT (organization_id) DO UPDATE SET due = min(due, excluded.due), note = excluded.note",
 		dbconn.Timestamp(at), organization)
 	if err := dbconn.Reached(res, err, noOrganization(organization)); err != nil {

@@ -197,9 +197,11 @@ main.go        config, store, start — no logic; routes.go builds the handlers
         ├── letter                      the one layout of an email, and its blanks
         ├── sender                      who wrote, the text, the cut for a list, reading an address
         ├── urlsafe                     which URLs we hand out or call
+        ├── logline                     what a line of the log may name of what came from outside
         ├── underway                    what goes on in the background, for a stop to wait for
         ├── oauth                       the OAuth protocol rules: PKCE, redirects,
         │                               registration, consent signature, metadata
+        ├── pay                         the words of paying: what is sold and bought
         └── ratelimit · flash · safe
 ```
 
@@ -212,21 +214,26 @@ Nothing else crosses that edge, and `mcpserver` imports no handler.
 
 Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 
-- `handler` → access, auth, backup, dbconn, flash, letter, mcpserver, oauth, plan, ratelimit, redact, roles, safe, screen, sender, sqlfile, store, underway, urlsafe
-- `cli` → access, backup, config, mcpserver, orgs, plan, sender, service, sqlfile, store, underway
+- `handler` → access, auth, backup, dbconn, flash, letter, logline, mcpserver, oauth, plan, ratelimit, redact, roles, safe, screen, sender, sheet, sqlfile, store, underway, urlsafe
+- `cli` → access, backup, config, mcpserver, orgs, pay, plan, sender, service, sqlfile, store, stripepay, underway
 - `orgs` (opens, keeps and closes the databases of organizations; no page, no HTTP) → store, underway, urlsafe
-- `service` (the main database of the hosted service) → access, dbconn, plan, roles, sender, sqlfile, underway
+- `takeout` (the file with everything of an organization) → screen, service, sheet, store
+- `sheet` (the one writer of CSV, for a download and for that file) → sender
+- `service` (the main database of the hosted service) → access, dbconn, pay, plan, roles, sender, sqlfile, underway
 - `hosted` (the hosted service's own pages, an organization's limits between its two
   databases, and what goes on when nobody asks: the nightly round and the emails of
   organizations nobody opens) → access, auth, broadcaster, flash, handler, letter, oauth, orgs,
-  plan, ratelimit, roles, safe, sender, service, sqlfile, store, underway, urlsafe
+  pay, plan, ratelimit, roles, safe, sender, service, sqlfile, store, takeout, underway, urlsafe
 - `store` → access, dbconn, plan, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
 - `screen` → sender · `config` → screen, sender, sqlfile, urlsafe · `broadcaster` → letter, store, underway
 - `mcpserver` → access, plan, redact, roles, screen, store
 - `auth` → access, store · `webhook` → sender, store · `mail` → letter, sender, store · `ratelimit` → underway · `underway` → safe, sender
 - `backup` → dbconn, sqlfile
 - `letter` → sender
+- `stripepay` (alone knows Stripe, and alone imports its library; decision record 0007) → pay.
+  `hosted` declares the interface it fills (`Till`), and `hosted.go` and `cli` make it
 - `flash`, `oauth`, `plan` (what a plan of the hosted service allows), `redact`, `roles`, `safe`, `sender`, `sqlfile` and `urlsafe` import nothing from `internal/`
+- `pay` → plan (for the number of days a held message may be kept, which both judge)
 
 `backup` used to import `store`, for the one parameter of a restore, which called
 methods on it. Naming those in an interface `backup` declares itself dropped the
@@ -289,7 +296,7 @@ diagram claimed `mail` for two rounds because nobody did, and it claimed
   statement on any of them. Handlers never touch `db.Query`. A handler that needs
   data needs a method.
 - **What only the hosted service has stands apart** (decision 0006). An install
-  runs nothing of `internal/service`, `internal/orgs` or `internal/hosted`; `cli`
+  runs nothing of `internal/service`, `internal/orgs`, `internal/takeout` or `internal/hosted`; `cli`
   imports the first two for the commands that are there when `HOSTED_DIR` is set, and
   of the rest only `hosted.go` and `internal/hosted` import them. Its rules are kept by the database (constraints
   and triggers in `service/schema.go`), and the sentence a person reads is made
@@ -376,8 +383,8 @@ The signal is duplicated *shape*, not duplicated text.
 
 ## 4. Go rules
 
-**Dependencies — only these five.** They are the direct block in `go.mod`;
-everything else there is transitive. Adding a sixth is a discussion. One more
+**Dependencies — only these six.** They are the direct block in `go.mod`;
+everything else there is transitive. Adding a seventh is a discussion. One more
 stands in that block for tests only (owner, 2026-12-24): `modernc.org/libc`, which
 `internal/dbfail` needs for a disk that is slow, and which the driver brings along
 anyway. Nothing of the program imports it.
@@ -388,6 +395,7 @@ modernc.org/sqlite               (pure Go — the build is CGO_ENABLED=0)
 golang.org/x/crypto
 github.com/google/uuid
 github.com/modelcontextprotocol/go-sdk
+github.com/stripe/stripe-go       (in internal/stripepay alone)
 ```
 
 The fifth was a discussion, and this paragraph is its record. The MCP server in
@@ -405,6 +413,10 @@ dependency became seven transitive ones. All are pure Go, so `CGO_ENABLED=0`
 still holds and the binary is still one file with no runtime dependency, which
 was the constraint this rule exists to protect. Nothing else in the project may
 import it: it is reached only through `internal/mcpserver`.
+
+The sixth is Stripe's own library (owner, 2026-12-24, decision record 0007): this
+is money, and the protocol is not ours. It adds about 2.5 MB to the program.
+Only `internal/stripepay` imports it.
 
 **Errors.** Wrap with context: `fmt.Errorf("descriptive context: %w", err)`.
 Never `_` an error on a path where the result is shown to someone — a discarded
@@ -658,8 +670,9 @@ one gives the "Something went wrong" page. Icons come from the `{{template "icon
 
 **Shared parts.** A screen is built from the parts in `templates/parts.html`
 (`page-head`, `notice`, `empty`, `field`, `person`, `number`, `code`, `pager`,
-`message-fields`, `reasons`, `field-tick`, `question`, `styles`, `bare-start`/`bare-end`; `dict` passes them their values), the part
-classes (`card`, `list`, `btn`, `tag`, `message`, `side-panel`, `bar`, `tabs`)
+`message-fields`, `reasons`, `field-tick`, `plan-has`, `extra-rows`, `question`, `styles`, `bare-start`/`bare-end`; `dict` passes them their values), the part
+classes (`card`, `list`, `btn`, `tag`, `message`, `side-panel`, `bar`, `tabs`, `when`,
+`lines`)
 and the layout classes `stack`, `cluster` and `split`. When two things could be
 one part, they are one. A screen that needs a part that is not there is a design
 question, not a new class.
@@ -783,7 +796,11 @@ internal/
   orgs/                  the databases of the organizations: opened, kept, closed
   hosted/                the hosted service's own pages (sign up, verify, reset, another
                          email, their letters) and an organization's limits
+  takeout/               everything of an organization as one zip
   plan/                  what a plan of the hosted service allows
+  pay/                   the words of paying: what is sold, bought and paid
+  stripepay/             the calls to Stripe and its news; stripetest/ is a
+                         Stripe for tests, used by tests only
   roles/                 what each role may do in an organization
   auth/ flash/           sessions, one-time messages
   screen/                the hold/accept decision; implementation sealed
@@ -808,7 +825,7 @@ templates/               html/template, embedded
 static/                  app.css, app.js, fonts — embedded
 docs/                    index.html (GitHub Pages), design/specs/, screenshots/
 planning/                how the next version is planned and built
-scripts/                 build-icons.sh, changelog.sh, go-test.sh, cover.sh
+scripts/                 build-icons.sh, changelog.sh, go-test.sh, go-part.sh, test-log.sh, cover.sh
 .claude/                 the workflow: skills, agents, hooks, gates
 ```
 

@@ -92,7 +92,7 @@ func TestSigningInAgainBeginsNoCountAnew(t *testing.T) { // ORG-AC7
 	}
 	inAndOut()
 	for range 4 {
-		v.signsIn(known, theirs)
+		v.signsIn(known, theirs).saysAll(t, "ORG-AC7", wrongOne)
 		inAndOut()
 	}
 	if a := v.signsIn(known, theirs); a.status == http.StatusTooManyRequests {

@@ -41,8 +41,7 @@ func TestTheServiceTellsItsOwnersOfALimit(t *testing.T) { // ORG-AC24, ORG-R13
 func TestTheServiceSendsNoEmailThatAPlanDoesNotHave(t *testing.T) { // ORG-AC25, ORG-R16
 	t.Parallel()
 	h, box, said := goesOut(t, 100)
-	no := false
-	h.allows(plan.Change{Notices: &no, WaitlistMail: &no})
+	h.allows(plan.Change{Emails: number(0)})
 	h.holdsFor(1)
 	ada := h.as(h.ada, h.acme)
 	thanked(t, "a message", writes(t, h, 1, "/f/f1", chrome, "message=zz-new"))

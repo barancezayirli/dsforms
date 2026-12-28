@@ -19,7 +19,6 @@ func TestAnotherEmailCountsOnceItsLinkWasUsed(t *testing.T) { // ORG-AC6
 	v := h.as(h.ada, h.acme)
 	page := must(t, v.get(v.root+"/admin/account"), http.StatusOK)
 	page.saysAll(t, "ORG-AC6", "We send a link to the new address first.")
-	page.saysNone(t, "ORG-AC6", "Delete")
 	if f := page.buttonOf("Change email"); f == nil || f.values.Get(f.fields["Email"]) != h.ada.Username || f.fields["Current password"] == "" {
 		t.Fatalf("ORG-AC6 the page has no form with the email there is, and the current password: %+v", f)
 	}
@@ -104,7 +103,7 @@ func TestALinkForAnotherEmailInAnotherBrowser(t *testing.T) { // ORG-AC34, ORG-A
 			t.Fatalf("ORG-AC34 with %s the password is not asked for: %.300s", who, page.reads())
 		}
 		for _, password := range []typing{{"Password": theirs}, {"Password": ""}, nil} {
-			v.lands(v.press(page, "Use the new address", password))
+			v.lands(v.press(page, "Use the new address", password)).saysAll(t, "ORG-AC34 with "+who, "This is not the password.")
 		}
 		if h.people() != accounts {
 			t.Fatalf("ORG-AC34 with %s a wrong password changed an account", who)

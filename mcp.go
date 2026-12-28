@@ -61,7 +61,7 @@ func mountMCP(r *chi.Mux, d serverDeps, base handler.Base) {
 	// open organization, most of which no agent asks; an install builds them as it starts.
 	agents := sync.OnceValue(func() http.Handler {
 		return mcpserver.New(tools, version, mcpserver.Options{IncludeIPs: d.cfg.MCPIncludeIPs, Everyone: d.everyone, Limits: d.limits,
-			SaysHidden: d.people != nil, Marks: marksOf(d.member), Answering: answeringOf(d.member)}).Handler()
+			SaysHidden: d.people != nil, HiddenMore: hiddenMoreOf(d.member), Marks: marksOf(d.member), Answering: answeringOf(d.member)}).Handler()
 	})
 	if d.people == nil {
 		agents()
@@ -300,18 +300,33 @@ func verifyMCPToken(st tokenStore, guard *ratelimit.LoginGuard, whoIs func(userI
 	}
 }
 
+// changesThePlan says whether whoever made the token of r may change the plan.
+func changesThePlan(r *http.Request) bool {
+	info := mcpauth.TokenInfoFromContext(r.Context())
+	if info == nil {
+		return false
+	}
+	who, _ := info.Extra[mcpserver.RoleKey].(roles.Who)
+	return who.Can(roles.ChangePlan)
+}
+
 // planOfAgents answers an agent of an organization whose plan has none: with 403, as its
 // token is good, and it works again with the plan. A plan that can't be read lets no agent
 // in.
 func planOfAgents(plan handler.AgentsPlan) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			switch in, _, err := plan.Agents(); {
+			switch in, more, err := plan.Agents(); {
 			case err != nil:
 				log.Printf("mcp: the plan: %v", err)
 				http.Error(w, errTokensUnread.Error(), http.StatusServiceUnavailable)
 			case !in:
-				http.Error(w, handler.AgentsNotInPlan, http.StatusForbidden)
+				said := handler.AgentsNotInPlan
+				asking := handler.Asking{More: more, Changes: changesThePlan(r)}
+				if what := asking.ForAgent(more.Plans.Agents); what != "" {
+					said += " " + what
+				}
+				http.Error(w, said, http.StatusForbidden)
 			default:
 				next.ServeHTTP(w, r)
 			}

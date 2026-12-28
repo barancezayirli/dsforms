@@ -1,0 +1,298 @@
+Commit d81408ec. The built program, hosted, on an empty folder filled by the browser tests' helper, with the made-up Stripe and its clock (made-up plans). Chromium. Each page as text, with the top bar and the tab; pictures are the files of the same name (-phone 390 wide, -dark).
+Looked at again at 2cc1b5a5 (merged into phase-3/qa-last): every state of plan.extra but the one without a card.
+
+=== extra.add-nocard
+url: /o/<organization>/admin/plan/extras/prod_…
+tab: Add email — Formward
+bar: System | Plan | ⌘K
+Add email
+Extra
+Email, 5,000 a month
+Every month
+$7.00, tax included
+Today
+$4.50, for the days left this month
+Next payment
+February 1, 2027
+
+You type your card on the page of Stripe, our payment service, which may show the sum in your own currency. The receipt comes from Link, a part of Stripe, which sells Formward for us.
+
+Go on to payment
+Cancel
+
+=== extra.off
+url: /o/<organization>/admin/plan
+tab: Plan — Formward
+bar: System | Plan | ⌘K
+Plan
+
+⁨Boxworks⁩ is on the Second plan plan.
+
+Next payment on February 1, 2027.
+
+What you use
+
+Counts start again on February 1.
+
+Submissions this month
+0 of 10,000
+Forms
+8 of 20
+Users
+5 of 10
+Extras
+
+Added to any plan. Add or stop one at any time.
+
+Email
+Emails about new messages, and emails to your waitlists. 5,000 emails for $7.00 a month.
+Add
+Second plan
+20 forms
+: included
+10 users
+: included
+10,000 submissions a month
+: included
+0 emails a month
+: not included
+Agents
+: included
+Change plan
+Payment and invoices
+
+=== extra.add
+url: /o/<organization>/admin/plan/extras/prod_…
+tab: Add email — Formward
+bar: System | Plan | ⌘K
+Add email
+Extra
+Email, 5,000 a month
+Every month
+$7.00, tax included
+Today
+$4.50, for the days left this month
+Next payment
+February 1, 2027, $18.00 in all
+Card
+Visa ending in 4242
+Add and pay $4.50
+Cancel
+
+=== extra.added
+url: /o/<organization>/admin/plan
+tab: Plan — Formward
+bar: System | Plan | ⌘K
+Email is on. New messages are sent to the address of each form.
+Plan
+
+⁨Boxworks⁩ is on the Second plan plan.
+
+Next payment on February 1, 2027.
+
+What you use
+
+Counts start again on February 1.
+
+Submissions this month
+0 of 10,000
+Forms
+8 of 20
+Users
+5 of 10
+Emails this month
+0 of 5,000
+Extras
+
+Added to any plan. Add or stop one at any time.
+
+Email on
+5,000 emails for $7.00 a month.
+Stop
+Second plan
+20 forms
+: included
+10 users
+: included
+10,000 submissions a month
+: included
+0 emails a month
+: not included
+Agents
+: included
+Change plan
+Payment and invoices
+
+=== extra.on
+url: /o/<organization>/admin/plan
+tab: Plan — Formward
+bar: System | Plan | ⌘K
+Plan
+
+⁨Boxworks⁩ is on the Second plan plan.
+
+Next payment on February 1, 2027.
+
+What you use
+
+Counts start again on February 1.
+
+Submissions this month
+0 of 10,000
+Forms
+8 of 20
+Users
+5 of 10
+Emails this month
+1,240 of 5,000
+Extras
+
+Added to any plan. Add or stop one at any time.
+
+Email on
+5,000 emails for $7.00 a month.
+Stop
+Second plan
+20 forms
+: included
+10 users
+: included
+10,000 submissions a month
+: included
+0 emails a month
+: not included
+Agents
+: included
+Change plan
+Payment and invoices
+
+=== extra.stop
+url: /o/<organization>/admin/plan
+tab: Plan — Formward
+bar: System | Plan | ⌘K
+Plan
+
+⁨Boxworks⁩ is on the Second plan plan.
+
+Next payment on February 1, 2027.
+
+What you use
+
+Counts start again on February 1.
+
+Submissions this month
+0 of 10,000
+Forms
+8 of 20
+Users
+5 of 10
+Emails this month
+1,240 of 5,000
+Extras
+
+Added to any plan. Add or stop one at any time.
+
+Email on
+5,000 emails for $7.00 a month.
+Stop
+Second plan
+20 forms
+: included
+10 users
+: included
+10,000 submissions a month
+: included
+0 emails a month
+: not included
+Agents
+: included
+Change plan
+Payment and invoices
+
+=== extra.ending
+url: /o/<organization>/admin/plan
+tab: Plan — Formward
+bar: System | Plan | ⌘K
+Plan
+
+⁨Boxworks⁩ is on the Second plan plan.
+
+Next payment on February 1, 2027.
+
+What you use
+
+Counts start again on February 1.
+
+Submissions this month
+0 of 10,000
+Forms
+8 of 20
+Users
+5 of 10
+Emails this month
+1,240 of 5,000
+Extras
+
+Added to any plan. Add or stop one at any time.
+
+Email until January 31
+5,000 emails for $7.00 a month.
+Keep it
+Second plan
+20 forms
+: included
+10 users
+: included
+10,000 submissions a month
+: included
+0 emails a month
+: not included
+Agents
+: included
+Change plan
+Payment and invoices
+
+=== extra.over
+url: /o/<organization>/admin/plan
+tab: Plan — Formward
+bar: System | Plan | ⌘K
+Plan
+
+⁨Boxworks⁩ is on the Second plan plan.
+
+Next payment on February 1, 2027.
+
+The 5,000 emails of January are used. New messages still arrive in the inbox. Emails start again on February 1.
+What you use
+
+Counts start again on February 1.
+
+Submissions this month
+0 of 10,000
+Forms
+8 of 20
+Users
+5 of 10
+Emails this month
+5,000 of 5,000
+Extras
+
+Added to any plan. Add or stop one at any time.
+
+Email on
+5,000 emails for $7.00 a month.
+Stop
+Second plan
+20 forms
+: included
+10 users
+: included
+10,000 submissions a month
+: included
+0 emails a month
+: not included
+Agents
+: included
+Change plan
+Payment and invoices
+

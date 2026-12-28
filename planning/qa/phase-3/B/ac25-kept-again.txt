@@ -1,0 +1,26 @@
+AC25: after Keep the plan
+/o/c8b4255a-fab4-48b7-84b6-db200439ff39/admin/plan/payment
+
+Payment and invoices
+Team plan and Email, $18.00 every month.
+Invoices
+Date	Amount	
+State
+	
+File
+January 12, 2027	$4.50	paid	
+PDF
+January 12, 2027	$7.07	paid	
+PDF
+Payment
+Card
+Visa ending in 4242
+Next payment
+February 1, 2027
+Receipts to
+eve@example.com
+Change on the payment page
+To pay with another card, choose it there for the plan and save.
+Cancel
+You keep the plan and its extras until January 31.
+Cancel the plan

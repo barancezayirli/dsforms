@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
@@ -49,7 +50,7 @@ const (
 // its notification unsent, and a notice reading "Restored to  as unread."
 func (h *QuarantineHandler) heldWith(id string, forms map[string]store.Form) outcome {
 	failed := func(result outcome, logLine string) outcome {
-		log.Printf("quarantine: restore %s: %s", id, logLine)
+		log.Printf("quarantine: restore %s: %s", logline.ID(id), logLine)
 		return result
 	}
 	sub, err := h.Store.GetHeldSubmission(id)
@@ -101,7 +102,8 @@ func (h *QuarantineHandler) release(ids []string, forms map[string]store.Form) (
 	h.Limits.Counted()
 	telling := NewTelling(h.Limits.Now, Telling{Work: h.Work, Log: "quarantine: restore", Notifier: h.Notifier,
 		Webhook: h.Webhook, Notes: h.Store, Hosted: h.Hosted, Tries: store.SendTries})
-	chat, leftOut := false, false
+	chat := false
+	var emails []owedEmail
 	for _, sub := range out.In {
 		form, ok := forms[sub.FormID]
 		if !ok {
@@ -111,19 +113,37 @@ func (h *QuarantineHandler) release(ids []string, forms map[string]store.Form) (
 		// sends again what failed; the hosted service has its night.
 		owed := telling.Owed(form, sub)
 		for _, one := range owed {
-			switch {
-			case one.Kind != emailKind:
+			if one.Kind == emailKind {
+				emails = append(emails, owedEmail{form.EmailTo, sub.CreatedAt})
+			} else {
 				chat = true
-			case !emailGoes(h.Consents, form.EmailTo, sub.CreatedAt):
-				leftOut = true
 			}
 		}
 		send = append(send, owed...)
 	}
-	if chat || !leftOut {
+	if chat || h.emailsPromised(emails...) {
 		promised = len(send)
 	}
 	return out, send, promised, nil
+}
+
+// owedEmail is an email that a message given back has still to be told by: where it goes, and
+// when the message came.
+type owedEmail struct {
+	to   string
+	came time.Time
+}
+
+// emailsPromised says whether a page may say that all of these are on their way, before "Not
+// spam" and after it: each goes to whoever it is addressed to, the plan has emails, and as
+// many of the month are left.
+func (h *QuarantineHandler) emailsPromised(all ...owedEmail) bool {
+	for _, one := range all {
+		if !emailGoes(h.Consents, one.to, one.came) {
+			return false
+		}
+	}
+	return h.emailsLeft(len(all))
 }
 
 // sendLater sends what was given back: the emails one after another, and beside
@@ -268,12 +288,15 @@ func (h *QuarantineHandler) restoreAll(w http.ResponseWriter, ids []string) {
 // Day is a day as a sentence has it, "January 2", in UTC.
 func Day(t time.Time) string { return t.UTC().Format(day) }
 
+// FullDay is Day with its year.
+func FullDay(t time.Time) string { return t.UTC().Format(day + ", 2006") }
+
 // DaySince is Day with its year, where that is not the year it is now.
 func DaySince(t, now time.Time) string {
 	if t.UTC().Year() == now.UTC().Year() {
 		return Day(t)
 	}
-	return t.UTC().Format(day + ", 2006")
+	return FullDay(t)
 }
 
 const day = "January 2"
@@ -381,7 +404,7 @@ func (h *QuarantineHandler) Report(w http.ResponseWriter, r *http.Request) {
 			h.NotFound(w, r)
 			return
 		}
-		h.Broke(w, fmt.Errorf("quarantine: report %s: %w", id, err))
+		h.Broke(w, fmt.Errorf("quarantine: report %s: %w", logline.ID(id), err))
 		return
 	}
 	signals, err := h.Store.SubmissionSignals(id)

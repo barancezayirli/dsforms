@@ -168,3 +168,44 @@ func TestTwoTabsAreToldOnce(t *testing.T) { // ORG-AC20
 		t.Errorf("ORG-AC20 two tabs of one person are told of %d, want 2 in one of them", told)
 	}
 }
+
+// TestHowManyWereLetInSince, into all forms together, whoever let them in and whoever was told:
+// none of before, and sign-ups are no messages.
+func TestHowManyWereLetInSince(t *testing.T) { // PAY-AC7, PAY-AC8
+	t.Parallel()
+	w := inMemoryBox(t)
+	at := func(day int) time.Time { return time.Date(2027, 3, day, 12, 0, 0, 0, time.UTC) }
+	in := func(form, list string, many, on int) {
+		t.Helper()
+		if err := w.write("note", func(tx *sql.Tx) error { return noteCameIn(tx, form, list, many, at(on)) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	since := func(day, want int) {
+		t.Helper()
+		if n, err := w.LetInSince(at(day)); err != nil || n != want {
+			t.Errorf("PAY-AC7 since March %d %d were let in, %v; want %d", day, n, err, want)
+		}
+	}
+	since(1, 0)
+	in("f1", "", 5, 2)
+	in("f2", "", 2, 4)
+	in("f1", "", 1, 6)
+	in("", "w1", 9, 6)
+	since(1, 8)
+	since(2, 8) // what came in at that very moment counts
+	since(3, 3)
+	since(5, 1)
+	since(7, 0)
+
+	if _, err := w.DB().Exec("UPDATE forms SET came_in = 'zz' WHERE id = 'f2'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.LetInSince(at(1)); err == nil {
+		t.Error("where the news of a form can't be read, want the error")
+	}
+	w.Close()
+	if _, err := w.LetInSince(at(1)); err == nil {
+		t.Error("with no database none were let in, want the error")
+	}
+}

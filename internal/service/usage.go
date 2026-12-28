@@ -100,10 +100,11 @@ func (m *Main) Usage(organization string) (plan.Usage, error) {
 	var u plan.Usage
 	err := m.db.QueryRow(`SELECT
 		(`+formsThere+`),
-		COALESCE(t.accepted, 0), COALESCE(t.held, 0)
+		COALESCE(t.accepted, 0), COALESCE(t.held, 0), COALESCE(n.emails, 0)
 		FROM organizations o LEFT JOIN usage t ON t.organization_id = o.id AND t.month = ?
+		LEFT JOIN emails_used n ON n.organization_id = o.id AND n.month = ?
 		WHERE o.id = ?`,
-		organization, AForm, plan.Month(now), organization).Scan(&u.Forms, &u.Messages, &u.Held)
+		organization, AForm, plan.Month(now), plan.Month(now), organization).Scan(&u.Forms, &u.Messages, &u.Held, &u.Emails)
 	if err == nil {
 		u.Users, err = m.people(m.db.QueryRow, organization, "")
 	}

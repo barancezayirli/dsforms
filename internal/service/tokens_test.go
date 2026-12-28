@@ -26,7 +26,7 @@ type office struct {
 func anOffice(t *testing.T) office {
 	t.Helper()
 	w := newWorld(t)
-	w.plan(small, settings(30, 40, 50, 14, true, true, true))
+	w.plan(small, settings(30, 40, 50, 14, 60, true))
 	o := office{world: w, people: map[string]access.User{}, raw: map[string][2]string{}, of: map[string][2]string{},
 		role: map[string]service.Role{"ada": service.Owner, "omar": service.Owner, "ben": service.Admin, "eve": service.Admin, "mia": service.Member, "jon": service.Member}}
 	for name := range o.role {

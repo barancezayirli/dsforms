@@ -316,7 +316,7 @@ func TestTheExampleCodeCarriesTheLandingPage(t *testing.T) { // GRD-AC26
 	}
 }
 
-// wrongForms are what can't be saved, each with the reason today's page gives.
+// wrongForms are what can't be saved, each with the reason the page gives.
 var wrongForms = []struct{ name, field, value, says string }{
 	{"no name", "name", "", "Form name is required."},
 	{"a name of spaces", "name", "   ", "Form name is required."},
@@ -324,6 +324,8 @@ var wrongForms = []struct{ name, field, value, says string }{
 	{"a landing page that is no web address", "redirect", "shop.example/thanks", "Redirect must be a full http(s) URL or a path starting with /."},
 	{"a landing page that is a script", "redirect", "javascript:alert(1)", "Redirect must be a full http(s) URL or a path starting with /."},
 	{"a chat address that is no web address", "webhook_url", "ftp://hooks.example/x", "Webhook URL must use http or https."},
+	{"two notify addresses", "email_to", "a@x.example,b@x.example", oneAddress},
+	{"a notify address that is none", "email_to", "sales", oneAddress},
 }
 
 // typed is what a person filled in: something of their own in every field, and
@@ -437,6 +439,7 @@ func TestSettingsSavedUnchangedStayTheSame(t *testing.T) { // GRD-AC26 (owner, 2
 		"the strictest":                {Name: "Contact", SpamThreshold: 1},
 		"spaces around the name":       {Name: "  Contact  "},
 		"the most lenient":             {Name: "Contact", SpamThreshold: 20},
+		"an address with a name to it": {Name: "Contact", EmailTo: "Ops <ops@example.com>"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

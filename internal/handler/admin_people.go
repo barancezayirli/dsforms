@@ -17,7 +17,7 @@ type MenuPlace struct {
 func MoreBox(icon, title, text, contact string) map[string]any {
 	box := map[string]any{"Kind": "info", "Icon": icon, "Title": title, "Text": text}
 	if contact != "" {
-		box["Link"], box["LinkText"], box["Button"] = "mailto:"+contact, "Ask us for more", true
+		box["Link"], box["LinkText"], box["Button"] = "mailto:"+contact, askUs, true
 	}
 	return box
 }
@@ -44,6 +44,32 @@ type OrganizationData struct {
 	Ask    Question // before leaving
 	Mistakes
 	Error string
+
+	Tabs       bool       // whoever looks has the tab "Data" beside this one
+	OnlyOwners []string   // who can export everything, for one who is told and can't
+	Export     *ExportBox // the tab "Data" is shown in place of the settings
+
+	Deletes bool       // the tab "Data" leads to deleting the organization
+	Delete  *DeleteBox // the question before deleting it lies over the page
+}
+
+// DeleteBox asks before an organization is deleted for good.
+type DeleteBox struct {
+	Root  string
+	Name  string // of the organization, which is typed
+	Title string
+	Label string   // of the field for the name
+	Goes  []string // what goes with it, one line each
+	Rest  string   // what becomes of what is paid and left over, "" for nothing
+	Paid  string   // why it can't be deleted yet, "" where it can
+	Mistakes
+}
+
+// ExportBox is the file with everything of an organization.
+type ExportBox struct {
+	Making      string // what is said while one is made
+	Failed      bool
+	File, About string // of the one that is there, "" for none
 }
 
 // PersonRow is one member on members.html.

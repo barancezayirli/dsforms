@@ -77,23 +77,19 @@ func TestTheSettingsSayThatEmailsAreNotInThePlan(t *testing.T) { // ORG-AC25, OR
 	for _, role := range []roles.Role{roles.Owner, roles.Admin} {
 		in.member(p, role)
 		for path, one := range map[string]struct {
-			off   *bool // what the plan lacks
-			other *bool
 			keeps []string
 			field string
 		}{
-			"/admin/forms/f1/edit":     {&p.noNotices, &p.noWaitlistMail, []string{`value="sales@example.com"`}, `name="email_to"`},
-			"/admin/forms/new":         {&p.noNotices, &p.noWaitlistMail, nil, `name="email_to"`},
-			"/admin/waitlists/w1/edit": {&p.noWaitlistMail, &p.noNotices, []string{`value="You are in"`, "Thank you.</textarea>"}, `name="confirm_subject"`},
-			"/admin/waitlists/new":     {&p.noWaitlistMail, &p.noNotices, nil, `name="confirm_subject"`},
+			"/admin/forms/f1/edit":     {[]string{`value="sales@example.com"`}, `name="email_to"`},
+			"/admin/forms/new":         {nil, `name="email_to"`},
+			"/admin/waitlists/w1/edit": {[]string{`value="You are in"`, "Thank you.</textarea>"}, `name="confirm_subject"`},
+			"/admin/waitlists/new":     {nil, `name="confirm_subject"`},
 		} {
-			p.noNotices, p.noWaitlistMail = false, false
-			*one.other = true
+			p.noEmails = false
 			if a := in.get(path); a.code != 200 || strings.Contains(a.words, notInYourPlan) {
 				t.Errorf("ORG-AC25 to %s %s is answered %d, and speaks of emails that the plan has: %v", role, path, a.code, strings.Contains(a.words, notInYourPlan))
 			}
-			p.noNotices, p.noWaitlistMail = false, false
-			*one.off = true
+			p.noEmails = true
 			a := in.get(path)
 			a.asksAbout(t, "to "+string(role)+" "+path, role == roles.Owner)
 			for _, kept := range append(one.keeps, one.field) {
@@ -114,7 +110,7 @@ func TestTheSettingsSayThatEmailsAreNotInThePlan(t *testing.T) { // ORG-AC25, OR
 		}
 	}
 
-	p.noNotices, p.noWaitlistMail = true, true
+	p.noEmails = true
 	if a := in.post("/admin/forms/f1/edit", url.Values{"name": {"Contact"}, "email_to": {"help@example.com"}, "spam_threshold": {"6"}}); a.code != 302 {
 		t.Errorf("ORG-AC25 another address is answered %d, want it saved: %.300q", a.code, a.words)
 	}
@@ -133,7 +129,7 @@ func TestTheSettingsSayThatEmailsAreNotInThePlan(t *testing.T) { // ORG-AC25, OR
 func TestAPlanThatCantBeReadIsNotSaidToHaveNoEmails(t *testing.T) { // ORG-AC25, E15
 	t.Parallel()
 	in, _ := newFilled(t)
-	p := &aPlan{now: time.Now(), forms: 5, noNotices: true, noWaitlistMail: true, broken: "in force"}
+	p := &aPlan{now: time.Now(), forms: 5, noEmails: true, broken: "in force"}
 	in.member(p, roles.Owner)
 	for _, path := range []string{"/admin/forms/f1/edit", "/admin/waitlists/w1/edit"} {
 		a := in.get(path)
@@ -152,7 +148,7 @@ func TestAPlanThatCantBeReadIsNotSaidToHaveNoEmails(t *testing.T) { // ORG-AC25,
 func TestThePageToWriteToAWaitlistWithoutEmails(t *testing.T) { // ORG-AC25, ORG-R15, waitlist.write.plan
 	t.Parallel()
 	in, _ := newFilled(t) // three people are on w1, none on w2
-	p := &aPlan{now: time.Now(), forms: 5, noWaitlistMail: true}
+	p := &aPlan{now: time.Now(), forms: 5, noEmails: true}
 	const at = "/admin/waitlists/w1/broadcast"
 	for _, role := range []roles.Role{roles.Owner, roles.Admin} {
 		in.member(p, role)
@@ -188,7 +184,7 @@ func TestAnEmailThatIsPostedWithoutEmailsInThePlan(t *testing.T) { // ORG-AC25, 
 		t.Fatal(err)
 	}
 	mail := url.Values{"subject": {"Doors open"}, "body": {"Come in, all of you."}, "people": {"3"}}
-	p.noWaitlistMail = true
+	p.noEmails = true
 	for range 2 { // and pressed again
 		a := in.post("/admin/waitlists/w1/broadcast", mail)
 		a.asksAbout(t, "the answer", true, "3 people on this list")
@@ -199,7 +195,7 @@ func TestAnEmailThatIsPostedWithoutEmailsInThePlan(t *testing.T) { // ORG-AC25, 
 	if now, err := in.s.ListBroadcasts("w1"); err != nil || len(now) != len(had) {
 		t.Errorf("ORG-AC25 %d emails were queued on a plan without them (%v)", len(now)-len(had), err)
 	}
-	p.noWaitlistMail = false
+	p.noEmails = false
 	if a := in.post("/admin/waitlists/w1/broadcast", mail); a.code != 302 {
 		t.Errorf("ORG-AC25 with emails back it is answered %d: %.300q", a.code, a.words)
 	}
@@ -225,7 +221,7 @@ func TestAnEmailThatIsHeldUpByThePlanSaysSo(t *testing.T) { // ORG-AC25
 	if a := in.get("/admin/waitlists/w1/broadcasts/b2"); !under.MatchString(a.words) || strings.Contains(a.words, notInYourPlan) {
 		t.Errorf("ORG-AC25 with emails in the plan the page of one under way says %q", a.words)
 	}
-	p.noWaitlistMail = true
+	p.noEmails = true
 	a := in.get("/admin/waitlists/w1/broadcasts/b2")
 	a.asksAbout(t, "the page of an email that stopped", true, "1 of 3 people got it")
 	if !regexp.MustCompile(`(?i)goes on by itself`).MatchString(a.words) || under.MatchString(a.words) || regexp.MustCompile(`(?i)\bfailed after|\b[1-9] failed`).MatchString(a.words) {
@@ -245,14 +241,88 @@ func TestAnEmailThatIsHeldUpByThePlanSaysSo(t *testing.T) { // ORG-AC25
 	}
 }
 
+// TestAnEmailThatStoppedForTheMonthSaysSo: the emails are in the plan, and all of the month are
+// used. The page says how many got it, why it stopped and when it goes on, and speaks of no
+// failure and of no plan without emails.
+func TestAnEmailThatStoppedForTheMonthSaysSo(t *testing.T) { // PAY-AC19, PAY-R18, design E15
+	t.Parallel()
+	in, _ := newFilled(t)
+	if _, err := in.s.BroadcastToWaitlist(store.Broadcast{ID: "b2", WaitlistID: "w1", Subject: "Doors open", Body: "Come in."}, nil); err != nil {
+		t.Fatal(err)
+	}
+	first, err := in.s.NextPendingDeliveries(1)
+	if err != nil || len(first) != 1 {
+		t.Fatal(first, err)
+	}
+	if err := in.s.MarkDeliverySent(first[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	p := &aPlan{now: time.Date(2027, time.March, 31, 22, 0, 0, 0, time.UTC), forms: 5, usedEmails: 9}
+	under := regexp.MustCompile(`(?i)\bsending\b|you can leave this page`)
+	for _, role := range []roles.Role{roles.Owner, roles.Admin} {
+		in.member(p, role)
+		p.usedEmails = 9
+		if a := in.get("/admin/waitlists/w1/broadcasts/b2"); !under.MatchString(a.words) || strings.Contains(a.words, "are used") {
+			t.Errorf("PAY-AC19 to %s with an email left the page of one under way says %q", role, a.words)
+		}
+		p.usedEmails = 10
+		a := in.get("/admin/waitlists/w1/broadcasts/b2")
+		for _, want := range []string{"The 10 emails of March are used", "1 of 3 people got it", "goes on by itself", "April 1"} {
+			if n := strings.Count(plainWords(a.words), want); n != 1 {
+				t.Errorf("PAY-AC19 to %s the page of an email that stopped says %q %d times, want once: %q", role, want, n, plainWords(a.words))
+			}
+		}
+		if found := regexp.MustCompile(`(?i)not in your plan|\bfailed after|\b[1-9] failed`).FindString(a.words); found != "" || under.MatchString(a.words) {
+			t.Errorf("PAY-AC19 to %s the page of an email that stopped says %q", role, a.words)
+		}
+		if words := in.get("/admin/waitlists/w1/broadcast").words; under.MatchString(words) || !strings.Contains(words, "1 of 3 sent · stopped") {
+			t.Errorf("PAY-AC19 to %s the list of what was sent says %q; want of the one that 1 of 3 is sent and it stopped", role, words)
+		}
+		// One that is through has nothing to go on with.
+		if a := in.get("/admin/waitlists/w1/broadcasts/b1"); strings.Contains(a.words, "are used") || strings.Contains(a.words, "goes on") {
+			t.Errorf("PAY-AC19 to %s the page of an email that is through says %q", role, a.words)
+		}
+	}
+	p.broken = "room"
+	if a := in.get("/admin/waitlists/w1/broadcasts/b2"); a.code != 200 || strings.Contains(a.words, "are used") || !admits.MatchString(a.words) {
+		t.Errorf("design E16 where the count can't be read the page is answered %d: %q; want word that something is missing, and nothing claimed", a.code, a.words)
+	}
+}
+
+// TestAnEmailCanBeWrittenWhenTheMonthIsUsedUp: it waits, as one that stopped, and the page says so
+// before it is typed. The settings are as they always are.
+func TestAnEmailCanBeWrittenWhenTheMonthIsUsedUp(t *testing.T) { // PAY-AC19, PAY-R18, design E15
+	t.Parallel()
+	in, _ := newFilled(t)
+	p := &aPlan{now: time.Date(2027, time.March, 31, 22, 0, 0, 0, time.UTC), forms: 5, usedEmails: 10}
+	in.member(p, roles.Owner)
+	const at = "/admin/waitlists/w1/broadcast"
+	a := in.get(at)
+	if !strings.Contains(a.body, `name="subject"`) || !strings.Contains(plainWords(a.words), "The 10 emails of March are used") || !strings.Contains(a.words, "April 1") {
+		t.Errorf("PAY-AC19 the page to write to a waitlist says %q; want its form, that the emails of March are used, and that it goes out from April 1 on", plainWords(a.words))
+	}
+	if a := in.post(at, url.Values{"subject": {"Doors open"}, "body": {"Come in, all of you."}, "people": {"3"}}); a.code != 302 {
+		t.Errorf("PAY-AC19 an email that is written then is answered %d, want it taken: %.300q", a.code, a.words)
+	}
+	var waits int
+	if err := in.s.DB().QueryRow("SELECT count(*) FROM deliveries d JOIN broadcasts b ON b.id = d.broadcast_id WHERE b.subject = 'Doors open' AND d.status = 'pending'").Scan(&waits); err != nil || waits != 3 {
+		t.Errorf("PAY-AC19 of the email that was written %d wait (%v), want 3", waits, err)
+	}
+	for _, path := range []string{"/admin/forms/f1/edit", "/admin/forms/new", "/admin/waitlists/w1/edit", "/admin/waitlists/new", at} {
+		if a := in.get(path); a.code != 200 || strings.Contains(a.words, notInYourPlan) {
+			t.Errorf("PAY-R18 with the month used up %s is answered %d and says that emails are not in the plan: %.400q", path, a.code, a.words)
+		}
+	}
+}
+
 // toNobody is a mail server that is there and is given nothing.
 type toNobody struct{}
 
 func (toNobody) SendNotification(store.Form, store.Submission) error { return nil }
 
-// TestAHeldMessagePromisesNoEmailThatIsNotInThePlan: giving it back tells the chat alone, or
-// nobody.
-func TestAHeldMessagePromisesNoEmailThatIsNotInThePlan(t *testing.T) { // ORG-AC25, ORG-R16
+// TestAHeldMessagePromisesNoEmailThatIsNotInThePlan, nor one of a month that has none left:
+// giving it back tells the chat alone, or nobody.
+func TestAHeldMessagePromisesNoEmailThatIsNotInThePlan(t *testing.T) { // ORG-AC25, ORG-R16, PAY-AC18
 	t.Parallel()
 	in, _ := newFilled(t) // h1 is held in f2, which has no chat
 	in.quarantine.Notifier, in.quarantine.Webhook = toNobody{}, &noopWebhookSender{}
@@ -265,7 +335,11 @@ func TestAHeldMessagePromisesNoEmailThatIsNotInThePlan(t *testing.T) { // ORG-AC
 	if a := in.get("/admin/quarantine?sel=h1"); !strings.Contains(a.words, sends) {
 		t.Fatalf("with emails in the plan the open message doesn't say that it %s: %q", sends, a.words)
 	}
-	p.noNotices = true
+	p.usedEmails = 10
+	if a := in.get("/admin/quarantine?sel=h1"); strings.Contains(a.words, sends) {
+		t.Errorf("PAY-AC18 with all emails of the month used the open message says that it %s", sends)
+	}
+	p.noEmails, p.usedEmails = true, 0
 	if a := in.get("/admin/quarantine?sel=h1"); strings.Contains(a.words, sends) {
 		t.Errorf("ORG-AC25 without emails in the plan the open message says that it %s", sends)
 	}
@@ -380,7 +454,7 @@ func TestTheWordsOfAConfirmationDoNotContradictTheBox(t *testing.T) { // ORG-AC2
 	p := &aPlan{now: time.Now(), forms: 5}
 	in.member(p, roles.Owner)
 	asBefore("with emails in the plan")
-	p.noWaitlistMail = true
+	p.noEmails = true
 	for _, path := range paths {
 		if a := in.get(path); strings.Contains(a.words, gets) || !strings.Contains(a.words, notInYourPlan) || !strings.Contains(a.words, "Confirmation email") {
 			t.Errorf("ORG-AC25 %s says %q beside the box: %v; want the box alone", path, gets, strings.Contains(a.words, gets))
@@ -400,7 +474,7 @@ func TestTheBoxStandsAloneWhereNoMailServerIsSetEither(t *testing.T) { // ORG-AC
 	if a := in.get(at); !strings.Contains(a.words, off) {
 		t.Fatalf("without a mail server the page doesn't say so: %q", a.words)
 	}
-	p.noWaitlistMail = true
+	p.noEmails = true
 	if a := in.get(at); strings.Contains(a.words, off) || !strings.Contains(a.words, notInYourPlan) {
 		t.Errorf("ORG-AC25 on a plan without emails the page says %q", a.words)
 	}

@@ -32,6 +32,10 @@ import (
 var (
 	patient = &build{name: "patient", set: map[string]string{"stopWithin": "1m"}}
 	hasty   = &build{name: "hasty", set: map[string]string{"stopWithin": "500ms"}}
+	// Cuts emails off as soon, and has more time than it needs to write down what became of them.
+	// In the second that the others have for it a busy computer may not get there: the program then
+	// ends as it is to, with the data in the log beside the file.
+	cutting = &build{name: "cutting", set: map[string]string{"stopWithin": "500ms", "recordWithin": "1m"}}
 	late    = &build{name: "late", set: map[string]string{"stopWithin": "500ms", "recordWithin": "2s"}} // less than a webhook is waited for
 	reading = &build{name: "reading", set: map[string]string{"stopWithin": "1m", "pieceWithin": "1500ms"}}
 	// Each of these has one short time and the others as they are, so that whatever a test wants
@@ -166,7 +170,7 @@ func (p *program) ends(t *testing.T) string {
 	}
 	for _, left := range []string{"-wal", "-shm"} {
 		if _, err := os.Stat(p.data(newData) + left); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("F7 the data file was not closed: %s is beside it (%v)", newData+left, err)
+			t.Errorf("F7 the data file was not closed: %s is beside it (%v). It said:\n%s", newData+left, err, said)
 		}
 	}
 	return said

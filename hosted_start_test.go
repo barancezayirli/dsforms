@@ -132,7 +132,7 @@ func TestTheServiceStartsInAnEmptyFolder(t *testing.T) { // ORG-AC29, ORG-AC16, 
 	if _, err := os.Stat(p.data("service.db")); err != nil {
 		t.Errorf("ORG-AC29 the main database is not kept: %v", err)
 	}
-	p.command(t, "plan", "set", "small", "name=Small", "forms=3", "users=2", "messages=70", "held-days=9", "notices=yes", "waitlist-mail=no", "agents=yes")
+	p.command(t, "plan", "set", "small", "name=Small", "forms=3", "users=2", "messages=70", "held-days=9", "emails=40", "agents=yes")
 	p.start(t) // and once more on what is there now
 	if lines := saysHowToOpen(p.logged()); len(lines) != 0 {
 		t.Errorf("ORG-AC16 a start with a first plan says %q", lines)

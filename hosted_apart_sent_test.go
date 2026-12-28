@@ -46,8 +46,7 @@ func (d *dayOfOne) its(messages int) {
 	d.h.t.Helper()
 	c := plan.Change{Messages: &messages}
 	if d.quiet {
-		no := false
-		c.Notices, c.WaitlistMail = &no, &no
+		c.Emails = number(0)
 	}
 	d.h.except(d.id, c)
 }
@@ -195,8 +194,7 @@ func goesOutOfOneAlone(t *testing.T, quiet string) {
 		d.guard.Lookup, d.guard.Connect = chat.Lookup, chat.Connect
 		d.guard.Here = func() ([]net.Addr, error) { return nil, nil }
 		if quiet != "" { // before the start, or what it owes since before is sent at once
-			no := false
-			lasts, err := plan.NewException(plan.Change{Notices: &no, WaitlistMail: &no}, time.Now().AddDate(1, 0, 0))
+			lasts, err := plan.NewException(plan.Change{Emails: number(0)}, time.Now().AddDate(1, 0, 0))
 			if err == nil {
 				id := value(t, d.main.DB(), "SELECT id FROM organizations WHERE instr(name, ?) > 0", quiet)
 				err = d.main.SetException(service.Exception{Organization: id, Exception: lasts, Why: "a test"})

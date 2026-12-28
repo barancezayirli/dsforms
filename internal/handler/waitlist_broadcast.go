@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -38,6 +39,10 @@ type broadcastNewData struct {
 	// form, and beside what was typed where that was refused.
 	MailBox map[string]any
 	Refused bool
+	// UsedBox says that the emails of the month are used: what is written waits.
+	UsedBox map[string]any
+	// Later is asked before sending where not all get it now; "" where they do.
+	Later string
 	mistakes
 }
 
@@ -83,8 +88,16 @@ func (h *WaitlistHandler) compose(w http.ResponseWriter, r *http.Request, wl sto
 		log.Printf("broadcast page: list broadcasts %s: %v", wl.ID, err)
 	}
 	data.Broadcasts, data.BroadcastsUnread = past, err != nil
-	box, degraded := h.noEmail(r, hasWaitlistMail, toWriteTo(data.EntryCount))
+	box, degraded := h.noEmailOr(r, toWriteTo(data.EntryCount), toWriteToAdded(data.EntryCount))
 	data.MailBox = box
+	data.Later = h.later(data.EntryCount)
+	if box == nil {
+		var unsure bool
+		data.UsedBox, unsure = h.usedUp(r, func(again string) string {
+			return "What you write now waits, and goes out from " + again + ", or sooner with more emails."
+		})
+		degraded = degraded || unsure
+	}
 	data.Degraded = data.Degraded || degraded || err != nil || !data.RecipientCountKnown
 	return data
 }
@@ -107,7 +120,7 @@ func (h *WaitlistHandler) CreateBroadcast(w http.ResponseWriter, r *http.Request
 
 	// Refused before anything is judged: nothing is queued, and what was typed stays. A
 	// plan that can't be read refuses nothing: the sender holds it until it can.
-	if box, _ := h.noEmail(r, hasWaitlistMail, ""); box != nil {
+	if box, _ := h.noEmail(r, ""); box != nil {
 		data := h.compose(w, r, wl, subject, body)
 		data.Refused = true
 		h.Render(w, "broadcast_new.html", data)
@@ -148,11 +161,12 @@ func (h *WaitlistHandler) CreateBroadcast(w http.ResponseWriter, r *http.Request
 	case errors.Is(err, store.ErrCountChanged):
 		data := h.compose(w, r, wl, subject, body)
 		data.EntryCount, data.RecipientCountKnown = figure(n), true
+		data.Later = h.later(data.EntryCount)
 		data.Error = "Nothing was sent: the number of people has changed. It would go to " + Counted(n, "person", "people") + " now."
 		h.Render(w, "broadcast_new.html", data)
 		return
 	case err != nil:
-		h.notSent(w, r, wl, subject, body, fmt.Errorf("broadcast create %s: %w", id, err))
+		h.notSent(w, r, wl, subject, body, fmt.Errorf("broadcast create %s: %w", logline.ID(id), err))
 		return
 	}
 
@@ -190,7 +204,7 @@ type broadcastDetailData struct {
 	NotSent     []store.Delivery
 	// NotSentUnread says that who it did not reach can't be read.
 	NotSentUnread bool
-	// MailBox says that the plan holds up an email that is on its way.
+	// MailBox says that the plan, or the month's number, holds up an email that is on its way.
 	MailBox map[string]any
 }
 
@@ -344,7 +358,7 @@ func (h *WaitlistHandler) BroadcastDetail(w http.ResponseWriter, r *http.Request
 		h.NotFound(w, r)
 		return
 	case err != nil:
-		h.Broke(w, fmt.Errorf("broadcast detail %s: %w", bid, err))
+		h.Broke(w, fmt.Errorf("broadcast detail %s: %w", logline.ID(bid), err))
 		return
 	}
 
@@ -353,7 +367,14 @@ func (h *WaitlistHandler) BroadcastDetail(w http.ResponseWriter, r *http.Request
 		Waitlist: wl, Broadcast: sum, Tries: h.Tries,
 	}
 	if sum.IsSending() && sum.Total > 0 {
-		box, degraded := h.noEmail(r, hasWaitlistMail, stoppedAt(sum.Sent, sum.Total))
+		box, degraded := h.noEmail(r, stoppedAt(sum.Sent, sum.Total, "when email is in your plan again"))
+		if box == nil {
+			var unsure bool
+			box, unsure = h.usedUp(r, func(again string) string {
+				return stoppedAt(sum.Sent, sum.Total, "on "+again+", or sooner with more emails")
+			})
+			degraded = degraded || unsure
+		}
 		data.MailBox, data.Degraded = box, data.Degraded || degraded
 	}
 	if sum.Failed > 0 {

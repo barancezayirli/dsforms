@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/sender"
@@ -134,7 +135,7 @@ func (h heldRow) Rules() []string {
 			continue
 		}
 		seen[sig.Check] = true
-		out = append(out, RuleLabel(sig.Check))
+		out = append(out, screen.RuleLabel(sig.Check))
 	}
 	return out
 }
@@ -380,7 +381,7 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrSubmissionGone):
 			gone = true
 		case err != nil:
-			h.Broke(w, fmt.Errorf("quarantine: get %s: %w", wanted, err))
+			h.Broke(w, fmt.Errorf("quarantine: get %s: %w", logline.ID(wanted), err))
 			return
 		default:
 			row := h.row(reasons, sub, names)
@@ -472,12 +473,7 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 				data.Degraded = true
 			}
 			email, chat := owes(h.Notifier, h.Webhook, form, selected.Submission)
-			// No email is promised that the plan does not have.
-			if email && !isNil(h.Plan) {
-				may, err := h.Plan.InForce()
-				email = logged("quarantine: the plan", err) || may.Notices
-			}
-			email = email && emailGoes(h.Consents, form.EmailTo, selected.CreatedAt)
+			email = email && h.emailsPromised(owedEmail{form.EmailTo, selected.CreatedAt})
 			selected.Sends = err == nil && (email || chat)
 		}
 		// The meter never reads as full at the threshold itself: a submission

@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"cmp"
 	"log"
 	"maps"
 	"net/http"
@@ -38,6 +39,22 @@ type PlanAsked interface {
 type Asking struct {
 	More         // whom to ask, and for which organization
 	Changes bool // may change the plan: an owner, who has the button
+	// button is what the button to Plans.At says, "" for SeePlans.
+	button string
+}
+
+// AddEmail is the button that leads to where more emails are added.
+const AddEmail = "Add email"
+
+// ForEmail is who meets a limit of emails. Where emails can be added to the plan that they
+// have, the button leads there; but once those of a month are spent, or nearly, and a plan has
+// more of them, it leads to the plans.
+func (a Asking) ForEmail(spent bool) (of Asking, helps bool) {
+	if a.Plans.AddEmail == "" || spent && a.Plans.Emails {
+		return a, a.Plans.Emails
+	}
+	a.Plans.At, a.button = a.Plans.AddEmail, AddEmail
+	return a, true
 }
 
 // asking is whoever sent r, as somebody who meets a limit. Where whom to ask can't be read,
@@ -68,6 +85,47 @@ func (b *Base) noRoom(r *http.Request, limit plan.Limit) (map[string]any, error)
 // mostNamed is how many owners a box names, before it counts the rest.
 const mostNamed = 3
 
+// What a limit's button says, and what whoever can't change the plan is told of who can. Each
+// is written here alone: pages, emails and agents read it.
+const (
+	SeePlans  = "See plans"
+	askUs     = "Ask us for more"
+	canChange = " can change the plan."
+)
+
+// Way is where the button of whoever may change the plan leads from a limit, and what it says:
+// the plans, where helps says that one that is sold has more of it, and else an email to us.
+// Both are "" for no button.
+func (a Asking) Way(helps bool) (words, to string) {
+	switch {
+	case !a.Changes:
+	case helps && a.Plans.At != "":
+		return cmp.Or(a.button, SeePlans), a.Plans.At
+	case a.Mail() != "":
+		return askUs, a.Mail()
+	}
+	return "", ""
+}
+
+// ForAgent is what an agent is told after the words of a limit, and "" where no plan that is
+// sold has more of it. It holds no address.
+func (a Asking) ForAgent(helps bool) string {
+	if !helps || a.Plans.At == "" {
+		return ""
+	}
+	if a.Changes {
+		return SeePlans + " on the plan page of this organization, in the app, shows a plan with more."
+	}
+	var out strings.Builder
+	for _, piece := range a.WhoChanges() {
+		if piece.Strong {
+			piece.Text = Isolate(piece.Text)
+		}
+		out.WriteString(piece.Text)
+	}
+	return out.String()
+}
+
 // Mail is where the button of whoever may change the plan leads: an email about their
 // organization. It is "" for anybody else, and where there is no address to write to.
 func (a Asking) Mail() string {
@@ -83,33 +141,42 @@ func (a Asking) Mail() string {
 
 // Whom is the sentence that tells anybody else which owner to ask: nil for whoever may
 // change the plan, and where no owner is known.
-func (a Asking) Whom() []Piece {
+func (a Asking) Whom() []Piece { return a.owners("Ask ", " or ", ", an owner,", " for more.") }
+
+// WhoChanges is Whom where owners change the plan themselves.
+func (a Asking) WhoChanges() []Piece { return a.owners("", " and ", ", the owners,", canChange) }
+
+func (a Asking) owners(before, last, several, after string) []Piece {
 	if a.Changes || len(a.Owners) == 0 {
 		return nil
 	}
-	words := named(a.Owners, " or ")
+	words := named(a.Owners, last)
 	if len(a.Owners) > mostNamed {
 		words = append(named(a.Owners[:mostNamed], ", "), Piece{Text: " and " + sender.Count(len(a.Owners)-mostNamed) + " more"})
 	}
 	who := ", the owner,"
 	if len(a.Owners) > 1 {
-		who = ", an owner,"
+		who = several
 	}
-	return append(append([]Piece{{Text: "Ask "}}, words...), Piece{Text: who + " for more."})
+	if before != "" {
+		words = append([]Piece{{Text: before}}, words...)
+	}
+	return append(words, Piece{Text: who + after})
 }
 
-// box is the one shape: a title, what still works, and whom to ask. Whoever may change the
-// plan has the button; anybody else is told which owner to ask.
-func (a Asking) box(icon, title, still string) map[string]any {
-	contact := ""
-	if a.Changes {
-		contact = a.Contact
+// Box is the one shape: a title, what still works, and where to get more. helps says that a
+// plan that is sold has more of it. Whoever may change the plan has the button; anybody else is
+// told which owner to ask, or who can change the plan.
+func (a Asking) Box(helps bool, icon, title, still string) map[string]any {
+	box := MoreBox(icon, title, still, "")
+	if words, to := a.Way(helps); to != "" {
+		box["Link"], box["LinkText"], box["Button"] = to, words, true
 	}
-	box := MoreBox(icon, title, still, contact)
-	if link := a.Mail(); link != "" {
-		box["Link"] = link
+	words := a.Whom()
+	if helps && a.Plans.At != "" {
+		words = a.WhoChanges()
 	}
-	if words := a.Whom(); words != nil {
+	if words != nil {
 		if still != "" {
 			box["Text"] = still + " "
 		} else {
@@ -145,11 +212,11 @@ func (a Asking) Reached(room plan.Room) map[string]any {
 		if room.Used > 0 {
 			still = "The forms you have keep working."
 		}
-		return a.box("tray", uses+used+" "+noun(room.Of, "form", "forms"), still)
+		return a.Box(a.Plans.Forms, "tray", uses+used+" "+noun(room.Of, "form", "forms"), still)
 	case plan.Users:
-		return a.box("users", uses+used+" "+noun(room.Of, "user", "users"), "No place is free for another one. The people you have keep their place.")
+		return a.Box(a.Plans.Users, "users", uses+used+" "+noun(room.Of, "user", "users"), "No place is free for another one. The people you have keep their place.")
 	case plan.Messages:
-		return a.box("envelope", used+" "+noun(room.Of, "submission", "submissions")+" this month", "New messages are kept for a month.")
+		return a.Box(a.Plans.Messages, "envelope", used+" "+noun(room.Of, "submission", "submissions")+" this month", "New messages are kept for a month.")
 	case plan.Held:
 		// Said in place of each message that can't be read: Hidden.
 		return nil
@@ -167,7 +234,7 @@ func (a Asking) Hidden(month time.Time, held, days int) map[string]any {
 			". Later ones are kept for " + Counted(days, "day", "days") + ", but only their score is shown. " +
 			`"Not spam" moves it to the inbox if a place is left this month. If not, it waits.`
 	}
-	return a.box("lock-key", "Text and sender are hidden", why)
+	return a.Box(a.Plans.Messages, "lock-key", "Text and sender are hidden", why)
 }
 
 // Released is what became of held messages that were given back with no room for all of them.
@@ -186,7 +253,7 @@ func (a Asking) Released(r Released) map[string]any {
 	until := Day(r.Until)
 	if r.In > 0 {
 		title := Counted(r.In, "message", "messages") + " moved to the inbox, " + sender.Count(r.Waiting) + " " + noun(r.Waiting, "waits", "wait") + " for room"
-		return a.box(clockIcon, title, tookPlaces(r, month)+stillWaits(r)+" kept until "+until+".")
+		return a.Box(a.Plans.Messages, clockIcon, title, tookPlaces(r, month)+stillWaits(r)+" kept until "+until+".")
 	}
 	title, it, kept := "This message waits for room", "It is", "it is kept until "+until+" and moves"
 	if r.Waiting > 1 {
@@ -202,7 +269,7 @@ func (a Asking) Released(r Released) map[string]any {
 	default:
 		why += "But " + a.organization() + " used " + usedUp(month, r.Used, r.Of) + ", so " + kept
 	}
-	return a.box(clockIcon, title, why+" to the inbox when there is more room.")
+	return a.Box(a.Plans.Messages, clockIcon, title, why+" to the inbox when there is more room.")
 }
 
 // tookPlaces is the sentence about those that took the last places of month, "" for none:
@@ -391,7 +458,7 @@ func (a Asking) Waits(w WaitingNow) map[string]any {
 	default:
 		said = append(said, "The first is deleted on "+Day(first)+".")
 	}
-	return a.box(icon, title, strings.Join(said, " "))
+	return a.Box(a.Plans.Messages, icon, title, strings.Join(said, " "))
 }
 
 // becomes is what happens to all that wait once there is room. mail says that the emails
@@ -451,9 +518,19 @@ func (b *Base) Waiting(r *http.Request, tallyOf func(month string) (store.Tally,
 	return b.waits(r, tallyOf, days, nil)
 }
 
+// WaitingFor is Waiting for a page that has worked out already who meets the limit.
+func (b *Base) WaitingFor(a Asking, tallyOf func(month string) (store.Tally, error), days []store.WaitingDay) (map[string]any, bool) {
+	return b.waitsOf(func() (Asking, error) { return a, nil }, tallyOf, days, nil)
+}
+
 // waits is the box of days for whoever sent r, or nil where none wait, and whether all that
 // it says could be read. tallyOf is what a month counted, of the organization's own file. mail says by the plan whether an email that was missed is sent.
 func (b *Base) waits(r *http.Request, tallyOf func(month string) (store.Tally, error), days []store.WaitingDay, mail func(plan.InForce) bool) (map[string]any, bool) {
+	return b.waitsOf(func() (Asking, error) { return b.asking(r) }, tallyOf, days, mail)
+}
+
+// waitsOf is waits, with who meets the limit asked for only where something waits.
+func (b *Base) waitsOf(asking func() (Asking, error), tallyOf func(month string) (store.Tally, error), days []store.WaitingDay, mail func(plan.InForce) bool) (map[string]any, bool) {
 	if len(days) == 0 || isNil(b.Plan) {
 		return nil, true
 	}
@@ -462,7 +539,7 @@ func (b *Base) waits(r *http.Request, tallyOf func(month string) (store.Tally, e
 	whole := !logged("waiting: the plan", err)
 	if whole {
 		if mail != nil {
-			w.Mail = mail(may)
+			w.Mail = mail(may) && b.emailsLeft(1)
 		}
 		months := map[string]bool{}
 		for _, day := range days {
@@ -477,7 +554,7 @@ func (b *Base) waits(r *http.Request, tallyOf func(month string) (store.Tally, e
 			w.Rooms[month] = may.Room(plan.Messages, plan.Usage{Messages: tally.Accepted})
 		}
 	}
-	a, err := b.asking(r)
+	a, err := asking()
 	whole = !logged("waiting: whom to ask", err) && whole
 	return a.Waits(w), whole
 }

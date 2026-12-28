@@ -78,15 +78,15 @@ var asksOfAnAddress = map[string]func(h *hosted, email string) []answer{
 	},
 	"signing up, and signing in with that password": func(h *hosted, email string) []answer {
 		v := h.browser()
-		v.signsUp(email, theirs)
+		up := v.signsUp(email, theirs)
 		first := v.signsIn(email, theirs)
-		return []answer{first, v.lands(first)}
+		return []answer{up, first, v.lands(first)}
 	},
 	"signing up, and signing in with that password in another browser": func(h *hosted, email string) []answer {
-		h.browser().signsUp(email, theirs)
+		up := h.browser().signsUp(email, theirs)
 		v := h.browser()
 		first := v.signsIn(email, theirs)
-		return []answer{first, v.lands(first)}
+		return []answer{up, first, v.lands(first)}
 	},
 	"another email": func(h *hosted, email string) []answer {
 		v := h.as(h.mia, h.box)
@@ -98,13 +98,20 @@ var asksOfAnAddress = map[string]func(h *hosted, email string) []answer{
 // alike asks for each kind of address, and fails when an answer says which it is.
 func alike(t *testing.T, item string, h *hosted, ask func(h *hosted, email string) []answer) {
 	t.Helper()
+	alikeAre(t, item, h, threeKinds, ask)
+}
+
+// alikeAre is alike for other addresses of one length, the last of them without an account.
+func alikeAre(t *testing.T, item string, h *hosted, kinds []string, ask func(h *hosted, email string) []answer) {
+	t.Helper()
+	unknown := kinds[len(kinds)-1]
 	all := map[string][]answer{}
-	for _, email := range threeKinds {
+	for _, email := range kinds {
 		for _, a := range ask(h, email) {
 			all[email] = append(all[email], told(a, email))
 		}
 	}
-	for _, email := range threeKinds[:2] {
+	for _, email := range kinds[:len(kinds)-1] {
 		if len(all[email]) != len(all[unknown]) {
 			t.Fatalf("%s: %s gets %d answers, an address without an account %d", item, email, len(all[email]), len(all[unknown]))
 		}
@@ -234,8 +241,8 @@ func TestEveryAddressTakesTheSameWork(t *testing.T) { // ORG-AC34, ORG-AC5
 		v := browser(200 + 2*i)
 		signs(v, email)
 		before := len(bcryptWork(t, work))
-		v.signsIn(email, theirs)
-		browser(201+2*i).signsIn(email, theirs)
+		_ = v.signsIn(email, theirs)
+		_ = browser(201+2*i).signsIn(email, theirs)
 		after[email] = bcryptWork(t, work)[before:]
 	}
 	if a := after[known]; !slices.Equal(a, after["fay@people.example"]) || len(a) == 0 {
@@ -243,11 +250,11 @@ func TestEveryAddressTakesTheSameWork(t *testing.T) { // ORG-AC34, ORG-AC5
 	}
 	for what, does := range map[string]func(v *visitor, email string){
 		"signing up": signs,
-		"signing in": func(v *visitor, email string) { v.signsIn(email, "a passphrase that is nobody's") },
+		"signing in": func(v *visitor, email string) { _ = v.signsIn(email, "a passphrase that is nobody's") },
 		// The sign-in after it comes when the other has been answered.
 		"a new password": func(v *visitor, email string) {
 			v.asksForReset(email)
-			v.signsIn(unknown, "a passphrase that is nobody's")
+			_ = v.signsIn(unknown, "a passphrase that is nobody's")
 		},
 	} {
 		took := map[string][]string{}
@@ -448,12 +455,12 @@ func TestNoSecretIsInTheLog(t *testing.T) { // ORG-AC34
 				does = typing{"New password": hers, "The same password again": hers}
 			}
 			h.settled()
-			v.post(link, url.Values{"password": {strings.Repeat("a", 3<<20)}}) // more than is read
+			must(t, v.post(link, url.Values{"password": {strings.Repeat("a", 3<<20)}}), http.StatusRequestEntityTooLarge) // more than is read
 			q.During(func(int) bool { return true }, func() {
-				v.get(link)
-				v.press(page, buttonFor[what], does)
-				h.browser().signsIn(known, theirPassphrase)
-				h.browser().asksForReset(known)
+				_ = v.get(link)
+				_ = v.press(page, buttonFor[what], does)
+				_ = h.browser().signsIn(known, theirPassphrase)
+				_ = h.browser().asksForReset(known)
 				h.settled()
 			})
 			if what == service.ResetPassword {

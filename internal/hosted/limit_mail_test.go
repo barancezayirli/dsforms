@@ -564,8 +564,7 @@ func TestOnlyTheOwnersOfThatMomentAreTold(t *testing.T) { // ORG-AC24
 func TestALimitIsToldOnAPlanWithoutEmails(t *testing.T) { // ORG-AC25, ORG-R16, ORG-AC24
 	t.Parallel()
 	f := ofLimits(t, 1)
-	no := false
-	f.excepts(0, plan.Change{Messages: number(9), Notices: &no, WaitlistMail: &no})
+	f.excepts(0, plan.Change{Messages: number(9), Emails: number(0)})
 	r := f.starts(setup{})
 	r.takes(0, some(1, 10)...)
 	f.toldOwners("ORG-AC25 on a plan without emails", append(toEach(oneLeft, "zz-ada"), toEach(oneWaiting, "zz-ada")...)...)

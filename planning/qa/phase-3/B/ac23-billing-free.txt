@@ -1,0 +1,8 @@
+AC23: first plan, nothing ever paid
+/o/4aff16b6-a237-4466-a920-166789f7b866/admin/plan/payment
+
+Payment and invoices
+⁨Acme⁩ is on the Small plan.
+Nothing to pay
+Invoices show here after you upgrade.
+See plans

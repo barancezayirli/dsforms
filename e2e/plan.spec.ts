@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { contrast } from './support/drawn.ts';
-import { expect, navigations, notAsked, ofThePlan, test as ofTheService, type Holds } from './support/hosted.ts';
+import { expect, navigations, notAsked, ofBilling, ofChanging, ofExtras, ofPaying, ofThePlan, test as ofTheService, type Holds } from './support/hosted.ts';
 import { place } from './support/menu.ts';
 import { main, notices, says } from './support/parts.ts';
 import { wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
@@ -12,7 +12,7 @@ import { wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
 const [ada, mia] = ['ada@example.com', 'mia@example.com'];
 const form = (n: number, more = {}) => ({ id: `acme-${n}`, name: `Acme ${n}`, ...more });
 const holds: Holds = {
-  limits: { forms: 5, users: 3, messages: 1000, waitlistMail: false },
+  limits: { forms: 5, users: 3, messages: 1000, emails: 0 },
   organizations: [
     { name: 'Acme', members: [{ email: ada, role: 'owner' }], forms: [form(1), form(2)],
       waitlists: [{ id: 'acme-list', name: 'Acme launch', people: ['one@acme.example'] }] },
@@ -57,7 +57,7 @@ test('ORG-R16, plan.usage.far: what is used and what the plan has, from the menu
   await says(page, '1 of 3, you');
   await expect(notices(page)).toHaveCount(0);
   expect((await bars(page)).map(({ full }) => full)).toEqual([0, 40, 33]);
-  await expect(main(page).getByRole('listitem').filter({ hasText: 'Emails to waitlists' })).toContainText('not included');
+  await expect(main(page).getByRole('listitem').filter({ hasText: '0 emails a month' })).toContainText('not included');
   await expect(main(page).getByRole('link', { name: 'Ask us for more' })).toHaveAttribute('href', 'mailto:hello@forms.example?subject=Acme');
   await expect(page.locator('body')).not.toContainText(/See plans|Agent skills|upgrade/i);
 });
@@ -99,7 +99,7 @@ test('ORG-AC17, plan.usage.exception: what was agreed is there at the next look,
   await page.reload();
   await says(page, '2 of 8');
   await expect(notices(page)).toHaveText([/8 forms instead of 5[\s\S]*1,200 submissions a month instead of 1,000[\s\S]*until [A-Z][a-z]+ \d+, 20\d\d/]);
-  await expect(main(page).getByText('extra', { exact: true })).toHaveCount(2);
+  await expect(main(page).getByText('agreed', { exact: true })).toHaveCount(2);
   expect(await page.content()).not.toContain('A reason for us alone');
   await other.reload();
   await says(other, '1 of 5');
@@ -129,10 +129,10 @@ test('GRD-R11: every sentence of the plan and its limits is come to', async ({ o
   await come(page, hosted.url, 2);
   await look();
   for (const path of ['/admin', '/admin/forms', '/admin/forms/acme-1', '/admin/forms/acme-1/edit', '/admin/quarantine', '/admin/rules', '/admin/tokens', '/admin/tokens/new', '/admin/waitlists/acme-list/broadcast']) await look(path); // while some wait
-  hosted.excepts('Acme', { forms: 8, users: 9, heldDays: 30, waitlistMail: true, notices: false, agents: false }, 20);
+  hosted.excepts('Acme', { forms: 8, users: 9, heldDays: 30, emails: 50, agents: false }, 20);
   await look();
   await look('/admin/tokens');
-  await look('/admin/waitlists/acme-list/broadcast'); // with emails to waitlists, the form
+  await look('/admin/waitlists/acme-list/broadcast'); // with emails, the form
   for (const invited of ['jon@example.com', 'kim@example.com']) { // one invite, and then two
     await page.goto(hosted.at('Acme', '/admin/members/invite'));
     await main(page).getByLabel('Email', { exact: true }).fill(invited);
@@ -149,7 +149,7 @@ test('GRD-R11: every sentence of the plan and its limits is come to', async ({ o
   ];
   for (const [file, all] of words) {
     expect.soft(all.length, `the words of ${file}`).toBeGreaterThan(0);
-    expect.soft(all.filter((one) => !seen.includes(one) && !(one in unseen)), `words of ${file} that were not seen`).toEqual([]);
+    expect.soft(all.filter((one) => !seen.includes(one) && !(one in unseen) && ![ofPaying, ofBilling, ofChanging, ofExtras].some((of) => of.partsOf['plan.html']!.says.includes(one))), `words of ${file} that were not seen`).toEqual([]);
   }
   const known = words.flatMap(([, all]) => all);
   expect.soft(Object.keys(unseen).filter((one) => !known.includes(one)), 'on the list of what is not seen, and said nowhere').toEqual([]);

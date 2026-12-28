@@ -286,7 +286,8 @@ func TestAnEmailGoesToTheAddressOnThePage(t *testing.T) {
 
 // F4-1: the dot at the end of a whole domain name is no part of the address that a
 // form tells of its messages: not where it is saved, on no page, and not for the mail
-// server. An older version saved it as it was typed.
+// server. An older version saved it as it was typed, also with a name; what is typed today is
+// the address alone, with the quotes that it needs.
 func TestAFormKeepsItsAddressWithoutTheDotAtTheEnd(t *testing.T) {
 	t.Parallel()
 	for typed, want := range map[string]struct{ text, address string }{
@@ -315,6 +316,10 @@ func TestAFormKeepsItsAddressWithoutTheDotAtTheEnd(t *testing.T) {
 		} {
 			t.Run(how+" "+typed, func(t *testing.T) {
 				t.Parallel()
+				want := want
+				if how != "a form of an older version" && !strings.HasPrefix(typed, `"`) {
+					want.text = want.address
+				}
 				r, s, box, _ := mailRouter(t)
 				owner := admin(t, r)
 				save(t, owner, s)

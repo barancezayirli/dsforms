@@ -1,0 +1,14 @@
+/o/a74e8e5d-7812-4017-a217-f6918533e1f2/admin/organization/delete
+
+Delete Kilo?
+This can't be undone. It deletes:
+1 form and 1 message
+A copy stays in our own backups until they are too old.
+The rest of the month you paid for is not paid back.
+Type Kilo to go on
+Delete everything
+Cancel
+Kilo
+You are the owner.
+General
+Data

@@ -24,6 +24,24 @@ The other settings of an install hold too, but for `DIGEST_TO`, which is left ou
 would send what every organization holds to one address. Agents need `MCP_ENABLED=true`, and a
 `BASE_URL` with `https://`.
 
+Payments through Stripe take two more, both or neither. Without them the service runs
+as before, with plans set by command.
+
+| Setting | What it is |
+|---|---|
+| `STRIPE_KEY` | Stripe's secret or restricted key: it starts with `sk_` or `rk_`, then `test_` or `live_` |
+| `STRIPE_WEBHOOK_SECRET` | The secret Stripe signs its news with: it starts with `whsec_` |
+
+With only one of them, a value that isn't such a key or secret, or a blank anywhere in
+one, the service does not start. It names the setting and never the value. With both,
+plans and extras are set up in Stripe ([Selling plans through Stripe](#selling-plans-through-stripe)).
+
+Once somebody pays, both settings have to stay. While an organization here has a
+subscription that hasn't ended, or something is still to be ended or paid back at Stripe,
+the service doesn't start without them: it says so, and how many organizations pay.
+Put them back. To try something on a copy, start from a folder without subscriptions,
+never from a copy of the live data.
+
 ## The first start
 
 New organizations get the plan that is marked as the first one. Until there is one, the
@@ -32,7 +50,7 @@ the plan, without a restart. The numbers here are made up:
 
 ```bash
 formward plan set start name=Start forms=5 users=3 messages=500 held-days=14 \
-  notices=yes waitlist-mail=no agents=yes first=yes
+  emails=200 agents=yes first=yes
 ```
 
 Run every command with the same settings as the service, inside the container for
@@ -45,8 +63,8 @@ formward plan list
 formward plan set <plan> <setting=value>...
 formward org list
 formward org plan <organization> <plan>
-formward org extra <organization> <setting=value>... until=<last day> why=<reason>
-formward org extra <organization> none
+formward org exception <organization> <setting=value>... until=<last day> why=<reason>
+formward org exception <organization> none
 ```
 
 | Setting | What it allows |
@@ -54,8 +72,7 @@ formward org extra <organization> none
 | `forms`, `users` | How many forms, and how many people with the invites that wait |
 | `messages` | How many messages and waitlist sign-ups in a month. Held ones don't count, and as many of them can be read |
 | `held-days` | How long a held message is kept |
-| `notices` | Emails about new messages (yes or no) |
-| `waitlist-mail` | Emails to the people on a waitlist (yes or no) |
+| `emails` | How many emails go out in a month, about new messages and to the people on a waitlist, each to one address |
 | `agents` | Access tokens and connected apps (yes or no) |
 
 - `plan set` changes only what it names. A new plan needs every setting but `first`.
@@ -63,8 +80,356 @@ formward org extra <organization> none
   what is there keeps working, and they can't add more.
 - What comes over the month's number is kept for a month and comes in when there is
   more room.
-- `org extra` gives one organization more, or less, up to and including a last day.
-  Its reason stands in `org list`.
+- `org exception` gives one organization more, or less, up to and including a last
+  day, in place of what its plan has. Its reason stands in `org list`.
+
+With [Stripe set up](#selling-plans-through-stripe), `plan set` and `org plan` are
+refused: plans are changed in Stripe. `org exception` stays.
+
+## Selling plans through Stripe
+
+The names, prices and limits of what you sell are set in Stripe, and Formward takes
+them over. Every number and price below is made up.
+
+### 1. A key
+
+Set `STRIPE_KEY` to a secret key, or to a
+[restricted key](https://docs.stripe.com/keys#limit-access). A restricted key needs
+these rights:
+
+- **to read** products, prices, charges, disputes, payment intents and the payments of
+  invoices;
+- **to write** customers and their balance, payment pages (Checkout sessions),
+  subscriptions and their schedules, invoices and invoice items, refunds, and the
+  customer portal, for which the program makes a setting of its own: the page where a
+  card is changed.
+
+It changes nothing in your products and prices. A restricted key has not been tried
+against Stripe: `formward plan check` shows only that products and prices can be read.
+Make a whole payment in test mode before you rely on one.
+
+Try everything with a key of Stripe's test mode first. News of the test mode is
+refused with a live key, and the other way round.
+
+### 2. The products
+
+In Stripe's Dashboard, make one product for each plan and each extra, with:
+
+- **a name**, as customers are to read it;
+- for every one that costs something, **a tax code** that
+  [Managed Payments takes](https://docs.stripe.com/payments/managed-payments), set in the
+  product's tax settings in the Dashboard. A free plan needs none;
+- **exactly one active price**, recurring each month, one whole sum, with **tax included**
+  ([tax behaviour](https://docs.stripe.com/tax/products-prices-tax-codes-tax-behavior)
+  "inclusive"), in the same currency as all your others;
+- **[metadata](https://docs.stripe.com/metadata)**, which are its settings. A product
+  without `formward` in it is left alone.
+
+For a plan:
+
+| Setting | Value |
+|---|---|
+| `formward` | `plan` |
+| `first` | `yes` on exactly one plan, which costs 0: new organizations get it. On the others leave it out, or `no` |
+| `place` | a number: the lower it is, the earlier the plan is listed. With the same place the cheaper one is first |
+| `forms`, `users` | how many forms and how many people |
+| `submissions` | how many messages and sign-ups in a month (`messages` in the commands) |
+| `held_days` | how long a held message is kept, up to 3650 |
+| `emails` | how many emails in a month |
+| `agents` | `yes` or `no` |
+
+A plan needs each of these but `first`. An extra has `formward` set to `extra`, a
+`place`, and one or more of `forms`, `users`, `submissions` and `emails`: what it adds.
+It costs more than nothing, and at least Stripe's smallest sum, as every plan beside
+the first does.
+
+For example, a first plan at 0 with `formward=plan`, `first=yes`, `place=1`,
+`forms=3`, `users=2`, `submissions=70`, `held_days=9`, `emails=0`, `agents=no`; a plan
+at 11 a month with `formward=plan`, `place=2`, `forms=13`, `users=12`,
+`submissions=170`, `held_days=19`, `emails=40`, `agents=yes`; and an extra at 7 a
+month with `formward=extra`, `place=1`, `emails=430`.
+
+A setting with another name, a number that is not a whole one (`1,000`, `1.5`,
+`unlimited`) or a value left empty is a mistake.
+
+**To change a price**, take two steps, as Stripe never changes one: first add the new
+price to the product, then archive the old one. In between the plan has two prices,
+which is a mistake, so the old one goes on being asked. You are written to only if it
+is still so a minute later.
+
+### 3. The address for news
+
+Add an [endpoint](https://docs.stripe.com/webhooks) in Stripe with the address
+`<BASE_URL>/stripe/news` and these
+[events](https://docs.stripe.com/api/events/types):
+
+- what you sell: `product.created`, `product.updated`, `product.deleted`,
+  `price.created`, `price.updated`, `price.deleted`
+- what your customers pay: `checkout.session.completed`,
+  `checkout.session.expired`, `customer.updated`, `customer.subscription.created`,
+  `customer.subscription.updated`, `customer.subscription.deleted`,
+  `customer.subscription.pending_update_applied`,
+  `customer.subscription.pending_update_expired`, `invoice.paid`,
+  `invoice.payment_failed`, `invoice.payment_action_required`, `invoice.voided`,
+  `charge.refunded`, `charge.dispute.created`, `charge.dispute.closed`
+
+Set
+`STRIPE_WEBHOOK_SECRET` to the signing secret Stripe shows for that endpoint. Stripe
+has to reach the address from the internet.
+
+### 4. Two settings of your Stripe account
+
+- **Switch on [Managed Payments](https://docs.stripe.com/payments/managed-payments).**
+  Stripe is then the seller, and it adds and pays the tax. Without it no payment page
+  opens.
+- **Switch off Stripe's own emails about failed payments.** Formward writes to the
+  owners itself and has the payment tried again when it says so. The program can't check
+  this setting.
+
+### 5. See that it is right
+
+```bash
+formward plan check
+```
+
+It reads Stripe and shows what would be sold, or every mistake with the product, the
+setting and the value. It changes nothing and needs no database. Where `HOSTED_DIR`
+has one, it also names a product that was sold as a plan and is an extra now, or the
+other way round.
+
+### What the service does with it
+
+- It reads the list when it starts, within a minute of Stripe's news, and each night.
+- **With one mistake nothing of the list is taken over**, also not what you changed
+  rightly: what is sold stays as it was, and one email goes to `CONTACT_EMAIL` for
+  each new mistake, once it is still there at a second look about a minute later.
+- While Stripe can't be reached, the list stays as it was.
+- A changed limit holds at once for everyone who has that plan. Nothing of theirs is
+  deleted. A changed price is for new customers.
+- A product you archive is no longer sold. Who has it keeps it, and its limits are
+  still read from it. Mistakes in an archived product don't count, so archiving a
+  wrong one is how to give it up.
+- Plans made with `plan set` before stay with whoever has them, and are not sold.
+
+### Choosing and paying
+
+An owner chooses a plan on the organization's plan page, with any extra, and pays on a
+payment page of Stripe. No card is typed into Formward.
+
+- The page before it names what is paid today, for the days left until the 1st, and
+  every month. A month is paid on the 1st at 10:00 UTC.
+- For one organization there is one payment page that can be paid. A new choice ends the
+  page that was open.
+- Back from the payment page the plan holds as soon as Stripe says so. Until then the
+  page says that the payment is being confirmed.
+- Where Stripe doesn't answer within ten seconds, no payment page opens, and the owner
+  can try again. All else goes on.
+
+### Another plan
+
+An owner who pays already changes the plan on the same page. The price says which way
+it goes.
+
+- A dearer plan begins at once, with the card that is known. The page names what is paid
+  today, for the days left until the 1st, and exactly that is taken. Where the bank says
+  no, nothing changes and nothing is owed. Where the bank wants the owner to confirm the
+  payment, a button leads to Stripe's page of it, and the plan begins once it is paid.
+- A plan that costs the same or less begins on the 1st, and nothing is paid today. Until
+  the month turns at 00:00 UTC, "Keep my plan" takes it back.
+- A plan that has no room for the forms or people of the organization can't be chosen.
+  The page says how many are to go. Nothing is deleted.
+- While a month is unpaid, no other plan can be chosen.
+- What was chosen is written down before Stripe is asked. A smaller plan, a
+  cancellation and a change of which only the answer was lost are finished after a stop:
+  one change, one payment. A bigger plan whose request never reached Stripe is not made
+  up for: nothing is paid, the plan stays as it was, and it can be chosen again.
+- An end that somebody set by hand at Stripe for a later month is not shown on the plan
+  page. "Cancel" moves it to the end of this month, and "Keep my plan" then takes it
+  away altogether.
+
+### What a customer pays
+
+- News is only a reason to ask Stripe how a subscription stands. The answer is what
+  counts: news that comes twice, late, in the wrong order or not at all does no harm.
+- A plan or an extra begins when Stripe says that it is paid, within a minute of the
+  news. Messages that waited for room go to the inbox then.
+- Each night Stripe's list of subscriptions is held against what is kept, so what never
+  came as news is found by the next morning.
+- A message that has waited for a month is deleted only once that night's list of
+  Stripe's subscriptions was read, and not for one that the list names and that
+  couldn't be read, nor where news of it came that nobody has looked at. It is kept
+  for another night, and after seven days of a list that couldn't be read you are
+  written to.
+- A smaller plan or an end that is set for the 1st begins at 00:00 UTC of it, also
+  while Stripe can't be reached. A month that Stripe hasn't charged for yet goes on.
+- Where one organization pays for two subscriptions, one stands: the one that is paid
+  and goes on, then one that is paid and ends, then one that is late. The others are
+  ended. Paid back, by the second, are the days that another one paid for and keeps,
+  and the days after the end. You are written to.
+- Where Stripe says that it doesn't have a subscription, nothing changes before a
+  night's comparison has found the same, an hour later or more, on an account that has
+  other subscriptions of yours. Where it says so of several organizations, or the
+  account has none of yours, you are written to instead: see that `STRIPE_KEY` is of
+  the right account.
+- A subscription of an organization that its owner deleted is ended, without paying
+  back. No other one is ended for having no organization here. For one with your plans
+  or extras you are written to: see that `HOSTED_DIR` is the right folder, and cancel
+  in Stripe what has no organization any more. What another business sells on the same
+  account is left alone.
+
+## After the sale
+
+What an owner does and what happens by itself, with [Stripe set
+up](#selling-plans-through-stripe). Only owners see and do any of it.
+
+### Extras
+
+An extra is added and stopped at any time. Added, it holds as soon as it is paid, and
+today only the days left in the month are paid. Stopped, it works until the month ends.
+On the first plan, where no card is known yet, adding one goes through the payment page.
+
+### Card and invoices
+
+The page "Payment and invoices" shows each invoice with its PDF, the card that is used
+and the next payment. The card is changed on a page of Stripe: it has to be chosen there
+for the plan and saved. Stripe's brand Link writes the receipts.
+
+### Cancel and keep
+
+Cancelling ends the plan and its extras with the month that was paid for. Until then "Keep
+the plan" takes it back. In the first hours of the 1st, before the month is paid, a
+cancel holds at once. Nothing is deleted: the organization is on the first plan.
+
+### A payment that fails
+
+- Nothing changes for 14 days. Each owner gets one email for that month, and every page
+  says it.
+- On day 7 the card is tried once more. "Fix payment" lets the owner change the card and
+  pay at once, or confirm the payment where the bank asks.
+- Paid within the 14 days, all stays as it was. Else the subscription is ended, the open
+  invoice is closed, and the organization is on the first plan without extras.
+
+You get no email about it.
+
+### Money paid back by hand
+
+Refunding in Stripe's Dashboard counts:
+
+- **A whole month** ends what it paid for, at once.
+- **The whole payment for a change** within the month (an extra, or a bigger plan) takes
+  back that change alone.
+- **A part** of either changes nothing.
+
+### A plan or an extra changed by hand
+
+Where you change somebody's subscription in Stripe's Dashboard, prorate from today, never from
+the first of the month. From an earlier day Stripe works out the whole month anew, the plan
+too, and what it adds for the next invoice looks like what Formward leaves when it takes a
+change back: if that happens in the same month, those lines are deleted, yours among them.
+
+### A dispute
+
+A payment that a customer disputes with their bank is treated as one that failed, and
+the owners get the email, the notice and the page saying that it is disputed.
+
+- **A month:** 14 days, then the first plan.
+- **A change alone:** after 14 days only that change goes, and the plan and extras from
+  before it stay. Where the month is disputed too, the month's rule holds.
+- **Won within the 14 days:** nothing changes.
+- **Lost:** what it paid for is gone at once.
+- **Won after the 14 days:** nothing comes back by itself, and the money stays with you.
+  The owner can choose it again. Give the money back in Stripe if that is right.
+
+### Emails to you
+
+They go to `CONTACT_EMAIL`, each once. Every organization is named by its id, which
+`formward org list` shows with its name.
+
+| Subject | What to do |
+|---|---|
+| Something to mend in Stripe | Mend the product it names; `formward plan check` says whether it is right |
+| Stripe doesn't sell a product | Give each product it names a tax code that Managed Payments takes, or see in the log what else Stripe refuses |
+| Stripe's list couldn't be read for a week | See that Stripe can be reached and that `STRIPE_KEY` is right; the log says what is wrong |
+| Stripe says that it has no such subscription | See that `STRIPE_KEY` is of the right account |
+| Subscriptions of organizations that are not there | Start the service on the right data folder; cancel in Stripe what has no organization any more |
+| A subscription that names no organization | End it in Stripe |
+| A subscription for nothing that is sold here | End it in Stripe, or give its product the settings |
+| A subscription was given to another organization | Nothing was changed at Stripe and nothing paid back: check there that this was meant |
+| A subscription that was left at Stripe | A deleted organization's customer pays for another one too: look at it in Stripe |
+| A second subscription was ended | Nothing: it says what was given back |
+| A payment for nobody | Where it says that nothing was paid back, decide in Stripe whether to do that |
+| Something is to be done by hand at Stripe | Do what it says in Stripe: Stripe refused it to the program, which doesn't ask again |
+| A change could not be made | The owner reads it on the page of the plan |
+| What was noted could not be put back | It is tried again until Stripe takes it or the owner chooses something else |
+| A change was noted a month late, A plan was not kept in time, An extra was not kept in time | Stripe was away over the 1st. Nothing is paid back by itself: decide whether to |
+
+## Emails of a month
+
+A plan's `emails` is how many go out in one calendar month (UTC): the emails about new
+messages, the confirmations of sign-ups and each email to a waitlist. The emails the
+service sends for itself (sign-up, password, invite, limits, the link that asks an
+address for its yes) are not counted.
+
+- With all of them used, new messages and sign-ups still arrive, and no email is sent
+  about them, also not later. Chat and webhook notices go on.
+- An email to a waitlist stops at the last one and goes on by itself in the next month,
+  or as soon as there are more.
+- The owners are written to when four fifths are used and when all are.
+- One that was surely not handed to the mail server is not counted.
+- A plan with `emails=0` sends none, and asks no address for its yes.
+
+A database from before gets 1,000 for each plan that had either of the two kinds of
+email, and 0 for one that had neither. Set your own number with `plan set`.
+
+## Everything of an organization as one file
+
+An owner can prepare it under Organization, Data: a zip of files that a spreadsheet
+opens, with the forms, messages, held messages, waitlists, sign-ups, filter rules,
+members and what was sent to waitlists. Of what waits, and of held messages over the
+plan, it has the numbers alone. Webhook addresses, passwords, tokens and connected apps
+are not in it.
+
+- It is made behind the page, two at a time in the whole service. Whoever asked gets an
+  email, and only an owner can download it.
+- It is there for seven days after the day it was made, in UTC.
+- The files are in `HOSTED_DIR/exports/`, for the account that runs the service alone.
+  No copy of the service has them: after a restore an owner prepares a new one.
+- A file needs as much free room as the organization's database takes, and 100 MB
+  beside it. With less the page says that it stopped.
+
+## Deleting an account
+
+Somebody deletes their own account on the page of their account, or on "Name your
+organization" when they are in none, with their password. The only owner of an
+organization has to make somebody else an owner first.
+
+- They leave every organization: their sign-ins, access tokens, connected apps, links
+  and the invites they sent end at once. The last account of the service can go too.
+- No message goes to their address from that moment. It is taken off the forms right
+  after, and at night where that failed.
+- The address can sign up again, as one that never had an account. An invite that
+  somebody else sent to it stays.
+- A copy of the service that was made before still has the account. Whoever puts the
+  whole service back from one brings it back with its password, memberships and
+  roles, and it has to be deleted again.
+- An export that was prepared before names them among the members until it goes,
+  seven days after the day it was made at the latest.
+
+## Deleting an organization
+
+An owner does it under Organization, Data, by typing its name. It can't be undone.
+Something paid that goes on has to be cancelled first; what is left of a paid month is
+not paid back.
+
+- From that moment nobody finds it: not its members, tokens or connected apps, not the
+  visitors of its forms, and not whoever has an invite.
+- Then its subscription is ended at Stripe, then its database and its export are
+  deleted, then its rows of the main database. A step that fails, or a stop, is taken up
+  again at the next start or night, with a line in the log.
+- Stripe keeps its invoices, as the law asks.
+- Copies that you made with `backup create` still have it until you remove them, and
+  `org restore` refuses it. Putting the whole service back from such a copy brings it
+  back.
 
 ## Organizations: copying the service and putting one back
 
@@ -86,8 +451,11 @@ others are copied, and each that failed is named with its reason) or a restore o
 an organization was cut off (the command names it: run that restore again first).
 An organization made while the copy ran may be missing, and the command names it.
 Only the account that ran the command can read the copy. No session, token,
-connected app, invite or link from an email is in it, but it does hold every
-submission, sign-up and password hash: treat it as the live data.
+connected app, invite or link from an email is in it, and nothing of the news
+Stripe sent. It does hold who each organization is at Stripe and what it has paid,
+so that Stripe can be asked after a restore, with the card's kind, brand and last
+four digits, and every submission, sign-up and password hash: treat it as the live
+data.
 
 ### Putting one organization back
 
@@ -102,6 +470,10 @@ alone. `formward org list` shows the ids. The service can be running.
   form comes back without one: the command names it, and its page says so.
 - Nothing that waited to be sent in the copy is sent: no email, webhook or chat
   notice. Nobody who has left the organization is written to.
+- An address on a form of the copy is taken off where it is neither a member's,
+  now or before, nor one from outside that was asked for its yes. So the address
+  of an account that was deleted since does not come back. The command says for
+  how many forms.
 - A large organization takes minutes. Its visitors are asked to come again
   meanwhile, and whoever reads it sees what was there before. Nobody else waits.
 - What was there before is copied into `BACKUP_LOCAL_DIR` first, and the command

@@ -114,6 +114,9 @@ func (m *Main) NewNoticeLink(organization, key string, until time.Time, again bo
 	var was keptLink
 	back := func() {}
 	err = m.write(func(tx *sql.Tx) error {
+		if err := stays(tx, organization); err != nil {
+			return err
+		}
 		a := NoticeAddress{}
 		if err := tx.QueryRow(ofTheOrganization, organization, key).Scan(&a.Own); err != nil {
 			return err

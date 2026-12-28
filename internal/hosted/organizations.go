@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"mime"
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/flash"
@@ -30,6 +32,9 @@ type Organization struct {
 	Accounts *Accounts
 	Main     *service.Main
 	Store    *store.Store // the organization's own database
+	Exports  *Exports
+	// Behind asks Stripe, where that is set up, and deletes it.
+	Behind *Background
 }
 
 // The words of a role. can is what it may do where the roles stand side by side, and
@@ -61,6 +66,16 @@ func whyNot(err error) string {
 		return "A name has no line breaks and no hidden signs."
 	}
 	return ""
+}
+
+// Who is what somebody may do in an organization now: service.ErrNotFound for anybody who is no
+// member of it. The front door asks it at each request, and so does a press that had to wait.
+func Who(main *service.Main, organization, userID string) (roles.Who, error) {
+	role, err := main.Role(organization, userID)
+	if err != nil {
+		return roles.Who{}, err
+	}
+	return roles.As(role), nil
 }
 
 // tell leaves a notice for the next page below root.
@@ -116,7 +131,12 @@ func (o *Organization) telling(userID string) (names []string, err error) {
 	if err != nil {
 		return nil, err
 	}
-	forms, err := o.Store.FormsTellingAny(emails)
+	return formsTelling(o.Store, emails)
+}
+
+// formsTelling names the forms of an organization's database that write to one of emails.
+func formsTelling(s *store.Store, emails []string) (names []string, err error) {
+	forms, err := s.FormsTellingAny(emails)
 	if err != nil {
 		return nil, err
 	}
@@ -228,7 +248,114 @@ func (o *Organization) settings(w http.ResponseWriter, r *http.Request, typed *s
 	if d.Alone {
 		d.You = "You are the owner."
 	}
+	d.Tabs = o.Can(r, roles.TakeAll)
+	if !d.Tabs && o.Can(r, roles.People) {
+		d.OnlyOwners = owners
+	}
 	o.Render(w, "organization.html", d)
+}
+
+// Data is the tab where an owner takes everything of the organization along.
+func (o *Organization) Data(w http.ResponseWriter, r *http.Request) {
+	organization, err := o.Main.Organization(o.ID)
+	if err != nil {
+		o.Broke(w, err)
+		return
+	}
+	_, me, owners, err := o.people(r)
+	if err != nil {
+		o.Broke(w, err)
+		return
+	}
+	standing, err := o.Exports.Of(o.ID)
+	if err != nil {
+		o.Broke(w, err)
+		return
+	}
+	d := handler.OrganizationData{PageData: o.Shell(w, r, "Organization", "organization"), Name: organization.Name,
+		You: youAre(me, owners), Tabs: true, Deletes: o.Can(r, roles.DeleteOrganization), Export: &handler.ExportBox{Failed: standing.Failed}}
+	if x := standing.Making; x != nil {
+		d.Export.Making = "Preparing. You can leave this page."
+		// Who asked is told by email, where there is one to send it and they are still an owner.
+		asker, err := o.asker(*x)
+		if err != nil {
+			o.Broke(w, err)
+			return
+		}
+		if asker != "" && o.Accounts.Mailer != nil {
+			d.Export.Making = "Preparing. We email " + asker + " when it is ready. You can leave this page."
+		}
+	}
+	if x := standing.Ready; x != nil {
+		d.Export.File, d.Export.About = x.Name, handler.HumanBytes(x.Size)+", until "+handler.Day(x.Until)
+	}
+	o.Render(w, "organization.html", d)
+}
+
+// youAre says what whoever looks is, over the tabs.
+func youAre(me service.Membership, owners []string) string {
+	if me.Role == service.Owner && len(owners) == 1 {
+		return "You are the owner."
+	}
+	return "You are " + saysOf[me.Role].one + "."
+}
+
+// asker is the address of whoever asked for x and may still have it, "" where nobody is.
+func (o *Organization) asker(x service.Export) (string, error) {
+	role, err := o.Main.Role(o.ID, x.User)
+	if errors.Is(err, service.ErrNotFound) || err == nil && !roles.As(role).Can(roles.TakeAll) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	user, err := o.Main.GetUserByID(x.User)
+	if errors.Is(err, service.ErrNotFound) {
+		return "", nil
+	}
+	return user.Username, err
+}
+
+// Prepare asks for the file.
+func (o *Organization) Prepare(w http.ResponseWriter, r *http.Request) {
+	user, _ := auth.UserFromContext(r.Context())
+	switch err := o.Exports.Press(o.ID, user.ID); {
+	case errors.Is(err, errTooManyExports):
+		flash.Set(w, o.SecretKey, o.Root, "error", err.Error())
+	case err != nil:
+		o.Broke(w, err)
+		return
+	}
+	http.Redirect(w, r, o.Root+"/admin/organization/data", http.StatusSeeOther)
+}
+
+// File gives the ready file. Where there is none, as for a link from before, it leads to the
+// page.
+func (o *Organization) File(w http.ResponseWriter, r *http.Request) {
+	page := o.Root + "/admin/organization/data"
+	standing, err := o.Exports.Of(o.ID)
+	if err != nil {
+		o.Broke(w, err)
+		return
+	}
+	if standing.Ready == nil {
+		http.Redirect(w, r, page, http.StatusSeeOther)
+		return
+	}
+	f, err := o.Exports.Open(*standing.Ready)
+	if notThere(err) {
+		http.Redirect(w, r, page, http.StatusSeeOther)
+		return
+	}
+	if err != nil {
+		o.Broke(w, errors.New("open an export: "+withoutPaths(err)))
+		return
+	}
+	defer f.Close()
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": standing.Ready.Name}))
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeContent(w, r, "", time.Time{}, f)
 }
 
 // Rename gives the organization another name.
@@ -327,7 +454,8 @@ func (o *Organization) NewPage(w http.ResponseWriter, r *http.Request) {
 func (o *Organization) newPage(w http.ResponseWriter, r *http.Request, full bool, typed string, wrong handler.Mistakes) {
 	d := handler.NewOrganizationData{PageData: o.Shell(w, r, "New organization", "organization"), Typed: typed, Mistakes: wrong}
 	if full {
-		d.Box = o.Accounts.noSecondOne()
+		user, _ := auth.UserFromContext(r.Context())
+		d.Box = o.Accounts.noSecondOne(user.ID)
 	}
 	o.Render(w, "organization_new.html", d)
 }
@@ -337,8 +465,42 @@ func (o *Organization) Create(w http.ResponseWriter, r *http.Request) {
 	o.Accounts.create(w, r, o.newPage, func(_ http.ResponseWriter, _ *http.Request, home string) string { return home })
 }
 
-func (a *Accounts) noSecondOne() map[string]any {
-	return handler.MoreBox("buildings", "", freeOne, a.Contact)
+// noSecondOne is the box of whoever has a free organization. While they own it and something is
+// sold that costs, it names that one and leads to its plans.
+func (a *Accounts) noSecondOne(userID string) map[string]any {
+	asking := handler.Asking{More: handler.More{Contact: a.Contact}, Changes: true}
+	var name string
+	if a.Sells {
+		var err error
+		if name, asking.Plans.At, err = a.plansOfTheFreeOne(userID); err != nil {
+			log.Printf("the way to the plans on the page of a new organization: %v", err)
+		}
+	}
+	box := asking.Box(asking.Plans.At != "", "buildings", "", freeOne)
+	if asking.Plans.At != "" {
+		box["Text"] = strings.TrimSuffix(freeOne, ".") + ": "
+		box["Words"] = []handler.Piece{{Text: name, Strong: true}, {Text: "."}}
+	}
+	return box
+}
+
+// plansOfTheFreeOne are the name of the free organization that userID owns and the page of its
+// plans, both "" where there is none or nothing is sold that it could have instead.
+func (a *Accounts) plansOfTheFreeOne(userID string) (name, at string, err error) {
+	id, err := a.Store.FreeOneOwned(userID)
+	if err != nil || id == "" {
+		return "", "", err
+	}
+	_, with, err := a.Store.WithEachPlan(id)
+	if err != nil || len(with) == 0 {
+		return "", "", err
+	}
+	organization, err := a.Store.Organization(id)
+	if err != nil {
+		return "", "", err
+	}
+	at, _ = plansPage(id)
+	return organization.Name, at, nil
 }
 
 // create makes an organization of the name that was typed, and leads to it, or where then
@@ -398,8 +560,8 @@ func (a *Accounts) namePage(w http.ResponseWriter, r *http.Request, full bool, t
 	kind, notice := flash.Get(r, w, a.SecretKey, a.root)
 	d := handler.NameData{AssetVer: a.AssetVer, Root: a.root, Notice: notice, Typed: typed, Mistakes: wrong}
 	d.NoticeKind, d.NoticeIcon = handler.ShownAs(kind)
-	if full {
-		d.Box = a.noSecondOne()
+	if user, ok := auth.UserFromContext(r.Context()); ok && full {
+		d.Box = a.noSecondOne(user.ID)
 	}
 	if user, ok := auth.UserFromContext(r.Context()); ok {
 		var err error

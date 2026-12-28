@@ -1,0 +1,13 @@
+AC38: eve is the only owner of Cargo
+/o/c8b4255a-fab4-48b7-84b6-db200439ff39/admin/account/delete
+
+Your account
+Signed in as eve@example.com
+Cargo needs an owner first
+You are its only owner. Make someone else the owner, or delete the organization.
+Open members
+Delete organization
+Close
+Delete your account
+You leave every organization you are in.
+Delete my account

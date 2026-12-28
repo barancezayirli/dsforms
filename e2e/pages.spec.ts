@@ -13,7 +13,8 @@ test('T2-AC3: every page the program registers is on the list', () => {
   const all = registered('Get');
   // They answer with a redirect, plain text or a file, not a page.
   // The address of a form or a waitlist, opened, is a page for visitors (look.spec.ts, visitor_pages_test.go).
-  const notPages = ['/f/{formID}', '/w/{waitlistID}', '/', '/healthz', '/admin/forms/{id}/export', '/admin/waitlists/{id}/export', '/admin/backups/export', '/.well-known/oauth-authorization-server'];
+  const notPages = ['/f/{formID}', '/w/{waitlistID}', '/', '/healthz', '/admin/forms/{id}/export', '/admin/waitlists/{id}/export', '/admin/backups/export', '/.well-known/oauth-authorization-server',
+    '/admin/plan/*']; // whatever else is below: refused, as an address of paying is
   expect(all, 'the search finds the routes').toEqual(expect.arrayContaining(['/admin/forms/{id}', '/oauth/authorize', '/verify/{secret}']));
   const listed = pages.map((p) => p.route);
   const left = [...notPages, ...onlyOnTheService.pages];
@@ -67,7 +68,7 @@ test.describe('GRD-R11: every state a template can be in is on the list', () => 
       for (const state of looks) seen += await wordsIn(browser, await at(state), state, allowStatus);
       const there = onlyOnTheService.partsOf[file];
       const missing = wordsOf(file).filter((words) => !seen.includes(words) && !(words in unseen) && !there?.says.includes(words) && !emptyForAMember.some((e) => e.template === file && e.says.includes(words)));
-      expect.soft(speaksOf(ofTheServiceAlone, seen), 'ORG-AC29: an install names no organization, member, plan, upgrade or invite').toEqual([]);
+      expect.soft(speaksOf(ofTheServiceAlone, seen), 'ORG-AC29, PAY-AC42: an install names no organization, member, plan, upgrade or invite, and no price, payment or Stripe').toEqual([]);
       expect(missing, `words of templates/${file} that no state on the list shows: add the state to support/pages.ts`).toEqual([]);
       const wrong = canBeWrong(file).filter((name) => !seen.includes(`${name}-error`) && !there?.wrong?.includes(name));
       expect(wrong, 'fields that can be wrong, and are in no state on the list').toEqual([]);

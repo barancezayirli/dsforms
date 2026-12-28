@@ -147,9 +147,9 @@ func spoiled(t *testing.T, w *twins, how string) (mended func()) {
 	}
 }
 
-// goesOn is what a page says otherwise a while later: how often one computer has sent something,
-// the part of the day, and how long ago something was.
-var goesOn = regexp.MustCompile(`<span class="muted nowrap">\d+</span>|Good (morning|afternoon|evening)|\b(just now|\d+[mhd])\b`)
+// goesOn is what a page says otherwise a while later, beside how long ago something was (withoutAges): how often one computer
+// has sent something, and the part of the day.
+var goesOn = regexp.MustCompile(`<span class="muted nowrap">\d+</span>|Good (morning|afternoon|evening)`)
 
 // TestOneNoticesNothingOfTheTroubleOfAnother: every page, form, visitor and agent of the first
 // is answered to the byte as before, whatever is wrong with the other one.
@@ -166,12 +166,12 @@ func TestOneNoticesNothingOfTheTroubleOfAnother(t *testing.T) { // ORG-AC9, ORG-
 				changing, asked := 0, 0
 				for _, name := range w.everyRoute() {
 					_, path, _ := strings.Cut(name, " ")
-					if !strings.HasPrefix(path, "/admin") || path == "/admin/login" || path == "/admin/logout" {
+					if !strings.HasPrefix(path, "/admin") || path == "/admin/login" || path == "/admin/logout" || onlyWithStripe(path) {
 						continue
 					}
 					if !strings.HasPrefix(name, "GET ") {
-						// The email of an invite fails here, which a later page says.
-						if changing++; trouble.writes || changing%3 != trouble.third || strings.HasPrefix(path, "/admin/members/invite") {
+						// The email of an invite or of a form's link fails here, which a later page says.
+						if changing++; trouble.writes || changing%3 != trouble.third || strings.HasPrefix(path, "/admin/members/invite") || strings.HasSuffix(path, "/send-link") {
 							continue
 						}
 					}
@@ -197,13 +197,13 @@ func TestOneNoticesNothingOfTheTroubleOfAnother(t *testing.T) { // ORG-AC9, ORG-
 					w.settled()
 					w.ofOwn.Back()
 					if !begun || !trouble.writes {
-						w.ofMain.Back()
+						w.mainBack()
 					}
 				}
 				ada := func() map[string]outcome {
 					all := map[string]outcome{}
 					each(rootOf(w.acme), -1, func(name string, a answer) {
-						a.body = goesOn.ReplaceAllString(a.body, "")
+						a.body = goesOn.ReplaceAllString(withoutAges(a.body), "")
 						all[name] = outcome{answer: withOpenCookies(a)}
 						back()
 					})
@@ -233,8 +233,8 @@ func TestOneNoticesNothingOfTheTroubleOfAnother(t *testing.T) { // ORG-AC9, ORG-
 					})
 					return all
 				}
-				w.ofOther = nil                                             // it can't be read all the time
-				writes(t, w, 1, "/f/zz-acme-f", chrome, "message=zz-first") // so that Home knows the visitor
+				w.ofOther = nil                                                                      // it can't be read all the time
+				thanked(t, "a message", writes(t, w, 1, "/f/zz-acme-f", chrome, "message=zz-first")) // so that Home knows the visitor
 				back()
 				before := ada()
 				end := sync.OnceFunc(trouble.begin(t, w))

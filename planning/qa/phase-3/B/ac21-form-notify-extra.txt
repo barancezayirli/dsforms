@@ -1,0 +1,48 @@
+/o/4aff16b6-a237-4466-a920-166789f7b866/admin/forms/35a2161d-f646-44b0-938f-f70dfce41f3d/edit
+
+Contact
+/f/35a2161d-f646-44b0-938f-f70dfce41f3d
+No emails are sent about new messages
+New messages still arrive in the inbox. Add email to your plan, and each new message is sent to the address below.
+Add email
+Form
+Name
+Notify address
+Leave empty to store submissions without emailing anyone.
+Redirect after submit
+Defaults to the built-in success page. If this is a full URL, it is also the allowlist for _redirect: any page on that origin is accepted.
+Webhook URL
+Webhook format
+None
+Generic JSON
+Slack
+Discord
+Spam & abuse
+Submissions scoring at or above this form's threshold are held for review rather than delivered. They stay recoverable in Quarantine.
+Default · 6
+Lenient · 9
+Balanced · 6
+Strict · 4
+Lenient · 9 — a lone link-markup hit (+6) no longer holds.
+Balanced · 6 — one markup link holds; one keyword never does.
+Strict · 4 — a lone keyword hit (+5) now holds on its own.
+Save changes
+Cancel
+Endpoint
+POST http://127.0.0.1:52896/f/35a2161d-f646-44b0-938f-f70dfce41f3d
+Copy
+Paste-ready HTML
+<form method="POST" action="http://127.0.0.1:52896/f/35a2161d-f646-44b0-938f-f70dfce41f3d">
+  <input type="text"  name="name"    required>
+  <input type="email" name="email"   required>
+  <textarea name="message" required></textarea>
+  <!-- left empty by people, filled by bots -->
+  <input type="text" name="_honeypot" style="display:none" tabindex="-1">
+  <button type="submit">Send</button>
+</form>
+Copy snippet
+Set a redirect above to use _redirect from your own site.
+Danger zone
+Deleting this form deletes every submission it has ever received, and the endpoint stops accepting new ones.
+Export CSV
+Delete form

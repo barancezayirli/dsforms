@@ -253,7 +253,7 @@ func TestAUsedInviteLetsNobodyElseIn(t *testing.T) { // M6, ORG-AC34, ORG-AC11
 		guesser := newVisitor(t, from{"198.51.100.7", h})
 		guesser.hold("formward_invite", stranger.cookie("formward_invite"))
 		for range 5 {
-			guesser.post(at, other)
+			_ = guesser.post(at, other)
 		}
 		untold(t, "after five wrong ones, with the right one", h, guesser, guesser.post(at, form))
 		if a := guesser.signsIn(ivy, hers); a.status != http.StatusTooManyRequests {
@@ -389,7 +389,7 @@ func TestAPressThatNobodyReadsHoldsUpNobody(t *testing.T) { // M6
 	leave := func(v *visitor, path string, form url.Values) {
 		slow := v.twin()
 		slow.r = unread{v.r, answering, read}
-		sent.Go(func() { slow.post(path, form) })
+		sent.Go(func() { _ = slow.post(path, form) })
 	}
 	begun := func(what string) {
 		t.Helper()
@@ -431,7 +431,8 @@ const (
 
 // takesAway are the buttons after which something is no longer there, or no longer where it was, by
 // what callsOf calls them, and how a second press is answered. Leaving is
-// TestLeavingWhereOneIsNotLeadsWhereLeavingLeads.
+// TestLeavingWhereOneIsNotLeadsWhereLeavingLeads, and deleting the whole organization is
+// TestTheLastButtonIsPressedTwice.
 var takesAway = map[string]string{
 	"POST /admin/members/{id}/remove":                     secondIsDone,
 	"POST /admin/members/invites/{id}/back":               secondIsDone,

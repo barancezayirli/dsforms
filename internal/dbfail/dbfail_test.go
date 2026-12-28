@@ -5,11 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/barancezayirli/formward/internal/dbconn"
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
@@ -52,7 +55,7 @@ func TestThePartsOfASweepAreAllOfIt(t *testing.T) {
 		return said
 	}
 	whole := slices.Sorted(slices.Values(sweep(0, 1)))
-	for _, of := range []int{2, 3, 5} {
+	for _, of := range []int{2, 3, 5, most} { // the last refuses one each at most
 		var all []string
 		for part := range of {
 			all = append(all, sweep(part, of)...)
@@ -61,6 +64,225 @@ func TestThePartsOfASweepAreAllOfIt(t *testing.T) {
 			t.Errorf("%d parts refuse %q, want %q", of, all, whole)
 		}
 	}
+}
+
+// TestWhatIsTheTestsOwnKeepsItsConnections, as the program does: to open one is most of what a
+// small query takes. After that each query opens one again, or it couldn't be refused.
+func TestWhatIsTheTestsOwnKeepsItsConnections(t *testing.T) {
+	t.Parallel()
+	db, do := asks(t)
+	q := Watch(t, db)
+	closed := func() int64 { return db.Stats().MaxIdleClosed }
+	for range 2 {
+		before := closed()
+		q.Unwatched(func() {
+			do()
+			if n := closed() - before; n != 0 {
+				t.Errorf("three queries of the test's own closed %d connections, want them kept", n)
+			}
+		})
+		if n := db.Stats().Idle; n != 0 {
+			t.Errorf("after it %d connections are kept, so a query on one of them can't be refused", n)
+		}
+		if n := q.During(func(int) bool { return true }, func() {
+			if answered := do(); slices.Contains(answered, true) {
+				t.Errorf("after it of three queries that are refused these were answered: %v", answered)
+			}
+		}); n != 3 {
+			t.Errorf("after it %d queries are counted, want 3", n)
+		}
+	}
+}
+
+// TestWhatIsWatchedWithinTheTestsOwnIsRefused: there each query opens a connection again, and around it they
+// are kept as before.
+func TestWhatIsWatchedWithinTheTestsOwnIsRefused(t *testing.T) {
+	t.Parallel()
+	db, do := asks(t)
+	q := Watch(t, db)
+	refusesAll := func(when string) {
+		t.Helper()
+		if n := q.During(func(int) bool { return true }, func() {
+			if answered := do(); slices.Contains(answered, true) {
+				t.Errorf("%s of three queries that are refused these were answered: %v", when, answered)
+			}
+		}); n != 3 {
+			t.Errorf("%s %d queries are counted, want 3", when, n)
+		}
+	}
+	q.Unwatched(func() {
+		for range 2 {
+			do()
+			q.Watched(func() { refusesAll("within it") })
+			do()
+			before := db.Stats().MaxIdleClosed
+			if n := q.During(func(int) bool { return true }, func() {
+				if answered := do(); slices.Contains(answered, false) {
+					t.Errorf("around it these were answered: %v, want all", answered)
+				}
+			}); n != 0 || db.Stats().MaxIdleClosed != before {
+				t.Errorf("around it %d queries are counted and %d connections closed, want none", n, db.Stats().MaxIdleClosed-before)
+			}
+		}
+	})
+	refusesAll("after all")
+}
+
+// TestEachQueryIsRefusedOnceWhateverComesBeside: a note of the background comes first one time and last another, so to refuse
+// the first, the second and so on would leave one out and refuse another twice.
+func TestEachQueryIsRefusedOnceWhateverComesBeside(t *testing.T) {
+	t.Parallel()
+	db, do := asks(t)
+	q := Watch(t, db)
+	work := new(underway.Work)
+	times, was := 0, map[string]int{}
+	request := func() {
+		note := func() {
+			var one bool
+			work.Go("a note", func() { one = db.QueryRow("SELECT 1").Scan(new(int)) == nil })
+			if left := work.Wait(t.Context()); len(left) > 0 {
+				t.Fatal(left)
+			}
+			if !one {
+				was["the note"]++
+			}
+		}
+		times++
+		if times%2 == 0 {
+			note()
+		}
+		for i, answered := range append(do(), do()...) { // each line asks twice
+			if !answered {
+				was[fmt.Sprint("its own ", i)]++
+			}
+		}
+		if times%2 == 1 {
+			note()
+		}
+	}
+	refused := map[string]bool{}
+	for q.WithoutAnother(refused, request) {
+		if times > 7 {
+			t.Fatalf("it goes on after %v", slices.Sorted(maps.Keys(refused)))
+		}
+	}
+	if want := map[string]int{"the note": 1, "its own 0": 1, "its own 1": 1, "its own 2": 1, "its own 3": 1, "its own 4": 1, "its own 5": 1}; !maps.Equal(was, want) || times != 8 || len(refused) != 7 {
+		t.Errorf("in %d times it refuses %v, known as %d; want each of 7 once, and a last time none", times, was, len(refused))
+	}
+}
+
+// TestAProcessCanHaveOneCache, and what was kept still tells that something was written, and goes back.
+func TestAProcessCanHaveOneCache(t *testing.T) {
+	t.Parallel()
+	if !ownprocess.Is(t) { // it is for a whole process
+		return
+	}
+	// The reader looks at what another connection wrote and may still take back, which only one in the same cache can.
+	sees := func(path string) bool {
+		t.Helper()
+		db, err := sql.Open("sqlite", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { db.Close() })
+		if _, err := db.Exec("PRAGMA journal_mode = WAL; CREATE TABLE a (n INTEGER)"); err != nil {
+			t.Fatal(err)
+		}
+		reader, err := db.Conn(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer reader.Close()
+		if _, err := reader.ExecContext(t.Context(), "PRAGMA read_uncommitted = 1"); err != nil {
+			t.Fatal(err)
+		}
+		tx, err := db.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		if _, err := tx.Exec("INSERT INTO a VALUES (1)"); err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		if err := reader.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM a").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n == 1
+	}
+	if sees(filepath.Join(t.TempDir(), "before.db")) {
+		t.Fatal("connections share a cache before it is asked for, so this tests nothing")
+	}
+	OneCache()
+	if !sees(filepath.Join(t.TempDir(), "after.db")) {
+		t.Error("two connections have a cache each")
+	}
+	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "kept.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	exec := func(query string) {
+		t.Helper()
+		if _, err := db.Exec(query); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	exec("PRAGMA journal_mode = WAL; CREATE TABLE a (n INTEGER); INSERT INTO a VALUES (1)")
+	k := Keep(t, db)
+	for range 2 {
+		exec("INSERT INTO a VALUES (2)")
+		if now := k.Changed(); now != "+ a 2\n" {
+			t.Errorf("a row was written, and it says %q changed", now)
+		}
+		k.Back()
+		if now := k.Changed(); now != "" {
+			t.Errorf("gone back, it still says %q", now)
+		}
+	}
+}
+
+// TestADatabaseIsWatchedWhileTheProgramAsksIt: the round of a sender, say, goes on beside the test
+// and looks at the pool as it likes. Whatever is set in the pool without its knowing is a data
+// race, which the race detector tells of here.
+func TestADatabaseIsWatchedWhileTheProgramAsksIt(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "own.db")
+	if err := dbconn.Create(path); err != nil {
+		t.Fatal(err)
+	}
+	db, _, err := dbconn.OpenFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if _, err := db.Exec("CREATE TABLE a (n INTEGER)"); err != nil {
+		t.Fatal(err)
+	}
+	began, over, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		close(began)
+		for {
+			select {
+			case <-over:
+				return
+			default:
+				dbconn.Queued(db) // which each thing that is asked of a store begins with
+			}
+		}
+	}()
+	<-began
+	for range 3 {
+		Watch(t, db).During(func(int) bool { return true }, func() {
+			var n int
+			if err := db.QueryRow("SELECT COUNT(*) FROM a").Scan(&n); err == nil || !strings.Contains(err.Error(), Word) {
+				t.Errorf("while the program asks too, a query of the test is answered %d, %v, want it refused", n, err)
+			}
+		})
+	}
+	close(over)
+	<-done
 }
 
 func TestEachRefusesEveryQueryInTurn(t *testing.T) {
@@ -169,6 +391,30 @@ func TestItSaysWhoAsked(t *testing.T) {
 	}
 	if q.During(nil, func() {}); len(q.Who()) != 0 {
 		t.Errorf("nothing was asked, and it is said to be by %q", q.Who())
+	}
+}
+
+// TestTheFirstQueryOfOneWhoAsksIsRefused, whatever others ask beside it, and no other query.
+func TestTheFirstQueryOfOneWhoAsksIsRefused(t *testing.T) {
+	t.Parallel()
+	db, do := asks(t)
+	q := Watch(t, db)
+	work := new(underway.Work)
+	var beside, own []bool
+	request := func() {
+		work.Go("a note", func() { beside = do() })
+		if left := work.Wait(t.Context()); len(left) > 0 {
+			t.Fatal(left)
+		}
+		own = append(do(), do()...)
+	}
+	q.During(nil, request)
+	who := q.Who()[3] // of all its own, after the three beside it
+	if !q.Without(who, request) || slices.Contains(beside, false) || !slices.Equal(own, []bool{false, true, true, true, true, true}) {
+		t.Errorf("without the query of %s those beside are answered %v and its own %v; want all, and its own but for the first", who, beside, own)
+	}
+	if q.Without("nobody", request) || slices.Contains(own, false) {
+		t.Errorf("without a query that nobody asks one is refused: %v", own)
 	}
 }
 
@@ -595,5 +841,67 @@ func TestThePartsOfAListAreAllOfIt(t *testing.T) {
 			t.Errorf("the parts have %q, and the list %q", in, want)
 		}
 		all[fmt.Sprint("method ", entries)] = Method[*asker]{}
+	}
+}
+
+// TestWhatDidNotChangeIsNotWrittenAgain, beside what did: only that is put back, with whatever
+// hangs on it, and so on, and a trigger stays where nothing is written. To write all of a large
+// database for one row of it is most of what a test like these takes.
+func TestWhatDidNotChangeIsNotWrittenAgain(t *testing.T) {
+	t.Parallel()
+	db, err := sql.Open("sqlite", NewFile(t)+"&_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	exec := func(query string) {
+		t.Helper()
+		if _, err := db.Exec(query); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	// A row that is written again gets another number, as SQLite counts them.
+	exec("CREATE TABLE lists (id TEXT PRIMARY KEY, name TEXT); INSERT INTO lists (rowid, id, name) VALUES (7, 'a', 'A')")
+	exec("CREATE TABLE people (id TEXT PRIMARY KEY, list TEXT REFERENCES Lists(id) ON DELETE CASCADE); INSERT INTO people (rowid, id, list) VALUES (7, 'ada', 'a')")
+	exec("CREATE TABLE mails (id TEXT PRIMARY KEY, person TEXT REFERENCES people(id) ON DELETE SET NULL); INSERT INTO mails (rowid, id, person) VALUES (7, 'm', 'ada')")
+	exec("CREATE TABLE alone (n INTEGER); INSERT INTO alone (rowid, n) VALUES (7, 1)")
+	for _, table := range []string{"alone", "mails"} { // rules that no row goes, as the program has some
+		exec("CREATE TRIGGER stays_" + table + " BEFORE DELETE ON " + table + " BEGIN SELECT RAISE(ABORT, 'no'); END")
+	}
+	is := func() (out string) {
+		t.Helper()
+		if err := db.QueryRow(`SELECT (SELECT rowid || id || name FROM lists) || ' ' || (SELECT rowid || id || list FROM people) || ' ' ||
+			(SELECT rowid || id || ifnull(person, '-') FROM mails) || ' ' || (SELECT rowid || '=' || n FROM alone) || ' ' ||
+			(SELECT group_concat(name) FROM (SELECT name FROM sqlite_master WHERE type = 'trigger' ORDER BY name))`).Scan(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	schema := func() (n int) {
+		t.Helper()
+		if err := db.QueryRow("PRAGMA schema_version").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	const rules = " stays_alone,stays_mails"
+	k := Keep(t, db)
+	for _, tt := range []struct{ do, want string }{
+		{"UPDATE alone SET n = 2", "7aA 7adaa 7mada 1=1"},
+		{"UPDATE mails SET person = NULL", "7aA 7adaa 1mada 1=1"},
+		{"UPDATE lists SET name = 'B'", "1aA 1adaa 1mada 1=1"}, // on which the people hang, and on them the mails
+	} {
+		exec(tt.do)
+		k.Back()
+		if now := is(); now != tt.want+rules {
+			t.Errorf("after %s it goes back to %q, want %q: what hangs on it written again, and nothing else", tt.do, now, tt.want+rules)
+		}
+	}
+	exec("DROP TRIGGER stays_alone; DROP TRIGGER stays_mails")
+	before := schema()
+	exec("UPDATE lists SET name = 'B'")
+	k.Back()
+	if n := schema(); n != before {
+		t.Errorf("with no trigger in its way it changes the schema, which everybody reads again then: %d, and it was %d", n, before)
 	}
 }

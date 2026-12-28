@@ -7,6 +7,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"github.com/barancezayirli/formward/internal/orgs"
 )
 
 // A restore that is stopped leaves a note in the service's folder, so that the next one can
@@ -23,7 +25,7 @@ type cutNote struct {
 }
 
 // cutPrefix begins the name of a note, before the id of the organization.
-const cutPrefix = "restoring-"
+const cutPrefix = orgs.CutPrefix
 
 func cutPath(dir, organization string) string {
 	return filepath.Join(dir, cutPrefix+organization)

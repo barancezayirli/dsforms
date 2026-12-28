@@ -258,6 +258,44 @@ func TestAnAddressOfWhatIsThereComesBack(t *testing.T) { // ORG-AC19, ORG-AC18, 
 	}
 }
 
+// TestAnAddressThatCameBackIsLookedAtOnceMore: right after it was given back the round looks
+// whether its form was deleted meanwhile. Where that can't be read the form keeps its address,
+// and the night goes no further there.
+func TestAnAddressThatCameBackIsLookedAtOnceMore(t *testing.T) { // ORG-AC19, ORG-AC18, E4, E15
+	t.Parallel()
+	f := newFolder(t, 2)
+	for n := range 2 {
+		f.comes(n, 0, night.AddDate(0, -2, 0), "m-old")
+		f.comes(n, 0, night.Add(-day), "m-new")
+		f.allows(n, 1)
+	}
+	f.sql(-1, "UPDATE addresses SET gone = 1 WHERE id IN ('f0', 'w0')")
+	gone := func() string { return f.list(-1, "SELECT id FROM addresses WHERE gone = 1 ORDER BY id") }
+	before := f.where(0)
+	r := f.starts(setup{ends: -1, still: true})
+	refused := 0
+	// The first question to the organization's own file once f0 is back is that second look.
+	r.asks[1].During(func(int) bool {
+		if refused > 0 || gone() != "w0" {
+			return false
+		}
+		refused++
+		return true
+	}, r.round)
+	if refused != 1 {
+		t.Fatalf("%d questions were refused, so this tests nothing", refused)
+	}
+	f.is("E15 after a second look that failed these are gone:", gone(), "w0")
+	f.is("E15 after a second look that failed there is", f.where(0), before)
+	if f.where(1) == before {
+		t.Error("ORG-AC20 the other organization had no round")
+	}
+	f.later(night.Add(day))
+	r.round()
+	f.is("ORG-AC19 after the next night these are gone:", gone(), "")
+	f.is("E15 after the next night there is", f.where(0), f.where(1))
+}
+
 // TestTheAddressesOfWhatIsThereStay, however old they are.
 func TestTheAddressesOfWhatIsThereStay(t *testing.T) { // ORG-AC19, ORG-AC18
 	t.Parallel()

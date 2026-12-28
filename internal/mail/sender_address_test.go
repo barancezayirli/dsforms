@@ -1,6 +1,7 @@
 package mail_test
 
 import (
+	"cmp"
 	"mime"
 	netmail "net/mail"
 	"regexp"
@@ -374,6 +375,14 @@ func TestANameThatIsAlreadyEncodedReadsRight(t *testing.T) {
 		// by whoever reads them (RFC 2047 6.2), and the name has one there all the same.
 		{`=?iso-8859-9?q?Y=FDlmaz?= & Söhne`, "Yılmaz & Söhne", `=?iso-8859-9?q?Y=FDlmaz?=`},
 		{`Öz =?iso-8859-9?q?Y=FDlmaz?= & =?iso-8859-9?q?Y=FDld=FDz?= Söhne`, "Öz Yılmaz & Yıldız Söhne", `=?iso-8859-9?q?Y=FDld=FDz?=`},
+		// Wherever it stands among the words, and beside one that can be read here.
+		{`Söhne & =?iso-8859-9?q?Y=FDlmaz?=`, "Söhne & Yılmaz", `=?iso-8859-9?q?Y=FDlmaz?=`},
+		{`Acme =?iso-8859-9?q?Y=FDlmaz?=`, "Acme Yılmaz", `=?iso-8859-9?q?Y=FDlmaz?=`},
+		{`=?iso-8859-9?q?Y=FDlmaz?= Acme Forms`, "Yılmaz Acme Forms", `=?iso-8859-9?q?Y=FDlmaz?=`},
+		{`Acme =?iso-8859-9?q?Y=FDlmaz?= Forms`, "Acme Yılmaz Forms", `=?iso-8859-9?q?Y=FDlmaz?=`},
+		{`=?utf-8?q?S=C3=B6hne?= & =?iso-8859-9?q?Y=FDlmaz?=`, "Söhne & Yılmaz", `=?iso-8859-9?q?Y=FDlmaz?=`},
+		{`=?utf-8?q?S=C3=B6hne_?= =?iso-8859-9?q?Y=FDlmaz?=`, "Söhne Yılmaz", `=?iso-8859-9?q?Y=FDlmaz?=`},
+		{`=?iso-8859-9?q?Y=FDlmaz?= & =?utf-8?q?S=C3=B6hne?=`, "Yılmaz & Söhne", `=?iso-8859-9?q?Y=FDlmaz?=`},
 		{`=?iso-2022-jp?B?GyRCJUYlOSVIGyhC?=`, "", `=?iso-2022-jp?B?GyRCJUYlOSVIGyhC?=`},
 		{`=?koi8-r?B?98nU?=`, "", `=?koi8-r?B?98nU?=`},
 		{`=?utf-8?q?S=C3=B6hne?=`, "Söhne", ""},
@@ -400,6 +409,39 @@ func TestANameThatIsAlreadyEncodedReadsRight(t *testing.T) {
 				}
 				if e := m.Open(t); e.From.Name != tt.want {
 					t.Errorf("T10-3 SMTP_FROM %q is read as %q, want %q", from, e.From.Name, tt.want)
+				}
+			}
+		})
+	}
+}
+
+// T10-3: a word in a character set that nobody knows stands in the head as it was typed,
+// wherever it is in the name. No other word is lost for it, and the address is the one typed.
+func TestAWordInACharacterSetNobodyKnowsStandsAsItWasTyped(t *testing.T) {
+	t.Parallel()
+	const word, address = `=?x-nobody?q?Y=FDlmaz?=`, "hello@acme.example"
+	for _, name := range []string{
+		word,
+		word + ` Acme Forms`,
+		`Acme ` + word + ` Forms`,
+		`Acme Forms ` + word,
+		`Acme ` + word + ` ` + word,
+		`=?utf-8?q?S=C3=B6hne?= ` + word,
+		word + ` =?utf-8?q?S=C3=B6hne?=`,
+	} {
+		eachKind(t, func(t *testing.T, kind string) {
+			typed := name + " <" + address + ">"
+			for _, user := range []string{"", login} {
+				m, err := sentFrom(t, postbox.Open(t), kind, typed, user)
+				if err != nil {
+					t.Errorf("T10-3 SMTP_FROM %q: %v", typed, err)
+					continue
+				}
+				if _, head := withoutAnAddress(t, m); head != typed {
+					t.Errorf("T10-3 SMTP_FROM %q stands in the head as %q", typed, head)
+				}
+				if told := cmp.Or(user, address); m.From != told {
+					t.Errorf("T10-3 for SMTP_FROM %q the server was told %q, want %q", typed, m.From, told)
 				}
 			}
 		})

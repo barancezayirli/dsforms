@@ -13,6 +13,7 @@ import (
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/ownprocess"
+	"github.com/barancezayirli/formward/internal/stripepay"
 )
 
 // programSet makes this test binary the program. It holds the variables of package main
@@ -29,10 +30,14 @@ func (b *build) ofTheseTests(t *testing.T, path string) {
 	t.Helper()
 	itself, err := filepath.Abs(os.Args[0])
 	counts := flag.Lookup("test.gocoverdir").Value.String()
-	if b.unraced {
+	if b.unraced || b.clocked {
 		itself, counts = path+".test", ""
 		var out []byte
-		if out, err = exec.Command("go", "test", "-c", "-o", itself, ".").CombinedOutput(); err != nil {
+		args := []string{"test", "-c", "-o", itself}
+		if b.clocked {
+			args = append(args, "-vet=off", "-overlay", clockedFiles(t)) // vet reads no overlay
+		}
+		if out, err = exec.Command("go", append(args, ".")...).CombinedOutput(); err != nil {
 			err = fmt.Errorf("%w\n%s", err, out)
 		}
 	}
@@ -74,6 +79,10 @@ func beTheProgram(m *testing.M, set string) {
 			*numbers[name] = n
 		case name == "placeWithin":
 			orgs.Usual.Wait = howLong(value)
+		case name == "stripeAt": // the Stripe of a test, in the place of the real one
+			askStripe = func(key, secret string) (*stripepay.Client, error) {
+				return stripepay.New(stripepay.Options{Key: key, Secret: secret, URL: value})
+			}
 		case name == "slowToClose": // the disk, and no variable of the program
 			dbfail.SlowToClose(howLong(value))
 		default:

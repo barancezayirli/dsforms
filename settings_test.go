@@ -199,6 +199,7 @@ func TestAllMistakesAreSaidAtOnce(t *testing.T) { // GRD-AC26
 	t.Parallel()
 	mistakes := []struct{ field, value, says string }{
 		{"name", "   ", "Form name is required."},
+		{"email_to", "a@x.example,b@x.example", oneAddress},
 		{"redirect", "shop.example/thanks", "Redirect must be a full http(s) URL or a path starting with /."},
 		{"webhook_url", "ftp://hooks.example/x", "Webhook URL must use http or https."},
 	}

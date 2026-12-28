@@ -46,9 +46,10 @@ func tooMuch(root, path string, a answer) (found []string) {
 		return nil
 	}
 	// Whoever makes an organization owns it, whatever they are in this one.
-	own := map[string]string{"/admin/login": "Create an account", "/admin/account": "Change email", "/admin/organizations/new": "Create organization"}
+	own := map[string][]string{"/admin/login": {"Create an account"}, "/admin/account": {"Change email", "Delete my account"},
+		"/admin/account/delete": {"Delete my account"}, "/admin/organizations/new": {"Create organization"}}
 	for _, button := range pressables(a) {
-		if notOffered.MatchString(button) && (own[below] == "" || strings.TrimSpace(button) != own[below]) {
+		if notOffered.MatchString(button) && !slices.Contains(own[below], strings.TrimSpace(button)) {
 			found = append(found, button)
 		}
 	}
@@ -430,7 +431,7 @@ func TestWhoeverIsRemovedDoesNothingMore(t *testing.T) { // ORG-AC14, E2
 		a, never := asIfAt(o.send(mia), h.acme), o
 		never.path = strings.Replace(o.path, h.acme, neverWas, 1)
 		want := http.StatusNotFound
-		if name == "POST /admin/organization/leave" {
+		if name == "POST /admin/organization/leave" || name == "POST /admin/organization/delete" {
 			want = http.StatusSeeOther // where leaving leads: hosted_leaving_test.go
 		}
 		if is := sameAnswer(a, asIfAt(never.send(stranger), neverWas)); is != "" || a.status != want {
@@ -461,6 +462,13 @@ var namesARole = regexp.MustCompile(`(?i)\b(roles?|members?|admins|owners)\b|\bo
 
 // installFor is an install with a second person, who signs in, an app and agents.
 func installFor(t *testing.T, everyone roles.Who) (*visitor, *chi.Mux, *dbfail.Kept, string) {
+	t.Helper()
+	v, r, s, token := installOf(t, everyone)
+	return v, r, dbfail.Keep(t, s.DB()), token
+}
+
+// installOf is installFor with its data as it is.
+func installOf(t *testing.T, everyone roles.Who) (*visitor, *chi.Mux, *store.Store, string) {
 	t.Helper()
 	r, s := testRouterWith(t, func(d *serverDeps) {
 		d.everyone, d.webhook = everyone, &chat{}
@@ -500,7 +508,7 @@ func installFor(t *testing.T, everyone roles.Who) (*visitor, *chi.Mux, *dbfail.K
 	}
 	v := newVisitor(t, r)
 	must(t, v.signIn(v.get("/admin/login"), "jonas", theirPassphrase), http.StatusFound)
-	return v, r, dbfail.Keep(t, s.DB()), token
+	return v, r, s, token
 }
 
 // TestOnAnInstallEverybodyDoesEverything: whoever signs in, on every page and with every

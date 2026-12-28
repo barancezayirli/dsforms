@@ -4,7 +4,6 @@ import (
 	"errors"
 	"regexp"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/barancezayirli/formward/internal/sender"
@@ -24,10 +23,6 @@ const (
 	// marks are not counted, and there can be any number of them.
 	signsInALetter = 8
 )
-
-// breaksOrTurns says that a character ends a line, or changes the direction of what comes
-// after it: no name has one, and no email.
-func breaksOrTurns(r rune) bool { return sender.Breaks(r) || unicode.Is(unicode.Bidi_Control, r) }
 
 // link is what a mail program makes a link of in a name: an address with a scheme, one
 // that begins with "www.", an "@" between letters, or a domain, which ends in two letters
@@ -49,7 +44,7 @@ func ReadName(typed string) (string, error) {
 		return r
 	}, name)
 	switch {
-	case !utf8.ValidString(name) || strings.ContainsFunc(name, breaksOrTurns):
+	case !utf8.ValidString(name) || strings.ContainsFunc(name, sender.BreaksOrTurns):
 		return "", ErrNameIsHidden
 	case sender.Blank(seen):
 		return "", ErrNoName

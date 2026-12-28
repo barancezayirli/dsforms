@@ -15,6 +15,7 @@ import (
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/flash"
+	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
@@ -89,6 +90,11 @@ type Base struct {
 	// Switching fills the menu that changes between organizations. An install has none.
 	Switching Switching
 
+	// Owed is the notice that every page of the organization has for its owners while a
+	// payment is missing, nil where none is. It is given the root of the organization. Only
+	// the hosted service with payments sets it.
+	Owed func(root string) (map[string]any, error)
+
 	// Everyone is what everybody who signs in may do, whatever their role:
 	// roles.Everything() on a self-hosted install. On the hosted service it is left out, and
 	// the role that the front door read for the request decides.
@@ -124,6 +130,7 @@ type DBStatus struct {
 // Page-specific data structs embed it.
 type PageData struct {
 	Title       string
+	Bar         string // what the header says, where that is not the title
 	Active      string // which sidebar item is current
 	Crumb       string // the small line above the title in the header
 	Query       string // current search term, so the header input keeps it
@@ -133,8 +140,10 @@ type PageData struct {
 	Flash       *FlashData
 	// Released is the box of what "Not spam" left to wait, in place of a Flash.
 	Released map[string]any
-	Nav      store.NavCounts
-	DB       DBStatus
+	// Owed is the notice of a payment that is missing, for owners on the hosted service.
+	Owed map[string]any
+	Nav  store.NavCounts
+	DB   DBStatus
 
 	// Degraded means some of the data on this page could not be loaded, so the
 	// page can say so instead of presenting the gaps as facts.
@@ -152,6 +161,9 @@ type PageData struct {
 	// Fragment responses do not go through base.html, so they render the
 	// "degraded-notice" define directly.
 	Degraded bool
+
+	// Behind says that a box lies over the page, so that nothing under it can be reached.
+	Behind bool
 
 	// FocusElsewhere is set by a page that puts the focus on something of its
 	// own after an action. Without it the notice of what happened takes it.
@@ -201,6 +213,14 @@ var navGroups = map[string]string{
 	"plan":         "System",
 }
 
+// lookHeader is what start.js sends where a page that waits asks for itself, to see whether it
+// is to be loaded anew. No other site can have a browser send it.
+const lookHeader = "X-Formward-Look"
+
+// OnlyLooks says that nobody reads the answer to r but the script. What is said or noted once
+// is shown and left then, for the page that is loaded anew.
+func OnlyLooks(r *http.Request) bool { return r.Header.Get(lookHeader) != "" }
+
 // Shell builds the shell state for one request.
 //
 // Named Shell rather than Page because Base is embedded into every admin
@@ -222,7 +242,13 @@ var navGroups = map[string]string{
 // does not set Degraded, on the reasoning recorded there.
 func (b *Base) Shell(w http.ResponseWriter, r *http.Request, title, active string) PageData {
 	user, _ := auth.UserFromContext(r.Context())
-	flashType, flashMsg := flash.Get(r, w, b.SecretKey, b.Root)
+	var flashType, flashMsg string
+	if OnlyLooks(r) {
+		flashType, flashMsg = flash.Peek(r, b.SecretKey)
+		w.Header().Set("Cache-Control", "no-store") // not what the page loaded anew is made of
+	} else {
+		flashType, flashMsg = flash.Get(r, w, b.SecretKey, b.Root)
+	}
 
 	data := PageData{
 		Title:       title,
@@ -246,6 +272,16 @@ func (b *Base) Shell(w http.ResponseWriter, r *http.Request, title, active strin
 		}
 		data.Released, data.Flash = box, nil
 		data.Degraded = data.Degraded || !whole
+	}
+
+	// The page that puts it right says it all itself.
+	if b.Owed != nil && b.Can(r, roles.ChangePlan) && r.URL.Path != b.Root+"/admin/plan/fix" {
+		owed, err := b.Owed(b.Root)
+		if err != nil {
+			log.Printf("page: the payment that is missing: %v", err)
+			data.Degraded = true
+		}
+		data.Owed = owed
 	}
 
 	if !isNil(b.Switching) {
@@ -356,6 +392,9 @@ func (b *Base) dbStatus() DBStatus {
 	status.Size = humanBytes(total)
 	return status
 }
+
+// HumanBytes is a size as a person reads it, for the pages and emails of other packages.
+func HumanBytes(n int64) string { return humanBytes(n) }
 
 // humanBytes formats a file size for display. Deliberately coarse — the sidebar
 // card is a glance, not a metric.
@@ -551,7 +590,7 @@ func (b *Base) loggedUser(u access.User) string {
 	if b.Hosted {
 		return u.ID
 	}
-	return u.Username
+	return logline.Name(u.Username)
 }
 
 // Addresses says which forms and waitlists of a page answer under their public address. On

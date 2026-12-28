@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/astcheck"
+	"github.com/barancezayirli/formward/internal/screen"
 )
 
 // namesTheChecksAlone are what reads the reasons of a message and gives none of their words
@@ -69,6 +70,38 @@ func TestTheReasonsOfAMessageAreReadInOnePlace(t *testing.T) { // ORG-AC12
 	for name := range namesTheChecksAlone {
 		if !named[name] {
 			t.Errorf("%s reads no reasons any more, and is on the list", name)
+		}
+	}
+}
+
+// TestWhoMarkedAMessageIsToldByWhoAsks: on the hosted service a mark keeps the person's id, and
+// says their email of now; the name of the token is for whoever may see it. What each page and
+// agent says is in hosted_marked_test.go of the root package, which asks the same of the service.
+func TestWhoMarkedAMessageIsToldByWhoAsks(t *testing.T) { // ORG-AC12, ORG-AC15
+	t.Parallel()
+	manual := func(match string) SpamSignal { return SpamSignal{Check: screen.CheckManual, Match: match, Weight: 1} }
+	filter := SpamSignal{Check: "markup", Field: "message", Match: "id-mia (x)", Weight: 5}
+	people := func(sees bool) Marks {
+		return func(person string) (string, bool) {
+			return map[string]string{"id-mia": "mia@people.example", "id-ada": "ada@people.example"}[person], sees
+		}
+	}
+	for what, tc := range map[string]struct {
+		mark string
+		of   Marks
+		want string
+	}{
+		"whoever may see the token":            {MarkedBy("id-mia", "Laptop"), people(true), "mia@people.example (Laptop)"},
+		"a token with a name like a mark":      {MarkedBy("id-mia", "x (id-ada)"), people(true), "mia@people.example (x (id-ada))"},
+		"whoever may not":                      {MarkedBy("id-mia", "Laptop"), people(false), "marked by an agent of mia@people.example"},
+		"one that names somebody else":         {MarkedBy("id-mia", "ada@people.example"), people(false), "marked by an agent of mia@people.example"},
+		"somebody who has left":                {MarkedBy("id-gone", "Laptop"), people(true), "marked by an agent of someone who has left"},
+		"a token without a name":               {MarkedBy("id-ada", ""), people(true), "ada@people.example"},
+		"an install, where it is as it stands": {MarkedBy("ada", "Laptop"), nil, "ada (Laptop)"},
+	} {
+		got := MarksFor([]SpamSignal{filter, manual(tc.mark)}, tc.of)
+		if len(got) != 2 || got[0] != filter || got[1] != manual(tc.want) {
+			t.Errorf("ORG-AC12 %s reads %+v, want %q, and the filter's own reason as it was", what, got, tc.want)
 		}
 	}
 }

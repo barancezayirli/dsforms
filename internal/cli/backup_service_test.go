@@ -18,6 +18,8 @@ import (
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/dirstate"
 	"github.com/barancezayirli/formward/internal/ownprocess"
+	"github.com/barancezayirli/formward/internal/pay"
+	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
@@ -139,8 +141,8 @@ func (o *offices) friend(name string) access.User {
 // What a copy of the main database holds, and what it is stripped of. A new table is in one of
 // the two: does anything in it let somebody in, or do something for them?
 var (
-	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due limit_emails notice_addresses")
-	inNone  = strings.Fields("sessions api_tokens oauth_clients oauth_auth_codes oauth_grants oauth_refresh_tokens oauth_looks email_links invites")
+	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due limit_emails notice_addresses extras subscription_extras emails_used exports stripe_mistakes subscriptions deleted_organizations second_subscriptions stripe_warnings changes missing_payments payment_emails stopped_extras")
+	inNone  = strings.Fields("sessions api_tokens oauth_clients oauth_auth_codes oauth_grants oauth_refresh_tokens oauth_looks email_links invites stripe_news checkouts watched_purchases")
 )
 
 // TestNothingInACopyLetsAnybodyIn: no session, token, connected app, link of an email or invite
@@ -179,9 +181,19 @@ func TestNothingInACopyLetsAnybodyIn(t *testing.T) { // ORG-AC31, ORG-R19
 	o.must(o.RoundDone(then.Add(-24 * hour)))
 	o.must(o.MailDue(o.box, then))
 	o.must(o.NoteLimit(service.LimitEmail{Organization: o.box, Month: "2027-03", Kind: service.OverLimit, Limit: 9}, []string{o.ada.ID}, false))
+	o.must(o.NotePayment(o.box, then, []string{o.ada.ID}))
+	_, err = o.DB().Exec("INSERT INTO missing_payments (organization_id, subscription, since, invoice, disputed, confirm, tried, refused_kind, refused_brand, refused_last4) "+
+		"VALUES (?, 'sub_1', 1, 'in_1', 0, 0, '', '', '', '')", o.box)
+	o.must(err)
 	more, err := o.exception("7")
 	o.must(err)
 	o.must(o.SetException(more))
+	o.must(support.HasExtra(o.DB(), o.box, "email", plan.Extra{Emails: 9}, time.Time{}))
+	// That a file with everything was made, which itself is in no copy (TestACopyOfTheServiceHasNoFile).
+	o.puts(o.main(), "exports", record{"id": "zz-export", "organization_id": o.box, "user_id": o.ada.ID, "asked_at": "2027-03-15 03:30:00",
+		"state": "ready", "name": "boxworks-2027-03-15.zip", "size": "9", "until": "2027-03-22 23:59:59"})
+	_, _, err = o.TakeEmail(o.box)
+	o.must(err)
 	join, _, err := o.CreateInvite(service.Invite{Organization: o.box, Email: o.mia.Username, Role: service.Member, By: o.ada.ID, Until: then.Add(hour)})
 	o.must(err)
 	_, err = o.Join(join, o.mia.ID)
@@ -193,9 +205,36 @@ func TestNothingInACopyLetsAnybodyIn(t *testing.T) { // ORG-AC31, ORG-R19
 	_, _, err = o.SayYes(asked.Secret)
 	o.must(err)
 
+	// After a restore Stripe is asked anew, so what it told before is none of a copy's (PAY, design §2).
+	o.must(o.NoteNews(pay.News{ID: "evt_zz", Kind: "product.updated", About: pay.TheProducts, At: then}))
+
+	_, err = o.KeepMistakes([]pay.Mistake{{Why: "made up"}})
+	o.must(err)
+
+	// Who somebody is at Stripe and what they have paid is in a copy: a restore asks Stripe with it.
+	o.must(o.KeepCustomer(o.box, "cus_zz"))
+	// The address of a payment page lets anybody pay on it who has it.
+	o.must(o.KeepCheckout(o.box, service.Checkout{Key: "zz-key", By: o.ada.ID, Plan: "zz-plan", Prices: []string{"price_zz"}, Page: "cs_zz", URL: "https://pay.example/c/cs_zz", Since: then}))
+	// What an owner chose of the plan and isn't finished is done after a restore too. The page where the
+	// bank wants it confirmed is in no copy (TestACopyKeepsWhatWasChosenWithoutItsPage).
+	o.must(o.KeepPaidChange(o.box, service.PaidChange{Key: "zz-change", Kind: service.ChangeLess, Plan: "zz-plan", After: []pay.Price{}, Turn: then}))
+	// So does an extra that an owner stopped: it does not go on by a restore.
+	o.must(o.KeepStoppedExtras(o.box, []string{"prod_zz"}))
+	// A purchase that is looked for is not: after a restore Stripe is asked what there is.
+	o.must(o.Watch(o.box, service.PaidChange{Key: "zz-wish", Kind: service.ChangeMore, Turn: then}))
+	o.must(o.NoteDeleted("org-gone"))
+	// And so is what is still to be paid back, and what whoever runs the service knows.
+	o.must(o.NoteSecond(service.Second{Subscription: "sub_zz", Customer: "cus_zz", Organization: o.box}))
+	o.must(o.NoteWarned("zz"))
+
 	was := o.kept(o.main())
 	folder := o.copies()
 	is := o.kept(filepath.Join(folder, "service.db"))
+	for n, r := range is["changes"] { // when the copy was made is in it alone (TestACopyKeepsWhatWasChosenWithoutItsPage)
+		if n < len(was["changes"]) {
+			r["copied_at"] = was["changes"][n]["copied_at"]
+		}
+	}
 	for table, rows := range was {
 		switch keeps, strips := slices.Contains(inACopy, table), slices.Contains(inNone, table); {
 		case keeps == strips:
@@ -246,6 +285,47 @@ func TestNothingInACopyLetsAnybodyIn(t *testing.T) { // ORG-AC31, ORG-R19
 	}
 }
 
+// TestACopyKeepsWhatWasChosenWithoutItsPage: a change of the plan that waits for the bank is in a
+// copy, so that what was noted before is noted again after a restore. Its page isn't, not even where
+// it once was: whoever has its address can pay on it.
+func TestACopyKeepsWhatWasChosenWithoutItsPage(t *testing.T) { // PAY-AC13, ORG-AC31, ORG-R19
+	o := newOffices(t)
+	const page = "https://invoice.example/i/zz-secret-page"
+	price := func(id string) []pay.Price { return []pay.Price{{ID: "price_" + id, Product: "prod_" + id}} }
+	o.must(o.KeepPaidChange(o.box, service.PaidChange{Key: "zz-change", Kind: service.ChangeMore, Plan: "zz-plan", Prices: price("huge"),
+		Before: price("small"), After: price("mail"), Turn: then.Add(time.Hour), Page: page, Until: then}))
+	was := o.kept(o.main())["changes"]
+	folder := o.copies()
+	is := o.kept(filepath.Join(folder, "service.db"))["changes"]
+	if len(was) != 1 || was[0]["page"] != page || len(is) != 1 {
+		t.Fatalf("PAY-AC13 the service has the changes %v, and the copy %v, want one in each", was, is)
+	}
+	for _, column := range []string{"organization_id", "key", "kind", "plan", "prices", "before", "after", "turn"} {
+		if was[0][column] == "" || is[0][column] != was[0][column] {
+			t.Errorf("PAY-AC13 %s is %q in the copy, want %q", column, is[0][column], was[0][column])
+		}
+	}
+	if at := fmt.Sprint(then.UnixNano()); is[0]["copied_at"] != at || was[0]["copied_at"] != "0" {
+		t.Errorf("PAY-AC13 the row of the copy says %q as the moment of the copy, want %s, and that of the service %q, want none", is[0]["copied_at"], at, was[0]["copied_at"])
+	}
+	if is[0]["page"] != "" {
+		t.Errorf("ORG-AC31 the copy has the page %q", is[0]["page"])
+	}
+	o.must(filepath.WalkDir(folder, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		content, err := os.ReadFile(path)
+		if strings.Contains(string(content), "zz-secret-page") {
+			t.Errorf("ORG-AC31 the page is still to be read in %s", filepath.Base(path))
+		}
+		return err
+	}))
+	if now := o.kept(o.main())["changes"]; len(now) != 1 || now[0]["page"] != page {
+		t.Errorf("ORG-AC31 the service itself has %v after it", now)
+	}
+}
+
 // TestACopyHasNoLinkThatSaysYes: the row of the address is there, and nothing of the links that
 // were sent to it, not even where they once were: of the newest, and of the one before it that is
 // noted as sent.
@@ -260,12 +340,15 @@ func TestACopyHasNoLinkThatSaysYes(t *testing.T) { // ORG-AC31, ORG-AC36, ORG-R1
 		}
 		secrets[which], secrets["the hash of "+which] = asked.Secret, access.LinkHash(asked.Secret)
 	}
-	rows := o.kept(o.main())["notice_addresses"]
+	asked := func(path string) []record {
+		return slices.DeleteFunc(o.kept(path)["notice_addresses"], func(r record) bool { return r["email"] != "sales@people.example" })
+	}
+	rows := asked(o.main())
 	if len(rows) != 1 || rows[0]["link_hash"] != secrets["the hash of the newest link"] || rows[0]["sent_hash"] != secrets["the hash of the link before"] {
 		t.Fatalf("the rows of the addresses are %v, want one with both links", rows)
 	}
 	folder := o.copies()
-	if rows := o.kept(filepath.Join(folder, "service.db"))["notice_addresses"]; len(rows) != 1 || rows[0]["email"] != "sales@people.example" {
+	if rows := asked(filepath.Join(folder, "service.db")); len(rows) != 1 {
 		t.Errorf("ORG-AC31 of the address the copy has %v", rows)
 	}
 	o.must(filepath.WalkDir(folder, func(path string, d fs.DirEntry, err error) error {
@@ -348,7 +431,7 @@ func TestACopyIsMadeBesideTheOpenService(t *testing.T) { // ORG-AC31, ORG-R19
 	}
 	forms, made := 0, []string{}
 	owner := o.friend("ann")
-	p := begins(t, "backup", "create")
+	p := beginsInSteps(t, "backup", "create")
 	looks := 0
 	p.halts([]string{o.backups}, func() bool {
 		if p.midway(o.main(), o.file(o.box), o.file(o.acme), o.file(o.pub)) {

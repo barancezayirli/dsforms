@@ -1,0 +1,11 @@
+before: token 200, app 200
+after: token -> 401 invalid token, app -> 401 invalid token
+refresh -> 400 {"error":"invalid_grant"}
+
+message to the form that told her -> 302
+emails after it: none
+notify address of that form now: ''
+mia among the members: false
+sign in -> /admin/login 
+sign up with the same address -> /verify/done: Formward Your email is verified Next, name your organization. It holds your forms and the people who share them. Go on
+signed in as the new account: Formward Name your organization Your company, your client or just your name. You can change it later. Name Create organi

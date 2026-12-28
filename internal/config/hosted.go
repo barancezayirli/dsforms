@@ -1,10 +1,12 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"net/netip"
 	"os"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -20,6 +22,9 @@ type Hosted struct {
 	Terms      string         // TERMS_VERSION, which version of both: kept with each account
 	Own        []netip.Prefix // OWN_ADDRESSES, the service's own network: no webhook goes there
 	Contact    string         // CONTACT_EMAIL, where an owner asks for more
+
+	StripeKey           string // STRIPE_KEY, empty where nobody can pay
+	StripeWebhookSecret string // STRIPE_WEBHOOK_SECRET, what Stripe signs its news with
 }
 
 // loadHosted reads what the hosted service needs besides the settings of an install; without
@@ -77,6 +82,7 @@ func loadHosted() Hosted {
 		}
 		h.Own = append(h.Own, p)
 	}
+	h.StripeKey, h.StripeWebhookSecret = stripeSettings(refuse)
 	if len(wrong) > 0 {
 		panic("the hosted service (HOSTED_DIR) does not start:\n  " + strings.Join(wrong, "\n  "))
 	}
@@ -84,6 +90,43 @@ func loadHosted() Hosted {
 		log.Printf("config: DIGEST_TO is left out: it would send what every organization holds to one address")
 	}
 	return h
+}
+
+// Stripe is Stripe's two as a command reads them: both "" where neither is set, and an error
+// that names each setting that is wrong.
+func Stripe() (key, secret string, err error) {
+	var wrong []string
+	key, secret = stripeSettings(func(format string, args ...any) { wrong = append(wrong, fmt.Sprintf(format, args...)) })
+	if len(wrong) > 0 {
+		return "", "", errors.New(strings.Join(wrong, "; "))
+	}
+	return key, secret, nil
+}
+
+// stripeSettings reads Stripe's two, which come together or not at all. A refusal names the
+// setting and never says its value, not a part of it.
+func stripeSettings(refuse func(format string, args ...any)) (key, secret string) {
+	key, secret = os.Getenv("STRIPE_KEY"), os.Getenv("STRIPE_WEBHOOK_SECRET")
+	if key == "" && secret == "" {
+		return "", ""
+	}
+	for _, one := range []struct {
+		name, value, what string
+		begins            []string
+	}{
+		{"STRIPE_KEY", key, "Stripe's secret or restricted key", []string{"sk_test_", "sk_live_", "rk_test_", "rk_live_"}},
+		{"STRIPE_WEBHOOK_SECRET", secret, "the secret Stripe signs its news with", []string{"whsec_"}},
+	} {
+		switch {
+		case one.value == "":
+			refuse("%s is not set, and the other of Stripe's two is: set both or neither", one.name)
+		case strings.ContainsFunc(one.value, unicode.IsSpace):
+			refuse("%s has a blank or a new line in it", one.name)
+		case !slices.ContainsFunc(one.begins, func(b string) bool { return len(one.value) > len(b) && strings.HasPrefix(one.value, b) }):
+			refuse("%s is not %s: it starts with %s and goes on", one.name, one.what, strings.Join(one.begins, " or "))
+		}
+	}
+	return key, secret
 }
 
 // oneAddress is the email address a setting holds, with something on both sides of its "@".

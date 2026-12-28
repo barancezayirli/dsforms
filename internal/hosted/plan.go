@@ -16,23 +16,43 @@ import (
 // What stands for a number that can't be read.
 const unread = "—"
 
+// underPlan is the shell of a page under Plan: the header says where it is, and the tab what
+// the page itself is headed.
+func (o *Organization) underPlan(w http.ResponseWriter, r *http.Request, heading string) handler.PageData {
+	d := o.Shell(w, r, heading, "plan")
+	d.Bar = "Plan"
+	return d
+}
+
 // Plan is the plan's page: what an organization uses beside what its plan has, what its
 // exception changes, and what waits.
 func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
+	// Before all else is read: what is paid may have been confirmed just now.
+	var d handler.PlanData
+	r, said, done := o.confirming(w, r, &d)
+	if done {
+		return
+	}
+	o.changing(r, &d) // before the limits, which what it finds out changes
 	organization, err := o.Main.Organization(o.ID)
 	if err != nil {
 		o.Broke(w, err)
 		return
 	}
-	may, err := o.Main.InForce(o.ID)
+	may, with, usual, err := o.Main.PlanHas(o.ID)
 	if err != nil {
 		o.Broke(w, err)
 		return
 	}
 	now := o.Base.Plan.Now()
 
-	d := handler.PlanData{PageData: o.Shell(w, r, "Plan", "plan"), Name: handler.Isolate(organization.Name),
-		Plan: may.Name, Has: may.Name}
+	degraded := d.Degraded
+	d.PageData, d.Name = o.underPlan(w, r, "Plan"), handler.Isolate(organization.Name)
+	d.Degraded = d.Degraded || degraded
+	d.Plan, d.Has = may.Name, may.Name
+	if said != "" {
+		d.Flash = &handler.FlashData{Type: "success", Message: said}
+	}
 	missing := func(what string, err error) bool {
 		if err == nil {
 			return false
@@ -46,9 +66,10 @@ func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 	missing("whom to ask", err)
 	asking := handler.Asking{More: more, Changes: o.Can(r, roles.ChangePlan)}
 	d.Mail, d.Whom = asking.Mail(), asking.Whom()
+	o.offers(&d, asking)
 
-	messages := handler.PlanRow{Label: "Submissions this month", Says: unread,
-		Note: "Counts start again on " + handler.Day(plan.NextMonth(now)) + "."}
+	d.Again = "Counts start again on " + handler.Day(plan.NextMonth(now)) + "."
+	messages := handler.PlanRow{Label: "Submissions this month", Says: unread}
 	tally, err := o.Store.Tally(plan.Month(now))
 	room := may.Room(plan.Messages, plan.Usage{Messages: tally.Accepted})
 	if !missing("the messages of the month", err) {
@@ -77,10 +98,11 @@ func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	d.Rows = []handler.PlanRow{messages, forms, users}
+	o.usedEmails(&d, may, now)
 
 	days, err := o.Store.Waiting(access.AllForms())
 	missing("what waits", err)
-	box, whole := o.Waiting(r, o.Store.Tally, days)
+	box, whole := o.WaitingFor(asking, o.Store.Tally, days)
 	d.Degraded = d.Degraded || !whole
 	switch {
 	case box != nil:
@@ -98,11 +120,9 @@ func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 	if missing("what was agreed", err) {
 		agreed, last = may.Plan, time.Time{}
 	}
-	var extras int
-	d.Lines, extras = lines(may.Plan, agreed)
-	if extras > 0 {
-		d.Has += ", with extras"
-	}
+	// The card with the plan's name lists what the plan has: what was added to it stands in the
+	// card of the extras, and all of it together in what is used.
+	d.Lines = lines(with, usual)
 	if changed := changes(may.Plan, agreed); len(changed) > 0 {
 		d.Agreed = "You have " + sqlfile.List(changed) + ", agreed with us until " + handler.DaySince(last, now) + "."
 	}
@@ -121,28 +141,19 @@ func fill(row *handler.PlanRow, room plan.Room, over bool) {
 	}
 }
 
-// lines are what the plan has, with what is more than agreed marked, and how many are.
-func lines(has, agreed plan.Plan) (all []handler.PlanLine, extras int) {
+// lines are what the organization has, with what its exception gives beyond its plan and
+// extras marked.
+func lines(has, without plan.Plan) []handler.PlanLine {
 	number := func(n, usual int, one, many string) handler.PlanLine {
-		return handler.PlanLine{Text: handler.Counted(n, one, many), In: n > 0, Extra: n > usual}
+		return handler.PlanLine{Text: handler.Counted(n, one, many), In: n > 0, Agreed: n > usual}
 	}
-	on := func(text string, is, usual bool) handler.PlanLine {
-		return handler.PlanLine{Text: text, In: is, Extra: is && !usual}
+	return []handler.PlanLine{
+		number(has.Forms, without.Forms, "form", "forms"),
+		number(has.Users, without.Users, "user", "users"),
+		number(has.Messages, without.Messages, "submission a month", "submissions a month"),
+		number(has.Emails, without.Emails, "email a month", "emails a month"),
+		{Text: "Agents", In: has.Agents, Agreed: has.Agents && !without.Agents},
 	}
-	all = []handler.PlanLine{
-		number(has.Forms, agreed.Forms, "form", "forms"),
-		number(has.Users, agreed.Users, "user", "users"),
-		number(has.Messages, agreed.Messages, "submission a month", "submissions a month"),
-		on("Emails for new messages", has.Notices, agreed.Notices),
-		on("Emails to waitlists", has.WaitlistMail, agreed.WaitlistMail),
-		on("Agents", has.Agents, agreed.Agents),
-	}
-	for _, one := range all {
-		if one.Extra {
-			extras++
-		}
-	}
-	return all, extras
 }
 
 // changes names each thing that the organization has otherwise than its plan.
@@ -158,16 +169,12 @@ func changes(has, agreed plan.Plan) (all []string) {
 	if has.HeldDays != agreed.HeldDays {
 		all = append(all, "spam held for "+handler.Counted(has.HeldDays, "day", "days")+" instead of "+sender.Count(agreed.HeldDays))
 	}
-	on := func(is, usual bool, what string) {
-		switch {
-		case is && !usual:
-			all = append(all, what)
-		case !is && usual:
-			all = append(all, "no "+what)
-		}
+	number(has.Emails, agreed.Emails, "email a month", "emails a month")
+	switch {
+	case has.Agents && !agreed.Agents:
+		all = append(all, "agents")
+	case !has.Agents && agreed.Agents:
+		all = append(all, "no agents")
 	}
-	on(has.Notices, agreed.Notices, "emails for new messages")
-	on(has.WaitlistMail, agreed.WaitlistMail, "emails to waitlists")
-	on(has.Agents, agreed.Agents, "agents")
 	return all
 }

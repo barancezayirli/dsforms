@@ -53,9 +53,9 @@ type Limits struct {
 const Turns = 10
 
 // behindAtOnce is every work behind there can be at one moment: one for each turn of the
-// notices, the round, the look at what was changed, and what opens those with emails that
-// are due.
-const behindAtOnce = Turns + 3
+// notices, the round, the look at what was changed, what opens those with emails that are
+// due, the two exports, and deleted accounts, which take their turns as one.
+const behindAtOnce = Turns + 6
 
 // Usual is what the service runs with (design, E12).
 var Usual = Limits{Open: 500, Most: 1000, Idle: 10 * time.Minute, Connections: 2, Behind: behindAtOnce}
@@ -122,6 +122,8 @@ type Orgs struct {
 
 	mu   sync.Mutex // never held while a database is opened, used or closed
 	held map[string]*held
+	// removing is those that Remove is at work on. Nobody gets into them.
+	removing map[string]*removal
 	// changed is closed, and made anew, when a place may have come free.
 	changed chan struct{}
 	opened  int
@@ -167,7 +169,7 @@ func New(o Options) *Orgs {
 	if o.Limits.Wait == 0 {
 		o.Limits.Wait = patience
 	}
-	a := &Orgs{o: o, own: o.Work.Part(), held: map[string]*held{}, changed: make(chan struct{})}
+	a := &Orgs{o: o, own: o.Work.Part(), held: map[string]*held{}, removing: map[string]*removal{}, changed: make(chan struct{})}
 	// Counted under no name: a stop waits for a round, and has nothing to say of it.
 	a.own.Every("", max(min(o.Limits.Idle, time.Minute), time.Millisecond), func() { a.closeUnused() })
 	return a
@@ -282,6 +284,10 @@ func (a *Orgs) take(ctx context.Context, id, path string, by who) (*held, error)
 		if a.closed {
 			a.mu.Unlock()
 			return nil, ErrClosed
+		}
+		if a.removing[id] != nil {
+			a.mu.Unlock()
+			return nil, ErrRemoved
 		}
 		h := a.held[id]
 		if h != nil && h.closing == nil {
@@ -491,11 +497,25 @@ func (a *Orgs) ready(id, path string, h *held) (_ *Org, err error) {
 	return org, nil
 }
 
-// shut ends what goes on in the background of one, and closes its database.
+// openedWithin is how long shut waits for a connection that was still being opened.
+const openedWithin = 30 * time.Second
+
+// shut ends what goes on in the background of one, and closes its database. database/sql may
+// still be opening a connection then, which nobody waits for: the database is closed only once
+// that one is too.
 func (o *Org) shut() error {
 	o.Work.Stop()
 	o.Work.Wait(context.Background())
-	return o.Store.Close()
+	err := o.Store.Close()
+	db := o.Store.DB()
+	for end := time.Now().Add(openedWithin); db.Stats().OpenConnections > 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			log.Printf("orgs: waited %v for the connections of a closed database, and %d are still open",
+				openedWithin, db.Stats().OpenConnections)
+			break
+		}
+	}
+	return err
 }
 
 // Each does something with every organization, one after another. One that fails keeps it

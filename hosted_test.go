@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -129,6 +130,12 @@ func (h *hosted) starts(change func(*hostedDeps)) {
 	if change != nil {
 		change(&d)
 	}
+	// By a setting each service of the tests sells plans in a Stripe of its own, so that the tests of
+	// organizations hold there too (PAY-AC42; the command is in planning/progress/phase-3/T31-tests.md).
+	if d.till == nil && os.Getenv("WITH_STRIPE") != "" {
+		s, _ := aStripe(h.t)
+		d.paidAt(h.t, s)
+	}
 	h.site = d.cfg.BaseURL
 	h.door = newDoor(d)
 	h.t.Cleanup(func() {
@@ -144,10 +151,57 @@ func (h *hosted) starts(change func(*hostedDeps)) {
 	})
 }
 
+// startsAgain is a stop that all under way has the time to end for, and the next start.
+func (h *hosted) startsAgain(change func(*hostedDeps)) {
+	h.t.Helper()
+	h.work.Stop()
+	h.settled()
+	if err := h.orgs.Close(); err != nil {
+		h.t.Fatal(err)
+	}
+	h.work = new(underway.Work)
+	h.starts(change)
+}
+
+// folderLike is a copy of a folder as it is at one moment.
+func (h *hosted) folderLike(dir string) (made string) {
+	h.t.Helper()
+	// Where a service is still at work in the folder, a database that it closes meanwhile takes
+	// its log away: then it is copied once more.
+	if err := support.Until("a copy of the folder as it is at one moment", func() (bool, string, error) {
+		made = filepath.Join(h.t.TempDir(), "copied")
+		err := os.CopyFS(made, os.DirFS(dir))
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, err.Error(), nil
+		}
+		return err == nil, "", err
+	}); err != nil {
+		h.t.Fatal(err)
+	}
+	return made
+}
+
+// onAFolderLike is a service of its own on a copy of a folder: of what a backup holds, or of what
+// is on the disk in the moment in which a program is killed.
+func (h *hosted) onAFolderLike(dir string, change func(*hostedDeps)) *hosted {
+	h.t.Helper()
+	other := &hosted{t: h.t, work: new(underway.Work), two: h.two}
+	other.dir = h.folderLike(dir)
+	var err error
+	if other.main, err = service.Open(other.dir); err != nil {
+		h.t.Fatal(err)
+	}
+	h.t.Cleanup(func() { other.main.Close() })
+	other.clock.Store(h.clock.Load())
+	other.main.Now = other.now
+	other.starts(change)
+	return other
+}
+
 // allOn is a plan for so many forms and people and so many messages of a month, 14 days for a
-// held one, and with everything that is on or off on.
+// held one, more emails than any test sends, and with everything that is on or off on.
 func allOn(numbers, messages int) plan.Change {
-	return plan.Change{Forms: &numbers, Users: &numbers, Messages: &messages, HeldDays: ptrTo(14), Notices: ptrTo(true), WaitlistMail: ptrTo(true), Agents: ptrTo(true)}
+	return support.SwitchedOn(plan.Change{Forms: &numbers, Users: &numbers, Messages: &messages, HeldDays: ptrTo(14), Emails: ptrTo(support.Plenty)})
 }
 
 // fillTwo makes the folder.

@@ -73,7 +73,7 @@ func TestSigningOutAlwaysSignsTheBrowserOut(t *testing.T) { // T15-AC2, C1
 						t.Fatalf("T15-AC2 it answers %d, to %q; want 302 to %s, as the session is open: %v", out.status, out.to, want, open)
 					}
 					var page answer
-					q.During(trouble.refuse, func() { page = v.get(out.to) })
+					_ = q.During(trouble.refuse, func() { page = v.get(out.to) })
 					if page.status != http.StatusOK || strings.Contains(page.words, stillOpen) != open || strings.Contains(page.body, "zz-disk") {
 						t.Errorf("T15-AC2 the sign-in page answers %d %.300q; want it to say that the session is open: %v", page.status, page.words, open)
 					}

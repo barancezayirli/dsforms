@@ -24,7 +24,7 @@ const (
 // the address, so of two that ask for the last place one gets it. Waitlists have no number.
 func (m *Main) AddAddress(organization string, of AddressOf, id string) error {
 	err := m.write(func(tx *sql.Tx) error {
-		res, err := tx.Exec("INSERT INTO addresses (id, organization_id, kind, added_at) SELECT ?, id, ?, ? FROM organizations WHERE id = ?",
+		res, err := tx.Exec("INSERT INTO addresses (id, organization_id, kind, added_at) SELECT ?, id, ?, ? FROM organizations WHERE id = ? AND leaving_at IS NULL",
 			id, of, dbconn.Timestamp(m.now()), organization)
 		if err != nil {
 			return err

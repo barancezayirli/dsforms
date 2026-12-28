@@ -46,7 +46,7 @@
   // two buttons and from Escape, never from "close": the browser tells of a
   // closing late, when the box may already be asking the next question. Each
   // question replaces the handlers of the one before.
-  function ask(box, title, text, name, yes) {
+  function ask(box, title, text, name, other, yes) {
     var ok = $('[data-question-ok]', box);
     var no = $('[value="cancel"]', box);
     function answer(said) {
@@ -60,6 +60,7 @@
     heading.hidden = !title;
     breakable($('p', box), text);
     words(ok, name || 'Confirm');
+    words(no, other || 'Cancel');
     ok.removeAttribute('title');
     ok.onclick = function (e) { e.preventDefault(); answer(true); };
     no.onclick = function (e) { e.preventDefault(); answer(false); };
@@ -72,7 +73,41 @@
     no.focus(); // Enter alone does nothing that can't be undone
   }
 
-  function asking() { var box = $('.question'); return !!(box && box.open); }
+  function asking() { var box = $('.question:not([aria-modal])'); return !!(box && box.open); }
+
+  // A form that deletes for good names what has to be typed first (data-typed), and its button
+  // waits for it. The same letters can be written composed or not, and the server takes a name
+  // only as it is kept: so it is compared as one, and sent as kept. Without the script the
+  // server refuses anything else.
+  function isTyped(form) {
+    var one = function (text) { return text.normalize('NFC').split(/\s+/).filter(Boolean).join(' '); };
+    return one($('input[type="text"]', form).value) === one(form.getAttribute('data-typed'));
+  }
+  function awaitTyped(form) { $('button[type="submit"]', form).disabled = !isTyped(form); }
+  document.addEventListener('input', function (e) {
+    var form = closest(e.target, 'form[data-typed]');
+    if (form) awaitTyped(form);
+  });
+  document.addEventListener('submit', function (e) {
+    var form = closest(e.target, 'form[data-typed]');
+    if (form && isTyped(form)) $('input[type="text"]', form).value = form.getAttribute('data-typed');
+  });
+
+  // A box with a form of its own, which a page or the side panel brings. The
+  // server sends it open; here it is made modal, so that the keyboard stays
+  // inside, and Escape is its way out, the link that the script closes it by.
+  var OVER = '.question[aria-modal]';
+  function showOver(box) {
+    $$('form[data-typed]', box).forEach(awaitTyped);
+    if (!box.showModal) return;
+    box.removeAttribute('open');
+    box.showModal();
+    box.addEventListener('cancel', function (e) {
+      e.preventDefault();
+      var out = $('[data-drawer-close]', box);
+      if (out) out.click();
+    });
+  }
 
   document.addEventListener('submit', function (e) {
     var form = e.target;
@@ -88,7 +123,7 @@
     var named = by && by.getAttribute('data-confirm-names');
     var typed = named && form.elements[named] ? form.elements[named].value.replace(TURNS, '').trim() : '';
     if (typed) text = by.getAttribute('data-confirm-named').replace('{}', function () { return typed; });
-    var box = $('.question');
+    var box = $('.question:not([aria-modal])');
     // What says that nobody was asked stays out of what is sent after a yes.
     var unasked = function (off) { $$('[data-ask]', form).forEach(function (el) { el.disabled = off; }); };
     // Where the page's box can't be shown, or a yes could not send the form
@@ -101,7 +136,7 @@
     e.preventDefault();
     // The server can name the yes itself, where the button says more.
     var name = form.getAttribute('data-confirm-yes') || (by ? by.textContent.trim() || by.getAttribute('aria-label') : '');
-    ask(box, title, text, name, function () {
+    ask(box, title, text, name, form.getAttribute('data-confirm-no'), function () {
       answered = form;
       unasked(true);
       try {

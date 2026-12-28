@@ -66,8 +66,8 @@ test('ORG-AC21: a held message over the allowance shows why it was held, and not
   await expect(panel.getByRole('button', { name: /sender|address/i })).toHaveCount(0);
 });
 
-test('ORG-AC25, waitlist.write.plan: without emails to waitlists the box stands in place of the form', async ({ browserOf, hosted }) => {
-  hosted.allows({ waitlistMail: false });
+test('ORG-AC25, waitlist.write.plan: without emails the box stands in place of the form', async ({ browserOf, hosted }) => {
+  hosted.allows({ emails: 0 });
   const page = await (await browserOf(ada)).newPage();
   await page.goto(hosted.at('Acme', '/admin/waitlists/acme-list/broadcast'));
   await expect(main(page)).toContainText('Email is not in your plan');
@@ -79,7 +79,7 @@ test('ORG-AC25, waitlist.write.plan: without emails to waitlists the box stands 
 });
 
 test('ORG-AC25: a box among the fields stands as far from the next one as they do from each other', async ({ browserOf, hosted }) => {
-  hosted.allows({ notices: false, waitlistMail: false, forms: 100 });
+  hosted.allows({ emails: 0, forms: 100 });
   const page = await (await browserOf(ada)).newPage();
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });

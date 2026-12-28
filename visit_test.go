@@ -13,12 +13,14 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/barancezayirli/formward/internal/astcheck"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/handler"
@@ -26,6 +28,7 @@ import (
 	"github.com/barancezayirli/formward/internal/roles"
 	accounts "github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
 )
 
 // site is where the visits happen: https, so that a browser sends the cookies.
@@ -50,6 +53,7 @@ type answer struct {
 	body     string
 	elements []element
 	words    string
+	posted   bool // it answers a form that was sent
 }
 
 func newVisitor(t *testing.T, r http.Handler) *visitor {
@@ -126,7 +130,7 @@ func (v *visitor) send(req *http.Request) answer {
 	w := httptest.NewRecorder()
 	v.r.ServeHTTP(w, req)
 	v.jar.SetCookies(at, w.Result().Cookies())
-	a := answer{path: req.URL.RequestURI(), status: w.Code, to: w.Header().Get("Location"), header: w.Header(), cookies: w.Result().Cookies(), body: w.Body.String()}
+	a := answer{path: req.URL.RequestURI(), status: w.Code, to: w.Header().Get("Location"), header: w.Header(), cookies: w.Result().Cookies(), body: w.Body.String(), posted: req.Method == http.MethodPost}
 	if strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") || strings.HasPrefix(strings.TrimSpace(a.body), "<!DOCTYPE") {
 		if at := lostBreak(a.body); at != "" {
 			v.t.Errorf("GRD-AC32 %s shows or hides where a line may end: %.120q", a.path, at)
@@ -134,7 +138,31 @@ func (v *visitor) send(req *http.Request) answer {
 		a.body = strings.ReplaceAll(a.body, "<wbr>", "") // where a line may end: nobody reads or copies it
 		a.elements, a.words = readHTML(a.body)
 	}
+	astcheck.Seen(v.t, 0, a.path, a.wentWrong())
 	return a
+}
+
+// wentWrong says in what an answer is not the one that somebody who takes a step waits for, or
+// "": it is an error, asks for a sign-in, or says that something was not done.
+func (a answer) wentWrong() string {
+	for _, c := range a.cookies {
+		if text, ok := flash.Unseal(strings.Repeat("a", 32), c.Value); ok && c.Name == flash.CookieName && strings.HasPrefix(text, "error:") {
+			return "is told " + strings.TrimPrefix(text, "error:")
+		}
+	}
+	at := strings.Index(a.body, `class="field-error"`)
+	switch {
+	case a.status >= 400:
+		return "is answered " + strconv.Itoa(a.status)
+	case strings.Contains(a.to, "/admin/login") && !strings.HasSuffix(a.path, "/admin/logout"):
+		return "is asked to sign in"
+	case at >= 0:
+		_, says := readHTML("<span " + strings.SplitN(a.body[at:], "</span>", 2)[0] + "</span>")
+		return "is told at a field " + says
+	case a.posted && a.elements != nil && !strings.Contains(a.words, "Check your email"): // whatever else is done leads on
+		return "is a page again: " + mainOf(a).words
+	}
+	return ""
 }
 
 func (v *visitor) get(path string) answer {
@@ -594,6 +622,18 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 	email := find(list+"/broadcast", list+`/broadcasts/`+id)
 
 	// The pages that only the hosted service has are asked of one, by somebody there.
+	// One of them has a Stripe, as the pages of paying need.
+	shop := aCounter(t, time.Date(2027, 1, 20, 12, 0, 0, 0, time.UTC), func(d *hostedDeps) { d.templates = templates })
+	payer := shop.owner()
+	// And in one of them somebody pays, as the pages of another plan need.
+	paying := aPayerAt(t, midMarch(), func(d *hostedDeps) { d.templates = templates }, "small")
+	changer := paying.owner()
+	// And in one a payment is missing, as the page that puts it right needs.
+	failing := aCounter(t, time.Date(2027, 1, 22, 12, 0, 0, 0, time.UTC), func(d *hostedDeps) { d.templates = templates })
+	failing.beginsToPay(stripetest.Good, "small")
+	failing.paysNextWith(stripetest.Refused)
+	failing.goesTo(time.Date(2027, 2, 1, 12, 0, 0, 0, time.UTC))
+	owes := failing.forYears(failing.ada)
 	const service = "hosted:"
 	theirs := theService(t, func(d *hostedDeps) { d.templates = templates })
 	stranger := theirs.browser()
@@ -659,6 +699,13 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"organization_new.html":  of("/admin/organizations/new"),
 		"members.html":           of("/admin/members"),
 		"plan.html":              of("/admin/plan"),
+		"plan_choose.html":       {{path: payer.root + "/admin/plan/choose", by: payer}},
+		"plan_pay.html":          {{path: payer.root + "/admin/plan/choose/" + shop.product["big"], by: payer}},
+		"plan_change.html":       {{path: changer.root + "/admin/plan/choose/" + paying.product["big"], by: changer}},
+		"plan_down.html":         {{path: changer.root + "/admin/plan/choose/" + paying.product["start"], by: changer}},
+		"plan_extra.html":        {{path: payer.root + "/admin/plan/extras/" + shop.product["mail"], by: payer}},
+		"plan_billing.html":      {{path: changer.root + "/admin/plan/payment", by: changer}},
+		"plan_fix.html":          {{path: owes.root + "/admin/plan/fix", by: owes}},
 		"ask.html":               {{path: owner.root + "/admin/members/" + theirs.mia.ID + "/remove", form: url.Values{"ask": {"first"}}, by: owner}},
 		"members_invite.html":    of("/admin/members/invite"),
 		"organization_name.html": {{path: "/admin", by: inNone}},

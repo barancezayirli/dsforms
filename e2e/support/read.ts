@@ -63,7 +63,7 @@ export async function readPage(page: Page): Promise<Read> {
 
 /**
  * Whether the page is dark or light: what lies behind everything, every sheet of some size on it, and the words, which
- * are the other way round. All of them agree, or it is `mixed` and says what does not.
+ * are the other way round. A button is no sheet, however high its words make it. All of them agree, or it is `mixed` and says what does not.
  */
 export async function themeOf(page: Page): Promise<string> {
   return page.evaluate(() => {
@@ -84,7 +84,7 @@ export async function themeOf(page: Page): Promise<string> {
     const odd: string[] = [];
     for (const el of document.body.querySelectorAll<HTMLElement>('*')) {
       const box = el.getBoundingClientRect();
-      if (!el.checkVisibility() || box.width < 200 || box.height < 60) continue;
+      if (!el.checkVisibility() || box.width < 200 || box.height < 60 || el.matches('button, .btn')) continue;
       const own = lightness(getComputedStyle(el).backgroundColor);
       if (own !== null && own < 0.5 !== (behind < 0.5)) odd.push(`<${el.tagName.toLowerCase()} class="${el.className}">`);
     }

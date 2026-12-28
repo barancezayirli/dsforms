@@ -65,7 +65,9 @@ func TestOneEmailIsTriedFromManyPlaces(t *testing.T) { // ORG-AC7, ORG-AC34
 	v.asksForReset(known).saysAll(t, "ORG-AC7", checkMail)
 	v.resets(linkIn(t, mailTo(t, box, known, 1)), hers).saysAll(t, "ORG-AC7", "Password saved")
 	for range aLot {
-		h.browser().signsIn(known, theirs)
+		if a := h.browser().signsIn(known, theirs); a.status != http.StatusTooManyRequests {
+			t.Fatalf("ORG-AC7 they go on, and are answered %d, so this tests nothing", a.status)
+		}
 	}
 	if v.signsIn(known, hers); !reachesApp(v) {
 		t.Error("ORG-AC7 whoever has chosen a new password by email does not get in")
@@ -190,6 +192,11 @@ func TestAPasswordIsNotTriedOnOtherPages(t *testing.T) { // ORG-AC7, ORG-AC34
 			return known, func() answer {
 				return v.lands(v.press(page, "Change email", typing{"Email": hersNext, "Current password": theirs}))
 			}
+		},
+		"the question before an account is deleted": func(h *hosted, _ string) (string, func() answer) { // PAY-AC38
+			v := h.as(h.mia, h.acme)
+			page := v.asksToDelete()
+			return h.mia.Username, func() answer { return v.lands(v.press(page, deleteMine, typing{herPassword: theirs})) }
 		},
 		"a link that asks for it": func(h *hosted, link string) (string, func() answer) {
 			v := h.browser()

@@ -75,6 +75,8 @@
       if (history_ === 'push') history.pushState(state, '', url);
       else if (history_ === 'replace') history.replaceState(state, '', url);
       var panel = $('.drawer', root);
+      var over = $(OVER, root);
+      if (over) showOver(over);
       if (panel) {
         var next = step && $('[data-step="' + step + '"]', panel);
         (next || $('button, a[href], input', panel) || panel).focus();

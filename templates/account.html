@@ -4,6 +4,12 @@
 {{with .Error}}{{template "notice" (dict "Kind" "error" "Text" .)}}{{end}}
 
 {{template "page-head" (dict "Title" "Your account" "Text" "Signed in as" "Name" .CurrentUser.Username)}}
+{{- if .Delete}}
+
+<!-- The question, at its own address: over the page, with the card it was asked from behind it. -->
+{{template "delete-account" .Delete}}
+<div class="stack" inert>{{template "delete-card" .}}</div>
+{{- else}}
 {{- if .Hosted}}
 
 <form class="stack narrow" method="POST" action="{{$.Root}}/admin/account/email">
@@ -30,4 +36,22 @@
     </div>
   </div>
 </form>
+{{- if .Hosted}}{{template "delete-card" .}}{{end}}
+{{- end}}
 {{end}}
+
+{{define "delete-card"}}
+
+<div class="stack narrow">
+  <div class="card">
+    <span class="card-title">Delete your account</span>
+    <p class="card-body">You leave every organization you are in.</p>
+    <div class="cluster">
+      <a class="btn btn-secondary" data-drawer href="{{$.Root}}/admin/account/delete"><svg class="i" aria-hidden="true"><use href="#ph-trash"/></svg>Delete my account</a>
+    </div>
+  </div>
+</div>
+{{- end}}
+
+<!-- The question alone, which app.js lays over the page that is there. -->
+{{define "drawer"}}{{template "delete-account" .Delete}}{{end}}

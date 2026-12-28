@@ -2,7 +2,7 @@ import { contrast, tooPale } from './support/drawn.ts';
 import { brokenWords, expectAccessible, expectFitForAFinger, expectNoSidewaysScroll } from './support/expect.ts';
 import { byKeyboard, notInOrderOfThePage } from './support/keyboard.ts';
 import { noApp } from './support/harness.ts';
-import { ofTheServiceAlone, ofWhoeverRunsIt, speaksOf } from './support/program.ts';
+import { ofTheServiceAlone, ofWhoeverRunsIt, quotedOn, speaksOf } from './support/program.ts';
 import { notSaid, unknownFields } from './support/said.ts';
 import { seed } from './support/seed.ts';
 import { signIn } from './support/signin.ts';
@@ -267,9 +267,25 @@ test.describe('what every page of the service is held to', () => {
   }
 
   test('ORG-AC29: the words of the service and of whoever runs it are found, and what only looks like them is not', () => {
-    for (const said of ['Your organization', 'a member', 'Not in your plan', 'Upgrade', 'Invited by Ada']) expect(speaksOf(ofTheServiceAlone, said), said).toHaveLength(1);
-    for (const said of ['Remember me', 'As planned', 'An explanation']) expect(speaksOf(ofTheServiceAlone, said), said).toEqual([]);
+    for (const said of ['Your organization', 'a member', 'Not in your plan', 'Upgrade', 'Invited by Ada', 'The price', 'Paid with Stripe', 'a payment', '$12']) expect(speaksOf(ofTheServiceAlone, said), said).toHaveLength(1);
+    for (const said of ['Remember me', 'As planned', 'An explanation', 'Priceless']) expect(speaksOf(ofTheServiceAlone, said), said).toEqual([]);
     for (const said of ['on this instance', 'a self-hosted Formward', 'the data file', 'the server log', 'Set SPAM_THRESHOLD.', 'Check SMTP_HOST.']) expect(speaksOf(ofWhoeverRunsIt, said), said).not.toEqual([]);
     for (const said of ['spam_threshold', 'The default is 6.', 'Email sending is off just now.']) expect(speaksOf(ofWhoeverRunsIt, said), said).toEqual([]);
   });
+});
+
+test.describe('quotedOn', () => {
+  for (const [what, line, words] of [
+    ['what is looked up by a word', 'box["Text"] = strings.TrimSuffix(freeOne, ".") + ": "', ['.', ': ']],
+    ['a sentence that is put there', 'box["Text"] = "You have one already."', ['You have one already.']],
+    ['a sentence that is looked up', 'said["You have one already."]', ['You have one already.']],
+    ['a list of one word', 'all := []string{"Owner"}', ['Owner']],
+    ['the layout of a date', 'says := "for " + missed.Format("January") + " it was charged."', ['for ', ' it was charged.']],
+    ['the layout of a day', 'says := "on " + at.Format("Mon, Jan 2, 2006")', ['on ']],
+    ['a sentence with a date in it', 'says := at.Format("Paid until January 2")', ['Paid until January 2']],
+    ['a sentence that something else puts in form', 'says := letter.Format("Your plan has changed.")', ['Your plan has changed.']],
+    ['a map that is written down', 'return map[string]string{"Owner": "Can do all."}', ['Owner', 'Can do all.']],
+  ] as const) {
+    test(`GRD-R11: ${what}: only the word of a lookup and the layout of a date are left out`, () => expect(quotedOn(line)).toEqual(words));
+  }
 });

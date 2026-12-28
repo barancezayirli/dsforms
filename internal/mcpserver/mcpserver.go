@@ -127,6 +127,10 @@ type Options struct {
 	// service alone does: its list_quarantine has the field text_hidden.
 	SaysHidden bool
 
+	// HiddenMore is what follows why a text is kept back, for whoever may or may not change the
+	// plan: "" for nothing. nil where no text is kept back.
+	HiddenMore func(changesThePlan bool) string
+
 	// Answering are, on the hosted service, the ids of the forms and waitlists that answer
 	// under their public address. nil on an install, where each has its own.
 	Answering func() (map[string]bool, error)

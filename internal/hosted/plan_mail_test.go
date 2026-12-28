@@ -14,6 +14,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/hosted"
+	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/plan"
@@ -38,19 +39,55 @@ type roomFor struct {
 
 func (l roomFor) Allowance() store.Allowance { return store.Allow(l.now(), 99, 99, theirDays) }
 
+// slowToOwe is the data of an organization that takes a while to note that an email stays owed.
+type slowToOwe struct {
+	*store.Store
+	first func()
+}
+
+func (s slowToOwe) OweEmail(id string) error { s.first(); return s.Store.OweEmail(id) }
+
+func (s slowToOwe) OweConfirmation(id string) error { s.first(); return s.Store.OweConfirmation(id) }
+
+func (s slowToOwe) Unclaim(id string, by store.Way) error { s.first(); return s.Store.Unclaim(id, by) }
+
+// saysMore is what sends the emails of an organization, with a word around each error.
+type saysMore struct{ hosted.Outbox }
+
+func (m saysMore) SendNotification(form store.Form, sub store.Submission) error {
+	return around(m.Outbox.SendNotification(form, sub))
+}
+
+func (m saysMore) SendLetter(to, subject string, l letter.Letter) error {
+	return around(m.Outbox.SendLetter(to, subject, l))
+}
+
+func around(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("the email: %w", err)
+}
+
 // meets sends a form as a page of organization n or a visitor of its site does: "/f/f0" is a
 // message, "/w/w0" a sign-up, and "/picked" gives held messages back.
 func (r *running) meets(n int, path string, form url.Values) {
 	r.t.Helper()
 	r.must(r.orgs.Use(context.Background(), r.ids[n], func(o *orgs.Org) error {
 		limits := roomFor{hosted.NewLimits(r.base, o.ID, o.Store, o.Work, r.now), r.now}
-		mail := r.Mail(o.ID, emails{r.outside})
-		held := &handler.QuarantineHandler{Store: o.Store, Notifier: mail, Webhook: chats{r.outside}, Work: o.Work, Limits: limits}
+		mail, data := r.Mail(o.ID, emails{r.outside}), slowToOwe{o.Store, func() {}}
+		if r.wraps {
+			mail = saysMore{mail}
+		}
+		if r.owing != nil {
+			data.first = r.owing
+		}
+		held := &handler.QuarantineHandler{Store: data, Notifier: mail, Webhook: chats{r.outside}, Work: o.Work, Limits: limits}
 		held.Hosted = true
 		all := chi.NewRouter()
-		all.Post("/f/{formID}", (&handler.SubmitHandler{Store: o.Store, Notifier: mail, Webhook: chats{r.outside}, Work: o.Work, Limits: limits,
+		all.Post("/f/{formID}", (&handler.SubmitHandler{Store: data, Notifier: mail, Webhook: chats{r.outside}, Work: o.Work, Limits: limits,
 			Screener: screen.New(100), BaseURL: "https://forms.example"}).Handle)
-		all.Post("/w/{waitlistID}", (&handler.WaitlistSubmitHandler{Store: o.Store, Mailer: mail, Work: o.Work, Limits: limits, BaseURL: "https://forms.example"}).Handle)
+		all.Post("/w/{waitlistID}", (&handler.WaitlistSubmitHandler{Store: data, Mailer: mail, Work: o.Work, Limits: limits, BaseURL: "https://forms.example"}).Handle)
 		all.Post("/picked", held.Picked)
 		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -110,22 +147,19 @@ func byTheClock(t *testing.T, n int, do func(t *testing.T, f *folder)) {
 // the email to the waitlist.
 func TestWhatAPlanWithoutEmailsSends(t *testing.T) { // ORG-AC25, ORG-R16
 	t.Parallel()
-	yes, no := true, false
 	for name, tc := range map[string]struct {
-		notices, waitlists *bool
-		now, later         string
+		emails     int
+		now, later string
 	}{
-		"with both":                      {&yes, &yes, "3 emails of messages, 3 to a chat, 2 confirmations, 2 of the waitlist", "3 emails of messages, 3 to a chat, 2 confirmations, 2 of the waitlist"},
-		"without emails for messages":    {&no, &yes, "0 emails of messages, 3 to a chat, 2 confirmations, 2 of the waitlist", "0 emails of messages, 3 to a chat, 2 confirmations, 2 of the waitlist"},
-		"without emails to waitlists":    {&yes, &no, "3 emails of messages, 3 to a chat, 0 confirmations, 0 of the waitlist", "3 emails of messages, 3 to a chat, 0 confirmations, 2 of the waitlist"},
-		"without emails of either kind,": {&no, &no, "0 emails of messages, 3 to a chat, 0 confirmations, 0 of the waitlist", "0 emails of messages, 3 to a chat, 0 confirmations, 2 of the waitlist"},
+		"with as many as go out": {7, "3 emails of messages, 3 to a chat, 2 confirmations, 2 of the waitlist", "3 emails of messages, 3 to a chat, 2 confirmations, 2 of the waitlist"},
+		"without emails":         {0, "0 emails of messages, 3 to a chat, 0 confirmations, 0 of the waitlist", "0 emails of messages, 3 to a chat, 0 confirmations, 2 of the waitlist"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			byTheClock(t, 1, func(t *testing.T, f *folder) {
 				f.comes(0, 0, f.now(), "m1", "s1")
 				f.holds(0, f.now(), store.Allow(f.now(), 99, 99, theirDays), "h1")
-				f.excepts(0, plan.Change{Messages: number(9), Notices: tc.notices, WaitlistMail: tc.waitlists})
+				f.excepts(0, plan.Change{Messages: number(9), Emails: &tc.emails})
 				r := f.starts(setup{})
 				r.LookAtChanges(context.Background())
 				r.meets(0, "/f/f0", url.Values{"message": {"zz-new"}})
@@ -152,9 +186,15 @@ func TestWhatAPlanWithoutEmailsSends(t *testing.T) { // ORG-AC25, ORG-R16
 }
 
 // TestWhereThePlanCanNotBeReadAnEmailStaysOwed: nobody knows whether it may go out, so none
-// does, and none is taken for sent or left out. Each goes once when the plan can be read.
-func TestWhereThePlanCanNotBeReadAnEmailStaysOwed(t *testing.T) { // ORG-AC25, ORG-R16, E15
+// does, and none is taken for sent or left out. Each goes once when the plan can be read, and
+// the same holds for the count of what was sent, which has to be written too. It counts once.
+func TestWhereThePlanCanNotBeReadAnEmailStaysOwed(t *testing.T) { // ORG-AC25, ORG-R16, PAY-AC18, design E16
 	t.Parallel()
+	broken := map[string]struct{ breaks, mends []string }{
+		"a plan that can't be read":     {[]string{"ALTER TABLE exceptions RENAME TO away"}, []string{"ALTER TABLE away RENAME TO exceptions"}},
+		"a count that can't be read":    {[]string{"ALTER TABLE emails_used RENAME TO away"}, []string{"ALTER TABLE away RENAME TO emails_used"}},
+		"a count that can't be written": {refusesWrites("emails_used"), []string{"DROP TRIGGER zz_insert", "DROP TRIGGER zz_update"}},
+	}
 	for name, tc := range map[string]struct {
 		does       func(r *running)
 		now, later string
@@ -168,26 +208,39 @@ func TestWhereThePlanCanNotBeReadAnEmailStaysOwed(t *testing.T) { // ORG-AC25, O
 		"an email to a waitlist": {func(r *running) { r.writesTo(0) },
 			"0 emails of messages, 0 to a chat, 0 confirmations, 0 of the waitlist", "0 emails of messages, 0 to a chat, 0 confirmations, 1 of the waitlist"},
 	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			byTheClock(t, 1, func(t *testing.T, f *folder) {
-				f.holds(0, f.now(), store.Allow(f.now(), 99, 99, theirDays), "h1")
-				f.comes(0, 9, f.now(), "s1")
-				r := f.starts(setup{})
-				f.sql(-1, "ALTER TABLE exceptions RENAME TO away")
-				tc.does(r)
-				support.Passes(time.Hour)
-				f.is("E15 "+name+", with a plan that can't be read: there went out", f.went(), tc.now)
-				f.sql(-1, "ALTER TABLE away RENAME TO exceptions")
-				r.SendMail(context.Background())
-				support.Passes(day)
-				r.Round(context.Background())
-				support.Passes(time.Hour)
-				f.is("E15 "+name+", once it can be read: there went out", f.went(), tc.later)
-				r.stops()
+		for with, is := range broken {
+			t.Run(name+", with "+with, func(t *testing.T) {
+				t.Parallel()
+				byTheClock(t, 1, func(t *testing.T, f *folder) {
+					f.holds(0, f.now(), store.Allow(f.now(), 99, 99, theirDays), "h1")
+					f.comes(0, 9, f.now(), "s1")
+					f.hasEmails(0, 1)
+					r := f.starts(setup{polls: time.Hour})
+					f.sql(-1, is.breaks...)
+					tc.does(r)
+					support.Passes(time.Hour)
+					f.is("E16 "+name+", with "+with+": there went out", f.went(), tc.now)
+					f.sql(-1, is.mends...)
+					f.countsEmails("E16 "+name+", with "+with, 0, 0)
+					r.SendMail(context.Background())
+					support.Passes(day)
+					r.Round(context.Background())
+					support.Passes(time.Hour)
+					f.is("E16 "+name+", after "+with+": there went out", f.went(), tc.later)
+					f.countsEmails("E16 "+name+", after "+with, 0, 1)
+					r.stops()
+				})
 			})
-		})
+		}
 	}
+}
+
+// refusesWrites has a table take no new row and no change.
+func refusesWrites(table string) (statements []string) {
+	for _, on := range []string{"insert", "update"} {
+		statements = append(statements, fmt.Sprintf("CREATE TRIGGER zz_%s BEFORE %s ON %s BEGIN SELECT RAISE(ABORT, 'zz'); END", on, on, table))
+	}
+	return statements
 }
 
 // waitsUntried is how many of an email to a waitlist wait with no try counted.
@@ -202,28 +255,28 @@ func (f *folder) waitsUntried(n int) string {
 func TestAnEmailToAWaitlistStopsWithEmailsAndGoesOnWithThem(t *testing.T) { // ORG-AC25, ORG-AC30
 	t.Parallel()
 	const five = 5
-	no := false
 	for name, tc := range map[string]struct {
 		last time.Time // day of the exception that has none
 		back func(f *folder)
 		at   time.Time // a moment after that
 	}{
 		"a change of the plan": {last: night.AddDate(1, 0, 0), back: func(f *folder) {
-			support.Passes(3 * day)
+			support.Passes(7 * time.Hour) // a night goes by, and its round
 			f.by(func(m *service.Main) error { return m.EndException(f.ids[0]) })
-		}, at: night.Add(3*day + 7*time.Hour + 2*time.Minute)},
+		}, at: night.Add(day + 2*time.Hour + 2*time.Minute)},
 		"the end of an exception": {last: night, back: func(*folder) {}, at: time.Date(2027, time.March, 16, 0, 2, 0, 0, time.UTC)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			byTheClock(t, 1, func(t *testing.T, f *folder) {
+				support.Passes(12 * time.Hour) // until the evening, before midnight and the next night
 				f.writes(0, five)
 				f.due(f.now(), 0)
 				out := 0
 				f.answersInTurn(func(string) error {
 					if out++; out == 2 {
 						f.by(func(m *service.Main) error {
-							return m.SetException(service.Exception{Organization: f.ids[0], Why: "zz", Exception: plan.Exception{Change: plan.Change{WaitlistMail: &no}, LastDay: tc.last}})
+							return m.SetException(service.Exception{Organization: f.ids[0], Why: "zz", Exception: plan.Exception{Change: plan.Change{Emails: number(0)}, LastDay: tc.last}})
 						})
 					}
 					return nil
@@ -256,10 +309,9 @@ func TestThoseWithoutEmailsHoldUpNoOther(t *testing.T) { // ORG-AC25, ORG-AC30, 
 	t.Parallel()
 	const never, without, open = 4, 8, 6
 	byTheClock(t, without+1, func(t *testing.T, f *folder) {
-		no := false
 		for n := range without {
 			if n < never {
-				f.excepts(n, plan.Change{WaitlistMail: &no})
+				f.excepts(n, plan.Change{Emails: number(0)})
 			}
 			f.writes(n, 2)
 			f.due(f.now().Add(-time.Hour), n)
@@ -269,7 +321,7 @@ func TestThoseWithoutEmailsHoldUpNoOther(t *testing.T) { // ORG-AC25, ORG-AC30, 
 		f.answers(func(line string) error {
 			for n := never; n < without; n++ {
 				if strings.Contains(line, fmt.Sprintf("@%d.example.org", n)) {
-					f.excepts(n, plan.Change{WaitlistMail: &no})
+					f.excepts(n, plan.Change{Emails: number(0)})
 				}
 			}
 			return nil
@@ -341,38 +393,38 @@ func TestAPlanThatCanNotBeReadIsSaidOnce(t *testing.T) { // ORG-AC25, E15
 
 // TestOnePlaceDecidesWhoeverSends: the sender of an organization's pages gives on what the plan
 // has at that moment, and what the mail server said of it.
-func TestOnePlaceDecidesWhoeverSends(t *testing.T) { // ORG-AC25, ORG-R16
+func TestOnePlaceDecidesWhoeverSends(t *testing.T) { // ORG-AC25, ORG-R16, PAY-R17
 	t.Parallel()
 	f := newFolder(t, 2)
 	r := f.starts(setup{})
 	mail := r.Mail(f.ids[0], emails{f.outside})
 	form, sub := store.Form{ID: "f0", EmailTo: "0@people.example"}, message(0, "m1", night)
 	list := store.Waitlist{Name: "zz-list", ConfirmSubject: "Welcome", ConfirmBody: "Hi."}
-	yes, no := true, false
 	both := func() (error, error) {
 		return mail.SendNotification(form, sub), handler.Confirm(mail, list, "s1@example.org", "", 1)
 	}
-	for _, step := range []struct {
-		notices, waitlists *bool
-		sends              []string
+	for n, step := range []struct {
+		emails     int
+		first, all bool // whether one is there for the first of the two, and for both
+		sends      []string
 	}{
-		{&yes, &yes, append(byEmail(0, "m1"), welcomed("s1")...)},
-		{&no, &yes, welcomed("s1")},
-		{&yes, &no, byEmail(0, "m1")},
-		{&no, &no, nil},
+		{2, true, true, append(byEmail(0, "m1"), welcomed("s1")...)},
+		{3, true, false, byEmail(0, "m1")},
+		{0, false, false, nil},
+		{3, false, false, nil}, // which are used
+		{9, true, true, append(byEmail(0, "m1"), welcomed("s1")...)},
 	} {
-		f.excepts(0, plan.Change{Notices: step.notices, WaitlistMail: step.waitlists})
-		f.excepts(1, plan.Change{Notices: &yes, WaitlistMail: &yes}) // another's changes nothing
+		f.excepts(0, plan.Change{Emails: &step.emails})
+		f.excepts(1, plan.Change{Emails: number(99)}) // another's changes nothing
 		f.outside.mu.Lock()
 		f.told = nil
 		f.outside.mu.Unlock()
 		one, two := both()
-		f.hasTold(fmt.Sprintf("ORG-AC25 with emails for messages %v and to waitlists %v", *step.notices, *step.waitlists), step.sends...)
-		if (one == nil) != *step.notices || (two == nil) != *step.waitlists {
-			t.Errorf("ORG-AC25 with emails for messages %v and to waitlists %v the sender says %v and %v: nothing left out may pass for sent", *step.notices, *step.waitlists, one, two)
+		f.hasTold(fmt.Sprintf("PAY-R17 in step %d, with %d emails a month", n+1, step.emails), step.sends...)
+		if (one == nil) != step.first || (two == nil) != step.all {
+			t.Errorf("PAY-R17 in step %d, with %d emails a month, the sender says %v and %v: nothing left out may pass for sent", n+1, step.emails, one, two)
 		}
 	}
-	f.excepts(0, plan.Change{Notices: &yes, WaitlistMail: &yes})
 	full := errors.New("452 full")
 	f.answers(func(string) error { return full })
 	if one, two := both(); !errors.Is(one, full) || !errors.Is(two, full) {

@@ -71,7 +71,7 @@ func (a *Accounts) Consents(b *Background, organization string) handler.Consents
 
 // Of says how an address of a form stands. On a plan without emails nothing is to be said.
 func (n noticeAsks) Of(address string) (c handler.Consent, err error) {
-	if err := n.b.mayMail(n.organization, noticeEmails); err != nil {
+	if _, err := n.b.mayMail(n.organization); err != nil {
 		if errors.Is(err, handler.ErrLeftOut) {
 			err = nil
 		}
@@ -139,7 +139,7 @@ func (n noticeAsks) Ask(address, by string, again bool) (handler.LinkAnswer, str
 	if !ok {
 		return handler.NoLink, ""
 	}
-	switch err := n.b.mayMail(n.organization, noticeEmails); {
+	switch _, err := n.b.mayMail(n.organization); {
 	case errors.Is(err, handler.ErrLeftOut):
 		return handler.NoLink, ""
 	case err != nil:
