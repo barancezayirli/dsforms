@@ -775,7 +775,10 @@ func (b *Background) carried(prices, before, held []pay.Price) ([]pay.Price, err
 	stays, plan := slices.Clone(before), false
 	for _, one := range prices {
 		if !hasProduct(held, one.Product) {
-			stays, plan = append(stays, one), plan || isPlan(one)
+			plan = plan || isPlan(one)
+			if !hasProduct(stays, one.Product) { // what was noted may have it already
+				stays = append(stays, one)
+			}
 		}
 	}
 	// An extra that is bought beside a smaller plan leaves that one noted.
