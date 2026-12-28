@@ -135,19 +135,14 @@ func typedRows(r *http.Request) []fieldRow {
 // button of the rows, shows the page again with them changed.
 func (h *AdminHandler) SaveFields(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	parseErr := r.ParseForm()
-	typed := fieldsData{Any: r.PostForm.Get("accept") == "any", Rows: typedRows(r), Trap: r.PostForm.Get("trap")}
+	// ReadableForm has read what was sent, and refused what it could not.
+	typed := fieldsData{Any: r.PostFormValue("accept") == "any", Trap: r.PostFormValue("trap")}
+	typed.Rows = typedRows(r)
 	show := func(wrong mistakes, failed string) {
 		h.refuse(w, r, fieldsSection, id, func(*store.Form) {}, wrong, failed, func(data *formEditData) {
 			numbered(typed.Rows)
 			data.Fields = &typed
 		})
-	}
-	if parseErr != nil {
-		// What came in part is not saved over what there is.
-		log.Printf("edit form: what was sent for %s: %v", logline.ID(id), parseErr)
-		show(nil, notSaved)
-		return
 	}
 	if do := r.PostForm.Get("do"); do != "" {
 		rows, pressed, at := pressSorted(typed.Rows, do, func(row fieldRow) string { return row.Key },

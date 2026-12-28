@@ -14,7 +14,7 @@ Commits: aed72de8 (`internal/fields`), f5f8f677 (store, takeout), eca2db58 (subm
 - A list in order, for T34: `lines lines-sorted` + `data-sorted-rows`, three buttons written in the page (no part:
   `question_test.go` reads a button only beside its form), `pressSorted` (`forms_sorted.go`), `static/sorted.js`, which
   also asks before typed words are lost (`data-unsaved`; `"changed"` where the page shows what is not saved).
-- The E49 warning uses `rules.Lacking` (8 queries, ORG-AC29): nothing calls `store.LackedByLast` now.
+- The E49 warning uses `rules.Lacking` on the last message that the page reads.
 
 ## Not as drawn
 - Move up and Move down on each row (keyboard, no script). No "Freebie" or "Ready-made form" tab yet.
@@ -27,7 +27,12 @@ Commits: aed72de8 (`internal/fields`), f5f8f677 (store, takeout), eca2db58 (subm
 ## Red
 - The visitor's list of refused fields, not built (the owner is looking at it): `TestARefusedMessageNames…`,
   `TestANameIsKept…`, `TestOnlyAnAcceptedMessage…`, fields.spec ACT-AC25. It goes into `VisitorPages.refuseFields`.
-- `TestEveryLineThatCanHoldAnAddressIsKnown`: `submit_chosen.go accept` (2abaab8e) is not in its list.
+- After the review (rules): the log of a refused post says how many fields, no name (lead, 15:35), so
+  `TestTheLogOfARefusedFieldHasNoAddress`, `TestTheLogHoldsNoWholeLongName` and the log part of
+  `TestARefusedMessageNames…` are red: they ask for names in the line.
+- A message that waits counts against the trap, so `hosted_fields_test.go:66` (trap `size`, `size=400` waits) is
+  refused: it shows once the 422 list lets the test get that far.
+- `fields.MostOfAName` is 200; the `maxlength` of the page is still to do (`TestANameHasAtMost200Characters`).
 - `TestEveryFileOfTheStoreAndTheHandlersKeepsItsStrictReview`: `form_sections.go` is not in `sensitive=`.
 - Not ours: `TestWhatStripeTakesLongFor…`, `TestWhatIsNotedComesOverABiggerPlan`, `TestWhatWasThereBeforeCanNotBePutBack`,
   `TestSlow_ARoundThroughAThousandOnASlowDisk`.

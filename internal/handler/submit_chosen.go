@@ -2,11 +2,9 @@ package handler
 
 import (
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"net/url"
-	"strings"
 
 	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/logline"
@@ -51,12 +49,8 @@ func (h *SubmitHandler) accept(w http.ResponseWriter, r *http.Request, form stor
 	}
 	data, wrong := rules.Judge(posted)
 	if len(wrong) > 0 {
-		// The names are the owner's, and what was sent is not logged.
-		said := make([]string, len(wrong))
-		for i, p := range wrong {
-			said[i] = fmt.Sprintf("%q: %s", p.Name, p.Why)
-		}
-		log.Printf("submit: refused submission for form %s from %s (%s)", formID, logline.Address(ExtractIP(r)), strings.Join(said, " "))
+		// How many, and no name: an owner may name a field by an address.
+		log.Printf("submit: refused submission for form %s from %s (fields not right: %d)", formID, logline.Address(ExtractIP(r)), len(wrong))
 		h.Pages.refuseFields(w, r, wrong)
 		return accepted{}, false
 	}

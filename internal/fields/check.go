@@ -4,6 +4,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/barancezayirli/formward/internal/sender"
 )
@@ -30,7 +31,15 @@ const (
 	TooMany     Why = "A form can have 50 fields."
 	NoRows      Why = "Choose at least one field."
 	RealName    Why = "Real messages have a field with this name."
+	LongName    Why = "At most 200 characters."
+	EmailsKind  Why = "The field email needs the kind Email or Text."
 )
+
+// MostOfAName is how many characters the name of a field or of the trap can have.
+const MostOfAName = 200
+
+// holdsAddress are the kinds that take an address, which a field named email has to: see judge.
+var holdsAddress = []Kind{Text, Email, Long}
 
 // Mistakes is what is wrong with what somebody wants to save.
 type Mistakes struct {
@@ -74,6 +83,8 @@ func Check(rules Rules, trap string, trapFilledIn bool) Mistakes {
 			m.Rows[i] = NoName
 		case strings.ContainsAny(f.Name, lineBreaks):
 			m.Rows[i] = NameOneLine
+		case utf8.RuneCountInString(f.Name) > MostOfAName:
+			m.Rows[i] = LongName
 		case Own[key]:
 			m.Rows[i] = OwnName
 		case key == folded(trap):
@@ -82,6 +93,8 @@ func Check(rules Rules, trap string, trapFilledIn bool) Mistakes {
 			m.Rows[i] = SameName
 		case !slices.Contains(Kinds, f.Kind):
 			m.Rows[i] = ofNoKind
+		case key == "email" && !slices.Contains(holdsAddress, f.Kind):
+			m.Rows[i] = EmailsKind
 		}
 		seen[key] = true
 	}
@@ -99,6 +112,8 @@ func checkTrap(trap string, filledIn bool) Why {
 		return NoName
 	case strings.ContainsAny(trap, lineBreaks):
 		return NameOneLine
+	case utf8.RuneCountInString(trap) > MostOfAName:
+		return LongName
 	case Own[key] && key != UsualTrap:
 		return OwnName
 	case slices.Contains(peopleFill, key) || filledIn:
