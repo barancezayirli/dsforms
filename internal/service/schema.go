@@ -294,6 +294,18 @@ CREATE TABLE IF NOT EXISTS changes (
     PRIMARY KEY (organization_id, subscription)
 );
 
+-- A purchase of which no answer said whether it was made: it is looked for by its wish for as long
+-- as it may still be taken, whatever is chosen meanwhile (watched.go).
+CREATE TABLE IF NOT EXISTS watched_purchases (
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    wish            TEXT NOT NULL CHECK (wish <> ''),
+    chosen          TEXT NOT NULL, -- the change as it was chosen
+    chosen_at       INTEGER NOT NULL,
+    superseded      INTEGER NOT NULL DEFAULT 0, -- something else was chosen since
+    due             INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (organization_id, wish)
+);
+
 -- The extras that an owner stopped, by their products (changes.go): a stop is of the
 -- subscription in which it was chosen.
 CREATE TABLE IF NOT EXISTS stopped_extras (

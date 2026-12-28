@@ -213,7 +213,10 @@ func (o *Organization) writeDown(t terms, change service.PaidChange) error {
 	if err := o.Main.KeepStoppedExtras(o.ID, t.stopped); err != nil {
 		return err
 	}
-	return o.Main.KeepPaidChange(o.ID, change)
+	if err := o.Main.KeepPaidChange(o.ID, change); err != nil {
+		return err
+	}
+	return o.Main.ChosenSince(o.ID, change.Key)
 }
 
 // priceOf is what a plan costs whoever takes it now, nil for one that is free.
@@ -283,16 +286,18 @@ func (o *Organization) offerHolds(sent string, t terms, id string, price *pay.Pr
 // a change that Stripe has just taken: it stays noted until a look after that has succeeded, and
 // the page says meanwhile that it is being confirmed.
 func (b *Background) finish(ctx context.Context, organization string, night bool, taken *[]string) (wrote bool, err error) {
+	// One that turns out to be made has its row again, and is finished below.
+	found := b.findWatched(ctx, organization)
 	read, err := b.o.Main.PaidChange(organization)
 	if err != nil || read.Key == "" {
-		return false, err
+		return false, errors.Join(found, err)
 	}
 	kept, err := b.o.Main.Standing(organization)
 	if err != nil {
 		return false, err
 	}
 	// Each goes by itself: what one of them is refused keeps no other from its turn.
-	var failed []error
+	failed := []error{found}
 	for _, change := range append([]service.PaidChange{read}, read.Left...) {
 		if change.Subscription != "" && change.Subscription != kept.Subscription && leftBehind(change) {
 			failed = append(failed, b.o.Main.PaidChangeOver(organization, change.Key))
@@ -365,9 +370,6 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 		}
 	}
 	if !made && b.outdated(change, sub) {
-		if change.Kind == service.ChangeMore && b.now().Sub(change.CopiedAt) < pay.StillWanted {
-			return false, nil // it may yet be bought
-		}
 		log.Printf("organization %s: a change of the plan out of a copy is dropped, since something newer may hold", organization)
 		return over()
 	}
@@ -448,7 +450,7 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 		// that Stripe won't have it: what was noted before is not noted over it.
 		if change.Page == "" && sub.Waiting == nil && b.now().Before(change.Turn) {
 			chosen, _, _, err := b.o.Main.ChangeTried(organization, change.Key)
-			if err != nil || b.now().Sub(chosen) < pay.StillWanted {
+			if err != nil || b.now().Sub(chosen) < stillOnItsWay {
 				return false, err
 			}
 		}

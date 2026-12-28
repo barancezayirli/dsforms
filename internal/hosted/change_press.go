@@ -201,12 +201,24 @@ func (o *Organization) buy(ctx context.Context, w http.ResponseWriter, r *http.R
 		o.notWritten(w, r, err)
 		return
 	}
+	// Noted before it is asked: where nothing says what became of it, it is looked for by its wish.
+	change.Subscription = t.standing.Subscription
+	if err := o.Main.Watch(o.ID, change); err != nil {
+		o.notWritten(w, r, err)
+		return
+	}
 	result, unsure := o.till().Change(ctx, change.Key, t.standing.Subscription, pay.IDs(change.Prices), at)
 	if unsure != nil {
 		log.Printf("organization %s: something bigger: %v", o.ID, unsure)
 	}
-	// Only an answer that says that nothing was made is a "no". Where the request that buys was
-	// sent and ended otherwise, or we gave up, it may still be under way at Stripe.
+	if unsure == nil || refused(unsure) || errors.Is(unsure, pay.ErrChanged) || errors.Is(unsure, pay.ErrNotActive) {
+		if err := o.Main.WatchOver(o.ID, change.Key); err != nil {
+			o.failed(w, r, err)
+			return
+		}
+	}
+	// Only a request that we gave up on, or one that was sent and not answered, may still be under
+	// way at Stripe: nothing else is taken for on its way. The owner waits a minute for it.
 	if !errors.Is(unsure, pay.ErrUnconfirmed) && !errors.Is(unsure, context.DeadlineExceeded) && !errors.Is(unsure, context.Canceled) {
 		if err := o.Main.ChangeAnswered(o.ID, change.Key); err != nil {
 			o.failed(w, r, err)

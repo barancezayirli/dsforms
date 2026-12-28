@@ -69,7 +69,7 @@ func (b *Background) putOffChange(organization string, change service.PaidChange
 		moments = append(moments, pay.MonthBegins(change.Turn), change.Turn)
 	}
 	if change.Kind == service.ChangeMore {
-		moments = append(moments, chosen.Add(stillOnItsWay), chosen.Add(pay.StillWanted))
+		moments = append(moments, chosen.Add(stillOnItsWay))
 	}
 	for _, at := range moments {
 		if at.After(now) && at.Before(due) {
