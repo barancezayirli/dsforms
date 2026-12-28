@@ -331,9 +331,11 @@ func TestADeletedCustomerHoldsNoDeletion(t *testing.T) { // PAY-AC37, design E18
 			b.goesOn(ada, "small")
 			return is.Subscription
 		}},
-		{"they pay again", func(b *buyer) string {
+		{"they pay again, and cancel", func(b *buyer) string {
 			gone := b.isDeletedThere()
 			b.buysOnceMore("phase 3 M2", b.goesOn(ada, "small"), gone)
+			theyCancel(b) // a plan that goes on holds the deletion, whoever paid for it
+			b.lastsUntilDone()
 			return b.standing(0).Subscription
 		}},
 	} {
