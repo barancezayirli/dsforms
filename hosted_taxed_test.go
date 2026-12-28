@@ -550,8 +550,9 @@ func TestABiggerPlanStaysOverASchedule(t *testing.T) { // PAY-AC13, PAY-AC14, PA
 }
 
 // TestWhatIsPaidStaysOverTheScheduleOfARefusal: a smaller plan was refused, and Stripe lets go of the schedule that was
-// made for it no more, which has this month and the next with the prices of before. A bigger plan is bought and holds on
-// the 1st too, or it couldn't be done and nothing is paid.
+// made for it no more, which has this month and the next with the prices of before. A bigger plan is bought over it, and
+// only the phase of this month goes with that (tried on 2026-12-28): so what comes after it is replaced too, or the
+// former plan is back on the 1st.
 func TestWhatIsPaidStaysOverTheScheduleOfARefusal(t *testing.T) { // PAY-AC13, PAY-R8, design E7, E30, Q7
 	t.Parallel()
 	const huge = 99000
@@ -562,22 +563,23 @@ func TestWhatIsPaidStaysOverTheScheduleOfARefusal(t *testing.T) { // PAY-AC13, P
 	c.reads(down("small"), c.owner()).saysAll(t, "design E7 refused", couldNotBe)
 	c.settled()
 	c.notesNothing("refused,", "Big")
-	if c.subscription()["schedule"] == nil {
+	left := c.subscription()["schedule"]
+	if left == nil {
 		t.Fatal("Stripe has no schedule left, so this tests nothing")
 	}
+	if n := len(c.inStripe("GET", "subscription_schedules/"+fmt.Sprint(left))["phases"].([]any)); n != 2 {
+		t.Fatalf("the schedule that is left has %d phases, so this tests something else", n)
+	}
 	had := len(c.billed())
-	a := c.reads(up("huge"), c.owner())
+	c.reads(up("huge"), c.owner()).saysNone(t, "design E7 bought", couldNotBe, beingAsked)
 	c.settled()
-	then, april := "Huge", int64(huge)
-	if strings.Contains(a.words, couldNotBe) {
-		then, april = "Big", 3300
+	c.is("PAY-AC13 then Stripe has", c.saidThere(), "Huge")
+	if n := len(c.billed()) - had; n != 1 {
+		t.Errorf("PAY-AC13 the bigger plan was paid %d times, want once", n)
 	}
-	c.is("PAY-AC13 then Stripe has", c.saidThere(), then)
-	if paid := len(c.billed()) > had; paid != (then == "Huge") {
-		t.Errorf("PAY-AC13 Stripe has %s, and that something was paid is %v", then, paid)
-	}
-	c.took(theFirst(13, 0), april)
-	c.is("PAY-AC14 on the 1st Stripe has", c.saidThere(), then)
+	c.agrees("PAY-AC13 then", c.owner())
+	c.took(theFirst(13, 0), huge)
+	c.is("PAY-AC14 on the 1st Stripe has", c.saidThere(), "Huge")
 	c.agrees("PAY-AC14 on the 1st", c.owner())
 }
 
