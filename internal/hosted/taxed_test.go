@@ -181,19 +181,27 @@ func TestNobodyIsToldOfWhatPasses(t *testing.T) { // PAY-R16, PAY-AC10, design E
 	pages := func(how stripetest.Trouble) func(b *buyer) {
 		return func(b *buyer) { b.stripe.Breaks("POST /v1/checkout/sessions", how) }
 	}
-	for what, does := range map[string]func(b *buyer){
-		"Stripe can't be reached": pages(stripetest.Away), "Stripe fails": pages(stripetest.Fails), "Stripe has too much to do": pages(stripetest.Busy),
-		"the answer is lost":                   pages(stripetest.Lost),
-		"it has another price since a moment":  func(b *buyer) { b.changesPrice("small", 1950)(); b.unheard() },
-		"it is not sold any more since then":   func(b *buyer) { b.isWithdrawnQuietly("small") },
-		"its customer was deleted, and is new": func(b *buyer) { b.ofStripe("before", b.goesOn(ada, "small")); b.stripe.Deletes(b.standing(0).Customer) },
+	for what, one := range map[string]struct {
+		does  func(b *buyer)
+		leads string // to where the press leads, "" for the page again
+		says  string // what they read there
+	}{
+		"Stripe can't be reached":              {pages(stripetest.Away), "", noPageNow},
+		"Stripe fails":                         {pages(stripetest.Fails), "", noPageNow},
+		"Stripe has too much to do":            {pages(stripetest.Busy), "", noPageNow},
+		"the answer is lost":                   {pages(stripetest.Lost), "", noPageNow},
+		"it has another price since a moment":  {func(b *buyer) { b.changesPrice("small", 1950)(); b.unheard() }, "", "$19.50"},
+		"it is not sold any more since then":   {func(b *buyer) { b.isWithdrawnQuietly("small") }, thePlans, ""},
+		"its customer was deleted, and is new": {func(b *buyer) { b.ofStripe("before", b.goesOn(ada, "small")); b.stripe.Deletes(b.standing(0).Customer) }, "https://", ""},
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
 			atTheTill(t, func(t *testing.T, b *buyer) {
 				b.opens(ada, b.payFor("small"))
-				does(b)
-				b.presses(ada, "small")
+				one.does(b)
+				if g := b.presses(ada, "small"); (g.to == "") != (one.leads == "") || !strings.HasPrefix(g.to, one.leads) || !g.says(one.says) {
+					t.Errorf("PAY-AC10 it is answered %d, to %q, want to %q, with %q: %s", g.code, g.to, one.leads, one.says, g.words)
+				}
 				b.goes(2 * time.Minute)
 				b.r.catchesUp()
 				b.r.catchesUp()
@@ -349,7 +357,7 @@ func TestSomethingBiggerIsPaidOnceAfterARefusal(t *testing.T) { // PAY-AC13, PAY
 					return map[string][]string{"offer": {m[1]}}
 				}
 				b.stripe.Meets(asks, stripetest.Refuses)
-				b.lands(ada, b.presses1(path, offers(b.opens(ada, path))))
+				b.reads("Q7 refused", b.lands(ada, b.presses1(path, offers(b.opens(ada, path)))), notDone, "not: "+stillAsked)
 				b.is("Q7 refused, Stripe has", b.stripeHas(), "small")
 				b.is("Q7 refused, the customer has", b.money(b.standing(0).Customer), had)
 
@@ -471,17 +479,23 @@ func TestAMendedProductGoesThroughAtTheNextPress(t *testing.T) { // PAY-AC13, PA
 						breaks(b.shop, one.wrong)
 						path := one.path(b)
 						form := b.form(ada, path)
+						says := notDone
 						if is.lost {
 							b.stripe.Meets(one.asks, stripetest.Lost)
+							if says = noSumNow; one.wrong == "small" { // for the 1st: it is asked until it is answered
+								says = stillAsked
+							}
 						}
-						b.lands(ada, b.presses1(path, form))
+						b.reads("Q7 refused", b.lands(ada, b.presses1(path, form)), says)
 						b.lastsUntilDone()
 						b.is("Q7 refused, Stripe has", b.stripeHas(), one.has)
 						b.mendsTax(one.wrong)
 						if !is.samePage {
 							form = b.form(ada, path)
 						}
-						b.lands(ada, b.presses1(path, form))
+						if again := b.lands(ada, b.presses1(path, form)); !is.lost {
+							b.reads("Q7 mended, at the press", again, "not: "+notDone, "not: "+noSumNow, "not: "+stillAsked)
+						}
 						b.lastsUntilDone()
 						b.hearsAll()
 						if is.lost && b.stripeHas() == one.has {
@@ -511,7 +525,7 @@ func TestAProductIsToldOnceWhoeverWantsIt(t *testing.T) { // PAY-R16, PAY-AC3, Q
 					breaks(b.shop, one.wrong)
 					path := one.path(b)
 					for range 2 {
-						b.lands(ada, b.presses1(path, b.form(ada, path)))
+						b.reads("Q7 refused", b.lands(ada, b.presses1(path, b.form(ada, path))), notDone)
 						b.lastsUntilDone()
 						b.asksAt(1, ada, "GET", path, nil)
 						if g := b.asksAt(1, ada, "POST", path, nil); g.code != http.StatusOK || !g.says(noPageNow) {
@@ -522,7 +536,7 @@ func TestAProductIsToldOnceWhoeverWantsIt(t *testing.T) { // PAY-R16, PAY-AC3, Q
 						b.r.catchesUp()
 					}
 					b.startsAgainAt(b.now().Add(time.Hour))
-					b.lands(mia, b.asksAt(0, mia, "POST", path, b.form(mia, path)))
+					b.reads("Q7 refused to another owner", b.lands(mia, b.asksAt(0, mia, "POST", path, b.form(mia, path))), notDone)
 					b.lastsUntilDone()
 					b.names("the email about it:", b.hasWritten("Q7 of one product", 1), one.name, "tax code")
 				})

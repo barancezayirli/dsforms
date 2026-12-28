@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/astcheck"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/flash"
@@ -194,6 +195,11 @@ func (in *inside) do(r *http.Request) answered {
 		next.AddCookie(c)
 	}
 	a.kind, a.told = flash.Get(next, httptest.NewRecorder(), testSecretKey, "")
+	wrong := wentWrong(a.code, a.to)
+	if a.kind == "error" {
+		wrong = "is told " + a.told
+	}
+	astcheck.Seen(in.t, 0, r.Method+" "+r.URL.Path, wrong)
 	return a
 }
 

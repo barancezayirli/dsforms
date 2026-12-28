@@ -42,7 +42,7 @@ func TestWhoeverIsSignedInJoins(t *testing.T) { // ORG-AC11, org.accept.in
 	}
 	for range 3 { // a mail program opens every link, and a person comes back to one
 		jon.opens(link)
-		h.browser().send(asBrowser("HEAD", link))
+		must(t, h.browser().send(asBrowser("HEAD", link)), http.StatusMethodNotAllowed)
 	}
 	if changed := people.Changed(); changed != "" {
 		t.Errorf("ORG-AC11 looking at it changed\n%s", changed)
@@ -163,7 +163,7 @@ func TestAnInviteForSomebodyElse(t *testing.T) { // ORG-AC11, org.accept.other
 		t.Errorf("ORG-AC11 somebody else can use it, or reads of what: %.300q", page.words)
 	}
 	// What the page would send for whoever it is for joins nobody else.
-	ben.lands(ben.post("/invite", nil))
+	_ = ben.lands(ben.post("/invite", nil))
 	areNow(t, "ORG-AC11 the people", h.peopleOf(h.acme), "ada=owner mia=member")
 
 	// Signed out, the browser still has the invite, and signs in with the other account.
@@ -193,7 +193,7 @@ func TestWhoeverHasAnAccountSignsInFirst(t *testing.T) { // ORG-AC11, ORG-AC2
 	page.saysAll(t, "ORG-AC11", h.jon.Username)
 	page.saysNone(t, "ORG-AC11", "choose a password", "Create account")
 	// What a page for somebody new would send changes nothing.
-	v.lands(v.post("/invite", url.Values{"password": {theirs}, "terms": {"on"}, "email": {h.jon.Username}}))
+	_ = v.lands(v.post("/invite", url.Values{"password": {theirs}, "terms": {"on"}, "email": {h.jon.Username}}))
 	if !h.getsIn(h.jon.Username, theirPassphrase) || h.getsIn(h.jon.Username, theirs) {
 		t.Fatal("ORG-AC11 the link of an invite gave an account a new password")
 	}
@@ -429,11 +429,11 @@ func TestNoSecretOfAnInviteIsInTheLog(t *testing.T) { // ORG-AC34
 			page := v.opens(link)
 			h.settled()
 			q.During(func(int) bool { return true }, func() {
-				v.get(link)
-				v.post("/invite", url.Values{"password": {hers}, "terms": {"on"}})
+				_ = v.get(link)
+				_ = v.post("/invite", url.Values{"password": {hers}, "terms": {"on"}})
 				h.settled()
 			})
-			v.post(link, nil)
+			must(t, v.post(link, nil), http.StatusMethodNotAllowed)
 			if page.buttonOf("Create account and join") != nil {
 				v.press(page, "Create account and join", typing{"Password": hers, terms: "on"})
 			}

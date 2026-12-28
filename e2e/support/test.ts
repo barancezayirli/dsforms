@@ -101,6 +101,29 @@ interface Wrong {
   answer?: number;
 }
 
+/** What a test itself sent, whose answer is not one of something done: the test looks at such an answer, or fails. */
+function unseenIn(context: BrowserContext, unseen: Set<string>): void {
+  const { request } = context;
+  const post = request.post.bind(request);
+  request.post = async (url, options) => {
+    const answer = await post(url, options);
+    const { pathname } = new URL(answer.url());
+    const to = answer.headers()['location'] ?? '';
+    // Whatever takes a form leads on. A page in answer to one is the form again.
+    const again = answer.status() === 200 && pathname === new URL(url, answer.url()).pathname && !!answer.headers()['content-type']?.startsWith('text/html');
+    if (answer.status() < 400 && !again && !/\/admin\/login(\?|$)/.test(to)) return answer;
+    const says = `${answer.url()}: the test sent this, was answered ${answer.status()}${to && ` to ${to}`}, and did not look`;
+    unseen.add(says);
+    return new Proxy(answer, {
+      get(of, name) {
+        if (name !== 'then') unseen.delete(says); // which "await" asks for
+        const value: unknown = Reflect.get(of, name);
+        return typeof value === 'function' ? value.bind(of) : value;
+      },
+    });
+  };
+}
+
 interface Watching {
   /** Fails on what went wrong since the last call, leaving out the page's own answers with an allowed status. */
   check(allowed: ReadonlySet<number>): void;
@@ -110,6 +133,7 @@ interface Watching {
 /** Everything wrong with any page of any context made from now on, until `stop`. */
 function watch(browser: Browser): Watching {
   const wrong: Wrong[] = [];
+  const unseen = new Set<string>();
   const note = (says: string, answer?: number) => wrong.push({ says, answer });
   const where = (page: Page | null | undefined) => page?.url() || 'a page';
   const pageOf = (request: Request) => {
@@ -130,21 +154,24 @@ function watch(browser: Browser): Watching {
   };
 
   const onContext = (context: BrowserContext) => {
+    unseenIn(context, unseen);
     context.on('weberror', (e) => note(`${where(e.page())}: script error: ${e.error().message}`));
     context.on('console', (m) => {
       // Chromium's own line about a file, or about an error page: the two listeners below decide on those.
       if (m.type() !== 'error' || m.text().startsWith('Failed to load resource:')) return;
       note(`${where(m.page())}: console error: ${m.text()}`);
     });
+    const answered = new WeakSet<Request>(); // also with a file, or with nothing, after which the page stays
     context.on('response', (res) => {
       const request = res.request();
+      answered.add(request);
       if (res.status() < 400) return;
       if (isPageItself(request) || request.headers()['x-fragment'] || request.redirectedFrom()) note(`${request.url()}: the page itself answered ${res.status()}`, res.status());
       else note(`${where(pageOf(request))}: ${request.url()} failed to load: status ${res.status()}`, request.isNavigationRequest() ? res.status() : undefined);
     });
     context.on('requestfailed', (request) => {
       const why = request.failure()?.errorText;
-      if (why === 'net::ERR_ABORTED') return; // Dropped by moving on.
+      if (why === 'net::ERR_ABORTED' && !(isPageItself(request) && request.method() === 'POST' && !answered.has(request))) return; // Dropped by moving on.
       note(`${where(pageOf(request))}: ${request.url()} failed to load: ${why}`);
     });
   };
@@ -152,6 +179,8 @@ function watch(browser: Browser): Watching {
   return {
     check(allowed) {
       const found = wrong.splice(0).filter((w) => w.answer === undefined || !allowed.has(w.answer));
+      found.push(...[...unseen].map((says) => ({ says })));
+      unseen.clear();
       if (found.length) throw new Error(`the page went wrong:\n${found.map((w) => w.says).join('\n')}`);
     },
     stop: () => void browser.off('context', onContext),
@@ -162,7 +191,9 @@ function watch(browser: Browser): Watching {
  * What every spec imports instead of Playwright's own `test`. Every page is watched, without the test asking, also one
  * a `beforeAll` or a worker fixture made: a script error, an error in the console or a file that fails to load fails
  * a test, and the failure names the page and the error or file. So does a page's own answer of 400 or more, unless the
- * test names its status with `allowStatus`. Left out: a request dropped by moving on.
+ * test names its status with `allowStatus`. Left out: a request dropped by moving on, but for a form: whoever sends one
+ * waits for what comes of it, or it may never have been taken. The same holds for what a test sends without a page
+ * (`page.request.post`): an answer that is none of something done fails the test, unless it looks at it.
  *
  * What went wrong before a test counts against that test, the first to end after it.
  *

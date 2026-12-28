@@ -645,7 +645,7 @@ func TestALinkThatNoLongerWorks(t *testing.T) { // ORG-AC36, design E17
 			t.Fatalf("ORG-AC36 the second link is the first one")
 		}
 		dead(w, "older than the newest", o)
-		o.v.lands(o.v.post(o.to, o.form))
+		o.v.lands(o.v.post(o.to, o.form)).saysAll(t, "ORG-AC36", tooOld)
 		w.message(form, "zz-older.")
 		if w.told("zz-older.") != 0 {
 			t.Error("ORG-AC36 the button of an older link said yes")

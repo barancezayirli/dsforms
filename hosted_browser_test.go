@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/astcheck"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
@@ -246,6 +247,7 @@ func (v *visitor) fills(page answer, button string, what typing) (path string, f
 // lands goes where an answer sends the browser, to the page at the end.
 func (v *visitor) lands(a answer) answer {
 	v.t.Helper()
+	wrong := a.wentWrong()
 	for n := 0; a.to != ""; n++ {
 		if n == 6 {
 			v.t.Fatalf("the browser is sent on and on, now to %q", a.to)
@@ -255,6 +257,7 @@ func (v *visitor) lands(a answer) answer {
 		}
 		a = v.get(a.to)
 	}
+	astcheck.Seen(v.t, 0, a.path, cmp.Or(wrong, a.wentWrong()))
 	return a
 }
 
@@ -345,7 +348,7 @@ func (v *visitor) signsIn(email, password string) answer {
 func (h *hosted) getsIn(email, password string) bool {
 	h.t.Helper()
 	v := h.browser()
-	v.signsIn(email, password)
+	_ = v.signsIn(email, password)
 	return reachesApp(v)
 }
 

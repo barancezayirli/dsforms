@@ -78,15 +78,15 @@ var asksOfAnAddress = map[string]func(h *hosted, email string) []answer{
 	},
 	"signing up, and signing in with that password": func(h *hosted, email string) []answer {
 		v := h.browser()
-		v.signsUp(email, theirs)
+		up := v.signsUp(email, theirs)
 		first := v.signsIn(email, theirs)
-		return []answer{first, v.lands(first)}
+		return []answer{up, first, v.lands(first)}
 	},
 	"signing up, and signing in with that password in another browser": func(h *hosted, email string) []answer {
-		h.browser().signsUp(email, theirs)
+		up := h.browser().signsUp(email, theirs)
 		v := h.browser()
 		first := v.signsIn(email, theirs)
-		return []answer{first, v.lands(first)}
+		return []answer{up, first, v.lands(first)}
 	},
 	"another email": func(h *hosted, email string) []answer {
 		v := h.as(h.mia, h.box)
@@ -241,8 +241,8 @@ func TestEveryAddressTakesTheSameWork(t *testing.T) { // ORG-AC34, ORG-AC5
 		v := browser(200 + 2*i)
 		signs(v, email)
 		before := len(bcryptWork(t, work))
-		v.signsIn(email, theirs)
-		browser(201+2*i).signsIn(email, theirs)
+		_ = v.signsIn(email, theirs)
+		_ = browser(201+2*i).signsIn(email, theirs)
 		after[email] = bcryptWork(t, work)[before:]
 	}
 	if a := after[known]; !slices.Equal(a, after["fay@people.example"]) || len(a) == 0 {
@@ -250,11 +250,11 @@ func TestEveryAddressTakesTheSameWork(t *testing.T) { // ORG-AC34, ORG-AC5
 	}
 	for what, does := range map[string]func(v *visitor, email string){
 		"signing up": signs,
-		"signing in": func(v *visitor, email string) { v.signsIn(email, "a passphrase that is nobody's") },
+		"signing in": func(v *visitor, email string) { _ = v.signsIn(email, "a passphrase that is nobody's") },
 		// The sign-in after it comes when the other has been answered.
 		"a new password": func(v *visitor, email string) {
 			v.asksForReset(email)
-			v.signsIn(unknown, "a passphrase that is nobody's")
+			_ = v.signsIn(unknown, "a passphrase that is nobody's")
 		},
 	} {
 		took := map[string][]string{}
@@ -455,12 +455,12 @@ func TestNoSecretIsInTheLog(t *testing.T) { // ORG-AC34
 				does = typing{"New password": hers, "The same password again": hers}
 			}
 			h.settled()
-			v.post(link, url.Values{"password": {strings.Repeat("a", 3<<20)}}) // more than is read
+			must(t, v.post(link, url.Values{"password": {strings.Repeat("a", 3<<20)}}), http.StatusRequestEntityTooLarge) // more than is read
 			q.During(func(int) bool { return true }, func() {
-				v.get(link)
-				v.press(page, buttonFor[what], does)
-				h.browser().signsIn(known, theirPassphrase)
-				h.browser().asksForReset(known)
+				_ = v.get(link)
+				_ = v.press(page, buttonFor[what], does)
+				_ = h.browser().signsIn(known, theirPassphrase)
+				_ = h.browser().asksForReset(known)
 				h.settled()
 			})
 			if what == service.ResetPassword {

@@ -336,7 +336,7 @@ func killedWhileItIs(t *testing.T, which ...string) {
 			page := plainly(v.get(v.root + "/admin" + c.extraAt("mail")))
 			for _, one := range buttonsOf(page) {
 				if strings.HasPrefix(one, addFor) {
-					v.post(v.fills(page, one, nil))
+					_ = v.post(v.fills(page, one, nil))
 				}
 			}
 		}, []string{"Big; then Small", "Big, Email; then Email, Small"}},

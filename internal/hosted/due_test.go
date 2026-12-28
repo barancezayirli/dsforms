@@ -302,7 +302,7 @@ func TestWhatStripeRefusesForGoodIsTriedOnceANight(t *testing.T) { // PAY-R16, d
 		b.paysWith(b.standing(0).Customer, stripetest.Refused)
 		_, form, _ := b.offered(ada, "big")
 		o.is(pay.ErrRequest, false)
-		b.sends(ada, "big", form)
+		_ = b.sends(ada, "big", form) // refused: what waits then is looked at
 		b.lastsUntilDone()
 		if kind := b.changing().Kind; kind != service.ChangeOwed && kind != service.ChangeRefused {
 			t.Fatalf("what waits is %q, or this tests nothing", kind)

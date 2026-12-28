@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"net/http"
@@ -24,10 +25,11 @@ var notedBefore = map[string]struct {
 	paid, notes []string
 	first       func(c *counter, v *visitor) // what an owner chose before, nil for nothing beside the notes
 	waits       bool                         // a bigger plan waits for the bank since
-	does        func(c *counter, v *visitor)
+	does        pressIt
 	wrong       string          // the product that isn't sold, "" where something else is refused
 	refuses     string          // the request that is refused then
 	card        stripetest.Card // "" for a good one
+	says        string          // what the owner reads then, "" for couldNotBe
 	stays, then string          // what Stripe has until the 1st, and from then on
 	april       []int64
 }{
@@ -39,14 +41,15 @@ var notedBefore = map[string]struct {
 	"a bigger plan, it was to end": {paid: []string{"small"}, notes: []string{}, does: up("big"), wrong: "big", stays: "Small; then nothing"},
 	"a bigger plan, an extra was to stop": {paid: []string{"small", "mail"}, notes: []string{"small"}, does: up("big"), wrong: "big",
 		stays: "Email, Small; then Small", then: "Small", april: []int64{1100}},
-	"a bigger plan that the bank refuses, it was to end": {paid: []string{"small"}, notes: []string{}, does: up("big"), card: stripetest.Refused, stays: "Small; then nothing"},
-	"an extra, a smaller plan was noted": {paid: []string{"big"}, notes: []string{"small"}, does: (*counter).sendsEmail, wrong: "mail",
+	"a bigger plan that the bank refuses, it was to end": {paid: []string{"small"}, notes: []string{}, does: up("big"), card: stripetest.Refused,
+		says: bankSaidNo + " to Visa ending in " + string(stripetest.Refused) + ". You keep the Small plan.", stays: "Small; then nothing"},
+	"an extra, a smaller plan was noted": {paid: []string{"big"}, notes: []string{"small"}, does: addsTheEmail, wrong: "mail",
 		stays: "Big; then Small", then: "Small", april: []int64{1100}},
 	"cancelling, a smaller plan was noted": {paid: []string{"big"}, notes: []string{"small"}, does: pressing(cancelAt), refuses: anyNote,
 		stays: "Big; then Small", then: "Small", april: []int64{1100}},
 	"keeping the plan, it was to end": {paid: []string{"big"}, notes: []string{}, does: pressing(keepAt), refuses: anyNote, stays: "Big; then nothing"},
 	"keeping the plan, an extra was stopped and then all was to end": {paid: []string{"big", "mail"}, first: func(c *counter, v *visitor) {
-		pressing(c.extraAt("mail")+"/stop")(c, v)
+		stopsTheEmail(c, v)
 		pressing(cancelAt)(c, v)
 	}, does: pressing(keepAt), refuses: "POST /v1/subscription_schedules/*", stays: "Big, Email; then nothing"},
 	"a smaller plan while a bigger one waits for the bank, it was to end": {paid: []string{"big"}, notes: []string{}, waits: true, does: down("small"), wrong: "small",
@@ -56,28 +59,40 @@ var notedBefore = map[string]struct {
 // anyNote is a request that notes something, of the subscription itself or of its schedule.
 const anyNote = "POST /v1/subscription*/*"
 
-func down(short string) func(c *counter, v *visitor) {
-	return func(c *counter, v *visitor) { c.t.Helper(); c.sendsDown(v, short) }
+// pressIt is what an owner does, with the answer to it.
+type pressIt func(c *counter, v *visitor) answer
+
+func down(short string) pressIt {
+	return func(c *counter, v *visitor) answer { c.t.Helper(); return c.sendsOn(v, c.payFor(short), goDown) }
 }
 
-func up(short string) func(c *counter, v *visitor) {
-	return func(c *counter, v *visitor) { c.t.Helper(); c.sends(v, short) }
+func up(short string) pressIt {
+	return func(c *counter, v *visitor) answer { c.t.Helper(); return c.sendsOn(v, c.payFor(short), upgradeFor) }
 }
 
-func pressing(path string) func(c *counter, v *visitor) {
-	return func(c *counter, v *visitor) { c.t.Helper(); v.post(v.root+"/admin"+path, nil) }
+func pressing(path string) pressIt {
+	return func(c *counter, v *visitor) answer { c.t.Helper(); return v.post(v.root+"/admin"+path, nil) }
 }
 
-// sendsEmail is sends for the extra.
-func (c *counter) sendsEmail(v *visitor) {
+func addsTheEmail(c *counter, v *visitor) answer {
 	c.t.Helper()
-	page := plainly(v.get(v.root + "/admin" + c.extraAt("mail")))
-	for _, one := range buttonsOf(page) {
-		if strings.HasPrefix(one, addFor) {
-			v.post(v.fills(page, one, nil))
-			return
-		}
-	}
+	return c.sendsOn(v, c.extraAt("mail"), addFor)
+}
+
+func stopsTheEmail(c *counter, v *visitor) answer {
+	c.t.Helper()
+	return pressing(c.extraAt("mail")+"/stop")(c, v)
+}
+
+func keepsTheEmail(c *counter, v *visitor) answer {
+	c.t.Helper()
+	return pressing(c.extraAt("mail")+"/keep")(c, v)
+}
+
+// reads is the page on which an owner ends who does that.
+func (c *counter) reads(one pressIt, v *visitor) answer {
+	c.t.Helper()
+	return plainly(must(c.t, v.lands(c.notToStripe("design E7", one(c, v))), http.StatusOK))
 }
 
 // hasNotedBefore is an organization with that, once Stripe refuses what it will choose.
@@ -159,7 +174,7 @@ func TestKilledWhereSomethingIsRefused(t *testing.T) { // PAY-AC32, PAY-AC14, PA
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			killedAtEach(t, func(t *testing.T) *counter { return hasNotedBefore(t, name) },
-				func(c *counter) { one.does(c, c.owner()) },
+				func(c *counter) { _ = one.does(c, c.owner()) },
 				func(c *counter) { c.staysNoted(name) })
 		})
 	}
@@ -224,7 +239,13 @@ func TestAnAnswerIsLostWhereSomethingIsRefused(t *testing.T) { // PAY-AC14, PAY-
 			c := hasNotedBefore(t, name)
 			l := &crossed{nth: nth}
 			c.goesThrough(l)
-			one.does(c, c.owner())
+			if nth == 0 {
+				a := c.reads(one.does, c.owner())
+				a.saysAll(t, "design E7 refused", cmp.Or(one.says, couldNotBe))
+				mainOf(a).saysNone(t, "design E7 refused", beingAsked)
+			} else {
+				_ = one.does(c, c.owner())
+			}
 			c.settled()
 			asked = l.all()
 			if nth > 0 && len(asked) < nth {
@@ -268,20 +289,18 @@ var eachNote = map[string]aNote{
 // replaces is each of them put in the place of another by an owner: what is pressed, and what is noted then. An extra of a
 // plan that ends has nothing to stop, so that one is no choice.
 var replaces = map[string]map[string]struct {
-	does func(c *counter, v *visitor)
+	does pressIt
 	then string
 }{
-	"nothing": {"the end": {pressing(cancelAt), "the end"}, "a smaller plan": {down("small"), "a smaller plan"}, "a stopped extra": {(*counter).stopsEmail, "a stopped extra"}},
+	"nothing": {"the end": {pressing(cancelAt), "the end"}, "a smaller plan": {down("small"), "a smaller plan"}, "a stopped extra": {stopsTheEmail, "a stopped extra"}},
 	"the end": {"nothing": {pressing(keepAt), "nothing"}, "a smaller plan": {down("small"), "a smaller plan"}},
 	"a smaller plan": {"nothing": {pressing(keepAt), "nothing"}, "the end": {pressing(cancelAt), "the end"},
-		"a stopped extra": {(*counter).stopsEmail, "both of the last"}},
-	"a stopped extra": {"nothing": {func(c *counter, v *visitor) { pressing(c.extraAt("mail")+"/keep")(c, v) }, "nothing"}, "the end": {pressing(cancelAt), "the end"},
+		"a stopped extra": {stopsTheEmail, "both of the last"}},
+	"a stopped extra": {"nothing": {keepsTheEmail, "nothing"}, "the end": {pressing(cancelAt), "the end"},
 		"a smaller plan": {down("small"), "both of the last"}},
 	"both of the last": {"the plan": {pressing(keepAt), "a stopped extra"}, "the end": {pressing(cancelAt), "the end"},
 		"the extra": {func(c *counter, v *visitor) { pressing(c.extraAt("mail")+"/keep")(c, v) }, "a smaller plan"}},
 }
-
-func (c *counter) stopsEmail(v *visitor) { c.t.Helper(); pressing(c.extraAt("mail")+"/stop")(c, v) }
 
 // TestANoteIsReplacedInOneStep: at no moment does Stripe have neither what was noted before nor what takes its place,
 // whichever request is refused, with all after it, whichever answer is lost, and wherever the program is killed. The 1st
@@ -338,9 +357,12 @@ func TestANoteIsReplacedInOneStep(t *testing.T) { // PAY-AC14, PAY-AC16, PAY-AC2
 				c := makes(t)
 				l := &crossed{nth: nth, refuses: refuses, after: func(asked string) { either(c, "after "+asked) }}
 				c.goesThrough(l)
-				one.does(c, c.owner())
+				a := c.reads(one.does, c.owner())
 				c.settled()
 				asked = l.all()
+				if is := c.saidThere(); strings.Contains(a.words, couldNotBe) != (is == before.stays) {
+					t.Errorf("design E7 Stripe has %q, and they read: %s", is, mainOf(a).words)
+				}
 				goesOn(c)
 				if nth == 0 || !refuses {
 					c.is("PAY-AC14 taken, Stripe has", c.saidThere(), then.stays)
@@ -373,7 +395,7 @@ func TestANoteIsReplacedInOneStep(t *testing.T) { // PAY-AC14, PAY-AC16, PAY-AC2
 				}
 				t.Run("killed", func(t *testing.T) {
 					t.Parallel()
-					killedAtEach(t, makes, func(c *counter) { one.does(c, c.owner()) }, func(c *counter) {
+					killedAtEach(t, makes, func(c *counter) { _ = one.does(c, c.owner()) }, func(c *counter) {
 						either(c, "at the kill")
 						kept, err := c.main.PaidChange(c.acme)
 						c.must(err)

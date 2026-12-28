@@ -40,7 +40,7 @@ func refusedBig(b *buyer) {
 	b.t.Helper()
 	customer := b.standing(0).Customer
 	b.paysWith(customer, stripetest.Refused)
-	b.chooses(ada, "big")
+	b.says1("PAY-AC10", b.chooses(ada, "big"), "The bank said no to")
 	b.paysWith(customer, stripetest.Good)
 }
 

@@ -80,7 +80,7 @@ var theWaits = map[string]aWait{
 			return v.root + "/admin" + billingAt, func() {
 				// In another tab, and it is said on whichever page comes next.
 				mended := c.stripe.Breaks("* *", stripetest.Away)
-				v.post(v.root+"/admin"+receiptsAt, nil)
+				_ = v.post(v.root+"/admin"+receiptsAt, nil)
 				mended()
 				w.is(func() { w.away = false })
 			}

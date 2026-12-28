@@ -216,7 +216,7 @@ func TestWhoeverWasDeletedAtStripeBuysAgain(t *testing.T) { // PAY-AC7, PAY-AC15
 		}},
 		{"the program is another", 0, func(b *buyer, gone string) {
 			b.stripe.Meets(asks, stripetest.Lost)
-			b.goesOn(ada, "small")
+			b.says1("PAY-AC10 with the answer lost", b.goesOn(ada, "small"), noPageNow)
 			b.startsAgainAt(b.now().Add(time.Minute))
 			b.buysOnceMore("after another start", b.goesOn(ada, "small"), gone)
 		}},

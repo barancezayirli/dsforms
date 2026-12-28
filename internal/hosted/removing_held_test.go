@@ -115,7 +115,9 @@ func TestTheClosingWaitsForAPressThatIsAtThePage(t *testing.T) { // PAY-AC37, de
 		pressed := make(chan struct{})
 		go func() {
 			defer close(pressed)
-			b.goesOn(ada, "small")
+			if g := b.goesOn(ada, "small"); g.code != http.StatusNotFound {
+				b.t.Errorf("PAY-AC37 a press while it is deleted is answered %d, to %q, want as where nothing is", g.code, g.to)
+			}
 		}()
 		support.Passes(time.Second)
 		b.must(b.r.deletes(0))
