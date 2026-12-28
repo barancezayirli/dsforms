@@ -554,6 +554,11 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 	// What Stripe won't do is not asked for again, but what was noted before a bigger plan is.
 	refused := errors.Is(err, pay.ErrRequest) || errors.Is(err, pay.ErrNotActive) || errors.Is(err, pay.ErrChanged) || errors.Is(err, pay.ErrMissing)
 	if err != nil && !refused {
+		// Whoever chose something else doesn't want the bigger plan that waits for the bank,
+		// however the noting ended.
+		if waits {
+			err = errors.Join(err, b.o.Till.DropWaiting(ctx, sub.ID, sub.Waiting.Wish))
+		}
 		return wrote, err
 	}
 	if refused {

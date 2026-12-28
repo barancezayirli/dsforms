@@ -407,7 +407,9 @@ func (c *Client) subscription(ctx context.Context, id string) (_ pay.Subscriptio
 }
 
 // notedAsked is when what is noted was chosen, zero for nothing, and whether a request of ours
-// said so. An end without a schedule that notes one is on the subscription itself.
+// said so. An end without a schedule that notes one is on the subscription itself. A note that was
+// made by hand says nothing, and counts from the day of its schedule: an old one that was edited since,
+// from its first day.
 func notedAsked(s *stripe.Subscription) (at time.Time, here bool) {
 	k := s.Schedule
 	if k != nil && k.Status == stripe.SubscriptionScheduleStatusActive {
