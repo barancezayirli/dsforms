@@ -320,6 +320,13 @@ Refunding in Stripe's Dashboard counts:
   back that change alone.
 - **A part** of either changes nothing.
 
+### A plan or an extra changed by hand
+
+Where you change somebody's subscription in Stripe's Dashboard, prorate from today, never from
+the first of the month. From an earlier day Stripe works out the whole month anew, the plan
+too, and what it adds for the next invoice looks like what Formward leaves when it takes a
+change back: if that happens in the same month, those lines are deleted, yours among them.
+
 ### A dispute
 
 A payment that a customer disputes with their bank is treated as one that failed, and
