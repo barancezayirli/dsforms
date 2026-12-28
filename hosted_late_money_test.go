@@ -172,8 +172,8 @@ func (f aFate) goesTo(t *testing.T, n aNewer, from *counter, late bool) (all []a
 		b.settled()
 		b.passes(time.Minute)
 		looks()
-		if late != w.met {
-			t.Fatalf("PAY-AC13 somebody asked for the way back: %v, want %v", w.met, late)
+		if met := w.isMet(); late != met {
+			t.Fatalf("PAY-AC13 somebody asked for the way back: %v, want %v", met, late)
 		}
 	default:
 		for range 2 {

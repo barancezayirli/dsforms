@@ -146,6 +146,27 @@ func (w *aWay) RoundTrip(r *http.Request) (*http.Response, error) {
 	return a, nil
 }
 
+// landing has Stripe take what it takes later: nil where there is nothing, or not yet.
+func (w *aWay) landing() func() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.lands
+}
+
+// asked says whether the first purchase was asked for, and waits whether something is still to come before the next one.
+func (w *aWay) asked() (is, waits bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.bought, w.next != nil
+}
+
+// comesNext has this come right before the next purchase after the first.
+func (w *aWay) comesNext(next func()) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.next = next
+}
+
 // asksThrough has a next start of the program go by such a way.
 func (c *counter) asksThrough(w http.RoundTripper) {
 	c.t.Helper()
@@ -160,13 +181,11 @@ func (c *counter) asksThrough(w http.RoundTripper) {
 func (b *aBuyer) landed(w *aWay) {
 	b.t.Helper()
 	b.passes(3 * time.Second)
-	w.mu.Lock()
-	lands := w.lands
-	w.mu.Unlock()
-	if lands != nil {
+	if lands := w.landing(); lands != nil {
 		lands()
 	}
-	b.is("this tests what it says: it was asked, and is bought", fmt.Sprint(w.bought, b.isBought(b.saidThere())), fmt.Sprint(true, w.ends.takes != notAtAll))
+	asked, _ := w.asked()
+	b.is("this tests what it says: it was asked, and is bought", fmt.Sprint(asked, b.isBought(b.saidThere())), fmt.Sprint(true, w.ends.takes != notAtAll))
 }
 
 // stopped ends the program for good, as where its machine is lost.
@@ -606,7 +625,7 @@ func foundLate(t *testing.T, from *counter, note, how, since string, after time.
 	}
 	b.passes(after)
 	looks()
-	w.lands()
+	w.landing()()
 	if !b.isBought(b.saidThere()) {
 		t.Fatalf("Stripe has %q, so this tests nothing", b.saidThere())
 	}
@@ -693,28 +712,27 @@ func TestTheSameIsTakenRightBeforeASecondOne(t *testing.T) { // PAY-AC13, PAY-AC
 					t.Run(fmt.Sprintf("%s over %s/%s/the answer is lost %v", what, note, whose, lost), func(t *testing.T) {
 						t.Parallel()
 						b := buyer(from.again(t), eachNote[note], buys)
-						w := &aWay{RoundTripper: b.stripe.Transport(), ends: eachEnding["cut off, and taken then"], lost: lost}
+						w := &aWay{RoundTripper: b.stripe.Transport(), ends: eachEnding["cut off, and taken then"], lost: lost,
+							bought: whose == "that of another owner"} // then the first press here is the second one
 						b.asksThrough(w)
 						ada := b.owner()
 						paidOnce := b.paysOnceFrom()
 						if whose == "that of another owner" {
 							at, subscription := b.there()
 							now := map[string][]string{"hall": {"big", "mail", "hall"}, "huge": {"huge", "mail"}}[one.short]
-							w.bought, w.next = true, func() {
+							w.comesNext(func() {
 								_, err := at.Change(context.WithoutCancel(t.Context()), "zz-another", subscription, b.priced(now...), b.now())
 								b.must(err)
-							}
+							})
 						} else {
 							_ = buys.does(b.counter, ada)
 							b.passes(65 * time.Second)
 							b.behind.LookAtStripe(t.Context())
 							_ = b.reads("after the first minute")
-							w.mu.Lock()
-							w.next = w.lands
-							w.mu.Unlock()
+							w.comesNext(w.landing())
 						}
 						press := plainly(mainOf(must(t, ada.lands(b.notToStripe("design E4", buys.does(b.counter, ada))), http.StatusOK)))
-						if w.next != nil {
+						if _, waits := w.asked(); waits {
 							t.Fatal("it wasn't asked for once more, so this tests nothing")
 						}
 						press.saysNone(t, "design E4 the second press", couldNotBe)
