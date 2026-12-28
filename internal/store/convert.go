@@ -58,7 +58,7 @@ func convert(tx *sql.Tx, f Form, before string, now time.Time) error {
 	// What was let in and not told of. The two columns name what of it: the email, the chat.
 	const owes = "CASE s.kind WHEN 'email' THEN m.notified = 0 ELSE m.chat_notice = 1 END"
 	const runs = "INSERT INTO runs (id, submission_id, step_id, kind, place, state, why, ended_at) " +
-		"SELECT lower(hex(randomblob(16))), m.id, s.id, s.kind, s.place, "
+		"SELECT " + newRunID + ", m.id, s.id, s.kind, s.place, "
 	const of = " FROM submissions m JOIN steps s ON s.form_id = m.form_id AND s.kind <> 'page' " +
 		"WHERE m.form_id = ? AND m.is_held = ? AND "
 	if _, err := tx.Exec(runs+"CASE WHEN m.created_at < ? THEN 'failed' ELSE 'waits' END, "+

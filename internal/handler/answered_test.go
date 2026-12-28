@@ -75,7 +75,7 @@ func TestAnEmailThatThePlanStopsIsNoFailureInTheLog(t *testing.T) { // ORG-AC25,
 			if _, err := in.s.ReleaseHeld([]string{"h1"}, store.NoLimit()); err != nil {
 				t.Fatal(err)
 			}
-			NewRunner(answering{tc.says}, nil, in.s, NoLimits{}, in.submit.Work, true).Run("h1")
+			NewRunner(answering{tc.says}, nil, in.s, NoLimits{}, in.submit.Work, true).Run("h1", nil)
 		})
 		if n := strings.Count(said, "failed"); n != tc.want {
 			t.Errorf("ORG-AC25 of three emails answered %v the log says %d times that one failed, want %d:\n%s", tc.says, n, tc.want, said)

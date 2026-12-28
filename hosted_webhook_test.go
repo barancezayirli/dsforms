@@ -37,6 +37,8 @@ import (
 // webhookWays are the ways to send to the webhook of a form of Acme, by the handler that has
 // the sender. TestWhoeverSendsAWebhookIsKnown says that there is no other.
 var webhookWays = map[string]map[string]func(h *hosted, v *visitor, n int, form string) answer{
+	// What the runs of the three ways below send by, which has no way of its own.
+	"chatDoer": {},
 	"SubmitHandler": {"a message": func(h *hosted, _ *visitor, n int, form string) answer {
 		req := httptest.NewRequest("POST", site+"/f/"+form, strings.NewReader(url.Values{"name": {"Jane"}, "message": {"About zz-sent-to-" + form + "."}}.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")

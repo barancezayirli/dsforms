@@ -674,9 +674,14 @@ func toInbox(tx *sql.Tx, id string, from int) (Submission, error) {
 	if err != nil {
 		return Submission{}, err
 	}
+	var ran bool
 	if before {
-		err = takeUpRuns(tx, id)
-	} else {
+		if err = takeUpRuns(tx, id); err == nil {
+			err = tx.QueryRow("SELECT EXISTS (SELECT 1 FROM runs WHERE submission_id = ?)", id).Scan(&ran)
+		}
+	}
+	// One that was marked before it ever had a run is told as one that was never in the inbox.
+	if err == nil && !ran {
 		// What a version from before the steps still had to tell is named by two columns.
 		err = addRuns(tx, was.FormID, id, !was.Notified, was.ChatOwed || !was.Notified && !was.ChatTold)
 	}

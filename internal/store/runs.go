@@ -304,12 +304,15 @@ func (s *Store) AgainRun(id string, now time.Time) (mine bool, err error) {
 	return n == 1, nil
 }
 
+// newRunID is an id of the form that every other one has, made where a write makes many at once.
+const newRunID = "lower(hex(randomblob(4))||'-'||hex(randomblob(2))||'-4'||substr(hex(randomblob(2)),2)||'-a'||substr(hex(randomblob(2)),2)||'-'||hex(randomblob(6)))"
+
 // addRuns writes a run of each step of a form that is on, for a message that is let in: of
 // those that send an email where email says so, and of the others where others does. It is
 // part of the write that lets the message in.
 func addRuns(tx *sql.Tx, formID, submissionID string, email, others bool) error {
 	_, err := tx.Exec("INSERT INTO runs (id, submission_id, step_id, kind, place) "+
-		"SELECT lower(hex(randomblob(16))), ?, id, kind, place FROM steps "+
+		"SELECT "+newRunID+", ?, id, kind, place FROM steps "+
 		"WHERE form_id = ? AND is_on = 1 AND kind <> 'page' AND CASE kind WHEN 'email' THEN ? ELSE ? END"+stepOrder,
 		submissionID, formID, email, others)
 	if err != nil {
@@ -327,10 +330,11 @@ func leaveOutRuns(tx *sql.Tx, submissionID string, now time.Time) error {
 	return err
 }
 
-// takeUpRuns has the runs that were left out because of the mark wait again, due at once.
+// takeUpRuns has the runs that were left out because of the mark wait again, due at once, and
+// so those of a message that was too old to be sent at the update: somebody asks for it now.
 func takeUpRuns(tx *sql.Tx, submissionID string) error {
 	_, err := tx.Exec("UPDATE runs SET state = 'waits', why = '', said = '', ended_at = '', not_before = '' "+
-		"WHERE submission_id = ? AND state = 'left_out' AND why = ?", submissionID, WhySpam)
+		"WHERE submission_id = ? AND (state = 'left_out' AND why = ? OR state = 'failed' AND why = ?)", submissionID, WhySpam, WhyOld)
 	return err
 }
 

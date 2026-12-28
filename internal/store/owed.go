@@ -222,9 +222,9 @@ func (s *Store) UnclaimEntry(id string) error {
 // Claimed says whether somebody has a claim that lasts on anything that is owed.
 func (s *Store) Claimed(now time.Time) (claimed bool, err error) {
 	at := dbconn.Timestamp(now)
-	err = s.conn().QueryRow("SELECT (SELECT count(*) FROM (SELECT 1 FROM submissions WHERE "+messageOwed+
-		" AND (sending_until >= ? OR chat_until >= ?) LIMIT 1)) + (SELECT count(*) FROM (SELECT 1 FROM waitlist_entries WHERE "+entryOwed+
-		" AND sending_until >= ? LIMIT 1)) > 0", at, at, at).Scan(&claimed)
+	err = s.conn().QueryRow("SELECT EXISTS (SELECT 1 FROM runs INDEXED BY idx_runs_waiting WHERE state = 'waits' AND claimed_until >= ?)"+
+		" OR EXISTS (SELECT 1 FROM submissions WHERE "+messageOwed+" AND (sending_until >= ? OR chat_until >= ?))"+
+		" OR EXISTS (SELECT 1 FROM waitlist_entries WHERE "+entryOwed+" AND sending_until >= ?)", at, at, at, at).Scan(&claimed)
 	if err != nil {
 		return false, fmt.Errorf("is anything claimed: %w", err)
 	}

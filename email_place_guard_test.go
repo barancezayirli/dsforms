@@ -26,11 +26,9 @@ const (
 
 // whoSends is each function of the program that hands an email on, by its file.
 var whoSends = map[string]heldBack{
-	"internal/handler/submit.go deliveries":                notedHere, // a message
+	"internal/handler/owed.go Do":                          notedHere, // a message, by its run
 	"internal/handler/waitlist_submit.go sendConfirmation": notedHere, // a sign-up
-	"internal/handler/owed.go send":                        notedHere, // "Not spam", a look and a night: a message
 	"internal/hosted/background.go confirm":                notedHere, // a look and a night: a sign-up
-	"internal/handler/owed.go ways":                        toTheCaller,
 	"internal/handler/owed.go Confirm":                     toTheCaller,
 	"internal/hosted/plan_mail.go SendNotification":        toTheCaller,
 	"internal/hosted/plan_mail.go SendLetter":              toTheCaller,

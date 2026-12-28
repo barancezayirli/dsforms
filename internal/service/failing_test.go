@@ -35,6 +35,7 @@ type filled struct {
 	client                  string
 	look                    service.Look
 	mail                    service.DueMail
+	steps                   service.DueNote
 	tokenID, grantID        string               // of omar
 	reset, change, waiting  string               // links of ada, and of somebody who is not verified
 	export                  string               // one that is being made and was begun, of mia's own organization
@@ -124,6 +125,7 @@ func aFilledOne(t *testing.T) *filled {
 	f.mailed = ready.ID
 	w.must(second(w.ExportDone(f.mailed, "b.zip", 1, noon.Add(time.Hour))))
 	w.must(w.MailDue(f.id, noon))
+	w.must(w.StepsDue(f.id, noon))
 	looks, err := w.ToLookAt()
 	w.must(err)
 	mails, err := w.MailToSend()
@@ -131,7 +133,12 @@ func aFilledOne(t *testing.T) *filled {
 	if len(looks) == 0 || len(mails) == 0 {
 		t.Fatalf("noted are %v and %v, want one of each", looks, mails)
 	}
-	f.look, f.mail = looks[0], mails[0]
+	steps, err := w.StepsToDo()
+	w.must(err)
+	if len(steps) == 0 {
+		t.Fatal("no step is noted")
+	}
+	f.look, f.mail, f.steps = looks[0], mails[0], steps[0]
 	for month, one := range map[string]*service.LimitEmail{"2027-02": &f.limit, "2027-01": &f.claimed} {
 		*one = service.LimitEmail{Organization: f.id, Month: month, Kind: service.OverLimit, Limit: 9, User: f.ada.ID}
 		w.must(w.NoteLimit(*one, []string{f.ada.ID}, false))
@@ -213,6 +220,7 @@ func reading() map[string]dbfail.Method[*filled] {
 		"ToLookAt":            func(f *filled) error { return second(f.ToLookAt()) },
 		"AfterOthers":         func(f *filled) error { return f.AfterOthers() },
 		"MailToSend":          func(f *filled) error { return second(f.MailToSend()) },
+		"StepsToDo":           func(f *filled) error { return second(f.StepsToDo()) },
 		"MailNote":            func(f *filled) error { return third(f.MailNote(f.id)) },
 		"LimitsDue":           func(f *filled) error { return second(f.LimitsDue(f.id, 2)) },
 		"HasFreeOne":          func(f *filled) error { return second(f.HasFreeOne(f.ada.ID)) },
@@ -370,6 +378,8 @@ func writing() map[string]dbfail.Method[*filled] {
 		"LookedAt":      func(f *filled) error { return f.LookedAt(f.look) },
 		"MailDue":       func(f *filled) error { return f.MailDue(f.id, noon.Add(-time.Hour)) },
 		"MailSent":      func(f *filled) error { return f.MailSent(f.mail) },
+		"StepsDue":      func(f *filled) error { return f.StepsDue(f.id, noon.Add(-time.Hour)) },
+		"StepsNext":     func(f *filled) error { return f.StepsNext(f.steps, noon.Add(time.Hour)) },
 		"NoteLimit": func(f *filled) error {
 			return f.NoteLimit(service.LimitEmail{Organization: f.id, Month: "2027-03", Kind: service.OverLimit, Limit: 9}, []string{f.ada.ID}, false)
 		},

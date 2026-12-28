@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/textproto"
 	"slices"
@@ -111,6 +112,8 @@ type Runner struct {
 	Later func(at time.Time)
 	// Only is the one kind that is done, the rest left to others. "" is every kind.
 	Only store.StepKind
+	// Trouble is told what fails in the data, and nil has the log say it.
+	Trouble func(err error)
 
 	mu      sync.Mutex
 	busy    map[string]bool // by message: true is that it was asked for again
@@ -121,16 +124,18 @@ type Runner struct {
 type Noted func(out Outcome, gaveUp bool)
 
 // Message begins what a message that was just let in still waits for, and returns at once.
-func (r *Runner) Message(id string) { r.message(id, nil) }
+func (r *Runner) Message(id string) { r.message(id, true, nil, nil) }
 
 // Run does what a message waits for, and returns when that has ended.
-func (r *Runner) Run(id string) {
+func (r *Runner) Run(id string, noted Noted) {
 	var all sync.WaitGroup
-	r.message(id, &all)
+	r.message(id, false, noted, &all)
 	all.Wait()
 }
 
-func (r *Runner) message(id string, wait *sync.WaitGroup) {
+// message does a message. arrived says that it has just come in, which is what the log calls
+// it by.
+func (r *Runner) message(id string, arrived bool, noted Noted, wait *sync.WaitGroup) {
 	if r.ended() {
 		return
 	}
@@ -139,7 +144,7 @@ func (r *Runner) message(id string, wait *sync.WaitGroup) {
 		log.Printf("steps of submission %s: %v", id, err)
 		return
 	}
-	r.begin(id, runs, nil, wait)
+	r.begin(id, runs, arrived, noted, wait)
 }
 
 // Due begins every run that is to be done at a moment, and returns at once. The error is of
@@ -176,7 +181,7 @@ func (r *Runner) DueNoted(now time.Time, noted Noted) (wait func(), err error) {
 	for _, id := range order {
 		runs := messages[id]
 		slices.SortStableFunc(runs, func(a, b store.Run) int { return cmp.Compare(a.Place, b.Place) })
-		r.begin(id, runs, noted, &all)
+		r.begin(id, runs, false, noted, &all)
 	}
 	return all.Wait, nil
 }
@@ -214,6 +219,8 @@ func kindOf(k store.StepKind) string {
 type job struct {
 	runs []store.Run
 	done []func()
+	// arrived is of a message that has just come in.
+	arrived bool
 }
 
 func (r *Runner) counted(runs []store.Run) job {
@@ -233,26 +240,19 @@ func (r *Runner) Messages(ids []string) {
 	if r.ended() {
 		return
 	}
-	type one struct {
-		id string
-		j  job
-	}
-	var all []one
-	for _, id := range ids {
-		runs, err := r.waiting(id)
-		if err != nil {
-			log.Printf("steps of submission %s: %v", id, err)
-			continue
-		}
-		if r.mine(id) {
-			// Counted before this returns, so that no stop misses one.
-			all = append(all, one{id, r.counted(runs)})
-		}
-	}
+	// Counted before this returns, so that no stop misses them.
 	r.Work.Go("", func() {
-		for _, m := range all {
-			mailed := make(chan struct{})
-			r.Work.Go("", func() { r.follow(m.id, m.j, nil, func() { close(mailed) }) })
+		for _, id := range ids {
+			runs, err := r.waiting(id)
+			if err != nil {
+				r.trouble(fmt.Errorf("steps of submission %s: %w", id, err))
+				continue
+			}
+			if !r.mine(id) {
+				continue
+			}
+			j, mailed := r.counted(runs), make(chan struct{})
+			r.Work.Go("", func() { r.follow(id, j, nil, func() { close(mailed) }) })
 			<-mailed
 		}
 	})
@@ -275,12 +275,13 @@ func (r *Runner) mine(id string) bool {
 }
 
 // begin does the runs of one message one after another, beside whoever asks.
-func (r *Runner) begin(id string, runs []store.Run, noted Noted, wait *sync.WaitGroup) {
+func (r *Runner) begin(id string, runs []store.Run, arrived bool, noted Noted, wait *sync.WaitGroup) {
 	if !r.mine(id) {
 		return
 	}
 	// Counted before this returns, so that no stop misses one.
 	j := r.counted(runs)
+	j.arrived = arrived
 	if wait != nil {
 		wait.Add(1)
 	}
@@ -338,7 +339,7 @@ func (r *Runner) chain(id string, j job, noted Noted, mailed func()) {
 			if run.Kind == store.StepEmail {
 				defer emails.Done()
 			}
-			r.Work.Do("step of submission "+id, func() { r.try(run, noted) })
+			r.try(run, j.arrived, noted)
 		})
 		select {
 		case <-over:
@@ -380,7 +381,7 @@ func (r *Runner) turn(step string) (done func(), ok bool) {
 	return nil, false
 }
 
-func (r *Runner) try(waiting store.Run, noted Noted) {
+func (r *Runner) try(waiting store.Run, arrived bool, noted Noted) {
 	kind := kindOf(waiting.Kind)
 	done, ok := r.turn(waiting.StepID)
 	if !ok || r.ended() {
@@ -393,12 +394,12 @@ func (r *Runner) try(waiting store.Run, noted Noted) {
 	defer done()
 	run, sub, mine, err := r.Data.ClaimRun(waiting.ID, r.now())
 	if err != nil {
-		log.Printf("claim the %s of submission %s: %v", kind, waiting.SubmissionID, err)
+		r.trouble(fmt.Errorf("claim the %s of submission %s: %w", kind, waiting.SubmissionID, err))
 	}
 	if err != nil || !mine {
 		return
 	}
-	out := r.do(run, sub)
+	out := r.do(run, sub, arrived)
 	// One that a stop cut off was no try; one that is done, or that no try will change, is
 	// written down all the same.
 	if r.ended() && (out.Is == Failed || out.Is == NotYet) {
@@ -406,11 +407,11 @@ func (r *Runner) try(waiting store.Run, noted Noted) {
 		r.note(run, r.Data.RunPutBack(run.ID, time.Time{}))
 		return
 	}
-	r.write(run, out, noted)
+	r.write(run, sub.FormID, out, arrived, noted)
 }
 
 // do has the doer of a run do it.
-func (r *Runner) do(run store.Run, sub store.Submission) Outcome {
+func (r *Runner) do(run store.Run, sub store.Submission, arrived bool) Outcome {
 	doer := r.Do[string(run.Kind)]
 	if doer == nil {
 		if run.Kind == store.StepEmail {
@@ -431,14 +432,20 @@ func (r *Runner) do(run store.Run, sub store.Submission) Outcome {
 	})
 	var broke *safe.Panic
 	if errors.As(err, &broke) {
-		log.Printf("panic in the %s of submission %s: %s\n%s", kindOf(run.Kind), sub.ID, broke.Words(r.Hosted), broke.Stack)
+		// An install says of a new message what it said before there were steps. Where the
+		// log has none of the words, it has at least which message it was.
+		what := kindOf(run.Kind)
+		if !arrived || r.Hosted {
+			what = "the " + what + " of submission " + sub.ID
+		}
+		log.Printf("panic in %s: %s\n%s", what, broke.Words(r.Hosted), broke.Stack)
 		return Outcome{Is: Failed, Said: "It broke"}
 	}
 	return out
 }
 
 // write notes what came of a claimed run.
-func (r *Runner) write(run store.Run, out Outcome, noted Noted) {
+func (r *Runner) write(run store.Run, form string, out Outcome, arrived bool, noted Noted) {
 	now := r.now()
 	gaveUp := false
 	var err error
@@ -474,7 +481,11 @@ func (r *Runner) write(run store.Run, out Outcome, noted Noted) {
 	}
 	r.note(run, err)
 	if (out.Is == Failed || out.Is == Refused) && out.Err != nil {
-		log.Printf("steps: %s failed for submission %s: %s", kindOf(run.Kind), run.SubmissionID, r.Work.Cleaned(out.Err))
+		of := "quarantine"
+		if arrived {
+			of = "submit: form " + form
+		}
+		log.Printf("%s: %s failed for submission %s: %s", of, kindOf(run.Kind), run.SubmissionID, r.Work.Cleaned(out.Err))
 	}
 	if out.After != nil {
 		out.After()
@@ -492,6 +503,14 @@ func (r *Runner) later(at time.Time) {
 
 func (r *Runner) note(run store.Run, err error) {
 	if err != nil {
-		log.Printf("note the %s of submission %s: %v", kindOf(run.Kind), run.SubmissionID, err)
+		r.trouble(fmt.Errorf("note the %s of submission %s: %w", kindOf(run.Kind), run.SubmissionID, err))
 	}
+}
+
+func (r *Runner) trouble(err error) {
+	if r.Trouble != nil {
+		r.Trouble(err)
+		return
+	}
+	log.Print(err)
 }

@@ -29,7 +29,7 @@ func (b *Background) mayMail(organization string) (emails int, err error) {
 	case err != nil:
 		return 0, handler.ErrHeldBack
 	case may.Emails == 0:
-		return 0, handler.ErrLeftOut
+		return 0, handler.LeftOut{Reason: store.WhyPlan, Said: "The plan has no emails"}
 	}
 	return may.Emails, nil
 }
@@ -65,7 +65,7 @@ func (b *Background) oneEmail(organization string, emails int) (went func(handed
 	case err != nil:
 		return nil, handler.ErrHeldBack
 	case !ok:
-		return nil, handler.ErrLeftOut
+		return nil, handler.LeftOut{Reason: store.WhyUsedUp, Said: "The emails of the month are used up"}
 	}
 	few := plan.Room{Of: emails, Used: used}.Near()
 	return func(handed bool) {

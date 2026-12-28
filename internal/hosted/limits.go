@@ -63,6 +63,27 @@ func (l *Limits) allows(at time.Time, may plan.InForce) store.Allowance {
 	return store.Allow(at, may.Messages, may.Messages, may.HeldDays)
 }
 
+// StepsDue notes in the main database that a step of a message is to be done then, so that the
+// organization is opened for it (handler.NotesTries). One that can't be noted holds up no
+// message: the night finds it.
+func (l *Limits) StepsDue(at time.Time) {
+	noted := make(chan struct{})
+	l.work.Go("", func() {
+		defer close(noted)
+		if err := l.main.StepsDue(l.id, at); err != nil {
+			log.Printf("organization %s: %v", l.id, err)
+		}
+	})
+	// Another may have the turn to write to the main database for long.
+	select {
+	case <-noted:
+	case <-time.After(noteWithin):
+	}
+}
+
+// noteWithin is how long whoever has a note made waits for it.
+const noteWithin = time.Second
+
 // Now is the service's clock.
 func (l *Limits) Now() time.Time { return l.now() }
 

@@ -88,36 +88,82 @@ func (m *Main) LookedAt(l Look) error {
 	return nil
 }
 
-// DueMail is a note that an organization has an email to a waitlist to send.
-type DueMail struct {
+// DueNote is a note that an organization has something to send from a moment on: an email to a
+// waitlist (mail_due), or a step of a message (steps_due).
+type DueNote struct {
 	Organization string
 	Due          time.Time
 	Note         int64 // another one each time it is noted
 }
 
-// MailDue notes that an organization has an email to a waitlist to send at a moment. When it
-// has one that is due earlier, that moment stays.
-func (m *Main) MailDue(organization string, at time.Time) error {
-	res, err := m.db.Exec("INSERT INTO mail_due (organization_id, due, note) SELECT id, ?, random() FROM organizations WHERE id = ? AND leaving_at IS NULL "+
-		"ON CONFLICT (organization_id) DO UPDATE SET due = min(due, excluded.due), note = excluded.note",
+// DueMail is the note of an email to a waitlist.
+type DueMail = DueNote
+
+// noteDue notes it, with the note first, or next where the table has one of the organization
+// already. When one that is due earlier is there, that moment stays.
+func (m *Main) noteDue(table, first, next, organization string, at time.Time) error {
+	res, err := m.db.Exec("INSERT INTO "+table+" (organization_id, due, note) SELECT id, ?, "+first+" FROM organizations WHERE id = ? AND leaving_at IS NULL "+
+		"ON CONFLICT (organization_id) DO UPDATE SET due = min(due, excluded.due), note = "+next,
 		dbconn.Timestamp(at), organization)
-	if err := dbconn.Reached(res, err, noOrganization(organization)); err != nil {
+	return dbconn.Reached(res, err, noOrganization(organization))
+}
+
+// dueNow is the notes whose moment has come, the longest due first.
+func (m *Main) dueNow(table string) ([]DueNote, error) {
+	return dbconn.All(m.db, scanDue, "SELECT "+dueColumns+" FROM "+table+" WHERE due <= ? ORDER BY due, organization_id",
+		dbconn.Timestamp(m.now()))
+}
+
+// MailDue notes that an organization has an email to a waitlist to send at a moment.
+func (m *Main) MailDue(organization string, at time.Time) error {
+	if err := m.noteDue("mail_due", "random()", "excluded.note", organization, at); err != nil {
 		return fmt.Errorf("note an email that is due: %w", err)
+	}
+	return nil
+}
+
+// StepsDue notes that an organization has a step of a message to be done at a moment.
+func (m *Main) StepsDue(organization string, at time.Time) error {
+	if err := m.noteDue("steps_due", "1", "note + 1", organization, at); err != nil {
+		return fmt.Errorf("note a step that is due: %w", err)
+	}
+	return nil
+}
+
+// StepsToDo is the notes of steps whose moment has come, the longest due first.
+func (m *Main) StepsToDo() ([]DueNote, error) {
+	out, err := m.dueNow("steps_due")
+	if err != nil {
+		return nil, fmt.Errorf("list the steps that are due: %w", err)
+	}
+	return out, nil
+}
+
+// StepsNext has a note say when the next is due, and takes it away for the zero time. One
+// that was noted again since stays as it is.
+func (m *Main) StepsNext(d DueNote, at time.Time) error {
+	var err error
+	if at.IsZero() {
+		_, err = m.db.Exec("DELETE FROM steps_due WHERE organization_id = ? AND note = ?", d.Organization, d.Note)
+	} else {
+		_, err = m.db.Exec("UPDATE steps_due SET due = ? WHERE organization_id = ? AND note = ?", dbconn.Timestamp(at), d.Organization, d.Note)
+	}
+	if err != nil {
+		return fmt.Errorf("note when a step is due next: %w", err)
 	}
 	return nil
 }
 
 const dueColumns = "organization_id, due, note"
 
-func scanDue(sc dbconn.RowScanner) (d DueMail, err error) {
+func scanDue(sc dbconn.RowScanner) (d DueNote, err error) {
 	err = sc.Scan(&d.Organization, &d.Due, &d.Note)
 	return d, err
 }
 
 // MailToSend is the notes whose moment has come, the longest due first.
 func (m *Main) MailToSend() ([]DueMail, error) {
-	out, err := dbconn.All(m.db, scanDue, "SELECT "+dueColumns+" FROM mail_due WHERE due <= ? ORDER BY due, organization_id",
-		dbconn.Timestamp(m.now()))
+	out, err := m.dueNow("mail_due")
 	if err != nil {
 		return nil, fmt.Errorf("list the emails that are due: %w", err)
 	}

@@ -18,6 +18,7 @@ import (
 	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
 )
@@ -52,6 +53,8 @@ type BackgroundOptions struct {
 	// server is set.
 	Emails  func(organization string) Emails
 	Webhook handler.WebhookSender
+	// Until ends every step that is under way, as the program must end. nil never does.
+	Until context.Context
 	// Accounts sends the emails of the service itself, those about a limit too. Nil sends none.
 	Accounts *Accounts
 	// Till is where plans and extras are paid, and nil where Stripe isn't set up.
@@ -124,10 +127,12 @@ type Background struct {
 	uncounted  map[string]*unsent // by organization, under mu
 
 	mu      sync.Mutex
-	looking map[string]bool                // that a look is telling now
-	senders map[string]*broadcaster.Worker // of the organizations that are open
-	sending map[string]bool                // that have emails to send now
-	failed  map[string]string              // what the log said last of each that fails
+	looking map[string]bool // that a look is telling now
+	// stepping are those whose steps are being done by a round.
+	stepping map[string]bool
+	senders  map[string]*broadcaster.Worker // of the organizations that are open
+	sending  map[string]bool                // that have emails to send now
+	failed   map[string]string              // what the log said last of each that fails
 
 	// awaited is closed by the next look of an organization's sender, for whoever opened
 	// it for that look.
@@ -190,7 +195,7 @@ func NewBackground(o BackgroundOptions) *Background {
 	b := &Background{now: func() time.Time { return o.Now().UTC() }, turns: broadcaster.NewTurns(o.AtOnce),
 		leaving: make(chan struct{}, 1), told: make(chan struct{}, 1),
 		freed: make(chan struct{}, 1), senders: map[string]*broadcaster.Worker{}, sending: map[string]bool{}, failed: map[string]string{},
-		looking: map[string]bool{}, deleting: map[string]bool{}, notes: map[string]*mailNote{}, awaited: map[string]chan struct{}{},
+		looking: map[string]bool{}, stepping: map[string]bool{}, deleting: map[string]bool{}, notes: map[string]*mailNote{}, awaited: map[string]chan struct{}{},
 		notices:       broadcaster.NewTurns(min(o.AtOnce, max(1, o.Orgs.Limit()/2))),
 		welcomes:      slowly(welcomesToOne, 24*time.Hour/welcomesToOne, o.Now, o.Work),
 		welcomesOfOne: slowly(welcomesOfOne, 24*time.Hour/welcomesOfOne, o.Now, o.Work),
@@ -497,20 +502,19 @@ func (b *Background) night(ctx context.Context, o *orgs.Org, deletes, later bool
 	}
 	// Only one that has something to tell is opened for that once more.
 	f.try("", func() (err error) {
-		tells, err = owes(o.Store)
+		tells, err = owes(o.Store, now)
 		return err
 	})
 	return tells && ctx.Err() == nil, f.err()
 }
 
 // owes says whether any message or sign-up is still to be told of.
-func owes(s *store.Store) (bool, error) {
-	for _, owed := range []func(int) ([]string, int, error){s.OwedMessages, s.OwedEntries} {
-		if ids, _, err := owed(0); err != nil || len(ids) > 0 {
-			return err == nil, err
-		}
+func owes(s *store.Store, now time.Time) (bool, error) {
+	if runs, _, err := s.DueRuns(now, 0); err != nil || len(runs) > 0 {
+		return err == nil, err
 	}
-	return false, nil
+	ids, _, err := s.OwedEntries(0)
+	return err == nil && len(ids) > 0, err
 }
 
 // bringBack gives a form or a waitlist that is there its address again, where that counts as
@@ -599,9 +603,9 @@ func (b *Background) letIn(ctx context.Context, limits *Limits, counted func(mon
 	return n, nil
 }
 
-// tell sends what the messages and sign-ups of an organization are still owed, of those
-// that failed no more than tried times, one after another and in turn with the others. It
-// runs beside all else: the claim of each way keeps it from whoever else sends.
+// tell does the runs that are due and sends what the sign-ups of an organization are still
+// owed, in turn with the others. It runs beside all else: the claim of each keeps it from
+// whoever else sends. tried is how often a confirmation may have failed.
 func (b *Background) tell(ctx context.Context, id string, tried int, count *handler.Count) error {
 	var broken error // of one, which keeps no other from being told of
 	note := func(err error) {
@@ -620,10 +624,7 @@ func (b *Background) tell(ctx context.Context, id string, tried int, count *hand
 			}
 		})
 	}
-	err := each(in, (*store.Store).OwedMessages, func(o *orgs.Org, message string) error {
-		note(b.tellMessage(ctx, o, mail(), message, false, tried, count))
-		return nil
-	})
+	err := in(func(o *orgs.Org) error { return b.doSteps(o, mail(), count, note) })
 	if err == nil {
 		err = each(in, (*store.Store).OwedEntries, func(o *orgs.Org, entry string) error {
 			note(b.confirm(o, mail(), entry, tried, count))
@@ -632,6 +633,104 @@ func (b *Background) tell(ctx context.Context, id string, tried int, count *hand
 	}
 	// Whatever ended the look, those that wait are told.
 	return errors.Join(err, b.tellWaiting(ctx, id, left, count), broken)
+}
+
+// runner is what does the steps of an organization behind. note hears what fails in its data.
+func (b *Background) runner(o *orgs.Org, mail Outbox, note func(error)) *steps.Runner {
+	limits := NewLimits(b.o.Main, o.ID, o.Store, o.Work, b.o.Now)
+	var notifier handler.Notifier
+	if mail != nil {
+		notifier = mail
+	}
+	r := handler.NewRunner(notifier, b.o.Webhook, o.Store, limits, o.Work, true)
+	r.Now, r.Until, r.Trouble = b.now, b.o.Until, note
+	return r
+}
+
+// doSteps does every run of an organization that is due, and returns when they have ended.
+func (b *Background) doSteps(o *orgs.Org, mail Outbox, count *handler.Count, note func(error)) error {
+	var mu sync.Mutex
+	r := b.runner(o, mail, func(err error) {
+		mu.Lock()
+		defer mu.Unlock()
+		note(err)
+	})
+	wait, err := r.DueNoted(b.now(), counting(count))
+	wait()
+	return err
+}
+
+// counting counts what came of each run for the line of a night.
+func counting(count *handler.Count) steps.Noted {
+	return func(out steps.Outcome, gaveUp bool) {
+		switch {
+		case out.Is == steps.Done && out.Unsure:
+			count.Unsure.Add(1)
+		case out.Is == steps.Done:
+			count.Sent.Add(1)
+		case out.Is == steps.Failed || out.Is == steps.Refused:
+			count.Failed.Add(1)
+			if gaveUp {
+				count.GivenUp.Add(1)
+			}
+		}
+	}
+}
+
+// stepsToDo opens each organization that has a note of a step whose time has come, and does
+// what is due there, each beside the others.
+func (b *Background) stepsToDo(ctx context.Context) {
+	due, err := b.o.Main.StepsToDo()
+	if err != nil {
+		log.Printf("steps that are due: %v", err)
+		return
+	}
+	for _, note := range due {
+		id := note.Organization
+		if ctx.Err() != nil {
+			return
+		}
+		b.mu.Lock()
+		at := b.stepping[id]
+		b.stepping[id] = true
+		b.mu.Unlock()
+		if at {
+			continue
+		}
+		b.o.Work.Go("", func() {
+			defer func() {
+				b.mu.Lock()
+				defer b.mu.Unlock()
+				delete(b.stepping, id)
+			}()
+			b.say("steps that are due", id, b.stepsOf(ctx, note))
+		})
+	}
+}
+
+// stepsOf does what is due of one organization, and notes when it is to be opened next.
+func (b *Background) stepsOf(ctx context.Context, due service.DueNote) error {
+	var broken, unread error
+	var next time.Time
+	asked := false
+	err := b.inTurn(ctx, due.Organization, func(o *orgs.Org) error {
+		mail := b.noting(due.Organization, func(one handler.Waiting) { b.tellCounted(due.Organization, one) })
+		if err := b.doSteps(o, mail, new(handler.Count), func(err error) { broken = errors.Join(broken, err) }); err != nil {
+			return err
+		}
+		var waits bool
+		next, waits, unread = o.Store.NextRun()
+		// One that is due at once is for the next round, not for never.
+		if waits && next.Before(b.now()) {
+			next = b.now()
+		}
+		asked = true
+		return unread
+	})
+	if err != nil || !asked || ctx.Err() != nil {
+		return errors.Join(err, broken)
+	}
+	return errors.Join(broken, b.o.Main.StepsNext(due, next))
 }
 
 // noting is Mail for a look, which hears itself of what found no place to be counted.
@@ -671,7 +770,9 @@ func (b *Background) tellWaiting(ctx context.Context, id string, waiting []handl
 			if one.Entry {
 				note(b.confirm(o, mail, one.ID, one.Tried, count))
 			} else {
-				note(b.tellMessage(ctx, o, mail, one.ID, true, one.Tried, count))
+				r := b.runner(o, mail, note)
+				r.Only = store.StepEmail
+				r.Run(one.ID, counting(count))
 			}
 			return nil
 		}))
@@ -739,40 +840,6 @@ func each(in func(func(*orgs.Org) error) error, page func(*store.Store, int) ([]
 			return err
 		}
 	}
-}
-
-// tellMessage sends what one message is still owed, each way by itself. A plan without
-// emails sends none, and what it leaves out is not sent later: mail says so.
-func (b *Background) tellMessage(ctx context.Context, o *orgs.Org, mail Outbox, id string, emailAlone bool, tried int, count *handler.Count) error {
-	sub, err := o.Store.GetSubmission(id)
-	if errors.Is(err, store.ErrNotFound) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	form, err := o.Store.GetForm(sub.FormID)
-	if err != nil {
-		return err
-	}
-	var broken error
-	t := handler.NewTelling(b.now, handler.Telling{Work: o.Work, Webhook: b.o.Webhook, Notes: o.Store, Count: count,
-		Hosted: true, Tries: tried, Trouble: func(err error) { broken = errors.Join(broken, err) }})
-	if mail != nil {
-		t.Notifier = mail
-	}
-	if emailAlone {
-		sub.ChatOwed = false
-	}
-	for _, out := range t.Owed(form, sub) {
-		if ctx.Err() != nil {
-			break
-		}
-		done := o.Work.Begin(out.Kind)
-		out.Send()
-		done()
-	}
-	return broken
 }
 
 // confirm claims the confirmation that a sign-up is owed, sends it and notes what became of
@@ -965,6 +1032,7 @@ func (b *Background) SendMail(ctx context.Context) {
 	}
 	defer done()
 	ctx = untilStop{ctx, b.o.Work}
+	b.stepsToDo(ctx)
 	due, err := b.o.Main.MailToSend()
 	if err != nil {
 		log.Printf("emails that are due: %v", err)

@@ -199,6 +199,7 @@ main.go        config, store, start — no logic; routes.go builds the handlers
         ├── urlsafe                     which URLs we hand out or call
         ├── logline                     what a line of the log may name of what came from outside
         ├── underway                    what goes on in the background, for a stop to wait for
+        ├── steps                       what happens after a submit: the runs, done and tried again
         ├── oauth                       the OAuth protocol rules: PKCE, redirects,
         │                               registration, consent signature, metadata
         ├── pay                         the words of paying: what is sold and bought
@@ -214,7 +215,7 @@ Nothing else crosses that edge, and `mcpserver` imports no handler.
 
 Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 
-- `handler` → access, auth, backup, dbconn, flash, letter, logline, mcpserver, oauth, plan, ratelimit, redact, roles, safe, screen, sender, sheet, sqlfile, store, underway, urlsafe
+- `handler` → access, auth, backup, dbconn, flash, letter, logline, mcpserver, oauth, plan, ratelimit, redact, roles, screen, sender, sheet, sqlfile, steps, store, underway, urlsafe
 - `cli` → access, backup, config, mcpserver, orgs, pay, plan, sender, service, sqlfile, store, stripepay, underway
 - `orgs` (opens, keeps and closes the databases of organizations; no page, no HTTP) → store, underway, urlsafe
 - `takeout` (the file with everything of an organization) → screen, service, sheet, store
@@ -223,11 +224,12 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `hosted` (the hosted service's own pages, an organization's limits between its two
   databases, and what goes on when nobody asks: the nightly round and the emails of
   organizations nobody opens) → access, auth, broadcaster, flash, handler, letter, oauth, orgs,
-  pay, plan, ratelimit, roles, safe, sender, service, sqlfile, store, takeout, underway, urlsafe
+  pay, plan, ratelimit, roles, safe, sender, service, sqlfile, steps, store, takeout, underway, urlsafe
+- `steps` (the runner of what follows a submit, and what a doer of a kind of step is) → safe, store, underway
 - `store` → access, dbconn, plan, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
 - `screen` → sender · `config` → screen, sender, sqlfile, urlsafe · `broadcaster` → letter, store, underway
 - `mcpserver` → access, plan, redact, roles, screen, store
-- `auth` → access, store · `webhook` → sender, store · `mail` → letter, sender, store · `ratelimit` → underway · `underway` → safe, sender
+- `auth` → access, store · `webhook` → sender, steps, store · `mail` → letter, sender, steps, store · `ratelimit` → underway · `underway` → safe, sender
 - `backup` → dbconn, sqlfile
 - `letter` → sender
 - `stripepay` (alone knows Stripe, and alone imports its library; decision record 0007) → pay.
