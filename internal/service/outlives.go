@@ -27,7 +27,8 @@ type Second struct {
 
 // NoteSecond keeps that one is to be ended, before anything is done. Noted again it stays as it
 // is, with what was done of it: only what is owed of it is taken where none was kept yet, so that
-// it is worked out once.
+// it is worked out once. One that is noted for nobody takes the place of a note for an
+// organization: that one's subscription pays for nobody now, and it is begun anew.
 func (m *Main) NoteSecond(s Second) error {
 	owed := ""
 	if s.Owed != nil {
@@ -38,7 +39,13 @@ func (m *Main) NoteSecond(s Second) error {
 		owed = string(text)
 	}
 	_, err := m.db.Exec("INSERT INTO second_subscriptions (subscription, customer, organization, noted_at, owed) "+
-		"VALUES (?, ?, ?, ?, ?) ON CONFLICT (subscription) DO UPDATE SET owed = excluded.owed WHERE second_subscriptions.owed = ''",
+		"VALUES (?, ?, ?, ?, ?) ON CONFLICT (subscription) DO UPDATE SET owed = excluded.owed, "+
+		"organization = CASE WHEN excluded.organization = '' THEN '' ELSE organization END, "+
+		"paid_back = CASE WHEN excluded.organization = '' THEN 0 ELSE paid_back END, "+
+		"told = CASE WHEN excluded.organization = '' THEN 0 ELSE told END, "+
+		"back_cents = CASE WHEN excluded.organization = '' THEN 0 ELSE back_cents END, "+
+		"back_currency = CASE WHEN excluded.organization = '' THEN '' ELSE back_currency END "+
+		"WHERE second_subscriptions.organization != '' AND (excluded.organization = '' OR second_subscriptions.owed = '')",
 		s.Subscription, s.Customer, s.Organization, dbconn.Timestamp(m.now()), owed)
 	if err != nil {
 		return fmt.Errorf("note a second subscription: %w", err)

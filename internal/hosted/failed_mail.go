@@ -148,9 +148,12 @@ const (
 	billLeftOpen     = "A subscription was ended, and an open invoice of it could not be closed."
 	creditLeft       = "A plan has ended. A credit for what it was charged too much stays on the customer's balance at Stripe."
 	lateLeftOver     = "A plan has ended. What was paid for it since was not all given back."
+	chargedTooHigh   = "A month was charged too high, and the rest could not be given back."
+	creditTooHigh    = "A month was charged too high, and what a credit paid beyond that could not be given back to the balance."
 )
 
-// What of a subscription is refused: whoever runs the service is told once of each.
+// What of a subscription is refused: whoever runs the service is told once of each, of money and
+// of a credit once for each invoice.
 const (
 	theBill   = "bill"
 	theMoney  = "money"
@@ -164,38 +167,56 @@ const byHandOwed = "owed by hand/"
 // once of each such thing of a subscription, in whichever words. The note comes first and the email is owed: with the mail server away
 // nothing of it is asked of Stripe again.
 func (b *Background) leaveToRunner(organization, subscription, thing, what string) error {
-	note := strings.Join([]string{byHandOwed + subscription + "/" + thing, organization, what}, "\n")
-	if err := b.o.Main.NoteWarned(note); err != nil {
+	if err := b.noteForRunner(organization, subscription, thing, what); err != nil {
 		return err
 	}
 	b.tellByHand()
 	return nil
 }
 
-// tellByHand sends the emails of leaveToRunner that are owed, until one doesn't go.
+// noteForRunner is leaveToRunner without the email, which is owed from here on.
+func (b *Background) noteForRunner(organization, subscription, thing, what string) error {
+	return b.o.Main.NoteWarned(strings.Join([]string{byHandOwed + subscription + "/" + thing, organization, what}, "\n"))
+}
+
+// tellByHand sends the emails of leaveToRunner that are owed, until one doesn't go. What is owed
+// of one subscription and says the same, as of several months at once, goes in one.
 func (b *Background) tellByHand() {
 	owed, err := b.o.Main.WarningsFrom(byHandOwed)
 	if err != nil {
 		b.say("the emails about what Stripe refuses", "", err)
 		return
 	}
+	type same struct{ subscription, organization, what string }
+	var all []same // in the order of the notes
+	notes, names := map[same][]string{}, map[same][]string{}
 	for _, note := range owed {
 		parts := strings.SplitN(strings.TrimPrefix(note, byHandOwed), "\n", 3)
 		if len(parts) != 3 {
 			continue
 		}
-		refusal, organization, what := parts[0], parts[1], parts[2] // refusal is the subscription and the thing
-		o, err := b.o.Main.Organization(organization)
+		refusal := parts[0] // the subscription and the thing
+		subscription, _, _ := strings.Cut(refusal, "/")
+		of := same{subscription, parts[1], parts[2]}
+		if len(notes[of]) == 0 {
+			all = append(all, of)
+		}
+		notes[of], names[of] = append(notes[of], note), append(names[of], "refused/"+refusal)
+	}
+	for _, of := range all {
+		o, err := b.o.Main.Organization(of.organization)
 		if err != nil && !errors.Is(err, service.ErrNotFound) {
 			b.say("the emails about what Stripe refuses", "", err)
 			return
 		}
-		if !b.once("refused/"+refusal, func() bool {
-			return b.toRunner("the email about what Stripe refuses", refusedEmail(o.Name, organization, what))
+		if !b.onceOfNew(names[of], func([]int) bool {
+			return b.toRunner("the email about what Stripe refuses", refusedEmail(o.Name, of.organization, of.what))
 		}) {
 			return
 		}
-		b.say("the note of an email about what Stripe refuses", "", b.o.Main.WarningOver(note))
+		for _, note := range notes[of] {
+			b.say("the note of an email about what Stripe refuses", "", b.o.Main.WarningOver(note))
+		}
 	}
 }
 

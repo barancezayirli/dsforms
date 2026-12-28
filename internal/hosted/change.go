@@ -651,6 +651,7 @@ const drafted = 3 * 24 * time.Hour
 // noted until it is. What is wished for the next 1st is in Later: it is noted again once the
 // month is mended, since putting back takes every note away.
 func (b *Background) putBackTurned(ctx context.Context, organization string, change service.PaidChange, sub pay.Subscription) (service.PaidChange, pay.Subscription, error) {
+	defer b.tellByHand() // what is noted as left, of all months at once
 	done := func() (service.PaidChange, pay.Subscription, error) {
 		return service.PaidChange{}, sub, b.o.Main.PaidChangeOver(organization, change.Key)
 	}

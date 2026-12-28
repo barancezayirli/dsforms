@@ -233,10 +233,8 @@ func (b *Background) giveBackLate(ctx context.Context, organization string, kept
 			return err
 		}
 	}
-	if given.left {
-		if err := b.leaveToRunner(organization, kept.Subscription, theMoney, lateLeftOver); err != nil {
-			return err
-		}
+	if err := b.leaveMoney(organization, kept.Subscription, lateLeftOver, given.left); err != nil {
+		return err
 	}
 	return b.o.Main.MissingOver(organization)
 }
@@ -245,12 +243,27 @@ func (b *Background) giveBackLate(ctx context.Context, organization string, kept
 type gaveBack struct {
 	took bool      // something was taken since
 	back pay.Money // and so much of it is back on the card
-	left bool      // Stripe refuses some of it for good
+	left []string  // the invoices of which Stripe refuses some for good
+}
+
+// leaveMoney notes of each of these invoices that not all of it went back, and what to say of it,
+// and tells whoever runs the service of them together.
+func (b *Background) leaveMoney(organization, subscription, what string, invoices []string) error {
+	for _, invoice := range invoices {
+		if err := b.noteForRunner(organization, subscription, theMoney+"/"+invoice, what); err != nil {
+			return err
+		}
+	}
+	if len(invoices) > 0 {
+		b.tellByHand()
+	}
+	return nil
 }
 
 // giveBackSince gives back the payments of an ended subscription that since picks: asked again,
 // each goes back once. What is disputed is the bank's.
 func (b *Background) giveBackSince(ctx context.Context, organization, subscription string, payments []pay.Payment, since func(pay.Payment) bool, ended bool) (out gaveBack, err error) {
+	defer b.tellByHand() // what is noted as left, of all months at once
 	for _, p := range payments {
 		// What a credit paid of it goes back too, to the balance: it should have asked for nothing.
 		byCredit := p.ByCredit > 0
@@ -271,7 +284,7 @@ func (b *Background) giveBackSince(ctx context.Context, organization, subscripti
 		}
 		switch {
 		case refused(err):
-			out.left = true
+			out.left = append(out.left, p.Invoice)
 		case err != nil:
 			return out, err
 		default: // also where a credit paid all of it, and it went back to the balance alone
@@ -316,6 +329,7 @@ const undone = "undone/"
 // to be put back (finish). By our own standing they have at once what there is without it. What
 // was noted for the 1st stays the wish it was, without that change.
 func (b *Background) undoPaidBack(ctx context.Context, organization string, sub pay.Subscription) error {
+	defer b.tellByHand() // what is noted as left, of all months at once
 	if sub.ID == "" {
 		return nil // there is nothing of theirs
 	}
@@ -398,15 +412,20 @@ func (b *Background) undoPaidBack(ctx context.Context, organization string, sub 
 // refusedBeyond, with the id of an invoice, is of one whose sum beyond Stripe refuses to give back.
 const refusedBeyond = "beyond refused/"
 
-// refusedBefore is left, or that giveBackBeyond has left this payment to whoever runs the service.
-func (b *Background) refusedBefore(p pay.Payment, left bool) (bool, error) {
+// refusedBefore is left, with this payment where giveBackBeyond has left it to whoever runs the
+// service.
+func (b *Background) refusedBefore(p pay.Payment, left []string) ([]string, error) {
 	told, err := b.o.Main.Warned(refusedBeyond + p.Invoice)
-	return left || told, err
+	if told {
+		left = append(left, p.Invoice)
+	}
+	return left, err
 }
 
 // giveBackBeyond has what a month was charged beyond these be back: asked twice, it goes back
 // once. What Stripe refuses for good is left to whoever runs the service. So is what of an ended
-// plan is on the customer's balance, where no month is left for it to come off.
+// plan is on the customer's balance, where no month is left for it to come off. What is left is
+// only noted here: who calls sends it with tellByHand, once all of a run is noted.
 func (b *Background) giveBackBeyond(ctx context.Context, organization, subscription string, p pay.Payment, should []pay.Price, ended bool) (back pay.Money, _ error) {
 	inAll, still := pay.Beyond(p, should)
 	back = p.PaidBack
@@ -415,7 +434,7 @@ func (b *Background) giveBackBeyond(ctx context.Context, organization, subscript
 		if told, err := b.o.Main.Warned(about + p.Invoice); err != nil || told {
 			return err
 		}
-		if err := b.leaveToRunner(organization, subscription, thing, what); err != nil {
+		if err := b.noteForRunner(organization, subscription, thing+"/"+p.Invoice, what); err != nil {
 			return err
 		}
 		return b.o.Main.NoteWarned(about + p.Invoice)
@@ -426,7 +445,14 @@ func (b *Background) giveBackBeyond(ctx context.Context, organization, subscript
 		}
 		answered, err := b.o.Till.PayBackPart(ctx, "turned/"+p.Invoice, p.Invoice, inAll)
 		if refused(err) {
-			return back, toldOnce(refusedBeyond, theMoney, lateLeftOver)
+			what := chargedTooHigh
+			switch {
+			case ended:
+				what = lateLeftOver
+			case p.ByCredit > 0:
+				what = creditTooHigh
+			}
+			return back, toldOnce(refusedBeyond, theMoney, what)
 		}
 		if err != nil {
 			return back, err

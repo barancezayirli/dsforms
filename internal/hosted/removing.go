@@ -343,8 +343,8 @@ func (b *Background) afterDeletion(ctx context.Context, organization, id string)
 		return gaveBack{}, err
 	}
 	given, err := b.giveBackSince(ctx, of, id, ended.Payments, takenAfter(at), false)
-	if err == nil && given.left {
-		err = b.leaveToRunner(of, id, theMoney, lateLeftOver)
+	if err == nil {
+		err = b.leaveMoney(of, id, lateLeftOver, given.left)
 	}
 	return given, err
 }
