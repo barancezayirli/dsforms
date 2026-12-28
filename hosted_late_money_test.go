@@ -180,50 +180,74 @@ func TestAfterTheWayBackAPaymentEndsAsWithoutTheLateOne(t *testing.T) { // PAY-A
 	}
 }
 
-// TestNobodyGoesBackToWhatWasPaidBack, or is disputed, before the older one is taken. Where that was seen before, the older
-// one is paid by the card and was pressed last of what is paid, so it holds.
-func TestNobodyGoesBackToWhatWasPaidBack(t *testing.T) { // PAY-AC13, PAY-AC29, PAY-D10, PAY-R8, design E28, E32, Q7
+// comesFirst is what becomes of the payment, and only then the late purchase, or none. It gives how it stands from there on.
+func (f aFate) comesFirst(t *testing.T, n aNewer, from *counter, late, seen bool) (all []aStanding) {
+	t.Helper()
+	b, _, lands := n.isBought(from, t)
+	charge := (&aWitness{counter: b.counter}).charges()[0]
+	b.passes(20 * time.Minute)
+	begins := b.now()
+	looks := func() {
+		for range 2 { // two looks can be needed
+			b.takesOver()
+			b.settled()
+			b.passes(time.Minute)
+		}
+	}
+	for _, day := range slices.Sorted(maps.Keys(f.days)) {
+		if day > 0 {
+			b.itIs(begins.AddDate(0, 0, day))
+		}
+		f.days[day](b, charge)
+		if seen {
+			looks()
+		}
+	}
+	if late {
+		if lands(); !strings.Contains(b.saidThere(), "Big") {
+			t.Fatalf("Stripe has %q, so it did not take the older one and this tests nothing", b.saidThere())
+		}
+	}
+	looks()
+	all = append(all, b.standing())
+	for _, day := range daysOfIt {
+		if at := begins.AddDate(0, 0, day); at.After(b.now()) {
+			b.itIs(at)
+			b.behind.Round(t.Context())
+			looks()
+			all = append(all, b.standing())
+			b.isAsBefore("on "+at.Format("January 2"), 0)
+		}
+	}
+	return all
+}
+
+// TestALatePurchaseIsUndoneWhateverBecameOfTheNewerOne: what was asked for before a newer one never holds, also where the
+// newer one was paid back or disputed before the late one is taken. What it took is back, and all is as if it had never come.
+func TestALatePurchaseIsUndoneWhateverBecameOfTheNewerOne(t *testing.T) { // PAY-AC13, PAY-AC29, PAY-D10, PAY-R8, PAY-R13, PAY-R14, design E28, E32, Q7
 	t.Parallel()
+	fates := map[string]aFate{
+		"paid back by hand":              eachFate["paid back by hand"],
+		"disputed, and lost":             eachFate["disputed, and lost"],
+		"disputed for more than 14 days": {days: map[int]func(*aBuyer, map[string]any){0: goesToTheirBank, 15: func(*aBuyer, map[string]any) {}}},
+		"disputed, and undecided":        eachFate["disputed, and undecided for 14 days"],
+	}
 	for _, what := range []string{"alone", "an extra beside"} {
 		n := eachNewer[what]
 		from := n.begins(t)
-		for _, fate := range []string{"paid back by hand", "disputed, and undecided for 14 days", "disputed, and lost"} {
+		for name, fate := range fates {
 			for _, seen := range []bool{true, false} {
-				t.Run(fmt.Sprintf("%s/%s/it was seen before: %v", what, fate, seen), func(t *testing.T) {
+				t.Run(fmt.Sprintf("%s/%s/it was seen before: %v", what, name, seen), func(t *testing.T) {
 					t.Parallel()
-					b, _, lands := n.isBought(from, t)
-					charge := (&aWitness{counter: b.counter}).charges()[0]
-					b.passes(20 * time.Minute)
-					for _, day := range slices.Sorted(maps.Keys(eachFate[fate].days)) {
-						eachFate[fate].days[day](b, charge)
-						if seen {
-							b.takesOver()
-							b.settled()
-							b.passes(time.Minute)
+					want, got := fate.comesFirst(t, n, from, false, seen), fate.comesFirst(t, n, from, true, seen)
+					for at, want := range want {
+						if no := got[at].differsFrom(want); no != "" {
+							t.Errorf("PAY-AC13 at look %d after it %s", at+1, no)
+							break // the ones after it say the same
 						}
 					}
-					lands()
-					for b.now().Before(utc(time.April, 5, 0, 0)) {
-						for range 2 {
-							b.takesOver()
-							b.settled()
-							b.passes(time.Minute)
-							if strings.Contains(b.saidThere(), "Huge") {
-								t.Fatalf("PAY-R8 on %s Stripe has %s, and its payment is not theirs", b.now().Format("January 2"), b.saidThere())
-							}
-						}
-						when := "on " + b.now().Format("January 2")
-						if seen && fate != "disputed, and undecided for 14 days" {
-							b.is("PAY-AC13 "+when+" Stripe has", b.saidThere(), map[string]string{"alone": "Big", "an extra beside": "Big, Email"}[what])
-						}
-						b.agrees("PAY-AC13 "+when, b.owner())
-						// Until the bank has decided, or the 14 days are over, it is neither theirs nor ours.
-						over := fate != "disputed, and undecided for 14 days" || b.now().After(utc(time.March, 31, 12, 0))
-						if has := b.onTheBalance(); over && has < 0 {
-							t.Fatalf("PAY-R8 %s the balance is %d, of a payment that went back already", when, has)
-						}
-						b.passes(24 * time.Hour)
-						b.behind.Round(t.Context())
+					if is := got[len(got)-1].there; !strings.Contains(is, "Small") || got[len(got)-1].balance != 0 {
+						t.Errorf("PAY-R13 on April 4 Stripe has %s and the balance is %d, want Small and 0", is, got[len(got)-1].balance)
 					}
 				})
 			}
