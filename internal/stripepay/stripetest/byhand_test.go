@@ -496,6 +496,66 @@ func TestANotedEndOutlivesARefusedSchedule(t *testing.T) { // PAY-AC14, design E
 	})
 }
 
+// TestANoteIsReplacedInOneStep, by the phases of the schedule that has it: a smaller plan by the end, the end by nothing,
+// and the end by a smaller plan and back.
+func TestANoteIsReplacedInOneStep(t *testing.T) { // PAY-AC14, design E30, phase 3 Q7, tried on 2026-12-28
+	t.Parallel()
+	const smaller, end, nothing = "a smaller plan", "the end", "nothing"
+	for name, one := range map[string]struct {
+		steps    []string
+		letGo    bool // the schedule, after them
+		status   string
+		paid     string // of the invoices, the newest first
+		schedule string // in April
+	}{
+		"a smaller plan by the end":               {[]string{smaller, end}, false, "canceled", "[1100]", "completed"},
+		"the end by nothing":                      {[]string{end, nothing}, false, "active", "[1100 1100]", "released"},
+		"the end by a smaller plan and back":      {[]string{end, smaller, end}, false, "canceled", "[1100]", "completed"},
+		"the end by a smaller plan, back, let go": {[]string{end, smaller, end}, true, "canceled", "[1100]", "released"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := New(t)
+			s.Advance(theFirst(time.March))
+			_, has := s.Sells("Lake", 1100, nil)
+			_, small := s.Sells("Harbour", 700, nil)
+			_, sub := s.Bought("org-a", Good, has)
+			if one.steps[0] == end {
+				s.Does("POST", "subscriptions/"+sub, "cancel_at_period_end", "true")
+			}
+			id := s.Does("POST", "subscription_schedules", "from_subscription", sub)["id"].(string)
+			for _, step := range one.steps {
+				form := phasesTo(s.Does("GET", "subscription_schedules/"+id), small)
+				if step != smaller { // the first six of them are the end behaviour and this month
+					form = form[:12]
+				}
+				if step == end {
+					form[1] = "cancel"
+				}
+				s.Does("POST", "subscription_schedules/"+id, form...)
+				var want any
+				if step == end {
+					want = float64(theFirst(time.April).Unix())
+				}
+				if is := s.Does("GET", "subscriptions/"+sub); is["cancel_at"] != want || is["cancel_at_period_end"] != false {
+					t.Errorf("with %s it ends at %v (%v), want %v (false)", step, is["cancel_at"], is["cancel_at_period_end"], want)
+				}
+			}
+			if one.letGo {
+				s.Does("POST", "subscription_schedules/"+id+"/release")
+			}
+			s.Advance(theFirst(time.April).Add(2 * time.Hour))
+			var paid []any
+			for _, i := range ofIt(s, "invoices", sub) {
+				paid = append(paid, i.(map[string]any)["amount_paid"])
+			}
+			if is, k := s.Does("GET", "subscriptions/"+sub), s.Does("GET", "subscription_schedules/"+id); is["status"] != one.status || fmt.Sprint(paid) != one.paid || k["status"] != one.schedule {
+				t.Errorf("in April it is %v with %v paid and the schedule %v, want %s, %s and %s", is["status"], paid, k["status"], one.status, one.paid, one.schedule)
+			}
+		})
+	}
+}
+
 func kindsOf(news []News) (all []string) {
 	for _, one := range news {
 		all = append(all, one.Kind)

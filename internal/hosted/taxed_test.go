@@ -649,18 +649,42 @@ var plainRefusals = map[string]struct {
 	april      int                   // what the 1st takes
 	sells      bool                  // something new, whose product can be the reason
 }{
-	"cancelling":                                {"big", "", "POST /v1/subscriptions/*", func(*buyer) string { return cancelling }, false, "big", 3300, false},
-	"cancelling, a smaller plan was noted":      {"big", "small", "POST /v1/subscriptions/*", func(*buyer) string { return cancelling }, false, "big; then small", 1100, false},
+	"cancelling":                                {"big", "", "POST /v1/subscription*/*", func(*buyer) string { return cancelling }, false, "big", 3300, false},
+	"cancelling, a smaller plan was noted":      {"big", "small", "POST /v1/subscription*/*", func(*buyer) string { return cancelling }, false, "big; then small", 1100, false},
 	"stopping an extra":                         {"big mail", "", "POST /v1/subscription_schedules/*", func(b *buyer) string { return b.extraPage() + "/stop" }, false, "big mail", 4000, false},
 	"stopping an extra, a smaller plan noted":   {"big mail", "small mail", "POST /v1/subscription_schedules/*", func(b *buyer) string { return b.extraPage() + "/stop" }, false, "big mail; then small mail", 1800, false},
-	"keeping the plan, an end was noted":        {"big", "nothing", "POST /v1/subscriptions/*", func(*buyer) string { return keepIt }, false, "big; then nothing", 0, false},
-	"keeping the plan, a smaller one was noted": {"big", "small", "POST /v1/subscription_schedules/*/release", func(*buyer) string { return keepIt }, false, "big; then small", 1100, false},
+	"keeping the plan, an end was noted":        {"big", "nothing", "POST /v1/subscription*/*", func(*buyer) string { return keepIt }, false, "big; then nothing", 0, false},
+	"keeping the plan, a smaller one was noted": {"big", "small", "POST /v1/subscription*/*|POST /v1/subscription_schedules/*/release", func(*buyer) string { return keepIt }, false, "big; then small", 1100, false},
 	"a smaller plan":                            {"big", "", "POST /v1/subscription_schedules/*", func(b *buyer) string { return b.payFor("small") }, true, "big", 3300, true},
 	"a smaller plan, an end was noted":          {"big", "nothing", "POST /v1/subscription_schedules/*", func(b *buyer) string { return b.payFor("small") }, true, "big; then nothing", 0, true},
 	"a bigger plan":                             {"small", "", "POST /v1/subscriptions/*", func(b *buyer) string { return b.payFor("big") }, true, "small", 1100, true},
 	"a bigger plan, an extra was to stop":       {"small mail", "small", "POST /v1/subscriptions/*", func(b *buyer) string { return b.payFor("big") }, true, "small mail; then small", 1100, true},
 	"an extra":                                  {"big", "", "POST /v1/subscriptions/*", func(b *buyer) string { return b.extraPage() }, true, "big", 3300, true},
 	"an extra, a smaller plan was noted":        {"big", "small", "POST /v1/subscriptions/*", func(b *buyer) string { return b.extraPage() }, true, "big; then small", 1100, true},
+}
+
+// refuses has Stripe refuse these requests until mended is called, whichever of them comes.
+func (b *buyer) refuses(matches string) (mended func()) {
+	b.t.Helper()
+	var all []func()
+	for match := range strings.SplitSeq(matches, "|") {
+		all = append(all, b.stripe.Breaks(match, stripetest.Refuses))
+		method, path, _ := strings.Cut(match, " ") // once here, as not each of them has to come
+		r, err := http.NewRequestWithContext(b.t.Context(), method, "https://stripe.invalid"+strings.ReplaceAll(path, "*", "zz"), nil)
+		b.must(err)
+		r.Header.Set("Authorization", "Bearer "+stripetest.Key)
+		a, err := b.stripe.Transport().RoundTrip(r)
+		b.must(err)
+		b.must(a.Body.Close())
+		if a.StatusCode != http.StatusBadRequest {
+			b.t.Fatalf("%s is answered %d, want 400", match, a.StatusCode)
+		}
+	}
+	return func() {
+		for _, one := range all {
+			one()
+		}
+	}
 }
 
 // TestAPlainRefusalIsReadOnce, by the owner who pressed, or by the first who comes where the answer didn't get to a program
@@ -692,14 +716,15 @@ func TestAPlainRefusalIsReadOnce(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC16
 						away()
 						mended := func() {}
 						if !one.sells || one.refuses != "POST /v1/subscriptions/*" { // nothing is bought by itself, so nobody asks for that again
-							mended = b.stripe.Breaks(one.refuses, stripetest.Refuses)
+							mended = b.refuses(one.refuses)
 						}
 						b.startsAgainAt(b.now().Add(time.Second))
 						b.turnsFor(2*time.Hour, 5*time.Minute, posts)
 						b.reads("design E7 the first owner who comes", b.opens(mia, thePlan), notDone, "not: "+stillAsked)
 						mended()
 					} else {
-						mended := b.stripe.Breaks(one.refuses, stripetest.Refuses)
+						mended := b.refuses(one.refuses)
+						asked = posts()
 						b.reads("design E7", b.lands(ada, b.presses1(path, form)), notDone, "not: "+stillAsked)
 						if posts() == asked {
 							t.Fatal("Stripe was asked for nothing, so this tests nothing")

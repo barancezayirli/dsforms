@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -41,9 +42,9 @@ var notedBefore = map[string]struct {
 	"a bigger plan that the bank refuses, it was to end": {paid: []string{"small"}, notes: []string{}, does: up("big"), card: stripetest.Refused, stays: "Small; then nothing"},
 	"an extra, a smaller plan was noted": {paid: []string{"big"}, notes: []string{"small"}, does: (*counter).sendsEmail, wrong: "mail",
 		stays: "Big; then Small", then: "Small", april: []int64{1100}},
-	"cancelling, a smaller plan was noted": {paid: []string{"big"}, notes: []string{"small"}, does: pressing(cancelAt), refuses: "POST /v1/subscriptions/*",
+	"cancelling, a smaller plan was noted": {paid: []string{"big"}, notes: []string{"small"}, does: pressing(cancelAt), refuses: anyNote,
 		stays: "Big; then Small", then: "Small", april: []int64{1100}},
-	"keeping the plan, it was to end": {paid: []string{"big"}, notes: []string{}, does: pressing(keepAt), refuses: "POST /v1/subscriptions/*", stays: "Big; then nothing"},
+	"keeping the plan, it was to end": {paid: []string{"big"}, notes: []string{}, does: pressing(keepAt), refuses: anyNote, stays: "Big; then nothing"},
 	"keeping the plan, an extra was stopped and then all was to end": {paid: []string{"big", "mail"}, first: func(c *counter, v *visitor) {
 		pressing(c.extraAt("mail")+"/stop")(c, v)
 		pressing(cancelAt)(c, v)
@@ -51,6 +52,9 @@ var notedBefore = map[string]struct {
 	"a smaller plan while a bigger one waits for the bank, it was to end": {paid: []string{"big"}, notes: []string{}, waits: true, does: down("small"), wrong: "small",
 		stays: "Big; then nothing"},
 }
+
+// anyNote is a request that notes something, of the subscription itself or of its schedule.
+const anyNote = "POST /v1/subscription*/*"
 
 func down(short string) func(c *counter, v *visitor) {
 	return func(c *counter, v *visitor) { c.t.Helper(); c.sendsDown(v, short) }
@@ -125,6 +129,10 @@ func hasNotedBefore(t *testing.T, name string) *counter {
 func (c *counter) staysNoted(name string) {
 	c.t.Helper()
 	one := notedBefore[name]
+	if one.waits { // what waits for the bank waits for a day at most, where nothing was chosen after it
+		c.passes(25 * time.Hour)
+		c.takesOver()
+	}
 	c.passes(time.Minute)
 	c.takesOver()
 	c.passes(time.Hour)
@@ -157,28 +165,55 @@ func TestKilledWhereSomethingIsRefused(t *testing.T) { // PAY-AC32, PAY-AC14, PA
 	}
 }
 
-// losesOne is a way to Stripe on which the answer to one request that changes something is lost, once it was done.
-type losesOne struct {
+// crossed is a way to Stripe on which something goes wrong at one request that changes something: its answer is lost once
+// it was done, or it is refused, and all that come after it too.
+type crossed struct {
 	http.RoundTripper
-	mu    sync.Mutex
-	lives bool // from here on they are counted
-	nth   int  // the one that is lost, 0 for none
-	asked []string
+	mu      sync.Mutex
+	lives   bool // from here on they are counted
+	nth     int  // which it is, 0 for none
+	refuses bool
+	after   func(asked string) // looks at Stripe after each of them, nil for no look
+	asked   []string
 }
 
-func (l *losesOne) RoundTrip(r *http.Request) (*http.Response, error) {
-	a, err := l.RoundTripper.RoundTrip(r)
+func (l *crossed) RoundTrip(r *http.Request) (*http.Response, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if !l.lives || r.Method == http.MethodGet || r.URL.Path == "/v1/invoices/create_preview" {
-		return a, err
+		return l.RoundTripper.RoundTrip(r)
 	}
-	if l.asked = append(l.asked, r.URL.Path); len(l.asked) == l.nth && err == nil {
+	l.asked = append(l.asked, r.Method+" "+r.URL.Path)
+	if l.refuses && l.nth > 0 && len(l.asked) >= l.nth {
+		const said = `{"error": {"type": "invalid_request_error", "message": "This can't be done as it was asked."}}`
+		return &http.Response{StatusCode: http.StatusBadRequest, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(said)), Request: r}, nil
+	}
+	a, err := l.RoundTripper.RoundTrip(r)
+	if l.after != nil {
+		l.after(l.asked[len(l.asked)-1])
+	}
+	if !l.refuses && len(l.asked) == l.nth && err == nil {
 		a.Body.Close()
 		return nil, errDead
 	}
 	return a, err
 }
+
+// goesThrough has a next start of the program go by such a way, which counts from here on.
+func (c *counter) goesThrough(l *crossed) {
+	c.t.Helper()
+	l.RoundTripper = c.stripe.Transport()
+	c.startsAgain(func(d *hostedDeps) {
+		c.asBefore(d)
+		d.paidThrough(c.t, l)
+	})
+	c.takesOver()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.lives = true
+}
+
+func (l *crossed) all() []string { l.mu.Lock(); defer l.mu.Unlock(); return slices.Clone(l.asked) }
 
 // TestAnAnswerIsLostWhereSomethingIsRefused, each of them in turn.
 func TestAnAnswerIsLostWhereSomethingIsRefused(t *testing.T) { // PAY-AC14, PAY-R8, PAY-R16, design E7, E30, Q7
@@ -187,20 +222,11 @@ func TestAnAnswerIsLostWhereSomethingIsRefused(t *testing.T) { // PAY-AC14, PAY-
 		lives := func(t *testing.T, nth int) (asked []string) {
 			t.Helper()
 			c := hasNotedBefore(t, name)
-			l := &losesOne{RoundTripper: c.stripe.Transport(), nth: nth}
-			c.startsAgain(func(d *hostedDeps) {
-				c.asBefore(d)
-				d.paidThrough(t, l)
-			})
-			c.takesOver()
-			l.mu.Lock()
-			l.lives = true
-			l.mu.Unlock()
+			l := &crossed{nth: nth}
+			c.goesThrough(l)
 			one.does(c, c.owner())
 			c.settled()
-			l.mu.Lock()
-			asked = slices.Clone(l.asked)
-			l.mu.Unlock()
+			asked = l.all()
 			if nth > 0 && len(asked) < nth {
 				t.Fatalf("only %v were asked, so none of them is lost", asked)
 			}
@@ -221,5 +247,131 @@ func TestAnAnswerIsLostWhereSomethingIsRefused(t *testing.T) { // PAY-AC14, PAY-
 				})
 			}
 		})
+	}
+}
+
+// aNote is what can be noted for the 1st beside the Big plan with the extra emails.
+type aNote struct {
+	notes []string // as counter.notes takes it, nil for nothing
+	stays string   // what Stripe has then
+	april int64    // what the 1st takes, 0 for nothing
+}
+
+var eachNote = map[string]aNote{
+	"nothing":          {nil, "Big, Email", 4000},
+	"the end":          {[]string{}, "Big, Email; then nothing", 0},
+	"a smaller plan":   {[]string{"small", "mail"}, "Big, Email; then Email, Small", 1800},
+	"a stopped extra":  {[]string{"big"}, "Big, Email; then Big", 3300},
+	"both of the last": {[]string{"small"}, "Big, Email; then Small", 1100}, // which a second one of them leads to
+}
+
+// replaces is each of them put in the place of another by an owner: what is pressed, and what is noted then. An extra of a
+// plan that ends has nothing to stop, so that one is no choice.
+var replaces = map[string]map[string]struct {
+	does func(c *counter, v *visitor)
+	then string
+}{
+	"nothing": {"the end": {pressing(cancelAt), "the end"}, "a smaller plan": {down("small"), "a smaller plan"}, "a stopped extra": {(*counter).stopsEmail, "a stopped extra"}},
+	"the end": {"nothing": {pressing(keepAt), "nothing"}, "a smaller plan": {down("small"), "a smaller plan"}},
+	"a smaller plan": {"nothing": {pressing(keepAt), "nothing"}, "the end": {pressing(cancelAt), "the end"},
+		"a stopped extra": {(*counter).stopsEmail, "both of the last"}},
+	"a stopped extra": {"nothing": {func(c *counter, v *visitor) { pressing(c.extraAt("mail")+"/keep")(c, v) }, "nothing"}, "the end": {pressing(cancelAt), "the end"},
+		"a smaller plan": {down("small"), "both of the last"}},
+}
+
+func (c *counter) stopsEmail(v *visitor) { c.t.Helper(); pressing(c.extraAt("mail")+"/stop")(c, v) }
+
+// TestANoteIsReplacedInOneStep: at no moment does Stripe have neither what was noted before nor what takes its place,
+// whichever request is refused, with all after it, and wherever the program is killed. The 1st takes what is noted.
+func TestANoteIsReplacedInOneStep(t *testing.T) { // PAY-AC14, PAY-AC16, PAY-AC25, PAY-AC32, PAY-R8, design E30, E34, Q7
+	t.Parallel()
+	for from, all := range replaces {
+		for to, one := range all {
+			before, then := eachNote[from], eachNote[one.then]
+			makes := func(t *testing.T) *counter {
+				t.Helper()
+				c := aPayer(t, midMarch(), "big", "mail")
+				if before.notes != nil {
+					c.notes(before.notes...)
+				}
+				c.is("at first Stripe has", c.saidThere(), before.stays)
+				return c
+			}
+			either := func(c *counter, when string) (is aNote) {
+				c.t.Helper()
+				switch got := c.saidThere(); got {
+				case before.stays:
+					return before
+				case then.stays:
+				default:
+					c.t.Errorf("design E30 %s Stripe has %q, want %q or %q", when, got, before.stays, then.stays)
+				}
+				return then
+			}
+			// ends has the time go on over the 1st.
+			ends := func(c *counter) {
+				c.t.Helper()
+				is, had := either(c, "in the end"), len(c.billed())
+				c.agrees("design E30 in the end", c.owner())
+				c.turnsTo(theFirst(13, 0))
+				got, want := c.billed()[had:], []int64{is.april}
+				if is.april == 0 {
+					want = nil
+				}
+				if !slices.Equal(got, want) || len(c.owed()) > 0 {
+					c.t.Errorf("PAY-R8 with %q noted paid is %v for April, and open are %v, want %v and none", is.stays, got, c.owed(), want)
+				}
+			}
+			goesOn := func(c *counter) {
+				c.t.Helper()
+				c.passes(time.Minute)
+				c.takesOver()
+				c.passes(time.Hour)
+				c.behind.Round(c.t.Context())
+				c.settled()
+			}
+			lives := func(t *testing.T, nth int) (asked []string) {
+				t.Helper()
+				c := makes(t)
+				l := &crossed{nth: nth, refuses: true, after: func(asked string) { either(c, "after "+asked) }}
+				c.goesThrough(l)
+				one.does(c, c.owner())
+				c.settled()
+				asked = l.all()
+				goesOn(c)
+				if nth == 0 {
+					c.is("PAY-AC14 taken, Stripe has", c.saidThere(), then.stays)
+				} else if len(asked) < nth {
+					t.Fatalf("only %v were asked, so none of them is refused", asked)
+				}
+				l.mu.Lock()
+				l.nth = 0 // it refuses nothing any more
+				l.mu.Unlock()
+				ends(c)
+				return asked
+			}
+			t.Run(from+" by "+to, func(t *testing.T) {
+				t.Parallel()
+				var asked []string
+				t.Run("all are taken", func(t *testing.T) { asked = lives(t, 0) })
+				if len(asked) == 0 {
+					t.Fatal("Stripe was asked to change nothing, so this tests nothing")
+				}
+				for n := range asked {
+					t.Run(fmt.Sprintf("refused from request %d on", n+1), func(t *testing.T) {
+						t.Parallel()
+						lives(t, n+1)
+					})
+				}
+				t.Run("killed", func(t *testing.T) {
+					t.Parallel()
+					killedAtEach(t, makes, func(c *counter) { one.does(c, c.owner()) }, func(c *counter) {
+						either(c, "at the kill")
+						goesOn(c)
+						ends(c)
+					})
+				})
+			})
+		}
 	}
 }
