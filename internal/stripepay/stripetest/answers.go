@@ -186,6 +186,9 @@ func (s *Stripe) does(method, where string, form url.Values) (status int, body [
 func (s *Stripe) show(v any, expand []string) any {
 	switch v := v.(type) {
 	case obj:
+		if v["object"] == "customer" && v["deleted"] == true { // no more than this is left of one: https://docs.stripe.com/api/customers/delete
+			return obj{"id": v["id"], "object": "customer", "deleted": true}
+		}
 		out := obj{}
 		for k, one := range v {
 			if strings.HasPrefix(k, "_") {
