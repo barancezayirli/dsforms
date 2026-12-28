@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -63,8 +64,9 @@ func TestNoSumIsNamedWhileAChangeIsPutBack(t *testing.T) { // PAY-R9, PAY-AC13, 
 			c, ada, open := aChangeGoesBack(t, func(c *counter) { mended = c.stripe.Breaks(asked, stripetest.Away) })
 			named, paid := c.previews(), c.paidAll()
 			for _, short := range []string{"big", "huge", "start"} {
-				a := plainly(ada.lands(c.notToStripe("T27 H4", ada.get(ada.root+"/admin"+c.payFor(short)))))
-				notice(t, a, "That could not be done.")
+				a := plainly(must(t, c.notToStripe("T27 H4", ada.get(ada.root+"/admin"+c.payFor(short))), http.StatusOK))
+				notice(t, a, "in a few minutes")
+				a.saysNone(t, "phase 3 end P4 nothing was pressed, and", "could not be done")
 				for _, one := range buttonsOf(a) {
 					if strings.HasPrefix(one, upgradeFor) || strings.HasPrefix(one, goDown) {
 						t.Errorf("T27 H4 the page of %s has the button %q", short, one)
