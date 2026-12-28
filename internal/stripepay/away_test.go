@@ -65,6 +65,21 @@ func goesWell(t *testing.T, one call) (w well) {
 	return w
 }
 
+// tidies says that a request only lets go of a schedule that notes nothing any more. Where that fails nothing has: the
+// schedule goes by itself at the turn, and stops nothing until then (tried on 2026-12-28).
+func tidies(one call, r *http.Request) bool {
+	return one.name == "KeepAsIs" && strings.HasSuffix(r.URL.Path, "/release")
+}
+
+// isKept fails unless it was done to take back what was noted, whatever became of its schedule.
+func (s *shop) isKept(t *testing.T, when string, err error) {
+	t.Helper()
+	s.between.from(nil)
+	if is := s.stands(t); err != nil || is.Next != nil || !is.EndsAt.IsZero() {
+		t.Errorf("%s: it ends with %v, noted is %v, and the end is %v, want no error and nothing noted", when, err, is.Next, is.EndsAt)
+	}
+}
+
 // waits is a body that never ends.
 type waits struct {
 	ctx  context.Context
@@ -164,6 +179,8 @@ func TestEachCallEndsInTenSecondsAndSaysThatStripeIsAway(t *testing.T) { // PAY-
 							t.Errorf("%s, from request %d on: it takes %v, want 10 seconds at most", bad.name, first+1, took)
 						}
 						switch {
+						case tidies(one, healthy.requests[first]):
+							s.isKept(t, bad.name, err)
 						case err == nil && bad.maybe:
 							if !reflect.DeepEqual(got, healthy.got) {
 								t.Errorf("%s, from request %d on: it says %+v, want %+v or that Stripe is away", bad.name, first+1, got, healthy.got)
@@ -575,6 +592,10 @@ func TestOnlyTheThingItselfIsMissing(t *testing.T) { // PAY-AC10, PAY-R16
 						return answers(400, "application/json", `{"error":{"type":"invalid_request_error","code":"resource_missing","param":"items[0][price]","message":"No such price"}}`), nil, true
 					})
 					got, err := one.do(t.Context(), s)
+					if tidies(one, asked) {
+						s.isKept(t, "it is missing", err)
+						return
+					}
 					if !errors.Is(err, pay.ErrAway) || errors.Is(err, pay.ErrMissing) || got != nil && !reflect.ValueOf(got).IsZero() {
 						t.Errorf("where %s %s misses something it says %+v, %v, want that Stripe is away", asked.Method, asked.URL.Path, got, err)
 					}
@@ -625,7 +646,7 @@ func TestARequestThatIsWrongSaysWhere(t *testing.T) { // PAY-AC10, PAY-R15, revi
 		t.Run(one.name, func(t *testing.T) {
 			t.Parallel()
 			healthy := goesWell(t, one)
-			for first := range healthy.requests {
+			for first, asked := range healthy.requests {
 				synctest.Test(t, func(t *testing.T) {
 					s := opened(t)
 					one.begin(t, s)
@@ -633,6 +654,10 @@ func TestARequestThatIsWrongSaysWhere(t *testing.T) { // PAY-AC10, PAY-R15, revi
 						return refuses(400, "parameter_invalid_empty", "items[0][price]"), nil, n > first
 					})
 					got, err := one.do(t.Context(), s)
+					if tidies(one, asked) {
+						s.isKept(t, "it is refused", err)
+						return
+					}
 					if !errors.Is(err, pay.ErrRequest) || errors.Is(err, pay.ErrAway) || errors.Is(err, pay.ErrMissing) || got != nil && !reflect.ValueOf(got).IsZero() {
 						t.Errorf("from request %d on it says %+v, %v, want that the request is wrong", first+1, got, err)
 						return
