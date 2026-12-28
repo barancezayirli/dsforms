@@ -501,6 +501,7 @@ func TestASmallerPlanIsRefusedWhileABiggerOneWaits(t *testing.T) { // PAY-AC13, 
 type crossesOnce struct {
 	http.RoundTripper
 	at     string // as path.Match takes it, of a request that changes something
+	reads  bool   // or of one that only reads
 	before func() // right before it gets there, nil for nothing
 	after  func() // right after it was answered, nil for nothing
 	mu     sync.Mutex
@@ -510,7 +511,7 @@ type crossesOnce struct {
 func (w *crossesOnce) RoundTrip(r *http.Request) (*http.Response, error) {
 	w.mu.Lock()
 	is, _ := path.Match(w.at, r.URL.Path)
-	is = is && r.Method == http.MethodPost && !w.met
+	is = is && r.Method == map[bool]string{false: http.MethodPost, true: http.MethodGet}[w.reads] && !w.met
 	w.met = w.met || is
 	w.mu.Unlock()
 	if is && w.before != nil {
