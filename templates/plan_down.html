@@ -14,6 +14,12 @@
         <span class="end"><a class="btn btn-secondary" href="{{.To}}">{{.Open}}</a></span>
       </li>
       {{end}}
+      {{range .Stops}}
+      <li class="line">
+        <svg class="i" aria-hidden="true"><use href="#ph-{{.Icon}}"/></svg>
+        <span><strong>{{.Head}}</strong><small>{{.Says}}</small></span>
+      </li>
+      {{end}}
     </ul>
   </div>
   {{else}}

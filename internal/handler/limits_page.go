@@ -10,6 +10,7 @@ type PlanData struct {
 	Agreed     string // what an exception changes, and until when; "" without one
 	Near       string // how many messages are left, where few are
 	Boxes      []map[string]any
+	Again      string // when the counts start again, said over all the rows
 	Rows       []PlanRow
 	Lines      []PlanLine
 	// Extras are what can be added beside the plan, for an owner where Stripe is set up.
