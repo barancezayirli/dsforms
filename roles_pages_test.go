@@ -463,6 +463,13 @@ var namesARole = regexp.MustCompile(`(?i)\b(roles?|members?|admins|owners)\b|\bo
 // installFor is an install with a second person, who signs in, an app and agents.
 func installFor(t *testing.T, everyone roles.Who) (*visitor, *chi.Mux, *dbfail.Kept, string) {
 	t.Helper()
+	v, r, s, token := installOf(t, everyone)
+	return v, r, dbfail.Keep(t, s.DB()), token
+}
+
+// installOf is installFor with its data as it is.
+func installOf(t *testing.T, everyone roles.Who) (*visitor, *chi.Mux, *store.Store, string) {
+	t.Helper()
 	r, s := testRouterWith(t, func(d *serverDeps) {
 		d.everyone, d.webhook = everyone, &chat{}
 		d.cfg.MCPEnabled, d.cfg.MCPOAuth, d.cfg.RateBurst, d.cfg.RatePerMinute = true, true, 1000, 6000
@@ -501,7 +508,7 @@ func installFor(t *testing.T, everyone roles.Who) (*visitor, *chi.Mux, *dbfail.K
 	}
 	v := newVisitor(t, r)
 	must(t, v.signIn(v.get("/admin/login"), "jonas", theirPassphrase), http.StatusFound)
-	return v, r, dbfail.Keep(t, s.DB()), token
+	return v, r, s, token
 }
 
 // TestOnAnInstallEverybodyDoesEverything: whoever signs in, on every page and with every
