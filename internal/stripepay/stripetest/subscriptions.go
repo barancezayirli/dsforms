@@ -469,11 +469,7 @@ func release(r request) (any, *refusal) {
 	if toLaterEnd(k, r.s.objects[text(k["subscription"])]) {
 		r.s.t.Errorf("stripetest: to release a schedule up to an end in a later month was not tried")
 	}
-	if k["end_behavior"] == "cancel" { // that of a schedule whose phases were just refused was not tried by itself: it is what is harder for whoever asks
-		sub := r.s.objects[text(k["subscription"])]
-		sub["cancel_at"], sub["canceled_at"] = nil, nil
-	}
-	r.s.releases(k)
+	r.s.releases(k) // an end that it was made over stays (tried on 2026-12-28)
 	return k, nil
 }
 
@@ -529,15 +525,22 @@ func (s *Stripe) nextDue() (at time.Time, do func()) {
 func (s *Stripe) turns(sub obj) {
 	from := time.Unix(whole(sub["_until"]), 0).UTC()
 	if at := whole(sub["cancel_at"]); at != 0 && at <= from.Unix() {
+		k := s.objects[text(sub["schedule"])]
+		if k == nil {
+			s.ends(sub)
+			return
+		}
+		// Of a schedule that was made over the end. Before that it says subscription_schedule.expiring,
+		// at a moment that wasn't kept (tried on 2026-12-28).
+		s.tell("subscription_schedule.updated", k)
 		s.ends(sub)
+		k["status"] = "completed"
+		s.tell("subscription_schedule.completed", k)
+		s.tell("subscription_schedule.canceled", k)
 		return
 	}
 	rows, begins := s.next(sub)
-	for _, row := range rows {
-		if s.managed(row["price"].(obj), "") != nil {
-			s.t.Errorf("stripetest: the turn to a product whose tax code was changed since it was noted was not tried")
-		}
-	}
+	// A product whose tax code was changed since it was noted begins all the same (tried on 2026-12-28).
 	if k := s.objects[text(sub["schedule"])]; begins != nil {
 		k["current_phase"] = obj{"start_date": begins["start_date"], "end_date": begins["end_date"]}
 	} else if k != nil { // its last month is over
@@ -563,6 +566,9 @@ func (s *Stripe) turns(sub obj) {
 	i["status"], i["status_transitions"].(obj)["finalized_at"] = "draft", nil
 	s.tell("invoice.created", i)
 	s.tell("customer.subscription.updated", sub)
+	if begins != nil {
+		s.tell("subscription_schedule.updated", s.objects[text(sub["schedule"])])
+	}
 }
 
 // next is what the next month is for, and the phase of a schedule that begins with it.
