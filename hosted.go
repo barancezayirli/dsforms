@@ -27,6 +27,7 @@ import (
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/reach"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/service"
@@ -258,7 +259,7 @@ type hostedDeps struct {
 	cfg       config.Config
 	main      *service.Main
 	templates map[string]*template.Template
-	guard     webhook.Guard // how a webhook finds and reaches its address; nil parts are the system's
+	guard     reach.Guard // how a webhook finds and reaches its address; nil parts are the system's
 	work      *underway.Work
 	sending   context.Context // ends the emails that a stop can't wait for; nil is none
 	limits    orgs.Limits

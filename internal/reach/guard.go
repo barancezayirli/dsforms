@@ -1,18 +1,25 @@
-package webhook
+// Package reach is how the program calls an address that somebody typed: a webhook, a chat,
+// a Twenty. On the hosted service a stranger types it, and nothing inside our network may be
+// called; an install may call what it likes.
+package reach
 
 import (
 	"context"
 	"errors"
 	"net"
+	"net/http"
 	"net/netip"
 	"slices"
 	"syscall"
 	"time"
 )
 
-// Guard keeps a sender away from the network it runs in, where a stranger chooses the
-// address it calls. An install has none: its webhook may lead into the home network.
+// Guard keeps a caller away from the network it runs in, where a stranger chooses the
+// address it calls. One that says nothing guards.
 type Guard struct {
+	// Open is an install's: whatever is typed may be called, the home network too.
+	Open bool
+
 	// Own are the service's own public addresses, and those of machines that let only
 	// this service in. One address is a range of one.
 	Own []netip.Prefix
@@ -43,26 +50,39 @@ func (g Guard) withSystem() Guard {
 	return g
 }
 
-// NewGuardedSender creates a Sender that connects only to what g lets through. It gives
-// one sentence for whatever went wrong, and writes to the log what it was.
-func NewGuardedSender(g Guard) *Sender {
-	g = g.withSystem()
-	t := transport()
-	// Through a proxy, only the proxy's address would be judged.
-	t.Proxy = nil
-	t.DialContext = g.dial
+// limit is how long one call has, from the lookup of its name to the answer.
+const limit = 5 * time.Second
 
-	s := NewSender()
-	s.Client.Transport = t
-	s.guarded = true
-	return s
+// Client calls only what g lets through. It keeps no connection, and has 5 seconds for a
+// call; whoever needs another limit sets its Timeout.
+func Client(g Guard) *http.Client {
+	t := transport()
+	if !g.Open {
+		// Through a proxy, only the proxy's address would be judged.
+		t.Proxy = nil
+		t.DialContext = g.withSystem().dial
+	}
+	return &http.Client{Timeout: limit, Transport: t}
 }
 
+// transport is a copy of the default one that keeps no connection: on a kept one,
+// net/http writes what the other side sends unasked to the log, in its words.
+func transport() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.DisableKeepAlives = true
+	return t
+}
+
+// Judge says of an address, as it is saved, whether it may be called: ErrRefused when it is
+// or leads inside. A name that nothing is found for may be saved, since it is judged again
+// at each call.
+func (g Guard) Judge(address string) error { panic("todo") }
+
 var (
-	errRefused = errors.New("the address is not a public one")
-	errUnread  = errors.New("this computer's own addresses could not be read")
-	// errUntold is all that the guarded sender says of a failure.
-	errUntold = errors.New("the message could not be delivered to this address")
+	// ErrRefused is an address that is not a public one, or is the service's own.
+	ErrRefused = errors.New("the address is not a public one")
+	// ErrUnread is that nobody knows which addresses are this computer's own.
+	ErrUnread = errors.New("this computer's own addresses could not be read")
 )
 
 // dial connects to the server of address, "name:port". The name is asked for once,
@@ -93,7 +113,7 @@ func (g Guard) dial(ctx context.Context, network, address string) (net.Conn, err
 		return nil, &net.DNSError{Err: "no address", Name: host, IsNotFound: true}
 	}
 	if slices.ContainsFunc(all, func(a netip.Addr) bool { return !g.allows(a) }) {
-		return nil, errRefused
+		return nil, ErrRefused
 	}
 
 	end, _ := ctx.Deadline()
@@ -118,17 +138,17 @@ func (g Guard) dial(ctx context.Context, network, address string) (net.Conn, err
 func (g Guard) here() ([]netip.Prefix, error) {
 	all, err := g.Here()
 	if err != nil {
-		return nil, errUnread
+		return nil, ErrUnread
 	}
 	out := make([]netip.Prefix, len(all))
 	for i, a := range all {
 		n, ok := a.(*net.IPNet)
 		if !ok {
-			return nil, errUnread
+			return nil, ErrUnread
 		}
 		ip, ok := netip.AddrFromSlice(n.IP)
 		if !ok {
-			return nil, errUnread
+			return nil, ErrUnread
 		}
 		// The address alone: its neighbours in the network are other people's.
 		out[i] = netip.PrefixFrom(ip.Unmap(), ip.Unmap().BitLen())
@@ -140,7 +160,7 @@ func (g Guard) here() ([]netip.Prefix, error) {
 func (g Guard) control(_, address string, _ syscall.RawConn) error {
 	to, err := netip.ParseAddrPort(address)
 	if err != nil || !g.allows(to.Addr()) {
-		return errRefused
+		return ErrRefused
 	}
 	return nil
 }

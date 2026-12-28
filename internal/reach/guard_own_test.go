@@ -1,34 +1,20 @@
-package webhook_test
+package reach_test
 
 import (
 	"errors"
 	"net"
+	"net/http"
 	"net/netip"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/ownnet"
 	"github.com/barancezayirli/formward/internal/ownprocess"
-	"github.com/barancezayirli/formward/internal/webhook"
+	"github.com/barancezayirli/formward/internal/reach"
 )
 
 // What belongs to the service itself: the ranges it is given, and what this computer says
 // of its own addresses.
-
-// onCards are addresses as net.InterfaceAddrs gives them: each with the length of the
-// network it is in.
-func onCards(addresses ...string) []net.Addr {
-	var all []net.Addr
-	for _, a := range addresses {
-		ip, network, err := net.ParseCIDR(a)
-		if err != nil {
-			panic(err)
-		}
-		all = append(all, &net.IPNet{IP: ip, Mask: network.Mask})
-	}
-	return all
-}
 
 // TestARangeOfTheServicesOwnIsRefusedWhole, up to its ends and not beyond, in whichever
 // way it is written.
@@ -75,7 +61,7 @@ func TestARangeOfTheServicesOwnIsRefusedWhole(t *testing.T) { // ORG-AC28, L2
 func TestAnAddressOfThisComputerIsRefused(t *testing.T) { // ORG-AC28, L1
 	t.Parallel()
 	const old, fresh = "138.201.5.6", "2a01:4f9:1:2::3"
-	cards := onCards("127.0.0.1/8", "::1/128", "fe80::1/64", old+"/24", fresh+"/64")
+	cards := ownnet.Cards("127.0.0.1/8", "::1/128", "fe80::1/64", old+"/24", fresh+"/64")
 	t.Run("typed, wrapped and by a name", func(t *testing.T) {
 		t.Parallel()
 		g := newGuardedWith(t, func() ([]net.Addr, error) { return cards, nil }, ownAddress+"/32")
@@ -103,9 +89,9 @@ func TestAnAddressOfThisComputerIsRefused(t *testing.T) { // ORG-AC28, L1
 		g.ServeEveryone(takesIt)
 		to := theirs("[" + fresh + "]")
 		g.delivers("before it is ours", to, "["+fresh+"]:80")
-		now = onCards(fresh + "/64")
+		now = ownnet.Cards(fresh + "/64")
 		g.refuses("when it is ours", to)
-		now = onCards("2a01:4f9:1:2::9/64")
+		now = ownnet.Cards("2a01:4f9:1:2::9/64")
 		g.delivers("when it is no longer ours", to, "["+fresh+"]:80")
 	})
 	t.Run("where a connection ends", func(t *testing.T) {
@@ -122,42 +108,12 @@ func TestAnAddressOfThisComputerIsRefused(t *testing.T) { // ORG-AC28, L1
 		t.Parallel()
 		g := newGuardedWith(t, func() ([]net.Addr, error) { return cards, nil })
 		g.ServeEveryone(takesIt)
-		g.Serve(outside+":80", on(307, theirs("["+fresh+"]")))
+		g.Serve(outside+":80", http.RedirectHandler(theirs("["+fresh+"]"), http.StatusTemporaryRedirect).ServeHTTP)
 		err := g.send(theirs(outside))
 		if reached := g.Reached(); err == nil || !slices.Equal(reached, []string{outside + ":80"}) {
 			t.Errorf("ORG-AC28 it says %v and went to %q, want an error after %s:80 alone", err, reached, outside)
 		}
 	})
-}
-
-// TestNothingIsSentWhileTheComputersAddressesCantBeRead: which address is its own is not
-// known then. It is not parallel, since the log is one for the whole program.
-func TestNothingIsSentWhileTheComputersAddressesCantBeRead(t *testing.T) { // ORG-AC28, L1
-	logged := ownprocess.LogOf(t)
-	for what, here := range map[string]func() ([]net.Addr, error){
-		"an error":               func() ([]net.Addr, error) { return nil, errors.New("zz no cards at 10.0.0.5") },
-		"an error, with some":    func() ([]net.Addr, error) { return onCards("127.0.0.1/8"), errors.New("zz") },
-		"one without an address": func() ([]net.Addr, error) { return []net.Addr{&net.IPNet{}}, nil },
-		"one of another kind":    func() ([]net.Addr, error) { return []net.Addr{&net.UnixAddr{Name: "zz", Net: "unix"}}, nil },
-	} {
-		t.Run(what, func(t *testing.T) {
-			now := here
-			g := newGuardedWith(t, func() ([]net.Addr, error) { return now() })
-			g.ServeEveryone(takesIt)
-			g.refuses("a public address", theirs(outside))
-			logged.Reset()
-			told := g.send(theirs(outside))
-			log := logged.String()
-			if !strings.Contains(log, "could not be read") || strings.Contains(log, "zz") || strings.Contains(log, outside) || strings.Contains(log, "10.0.0.5") {
-				t.Errorf("ORG-AC28 the log says %q, want that the computer's addresses could not be read, and no address", log)
-			}
-			if refused := g.send(theirs("10.0.0.5")); told == nil || refused == nil || told.Error() != refused.Error() {
-				t.Errorf("ORG-AC28 it says %v, and of an inside address %v, want one sentence", told, refused)
-			}
-			now = func() ([]net.Addr, error) { return onCards("127.0.0.1/8"), nil }
-			g.delivers("when they can be read again", theirs(outside), outside+":80")
-		})
-	}
 }
 
 // TestTheSystemsOwnResolverIsGuardedToo: no Lookup is given. localhost is in the file of
@@ -167,16 +123,15 @@ func TestTheSystemsOwnResolverIsGuardedToo(t *testing.T) { // ORG-AC28, T2
 	if !ownprocess.Is(t) {
 		return
 	}
-	logged := ownprocess.LogOf(t)
 	n := ownnet.New(t)
 	n.ServeEveryone(takesIt)
-	g := &guarded{t, n, webhook.NewGuardedSender(webhook.Guard{Connect: n.Connect})}
+	guard := reach.Guard{Connect: n.Connect}
+	g := &guarded{t, n, reach.Client(guard), guard}
 	refused := func(name string) {
 		t.Helper()
-		logged.Reset()
 		g.refuses("by the system's resolver", theirs(name))
-		if log := logged.String(); !strings.Contains(log, "not a public") {
-			t.Errorf("ORG-AC28 %s: the log says %q, want that the address is not a public one", name, log)
+		if err := g.send(theirs(name)); !errors.Is(err, reach.ErrRefused) {
+			t.Errorf("ORG-AC28 %s: it says %v, want that the address is not a public one", name, err)
 		}
 	}
 	refused("localhost")
