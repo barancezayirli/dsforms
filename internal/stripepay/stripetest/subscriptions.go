@@ -133,7 +133,7 @@ func preview(r request) (any, *refusal) {
 	}
 	next := len(lines) == 0 // nothing changes: the answer is the invoice of the next month, and not of today
 	if next {
-		if sub["cancel_at"] != nil {
+		if at := whole(sub["cancel_at"]); at != 0 && at <= whole(sub["_until"]) { // with a later end it is taken to be as without one: not tried
 			return nil, refuse(404, "invalid_request_error", "invoice_upcoming_none", fmt.Sprintf("No upcoming invoices for customer: %s", sub["customer"]))
 		}
 		if sub["status"] != "active" || sub["pending_update"] != nil {
@@ -180,9 +180,17 @@ func changeSubscription(r request) (any, *refusal) {
 			return nil, bad("The subscription is managed by the subscription schedule `%s`, and updating any cancelation behavior directly is not allowed.", sub["schedule"])
 		}
 		end := r.yes("cancel_at_period_end")
+		if !end && whole(sub["cancel_at"]) > whole(sub["_until"]) {
+			s.t.Errorf("stripetest: to take back an end was only tried of one at the end of the month, and not in a later one")
+		}
 		sub["cancel_at_period_end"], sub["cancel_at"], sub["canceled_at"] = end, nil, nil
 		if end {
 			sub["cancel_at"], sub["canceled_at"] = sub["_until"], s.unix()
+		}
+	}
+	if r.form.Has("cancel_at") {
+		if no := r.endsLater(sub); no != nil {
+			return nil, no
 		}
 	}
 	if len(r.rows("items")) == 0 {
@@ -192,6 +200,23 @@ func changeSubscription(r request) (any, *refusal) {
 	}
 	s.tell("customer.subscription.updated", sub)
 	return sub, nil
+}
+
+// endsLater notes the end for a moment, as somebody does by hand: that of the month, or a later one. The
+// one that was noted last counts, by whichever name (tried on 2026-12-27).
+func (r request) endsLater(sub obj) *refusal {
+	at := r.number("cancel_at")
+	if r.get("cancel_at") == "min_period_end" {
+		at = whole(sub["_until"])
+	}
+	switch {
+	case sub["schedule"] != nil:
+		return bad("The subscription is managed by the subscription schedule `%s`, and updating any cancelation behavior directly is not allowed.", sub["schedule"])
+	case at < whole(sub["_until"]) || r.form.Has("cancel_at_period_end") || len(r.rows("items")) > 0:
+		r.s.t.Errorf("stripetest: an end was only tried by itself, for the end of the month or later, and not with %v", r.form)
+	}
+	sub["cancel_at"], sub["cancel_at_period_end"], sub["canceled_at"] = at, false, r.s.unix()
+	return nil
 }
 
 func (r request) changeItems(sub obj) *refusal {
@@ -358,7 +383,10 @@ func makeSchedule(r request) (any, *refusal) {
 		return obj{"start_date": from, "end_date": until, "items": now, "proration_behavior": "create_prorations"}
 	}
 	phases := []obj{phase(sub["_from"], sub["_until"])}
-	if sub["cancel_at"] != nil {
+	if at := whole(sub["cancel_at"]); at != 0 {
+		if at > whole(sub["_until"]) {
+			s.t.Errorf("stripetest: to note something over an end in a later month was not tried")
+		}
 		end, sub["cancel_at_period_end"] = "cancel", false
 	} else {
 		phases = append(phases, phase(sub["_until"], time.Unix(whole(sub["_until"]), 0).UTC().AddDate(0, 1, 0).Unix()))
@@ -487,6 +515,9 @@ func (s *Stripe) turns(sub obj) {
 	}
 	before := sub["_from"]
 	sub["_from"], sub["_until"] = from.Unix(), from.AddDate(0, 1, 0).Unix()
+	if at := whole(sub["cancel_at"]); at != 0 && at < whole(sub["_until"]) {
+		s.t.Errorf("stripetest: an end in the middle of a month, which makes that month a short one, was not tried")
+	}
 	lines := s.month(sub, rows, from)
 	for n, row := range rows {
 		row["current_period_start"], row["current_period_end"], row["_paid"] = sub["_from"], sub["_until"], lines[n]

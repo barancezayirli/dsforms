@@ -258,8 +258,8 @@ func TestARefusalThatComesLater(t *testing.T) { // PAY-AC14, PAY-R16, design E7
 	})
 }
 
-// TestWhatWasNotedCanNotBePutBack after a bigger plan that the bank refused: it is tried at every
-// look, whoever runs the service has one email, and it is there once Stripe takes it.
+// TestWhatWasNotedCanNotBePutBack after a bigger plan that the bank refused: it is tried each
+// night, whoever runs the service has one email, and it is there once Stripe takes it.
 func TestWhatWasNotedCanNotBePutBack(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-R16, design E30
 	t.Parallel()
 	for how, says := range map[string]error{"it refuses": pay.ErrRequest, "it says that it is noted": nil} {
@@ -274,13 +274,14 @@ func TestWhatWasNotedCanNotBePutBack(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-
 				b.is("design E30 Stripe has", b.stripeHas(), "small")
 				b.reads("design E30 what was noted counts", b.opens(ada, thePlan), "From April 1 it is the Start plan.")
 				asked := o.times()
-				b.itIs(b.now().Add(2 * day))
+				b.theNight()
+				b.theNight()
 				if o.times() == asked {
 					t.Error("design E30 it isn't tried again")
 				}
 				b.hasOneLetter("PAY-R16", runner, "What was noted could not be put back", b.ids[0])
 				o.is(nil, false)
-				b.itIs(b.now().Add(time.Minute))
+				b.theNight()
 				b.is("design E30 Stripe has by then", b.stripeHas(), "small; then nothing")
 				b.is("design E30 left to be done is", b.changing().Kind, "")
 			})
