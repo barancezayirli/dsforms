@@ -78,6 +78,9 @@ func TestWhatStopsStandsUnderWhatIsTooMuch(t *testing.T) { // PAY-AC6, plan.choo
 			var says []string
 			for _, row := range stops {
 				says = append(says, row.says)
+				if row.presses != 0 || row.icon == "" {
+					t.Errorf("plan.choose.unfit a row of what stops has a picture and nothing to press: %+v", row)
+				}
 			}
 			if !slices.Equal(says, one.stops) {
 				t.Fatalf("plan.pay.down what stops is %q, want %q", says, one.stops)
