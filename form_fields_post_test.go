@@ -14,6 +14,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/ownprocess"
+	senders "github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -688,5 +689,65 @@ func TestACopyThatIsRestoredHasItsFields(t *testing.T) { // ACT-R12, design §2,
 	}
 	if _, more := sends("name=Ada&website=x"); more != 0 {
 		t.Error("ACT-R12 after a copy with a list its trap catches nothing")
+	}
+}
+
+// TestAnEmailOfBlanksIsAnEmptyOne, whatever blank it is: it is no address, and no wrong one.
+func TestAnEmailOfBlanksIsAnEmptyOne(t *testing.T) { // ACT-AC25, GRD-D27
+	t.Parallel()
+	r, s := testRouter(t)
+	for _, form := range []string{"any", "optional", "needed"} {
+		aForm(t, s, form, form)
+	}
+	choose(t, s, "optional", usualTrap, aField("email", fields.Email), aField("size", fields.Text))
+	choose(t, s, "needed", usualTrap, needed("email", fields.Email), aField("size", fields.Text))
+	blanks := []string{"", " \ufeff\u00a0\n"}
+	for c := range rune(0x10000) {
+		if senders.IsBlank(c) {
+			blanks = append(blanks, string(c))
+		}
+	}
+	for _, blank := range blanks {
+		kind, body := asAlways(text("email", blank), text("size", "3"))
+		for _, form := range []string{"any", "optional"} {
+			where := fmt.Sprintf("ACT-AC25 an email of %+q, to the form %s", blank, form)
+			if a := newVisitor(t, r).sends("/f/"+form, asJSON, kind, body); a.status != http.StatusOK {
+				t.Errorf("%s: %d %.200q, want it taken as an empty one is", where, a.status, a.body)
+			} else if got, _ := lastOf(t, s, "/f/"+form); !maps.Equal(got.fields, map[string]string{"size": "3"}) {
+				t.Errorf("%s is kept as %q", where, got.fields)
+			}
+			if _, err := s.DB().Exec("DELETE FROM submissions"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		saysTheFields(t, fmt.Sprintf("ACT-AC25 an email of %+q where one is needed", blank), asJSON, newVisitor(t, r).sends("/f/needed", asJSON, kind, body), aWrong{"email", "Email", isMissing})
+	}
+	// What is not blank is no address still.
+	kind, body := asAlways(text("email", "\u200b"), text("size", "3"))
+	saysTheFields(t, "ACT-AC25 an email of a sign that is no blank", asJSON, newVisitor(t, r).sends("/f/optional", asJSON, kind, body), aWrong{"email", "Email", isNoAddress})
+	if a := newVisitor(t, r).sends("/f/any", asJSON, kind, body); a.status != http.StatusBadRequest {
+		t.Errorf("GRD-D27 an email of a sign that is no blank, to a form that accepts any field: %d, want 400", a.status)
+	}
+}
+
+// TestTheLogHoldsNoWholeLongName: each message that is refused writes one line, whoever sends it.
+func TestTheLogHoldsNoWholeLongName(t *testing.T) { // ACT-AC25
+	t.Parallel()
+	if !ownprocess.Is(t) { // it reads the log
+		return
+	}
+	said := ownprocess.LogOf(t)
+	r, s := testRouter(t)
+	aForm(t, s, "f1", "Contact")
+	long := "topic " + strings.Repeat("ö", 194)
+	choose(t, s, "f1", "website", needed(long, fields.Text), needed("size", fields.Number))
+	said.Reset()
+	saysTheFields(t, "ACT-AC25 a program is told the whole name", asJSON, newVisitor(t, r).sends("/f/f1", asJSON, urlencoded, "size=many"), aWrong{long, "", isMissing}, aWrong{"size", "", isNoNumber})
+	log := said.String()
+	if strings.Contains(log, long) {
+		t.Errorf("ACT-AC25 the log has a name of 200 characters whole: %q", log)
+	}
+	if !strings.Contains(log, "f1") || !strings.Contains(log, "topic") || !strings.Contains(log, "size") {
+		t.Errorf("ACT-AC25 the log does not say which form refused a message, and for which fields: %q", log)
 	}
 }

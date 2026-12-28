@@ -79,7 +79,7 @@ func TestTheSettingsOfAFormAreInSections(t *testing.T) { // ACT-AC52, ACT-R12
 	says := map[string][]string{ // as drawn
 		"Basics":         {"Name", "Send an email to", "Leave it empty to only keep messages here.", "Delete this form", "Its 3 messages go with it, and the address stops working.", "Export messages", "Delete form"},
 		"Connect":        {"Address", "Put it in the action of any HTML form.", "https://example.com/f/f1", "Or start from this form", "It works", "Last message", "In all"},
-		"Fields":         {"Which fields", "Accept any field", "Every field your form sends is kept.", "Only the fields I choose", "Other fields are dropped. A message without a required one is refused.", "Add a field", "Trap for bots", "Name of the trap field", "People never see it. A bot that fills it is caught. Change the name if bots learn it."},
+		"Fields":         {"Which fields", "Accept any field", "Every field your form sends is kept.", "Only the fields I choose", "Other fields are dropped. A message without a required one is refused.", "Add a field", "Trap for bots", "Name of the trap field", "People never see it. A bot that fills it is caught. Change the name if bots learn it. Never use the name of a field that your form has."},
 		"Spam":           {"How strict", "Messages at or over this score wait in quarantine for 30 days. Nothing is thrown away.", "As for every form", "Lenient · 9", "Balanced · 6", "Strict · 4", "One suspicious link gets through.", "One suspicious link is held. One spam word is not.", "One spam word is enough to be held."},
 		"After a submit": {},
 	}
@@ -161,8 +161,8 @@ func TestASectionIsWholeOrSaysThatItIsNot(t *testing.T) { // ACT-AC52, GRD-D22
 	}
 }
 
-// TestSavingASectionChangesNothingOfAnother, also when what is sent has the fields of all, as from
-// a page that was open since before the update.
+// TestSavingASectionChangesNothingOfAnother, also when what is sent has the fields of all. What the
+// first section had before the update is refused there: TestAPageFromBeforeTheSectionsSavesNothing.
 func TestSavingASectionChangesNothingOfAnother(t *testing.T) { // ACT-AC52, ACT-R12
 	t.Parallel()
 	r, s := testRouter(t)
@@ -177,6 +177,11 @@ func TestSavingASectionChangesNothingOfAnother(t *testing.T) { // ACT-AC52, ACT-
 		sent := url.Values{}
 		for _, other := range theSections {
 			maps.Copy(sent, other.saves)
+		}
+		if one.name == "Basics" {
+			for _, old := range []string{"redirect", "webhook_url", "webhook_format", "spam_threshold"} {
+				sent.Del(old)
+			}
 		}
 		maps.Copy(sent, one.saves)
 		before := ofTheForm(t, s.DB(), id)
@@ -392,5 +397,50 @@ func TestASectionThatThereIsNot(t *testing.T) { // ACT-AC52
 	}
 	if after := ofTheForm(t, s.DB(), "f1"); !maps.Equal(after, before) {
 		t.Errorf("ACT-AC52 the form is %v, was %v", after, before)
+	}
+}
+
+// TestAPageFromBeforeTheSectionsSavesNothing: it sends what other sections save now, filled in or
+// not. Whoever has it open is never told that it is saved, and nothing of it is.
+func TestAPageFromBeforeTheSectionsSavesNothing(t *testing.T) { // ACT-AC52
+	t.Parallel()
+	const says = "This page was open since before an update. Nothing was saved. Look at each section and save it there."
+	r, s := testRouter(t)
+	settled(t, s, "f1")
+	v := admin(t, r)
+	const at = "/admin/forms/f1/edit"
+	before := ofTheForm(t, s.DB(), "f1")
+	whole := url.Values{"redirect": {"https://new.example/t"}, "webhook_url": {"https://new.example/h"}, "webhook_format": {"discord"}, "spam_threshold": {"4"}}
+	var page answer
+	for what, sent := range map[string]url.Values{
+		"all of it": whole, "all of it, and empty": {"redirect": {""}, "webhook_url": {""}, "webhook_format": {"slack"}, "spam_threshold": {"0"}},
+		"where it leads": {"redirect": {"https://new.example/t"}}, "where it leads, empty": {"redirect": {""}},
+		"the chat address": {"webhook_url": {"https://new.example/h"}}, "the chat address, empty": {"webhook_url": {""}},
+		"how strict": {"spam_threshold": {"4"}}, "how strict, empty": {"spam_threshold": {""}}, "a landing page that is none": {"redirect": {"javascript:alert(1)"}},
+	} {
+		a := must(t, v.post(at, merged(sent, url.Values{"name": {`Typed "now" <b>`}, "email_to": {"typed@example.com"}})), http.StatusOK)
+		if n := strings.Count(a.words, says); n != 1 || strings.Contains(a.words, "Saved.") {
+			t.Errorf("ACT-AC52 an old page that sends %s: it says %d times that nothing was saved, want once: %q", what, n, mainOf(a).words)
+		}
+		if shown := filled(t, a, at); shown.Get("name") != `Typed "now" <b>` || shown.Get("email_to") != "typed@example.com" {
+			t.Errorf("ACT-AC52 an old page that sends %s: of what was typed there is %q", what, shown)
+		}
+		if after := ofTheForm(t, s.DB(), "f1"); !maps.Equal(after, before) {
+			t.Errorf("ACT-AC52 an old page that sends %s: the form is %v, was %v", what, after, before)
+		}
+		if next := must(t, v.get(at), http.StatusOK); strings.Contains(next.words, "Saved.") {
+			t.Errorf("ACT-AC52 an old page that sends %s: the next page says that it is saved", what)
+		}
+		page = a
+	}
+	if a := v.post("/admin/forms/gone/edit", merged(whole, url.Values{"name": {"x"}})); a.status != http.StatusNotFound {
+		t.Errorf("ACT-AC52 an old page of a form that is gone: %d, want 404", a.status)
+	}
+	// What it is answered with is a page of today, which saves.
+	if a := v.post(at, filled(t, page, at)); a.status != http.StatusFound || a.to != at {
+		t.Errorf("ACT-AC52 the page after it is saved: %d to %q", a.status, a.to)
+	}
+	if after := ofTheForm(t, s.DB(), "f1"); after["name"] != `Typed "now" <b>` || after["redirect"] != before["redirect"] || after["spam_threshold"] != before["spam_threshold"] {
+		t.Errorf("ACT-AC52 the page after it saves %v, want the name and the address alone", after)
 	}
 }

@@ -276,10 +276,12 @@ func TestSavedAndNotSavedStandAboveTheHeading(t *testing.T) { // GRD-AC26
 			t.Errorf("GRD-AC26 %q does not stand above the heading: %q", says, words)
 		}
 	}
-	a := must(t, v.post("/admin/forms/f1/edit", typed()), 302)
+	const at = "/admin/forms/f1/edit"
+	its := inSections("f1", typed())[at]
+	a := must(t, v.post(at, its), 302)
 	above(must(t, v.get(a.to), 200), "Saved.")
 	noSaves(t, s)
-	above(v.post("/admin/forms/f1/edit", typed()), notSaved)
+	above(v.post(at, its), notSaved)
 }
 
 // asked is the question before a form is deleted: whether it has this title, and

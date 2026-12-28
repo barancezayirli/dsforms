@@ -290,3 +290,37 @@ func TestTheLogOfARefusedFieldHasNoAddress(t *testing.T) { // ACT-AC25, ORG-AC34
 		}
 	}
 }
+
+// TestTheSpamSectionSaysTheDaysOfThePlan, as the quarantine does.
+func TestTheSpamSectionSaysTheDaysOfThePlan(t *testing.T) { // ACT-R12, ORG-AC23
+	t.Parallel()
+	h := withForms(t)
+	h.addsForm(h.acme, store.Form{ID: "ours", Name: "Contact"})
+	ada := h.as(h.ada, h.acme)
+	for n, days := range map[int]string{7: "7 days", 1: "1 day", 60: "60 days"} {
+		h.allows(plan.Change{HeldDays: number(n)})
+		a := must(t, ada.get(ada.root+"/admin/forms/ours/spam"), http.StatusOK)
+		if want := "Messages at or over this score wait in quarantine for " + days + "."; !strings.Contains(a.words, want) {
+			t.Errorf("ACT-R12 the plan keeps them for %s, and the section says %.300q", days, mainOf(a).words)
+		}
+	}
+}
+
+// TestATrapThatWouldCatchAMessageThatWaitsIsRefused: whoever sent it was thanked, and it comes in
+// with the next month.
+func TestATrapThatWouldCatchAMessageThatWaitsIsRefused(t *testing.T) { // ACT-R13, ACT-AC23, ORG-AC19
+	t.Parallel()
+	h, _, _ := goesOut(t, 0)
+	thanked(t, "a message over the limit", writes(t, h, 1, "/f/f1", chrome, "name=Ada&company=Boxworks&plan=+&fax="))
+	if got := h.fate(h.acme, "Boxworks"); got != (fate{Wait: 1}) {
+		t.Fatalf("the message is %+v, want that it waits", got)
+	}
+	ada := h.as(h.ada, h.acme)
+	at := ada.root + theFields
+	for _, trap := range []string{"company", "plan"} {
+		saysWhy(t, "ACT-R13 the trap "+trap, ada.post(at, typedFields(acceptsAny, trap)), map[string]string{"trap": whyRealName})
+	}
+	if a := ada.post(at, typedFields(acceptsAny, "fax")); a.status != http.StatusFound {
+		t.Errorf("ACT-R13 a trap that the message has empty: %d, want it saved", a.status)
+	}
+}
