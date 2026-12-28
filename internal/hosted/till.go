@@ -92,8 +92,8 @@ type atTill struct {
 	refusing atomic.Bool
 	// noted says that something was noted for the runner since tellNoted last looked.
 	noted atomic.Bool
-	// leftWith has, of each owner who is at Stripe's page of the card, the card that the bank had
-	// last been asked with. It is read once. After a restart nothing is said of the new card.
+	// leftWith has, of each owner who is at Stripe's page of the card, the payment that was
+	// missing as it was kept then, a service.Missing. It is read once. After a restart nothing is said of the new card.
 	leftWith sync.Map
 
 	// news has one going through Stripe's news of customers wait for the other, and warning

@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +18,7 @@ import (
 // What a press says that did nothing: once, on the page that it leads to, in the notice of every press.
 
 const (
+	refusedOnce  = "The bank said no. Nothing was charged."
 	refusedAgain = "The bank said no again. Nothing was charged."
 	notOpenNow   = "The payment page does not open right now. Try again in a few minutes."
 	nothingElse  = "A payment is missing. Until it is paid, nothing else can be chosen."
@@ -111,6 +114,150 @@ func TestTheNewCardIsRefusedToo(t *testing.T) { // PAY-AC26, PAY-AC28, PAY-R14, 
 			})
 		}
 	}
+}
+
+// noTo is what the page says of a card that the bank said no to on a day of February.
+func noTo(card stripetest.Card, day int) string {
+	return fmt.Sprintf("The bank said no to Visa ending in %s on February %d.", card, day)
+}
+
+// TestTheFirstRefusalIsNoSecondOne: where the month found no card, or the bank wants a confirmation, no bank has said
+// no yet. The first card that is refused then is said without "again", with its own day, and the next one with it.
+func TestTheFirstRefusalIsNoSecondOne(t *testing.T) { // PAY-AC26, PAY-AC28, PAY-R14, design E11, E33, plan.failed.pay, Q1
+	t.Parallel()
+	for why, makes := range map[string]func(t *testing.T) (*counter, *visitor){
+		"the card was removed": func(t *testing.T) (*counter, *visitor) {
+			c := aCounter(t, utc(time.January, 22, 12, 0))
+			customer, _ := c.beginsToPay(stripetest.Good, "small")
+			c.stripe.Removes(customer)
+			c.turnsTo(utc(time.February, 1, 12, 0))
+			return c, c.forYears(c.ada)
+		},
+		"the bank wants a confirmation": func(t *testing.T) (*counter, *visitor) { return aFailedOne(t, stripetest.Asks, "small") },
+	} {
+		for _, newsFirst := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, news first %v", why, newsFirst), func(t *testing.T) {
+				t.Parallel()
+				c, ada := makes(t)
+				c.fix(ada).saysNone(t, "Q1 before any card was refused", "said no")
+				gives := func(card stripetest.Card) answer {
+					page, back := c.toAnotherCard(ada)
+					before := c.tries()
+					c.stripe.Picks(page, card)
+					if newsFirst {
+						c.takesOver()
+						c.settled()
+					}
+					a := c.comes(ada, back)
+					if got := c.tries() - before; got != 1 {
+						t.Errorf("PAY-R14 the bank was asked about %s %d times, want once", card, got)
+					}
+					return a
+				}
+				c.goesTo(utc(time.February, 5, 12, 0))
+				a := gives(stripetest.Poor)
+				a.saysNone(t, "Q1 the first refusal", refusedAgain)
+				saidOnce(t, "Q1 the first refusal", ada, a, refusedOnce)
+				mainOf(a).saysAll(t, "Q1 the first refusal", noTo(stripetest.Poor, 5))
+
+				c.goesTo(utc(time.February, 6, 12, 0))
+				a = plainly(must(t, ada.lands(ada.press(c.fix(ada), sameCard, nil)), http.StatusOK))
+				saidOnce(t, "Q1 the same card a day later", ada, a, refusedAgain)
+				mainOf(a).saysAll(t, "Q1 the same card a day later", noTo(stripetest.Poor, 5))
+
+				c.goesTo(utc(time.February, 7, 12, 0))
+				a = gives(stripetest.Expired)
+				saidOnce(t, "Q1 one more card", ada, a, refusedAgain)
+				mainOf(a).saysAll(t, "Q1 one more card", noTo(stripetest.Expired, 7))
+			})
+		}
+	}
+}
+
+// TestTheDayIsTheOneOnWhichTheBankSaidNo, and not the one on which the service looked: Stripe tries by itself every 46
+// hours, up to four times, and refuses the card of February 6 on February 7. The service was off until February 10.
+func TestTheDayIsTheOneOnWhichTheBankSaidNo(t *testing.T) { // PAY-AC26, PAY-R14, plan.failed.pay, Q1
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		seen, another bool
+		says          []string // each of them is true
+	}{
+		"off since the first refusal was seen": {true, true, []string{noTo(stripetest.Poor, 7)}},
+		"off since before it":                  {false, true, []string{noTo(stripetest.Poor, 7)}},
+		"off, and it was one card all along":   {false, false, []string{noTo(stripetest.Refused, 1), noTo(stripetest.Refused, 7)}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c := aCounter(t, utc(time.January, 22, 12, 0))
+			c.beginsToPay(stripetest.Good, "small")
+			c.paysNextWith(stripetest.Refused)
+			c.itIs(utc(time.February, 1, 12, 0))
+			if tc.seen {
+				mended := c.stripe.Breaks("POST /v1/invoices/*", stripetest.Refuses) // so that Stripe goes on trying
+				c.takesOver()
+				c.settled()
+				mended()
+			}
+			c.itIs(utc(time.February, 6, 12, 0))
+			if tc.another {
+				c.picksUnseen(stripetest.Poor)
+			}
+			c.itIs(utc(time.February, 10, 12, 0))
+			rows, _ := c.inStripe("GET", "charges", "limit", "100")["data"].([]any)
+			last := rows[0].(map[string]any)
+			if at := time.Unix(int64(last["created"].(float64)), 0).UTC(); at.Format(time.DateOnly) != "2027-02-07" || last["status"] != "failed" {
+				t.Fatalf("the last charge is of %s and %v, want a failed one of February 7, or this tests nothing", at, last["status"])
+			}
+			ada := c.forYears(c.ada)
+			for _, when := range []string{"at the first look", "a night later"} {
+				if when == "a night later" {
+					c.goesTo(utc(time.February, 11, 12, 0))
+				} else {
+					c.takesOver()
+					c.settled()
+				}
+				a := c.fix(ada)
+				if !slices.ContainsFunc(tc.says, func(one string) bool { return strings.Contains(a.words, one) }) {
+					t.Errorf("Q1 %s the page says %q, want one of %q", when, sentenceOfTheBank(a), tc.says)
+				}
+			}
+		})
+	}
+}
+
+// sentenceOfTheBank is what a page says that the bank did.
+func sentenceOfTheBank(a answer) string {
+	return regexp.MustCompile(`The bank said no[^.]*\.`).FindString(a.words)
+}
+
+// TestARefusalThatAnOlderBuildWroteHasNoWrongDay: one that knows nothing of the day was put back for a while. It named
+// another card, and left the day of the one before. Until Stripe was asked again no day is said, or the right one.
+func TestARefusalThatAnOlderBuildWroteHasNoWrongDay(t *testing.T) { // PAY-AC26, plan.failed.pay, Q1
+	t.Parallel()
+	c, ada := aFailedOne(t, stripetest.Refused, "small")
+	c.goesTo(utc(time.February, 5, 12, 0))
+	page, back := c.toAnotherCard(ada)
+	c.stripe.Picks(page, stripetest.Poor)
+	mainOf(c.comes(ada, back)).saysAll(t, "Q1 before the older build", noTo(stripetest.Poor, 5))
+
+	c.itIs(utc(time.February, 8, 12, 0))
+	c.picksUnseen(stripetest.Expired)
+	kept, err := c.main.Missing(c.acme)
+	c.must(err)
+	c.stripe.Does("POST", "invoices/"+kept.Invoice+"/pay") // as the older build did
+	way := fmt.Sprint(c.subscription()["default_payment_method"])
+	_, err = c.main.DB().Exec("UPDATE missing_payments SET refused_kind = 'card', refused_brand = 'visa', refused_last4 = ?, method = ?, tried = ? WHERE organization_id = ?",
+		string(stripetest.Expired), way, way, c.acme)
+	c.must(err)
+
+	c.startsAgain(c.asBefore)
+	says := sentenceOfTheBank(c.fix(ada))
+	if right, without := noTo(stripetest.Expired, 8), "The bank said no to Visa ending in 0069."; says != right && says != without {
+		t.Errorf("Q1 after the older build the page says %q, want %q, or no day", says, right)
+	}
+	c.takesOver()
+	c.goesTo(utc(time.February, 8, 14, 0))
+	c.fix(ada).saysAll(t, "Q1 once Stripe was asked", noTo(stripetest.Expired, 8))
 }
 
 // TestBackFromTheCardWithNothingRefused: the bank wasn't asked about a new card, wants a confirmation, or nobody knows
