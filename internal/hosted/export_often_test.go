@@ -215,3 +215,52 @@ func TestTheExportsOfOthersAreTheirOwn(t *testing.T) { // PAY-AC33, phase 3 end 
 	o.as(o.mia)
 	o.givesAll("of Boxworks", hers, filesAtOnce)
 }
+
+// TestAnExportWhoseOrganizationIsDeletedLeavesNoCount: however the file ends, nothing is kept of its try, or
+// it would be there until the program starts anew.
+func TestAnExportWhoseOrganizationIsDeletedLeavesNoCount(t *testing.T) { // PAY-AC33, PAY-AC36, phase 3 end P1
+	t.Parallel()
+	counts := func(o *filing) int {
+		o.exports.mu.Lock()
+		defer o.exports.mu.Unlock()
+		return len(o.exports.back)
+	}
+	isWritten := func(how error) func(o *filing) (ends func()) {
+		return func(o *filing) func() {
+			o.asks()
+			return func() { o.goes <- how }
+		}
+	}
+	for what, begins := range map[string]func(o *filing) (ends func()){
+		"while it is written":               isWritten(nil),
+		"while it is written, and it fails": isWritten(errors.New("a page is damaged")),
+		"while it waits for its turn": func(o *filing) func() {
+			for range exportsAtOnce {
+				o.exports.turns.Take(o.work.Stopping())
+			}
+			o.presses(o.id)
+			return func() {
+				for range exportsAtOnce {
+					o.exports.turns.Give()
+				}
+			}
+		},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			o := newFiling(t)
+			ends := begins(o)
+			if n := counts(o); n != 1 {
+				t.Fatalf("while one is made %d are counted, so this tests nothing", n)
+			}
+			o.must(o.main.DeleteOrganization(o.id, "Acme", o.ada.ID))
+			o.must(o.exports.Drop(o.id))
+			o.must(o.main.OrganizationGone(o.id))
+			ends()
+			o.settled()
+			if n := counts(o); n != 0 {
+				t.Errorf("PAY-AC33 deleted %s, its organization leaves %d counts, want none", what, n)
+			}
+		})
+	}
+}

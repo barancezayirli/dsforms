@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -170,4 +171,63 @@ func TestNobodyElseWaitsWhereStripeHasTooManyQuestions(t *testing.T) { // PAY-R1
 		mended()
 		b.r.catchesUp()
 	})
+}
+
+// TestOneThatIsGoneIsOneHoweverOftenTheNightAsks: Stripe has no such subscription of one organization, and
+// too many questions a step later, about what is owed of a second one. Asked again it is still one that is
+// gone, and no trouble with the account: nobody is told of that, and the second night believes the end.
+func TestOneThatIsGoneIsOneHoweverOftenTheNightAsks(t *testing.T) { // PAY-AC30, PAY-R16, design E24, E25, phase 3 end P2b
+	t.Parallel()
+	const trouble = "Stripe says that it has no such subscription"
+	for what, tc := range map[string]struct {
+		night int // in which of the two Stripe is busy
+		all   bool
+	}{
+		"once in the first night":     {1, false},
+		"all through the first night": {1, true},
+		"once in the second night":    {2, false},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				s, r := opensAt(t, 2, march)
+				customer, first := s.buys(0, "small")
+				s.buys(1, "big")
+				s.hears(r)
+				r.catchesUp()
+				s.at(march.Add(time.Hour))
+				mended := s.stripe.Breaks("POST /v1/refunds", stripetest.Fails)
+				second := s.buysAgain(0, customer, "small")
+				s.unheard()
+				_ = s.lookedAt(r, 0)
+				s.is("PAY-AC32 the second one is", s.status(second), "canceled")
+				s.is("PAY-AC32 and while it can't be given back there are", s.money(customer), "2 taken, 0 back")
+				s.unheard()
+				s.stripe.Forgets(first)
+				for night := 1; night <= 2; night++ {
+					over := func() {}
+					if about := "GET /v1/subscriptions/" + second; night == tc.night && tc.all {
+						over = s.stripe.Breaks(about, stripetest.Busy)
+					} else if night == tc.night {
+						s.stripe.Meets(about, stripetest.Busy) // for the news, which comes first and waits for nothing
+						s.stripe.Meets(about, stripetest.Busy) // for the comparison
+					}
+					took := s.theNight(r)
+					over()
+					if waited := took >= time.Second; waited != (night == tc.night) {
+						t.Fatalf("in night %d the comparison waited and asked again: %v, so this tests nothing", night, waited)
+					}
+					for _, one := range s.written() {
+						if strings.Contains(one, trouble) {
+							t.Errorf("design E25 with one alone that is gone, after night %d whoever runs the service reads:\n%s", night, one)
+						}
+					}
+					s.is(fmt.Sprintf("design E25 gone at Stripe, after night %d it has", night), s.gets(0), []string{onSmall, onStart}[night-1])
+				}
+				s.is("design E25 the other one has", s.gets(1), onBig)
+				mended()
+				r.stops()
+			})
+		})
+	}
 }
