@@ -168,15 +168,6 @@ func TestWhatWasNotTriedFailsTheTest(t *testing.T) { // phase 3 M1
 			_, price := s.Sells("Lake", 0, nil)
 			_ = s.Does("POST", "subscriptions/"+sub, "items[0][price]", price, "proration_behavior", "always_invoice", "payment_behavior", "pending_if_incomplete")
 		}},
-		{"this month alone in a schedule while a month is unpaid", "this month alone", func(s *Stripe, _ string) {
-			_, plan := s.Sells("Lake", 1200, nil)
-			customer, sub := s.Bought("org-b", Good, plan)
-			setting := s.Does("POST", "billing_portal/configurations", "features[payment_method_update][enabled]", "true")["id"].(string)
-			s.Picks(s.Does("POST", "billing_portal/sessions", "customer", customer, "configuration", setting)["url"].(string), Refused)
-			s.Advance(theFirst(time.April).Add(2 * time.Hour))
-			k := s.Does("POST", "subscription_schedules", "from_subscription", sub)
-			s.Does("POST", "subscription_schedules/"+k["id"].(string), thisMonth(k)...)
-		}},
 		{"an end within a later month", "a short one", func(s *Stripe, sub string) {
 			s.Does("POST", "subscriptions/"+sub, "cancel_at", fmt.Sprint(theFirst(time.April).AddDate(0, 0, 9).Unix()))
 			s.Advance(theFirst(time.April))
@@ -585,6 +576,87 @@ func TestANoteIsReplacedInOneStep(t *testing.T) { // PAY-AC14, design E30, phase
 			}
 			if is, k := s.Does("GET", "subscriptions/"+sub), s.Does("GET", "subscription_schedules/"+id); is["status"] != one.status || fmt.Sprint(paid) != one.paid || k["status"] != one.schedule {
 				t.Errorf("in April it is %v with %v paid and the schedule %v, want %s, %s and %s", is["status"], paid, k["status"], one.status, one.paid, one.schedule)
+			}
+		})
+	}
+}
+
+// TestANoteIsReplacedWhileAMonthIsUnpaid, in one step too: the month stays unpaid with its invoice, and once that is paid
+// the next 1st has what was noted last.
+func TestANoteIsReplacedWhileAMonthIsUnpaid(t *testing.T) { // PAY-AC14, PAY-R12, design E30, phase 3 Q7, tried on 2026-12-28
+	t.Parallel()
+	for name, one := range map[string]struct {
+		extra    bool // it pays for one too, and noted is that this one stops, in the place of a smaller plan
+		was, by  string
+		status   string
+		paid     string // of the invoices in May, the newest first
+		schedule string
+	}{
+		"a smaller plan by nothing":  {false, "less", "release", "active", "[1100 1100 1100]", "released"},
+		"a stopped extra by nothing": {true, "less", "release", "active", "[1600 1600 1600]", "released"},
+		"a smaller plan by the end":  {false, "less", "cancel", "canceled", "[1100 1100]", "completed"},
+		"a stopped extra by the end": {true, "less", "cancel", "canceled", "[1600 1600]", "completed"},
+		"the end by nothing":         {false, "end", "release", "active", "[1100 1100 1100]", "released"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := New(t)
+			s.Advance(theFirst(time.March))
+			_, has := s.Sells("Lake", 1100, nil)
+			_, small := s.Sells("Harbour", 700, nil)
+			prices, then := []string{has}, small
+			if one.extra {
+				_, more := s.Sells("Mail", 500, nil)
+				prices, then = append(prices, more), has
+			}
+			customer, sub := s.Bought("org-a", Good, prices...)
+			setting := s.Does("POST", "billing_portal/configurations", "features[payment_method_update][enabled]", "true")["id"].(string)
+			picks := func(card Card) {
+				s.Picks(s.Does("POST", "billing_portal/sessions", "customer", customer, "configuration", setting)["url"].(string), card)
+			}
+			picks(Refused)
+			s.Advance(theFirst(time.April).Add(2 * time.Hour))
+			open := func() any {
+				i := ofIt(s, "invoices", sub)[0].(map[string]any)
+				return fmt.Sprint(i["id"], i["status"], i["amount_due"], i["attempt_count"])
+			}
+			is, was := s.Does("GET", "subscriptions/"+sub), open()
+			if is["status"] != "past_due" {
+				t.Fatalf("a month that is refused has it %v", is["status"])
+			}
+			if one.was == "end" {
+				s.Does("POST", "subscriptions/"+sub, "cancel_at_period_end", "true")
+			}
+			k := s.Does("POST", "subscription_schedules", "from_subscription", sub)
+			id := k["id"].(string)
+			if one.was == "less" {
+				k = s.Does("POST", "subscription_schedules/"+id, phasesTo(k, then)...)
+			}
+			form := thisMonth(k)
+			form[1] = one.by
+			s.Does("POST", "subscription_schedules/"+id, form...)
+			var ends any
+			if one.by == "cancel" {
+				ends = float64(theFirst(time.May).Unix())
+			}
+			k, is = s.Does("GET", "subscription_schedules/"+id), s.Does("GET", "subscriptions/"+sub)
+			if n := len(k["phases"].([]any)); n != 1 || is["status"] != "past_due" || is["cancel_at"] != ends || open() != was {
+				t.Errorf("it has %d phases, is %v, ends at %v and owes %v, want 1, past_due, %v and %v", n, is["status"], is["cancel_at"], open(), ends, was)
+			}
+			if err := s.Pays(ofIt(s, "invoices", sub)[0].(map[string]any)["hosted_invoice_url"].(string), Good); err != nil {
+				t.Fatal(err)
+			}
+			if is := s.Does("GET", "subscriptions/"+sub); is["status"] != "active" {
+				t.Errorf("paid after all it is %v", is["status"])
+			}
+			picks(Good)
+			s.Advance(theFirst(time.May).Add(2 * time.Hour))
+			var paid []any
+			for _, i := range ofIt(s, "invoices", sub) {
+				paid = append(paid, i.(map[string]any)["amount_paid"])
+			}
+			if is, k := s.Does("GET", "subscriptions/"+sub), s.Does("GET", "subscription_schedules/"+id); is["status"] != one.status || fmt.Sprint(paid) != one.paid || k["status"] != one.schedule {
+				t.Errorf("in May it is %v with %v paid and the schedule %v, want %s, %s and %s", is["status"], paid, k["status"], one.status, one.paid, one.schedule)
 			}
 		})
 	}
