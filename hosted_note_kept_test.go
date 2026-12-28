@@ -675,7 +675,7 @@ func TestTheSameIsTakenRightBeforeASecondOne(t *testing.T) { // PAY-AC13, PAY-AC
 							w.next = w.lands
 							w.mu.Unlock()
 						}
-						press := mainOf(plainly(must(t, ada.lands(b.notToStripe("design E4", buys.does(b.counter, ada))), http.StatusOK)))
+						press := plainly(mainOf(must(t, ada.lands(b.notToStripe("design E4", buys.does(b.counter, ada))), http.StatusOK)))
 						if w.next != nil {
 							t.Fatal("it wasn't asked for once more, so this tests nothing")
 						}
