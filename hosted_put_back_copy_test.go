@@ -4,12 +4,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
 )
 
-// TestAPutBackOutOfACopyIsNotDoneAsItWas (for the judge: written by the builder of Q7): the copy has a change that was paid
-// back and is not put back yet, and the owner cancelled after that copy was made. What is in the copy has the prices and the
-// note of then: it is made anew from what Stripe has, so that the cancellation stays and no line of the putting back is left.
+// TestAPutBackOutOfACopyIsNotDoneAsItWas: the copy has a change that was paid back and is not put back yet, and the owner
+// cancelled after that copy was made. What is in the copy has the prices and the note of then: it is made anew from what
+// Stripe has, so that the cancellation stays and no line of the putting back is left.
 func TestAPutBackOutOfACopyIsNotDoneAsItWas(t *testing.T) { // PAY-AC29, PAY-R8, ORG-AC31, design E24, E28, Q7
 	t.Parallel()
 	b := &aBuyer{counter: aPayer(t, midMarch(), "small")}
@@ -22,6 +23,9 @@ func TestAPutBackOutOfACopyIsNotDoneAsItWas(t *testing.T) { // PAY-AC29, PAY-R8,
 	b.paysBack(b.lastInvoice(), 0)
 	b.takesOver()
 	b.settled()
+	if kept, err := b.main.PaidChange(b.acme); err != nil || kept.Kind != service.ChangeBack {
+		t.Fatalf("nothing is being put back, %q and %v, so this tests nothing", kept.Kind, err)
+	}
 	unfinished, _ := b.copiedAsItIs()
 	mended()
 	b.passes(time.Hour)
@@ -36,6 +40,9 @@ func TestAPutBackOutOfACopyIsNotDoneAsItWas(t *testing.T) { // PAY-AC29, PAY-R8,
 		b.takesOver()
 		b.settled()
 		b.is("design E30 out of the copy Stripe has", b.saidThere(), "Small; then nothing")
+		if left := b.inStripe("GET", "invoiceitems", "pending", "true")["data"].([]any); len(left) > 0 {
+			t.Errorf("design E28 out of the copy these lines wait for the next invoice: %v", left)
+		}
 	}
 	b.took(theFirst(13, 0), 0)
 }
