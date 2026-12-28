@@ -158,7 +158,19 @@ func (c *Client) TakeBack(ctx context.Context, key, invoice string) error {
 		}
 		var cents int64 // above zero it takes from the credit
 		if i.Total < 0 {
-			cents = min(-i.Total, max(0, max(0, -customer.Balance)-max(0, -i.StartingBalance)))
+			// What somebody gave by hand since is theirs: what is left of this one's own, at most.
+			var byHand int64
+			for _, one := range ours.all { // the newest first
+				if one.Invoice != nil && one.Invoice.ID == i.ID && one.Metadata[metaOurs] == "" {
+					break // the invoice's own: all further on is from before it
+				}
+				// (type "adjustment" is what somebody writes there,
+				// https://docs.stripe.com/api/customer_balance_transactions/object)
+				if one.Type == stripe.CustomerBalanceTransactionTypeAdjustment && one.Metadata[metaOurs] == "" && one.Amount < 0 {
+					byHand -= one.Amount
+				}
+			}
+			cents = min(-i.Total, max(0, max(0, -customer.Balance)-max(0, -i.StartingBalance)-byHand))
 		} else {
 			cents = -max(0, i.Total-i.AmountPaid)
 		}

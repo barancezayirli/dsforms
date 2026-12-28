@@ -260,6 +260,9 @@ type Payment struct {
 	// Asked is of a change: when it was chosen, as AskedAt gave it, and else when its invoice was
 	// made.
 	Asked time.Time
+	// Made is when Stripe made its invoice: no choice is later than that, and one that is long
+	// before it waited on its way there.
+	Made time.Time
 	// Disputed says that the bank has taken the money back until it is decided, and DisputedAt
 	// since when. One that is won is as if nothing had been.
 	Disputed   bool

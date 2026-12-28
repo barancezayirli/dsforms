@@ -284,13 +284,27 @@ func (c *Client) charged(ctx context.Context, i *stripe.Invoice) (ids, left []st
 	return ids, left, max(sum, 0), from, until, nil
 }
 
-// ourCarried is what lines of our own putting back added to the month that begins at from:
-// prorations from the start of the month before, the moment that PutBack asks with (loose).
-// One that somebody wrote by hand is no proration.
-func ourCarried(lines []*stripe.InvoiceLineItem, from time.Time) (sum int64) {
+// ourCarried is what lines of our own putting back added to this month: prorations from the
+// start of the month before, the moment that PutBack asks with (loose), of a price that the
+// changes of that month took or brought, where one of them went back. Somebody's proration from
+// that very moment in a month where nothing went back is none of them.
+func ourCarried(lines []*stripe.InvoiceLineItem, month pay.Payment, all []pay.Payment) (sum int64) {
+	var ours []string
+	back := false
+	for _, p := range all {
+		if p.Change && p.Until.Equal(month.From) {
+			back = back || wentOrMay(p)
+			ours = append(ours, append(pay.IDs(p.Prices), pay.IDs(p.Left)...)...)
+		}
+	}
+	if !back {
+		return 0
+	}
 	for _, line := range lines {
 		if !carried(line) || !line.Parent.InvoiceItemDetails.Proration || line.Period == nil ||
-			!moment(line.Period.End).Equal(from) || !moment(line.Period.Start).Equal(from.AddDate(0, -1, 0)) {
+			!moment(line.Period.End).Equal(month.From) || !moment(line.Period.Start).Equal(month.From.AddDate(0, -1, 0)) ||
+			line.Pricing == nil || line.Pricing.PriceDetails == nil || line.Pricing.PriceDetails.Price == nil ||
+			!slices.Contains(ours, line.Pricing.PriceDetails.Price.ID) {
 			continue
 		}
 		sum += line.Amount
@@ -301,6 +315,12 @@ func ourCarried(lines []*stripe.InvoiceLineItem, from time.Time) (sum int64) {
 		}
 	}
 	return sum
+}
+
+// wentOrMay says of a change that some of it went back or may have, so that it may have been
+// put back: paid back, disputed, lost, undone, or a change that took nothing (a late one).
+func wentOrMay(p pay.Payment) bool {
+	return p.Change && (pay.Gone(p) || p.Sum.Amount == 0 || p.Lapsed || !p.DisputedAt.IsZero())
 }
 
 // carried says that a line is one that waited for the invoice: what a change left behind, or what
@@ -413,9 +433,7 @@ func (c *Client) subscription(ctx context.Context, id string) (_ pay.Subscriptio
 		return pay.Subscription{}, "", err
 	}
 	// Only where a change went back can lines of putting it back be left.
-	if s.Status == stripe.SubscriptionStatusActive && slices.ContainsFunc(out.Payments, func(p pay.Payment) bool {
-		return p.Change && (pay.Gone(p) || p.Sum.Amount == 0 || p.Lapsed || !p.DisputedAt.IsZero())
-	}) {
+	if s.Status == stripe.SubscriptionStatusActive && slices.ContainsFunc(out.Payments, wentOrMay) {
 		lines, err := c.loose(ctx, s)
 		if err != nil {
 			return pay.Subscription{}, "", failed(ctx, "reading the lines that wait", err)
@@ -544,6 +562,9 @@ func (c *Client) taken(ctx context.Context, invoice string) ([]money, error) {
 type ourMarks struct {
 	beyond map[string]int64
 	undone map[string]time.Time
+	// all is what is written there, the newest first
+	// (https://docs.stripe.com/api/customer_balance_transactions/list).
+	all []*stripe.CustomerBalanceTransaction
 }
 
 // onBalance reads them. (https://docs.stripe.com/api/customer_balance_transactions/list)
@@ -554,7 +575,7 @@ func (c *Client) onBalance(ctx context.Context, customer string) (ourMarks, erro
 	if err != nil {
 		return ourMarks{}, failed(ctx, "reading the balance of a customer", err)
 	}
-	out := ourMarks{map[string]int64{}, map[string]time.Time{}}
+	out := ourMarks{beyond: map[string]int64{}, undone: map[string]time.Time{}, all: all}
 	for _, one := range all {
 		switch one.Metadata[metaOurs] {
 		case metaBeyond:
@@ -602,7 +623,10 @@ func (c *Client) payment(ctx context.Context, have known, i *stripe.Invoice) (pa
 		if i.Parent != nil && i.Parent.SubscriptionDetails != nil {
 			metadata = i.Parent.SubscriptionDetails.Metadata
 		}
-		p.Asked = askedAt(metadata, metaAsked, c.now(), moment(i.Created))
+		// The invoice came of the choice, so one that says a later moment, as of a clock of ours
+		// that was ahead then, says none. Stripe's moment is of whole seconds.
+		p.Made = moment(i.Created)
+		p.Asked = askedAt(metadata, metaAsked, p.Made.Add(time.Second-time.Nanosecond-skew), p.Made)
 	}
 	if i.StatusTransitions != nil {
 		p.At = moment(i.StatusTransitions.PaidAt)
@@ -612,13 +636,6 @@ func (c *Client) payment(ctx context.Context, have known, i *stripe.Invoice) (pa
 		return pay.Payment{}, err
 	}
 	p.From, p.Until, p.Charged = from, until, charged
-	if !p.Change {
-		lines, err := c.lines(ctx, i)
-		if err != nil {
-			return pay.Payment{}, err
-		}
-		p.Carried = ourCarried(lines, from)
-	}
 	p.ByCredit = byCredit(i, charged)
 	if i.Status == stripe.InvoiceStatusDraft {
 		p.Charged = p.ByCredit   // the rest is never asked for
@@ -834,6 +851,7 @@ func (c *Client) returned(ctx context.Context, customer string, each func(*strip
 // one list; each of them costs one request more, which finds its invoice.
 func (c *Client) paid(ctx context.Context, have known, customer, subscription string, ended bool, last []*stripe.Invoice) ([]pay.Payment, error) {
 	var out []pay.Payment
+	bills := map[string]*stripe.Invoice{} // those of out
 	for _, one := range last {
 		if len(out) == payments {
 			continue
@@ -855,7 +873,7 @@ func (c *Client) paid(ctx context.Context, have known, customer, subscription st
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, p)
+		out, bills[p.Invoice] = append(out, p), one
 	}
 	err := c.returned(ctx, customer, func(charge *stripe.Charge, is dispute, i *stripe.Invoice) error {
 		if i.Parent == nil || i.Parent.SubscriptionDetails == nil || i.Parent.SubscriptionDetails.Subscription == nil ||
@@ -868,7 +886,7 @@ func (c *Client) paid(ctx context.Context, have known, customer, subscription st
 			if err != nil {
 				return err
 			}
-			n, out = len(out), append(out, p)
+			n, out, bills[p.Invoice] = len(out), append(out, p), i
 		}
 		out[n].PaidBack.Amount += gone(charge, is)
 		when, ours, err := c.wentBack(ctx, charge, is)
@@ -903,6 +921,16 @@ func (c *Client) paid(ctx context.Context, have known, customer, subscription st
 				out[n].Undone, out[n].WentBack = true, at
 			}
 		}
+	}
+	for n := range out {
+		if out[n].Change {
+			continue
+		}
+		lines, err := c.lines(ctx, bills[out[n].Invoice])
+		if err != nil {
+			return nil, err
+		}
+		out[n].Carried = ourCarried(lines, out[n], out)
 	}
 	for n := range out { // while a part is left it hasn't gone back
 		if !pay.WentBack(out[n]) {

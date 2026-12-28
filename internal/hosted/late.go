@@ -27,7 +27,10 @@ func latePurchase(plans []service.Plan, sub pay.Subscription) (pay.Payment, bool
 		// Done with: marked as undone or given back to the balance, or all that the card paid is
 		// back and the balance paid nothing of it. A part paid back, as of a dispute, is not all.
 		done := late.Undone || late.ToBalance > 0 || late.ByCredit == 0 && late.Sum.Amount > 0 && late.PaidBack.Amount >= late.Sum.Amount
-		if !ofPlan(late) || done || late.Disputed || late.Lapsed {
+		// Only one that was on its way for so long that something else could be bought meanwhile
+		// (stillOnItsWay) can have come late. In doubt it has not: to leave a late one is wrong for
+		// some days, to undo a right one takes away what was paid.
+		if !ofPlan(late) || done || late.Disputed || late.Lapsed || late.Made.Sub(late.Asked) < stillOnItsWay {
 			continue
 		}
 		if slices.ContainsFunc(sub.Payments[i+1:], func(p pay.Payment) bool {
