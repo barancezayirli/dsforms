@@ -112,7 +112,8 @@ func headersRead(t *testing.T) map[string]bool {
 // decides are the headers that say how the rest is read, or who asks: each is typed by itself.
 var decides = []string{"Content-Type", "Origin", "Cookie", "Accept", "Authorization"}
 
-// unreadable are bodies that a reader gives up on, each with how it says it is sent.
+// unreadable are bodies that a reader gives up on, but for the app that has such words for a name alone, each with
+// how it says it is sent.
 var unreadable = map[string][2]string{
 	"a form with a sign that is none":     {urlencoded, "a=%z" + quoteIn},
 	"parts whose head is none":            {"multipart/form-data; boundary=b", "--b\r\n" + quoteIn + "\x1b\r\n\r\nx\r\n--b--\r\n"},
@@ -124,6 +125,7 @@ var unreadable = map[string][2]string{
 	"a program's words that are none":     {"application/json", `{"` + quoteIn + `": ` + quoteIn + `}`},
 	"a program's words of another kind":   {"application/json", `{"client_name": {"zz\"typed": 1}, "redirect_uris": "zz\"typed", "method": "zz\"typed", "jsonrpc": "zz\"typed"}`},
 	"an app with an address that is none": {"application/json", `{"client_name": "zz\"typed\n", "redirect_uris": ["https://zz\"typed.example/x", "zz\"typed:/x"], "grant_types": ["zz\"typed"], "scope": "zz\"typed"}`},
+	"an app that is let register":         {"application/json", `{"client_name": "zz\"typed\u001b[2K\r\nzz-stands-alone", "redirect_uris": ["` + callback + `"]}`},
 }
 
 // TestWhatWasTypedStandsInQuotesInTheLog: every route is called with such words in every header, under every name,
