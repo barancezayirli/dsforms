@@ -218,7 +218,14 @@ test('GRD-R11: every address and every sentence of a payment that failed is come
   await turns('the bank asks');
   await main(page).getByRole('button', { name: /confirm/i }).click();
   await expect(atStripe(page, 'invoice')).toBeVisible();
-  await pays(page);
+  // Back without confirming: the bank has refused no card yet, so the first that it refuses is said without "again".
+  await page.goto(fix);
+  await button(page, other).click();
+  await picks(page, 'is refused');
+  await leaves(page);
+  await says(page, 'The bank said no. Nothing was charged.');
+  await look();
+  await pay();
   await page.goto(hosted.at('Acme', '/admin/plan/payment'));
   await asksStripe(page);
   await page.goto(fix); // with nothing to be put right it leads on
