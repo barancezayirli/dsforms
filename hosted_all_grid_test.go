@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -1059,7 +1060,7 @@ func fewWhole() []aWholeCell {
 
 func wholeTable(t *testing.T, cells []aWholeCell) {
 	t.Helper()
-	for _, one := range besideADeletion(cells) {
+	for _, one := range cells {
 		t.Run(one.called(), func(t *testing.T) {
 			t.Parallel()
 			one.run(t)
@@ -1074,25 +1075,95 @@ func TestWhateverIsChosenOnWhateverStands(t *testing.T) { // PAY-R8, PAY-R12, PA
 	if len(few) < len(allChoices)*4 { // each choice with each kind of trouble
 		t.Errorf("%d cells run, want %d at least", len(few), len(allChoices)*4)
 	}
-	wholeTable(t, few)
+	wholeTable(t, besideADeletion(few))
 }
 
 // wholeRest is the thin table for one of the two: around the 1st, or in March.
 func wholeRest(over bool) []aWholeCell {
 	few := fewWhole()
-	return slices.DeleteFunc(wholeCells(true), func(one aWholeCell) bool {
+	return besideADeletion(slices.DeleteFunc(wholeCells(true), func(one aWholeCell) bool {
 		return one.stands.over != over || slices.Contains(few, one)
-	})
+	}))
 }
 
-// TestSlow_WhateverIsChosenAroundTheFirst is the thin table at the turn of the month, but for those.
-func TestSlow_WhateverIsChosenAroundTheFirst(t *testing.T) { // PAY-R8, PAY-R12, PAY-R13, PAY-R14, PAY-R16, PAY-R21, PAY-AC14, PAY-AC16, PAY-AC25 to PAY-AC29, PAY-AC37, design E7, E18, E22, E30, E32
+// TestEachShareOfATableHasItsTest: the shares of a table have each of its cells once, and none is without a
+// slow test that runs it.
+func TestEachShareOfATableHasItsTest(t *testing.T) { // PAY-R14
 	t.Parallel()
-	wholeTable(t, wholeRest(true))
+	code := ""
+	for _, file := range []string{"hosted_all_grid_test.go", "hosted_failed_grid_test.go"} {
+		is, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		code += string(is)
+	}
+	named := func(name func(n int) string, cells int) (all []string) {
+		for n := range cells {
+			all = append(all, name(n))
+		}
+		return all
+	}
+	missing := func(away bool) []string {
+		all := missingRest(t, away)
+		return named(func(n int) string { return all[n].called() }, len(all))
+	}
+	whole := func(over bool) []string {
+		all := wholeRest(over)
+		return named(func(n int) string { return all[n].called() }, len(all))
+	}
+	for _, one := range []struct {
+		test, runs string
+		cells      []string
+		shares     int
+	}{
+		{"WhileAPaymentIsMissing", "missingTable(t, support.Share(missingRest(t, false), %d, %d))", missing(false), 3},
+		{"WithStripeAwayWhileAPaymentIsMissing", "missingTable(t, support.Share(missingRest(t, true), %d, %d))", missing(true), 3},
+		{"WhateverIsChosenAroundTheFirst", "wholeTable(t, support.Share(wholeRest(true), %d, %d))", whole(true), 2},
+		{"WhateverIsChosenInAMonth", "wholeTable(t, support.Share(wholeRest(false), %d, %d))", whole(false), 3},
+	} {
+		var dealt []string
+		for n := range one.shares {
+			dealt = append(dealt, support.Share(one.cells, n+1, one.shares)...)
+			_, body, _ := strings.Cut(code, fmt.Sprintf("\nfunc TestSlow_%s_%d(t *testing.T) {", one.test, n+1))
+			body, _, _ = strings.Cut(body, "\n}\n")
+			if want := fmt.Sprintf(one.runs, n+1, one.shares); !strings.Contains(body, want) {
+				t.Errorf("TestSlow_%s_%d doesn't run %s", one.test, n+1, want)
+			}
+		}
+		slices.Sort(dealt)
+		if want := slices.Sorted(slices.Values(one.cells)); len(want) < 150 || !slices.Equal(dealt, want) {
+			t.Errorf("the shares of %s have %d cells, want each of its %d once", one.test, len(dealt), len(want))
+		}
+	}
 }
 
-// TestSlow_WhateverIsChosenInAMonth is the rest of it.
-func TestSlow_WhateverIsChosenInAMonth(t *testing.T) { // PAY-R12, PAY-R13, PAY-R14, PAY-R16, PAY-R21, PAY-AC14, PAY-AC16, PAY-AC26 to PAY-AC29, PAY-AC37, design E7, E18, E30, E32
+// The thin table at the turn of the month but for those, in even shares: each has a part of its own on
+// GitHub (.github/workflows/test.yml).
+
+func TestSlow_WhateverIsChosenAroundTheFirst_1(t *testing.T) { // PAY-R8, PAY-R12, PAY-R13, PAY-R14, PAY-R16, PAY-R21, PAY-AC14, PAY-AC16, PAY-AC25 to PAY-AC29, PAY-AC37, design E7, E18, E22, E30, E32
 	t.Parallel()
-	wholeTable(t, wholeRest(false))
+	wholeTable(t, support.Share(wholeRest(true), 1, 2))
+}
+
+func TestSlow_WhateverIsChosenAroundTheFirst_2(t *testing.T) { // PAY-R8, PAY-R12, PAY-R13, PAY-R14, PAY-R16, PAY-R21, PAY-AC14, PAY-AC16, PAY-AC25 to PAY-AC29, PAY-AC37, design E7, E18, E22, E30, E32
+	t.Parallel()
+	wholeTable(t, support.Share(wholeRest(true), 2, 2))
+}
+
+// The rest of it, in March.
+
+func TestSlow_WhateverIsChosenInAMonth_1(t *testing.T) { // PAY-R12, PAY-R13, PAY-R14, PAY-R16, PAY-R21, PAY-AC14, PAY-AC16, PAY-AC26 to PAY-AC29, PAY-AC37, design E7, E18, E30, E32
+	t.Parallel()
+	wholeTable(t, support.Share(wholeRest(false), 1, 3))
+}
+
+func TestSlow_WhateverIsChosenInAMonth_2(t *testing.T) { // PAY-R12, PAY-R13, PAY-R14, PAY-R16, PAY-R21, PAY-AC14, PAY-AC16, PAY-AC26 to PAY-AC29, PAY-AC37, design E7, E18, E30, E32
+	t.Parallel()
+	wholeTable(t, support.Share(wholeRest(false), 2, 3))
+}
+
+func TestSlow_WhateverIsChosenInAMonth_3(t *testing.T) { // PAY-R12, PAY-R13, PAY-R14, PAY-R16, PAY-R21, PAY-AC14, PAY-AC16, PAY-AC26 to PAY-AC29, PAY-AC37, design E7, E18, E30, E32
+	t.Parallel()
+	wholeTable(t, support.Share(wholeRest(false), 3, 3))
 }

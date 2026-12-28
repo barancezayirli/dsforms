@@ -651,14 +651,37 @@ func missingRest(t *testing.T, away bool) []aMissingCell {
 	return slices.DeleteFunc(rest, func(one aMissingCell) bool { return one.away != away })
 }
 
-// TestSlow_WhileAPaymentIsMissing is the rest of it where Stripe is there.
-func TestSlow_WhileAPaymentIsMissing(t *testing.T) { // PAY-R12, PAY-R13, PAY-R14, PAY-AC26 to PAY-AC29, design E11, E22, E30, E32, E33
+// The rest of it where Stripe is there, in even shares: each has a part of its own on GitHub
+// (.github/workflows/test.yml).
+
+func TestSlow_WhileAPaymentIsMissing_1(t *testing.T) { // PAY-R12, PAY-R13, PAY-R14, PAY-AC26 to PAY-AC29, design E11, E22, E30, E32, E33
 	t.Parallel()
-	missingTable(t, missingRest(t, false))
+	missingTable(t, support.Share(missingRest(t, false), 1, 3))
 }
 
-// TestSlow_WithStripeAwayWhileAPaymentIsMissing is the rest of it.
-func TestSlow_WithStripeAwayWhileAPaymentIsMissing(t *testing.T) { // PAY-R12, PAY-R13, PAY-R14, PAY-AC26 to PAY-AC29, design E7, E11, E22, E30, E32
+func TestSlow_WhileAPaymentIsMissing_2(t *testing.T) { // PAY-R12, PAY-R13, PAY-R14, PAY-AC26 to PAY-AC29, design E11, E22, E30, E32, E33
 	t.Parallel()
-	missingTable(t, missingRest(t, true))
+	missingTable(t, support.Share(missingRest(t, false), 2, 3))
+}
+
+func TestSlow_WhileAPaymentIsMissing_3(t *testing.T) { // PAY-R12, PAY-R13, PAY-R14, PAY-AC26 to PAY-AC29, design E11, E22, E30, E32, E33
+	t.Parallel()
+	missingTable(t, support.Share(missingRest(t, false), 3, 3))
+}
+
+// The rest of it where Stripe is away.
+
+func TestSlow_WithStripeAwayWhileAPaymentIsMissing_1(t *testing.T) { // PAY-R12, PAY-R13, PAY-R14, PAY-AC26 to PAY-AC29, design E7, E11, E22, E30, E32
+	t.Parallel()
+	missingTable(t, support.Share(missingRest(t, true), 1, 3))
+}
+
+func TestSlow_WithStripeAwayWhileAPaymentIsMissing_2(t *testing.T) { // PAY-R12, PAY-R13, PAY-R14, PAY-AC26 to PAY-AC29, design E7, E11, E22, E30, E32
+	t.Parallel()
+	missingTable(t, support.Share(missingRest(t, true), 2, 3))
+}
+
+func TestSlow_WithStripeAwayWhileAPaymentIsMissing_3(t *testing.T) { // PAY-R12, PAY-R13, PAY-R14, PAY-AC26 to PAY-AC29, design E7, E11, E22, E30, E32
+	t.Parallel()
+	missingTable(t, support.Share(missingRest(t, true), 3, 3))
 }
