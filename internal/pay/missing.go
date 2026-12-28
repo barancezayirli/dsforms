@@ -62,6 +62,7 @@ type Month struct {
 // months is the one walk over them, and what is asked about them is asked of it. over says that
 // one of them went back whole in its time: from that one on there should have been nothing.
 func months(s Subscription, asked time.Time) (all []Month, over bool) {
+	s = decided(s, asked)
 	for _, p := range slices.Backward(s.Payments) {
 		if !p.Change {
 			all = append(all, Month{Payment: p, Should: p.Prices})
@@ -185,6 +186,7 @@ func replayed(began []Price, changes []Payment, left func(Payment) bool) []Price
 // Undone is what there is by the running month alone, once each change of it that was paid back
 // in full is taken out.
 func Undone(subscription Subscription, asked time.Time) []Price {
+	subscription = decided(subscription, asked)
 	all, _ := months(subscription, asked)
 	month, is := running(subscription, all)
 	if !is {
@@ -196,6 +198,7 @@ func Undone(subscription Subscription, asked time.Time) []Price {
 // Due is what there should be now, also where a change of an earlier month went back in its time
 // and nobody could take it out before Stripe turned the month.
 func Due(subscription Subscription, asked time.Time) []Price {
+	subscription = decided(subscription, asked)
 	all, over := months(subscription, asked)
 	month, is := running(subscription, all)
 	switch {
@@ -264,6 +267,7 @@ func Beyond(p Payment, should []Price) (inAll Money, still bool) {
 // Months are what was paid of a subscription, each with what it should have been for: the months,
 // and the changes that went back and that a credit had paid a part of.
 func Months(subscription Subscription, asked time.Time) []Month {
+	subscription = decided(subscription, asked)
 	all, _ := months(subscription, asked)
 	all = slices.DeleteFunc(all, func(m Month) bool { return m.Invoice == "" })
 	for _, p := range subscription.Payments {

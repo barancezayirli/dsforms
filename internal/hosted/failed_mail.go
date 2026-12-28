@@ -93,7 +93,15 @@ func failedEmail(organization string, what failure, fix string) email {
 	case !what.tries.IsZero():
 		says += "We try again on " + handler.Day(what.tries) + ". "
 	}
-	says += "On " + handler.Day(what.ends) + " " + quoted(organization) + " goes to the " + handler.Unmarked(what.first) + " plan, and nothing is deleted."
+	says += "On " + handler.Day(what.ends) + " "
+	switch gone := what.lapses; {
+	case gone.back != "":
+		says += quoted(organization) + " goes back to the " + gone.back + " plan" + gone.andStops() + ", and nothing is deleted."
+	case len(gone.stops) > 0:
+		says += gone.stopping() + " for " + quoted(organization) + ". The " + gone.stays + " plan stays, and nothing is deleted."
+	default:
+		says += quoted(organization) + " goes to the " + handler.Unmarked(what.first) + " plan, and nothing is deleted."
+	}
 	return written(title, title, says, button, fix, "")
 }
 
@@ -105,6 +113,7 @@ type failure struct {
 	tries             time.Time // when we try again, zero once that is past
 	ends              time.Time
 	first             string // the name of the plan that they go to
+	lapses            lapses // where only a change is disputed, what goes in its place
 }
 
 // refusedSays names how it was paid, where that is known.
@@ -134,6 +143,11 @@ func (b *Background) failureOf(organization string) (f failure, err error) {
 		return f, err
 	}
 	f.disputed, f.confirm, f.card = kept.Disputed, kept.Confirm, kept.Refused
+	if f.disputed {
+		if f.lapses, err = b.lapsesOf(standing.Prices); err != nil {
+			return f, err
+		}
+	}
 	f.noCard = !f.disputed && !f.confirm && standing.Card.Kind == ""
 	f.ends = pay.EndsUnpaid(kept.Since).UTC()
 	if at := pay.TriesAgain(kept.Since); !kept.Seventh && b.now().Before(at) {

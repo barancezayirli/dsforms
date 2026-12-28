@@ -60,6 +60,7 @@ func stands(s Subscription, asked time.Time, has func(Subscription, time.Time) [
 	if s.State != Active && s.State != Late {
 		return out
 	}
+	s = decided(s, asked)
 	if MonthPaidBack(s, asked) {
 		out.State, out.GoneBack = Ended, true
 		return out
@@ -80,7 +81,8 @@ func stands(s Subscription, asked time.Time, has func(Subscription, time.Time) [
 		}
 	}
 	// Money that the bank has taken back is missing too: since the one that is longest.
-	if since := disputedSince(s.Payments); !since.IsZero() && (out.Failed.IsZero() || since.Before(out.Failed)) {
+	since, without, alone := disputeRuns(s, asked)
+	if !since.IsZero() && (out.Failed.IsZero() || since.Before(out.Failed)) {
 		out.State, out.Failed, out.Disputed, out.Invoice, out.Confirm, out.Owed = Late, since, true, "", false, Money{}
 		out.Refused, out.RefusedMethod = Card{}, ""
 	}
@@ -92,7 +94,7 @@ func stands(s Subscription, asked time.Time, has func(Subscription, time.Time) [
 			if !samePrices(s.Next, out.Prices) {
 				out.Next, out.NextAt = s.Next, next
 			}
-			return out
+			return out.marked(without, alone)
 		}
 		out.Prices = s.Next
 	}
@@ -102,6 +104,15 @@ func stands(s Subscription, asked time.Time, has func(Subscription, time.Time) [
 		out.NextAt = end
 	default:
 		out.State, out.Prices, out.Failed, out.Disputed, out.Invoice, out.Confirm, out.Owed = Ended, nil, time.Time{}, false, "", false, Money{}
+	}
+	return out.marked(without, alone)
+}
+
+// marked is out with what goes with a disputed change named, where its two weeks are the ones
+// that run.
+func (out Standing) marked(without []Price, alone bool) Standing {
+	if out.Disputed && alone {
+		out.Prices = lapsing(out.Prices, without)
 	}
 	return out
 }

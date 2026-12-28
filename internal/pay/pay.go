@@ -89,6 +89,11 @@ type Price struct {
 	// use, not for several together, and without a part of a cent. Sum is nothing to rely on
 	// where it isn't.
 	Monthly bool
+	// Lapses says, of a price that is had, that it came by a change whose payment is disputed:
+	// where the bank hasn't decided in time, it goes. For is the product that takes its place
+	// then, "" for none.
+	Lapses bool
+	For    string
 }
 
 // Smallest is the smallest sum of a currency that Stripe takes, by its table

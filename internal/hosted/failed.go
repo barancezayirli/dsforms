@@ -64,7 +64,8 @@ func (b *Background) whatIsMissing(ctx context.Context, organization string, cho
 	if kept.Subscription == "" {
 		return false, b.undoPaidBack(ctx, organization, chosen)
 	}
-	if kept.Subscription != chosen.ID {
+	// Also beside a dispute that goes on: an older one may have run out.
+	if kept.Subscription != chosen.ID || kept.Disputed {
 		undone := b.undoPaidBack(ctx, organization, chosen)
 		defer func() { err = errors.Join(err, undone) }()
 	}
@@ -83,6 +84,11 @@ func (b *Background) whatIsMissing(ctx context.Context, organization string, cho
 		return false, nil
 	}
 	now, ends := b.now(), pay.EndsUnpaid(kept.Since)
+	// Of a change alone nothing ends: the next look reads it as lost, also where the two weeks
+	// ran out between the question to Stripe and here.
+	if kept.Disputed && !pay.MonthDisputed(sub) && !now.Before(ends) {
+		return false, nil
+	}
 	// A card that wasn't tried is tried before anybody is written to: where it pays nobody is, and
 	// else the email is of that card and of what comes now.
 	done, tried, failed := b.tryAgain(ctx, organization, kept, sub)
