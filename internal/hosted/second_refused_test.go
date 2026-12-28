@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
 )
@@ -65,13 +64,7 @@ func TestOneSecondSubscriptionHoldsUpNoOther(t *testing.T) { // PAY-R14, PAY-R16
 					if deleted {
 						stands = "canceled"
 						s.cancels(first) // and the answer is lost
-						s.by(func(m *service.Main) error {
-							is, err := m.Standing(s.ids[0])
-							if err != nil {
-								return err
-							}
-							return m.KeepPaidChange(s.ids[0], service.PaidChange{Key: "zz-cancel", Kind: service.ChangeLess, After: []pay.Price{}, Held: is.Prices, Turn: is.PaidUntil, Subscription: first})
-						})
+						s.choseAnEnd(first)
 						ends()
 						s.at(s.now().Add(time.Minute))
 						s.must(r.deletes(0))
@@ -168,13 +161,7 @@ func TestASecondSubscriptionOfAnotherOrganizationByNowIsLeftAlone(t *testing.T) 
 			if deleted {
 				stands = "canceled"
 				s.cancels(first) // and the answer is lost
-				s.by(func(m *service.Main) error {
-					is, err := m.Standing(s.ids[0])
-					if err != nil {
-						return err
-					}
-					return m.KeepPaidChange(s.ids[0], service.PaidChange{Key: "zz-cancel", Kind: service.ChangeLess, After: []pay.Price{}, Held: is.Prices, Turn: is.PaidUntil, Subscription: first})
-				})
+				s.choseAnEnd(first)
 				ends()
 				s.at(s.now().Add(time.Minute))
 				s.must(r.deletes(0))
