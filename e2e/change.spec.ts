@@ -132,6 +132,33 @@ test('PAY-AC6, plan.choose.unfit: what does not fit can not be chosen, and says 
   await expect(page).toHaveURL(/\/admin\/forms$/);
 });
 
+test('PAY-AC6, plan.choose.unfit: a line between the rows, and each button at the right edge, on a phone under its words', async ({ paying }) => {
+  const page = await paying(undefined, 'Boxworks');
+  await opens(page, 'Start', 'Go down');
+  const all = main(page).getByRole('listitem').filter({ has: page.getByRole('link', { name: /^Open / }) });
+  await expect(all, 'the forms and the users').toHaveCount(2);
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    const is = await all.evaluateAll((rows) => rows.map((row) => {
+      const [box, words, button] = [row, row.querySelector('strong')!.parentElement!, row.querySelector('a')!].map((el) => el.getBoundingClientRect());
+      const [css, card] = [getComputedStyle(row), row.closest('.card')!];
+      const line = (side: 'Top' | 'Bottom') => parseFloat(css[`border${side}Width`]) > 0 && css[`border${side}Style`] !== 'none' && !/, 0\)$|transparent/.test(css[`border${side}Color`]);
+      return {
+        lines: [line('Top'), line('Bottom')],
+        // What the button, and the row with its line, keep free up to the inner edge of the card.
+        toTheEdge: [button!.right, box!.right].map((right) => Math.round(card.getBoundingClientRect().right - parseFloat(getComputedStyle(card).paddingRight) - right)),
+        beside: button!.left >= words!.right - 1 && button!.top < words!.bottom && button!.bottom > words!.top,
+        under: button!.top >= words!.bottom,
+      };
+    }));
+    const phone = width < 600;
+    expect.soft(is.map(({ toTheEdge }) => toTheEdge), `${width} px: the buttons and the lines end at the inner edge of the card`).toEqual([[0, 0], [0, 0]]);
+    expect.soft(is.map(({ beside, under }) => (beside ? 'beside' : under ? 'under' : 'over')), `${width} px: where the buttons stand by the words`).toEqual(phone ? ['under', 'under'] : ['beside', 'beside']);
+    expect.soft([is[0]!.lines[0], is[0]!.lines[1] || is[1]!.lines[0], is[1]!.lines[1]], `${width} px: a line above, between and below`).toEqual([false, true, false]);
+    await fitsAcross(page);
+  }
+});
+
 test('PAY-AC13, PAY-AC14: at 320 px, by the keyboard alone, up, down and kept', async ({ paying }) => {
   const page = await paying({ viewport: { width: 320, height: 640 } });
   await tabsTo(page, /^Upgrade$/);
