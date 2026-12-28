@@ -141,8 +141,8 @@ TEST MODE
 $3.66
 Invoice PDF
 To	Made Up
-From	Baran Cezayirli
-Invoice	#C5SVDL1Z-0158
+From	(the account's name)
+Invoice	#(number)
 	
 View invoice and payment details
 Confirm $3.66 payment
