@@ -326,7 +326,7 @@ func byID(object, called string) route {
 // are others there.
 func (s *Stripe) tell(kind string, o obj) { s.tellFrom(kind, o, nil) }
 
-// tellFrom is news of an object whose settings have changed, with those that it had before.
+// tellFrom is news of an object that has changed, with what it had before of what is other now.
 func (s *Stripe) tellFrom(kind string, o, before obj) {
 	about, _ := s.show(o, nil).(obj)
 	switch o["object"] {
@@ -349,7 +349,7 @@ func (s *Stripe) tellFrom(kind string, o, before obj) {
 	}
 	e := s.make("evt", "event", obj{"type": kind, "api_version": "2024-06-20", "created": s.now.Unix(), "data": obj{"object": about}})
 	if len(before) > 0 {
-		e["data"].(obj)["previous_attributes"] = obj{"metadata": before}
+		e["data"].(obj)["previous_attributes"] = before
 	}
 	body, err := json.MarshalIndent(s.show(e, nil), "", "  ")
 	if err != nil {

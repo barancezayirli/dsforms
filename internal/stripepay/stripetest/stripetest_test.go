@@ -2,12 +2,14 @@ package stripetest
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -769,6 +771,56 @@ func TestAPriceThatIsNotSoldAnyMoreCanBeNoted(t *testing.T) { // PAY-AC4, PAY-AC
 		if is := priceOfIt(s.Does("GET", "subscriptions/"+sub)); is != small {
 			t.Errorf("archived before %v: in the new month it is paid at %v, want the one that was noted", before, is)
 		}
+	}
+}
+
+// TestTheNewsOfASchedule: making or releasing one is news of the subscription, with the schedule that it
+// had before, and a change of its phases is news of the schedule alone. So the real Stripe did on
+// 2026-12-27.
+func TestTheNewsOfASchedule(t *testing.T) { // PAY-R15, PAY-AC14
+	t.Parallel()
+	s := New(t)
+	s.Advance(time.Date(2027, time.March, 20, 12, 0, 0, 0, time.UTC))
+	_, big := s.Sells("Big", 3300, nil)
+	_, small := s.Sells("Small", 1100, nil)
+	_, sub := s.Bought("org-a", Good, big)
+	told := len(s.News())
+	// tells is the news since the last time: one, of this kind and about this one.
+	tells := func(what, kind, about string) (schedule any, before map[string]any) {
+		t.Helper()
+		all := s.News()[told:]
+		told += len(all)
+		if len(all) != 1 || all[0].Kind != kind {
+			t.Fatalf("%s: the news is %+v, want %s alone", what, all, kind)
+		}
+		var e struct {
+			Data struct {
+				Object map[string]any
+				Before map[string]any `json:"previous_attributes"`
+			}
+		}
+		if err := json.Unmarshal(all[0].Body, &e); err != nil {
+			t.Fatal(err)
+		}
+		if e.Data.Object["id"] != about {
+			t.Errorf("%s: the news is about %v, want %s", what, e.Data.Object["id"], about)
+		}
+		return e.Data.Object["schedule"], e.Data.Before
+	}
+	k := s.Does("POST", "subscription_schedules", "from_subscription", sub)
+	id := k["id"].(string)
+	if is, before := tells("made", "customer.subscription.updated", sub); is != id || !reflect.DeepEqual(before, map[string]any{"schedule": nil}) {
+		t.Errorf("made: the subscription has the schedule %v and had %v, want %s and none", is, before, id)
+	}
+	this := k["phases"].([]any)[0].(map[string]any)
+	s.Does("POST", "subscription_schedules/"+id,
+		"phases[0][start_date]", fmt.Sprintf("%.0f", this["start_date"]), "phases[0][end_date]", fmt.Sprintf("%.0f", this["end_date"]), "phases[0][proration_behavior]", "none", "phases[0][items][0][price]", big, "phases[0][items][0][quantity]", "1",
+		"phases[1][proration_behavior]", "none", "phases[1][duration][interval]", "month", "phases[1][duration][interval_count]", "1", "phases[1][items][0][price]", small, "phases[1][items][0][quantity]", "1",
+		"end_behavior", "release")
+	tells("its phases changed", "subscription_schedule.updated", id)
+	s.Does("POST", "subscription_schedules/"+id+"/release")
+	if is, before := tells("released", "customer.subscription.updated", sub); is != nil || !reflect.DeepEqual(before, map[string]any{"schedule": id}) {
+		t.Errorf("released: the subscription has the schedule %v and had %v, want none and %s", is, before, id)
 	}
 }
 

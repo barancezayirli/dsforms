@@ -100,7 +100,7 @@ func (b *buyer) stripeHas() string {
 }
 
 // hasNoted has it noted at Stripe that organization 0 pays for these from the 1st on, or for
-// nothing, and the service has seen it.
+// nothing, and the service has seen it and heard of it.
 func (b *buyer) hasNoted(shorts string) {
 	b.t.Helper()
 	key, subscription := fmt.Sprint("zz-", b.now().UnixNano()), b.standing(0).Subscription
@@ -110,6 +110,7 @@ func (b *buyer) hasNoted(shorts string) {
 		b.must(b.client.ChangeLater(context.Background(), key, subscription, b.priced(strings.Fields(shorts)...)))
 	}
 	b.must(b.r.Look(context.Background(), b.ids[0]))
+	b.hearsAll()
 }
 
 // paid is what was taken of organization 0 so far, in cents.
