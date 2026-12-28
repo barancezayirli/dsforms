@@ -1146,6 +1146,53 @@ func TestAnOlderRequestLandsAfterANewerPurchase(t *testing.T) { // PAY-AC13, PAY
 	}
 }
 
+// TestTheLinesOfAnOlderRequest: the first is for the price from before both, over the time between the two, also where that is
+// 0 cents. The next begins with the newer purchase and names its invoice. When the older one lands makes no difference.
+func TestTheLinesOfAnOlderRequest(t *testing.T) { // PAY-AC13, PAY-R8, phase 3 Q7, tried on 2026-12-28
+	t.Parallel()
+	for _, lands := range []time.Duration{10 * time.Minute, 30 * time.Minute, 3 * time.Hour} {
+		s := New(t)
+		begins := theFirst(time.March)
+		s.Advance(begins)
+		_, small := s.Sells("Lake", 1100, nil)
+		_, big := s.Sells("Lake big", 3900, nil)
+		_, huge := s.Sells("Lake huge", 99000, nil)
+		_, sub := s.Bought("org-a", Good, small)
+		item := s.Does("GET", "subscriptions/"+sub)["items"].(map[string]any)["data"].([]any)[0].(map[string]any)["id"].(string)
+		older := begins.Add(864000 * time.Second)
+		buys := func(price string, from time.Time) map[string]any {
+			t.Helper()
+			if said := s.Does("POST", "subscriptions/"+sub, "items[0][id]", item, "items[0][price]", price, "proration_behavior", "always_invoice",
+				"payment_behavior", "error_if_incomplete", "proration_date", fmt.Sprint(from.Unix())); said["error"] != nil {
+				t.Fatalf("it is refused: %v", said["error"])
+			}
+			return ofIt(s, "invoices", sub)[0].(map[string]any)
+		}
+		s.Advance(older.Add(2 * time.Minute))
+		newer := buys(huge, older.Add(2*time.Minute))["id"]
+		s.Advance(older.Add(lands))
+		i := buys(big, older)
+		var got []string
+		for _, one := range i["lines"].(map[string]any)["data"].([]any) {
+			line := one.(map[string]any)
+			over, of := line["period"].(map[string]any), line["pricing"].(map[string]any)["price_details"].(map[string]any)["price"]
+			at := func(when string) float64 { return over[when].(float64) - float64(begins.Unix()) }
+			got = append(got, fmt.Sprintf("%v for %s, %.0f to %.0f", line["amount"], map[any]string{small: "1100", big: "3900", huge: "99000"}[of], at("start"), at("end")))
+			if of == huge {
+				if credits := line["parent"].(map[string]any)["subscription_item_details"].(map[string]any)["proration_details"].(map[string]any)["credited_items"].(map[string]any)["invoice"]; credits != newer {
+					t.Errorf("landed after %v, the line for 99000 credits the invoice %v, want %v", lands, credits, newer)
+				}
+			}
+		}
+		if want := []string{"0 for 1100, 864000 to 864120", "-67060 for 99000, 864120 to 2678400", "2642 for 3900, 864000 to 2678400"}; !slices.Equal(got, want) {
+			t.Errorf("landed after %v, its lines are %q, want %q", lands, got, want)
+		}
+		if i["total"] != -64418.0 {
+			t.Errorf("landed after %v, it is over %v, want -64418", lands, i["total"])
+		}
+	}
+}
+
 // TestAnOlderRequestIsUndoneAsAWhole: the newer price is put back from the first day of the month without its lines, and what
 // the older one left on the balance is taken from there. Then nothing is owed either way, and the newer one can be paid back
 // like any other.
