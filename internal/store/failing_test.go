@@ -183,6 +183,7 @@ func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 		"Claimed":                 func(w *world) (any, error) { return w.Claimed(time.Now()) },
 		"Steps":                   func(w *world) (any, error) { return w.Steps("f1") },
 		"Runs":                    func(w *world) (any, error) { return w.Runs("s1") },
+		"RunsOf":                  func(w *world) (any, error) { return w.RunsOf("s1") },
 		"DueRuns":                 func(w *world) (any, error) { runs, _, err := w.DueRuns(time.Now(), 0); return runs, err },
 		"NextRun":                 func(w *world) (any, error) { at, _, err := w.NextRun(); return at, err },
 		"OwedEntries":             func(w *world) (any, error) { ids, _, err := w.OwedEntries(0); return ids, err },
