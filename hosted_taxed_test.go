@@ -277,12 +277,15 @@ var replaces = map[string]map[string]struct {
 		"a stopped extra": {(*counter).stopsEmail, "both of the last"}},
 	"a stopped extra": {"nothing": {func(c *counter, v *visitor) { pressing(c.extraAt("mail")+"/keep")(c, v) }, "nothing"}, "the end": {pressing(cancelAt), "the end"},
 		"a smaller plan": {down("small"), "both of the last"}},
+	"both of the last": {"the plan": {pressing(keepAt), "a stopped extra"}, "the end": {pressing(cancelAt), "the end"},
+		"the extra": {func(c *counter, v *visitor) { pressing(c.extraAt("mail")+"/keep")(c, v) }, "a smaller plan"}},
 }
 
 func (c *counter) stopsEmail(v *visitor) { c.t.Helper(); pressing(c.extraAt("mail")+"/stop")(c, v) }
 
 // TestANoteIsReplacedInOneStep: at no moment does Stripe have neither what was noted before nor what takes its place,
-// whichever request is refused, with all after it, and wherever the program is killed. The 1st takes what is noted.
+// whichever request is refused, with all after it, whichever answer is lost, and wherever the program is killed. The 1st
+// takes what is noted, which is what was chosen last wherever Stripe refused nothing and it was written down.
 func TestANoteIsReplacedInOneStep(t *testing.T) { // PAY-AC14, PAY-AC16, PAY-AC25, PAY-AC32, PAY-R8, design E30, E34, Q7
 	t.Parallel()
 	for from, all := range replaces {
@@ -330,19 +333,20 @@ func TestANoteIsReplacedInOneStep(t *testing.T) { // PAY-AC14, PAY-AC16, PAY-AC2
 				c.behind.Round(c.t.Context())
 				c.settled()
 			}
-			lives := func(t *testing.T, nth int) (asked []string) {
+			lives := func(t *testing.T, nth int, refuses bool) (asked []string) {
 				t.Helper()
 				c := makes(t)
-				l := &crossed{nth: nth, refuses: true, after: func(asked string) { either(c, "after "+asked) }}
+				l := &crossed{nth: nth, refuses: refuses, after: func(asked string) { either(c, "after "+asked) }}
 				c.goesThrough(l)
 				one.does(c, c.owner())
 				c.settled()
 				asked = l.all()
 				goesOn(c)
-				if nth == 0 {
+				if nth == 0 || !refuses {
 					c.is("PAY-AC14 taken, Stripe has", c.saidThere(), then.stays)
-				} else if len(asked) < nth {
-					t.Fatalf("only %v were asked, so none of them is refused", asked)
+				}
+				if len(asked) < nth {
+					t.Fatalf("only %v were asked, so nothing goes wrong with one", asked)
 				}
 				l.mu.Lock()
 				l.nth = 0 // it refuses nothing any more
@@ -353,21 +357,30 @@ func TestANoteIsReplacedInOneStep(t *testing.T) { // PAY-AC14, PAY-AC16, PAY-AC2
 			t.Run(from+" by "+to, func(t *testing.T) {
 				t.Parallel()
 				var asked []string
-				t.Run("all are taken", func(t *testing.T) { asked = lives(t, 0) })
+				t.Run("all are taken", func(t *testing.T) { asked = lives(t, 0, true) })
 				if len(asked) == 0 {
 					t.Fatal("Stripe was asked to change nothing, so this tests nothing")
 				}
 				for n := range asked {
 					t.Run(fmt.Sprintf("refused from request %d on", n+1), func(t *testing.T) {
 						t.Parallel()
-						lives(t, n+1)
+						lives(t, n+1, true)
+					})
+					t.Run(fmt.Sprintf("answer %d is lost", n+1), func(t *testing.T) {
+						t.Parallel()
+						lives(t, n+1, false)
 					})
 				}
 				t.Run("killed", func(t *testing.T) {
 					t.Parallel()
 					killedAtEach(t, makes, func(c *counter) { one.does(c, c.owner()) }, func(c *counter) {
 						either(c, "at the kill")
+						kept, err := c.main.PaidChange(c.acme)
+						c.must(err)
 						goesOn(c)
+						if kept.Key != "" { // it was written down, so it is done
+							c.is("PAY-AC32 after the kill Stripe has", c.saidThere(), then.stays)
+						}
 						ends(c)
 					})
 				})
