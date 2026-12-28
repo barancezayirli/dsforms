@@ -184,29 +184,6 @@ func TestCreateFormWebhookFields(t *testing.T) {
 	}
 }
 
-func TestEditFormWebhookFields(t *testing.T) {
-	t.Parallel()
-	s, r := setupAdmin(t)
-	_ = s.CreateForm(store.Form{ID: "f1", Name: "Old", EmailTo: "old@example.com"})
-	form := url.Values{
-		"name":           {"New"},
-		"email_to":       {"new@example.com"},
-		"webhook_url":    {"https://discord.com/api/webhooks/123/abc"},
-		"webhook_format": {"discord"},
-	}
-	w := doAdminRequest(t, s, r, "POST", "/admin/forms/f1/edit", form.Encode())
-	if w.Code != http.StatusFound {
-		t.Errorf("status = %d, want 302", w.Code)
-	}
-	f, _ := s.GetForm("f1")
-	if f.WebhookURL != "https://discord.com/api/webhooks/123/abc" {
-		t.Errorf("WebhookURL = %q", f.WebhookURL)
-	}
-	if f.WebhookFormat != "discord" {
-		t.Errorf("WebhookFormat = %q", f.WebhookFormat)
-	}
-}
-
 func TestCreateFormEmailOptional(t *testing.T) {
 	t.Parallel()
 	s, r := setupAdmin(t)
@@ -372,26 +349,5 @@ func TestCreateFormAcceptsUsableRedirects(t *testing.T) {
 				t.Errorf("status = %d, want 302 — %q is a usable redirect", w.Code, ok)
 			}
 		})
-	}
-}
-
-func TestEditFormRejectsUnusableRedirect(t *testing.T) {
-	t.Parallel()
-	s, r := setupAdmin(t)
-	_ = s.CreateForm(store.Form{ID: "f1", Name: "Test", EmailTo: "t@example.com", Redirect: "https://customer.example/thanks"})
-
-	form := url.Values{"name": {"Test"}, "redirect": {"htp://customer.example/thanks"}}
-	w := doAdminRequest(t, s, r, "POST", "/admin/forms/f1/edit", form.Encode())
-	if w.Code != http.StatusOK {
-		t.Errorf("status = %d, want 200 (re-render with the reason)", w.Code)
-	}
-	// The stored value must be untouched, not half-written.
-	got, err := s.GetForm("f1")
-	if err != nil {
-		t.Fatalf("GetForm: %v", err)
-	}
-	if got.Redirect != "https://customer.example/thanks" {
-		t.Errorf("stored redirect = %q, want the original — a rejected edit must not "+
-			"overwrite the working value", got.Redirect)
 	}
 }

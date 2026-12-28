@@ -101,7 +101,7 @@ func TestAPostLeadsToAPlainAddressOrToThePageOfItsForm(t *testing.T) { // ORG-AC
 			continue // an owner may have a page on any site
 		}
 		for path, form := range map[string]url.Values{
-			"/admin/forms/f1/edit":     {"name": {"Contact"}, "redirect": {to}},
+			"/admin/forms/f1/after":    {"redirect": {to}},
 			"/admin/waitlists/w1/edit": {"name": {"Launch"}, "redirect": {to}},
 		} {
 			if a := owner.post(path, form); a.status != 200 || a.to != "" {

@@ -526,7 +526,7 @@ func TestAnInboxWithoutMessagesLeadsToTheCode(t *testing.T) { // GRD-AC20, forms
 	aForm(t, s, "f1", "Contact")
 	v := admin(t, r)
 	a := must(t, v.get("/admin/forms/f1"), 200)
-	if !strings.Contains(a.words, "No submissions yet") || !slices.Equal(hrefs(a, "Get the snippet"), []string{"/admin/forms/f1/edit"}) {
+	if !strings.Contains(a.words, "No submissions yet") || !slices.Equal(hrefs(a, "Get the snippet"), []string{"/admin/forms/f1/connect"}) {
 		t.Errorf("GRD-AC20 an empty inbox does not lead to the code: %q", mainOf(a).words)
 	}
 	if says := "Paste the snippet into your site"; !strings.Contains(a.words, says) { // planning/design/brief.md

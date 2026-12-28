@@ -569,9 +569,10 @@ func TestEmbedSnippetsCarryTheHoneypot(t *testing.T) {
 			}
 		}
 	}
-	if !found["f"] || !found["w"] {
-		t.Fatalf("found snippets for %v; expected the form's (f) and the waitlist's (w), "+
-			"so the scan is no longer matching them", found)
+	// The form's is on its own section, and is looked at as it is served, under every name
+	// the trap can have: TestTheCodeToCopyFollowsTheFields.
+	if !found["w"] {
+		t.Fatalf("found snippets for %v; expected the waitlist's (w), so the scan is no longer matching them", found)
 	}
 }
 

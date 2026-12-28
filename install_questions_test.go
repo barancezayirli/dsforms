@@ -24,6 +24,10 @@ var beforeLimits = map[string]int{
 	"/admin/forms/{formID}/submissions/{subID}": 7,
 	"/admin/forms/{id}":                         9,
 	"/admin/forms/{id}/edit":                    6,
+	"/admin/forms/{id}/connect":                 8, // T38: what an edit asked, the fields, and the last message
+	"/admin/forms/{id}/fields":                  8, // the same
+	"/admin/forms/{id}/spam":                    6,
+	"/admin/forms/{id}/after":                   6,
 	"/admin/forms/{id}/export":                  4,
 	"/admin/forms/{id}?page":                    9,
 	"/admin/quarantine":                         34,

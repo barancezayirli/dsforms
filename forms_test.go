@@ -259,8 +259,8 @@ func TestAFormMadeWithOnlyANameWorksWithItsExampleCode(t *testing.T) { // GRD-AC
 	if want := "/admin/forms/" + f.ID + "/edit"; made.to != want {
 		t.Fatalf("GRD-AC26 after creating it the browser goes to %q, want its settings, %q", made.to, want)
 	}
-	page := must(t, v.get(made.to), 200)
-	if !strings.Contains(page.words, "POST https://example.com/f/"+f.ID) {
+	page := must(t, v.get("/admin/forms/"+f.ID+"/connect"), 200)
+	if !strings.Contains(page.words, "https://example.com/f/"+f.ID) {
 		t.Errorf("GRD-AC26 the settings do not show the address of the form")
 	}
 
@@ -300,7 +300,7 @@ func TestTheExampleCodeCarriesTheLandingPage(t *testing.T) { // GRD-AC26
 	if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact", Redirect: landing}); err != nil {
 		t.Fatal(err)
 	}
-	page := must(t, admin(t, r).get("/admin/forms/f1/edit"), 200)
+	page := must(t, admin(t, r).get("/admin/forms/f1/connect"), 200)
 	fields, _ := readHTML(example.FindString(page.words))
 	sent := url.Values{"name": {"Jane"}, "email": {"jane@example.com"}, "message": {"Hello"}}
 	for _, el := range fields {
@@ -410,12 +410,18 @@ func TestSettingsThatCantBeSavedKeepWhatWasTyped(t *testing.T) { // GRD-AC26
 			sent := typed()
 			sent.Set("spam_threshold", "4")
 			sent.Set(tt.field, tt.value)
-			a := admin(t, r).post("/admin/forms/f1/edit", sent)
+			at := "/admin/forms/f1/edit"
+			for section, has := range inSections("f1", sent) {
+				if has.Has(tt.field) {
+					at, sent = section, has
+				}
+			}
+			a := admin(t, r).post(at, sent)
 			if a.to != "" {
 				t.Fatalf("GRD-AC26 it sends the browser to %q", a.to)
 			}
 			saysWhy(t, "GRD-AC26 "+tt.name, a, map[string]string{tt.field: tt.says})
-			sameFields(t, "GRD-AC26 still on the page", filled(t, a, "/admin/forms/f1/edit"), kept(sent))
+			sameFields(t, "GRD-AC26 still on the page", filled(t, a, at), kept(sent))
 			if after := onlyForm(t, s); after != before {
 				t.Errorf("GRD-AC26 the form is %+v now, was %+v", after, before)
 			}
@@ -450,12 +456,18 @@ func TestSettingsSavedUnchangedStayTheSame(t *testing.T) { // GRD-AC26 (owner, 2
 			}
 			before := onlyForm(t, s)
 			v := admin(t, r)
-			page := must(t, v.get("/admin/forms/f1/edit"), 200)
-			if a := v.post("/admin/forms/f1/edit", filled(t, page, "/admin/forms/f1/edit")); a.status != 302 {
-				t.Errorf("GRD-AC26 saving answers %d: %.300q", a.status, a.words)
-			}
-			if after := onlyForm(t, s); after != before {
-				t.Errorf("GRD-AC26 opened and saved, the form is\n%+v\nwas\n%+v", after, before)
+			for _, one := range theSections {
+				if one.saves == nil {
+					continue
+				}
+				at := "/admin/forms/f1" + one.path
+				page := must(t, v.get(at), 200)
+				if a := v.post(at, filled(t, page, at)); a.status != 302 {
+					t.Errorf("GRD-AC26 saving %s answers %d: %.300q", one.name, a.status, a.words)
+				}
+				if after := onlyForm(t, s); after != before {
+					t.Errorf("GRD-AC26 %s opened and saved, the form is\n%+v\nwas\n%+v", one.name, after, before)
+				}
 			}
 		})
 	}
@@ -470,21 +482,23 @@ func TestSavedSettingsAreSaidOnce(t *testing.T) { // GRD-AC26, form.settings, sa
 	v := admin(t, r)
 	sent := typed()
 	sent.Set("spam_threshold", "4")
-	a := must(t, v.post("/admin/forms/f1/edit", sent), 302)
+	for at, sent := range inSections("f1", sent) {
+		a := must(t, v.post(at, sent), 302)
+		page := must(t, v.get(a.to), 200)
+		if n := strings.Count(page.words, "Saved."); n != 1 {
+			t.Errorf("GRD-AC26 the page after saving, %s, says \"Saved.\" %d times, want once", a.to, n)
+		}
+		sameFields(t, "GRD-AC26 shown after saving", filled(t, page, at), sent)
+		if again := must(t, v.get(a.to), 200); strings.Contains(again.words, "Saved.") {
+			t.Errorf("GRD-AC26 %s still says \"Saved.\" when it is opened again", a.to)
+		}
+	}
 	want := store.Form{ID: "f1", Name: sent.Get("name"), EmailTo: sent.Get("email_to"), Redirect: sent.Get("redirect"),
-		WebhookURL: sent.Get("webhook_url"), WebhookFormat: "discord", SpamThreshold: 4}
+		WebhookURL: sent.Get("webhook_url"), WebhookFormat: "discord", SpamThreshold: 4, Trap: "_honeypot"}
 	f := onlyForm(t, s)
 	want.CreatedAt = f.CreatedAt
 	if f != want {
 		t.Errorf("GRD-AC26 saved is\n%+v\nwant\n%+v", f, want)
-	}
-	page := must(t, v.get(a.to), 200)
-	if n := strings.Count(page.words, "Saved."); n != 1 {
-		t.Errorf("GRD-AC26 the page after saving, %s, says \"Saved.\" %d times, want once", a.to, n)
-	}
-	sameFields(t, "GRD-AC26 shown after saving", filled(t, page, "/admin/forms/f1/edit"), sent)
-	if again := must(t, v.get(a.to), 200); strings.Contains(again.words, "Saved.") {
-		t.Error("GRD-AC26 it still says \"Saved.\" when the page is opened again")
 	}
 }
 
@@ -500,29 +514,38 @@ func TestSettingsAreNeverSaidToBeSavedWhenTheyAreNot(t *testing.T) { // GRD-AC26
 	sent := typed()
 	sent.Set("spam_threshold", "4")
 	v := admin(t, r)
-	watchQueries(t, s).eachRefused(v, func() answer { return v.post("/admin/forms/f1/edit", sent) }, func(where string, a answer) {
-		if f := onlyForm(t, s); f != before {
-			if a.to == "" { // what was refused may be read beside the save, which then went well and says so
-				t.Fatalf("GRD-AC26 %s: it was saved, and the answer is %d: %+v", where, a.status, f)
+	q := watchQueries(t, s)
+	for at, sent := range inSections("f1", sent) {
+		q.eachRefused(v, func() answer { return v.post(at, sent) }, func(where string, a answer) {
+			if f := onlyForm(t, s); f != before {
+				if a.to == "" { // what was refused may be read beside the save, which then went well and says so
+					t.Fatalf("GRD-AC26 %s: it was saved, and the answer is %d: %+v", where, a.status, f)
+				}
+				if err := s.UpdateForm(before); err != nil {
+					t.Fatal(err)
+				}
+				return
 			}
+			if a.to != "" {
+				t.Errorf("GRD-AC26 %s: nothing was saved, and it goes on to %q", where, a.to)
+				return
+			}
+			if n := strings.Count(a.words, notSaved); n != 1 {
+				t.Errorf("GRD-AC26 %s: %q is there %d times, want once: %d %.200q", where, notSaved, n, a.status, a.body)
+				return
+			}
+			if a.status != 500 {
+				t.Errorf("GRD-AC26 %s: nothing was saved, and the status is %d, want 500", where, a.status)
+			}
+			sameFields(t, "GRD-AC26 "+where, filled(t, a, at), sent)
+		})
+		// The last time none was refused, and it was saved.
+		q.Unwatched(func() {
 			if err := s.UpdateForm(before); err != nil {
 				t.Fatal(err)
 			}
-			return
-		}
-		if a.to != "" {
-			t.Errorf("GRD-AC26 %s: nothing was saved, and it goes on to %q", where, a.to)
-			return
-		}
-		if n := strings.Count(a.words, notSaved); n != 1 {
-			t.Errorf("GRD-AC26 %s: %q is there %d times, want once: %d %.200q", where, notSaved, n, a.status, a.body)
-			return
-		}
-		if a.status != 500 {
-			t.Errorf("GRD-AC26 %s: nothing was saved, and the status is %d, want 500", where, a.status)
-		}
-		sameFields(t, "GRD-AC26 "+where, filled(t, a, "/admin/forms/f1/edit"), sent)
-	})
+		})
+	}
 }
 
 // inTheLook fails unless the answer is the page for what went wrong, or the one
@@ -655,7 +678,7 @@ func TestAChatAddressIsTriedWithoutAScript(t *testing.T) { // GRD-R13, GRD-AC26
 				t.Fatal(err)
 			}
 			v := admin(t, r)
-			page := must(t, v.get("/admin/forms/f1/edit"), 200)
+			page := must(t, v.get("/admin/forms/f1/after"), 200)
 			const try = "/admin/forms/f1/test-webhook"
 			filled(t, page, try) // the page has a form for it, which needs no script
 
@@ -669,7 +692,7 @@ func TestAChatAddressIsTriedWithoutAScript(t *testing.T) { // GRD-R13, GRD-AC26
 			if len(service.sent) != 1 {
 				t.Errorf("GRD-R13 %d messages were sent to try it, want 1", len(service.sent))
 			}
-			if again := must(t, v.get("/admin/forms/f1/edit"), 200); strings.Contains(again.words, tt.says) || len(service.sent) != 1 {
+			if again := must(t, v.get("/admin/forms/f1/after"), 200); strings.Contains(again.words, tt.says) || len(service.sent) != 1 {
 				t.Errorf("GRD-R13 opened again, the settings still say how it went, or it was sent again (%d)", len(service.sent))
 			}
 			if n, err := s.CountAllSubmissions(access.AllForms()); err != nil || n != 0 {

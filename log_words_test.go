@@ -263,8 +263,13 @@ var namesVisitor = map[string]struct {
 func (w *logged) asVisitor(of, header, from string) (said string) {
 	w.t.Helper()
 	one, prefix := namesVisitor[of], map[string]string{"form": "/f/", "waitlist": "/w/"}
+	fields := maps.Clone(one.fields)
+	if filled := fields["_honeypot"]; filled != nil && one.to == "form" { // its trap is typed too
+		delete(fields, "_honeypot")
+		fields[w.ids["own"]["trap"]] = filled
+	}
 	w.once(of, func() {
-		w.sends(http.MethodPost, request{at: prefix[one.to] + w.ids["own"][one.to], fields: one.fields, as: func(r *http.Request) {
+		w.sends(http.MethodPost, request{at: prefix[one.to] + w.ids["own"][one.to], fields: fields, as: func(r *http.Request) {
 			if header == "" {
 				r.RemoteAddr = from
 			} else {

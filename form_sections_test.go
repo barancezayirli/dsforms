@@ -35,6 +35,23 @@ var theSections = []aSection{
 	{"After a submit", "/after", url.Values{"redirect": {"https://new.example/thanks"}, "webhook_url": {"https://new.example/hook"}, "webhook_format": {"discord"}}, []string{"redirect", "webhook_format", "webhook_url"}},
 }
 
+// inSections is what was typed about a form, by the address of the section that saves it.
+func inSections(form string, typed url.Values) map[string]url.Values {
+	out := map[string]url.Values{}
+	for _, one := range theSections {
+		at := "/admin/forms/" + form + one.path
+		for field := range one.saves {
+			if typed.Has(field) {
+				if out[at] == nil {
+					out[at] = url.Values{}
+				}
+				out[at][field] = typed[field]
+			}
+		}
+	}
+	return out
+}
+
 // settled is a form with something of its own in every section.
 func settled(t *testing.T, s *store.Store, id string) {
 	t.Helper()
@@ -111,6 +128,28 @@ func TestTheSettingsOfAFormAreInSections(t *testing.T) { // ACT-AC52, ACT-R12
 		if a := v.get(strings.Replace(path, "/f1/", "/gone/", 1)); a.status != http.StatusNotFound {
 			t.Errorf("ACT-AC52 %s of a form that is not there: %d, want 404", path, a.status)
 		}
+	}
+}
+
+// TestASectionIsWholeOrSaysThatItIsNot: with any query refused, a page has what it had, or says
+// that something is missing.
+func TestASectionIsWholeOrSaysThatItIsNot(t *testing.T) { // ACT-AC52, GRD-D22
+	t.Parallel()
+	r, s := testRouter(t)
+	settled(t, s, "f1")
+	many(t, s, "f1", 3)
+	v := admin(t, r)
+	q := watchQueries(t, s)
+	for _, one := range theSections {
+		at, whole := "/admin/forms/f1"+one.path, ""
+		q.Unwatched(func() { whole = mainOf(must(t, v.get(at), http.StatusOK)).words })
+		q.eachRefused(v, func() answer { return v.get(at) }, func(where string, a answer) {
+			if a.status != http.StatusOK {
+				inTheLook(t, "ACT-AC52 "+where, a, http.StatusInternalServerError, "Something went wrong")
+			} else if !strings.Contains(a.words, notAll) && !cantBeRead.MatchString(a.words) && mainOf(a).words != whole {
+				t.Errorf("GRD-D22 %s: something else stands there, and nothing says that it could not be read: %.400q, was %.400q", where, mainOf(a).words, whole)
+			}
+		})
 	}
 }
 

@@ -342,7 +342,7 @@ func TestTheThresholdIsNamedByItsNumber(t *testing.T) { // ORG-R1, ORG-AC29
 		if !regexp.MustCompile(`(?i)each form can (?:set|have) its own\b`).MatchString(rules.reads()) {
 			t.Errorf("ORG-AC29 the page of the rules does not say that each form can set its own: %.900s", rules.reads())
 		}
-		form := mainOf(ada.at("/forms/zz-acme-f/edit"))
+		form := mainOf(ada.at("/forms/zz-acme-f/spam"))
 		var choices []string
 		for _, label := range strings.Split(form.body, `<label class="field-choice-opt">`)[1:] {
 			label, _, _ = strings.Cut(label, "</label>")

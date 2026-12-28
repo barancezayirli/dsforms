@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -319,9 +320,31 @@ func TestTheSettingsAreShownAsTheyWere(t *testing.T) { // GRD-AC3
 	if len(old.Settings) != 8 { // five forms and three waitlists
 		t.Fatalf("the old version showed %d pages of settings, want 8", len(old.Settings))
 	}
-	for path, was := range old.Settings {
+	pages := map[string]url.Values{}
+	for path, fields := range old.Settings {
+		was := url.Values{}
+		for field, value := range fields {
+			was.Set(field, value)
+		}
+		id, isForm := strings.CutPrefix(path, "/admin/forms/")
+		if !isForm {
+			pages[path] = was
+			continue
+		}
+		// What was one page of a form is in sections now, each field in one of them.
+		sections, placed := inSections(strings.TrimSuffix(id, "/edit"), was), 0
+		maps.Copy(pages, sections)
+		for _, has := range sections {
+			placed += len(has)
+		}
+		if placed != len(was) {
+			t.Errorf("GRD-AC3 %s: %d of its %d settings have a section", path, placed, len(was))
+		}
+	}
+	for path, was := range pages {
 		now := filled(t, must(t, owner.get(path), http.StatusOK), path)
-		for field, value := range was {
+		for field, values := range was {
+			value := values[0]
 			// A browser sends each line of a text field with both marks, and a page may hold either.
 			if got := strings.ReplaceAll(now.Get(field), "\r\n", "\n"); !now.Has(field) || got != strings.ReplaceAll(value, "\r\n", "\n") {
 				t.Errorf("GRD-AC3 %s: %s is %q, was %q", path, field, got, value)
