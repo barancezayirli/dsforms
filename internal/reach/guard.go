@@ -9,6 +9,8 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
+	"regexp"
 	"slices"
 	"syscall"
 	"time"
@@ -74,11 +76,39 @@ func transport() *http.Transport {
 }
 
 // Judge says of an address, as it is saved, whether it may be called: ErrRefused when it is
-// or leads inside. A name that nothing is found for may be saved, since it is judged again
-// at each call.
-func (g Guard) Judge(address string) error { panic("todo") }
+// or leads inside, and ErrNotWeb for what is no address of the web. A name that nothing is
+// found for may be saved, since it is judged again at each call; one that ends in a number
+// is no name, and is refused.
+func (g Guard) Judge(address string) error {
+	u, err := url.Parse(address)
+	if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Hostname() == "" {
+		return ErrNotWeb
+	}
+	if g.Open {
+		return nil
+	}
+	ctx, done := context.WithTimeout(context.Background(), limit)
+	defer done()
+	_, _, err = g.withSystem().judged(ctx, u.Hostname())
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, ErrRefused), errors.Is(err, ErrUnread):
+		return err
+	case numbered.MatchString(u.Hostname()):
+		return ErrRefused
+	}
+	return nil
+}
+
+// numbered is a host that ends in a number, decimal or hexadecimal, as an address written
+// in another way does and a name never does.
+// https://url.spec.whatwg.org/#ends-in-a-number-checker
+var numbered = regexp.MustCompile(`(^|\.)([0-9]+|0[xX][0-9a-fA-F]*)\.?$`)
 
 var (
+	// ErrNotWeb is what is no http or https address with a host.
+	ErrNotWeb = errors.New("this is not an address of the web")
 	// ErrRefused is an address that is not a public one, or is the service's own.
 	ErrRefused = errors.New("the address is not a public one")
 	// ErrUnread is that nobody knows which addresses are this computer's own.
@@ -97,23 +127,9 @@ func (g Guard) dial(ctx context.Context, network, address string) (net.Conn, err
 	if err != nil {
 		return nil, err
 	}
-	here, err := g.here()
+	g, all, err := g.judged(ctx, host)
 	if err != nil {
 		return nil, err
-	}
-	// g is a copy: what is the service's own for this connection alone.
-	g.Own = append(slices.Clip(g.Own), here...)
-	var all []netip.Addr
-	if a, err := netip.ParseAddr(host); err == nil {
-		all = []netip.Addr{a}
-	} else if all, err = g.Lookup(ctx, host); err != nil {
-		return nil, err
-	}
-	if len(all) == 0 {
-		return nil, &net.DNSError{Err: "no address", Name: host, IsNotFound: true}
-	}
-	if slices.ContainsFunc(all, func(a netip.Addr) bool { return !g.allows(a) }) {
-		return nil, ErrRefused
 	}
 
 	end, _ := ctx.Deadline()
@@ -131,6 +147,28 @@ func (g Guard) dial(ctx context.Context, network, address string) (net.Conn, err
 		}
 	}
 	return nil, first
+}
+
+// judged are the addresses of host, every one of which may be called. this is g with this
+// computer's own counted as the service's, for this once.
+func (g Guard) judged(ctx context.Context, host string) (this Guard, all []netip.Addr, err error) {
+	here, err := g.here()
+	if err != nil {
+		return g, nil, err
+	}
+	g.Own = append(slices.Clip(g.Own), here...)
+	if a, err := netip.ParseAddr(host); err == nil {
+		all = []netip.Addr{a}
+	} else if all, err = g.Lookup(ctx, host); err != nil {
+		return g, nil, err
+	}
+	if len(all) == 0 {
+		return g, nil, &net.DNSError{Err: "no address", Name: host, IsNotFound: true}
+	}
+	if slices.ContainsFunc(all, func(a netip.Addr) bool { return !g.allows(a) }) {
+		return g, nil, ErrRefused
+	}
+	return g, all, nil
 }
 
 // here are the addresses of this computer, each as a range of one. Whatever can't be

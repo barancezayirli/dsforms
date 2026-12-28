@@ -6,6 +6,8 @@ package twenty
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/reach"
@@ -29,12 +31,27 @@ type SlowDown struct{ Until time.Time }
 
 func (SlowDown) Error() string { return "Twenty asks to slow down" }
 
+// limit is how long Twenty has to answer one request.
+const limit = 10 * time.Second
+
 // Client calls one Twenty with one key.
-type Client struct{}
+type Client struct {
+	address string
+	key     func() string // a function, so that whatever prints a Client does not print the key
+	open    bool          // an install's
+	now     func() time.Time
+	http    *http.Client
+}
 
 // New is a client for the Twenty at address, "https://crm.example.com", which calls nothing
 // that g does not let through. now is the clock.
-func New(g reach.Guard, address, key string, now func() time.Time) *Client { return &Client{} }
+func New(g reach.Guard, address, key string, now func() time.Time) *Client {
+	h := reach.Client(g)
+	h.Timeout = limit
+	// The key is for the address that was typed, and no other one.
+	h.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &Client{address: address, key: func() string { return key }, open: g.Open, now: now, http: h}
+}
 
 // Rights is what a look at Twenty says of itself and of the key.
 type Rights struct {
@@ -44,7 +61,23 @@ type Rights struct {
 
 // Check asks Twenty whether the key holds and what it may see. It writes nothing, so a missing
 // right to edit shows at the first message.
-func (c *Client) Check(ctx context.Context) (Rights, error) { panic("todo") }
+func (c *Client) Check(ctx context.Context) (Rights, error) {
+	version, err := c.version(ctx)
+	if err != nil {
+		return Rights{}, err
+	}
+	rights := Rights{Version: version}
+	for _, kind := range []kind{people, companies, notes, noteTargets} {
+		_, _, err := c.page(ctx, kind, url.Values{"limit": {"1"}})
+		switch {
+		case errors.Is(err, ErrMayNot):
+			rights.Unread = append(rights.Unread, kind.label)
+		case err != nil:
+			return Rights{}, shown(err)
+		}
+	}
+	return rights, nil
+}
 
 // Field is a field of a person in Twenty.
 type Field struct {
@@ -53,8 +86,14 @@ type Field struct {
 	Type  string // "TEXT", "PHONES"
 }
 
+// phoneType is the Type of a field that takes a phone number; any other is taken as a text.
+const phoneType = "PHONES"
+
 // Fields are the fields of a person that are in use.
-func (c *Client) Fields(ctx context.Context) ([]Field, error) { panic("todo") }
+func (c *Client) Fields(ctx context.Context) ([]Field, error) {
+	fields, err := c.fields(ctx)
+	return fields, shown(err)
+}
 
 // Typed is what a visitor typed into one field of a form.
 type Typed struct {
@@ -83,7 +122,3 @@ type Person struct {
 type Saved struct {
 	Refused []string // the labels of the fields that Twenty can't take, which stand in the note
 }
-
-// Save makes the person or finds them, fills what is empty, and adds the note. It may be called
-// again after any failure: whatever is there already is found again.
-func (c *Client) Save(ctx context.Context, p Person) (Saved, error) { panic("todo") }
