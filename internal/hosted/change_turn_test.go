@@ -1,6 +1,7 @@
 package hosted_test
 
 import (
+	"context"
 	"fmt"
 	"net/url"
 	"strings"
@@ -15,20 +16,24 @@ import (
 // (T24 of phase 3). The driver is in changer_test.go.
 
 // TestInTheFirstHoursNothingElseIsChosen where something was noted: it has begun here, and Stripe
-// still has the month before. That is said also while Stripe is away, by what it had noted.
+// still has the month before. That is said also while Stripe is away, by what it had noted, and also
+// where the service has looked at Stripe in those hours, before that went away.
 func TestInTheFirstHoursNothingElseIsChosen(t *testing.T) { // PAY-AC14, PAY-R9, design E2, E22
 	t.Parallel()
 	for what, one := range map[string]struct{ has, noted, to string }{
 		"a smaller plan":     {"big", "small", "big"},
 		"a stop of an extra": {"big mail", "big", "small"},
 	} {
-		for _, away := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s, Stripe is away %v", what, away), func(t *testing.T) {
+		for _, stripe := range []string{"is there", "is away", "is away after a look"} {
+			t.Run(fmt.Sprintf("%s, Stripe %s", what, stripe), func(t *testing.T) {
 				t.Parallel()
 				whoPays(t, one.has, func(t *testing.T, b *buyer) {
 					b.hasNoted(one.noted)
 					b.itIs(aprilThe(1, 0, 10))
-					if away {
+					if stripe == "is away after a look" {
+						b.must(b.r.Look(context.Background(), b.ids[0]))
+					}
+					if stripe != "is there" {
 						defer b.stripe.Breaks("* *", stripetest.Away)()
 					}
 					for _, at := range []time.Time{aprilThe(1, 0, 10), aprilThe(1, 9, 59)} {

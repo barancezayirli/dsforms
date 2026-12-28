@@ -399,6 +399,10 @@ func TestItsNewsSaysWhatTheNewsOfStripeSaid(t *testing.T) { // PAY-AC31, design 
 			if e["id"] != one.ID || e["type"] != one.Kind {
 				t.Fatalf("it is called %s %s and says %v %v", one.ID, one.Kind, e["id"], e["type"])
 			}
+			before, _ := e["data"].(map[string]any)["previous_attributes"].(map[string]any)
+			if _, is := before["schedule"]; is {
+				continue // none of a schedule is recorded here: TestTheNewsOfASchedule
+			}
 			got[one.Kind] = e
 		}
 	}

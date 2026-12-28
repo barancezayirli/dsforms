@@ -375,6 +375,16 @@ func TestAWishKeepsItsDateThoughTheMendingLastsLonger(t *testing.T) { // PAY-R13
 				x.r.minute()
 				x.cameOnTime(x.r, "T27 K2", w, w.canBeBorne()...)
 			})
+		}
+	}
+}
+
+// TestSlow_AWishKeepsItsDateThoughStoppedInMay is that with nothing running until May 2, and the program
+// killed then, at each request of the mending.
+func TestSlow_AWishKeepsItsDateThoughStoppedInMay(t *testing.T) { // PAY-R13, PAY-AC14, PAY-AC25, PAY-AC29, PAY-AC30, design E9, E28, E30, T27 K2
+	t.Parallel()
+	for name, w := range wishes {
+		for _, where := range overThe1st {
 			if where == all || where == overThe1st[1] && len(w.noted) == 0 {
 				continue // the first is as the one before it, and of the second Stripe itself has ended it
 			}
@@ -388,9 +398,9 @@ func TestAWishKeepsItsDateThoughTheMendingLastsLonger(t *testing.T) { // PAY-R13
 	}
 }
 
-// TestAWishKeepsItsDateThoughNothingRunsUntilMay: the program is killed in the middle of the mending, after
+// TestSlow_AWishKeepsItsDateThoughNothingRunsUntilMay: the program is killed in the middle of the mending, after
 // each request of it, and begins again on May 2.
-func TestAWishKeepsItsDateThoughNothingRunsUntilMay(t *testing.T) { // PAY-AC14, PAY-AC32, PAY-R13, T27 K2
+func TestSlow_AWishKeepsItsDateThoughNothingRunsUntilMay(t *testing.T) { // PAY-AC14, PAY-AC32, PAY-R13, T27 K2
 	t.Parallel()
 	for name, w := range wishes {
 		mends := func(t *testing.T) ready { // on April 9, with nothing in the way

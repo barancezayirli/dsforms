@@ -84,6 +84,72 @@ Run on December 25 with phase-3/J4 merged, 4 minutes at a load of 70 to 100: all
 - `centsIn` reads "$0".
 - `internal/service`: the lists in `failing_test.go` and `deleting_test.go` know what the merge of T21, T22 and T25 brought together.
 
+## Still to be built, each with its smallest red test
+
+M1 to M10 and "With T27" are built (835ed576), and Q1 to Q3 are red. What stood here before is built: a cancellation or a keep that waits for Stripe counts, a cancellation in the first ten hours is so on every page, and what Stripe takes after a deletion goes back once.
+
+| Item | Red test | What should happen |
+|---|---|---|
+| M1 | `./internal/hosted TestASecondSubscriptionIsStillOwedAfterADeletion` | A second subscription that was found before a deletion is ended after it, and what was paid for it goes back, whichever customer it is of |
+| M2 | `./internal/hosted TestWhatACreditPaidAfterADeletionGoesBackToTheBalance` | One email, which says what happened: the card's part went to the card and the credit to the balance |
+| M3 | `./internal/hosted TestWhatIsBoughtAnewHasNoPartInAChoiceThatWaited`, `TestWhoeverBuysIsLookedAtFirstWhereAChoiceWaits` | A choice is of the subscription it was made for. Whoever buys is looked at first |
+| M4 | `./internal/service TestARowThatOnlyWaitsIsNoChoice` | Where nothing waits to be asked, what Stripe has counts |
+| M5 | `./internal/hosted TestWhatIsRefusedAfterADeletionIsLeftByOneEmail` | One email, which says that a part is to be done by hand |
+| M6 | `./internal/hosted TestAPaymentInTheSecondOfADeletionGoesBack` | A payment in the same second as the deletion goes back |
+| M7 | `./internal/service`, the lists and `deleted_test.go` | `DeletedAt` gives the time, and `WasDeleted` goes |
+| M8 | `./internal/hosted TestWhatTheOldPlanOwesOutlivesANewChoice` | What an old subscription owes goes back though something is chosen for the new one, and nothing is asked by hand where nothing is owed |
+| M10 | `./internal/hosted TestOneSecondSubscriptionHoldsUpNoOther` | A second subscription that can't be ended, or whose bill can't be closed, holds up neither the other one nor the one that stands, on a look and in a deletion. A bill that fails only for now is closed later, and one that is refused for good is told of once |
+| Q1 | `./internal/hosted TestASecondSubscriptionOfAnotherOrganizationByNowIsLeftAlone` | One that was noted and is of another organization at Stripe by now is not touched, on a look and in a deletion, and its note goes |
+| Q2 | `./internal/hosted TestWhatIsTakenAfterADeletionIsToldOfThoughTheMonthBeforeWentBack` | What is taken after a deletion goes back and is told of once, also where the month before had gone back |
+| Q3 | `./internal/hosted TestTwoThingsThatAreRefusedOfOneSubscriptionAreBothToldOf` | Whoever runs the service is told once of each thing that is refused, not once for a subscription |
+| With T27 | `./internal/service TestWhatIsWishedBesideAMonthThatIsPutBack`, `. TestThePagesFollowWhatIsWishedBesideAMonthThatIsPutBack` | While a month is put back, `Later` from `NextFrom` on is the wish. Without a date, or of another subscription, what Stripe has counts |
+
+A bigger plan can't be chosen while Stripe takes no refund for the old one: its page asks to try again. Nothing is lost by it, so no test asks for more. A bigger plan whose request never came to Stripe leaves nothing that waits, and is no case of M3.
+
+## The table over all parts
+
+`hosted_all_grid_test.go`. Red: `tdd.sh red -- go test . -run '^TestWhateverIsChosenOnWhateverStands$'`, by M2 in the one cell with a credit.
+
+| Side | What it has |
+|---|---|
+| What is paid | a plan, a plan with email, email alone |
+| How the month stands | paid; unpaid on day 0, 7 and 14, and paid after it or not; disputed, won or lost after it, or lost before it; given back. Around the 1st: April is unpaid; a March that failed on its 1st and is over; the same with Stripe away since the 14th |
+| How they came to it | since February; in March email was added, was added and given back, or was stopped and is over; a bigger plan was given back, or disputed and lost |
+| What was noted | nothing, an end, a smaller plan, the stop of email |
+| What is chosen | bigger, smaller, cancel, keep, add email, stop email, keep email, delete the organization (cancelled first where that is asked) |
+| When | in March, and five moments around April 1; Stripe there, or away until the afternoon |
+
+Any two sides meet in the few cells that always run (53). Two slow tests, `TestSlow_WhateverIsChosenAroundTheFirst` (202) and `TestSlow_WhateverIsChosenInAMonth` (292), have each choice on each of what stands for each of what is paid. What was noted, the moment and Stripe take turns there: all of it multiplied took 25 minutes on GitHub. Where April is taken from somebody who was deleted, a credit that pays a part and a second subscription that is still to be ended take turns beside it (`besideADeletion`), without a cell more. What goes back around the turn is in T27's own table (`internal/hosted/turn_grid_test.go`) and not here.
+
+What must always hold is one list, `holds`, `saysTheWish`, `isGoneAll` and `cameToAll`. What a cell comes to is worked out from the last wish (`aLastWish`) and never from the program.
+
+### What the other two tables left out
+
+- A payment that failed on a 1st, at the next turn: over, or with Stripe away over its end.
+- A smaller plan noted beside a failed month.
+- A month given back that is unpaid, disputed or lost: Stripe refuses that for what is disputed, and the table asks it to. Where the running month is unpaid it is the one before that goes back, which changes nothing.
+
+### My choices
+
+- A plan that was to be kept, and whose month went back unheard: its owner is told once that it couldn't be kept.
+- March, disputed and lost in April, went back in March: the plan is over and April goes back (T27, I4). The table had the older rule until T27 was merged.
+- An end or a cancellation in the first ten hours of a month is so at once on every page, also while Stripe is away.
+- While a month is missing the row of email is not held against anything: nothing was decided for it.
+
+### Gone over against wrong builds
+
+The few cells that always run turn red with each of five: a month that went back is never seen, one before it ends the plan, 30 days for 14, a late wish that is told to nobody, and a deletion that leaves what is at Stripe to the night. Two choices one after the other are in `hosted_change_after_test.go`, and no cell here has them.
+
+## The parts on GitHub
+
+Thirty-four, twenty-one of them slow; 20 jobs run at once, and the browser job begins first. Run 52211150643 (feature/phase-3, T27 merged) had four parts stopped after fifteen minutes. What it was:
+
+- Each request of the pages' driver in `internal/hosted` made accounts of its own, and each went on sweeping every hour for all the months that a test lets go by. A program has one now, which sweeps nothing (`unswept`). What is bought anew over an old mending: 13 seconds of processor time instead of 101.
+- The wishes that are stopped at each request (T27 J1, K2) are slow tests now, in four; the cells without a stop still always run.
+- The tables of the root were 322 of 796 cells far. They are dealt out in even shares (`support.Share`), and `TestEachShareOfATableHasItsTest` holds each cell to one share and each share to a test. Of the grid of the turn the biggest third is in two: what went back, and what was lost at the bank.
+
+Every cell is as it was: 864 of the wishes and 1265 of the root's tables have the same names before and after. A second of processor time here without `-race` is 6 seconds of a part there in `internal/hosted`, and 13 in the root's slow tables. So each part should take seven to nine minutes, and all of it about eighteen. A cell in which a choice waits for Stripe doesn't wait out the minute in which it is asked again (`settledButForStripe`).
+
 ## Still to come, with the tasks that are merged later
 
 - `notHere` in `e2e/every-service-page.spec.ts` has no payment page left (R24). Phone, dark and long foreign names come by the list of pages itself.

@@ -711,6 +711,7 @@ func TestAKeyThatStripeRefusesTakesNothingFromAnybody(t *testing.T) { // PAY-R16
 // isDeleted is an organization that its owner deleted, as T29 will have it: noted in the write.
 func (s *shop) isDeleted(n int) {
 	s.t.Helper()
+	s.at(s.now().Add(time.Minute)) // what was paid until now was paid before it
 	s.by(func(m *service.Main) error { return m.NoteDeleted(s.ids[n]) })
 	s.isGone(n)
 }
@@ -722,7 +723,8 @@ func (s *shop) isGone(n int) {
 }
 
 // TestWhatADeletedOrganizationPaidForIsEnded, by its news or in the night, once, and however many
-// there are. Nothing is paid back by itself, and whoever runs the service is told of each once.
+// there are, and whoever runs the service is told of each once. What was taken after the deletion goes
+// back by itself, and nothing else does.
 func TestWhatADeletedOrganizationPaidForIsEnded(t *testing.T) { // PAY-AC30, PAY-AC36, design E23, review C1
 	t.Parallel()
 	for _, news := range []bool{true, false} {
@@ -740,6 +742,7 @@ func TestWhatADeletedOrganizationPaidForIsEnded(t *testing.T) { // PAY-AC30, PAY
 				for n := range many {
 					s.isDeleted(n)
 				}
+				s.at(s.now().Add(time.Hour))
 				if news {
 					for n := range many {
 						s.changesTo(all[n], "big") // anything
@@ -752,7 +755,10 @@ func TestWhatADeletedOrganizationPaidForIsEnded(t *testing.T) { // PAY-AC30, PAY
 				check := func(when string) {
 					t.Helper()
 					for n, one := range all {
-						want := "active"
+						want, money := "active", "1 taken, 0 back"
+						if n < many && news {
+							money = "2 taken, 1 back"
+						}
 						if n < many {
 							want = "canceled"
 							if asked := s.asks("DELETE /v1/subscriptions/" + one); asked != 1 {
@@ -762,11 +768,9 @@ func TestWhatADeletedOrganizationPaidForIsEnded(t *testing.T) { // PAY-AC30, PAY
 							s.is(fmt.Sprintf("design E23 %s number %d has", when, n), s.gets(n), onSmall)
 						}
 						s.is(fmt.Sprintf("design E23 %s the subscription of number %d is", when, n), s.status(one), want)
-						if is := s.money(customers[n]); !strings.HasSuffix(is, " 0 back") {
-							t.Errorf("design E23 %s of number %d there are %s", when, n, is)
-						}
+						s.is(fmt.Sprintf("design E23 %s of number %d there are", when, n), s.money(customers[n]), money)
 					}
-					// Each once, so that whoever runs the service can give the money back.
+					// Each once, so that whoever runs the service can give the rest back.
 					s.hasWritten("with "+fmt.Sprint(many)+" deleted, "+when, many)
 					for n, one := range all {
 						if told := strings.Count(strings.Join(s.written(), "\n"), one); told != 0 && n >= many || told == 0 && n < many {

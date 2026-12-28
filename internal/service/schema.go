@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/access"
@@ -268,11 +267,11 @@ CREATE TABLE IF NOT EXISTS checkouts (
     back            INTEGER NOT NULL
 );
 
--- What an owner chose to change of what is paid and isn't finished (changes.go), one for an
--- organization. It is written before Stripe is asked. before and after are prices: null where
+-- What an owner chose to change of what is paid and isn't finished (changes.go), one for each
+-- subscription of an organization. It is written before Stripe is asked. before and after are prices: null where
 -- nothing is noted, [] where nothing is paid then. Times are nanoseconds, 0 for none.
 CREATE TABLE IF NOT EXISTS changes (
-    organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
     key             TEXT NOT NULL CHECK (key <> ''),
     kind            TEXT NOT NULL,
     plan            TEXT NOT NULL,
@@ -286,7 +285,8 @@ CREATE TABLE IF NOT EXISTS changes (
     held            TEXT NOT NULL DEFAULT 'null', -- the prices that were paid when it was chosen
     later           TEXT NOT NULL DEFAULT 'null', -- the prices wished from next_from on, as after
     next_from       INTEGER NOT NULL DEFAULT 0, -- the 1st that later is for
-    subscription    TEXT NOT NULL DEFAULT '' -- whose mending it is; '' in older rows: of whichever stands
+    subscription    TEXT NOT NULL DEFAULT '', -- whose choice it is; '' in older rows: of whichever stands
+    PRIMARY KEY (organization_id, subscription)
 );
 
 -- The extras that an owner stopped, by their products (changes.go): a stop is of the
@@ -601,56 +601,14 @@ func migrate(tx *sql.Tx) error {
 	}, nil); err != nil {
 		return err
 	}
+	if err := keyChanges(tx); err != nil {
+		return fmt.Errorf("give each subscription its own change: %w", err)
+	}
 	if err := numberEmails(tx); err != nil {
 		return fmt.Errorf("give the plans their number of emails: %w", err)
 	}
 	if err := makeRules(tx); err != nil {
 		return fmt.Errorf("make the rules: %w", err)
-	}
-	return nil
-}
-
-// givenEmails is how many emails a month a plan from before gets, that had emails of either
-// kind.
-const givenEmails = 1000
-
-// numberEmails puts one number of emails a month in the place of the two switches that plans
-// and exceptions of phase 2 have. An exception that named a switch gets the number by what was
-// left to the organization with it, and one that named none keeps the plan's. It does nothing
-// to a database that has no switches.
-func numberEmails(tx *sql.Tx) error {
-	var switches bool
-	if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM pragma_table_info('plans') WHERE name = 'notices')").Scan(&switches); err != nil {
-		return err
-	}
-	if !switches {
-		return nil
-	}
-	given := strconv.Itoa(givenEmails)
-	for _, statement := range []string{
-		"ALTER TABLE plans ADD COLUMN emails INTEGER NOT NULL DEFAULT 0",
-		"ALTER TABLE exceptions ADD COLUMN emails INTEGER",
-		"UPDATE plans SET emails = " + given + " WHERE notices OR waitlist_mail",
-		"UPDATE exceptions SET emails = (SELECT CASE WHEN COALESCE(exceptions.notices, p.notices) " +
-			"OR COALESCE(exceptions.waitlist_mail, p.waitlist_mail) THEN " + given + " ELSE 0 END " +
-			"FROM organizations o JOIN plans p ON p.id = o.plan WHERE o.id = exceptions.organization_id) " +
-			"WHERE notices IS NOT NULL OR waitlist_mail IS NOT NULL",
-		// It names the switches. makeRules makes it anew.
-		"DROP TRIGGER IF EXISTS plans_to_look_at",
-		"ALTER TABLE plans DROP COLUMN notices",
-		"ALTER TABLE plans DROP COLUMN waitlist_mail",
-		"ALTER TABLE exceptions DROP COLUMN notices",
-		"ALTER TABLE exceptions DROP COLUMN waitlist_mail",
-		// Which emails there are to tell of is checked by the table, so it is made anew with
-		// the rows it had.
-		"ALTER TABLE limit_emails RENAME TO limit_emails_before",
-		tables,
-		"INSERT INTO limit_emails SELECT * FROM limit_emails_before",
-		"DROP TABLE limit_emails_before",
-	} {
-		if _, err := tx.Exec(statement); err != nil {
-			return err
-		}
 	}
 	return nil
 }

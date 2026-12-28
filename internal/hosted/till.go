@@ -89,6 +89,8 @@ type atTill struct {
 	// refusing says that the log has said that news was refused, since the last one that was
 	// taken: who sends false ones writes no line for each.
 	refusing atomic.Bool
+	// noted says that something was noted for the runner since tellNoted last looked.
+	noted atomic.Bool
 
 	// news has one going through Stripe's news of customers wait for the other, and warning
 	// one email about a trouble for the other. Both are channels of one, as turn is.

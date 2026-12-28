@@ -64,7 +64,8 @@ func (b *Background) whatIsMissing(ctx context.Context, organization string, cho
 	if kept.Subscription == "" {
 		return false, b.undoPaidBack(ctx, organization, chosen)
 	}
-	if kept.Subscription != chosen.ID {
+	// Also beside a dispute that goes on: an older one may have run out.
+	if kept.Subscription != chosen.ID || kept.Disputed {
 		undone := b.undoPaidBack(ctx, organization, chosen)
 		defer func() { err = errors.Join(err, undone) }()
 	}
@@ -76,6 +77,9 @@ func (b *Background) whatIsMissing(ctx context.Context, organization string, cho
 			return false, err
 		}
 	}
+	if moved, err := b.another(organization, sub); err != nil || moved {
+		return false, err
+	}
 	if kept.Ending && sub.State == pay.Ended {
 		return true, b.giveBackLate(ctx, organization, kept)
 	}
@@ -83,6 +87,11 @@ func (b *Background) whatIsMissing(ctx context.Context, organization string, cho
 		return false, nil
 	}
 	now, ends := b.now(), pay.EndsUnpaid(kept.Since)
+	// Of a change alone nothing ends: the next look reads it as lost, also where the two weeks
+	// ran out between the question to Stripe and here.
+	if kept.Disputed && !pay.MonthDisputed(sub) && !now.Before(ends) {
+		return false, nil
+	}
 	// A card that wasn't tried is tried before anybody is written to: where it pays nobody is, and
 	// else the email is of that card and of what comes now.
 	done, tried, failed := b.tryAgain(ctx, organization, kept, sub)
@@ -202,6 +211,9 @@ func (b *Background) endUnpaid(ctx context.Context, subscription string) error {
 // Stripe refuses for good is left to whoever runs the service, and the rest is done all the
 // same.
 func (b *Background) giveBackLate(ctx context.Context, organization string, kept service.Missing) error {
+	if moved, err := b.anothers(ctx, organization, kept.Subscription); err != nil || moved {
+		return err
+	}
 	// What a stop left between ending it and closing what is open is closed here.
 	closing := b.endUnpaid(ctx, kept.Subscription)
 	if closing != nil && !refused(closing) {
@@ -217,32 +229,85 @@ func (b *Background) giveBackLate(ctx context.Context, organization string, kept
 	if closing != nil && ended.State != pay.Ended { // the end itself wasn't taken
 		return closing
 	}
-	left := closing != nil
-	for _, p := range ended.Payments {
+	given, err := b.giveBackSince(ctx, organization, kept.Subscription, ended.Payments,
+		func(p pay.Payment) bool { return p.At.After(kept.Since) }, true)
+	if err != nil {
+		return err
+	}
+	if closing != nil {
+		if err := b.leaveBill(organization, ended, billLeftOpen); err != nil {
+			return err
+		}
+	}
+	if err := b.leaveMoney(organization, kept.Subscription, lateLeftOver, given.left); err != nil {
+		return err
+	}
+	return b.o.Main.MissingOver(organization)
+}
+
+// gaveBack is what became of the payments since a moment.
+type gaveBack struct {
+	took bool      // something was taken since
+	back pay.Money // and so much of it is back on the card
+	left []string  // the invoices of which Stripe refuses some for good
+}
+
+// leaveBill tells whoever runs the service that what s still owes could not be closed, by the id
+// of its open invoice.
+func (b *Background) leaveBill(organization string, s pay.Subscription, what string) error {
+	thing := theBill
+	if s.Open != nil {
+		thing += "/" + s.Open.ID
+	}
+	return b.leaveToRunner(organization, s.ID, thing, what)
+}
+
+// leaveMoney notes of each of these invoices that not all of it went back, and what to say of it,
+// and tells whoever runs the service of them together.
+func (b *Background) leaveMoney(organization, subscription, what string, invoices []string) error {
+	for _, invoice := range invoices {
+		if err := b.noteForRunner(organization, subscription, theMoney+"/"+invoice, what); err != nil {
+			return err
+		}
+	}
+	if len(invoices) > 0 {
+		b.tellByHand()
+	}
+	return nil
+}
+
+// giveBackSince gives back the payments of an ended subscription that since picks: asked again,
+// each goes back once. What is disputed is the bank's.
+func (b *Background) giveBackSince(ctx context.Context, organization, subscription string, payments []pay.Payment, since func(pay.Payment) bool, ended bool) (out gaveBack, err error) {
+	defer b.tellNoted() // what is noted as left, of all months at once
+	for _, p := range payments {
 		// What a credit paid of it goes back too, to the balance: it should have asked for nothing.
 		byCredit := p.ByCredit > 0
-		if !p.At.After(kept.Since) || p.Disputed || !byCredit && p.PaidBack.Amount >= p.Sum.Amount {
+		if !since(p) || p.Disputed || !byCredit && p.Sum.Amount <= 0 {
 			continue
 		}
+		out.took = true
+		back := p.PaidBack
 		var err error
-		if byCredit {
-			err = b.giveBackBeyond(ctx, organization, kept.Subscription, p, nil, true)
-		} else {
-			_, err = b.o.Till.PayBack(ctx, "late/"+p.Invoice, p.Invoice)
+		switch {
+		case byCredit:
+			back, err = b.giveBackBeyond(ctx, organization, subscription, p, nil, ended)
+			if err == nil {
+				out.left, err = b.refusedBefore(p, out.left)
+			}
+		case back.Amount < p.Sum.Amount:
+			back, err = b.o.Till.PayBack(ctx, "late/"+p.Invoice, p.Invoice)
 		}
 		switch {
 		case refused(err):
-			left = true
+			out.left = append(out.left, p.Invoice)
 		case err != nil:
-			return err
+			return out, err
+		default: // also where a credit paid all of it, and it went back to the balance alone
+			out.back.Amount, out.back.Currency = out.back.Amount+back.Amount, p.Sum.Currency
 		}
 	}
-	if left {
-		if err := b.leaveToRunner(organization, kept.Subscription, lateLeftOver); err != nil {
-			return err
-		}
-	}
-	return b.o.Main.MissingOver(organization)
+	return out, nil
 }
 
 // isLeaving says that an organization is being deleted, or is gone: nobody finds it any more.
@@ -265,7 +330,11 @@ func (b *Background) endPaidBack(ctx context.Context, organization, subscription
 	}
 	err := b.endUnpaid(ctx, subscription)
 	if refused(err) {
-		if err = b.leaveToRunner(organization, subscription, paidBackLeftOpen); err == nil {
+		s, read := b.o.Till.Subscription(ctx, subscription) // for the id of what stays open
+		if read != nil {
+			return read
+		}
+		if err = b.leaveBill(organization, s, paidBackLeftOpen); err == nil {
 			err = b.o.Main.NoteWarned(endRefused + subscription)
 		}
 	}
@@ -280,6 +349,7 @@ const undone = "undone/"
 // to be put back (finish). By our own standing they have at once what there is without it. What
 // was noted for the 1st stays the wish it was, without that change.
 func (b *Background) undoPaidBack(ctx context.Context, organization string, sub pay.Subscription) error {
+	defer b.tellNoted() // what is noted as left, of all months at once
 	if sub.ID == "" {
 		return nil // there is nothing of theirs
 	}
@@ -296,7 +366,7 @@ func (b *Background) undoPaidBack(ctx context.Context, organization string, sub 
 	ended := sub.State == pay.Ended || len(want) == 0
 	back := func(sub pay.Subscription) error {
 		for _, m := range pay.Months(sub, b.now()) {
-			if err := b.giveBackBeyond(ctx, organization, sub.ID, m.Payment, m.Should, ended); err != nil {
+			if _, err := b.giveBackBeyond(ctx, organization, sub.ID, m.Payment, m.Should, ended); err != nil {
 				return err
 			}
 		}
@@ -347,51 +417,70 @@ func (b *Background) undoPaidBack(ctx context.Context, organization string, sub 
 	if !since.IsZero() {
 		turn = since
 	}
-	noted := service.PaidChange{
+	next := service.PaidChange{
 		Key:  undone + sub.ID + "/" + strconv.FormatInt(sub.PaidUntil.Unix(), 10) + "/" + strings.Join(sorted(priceIDs(want)), "+"),
 		Kind: service.ChangeBack, Prices: want, Later: after, NextFrom: sub.PaidUntil.Truncate(time.Second), Held: sub.Prices,
 		Turn: turn.Truncate(time.Second), Subscription: sub.ID,
 	}
-	if err := b.handsOn(organization, kept, sub.ID); err != nil {
-		return err
-	}
-	if err := b.o.Main.KeepPaidChange(organization, noted); err != nil {
+	if err := b.o.Main.KeepPaidChange(organization, next); err != nil {
 		return err
 	}
 	// Said at once: Stripe may be away from here until past the day that the wish is for.
-	return b.o.Main.Settle(organization, waited(pay.StandsDue(sub, b.now()), noted))
+	return b.settleDue(organization, sub, next, b.now())
+}
+
+// refusedBeyond, with the id of an invoice, is of one whose sum beyond Stripe refuses to give back.
+const refusedBeyond = "beyond refused/"
+
+// refusedBefore is left, with this payment where giveBackBeyond has left it to whoever runs the
+// service.
+func (b *Background) refusedBefore(p pay.Payment, left []string) ([]string, error) {
+	told, err := b.o.Main.Warned(refusedBeyond + p.Invoice)
+	if told {
+		left = append(left, p.Invoice)
+	}
+	return left, err
 }
 
 // giveBackBeyond has what a month was charged beyond these be back: asked twice, it goes back
 // once. What Stripe refuses for good is left to whoever runs the service. So is what of an ended
-// plan is on the customer's balance, where no month is left for it to come off.
-func (b *Background) giveBackBeyond(ctx context.Context, organization, subscription string, p pay.Payment, should []pay.Price, ended bool) error {
+// plan is on the customer's balance, where no month is left for it to come off. What is left is
+// only noted here: who calls sends it with tellByHand, once all of a run is noted.
+func (b *Background) giveBackBeyond(ctx context.Context, organization, subscription string, p pay.Payment, should []pay.Price, ended bool) (back pay.Money, _ error) {
 	inAll, still := pay.Beyond(p, should)
+	back = p.PaidBack
 	// toldOnce has whoever runs the service told of this about the payment, once.
-	toldOnce := func(about, what string) error {
+	toldOnce := func(about, thing, what string) error {
 		if told, err := b.o.Main.Warned(about + p.Invoice); err != nil || told {
 			return err
 		}
-		if err := b.leaveToRunner(organization, subscription, what); err != nil {
+		if err := b.noteForRunner(organization, subscription, thing+"/"+p.Invoice, what); err != nil {
 			return err
 		}
 		return b.o.Main.NoteWarned(about + p.Invoice)
 	}
 	if still {
-		const refusedIt = "beyond refused/"
-		if told, err := b.o.Main.Warned(refusedIt + p.Invoice); err != nil || told {
-			return err
+		if told, err := b.o.Main.Warned(refusedBeyond + p.Invoice); err != nil || told {
+			return back, err
 		}
-		_, err := b.o.Till.PayBackPart(ctx, "turned/"+p.Invoice, p.Invoice, inAll)
+		answered, err := b.o.Till.PayBackPart(ctx, "turned/"+p.Invoice, p.Invoice, inAll)
 		if refused(err) {
-			return toldOnce(refusedIt, lateLeftOver)
+			what := chargedTooHigh
+			switch {
+			case ended:
+				what = lateLeftOver
+			case p.ByCredit > 0:
+				what = creditTooHigh
+			}
+			return back, toldOnce(refusedBeyond, theMoney, what)
 		}
 		if err != nil {
-			return err
+			return back, err
 		}
+		back = answered
 	}
 	if ended && (p.ToBalance > 0 || still && inAll.Amount > p.Sum.Amount) {
-		return toldOnce("balance left/", creditLeft)
+		return back, toldOnce("balance left/", theCredit, creditLeft)
 	}
-	return nil
+	return back, nil
 }

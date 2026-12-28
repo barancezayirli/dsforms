@@ -89,6 +89,14 @@ type Price struct {
 	// use, not for several together, and without a part of a cent. Sum is nothing to rely on
 	// where it isn't.
 	Monthly bool
+	// Lapses says, of a price that is had, that it came by a change whose payment is disputed:
+	// where the bank hasn't decided in time, it goes. For is the product that takes its place
+	// then, "" for none.
+	Lapses bool
+	For    string
+	// DisputedPaid is when the payment was made that is disputed, in seconds, on every price of
+	// whoever has such a dispute running.
+	DisputedPaid int64 `json:",omitempty"`
 }
 
 // Smallest is the smallest sum of a currency that Stripe takes, by its table
@@ -173,12 +181,19 @@ type Payment struct {
 	// was beyond. It is not in PaidBack, which is of the card.
 	ToBalance int64
 	PaidBack  Money // also what the bank took back for good: all of it once a dispute is lost
+	// Lapsed says of a change that it counts as lost since its dispute wasn't decided in time,
+	// though no money has gone back by that: it is out of what they have, and nothing of it is to
+	// be given back. It is set by this package alone, never read from Stripe.
+	Lapsed bool
 	// WentBack is when all of it had gone back, as Stripe says. It is zero where a part is left.
 	WentBack time.Time
 	// Disputed says that the bank has taken the money back until it is decided, and DisputedAt
 	// since when. One that is won is as if nothing had been.
 	Disputed   bool
 	DisputedAt time.Time
+	// WonTaken and WonBack are of a dispute that was won: when the bank had taken the money and
+	// when it came back. Of several it is the one for which that lasted longest.
+	WonTaken, WonBack time.Time
 }
 
 // Invoice is one sum that Stripe has asked for.

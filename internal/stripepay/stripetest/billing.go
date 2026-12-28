@@ -271,12 +271,7 @@ func (s *Stripe) charges(i, card obj, present bool) outcome {
 	s.tell("payment_intent.succeeded", pay)
 	s.isPaid(i, sub)
 	if with == Disputed {
-		charge["disputed"] = true
-		// The sum is not the one that was paid: it went to another currency and back.
-		d := s.make("du", "dispute", obj{"amount": int64(math.Round(float64(due) * 0.96)), "created": s.unix(), "status": "needs_response", "reason": "fraudulent", "charge": charge["id"], "payment_intent": pay["id"], "currency": currency,
-			"evidence_details": obj{"due_by": s.now.AddDate(0, 0, 9).Unix()}})
-		d["balance_transactions"] = s.takes(d)
-		s.tell("charge.dispute.created", d)
+		s.dispute(charge)
 	}
 	return paid
 }
@@ -577,7 +572,11 @@ func (s *Stripe) settleDispute(id, how string) (any, *refusal) {
 	case isInquiry(how): // it was one all along, and has taken nothing
 		d["balance_transactions"] = []obj{}
 	case was: // the bank takes the money now, and the dispute is as old as the inquiry
-		d["balance_transactions"] = s.takes(d)
+		d["balance_transactions"] = []obj{s.movement(d, -1, "dispute")}
+	}
+	// It comes back as a second movement, at the moment at which it is won, and the first stays.
+	if moved, _ := d["balance_transactions"].([]obj); how == "won" && len(moved) == 1 {
+		d["balance_transactions"] = append(slices.Clone(moved), s.movement(d, 1, "dispute_reversal"))
 	}
 	d["status"] = how
 	if how == "won" || how == "lost" || how == "warning_closed" {
@@ -592,10 +591,34 @@ func (s *Stripe) settleDispute(id, how string) (any, *refusal) {
 // no money has moved. So the real Stripe answered on 2026-12-25.
 func isInquiry(status string) bool { return strings.HasPrefix(status, "warning_") }
 
-// takes is the money that a dispute takes back, and when.
-func (s *Stripe) takes(d obj) []obj {
+// movement is the money of a dispute that goes to the bank (-1) or comes back (1), and when. So the real
+// Stripe answered on 2026-12-27.
+func (s *Stripe) movement(d obj, way int64, category string) obj {
 	s.made++
-	return []obj{{"id": fmt.Sprintf("txn_%014d", s.made), "object": "balance_transaction", "amount": -whole(d["amount"]), "created": s.unix(), "currency": d["currency"], "type": "adjustment", "reporting_category": "dispute"}}
+	return obj{"id": fmt.Sprintf("txn_%014d", s.made), "object": "balance_transaction", "amount": way * whole(d["amount"]), "created": s.unix(), "currency": d["currency"], "type": "adjustment", "reporting_category": category}
+}
+
+// dispute is opened over a payment now, for what there still is of it. The sum is not the one that was
+// paid: it went to another currency and back.
+func (s *Stripe) dispute(charge obj) {
+	charge["disputed"] = true
+	left := whole(charge["amount"]) - whole(charge["amount_refunded"])
+	d := s.make("du", "dispute", obj{"amount": int64(math.Round(float64(left) * 0.96)), "created": s.unix(), "status": "needs_response", "reason": "fraudulent", "charge": charge["id"], "payment_intent": charge["payment_intent"], "currency": charge["currency"],
+		"evidence_details": obj{"due_by": s.now.AddDate(0, 0, 9).Unix()}})
+	d["balance_transactions"] = []obj{s.movement(d, -1, "dispute")}
+	s.tell("charge.dispute.created", d)
+}
+
+// Disputes is somebody who goes to their bank now over a payment of before, by the id of its charge.
+func (s *Stripe) Disputes(charge string) {
+	s.t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	is := s.objects[charge]
+	if is == nil || is["object"] != "charge" || is["paid"] != true || is["disputed"] == true {
+		s.t.Fatalf("stripetest: %q is no payment that can be disputed", charge)
+	}
+	s.dispute(is)
 }
 
 // Decides is what the bank says of the last disputed payment of a customer: the status that the
@@ -603,14 +626,25 @@ func (s *Stripe) takes(d obj) []obj {
 // that is only an inquiry.
 func (s *Stripe) Decides(customer, status string) {
 	s.t.Helper()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	all := s.all("dispute", func(d obj) bool {
+	s.decides(customer, status, func(d obj) bool {
 		charge := s.objects[text(d["charge"])]
 		return charge != nil && charge["customer"] == customer
 	})
+}
+
+// DecidesOf is what the bank says of the dispute over one payment, by the id of its charge.
+func (s *Stripe) DecidesOf(charge, status string) {
+	s.t.Helper()
+	s.decides(charge, status, func(d obj) bool { return d["charge"] == charge })
+}
+
+func (s *Stripe) decides(whose, status string, is func(d obj) bool) {
+	s.t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	all := s.all("dispute", is)
 	if len(all) == 0 {
-		s.t.Fatalf("stripetest: no payment of %q is disputed", customer)
+		s.t.Fatalf("stripetest: no payment of %q is disputed", whose)
 	}
 	if _, no := s.settleDispute(text(all[len(all)-1]["id"]), status); no != nil {
 		s.t.Fatalf("stripetest: %v", no)

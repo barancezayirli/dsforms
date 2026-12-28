@@ -400,7 +400,12 @@ Produces: nothing
 - PAY-AC27: the service stops between ending the subscription, closing the invoice and noting the first plan → the next start does what is missing, and nothing is charged (R14)
 - PAY-AC29: the running month is paid back in full, at once or in two parts; only a part of it is → the plan ends at once and the 1st charges nothing; nothing changes (AC29, default for two parts)
 - PAY-AC29: an earlier month is paid back; only a change in the middle of this month is → nothing changes; the organization has what it paid for before that change (default, design E28)
-- PAY-R13: a payment is disputed, and the dispute is won, or lost → as a failed payment until then; as it was; as paid back (D10; PAY-D10)
+- PAY-R13: the payment of a month is disputed, and the dispute is won, or lost → as a failed payment until then; as it was; as paid back (D10; PAY-D10)
+- PAY-D10: only the payment for an extra or a bigger plan within the month is disputed, and not decided 14 days later → all works until then; then that change alone goes, as if lost at that moment, and what was there before it stays (owner, 2026-12-27; design E28, E32)
+- PAY-D10: the same with the 1st in between, with Stripe away on the 14th day, with a stop at any step, with another change after it, with something noted for the 1st → each month costs what they have, the other change stays, and what was noted comes (default; design E30)
+- PAY-D10: a month and a change of it are both disputed → by the month's own 14 days, then the first plan (default)
+- PAY-D10: it is won, or lost, after the 14 days → nothing changes; the owner can add it again (default; design E32)
+- PAY-D10: the notice, the page and the email of a disputed change → they name the extra that stops or the plan that they go back to, with the day, and the first plan only where they do go to it (default; design E32)
 - PAY-AC41: the email about a failed payment, in light, in dark and as plain text → as drawn, with the days counted from the real one (`email.account` failed)
 - PAY-R12: held by the cases of PAY-AC26, PAY-AC27, PAY-AC28, PAY-AC41
 

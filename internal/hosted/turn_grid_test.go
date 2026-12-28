@@ -715,7 +715,7 @@ func TestEachMonthIsPaidOnceWhateverWentBackAroundItsTurn(t *testing.T) { // PAY
 
 func fewTurns() []aTurnCell { return support.InPairs(turnCells(), aTurnCell.kinds) }
 
-// The rest of it, which is all but the few, is in three tests, since each has a part of its own on
+// The rest of it, which is all but the few, is in four tests, since each has a part of its own on
 // GitHub (.github/workflows/test.yml).
 
 func TestSlow_AMonthIsPaidOnceWhateverWentBackAfterBigOrNothing(t *testing.T) { // PAY-AC29, PAY-R12, PAY-R13, design E22, E28, E32, T27 I1, I2, I4
@@ -725,7 +725,12 @@ func TestSlow_AMonthIsPaidOnceWhateverWentBackAfterBigOrNothing(t *testing.T) { 
 
 func TestSlow_EachMonthIsPaidOnceWhateverWentBackAfterEmailWasAdded(t *testing.T) { // PAY-AC29, PAY-R12, PAY-R13, design E22, E28, E32, T27 I1, I2, I4
 	t.Parallel()
-	restOfTurns(t, 1105, func(c aTurnCell) bool { return !c.mail && c.addedMailFirst() })
+	restOfTurns(t, 612, func(c aTurnCell) bool { return !c.mail && c.addedMailFirst() && !c.lost })
+}
+
+func TestSlow_EachMonthIsPaidOnceWhateverWasLostAfterEmailWasAdded(t *testing.T) { // PAY-AC29, PAY-R12, PAY-R13, design E22, E28, E32, T27 I1, I2, I4
+	t.Parallel()
+	restOfTurns(t, 493, func(c aTurnCell) bool { return !c.mail && c.addedMailFirst() && c.lost })
 }
 
 func TestSlow_EveryMonthIsPaidOnceWhateverWentBackWhereEmailWasThere(t *testing.T) { // PAY-AC29, PAY-R12, PAY-R13, design E22, E28, E32, T27 I1, I2, I4
@@ -735,12 +740,12 @@ func TestSlow_EveryMonthIsPaidOnceWhateverWentBackWhereEmailWasThere(t *testing.
 
 func (c aTurnCell) addedMailFirst() bool { return strings.HasPrefix(c.steps+",", addsMail+",") }
 
-// restOfTurns plays those of a part. It has so many with the few, and the three have all.
+// restOfTurns plays those of a part. It has so many with the few, and the four have all.
 func restOfTurns(t *testing.T, want int, isIn func(aTurnCell) bool) {
 	t.Helper()
 	all, few := turnCells(), fewTurns()
-	if len(all) != 986+1105+884 {
-		t.Errorf("the table has %d cells, and the three parts of it %d", len(all), 986+1105+884)
+	if len(all) != 986+612+493+884 {
+		t.Errorf("the table has %d cells, and the four parts of it %d", len(all), 986+612+493+884)
 	}
 	all = slices.DeleteFunc(all, func(c aTurnCell) bool { return !isIn(c) })
 	if len(all) != want {

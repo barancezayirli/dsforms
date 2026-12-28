@@ -12,8 +12,15 @@ func TriesAgain(since time.Time) time.Time { return since.Add(7 * 24 * time.Hour
 // EndsUnpaid is described with TriesAgain.
 func EndsUnpaid(since time.Time) time.Time { return since.Add(14 * 24 * time.Hour) }
 
-// WentBack says that all of a payment went back. One of nothing is never gone.
-func WentBack(p Payment) bool { return p.Sum.Amount > 0 && p.PaidBack.Amount >= p.Sum.Amount }
+// WentBack says that all of a payment went back, or counts as gone since it lapsed. One of
+// nothing is never gone.
+func WentBack(p Payment) bool { return p.Lapsed || allBack(p) }
+
+// allBack says that the money itself has gone back, all of it.
+func allBack(p Payment) bool { return p.Sum.Amount > 0 && p.PaidBack.Amount >= p.Sum.Amount }
+
+// oursStill says of a change that lapsed that its money hasn't gone back.
+func oursStill(p Payment) bool { return p.Lapsed && !allBack(p) }
 
 // wentInTime says that all of a payment went back while its days were still running: by when the money
 // went back, and not by when somebody looks. Where Stripe says not when, it is by then.
@@ -62,6 +69,7 @@ type Month struct {
 // months is the one walk over them, and what is asked about them is asked of it. over says that
 // one of them went back whole in its time: from that one on there should have been nothing.
 func months(s Subscription, asked time.Time) (all []Month, over bool) {
+	s = decided(s, asked)
 	for _, p := range slices.Backward(s.Payments) {
 		if !p.Change {
 			all = append(all, Month{Payment: p, Should: p.Prices})
@@ -185,6 +193,7 @@ func replayed(began []Price, changes []Payment, left func(Payment) bool) []Price
 // Undone is what there is by the running month alone, once each change of it that was paid back
 // in full is taken out.
 func Undone(subscription Subscription, asked time.Time) []Price {
+	subscription = decided(subscription, asked)
 	all, _ := months(subscription, asked)
 	month, is := running(subscription, all)
 	if !is {
@@ -196,6 +205,7 @@ func Undone(subscription Subscription, asked time.Time) []Price {
 // Due is what there should be now, also where a change of an earlier month went back in its time
 // and nobody could take it out before Stripe turned the month.
 func Due(subscription Subscription, asked time.Time) []Price {
+	subscription = decided(subscription, asked)
 	all, over := months(subscription, asked)
 	month, is := running(subscription, all)
 	switch {
@@ -223,7 +233,12 @@ func DueSince(subscription Subscription, asked time.Time) time.Time {
 func mended(s Subscription, month Payment, should []Price, asked time.Time) []Price {
 	changes := changesOf(s, month.Until)
 	billed, is := replayed(month.Prices, changes, nil), replayed(should, changes, goneBy(asked))
-	beyond := func(one Price) bool { return holds(billed, one) && !holds(is, one) }
+	// Also what a change brought that went back and had given way to another since: Stripe can
+	// have it again once that one was taken out.
+	came := func(one Price) bool {
+		return holds(billed, one) || slices.ContainsFunc(changes, func(p Payment) bool { return wentInTime(p, asked) && holds(p.Prices, one) })
+	}
+	beyond := func(one Price) bool { return came(one) && !holds(is, one) }
 	if !slices.ContainsFunc(s.Prices, beyond) {
 		return s.Prices
 	}
@@ -243,7 +258,11 @@ func Beyond(p Payment, should []Price) (inAll Money, still bool) {
 		return n
 	}
 	inAll.Currency = p.Sum.Currency
-	// A change that went back should have asked for nothing at all.
+	// A change that went back should have asked for nothing at all. Of one that lapsed and whose
+	// money is still ours, what was paid for it stays.
+	if oursStill(p) {
+		return inAll, false
+	}
 	if p.Change {
 		inAll.Amount = p.Sum.Amount + p.ByCredit
 		return inAll, !p.Disputed && inAll.Amount > p.PaidBack.Amount+p.ToBalance
@@ -264,10 +283,11 @@ func Beyond(p Payment, should []Price) (inAll Money, still bool) {
 // Months are what was paid of a subscription, each with what it should have been for: the months,
 // and the changes that went back and that a credit had paid a part of.
 func Months(subscription Subscription, asked time.Time) []Month {
+	subscription = decided(subscription, asked)
 	all, _ := months(subscription, asked)
 	all = slices.DeleteFunc(all, func(m Month) bool { return m.Invoice == "" })
 	for _, p := range subscription.Payments {
-		if p.Change && p.ByCredit > 0 && wentInTime(p, asked) {
+		if p.Change && !oursStill(p) && p.ByCredit > 0 && wentInTime(p, asked) {
 			all = append(all, Month{Payment: p})
 		}
 	}

@@ -54,26 +54,30 @@ func (b *Background) Owed(organization string) func(root string) (map[string]any
 		if err != nil {
 			return nil, err
 		}
-		return b.owedNotice(s, root), nil
+		return b.owedNotice(s, root)
 	}
 }
 
 // owedNotice is that notice for how an organization stands, or nil.
-func (b *Background) owedNotice(s pay.Standing, root string) map[string]any {
+func (b *Background) owedNotice(s pay.Standing, root string) (map[string]any, error) {
 	now := b.now()
 	if !missing(s, now) {
-		return nil
+		return nil, nil
 	}
 	s = s.At(now)
 	since, ends := handler.Day(s.Failed), handler.Day(pay.EndsUnpaid(s.Failed))
 	says, link := "The payment of "+since+" did not go through. Fix it before "+ends+".", "Fix payment"
 	switch {
 	case s.Disputed:
-		says, link = "The payment of "+since+" is disputed. All works until "+ends+".", "See what happens"
+		gone, err := b.lapsesOf(s.Prices)
+		if err != nil {
+			return nil, err
+		}
+		says, link = "The payment of "+handler.Day(disputedPayment(s))+" is disputed. All works until "+ends+gone.then()+".", "See what happens"
 	case s.Confirm:
 		says = "Confirm the payment of " + since + " before " + ends + "."
 	}
-	return handler.OwedNotice(says, link, fixPage(root))
+	return handler.OwedNotice(says, link, fixPage(root)), nil
 }
 
 // knowing is the organization for a page that has read how it stands: the notice is made of that,
@@ -81,7 +85,7 @@ func (b *Background) owedNotice(s pay.Standing, root string) map[string]any {
 func (o *Organization) knowing(s pay.Standing) *Organization {
 	with := *o
 	if o.Owed != nil {
-		with.Owed = func(root string) (map[string]any, error) { return o.Behind.owedNotice(s, root), nil }
+		with.Owed = func(root string) (map[string]any, error) { return o.Behind.owedNotice(s, root) }
 	}
 	return &with
 }
@@ -211,7 +215,7 @@ func (o *Organization) fixData(w http.ResponseWriter, r *http.Request, standing 
 	begins := "The payment failed. Everything still works."
 	switch {
 	case standing.Disputed:
-		d.Says = "The payment of " + handler.Day(since) + " is disputed, and the bank has taken the money back until that is decided."
+		d.Says = "The payment of " + handler.Day(disputedPayment(standing)) + " is disputed, and the bank has taken the money back until that is decided."
 		begins = "The payment was disputed. Everything still works."
 	case standing.Confirm:
 		d.Says = "Your bank wants you to confirm the payment of " + handler.Day(since) + "."
@@ -243,6 +247,18 @@ func (o *Organization) fixData(w http.ResponseWriter, r *http.Request, standing 
 	goes := handler.Isolate(organization.Name) + " goes to the " + handler.Unmarked(first.Name) + " plan"
 	if has.Emails > 0 && then.Emails == 0 {
 		goes += " and email stops"
+	}
+	if standing.Disputed {
+		gone, err := o.Behind.lapsesOf(standing.Prices)
+		if err != nil {
+			return d, err
+		}
+		switch name := handler.Isolate(organization.Name); {
+		case gone.back != "":
+			goes = name + " goes back to the " + gone.back + " plan" + gone.andStops()
+		case len(gone.stops) > 0:
+			goes = gone.stopping() + ", and the " + gone.stays + " plan stays"
+		}
 	}
 	d.Next = append(d.Next, handler.FixStep{Day: handler.Day(ends), Says: goes + ". Nothing is deleted."})
 	return d, nil

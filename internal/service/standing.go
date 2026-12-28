@@ -19,9 +19,14 @@ import (
 // next_plan says which plan that is: "" the one the organization is on, "*" the one that is
 // first then, and else its id.
 const (
-	// planNow is what follows "FROM organizations o". It takes the moment, as inNanos.
+	// planNow is what follows "FROM organizations o". It takes the moment, as inNanos, twice. A
+	// cancellation is over from midnight of its last day, also while Stripe has yet to hear of it:
+	// a plan that was paid is left for the first one then.
 	planNow = " LEFT JOIN subscriptions b ON b.organization_id = o.id AND b.next_at > 0 AND b.next_at <= ?" +
-		" JOIN plans p ON p.id = CASE WHEN b.next_plan IS NULL OR b.next_plan = '' THEN o.plan" +
+		" JOIN plans p ON p.id = CASE WHEN EXISTS (SELECT 1 FROM changes c JOIN subscriptions paid ON paid.organization_id = c.organization_id" +
+		" WHERE c.organization_id = o.id AND paid.paid_plan = 1 AND " + endBegun + ")" +
+		" THEN COALESCE((SELECT id FROM plans WHERE first = 1), o.plan)" +
+		" WHEN b.next_plan IS NULL OR b.next_plan = '' THEN o.plan" +
 		" WHEN b.next_plan = '*' THEN COALESCE((SELECT id FROM plans WHERE first = 1), o.plan) ELSE b.next_plan END"
 	// extrasNow is every extra, each as its four numbers, in one list: those of the subscription,
 	// or those noted for the 1st once that has come. It takes the moment, as a timestamp and then
@@ -31,14 +36,20 @@ const (
 	extrasNow = "(SELECT json_group_array(json_array(x.forms, x.users, x.messages, x.emails)) FROM extras x WHERE x.id IN " +
 		"(SELECT s.extra FROM subscription_extras s WHERE b.organization_id IS NULL AND s.organization_id = o.id AND (s.until IS NULL OR s.until > ?) " +
 		"UNION ALL SELECT j.value FROM json_each(b.next_extras) j) AND NOT EXISTS (SELECT 1 FROM changes c WHERE c.organization_id = o.id " +
-		"AND c.kind IN ('" + ChangeMore + "', '" + ChangeLess + "', '" + ChangeKeep + "', '" + ChangeOwed + "', '" + ChangeRefused + "', '" + ChangeUnread + "') " +
-		"AND c.turn - 36000000000000 <= ? AND " + wishOf + " <> 'null' " + ofItsOwn +
+		"AND " + choiceBegun + " AND " + wishOf + " <> 'null' " + ofItsOwn +
 		"AND NOT EXISTS (SELECT 1 FROM json_each(" + wishOf + ") w WHERE json_extract(w.value, '$.Product') = x.product)))"
 	// ofItsOwn leaves out what is left of the mending of another subscription than the one that stands.
-	ofItsOwn = "AND (c.subscription = '' OR c.subscription IN (SELECT subscription FROM subscriptions WHERE organization_id = o.id)) "
+	ofItsOwn = "AND (c.subscription = '' OR c.subscription IN (SELECT subscription FROM subscriptions WHERE organization_id = c.organization_id)) "
+	// choiceBegun says of a choice c that its month has begun here, ten hours before it turns at
+	// Stripe. It takes the moment, as inNanos.
+	choiceBegun = "c.kind IN ('" + ChangeMore + "', '" + ChangeLess + "', '" + ChangeKeep + "', '" + ChangeOwed + "', '" + ChangeRefused + "', '" + ChangeUnread + "') " +
+		"AND c.turn - 36000000000000 <= ?"
+	// endBegun is one by which nothing is paid from then on.
+	endBegun = choiceBegun + " AND " + wishOf + " = '[]' " + ofItsOwn
 	// wishOf is what a choice wants from the 1st on: what was noted before it, while the bank
-	// waits and after its no.
-	wishOf = "CASE WHEN c.page <> '' OR c.kind IN ('" + ChangeRefused + "', '" + ChangeUnread + "') THEN c.before ELSE c.after END"
+	// waits and after its no, and what is wished beside a month that is put back.
+	wishOf = "CASE WHEN c.kind = '" + ChangeBack + "' AND c.next_from > 0 THEN c.later " +
+		"WHEN c.page <> '' OR c.kind IN ('" + ChangeRefused + "', '" + ChangeUnread + "') THEN c.before ELSE c.after END"
 )
 
 // inNanos is a moment as the table of subscriptions keeps it, 0 for none.
@@ -252,7 +263,8 @@ func (m *Main) settle(tx *sql.Tx, organization string, s pay.Standing) error {
 }
 
 // Standing is what was settled last, with the id, product and sum of each price. It is the zero
-// one, but for a Customer that is known, where nothing was ever paid.
+// one, but for a Customer that is known, where nothing was ever paid. A cancellation that Stripe
+// hasn't heard of ends it all the same, from the midnight at which its month begins here.
 func (m *Main) Standing(organization string) (pay.Standing, error) {
 	var s pay.Standing
 	var prices, next string
@@ -275,6 +287,26 @@ func (m *Main) Standing(organization string) (pay.Standing, error) {
 		return pay.Standing{}, fmt.Errorf("how organization %q stands: %w", organization, err)
 	}
 	s.NextAt, s.PaidUntil, s.Failed, s.Asked = fromNanos(nextAt), fromNanos(paidUntil), fromNanos(failed), fromNanos(asked)
+	// What was chosen last, where Stripe may not have heard of it yet.
+	var wish string
+	var turn int64
+	var begun bool
+	// A row by which nothing waits to be asked of Stripe is no choice: what Stripe has counts then.
+	err = m.db.QueryRow("SELECT "+wishOf+", c.turn, "+choiceBegun+" FROM changes c WHERE c.organization_id = ? "+
+		"AND c.kind NOT IN (?, ?, ?, ?) AND NOT (c.kind = ? AND c.next_from = 0) "+ofItsOwn,
+		inNanos(m.now()), organization, ChangeDenied, ChangeUnread, ChangeHeld, ChangeLate, ChangeBack).Scan(&wish, &turn, &begun)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return pay.Standing{}, fmt.Errorf("how organization %q stands: %w", organization, err)
+	case wish != "[]":
+		s.Chosen = pay.ChoseToGoOn
+	default:
+		s.Chosen = pay.ChoseToEnd
+		if begun && (s.State == pay.Active || s.State == pay.Late) {
+			s.Next, s.NextAt = []pay.Price{}, pay.MonthBegins(fromNanos(turn))
+		}
+	}
 	return s, nil
 }
 

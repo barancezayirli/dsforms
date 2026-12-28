@@ -32,7 +32,19 @@ type Standing struct {
 	// GoneBack says that it has ended since its month went back: it was paid, also where nobody
 	// here ever saw it so. It is not kept.
 	GoneBack bool
+	// Chosen is what an owner chose last about going on, while that isn't finished. It is read
+	// with what was kept, and never kept with it.
+	Chosen Choice
 }
+
+// Choice is what was chosen about going on.
+type Choice int
+
+const (
+	ChoseNothing Choice = iota
+	ChoseToEnd
+	ChoseToGoOn
+)
 
 // Over says that what was paid ends with nothing after it, and that this is so by now: the plan
 // is over here, though Stripe may not have ended the subscription yet.
@@ -53,13 +65,24 @@ func (s Standing) Over(now time.Time) bool {
 func Stands(s Subscription, asked time.Time) Standing { return stands(s, asked, Undone) }
 
 // StandsDue is Stands with what there should be (Due), which is what the service writes down.
-func StandsDue(s Subscription, asked time.Time) Standing { return stands(s, asked, Due) }
+// There what was noted for a 1st stays noted once it has begun, until Stripe has turned too: in
+// the hours between it is how one knows, also with Stripe away, that the new month is just
+// beginning.
+func StandsDue(s Subscription, asked time.Time) Standing {
+	out := stands(s, asked, Due)
+	next := turned(s.NextAt)
+	if (out.State == Active || out.State == Late) && out.NextAt.IsZero() && !next.IsZero() && !asked.Before(next) && asked.Before(s.PaidUntil) {
+		out.Next, out.NextAt = s.Next, next
+	}
+	return out
+}
 
 func stands(s Subscription, asked time.Time, has func(Subscription, time.Time) []Price) Standing {
 	out := Standing{Subscription: s.ID, Customer: s.Customer, State: s.State, PaidUntil: s.PaidUntil, Card: s.Card, Method: s.Method, Asked: asked}
 	if s.State != Active && s.State != Late {
 		return out
 	}
+	s = decided(s, asked)
 	if MonthPaidBack(s, asked) {
 		out.State, out.GoneBack = Ended, true
 		return out
@@ -80,8 +103,10 @@ func stands(s Subscription, asked time.Time, has func(Subscription, time.Time) [
 		}
 	}
 	// Money that the bank has taken back is missing too: since the one that is longest.
-	if since := disputedSince(s.Payments); !since.IsZero() && (out.Failed.IsZero() || since.Before(out.Failed)) {
-		out.State, out.Failed, out.Disputed, out.Invoice, out.Confirm, out.Owed = Late, since, true, "", false, Money{}
+	// A month that was refused goes before a dispute over a change.
+	d := disputeRuns(s, asked)
+	if !d.since.IsZero() && (out.Failed.IsZero() || d.since.Before(out.Failed) && !(d.alone && s.Open != nil)) {
+		out.State, out.Failed, out.Disputed, out.Invoice, out.Confirm, out.Owed = Late, d.since, true, "", false, Money{}
 		out.Refused, out.RefusedMethod = Card{}, ""
 	}
 	end, next := turned(s.EndsAt), turned(s.NextAt)
@@ -92,7 +117,7 @@ func stands(s Subscription, asked time.Time, has func(Subscription, time.Time) [
 			if !samePrices(s.Next, out.Prices) {
 				out.Next, out.NextAt = s.Next, next
 			}
-			return out
+			return out.marked(d)
 		}
 		out.Prices = s.Next
 	}
@@ -102,6 +127,14 @@ func stands(s Subscription, asked time.Time, has func(Subscription, time.Time) [
 		out.NextAt = end
 	default:
 		out.State, out.Prices, out.Failed, out.Disputed, out.Invoice, out.Confirm, out.Owed = Ended, nil, time.Time{}, false, "", false, Money{}
+	}
+	return out.marked(d)
+}
+
+// marked is out with what is said of a disputed payment, where that is what is missing.
+func (out Standing) marked(d dispute) Standing {
+	if out.Disputed {
+		out.Prices = marked(out.Prices, d)
 	}
 	return out
 }

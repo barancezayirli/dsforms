@@ -2,12 +2,15 @@ package stripetest
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -663,6 +666,56 @@ func TestAChangeThatWaitsIsGoneAtTheTurn(t *testing.T) { // PAY-AC13, design E33
 	}
 }
 
+// TestAPlanAddedInTheLastMinuteCostsNothing beside an extra: its invoice is paid with nothing, no card
+// is tried, and the new month has both prices whole. So the real Stripe did on 2026-12-25.
+func TestAPlanAddedInTheLastMinuteCostsNothing(t *testing.T) { // PAY-AC16, PAY-R9, design E27
+	t.Parallel()
+	s := New(t)
+	s.Advance(time.Date(2027, time.March, 20, 12, 0, 0, 0, time.UTC))
+	_, email := s.Sells("Email", 700, nil)
+	_, plan := s.Sells("Small", 1100, nil)
+	customer, sub := s.Bought("org-a", Good, email)
+	s.Advance(time.Date(2027, time.April, 1, 9, 59, 0, 0, time.UTC))
+	row := s.Does("GET", "subscriptions/"+sub)["items"].(map[string]any)["data"].([]any)[0].(map[string]any)["id"].(string)
+	asks := []string{"items[0][id]", row, "items[0][price]", email, "items[1][price]", plan, "proration_behavior", "always_invoice"}
+	preview := []string{"subscription", sub}
+	for n := 0; n < len(asks); n += 2 {
+		name, rest, _ := strings.Cut(asks[n], "[")
+		if name = "subscription_details[" + name + "]"; rest != "" {
+			name += "[" + rest
+		}
+		preview = append(preview, name, asks[n+1])
+	}
+	would := s.Does("POST", "invoices/create_preview", preview...)
+	lines, _ := would["lines"].(map[string]any)["data"].([]any)
+	if would["amount_due"] != 0.0 || would["total"] != 0.0 || len(lines) != 1 || lines[0].(map[string]any)["amount"] != 0.0 {
+		t.Errorf("the preview is due %v, with %d lines: %v, want 0 with one line of 0", would["amount_due"], len(lines), would["lines"])
+	}
+	tried := func() int { all, _ := s.Does("GET", "charges", "customer", customer)["data"].([]any); return len(all) }
+	before := tried()
+	is := s.Does("POST", "subscriptions/"+sub, append(asks, "payment_behavior", "error_if_incomplete")...)
+	if is["status"] != "active" || is["pending_update"] != nil || len(is["items"].(map[string]any)["data"].([]any)) != 2 {
+		t.Fatalf("the change is answered %v", is)
+	}
+	newest := func() map[string]any {
+		return s.Does("GET", "invoices", "subscription", sub)["data"].([]any)[0].(map[string]any)
+	}
+	if bill := newest(); bill["billing_reason"] != "subscription_update" || bill["status"] != "paid" || bill["total"] != 0.0 || bill["amount_paid"] != 0.0 || bill["attempt_count"] != 0.0 {
+		t.Errorf("its bill is a %v, %v, %v of %v, tried %v times", bill["billing_reason"], bill["status"], bill["amount_paid"], bill["total"], bill["attempt_count"])
+	}
+	if n := tried(); n != before {
+		t.Errorf("the card was tried %d times for nothing", n-before)
+	}
+	s.Advance(time.Date(2027, time.April, 1, 10, 0, 0, 0, time.UTC))
+	if bill := newest(); bill["billing_reason"] != "subscription_cycle" || bill["status"] != "draft" || bill["total"] != 1800.0 {
+		t.Errorf("at the turn there is a %v, %v, of %v, want the draft of both prices", bill["billing_reason"], bill["status"], bill["total"])
+	}
+	s.Advance(time.Date(2027, time.April, 1, 11, 1, 0, 0, time.UTC))
+	if bill := newest(); bill["status"] != "paid" || bill["amount_paid"] != 1800.0 {
+		t.Errorf("an hour later it is %v, with %v paid", bill["status"], bill["amount_paid"])
+	}
+}
+
 // TestMoreInTheLastSecondsCostsNothing: it is there at once, with an invoice of 0 that is paid, and the
 // new month is billed whole. So the real Stripe did on 2026-12-25, ten seconds before the turn. Less, and
 // a change that may wait for the bank, were not tried then.
@@ -799,6 +852,56 @@ func TestAPriceThatIsNotSoldAnyMoreCanBeNoted(t *testing.T) { // PAY-AC4, PAY-AC
 		if is := priceOfIt(s.Does("GET", "subscriptions/"+sub)); is != small {
 			t.Errorf("archived before %v: in the new month it is paid at %v, want the one that was noted", before, is)
 		}
+	}
+}
+
+// TestTheNewsOfASchedule: making or releasing one is news of the subscription, with the schedule that it
+// had before, and a change of its phases is news of the schedule alone. So the real Stripe did on
+// 2026-12-27.
+func TestTheNewsOfASchedule(t *testing.T) { // PAY-R15, PAY-AC14
+	t.Parallel()
+	s := New(t)
+	s.Advance(time.Date(2027, time.March, 20, 12, 0, 0, 0, time.UTC))
+	_, big := s.Sells("Big", 3300, nil)
+	_, small := s.Sells("Small", 1100, nil)
+	_, sub := s.Bought("org-a", Good, big)
+	told := len(s.News())
+	// tells is the news since the last time: one, of this kind and about this one.
+	tells := func(what, kind, about string) (schedule any, before map[string]any) {
+		t.Helper()
+		all := s.News()[told:]
+		told += len(all)
+		if len(all) != 1 || all[0].Kind != kind {
+			t.Fatalf("%s: the news is %+v, want %s alone", what, all, kind)
+		}
+		var e struct {
+			Data struct {
+				Object map[string]any
+				Before map[string]any `json:"previous_attributes"`
+			}
+		}
+		if err := json.Unmarshal(all[0].Body, &e); err != nil {
+			t.Fatal(err)
+		}
+		if e.Data.Object["id"] != about {
+			t.Errorf("%s: the news is about %v, want %s", what, e.Data.Object["id"], about)
+		}
+		return e.Data.Object["schedule"], e.Data.Before
+	}
+	k := s.Does("POST", "subscription_schedules", "from_subscription", sub)
+	id := k["id"].(string)
+	if is, before := tells("made", "customer.subscription.updated", sub); is != id || !reflect.DeepEqual(before, map[string]any{"schedule": nil}) {
+		t.Errorf("made: the subscription has the schedule %v and had %v, want %s and none", is, before, id)
+	}
+	this := k["phases"].([]any)[0].(map[string]any)
+	s.Does("POST", "subscription_schedules/"+id,
+		"phases[0][start_date]", fmt.Sprintf("%.0f", this["start_date"]), "phases[0][end_date]", fmt.Sprintf("%.0f", this["end_date"]), "phases[0][proration_behavior]", "none", "phases[0][items][0][price]", big, "phases[0][items][0][quantity]", "1",
+		"phases[1][proration_behavior]", "none", "phases[1][duration][interval]", "month", "phases[1][duration][interval_count]", "1", "phases[1][items][0][price]", small, "phases[1][items][0][quantity]", "1",
+		"end_behavior", "release")
+	tells("its phases changed", "subscription_schedule.updated", id)
+	s.Does("POST", "subscription_schedules/"+id+"/release")
+	if is, before := tells("released", "customer.subscription.updated", sub); is != nil || !reflect.DeepEqual(before, map[string]any{"schedule": id}) {
+		t.Errorf("released: the subscription has the schedule %v and had %v, want none and %s", is, before, id)
 	}
 }
 
@@ -941,6 +1044,59 @@ func TestADisputeThatWasWonLeavesItsMark(t *testing.T) { // PAY-R16, design E32,
 		}
 		if is := one("charges", "customer", customer); is["disputed"] != true || is["amount_refunded"] != charge["amount_refunded"] {
 			t.Errorf("%s: won, the charge says disputed %v and %v given back", how, is["disputed"], is["amount_refunded"])
+		}
+	}
+}
+
+// TestAPaymentIsDisputedAndDecidedLater, of two the one that is named: a dispute has one movement of the
+// money, and once it is won a second one, of the moment at which it was won, with the first as it was. So
+// the real Stripe answered on 2026-12-27 (planning/research/phase-3-stripe.md).
+func TestAPaymentIsDisputedAndDecidedLater(t *testing.T) { // PAY-D10, design E32, T27 O1
+	t.Parallel()
+	for status, back := range map[string]bool{"won": true, "lost": false, "under_review": false} {
+		s := New(t)
+		_, small := s.Sells("Harbour", 1000, nil)
+		customer, _ := s.Bought("org-a", Good, small)
+		s.Bought("org-b", Disputed, small)
+		of := func() (all []map[string]any) {
+			rows, _ := s.Does("GET", "charges", "customer", customer)["data"].([]any)
+			charge := rows[0].(map[string]any)["id"].(string)
+			rows, _ = s.Does("GET", "disputes", "charge", charge)["data"].([]any)
+			for _, one := range rows {
+				all = append(all, one.(map[string]any))
+			}
+			return all
+		}
+		moved := func(d map[string]any) (all []string) {
+			rows, _ := d["balance_transactions"].([]any)
+			for _, one := range rows {
+				is := one.(map[string]any)
+				all = append(all, fmt.Sprint(is["amount"], " ", is["type"], " ", is["reporting_category"], " ", int64(is["created"].(float64))))
+			}
+			return all
+		}
+		rows, _ := s.Does("GET", "charges", "customer", customer)["data"].([]any)
+		charge := rows[0].(map[string]any)["id"].(string)
+		if got := of(); len(got) != 0 {
+			t.Fatalf("before it is disputed there are %v", got)
+		}
+		opened := s.Now().Add(26 * time.Hour).Truncate(time.Second)
+		won := opened.Add(50 * time.Hour)
+		s.Advance(opened)
+		s.Disputes(charge)
+		sum := int64(math.Round(rows[0].(map[string]any)["amount"].(float64) * 0.96)) // as of one that is disputed at once
+		want := []string{fmt.Sprint(-sum, " adjustment dispute ", opened.Unix())}
+		if got := of(); len(got) != 1 || got[0]["status"] != "needs_response" || !slices.Equal(moved(got[0]), want) || got[0]["created"] != float64(opened.Unix()) {
+			t.Fatalf("disputed later there is %v, want one that moved %q", got, want)
+		}
+		s.Advance(won)
+		s.DecidesOf(charge, status)
+		if back {
+			want = append(want, fmt.Sprint(sum, " adjustment dispute_reversal ", won.Unix()))
+		}
+		got := of()[0]
+		if got["status"] != status || !slices.Equal(moved(got), want) || got["created"] != float64(opened.Unix()) {
+			t.Errorf("%s: it is %v and moved %q, want %q, and the day that it was opened", status, got["status"], moved(got), want)
 		}
 	}
 }

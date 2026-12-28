@@ -19,7 +19,7 @@ import (
 // Somebody stands on the payment page while the organization is deleted (T29 of phase 3). The page
 // that is kept as open is closed at Stripe before the last of the organization goes. What was paid
 // on it by then is money for nobody, as any other (nobody_test.go): it is ended, whoever runs the
-// service is told once, and nothing is paid back by itself. The driver is in removing_test.go and
+// service is told once, and what was taken after the deletion goes back by itself. The driver is in removing_test.go and
 // look_stops_test.go.
 
 // opensPage is an owner of organization n who was led to the payment page, and stands there.
@@ -67,12 +67,12 @@ func (s *shop) isClosed(when string, page pay.Page) {
 	s.unheard()
 }
 
-// wasEnded fails unless the one payment of organization 0 is for a subscription that has ended,
-// and nothing of it was paid back.
-func (s *shop) wasEnded(when, customer string) {
+// wasEnded fails unless the one payment of organization 0 is for a subscription that has ended, and
+// went back or not.
+func (s *shop) wasEnded(when, customer string, back bool) {
 	s.t.Helper()
 	s.is("PAY-AC37 "+when+" its subscription is", s.ofThem(0), "canceled")
-	s.is("PAY-AC37 "+when+" there are", s.money(customer), "1 taken, 0 back")
+	s.is("PAY-AC37 "+when+" there are", s.money(customer), map[bool]string{true: "1 taken, 1 back", false: "1 taken, 0 back"}[back])
 }
 
 // namesIt is about the email to whoever runs the service: they find the payment by it.
@@ -121,7 +121,8 @@ func TestOneThatStripeNeverAnsweredForIsClosedToo(t *testing.T) { // PAY-AC37, P
 
 // TestAPaymentAtAnyMomentOfADeletion: before and after each question that the deletion asks of
 // Stripe. Where it is known to be paid before the button does anything, nothing is deleted. Where
-// the page is closed by then, nobody can pay. In between it is ended, and told of once.
+// the page is closed by then, nobody can pay. In between it is ended, and told of once. It goes back
+// where the organization was deleted by then.
 func TestAPaymentAtAnyMomentOfADeletion(t *testing.T) { // PAY-AC37, PAY-AC36, PAY-AC32, design E18, E23
 	t.Parallel()
 	// deletes presses the button in a shop of its own, where moment comes before and after each question.
@@ -148,10 +149,13 @@ func TestAPaymentAtAnyMomentOfADeletion(t *testing.T) { // PAY-AC37, PAY-AC36, P
 		for n := range steps {
 			t.Run(fmt.Sprint("at moment ", n+1), func(t *testing.T) {
 				t.Parallel()
-				var paid error
+				var paid, there error
 				s, r, customer, _, err := deletes(t, func(s *shop, page pay.Page, at int) {
-					if at == n+1 {
+					if at == n+1 { // a second after what was before it, and one before what is after it
+						s.at(s.now().Add(time.Second))
+						_, there = s.reading().Organization(s.ids[0])
 						paid = s.stripe.Pays(page.URL, stripetest.Good)
+						s.at(s.now().Add(time.Second))
 					}
 				})
 				end := ended
@@ -183,7 +187,7 @@ func TestAPaymentAtAnyMomentOfADeletion(t *testing.T) { // PAY-AC37, PAY-AC36, P
 					s.hasWritten("where nobody could pay", 0)
 					return
 				}
-				s.wasEnded("paid meanwhile,", customer)
+				s.wasEnded("paid meanwhile,", customer, there != nil)
 				s.namesIt(s.hasWritten("of what was paid meanwhile", 1), customer)
 			})
 		}
@@ -225,13 +229,14 @@ func TestAPageIsClosedOnceStripeAnswers(t *testing.T) { // PAY-AC37, PAY-R16, de
 					t.Errorf("PAY-AC37 with the page still open %d deletions are, want 1: %v", len(all), err)
 				}
 				if paid {
+					s.at(s.now().Add(time.Minute))
 					s.must(s.stripe.Pays(pages[0].URL, stripetest.Good))
 					s.unheard()
 				}
 				mended()
 				r = goesOn(s, r)
 				if paid {
-					s.wasEnded("after "+what, customers[0])
+					s.wasEnded("after "+what, customers[0], true)
 					s.namesIt(s.hasWritten("after "+what, 1), customers[0])
 				} else {
 					s.isClosed("after "+what, pages[0])
@@ -282,7 +287,7 @@ func TestKilledAtEachStepOfClosingAPage(t *testing.T) { // PAY-AC37, PAY-AC32, d
 						continue
 					}
 					if paid {
-						s.wasEnded("after the next night", customer)
+						s.wasEnded("after the next night", customer, true)
 						continue
 					}
 					s.isClosed("after the next night", pay.Page{ID: id, URL: "/c/" + id, Until: time.Unix(int64(is["expires_at"].(float64)), 0)})
