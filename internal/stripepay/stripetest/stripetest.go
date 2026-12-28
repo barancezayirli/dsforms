@@ -269,16 +269,33 @@ func (s *Stripe) Advance(to time.Time) {
 	s.now = to
 }
 
-// Sells makes a product with a price for each month, tax included, as somebody does in Stripe.
+// Sells makes a product with a price for each month, tax included, as somebody does in Stripe. It
+// has the tax code Taxed, but one that costs nothing has none, which nobody ever pays for.
 func (s *Stripe) Sells(name string, cents int, settings map[string]string) (product, price string) {
 	s.t.Helper()
 	form := []string{"name", name}
+	if cents > 0 {
+		form = append(form, "tax_code", Taxed)
+	}
 	for k, v := range settings {
 		form = append(form, "metadata["+k+"]", v)
 	}
 	product, _ = s.Does("POST", "products", form...)["id"].(string)
 	price, _ = s.Does("POST", "prices", "product", product, "currency", "usd", "unit_amount", fmt.Sprint(cents), "recurring[interval]", "month", "tax_behavior", "inclusive")["id"].(string)
 	return product, price
+}
+
+// NeverTaxed has a product be one that was made without a tax code. That it is taken off one that
+// had it was not tried with the real Stripe, so no request does that here.
+func (s *Stripe) NeverTaxed(product string) {
+	s.t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	o, no := s.one("product", product, "product")
+	if no != nil {
+		s.t.Fatalf("stripetest: there is no %q", product)
+	}
+	o["tax_code"] = nil
 }
 
 // Takes sets the smallest sum it takes. That is no property of a price: it depends on the
@@ -324,7 +341,7 @@ func (s *Stripe) Does(method, where string, form ...string) map[string]any {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, body := s.does(method, "/v1/"+where, all)
+	_, body, _ := s.does(method, "/v1/"+where, all)
 	var out map[string]any
 	if err := json.Unmarshal(body, &out); err != nil {
 		s.t.Fatal(err)
@@ -562,8 +579,9 @@ func (s *Stripe) answer(r *http.Request) (*http.Response, error) {
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			delete(s.underWay, key)
-			status, body := s.does(r.Method, r.URL.Path, form)
-			s.kept[key] = kept{of, status, body, s.now}
+			if status, body, keeps := s.does(r.Method, r.URL.Path, form); keeps {
+				s.kept[key] = kept{of, status, body, s.now}
+			}
 		}
 		s.mu.Unlock()
 		defer s.mu.Lock()
@@ -576,13 +594,13 @@ func (s *Stripe) answer(r *http.Request) (*http.Response, error) {
 	}
 	var status int
 	var body []byte
+	keeps := true
 	if how == Fails {
 		status, body, _ = refuse(500, "api_error", "", "An unknown error occurred.").json(false)
 	} else {
-		status, body = s.does(r.Method, r.URL.Path, form)
+		status, body, keeps = s.does(r.Method, r.URL.Path, form)
 	}
-	// What is refused before anything was tried is not kept.
-	if key != "" && (status < 400 || status == 402 || status >= 500) {
+	if key != "" && keeps {
 		s.kept[key] = kept{of, status, body, s.now}
 	}
 	if one != nil && one.holds != nil {

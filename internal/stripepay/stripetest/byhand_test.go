@@ -149,6 +149,12 @@ func TestWhatWasNotTriedFailsTheTest(t *testing.T) { // phase 3 M1
 			s.Does("POST", "subscription_schedules", "from_subscription", sub)
 			s.Advance(theFirst(time.April))
 		}},
+		{"a tax code", "the tax code", func(s *Stripe, _ string) { s.Does("POST", "products", "name", "Lake", "tax_code", "txcd_madeup") }},
+		{"a subscription with what has no tax code", "that has the tax code", func(s *Stripe, sub string) {
+			product, price := s.Sells("Lake", 1200, nil)
+			s.NeverTaxed(product)
+			s.Does("POST", "invoices/create_preview", "subscription", sub, "subscription_details[items][0][price]", price)
+		}},
 		{"an end within a later month", "a short one", func(s *Stripe, sub string) {
 			s.Does("POST", "subscriptions/"+sub, "cancel_at", fmt.Sprint(theFirst(time.April).AddDate(0, 0, 9).Unix()))
 			s.Advance(theFirst(time.April))
@@ -264,6 +270,57 @@ func TestTheKeyOfADeletedCustomerGivesItBack(t *testing.T) { // PAY-AC37, phase 
 		if why, _ := no["error"].(map[string]any); why["code"] != "resource_missing" || why["param"] != "customer" {
 			t.Errorf("a page for the deleted one: %v", no)
 		}
+	}
+}
+
+// TestWhatHasNoTaxCodeIsNotSold, nor what has one that isn't right for Managed Payments. The key of such a request is
+// used up: once the product is mended, that key gets the same refusal for a day, and a new one the page.
+func TestWhatHasNoTaxCodeIsNotSold(t *testing.T) { // PAY-R9, phase 3 Q7, tried on 2026-12-28
+	t.Parallel()
+	for what, one := range map[string]struct {
+		breaks func(s *Stripe, product string)
+		says   string
+	}{
+		"none":                {func(s *Stripe, product string) { s.NeverTaxed(product) }, "the product tax code is missing"},
+		"services in general": {func(s *Stripe, product string) { s.Does("POST", "products/"+product, "tax_code", Untaxed) }, "ineligible for Managed Payments"},
+		"goods in general":    {func(s *Stripe, product string) { s.Does("POST", "products/"+product, "tax_code", "txcd_99999999") }, "ineligible for Managed Payments"},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			s := New(t)
+			_, price := s.Sells("Harbour", 1100, nil)
+			product, more := s.Sells("Mail", 700, nil)
+			one.breaks(s, product)
+			customer, _ := s.Does("POST", "customers", "email", "ada@example.com")["id"].(string)
+			page := func(key string) (int, string, bool) {
+				t.Helper()
+				form := []string{"mode", "subscription", "customer", customer, "managed_payments[enabled]", "true", "line_items[0][price]", price, "line_items[1][price]", more,
+					"subscription_data[billing_cycle_anchor_config][day_of_month]", "1", "subscription_data[billing_cycle_anchor_config][hour]", "10", "subscription_data[proration_behavior]", "create_prorations"}
+				status, body, err := try(t.Context(), s, "POST", "/v1/checkout/sessions", key, form...)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return status, body, strings.Contains(body, `"code"`) || strings.Contains(body, `"param"`)
+			}
+			refused := func(when, key string) {
+				t.Helper()
+				if status, body, named := page(key); status != 400 || !strings.Contains(body, one.says) || !strings.Contains(body, `"invalid_request_error"`) || named {
+					t.Errorf("%s it is answered %d, want 400 without a code or a field: %s", when, status, body)
+				}
+			}
+			refused("at first", "a key")
+			s.Does("POST", "products/"+product, "tax_code", Taxed)
+			refused("mended, by the same key", "a key")
+			if status, body, _ := page("another key"); status != 200 {
+				t.Errorf("mended, by a new key it is answered %d: %s", status, body)
+			}
+			s.Advance(s.Now().Add(24*time.Hour - time.Second))
+			refused("almost a day later, by the same key", "a key")
+			s.Advance(s.Now().Add(time.Second))
+			if status, body, _ := page("a key"); status != 200 {
+				t.Errorf("a day later it is answered %d: %s", status, body)
+			}
+		})
 	}
 }
 

@@ -52,6 +52,18 @@ func TestTheProductsAreOursAsTheyAreSetUp(t *testing.T) { // PAY-R16, design §2
 		{ID: s.small, Product: small, Sum: usd(1000), Every: "month", Count: 1, TaxIncluded: true, Monthly: true},
 		{ID: yearly, Product: small, Sum: pay.Money{Amount: 9000, Currency: "eur"}, Every: "month", Count: 12},
 	}
+	if one.TaxCode != stripetest.Taxed || by["Old (made up)"].TaxCode != stripetest.Taxed {
+		t.Errorf("Q7 the tax codes are %q and %q, want %q of both", one.TaxCode, by["Old (made up)"].TaxCode, stripetest.Taxed)
+	}
+	s.NeverTaxed(small)
+	if got, err = s.client.Catalogue(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, now := range got {
+		if now.ID == small && now.TaxCode != "" {
+			t.Errorf("Q7 with no tax code it is read as %q", now.TaxCode)
+		}
+	}
 	if len(one.Prices) != 2 || !slices.Contains(one.Prices, want[0]) || !slices.Contains(one.Prices, want[1]) {
 		t.Errorf("its prices are %+v, want the two on sale, %+v", one.Prices, want)
 	}
@@ -477,7 +489,7 @@ func TestToKeepWhatOneHasCostsNothingToday(t *testing.T) { // PAY-AC13, design E
 	t.Run("in another currency", func(t *testing.T) {
 		t.Parallel()
 		s := opened(t)
-		product := s.Does("POST", "products", "name", "Plan (made up)", "metadata[formward]", "plan")["id"].(string)
+		product := s.Does("POST", "products", "name", "Plan (made up)", "tax_code", stripetest.Taxed, "metadata[formward]", "plan")["id"].(string)
 		price := s.Does("POST", "prices", "product", product, "currency", "huf", "unit_amount", "900000", "recurring[interval]", "month", "tax_behavior", "inclusive")["id"].(string)
 		s.bought(stripetest.Good, price)
 		got, err := s.client.Preview(t.Context(), s.subscription, []string{price})
@@ -1527,7 +1539,7 @@ func TestASumNearTheSmallestMayComeLater(t *testing.T) { // design E27, review M
 			s.Takes(one.limit)
 			s.Advance(day(time.February, 1, 10, 0)) // the whole month is still to come
 			price := func(what string, sum int64) string {
-				product := s.Does("POST", "products", "name", what+" (made up)", "metadata[formward]", what)["id"].(string)
+				product := s.Does("POST", "products", "name", what+" (made up)", "tax_code", stripetest.Taxed, "metadata[formward]", what)["id"].(string)
 				return s.Does("POST", "prices", "product", product, "currency", one.currency, "unit_amount", fmt.Sprint(sum), "recurring[interval]", "month", "tax_behavior", "inclusive")["id"].(string)
 			}
 			plan, extra := price("plan", 90000), price("extra", one.sum)
