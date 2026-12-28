@@ -108,6 +108,13 @@ func TestEachMonthIsWhatTheOneBeforeItReallyEndedWith(t *testing.T) { // PAY-R12
 		// Nobody knows what was between, so a month that isn't there says nothing of the one after it.
 		"a month is missing between": {until(2, prices{big}, ofMonth(0, small), bigger, ofMonth(2, big)),
 			[]string{"small", "big"}, []int64{0, 0}, "big"},
+		"all of March, and April was charged all the same": {until(1, prices{small}, back(ofMonth(0, small), 1100), ofMonth(1, small)),
+			[]string{"", ""}, []int64{0, 1100}, ""},
+		"an extra, and the plan was to stop": {until(1, prices{mail}, ofMonth(0, small), extra, ofMonth(1, mail)),
+			[]string{"small", ""}, []int64{0, 700}, ""},
+		// Its two weeks were over in April, and the bank had decided nothing.
+		"a bigger plan, by a dispute": {until(1, prices{big}, ofMonth(0, small), takenBack(changed(31, 100, prices{small}, big), at("2027-03-31 22:00:00")), ofMonth(1, big)),
+			[]string{"small", "small"}, []int64{0, 2200}, "small"},
 		// April has begun and isn't paid: what goes back of it is known once it is.
 		"a bigger plan, and April isn't charged yet": {until(1, prices{big}, ofMonth(0, small), bigger),
 			[]string{"small"}, []int64{0}, "small"},
@@ -130,10 +137,48 @@ func TestEachMonthIsWhatTheOneBeforeItReallyEndedWith(t *testing.T) { // PAY-R12
 		if got := called(pay.Due(tc.s, asked)); got != tc.now {
 			t.Errorf("design E28 with %s there should be %q now, want %q", what, got, tc.now)
 		}
+		// So it is written down. Where nothing is left it has ended, whatever Stripe still has.
+		state := pay.Active
+		if tc.now == "" {
+			state = pay.Ended
+		}
+		if got := pay.StandsDue(tc.s, asked); called(got.Prices) != tc.now || got.State != state || got.GoneBack != (state == pay.Ended) {
+			t.Errorf("PAY-R13 with %s it stands as %v with %q, by money that went back: %v; want %v with %q", what, got.State, called(got.Prices), got.GoneBack, state, tc.now)
+		}
 	}
 	// Of whoever has no month that is known it is what Stripe has.
 	if got := called(pay.Due(until(0, prices{big}), at("2027-03-20 12:00:00"))); got != "big" {
 		t.Errorf("design E28 with no payment there should be %q, want what Stripe has", got)
+	}
+}
+
+// TestSinceWhenAMonthIsOfTheWrongThing: since the month that runs now began, and never since an earlier one. Where that one is
+// of the right thing, since never.
+func TestSinceWhenAMonthIsOfTheWrongThing(t *testing.T) { // PAY-R13, PAY-R14, design E28, E32, T27 I1, I2
+	t.Parallel()
+	type prices = []pay.Price
+	bigger := back(changed(9, 1500, prices{small}, big), 1500)
+	over, night := bigger, bigger
+	over.WentBack, night.WentBack = at("2027-04-01 10:00:00"), at("2027-04-01 09:59:59") // Stripe's month ends at ten
+	const never, april, may = "0001-01-01 00:00:00", "2027-04-01 10:00:00", "2027-05-01 10:00:00"
+	for what, tc := range map[string]struct {
+		s     pay.Subscription
+		since string
+	}{
+		"nothing went back":                         {until(1, prices{big}, ofMonth(0, small), changed(9, 1500, prices{small}, big), ofMonth(1, big)), never},
+		"a change of the month that runs":           {until(0, prices{big}, ofMonth(0, small), bigger), never},
+		"a change of the month before":              {until(1, prices{big}, ofMonth(0, small), bigger, ofMonth(1, big)), april},
+		"in the last second of its month":           {until(1, prices{big}, ofMonth(0, small), night, ofMonth(1, big)), april},
+		"as its month was over":                     {until(1, prices{big}, ofMonth(0, small), over, ofMonth(1, big)), never},
+		"two months ago":                            {until(2, prices{big}, ofMonth(0, small), bigger, ofMonth(1, big), ofMonth(2, big)), may},
+		"two months ago, and May was billed right":  {until(2, prices{small}, ofMonth(0, small), bigger, ofMonth(1, big), ofMonth(2, small)), never},
+		"all of the month before":                   {until(1, prices{small}, back(ofMonth(0, small), 1100), ofMonth(1, small)), april},
+		"a change that went over to another before": {until(1, prices{small}, ofMonth(0, small), bigger, ofMonth(1, small)), never},
+		"no payment is known":                       {until(1, prices{big}), never},
+	} {
+		if got := pay.DueSince(tc.s, tc.s.PaidUntil.AddDate(0, 0, -5)).UTC().Format(time.DateTime); got != tc.since {
+			t.Errorf("design E28 %s: the month is of the wrong thing since %s, want %s", what, got, tc.since)
+		}
 	}
 }
 
@@ -264,6 +309,9 @@ func TestWhatACreditPaidOfAChangeOfTheMonthBefore(t *testing.T) { // PAY-R13, PA
 	}
 }
 
+// lapsed is a change whose dispute nobody had decided within its two weeks.
+func lapsed(p pay.Payment) pay.Payment { p.Lapsed = true; return p }
+
 // TestWhatIsBeyondIsAShareOfWhatWasAskedFor, with the tax on top of it, to the cent. What went back
 // already counts, by whichever way, and of money that is the bank's or that went back anyway nothing goes.
 func TestWhatIsBeyondIsAShareOfWhatWasAskedFor(t *testing.T) { // PAY-R13, PAY-R16, design E28, E32, T27 I1, I4
@@ -295,6 +343,9 @@ func TestWhatIsBeyondIsAShareOfWhatWasAskedFor(t *testing.T) { // PAY-R13, PAY-R
 		"a part to the balance":   {month(func(p *pay.Payment) { p.PaidBack, p.Ours, p.ToBalance = usd(1000), 1000, 1200 }), []pay.Price{small, mail}, 2200, false},
 		"it is disputed":          {takenBack(month(), since), []pay.Price{small, mail}, 0, false},
 		"it was given back whole": {month(func(p *pay.Payment) { p.PaidBack, p.WentBack = p.Sum, since }), []pay.Price{small, mail}, 0, false},
+		"it came late, undone":    {undone(changed(9, 1500, []pay.Price{huge}, big)), nil, 0, false},  // the balance has it back already
+		"its two weeks were over": {lapsed(changed(9, 1500, []pay.Price{small}, big)), nil, 0, false}, // decided later, that gives nobody anything
+		"over, and lost since":    {lapsed(back(changed(9, 1500, []pay.Price{small}, big), 1500)), nil, 1500, false},
 		"it isn't charged":        {month(func(p *pay.Payment) { p.Invoice = "" }), []pay.Price{small, mail}, 0, false},
 	} {
 		if got, still := pay.Beyond(tc.p, tc.should); got != usd(tc.inAll) || still != tc.still {

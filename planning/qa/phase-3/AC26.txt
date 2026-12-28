@@ -1,0 +1,208 @@
+Commit d81408ec. The built program, hosted, on an empty folder filled by the browser tests' helper, with the made-up Stripe and its clock (made-up plans). Chromium. Each page as text, with the top bar and the tab; pictures are the files of the same name (-phone 390 wide, -dark).
+
+=== the emails, and Stripe's charges
+month 1, failed (2027-02-01T12:00): payment emails 2: ada@example.com, lea@example.com; rows of payment_emails 2, unsettled 0; all emails: ada@example.com: Your payment did not go through / lea@example.com: Your payment did not go through
+--- to ada@example.com
+Subject: Your payment did not go through
+Formward
+
+Your payment did not go through
+
+The bank said no to Visa ending in 0341. We try again on February 8. On February 15 “⁨Boxworks⁩” goes to the Free plan, and nothing is deleted.
+
+Fix payment: https://example.com/o/…/admin/plan/fix
+
+Formward, a home for your website's forms.
+
+--- to lea@example.com
+Subject: Your payment did not go through
+Formward
+
+Your payment did not go through
+
+The bank said no to Visa ending in 0341. We try again on February 8. On February 15 “⁨Boxworks⁩” goes to the Free plan, and nothing is deleted.
+
+Fix payment: https://example.com/o/…/admin/plan/fix
+
+Formward, a home for your website's forms.
+
+look 1 done
+look 2 done
+after two more looks and the news told twice (2027-02-01T12:00): payment emails 2: ada@example.com, lea@example.com; rows of payment_emails 2, unsettled 0; all emails: ada@example.com: Your payment did not go through / lea@example.com: Your payment did not go through
+charges before day 8: 0341 refused, 4242; after: 0341 refused, 0341 refused, 4242
+after the try on day 7 (2027-02-08T13:00): payment emails 2: ada@example.com, lea@example.com; rows of payment_emails 2, unsettled 0; all emails: ada@example.com: Your payment did not go through / lea@example.com: Your payment did not go through
+charges after paying with a new card: 4242, 0341 refused, 0341 refused, 0341 refused, 4242
+month 1, paid (2027-02-08T13:00): payment emails 2: ada@example.com, lea@example.com; rows of payment_emails 2, unsettled 0; all emails: ada@example.com: Your payment did not go through / lea@example.com: Your payment did not go through
+month 2, failed (2027-03-01T12:00): payment emails 4: ada@example.com, lea@example.com, ada@example.com, lea@example.com; rows of payment_emails 4, unsettled 0; all emails: ada@example.com: Your payment did not go through / lea@example.com: Your payment did not go through / ada@example.com: Your payment did not go through / lea@example.com: Your payment did not go through
+month 2, after two looks and day 7 (2027-03-08T13:00): payment emails 4: ada@example.com, lea@example.com, ada@example.com, lea@example.com; rows of payment_emails 4, unsettled 0; all emails: ada@example.com: Your payment did not go through / lea@example.com: Your payment did not go through / ada@example.com: Your payment did not go through / lea@example.com: Your payment did not go through
+charges at the end: 0341 refused, 0341 refused, 4242, 0341 refused, 0341 refused, 0341 refused, 4242
+
+=== who sees the notice (status, NOTICE or -)
+/admin: ada 200 NOTICE; lea 200 NOTICE; adm 200 -; mia 200 -
+/admin/forms: ada 200 NOTICE; lea 200 NOTICE; adm 200 -; mia 200 -
+/admin/forms/box-1: ada 200 NOTICE; lea 200 NOTICE; adm 200 -; mia 200 -
+/admin/forms/new: ada 200 NOTICE; lea 200 NOTICE; adm 200 -; mia 403 -
+/admin/waitlists: ada 200 NOTICE; lea 200 NOTICE; adm 200 -; mia 200 -
+/admin/waitlists/box-l: ada 200 NOTICE; lea 200 NOTICE; adm 200 -; mia 200 -
+/admin/quarantine: ada 200 NOTICE; lea 200 NOTICE; adm 200 -; mia 200 -
+/admin/rules: ada 200 NOTICE; lea 200 NOTICE; adm 200 -; mia 403 -
+/admin/organization: ada 200 NOTICE; lea 200 NOTICE; adm 200 -; mia 200 -
+/admin/members: ada 200 NOTICE; lea 200 NOTICE; adm 200 -; mia 403 -
+/admin/members/invite: ada 200 NOTICE; lea 200 NOTICE; adm 200 -; mia 403 -
+/admin/plan: ada 200 NOTICE; lea 200 NOTICE; adm 200 -; mia 403 -
+/admin/plan/choose: ada 200 NOTICE; lea 200 NOTICE; adm 403 -; mia 403 -
+/admin/plan/payment: ada 200 NOTICE; lea 200 NOTICE; adm 403 -; mia 403 -
+/admin/tokens: ada 200 NOTICE; lea 200 NOTICE; adm 200 -; mia 200 -
+/admin/account: ada 200 NOTICE; lea 200 NOTICE; adm 200 -; mia 200 -
+/admin/search?q=Hello: ada 200 NOTICE; lea 200 NOTICE; adm 200 -; mia 200 -
+/admin/plan/fix as adm: 403 /admin/plan/fix: Formward | dev | B | Boxworks | Overview | Home | Collect | Forms | 1 | Waitlists | 1 | Moderate | Quarantine | Filter rules | System | Organization | Members | Plan | API tokens | AC | adm@example.com | Home | ⌘K | This page is for owners | You are an admin of ⁨Boxworks⁩. Only an owner can do that. | Back to Home
+/admin/plan/fix as mia: 403 /admin/plan/fix: Formward | dev | B | Boxworks | Overview | Home | Collect | Forms | 1 | Waitlists | 1 | Moderate | Quarantine | System | Organization | API tokens | MC | mia@example.com | Home | ⌘K | This page is for owners | You are a member of ⁨Boxworks⁩. Only an owner can do that. | Back to Home
+after paying, ada on /admin/forms: notice count 0
+
+=== failed.pay
+url: /o/<organization>/admin/plan/fix
+tab: Fix your payment — Formward
+bar: System | Plan | ⌘K
+Fix your payment
+
+The bank said no to Visa ending in 0341 on February 1.
+
+Open
+$18.00
+Card
+Visa ending in 0341
+Pay with another card
+Try this card again
+What happens next
+February 1
+The payment failed. Everything still works.
+February 8
+We try again.
+February 15
+⁨Boxworks⁩ goes to the Free plan and email stops. Nothing is deleted.
+
+=== failed.notice
+url: /o/<organization>/admin/forms
+tab: Forms — Formward
+bar: Collect | Forms | ⌘K | New form
+The payment of February 1 did not go through. Fix it before February 15.
+Fix payment
+Forms
+
+2 forms · 1 submission · 1 unread
+
+form
+Quotes
+no notification address
+total
+1
+unread
+1
+held
+0
+Submissions
+form
+Contact
+no notification address
+total
+0
+unread
+0
+held
+0
+Submissions
+New form
+Name it, pick a notify address, paste the snippet
+
+=== failed.refused
+url: /o/<organization>/admin/plan/fix
+tab: Fix your payment — Formward
+bar: System | Plan | ⌘K
+The bank said no again. Nothing was charged.
+Fix your payment
+
+The bank said no to Visa ending in 0341 on February 1.
+
+Open
+$18.00
+Card
+Visa ending in 0341
+Pay with another card
+Try this card again
+What happens next
+February 1
+The payment failed. Everything still works.
+February 15
+⁨Boxworks⁩ goes to the Free plan and email stops. Nothing is deleted.
+
+=== failed.fixed
+url: /o/<organization>/admin/plan/payment
+tab: Payment and invoices — Formward
+bar: System | Plan | ⌘K
+Payment received. Thank you, nothing else to do.
+Payment and invoices
+
+Second plan plan and Email, $18.00 every month.
+
+Invoices
+Date	Amount	
+State
+	
+File
+
+February 1, 2027	$18.00	paid	
+PDF
+January 12, 2027	$11.57	paid	
+PDF
+Payment
+Card
+Visa ending in 4242
+Next payment
+March 1, 2027
+Receipts to
+ada@example.com
+Change on the payment page
+
+To pay with another card, choose it there for the plan and save.
+
+Cancel
+
+You keep the plan and its extras until February 28.
+
+Cancel the plan
+
+=== failed.after-reload
+url: /o/<organization>/admin/plan/payment
+tab: Payment and invoices — Formward
+bar: System | Plan | ⌘K
+Payment and invoices
+
+Second plan plan and Email, $18.00 every month.
+
+Invoices
+Date	Amount	
+State
+	
+File
+
+February 1, 2027	$18.00	paid	
+PDF
+January 12, 2027	$11.57	paid	
+PDF
+Payment
+Card
+Visa ending in 4242
+Next payment
+March 1, 2027
+Receipts to
+ada@example.com
+Change on the payment page
+
+To pay with another card, choose it there for the plan and save.
+
+Cancel
+
+You keep the plan and its extras until February 28.
+
+Cancel the plan
+
