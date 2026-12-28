@@ -533,9 +533,10 @@ func (b *Background) second(ctx context.Context, organization string, one pay.Su
 // endSecond ends the subscription of a note, closes what it owes, and gives back. The note is
 // done only after that, so that a bill that can't be closed for now is closed by a later look.
 func (b *Background) endSecond(ctx context.Context, note service.Second, customers []string) (err error) {
-	// However it ends, one that is not done with is put off.
+	// However it ends, one that is not done with is put off: once, however often it is tried before
+	// that time has come.
 	defer func() {
-		if ctx.Err() == nil {
+		if ctx.Err() == nil && !note.Due.After(b.now()) {
 			err = errors.Join(err, b.o.Main.PutOffSecond(note.Subscription, b.dueAgain(note.Tried, refused(err))))
 		}
 	}()
