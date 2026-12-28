@@ -21,6 +21,7 @@ type refusal struct {
 	status                       int
 	kind, code, decline, message string
 	param                        string // the field it is about
+	tried                        bool   // it was refused at its work and not for its form, so its key is used up for a day
 }
 
 func refuse(status int, kind, code, message string) *refusal {
@@ -125,8 +126,9 @@ type route struct {
 
 var oneOf = regexp.MustCompile(`\[\d+\]`)
 
-// does is a request that nothing goes wrong with.
-func (s *Stripe) does(method, where string, form url.Values) (int, []byte) {
+// does is a request that nothing goes wrong with. keeps says that its key gets this answer again
+// for a day: not where it was refused before anything was tried.
+func (s *Stripe) does(method, where string, form url.Values) (status int, body []byte, keeps bool) {
 	s.t.Helper()
 	rest, ok := strings.CutPrefix(where, "/v1/")
 	found, id := route{}, ""
@@ -144,7 +146,7 @@ func (s *Stripe) does(method, where string, form url.Values) (int, []byte) {
 	if !ok {
 		s.t.Errorf("stripetest: %s %s was not tried with the real Stripe", method, where)
 		status, body, _ := bad("Unrecognized request URL").json(false)
-		return status, body
+		return status, body, false
 	}
 	allowed := append(strings.Fields(found.names), "expand[]", "limit", "starting_after")
 	for name := range form {
@@ -159,7 +161,7 @@ func (s *Stripe) does(method, where string, form url.Values) (int, []byte) {
 	got, no := found.do(request{s, id, form})
 	if no != nil {
 		status, body, _ := no.json(false)
-		return status, body
+		return status, body, no.tried || status == 402
 	}
 	var expand []string
 	for name, all := range form {
@@ -170,14 +172,14 @@ func (s *Stripe) does(method, where string, form url.Values) (int, []byte) {
 	for _, one := range expand {
 		if strings.Count(one, ".") > 3 {
 			status, body, _ := bad("You cannot expand more than 4 levels of a property. Property: %s", one).json(false)
-			return status, body
+			return status, body, false
 		}
 	}
 	body, err := json.Marshal(s.show(got, expand))
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	return 200, body
+	return 200, body, true
 }
 
 // show is an object as an answer has it, with those in full that expand names.
@@ -326,7 +328,7 @@ func byID(object, called string) route {
 // are others there.
 func (s *Stripe) tell(kind string, o obj) { s.tellFrom(kind, o, nil) }
 
-// tellFrom is news of an object whose settings have changed, with those that it had before.
+// tellFrom is news of an object that has changed, with what it had before of what is other now.
 func (s *Stripe) tellFrom(kind string, o, before obj) {
 	about, _ := s.show(o, nil).(obj)
 	switch o["object"] {
@@ -349,7 +351,7 @@ func (s *Stripe) tellFrom(kind string, o, before obj) {
 	}
 	e := s.make("evt", "event", obj{"type": kind, "api_version": "2024-06-20", "created": s.now.Unix(), "data": obj{"object": about}})
 	if len(before) > 0 {
-		e["data"].(obj)["previous_attributes"] = obj{"metadata": before}
+		e["data"].(obj)["previous_attributes"] = before
 	}
 	body, err := json.MarshalIndent(s.show(e, nil), "", "  ")
 	if err != nil {

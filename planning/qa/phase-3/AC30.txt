@@ -1,0 +1,83 @@
+The news listener was stopped: from here no news reaches the service unless delivered by hand.
+Dockside before:
+Plan
+⁨Dockside⁩ is on the Guide third (made up) plan.
+Until December 31 you keep the Guide third (made up) plan. From January 1 it is the Guide first (made up) plan.
+Keep my plan
+What you use
+Submissions this month
+0 of 900
+Counts start again on January 1.
+Forms
+0 of 31
+Users
+1 of 30, you
+Emails this month
+0 of 80
+Extras
+Added to any plan. Add or stop one at any time.
+Guide extra (made up)
+Emails about new messages, and emails to your waitlists. 430 emails for $7.00 a month.
+QA-A extra (made up)
+Emails about new messages, and emails to your waitlists. 3 emails for $2.00 a month.
+Guide third (made up)
+31 forms
+: included
+30 users
+: included
+900 submissions a month
+: included
+80 emails a month
+: included
+Agents
+: included
+Change plan
+Payment and invoices
+at Stripe by hand: the end taken back: done
+at Stripe by hand: the Guide extra added: done
+at Stripe by hand: set to end with the month: done
+at Stripe by hand: end taken back again: done
+after 20 s without news, the plan page changed: False
+events of it at Stripe: ['customer.subscription.updated', 'customer.subscription.updated', 'customer.subscription.updated', 'customer.subscription.updated']
+delivered newest first, each twice, and the oldest once more at the end: answers [200, 200, 200, 200, 200, 200, 200, 200, 200]
+Dockside after:
+Plan
+⁨Dockside⁩ is on the Guide third (made up) plan.
+Next payment on January 1, 2027.
+What you use
+Submissions this month
+0 of 900
+Counts start again on January 1.
+Forms
+0 of 31
+Users
+1 of 30, you
+Emails this month
+0 of 510
+Extras
+Added to any plan. Add or stop one at any time.
+Guide extra (made up) on
+430 emails for $7.00 a month.
+Stop
+QA-A extra (made up)
+Emails about new messages, and emails to your waitlists. 3 emails for $2.00 a month.
+Add
+Guide third (made up)
+31 forms
+: included
+30 users
+: included
+900 submissions a month
+: included
+80 emails a month
+: included
+Agents
+: included
+Change plan
+Payment and invoices
+subscriptions at Stripe: 1
+  status=active cancel_at_period_end=False cancel_at=None schedule=no items=[(3900, '2027-01-01 10:00:00'), (700, '2027-01-01 10:00:00')]
+invoices (the newest first): [('subscription_update', 366, 'paid'), ('subscription_update', 366, 'void'), ('subscription_create', 144, 'paid')]
+payment pages: [('complete', 'paid')]
+balance: 0
+subscription_extras rows: 1 ; news rows: (127, 127)

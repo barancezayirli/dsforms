@@ -185,6 +185,7 @@ func aParting(t *testing.T) *parting {
 	}
 	w.must(w.KeepCheckout(p.one, service.Checkout{Key: "key-1", By: p.mia.ID, Plan: big, Prices: []string{"price_1"}, Page: "cs_1", URL: "https://pay.example/c/cs_1", Until: noon.Add(time.Hour), Since: noon}))
 	w.must(w.NoteLimit(service.LimitEmail{Organization: p.one, Month: "2027-03", Kind: service.OverLimit, Limit: 9}, []string{p.ada.ID, p.mia.ID}, false))
+	w.must(w.NotePayment(p.one, noon, []string{p.ada.ID, p.mia.ID}))
 	return p
 }
 
@@ -318,7 +319,7 @@ var ofAPerson = map[string]string{
 	"email_links.user_id": goes, "email_links.email": goes,
 	"members.user_id": goes, "former_emails.user_id": goes, "former_emails.email": goes,
 	"api_tokens.user_id": goes, "oauth_auth_codes.user_id": goes, "oauth_grants.user_id": goes, "oauth_looks.user_id": goes,
-	"limit_emails.user_id": goes, "notice_addresses.email": goes, "invites.invited_by": goes,
+	"limit_emails.user_id": goes, "payment_emails.user_id": goes, "notice_addresses.email": goes, "invites.invited_by": goes,
 	"leavers.email":         goes, // once their address is off the forms, which the night sees to
 	"invites.email":         theirWords,
 	"organizations.made_by": "an id that leads to nobody: it says that the organization is no other's one free one",
@@ -328,6 +329,8 @@ var ofAPerson = map[string]string{
 
 // ofNobody is every other column, which can hold neither.
 var ofNobody = map[string]string{
+	"missing_payments":      "organization_id subscription since invoice disputed confirm open_cents open_currency method tried refused_kind refused_brand refused_last4 refused_at refused_of seventh ending due",
+	"payment_emails":        "organization_id since claimed_until tries settled sent",
 	"addresses":             "id organization_id kind added_at gone",
 	"api_tokens":            "id name token_hash scopes form_ids created_at last_used_at expires_at grant_id organization_id",
 	"checkouts":             "organization_id key plan extras prices page url until since back",
@@ -337,7 +340,7 @@ var ofNobody = map[string]string{
 	"exceptions":            "organization_id forms users messages held_days agents why last_day emails",
 	"exports":               "id organization_id asked_at state begun name size until mail",
 	"extras":                "id name forms users messages emails product price cents currency place on_sale",
-	"changes":               "organization_id key kind plan prices before after turn page until held copied_at",
+	"changes":               "organization_id key kind plan prices before after turn page until held copied_at later next_from subscription chosen_at tried due",
 	"former_emails":         "organization_id",
 	"invites":               "id organization_id role link_hash sent_at until",
 	"leavers":               "organization_id",
@@ -353,11 +356,12 @@ var ofNobody = map[string]string{
 	"organizations":         "id name plan made_at as_made to_make leaving_at",
 	"plans":                 "id name forms users messages held_days agents first emails product price cents currency place on_sale",
 	"rounds":                "id done_at",
-	"second_subscriptions":  "subscription customer organization noted_at paid_back told back_cents back_currency owed", // the customer is the organization, and owed has sums by the invoices of Stripe
+	"second_subscriptions":  "subscription customer organization noted_at paid_back told back_cents back_currency owed tried due", // the customer is the organization, and owed has sums by the invoices of Stripe
 	"sessions":              "token_hash created_at expires_at",
 	"stripe_mistakes":       "product said told",
 	"stripe_news":           "id kind about at noted_at looked organization customer subscription payment", // Stripe's customer is the organization
 	"stripe_warnings":       "trouble told_at",
+	"stopped_extras":        "organization_id subscription products",
 	"subscription_extras":   "organization_id extra until",
 	"subscriptions":         "organization_id customer subscription state prices next next_at next_plan next_extras paid_until failed card_kind card_brand card_last4 asked paid_plan falls",
 	"terms_accepted":        "version accepted_at",

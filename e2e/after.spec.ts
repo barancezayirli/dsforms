@@ -39,8 +39,8 @@ for (const scripts of [true, false]) {
       expect(lists.length, `lists with tick boxes: ${lists}`).toBeGreaterThanOrEqual(2);
       for (const path of new Set(lists.map((l) => l.split('?')[0]!))) {
         for (const [how, again] of Object.entries({
-          'after "Back"': async () => { await page.goto('/admin/account'); await page.goBack(); },
-          'after a reload': async () => void (await page.reload()),
+          'after "Back"': async (): Promise<void> => { await page.goto('/admin/account'); await page.goBack(); },
+          'after a reload': async (): Promise<void> => void (await page.reload()),
         })) {
           await page.goto(path);
           await rows(page).first().locator('label').click();

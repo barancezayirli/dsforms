@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -10,7 +11,6 @@ import (
 
 	ofservice "github.com/barancezayirli/formward/internal/hosted"
 	"github.com/barancezayirli/formward/internal/pay"
-	"github.com/barancezayirli/formward/internal/stripepay"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
 )
 
@@ -67,9 +67,7 @@ func TestAPlanIsNotKeptWhileABiggerOneIsUnfinished(t *testing.T) { // PAY-AC13, 
 			m := &cutsOff{RoundTripper: c.stripe.Transport()}
 			c.startsAgain(func(d *hostedDeps) {
 				withContact(d)
-				client, err := stripepay.New(stripepay.Options{Key: stripetest.Key, Secret: stripetest.Secret, URL: "https://stripe.invalid", Direct: m, Now: d.now})
-				c.must(err)
-				d.till = client
+				d.paidThrough(t, m)
 			})
 			c.takesOver()
 			ada := c.owner()
@@ -260,19 +258,62 @@ func TestWhatStripeWillNotTakeIsSaid(t *testing.T) { // PAY-AC14, PAY-R16, desig
 }
 
 // TestWhatWasThereBeforeCanNotBePutBack after a bigger plan that the bank refused. Whoever runs the
-// service is told once, and it is tried until it is noted, or the owner chooses something else.
-func TestWhatWasThereBeforeCanNotBePutBack(t *testing.T) { // PAY-AC14, PAY-R16, design E30
+// service is told once. What Stripe refused for good is tried again at night, and every five minutes in
+// the last twelve hours before the month turns, until it is noted. What the owner chooses is asked at once.
+func TestWhatWasThereBeforeCanNotBePutBack(t *testing.T) { // PAY-AC14, PAY-R16, design E30, phase 3 M3, N1
 	t.Parallel()
+	const wished = "Big; then Small"
 	for what, one := range map[string]struct {
+		// does has Stripe take it, and leaves the program when it is there.
 		does func(c *counter, v *visitor, w *tillThat)
 		want string
+		more time.Duration // how much later that is still so
 	}{
-		"Stripe takes it later": {func(c *counter, _ *visitor, w *tillThat) { w.is(func() { w.notes = nil }) }, "Big; then Small"},
+		"Stripe takes it later": {func(c *counter, v *visitor, w *tillThat) {
+			night := utc(time.March, 17, 3, 30)
+			if left := night.Sub(c.now()); left < time.Hour || left > 2*time.Hour {
+				c.t.Fatalf("the night is %v away, so this tests nothing", left)
+			}
+			mends(w)
+			before := c.billed()
+			for c.now().Add(10 * time.Minute).Before(night) {
+				c.passes(10 * time.Minute)
+				c.takesOver()
+				c.is("design E30 until the night Stripe has", c.saidThere(), "Big")
+				page := mainOf(plainly(v.at("/plan")))
+				page.saysAll(c.t, "design E30 until the night", "is on the Big plan.", "Until March 31 you keep the Big plan. From April 1 it is the Small plan.")
+				page.saysNone(c.t, "design E30 until the night", "$33", "Huge", couldNotBe, "went wrong")
+			}
+			if after := c.billed(); !slices.Equal(after, before) {
+				c.t.Errorf("design E30 until the night there were paid %v, want %v", after, before)
+			}
+			c.itIs(night)
+			c.behind.Round(c.t.Context())
+			c.settled()
+		}, wished, 24 * time.Hour},
+		"Stripe takes it hours before the month turns": {func(c *counter, _ *visitor, w *tillThat) {
+			kept, err := c.main.Standing(c.acme)
+			c.must(err)
+			for night := utc(time.March, 17, 3, 30); night.Before(kept.PaidUntil.Add(-12 * time.Hour)); night = night.AddDate(0, 0, 1) {
+				c.itIs(night)
+				c.takesOver()
+				c.behind.Round(c.t.Context())
+				c.settled()
+			}
+			c.itIs(kept.PaidUntil.Add(-11 * time.Hour))
+			c.takesOver()
+			c.is("phase 3 N1 as long as it is refused Stripe has", c.saidThere(), "Big")
+			mends(w)
+			for range 5 {
+				c.passes(time.Minute)
+				c.takesOver()
+			}
+		}, wished, 30 * time.Minute}, // before the 1st, when Small begins
 		"the owner chooses the first plan": {func(c *counter, v *visitor, w *tillThat) {
-			w.is(func() { w.notes = nil })
+			mends(w)
 			path, form := c.downOn(v, c.opensPay(v, "start"))
 			v.lands(c.notToStripe("design E30", v.post(path, form)))
-		}, "Big; then nothing"},
+		}, "Big; then nothing", 24 * time.Hour},
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
@@ -302,21 +343,24 @@ func TestWhatWasThereBeforeCanNotBePutBack(t *testing.T) { // PAY-AC14, PAY-R16,
 				t.Errorf("PAY-R16 the email doesn't say which organization it is: %s", says)
 			}
 			one.does(c, ada, w)
+			c.is("design E30 then Stripe has", c.saidThere(), one.want)
 			c.passes(time.Minute)
 			c.takesOver()
-			c.is("design E30 then Stripe has", c.saidThere(), one.want)
 			c.agrees("design E30 then", ada)
-			c.passes(24 * time.Hour)
+			c.passes(one.more)
 			c.takesOver()
 			c.behind.Round(t.Context())
 			c.settled()
-			c.is("design E30 a day later Stripe has", c.saidThere(), one.want)
+			c.is("design E30 later Stripe has", c.saidThere(), one.want)
 			if n := len(lettersTo(c.letters, contact)); n != 1 {
 				t.Errorf("PAY-R16 whoever runs the service has %d emails in the end, want one", n)
 			}
 		})
 	}
 }
+
+// mends has such a Stripe take what is to be noted.
+func mends(w *tillThat) { w.is(func() { w.notes = nil }) }
 
 // claimsBut fails unless the page says these words, and where it says that something broke.
 func (a answer) claimsBut(t *testing.T, what, words string) {

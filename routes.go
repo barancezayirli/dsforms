@@ -70,6 +70,7 @@ type serverDeps struct {
 	member organizationMember
 	// made is where the new tokens of the whole hosted service wait; nil on an install.
 	made *handler.MadeTokens
+	owed func(root string) (map[string]any, error) // the notice of a missing payment, where Stripe is set up
 	// screener is given where what it remembers is to outlive these routes; nil makes
 	// one here.
 	screener *screen.Screener
@@ -88,10 +89,13 @@ type organizationPages struct {
 	members, invitePage, invite, role, remove, again, takeBack http.HandlerFunc
 	plan                                                       http.HandlerFunc
 	data, prepare, file                                        http.HandlerFunc
-	question, delete                                           http.HandlerFunc
 	// paying says that Stripe is set up: only then are the pages of paying registered.
-	paying                                   bool
-	choose, payPage, pay, card, keep, noPage http.HandlerFunc
+	paying                                       bool
+	choose, payPage, pay, card, keep, noPage     http.HandlerFunc
+	billing, invoice, billCard, receipts, cancel http.HandlerFunc
+	fix, press, fixCard                          http.HandlerFunc
+	question, delete                             http.HandlerFunc
+	extra, stopExtra, keepExtra, extraCard       http.HandlerFunc
 }
 
 // accountPages is what answers the page of one's own account on the hosted service. The
@@ -225,6 +229,7 @@ func routes(d serverDeps) *chi.Mux {
 		base.Team, base.Switching, base.Plan = d.member, d.member, d.member
 		base.Answering = answeringOf(d.member)
 	}
+	base.Owed = d.owed
 
 	// public is base for what answers outside the pages of the app, whose error
 	// pages name no organization.
@@ -502,6 +507,19 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 				may(roles.ChangePlan).Post("/admin/plan/choose/{plan}", o.pay)
 				may(roles.ChangePlan).Post("/admin/plan/choose/{plan}/card", o.card)
 				may(roles.ChangePlan).Post("/admin/plan/keep", o.keep)
+				may(roles.ChangePlan).Get("/admin/plan/extras/{extra}", o.extra)
+				may(roles.ChangePlan).Post("/admin/plan/extras/{extra}", o.extra)
+				may(roles.ChangePlan).Post("/admin/plan/extras/{extra}/card", o.extraCard)
+				may(roles.ChangePlan).Post("/admin/plan/extras/{extra}/stop", o.stopExtra)
+				may(roles.ChangePlan).Post("/admin/plan/extras/{extra}/keep", o.keepExtra)
+				may(roles.ChangePlan).Get("/admin/plan/payment", o.billing)
+				may(roles.ChangePlan).Get("/admin/plan/invoices/{invoice}", o.invoice)
+				may(roles.ChangePlan).Post("/admin/plan/card", o.billCard)
+				may(roles.ChangePlan).Post("/admin/plan/receipts", o.receipts)
+				may(roles.ChangePlan).Post("/admin/plan/cancel", o.cancel)
+				may(roles.ChangePlan).Get("/admin/plan/fix", o.fix)
+				may(roles.ChangePlan).Post("/admin/plan/fix", o.press)
+				may(roles.ChangePlan).Post("/admin/plan/fix/card", o.fixCard)
 				// Whatever else is below is asked the same, also what never was.
 				may(roles.ChangePlan).Handle("/admin/plan/*", o.noPage)
 			}

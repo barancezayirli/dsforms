@@ -1,0 +1,13 @@
+A real change at Stripe (the subscription set to end), with no news delivered. Its event: customer.subscription.updated.
+no proof (no signature header): answered 400
+proof made with another secret: answered 400
+an old proof (10 minutes): answered 400
+a body changed after the proof: answered 400
+from the live mode (livemode=true, rightly signed): answered 400
+kept rows changed: False; news noted: 0; Dockside's plan page changed: False
+genuine, rightly signed news of a customer that is not ours (customer.updated): answered 200; kept rows changed: False
+then the genuine event of the change, rightly signed: answered 200; plan page now says: ['Until December 31 you keep the Guide third (made up) plan. From January 1 it is the Guide first (made up) plan.', 'Keep my plan']
+
+Log lines of the service:
+2026/12/28 01:46:14 Stripe: news was refused: stripepay: reading the news: the news isn't proven to come from Stripe. Is STRIPE_WEBHOOK_SECRET that of this address? The next ones are refused without a line
+2026/12/28 01:46:14 stripepay: news of Stripe's live mode is refused: the key is for test mode

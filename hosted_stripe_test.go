@@ -45,7 +45,13 @@ func aStripe(t *testing.T) (s *stripetest.Stripe, small string) {
 // paidAt has the service sell what is set up in a Stripe of the test's.
 func (d *hostedDeps) paidAt(t *testing.T, s *stripetest.Stripe) {
 	t.Helper()
-	client, err := stripepay.New(stripepay.Options{Key: stripetest.Key, Secret: stripetest.Secret, URL: "https://stripe.invalid", Direct: s.Transport(), Now: d.now})
+	d.paidThrough(t, s.Transport())
+}
+
+// paidThrough is paidAt where every request to Stripe takes this way.
+func (d *hostedDeps) paidThrough(t *testing.T, way http.RoundTripper) {
+	t.Helper()
+	client, err := stripepay.New(stripepay.Options{Key: stripetest.Key, Secret: stripetest.Secret, URL: "https://stripe.invalid", Direct: way, Now: d.now})
 	if err != nil {
 		t.Fatal(err)
 	}

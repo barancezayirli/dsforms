@@ -171,7 +171,7 @@ Produces: `pay.Stands`; `hosted.Look(ctx, organization)`; `service.Settle`; the 
 - PAY-AC30: a copy from before a payment is put back → within a day the organization has what it paid for (design E24; shared with T29)
 - PAY-AC30: the subscription is changed, cancelled or deleted at Stripe without us → the organization has what Stripe says, on the first plan where nothing is left, with nothing deleted (design E25; shared with T26)
 - PAY-AC32: the service is stopped after each step: payment page made, paid, news noted, looked, written, messages let in → after the next start the plan is there, paid once, and each waiting message is in the inbox once (AC32)
-- PAY-AC32: a second subscription of one organization, and a stop between ending it and paying it back → the earlier one stands, the later one is ended and paid back once, and the service's owner is told once (design E6)
+- PAY-AC32: a second subscription of one organization, and a stop between ending it and paying it back → the better one stands (paid and going on, then paid and ending, then late; of two alike the earlier), the other is ended and paid back once, and the service's owner is told once (design E6)
 - PAY-R7: the payment page was left, has run out, or the bank is still thinking → nothing counts until Stripe says "paid" (R7)
 - PAY-R7: a bigger plan is paid while more messages wait than it has room for → the oldest come in up to its number, the rest wait; an email extra that is paid lets a stopped sending go on from that moment (R7, AC17; shared with T24)
 - PAY-R14: it is the 1st and Stripe charges an hour later, or is away for three days → plan and extras go on without a gap (design E22; shared with T27)
@@ -298,7 +298,7 @@ Produces: the page that names a sum and then takes exactly it, for T25
 - [x] PAY-AC14
 
 ### T25 · Extras: add email, stop it
-Status: todo
+Status: done
 Covers: PAY-R19, PAY-AC16, PAY-AC17, PAY-AC21
 Depends on: T24
 Touches: internal/hosted, internal/handler, templates, e2e
@@ -325,12 +325,12 @@ Produces: the extras on the plan page
 - PAY-R19: held by the cases of PAY-AC21
 
 #### Criteria
-- [ ] PAY-AC16
+- [x] PAY-AC16
 - [x] PAY-AC17
-- [ ] PAY-AC21
+- [x] PAY-AC21
 
 ### T26 · Invoices, card, cancel
-Status: todo
+Status: done
 Covers: PAY-R11, PAY-AC23, PAY-AC24, PAY-AC25
 Depends on: T22
 Touches: internal/hosted, templates, e2e
@@ -364,9 +364,9 @@ Produces: the page of payment and invoices
 - PAY-R11: the owner whose card and address are at Stripe leaves the organization or is made an admin → the organization goes on paying; the other owners see which card and where receipts go, and can change both; the former owner can open nothing any more (design E17)
 
 #### Criteria
-- [ ] PAY-AC23
-- [ ] PAY-AC24
-- [ ] PAY-AC25
+- [x] PAY-AC23
+- [x] PAY-AC24
+- [x] PAY-AC25
 
 ### T27 · A payment fails, or is paid back
 Status: todo
@@ -400,7 +400,12 @@ Produces: nothing
 - PAY-AC27: the service stops between ending the subscription, closing the invoice and noting the first plan → the next start does what is missing, and nothing is charged (R14)
 - PAY-AC29: the running month is paid back in full, at once or in two parts; only a part of it is → the plan ends at once and the 1st charges nothing; nothing changes (AC29, default for two parts)
 - PAY-AC29: an earlier month is paid back; only a change in the middle of this month is → nothing changes; the organization has what it paid for before that change (default, design E28)
-- PAY-R13: a payment is disputed, and the dispute is won, or lost → as a failed payment until then; as it was; as paid back (D10; PAY-D10)
+- PAY-R13: the payment of a month is disputed, and the dispute is won, or lost → as a failed payment until then; as it was; as paid back (D10; PAY-D10)
+- PAY-D10: only the payment for an extra or a bigger plan within the month is disputed, and not decided 14 days later → all works until then; then that change alone goes, as if lost at that moment, and what was there before it stays (owner, 2026-12-27; design E28, E32)
+- PAY-D10: the same with the 1st in between, with Stripe away on the 14th day, with a stop at any step, with another change after it, with something noted for the 1st → each month costs what they have, the other change stays, and what was noted comes (default; design E30)
+- PAY-D10: a month and a change of it are both disputed → by the month's own 14 days, then the first plan (default)
+- PAY-D10: it is won, or lost, after the 14 days → nothing changes; the owner can add it again (default; design E32)
+- PAY-D10: the notice, the page and the email of a disputed change → they name the extra that stops or the plan that they go back to, with the day, and the first plan only where they do go to it (default; design E32)
 - PAY-AC41: the email about a failed payment, in light, in dark and as plain text → as drawn, with the days counted from the real one (`email.account` failed)
 - PAY-R12: held by the cases of PAY-AC26, PAY-AC27, PAY-AC28, PAY-AC41
 

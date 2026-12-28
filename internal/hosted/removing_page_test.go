@@ -53,8 +53,12 @@ func (s *shop) closes(r *running) *closer {
 	return c
 }
 
+// accountsOf are the one that a running program has, as in main.go.
 func (s *shop) accountsOf(r *running) *hosted.Accounts {
-	return hosted.New(hosted.Options{Store: r.base, Work: r.work, Templates: hosted.Frames(s.t.(*testing.T)), SecretKey: "zz-secret", BaseURL: "https://forms.example/", Contact: s.asked, Now: s.now})
+	r.signs.Do(func() {
+		r.pages = unswept(r.work, hosted.Options{Store: r.base, Templates: hosted.Frames(s.t.(*testing.T)), SecretKey: "zz-secret", BaseURL: "https://forms.example/", Contact: s.asked, Now: s.now})
+	})
+	return r.pages
 }
 
 // isBy signs somebody in, in a browser of their own.
@@ -183,20 +187,16 @@ func TestWhatIsPaidIsCancelledFirst(t *testing.T) { // PAY-AC36, PAY-R4, org.del
 		products []string
 		then     func(s *shop, subscription string)
 		off      bool // payments were switched off since
-		nobody   bool // to write to
 		says     string
 		rest     bool
 	}{
-		"a plan":             {products: []string{"small"}, says: "Cancel the plan first zz-name 0 has a paid plan until March 31. Cancel it, then you can delete the organization at any time. Open payment"},
-		"a plan and extras":  {products: []string{"small", "mail"}, says: "zz-name 0 has a paid plan until March 31."},
-		"an extra alone":     {products: []string{"mail"}, says: "zz-name 0 has a paid extra until March 31."},
-		"cancelled":          {products: []string{"small"}, then: (*shop).cancelsIt, says: goes, rest: true},
-		"cancelled unheard":  {products: []string{"small"}, then: func(s *shop, one string) { s.cancelsIt(one); s.unheard() }, says: goes, rest: true},
-		"ended":              {products: []string{"small"}, then: (*shop).endsIt, says: goes},
-		"off, a plan":        {products: []string{"small"}, off: true, says: "It can't be deleted here now zz-name 0 has a paid plan, and payments are switched off here at the moment. Write to " + runner + " to have it deleted. Close"},
-		"off, an extra":      {products: []string{"mail"}, off: true, says: "zz-name 0 has a paid extra, and payments are switched off here at the moment."},
-		"off, and no writer": {products: []string{"small"}, off: true, nobody: true, says: "zz-name 0 has a paid plan, and payments are switched off here at the moment. Close"},
-		"off, ended":         {products: []string{"small"}, then: (*shop).endsIt, off: true, says: goes},
+		"a plan":            {products: []string{"small"}, says: "Cancel the plan first zz-name 0 has a paid plan until March 31. Cancel it, then you can delete the organization at any time. Open payment"},
+		"a plan and extras": {products: []string{"small", "mail"}, says: "zz-name 0 has a paid plan until March 31."},
+		"an extra alone":    {products: []string{"mail"}, says: "zz-name 0 has a paid extra until March 31."},
+		"cancelled":         {products: []string{"small"}, then: (*shop).cancelsIt, says: goes, rest: true},
+		"cancelled unheard": {products: []string{"small"}, then: func(s *shop, one string) { s.cancelsIt(one); s.unheard() }, says: goes, rest: true},
+		"ended":             {products: []string{"small"}, then: (*shop).endsIt, says: goes},
+		"off, ended":        {products: []string{"small"}, then: (*shop).endsIt, off: true, says: goes},
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
@@ -217,9 +217,6 @@ func TestWhatIsPaidIsCancelledFirst(t *testing.T) { // PAY-AC36, PAY-R4, org.del
 				s.till = nil
 				r = s.starts(setup{})
 			}
-			if tt.nobody {
-				s.asked = ""
-			}
 			c := s.closes(r)
 			question, pressed := c.question(0), c.presses(0, called(0))
 			r.settled()
@@ -229,8 +226,8 @@ func TestWhatIsPaidIsCancelledFirst(t *testing.T) { // PAY-AC36, PAY-R4, org.del
 					if a.code != http.StatusOK || !a.says(tt.says) || a.says(noWayBack) || a.says(otherName) || a.says("Delete everything") {
 						t.Errorf("PAY-AC36 %s, %s is answered %d without %q: %s", what, how, a.code, tt.says, a.words)
 					}
-					if leads := strings.Contains(a.body, `/admin/plan"`) && a.says("Open payment"); leads == tt.off {
-						t.Errorf("PAY-AC5 %s, %s leads to paying: %v", what, how, leads)
+					if leads := strings.Contains(a.body, `/admin/plan"`) && a.says("Open payment"); !leads {
+						t.Errorf("PAY-AC36 %s, %s doesn't lead to its payment", what, how)
 					}
 				}
 				if err != nil {
@@ -313,6 +310,7 @@ func TestAButtonThatFailedDeletesNothingOrAll(t *testing.T) { // PAY-AC36, PAY-A
 					s.cancelsIt(one)
 					s.hears(r)
 					r.catchesUp()
+					s.at(s.now().Add(time.Minute))
 				})
 			}
 			makes()

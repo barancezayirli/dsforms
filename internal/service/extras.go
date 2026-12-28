@@ -7,13 +7,7 @@ import (
 	"github.com/barancezayirli/formward/internal/plan"
 )
 
-// hadExtras is every extra that organization o has at the moment that is bound to it, each as
-// its four numbers, in one list: read in the same statement as the plan it adds to.
-const hadExtras = "(SELECT json_group_array(json_array(x.forms, x.users, x.messages, x.emails))" +
-	" FROM subscription_extras s JOIN extras x ON x.id = s.extra" +
-	" WHERE s.organization_id = o.id AND (s.until IS NULL OR s.until > ?))"
-
-// readExtras reads what hadExtras gives. A number that nobody can have set is an error.
+// readExtras reads what extrasNow gives. A number that nobody can have set is an error.
 func readExtras(kept string) ([]plan.Extra, error) {
 	var each [][4]int
 	if err := json.Unmarshal([]byte(kept), &each); err != nil {

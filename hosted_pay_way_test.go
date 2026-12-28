@@ -154,36 +154,43 @@ func TestAWayThatWasPaidIsOver(t *testing.T) { // PAY-AC15, PAY-AC30, design E5,
 	}
 }
 
-// tillBefore is a Stripe at which something happens before each question about a page or a
-// subscription. An error of it is the answer.
+// tillBefore is a Stripe at which something happens before each question that it names below
+// or in hosted_billing_test.go. An error of it is the answer, and without before nothing happens.
 type tillBefore struct {
 	ofservice.Till
 	before func(ctx context.Context, call string) error
 }
 
+func (b tillBefore) asks(ctx context.Context, call string) error {
+	if b.before == nil {
+		return nil
+	}
+	return b.before(ctx, call)
+}
+
 func (b tillBefore) Subscription(ctx context.Context, id string) (pay.Subscription, error) {
-	if err := b.before(ctx, "Subscription"); err != nil {
+	if err := b.asks(ctx, "Subscription"); err != nil {
 		return pay.Subscription{}, err
 	}
 	return b.Till.Subscription(ctx, id)
 }
 
 func (b tillBefore) Subscriptions(ctx context.Context, customer, after string) ([]pay.Subscription, string, error) {
-	if err := b.before(ctx, "Subscriptions"); err != nil {
+	if err := b.asks(ctx, "Subscriptions"); err != nil {
 		return nil, "", err
 	}
 	return b.Till.Subscriptions(ctx, customer, after)
 }
 
 func (b tillBefore) ReadCheckout(ctx context.Context, page string) (pay.PageEnd, error) {
-	if err := b.before(ctx, "ReadCheckout"); err != nil {
+	if err := b.asks(ctx, "ReadCheckout"); err != nil {
 		return pay.PageEnd{}, err
 	}
 	return b.Till.ReadCheckout(ctx, page)
 }
 
 func (b tillBefore) EndCheckout(ctx context.Context, page string) (pay.PageEnd, error) {
-	if err := b.before(ctx, "EndCheckout"); err != nil {
+	if err := b.asks(ctx, "EndCheckout"); err != nil {
 		return pay.PageEnd{}, err
 	}
 	return b.Till.EndCheckout(ctx, page)

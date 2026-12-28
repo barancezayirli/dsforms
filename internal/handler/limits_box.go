@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"cmp"
 	"log"
 	"maps"
 	"net/http"
@@ -38,6 +39,22 @@ type PlanAsked interface {
 type Asking struct {
 	More         // whom to ask, and for which organization
 	Changes bool // may change the plan: an owner, who has the button
+	// button is what the button to Plans.At says, "" for SeePlans.
+	button string
+}
+
+// AddEmail is the button that leads to where more emails are added.
+const AddEmail = "Add email"
+
+// ForEmail is who meets a limit of emails. Where emails can be added to the plan that they
+// have, the button leads there; but once those of a month are spent, or nearly, and a plan has
+// more of them, it leads to the plans.
+func (a Asking) ForEmail(spent bool) (of Asking, helps bool) {
+	if a.Plans.AddEmail == "" || spent && a.Plans.Emails {
+		return a, a.Plans.Emails
+	}
+	a.Plans.At, a.button = a.Plans.AddEmail, AddEmail
+	return a, true
 }
 
 // asking is whoever sent r, as somebody who meets a limit. Where whom to ask can't be read,
@@ -83,7 +100,7 @@ func (a Asking) Way(helps bool) (words, to string) {
 	switch {
 	case !a.Changes:
 	case helps && a.Plans.At != "":
-		return SeePlans, a.Plans.At
+		return cmp.Or(a.button, SeePlans), a.Plans.At
 	case a.Mail() != "":
 		return askUs, a.Mail()
 	}
@@ -501,9 +518,19 @@ func (b *Base) Waiting(r *http.Request, tallyOf func(month string) (store.Tally,
 	return b.waits(r, tallyOf, days, nil)
 }
 
+// WaitingFor is Waiting for a page that has worked out already who meets the limit.
+func (b *Base) WaitingFor(a Asking, tallyOf func(month string) (store.Tally, error), days []store.WaitingDay) (map[string]any, bool) {
+	return b.waitsOf(func() (Asking, error) { return a, nil }, tallyOf, days, nil)
+}
+
 // waits is the box of days for whoever sent r, or nil where none wait, and whether all that
 // it says could be read. tallyOf is what a month counted, of the organization's own file. mail says by the plan whether an email that was missed is sent.
 func (b *Base) waits(r *http.Request, tallyOf func(month string) (store.Tally, error), days []store.WaitingDay, mail func(plan.InForce) bool) (map[string]any, bool) {
+	return b.waitsOf(func() (Asking, error) { return b.asking(r) }, tallyOf, days, mail)
+}
+
+// waitsOf is waits, with who meets the limit asked for only where something waits.
+func (b *Base) waitsOf(asking func() (Asking, error), tallyOf func(month string) (store.Tally, error), days []store.WaitingDay, mail func(plan.InForce) bool) (map[string]any, bool) {
 	if len(days) == 0 || isNil(b.Plan) {
 		return nil, true
 	}
@@ -527,7 +554,7 @@ func (b *Base) waits(r *http.Request, tallyOf func(month string) (store.Tally, e
 			w.Rooms[month] = may.Room(plan.Messages, plan.Usage{Messages: tally.Accepted})
 		}
 	}
-	a, err := b.asking(r)
+	a, err := asking()
 	whole = !logged("waiting: whom to ask", err) && whole
 	return a.Waits(w), whole
 }

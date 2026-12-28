@@ -13,6 +13,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/mcpserver"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/sender"
@@ -558,8 +559,13 @@ func (h *TokensHandler) Create(w http.ResponseWriter, r *http.Request) {
 	// The id and the scopes, never the value. This line is the reason the value
 	// is a local and not a field on anything.
 	who := h.loggedUser(user)
-	log.Printf("tokens: created %s (%q, scopes %s, %s) for user %s",
-		tok.ID, tok.Name, scopes, tok.Scope(), who)
+	// What a key is called can be an address: only an install's log, its owner's, says it.
+	named := ""
+	if !h.Hosted {
+		named = fmt.Sprintf("%q, ", tok.Name)
+	}
+	log.Printf("tokens: created %s (%sscopes %s, %s) for user %s",
+		tok.ID, named, scopes, tok.Scope(), who)
 
 	id := h.waiting().keep(h.shownTo(r), raw, name)
 	http.Redirect(w, r, h.Root+"/admin/tokens?"+madeParam+"="+id, http.StatusSeeOther)
@@ -627,7 +633,7 @@ func (h *TokensHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	removed, err := h.Store.DeleteAPIToken(user.ID, id)
 	switch {
 	case err != nil:
-		log.Printf("tokens: delete %s for %s: %v", id, user.ID, err)
+		log.Printf("tokens: delete %s for %s: %v", logline.ID(id), user.ID, err)
 		h.tell(w, "error", not)
 	case !removed:
 		// Not an error. A double-submitted form, or a token another session
@@ -635,7 +641,7 @@ func (h *TokensHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		// about a token that is already gone sends an operator looking for it.
 		h.tell(w, "success", "That token is already gone.")
 	default:
-		log.Printf("tokens: revoked %s for user %s", id, user.Username)
+		log.Printf("tokens: revoked %s for user %s", id, h.loggedUser(user))
 		h.tell(w, "success", done)
 	}
 	http.Redirect(w, r, h.Root+"/admin/tokens", http.StatusSeeOther)
@@ -658,12 +664,12 @@ func (h *TokensHandler) RevokeGrant(w http.ResponseWriter, r *http.Request) {
 	removed, err := h.Store.RevokeOAuthGrant(user.ID, id)
 	switch {
 	case err != nil:
-		log.Printf("tokens: disconnecting grant %s for %s: %v", id, user.ID, err)
+		log.Printf("tokens: disconnecting grant %s for %s: %v", logline.ID(id), user.ID, err)
 		h.tell(w, "error", not)
 	case !removed:
 		h.tell(w, "success", "That app is already disconnected.")
 	default:
-		log.Printf("tokens: disconnected grant %s for user %s", id, user.Username)
+		log.Printf("tokens: disconnected grant %s for user %s", id, h.loggedUser(user))
 		h.tell(w, "success", done)
 	}
 	http.Redirect(w, r, h.Root+"/admin/tokens", http.StatusSeeOther)

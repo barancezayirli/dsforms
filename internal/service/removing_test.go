@@ -123,6 +123,39 @@ func TestWhatIsPaidHasToBeCancelledFirst(t *testing.T) { // PAY-AC36, PAY-R21, P
 	}
 }
 
+// TestARowThatOnlyWaitsIsNoChoice: a refusal that nobody has read yet, and a former price that Stripe
+// takes on the 1st, ask Stripe for nothing. What Stripe has counts, whatever such a row wants: somebody
+// has cancelled there, or let it go on there.
+func TestARowThatOnlyWaitsIsNoChoice(t *testing.T) { // PAY-AC36, PAY-R21, T31 M4
+	t.Parallel()
+	first := time.Date(2027, 4, 1, 0, 0, 0, 0, time.UTC)
+	for _, kind := range []string{service.ChangeUnread, service.ChangeHeld} {
+		for wants, wish := range map[string][]pay.Price{"to go on": nil, "a smaller plan": prices("small"), "to end": {}} {
+			for _, ends := range []bool{true, false} {
+				t.Run(fmt.Sprintf("%s wants %s, it ends at Stripe %v", kind, wants, ends), func(t *testing.T) {
+					t.Parallel()
+					w, id := soldWorld(t)
+					by := w.anOwner(id, "")
+					s := w.paid("big")
+					if ends {
+						s.NextAt = first
+					}
+					w.standsAs(id, s)
+					w.must(w.KeepPaidChange(id, service.PaidChange{Key: "zz-row", Kind: kind, Plan: "prod_big", Prices: prices("big"), Before: wish, After: wish, Held: prices("big"), Turn: s.PaidUntil}))
+					stands, err := w.Standing(id)
+					w.must(err)
+					same(t, "PAY-AC36 it goes on", stands.GoesOn(), !ends)
+					want := service.ErrPaidFor
+					if ends {
+						want = nil
+					}
+					is(t, "PAY-AC36 to delete it", w.DeleteOrganization(id, "One", by), want)
+				})
+			}
+		}
+	}
+}
+
 // TestWhatIsLeftToDoIsKnown until the last step: who it is at Stripe goes last of all.
 func TestWhatIsLeftToDoIsKnown(t *testing.T) { // PAY-AC37, design E18
 	t.Parallel()
@@ -177,7 +210,11 @@ func (w *world) fills(id string, by access.User) (grant string) {
 	w.must(w.KeepCheckout(id, service.Checkout{Key: "key-" + mark, By: by.ID, Plan: big, Prices: []string{"price_1"}, Since: noon}))
 	w.must(w.MailDue(id, noon))
 	w.must(w.NoteLimit(service.LimitEmail{Organization: id, Month: "2027-02", Kind: service.OverLimit, Limit: 9}, []string{by.ID}, false))
-	w.must(w.KeepPaidChange(id, service.PaidChange{Key: "change-" + mark, Kind: service.ChangeKeep, Turn: noon}))
+	w.must(w.KeepPaidChange(id, service.PaidChange{Key: "key-" + mark, Kind: service.ChangeKeep, Turn: noon}))
+	w.must(w.NotePayment(id, noon, []string{by.ID}))
+	w.must(second(w.DB().Exec("INSERT OR REPLACE INTO missing_payments (organization_id, subscription, since, invoice, disputed, confirm, tried, refused_kind, refused_brand, refused_last4) "+
+		"VALUES (?, ?, 1, ?, 0, 0, '', '', '', '')", id, "sub_of_"+mark, "in_"+mark)))
+	w.must(w.KeepStoppedExtras(id, []string{"prod_of_" + mark}))
 	// A second subscription that is done with. One that isn't outlives the organization
 	// (removing_notes_test.go).
 	w.must(w.NoteSecond(service.Second{Subscription: "sub_beside_" + mark, Customer: "cus_of_" + mark, Organization: id}))
@@ -278,6 +315,11 @@ func notThere() map[string]func(f *filled) error {
 		}
 		return nil
 	}
+	hasNot := func(f *filled) func(ids []string, err error) error {
+		return func(ids []string, err error) error {
+			return none(len(slices.DeleteFunc(ids, func(id string) bool { return id != f.id })), err)
+		}
+	}
 	return map[string]func(f *filled) error{
 		"Organization": func(f *filled) error { return refused(second(f.Organization(f.id))) },
 		"Organizations": func(f *filled) error {
@@ -321,6 +363,15 @@ func notThere() map[string]func(f *filled) error {
 			all, err := f.LimitsDue(f.id, 9)
 			return none(len(all), err)
 		},
+		// T27 H12: nobody is told of a payment, no card is tried and nothing is changed for it.
+		"PaymentsDue": func(f *filled) error {
+			all, err := f.PaymentsDue(f.id, 9)
+			return none(len(all), err)
+		},
+		"PaymentsOwed": func(f *filled) error { return hasNot(f)(f.PaymentsOwed(9)) },
+		"MissingDue":   func(f *filled) error { return hasNot(f)(f.MissingDue(f.now)) },
+		"MissingAll":   func(f *filled) error { return hasNot(f)(f.MissingAll()) },
+		"ChangesDue":   func(f *filled) error { return hasNot(f)(f.ChangesDue(f.now)) },
 		"ExportsOf": func(f *filled) error {
 			all, err := f.ExportsOf(f.id)
 			return none(len(all), err)
@@ -328,10 +379,6 @@ func notThere() map[string]func(f *filled) error {
 		"Exceptions": func(f *filled) error {
 			all, err := f.Exceptions()
 			return none(len(slices.DeleteFunc(all, func(e service.Exception) bool { return e.Organization != f.id })), err)
-		},
-		"ChangesDue": func(f *filled) error {
-			all, err := f.ChangesDue(noon)
-			return none(len(slices.DeleteFunc(all, func(id string) bool { return id != f.id })), err)
 		},
 		// What somebody would do to it or in it.
 		"RenameOrganization": func(f *filled) error { return refused(f.RenameOrganization(f.id, "Another")) },
@@ -396,8 +443,8 @@ func TestFromTheFirstStepOnNobodyFindsIt(t *testing.T) { // PAY-AC37, ORG-R6, de
 var byItsID = []string{"GoneAddresses", "AcceptedTerms", "Waits", "LookAtLink", "EmailsUsed", "Members", "TokensFor", "Invites", "Leavers",
 	"AddressesOf", "NoticeAddress", "Plans", "FirstPlan", "Standing", "OnSale", "NewsToLookAt", "Over", "InForce", "Usage", "Forms",
 	"People", "Agreed", "Addresses", "LastRound", "AfterOthers", "MailNote", "HasFreeOne", "Exports", "BeingDeleted",
-	"Warned", "Seconds", "WasDeleted", "Sold", "GetUserByUsername", "CheckPassword",
-	"Warnings", "NamedInNews", "Checkout", "FreeOneOwned", "WithEachPlan", "PaidChange", "Extras", "ThenInForce"}
+	"Warned", "Seconds", "DeletedAt", "Sold", "GetUserByUsername", "CheckPassword",
+	"Warnings", "NamedInNews", "Checkout", "FreeOneOwned", "WithEachPlan", "Missing", "PaidChange", "ThenInForce", "Extras", "WarningsFrom", "PlanHas", "StoppedExtras", "ChangeTried", "Turned"}
 
 // TestAnotherFreeOneCanBeMadeAtOnce, by whoever made the one that is being deleted, whoever
 // deleted it.
@@ -495,4 +542,65 @@ func TestWhateverIsDoneAsItIsDeleted(t *testing.T) { // PAY-AC37, ORG-AC13, desi
 			func(m *service.Main) error { return m.SetRole(id, who["ada"].ID, service.Member, who["bob"].ID) })
 		oneOf(t, "ORG-AC13 deleted as she is made a member", got, service.ErrMayNot)
 	})
+}
+
+// TestWhatIsWishedBesideAMonthThatIsPutBack: the month before is put back, and beside it is kept what is
+// wished from the 1st on. That is the choice, and not what the change itself had noted. Where nothing is
+// known of it yet, and for the row of another subscription, what Stripe has counts. The row alone moves
+// no plan.
+func TestWhatIsWishedBesideAMonthThatIsPutBack(t *testing.T) { // PAY-AC14, PAY-AC36, PAY-R13, PAY-R21, design E9, E28, T31 with T27
+	t.Parallel()
+	first := time.Date(2027, 4, 1, 0, 0, 0, 0, time.UTC)
+	type row struct{ later, after []pay.Price }
+	for wants, noted := range map[string]row{
+		"the end, though the change had none":    {later: []pay.Price{}, after: prices("small")},
+		"to go on, though the change had an end": {later: nil, after: []pay.Price{}},
+		"a smaller one, the change had an end":   {later: prices("small"), after: []pay.Price{}},
+	} {
+		for of, tc := range map[string]struct {
+			subscription string
+			from         time.Time
+			counts       bool // what is wished, and not what Stripe has
+		}{
+			"it stands":                       {"sub_1", first, true},
+			"it stands, nothing is known yet": {"sub_1", time.Time{}, false},
+			"another one stands":              {"sub_old", first, false},
+		} {
+			for _, ends := range []bool{true, false} {
+				t.Run(fmt.Sprintf("%s, %s, it ends at Stripe %v", wants, of, ends), func(t *testing.T) {
+					t.Parallel()
+					w, id := soldWorld(t)
+					by := w.anOwner(id, "")
+					s := w.paid("big")
+					if ends {
+						s.NextAt = first
+					}
+					w.standsAs(id, s)
+					w.must(w.KeepPaidChange(id, service.PaidChange{Key: "zz-back", Kind: service.ChangeBack, Plan: "prod_small", Prices: prices("small"),
+						After: noted.after, Held: prices("big"), Turn: s.PaidUntil, Later: noted.later, NextFrom: tc.from, Subscription: tc.subscription}))
+					goesOn := !ends
+					if tc.counts {
+						goesOn = noted.later == nil || len(noted.later) > 0
+					}
+					stands, err := w.Standing(id)
+					w.must(err)
+					same(t, "PAY-AC14 it goes on", stands.GoesOn(), goesOn)
+					w.now = first.Add(-time.Minute)
+					same(t, "PAY-R13 until the 1st it is on", w.onPlan(id), "Big (made up)")
+					w.now = first.Add(time.Minute)
+					plan := "Big (made up)"
+					if ends {
+						plan = "Start (made up)"
+					}
+					same(t, "PAY-R13 from the 1st on it is on", w.onPlan(id), plan)
+					w.now = noon
+					want := service.ErrPaidFor
+					if !goesOn {
+						want = nil
+					}
+					is(t, "PAY-AC36 to delete it", w.DeleteOrganization(id, "One", by), want)
+				})
+			}
+		}
+	}
 }

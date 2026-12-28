@@ -217,7 +217,11 @@ func TestDeleteTokenCannotRevokeAnothersToken(t *testing.T) {
 	}
 
 	// admin is signed in and posts the victim's token id.
-	doAdminRequest(t, s, r, "POST", "/admin/tokens/"+tok.ID+"/delete", "")
+	theirs := doAdminRequest(t, s, r, "POST", "/admin/tokens/"+tok.ID+"/delete", "")
+	never := doAdminRequest(t, s, r, "POST", "/admin/tokens/zz-never/delete", "")
+	if to := theirs.Header().Get("Location"); to != "/admin/tokens" || to != never.Header().Get("Location") || theirs.Code != never.Code {
+		t.Errorf("another user's token is answered %d, to %q, and one that never was %d", theirs.Code, to, never.Code)
+	}
 
 	if _, err := s.GetAPIToken(raw); err != nil {
 		t.Errorf("another user's token was revoked through the admin page: %v", err)

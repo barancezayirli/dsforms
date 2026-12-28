@@ -23,14 +23,16 @@ const answers: Record<string, string[]> = {
   '/admin/organizations/new': ['organization_new.html'],
   '/admin/members': ['members.html'], '/admin/members/invite': ['members_invite.html'],
   '/invite': ['invite.html', 'account_state.html'], '/invite/{secret}': ['invite.html', 'account_state.html'],
-  '/admin/plan': ['plan.html'], '/admin/plan/choose': ['plan_choose.html'], '/admin/plan/choose/{plan}': ['plan_pay.html', 'plan_change.html', 'plan_down.html'],
+  '/admin/plan': ['plan.html'], '/admin/plan/choose': ['plan_choose.html'], '/admin/plan/choose/{plan}': ['plan_pay.html', 'plan_change.html', 'plan_down.html'], '/admin/plan/extras/{extra}': ['plan_extra.html'],
   '/admin/account/delete': ['delete_fields.html'], '/account/deleted': ['account_state.html'],
+  '/admin/plan/payment': ['plan_billing.html'], '/admin/plan/fix': ['plan_fix.html'], '/admin/plan/invoices/{invoice}': [], // a file: billing.spec.ts
   '/admin/organization/delete': ['organization.html'], '/organization/deleted': ['account_state.html'],
   '/notify/{secret}': ['account_state.html'], '/notify/done': ['account_state.html'],
 };
 
 /** Words that no state on the list can show, each with why. */
 const unseen: Record<string, string> = {
+  'No invoices yet': 'the first payment has an invoice (PAY-D16): TestThreeKindsOfNothing asks for it',
   '· stopped': 'said only of an email that was on its way when the plan lost its emails: limits_mail_test.go',
 };
 
@@ -91,8 +93,8 @@ test.describe('ORG-AC33: every page of the hosted service, with names and emails
       if (file === 'account_state.html') expect.soft(ofRemoving.after.filter((one) => !seen.includes(one)), 'words of the page after an organization is deleted').toEqual([]);
       if (file === 'organization.html') {
         const says = wordsOfTheService(ofRemoving.sentences);
-        expect.soft(says, 'the search finds the sentences').toEqual(expect.arrayContaining(['This is not the name of the organization.', ...ofRemoving.after, ...ofRemoving.off]));
-        expect.soft(says.filter((one) => ![...ofRemoving.after, ...ofRemoving.off].includes(one) && !seen.includes(one)), 'sentences of the question in internal/hosted that no state on the list has').toEqual([]);
+        expect.soft(says, 'the search finds the sentences').toEqual(expect.arrayContaining(['This is not the name of the organization.', ...ofRemoving.after]));
+        expect.soft(says.filter((one) => !ofRemoving.after.includes(one) && !seen.includes(one)), 'sentences of the question in internal/hosted that no state on the list has').toEqual([]);
       }
       if (file === 'delete_fields.html') {
         const says = wordsOfTheService(ofDeleting.sentences);
@@ -136,7 +138,7 @@ const ofTheScreens = () => [...readFileSync(`${design}screens.md`, 'utf8').match
 /** What is drawn of those screens and is no page of this version, each with why. */
 const notHere: Record<string, string> = {
   'plan.choose.confirm': 'drawn anew as plan.pay.change', 'plan.choose.upgrade': 'drawn anew as plan.choose.three',
-  'plan.extra': 'payments, T25', 'form.notify.extra': 'payments, T25', 'plan.billing': 'payments, T26', 'plan.failed': 'payments, T27',
+  'plan.billing.paying': 'drawn anew as plan.billing.extra', 'plan.billing.none': "can't be: the first payment has an invoice (PAY-D16)", 'plan.failed.page': 'drawn anew as plan.failed.pay',
   'org.suspended': 'phase 6', 'settings.domain': 'phase 4',
   'auth.signup.used': 'nobody is told who has an account (ORG-AC34)',
   'email.account': 'emails: hosted_*_test.go and internal/hosted', 'email.new': 'emails: hosted_address_test.go, hosted_signup_test.go and hosted_notify_test.go',
@@ -181,6 +183,25 @@ async function iconOutOfPlace(page: Page) {
   return wrong;
 }
 
+/** The pages under Plan, by their addresses: those of the plan, and what asks before something of it ends. */
+const underPlan = (page: Page) => /\/admin\/plan(\/|$)/.test(new URL(page.url()).pathname);
+
+/**
+ * How the top bar of a page under Plan differs from the drawings, which all have "System" and "Plan" there (batch-2 and
+ * batch-8, `D` in planning/design/sketch/gen/b2.py): it says where one is, and the heading what the page is. The tab of
+ * the browser is named by the heading. (Q5 of the QA of phase 3.)
+ */
+async function notWhereItIs(page: Page) {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const text = async (what: string) => withoutMarks((await page.locator(what).first().textContent({ timeout: 5_000 }))!).replace(/\s+/g, ' ').trim();
+  const [heading, tab] = [await text('main h1'), withoutMarks(await page.title())];
+  const bar = [await text('.header .crumb'), await text('.header .crumb-title')].join(' / ');
+  return [
+    ...(bar === 'System / Plan' ? [] : [`the top bar of "${heading}" says "${bar}", and is drawn as "System / Plan"`]),
+    ...(tab === `${heading} — Formward` ? [] : [`the tab of "${heading}" is named "${tab}"`]),
+  ];
+}
+
 /** Opens a state on a service of its own, looks at it, and says what it had. */
 async function visit(browser: Browser, state: ServiceState, allowStatus: (status: number) => void) {
   const mail = await keptMail();
@@ -205,6 +226,7 @@ async function visit(browser: Browser, state: ServiceState, allowStatus: (status
     });
     found.push(...(unfilled ?? []).map((one) => `for a password manager: ${one}`));
     if (state.template === 'account_state.html' || state.template === 'invite.html') found.push(...(await iconOutOfPlace(page)));
+    if (underPlan(page)) found.push(...(await notWhereItIs(page)));
   } catch (e) {
     found = [`it was not looked at to the end: ${(e as Error).message}`];
   }

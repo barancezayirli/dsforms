@@ -1,0 +1,45 @@
+== the file of Acme
+Organization: Acme
+Made: 2027-01-12T12:08:13Z
+
+Waiting messages: 0
+Waiting sign-ups: 0
+Held messages over the plan: 0
+Of these the file has the number alone.
+
+Webhook addresses are not in this file, only whether a form has one.
+Passwords, access tokens and connected apps are not in this file.
+
+forms.csv: 2 rows, byte-order mark: True, columns: id, name, created_at, messages_file, held_file, notifies, redirect, webhook, webhook_format, spam_threshold
+held/1 Quotes.csv: 0 rows, byte-order mark: True, columns: form, id, submitted_at, ip, held_since, score, threshold, reasons
+held/2 Contact.csv: 22 rows, byte-order mark: True, columns: form, id, submitted_at, ip, held_since, score, threshold, reasons, message, name
+members.csv: 4 rows, byte-order mark: True, columns: email, role, since
+messages/1 Quotes.csv: 0 rows, byte-order mark: True, columns: form, id, submitted_at, ip, read, score
+messages/2 Contact.csv: 25 rows, byte-order mark: True, columns: form, id, submitted_at, ip, read, score, message, name, note, shoe_size, your_name
+people/1 Launch.csv: 6 rows, byte-order mark: True, columns: waitlist, position, email, joined_at, ip, name
+rules.csv: 2 rows, byte-order mark: True, columns: kind, type, value, note, hits, created_at
+sent-to.csv: 0 rows, byte-order mark: True, columns: sent_id, waitlist, email, status, error, attempts, updated_at
+sent.csv: 0 rows, byte-order mark: True, columns: id, waitlist, subject, body, status, created_at
+waitlists.csv: 1 rows, byte-order mark: True, columns: id, name, created_at, people_file, redirect, confirm_subject, confirm_body
+
+== the file of Boxworks
+Organization: Boxworks
+Made: 2027-01-12T12:08:36Z
+
+Waiting messages: 4
+Waiting sign-ups: 0
+Held messages over the plan: 0
+Of these the file has the number alone.
+
+Webhook addresses are not in this file, only whether a form has one.
+Passwords, access tokens and connected apps are not in this file.
+
+forms.csv: 1 rows, byte-order mark: True, columns: id, name, created_at, messages_file, held_file, notifies, redirect, webhook, webhook_format, spam_threshold
+held/1 Box contact.csv: 0 rows, byte-order mark: True, columns: form, id, submitted_at, ip, held_since, score, threshold, reasons
+members.csv: 1 rows, byte-order mark: True, columns: email, role, since
+messages/1 Box contact.csv: 6 rows, byte-order mark: True, columns: form, id, submitted_at, ip, read, score, message, name
+rules.csv: 0 rows, byte-order mark: True, columns: kind, type, value, note, hits, created_at
+sent-to.csv: 0 rows, byte-order mark: True, columns: sent_id, waitlist, email, status, error, attempts, updated_at
+sent.csv: 0 rows, byte-order mark: True, columns: id, waitlist, subject, body, status, created_at
+waitlists.csv: 0 rows, byte-order mark: True, columns: id, name, created_at, people_file, redirect, confirm_subject, confirm_body
+

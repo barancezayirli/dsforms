@@ -26,17 +26,21 @@ var notMoved = map[string]string{}
 // name. A task that adds one changes this list and says so.
 var templateParts = []string{
 	"page-head", "notice", "empty", "field", "person", "number", "code", "pager", "question", "bare-start", "bare-end",
-	"message-fields", "reasons", "field-tick", "styles", "plan-has",
+	"message-fields", "reasons", "field-tick", "styles", "plan-has", "extra-rows",
 }
 
+// madeOfAnother are pieces that two pages have and that are no part: each is the words of this part
+// with a button under it, and has no look beside theirs.
+var madeOfAnother = map[string]string{"bank-waits": "notice"}
+
 // classParts are the ones that hold other content, and the layout: one class each.
-var classParts = []string{"card", "list", "side-panel", "stack", "cluster", "split"}
+var classParts = []string{"card", "list", "side-panel", "when", "lines", "stack", "cluster", "split"}
 
 // partClasses is what a class of the stylesheet's Parts section may start with:
 // the parts of design §3a, by the class each has, and nothing else.
 var partClasses = []string{
 	"page-head", "card", "list", "person", "btn", "field", "tag", "notice", "empty", "number", "message", "question",
-	"code", "side-panel", "bar", "tabs", "pager", "bare",
+	"code", "side-panel", "bar", "tabs", "pager", "bare", "when", "lines", "line",
 }
 
 // look is what the guard reads: the stylesheet, the scripts and the templates,
@@ -426,9 +430,25 @@ func TestThePartsAreTheOnesOfTheDesign(t *testing.T) {
 			if name != file {
 				definedIn[name] = append(definedIn[name], file)
 			}
+			if of := madeOfAnother[name]; of != "" {
+				is := set[name].Root.String()
+				if !strings.Contains(is, `{{template "`+of+`"`) {
+					t.Errorf("T5-AC2 %q is not made of %q: %s", name, of, is)
+				}
+				for _, class := range regexp.MustCompile(`(?:class|style)="([^"]*)"`).FindAllStringSubmatch(is, -1) {
+					if class[1] != "btn btn-primary" {
+						t.Errorf("T5-AC2 %q has a look of its own, %s, want that of %q and a button alone", name, class[0], of)
+					}
+				}
+			}
 		}
 		for _, m := range regexp.MustCompile(`\{\{-?\s*template\s+"([^"]+)"`).FindAllStringSubmatch(text, -1) {
 			callers[m[1]] = append(callers[m[1]], file)
+		}
+	}
+	for name := range madeOfAnother {
+		if files := definedIn[name]; len(files) != 1 {
+			t.Errorf("T5-AC2 %q is written in %q, want in one file: with none, nothing above looked at it", name, files)
 		}
 	}
 	var parts []string
@@ -447,8 +467,9 @@ func TestThePartsAreTheOnesOfTheDesign(t *testing.T) {
 
 	// A piece that several files use is a part, so it is in parts.html. These
 	// are none: the frame, the pictures, one question two pages ask, the fields of
-	// a waitlist, and the words of one notice.
-	shared := []string{"base", "content", "header-actions", "icons", "icons-hosted", "access-fields", "waitlist-fields", "degraded-notice", "delete-account"}
+	// a waitlist, and the words of one notice, twice: that something can't be shown, and that the
+	// bank waits.
+	shared := []string{"base", "content", "header-actions", "icons", "icons-hosted", "access-fields", "waitlist-fields", "degraded-notice", "delete-account", "bank-waits"}
 	for name, files := range callers {
 		if slices.Contains(shared, name) || slices.Contains(definedIn[name], "parts.html") {
 			continue

@@ -82,7 +82,7 @@ func (c command) plans(dir string, args []string) int {
 	case args[0] == "list":
 		return c.onMain(dir, c.listPlans)
 	case args[0] == "check" && len(args) == 1:
-		return c.checkPlans()
+		return c.checkPlans(dir)
 	case args[0] == "check":
 		return c.fail("Usage: formward plan check")
 	case args[0] != "set":
@@ -164,8 +164,9 @@ func sellsThroughStripe() bool {
 }
 
 // checkPlans says what the service would take over of what is set up in Stripe, or everything
-// that is wrong there. It needs no database and changes nothing.
-func (c command) checkPlans() int {
+// that is wrong there. It changes nothing and needs no database: where the folder in dir has one,
+// a product that was sold as the other kind is named too.
+func (c command) checkPlans(dir string) int {
 	key, secret, err := config.Stripe()
 	switch {
 	case err != nil:
@@ -182,7 +183,11 @@ func (c command) checkPlans() int {
 		return c.fail("Error: Stripe couldn't be read, so nothing is said about what is set up there: %v", err)
 	}
 	list, mistakes := pay.ReadCatalogue(products)
-	if len(mistakes) > 0 {
+	turned, err := service.TurnedIn(dir, list)
+	if err != nil {
+		return c.fail("Error: what was sold before couldn't be read: %v", err)
+	}
+	if mistakes = append(mistakes, turned...); len(mistakes) > 0 {
 		for _, one := range mistakes {
 			fmt.Fprintf(c.errOut, "Error in Stripe: %s\n", shown(one.String()))
 		}

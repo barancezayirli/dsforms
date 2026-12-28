@@ -10,6 +10,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -211,7 +212,7 @@ func (h *UsersHandler) DeleteUser(w http.ResponseWriter, r *http.Request) {
 		h.NotFound(w, r)
 		return
 	case err != nil:
-		h.Broke(w, fmt.Errorf("delete user %s: %w", id, err))
+		h.Broke(w, fmt.Errorf("delete user %s: %w", logline.ID(id), err))
 		return
 	}
 
@@ -228,7 +229,7 @@ func (h *UsersHandler) DeleteUser(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, h.Root+"/admin/users", http.StatusFound)
 			return
 		}
-		h.Broke(w, fmt.Errorf("delete user %s: %w", id, err))
+		h.Broke(w, fmt.Errorf("delete user %s: %w", logline.ID(id), err))
 		return
 	}
 

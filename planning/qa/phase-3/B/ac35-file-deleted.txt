@@ -1,0 +1,3 @@
+after the start on 20 January 00:05 UTC (the program's own night):
+2027/01/19 17:05:24 night: organizations 5, failed 0, let in 0, deleted 0, sent 0, to be tried again 0, given up 0, unsure 0
+files under HOSTED_DIR/exports now: none

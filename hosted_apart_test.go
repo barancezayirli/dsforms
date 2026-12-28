@@ -44,6 +44,8 @@ type call struct {
 	some bool
 	// idle is why nothing shows whether the id was one's own.
 	idle string
+	// still is why it changes nothing, though it is no question. Without it one's own is changed.
+	still string
 	// no is why no id stands in it, or why one is no secret. It is asked all the same, with ids
 	// beside it.
 	no string
@@ -92,7 +94,7 @@ var callsOf = map[string][]call{
 	"POST /admin/forms/{id}/read-all": {{path: "/admin/forms/<form>/read-all"}},
 	"POST /admin/forms/{id}/submissions/bulk-delete": {{path: "/admin/forms/<form>/submissions/bulk-delete",
 		fields: fieldsWith("ids", "<message>", "ids", "<message2>"), some: true}},
-	"POST /admin/forms/{id}/test-webhook": {{path: "/admin/forms/<form>/test-webhook"}},
+	"POST /admin/forms/{id}/test-webhook": {{path: "/admin/forms/<form>/test-webhook", still: "it sends one, and keeps nothing"}},
 	"POST /admin/forms/{id}/send-link":    {{path: "/admin/forms/<form>/send-link"}},
 	"GET /admin/forms/{formID}/submissions/{subID}": {{path: "/admin/forms/<form>/submissions/<message>"},
 		{path: "/admin/forms/<form>/submissions/<held>"}},
@@ -103,7 +105,7 @@ var callsOf = map[string][]call{
 	"POST /admin/quarantine/{id}/restore": {{path: "/admin/quarantine/<held>/restore"},
 		{path: "/admin/quarantine/<message>/restore", idle: "it is in the inbox already"},
 		{path: "/admin/quarantine/<held>/restore", fields: fieldsWith("focus", "<held3>", "from", "1", "size", "25"), idle: leadsTo}},
-	"POST /admin/quarantine/{id}/report": {{path: "/admin/quarantine/<held>/report"},
+	"POST /admin/quarantine/{id}/report": {{path: "/admin/quarantine/<held>/report", still: "it is noted in the log"},
 		{path: "/admin/quarantine/<message>/report", idle: "it is in the inbox, and was not held"}},
 	"POST /admin/quarantine/delete": {
 		{path: "/admin/quarantine/delete", fields: fieldsWith("ids", "<held>", "ids", "<held2>"), some: true},
@@ -503,7 +505,8 @@ type request struct {
 	at     string // the address, without the root
 	fields url.Values
 	args   string
-	theirs []string // the ids in it that are not one's own, as they were written
+	theirs []string            // the ids in it that are not one's own, as they were written
+	as     func(*http.Request) // changes how it is sent, nil for as a browser does
 }
 
 // fill writes ids into a call. whose says for the nth place where an id stands whose it is
@@ -557,7 +560,8 @@ func (w *twins) fill(c call, route string, whose func(n int, kind string) (whose
 	return r
 }
 
-// asksOnce opens the question of an app in her browser, and keeps what "Allow" would send.
+// asksOnce opens the question of an app in her browser, and keeps what "Allow" sends, as the page
+// has it. The app is let in by that once, and works in her organization, or the walk tries nothing.
 func (w *twins) asksOnce() {
 	w.t.Helper()
 	v := w.browser()
@@ -565,9 +569,13 @@ func (w *twins) asksOnce() {
 	if name := w.nameOf(w.acme); page.organizations(w.t).chosen != name {
 		page = v.shows(page, name)
 	}
-	w.consent = page.buttonOf("Allow").values
-	w.consent.Set("scopes", "read")
-	w.consent.Set("action", "allow")
+	allow := page.buttonOf("Allow")
+	w.consent = allow.values
+	given := w.app.fetches(codeOf(w.t, v.post(allow.action, allow.values)))
+	if given.Access == "" {
+		w.t.Fatalf("ORG-AC9 the app that is let in is given %d %.300q, so nothing is asked by one", given.status, given.said)
+	}
+	w.works("let in as the walk does", given.Access)
 	w.settled() // the page is noted as looked at, which is not what is asked here
 	w.mainBack()
 }
@@ -638,6 +646,9 @@ func (w *twins) sends(method string, r request, root, way string) answer {
 	// Each from a computer of its own, or one of two that are compared is the one too many.
 	n := w.hosted.asked.Add(1)
 	req.RemoteAddr = fmt.Sprintf("198.18.%d.%d:1234", 100+n/100%100, 100+n%100)
+	if r.as != nil {
+		r.as(req)
+	}
 	rec := httptest.NewRecorder()
 	w.ServeHTTP(rec, req)
 	return answer{path: path, status: rec.Code, to: rec.Header().Get("Location"), header: rec.Header(), cookies: rec.Result().Cookies(), body: rec.Body.String()}
@@ -879,11 +890,17 @@ func everywhere(whose string) func(int, string) (string, string) {
 	return func(int, string) (string, string) { return whose, "as it is" }
 }
 
+// onlyAsks are the routes and the tools that change nothing, by their names.
+var onlyAsks = regexp.MustCompile(`^(GET /|get_|list_|search_)`)
+
 // inEachPlace has an id that is not one's own in each place of a call in turn, in every
 // writing, among one's own ones. several is from which place on they are picked ones.
 func (w *twins) inEachPlace(name string, c call, several int, ask howAsked) {
 	w.t.Helper()
 	mine := ask("own", w.fill(c, name, everywhere("own")))
+	if !onlyAsks.MatchString(name) && len(c.kinds()) > 0 && c.idle == "" && c.still == "" && !mine.changed {
+		w.t.Errorf("%s with one's own changes nothing, so this tests nothing of it: %d %.300q", name, mine.status, mine.to+mine.body)
+	}
 	ownIDs := slices.Collect(maps.Values(w.ids["own"]))
 	for i, kind := range c.kinds() {
 		if kind == "organization" && w.both {

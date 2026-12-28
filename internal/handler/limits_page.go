@@ -12,13 +12,16 @@ type PlanData struct {
 	Boxes      []map[string]any
 	Rows       []PlanRow
 	Lines      []PlanLine
-	Mail       string  // where "Ask us for more" leads; "" for who has no button
-	Whom       []Piece // which owner to ask, for who has no button
+	// Extras are what can be added beside the plan, for an owner where Stripe is set up.
+	Extras []ExtraOffer
+	Mail   string  // where "Ask us for more" leads; "" for who has no button
+	Whom   []Piece // which owner to ask, for who has no button
 	// Where Stripe is set up, for an owner: Sells has something to choose from, and Paid says
 	// that a plan is paid, with the day of the next payment. Waits says that a payment isn't
 	// confirmed yet, and WaitsLong that it has said so for a while.
 	Sells, Paid, Waits, WaitsLong bool
 	NextOn                        string
+	Billing                       string // payment and invoices, "" where there is no way to it
 	// Of a plan that was changed: where the payment that the bank wants confirmed is chosen
 	// again, what is being confirmed, what is noted for the 1st and what takes that back.
 	Confirm, ConfirmBy, Changing, Noted, Keep, Refused string

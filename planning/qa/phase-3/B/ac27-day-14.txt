@@ -1,0 +1,108 @@
+forms before:
+The payment of February 1 did not go through. Fix it before February 15.
+Fix payment
+Forms
+3 forms · 0 submissions
+form
+Two
+no notification address
+total
+0
+unread
+0
+held
+0
+Submissions
+form
+Three
+no notification address
+total
+0
+unread
+0
+held
+0
+Submissions
+form
+One
+no notification address
+total
+0
+unread
+0
+held
+0
+Submissions
+New form
+Name it, pick a notify address, paste the snippet
+
+forms after:
+Forms
+3 forms · 0 submissions
+You use 3 of 2 forms
+The forms you have keep working.
+See plans
+form
+Two
+no notification address
+total
+0
+unread
+0
+held
+0
+Submissions
+form
+Three
+no notification address
+total
+0
+unread
+0
+held
+0
+Submissions
+form
+One
+no notification address
+total
+0
+unread
+0
+held
+0
+Submissions
+
+plan page:
+Plan
+⁨Echo⁩ is on the Small plan.
+What you use
+Submissions this month
+0 of 6
+Counts start again on March 1.
+Forms
+3 of 2
+Users
+1 of 2, you
+Extras
+Added to any plan. Add or stop one at any time.
+Email
+Emails about new messages, and emails to your waitlists. 10 emails for $7.00 a month.
+Add
+Small
+2 forms
+: included
+2 users
+: included
+6 submissions a month
+: included
+0 emails a month
+: not included
+Agents
+: not included
+See plans
+Payment and invoices
+
+at the made-up Stripe: subscription canceled; invoices 1800 void, 450 paid, 707 paid
+
+emails to gus since 14 Feb: none

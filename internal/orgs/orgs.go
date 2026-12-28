@@ -497,11 +497,25 @@ func (a *Orgs) ready(id, path string, h *held) (_ *Org, err error) {
 	return org, nil
 }
 
-// shut ends what goes on in the background of one, and closes its database.
+// openedWithin is how long shut waits for a connection that was still being opened.
+const openedWithin = 30 * time.Second
+
+// shut ends what goes on in the background of one, and closes its database. database/sql may
+// still be opening a connection then, which nobody waits for: the database is closed only once
+// that one is too.
 func (o *Org) shut() error {
 	o.Work.Stop()
 	o.Work.Wait(context.Background())
-	return o.Store.Close()
+	err := o.Store.Close()
+	db := o.Store.DB()
+	for end := time.Now().Add(openedWithin); db.Stats().OpenConnections > 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			log.Printf("orgs: waited %v for the connections of a closed database, and %d are still open",
+				openedWithin, db.Stats().OpenConnections)
+			break
+		}
+	}
+	return err
 }
 
 // Each does something with every organization, one after another. One that fails keeps it

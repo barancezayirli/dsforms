@@ -40,6 +40,15 @@ func (m *Main) RoundDone(at time.Time) error {
 		if _, err := tx.Exec("DELETE FROM stripe_news WHERE looked = 1 AND noted_at < ?", dbconn.Timestamp(at.Add(-newsKept))); err != nil {
 			return err
 		}
+		// Nor is what is done with: warnings that were told, and emails of payments.
+		old := at.Add(-notesKept)
+		if _, err := tx.Exec("DELETE FROM stripe_warnings WHERE told_at < ? AND substr(trouble, 1, length(?)) <> ?",
+			dbconn.Timestamp(old), OwedByHand, OwedByHand); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("DELETE FROM payment_emails WHERE since < ? AND settled = 1", inNanos(old)); err != nil {
+			return err
+		}
 		// A note of money that was settled after its organization was deleted would keep its id.
 		// One of a payment for nobody stays as long as news of it may come again, which would
 		// have it told twice.

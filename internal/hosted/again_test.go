@@ -121,7 +121,7 @@ func TestAQuestionNeverWrites(t *testing.T) { // ORG-AC33, ORG-AC13, ORG-AC12
 				q.Unwatched(kept.Back)
 				did = n == 0 && does() // before the request came
 				var got *httptest.ResponseRecorder
-				q.During(func(query int) bool {
+				_ = q.During(func(query int) bool {
 					if query == n {
 						did = does()
 					}
@@ -176,7 +176,7 @@ func TestWhatWasDoneAlreadyIsNoError(t *testing.T) { // M1, ORG-AC13, ORG-AC11
 				q.Unwatched(kept.Back)
 				did = n == 0 && isDone() // before the request came
 				var second *httptest.ResponseRecorder
-				q.During(func(query int) bool {
+				_ = q.During(func(query int) bool {
 					if query == n {
 						did = isDone()
 					}

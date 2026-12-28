@@ -11,6 +11,7 @@ import (
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/pay"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
@@ -58,6 +59,10 @@ func (o *Organization) question(w http.ResponseWriter, r *http.Request, wrong ha
 		o.Broke(w, err)
 		return
 	}
+	r, ok := o.anew(w, r, roles.DeleteOrganization) // Stripe may just have been asked
+	if !ok {
+		return
+	}
 	if box.Paid == "" {
 		if box.Goes, err = o.goes(); err != nil {
 			o.Broke(w, err)
@@ -89,13 +94,8 @@ func (o *Organization) paying(r *http.Request, box *handler.DeleteBox, name stri
 			return err
 		}
 		if o.Behind.o.Till == nil {
-			// Nobody here could end it, and there is no page for payments to lead to.
-			box.Title, box.NoPayments = "It can't be deleted here now", true
-			box.Paid = name + " has a paid " + what + ", and payments are switched off here at the moment."
-			if to := o.Accounts.Contact; to != "" {
-				box.Paid += " Write to " + to + " to have it deleted."
-			}
-			return nil
+			// The service doesn't start like this (design E31). Nobody here could end it.
+			return errors.New("something paid goes on, which can't be ended without Stripe")
 		}
 		until := ""
 		if stands.PaidUntil.After(o.Behind.now()) {
@@ -151,7 +151,16 @@ func (o *Organization) goes() (lines []string, err error) {
 	}
 	line(has.Forms, "form", "forms", has.Messages, "message", "messages", "and")
 	line(has.Waitlists, "waitlist", "waitlists", people, "person on it", "people on it", "and")
-	if len(members) > 1 {
+	// Of one person it is named where they have a token or a connected app here to lose.
+	with := len(members) > 1
+	if len(members) == 1 {
+		tokens, apps, err := o.Main.TokensFor(o.ID, members[0].UserID)
+		if err != nil {
+			return nil, err
+		}
+		with = len(tokens)+len(apps) > 0
+	}
+	if with {
 		lines = append(lines, "Access for "+counted(len(members), "member", "members")+" and their agents")
 	}
 	return lines, nil

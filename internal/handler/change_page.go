@@ -73,3 +73,63 @@ func titled(word string) string {
 	}
 	return strings.ToUpper(word[:1]) + strings.ReplaceAll(word[1:], "_", " ")
 }
+
+// What plan_billing.html is given: payment and invoices (Organization.Billing).
+
+// BillData is the page of payment and invoices.
+type BillData struct {
+	// Confirm leads to the payment that the bank wants confirmed, and ConfirmBy says until when.
+	Confirm, ConfirmBy string
+	Then               string // what is noted for the next 1st, where something else is
+	Open               string // what is owed for a month that is unpaid
+	KeepHidden         bool   // while a bigger plan isn't finished there is nothing to keep
+	PageData
+	Says string // under the heading: what is paid, or what the organization is on
+
+	// Ends says that the plan was cancelled, "" where it goes on.
+	Ends     string
+	Changing string // a choice is still being confirmed
+
+	// Nothing: no payment was ever asked for, and Plans leads to what is sold.
+	Nothing  bool
+	Plans    string // "" where there is a plan that is paid
+	Away     bool   // the invoices can't be read now
+	Invoices []BillRow
+	Pager    Pagination
+	URL      string // of the pages of the list, up to the number
+
+	Paid                 bool // something is paid: then how, and the way out
+	Card, Next, Receipts string
+	SendToMe             bool
+	Keeps                string // until when the plan is theirs, "" where it ends already
+	Cancel               bool
+	Ask                  Question
+}
+
+// BillRow is one invoice.
+type BillRow struct{ Date, Sum, State, File string }
+
+// FixData is what plan_fix.html is given: a payment that is missing (hosted.Organization.Fix).
+type FixData struct {
+	PageData
+	Heading, Says string
+	// Open and Card are what is owed and the card of the plan, "" where there is neither.
+	Open, Card string
+	// Press is the name of this page's press, so that two clicks ask the bank once.
+	Press string
+	// Pay says that there is something to pay, Same that the card there is can be tried
+	// again, and Confirm that the bank wants it confirmed.
+	Pay, Same, Confirm bool
+	Next               []FixStep
+}
+
+// FixStep is one line of what happens next.
+type FixStep struct{ Day, Says string }
+
+// OwedNotice is what every page says while a payment is missing, with the way to put it right.
+func OwedNotice(says, link, to string) map[string]any {
+	return map[string]any{"Kind": "info", "Icon": "credit-card", "Text": says, "Link": to, "LinkText": link}
+}
+
+// SeePlans is what the button that leads to the plans says.
+func (BillData) SeePlans() string { return SeePlans }

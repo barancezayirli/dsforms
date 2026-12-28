@@ -16,12 +16,20 @@ import (
 // What stands for a number that can't be read.
 const unread = "—"
 
+// underPlan is the shell of a page under Plan: the header says where it is, and the tab what
+// the page itself is headed.
+func (o *Organization) underPlan(w http.ResponseWriter, r *http.Request, heading string) handler.PageData {
+	d := o.Shell(w, r, heading, "plan")
+	d.Bar = "Plan"
+	return d
+}
+
 // Plan is the plan's page: what an organization uses beside what its plan has, what its
 // exception changes, and what waits.
 func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 	// Before all else is read: what is paid may have been confirmed just now.
 	var d handler.PlanData
-	said, done := o.confirming(w, r, &d)
+	r, said, done := o.confirming(w, r, &d)
 	if done {
 		return
 	}
@@ -31,7 +39,7 @@ func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 		o.Broke(w, err)
 		return
 	}
-	may, err := o.Main.InForce(o.ID)
+	may, with, usual, err := o.Main.PlanHas(o.ID)
 	if err != nil {
 		o.Broke(w, err)
 		return
@@ -39,7 +47,7 @@ func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 	now := o.Base.Plan.Now()
 
 	degraded := d.Degraded
-	d.PageData, d.Name = o.Shell(w, r, "Plan", "plan"), handler.Isolate(organization.Name)
+	d.PageData, d.Name = o.underPlan(w, r, "Plan"), handler.Isolate(organization.Name)
 	d.Degraded = d.Degraded || degraded
 	d.Plan, d.Has = may.Name, may.Name
 	if said != "" {
@@ -90,10 +98,11 @@ func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	d.Rows = []handler.PlanRow{messages, forms, users}
+	o.usedEmails(&d, may, now)
 
 	days, err := o.Store.Waiting(access.AllForms())
 	missing("what waits", err)
-	box, whole := o.Waiting(r, o.Store.Tally, days)
+	box, whole := o.WaitingFor(asking, o.Store.Tally, days)
 	d.Degraded = d.Degraded || !whole
 	switch {
 	case box != nil:
@@ -111,7 +120,9 @@ func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 	if missing("what was agreed", err) {
 		agreed, last = may.Plan, time.Time{}
 	}
-	d.Lines = lines(may.Plan, agreed)
+	// The card with the plan's name lists what the plan has: what was added to it stands in the
+	// card of the extras, and all of it together in what is used.
+	d.Lines = lines(with, usual)
 	if changed := changes(may.Plan, agreed); len(changed) > 0 {
 		d.Agreed = "You have " + sqlfile.List(changed) + ", agreed with us until " + handler.DaySince(last, now) + "."
 	}

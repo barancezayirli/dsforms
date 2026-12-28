@@ -566,7 +566,7 @@ func TestSomeoneSendingTooFastIsNamed(t *testing.T) { // GRD-AC18, home.overview
 		for range 5 {
 			req := httptest.NewRequest("POST", site+"/f/nobody", nil)
 			req.Header.Set("X-Forwarded-For", "203.0.113.9")
-			newVisitor(t, r).send(req)
+			_ = newVisitor(t, r).send(req)
 		}
 		a := must(t, admin(t, r).get("/admin"), 200)
 		if !regexp.MustCompile(`Rate limit 2 burst · 1 / min .*203\.0\.113\.9 5 throttled`).MatchString(a.words) {

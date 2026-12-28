@@ -593,11 +593,7 @@ func TestAnEarlierReadingNeverReplacesALaterOne(t *testing.T) { // ORG-R12, E4
 	}
 	whileRead.Store(&first)
 	l.limits.Counted()
-	select {
-	case <-again:
-	case <-time.After(20 * time.Second):
-		t.Fatal("E4 after 20 seconds the later message is not read")
-	}
+	support.Within(t, support.Hangs, again, "E4 the later message to be read")
 	now, done := context.WithTimeout(context.Background(), 10*time.Second)
 	defer done()
 	l.work.Wait(now) // both are handed on

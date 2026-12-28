@@ -1,13 +1,13 @@
 import type { BrowserContextOptions, Page } from '@playwright/test';
 import { expect, navigations, notAsked, ofPaying, test as ofTheService, type Holds } from './support/hosted.ts';
-import { button, heading, main, notices, says } from './support/parts.ts';
+import { beside, button, fitsAcross, heading, main, notices, says, tabsTo } from './support/parts.ts';
 import { wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
-import { atStripe, leaves, pays, saysToTheBank, sold, sums } from './support/stripe.ts';
+import { atStripe, cents, leaves, pays, saysToTheBank, sold, sums } from './support/stripe.ts';
 
 // Choosing a plan and paying for it in a browser (T22 of phase 3; planning/design/batch-8 and batch-2, plan.choose.three,
 // plan.pay.first, .waits, .nothing, .closed, plan.choose.done). What each sum is, two at once, a Stripe that is away and who
-// may do it is tested in hosted_pay_test.go and beside it. How each state looks is every-service-page.spec.ts. The clock here
-// is the real one, so a sum is held against the one on the next page, never against a number. Prices are made up.
+// may do it is tested in hosted_pay_test.go and beside it. How each state looks is every-service-page.spec.ts. It is
+// noon on a 12th here (support/clock.ts); a sum is held against the one on the next page, never a number. Prices are made up.
 
 const [ada, mia] = ['ada@example.com', 'mia@example.com'];
 const holds: Holds = {
@@ -43,11 +43,7 @@ async function chooses(page: Page, name = 'Middle') {
 }
 
 /** What stands beside "Today", in cents. */
-async function today(page: Page): Promise<number> {
-  const words = await main(page).locator('.field-key', { hasText: /^\s*Today\s*$/ }).locator('xpath=following-sibling::*[1]').innerText();
-  return cents(words);
-}
-const cents = (words: string) => Math.round(Number.parseFloat(words.match(/\$([\d,]+(?:\.\d\d)?)/)?.[1]?.replace(/,/g, '') ?? 'NaN') * 100);
+const today = async (page: Page) => cents(await beside(page, 'Today'));
 
 for (const javaScriptEnabled of [true, false]) {
   const how = javaScriptEnabled ? 'with a script' : 'without a script';
@@ -67,12 +63,12 @@ for (const javaScriptEnabled of [true, false]) {
     expect(asked.monthly, 'each month').toBe(480_000 + 240_000);
     await pays(page);
     await says(page, 'Acme is on the Middle plan now.');
-    await says(page, '5,000 emails a month');
+    await says(page, 'of 5,000'); // in "What you use": the card has what the plan gives
     await page.reload();
     await expect(main(page).getByRole('link', { name: 'Change plan' })).toBeVisible();
   });
 
-  test(`PAY-AC8, plan.pay.waits: ${how}, back before Stripe's word`, async ({ opens, stripe }) => {
+  test(`PAY-AC8, PAY-AC7, plan.pay.waits, plan.choose.done: ${how}, back before Stripe's word`, async ({ opens, stripe }) => {
     const page = await opens(undefined, ada, { javaScriptEnabled });
     await chooses(page);
     await button(page, toPay).click();
@@ -84,12 +80,13 @@ for (const javaScriptEnabled of [true, false]) {
     await expect(page.locator('body')).not.toContainText(/failed|nothing was paid|went wrong/i);
     await stripe.mends('GET *');
     if (javaScriptEnabled) {
-      // By itself, and nobody presses anything.
-      await expect(main(page)).toContainText('is on the Middle plan', { timeout: 45_000 });
+      // By itself, and nobody presses anything. What is said once is said to them too (plan.choose.done).
+      await expect(main(page)).toContainText('is on the Middle plan now.', { timeout: 45_000 });
     } else {
+      // Read as it is there, however long that takes: the page after the one that says it says it no more.
       await expect(async () => {
         await page.reload();
-        await expect(main(page)).toContainText('is on the Middle plan', { timeout: 500 });
+        expect(await main(page).innerText()).toContain('is on the Middle plan now.');
       }).toPass({ timeout: 45_000 });
     }
     await expect(main(page)).not.toContainText(waits);
@@ -191,27 +188,19 @@ test('PAY-AC10, plan.pay.closed: Stripe is away, and then it is not', async ({ o
 
 test('PAY-AC7: at 320 px, by the keyboard alone, to the payment page', async ({ opens }) => {
   const page = await opens(undefined, ada, { viewport: { width: 320, height: 640 } });
-  const reaches = async (name: string | RegExp) => {
-    for (let n = 0; n < 60; n++) {
-      await page.keyboard.press('Tab');
-      if (await page.evaluate(() => (document.activeElement as HTMLInputElement | null)?.labels?.[0]?.textContent ?? document.activeElement?.textContent ?? '').then((is) => (typeof name === 'string' ? is.trim() === name : name.test(is)))) return;
-    }
-    throw new Error(`Tab never comes to ${name}`);
-  };
-  const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth), 'nothing is scrolled sideways').toBeLessThanOrEqual(320);
-  await fits();
-  await reaches('See plans');
+  await fitsAcross(page);
+  await tabsTo(page, 'See plans');
   await page.keyboard.press('Enter');
   await heading(page, 'Choose a plan');
-  await fits();
-  await reaches('Upgrade');
+  await fitsAcross(page);
+  await tabsTo(page, 'Upgrade');
   await page.keyboard.press('Enter');
   await heading(page, 'Upgrade to the Middle plan');
-  await fits();
-  await reaches(/Email, 5,000 a month/);
+  await fitsAcross(page);
+  await tabsTo(page, /Email, 5,000 a month/);
   await page.keyboard.press('Space');
   await expect(extra(page)).toBeChecked();
-  await reaches(toPay);
+  await tabsTo(page, toPay);
   await page.keyboard.press('Enter');
   expect((await sums(page)).monthly).toBe(480_000 + 240_000);
 });
@@ -222,7 +211,7 @@ test('PAY-AC40: from a limit to the plans at 320 px, by the keyboard alone, and 
   for (let n = 0; n < 60 && !(await way.evaluate((is) => is === document.activeElement)); n++) await page.keyboard.press('Tab');
   await expect(way, 'Tab comes to it').toBeFocused();
   await expect(main(page)).not.toContainText('Ask us for more');
-  expect(await page.evaluate(() => document.documentElement.scrollWidth), 'nothing is scrolled sideways').toBeLessThanOrEqual(320);
+  await fitsAcross(page);
   await page.keyboard.press('Enter');
   await heading(page, 'Choose a plan');
 

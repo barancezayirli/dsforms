@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/urlsafe"
@@ -184,7 +185,7 @@ func (h *WaitlistHandler) NewPage(w http.ResponseWriter, r *http.Request) {
 
 func (h *WaitlistHandler) newWaitlist(w http.ResponseWriter, r *http.Request, typed store.Waitlist) waitlistFormData {
 	data := waitlistFormData{PageData: h.Shell(w, r, "New waitlist", "waitlists"), Waitlist: typed, BaseURL: h.BaseURL, New: true}
-	box, degraded := h.noEmail(r, noConfirmation)
+	box, degraded := h.noEmailOr(r, noConfirmation, confirmationsAdded)
 	data.MailBox, data.Degraded = box, data.Degraded || degraded
 	return data
 }
@@ -237,7 +238,7 @@ func (h *WaitlistHandler) Create(w http.ResponseWriter, r *http.Request) {
 // getWaitlistOr404 fetches a waitlist, or answers that it is gone or can't be read.
 func (h *WaitlistHandler) getWaitlistOr404(w http.ResponseWriter, r *http.Request, id string) (store.Waitlist, bool) {
 	wl, err := h.Store.GetWaitlist(id)
-	return found(&h.Base, w, r, "waitlist "+id, wl, err)
+	return found(&h.Base, w, r, "waitlist "+logline.ID(id), wl, err)
 }
 
 // EditPage renders the edit form for a waitlist.
@@ -264,7 +265,7 @@ func (h *WaitlistHandler) settings(w http.ResponseWriter, r *http.Request, typed
 		data.People = unknownFigure
 	}
 	data.Waiting = waiting
-	box, degraded := h.noEmail(r, noConfirmation)
+	box, degraded := h.noEmailOr(r, noConfirmation, confirmationsAdded)
 	data.MailBox = box
 	data.Degraded = data.Degraded || degraded || data.People == unknownFigure
 	return data
@@ -304,7 +305,7 @@ func (h *WaitlistHandler) Edit(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrNotFound):
 		h.NotFound(w, r)
 	case err != nil:
-		log.Printf("waitlist edit %s: %v", id, err)
+		log.Printf("waitlist edit %s: %v", logline.ID(id), err)
 		h.refuse(w, r, wl, nil, notSaved)
 	default:
 		h.tell(w, "success", "Saved.")
@@ -331,7 +332,7 @@ func (h *WaitlistHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrNotFound):
 		h.NotFound(w, r)
 	case err != nil:
-		h.Broke(w, fmt.Errorf("waitlist delete %s: %w", id, err))
+		h.Broke(w, fmt.Errorf("waitlist delete %s: %w", logline.ID(id), err))
 	default:
 		h.tell(w, "success", "Waitlist deleted.")
 		http.Redirect(w, r, h.Root+"/admin/waitlists", http.StatusFound)

@@ -1,0 +1,14 @@
+AC33: a plain file stood where the exports folder belongs
+/o/c8b4255a-fab4-48b7-84b6-db200439ff39/admin/organization/data
+
+Cargo
+You are the owner.
+General
+Data
+Export everything
+Every form, message, waitlist and rule, as files a spreadsheet can open.
+The export stopped halfway. Nothing is lost. Try again, and write to us if it fails twice.
+Try again
+Delete the organization
+Its forms, messages, waitlists and members go with it.
+Delete organization

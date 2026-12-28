@@ -42,7 +42,7 @@ func TestWhoeverIsSignedInJoins(t *testing.T) { // ORG-AC11, org.accept.in
 	}
 	for range 3 { // a mail program opens every link, and a person comes back to one
 		jon.opens(link)
-		h.browser().send(asBrowser("HEAD", link))
+		must(t, h.browser().send(asBrowser("HEAD", link)), http.StatusMethodNotAllowed)
 	}
 	if changed := people.Changed(); changed != "" {
 		t.Errorf("ORG-AC11 looking at it changed\n%s", changed)
@@ -78,7 +78,11 @@ func TestADeadInviteSaysNothingMore(t *testing.T) { // ORG-AC11, ORG-AC34
 	t.Parallel()
 	h, box := withMail(t)
 	ada := h.as(h.ada, h.acme)
-	links := map[string]string{"never there": "/invite/" + strings.Repeat("0123456789abcdef", 4), "of no shape": "/invite/zzz", "of letters that need care": "/invite/%3Cb%3E%00"}
+	// This one first: a week later all the others would be too old as well, whatever became of them.
+	tooOld := h.invited(box, ada, "old@people.example", "member")
+	h.later(7*24*time.Hour + time.Minute)
+	ada = h.as(h.ada, h.acme)
+	links := map[string]string{"too old": tooOld, "never there": "/invite/" + strings.Repeat("0123456789abcdef", 4), "of no shape": "/invite/zzz", "of letters that need care": "/invite/%3Cb%3E%00"}
 	links["used"] = h.invited(box, ada, h.jon.Username, "member")
 	jon := h.as(h.jon, h.acme)
 	jon.press(jon.opens(links["used"]), "Join", nil)
@@ -86,8 +90,6 @@ func TestADeadInviteSaysNothingMore(t *testing.T) { // ORG-AC11, ORG-AC34
 	h.invited(box, ada, ivy, "member")
 	links["taken back"] = h.invited(box, ada, "eve@people.example", "member")
 	ada.sendsTo("/members/invites/"+h.inviteOf(h.acme, "eve@people.example").ID+"/back", nil)
-	links["too old"] = h.invited(box, ada, "old@people.example", "member")
-	h.later(7*24*time.Hour + time.Minute)
 
 	for who, browser := range map[string]func() *visitor{"signed out": h.browser, "signed in": func() *visitor { return h.as(h.ben, h.box) }} {
 		var first answer
@@ -161,7 +163,10 @@ func TestAnInviteForSomebodyElse(t *testing.T) { // ORG-AC11, org.accept.other
 		t.Errorf("ORG-AC11 somebody else can use it, or reads of what: %.300q", page.words)
 	}
 	// What the page would send for whoever it is for joins nobody else.
-	ben.lands(ben.post("/invite", nil))
+	id := value(t, h.main.DB(), "SELECT id FROM invites WHERE email = ?", h.jon.Username)
+	sent := plainly(ben.lands(ben.post("/invite", url.Values{"do": {"join"}, "id": {id}})))
+	sent.saysAll(t, "ORG-AC11 sent all the same", "This invite is for someone else")
+	sent.saysNone(t, "ORG-AC11 sent all the same", "opened in this browser meanwhile")
 	areNow(t, "ORG-AC11 the people", h.peopleOf(h.acme), "ada=owner mia=member")
 
 	// Signed out, the browser still has the invite, and signs in with the other account.
@@ -191,7 +196,10 @@ func TestWhoeverHasAnAccountSignsInFirst(t *testing.T) { // ORG-AC11, ORG-AC2
 	page.saysAll(t, "ORG-AC11", h.jon.Username)
 	page.saysNone(t, "ORG-AC11", "choose a password", "Create account")
 	// What a page for somebody new would send changes nothing.
-	v.lands(v.post("/invite", url.Values{"password": {theirs}, "terms": {"on"}, "email": {h.jon.Username}}))
+	id := value(t, h.main.DB(), "SELECT id FROM invites WHERE email = ?", h.jon.Username)
+	sent := plainly(v.lands(v.post("/invite", url.Values{"do": {"join"}, "id": {id}, "password": {theirs}, "terms": {"on"}, "email": {h.jon.Username}})))
+	sent.saysAll(t, "ORG-AC11 sent all the same", "Sign in as "+h.jon.Username)
+	sent.saysNone(t, "ORG-AC11 sent all the same", "opened in this browser meanwhile")
 	if !h.getsIn(h.jon.Username, theirPassphrase) || h.getsIn(h.jon.Username, theirs) {
 		t.Fatal("ORG-AC11 the link of an invite gave an account a new password")
 	}
@@ -425,13 +433,14 @@ func TestNoSecretOfAnInviteIsInTheLog(t *testing.T) { // ORG-AC34
 			secrets = append(secrets, secretOf(t, link))
 			v := h.browser()
 			page := v.opens(link)
+			id := value(t, h.main.DB(), "SELECT id FROM invites WHERE email = ?", email)
 			h.settled()
 			q.During(func(int) bool { return true }, func() {
-				v.get(link)
-				v.post("/invite", url.Values{"password": {hers}, "terms": {"on"}})
+				_ = v.get(link)
+				_ = v.post("/invite", url.Values{"do": {"join"}, "id": {id}, "password": {hers}, "terms": {"on"}})
 				h.settled()
 			})
-			v.post(link, nil)
+			must(t, v.post(link, nil), http.StatusMethodNotAllowed)
 			if page.buttonOf("Create account and join") != nil {
 				v.press(page, "Create account and join", typing{"Password": hers, terms: "on"})
 			}

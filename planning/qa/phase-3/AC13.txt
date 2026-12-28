@@ -1,0 +1,43 @@
+The page before the change:
+/o/cdca7fa4-4b5f-4cfb-b02c-cc72b9ed98c7/admin/plan/choose/prod_…
+Upgrade to the Guide third (made up) plan
+Plan
+Guide third (made up)
+Every month
+$39.00, tax included
+Today
+$3.67, for the days left this month
+Next payment
+January 1, 2027
+Card
+Visa ending in 4242
+Upgrade and pay $3.67
+Cancel
+
+After the press:
+/o/cdca7fa4-4b5f-4cfb-b02c-cc72b9ed98c7/admin/plan
+⁨Acme⁩ is on the Guide third (made up) plan now.
+Plan
+⁨Acme⁩ is on the Guide third (made up) plan.
+Next payment on January 1, 2027.
+What you use
+Submissions this month
+72 of 900
+Counts start again on January 1.
+Forms
+1 of 31
+Users
+4 of 30
+Emails this month
+2 of 80
+Extras
+Added to any plan. Add or stop one at any time.
+Guide extra (made up)
+Emails about new messages, and emails to your waitlists. 4
+
+At Stripe, the invoice of the change: total 367 usd, paid; lines [(-144, 'usd'), (511, 'usd')]
+subscriptions at Stripe: 1
+  status=active cancel_at_period_end=False cancel_at=None schedule=no items=[(3900, '2027-01-01 10:00:00')]
+invoices (the newest first): [('subscription_update', 367, 'paid'), ('subscription_create', 144, 'paid')]
+payment pages: [('complete', 'paid')]
+balance: 0

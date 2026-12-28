@@ -13,6 +13,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/go-chi/chi/v5"
 )
 
 const CookieName = "formward_session"
@@ -108,7 +109,7 @@ func RequireAuth(ss SessionStore, root string, unchecked http.Handler) func(http
 					unauthorized()
 					return
 				}
-				log.Printf("auth: can't check the sign-in of %s %s: %v", r.Method, r.URL.Path, err)
+				log.Printf("auth: can't check the sign-in of %s %s: %v", r.Method, RoutedAs(r), err)
 				unchecked.ServeHTTP(w, r)
 			}
 
@@ -131,6 +132,16 @@ func RequireAuth(ss SessionStore, root string, unchecked http.Handler) func(http
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
+}
+
+// RoutedAs is how the log names the address of a request: by the pattern of its route. The
+// address itself holds what whoever asked put into it, the secret of a link from an email
+// among that.
+func RoutedAs(r *http.Request) string {
+	if route := chi.RouteContext(r.Context()); route != nil && route.RoutePattern() != "" {
+		return route.RoutePattern()
+	}
+	return "a page"
 }
 
 // RetryAfter is how many seconds whoever met a database that can't answer now is told to

@@ -224,6 +224,7 @@ func everyCall() []call {
 		}, func(ctx context.Context, s *shop) (any, error) { return s.client.ReadCheckout(ctx, s.page) }, false},
 		{"Subscription", paying, func(ctx context.Context, s *shop) (any, error) { return s.client.Subscription(ctx, s.subscription) }, false},
 		{"Subscriptions", paying, func(ctx context.Context, s *shop) (any, error) { return s.subscriptions(ctx, "") }, false},
+		{"Unnamed", paying, func(ctx context.Context, s *shop) (any, error) { return s.client.Unnamed(ctx, s.customer) }, false},
 		{"Preview", paying, func(ctx context.Context, s *shop) (any, error) {
 			return s.client.Preview(ctx, s.subscription, []string{s.big, s.extra})
 		}, false},
@@ -239,6 +240,14 @@ func everyCall() []call {
 		{"KeepAsIs", noted, func(ctx context.Context, s *shop) (any, error) {
 			return nothing(s.client.KeepAsIs(ctx, aKey, s.subscription))
 		}, true},
+		{"PutBack", func(t *testing.T, s *shop) { // a change that went back
+			s.bought(stripetest.Good, s.small)
+			if _, err := s.client.Change(t.Context(), "zz-change", s.subscription, []string{s.big}, s.at); err != nil {
+				t.Fatal(err)
+			}
+		}, func(ctx context.Context, s *shop) (any, error) {
+			return nothing(s.client.PutBack(ctx, aKey, s.subscription, []string{s.small}))
+		}, true},
 		{"EndNow", owing, func(ctx context.Context, s *shop) (any, error) {
 			return nothing(s.client.EndNow(ctx, aKey, s.subscription))
 		}, true},
@@ -249,7 +258,14 @@ func everyCall() []call {
 		{"CardPage", paying, func(ctx context.Context, s *shop) (any, error) {
 			return s.client.CardPage(ctx, s.customer, "https://forms.example/o/1/admin/plan")
 		}, false},
+		{"GoneBack", func(t *testing.T, s *shop) { // only what tells of money that went back answers anything
+			s.bought(stripetest.Disputed, s.small)
+		}, func(ctx context.Context, s *shop) (any, error) { return s.client.GoneBack(ctx, time.Time{}) }, false},
 		{"Invoices", paying, func(ctx context.Context, s *shop) (any, error) { return s.client.Invoices(ctx, s.customer) }, false},
+		{"Receipts", paying, func(ctx context.Context, s *shop) (any, error) { return s.client.Receipts(ctx, s.customer) }, false},
+		{"SendReceipts", paying, func(ctx context.Context, s *shop) (any, error) {
+			return nothing(s.client.SendReceipts(ctx, s.customer, "other@example.com"))
+		}, true},
 		{"PayBack", func(t *testing.T, s *shop) {
 			paying(t, s)
 			s.invoice = s.Does("GET", "invoices", "subscription", s.subscription)["data"].([]any)[0].(map[string]any)["id"].(string)

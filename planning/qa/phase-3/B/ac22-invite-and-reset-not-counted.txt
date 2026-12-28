@@ -1,0 +1,5 @@
+emails sent while all 20 of 20 were used:
+dan@example.com | =?utf-8?b?4oGoYWRhQGV4YW1wbGUuY29t4oGpIGludml0ZXMgeW91IHRvIA==?=
+mia@example.com | Choose a new password
+count after: Emails this month
+20 of 20

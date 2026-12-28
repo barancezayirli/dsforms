@@ -172,8 +172,10 @@ func TestTheServiceLogsNoWordsOfWhatBreaks(t *testing.T) { // ORG-AC34, decided 
 	if !ownprocess.Is(t) { // it reads the log
 		return
 	}
-	posts := func(path string) func(*testing.T, *breaking) {
-		return func(t *testing.T, b *breaking) { writes(t, b, 1, path, chrome, "email=eve@example.org&message=Hello") }
+	posts := func(path string, answered int) func(*testing.T, *breaking) {
+		return func(t *testing.T, b *breaking) {
+			must(t, writes(t, b, 1, path, chrome, "email=eve@example.org&message=Hello"), answered)
+		}
 	}
 	for _, tt := range []struct {
 		name  string
@@ -183,30 +185,30 @@ func TestTheServiceLogsNoWordsOfWhatBreaks(t *testing.T) { // ORG-AC34, decided 
 		{"the email of a message", true, func(t *testing.T, b *breaking) {
 			b.tells(b.acme, "Hers", b.ada.Username)
 			b.mailBreaks()
-			posts("/f/form-hers")(t, b)
+			posts("/f/form-hers", http.StatusFound)(t, b)
 		}},
 		{"the webhook of a message", true, func(t *testing.T, b *breaking) {
 			b.addsForm(b.acme, store.Form{ID: "f1", Name: "Contact", WebhookURL: "https://hook.example/x"})
 			b.chatBreaks()
-			posts("/f/f1")(t, b)
+			posts("/f/f1", http.StatusFound)(t, b)
 		}},
 		{"the confirmation of a sign-up", true, func(t *testing.T, b *breaking) {
 			b.addsWaitlist(b.acme, store.Waitlist{ID: "w1", Name: "Spring", ConfirmSubject: "You are in", ConfirmBody: "Thank you."})
 			b.mailBreaks()
-			posts("/w/w1")(t, b)
+			posts("/w/w1", http.StatusFound)(t, b)
 		}},
 		{"a message as it is taken", false, func(t *testing.T, b *breaking) {
 			b.clockBreaks("hosted.(*Limits).Allowance")
-			posts("/f/zz-acme-f")(t, b)
+			posts("/f/zz-acme-f", http.StatusInternalServerError)(t, b)
 		}},
 		{"a sign-up as it is taken", false, func(t *testing.T, b *breaking) {
 			b.clockBreaks("hosted.(*Limits).Allowance")
-			posts("/w/zz-acme-w")(t, b)
+			posts("/w/zz-acme-w", http.StatusInternalServerError)(t, b)
 		}},
 		{"a page of an account", false, func(t *testing.T, b *breaking) {
 			page := must(t, b.browser().get("/signup"), http.StatusOK)
 			b.clockBreaks("hosted.(*Accounts)")
-			b.browser().press(page, "Create account", typing{"Email": "new@people.example", "Password": hers, terms: "on"})
+			must(t, b.browser().press(page, "Create account", typing{"Email": "new@people.example", "Password": hers, terms: "on"}), http.StatusInternalServerError)
 		}},
 		{"an email to a waitlist", true, func(t *testing.T, b *breaking) {
 			ada := b.as(b.ada, b.acme)
@@ -225,7 +227,7 @@ func TestTheServiceLogsNoWordsOfWhatBreaks(t *testing.T) { // ORG-AC34, decided 
 		{"the email to a new address", true, func(t *testing.T, b *breaking) {
 			ada := b.as(b.ada, b.acme)
 			b.mailBreaks()
-			ada.asksForEmail(hersNext, theirPassphrase)
+			ada.asksForEmail(hersNext, theirPassphrase).saysAll(t, "ORG-AC34", "could not be sent")
 		}},
 		{"the email to an old address", true, func(t *testing.T, b *breaking) {
 			v, link := b.aLink(b.box, service.ChangeEmail)
@@ -323,7 +325,7 @@ func TestAnInstallLogsTheWordsOfWhatBreaks(t *testing.T) { // decided for T13
 		{"panic in email: ", func() { writes(t, r, 1, "/f/f1", chrome, "message=Hello") }},
 		{"panic in webhook: ", func() { writes(t, r, 2, "/f/f2", chrome, "message=Hello") }},
 		{"panic in waitlist submit: confirmation for eve@example.org: ", func() { writes(t, r, 3, "/w/w1", chrome, "email=eve@example.org") }},
-		{"panic recovered: ", func() { newVisitor(t, r).get("/zz-page") }},
+		{"panic recovered: ", func() { must(t, newVisitor(t, r).get("/zz-page"), http.StatusInternalServerError) }},
 		{"panic in broadcaster: send to eve@example.org: ", func() {
 			if _, err := s.BroadcastToWaitlist(store.Broadcast{ID: "b1", WaitlistID: "w1", Subject: "Doors", Body: "Come in"}, nil); err != nil {
 				t.Fatal(err)

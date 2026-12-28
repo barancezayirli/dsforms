@@ -54,6 +54,10 @@ func without(err error) noAnswer {
 }
 
 func (g guard) RoundTrip(r *http.Request) (*http.Response, error) {
+	// What was given up before it began isn't sent, whatever stands below.
+	if err := r.Context().Err(); errors.Is(err, context.Canceled) {
+		return nil, without(err)
+	}
 	res, err := g.next.RoundTrip(r)
 	if err != nil {
 		return nil, without(err)
@@ -79,6 +83,19 @@ func (g guard) RoundTrip(r *http.Request) (*http.Response, error) {
 	return res, nil
 }
 
+// retryAfter is what an answer's Retry-After says in seconds, 0 where it says nothing that can
+// be read.
+func retryAfter(r *stripe.APIResponse) time.Duration {
+	if r == nil {
+		return 0
+	}
+	seconds, err := strconv.ParseUint(r.Header.Get("Retry-After"), 10, 16)
+	if err != nil {
+		return 0
+	}
+	return time.Duration(seconds) * time.Second
+}
+
 // failed is what a call ends with where Stripe didn't do it. Of what Stripe says only the
 // number of the answer is kept, or for a request that is wrong, or that names what Stripe
 // hasn't got, the names of the field and of the code: its message can hold a part of the key.
@@ -96,7 +113,7 @@ func failed(ctx context.Context, what string, err error) error {
 			return fmt.Errorf("stripepay: %s: %w (field %s, code %s)", what, kind, named(said.Param), named(string(said.Code)))
 		}
 		if said.HTTPStatusCode == http.StatusTooManyRequests {
-			return fmt.Errorf("stripepay: %s: %w: %w (answer %d)", what, pay.ErrAway, pay.ErrBusy, said.HTTPStatusCode)
+			return fmt.Errorf("stripepay: %s: %w: %w (answer %d)", what, pay.ErrAway, pay.Busy(retryAfter(said.LastResponse)), said.HTTPStatusCode)
 		}
 		return fmt.Errorf("stripepay: %s: %w (answer %d)", what, pay.ErrAway, said.HTTPStatusCode)
 	}
@@ -162,6 +179,14 @@ func declined(err error) bool {
 		!strings.HasSuffix(string(e.Code), "_requires_action")
 }
 
+// withoutCard says whether a change of a subscription failed for want of a card: Stripe says
+// that something is missing and names no field (tried at the test account on 2026-12-25).
+func withoutCard(err error) bool {
+	var e *stripe.Error
+	return errors.As(err, &e) && e.HTTPStatusCode == http.StatusBadRequest && e.Type == stripe.ErrorTypeInvalidRequest &&
+		e.Code == stripe.ErrorCodeResourceMissing && e.Param == ""
+}
+
 // said says whether Stripe refused with this code.
 func said(err error, codes ...string) bool {
 	var e *stripe.Error
@@ -192,11 +217,27 @@ func stale(err error) bool {
 	if !errors.As(err, &e) {
 		return errors.Is(err, errStale)
 	}
-	return e.Type == stripe.ErrorTypeIdempotency || e.HTTPStatusCode >= 500 && repeated(e.LastResponse)
+	// A refusal that is repeated says nothing of what is there by now.
+	return e.Type == stripe.ErrorTypeIdempotency || (e.HTTPStatusCode >= 500 || refusal(e)) && repeated(e.LastResponse)
+}
+
+// refusal says whether Stripe says that the request itself is wrong: nothing was made.
+func refusal(e *stripe.Error) bool {
+	return e.HTTPStatusCode == http.StatusBadRequest && e.Type == stripe.ErrorTypeInvalidRequest
+}
+
+// sale is out, which failed made of a call, with pay.ErrNotSold beside it where selling, the
+// request of it that has a price hold, was refused without a word of why.
+func sale(selling, out error) error {
+	var e *stripe.Error
+	if errors.As(selling, &e) && refusal(e) && e.Code == "" && e.Param == "" {
+		return fmt.Errorf("%w: %w", out, pay.ErrNotSold)
+	}
+	return out
 }
 
 // keys is how many keys are made of one, for what Stripe keeps.
-const keys = 3
+const keys = 8
 
 // eachKey has do look and ask with a key made of this one, and once more with another where
 // Stripe only repeats itself. A failure that is new is never asked again here: whether it was

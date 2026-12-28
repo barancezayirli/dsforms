@@ -250,7 +250,7 @@ func (f *folder) person(email string) (access.User, error) {
 		return u, err
 	}
 	f.people[email] = u
-	f.made.Sessions[email], err = f.main.CreateSession(u, 24*time.Hour)
+	f.made.Sessions[email], err = f.main.CreateSession(u, 365*24*time.Hour) // a test may set the clock
 	return u, err
 }
 

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
@@ -128,6 +129,9 @@ func TestWhateverTheMainDatabaseRefusesAFileComesToAnEnd(t *testing.T) { // PAY-
 	}
 }
 
+// nextFileAfter is how long it takes until one more file may be asked for.
+const nextFileAfter = 5 * time.Hour
+
 func comesToAnEnd(t *testing.T, part, parts int) {
 	t.Helper()
 	f := newFolder(t, 1)
@@ -140,6 +144,7 @@ func comesToAnEnd(t *testing.T, part, parts int) {
 	told := len(f.all())
 	var said error
 	asked := q.EachOf(t, part, parts, func() {
+		f.later(f.now().Add(2*nextFileAfter + time.Minute)) // two are asked for each time (P1)
 		said = z.zips.Ask(f.ids[0], z.ada)
 		z.settled()
 	}, func(refused string) {

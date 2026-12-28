@@ -1,0 +1,14 @@
+2027-01-12T12:08 ada GET /o/<Acme>/admin/organization/data/file -> 200 application/zip
+2027-01-12T12:08 ola GET /o/<Acme>/admin/organization/data/file -> 200 application/zip
+2027-01-12T12:08 mia GET /o/<Acme>/admin/organization/data/file -> 403 text/html
+2027-01-12T12:08 cleo GET /o/<Acme>/admin/organization/data/file -> 403 text/html
+2027-01-12T12:08 ben GET /o/<Acme>/admin/organization/data/file -> 404 text/html
+2027-01-12T12:08 signed out GET /o/<Acme>/admin/organization/data/file -> 302 text/html
+2027-01-12T12:08 ben GET /o/d6a9457b-9a93-47e1-a846-3e9c07b3f1ea/admin/organization/data/file -> 200 application/zip
+2027-01-12T12:08 mia GET /o/<Acme>/admin/organization/data -> 403 text/html
+2027-01-12T12:08 cleo GET /o/<Acme>/admin/organization/data -> 403 text/html
+files on the disk now:
+hosted/exports/700a0205-e903-412f-a04b-297f0aacb60b.zip
+hosted/exports/2aa13363-810a-4ee7-9092-9ef1ad41b04b.zip
+19 Jan 23:00 ada -> 200
+20 Jan 00:05 ada -> 303, back to the data page, which offers to prepare a new one

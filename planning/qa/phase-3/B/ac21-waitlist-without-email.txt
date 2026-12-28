@@ -1,0 +1,30 @@
+/o/4aff16b6-a237-4466-a920-166789f7b866/admin/waitlists/5aead307-97b2-4b01-b48c-d5cec4d8c103/edit
+
+Launch
+/w/5aead307-97b2-4b01-b48c-d5cec4d8c103
+Name
+Page after joining
+Leave it empty for our own page. If this is a full URL, it is also the allowlist for _redirect: any page on that origin is accepted.
+Confirmation email
+Email is not in your plan
+New sign-ups still join the list, and get no confirmation. What you write here is kept, and used once email is in your plan.
+Add email
+Subject
+Text
+You can use {{name}}, {{email}} and {{position}}.
+Leave the subject empty to send nothing.
+Save changes
+Cancel
+Put it on your site
+The field must be named email.
+<form method="POST" action="http://127.0.0.1:52896/w/5aead307-97b2-4b01-b48c-d5cec4d8c103">
+  <input type="email" name="email" required>
+  <!-- left empty by people, filled by bots -->
+  <input type="text" name="_honeypot" style="display:none" tabindex="-1">
+  <button type="submit">Join</button>
+</form>
+Copy snippet
+Set a redirect above to use _redirect from your own site.
+Delete this waitlist
+No signups are on it.
+Delete waitlist

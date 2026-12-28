@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/access"
@@ -216,7 +215,9 @@ CREATE TABLE IF NOT EXISTS second_subscriptions (
     told         INTEGER NOT NULL DEFAULT 0,
     back_cents    INTEGER NOT NULL DEFAULT 0, -- what came back, where paid_back
     back_currency TEXT NOT NULL DEFAULT '',
-    owed          TEXT NOT NULL DEFAULT '' -- by invoice, as JSON, once worked out
+    owed          TEXT NOT NULL DEFAULT '', -- by invoice, as JSON, once worked out
+    tried         INTEGER NOT NULL DEFAULT 0, -- as those of changes
+    due           INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS stripe_warnings (
@@ -268,11 +269,11 @@ CREATE TABLE IF NOT EXISTS checkouts (
     back            INTEGER NOT NULL
 );
 
--- What an owner chose to change of what is paid and isn't finished (changes.go), one for an
--- organization. It is written before Stripe is asked. before and after are prices: null where
+-- What an owner chose to change of what is paid and isn't finished (changes.go), one for each
+-- subscription of an organization. It is written before Stripe is asked. before and after are prices: null where
 -- nothing is noted, [] where nothing is paid then. Times are nanoseconds, 0 for none.
 CREATE TABLE IF NOT EXISTS changes (
-    organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
     key             TEXT NOT NULL CHECK (key <> ''),
     kind            TEXT NOT NULL,
     plan            TEXT NOT NULL,
@@ -283,7 +284,22 @@ CREATE TABLE IF NOT EXISTS changes (
     page            TEXT NOT NULL,
     until           INTEGER NOT NULL,
     copied_at       INTEGER NOT NULL DEFAULT 0, -- when the copy was made that the row comes from
-    held            TEXT NOT NULL DEFAULT 'null' -- the prices that were paid when it was chosen
+    held            TEXT NOT NULL DEFAULT 'null', -- the prices that were paid when it was chosen
+    later           TEXT NOT NULL DEFAULT 'null', -- the prices wished from next_from on, as after
+    next_from       INTEGER NOT NULL DEFAULT 0, -- the 1st that later is for
+    subscription    TEXT NOT NULL DEFAULT '', -- whose choice it is; '' in older rows: of whichever stands
+    chosen_at       INTEGER NOT NULL DEFAULT 0, -- when this one was first kept
+    tried           INTEGER NOT NULL DEFAULT 0, -- how often it couldn't be finished
+    due             INTEGER NOT NULL DEFAULT 0, -- when it is asked of Stripe again
+    PRIMARY KEY (organization_id, subscription)
+);
+
+-- The extras that an owner stopped, by their products (changes.go): a stop is of the
+-- subscription in which it was chosen.
+CREATE TABLE IF NOT EXISTS stopped_extras (
+    organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+    subscription    TEXT NOT NULL,
+    products        TEXT NOT NULL
 );
 
 -- How many emails about messages and to waitlists were counted in a month (emails_used.go).
@@ -352,6 +368,44 @@ CREATE TABLE IF NOT EXISTS limit_emails (
     settled         INTEGER NOT NULL DEFAULT 0, -- nothing more is to be sent
     sent            INTEGER NOT NULL DEFAULT 0, -- it was, or may have arrived
     PRIMARY KEY (organization_id, month, kind, bound, user_id)
+);
+
+-- A payment that is missing, while it is (missing.go). since is when it was first tried, or
+-- when a dispute began, and due when it is to be looked at again. tried is the card that the
+-- bank was last asked with, and refused_* the one that it last said no to. refused_at is when
+-- it first did so to that one. refused_of is the moment since and the card that refused_at is
+-- of: beside another moment or card it says nothing.
+CREATE TABLE IF NOT EXISTS missing_payments (
+    organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+    subscription    TEXT NOT NULL,
+    since           INTEGER NOT NULL,
+    invoice         TEXT NOT NULL,
+    disputed        INTEGER NOT NULL,
+    confirm         INTEGER NOT NULL,
+    open_cents      INTEGER NOT NULL DEFAULT 0, -- what the open invoice is over
+    open_currency   TEXT NOT NULL DEFAULT '',
+    method          TEXT NOT NULL DEFAULT '', -- Stripe's id of the way of paying that is there now
+    tried           TEXT NOT NULL,
+    refused_kind    TEXT NOT NULL,
+    refused_brand   TEXT NOT NULL,
+    refused_last4   TEXT NOT NULL,
+    refused_at      INTEGER NOT NULL DEFAULT 0,
+    refused_of      TEXT NOT NULL DEFAULT '',
+    seventh         INTEGER NOT NULL DEFAULT 0, -- the try of the seventh day is done
+    ending          INTEGER NOT NULL DEFAULT 0, -- it is being ended for want of it
+    due             INTEGER NOT NULL DEFAULT 0
+);
+
+-- Which owner was told of which failed payment, as limit_emails does it.
+CREATE TABLE IF NOT EXISTS payment_emails (
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    since           INTEGER NOT NULL,
+    user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    claimed_until   TEXT NOT NULL DEFAULT '',
+    tries           INTEGER NOT NULL DEFAULT 0,
+    settled         INTEGER NOT NULL DEFAULT 0,
+    sent            INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (organization_id, since, user_id)
 );
 `
 
@@ -550,59 +604,27 @@ func migrate(tx *sql.Tx) error {
 		"ALTER TABLE extras ADD COLUMN place INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE extras ADD COLUMN on_sale INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE exports ADD COLUMN mail INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE missing_payments ADD COLUMN refused_at INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE missing_payments ADD COLUMN refused_of TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE changes ADD COLUMN later TEXT NOT NULL DEFAULT 'null'",
+		"ALTER TABLE changes ADD COLUMN next_from INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE changes ADD COLUMN subscription TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE changes ADD COLUMN chosen_at INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE changes ADD COLUMN tried INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE changes ADD COLUMN due INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE second_subscriptions ADD COLUMN tried INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE second_subscriptions ADD COLUMN due INTEGER NOT NULL DEFAULT 0",
 	}, nil); err != nil {
 		return err
+	}
+	if err := keyChanges(tx); err != nil {
+		return fmt.Errorf("give each subscription its own change: %w", err)
 	}
 	if err := numberEmails(tx); err != nil {
 		return fmt.Errorf("give the plans their number of emails: %w", err)
 	}
 	if err := makeRules(tx); err != nil {
 		return fmt.Errorf("make the rules: %w", err)
-	}
-	return nil
-}
-
-// givenEmails is how many emails a month a plan from before gets, that had emails of either
-// kind.
-const givenEmails = 1000
-
-// numberEmails puts one number of emails a month in the place of the two switches that plans
-// and exceptions of phase 2 have. An exception that named a switch gets the number by what was
-// left to the organization with it, and one that named none keeps the plan's. It does nothing
-// to a database that has no switches.
-func numberEmails(tx *sql.Tx) error {
-	var switches bool
-	if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM pragma_table_info('plans') WHERE name = 'notices')").Scan(&switches); err != nil {
-		return err
-	}
-	if !switches {
-		return nil
-	}
-	given := strconv.Itoa(givenEmails)
-	for _, statement := range []string{
-		"ALTER TABLE plans ADD COLUMN emails INTEGER NOT NULL DEFAULT 0",
-		"ALTER TABLE exceptions ADD COLUMN emails INTEGER",
-		"UPDATE plans SET emails = " + given + " WHERE notices OR waitlist_mail",
-		"UPDATE exceptions SET emails = (SELECT CASE WHEN COALESCE(exceptions.notices, p.notices) " +
-			"OR COALESCE(exceptions.waitlist_mail, p.waitlist_mail) THEN " + given + " ELSE 0 END " +
-			"FROM organizations o JOIN plans p ON p.id = o.plan WHERE o.id = exceptions.organization_id) " +
-			"WHERE notices IS NOT NULL OR waitlist_mail IS NOT NULL",
-		// It names the switches. makeRules makes it anew.
-		"DROP TRIGGER IF EXISTS plans_to_look_at",
-		"ALTER TABLE plans DROP COLUMN notices",
-		"ALTER TABLE plans DROP COLUMN waitlist_mail",
-		"ALTER TABLE exceptions DROP COLUMN notices",
-		"ALTER TABLE exceptions DROP COLUMN waitlist_mail",
-		// Which emails there are to tell of is checked by the table, so it is made anew with
-		// the rows it had.
-		"ALTER TABLE limit_emails RENAME TO limit_emails_before",
-		tables,
-		"INSERT INTO limit_emails SELECT * FROM limit_emails_before",
-		"DROP TABLE limit_emails_before",
-	} {
-		if _, err := tx.Exec(statement); err != nil {
-			return err
-		}
 	}
 	return nil
 }

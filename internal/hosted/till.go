@@ -9,12 +9,13 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/pay"
+	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
 )
@@ -27,6 +28,10 @@ type Till interface {
 	// is "": one page of Stripe's list, with where the next one begins.
 	Subscription(ctx context.Context, id string) (pay.Subscription, error)
 	Subscriptions(ctx context.Context, customer, after string) (some []pay.Subscription, next string, err error)
+	// GoneBack are the customers of which money went back or is disputed since then.
+	GoneBack(ctx context.Context, since time.Time) ([]string, error)
+	// Unnamed are those of a customer that name no organization, which Subscriptions leaves out.
+	Unnamed(ctx context.Context, customer string) ([]pay.Subscription, error)
 	// Payer is the customer of a payment, for news that names nothing else.
 	Payer(ctx context.Context, payment string) (string, error)
 	// Customer is who an organization is there, made where it isn't yet. Checkout opens a payment
@@ -46,9 +51,20 @@ type Till interface {
 	ChangeLater(ctx context.Context, key, subscription string, prices []string) error
 	CancelAtEnd(ctx context.Context, key, subscription string) error
 	KeepAsIs(ctx context.Context, key, subscription string) error
+	// PutBack has these prices hold again for no money, after a change that was paid back.
+	PutBack(ctx context.Context, key, subscription string, prices []string) error
 	CardPage(ctx context.Context, customer, back string) (string, error)
 	EndNow(ctx context.Context, key, subscription string) error
+	// PayAgain has an open invoice tried once more, with the card of the plan. StopTries has
+	// Stripe itself try it no more.
+	PayAgain(ctx context.Context, key, invoice string) (pay.Result, error)
+	StopTries(ctx context.Context, key, invoice string) error
 	PayBack(ctx context.Context, key, invoice string) (pay.Money, error)
+	// Invoices are all of a customer, the newest first. Receipts is the address that the receipts
+	// go to, and SendReceipts has them go to another one.
+	Invoices(ctx context.Context, customer string) ([]pay.Invoice, error)
+	Receipts(ctx context.Context, customer string) (email string, err error)
+	SendReceipts(ctx context.Context, customer, email string) error
 	// PayBackPart gives back so much that this sum has come back in all.
 	PayBackPart(ctx context.Context, key, invoice string, inAll pay.Money) (pay.Money, error)
 }
@@ -67,6 +83,9 @@ type atTill struct {
 	again bool
 	// untold is what two looks found wrong and whoever runs the service wasn't told of yet.
 	untold []pay.Mistake
+	// untaxed are the products that the last look found without a tax code. The email about
+	// what is wrong names them, so a page that is refused for one is not told of by itself.
+	untaxed map[string]bool
 	// nobody has one telling of a subscription for nobody wait for the other (nobody.go).
 	nobody chan struct{}
 	// ended says that a first look has ended, and with it whether somebody can sign up.
@@ -74,13 +93,21 @@ type atTill struct {
 	// refusing says that the log has said that news was refused, since the last one that was
 	// taken: who sends false ones writes no line for each.
 	refusing atomic.Bool
+	// noted says that something was noted for the runner since tellNoted last looked.
+	noted atomic.Bool
+	// leftWith has, of each owner who is at Stripe's page of the card, the payment that was
+	// missing as it was kept then, a service.Missing. It is read once. After a restart nothing is said of the new card.
+	leftWith sync.Map
 
 	// news has one going through Stripe's news of customers wait for the other, and warning
 	// one email about a trouble for the other. Both are channels of one, as turn is.
 	news, warning chan struct{}
 	// looks are the turns of the organizations that are looked at, and lostSince is when
 	// Stripe first said of each that it has no such subscription. Both under Background.mu.
-	looks     map[string]*orgTurn
+	looks map[string]*orgTurn
+	// pages and asking bound what the loads of pages ask Stripe (page_asks.go).
+	pages     *ratelimit.Limiter
+	asking    map[string]*orgTurn
 	lostSince map[string]time.Time
 	// failedAt is when asking about each failed last, for the turns of the news. letting are those whose waiting is to be let in, and lettingIn how many are at
 	// it. All under Background.mu.
@@ -129,10 +156,11 @@ func (b *Background) TakeNews(w http.ResponseWriter, r *http.Request) {
 // it started, or news came of it since, or the last look found something wrong that was new.
 // And it tells whoever runs the service of each mistake that two looks found and they weren't
 // told of yet. Then it looks at each organization that news of a customer is about. It does
-// nothing where Stripe isn't set up.
+// nothing where Stripe isn't set up. Last it sends what is owed to whoever runs the service.
 func (b *Background) LookAtStripe(ctx context.Context) {
 	b.soldAtStripe(ctx, false)
 	b.newsAtStripe(ctx)
+	b.tellByHand() // not of the round, which reads the notes once
 }
 
 // soldAtStripe is the first half of LookAtStripe, which with anyway reads without a reason, as
@@ -217,7 +245,11 @@ func (b *Background) takeOver(ctx context.Context, anyway bool) error {
 		return err
 	}
 	list, mistakes := pay.ReadCatalogue(products)
-	if len(mistakes) == 0 {
+	turned, err := b.o.Main.Turned(list)
+	if err != nil {
+		return err
+	}
+	if mistakes = append(mistakes, turned...); len(mistakes) == 0 {
 		if err := b.o.Main.TakeCatalogue(list); err != nil {
 			return err
 		}
@@ -227,6 +259,12 @@ func (b *Background) takeOver(ctx context.Context, anyway bool) error {
 		return err
 	}
 	b.seenTwice(mistakes, untold)
+	b.till.untaxed = map[string]bool{}
+	for _, one := range mistakes {
+		if one.Setting == pay.SettingTaxCode {
+			b.till.untaxed[one.Product] = true
+		}
+	}
 	ids := make([]string, len(news))
 	for i, one := range news {
 		ids[i] = one.ID
@@ -267,14 +305,7 @@ func (b *Background) tellMistakes() {
 	if len(b.till.untold) == 0 || b.o.Accounts == nil {
 		return
 	}
-	done := b.o.Work.Begin("email")
-	defer done()
-	err := b.o.Accounts.mail(b.o.Accounts.Contact, mistakesEmail(b.till.untold), "whoever runs the service")
-	if handler.Unsure(err) { // it may have arrived, so it is not sent again
-		err = nil
-	}
-	b.say("the email about what is wrong in Stripe", "", err)
-	if err != nil {
+	if !b.toRunner("the email about what is wrong in Stripe", mistakesEmail(b.till.untold)) {
 		return
 	}
 	if err := b.o.Main.MistakesTold(b.till.untold); err != nil {

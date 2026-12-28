@@ -19,15 +19,19 @@ import (
 type Second struct {
 	Subscription, Customer, Organization string
 	At                                   time.Time // when it was noted first
-	PaidBack, Told                       bool
-	Back                                 pay.Money // what came back, where PaidBack
+	// Tried is how often it couldn't be finished, and Due when it is asked of Stripe again.
+	Tried          int
+	Due            time.Time
+	PaidBack, Told bool
+	Back           pay.Money // what came back, where PaidBack
 	// Owed is what is to be back of each invoice, nil while that isn't worked out.
 	Owed map[string]pay.Money
 }
 
 // NoteSecond keeps that one is to be ended, before anything is done. Noted again it stays as it
 // is, with what was done of it: only what is owed of it is taken where none was kept yet, so that
-// it is worked out once.
+// it is worked out once. One that is noted for nobody takes the place of a note for an
+// organization: that one's subscription pays for nobody now, and it is begun anew.
 func (m *Main) NoteSecond(s Second) error {
 	owed := ""
 	if s.Owed != nil {
@@ -38,7 +42,13 @@ func (m *Main) NoteSecond(s Second) error {
 		owed = string(text)
 	}
 	_, err := m.db.Exec("INSERT INTO second_subscriptions (subscription, customer, organization, noted_at, owed) "+
-		"VALUES (?, ?, ?, ?, ?) ON CONFLICT (subscription) DO UPDATE SET owed = excluded.owed WHERE second_subscriptions.owed = ''",
+		"VALUES (?, ?, ?, ?, ?) ON CONFLICT (subscription) DO UPDATE SET owed = excluded.owed, "+
+		"organization = CASE WHEN excluded.organization = '' THEN '' ELSE organization END, "+
+		"paid_back = CASE WHEN excluded.organization = '' THEN 0 ELSE paid_back END, "+
+		"told = CASE WHEN excluded.organization = '' THEN 0 ELSE told END, "+
+		"back_cents = CASE WHEN excluded.organization = '' THEN 0 ELSE back_cents END, "+
+		"back_currency = CASE WHEN excluded.organization = '' THEN '' ELSE back_currency END "+
+		"WHERE second_subscriptions.organization != '' AND (excluded.organization = '' OR second_subscriptions.owed = '')",
 		s.Subscription, s.Customer, s.Organization, dbconn.Timestamp(m.now()), owed)
 	if err != nil {
 		return fmt.Errorf("note a second subscription: %w", err)
@@ -50,17 +60,24 @@ func (m *Main) NoteSecond(s Second) error {
 func (m *Main) Seconds() ([]Second, error) {
 	out, err := dbconn.All(m.db, func(sc dbconn.RowScanner) (s Second, err error) {
 		var owed string
-		err = sc.Scan(&s.Subscription, &s.Customer, &s.Organization, &s.At, &s.PaidBack, &s.Told, &s.Back.Amount, &s.Back.Currency, &owed)
+		var due int64
+		err = sc.Scan(&s.Subscription, &s.Customer, &s.Organization, &s.At, &s.PaidBack, &s.Told, &s.Back.Amount, &s.Back.Currency, &owed, &s.Tried, &due)
+		s.Due = fromNanos(due)
 		if err == nil && owed != "" {
 			err = json.Unmarshal([]byte(owed), &s.Owed)
 		}
 		return s, err
-	}, "SELECT subscription, customer, organization, noted_at, paid_back, told, back_cents, back_currency, owed FROM second_subscriptions "+
+	}, "SELECT subscription, customer, organization, noted_at, paid_back, told, back_cents, back_currency, owed, tried, due FROM second_subscriptions "+
 		"WHERE paid_back = 0 OR told = 0 ORDER BY noted_at, rowid LIMIT ?", mostNews)
 	if err != nil {
 		return nil, fmt.Errorf("list the second subscriptions: %w", err)
 	}
 	return out, nil
+}
+
+// PutOffSecond notes that nothing more could be done for one, which is due again at due.
+func (m *Main) PutOffSecond(subscription string, due time.Time) error {
+	return m.ofSecond("UPDATE second_subscriptions SET tried = tried + 1, due = ? WHERE subscription = ? AND paid_back = 0", inNanos(due), subscription)
 }
 
 // SecondPaidBack says that it is ended and nothing is left to give back, and what came back in all:
@@ -115,9 +132,26 @@ func (m *Main) Warnings() (map[string]time.Time, error) {
 	return out, nil
 }
 
+// WarningsFrom are the notes that begin with prefix, the oldest first.
+func (m *Main) WarningsFrom(prefix string) ([]string, error) {
+	out, err := dbconn.All(m.db, dbconn.Text, "SELECT trouble FROM stripe_warnings WHERE substr(trouble, 1, length(?)) = ? ORDER BY told_at, trouble LIMIT ?",
+		prefix, prefix, mostWarnings)
+	if err != nil {
+		return nil, fmt.Errorf("list what is owed of the troubles with Stripe: %w", err)
+	}
+	return out, nil
+}
+
 // mostWarnings bounds what one reading of them holds: there is one for each kind of trouble, and
 // one for each organization that is unknown.
 const mostWarnings = 10000
+
+// OwedByHand begins the note of an email that whoever runs the service is still to have. Such a
+// note stays until the email is sent, however old.
+const OwedByHand = "owed by hand/"
+
+// notesKept is how long a note of a warning, or of who was told of a payment, is kept.
+const notesKept = 400 * 24 * time.Hour
 
 // NoteWarned says that they were told, and WarningOver that the trouble is over.
 func (m *Main) NoteWarned(trouble string) error {

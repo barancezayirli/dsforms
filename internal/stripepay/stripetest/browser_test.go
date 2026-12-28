@@ -126,6 +126,61 @@ func TestABrowserPaysAnOpenInvoiceAndChangesTheCard(t *testing.T) { // PAY-AC24,
 	}
 }
 
+// TestACardThatIsOnlyAddedPaysNothing: on Stripe's page of the card it has to be chosen for the
+// plan too, as the real one was found to do it.
+func TestACardThatIsOnlyAddedPaysNothing(t *testing.T) { // PAY-AC24
+	t.Parallel()
+	s := New(t).Serve()
+	_, price := s.Sells("One", 1000, nil)
+	customer, sub := s.Bought("org", Good, price)
+	setting := s.Does("POST", "billing_portal/configurations", "features[payment_method_update][enabled]", "true")["id"].(string)
+	at := s.Does("POST", "billing_portal/sessions", "customer", customer, "configuration", setting, "return_url", "https://forms.example/back")["url"].(string)
+	pays := func() any {
+		return s.Does("GET", "subscriptions/"+sub, "expand[]", "default_payment_method")["default_payment_method"].(map[string]any)["card"].(map[string]any)["last4"]
+	}
+	told := len(s.News())
+	s.Adds(at, Disputed)
+	if status, _, page := browses(t, at, "card", string(Disputed), "do", "add"); status != http.StatusOK || !strings.Contains(page, "still paid with the other one") || !strings.Contains(page, "<form") {
+		t.Errorf("to only add a card is answered %d: %s", status, page)
+	}
+	if pays() != string(Good) || len(s.News()) != told {
+		t.Errorf("with a card that was only added the plan is paid with %v, and %d news were told", pays(), len(s.News())-told)
+	}
+	if browses(t, at, "card", string(Disputed), "do", "pay"); pays() != string(Disputed) || len(s.News()) == told {
+		t.Errorf("chosen and saved, the plan is paid with %v, and %d news were told", pays(), len(s.News())-told)
+	}
+}
+
+// TestAnInvoiceIsAFile, and one that is a draft or never was has none.
+func TestAnInvoiceIsAFile(t *testing.T) { // PAY-AC23
+	t.Parallel()
+	s := New(t).Serve()
+	_, price := s.Sells("One", 1000, nil)
+	customer, _ := s.Bought("org", Good, price)
+	file := func(at string) (status int, kind, name string) {
+		got, err := http.Get(at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer got.Body.Close()
+		return got.StatusCode, got.Header.Get("Content-Type"), got.Header.Get("Content-Disposition")
+	}
+	one := s.Does("GET", "invoices", "customer", customer)["data"].([]any)[0].(map[string]any)
+	if status, kind, name := file(one["invoice_pdf"].(string)); status != http.StatusOK || kind != "application/pdf" || !strings.Contains(name, one["number"].(string)) {
+		t.Errorf("the file of an invoice is answered %d, %q, %q", status, kind, name)
+	}
+	s.Advance(time.Date(2027, 2, 1, 10, 30, 0, 0, time.UTC)) // the month is a draft for an hour
+	draft := s.Does("GET", "invoices", "customer", customer)["data"].([]any)[0].(map[string]any)
+	if draft["status"] != "draft" || draft["invoice_pdf"] != nil {
+		t.Fatalf("this tests no draft: %v, %v", draft["status"], draft["invoice_pdf"])
+	}
+	for _, id := range []string{draft["id"].(string), "in_never"} {
+		if status, _, _ := file(s.URL + "/i/" + id + "/pdf"); status != http.StatusNotFound {
+			t.Errorf("the file of %s is answered %d", id, status)
+		}
+	}
+}
+
 func TestItBeginsOnAnotherDay(t *testing.T) { // PAY-AC7
 	t.Parallel()
 	s, day := New(t), time.Date(2026, 5, 6, 7, 8, 9, 10, time.UTC)

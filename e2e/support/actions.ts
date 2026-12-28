@@ -387,6 +387,7 @@ export const hooks: Record<string, string> = {
   'bulk-all': 'ticks what can be ticked one by one', 'bulk-count': 'says how many are ticked, which can be seen',
   ...Object.fromEntries(['confirm', 'confirm-title', 'confirm-yes', 'confirm-names', 'confirm-named', 'confirm-one', 'confirm-many'].map((name) => [name, 'asks first; without a script it is done at once, but for Remove and Leave, which ask on a page'])),
   ask: 'Remove and Leave ask on a page of the server (service-ways.spec.ts)',
+  'confirm-no': 'the name of the other button; the page that asks without a script has a link of the same name (billing.spec.ts)',
   copy: 'copy the address of a form', 'copy-text': 'copy the address of a form', 'copy-label': 'copy the address of a form',
   drawer: 'open a message, which reads it', step: 'open a message, which reads it', 'row-open': 'open a message, which reads it', 'drawer-close': 'closes only what a script opened',
   dropzone: 'take a copy, and restore it', 'dropzone-name': 'take a copy, and restore it', 'dropzone-size': 'take a copy, and restore it', 'dropzone-verb': 'take a copy, and restore it', 'dropzone-submit': 'take a copy, and restore it',
@@ -399,6 +400,7 @@ export const hooks: Record<string, string> = {
   typed: 'waits for the name of what is deleted; without a script the server refuses any other (organization-delete.spec.ts)',
   'test-webhook': 'try the chat address of a form', 'test-result': 'try the chat address of a form',
   again: 'a page that waits is loaded anew by hand (pay.spec.ts, without a script)',
+  once: 'tells the script which words are no news of a page that waits; without it nothing is compared, and whoever waits loads the page anew',
   js: 'shows what only a script does', 'no-js': 'hides what a script does by itself',
   live: 'what a script puts anew after an answer', name: 'what a script says of an answer', row: 'what a script marks after an answer', 'question-ok': 'a button of the question',
 };

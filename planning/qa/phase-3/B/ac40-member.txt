@@ -1,0 +1,10 @@
+member moe /admin -> 200, See plans links: 0
+Good morning, moe@example.com | 3 forms | 7d | 30d | 90d | 2 messages are waiting | ⁨Echo⁩ used its 6 submissions of March. The messages move to the inbox when there is more room. The first is deleted on April 1. gus@example.com, the owner, can change the plan. | Submissions
+
+member moe /admin/forms -> 200, See plans links: 0
+Forms | 3 forms · 6 submissions · 6 unread | 2 messages are waiting | ⁨Echo⁩ used its 6 submissions of March. The messages move to the inbox when there is more room. The first is deleted on April 1. gus@example.com, the owner, can change the plan. | form | Two | total | 6
+
+member moe /admin/forms/<form> -> 200, See plans links: 0
+Two | /f/25917272-da87-4274-ac1d-32f9be6c140e | Mark all read | Total | 6 | all time | Unread | 6
+
+member moe /admin/plan -> 403: moe@example.com | Home | ⌘K | This page is for owners and admins | You are a member of ⁨Echo⁩: you read messages and mark them. gus@example.com can change your role. | Back to Home

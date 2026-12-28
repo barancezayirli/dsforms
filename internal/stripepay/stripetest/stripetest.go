@@ -17,15 +17,19 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"path"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/astcheck"
 )
 
 // Key and Secret are what a Stripe of the tests is asked with, and what it signs its news with.
@@ -46,11 +50,12 @@ const (
 	Slow     Card = "7726" // is charged, and what is paid back is on its way for days
 
 	// These were good when they were kept, and are refused at each payment since.
-	Poor     Card = "9995" // has too little money
-	Expired  Card = "0069" // has run out
-	Broken   Card = "0119" // fails on its way
-	WrongCVC Card = "0127" // has another code
-	Strange  Card = "0000" // for a reason that Stripe has no word for yet: made up, not recorded
+	Poor     Card = "9995"      // has too little money
+	Expired  Card = "0069"      // has run out
+	Broken   Card = "0119"      // fails on its way
+	WrongCVC Card = "0127"      // has another code
+	Strange  Card = "0000"      // for a reason that Stripe has no word for yet: made up, not recorded
+	PoorLink Card = "link-poor" // no card, as ByLink. That it is refused with the same words is made up
 )
 
 // refusals are the cards that the bank says no to, each with Stripe's codes for it.
@@ -60,6 +65,7 @@ var refusals = map[Card]struct{ code, decline, message string }{
 	Expired:  {"expired_card", "expired_card", "Your card has expired."},
 	Broken:   {"processing_error", "processing_error", "The card couldn't be processed."},
 	WrongCVC: {"incorrect_cvc", "incorrect_cvc", "Your card's security code is incorrect."},
+	PoorLink: {"card_declined", "insufficient_funds", "Your payment was declined."},
 	Strange:  {"made_up_reason", "made_up_reason", "Your card was refused for a reason of its own."},
 }
 
@@ -76,6 +82,7 @@ const (
 	Fails                  // 500, nothing is done, and the same key gets the same 500 for a day
 	Busy                   // 429, and nothing is done
 	Garbled                // it is done, and half of the answer comes
+	Refuses                // 400, as for a request that is wrong, however often it comes, and nothing is done
 	Forbids                // 403, as for a key that may not ask this, and nothing is done
 )
 
@@ -83,7 +90,8 @@ const (
 type Asked struct {
 	Method, Path, Key string
 	Form              url.Values
-	Status            int // 0 where no answer went out
+	Status            int       // 0 where no answer went out
+	At                time.Time // by the clock of whoever asks, which goes on by itself
 }
 
 // News is one thing that Stripe tells. It is sent by the test: once, twice, late or never.
@@ -110,7 +118,8 @@ type Stripe struct {
 	kept     map[string]kept // answers by their key
 	underWay map[string]bool // keys whose request is being worked on
 	troubles []*trouble
-	smallest int64 // the smallest sum it takes. Less waits on the balance
+	smallest int64  // the smallest sum it takes. Less waits on the balance
+	later    string // when a question may come again, as a 429 says it, "" for no word of it
 }
 
 type kept struct {
@@ -124,7 +133,9 @@ type trouble struct {
 	match string
 	how   Trouble
 	once  bool
-	holds func() // instead of how
+	holds func()      // instead of how
+	field string      // that the request has to have, "" for any
+	late  chan func() // instead of how: gets what does the request
 	met   bool
 	over  bool
 }
@@ -143,6 +154,67 @@ func New(t testing.TB) *Stripe {
 		}
 	})
 	return s
+}
+
+// Copied is the same account once more, for another test: from now on neither knows of the other. What
+// went wrong with requests of the first one isn't in it.
+func (s *Stripe) Copied(t testing.TB) *Stripe {
+	t.Helper()
+	c := New(t)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// An object is in more than one place, and is one object in the copy too.
+	done := map[uintptr]obj{}
+	var same func(any) any
+	object := func(o obj) obj {
+		if o == nil {
+			return nil
+		}
+		at := reflect.ValueOf(o).Pointer()
+		if done[at] == nil {
+			done[at] = make(obj, len(o))
+			for name, value := range o {
+				done[at][name] = same(value)
+			}
+		}
+		return done[at]
+	}
+	same = func(value any) any {
+		switch v := value.(type) {
+		case obj:
+			return object(v)
+		case []obj:
+			all := make([]obj, len(v))
+			for n, one := range v {
+				all[n] = object(one)
+			}
+			return all
+		case []any:
+			all := make([]any, len(v))
+			for n, one := range v {
+				all[n] = same(one)
+			}
+			return all
+		case []string:
+			return slices.Clone(v)
+		case time.Time, func(time.Time) time.Duration: // which holds nothing
+			return v
+		}
+		switch reflect.ValueOf(value).Kind() {
+		case reflect.Map, reflect.Slice, reflect.Pointer, reflect.Func, reflect.Chan, reflect.Struct:
+			t.Fatalf("stripetest: a copy would share this %T with the first one: %v", value, value)
+		}
+		return value
+	}
+	c.URL, c.now, c.made, c.smallest = s.URL, s.now, s.made, s.smallest
+	c.order, c.news, c.asked, c.kept = slices.Clone(s.order), slices.Clone(s.news), slices.Clone(s.asked), maps.Clone(s.kept)
+	for id, o := range s.objects {
+		c.objects[id] = object(o)
+	}
+	for kind, all := range s.kinds {
+		c.kinds[kind] = same(all).([]obj)
+	}
+	return c
 }
 
 // Serve has it answer at URL too, for a program or a browser, with the pages of browser.go.
@@ -180,6 +252,7 @@ func (s *Stripe) Now() time.Time {
 // what was noted begins, pages run out.
 func (s *Stripe) Advance(to time.Time) {
 	s.t.Helper()
+	to = to.UTC() // Stripe counts its months there, wherever a test runs
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if to.Before(s.now) {
@@ -198,16 +271,36 @@ func (s *Stripe) Advance(to time.Time) {
 	s.now = to
 }
 
-// Sells makes a product with a price for each month, tax included, as somebody does in Stripe.
+// Sells makes a product with a price for each month, tax included, as somebody does in Stripe. It
+// has the tax code Taxed, but one that costs nothing has none, which nobody ever pays for.
 func (s *Stripe) Sells(name string, cents int, settings map[string]string) (product, price string) {
 	s.t.Helper()
 	form := []string{"name", name}
+	if cents > 0 {
+		form = append(form, "tax_code", Taxed)
+	}
 	for k, v := range settings {
 		form = append(form, "metadata["+k+"]", v)
 	}
 	product, _ = s.Does("POST", "products", form...)["id"].(string)
 	price, _ = s.Does("POST", "prices", "product", product, "currency", "usd", "unit_amount", fmt.Sprint(cents), "recurring[interval]", "month", "tax_behavior", "inclusive")["id"].(string)
 	return product, price
+}
+
+// NeverTaxed has a product be one that was made without a tax code. That it is taken off one that
+// had it was not tried with the real Stripe, so no request does that here.
+func (s *Stripe) NeverTaxed(product string) {
+	s.t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	o, no := s.one("product", product, "product")
+	if no != nil {
+		s.t.Fatalf("stripetest: there is no %q", product)
+	}
+	if s.wasSold(o) {
+		s.t.Errorf("stripetest: %q was sold, and Stripe sells nothing that never had a tax code", product)
+	}
+	o["tax_code"] = nil
 }
 
 // Takes sets the smallest sum it takes. That is no property of a price: it depends on the
@@ -241,7 +334,8 @@ func (s *Stripe) Bought(organization string, with Card, prices ...string) (custo
 
 // Does is one request of somebody who works in Stripe itself, or of a customer at Link: a
 // product is changed, a payment paid back, a subscription ended. No trouble meets it, and
-// it isn't among what was Asked. It gives the answer, which has "error" where it was refused.
+// it isn't among what was Asked. It gives the answer, which has "error" where it was refused: a test
+// that doesn't look at that fails.
 func (s *Stripe) Does(method, where string, form ...string) map[string]any {
 	s.t.Helper()
 	if len(form)%2 != 0 {
@@ -253,10 +347,13 @@ func (s *Stripe) Does(method, where string, form ...string) map[string]any {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, body := s.does(method, "/v1/"+where, all)
+	_, body, _ := s.does(method, "/v1/"+where, all)
 	var out map[string]any
 	if err := json.Unmarshal(body, &out); err != nil {
 		s.t.Fatal(err)
+	}
+	if refused, is := out["error"].(obj); is {
+		astcheck.Seen(s.t, 0, method+" "+where, "is refused: "+text(refused["message"]))
 	}
 	return out
 }
@@ -272,10 +369,15 @@ func (s *Stripe) Forgets(ids ...string) {
 		if o == nil {
 			s.t.Fatalf("stripetest: there is no %q to forget", id)
 		}
-		delete(s.objects, id)
-		s.order = slices.DeleteFunc(s.order, func(one string) bool { return one == id })
-		s.kinds[o["object"]] = slices.DeleteFunc(s.kinds[o["object"]], func(one obj) bool { return one["id"] == id })
+		s.drop(o)
 	}
+}
+
+func (s *Stripe) drop(o obj) {
+	id := text(o["id"])
+	delete(s.objects, id)
+	s.order = slices.DeleteFunc(s.order, func(one string) bool { return one == id })
+	s.kinds[o["object"]] = slices.DeleteFunc(s.kinds[o["object"]], func(one obj) bool { return one["id"] == id })
 }
 
 // Deletes is somebody who works in Stripe and deletes a customer: what they paid for ends, and
@@ -332,6 +434,33 @@ func (s *Stripe) Holds(match string) (done <-chan struct{}, letGo func()) {
 	return is, sync.OnceFunc(func() { close(free) })
 }
 
+// Late is still working on the next request that matches and has this field when whoever asked gives up.
+// lands has it done then, as Stripe does with a request that takes long. Until then its key is in use.
+func (s *Stripe) Late(match, field string) (lands func()) {
+	s.t.Helper()
+	late := make(chan func(), 1)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.troubles = append(s.troubles, &trouble{match: match, field: field, once: true, late: late})
+	return func() {
+		s.t.Helper()
+		select {
+		case does := <-late:
+			does()
+		default:
+			s.t.Fatalf("stripetest: %q with %q isn't being worked on", match, field)
+		}
+	}
+}
+
+// SaysWhen has each 429 from now on say when to ask again, in the header "Retry-After": "7" is seven
+// seconds. "" has it say nothing, as at first.
+func (s *Stripe) SaysWhen(after string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.later = after
+}
+
 // Asked is every request that came so far.
 func (s *Stripe) Asked() []Asked {
 	s.mu.Lock()
@@ -354,11 +483,11 @@ func Proof(body []byte, secret string, at time.Time) string {
 }
 
 // meets is the trouble of a request, if there is any.
-func (s *Stripe) meets(what string) *trouble {
+func (s *Stripe) meets(what string, form url.Values) *trouble {
 	for _, one := range s.troubles {
 		method, where, _ := strings.Cut(one.match, " ")
 		gotMethod, got, _ := strings.Cut(what, " ")
-		if one.over || method != "*" && method != gotMethod {
+		if one.over || method != "*" && method != gotMethod || one.field != "" && !form.Has(one.field) {
 			continue
 		}
 		if ok, err := path.Match(where, got); where != "*" && (err != nil || !ok) {
@@ -392,11 +521,11 @@ func (s *Stripe) answer(r *http.Request) (*http.Response, error) {
 		key = ""
 	}
 	s.mu.Lock()
-	one := s.meets(r.Method + " " + r.URL.Path)
+	one := s.meets(r.Method+" "+r.URL.Path, form)
 	mine := len(s.asked)
-	s.asked = append(s.asked, Asked{Method: r.Method, Path: r.URL.Path, Key: key, Form: form})
+	s.asked = append(s.asked, Asked{Method: r.Method, Path: r.URL.Path, Key: key, Form: form, At: time.Now()})
 	how := Trouble(-1)
-	if one != nil && one.holds == nil {
+	if one != nil && one.holds == nil && one.late == nil {
 		how = one.how
 	}
 	respond := func(status int, body []byte, again bool) *http.Response {
@@ -404,6 +533,9 @@ func (s *Stripe) answer(r *http.Request) (*http.Response, error) {
 		h := http.Header{"Content-Type": {"application/json"}, "Request-Id": {fmt.Sprint("req_", mine)}}
 		if again {
 			h.Set("Idempotent-Replayed", "true")
+		}
+		if status == http.StatusTooManyRequests && s.later != "" {
+			h.Set("Retry-After", s.later)
 		}
 		return &http.Response{StatusCode: status, Status: fmt.Sprint(status, " ", http.StatusText(status)), Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
 			Header: h, Body: io.NopCloser(strings.NewReader(string(body))), ContentLength: int64(len(body)), Request: r}
@@ -422,6 +554,8 @@ func (s *Stripe) answer(r *http.Request) (*http.Response, error) {
 		case <-s.over:
 			return nil, errCut
 		}
+	case Refuses:
+		return respond(bad("This can't be done as it was asked.").json(false)), nil
 	case Busy:
 		return respond(refuse(429, "invalid_request_error", "rate_limit", "Too many requests hit the API too quickly.").json(false)), nil
 	case Forbids:
@@ -445,17 +579,37 @@ func (s *Stripe) answer(r *http.Request) (*http.Response, error) {
 			return respond(was.status, was.body, true), nil
 		}
 		s.underWay[key] = true
-		defer delete(s.underWay, key)
+		if one == nil || one.late == nil {
+			defer delete(s.underWay, key)
+		}
+	}
+	if one != nil && one.late != nil {
+		one.late <- func() {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			delete(s.underWay, key)
+			if status, body, keeps := s.does(r.Method, r.URL.Path, form); keeps {
+				s.kept[key] = kept{of, status, body, s.now}
+			}
+		}
+		s.mu.Unlock()
+		defer s.mu.Lock()
+		select {
+		case <-r.Context().Done():
+			return nil, context.Cause(r.Context())
+		case <-s.over:
+			return nil, errCut
+		}
 	}
 	var status int
 	var body []byte
+	keeps := true
 	if how == Fails {
 		status, body, _ = refuse(500, "api_error", "", "An unknown error occurred.").json(false)
 	} else {
-		status, body = s.does(r.Method, r.URL.Path, form)
+		status, body, keeps = s.does(r.Method, r.URL.Path, form)
 	}
-	// What is refused before anything was tried is not kept.
-	if key != "" && (status < 400 || status == 402 || status >= 500) {
+	if key != "" && keeps {
 		s.kept[key] = kept{of, status, body, s.now}
 	}
 	if one != nil && one.holds != nil {

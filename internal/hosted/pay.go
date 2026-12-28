@@ -1,6 +1,7 @@
 package hosted
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log"
@@ -75,11 +76,19 @@ func (o *Organization) till() Till {
 }
 
 // forStripe is for the questions of one answer: it goes on where the browser leaves, and ends
-// after so long or at a stop.
+// after so long or at a stop. Where the loads of pages have asked too much (page_asks.go) it was
+// given up before it begins, nothing is sent, and the page is as with Stripe away.
 func (o *Organization) forStripe(r *http.Request, long time.Duration) (context.Context, func()) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), long)
 	ctx, done := o.Behind.endedByStop(ctx)
-	return ctx, func() { done(); cancel() }
+	release, ok := o.Behind.pageTurn(ctx, r, o.ID)
+	end := func() { release(); done(); cancel() }
+	if !ok { // given up, also where its time ran out in the wait for a turn
+		none, giveUp := context.WithCancel(context.Background())
+		giveUp()
+		return none, end
+	}
+	return ctx, end
 }
 
 // choice is what somebody wants to pay for.
@@ -90,8 +99,12 @@ type choice struct {
 	ticked       []string        // the ids of those that were ticked and are on sale
 }
 
+// The plan is the zero one where an extra alone is chosen.
 func (c choice) prices() []string {
-	all := []string{c.plan.Price}
+	var all []string
+	if c.plan.Price != "" {
+		all = append(all, c.plan.Price)
+	}
 	for _, one := range c.offered {
 		if slices.Contains(c.ticked, one.ID) {
 			all = append(all, one.Price)
@@ -192,7 +205,7 @@ func (o *Organization) showPay(w http.ResponseWriter, r *http.Request, c choice,
 	next := pay.NextPayment(now)
 	today := pay.DaysLeft(c.plan.Sum, now)
 	d := handler.PayData{
-		PageData: o.Shell(w, r, "Upgrade to the "+handler.Unmarked(c.plan.Name)+" plan", "plan"),
+		PageData: o.underPlan(w, r, "Upgrade to the "+handler.Unmarked(c.plan.Name)+" plan"),
 		Plan:     handler.Unmarked(c.plan.Name),
 		Action:   o.Root + "/admin/plan/choose/" + c.plan.ID,
 		Cancel:   o.Root + "/admin/plan/choose",
@@ -218,9 +231,12 @@ func offerOf(x service.Extra) handler.ExtraOffer {
 	offer := handler.ExtraOffer{ID: x.ID, Name: handler.Unmarked(x.Name), Price: x.Sum.Shown(),
 		Gives:  handler.Gives(x.Forms, x.Users, x.Messages, x.Emails),
 		Emails: x.Emails > 0 && x.Forms+x.Users+x.Messages == 0}
-	offer.Each = offer.Gives
-	if offer.Emails {
-		offer.Each = sender.Count(x.Emails)
+	offer.Each, offer.Icon = offer.Gives, "plus-circle"
+	if x.Emails > 0 {
+		offer.Icon = "envelope-simple"
+	}
+	if offer.Emails { // alone they are counted by the month, which the other words don't say
+		offer.Each = sender.Count(x.Emails) + " a month"
 	}
 	return offer
 }
@@ -290,9 +306,27 @@ func (o *Organization) Pay(w http.ResponseWriter, r *http.Request) {
 		o.showPay(w, r, c, payShows{withdrawn: withdrawn})
 		return
 	}
+	o.toPaymentPage(w, r, c, func(c choice, closed, wasOpen bool) {
+		o.showPay(w, r, c, payShows{closed: closed, wasOpen: wasOpen})
+	}, func() {
+		if now, gone := o.elsewhere(w, r); !gone {
+			now.ticked = c.ticked
+			o.showPay(w, r, now, payShows{})
+		}
+	})
+}
+
+// toPaymentPage leads to the payment page of a choice. show is the page that it was made on,
+// where Stripe opens none, and changed answers where what is sold is not what was chosen.
+func (o *Organization) toPaymentPage(w http.ResponseWriter, r *http.Request, c choice, show func(c choice, closed, wasOpen bool), changed func()) {
 	ctx, done := o.forStripe(r, payTime)
 	defer done()
 	url, wasOpen, err := o.openPage(ctx, r, c)
+	// Stripe was asked: whatever is answered, it is to whoever may still have it.
+	r, ok := o.anew(w, r, roles.ChangePlan)
+	if !ok {
+		return
+	}
 	switch {
 	case err == nil:
 		http.Redirect(w, r, url, http.StatusSeeOther)
@@ -301,13 +335,10 @@ func (o *Organization) Pay(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, errPaid):
 		http.Redirect(w, r, o.Root+"/admin/plan?"+paidMark+"=1", http.StatusSeeOther)
 	case errors.Is(err, errChanged):
-		if now, gone := o.elsewhere(w, r); !gone {
-			now.ticked = c.ticked
-			o.showPay(w, r, now, payShows{})
-		}
+		changed()
 	default:
 		log.Printf("organization %s: the payment page: %v", o.ID, err)
-		o.showPay(w, r, c, payShows{closed: true, wasOpen: wasOpen})
+		show(c, true, wasOpen)
 	}
 }
 
@@ -315,6 +346,18 @@ func (o *Organization) Pay(w http.ResponseWriter, r *http.Request) {
 // a new one, after whatever was open before was ended. wasOpen says that somebody was led to a
 // page before, which may have been paid.
 func (o *Organization) openPage(ctx context.Context, r *http.Request, c choice) (url string, wasOpen bool, err error) {
+	// A choice that still waits is brought to Stripe before anybody is sent to pay, so that what
+	// it ends is never charged beside what is bought now.
+	switch change, err := o.Main.PaidChange(o.ID); {
+	case err != nil:
+		return "", false, err
+	case change.Key != "":
+		release, _, err := o.looked(ctx, r)
+		release()
+		if err != nil && !errors.Is(err, errNoTurn) {
+			return "", false, err
+		}
+	}
 	release, err := o.payTurn(ctx, r, o.Behind.paying.turns, nil)
 	if errors.Is(err, errNoTurn) {
 		return "", true, ctx.Err() // another press is at it, which may be led there
@@ -367,7 +410,7 @@ func (o *Organization) wayTo(ctx context.Context, r *http.Request, c choice) (ur
 	}
 	prices, now := c.prices(), o.Behind.now()
 	// A page asks for what it did when it was opened, which soon is more than what is named now.
-	same := kept.Key != "" && kept.Plan == c.plan.ID && sameSet(kept.Extras, c.ticked) && sameSet(kept.Prices, prices) &&
+	same := kept.Key != "" && kept.Plan == c.plan.ID && pay.SameIDs(kept.Extras, c.ticked) && pay.SameIDs(kept.Prices, prices) &&
 		now.Sub(kept.Since) < givenAgain && c.today(kept.Since) == c.today(now)
 	if !same {
 		if err := o.Behind.endPage(ctx, kept, o.order(standing.Customer, kept.Prices)); err != nil {
@@ -391,24 +434,162 @@ func (o *Organization) wayTo(ctx context.Context, r *http.Request, c choice) (ur
 			return "", key, wasOpen, err
 		}
 	}
-	page, err := o.till().Checkout(ctx, kept.Key, o.order(customer, prices))
+	var page pay.Page
+	err = o.asCustomer(ctx, r, customer, func(customer string) (err error) {
+		page, err = o.till().Checkout(ctx, kept.Key, o.order(customer, prices))
+		return err
+	})
+	if errors.Is(err, pay.ErrRequest) || errors.Is(err, pay.ErrBeside) {
+		err = errors.Join(err, o.Behind.givenUp(ctx, o.ID, kept))
+	}
 	switch {
 	case errors.Is(err, pay.ErrRequest):
-		return "", key, wasOpen, o.whatIsSold(ctx, c, err)
+		err = o.whatIsSold(ctx, c, err)
+		if !errors.Is(err, errChanged) {
+			o.Behind.pageRefused(c)
+		}
+		return "", key, wasOpen, err
 	case err != nil:
 		return "", key, wasOpen, err
 	}
+	o.Behind.pageOpened(c)
 	if err := o.Main.KeepPage(o.ID, kept.Key, page); err != nil {
 		return "", key, wasOpen, err
 	}
 	return page.URL, key, wasOpen, nil
 }
 
-func sameSet(a, b []string) bool {
-	a, b = slices.Clone(a), slices.Clone(b)
-	slices.Sort(a)
-	slices.Sort(b)
-	return slices.Equal(a, b)
+// givenUp forgets a way that Stripe refused: nothing was made under its key, and Stripe would
+// answer that key with the same for a day. The next press goes under a new one. A page that was
+// opened by it before is ended first.
+func (b *Background) givenUp(ctx context.Context, organization string, kept service.Checkout) error {
+	if err := b.endPage(ctx, kept, pay.Order{}); err != nil {
+		return err
+	}
+	return b.o.Main.CheckoutOver(organization, kept.Key)
+}
+
+// productsOf are the products of what was chosen.
+func productsOf(c choice) (ids, names []string) {
+	if c.plan.Price != "" {
+		ids, names = append(ids, c.plan.Product), append(names, c.plan.Name)
+	}
+	for _, one := range c.offered {
+		if slices.Contains(c.ticked, one.ID) {
+			ids, names = append(ids, one.Product), append(names, one.Name)
+		}
+	}
+	return ids, names
+}
+
+// pageRefused tells whoever runs the service that Stripe opens no payment page for what was
+// chosen, once for each of its products until a page opens for it again. It can't be read from a
+// product why: a tax code that Managed Payments doesn't take is one reason.
+func (b *Background) pageRefused(c choice) {
+	b.tellRefused(productsOf(c))
+}
+
+// notSold is the same for a change of what is paid already: of what was wanted beside what there
+// is. What is sold is read again first, which finds a product without a tax code.
+func (b *Background) notSold(ctx context.Context, has, want []pay.Price) {
+	if err := b.readAgain(ctx); err != nil {
+		log.Printf("Stripe: after a refusal: %v", err)
+	}
+	// Those that are off sale too: one that Stripe has archived is off sale here by now.
+	plans, err := b.o.Main.Plans()
+	if err != nil {
+		log.Printf("Stripe: after a refusal: %v", err)
+		return
+	}
+	extras, err := b.o.Main.Extras()
+	if err != nil {
+		log.Printf("Stripe: after a refusal: %v", err)
+		return
+	}
+	named := map[string]string{}
+	for _, one := range plans {
+		named[one.Product] = one.Name
+	}
+	for _, one := range extras {
+		named[one.Product] = one.Name
+	}
+	var ids, names []string
+	for _, one := range want {
+		if !hasProduct(has, one.Product) {
+			ids, names = append(ids, one.Product), append(names, cmp.Or(named[one.Product], one.Product))
+		}
+	}
+	b.tellRefused(ids, names)
+}
+
+// tellRefused writes once of each of these products, beside whoever asked.
+func (b *Background) tellRefused(ids, names []string) {
+	b.o.Work.Go("", func() {
+		b.till.turn <- struct{}{}
+		untaxed := b.till.untaxed
+		<-b.till.turn
+		var kinds, of []string
+		for n, id := range ids {
+			if !untaxed[id] {
+				kinds, of = append(kinds, refusedPageKind+id), append(of, names[n])
+			}
+		}
+		b.warnOfNew(kinds, func(untold []int) email {
+			var named []string
+			for _, n := range untold {
+				named = append(named, `"`+of[n]+`"`)
+			}
+			return refusedPageEmail(named)
+		})
+	})
+}
+
+// pageOpened forgets that a page was refused for these products.
+func (b *Background) pageOpened(c choice) {
+	ids, _ := productsOf(c)
+	notes := b.warningNotes()
+	for _, id := range ids {
+		b.mendedOf(notes, refusedPageKind+id)
+	}
+}
+
+const refusedPageKind = "page refused/"
+
+func refusedPageEmail(products []string) email {
+	return written("Stripe doesn't sell a product", "Stripe doesn't sell a product",
+		"Stripe refuses to sell what somebody chose, and asking again doesn't help. See in Stripe that each of these products is active and has an eligible tax code, one that Managed Payments takes.",
+		"", "", "The products are these: "+sender.OneLine(strings.Join(products, ", "), sender.BreaksOrTurns))
+}
+
+// asCustomer asks Stripe as this customer. Where that one was deleted there, a new one is made,
+// kept in its place and asked once more.
+func (o *Organization) asCustomer(ctx context.Context, r *http.Request, customer string, ask func(customer string) error) error {
+	refused := ask(customer)
+	if !errors.Is(refused, pay.ErrBeside) && !errors.Is(refused, pay.ErrMissing) {
+		return refused
+	}
+	// Something else may be what is gone: only of the customer does this say so.
+	if _, err := o.till().Receipts(ctx, customer); !errors.Is(err, pay.ErrMissing) {
+		return refused
+	}
+	user, _ := auth.UserFromContext(r.Context())
+	next, err := o.till().Customer(ctx, pay.After+customer, o.ID, user.Username)
+	if err != nil {
+		return err
+	}
+	if err := o.Main.KeepCustomer(o.ID, next); err != nil {
+		return err
+	}
+	return ask(next)
+}
+
+// cardPage is Stripe's page of the card, for the customer that is kept or the one in its place.
+func (o *Organization) cardPage(ctx context.Context, r *http.Request, customer, back string) (url string, err error) {
+	err = o.asCustomer(ctx, r, customer, func(customer string) (err error) {
+		url, err = o.till().CardPage(ctx, customer, back)
+		return err
+	})
+	return url, err
 }
 
 // order is what a payment page is asked with.
@@ -466,18 +647,21 @@ func (b *Background) endPage(ctx context.Context, kept service.Checkout, order p
 	return nil
 }
 
-// whatIsSold reads again what is sold, after Stripe refused a page: a price may be another one
-// there by now. It is errChanged where the choice is not what it was.
-func (o *Organization) whatIsSold(ctx context.Context, c choice, refused error) error {
-	b := o.Behind
+// readAgain reads anew what is sold, in its turn, after Stripe refused a price of it.
+func (b *Background) readAgain(ctx context.Context) error {
 	select {
 	case b.till.turn <- struct{}{}:
 	case <-ctx.Done():
-		return refused
+		return ctx.Err()
 	}
-	err := b.takeOver(ctx, true)
-	<-b.till.turn
-	if err != nil {
+	defer func() { <-b.till.turn }()
+	return b.takeOver(ctx, true)
+}
+
+// whatIsSold reads again what is sold, after Stripe refused a page: a price may be another one
+// there by now. It is errChanged where the choice is not what it was.
+func (o *Organization) whatIsSold(ctx context.Context, c choice, refused error) error {
+	if err := o.Behind.readAgain(ctx); err != nil {
 		return errors.Join(refused, err)
 	}
 	plans, extras, err := o.Main.OnSale()
@@ -490,7 +674,7 @@ func (o *Organization) whatIsSold(ctx context.Context, c choice, refused error) 
 			now.plan = one
 		}
 	}
-	if !sameSet(now.prices(), c.prices()) {
+	if !pay.SameIDs(now.prices(), c.prices()) {
 		return errChanged
 	}
 	return refused
@@ -508,15 +692,20 @@ func (o *Organization) ChoosePlan(w http.ResponseWriter, r *http.Request) {
 		o.Broke(w, err)
 		return
 	}
-	left := false
+	left, again := false, false
 	if r.URL.Query().Has(leftMark) && !subscribed(standing, o.Behind.now()) {
-		var back bool
-		if left, back = o.leftUnpaid(r); back {
+		var back, ok bool
+		left, back = o.leftUnpaid(r)
+		again = turnedAway(r)
+		if r, ok = o.anew(w, r, roles.ChangePlan); !ok {
+			return
+		}
+		if back {
 			http.Redirect(w, r, o.Root+"/admin/plan?"+paidMark+"=1", http.StatusSeeOther)
 			return
 		}
 	}
-	sold, extras, err := o.Main.OnSale()
+	sold, _, err := o.Main.OnSale()
 	if err != nil {
 		o.Broke(w, err)
 		return
@@ -542,7 +731,7 @@ func (o *Organization) ChoosePlan(w http.ResponseWriter, r *http.Request) {
 			sold = slices.Insert(sold, after, one)
 		}
 	}
-	d := handler.ChooseData{PageData: o.Shell(w, r, "Choose a plan", "plan"), Left: left}
+	d := handler.ChooseData{PageData: o.underPlan(w, r, "Choose a plan"), Left: left, Again: again}
 	var has terms
 	if paid(standing, o.Behind.now()) {
 		if has, err = o.terms(); err != nil {
@@ -565,8 +754,15 @@ func (o *Organization) ChoosePlan(w http.ResponseWriter, r *http.Request) {
 		}
 		d.Plans = append(d.Plans, card)
 	}
-	for _, one := range extras {
-		d.Extras = append(d.Extras, offerOf(one))
+	if !paid(standing, o.Behind.now()) {
+		if has, err = o.terms(); err != nil {
+			o.Broke(w, err)
+			return
+		}
+	}
+	if d.Extras, err = o.extraRows(has); err != nil {
+		o.Broke(w, err)
+		return
 	}
 	o.Render(w, "plan_choose.html", d)
 }
@@ -598,60 +794,74 @@ func (o *Organization) leftUnpaid(r *http.Request) (unpaid, wasPaid bool) {
 // Stripe led to is left for the plain one, and done says so; on the plain one said is what the
 // page says once. The address alone says nothing: that somebody came back is written down once
 // Stripe says that the page was paid.
-func (o *Organization) confirming(w http.ResponseWriter, r *http.Request, d *handler.PlanData) (said string, done bool) {
+func (o *Organization) confirming(w http.ResponseWriter, r *http.Request, d *handler.PlanData) (now *http.Request, said string, done bool) {
 	if o.till() == nil || !o.Can(r, roles.ChangePlan) {
-		return "", false
+		return r, "", false
 	}
 	b := o.Behind
 	back := r.URL.Query().Has(paidMark)
 	kept, err := o.Main.Checkout(o.ID)
 	if err != nil {
 		o.Broke(w, err)
-		return "", true
+		return r, "", true
 	}
 	if kept.Key != "" {
 		b.paysBy(o.ID, kept)
 	}
 	way := b.wayOf(o.ID)
 	if way.key == "" || !back && !way.back && kept.Back.IsZero() {
-		return "", false
+		return r, "", false
 	}
 	standing, err := o.Main.Standing(o.ID)
 	if err != nil {
 		o.Broke(w, err)
-		return "", true
+		return r, "", true
 	}
 	if !paid(standing, o.Behind.now()) {
 		if kept.Page == "" {
-			return "", false
+			return r, "", false
 		}
 		if kept.Back.IsZero() && !way.unheard {
-			var over bool
-			if standing, over, err = o.cameFrom(r, kept); err != nil {
+			var over, ok bool
+			standing, over, err = o.cameFrom(r, kept)
+			// Whoever is no owner any more has the page of the plan as they have it now.
+			if r, ok = o.anew(w, r, roles.SeePlan); !ok {
+				return r, "", true
+			}
+			if !o.Can(r, roles.ChangePlan) {
+				return r, "", false
+			}
+			if err != nil {
 				o.Broke(w, err)
-				return "", true
+				return r, "", true
 			} else if over {
-				return "", false
+				return r, "", false
 			}
 		}
 	}
 	if !paid(standing, o.Behind.now()) {
 		if b.now().Before(kept.Until) {
-			b.AwaitPayment(o.ID)
+			if !turnedAway(r) {
+				b.AwaitPayment(o.ID)
+			}
 			d.Waits, d.WaitsLong = true, b.waitedFor(o.ID, kept.Key) >= time.Minute
 		}
-		return "", false
+		return r, "", false
+	}
+	// It ends the way, and says once what came in: a look leaves that to the page loaded anew.
+	if handler.OnlyLooks(r) {
+		return r, "", false
 	}
 	if said, err = o.confirmed(r, way); err != nil {
 		o.Broke(w, err)
-		return "", true
+		return r, "", true
 	}
 	if !back {
-		return said, false
+		return r, said, false
 	}
 	flash.Set(w, o.SecretKey, o.Root, "success", said)
 	http.Redirect(w, r, o.Root+"/admin/plan", http.StatusSeeOther)
-	return "", true
+	return r, "", true
 }
 
 // cameFrom asks Stripe, once, how the page of a way stands for somebody who is back from it,
@@ -665,7 +875,8 @@ func (o *Organization) cameFrom(r *http.Request, kept service.Checkout) (standin
 	switch {
 	case unsure != nil:
 		log.Printf("organization %s: the payment that somebody is back from: %v", o.ID, unsure)
-		b.ofWay(o.ID, kept.Key, func(way *notedWay) { way.back, way.unheard = true, true })
+		unheard := !turnedAway(r) // else nobody was asked: the next load asks for itself
+		b.ofWay(o.ID, kept.Key, func(way *notedWay) { way.back, way.unheard = true, unheard })
 	case end.State != pay.PagePaid:
 		return standing, true, nil // ended, or open with nothing paid on it
 	default:
@@ -707,6 +918,9 @@ func (o *Organization) offers(d *handler.PlanData, asking handler.Asking) {
 		log.Printf("organization %s: the plan's page: what is sold: %v", o.ID, err)
 		d.Degraded = true
 	}
+	if asking.Changes {
+		d.Billing = o.billingPage()
+	}
 	sells := subscribed(standing, o.Behind.now()) || len(extras) > 0 || slices.ContainsFunc(plans, func(p service.Plan) bool { return p.Sum.Amount > 0 })
 	switch {
 	case !sells:
@@ -714,18 +928,45 @@ func (o *Organization) offers(d *handler.PlanData, asking handler.Asking) {
 		d.Whom = asking.WhoChanges()
 	default:
 		d.Sells, d.Paid = true, subscribed(standing, o.Behind.now())
-		// Where it ends by then, nothing is paid next.
-		ends := len(standing.Next) == 0 && !standing.NextAt.IsZero() && !standing.NextAt.After(standing.PaidUntil)
-		if standing.State == pay.Active && !standing.PaidUntil.IsZero() && !ends {
+		t, err := o.terms()
+		if err == nil {
+			d.Extras, err = o.extraRows(t)
+		}
+		if err != nil {
+			log.Printf("organization %s: the plan's page: its extras: %v", o.ID, err)
+			d.Degraded = true
+			return
+		}
+		// Where all is to end, nothing is paid next.
+		if standing.State == pay.Active && !standing.PaidUntil.IsZero() && !ends(standing) && (t.note == nil || len(t.note) > 0) {
 			d.NextOn = handler.FullDay(standing.PaidUntil)
 		}
 	}
 }
 
+// added says what was just added: the extras that were chosen, or, for whoever paid nothing
+// and pays for no plan now, those that are paid. It is "" where a plan was bought.
+func (o *Organization) added(extras []service.Extra) (string, error) {
+	if len(extras) == 0 {
+		t, err := o.terms()
+		if err != nil || t.price != nil {
+			return "", err
+		}
+		for _, one := range t.extras {
+			extras = append(extras, one.extra)
+		}
+	}
+	var all []string
+	for _, one := range extras {
+		all = append(all, isOn(one))
+	}
+	return strings.Join(all, " "), nil
+}
+
 // confirmed is what the page of the plan says once of what was bought: after what waited has
 // been let in, so that it is in the inbox by then. All that came in since the page was opened
 // is counted, whoever let it in. The way to the payment page is over.
-func (o *Organization) confirmed(r *http.Request, way notedWay) (said string, err error) {
+func (o *Organization) confirmed(r *http.Request, way notedWay, extras ...service.Extra) (said string, err error) {
 	limits := NewLimits(o.Main, o.ID, o.Store, o.Behind.o.Work, o.Behind.o.Now)
 	if _, err := o.Behind.letIn(context.WithoutCancel(r.Context()), limits, limits.copyTally); err != nil {
 		log.Printf("organization %s: let in what waits: %v", o.ID, err)
@@ -742,7 +983,12 @@ func (o *Organization) confirmed(r *http.Request, way notedWay) (said string, er
 	if err != nil {
 		return "", err
 	}
-	said = handler.Isolate(organization.Name) + " is on the " + may.Name + " plan now."
+	if said, err = o.added(extras); err != nil {
+		return "", err
+	}
+	if said == "" {
+		said = handler.Isolate(organization.Name) + " is on the " + may.Name + " plan now."
+	}
 	came, err := o.Store.LetInSince(way.since)
 	if err != nil {
 		log.Printf("organization %s: what came in: %v", o.ID, err)

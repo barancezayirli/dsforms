@@ -166,7 +166,7 @@ func TestOneNoticesNothingOfTheTroubleOfAnother(t *testing.T) { // ORG-AC9, ORG-
 				changing, asked := 0, 0
 				for _, name := range w.everyRoute() {
 					_, path, _ := strings.Cut(name, " ")
-					if !strings.HasPrefix(path, "/admin") || path == "/admin/login" || path == "/admin/logout" {
+					if !strings.HasPrefix(path, "/admin") || path == "/admin/login" || path == "/admin/logout" || onlyWithStripe(path) {
 						continue
 					}
 					if !strings.HasPrefix(name, "GET ") {
@@ -233,8 +233,8 @@ func TestOneNoticesNothingOfTheTroubleOfAnother(t *testing.T) { // ORG-AC9, ORG-
 					})
 					return all
 				}
-				w.ofOther = nil                                             // it can't be read all the time
-				writes(t, w, 1, "/f/zz-acme-f", chrome, "message=zz-first") // so that Home knows the visitor
+				w.ofOther = nil                                                                      // it can't be read all the time
+				thanked(t, "a message", writes(t, w, 1, "/f/zz-acme-f", chrome, "message=zz-first")) // so that Home knows the visitor
 				back()
 				before := ada()
 				end := sync.OnceFunc(trouble.begin(t, w))

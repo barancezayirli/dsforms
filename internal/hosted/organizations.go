@@ -319,7 +319,10 @@ func (o *Organization) asker(x service.Export) (string, error) {
 // Prepare asks for the file.
 func (o *Organization) Prepare(w http.ResponseWriter, r *http.Request) {
 	user, _ := auth.UserFromContext(r.Context())
-	if err := o.Exports.Ask(o.ID, user.ID); err != nil {
+	switch err := o.Exports.Press(o.ID, user.ID); {
+	case errors.Is(err, errTooManyExports):
+		flash.Set(w, o.SecretKey, o.Root, "error", err.Error())
+	case err != nil:
 		o.Broke(w, err)
 		return
 	}

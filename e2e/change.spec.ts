@@ -1,8 +1,9 @@
 import type { BrowserContextOptions, Page } from '@playwright/test';
 import { expect, navigations, notAsked, ofChanging, test as ofTheService, type Holds } from './support/hosted.ts';
-import { button, heading, main, notices, says } from './support/parts.ts';
+import { beside, button, fitsAcross, heading, main, notices, says, tabsTo } from './support/parts.ts';
 import { wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
-import { atStripe, pays, paysWith, picks, sold, type AtStripe } from './support/stripe.ts';
+import { asksStripe, from1st, goesBackThere } from './support/service-pages.ts';
+import { atStripe, cents, paid, pays, paysWith, picks, sold, type AtStripe } from './support/stripe.ts';
 
 // Another plan for whoever pays already, in a browser (T24 of phase 3; planning/design/batch-8 and batch-2, plan.pay.change,
 // plan.pay.down, plan.choose.unfit). What each sum is, several at once, a Stripe that is away, what stands beside a choice and
@@ -46,13 +47,6 @@ async function opens(page: Page, name: string, by: 'Upgrade' | 'Go down') {
   await card.getByRole('link', { name: by }).click();
   await heading(page, by === 'Upgrade' ? `Upgrade to the ${name} plan` : `Go down to the ${name} plan`);
 }
-
-/** What stands beside a word on the page. */
-const beside = (page: Page, word: string) => main(page).locator('.field-key', { hasText: new RegExp(`^\\s*${word}\\s*$`) }).locator('xpath=following-sibling::*[1]').innerText();
-const cents = (words: string) => Math.round(Number.parseFloat(words.match(/\$([\d,]+(?:\.\d\d)?)/)?.[1]?.replace(/,/g, '') ?? 'NaN') * 100);
-
-/** The sums that were paid, the oldest first. */
-const paid = async (stripe: AtStripe): Promise<number[]> => (await stripe.does('GET', 'invoices', 'limit', '10', 'status', 'paid')).data.map((one: { total: number }) => one.total).reverse();
 
 for (const javaScriptEnabled of [true, false]) {
   const how = javaScriptEnabled ? 'with a script' : 'without a script';
@@ -113,8 +107,8 @@ test('PAY-AC13: the bank wants to know who it is, and the way there is found aga
   await expect(page.locator('main')).toContainText('was paid');
   await stripe.tells(hosted); // the page of the plan asks Stripe nothing by itself
   await page.goto(hosted.at('Acme', '/admin/plan'));
-  await expect(main(page)).toContainText('is on the Large plan', { timeout: 45_000 });
-  await expect(button(page, confirm)).toHaveCount(0);
+  // The plan is theirs a moment before all of the change is done, and the page that says both looks again by itself.
+  await expect(main(page).filter({ hasNot: page.getByRole('button', { name: confirm, exact: true }) })).toContainText('is on the Large plan', { timeout: 45_000 });
 });
 
 test('PAY-AC15: a button that is pressed twice, fast, is one payment', async ({ paying, stripe }) => {
@@ -138,36 +132,55 @@ test('PAY-AC6, plan.choose.unfit: what does not fit can not be chosen, and says 
   await expect(page).toHaveURL(/\/admin\/forms$/);
 });
 
+test('PAY-AC6, plan.choose.unfit: a line between the rows, and each button at the right edge, on a phone under its words', async ({ paying }) => {
+  const page = await paying(undefined, 'Boxworks');
+  await opens(page, 'Start', 'Go down');
+  const all = main(page).getByRole('listitem').filter({ has: page.getByRole('link', { name: /^Open / }) });
+  await expect(all, 'the forms and the users').toHaveCount(2);
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    const is = await all.evaluateAll((rows) => rows.map((row) => {
+      const [box, words, button] = [row, row.querySelector('strong')!.parentElement!, row.querySelector('a')!].map((el) => el.getBoundingClientRect());
+      const [css, card] = [getComputedStyle(row), row.closest('.card')!];
+      const line = (side: 'Top' | 'Bottom') => parseFloat(css[`border${side}Width`]) > 0 && css[`border${side}Style`] !== 'none' && !/, 0\)$|transparent/.test(css[`border${side}Color`]);
+      return {
+        lines: [line('Top'), line('Bottom')],
+        // What the button, and the row with its line, keep free up to the inner edge of the card.
+        toTheEdge: [button!.right, box!.right].map((right) => Math.round(card.getBoundingClientRect().right - parseFloat(getComputedStyle(card).paddingRight) - right)),
+        beside: button!.left >= words!.right - 1 && button!.top < words!.bottom && button!.bottom > words!.top,
+        under: button!.top >= words!.bottom,
+      };
+    }));
+    const phone = width < 600;
+    expect.soft(is.map(({ toTheEdge }) => toTheEdge), `${width} px: the buttons and the lines end at the inner edge of the card`).toEqual([[0, 0], [0, 0]]);
+    expect.soft(is.map(({ beside, under }) => (beside ? 'beside' : under ? 'under' : 'over')), `${width} px: where the buttons stand by the words`).toEqual(phone ? ['under', 'under'] : ['beside', 'beside']);
+    expect.soft([is[0]!.lines[0], is[0]!.lines[1] || is[1]!.lines[0], is[1]!.lines[1]], `${width} px: a line above, between and below`).toEqual([false, true, false]);
+    await fitsAcross(page);
+  }
+});
+
 test('PAY-AC13, PAY-AC14: at 320 px, by the keyboard alone, up, down and kept', async ({ paying }) => {
   const page = await paying({ viewport: { width: 320, height: 640 } });
-  const reaches = async (name: RegExp) => {
-    for (let n = 0; n < 60; n++) {
-      await page.keyboard.press('Tab');
-      if (name.test(await page.evaluate(() => document.activeElement?.textContent?.trim() ?? ''))) return;
-    }
-    throw new Error(`Tab never comes to ${name}`);
-  };
-  const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth), 'nothing is scrolled sideways').toBeLessThanOrEqual(320);
-  await reaches(/^Upgrade$/);
+  await tabsTo(page, /^Upgrade$/);
   await page.keyboard.press('Enter');
   await heading(page, 'Upgrade to the Large plan');
-  await fits();
-  await reaches(/^Upgrade and pay \$/);
+  await fitsAcross(page);
+  await tabsTo(page, /^Upgrade and pay \$/);
   await page.keyboard.press('Enter');
   await says(page, 'Acme is on the Large plan now.');
-  await fits();
-  await reaches(/^Change plan$/);
+  await fitsAcross(page);
+  await tabsTo(page, /^Change plan$/);
   await page.keyboard.press('Enter');
   await heading(page, 'Choose a plan');
-  await reaches(/^Go down$/);
+  await tabsTo(page, /^Go down$/);
   await page.keyboard.press('Enter');
   await heading(page, /^Go down to the /);
-  await fits();
-  await reaches(/^Go down on /);
+  await fitsAcross(page);
+  await tabsTo(page, /^Go down on /);
   await page.keyboard.press('Enter');
   await expect(button(page, keep)).toBeVisible();
-  await fits();
-  await reaches(/^Keep my plan$/);
+  await fitsAcross(page);
+  await tabsTo(page, /^Keep my plan$/);
   await page.keyboard.press('Enter');
   await expect(button(page, keep)).toHaveCount(0);
 });
@@ -260,6 +273,29 @@ test('GRD-R11: every address and every sentence of a change is come to', async (
   await stripe.mends('POST *');
   await expect(main(other)).not.toContainText('Your change is being confirmed.', { timeout: 45_000 });
   await expect(button(other, keep)).toBeVisible();
+
+  // The money of the bigger plan goes back, and the one from before is off sale: it is held for the 1st.
+  await button(other, keep).click();
+  await expect(button(other, keep)).toHaveCount(0);
+  await other.goto(hosted.at('Acme', '/admin/plan/payment'));
+  // Until Stripe has taken the plan from before, there is nothing to choose.
+  await stripe.breaks('POST /v1/subscriptions/*', 'away');
+  await goesBackThere({ page: other, stripe }, 'Middle');
+  await other.goto(hosted.at('Acme', `/admin/plan/choose/${stripe.product('Start')}`));
+  await says(other, 'Your plan is being put back. Try again in a few minutes.');
+  await expect(up(other).or(down(other)), 'nothing is bought or left while it is put back').toHaveCount(0);
+  await look(other);
+  await stripe.mends('POST /v1/subscriptions/*');
+  await other.goto(hosted.at('Acme', '/admin/plan/payment'));
+  await asksStripe(other);
+  await other.goto(hosted.at('Acme', '/admin/plan'));
+  await says(other, 'Acme is on the Middle plan');
+  for (const name of ['Large', 'Start'] as const) {
+    await other.goto(hosted.at('Acme', `/admin/plan/choose/${stripe.product(name)}`));
+    await says(other, from1st(stripe));
+    await expect(up(other).or(down(other)), 'nothing is bought or left until then').toHaveCount(0);
+    await look(other);
+  }
 
   const of = (method: string) => asked.filter((a) => a.method === method).map((a) => a.path);
   expect(notAsked(ofChanging.posts, of('POST')), 'forms that nobody sent').toEqual([]);

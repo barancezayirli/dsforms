@@ -19,7 +19,7 @@ var _ handler.PlanAsked = AgentPages{}
 // moreOf is whom somebody of the organization id asks for more than its plan has, and, where
 // plans are sold, which of them have more. Where only those can't be read the rest is given
 // beside the error.
-func moreOf(main *service.Main, id, contact string, sells bool) (handler.More, error) {
+func moreOf(main *service.Main, id, contact string, sells bool, now time.Time) (handler.More, error) {
 	organization, err := main.Organization(id)
 	if err != nil {
 		return handler.More{}, err
@@ -30,7 +30,7 @@ func moreOf(main *service.Main, id, contact string, sells bool) (handler.More, e
 	}
 	more := handler.More{Organization: organization.Name, Contact: contact, Owners: ownersOf(members)}
 	if sells {
-		more.Plans, err = plansFor(main, id)
+		more.Plans, err = plansFor(main, id, now)
 	}
 	return more, err
 }
@@ -44,7 +44,7 @@ func plansPage(id string) (string, bool) {
 // plansFor says of what a plan on sale helps the organization id. Forms and people stay, so one
 // has to have room for one more than there are now. Messages and emails are counted anew with
 // each month, so a higher number than the one that holds is enough.
-func plansFor(main *service.Main, id string) (plans handler.Plans, err error) {
+func plansFor(main *service.Main, id string, now time.Time) (plans handler.Plans, err error) {
 	at, ok := plansPage(id)
 	if !ok {
 		return plans, service.ErrNotFound
@@ -65,7 +65,8 @@ func plansFor(main *service.Main, id string) (plans handler.Plans, err error) {
 		plans.Emails = plans.Emails || one.Emails > has.Emails
 		plans.Agents = plans.Agents || one.Agents && !has.Agents
 	}
-	return plans, nil
+	plans.AddEmail, err = addsEmail(main, id, now)
+	return plans, err
 }
 
 // roomOf is how one limit of the organization id and what is used of it stand to each other.
@@ -82,7 +83,9 @@ func roomOf(main *service.Main, id string, limit plan.Limit) (plan.Room, error) 
 }
 
 // More is whom to ask for more.
-func (a AgentPages) More() (handler.More, error) { return moreOf(a.Main, a.ID, a.Contact, a.Sells) }
+func (a AgentPages) More() (handler.More, error) {
+	return moreOf(a.Main, a.ID, a.Contact, a.Sells, a.Now())
+}
 
 // HiddenMore is what an agent is told after why a text is kept back, where whoever it acts for
 // may or may not change the plan.

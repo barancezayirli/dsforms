@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -12,9 +13,74 @@ import (
 // What is sold.
 
 func makeProduct(r request) (any, *refusal) {
-	o := r.s.make("prod", "product", obj{"name": r.get("name"), "active": true, "metadata": r.settings("metadata")})
+	r.knowsTax()
+	o := r.s.make("prod", "product", obj{"name": r.get("name"), "active": true, "tax_code": opt(r.get("tax_code")), "metadata": r.settings("metadata")})
 	r.s.tell("product.created", o)
 	return o, nil
+}
+
+// Taxed and Untaxed are what a product can be to Stripe's tax. Managed Payments sells the first,
+// software for a business, and refuses the second, services in general (tried on 2026-12-28).
+const (
+	Taxed   = "txcd_10103001"
+	Untaxed = "txcd_20030000"
+)
+
+// knowsTax fails the test where a product gets a tax code that was not tried.
+func (r request) knowsTax() {
+	if r.form.Has("tax_code") && !slices.Contains([]string{Taxed, Untaxed, "txcd_99999999", ""}, r.get("tax_code")) { // the third is goods in general
+		r.s.t.Errorf("stripetest: the tax code %q was not tried with the real Stripe", r.get("tax_code"))
+	}
+}
+
+// taxChanges refuses to have a product that Managed Payments has sold be one that it doesn't take:
+// tried with none and with services in general. One that a payment page is open for, or that is only
+// noted for the 1st, does change. What Stripe does then on that page, and at the turn, was not tried.
+func (r request) taxChanges(product obj) *refusal {
+	r.knowsTax()
+	if r.get("tax_code") != Taxed && r.s.wasSold(product) {
+		return bad("This product's tax code cannot be updated to a Managed Payments ineligible code because the product has already been used with Managed Payments.")
+	}
+	return nil
+}
+
+// wasSold says that a subscription has or had it: it is on an invoice.
+func (s *Stripe) wasSold(product obj) bool {
+	return len(s.all("invoice", func(i obj) bool {
+		lines, _ := i["_lines"].([]obj)
+		return slices.ContainsFunc(lines, func(line obj) bool {
+			of, _ := line["pricing"].(obj)["price_details"].(obj)
+			return of["product"] == product["id"]
+		})
+	})) > 0
+}
+
+// What Stripe says of a product that Managed Payments doesn't sell. Only the words up to the colon
+// that is followed by "made up" are its own.
+const (
+	taxMissing    = "the product tax code is missing"
+	taxIneligible = "this product tax code is ineligible for Managed Payments"
+)
+
+// managed refuses to sell what has this price by Managed Payments where its product has no tax code,
+// or none that is right for it. where is what the words begin with. Its key is used up by that: mended,
+// the product is refused under the same key for a day.
+func (s *Stripe) managed(price obj, where string) *refusal {
+	says := ""
+	switch code, _ := s.objects[text(price["product"])]["tax_code"].(string); {
+	case code == Taxed:
+		return nil
+	case whole(price["unit_amount"]) == 0:
+		s.t.Errorf("stripetest: to sell what costs nothing without a right tax code was not tried")
+		return nil
+	case code == "":
+		says = taxMissing
+	default:
+		says = taxIneligible
+	}
+	no := bad("%s%s: made up is what follows", where, says)
+	no.tried = true
+	return no
 }
 
 func makePrice(r request) (any, *refusal) {
@@ -47,6 +113,15 @@ func changes(object, called string) func(r request) (any, *refusal) {
 		if no != nil {
 			return nil, no
 		}
+		was := obj{}
+		if r.form.Has("tax_code") {
+			if no := r.taxChanges(o); no != nil {
+				return nil, no
+			}
+			if now := opt(r.get("tax_code")); o["tax_code"] != now { // it names tax_details too, and what is in them wasn't kept
+				was["tax_code"], o["tax_code"] = o["tax_code"], now
+			}
+		}
 		for _, name := range []string{"name", "email"} {
 			if r.form.Has(name) {
 				o[name] = r.get(name)
@@ -63,7 +138,13 @@ func changes(object, called string) func(r request) (any, *refusal) {
 			}
 		}
 		r.marks(o)
-		r.s.tellFrom(object+".updated", o, before)
+		if len(before) > 0 {
+			was["metadata"] = before
+		}
+		if len(was) == 0 {
+			was = nil
+		}
+		r.s.tellFrom(object+".updated", o, was)
 		return o, nil
 	}
 }
@@ -88,7 +169,7 @@ func searchCustomers(r request) (any, *refusal) {
 	}
 	found := r.s.all("customer", func(o obj) bool {
 		settings, _ := o["metadata"].(obj)
-		return settings[m[1]] == m[2] && r.s.unix()-whole(o["_made"]) >= 60
+		return o["deleted"] != true && settings[m[1]] == m[2] && r.s.unix()-whole(o["_made"]) >= 60
 	})
 	return obj{"object": "search_result", "data": found, "has_more": false, "url": "/v1/customers/search"}, nil
 }
@@ -143,6 +224,12 @@ func makePage(r request) (any, *refusal) {
 		}
 		if price["active"] != true || s.objects[text(price["product"])]["active"] != true {
 			return nil, bad("The price specified is inactive. This field only accepts active prices.")
+		}
+		if whole(price["unit_amount"]) == 0 {
+			s.t.Errorf("stripetest: a payment page was not tried with what costs nothing")
+		}
+		if no := s.managed(price, ""); no != nil {
+			return nil, no
 		}
 		prices = append(prices, row["price"])
 		if price["unit_amount"] == nil || price["recurring"] == nil || price["transform_quantity"] != nil || currency != "" && price["currency"] != currency {
@@ -224,6 +311,9 @@ func (s *Stripe) paysPage(o obj, with Card) error {
 	var rows, lines []obj
 	prices, _ := o["_prices"].([]string)
 	for _, price := range prices {
+		if s.managed(s.objects[price], "") != nil {
+			s.t.Errorf("stripetest: to pay on a page for a product whose tax code was changed since was not tried")
+		}
 		row := s.item(sub, price)
 		rows = append(rows, row)
 		p := s.objects[price]
@@ -251,7 +341,7 @@ func (s *Stripe) paysInvoice(i obj, with Card) error {
 		return fmt.Errorf("the invoice is %s", i["status"])
 	}
 	sub := s.objects[text(i["_subscription"])]
-	card := s.objects[text(sub["default_payment_method"])]
+	card := s.cardOf(sub)
 	if with != "" {
 		card = s.keeps(text(sub["customer"]), with)
 	}
@@ -264,7 +354,7 @@ func (s *Stripe) paysInvoice(i obj, with Card) error {
 // keeps is a new way of paying of a customer.
 func (s *Stripe) keeps(customer string, with Card) obj {
 	o := obj{"type": "card", "customer": customer, "card": obj{"brand": "visa", "last4": string(with)}, "_card": with}
-	if with == ByLink {
+	if with == ByLink || with == PoorLink {
 		o["type"] = "link"
 		delete(o, "card")
 	}
@@ -278,11 +368,7 @@ func (s *Stripe) Picks(at string, with Card) {
 	s.t.Helper()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	o := s.objects[at[strings.LastIndex(at, "/")+1:]]
-	if o == nil || o["object"] != "billing_portal.session" {
-		s.t.Fatalf("stripetest: %q is no page of a customer's card", at)
-	}
-	customer := s.objects[text(o["customer"])]
+	o, customer := s.cardPage(at)
 	card := s.keeps(text(customer["id"]), with)
 	customer["invoice_settings"] = obj{"default_payment_method": card["id"]}
 	if o["_short"] != true {
@@ -292,6 +378,68 @@ func (s *Stripe) Picks(at string, with Card) {
 		}
 	}
 	s.tell("customer.updated", customer)
+}
+
+// Detaches takes the cards of a customer away, and stays in the moment after it: the subscription
+// goes on naming the one it was paid with, digits and all, and only the card itself says that it
+// is nobody's any more. Nothing is told yet. Removes ends the moment.
+func (s *Stripe) Detaches(customer string) {
+	s.t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.detaches(customer)
+}
+
+func (s *Stripe) detaches(customer string) {
+	s.objects[customer]["invoice_settings"] = obj{"default_payment_method": nil}
+	for _, card := range s.all("payment_method", func(o obj) bool { return o["customer"] == customer }) {
+		card["customer"] = nil
+	}
+}
+
+// Removes takes the cards of a customer away, and off what is paid with them, with the news of
+// both, as it was over a turn on 2026-12-25.
+func (s *Stripe) Removes(customer string) {
+	s.t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.detaches(customer)
+	for _, sub := range s.all("subscription", func(sub obj) bool { return sub["customer"] == customer && sub["status"] != "canceled" }) {
+		if card := s.objects[text(sub["default_payment_method"])]; card != nil {
+			sub["default_payment_method"] = nil
+			s.tell("payment_method.detached", card)
+			s.tell("customer.subscription.updated", sub)
+		}
+	}
+}
+
+// cardOf is what a subscription is paid with, nil where that is nobody's any more.
+func (s *Stripe) cardOf(sub obj) obj {
+	card := s.objects[text(sub["default_payment_method"])]
+	if card == nil || card["customer"] == nil {
+		return nil
+	}
+	return card
+}
+
+// Adds is a customer who types a new card on that page and leaves. It is among theirs then, and
+// the plan is paid with the one it was paid with: nothing about it is told.
+func (s *Stripe) Adds(at string, with Card) {
+	s.t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, customer := s.cardPage(at)
+	s.keeps(text(customer["id"]), with)
+}
+
+// cardPage is a page of a customer's card, and whose it is.
+func (s *Stripe) cardPage(at string) (page, customer obj) {
+	s.t.Helper()
+	o := s.objects[at[strings.LastIndex(at, "/")+1:]]
+	if o == nil || o["object"] != "billing_portal.session" {
+		s.t.Fatalf("stripetest: %q is no page of a customer's card", at)
+	}
+	return o, s.objects[text(o["customer"])]
 }
 
 // The page of the card.
@@ -306,8 +454,12 @@ func makePortal(r request) (any, *refusal) {
 
 func openPortal(r request) (any, *refusal) {
 	s := r.s
-	if _, no := s.one("customer", r.get("customer"), "customer"); no != nil {
-		no.status = 400
+	c, no := s.one("customer", r.get("customer"), "customer")
+	if no == nil && c["deleted"] == true { // as for a payment page (tried on 2026-12-27)
+		no = missing("customer", r.get("customer"))
+	}
+	if no != nil {
+		no.status, no.param = 400, "customer"
 		return nil, no
 	}
 	by, no := s.one("billing_portal.configuration", r.get("configuration"), "configuration")

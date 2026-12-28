@@ -1,9 +1,8 @@
 package handler
 
 import (
-	"strings"
-
 	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/sqlfile"
 )
 
 // What plan_choose.html and plan_pay.html are given, and the words of them that depend on a
@@ -21,9 +20,17 @@ type PlanCard struct {
 
 // ExtraOffer is one extra that is sold.
 type ExtraOffer struct {
+	Icon                   string // of the sprite: an envelope where it gives emails
 	ID, Name, Gives, Price string
 	Emails                 bool   // it gives emails and nothing else, which has a sentence of its own
-	Each                   string // what stands beside its name: "5,000"
+	Each                   string // what stands beside its name: "5,000 a month", "5 forms"
+	// How it stands for the organization, in its row: Theirs says that they pay for it, On
+	// that it goes on, and Until is the last day of one that ends.
+	Theirs, On bool
+	Until      string
+	Add        string     // where "Add" leads, "" where nothing is added
+	Stop       *ExtraStop // nil for no "Stop"
+	Keep       string     // where "Keep it" sends, "" for no button
 }
 
 // ChooseData is the page of the plans.
@@ -32,6 +39,7 @@ type ChooseData struct {
 	Plans  []PlanCard
 	Extras []ExtraOffer
 	Left   bool // somebody came back without paying, and Stripe says that nothing was
+	Again  bool // Stripe wasn't asked about that now: the page looks again
 }
 
 // ExtraPick is an extra with its box to tick, or, where the page can only be tried again,
@@ -65,7 +73,7 @@ func Gives(forms, users, messages, emails int) string {
 	add(users, "user", "users")
 	add(messages, "submission", "submissions")
 	add(emails, "email", "emails")
-	return strings.Join(all, " and ")
+	return sqlfile.List(all)
 }
 
 // TodaySays is what is paid today, with why it is that. With later the sum may be taken with

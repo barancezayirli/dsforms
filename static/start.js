@@ -233,9 +233,47 @@
   });
 
   // A page that waits for something says after how many seconds to look again.
-  // Without the script whoever waits loads it anew.
+  // The server is asked for the page, and it is loaded anew only where what it
+  // says has changed: else whoever is at it keeps their place. An open question
+  // and what is typed are waited out. Without the script whoever waits loads it
+  // anew.
   var again = $('[data-again]');
-  if (again) window.setTimeout(function () { window.location.reload(); }, again.getAttribute('data-again') * 1000);
+  if (again) {
+    // What is said once, after something was pressed, is no change when it is gone.
+    var says = function (page) {
+      var main = page.querySelector('main');
+      if (!main) return '';
+      main = main.cloneNode(true);
+      $$('[data-once]', main).forEach(function (el) { el.parentNode.removeChild(el); });
+      return main.textContent.replace(/\s+/g, ' ').trim();
+    };
+    var busy = function () {
+      return !!$('dialog[open]') || $$('main input, main textarea').some(function (el) {
+        return el.value !== el.defaultValue || el.checked !== el.defaultChecked;
+      });
+    };
+    var said = says(document);
+    var lookAgain = function () {
+      window.setTimeout(function () {
+        // The header says that this only looks: what is said once is left for the
+        // page that is loaded anew.
+        fetch(location.href, { credentials: 'same-origin', cache: 'no-store', headers: { 'X-Formward-Look': '1' } })
+          // A refusal, as where the organization is gone or the person was taken
+          // out, is what is so now: the page is loaded anew, and says it. Only
+          // where there is no answer, or the server is in trouble, it asks again.
+          .then(function (r) {
+            if (r.status >= 400 && r.status < 500) return false;
+            return r.ok ? r.text() : null;
+          })
+          .then(function (html) {
+            if (html === false || html && !busy() && says(new DOMParser().parseFromString(html, 'text/html')) !== said) window.location.reload();
+            else lookAgain();
+          })
+          .catch(lookAgain);
+      }, again.getAttribute('data-again') * 1000);
+    };
+    lookAgain();
+  }
 
   // What only the script can do is shown, and what only a page without it
   // needs is put away.

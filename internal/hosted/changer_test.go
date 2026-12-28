@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/astcheck"
 	"github.com/barancezayirli/formward/internal/hosted"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/service"
@@ -100,7 +101,7 @@ func (b *buyer) stripeHas() string {
 }
 
 // hasNoted has it noted at Stripe that organization 0 pays for these from the 1st on, or for
-// nothing, and the service has seen it.
+// nothing, and the service has seen it and heard of it.
 func (b *buyer) hasNoted(shorts string) {
 	b.t.Helper()
 	key, subscription := fmt.Sprint("zz-", b.now().UnixNano()), b.standing(0).Subscription
@@ -110,6 +111,7 @@ func (b *buyer) hasNoted(shorts string) {
 		b.must(b.client.ChangeLater(context.Background(), key, subscription, b.priced(strings.Fields(shorts)...)))
 	}
 	b.must(b.r.Look(context.Background(), b.ids[0]))
+	b.hearsAll()
 }
 
 // paid is what was taken of organization 0 so far, in cents.
@@ -137,10 +139,12 @@ func (b *buyer) sends(who, short string, form url.Values) got {
 func (b *buyer) lands(who string, g got) got {
 	b.t.Helper()
 	if g.code != http.StatusSeeOther || !strings.HasPrefix(g.to, thePlan) {
+		astcheck.Seen(b.t, 0, "a press", g.wentWrong("POST"))
 		return g
 	}
 	page := b.opens(who, g.to)
-	page.to = g.to
+	page.to, page.told = g.to, g.told
+	astcheck.Seen(b.t, 0, "a press", page.wentWrong("GET"))
 	return page
 }
 
@@ -177,7 +181,7 @@ func (b *buyer) lettersTo(who string) (all []string) {
 		if l.to == who {
 			text := l.subject + "\n" + fmt.Sprint(l.Letter)
 			if l.Button != nil {
-				text += "\n" + l.Button.URL
+				text += "\n" + l.Button.Text + "\n" + l.Button.URL
 			}
 			all = append(all, strings.NewReplacer("\u2068", "", "\u2069", "").Replace(text))
 		}

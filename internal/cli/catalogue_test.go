@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/stripepay"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // The commands where plans are sold in Stripe (T20 of phase 3): "plan check" says at once what
@@ -109,6 +111,40 @@ func TestPlanCheckNamesEveryMistake(t *testing.T) { // PAY-AC3, design E13
 		t.Error("PAY-AC3 a check with mistakes changed something")
 	}
 	asksOnly(t, s, asked)
+}
+
+// TestPlanCheckNamesWhatHasNoTaxCode: Stripe opens no payment page for it. A plan that costs nothing needs none.
+func TestPlanCheckNamesWhatHasNoTaxCode(t *testing.T) { // PAY-AC3, design E13, Q7
+	newHosted(t)
+	s, id := sells(t)
+	if had, is := s.Does("GET", "products/"+id["start"])["tax_code"]; had != nil || !is {
+		t.Fatalf("the plan that costs nothing has the tax code %v, so this tests nothing of it", had)
+	}
+	works(t, "plan", "check")
+	s.NeverTaxed(id["small"])
+	s.NeverTaxed(id["mail"])
+	asked := len(s.Asked())
+	out, errOut, code := run("plan", "check")
+	if code != 1 {
+		t.Errorf("Q7 with two that have no tax code it ends with %d, want 1", code)
+	}
+	for name, want := range map[string]int{"Small": 1, "Email": 1, "Start": 0, "Big": 0} {
+		got := 0
+		for line := range strings.Lines(errOut) {
+			if strings.Contains(line, name) && strings.Contains(line, "tax code") {
+				got++
+			}
+		}
+		if got != want {
+			t.Errorf("Q7 %d lines name %s and its tax code, want %d:\n%s", got, name, want, out+errOut)
+		}
+	}
+	noSecret(t, "plan check", out+errOut)
+	asksOnly(t, s, asked)
+	for _, short := range []string{"small", "mail"} {
+		s.Does("POST", "products/"+id[short], "tax_code", stripetest.Taxed)
+	}
+	works(t, "plan", "check")
 }
 
 // TestPlanCheckWithoutAnAnswer: that Stripe doesn't answer is said as that, and as no mistake of
@@ -237,5 +273,87 @@ func TestPlanCheckNeedsNoDatabase(t *testing.T) { // PAY-AC3
 	}
 	if after := dirstate.Of(t, folder); after != before {
 		t.Errorf("PAY-AC3 a check before the first start has made something:\n%s", after)
+	}
+}
+
+// TestPlanCheckNamesAProductOfAnotherKind: the service sells it as a plan or an extra already, and at Stripe it is
+// the other by now. Mended, all is right. With no service there it is what Stripe says.
+func TestPlanCheckNamesAProductOfAnotherKind(t *testing.T) { // PAY-AC3, PAY-R1, design E13, phase 3 M6
+	plan := []string{"formward", "plan", "place", "4", "forms", "14", "users", "13", "submissions", "180", "held_days", "20", "emails", "430", "agents", "yes"}
+	extra := []string{"formward", "extra", "place", "2", "forms", "", "users", "", "submissions", "", "held_days", "", "emails", "40", "agents", ""}
+	for _, one := range []struct {
+		short, name string
+		becomes     []string
+	}{{"mail", "Email", plan}, {"small", "Small", extra}} {
+		t.Run(one.name, func(t *testing.T) {
+			h := newHosted(t)
+			s, id := sells(t)
+			client, err := askStripe(stripetest.Key, stripetest.Secret)
+			h.must(err)
+			products, err := client.Catalogue(t.Context())
+			h.must(err)
+			list, mistakes := pay.ReadCatalogue(products)
+			if len(mistakes) > 0 {
+				t.Fatalf("the list is wrong at first: %v", mistakes)
+			}
+			h.must(h.TakeCatalogue(list))
+			var form []string
+			for n := 0; n < len(one.becomes); n += 2 {
+				form = append(form, "metadata["+one.becomes[n]+"]", one.becomes[n+1])
+			}
+			s.Does("POST", "products/"+id[one.short], form...)
+			before, asked := h.all(), len(s.Asked())
+			out, errOut, code := run("plan", "check")
+			if code != 1 || !strings.Contains(errOut, one.name) || !strings.Contains(errOut, "formward") {
+				t.Errorf("PAY-AC3 of another kind it ends with %d, want 1 and a line that names %s and its setting formward:\n%s", code, one.name, out+errOut)
+			}
+			if h.all() != before {
+				t.Error("PAY-AC3 a check changed something")
+			}
+			asksOnly(t, s, asked)
+			t.Setenv("HOSTED_DIR", filepath.Join(t.TempDir(), "new"))
+			works(t, "plan", "check")
+		})
+	}
+}
+
+// TestPlanCheckOnAFolderFromBeforePlansWereSold: nothing was sold there, so it says what it says without a
+// database, and leaves the folder as it was for the start that makes it new.
+func TestPlanCheckOnAFolderFromBeforePlansWereSold(t *testing.T) { // PAY-AC3, phase 3 N3
+	phase2, err := os.ReadFile(filepath.Join("..", "service", "testdata", "phase-2.sql")) // what phase 2 left
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := t.TempDir()
+	db, err := support.Open(filepath.Join(folder, "service.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	for _, one := range []string{"PRAGMA foreign_keys = OFF", string(phase2)} {
+		if _, err := db.Exec(one); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DB_PATH", "")
+	t.Setenv("SECRET_KEY", "")
+	s, id := sells(t)
+	t.Setenv("HOSTED_DIR", filepath.Join(t.TempDir(), "new"))
+	want := works(t, "plan", "check")
+	t.Setenv("HOSTED_DIR", folder)
+	before, asked := dirstate.Of(t, folder), len(s.Asked())
+	if out, errOut, code := run("plan", "check"); code != 0 || out != want {
+		t.Errorf("PAY-AC3 on a folder from before it ends with %d and says %q, %q, want %q", code, out, errOut, want)
+	}
+	asksOnly(t, s, asked)
+	s.Does("POST", "products/"+id["small"], "metadata[forms]", "1,000")
+	if out, errOut, code := run("plan", "check"); code != 1 || !strings.Contains(errOut, "Error in Stripe: ") || !strings.Contains(errOut, "1,000") {
+		t.Errorf("PAY-AC3 with a mistake it ends with %d and says %q, %q, want 1 and the mistake", code, out, errOut)
+	}
+	if after := dirstate.Of(t, folder); after != before {
+		t.Errorf("PAY-AC3 a check has changed the folder:\n%s\nwas\n%s", after, before)
 	}
 }

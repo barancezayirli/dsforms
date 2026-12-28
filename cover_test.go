@@ -16,7 +16,7 @@ import (
 // from anywhere but the project's own lines shows.
 const coverConf = "sensitive=^main\\.go$|^internal/vault/|^internal/desk/till[a-z]*\\.go$\ntooling=^internal/ruler/|^Makefile$\n"
 
-// coverProject is a small module with the two scripts that judge a coverage and the workflow's tool in it.
+// coverProject is a small module with the scripts that run tests and judge a coverage, and the workflow's tool in it.
 func coverProject(t *testing.T, conf string, files map[string]string) string {
 	t.Helper()
 	here, err := filepath.Abs(".")
@@ -35,7 +35,7 @@ func coverProject(t *testing.T, conf string, files map[string]string) string {
 		"Makefile":                "cover:\n",
 		".claude/workflow.conf":   conf,
 	}
-	for _, script := range []string{"scripts/cover.sh", "scripts/go-test.sh"} {
+	for _, script := range []string{"scripts/cover.sh", "scripts/go-test.sh", "scripts/go-part.sh", "scripts/test-log.sh"} {
 		text, err := os.ReadFile(script)
 		if err != nil {
 			t.Fatal(err)
@@ -73,6 +73,7 @@ func script(t *testing.T, dir, path string, args ...string) (string, bool) {
 	t.Helper()
 	cmd := exec.Command(filepath.Join(dir, path), args...)
 	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "RUNNER_TEMP="+filepath.Join(dir, "work/runner")) // GitHub's own folder, for go-part.sh
 	out, err := cmd.CombinedOutput()
 	var exit *exec.ExitError
 	if err != nil && !errors.As(err, &exit) {

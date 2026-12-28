@@ -130,6 +130,12 @@ func (h *hosted) starts(change func(*hostedDeps)) {
 	if change != nil {
 		change(&d)
 	}
+	// By a setting each service of the tests sells plans in a Stripe of its own, so that the tests of
+	// organizations hold there too (PAY-AC42; the command is in planning/progress/phase-3/T31-tests.md).
+	if d.till == nil && os.Getenv("WITH_STRIPE") != "" {
+		s, _ := aStripe(h.t)
+		d.paidAt(h.t, s)
+	}
 	h.site = d.cfg.BaseURL
 	h.door = newDoor(d)
 	h.t.Cleanup(func() {

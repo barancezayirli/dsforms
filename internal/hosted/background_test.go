@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -239,6 +240,56 @@ func newFolder(t testing.TB, n int) *folder {
 	t.Helper()
 	f := &folder{t: t, dir: t.TempDir(), clock: new(atomic.Int64), outside: newOutside()}
 	f.later(night)
+	if n > oftenMade {
+		f.isNew(n)
+		return f
+	}
+	made.Lock()
+	defer made.Unlock()
+	is := made.of[n]
+	if is.files == nil {
+		f.isNew(n)
+		is = aFilledFolder{ids: f.ids, ada: f.ada, files: map[string][]byte{}}
+		f.must(filepath.WalkDir(f.dir, func(path string, what fs.DirEntry, err error) error {
+			if err != nil || what.IsDir() {
+				return err
+			}
+			name, err := filepath.Rel(f.dir, path)
+			if err == nil {
+				is.files[name], err = os.ReadFile(path)
+			}
+			return err
+		}))
+		made.of[n] = is
+		return f
+	}
+	f.ids, f.ada = slices.Clone(is.ids), is.ada
+	for name, holds := range is.files {
+		f.must(os.MkdirAll(filepath.Dir(filepath.Join(f.dir, name)), 0o700))
+		f.must(os.WriteFile(filepath.Join(f.dir, name), holds, 0o600))
+	}
+	return f
+}
+
+// oftenMade is how many organizations most tests have at most. A folder with so many is made once, and
+// each test has a copy: to make the tables anew was a quarter of the time of them all. Nothing in it goes
+// by the clock of who made it.
+const oftenMade = 3
+
+type aFilledFolder struct {
+	files map[string][]byte // by their name in the folder
+	ids   []string
+	ada   string
+}
+
+var made = struct {
+	sync.Mutex
+	of map[int]aFilledFolder
+}{of: map[int]aFilledFolder{}}
+
+// isNew makes all that is in a new folder.
+func (f *folder) isNew(n int) {
+	f.t.Helper()
 	main := f.main()
 	name := "The one"
 	for _, id := range []string{"first", "theirs"} {
@@ -271,7 +322,6 @@ func newFolder(t testing.TB, n int) *folder {
 		f.must(main.LookedAt(one))
 	}
 	f.must(main.Close())
-	return f
 }
 
 // copied is the same folder again, for another life, with nothing outside.
@@ -495,6 +545,10 @@ type running struct {
 	wrote string             // what written saw last
 	own   map[string]*sql.DB // the program's own connections to each organization's
 	may   sync.Map           // the Limits of each that is open
+	owing func()             // done before a page notes that something stays owed, see meets
+	wraps bool               // what a page sends by says more of an error around it
+	signs sync.Once
+	pages *hosted.Accounts // the one that the program has, see accountsOf
 	end   sync.Once
 }
 
@@ -503,6 +557,7 @@ type setup struct {
 	open    int // databases at most
 	nightly []hosted.Nightly
 	atOnce  int
+	keeps   int // emails that wait to be counted, one by one of an organization, 0 is as usual
 	noMail  bool
 	ends    int // the step at which it is killed, -1 for one that counts them alone
 	letters broadcaster.Mailer
@@ -582,14 +637,14 @@ func (f *folder) starts(s setup) *running {
 	}
 	var accounts *hosted.Accounts
 	if f.tells {
-		accounts = hosted.New(hosted.Options{Store: r.base, Mailer: owners{f.outside}, Work: r.work, BaseURL: "https://forms.example/", Contact: f.asked, Now: s.clock})
+		accounts = unswept(r.work, hosted.Options{Store: r.base, Mailer: owners{f.outside}, BaseURL: "https://forms.example/", Contact: f.asked, Now: s.clock})
 	}
 	if f.exports != nil {
 		o := *f.exports
 		o.Main, o.Orgs, o.Work, o.Dir, o.Accounts = r.base, r.orgs, r.work, f.dir, accounts
 		r.files = hosted.NewExports(o)
 	}
-	r.Background = hosted.NewBackground(hosted.BackgroundOptions{Main: r.base, Orgs: r.orgs, Work: r.work, Now: s.clock, Exports: r.files, Nightly: s.nightly, AtOnce: s.atOnce,
+	r.Background = hosted.NewBackground(hosted.BackgroundOptions{Main: r.base, Orgs: r.orgs, Work: r.work, Now: s.clock, Exports: r.files, Nightly: s.nightly, AtOnce: s.atOnce, Uncounted: s.keeps,
 		Webhook: chats{f.outside}, Accounts: accounts, Till: s.till,
 		Emails: func(string) hosted.Emails {
 			if s.noMail {
@@ -599,6 +654,15 @@ func (f *folder) starts(s setup) *running {
 		}})
 	f.t.Cleanup(r.stops)
 	return r
+}
+
+// unswept are accounts that do all that they are asked, and sweep nothing away by themselves each hour:
+// no test here looks for that, and in one that lets months go by it was most of what the test did.
+func unswept(whole *underway.Work, o hosted.Options) *hosted.Accounts {
+	o.Work = whole.Part()
+	made := hosted.New(o)
+	o.Work.Stop() // what they are asked for afterwards is done and counted, as during a stop
+	return made
 }
 
 // stopped is the work of what does nothing by itself.
@@ -679,7 +743,7 @@ func (r *running) lives(do func()) (steps int) {
 	inside := func() { do(); r.settled(); r.stops() }
 	for _, q := range r.asks {
 		deeper := inside
-		inside = func() { q.During(func(int) bool { return !r.life.step("") }, deeper) }
+		inside = func() { _ = q.During(func(int) bool { return !r.life.step("") }, deeper) }
 	}
 	inside()
 	r.life.mu.Lock()

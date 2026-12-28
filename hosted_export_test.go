@@ -298,20 +298,14 @@ func TestAnOwnerTakesEverythingAlong(t *testing.T) { // PAY-AC33, PAY-AC41, PAY-
 	}
 }
 
-// TestTheFileIsThatOfItsOrganization: with nothing in place of what makes it, it opens, and has
-// the words of Acme and none of Boxworks.
-func TestTheFileIsThatOfItsOrganization(t *testing.T) { // PAY-AC34, PAY-AC33
-	t.Parallel()
-	h, _ := exports(t, nil)
-	h.puts()
-	h.hides()
-	ada := h.as(h.ada, h.acme)
-	content := ada.loads(ada.makesFile(nil)).body
+// inTheZip is all that is in a zip: the name of each file, and what it holds.
+func inTheZip(t *testing.T, content string) string {
+	t.Helper()
 	z, err := zip.NewReader(strings.NewReader(content), int64(len(content)))
 	if err != nil {
 		t.Fatalf("PAY-AC34 it is no zip: %v", err)
 	}
-	var all bytes.Buffer
+	var all strings.Builder
 	for _, one := range z.File {
 		r, err := one.Open()
 		if err != nil {
@@ -322,15 +316,27 @@ func TestTheFileIsThatOfItsOrganization(t *testing.T) { // PAY-AC34, PAY-AC33
 			t.Fatal(err)
 		}
 	}
+	return all.String()
+}
+
+// TestTheFileIsThatOfItsOrganization: with nothing in place of what makes it, it opens, and has
+// the words of Acme and none of Boxworks.
+func TestTheFileIsThatOfItsOrganization(t *testing.T) { // PAY-AC34, PAY-AC33
+	t.Parallel()
+	h, _ := exports(t, nil)
+	h.puts()
+	h.hides()
+	ada := h.as(h.ada, h.acme)
+	all := inTheZip(t, ada.loads(ada.makesFile(nil)).body)
 	for _, want := range []string{"Quotes zz-acme", "About zz-acme", "Offer zz-acme", "Launch zz-acme", "News zz-acme", "casino zz-acme", h.ada.Username, h.mia.Username} {
-		if !strings.Contains(all.String(), want) {
+		if !strings.Contains(all, want) {
 			t.Errorf("PAY-AC34 the file has no %q", want)
 		}
 	}
-	if strings.Contains(all.String(), "zz-box") || strings.Contains(all.String(), "Boxworks") || strings.Contains(all.String(), h.ben.Username) {
+	if strings.Contains(all, "zz-box") || strings.Contains(all, "Boxworks") || strings.Contains(all, h.ben.Username) {
 		t.Error("PAY-AC34 the file has something of Boxworks")
 	}
-	if found := keptBack.FindString(all.String()); found != "" {
+	if found := keptBack.FindString(all); found != "" {
 		t.Errorf("PAY-AC34 the file has %q of what waits or is over the allowance", found)
 	}
 }

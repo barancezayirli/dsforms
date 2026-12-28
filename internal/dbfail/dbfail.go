@@ -22,6 +22,7 @@ import (
 
 	"modernc.org/sqlite"
 
+	"github.com/barancezayirli/formward/internal/astcheck"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 )
 
@@ -33,6 +34,8 @@ var errRefused = errors.New(Word + ": the database can't be read")
 // Queries counts what is asked of one database, and refuses the ones it is told
 // to. A transaction counts as one: it is refused as a whole.
 type Queries struct {
+	t testing.TB
+
 	mu   sync.Mutex
 	n    int
 	fail func(n int) bool
@@ -195,7 +198,7 @@ func Watch(t testing.TB, db *sql.DB) *Queries {
 // folder that is. A query on a connection that is kept is not counted.
 func WatchFile(t testing.TB, path string) *Queries {
 	t.Helper()
-	q := &Queries{}
+	q := &Queries{t: t}
 	path = asSQLiteNamesIt(path)
 	watched.Store(path, q)
 	t.Cleanup(func() { watched.Delete(path) })
@@ -227,8 +230,19 @@ func (q *Queries) Waits() []int {
 }
 
 // During does one thing while the queries that fail says are refused, counted
-// from 1, and returns how many were asked. A nil fail refuses none.
+// from 1, and returns how many were asked. A nil fail refuses none. Where another refused none
+// either, the test fails, unless it looks at how many were asked: it tests less than it says.
 func (q *Queries) During(fail func(n int) bool, do func()) int {
+	refused := 0
+	if says := fail; says != nil {
+		fail = func(n int) bool { // which is asked by one query at a time
+			is := says(n)
+			if is {
+				refused++
+			}
+			return is
+		}
+	}
 	set := func(fail func(n int) bool) int {
 		q.mu.Lock()
 		defer q.mu.Unlock()
@@ -239,7 +253,25 @@ func (q *Queries) During(fail func(n int) bool, do func()) int {
 	}
 	set(fail)
 	do()
-	return set(nil)
+	asked := set(nil)
+	if fail != nil && refused == 0 {
+		astcheck.Seen(q.t, 0, "what was to be refused", fmt.Sprintf("is none of the %d queries that were asked", asked))
+	}
+	return asked
+}
+
+// Without does one thing while the first query of one who asks, as Who names them, is refused,
+// and says whether there was one. Where several ask beside each other, the number of a query
+// is another's the next time.
+func (q *Queries) Without(who string, do func()) (met bool) {
+	q.During(func(int) bool {
+		if met || q.who[len(q.who)-1] != who {
+			return false
+		}
+		met = true
+		return true
+	}, do)
+	return met
 }
 
 // Who is who asked each query that the last During counted, in turn: the function and its line,
@@ -337,8 +369,9 @@ func whoAsks() (who string, beside bool) {
 	}
 }
 
-// most is more than anything in the program asks for.
-const most = 60
+// most is more than anything in the program asks for, so that what never ends is found. It judges no
+// page: a choice of a plan asks 61.
+const most = 80
 
 // Each does one thing again and again, each time with another of its queries
 // refused: with all after it, and then alone. It ends when none is left to

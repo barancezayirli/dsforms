@@ -5,11 +5,16 @@ package pay
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
 
 // What a call to Stripe ends with when it doesn't end well.
+// After begins the key of a customer that takes the place of one that was deleted at Stripe,
+// whose id follows it.
+const After = "after/"
+
 var (
 	// ErrAway is Stripe that can't be reached, takes too long, or answers what can't be read.
 	// It says nothing about what was asked: not that it is paid, nor that it isn't there.
@@ -34,6 +39,10 @@ var (
 	// mistake of ours, and asking again doesn't help. The error names the field and Stripe's
 	// code for it, for the log.
 	ErrRequest = errors.New("Stripe refuses how we asked")
+	// ErrNotSold stands beside ErrRequest where the refusal names neither a field nor a code:
+	// so Stripe refuses a product that it won't sell, as one without a right tax code (tried at
+	// its test account on 2026-12-28).
+	ErrNotSold = errors.New("Stripe doesn't sell it")
 	// ErrNotProven is news without a proof of ours, or with one that is too old.
 	ErrNotProven = errors.New("the news isn't proven to come from Stripe")
 	// ErrOtherMode is news of Stripe's test mode for a live key, or the other way round.
@@ -41,6 +50,22 @@ var (
 	// ErrTooLong is news of more than 1 MB.
 	ErrTooLong = errors.New("the news is too long")
 )
+
+// Busy is ErrBusy with how long Stripe says to wait before it is asked again, 0 where it says
+// nothing.
+func Busy(wait time.Duration) error { return busy{wait} }
+
+type busy struct{ wait time.Duration }
+
+func (busy) Error() string   { return ErrBusy.Error() }
+func (busy) Is(e error) bool { return e == ErrBusy }
+
+// Wait is how long Stripe says with err to wait, 0 where it says nothing.
+func Wait(err error) time.Duration {
+	var said busy
+	errors.As(err, &said)
+	return said.wait
+}
 
 // PaidAlready is what opening a payment page ends with where the same wish was paid already.
 type PaidAlready struct {
@@ -53,6 +78,29 @@ func (PaidAlready) Error() string { return "it is paid already" }
 type Money struct {
 	Amount   int64
 	Currency string
+}
+
+// IDs are the ids of these prices, in their order, nil for none.
+func IDs(prices []Price) (ids []string) {
+	for _, one := range prices {
+		ids = append(ids, one.ID)
+	}
+	return ids
+}
+
+// SameIDs says whether two lists name the same, each as often, in whatever order.
+func SameIDs(a, b []string) bool {
+	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
+}
+
+// Sum is what these prices come to together, in the currency of the last of them, and in the
+// one that is given where there is none.
+func Sum(currency string, prices []Price) Money {
+	out := Money{Currency: currency}
+	for _, one := range prices {
+		out.Amount, out.Currency = out.Amount+one.Sum.Amount, one.Sum.Currency
+	}
+	return out
 }
 
 // String is the sum as a person reads it: "12.50 USD". Where the currency has no smaller part,
@@ -75,6 +123,7 @@ type Product struct {
 	OnSale   bool
 	Settings map[string]string
 	Prices   []Price // those that are on sale
+	TaxCode  string  // what it is to Stripe's tax, "" where nobody said so
 }
 
 // Price is what a product costs for each Count of Every ("month").
@@ -89,6 +138,14 @@ type Price struct {
 	// use, not for several together, and without a part of a cent. Sum is nothing to rely on
 	// where it isn't.
 	Monthly bool
+	// Lapses says, of a price that is had, that it came by a change whose payment is disputed:
+	// where the bank hasn't decided in time, it goes. For is the product that takes its place
+	// then, "" for none.
+	Lapses bool
+	For    string
+	// DisputedPaid is when the payment was made that is disputed, in seconds, on every price of
+	// whoever has such a dispute running.
+	DisputedPaid int64 `json:",omitempty"`
 }
 
 // Smallest is the smallest sum of a currency that Stripe takes, by its table
@@ -132,6 +189,9 @@ type Subscription struct {
 	Waiting      *Waiting // a change that the bank wants confirmed
 	Open         *Invoice // one that is to be paid, and is none of Waiting
 	Card         Card
+	// Method is Stripe's id of that way of paying, by which another is told from it: two cards can
+	// look the same. It is on no page and in no log.
+	Method string
 	// Payments are the last ones, the newest first, and behind them each earlier one that was
 	// paid back or disputed, however long ago.
 	Payments []Payment
@@ -150,15 +210,39 @@ type Card struct{ Kind, Brand, Last4 string }
 
 // Payment is one invoice that was paid, with what became of its money.
 type Payment struct {
-	Invoice  string
-	At       time.Time
-	Prices   []Price   // what it was for
-	Change   bool      // a change in the middle of the month, and not the month itself
-	From     time.Time // the days it was for, as Stripe has them, whenever it was paid
-	Until    time.Time
-	Sum      Money
-	PaidBack Money
-	Disputed bool
+	Invoice string
+	At      time.Time
+	Prices  []Price   // what it was for: of a change only what it brought
+	Left    []Price   // of a change, what it took the place of, which Stripe credits on the same invoice
+	Change  bool      // a change in the middle of the month, and not the month itself
+	From    time.Time // the days it was for, as Stripe has them, whenever it was paid
+	Until   time.Time
+	Sum     Money
+	// Charged is what the lines for the month itself asked for, with the tax that came on top:
+	// without what was carried over from before.
+	Charged int64
+	// ByCredit is how much of what was asked a credit paid, by lines or by the customer's balance.
+	ByCredit int64
+	// Ours is how much of PaidBack we gave back since it was beyond what should have been charged.
+	// That ends nothing, also where it is all that was paid.
+	Ours int64
+	// ToBalance is how much we gave back onto the customer's balance, where a credit had paid what
+	// was beyond. It is not in PaidBack, which is of the card.
+	ToBalance int64
+	PaidBack  Money // also what the bank took back for good: all of it once a dispute is lost
+	// Lapsed says of a change that it counts as lost since its dispute wasn't decided in time,
+	// though no money has gone back by that: it is out of what they have, and nothing of it is to
+	// be given back. It is set by this package alone, never read from Stripe.
+	Lapsed bool
+	// WentBack is when all of it had gone back, as Stripe says. It is zero where a part is left.
+	WentBack time.Time
+	// Disputed says that the bank has taken the money back until it is decided, and DisputedAt
+	// since when. One that is won is as if nothing had been.
+	Disputed   bool
+	DisputedAt time.Time
+	// WonTaken and WonBack are of a dispute that was won: when the bank had taken the money and
+	// when it came back. Of several it is the one for which that lasted longest.
+	WonTaken, WonBack time.Time
 }
 
 // Invoice is one sum that Stripe has asked for.
@@ -166,10 +250,18 @@ type Invoice struct {
 	ID, Number string
 	At         time.Time
 	Sum        Money
+	PaidBack   Money // how much of it came back, by us or by Stripe
 	State      InvoiceState
 	Page, PDF  string // Stripe's
 	Tries      int
 	NextTry    time.Time // Stripe's own next one, zero where it has none
+	OpenSince  time.Time // when Stripe first tried to take it, about an hour after At for a month
+	Confirm    bool      // open, and the bank waits for it to be confirmed; of Subscription.Open alone
+	// Refused is what the bank last said no to for it, and RefusedMethod Stripe's id of that way
+	// of paying: of Subscription.Open alone, and zero where none was refused or it isn't known.
+	Refused       Card
+	RefusedMethod string
+	RefusedAt     time.Time // when the bank said so, by Stripe's clock
 }
 
 // InvoiceState is how an invoice stands.

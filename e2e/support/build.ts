@@ -1,11 +1,13 @@
 // Builds the program once for a run, what fills a folder of the hosted service, and the Stripe that all of the run ask,
 // into a new folder of its own, and removes it after. The program has no switch for where Stripe is, and gets none: a file
 // that is in that folder alone is laid over its source for this one build, and asks the Stripe of the tests.
+// The program and what fills a folder have a clock that a test can set (support/clock.ts). Without one they have the real one.
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { clockIn } from './clock.ts';
 
 /** Starts it, and gives the address that it says first. It ends when its input does, so also with this process. */
 async function starts(program: string): Promise<{ address: string; process: ChildProcess }> {
@@ -18,10 +20,10 @@ async function starts(program: string): Promise<{ address: string; process: Chil
   return { address, process };
 }
 
-const root = new URL('../..', import.meta.url).pathname;
+const root = new URL('../..', import.meta.url).pathname.replace(/\/$/, '');
 
-/** What go build is told, so that the program asks this Stripe. The source has no such file, before and after. */
-function asks(address: string, folder: string): string[] {
+/** What is laid over the source so that the program asks this Stripe. The source has no such file, before and after. */
+function asks(address: string, folder: string): Record<string, string> {
   const [file, there] = [join(folder, 'asks.go'), join(root, 'stripe_of_the_browser_tests.go')];
   if (existsSync(there)) throw new Error(`${there} is there: it belongs to no program`);
   writeFileSync(file, `package main
@@ -34,9 +36,7 @@ func init() {
 	}
 }
 `);
-  const overlay = join(folder, 'overlay.json');
-  writeFileSync(overlay, JSON.stringify({ Replace: { [there]: file } }));
-  return ['-overlay', overlay];
+  return { [there]: file };
 }
 
 export default async function build(): Promise<() => void> {
@@ -48,18 +48,24 @@ export default async function build(): Promise<() => void> {
   };
   const binary = join(folder, 'app');
   const hostedFolder = join(folder, 'hostedfolder');
-  const go = (to: string, from: string, ...how: string[]) => execFileSync('go', ['build', ...how, '-o', to, from], { cwd: root, stdio: 'pipe' });
+  const go = (args: string[], { by = 'go', env = {} }: { by?: string; env?: Record<string, string> } = {}) =>
+    execFileSync(by, args, { cwd: new URL('../..', import.meta.url), stdio: 'pipe', encoding: 'utf8', env: { ...process.env, ...env } });
   try {
-    go(hostedFolder, './e2e/support/hostedfolder');
-    go(join(folder, 'stripe'), './e2e/support/stripe');
+    const goRoot = go(['env', 'GOROOT']).trim();
+    const withClock = (over: Record<string, string>, ...args: string[]) => {
+      const clock = clockIn(goRoot, mkdtempSync(join(folder, 'clock-')), over);
+      return go(['build', ...clock.args, ...args], { by: join(goRoot, 'bin/go'), env: clock.env });
+    };
+    withClock({}, '-o', hostedFolder, './e2e/support/hostedfolder');
+    go(['build', '-o', join(folder, 'stripe'), './e2e/support/stripe']);
     const { address, process: started } = await starts(join(folder, 'stripe'));
     stripe = started;
     process.env.E2E_STRIPE = address;
-    go(binary, '.', ...asks(address, folder));
+    withClock(asks(address, folder), '-o', binary, '.');
   } catch (err) {
     remove();
-    const { stderr, message } = err as Error & { stderr?: Buffer };
-    throw new Error(`the program did not build:\n${stderr?.toString() || message}`);
+    const { stderr, message } = err as Error & { stderr?: string };
+    throw new Error(`the program did not build:\n${stderr || message}`);
   }
   // The workers start after this and inherit them.
   process.env.E2E_BINARY = binary;
