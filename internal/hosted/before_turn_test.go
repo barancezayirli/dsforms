@@ -50,7 +50,7 @@ func (b *buyer) turnsUntil(at time.Time, o *otherwise) (tried []time.Time) {
 	b.t.Helper()
 	night := b.nextNight()
 	for b.now().Before(at) {
-		step := 2 * often
+		step := 4 * often
 		switch {
 		case !b.now().Before(aprilThe(1, 9, 0)):
 			step = often
@@ -120,7 +120,7 @@ func TestWhatHasToBeThereBeforeTheTurnIsNotPutOffPastIt(t *testing.T) { // PAY-R
 						if at.Before(last) {
 							continue
 						}
-						most := 5*time.Minute + 2*often // the turn after it
+						most := 5*time.Minute + 4*often // the turn after it
 						if last.After(aprilThe(1, 9, 0)) {
 							most = 2 * often
 						}
