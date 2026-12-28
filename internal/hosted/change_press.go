@@ -213,6 +213,7 @@ func (o *Organization) buy(ctx context.Context, w http.ResponseWriter, r *http.R
 			return
 		}
 	}
+	notSold := errors.Is(unsure, pay.ErrNotSold)
 	if result.Outcome == pay.ToConfirm {
 		change.Page, change.Until = result.Page, endsBy(result.Until, change.Until)
 		if err := o.Main.KeepPaidChange(o.ID, change); err != nil {
@@ -232,6 +233,19 @@ func (o *Organization) buy(ctx context.Context, w http.ResponseWriter, r *http.R
 	looked := o.Behind.askAll(ctx, o.ID, why{})
 	if looked != nil {
 		log.Printf("organization %s: after something was bought: %v", o.ID, looked)
+	}
+	// Where Stripe answered and the look above has found that nothing was done, this press says
+	// so, and nobody is told later. Without an answer the next one who comes reads it.
+	if unsure == nil || refused(unsure) || errors.Is(unsure, pay.ErrChanged) || errors.Is(unsure, pay.ErrNotActive) {
+		if left, err := o.Main.PaidChange(o.ID); err == nil && left.Kind == service.ChangeDenied {
+			o.read(change.Key)
+		}
+	}
+	if notSold {
+		o.Behind.notSold(ctx, t.current(), change.Prices)
+		flash.Set(w, o.SecretKey, o.Root, "error", couldNotBe)
+		http.Redirect(w, r, o.Root+"/admin/plan", http.StatusSeeOther)
+		return
 	}
 	switch result.Outcome {
 	case pay.ToConfirm:

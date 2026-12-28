@@ -256,8 +256,10 @@ func (c *Client) Change(ctx context.Context, wish, subscription string, prices [
 	ctx, done := within(ctx)
 	defer done()
 	var out pay.Result
-	var again bool // Stripe repeated a success: only a look says whether it still holds
+	var again bool    // Stripe repeated a success: only a look says whether it still holds
+	var selling error // what the request ended with that has the prices hold
 	err := eachKey(wish, func(key string) error {
+		selling = nil
 		s, err := c.retrieve(ctx, subscription)
 		if err != nil {
 			return err
@@ -331,6 +333,7 @@ func (c *Client) Change(ctx context.Context, wish, subscription string, prices [
 				made, err = c.sc.V1Subscriptions.Update(ctx, s.ID, params)
 				return err
 			})
+			selling = err
 			return made, err
 		}
 		answer, err := ask("error_if_incomplete", key)
@@ -369,7 +372,7 @@ func (c *Client) Change(ctx context.Context, wish, subscription string, prices [
 		return errUnsure
 	})
 	if err != nil {
-		return pay.Result{}, failed(ctx, "changing the subscription", err)
+		return pay.Result{}, sale(selling, failed(ctx, "changing the subscription", err))
 	}
 	return out, nil
 }

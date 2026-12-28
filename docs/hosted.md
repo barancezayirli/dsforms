@@ -116,6 +116,9 @@ refused with a live key, and the other way round.
 In Stripe's Dashboard, make one product for each plan and each extra, with:
 
 - **a name**, as customers are to read it;
+- for every one that costs something, **a tax code** that
+  [Managed Payments takes](https://docs.stripe.com/payments/managed-payments), set in the
+  product's tax settings in the Dashboard. A free plan needs none;
 - **exactly one active price**, recurring each month, one whole sum, with **tax included**
   ([tax behaviour](https://docs.stripe.com/tax/products-prices-tax-codes-tax-behavior)
   "inclusive"), in the same currency as all your others;
@@ -236,8 +239,13 @@ it goes.
 - A plan that has no room for the forms or people of the organization can't be chosen.
   The page says how many are to go. Nothing is deleted.
 - While a month is unpaid, no other plan can be chosen.
-- What was chosen is written down before Stripe is asked, so after a stop or a lost
-  answer it is finished: one change, one payment.
+- What was chosen is written down before Stripe is asked. A smaller plan, a
+  cancellation and a change of which only the answer was lost are finished after a stop:
+  one change, one payment. A bigger plan whose request never reached Stripe is not made
+  up for: nothing is paid, the plan stays as it was, and it can be chosen again.
+- An end that somebody set by hand at Stripe for a later month is not shown on the plan
+  page. "Cancel" moves it to the end of this month, and "Keep my plan" then takes it
+  away altogether.
 
 ### What a customer pays
 
@@ -333,6 +341,7 @@ They go to `CONTACT_EMAIL`, each once. Every organization is named by its id, wh
 | Subject | What to do |
 |---|---|
 | Something to mend in Stripe | Mend the product it names; `formward plan check` says whether it is right |
+| Stripe doesn't sell a product | Give each product it names a tax code that Managed Payments takes, or see in the log what else Stripe refuses |
 | Stripe's list couldn't be read for a week | See that Stripe can be reached and that `STRIPE_KEY` is right; the log says what is wrong |
 | Stripe says that it has no such subscription | See that `STRIPE_KEY` is of the right account |
 | Subscriptions of organizations that are not there | Start the service on the right data folder; cancel in Stripe what has no organization any more |

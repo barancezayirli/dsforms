@@ -111,6 +111,52 @@ func TestTheQuestionSaysWhatIsDeleted(t *testing.T) { // PAY-AC36, PAY-D13, org.
 	one.saysNone(t, "PAY-AC36 one of each", "1 forms", "1 messages", "1 people", "1 members")
 }
 
+// TestTheQuestionNamesTheAgentsOfOnePerson: a token or an app of this organization, and no line where there is none.
+func TestTheQuestionNamesTheAgentsOfOnePerson(t *testing.T) { // PAY-AC36, ORG-R16, org.delete.confirm, Q4
+	t.Parallel()
+	const named = "Access for 1 member and their agents"
+	for has, one := range map[string]struct {
+		gets  func(h *hosted, of string)
+		lines int
+	}{
+		"nothing":            {func(*hosted, string) {}, 0},
+		"a token":            {func(h *hosted, of string) { h.token(h.jon, of) }, 1},
+		"a connected app":    {func(h *hosted, of string) { h.connects(h.jon, of, 1) }, 1},
+		"two of each":        {func(h *hosted, of string) { h.token(h.jon, of); h.token(h.jon, of); h.connects(h.jon, of, 2) }, 1},
+		"a plan without any": {func(h *hosted, of string) { h.token(h.jon, of); h.agentsIn(false) }, 1},
+		"a token that ended": {func(h *hosted, of string) {
+			h.token(h.jon, of)
+			tokens, _, err := h.main.TokensFor(of, h.jon.ID)
+			if err != nil || len(tokens) != 1 {
+				h.t.Fatal(tokens, err)
+			}
+			if err := h.main.EndToken(of, tokens[0].ID, h.jon.ID); err != nil {
+				h.t.Fatal(err)
+			}
+		}, 0},
+		"some in another organization": {func(h *hosted, _ string) {
+			h.joins(h.jon, h.box, h.ben)
+			h.token(h.jon, h.box)
+			h.connects(h.jon, h.box, 1)
+			h.token(h.ada, h.acme)
+		}, 0},
+	} {
+		t.Run(has, func(t *testing.T) {
+			t.Parallel()
+			h := theService(t, withApps)
+			of := h.organizationOf(h.jon, "Of Jon")
+			one.gets(h, of)
+			page := mainOf(h.as(h.jon, of).asksToRemove())
+			if n := strings.Count(page.words, named); n != one.lines {
+				t.Errorf("Q4 with %s it says %q %d times, want %d: %.500s", has, named, n, one.lines, page.words)
+			}
+			if one.lines == 0 {
+				page.saysNone(t, "Q4 with "+has, "Access for", "agents")
+			}
+		})
+	}
+}
+
 // TestAWrongNameDeletesNothing, and the page says so: whatever else the form names, and whatever
 // is typed, it is this organization or none.
 func TestAWrongNameDeletesNothing(t *testing.T) { // PAY-AC36, ORG-AC9

@@ -81,6 +81,9 @@ const (
 	settingAgents   = "agents"
 )
 
+// SettingTaxCode is what a mistake calls a product's tax code, which is none of its metadata.
+const SettingTaxCode = "tax code"
+
 const (
 	kindPlan  = "plan"
 	kindExtra = "extra"
@@ -196,6 +199,10 @@ func (r *read) onSale(kind, currency string, free bool) (o Offer) {
 	}
 	price := r.Prices[0]
 	o.Price, o.Sum = price.ID, price.Sum
+	// Stripe opens no payment page for a product that costs something and has none.
+	if price.Sum.Amount > 0 && strings.TrimSpace(r.TaxCode) == "" {
+		r.wrong(SettingTaxCode, "", "it is not set: choose one for the product in Stripe, one that Managed Payments takes")
+	}
 	least, known := Smallest(price.Sum.Currency)
 	why := ""
 	switch {

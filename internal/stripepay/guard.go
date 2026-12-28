@@ -217,11 +217,27 @@ func stale(err error) bool {
 	if !errors.As(err, &e) {
 		return errors.Is(err, errStale)
 	}
-	return e.Type == stripe.ErrorTypeIdempotency || e.HTTPStatusCode >= 500 && repeated(e.LastResponse)
+	// A refusal that is repeated says nothing of what is there by now.
+	return e.Type == stripe.ErrorTypeIdempotency || (e.HTTPStatusCode >= 500 || refusal(e)) && repeated(e.LastResponse)
+}
+
+// refusal says whether Stripe says that the request itself is wrong: nothing was made.
+func refusal(e *stripe.Error) bool {
+	return e.HTTPStatusCode == http.StatusBadRequest && e.Type == stripe.ErrorTypeInvalidRequest
+}
+
+// sale is out, which failed made of a call, with pay.ErrNotSold beside it where selling, the
+// request of it that has a price hold, was refused without a word of why.
+func sale(selling, out error) error {
+	var e *stripe.Error
+	if errors.As(selling, &e) && refusal(e) && e.Code == "" && e.Param == "" {
+		return fmt.Errorf("%w: %w", out, pay.ErrNotSold)
+	}
+	return out
 }
 
 // keys is how many keys are made of one, for what Stripe keeps.
-const keys = 3
+const keys = 8
 
 // eachKey has do look and ask with a key made of this one, and once more with another where
 // Stripe only repeats itself. A failure that is new is never asked again here: whether it was

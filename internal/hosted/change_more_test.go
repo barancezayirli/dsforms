@@ -275,16 +275,17 @@ func TestAnotherChoiceWhileTheBankWaits(t *testing.T) { // PAY-AC14, design E30,
 	})
 }
 
-// TestStripeIsAwayForABiggerPlan: no sum is named and nothing is taken, now or once it is back.
+// TestStripeIsAwayForABiggerPlan: no sum is named and nothing is taken, now or once it is back. Where it was asked for
+// the plan, the first owner who comes then reads once that it could not be done.
 func TestStripeIsAwayForABiggerPlan(t *testing.T) { // PAY-AC10, PAY-AC13, design E2, E7
 	t.Parallel()
-	for what, match := range map[string]string{"it can't be reached": "* *", "it changes nothing": "POST *"} {
+	for what, one := range map[string]struct{ match, says string }{"it can't be reached": {"* *", "not: " + notDone}, "it changes nothing": {"POST *", notDone}} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
 			whoPays(t, "small", func(t *testing.T, b *buyer) {
 				_, form, _ := b.offered(ada, "big")
 				had := b.paid()
-				mended := b.stripe.Breaks(match, stripetest.Away)
+				mended := b.stripe.Breaks(one.match, stripetest.Away)
 				for _, g := range []got{b.opens(ada, b.payFor("big")), b.sends(ada, "big", form)} {
 					b.reads("design E7", g, "Upgrade to the Big plan", noSumNow, "Try again", "not: Upgrade and pay", "not: plan now")
 				}
@@ -293,6 +294,8 @@ func TestStripeIsAwayForABiggerPlan(t *testing.T) { // PAY-AC10, PAY-AC13, desig
 				b.goes(2 * time.Minute)
 				b.hearsAll()
 				b.is("PAY-AC13 with Stripe back it has", b.stripeHas(), "small")
+				b.reads("design E7 the first owner who comes", b.opens(mia, thePlan), one.says)
+				b.reads("design E7 it was said", b.opens(ada, thePlan), "not: "+notDone)
 				if n := b.paid() - had; n != 0 || b.changing().Key != "" {
 					t.Errorf("PAY-AC13 taken is %d, and left to be done is %+v", n, b.changing())
 				}

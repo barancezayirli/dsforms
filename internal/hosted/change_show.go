@@ -57,7 +57,7 @@ func (o *Organization) showBeginning(w http.ResponseWriter, r *http.Request) {
 // showSaid is the page of a plan of which nothing can be chosen now.
 func (o *Organization) showSaid(w http.ResponseWriter, r *http.Request, chosen service.Plan, says string) {
 	name := handler.Unmarked(chosen.Name)
-	o.Render(w, "plan_change.html", handler.ChangeData{PageData: o.Shell(w, r, name+" plan", "plan"), Plan: name,
+	o.Render(w, "plan_change.html", handler.ChangeData{PageData: o.underPlan(w, r, name+" plan"), Plan: name,
 		Every: chosen.Sum.Shown(), Cancel: o.Root + "/admin/plan", Said: says})
 }
 
@@ -162,7 +162,7 @@ func (o *Organization) showChange(ctx context.Context, w http.ResponseWriter, r 
 	}
 	stay := o.Root + "/admin/plan"
 	if t.standing.State != pay.Active {
-		o.Render(w, "plan_change.html", handler.ChangeData{PageData: o.Shell(w, r, title, "plan"), Plan: name, Cancel: stay,
+		o.Render(w, "plan_change.html", handler.ChangeData{PageData: o.underPlan(w, r, title), Plan: name, Cancel: stay,
 			Every: chosen.Sum.Shown(), CardAction: action + "/card", Said: paymentMissing})
 		return true
 	}
@@ -174,7 +174,7 @@ func (o *Organization) showChange(ctx context.Context, w http.ResponseWriter, r 
 		o.showAway(w, r, title, chosen, cancel)
 		return true
 	}
-	d := handler.DownData{PageData: o.Shell(w, r, title, "plan"), Plan: name, Action: action, Cancel: stay, Unfit: unfit}
+	d := handler.DownData{PageData: o.underPlan(w, r, title), Plan: name, Action: action, Cancel: stay, Unfit: unfit}
 	if len(unfit) > 0 {
 		d.Fits = "This does not fit in the " + name + " plan yet."
 	}
@@ -262,7 +262,7 @@ func (o *Organization) showChange(ctx context.Context, w http.ResponseWriter, r 
 
 // showAway is the page where Stripe can't say what something costs.
 func (o *Organization) showAway(w http.ResponseWriter, r *http.Request, title string, chosen service.Plan, cancel string) {
-	o.Render(w, "plan_change.html", handler.ChangeData{PageData: o.Shell(w, r, title, "plan"), Plan: handler.Unmarked(chosen.Name),
+	o.Render(w, "plan_change.html", handler.ChangeData{PageData: o.underPlan(w, r, title), Plan: handler.Unmarked(chosen.Name),
 		Every: chosen.Sum.Shown(), Action: o.Root + "/admin/plan/choose/" + chosen.ID, Cancel: cancel, Closed: true})
 }
 
