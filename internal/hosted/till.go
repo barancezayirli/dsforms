@@ -63,6 +63,8 @@ type Till interface {
 	PayAgain(ctx context.Context, key, invoice string) (pay.Result, error)
 	StopTries(ctx context.Context, key, invoice string) error
 	PayBack(ctx context.Context, key, invoice string) (pay.Money, error)
+	// TakeBack undoes on the customer's balance what an invoice that took no money did to it, once.
+	TakeBack(ctx context.Context, key, invoice string) error
 	// Invoices are all of a customer, the newest first. Receipts is the address that the receipts
 	// go to, and SendReceipts has them go to another one.
 	Invoices(ctx context.Context, customer string) ([]pay.Invoice, error)

@@ -245,6 +245,9 @@ type Payment struct {
 	// though no money has gone back by that: it is out of what they have, and nothing of it is to
 	// be given back. It is set by this package alone, never read from Stripe.
 	Lapsed bool
+	// Undone says of a change that came late that what it did to the balance was taken back (Till's
+	// TakeBack). It counts as one that went back, at WentBack, and nothing of it is to be given back.
+	Undone bool
 	// WentBack is when all of it had gone back, as Stripe says. It is zero where a part is left.
 	WentBack time.Time
 	// Wish is of a change: the wish that Change was asked with.

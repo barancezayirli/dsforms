@@ -14,7 +14,11 @@ func EndsUnpaid(since time.Time) time.Time { return since.Add(14 * 24 * time.Hou
 
 // WentBack says that all of a payment went back, or counts as gone since it lapsed. One of
 // nothing is never gone.
-func WentBack(p Payment) bool { return p.Lapsed || allBack(p) }
+func WentBack(p Payment) bool { return p.Lapsed || p.Undone || allBack(p) }
+
+// Gone says of a change that nothing of it is to be taken for bought: it was undone, or some or
+// all of its money is back.
+func Gone(p Payment) bool { return p.Undone || p.PaidBack.Amount > 0 }
 
 // allBack says that the money itself has gone back, all of it.
 func allBack(p Payment) bool { return p.Sum.Amount > 0 && p.PaidBack.Amount >= p.Sum.Amount }
@@ -260,7 +264,7 @@ func Beyond(p Payment, should []Price) (inAll Money, still bool) {
 	inAll.Currency = p.Sum.Currency
 	// A change that went back should have asked for nothing at all. Of one that lapsed and whose
 	// money is still ours, what was paid for it stays.
-	if oursStill(p) {
+	if oursStill(p) || p.Undone {
 		return inAll, false
 	}
 	if p.Change {
@@ -287,7 +291,7 @@ func Months(subscription Subscription, asked time.Time) []Month {
 	all, _ := months(subscription, asked)
 	all = slices.DeleteFunc(all, func(m Month) bool { return m.Invoice == "" })
 	for _, p := range subscription.Payments {
-		if p.Change && !oursStill(p) && p.ByCredit > 0 && wentInTime(p, asked) {
+		if p.Change && !oursStill(p) && !p.Undone && p.ByCredit > 0 && wentInTime(p, asked) {
 			all = append(all, Month{Payment: p})
 		}
 	}

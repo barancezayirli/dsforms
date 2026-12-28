@@ -86,7 +86,7 @@ func (c *Client) PayBackPart(ctx context.Context, key, invoice string, inAll pay
 			if err != nil {
 				return err
 			}
-			onBalance = all[invoice]
+			onBalance = all.beyond[invoice]
 		}
 		rest := inAll.Amount - onBalance
 		for _, m := range taken {
@@ -126,6 +126,64 @@ func (c *Client) PayBackPart(ctx context.Context, key, invoice string, inAll pay
 		return pay.Money{}, failed(ctx, "paying back a part", err)
 	}
 	return out, nil
+}
+
+// TakeBack writes onto the customer's balance what undoes what an invoice that took no money did
+// to it: what it left there as a credit is taken off, though never below what was there before
+// it, and what it was paid by from there is on it again. It is marked with the invoice, and so done
+// once (pay.Payment.Undone). Stripe takes no transaction of nothing, so where nothing is to be
+// taken or given, a cent is given, to have the mark.
+// (https://docs.stripe.com/api/customer_balance_transactions/create)
+func (c *Client) TakeBack(ctx context.Context, key, invoice string) error {
+	ctx, done := within(ctx)
+	defer done()
+	i, err := c.bill(ctx, invoice)
+	if err != nil {
+		return err
+	}
+	if i.Customer == nil {
+		return failed(ctx, "taking back", errUnsure)
+	}
+	err = eachKey(key, func(key string) error {
+		ours, err := c.onBalance(ctx, i.Customer.ID)
+		if err != nil {
+			return err
+		}
+		if _, is := ours.undone[i.ID]; is {
+			return nil
+		}
+		customer, err := c.sc.V1Customers.Retrieve(ctx, i.Customer.ID, nil)
+		if err != nil {
+			return err
+		}
+		var cents int64 // above zero it takes from the credit
+		if i.Total < 0 {
+			cents = min(-i.Total, max(0, max(0, -customer.Balance)-max(0, -i.StartingBalance)))
+		} else {
+			cents = -max(0, i.Total-i.AmountPaid)
+		}
+		if cents == 0 {
+			cents = -1
+		}
+		params := &stripe.CustomerBalanceTransactionCreateParams{Customer: stripe.String(i.Customer.ID),
+			Amount: stripe.Int64(cents), Currency: stripe.String(string(i.Currency)),
+			Metadata: map[string]string{metaOurs: metaUndone, metaInvoice: i.ID}}
+		keyed(&params.Params, key)
+		return inTurn(ctx, func() error {
+			made, err := c.sc.V1CustomerBalanceTransactions.Create(ctx, params)
+			switch {
+			case err != nil:
+				return err
+			case repeated(made.LastResponse): // what is there already was read just now
+				return errStale
+			}
+			return nil
+		})
+	})
+	if err != nil {
+		return failed(ctx, "taking back", err)
+	}
+	return nil
 }
 
 // toBalance writes a credit of so much onto the balance of the customer of an invoice, marked

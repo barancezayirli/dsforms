@@ -28,6 +28,7 @@ const (
 	metaOurs         = "formward"
 	metaBeyond       = "beyond"  // under metaOurs, on what goes back of what was charged beyond what should have been
 	metaInvoice      = "invoice" // on a credit on a balance, the invoice that it gives back of
+	metaUndone       = "undone"  // under metaOurs, on what takes back what a late purchase did to a balance
 	metaOrganization = "organization"
 )
 
@@ -392,9 +393,8 @@ func (c *Client) subscription(ctx context.Context, id string) (_ pay.Subscriptio
 	if out.Payments, err = c.paid(ctx, have, out.Customer, s.ID, s.Status == stripe.SubscriptionStatusCanceled, last); err != nil {
 		return pay.Subscription{}, "", err
 	}
-	out.Payments = pay.Purchases(out.Payments)
 	// Only where a change went back can lines of putting it back be left.
-	if s.Status == stripe.SubscriptionStatusActive && slices.ContainsFunc(out.Payments, func(p pay.Payment) bool { return p.Change && p.PaidBack.Amount > 0 }) {
+	if s.Status == stripe.SubscriptionStatusActive && slices.ContainsFunc(out.Payments, func(p pay.Payment) bool { return p.Change && (pay.Gone(p) || p.Sum.Amount == 0) }) {
 		lines, err := c.loose(ctx, s)
 		if err != nil {
 			return pay.Subscription{}, "", failed(ctx, "reading the lines that wait", err)
@@ -515,19 +515,28 @@ func (c *Client) taken(ctx context.Context, invoice string) ([]money, error) {
 	return out, nil
 }
 
-// onBalance is how much we have written onto the balance of a customer for each invoice.
-// (https://docs.stripe.com/api/customer_balance_transactions/list)
-func (c *Client) onBalance(ctx context.Context, customer string) (map[string]int64, error) {
+// ourMarks is what we have written onto the balance of a customer: how much of each invoice has
+// gone back there, and when each that was undone was.
+type ourMarks struct {
+	beyond map[string]int64
+	undone map[string]time.Time
+}
+
+// onBalance reads them. (https://docs.stripe.com/api/customer_balance_transactions/list)
+func (c *Client) onBalance(ctx context.Context, customer string) (ourMarks, error) {
 	params := &stripe.CustomerBalanceTransactionListParams{Customer: stripe.String(customer)}
 	params.Limit = stripe.Int64(pageSize)
 	all, err := whole(ctx, c.sc.V1CustomerBalanceTransactions.List(ctx, params))
 	if err != nil {
-		return nil, failed(ctx, "reading the balance of a customer", err)
+		return ourMarks{}, failed(ctx, "reading the balance of a customer", err)
 	}
-	out := map[string]int64{}
+	out := ourMarks{map[string]int64{}, map[string]time.Time{}}
 	for _, one := range all {
-		if one.Metadata[metaOurs] == metaBeyond {
-			out[one.Metadata[metaInvoice]] -= one.Amount
+		switch one.Metadata[metaOurs] {
+		case metaBeyond:
+			out.beyond[one.Metadata[metaInvoice]] -= one.Amount
+		case metaUndone:
+			out.undone[one.Metadata[metaInvoice]] = moment(one.Created)
 		}
 	}
 	return out, nil
@@ -850,14 +859,18 @@ func (c *Client) paid(ctx context.Context, have known, customer, subscription st
 	if err != nil {
 		return nil, err
 	}
-	// Only an invoice that asked for more than it took can have something of ours on the balance.
-	if slices.ContainsFunc(out, func(p pay.Payment) bool { return p.ByCredit > 0 }) {
+	// Only an invoice that asked for more than it took, or a change that took nothing, can have
+	// something of ours on the balance.
+	if slices.ContainsFunc(out, func(p pay.Payment) bool { return p.ByCredit > 0 || p.Change && p.Sum.Amount == 0 }) {
 		ours, err := c.onBalance(ctx, customer)
 		if err != nil {
 			return nil, err
 		}
 		for n := range out {
-			out[n].ToBalance = ours[out[n].Invoice]
+			out[n].ToBalance = ours.beyond[out[n].Invoice]
+			if at, is := ours.undone[out[n].Invoice]; is {
+				out[n].Undone, out[n].WentBack = true, at
+			}
 		}
 	}
 	for n := range out { // while a part is left it hasn't gone back

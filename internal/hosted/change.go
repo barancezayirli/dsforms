@@ -389,7 +389,7 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 	asked, made, paidAt := chosen, false, time.Time{}
 	if change.Kind == service.ChangeMore {
 		for _, p := range sub.Payments {
-			if p.Change && p.Wish == change.Key && p.PaidBack.Amount == 0 {
+			if p.Change && p.Wish == change.Key && !pay.Gone(p) {
 				asked, made, paidAt = p.Asked, true, p.At
 			}
 		}
@@ -758,7 +758,7 @@ func isIn(c service.PaidChange, has []pay.Price) bool {
 func boughtSince(sub pay.Subscription, c service.PaidChange, chosen time.Time) (service.PaidChange, bool) {
 	held := pay.IDs(c.Held)
 	for _, p := range sub.Payments {
-		if p.Change && p.Wish != "" && p.PaidBack.Amount == 0 && newer(p.Asked, chosen) && p.Until.Truncate(time.Second).Equal(c.Turn) &&
+		if p.Change && p.Wish != "" && !pay.Gone(p) && newer(p.Asked, chosen) && p.Until.Truncate(time.Second).Equal(c.Turn) &&
 			slices.ContainsFunc(pay.IDs(p.Prices), func(id string) bool { return !slices.Contains(held, id) && slices.Contains(pay.IDs(sub.Prices), id) }) {
 			return service.PaidChange{Key: p.Wish, Asked: p.Asked, Kind: service.ChangeMore, Prices: sub.Prices, Before: c.Before, Held: c.Held, Turn: c.Turn, Until: c.Until}, true
 		}
@@ -870,11 +870,17 @@ func (b *Background) putBack(ctx context.Context, organization string, change se
 		return done()
 	}
 	err := b.o.Till.PutBack(ctx, change.Key, sub.ID, pay.IDs(change.Prices))
-	if refused(err) {
+	// A late purchase that can't be undone stays: only what was noted is noted again, and nothing
+	// of the former plan.
+	if invoice, late := strings.CutPrefix(change.Key, lateKey); late && refused(err) {
+		log.Printf("organization %s: a late purchase is left: %v", organization, err)
+		if err := b.leavesNewer(organization, invoice); err != nil {
+			return change, sub, err
+		}
+	} else if refused(err) {
 		log.Printf("organization %s: the former plan is noted for the 1st: %v", organization, err)
 		return change, sub, b.hold(ctx, organization, forThe1st(change), sub)
-	}
-	if err != nil {
+	} else if err != nil {
 		return change, sub, err
 	}
 	if change = forThe1st(change); change.After == nil {

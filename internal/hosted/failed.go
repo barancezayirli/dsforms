@@ -406,7 +406,7 @@ func (b *Background) undoPaidBack(ctx context.Context, organization string, sub 
 	// Where the money of what this row bought is back before anything was done for it, it was
 	// never bought: what was noted before it holds, or what has been noted since.
 	went := change.Kind == service.ChangeMore && slices.ContainsFunc(sub.Payments, func(p pay.Payment) bool {
-		return p.Change && p.Wish == change.Key && p.PaidBack.Amount != 0
+		return p.Change && p.Wish == change.Key && pay.Gone(p)
 	})
 	wish := wished(change, notedAt(sub))
 	if went {
