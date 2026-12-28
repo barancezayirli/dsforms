@@ -465,7 +465,9 @@ func TestWhatIsNotSoldIsNotPromised(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-A
 }
 
 // TestAMendedProductGoesThroughAtTheNextPress, also of the page that was open. Stripe repeats its refusal to the key of
-// the first press for a day. Where that refusal was lost, it goes through at the second press at the latest.
+// the first press for a day. Where that refusal was lost, something bigger is being confirmed for a minute, then they read
+// once that it could not be done, and it goes through at the next press. Something smaller does so at the second press at
+// the latest.
 func TestAMendedProductGoesThroughAtTheNextPress(t *testing.T) { // PAY-AC13, PAY-AC15, PAY-AC16, design E5, E7, Q7
 	t.Parallel()
 	for what, breaks := range wrongTax {
@@ -482,7 +484,7 @@ func TestAMendedProductGoesThroughAtTheNextPress(t *testing.T) { // PAY-AC13, PA
 						says := notDone
 						if is.lost {
 							b.stripe.Meets(one.asks, stripetest.Lost)
-							if says = noSumNow; one.wrong == "small" { // for the 1st: it is asked until it is answered
+							if says = payingYet; one.wrong == "small" { // for the 1st: it is asked until it is answered
 								says = stillAsked
 							}
 						}
@@ -494,22 +496,28 @@ func TestAMendedProductGoesThroughAtTheNextPress(t *testing.T) { // PAY-AC13, PA
 						b.lastsUntilDone()
 						b.is("Q7 refused, Stripe has", b.stripeHas(), one.has)
 						b.mendsTax(one.wrong)
+						unknown := says == payingYet
+						if unknown {
+							b.goes(time.Minute)
+							b.hearsAll()
+							b.reads("design E7 after the minute", b.opens(ada, thePlan), notDone, "not: "+payingYet)
+						}
 						if !is.samePage {
 							form = b.form(ada, path)
 						}
-						if again := b.lands(ada, b.presses1(path, form)); !is.lost {
+						if again := b.lands(ada, b.presses1(path, form)); !is.lost || unknown {
 							b.reads("Q7 mended, at the press", again, "not: "+notDone, "not: "+noSumNow, "not: "+stillAsked)
 						}
 						b.lastsUntilDone()
 						b.hearsAll()
-						if is.lost && b.stripeHas() == one.has {
+						if is.lost && !unknown && b.stripeHas() == one.has {
 							b.lands(ada, b.presses1(path, b.form(ada, path)))
 							b.lastsUntilDone()
 							b.hearsAll()
 						}
 						b.is("Q7 mended, Stripe has", b.stripeHas(), one.then)
 						b.is("Q7 mended, the customer has", b.taken(), one.bought)
-						b.reads("Q7 mended", b.opens(ada, thePlan), "not: "+stillAsked, "not: "+notDone)
+						b.reads("Q7 mended", b.opens(ada, thePlan), "not: "+stillAsked, "not: "+payingYet, "not: "+notDone)
 						b.is("Q7 mended, there waits", b.changing().Kind, "")
 					})
 				})

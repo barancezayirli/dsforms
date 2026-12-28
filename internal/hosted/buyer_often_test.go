@@ -213,7 +213,7 @@ func TestThreePagesOfAnOrganizationAskAtATime(t *testing.T) { // PAY-R16, phase 
 		letGo := b.opensSlowly(asksAtOnce)
 		before := b.askedOfStripe()
 		var there atomic.Int32
-		var words [4]string
+		words := make([]string, 4)
 		var waiting sync.WaitGroup
 		for i := range words {
 			waiting.Go(func() { words[i] = b.opens(mia, thePayments).words; there.Add(1) })
