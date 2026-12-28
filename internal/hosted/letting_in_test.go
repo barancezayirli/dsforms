@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -435,18 +436,22 @@ func TestANoticeThatNeverArrivesIsGivenUp(t *testing.T) { // ORG-AC20
 	r := f.starts(setup{})
 	r.looks()
 	tried("at once", 1)
-	two, when := regexp.MustCompile(`\b2\b`), regexp.MustCompile(`\d+/\d+/\d+ \d+:\d+:\d+`)
-	var said []string // by the log of each night, without the time
+	counts := regexp.MustCompile(`to be tried again (\d+), given up (\d+)`)
+	var said []string // by the log of each night
 	for n, want := range []int{2, 3, 4, 5, 5, 5} {
 		f.later(f.now().Add(day))
-		said = append(said, when.ReplaceAllString(ownprocess.Logged(r.round), ""))
+		night := ownprocess.Logged(r.round)
+		if is := counts.FindStringSubmatch(night); is != nil {
+			night = is[1] + " again, " + is[2] + " given up"
+		}
+		said = append(said, night)
 		tried(fmt.Sprint("after round ", n+1), want)
 	}
 	// Those that are given up are counted in the night that does so, in other words than those
 	// that are tried again, and in no later one: the confirmation in the second, the two steps in
 	// the fourth.
-	if said[1] == said[0] || !two.MatchString(said[3]) || said[3] == said[2] || two.MatchString(said[4]+said[5]) {
-		t.Errorf("ORG-AC20 the log of six nights is %q, want those that are given up counted in the second and the fourth", said)
+	if want := []string{"3 again, 0 given up", "2 again, 1 given up", "2 again, 0 given up", "0 again, 2 given up", "0 again, 0 given up", "0 again, 0 given up"}; !slices.Equal(said, want) {
+		t.Errorf("ORG-AC20 the log of six nights is %q, want %q", said, want)
 	}
 }
 

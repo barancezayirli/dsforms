@@ -2,6 +2,7 @@ package webhook_test
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -18,6 +19,7 @@ import (
 	"github.com/barancezayirli/formward/internal/ownnet"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/reach"
+	"github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/webhook"
 )
@@ -366,6 +368,69 @@ func TestOneSentenceForWhateverWentWrong(t *testing.T) { // ORG-AC28, ORG-R17, d
 	for sentence := range sentences {
 		if strings.TrimSpace(sentence) == "" || strings.ContainsAny(sentence, "\n0123456789") {
 			t.Errorf("ORG-AC28 the sentence is %q", sentence)
+		}
+	}
+}
+
+// TestAStepToARefusedAddressFailsAtOnce, and says so in the words that whoever saves such an
+// address reads: no try will make it a public one. What may be over by the next try is tried again,
+// a name that can't be looked up too.
+func TestAStepToARefusedAddressFailsAtOnce(t *testing.T) { // ACT-AC12, ACT-AC49, E4, E14
+	t.Parallel()
+	g := newGuarded(t)
+	g.Client.Timeout = 2 * time.Second // of one that never answers
+	all := failures(g)
+	does := func(g *guarded, address string) steps.Outcome {
+		form, sub := message(address, "")
+		return g.Do(t.Context(), store.Run{ID: "r1", Kind: store.StepWebhook, Target: address}, steps.Message{Form: form, Submission: sub})
+	}
+	for what, want := range map[string]steps.Is{
+		"a refused number":            steps.Refused,
+		"a refused name":              steps.Refused,
+		"a name with both":            steps.Refused,
+		"the service's own":           steps.Refused,
+		"sent on to a refused one":    steps.Refused,
+		"404":                         steps.Refused,
+		"an unknown name":             steps.Failed,
+		"a name without any address":  steps.Failed,
+		"a closed port":               steps.Failed,
+		"sent on to a closed port":    steps.Failed,
+		"no answer in time":           steps.Failed,
+		"500":                         steps.Failed,
+		"a certificate nobody trusts": steps.Failed,
+	} {
+		f, there := all[what]
+		if !there {
+			t.Fatalf("%q is no failure any more, so this tests nothing", what)
+		}
+		g.Forget()
+		out := does(g, f.address)
+		if out.Is != want || out.Err == nil {
+			t.Errorf("E4 a step to %s ends as %+v, want %v and why", what, out, want)
+		}
+		if refused := f.logged == ""; refused != (out.Said == reach.ErrRefused.Error()) {
+			t.Errorf("E14 a step to %s says %q, want %q of those that are refused and of no other", what, out.Said, reach.ErrRefused)
+		}
+		if went := g.Reached(); f.logged == "" && slices.ContainsFunc(went, func(to string) bool { return !strings.HasPrefix(to, outside+":") }) {
+			t.Errorf("E14 a step to %s went to %q", what, went)
+		}
+		for _, word := range []string{"zz", ".example", "10.0.0.5", outside, ownAddress, "://"} {
+			if strings.Contains(out.Said, word) || out.Err != nil && strings.Contains(out.Err.Error(), word) {
+				t.Errorf("ACT-R5 a step to %s says %q, %v, which has %q in it", what, out.Said, out.Err, word)
+			}
+		}
+	}
+
+	noResolver := newGuarded(t)
+	noResolver.Sender = webhook.NewGuardedSender(reach.Guard{Here: func() ([]net.Addr, error) { return nil, nil }, Connect: noResolver.Connect,
+		Lookup: func(_ context.Context, host string) ([]netip.Addr, error) {
+			return nil, &net.DNSError{Err: "server misbehaving", Name: host, Server: "192.0.2.53:53", IsTemporary: true}
+		}})
+	unread := newGuardedWith(t, func() ([]net.Addr, error) { return nil, errors.New("zz no such interface") })
+	unread.Name("hook.example", outside)
+	for what, g := range map[string]*guarded{"while no name can be looked up": noResolver, "while the service's own addresses can't be read": unread} {
+		if out := does(g, theirs("hook.example")); out.Is != steps.Failed || out.Said == reach.ErrRefused.Error() || len(g.Reached()) > 0 {
+			t.Errorf("E4 a step %s ends as %+v and went to %q, want it to be tried again", what, out, g.Reached())
 		}
 	}
 }

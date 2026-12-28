@@ -4,7 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -230,13 +230,14 @@ func TestRoomThatComesWhileTheRoundTells(t *testing.T) { // ORG-AC20, ORG-AC23, 
 		f.comes(0, 0, old.Add(time.Hour), "m2", "s2")
 		f.allows(0, 1)
 		waited := ""
-		var once sync.Once
+		// No sync.Once: whoever waited for its end would hold up the clock of the test.
+		var first atomic.Bool
 		f.answers(func(string) error {
-			once.Do(func() {
+			if first.CompareAndSwap(false, true) {
 				time.Sleep(time.Minute)
 				waited = f.where(0)
 				f.allows(0, 5)
-			})
+			}
 			return nil
 		})
 		r := f.starts(setup{polls: day})

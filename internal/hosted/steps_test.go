@@ -219,6 +219,7 @@ func TestWhyAnEmailIsLeftOut(t *testing.T) { // ACT-R7, E12, E13, PAY-E15, PAY-E
 		ran   string
 		later bool // the email goes out once that is over
 	}{
+		// What a start would mend is broken once the program runs.
 		"the plan has none": {func(f *folder) { f.excepts(0, plan.Change{Messages: number(99), Emails: &none}) }, "email left_out plan", false},
 		"they are used up":  {func(f *folder) { f.hasEmails(0, 1); f.usedUp(0, 1) }, "email left_out used_up", false},
 		"the address has not said yes": {func(f *folder) {
@@ -236,8 +237,8 @@ func TestWhyAnEmailIsLeftOut(t *testing.T) { // ACT-R7, E12, E13, PAY-E15, PAY-E
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newFolder(t, 1)
-			tc.is(f)
 			r := f.starts(setup{})
+			tc.is(f)
 			r.writesIn(0, "zz-word")
 			r.settled()
 			id := f.list(0, "SELECT id FROM submissions")

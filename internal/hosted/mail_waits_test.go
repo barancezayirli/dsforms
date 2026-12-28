@@ -545,7 +545,7 @@ func TestMoreEmailsThanAreKeptGoOnceThereIsAPlace(t *testing.T) { // PAY-AC18, O
 				r.hasUnderWay(places)
 			}
 			if tc.meanwhile > 0 {
-				kept := byEmail(0, f.list(0, "SELECT submission_id FROM runs WHERE kind = 'email' AND state = 'waits'"))[0]
+				kept := byEmail(0, f.list(0, "SELECT submission_id FROM runs WHERE kind = 'email' AND state = 'waits' AND claimed_until = ''"))[0] // the others have a place
 				at, goOn := make(chan struct{}), make(chan struct{})
 				goesOn := sync.OnceFunc(func() { close(goOn) })
 				t.Cleanup(goesOn)
@@ -601,7 +601,7 @@ func TestTheOldestThatWaitForAPlaceHaveTheLastEmailsOfTheMonth(t *testing.T) { /
 				r.meets(0, "/picked", url.Values{"do": {"restore"}, "ids": {"h1"}})
 				r.hasUnderWay(places)
 			}
-			waiting := strings.Split(f.list(0, "SELECT s.id FROM submissions s JOIN runs r ON r.submission_id = s.id WHERE r.kind = 'email' AND r.state = 'waits' ORDER BY s.created_at, s.rowid"), ", ")
+			waiting := strings.Split(f.list(0, "SELECT s.id FROM submissions s JOIN runs r ON r.submission_id = s.id WHERE r.kind = 'email' AND r.state = 'waits' AND r.claimed_until = '' ORDER BY s.created_at, s.rowid"), ", ")
 			if len(waiting) < waits || givesBack != (waiting[0] == "h1") {
 				t.Fatalf("%q wait for a place, so this tests nothing", waiting)
 			}

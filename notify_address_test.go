@@ -113,11 +113,11 @@ func (o onAForm) has(t *testing.T, id, to string) {
 	})
 }
 
-// is the name of a form and whom it writes to, as they are kept.
+// is the name of a form and whom its emails go to, as they are kept.
 func (o onAForm) is(t *testing.T, id string) (name, to string) {
 	t.Helper()
 	o.in(func(s *store.Store) {
-		if err := s.DB().QueryRow("SELECT name, email_to FROM forms WHERE id = ?", id).Scan(&name, &to); err != nil {
+		if err := s.DB().QueryRow("SELECT name, (SELECT coalesce(group_concat(target, ' and '), '') FROM steps WHERE form_id = forms.id AND kind = 'email') FROM forms WHERE id = ?", id).Scan(&name, &to); err != nil {
 			t.Fatal(err)
 		}
 	})

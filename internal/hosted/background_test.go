@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/broadcaster"
+	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/hosted"
 	"github.com/barancezayirli/formward/internal/letter"
@@ -414,7 +415,8 @@ func (f *folder) comes(n, room int, at time.Time, ids ...string) {
 
 // wasTold says of a message that each of its steps is done.
 func wasTold(s *store.Store, id string) error {
-	_, err := s.DB().Exec("UPDATE runs SET state = 'done' WHERE submission_id = ?", id)
+	// In its turn with the program's own writes.
+	_, err := dbconn.Queued(s.DB()).Exec("UPDATE runs SET state = 'done' WHERE submission_id = ?", id)
 	return err
 }
 

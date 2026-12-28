@@ -138,8 +138,8 @@ func TestWhatIsLeftOutIsNotedWhileAnotherWrites(t *testing.T) { // PAY-AC18, PAY
 	letGo := dbfail.HoldTurn(t, f.file(-1))
 	one.goes(r)
 	support.Comes(t, "that it is left out to be noted, while another writes to the main database", func() (any, bool) {
-		is := f.list(0, one.owed)
-		return is, is == one.done
+		is := f.list(0, "SELECT state || ' ' || why FROM runs WHERE kind = 'email'")
+		return is, is == "left_out used_up" // ACT-R7
 	})
 	letGo()
 	f.hasEmails(0, 9)

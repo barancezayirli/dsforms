@@ -72,7 +72,9 @@ func TestTheRoundLetsInBeforeItDeletes(t *testing.T) { // ORG-AC20, ORG-AC23, OR
 	f.excepts(0, plan.Change{Messages: number(3)})
 	f.fills(0, func(s *store.Store) error { // this month has none left
 		for i := range 3 {
-			if _, err := s.TakeSubmission(message(0, fmt.Sprint("m-x", i), night.Add(-2*day)), store.Allow(night.Add(-2*day), 3, 9, theirDays)); err != nil {
+			id := fmt.Sprint("m-x", i)
+			_, err := s.TakeSubmission(message(0, id, night.Add(-2*day)), store.Allow(night.Add(-2*day), 3, 9, theirDays))
+			if err := errors.Join(err, wasTold(s, id)); err != nil {
 				return err
 			}
 		}
