@@ -84,7 +84,7 @@ func (o *Organization) Billing(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case forBank(t.change): // nothing comes before the owner did it, as the page of the plan says
 		d.Confirm, d.ConfirmBy = o.bankWaits(t)
-	case pending(t.change):
+	case t.toConfirm():
 		d.Changing = beingConfirmed
 	}
 	if t.standing.Customer != "" {
