@@ -280,7 +280,7 @@ Handoff: form.fields.any, list, errors; form.connect.html, copied; form.settings
 A form keeps whatever is sent to it, and nobody can say that a field is needed (issue #30). The settings are one long page with one save; the drawn sections come here, because every later task adds one. Design: E26 to E28, E43, E45 to E49.
 
 #### Rules
-- The code to copy and the sentence beside it follow the chosen fields. The Formspree card waits for phase 5.
+- The code to copy and the sentence beside it follow the chosen fields. The Formspree card comes after launch (F46).
 
 #### Interfaces
 Consumes: nothing

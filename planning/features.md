@@ -78,8 +78,7 @@ Every feature is in the self-hosted version, with no limits, unless it says **ho
 - **F56** Field rules: choose which fields a form accepts and which are required, and rename the trap field. (issue #30) · screens: a form's fields
 - **F57** Unsubscribe: everyone who gets a waitlist email can leave the list with one click, and is not emailed again. (owner, 2026-12-21) · screens: you have unsubscribed, unsubscribed people in a waitlist
 
-### Phase 5: easy switching and agent skills
-- **F46** Switch from Formspree: change one URL and the form keeps working, with the common options read the same way. (FW-12) · screens: guide on the website
+### Phase 5: tags and agent skills
 - **F47** Tags: see and filter messages by tag, set by a person or an agent, and run an action only for some tags. (FW-11) · screens: tags on a message, in the inbox and in an action
 - **F58** More for agents: create and edit forms, set a form's actions and tag messages through MCP, within what the token allows. (FW-11) · screens: the new permissions on a token and on the approval page
 - **F48** Skill, spam that learns: an agent reviews the quarantine, suggests block rules with a reason, and adds the ones you agree to. (FW-11)
@@ -87,7 +86,7 @@ Every feature is in the self-hosted version, with no limits, unless it says **ho
 - **F50** Skill, forms built by an agent: describe a form and get it with its actions and freebie set up. (FW-11)
 
 ### Phase 6: ready to launch
-- **F51** Website: what Formward is, plans, self-hosted beside hosted, and how to switch. (FW-1, FW-12) · screens: landing, pricing, self-hosted or hosted, switch from Formspree
+- **F51** Website: what Formward is, plans, self-hosted beside hosted. (FW-1) · screens: landing, pricing, self-hosted or hosted
 - **F52** Legal pages: terms, privacy, acceptable use and, if needed, cookies, for the hosted service, linked from the website and the app. (FW-8, hosted only) · screens: one layout for all
 - **F53** Analytics: the service owner sees how people find and use the hosted version, never what is in a submission; a self-hosted install sends nothing unless its owner turns that on. (FW-7) · screens: a setting for self-hosted
 - **F54** Running the service from an agent: only the service owner can find, suspend, restore and delete accounts, create and change plans, see how the service is doing and stop misuse, with every action logged and a confirmation before anything is deleted or charged. (FW-9, hosted only) · screens: what a suspended organization sees
@@ -95,6 +94,7 @@ Every feature is in the self-hosted version, with no limits, unless it says **ho
 ### After launch
 - **F55** Lifetime deal: redeem a code for a plan that does not expire. (FW-6, hosted only) `[later]` (owner, 2026-12-21) · screens: redeem a code
 - **F59** Other languages: use the app in your own language, starting from the work in pull request #31. (PR #31) `[later]` (owner, 2026-12-21) · screens: choose a language
+- **F46** Switch from Formspree: change one URL and the form keeps working, with the common options read the same way. (FW-12) `[later]` (owner, 2026-12-28) · screens: guide on the website
 - **F60** Switch from other form services: the same one-change switch as F46, for the most used ones first. (FW-12) `[later]` (owner, 2026-12-21) · screens: a guide each
 - **F44** Your own domain: serve an organization's forms from its own domain. (FW-3) `[later]` (owner, 2026-12-25) · screens: add and verify a domain
 - **F63** Google Sheets: a row in a sheet for each message. (FW-10) `[later]` (owner, 2026-12-25) · screens: connect a sheet

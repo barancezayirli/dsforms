@@ -111,7 +111,7 @@ All new, and all hosted.
 | `web.home` | What Formward is, with real screens; start free or host it yourself | one page | website | grows | F51 |
 | `web.pricing` | The plans side by side, questions people ask | monthly and yearly, if there are both | website | new | F51 |
 | `web.selfhost` | Hosted or your own server, side by side, and how to install | one page | website | new | F51 |
-| `web.formspree` | How to switch from Formspree | one page | website | new | F46, F51 |
+| `web.formspree` | How to switch from Formspree | one page | website | new | F46, after launch |
 | `web.legal` | One layout: terms, privacy, acceptable use, who is responsible for the data | each page | website | new | F52 |
 | `web.cookies` | A cookie notice, only if one is needed | shown, answered | website | new | F52 |
 
