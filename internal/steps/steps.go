@@ -88,6 +88,8 @@ const (
 	// its time for each step of the talk. Both are less than the claim on it.
 	ownTime   = time.Minute
 	emailTime = 8 * time.Minute
+	// longestWait is between two tries to write what came of a run.
+	longestWait = 30 * time.Second
 	// atOnce is how many tries of one step are under way, so that the many of one form take
 	// no more than that of whoever answers them.
 	atOnce = 8
@@ -549,21 +551,21 @@ func (r *Runner) write(run store.Run, form string, out Outcome, by from, noted N
 	now := r.now()
 	gaveUp := false
 	var later time.Time
-	var err error
+	var said func() error
 	switch out.Is {
 	case Done:
-		err = r.Data.RunDone(run.ID, out.Said, now)
+		said = func() error { return r.Data.RunDone(run.ID, out.Said, now) }
 	case Refused:
 		gaveUp = true
-		err = r.Data.RunFailed(run.ID, store.WhyRefused, out.Said, now, time.Time{})
+		said = func() error { return r.Data.RunFailed(run.ID, store.WhyRefused, out.Said, now, time.Time{}) }
 	case LeftOut:
-		err = r.Data.RunLeftOut(run.ID, out.Why, out.Said, now)
+		said = func() error { return r.Data.RunLeftOut(run.ID, out.Why, out.Said, now) }
 	case NotYet:
 		at := out.NotBefore
 		if at.After(now.Add(store.FarAhead)) {
 			at = now.Add(store.FarAhead)
 		}
-		err = r.Data.RunPutBack(run.ID, at)
+		said = func() error { return r.Data.RunPutBack(run.ID, at) }
 		later = cmp.Or(at, now)
 	default:
 		var again time.Time
@@ -575,10 +577,10 @@ func (r *Runner) write(run store.Run, form string, out Outcome, by from, noted N
 		} else {
 			gaveUp = true
 		}
-		err = r.Data.RunFailed(run.ID, "", out.Said, now, again)
+		said = func() error { return r.Data.RunFailed(run.ID, "", out.Said, now, again) }
 		later = again
 	}
-	r.note(run, err)
+	r.keep(run, said)
 	if (out.Is == Failed || out.Is == Refused || out.Unsure) && out.Err != nil && !r.Quiet {
 		of := "steps"
 		switch by {
@@ -599,6 +601,28 @@ func (r *Runner) write(run store.Run, form string, out Outcome, by from, noted N
 	}
 	if noted != nil {
 		noted(out, gaveUp)
+	}
+}
+
+// keep writes down what came of a claimed run, and tries again while the claim on it lasts,
+// as another may have the turn to write for long: a run that says nothing is done again. The
+// waits grow. It gives up at the end of a stop, which leaves the claim, and where no more is to
+// be done of the data.
+func (r *Runner) keep(run store.Run, write func() error) {
+	err := write()
+	r.note(run, err)
+	for wait := time.Second; err != nil; wait = min(2*wait, longestWait) {
+		if !r.now().Add(wait).Before(run.ClaimedUntil) || r.Halted != nil && r.Halted() {
+			return
+		}
+		select {
+		case <-time.After(wait):
+		case <-r.until().Done():
+			return
+		}
+		if err = write(); err == nil {
+			return
+		}
 	}
 }
 
