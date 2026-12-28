@@ -62,7 +62,7 @@ Produces: tables `steps`, `runs`; `store.Step`, `store.Run`, `store.Steps(form)`
 - [ ] ACT-AC14
 
 ### T33 · Twenty: every call we need, tried and recorded
-Status: in progress
+Status: done
 Covers: ACT-R8, ACT-AC17, ACT-AC18, ACT-AC49
 Depends on: none
 Touches: internal/reach (new), internal/webhook, internal/twenty (new), internal/twenty/twentytest (new), internal/hosted, AGENTS.md §3
@@ -101,9 +101,9 @@ Produces: `reach.Guard`, `Guard.Judge(address) error`, `reach.Client(Guard)`; `t
 - ACT-AC49: a name that led outside when it was saved leads inside when it is called, or to both; a name that nothing is found for when it is saved → nothing is connected, and the run fails at once with a sentence that doesn't say what is there; the last is saved, and judged at each call. A call added later that passes the guard by fails a test (design E14, ORG-R17; default for the unknown name and the test)
 
 #### Criteria
-- [ ] ACT-AC17
-- [ ] ACT-AC18
-- [ ] ACT-AC49
+- [x] ACT-AC17
+- [x] ACT-AC18
+- [x] ACT-AC49
 
 ### T34 · After a submit: choose the steps
 Status: todo
@@ -269,7 +269,7 @@ Produces: nothing
 - [ ] ACT-AC22
 
 ### T38 · Choose which fields a form accepts
-Status: todo
+Status: in progress
 Covers: ACT-R12, ACT-R13, ACT-AC23, ACT-AC24, ACT-AC25, ACT-AC26, ACT-AC52
 Depends on: none
 Touches: internal/fields (new), internal/store (forms), internal/handler (submit_fields, submit_refused, forms), templates, static/app.js, internal/takeout, e2e, AGENTS.md §3
