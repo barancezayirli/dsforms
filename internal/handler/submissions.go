@@ -12,6 +12,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/plan"
+	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -169,7 +170,7 @@ func pageWithoutTotal(r *http.Request) Pagination {
 // readForm reads the form of an address, and answers when there is none.
 func (h *AdminHandler) readForm(w http.ResponseWriter, r *http.Request, id string) (store.Form, bool) {
 	form, err := h.Store.GetForm(id)
-	return found(&h.Base, w, r, "form "+id, h.shown(r, form), err)
+	return found(&h.Base, w, r, "form "+safe.ID(id), h.shown(r, form), err)
 }
 
 // FormDetail renders the paginated list of a form's messages.

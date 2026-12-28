@@ -17,6 +17,7 @@ import (
 	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/roles"
+	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
@@ -523,7 +524,7 @@ func (h *AdminHandler) EditForm(w http.ResponseWriter, r *http.Request) {
 		return
 	case err != nil:
 		// Whether the address was changed is not known, so nobody is told that it is wrong.
-		log.Printf("edit form: the address of %s: %v", id, err)
+		log.Printf("edit form: the address of %s: %v", safe.ID(id), err)
 		h.refuse(w, r, typed, nil, notSaved)
 		return
 	}
@@ -533,7 +534,7 @@ func (h *AdminHandler) EditForm(w http.ResponseWriter, r *http.Request) {
 		h.NotFound(w, r)
 	case err != nil:
 		// Nothing was stored, and what was typed stays on the page.
-		log.Printf("edit form: update %s: %v", id, err)
+		log.Printf("edit form: update %s: %v", safe.ID(id), err)
 		h.refuse(w, r, typed, nil, notSaved)
 	default:
 		h.tellSaved(w, r, "Saved.", f.EmailTo)
@@ -548,7 +549,7 @@ func (h *AdminHandler) DeleteForm(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrNotFound):
 		h.NotFound(w, r)
 	case err != nil:
-		h.Broke(w, fmt.Errorf("delete form %s: %w", id, err))
+		h.Broke(w, fmt.Errorf("delete form %s: %w", safe.ID(id), err))
 	default:
 		h.tell(w, "success", "Form deleted.")
 		http.Redirect(w, r, h.Root+"/admin/forms", http.StatusFound)
@@ -584,7 +585,7 @@ func (h *AdminHandler) TestWebhook(w http.ResponseWriter, r *http.Request) {
 		h.Broke(w, fmt.Errorf("test webhook: %w", err))
 		return
 	case err != nil:
-		log.Printf("test webhook: get form %s: %v", id, err)
+		log.Printf("test webhook: get form %s: %v", safe.ID(id), err)
 		if dbconn.Busy(err) {
 			w.Header().Set("Retry-After", auth.RetryAfter)
 			answer(http.StatusServiceUnavailable, false, "busy, try again")

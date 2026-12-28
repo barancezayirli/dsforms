@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 
+	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -180,12 +181,12 @@ func (h *QuarantineHandler) DeleteRule(w http.ResponseWriter, r *http.Request) {
 	removed, err := h.Store.DeleteFilterRule(id)
 	switch {
 	case err != nil:
-		log.Printf("rules: delete %s: %v", id, err)
+		log.Printf("rules: delete %s: %v", safe.ID(id), err)
 		h.tell(w, "error", "That rule could not be removed.")
 	case !removed:
 		// Confirming a removal that did not happen leaves the operator believing
 		// the filter is configured differently than it is.
-		log.Printf("rules: delete %s: no such rule", id)
+		log.Printf("rules: delete %s: no such rule", safe.ID(id))
 		h.tell(w, "error", "That rule no longer exists.")
 	default:
 		h.tell(w, "success", "Rule removed.")

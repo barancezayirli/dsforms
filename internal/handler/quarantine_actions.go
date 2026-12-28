@@ -11,6 +11,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/roles"
+	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
@@ -49,7 +50,7 @@ const (
 // its notification unsent, and a notice reading "Restored to  as unread."
 func (h *QuarantineHandler) heldWith(id string, forms map[string]store.Form) outcome {
 	failed := func(result outcome, logLine string) outcome {
-		log.Printf("quarantine: restore %s: %s", id, logLine)
+		log.Printf("quarantine: restore %s: %s", safe.ID(id), logLine)
 		return result
 	}
 	sub, err := h.Store.GetHeldSubmission(id)
@@ -403,7 +404,7 @@ func (h *QuarantineHandler) Report(w http.ResponseWriter, r *http.Request) {
 			h.NotFound(w, r)
 			return
 		}
-		h.Broke(w, fmt.Errorf("quarantine: report %s: %w", id, err))
+		h.Broke(w, fmt.Errorf("quarantine: report %s: %w", safe.ID(id), err))
 		return
 	}
 	signals, err := h.Store.SubmissionSignals(id)

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/barancezayirli/formward/internal/redact"
+	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -115,7 +116,7 @@ type submissionDetailData struct {
 // readSubmission reads one message, and answers when there is none.
 func (h *AdminHandler) readSubmission(w http.ResponseWriter, r *http.Request, id string) (store.Submission, bool) {
 	sub, err := h.Store.GetSubmission(id)
-	return found(&h.Base, w, r, "submission "+id, sub, err)
+	return found(&h.Base, w, r, "submission "+safe.ID(id), sub, err)
 }
 
 // SubmissionDetail renders a single submission detail page and auto-marks it read.
