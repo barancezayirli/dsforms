@@ -436,6 +436,14 @@ func (b *Background) believe(one unfound) error {
 func waited(s pay.Standing, c service.PaidChange) pay.Standing {
 	c = current(c, s.Subscription)
 	back := c.Kind == service.ChangeBack
+	// What was bought does away with what was noted, which Stripe may not have been told yet.
+	if isIn(c, s.Prices) && !s.PaidUntil.After(c.Turn) {
+		s.Next, s.NextAt = c.After, time.Time{}
+		if c.After != nil {
+			s.NextAt = pay.MonthBegins(c.Turn)
+		}
+		return s
+	}
 	if s.State != pay.Active && s.State != pay.Late || !back && !(c.Kind == service.ChangeLess && strings.HasPrefix(c.Key, undone)) {
 		return s
 	}
