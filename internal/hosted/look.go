@@ -453,7 +453,9 @@ func endedByChoice(found []pay.Subscription, c service.PaidChange) []pay.Subscri
 
 // counts is which of an organization's subscriptions says how it stands, and those that are
 // paid beside it. One that is paid and goes on stands before one that is paid and ends, that one
-// before one that is late, and else the one that began earlier. kept is the id of the one that was kept.
+// before one that is late, and else the one that began earlier. kept is the id of the one that was kept:
+// of two that began in the same second it stands, and where neither is kept the smaller id does, so
+// that the choice doesn't hang on the order in which Stripe names them.
 // One whose end is there by at, as it counts here, is none of them: it charges nothing any more,
 // so that nothing is paid beside it, and it is left to run out.
 func counts(found []pay.Subscription, kept string, at time.Time) (chosen pay.Subscription, others []pay.Subscription) {
@@ -474,8 +476,14 @@ func counts(found []pay.Subscription, kept string, at time.Time) (chosen pay.Sub
 			}
 			return 1
 		}
-		slices.SortStableFunc(paid, func(a, b pay.Subscription) int {
-			return cmp.Or(behind(a)-behind(b), a.Began.Compare(b.Began))
+		other := func(s pay.Subscription) int {
+			if s.ID == kept {
+				return 0
+			}
+			return 1
+		}
+		slices.SortFunc(paid, func(a, b pay.Subscription) int {
+			return cmp.Or(behind(a)-behind(b), a.Began.Compare(b.Began), other(a)-other(b), cmp.Compare(a.ID, b.ID))
 		})
 		return paid[0], paid[1:]
 	}
