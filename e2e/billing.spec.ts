@@ -320,6 +320,7 @@ test('GRD-R11: every address and every sentence of payment and invoices is come 
   await expect(own.getByRole('dialog')).toContainText(/The change to the .* plan is dropped\./);
   seen += await own.getByRole('dialog').innerText();
   await own.getByRole('dialog').getByRole('button', { name: keep, exact: true }).click();
+  await expect(own.getByRole('dialog')).toHaveCount(0);
   await own.goto(hosted.at('Acme', '/admin/plan'));
   await button(own, 'Keep my plan').click();
   await expect(button(own, 'Keep my plan')).toHaveCount(0);

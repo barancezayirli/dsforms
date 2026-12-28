@@ -105,22 +105,22 @@ var waysToOne = map[string]wayIn{
 	}},
 	"an invite for somebody new": {ivy, acmeName, signedOut, func(h *hosted, box *postbox.Box, v *visitor, a *app) answer {
 		link := h.invited(box, h.as(h.ada, h.acme), ivy, "member")
-		v.lands(v.get(a.question))
+		must(h.t, v.lands(v.get(a.question)), http.StatusOK)
 		return v.joinsBy(v.opens(link))
 	}},
 	"an invite and signing in from its page": {"jon@people.example", acmeName, signedOut, func(h *hosted, box *postbox.Box, v *visitor, a *app) answer {
 		link := h.invited(box, h.as(h.ada, h.acme), h.jon.Username, "admin")
-		v.lands(v.get(a.question))
+		must(h.t, v.lands(v.get(a.question)), http.StatusOK)
 		return v.joinsBy(v.goesOnAs(v.opens(link), h.jon.Username, theirPassphrase))
 	}},
 	"an invite in place of a name": {"jon@people.example", acmeName, func(h *hosted) *visitor { return h.as(h.jon, h.acme) }, func(h *hosted, box *postbox.Box, v *visitor, a *app) answer {
 		link := h.invited(box, h.as(h.ada, h.acme), h.jon.Username, "member")
-		v.lands(v.get(a.question))
+		must(h.t, v.lands(v.get(a.question)), http.StatusOK)
 		return v.joinsBy(v.opens(link))
 	}},
 	"an invite to a second one": {"ben@people.example", acmeName, signedOut, func(h *hosted, box *postbox.Box, v *visitor, a *app) answer {
 		link := h.invited(box, h.as(h.ada, h.acme), h.ben.Username, "member")
-		v.lands(v.get(a.question))
+		must(h.t, v.lands(v.get(a.question)), http.StatusOK)
 		return v.joinsBy(v.goesOnAs(v.opens(link), h.ben.Username, theirPassphrase))
 	}},
 }
@@ -424,8 +424,8 @@ func TestNothingIsLeftOfWhoeverIsTakenOutAsTheyLetAnAppIn(t *testing.T) { // ORG
 					makes.Set("name", "Meanwhile")
 					do := []func(){
 						func() { out(ada, h.as(h.mia, h.acme), h) },
-						func() { x.v.answers(x.page, "Allow", nil) },
-						func() { tab.post(tab.root+addToken, makes) },
+						func() { _ = x.v.answers(x.page, "Allow", nil) },
+						func() { _ = tab.post(tab.root+addToken, makes) }, // it may be too late
 						func() { x.half.fetches(x.code) },
 						func() { x.app.renews(x.given.Refresh) },
 					}
@@ -479,7 +479,7 @@ func TestFiftyAppsInOneAreNoneInTheNext(t *testing.T) { // ORG-AC15, E16
 	h := theService(t, withApps)
 	h.connects(h.ben, h.box, 50)
 	a, v := h.app("Assistant"), h.browser()
-	v.lands(v.get(a.question))
+	must(t, v.lands(v.get(a.question)), http.StatusOK)
 	on := v.joinsBy(v.goesOnAs(v.opens(h.linkInto(h.acme, h.ben.Username)), h.ben.Username, theirPassphrase))
 	a.led(t, "with 50 apps in another", on)
 	page := must(t, v.lands(on), http.StatusOK)

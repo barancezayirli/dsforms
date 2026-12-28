@@ -107,7 +107,7 @@ func TestOneThatStripeNeverAnsweredForIsClosedToo(t *testing.T) { // PAY-AC37, P
 	t.Parallel()
 	atTheTill(t, func(t *testing.T, b *buyer) {
 		b.stripe.Meets("POST /v1/checkout/sessions", stripetest.Lost)
-		b.goesOn(ada, "small")
+		b.says1("PAY-AC10 with the answer lost", b.goesOn(ada, "small"), noPageNow)
 		if way := b.way(); way.Key == "" || way.Page != "" || len(b.canBePaid()) != 1 {
 			t.Fatalf("%+v is kept and %q can be paid, so this tests nothing", way, b.canBePaid())
 		}

@@ -172,7 +172,10 @@ export const states: State[] = [
     // From an address of its own, so that nobody else is locked out.
     const headers = { 'x-forwarded-for': `2001:db8::${randomBytes(2).toString('hex')}` };
     await at.page.setExtraHTTPHeaders(headers);
-    for (let i = 0; i < 5; i++) await at.page.request.post('/admin/login', { headers, form: { username: 'admin', password: 'wrong' }, maxRedirects: 0 });
+    for (let i = 0; i < 5; i++) {
+      const wrong = await at.page.request.post('/admin/login', { headers, form: { username: 'admin', password: 'wrong' }, maxRedirects: 0 });
+      expect(wrong.headers()['location'], 'a wrong try').toContain('error');
+    }
     at.allowStatus(429);
     await signsIn(at.page);
     await says(at.page, 'Try again in 15 minutes.');

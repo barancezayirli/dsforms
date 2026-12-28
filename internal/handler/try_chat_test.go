@@ -98,7 +98,11 @@ func TestATestMessageSaysHowItWent(t *testing.T) { // T15-AC2
 			asked := httptest.NewRequest("POST", path, nil)
 			asked.Header.Set("Accept", accept)
 			var a answered
-			q.During(func(n int) bool { return want == 500 && n == 1 }, func() { a = in.do(asked) })
+			var refused func(n int) bool
+			if want == 500 {
+				refused = func(n int) bool { return n == 1 }
+			}
+			q.During(refused, func() { a = in.do(asked) })
 			if a.code != want || strings.Contains(a.body, dbfail.Word) || strings.Contains(a.body, "{") != (accept == "application/json") {
 				t.Errorf("T15-AC2 %s for %s: %d %q, want %d without the database's words", path, accept, a.code, a.body, want)
 			}

@@ -26,6 +26,7 @@ const pages: Record<string, [status: number, html: string]> = {
   '/piece': [200, page('<script>fetch("/server-error", { headers: { "x-fragment": "1" } }).then(() => { document.title = "asked"; })</script>')],
   '/slow': [200, page('', '<p>here</p><img alt="" src="/never.png">')],
   '/form': [200, page('', '<form method="post" action="/server-error"><button>Save</button></form>')],
+  '/form-slow': [200, page('', '<form method="post" action="/held"><button>Save</button></form>')],
   '/not-found': [404, page('<link rel="stylesheet" href="/here.css">')],
   '/server-error': [500, page('<link rel="stylesheet" href="/here.css">')],
   '/not-found-no-style': [404, page('<link rel="stylesheet" href="/gone.css">')],
@@ -44,7 +45,7 @@ const test = base.extend<object, { site: Site; visitor: Page }>({
       waiting.get(path)?.();
       if (path === '/here.css') return void res.writeHead(200, { 'content-type': 'text/css' }).end('body{margin:0}');
       if (path === '/cut.png') return void res.destroy();
-      if (path === '/never.png') return void open.push(res);
+      if (path === '/never.png' || path === '/held') return void open.push(res);
       const [status, html] = pages[path] ?? [404, 'nothing here'];
       res.writeHead(status, { 'content-type': 'text/html' }).end(html);
     });
@@ -64,7 +65,7 @@ const test = base.extend<object, { site: Site; visitor: Page }>({
   baseURL: async ({ site }, use) => use(site.url),
 });
 
-for (const path of Object.keys(pages).filter((p) => !['/slow', '/piece', '/no-font', '/form', '/not-found-no-style'].includes(p))) {
+for (const path of Object.keys(pages).filter((p) => !['/slow', '/piece', '/no-font', '/form', '/form-slow', '/not-found-no-style'].includes(p))) {
   test(`opens ${path}`, async ({ page }) => {
     await page.goto(path);
   });
@@ -99,6 +100,19 @@ test('posts a form into /server-error', async ({ page }) => {
   await page.goto('/form');
   await page.getByRole('button', { name: 'Save' }).click();
   await page.waitForURL('**/server-error');
+});
+
+test('posts a form into /held and moves on', async ({ page, site }) => {
+  await page.goto('/form-slow');
+  await page.getByRole('button', { name: 'Save' }).click({ noWaitAfter: true }); // as where a script sends the form
+  await site.asked('/held');
+  await page.goto('/fine');
+});
+
+test('sends to /server-error by itself', async ({ page }) => void (await page.request.post('/server-error')));
+test('sends to /form by itself, which is the form again', async ({ page }) => void (await page.request.post('/form')));
+test('sends to /server-error by itself and looks', async ({ page }) => {
+  expect((await page.request.post('/server-error')).status()).toBe(500);
 });
 
 test.describe('with a page of a worker fixture', () => {

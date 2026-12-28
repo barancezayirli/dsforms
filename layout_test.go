@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -79,11 +80,13 @@ var forTests = []string{"internal/astcheck", "internal/dbfail", "internal/dirsta
 
 // importsForTests names each Go file under base that is no test and imports a
 // package of forTests, under whatever name. The Stripe of the browser tests is a program of
-// its own, and since it is a main no other one can import it.
+// its own, and since it is a main no other one can import it. Those packages may use each other:
+// none of them can be linked in without a file that is named here.
 func importsForTests(t *testing.T, base string) []string {
 	t.Helper()
 	return slices.DeleteFunc(whoImports(t, base, forTests), func(one string) bool {
-		return one == "e2e/support/stripe/main.go imports internal/stripepay/stripetest"
+		file, _, _ := strings.Cut(one, " ")
+		return one == "e2e/support/stripe/main.go imports internal/stripepay/stripetest" || slices.Contains(forTests, path.Dir(file))
 	})
 }
 
@@ -164,12 +167,14 @@ func TestTheImportCheckFindsEachFileThatIsNoTest(t *testing.T) { // GRD-R2
 		"internal/b/b.go":             "package b\n\nimport _ `example.com/x/internal/astcheck`\n",
 		"internal/c/c.go":             "package c\n\nimport \"example.com/x/internal/oldnames\"\n\n// " + old + "\n",
 		"internal/oldname/oldname.go": "package oldname\n\nimport \"fmt\"\n",
+		"internal/dbfail/dbfail.go":   "package dbfail\n\nimport " + old + "\n",
+		"internal/dbfail/more/a.go":   "package more\n\nimport " + old + "\n",
 		".claude/tool/tool.go":        "package main\n\nimport " + old + "\n",
 		"internal/c/testdata/data.go": "package data\n\nimport " + old + "\n",
 		"planning/progress/same.go":   "package main\n\nimport " + old + "\n",
 		"e2e/support/stripe/main.go":  "package main\n\nimport (\n\t\"example.com/x/internal/stripepay/stripetest\"\n\t" + old + "\n)\n",
 	}
-	want := []string{"e2e/support/stripe/main.go imports internal/oldname", "internal/a/a.go imports internal/oldname", "internal/b/b.go imports internal/astcheck", "main.go imports internal/oldname"}
+	want := []string{"e2e/support/stripe/main.go imports internal/oldname", "internal/a/a.go imports internal/oldname", "internal/b/b.go imports internal/astcheck", "internal/dbfail/more/a.go imports internal/oldname", "main.go imports internal/oldname"}
 	// T15-V4: each of them, written out here so that the list can't lose one.
 	for _, pkg := range []string{"astcheck", "dbfail", "dirstate", "leadsto", "oldname", "ownprocess", "postbox", "stripepay/stripetest"} {
 		files["internal/z/"+pkg+".go"] = "package z\n\nimport \"example.com/x/internal/" + pkg + "\"\n"

@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/astcheck"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
@@ -35,6 +36,7 @@ func submitTo(t *testing.T, h *SubmitHandler, formID string, fields map[string]s
 	r := chi.NewRouter()
 	r.Post("/f/{formID}", h.Handle)
 	r.ServeHTTP(rr, req)
+	astcheck.Seen(t, 0, "a message", wentWrong(rr.Code, ""))
 	return rr
 }
 

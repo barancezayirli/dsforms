@@ -28,6 +28,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/astcheck"
 )
 
 // Key and Secret are what a Stripe of the tests is asked with, and what it signs its news with.
@@ -332,7 +334,8 @@ func (s *Stripe) Bought(organization string, with Card, prices ...string) (custo
 
 // Does is one request of somebody who works in Stripe itself, or of a customer at Link: a
 // product is changed, a payment paid back, a subscription ended. No trouble meets it, and
-// it isn't among what was Asked. It gives the answer, which has "error" where it was refused.
+// it isn't among what was Asked. It gives the answer, which has "error" where it was refused: a test
+// that doesn't look at that fails.
 func (s *Stripe) Does(method, where string, form ...string) map[string]any {
 	s.t.Helper()
 	if len(form)%2 != 0 {
@@ -348,6 +351,9 @@ func (s *Stripe) Does(method, where string, form ...string) map[string]any {
 	var out map[string]any
 	if err := json.Unmarshal(body, &out); err != nil {
 		s.t.Fatal(err)
+	}
+	if refused, is := out["error"].(obj); is {
+		astcheck.Seen(s.t, 0, method+" "+where, "is refused: "+text(refused["message"]))
 	}
 	return out
 }
