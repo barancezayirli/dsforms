@@ -229,7 +229,7 @@ func (b *Background) giveBackLate(ctx context.Context, organization string, kept
 		return err
 	}
 	if closing != nil {
-		if err := b.leaveToRunner(organization, kept.Subscription, theBill, billLeftOpen); err != nil {
+		if err := b.leaveBill(organization, ended, billLeftOpen); err != nil {
 			return err
 		}
 	}
@@ -244,6 +244,16 @@ type gaveBack struct {
 	took bool      // something was taken since
 	back pay.Money // and so much of it is back on the card
 	left []string  // the invoices of which Stripe refuses some for good
+}
+
+// leaveBill tells whoever runs the service that what s still owes could not be closed, by the id
+// of its open invoice.
+func (b *Background) leaveBill(organization string, s pay.Subscription, what string) error {
+	thing := theBill
+	if s.Open != nil {
+		thing += "/" + s.Open.ID
+	}
+	return b.leaveToRunner(organization, s.ID, thing, what)
 }
 
 // leaveMoney notes of each of these invoices that not all of it went back, and what to say of it,
@@ -314,7 +324,11 @@ func (b *Background) endPaidBack(ctx context.Context, organization, subscription
 	}
 	err := b.endUnpaid(ctx, subscription)
 	if refused(err) {
-		if err = b.leaveToRunner(organization, subscription, theBill, paidBackLeftOpen); err == nil {
+		s, read := b.o.Till.Subscription(ctx, subscription) // for the id of what stays open
+		if read != nil {
+			return read
+		}
+		if err = b.leaveBill(organization, s, paidBackLeftOpen); err == nil {
 			err = b.o.Main.NoteWarned(endRefused + subscription)
 		}
 	}
