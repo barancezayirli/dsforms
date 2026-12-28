@@ -433,7 +433,7 @@ func (s *Stripe) linesOf(waited []obj) (lines []obj) {
 func (s *Stripe) waits(sub obj, lines []obj) {
 	for _, one := range lines {
 		of := one["parent"].(obj)["subscription_item_details"].(obj)
-		s.make("ii", "invoiceitem", obj{"amount": one["amount"], "currency": one["currency"], "customer": sub["customer"], "date": s.unix(), "description": one["description"], "invoice": nil, "period": one["period"], "pricing": one["pricing"], "proration": true, "quantity": int64(1), "_subscription": sub["id"],
+		s.make("ii", "invoiceitem", obj{"amount": one["amount"], "currency": one["currency"], "customer": sub["customer"], "date": s.unix(), "description": one["description"], "invoice": nil, "period": one["period"], "pricing": one["pricing"], "proration": true, "proration_details": one["_credits"], "quantity": int64(1), "_subscription": sub["id"],
 			"parent": obj{"type": "subscription_details", "subscription_details": obj{"subscription": sub["id"], "subscription_item": of["subscription_item"]}}})
 	}
 }

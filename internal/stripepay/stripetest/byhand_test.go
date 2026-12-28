@@ -1208,6 +1208,7 @@ func TestAnOlderRequestIsUndoneAsAWhole(t *testing.T) { // PAY-AC13, PAY-AC29, P
 		customer, sub := s.Bought("org-a", Good, small)
 		item := s.Does("GET", "subscriptions/"+sub)["items"].(map[string]any)["data"].([]any)[0].(map[string]any)["id"].(string)
 		older := begins.Add(10 * 24 * time.Hour)
+		updated := older.Add(5 * time.Minute)
 		buys := func(price string, from time.Time) {
 			t.Helper()
 			if said := s.Does("POST", "subscriptions/"+sub, "items[0][id]", item, "items[0][price]", price, "proration_behavior", "always_invoice",
@@ -1215,13 +1216,20 @@ func TestAnOlderRequestIsUndoneAsAWhole(t *testing.T) { // PAY-AC13, PAY-AC29, P
 				t.Fatalf("it is refused: %v", said["error"])
 			}
 		}
-		putsBack := func(price string, want ...float64) {
+		// Each line with the seconds of the month that it is for. All of them are dated at the update.
+		putsBack := func(price string, want ...string) {
 			t.Helper()
 			s.Does("POST", "subscriptions/"+sub, "items[0][id]", item, "items[0][price]", price, "proration_behavior", "create_prorations", "proration_date", fmt.Sprint(begins.Unix()))
-			var loose []float64
-			for _, one := range s.Does("GET", "invoiceitems", "customer", customer, "pending", "true")["data"].([]any) {
-				loose = append(loose, one.(map[string]any)["amount"].(float64))
-				s.Does("DELETE", "invoiceitems/"+one.(map[string]any)["id"].(string))
+			var loose []string
+			for _, row := range s.Does("GET", "invoiceitems", "customer", customer, "pending", "true")["data"].([]any) {
+				one := row.(map[string]any)
+				over := one["period"].(map[string]any)
+				at := func(when string) float64 { return over[when].(float64) - float64(begins.Unix()) }
+				loose = append(loose, fmt.Sprintf("%v, %.0f to %.0f", one["amount"], at("start"), at("end")))
+				if one["date"] != float64(updated.Unix()) {
+					t.Errorf("the line %v is dated %v, want %d", one["amount"], one["date"], updated.Unix())
+				}
+				s.Does("DELETE", "invoiceitems/"+one["id"].(string))
 			}
 			slices.Sort(loose)
 			if !slices.Equal(loose, want) {
@@ -1242,15 +1250,15 @@ func TestAnOlderRequestIsUndoneAsAWhole(t *testing.T) { // PAY-AC13, PAY-AC29, P
 		}
 		buys(big, older)
 		has("after the older one", -64418)
-		s.Advance(older.Add(5 * time.Minute))
-		putsBack(huge, -2642, -355, 99000)
+		s.Advance(updated)
+		putsBack(huge, "-2642, 864000 to 2678400", "-355, 0 to 864000", "99000, 0 to 2678400")
 		has("with the price put back", -64418)
 		s.Does("POST", "customers/"+customer+"/balance_transactions", "amount", "64418", "currency", "usd")
 		has("with the credit taken", 0)
 		april := 99000.0
 		if paidBack {
 			s.Does("POST", "refunds", "payment_intent", charge["payment_intent"].(string))
-			putsBack(small, -99000, 1100)
+			putsBack(small, "-99000, 0 to 2678400", "1100, 0 to 2678400")
 			has("paid back", 0)
 			april = 1100
 		}

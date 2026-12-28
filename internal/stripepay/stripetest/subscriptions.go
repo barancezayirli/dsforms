@@ -49,6 +49,7 @@ func (r request) change(sub obj, under string) (rows, lines []obj, no *refusal) 
 			rows = slices.Delete(slices.Clone(rows), n, n+1)
 			if was, _ := gone["price"].(obj); !quiet {
 				line := s.line(sub, gone, was, -unused(gone, at, end), true, at, end)
+				credits(line, gone, at, end) // as with a price that is replaced: of an item that goes the days were not looked at
 				line["description"] = "Unused time on " + s.called(was) + " after " + at.Format("02 Jan 2006")
 				lines = append(lines, line)
 			}
@@ -111,19 +112,16 @@ func (r request) change(sub obj, under string) (rows, lines []obj, no *refusal) 
 		if quiet {
 			continue
 		}
-		// From a day before what was there last: also what is left of the ones before that, from that day on. An invoice
-		// has a line for each of them first, also over 0 cents, for the time until the next one was there, and the line of
-		// the last one begins with it and names its invoice (tried on 2026-12-28). Which days a line has that only waits
-		// was not tried, and 0 cents were not among those.
+		// From a day before what was there last: also what is left of the ones before that, from that day on. There is a
+		// line for each of them first, for the time until the next one was there. An invoice has it also over 0 cents, and
+		// of those that wait there was none (tried on 2026-12-28).
 		billed := r.get(named("proration_behavior")) == "always_invoice"
 		var before []obj
 		for _, one := range former(rows[n]) {
 			from := time.Unix(whole(one["from"]), 0)
 			if cents := unused(one, at, end) - unused(one, from, end); at.Before(from) && (cents != 0 || billed) {
 				more(next, -cents, "Unused", one["price"].(obj))
-				if billed {
-					lines[len(lines)-1]["period"] = obj{"start": max(at.Unix(), paidFrom(one)), "end": from.Unix()}
-				}
+				credits(lines[len(lines)-1], one, at, from)
 			}
 			before = append(before, obj{"_paid": one["_paid"], "price": one["price"], "from": min(whole(one["from"]), at.Unix())})
 		}
@@ -132,11 +130,7 @@ func (r request) change(sub obj, under string) (rows, lines []obj, no *refusal) 
 		}
 		next["_former"] = before
 		more(next, -unused(next, at, end), "Unused", was)
-		if begins := paidFrom(next); billed && at.Unix() < begins {
-			line := lines[len(lines)-1]
-			line["period"] = obj{"start": begins, "end": end.Unix()}
-			line["parent"].(obj)["subscription_item_details"].(obj)["proration_details"] = obj{"credited_items": obj{"invoice": next["_paid"].(obj)["_invoice"]}}
-		}
+		credits(lines[len(lines)-1], next, at, end)
 		more(next, costs(price), "Remaining", price)
 		next["_paid"] = lines[len(lines)-1]
 	}
@@ -150,11 +144,19 @@ func former(row obj) []obj {
 	return all
 }
 
-// paidFrom is the first moment that was paid for a row, 0 where nothing was.
-func paidFrom(row obj) int64 {
-	line, _ := row["_paid"].(obj)
-	over, _ := line["period"].(obj)
-	return whole(over["start"])
+// credits has a line of unused time begin no sooner than what was paid for the row did. Then it names the invoice that it was
+// paid with, as each line does that waits (tried on 2026-12-28). On any other invoice there is no such name (recorded).
+func credits(line, row obj, at, until time.Time) {
+	paid, _ := row["_paid"].(obj)
+	over, _ := paid["period"].(obj)
+	line["period"] = obj{"start": max(at.Unix(), whole(over["start"])), "end": until.Unix()}
+	if paid["_invoice"] == nil {
+		return
+	}
+	line["_credits"] = obj{"credited_items": obj{"invoice": paid["_invoice"]}}
+	if at.Unix() < whole(over["start"]) {
+		line["parent"].(obj)["subscription_item_details"].(obj)["proration_details"] = line["_credits"]
+	}
 }
 
 // unused is the part of what was paid for a row that is still to come. It is of the sum that
