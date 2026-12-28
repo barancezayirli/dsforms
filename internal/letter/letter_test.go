@@ -37,7 +37,8 @@ func render(t *testing.T, l letter.Letter) postbox.Email {
 
 // filled is a letter with something in every field there is, also in one that is
 // added later: say gives the words of the nth. Every list has two of its kind.
-// It returns how many there are, without the two addresses.
+// It returns how many there are, without the two addresses. The one to leave a
+// waitlist by is no words, and has its tests in leave_test.go.
 func filled(say func(n int) string) (letter.Letter, int) {
 	var l letter.Letter
 	n := 0
@@ -64,8 +65,8 @@ func filled(say func(n int) string) (letter.Letter, int) {
 		}
 	}
 	fill(reflect.ValueOf(&l).Elem())
-	l.Button.URL, l.FootLink.URL = button, change
-	return l, n - 2
+	l.Button.URL, l.FootLink.URL, l.Leave = button, change, ""
+	return l, n - 3
 }
 
 var marker = regexp.MustCompile(`word\d{3}`)

@@ -28,6 +28,7 @@ type Letter struct {
 	After     string // the quiet lines under the button
 	Foot      string // below the card
 	FootLink  *Link  // after the foot
+	Leave     string // the whole address at which its reader leaves a waitlist, after all else; "" in any other email
 
 	Mark   bool // the Brand is the product's own name, and has its mark beside it
 	Quoted bool // the body is what somebody else wrote, and is set apart in a box
