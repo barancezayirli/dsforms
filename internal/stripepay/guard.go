@@ -107,6 +107,9 @@ func failed(ctx context.Context, what string, err error) error {
 	if errors.As(err, &said) {
 		if said.HTTPStatusCode == http.StatusBadRequest && said.Type == stripe.ErrorTypeInvalidRequest {
 			kind := pay.ErrRequest
+			if said.Code == "" && said.Param == "" {
+				kind = fmt.Errorf("%w: %w", pay.ErrRequest, pay.ErrNotSold)
+			}
 			if said.Code == stripe.ErrorCodeResourceMissing { // something beside is gone, not our fault
 				kind = fmt.Errorf("%w: %w", pay.ErrAway, pay.ErrBeside)
 			}
@@ -217,11 +220,17 @@ func stale(err error) bool {
 	if !errors.As(err, &e) {
 		return errors.Is(err, errStale)
 	}
-	return e.Type == stripe.ErrorTypeIdempotency || e.HTTPStatusCode >= 500 && repeated(e.LastResponse)
+	// A refusal that is repeated says nothing of what is there by now.
+	return e.Type == stripe.ErrorTypeIdempotency || (e.HTTPStatusCode >= 500 || refusal(e)) && repeated(e.LastResponse)
+}
+
+// refusal says whether Stripe says that the request itself is wrong: nothing was made.
+func refusal(e *stripe.Error) bool {
+	return e.HTTPStatusCode == http.StatusBadRequest && e.Type == stripe.ErrorTypeInvalidRequest
 }
 
 // keys is how many keys are made of one, for what Stripe keeps.
-const keys = 3
+const keys = 8
 
 // eachKey has do look and ask with a key made of this one, and once more with another where
 // Stripe only repeats itself. A failure that is new is never asked again here: whether it was

@@ -341,7 +341,7 @@ They go to `CONTACT_EMAIL`, each once. Every organization is named by its id, wh
 | Subject | What to do |
 |---|---|
 | Something to mend in Stripe | Mend the product it names; `formward plan check` says whether it is right |
-| Stripe opens no payment page | Give each product it names a tax code that Managed Payments takes, or see in the log what else Stripe refuses |
+| Stripe doesn't sell a product | Give each product it names a tax code that Managed Payments takes, or see in the log what else Stripe refuses |
 | Stripe's list couldn't be read for a week | See that Stripe can be reached and that `STRIPE_KEY` is right; the log says what is wrong |
 | Stripe says that it has no such subscription | See that `STRIPE_KEY` is of the right account |
 | Subscriptions of organizations that are not there | Start the service on the right data folder; cancel in Stripe what has no organization any more |

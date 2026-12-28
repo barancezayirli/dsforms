@@ -1,6 +1,7 @@
 package hosted
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log"
@@ -485,7 +486,38 @@ func productsOf(c choice) (ids, names []string) {
 // chosen, once for each of its products until a page opens for it again. It can't be read from a
 // product why: a tax code that Managed Payments doesn't take is one reason.
 func (b *Background) pageRefused(c choice) {
-	ids, names := productsOf(c)
+	b.tellRefused(productsOf(c))
+}
+
+// notSold is the same for a change of what is paid already: of what was wanted beside what there
+// is. What is sold is read again first, which finds a product without a tax code.
+func (b *Background) notSold(ctx context.Context, has, want []pay.Price) {
+	if err := b.readAgain(ctx); err != nil {
+		log.Printf("Stripe: after a refusal: %v", err)
+	}
+	plans, extras, err := b.o.Main.OnSale()
+	if err != nil {
+		log.Printf("Stripe: after a refusal: %v", err)
+		return
+	}
+	named := map[string]string{}
+	for _, one := range plans {
+		named[one.Product] = one.Name
+	}
+	for _, one := range extras {
+		named[one.Product] = one.Name
+	}
+	var ids, names []string
+	for _, one := range want {
+		if !hasProduct(has, one.Product) {
+			ids, names = append(ids, one.Product), append(names, cmp.Or(named[one.Product], one.Product))
+		}
+	}
+	b.tellRefused(ids, names)
+}
+
+// tellRefused writes once of each of these products, beside whoever asked.
+func (b *Background) tellRefused(ids, names []string) {
 	b.o.Work.Go("", func() {
 		b.till.turn <- struct{}{}
 		untaxed := b.till.untaxed
@@ -518,8 +550,8 @@ func (b *Background) pageOpened(c choice) {
 const refusedPageKind = "page refused/"
 
 func refusedPageEmail(products []string) email {
-	return written("Stripe opens no payment page", "Stripe opens no payment page",
-		"Stripe refuses to open a payment page for what somebody chose, and asking again doesn't help. Look at the tax code of the products in Stripe: it has to be one that Managed Payments takes.",
+	return written("Stripe doesn't sell a product", "Stripe doesn't sell a product",
+		"Stripe refuses to sell what somebody chose, and asking again doesn't help. Look at the tax code of the products in Stripe: it has to be one that Managed Payments takes.",
 		"", "", "The products are these: "+sender.OneLine(strings.Join(products, ", "), sender.BreaksOrTurns))
 }
 

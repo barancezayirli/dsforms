@@ -489,6 +489,19 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 	if refused {
 		log.Printf("organization %s: the change that was chosen: %v", organization, err)
 	}
+	// What Stripe doesn't sell isn't waited for. What was noted before was taken back to note
+	// it, so that is written down as owed first: a stop at any step goes on with it.
+	if errors.Is(err, pay.ErrNotSold) && change.Kind == service.ChangeLess && !turned {
+		b.notSold(ctx, sub.Prices, want)
+		if change.Before == nil {
+			return over()
+		}
+		change.Kind, change.Page, change.After, change.CopiedAt = service.ChangeOwed, "", change.Before, time.Time{}
+		if err := b.o.Main.KeepPaidChange(organization, change); err != nil {
+			return wrote, err
+		}
+		return b.finishOne(ctx, organization, kept, change, taken)
+	}
 	if back && want != nil && (refused || wrote) {
 		taken := !refused
 		if taken {

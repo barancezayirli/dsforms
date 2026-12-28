@@ -124,13 +124,22 @@ func (c *Client) ChangeLater(ctx context.Context, key, subscription string, pric
 		}
 		params := &stripe.SubscriptionScheduleUpdateParams{EndBehavior: stripe.String("release"), Phases: []*stripe.SubscriptionScheduleUpdatePhaseParams{this, then}}
 		keyed(&params.Params, key+"/phases")
-		return inTurn(ctx, func() error {
+		err = inTurn(ctx, func() error {
 			made, err := c.sc.V1SubscriptionSchedules.Update(ctx, k.ID, params)
 			if err == nil && repeated(made.LastResponse) {
 				return errStale
 			}
 			return err
 		})
+		// A schedule that notes nothing is not left behind by a refusal. The end that may have
+		// been noted was taken back before it was made, so letting it go takes nothing away.
+		var said *stripe.Error
+		if note, _ := noted(s); note == nil && errors.As(err, &said) && refusal(said) {
+			if _, let := c.sc.V1SubscriptionSchedules.Release(ctx, k.ID, nil); let != nil {
+				return let
+			}
+		}
+		return err
 	})
 	if err != nil {
 		return failed(ctx, "noting the change", err)
