@@ -73,6 +73,9 @@ func (r request) change(sub obj, under string) (rows, lines []obj, no *refusal) 
 			}
 			return nil, nil, no
 		}
+		if !slices.ContainsFunc(rows, is) {
+			s.onlyTaxed(price)
+		}
 		if row["id"] == "" {
 			added := s.item(sub, row["price"])
 			rows = append(rows, added)
@@ -424,6 +427,9 @@ func changeSchedule(r request) (any, *refusal) {
 			if no != nil {
 				no.status = 400
 				return nil, no
+			}
+			if !slices.ContainsFunc(items(sub), func(o obj) bool { return o["price"].(obj)["id"] == price["id"] }) {
+				s.onlyTaxed(price)
 			}
 			now = append(now, obj{"price": price["id"], "quantity": int64(1)})
 		}

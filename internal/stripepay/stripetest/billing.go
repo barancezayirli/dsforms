@@ -17,7 +17,7 @@ func init() { // the routes ask for what asks for them
 		"GET products":                          {"active", func(r request) (any, *refusal) { return r.lists("product", "products", "active") }},
 		"GET products/*":                        byID("product", "product"),
 		"POST products":                         {"name tax_code metadata", makeProduct},
-		"POST products/*":                       {"name active metadata", changes("product", "product")},
+		"POST products/*":                       {"name active tax_code metadata", changes("product", "product")},
 		"GET prices":                            byList("price", "prices", "active product"),
 		"GET prices/*":                          byID("price", "price"),
 		"POST prices":                           {"product currency unit_amount unit_amount_decimal billing_scheme tiers_mode tiers[][up_to] tiers[][unit_amount] transform_quantity[divide_by] transform_quantity[round] recurring[interval] recurring[interval_count] recurring[usage_type] recurring[meter] tax_behavior metadata", makePrice},
