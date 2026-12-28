@@ -201,7 +201,6 @@ func methods() map[string]dbfail.Method[*world] {
 		},
 		"DeleteFilterRule": func(w *world) error { return second(w.DeleteFilterRule(w.rule)) },
 		"CreateForm":       func(w *world) error { return w.CreateForm(Form{ID: "f3", Name: "New"}) },
-		"UpdateForm":       func(w *world) error { return w.UpdateForm(Form{ID: "f1", Name: "Renamed"}) },
 		"SaveFields":       func(w *world) error { return w.SaveFields("f1", chosenAnew, "zz-trap") },
 		"SaveBasics":       func(w *world) error { return w.SaveBasics("f1", "Renamed", "bea@example.com") },
 		"SaveStrictness":   func(w *world) error { return w.SaveStrictness("f1", 4) },

@@ -144,7 +144,7 @@ func withForms(t *testing.T, more ...func(*hostedDeps)) *hosted {
 		f, err := s.GetForm("zz-acme-f")
 		if err == nil {
 			f.EmailTo, f.WebhookURL, f.WebhookFormat = notifies, chatAddress, "slack"
-			err = s.UpdateForm(f)
+			err = updateForm(s, f)
 		}
 		if err != nil {
 			t.Fatal(err)

@@ -521,7 +521,7 @@ func TestSettingsAreNeverSaidToBeSavedWhenTheyAreNot(t *testing.T) { // GRD-AC26
 				if a.to == "" { // what was refused may be read beside the save, which then went well and says so
 					t.Fatalf("GRD-AC26 %s: it was saved, and the answer is %d: %+v", where, a.status, f)
 				}
-				if err := s.UpdateForm(before); err != nil {
+				if err := updateForm(s, before); err != nil {
 					t.Fatal(err)
 				}
 				return
@@ -541,7 +541,7 @@ func TestSettingsAreNeverSaidToBeSavedWhenTheyAreNot(t *testing.T) { // GRD-AC26
 		})
 		// The last time none was refused, and it was saved.
 		q.Unwatched(func() {
-			if err := s.UpdateForm(before); err != nil {
+			if err := updateForm(s, before); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -721,4 +721,10 @@ func TestTheNamesOfFormsAreShownAsTyped(t *testing.T) { // GRD-AC19, GRD-AC26
 			}
 		}
 	}
+}
+
+// updateForm saves what a test says of a form, section by section, as its pages do.
+func updateForm(s *store.Store, f store.Form) error {
+	return errors.Join(s.SaveBasics(f.ID, f.Name, f.EmailTo), s.SaveStrictness(f.ID, f.SpamThreshold),
+		s.SaveAfterSubmit(f.ID, f.Redirect, f.WebhookURL, f.WebhookFormat))
 }

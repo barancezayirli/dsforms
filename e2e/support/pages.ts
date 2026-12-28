@@ -270,6 +270,10 @@ export const states: State[] = [
     await accepts([['w'.repeat(60), 'text', true]])(at);
     await says(at.page, /last message/i);
   } },
+  { name: 'form fields, the list can\'t be read', template: 'form_edit.html', path: (d) => `/admin/forms/${d.form.id}/fields`, data: 'own', act: async (at) => {
+    await breaks('form_fields')(at);
+    await says(at.page, "The fields can't be read right now.");
+  } },
   { name: 'form connect, with chosen fields', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
     await accepts(someFields)(at);
     await at.page.goto(`/admin/forms/${at.d.form.id}/connect`);

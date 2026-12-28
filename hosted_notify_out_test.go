@@ -211,7 +211,7 @@ func (w *writesTo) namesOn(form, address string) {
 		f, err := s.GetForm(form)
 		if err == nil {
 			f.EmailTo = address
-			err = s.UpdateForm(f)
+			err = updateForm(s, f)
 		}
 		if err != nil {
 			w.t.Fatal(err)

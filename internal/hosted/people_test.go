@@ -302,7 +302,7 @@ func TestTheFormsStopWritingToWhoeverIsOut(t *testing.T) { // ORG-AC14
 	settles("at the next round", stopped)
 
 	// An address that somebody puts there again on purpose stays: she is out, and it was done.
-	must(s.UpdateForm(store.Form{ID: "none", Name: "none", EmailTo: "mia@people.example"}))
+	must(s.SaveBasics("none", "none", "mia@people.example"))
 	settles("a round later", "adas=ada@people.example hers= none=mia@people.example too=")
 
 	if err := main.Close(); err != nil {

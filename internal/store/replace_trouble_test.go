@@ -18,7 +18,7 @@ import (
 func filled(t *testing.T, name string) (*Store, string) {
 	t.Helper()
 	b, path := inFile(t)
-	b.must(b.UpdateForm(Form{ID: "f1", Name: name, EmailTo: "gone@example.com"}))
+	b.must(b.SaveBasics("f1", name, "gone@example.com"))
 	b.comes("m-"+name, 100)
 	b.spam("h-"+name, 100)
 	b.joins("p-"+name, 100)

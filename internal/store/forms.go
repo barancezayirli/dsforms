@@ -155,19 +155,6 @@ func (a *address) Scan(src any) error {
 	return nil
 }
 
-// UpdateForm updates a form's fields.
-// Returns ErrNotFound if no form with the given ID exists.
-func (s *Store) UpdateForm(f Form) error {
-	res, err := s.conn().Exec(
-		"UPDATE forms SET name = ?, email_to = ?, redirect = ?, webhook_url = ?, webhook_format = ?, spam_threshold = ? WHERE id = ?",
-		f.Name, sender.WithoutDot(f.EmailTo), f.Redirect, f.WebhookURL, f.WebhookFormat, f.SpamThreshold, f.ID,
-	)
-	if err := dbconn.Reached(res, err, ErrNotFound); err != nil {
-		return fmt.Errorf("update form: %w", err)
-	}
-	return nil
-}
-
 // DeleteForm deletes a form and its submissions.
 // Returns ErrNotFound if no form with the given ID exists.
 func (s *Store) DeleteForm(id string) error {

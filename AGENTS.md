@@ -684,7 +684,12 @@ classes (`card`, `list`, `btn`, `tag`, `message`, `side-panel`, `bar`, `tabs`, `
 `lines`)
 and the layout classes `stack`, `cluster` and `split`. When two things could be
 one part, they are one. A screen that needs a part that is not there is a design
-question, not a new class.
+question, not a new class. A list that a person puts in order is a `lines
+lines-sorted` with its buttons in the page (`forms_sorted.go`, `static/sorted.js`): it works by
+keyboard and without a script, and the script adds dragging.
+
+**A form's settings are sections** (`handler.FormSections`), each with its own
+address and its own save, which writes its own columns alone.
 
 `static/app.css` has four sections, in this order: **Tokens** (the only place a
 colour is written; light and dark follow `prefers-color-scheme`), **Layout**,

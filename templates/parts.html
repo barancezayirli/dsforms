@@ -129,19 +129,21 @@
 
 {{/* code: something to copy. Text, a line or a block of them; or, for the form
      to paste into a site, Path (with BaseURL and Redirect) in its place, Signup
-     for a waitlist's, and Unread when what it is made of can't be read. ID and
+     for a waitlist's, Fields (each Name, Label, Type, Required and Long) for a form
+     that accepts only those, Trap, the name of its trap, and Unread when what it is made of can't be read. ID and
      Copy, for a button named Copy that copies it. The keyboard can reach the
      box, to scroll what is too wide. */}}
 {{define "code"}}
 {{if .Unread}}<p class="muted">The code can't be shown right now.</p>{{else}}
 <div class="code-row">
   <pre class="code" dir="auto" {{with .ID}}id="{{.}}"{{end}} tabindex="0">{{if .Path}}&lt;form method="POST" action="{{inPasted .BaseURL}}{{inPasted .Path}}"&gt;
-{{if .Signup}}  &lt;input type="email" name="email" required&gt;{{else}}  &lt;input type="text"  name="name"    required&gt;
+{{if .Signup}}  &lt;input type="email" name="email" required&gt;{{else if .Fields}}{{range $i, $f := .Fields}}{{if $i}}
+{{end}}  &lt;label&gt;{{inPasted .Label}} {{if .Long}}&lt;textarea name="{{inPasted .Name}}"{{if .Required}} required{{end}}&gt;&lt;/textarea&gt;{{else}}&lt;input type="{{.Type}}" name="{{inPasted .Name}}"{{if .Required}} required{{end}}&gt;{{end}}&lt;/label&gt;{{end}}{{else}}  &lt;input type="text"  name="name"    required&gt;
   &lt;input type="email" name="email"   required&gt;
   &lt;textarea name="message" required&gt;&lt;/textarea&gt;{{end}}
 
-  &lt;!-- left empty by people, filled by bots --&gt;
-  &lt;input type="text" name="_honeypot" style="display:none" tabindex="-1"&gt;
+  &lt;!-- people leave this empty, bots fill it --&gt;
+  &lt;input type="text" name="{{with .Trap}}{{inPasted .}}{{else}}_honeypot{{end}}" style="display:none" tabindex="-1"&gt;
 {{if .Redirect}}  &lt;input type="hidden" name="_redirect" value="{{inPasted .Redirect}}"&gt;
 {{end}}
   &lt;button type="submit"&gt;{{if .Signup}}Join{{else}}Send{{end}}&lt;/button&gt;

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -42,7 +43,11 @@ type AdminStore interface {
 	PerFormStats(forms access.FormScope) ([]store.FormStats, error)
 	SubmissionsPerFormPerDay(days int) (map[string][]int, error)
 	UnreadCount(formID string) (int, error)
-	UpdateForm(f store.Form) error
+	SaveBasics(form, name, emailTo string) error
+	SaveStrictness(form string, threshold int) error
+	SaveAfterSubmit(form, redirect, webhookURL, webhookFormat string) error
+	FieldRules(form string) (fields.Rules, error)
+	SaveFields(form string, rules fields.Rules, trap string) error
 }
 
 // AdminHandler handles admin dashboard and forms management pages.
