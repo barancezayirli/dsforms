@@ -24,7 +24,7 @@ type Missing struct {
 	Owed         pay.Money // what the open invoice is over
 	Tried        string    // the card that the bank was last asked with
 	Refused      pay.Card  // the one that it last said no to
-	RefusedAt    time.Time // when it first did so, zero where that is the card of Since
+	RefusedAt    time.Time // when it first did so, zero where it was known with Since
 	Seventh      bool      // the try of the seventh day is done
 	Ending       bool      // it is being ended for want of it
 }
@@ -38,9 +38,14 @@ func WayKey(method string, c pay.Card) string {
 	return c.Kind + "/" + c.Brand + "/" + c.Last4
 }
 
-// anotherRefused says, over the row as it was, that there was a refused card and that the one
-// given is another one.
-const anotherRefused = "refused_kind <> '' AND (refused_kind, refused_brand, refused_last4) <> (?, ?, ?)"
+// anotherRefused says, over the row as it was, that the card given is another than the one that
+// was refused, or that none was.
+const anotherRefused = "(refused_kind, refused_brand, refused_last4) <> (?, ?, ?)"
+
+// refusedOf is what refused_of holds of a moment since and a card.
+func refusedOf(since, kind, brand, last4 string) string {
+	return since + " || '|' || " + kind + " || '/' || " + brand + " || '/' || " + last4
+}
 
 // keepMissing is the part of Settle that is about a payment that is missing. A new one, of
 // another moment, begins anew. One that is being ended is kept until what is left is done.
@@ -62,26 +67,34 @@ func keepMissing(tx *sql.Tx, organization string, s pay.Standing, now time.Time)
 	case s.Refused.Kind != "" || s.Confirm:
 		tried = WayKey(s.Method, s.Card)
 	}
+	at := s.RefusedAt // Stripe's, else when it is read
+	if at.IsZero() {
+		at = now
+	}
 	_, err := tx.Exec("INSERT INTO missing_payments (organization_id, subscription, since, invoice, disputed, confirm, method, tried, "+
 		"refused_kind, refused_brand, refused_last4, open_cents, open_currency) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (organization_id) DO UPDATE SET "+
 		"subscription = excluded.subscription, invoice = excluded.invoice, disputed = excluded.disputed, confirm = excluded.confirm, "+
 		"open_cents = excluded.open_cents, open_currency = excluded.open_currency, method = excluded.method, "+
 		"tried = IIF(since = excluded.since, tried, excluded.tried), "+
 		"refused_at = IIF(since <> excluded.since, 0, IIF(excluded.refused_kind <> '' AND "+anotherRefused+", ?, refused_at)), "+
+		"refused_of = IIF(since <> excluded.since, '', IIF(excluded.refused_kind <> '' AND "+anotherRefused+", "+
+		refusedOf("excluded.since", "excluded.refused_kind", "excluded.refused_brand", "excluded.refused_last4")+", refused_of)), "+
 		"refused_kind = IIF(excluded.refused_kind <> '' OR since <> excluded.since, excluded.refused_kind, refused_kind), "+
 		"refused_brand = IIF(excluded.refused_kind <> '' OR since <> excluded.since, excluded.refused_brand, refused_brand), "+
 		"refused_last4 = IIF(excluded.refused_kind <> '' OR since <> excluded.since, excluded.refused_last4, refused_last4), "+
 		"seventh = IIF(since = excluded.since, seventh, 0), ending = IIF(since = excluded.since, ending, 0), "+
 		"due = IIF(since = excluded.since, due, 0), since = excluded.since",
 		organization, s.Subscription, inNanos(s.Failed), s.Invoice, s.Disputed, s.Confirm, WayKey(s.Method, s.Card), tried, s.Refused.Kind, s.Refused.Brand, s.Refused.Last4,
-		s.Owed.Amount, s.Owed.Currency, s.Refused.Kind, s.Refused.Brand, s.Refused.Last4, inNanos(now))
+		s.Owed.Amount, s.Owed.Currency, s.Refused.Kind, s.Refused.Brand, s.Refused.Last4, inNanos(at),
+		s.Refused.Kind, s.Refused.Brand, s.Refused.Last4)
 	return err
 }
 
 // Missing is what is kept of a payment that is missing.
 func (m *Main) Missing(organization string) (p Missing, err error) {
 	var since, refusedAt int64
-	err = m.db.QueryRow("SELECT subscription, since, invoice, disputed, confirm, tried, refused_kind, refused_brand, refused_last4, refused_at, seventh, ending, open_cents, open_currency "+
+	err = m.db.QueryRow("SELECT subscription, since, invoice, disputed, confirm, tried, refused_kind, refused_brand, refused_last4, "+
+		"IIF(refused_of = "+refusedOf("since", "refused_kind", "refused_brand", "refused_last4")+", refused_at, 0), seventh, ending, open_cents, open_currency "+
 		"FROM missing_payments WHERE organization_id = ?", organization).Scan(&p.Subscription, &since, &p.Invoice, &p.Disputed, &p.Confirm,
 		&p.Tried, &p.Refused.Kind, &p.Refused.Brand, &p.Refused.Last4, &refusedAt, &p.Seventh, &p.Ending,
 		&p.Owed.Amount, &p.Owed.Currency)
@@ -135,8 +148,10 @@ func (m *Main) setMissing(organization, set string, args ...any) error {
 // done by it, and whether it said no, so that this is the card to name.
 func (m *Main) MissingTried(organization string, card pay.Card, seventh, refused bool) error {
 	return m.setMissing(organization, "tried = IIF(method = '', ?, method), seventh = ?, refused_at = IIF(? AND "+anotherRefused+", ?, refused_at), "+
+		"refused_of = IIF(? AND "+anotherRefused+", "+refusedOf("since", "?", "?", "?")+", refused_of), "+
 		"refused_kind = IIF(?, ?, refused_kind), refused_brand = IIF(?, ?, refused_brand), refused_last4 = IIF(?, ?, refused_last4)",
-		WayKey("", card), seventh, refused, card.Kind, card.Brand, card.Last4, inNanos(m.now()), refused, card.Kind, refused, card.Brand, refused, card.Last4)
+		WayKey("", card), seventh, refused, card.Kind, card.Brand, card.Last4, inNanos(m.now()),
+		refused, card.Kind, card.Brand, card.Last4, card.Kind, card.Brand, card.Last4, refused, card.Kind, refused, card.Brand, refused, card.Last4)
 }
 
 // MissingNext notes when it is to be looked at again.

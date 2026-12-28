@@ -373,7 +373,8 @@ CREATE TABLE IF NOT EXISTS limit_emails (
 -- A payment that is missing, while it is (missing.go). since is when it was first tried, or
 -- when a dispute began, and due when it is to be looked at again. tried is the card that the
 -- bank was last asked with, and refused_* the one that it last said no to. refused_at is when
--- it first did so to that one, where that is another card than at since, and else 0.
+-- it first did so to that one, where it wasn't known at first, and else 0. refused_of is the
+-- moment since and the card that refused_at is of: beside another it says nothing.
 CREATE TABLE IF NOT EXISTS missing_payments (
     organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
     subscription    TEXT NOT NULL,
@@ -389,6 +390,7 @@ CREATE TABLE IF NOT EXISTS missing_payments (
     refused_brand   TEXT NOT NULL,
     refused_last4   TEXT NOT NULL,
     refused_at      INTEGER NOT NULL DEFAULT 0,
+    refused_of      TEXT NOT NULL DEFAULT '',
     seventh         INTEGER NOT NULL DEFAULT 0, -- the try of the seventh day is done
     ending          INTEGER NOT NULL DEFAULT 0, -- it is being ended for want of it
     due             INTEGER NOT NULL DEFAULT 0
@@ -603,6 +605,7 @@ func migrate(tx *sql.Tx) error {
 		"ALTER TABLE extras ADD COLUMN on_sale INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE exports ADD COLUMN mail INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE missing_payments ADD COLUMN refused_at INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE missing_payments ADD COLUMN refused_of TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE changes ADD COLUMN later TEXT NOT NULL DEFAULT 'null'",
 		"ALTER TABLE changes ADD COLUMN next_from INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE changes ADD COLUMN subscription TEXT NOT NULL DEFAULT ''",

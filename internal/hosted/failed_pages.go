@@ -15,6 +15,7 @@ import (
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/roles"
+	"github.com/barancezayirli/formward/internal/service"
 )
 
 // A payment that is missing, as its owners see it (design E11, E32, E33): the notice on every
@@ -185,8 +186,8 @@ func (o *Organization) cameBack(w http.ResponseWriter, r *http.Request, mark str
 			return
 		}
 		// Another card than the one they left with was asked with, and the one there was refused.
-		if was, left := o.Behind.till.leftWith.LoadAndDelete(o.goer(r)); left && was != kept.Tried && kept.Refused == standing.Card {
-			o.back(w, r, fixPage(o.Root), "error", refusedAgain)
+		if at, left := o.Behind.till.leftWith.LoadAndDelete(o.goer(r)); left && at.(service.Missing).Tried != kept.Tried && kept.Refused == standing.Card {
+			o.back(w, r, fixPage(o.Root), "error", saidNoTo(at.(service.Missing)))
 			return
 		}
 		o.toFix(w, r)
@@ -286,8 +287,20 @@ func (o *Organization) fixData(w http.ResponseWriter, r *http.Request, standing 
 	return d, nil
 }
 
-// refusedAgain is said of a card that was tried once more and refused.
-const refusedAgain = "The bank said no again. Nothing was charged."
+// refusedCard is said of a card that was asked with and refused, and refusedAgain where one had
+// been refused before for the same payment.
+const (
+	refusedCard  = "The bank said no. Nothing was charged."
+	refusedAgain = "The bank said no again. Nothing was charged."
+)
+
+// saidNoTo says that a card was refused, after kept was as it was.
+func saidNoTo(kept service.Missing) string {
+	if kept.Refused.Kind == "" {
+		return refusedCard
+	}
+	return refusedAgain
+}
 
 // Press has the bank asked again with the card there is, or leads to where it is confirmed. One
 // press of a page asks once, however often it arrives.
@@ -321,11 +334,11 @@ func (o *Organization) Press(w http.ResponseWriter, r *http.Request) {
 		o.failed(w, r, err)
 		return
 	}
-	saidNo := false
+	no := "" // what is said where the bank refused
 	if !unsure {
 		// The look may have paid it, with a card that was changed meanwhile.
 		var page string
-		if page, saidNo, unsure, err = o.try(ctx, press.String()); err != nil {
+		if page, no, unsure, err = o.try(ctx, press.String()); err != nil {
 			o.Broke(w, err)
 			return
 		}
@@ -356,37 +369,40 @@ func (o *Organization) Press(w http.ResponseWriter, r *http.Request) {
 		o.paidAgain(w, r)
 	case unsure || looked != nil:
 		o.back(w, r, fixPage(o.Root), "error", outOfReach)
-	case saidNo:
-		o.back(w, r, fixPage(o.Root), "error", refusedAgain)
+	case no != "":
+		o.back(w, r, fixPage(o.Root), "error", no)
 	default:
 		o.toFix(w, r)
 	}
 }
 
 // try has the open payment tried once for a press, where one is still open. page is where it is
-// confirmed, saidNo that the bank refused it, and unsure that nothing is known of what became of
+// confirmed, no what is said where the bank refused it, and unsure that nothing is known of what became of
 // it. The organization's turn is held.
-func (o *Organization) try(ctx context.Context, press string) (page string, saidNo, unsure bool, err error) {
+func (o *Organization) try(ctx context.Context, press string) (page, no string, unsure bool, err error) {
 	kept, err := o.Main.Missing(o.ID)
 	if err != nil || kept.Invoice == "" {
-		return "", false, false, err
+		return "", "", false, err
 	}
 	standing, err := o.Main.Standing(o.ID)
 	if err != nil {
-		return "", false, false, err
+		return "", "", false, err
 	}
 	got, err := o.till().PayAgain(ctx, strings.Join([]string{"press", kept.Invoice, press}, "/"), kept.Invoice)
 	switch {
 	case errors.Is(err, pay.ErrNothingToPay):
-		return "", false, false, nil
+		return "", "", false, nil
 	case err != nil:
 		o.unanswered("trying the open payment", err)
-		return "", false, true, nil
+		return "", "", true, nil
 	case got.Outcome == pay.ToConfirm:
-		return got.Page, false, false, nil
+		return got.Page, "", false, nil
 	}
-	saidNo = got.Outcome == pay.Refused
-	return "", saidNo, false, o.Main.MissingTried(o.ID, standing.Card, kept.Seventh, saidNo)
+	refused := got.Outcome == pay.Refused
+	if refused {
+		no = saidNoTo(kept)
+	}
+	return "", no, false, o.Main.MissingTried(o.ID, standing.Card, kept.Seventh, refused)
 }
 
 // FixCard sends an owner to Stripe's page of the card, which leads back to the page that puts
@@ -412,7 +428,7 @@ func (o *Organization) FixCard(w http.ResponseWriter, r *http.Request) {
 		o.Broke(w, err)
 		return
 	}
-	o.Behind.till.leftWith.Store(o.goer(r), kept.Tried)
+	o.Behind.till.leftWith.Store(o.goer(r), kept)
 	back := strings.TrimRight(o.BaseURL, "/") + fixPage(o.Root) + "?" + cameFrom + "=" + strconv.FormatInt(standing.Failed.Unix(), 10)
 	url, err := o.cardPage(ctx, r, standing.Customer, back)
 	if r, ok = o.anew(w, r, roles.ChangePlan); !ok {

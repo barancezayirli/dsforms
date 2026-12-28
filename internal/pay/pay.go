@@ -257,6 +257,7 @@ type Invoice struct {
 	// of paying: of Subscription.Open alone, and zero where none was refused or it isn't known.
 	Refused       Card
 	RefusedMethod string
+	RefusedAt     time.Time // when the bank did so
 }
 
 // InvoiceState is how an invoice stands.

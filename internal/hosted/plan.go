@@ -16,8 +16,6 @@ import (
 // What stands for a number that can't be read.
 const unread = "—"
 
-// Plan is the plan's page: what an organization uses beside what its plan has, what its
-// exception changes, and what waits.
 // underPlan is the shell of a page under Plan: the header says where it is, and the tab what
 // the page itself is headed.
 func (o *Organization) underPlan(w http.ResponseWriter, r *http.Request, heading string) handler.PageData {
@@ -26,6 +24,8 @@ func (o *Organization) underPlan(w http.ResponseWriter, r *http.Request, heading
 	return d
 }
 
+// Plan is the plan's page: what an organization uses beside what its plan has, what its
+// exception changes, and what waits.
 func (o *Organization) Plan(w http.ResponseWriter, r *http.Request) {
 	// Before all else is read: what is paid may have been confirmed just now.
 	var d handler.PlanData
