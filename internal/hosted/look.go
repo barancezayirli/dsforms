@@ -271,7 +271,7 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) (
 		chosen, _ = counts(endedByChoice(found, change), kept.Subscription, asked)
 	}
 	// Written before the other one is ended: else the organization could be left with neither.
-	switch err := b.o.Main.Settle(organization, waited(pay.StandsDue(chosen, asked), change)); {
+	switch err := b.settleDue(organization, chosen, change, asked); {
 	case errors.Is(err, service.ErrNotFound):
 		return pay.Subscription{}, nil, nil // it is being deleted, which ends what it has
 	case err != nil:
@@ -377,6 +377,12 @@ func (b *Background) sold(all []pay.Subscription) (out []pay.Subscription, err e
 		}
 	}
 	return out, nil
+}
+
+// settleDue writes how an organization stands by sub at the moment at, with what waits to be
+// done of it.
+func (b *Background) settleDue(organization string, sub pay.Subscription, change service.PaidChange, at time.Time) error {
+	return b.o.Main.Settle(organization, waited(pay.StandsDue(sub, at), change))
 }
 
 // endedByChoice are these, where there are several, with the end that was chosen for one of them

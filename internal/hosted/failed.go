@@ -392,7 +392,7 @@ func (b *Background) undoPaidBack(ctx context.Context, organization string, sub 
 		return err
 	}
 	// Said at once: Stripe may be away from here until past the day that the wish is for.
-	return b.o.Main.Settle(organization, waited(pay.StandsDue(sub, b.now()), noted))
+	return b.settleDue(organization, sub, noted, b.now())
 }
 
 // refusedBeyond, with the id of an invoice, is of one whose sum beyond Stripe refuses to give back.
