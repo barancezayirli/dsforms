@@ -45,20 +45,20 @@ func refusedBig(b *buyer) {
 }
 
 // turnsUntil is the service by itself until a moment, with the night between, and gives when something was to
-// be noted. Its turns are the real ones in the last hour before the month turns, and rarer until then.
-func (b *buyer) turnsUntil(at time.Time, o *otherwise) (tried []time.Time) {
+// be noted. Its turns are the real ones in the last hour before the month turns, and a step apart until then.
+func (b *buyer) turnsUntil(at time.Time, step time.Duration, o *otherwise) (tried []time.Time) {
 	b.t.Helper()
 	night := b.nextNight()
 	for b.now().Before(at) {
-		step := 4 * often
+		long := step
 		switch {
 		case !b.now().Before(aprilThe(1, 9, 0)):
-			step = often
+			long = often
 		case b.now().Before(marchThe(31, 21, 0)):
-			step = 10 * time.Minute
+			long = 10 * time.Minute
 		}
 		before := o.times() // what a page still does in between counts too
-		b.goes(min(step, at.Sub(b.now())))
+		b.goes(min(long, at.Sub(b.now())))
 		if !b.now().Before(night) {
 			b.r.round()
 			night = night.AddDate(0, 0, 1)
@@ -77,13 +77,14 @@ func TestWhatHasToBeThereBeforeTheTurnIsNotPutOffPastIt(t *testing.T) { // PAY-R
 		for _, when := range []struct {
 			name    string
 			chosen  time.Time
-			how     error     // Stripe's answer to what is to be noted
-			answers time.Time // until then
+			how     error         // Stripe's answer to what is to be noted
+			answers time.Time     // until then
+			step    time.Duration // between the turns of the service until 09:00
 		}{
-			{"Stripe is back at 09:35", marchThe(31, 23, 0), pay.ErrAway, aprilThe(1, 9, 35)},
-			{"Stripe is back at 09:58", marchThe(31, 23, 0), pay.ErrAway, aprilThe(1, 9, 58)},
-			{"and it was chosen the day before", marchThe(30, 12, 0), pay.ErrAway, aprilThe(1, 9, 58)},
-			{"Stripe has refused it until 09:35", marchThe(31, 23, 0), pay.ErrRequest, aprilThe(1, 9, 35)},
+			{"Stripe is back at 09:35", marchThe(31, 23, 0), pay.ErrAway, aprilThe(1, 9, 35), 4 * often},
+			{"Stripe is back at 09:58", marchThe(31, 23, 0), pay.ErrAway, aprilThe(1, 9, 58), 10 * time.Minute},
+			{"and it was chosen the day before", marchThe(30, 12, 0), pay.ErrAway, aprilThe(1, 9, 58), 4 * often},
+			{"Stripe has refused it until 09:35", marchThe(31, 23, 0), pay.ErrRequest, aprilThe(1, 9, 35), 4 * often},
 		} {
 			if one.early {
 				when.chosen = marchThe(30, 12, 0)
@@ -111,7 +112,7 @@ func TestWhatHasToBeThereBeforeTheTurnIsNotPutOffPastIt(t *testing.T) { // PAY-R
 						t.Fatalf("what waits is %q after %d tries, and Stripe has %q, so this tests nothing", kind, o.times(), b.stripeHas())
 					}
 					had, since := b.paid(), b.now() // the press and its page have tried it until here
-					tried := b.turnsUntil(when.answers, o)
+					tried := b.turnsUntil(when.answers, when.step, o)
 					last := aprilThe(1, 10, 0).Add(-12 * time.Hour)
 					if since.After(last) {
 						last = since
@@ -120,7 +121,7 @@ func TestWhatHasToBeThereBeforeTheTurnIsNotPutOffPastIt(t *testing.T) { // PAY-R
 						if at.Before(last) {
 							continue
 						}
-						most := 5*time.Minute + 4*often // the turn after it
+						most := 5*time.Minute + when.step // the turn after it
 						if last.After(aprilThe(1, 9, 0)) {
 							most = 2 * often
 						}
@@ -131,7 +132,7 @@ func TestWhatHasToBeThereBeforeTheTurnIsNotPutOffPastIt(t *testing.T) { // PAY-R
 						last = at
 					}
 					o.is(nil, false)
-					b.turnsUntil(aprilThe(1, 9, 59).Add(55*time.Second), o)
+					b.turnsUntil(aprilThe(1, 9, 59).Add(55*time.Second), often, o)
 					b.is("PAY-R8 before the month turns Stripe has", b.stripeHas(), one.by)
 					b.itIs(aprilThe(1, 12, 0))
 					b.lastsUntilDone()
