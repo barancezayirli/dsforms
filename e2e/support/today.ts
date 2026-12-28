@@ -62,11 +62,13 @@ export const today: Record<string, { words: Words[]; controls: string[]; heading
     notOnAPhone: ['Delete submission'], // batch-1/messages-phone.png: by ticking, or where the message is read
   },
   'form, no messages': { words: ['/f/', 'inbox zero', 'nothing quarantined', 'No submissions yet'], controls: ['Export CSV', 'Settings', 'Mark all read', 'Get the snippet'] },
-  'form settings': {
-    words: ['/f/', 'Leave empty to store submissions without emailing anyone.', 'Spam & abuse', 'one markup link holds', 'Endpoint', '_honeypot', 'Danger zone'],
-    controls: ['Submissions', 'Name', 'Notify address', 'Redirect after submit', 'Webhook URL', 'Webhook format', 'Quarantine', 'Instance default', 'Lenient · 9', 'Balanced · 6', 'Strict · 4',
-      'Save changes', 'Cancel', 'Copy', 'Copy snippet', 'Export CSV', 'Delete form'],
-  },
+  // One page until T38, in sections since (planning/design/batch-3, form.settings, form.connect and form.fields).
+  'form settings': { words: ['/f/', 'Leave it empty to only keep messages here.', 'Delete this form'], controls: ['Basics', 'Connect', 'Fields', 'Spam', 'After a submit', 'Name', 'Send an email to', 'Save changes', 'Export messages', 'Delete form'] },
+  'form connect': { words: ['/f/', 'Address', 'Or start from this form', '_honeypot', 'It works', 'Last message', 'In all'], controls: ['Basics', 'Connect', 'Fields', 'Spam', 'After a submit', 'Copy', 'Copy the form'] },
+  'form fields': { words: ['/f/', 'Which fields', 'Every field your form sends is kept.', 'Trap for bots'], controls: ['Basics', 'Connect', 'Fields', 'Spam', 'After a submit', 'Accept any field', 'Only the fields I choose', 'Name of the trap field', 'Save changes'],
+    notOnAPhone: ['Add a field'], onlyOnAPhone: ['Add a field'] }, // hidden, at every width, while any field is accepted
+  'form spam': { words: ['/f/', 'How strict', 'Nothing is thrown away.'], controls: ['Basics', 'Connect', 'Fields', 'Spam', 'After a submit', 'As for every form', 'Lenient · 9', 'Balanced · 6', 'Strict · 4', 'Save changes'] },
+  'form after a submit': { words: ['/f/'], controls: ['Basics', 'Connect', 'Fields', 'Spam', 'After a submit', 'Redirect after submit', 'Webhook URL', 'Webhook format', 'Save changes'] },
   message: {
     words: ['1 of 1', 'A visitor', 'visitor-', '2001:db8::', 'email', 'name', 'message', 'Please call me about order', 'Spam check passed', 'score'],
     controls: ['Contact', 'Delete submission', 'Reply'],

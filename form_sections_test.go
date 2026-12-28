@@ -124,6 +124,14 @@ func TestTheSettingsOfAFormAreInSections(t *testing.T) { // ACT-AC52, ACT-R12
 			}
 		}
 	}
+	aForm(t, s, "none", "Nothing yet")
+	aForm(t, s, "one", "One")
+	many(t, s, "one", 1)
+	for id, want := range map[string]string{"none": "The address stops working.", "one": "Its 1 message goes with it, and the address stops working."} {
+		if a := must(t, v.get("/admin/forms/"+id+"/edit"), http.StatusOK); !strings.Contains(a.words, want) || strings.Contains(a.words, "Its 0") {
+			t.Errorf("ACT-AC52 the card that deletes the form %q does not say %q: %q", id, want, mainOf(a).words)
+		}
+	}
 	for _, path := range tabs {
 		if a := v.get(strings.Replace(path, "/f1/", "/gone/", 1)); a.status != http.StatusNotFound {
 			t.Errorf("ACT-AC52 %s of a form that is not there: %d, want 404", path, a.status)

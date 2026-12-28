@@ -68,3 +68,12 @@ export const fitsAcross = async (page: Page) =>
 /** What the whole page says, the box over it too, however its lines are broken. */
 export const pageSays = (page: Page, words: string) =>
   expect.poll(async () => withoutMarks(await page.locator('body').innerText()).replace(/\s+/g, ' '), 'what the page says').toContain(words);
+
+/** The names of the fields that a form accepts, on the page where they are chosen. */
+export const fieldNames = (page: Page) => main(page).getByRole('textbox', { name: 'Field', exact: true });
+
+/** Fails unless these fields come to stand there, in this order. It waits, also while another page is loading. */
+export async function standInOrder(page: Page, names: string[]): Promise<void> {
+  await expect(fieldNames(page)).toHaveCount(names.length);
+  for (const [i, name] of names.entries()) await expect(fieldNames(page).nth(i), `field ${i + 1} of ${names.join(', ')}`).toHaveValue(name);
+}
