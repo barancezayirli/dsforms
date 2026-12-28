@@ -291,13 +291,14 @@ func TestANoteStaysUntilSomethingBiggerIsBought(t *testing.T) { // PAY-AC13, PAY
 							})
 						}
 					}
-					from := "" // until it is asked for, nothing depends on the bank
+					from := "" // no next start asks to buy, so before that the card changes nothing: each kill below holds it to that
 					if card != stripetest.Good {
 						from = thePurchase
 					}
 					t.Run(what+", killed", func(t *testing.T) {
 						t.Parallel()
 						killedFrom(t, from, c.again, func(c *counter) { _ = buys.does(c, c.owner()) }, func(c *counter) {
+							before := len(c.stripe.Asked())
 							off := buyer(c.again(c.t), eachNote[note], buys) // until after the 1st
 							off.isOffOverThe1st(off.stands("at the kill, and off"))
 							b := buyer(c, eachNote[note], buys)
@@ -306,6 +307,11 @@ func TestANoteStaysUntilSomethingBiggerIsBought(t *testing.T) { // PAY-AC13, PAY
 							b.passes(25 * time.Hour)
 							b.goesOn()
 							b.ends(has)
+							for _, one := range slices.Concat(c.stripe.Asked()[before:], off.stripe.Asked()[before:]) {
+								if is, _ := path.Match(thePurchase, one.Path); is && one.Method == http.MethodPost && one.Form.Has("items[0][price]") {
+									c.t.Errorf("a next start asks to buy: then it is to be killed before the purchase with each card too")
+								}
+							}
 						})
 					})
 				}

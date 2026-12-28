@@ -558,8 +558,8 @@ func killedFrom(t *testing.T, from string, makes func(t *testing.T) *counter, do
 	t.Helper()
 	lives := func(t *testing.T, ends killing) (steps []killing, next *counter) {
 		t.Helper()
-		c, left := makes(t), filepath.Join(t.TempDir(), "left")
-		m := &mortal{RoundTripper: c.stripe.Transport(), ends: ends, from: from, folder: c.dir, leaves: func() { c.must(os.CopyFS(left, os.DirFS(c.dir))) }}
+		c, left := makes(t), ""
+		m := &mortal{RoundTripper: c.stripe.Transport(), ends: ends, from: from, folder: c.dir, leaves: func() { left = c.folderLike(c.dir) }}
 		c.startsAgain(func(d *hostedDeps) {
 			c.asBefore(d)
 			d.paidThrough(t, m)
