@@ -380,6 +380,70 @@ func TestTheCreditIsTakenAlsoWhereThePriceIsHeld(t *testing.T) { // PAY-AC13, PA
 	}
 }
 
+// TestALineOfALatePurchaseIsRefused: here the lines that are left make the next month dearer, by what Huge costs more than it
+// was paid for. Stripe is asked again until they are gone. Where that is after the turn, what April was charged too much goes
+// back, once. The older ways to the same are in internal/hosted/lines_refused_test.go.
+func TestALineOfALatePurchaseIsRefused(t *testing.T) { // PAY-AC13, PAY-R8, PAY-R14, PAY-R16, design E28, Q7
+	t.Parallel()
+	one := eachNewer["alone"]
+	from := one.begins(t)
+	for _, how := range []string{"once", "for an hour", "until the month has turned"} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			b, _, lands := one.isBought(from, t)
+			b.hasARunner()
+			had := b.byCard()
+			lands()
+			rounds := func(n int) {
+				for range n {
+					b.passes(time.Minute)
+					b.takesOver()
+					b.settled()
+				}
+			}
+			const aLine = "DELETE /v1/invoiceitems/*"
+			switch how {
+			case "once":
+				b.stripe.Meets(aLine, stripetest.Refuses)
+				rounds(6)
+			default:
+				mended := b.stripe.Breaks(aLine, stripetest.Refuses)
+				rounds(6)
+				if how == "for an hour" {
+					b.passes(time.Hour)
+					mended()
+					b.passes(time.Hour)
+					rounds(2)
+					break
+				}
+				b.turnsTo(theFirst(13, 0))
+				dear := b.charged()[0][0]
+				if dear <= one.has.april {
+					t.Fatalf("April took %d, so this tests nothing", dear)
+				}
+				mended()
+				b.passes(time.Hour)
+				rounds(2)
+				b.passes(25 * time.Hour)
+				b.behind.Round(t.Context())
+				rounds(2)
+				if got := b.charged()[0]; got != [2]int64{dear, dear - one.has.april} || b.onTheBalance() != 0 {
+					t.Errorf("PAY-R14 April took %v of the card and gave that much back, and the balance is %d; want %d back and 0", got, b.onTheBalance(), dear-one.has.april)
+				}
+				b.is("PAY-AC13 in April Stripe has", b.saidThere(), one.has.then)
+				b.agrees("PAY-AC13 in April", b.owner())
+			}
+			if how != "until the month has turned" {
+				b.isAsBefore("once Stripe takes it again", 0)
+				b.staysNewer(had, 0)
+			}
+			if told := b.toldTheRunner(); len(told) > 1 || how != "once" && len(told) != 1 {
+				t.Errorf("PAY-R16 whoever runs the service has %d emails, want one, or none where the next try did it: %q", len(told), told)
+			}
+		})
+	}
+}
+
 // TestTheWayBackToTheNewerPurchaseIsKilled at each of its steps: it is gone to the end, and once.
 func TestTheWayBackToTheNewerPurchaseIsKilled(t *testing.T) { // PAY-AC13, PAY-AC32, PAY-R8, PAY-R14, design E30, E34, Q7
 	t.Parallel()
