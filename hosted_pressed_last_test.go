@@ -167,6 +167,68 @@ func TestWhatWasPressedLastHolds(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC16
 	}
 }
 
+// TestTheSameChosenAgainHolds: something smaller is noted, a purchase over it gets no answer, and the owner chooses the same
+// again, which Stripe has already. The purchase is taken after that. What was chosen last stays, and without the second
+// press the purchase takes the note. Stripe has the same note either way: only when it was chosen tells them apart.
+func TestTheSameChosenAgainHolds(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC16, PAY-AC25, PAY-R8, ORG-AC31, design E7, E24, E30, Q7
+	t.Parallel()
+	for note, choice := range map[string]string{"the end": "the end", "a smaller plan": "a smaller plan", "a stopped extra": "an extra stops"} {
+		one := smallerChoices[choice]
+		from := hasNoted(t, note, stripetest.Good)
+		from.stopped()
+		for _, when := range []string{"not again", "again in the first minute", "again after a minute", "again once it was said that nothing was done"} {
+			if when == "again in the first minute" && note != "the end" {
+				continue // only an end can be chosen while a purchase is on its way
+			}
+			for _, comes := range []string{"nothing", "a restart", "a copy of before", "a copy between the two", "a copy of after"} {
+				if note == "a stopped extra" && when == "not again" && comes != "nothing" {
+					continue // the stop goes beside the purchase whoever chose last
+				}
+				t.Run(fmt.Sprintf("%s, %s/%s", choice, when, comes), func(t *testing.T) {
+					t.Parallel()
+					b := buyer(from.again(t), eachNote[note], aPurchase{does: up("huge"), then: "Email, Huge", april: 99700})
+					had := b.saidThere()
+					w := &aWay{RoundTripper: b.stripe.Transport(), ends: eachEnding["given up after ten seconds, and taken then"]}
+					b.asksThrough(w)
+					copies := map[string]string{}
+					copies["a copy of before"], _ = b.copiedAsItIs()
+					_ = plainly(b.owner().lands(b.buys.does(b.counter, b.owner())))
+					b.asksThrough(w)
+					copies["a copy between the two"], _ = b.copiedAsItIs()
+					b.passes(5 * time.Second)
+					if when != "again in the first minute" {
+						b.passes(time.Minute)
+					}
+					if strings.HasSuffix(when, "nothing was done") {
+						b.takesOver()
+						b.settled()
+						mainOf(plainly(b.owner().at("/plan"))).saysAll(t, "design E7 after a minute", couldNotBe)
+					}
+					want := aPurchase{then: "Email, Huge", april: 99700}
+					if note == "a stopped extra" {
+						want = one.beside
+					}
+					if when != "not again" {
+						want = one.beside
+						_ = plainly(b.owner().lands(one.does(b.counter, b.owner())))
+					}
+					b.is("this tests what it says: before the purchase is taken Stripe has", b.saidThere(), had)
+					copies["a copy of after"], _ = b.copiedAsItIs()
+					b.passes(20 * time.Minute)
+					w.lands()
+					switch {
+					case copies[comes] != "":
+						b = b.comesBack(copies[comes])
+					case comes == "a restart":
+						b.startsAgain(b.asBefore)
+					}
+					b.holdsLast(want, b.saidThere())
+				})
+			}
+		}
+	}
+}
+
 // waitsToBeAsked says whether a smaller choice is written down here that Stripe may not have yet.
 func (b *aBuyer) waitsToBeAsked() bool {
 	b.t.Helper()
