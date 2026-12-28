@@ -332,7 +332,9 @@ func (b *Background) boughtBesideACopy(organization string, kept pay.Standing, s
 	turn := kept.PaidUntil.Truncate(time.Second)
 	then := service.PaidChange{Held: kept.Prices, Before: before, Turn: turn, Until: turn}
 	paid, is := boughtSince(sub, then, time.Time{})
-	if !is || !b.now().Before(turn) {
+	// A note of ours that was not made before the purchase was asked for is the newer of the two,
+	// and nothing is to be done to it.
+	if !is || !b.now().Before(turn) || sub.NotedHere && !newer(paid.Asked, sub.NotedAsked) {
 		return nil
 	}
 	// One that is watched is not out of a copy: it is looked for by itself (findWatched).
