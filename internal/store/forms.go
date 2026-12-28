@@ -197,13 +197,9 @@ func (s *Store) DeleteForm(id string) error {
 // FormsTellingAny is the forms whose new messages go to one of these mailboxes, however its
 // address is typed there, in the order of Forms.
 func (s *Store) FormsTellingAny(emails []string) ([]Form, error) {
-	var out []Form
-	err := s.write("forms that write to an address", func(tx *sql.Tx) (err error) {
-		out, _, err = writingTo(tx, func(to string) bool { return writesTo(Form{EmailTo: to}, emails) })
-		return err
-	})
+	out, _, err := writingTo(s.conn(), func(to string) bool { return writesTo(Form{EmailTo: to}, emails) })
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("forms that write to an address: %w", err)
 	}
 	return out, nil
 }
@@ -223,8 +219,8 @@ func (s *Store) StopTelling(email string) (stopped []Form, err error) {
 
 // writingTo is the forms with a step that is on that sends an email to an address of which of
 // says so, and every step of email, on or off, with such an address.
-func writingTo(tx *sql.Tx, of func(address string) bool) (forms []Form, steps []Step, err error) {
-	all, err := dbconn.All(tx, scanStep, "SELECT "+stepColumns+" FROM steps WHERE kind = ?", StepEmail)
+func writingTo(db dbconn.Querier, of func(address string) bool) (forms []Form, steps []Step, err error) {
+	all, err := dbconn.All(db, scanStep, "SELECT "+stepColumns+" FROM steps WHERE kind = ?", StepEmail)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -235,7 +231,7 @@ func writingTo(tx *sql.Tx, of func(address string) bool) (forms []Form, steps []
 			on[one.FormID] = on[one.FormID] || one.On
 		}
 	}
-	forms, err = formRows(tx, "")
+	forms, err = formRows(db, "")
 	if err != nil {
 		return nil, nil, err
 	}
