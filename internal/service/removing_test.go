@@ -445,7 +445,7 @@ var byItsID = []string{"GoneAddresses", "AcceptedTerms", "Waits", "LookAtLink", 
 	"AddressesOf", "NoticeAddress", "Plans", "FirstPlan", "Standing", "OnSale", "NewsToLookAt", "Over", "InForce", "Usage", "Forms",
 	"People", "Agreed", "Addresses", "LastRound", "AfterOthers", "MailNote", "HasFreeOne", "Exports", "BeingDeleted",
 	"Warned", "Seconds", "DeletedAt", "Sold", "GetUserByUsername", "CheckPassword",
-	"Warnings", "NamedInNews", "Checkout", "FreeOneOwned", "WithEachPlan", "Missing", "PaidChange", "ThenInForce", "Extras", "WarningsFrom", "PlanHas", "StoppedExtras", "ChangeTried", "ChangeAsked", "Turned", "Watched"}
+	"Warnings", "NamedInNews", "KeepsCustomer", "Checkout", "FreeOneOwned", "WithEachPlan", "Missing", "PaidChange", "ThenInForce", "Extras", "WarningsFrom", "PlanHas", "StoppedExtras", "ChangeTried", "ChangeAsked", "Turned", "Watched"}
 
 // TestAnotherFreeOneCanBeMadeAtOnce, by whoever made the one that is being deleted, whoever
 // deleted it.
