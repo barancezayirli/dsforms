@@ -179,7 +179,7 @@
         <div class="brand-mobile brand-word">Formward</div>
         <div class="crumb-block">
           <div class="crumb">{{.Crumb}}</div>
-          <div class="crumb-title truncate" dir="auto">{{.Title}}</div>
+          <div class="crumb-title truncate" dir="auto">{{or .Bar .Title}}</div>
         </div>
 
         <div class="header-actions cluster">

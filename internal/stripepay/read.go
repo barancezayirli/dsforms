@@ -426,7 +426,7 @@ func (c *Client) tried(ctx context.Context, open *pay.Invoice) error {
 		if charge == nil || charge.Status != stripe.ChargeStatusFailed || charge.PaymentMethodDetails == nil {
 			continue
 		}
-		open.RefusedMethod = charge.PaymentMethod
+		open.RefusedMethod, open.RefusedAt = charge.PaymentMethod, time.Unix(charge.Created, 0).UTC()
 		open.Refused = pay.Card{Kind: string(charge.PaymentMethodDetails.Type)}
 		if card := charge.PaymentMethodDetails.Card; card != nil {
 			open.Refused.Brand, open.Refused.Last4 = string(card.Brand), card.Last4

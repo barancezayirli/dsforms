@@ -6,12 +6,12 @@
 <div class="stack narrow">
   {{if .Unfit}}
   <div class="card">
-    <ul class="has">
+    <ul class="lines">
       {{range .Unfit}}
-      <li>
-        <svg class="i i-accent" aria-hidden="true"><use href="#ph-{{.Icon}}"/></svg>
-        <span><strong>{{.Says}}</strong><br>{{.Do}}</span>
-        <a class="btn btn-secondary" href="{{.To}}">{{.Open}}</a>
+      <li class="line">
+        <svg class="i" aria-hidden="true"><use href="#ph-{{.Icon}}"/></svg>
+        <span><strong>{{.Says}}</strong><small>{{.Do}}</small></span>
+        <span class="end"><a class="btn btn-secondary" href="{{.To}}">{{.Open}}</a></span>
       </li>
       {{end}}
     </ul>

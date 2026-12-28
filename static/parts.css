@@ -218,6 +218,22 @@
 .list-end { text-align: right; }
 .list-under { display: block; font-size: 13px; color: var(--quiet); overflow-wrap: anywhere; }
 
+/* — what happens when: a day before each line, with its dot — */
+.when { list-style: none; margin: 0; padding: 0; }
+.when li { position: relative; padding-block-end: 16px; padding-inline-start: 22px; font-size: 14px; line-height: 1.5; color: var(--quiet); overflow-wrap: anywhere; }
+.when li:last-child { padding-block-end: 0; }
+.when li::before { content: ""; position: absolute; inset-inline-start: 0; top: 6px; width: 9px; height: 9px; border-radius: 50%; background: var(--dot); }
+.when strong { display: block; color: var(--ink); font-weight: 600; }
+
+/* lines: what is listed one under another, each with what can be done about it at its end */
+.lines { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.line { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); font-size: 14.5px; }
+.line:first-child { border-top: 0; padding-top: 4px; }
+.line > .i { flex: none; font-size: 20px; color: var(--quiet); }
+.line > span:not(.end) { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.line small { display: block; font-size: 13px; color: var(--quiet); line-height: 1.45; }
+.line > .end { display: flex; align-items: center; gap: 4px; margin-inline-start: auto; }
+
 /* A choice with what it means under it, and the choices under one of them. */
 .field-picks { margin: 12px 0 16px; }
 .field-picks > span:first-child { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 550; }
