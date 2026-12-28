@@ -88,6 +88,39 @@ func TestAnEndForALaterMonthIsTakenBack(t *testing.T) { // PAY-AC14, phase 3 M1
 	}
 }
 
+// TestWhatIsNotedOverAnEndForALaterMonth: the schedule goes up to that end and would end it. With our phases,
+// released after them, there is no end any more.
+func TestWhatIsNotedOverAnEndForALaterMonth(t *testing.T) { // PAY-R8, phase 3 M1
+	t.Parallel()
+	s := New(t)
+	s.Advance(theFirst(time.March))
+	_, big := s.Sells("Lake", 3300, nil)
+	_, small := s.Sells("Harbour", 1100, nil)
+	_, sub := s.Bought("org-a", Good, big)
+	unix := func(m time.Month) float64 { return float64(theFirst(m).Unix()) }
+	s.Does("POST", "subscriptions/"+sub, "cancel_at", fmt.Sprint(theFirst(time.May).Unix()))
+	k := s.Does("POST", "subscription_schedules", "from_subscription", sub)
+	phases, _ := k["phases"].([]any)
+	if len(phases) != 1 || phases[0].(map[string]any)["end_date"] != unix(time.May) || k["end_behavior"] != "cancel" {
+		t.Fatalf("it is made with %q and %v, want cancel and one phase until May 1", k["end_behavior"], phases)
+	}
+	from := fmt.Sprintf("%.0f", phases[0].(map[string]any)["start_date"])
+	k = s.Does("POST", "subscription_schedules/"+k["id"].(string), "end_behavior", "release",
+		"phases[0][start_date]", from, "phases[0][end_date]", fmt.Sprint(theFirst(time.April).Unix()), "phases[0][proration_behavior]", "none", "phases[0][items][0][price]", big, "phases[0][items][0][quantity]", "1",
+		"phases[1][proration_behavior]", "none", "phases[1][duration][interval]", "month", "phases[1][duration][interval_count]", "1", "phases[1][items][0][price]", small, "phases[1][items][0][quantity]", "1")
+	if is := s.Does("GET", "subscriptions/"+sub); k["end_behavior"] != "release" || is["cancel_at"] != nil || is["cancel_at_period_end"] != false {
+		t.Errorf("with the phases it is %q and the subscription ends at %v", k["end_behavior"], is["cancel_at"])
+	}
+	s.Advance(theFirst(time.June).Add(2 * time.Hour))
+	var sums []any
+	for _, i := range ofIt(s, "invoices", sub) {
+		sums = append(sums, i.(map[string]any)["amount_paid"])
+	}
+	if is := s.Does("GET", "subscriptions/"+sub); is["status"] != "active" || fmt.Sprint(sums) != "[1100 1100 1100 3300]" {
+		t.Errorf("in June it is %v and %v were paid, want active and three months of the smaller one", is["status"], sums)
+	}
+}
+
 func TestWhatWasNotTriedFailsTheTest(t *testing.T) { // phase 3 M1
 	t.Parallel()
 	early, june := fmt.Sprint(theFirst(time.March).AddDate(0, 0, 9).Unix()), fmt.Sprint(theFirst(time.June).Unix())
@@ -99,16 +132,22 @@ func TestWhatWasNotTriedFailsTheTest(t *testing.T) { // phase 3 M1
 		{"an end with a change", "by itself", func(s *Stripe, sub string) {
 			s.Does("POST", "subscriptions/"+sub, "cancel_at", june, "cancel_at_period_end", "true")
 		}},
-		{"a discount on more than one line", "with one line", func(s *Stripe, _ string) {
+		{"a discount on more than two lines", "one or two lines", func(s *Stripe, _ string) {
 			_, plan := s.Sells("Lake", 1200, nil)
 			_, more := s.Sells("Mail", 700, nil)
-			_, both := s.Bought("org-b", Good, plan, more)
-			s.Discounts(both, 400)
+			_, third := s.Sells("Seats", 300, nil)
+			_, all := s.Bought("org-b", Good, plan, more, third)
+			s.Discounts(all, 400)
 			s.Advance(theFirst(time.April).Add(2 * time.Hour))
 		}},
-		{"a schedule over a later end", "over an end in a later month", func(s *Stripe, sub string) {
+		{"a schedule over a later end that is let go", "to release a schedule", func(s *Stripe, sub string) {
+			s.Does("POST", "subscriptions/"+sub, "cancel_at", june)
+			s.Does("POST", "subscription_schedules/"+s.Does("POST", "subscription_schedules", "from_subscription", sub)["id"].(string)+"/release")
+		}},
+		{"a month that turns under it", "a turn under a schedule", func(s *Stripe, sub string) {
 			s.Does("POST", "subscriptions/"+sub, "cancel_at", june)
 			s.Does("POST", "subscription_schedules", "from_subscription", sub)
+			s.Advance(theFirst(time.April))
 		}},
 		{"an end within a later month", "a short one", func(s *Stripe, sub string) {
 			s.Does("POST", "subscriptions/"+sub, "cancel_at", fmt.Sprint(theFirst(time.April).AddDate(0, 0, 9).Unix()))
@@ -258,6 +297,39 @@ func TestADiscountIsTakenOffEachMonth(t *testing.T) { // phase 3 M8
 		if line != 1100.0 || i["subtotal"] != 1100.0 || i["total"] != 1100-off || i["amount_paid"] != 1100-off || says != off {
 			t.Errorf("invoice %d has a line of %v, %v before and %v after the discount, %v paid, and says %v was taken off", n, line, i["subtotal"], i["total"], i["amount_paid"], says)
 		}
+	}
+}
+
+// TestADiscountOnTwoLinesIsShared in proportion to them, rounded, with the right sum.
+func TestADiscountOnTwoLinesIsShared(t *testing.T) { // phase 3 M8
+	t.Parallel()
+	for _, one := range []struct {
+		off    int64
+		shares string
+	}{{900, "1100:550 700:350"}, {1000, "1100:611 700:389"}} {
+		t.Run(fmt.Sprint(one.off), func(t *testing.T) {
+			t.Parallel()
+			s := New(t)
+			s.Advance(theFirst(time.March))
+			_, plan := s.Sells("Harbour", 1100, nil)
+			_, mail := s.Sells("Mail", 700, nil)
+			_, sub := s.Bought("org-a", Good, plan, mail)
+			s.Discounts(sub, one.off)
+			s.Advance(theFirst(time.April).Add(2 * time.Hour))
+			i := ofIt(s, "invoices", sub)[0].(map[string]any)
+			var shares []string
+			for _, row := range i["lines"].(map[string]any)["data"].([]any) {
+				line := row.(map[string]any)
+				shares = append(shares, fmt.Sprintf("%v:%v", line["amount"], line["discount_amounts"].([]any)[0].(map[string]any)["amount"]))
+			}
+			all := i["total_discount_amounts"].([]any)[0].(map[string]any)["amount"]
+			if left := float64(1800 - one.off); i["subtotal"] != 1800.0 || i["total"] != left || i["amount_paid"] != left || all != float64(one.off) {
+				t.Errorf("of %v it asks for %v and has %v, with %v taken off, want %v", i["subtotal"], i["total"], i["amount_paid"], all, left)
+			}
+			if got := strings.Join(shares, " "); got != one.shares {
+				t.Errorf("the lines and their shares are %q, want %q", got, one.shares)
+			}
+		})
 	}
 }
 

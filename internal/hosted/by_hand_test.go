@@ -102,6 +102,49 @@ func TestKeptThoughItWasToEndLater(t *testing.T) { // PAY-AC14, design E9, phase
 	})
 }
 
+// TestASmallerPlanThoughItWasToEndLater: whoever chooses a smaller plan has it from the 1st on, and goes on
+// with it: the end by hand is gone.
+func TestASmallerPlanThoughItWasToEndLater(t *testing.T) { // PAY-R8, PAY-AC25, design E9, phase 3 M1
+	t.Parallel()
+	for _, one := range []struct {
+		name  string
+		until time.Month
+		meets string // loses its answer as they press
+	}{
+		{"two months later", time.June, ""},
+		{"a month later", time.May, ""},
+		{"with the answer lost to what is noted", time.June, "POST /v1/subscription_schedules"},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			t.Parallel()
+			whoPays(t, "big", func(t *testing.T, b *buyer) {
+				b.startHasRoom()
+				is := b.standing(0)
+				b.endsByHand(one.until)
+				if one.meets != "" {
+					b.stripe.Meets(one.meets, stripetest.Lost)
+				}
+				b.chooses(ada, "small")
+				b.lastsUntilDone()
+				b.settles()
+				b.reads("PAY-AC25", b.opens(ada, thePlan), "Until March 31 you keep the Big plan.", "From April 1 it is the Small plan.")
+				b.is("PAY-AC25 at Stripe it is", b.stripeHas(), "big; then small")
+				if at := b.stripe.Does("GET", "subscriptions/"+is.Subscription)["cancel_at"]; at != nil {
+					t.Errorf("PAY-AC25 at Stripe it still ends at %v", at)
+				}
+				b.is("PAY-AC25 left to be done is", b.changing().Kind, "")
+				for _, month := range []time.Month{time.April, time.May, time.June, time.July} {
+					b.itIs(time.Date(2027, month, 1, 12, 0, 0, 0, time.UTC))
+					b.lastsUntilDone()
+					b.is(fmt.Sprintf("PAY-R8 on %v 1 at Stripe it is", month), b.status(is.Subscription), "active")
+					b.is(fmt.Sprintf("PAY-R8 on %v 1 it has", month), b.gets(0), smallAndAll)
+					b.is(fmt.Sprintf("PAY-R8 on %v 1 paid is", month), b.money(is.Customer), fmt.Sprintf("%d taken, 0 back", 2+month-time.April))
+				}
+			})
+		})
+	}
+}
+
 // newCustomers are the customers that were made at Stripe, the oldest first.
 func (b *buyer) newCustomers() (all []string) {
 	b.t.Helper()
@@ -406,6 +449,32 @@ func TestADiscountByHandDoesNotGoBackAsMoney(t *testing.T) { // PAY-AC37, PAY-R1
 			}
 			s.is("PAY-AC37 the subscription is", s.ofThem(0), "canceled")
 			s.is("PAY-AC37 there are", s.money(customer), "2 taken, 1 back")
+			s.is("PAY-R13 on the balance is", fmt.Sprint(s.stripe.Does("GET", "customers/"+customer)["balance"]), "0")
+			s.hasWritten("of what was taken after the deletion", 1)
+		})
+	}
+}
+
+// TestADiscountOnAPlanAndAnExtraDoesNotGoBackAsMoney: the month is given back in full, which is what was paid for
+// both and nothing on the balance.
+func TestADiscountOnAPlanAndAnExtraDoesNotGoBackAsMoney(t *testing.T) { // PAY-AC37, PAY-R13, phase 3 M8
+	t.Parallel()
+	for _, off := range []int64{900, 1000} { // of 1800
+		t.Run(fmt.Sprint(off), func(t *testing.T) {
+			t.Parallel()
+			s, r := opensAt(t, 2, march)
+			customer, subscription := s.buys(0, "small", "mail")
+			s.hears(r)
+			r.catchesUp()
+			s.isDeleted(0)
+			s.stripe.Discounts(subscription, off)
+			s.at(noonOfApril)
+			for range 3 {
+				s.sleeps(r)
+			}
+			s.is("PAY-AC37 the subscription is", s.ofThem(0), "canceled")
+			s.is("PAY-AC37 there are", s.money(customer), "2 taken, 1 back")
+			s.is("PAY-R13 of the first month and of April went back", s.back(customer), fmt.Sprintf("0 %d", 1800-off))
 			s.is("PAY-R13 on the balance is", fmt.Sprint(s.stripe.Does("GET", "customers/"+customer)["balance"]), "0")
 			s.hasWritten("of what was taken after the deletion", 1)
 		})
