@@ -3,6 +3,7 @@ package astcheck
 import (
 	"bytes"
 	"go/ast"
+	"go/constant"
 	"go/importer"
 	"go/parser"
 	"go/token"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -42,6 +44,24 @@ type Program struct {
 	sinks []int                 // what is written
 	given map[*types.Func][]int // what a function that somebody else wrote is given, one node for each argument
 	back  map[*types.Func][]int // and what it gives back
+
+	keys        map[string][]int            // what is read of a map by a key that is written out
+	theirFields map[string][]int            // each reading of a field of a type that somebody else wrote
+	selects     map[*ast.CallExpr]selecting // what comes of a question to the database
+	columns     []selecting                 // and of one column of it
+	prints      []printing
+}
+
+// selecting is what a question to the database, or one column of it, is read into.
+type selecting struct {
+	columns string
+	into    []int
+}
+
+// printing is what is written by a writer, which can be the one that the log goes to.
+type printing struct {
+	by, says []int
+	where    string
 }
 
 type key struct {
@@ -142,6 +162,7 @@ func (p *Program) read(t *testing.T, paths []string, files map[string][]*ast.Fil
 	p.calls = []string{""}
 	p.lines, p.conds = map[string]bool{}, map[string][]int{}
 	p.given, p.back = map[*types.Func][]int{}, map[*types.Func][]int{}
+	p.keys, p.theirFields, p.selects = map[string][]int{}, map[string][]int{}, map[*ast.CallExpr]selecting{}
 	p.info = types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{},
 		Implicits: map[ast.Node]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{}}
 	from := imports{map[string]*types.Package{}, p.theirs}
@@ -186,6 +207,7 @@ func (p *Program) read(t *testing.T, paths []string, files map[string][]*ast.Fil
 			}
 		}
 	}
+	p.printed()
 }
 
 // ---- the values ----
@@ -490,6 +512,7 @@ func (p *Program) of(e ast.Expr) []int {
 	case *ast.SelectorExpr:
 		switch o := p.info.Uses[e.Sel].(type) {
 		case *types.Func:
+			p.logs(o)
 			var all []int
 			for _, fn := range p.behind(o.Origin()) {
 				all = append(all, p.value(fn))
@@ -499,11 +522,11 @@ func (p *Program) of(e ast.Expr) []int {
 			if p.oursToo(o) || !o.IsField() {
 				return []int{p.value(o)}
 			}
-			return p.of(e.X)
+			return p.theirField(e, o)
 		}
 	case *ast.IndexExpr:
-		if _, fn := p.typ(e.X).(*types.Signature); fn {
-			return p.of(e.X)
+		if is := p.info.Types[e.Index].Value; is != nil && is.Kind() == constant.String {
+			return p.keyed(e, constant.StringVal(is))
 		}
 		return p.of(e.X)
 	case *ast.IndexListExpr:
@@ -547,6 +570,55 @@ func (p *Program) of(e ast.Expr) []int {
 		return []int{n}
 	}
 	return nil
+}
+
+// theirField is a reading of a field of a type that somebody else wrote: it has what the whole has.
+func (p *Program) theirField(e *ast.SelectorExpr, o *types.Var) []int {
+	k := key{e, 'v', 0}
+	if n, read := p.ids[k]; read {
+		return []int{n}
+	}
+	n := p.node(k, o.Type())
+	of := ast.Unparen(e.X)
+	if in, ok := of.(*ast.SelectorExpr); ok && fieldName(p.typ(in.X), in.Sel.Name) == "net/http.Request.URL" {
+		of = in.X // the path of a page isn't what was typed behind it
+	}
+	p.into(p.of(of), []int{n})
+	name := fieldName(p.typ(e.X), o.Name())
+	p.theirFields[name] = append(p.theirFields[name], n)
+	return []int{n}
+}
+
+func fieldName(of types.Type, field string) string {
+	if to, ok := of.Underlying().(*types.Pointer); ok {
+		of = to.Elem()
+	}
+	return types.TypeString(of, nil) + "." + field
+}
+
+// keyed is what stands in a map under a key that is written out.
+func (p *Program) keyed(e *ast.IndexExpr, name string) []int {
+	k := key{e, 'v', 0}
+	n, read := p.ids[k]
+	if !read {
+		n = p.node(k, p.typ(e))
+		p.into(p.of(e.X), []int{n})
+		p.keys[name] = append(p.keys[name], n)
+	}
+	return []int{n}
+}
+
+// logs has what is given to a value that is the function fn of a log be in a line.
+func (p *Program) logs(fn *types.Func) {
+	if fn.Pkg() == nil || fn.Pkg().Path() == "fmt" || !isLog(fn, nil, p) {
+		return
+	}
+	me, sig := p.value(fn), fn.Signature()
+	for i := range sig.Params().Len() {
+		if n := p.gets(me, i, sig); !slices.Contains(p.sinks, n) {
+			p.sinks = append(p.sinks, n)
+		}
+	}
 }
 
 func (p *Program) literal(e *ast.CompositeLit) (all []int) {
@@ -647,8 +719,10 @@ func (p *Program) call(e *ast.CallExpr) []int {
 		}
 		fn := p.info.Uses[called(fun)].(*types.Func)
 		p.back[fn] = append(p.back[fn], all...)
+		p.scans(fn, on, e)
 		return all
 	}
+	p.asks(e, args, all)
 	if to == nil { // a value
 		for _, fn := range p.of(fun) {
 			if of := signature(p.nodes[fn].typ); of != nil {
@@ -767,6 +841,8 @@ func (p *Program) others(fn *types.Func, on ast.Expr, e *ast.CallExpr, args [][]
 		}
 	}
 	p.back[fn] = append(p.back[fn], all...)
+	p.scans(fn, on, e)
+	p.writes(fn, on, e)
 	if slices.Contains(quiet, path) || strings.HasPrefix(path, "modernc.org/") {
 		return
 	}
@@ -786,6 +862,166 @@ func (p *Program) others(fn *types.Func, on ast.Expr, e *ast.CallExpr, args [][]
 		for j, one := range e.Args {
 			if points(e, j) && !points(e, i) {
 				p.into(n, p.place(one))
+			}
+		}
+	}
+	for j, one := range e.Args { // what a reader reads
+		if on != nil && points(e, j) {
+			p.into(p.of(on), p.filled(one))
+		}
+	}
+}
+
+// filled is where a call puts what it reads into an argument that points: with all its fields, if they are ours.
+func (p *Program) filled(e ast.Expr) []int {
+	all := p.place(e)
+	for _, one := range p.fields(p.typ(e), map[types.Type]bool{}) {
+		if p.nodes[one].shared {
+			all = append(all, one)
+		}
+	}
+	return all
+}
+
+// ---- a question to the database ----
+
+var aSelect = regexp.MustCompile(`(?is)\bselect\s+(?:distinct\s+)?(.*?)(?:\bfrom\b|$)`)
+
+// asks notes what gives the rows of a question back: a row, or what a helper read of them.
+func (p *Program) asks(e *ast.CallExpr, args [][]int, all []int) {
+	var columns []string
+	for _, one := range e.Args {
+		if types.Identical(p.typ(one).Underlying(), types.Typ[types.String]) || p.info.Types[one].Value != nil {
+			for _, m := range aSelect.FindAllStringSubmatch(p.written(one), -1) {
+				columns = append(columns, m[1])
+			}
+		}
+	}
+	if len(columns) == 0 {
+		return
+	}
+	is := selecting{columns: strings.Join(columns, ", ")}
+	for _, n := range all {
+		if !types.Identical(p.nodes[n].typ, types.Universe.Lookup("error").Type()) {
+			is.into = append(is.into, n)
+		}
+	}
+	for i := range args { // and what does something with each
+		if i >= len(e.Args) {
+			break
+		}
+		if does, ok := ast.Unparen(e.Args[i]).(*ast.FuncLit); ok {
+			sig := p.typ(does).(*types.Signature)
+			for j := range sig.Params().Len() {
+				is.into = append(is.into, p.gets(p.of(does)[0], j, sig))
+			}
+		}
+	}
+	p.selects[e] = is
+}
+
+// written is what is written out in an expression, with "?" for the rest.
+func (p *Program) written(e ast.Expr) string {
+	if is := p.info.Types[e].Value; is != nil && is.Kind() == constant.String {
+		return constant.StringVal(is)
+	}
+	switch e := e.(type) {
+	case *ast.ParenExpr:
+		return p.written(e.X)
+	case *ast.BinaryExpr:
+		return p.written(e.X) + p.written(e.Y)
+	}
+	return "?"
+}
+
+// scans has what is in a row be in the variables that it is read into. A field is one for the whole
+// program, and is followed from where an email goes to.
+func (p *Program) scans(fn *types.Func, on ast.Expr, e *ast.CallExpr) {
+	if fn.Name() != "Scan" || on == nil || fn.Pkg() == nil || fn.Pkg().Path() == "fmt" {
+		return
+	}
+	from := p.of(on)
+	into := make([][]int, len(e.Args))
+	for i, one := range e.Args {
+		for _, n := range p.place(one) {
+			if points(e, i) && !p.nodes[n].shared {
+				into[i] = append(into[i], n)
+			}
+		}
+	}
+	if asked, ok := ast.Unparen(on).(*ast.CallExpr); ok {
+		if columns := listed(p.selects[asked].columns); len(columns) == len(into) {
+			for i, one := range into {
+				p.columns = append(p.columns, selecting{columns[i], one})
+			}
+			delete(p.selects, asked)
+			return
+		}
+	}
+	for _, one := range into {
+		p.into(from, one)
+	}
+}
+
+// listed is a list of columns, one by one.
+func listed(columns string) (all []string) {
+	deep, begin := 0, 0
+	for i, c := range columns {
+		switch {
+		case c == '(':
+			deep++
+		case c == ')':
+			deep--
+		case c == ',' && deep == 0:
+			all = append(all, columns[begin:i])
+			begin = i + 1
+		}
+	}
+	return append(all, columns[begin:])
+}
+
+// ---- a writer ----
+
+// writes notes what is given to a writer.
+func (p *Program) writes(fn *types.Func, on ast.Expr, e *ast.CallExpr) {
+	by, says := on, e.Args
+	switch name := fn.FullName(); {
+	case (strings.HasPrefix(name, "fmt.Fprint") || name == "io.WriteString") && len(e.Args) > 0:
+		by, says = e.Args[0], e.Args[1:]
+	case on == nil || fn.Name() != "Write" && fn.Name() != "WriteString":
+		return
+	}
+	is := printing{by: p.of(by), where: p.now}
+	for i := range says {
+		is.says = append(is.says, p.node(key{e, 'p', len(e.Args) - len(says) + i}, nil))
+	}
+	p.prints = append(p.prints, is)
+}
+
+// printed has what is written by a writer that is the log's be in a line. One that somebody hands to a
+// function is no longer it: a command says to whoever runs it what they asked for.
+func (p *Program) printed() {
+	todo := p.Back("log.Writer")
+	for k, n := range p.ids {
+		if of, ok := k.of.(*types.Var); ok && of.Pkg() != nil && of.Pkg().Path() == "os" && of.Name() == "Stderr" {
+			todo = append(todo, n)
+		}
+	}
+	is := map[int]bool{}
+	for len(todo) > 0 {
+		now := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		if !is[now] {
+			is[now] = true
+			todo = append(todo, p.nodes[now].to...)
+		}
+	}
+	for _, one := range p.prints {
+		if slices.ContainsFunc(one.by, func(n int) bool { return is[n] }) {
+			p.lines[one.where] = true
+			for _, n := range one.says {
+				p.nodes[n].given = true
+				p.sinks = append(p.sinks, n)
 			}
 		}
 	}
@@ -882,7 +1118,9 @@ func holds(t types.Type, deep int, basic types.BasicInfo) bool {
 		return false
 	}
 	if named, ok := types.Unalias(t).(*types.Named); ok && named.Obj().Pkg() != nil {
-		if path := named.Obj().Pkg().Path(); slices.Contains(quiet, path) || path == "regexp" || path == "net/http" && slices.Contains([]string{"Request", "ResponseWriter"}, named.Obj().Name()) {
+		if path := named.Obj().Pkg().Path(); path == "database/sql" && slices.Contains([]string{"Row", "Rows"}, named.Obj().Name()) {
+			return true
+		} else if slices.Contains(quiet, path) || path == "regexp" || path == "net/http" && slices.Contains([]string{"Request", "ResponseWriter"}, named.Obj().Name()) {
 			return false
 		}
 	}
@@ -893,8 +1131,8 @@ func holds(t types.Type, deep int, basic types.BasicInfo) bool {
 		if is.NumMethods() == 0 {
 			return true
 		}
-		for one := range is.Methods() {
-			if one.Name() == "Error" || one.Name() == "String" {
+		for one := range is.Methods() { // or what is read from it
+			if slices.Contains([]string{"Error", "String", "Read", "Scan"}, one.Name()) {
 				return true
 			}
 		}
@@ -923,11 +1161,22 @@ type Flow struct {
 	past, before map[int][]int // what a call gives back has it from what the call is given
 }
 
-// Flow follows the values of that kind.
-func (p *Program) Flow(kind Kind) *Flow {
+// Under is what is read of a map by one of these keys, written out.
+func (p *Program) Under(keys ...string) (these []int) {
+	for _, name := range keys {
+		these = append(these, p.keys[name]...)
+	}
+	return these
+}
+
+// Flow follows the values of that kind, but for these.
+func (p *Program) Flow(kind Kind, but ...int) *Flow {
 	f := &Flow{p, make([]bool, len(p.nodes)), map[int][]int{}, map[int][]int{}}
 	for i, n := range p.nodes {
 		f.is[i] = kind(n.typ)
+	}
+	for _, n := range but {
+		f.is[n] = false
 	}
 	type path struct{ n, end int }
 	seen, ends := map[path]bool{}, map[int][]int{}
@@ -1024,6 +1273,30 @@ func (f *Flow) reach(these []int, back bool) map[int]bool {
 func (p *Program) Given(names ...string) []int { return under(p.given, names) }
 func (p *Program) Back(names ...string) []int  { return under(p.back, names) }
 
+// Read is every reading of such a field of a type that somebody else wrote, by its full name.
+func (p *Program) Read(fields ...string) (these []int) {
+	for _, name := range fields {
+		these = append(these, p.theirFields[name]...)
+	}
+	return these
+}
+
+// Selected is what is read of the database out of a column whose name one of these words is in.
+func (p *Program) Selected(words ...string) (these []int) {
+	add := func(one selecting) {
+		if slices.ContainsFunc(words, func(word string) bool { return strings.Contains(strings.ToLower(one.columns), word) }) {
+			these = append(these, one.into...)
+		}
+	}
+	for _, one := range p.selects {
+		add(one)
+	}
+	for _, one := range p.columns {
+		add(one)
+	}
+	return these
+}
+
 func under(all map[*types.Func][]int, names []string) (these []int) {
 	for fn, some := range all {
 		if slices.Contains(names, fn.FullName()) {
@@ -1031,6 +1304,34 @@ func under(all map[*types.Func][]int, names []string) (these []int) {
 		}
 	}
 	return these
+}
+
+// chosen are what a form has by these names: they were ticked or carried along, and nobody typed them.
+var chosen = []string{"ids", "form_ids", "scopes", "organization", "extra"}
+
+// Lines are the functions of the program that write a line which can hold somebody's address, or which
+// says or is there because an email was not sent. It goes by no name of ours: an address is whatever comes
+// to the mail server as the one to write to, was typed into a page or sent with a request, or stands in such
+// a column of the database, a line is what comes to a log, and between them each value is followed from call
+// to call. addresses are the fields that an email goes to.
+func (p *Program) Lines() (all, addresses map[string]bool) {
+	const toServer = "(*net/smtp.Client).Rcpt"
+	words, answers, sent := p.Flow(Text, p.Under(chosen...)...), p.Flow(TextOrAnswer), p.Back(toServer)
+	whom := words.Origins(p.Given(toServer))
+	// Each for itself: whoever gives a helper one of them is not seen where that has another already.
+	all = words.Written(whom)
+	for _, these := range [][]int{
+		p.Back("(*net/http.Request).FormValue", "(*net/http.Request).PostFormValue", "(*net/http.Request).Referer", "(*net/url.URL).Query", "(net/url.Values).Get", "net/url.ParseQuery"),
+		p.Read("net/http.Request.Form", "net/http.Request.PostForm", "net/http.Request.MultipartForm"),
+		p.Read("net/http.Request.URL", "net/http.Request.RequestURI", "net/url.URL.RawQuery"),
+		p.Read("net/http.Request.Body"),
+		p.Selected("email", "username"),
+	} {
+		maps.Copy(all, words.Written(these))
+	}
+	maps.Copy(all, answers.Written(sent))
+	maps.Copy(all, answers.Decided(sent))
+	return all, words.Fields(whom)
 }
 
 // Origins are the values that these have something of, where that begins: what a field or a variable holds,
@@ -1100,10 +1401,18 @@ func (f *Flow) lined(holds map[int]bool) (saying, all map[string]bool) {
 		}
 		seen[now] = true
 		n := &f.nodes[now]
-		if holds[now] && n.given {
-			saying[n.where] = true
+		if n.given {
+			all[n.where] = true
+			if holds[now] {
+				saying[n.where] = true
+			}
 		}
 		todo = append(append(todo, n.from...), f.before[now]...)
+		if len(n.in) == 0 && slices.Contains(f.sinks, now) { // a log that is handed on: what whoever has it gives it
+			for _, one := range n.gets {
+				todo = append(todo, one.node)
+			}
+		}
 		if holds[now] {
 			continue // that is so here already, whoever gives it
 		}

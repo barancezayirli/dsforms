@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -230,21 +229,6 @@ func TestTheServiceLogsNoAddressOfAnAccount(t *testing.T) { // ORG-AC34, decided
 
 // ---- every line there is ----
 
-// mayName are the functions of a program that write a line which can hold somebody's address, or which
-// says or is there because an email was not sent. It goes by no name of ours: an address is whatever comes
-// to the mail server as the one to write to, or was typed into a page, a line is what comes to a log, and
-// between them each value is followed from call to call.
-func mayName(p *astcheck.Program) (all, addresses map[string]bool) {
-	const toServer = "(*net/smtp.Client).Rcpt"
-	words, answers, sent := p.Flow(astcheck.Text), p.Flow(astcheck.TextOrAnswer), p.Back(toServer)
-	whom := words.Origins(p.Given(toServer))
-	typed := p.Back("(*net/http.Request).FormValue", "(*net/http.Request).PostFormValue", "(*net/url.URL).Query", "(net/url.Values).Get", "net/url.ParseQuery")
-	all = words.Written(append(typed, whom...))
-	maps.Copy(all, answers.Written(sent))
-	maps.Copy(all, answers.Decided(sent))
-	return all, words.Fields(whom)
-}
-
 const aHook = "https://hook.example/T0/zz-secret"
 
 // saysWithout waits until the log has what it is to keep, and fails where it has one of the
@@ -326,69 +310,10 @@ func TestAnInstallLogsWhomItCouldNotWriteTo(t *testing.T) { // decided for T13
 	}
 }
 
-// inSmall is a program with an address, a way to write to it and a line, to which a sample adds zz.
-const inSmall = `package a
-
-import ("errors"; "fmt"; "log"; "net/http"; "net/smtp"; "os"; "strings")
-
-type user struct{ ID, Username string }
-type mailer struct { c *smtp.Client; Contact string }
-type sends interface{ letter(to string) error }
-type way struct{ send func(to string) error }
-
-func (m *mailer) letter(to string) error {
-	if err := m.c.Rcpt(to); err != nil {
-		return fmt.Errorf("send: %w", err)
-	}
-	return nil
-}
-func (m *mailer) sent(to string) bool { return m.letter(to) == nil }
-func (m *mailer) both(u user) { _, _ = m.letter(u.Username), m.letter(m.Contact) }
-func broke(err error) { log.Print(err) }
-func failed(err error) { if err != nil { broke(err) } }
-func does(what string, do func()) { log.Print(what); do() }
-var _, _, _, _ = errors.New, strings.ToLower, os.Stderr, http.Error
-
-`
-
-var (
-	seenAsALine = map[string]string{
-		"by their name":                    `func zz(u user) { log.Printf("%s", u.Username) }`,
-		"put together":                     `func zz(u user) { does("send to "+strings.ToLower(u.Username), func() {}) }`,
-		"all of somebody":                  `func zz(u *user) { log.Printf("%v", u) }`,
-		"among others":                     `func zz(all []user) { log.Print(all) }`,
-		"in what is begun":                 `func zz(u user) { go func() { log.Print(u.Username) }() }`,
-		"through another that logs":        `func zz(u user) { failed(errors.New(u.Username)) }`,
-		"through one that a value holds":   `func zz(u user) { say := failed; say(errors.New(u.Username)) }`,
-		"kept in between":                  `type kept struct{ why string }; func set(k *kept, u user) { k.why = u.Username }; func zz(k *kept) { log.Print(k.why) }`,
-		"under another name":               `func of(u user) (whom string) { whom = u.Username; return }; func zz(u user) { one := of(u); log.Print(one) }`,
-		"whoever runs it":                  `func zz(m *mailer) { log.Print(m.Contact) }`,
-		"to whom it is written":            `func zz(m *mailer, whom string) { _ = m.letter(whom); log.Print(whom) }`,
-		"what is typed":                    `func zz(r *http.Request) { log.Print(r.FormValue("q")) }`,
-		"what is thrown":                   `func throws(u user) { panic(u.Username) }; func zz() { defer func() { log.Print(recover()) }() }`,
-		"where a command says it":          `func zz(u user) { fmt.Fprintln(os.Stderr, u.Username) }`,
-		"why it was not sent":              `func zz(m *mailer) { log.Print(m.letter("")) }`,
-		"why, handed up":                   `func up(m *mailer) error { return m.letter("") }; func zz(m *mailer) { log.Print(up(m)) }`,
-		"why, handed up without its words": `type bare struct{ error }; func (bare) Error() string { return "" }; func up(m *mailer) error { if err := m.letter(""); err != nil { return bare{err} }; return nil }; func zz(m *mailer) { if up(m) != nil { log.Print("no") } }`,
-		"why, by an interface":             `func zz(s sends) { failed(s.letter("")) }`,
-		"why, by a way":                    `func ways(s sends) []way { return []way{{s.letter}} }; func zz(s sends) { for _, w := range ways(s) { log.Print(w.send("")) } }`,
-		"that it was not sent":             `func zz(m *mailer) { if !m.sent("") { log.Print("not sent") } }`,
-		"that, through another that logs":  `func zz(m *mailer) { ok := m.sent(""); switch { case !ok: failed(errors.New("not sent")) } }`,
-	}
-	seenAsNone = map[string]string{
-		"by their id":                   `func zz(u user) { log.Print(u.ID) }`,
-		"in what is done":               `func zz(m *mailer, u user) { does("send", func() { _ = m.letter(u.Username) }) }`,
-		"to somebody, and in no line":   `func zz(u user) { fmt.Println(u.Username) }`,
-		"whether there is one":          `func zz(u user) { log.Print(u.Username == "") }`,
-		"why, and in no line":           `func zz(m *mailer) error { return m.letter("") }`,
-		"what a helper gives to others": `func low(s string) string { return strings.ToLower(s) }; func lows(u user) string { return low(u.Username) }; func zz() { log.Print(low("x")) }`,
-		"a page":                        `func zz(w http.ResponseWriter, u user) { http.Error(w, u.Username, 200); log.Print("done") }`,
-	}
-)
-
 // TestEveryLineThatCanHoldAnAddressIsKnown reads the whole program: each function that writes a
 // line which can hold somebody's address, or which says or is there because an email was not sent,
-// is here with why it may. One that is new is to be looked at, and tested above.
+// is here with why it may. One that is new is to be looked at, and tested above. What it goes by is in
+// internal/astcheck/flow.go, with samples of each way.
 func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decided for T13
 	t.Parallel()
 	const (
@@ -408,7 +333,7 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/handler/owed.go send":                        held,
 		"internal/handler/search.go Page":                      held,
 		"internal/handler/oauth.go AuthorizeSubmit":            held + ", by loggedUser",
-		"internal/handler/tokens.go Create":                    held + ", by loggedUser",
+		"internal/handler/tokens.go Create":                    held + ", by loggedUser, and the key by its id (TestTheLogOfTheServiceHasNoNameOfAKey)",
 		"internal/webhook/webhook.go Try":                      held,
 		"internal/safe/safe.go Do":                             "what it is given, which whoever gives it answers for; of a panic the service has the type",
 		"router.go newRouterFor":                               "a panic, of which the service has the type (underway.Said)",
@@ -455,6 +380,10 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/handler/page.go Shell":                  data,
 		"internal/handler/quarantine_rules.go AddRule":    data + "; a wrong value is said on the page alone",
 		"internal/hosted/deleting.go Delete":              data,
+		"internal/hosted/members.go SendInvite":           data + "; why the invite was not sent is said in sendInvite",
+		"internal/hosted/members.go InviteAgain":          data + "; why the invite was not sent is said in sendInvite",
+		"internal/service/invites.go JoinAnew":            data + ", or why a password could not be kept, without it",
+		"internal/hosted/till.go TakeNews":                data + ", or that what came is not proven to be Stripe's",
 		"internal/hosted/invites.go joinAnew":             data,
 		"internal/hosted/links.go showsPassword":          data,
 		"internal/hosted/members.go SetRole":              data,
@@ -463,6 +392,11 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/hosted/reset.go usedAgain":              data,
 		"internal/handler/forms.go TestWebhook":           "that the browser has gone, or the id of the form",
 		"internal/handler/waitlist_people.go ExportCSV":   "that the download could not be written, by the id of the waitlist",
+		"internal/handler/submissions.go ExportCSV":       "that the download could not be written, by the id of the form",
+		"internal/handler/submit.go Handle":               "what could not be read of a request or written to the data, by the id of the form",
+		"internal/handler/oauth.go Register":              "the id of an app, and the name that it gives itself",
+		"hosted.go apps":                                  "as Register, to which it hands how an app is kept",
+		"internal/handler/quarantine.go Sender":           "an install alone, in main: a rule of its own that can match nothing",
 		"internal/handler/waitlist_submit.go Handle":      "what could not be read of a request or written to the data, by the id of the waitlist",
 		"internal/handler/quarantine.go Page":             "the id of a message, from the address of the page",
 		"internal/handler/quarantine_actions.go Empty":    "a time that the form did not say as a time",
@@ -480,17 +414,7 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/handler/tokens.go RevokeGrant": install,
 	}
 	program := astcheck.Whole(t, ".")
-	for what, zz := range seenAsALine {
-		if found, _ := mayName(program.Alone(t, inSmall+zz)); !found["fixture.go zz"] {
-			t.Errorf("a line that has it is not seen: %s", what)
-		}
-	}
-	for what, zz := range seenAsNone {
-		if found, _ := mayName(program.Alone(t, inSmall+zz)); found["fixture.go zz"] {
-			t.Errorf("this is taken for a line that has it: %s", what)
-		}
-	}
-	found, addresses := mayName(program)
+	found, addresses := program.Lines()
 	for _, one := range []string{"Username", "EmailTo", "Contact", "Email"} { // among those that it is to find by itself
 		if !addresses[one] {
 			t.Errorf("ORG-AC34 no email is seen to go to a field %s, so this follows too little: %v", one, addresses)
