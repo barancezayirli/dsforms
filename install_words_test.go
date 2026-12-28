@@ -321,7 +321,7 @@ func TestAnUpgradeGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, GRD-R
 		"index idx_steps_form_id on steps",
 		"index idx_submissions_waiting on submissions",
 		"index idx_waitlist_entries_email on waitlist_entries", // phase 1: one person, however the address is written
-		"index idx_waitlist_entries_owed on waitlist_entries", // phase 4: the next that is due is asked often
+		"index idx_waitlist_entries_owed on waitlist_entries",  // phase 4: the next that is due is asked often
 		"index idx_waitlist_entries_waiting on waitlist_entries",
 	}; !slices.Equal(was, want) {
 		t.Errorf("ORG-AC29 it gained %q beside the columns, want %q", was, want)
