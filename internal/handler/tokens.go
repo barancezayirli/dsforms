@@ -13,9 +13,9 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/mcpserver"
 	"github.com/barancezayirli/formward/internal/roles"
-	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -633,7 +633,7 @@ func (h *TokensHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	removed, err := h.Store.DeleteAPIToken(user.ID, id)
 	switch {
 	case err != nil:
-		log.Printf("tokens: delete %s for %s: %v", safe.ID(id), user.ID, err)
+		log.Printf("tokens: delete %s for %s: %v", logline.ID(id), user.ID, err)
 		h.tell(w, "error", not)
 	case !removed:
 		// Not an error. A double-submitted form, or a token another session
@@ -641,7 +641,7 @@ func (h *TokensHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		// about a token that is already gone sends an operator looking for it.
 		h.tell(w, "success", "That token is already gone.")
 	default:
-		log.Printf("tokens: revoked %s for user %s", id, user.Username)
+		log.Printf("tokens: revoked %s for user %s", id, h.loggedUser(user))
 		h.tell(w, "success", done)
 	}
 	http.Redirect(w, r, h.Root+"/admin/tokens", http.StatusSeeOther)
@@ -664,12 +664,12 @@ func (h *TokensHandler) RevokeGrant(w http.ResponseWriter, r *http.Request) {
 	removed, err := h.Store.RevokeOAuthGrant(user.ID, id)
 	switch {
 	case err != nil:
-		log.Printf("tokens: disconnecting grant %s for %s: %v", safe.ID(id), user.ID, err)
+		log.Printf("tokens: disconnecting grant %s for %s: %v", logline.ID(id), user.ID, err)
 		h.tell(w, "error", not)
 	case !removed:
 		h.tell(w, "success", "That app is already disconnected.")
 	default:
-		log.Printf("tokens: disconnected grant %s for user %s", id, user.Username)
+		log.Printf("tokens: disconnected grant %s for user %s", id, h.loggedUser(user))
 		h.tell(w, "success", done)
 	}
 	http.Redirect(w, r, h.Root+"/admin/tokens", http.StatusSeeOther)
