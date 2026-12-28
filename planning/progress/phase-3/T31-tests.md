@@ -142,7 +142,7 @@ The few cells that always run turn red with each of five: a month that went back
 
 ## The parts on GitHub
 
-Fifty-two, twenty-three of them slow; 20 jobs run at once, and the browser job begins first. Run 52211150643 (feature/phase-3, T27 merged) had four parts stopped after fifteen minutes. What it was:
+Fifty-three, twenty-three of them slow; 20 jobs run at once, and the browser job begins first. Run 52211150643 (feature/phase-3, T27 merged) had four parts stopped after fifteen minutes. What it was:
 
 - Each request of the pages' driver in `internal/hosted` made accounts of its own, and each went on sweeping every hour for all the months that a test lets go by. A program has one now, which sweeps nothing (`unswept`). What is bought anew over an old mending: 13 seconds of processor time instead of 101.
 - The wishes that are stopped at each request (T27 J1, K2) are slow tests now, in four; the cells without a stop still always run.
@@ -158,6 +158,12 @@ Run 52229842566 (a99292d7) had one of the thirty-four stopped after fifteen minu
 - Of the grid of the turn two more slow tables are in two, by what went back and what was lost: 544 and 442, 442 and 442 cells, which are the 986 and 884 from before.
 
 The log of each part ends with what its packages and its longest tests took (`scripts/test-log.sh`), so the next cut can go by that. Each part should take five to eight minutes and all of it about eighteen.
+
+Run 52249269230 (05b8af4a) took 20 minutes, its longest Go part 10 (P28, which is in two now). `TestSlow_ARoundThroughAThousandOnASlowDisk` was red: half of the visitors beside the round had their answer within 722 ms, and those without one within 110. In the five runs before it stood alone, since the search in `internal/store` was over while the night before it still ran, and it was 307 to 469 ms. The cut had put a table of `internal/hosted` beside it.
+
+- Not the program: on Linux, in a container, a99292d7 and 05b8af4a in turn, seven pairs, each version once alone or once with that table beside it. The new one was quicker in five, the same in one and slower in one, a pair in which its visitors without a round waited longer too. `insists` never asked again in four runs that counted it.
+- The neighbour: on two processors half of the visitors beside the round waited 12 to 26 % longer with it in three pairs of three, and those without a round about as long as before. On four processors it made no difference. So the direction is shown and not the whole size of it.
+- It stands behind `TestSlow_ANightInWhichFiveHundredAreOverTheirLimit` again, in one part, and `e2e/workflow.spec.ts` fails where a slow test of another package stands beside a slow crowd. The bounds are as they were.
 
 The browser job took 15.4 minutes. Two halves are not worth it while the Go parts need longer than that: they would take a place from those. `--shard` goes by the number of tests, and `every-service-page.spec.ts` alone has a third of the time, so the first half would have two thirds.
 

@@ -229,7 +229,7 @@ func TestWarnBannerAbsentAfterUpdate(t *testing.T) {
 	// Now re-login with new password and check account page
 	w := doAdminRequest(t, s, r, "GET", "/admin/account", "")
 	body := w.Body.String()
-	if strings.Contains(body, defaultInUse) {
+	if w.Code != http.StatusOK || strings.Contains(body, defaultInUse) {
 		t.Error("warning banner still visible after password change")
 	}
 }
