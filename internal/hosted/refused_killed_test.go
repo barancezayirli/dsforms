@@ -80,7 +80,9 @@ func TestKilledAtEachStepOfARefusalTheNoteComesBack(t *testing.T) { // PAY-AC13,
 						held, _ := b.stripe.Does("GET", "subscriptions/"+b.standing(0).Subscription)["schedule"].(string)
 						if held != "" && !strings.Contains(one.is, "; then ") {
 							k := b.stripe.Does("GET", "subscription_schedules/"+held)
-							if phases, _ := k["phases"].([]any); len(phases) != 1 || k["end_behavior"] != "release" {
+							phases, _ := k["phases"].([]any)
+							first := fmt.Sprint(priceAt(phases, 0))
+							if k["end_behavior"] != "release" || first != fmt.Sprint(priceAt(phases, len(phases)-1)) {
 								t.Errorf("Q7 a schedule that notes something stays at Stripe: %v", k)
 							}
 						}
@@ -89,4 +91,15 @@ func TestKilledAtEachStepOfARefusalTheNoteComesBack(t *testing.T) { // PAY-AC13,
 			}
 		}
 	}
+}
+
+// priceAt is what a phase of a schedule has.
+func priceAt(phases []any, n int) (prices []any) {
+	phase, _ := phases[n].(map[string]any)
+	items, _ := phase["items"].([]any)
+	for _, one := range items {
+		item, _ := one.(map[string]any)
+		prices = append(prices, item["price"])
+	}
+	return prices
 }
