@@ -664,7 +664,7 @@ func (b *Background) putBackTurned(ctx context.Context, organization string, cha
 		}
 		charged = true
 		ended := len(should) == 0 || sub.State == pay.Ended
-		if err := b.giveBackBeyond(ctx, organization, sub.ID, p, monthShould(change, p.Until), ended); err != nil {
+		if _, err := b.giveBackBeyond(ctx, organization, sub.ID, p, monthShould(change, p.Until), ended); err != nil {
 			return change, sub, err
 		}
 	}

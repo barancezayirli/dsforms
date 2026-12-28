@@ -212,14 +212,25 @@ func (b *Background) endAtStripe(ctx context.Context, one service.Deleted) (othe
 	if kept.Ending && !slices.Contains(all, kept.Subscription) {
 		all = append(all, kept.Subscription)
 	}
+	seconds, err := b.endSeconds(ctx, one)
+	if err != nil {
+		return nil, err
+	}
 	for _, id := range all {
-		given, err := b.endDeleted(ctx, one.ID, id, kept)
+		if slices.Contains(seconds, id) {
+			continue
+		}
+		if err := b.endDeleted(ctx, one.ID, id, kept); err != nil {
+			return nil, err
+		}
+		// Noted before any of it goes back, so that a stop loses neither: whoever goes by the note
+		// gives it back and tells of it, as of one that paid for nobody.
+		owed, err := b.takenSince(ctx, one.ID, id)
 		if err != nil {
 			return nil, err
 		}
-		// Where some of it is refused, they were told that already, and not that it went back.
-		if given.took && !given.left {
-			if err := b.noteGivenBack(one, id, given.back); err != nil {
+		if owed {
+			if err := b.o.Main.NoteSecond(service.Second{Subscription: id, Customer: one.Customer}); err != nil {
 				return nil, err
 			}
 			toTell = true
@@ -236,80 +247,119 @@ func (b *Background) endAtStripe(ctx context.Context, one service.Deleted) (othe
 // back, what was paid since goes back too. Its open bill is closed. So does whatever was taken
 // after the deletion. What Stripe doesn't take yet keeps the organization here, and the next start
 // or night goes on with it.
-func (b *Background) endDeleted(ctx context.Context, organization, id string, kept service.Missing) (gaveBack, error) {
+func (b *Background) endDeleted(ctx context.Context, organization, id string, kept service.Missing) error {
 	since := time.Time{}
 	if kept.Ending && kept.Subscription == id {
 		since = kept.Since
 	} else {
 		sub, err := b.o.Till.Subscription(ctx, id)
 		if errors.Is(err, pay.ErrMissing) {
-			return gaveBack{}, nil
+			return nil
 		}
 		if err != nil {
-			return gaveBack{}, err
+			return err
 		}
 		if month, is := pay.MonthGone(sub, b.now()); is {
 			since = month.At
 			// Noted before anything is ended: the month may be told apart no longer later.
 			if err := b.o.Main.MissingGone(organization, id, since); err != nil {
-				return gaveBack{}, err
+				return err
 			}
 		}
 	}
-	var err error
 	if !since.IsZero() {
-		err = b.giveBackLate(ctx, organization, service.Missing{Subscription: id, Since: since})
-	} else {
-		err = b.endSubscription(ctx, "delete-"+organization, organization, id)
+		return b.giveBackLate(ctx, organization, service.Missing{Subscription: id, Since: since})
+	}
+	return b.endSubscription(ctx, "delete-"+organization, organization, id)
+}
+
+// ofDeleted reads an ended subscription of a deleted organization, "" where Stripe is to say
+// which that is, and when it was deleted, zero where nothing of it goes back.
+func (b *Background) ofDeleted(ctx context.Context, organization, id string) (ended pay.Subscription, of string, at time.Time, err error) {
+	ended, err = b.o.Till.Subscription(ctx, id)
+	if errors.Is(err, pay.ErrMissing) {
+		return ended, organization, time.Time{}, nil
 	}
 	if err != nil {
-		return gaveBack{}, err
+		return ended, organization, time.Time{}, err
 	}
-	return b.afterDeletion(ctx, organization, id)
+	of = organization
+	if of == "" {
+		of = ended.Organization
+	}
+	at, err = b.o.Main.DeletedAt(of)
+	return ended, of, at, err
+}
+
+// takenAfter says of a payment that it was taken after a deletion at at. Both moments are whole
+// seconds, of two machines, so none of them says which came first within one: what was paid then
+// goes back where it was for days from then on, and not where it was owed for days before.
+func takenAfter(at time.Time) func(pay.Payment) bool {
+	return func(p pay.Payment) bool { return p.At.After(at) || p.At.Equal(at) && !p.From.Before(at) }
+}
+
+// takenSince says whether something that was taken after the deletion is still to go back.
+func (b *Background) takenSince(ctx context.Context, organization, id string) (bool, error) {
+	ended, _, at, err := b.ofDeleted(ctx, organization, id)
+	if err != nil || at.IsZero() {
+		return false, err
+	}
+	after := takenAfter(at)
+	return slices.ContainsFunc(ended.Payments, func(p pay.Payment) bool {
+		if !after(p) || p.Disputed {
+			return false
+		}
+		if p.ByCredit > 0 {
+			_, still := pay.Beyond(p, nil)
+			return still
+		}
+		return p.PaidBack.Amount < p.Sum.Amount
+	}), nil
 }
 
 // afterDeletion gives back what was taken for an ended subscription since its organization was
 // deleted; "" for organization where Stripe is to say which that is. What was paid before stays
-// paid.
+// paid. A credit goes back to the balance it came from, which is no more to be told of by itself.
 func (b *Background) afterDeletion(ctx context.Context, organization, id string) (gaveBack, error) {
-	ended, err := b.o.Till.Subscription(ctx, id)
-	if errors.Is(err, pay.ErrMissing) {
-		return gaveBack{}, nil
-	}
-	if err != nil {
+	ended, of, at, err := b.ofDeleted(ctx, organization, id)
+	if err != nil || at.IsZero() {
 		return gaveBack{}, err
 	}
-	if organization == "" {
-		organization = ended.Organization
-	}
-	var at time.Time
-	if was, err := b.o.Main.WasDeleted(organization, &at); err != nil || !was {
-		return gaveBack{}, err
-	}
-	given, err := b.giveBackSince(ctx, organization, id, ended.Payments, at)
+	given, err := b.giveBackSince(ctx, of, id, ended.Payments, takenAfter(at), false)
 	if err == nil && given.left {
-		err = b.leaveToRunner(organization, id, lateLeftOver)
+		err = b.leaveToRunner(of, id, lateLeftOver)
 	}
 	return given, err
 }
 
-// noteGivenBack notes a subscription for which something was taken after the deletion and has
-// gone back, so that whoever runs the service is told of it once, as of one that paid for nobody.
-func (b *Background) noteGivenBack(one service.Deleted, subscription string, back pay.Money) error {
-	// One that was noted as a second one of this organization would have nobody to tell of it.
+// endSeconds ends the second subscriptions that are noted for an organization that is being
+// deleted, whoever pays them, and gives back what is owed of them: nobody else looks at them any
+// more. Each stays on its note, by which whoever runs the service is told.
+func (b *Background) endSeconds(ctx context.Context, one service.Deleted) (ids []string, err error) {
 	noted, err := b.seconds(one.ID)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if slices.ContainsFunc(noted, func(n service.Second) bool { return n.Subscription == subscription }) {
-		if err := b.o.Main.NoSecond(subscription); err != nil {
-			return err
+	customers := []string{one.Customer}
+	for _, note := range noted {
+		customers = append(customers, note.Customer)
+	}
+	customers = slices.DeleteFunc(customers, func(c string) bool { return c == "" })
+	for _, note := range noted {
+		// Ended first, so that nothing is taken for it after what was taken has gone back. And what
+		// was taken after the deletion goes back before its email, which is the one that tells.
+		if err := b.o.Till.EndNow(ctx, "second/"+note.Subscription, note.Subscription); err != nil && !errors.Is(err, pay.ErrMissing) {
+			return nil, err
 		}
+		if _, err := b.afterDeletion(ctx, one.ID, note.Subscription); err != nil {
+			return nil, err
+		}
+		if err := b.second(ctx, one.ID, pay.Subscription{ID: note.Subscription}, customers); err != nil {
+			return nil, err
+		}
+		ids = append(ids, note.Subscription)
 	}
-	if err := b.o.Main.NoteSecond(service.Second{Subscription: subscription, Customer: one.Customer}); err != nil {
-		return err
-	}
-	return b.o.Main.SecondPaidBack(subscription, back)
+	return ids, nil
 }
 
 // pageLives is the longest that a payment page can be paid after its way was kept, where no

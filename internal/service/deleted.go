@@ -33,24 +33,16 @@ func (m *Main) NoteDeleted(organization string) error {
 	return nil
 }
 
-// DeletedAt is when an owner deleted this organization, and zero where nobody did.
+// DeletedAt is when an owner deleted this organization, and zero where nobody did, also where it
+// never was here.
 func (m *Main) DeletedAt(organization string) (time.Time, error) {
-	panic("todo")
-}
-
-// WasDeleted says whether an owner deleted this organization. One that never was here wasn't.
-// when, where one is given, is told since when.
-func (m *Main) WasDeleted(organization string, when ...*time.Time) (bool, error) {
 	var at time.Time
 	err := m.db.QueryRow("SELECT deleted_at FROM deleted_organizations WHERE id = ?", organization).Scan(&at)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		return time.Time{}, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("whether organization %q was deleted: %w", organization, err)
+		return time.Time{}, fmt.Errorf("when organization %q was deleted: %w", organization, err)
 	}
-	for _, one := range when {
-		*one = at
-	}
-	return true, nil
+	return at, nil
 }

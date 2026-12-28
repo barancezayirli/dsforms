@@ -863,7 +863,9 @@ func (b *Background) leftOver(ctx context.Context, all []pay.Subscription, notes
 		was, asked := deleted[of]
 		if !asked {
 			var err error
-			if was, err = b.o.Main.WasDeleted(of); err != nil {
+			var at time.Time
+			at, err = b.o.Main.DeletedAt(of)
+			if was = !at.IsZero(); err != nil {
 				return err
 			}
 			deleted[of] = was
