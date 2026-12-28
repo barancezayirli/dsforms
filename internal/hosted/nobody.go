@@ -106,7 +106,7 @@ func (b *Background) endForNobody(ctx context.Context) {
 					back = given.back
 					// What is refused was told of already, by the one email about it. Noted before the
 					// rest, so that a stop between them sends no second one.
-					if given.left {
+					if len(given.left) > 0 {
 						told, err = true, b.o.Main.SecondTold(note.Subscription)
 					}
 				}

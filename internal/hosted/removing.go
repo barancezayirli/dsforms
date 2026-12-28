@@ -343,8 +343,8 @@ func (b *Background) afterDeletion(ctx context.Context, organization, id string)
 		return gaveBack{}, err
 	}
 	given, err := b.giveBackSince(ctx, of, id, ended.Payments, takenAfter(at), false)
-	if err == nil && given.left {
-		err = b.leaveToRunner(of, id, theMoney, lateLeftOver)
+	if err == nil {
+		err = b.leaveMoney(of, id, lateLeftOver, given.left)
 	}
 	return given, err
 }
@@ -470,7 +470,7 @@ func (b *Background) endSubscription(ctx context.Context, key, organization, sub
 		case s.Open == nil:
 			return nil
 		case refused(err):
-			return b.leaveToRunner(organization, subscription, theBill, billLeftOpen)
+			return b.leaveBill(organization, s, billLeftOpen)
 		}
 	}
 	return fmt.Errorf("end a subscription: %w", err)
