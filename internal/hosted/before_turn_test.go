@@ -110,11 +110,11 @@ func TestWhatHasToBeThereBeforeTheTurnIsNotPutOffPastIt(t *testing.T) { // PAY-R
 					if kind := b.changing().Kind; kind == "" || o.times() == 0 || b.stripeHas() == one.by {
 						t.Fatalf("what waits is %q after %d tries, and Stripe has %q, so this tests nothing", kind, o.times(), b.stripeHas())
 					}
-					had := b.paid()
+					had, since := b.paid(), b.now() // the press and its page have tried it until here
 					tried := b.turnsUntil(when.answers, o)
 					last := aprilThe(1, 10, 0).Add(-12 * time.Hour)
-					if when.chosen.After(last) {
-						last = when.chosen
+					if since.After(last) {
+						last = since
 					}
 					for _, at := range append(tried, when.answers) {
 						if at.Before(last) {
