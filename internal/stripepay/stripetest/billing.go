@@ -222,13 +222,17 @@ func (s *Stripe) bill(sub obj, reason string, lines []obj) obj {
 		if reason != "subscription_cycle" && reason != "upcoming" {
 			s.t.Errorf("stripetest: a discount was only made for a whole month")
 		}
-		if len(lines) != 1 {
-			s.t.Errorf("stripetest: a discount was only tried of an invoice with one line, and not with %d", len(lines))
+		if len(lines) > 2 {
+			s.t.Errorf("stripetest: a discount was only tried of an invoice with one or two lines, and not with %d", len(lines))
 		}
 		less := min(whole(d["amount"]), total)
 		total, off["total_discount_amounts"] = total-less, []any{obj{"amount": less, "discount": d["id"]}}
-		for _, one := range lines { // which keeps its whole amount
-			one["discount_amounts"] = off["total_discount_amounts"]
+		seen, given := int64(0), int64(0)
+		for _, one := range lines { // each keeps its whole amount, and has its share
+			seen += whole(one["amount"])
+			share := (2*less*seen+asked)/max(2*asked, 1) - given // rounded so that all of them are the sum
+			given += share
+			one["discount_amounts"] = []any{obj{"amount": share, "discount": d["id"]}}
 		}
 	}
 	had := whole(s.objects[text(sub["customer"])]["balance"])
