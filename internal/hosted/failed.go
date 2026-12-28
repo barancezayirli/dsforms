@@ -263,7 +263,7 @@ func (b *Background) leaveMoney(organization, subscription, what string, invoice
 // giveBackSince gives back the payments of an ended subscription that since picks: asked again,
 // each goes back once. What is disputed is the bank's.
 func (b *Background) giveBackSince(ctx context.Context, organization, subscription string, payments []pay.Payment, since func(pay.Payment) bool, ended bool) (out gaveBack, err error) {
-	defer b.tellByHand() // what is noted as left, of all months at once
+	defer b.tellNoted() // what is noted as left, of all months at once
 	for _, p := range payments {
 		// What a credit paid of it goes back too, to the balance: it should have asked for nothing.
 		byCredit := p.ByCredit > 0
@@ -329,7 +329,7 @@ const undone = "undone/"
 // to be put back (finish). By our own standing they have at once what there is without it. What
 // was noted for the 1st stays the wish it was, without that change.
 func (b *Background) undoPaidBack(ctx context.Context, organization string, sub pay.Subscription) error {
-	defer b.tellByHand() // what is noted as left, of all months at once
+	defer b.tellNoted() // what is noted as left, of all months at once
 	if sub.ID == "" {
 		return nil // there is nothing of theirs
 	}

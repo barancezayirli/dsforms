@@ -387,15 +387,16 @@ func (b *Background) sold(all []pay.Subscription) (out []pay.Subscription, err e
 
 // givenAway settles an organization as one without a plan where the subscription that it had is
 // another one's by now, one that is here. Nothing is paid back, and whoever runs the service is
-// told once. Where it names one that nobody knows nothing changes.
+// told once: the email is noted as owed before anything is settled, since no look comes here
+// again. Where it names one that nobody knows nothing changes.
 func (b *Background) givenAway(organization string, s pay.Subscription, asked time.Time) error {
 	if moved, err := b.another(organization, s); err != nil || !moved {
 		return err
 	}
-	// Told first: once it is settled as ended, no look comes here again.
-	b.once("formward.given/"+s.ID, func() bool {
-		return b.toRunner("the email about a subscription that was given to another organization", givenEmail(organization, s))
-	})
+	if err := b.noteForRunner(organization, s.ID, theGiven, theGiven); err != nil {
+		return err
+	}
+	defer b.tellByHand() // after the settling, which doesn't wait for the mail
 	ended := s
 	ended.State, ended.EndedAt = pay.Ended, asked
 	err := b.settleDue(organization, ended, service.PaidChange{}, asked)
@@ -1441,11 +1442,11 @@ func (b *Background) differs(kept pay.Standing, listed []pay.Subscription) (bool
 }
 
 // givenEmail names the two organizations by our ids of them.
-func givenEmail(organization string, s pay.Subscription) email {
+func givenEmail(organization, subscription string) email {
 	e := written("A subscription was given to another organization", "A subscription was given to another organization",
 		"At Stripe, the subscription of an organization names another one now. The first one has no subscription any more and is on the first plan. Nothing at Stripe was changed, and nothing was paid back.",
 		"", "", "The organization that had it, and its id at Stripe:")
-	e.Body = []letter.Span{{Text: organization + "\n" + s.ID}}
+	e.Body = []letter.Span{{Text: organization + "\n" + subscription}}
 	return e
 }
 
