@@ -331,3 +331,73 @@ func TestSomethingBiggerIsConfirmedOverANote(t *testing.T) { // PAY-AC13, PAY-AC
 		}
 	}
 }
+
+// TestTheSameIsNotedWhileTheBankWaits: whoever chooses what is noted already, while a bigger plan waits for the bank, has
+// chosen against that one. It can't be paid any more, and the note stands.
+func TestTheSameIsNotedWhileTheBankWaits(t *testing.T) { // PAY-AC13, PAY-AC14, design E30, E33, Q7
+	t.Parallel()
+	for note, again := range map[string]pressIt{"the end": pressing(cancelAt), "a smaller plan": down("small")} {
+		t.Run(note, func(t *testing.T) {
+			t.Parallel()
+			c := hasNoted(t, note, stripetest.Asks)
+			page := up("huge")(c, c.owner()).to
+			if !strings.HasPrefix(page, theBanksPage) {
+				t.Fatalf("design E33 it leads to %q, want Stripe's page of the invoice", page)
+			}
+			c.settled()
+			c.reads(again, c.owner()).saysNone(t, "design E7 chosen again", couldNotBe)
+			c.settled()
+			if err := c.stripe.Pays(page, ""); err == nil {
+				t.Error("design E33 the bigger plan can still be paid")
+			}
+			c.takesOver()
+			c.settled()
+			c.is("design E30 Stripe has", c.saidThere(), eachNote[note].stays)
+			c.agrees("design E30", c.owner())
+			c.picksUnseen(stripetest.Good)
+			c.took(theFirst(13, 0), eachNote[note].april)
+		})
+	}
+}
+
+// TestANoteThatWasTakenAwayForTheBankComesBack: a service of before took the note away to ask the bank, and this one goes on
+// from there. Nobody confirms, so the note is there again. Where Stripe refuses that, whoever runs the service is told once.
+func TestANoteThatWasTakenAwayForTheBankComesBack(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-R8, PAY-R16, design E30, E33, Q7
+	t.Parallel()
+	for how, refuses := range map[string]bool{"Stripe takes it": false, "Stripe refuses it at first": true} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			c := hasNoted(t, "the end", stripetest.Asks)
+			if to := up("huge")(c, c.owner()).to; !strings.HasPrefix(to, theBanksPage) {
+				t.Fatalf("design E33 it leads to %q, want Stripe's page of the invoice", to)
+			}
+			c.settled()
+			c.inStripe("POST", "subscriptions/"+fmt.Sprint(c.subscription()["id"]), "cancel_at_period_end", "false")
+			c.is("taken away, Stripe has", c.saidThere(), "Big, Email")
+			mended := func() {}
+			if refuses {
+				mended = c.stripe.Breaks("POST /v1/subscriptions/*", stripetest.Refuses)
+			}
+			for range 2 {
+				c.passes(25 * time.Hour)
+				c.takesOver()
+				c.behind.Round(t.Context())
+				c.settled()
+			}
+			if refuses {
+				c.is("design E30 refused, Stripe has", c.saidThere(), "Big, Email")
+				if all := lettersTo(c.letters, contact); len(all) != 1 || !strings.Contains(all[0].Open(t).Subject, "could not be put back") {
+					t.Errorf("PAY-R16 whoever runs the service has %d emails, want one that says that it could not be put back", len(all))
+				}
+			}
+			mended()
+			c.passes(24 * time.Hour)
+			c.behind.Round(t.Context())
+			c.settled()
+			c.is("design E30 not confirmed, Stripe has", c.saidThere(), eachNote["the end"].stays)
+			c.agrees("design E30 not confirmed", c.owner()).saysNone(t, "design E2 not confirmed", beingAsked)
+			c.picksUnseen(stripetest.Good)
+			c.took(theFirst(13, 0), 0)
+		})
+	}
+}
