@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestTheSmallestSumsAreStripes. They are from https://docs.stripe.com/currencies, 24 December
@@ -43,5 +44,33 @@ func TestPaidAlreadyNamesItsSubscriptionToTheCallerAlone(t *testing.T) { // PAY-
 	}
 	if !strings.Contains(err.Error(), "paid already") {
 		t.Errorf("it says %q, want that it is paid already", err)
+	}
+}
+
+// TestHowLongStripeSaysToWait is known to whoever asks again, through every wrap. Where Stripe says nothing, or something
+// else went wrong, it is nothing.
+func TestHowLongStripeSaysToWait(t *testing.T) { // PAY-R14, design E7, E24
+	t.Parallel()
+	wrapped := func(err error) error {
+		return fmt.Errorf("reading the list: %w", errors.Join(ErrAway, fmt.Errorf("stripepay: %w", err)))
+	}
+	for what, tc := range map[string]struct {
+		err  error
+		busy bool
+		wait time.Duration
+	}{
+		"it says seven seconds":  {wrapped(Busy(7 * time.Second)), true, 7 * time.Second},
+		"it says no time":        {wrapped(Busy(0)), true, 0},
+		"it is busy, by us":      {wrapped(ErrBusy), true, 0},
+		"it is away":             {wrapped(ErrAway), false, 0},
+		"it doesn't have it":     {wrapped(ErrMissing), false, 0},
+		"nothing has gone wrong": {nil, false, 0},
+	} {
+		if is, wait := errors.Is(tc.err, ErrBusy), Wait(tc.err); is != tc.busy || wait != tc.wait {
+			t.Errorf("design E7 %s: too many questions is %v, and to wait are %v; want %v and %v", what, is, wait, tc.busy, tc.wait)
+		}
+	}
+	if err := Busy(time.Second); errors.Is(err, ErrAway) || errors.Is(err, ErrMissing) || err.Error() != ErrBusy.Error() {
+		t.Errorf("design E7 too many questions is %q, and counts as something else too", err)
 	}
 }

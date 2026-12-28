@@ -398,10 +398,42 @@ func TestNothingOfOursIsAMistake(t *testing.T) { // PAY-AC3
 	for _, p := range archived {
 		p.OnSale = false
 	}
-	for what, all := range map[string][]pay.Product{"nothing": nil, "an extra alone": {*s["mail"]}, "none on sale": archived.list()} {
+	for what, all := range map[string][]pay.Product{"nothing": nil, "an extra alone": {*s["mail"]}, "none on sale": archived.list(),
+		"what is sold for something else": {product("lamp", "Lamp (made up)", 1900, "colour=red")}} {
 		for _, m := range refused(t, "PAY-AC3 "+what, all) {
 			if m.String() == "" || m.Why == "" {
 				t.Errorf("PAY-AC3 of %s it says %+v", what, m)
+			}
+		}
+	}
+}
+
+// TestWhatIsSoldForSomethingElseIsLeftAlone: whoever sells other things by the same account has them neither among the plans
+// nor among the mistakes, whatever is wrong with them here.
+func TestWhatIsSoldForSomethingElseIsLeftAlone(t *testing.T) { // PAY-AC3, design §2, E23
+	t.Parallel()
+	alone := newShop().read(t)
+	s := newShop()
+	lamp, broken := product("lamp", "Lamp (made up)", 1900, "colour=red place=1"), product("a", "", 5, "forms=abc first=yes")
+	lamp.Prices[0].Sum.Currency, broken.Prices = "eur", nil
+	s["lamp"], s["a"] = &lamp, &broken
+	if got := s.read(t); !reflect.DeepEqual(got, alone) {
+		t.Errorf("design E23 beside other products the list is %+v, want %+v", got, alone)
+	}
+}
+
+// TestAProductWithoutANameIsNamedByItsID: there is nothing else by which somebody finds it in Stripe.
+func TestAProductWithoutANameIsNamedByItsID(t *testing.T) { // PAY-AC3, design E13
+	t.Parallel()
+	for _, id := range []string{"small", "mail"} {
+		for _, name := range []string{"", "  "} {
+			s := newShop()
+			s[id].Name = name
+			got := refused(t, "PAY-AC3 "+id+" without a name", s.list())
+			if len(got) != 1 || got[0].Product != id || got[0].Setting != "name" || got[0].Why == "" {
+				t.Errorf("PAY-AC3 %s with the name %q is %+v, want one mistake that says so", id, name, got)
+			} else if said := got[0].String(); name == "" && !strings.Contains(said, id) || !strings.Contains(said, "name") {
+				t.Errorf("PAY-AC3 %s with the name %q says %q, without what tells which one it is", id, name, said)
 			}
 		}
 	}

@@ -405,9 +405,9 @@ func ourCarried(lines []*stripe.InvoiceLineItem, month pay.Payment, all []pay.Pa
 }
 
 // wentOrMay says of a change that some of it went back or may have, so that it may have been
-// put back: paid back, disputed, lost, undone, or a change that took nothing (a late one).
+// put back: paid back, a part of it too, disputed, lost, undone, or a change that took nothing (a late one).
 func wentOrMay(p pay.Payment) bool {
-	return p.Change && (pay.Gone(p) || p.Sum.Amount == 0 || p.Lapsed || !p.DisputedAt.IsZero())
+	return p.Change && (p.Undone || p.PaidBack.Amount > 0 || p.Sum.Amount == 0 || p.Lapsed || !p.DisputedAt.IsZero())
 }
 
 // carried says that a line is one that waited for the invoice: what a change left behind, or what

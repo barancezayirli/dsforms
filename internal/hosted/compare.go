@@ -528,7 +528,7 @@ func (b *Background) comparing() time.Duration { return cmp.Or(b.o.ComparingFor,
 const shortComparison = 40 * time.Second
 
 // differs says whether Stripe's list says anything else of an organization than what is kept:
-// its state, the month that runs, its prices, its end or a change that waits.
+// its state, the month that runs, its prices, its end, a change that waits or the card.
 func (b *Background) differs(kept pay.Standing, listed []pay.Subscription) (bool, error) {
 	going := slices.DeleteFunc(slices.Clone(listed), func(s pay.Subscription) bool { return s.State == pay.Ended })
 	sold, err := b.sold(going)
@@ -543,7 +543,7 @@ func (b *Background) differs(kept pay.Standing, listed []pay.Subscription) (bool
 	}
 	now := pay.StandsDue(going[0], kept.Asked)
 	return now.Subscription != kept.Subscription || now.State != kept.State || !now.PaidUntil.Equal(kept.PaidUntil) || !now.NextAt.Equal(kept.NextAt) ||
-		!pay.SameIDs(pay.IDs(now.Prices), pay.IDs(kept.Prices)) || !pay.SameIDs(pay.IDs(now.Next), pay.IDs(kept.Next)), nil
+		now.Card != kept.Card || !pay.SameIDs(pay.IDs(now.Prices), pay.IDs(kept.Prices)) || !pay.SameIDs(pay.IDs(now.Next), pay.IDs(kept.Next)), nil
 }
 
 func goneEmail() email {
