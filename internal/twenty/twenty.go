@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/reach"
@@ -48,6 +49,8 @@ type Client struct {
 func New(g reach.Guard, address, key string, now func() time.Time) *Client {
 	h := reach.Client(g)
 	h.Timeout = limit
+	// A key that was pasted often brings blanks or a line break.
+	key = strings.TrimSpace(key)
 	// The key is for the address that was typed, and no other one.
 	h.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &Client{address: address, key: func() string { return key }, open: g.Open, now: now, http: h}
@@ -68,7 +71,7 @@ func (c *Client) Check(ctx context.Context) (Rights, error) {
 	}
 	rights := Rights{Version: version}
 	for _, kind := range []kind{people, companies, notes, noteTargets} {
-		_, _, err := c.page(ctx, kind, url.Values{"limit": {"1"}})
+		_, _, err := c.page(ctx, kind, url.Values{"limit": {"1"}}, 1)
 		switch {
 		case errors.Is(err, ErrMayNot):
 			rights.Unread = append(rights.Unread, kind.label)
@@ -114,8 +117,11 @@ type Person struct {
 	Name    string
 	Email   Typed
 	Company string
-	Note    string
-	More    []More
+	// CompanyLabel is what the form calls the company's field, for the note to name it when the
+	// company can't be settled. "" is "Company".
+	CompanyLabel string
+	Note         string
+	More         []More
 }
 
 // Saved is what became of a person.

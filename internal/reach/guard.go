@@ -5,6 +5,7 @@ package reach
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"net"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -78,7 +80,7 @@ func transport() *http.Transport {
 // Judge says of an address, as it is saved, whether it may be called: ErrRefused when it is
 // or leads inside, and ErrNotWeb for what is no address of the web. A name that nothing is
 // found for may be saved, since it is judged again at each call; one that ends in a number
-// is no name, and is refused.
+// is no name, and is refused. It judges the host as net/http will read it.
 func (g Guard) Judge(address string) error {
 	u, err := url.Parse(address)
 	if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Hostname() == "" {
@@ -87,18 +89,55 @@ func (g Guard) Judge(address string) error {
 	if g.Open {
 		return nil
 	}
+	host := read(u)
 	ctx, done := context.WithTimeout(context.Background(), limit)
 	defer done()
-	_, _, err = g.withSystem().judged(ctx, u.Hostname())
+	_, _, err = g.withSystem().judged(ctx, host)
 	switch {
 	case err == nil:
 		return nil
 	case errors.Is(err, ErrRefused), errors.Is(err, ErrUnread):
 		return err
-	case numbered.MatchString(u.Hostname()):
+	case numbered.MatchString(host):
 		return ErrRefused
 	}
 	return nil
+}
+
+// read is the host of u as net/http will ask for it: it makes plain digits, letters and dots
+// of signs that look like them. It is asked itself, with a dialer that only notes what it is
+// given and never connects.
+func read(u *url.URL) string {
+	asked := make(chan string, 1)
+	t := &http.Transport{DialContext: func(_ context.Context, _, address string) (net.Conn, error) {
+		asked <- address
+		return nil, ErrRefused
+	}}
+	res, err := t.RoundTrip(&http.Request{Method: http.MethodGet, URL: &url.URL{Scheme: "http", Host: u.Host}, Header: http.Header{}})
+	if err == nil {
+		_ = res.Body.Close() // there is none: nothing was connected
+	}
+	select {
+	case address := <-asked:
+		if host, _, err := net.SplitHostPort(address); err == nil {
+			return host
+		}
+	default: // net/http asks for no such host
+	}
+	return u.Hostname()
+}
+
+// inside are the ends of names that only a network inside has. A name of one word is one too.
+var inside = []string{".internal", ".local", ".localhost", ".lan", ".home.arpa", ".intranet", ".corp"}
+
+// ofInside says whether host is such a name. It is refused before it is looked up: the answer
+// would tell which names there are.
+func ofInside(host string) bool {
+	if _, err := netip.ParseAddr(host); err == nil {
+		return false
+	}
+	name := strings.ToLower(strings.TrimSuffix(host, "."))
+	return !strings.Contains(name, ".") || slices.ContainsFunc(inside, func(end string) bool { return strings.HasSuffix(name, end) })
 }
 
 // numbered is a host that ends in a number, decimal or hexadecimal, as an address written
@@ -152,6 +191,9 @@ func (g Guard) dial(ctx context.Context, network, address string) (net.Conn, err
 // judged are the addresses of host, every one of which may be called. this is g with this
 // computer's own counted as the service's, for this once.
 func (g Guard) judged(ctx context.Context, host string) (this Guard, all []netip.Addr, err error) {
+	if ofInside(host) {
+		return g, nil, ErrRefused
+	}
 	here, err := g.here()
 	if err != nil {
 		return g, nil, err
@@ -192,6 +234,30 @@ func (g Guard) here() ([]netip.Prefix, error) {
 		out[i] = netip.PrefixFrom(ip.Unmap(), ip.Unmap().BitLen())
 	}
 	return out, nil
+}
+
+// Reason says why a request failed, in words of our own. An address may work like a password,
+// and the errors of net and net/http repeat it, its server and where it leads to, our own
+// resolver and the address we call from, so none of their words are passed on.
+func Reason(err error) string {
+	var dns *net.DNSError
+	var cert *tls.CertificateVerificationError
+	var timed interface{ Timeout() bool }
+	switch {
+	case errors.Is(err, ErrRefused):
+		return ErrRefused.Error()
+	case errors.Is(err, ErrUnread):
+		return ErrUnread.Error()
+	case errors.As(err, &timed) && timed.Timeout():
+		return "it did not answer in time"
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return "connection refused"
+	case errors.As(err, &dns):
+		return "the server's name was not found"
+	case errors.As(err, &cert):
+		return "its certificate is not trusted"
+	}
+	return "the address could not be reached"
 }
 
 // control judges what the dialer is about to connect to, at the moment it does.

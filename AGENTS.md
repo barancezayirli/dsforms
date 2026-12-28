@@ -232,7 +232,7 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `auth` → access, store · `webhook` → reach, sender, store · `mail` → letter, sender, store · `ratelimit` → underway · `underway` → safe, sender
 - `backup` → dbconn, sqlfile
 - `letter` → sender
-- `reach` (the one guard of a typed address, as it is saved and at every call) imports nothing
+- `reach` (the one guard of a typed address, as it is saved and at every call, with the words for why a call failed) imports nothing
   from `internal/`. Whoever calls such an address imports it, `webhook` and `twenty`, and the
   program's root, which says what the guard guards. No handler does
 - `twenty` (alone knows Twenty: its requests, and what each answer means) → reach, sender.

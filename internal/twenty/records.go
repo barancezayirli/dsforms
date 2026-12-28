@@ -6,27 +6,74 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
+	"strconv"
 	"strings"
 )
 
-// record is a record as Twenty answers it.
-type record map[string]any
+// held is what a field of a record holds, as far as we ask: a text, or the texts in its
+// parts. other is anything else.
+type held struct {
+	text  string
+	parts map[string]string
+	other bool
+}
+
+// record is what is read of a record: id, name, emails, companyId and the fields that the kind
+// names beside them.
+type record map[string]held
 
 // text is the text at a path in it, "name", "firstName", and "" when there is none.
 func (r record) text(path ...string) string {
-	var at any = map[string]any(r)
-	for _, step := range path {
-		in, _ := at.(map[string]any)
-		at = in[step]
+	if len(path) == 1 {
+		return r[path[0]].text
 	}
-	s, _ := at.(string)
-	return s
+	return r[path[0]].parts[path[1]]
 }
 
 func (r record) id() string { return r.text("id") }
+
+// parts are the parts that are read of a field that has parts.
+type parts struct{ FirstName, LastName, PrimaryEmail, PrimaryPhoneNumber textInto }
+
+// UnmarshalJSON keeps of a value what is asked of it, and makes nothing of the rest.
+func (h *held) UnmarshalJSON(value []byte) error {
+	switch value[0] {
+	case 'n':
+	case '"':
+		return json.Unmarshal(value, &h.text)
+	case '{':
+		var first, last, email, phone string
+		of := parts{textInto{&first}, textInto{&last}, textInto{&email}, textInto{&phone}}
+		if err := json.Unmarshal(value, &of); err != nil {
+			return err
+		}
+		h.parts = map[string]string{"firstName": first, "lastName": last, "primaryEmail": email, "primaryPhoneNumber": phone}
+	default:
+		h.other = true
+	}
+	return nil
+}
+
+// record reads one record of a kind. One without an id is none of Twenty's.
+func (s stream) record(k kind) (record, error) {
+	r := record{}
+	err := s.object(func(name string) error {
+		if name != "id" && name != "name" && name != "emails" && name != "companyId" && !slices.Contains(k.also, name) {
+			return s.skip()
+		}
+		var h held
+		err := s.Decode(&h)
+		r[name] = h
+		return err
+	})
+	if err == nil && r.id() == "" {
+		err = errShape
+	}
+	return r, err
+}
 
 // anySign is a text as a pattern of Twenty's that finds it, and more: every sign that means
 // something in a filter stands for any sign. Quoting does not do, since a filter has no way
@@ -37,36 +84,30 @@ var anySign = strings.NewReplacer(`"`, "_", `'`, "_", "(", "_", ")", "_", "[", "
 // ilike is the condition that field is like the pattern, capitals aside.
 func ilike(field, pattern string) string { return field + `[ilike]:"` + pattern + `"` }
 
-// page is one page of a look, and where the next one starts, "" at the end.
-func (c *Client) page(ctx context.Context, k kind, query url.Values) (all []record, next string, err error) {
-	data, body, err := c.rest(ctx, http.MethodGet, k, k.many, nil, query, nil)
-	if err != nil {
-		return nil, "", err
-	}
-	var about struct {
-		PageInfo struct {
-			EndCursor   string `json:"endCursor"`
-			HasNextPage bool   `json:"hasNextPage"`
-		} `json:"pageInfo"`
-	}
-	if json.Unmarshal(data, &all) != nil || json.Unmarshal(body, &about) != nil {
-		return nil, "", away{}
-	}
-	if about.PageInfo.HasNextPage {
-		next = about.PageInfo.EndCursor
-	}
-	return all, next, nil
+// page is one page of a look of most records, and where the next one starts, "" at the end.
+func (c *Client) page(ctx context.Context, k kind, query url.Values, most int) (all []record, next string, err error) {
+	next, err = c.records(ctx, http.MethodGet, k, k.many, nil, query, nil, func(s stream) error {
+		return s.array(most, func() error {
+			r, err := s.record(k)
+			all = append(all, r)
+			return err
+		})
+	})
+	return all, next, err
 }
 
-// mostPages bounds a look: a pattern of signs alone is like half of everything. It is 10000
-// records, and no look ends early for it in silence.
-const mostPages = 50
+// pageSize is the most that Twenty gives at once.
+const pageSize = 200
+
+// errMany is a look that has more pages than are worth going through. It is not "there is
+// none": whoever believed that would make a second one.
+var errMany = errors.New("Twenty has too many records that look alike")
 
 // find is the oldest record that a filter gives and that is the one, or nil.
 func (c *Client) find(ctx context.Context, k kind, filter string, is func(record) bool) (record, error) {
-	query := url.Values{"filter": {filter}, "limit": {"200"}, "order_by": {"createdAt[AscNullsFirst]"}}
-	for range mostPages {
-		all, next, err := c.page(ctx, k, query)
+	query := url.Values{"filter": {filter}, "limit": {strconv.Itoa(pageSize)}, "order_by": {"createdAt[AscNullsFirst]"}}
+	for range k.pages {
+		all, next, err := c.page(ctx, k, query, pageSize)
 		if err != nil {
 			return nil, err
 		}
@@ -80,19 +121,17 @@ func (c *Client) find(ctx context.Context, k kind, filter string, is func(record
 		}
 		query.Set("starting_after", next)
 	}
-	// Not "there is none": whoever believed that would make a second one.
-	return nil, fmt.Errorf("Twenty has more than %d pages of records that look alike", mostPages)
+	return nil, errMany
 }
 
 // one reads the record that an answer has under name.
-func (c *Client) one(ctx context.Context, method string, k kind, name string, path []string, query url.Values, body any) (record, error) {
-	data, _, err := c.rest(ctx, method, k, name, path, query, body)
+func (c *Client) one(ctx context.Context, method string, k kind, name string, path []string, query url.Values, body any) (r record, err error) {
+	_, err = c.records(ctx, method, k, name, path, query, body, func(s stream) error {
+		r, err = s.record(k)
+		return err
+	})
 	if err != nil {
 		return nil, err
-	}
-	var r record
-	if json.Unmarshal(data, &r) != nil || r.id() == "" {
-		return nil, away{}
 	}
 	return r, nil
 }

@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -22,14 +21,22 @@ import (
 )
 
 // kind is a kind of record: the name in an address, one of them in an answer, and what
-// Twenty's pages call them.
-type kind struct{ many, one, label string }
+// Twenty's pages call them. also names the fields of a record that are read beside the usual
+// ones, and pages is how many of a look are worth going through.
+type kind struct {
+	many, one, label string
+	pages            int
+	also             []string
+}
 
+// A pattern of signs alone is like half of everything. A person who is not found would be made
+// twice, so their look goes far: 10000 records. A company costs only itself, and few of the
+// requests that there are in a minute.
 var (
-	people      = kind{"people", "Person", "People"}
-	companies   = kind{"companies", "Company", "Companies"}
-	notes       = kind{"notes", "Note", "Notes"}
-	noteTargets = kind{"noteTargets", "NoteTarget", "Note Targets"}
+	people      = kind{many: "people", one: "Person", label: "People", pages: 50}
+	companies   = kind{many: "companies", one: "Company", label: "Companies", pages: 10}
+	notes       = kind{many: "notes", one: "Note", label: "Notes"}
+	noteTargets = kind{many: "noteTargets", one: "NoteTarget", label: "Note Targets"}
 )
 
 // What Twenty says of one record or value, for Save to act on. Whoever else gets one gets it
@@ -44,20 +51,23 @@ var (
 // record is to be tried later.
 func shown(err error) error {
 	if errors.Is(err, errTwice) || errors.Is(err, errGone) || errors.Is(err, errValue) {
-		return away{err}
+		return away{words: err.Error(), cause: err}
 	}
 	return err
 }
 
-// away is no answer of Twenty's. Its words are ours, and cause is kept only when it can hold
-// nothing of what was sent or answered.
-type away struct{ cause error }
+// away is no answer of Twenty's. Its words are ours. cause is kept only when it is one of ours
+// or a plain one, which hold nothing of the network, of what was sent or of what was answered.
+type away struct {
+	words string
+	cause error
+}
 
 func (a away) Error() string {
-	if a.cause == nil {
+	if a.words == "" {
 		return ErrAway.Error()
 	}
-	return ErrAway.Error() + ": " + a.cause.Error()
+	return ErrAway.Error() + ": " + a.words
 }
 
 func (a away) Unwrap() []error {
@@ -67,44 +77,37 @@ func (a away) Unwrap() []error {
 	return []error{ErrAway, a.cause}
 }
 
-// unanswered is why a request has no answer. The errors of net/http repeat the address, which
-// holds who is looked for, and may hold what the other side sent, so most of their words are
-// not passed on.
+// unanswered is why a request has no answer, or not all of one.
 func unanswered(err error) error {
-	var network *net.OpError
-	var name *net.DNSError
-	switch {
-	case errors.Is(err, reach.ErrRefused):
+	if errors.Is(err, reach.ErrRefused) {
 		return reach.ErrRefused // and nothing about what stands there
-	case errors.Is(err, reach.ErrUnread):
-		return away{reach.ErrUnread}
-	case errors.Is(err, context.DeadlineExceeded):
-		return away{context.DeadlineExceeded}
-	case errors.Is(err, context.Canceled):
-		return away{context.Canceled}
-	case errors.As(err, &name):
-		return away{name}
-	case errors.As(err, &network):
-		return away{network}
 	}
-	return away{}
+	why := away{words: reach.Reason(err)}
+	for _, plain := range []error{reach.ErrUnread, context.DeadlineExceeded, context.Canceled} {
+		if errors.Is(err, plain) {
+			why.cause = plain
+		}
+	}
+	return why
 }
 
-// mostAnswer is more than any answer to what we ask: 200 records, or all the fields.
-const mostAnswer = 8 << 20
+// What an answer may have: mostAnswer in all, which is more than 200 records or all the fields
+// are, and mostRefusal of one that is a no, which may repeat what was typed.
+const (
+	mostAnswer  = 8 << 20
+	mostRefusal = 1 << 20
+)
 
-// answer is what came back.
-type answer struct {
-	status int
-	wait   string // its Retry-After
-	body   []byte
-}
-
-// send makes one request. keyed says whether the key goes with it.
-func (c *Client) send(ctx context.Context, method string, path []string, query url.Values, body any, keyed bool) (answer, error) {
+// send makes one request. keyed says whether the key goes with it. The caller closes the body.
+func (c *Client) send(ctx context.Context, method string, path []string, query url.Values, body any, keyed bool) (*http.Response, error) {
+	// A key that no header can carry is a wrong one, not a Twenty that did not answer.
+	key := c.key()
+	if keyed && (key == "" || strings.ContainsFunc(key, func(r rune) bool { return r <= ' ' || r >= 0x7f })) {
+		return nil, ErrLost
+	}
 	at, err := url.Parse(c.address)
 	if err != nil {
-		return answer{}, away{}
+		return nil, away{}
 	}
 	at = at.JoinPath(path...)
 	at.RawQuery = query.Encode()
@@ -112,48 +115,87 @@ func (c *Client) send(ctx context.Context, method string, path []string, query u
 	if body != nil {
 		text, err := json.Marshal(body)
 		if err != nil {
-			return answer{}, fmt.Errorf("write a request to Twenty: %w", err)
+			return nil, fmt.Errorf("write a request to Twenty: %w", err)
 		}
 		sent = bytes.NewReader(text)
 	}
 	r, err := http.NewRequestWithContext(ctx, method, at.String(), sent)
 	if err != nil {
-		return answer{}, away{}
+		return nil, away{}
 	}
 	if keyed {
-		r.Header.Set("Authorization", "Bearer "+c.key())
+		r.Header.Set("Authorization", "Bearer "+key)
 	}
 	if body != nil {
 		r.Header.Set("Content-Type", "application/json")
 	}
 	res, err := c.http.Do(r)
 	if err != nil {
-		return answer{}, unanswered(err)
+		return nil, unanswered(err)
+	}
+	return res, nil
+}
+
+// answered sends a request and has read take what a yes brings, as it arrives. what and see are
+// the rights to name when the answer is that one is missing.
+func (c *Client) answered(ctx context.Context, method string, path []string, query url.Values, body any, keyed bool, what, see string,
+	read func(stream) error) error {
+	res, err := c.send(ctx, method, path, query, body, keyed)
+	if err != nil {
+		return err
 	}
 	defer res.Body.Close()
-	got, err := io.ReadAll(io.LimitReader(res.Body, mostAnswer+1))
-	if err != nil {
-		return answer{}, unanswered(err)
+	from := &broken{from: res.Body}
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		said, err := io.ReadAll(io.LimitReader(from, mostRefusal))
+		if err != nil {
+			return unanswered(err)
+		}
+		return c.no(res.StatusCode, res.Header.Get("Retry-After"), said, what, see)
 	}
-	if len(got) > mostAnswer {
-		return answer{}, away{}
+	err = read(stream{json.NewDecoder(io.LimitReader(from, mostAnswer))})
+	var no refusedByAnswer
+	switch {
+	case err == nil:
+		return nil
+	case from.with != nil:
+		return unanswered(from.with)
+	case errors.As(err, &no):
+		return no.error
 	}
-	return answer{res.StatusCode, res.Header.Get("Retry-After"), got}, nil
+	return away{} // not the shape of an answer of Twenty's
 }
+
+// broken notes why a body could not be read to its end.
+type broken struct {
+	from io.Reader
+	with error
+}
+
+func (b *broken) Read(p []byte) (int, error) {
+	n, err := b.from.Read(p)
+	if err != nil && err != io.EOF {
+		b.with = err
+	}
+	return n, err
+}
+
+// refusedByAnswer is a no that stands inside an answer that says yes.
+type refusedByAnswer struct{ error }
 
 // lost are the words of Twenty for a key that does not hold.
 var lost = []string{"Token invalid.", "Token has expired.", "This API Key is revoked", "No payload", "Unknown token error.", "Missing authentication token"}
 
 // no is what a refusal ends as. what is the right that was asked for, as in "Edit People",
 // and see the one to see a record that the request points to.
-func (c *Client) no(a answer, what, see string) error {
+func (c *Client) no(status int, wait string, body []byte, what, see string) error {
 	var said struct {
 		StatusCode int      `json:"statusCode"`
 		Messages   []string `json:"messages"`
 		Code       string   `json:"code"`
 	}
 	// Whoever stands between us and Twenty answers in other shapes, and is never believed.
-	if json.Unmarshal(a.body, &said) != nil || said.StatusCode == 0 || len(said.Messages) == 0 {
+	if json.Unmarshal(body, &said) != nil || said.StatusCode == 0 || len(said.Messages) == 0 {
 		return away{}
 	}
 	message := said.Messages[0]
@@ -164,22 +206,22 @@ func (c *Client) no(a answer, what, see string) error {
 		return fmt.Errorf("%w: it needs %s", ErrMayNot, what)
 	case said.Code == "RLS_VALIDATION_FAILED":
 		return fmt.Errorf("%w: it needs %s", ErrMayNot, see)
-	case a.status == http.StatusTooManyRequests:
-		return c.slow(a.wait)
-	case a.status == http.StatusBadRequest && strings.HasPrefix(message, "A duplicate entry was detected"):
+	case status == http.StatusTooManyRequests:
+		return c.slow(wait)
+	case status == http.StatusBadRequest && strings.HasPrefix(message, "A duplicate entry was detected"):
 		return errTwice
-	case a.status == http.StatusNotFound && message == "Record not found":
+	case status == http.StatusNotFound && message == "Record not found":
 		return errGone
 	case said.Code == "INVALID_PHONE_NUMBER" || said.Code == "INVALID_URL",
-		a.status == http.StatusBadRequest && strings.HasPrefix(message, "Invalid "),
+		status == http.StatusBadRequest && strings.HasPrefix(message, "Invalid "),
 		strings.Contains(message, "violates foreign key constraint"),
-		a.status == http.StatusInternalServerError && message == "Data validation error.":
+		status == http.StatusInternalServerError && message == "Data validation error.":
 		return errValue
-	case a.status >= http.StatusInternalServerError:
+	case status >= http.StatusInternalServerError:
 		return away{}
 	}
 	// Not its words: they may repeat what was typed.
-	return fmt.Errorf("Twenty refused the request: status %d %s", a.status, said.Code)
+	return fmt.Errorf("Twenty refused the request: status %d %s", status, said.Code)
 }
 
 // longestWait is the latest that Twenty may put off the next try.
@@ -198,113 +240,194 @@ func (c *Client) slow(wait string) SlowDown {
 	return SlowDown{Until: c.now().Add(time.Duration(min(seconds, uint64(longestWait/time.Second))) * time.Second)}
 }
 
-// ok says whether the answer is a yes.
-func (a answer) ok() bool { return a.status >= 200 && a.status < 300 }
-
-// rest asks about records and gives the value that data has under name. An answer that lacks
-// it is not Twenty's.
-func (c *Client) rest(ctx context.Context, method string, k kind, name string, path []string, query url.Values, body any) (json.RawMessage, []byte, error) {
-	a, err := c.send(ctx, method, append([]string{"rest", k.many}, path...), query, body, true)
-	if err != nil {
-		return nil, nil, err
+// records asks about records and has read take the value that data has under name. An answer
+// that lacks it is not Twenty's. next is where the page after this one starts, "" at the end.
+func (c *Client) records(ctx context.Context, method string, k kind, name string, path []string, query url.Values, body any,
+	read func(stream) error) (next string, err error) {
+	right := "Edit "
+	if method == http.MethodGet {
+		right = "See "
 	}
-	if !a.ok() {
-		right := "Edit "
-		if method == http.MethodGet {
-			right = "See "
-		}
-		// A person points to a company, and a link to a person, whose note was just made.
-		see := companies
-		if k == noteTargets {
-			see = people
-		}
-		return nil, nil, c.no(a, right+k.label, "See "+see.label)
+	// A person points to a company, and a link to a person, whose note was just made.
+	see := companies
+	if k.many == noteTargets.many {
+		see = people
 	}
-	var got struct {
-		Data map[string]json.RawMessage `json:"data"`
-	}
-	if json.Unmarshal(a.body, &got) != nil || len(got.Data[name]) == 0 || string(got.Data[name]) == "null" {
-		return nil, nil, away{}
-	}
-	return got.Data[name], a.body, nil
+	err = c.answered(ctx, method, append([]string{"rest", k.many}, path...), query, body, true, right+k.label, "See "+see.label,
+		func(s stream) error {
+			found, more := false, false
+			err := s.object(func(part string) error {
+				switch part {
+				case "data":
+					return s.object(func(has string) error {
+						if has != name {
+							return s.skip()
+						}
+						found = true
+						return read(s)
+					})
+				case "pageInfo":
+					return s.object(func(about string) error {
+						switch about {
+						case "endCursor":
+							return s.text(&next)
+						case "hasNextPage":
+							return s.Decode(&more)
+						}
+						return s.skip()
+					})
+				}
+				return s.skip()
+			})
+			if err == nil && !found {
+				return errShape
+			}
+			if !more {
+				next = ""
+			}
+			return err
+		})
+	return next, err
 }
 
 // version is what Twenty says of itself, to anybody.
-func (c *Client) version(ctx context.Context) (string, error) {
-	a, err := c.send(ctx, http.MethodGet, []string{"client-config"}, nil, nil, false)
-	if err != nil {
-		return "", err
-	}
-	if !a.ok() {
-		return "", shown(c.no(a, "nothing", "nothing"))
-	}
-	var got struct {
-		Version string `json:"appVersion"`
-	}
-	if json.Unmarshal(a.body, &got) != nil || got.Version == "" {
-		return "", away{}
-	}
-	return got.Version, nil
+func (c *Client) version(ctx context.Context) (version string, err error) {
+	err = c.answered(ctx, http.MethodGet, []string{"client-config"}, nil, nil, false, "nothing", "nothing", func(s stream) error {
+		if err := s.object(func(name string) error {
+			if name == "appVersion" {
+				return s.text(&version)
+			}
+			return s.skip()
+		}); err != nil {
+			return err
+		}
+		if version == "" {
+			return errShape
+		}
+		return nil
+	})
+	return version, shown(err)
 }
+
+// The most that a list of fields may have, of objects and of fields of one.
+const mostObjects, mostFields = 200, 2000
 
 // fields asks /metadata, which needs no right and gives every field, on both versions.
 func (c *Client) fields(ctx context.Context) ([]Field, error) {
 	question := map[string]string{"query": "{objects(paging:{first:200}){edges{node{nameSingular fieldsList{name label type isActive isSystem}}}}}"}
-	a, err := c.send(ctx, http.MethodPost, []string{"metadata"}, nil, question, true)
-	if err != nil {
-		return nil, err
-	}
-	if !a.ok() {
-		return nil, c.no(a, "the list of fields", "the list of fields")
-	}
-	var got struct {
-		Data struct {
-			Objects struct {
-				Edges []struct {
-					Node struct {
-						Name   string `json:"nameSingular"`
-						Fields []struct {
-							Name, Label, Type  string
-							IsActive, IsSystem bool
-						} `json:"fieldsList"`
-					} `json:"node"`
-				} `json:"edges"`
-			} `json:"objects"`
-		} `json:"data"`
-		Errors []struct {
-			Message    string `json:"message"`
-			Extensions struct {
-				Code    string `json:"code"`
-				SubCode string `json:"subCode"`
-			} `json:"extensions"`
-		} `json:"errors"`
-	}
-	if json.Unmarshal(a.body, &got) != nil {
+	var person []Field
+	found := false
+	err := c.answered(ctx, http.MethodPost, []string{"metadata"}, nil, question, true, "the list of fields", "the list of fields",
+		func(s stream) error {
+			return s.object(func(part string) error {
+				switch part {
+				case "data":
+					return s.object(func(name string) error {
+						if name != "objects" {
+							return s.skip()
+						}
+						return s.object(func(name string) error {
+							if name != "edges" {
+								return s.skip()
+							}
+							return s.array(mostObjects, func() error {
+								of, all, err := s.node()
+								if of == "person" {
+									person, found = all, true
+								}
+								return err
+							})
+						})
+					})
+				case "errors":
+					return s.failed()
+				}
+				return s.skip()
+			})
+		})
+	if err == nil && !found {
 		return nil, away{}
 	}
-	// A failure of GraphQL comes with status 200.
-	for _, e := range got.Errors {
-		switch {
-		case slices.Contains(lost, e.Message):
-			return nil, ErrLost
-		case e.Extensions.SubCode == "PERMISSION_DENIED":
-			return nil, fmt.Errorf("%w: it needs the list of fields", ErrMayNot)
-		case e.Extensions.Code == "RATE_LIMITED":
-			return nil, SlowDown{}
+	return person, err
+}
+
+// node reads one edge of the objects: the object's name, and its fields that are in use.
+func (s stream) node() (of string, all []Field, err error) {
+	err = s.object(func(name string) error {
+		if name != "node" {
+			return s.skip()
 		}
-		return nil, away{}
-	}
-	for _, edge := range got.Data.Objects.Edges {
-		if edge.Node.Name != "person" {
-			continue
-		}
-		var fields []Field
-		for _, f := range edge.Node.Fields {
-			if f.IsActive && !f.IsSystem {
-				fields = append(fields, Field{Name: f.Name, Label: f.Label, Type: f.Type})
+		return s.object(func(name string) error {
+			switch name {
+			case "nameSingular":
+				return s.text(&of)
+			case "fieldsList":
+				return s.array(mostFields, func() error {
+					var f Field
+					var active, system bool
+					err := s.object(func(name string) error {
+						switch name {
+						case "name":
+							return s.text(&f.Name)
+						case "label":
+							return s.text(&f.Label)
+						case "type":
+							return s.text(&f.Type)
+						case "isActive":
+							return s.Decode(&active)
+						case "isSystem":
+							return s.Decode(&system)
+						}
+						return s.skip()
+					})
+					if active && !system {
+						all = append(all, f)
+					}
+					return err
+				})
 			}
+			return s.skip()
+		})
+	})
+	return of, all, err
+}
+
+// failed reads the errors of GraphQL, which come with status 200: the first says it all.
+func (s stream) failed() error {
+	first := true
+	var message, code, subCode string
+	err := s.array(mostObjects, func() error {
+		if !first {
+			return s.skip()
 		}
-		return fields, nil
+		first = false
+		return s.object(func(name string) error {
+			switch name {
+			case "message":
+				return s.text(&message)
+			case "extensions":
+				return s.object(func(name string) error {
+					switch name {
+					case "code":
+						return s.text(&code)
+					case "subCode":
+						return s.text(&subCode)
+					}
+					return s.skip()
+				})
+			}
+			return s.skip()
+		})
+	})
+	switch {
+	case err != nil || first:
+		return err
+	case slices.Contains(lost, message):
+		return refusedByAnswer{ErrLost}
+	case subCode == "PERMISSION_DENIED":
+		return refusedByAnswer{fmt.Errorf("%w: it needs the list of fields", ErrMayNot)}
+	case code == "RATE_LIMITED":
+		return refusedByAnswer{SlowDown{}}
 	}
-	return nil, away{}
+	return errShape
 }

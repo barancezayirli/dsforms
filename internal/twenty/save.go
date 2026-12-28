@@ -5,6 +5,7 @@ package twenty
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/google/uuid"
@@ -30,6 +32,8 @@ type message struct {
 	address      string // "" for none that can be read
 	badAddress   bool   // the typed one can't be sent as an address
 	refused      []bool // by the place in More
+	noCompany    bool
+	people       kind // people, read with the fields that More names
 	idOf         func(of string) string
 	newFirstName string
 	newLastName  string
@@ -44,7 +48,9 @@ func (c *Client) read(p Person) *message {
 	m.Name, m.Company = strings.TrimSpace(clean(p.Name)), strings.TrimSpace(clean(p.Company))
 	m.Email = Typed{Label: clean(p.Email.Label), Text: clean(p.Email.Text)}
 	m.More = slices.Clone(p.More)
+	m.people = people
 	for i := range m.More {
+		m.people.also = append(m.people.also, m.More[i].Field.Name)
 		m.More[i].Label, m.More[i].Text = clean(m.More[i].Label), clean(m.More[i].Text)
 	}
 	if typed := strings.TrimSpace(m.Email.Text); typed != "" {
@@ -77,17 +83,25 @@ func (m *message) labels() (all []string) {
 	return all
 }
 
+// saving is how long a save has in all. What is done by then stays, and the next try goes on.
+const saving = 2 * time.Minute
+
 // Save makes the person or finds them, fills what is empty, and adds the note. It may be called
 // again after any failure: whatever is there already is found again.
+//
+// The saves of one connection are to run one after the other (T36): two at once that name the
+// same new company each make it.
 func (c *Client) Save(ctx context.Context, p Person) (Saved, error) {
 	m := c.read(p)
 	if m.Name == "" && m.address == "" {
 		return Saved{}, ErrNobody
 	}
+	ctx, done := context.WithTimeout(ctx, saving)
+	defer done()
 	if err := c.save(ctx, m); err != nil {
 		return Saved{}, shown(err)
 	}
-	return Saved{Refused: m.labels()}, nil
+	return Saved{Refused: m.labels(), NoCompany: m.noCompany}, nil
 }
 
 func (c *Client) save(ctx context.Context, m *message) error {
@@ -120,7 +134,7 @@ const deleted = ",deletedAt[is]:NOT_NULL"
 // colleague deleted the contact that an earlier try made: the run is done.
 func (c *Client) person(ctx context.Context, m *message) (record, error) {
 	if m.address != "" {
-		found, err := c.find(ctx, people, byAddress(m.address), hasAddress(m.address))
+		found, err := c.find(ctx, m.people, byAddress(m.address), hasAddress(m.address))
 		if err != nil || found != nil {
 			return found, err
 		}
@@ -134,7 +148,7 @@ func (c *Client) person(ctx context.Context, m *message) (record, error) {
 		if m.address != "" {
 			body["emails"] = map[string]string{"primaryEmail": m.address}
 		}
-		return c.create(ctx, people, body)
+		return c.create(ctx, m.people, body)
 	}
 	made, err := add()
 	// Today's Twenty refuses some addresses that we can read.
@@ -149,38 +163,63 @@ func (c *Client) person(ctx context.Context, m *message) (record, error) {
 		return made, err
 	}
 	// It is there already: by our id, or by the address, made meanwhile or deleted.
-	if found, err := c.get(ctx, people, id); err != nil || found != nil {
+	if found, err := c.get(ctx, m.people, id); err != nil || found != nil {
 		return found, err
 	}
 	if m.address != "" {
-		if found, err := c.find(ctx, people, byAddress(m.address), hasAddress(m.address)); err != nil || found != nil {
+		if found, err := c.find(ctx, m.people, byAddress(m.address), hasAddress(m.address)); err != nil || found != nil {
 			return found, err
 		}
 	}
-	ours, err := c.find(ctx, people, `id[eq]:"`+id+`"`+deleted, func(r record) bool { return r.id() == id })
+	ours, err := c.find(ctx, m.people, `id[eq]:"`+id+`"`+deleted, func(r record) bool { return r.id() == id })
 	if err != nil || ours != nil {
 		return nil, err
 	}
 	if m.address != "" {
-		old, err := c.find(ctx, people, byAddress(m.address)+deleted, hasAddress(m.address))
+		old, err := c.find(ctx, m.people, byAddress(m.address)+deleted, hasAddress(m.address))
 		if err != nil {
 			return nil, err
 		}
 		if old != nil {
 			// Only an older Twenty comes here, which has an address once. Nothing but the
 			// address is sent: the old contact comes back as it was.
-			return c.one(ctx, http.MethodPost, people, "create"+people.one, nil, url.Values{"upsert": {"true"}},
+			return c.one(ctx, http.MethodPost, m.people, "create"+people.one, nil, url.Values{"upsert": {"true"}},
 				map[string]any{"emails": map[string]string{"primaryEmail": m.address}})
 		}
 	}
 	return nil, away{}
 }
 
-// change is one field of a person that is empty, and place its place in More, or -1.
+// change is one field of a person to fill, its place in More, or -1, and whether it is still
+// empty in the person as they stand.
 type change struct {
 	field string
 	value any
 	place int
+	empty func(record) bool
+}
+
+// write is the one way of writing into a person who is there: they are read again, and only
+// what is still empty then is sent. Between that look and the PATCH a colleague can still
+// write and be written over: Twenty has no "only if it is empty".
+func (c *Client) write(ctx context.Context, m *message, id string, all []change) error {
+	person, err := c.get(ctx, m.people, id)
+	if err != nil {
+		return err
+	}
+	if person == nil {
+		return errGone
+	}
+	body := map[string]any{}
+	for _, one := range all {
+		if one.empty(person) {
+			body[one.field] = one.value
+		}
+	}
+	if len(body) == 0 {
+		return nil
+	}
+	return c.change(ctx, m.people, id, body)
 }
 
 // isPhone says whether a text is a phone number as both versions keep it whole: an older one
@@ -192,18 +231,22 @@ func isPhone(text string) bool {
 
 // empty says whether a field of a person holds nothing.
 func empty(person record, f Field) bool {
+	h := person[f.Name]
 	if f.Type == phoneType {
-		return strings.TrimSpace(person.text(f.Name, "primaryPhoneNumber")) == ""
+		return strings.TrimSpace(h.parts["primaryPhoneNumber"]) == ""
 	}
-	value, isText := person[f.Name].(string)
-	return person[f.Name] == nil || isText && strings.TrimSpace(value) == ""
+	return !h.other && h.parts == nil && strings.TrimSpace(h.text) == ""
+}
+
+func nameless(person record) bool {
+	return strings.TrimSpace(person.text("name", "firstName")) == "" && strings.TrimSpace(person.text("name", "lastName")) == ""
 }
 
 // fill writes what the message has into what is empty, and nothing else.
 func (c *Client) fill(ctx context.Context, m *message, person record) error {
 	var all []change
-	if m.Name != "" && strings.TrimSpace(person.text("name", "firstName")) == "" && strings.TrimSpace(person.text("name", "lastName")) == "" {
-		all = append(all, change{"name", map[string]string{"firstName": m.newFirstName, "lastName": m.newLastName}, -1})
+	if m.Name != "" {
+		all = append(all, change{"name", map[string]string{"firstName": m.newFirstName, "lastName": m.newLastName}, -1, nameless})
 	}
 	for i, more := range m.More {
 		text := strings.TrimSpace(more.Text)
@@ -218,25 +261,22 @@ func (c *Client) fill(ctx context.Context, m *message, person record) error {
 			}
 			value = map[string]string{"primaryPhoneNumber": text}
 		}
-		taken := slices.ContainsFunc(all, func(one change) bool { return one.field == more.Field.Name })
-		if !taken && empty(person, more.Field) {
-			all = append(all, change{more.Field.Name, value, i})
+		if !slices.ContainsFunc(all, func(one change) bool { return one.field == more.Field.Name }) {
+			all = append(all, change{more.Field.Name, value, i, func(person record) bool { return empty(person, more.Field) }})
 		}
 	}
+	// What is filled already needs no second look.
+	all = slices.DeleteFunc(all, func(one change) bool { return !one.empty(person) })
 	if len(all) == 0 {
 		return nil
 	}
-	body := map[string]any{}
-	for _, one := range all {
-		body[one.field] = one.value
-	}
-	err := c.change(ctx, people, person.id(), body)
+	err := c.write(ctx, m, person.id(), all)
 	if !refusesAValue(err) {
 		return err
 	}
 	// Twenty does not say which one, so each goes by itself.
 	for _, one := range all {
-		err := c.change(ctx, people, person.id(), map[string]any{one.field: one.value})
+		err := c.write(ctx, m, person.id(), []change{one})
 		switch {
 		case refusesAValue(err) && one.place >= 0:
 			m.refused[one.place] = true
@@ -257,8 +297,9 @@ func (c *Client) company(ctx context.Context, m *message, person record) error {
 		return nil
 	}
 	// Twenty keeps the id of a company that was deleted.
-	if id := person.text("companyId"); id != "" {
-		if theirs, err := c.get(ctx, companies, id); err != nil || theirs != nil {
+	deletedOne := person.text("companyId")
+	if deletedOne != "" {
+		if theirs, err := c.get(ctx, companies, deletedOne); err != nil || theirs != nil {
 			return err
 		}
 	}
@@ -268,6 +309,10 @@ func (c *Client) company(ctx context.Context, m *message, person record) error {
 	company, err := c.find(ctx, companies, filter, func(r record) bool {
 		return strings.EqualFold(strings.TrimSpace(r.text("name")), m.Company)
 	})
+	if errors.Is(err, errMany) {
+		m.noCompany = true // it costs only the company
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -282,7 +327,12 @@ func (c *Client) company(ctx context.Context, m *message, person record) error {
 			return err
 		}
 	}
-	return c.change(ctx, people, person.id(), map[string]string{"companyId": company.id()})
+	// Still theirs to get: none, or the deleted one.
+	without := func(person record) bool {
+		id := person.text("companyId")
+		return id == "" || id == deletedOne
+	}
+	return c.write(ctx, m, person.id(), []change{{"companyId", company.id(), -1, without}})
 }
 
 // note adds the message's note and links it to the person, once.
@@ -315,6 +365,9 @@ func (c *Client) note(ctx context.Context, m *message, person string) error {
 func (m *message) blocknote() (string, error) {
 	text := m.Note
 	var cant []string
+	if m.noCompany {
+		cant = append(cant, cmp.Or(clean(m.CompanyLabel), "Company")+": "+m.Company)
+	}
 	if m.badAddress {
 		cant = append(cant, m.Email.Label+": "+m.Email.Text)
 	}
