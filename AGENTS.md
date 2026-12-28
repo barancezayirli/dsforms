@@ -823,7 +823,7 @@ templates/               html/template, embedded
 static/                  app.css, app.js, fonts — embedded
 docs/                    index.html (GitHub Pages), design/specs/, screenshots/
 planning/                how the next version is planned and built
-scripts/                 build-icons.sh, changelog.sh, go-test.sh, cover.sh
+scripts/                 build-icons.sh, changelog.sh, go-test.sh, go-part.sh, test-log.sh, cover.sh
 .claude/                 the workflow: skills, agents, hooks, gates
 ```
 

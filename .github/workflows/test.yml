@@ -68,23 +68,20 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
 
-  # In thirty-four parts, by the names of the tests. 20 jobs run at once, of which the browser job is one
-  # and begins first, as it takes the longest: fifteen parts begin when others are done, so that all of
-  # it takes twice as long as one part, and hardly longer than the browser job alone. Each pattern under
+  # In fifty-two parts, by the names of the tests. 20 jobs run at once, of which the browser job is one
+  # and begins first, as it takes the longest; the others begin as places are free. Each pattern under
   # env has all names of the one before it, and a part takes what its pattern has and the one before has
-  # not, so a new test is in exactly one of them; the thirteenth part has every name that no pattern
-  # knows. The last twenty-one have the slow tests alone, by a chain of their own, which the eighth part
-  # leaves out: they have thousands of databases open and time what they see, or are the rest of a table
-  # of which a few cells always run. They have -v, so that the log says what each took, and the files
-  # and the memory it saw. What is checked once stands in the first part, which has less to run for it.
+  # not, so a new test is in exactly one of them; the twenty-ninth part has every name that no pattern
+  # knows. The last twenty-three have the slow tests alone, by a chain of their own, which the sixteenth
+  # part leaves out: they have thousands of databases open and time what they see, or are the rest of a
+  # table of which a few cells always run. What is checked once stands in the first part.
   #
-  # The cuts are where the times of the tests, added up by name, make parts of about one length: seven
-  # to eight minutes, of which two are there before the first test runs. One runner can take nearly
-  # twice as long as another. When a part takes more than nine, they are cut anew, by what each test
-  # takes here (its processor time without -race) and the minutes that each part took on GitHub: there
-  # a second of it was 6 seconds of a part in internal/hosted and in what isn't slow, and 13 in the
-  # slow tables of the whole service, since SQLite runs many times slower under -race. A table that is
-  # too long for one part is shared out (support.Share).
+  # The cuts are where the times of the tests, added up by name, make parts of about one length: five to
+  # eight minutes, of which nearly two are there before the first test runs. One runner can take a good
+  # quarter longer than another. When a part takes more than nine, they are cut anew: the log of each says
+  # what its packages and its longest tests took there. Packages run beside each other and share the
+  # processors, so a part is as long as all that is in it. A table that is too long for one part is shared
+  # out (support.Share).
   test:
     runs-on: ubuntu-latest
     strategy:
@@ -98,66 +95,102 @@ jobs:
           - '-run="$P5" -skip="$P4"'
           - '-run="$P6" -skip="$P5"'
           - '-run="$P7" -skip="$P6"'
-          - '-run="$P8" -skip="$P7|$SLOW"'
+          - '-run="$P8" -skip="$P7"'
           - '-run="$P9" -skip="$P8"'
           - '-run="$P10" -skip="$P9"'
           - '-run="$P11" -skip="$P10"'
           - '-run="$P12" -skip="$P11"'
-          - '-skip="$P12"'
-          - '-v -run="$SLOW1"'
-          - '-v -run="$SLOW2" -skip="$SLOW1"'
-          - '-v -run="$SLOW3" -skip="$SLOW2"'
-          - '-v -run="$SLOW4" -skip="$SLOW3"'
-          - '-v -run="$SLOW5" -skip="$SLOW4"'
-          - '-v -run="$SLOW6" -skip="$SLOW5"'
-          - '-v -run="$SLOW7" -skip="$SLOW6"'
-          - '-v -run="$SLOW8" -skip="$SLOW7"'
-          - '-v -run="$SLOW9" -skip="$SLOW8"'
-          - '-v -run="$SLOW10" -skip="$SLOW9"'
-          - '-v -run="$SLOW11" -skip="$SLOW10"'
-          - '-v -run="$SLOW12" -skip="$SLOW11"'
-          - '-v -run="$SLOW13" -skip="$SLOW12"'
-          - '-v -run="$SLOW14" -skip="$SLOW13"'
-          - '-v -run="$SLOW15" -skip="$SLOW14"'
-          - '-v -run="$SLOW16" -skip="$SLOW15"'
-          - '-v -run="$SLOW17" -skip="$SLOW16"'
-          - '-v -run="$SLOW18" -skip="$SLOW17"'
-          - '-v -run="$SLOW19" -skip="$SLOW18"'
-          - '-v -run="$SLOW20" -skip="$SLOW19"'
-          - '-v -run="$SLOW" -skip="$SLOW20"'
+          - '-run="$P13" -skip="$P12"'
+          - '-run="$P14" -skip="$P13"'
+          - '-run="$P15" -skip="$P14"'
+          - '-run="$P16" -skip="$P15|$SLOW"'
+          - '-run="$P17" -skip="$P16"'
+          - '-run="$P18" -skip="$P17"'
+          - '-run="$P19" -skip="$P18"'
+          - '-run="$P20" -skip="$P19"'
+          - '-run="$P21" -skip="$P20"'
+          - '-run="$P22" -skip="$P21"'
+          - '-run="$P23" -skip="$P22"'
+          - '-run="$P24" -skip="$P23"'
+          - '-run="$P25" -skip="$P24"'
+          - '-run="$P26" -skip="$P25"'
+          - '-run="$P27" -skip="$P26"'
+          - '-run="$P28" -skip="$P27"'
+          - '-skip="$P28"'
+          - '-run="$SLOW1"'
+          - '-run="$SLOW2" -skip="$SLOW1"'
+          - '-run="$SLOW3" -skip="$SLOW2"'
+          - '-run="$SLOW4" -skip="$SLOW3"'
+          - '-run="$SLOW5" -skip="$SLOW4"'
+          - '-run="$SLOW6" -skip="$SLOW5"'
+          - '-run="$SLOW7" -skip="$SLOW6"'
+          - '-run="$SLOW8" -skip="$SLOW7"'
+          - '-run="$SLOW9" -skip="$SLOW8"'
+          - '-run="$SLOW10" -skip="$SLOW9"'
+          - '-run="$SLOW11" -skip="$SLOW10"'
+          - '-run="$SLOW12" -skip="$SLOW11"'
+          - '-run="$SLOW13" -skip="$SLOW12"'
+          - '-run="$SLOW14" -skip="$SLOW13"'
+          - '-run="$SLOW15" -skip="$SLOW14"'
+          - '-run="$SLOW16" -skip="$SLOW15"'
+          - '-run="$SLOW17" -skip="$SLOW16"'
+          - '-run="$SLOW18" -skip="$SLOW17"'
+          - '-run="$SLOW19" -skip="$SLOW18"'
+          - '-run="$SLOW20" -skip="$SLOW19"'
+          - '-run="$SLOW21" -skip="$SLOW20"'
+          - '-run="$SLOW22" -skip="$SLOW21"'
+          - '-run="$SLOW" -skip="$SLOW22"'
     env:
-      P1: '^TestA[A-E]'
-      P2: '^TestA[A-O]'
-      P3: '^TestA[A-R]'
-      P4: '^TestA([A-Z]|[a-m]|nA)'
-      P5: '^Test(A|[B-D]|E[a-u])'
-      P6: '^Test([A-J]|KilledA[a-s])'
-      P7: '^Test([A-M]|No[A-Z])'
-      P8: '^Test([A-R]|S[a-s])'
-      P9: '^Test([A-S]|T[a-g]|The[A-D])'
-      P10: '^Test([A-S]|T[a-g]|The[A-P])'
-      P11: '^Test([A-V]|What[A-H])'
-      P12: '^Test([A-V]|What([A-V]|Wa))'
-      SLOW1: '^TestSlow_A[A-LN-V]'
-      SLOW2: '^TestSlow_A[A-V]'
-      SLOW3: '^TestSlow_A'
-      SLOW4: '^TestSlow_([A-D]|[F-R]|EachMonthIsPaidOnceWhateverWas)'
-      SLOW5: '^TestSlow_([A-D]|[F-R]|Ea)'
-      SLOW6: '^TestSlow_[A-R]'
-      SLOW7: '^TestSlow_[A-S]'
-      SLOW8: '^TestSlow_([A-S]|The)'
-      SLOW9: '^TestSlow_[A-T]'
-      SLOW10: '^TestSlow_([A-V]|WhatIsC)'
-      SLOW11: '^TestSlow_([A-V]|WhatI|WhateverIsChosenInAMonth_1)'
-      SLOW12: '^TestSlow_([A-V]|WhatI|WhateverIsChosenInAMonth_[12])'
-      SLOW13: '^TestSlow_([A-V]|WhatI|WhateverIsChosenI)'
-      SLOW14: '^TestSlow_([A-V]|WhatI|WhateverIsChosenI|WhateverIsChosenAroundTheFirst_1)'
-      SLOW15: '^TestSlow_([A-V]|What)'
-      SLOW16: '^TestSlow_([A-V]|What|WhileAPaymentIsMissing_1)'
-      SLOW17: '^TestSlow_([A-V]|What|WhileAPaymentIsMissing_[12])'
-      SLOW18: '^TestSlow_([A-V]|Wh)'
-      SLOW19: '^TestSlow_([A-V]|Wh|WithStripeAwayWhileAPaymentIsMissing_1)'
-      SLOW20: '^TestSlow_([A-V]|Wh|WithStripeAwayWhileAPaymentIsMissing_[12])'
+      P1: '^TestA([AB]|C[a-l])'
+      P2: '^TestA([A-E]|F[a-l])'
+      P3: '^TestA[A-M]'
+      P4: '^TestA([A-N]|Pa[a-r])'
+      P5: '^TestA([A-Q]|Re[a-f])'
+      P6: '^TestA([A-R]|S[a-m]|Stop[A-K])'
+      P7: '^TestA([A-Z]|[a-l])'
+      P8: '^TestA([A-Z]|[a-l]|nA|nE[a-x])'
+      P9: '^TestA([A-Z]|[a-n])'
+      P10: '^Test(A|[B-D]|E[a-u]|Every[A-L])'
+      P11: '^Test([A-J]|KilledA[a-s])'
+      P12: '^Test([A-J]|Killed[AB])'
+      P13: '^Test([A-M]|N[a-i]|No[A-O])'
+      P14: '^Test([A-N]|O[a-f])'
+      P15: '^Test([A-P]|Ra)'
+      P16: '^Test([A-R]|S[a-s]|Stopped[AB])'
+      P17: '^Test([A-R]|S[a-s]|Stopped([AB]|Whe))'
+      P18: '^Test([A-R]|S[a-s]|Sto)'
+      P19: '^Test([A-S]|T[a-g]|The[A-D])'
+      P20: '^Test([A-S]|T[a-g]|The[A-L])'
+      P21: '^Test([A-S]|T[a-g]|The[A-M])'
+      P22: '^Test([A-S]|T[a-g]|The[A-O])'
+      P23: '^Test([A-S]|T[a-g]|The[A-R])'
+      P24: '^Test[A-T]'
+      P25: '^Test([A-V]|What([A-H]|Is[AB]))'
+      P26: '^Test([A-V]|What[A-P])'
+      P27: '^Test([A-V]|What([A-V]|Was[A-D]))'
+      P28: '^Test([A-V]|What)'
+      SLOW1: '^TestSlow_A([A-L]|MonthIsPaidOnceWhateverWas)'
+      SLOW2: '^TestSlow_A[A-M]'
+      SLOW3: '^TestSlow_A[A-P]'
+      SLOW4: '^TestSlow_A([A-R]|WishKeepsItsDateThoughN)'
+      SLOW5: '^TestSlow_A'
+      SLOW6: '^TestSlow_([A-D]|EachMonthIsPaidOnceWhateverWas)'
+      SLOW7: '^TestSlow_([A-D]|Ea)'
+      SLOW8: '^TestSlow_([A-D]|Ea|EveryMonthIsPaidOnceWhateverWas)'
+      SLOW9: '^TestSlow_[A-E]'
+      SLOW10: '^TestSlow_([A-R]|StoppedWhere)'
+      SLOW11: '^TestSlow_[A-S]'
+      SLOW12: '^TestSlow_([A-S]|The)'
+      SLOW13: '^TestSlow_[A-T]'
+      SLOW14: '^TestSlow_([A-V]|WhatIsC)'
+      SLOW15: '^TestSlow_([A-V]|WhatI|WhateverIsChosenInAMonth_1)'
+      SLOW16: '^TestSlow_([A-V]|WhatI|WhateverIsChosenInAMonth_[12])'
+      SLOW17: '^TestSlow_([A-V]|WhatI|WhateverIsChosenI)'
+      SLOW18: '^TestSlow_([A-V]|WhatI|WhateverIsChosenI|WhateverIsChosenAroundTheFirst_1)'
+      SLOW19: '^TestSlow_([A-V]|What|WhileAPaymentIsMissing_1)'
+      SLOW20: '^TestSlow_([A-V]|What|WhileAPaymentIsMissing_[12])'
+      SLOW21: '^TestSlow_([A-V]|Wh)'
+      SLOW22: '^TestSlow_([A-V]|Wh|WithStripeAwayWhileAPaymentIsMissing_[12])'
       SLOW: '^TestSlow_'
 
     steps:
@@ -198,19 +231,9 @@ jobs:
         run: .claude/workflow/scripts/self-test.sh
 
       - name: go test -race
-        # -race because AGENTS.md §7 requires it: posts, emails, webhooks and a
-        # restore all run beside each other.
-        #
-        # -count=1 defeats the test cache: a cached pass tells you the code was
-        # green at some point, not that it is green now.
-        #
-        # -timeout is per package: a hung test fails here with its stack long
-        # before the job's own limit would end it.
-        #
-        # -cover and the folder: what this part ran, for the job "cover".
-        run: |
-          mkdir -p "$RUNNER_TEMP/counts"
-          go test -race -cover -count=1 -timeout 15m ${{ matrix.tests }} ./... -args -test.gocoverdir="$RUNNER_TEMP/counts"
+        # With the race detector and nothing from the test cache, and what it ran counted for the job
+        # "cover". The script says why, and ends with what took long.
+        run: scripts/go-part.sh ${{ matrix.tests }}
 
       - uses: actions/upload-artifact@v7
         with:
@@ -239,5 +262,5 @@ jobs:
 
       - name: coverage of every package
         run: |
-          go tool covdata percent -i="$RUNNER_TEMP/counts/counts-0,$RUNNER_TEMP/counts/counts-1,$RUNNER_TEMP/counts/counts-2,$RUNNER_TEMP/counts/counts-3,$RUNNER_TEMP/counts/counts-4,$RUNNER_TEMP/counts/counts-5,$RUNNER_TEMP/counts/counts-6,$RUNNER_TEMP/counts/counts-7,$RUNNER_TEMP/counts/counts-8,$RUNNER_TEMP/counts/counts-9,$RUNNER_TEMP/counts/counts-10,$RUNNER_TEMP/counts/counts-11,$RUNNER_TEMP/counts/counts-12,$RUNNER_TEMP/counts/counts-13,$RUNNER_TEMP/counts/counts-14,$RUNNER_TEMP/counts/counts-15,$RUNNER_TEMP/counts/counts-16,$RUNNER_TEMP/counts/counts-17,$RUNNER_TEMP/counts/counts-18,$RUNNER_TEMP/counts/counts-19,$RUNNER_TEMP/counts/counts-20,$RUNNER_TEMP/counts/counts-21,$RUNNER_TEMP/counts/counts-22,$RUNNER_TEMP/counts/counts-23,$RUNNER_TEMP/counts/counts-24,$RUNNER_TEMP/counts/counts-25,$RUNNER_TEMP/counts/counts-26,$RUNNER_TEMP/counts/counts-27,$RUNNER_TEMP/counts/counts-28,$RUNNER_TEMP/counts/counts-29,$RUNNER_TEMP/counts/counts-30,$RUNNER_TEMP/counts/counts-31,$RUNNER_TEMP/counts/counts-32,$RUNNER_TEMP/counts/counts-33" > "$RUNNER_TEMP/percent.txt"
+          go tool covdata percent -i="$RUNNER_TEMP/counts/counts-0,$RUNNER_TEMP/counts/counts-1,$RUNNER_TEMP/counts/counts-2,$RUNNER_TEMP/counts/counts-3,$RUNNER_TEMP/counts/counts-4,$RUNNER_TEMP/counts/counts-5,$RUNNER_TEMP/counts/counts-6,$RUNNER_TEMP/counts/counts-7,$RUNNER_TEMP/counts/counts-8,$RUNNER_TEMP/counts/counts-9,$RUNNER_TEMP/counts/counts-10,$RUNNER_TEMP/counts/counts-11,$RUNNER_TEMP/counts/counts-12,$RUNNER_TEMP/counts/counts-13,$RUNNER_TEMP/counts/counts-14,$RUNNER_TEMP/counts/counts-15,$RUNNER_TEMP/counts/counts-16,$RUNNER_TEMP/counts/counts-17,$RUNNER_TEMP/counts/counts-18,$RUNNER_TEMP/counts/counts-19,$RUNNER_TEMP/counts/counts-20,$RUNNER_TEMP/counts/counts-21,$RUNNER_TEMP/counts/counts-22,$RUNNER_TEMP/counts/counts-23,$RUNNER_TEMP/counts/counts-24,$RUNNER_TEMP/counts/counts-25,$RUNNER_TEMP/counts/counts-26,$RUNNER_TEMP/counts/counts-27,$RUNNER_TEMP/counts/counts-28,$RUNNER_TEMP/counts/counts-29,$RUNNER_TEMP/counts/counts-30,$RUNNER_TEMP/counts/counts-31,$RUNNER_TEMP/counts/counts-32,$RUNNER_TEMP/counts/counts-33,$RUNNER_TEMP/counts/counts-34,$RUNNER_TEMP/counts/counts-35,$RUNNER_TEMP/counts/counts-36,$RUNNER_TEMP/counts/counts-37,$RUNNER_TEMP/counts/counts-38,$RUNNER_TEMP/counts/counts-39,$RUNNER_TEMP/counts/counts-40,$RUNNER_TEMP/counts/counts-41,$RUNNER_TEMP/counts/counts-42,$RUNNER_TEMP/counts/counts-43,$RUNNER_TEMP/counts/counts-44,$RUNNER_TEMP/counts/counts-45,$RUNNER_TEMP/counts/counts-46,$RUNNER_TEMP/counts/counts-47,$RUNNER_TEMP/counts/counts-48,$RUNNER_TEMP/counts/counts-49,$RUNNER_TEMP/counts/counts-50,$RUNNER_TEMP/counts/counts-51" > "$RUNNER_TEMP/percent.txt"
           scripts/cover.sh "$RUNNER_TEMP/percent.txt"
