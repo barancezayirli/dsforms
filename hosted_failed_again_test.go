@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -135,6 +136,42 @@ func TestThePageOfTheCardDoesNotOpenFromAnother(t *testing.T) { // PAY-AC24, PAY
 				plainly(ada.at("/plan")).saysNone(t, "Q1 with Stripe back", notOpenNow)
 			})
 		}
+	}
+}
+
+// TestThePageOfTheCardDoesNotGetItsTurn while a look of the service is under way: that is said too.
+func TestThePageOfTheCardDoesNotGetItsTurn(t *testing.T) { // PAY-AC24, design E4, E7, Q1
+	t.Parallel()
+	for from, at := range map[string]func(c *counter) string{
+		"a plan":   func(c *counter) string { return c.payFor("big") },
+		"an extra": func(c *counter) string { return c.extraAt("mail") },
+	} {
+		t.Run(from, func(t *testing.T) {
+			t.Parallel()
+			c := aPayer(t, midMarch(), "small")
+			slow := &slowTill{}
+			c.startsAgain(func(d *hostedDeps) {
+				c.asBefore(d)
+				slow.Till, d.till = d.till, slow
+			})
+			ada := c.owner()
+			asked, letGo := slow.holds("a look")
+			defer letGo()
+			over := make(chan struct{})
+			go func() { defer close(over); _ = c.behind.Look(context.WithoutCancel(t.Context()), c.acme) }()
+			c.awaitsIt("Stripe to be asked", asked)
+			got := make(chan answer, 1)
+			go func() { got <- ada.post(ada.root+"/admin"+at(c)+"/card", nil) }()
+			var a answer
+			select {
+			case a = <-got:
+			case <-time.After(20 * time.Second):
+				t.Fatal("design E7 after 20 seconds it is not answered")
+			}
+			letGo()
+			c.awaitsIt("the look", over)
+			saidOnce(t, "Q1 without its turn", ada, plainly(must(t, ada.lands(c.notToStripe("design E7", a)), http.StatusOK)), couldNotBe)
+		})
 	}
 }
 
