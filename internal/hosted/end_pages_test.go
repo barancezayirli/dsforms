@@ -1,15 +1,19 @@
 package hosted_test
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/hosted"
+	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
 )
@@ -54,7 +58,7 @@ func TestAPageThatIsOpenedSaysNotThatAPressFailed(t *testing.T) { // PAY-R9, PAY
 	}{
 		"a bigger plan":  {func(b *buyer) string { return b.payFor("big") }, "Big"},
 		"a smaller plan": {func(b *buyer) string { return b.payFor("start") }, "Start"},
-		"an extra":       {(*buyer).extraPage, "Email"},
+		"an extra":       {(*buyer).extraPage, "Add email"},
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
@@ -74,6 +78,62 @@ func TestAPageThatIsOpenedSaysNotThatAPressFailed(t *testing.T) { // PAY-R9, PAY
 			})
 		})
 	}
+}
+
+// thenAway is a Stripe that answers one more question about a subscription once it is told to, and then none.
+type thenAway struct {
+	hosted.Till
+	left atomic.Int32 // how many it answers, 0 for all
+}
+
+func (a *thenAway) Subscription(ctx context.Context, id string) (pay.Subscription, error) {
+	if n := a.left.Load(); n > 1 {
+		a.left.Add(-1)
+	} else if n == 1 {
+		return pay.Subscription{}, fmt.Errorf("zz: %w", pay.ErrAway)
+	}
+	return a.Till.Subscription(ctx, id)
+}
+
+// TestAPageThatHasThePlanAndTheBankLooksAgain: the bigger plan is theirs a moment before the change is done, or
+// for longer where Stripe is away between the two. A page that says both then looks again, and says it no more
+// once the change is done.
+func TestAPageThatHasThePlanAndTheBankLooksAgain(t *testing.T) { // PAY-AC13, design E33, phase 3 end D2
+	t.Parallel()
+	var between *thenAway
+	atTheTillOf(t, func(is hosted.Till) hosted.Till { between = &thenAway{Till: is}; return between }, func(t *testing.T, b *buyer) {
+		b.hasPaid("small")
+		b.paysWith(b.standing(0).Customer, stripetest.Asks)
+		bank := b.choosesPlan("big")
+		b.goes(time.Minute)
+		b.must(b.stripe.Pays(strings.TrimPrefix(bank.to, "https://invoice.example"), stripetest.Good))
+		between.left.Store(2)
+		b.hearsAll()
+		both := 0
+		for _, path := range []string{thePlan, thePayments, b.payFor("big"), b.payFor("start"), b.extraPage()} {
+			g := b.opens(ada, path)
+			if !g.says(theBank) {
+				continue
+			}
+			if g.says("Big plan") {
+				both++
+			}
+			if !looksAgain.MatchString(g.body) {
+				t.Errorf("design E33 %s says that the bank waits, and doesn't look again: %s", path, g.words)
+			}
+		}
+		if is := b.gets(0); is != onBig || both == 0 {
+			t.Fatalf("it has %s, and %d pages say both, so this tests nothing", is, both)
+		}
+		between.left.Store(0)
+		b.goes(time.Minute)
+		b.r.catchesUp()
+		for _, path := range []string{thePlan, thePayments} {
+			if g := b.opens(ada, path); g.says(theBank) || !g.says("Big plan") {
+				t.Errorf("design E33 once the change is done %s reads %s", path, g.words)
+			}
+		}
+	})
 }
 
 // TestWhereverTheBankWaitsThePageLooksAgain by itself, in one part that all pages have. Once it is confirmed,

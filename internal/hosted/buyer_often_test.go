@@ -190,7 +190,11 @@ func (b *buyer) opensSlowly(times int) (letGo func()) {
 		arrived, one := b.stripe.Holds("GET *")
 		free = append(free, one)
 		opened.Go(func() { b.opens(ada, thePayments) })
-		<-arrived
+		select {
+		case <-arrived:
+		case <-time.After(pageHas):
+			b.t.Fatalf("PAY-R16 the page asks Stripe nothing in %v, and no more than two others are open", pageHas)
+		}
 	}
 	return func() {
 		for _, one := range free {

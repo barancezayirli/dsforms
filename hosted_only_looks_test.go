@@ -163,6 +163,9 @@ func TestALookOfAWaitingPageLeavesWhatIsSaidOnce(t *testing.T) { // PAY-AC7, PAY
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
 			c, mia, path := one.waits(t)
+			if one.whole { // it asks Stripe itself again, and when it did is noted
+				mia.onlyLooks(path)
+			}
 			main, holds := dbfail.Keep(t, c.main.DB()), mia.cookies()
 			for range 2 {
 				a := mia.onlyLooks(path)

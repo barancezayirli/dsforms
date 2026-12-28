@@ -306,9 +306,15 @@ const noSpam = (many: number) => async ({ page }: Here) => {
   await expect(notices(page).first()).toBeVisible();
 };
 
-/** Sends a form as a browser without a script does: nothing was asked, and the page that asks answers. */
+/**
+ * Sends a form as a browser without a script does: nothing was asked, and the page that asks answers, at the address
+ * that the form sends to. What it asks can stand on the page before it too, so that alone doesn't say that it is there.
+ */
 const sendsUnasked = async (page: Page, form: Locator, asks: string | RegExp) => {
+  const to = await form.evaluate((f: HTMLFormElement) => new URL(f.action).pathname);
+  expect(new URL(page.url()).pathname, 'the page before the question has another address').not.toBe(to);
   await form.evaluate((f: HTMLFormElement) => f.submit());
+  await page.waitForURL((url) => url.pathname === to);
   await says(page, asks);
 };
 
