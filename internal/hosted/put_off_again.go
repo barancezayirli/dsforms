@@ -18,6 +18,10 @@ const (
 	// stillOnItsWay is how long a bigger plan can be on its way to Stripe unanswered. Before it
 	// is over, one that Stripe doesn't show was not "never asked".
 	stillOnItsWay = time.Minute
+	// What was chosen has to be at Stripe before the month turns there. From lastHours before
+	// that no gap is longer than nearTurn, and in the lastHour it is tried at every round.
+	lastHours, nearTurn = 12 * time.Hour, 5 * time.Minute
+	lastHour            = time.Hour
 )
 
 // dueAgain is when something that has been tried so often is tried again.
@@ -46,6 +50,18 @@ func (b *Background) putOffChange(organization string, change service.PaidChange
 	for _, at := range moments {
 		if at.After(now) && at.Before(due) {
 			due = at
+		}
+	}
+	if left := change.Turn.Sub(now); left > 0 {
+		latest := change.Turn.Add(-lastHours)
+		switch {
+		case left <= lastHour:
+			latest = now.Add(tryGaps[0])
+		case left <= lastHours:
+			latest = now.Add(nearTurn)
+		}
+		if latest.Before(due) {
+			due = latest
 		}
 	}
 	return b.o.Main.PutOffChange(organization, change.Key, due)

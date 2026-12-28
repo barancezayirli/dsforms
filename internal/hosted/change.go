@@ -189,6 +189,18 @@ func hasProduct(all []pay.Price, product string) bool {
 // stopped from then on. While a month is put back, what takes effect on the 1st is noted beside
 // that, which goes on.
 func (o *Organization) writeDown(t terms, change service.PaidChange) error {
+	// While a bigger plan may still be on its way to Stripe nothing else is chosen: Stripe would
+	// refuse it, or it would be noted over the plan.
+	if was := t.change; was.Kind == service.ChangeMore && was.Page == "" && was.Key != change.Key &&
+		(change.Kind != service.ChangeMore || !samePrices(change.Prices, was.Prices)) {
+		chosen, _, err := o.Main.ChangeTried(o.ID, was.Key)
+		if err != nil {
+			return err
+		}
+		if o.Behind.now().Sub(chosen) < stillOnItsWay {
+			return errOnItsWay
+		}
+	}
 	change.Subscription = t.standing.Subscription
 	if back := t.change; back.Kind == service.ChangeBack && !back.NextFrom.IsZero() && change.Kind != service.ChangeMore {
 		back.Later = change.After

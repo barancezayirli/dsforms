@@ -406,11 +406,23 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 	o.later(ctx, w, r, t, change, o.Root+"/admin/plan")
 }
 
+// errOnItsWay is a press while a bigger plan may still be on its way to Stripe.
+var errOnItsWay = errors.New("a bigger plan may still be on its way to Stripe")
+
+// notWritten answers a press of which nothing was written down.
+func (o *Organization) notWritten(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, errOnItsWay) {
+		o.back(w, r, o.Root+"/admin/plan", "error", beingConfirmed)
+		return
+	}
+	o.failed(w, r, err)
+}
+
 // later is the one way in which a press ends that changes nothing before the next 1st: what was
 // chosen is written down, Stripe is asked, and page says what came of it.
 func (o *Organization) later(ctx context.Context, w http.ResponseWriter, r *http.Request, t terms, change service.PaidChange, page string) {
 	if err := o.writeDown(t, change); err != nil {
-		o.failed(w, r, err)
+		o.notWritten(w, r, err)
 		return
 	}
 	looked := o.Behind.askAll(ctx, o.ID, why{})
@@ -444,7 +456,7 @@ func (o *Organization) later(ctx context.Context, w http.ResponseWriter, r *http
 // may not see it any more.
 func (o *Organization) buy(ctx context.Context, w http.ResponseWriter, r *http.Request, t terms, change service.PaidChange, at time.Time, added []service.Extra, again func(changeShows) (shown bool)) {
 	if err := o.writeDown(t, change); err != nil {
-		o.failed(w, r, err)
+		o.notWritten(w, r, err)
 		return
 	}
 	result, unsure := o.till().Change(ctx, change.Key, t.standing.Subscription, priceIDs(change.Prices), at)

@@ -219,13 +219,15 @@ func (m *Main) settle(tx *sql.Tx, organization string, s pay.Standing) error {
 	if _, err := tx.Exec("INSERT INTO subscriptions (organization_id, customer, subscription, state, prices, next, next_at, next_plan, "+
 		"next_extras, paid_until, failed, card_kind, card_brand, card_last4, asked, paid_plan, falls) "+
 		"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (organization_id) DO UPDATE SET "+
-		"customer = excluded.customer, subscription = excluded.subscription, state = excluded.state, prices = excluded.prices, "+
+		// One that has ended says who paid for it, which is not who pays now where another was
+		// kept since.
+		"customer = IIF(? AND customer <> '', customer, excluded.customer), subscription = excluded.subscription, state = excluded.state, prices = excluded.prices, "+
 		"next = excluded.next, next_at = excluded.next_at, next_plan = excluded.next_plan, next_extras = excluded.next_extras, "+
 		"paid_until = excluded.paid_until, failed = excluded.failed, card_kind = excluded.card_kind, "+
 		"card_brand = excluded.card_brand, card_last4 = excluded.card_last4, asked = excluded.asked, "+
 		"paid_plan = excluded.paid_plan, falls = excluded.falls",
 		organization, s.Customer, s.Subscription, s.State, kept[0], kept[1], nextAt, nextPlan, kept[2], inNanos(s.PaidUntil),
-		inNanos(s.Failed), s.Card.Kind, s.Card.Brand, s.Card.Last4, inNanos(s.Asked), planID != "", falls); err != nil {
+		inNanos(s.Failed), s.Card.Kind, s.Card.Brand, s.Card.Last4, inNanos(s.Asked), planID != "", falls, s.State == pay.Ended); err != nil {
 		return err
 	}
 	if err := keepMissing(tx, organization, s); err != nil {

@@ -164,7 +164,8 @@ func sellsThroughStripe() bool {
 }
 
 // checkPlans says what the service would take over of what is set up in Stripe, or everything
-// that is wrong there. It needs no database and changes nothing.
+// that is wrong there. It changes nothing and needs no database: where the folder in dir has one,
+// a product that was sold as the other kind is named too.
 func (c command) checkPlans(dir string) int {
 	key, secret, err := config.Stripe()
 	switch {

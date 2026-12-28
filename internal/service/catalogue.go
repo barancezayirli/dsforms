@@ -132,6 +132,12 @@ func TurnedIn(dir string, c pay.Catalogue) (out []pay.Mistake, err error) {
 		return nil, err
 	}
 	err = dbconn.Look(address, func(db *sql.DB, _ int32) (err error) {
+		// A folder from before anything was sold through Stripe has no products.
+		var sells bool
+		if err := db.QueryRow("SELECT EXISTS (SELECT 1 FROM pragma_table_info('plans') WHERE name = 'product') " +
+			"AND EXISTS (SELECT 1 FROM pragma_table_info('extras') WHERE name = 'product')").Scan(&sells); err != nil || !sells {
+			return err
+		}
 		out, err = turned(db, c)
 		return err
 	})
