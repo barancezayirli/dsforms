@@ -111,11 +111,31 @@ func (r request) change(sub obj, under string) (rows, lines []obj, no *refusal) 
 		if quiet {
 			continue
 		}
+		// From a day before what was there last: also what is left of the ones before that, from that day on.
+		var before []obj
+		for _, one := range former(rows[n]) {
+			from := time.Unix(whole(one["from"]), 0)
+			if cents := unused(one, at, end) - unused(one, from, end); at.Before(from) && cents != 0 {
+				more(next, -cents, "Unused", one["price"].(obj))
+			}
+			before = append(before, obj{"_paid": one["_paid"], "price": one["price"], "from": min(whole(one["from"]), at.Unix())})
+		}
+		if next["_paid"] != nil {
+			before = append(before, obj{"_paid": next["_paid"], "price": was, "from": at.Unix()})
+		}
+		next["_former"] = before
 		more(next, -unused(next, at, end), "Unused", was)
 		more(next, costs(price), "Remaining", price)
 		next["_paid"] = lines[len(lines)-1]
 	}
 	return rows, lines, nil
+}
+
+// former are the prices that a row had before in this month, each with what was paid for it, and from when on that was
+// credited (tried on 2026-12-28).
+func former(row obj) []obj {
+	all, _ := row["_former"].([]obj)
+	return all
 }
 
 // unused is the part of what was paid for a row that is still to come. It is of the sum that
@@ -620,6 +640,7 @@ func (s *Stripe) turns(sub obj) {
 	lines := s.month(sub, rows, from)
 	for n, row := range rows {
 		row["current_period_start"], row["current_period_end"], row["_paid"] = sub["_from"], sub["_until"], lines[n]
+		row["_former"] = nil
 	}
 	s.setItems(sub, rows)
 	i := s.invoice(sub, "subscription_cycle", lines)

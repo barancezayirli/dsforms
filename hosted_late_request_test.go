@@ -17,8 +17,10 @@ import (
 // the same, and what the newer one cost is on the customer's balance (planning/research/phase-3-stripe.md, 2026-12-28).
 // What was bought last holds. The rows on what was pressed last are in hosted_pressed_last_test.go.
 
-// aNewer is Huge, bought after Big was asked for, by an organization with Small. Before and after are what is noted then.
+// aNewer is Huge, bought after Big was asked for, by an organization with Small, or the other way round where it is cheaper.
+// Before and after are what is noted then.
 type aNewer struct {
+	cheaper       bool
 	paid          []string
 	before, after pressIt
 	has           aPurchase // what Stripe has at last, and what April costs
@@ -45,10 +47,15 @@ func (n aNewer) begins(t *testing.T) *counter {
 	return c
 }
 
-// isBought has Big be asked for without an answer, and Huge be bought two minutes later. lands has Stripe take Big.
+// isBought has the older one be asked for without an answer, and the newer one be bought two minutes later. lands has Stripe
+// take the older one.
 func (n aNewer) isBought(from *counter, t *testing.T) (b *aBuyer, copies map[string]string, lands func()) {
 	t.Helper()
 	b = &aBuyer{counter: from.again(t), buys: n.has}
+	older, newer := "big", "huge"
+	if n.cheaper {
+		older, newer = newer, older
+	}
 	w := &aWay{RoundTripper: b.stripe.Transport(), ends: eachEnding["given up after ten seconds, and taken then"]}
 	press := func(does pressIt) {
 		t.Helper()
@@ -62,24 +69,24 @@ func (n aNewer) isBought(from *counter, t *testing.T) (b *aBuyer, copies map[str
 	press(n.before)
 	b.asksThrough(w)
 	copies["a copy of neither"], _ = b.copiedAsItIs()
-	_ = plainly(b.owner().lands(up("big")(b.counter, b.owner())))
+	_ = plainly(b.owner().lands(up(older)(b.counter, b.owner())))
 	b.asksThrough(w)
 	b.passes(2 * time.Minute)
 	b.takesOver()
 	b.settled()
-	_ = b.owner().at("/plan") // which says once that Big could not be done
+	_ = b.owner().at("/plan") // which says once that it could not be done
 	copies["a copy between the two"], _ = b.copiedAsItIs()
-	press(up("huge"))
+	press(up(newer))
 	now, _, _ := strings.Cut(n.has.then, "; then ")
 	if has, _, _ := strings.Cut(b.saidThere(), "; then "); has != now {
-		t.Fatalf("Huge is bought, and Stripe has %q, so this tests nothing", b.saidThere())
+		t.Fatalf("%s is bought, and Stripe has %q, so this tests nothing", newer, b.saidThere())
 	}
 	copies["a copy of both"], _ = b.copiedAsItIs()
 	press(n.after)
 	b.is("before Stripe takes the older one it has", b.saidThere(), n.has.then)
 	return b, copies, func() {
 		w.lands()
-		if !strings.Contains(b.saidThere(), "Big") {
+		if has, _, _ := strings.Cut(b.saidThere(), "; then "); has == now {
 			b.t.Fatalf("Stripe has %q, so it did not take the older one", b.saidThere())
 		}
 	}
@@ -93,6 +100,9 @@ func (b *aBuyer) byCard() (all []int64) {
 	}
 	return all
 }
+
+// anHour is what an hour of March on Huge costs more than on Small.
+const anHour = (99000-1100)/(31*24) + 1
 
 // staysNewer has rounds, a night and the 1st come after the older one was taken. had is what the bank had taken before.
 func (b *aBuyer) staysNewer(had []int64) {
@@ -127,7 +137,6 @@ func (b *aBuyer) staysNewer(had []int64) {
 	// What is left on the balance is what the hour between the two costs at most, and the few cents more that the way back
 	// from the day of the older one costs (tried on 2026-12-28): nobody pays for Huge twice, and nobody has a month of it
 	// for nothing.
-	const anHour = (99000-1100)/(31*24) + 1
 	took := b.byCard()
 	took = took[:len(took)-len(had)]
 	if b.buys.april == 0 {
@@ -210,9 +219,7 @@ func TestTheWayBackToTheNewerPurchaseIsRefused(t *testing.T) { // PAY-AC13, PAY-
 			t.Parallel()
 			one := eachNewer[what]
 			b, _, lands := one.isBought(one.begins(t), t)
-			const runner = "zz-runner@example.com"
-			has := func(d *hostedDeps) { b.asBefore(d); d.cfg.Hosted.Contact = runner }
-			b.startsAgain(has)
+			b.hasARunner()
 			had := b.byCard()
 			lands()
 			b.stripe.Breaks("POST /v1/subscriptions/*", stripetest.Refuses)
@@ -230,21 +237,278 @@ func TestTheWayBackToTheNewerPurchaseIsRefused(t *testing.T) { // PAY-AC13, PAY-
 					t.Errorf("design E7 they read of what Stripe refused us: %s", a.words)
 				}
 			}
-			b.startsAgain(has)
+			b.hasARunner()
 			b.takesOver()
 			b.settled()
-			var told []string
-			for _, one := range b.letters.Got() {
-				if slices.Contains(one.To, runner) {
-					told = append(told, allOf(one.Open(t)))
-				}
-			}
-			if len(told) != 1 || !strings.Contains(told[0], b.acme) {
+			if told := b.toldTheRunner(); len(told) != 1 || !strings.Contains(told[0], b.acme) {
 				t.Errorf("PAY-R16 whoever runs the service has %d emails, want one that names the organization: %q", len(told), told)
 			}
 			if got := b.byCard(); !slices.Equal(got, had) {
 				t.Errorf("PAY-R8 the bank has taken %v, want no more than %v", got, had)
 			}
+		})
+	}
+}
+
+// hasARunner is a next start of the program, which knows where whoever runs it gets their email.
+func (b *aBuyer) hasARunner() {
+	b.t.Helper()
+	b.startsAgain(func(d *hostedDeps) { b.asBefore(d); d.cfg.Hosted.Contact = theRunner })
+}
+
+const theRunner = "zz-runner@example.com"
+
+func (b *aBuyer) toldTheRunner() (all []string) {
+	b.t.Helper()
+	for _, one := range b.letters.Got() {
+		if slices.Contains(one.To, theRunner) {
+			all = append(all, allOf(one.Open(b.t)))
+		}
+	}
+	return all
+}
+
+// ---- the older one is the dearer one ----
+
+// eachCheaper is Big, bought after Huge was asked for: the card is charged for Huge when that comes, and all of it goes back.
+var eachCheaper = map[string]aNewer{
+	"alone":                      {cheaper: true, paid: []string{"small"}, has: aPurchase{then: "Big", april: 3300}},
+	"an extra beside":            {cheaper: true, paid: []string{"small", "mail"}, has: aPurchase{then: "Big, Email", april: 4000}},
+	"the end noted before":       {cheaper: true, paid: []string{"small"}, before: pressing(cancelAt), has: aPurchase{then: "Big", april: 3300}},
+	"the end noted after":        {cheaper: true, paid: []string{"small"}, after: pressing(cancelAt), has: aPurchase{then: "Big; then nothing"}},
+	"a smaller plan noted after": {cheaper: true, paid: []string{"small"}, after: down("small"), has: aPurchase{then: "Big; then Small", april: 1100}},
+	"an extra stopped after":     {cheaper: true, paid: []string{"small", "mail"}, after: stopsTheEmail, has: aPurchase{then: "Big, Email; then Big", april: 3300}},
+}
+
+// atStripe is the address of the customer there, also once nothing is paid for any more.
+func (b *aBuyer) atStripe() string {
+	b.t.Helper()
+	return fmt.Sprint("customers/", (&aWitness{counter: b.counter}).charges()[0]["customer"])
+}
+
+// onTheBalance is what the customer owes, and below zero what they have.
+func (b *aBuyer) onTheBalance() int64 {
+	b.t.Helper()
+	return int64(b.inStripe("GET", b.atStripe())["balance"].(float64))
+}
+
+// hasOnTheBalance is a credit of so much, as somebody gives one at Stripe.
+func (b *aBuyer) hasOnTheBalance(cents int64) {
+	b.t.Helper()
+	if cents != 0 {
+		b.inStripe("POST", b.atStripe()+"/balance_transactions", "amount", fmt.Sprint(cents), "currency", "usd")
+	}
+}
+
+// charged are what the bank took and what it gave back of each, the newest first.
+func (b *aBuyer) charged() (all [][2]int64) {
+	b.t.Helper()
+	for _, one := range (&aWitness{counter: b.counter}).charges() {
+		all = append(all, [2]int64{int64(one["amount"].(float64)), int64(one["amount_refunded"].(float64))})
+	}
+	return all
+}
+
+// lateCharge has the older one be taken, and gives what the card was charged for it.
+func (b *aBuyer) lateCharge(lands func()) (cents int64) {
+	b.t.Helper()
+	had := len(b.charged())
+	lands()
+	all := b.charged()
+	if len(all) != had+1 || all[0][1] != 0 {
+		b.t.Fatalf("the card was charged %v, so this tests nothing", all)
+	}
+	return all[0][0]
+}
+
+// holds fails unless Big is there, and nobody reads or is told that something went wrong.
+func (b *aBuyer) holds(when string) {
+	b.t.Helper()
+	b.is("PAY-AC13 "+when+" Stripe has", b.saidThere(), b.buys.then)
+	if a := b.agrees("PAY-AC13 "+when, b.owner()); strings.Contains(a.words, couldNotBe) { // it is said to whoever comes first
+		b.t.Errorf("design E7 %s they read that something could not be done: %s", when, a.words)
+	}
+}
+
+// isWhole fails unless all of the late charge is back on the card, once, and nothing else is, and the balance is as it was.
+func (b *aBuyer) isWhole(when string, late, balance int64) {
+	b.t.Helper()
+	all := b.charged()
+	if len(all) == 0 || all[0] != [2]int64{late, late} {
+		b.t.Errorf("PAY-R8 %s the bank has taken and given back %v, want all %d of the last one back", when, all, late)
+	}
+	for _, one := range all[min(1, len(all)):] {
+		if one[1] != 0 {
+			b.t.Errorf("PAY-R8 %s of %d is %d back, which was paid for what they have", when, one[0], one[1])
+		}
+	}
+	if has := b.onTheBalance(); has != balance {
+		b.t.Errorf("PAY-R8 %s the balance is %d, want %d as before", when, has, balance)
+	}
+}
+
+// staysCheaper has rounds, a night and the 1st come after the older one was taken. told is how many emails whoever runs the
+// service gets.
+func (b *aBuyer) staysCheaper(late, balance int64, told int) {
+	b.t.Helper()
+	b.hasARunner()
+	for n, d := range []time.Duration{time.Minute, time.Minute, time.Hour, 25 * time.Hour, 25 * time.Hour} {
+		b.passes(d)
+		if d > time.Hour { // a night
+			b.behind.Round(b.t.Context())
+		}
+		b.takesOver()
+		b.settled()
+		if n > 0 { // two looks can be needed
+			when := fmt.Sprintf("after round %d", n+1)
+			b.holds(when)
+			b.isWhole(when, late, balance)
+		}
+	}
+	had := len(b.charged())
+	b.took(theFirst(13, 0), b.buys.april)
+	b.agrees("PAY-AC13 on the 1st", b.owner())
+	// The balance pays first, and the card what is left: April costs its price once, to the cent.
+	var want []int64
+	if byCard := b.buys.april + balance; byCard > 0 {
+		want = []int64{byCard}
+	}
+	var took []int64
+	for _, one := range b.charged()[:len(b.charged())-had] {
+		took = append(took, one[0])
+	}
+	if !slices.Equal(took, want) {
+		b.t.Errorf("PAY-R8 the bank took %v in April, want %v", took, want)
+	}
+	if left := min(b.buys.april+balance, 0); b.onTheBalance() != left {
+		b.t.Errorf("PAY-R8 in April the balance is %d, want %d", b.onTheBalance(), left)
+	}
+	if got := b.toldTheRunner(); len(got) != told {
+		b.t.Errorf("PAY-R16 whoever runs the service has %d emails, want %d: %q", len(got), told, got)
+	}
+}
+
+// TestADearerOlderPurchaseThatComesLateGoesBack: the owner bought the cheaper one after it, so that one holds. What the card
+// was charged is back on the card, and what the balance paid is on the balance.
+func TestADearerOlderPurchaseThatComesLateGoesBack(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC29, PAY-R8, PAY-R14, ORG-AC31, design E7, E24, E28, E30, Q7
+	t.Parallel()
+	for what, one := range eachCheaper {
+		from := one.begins(t)
+		for _, balance := range []int64{0, -20000} {
+			for _, comes := range []string{"nothing", "a restart", "a copy of neither", "a copy between the two", "a copy of both"} {
+				if balance != 0 && comes != "nothing" && comes != "a copy of neither" {
+					continue
+				}
+				t.Run(fmt.Sprintf("%s/%d on the balance/%s", what, balance, comes), func(t *testing.T) {
+					t.Parallel()
+					b, copies, lands := one.isBought(from, t)
+					b.hasOnTheBalance(balance)
+					b.passes(20 * time.Minute)
+					late := b.lateCharge(lands)
+					if balance != 0 && b.onTheBalance() != 0 {
+						t.Fatalf("%d is on the balance, so it paid no part and this tests nothing", b.onTheBalance())
+					}
+					switch {
+					case copies[comes] != "":
+						b = b.comesBack(copies[comes])
+					case comes == "a restart":
+						b.startsAgain(b.asBefore)
+					}
+					b.staysCheaper(late, balance, 0)
+				})
+			}
+		}
+	}
+}
+
+// TestTheWayBackFromADearerPurchaseIsKilled at each of its steps: it is gone to the end, and nothing is paid back twice.
+func TestTheWayBackFromADearerPurchaseIsKilled(t *testing.T) { // PAY-AC13, PAY-AC29, PAY-AC32, PAY-R8, design E28, E34, Q7
+	t.Parallel()
+	for what, balance := range map[string]int64{"alone": -20000, "an extra beside": 0, "the end noted after": 0} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			one := eachCheaper[what]
+			from := one.begins(t)
+			var later sync.Map // what has Stripe take the older one, by the organization
+			killedAtEach(t, func(t *testing.T) *counter {
+				b, _, lands := one.isBought(from, t)
+				b.hasOnTheBalance(balance)
+				later.Store(b.dir, lands)
+				return b.counter
+			}, func(c *counter) {
+				lands, _ := later.Load(c.dir)
+				lands.(func())()
+				c.passes(time.Minute)
+				c.takesOver()
+			}, func(c *counter) {
+				b := &aBuyer{counter: c, buys: one.has}
+				all := b.charged()
+				if len(all) != 4 { // February, March, Big and Huge
+					t.Fatalf("PAY-R8 at the kill the bank has taken %v, want four sums", all)
+				}
+				b.staysCheaper(all[0][0], balance, 0)
+			})
+		})
+	}
+}
+
+// TestTheMoneyOfADearerPurchaseIsNotGivenBackAtOnce: Stripe can't be reached for it, or does it and its answer is lost. It is
+// asked for again until it is there, once, and nobody is told. Where Stripe refuses it, whoever runs the service is told
+// once, for they have to do it by hand. Once the money is back, Big holds.
+func TestTheMoneyOfADearerPurchaseIsNotGivenBackAtOnce(t *testing.T) { // PAY-AC13, PAY-AC29, PAY-R8, PAY-R16, design E7, E28, Q7
+	t.Parallel()
+	for how, one := range map[string]struct {
+		trouble stripetest.Trouble
+		balance int64
+	}{
+		"there is no answer": {stripetest.Away, 0}, "it is done, and the answer is lost": {stripetest.Lost, 0}, "500": {stripetest.Fails, 0},
+		"it is done and the answer is lost, beside a balance": {stripetest.Lost, -20000}, "it is refused": {stripetest.Refuses, 0},
+	} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			is := eachCheaper["alone"]
+			b, _, lands := is.isBought(is.begins(t), t)
+			b.hasARunner()
+			b.hasOnTheBalance(one.balance)
+			late := b.lateCharge(lands)
+			mended := b.stripe.Breaks("POST /v1/refunds", one.trouble)
+			refused := one.trouble == stripetest.Refuses
+			for n, d := range []time.Duration{time.Minute, time.Minute, 10 * time.Minute, 25 * time.Hour, 25 * time.Hour} {
+				b.passes(d)
+				if d > time.Hour {
+					b.behind.Round(t.Context())
+				}
+				b.takesOver()
+				b.settled()
+				when := fmt.Sprintf("with the money still to go back, after round %d,", n+1)
+				if n := b.reads(when); n != 0 {
+					t.Errorf("design E7 %s they read %d times that something could not be done", when, n)
+				}
+				if all := b.charged(); all[0][0] != late || len(all) != 4 { // February, March, Big and Huge
+					t.Errorf("PAY-R8 %s the bank has %v, want no more taken", when, all)
+				}
+			}
+			if !refused {
+				mended()
+				b.staysCheaper(late, one.balance, 0)
+				return
+			}
+			b.hasARunner()
+			b.passes(25 * time.Hour)
+			b.behind.Round(t.Context())
+			b.takesOver()
+			b.settled()
+			b.agrees("PAY-AC13 refused, after another start,", b.owner())
+			told := b.toldTheRunner()
+			if len(told) != 1 || !strings.Contains(told[0], b.acme) {
+				t.Errorf("PAY-R16 whoever runs the service has %d emails, want one that names the organization: %q", len(told), told)
+			}
+			if all := b.charged(); all[0] != [2]int64{late, 0} {
+				t.Errorf("PAY-R8 refused, the bank has %v of the last one, want %d taken and nothing back", all[0], late)
+			}
+			mended()
+			b.inStripe("POST", "refunds", "payment_intent", fmt.Sprint((&aWitness{counter: b.counter}).charges()[0]["payment_intent"])) // by hand
+			b.staysCheaper(late, one.balance, 1)
 		})
 	}
 }
