@@ -172,7 +172,7 @@ type dueNote struct {
 	none bool
 	// writing counts the notes of steps that are being written.
 	writing int
-	// counted is how many steps have been counted as coming, ever.
+	// counted is how often something of the steps began or ended to be coming.
 	counted int
 }
 
@@ -676,6 +676,8 @@ func (b *Background) notesSteps(l *Limits) {
 				note := b.noteOf(b.stepNotes, id)
 				defer note.letGo()
 				*of(note)--
+				// A look that read before this was stored is worth nothing either.
+				note.counted++
 				b.takeStepsNote(id, note)
 			}
 		}
