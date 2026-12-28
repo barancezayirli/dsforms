@@ -506,7 +506,7 @@ func (o *Organization) StopExtra(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	one, has := t.theirs(id)
-	if has && !t.ends(one) && t.standing.State == pay.Late {
+	if !t.over && t.standing.State == pay.Late { // whatever became of the extra
 		o.back(w, r, o.Root+"/admin/plan", "error", paymentMissing)
 		return
 	}
@@ -554,7 +554,7 @@ func (o *Organization) extraPress(w http.ResponseWriter, r *http.Request, id str
 // month, or goes on after all.
 func (o *Organization) stopOrKeep(ctx context.Context, w http.ResponseWriter, r *http.Request, t terms, id string, stop bool) {
 	one, has := t.theirs(id)
-	if has && t.ends(one) != stop && t.standing.State == pay.Late {
+	if !t.over && t.standing.State == pay.Late { // whatever became of the extra
 		o.back(w, r, o.Root+"/admin/plan", "error", paymentMissing)
 		return
 	}

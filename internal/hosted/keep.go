@@ -35,19 +35,14 @@ func (o *Organization) toCard(w http.ResponseWriter, r *http.Request, at string)
 	}
 	ctx, done := o.forStripe(r, payTime)
 	defer done()
-	release, err := o.payTurn(ctx, r, o.Behind.till.looks, nil)
+	release, ok := o.inTurn(ctx, w, r, at)
 	defer release()
-	if errors.Is(err, errNoTurn) {
-		o.back(w, r, at, "error", pageShut)
-		return
-	}
-	if err != nil {
-		o.failed(w, r, err)
+	if !ok {
 		return
 	}
 	url, err := o.cardPage(ctx, r, standing.Customer, strings.TrimRight(o.BaseURL, "/")+at)
 	// Stripe was asked: whatever it answered, it is to whoever may still have it.
-	r, ok := o.anew(w, r, roles.ChangePlan)
+	r, ok = o.anew(w, r, roles.ChangePlan)
 	if !ok {
 		return
 	}
