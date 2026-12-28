@@ -186,6 +186,52 @@ test.describe('in an app of its own', () => {
     }
   });
 
+  test('ACT-AC52: after a send that led nowhere, what is still typed is asked about, with nothing changed since', async ({ page }) => {
+    await signIn(page);
+    const id = await newForm(page, { name: 'Contact' });
+    const asked: string[] = [];
+    page.on('dialog', (dialog: Dialog) => { asked.push(dialog.type()); return dialog.dismiss(); });
+    await page.route('**/admin/forms/**', (route) => (route.request().method() === 'POST' ? route.fulfill({ status: 204 }) : route.fallback()));
+    const save = () => button(page, 'Save changes').click({ noWaitAfter: true });
+    for (const [what, path, type, send] of [
+      ['the basics', 'edit', () => field(page, 'Name').fill('Other'), save],
+      ['the fields', 'fields', () => field(page, 'Name of the trap field').fill('website'), save],
+      ['the score', 'spam', () => main(page).getByText('Strict · 4', { exact: true }).first().click(), save],
+      ['what follows', 'after', () => field(page, 'Redirect after submit').fill('/thanks'), save],
+      ['the form is deleted', 'edit', () => field(page, 'Name').fill('Other'), async () => {
+        await button(page, 'Delete form').click();
+        await page.getByRole('dialog').getByRole('button', { name: /^Delete/ }).click({ noWaitAfter: true });
+      }],
+    ] as const) {
+      const here = `/admin/forms/${id}/${path}`;
+      await page.goto(here);
+      await type();
+      await Promise.all([page.waitForResponse((answer) => answer.request().method() === 'POST' && answer.status() === 204), send()]);
+      expect(asked, `${what}: sending asks nothing`).toEqual([]);
+      await main(page).getByRole('link', { name: 'Connect', exact: true }).click({ noWaitAfter: true });
+      await expect.poll(() => asked.length || new URL(page.url()).pathname, `${what}: asked before it is lost`).toBe(1);
+      expect(new URL(page.url()).pathname, 'and it stays').toBe(here);
+      asked.length = 0;
+      await page.evaluate(() => document.querySelectorAll('form').forEach((form) => form.removeAttribute('data-unsaved'))); // so that the test can go on
+    }
+  });
+
+  test('ACT-R12: exporting the messages once the session has ended leads to the sign-in page, and to no file', async ({ page }) => {
+    await signIn(page);
+    const id = await newForm(page, { name: 'Contact' });
+    await page.goto(`/admin/forms/${id}/edit`);
+    const files: string[] = [];
+    const notes = (of: Page) => of.on('download', (file) => { files.push(file.suggestedFilename()); });
+    notes(page);
+    page.context().on('page', notes); // it may open in a window of its own
+    await page.context().clearCookies();
+    await main(page).getByRole('link', { name: 'Export messages' }).click({ noWaitAfter: true });
+    const opened = () => page.context().pages().find((one) => new URL(one.url()).pathname === '/admin/login');
+    await expect.poll(() => files[0] ?? (opened() ? 'the sign-in page' : 'nothing yet'), 'where the export leads').toBe('the sign-in page');
+    await expect(opened()!.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+    expect(files).toEqual([]);
+  });
+
   test('ACT-AC52: exporting the messages loses nothing that was typed, so it asks nothing', async ({ page }) => {
     await signIn(page);
     const id = await newForm(page, { name: 'Contact' });

@@ -89,3 +89,30 @@ func TestTheSpamSectionNamesNoDaysThatCanNotBeRead(t *testing.T) { // ACT-R12, O
 		t.Errorf("ACT-R12 the days of the plan can't be read, and the section says %q", days)
 	}
 }
+
+// TestTheSpamSectionSaysThatTheDaysCanNotBeRead, by the notice that every page has for that, as the
+// quarantine does. A page that shows no days, or that knows them, has nothing to say.
+func TestTheSpamSectionSaysThatTheDaysCanNotBeRead(t *testing.T) { // ACT-R12, ORG-AC23
+	t.Parallel()
+	const notLoaded = "Some data could not be loaded, so counts here may be wrong or missing."
+	in, _ := newFilled(t)
+	for _, tc := range []struct {
+		what   string
+		limits Limits
+		path   string
+		says   bool
+	}{
+		{"the days can't be read", unread{}, "/admin/forms/f1/spam", true},
+		{"the days can't be read", unread{}, "/admin/forms/f1/edit", false},
+		{"the days are known", NoLimits{}, "/admin/forms/f1/spam", false},
+	} {
+		in.forms.Limits = tc.limits
+		a := in.get(tc.path)
+		if a.code != 200 {
+			t.Fatalf("ACT-R12 %s answers %d: %.300q", tc.path, a.code, a.words)
+		}
+		if says := strings.Contains(a.words, notLoaded); says != tc.says {
+			t.Errorf("ACT-R12 %s, and %s says so: %v, want %v", tc.what, tc.path, says, tc.says)
+		}
+	}
+}

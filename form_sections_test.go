@@ -209,8 +209,9 @@ func TestSavingASectionChangesNothingOfAnother(t *testing.T) { // ACT-AC52, ACT-
 	}
 }
 
-// TestTwoSectionsSavedAtOnceBothStand: somebody saves all the others before any query of a save.
-func TestTwoSectionsSavedAtOnceBothStand(t *testing.T) { // ACT-AC52, ACT-R12
+// TestTwoSectionsSavedAtOnceBothStand: somebody saves all the others before any query of a save. The
+// steps of the form say the same as what an older version reads.
+func TestTwoSectionsSavedAtOnceBothStand(t *testing.T) { // ACT-AC52, ACT-R12, ACT-R4
 	t.Parallel()
 	r, s := testRouter(t)
 	settled(t, s, "f1")
@@ -222,28 +223,49 @@ func TestTwoSectionsSavedAtOnceBothStand(t *testing.T) { // ACT-AC52, ACT-R12
 			t.Fatal(err)
 		}
 	}
-	sets := map[string]string{ // by another person, in each section
-		"Basics": "name = 'zz-theirs', email_to = 'theirs@example.com'", "Fields": "trap = 'zz-theirs', chosen_fields = 0", "Spam": "spam_threshold = 6",
-		"After a submit": "redirect = '/theirs', webhook_url = 'https://theirs.example/x', webhook_format = 'generic'",
+	colleague, err := store.Open(value(t, s.DB(), "SELECT file FROM pragma_database_list WHERE name = 'main'"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	do("CREATE TEMP TABLE kept AS SELECT * FROM main.forms")
+	t.Cleanup(func() { colleague.Close() })
+	colleague.DB().SetMaxOpenConns(1) // open before the queries are watched, so theirs are not among them
+	if _, err := colleague.GetForm("f1"); err != nil {
+		t.Fatal(err)
+	}
+	theirsAre := map[string]string{"name": "zz-theirs", "email_to": "theirs@example.com", "trap": "zz-theirs", "chosen_fields": "0", "form_fields": "1 theirs number 0",
+		"spam_threshold": "6", "redirect": "/theirs", "webhook_url": "https://theirs.example/x", "webhook_format": "generic"}
+	saves := map[string]func() error{ // by another person, in each section
+		"Basics": func() error { return colleague.SaveBasics("f1", "zz-theirs", "theirs@example.com") },
+		"Fields": func() error {
+			return colleague.SaveFields("f1", fields.Rules{Any: true, List: []fields.Field{aField("theirs", fields.Number)}}, "zz-theirs")
+		},
+		"Spam":           func() error { return colleague.SaveStrictness("f1", 6) },
+		"After a submit": func() error { return colleague.SaveAfterSubmit("f1", "/theirs", "https://theirs.example/x", "generic") },
+	}
+	var again []string
+	for _, table := range []string{"forms", "form_fields", "steps"} {
+		do("CREATE TEMP TABLE kept_" + table + " AS SELECT * FROM main." + table)
+		again = append(again, "DELETE FROM main."+table+"; INSERT INTO main."+table+" SELECT * FROM temp.kept_"+table)
+	}
 	q := watchQueries(t, s)
 	for _, one := range theSections {
 		if one.saves == nil {
 			continue
 		}
-		var theirs []string
-		for name, set := range sets {
-			if name != one.name {
-				theirs = append(theirs, set)
-			}
-		}
+		met := 0
 		for n := 1; n < 60; n++ {
-			do("DELETE FROM main.forms; INSERT INTO main.forms SELECT * FROM temp.kept")
+			do(strings.Join(again, "; "))
 			var a answer
 			asked := q.During(func(at int) bool {
 				if at == n {
-					do("UPDATE main.forms SET " + strings.Join(theirs, ", "))
+					for name, save := range saves {
+						if name == one.name {
+							continue
+						}
+						if err := save(); err != nil {
+							t.Errorf("ACT-AC52 the other person saves %s: %v", name, err)
+						}
+					}
 				}
 				return false
 			}, func() { a = v.post("/admin/forms/f1"+one.path, one.saves) })
@@ -251,19 +273,35 @@ func TestTwoSectionsSavedAtOnceBothStand(t *testing.T) { // ACT-AC52, ACT-R12
 				break
 			}
 			var got map[string]string
-			q.Unwatched(func() { got = ofTheForm(t, s.DB(), "f1") })
-			theirsAre := map[string]string{"name": "zz-theirs", "email_to": "theirs@example.com", "trap": "zz-theirs", "chosen_fields": "0", "spam_threshold": "6",
-				"redirect": "/theirs", "webhook_url": "https://theirs.example/x", "webhook_format": "generic"}
+			var steps store.Form
+			q.Unwatched(func() {
+				got = ofTheForm(t, s.DB(), "f1")
+				if steps, err = s.GetForm("f1"); err != nil {
+					t.Fatal(err)
+				}
+			})
+			where := fmt.Sprintf("ACT-AC52 %s is saved while somebody saves the others, before query %d of %d", one.name, n, asked)
 			for column, want := range theirsAre {
 				if mine := slices.Contains(one.columns, column); a.status == http.StatusFound && !mine && got[column] != want {
-					t.Errorf("ACT-AC52 %s is saved while somebody saves the others, before query %d of %d: %s is %q, want theirs, %q", one.name, n, asked, column, got[column], want)
+					t.Errorf("%s: %s is %q, want theirs, %q", where, column, got[column], want)
 				}
+			}
+			if a.status == http.StatusFound {
+				met++
 			}
 			for field, typed := range one.saves {
 				if got, is := got[field]; is && got != typed[0] {
-					t.Errorf("ACT-AC52 %s is saved while somebody saves the others, before query %d of %d: %s is %q, want what was typed, %q", one.name, n, asked, field, got, typed[0])
+					t.Errorf("%s: %s is %q, want what was typed, %q", where, field, got, typed[0])
 				}
 			}
+			for column, is := range map[string]string{"email_to": steps.EmailTo, "redirect": steps.Redirect, "webhook_url": steps.WebhookURL, "webhook_format": steps.WebhookFormat} {
+				if is != got[column] {
+					t.Errorf("%s: by the steps %s is %q, and an older version reads %q", where, column, is, got[column])
+				}
+			}
+		}
+		if met == 0 {
+			t.Errorf("ACT-AC52 %s was never saved beside the others", one.name)
 		}
 	}
 }
