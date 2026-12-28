@@ -647,6 +647,22 @@ export const ofTheService: ServiceState[] = [
     await page.reload();
     await says(page, 'The export stopped halfway.');
   } },
+  { name: 'the data, asked for too often', template: 'organization.html', who: owner, path: data, drawn: { not: '"org.export.done" with the line that says so' }, act: async ({ page, hosted, allowStatus }) => {
+    allowStatus(429);
+    const tooMany = main(page).getByText(/Too many [a-z ]+\. Try again later\./);
+    await exported(page);
+    for (let n = 0; n < 5; n++) {
+      await button(page, 'Prepare a new one').click();
+      await page.waitForLoadState();
+      if (await tooMany.isVisible()) break;
+      await expect(async () => {
+        await page.goto(data(hosted));
+        await expect(button(page, 'Prepare a new one')).toBeVisible({ timeout: 1_000 });
+      }).toPass({ timeout: 30_000 });
+    }
+    await expect(tooMany).toBeVisible();
+    await expect(main(page).getByRole('link', { name: 'Download', exact: true })).toBeVisible();
+  } },
   { name: 'the data, after the last day of the file', template: 'organization.html', who: owner, path: data, drawn: { not: '"org.export.ready" again' }, act: async ({ page, hosted }) => {
     await exported(page);
     writesDown(hosted, "UPDATE exports SET until = '2000-01-01 00:00:00'");

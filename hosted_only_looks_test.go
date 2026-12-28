@@ -38,6 +38,7 @@ type aWait struct {
 	begins func(c *counter, v *visitor) (path string, comes func())
 	says   string // what the page that is loaded anew says
 	stays  bool   // that is said each time, and not once
+	whole  bool   // the page is whole then: it says that each time, and waits for nothing more
 	paid   []string
 }
 
@@ -91,6 +92,36 @@ var theWaits = map[string]aWait{
 			v.post(o.path, o.form)
 			return v.root + "/admin/plan", func() {}
 		}},
+	"the bank, on the page of a bigger plan": {page: "bank-waits", paid: []string{"small"}, says: "Your bank wants you to confirm the payment.", stays: true,
+		begins: func(c *counter, v *visitor) (string, func()) {
+			c.picks(stripetest.Asks)
+			o := c.offers(v, "big")
+			v.post(o.path, o.form)
+			return o.path, func() {}
+		}},
+	"the bank, on the page of an extra": {page: "bank-waits", paid: []string{"small"}, says: "Your bank wants you to confirm the payment.", stays: true,
+		begins: func(c *counter, v *visitor) (string, func()) {
+			c.picks(stripetest.Asks)
+			o := c.offersExtra(v, "mail")
+			v.post(o.path, o.form)
+			return o.path, func() {}
+		}},
+	"its turn to ask Stripe, on the page of payment": {page: "plan_billing.html", paid: []string{"small"}, says: "PDF", whole: true,
+		begins: func(c *counter, v *visitor) (string, func()) { return c.opensOften(v, v.root+"/admin"+billingAt) }},
+	"its turn to ask Stripe, on the page of a bigger plan": {page: "plan_change.html", paid: []string{"small"}, says: "Upgrade and pay", whole: true,
+		begins: func(c *counter, v *visitor) (string, func()) { return c.opensOften(v, c.offers(v, "big").path) }},
+	"its turn to ask Stripe, on the page of an extra": {page: "plan_extra.html", paid: []string{"small"}, says: "Add and pay", whole: true,
+		begins: func(c *counter, v *visitor) (string, func()) { return c.opensOften(v, c.offersExtra(v, "mail").path) }},
+}
+
+// opensOften opens the page of payment more often at one moment than the pages of one organization may ask
+// Stripe (phase 3 end, P2), and leaves path to be opened. What comes is the time that goes by.
+func (c *counter) opensOften(v *visitor, path string) (string, func()) {
+	c.t.Helper()
+	for range 60 {
+		v.get(v.root + "/admin" + billingAt)
+	}
+	return path, func() {}
 }
 
 // paysUnheard is somebody who is back from the payment page before Stripe's word, while 3 messages wait.
@@ -149,7 +180,7 @@ func TestALookOfAWaitingPageLeavesWhatIsSaidOnce(t *testing.T) { // PAY-AC7, PAY
 			if changed := main.Changed(); changed != "" {
 				t.Errorf("PAY-AC8 a look writes down\n%s", changed)
 			}
-			for n, want := range []bool{true, one.stays} {
+			for n, want := range []bool{true, one.stays || one.whole} {
 				a := plainly(mia.lands(mia.get(path)))
 				if strings.Contains(a.words, one.says) != want {
 					t.Errorf("plan.choose.done loaded anew %d times the page says %q: %v, want %v: %.500s", n+1, one.says, !want, want, mainOf(a).words)
@@ -167,9 +198,12 @@ func TestALookOfAWaitingPageLeavesWhatIsSaidOnce(t *testing.T) { // PAY-AC7, PAY
 			t.Fatal(err)
 		}
 		waits := strings.Contains(string(text), "data-again=")
-		if has := slices.ContainsFunc(slices.Collect(maps.Values(theWaits)), func(one aWait) bool {
-			return one.page == filepath.Base(file) || strings.Contains(string(text), `{{define "`+one.page+`"}}`)
-		}); has != waits {
+		lines := slices.DeleteFunc(slices.Collect(maps.Values(theWaits)), func(one aWait) bool {
+			return one.page != filepath.Base(file) && !strings.Contains(string(text), `{{define "`+one.page+`"}}`)
+		})
+		// One that is only whole a little later may ask for itself by a part that others have too.
+		onlyWhole := !slices.ContainsFunc(lines, func(one aWait) bool { return !one.whole })
+		if has := len(lines) > 0; has != waits && !onlyWhole {
 			t.Errorf("%s has a page that asks for itself: %v, and theWaits has a line for it: %v", file, waits, has)
 		}
 	}
