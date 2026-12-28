@@ -208,6 +208,7 @@ type Waiting struct {
 	Prices []Price // the plan and the extras that count then
 	Page   string  // Stripe's, where it is confirmed
 	Until  time.Time
+	Wish   string // the wish that Change was asked with
 }
 
 // Card is how it is paid: "card" with its brand and last four digits, or another word such as

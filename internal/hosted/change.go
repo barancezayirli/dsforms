@@ -517,8 +517,23 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 	// or not Stripe takes what they chose. Until it is closed nothing is said or forgotten, and the
 	// next look tries again.
 	if refused && waits {
-		if err := b.o.Till.DropWaiting(ctx, sub.ID); err != nil {
+		if err := b.o.Till.DropWaiting(ctx, sub.ID, sub.Waiting.Wish); err != nil {
 			return wrote, err
+		}
+	}
+	// What was paid last counts: the bigger plan may have been paid in another tab, or as this
+	// choice was refused. Then it is a purchase like any other, and not a choice that failed.
+	if refused && !turned && (change.Kind == service.ChangeLess || change.Kind == service.ChangeKeep) {
+		now, err := b.o.Till.Subscription(ctx, sub.ID)
+		if err != nil {
+			return wrote, err
+		}
+		if paid, is := boughtSince(now, change); is {
+			paid.Subscription = change.Subscription
+			if err := b.o.Main.KeepPaidChange(organization, paid); err != nil {
+				return wrote, err
+			}
+			return b.finishOne(ctx, organization, kept, paid, taken)
 		}
 	}
 	// What was bought stands. A note that should have gone with it and is still there is tried
@@ -650,6 +665,20 @@ func less(t terms, has, wish []pay.Price) []pay.Price {
 // isIn says that the bigger plan or the extra of a change is what is there.
 func isIn(c service.PaidChange, has []pay.Price) bool {
 	return c.Kind == service.ChangeMore && samePrices(has, c.Prices)
+}
+
+// boughtSince is the purchase that was paid after a choice was made: more is paid than what was
+// there then, and a paid change brought it. It is as the row of that purchase was, with which the
+// note from before it goes.
+func boughtSince(sub pay.Subscription, c service.PaidChange) (service.PaidChange, bool) {
+	held := pay.IDs(c.Held)
+	for _, p := range sub.Payments {
+		if p.Change && p.Wish != "" && p.PaidBack.Amount == 0 && p.Until.Truncate(time.Second).Equal(c.Turn) &&
+			slices.ContainsFunc(pay.IDs(p.Prices), func(id string) bool { return !slices.Contains(held, id) && slices.Contains(pay.IDs(sub.Prices), id) }) {
+			return service.PaidChange{Key: p.Wish, Kind: service.ChangeMore, Prices: sub.Prices, Before: c.Before, Held: c.Held, Turn: c.Turn, Until: c.Until}, true
+		}
+	}
+	return service.PaidChange{}, false
 }
 
 // notedAt is what Stripe has noted: nil for nothing, empty for an end. An end that was noted by

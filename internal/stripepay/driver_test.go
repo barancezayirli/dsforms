@@ -247,7 +247,7 @@ func everyCall() []call {
 				t.Fatal(err)
 			}
 		}, func(ctx context.Context, s *shop) (any, error) {
-			return nothing(s.client.DropWaiting(ctx, s.subscription))
+			return nothing(s.client.DropWaiting(ctx, s.subscription, "zz-waits"))
 		}, true},
 		{"PutBack", func(t *testing.T, s *shop) { // a change that went back
 			s.bought(stripetest.Good, s.small)

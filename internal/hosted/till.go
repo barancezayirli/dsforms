@@ -51,8 +51,9 @@ type Till interface {
 	ChangeLater(ctx context.Context, key, subscription string, prices []string) error
 	CancelAtEnd(ctx context.Context, key, subscription string) error
 	KeepAsIs(ctx context.Context, key, subscription string) error
-	// DropWaiting closes a change that waits for the bank, so that it can't be paid any more.
-	DropWaiting(ctx context.Context, subscription string) error
+	// DropWaiting closes the change of this wish that waits for the bank, so that it can't be
+	// paid any more.
+	DropWaiting(ctx context.Context, subscription, wish string) error
 	// PutBack has these prices hold again for no money, after a change that was paid back.
 	PutBack(ctx context.Context, key, subscription string, prices []string) error
 	CardPage(ctx context.Context, customer, back string) (string, error)
