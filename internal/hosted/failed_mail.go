@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/handler"
-	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/sender"
@@ -261,9 +260,7 @@ func (b *Background) tellByHand() {
 }
 
 func refusedEmail(name, organization, what string, invoices []string) email {
-	e := written("Something is to be done by hand at Stripe", "Something is to be done by hand at Stripe",
+	return listed("Something is to be done by hand at Stripe",
 		"Stripe refuses what the service asked of it, so it is not asked again. "+what,
-		"", "", "Do it by hand at Stripe. The organization:")
-	e.Body = []letter.Span{{Text: strings.Join(append([]string{sender.OneLine(name, sender.BreaksOrTurns), organization}, invoices...), "\n")}}
-	return e
+		"The organization:", append([]string{sender.OneLine(name, sender.BreaksOrTurns), organization}, invoices...), "Do it by hand at Stripe.")
 }

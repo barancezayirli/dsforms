@@ -135,18 +135,14 @@ func TestThePageOfThePlanIsInTheOrderOfItsDrawing(t *testing.T) { // PAY-AC16, P
 			page := plainly(mainOf(c.owner().at("/plan")))
 
 			var clusters [][]string
-			for _, piece := range strings.Split(page.body, `<div class="cluster"`)[1:] {
-				piece, _, _ = strings.Cut(piece, "</div>")
-				if !strings.Contains(piece, "Payment and invoices") {
-					continue
-				}
+			for _, row := range page.clusters() {
 				var buttons []string
-				for _, link := range strings.Split(piece, "<a ")[1:] {
-					link, _, _ = strings.Cut("<a "+link, "</a>")
-					els, says := readHTML(link)
-					buttons = append(buttons, says+", "+els[0].attr("class"))
+				for _, one := range row {
+					buttons = append(buttons, one.says+", "+one.look)
 				}
-				clusters = append(clusters, buttons)
+				if slices.ContainsFunc(row, func(one pressable) bool { return one.says == "Payment and invoices" }) {
+					clusters = append(clusters, buttons)
+				}
 			}
 			if len(clusters) != 1 || !slices.Equal(clusters[0], one.buttons) || strings.Count(page.words, "Payment and invoices") != 1 {
 				t.Errorf("plan.extra.off the buttons beside the invoices are %q, want one cluster of %q", clusters, one.buttons)

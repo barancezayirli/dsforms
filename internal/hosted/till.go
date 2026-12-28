@@ -8,12 +8,10 @@ import (
 	"log"
 	"net/http"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/sender"
@@ -321,9 +319,6 @@ func (b *Background) tellMistakes() {
 }
 
 func mistakesEmail(all []pay.Mistake) email {
-	e := written("Something to mend in Stripe", "Something to mend in Stripe",
-		"The plans and extras that are set up in Stripe couldn't be taken over. What is sold stays as it was until this is mended there.",
-		"", "", `"formward plan check" says at once whether it is right.`)
 	var lines []string
 	for _, one := range all[:min(len(all), mostNamed)] {
 		lines = append(lines, sender.OneLine(one.String(), sender.BreaksOrTurns))
@@ -331,6 +326,7 @@ func mistakesEmail(all []pay.Mistake) email {
 	if more := len(all) - len(lines); more > 0 {
 		lines = append(lines, fmt.Sprintf("and %d more", more))
 	}
-	e.Body = []letter.Span{{Text: strings.Join(lines, "\n")}}
-	return e
+	return listed("Something to mend in Stripe",
+		"The plans and extras that are set up in Stripe couldn't be taken over. What is sold stays as it was until this is mended there.",
+		"", lines, `"formward plan check" says at once whether it is right.`)
 }

@@ -409,8 +409,8 @@ func TestEveryChangeHasToFit(t *testing.T) { // PAY-AC6, PAY-D14, PAY-R10
 	}
 	page.saysAll(t, "PAY-D14", "Upgrade to the Odd plan", "This does not fit in the Odd plan yet.", "3 forms, Odd has 2", "Delete 1 form.")
 	page.saysNone(t, "PAY-D14 nothing is taken away from a plan that isn't chosen", keepMine)
-	if to := page.link(t, "Cancel"); to != ada.root+"/admin"+thePlans && to != ada.root+"/admin/plan" {
-		t.Errorf("PAY-D14 %q leads to %q", "Cancel", to)
+	if to := page.link(t, backToPlan); to != ada.root+"/admin/plan" {
+		t.Errorf("PAY-D14 %q leads to %q", backToPlan, to)
 	}
 	paid := c.paidAll()
 	plainly(ada.lands(c.notToStripe("PAY-D14", ada.post(path, form)))).saysAll(t, "PAY-D14 sent all the same", "does not fit in the Odd plan yet")
