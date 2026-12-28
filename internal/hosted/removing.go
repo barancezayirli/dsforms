@@ -212,16 +212,15 @@ func (b *Background) endAtStripe(ctx context.Context, one service.Deleted) (othe
 	if kept.Ending && !slices.Contains(all, kept.Subscription) {
 		all = append(all, kept.Subscription)
 	}
-	seconds, err := b.endSeconds(ctx, one)
-	if err != nil {
-		return nil, err
-	}
+	// Each is ended whatever another one fails at.
+	seconds, failed := b.endSeconds(ctx, one)
 	for _, id := range all {
 		if slices.Contains(seconds, id) {
 			continue
 		}
 		if err := b.endDeleted(ctx, one.ID, id, kept); err != nil {
-			return nil, err
+			failed = errors.Join(failed, err)
+			continue
 		}
 		// Noted before any of it goes back, so that a stop loses neither: whoever goes by the note
 		// gives it back and tells of it, as of one that paid for nobody.
@@ -238,6 +237,9 @@ func (b *Background) endAtStripe(ctx context.Context, one service.Deleted) (othe
 	}
 	if toTell {
 		b.endForNobody(ctx)
+	}
+	if failed != nil {
+		return nil, failed
 	}
 	return others, nil
 }
@@ -345,21 +347,21 @@ func (b *Background) endSeconds(ctx context.Context, one service.Deleted) (ids [
 		customers = append(customers, note.Customer)
 	}
 	customers = slices.DeleteFunc(customers, func(c string) bool { return c == "" })
+	var failed []error
 	for _, note := range noted {
+		ids = append(ids, note.Subscription) // also where it fails: it is this one's to end
 		// Ended first, so that nothing is taken for it after what was taken has gone back. And what
 		// was taken after the deletion goes back before its email, which is the one that tells.
-		if err := b.o.Till.EndNow(ctx, "second/"+note.Subscription, note.Subscription); err != nil && !errors.Is(err, pay.ErrMissing) {
-			return nil, err
+		err := b.endSubscription(ctx, "second/"+note.Subscription, one.ID, note.Subscription)
+		if err == nil {
+			_, err = b.afterDeletion(ctx, one.ID, note.Subscription)
 		}
-		if _, err := b.afterDeletion(ctx, one.ID, note.Subscription); err != nil {
-			return nil, err
+		if err == nil {
+			err = b.second(ctx, one.ID, pay.Subscription{ID: note.Subscription}, customers)
 		}
-		if err := b.second(ctx, one.ID, pay.Subscription{ID: note.Subscription}, customers); err != nil {
-			return nil, err
-		}
-		ids = append(ids, note.Subscription)
+		failed = append(failed, err)
 	}
-	return ids, nil
+	return ids, errors.Join(failed...)
 }
 
 // pageLives is the longest that a payment page can be paid after its way was kept, where no

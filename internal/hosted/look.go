@@ -477,20 +477,25 @@ func (b *Background) second(ctx context.Context, organization string, one pay.Su
 		if note.Subscription != one.ID || note.PaidBack {
 			continue
 		}
-		err := b.o.Till.EndNow(ctx, "second/"+one.ID, one.ID)
-		if errors.Is(err, pay.ErrMissing) { // nothing is there to pay back
-			return b.paidBack(note)
-		}
-		if err != nil {
-			return err
-		}
-		ended, err := b.o.Till.Subscription(ctx, one.ID)
-		if err != nil {
-			return err
-		}
-		return b.payBack(ctx, note, ended, customers)
+		return b.endSecond(ctx, note, customers)
 	}
 	return nil
+}
+
+// endSecond ends the subscription of a note, closes what it owes, and gives back. The note is
+// done only after that, so that a bill that can't be closed for now is closed by a later look.
+func (b *Background) endSecond(ctx context.Context, note service.Second, customers []string) error {
+	if err := b.endSubscription(ctx, "second/"+note.Subscription, note.Organization, note.Subscription); err != nil {
+		return err
+	}
+	ended, err := b.o.Till.Subscription(ctx, note.Subscription)
+	if errors.Is(err, pay.ErrMissing) { // nothing is there to pay back
+		return b.paidBack(note)
+	}
+	if err != nil {
+		return err
+	}
+	return b.payBack(ctx, note, ended, customers)
 }
 
 // seconds is what is noted of the second subscriptions of one organization.
@@ -523,7 +528,7 @@ func (b *Background) owed(ctx context.Context, organization string) error {
 			case errors.Is(err, pay.ErrMissing):
 				err = b.paidBack(note)
 			case err == nil && one.State == pay.Ended:
-				err = b.payBack(ctx, note, one, nil)
+				err = b.endSecond(ctx, note, nil)
 			}
 			failed = append(failed, err)
 		}
