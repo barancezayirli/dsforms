@@ -331,3 +331,73 @@ func TestSomethingBiggerIsConfirmedOverANote(t *testing.T) { // PAY-AC13, PAY-AC
 		}
 	}
 }
+
+// TestASmallerPlanIsRefusedWhileABiggerOneWaits for the bank, whatever the reason: what was noted before both holds. The
+// bigger one was given up for it, so its page takes no money any more, and the owner reads that nothing was done.
+func TestASmallerPlanIsRefusedWhileABiggerOneWaits(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC25, PAY-R8, design E7, E30, E33, Q7
+	t.Parallel()
+	const notSold = "it isn't sold"
+	for name, one := range map[string]struct {
+		note string
+		does pressIt
+	}{
+		"nothing was noted":          {"nothing", down("small")},
+		"it was to end":              {"the end", down("small")},
+		"an extra was to stop":       {"a stopped extra", down("small")},
+		"cancelled, a smaller noted": {"a smaller plan", pressing(cancelAt)},
+	} {
+		for _, why := range []string{notSold, "for another reason"} {
+			if why == notSold && one.note == "a smaller plan" { // an end sells nothing
+				continue
+			}
+			t.Run(name+", "+why, func(t *testing.T) {
+				t.Parallel()
+				c := aPayerWithMail(t, midMarch(), "big", "mail")
+				c.sellsHuge()
+				noted := eachNote[one.note]
+				if noted.notes != nil {
+					c.notes(noted.notes...)
+				}
+				c.picks(stripetest.Asks)
+				ada := c.owner()
+				page := up("huge")(c, ada).to
+				if !strings.HasPrefix(page, theBanksPage) {
+					t.Fatalf("design E33 it leads to %q, want Stripe's page of the invoice", page)
+				}
+				c.settled()
+				c.picksUnseen(stripetest.Good)
+				mended := func() {}
+				if why == notSold {
+					c.inStripe("POST", "products/"+c.product["small"], "tax_code", stripetest.Untaxed)
+				} else {
+					mended = c.stripe.Breaks("POST /v1/subscription_schedules/*", stripetest.Names)
+				}
+
+				a := mainOf(c.reads(one.does, ada))
+				a.saysAll(t, "design E7 refused", couldNotBe)
+				a.saysNone(t, "design E7 refused", beingAsked)
+				c.settled()
+				for _, when := range []string{"refused", "an hour later"} {
+					c.is("design E30 "+when+", Stripe has", c.saidThere(), noted.stays)
+					if err := c.stripe.Pays(page, stripetest.Good); err == nil {
+						t.Fatalf("design E30 %s the bigger plan that was given up can still be paid", when)
+					}
+					if owed := c.owed(); len(owed) > 0 || c.subscription()["pending_update"] != nil {
+						t.Errorf("design E30 %s open are %v, and that the bigger plan waits is %v", when, owed, c.subscription()["pending_update"] != nil)
+					}
+					for _, who := range []*visitor{ada, c.anotherOwner()} {
+						c.agrees("design E30 "+when, who).saysNone(t, "design E7 it was said, "+when, couldNotBe, beingAsked, "Confirm the payment")
+					}
+					c.passes(time.Hour)
+					c.takesOver()
+					c.behind.Round(t.Context())
+					c.settled()
+				}
+				mended()
+				c.took(theFirst(13, 0), noted.april)
+				c.agrees("PAY-AC14 on the 1st", ada)
+				c.nothingIsPaidBack()
+			})
+		}
+	}
+}

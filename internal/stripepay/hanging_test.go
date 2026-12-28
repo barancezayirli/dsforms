@@ -133,3 +133,51 @@ func TestTakenBackThoughItsAnswerWasLost(t *testing.T) { // PAY-AC14, design E34
 		t.Errorf("noted is %+v and the end %v", got.Next, got.EndsAt)
 	}
 }
+
+// TestWhatIsPutBackStaysOverASchedule that Stripe doesn't let go, which has this month and the next with the bigger plan:
+// only this month's phase goes with what is put back, and the other would bring the bigger plan and its sum on the 1st.
+func TestWhatIsPutBackStaysOverASchedule(t *testing.T) { // PAY-AC29, PAY-R13, design E28, Q7
+	t.Parallel()
+	for how, answer := range map[string]func(s *shop){
+		"it is refused": func(s *shop) { s.Breaks("POST /v1/subscription_schedules/*/release", stripetest.Refuses) },
+		"it is cut": func(s *shop) {
+			s.between.from(func(_ int, r *http.Request) (*http.Response, error, bool) {
+				if strings.HasSuffix(r.URL.Path, "/release") {
+					return nil, errCut, true
+				}
+				return nil, nil, false
+			})
+		},
+	} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			s := opened(t)
+			s.bought(stripetest.Good, s.big)
+			left := s.Does("POST", "subscription_schedules", "from_subscription", s.subscription)
+			if n := len(left["phases"].([]any)); n != 2 {
+				t.Fatalf("the schedule has %d phases, so this tests nothing", n)
+			}
+			answer(s)
+			for _, when := range []string{"at once", "asked once more"} { // it is asked until it ends without an error
+				if err := s.client.PutBack(t.Context(), "3", s.subscription, []string{s.small}); err != nil {
+					t.Fatalf("%s: %v", when, err)
+				}
+				if got := s.stands(t); !slices.Equal(ids(got.Prices), sorted(s.small)) || got.Next != nil || !got.EndsAt.IsZero() {
+					t.Errorf("%s it stands as %+v, want the small one and nothing noted", when, got)
+				}
+			}
+			if is := s.Does("GET", "subscriptions/"+s.subscription)["schedule"]; is != left["id"] {
+				t.Fatalf("its schedule is %v, so this tests nothing", is)
+			}
+			s.Advance(day(time.February, 1, 12, 0))
+			if got := s.stands(t); got.State != pay.Active || !slices.Equal(ids(got.Prices), sorted(s.small)) {
+				t.Errorf("on the 1st it stands as %+v, want the small one", got)
+			}
+			month := s.all("invoices", "subscription", s.subscription)[0]
+			small := s.Does("GET", "prices/"+s.small)["unit_amount"]
+			if month["billing_reason"] != "subscription_cycle" || month["total"] != small {
+				t.Errorf("the 1st takes %v (%v), want %v", month["total"], month["billing_reason"], small)
+			}
+		})
+	}
+}

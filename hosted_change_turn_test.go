@@ -353,9 +353,25 @@ func TestWhatIsNotedComesOverABiggerPlan(t *testing.T) { // PAY-AC13, PAY-AC14, 
 			if one.away == everything {
 				mended = c.stripe.Breaks(one.away, stripetest.Away)
 			}
+			if one.away == everything { // once here: after a refusal nothing waits, and nobody has to ask before there is news
+				r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://stripe.invalid/v1/products", nil)
+				c.must(err)
+				if a, err := c.stripe.Transport().RoundTrip(r); err == nil {
+					c.must(a.Body.Close())
+					if a.StatusCode < http.StatusInternalServerError {
+						t.Fatalf("Stripe answers %d, so it is not away", a.StatusCode)
+					}
+				}
+			}
 			for _, now := range []time.Time{theFirst(0, 1), theFirst(9, 0), theFirst(12, 0)} {
 				c.itIs(now)
 				c.behind.LookAtStripe(t.Context())
+				if one.card != stripetest.Good { // what was noted begins here by the copy alone
+					at := "design E22 at " + now.Format("15:04")
+					page := mainOf(plainly(c.owner().at("/plan")))
+					page.saysAll(t, at, "is on the "+one.plan+" plan")
+					page.saysNone(t, at, couldNotBe, beingAsked, bankSaidNo)
+				}
 			}
 			mended()
 			c.itIs(theFirst(13, 0))
