@@ -95,28 +95,39 @@ const aCreditPaid = 500
 
 // TestACreditPaidAPartOfADisputedChange: after the two weeks the change is gone, whatever the bank says
 // later. Won, the money is ours and stays, and nothing goes back to the card or the balance. Only a dispute
-// that is really lost gives the credit's part back to the balance, once, where the next month takes it.
-func TestACreditPaidAPartOfADisputedChange(t *testing.T) { // PAY-D10, PAY-R13, design E28, E32, O5
+// that is really lost gives the credit's part back to the balance, once, where the next month takes it. So does
+// one that is won once somebody at Stripe gives back by hand all that the card paid, as without a dispute.
+func TestACreditPaidAPartOfADisputedChange(t *testing.T) { // PAY-D10, PAY-R13, design E28, E32, O5, P1
 	t.Parallel()
 	type decision struct {
-		is string
-		at time.Time
+		is   string
+		at   time.Time
+		hand int // cents that somebody at Stripe gives back three days after the two weeks, or everything
 	}
+	const everything = -1
+	byHand := overMidApril.Add(3 * day)
 	for _, name := range []string{"an extra", "a bigger plan"} {
 		d := disputes[name]
 		for what, bank := range map[string]decision{
 			"not decided":                 {},
-			"won once the weeks are over": {"won", overMidApril.Add(3 * day)},
-			"lost once they are over":     {"lost", overMidApril.Add(3 * day)},
-			"lost before that":            {"lost", midApril.Add(9 * day)},
+			"won once the weeks are over": {"won", overMidApril.Add(3 * day), 0},
+			"lost once they are over":     {"lost", overMidApril.Add(3 * day), 0},
+			"lost before that":            {"lost", midApril.Add(9 * day), 0},
+			"won late, all by hand":       {"won", overMidApril.Add(day), everything},
+			"won late, a part by hand":    {"won", overMidApril.Add(day), 100},
+			"no dispute, all by hand":     {"", time.Time{}, everything},
 		} {
 			for _, away := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s, %s, seen later %v", name, what, away), func(t *testing.T) {
 					t.Parallel()
 					x := paying(t, midApril, stripetest.Good, d.came...)
 					x.stripe.Does("POST", "customers/"+x.customer, "balance", fmt.Sprint(-aCreditPaid))
-					x.changesWith(stripetest.Disputed, d.to...)
-					if is := x.standing(0); !is.Disputed || x.balance() != 0 {
+					card, disputed := stripetest.Disputed, bank.is != "" || bank.hand == 0
+					if !disputed {
+						card = stripetest.Good
+					}
+					x.changesWith(card, d.to...)
+					if is := x.standing(0); is.Disputed != disputed || x.balance() != 0 {
 						t.Fatalf("it is disputed: %v, and the balance is %d, so this tests nothing", is.Disputed, x.balance())
 					}
 					x.leapsTo(x.r, midApril.Add(8*day))
@@ -128,24 +139,38 @@ func TestACreditPaidAPartOfADisputedChange(t *testing.T) { // PAY-D10, PAY-R13, 
 						x.leapsTo(x.r, bank.at)
 						x.stripe.Decides(x.customer, bank.is)
 					}
+					toCard := make([]string, len(x.sums(x.customer))) // of each payment, the change is the last
+					for n := range toCard {
+						toCard[n] = "0"
+					}
+					if bank.hand != 0 {
+						x.leapsTo(x.r, byHand)
+						x.paysBack(x.customer, 0, max(bank.hand, 0))
+						sums := x.sums(x.customer)
+						toCard[len(toCard)-1] = fmt.Sprint(bank.hand)
+						if bank.hand == everything {
+							toCard[len(toCard)-1] = fmt.Sprint(sums[len(sums)-1])
+						}
+					}
 					x.leapsTo(x.r, overMidApril.Add(4*day))
 					mended()
-					if bank.is != "" {
+					if bank.is != "" || bank.hand != 0 {
 						x.heard(x.r)
 					}
 					back := 0 // on the balance
-					if bank.is == "lost" {
+					if bank.is == "lost" || bank.hand == everything {
 						back = aCreditPaid
 					}
 					for _, at := range []time.Time{overMidApril.Add(4*day + time.Hour), overMidApril.Add(6 * day), overMidApril.Add(9 * day)} {
 						x.leapsTo(x.r, at)
+						x.r.minute()
 						on := "O5 on " + at.Format("January 2")
 						x.is(on+" it has", x.gets(0), has(d.came))
 						x.is(on+" Stripe has", x.itemsThere(x.subscription), strings.Join(slices.Sorted(slices.Values(d.came)), " "))
 						if got := x.balance(); got != back {
 							t.Errorf("%s %d is on the balance, want %d", on, got, back)
 						}
-						x.is(on+" the money is", x.money(x.customer), fmt.Sprintf("%d taken, 0 back", len(x.sums(x.customer))))
+						x.is(on+" of each payment there went back to the card", x.back(x.customer), strings.Join(toCard, " "))
 					}
 					for n, month := range []time.Time{mayBegins, juneBegins} {
 						x.leapsTo(x.r, month.AddDate(0, 0, 1).Add(12*time.Hour))
