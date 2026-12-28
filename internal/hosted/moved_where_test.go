@@ -209,50 +209,64 @@ var (
 	saysTooMuch      = regexp.MustCompile(`(?i)charged[^.]*too (much|high)|too (much|high)[^.]*charged`)
 )
 
-// TestEachMonthThatWasChargedTooMuchIsToldOf where Stripe refuses to give the rest back: April and May were
-// charged for Big instead of Small. Whoever runs the service has both to do by hand. The plan goes on, and
-// nobody reads that it has ended.
+// TestEachMonthThatWasChargedTooMuchIsToldOf where Stripe refuses to give the rest back, to the card, or to
+// the balance where a credit had paid it: April and May were charged for Big instead of Small. Whoever runs
+// the service has both to do by hand. The plan goes on, and nobody reads that it has ended.
 func TestEachMonthThatWasChargedTooMuchIsToldOf(t *testing.T) { // PAY-R16, PAY-AC3, PAY-AC29, design E28, T31 S2
 	t.Parallel()
-	x := paying(t, march.Add(day), stripetest.Good, "small")
-	x.changesTo(x.subscription, "big")
-	x.heard(x.r)
-	x.at(lateInMarch)
-	x.paysBack(x.customer, 0, 0)
-	x.stripe.Breaks("POST /v1/subscriptions/*", stripetest.Away) // so Big stays there
-	x.stripe.Breaks(backTo, stripetest.Refuses)
-	x.heard(x.r)
-	byHand := func() (all []string) {
-		for _, one := range x.written() {
-			if saysByHand.MatchString(one) {
-				all = append(all, one)
+	for name, tc := range map[string]struct {
+		credit  int
+		refuses string
+		card    int // what it pays for each of the two
+		words   *regexp.Regexp
+	}{
+		"to the card":    {0, backTo, 3300, saysItWentBack},
+		"to the balance": {6600, "POST /v1/customers/*/balance_transactions", 0, regexp.MustCompile("(?i)balance|credit")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			x := paying(t, march.Add(day), stripetest.Good, "small")
+			x.changesTo(x.subscription, "big")
+			x.heard(x.r)
+			if tc.credit > 0 {
+				x.hasABalance(tc.credit)
 			}
-		}
-		return all
-	}
-	for n, month := range []struct {
-		name     string
-		from, at time.Time
-	}{{"April", aprilBegins, aprilThe(10, 12, 0)}, {"May", mayBegins, mayBegins.AddDate(0, 0, 9)}} {
-		x.leapsTo(x.r, month.from.Add(12*time.Hour))
-		x.r.minute()
-		x.leapsTo(x.r, month.at)
-		x.sleeps(x.r)
-		if got, _ := x.paidFor(month.from, month.from.AddDate(0, 1, 0)); got != 3300 {
-			t.Fatalf("for %s %d is paid, want 3300 of which nothing went back, or this tests nothing", month.name, got)
-		}
-		x.r.stops()
-		x.r = x.opens()
-		x.sleeps(x.r)
-		all := byHand()
-		if len(all) != n+1 {
-			t.Errorf("T31 S2 in %s whoever runs the service has %d emails about what is to be done by hand, want %d:\n%s", month.name, len(all), n+1, strings.Join(x.written(), "\n---\n"))
-		}
-		for _, one := range all {
-			if saysThePlanEnded.MatchString(one) || !saysTooMuch.MatchString(one) || !saysItWentBack.MatchString(one) {
-				t.Errorf("T31 S2 the plan goes on and %s was charged too much, which couldn't be given back. It reads:\n%s", month.name, one)
+			x.at(lateInMarch)
+			x.paysBack(x.customer, 0, 0)
+			x.stripe.Breaks("POST /v1/subscriptions/*", stripetest.Away) // so Big stays there
+			x.stripe.Breaks(tc.refuses, stripetest.Refuses)
+			x.heard(x.r)
+			for n, month := range []struct {
+				name     string
+				from, at time.Time
+			}{{"April", aprilBegins, aprilThe(10, 12, 0)}, {"May", mayBegins, mayBegins.AddDate(0, 0, 9)}} {
+				x.leapsTo(x.r, month.from.Add(12*time.Hour))
+				x.r.minute()
+				x.leapsTo(x.r, month.at)
+				x.sleeps(x.r)
+				got, _ := x.paidFor(month.from, month.from.AddDate(0, 1, 0))
+				if left := tc.credit * (1 - n) / 2; got != tc.card || x.balance() != left {
+					t.Fatalf("for %s the card paid %d, and %d are on the balance, want %d and %d with nothing given back, or this tests nothing", month.name, got, x.balance(), tc.card, left)
+				}
+				x.r.stops()
+				x.r = x.opens()
+				x.sleeps(x.r)
+				var all []string
+				for _, one := range x.written() {
+					if saysByHand.MatchString(one) {
+						all = append(all, one)
+					}
+				}
+				if len(all) != n+1 {
+					t.Errorf("T31 S2 in %s whoever runs the service has %d emails about what is to be done by hand, want %d:\n%s", month.name, len(all), n+1, strings.Join(x.written(), "\n---\n"))
+				}
+				for _, one := range all {
+					if saysThePlanEnded.MatchString(one) || !saysTooMuch.MatchString(one) || !tc.words.MatchString(one) {
+						t.Errorf("T31 S2 the plan goes on and %s was charged too much, which couldn't be given back %s. It reads:\n%s", month.name, name, one)
+					}
+				}
 			}
-		}
+			x.is("T31 S2 it is", x.status(x.subscription), "active")
+		})
 	}
-	x.is("T31 S2 it is", x.status(x.subscription), "active")
 }
