@@ -15,11 +15,14 @@ import (
 // something there, before it is sent or before its answer is read.
 func TestKilledAtEachStepOfARefusalTheNoteComesBack(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC32, design E30, Q7
 	t.Parallel()
-	for name, one := range map[string]struct{ has, noted, choice, is string }{
-		"an end, and a smaller plan is refused":           {"big", "nothing", "a smaller plan", "big; then nothing"},
-		"a stop of an extra, and a smaller plan is":       {"big mail", "big", "a smaller plan", "big mail; then big"},
-		"an end, and a bigger plan is refused":            {"small", "nothing", "a bigger plan", "small; then nothing"},
-		"nothing is noted, and a smaller plan is refused": {"big", "", "a smaller plan", "big"},
+	for name, one := range map[string]struct {
+		has, noted, choice, is string
+		april                  int // what the 1st takes
+	}{
+		"an end, and a smaller plan is refused":           {"big", "nothing", "a smaller plan", "big; then nothing", 0},
+		"a stop of an extra, and a smaller plan is":       {"big mail", "big", "a smaller plan", "big mail; then big", 3300},
+		"an end, and a bigger plan is refused":            {"small", "nothing", "a bigger plan", "small; then nothing", 0},
+		"nothing is noted, and a smaller plan is refused": {"big", "", "a smaller plan", "big", 3300},
 	} {
 		for _, answerLost := range []bool{false, true} {
 			// Past the last step nothing is killed: the loop ends there.
@@ -75,31 +78,14 @@ func TestKilledAtEachStepOfARefusalTheNoteComesBack(t *testing.T) { // PAY-AC13,
 							b.reads("Q7 it was said", b.opens(ada, thePlan), "not: "+notDone)
 						}
 						b.is("Q7 after the kill there waits", b.changing().Kind, "")
-						// A refused schedule is left only where it holds an end, or notes nothing: such a
-						// one lets go by itself at the turn.
-						held, _ := b.stripe.Does("GET", "subscriptions/"+b.standing(0).Subscription)["schedule"].(string)
-						if held != "" && !strings.Contains(one.is, "; then ") {
-							k := b.stripe.Does("GET", "subscription_schedules/"+held)
-							phases, _ := k["phases"].([]any)
-							first := fmt.Sprint(priceAt(phases, 0))
-							if k["end_behavior"] != "release" || first != fmt.Sprint(priceAt(phases, len(phases)-1)) {
-								t.Errorf("Q7 a schedule that notes something stays at Stripe: %v", k)
-							}
-						}
+						// A schedule may be left there. Whether it notes something is what the 1st takes.
+						paid := b.paid()
+						b.itIs(aprilThe(1, 12, 0))
+						b.lastsUntilDone()
+						b.is("PAY-R8 on April 1 is taken", fmt.Sprint(b.paid()-paid), fmt.Sprint(one.april))
 					})
 				})
 			}
 		}
 	}
-}
-
-// priceAt is what a phase of a schedule has.
-func priceAt(phases []any, n int) (prices []any) {
-	phase, _ := phases[n].(map[string]any)
-	items, _ := phase["items"].([]any)
-	for _, one := range items {
-		item, _ := one.(map[string]any)
-		prices = append(prices, item["price"])
-	}
-	return prices
 }

@@ -3,6 +3,7 @@ package stripetest
 import (
 	"fmt"
 	"maps"
+	"net/url"
 	"slices"
 	"time"
 )
@@ -228,7 +229,7 @@ func (r request) changeItems(sub obj) *refusal {
 		return no
 	}
 	if kind := r.get("proration_behavior"); how == "" && (kind == "none" || kind == "create_prorations") {
-		if kind != "none" && (sub["schedule"] != nil || sub["pending_update"] != nil) {
+		if k := s.objects[text(sub["schedule"])]; kind != "none" && (k != nil && !notesNothing(k) || sub["pending_update"] != nil) {
 			s.t.Errorf("stripetest: to put something back was only tried where nothing is noted and nothing waits for the bank")
 		}
 		s.setItems(sub, rows)
@@ -378,10 +379,7 @@ func makeSchedule(r request) (any, *refusal) {
 	if sub["status"] != "active" && sub["status"] != "past_due" { // which stays so, with its invoices
 		s.t.Errorf("stripetest: to note something for a subscription that is %s was not tried", sub["status"])
 	}
-	var now []obj
-	for _, one := range items(sub) {
-		now = append(now, obj{"price": one["price"].(obj)["id"], "quantity": int64(1)})
-	}
+	now := pricesOf(items(sub))
 	// Over a cancellation it goes on to the end, and only cancel_at still says so.
 	end, phase := "release", func(from, until any) obj {
 		return obj{"start_date": from, "end_date": until, "items": now, "proration_behavior": "create_prorations"}
@@ -451,6 +449,7 @@ func changeSchedule(r request) (any, *refusal) {
 	if alone && sub["status"] != "active" {
 		s.t.Errorf("stripetest: to have this month alone in a schedule was not tried for a subscription that is %s", sub["status"])
 	}
+	r.changesNow(sub, phases[0]["items"].([]obj))
 	k["phases"], k["end_behavior"] = phases, r.get("end_behavior")
 	if later { // released after the phases, it ends no more (tried on 2026-12-27)
 		k["current_phase"] = obj{"start_date": phases[0]["start_date"], "end_date": month}
@@ -461,6 +460,37 @@ func changeSchedule(r request) (any, *refusal) {
 	}
 	s.tell("subscription_schedule.updated", k) // and nothing of the subscription
 	return k, nil
+}
+
+// changesNow has a subscription be for what a schedule says of the month that runs. Where that is a former price it is
+// taken too: that one holds at once, and what was paid beyond it is credited on the next invoice (tried on 2026-12-28).
+func (r request) changesNow(sub obj, phase []obj) {
+	var was, now []string
+	for _, one := range items(sub) {
+		if id := one["price"].(obj)["id"]; !slices.ContainsFunc(phase, func(p obj) bool { return p["price"] == id }) {
+			was = append(was, text(one["id"]))
+		}
+	}
+	for _, one := range phase {
+		if !slices.ContainsFunc(items(sub), func(o obj) bool { return o["price"].(obj)["id"] == one["price"] }) {
+			now = append(now, text(one["price"]))
+		}
+	}
+	if len(was)+len(now) == 0 {
+		return
+	}
+	if len(was) != 1 || len(now) != 1 {
+		r.s.t.Errorf("stripetest: a schedule was only tried to change one price of the month that runs, and not %v to %v", was, now)
+		return
+	}
+	r.form = url.Values{"items[0][id]": was, "items[0][price]": now}
+	rows, lines, no := r.change(sub, "")
+	if no != nil {
+		r.s.t.Errorf("stripetest: a schedule was not tried to have the month that runs be for %v: %s", now, no.message)
+		return
+	}
+	r.s.setItems(sub, rows)
+	r.s.waits(sub, lines)
 }
 
 // notesNothing says that a schedule has this month alone and ends with it. What is changed at once while such a one is

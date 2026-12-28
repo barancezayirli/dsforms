@@ -775,3 +775,96 @@ func TestAPlainRefusalIsReadOnce(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC16
 		}
 	}
 }
+
+// TestAChoiceAndTheOneBeforeItAreRefused: an extra was to stop, or the plan to end, and Stripe didn't answer. Then a
+// smaller plan was chosen, and Stripe refuses both. The owner reads once that it came to nothing. Nobody chose a bigger
+// plan, so whoever runs the service reads of none.
+func TestAChoiceAndTheOneBeforeItAreRefused(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC16, PAY-R8, PAY-R16, design E7, E30, Q7
+	t.Parallel()
+	for name, before := range map[string]func(b *buyer) string{
+		"an extra was to stop": func(b *buyer) string { return b.extraPage() + "/stop" },
+		"the plan was to end":  func(*buyer) string { return cancelling },
+	} {
+		for how, later := range map[string]bool{"in the press": false, "by the background": true} {
+			t.Run(name+", "+how, func(t *testing.T) {
+				t.Parallel()
+				whoPays(t, "big mail", func(t *testing.T, b *buyer) {
+					b.startHasRoom()
+					paid, path := b.paid(), b.payFor("small")
+					back := b.stripe.Breaks("POST *", stripetest.Away)
+					b.reads("design E7 with no answer", b.lands(ada, b.presses1(before(b), nil)), stillAsked, "not: "+notDone)
+					form := b.form(ada, path)
+					var mended func()
+					if later {
+						b.reads("design E7 with no answer", b.lands(ada, b.presses1(path, form)), stillAsked, "not: "+notDone)
+						back()
+						mended = b.refuses("POST /v1/subscription*/*")
+						b.startsAgainAt(b.now().Add(time.Second))
+						b.turnsFor(2*time.Hour, 5*time.Minute, func() int { return b.asks("POST /v1/subscription") })
+						b.reads("design E7 the first owner who comes", b.opens(mia, thePlan), notDone, "not: "+stillAsked)
+					} else {
+						back()
+						mended = b.refuses("POST /v1/subscription*/*")
+						g := b.lands(ada, b.presses1(path, form))
+						if !g.says(notDone) { // the one before was refused by then, so the page comes again with what holds now
+							g = b.lands(ada, b.presses1(path, b.form(ada, path)))
+						}
+						b.reads("design E7", g, notDone, "not: "+stillAsked)
+						b.lastsUntilDone()
+					}
+					for _, who := range []string{ada, mia} {
+						b.reads("design E7 it was said", b.opens(who, thePlan), "not: "+notDone, "not: "+stillAsked)
+					}
+					b.is("Q7 refused, Stripe has", b.stripeHas(), "big mail")
+					told := b.written()
+					if len(told) == 0 {
+						t.Error("PAY-R16 whoever runs the service isn't told")
+					}
+					for _, said := range told {
+						if strings.Contains(strings.ToLower(said), "bigger plan") {
+							t.Errorf("Q7 nobody chose a bigger plan, and whoever runs the service reads: %s", said)
+						}
+					}
+					b.theNight()
+					if more := b.written(); len(more) != len(told) {
+						t.Errorf("PAY-R16 the night writes again: %q", more[len(told):])
+					}
+					mended()
+					b.theNight()
+					b.reads("design E7 after the nights", b.opens(ada, thePlan), "not: "+notDone, "not: "+stillAsked)
+					b.is("Q7 after the nights there waits", b.changing().Kind, "")
+					b.is("PAY-R8 until the 1st the customer paid", fmt.Sprint(b.paid()-paid), "0")
+				})
+			})
+		}
+	}
+}
+
+// TestWhatIsArchivedIsNamedByItsName: a product was archived in Stripe a moment ago, which refuses to sell it without a
+// code. It is on no list any more, and whoever runs the service reads its name all the same, and what to look at.
+func TestWhatIsArchivedIsNamedByItsName(t *testing.T) { // PAY-AC13, PAY-R16, design E7, Q7
+	t.Parallel()
+	for _, name := range []string{"a bigger plan", "an extra"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			one := choices[name]
+			whoPays(t, one.has, func(t *testing.T, b *buyer) {
+				path := one.path(b)
+				form := b.form(ada, path)
+				b.changes(one.wrong, "active", "false")
+				b.unheard()
+				b.reads("Q7 refused", b.lands(ada, b.presses1(path, form)), notDone, "not: "+stillAsked)
+				b.lastsUntilDone()
+				b.is("Q7 refused, Stripe has", b.stripeHas(), one.has)
+				said := b.hasWritten("Q7 of what is archived", 1)
+				b.names("the email about it:", said, one.name, "active", "tax code")
+				if strings.Contains(said, b.product[one.wrong]) {
+					t.Errorf("Q7 the email names %s by its id: %s", one.name, said)
+				}
+				b.saysNothingOfACustomer(said)
+				b.theNight()
+				b.hasWritten("Q7 after the night", 1)
+			})
+		})
+	}
+}
