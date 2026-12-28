@@ -210,7 +210,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	ip := ExtractIP(r)
 	redirectURL := redirectTarget(r, "submit: form "+formID, form.Redirect, h.BaseURL, ip)
 
-	got, ok := h.accept(w, r, formID, files)
+	got, ok := h.accept(w, r, form, files)
 	if !ok {
 		return
 	}

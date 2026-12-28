@@ -481,10 +481,12 @@ func TestTheReasonOfAnExceptionIsReadByTheCommandsAlone(t *testing.T) { // ORG-A
 	// Why something is wrong in Stripe has the same name, and is written into its sentence there.
 	// Of an exception internal/pay knows nothing: TestOnePackageKnowsStripe says what it imports.
 	const ofAMistake = "internal/pay/catalogue.go"
+	// And why a field of a form is refused, which its visitor is told. That file reads nothing of the service.
+	const ofAField = "internal/handler/submit_chosen.go"
 	met := false
 	for _, file := range whereFound(t, reads) {
 		met = met || file == ofAMistake
-		if file != ofAMistake && !strings.HasPrefix(file, "internal/service/") && !strings.HasPrefix(file, "internal/cli/") {
+		if file != ofAMistake && file != ofAField && !strings.HasPrefix(file, "internal/service/") && !strings.HasPrefix(file, "internal/cli/") {
 			t.Errorf("ORG-AC17 %s: %s", file, reads.Name)
 		}
 	}

@@ -24,18 +24,24 @@ type accepted struct {
 
 // accept takes from a post that was read what its form accepts, before anything judges it. ok is
 // false where it answered the visitor itself.
-func (h *SubmitHandler) accept(w http.ResponseWriter, r *http.Request, formID string, files map[string]string) (out accepted, ok bool) {
-	// The list and the trap are of one moment: saved together, and judged together.
-	rules, trap, err := h.Store.Accepting(formID)
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		h.Pages.refuse(w, r, aMessage, formGone)
-		return accepted{}, false
-	case err != nil:
-		// Never as if any field were accepted, and nothing is taken.
-		log.Printf("submit: form %s: %v", formID, err)
-		h.Pages.refuse(w, r, aMessage, storeBusy)
-		return accepted{}, false
+func (h *SubmitHandler) accept(w http.ResponseWriter, r *http.Request, form store.Form, files map[string]string) (out accepted, ok bool) {
+	formID := form.ID
+	// A form that accepts any field asks nothing more of the database, as it never did.
+	rules, trap := fields.Rules{Any: true}, form.Trap
+	if form.OnlyChosen {
+		// The list and the trap are of one moment: saved together, and judged together.
+		var err error
+		rules, trap, err = h.Store.Accepting(formID)
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			h.Pages.refuse(w, r, aMessage, formGone)
+			return accepted{}, false
+		case err != nil:
+			// Never as if any field were accepted, and nothing is taken.
+			log.Printf("submit: form %s: %v", formID, err)
+			h.Pages.refuse(w, r, aMessage, storeBusy)
+			return accepted{}, false
+		}
 	}
 	posted := fields.Posted{Values: url.Values{}, Files: files}
 	for name, values := range r.PostForm {

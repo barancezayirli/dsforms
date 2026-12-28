@@ -289,7 +289,8 @@ func TestAnUpgradeGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, GRD-R
 		return slices.DeleteFunc(slices.Clone(is), func(one string) bool { return slices.Contains(was, one) })
 	}
 	want := []string{
-		"forms.came_in",
+		"form_fields.form_id", "form_fields.kind", "form_fields.name", "form_fields.place", "form_fields.required",
+		"forms.came_in", "forms.chosen_fields", "forms.trap",
 		"submissions.chat_notice", "submissions.chat_tries", "submissions.chat_until", "submissions.held_until",
 		"submissions.send_tries", "submissions.sending_until", "submissions.unread_text", "submissions.waits_until",
 		"tally.accepted", "tally.held", "tally.month",
@@ -306,6 +307,12 @@ func TestAnUpgradeGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, GRD-R
 	now := openRead(t, after)
 	for _, one := range gained {
 		table, column, _ := strings.Cut(one, ".")
+		if one == "forms.trap" { // the trap of every copy of the code that is on a website
+			if n := value(t, now, "SELECT count(*) FROM forms WHERE trap <> '_honeypot'"); n != "0" {
+				t.Errorf("ORG-AC29 %s is another one in %s rows", one, n)
+			}
+			continue
+		}
 		if n := value(t, now, "SELECT count(*) FROM "+table+" WHERE coalesce("+column+", '') NOT IN ('', 0, '0')"); n != "0" {
 			t.Errorf("ORG-AC29 %s is filled in %s rows", one, n)
 		}
