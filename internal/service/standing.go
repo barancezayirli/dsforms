@@ -230,7 +230,7 @@ func (m *Main) settle(tx *sql.Tx, organization string, s pay.Standing) error {
 		inNanos(s.Failed), s.Card.Kind, s.Card.Brand, s.Card.Last4, inNanos(s.Asked), planID != "", falls, s.State == pay.Ended); err != nil {
 		return err
 	}
-	if err := keepMissing(tx, organization, s); err != nil {
+	if err := keepMissing(tx, organization, s, m.now()); err != nil {
 		return err
 	}
 	// What is paid is taken over here, so the way to the payment page is over.

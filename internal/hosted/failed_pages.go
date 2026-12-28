@@ -245,7 +245,12 @@ func (o *Organization) fixData(w http.ResponseWriter, r *http.Request, standing 
 		if c := kept.Refused; c.Kind != "" {
 			to = " to " + handler.CardName(c.Kind, c.Brand, c.Last4)
 		}
-		d.Says = "The bank said no" + to + " on " + handler.Day(since) + "."
+		// Another card than the first one is named with its own day.
+		day := since
+		if !kept.RefusedAt.IsZero() {
+			day = kept.RefusedAt
+		}
+		d.Says = "The bank said no" + to + " on " + handler.Day(day) + "."
 		d.Pay = true
 	}
 	if d.Pay {
