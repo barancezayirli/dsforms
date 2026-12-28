@@ -205,9 +205,9 @@ func (o *Organization) buy(ctx context.Context, w http.ResponseWriter, r *http.R
 	if unsure != nil {
 		log.Printf("organization %s: something bigger: %v", o.ID, unsure)
 	}
-	// Only a request that we gave up on may still be under way at Stripe: nothing else is taken
-	// for on its way.
-	if !errors.Is(unsure, context.DeadlineExceeded) && !errors.Is(unsure, context.Canceled) {
+	// Only an answer that says that nothing was made is a "no". Where the request that buys was
+	// sent and ended otherwise, or we gave up, it may still be under way at Stripe.
+	if !errors.Is(unsure, pay.ErrUnconfirmed) && !errors.Is(unsure, context.DeadlineExceeded) && !errors.Is(unsure, context.Canceled) {
 		if err := o.Main.ChangeAnswered(o.ID, change.Key); err != nil {
 			o.failed(w, r, err)
 			return

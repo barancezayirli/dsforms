@@ -228,13 +228,17 @@ func (c *Client) KeepAsIs(ctx context.Context, _, subscription string) error {
 	return nil
 }
 
-// DropWaiting closes a change that waits for the bank, and leaves what is noted as it is.
-func (c *Client) DropWaiting(ctx context.Context, subscription string) error {
+// DropWaiting closes the change of this wish where it waits for the bank, and leaves what is
+// noted as it is. One that began to wait since is not closed.
+func (c *Client) DropWaiting(ctx context.Context, subscription, wish string) error {
 	ctx, done := within(ctx)
 	defer done()
 	s, err := c.retrieve(ctx, subscription)
 	if err != nil {
 		return err
+	}
+	if s.LatestInvoice == nil || mark(s.LatestInvoice) != wish {
+		return nil
 	}
 	if err := c.drop(ctx, s); err != nil {
 		return failed(ctx, "closing a change that waits", err)

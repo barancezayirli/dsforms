@@ -181,3 +181,23 @@ func TestWhatIsPutBackStaysOverASchedule(t *testing.T) { // PAY-AC29, PAY-R13, d
 		})
 	}
 }
+
+// Only the change of the wish that is named is closed: one that began to wait since stays.
+func TestOnlyTheNamedChangeIsClosed(t *testing.T) { // PAY-AC14, design E33, Q7
+	t.Parallel()
+	s := opened(t)
+	s.bought(stripetest.Good, s.small)
+	s.picks(stripetest.Asks)
+	if _, err := s.client.Change(t.Context(), "zz-newer", s.subscription, []string{s.big}, s.at); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.client.DropWaiting(t.Context(), s.subscription, "zz-older"); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.stands(t).Waiting; got == nil || got.Wish != "zz-newer" {
+		t.Fatalf("it waits as %+v", got)
+	}
+	if err := s.client.DropWaiting(t.Context(), s.subscription, "zz-newer"); err != nil || s.stands(t).Waiting != nil {
+		t.Errorf("it isn't closed: %v", err)
+	}
+}

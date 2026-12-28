@@ -184,7 +184,7 @@ func waiting(s *stripe.Subscription) *pay.Waiting {
 		out.Prices = append(out.Prices, price(one))
 	}
 	if s.LatestInvoice != nil {
-		out.Page = s.LatestInvoice.HostedInvoiceURL
+		out.Page, out.Wish = s.LatestInvoice.HostedInvoiceURL, mark(s.LatestInvoice)
 	}
 	return out
 }
@@ -343,6 +343,12 @@ func (c *Client) Subscription(ctx context.Context, id string) (pay.Subscription,
 	have := known{}
 	for _, one := range out.Prices {
 		have[one.ID] = one
+	}
+	if k := s.Schedule; k != nil && k.Status == stripe.SubscriptionScheduleStatusActive {
+		out.NotedSince = moment(k.Created)
+	}
+	if at := moment(s.CanceledAt); s.CancelAt != 0 && at.After(out.NotedSince) {
+		out.NotedSince = at
 	}
 	next, at := noted(s)
 	for _, id := range next {
@@ -524,6 +530,9 @@ func (c *Client) stranded(ctx context.Context, i *stripe.Invoice) (bool, error) 
 func (c *Client) payment(ctx context.Context, have known, i *stripe.Invoice) (pay.Payment, error) {
 	p := pay.Payment{Invoice: i.ID, Change: i.BillingReason == stripe.InvoiceBillingReasonSubscriptionUpdate,
 		Sum: pay.Money{Amount: i.AmountPaid, Currency: string(i.Currency)}, PaidBack: pay.Money{Currency: string(i.Currency)}}
+	if p.Change {
+		p.Wish = mark(i)
+	}
 	if i.StatusTransitions != nil {
 		p.At = moment(i.StatusTransitions.PaidAt)
 	}
@@ -973,4 +982,12 @@ func (c *Client) Payer(ctx context.Context, payment string) (string, error) {
 // noSuch is what is not asked about, because Stripe has nothing under such a name.
 func noSuch(what string) error {
 	return fmt.Errorf("stripepay: no such %s: %w", what, pay.ErrMissing)
+}
+
+// mark is the wish of the change that an invoice is of, "" for one that has none.
+func mark(i *stripe.Invoice) string {
+	if i.Parent == nil || i.Parent.SubscriptionDetails == nil {
+		return ""
+	}
+	return i.Parent.SubscriptionDetails.Metadata[metaChange]
 }

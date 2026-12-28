@@ -354,7 +354,20 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 	if moved, err := b.another(organization, sub); err != nil || moved {
 		return false, err
 	}
-	if b.outdated(change, sub) {
+	// What Stripe says was bought by this wish is bought, whatever else has happened since and
+	// wherever the row comes from.
+	paidAt, made := time.Time{}, false
+	if change.Kind == service.ChangeMore {
+		for _, p := range sub.Payments {
+			if p.Change && p.Wish == change.Key && p.PaidBack.Amount == 0 {
+				paidAt, made = p.At, true
+			}
+		}
+	}
+	if !made && b.outdated(change, sub) {
+		if change.Kind == service.ChangeMore && b.now().Sub(change.CopiedAt) < pay.StillWanted {
+			return false, nil // it may yet be bought
+		}
 		log.Printf("organization %s: a change of the plan out of a copy is dropped, since something newer may hold", organization)
 		return over()
 	}
@@ -415,8 +428,12 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 	}
 	// What was bought is there also where what was noted beside it has begun since.
 	bought := samePrices(sub.Prices, change.Prices) || change.After != nil && samePrices(sub.Prices, change.After)
-	// Where what was noted came before it could be taken away, only the payment still says so.
-	bought = bought || turned && change.Kind == service.ChangeMore && paidFor(sub, change)
+	bought = bought || made
+	// What was noted after it was bought is newer and stays: by hand at Stripe, since a choice
+	// here takes the place of this row. What was noted before it, as this row has it, goes.
+	if made && !turned && has != nil && !sameNote(has, change.Before) && !sameNote(has, want) && sub.NotedSince.After(paidAt) {
+		return over()
+	}
 	if change.Kind == service.ChangeMore && !bought {
 		if sub.Waiting != nil && samePrices(sub.Waiting.Prices, change.Prices) {
 			if until := endsBy(sub.Waiting.Until, change.Until); b.now().Before(until) {
@@ -431,7 +448,7 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 		// that Stripe won't have it: what was noted before is not noted over it.
 		if change.Page == "" && sub.Waiting == nil && b.now().Before(change.Turn) {
 			chosen, _, _, err := b.o.Main.ChangeTried(organization, change.Key)
-			if err != nil || b.now().Sub(chosen) < stillOnItsWay {
+			if err != nil || b.now().Sub(chosen) < pay.StillWanted {
 				return false, err
 			}
 		}
@@ -500,8 +517,23 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 	// or not Stripe takes what they chose. Until it is closed nothing is said or forgotten, and the
 	// next look tries again.
 	if refused && waits {
-		if err := b.o.Till.DropWaiting(ctx, sub.ID); err != nil {
+		if err := b.o.Till.DropWaiting(ctx, sub.ID, sub.Waiting.Wish); err != nil {
 			return wrote, err
+		}
+	}
+	// What was paid last counts: the bigger plan may have been paid in another tab, or as this
+	// choice was refused. Then it is a purchase like any other, and not a choice that failed.
+	if refused && !turned && (change.Kind == service.ChangeLess || change.Kind == service.ChangeKeep) {
+		now, err := b.o.Till.Subscription(ctx, sub.ID)
+		if err != nil {
+			return wrote, err
+		}
+		if paid, is := boughtSince(now, change); is {
+			paid.Subscription = change.Subscription
+			if err := b.o.Main.KeepPaidChange(organization, paid); err != nil {
+				return wrote, err
+			}
+			return b.finishOne(ctx, organization, kept, paid, taken)
 		}
 	}
 	// What was bought stands. A note that should have gone with it and is still there is tried
@@ -635,19 +667,18 @@ func isIn(c service.PaidChange, has []pay.Price) bool {
 	return c.Kind == service.ChangeMore && samePrices(has, c.Prices)
 }
 
-// paidFor says that all that a bigger plan or an extra brought was paid for the days up to the
-// turn of its choice, and not paid back.
-func paidFor(sub pay.Subscription, c service.PaidChange) bool {
-	var brought []string
-	for _, id := range pay.IDs(c.Prices) {
-		if !slices.Contains(pay.IDs(c.Held), id) {
-			brought = append(brought, id)
+// boughtSince is the purchase that was paid after a choice was made: more is paid than what was
+// there then, and a paid change brought it. It is as the row of that purchase was, with which the
+// note from before it goes.
+func boughtSince(sub pay.Subscription, c service.PaidChange) (service.PaidChange, bool) {
+	held := pay.IDs(c.Held)
+	for _, p := range sub.Payments {
+		if p.Change && p.Wish != "" && p.PaidBack.Amount == 0 && p.Until.Truncate(time.Second).Equal(c.Turn) &&
+			slices.ContainsFunc(pay.IDs(p.Prices), func(id string) bool { return !slices.Contains(held, id) && slices.Contains(pay.IDs(sub.Prices), id) }) {
+			return service.PaidChange{Key: p.Wish, Kind: service.ChangeMore, Prices: sub.Prices, Before: c.Before, Held: c.Held, Turn: c.Turn, Until: c.Until}, true
 		}
 	}
-	return len(brought) > 0 && slices.ContainsFunc(sub.Payments, func(p pay.Payment) bool {
-		return p.Change && p.PaidBack.Amount == 0 && p.Until.Truncate(time.Second).Equal(c.Turn) &&
-			!slices.ContainsFunc(brought, func(id string) bool { return !slices.Contains(pay.IDs(p.Prices), id) })
-	})
+	return service.PaidChange{}, false
 }
 
 // notedAt is what Stripe has noted: nil for nothing, empty for an end. An end that was noted by

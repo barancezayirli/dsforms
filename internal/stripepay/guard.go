@@ -266,3 +266,11 @@ func inTurn(ctx context.Context, ask func() error) error {
 		}
 	}
 }
+
+// madeNothing says that Stripe answered a request with a refusal by which it made nothing. A key
+// that is in use and too many requests are none: the one that holds the key may be taken.
+func madeNothing(err error) bool {
+	var said *stripe.Error
+	return errors.As(err, &said) && said.HTTPStatusCode >= 400 && said.HTTPStatusCode < 500 &&
+		said.HTTPStatusCode != http.StatusConflict && said.HTTPStatusCode != http.StatusTooManyRequests
+}
