@@ -197,6 +197,8 @@ main.go        config, store, start — no logic; routes.go builds the handlers
         ├── letter                      the one layout of an email, and its blanks
         ├── sender                      who wrote, the text, the cut for a list, reading an address
         ├── urlsafe                     which URLs we hand out or call
+        ├── reach                       calling an address that somebody typed: the guard
+        ├── twenty                      the calls to Twenty, on reach and sender
         ├── logline                     what a line of the log may name of what came from outside
         ├── underway                    what goes on in the background, for a stop to wait for
         ├── steps                       what happens after a submit: the runs, done and tried again
@@ -229,9 +231,14 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `store` → access, dbconn, plan, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
 - `screen` → sender · `config` → screen, sender, sqlfile, urlsafe · `broadcaster` → letter, store, underway
 - `mcpserver` → access, plan, redact, roles, screen, store
-- `auth` → access, store · `webhook` → sender, steps, store · `mail` → letter, sender, steps, store · `ratelimit` → underway · `underway` → safe, sender
+- `auth` → access, store · `webhook` → reach, sender, steps, store · `mail` → letter, sender, steps, store · `ratelimit` → underway · `underway` → safe, sender
 - `backup` → dbconn, sqlfile
 - `letter` → sender
+- `reach` (the one guard of a typed address, as it is saved and at every call, with the words for why a call failed) imports nothing
+  from `internal/`. Whoever calls such an address imports it, `webhook` and `twenty`, and the
+  program's root, which says what the guard guards. No handler does
+- `twenty` (alone knows Twenty: its requests, and what each answer means) → reach, sender.
+  `handler` doesn't import it: it declares what it needs, and the program's root makes the client
 - `stripepay` (alone knows Stripe, and alone imports its library; decision record 0007) → pay.
   `hosted` declares the interface it fills (`Till`), and `hosted.go` and `cli` make it
 - `flash`, `oauth`, `plan` (what a plan of the hosted service allows), `redact`, `roles`, `safe`, `sender`, `sqlfile` and `urlsafe` import nothing from `internal/`
@@ -809,6 +816,9 @@ internal/
                          under screen/internal/{addr,rules,score,repeat}
   ratelimit/             per-IP token bucket, in-process
   mail/ webhook/ backup/ broadcaster/
+  reach/                 the guard of an address that somebody typed
+  twenty/                the calls to Twenty; twentytest/ is a Twenty for tests,
+                         used by tests only
   letter/                the layout of every email, styled and as plain text
   sender/                who wrote a submission, its text, and the cut for a list
   safe/                  run a func without letting a panic escape

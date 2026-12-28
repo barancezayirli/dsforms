@@ -16,7 +16,7 @@ It starts beside the end of phase 3 (owner, 2026-12-28), from feature/phase-3, w
 - W5: T46
 
 ### T32 · Steps: every one is written down and tried again
-Status: todo
+Status: in progress
 Covers: ACT-R1, ACT-R2, ACT-R4, ACT-R7, ACT-AC5, ACT-AC6, ACT-AC7, ACT-AC8, ACT-AC12, ACT-AC14
 Depends on: none
 Touches: internal/store, internal/steps (new), internal/handler (submit, owed, quarantine, limits), internal/hosted (background), internal/service, internal/webhook, internal/mail, main.go, routes.go, internal/takeout, AGENTS.md §3
@@ -62,12 +62,12 @@ Produces: tables `steps`, `runs`; `store.Step`, `store.Run`, `store.Steps(form)`
 - [ ] ACT-AC14
 
 ### T33 · Twenty: every call we need, tried and recorded
-Status: todo
+Status: done
 Covers: ACT-R8, ACT-AC17, ACT-AC18, ACT-AC49
 Depends on: none
 Touches: internal/reach (new), internal/webhook, internal/twenty (new), internal/twenty/twentytest (new), internal/hosted, AGENTS.md §3
 Builder: adapter-builder · strict review
-Sources: research/phase-4-twenty.md
+Sources: research/phase-4-twenty.md, progress/phase-4/T33-source.md (2026-12-28: what both versions answered; where they differ, this one holds)
 
 #### Why
 What we know of Twenty is read from its code. Before a page is built on it, each call is made against a throwaway Twenty on this computer with made-up people, today's version and the oldest we support, and what it answered becomes the one our tests run against. Design: §3, E14 to E23, E61 to E63.
@@ -83,25 +83,27 @@ Produces: `reach.Guard`, `Guard.Judge(address) error`, `reach.Client(Guard)`; `t
 #### Cases
 - ACT-R8: every call below, made to today's Twenty and to 1.17 with made-up people → what each answered is written down, and the Twenty of our tests answers just that; what neither does as described comes back before a page is built (design §5)
 - ACT-R8: two messages of one new person at the same moment, or a colleague adds the person between our look and our save → one contact and a note for each message; "exists already" makes us look again, and nothing that stands there is written over (design E18; default for the second look)
-- ACT-R8: somebody who was deleted in Twenty writes again → from 2.59 on a new contact; an older Twenty refuses a second one, so the old one is put back by the address alone, and then only its empty fields are filled (design E20; default for "by the address alone")
+- ACT-R8: somebody who was deleted in Twenty writes again → today's Twenty makes a new contact, and never an empty one beside it; 1.17 refuses a second one, so the old one is put back by the address alone, with its name as it was, and then only its empty fields are filled. A contact that our first try made and a colleague deleted before the second stays deleted, and the run is done (design E18, E20; default, tried)
 - ACT-R8: no address, or one that can't be read → a contact with an id made from the message, the same one at a second try; the unreadable text stands in the note. Neither a name nor an address → left out, "Nobody to save" (design E19, D12; default for the last two)
-- ACT-R8: Twenty refuses one value that a visitor typed, such as "call me" as a phone → the person is saved without it, it stands in the note with its field's name, and the run says so (default; shared with T36)
+- ACT-R8: Twenty refuses one value that a visitor typed, or two, such as "call me" as a phone → the person is saved without them, they stand in the note with their fields' names, and the run says so. 1.17 takes "call me" as an address and cuts "+31612345678 or call" to the number: neither is sent as such (default; shared with T36; tried)
+- ACT-AC18: today's Twenty and 1.17 answer the same thing in different ways: a missing right with 403 or 400, an ended key with "Token has expired." or "Token invalid.", a record that is gone with 400 or 500, too fast with or without a time → the same outcome here (lead, 2026-12-28; tried)
+- ACT-AC18: a second link of one note to one person, which 1.17 allows → the link has an id of its own from the message, so there is one after any number of tries (tried)
 - ACT-AC17: a colleague left "Ada" as first name and no last name, and the form says "Grace Hopper" → the name stays "Ada"; a name is filled only when both parts are empty. A value of blanks counts as empty, on both sides (D11, default)
 - ACT-AC17: the address is only the second address of somebody in Twenty → a contact of its own, as Twenty itself does it (default)
 - ACT-AC17: a company typed as "%", "_", "Acme, Inc", "Acme)" or with a quotation mark → only a company of exactly that name is linked, capitals and blanks at the ends aside, the oldest of several; "%" never links somebody else's company (design E22; default for the exact name)
-- ACT-AC17: the person has a company in Twenty, and the form names another → theirs stays, and the other is neither looked for nor made (design E22)
+- ACT-AC17: the person has a company in Twenty, and the form names another → theirs stays, and the other is neither looked for nor made. Theirs was deleted in Twenty → they have none, and the form's is linked (design E22; lead, 2026-12-28)
 - ACT-AC18: the answer is lost, or the service stops, right after the contact, the company, the company's link, the note, and the note's link; each on both versions → after the next try there is one of each, and all are linked (AC18, design E6)
 - ACT-AC18: a colleague deleted or changed the note, or the company, between two tries → it is not brought back or changed, and the run is done (default)
-- ACT-AC18: a text with links, headings, a zero character and signs that turn the direction, as long as a form takes → the note shows it as typed, without the signs that Twenty can't store, so that no message fails for ever (design E23; default for the signs)
+- ACT-AC18: a text with links, headings, lists, blank lines, HTML, a zero character and signs that turn the direction, as long as a form takes → the note keeps it exactly as typed on both versions, without the zero character alone, which Twenty can't store, so that no message fails for ever (design E23; tried)
 - ACT-AC18: Twenty says the key ended, is unknown or was withdrawn; that it lacks a right; that we are too fast, with a time, without one, or with a senseless one → lost; failed with the right's name; not before that time, by our own waits, or after an hour at most. Too fast uses up no try (design E15, E16, E17; default for the hour and the tries)
 - ACT-AC18: what answers is not Twenty: a proxy's page with 401, 403 or 502, a redirect, an endless or unreadable answer, or none within 10 seconds → "Twenty did not answer", tried later; never lost and never saved. The key goes to no other address, and stands in no error and no log (default)
 - ACT-AC49: a webhook, Slack, Discord or Twenty address inside our network: as a number in any way of writing, of the old or new kind, as a name, or behind a redirect → on hosted refused when it is saved and at every call; an install calls it (design E14)
 - ACT-AC49: a name that led outside when it was saved leads inside when it is called, or to both; a name that nothing is found for when it is saved → nothing is connected, and the run fails at once with a sentence that doesn't say what is there; the last is saved, and judged at each call. A call added later that passes the guard by fails a test (design E14, ORG-R17; default for the unknown name and the test)
 
 #### Criteria
-- [ ] ACT-AC17
-- [ ] ACT-AC18
-- [ ] ACT-AC49
+- [x] ACT-AC17
+- [x] ACT-AC18
+- [x] ACT-AC49
 
 ### T34 · After a submit: choose the steps
 Status: todo
@@ -198,6 +200,7 @@ Consumes: `twenty.Client` (T33); `handler.StepPage`, `connection` (T34); `InForc
 Produces: table `connections`; `store.Connection`, `store.TryMissed(kind)`
 
 #### Cases
+- ACT-R8: two messages at once, of two people or of one, that name the same new company → one company: runs of one connection go one after the other, on hosted also between two organizations with the same Twenty as far as they share a connection (design E17; lead, from the review of T33)
 - ACT-AC15: the address has blanks, a path or a slash at its end, no https://, or is that of Twenty's pages and not of its programs → blanks and path are cut off; without a scheme it is an error; where no Twenty answers the page says so and names https://api.twenty.com for Twenty's own cloud. http is taken on an install alone (default)
 - ACT-AC15: the key has blanks around it, is wrong, or Twenty doesn't answer while connecting → blanks are cut off; else nothing is saved, an earlier connection stays, the address stays in its field and the key does not (default)
 - ACT-AC15: a Twenty older than 1.17, or a key that may not read people, companies or notes → not connected, and the page names the version or the right. A missing right to write shows at the first message, by name (design E16, §6; default)
@@ -266,7 +269,7 @@ Produces: nothing
 - [ ] ACT-AC22
 
 ### T38 · Choose which fields a form accepts
-Status: todo
+Status: in progress
 Covers: ACT-R12, ACT-R13, ACT-AC23, ACT-AC24, ACT-AC25, ACT-AC26, ACT-AC52
 Depends on: none
 Touches: internal/fields (new), internal/store (forms), internal/handler (submit_fields, submit_refused, forms), templates, static/app.js, internal/takeout, e2e, AGENTS.md §3
@@ -277,7 +280,7 @@ Handoff: form.fields.any, list, errors; form.connect.html, copied; form.settings
 A form keeps whatever is sent to it, and nobody can say that a field is needed (issue #30). The settings are one long page with one save; the drawn sections come here, because every later task adds one. Design: E26 to E28, E43, E45 to E49.
 
 #### Rules
-- The code to copy and the sentence beside it follow the chosen fields. The Formspree card waits for phase 5.
+- The code to copy and the sentence beside it follow the chosen fields. The Formspree card comes after launch (F46).
 
 #### Interfaces
 Consumes: nothing

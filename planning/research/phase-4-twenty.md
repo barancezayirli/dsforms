@@ -7,6 +7,9 @@ Nothing was run against a real Twenty workspace and no Twenty server was started
 fake-key requests to `api.twenty.com` (it reported `appVersion` v2.75.2), and pure functions lifted from the source.
 Every successful write and every answer that needs a valid key is read from code, not observed.
 
+**Tried on 2026-12-28** against 2.75.3 and 1.17.0: `planning/progress/phase-4/T33-source.md`. Its part 4 lists what is wrong below
+(rights, blanks round an address, the answers of 1.17, quoting in filters, text sent as markdown). Where the two differ, that note holds.
+
 ## Source key
 - [DOC] `github.com/twentyhq/twenty`, tag `twenty/v2.75.0` (commit b116290f56), `packages/twenty-docs/`
 - [CODE] same tag, `packages/twenty-server/src/` (paths below are under it unless they say otherwise); older tags
