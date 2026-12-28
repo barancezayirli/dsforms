@@ -62,6 +62,8 @@ for (const [title, page, names] of [
   ['posts a form into /held and moves on', '/held', 'ERR_ABORTED'],
   ['sends to /server-error by itself', '/server-error', 'was answered 500'],
   ['sends to /form by itself, which is the form again', '/form', 'did not look'],
+  ['sends to /signed-out by itself, which leads to the sign-in', '/admin/login', 'did not look'],
+  ['sends to /signed-out by itself, and is not led on', '/signed-out', 'to /admin/login'],
   ['opens /script-throws in a second tab', '/script-throws', 'the menu is gone'],
   ['opens /script-throws as a second person', '/script-throws', 'the menu is gone'],
   ['opens /script-throws in a page the tests share', '/script-throws', 'the menu is gone'],
