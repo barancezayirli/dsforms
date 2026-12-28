@@ -90,6 +90,12 @@ function realNames(): string[] {
   return [...new Set([...all.matchAll(/^func (\w+)/gm)].map((m) => m[1]))].filter((name) => name !== 'TestMain');
 }
 
+/** The slow tests that have visitors wait beside a round and compare how long, and the slow tests of other packages. */
+function crowdsAndOthers(): [crowds: string[], others: string[]] {
+  const slow = (...where: string[]) => [...execFileSync('git', ['grep', '-hE', '^func TestSlow_', '--', ...where], { cwd: root, encoding: 'utf8' }).matchAll(/^func (\w+)/gm)].map((m) => m[1]);
+  return [slow('hosted_crowds_test.go'), slow('internal/*_test.go')];
+}
+
 /**
  * Names a Go test can have: "Test" and two letters in every pair, and what is no test but runs with them. Around each cut of
  * test.yml, which is where a pattern lists letters or ends, each letter that can follow.
@@ -141,14 +147,14 @@ function testProgram(dir: string, names: string[]): string {
   return join(dir, 'names.test');
 }
 
-test('T2-AC2, F5: the Go tests run in fifty-two parts beside each other, and every test is in exactly one', async ({ scratch }) => {
+test('T2-AC2, F5: the Go tests run in fifty-three parts beside each other, and every test is in exactly one', async ({ scratch }) => {
   const [name] = jobsThatRun(goTests);
   const job = file.jobs[name];
   const steps = job.steps.filter((s) => goTests.test(s.run ?? ''));
   expect(steps.map((s) => linesOf(s.run!))).toEqual([['scripts/go-part.sh ${{ matrix.tests }}']]);
   const { tests, ...others } = job.strategy!.matrix;
   expect(others, 'nothing else makes parts').toEqual({});
-  expect(tests, 'thirty-three more than run at once beside the browser job').toHaveLength(52);
+  expect(tests, 'thirty-four more than run at once beside the browser job').toHaveLength(53);
   expect(job.strategy!['fail-fast'], 'a part that fails does not stop the others').toBe(false);
 
   // Each part's command, run by the shell as GitHub does. This `go` only writes down what it was asked for.
@@ -162,6 +168,8 @@ test('T2-AC2, F5: the Go tests run in fifty-two parts beside each other, and eve
   const program = testProgram(scratch, names);
   const ran: string[] = [];
   let slowParts = 0;
+  const [crowds, elsewhere] = crowdsAndOthers();
+  expect([crowds.length, elsewhere.length].map((n) => n > 3), 'it finds the crowds, and what they must not meet').toEqual([true, true]);
   for (const part of tests) {
     const asked = await run('bash', ['-e', '-c', steps[0].run!.replace('${{ matrix.tests }}', () => part)], { cwd: root, env }).ended;
     expect(asked.code, asked.output).toBe(0);
@@ -178,6 +186,9 @@ test('T2-AC2, F5: the Go tests run in fifty-two parts beside each other, and eve
     // Beside a slow test, which has thousands of databases open, nothing else runs.
     const slow = here.some((n) => n.startsWith('TestSlow_'));
     if (slow) expect(here.filter((n) => !n.startsWith('TestSlow_')), `${part} runs slow tests alone`).toEqual([]);
+    // The tests of one package wait for each other, and those of another run at the same time. Beside a long table of
+    // internal/hosted half of the visitors of a round waited 722 ms, and in the five runs before, alone, 307 to 469.
+    if (here.some((n) => crowds.includes(n))) expect(here.filter((n) => elsewhere.includes(n)), `${part} has the computer to itself`).toEqual([]);
     // What each of them took, and what it says of its files and memory, is in the log: go_part_test.go.
     if (slow) slowParts++;
     ran.push(...here);
@@ -222,7 +233,7 @@ test('T15-AC1: GitHub holds every package to its minimum, by what all parts ran'
   const read = step(job, 'download-artifact');
   expect(read.with).toEqual({ pattern: 'counts-*', path: '${{ runner.temp }}/counts' });
   const folders = parts.strategy!.matrix.tests.map((_, part) => `$RUNNER_TEMP/counts/counts-${part}`);
-  expect(folders).toHaveLength(52);
+  expect(folders).toHaveLength(53);
   const judge = job.steps.filter((s) => s.run);
   expect(judge.map((s) => linesOf(s.run!))).toEqual([[
     `go tool covdata percent -i="${folders.join(',')}" > "$RUNNER_TEMP/percent.txt"`,
