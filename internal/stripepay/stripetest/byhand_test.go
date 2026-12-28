@@ -581,6 +581,52 @@ func kindsOf(news []News) (all []string) {
 	return all
 }
 
+// TestWhatIsChosenOverAScheduleOfThisMonthAlone, with nothing after it: an extra and a bigger plan begin at once and stay
+// on the 1st, and an end on the subscription is refused.
+func TestWhatIsChosenOverAScheduleOfThisMonthAlone(t *testing.T) { // PAY-AC13, PAY-AC14, phase 3 Q7, tried on 2026-12-28
+	t.Parallel()
+	for name, one := range map[string]struct {
+		asks   func(item, bigger, extra string) []string
+		status int
+		paid   string // of the invoices, the newest first
+	}{
+		"an extra": {func(_, _, extra string) []string { return []string{"items[0][price]", extra} }, 200, "[1600 500 1100]"},
+		"a bigger plan": {func(item, bigger, _ string) []string {
+			return []string{"items[0][id]", item, "items[0][price]", bigger}
+		}, 200, "[3900 2800 1100]"},
+		"the end": {nil, 400, "[1100 1100]"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := New(t)
+			s.Advance(theFirst(time.March))
+			_, has := s.Sells("Lake", 1100, nil)
+			_, bigger := s.Sells("Harbour", 3900, nil)
+			_, extra := s.Sells("Mail", 500, nil)
+			_, sub := s.Bought("org-a", Good, has)
+			id := s.Does("POST", "subscription_schedules", "from_subscription", sub)["id"].(string)
+			s.Does("POST", "subscription_schedules/"+id, thisMonth(s.Does("GET", "subscription_schedules/"+id))...)
+			form := []string{"cancel_at_period_end", "true"}
+			if one.asks != nil {
+				form = append(one.asks(s.Does("GET", "subscriptions/"+sub)["items"].(map[string]any)["data"].([]any)[0].(map[string]any)["id"].(string), bigger, extra),
+					"proration_behavior", "always_invoice", "payment_behavior", "pending_if_incomplete")
+			}
+			status, body, err := try(t.Context(), s, "POST", "/v1/subscriptions/"+sub, "next", form...)
+			if err != nil || status != one.status || status == 400 && !strings.Contains(body, "is managed by the subscription schedule") {
+				t.Errorf("it is answered %d, %v, want %d: %s", status, err, one.status, body)
+			}
+			s.Advance(theFirst(time.April).Add(2 * time.Hour))
+			var paid []any
+			for _, i := range ofIt(s, "invoices", sub) {
+				paid = append(paid, i.(map[string]any)["amount_paid"])
+			}
+			if is, k := s.Does("GET", "subscriptions/"+sub), s.Does("GET", "subscription_schedules/"+id); is["status"] != "active" || fmt.Sprint(paid) != one.paid || k["status"] != "released" {
+				t.Errorf("in April it is %v with %v paid and the schedule %v, want active, %s and released", is["status"], paid, k["status"], one.paid)
+			}
+		})
+	}
+}
+
 // TestWhatIsNotedBeginsThoughItIsSoldNoMore: its product was right when it was noted, and has another tax code or
 // none by the turn.
 func TestWhatIsNotedBeginsThoughItIsSoldNoMore(t *testing.T) { // PAY-R8, phase 3 Q7, tried on 2026-12-28

@@ -23,11 +23,12 @@ type Standing struct {
 	Confirm bool
 	Owed    Money // what that one is over
 	Card    Card
-	// Method, Refused and RefusedMethod are those of Subscription and of its open invoice. A
+	// Method, Refused, RefusedMethod and RefusedAt are those of Subscription and of its open invoice. A
 	// Standing that was kept and read again has none of them.
 	Method        string
 	Refused       Card
 	RefusedMethod string
+	RefusedAt     time.Time // and when, by Stripe's clock
 	Asked         time.Time // when Stripe was asked: of two, the one that was asked later counts
 	// GoneBack says that it has ended since its month went back: it was paid, also where nobody
 	// here ever saw it so. It is not kept.
@@ -96,7 +97,7 @@ func stands(s Subscription, asked time.Time, has func(Subscription, time.Time) [
 		out.Failed = asked
 		if s.Open != nil {
 			out.Failed, out.Invoice, out.Confirm, out.Owed = s.Open.At, s.Open.ID, s.Open.Confirm, s.Open.Sum
-			out.Refused, out.RefusedMethod = s.Open.Refused, s.Open.RefusedMethod
+			out.Refused, out.RefusedMethod, out.RefusedAt = s.Open.Refused, s.Open.RefusedMethod, s.Open.RefusedAt
 			if !s.Open.OpenSince.IsZero() {
 				out.Failed = s.Open.OpenSince
 			}
@@ -107,7 +108,7 @@ func stands(s Subscription, asked time.Time, has func(Subscription, time.Time) [
 	d := disputeRuns(s, asked)
 	if !d.since.IsZero() && (out.Failed.IsZero() || d.since.Before(out.Failed) && !(d.alone && s.Open != nil)) {
 		out.State, out.Failed, out.Disputed, out.Invoice, out.Confirm, out.Owed = Late, d.since, true, "", false, Money{}
-		out.Refused, out.RefusedMethod = Card{}, ""
+		out.Refused, out.RefusedMethod, out.RefusedAt = Card{}, "", time.Time{}
 	}
 	end, next := turned(s.EndsAt), turned(s.NextAt)
 	// Stripe lets something be noted over an end, and ends it all the same.
