@@ -47,8 +47,9 @@ const (
 	// endBegun is one by which nothing is paid from then on.
 	endBegun = choiceBegun + " AND " + wishOf + " = '[]' " + ofItsOwn
 	// wishOf is what a choice wants from the 1st on: what was noted before it, while the bank
-	// waits and after its no.
-	wishOf = "CASE WHEN c.page <> '' OR c.kind IN ('" + ChangeRefused + "', '" + ChangeUnread + "') THEN c.before ELSE c.after END"
+	// waits and after its no, and what is wished beside a month that is put back.
+	wishOf = "CASE WHEN c.kind = '" + ChangeBack + "' AND c.next_from > 0 THEN c.later " +
+		"WHEN c.page <> '' OR c.kind IN ('" + ChangeRefused + "', '" + ChangeUnread + "') THEN c.before ELSE c.after END"
 )
 
 // inNanos is a moment as the table of subscriptions keeps it, 0 for none.
@@ -290,8 +291,10 @@ func (m *Main) Standing(organization string) (pay.Standing, error) {
 	var wish string
 	var turn int64
 	var begun bool
-	err = m.db.QueryRow("SELECT "+wishOf+", c.turn, "+choiceBegun+" FROM changes c WHERE c.organization_id = ? AND c.kind <> ? "+ofItsOwn,
-		inNanos(m.now()), organization, ChangeDenied).Scan(&wish, &turn, &begun)
+	// A row by which nothing waits to be asked of Stripe is no choice: what Stripe has counts then.
+	err = m.db.QueryRow("SELECT "+wishOf+", c.turn, "+choiceBegun+" FROM changes c WHERE c.organization_id = ? "+
+		"AND c.kind NOT IN (?, ?, ?, ?) AND NOT (c.kind = ? AND c.next_from = 0) "+ofItsOwn,
+		inNanos(m.now()), organization, ChangeDenied, ChangeUnread, ChangeHeld, ChangeLate, ChangeBack).Scan(&wish, &turn, &begun)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 	case err != nil:

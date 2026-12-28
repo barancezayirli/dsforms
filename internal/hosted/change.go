@@ -68,7 +68,7 @@ func (o *Organization) terms() (t terms, err error) {
 	t.change = current(t.change, kept.Subscription)
 	// Once the 1st of a wish has passed, what is chosen is for the next one, also while the month
 	// before is still being put back.
-	if c, turn := t.change, kept.Turn(t.at); c.Kind == service.ChangeBack && !c.NextFrom.IsZero() && turn.Truncate(time.Second).After(c.NextFrom) {
+	if c, turn := t.change, kept.Turn(t.at); c.Kind == service.ChangeBack && !c.NextFrom.IsZero() && pay.MonthBegins(turn).After(c.NextFrom) {
 		t.change = movedOn(c, monthShould(c, turn), nil, turn)
 	}
 	t.begun = begun(t.change, kept, t.at)
