@@ -8,12 +8,10 @@ import (
 	"log"
 	"net/http"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/sender"
@@ -51,6 +49,9 @@ type Till interface {
 	ChangeLater(ctx context.Context, key, subscription string, prices []string) error
 	CancelAtEnd(ctx context.Context, key, subscription string) error
 	KeepAsIs(ctx context.Context, key, subscription string) error
+	// DropWaiting closes the change of this wish that waits for the bank, so that it can't be
+	// paid any more.
+	DropWaiting(ctx context.Context, subscription, wish string) error
 	// PutBack has these prices hold again for no money, after a change that was paid back.
 	PutBack(ctx context.Context, key, subscription string, prices []string) error
 	CardPage(ctx context.Context, customer, back string) (string, error)
@@ -60,6 +61,8 @@ type Till interface {
 	PayAgain(ctx context.Context, key, invoice string) (pay.Result, error)
 	StopTries(ctx context.Context, key, invoice string) error
 	PayBack(ctx context.Context, key, invoice string) (pay.Money, error)
+	// TakeBack undoes on the customer's balance what an invoice that took no money did to it, once.
+	TakeBack(ctx context.Context, key, invoice string) error
 	// Invoices are all of a customer, the newest first. Receipts is the address that the receipts
 	// go to, and SendReceipts has them go to another one.
 	Invoices(ctx context.Context, customer string) ([]pay.Invoice, error)
@@ -137,6 +140,19 @@ func (b *Background) TakeNews(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b.till.refusing.Store(false)
+	// News of a customer that names no organization is another product's on the same account,
+	// unless the customer is kept here: it is forgotten before anything is written or asked.
+	if news.Kind == "customer.updated" && news.Organization == "" {
+		kept, err := b.o.Main.KeepsCustomer(news.Customer)
+		if err != nil {
+			log.Printf("Stripe: %v", err)
+			http.Error(w, "try again", http.StatusServiceUnavailable)
+			return
+		}
+		if !kept {
+			news.About = pay.Nothing
+		}
+	}
 	if news.About != pay.Nothing {
 		// Stripe tells it again where it isn't answered 200.
 		if err := b.o.Main.NoteNews(news); err != nil {
@@ -316,9 +332,6 @@ func (b *Background) tellMistakes() {
 }
 
 func mistakesEmail(all []pay.Mistake) email {
-	e := written("Something to mend in Stripe", "Something to mend in Stripe",
-		"The plans and extras that are set up in Stripe couldn't be taken over. What is sold stays as it was until this is mended there.",
-		"", "", `"formward plan check" says at once whether it is right.`)
 	var lines []string
 	for _, one := range all[:min(len(all), mostNamed)] {
 		lines = append(lines, sender.OneLine(one.String(), sender.BreaksOrTurns))
@@ -326,6 +339,7 @@ func mistakesEmail(all []pay.Mistake) email {
 	if more := len(all) - len(lines); more > 0 {
 		lines = append(lines, fmt.Sprintf("and %d more", more))
 	}
-	e.Body = []letter.Span{{Text: strings.Join(lines, "\n")}}
-	return e
+	return listed("Something to mend in Stripe",
+		"The plans and extras that are set up in Stripe couldn't be taken over. What is sold stays as it was until this is mended there.",
+		"", lines, `"formward plan check" says at once whether it is right.`)
 }

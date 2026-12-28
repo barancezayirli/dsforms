@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
@@ -89,6 +90,154 @@ func TestWhatIsTheTestsOwnKeepsItsConnections(t *testing.T) {
 			}
 		}); n != 3 {
 			t.Errorf("after it %d queries are counted, want 3", n)
+		}
+	}
+}
+
+// TestWhatIsWatchedWithinTheTestsOwnIsRefused: there each query opens a connection again, and around it they
+// are kept as before.
+func TestWhatIsWatchedWithinTheTestsOwnIsRefused(t *testing.T) {
+	t.Parallel()
+	db, do := asks(t)
+	q := Watch(t, db)
+	refusesAll := func(when string) {
+		t.Helper()
+		if n := q.During(func(int) bool { return true }, func() {
+			if answered := do(); slices.Contains(answered, true) {
+				t.Errorf("%s of three queries that are refused these were answered: %v", when, answered)
+			}
+		}); n != 3 {
+			t.Errorf("%s %d queries are counted, want 3", when, n)
+		}
+	}
+	q.Unwatched(func() {
+		for range 2 {
+			do()
+			q.Watched(func() { refusesAll("within it") })
+			do()
+			before := db.Stats().MaxIdleClosed
+			if n := q.During(func(int) bool { return true }, func() {
+				if answered := do(); slices.Contains(answered, false) {
+					t.Errorf("around it these were answered: %v, want all", answered)
+				}
+			}); n != 0 || db.Stats().MaxIdleClosed != before {
+				t.Errorf("around it %d queries are counted and %d connections closed, want none", n, db.Stats().MaxIdleClosed-before)
+			}
+		}
+	})
+	refusesAll("after all")
+}
+
+// TestEachQueryIsRefusedOnceWhateverComesBeside: a note of the background comes first one time and last another, so to refuse
+// the first, the second and so on would leave one out and refuse another twice.
+func TestEachQueryIsRefusedOnceWhateverComesBeside(t *testing.T) {
+	t.Parallel()
+	db, do := asks(t)
+	q := Watch(t, db)
+	work := new(underway.Work)
+	times, was := 0, map[string]int{}
+	request := func() {
+		note := func() {
+			var one bool
+			work.Go("a note", func() { one = db.QueryRow("SELECT 1").Scan(new(int)) == nil })
+			if left := work.Wait(t.Context()); len(left) > 0 {
+				t.Fatal(left)
+			}
+			if !one {
+				was["the note"]++
+			}
+		}
+		times++
+		if times%2 == 0 {
+			note()
+		}
+		for i, answered := range append(do(), do()...) { // each line asks twice
+			if !answered {
+				was[fmt.Sprint("its own ", i)]++
+			}
+		}
+		if times%2 == 1 {
+			note()
+		}
+	}
+	refused := map[string]bool{}
+	for q.WithoutAnother(refused, request) {
+		if times > 7 {
+			t.Fatalf("it goes on after %v", slices.Sorted(maps.Keys(refused)))
+		}
+	}
+	if want := map[string]int{"the note": 1, "its own 0": 1, "its own 1": 1, "its own 2": 1, "its own 3": 1, "its own 4": 1, "its own 5": 1}; !maps.Equal(was, want) || times != 8 || len(refused) != 7 {
+		t.Errorf("in %d times it refuses %v, known as %d; want each of 7 once, and a last time none", times, was, len(refused))
+	}
+}
+
+// TestAProcessCanHaveOneCache, and what was kept still tells that something was written, and goes back.
+func TestAProcessCanHaveOneCache(t *testing.T) {
+	t.Parallel()
+	if !ownprocess.Is(t) { // it is for a whole process
+		return
+	}
+	// The reader looks at what another connection wrote and may still take back, which only one in the same cache can.
+	sees := func(path string) bool {
+		t.Helper()
+		db, err := sql.Open("sqlite", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { db.Close() })
+		if _, err := db.Exec("PRAGMA journal_mode = WAL; CREATE TABLE a (n INTEGER)"); err != nil {
+			t.Fatal(err)
+		}
+		reader, err := db.Conn(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer reader.Close()
+		if _, err := reader.ExecContext(t.Context(), "PRAGMA read_uncommitted = 1"); err != nil {
+			t.Fatal(err)
+		}
+		tx, err := db.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		if _, err := tx.Exec("INSERT INTO a VALUES (1)"); err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		if err := reader.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM a").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n == 1
+	}
+	if sees(filepath.Join(t.TempDir(), "before.db")) {
+		t.Fatal("connections share a cache before it is asked for, so this tests nothing")
+	}
+	OneCache()
+	if !sees(filepath.Join(t.TempDir(), "after.db")) {
+		t.Error("two connections have a cache each")
+	}
+	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "kept.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	exec := func(query string) {
+		t.Helper()
+		if _, err := db.Exec(query); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	exec("PRAGMA journal_mode = WAL; CREATE TABLE a (n INTEGER); INSERT INTO a VALUES (1)")
+	k := Keep(t, db)
+	for range 2 {
+		exec("INSERT INTO a VALUES (2)")
+		if now := k.Changed(); now != "+ a 2\n" {
+			t.Errorf("a row was written, and it says %q changed", now)
+		}
+		k.Back()
+		if now := k.Changed(); now != "" {
+			t.Errorf("gone back, it still says %q", now)
 		}
 	}
 }

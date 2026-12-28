@@ -131,6 +131,25 @@ func TestWhatIsNotedBeginsWithTheDay(t *testing.T) { // PAY-R14, design E9, E22
 			if got := gives(pay.Stands(subscription(less), asked)); got != want[0] {
 				t.Errorf("design E22 with less noted for %s, asked at %v, it gives %q, want %q", what, asked, got, want[0])
 			}
+			// What is written down says the same, and that a month is just beginning while Stripe has yet to turn it.
+			kept := want[0]
+			if !asked.Before(turn) && asked.Before(theirs) {
+				kept = "small, from " + first + " 00:00:00 small"
+			}
+			for state, change := range map[string]func(*pay.Subscription){"paid": func(*pay.Subscription) {}, "late": func(s *pay.Subscription) { s.State = pay.Late }} {
+				if got := gives(pay.StandsDue(subscription(less, change), asked)); got != kept {
+					t.Errorf("design E22 with less noted for %s, %s and asked at %v, what is kept is %q, want %q", what, state, asked, got, kept)
+				}
+			}
+			// Stripe can be away from then on: the copy alone turns with the day.
+			for noted, tc := range map[string]struct {
+				change func(*pay.Subscription)
+				gives  string
+			}{"less": {less, "small"}, "an end": {ends, ""}} {
+				if got := gives(pay.StandsDue(subscription(tc.change), asked).At(turn.AddDate(0, 0, 3))); got != tc.gives {
+					t.Errorf("design E22 with %s noted for %s, asked at %v and never again, the 4th has %q, want %q", noted, what, asked, got, tc.gives)
+				}
+			}
 			got := pay.Stands(subscription(ends), asked)
 			if gives(got) != want[1] || (got.State == pay.Ended) != !asked.Before(turn) {
 				t.Errorf("design E22 with an end noted for %s, asked at %v, it stands as %v and gives %q, want %q", what, asked, got.State, gives(got), want[1])
@@ -160,5 +179,38 @@ func TestAnEndOnAnotherDayKeepsItsTime(t *testing.T) { // PAY-AC30, design E25
 	over := func(s *pay.Subscription) { s.State = pay.Ended; both(s) }
 	if got := gives(pay.Stands(subscription(over), at("2027-03-20 12:00:00"))); got != "" {
 		t.Errorf("design E25 once it has ended it gives %q, want nothing", got)
+	}
+}
+
+// TestWhatGoesOnByItself: something is paid, and nobody has chosen that all of it ends. The last choice counts, whatever
+// Stripe has noted until then.
+func TestWhatGoesOnByItself(t *testing.T) { // PAY-R12, design E9, E11, E25, E30, E34
+	t.Parallel()
+	april := at("2027-04-01 00:00:00")
+	has := []pay.Price{monthly("big", 3300)}
+	paid := pay.Standing{State: pay.Active, Prices: has}
+	ends, less := paid, paid
+	ends.NextAt, less.NextAt, less.Next = april, april, []pay.Price{monthly("small", 1100)}
+	change := func(s pay.Standing, do func(s *pay.Standing)) pay.Standing { do(&s); return s }
+	chose := func(what pay.Choice) func(*pay.Standing) { return func(s *pay.Standing) { s.Chosen = what } }
+	for what, tc := range map[string]struct {
+		s  pay.Standing
+		is bool
+	}{
+		"paid": {paid, true},
+		"a payment is missing, within the two weeks": {change(paid, func(s *pay.Standing) { s.State, s.Failed = pay.Late, at("2027-03-01 11:00:00") }), true},
+		"a smaller plan is noted":                    {less, true},
+		"the end is noted":                           {ends, false},
+		"the end was chosen, and nothing is noted":   {change(paid, chose(pay.ChoseToEnd)), false},
+		"the end was chosen over a smaller plan":     {change(less, chose(pay.ChoseToEnd)), false},
+		"it was kept, and the end is still noted":    {change(ends, chose(pay.ChoseToGoOn)), true},
+		"it was kept, and it has ended all the same": {change(paid, func(s *pay.Standing) { s.State, s.Chosen = pay.Ended, pay.ChoseToGoOn }), false},
+		"it was kept, and there is nothing in it":    {pay.Standing{State: pay.Active, Chosen: pay.ChoseToGoOn}, false},
+		"it has ended":          {change(paid, func(s *pay.Standing) { s.State = pay.Ended }), false},
+		"nothing was ever paid": {pay.Standing{}, false},
+	} {
+		if got := tc.s.GoesOn(); got != tc.is {
+			t.Errorf("design E30 %s: it goes on is %v, want %v", what, got, tc.is)
+		}
 	}
 }

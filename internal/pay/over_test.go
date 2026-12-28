@@ -33,3 +33,26 @@ func TestOverIsAnEndThatIsThereWithNothingAfterIt(t *testing.T) { // PAY-AC7, PA
 		}
 	}
 }
+
+// TestAStandingTurnsByTheClockAlone: what was noted begins at its moment, with nobody who wrote anything since.
+func TestAStandingTurnsByTheClockAlone(t *testing.T) { // PAY-R14, design E9, E22
+	t.Parallel()
+	first := at("2027-04-01 00:00:00")
+	paid := pay.Standing{State: pay.Active, Prices: []pay.Price{big, mail}}
+	less, ends := paid, paid
+	less.Next, less.NextAt, ends.NextAt = []pay.Price{small}, first, first
+	for what, tc := range map[string]struct {
+		s             pay.Standing
+		before, after string
+	}{
+		"nothing is noted":        {paid, "big mail", "big mail"},
+		"a smaller plan is noted": {less, "big mail, from 2027-04-01 00:00:00 small", "small"},
+		"the end is noted":        {ends, "big mail, from 2027-04-01 00:00:00 ", ""},
+	} {
+		for now, want := range map[time.Time]string{first.Add(-time.Second): tc.before, first: tc.after, first.AddDate(0, 1, 0): tc.after} {
+			if got := gives(tc.s.At(now)); got != want {
+				t.Errorf("design E22 where %s it has %q at %v, want %q", what, got, now, want)
+			}
+		}
+	}
+}

@@ -21,6 +21,7 @@
   <div class="col-main stack">
     <div class="card">
       <span class="card-title">What you use</span>
+      <p class="card-meta">{{.Again}}</p>
       <div class="signals usage">
         {{range .Rows}}
         <div>
@@ -29,7 +30,6 @@
             {{if .Over}}<strong class="nowrap">{{.Says}}</strong>{{else}}<span class="muted">{{.Says}}</span>{{end}}
           </div>
           {{if .Known}}<div class="meter {{if .Over}}meter-over{{end}}"><i style="width:{{.Percent}}%"></i></div>{{end}}
-          {{with .Note}}<p class="card-meta">{{.}}</p>{{end}}
         </div>
         {{end}}
       </div>
@@ -46,9 +46,13 @@
     <div class="card">
       <span class="card-title">{{.Has}}</span>
       {{template "plan-has" .Lines}}
-      {{if .Sells}}<div class="cluster"><a class="btn btn-primary" href="{{$.Root}}/admin/plan/choose">{{if .Paid}}Change plan{{else}}{{.SeePlans}}{{end}}</a></div>
-      {{else if .Mail}}<div class="cluster"><a class="btn btn-primary" href="{{.Mail}}">{{.AskUs}}</a></div>{{end}}
-      {{with .Billing}}<div class="cluster"><a class="btn btn-quiet" href="{{.}}">Payment and invoices</a></div>{{end}}
+      {{if or .Sells .Mail .Billing}}
+      <div class="cluster">
+        {{if .Sells}}<a class="btn btn-primary" href="{{$.Root}}/admin/plan/choose">{{if .Paid}}Change plan{{else}}{{.SeePlans}}{{end}}</a>
+        {{else if .Mail}}<a class="btn btn-primary" href="{{.Mail}}">{{.AskUs}}</a>{{end}}
+        {{with .Billing}}<a class="btn btn-secondary" href="{{.}}">Payment and invoices</a>{{end}}
+      </div>
+      {{end}}
       {{with .Whom}}<p class="muted">{{range .}}{{if .Strong}}<strong dir="auto">{{breakable .Text}}</strong>{{else}}{{breakable .Text}}{{end}}{{end}}</p>{{end}}
     </div>
   </div>

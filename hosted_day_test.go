@@ -37,7 +37,7 @@ func (s *story) add(when string, answers ...answer) {
 // own, and fails at the first answer that is another.
 func oneStory(t *testing.T, item string, tell func(h *hosted, box *postbox.Box, s *story)) {
 	t.Helper()
-	var both [2]*story
+	both := make([]*story, 2)
 	for n, email := range []string{known, unknown} {
 		h, box := withMail(t)
 		both[n] = &story{email: email}

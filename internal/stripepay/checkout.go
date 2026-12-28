@@ -168,7 +168,9 @@ func (c *Client) Checkout(ctx context.Context, key string, order pay.Order) (pay
 		})
 	})
 	if err != nil {
-		return pay.Page{}, sale(selling, failed(ctx, "opening the payment page", err))
+		// There is no subscription yet in which anything could hold.
+		_, out := sale(selling, failed(ctx, "opening the payment page", err), func() (bool, error) { return false, nil })
+		return pay.Page{}, out
 	}
 	if found.ID == "" || found.URL == "" {
 		return pay.Page{}, failed(ctx, "opening the payment page", errUnsure)

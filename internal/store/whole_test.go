@@ -45,6 +45,11 @@ func full(t *testing.T) *box {
 	}
 	b.must2("UPDATE broadcasts SET created_at = '2027-03-11 10:00:00' WHERE id = 'b1'")
 	b.must2("UPDATE broadcasts SET created_at = '2027-03-11 09:00:00' WHERE id = 'b2'")
+	// Each has a time of its own, whatever second it is made in, and the newest comes first.
+	for _, table := range []string{"forms", "waitlists"} {
+		b.must2("UPDATE " + table + " SET created_at = '2027-03-10 09:00:00' WHERE id IN ('f1', 'w1')")
+		b.must2("UPDATE " + table + " SET created_at = '2027-03-10 10:00:00' WHERE id IN ('f2', 'w2')")
+	}
 	var one string
 	b.must(b.DB().QueryRow("SELECT id FROM deliveries WHERE broadcast_id = 'b1' AND email LIKE '%-p1@%'").Scan(&one))
 	b.must(b.MarkDeliveryFailed(one, "550 no such mailbox", 1))
@@ -147,8 +152,8 @@ func tells(w *Whole) map[string]func() (string, error) {
 // inFull is what full holds, by the rules of PAY-AC34: of what waits there is the number alone,
 // and of a held one that can't be read; a position counts those who wait before it.
 var inFull = map[string]string{
-	"the forms":                       "Form f1, Form f2",
-	"the waitlists":                   "List w1, List w2",
+	"the forms":                       "Form f2, Form f1",
+	"the waitlists":                   "List w2, List w1",
 	"the rules":                       "block spam.example",
 	"what is left out":                "1 messages, 1 sign-ups, 1 held",
 	"the messages":                    "m0 " + visitor + " 12:02:00, m2 " + visitor + " 12:02:00, m1 " + visitor + " 12:01:00",

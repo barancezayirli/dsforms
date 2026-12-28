@@ -262,6 +262,10 @@ test('PAY-AC13: a page that waits asks again where there is no answer, and is lo
       };
     }, refused);
     await page.route(plan, (route) => route.fulfill({ status: refused, contentType: 'text/html', body: `<main>Refused with ${refused}</main>` }));
+    // Once every five seconds, however long the answer is trouble: an organization's pages ask Stripe only so often.
+    await page.clock.runFor(14_000);
+    const asked = await page.evaluate(() => (window as unknown as { asked: number }).asked);
+    expect([1, 2], `it asked ${asked} times in 14 seconds`).toContain(asked);
     // It goes on asking and the page stays, until it is refused: then whoever waits reads what is so.
     await expect.poll(async () => {
       await page.clock.runFor(5_000);

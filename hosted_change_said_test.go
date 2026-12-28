@@ -257,12 +257,12 @@ func TestWhatStripeWillNotTakeIsSaid(t *testing.T) { // PAY-AC14, PAY-R16, desig
 	}
 }
 
-// TestWhatWasThereBeforeCanNotBePutBack after a bigger plan that the bank refused. Whoever runs the
-// service is told once. What Stripe refused for good is tried again at night, and every five minutes in
-// the last twelve hours before the month turns, until it is noted. What the owner chooses is asked at once.
-func TestWhatWasThereBeforeCanNotBePutBack(t *testing.T) { // PAY-AC14, PAY-R16, design E30, phase 3 M3, N1
+// TestWhatWasNotedCanNotBeReplacedAfterAPurchase: they have what they bought, and no page speaks of the older note. Whoever
+// runs the service is told once. What Stripe refused for good is tried again at night, and every five minutes in the last
+// twelve hours before the month turns, until the note is gone. What the owner chooses is asked at once.
+func TestWhatWasNotedCanNotBeReplacedAfterAPurchase(t *testing.T) { // PAY-AC14, PAY-R16, design E7, E30, phase 3 M3, N1, Q7
 	t.Parallel()
-	const wished = "Big; then Small"
+	const still, wished = "Huge; then Small", "Huge"
 	for what, one := range map[string]struct {
 		// does has Stripe take it, and leaves the program when it is there.
 		does func(c *counter, v *visitor, w *tillThat)
@@ -279,10 +279,10 @@ func TestWhatWasThereBeforeCanNotBePutBack(t *testing.T) { // PAY-AC14, PAY-R16,
 			for c.now().Add(10 * time.Minute).Before(night) {
 				c.passes(10 * time.Minute)
 				c.takesOver()
-				c.is("design E30 until the night Stripe has", c.saidThere(), "Big")
+				c.is("design E30 until the night Stripe has", c.saidThere(), still)
 				page := mainOf(plainly(v.at("/plan")))
-				page.saysAll(c.t, "design E30 until the night", "is on the Big plan.", "Until March 31 you keep the Big plan. From April 1 it is the Small plan.")
-				page.saysNone(c.t, "design E30 until the night", "$33", "Huge", couldNotBe, "went wrong")
+				page.saysAll(c.t, "design E30 until the night", "is on the Huge plan.")
+				page.saysNone(c.t, "design E30 until the night", "ntil March 31", "From April 1", couldNotBe, "went wrong")
 			}
 			if after := c.billed(); !slices.Equal(after, before) {
 				c.t.Errorf("design E30 until the night there were paid %v, want %v", after, before)
@@ -302,7 +302,7 @@ func TestWhatWasThereBeforeCanNotBePutBack(t *testing.T) { // PAY-AC14, PAY-R16,
 			}
 			c.itIs(kept.PaidUntil.Add(-11 * time.Hour))
 			c.takesOver()
-			c.is("phase 3 N1 as long as it is refused Stripe has", c.saidThere(), "Big")
+			c.is("phase 3 N1 as long as it is refused Stripe has", c.saidThere(), still)
 			mends(w)
 			for range 5 {
 				c.passes(time.Minute)
@@ -313,18 +313,19 @@ func TestWhatWasThereBeforeCanNotBePutBack(t *testing.T) { // PAY-AC14, PAY-R16,
 			mends(w)
 			path, form := c.downOn(v, c.opensPay(v, "start"))
 			v.lands(c.notToStripe("design E30", v.post(path, form)))
-		}, "Big; then nothing", 24 * time.Hour},
+		}, "Huge; then nothing", 24 * time.Hour},
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
 			c := aPayerWithMail(t, midMarch(), "big")
 			c.sellsHuge()
 			c.notes("small")
-			c.picks(stripetest.Refused)
 			w := c.asksBy(&tillThat{notes: pay.ErrRequest})
 			ada := c.owner()
 			o := c.offers(ada, "huge")
-			plainly(ada.lands(c.notToStripe("design E8", ada.post(o.path, o.form)))).claimsBut(t, "design E8", bankSaidNo)
+			mainOf(plainly(ada.lands(c.notToStripe("design E7", ada.post(o.path, o.form))))).saysNone(t, "design E7 bought", couldNotBe, "went wrong")
+			c.is("PAY-AC13 bought, Stripe has", c.saidThere(), still)
+			c.asksBy(w) // which ends the minute of real time in which it is asked for beside the page
 			for n := range 4 {
 				c.passes(time.Hour)
 				c.takesOver()
@@ -338,6 +339,7 @@ func TestWhatWasThereBeforeCanNotBePutBack(t *testing.T) { // PAY-AC14, PAY-R16,
 			if len(all) != 1 {
 				t.Fatalf("PAY-R16 whoever runs the service has %d emails, want one", len(all))
 			}
+			c.is("PAY-R16 the email is", all[0].Open(t).Subject, "What was noted could not be replaced")
 			says := all[0].Open(t).Text
 			if !strings.Contains(says, c.acme) && !strings.Contains(says, "Acme zz-acme") {
 				t.Errorf("PAY-R16 the email doesn't say which organization it is: %s", says)
@@ -357,6 +359,34 @@ func TestWhatWasThereBeforeCanNotBePutBack(t *testing.T) { // PAY-AC14, PAY-R16,
 			}
 		})
 	}
+}
+
+// TestARefusedCardTakesNothingAway: what was noted before stays all the while, so where Stripe would note nothing nobody
+// has to put it back, and nobody is told of it.
+func TestARefusedCardTakesNothingAway(t *testing.T) { // PAY-AC14, PAY-R16, design E8, E30, Q7
+	t.Parallel()
+	c := aPayerWithMail(t, midMarch(), "big")
+	c.sellsHuge()
+	c.notes("small")
+	c.picks(stripetest.Refused)
+	w := c.asksBy(&tillThat{notes: pay.ErrRequest})
+	ada := c.owner()
+	o := c.offers(ada, "huge")
+	plainly(ada.lands(c.notToStripe("design E8", ada.post(o.path, o.form)))).claimsBut(t, "design E8", bankSaidNo)
+	for range 4 {
+		c.is("design E30 Stripe has", c.saidThere(), "Big; then Small")
+		c.passes(time.Hour)
+		c.takesOver()
+		c.behind.Round(t.Context())
+		c.settled()
+	}
+	w.is(func() {
+		if w.asked != 0 {
+			t.Errorf("design E30 Stripe is asked %d times to note something, want none", w.asked)
+		}
+	})
+	c.agrees("design E30 in the end", ada)
+	c.nobodyIsTold("PAY-R16 nothing is left to do")
 }
 
 // mends has such a Stripe take what is to be noted.

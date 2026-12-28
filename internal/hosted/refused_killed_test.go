@@ -41,30 +41,11 @@ func TestKilledAtEachStepOfARefusalTheNoteComesBack(t *testing.T) { // PAY-AC13,
 						b.r.catchesUp()
 						path := choices[one.choice].path(b)
 						form := b.form(ada, path)
-						changing, dead := 0, false
-						way.mu.Lock()
-						way.meets = func(n int) (cut, lost bool) {
-							way.mu.Lock()
-							defer way.mu.Unlock()
-							if dead {
-								return true, false
-							}
-							if strings.HasPrefix(way.came[n-1], "GET ") {
-								return false, false
-							}
-							if changing++; changing != step {
-								return false, false
-							}
-							dead = true
-							return !answerLost, answerLost
-						}
-						way.mu.Unlock()
+						way.dies(step, answerLost, func(request string) bool { return !strings.HasPrefix(request, "GET ") })
 						_ = b.presses1(path, form) // whatever it says as it is killed
 						b.lastsUntilDone()
 						b.r.stops()
-						way.mu.Lock()
-						way.meets = nil
-						way.mu.Unlock()
+						way.from(nil)
 						b.startsAgainAt(b.now().Add(2 * time.Minute))
 						b.lastsUntilDone()
 						b.hearsAll()
@@ -87,5 +68,28 @@ func TestKilledAtEachStepOfARefusalTheNoteComesBack(t *testing.T) { // PAY-AC13,
 				})
 			}
 		}
+	}
+}
+
+// dies is a program that is killed at such a request, before it is sent or before its answer is read. Nothing that it
+// sends after that arrives.
+func (b *between) dies(at int, answerLost bool, counts func(request string) bool) {
+	n, dead := 0, false
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.meets = func(is int) (cut, lost bool) {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if dead {
+			return true, false
+		}
+		if !counts(b.came[is-1]) {
+			return false, false
+		}
+		if n++; n != at {
+			return false, false
+		}
+		dead = true
+		return !answerLost, answerLost
 	}
 }
