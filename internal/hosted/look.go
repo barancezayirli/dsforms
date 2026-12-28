@@ -498,6 +498,12 @@ func (b *Background) endSecond(ctx context.Context, note service.Second, custome
 	return b.payBack(ctx, note, ended, customers)
 }
 
+// movedAway says that a noted subscription names another organization at Stripe by now: it is
+// not to be ended any more, and its note goes.
+func movedAway(note service.Second, s pay.Subscription) bool {
+	return s.Organization != "" && s.Organization != note.Organization
+}
+
 // seconds is what is noted of the second subscriptions of one organization.
 func (b *Background) seconds(organization string) ([]service.Second, error) {
 	all, err := b.o.Main.Seconds()
@@ -527,6 +533,8 @@ func (b *Background) owed(ctx context.Context, organization string) error {
 			switch {
 			case errors.Is(err, pay.ErrMissing):
 				err = b.paidBack(note)
+			case err == nil && movedAway(note, one):
+				err = b.o.Main.NoSecond(note.Subscription)
 			case err == nil && one.State == pay.Ended:
 				err = b.endSecond(ctx, note, nil)
 			}

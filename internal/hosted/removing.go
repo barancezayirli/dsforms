@@ -218,22 +218,8 @@ func (b *Background) endAtStripe(ctx context.Context, one service.Deleted) (othe
 		if slices.Contains(seconds, id) {
 			continue
 		}
-		if err := b.endDeleted(ctx, one.ID, id, kept); err != nil {
-			failed = errors.Join(failed, err)
-			continue
-		}
-		// Noted before any of it goes back, so that a stop loses neither: whoever goes by the note
-		// gives it back and tells of it, as of one that paid for nobody.
-		owed, err := b.takenSince(ctx, one.ID, id)
-		if err != nil {
-			return nil, err
-		}
-		if owed {
-			if err := b.o.Main.NoteSecond(service.Second{Subscription: id, Customer: one.Customer}); err != nil {
-				return nil, err
-			}
-			toTell = true
-		}
+		noted, err := b.endDeleted(ctx, one, id, kept)
+		toTell, failed = toTell || noted, errors.Join(failed, err)
 	}
 	if toTell {
 		b.endForNobody(ctx)
@@ -248,31 +234,53 @@ func (b *Background) endAtStripe(ctx context.Context, one service.Deleted) (othe
 // done about money first: where it was being ended for want of a payment, or all of its month went
 // back, what was paid since goes back too. Its open bill is closed. So does whatever was taken
 // after the deletion. What Stripe doesn't take yet keeps the organization here, and the next start
-// or night goes on with it.
-func (b *Background) endDeleted(ctx context.Context, organization, id string, kept service.Missing) error {
-	since := time.Time{}
+// or night goes on with it. noted says that something is to be told of by a note.
+func (b *Background) endDeleted(ctx context.Context, one service.Deleted, id string, kept service.Missing) (noted bool, err error) {
+	organization, since := one.ID, time.Time{}
 	if kept.Ending && kept.Subscription == id {
 		since = kept.Since
 	} else {
 		sub, err := b.o.Till.Subscription(ctx, id)
 		if errors.Is(err, pay.ErrMissing) {
-			return nil
+			return false, nil
 		}
 		if err != nil {
-			return err
+			return false, err
 		}
 		if month, is := pay.MonthGone(sub, b.now()); is {
 			since = month.At
 			// Noted before anything is ended: the month may be told apart no longer later.
 			if err := b.o.Main.MissingGone(organization, id, since); err != nil {
-				return err
+				return false, err
 			}
 		}
 	}
+	// What goes back for a month that had gone back takes what was taken after the deletion with
+	// it, so that is noted first.
 	if !since.IsZero() {
-		return b.giveBackLate(ctx, organization, service.Missing{Subscription: id, Since: since})
+		if noted, err = b.noteTaken(ctx, one, id); err != nil {
+			return noted, err
+		}
+		return noted, b.giveBackLate(ctx, organization, service.Missing{Subscription: id, Since: since})
 	}
-	return b.endSubscription(ctx, "delete-"+organization, organization, id)
+	if err := b.endSubscription(ctx, "delete-"+organization, organization, id); err != nil {
+		return false, err
+	}
+	return b.noteTaken(ctx, one, id)
+}
+
+// noteTaken notes a subscription for which something is still to go back that was taken after the
+// deletion. It is noted before any of it goes back, so that a stop loses neither: whoever goes by
+// the note gives it back and tells of it, as of one that paid for nobody.
+func (b *Background) noteTaken(ctx context.Context, one service.Deleted, id string) (bool, error) {
+	owed, err := b.takenSince(ctx, one.ID, id)
+	if err != nil || !owed {
+		return false, err
+	}
+	if err := b.o.Main.NoteSecond(service.Second{Subscription: id, Customer: one.Customer}); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // ofDeleted reads an ended subscription of a deleted organization, "" where Stripe is to say
@@ -351,6 +359,17 @@ func (b *Background) endSeconds(ctx context.Context, one service.Deleted) (ids [
 	var failed []error
 	for _, note := range noted {
 		ids = append(ids, note.Subscription) // also where it fails: it is this one's to end
+		if !note.PaidBack {
+			s, err := b.o.Till.Subscription(ctx, note.Subscription)
+			if err != nil && !errors.Is(err, pay.ErrMissing) {
+				failed = append(failed, err)
+				continue
+			}
+			if err == nil && movedAway(note, s) {
+				failed = append(failed, b.o.Main.NoSecond(note.Subscription))
+				continue
+			}
+		}
 		// Ended first, so that nothing is taken for it after what was taken has gone back. And what
 		// was taken after the deletion goes back before its email, which is the one that tells.
 		err := b.endSubscription(ctx, "second/"+note.Subscription, one.ID, note.Subscription)

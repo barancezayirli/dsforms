@@ -154,7 +154,7 @@ const (
 const byHandOwed = "owed by hand/"
 
 // leaveToRunner notes that Stripe refuses something for good, so that whoever runs the service is told
-// once for a subscription. The note comes first and the email is owed: with the mail server away
+// once of each such thing of a subscription. The note comes first and the email is owed: with the mail server away
 // nothing of it is asked of Stripe again.
 func (b *Background) leaveToRunner(organization, subscription, what string) error {
 	note := strings.Join([]string{byHandOwed + subscription, organization, what}, "\n")
@@ -183,7 +183,7 @@ func (b *Background) tellByHand() {
 			b.say("the emails about what Stripe refuses", "", err)
 			return
 		}
-		if !b.once("refused/"+subscription, func() bool {
+		if !b.once("refused/"+subscription+"/"+what, func() bool {
 			return b.toRunner("the email about what Stripe refuses", refusedEmail(o.Name, organization, what))
 		}) {
 			return
