@@ -10,6 +10,10 @@ import (
 )
 
 // What a call to Stripe ends with when it doesn't end well.
+// After begins the key of a customer that takes the place of one that was deleted at Stripe,
+// whose id follows it.
+const After = "after/"
+
 var (
 	// ErrAway is Stripe that can't be reached, takes too long, or answers what can't be read.
 	// It says nothing about what was asked: not that it is paid, nor that it isn't there.

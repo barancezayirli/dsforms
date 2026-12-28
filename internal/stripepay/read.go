@@ -233,7 +233,7 @@ func (c *Client) lines(ctx context.Context, i *stripe.Invoice) ([]*stripe.Invoic
 // charged are the ids of the prices that an invoice asks money for, those that it credits, which
 // are what was left, and the days that what is asked for is for. Of a month's own invoice it is
 // its own lines alone, not what was carried over from before, and sum is what they ask for with
-// the tax that comes on top.
+// the tax that comes on top, and less the discounts.
 func (c *Client) charged(ctx context.Context, i *stripe.Invoice) (ids, left []string, sum int64, from, until time.Time, err error) {
 	month := i.BillingReason != stripe.InvoiceBillingReasonSubscriptionUpdate
 	lines, err := c.lines(ctx, i)
@@ -258,6 +258,10 @@ func (c *Client) charged(ctx context.Context, i *stripe.Invoice) (ids, left []st
 			ids = append(ids, price)
 		}
 		sum += line.Amount
+		// What a discount takes off is not asked for, so no credit paid it.
+		for _, off := range line.DiscountAmounts {
+			sum -= off.Amount
+		}
 		for _, tax := range line.Taxes {
 			if tax.TaxBehavior == stripe.InvoiceLineItemTaxTaxBehaviorExclusive {
 				sum += tax.Amount

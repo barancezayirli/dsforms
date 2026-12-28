@@ -238,6 +238,9 @@ func (b *Background) takeOver(ctx context.Context, anyway bool) error {
 		if err := b.o.Main.TakeCatalogue(list); err != nil {
 			return err
 		}
+		if mistakes, err = b.o.Main.Turned(list); err != nil {
+			return err
+		}
 	}
 	untold, err := b.o.Main.KeepMistakes(mistakes)
 	if err != nil {

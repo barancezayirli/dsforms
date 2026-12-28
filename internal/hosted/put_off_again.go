@@ -1,0 +1,52 @@
+package hosted
+
+import (
+	"time"
+
+	"github.com/barancezayirli/formward/internal/pay"
+	"github.com/barancezayirli/formward/internal/service"
+)
+
+// What can't be finished yet is not asked of Stripe at every round: it is put off, by gaps that
+// grow. What is chosen anew is due at once, and news of a customer has it looked at all the same.
+
+var tryGaps = []time.Duration{45 * time.Second, 2 * time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour}
+
+const (
+	// refusedAfter is the gap of what Stripe refuses for good: once a night is enough.
+	refusedAfter = 24 * time.Hour
+	// stillOnItsWay is how long a bigger plan can be on its way to Stripe unanswered. Before it
+	// is over, one that Stripe doesn't show was not "never asked".
+	stillOnItsWay = time.Minute
+)
+
+// dueAgain is when something that has been tried so often is tried again.
+func (b *Background) dueAgain(tried int, forGood bool) time.Time {
+	if forGood {
+		return b.now().Add(refusedAfter)
+	}
+	return b.now().Add(tryGaps[min(tried, len(tryGaps)-1)])
+}
+
+// putOffChange sets when a change that is still there is due again. A moment from which on more
+// can be done of it is not slept through.
+func (b *Background) putOffChange(organization string, change service.PaidChange, forGood bool) error {
+	chosen, tried, err := b.o.Main.ChangeTried(organization, change.Key)
+	if err != nil {
+		return err
+	}
+	due, now := b.dueAgain(tried, forGood), b.now()
+	moments := []time.Time{change.Until}
+	if !change.Turn.IsZero() {
+		moments = append(moments, pay.MonthBegins(change.Turn), change.Turn)
+	}
+	if change.Kind == service.ChangeMore {
+		moments = append(moments, chosen.Add(stillOnItsWay))
+	}
+	for _, at := range moments {
+		if at.After(now) && at.Before(due) {
+			due = at
+		}
+	}
+	return b.o.Main.PutOffChange(organization, change.Key, due)
+}

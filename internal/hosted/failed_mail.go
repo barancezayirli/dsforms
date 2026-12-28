@@ -177,6 +177,9 @@ const (
 	theGiven  = "given" // not refused: the note is of givenEmail, and this is its what too
 )
 
+// notesKept is how long a note of a warning or of an email of a payment is kept.
+const notesKept = 400 * 24 * time.Hour
+
 // byHandOwed begins the note of an email that whoever runs the service is still to have.
 const byHandOwed = "owed by hand/"
 

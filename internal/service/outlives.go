@@ -1,6 +1,7 @@
 package service
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -19,8 +20,11 @@ import (
 type Second struct {
 	Subscription, Customer, Organization string
 	At                                   time.Time // when it was noted first
-	PaidBack, Told                       bool
-	Back                                 pay.Money // what came back, where PaidBack
+	// Tried is how often it couldn't be finished, and Due when it is asked of Stripe again.
+	Tried          int
+	Due            time.Time
+	PaidBack, Told bool
+	Back           pay.Money // what came back, where PaidBack
 	// Owed is what is to be back of each invoice, nil while that isn't worked out.
 	Owed map[string]pay.Money
 }
@@ -57,17 +61,24 @@ func (m *Main) NoteSecond(s Second) error {
 func (m *Main) Seconds() ([]Second, error) {
 	out, err := dbconn.All(m.db, func(sc dbconn.RowScanner) (s Second, err error) {
 		var owed string
-		err = sc.Scan(&s.Subscription, &s.Customer, &s.Organization, &s.At, &s.PaidBack, &s.Told, &s.Back.Amount, &s.Back.Currency, &owed)
+		var due int64
+		err = sc.Scan(&s.Subscription, &s.Customer, &s.Organization, &s.At, &s.PaidBack, &s.Told, &s.Back.Amount, &s.Back.Currency, &owed, &s.Tried, &due)
+		s.Due = fromNanos(due)
 		if err == nil && owed != "" {
 			err = json.Unmarshal([]byte(owed), &s.Owed)
 		}
 		return s, err
-	}, "SELECT subscription, customer, organization, noted_at, paid_back, told, back_cents, back_currency, owed FROM second_subscriptions "+
+	}, "SELECT subscription, customer, organization, noted_at, paid_back, told, back_cents, back_currency, owed, tried, due FROM second_subscriptions "+
 		"WHERE paid_back = 0 OR told = 0 ORDER BY noted_at, rowid LIMIT ?", mostNews)
 	if err != nil {
 		return nil, fmt.Errorf("list the second subscriptions: %w", err)
 	}
 	return out, nil
+}
+
+// PutOffSecond notes that nothing more could be done for one, which is due again at due.
+func (m *Main) PutOffSecond(subscription string, due time.Time) error {
+	return m.ofSecond("UPDATE second_subscriptions SET tried = tried + 1, due = ? WHERE subscription = ? AND paid_back = 0", inNanos(due), subscription)
 }
 
 // SecondPaidBack says that it is ended and nothing is left to give back, and what came back in all:
@@ -135,6 +146,23 @@ func (m *Main) WarningsFrom(prefix string) ([]string, error) {
 // mostWarnings bounds what one reading of them holds: there is one for each kind of trouble, and
 // one for each organization that is unknown.
 const mostWarnings = 10000
+
+// DropOldNotes forgets what was noted before then of warnings that were told and of emails of
+// payments that are done with. A warning whose note begins with owed is still to be told.
+func (m *Main) DropOldNotes(before time.Time, owed string) error {
+	err := m.write(func(tx *sql.Tx) error {
+		if _, err := tx.Exec("DELETE FROM stripe_warnings WHERE told_at < ? AND substr(trouble, 1, length(?)) <> ?",
+			dbconn.Timestamp(before), owed, owed); err != nil {
+			return err
+		}
+		_, err := tx.Exec("DELETE FROM payment_emails WHERE since < ? AND settled = 1", inNanos(before))
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("drop old notes: %w", err)
+	}
+	return nil
+}
 
 // NoteWarned says that they were told, and WarningOver that the trouble is over.
 func (m *Main) NoteWarned(trouble string) error {

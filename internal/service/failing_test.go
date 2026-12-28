@@ -193,6 +193,8 @@ func reading() map[string]dbfail.Method[*filled] {
 		"Checkout":            func(f *filled) error { return second(f.Checkout(f.id)) },
 		"OnSale":              func(f *filled) error { return third(f.OnSale()) },
 		"PaidChange":          func(f *filled) error { return second(f.PaidChange(f.id)) },
+		"ChangeTried":         func(f *filled) error { _, _, err := f.ChangeTried(f.id, "made-up"); return err },
+		"Turned":              func(f *filled) error { return second(f.Turned(catalogue())) },
 		"ChangesDue":          func(f *filled) error { return second(f.ChangesDue(noon)) },
 		"Extras":              func(f *filled) error { return second(f.Extras()) },
 		"ThenInForce":         func(f *filled) error { return second(f.ThenInForce(f.id, big, nil, noon)) },
@@ -331,6 +333,9 @@ func writing() map[string]dbfail.Method[*filled] {
 			return f.Settle(f.id, s)
 		},
 		"TakeCatalogue": func(f *filled) error { return f.TakeCatalogue(catalogue()) },
+		"PutOffChange":  func(f *filled) error { return f.PutOffChange(f.id, "key-1", noon) },
+		"PutOffSecond":  func(f *filled) error { return f.PutOffSecond("sub_1", noon) },
+		"DropOldNotes":  func(f *filled) error { return f.DropOldNotes(noon.AddDate(10, 0, 0), "owed/") },
 		"NoteSecond": func(f *filled) error {
 			return f.NoteSecond(service.Second{Subscription: "sub_2", Customer: "cus_1", Organization: f.id})
 		},

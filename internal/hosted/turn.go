@@ -51,7 +51,7 @@ func (o *Organization) justBeginning(ctx context.Context, standing pay.Standing)
 		log.Printf("organization %s: whether its month is just beginning: %v", o.ID, err)
 		return !standing.NextAt.IsZero()
 	}
-	return !sub.EndsAt.IsZero() || !sub.NextAt.IsZero()
+	return notedAt(sub) != nil
 }
 
 // pending says that something that was chosen is still to be asked of Stripe.

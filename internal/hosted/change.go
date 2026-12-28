@@ -93,7 +93,8 @@ func (o *Organization) terms() (t terms, err error) {
 			t.extras = append(t.extras, bought{extras[i], one})
 		}
 	}
-	if !t.standing.NextAt.IsZero() {
+	// An end that was noted by hand for a later month isn't this one's.
+	if later := len(t.standing.Next) == 0 && t.standing.NextAt.After(t.standing.PaidUntil); !later && !t.standing.NextAt.IsZero() {
 		t.stripes = append([]pay.Price{}, t.standing.Next...)
 	}
 	t.note = wished(t.change, t.stripes)
@@ -292,10 +293,24 @@ func (b *Background) finish(ctx context.Context, organization string, taken *[]s
 			continue
 		}
 		did, err := b.finishOne(ctx, organization, kept, change, taken)
+		forGood := refused(err) || errors.Is(err, errForGood)
+		if errors.Is(err, errForGood) || errors.Is(err, errWaits) {
+			err = nil
+		}
+		if ctx.Err() == nil {
+			err = errors.Join(err, b.putOffChange(organization, change, forGood))
+		}
 		wrote, failed = wrote || did, append(failed, err)
 	}
 	return wrote, errors.Join(failed...)
 }
+
+var (
+	// errWaits is of a change of which nothing can be done until something happens at Stripe.
+	errWaits = errors.New("it waits for Stripe")
+	// errForGood is of one of which Stripe refuses what is left.
+	errForGood = errors.New("Stripe refuses it")
+)
 
 // finishOne is finish for one of them.
 func (b *Background) finishOne(ctx context.Context, organization string, kept pay.Standing, change service.PaidChange, taken *[]string) (wrote bool, err error) {
@@ -332,6 +347,9 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 		return over()
 	case service.ChangeBack:
 		change, sub, err = b.putBack(ctx, organization, change, sub)
+		if errors.Is(err, errWaits) {
+			return false, err
+		}
 		if err != nil || change.Kind != service.ChangeLess {
 			return err == nil, err
 		}
@@ -379,6 +397,14 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 					return false, b.o.Main.KeepPaidChange(organization, change)
 				}
 				return false, nil
+			}
+		}
+		// Of one that was just pressed, and that the bank was not asked about, nothing says yet
+		// that Stripe won't have it: what was noted before is not noted over it.
+		if change.Page == "" && sub.Waiting == nil && b.now().Before(change.Turn) {
+			chosen, _, err := b.o.Main.ChangeTried(organization, change.Key)
+			if err != nil || b.now().Sub(chosen) < stillOnItsWay {
+				return false, err
 			}
 		}
 		want, back = change.Before, true // refused, run out, or never asked
@@ -452,7 +478,10 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 			taken = sameNote(notedAt(now), want)
 		}
 		if !taken {
-			return wrote, b.owe(organization, change, want)
+			if err := b.owe(organization, change, want); err != nil || !refused {
+				return wrote, err
+			}
+			return wrote, errForGood
 		}
 	}
 	if refused && change.Kind != service.ChangeRefused {
@@ -511,10 +540,11 @@ func less(t terms, has, wish []pay.Price) []pay.Price {
 	return out
 }
 
-// notedAt is what Stripe has noted: nil for nothing, empty for an end.
+// notedAt is what Stripe has noted: nil for nothing, empty for an end. An end that was noted by
+// hand for after the paid month is none of this month's.
 func notedAt(sub pay.Subscription) []pay.Price {
 	switch {
-	case !sub.EndsAt.IsZero():
+	case !sub.EndsAt.IsZero() && !sub.EndsAt.After(sub.PaidUntil):
 		return []pay.Price{}
 	case !sub.NextAt.IsZero():
 		return append([]pay.Price{}, sub.Next...)
@@ -685,7 +715,10 @@ func (b *Background) putBackTurned(ctx context.Context, organization string, cha
 	case over && (charged || !b.now().Before(change.Turn.Add(drafted))):
 		return done()
 	case over || sub.State != pay.Active:
-		return change, sub, nil
+		if charged {
+			return change, sub, nil
+		}
+		return change, sub, errWaits
 	}
 	err := b.o.Till.PutBack(ctx, change.Key, sub.ID, priceIDs(should))
 	if refused(err) {

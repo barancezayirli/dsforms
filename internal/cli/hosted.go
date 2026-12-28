@@ -82,7 +82,7 @@ func (c command) plans(dir string, args []string) int {
 	case args[0] == "list":
 		return c.onMain(dir, c.listPlans)
 	case args[0] == "check" && len(args) == 1:
-		return c.checkPlans()
+		return c.checkPlans(dir)
 	case args[0] == "check":
 		return c.fail("Usage: formward plan check")
 	case args[0] != "set":
@@ -165,7 +165,7 @@ func sellsThroughStripe() bool {
 
 // checkPlans says what the service would take over of what is set up in Stripe, or everything
 // that is wrong there. It needs no database and changes nothing.
-func (c command) checkPlans() int {
+func (c command) checkPlans(dir string) int {
 	key, secret, err := config.Stripe()
 	switch {
 	case err != nil:
@@ -187,6 +187,16 @@ func (c command) checkPlans() int {
 			fmt.Fprintf(c.errOut, "Error in Stripe: %s\n", shown(one.String()))
 		}
 		return c.fail("Nothing of the list is taken over until all of this is mended.")
+	}
+	turned, err := service.TurnedIn(dir, list)
+	if err != nil {
+		return c.fail("Error: what was sold before couldn't be read: %v", err)
+	}
+	if len(turned) > 0 {
+		for _, one := range turned {
+			fmt.Fprintf(c.errOut, "Error in Stripe: %s\n", shown(one.String()))
+		}
+		return c.fail("The rest of the list is taken over, and what is named here stays as it was.")
 	}
 	const line = "%-6v %-6v %-9v %-9v %-7v %-6v %-6v %-14v %s\n"
 	fmt.Fprintf(c.out, line, "FORMS", "USERS", "MESSAGES", "HELD-DAYS", "EMAILS", "AGENTS", "FIRST", "A MONTH", "NAME")

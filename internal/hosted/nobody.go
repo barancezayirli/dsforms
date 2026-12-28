@@ -93,9 +93,12 @@ func (b *Background) endForNobody(ctx context.Context) {
 			continue
 		}
 		back, told := note.Back, note.Told
+		if !note.PaidBack && note.Due.After(b.now()) {
+			continue
+		}
 		if !note.PaidBack {
 			moved, err := b.anothers(ctx, "", note.Subscription)
-			b.say("Stripe: subscription "+note.Subscription+" pays for no organization", "", err)
+			b.say(forNobodySaid, "", err)
 			if err != nil || moved {
 				continue
 			}
@@ -114,8 +117,9 @@ func (b *Background) endForNobody(ctx context.Context) {
 					err = b.o.Main.SecondPaidBack(note.Subscription, back)
 				}
 			}
-			b.say("Stripe: subscription "+note.Subscription+" pays for no organization", "", err)
+			b.say(forNobodySaid, "", err)
 			if err != nil {
+				b.say(forNobodySaid, "", b.o.Main.PutOffSecond(note.Subscription, b.dueAgain(note.Tried, refused(err))))
 				continue
 			}
 		}
@@ -124,6 +128,10 @@ func (b *Background) endForNobody(ctx context.Context) {
 		}
 	}
 }
+
+// forNobodySaid is what a failure with one for nobody is logged as. It names none: an id of Stripe
+// is for the email about it alone.
+const forNobodySaid = "Stripe: a subscription that pays for no organization"
 
 // nobodyEmail: back has a currency where something was taken after the deletion and has gone back,
 // to the card or to the balance of the customer.

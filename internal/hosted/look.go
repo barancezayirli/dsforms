@@ -513,7 +513,11 @@ func (b *Background) second(ctx context.Context, organization string, one pay.Su
 		if note.Subscription != one.ID || note.PaidBack {
 			continue
 		}
-		return b.endSecond(ctx, note, customers)
+		err := b.endSecond(ctx, note, customers)
+		if ctx.Err() == nil {
+			err = errors.Join(err, b.o.Main.PutOffSecond(note.Subscription, b.dueAgain(note.Tried, refused(err))))
+		}
+		return err
 	}
 	return nil
 }
@@ -1171,6 +1175,9 @@ func (b *Background) lookAtCustomers(ctx context.Context) {
 				b.tellSecond(note)
 				release()
 			}
+			continue
+		}
+		if note.Due.After(b.now()) {
 			continue
 		}
 		owes[note.Organization] = true
