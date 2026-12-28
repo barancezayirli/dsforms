@@ -88,8 +88,9 @@ func TestWhatStripeTakesLongForIsNotTakenForNeverAsked(t *testing.T) { // PAY-R8
 						b.goesTo(pressed.Add(65 * time.Second))
 						b.settles()
 						b.is("design E30 once it is known that it never comes Stripe has", b.stripeHas(), one.instead)
+						b.reads("design E7 the first owner who comes", b.opens(mia, thePlan), notDone, "not: "+beingConfirmed)
+						b.reads("design E7 it was said", b.opens(ada, thePlan), "not: "+notDone, "not: "+beingConfirmed)
 						b.is("design E30 left to be done is", b.changing().Kind, "")
-						b.reads("design E30", b.opens(ada, thePlan), "not: "+beingConfirmed)
 						if cents := b.paid() - had; cents != 0 {
 							t.Errorf("PAY-AC13 %d is taken for nothing", cents)
 						}

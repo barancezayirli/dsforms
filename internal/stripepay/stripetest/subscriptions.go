@@ -435,7 +435,7 @@ func changeSchedule(r request) (any, *refusal) {
 			if !slices.ContainsFunc(items(sub), func(o obj) bool { return o["price"].(obj)["id"] == price["id"] }) {
 				if no := s.managed(price, ""); no != nil { // for a missing one it has the same words
 					no.message = fmt.Sprintf("Invalid phases[%d].items[%d]: %s: made up is what follows", n, nth, taxIneligible)
-					return nil, no // that its key is used up too was not looked at: it is what is harder for whoever asks
+					return nil, no // and its key is used up (tried on 2026-12-28)
 				}
 			}
 			now = append(now, obj{"price": price["id"], "quantity": int64(1)})
@@ -447,6 +447,9 @@ func changeSchedule(r request) (any, *refusal) {
 	alone := len(phases) == 1 && !later && (ends || r.get("end_behavior") == "release") // this month and then its end, or nothing noted any more (tried on 2026-12-28)
 	if !alone && (len(phases) != 2 || phases[1]["proration_behavior"] != "none" || r.get("end_behavior") != "release") || phases[0]["start_date"] != first["start_date"] || phases[0]["end_date"] != month {
 		s.t.Errorf("stripetest: a schedule was only tried with this month as it is, and then its end, or released after it or after one month more, with nothing to pay between them. Asked was %v", r.form)
+	}
+	if alone && sub["status"] != "active" {
+		s.t.Errorf("stripetest: to have this month alone in a schedule was not tried for a subscription that is %s", sub["status"])
 	}
 	k["phases"], k["end_behavior"] = phases, r.get("end_behavior")
 	if later { // released after the phases, it ends no more (tried on 2026-12-27)

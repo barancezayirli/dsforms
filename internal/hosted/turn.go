@@ -103,11 +103,15 @@ func owedEmail(organization string) email {
 	return e
 }
 
-// deny keeps what Stripe refused until an owner has read that, and tells whoever runs the
-// service once.
-func (b *Background) deny(organization string, change service.PaidChange) error {
+// denied keeps what Stripe refused until an owner has read that.
+func (b *Background) denied(organization string, change service.PaidChange) error {
 	change.Kind, change.Page, change.CopiedAt = service.ChangeDenied, "", time.Time{}
-	if err := b.o.Main.KeepPaidChange(organization, change); err != nil {
+	return b.o.Main.KeepPaidChange(organization, change)
+}
+
+// deny is denied, and tells whoever runs the service once.
+func (b *Background) deny(organization string, change service.PaidChange) error {
+	if err := b.denied(organization, change); err != nil {
 		return err
 	}
 	b.once("formward.denied/"+organization+"/"+change.Key, func() bool {

@@ -739,7 +739,9 @@ func TestAPlainRefusalIsReadOnce(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC16
 					} else {
 						mended := b.refuses(one.refuses)
 						asked = posts()
-						b.reads("design E7", b.lands(ada, b.presses1(path, form)), notDone, "not: "+stillAsked)
+						g := b.lands(ada, b.presses1(path, form))
+						b.reads("design E7", g, notDone, "not: "+stillAsked)
+						b.is("design E7 one page says it", fmt.Sprint(strings.Count(g.words, notDone)), "1")
 						if posts() == asked {
 							t.Fatal("Stripe was asked for nothing, so this tests nothing")
 						}
@@ -753,6 +755,9 @@ func TestAPlainRefusalIsReadOnce(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC16
 					b.is("design E30 Stripe has", b.stripeHas(), one.is)
 					b.is("Q7 there waits", b.changing().Kind, "")
 					b.is("PAY-AC15 the customer paid", fmt.Sprint(b.paid()-paid), "0")
+					if told := b.written(); !one.sells && len(told) != 1 {
+						t.Errorf("PAY-R16 whoever runs the service has %d emails about it, want 1: %q", len(told), told)
+					}
 					for _, said := range b.written() {
 						if !one.sells && (strings.Contains(said, "tax code") || strings.Contains(said, "sell")) {
 							t.Errorf("Q7 nothing was to be sold, and whoever runs the service reads: %s", said)

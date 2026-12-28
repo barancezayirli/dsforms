@@ -164,6 +164,19 @@ func TestWhatWasNotTriedFailsTheTest(t *testing.T) { // phase 3 M1
 			of := s.Does("GET", "subscriptions/"+sub)["items"].(map[string]any)["data"].([]any)[0].(map[string]any)
 			s.NeverTaxed(of["price"].(map[string]any)["product"].(string))
 		}},
+		{"a page for what costs nothing and has no tax code", "costs nothing", func(s *Stripe, _ string) {
+			_, price := s.Sells("Lake", 0, nil)
+			pageFor(s, price)
+		}},
+		{"this month alone in a schedule while a month is unpaid", "this month alone", func(s *Stripe, _ string) {
+			_, plan := s.Sells("Lake", 1200, nil)
+			customer, sub := s.Bought("org-b", Good, plan)
+			setting := s.Does("POST", "billing_portal/configurations", "features[payment_method_update][enabled]", "true")["id"].(string)
+			s.Picks(s.Does("POST", "billing_portal/sessions", "customer", customer, "configuration", setting)["url"].(string), Refused)
+			s.Advance(theFirst(time.April).Add(2 * time.Hour))
+			k := s.Does("POST", "subscription_schedules", "from_subscription", sub)
+			s.Does("POST", "subscription_schedules/"+k["id"].(string), thisMonth(k)...)
+		}},
 		{"an end within a later month", "a short one", func(s *Stripe, sub string) {
 			s.Does("POST", "subscriptions/"+sub, "cancel_at", fmt.Sprint(theFirst(time.April).AddDate(0, 0, 9).Unix()))
 			s.Advance(theFirst(time.April))

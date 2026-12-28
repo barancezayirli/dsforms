@@ -39,6 +39,10 @@ var (
 	// mistake of ours, and asking again doesn't help. The error names the field and Stripe's
 	// code for it, for the log.
 	ErrRequest = errors.New("Stripe refuses how we asked")
+	// ErrNotSold stands beside ErrRequest where the refusal names neither a field nor a code:
+	// so Stripe refuses a product that it won't sell, as one without a right tax code (tried at
+	// its test account on 2026-12-28).
+	ErrNotSold = errors.New("Stripe doesn't sell it")
 	// ErrNotProven is news without a proof of ours, or with one that is too old.
 	ErrNotProven = errors.New("the news isn't proven to come from Stripe")
 	// ErrOtherMode is news of Stripe's test mode for a live key, or the other way round.

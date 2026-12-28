@@ -1,6 +1,7 @@
 package hosted
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log"
@@ -438,16 +439,120 @@ func (o *Organization) wayTo(ctx context.Context, r *http.Request, c choice) (ur
 		page, err = o.till().Checkout(ctx, kept.Key, o.order(customer, prices))
 		return err
 	})
+	if errors.Is(err, pay.ErrRequest) || errors.Is(err, pay.ErrBeside) {
+		err = errors.Join(err, o.Behind.givenUp(ctx, o.ID, kept))
+	}
 	switch {
 	case errors.Is(err, pay.ErrRequest):
-		return "", key, wasOpen, o.whatIsSold(ctx, c, err)
+		err = o.whatIsSold(ctx, c, err)
+		if !errors.Is(err, errChanged) {
+			o.Behind.pageRefused(c)
+		}
+		return "", key, wasOpen, err
 	case err != nil:
 		return "", key, wasOpen, err
 	}
+	o.Behind.pageOpened(c)
 	if err := o.Main.KeepPage(o.ID, kept.Key, page); err != nil {
 		return "", key, wasOpen, err
 	}
 	return page.URL, key, wasOpen, nil
+}
+
+// givenUp forgets a way that Stripe refused: nothing was made under its key, and Stripe would
+// answer that key with the same for a day. The next press goes under a new one. A page that was
+// opened by it before is ended first.
+func (b *Background) givenUp(ctx context.Context, organization string, kept service.Checkout) error {
+	if err := b.endPage(ctx, kept, pay.Order{}); err != nil {
+		return err
+	}
+	return b.o.Main.CheckoutOver(organization, kept.Key)
+}
+
+// productsOf are the products of what was chosen.
+func productsOf(c choice) (ids, names []string) {
+	if c.plan.Price != "" {
+		ids, names = append(ids, c.plan.Product), append(names, c.plan.Name)
+	}
+	for _, one := range c.offered {
+		if slices.Contains(c.ticked, one.ID) {
+			ids, names = append(ids, one.Product), append(names, one.Name)
+		}
+	}
+	return ids, names
+}
+
+// pageRefused tells whoever runs the service that Stripe opens no payment page for what was
+// chosen, once for each of its products until a page opens for it again. It can't be read from a
+// product why: a tax code that Managed Payments doesn't take is one reason.
+func (b *Background) pageRefused(c choice) {
+	b.tellRefused(productsOf(c))
+}
+
+// notSold is the same for a change of what is paid already: of what was wanted beside what there
+// is. What is sold is read again first, which finds a product without a tax code.
+func (b *Background) notSold(ctx context.Context, has, want []pay.Price) {
+	if err := b.readAgain(ctx); err != nil {
+		log.Printf("Stripe: after a refusal: %v", err)
+	}
+	plans, extras, err := b.o.Main.OnSale()
+	if err != nil {
+		log.Printf("Stripe: after a refusal: %v", err)
+		return
+	}
+	named := map[string]string{}
+	for _, one := range plans {
+		named[one.Product] = one.Name
+	}
+	for _, one := range extras {
+		named[one.Product] = one.Name
+	}
+	var ids, names []string
+	for _, one := range want {
+		if !hasProduct(has, one.Product) {
+			ids, names = append(ids, one.Product), append(names, cmp.Or(named[one.Product], one.Product))
+		}
+	}
+	b.tellRefused(ids, names)
+}
+
+// tellRefused writes once of each of these products, beside whoever asked.
+func (b *Background) tellRefused(ids, names []string) {
+	b.o.Work.Go("", func() {
+		b.till.turn <- struct{}{}
+		untaxed := b.till.untaxed
+		<-b.till.turn
+		var kinds, of []string
+		for n, id := range ids {
+			if !untaxed[id] {
+				kinds, of = append(kinds, refusedPageKind+id), append(of, names[n])
+			}
+		}
+		b.warnOfNew(kinds, func(untold []int) email {
+			var named []string
+			for _, n := range untold {
+				named = append(named, `"`+of[n]+`"`)
+			}
+			return refusedPageEmail(named)
+		})
+	})
+}
+
+// pageOpened forgets that a page was refused for these products.
+func (b *Background) pageOpened(c choice) {
+	ids, _ := productsOf(c)
+	notes := b.warningNotes()
+	for _, id := range ids {
+		b.mendedOf(notes, refusedPageKind+id)
+	}
+}
+
+const refusedPageKind = "page refused/"
+
+func refusedPageEmail(products []string) email {
+	return written("Stripe doesn't sell a product", "Stripe doesn't sell a product",
+		"Stripe refuses to sell what somebody chose, and asking again doesn't help. Look at the tax code of the products in Stripe: it has to be one that Managed Payments takes.",
+		"", "", "The products are these: "+sender.OneLine(strings.Join(products, ", "), sender.BreaksOrTurns))
 }
 
 // asCustomer asks Stripe as this customer. Where that one was deleted there, a new one is made,
