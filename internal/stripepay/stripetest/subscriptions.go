@@ -229,7 +229,7 @@ func (r request) changeItems(sub obj) *refusal {
 		return no
 	}
 	if kind := r.get("proration_behavior"); how == "" && (kind == "none" || kind == "create_prorations") {
-		if k := s.objects[text(sub["schedule"])]; kind != "none" && (k != nil && !notesNothing(k) || sub["pending_update"] != nil) {
+		if k := s.objects[text(sub["schedule"])]; kind != "none" && (k != nil && !notesNothing(k) && !goesOnAs(k, sub) || sub["pending_update"] != nil) {
 			s.t.Errorf("stripetest: to put something back was only tried where nothing is noted and nothing waits for the bank")
 		}
 		s.setItems(sub, rows)
@@ -494,6 +494,13 @@ func (r request) changesNow(sub obj, phase []obj) {
 // notesNothing says that a schedule has this month alone and ends with it. What is changed at once while such a one is
 // on stays so on the 1st (tried on 2026-12-28).
 func notesNothing(k obj) bool { return len(k["phases"].([]obj)) == 1 && k["end_behavior"] == "release" }
+
+// goesOnAs says that a schedule has the prices of now in each of its phases, as from_subscription makes it. That something
+// is put back over such a one moves this month's phase alone was only tried of a purchase, and of one with a single phase.
+func goesOnAs(k, sub obj) bool {
+	now := fmt.Sprint(pricesOf(items(sub)))
+	return k["end_behavior"] == "release" && !slices.ContainsFunc(k["phases"].([]obj), func(p obj) bool { return fmt.Sprint(p["items"]) != now })
+}
 
 // toLaterEnd says that a schedule was made over an end in a later month, and has no phases of ours yet.
 func toLaterEnd(k, sub obj) bool {
