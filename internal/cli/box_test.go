@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -21,10 +22,15 @@ var boxHas = []struct {
 }{
 	{"forms", []record{
 		{"id": "f-stays", "name": "zz-stays", "email_to": "eve@people.example", "redirect": "https://zz.example/thanks", "webhook_url": "https://hook.example/zz",
-			"webhook_format": "slack", "created_at": "2027-01-02 03:04:05", "spam_threshold": "7", "came_in": `{"in":2}`},
+			"webhook_format": "slack", "created_at": "2027-01-02 03:04:05", "spam_threshold": "7", "came_in": `{"in":2}`, "chosen_fields": "1", "trap": "zz_trap"},
 		{"id": "f-back", "name": "zz-back", "email_to": "ada@people.example", "created_at": "2027-01-03 03:04:05"},
 		{"id": "f-lost", "name": "zz-lost", "email_to": "shop@elsewhere.example", "created_at": "2027-01-04 03:04:05"},
 		{"id": "f-half", "name": "zz-half", "created_at": "2027-01-05 03:04:05"},
+	}},
+	{"form_fields", []record{
+		{"form_id": "f-stays", "place": "1", "name": "zz-message", "kind": "long", "required": "1"},
+		{"form_id": "f-stays", "place": "2", "name": "zz-email", "kind": "email"},
+		{"form_id": "f-back", "place": "1", "name": "zz-message", "kind": "number"}, // chosen once, and any field is accepted again
 	}},
 	{"submissions", []record{
 		{"id": "m-in", "form_id": "f-stays", "data": `{"message":"zz-lamp"}`, "ip": "203.0.113.9", "read": "1", "created_at": "2027-03-02 03:04:05"},
@@ -103,7 +109,8 @@ func (o *offices) goesOn() {
 		"UPDATE submissions SET notified = 1, chat_notice = 2, sending_until = '', chat_until = ''",
 		"UPDATE waitlist_entries SET confirm_owed = 0, sending_until = ''",
 		"UPDATE deliveries SET status = 'sent', error = ''", "UPDATE broadcasts SET status = 'done'",
-		"UPDATE forms SET name = 'zz-renamed', email_to = 'ada@people.example' WHERE id = 'f-stays'", "DELETE FROM filter_rules", "DELETE FROM tally")
+		"DELETE FROM form_fields WHERE place = 2", "UPDATE form_fields SET name = 'zz-since', required = 0",
+		"UPDATE forms SET name = 'zz-renamed', trap = 'zz_since', chosen_fields = 0, email_to = 'ada@people.example' WHERE id = 'f-stays'", "DELETE FROM filter_rules", "DELETE FROM tally")
 	o.puts(box, "forms", record{"id": "f-new", "name": "zz-new", "email_to": "ada@people.example"})
 	o.puts(box, "waitlists", record{"id": "w-new", "name": "zz-list-new"})
 	o.puts(box, "submissions", record{"id": "m-new", "form_id": "f-new", "data": `{"message":"zz-since"}`, "created_at": "2027-03-19 03:04:05"})
@@ -136,7 +143,8 @@ func (h *hosted) main() string { return h.dir + "/service.db" }
 // or its table is ofNow. A new column that is in none fails TestEveryColumnOfACopyIsKnown:
 // may something go out because of it, or does it name somebody? Then it is settled.
 var comesBack = map[string]string{
-	"forms":            "id name redirect webhook_url webhook_format created_at spam_threshold",
+	"forms":            "id name redirect webhook_url webhook_format created_at spam_threshold chosen_fields trap",
+	"form_fields":      "form_id place name kind required",
 	"submissions":      "id form_id data ip read created_at is_held spam_score held_threshold held_at waits_until held_until unread_text",
 	"spam_signals":     "id submission_id rule field match_text weight",
 	"filter_rules":     "id kind type value note hits created_at",
@@ -198,7 +206,7 @@ func isBack(was, is kept, months []record) string {
 		find := func(k kept) map[string]record {
 			by := map[string]record{}
 			for _, r := range k[table] {
-				by[r["id"]] = r
+				by[cmp.Or(r["id"], r["form_id"]+", field "+r["place"])] = r
 			}
 			return by
 		}

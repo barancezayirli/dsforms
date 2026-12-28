@@ -25,6 +25,9 @@ type Form struct {
 	// SpamThreshold overrides the instance-wide threshold for this form.
 	// 0 means inherit — not "hold everything", which is why it is not nullable.
 	SpamThreshold int
+
+	// Trap is the name of the field that people don't see. Whoever fills it in is a program.
+	Trap string
 }
 
 // WithoutAddresses is the form as somebody sees it who may not change it: the addresses

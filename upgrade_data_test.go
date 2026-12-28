@@ -67,6 +67,9 @@ var columnsSince = map[string]string{
 	"waitlist_entries.confirm_owed":  "confirm_owed = 0",
 	"waitlist_entries.send_tries":    "send_tries = 0",
 	"waitlist_entries.sending_until": "sending_until = ''",
+	// A form of before accepts any field, and its trap is the one in every copy of the code.
+	"forms.chosen_fields": "chosen_fields = 0",
+	"forms.trap":          "trap = '_honeypot'",
 	// What waited and was let in: an install has none.
 	"forms.came_in":     "came_in = ''",
 	"waitlists.came_in": "came_in = ''",

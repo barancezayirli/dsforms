@@ -8,6 +8,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/dbfail"
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/screen"
 )
@@ -82,6 +83,17 @@ func aWorld(t *testing.T) *world {
 }
 
 // roomy is an Allowance with room for all of a test.
+// someChosen has the first form accept two fields only.
+func (w *world) someChosen(t *testing.T) {
+	t.Helper()
+	if err := w.SaveFields("f1", fields.Rules{List: []fields.Field{{Name: "name", Kind: fields.Text, Required: true}, {Name: "message", Kind: fields.Long}}}, UsualTrap); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// chosenAnew is what the first form accepts after somebody saves it again.
+var chosenAnew = fields.Rules{List: []fields.Field{{Name: "email", Kind: fields.Email, Required: true}, {Name: "name", Kind: fields.Text}, {Name: "quantity", Kind: fields.Number}}}
+
 func roomy() Allowance { return Allow(time.Now(), 1000, 1000, 14) }
 
 func second[T any](_ T, err error) error        { return err }
@@ -124,6 +136,7 @@ func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 		"Contents":                 func(w *world) (any, error) { return w.Contents() },
 		"ListFilterRules":          func(w *world) (any, error) { return w.ListFilterRules() },
 		"GetForm":                  func(w *world) (any, error) { return w.GetForm("f1") },
+		"FieldRules":               func(w *world) (any, error) { return w.FieldRules("f1") },
 		"ListForms":                func(w *world) (any, error) { return w.ListForms(all) },
 		"FormsTellingAny":          func(w *world) (any, error) { return w.FormsTellingAny([]string{"ada@example.com"}) },
 		"Forms":                    func(w *world) (any, error) { return w.Forms(all) },
@@ -183,6 +196,7 @@ func methods() map[string]dbfail.Method[*world] {
 		"DeleteFilterRule":   func(w *world) error { return second(w.DeleteFilterRule(w.rule)) },
 		"CreateForm":         func(w *world) error { return w.CreateForm(Form{ID: "f3", Name: "New"}) },
 		"UpdateForm":         func(w *world) error { return w.UpdateForm(Form{ID: "f1", Name: "Renamed"}) },
+		"SaveFields":         func(w *world) error { return w.SaveFields("f1", chosenAnew, "zz-trap") },
 		"StopTelling":        func(w *world) error { return second(w.StopTelling("ada@example.com")) },
 		"DeleteForm":         func(w *world) error { return w.DeleteForm("f1") },
 		"ClearShownHeld":     func(w *world) error { return third(w.ClearShownHeld(w.mark)) },
@@ -271,6 +285,7 @@ func TestWhatTheDataCanNotGiveIsAnError(t *testing.T) { // T15-AC2
 	w := aWorld(t)
 	w.someWait(t)
 	w.someOwed(t)
+	w.someChosen(t)
 	dbfail.Refused(t, w.DB(), w, methods())
 }
 
@@ -285,6 +300,7 @@ func TestAWriteThatFailsHalfWayKeepsNothing(t *testing.T) { // T15-AC2
 	w := aWorld(t)
 	w.someWait(t)
 	w.someOwed(t)
+	w.someChosen(t)
 	if half := dbfail.Half(t, w.DB(), w, methods()); half < 24 {
 		t.Errorf("there are %d second tables, so this tests little of it", half)
 	}
