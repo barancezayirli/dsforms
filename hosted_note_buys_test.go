@@ -99,7 +99,7 @@ func (b *aBuyer) goesOn() {
 	b.passes(time.Hour)
 	b.behind.Round(b.t.Context())
 	b.takesOver()
-	b.settledButForStripe()
+	b.settledButForOne()
 }
 
 // saysItIsBought fails where the page of the plan still speaks of a note that goes with what was bought.
@@ -212,7 +212,7 @@ func buysWhere(t *testing.T, note string, buys aPurchase, card stripetest.Card, 
 	if !toTheBank {
 		a = mainOf(plainly(must(t, ada.lands(a), http.StatusOK)))
 	}
-	b.settledButForStripe()
+	b.settledButForOne()
 	asked = l.all()
 	has := b.stands("then")
 	says := strings.Contains(a.words, couldNotBe)

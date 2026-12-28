@@ -122,9 +122,20 @@ func (c *counter) chooses(v *visitor, choice string) {
 	c.settledButForStripe()
 }
 
-// settledButForStripe is settled, but for the one that asks about a choice that waits for Stripe: it does so for a whole
-// minute of the real clock, in which that of the test stands still, and nothing here is to wait for it.
+// settledButForStripe is settled where no choice waits for Stripe. One that does is asked about for a
+// whole minute, which nothing here is to wait for.
 func (c *counter) settledButForStripe() {
+	c.t.Helper()
+	kept, err := c.main.PaidChange(c.acme)
+	c.must(err)
+	if kept.Key == "" {
+		c.settled()
+	}
+}
+
+// settledButForOne is settled, but for the one that asks about the only choice that waits for Stripe: it does so for a whole
+// minute of the real clock, in which that of the test stands still, and nothing here is to wait for it.
+func (c *counter) settledButForOne() {
 	c.t.Helper()
 	now, done := context.WithCancel(context.Background())
 	done()
