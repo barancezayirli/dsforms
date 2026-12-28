@@ -369,7 +369,7 @@ Produces: the page of payment and invoices
 - [x] PAY-AC25
 
 ### T27 · A payment fails, or is paid back
-Status: todo
+Status: done
 Covers: PAY-R12, PAY-R13, PAY-AC26, PAY-AC27, PAY-AC28, PAY-AC29, PAY-AC41
 Depends on: T24, T26
 Touches: internal/pay, internal/service, internal/hosted, internal/stripepay, templates, e2e
@@ -410,11 +410,11 @@ Produces: nothing
 - PAY-R12: held by the cases of PAY-AC26, PAY-AC27, PAY-AC28, PAY-AC41
 
 #### Criteria
-- [ ] PAY-AC26
-- [ ] PAY-AC27
-- [ ] PAY-AC28
-- [ ] PAY-AC29
-- [ ] PAY-AC41
+- [x] PAY-AC26
+- [x] PAY-AC27
+- [x] PAY-AC28
+- [x] PAY-AC29
+- [x] PAY-AC41
 
 ### T28 · Take everything with you
 Status: done
@@ -537,7 +537,7 @@ Produces: nothing
 - [x] PAY-AC39
 
 ### T31 · The whole of it, on both kinds of service
-Status: todo
+Status: done
 Covers: PAY-R24, PAY-R5, PAY-R15, PAY-R14, PAY-AC42
 Depends on: T23, T25, T27, T29, T30
 Touches: tests, e2e, docs
@@ -568,4 +568,4 @@ Produces: nothing
 - PAY-R24: every new page on a phone, in dark, with a long foreign name of the organization and the plan → readable, nothing cut off, every button in reach (default)
 
 #### Criteria
-- [ ] PAY-AC42
+- [x] PAY-AC42
