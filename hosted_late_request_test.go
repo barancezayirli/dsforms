@@ -204,7 +204,8 @@ func TestAnOlderPurchaseThatComesLateGivesWay(t *testing.T) { // PAY-AC13, PAY-A
 }
 
 // TestTheCreditOfAnOlderPurchaseIsTakenAsFarAsItIsThere: somebody used a part of it, or all, before the late one was undone.
-// Only what is left is taken, and no card is asked for the rest. What was on the balance before stays there.
+// Only what is left is taken, and no card is asked for the rest. What was on the balance before stays there. Where nothing
+// is left, a cent may be given to have it noted at Stripe, and no more (decided on 2026-12-28).
 func TestTheCreditOfAnOlderPurchaseIsTakenAsFarAsItIsThere(t *testing.T) { // PAY-AC13, PAY-R8, PAY-R14, Q7
 	t.Parallel()
 	one := eachNewer["alone"]
@@ -239,7 +240,18 @@ func TestTheCreditOfAnOlderPurchaseIsTakenAsFarAsItIsThere(t *testing.T) { // PA
 				is.uses(b, credit)
 			}
 			b.buys = is.has
-			b.staysNewer(had, is.before)
+			balance := is.before
+			if what == "all of it was used" {
+				for range 2 {
+					b.passes(time.Minute)
+					b.takesOver()
+					b.settled()
+				}
+				if b.onTheBalance() == -1 {
+					balance = -1
+				}
+			}
+			b.staysNewer(had, balance)
 			if told := b.toldTheRunner(); len(told) != 0 {
 				t.Errorf("PAY-R16 whoever runs the service has %d emails, want none: %q", len(told), told)
 			}
