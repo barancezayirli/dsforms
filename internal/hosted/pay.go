@@ -409,7 +409,7 @@ func (o *Organization) wayTo(ctx context.Context, r *http.Request, c choice) (ur
 	}
 	prices, now := c.prices(), o.Behind.now()
 	// A page asks for what it did when it was opened, which soon is more than what is named now.
-	same := kept.Key != "" && kept.Plan == c.plan.ID && sameSet(kept.Extras, c.ticked) && sameSet(kept.Prices, prices) &&
+	same := kept.Key != "" && kept.Plan == c.plan.ID && pay.SameIDs(kept.Extras, c.ticked) && pay.SameIDs(kept.Prices, prices) &&
 		now.Sub(kept.Since) < givenAgain && c.today(kept.Since) == c.today(now)
 	if !same {
 		if err := o.Behind.endPage(ctx, kept, o.order(standing.Customer, kept.Prices)); err != nil {
@@ -479,13 +479,6 @@ func (o *Organization) cardPage(ctx context.Context, r *http.Request, customer, 
 		return err
 	})
 	return url, err
-}
-
-func sameSet(a, b []string) bool {
-	a, b = slices.Clone(a), slices.Clone(b)
-	slices.Sort(a)
-	slices.Sort(b)
-	return slices.Equal(a, b)
 }
 
 // order is what a payment page is asked with.
@@ -570,7 +563,7 @@ func (o *Organization) whatIsSold(ctx context.Context, c choice, refused error) 
 			now.plan = one
 		}
 	}
-	if !sameSet(now.prices(), c.prices()) {
+	if !pay.SameIDs(now.prices(), c.prices()) {
 		return errChanged
 	}
 	return refused

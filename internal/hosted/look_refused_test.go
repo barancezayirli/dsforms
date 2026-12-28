@@ -159,7 +159,10 @@ func TestTheNextNightMakesGoodWhatOneCouldNotAsk(t *testing.T) { // PAY-AC30, PA
 			asked := q.Who()
 			var places []string
 			for _, who := range asked {
-				if strings.Contains(who, "(look.go:") && !slices.Contains(places, who) {
+				// The files that were look.go.
+				if slices.ContainsFunc([]string{"(look.go:", "(look_byhand.go:", "(seconds.go:", "(warnings.go:", "(compare.go:"}, func(in string) bool {
+					return strings.Contains(who, in)
+				}) && !slices.Contains(places, who) {
 					places = append(places, who)
 				}
 			}

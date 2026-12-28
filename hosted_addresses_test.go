@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"go/ast"
 	"net/http"
 	"net/url"
 	"slices"
@@ -230,102 +229,6 @@ func TestTheServiceLogsNoAddressOfAnAccount(t *testing.T) { // ORG-AC34, decided
 
 // ---- every line there is ----
 
-// somebody are the names that the program has for an address, and for what may be one.
-var somebody = []string{"email", "emailto", "username", "user", "to", "before", "address", "recipient", "digestto", "query", "typed", "requested"}
-
-// writesALine are the calls that write one, and sendsSomething those that send an email or a
-// webhook, as calledAs has them.
-var (
-	writesALine    = []string{"log", "safe.Do", "Work.Do", "logf", "logUnsent", "Broke", "broke", "notSent", "say", "trouble", "logged", "unanswered"}
-	sendsSomething = []string{"w.send", "SendLetter", "SendNotification", "Confirm", "mail", "email", "emailReset", "emailChange", "emailAgain", "sendGuarded", "try", "b.send", "toRunner"}
-)
-
-// calledAs is the name of what is called: "log" for all of that package, and with what it is
-// of for a way to tell of a message, since that of a page is h.send, and for what names in the
-// log the work that ended in a panic.
-func calledAs(call *ast.CallExpr) string {
-	switch to := call.Fun.(type) {
-	case *ast.Ident:
-		return to.Name
-	case *ast.SelectorExpr:
-		of := ""
-		switch x := to.X.(type) {
-		case *ast.Ident:
-			of = x.Name
-		case *ast.SelectorExpr:
-			of = x.Sel.Name
-		}
-		switch whole := of + "." + to.Sel.Name; {
-		case of == "log":
-			return "log"
-		case whole == "work.Do" || whole == "Work.Do":
-			return "Work.Do"
-		case whole == "safe.Do" || whole == "w.send":
-			return whole
-		case whole == "b.send" && !toAPage(call):
-			return whole
-		}
-		return to.Sel.Name
-	}
-	return ""
-}
-
-// toAPage says that what is sent goes to whoever asked for a page, which stands first there.
-func toAPage(call *ast.CallExpr) bool {
-	if len(call.Args) == 0 {
-		return false
-	}
-	first, plain := call.Args[0].(*ast.Ident)
-	return plain && first.Name == "w"
-}
-
-// logging are the functions of a file that write a line which names somebody, or which has why
-// something could not be sent: the server's own words, and those repeat whose it was.
-func logging(f *ast.File) (naming, sending []string) {
-	for _, d := range f.Decls {
-		fn, ok := d.(*ast.FuncDecl)
-		if !ok || fn.Body == nil {
-			continue
-		}
-		names, sends, logs := false, false, false
-		ast.Inspect(fn.Body, func(n ast.Node) bool {
-			call, ok := n.(*ast.CallExpr)
-			if !ok {
-				return true
-			}
-			called := calledAs(call)
-			sends = sends || slices.Contains(sendsSomething, called)
-			if !slices.Contains(writesALine, called) {
-				return true
-			}
-			logs = true
-			for _, arg := range call.Args {
-				ast.Inspect(arg, func(n ast.Node) bool {
-					switch n := n.(type) {
-					case *ast.FuncLit:
-						return false // what is done, and not what is said
-					case *ast.SelectorExpr:
-						names = names || slices.Contains(somebody, strings.ToLower(n.Sel.Name))
-						_, plain := n.X.(*ast.Ident)
-						return !plain // user.ID names nobody
-					case *ast.Ident:
-						names = names || slices.Contains(somebody, strings.ToLower(n.Name))
-					}
-					return true
-				})
-			}
-			return true
-		})
-		if names {
-			naming = append(naming, fn.Name.Name)
-		}
-		if logs && sends {
-			sending = append(sending, fn.Name.Name)
-		}
-	}
-	return naming, sending
-}
-
 const aHook = "https://hook.example/T0/zz-secret"
 
 // saysWithout waits until the log has what it is to keep, and fails where it has one of the
@@ -407,57 +310,20 @@ func TestAnInstallLogsWhomItCouldNotWriteTo(t *testing.T) { // decided for T13
 	}
 }
 
-var (
-	namesSomebody = astcheck.Detector{
-		Name:  "a line of the log that names somebody",
-		Match: func(f *ast.File) bool { names, _ := logging(f); return len(names) > 0 },
-		Positive: map[string]string{
-			"by their name":      "package a\nfunc b() { log.Printf(\"%s\", user.Username) }\n",
-			"put together":       "package a\nfunc b(to string) { safe.Do(\"send to \"+to, func() {}) }\n",
-			"in an error":        "package a\nfunc b(query string) { h.Broke(w, fmt.Errorf(\"%q\", query)) }\n",
-			"in one before":      "package a\nfunc b(query string) { a.broke(w, fmt.Errorf(\"%q\", query)) }\n",
-			"in what is counted": "package a\nfunc b(to string) { h.Work.Do(\"send to \"+to, func() {}) }\n",
-			"further inside":     "package a\nfunc b() { log.Print(sub.Form.EmailTo) }\n",
-			"in what is begun":   "package a\nfunc b() { go func() { log.Print(email) }() }\n",
-			"where it is asked":  "package a\nfunc b() { logUnsent(w, \"email\", err, \"%s\", email) }\n",
-		},
-		Negative: map[string]string{
-			"by their id":          "package a\nfunc b() { log.Printf(\"%s\", user.ID) }\n",
-			"in what is done":      "package a\nfunc b(to string) { safe.Do(\"send\", func() { m.Send(to) }) }\n",
-			"to somebody, no line": "package a\nfunc b() { fmt.Println(email) }\n",
-		},
-	}
-	whyNotSent = astcheck.Detector{
-		Name:  "a line of the log with why an email was not sent",
-		Match: func(f *ast.File) bool { _, sends := logging(f); return len(sends) > 0 },
-		Positive: map[string]string{
-			"a letter":      "package a\nfunc b() { if err := m.SendLetter(to, s, l); err != nil { log.Print(err) } }\n",
-			"a way":         "package a\nfunc b() { if err := w.send(f, s); err != nil { log.Print(err) } }\n",
-			"beside it":     "package a\nfunc b() { Work.Go(\"\", func() { log.Print(a.mail(to, e)) }) }\n",
-			"what is given": "package a\nfunc b(email func() error) { log.Print(email()) }\n",
-			"said once":     "package a\nfunc b() { err := b.o.Accounts.mail(to, e); b.say(\"it\", \"\", err) }\n",
-			"of the runner": "package a\nfunc b() { if !b.toRunner(\"it\", e) { log.Print(err) } }\n",
-			"to an owner":   "package a\nfunc b() { b.send(\"it\", to, e, \"\"); b.say(\"it\", \"\", err) }\n",
-		},
-		Negative: map[string]string{
-			"a page":       "package a\nfunc b() { h.send(w, n, 200, d); log.Print(err) }\n",
-			"a page of b":  "package a\nfunc b() { b.send(w, n, 200, d); log.Print(err) }\n",
-			"without line": "package a\nfunc b() error { return m.SendLetter(to, s, l) }\n",
-		},
-	}
-)
-
 // TestEveryLineThatCanHoldAnAddressIsKnown reads the whole program: each function that writes a
-// line which names somebody, or which has why an email or a webhook was not sent, is here with
-// why it may. One that is new is to be looked at, and tested above.
+// line which can hold somebody's address, or which says or is there because an email was not sent,
+// is here with why it may. One that is new is to be looked at, and tested above. What it goes by is in
+// internal/astcheck/flow.go, with samples of each way.
 func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decided for T13
 	t.Parallel()
-	namesSomebody.Verify(t)
-	whyNotSent.Verify(t)
 	const (
-		held    = "an install has the address; TestTheServiceLogsNoAddress and the one after it have the service without"
+		held    = "an install has it; TestTheServiceLogsNoAddress and the one after it have the service without"
 		install = "an install alone"
-		toldOf  = "what the data could not do; why the email was not sent is said in look.go send"
+		cleaned = "by ids; Accounts.mail takes the addresses out of the answer, which TestTheServiceLogsNoAddressOfAnAccount has"
+		data    = "what the data could not do: that names a table and a column, and nothing that is in them"
+		stripe  = "what Stripe did not do: of its answer the field and the code alone (stripepay/guard.go)"
+		toldOf  = "what the data could not do; why the email was not sent is said in warnings.go send"
+		beside  = "by ids, and of a panic its type; what a mail server answered is said where it was sent"
 	)
 	may := map[string]string{
 		"internal/broadcaster/broadcaster.go sendGuarded":      held,
@@ -466,70 +332,101 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/handler/submit.go deliveries":                held,
 		"internal/handler/owed.go send":                        held,
 		"internal/handler/search.go Page":                      held,
-		"internal/hosted/invites.go sendInvite":                held,
-		"internal/hosted/signup.go send":                       held,
-		"internal/hosted/reset.go forgot":                      held,
-		"internal/hosted/links.go confirm":                     held,
-		"internal/hosted/account.go ChangeEmail":               held,
+		"internal/handler/oauth.go AuthorizeSubmit":            held + ", by loggedUser",
+		"internal/handler/tokens.go Create":                    held + ", by loggedUser, and the key by its id (TestTheLogOfTheServiceHasNoNameOfAKey)",
 		"internal/webhook/webhook.go Try":                      held,
-		"internal/hosted/notify.go Ask":                        "by the id of the organization; Accounts.mail takes the addresses out, TestNoLineNamesWhoALinkWasFor",
-		"internal/hosted/letters.go mail":                      "by the ids it is given; it takes the addresses out of the answer, and the tests above send with it",
-		"internal/hosted/background.go confirm":                "the panic alone, by the id of the sign-up",
-		"internal/hosted/limit_mail.go tellOnce":               "by ids; Accounts.mail takes the addresses out, TestTheLogNamesAnOwnerByID and TestTheLogOfAFailedPaymentNamesNobody",
-		"internal/hosted/failed_pages.go Press":                "what the data could not do; its try is one of a payment, and no email",
-		"internal/hosted/export.go tell":                       "by the id of the organization; Accounts.mail takes the addresses out, TestTheLogNamesNobodyWhoIsToldOfAFile",
-		"internal/hosted/look.go send":                         "why an email was not sent; Accounts.mail takes the addresses out, TestTheLogOfAnEmailToTheRunnerHasNoAddress",
-		"internal/hosted/till.go tellMistakes":                 toldOf,
-		"internal/hosted/failed_mail.go tellByHand":            toldOf,
-		"internal/hosted/look.go tellSecond":                   toldOf,
-		"internal/hosted/nobody.go endForNobody":               toldOf,
-		"internal/hosted/plan_mail.go SendNotification":        "what the data could not do, by the id of the organization; why it was not sent is given back, and goes to deliveries",
-		"internal/handler/limits_box.go waitsOf":               "what the data could not do; its mail is whether emails are switched on",
-		"internal/handler/submit.go redirectTarget":            "the origin alone of where a form leads to",
-		"internal/handler/auth.go LoginSubmit":                 "what the data could not do; neither the name nor the password",
-		"internal/hosted/signup.go createAccount":              "what the data could not do; its email goes out in send",
-		"routes.go routes":                                     install + ": where the digest goes",
-		"internal/handler/digest.go Start":                     install + ": where the digest went",
-		"internal/handler/tokens.go Delete":                    install,
-		"internal/handler/tokens.go RevokeGrant":               install,
+		"internal/safe/safe.go Do":                             "what it is given, which whoever gives it answers for; of a panic the service has the type",
+		"router.go newRouterFor":                               "a panic, of which the service has the type (underway.Said)",
+
+		"internal/hosted/signup.go createAccount":       cleaned,
+		"internal/hosted/signup.go sendAgain":           cleaned,
+		"internal/hosted/reset.go forgot":               cleaned,
+		"internal/hosted/links.go confirm":              cleaned,
+		"internal/hosted/account.go ChangeEmail":        cleaned,
+		"internal/hosted/invites.go sendInvite":         cleaned,
+		"internal/hosted/letters.go mail":               "by the ids it is given, and it takes the addresses out of the answer",
+		"internal/hosted/notify.go Ask":                 "by the id of the organization; Accounts.mail takes the addresses out, TestNoLineNamesWhoALinkWasFor",
+		"internal/hosted/limit_mail.go tellOnce":        "by ids; Accounts.mail takes the addresses out, TestTheLogNamesAnOwnerByID and TestTheLogOfAFailedPaymentNamesNobody",
+		"internal/hosted/limit_mail.go sendNoted":       "as tellOnce, which hands it what the data could not do",
+		"internal/hosted/export.go tell":                "by the id of the organization; Accounts.mail takes the addresses out, TestTheLogNamesNobodyWhoIsToldOfAFile",
+		"internal/hosted/warnings.go send":              "why an email was not sent; Accounts.mail takes the addresses out, TestTheLogOfAnEmailToTheRunnerHasNoAddress",
+		"internal/hosted/seconds.go tellSecond":         toldOf,
+		"internal/hosted/nobody.go endForNobody":        toldOf,
+		"internal/hosted/till.go tellMistakes":          toldOf,
+		"internal/hosted/background.go confirm":         "the panic alone and its type, by the id of the sign-up",
+		"internal/hosted/background.go Round":           beside,
+		"internal/hosted/background.go say":             beside,
+		"internal/hosted/background.go tell":            beside,
+		"internal/hosted/background.go tellLook":        beside,
+		"internal/hosted/background.go tellWaiting":     beside,
+		"internal/hosted/plan_mail.go tellLater":        beside,
+		"internal/hosted/background.go lookAtChange":    "by the id of the organization, and of a panic its type (failures)",
+		"internal/hosted/put_off.go dropPutOff":         "by the id of the organization, and of a panic its type (failures)",
+		"internal/hosted/export.go make":                "by the id of the organization, and of a panic its type",
+		"internal/hosted/plan_mail.go SendNotification": "what the data could not do, by the id of the organization; why it was not sent is given back, and goes to deliveries",
+		"internal/hosted/plan_mail.go SendLetter":       "what the data could not do, by the id of the organization; why it was not sent is given back",
+
+		"internal/hosted/billing.go BillCard":     stripe,
+		"internal/hosted/billing.go SendReceipts": stripe,
+		"internal/hosted/keep.go toCard":          stripe,
+		"internal/hosted/failed_pages.go FixCard": stripe,
+		"internal/hosted/failed_pages.go Press":   stripe,
+		"internal/hosted/pay.go toPaymentPage":    stripe,
+
+		"internal/handler/auth.go LoginSubmit":            data + ", neither the name nor the password",
+		"internal/handler/users.go CreateUser":            data,
+		"internal/handler/users.go UpdatePassword":        data,
+		"internal/handler/forms_notice.go yesBox":         data,
+		"internal/handler/page.go Shell":                  data,
+		"internal/handler/quarantine_rules.go AddRule":    data + "; a wrong value is said on the page alone",
+		"internal/hosted/deleting.go Delete":              data,
+		"internal/hosted/members.go SendInvite":           data + "; why the invite was not sent is said in sendInvite",
+		"internal/hosted/members.go InviteAgain":          data + "; why the invite was not sent is said in sendInvite",
+		"internal/service/invites.go JoinAnew":            data + ", or why a password could not be kept, without it",
+		"internal/hosted/till.go TakeNews":                data + ", or that what came is not proven to be Stripe's",
+		"internal/hosted/invites.go joinAnew":             data,
+		"internal/hosted/links.go showsPassword":          data,
+		"internal/hosted/members.go SetRole":              data,
+		"internal/hosted/pressed.go provesInvited":        data,
+		"internal/hosted/reset.go reset":                  data,
+		"internal/hosted/reset.go usedAgain":              data,
+		"internal/handler/forms.go TestWebhook":           "that the browser has gone, or the id of the form",
+		"internal/handler/waitlist_people.go ExportCSV":   "that the download could not be written, by the id of the waitlist",
+		"internal/handler/submissions.go ExportCSV":       "that the download could not be written, by the id of the form",
+		"internal/handler/submit.go Handle":               "what could not be read of a request or written to the data, by the id of the form",
+		"internal/handler/oauth.go Register":              "the id of an app, and the name that it gives itself",
+		"hosted.go apps":                                  "as Register, to which it hands how an app is kept",
+		"internal/handler/quarantine.go Sender":           "an install alone, in main: a rule of its own that can match nothing",
+		"internal/handler/waitlist_submit.go Handle":      "what could not be read of a request or written to the data, by the id of the waitlist",
+		"internal/handler/quarantine.go Page":             "the id of a message, from the address of the page",
+		"internal/handler/quarantine_actions.go Empty":    "a time that the form did not say as a time",
+		"internal/handler/oauth.go AuthorizePage":         "the id of an app, from the address of the page",
+		"internal/handler/oauth.go Token":                 "the id that an app gives as its own",
+		"internal/handler/submit.go redirectTarget":       "the origin alone of where a form leads to",
+		"internal/screen/internal/rules/rules.go matches": "the kind of a rule, and not what it is for",
+
+		"internal/config/hosted.go loadHosted":   "at a start that is refused: whoever runs it is told what they typed for themselves",
+		"main.go loadConfig":                     "at a start that is refused: whoever runs it is told what they typed for themselves",
+		"main.go main":                           install + ": the rules of its own that can match nothing",
+		"routes.go routes":                       install + ": where the digest goes",
+		"internal/handler/digest.go Start":       install + ": where the digest went",
+		"internal/handler/tokens.go Delete":      install,
+		"internal/handler/tokens.go RevokeGrant": install,
 	}
-	unmet := map[string]bool{} // of what this watches for
-	for _, name := range slices.Concat(writesALine, sendsSomething, somebody) {
-		unmet[name] = true
-	}
-	met := map[string]bool{}
-	for _, folder := range astcheck.Folders(t, ".") {
-		_, files := astcheck.Package(t, folder)
-		for path, f := range files {
-			if strings.HasPrefix(path, "internal/ownprocess/") { // of the tests
-				continue
-			}
-			ast.Inspect(f, func(n ast.Node) bool {
-				switch n := n.(type) {
-				case *ast.CallExpr:
-					delete(unmet, calledAs(n))
-				case *ast.Ident:
-					if name := strings.ToLower(n.Name); slices.Contains(somebody, name) {
-						delete(unmet, name)
-					}
-				}
-				return true
-			})
-			names, sends := logging(f)
-			for _, fn := range append(names, sends...) {
-				where := path + " " + fn
-				met[where] = true
-				if may[where] == "" {
-					t.Errorf("ORG-AC34 %s writes a line that can hold somebody's address, and nobody said why it may", where)
-				}
-			}
+	program := astcheck.Whole(t, ".")
+	found, addresses := program.Lines()
+	for _, one := range []string{"Username", "EmailTo", "Contact", "Email"} { // among those that it is to find by itself
+		if !addresses[one] {
+			t.Errorf("ORG-AC34 no email is seen to go to a field %s, so this follows too little: %v", one, addresses)
 		}
 	}
-	for name := range unmet {
-		t.Errorf("ORG-AC34 the program has no %s any more, so this watches for nothing. Give it the name that this has now.", name)
+	for where := range found {
+		if may[where] == "" {
+			t.Errorf("ORG-AC34 %s writes a line that can hold somebody's address, or why one was not written to, and nobody said why it may", where)
+		}
 	}
 	for where := range may {
-		if !met[where] {
+		if !found[where] {
 			t.Errorf("ORG-AC34 %s writes no such line any more, or this no longer sees it", where)
 		}
 	}

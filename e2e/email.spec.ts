@@ -165,7 +165,7 @@ for (const width of [195, 320, 390, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     await page.setContent(pages.daily);
     const rows = await page.evaluate((rows) => {
-      const all = [...document.querySelectorAll('body *')].flatMap((el) => [...el.childNodes].filter((n): n is Text => n.nodeType === Node.TEXT_NODE && !!n.data.trim()));
+      const all = [...document.querySelectorAll('body *')].flatMap((el) => [...el.childNodes].filter((n): n is Text => n.nodeType === Node.TEXT_NODE && !!(n as Text).data.trim()));
       const drawn = (words: string, from: number) => {
         const at = all.findIndex((t, i) => i >= from && t.data.trim() === words);
         const range = document.createRange();

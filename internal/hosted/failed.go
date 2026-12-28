@@ -427,7 +427,7 @@ func (b *Background) undoPaidBack(ctx context.Context, organization string, sub 
 		turn = since
 	}
 	next := service.PaidChange{
-		Key:  undone + sub.ID + "/" + strconv.FormatInt(sub.PaidUntil.Unix(), 10) + "/" + strings.Join(sorted(priceIDs(want)), "+"),
+		Key:  undone + sub.ID + "/" + strconv.FormatInt(sub.PaidUntil.Unix(), 10) + "/" + strings.Join(sorted(pay.IDs(want)), "+"),
 		Kind: service.ChangeBack, Prices: want, Later: after, NextFrom: sub.PaidUntil.Truncate(time.Second), Held: sub.Prices,
 		Turn: turn.Truncate(time.Second), Subscription: sub.ID,
 	}

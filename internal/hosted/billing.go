@@ -183,14 +183,13 @@ func stateOf(i pay.Invoice) string {
 func (t terms) named(prices []pay.Price) (what []string, sum pay.Money) {
 	var extras []string
 	for _, one := range prices {
-		sum.Amount, sum.Currency = sum.Amount+one.Sum.Amount, one.Sum.Currency
 		if p, is := t.planFor(one); is {
 			what = append(what, handler.Unmarked(p.Name)+" plan")
 		} else if i := slices.IndexFunc(t.extras, func(b bought) bool { return b.price.Product == one.Product }); i >= 0 {
 			extras = append(extras, handler.Unmarked(t.extras[i].extra.Name))
 		}
 	}
-	return append(what, extras...), sum
+	return append(what, extras...), pay.Sum("", prices)
 }
 
 // ending says that nothing is wanted from the 1st on, by what is noted and not by Stripe's copy

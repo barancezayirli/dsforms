@@ -3,7 +3,7 @@ import { expect, navigations, notAsked, ofChanging, test as ofTheService, type H
 import { beside, button, fitsAcross, heading, main, notices, says, tabsTo } from './support/parts.ts';
 import { wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
 import { asksStripe, from1st, goesBackThere } from './support/service-pages.ts';
-import { atStripe, cents, paid, pays, paysWith, picks, sold } from './support/stripe.ts';
+import { atStripe, cents, paid, pays, paysWith, picks, sold, type AtStripe } from './support/stripe.ts';
 
 // Another plan for whoever pays already, in a browser (T24 of phase 3; planning/design/batch-8 and batch-2, plan.pay.change,
 // plan.pay.down, plan.choose.unfit). What each sum is, several at once, a Stripe that is away, what stands beside a choice and

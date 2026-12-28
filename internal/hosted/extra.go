@@ -400,7 +400,7 @@ func (o *Organization) addAtOnce(ctx context.Context, w http.ResponseWriter, r *
 		var preview pay.Preview
 		var unsaid error
 		if !says.away && !confirms {
-			if preview, unsaid = o.till().Preview(ctx, t.standing.Subscription, priceIDs(prices)); unsaid != nil {
+			if preview, unsaid = o.till().Preview(ctx, t.standing.Subscription, pay.IDs(prices)); unsaid != nil {
 				log.Printf("organization %s: what an extra costs: %v", o.ID, unsaid)
 			}
 			if o.readsAgain(ctx, unsaid, &says) {
@@ -430,10 +430,7 @@ func (o *Organization) addAtOnce(ctx context.Context, w http.ResponseWriter, r *
 			return !says.refused // which this page doesn't say
 		}
 		turn := t.standing.Turn(o.Behind.now())
-		sum := pay.Money{Currency: x.Sum.Currency}
-		for _, one := range then {
-			sum.Amount += one.Sum.Amount
-		}
+		sum := pay.Money{Amount: pay.Sum("", then).Amount, Currency: x.Sum.Currency}
 		d.Next = handler.FullDay(turn) + ", " + sum.Shown() + " in all"
 		d.Card = handler.CardName(t.standing.Card.Kind, t.standing.Card.Brand, t.standing.Card.Last4)
 		d.Confirm = confirms

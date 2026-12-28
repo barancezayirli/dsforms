@@ -319,7 +319,7 @@ func noted(s *stripe.Subscription) (ids []string, at time.Time) {
 				ids = append(ids, one.Price.ID)
 			}
 		}
-		if same(ids, priceIDs(s)) {
+		if pay.SameIDs(ids, priceIDs(s)) {
 			return nil, time.Time{}
 		}
 		return ids, moment(phase.StartDate)
