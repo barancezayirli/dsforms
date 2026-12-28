@@ -624,7 +624,7 @@ func (b *Background) tell(ctx context.Context, id string, tried int, count *hand
 			}
 		})
 	}
-	err := in(func(o *orgs.Org) error { return b.doSteps(o, mail(), count, note) })
+	err := b.doSteps(ctx, in, mail, count, note, tried > 0)
 	if err == nil {
 		err = each(in, (*store.Store).OwedEntries, func(o *orgs.Org, entry string) error {
 			note(b.confirm(o, mail(), entry, tried, count))
@@ -635,29 +635,57 @@ func (b *Background) tell(ctx context.Context, id string, tried int, count *hand
 	return errors.Join(err, b.tellWaiting(ctx, id, left, count), broken)
 }
 
-// runner is what does the steps of an organization behind. note hears what fails in its data.
-func (b *Background) runner(o *orgs.Org, mail Outbox, note func(error)) *steps.Runner {
-	limits := NewLimits(b.o.Main, o.ID, o.Store, o.Work, b.o.Now)
+// runner is what does the steps of one message of an organization behind. Once ctx has ended
+// it begins no other. note hears what fails in its data.
+func (b *Background) runner(ctx context.Context, o *orgs.Org, mail Outbox, note func(error)) *steps.Runner {
+	// Counted by the whole service: a note of a try that waits for another's write holds no
+	// organization open.
+	limits := NewLimits(b.o.Main, o.ID, o.Store, b.o.Work, b.o.Now)
 	var notifier handler.Notifier
 	if mail != nil {
 		notifier = mail
 	}
+	var mu sync.Mutex // steps of one message can be under way beside each other
 	r := handler.NewRunner(notifier, b.o.Webhook, o.Store, limits, o.Work, true)
-	r.Now, r.Until, r.Trouble = b.now, b.o.Until, note
-	return r
-}
-
-// doSteps does every run of an organization that is due, and returns when they have ended.
-func (b *Background) doSteps(o *orgs.Org, mail Outbox, count *handler.Count, note func(error)) error {
-	var mu sync.Mutex
-	r := b.runner(o, mail, func(err error) {
+	r.Now, r.Until, r.Quiet, r.OneByOne = b.now, b.o.Until, true, true
+	r.Halted = func() bool { return ctx.Err() != nil }
+	r.Trouble = func(err error) {
 		mu.Lock()
 		defer mu.Unlock()
 		note(err)
+	}
+	return r
+}
+
+// doSteps does what is due of an organization, one message in each call of in, as each does:
+// with the others' turns between them. Where failed is false, a step that failed before is left
+// to its own time, which the note of the steps and the night see to.
+func (b *Background) doSteps(ctx context.Context, in func(func(*orgs.Org) error) error, mail func() Outbox,
+	count *handler.Count, note func(error), failed bool) error {
+	due := func(s *store.Store, after int) (ids []string, last int, err error) {
+		// A piece of which none is for now is followed by the next, or each would end at it.
+		for last = after; len(ids) == 0; {
+			runs, to, err := s.DueRuns(b.now(), last)
+			if err != nil || len(runs) == 0 {
+				return nil, last, err
+			}
+			last = to
+			for _, one := range runs {
+				// One whose claim ran out was cut off, and did not fail.
+				if !failed && one.Tries > 0 && one.ClaimedUntil.IsZero() {
+					continue
+				}
+				if !slices.Contains(ids, one.SubmissionID) {
+					ids = append(ids, one.SubmissionID)
+				}
+			}
+		}
+		return ids, last, nil
+	}
+	return each(in, due, func(o *orgs.Org, message string) error {
+		b.runner(ctx, o, mail(), note).Run(message, counting(count))
+		return nil
 	})
-	wait, err := r.DueNoted(b.now(), counting(count))
-	wait()
-	return err
 }
 
 // counting counts what came of each run for the line of a night.
@@ -710,23 +738,25 @@ func (b *Background) stepsToDo(ctx context.Context) {
 
 // stepsOf does what is due of one organization, and notes when it is to be opened next.
 func (b *Background) stepsOf(ctx context.Context, due service.DueNote) error {
-	var broken, unread error
+	var broken error
 	var next time.Time
 	asked := false
-	err := b.inTurn(ctx, due.Organization, func(o *orgs.Org) error {
-		mail := b.noting(due.Organization, func(one handler.Waiting) { b.tellCounted(due.Organization, one) })
-		if err := b.doSteps(o, mail, new(handler.Count), func(err error) { broken = errors.Join(broken, err) }); err != nil {
+	in := func(do func(*orgs.Org) error) error { return b.inTurn(ctx, due.Organization, do) }
+	mail := func() Outbox {
+		return b.noting(due.Organization, func(one handler.Waiting) { b.tellCounted(due.Organization, one) })
+	}
+	err := b.doSteps(ctx, in, mail, new(handler.Count), func(err error) { broken = errors.Join(broken, err) }, true)
+	if err == nil {
+		err = in(func(o *orgs.Org) error {
+			at, waits, err := o.Store.NextRun()
+			// One that is due at once is for the next round, not for never.
+			if waits && at.Before(b.now()) {
+				at = b.now()
+			}
+			next, asked = at, err == nil
 			return err
-		}
-		var waits bool
-		next, waits, unread = o.Store.NextRun()
-		// One that is due at once is for the next round, not for never.
-		if waits && next.Before(b.now()) {
-			next = b.now()
-		}
-		asked = true
-		return unread
-	})
+		})
+	}
 	if err != nil || !asked || ctx.Err() != nil {
 		return errors.Join(err, broken)
 	}
@@ -770,7 +800,7 @@ func (b *Background) tellWaiting(ctx context.Context, id string, waiting []handl
 			if one.Entry {
 				note(b.confirm(o, mail, one.ID, one.Tried, count))
 			} else {
-				r := b.runner(o, mail, note)
+				r := b.runner(ctx, o, mail, note)
 				r.Only = store.StepEmail
 				r.Run(one.ID, counting(count))
 			}

@@ -670,15 +670,10 @@ func toInbox(tx *sql.Tx, id string, from int) (Submission, error) {
 	if err != nil {
 		return Submission{}, err
 	}
-	before, err := heldByHand(tx, id)
-	if err != nil {
-		return Submission{}, err
-	}
+	// Only one that was let in before has runs.
 	var ran bool
-	if before {
-		if err = takeUpRuns(tx, id); err == nil {
-			err = tx.QueryRow("SELECT EXISTS (SELECT 1 FROM runs WHERE submission_id = ?)", id).Scan(&ran)
-		}
+	if err = takeUpRuns(tx, id); err == nil {
+		err = tx.QueryRow("SELECT EXISTS (SELECT 1 FROM runs WHERE submission_id = ?)", id).Scan(&ran)
 	}
 	// One that was marked before it ever had a run is told as one that was never in the inbox.
 	if err == nil && !ran {

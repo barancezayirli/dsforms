@@ -45,11 +45,12 @@ type slowToOwe struct {
 	first func()
 }
 
-func (s slowToOwe) OweEmail(id string) error { s.first(); return s.Store.OweEmail(id) }
-
 func (s slowToOwe) OweConfirmation(id string) error { s.first(); return s.Store.OweConfirmation(id) }
 
-func (s slowToOwe) Unclaim(id string, by store.Way) error { s.first(); return s.Store.Unclaim(id, by) }
+func (s slowToOwe) RunPutBack(id string, notBefore time.Time) error {
+	s.first()
+	return s.Store.RunPutBack(id, notBefore)
+}
 
 // saysMore is what sends the emails of an organization, with a word around each error.
 type saysMore struct{ hosted.Outbox }

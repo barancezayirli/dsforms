@@ -107,6 +107,14 @@ type Runner struct {
 
 	// Hosted: of what broke the log has no words of a stranger.
 	Hosted bool
+	// Halted says that no further step is to be begun, while what is under way goes on. nil is
+	// never.
+	Halted func() bool
+	// OneByOne has each step begin only when the one before has ended, however long that takes:
+	// for a round, which has one notice under way in its turn.
+	OneByOne bool
+	// Quiet has no line written about a try that failed: the run says it.
+	Quiet bool
 
 	// Later is told when a run is to be tried again. nil is nobody.
 	Later func(at time.Time)
@@ -150,11 +158,6 @@ func (r *Runner) arrived(ids ...string) {
 	}
 }
 
-// Message begins what a message that was just let in still waits for, and returns at once.
-func (r *Runner) Message(id string) {
-	r.message(id, fromSubmit, nil, nil)
-}
-
 // from is what had a message done, which is what the log calls it by.
 type from int
 
@@ -164,15 +167,25 @@ const (
 	fromRestore             // somebody gave it back
 )
 
-// Run does what a message waits for, and returns when that has ended.
+// Run does what a message waits for, itself, and returns when that has ended: the caller
+// counts it as under way, and no more than each of its steps is counted besides.
 func (r *Runner) Run(id string, noted Noted) {
-	var all sync.WaitGroup
-	r.message(id, fromLook, noted, &all)
-	all.Wait()
+	if r.ended() {
+		return
+	}
+	runs, err := r.waiting(id)
+	if err != nil {
+		r.trouble(fmt.Errorf("steps of submission %s: %w", id, err))
+		return
+	}
+	if !r.mine(id, fromLook) {
+		return
+	}
+	r.follow(id, r.counted(runs), noted)
 }
 
-// message does a message.
-func (r *Runner) message(id string, by from, noted Noted, wait *sync.WaitGroup) {
+// Message begins what a message that was just let in still waits for, and returns at once.
+func (r *Runner) Message(id string) {
 	if r.ended() {
 		return
 	}
@@ -182,7 +195,7 @@ func (r *Runner) message(id string, by from, noted Noted, wait *sync.WaitGroup) 
 		log.Printf("steps of submission %s: %v", id, err)
 		return
 	}
-	r.begin(id, runs, by, noted, wait)
+	r.begin(id, runs, fromSubmit, nil, nil)
 }
 
 // Due begins every run that is to be done at a moment, and returns at once. The error is of
@@ -226,7 +239,8 @@ func (r *Runner) DueNoted(now time.Time, noted Noted) (wait func(), err error) {
 
 func (r *Runner) waiting(id string) ([]store.Run, error) {
 	runs, err := r.Data.Runs(id)
-	return slices.DeleteFunc(runs, func(one store.Run) bool { return one.State != store.RunWaits }), err
+	now := r.now()
+	return slices.DeleteFunc(runs, func(one store.Run) bool { return one.State != store.RunWaits || !one.Due(now) }), err
 }
 
 func (r *Runner) until() context.Context {
@@ -298,7 +312,7 @@ func (r *Runner) Messages(ids []string) {
 			j := r.counted(runs)
 			j.by, j.after, j.mailed = fromRestore, before, func() { close(mailed) }
 			before = mailed
-			r.Work.Go("", func() { r.follow(id, j, nil) })
+			r.Work.Carry(func() { r.follow(id, j, nil) })
 		}
 	})
 }
@@ -335,7 +349,8 @@ func (r *Runner) begin(id string, runs []store.Run, by from, noted Noted, wait *
 	if wait != nil {
 		wait.Add(1)
 	}
-	r.Work.Go("", func() {
+	// Its runs are counted (counted), and by their kinds alone.
+	r.Work.Carry(func() {
 		if wait != nil {
 			defer wait.Done()
 		}
@@ -372,6 +387,10 @@ func (r *Runner) follow(id string, j job, noted Noted) {
 func (r *Runner) chain(j job, noted Noted) {
 	var all, emails sync.WaitGroup
 	for i, run := range j.runs {
+		if r.Halted != nil && r.Halted() {
+			j.done[i]()
+			continue
+		}
 		if r.ended() {
 			r.Work.GiveUp(kindOf(run.Kind))
 			j.done[i]()
@@ -390,9 +409,13 @@ func (r *Runner) chain(j job, noted Noted) {
 			}
 			r.try(run, j.by, noted)
 		})
+		var beside <-chan time.Time
+		if !r.OneByOne {
+			beside = time.After(Beside)
+		}
 		select {
 		case <-over:
-		case <-time.After(Beside):
+		case <-beside:
 		case <-r.until().Done():
 		}
 	}
@@ -464,8 +487,9 @@ func (r *Runner) try(waiting store.Run, by from, noted Noted) {
 	// One that a stop cut off was no try, also where it may have arrived: it is done again
 	// after the start, and may then have gone out twice (design E5). One that is done, or that
 	// no try will change, is written down all the same.
-	cutOff := out.Unsure && errors.Is(out.Err, context.Canceled)
-	if r.ended() && (out.Is == Failed || out.Is == NotYet || cutOff) {
+	canceled := errors.Is(out.Err, context.Canceled)
+	undone := out.Is == Failed || out.Is == NotYet
+	if undone && (canceled || r.ended()) || out.Unsure && canceled && r.ended() {
 		defer r.Work.GiveUp(kind)
 		r.note(run, r.Data.RunPutBack(run.ID, time.Time{}))
 		return
@@ -504,6 +528,10 @@ func (r *Runner) do(run store.Run, sub store.Submission, by from) Outcome {
 		log.Printf("panic in %s: %s\n%s", what, broke.Words(r.Hosted), broke.Stack)
 		return Outcome{Is: Failed, Said: "It broke"}
 	}
+	// A try whose own time was up is one that failed, however its send says that it ended.
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) && errors.Is(out.Err, context.Canceled) {
+		out.Err = fmt.Errorf("its time was up: %v", out.Err)
+	}
 	return out
 }
 
@@ -511,6 +539,7 @@ func (r *Runner) do(run store.Run, sub store.Submission, by from) Outcome {
 func (r *Runner) write(run store.Run, form string, out Outcome, by from, noted Noted) {
 	now := r.now()
 	gaveUp := false
+	var later time.Time
 	var err error
 	switch out.Is {
 	case Done:
@@ -526,7 +555,7 @@ func (r *Runner) write(run store.Run, form string, out Outcome, by from, noted N
 			at = now.Add(store.FarAhead)
 		}
 		err = r.Data.RunPutBack(run.ID, at)
-		r.later(cmp.Or(at, now))
+		later = cmp.Or(at, now)
 	default:
 		var again time.Time
 		if run.Tries < store.RunTries {
@@ -538,12 +567,10 @@ func (r *Runner) write(run store.Run, form string, out Outcome, by from, noted N
 			gaveUp = true
 		}
 		err = r.Data.RunFailed(run.ID, "", out.Said, now, again)
-		if !gaveUp {
-			r.later(again)
-		}
+		later = again
 	}
 	r.note(run, err)
-	if (out.Is == Failed || out.Is == Refused) && out.Err != nil {
+	if (out.Is == Failed || out.Is == Refused) && out.Err != nil && !r.Quiet {
 		of := "steps"
 		switch by {
 		case fromSubmit:
@@ -556,6 +583,10 @@ func (r *Runner) write(run store.Run, form string, out Outcome, by from, noted N
 	}
 	if out.After != nil {
 		out.After()
+	}
+	// Last, as it can wait for another's write.
+	if !later.IsZero() {
+		r.later(later)
 	}
 	if noted != nil {
 		noted(out, gaveUp)
@@ -570,7 +601,7 @@ func (r *Runner) later(at time.Time) {
 
 func (r *Runner) note(run store.Run, err error) {
 	if err != nil {
-		r.trouble(fmt.Errorf("note the %s of submission %s: %w", kindOf(run.Kind), run.SubmissionID, err))
+		r.trouble(fmt.Errorf("note what was told: the %s of submission %s: %w", kindOf(run.Kind), run.SubmissionID, err))
 	}
 }
 

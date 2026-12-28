@@ -66,6 +66,13 @@ const (
 	FarAhead = 6 * time.Hour
 )
 
+// Due says whether a run that waits is to be tried at a moment: its time has come and nobody
+// is at it. ClaimRun asks the same of the database.
+func (r Run) Due(now time.Time) bool {
+	over := func(at time.Time) bool { return !at.After(now) || at.After(now.Add(FarAhead)) }
+	return over(r.NotBefore) && over(r.ClaimedUntil)
+}
+
 // The statements about the moment at which a run is. Their marks are bound to ago and far: the
 // moment, and the farthest that a right clock can have named.
 const (
