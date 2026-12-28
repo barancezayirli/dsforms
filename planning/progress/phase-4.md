@@ -13,3 +13,4 @@
 - 2026-12-28 09:32 T38 claimed by phase-4/t38-fields; its tests are being written
 - 2026-12-28 10:45 T38 tests 562d61cf; its defaults are taken, the words of the drawn pages count. Build started with everything but the pages; the visitor's page for a refused message is shown to the owner first
 - 2026-12-28 11:40 T32 is built but for one point (05842057): when the note of an organization with steps to do is taken away; decided by the lead, being built. Then a test author, then the strict review
+- 2026-12-28 12:20 T38: what a form accepts is built in the rules, the store and the submit path (09976301); the rules for saving are next, then the pages
