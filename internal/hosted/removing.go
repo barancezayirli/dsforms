@@ -294,10 +294,11 @@ func (b *Background) ofDeleted(ctx context.Context, organization, id string) (en
 }
 
 // takenAfter says of a payment that it was taken after a deletion at at. Both moments are whole
-// seconds, of two machines, so none of them says which came first within one: what was paid then
-// goes back where it was for days from then on, and not where it was owed for days before.
+// seconds, of two machines, so none of them says which came first within one: a month that was
+// paid then goes back, where it was for days from then on. What a change in the middle of a month
+// cost then stays, as one that was made just before.
 func takenAfter(at time.Time) func(pay.Payment) bool {
-	return func(p pay.Payment) bool { return p.At.After(at) || p.At.Equal(at) && !p.From.Before(at) }
+	return func(p pay.Payment) bool { return p.At.After(at) || p.At.Equal(at) && !p.Change && !p.From.Before(at) }
 }
 
 // takenSince says whether something that was taken after the deletion is still to go back.
