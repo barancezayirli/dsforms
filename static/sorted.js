@@ -30,7 +30,6 @@
     });
     if (before !== moving.nextElementSibling) {
       list.insertBefore(moving, before);
-      changedAgain();
       var form = closest(list, '[data-unsaved]');
       if (form) form.setAttribute('data-unsaved', 'changed');
     }
@@ -47,11 +46,8 @@
      The browser asks before it is lost. A form marked data-unsaved says "changed"
      when the server already shows what is not saved; else each field is compared
      with what it came with. Sending that form, or one that was asked about, asks
-     nothing, until something is changed again: a send can be stopped. */
+     nothing: once, since a send can be stopped and what was typed is still there. */
   var sending = false;
-  function changedAgain() { sending = false; }
-  document.addEventListener('input', changedAgain);
-  document.addEventListener('change', changedAgain);
 
   function typedIn(field) {
     if (field.tagName === 'BUTTON') return false;
@@ -66,7 +62,7 @@
   }
 
   window.addEventListener('beforeunload', function (e) {
-    if (sending) return;
+    if (sending) { sending = false; return; }
     var changed = $$('form[data-unsaved]').some(function (form) {
       return form.getAttribute('data-unsaved') === 'changed' || Array.prototype.some.call(form.elements, typedIn);
     });

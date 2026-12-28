@@ -192,7 +192,7 @@
     <span class="card-title">Delete this form</span>
     <p class="card-body">{{.Goes}}</p>
     <div class="cluster">
-      <a class="btn btn-secondary" href="{{$.Root}}/admin/forms/{{.Form.ID}}/export" download>
+      <a class="btn btn-secondary" href="{{$.Root}}/admin/forms/{{.Form.ID}}/export" target="_blank" rel="noopener">
         <svg class="i" aria-hidden="true"><use href="#ph-file-csv"/></svg>Export messages
       </a>
       <form method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/delete"

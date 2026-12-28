@@ -2,7 +2,7 @@
 
 {{define "header-actions"}}
 {{- if .Can "export"}}
-<a class="btn btn-secondary" href="{{$.Root}}/admin/forms/{{.Form.ID}}/export">
+<a class="btn btn-secondary" href="{{$.Root}}/admin/forms/{{.Form.ID}}/export" target="_blank" rel="noopener">
   <svg class="i" aria-hidden="true"><use href="#ph-file-csv"/></svg>Export CSV
 </a>
 {{- end}}

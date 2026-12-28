@@ -232,9 +232,11 @@ func (h *AdminHandler) settings(w http.ResponseWriter, r *http.Request, section 
 		h.connect(&data)
 	case spamSection:
 		data.Strictness = strictness(typed.SpamThreshold)
-		if days, known := h.Limits.HeldDays(h.RetentionDays); known {
+		days, known := h.Limits.HeldDays(h.RetentionDays)
+		if known {
 			data.HeldFor = Counted(days, "day", "days")
 		}
+		data.Degraded = data.Degraded || !known
 		if h.Hosted {
 			// Nobody there can change it, so it is named by the number in force.
 			data.Strictness[0].Label = "Default · " + itoa(screen.ClampThreshold(h.DefaultThreshold))
