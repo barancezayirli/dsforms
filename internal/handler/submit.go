@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/ratelimit"
-	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
@@ -189,7 +189,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 			h.Pages.refuse(w, r, aMessage, formGone)
 			return
 		}
-		log.Printf("submit: failed to get form %s: %v", safe.ID(formID), err)
+		log.Printf("submit: failed to get form %s: %v", logline.ID(formID), err)
 		h.Pages.failed(w, r, aMessage, err)
 		return
 	}

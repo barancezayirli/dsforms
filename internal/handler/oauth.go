@@ -12,10 +12,10 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/mcpserver"
 	"github.com/barancezayirli/formward/internal/oauth"
 	"github.com/barancezayirli/formward/internal/roles"
-	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -393,7 +393,7 @@ func (h *OAuthHandler) trustedClient(w http.ResponseWriter, clientID, redirectUR
 		return access.OAuthClient{}, false
 	}
 	if err != nil {
-		log.Printf("oauth: looking up client %s: %v", safe.ID(clientID), err)
+		log.Printf("oauth: looking up client %s: %v", logline.ID(clientID), err)
 		h.renderUnchecked(w, http.StatusInternalServerError)
 		return access.OAuthClient{}, false
 	}
@@ -575,7 +575,7 @@ func (h *OAuthHandler) Token(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		// Not "you are not registered": a client told that discards its
 		// registration and starts over, for a database hiccup.
-		log.Printf("oauth: looking up client %s at the token endpoint: %v", safe.ID(clientID), err)
+		log.Printf("oauth: looking up client %s at the token endpoint: %v", logline.ID(clientID), err)
 		oauth.WriteError(w, serverError)
 		return
 	}

@@ -5,8 +5,8 @@ import (
 	"net/http"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/roles"
-	"github.com/barancezayirli/formward/internal/safe"
 )
 
 // The tokens and connected apps of an organization of the hosted service, where more than
@@ -88,7 +88,7 @@ func (h *TokensHandler) ended(w http.ResponseWriter, r *http.Request, end func(i
 	there, err := end(id, by)
 	switch {
 	case err != nil:
-		log.Printf("tokens: ending %s for %s: %v", safe.ID(id), by, err)
+		log.Printf("tokens: ending %s for %s: %v", logline.ID(id), by, err)
 		h.tell(w, "error", not)
 	case !there:
 		h.NotFound(w, r)

@@ -1,4 +1,5 @@
-package safe
+// Package logline is what a line of the log may name of what came from outside.
+package logline
 
 import "github.com/google/uuid"
 
