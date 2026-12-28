@@ -415,6 +415,8 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 	}
 	// What was bought is there also where what was noted beside it has begun since.
 	bought := samePrices(sub.Prices, change.Prices) || change.After != nil && samePrices(sub.Prices, change.After)
+	// Where what was noted came before it could be taken away, only the payment still says so.
+	bought = bought || turned && change.Kind == service.ChangeMore && paidFor(sub, change)
 	if change.Kind == service.ChangeMore && !bought {
 		if sub.Waiting != nil && samePrices(sub.Waiting.Prices, change.Prices) {
 			if until := endsBy(sub.Waiting.Until, change.Until); b.now().Before(until) {
@@ -606,6 +608,21 @@ func less(t terms, has, wish []pay.Price) []pay.Price {
 // isIn says that the bigger plan or the extra of a change is what is there.
 func isIn(c service.PaidChange, has []pay.Price) bool {
 	return c.Kind == service.ChangeMore && samePrices(has, c.Prices)
+}
+
+// paidFor says that all that a bigger plan or an extra brought was paid for the days up to the
+// turn of its choice, and not paid back.
+func paidFor(sub pay.Subscription, c service.PaidChange) bool {
+	var brought []string
+	for _, id := range pay.IDs(c.Prices) {
+		if !slices.Contains(pay.IDs(c.Held), id) {
+			brought = append(brought, id)
+		}
+	}
+	return len(brought) > 0 && slices.ContainsFunc(sub.Payments, func(p pay.Payment) bool {
+		return p.Change && p.PaidBack.Amount == 0 && p.Until.Truncate(time.Second).Equal(c.Turn) &&
+			!slices.ContainsFunc(brought, func(id string) bool { return !slices.Contains(pay.IDs(p.Prices), id) })
+	})
 }
 
 // notedAt is what Stripe has noted: nil for nothing, empty for an end. An end that was noted by
