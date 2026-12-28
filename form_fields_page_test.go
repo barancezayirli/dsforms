@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/fields"
+	senders "github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -298,6 +299,7 @@ func TestARequiredFieldThatTheLastMessageDidNotHaveIsSaid(t *testing.T) { // ACT
 	}
 	accepted(t, s, "f1", "m1", 2*3600e9, map[string]string{"name": "Ada", "phone_number": "1", "Größe": "2", "company": "x"})
 	accepted(t, s, "f1", "m2", 1*3600e9, map[string]string{"NAME": "Ada", "company": ""})
+	held(t, s, "f1", "m-held", 0, map[string]string{"name": "Eve"}) // the newest, and nobody let it in
 	a := save()
 	said := notices(a)
 	if !warns.MatchString(said) {
@@ -312,6 +314,9 @@ func TestARequiredFieldThatTheLastMessageDidNotHaveIsSaid(t *testing.T) { // ACT
 	accepted(t, s, "f1", "m3", 0, map[string]string{"name": "Ada", "phone_number": "1", "Größe": "2", "company": "x"})
 	if a := save(); warns.MatchString(a.words) {
 		t.Errorf("ACT-AC25 the last message had them all, and the page warns: %q", mainOf(a).words)
+	}
+	if a := v.get("/admin/forms/gone/fields"); a.status != http.StatusNotFound {
+		t.Errorf("ACT-AC25 of a form that is not there: %d, want 404", a.status)
 	}
 }
 
@@ -355,5 +360,244 @@ func TestFieldsAreSavedWholeOrTheirPageSaysNot(t *testing.T) { // ACT-AC23, ACT-
 			t.Errorf("ACT-AC23 %s: with nothing refused it is %v, want the trap %q and the fields %q", tc.what, is, tc.trap, tc.list)
 		}
 		q.Unwatched(func() { choose(t, s, "f1", "website", needed("kept", fields.Text)) })
+	}
+}
+
+// TestTwoPeopleSaveTheFieldsAtOnce: one of them saves all of it before any query of the other's
+// save. Whoever wrote last has all of theirs, and no part of the other's.
+func TestTwoPeopleSaveTheFieldsAtOnce(t *testing.T) { // ACT-AC23, ACT-R12
+	t.Parallel()
+	r, s := testRouter(t)
+	aForm(t, s, "f1", "Contact")
+	v := admin(t, r)
+	other := another(t, s)
+	do := func(statements string) {
+		t.Helper()
+		if _, err := other.ExecContext(t.Context(), statements); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const (
+		first  = `BEGIN; DELETE FROM form_fields; INSERT INTO form_fields (form_id, place, name, kind, required) VALUES ('f1', 1, 'first', 'text', 0); UPDATE forms SET trap = 'at first', chosen_fields = 1; COMMIT`
+		theirs = `BEGIN; DELETE FROM form_fields; INSERT INTO form_fields (form_id, place, name, kind, required) VALUES ('f1', 1, 'theirs', 'long', 1), ('f1', 2, 'too', 'text', 0), ('f1', 3, 'also', 'text', 0); UPDATE forms SET trap = 'their trap', chosen_fields = 0; COMMIT`
+	)
+	q := watchQueries(t, s)
+	is := func() string {
+		var of map[string]string
+		q.Unwatched(func() { of = ofTheForm(t, s.DB(), "f1") })
+		return of["chosen_fields"] + ", " + of["trap"] + ", " + of["form_fields"]
+	}
+	const mine, their = "1, my trap, 1 mine number 1; 2 more text 0", "0, their trap, 1 theirs long 1; 2 too text 0; 3 also text 0"
+	met := map[string]bool{}
+	for n := 1; n < 60; n++ {
+		do(first)
+		var a answer
+		asked := q.During(func(at int) bool {
+			if at == n {
+				do(theirs)
+			}
+			return false
+		}, func() {
+			a = v.post(theFields, typedFields(acceptsList, "my trap", aRow{"mine", "number", true}, aRow{"more", "text", false}))
+		})
+		got := is()
+		if a.status != http.StatusFound || got != mine && got != their {
+			t.Errorf("ACT-AC23 with theirs saved before query %d of %d: %d, and it accepts %q; want %q or %q", n, asked, a.status, got, mine, their)
+		}
+		met[got] = true
+		if asked < n {
+			break
+		}
+	}
+	if !met[mine] {
+		t.Errorf("ACT-AC23 what was saved last never stood: %v", met)
+	}
+}
+
+// TestFiftyFieldsWork, which is the most: on their page, in the code to copy, in a message that
+// has them all and in one that has none.
+func TestFiftyFieldsWork(t *testing.T) { // ACT-AC23, ACT-AC24, ACT-AC25, design E43
+	t.Parallel()
+	r, s := testRouter(t)
+	aForm(t, s, "f1", "Contact")
+	v := admin(t, r)
+	var rows []aRow
+	var names []string
+	filledIn, want := url.Values{}, map[string]string{}
+	var wrong []aWrong
+	for i := range 50 {
+		name := fmt.Sprintf("%s %02d", strings.Repeat("ö", 60), i+1) // which are long, and in an address three times as long
+		rows, names = append(rows, aRow{name, "text", true}), append(names, name)
+		filledIn.Set(name, fmt.Sprint("zz-", i))
+		want[name] = fmt.Sprint("zz-", i)
+		wrong = append(wrong, aWrong{name, name, isMissing})
+	}
+	must(t, v.post(theFields, typedFields(acceptsList, "website", rows...)), http.StatusFound)
+	if _, trap, got := shownFields(t, must(t, v.get(theFields), http.StatusOK), theFields); trap != "website" || !slices.Equal(got, rows) {
+		t.Errorf("ACT-AC23 the page has the trap %q and %d rows, want the 50", trap, len(got))
+	}
+	if _, got := codeToCopy(t, must(t, v.get("/admin/forms/f1/connect"), http.StatusOK)); !slices.Equal(got, append(slices.Clone(names), "website")) {
+		t.Errorf("ACT-R12 the code to copy has %d fields, want the 50 and the trap", len(got))
+	}
+	filledIn.Set("more", "zz-more")
+	must(t, newVisitor(t, r).post("/f/f1", filledIn), http.StatusFound)
+	if got, n := lastOf(t, s, "/f/f1"); n != 1 || !maps.Equal(got.fields, want) {
+		t.Errorf("ACT-AC24 %d messages are kept, the last with %d fields; want one with the 50", n, len(got.fields))
+	}
+	saysTheFields(t, "ACT-AC25 with none of 50", asJSON, newVisitor(t, r).sends("/f/f1", asJSON, urlencoded, "more=zz"), wrong...)
+	// One more is typed: the page is there with all 51, and says so.
+	a := must(t, v.post(theFields, typedFields(acceptsList, "website", append(slices.Clone(rows), aRow{"one more", "text", false})...)), http.StatusOK)
+	if _, _, got := shownFields(t, a, theFields); len(got) != 51 || !strings.Contains(a.words, whyTooMany) {
+		t.Errorf("ACT-AC23 with a 51st the page has %d rows, and says %q: %v", len(got), whyTooMany, strings.Contains(a.words, whyTooMany))
+	}
+}
+
+// TestATrapThatWouldCatchARealMessageIsRefused: whatever the trap of a post would catch in a
+// message that is in the inbox, no form can have for its trap, or whoever fills in the same form
+// again is thanked and never read. What a trap catches is asked of a form that has it.
+func TestATrapThatWouldCatchARealMessageIsRefused(t *testing.T) { // ACT-R13, ACT-AC23, design E48
+	t.Parallel()
+	r, s := testRouter(t)
+	aForm(t, s, "f1", "Contact")
+	aForm(t, s, "f2", "The one with the trap")
+	v := admin(t, r)
+	do := func(statement string, args ...any) {
+		t.Helper()
+		if _, err := s.DB().Exec(statement, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	count := func(form string) string {
+		return value(t, s.DB(), "SELECT count(*) || ' kept, ' || count(*) FILTER (WHERE is_held = 0) || ' in' FROM submissions WHERE form_id = ?", form)
+	}
+	n := 0
+	values := []string{"", "x", "0", "false", "null", "[]", "{}", `""`, "\x00", "a\x00b", "\u200b"}
+	for c := range rune(0x10000) {
+		if senders.IsBlank(c) {
+			values = append(values, string(c))
+		}
+	}
+	type sent struct {
+		name  string
+		value entry
+	}
+	var all []sent
+	for _, value := range values {
+		all = append(all, sent{"plan", text("plan", value)})
+	}
+	for _, name := range []string{"Company", "Größe", "two words", "a.b", "a[0]", `say "hi"`, `a\b`, "$", "0", "__proto__", "名前", "it's", "100%"} {
+		all = append(all, sent{name, text(name, "x")}, sent{name, text(name, " ")}, sent{name, text(name, "")})
+	}
+	all = append(all, sent{"cv", chosen("cv", "cv.pdf", "%PDF")}, sent{"cv", chosen("cv", "", "")})
+	catches, allowed := 0, 0
+	for _, one := range all {
+		for how, in := range map[string]func(...entry) (string, string){"as always": asAlways, "in parts": inParts} {
+			if one.value.file && how == "as always" {
+				continue
+			}
+			where := fmt.Sprintf("ACT-R13 %q holds %q, sent %s", one.name, one.value.value, how)
+			do("DELETE FROM submissions")
+			do("UPDATE forms SET trap = CASE id WHEN 'f2' THEN ? ELSE ? END", one.name, usualTrap)
+			kind, body := in(text("name", "Ada"), one.value)
+			for _, form := range []string{"f1", "f2"} {
+				n++ // each from an address of its own, or it is held for that
+				must(t, newVisitor(t, r).sendsFrom(fmt.Sprintf("2001:db8:48:%x::1", n), "/f/"+form, chrome, kind, strings.NewReader(body)), http.StatusFound)
+			}
+			if got := count("f1"); got != "1 kept, 1 in" {
+				t.Fatalf("%s: of the message there are %s", where, got)
+			}
+			caught := count("f2") == "0 kept, 0 in"
+			a := v.post(theFields, typedFields(acceptsAny, one.name))
+			if caught {
+				catches++
+				if a.status != http.StatusOK || !strings.Contains(a.words, whyRealName) {
+					t.Errorf("%s: a trap of that name would catch it, and is saved: %d", where, a.status)
+				}
+			} else {
+				allowed++
+				if a.status != http.StatusFound {
+					t.Errorf("%s: a trap of that name would let it in, and is refused: %d", where, a.status)
+				}
+			}
+		}
+	}
+	if catches < 40 || allowed < 10 {
+		t.Errorf("%d would be caught and %d not, so this tests little", catches, allowed)
+	}
+	// Of a held one it is said whether it is spam. Given back, it is a message like any other.
+	do("DELETE FROM submissions")
+	do("UPDATE forms SET trap = ?", usualTrap)
+	held(t, s, "f1", "m1", 0, map[string]string{"plan": " "})
+	must(t, v.post(theFields, typedFields(acceptsAny, "plan")), http.StatusFound)
+	must(t, v.post(theFields, typedFields(acceptsAny, usualTrap)), http.StatusFound)
+	must(t, v.post("/admin/quarantine/m1/restore", nil), http.StatusSeeOther)
+	if a := v.post(theFields, typedFields(acceptsAny, "plan")); a.status != http.StatusOK || !strings.Contains(a.words, whyRealName) {
+		t.Errorf("ACT-R13 a message that was given back has it, and the trap is saved: %d", a.status)
+	}
+}
+
+// TestAFieldNamedEmailIsOfAKindThatHoldsAnAddress: it is who wrote, so with another kind every
+// message would be refused.
+func TestAFieldNamedEmailIsOfAKindThatHoldsAnAddress(t *testing.T) { // ACT-AC23, ACT-AC25
+	t.Parallel()
+	const why = "The field email needs the kind Email or Text."
+	r, s := testRouter(t)
+	aForm(t, s, "f1", "Contact")
+	v := admin(t, r)
+	for _, name := range []string{"email", "EMAIL", " Email "} {
+		for _, kind := range fields.Kinds {
+			where := fmt.Sprintf("ACT-AC23 the field %q of the kind %s", name, kind)
+			a := v.post(theFields, typedFields(acceptsList, "website", aRow{"size", "number", true}, aRow{name, string(kind), false}))
+			if kind == fields.Number {
+				if a.status != http.StatusOK {
+					t.Errorf("%s: %d, want the page again", where, a.status)
+					continue
+				}
+				saysWhy(t, where, a, map[string]string{"name-2": why})
+				continue
+			}
+			must(t, a, http.StatusFound)
+			must(t, newVisitor(t, r).post("/f/f1", url.Values{"email": {"ada@b.example"}, "size": {"3"}}), http.StatusFound)
+		}
+	}
+}
+
+// TestANameHasAtMost200Characters: in the field where it is typed, and where it is saved.
+func TestANameHasAtMost200Characters(t *testing.T) { // ACT-AC23
+	t.Parallel()
+	const why = "At most 200 characters."
+	r, s := testRouter(t)
+	aForm(t, s, "f1", "Contact")
+	v := admin(t, r)
+	most := strings.Repeat("ö", 200) // twice as many bytes
+	page := must(t, v.get(must(t, v.post(theFields, typedFields(acceptsList, "website", aRow{most, "text", false})), http.StatusFound).to), http.StatusOK)
+	added := typedFields(acceptsList, "website", aRow{most, "text", false})
+	added.Set("do", "add")
+	for what, a := range map[string]answer{"opened": page, "with a row more": must(t, v.post(theFields, added), http.StatusOK)} {
+		met := 0
+		for _, el := range a.elements {
+			if name := el.attr("name"); el.name == "input" && (name == "trap" || strings.HasPrefix(name, "name-")) {
+				if met++; el.attr("maxlength") != "200" {
+					t.Errorf("ACT-AC23 the page, %s: %s takes %q characters, want 200", what, name, el.attr("maxlength"))
+				}
+			}
+		}
+		if met < 2 {
+			t.Errorf("ACT-AC23 the page, %s, has %d names", what, met)
+		}
+	}
+	for what, tc := range map[string]struct {
+		trap string
+		rows []aRow
+		at   string
+	}{
+		"a field": {"website", []aRow{{"size", "text", false}, {most + "x", "text", false}}, "name-2"},
+		"a trap":  {most + "x", []aRow{{"size", "text", false}}, "trap"},
+	} {
+		if a := v.post(theFields, typedFields(acceptsList, tc.trap, tc.rows...)); a.status != http.StatusOK {
+			t.Errorf("ACT-AC23 %s of 201 characters: %d, want the page again", what, a.status)
+		} else {
+			saysWhy(t, "ACT-AC23 "+what+" of 201 characters", a, map[string]string{tc.at: why})
+		}
 	}
 }

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"sync"
 	"testing"
 
@@ -201,13 +200,22 @@ func TestWhatCanNotBeSavedIsNotSaved(t *testing.T) { // ACT-AC23, ACT-R13
 	message := func(id, data string, held bool) {
 		b.must2(fmt.Sprintf("INSERT INTO submissions (id, form_id, data, is_held) VALUES ('%s', 'f1', '%s', %v)", id, data, held))
 	}
-	message("m1", `{" Company ":"Boxworks","empty":"\u00a0\n"}`, false)
+	message("m1", `{" Company ":"Boxworks","empty":"","blank":"\u00a0\n","mark":"\ufeff"}`, false)
 	message("m2", `{"fax":"1"}`, true)
-	for name, want := range map[string]bool{"company": true, "COMPANY": true, "empty": false, "fax": false, "gone": false} {
-		if got, err := b.FieldFilledIn("f1", name); err != nil || got != want {
-			t.Errorf("ACT-R13 %q filled in: %v, %v; want %v", name, got, err, want)
+	message("m3", `{"plan":"large"}`, false)
+	b.must2("UPDATE submissions SET is_held = 2 WHERE id = 'm3'") // it waits for room in the plan
+	b.must2("INSERT INTO submissions (id, form_id, data) VALUES ('m4', 'f2', '{\"theirs\":\"1\"}')")
+	// Filled in is what the trap of a post catches: anything but nothing at all.
+	for name, refused := range map[string]bool{"company": true, "COMPANY": true, "blank": true, "mark": true, "plan": true,
+		"empty": false, "fax": false, "gone": false, "theirs": false} {
+		err := b.SaveFields("f1", quote, name)
+		var why fields.Mistakes
+		if errors.As(err, &why); refused != (why.Trap == fields.RealName) || !refused && err != nil {
+			t.Errorf("ACT-R13 the trap %q: %v (%q), want it refused as a field that messages have: %v", name, err, why.Trap, refused)
 		}
+		b.must(b.SaveFields("f1", quote, UsualTrap))
 	}
+	b.must2("UPDATE forms SET trap = 'website' WHERE id = 'f1'")
 	twice := rulesOf(false, fields.Field{Name: "a", Kind: fields.Text}, fields.Field{Name: "A", Kind: fields.Text})
 	for what, tc := range map[string]struct {
 		rules fields.Rules
@@ -234,27 +242,4 @@ func TestWhatCanNotBeSavedIsNotSaved(t *testing.T) { // ACT-AC23, ACT-R13
 	// Under the trap that it has nothing is held against it, also after such a message was let in.
 	b.must2("UPDATE submissions SET is_held = 0 WHERE id = 'm2'")
 	b.must(b.SaveFields("f1", quote, "fax"))
-}
-
-func TestWhatTheLastAcceptedMessageLacks(t *testing.T) { // ACT-AC25, design E49
-	t.Parallel()
-	b, _ := inFile(t)
-	lacks := func(what string, want ...string) {
-		t.Helper()
-		if got, err := b.LackedByLast("f1"); err != nil || !slices.Equal(got, want) {
-			t.Errorf("ACT-AC25 %s: %q, %v; want %q", what, got, err, want)
-		}
-	}
-	b.must(b.SaveFields("f1", quote, "website"))
-	lacks("without a message")
-	for i, m := range []struct {
-		data string
-		held int
-	}{{`{"name":"a","email":"a@b.example"}`, 0}, {`{"NAME":"a"}`, 0}, {`{}`, 1}} {
-		b.must2(fmt.Sprintf("INSERT INTO submissions (id, form_id, data, is_held, created_at) VALUES ('m%d', 'f1', '%s', %d, '2027-01-0%d 00:00:00')", i, m.data, m.held, i+1))
-	}
-	lacks("the last one that is in", "email")
-	if _, err := b.LackedByLast("gone"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("ACT-AC25 of a form that is not there: %v", err)
-	}
 }

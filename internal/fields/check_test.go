@@ -3,6 +3,7 @@ package fields
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -75,5 +76,41 @@ func TestTheRequiredFieldsThatAMessageLacks(t *testing.T) { // ACT-AC25, design 
 	list.Any = true
 	if got := list.Lacking(nil); got != nil {
 		t.Errorf("ACT-AC25 a form that accepts any field lacks %q", got)
+	}
+}
+
+// TestARowThatIsSavedCanBeFilledIn: of every kind and every name that Check lets through, there is
+// something that Judge takes. A form is never saved that refuses every message.
+func TestARowThatIsSavedCanBeFilledIn(t *testing.T) { // ACT-AC23, ACT-AC25
+	t.Parallel()
+	const why Why = "The field email needs the kind Email or Text."
+	for _, name := range []string{"email", "EMAIL", "Email", "e-mail", "mail", "name", "size", "Größe"} {
+		for _, kind := range Kinds {
+			row := Field{name, kind, true}
+			refused := Check(Rules{List: []Field{row}}, "website", false).Rows[0]
+			takes := false
+			for _, typed := range []string{"ada@b.example", "400", "hello"} {
+				_, wrong := only(row).Judge(sent(name, typed))
+				takes = takes || len(wrong) == 0
+			}
+			if takes == (refused != "") || refused != "" && refused != why {
+				t.Errorf("ACT-AC23 %+v can be filled in: %v, and it is refused for %q", row, takes, refused)
+			}
+		}
+	}
+}
+
+func TestANameHasAMost(t *testing.T) { // ACT-AC23
+	t.Parallel()
+	const why Why = "At most 200 characters."
+	for _, sign := range []string{"a", "ö", "名", "\U0001F600"} {
+		most := strings.Repeat(sign, 200)
+		for name, want := range map[string]Why{most: "", most + sign: why} {
+			got := Check(Rules{List: []Field{{name, Text, false}}}, "website", false)
+			trap := Check(Rules{List: []Field{{"size", Text, false}}}, name, false)
+			if got.Rows[0] != want || trap.Trap != want {
+				t.Errorf("ACT-AC23 of %d characters (%s) a field is refused for %q and a trap for %q, want %q", len([]rune(name)), sign, got.Rows[0], trap.Trap, want)
+			}
+		}
 	}
 }

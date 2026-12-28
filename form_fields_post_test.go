@@ -5,6 +5,8 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/ownprocess"
+	senders "github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -563,5 +566,188 @@ func TestFieldsThatCanNotBeReadTakeNothing(t *testing.T) { // ACT-R12, design E4
 	must(t, newVisitor(t, r).sends("/f/f1", chrome, urlencoded, "name=Ada&more=x"), http.StatusFound) // now
 	if got, _ := lastOf(t, s, "/f/f1"); !maps.Equal(got.fields, map[string]string{"name": "Ada", "more": "x"}) {
 		t.Errorf("ACT-R12 saved again, any field is kept as %q", got.fields)
+	}
+}
+
+// TestTheTrapIsRenamedWhileMessagesArrive, on a form that accepts any field, and as it begins or
+// ends to accept chosen ones alone: before any query of a post. The trap and the list that judge
+// one message are of one moment.
+func TestTheTrapIsRenamedWhileMessagesArrive(t *testing.T) { // ACT-R12, ACT-AC26, design E26, E28
+	t.Parallel()
+	r, s, _ := public(t, nil)
+	other := another(t, s)
+	do := func(statements string) {
+		t.Helper()
+		if _, err := other.ExecContext(t.Context(), statements); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saved := func(chosen int, trap string) string {
+		return fmt.Sprintf(`BEGIN; DELETE FROM form_fields; INSERT INTO form_fields (form_id, place, name, kind, required) VALUES ('f1', 1, 'name', 'text', 0);
+			UPDATE forms SET trap = '%s', chosen_fields = %d; COMMIT`, trap, chosen)
+	}
+	q := watchQueries(t, s)
+	type end = map[string]string // nil: caught
+	all, name := end{"name": "Ada", "more": "x"}, end{"name": "Ada"}
+	with := func(field string) end { return end{"name": "Ada", "more": "x", field: "y"} }
+	for what, tc := range map[string]struct {
+		before, after string
+		sent          map[string][2]end // by the body, how it ends as it was and as it is
+	}{
+		"any field, before and after": {saved(0, "old"), saved(0, "new"), map[string][2]end{
+			"name=Ada&more=x&old=y": {nil, with("old")}, "name=Ada&more=x&new=y": {with("new"), nil}, "name=Ada&more=x&old=&new=": {end{"name": "Ada", "more": "x", "new": ""}, end{"name": "Ada", "more": "x", "old": ""}}}},
+		"chosen ones from now on": {saved(0, "old"), saved(1, "new"), map[string][2]end{
+			"name=Ada&more=x&old=y": {nil, name}, "name=Ada&more=x&new=y": {with("new"), nil}, "name=Ada&more=x": {all, name}}},
+		"any field from now on": {saved(1, "old"), saved(0, "new"), map[string][2]end{
+			"name=Ada&more=x&old=y": {nil, with("old")}, "name=Ada&more=x&new=y": {name, nil}, "name=Ada&more=x": {name, all}}},
+	} {
+		for body, ends := range tc.sent {
+			seen := map[string]bool{}
+			for n := 1; n < 60; n++ {
+				do(tc.before + "; DELETE FROM submissions")
+				var a answer
+				asked := q.During(func(at int) bool {
+					if at == n {
+						do(tc.after)
+					}
+					return false
+				}, func() { a = newVisitor(t, r).sends("/f/f1", chrome, urlencoded, body) })
+				if asked < n { // it was over before
+					do(tc.after)
+				}
+				got, kept := lastOf(t, s, "/f/f1")
+				if a.status != http.StatusFound || kept > 1 || !slices.ContainsFunc(ends[:], func(e end) bool { return maps.Equal(e, got.fields) && (e == nil) == (kept == 0) }) {
+					t.Errorf("ACT-R12 %s: %s, saved before query %d of %d: %d, and kept as %q; want one of %q", what, body, n, asked, a.status, got.fields, ends)
+				}
+				seen[fmt.Sprint(got.fields)] = true
+				if asked < n {
+					break
+				}
+			}
+			if len(seen) != 2 {
+				t.Errorf("ACT-R12 %s: %s came to %v, want both ends", what, body, seen)
+			}
+		}
+	}
+}
+
+// TestACopyThatIsRestoredHasItsFields: one that was made before there was a choice accepts any
+// field and has the usual trap, whatever the form had just before; a later one has the list and
+// the trap that it was made with.
+func TestACopyThatIsRestoredHasItsFields(t *testing.T) { // ACT-R12, design §2, E54
+	t.Parallel()
+	old, _, after := upgraded(t)
+	r, s := serve(t, after)
+	id := old.ID["careers"]
+	older, err := os.ReadFile(filepath.Join(oldFolder, "v1.3.0-backup-page.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	restores := func(copied []byte) {
+		t.Helper()
+		if a := as(t, r, s, "admin").restore(copied); a.status != http.StatusFound || !strings.HasPrefix(a.to, "/admin/login") {
+			t.Fatalf("the restore answers %d and leads to %q", a.status, a.to)
+		}
+	}
+	list := []fields.Field{needed("name", fields.Text), aField("size", fields.Number)}
+	accepts := func(when string, want fields.Rules, trap string) {
+		t.Helper()
+		got, isTrap, err := s.Accepting(id)
+		if err != nil || got.Any != want.Any || !slices.Equal(got.List, want.List) || isTrap != trap {
+			t.Errorf("ACT-R12 %s it accepts %+v with the trap %q (%v), want %+v with %q", when, got, isTrap, err, want, trap)
+		}
+		if n := value(t, s.DB(), "SELECT count(*) FROM form_fields WHERE form_id NOT IN (SELECT id FROM forms) OR form_id <> ?", id); n != "0" {
+			t.Errorf("ACT-R12 %s there are %s chosen fields of no form, or of another", when, n)
+		}
+	}
+	n := 0
+	sends := func(body string) (row, int) {
+		t.Helper()
+		n++
+		_, had := lastOf(t, s, "/f/"+id)
+		must(t, newVisitor(t, r).sendsFrom(fmt.Sprintf("2001:db8:54::%x", n), "/f/"+id, chrome, urlencoded, strings.NewReader(body)), http.StatusFound)
+		got, has := lastOf(t, s, "/f/"+id)
+		return got, has - had
+	}
+
+	choose(t, s, id, "website", list...)
+	kind := must(t, as(t, r, s, "admin").get("/admin/backups/export"), http.StatusOK)
+	restores(older)
+	accepts("after a copy of 1.3.0", fields.Rules{Any: true}, usualTrap)
+	if got, more := sends("anything=zz-kept&website=x"); more != 1 || !maps.Equal(got.fields, map[string]string{"anything": "zz-kept", "website": "x"}) {
+		t.Errorf("ACT-R12 after a copy of 1.3.0 %d messages more are kept, the last as %q", more, got.fields)
+	}
+	if _, more := sends("anything=zz-caught&_honeypot=x"); more != 0 {
+		t.Error("ACT-R12 after a copy of 1.3.0 the usual trap catches nothing")
+	}
+
+	choose(t, s, id, "since", aField("other", fields.Text))
+	restores([]byte(kind.body))
+	accepts("after a copy with a list", fields.Rules{List: list}, "website")
+	if got, more := sends("name=Ada&since=x&other=y"); more != 1 || !maps.Equal(got.fields, map[string]string{"name": "Ada"}) {
+		t.Errorf("ACT-R12 after a copy with a list %d messages more are kept, the last as %q", more, got.fields)
+	}
+	if _, more := sends("name=Ada&website=x"); more != 0 {
+		t.Error("ACT-R12 after a copy with a list its trap catches nothing")
+	}
+}
+
+// TestAnEmailOfBlanksIsAnEmptyOne, whatever blank it is: it is no address, and no wrong one.
+func TestAnEmailOfBlanksIsAnEmptyOne(t *testing.T) { // ACT-AC25, GRD-D27
+	t.Parallel()
+	r, s := testRouter(t)
+	for _, form := range []string{"any", "optional", "needed"} {
+		aForm(t, s, form, form)
+	}
+	choose(t, s, "optional", usualTrap, aField("email", fields.Email), aField("size", fields.Text))
+	choose(t, s, "needed", usualTrap, needed("email", fields.Email), aField("size", fields.Text))
+	blanks := []string{"", " \ufeff\u00a0\n"}
+	for c := range rune(0x10000) {
+		if senders.IsBlank(c) {
+			blanks = append(blanks, string(c))
+		}
+	}
+	for _, blank := range blanks {
+		kind, body := asAlways(text("email", blank), text("size", "3"))
+		for _, form := range []string{"any", "optional"} {
+			where := fmt.Sprintf("ACT-AC25 an email of %+q, to the form %s", blank, form)
+			if a := newVisitor(t, r).sends("/f/"+form, asJSON, kind, body); a.status != http.StatusOK {
+				t.Errorf("%s: %d %.200q, want it taken as an empty one is", where, a.status, a.body)
+			} else if got, _ := lastOf(t, s, "/f/"+form); !maps.Equal(got.fields, map[string]string{"size": "3"}) {
+				t.Errorf("%s is kept as %q", where, got.fields)
+			}
+			if _, err := s.DB().Exec("DELETE FROM submissions"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		saysTheFields(t, fmt.Sprintf("ACT-AC25 an email of %+q where one is needed", blank), asJSON, newVisitor(t, r).sends("/f/needed", asJSON, kind, body), aWrong{"email", "Email", isMissing})
+	}
+	// What is not blank is no address still.
+	kind, body := asAlways(text("email", "\u200b"), text("size", "3"))
+	saysTheFields(t, "ACT-AC25 an email of a sign that is no blank", asJSON, newVisitor(t, r).sends("/f/optional", asJSON, kind, body), aWrong{"email", "Email", isNoAddress})
+	if a := newVisitor(t, r).sends("/f/any", asJSON, kind, body); a.status != http.StatusBadRequest {
+		t.Errorf("GRD-D27 an email of a sign that is no blank, to a form that accepts any field: %d, want 400", a.status)
+	}
+}
+
+// TestTheLogHoldsNoWholeLongName: each message that is refused writes one line, whoever sends it.
+func TestTheLogHoldsNoWholeLongName(t *testing.T) { // ACT-AC25
+	t.Parallel()
+	if !ownprocess.Is(t) { // it reads the log
+		return
+	}
+	said := ownprocess.LogOf(t)
+	r, s := testRouter(t)
+	aForm(t, s, "f1", "Contact")
+	long := "topic " + strings.Repeat("ö", 194)
+	choose(t, s, "f1", "website", needed(long, fields.Text), needed("size", fields.Number))
+	said.Reset()
+	saysTheFields(t, "ACT-AC25 a program is told the whole name", asJSON, newVisitor(t, r).sends("/f/f1", asJSON, urlencoded, "size=many"), aWrong{long, "", isMissing}, aWrong{"size", "", isNoNumber})
+	log := said.String()
+	if strings.Contains(log, long) {
+		t.Errorf("ACT-AC25 the log has a name of 200 characters whole: %q", log)
+	}
+	if !strings.Contains(log, "f1") || !strings.Contains(log, "topic") || !strings.Contains(log, "size") {
+		t.Errorf("ACT-AC25 the log does not say which form refused a message, and for which fields: %q", log)
 	}
 }

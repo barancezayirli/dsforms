@@ -3,6 +3,8 @@ package handler
 import (
 	"errors"
 	"net/url"
+	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -71,5 +73,19 @@ func TestWithoutLimitsNothingComesIn(t *testing.T) { // ORG-AC19, ORG-AC29, E15
 				}
 			})
 		}
+	}
+}
+
+// TestTheSpamSectionNamesNoDaysThatCanNotBeRead: a number that may be wrong is worse than none.
+func TestTheSpamSectionNamesNoDaysThatCanNotBeRead(t *testing.T) { // ACT-R12, ORG-AC23
+	t.Parallel()
+	in, _ := newFilled(t)
+	in.forms.Limits = unread{}
+	a := in.get("/admin/forms/f1/spam")
+	if a.code != 200 || !strings.Contains(a.words, "Messages at or over this score wait in") {
+		t.Fatalf("ACT-R12 the section answers %d: %.300q", a.code, a.words)
+	}
+	if days := regexp.MustCompile(`\b\d+ days?\b`).FindString(a.words); days != "" {
+		t.Errorf("ACT-R12 the days of the plan can't be read, and the section says %q", days)
 	}
 }

@@ -137,8 +137,6 @@ func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 		"ListFilterRules":          func(w *world) (any, error) { return w.ListFilterRules() },
 		"GetForm":                  func(w *world) (any, error) { return w.GetForm("f1") },
 		"FieldRules":               func(w *world) (any, error) { return w.FieldRules("f1") },
-		"FieldFilledIn":            func(w *world) (any, error) { return w.FieldFilledIn("f1", "message") },
-		"LackedByLast":             func(w *world) (any, error) { return w.LackedByLast("f1") },
 		"Accepting": func(w *world) (any, error) {
 			rules, trap, err := w.Accepting("f1")
 			return []any{rules, trap}, err

@@ -2,15 +2,22 @@ package main
 
 import (
 	"context"
+	"io/fs"
 	"maps"
+	"net/http"
 	"net/url"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/fields"
+	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // The fields that a form accepts (T38 of phase 4) where the messages of a month are counted.
@@ -102,5 +109,218 @@ func TestTheFieldsOfAnotherOrganizationStayAsTheyAre(t *testing.T) { // ACT-AC23
 	h.settled()
 	if after := h.holds(h.box) + h.holds(h.acme); after != before {
 		t.Errorf("ACT-AC52 what was refused changed something:\n%s\nbefore:\n%s", after, before)
+	}
+}
+
+// TestWhoMayDoWhatInEachSection: everybody there is, at each of the addresses, by each of the two
+// ways to a form: under its own organization, and under another one.
+func TestWhoMayDoWhatInEachSection(t *testing.T) { // ACT-AC23, ACT-AC52, ORG-AC12, ORG-R7
+	t.Parallel()
+	h := withForms(t)
+	h.joinsAs(h.jon, h.acme, h.ada, service.Admin)
+	h.addsForm(h.acme, store.Form{ID: "ours", Name: "zz-ours"})
+	h.addsForm(h.box, store.Form{ID: "theirs", Name: "zz-theirs"})
+	h.settled()
+	signedOut := newVisitor(t, h)
+	at := func(who access.User, org string) *visitor { return h.as(who, org) }
+	const opens, refused, none, away = "opens", "refused", "not there", "to the sign-in page"
+	for name, tc := range map[string]struct {
+		v          *visitor
+		root, form string
+		is         string
+	}{
+		"an owner, ours":                          {at(h.ada, h.acme), rootOf(h.acme), "ours", opens},
+		"an admin, ours":                          {at(h.jon, h.acme), rootOf(h.acme), "ours", opens},
+		"a member, ours":                          {at(h.mia, h.acme), rootOf(h.acme), "ours", refused},
+		"an owner, theirs as ours":                {at(h.ada, h.acme), rootOf(h.acme), "theirs", none},
+		"an admin, theirs as ours":                {at(h.jon, h.acme), rootOf(h.acme), "theirs", none},
+		"a member, theirs as ours":                {at(h.mia, h.acme), rootOf(h.acme), "theirs", refused},
+		"an owner, theirs at theirs":              {at(h.ada, h.acme), rootOf(h.box), "theirs", none},
+		"an admin, theirs at theirs":              {at(h.jon, h.acme), rootOf(h.box), "theirs", none},
+		"their owner, ours at ours":               {at(h.ben, h.box), rootOf(h.acme), "ours", none},
+		"whoever is not signed in, ours":          {signedOut, rootOf(h.acme), "ours", away},
+		"whoever is not signed in, no such":       {signedOut, rootOf("zz-gone"), "ours", away},
+		"an owner, ours at one that is not there": {at(h.ada, h.acme), rootOf("zz-gone"), "ours", none},
+	} {
+		before := h.holds(h.acme) + h.holds(h.box)
+		for _, one := range theSections {
+			path := tc.root + "/admin/forms/" + tc.form + one.path
+			answers := map[string]answer{"GET": tc.v.get(path)}
+			if one.saves != nil && tc.is != opens {
+				answers["POST"] = tc.v.post(path, one.saves)
+			}
+			for method, a := range answers {
+				where := "ACT-AC52 " + method + " " + one.path + ", " + name
+				wrong := ""
+				switch tc.is {
+				case opens:
+					if a.status != http.StatusOK || !strings.Contains(a.words, "zz-ours") {
+						wrong = "it does not open"
+					}
+				case refused:
+					wrong = isRefusal(tc.v, method, a)
+				case none:
+					if a.status != http.StatusNotFound {
+						wrong = "it is no page that is not there"
+					}
+				case away:
+					if a.status != http.StatusFound && a.status != http.StatusSeeOther || !strings.Contains(a.to, "/login") {
+						wrong = "it does not lead to the sign-in page"
+					}
+				}
+				if tc.is != opens && (strings.Contains(a.body, "zz-ours") || strings.Contains(a.body, "zz-theirs")) {
+					wrong += ", and it names the form"
+				}
+				if wrong != "" {
+					t.Errorf("%s: %d to %q: %s", where, a.status, a.to, wrong)
+				}
+			}
+		}
+		h.settled()
+		if after := h.holds(h.acme) + h.holds(h.box); after != before {
+			t.Errorf("ACT-AC52 %s: looking, and what was refused, changed something:\n%s\nbefore:\n%s", name, after, before)
+		}
+	}
+	// And each of the two who may save does.
+	for who, v := range map[string]*visitor{"an owner": at(h.ada, h.acme), "an admin": at(h.jon, h.acme)} {
+		for _, one := range theSections {
+			if one.saves == nil {
+				continue
+			}
+			path := v.root + "/admin/forms/ours" + one.path
+			if a := v.post(path, one.saves); a.status != http.StatusFound || a.to != path {
+				t.Errorf("ACT-AC52 %s saves %s: %d to %q, want it saved", who, one.path, a.status, a.to)
+			}
+		}
+	}
+}
+
+// TestAnOrganizationPutBackHasTheFieldsOfItsCopy: as the copy has them, and from one of before
+// there was a choice any field with the usual trap.
+func TestAnOrganizationPutBackHasTheFieldsOfItsCopy(t *testing.T) { // ACT-R12, ORG-AC31, design §2, E54
+	t.Parallel()
+	h, _, _ := goesOut(t, 100)
+	list := []fields.Field{needed("topic", fields.Text), aField("size", fields.Number)}
+	h.in(h.acme, func(s *store.Store) { choose(t, s, "f1", "website", list...) })
+	h.settled()
+	p, backups := h.beside()
+	given := h.copies(p, backups)
+	n := 0
+	for _, tc := range []struct {
+		what  string
+		older bool
+		want  fields.Rules
+		trap  string
+		kept  map[string]string
+	}{
+		{"a copy with a list", false, fields.Rules{List: list}, "website", map[string]string{"topic": "zz-now."}},
+		{"a copy of before", true, fields.Rules{Any: true}, usualTrap, map[string]string{"topic": "zz-now.", "more": "x"}},
+	} {
+		if tc.older {
+			db, err := support.Open(theCopyOf(t, given, h.acme))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, back := range []string{"DROP TABLE form_fields", "ALTER TABLE forms DROP COLUMN chosen_fields", "ALTER TABLE forms DROP COLUMN trap"} {
+				if _, err := db.Exec(back); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := db.Close(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		h.in(h.acme, func(s *store.Store) { choose(t, s, "f1", "since", aField("other", fields.Email)) })
+		h.settled()
+		p.command(t, "org", "restore", h.acme, given)
+		h.in(h.acme, func(s *store.Store) {
+			got, trap, err := s.Accepting("f1")
+			if err != nil || got.Any != tc.want.Any || !slices.Equal(got.List, tc.want.List) || trap != tc.trap {
+				t.Errorf("ACT-R12 from %s the form accepts %+v with the trap %q (%v), want %+v with %q", tc.what, got, trap, err, tc.want, tc.trap)
+			}
+		})
+		n++
+		thanked(t, "ACT-R12 after "+tc.what, writes(t, h, n, "/f/f1", chrome, "topic=zz-now.&more=x"))
+		h.in(h.acme, func(s *store.Store) {
+			if got, _ := lastOf(t, s, "/f/f1"); !maps.Equal(got.fields, tc.kept) {
+				t.Errorf("ACT-R12 after %s a message is kept as %q, want %q", tc.what, got.fields, tc.kept)
+			}
+		})
+	}
+}
+
+// theCopyOf is the file of one organization in a copy of the service.
+func theCopyOf(t *testing.T, given, organization string) string {
+	t.Helper()
+	found := ""
+	if err := filepath.WalkDir(given, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.Contains(d.Name(), organization) {
+			found = path
+		}
+		return err
+	}); err != nil || found == "" {
+		t.Fatalf("the copy %s has no file of %s: %v", given, organization, err)
+	}
+	return found
+}
+
+// TestTheLogOfARefusedFieldHasNoAddress: an owner may name a field as they like, also by an
+// address, and each message that lacks it writes a line. That one says which form it was.
+func TestTheLogOfARefusedFieldHasNoAddress(t *testing.T) { // ACT-AC25, ORG-AC34, decided for T13
+	t.Parallel()
+	if !ownprocess.Is(t) { // it reads the log
+		return
+	}
+	said := ownprocess.LogOf(t)
+	h := withForms(t)
+	h.addsForm(h.acme, store.Form{ID: "f1", Name: "Contact"})
+	h.in(h.acme, func(s *store.Store) {
+		choose(t, s, "f1", "website", needed("sales@lind.example", fields.Text), needed("For <Desk+Leads@people.example>", fields.Text), needed("size", fields.Number))
+	})
+	said.Reset()
+	a := writes(t, h, 1, "/f/f1", asJSON, url.Values{"email": {vi}, "size": {vi}}.Encode())
+	saysTheFields(t, "ACT-AC25 a visitor is told", asJSON, a, aWrong{"sales@lind.example", "", isMissing}, aWrong{"For <Desk+Leads@people.example>", "", isMissing}, aWrong{"size", "", isNoNumber})
+	log := said.String()
+	if !strings.Contains(log, "f1") || !strings.Contains(log, "size") {
+		t.Errorf("ACT-AC25 the log does not say which form refused a message, or for which field: %q", log)
+	}
+	for _, one := range []string{"sales@lind.example", desk, vi} {
+		if strings.Contains(strings.ToLower(log), one) {
+			t.Errorf("ORG-AC34 the log has the address %s: %q", one, log)
+		}
+	}
+}
+
+// TestTheSpamSectionSaysTheDaysOfThePlan, as the quarantine does.
+func TestTheSpamSectionSaysTheDaysOfThePlan(t *testing.T) { // ACT-R12, ORG-AC23
+	t.Parallel()
+	h := withForms(t)
+	h.addsForm(h.acme, store.Form{ID: "ours", Name: "Contact"})
+	ada := h.as(h.ada, h.acme)
+	for n, days := range map[int]string{7: "7 days", 1: "1 day", 60: "60 days"} {
+		h.allows(plan.Change{HeldDays: number(n)})
+		a := must(t, ada.get(ada.root+"/admin/forms/ours/spam"), http.StatusOK)
+		if want := "Messages at or over this score wait in quarantine for " + days + "."; !strings.Contains(a.words, want) {
+			t.Errorf("ACT-R12 the plan keeps them for %s, and the section says %.300q", days, mainOf(a).words)
+		}
+	}
+}
+
+// TestATrapThatWouldCatchAMessageThatWaitsIsRefused: whoever sent it was thanked, and it comes in
+// with the next month.
+func TestATrapThatWouldCatchAMessageThatWaitsIsRefused(t *testing.T) { // ACT-R13, ACT-AC23, ORG-AC19
+	t.Parallel()
+	h, _, _ := goesOut(t, 0)
+	thanked(t, "a message over the limit", writes(t, h, 1, "/f/f1", chrome, "name=Ada&company=Boxworks&plan=+&fax="))
+	if got := h.fate(h.acme, "Boxworks"); got != (fate{Wait: 1}) {
+		t.Fatalf("the message is %+v, want that it waits", got)
+	}
+	ada := h.as(h.ada, h.acme)
+	at := ada.root + theFields
+	for _, trap := range []string{"company", "plan"} {
+		saysWhy(t, "ACT-R13 the trap "+trap, ada.post(at, typedFields(acceptsAny, trap)), map[string]string{"trap": whyRealName})
+	}
+	if a := ada.post(at, typedFields(acceptsAny, "fax")); a.status != http.StatusFound {
+		t.Errorf("ACT-R13 a trap that the message has empty: %d, want it saved", a.status)
 	}
 }

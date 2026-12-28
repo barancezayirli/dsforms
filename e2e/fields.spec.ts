@@ -27,6 +27,18 @@ async function tabTo(page: Page, name: RegExp): Promise<void> {
   throw new Error(`Tab never comes to ${name}, but to ${passed.join(', ')}`);
 }
 
+/** Takes the last row by its handle and lays it down over the first. */
+async function moveLastUp(page: Page): Promise<void> {
+  const handles = main(page).locator('[data-sorted-handle]').filter({ visible: true });
+  await fieldNames(page).nth(1).evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' })); // the mouse reaches only what is in sight
+  const [from, to] = [(await handles.last().boundingBox())!, (await fieldNames(page).first().boundingBox())!];
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + from.width / 2, (from.y + to.y) / 2, { steps: 5 });
+  await page.mouse.move(from.x + from.width / 2, to.y + 2, { steps: 5 });
+  await page.mouse.up();
+}
+
 for (const javaScriptEnabled of [true, false]) {
   test.describe(`with JavaScript ${javaScriptEnabled ? 'on' : 'off'}`, () => {
     test.use({ ...inOwnApp, javaScriptEnabled });
@@ -86,15 +98,8 @@ test.describe('in an app of its own', () => {
       await choose(page, id, three);
       await page.setViewportSize(size);
       await page.goto(`/admin/forms/${id}/fields`);
-      const handles = main(page).locator('[data-sorted-handle]').filter({ visible: true });
-      await expect(handles).toHaveCount(3);
-      await fieldNames(page).nth(1).evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' })); // the mouse reaches only what is in sight
-      const [from, to] = [(await handles.nth(2).boundingBox())!, (await fieldNames(page).nth(0).boundingBox())!];
-      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(from.x + from.width / 2, (from.y + to.y) / 2, { steps: 5 });
-      await page.mouse.move(from.x + from.width / 2, to.y + 2, { steps: 5 });
-      await page.mouse.up();
+      await expect(main(page).locator('[data-sorted-handle]').filter({ visible: true })).toHaveCount(3);
+      await moveLastUp(page);
       await standInOrder(page, ['message', 'name', 'email']);
       await button(page, 'Save changes').click();
       await says(page, 'Saved.');
@@ -151,6 +156,54 @@ test.describe('in an app of its own', () => {
       expect(asked).toHaveLength(2);
       asked.length = 0;
     }
+  });
+
+  test('ACT-AC52: after a save that led nowhere, what is typed next is asked about again', async ({ page }) => {
+    await signIn(page);
+    const id = await newForm(page, { name: 'Contact' });
+    await choose(page, id, three);
+    const asked: string[] = [];
+    page.on('dialog', (dialog: Dialog) => { asked.push(dialog.type()); return dialog.dismiss(); });
+    // An answer without a page leaves the old one where it is, as a stopped one does.
+    await page.route('**/admin/forms/**', (route) => (route.request().method() === 'POST' ? route.fulfill({ status: 204 }) : route.fallback()));
+    for (const [what, path, before, after] of [
+      ['an input', 'edit', () => field(page, 'Name').fill('Other'), () => field(page, 'Name').fill('Other words')],
+      ['another choice', 'spam', () => main(page).getByText('Strict · 4', { exact: true }).first().click(), () => main(page).getByText('Lenient · 9', { exact: true }).first().click()],
+      ['a choice of a list', 'after', () => field(page, 'Redirect after submit').fill('/thanks'), () => field(page, 'Webhook format').selectOption({ index: 1 })],
+      ['a moved row', 'fields', () => field(page, 'Name of the trap field').fill('website'), () => moveLastUp(page)],
+    ] as const) {
+      const here = `/admin/forms/${id}/${path}`;
+      await page.goto(here);
+      await before();
+      await Promise.all([page.waitForResponse((answer) => answer.request().method() === 'POST' && answer.status() === 204), button(page, 'Save changes').click({ noWaitAfter: true })]);
+      expect(asked, `${what}: the save itself asks nothing`).toEqual([]);
+      await after();
+      await main(page).getByRole('link', { name: 'Connect', exact: true }).click({ noWaitAfter: true });
+      await expect.poll(() => asked.length || new URL(page.url()).pathname, `${what} after a save that led nowhere: asked before it is lost`).toBe(1);
+      expect(new URL(page.url()).pathname, 'and it stays').toBe(here);
+      asked.length = 0;
+      await page.evaluate(() => document.querySelectorAll('form').forEach((form) => form.removeAttribute('data-unsaved'))); // so that the test can go on
+    }
+  });
+
+  test('ACT-AC52: exporting the messages loses nothing that was typed, so it asks nothing', async ({ page }) => {
+    await signIn(page);
+    const id = await newForm(page, { name: 'Contact' });
+    const asked: string[] = [];
+    page.on('dialog', (dialog: Dialog) => { asked.push(dialog.type()); return dialog.dismiss(); });
+    const here = `/admin/forms/${id}/edit`;
+    await page.goto(here);
+    await field(page, 'Name').fill('Other');
+    let files = 0;
+    page.on('download', () => { files++; });
+    await main(page).getByRole('link', { name: 'Export messages' }).click({ noWaitAfter: true });
+    await expect.poll(() => (asked.length ? 'it asked' : files), 'the file, and no question').toBe(1);
+    expect(asked).toEqual([]);
+    await expect(field(page, 'Name')).toHaveValue('Other');
+    // It is typed still, so leaving is asked about.
+    await main(page).getByRole('link', { name: 'Spam', exact: true }).click({ noWaitAfter: true });
+    await expect.poll(() => asked, 'asked before it is lost').toEqual(['beforeunload']);
+    expect(new URL(page.url()).pathname, 'and it stays').toBe(here);
   });
 
   test('ACT-AC25: a visitor who left out a field reads which, on a page that holds long names', async ({ page, ownApp, browser, allowStatus }) => {

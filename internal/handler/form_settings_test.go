@@ -77,7 +77,7 @@ func TestEditFormPost(t *testing.T) {
 	t.Parallel()
 	s, r := setupAdmin(t)
 	_ = s.CreateForm(store.Form{ID: "f1", Name: "Old", EmailTo: "old@example.com"})
-	form := url.Values{"name": {"New"}, "email_to": {"new@example.com"}, "redirect": {"https://x.com"}}
+	form := url.Values{"name": {"New"}, "email_to": {"new@example.com"}}
 	w := doAdminRequest(t, s, r, "POST", "/admin/forms/f1/edit", form.Encode())
 	if w.Code != http.StatusFound {
 		t.Errorf("status = %d, want 302", w.Code)
