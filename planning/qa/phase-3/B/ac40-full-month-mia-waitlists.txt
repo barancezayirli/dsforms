@@ -1,0 +1,27 @@
+Launch
+/w/5aead307-97b2-4b01-b48c-d5cec4d8c103
+Settings
+Signups
+4
+in all
+2 sign-ups are waiting
+⁨Acme⁩ used its 6 submissions of January. The 2 people got their place in line. You see them when there is more room. The first is deleted on February 12. ada@example.com, the owner, can change the plan.
+Person	Position	Joined	
+Remove
+W
+W One
+w1@example.com
+	#1	Jan 12, 12:00	
+W
+W 2
+w2@example.com
+	#2	Jan 12, 12:01	
+W
+W 3
+w3@example.com
+	#3	Jan 12, 12:01	
+W
+W 4
+w4@example.com
+	#4	Jan 12, 12:01	
+1–4 of 4

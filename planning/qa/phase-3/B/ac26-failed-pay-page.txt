@@ -1,0 +1,17 @@
+/o/8705b91a-d490-451c-b5a6-5b29dfa01e65/admin/plan/fix
+
+Fix your payment
+The bank said no to Visa ending in 0341 on February 1.
+Open
+$18.00
+Card
+Visa ending in 0341
+Pay with another card
+Try this card again
+What happens next
+February 1
+The payment failed. Everything still works.
+February 8
+We try again.
+February 15
+⁨Delta⁩ goes to the Small plan and email stops. Nothing is deleted.

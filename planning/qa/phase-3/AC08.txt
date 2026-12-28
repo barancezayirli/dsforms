@@ -1,0 +1,125 @@
+The return address (/admin/plan?paid=1) typed by hand while nothing was paid (a payment page had been opened and left):
+Plan
+⁨Acme⁩ is on the Guide first (made up) plan.
+2 messages are waiting
+⁨Acme⁩ used its 70 submissions of December. The messages move to the inbox when there is more room. The first is deleted on January 28.
+See plans
+What you use
+Submissions this month
+70 of 70
+Counts start again on January 1.
+Forms
+1 of 3
+Users
+2 of 2
+Extras
+Added to any plan. Add or stop one at any time.
+Guide extra (made up)
+Emails about new messages, and emails to your waitlists. 430 emails for $7.00 a month.
+Add
+Guide first (made up)
+3 forms
+: included
+2 users
+: included
+70 submissions a month
+: included
+0 emails a month
+: not included
+Agents
+: not included
+See plans
+Payment and invoices
+
+
+Paid on the payment page while the relay cut every request of the program to Stripe, so it had no word from Stripe:
+ERR Cannot read properties of undefined (reading 'locator')
+Kept rows: paid plan? []
+
+Relay opened again; the same page, left alone, after 90 s:
+/o/88fd7ca0-a0eb-4065-ab39-ead95d98f99d/admin/plan/choose/prod_…
+Upgrade to the Guide second (made up) plan
+The payment page does not open right now. Nothing was paid. Try again in a few minutes.
+Plan
+Guide second (made up)
+Every month
+$11.00, tax included
+Try again
+Cancel
+
+
+Paid on the payment page while the relay cut every request of the program to Stripe, so it had no word from Stripe:
+/o/88fd7ca0-a0eb-4065-ab39-ead95d98f99d/admin/plan?paid=1
+Plan
+⁨Echo⁩ is on the Guide first (made up) plan.
+Your payment is being confirmed. It usually takes a few seconds, and you can leave this page.
+What you use
+Submissions this month
+1 of 70
+Counts start again on January 1.
+Forms
+1 of 3
+Users
+1 of 2, you
+Extras
+Added to any plan. Add or stop one at any time.
+Guide extra (made up)
+Emails about new messages, and emails to your waitlists. 430 emails for $7.00 a month.
+Add
+QA-A extra (made up)
+Emails about new messages, and emails to your waitlists. 3
+Kept rows: paid plan? [(0,)]
+
+Relay opened again; the same page, left alone, after 5 s:
+/o/88fd7ca0-a0eb-4065-ab39-ead95d98f99d/admin/plan
+⁨Echo⁩ is on the Guide second (made up) plan now.
+Plan
+⁨Echo⁩ is on the Guide second (made up) plan.
+Next payment on January 1, 2027.
+What you use
+Submissions this month
+1 of 170
+Counts start again on January 1.
+Forms
+1 of 13
+Users
+1 of 12, you
+Emails this month
+0 of 40
+Extras
+Added to any plan. Add or stop one at any time.
+Guide extra (made up)
+Emails about new messages, and emails to your waitlists. 430 emails for $7.00 a month.
+Add
+QA-A extra (made up)
+Emails about new messages, and emails to
+subscriptions at Stripe: 1
+  status=active cancel_at_period_end=False cancel_at=None schedule=no items=[(1100, '2027-01-01 10:00:00')]
+invoices (the newest first): [('subscription_create', 144, 'paid')]
+payment pages: [('complete', 'paid')]
+balance: 0
+
+
+The return address typed by hand afterwards (no message about a payment):
+Plan
+⁨Echo⁩ is on the Guide second (made up) plan.
+Next payment on January 1, 2027.
+What you use
+Submissions this month
+1 of 170
+Counts start again on January 1.
+Forms
+1 of 13
+Users
+1 of 12, you
+Emails this month
+0 of 40
+Extras
+Added to any plan. Add or stop one at any time.
+Guide extra (made up)
+Emails about new messages, and emails to your waitlists. 430 emails for $7.00 a month.
+Add
+QA-A extra (made up)
+Emails about new messages, and emails to your waitlists. 3 emails for $2.00 a month.
+Add
+G

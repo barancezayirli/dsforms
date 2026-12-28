@@ -1,0 +1,14 @@
+Organization Kilo, deleted by its owner. The output of the checks after it:
+
+plain post to the old form -> 404
+asking for JSON -> 404 {"error":"form not found"}
+a form that never was -> 404 {"error":"form not found"}
+token -> 401 invalid token
+connected app -> 401 invalid token
+refresh of the app -> 400 {"error":"invalid_grant"}
+owner opens its old address -> 404
+files named after it under HOSTED_DIR: none
+files under exports/: none
+main database: stripe_news.organization still has 10
+main database: deleted_organizations.id still has 1
+its subscription at the made-up Stripe: canceled; invoices after the next two turns of the month: none

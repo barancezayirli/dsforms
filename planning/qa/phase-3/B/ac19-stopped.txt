@@ -1,0 +1,19 @@
+AC19: 3 emails were left
+/o/4aff16b6-a237-4466-a920-166789f7b866/admin/waitlists/5aead307-97b2-4b01-b48c-d5cec4d8c103/broadcasts/ccc38038-ded5-419f-8cc9-68d43f0cc598
+
+Launch news
+stopped
+The 20 emails of February are used
+3 of 6 people got it. It goes on by itself on March 1, or sooner with more emails.
+See plans
+Sent
+3
+of 6
+Waiting
+3
+to go
+Failed
+0
+after 100,000 tries
+What you wrote
+Hello {{name}}, we open soon.

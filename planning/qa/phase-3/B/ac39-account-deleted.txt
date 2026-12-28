@@ -1,0 +1,6 @@
+/account/deleted
+
+Formward
+Your account is deleted
+You are signed out everywhere.
+Sign in

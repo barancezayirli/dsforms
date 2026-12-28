@@ -1,0 +1,1 @@
+second run, fresh data folder; the ::before marker of the three entries (the picture draws a 9px dot): ["none auto","none auto","none auto"]

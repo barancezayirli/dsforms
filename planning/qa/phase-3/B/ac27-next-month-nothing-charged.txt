@@ -1,0 +1,9 @@
+ada: invoices of March: 3600 paid
+fay: invoices of March: 1800 open
+gus: invoices of March: none
+eve: invoices of March: none
+kim: invoices of March: none
+lea: invoices of March: none
+max: invoices of March: none
+ben: invoices of March: none
+emails about failed payments so far, to fay: 2; to gus: 1

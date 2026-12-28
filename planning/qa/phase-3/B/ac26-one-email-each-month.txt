@@ -1,0 +1,3 @@
+To: fay@example.com | We try again on February 8. On February 15
+To: gus@example.com | We try again on February 8. On February 15
+To: fay@example.com | We try again on March 8. On March 15

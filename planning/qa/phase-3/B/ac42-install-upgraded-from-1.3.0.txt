@@ -1,0 +1,80 @@
+copy of 1.3.0 data, started by the new program with STRIPE_KEY and STRIPE_WEBHOOK_SECRET set: 26 addresses read
+/admin 200 text/html
+/admin/forms 200 text/html
+/admin/forms/new 200 text/html
+/admin/waitlists 200 text/html
+/admin/waitlists/new 200 text/html
+/admin/quarantine 200 text/html
+/admin/rules 200 text/html
+/admin/users 200 text/html
+/admin/users/new 200 text/html
+/admin/account 200 text/html
+/admin/tokens 200 text/html
+/admin/tokens/new 200 text/html
+/admin/backups 200 text/html
+/admin/skills 404 text/html
+/admin/search?q=a 200 text/html
+/admin/settings 404 text/html
+/admin?range=7 200 text/html
+/admin?range=30 200 text/html
+/admin?range=90 200 text/html
+/admin/forms/<id> 200 text/html
+/admin/forms/<id>/submissions/<id> 200 text/html
+/admin/forms/<id>/edit 200 text/html
+/admin/waitlists/<id> 200 text/html
+/admin/waitlists/<id>/edit 200 text/html
+/admin/quarantine?sel=<id> 200 text/html
+/admin/waitlists/<id>/broadcast 200 text/html
+form actions on those pages: /admin/logout /admin/search /admin/forms/new /admin/waitlists/new /admin/quarantine/empty /admin/quarantine/picked /admin/quarantine /admin/quarantine/<id>/restore /admin/quarantine/delete /admin/rules /admin/quarantine/<id>/report /admin/users/<id>/delete /admin/users/new /admin/tokens/<id>/delete /admin/tokens /admin/backups/import /admin/forms/<id>/read-all /admin/forms/<id>/submissions/bulk-delete /admin/submissions/<id>/delete /admin/forms/<id> /admin/forms/<id>/edit /admin/forms/<id>/delete /admin/waitlists/<id>/entries/<id>/delete?page=1 /admin/waitlists/<id>/edit /admin/waitlists/<id>/delete /admin/waitlists/<id>/broadcast
+only on the service: GET /admin/plan -> 404
+only on the service: GET /admin/plan/choose -> 404
+only on the service: GET /admin/plan/payment -> 404
+only on the service: GET /admin/plan/fix -> 404
+only on the service: GET /admin/organization -> 404
+only on the service: GET /admin/organization/data -> 404
+only on the service: GET /admin/organization/delete -> 404
+only on the service: GET /admin/account/delete -> 404
+only on the service: GET /admin/members -> 404
+only on the service: GET /signup -> 404
+only on the service: GET /stripe/news -> 404
+only on the service: GET /account/deleted -> 404
+POST /stripe/news -> 404
+/ 302 []
+/admin/login 200 []
+/forgot 404 []
+/healthz 200 []
+--- emails after the upgrade, both parts searched
+owner@example.com | [Formward] New submission: Old contact | words []
+new1@example.com | News | words []
+old1@example.com | News | words []
+--- agents, with a token made by 1.3.0
+initialize: {"jsonrpc":"2.0","id":1,"result":{"capabilities":{"logging":{},"tools":{"listChanged":true}},"instru
+words in initialize: []
+tools/list: get_stats, get_submission, list_filter_rules, list_forms, list_quarantine, list_submissions, search_submissions
+words in tools/list: []
+get_stats: words []
+list_forms: words []
+prompts/list: 
+words in prompts/list: []
+resources/list: 
+words in resources/list: []
+--- network
+requests seen by the proxy set in HTTPS_PROXY: none
+NAME
+127.0.0.1:18431 (LISTEN)
+127.0.0.1:18431->127.0.0.1:59662 (ESTABLISHED)
+127.0.0.1:18431->127.0.0.1:59632 (ESTABLISHED)
+127.0.0.1:18431->127.0.0.1:59633 (ESTABLISHED)
+127.0.0.1:18431->127.0.0.1:59663 (ESTABLISHED)
+127.0.0.1:18431->127.0.0.1:59634 (ESTABLISHED)
+127.0.0.1:18431->127.0.0.1:59635 (ESTABLISHED)
+127.0.0.1:18431->127.0.0.1:59636 (ESTABLISHED)
+127.0.0.1:18431->127.0.0.1:59637 (ESTABLISHED)
+
+--- log of the new program
+2026/12/28 01:45:20 config: ⚠  MCP is enabled with BASE_URL "http://127.0.0.1:18431", which is not https. Every API token will cross the network in cleartext on every request. MCP_ALLOW_INSECURE=true is set, so this is allowed — only do this on localhost or a trusted private network.
+2026/12/28 01:45:20 email notifications enabled (SMTP: 127.0.0.1)
+2026/12/28 01:45:20 MCP OAuth enabled: clients sign in at http://127.0.0.1:18431/oauth/authorize
+2026/12/28 01:45:20 MCP endpoint enabled at http://127.0.0.1:18431/mcp
+2026/12/28 01:45:20 starting server on 127.0.0.1:18431
+

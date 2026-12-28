@@ -1,0 +1,64 @@
+Clock: 2027-01-12T12:00:01.880Z. Boxworks pays for Middle. Now the subscription is ended at Stripe by hand, and no news of it is ever delivered.
+A minute later, nothing told:
+Plan
+⁨Boxworks⁩ is on the Middle plan.
+Next payment on February 1, 2027.
+What you use
+Submissions this month
+0 of 10,000
+Counts start again on February 1.
+Forms
+1 of 20
+Users
+1 of 10, you
+Extras
+Added to any plan. Add or stop one at any time.
+Email
+Emails about new messages, and emails to your waitlists. 5,000 emails for $2,400.00 a month.
+Add
+Middle
+20 forms
+: included
+10 users
+: included
+10,000 submissions a month
+: included
+0 emails a month
+: not included
+Agents
+: included
+Change plan
+Payment and invoices
+
+The clock set 25 hours on (2027-01-13T13:01:01.906Z) and the service started again on its data, so that the night's round is due; after 0 s:
+Plan
+⁨Boxworks⁩ is on the Start plan.
+What you use
+Submissions this month
+0 of 1,000
+Counts start again on February 1.
+Forms
+1 of 5
+Users
+1 of 3, you
+Extras
+Added to any plan. Add or stop one at any time.
+Email
+Emails about new messages, and emails to your waitlists. 5,000 emails for $2,400.00 a month.
+Add
+Start
+5 forms
+: included
+3 users
+: included
+1,000 submissions a month
+: included
+0 emails a month
+: not included
+Agents
+: not included
+See plans
+Payment and invoices
+
+Lines of the log:
+2027/01/13 06:01:01 night: organizations 2, failed 0, let in 0, deleted 0, sent 0, to be tried again 0, given up 0, unsure 0
