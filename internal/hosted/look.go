@@ -157,13 +157,16 @@ func (b *Background) askAll(ctx context.Context, organization string, reason why
 		_, more, err := b.ask(ctx, organization, why{})
 		missing = errors.Join(missing, more, err)
 	}
-	var taken string
+	var taken []string
 	wrote, finished := b.finish(ctx, organization, &taken)
 	if wrote {
 		_, more, err := b.ask(ctx, organization, why{})
 		// What Stripe has just taken stays noted until a look has seen it there.
-		if err == nil && taken != "" {
-			err = b.o.Main.PaidChangeOver(organization, taken)
+		for _, key := range taken {
+			if err != nil {
+				break
+			}
+			err = b.o.Main.PaidChangeOver(organization, key)
 		}
 		finished = errors.Join(finished, more, err)
 	}
@@ -257,17 +260,17 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) (
 	if err != nil {
 		return chosen, nil, err
 	}
-	var others []pay.Subscription
-	if len(sold) > 0 {
-		chosen, others = counts(sold, kept.Subscription, asked)
-	} else {
-		chosen, _ = counts(found, kept.Subscription, asked)
-	}
-	// Written before the other one is ended: else the organization could be left with neither.
 	change, err := b.o.Main.PaidChange(organization)
 	if err != nil {
 		return chosen, nil, err
 	}
+	var others []pay.Subscription
+	if len(sold) > 0 {
+		chosen, others = counts(endedByChoice(sold, change), kept.Subscription, asked)
+	} else {
+		chosen, _ = counts(endedByChoice(found, change), kept.Subscription, asked)
+	}
+	// Written before the other one is ended: else the organization could be left with neither.
 	switch err := b.o.Main.Settle(organization, waited(pay.StandsDue(chosen, asked), change)); {
 	case errors.Is(err, service.ErrNotFound):
 		return pay.Subscription{}, nil, nil // it is being deleted, which ends what it has
@@ -374,6 +377,23 @@ func (b *Background) sold(all []pay.Subscription) (out []pay.Subscription, err e
 		}
 	}
 	return out, nil
+}
+
+// endedByChoice are these, where there are several, with the end that was chosen for one of them
+// and that Stripe has yet to hear of: it counts from the midnight at which its month begins here,
+// so that nothing is paid beside it.
+func endedByChoice(found []pay.Subscription, c service.PaidChange) []pay.Subscription {
+	if len(found) < 2 {
+		return found
+	}
+	out := slices.Clone(found)
+	for n, one := range out {
+		of := current(c, one.ID)
+		if of.Subscription == one.ID && pending(of) && of.EndsAll() && one.EndsAt.IsZero() {
+			out[n].EndsAt = pay.MonthBegins(of.Turn)
+		}
+	}
+	return out
 }
 
 // counts is which of an organization's subscriptions says how it stands, and those that are

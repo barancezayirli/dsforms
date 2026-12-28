@@ -268,11 +268,11 @@ CREATE TABLE IF NOT EXISTS checkouts (
     back            INTEGER NOT NULL
 );
 
--- What an owner chose to change of what is paid and isn't finished (changes.go), one for an
--- organization. It is written before Stripe is asked. before and after are prices: null where
+-- What an owner chose to change of what is paid and isn't finished (changes.go), one for each
+-- subscription of an organization. It is written before Stripe is asked. before and after are prices: null where
 -- nothing is noted, [] where nothing is paid then. Times are nanoseconds, 0 for none.
 CREATE TABLE IF NOT EXISTS changes (
-    organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
     key             TEXT NOT NULL CHECK (key <> ''),
     kind            TEXT NOT NULL,
     plan            TEXT NOT NULL,
@@ -286,7 +286,8 @@ CREATE TABLE IF NOT EXISTS changes (
     held            TEXT NOT NULL DEFAULT 'null', -- the prices that were paid when it was chosen
     later           TEXT NOT NULL DEFAULT 'null', -- the prices wished from next_from on, as after
     next_from       INTEGER NOT NULL DEFAULT 0, -- the 1st that later is for
-    subscription    TEXT NOT NULL DEFAULT '' -- whose mending it is; '' in older rows: of whichever stands
+    subscription    TEXT NOT NULL DEFAULT '', -- whose choice it is; '' in older rows: of whichever stands
+    PRIMARY KEY (organization_id, subscription)
 );
 
 -- The extras that an owner stopped, by their products (changes.go): a stop is of the
@@ -601,11 +602,38 @@ func migrate(tx *sql.Tx) error {
 	}, nil); err != nil {
 		return err
 	}
+	if err := keyChanges(tx); err != nil {
+		return fmt.Errorf("give each subscription its own change: %w", err)
+	}
 	if err := numberEmails(tx); err != nil {
 		return fmt.Errorf("give the plans their number of emails: %w", err)
 	}
 	if err := makeRules(tx); err != nil {
 		return fmt.Errorf("make the rules: %w", err)
+	}
+	return nil
+}
+
+// keyChanges makes anew a table of changes that has one row for an organization, with the rows it
+// had: there is one for each subscription now. It does nothing to one that is so already.
+func keyChanges(tx *sql.Tx) error {
+	var keys int
+	if err := tx.QueryRow("SELECT COUNT(*) FROM pragma_table_info('changes') WHERE pk > 0").Scan(&keys); err != nil {
+		return err
+	}
+	if keys != 1 {
+		return nil
+	}
+	const columns = "organization_id, key, kind, plan, prices, before, after, turn, page, until, copied_at, held, later, next_from, subscription"
+	for _, statement := range []string{
+		"ALTER TABLE changes RENAME TO changes_before",
+		tables,
+		"INSERT INTO changes (" + columns + ") SELECT " + columns + " FROM changes_before",
+		"DROP TABLE changes_before",
+	} {
+		if _, err := tx.Exec(statement); err != nil {
+			return err
+		}
 	}
 	return nil
 }

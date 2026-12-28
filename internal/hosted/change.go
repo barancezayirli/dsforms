@@ -188,13 +188,7 @@ func hasProduct(all []pay.Price, product string) bool {
 // stopped from then on. While a month is put back, what takes effect on the 1st is noted beside
 // that, which goes on.
 func (o *Organization) writeDown(t terms, change service.PaidChange) error {
-	old, err := o.Main.PaidChange(o.ID)
-	if err != nil {
-		return err
-	}
-	if err := o.Behind.handsOn(o.ID, old, t.standing.Subscription); err != nil {
-		return err
-	}
+	change.Subscription = t.standing.Subscription
 	if back := t.change; back.Kind == service.ChangeBack && !back.NextFrom.IsZero() && change.Kind != service.ChangeMore {
 		back.Later = change.After
 		change = back
@@ -278,17 +272,35 @@ func (o *Organization) offerHolds(sent string, t terms, id string, price *pay.Pr
 // read, in its turn. It says whether it asked Stripe to change something. taken gets the key of
 // a change that Stripe has just taken: it stays noted until a look after that has succeeded, and
 // the page says meanwhile that it is being confirmed.
-func (b *Background) finish(ctx context.Context, organization string, taken *string) (wrote bool, err error) {
-	change, err := b.o.Main.PaidChange(organization)
-	if err != nil || change.Key == "" || change.Kind == service.ChangeUnread || change.Kind == service.ChangeDenied {
+func (b *Background) finish(ctx context.Context, organization string, taken *[]string) (wrote bool, err error) {
+	read, err := b.o.Main.PaidChange(organization)
+	if err != nil || read.Key == "" {
 		return false, err
 	}
 	kept, err := b.o.Main.Standing(organization)
 	if err != nil {
 		return false, err
 	}
+	// Each goes by itself: what one of them is refused keeps no other from its turn.
+	var failed []error
+	for _, change := range append([]service.PaidChange{read}, read.Left...) {
+		if change.Subscription != "" && change.Subscription != kept.Subscription && leftBehind(change) {
+			failed = append(failed, b.o.Main.PaidChangeOver(organization, change.Key))
+			continue
+		}
+		if change.Kind == service.ChangeUnread || change.Kind == service.ChangeDenied {
+			continue
+		}
+		did, err := b.finishOne(ctx, organization, kept, change, taken)
+		wrote, failed = wrote || did, append(failed, err)
+	}
+	return wrote, errors.Join(failed...)
+}
+
+// finishOne is finish for one of them.
+func (b *Background) finishOne(ctx context.Context, organization string, kept pay.Standing, change service.PaidChange, taken *[]string) (wrote bool, err error) {
 	over := func() (bool, error) { return wrote, b.o.Main.PaidChangeOver(organization, change.Key) }
-	// A mending is done at its own subscription, also where another one stands by now.
+	// A choice is done at its own subscription, also where another one stands by now.
 	of := cmp.Or(change.Subscription, kept.Subscription)
 	if of == "" {
 		return over()
@@ -449,7 +461,7 @@ func (b *Background) finish(ctx context.Context, organization string, taken *str
 	}
 	if !turned {
 		if wrote {
-			*taken = change.Key
+			*taken = append(*taken, change.Key)
 			return wrote, nil
 		}
 		return over()
@@ -571,13 +583,15 @@ func (b *Background) putBack(ctx context.Context, organization string, change se
 	return change, sub, err
 }
 
-// current is c where it is of this subscription, and the zero one where it is left of the mending
-// of another, which has no part in what stands.
+// current is the one of this subscription among c and what is left beside it, and the zero one
+// where there is none: what is kept of another has no part in what stands.
 func current(c service.PaidChange, subscription string) service.PaidChange {
-	if c.Subscription != "" && c.Subscription != subscription {
-		return service.PaidChange{}
+	for _, one := range append([]service.PaidChange{c}, c.Left...) {
+		if one.Subscription == "" || one.Subscription == subscription {
+			return one
+		}
 	}
-	return c
+	return service.PaidChange{}
 }
 
 // mending says that months may still owe something by this row.
@@ -585,13 +599,11 @@ func mending(c service.PaidChange) bool {
 	return c.Kind == service.ChangeBack || c.Kind == service.ChangeLess && strings.HasPrefix(c.Key, undone)
 }
 
-// handsOn is called before old gives way to a note of another subscription: what old still owed
-// is left to whoever runs the service.
-func (b *Background) handsOn(organization string, old service.PaidChange, subscription string) error {
-	if !mending(old) || current(old, subscription).Key != "" {
-		return nil
-	}
-	return b.leaveToRunner(organization, old.Subscription, lateLeftOver)
+// leftBehind says of a choice for a subscription that another one has taken the place of that
+// nothing of it is to be done any more. What is owed still is, what there is to tell of, and an
+// end that Stripe has yet to hear of.
+func leftBehind(c service.PaidChange) bool {
+	return !mending(c) && c.Kind != service.ChangeLate && !(pending(c) && c.EndsAll())
 }
 
 // monthShould is what the month that ends then should be for by a change that is put back.

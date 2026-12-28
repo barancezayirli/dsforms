@@ -373,9 +373,6 @@ func (b *Background) undoPaidBack(ctx context.Context, organization string, sub 
 		Kind: service.ChangeBack, Prices: want, Later: after, NextFrom: sub.PaidUntil.Truncate(time.Second), Held: sub.Prices,
 		Turn: turn.Truncate(time.Second), Subscription: sub.ID,
 	}
-	if err := b.handsOn(organization, kept, sub.ID); err != nil {
-		return err
-	}
 	if err := b.o.Main.KeepPaidChange(organization, noted); err != nil {
 		return err
 	}
