@@ -128,7 +128,7 @@ func (s *Stripe) item(sub obj, price string) obj {
 // setItems changes what a subscription is for. The month that runs goes with it in its schedule: that phase has the new
 // prices, and what is noted after it stays (tried on 2026-12-28).
 func (s *Stripe) setItems(sub obj, rows []obj) {
-	sub["items"] = list("subscription_items?subscription="+text(sub["id"]), rows, false)
+	s.isFor(sub, rows)
 	if k := s.objects[text(sub["schedule"])]; k != nil {
 		for _, one := range k["phases"].([]obj) {
 			if from := whole(sub["_from"]); whole(one["start_date"]) <= from && from < whole(one["end_date"]) {
@@ -138,6 +138,12 @@ func (s *Stripe) setItems(sub obj, rows []obj) {
 	}
 }
 
+// isFor changes it, and leaves its schedule as it was.
+func (s *Stripe) isFor(sub obj, rows []obj) {
+	sub["items"] = list("subscription_items?subscription="+text(sub["id"]), rows, false)
+}
+
+// pricesOf are rows as the phase of a schedule has them.
 func pricesOf(rows []obj) (out []obj) {
 	for _, one := range rows {
 		out = append(out, obj{"price": one["price"].(obj)["id"], "quantity": int64(1)})
@@ -342,7 +348,11 @@ func (s *Stripe) isPaid(i, sub obj) {
 	}
 	i["status_transitions"].(obj)["paid_at"] = s.unix()
 	if then, ok := i["_then"].([]obj); ok { // what waited for this payment
-		s.setItems(sub, then)
+		if sub["pending_update"] != nil {
+			s.isFor(sub, then) // the phase of its schedule isn't moved along then (tried on 2026-12-28)
+		} else {
+			s.setItems(sub, then)
+		}
 		settings, _ := i["_settings"].(obj)
 		mark(sub, settings)
 		sub["pending_update"] = nil
