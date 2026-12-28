@@ -107,9 +107,6 @@ func failed(ctx context.Context, what string, err error) error {
 	if errors.As(err, &said) {
 		if said.HTTPStatusCode == http.StatusBadRequest && said.Type == stripe.ErrorTypeInvalidRequest {
 			kind := pay.ErrRequest
-			if said.Code == "" && said.Param == "" {
-				kind = fmt.Errorf("%w: %w", pay.ErrRequest, pay.ErrNotSold)
-			}
 			if said.Code == stripe.ErrorCodeResourceMissing { // something beside is gone, not our fault
 				kind = fmt.Errorf("%w: %w", pay.ErrAway, pay.ErrBeside)
 			}
@@ -227,6 +224,16 @@ func stale(err error) bool {
 // refusal says whether Stripe says that the request itself is wrong: nothing was made.
 func refusal(e *stripe.Error) bool {
 	return e.HTTPStatusCode == http.StatusBadRequest && e.Type == stripe.ErrorTypeInvalidRequest
+}
+
+// sale is out, which failed made of a call, with pay.ErrNotSold beside it where selling, the
+// request of it that has a price hold, was refused without a word of why.
+func sale(selling, out error) error {
+	var e *stripe.Error
+	if errors.As(selling, &e) && refusal(e) && e.Code == "" && e.Param == "" {
+		return fmt.Errorf("%w: %w", out, pay.ErrNotSold)
+	}
+	return out
 }
 
 // keys is how many keys are made of one, for what Stripe keeps.

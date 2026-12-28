@@ -489,18 +489,27 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 	if refused {
 		log.Printf("organization %s: the change that was chosen: %v", organization, err)
 	}
-	// What Stripe doesn't sell isn't waited for. What was noted before was taken back to note
-	// it, so that is written down as owed first: a stop at any step goes on with it.
-	if errors.Is(err, pay.ErrNotSold) && change.Kind == service.ChangeLess && !turned {
+	// What Stripe doesn't sell isn't waited for. The owner reads that it couldn't be done: at
+	// once where they pressed just now, and else when one comes. Only a note that would have
+	// something new hold sells: what only takes away is told as any refusal is.
+	if errors.Is(err, pay.ErrNotSold) && change.Kind == service.ChangeLess && !turned && sells(want, sub.Prices) {
 		b.notSold(ctx, sub.Prices, want)
-		if change.Before == nil {
-			return over()
+		// What Stripe had noted stands: a refusal takes nothing away. What was chosen before
+		// and Stripe hasn't got yet is still to be noted.
+		if before := change.Before; before != nil && !sameNote(notedAt(sub), before) {
+			if len(before) == 0 {
+				err = b.o.Till.CancelAtEnd(ctx, change.Key, sub.ID)
+			} else {
+				err = b.o.Till.ChangeLater(ctx, change.Key+"/before", sub.ID, pay.IDs(before))
+			}
+			if errors.Is(err, pay.ErrRequest) {
+				return wrote, b.owe(organization, change, before)
+			}
+			if err != nil {
+				return wrote, err
+			}
 		}
-		change.Kind, change.Page, change.After, change.CopiedAt = service.ChangeOwed, "", change.Before, time.Time{}
-		if err := b.o.Main.KeepPaidChange(organization, change); err != nil {
-			return wrote, err
-		}
-		return b.finishOne(ctx, organization, kept, change, taken)
+		return wrote, b.denied(organization, change)
 	}
 	if back && want != nil && (refused || wrote) {
 		taken := !refused
@@ -546,6 +555,12 @@ func (b *Background) tellAndForget(change service.PaidChange, organization strin
 		return false, err
 	}
 	return false, b.o.Main.PaidChangeOver(organization, change.Key)
+}
+
+// sells says whether want has a price that isn't in has.
+func sells(want, has []pay.Price) bool {
+	ids := pay.IDs(has)
+	return slices.ContainsFunc(want, func(one pay.Price) bool { return !slices.Contains(ids, one.ID) })
 }
 
 // less is what can still be noted of a wish once what it was to take the place of has begun: of

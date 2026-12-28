@@ -66,7 +66,9 @@ func (c *Client) unnote(ctx context.Context, s *stripe.Subscription) error {
 func (c *Client) ChangeLater(ctx context.Context, key, subscription string, prices []string) error {
 	ctx, done := within(ctx)
 	defer done()
+	var selling error // what the request ended with that has a price hold
 	err := eachKey(key, func(key string) error {
+		selling = nil
 		s, err := c.retrieve(ctx, subscription)
 		if err != nil {
 			return err
@@ -74,16 +76,13 @@ func (c *Client) ChangeLater(ctx context.Context, key, subscription string, pric
 		if err := c.drop(ctx, s); err != nil {
 			return err
 		}
-		if s.CancelAt != 0 { // Stripe would take both, and hide the end
-			if err := c.unnote(ctx, s); err != nil {
-				return err
-			}
+		if pay.SameIDs(priceIDs(s), prices) { // nothing is to be noted: what is, is taken back
+			return c.unnote(ctx, s)
 		}
-		if pay.SameIDs(priceIDs(s), prices) {
-			return c.release(ctx, s)
-		}
+		// A noted end stays until the phases are taken, which replace it in one step (tried at
+		// the test account on 2026-12-28): taken away first, a refusal would leave none.
 		until := paidUntil(s)
-		if k := s.Schedule; k != nil && !slices.ContainsFunc(k.Phases, func(p *stripe.SubscriptionSchedulePhase) bool { return !moment(p.StartDate).Before(until) }) {
+		if k := s.Schedule; k != nil && k.EndBehavior != stripe.SubscriptionScheduleEndBehaviorCancel && !slices.ContainsFunc(k.Phases, func(p *stripe.SubscriptionSchedulePhase) bool { return !moment(p.StartDate).Before(until) }) {
 			// Its change has begun, and it takes no other.
 			if err := c.release(ctx, s); err != nil {
 				return err
@@ -110,7 +109,8 @@ func (c *Client) ChangeLater(ctx context.Context, key, subscription string, pric
 			return errUnsure
 		}
 		now := k.Phases[0]
-		this := &stripe.SubscriptionScheduleUpdatePhaseParams{StartDate: stripe.Int64(now.StartDate), EndDate: stripe.Int64(now.EndDate), ProrationBehavior: stripe.String("none")}
+		// Over an end that somebody noted for a later month, the phase goes on to that.
+		this := &stripe.SubscriptionScheduleUpdatePhaseParams{StartDate: stripe.Int64(now.StartDate), EndDate: stripe.Int64(min(now.EndDate, until.Unix())), ProrationBehavior: stripe.String("none")}
 		for _, one := range now.Items {
 			if one.Price == nil {
 				return errUnsure
@@ -131,10 +131,11 @@ func (c *Client) ChangeLater(ctx context.Context, key, subscription string, pric
 			}
 			return err
 		})
-		// A schedule that notes nothing is not left behind by a refusal. The end that may have
-		// been noted was taken back before it was made, so letting it go takes nothing away.
+		selling = err
+		// A schedule that notes nothing is not left behind by a refusal. One that was made over
+		// an end stays: it holds the end, and the next try uses it.
 		var said *stripe.Error
-		if note, _ := noted(s); note == nil && errors.As(err, &said) && refusal(said) {
+		if note, _ := noted(s); note == nil && k.EndBehavior != stripe.SubscriptionScheduleEndBehaviorCancel && errors.As(err, &said) && refusal(said) {
 			if _, let := c.sc.V1SubscriptionSchedules.Release(ctx, k.ID, nil); let != nil {
 				return let
 			}
@@ -142,7 +143,7 @@ func (c *Client) ChangeLater(ctx context.Context, key, subscription string, pric
 		return err
 	})
 	if err != nil {
-		return failed(ctx, "noting the change", err)
+		return sale(selling, failed(ctx, "noting the change", err))
 	}
 	return nil
 }
@@ -158,7 +159,9 @@ func (c *Client) CancelAtEnd(ctx context.Context, _, subscription string) error 
 	if err := c.drop(ctx, s); err != nil {
 		return failed(ctx, "noting the end", err)
 	}
-	if s.Schedule == nil && s.CancelAt != 0 && s.CancelAt == paidUntil(s).Unix() {
+	// Also by a schedule that ends it, which a refused change leaves behind.
+	ending := s.Schedule == nil || s.Schedule.EndBehavior == stripe.SubscriptionScheduleEndBehaviorCancel
+	if ending && s.CancelAt != 0 && s.CancelAt == paidUntil(s).Unix() {
 		return nil
 	}
 	if err := c.release(ctx, s); err != nil {

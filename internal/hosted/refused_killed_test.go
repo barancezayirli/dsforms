@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/barancezayirli/formward/internal/service"
 )
 
 // What was noted for the 1st is taken back at Stripe to note something else, or to sell
@@ -67,10 +69,15 @@ func TestKilledAtEachStepOfARefusalTheNoteComesBack(t *testing.T) { // PAY-AC13,
 						b.r.catchesUp()
 						b.theNight()
 						b.is("Q7 after the kill Stripe has", b.stripeHas(), one.is)
+						// What waits now is only the refusal, for the first owner who comes: read once.
+						if b.changing().Kind == service.ChangeDenied {
+							b.reads("Q7 after the kill", b.opens(ada, thePlan), notDone)
+							b.reads("Q7 it was said", b.opens(ada, thePlan), "not: "+notDone)
+						}
 						b.is("Q7 after the kill there waits", b.changing().Kind, "")
-						// A schedule is there only where a smaller plan is noted: a refused one leaves none behind.
+						// A refused schedule is left only where it holds an end.
 						held := b.stripe.Does("GET", "subscriptions/"+b.standing(0).Subscription)["schedule"]
-						if noted := strings.Contains(one.is, "; then ") && !strings.HasSuffix(one.is, "nothing"); !noted && held != nil {
+						if !strings.Contains(one.is, "; then ") && held != nil {
 							t.Errorf("Q7 a schedule that notes nothing stays at Stripe: %v", held)
 						}
 					})
