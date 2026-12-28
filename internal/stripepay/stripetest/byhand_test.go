@@ -164,9 +164,9 @@ func TestWhatWasNotTriedFailsTheTest(t *testing.T) { // phase 3 M1
 			of := s.Does("GET", "subscriptions/"+sub)["items"].(map[string]any)["data"].([]any)[0].(map[string]any)
 			s.NeverTaxed(of["price"].(map[string]any)["product"].(string))
 		}},
-		{"a page for what costs nothing and has no tax code", "costs nothing", func(s *Stripe, _ string) {
+		{"what costs nothing and has no tax code, beside what is paid", "without a right tax code", func(s *Stripe, sub string) {
 			_, price := s.Sells("Lake", 0, nil)
-			pageFor(s, price)
+			_ = s.Does("POST", "subscriptions/"+sub, "items[0][price]", price, "proration_behavior", "always_invoice", "payment_behavior", "pending_if_incomplete")
 		}},
 		{"this month alone in a schedule while a month is unpaid", "this month alone", func(s *Stripe, _ string) {
 			_, plan := s.Sells("Lake", 1200, nil)
