@@ -3,7 +3,7 @@ import { navigations, notAsked, ofFailing, test as ofTheService, expect, type Ho
 import { button, heading, main, notices, says } from './support/parts.ts';
 import { wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
 import { focused, tabInto } from './support/read.ts';
-import { asksStripe, failsThere } from './support/service-pages.ts';
+import { asksStripe, failsThere, isDisputedThere } from './support/service-pages.ts';
 import { atStripe, leaves, pays, picks, saysToTheBank, sold, type AtStripe } from './support/stripe.ts';
 
 // A payment that failed, in a browser (T27 of phase 3; planning/design/batch-2 and batch-8, plan.failed.notice, .pay and
@@ -139,7 +139,7 @@ for (const width of [1280, 390]) {
   });
 }
 
-test('GRD-R11: every address and every sentence of a payment that failed is come to', async ({ failing, hosted, stripe, allowStatus }) => {
+test('GRD-R11: every address and every sentence of a payment that failed is come to', async ({ failing, opens, hosted, stripe, allowStatus }) => {
   test.slow();
   for (const status of [502, 503]) allowStatus(status);
   const page = await failing();
@@ -196,6 +196,24 @@ test('GRD-R11: every address and every sentence of a payment that failed is come
   await turns('is disputed');
   const [dispute] = (await stripe.does('GET', 'disputes')).data;
   await stripe.does('POST', `disputes/${dispute.id}`, 'evidence[uncategorized_text]', 'winning_evidence');
+  await page.goto(hosted.at('Acme', '/admin/plan/payment'));
+  await asksStripe(page);
+  // Of a change alone it is said what goes: a bigger plan, and an extra beside the plan of another organization.
+  const hers = await opens('/admin/plan/choose', mia);
+  await hers.goto(hosted.at('Boxworks', '/admin/plan/choose'));
+  await main(hers).getByRole('link', { name: 'Upgrade' }).first().click();
+  await button(hers, 'Go on to payment').click();
+  await pays(hers);
+  await says(hers, 'Boxworks is on the Middle plan now.');
+  for (const [on, name, change] of [[page, 'Acme', 'a bigger plan'], [hers, 'Boxworks', 'an extra']] as const) {
+    await on.goto(hosted.at(name, '/admin/plan/payment'));
+    await isDisputedThere({ page: on, stripe }, change);
+    seen += await wordsOn(on);
+    await on.goto(hosted.at(name, '/admin/forms'));
+    seen += await wordsOn(on);
+  }
+  const [last] = (await stripe.does('GET', 'disputes', 'limit', '10')).data.slice(1); // the one of Acme
+  await stripe.does('POST', `disputes/${last.id}`, 'evidence[uncategorized_text]', 'winning_evidence');
   await page.goto(hosted.at('Acme', '/admin/plan/payment'));
   await asksStripe(page);
   // A button of a page that is open since before the two weeks were over.

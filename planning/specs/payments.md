@@ -124,7 +124,7 @@ An organization that needs more than the first plan can only write to us today, 
 - **D7.** Every payment is for a calendar month, because the counts are; the first one is for the days left. (default)
 - **D8.** A month begins again with a full number of emails; what was left is not carried over. (default)
 - **D9.** A message that came while the emails were used up is not emailed later; it is in the inbox. An email to a waitlist goes on. (default)
-- **D10.** A dispute counts as a failed payment: 14 days, then the first plan. One that is won later brings nothing back by itself, because deciding takes months. (default)
+- **D10.** A dispute counts as a failed payment: 14 days, then the first plan. Where only the payment for a change is disputed (an extra, or a bigger plan within the month), only that change goes after the 14 days, and the plan stays; the notice, the page and the email say which. (owner, 2026-12-27) A dispute that is won later brings nothing back by itself, because deciding takes months. (default)
 - **D11.** Whoever falls back to the first plan keeps the organization even when they have another one on it. (default)
 - **D12.** The payment page and receipts belong to Stripe, so their look and language are Stripe's; Stripe may show and take the sum in the customer's own currency. (default)
 - **D13.** A deleted organization stays in the service's own backups until those are too old, and the page says so. (default)

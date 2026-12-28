@@ -117,7 +117,8 @@ const toAnother = async (here: Here, which: 'Upgrade' | 'Go down', { card, extra
   await main(here.page).getByRole('link', { name: which }).first().click();
   await heading(here.page, which === 'Upgrade' ? /^Upgrade to the / : /^Go down to the /);
 };
-const goesUp = async ({ page }: Here) => main(page).getByRole('button', { name: /^Upgrade and pay / }).click();
+const upgrades = (page: Page) => main(page).getByRole('button', { name: /^Upgrade and pay / });
+const goesUp = async ({ page }: Here) => upgrades(page).click();
 const goesDown = async ({ page }: Here) => main(page).getByRole('button', { name: /^Go down on / }).click();
 /** Pays for the second plan, with each extra where that is said, and opens the page of payment and invoices. */
 const toTheInvoices = async (here: Here, { extras = false, how = 'is charged' as Parameters<typeof pays>[1] } = {}) => {
@@ -180,6 +181,22 @@ export const failsThere = async ({ stripe, page }: Pick<Here, 'stripe' | 'page'>
   await asksStripe(page);
   await page.goto(new URL('fix', page.url()).href);
   await heading(page, how === 'is disputed' ? 'Your payment is disputed' : 'Fix your payment');
+};
+/** The bigger plan or the extra is bought with a card whose payment is disputed, and the service knows. It begins at payment and invoices, and ends on the page that says what happens. */
+export const isDisputedThere = async ({ stripe, page }: Pick<Here, 'stripe' | 'page'>, change: 'a bigger plan' | 'an extra') => {
+  const billing = page.url();
+  await button(page, 'Change on the payment page').click();
+  await picks(page, 'is disputed');
+  await leavesUnpaid(page);
+  await page.goto(new URL('choose', billing).href);
+  if (change === 'an extra') await main(page).locator('[data-extra]').getByRole('link', { name: 'Add' }).first().click();
+  else await main(page).getByRole('link', { name: 'Upgrade' }).first().click();
+  await (change === 'an extra' ? addsIt(page) : upgrades(page)).click();
+  await expect(page).toHaveURL(/\/admin\/plan$/);
+  await page.goto(billing);
+  await asksStripe(page);
+  await page.goto(new URL('fix', billing).href);
+  await heading(page, 'Your payment is disputed');
 };
 /** The bigger plan was bought, and its money went back in Stripe by hand. The one from before isn't sold any more, so Stripe has it again only from the next 1st, and the service knows. It begins and ends at payment and invoices. */
 export const goesBackThere = async ({ stripe, page }: Pick<Here, 'stripe' | 'page'>, former: string) => {
@@ -1071,6 +1088,22 @@ export const ofTheService: ServiceState[] = [
   } },
   { name: 'a payment that the bank wants confirmed', template: 'plan_fix.html', who: owner, sells: sold, drawn: { not: '"plan.failed.pay" with one button, which leads to where it is confirmed' }, act: (here) => toTheFailed(here, 'the bank asks') },
   { name: 'a payment that is disputed', template: 'plan_fix.html', who: owner, sells: sold, drawn: { not: '"plan.failed.pay" with words of its own and no button, since nothing is to be paid' }, act: (here) => toTheFailed(here, 'is disputed') },
+  { name: 'a bigger plan whose payment is disputed', template: 'plan_fix.html', who: owner, sells: sold, drawn: { not: '"plan.failed.pay" without a button, and with the plan that they go back to' }, act: async (here) => {
+    await toTheInvoices(here);
+    await isDisputedThere(here, 'a bigger plan');
+    await says(here.page, /goes back to the Middle plan\. Nothing is deleted\.$/);
+  } },
+  { name: 'an extra whose payment is disputed', template: 'plan_fix.html', who: owner, sells: sold, drawn: { not: '"plan.failed.pay" without a button, and with the extra that stops' }, act: async (here) => {
+    await toTheInvoices(here);
+    await isDisputedThere(here, 'an extra');
+    await says(here.page, 'Email stops, and the Middle plan stays. Nothing is deleted.');
+  } },
+  { name: 'forms, with an extra whose payment is disputed', template: 'dashboard.html', who: owner, sells: sold, drawn: { not: '"plan.failed.notice" with what stops, and when' }, act: async (here) => {
+    await toTheInvoices(here);
+    await isDisputedThere(here, 'an extra');
+    await here.page.goto(at('/admin/forms')(here.hosted));
+    await notice(here.page, /is disputed\. All works until \w+ \d+, then Email stops\./);
+  } },
   { name: 'forms, with a payment that is disputed', template: 'dashboard.html', who: owner, sells: sold, drawn: { not: '"plan.failed.notice" with words of its own' }, act: async (here) => {
     await toTheFailed(here, 'is disputed');
     await here.page.goto(at('/admin/forms')(here.hosted));
