@@ -86,6 +86,11 @@ func (r request) change(sub obj, under string) (rows, lines []obj, no *refusal) 
 			if n := slices.IndexFunc(rows, func(o obj) bool { return o["price"].(obj)["id"] == price["id"] }); n >= 0 && under == "" {
 				return nil, nil, bad("A new item with Price `%s` can't be added to this Subscription because an existing Subscription Item `%s` is already using that Price.", price["id"], rows[n]["id"])
 			}
+			// From before the plan changed in that month it writes the lines of the whole month anew, and not one for the
+			// new item alone (tried on 2026-12-28). Nothing here does.
+			if !quiet && slices.ContainsFunc(rows, func(o obj) bool { return at.Unix() < whole(o["_changed"]) }) {
+				s.t.Errorf("stripetest: to add an item from before another one changed in that month writes all of it anew, which this one doesn't")
+			}
 			added := s.item(sub, row["price"])
 			rows = append(rows, added)
 			if quiet {
@@ -128,7 +133,7 @@ func (r request) change(sub obj, under string) (rows, lines []obj, no *refusal) 
 		if next["_paid"] != nil {
 			before = append(before, obj{"_paid": next["_paid"], "price": was, "from": at.Unix()})
 		}
-		next["_former"] = before
+		next["_former"], next["_changed"] = before, max(whole(next["_changed"]), at.Unix())
 		more(next, -unused(next, at, end), "Unused", was)
 		credits(lines[len(lines)-1], next, at, end)
 		more(next, costs(price), "Remaining", price)
@@ -661,7 +666,7 @@ func (s *Stripe) turns(sub obj) {
 	lines := s.month(sub, rows, from)
 	for n, row := range rows {
 		row["current_period_start"], row["current_period_end"], row["_paid"] = sub["_from"], sub["_until"], lines[n]
-		row["_former"] = nil
+		row["_former"], row["_changed"] = nil, nil
 	}
 	s.setItems(sub, rows)
 	i := s.invoice(sub, "subscription_cycle", lines)

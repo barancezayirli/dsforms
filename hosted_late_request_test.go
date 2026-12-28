@@ -1020,6 +1020,17 @@ func TestAMomentThatHasNotComeCountsForNothing(t *testing.T) { // PAY-AC13, PAY-
 // Huge holds, also once the moment has come that was written with Big, and no money moves.
 func TestAPurchaseThatCameInTimeIsNeverUndone(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-R8, PAY-R14, design E7, E24, Q7
 	t.Parallel()
+	cameInTime(t, func(what string) bool { return what == "two minutes later" })
+}
+
+// TestSlow_APurchaseThatCameInTimeIsNeverUndone is the rest of them: at once, and with something noted between the two.
+func TestSlow_APurchaseThatCameInTimeIsNeverUndone(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-R8, PAY-R14, design E7, E24, Q7
+	t.Parallel()
+	cameInTime(t, func(what string) bool { return what != "two minutes later" })
+}
+
+func cameInTime(t *testing.T, runs func(what string) bool) {
+	t.Helper()
 	huge := aPurchase{then: "Huge", april: 99000}
 	for what, one := range map[string]struct {
 		paid []string
@@ -1033,6 +1044,9 @@ func TestAPurchaseThatCameInTimeIsNeverUndone(t *testing.T) { // PAY-AC13, PAY-A
 		"the end is noted between":         {paid: []string{"small"}, gap: 2 * time.Minute, note: pressing(cancelAt), has: huge},
 		"that an extra stops, in between,": {paid: []string{"small", "mail"}, gap: 2 * time.Minute, note: stopsTheEmail, has: aPurchase{then: "Email, Huge; then Huge", april: 99000}},
 	} {
+		if !runs(what) {
+			continue
+		}
 		from := aNewer{paid: one.paid}.begins(t)
 		for _, by := range []time.Duration{10 * time.Second, 50 * time.Second, 3 * time.Hour, 24 * time.Hour} {
 			for _, both := range []bool{false, true} {
