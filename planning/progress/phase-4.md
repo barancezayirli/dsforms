@@ -15,3 +15,4 @@
 - 2026-12-28 11:40 T32 is built but for one point (05842057): when the note of an organization with steps to do is taken away; decided by the lead, being built. Then a test author, then the strict review
 - 2026-12-28 12:20 T38: what a form accepts is built in the rules, the store and the submit path (09976301); the rules for saving are next, then the pages
 - 2026-12-28 13:32 T32 is built (cd57d597): a run is written with its message, claimed, sent and tried again; whoever ends last takes the note of an organization away. Its tests are being judged and its strict review runs
+- 2026-12-28 13:52 T32's strict review: nothing lost for good, three important and five small finds, all taken; their tests are being written
