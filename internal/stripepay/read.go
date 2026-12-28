@@ -392,6 +392,7 @@ func (c *Client) subscription(ctx context.Context, id string) (_ pay.Subscriptio
 	if out.Payments, err = c.paid(ctx, have, out.Customer, s.ID, s.Status == stripe.SubscriptionStatusCanceled, last); err != nil {
 		return pay.Subscription{}, "", err
 	}
+	out.Payments = pay.Purchases(out.Payments)
 	// Only where a change went back can lines of putting it back be left.
 	if s.Status == stripe.SubscriptionStatusActive && slices.ContainsFunc(out.Payments, func(p pay.Payment) bool { return p.Change && p.PaidBack.Amount > 0 }) {
 		lines, err := c.loose(ctx, s)

@@ -26,28 +26,27 @@ func latePurchase(plans []service.Plan, sub pay.Subscription) (pay.Payment, bool
 		if !late.Change || late.PaidBack.Amount != 0 || late.Disputed || !slices.Contains(pay.IDs(late.Prices), sub.Prices[has].ID) {
 			continue
 		}
-		_, is := newerThan(plans, sub, late)
+		_, _, is := newerThan(plans, sub, late)
 		return late, is
 	}
 	return pay.Payment{}, false
 }
 
 // newerThan is the newest of the purchases that were asked for after late, and whose plan it
-// replaced.
-func newerThan(plans []service.Plan, sub pay.Subscription, late pay.Payment) (newest pay.Price, is bool) {
+// replaced, with that plan. One whose money is gone, or disputed, is nothing to go back to.
+func newerThan(plans []service.Plan, sub pay.Subscription, late pay.Payment) (was pay.Price, newest pay.Payment, is bool) {
 	replaced := pay.IDs(late.Left)
-	var asked pay.Payment
 	for _, p := range sub.Payments {
-		if !p.Change || p.Wish == "" || p.Wish == late.Wish || p.PaidBack.Amount != 0 || !newer(p.Asked, late.Asked) || is && !newer(p.Asked, asked.Asked) {
+		if !p.Change || p.Wish == "" || p.Wish == late.Wish || p.PaidBack.Amount != 0 || p.Disputed || p.Lapsed || !newer(p.Asked, late.Asked) || is && !newer(p.Asked, newest.Asked) {
 			continue
 		}
 		for _, one := range p.Prices {
 			if _, plan := (terms{plans: plans}).planFor(one); plan && slices.Contains(replaced, one.ID) {
-				newest, asked, is = one, p, true
+				was, newest, is = one, p, true
 			}
 		}
 	}
-	return newest, is
+	return was, newest, is
 }
 
 func newerStaysEmail(organization string) email {
@@ -79,7 +78,7 @@ func (b *Background) backToNewer(ctx context.Context, organization string, sub p
 	if !is || !b.now().Before(late.Until) {
 		return sub, nil
 	}
-	was, _ := newerThan(plans, sub, late)
+	was, of, _ := newerThan(plans, sub, late)
 	left := func() (pay.Subscription, error) {
 		if !b.once("formward.newer/"+organization+"/"+late.Invoice, func() bool {
 			return b.toRunner("the email about a newer plan that is left", newerStaysEmail(organization))
@@ -118,14 +117,8 @@ func (b *Background) backToNewer(ctx context.Context, organization string, sub p
 		return left()
 	}
 	// It counts as chosen when the newer one was, so that what is chosen since stays newer.
-	asked, newest := late.Asked, ""
-	for _, p := range sub.Payments {
-		if p.Change && newer(p.Asked, asked) && slices.Contains(pay.IDs(p.Prices), was.ID) {
-			asked, newest = p.Asked, p.Wish
-		}
-	}
-	again := "again/" + newest + "/" + late.Wish
-	result, err := b.o.Till.Change(pay.AskedAt(ctx, asked), again, sub.ID, pay.IDs(want), preview.At)
+	again := pay.Again(of.Wish, late.Wish)
+	result, err := b.o.Till.Change(pay.AskedAt(ctx, of.Asked), again, sub.ID, pay.IDs(want), preview.At)
 	switch {
 	case refused(err) || errors.Is(err, pay.ErrNotSold):
 		return left()
