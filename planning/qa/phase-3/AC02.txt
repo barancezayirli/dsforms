@@ -1,0 +1,104 @@
+Boxworks pays for the QA-A plan. Before:
+Plan
+⁨Boxworks⁩ is on the QA-A plan (made up) plan.
+Next payment on January 1, 2027.
+What you use
+Submissions this month
+0 of 111
+Counts start again on January 1.
+Forms
+0 of 7
+Users
+1 of 6, you
+Emails this month
+0 of 25
+Extras
+Added to any plan. Add or stop one at any time.
+Guide extra (made up)
+Emails about new messages, and emails to your waitlists. 430 emails for $7.00 a month.
+Add
+QA-A plan (made up)
+7 forms
+: included
+6 users
+: included
+111 submissions a month
+: included
+25 emails a month
+: included
+Agents
+: not included
+Change plan
+Payment and invoices
+
+In Stripe the product's forms was set to 1 and submissions to 3. The plan page had it after 2.1 s:
+Plan
+⁨Boxworks⁩ is on the QA-A plan (made up) plan.
+Next payment on January 1, 2027.
+What you use
+Submissions this month
+0 of 3
+Counts start again on January 1.
+Forms
+0 of 1
+Users
+1 of 6, you
+Emails this month
+0 of 25
+Extras
+Added to any plan. Add or stop one at any time.
+Guide extra (made up)
+Emails about new messages, and emails to your waitlists. 430 emails for $7.00 a month.
+Add
+QA-A plan (made up)
+1 form
+: included
+6 users
+: included
+3 submissions a month
+: included
+25 emails a month
+: included
+Agents
+: not included
+Change plan
+Payment and invoices
+
+A first form:
+/o/2a0ac7b3-f325-4dd5-9c2f-3f9d1697cd5a/admin/forms/bc10b278-8899-4497-8be6-627badedf9d0/edit
+Form created.
+First
+/f/bc10b278-8899-4497-8be6-627badedf9d0
+Form
+Name
+Notify address
+Leave empty to store submissions without emailing anyone.
+Redirect after submit
+Defaults to the built-in success page. If this is a full URL, it is also the allowlist for _redirect: any page on that origin is accept
+
+A second one:
+/o/2a0ac7b3-f325-4dd5-9c2f-3f9d1697cd5a/admin/forms/new
+New form
+You use 1 of 1 form
+The forms you have keep working.
+See plans
+
+Four messages posted by curl:
+Plan
+⁨Boxworks⁩ is on the QA-A plan (made up) plan.
+Next payment on January 1, 2027.
+1 message waits
+⁨Boxworks⁩ used its 3 submissions of December. The message moves to the inbox when there is more room. It is deleted on January 28.
+See plans
+What you use
+Submissions this month
+3 of 3
+Counts start again on January 1.
+Forms
+1 of 1
+Users
+1 of 6, you
+Emails this month
+0 of 25
+Extras
+Added to any plan

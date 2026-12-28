@@ -1,0 +1,314 @@
+
+
+=== off (Acme, Guide third, no extra)
+Acme already has a paid plan.
+Plan
+⁨Acme⁩ is on the Guide third (made up) plan.
+Next payment on January 1, 2027.
+What you use
+Submissions this month
+72 of 900
+Counts start again on January 1.
+Forms
+4 of 31
+Users
+4 of 30
+Emails this month
+2 of 80
+Extras
+Added to any plan. Add or stop one at any time.
+Guide extra (made up)
+Emails about new messages, and emails to your waitlists. 430 emails for $7.00 a month.
+Add
+QA-A extra (made up)
+Emails about new messages, and emails to your waitlists. 3 emails for $2.00 a month.
+Add
+Guide third (made up)
+31 forms
+: included
+30 users
+: included
+900 submissions a month
+: included
+80 emails a month
+: included
+Agents
+: included
+Change plan
+Payment and invoices
+
+=== add, the page before paying
+Add “Guide extra (made up)”
+Extra
+Guide extra (made up), 430 a month
+Every month
+$7.00, tax included
+Today
+$0.92, today or with the payment on the 1st
+Next payment
+January 1, 2027, $46.00 in all
+Card
+Visa ending in 4242
+Add and pay $0.92
+Cancel
+
+=== added
+Email is on. New messages are sent to the address of each form.
+Plan
+⁨Acme⁩ is on the Guide third (made up) plan.
+Next payment on January 1, 2027.
+What you use
+Submissions this month
+72 of 900
+Counts start again on January 1.
+Forms
+4 of 31
+Users
+4 of 30
+Emails this month
+2 of 510
+Extras
+Added to any plan. Add or stop one at any time.
+Guide extra (made up) on
+430 emails for $7.00 a month.
+Stop
+QA-A extra (made up)
+Emails about new messages, and emails to your waitlists. 3 emails for $2.00 a month.
+Add
+Guide third (made up)
+31 forms
+: included
+30 users
+: included
+900 submissions a month
+: included
+80 emails a month
+: included
+Agents
+: included
+Change plan
+Payment and invoices
+
+=== on
+Plan
+⁨Acme⁩ is on the Guide third (made up) plan.
+Next payment on January 1, 2027.
+What you use
+Submissions this month
+72 of 900
+Counts start again on January 1.
+Forms
+4 of 31
+Users
+4 of 30
+Emails this month
+2 of 510
+Extras
+Added to any plan. Add or stop one at any time.
+Guide extra (made up) on
+430 emails for $7.00 a month.
+Stop
+QA-A extra (made up)
+Emails about new messages, and emails to your waitlists. 3 emails for $2.00 a month.
+Add
+Guide third (made up)
+31 forms
+: included
+30 users
+: included
+900 submissions a month
+: included
+80 emails a month
+: included
+Agents
+: included
+Change plan
+Payment and invoices
+subscriptions at Stripe: 1
+  status=active cancel_at_period_end=False cancel_at=None schedule=no items=[(3900, '2027-01-01 10:00:00'), (700, '2027-01-01 10:00:00')]
+invoices (the newest first): [('subscription_update', 92, 'paid'), ('subscription_update', 367, 'paid'), ('subscription_create', 144, 'paid')]
+payment pages: [('complete', 'paid')]
+balance: 0
+
+=== stop, the question
+Stop “Guide extra (made up)”?
+
+It works until December 31, which is paid. After that you have 80 emails a month.
+
+Stop on December 31
+Keep “Guide extra (made up)”
+
+=== ending
+Plan
+⁨Acme⁩ is on the Guide third (made up) plan.
+Next payment on January 1, 2027.
+What you use
+Submissions this month
+72 of 900
+Counts start again on January 1.
+Forms
+4 of 31
+Users
+4 of 30
+Emails this month
+2 of 510
+Extras
+Added to any plan. Add or stop one at any time.
+Guide extra (made up) until December 31
+430 emails for $7.00 a month.
+Keep it
+QA-A extra (made up)
+Emails about new messages, and emails to your waitlists. 3 emails for $2.00 a month.
+Add
+Guide third (made up)
+31 forms
+: included
+30 users
+: included
+900 submissions a month
+: included
+80 emails a month
+: included
+Agents
+: included
+Change plan
+Payment and invoices
+subscriptions at Stripe: 1
+  status=active cancel_at_period_end=False cancel_at=None schedule=yes items=[(3900, '2027-01-01 10:00:00'), (700, '2027-01-01 10:00:00')]
+invoices (the newest first): [('subscription_update', 92, 'paid'), ('subscription_update', 367, 'paid'), ('subscription_create', 144, 'paid')]
+payment pages: [('complete', 'paid')]
+balance: 0
+
+=== kept
+Plan
+⁨Acme⁩ is on the Guide third (made up) plan.
+Next payment on January 1, 2027.
+What you use
+Submissions this month
+72 of 900
+Counts start again on January 1.
+Forms
+4 of 31
+Users
+4 of 30
+Emails this month
+2 of 510
+Extras
+Added to any plan. Add or stop one at any time.
+Guide extra (made up) on
+430 emails for $7.00 a month.
+Stop
+QA-A extra (made up)
+Emails about new messages, and emails to your waitlists. 3 emails for $2.00 a month.
+Add
+Guide third (made up)
+31 forms
+: included
+30 users
+: included
+900 submissions a month
+: included
+80 emails a month
+: included
+Agents
+: included
+Change plan
+Payment and invoices
+subscriptions at Stripe: 1
+  status=active cancel_at_period_end=False cancel_at=None schedule=no items=[(3900, '2027-01-01 10:00:00'), (700, '2027-01-01 10:00:00')]
+invoices (the newest first): [('subscription_update', 92, 'paid'), ('subscription_update', 367, 'paid'), ('subscription_create', 144, 'paid')]
+payment pages: [('complete', 'paid')]
+balance: 0
+
+=== add on the first plan, no card (Cargo)
+Add “QA-A extra (made up)”
+Extra
+QA-A extra (made up), 3 a month
+Every month
+$2.00, tax included
+Today
+$0.26, today or with the payment on the 1st
+Next payment
+January 1, 2027
+You type your card on the page of Stripe, our payment service, which may show the sum in your own currency. The receipt comes from Link, a part of Stripe, which sells Formward for us.
+Go on to payment
+Cancel
+
+=== added on the first plan
+Email is on. New messages are sent to the address of each form.
+Plan
+⁨Cargo⁩ is on the Guide first (made up) plan.
+Next payment on January 1, 2027.
+What you use
+Submissions this month
+0 of 70
+Counts start again on January 1.
+Forms
+0 of 3
+Users
+1 of 2, you
+Emails this month
+0 of 3
+Extras
+Added to any plan. Add or stop one at any time.
+Guide extra (made up)
+Emails about new messages, and emails to your waitlists. 430 emails for $7.00 a month.
+Add
+QA-A extra (made up) on
+3 emails for $2.00 a month.
+Stop
+Guide first (made up)
+3 forms
+: included
+2 users
+: included
+70 submissions a month
+: included
+0 emails a month
+: not included
+Agents
+: not included
+Change plan
+Payment and invoices
+subscriptions at Stripe: 1
+  status=active cancel_at_period_end=False cancel_at=None schedule=no items=[(200, '2027-01-01 10:00:00')]
+invoices (the newest first): [('subscription_create', 26, 'paid')]
+payment pages: [('complete', 'paid')]
+balance: 26
+
+=== all used (4 messages posted, 3 emails in the number)
+Plan
+⁨Cargo⁩ is on the Guide first (made up) plan.
+Next payment on January 1, 2027.
+The 3 emails of December are used. New messages still arrive in the inbox. Emails start again on January 1.
+What you use
+Submissions this month
+4 of 70
+Counts start again on January 1.
+Forms
+1 of 3
+Users
+1 of 2, you
+Emails this month
+3 of 3
+Extras
+Added to any plan. Add or stop one at any time.
+Guide extra (made up)
+Emails about new messages, and emails to your waitlists. 430 emails for $7.00 a month.
+Add
+QA-A extra (made up) on
+3 emails for $2.00 a month.
+Stop
+Guide first (made up)
+3 forms
+: included
+2 users
+: included
+70 submissions a month
+: included
+0 emails a month
+: not included
+Agents
+: not included
+Change plan
+Payment and invoices

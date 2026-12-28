@@ -1,0 +1,101 @@
+empty data, the new program with STRIPE_KEY and STRIPE_WEBHOOK_SECRET set: 16 addresses read
+/admin 200 text/html
+/admin/forms 200 text/html
+/admin/forms/new 200 text/html
+/admin/waitlists 200 text/html
+/admin/waitlists/new 200 text/html
+/admin/quarantine 200 text/html
+/admin/rules 200 text/html
+/admin/users 200 text/html
+/admin/users/new 200 text/html
+/admin/account 200 text/html
+/admin/tokens 200 text/html
+/admin/tokens/new 200 text/html
+/admin/backups 200 text/html
+/admin/skills 404 text/html
+/admin/search?q=a 200 text/html
+/admin/settings 404 text/html
+form actions on those pages: /admin/logout /admin/search /admin/forms/new /admin/users/new /admin/account/password /admin/tokens /admin/backups/import
+only on the service: GET /admin/plan -> 404
+only on the service: GET /admin/plan/choose -> 404
+only on the service: GET /admin/plan/payment -> 404
+only on the service: GET /admin/plan/fix -> 404
+only on the service: GET /admin/organization -> 404
+only on the service: GET /admin/organization/data -> 404
+only on the service: GET /admin/organization/delete -> 404
+only on the service: GET /admin/account/delete -> 404
+only on the service: GET /admin/members -> 404
+only on the service: GET /signup -> 404
+only on the service: GET /stripe/news -> 404
+only on the service: GET /account/deleted -> 404
+POST /stripe/news -> 404
+/ 302 []
+/admin/login 200 []
+/forgot 404 []
+/healthz 200 []
+initialize: {"jsonrpc":"2.0","id":1,"result":{"capabilities":{"logging":{},"tools":{"listChanged":true}},"instru
+words in initialize: []
+tools/list: get_stats, get_submission, list_filter_rules, list_forms, list_quarantine, list_submissions, search_submissions
+words in tools/list: []
+get_stats: words []
+list_forms: words []
+prompts/list: 
+words in prompts/list: []
+resources/list: 
+words in resources/list: []
+--- log
+2026/12/28 01:45:48 config: ⚠  MCP is enabled with BASE_URL "http://127.0.0.1:18431", which is not https. Every API token will cross the network in cleartext on every request. MCP_ALLOW_INSECURE=true is set, so this is allowed — only do this on localhost or a trusted private network.
+2026/12/28 01:45:48 ⚠  WARNING: Default admin credentials are active (admin/admin). Change your password immediately at /admin/users.
+2026/12/28 01:45:48 email notifications enabled (SMTP: 127.0.0.1)
+2026/12/28 01:45:48 MCP OAuth enabled: clients sign in at http://127.0.0.1:18431/oauth/authorize
+2026/12/28 01:45:48 MCP endpoint enabled at http://127.0.0.1:18431/mcp
+2026/12/28 01:45:48 starting server on 127.0.0.1:18431
+2026/12/28 01:45:49 tokens: created <id> ("New agent", scopes read, all forms) for user admin
+
+requests seen by the proxy: none
+--- commands
+$ formward help (exit 1)
+Formward: unknown command "help"
+
+Usage:
+  formward                      start the server
+  formward user <cmd> [args]    list, add, set-password, delete
+  formward backup <cmd>         create
+  formward token <cmd> [args]   list, create, revoke
+
+$ formward --help (exit 1)
+Formward: unknown command "--help"
+
+Usage:
+  formward                      start the server
+  formward user <cmd> [args]    list, add, set-password, delete
+  formward backup <cmd>         create
+  formward token <cmd> [args]   list, create, revoke
+
+$ formward plan list (exit 1)
+Formward: unknown command "plan"
+
+Usage:
+  formward                      start the server
+  formward user <cmd> [args]    list, add, set-password, delete
+  formward backup <cmd>         create
+  formward token <cmd> [args]   list, create, revoke
+
+$ formward plan check (exit 1)
+Formward: unknown command "plan"
+
+Usage:
+  formward                      start the server
+  formward user <cmd> [args]    list, add, set-password, delete
+  formward backup <cmd>         create
+  formward token <cmd> [args]   list, create, revoke
+
+$ formward org list (exit 1)
+Formward: unknown command "org"
+
+Usage:
+  formward                      start the server
+  formward user <cmd> [args]    list, add, set-password, delete
+  formward backup <cmd>         create
+  formward token <cmd> [args]   list, create, revoke
+

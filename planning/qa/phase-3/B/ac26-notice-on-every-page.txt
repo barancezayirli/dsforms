@@ -1,0 +1,8 @@
+/admin: The payment of February 1 did not go through. Fix it before February 15.
+/admin/forms: The payment of February 1 did not go through. Fix it before February 15.
+/admin/waitlists: The payment of February 1 did not go through. Fix it before February 15.
+/admin/members: The payment of February 1 did not go through. Fix it before February 15.
+/admin/organization: The payment of February 1 did not go through. Fix it before February 15.
+/admin/plan/payment: The payment of February 1 did not go through. Fix it before February 15.
+/admin/tokens: The payment of February 1 did not go through. Fix it before February 15.
+/admin/rules: The payment of February 1 did not go through. Fix it before February 15.

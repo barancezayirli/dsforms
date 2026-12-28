@@ -1,0 +1,12 @@
+Content types of the email: multipart/alternative, text/plain, text/html
+Subject: Your payment did not go through
+
+Formward
+
+Your payment did not go through
+
+The bank said no to Visa ending in 0341. We try again on February 8. On February 15 “⁨Delta⁩” goes to the Small plan, and nothing is deleted.
+
+Fix payment: http://127.0.0.1:52896/o/8705b91a-d490-451c-b5a6-5b29dfa01e65/admin/plan/fix
+
+Formward, a home for your website's forms.

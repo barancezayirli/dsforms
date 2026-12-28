@@ -1,0 +1,32 @@
+The return address (/admin/plan?paid=1) typed by hand while nothing was paid (a payment page had been opened and left):
+Plan
+⁨Acme⁩ is on the Guide first (made up) plan.
+2 messages are waiting
+⁨Acme⁩ used its 70 submissions of December. The messages move to the inbox when there is more room. The first is deleted on January 28.
+See plans
+What you use
+Submissions this month
+70 of 70
+Counts start again on January 1.
+Forms
+1 of 3
+Users
+2 of 2
+Extras
+Added to any plan. Add or stop one at any time.
+Guide extra (made up)
+Emails about new messages, and emails to your waitlists. 430 emails for $7.00 a month.
+Add
+Guide first (made up)
+3 forms
+: included
+2 users
+: included
+70 submissions a month
+: included
+0 emails a month
+: not included
+Agents
+: not included
+See plans
+Payment and invoices

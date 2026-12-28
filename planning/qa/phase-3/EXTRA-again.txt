@@ -1,0 +1,417 @@
+Choosing again while a bigger plan is on its way (Dockside, on Guide second, paying with a card for which the bank asks).
+
+=== the page before the bigger plan
+/o/aadc5861-73b1-490b-b26b-1f0dfc8ad29d/admin/plan/choose/prod_…
+Upgrade to the Guide third (made up) plan
+Plan
+Guide third (made up)
+Every month
+$39.00, tax included
+Today
+$3.66, for the days left this month
+Next payment
+January 1, 2027
+Card
+Visa ending in 3184
+Upgrade and pay $3.66
+Cancel
+
+=== pressed Upgrade and pay
+ERR locator.innerText: Timeout 20000ms exceeded.
+Call log:
+[2m  - waiting for locator('main')[22m
+
+[after the press]
+subscriptions at Stripe: 1
+  status=active cancel_at_period_end=False cancel_at=None schedule=no items=[(1100, '2027-01-01 10:00:00')]
+invoices (the newest first): [('subscription_update', 366, 'open'), ('subscription_create', 144, 'paid')]
+payment pages: [('complete', 'paid')]
+balance: 0
+pending_update at Stripe: [3900]
+
+=== plan page while it waits
+/o/aadc5861-73b1-490b-b26b-1f0dfc8ad29d/admin/plan
+Plan
+⁨Dockside⁩ is on the Guide second (made up) plan.
+Next payment on January 1, 2027.
+Your bank wants you to confirm the payment. You can do that until December 29, 07:42 UTC.
+Confirm the payment
+What you use
+Submissions this month
+0 of 170
+Counts start again on January 1.
+Forms
+0 of 13
+Users
+1 of 12, you
+Emails this month
+0 of 40
+Extras
+Added to any plan. Add or stop one at any time.
+Guide extra (made up)
+Emails about new messages, and emails to your waitlists. 430 emails for $7.00 a month.
+QA-A extra (made up)
+Emails about new messages, and emails to your waitlists. 3 emails for $2.00 a month.
+Guide second (made up)
+13 forms
+: included
+12 users
+: included
+170 submissions a month
+: included
+40 emails a month
+: included
+Agents
+: included
+Change plan
+Payment and invoices
+
+=== choose page while it waits
+/o/aadc5861-73b1-490b-b26b-1f0dfc8ad29d/admin/plan/choose
+Choose a plan
+Change it at any time.
+Guide first (made up)
+$0
+a month
+3 forms
+: included
+2 users
+: included
+70 submissions a month
+: included
+0 emails a month
+: not included
+Agents
+: not included
+Go down
+Guide second (made up)
+your plan
+$11.00
+a month
+13 forms
+: included
+12 users
+: included
+170 submissions a month
+: included
+40 emails a month
+: included
+Agents
+: included
+Your plan
+Guide third (made up)
+$39.00
+a month
+31 forms
+: included
+30 users
+: included
+900 submissions a month
+: included
+80 emails a month
+: included
+Agents
+: included
+Upgrade
+Extras
+Added to any plan.
+Guide extra (made up)
+Emails about new messages, and emails to your waitlists. 430 emails for $7.00 a month.
+QA-A extra (made up)
+Emails about new messages, and emails to your waitlists. 3 emails for $2.00 a month.
+
+=== A. choosing the bigger plan again: its page
+/o/aadc5861-73b1-490b-b26b-1f0dfc8ad29d/admin/plan/choose/prod_…
+Upgrade to the Guide third (made up) plan
+Your bank wants you to confirm the payment. You can do that until December 29, 07:42 UTC.
+Plan
+Guide third (made up)
+Every month
+$39.00, tax included
+Next payment
+January 1, 2027
+Card
+Visa ending in 3184
+Confirm the payment
+Cancel
+
+=== A. and pressing it again
+AT invoice.stripe.com | Link
+TEST MODE
+$3.66
+Invoice PDF
+To	Made Up
+From	Baran Cezayirli
+Invoice	#C5SVDL1Z-0158
+	
+View invoice and payment details
+Confirm $3.66 payment
+You’ll be asked to verify your payment details.
+Visa ••
+
+[after A]
+subscriptions at Stripe: 1
+  status=active cancel_at_period_end=False cancel_at=None schedule=no items=[(1100, '2027-01-01 10:00:00')]
+invoices (the newest first): [('subscription_update', 366, 'open'), ('subscription_create', 144, 'paid')]
+payment pages: [('complete', 'paid')]
+balance: 0
+pending_update at Stripe: [3900]
+
+=== B. adding an extra by its address
+/o/aadc5861-73b1-490b-b26b-1f0dfc8ad29d/admin/plan
+Plan
+⁨Dockside⁩ is on the Guide second (made up) plan.
+Next payment on January 1, 2027.
+Your bank wants you to confirm the payment. You can do that until December 29, 07:42 UTC.
+Confirm the payment
+What you use
+Submissions this month
+0 of 170
+Counts start again on January 1.
+Forms
+0 of 13
+Users
+1 of 12, you
+Emails this month
+0 of 40
+Extras
+Added to any plan. Add or stop one at any time.
+Guide extra (made up)
+Emails about new messages, and emails to your waitlists. 430 emails for $7.00 a month.
+QA-A extra (made up)
+Emails about new messages, and emails to your waitlists. 3 emails for $2.00 a month.
+Guide second (made up)
+13 forms
+: included
+12 users
+: included
+170 submissions a month
+: included
+40 emails a month
+: included
+Agents
+: included
+Change plan
+Payment and invoices
+
+[after B (only opened)]
+subscriptions at Stripe: 1
+  status=active cancel_at_period_end=False cancel_at=None schedule=no items=[(1100, '2027-01-01 10:00:00')]
+invoices (the newest first): [('subscription_update', 366, 'open'), ('subscription_create', 144, 'paid')]
+payment pages: [('complete', 'paid')]
+balance: 0
+pending_update at Stripe: [3900]
+
+=== C. choosing a smaller plan instead: its page
+/o/aadc5861-73b1-490b-b26b-1f0dfc8ad29d/admin/plan/choose/prod_…
+Go down to the Guide first (made up) plan
+Now
+Guide second (made up), until December 31
+From January 1
+Guide first (made up), $0 every month
+Fewer submissions
+70 submissions a month instead of 170.
+Spam is held for less long
+Held for 9 days instead of 19.
+Emails stop
+No emails are sent any more, about new messages or to your waitlists.
+Agents stop
+Agents can no longer connect.
+Nothing is paid today, and nothing is deleted.
+Go down on January 1
+Keep my plan
+
+=== C. pressing Go down
+/o/aadc5861-73b1-490b-b26b-1f0dfc8ad29d/admin/plan
+Plan
+⁨Dockside⁩ is on the Guide second (made up) plan.
+Until December 31 you keep the Guide second (made up) plan. From January 1 it is the Guide first (made up) plan.
+Keep my plan
+What you use
+Submissions this month
+0 of 170
+Counts start again on January 1.
+Forms
+0 of 13
+Users
+1 of 12, you
+Emails this month
+0 of 40
+Extras
+Added to any plan. Add or stop one at any time.
+Guide extra (made up)
+Emails about new messages, and emails to your waitlists. 430 emails for $7.00 a month.
+QA-A extra (made up)
+Emails about new messages, and emails to your waitlists. 3 emails for $2.00 a month.
+Guide second (made up)
+13 forms
+: included
+12 users
+: included
+170 submissions a month
+: included
+40 emails a month
+: included
+Agents
+: included
+Change plan
+Payment and invoices
+
+[after C]
+subscriptions at Stripe: 1
+  status=active cancel_at_period_end=True cancel_at=2027-01-01 10:00:00 schedule=no items=[(1100, '2027-01-01 10:00:00')]
+invoices (the newest first): [('subscription_update', 366, 'void'), ('subscription_create', 144, 'paid')]
+payment pages: [('complete', 'paid')]
+balance: 0
+pending_update at Stripe: None
+
+=== D. Keep my plan
+/o/aadc5861-73b1-490b-b26b-1f0dfc8ad29d/admin/plan
+Plan
+⁨Dockside⁩ is on the Guide second (made up) plan.
+Next payment on January 1, 2027.
+What you use
+Submissions this month
+0 of 170
+Counts start again on January 1.
+Forms
+0 of 13
+Users
+1 of 12, you
+Emails this month
+0 of 40
+Extras
+Added to any plan. Add or stop one at any time.
+Guide extra (made up)
+Emails about new messages, and emails to your waitlists. 430 emails for $7.00 a month.
+Add
+QA-A extra (made up)
+Emails about new messages, and emails to your waitlists. 3 emails for $2.00 a month.
+Add
+Guide second (made up)
+13 forms
+: included
+12 users
+: included
+170 submissions a month
+: included
+40 emails a month
+: included
+Agents
+: included
+Change plan
+Payment and invoices
+
+=== D. the bigger plan once more
+/o/aadc5861-73b1-490b-b26b-1f0dfc8ad29d/admin/plan/choose/prod_…
+Upgrade to the Guide third (made up) plan
+Plan
+Guide third (made up)
+Every month
+$39.00, tax included
+Today
+$3.66, for the days left this month
+Next payment
+January 1, 2027
+Card
+Visa ending in 3184
+Upgrade and pay $3.66
+Cancel
+
+[D after confirming at Stripe]
+subscriptions at Stripe: 1
+  status=active cancel_at_period_end=False cancel_at=None schedule=no items=[(1100, '2027-01-01 10:00:00')]
+invoices (the newest first): [('subscription_update', 366, 'open'), ('subscription_update', 366, 'void'), ('subscription_create', 144, 'paid')]
+payment pages: [('complete', 'paid')]
+balance: 0
+pending_update at Stripe: [3900]
+
+=== D. the plan page after
+/o/aadc5861-73b1-490b-b26b-1f0dfc8ad29d/admin/plan
+Plan
+⁨Dockside⁩ is on the Guide second (made up) plan.
+Next payment on January 1, 2027.
+Your bank wants you to confirm the payment. You can do that until December 29, 07:44 UTC.
+Confirm the payment
+What you use
+Submissions this month
+0 of 170
+Counts start again on January 1.
+Forms
+0 of 13
+Users
+1 of 12, you
+Emails this month
+0 of 40
+Extras
+Added to any plan. Add or stop one at any time.
+Guide extra (made up)
+Emails about new messages, and emails to your waitlists. 430 emails for $7.00 a month.
+QA-A extra (made up)
+Emails about new messages, and emails to your waitlists. 3 emails for $2.00 a month.
+Guide second (made up)
+13 forms
+: included
+12 users
+: included
+170 submissions a month
+: included
+40 emails a month
+: included
+Agents
+: included
+Change plan
+Payment and invoices
+
+[D end]
+subscriptions at Stripe: 1
+  status=active cancel_at_period_end=False cancel_at=None schedule=no items=[(1100, '2027-01-01 10:00:00')]
+invoices (the newest first): [('subscription_update', 366, 'open'), ('subscription_update', 366, 'void'), ('subscription_create', 144, 'paid')]
+payment pages: [('complete', 'paid')]
+balance: 0
+pending_update at Stripe: [3900]
+
+=== D. after confirming the payment on Stripe's invoice page (3D Secure completed)
+/o/aadc5861-73b1-490b-b26b-1f0dfc8ad29d/admin/plan
+Plan
+⁨Dockside⁩ is on the Guide third (made up) plan.
+Next payment on January 1, 2027.
+What you use
+Submissions this month
+0 of 900
+Counts start again on January 1.
+Forms
+0 of 31
+Users
+1 of 30, you
+Emails this month
+0 of 80
+Extras
+Added to any plan. Add or stop one at any time.
+Guide extra (made up)
+Emails about new messages, and emails to your waitlists. 430 emails for $7.00 a month.
+Add
+QA-A extra (made up)
+Emails about new messages, and emails to your waitlists. 3 emails for $2.00 a month.
+Add
+Guide third (made up)
+31 forms
+: included
+30 users
+: included
+900 submissions a month
+: included
+80 emails a month
+: included
+Agents
+: included
+Change plan
+Payment and invoices
+
+[D end]
+subscriptions at Stripe: 1
+  status=active cancel_at_period_end=False cancel_at=None schedule=no items=[(3900, '2027-01-01 10:00:00')]
+invoices (the newest first): [('subscription_update', 366, 'paid'), ('subscription_update', 366, 'void'), ('subscription_create', 144, 'paid')]
+payment pages: [('complete', 'paid')]
+balance: 0
+pending_update at Stripe: None

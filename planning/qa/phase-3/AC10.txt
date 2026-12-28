@@ -1,0 +1,148 @@
+Relay between the program and Stripe: every request is cut. Choosing the Guide second plan and going on, after 1 s:
+/o/88fd7ca0-a0eb-4065-ab39-ead95d98f99d/admin/plan/choose/prod_…
+Upgrade to the Guide second (made up) plan
+The payment page does not open right now. Nothing was paid. Try again in a few minutes.
+Plan
+Guide second (made up)
+Every month
+$11.00, tax included
+Try again
+Cancel
+
+Relay between the program and Stripe: no request is ever answered. Choosing the Guide second plan and going on, after 11 s:
+/o/88fd7ca0-a0eb-4065-ab39-ead95d98f99d/admin/plan/choose/prod_…
+Upgrade to the Guide second (made up) plan
+The payment page does not open right now. Nothing was paid. Try again in a few minutes.
+Plan
+Guide second (made up)
+Every month
+$11.00, tax included
+Try again
+Cancel
+
+
+While Stripe is away: a message posted to a form was answered 302.
+/admin 200 14ms
+/admin/forms 200 13ms
+/admin/waitlists 200 9ms
+/admin/quarantine 200 10ms
+/admin/rules 200 11ms
+/admin/organization 200 10ms
+/admin/organization/data 200 12ms
+/admin/members 200 11ms
+/admin/plan 200 14ms
+/admin/plan/choose 200 13ms
+/admin/plan/payment 200 10ms
+/admin/tokens 200 11ms
+the message is in the inbox
+Signing in from a new browser: /o/88fd7ca0-a0eb-4065-ab39-ead95d98f99d/admin/forms | Formward dev E Echo Overview Home Collect Forms 1 Waitlists Moderate Quarantine Filter rules System Organization Members Plan API tokens EC eve@example.com Collect Forms ⌘K New form Forms 1 form · 1 s
+
+At Stripe, this organization: no row
+
+An organization that pays (Dockside), Stripe away:
+--- /admin 200
+Good morning, dee@example.com
+Create a form
+Give it a name and the email address that should get the messages.
+Put it on your site
+Paste its snippet where the form should be.
+Send a test
+Send your form once and watch the message arrive here.
+--- /admin/plan 200
+Plan
+⁨Dockside⁩ is on the Guide third (made up) plan.
+Next payment on January 1, 2027.
+What you use
+Submissions this month
+0 of 900
+Counts start again on January 1.
+Forms
+0 of 31
+Users
+1 of 30, you
+Emails this month
+0 of 510
+Extras
+Added to any plan. Add or stop one at any time.
+Guide extra (made up) on
+430 emails for $7.00 a month.
+Stop
+QA-A extra (made up)
+Emails about new messages, and emails to your waitlists. 3 emails for $2.00 a month.
+Add
+Guide third (made up)
+31 forms
+: included
+30 users
+: included
+900 submissions a month
+: included
+80 emails a month
+: included
+Agents
+: included
+Change
+--- /admin/plan/choose 200
+Choose a plan
+Change it at any time.
+Guide first (made up)
+$0
+a month
+3 forms
+: included
+2 users
+: included
+70 submissions a month
+: included
+0 emails a month
+: not included
+Agents
+: not included
+Go down
+Guide second (made up)
+$11.00
+a month
+13 forms
+: included
+12 users
+: included
+170 submissions a month
+: included
+40 emails a month
+: included
+Agents
+: included
+Go down
+Guide third (made up)
+your plan
+$39.00
+a month
+31 forms
+: included
+30 users
+: included
+900 submissions a month
+: included
+80 emails a month
+: included
+Agents
+: included
+Your plan
+Extras
+Added to any plan.
+Guide extra (made up) o
+--- /admin/plan/payment 200
+Payment and invoices
+Guide third (made up) plan and Guide extra (made up), $46.00 every month.
+Invoices
+Your invoices can't be shown now. Try again in a few minutes.
+Payment
+Card
+Visa ending in 3184
+Next payment
+January 1, 2027
+Change on the payment page
+To pay with another card, choose it there for the plan and save.
+Cancel
+You keep the plan and its extras until December 31.
+Cancel the plan

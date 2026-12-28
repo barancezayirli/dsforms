@@ -1,0 +1,28 @@
+Subject: Verify your email
+Formward
+
+Verify your email
+
+Open this link to start with Formward. It works for 24 hours.
+
+Verify my email: http://127.0.0.1:52896/verify/…
+
+You did not sign up? Then do nothing, and the account goes away.
+
+Formward, a home for your website's forms.
+---
+Subject: [Formward] New submission: Box contact
+Formward
+
+After wrote to you
+
+in Box contact
+
+Sent after email was paid
+
+Read and answer: http://127.0.0.1:52896/o/d6a9457b-9a93-47e1-a846-3e9c07b3f1ea/admin/forms/cfee8996-b904-4681-a8f9-77700b45c80e/submissions/45555dd0-ea44-46c7-ac3f-d0be49c1aaa1
+
+Received on Jan 12, 2027 at 12:01 UTC from 127.0.0.1.
+
+You get this because you asked for an email for each new message in Box contact.
+Change it: http://127.0.0.1:52896/o/d6a9457b-9a93-47e1-a846-3e9c07b3f1ea/admin/forms/cfee8996-b904-4681-a8f9-77700b45c80e/edit
