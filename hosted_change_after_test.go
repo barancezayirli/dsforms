@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"regexp"
 	"slices"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // One choice after another (T24 and T25 of phase 3, decided as D4 and D5 after the strict look): each
@@ -120,14 +122,22 @@ func (c *counter) chooses(v *visitor, choice string) {
 	c.settledButForStripe()
 }
 
-// settledButForStripe is settled where no choice waits for Stripe. One that does is asked about for a
-// whole minute, which nothing here is to wait for.
+// settledButForStripe is settled, but for the one that asks about a choice that waits for Stripe: it does so for a whole
+// minute of the real clock, in which that of the test stands still, and nothing here is to wait for it.
 func (c *counter) settledButForStripe() {
 	c.t.Helper()
-	kept, err := c.main.PaidChange(c.acme)
-	c.must(err)
-	if kept.Key == "" {
-		c.settled()
+	now, done := context.WithCancel(context.Background())
+	done()
+	if err := support.Until("nothing to be under way but who asks Stripe", func() (bool, string, error) {
+		left := c.work.Wait(now)
+		// Read after that: a choice that still waits has one who asks, who has no name among those.
+		kept, err := c.main.PaidChange(c.acme)
+		if kept.Key != "" && left[""] == 1 {
+			delete(left, "")
+		}
+		return len(left) == 0, fmt.Sprint(left), err
+	}); err != nil {
+		c.t.Fatal(err)
 	}
 }
 
