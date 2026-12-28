@@ -315,12 +315,15 @@ export const ofRemoving = {
   after: ['Deleted', 'is deleted', 'Its forms no longer accept messages. Your own account is still here.', 'Go on', 'Go to'],
 };
 
+/** Each part of the service that has a list above. A new one is added here, and all that it has is then left out. */
+const eachPart: Partial<Omit<OnlyThere, 'sentences'>>[] = [ofAccounts, ofOrganizations, ofThePlan, ofPaying, ofBilling, ofFailing, ofChanging, ofExtras, ofNotices, ofDeleting, ofRemoving];
+
 /** What only the hosted service has. The lists of an install leave these out (pages.spec.ts and no-script.spec.ts). */
 export const onlyOnTheService: Omit<OnlyThere, 'sentences'> = {
-  pages: [...ofAccounts.pages, ...ofOrganizations.pages, ...ofThePlan.pages, ...ofPaying.pages, ...ofBilling.pages, ...ofFailing.pages, ...ofChanging.pages, ...ofExtras.pages, ...ofNotices.pages, ...ofDeleting.pages, ...ofRemoving.pages],
-  posts: [...ofAccounts.posts, ...ofOrganizations.posts, ...ofThePlan.posts, ...ofPaying.posts, ...ofBilling.posts, ...ofFailing.posts, ...ofChanging.posts, ...ofExtras.posts, ...ofNotices.posts, ...ofDeleting.posts, ...ofRemoving.posts],
-  templates: [...ofAccounts.templates, ...ofOrganizations.templates, ...ofThePlan.templates, ...ofPaying.templates, ...ofBilling.templates, ...ofFailing.templates, ...ofChanging.templates, ...ofExtras.templates, ...ofDeleting.templates],
-  partsOf: ofBoth(ofAccounts.partsOf, ofOrganizations.partsOf, ofThePlan.partsOf, ofPaying.partsOf, ofBilling.partsOf, ofChanging.partsOf, ofExtras.partsOf, ofDeleting.partsOf),
+  pages: eachPart.flatMap((part) => part.pages ?? []),
+  posts: eachPart.flatMap((part) => part.posts ?? []),
+  templates: eachPart.flatMap((part) => part.templates ?? []),
+  partsOf: ofBoth(...eachPart.map((part) => part.partsOf ?? {})),
 };
 
 /** Lists of several parts of the service as one: a template may be on more than one of them. */
