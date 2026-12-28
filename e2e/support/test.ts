@@ -108,7 +108,8 @@ function unseenIn(context: BrowserContext, unseen: Set<string>): void {
   request.post = async (url, options) => {
     const answer = await post(url, options);
     const { pathname } = new URL(answer.url());
-    const to = answer.headers()['location'] ?? '';
+    // Where it leads, also where that was followed.
+    const to = answer.headers()['location'] ?? (answer.url() === new URL(url, answer.url()).href ? '' : answer.url());
     // Whatever takes a form leads on. A page in answer to one is the form again.
     const again = answer.status() === 200 && pathname === new URL(url, answer.url()).pathname && !!answer.headers()['content-type']?.startsWith('text/html');
     if (answer.status() < 400 && !again && !/\/admin\/login(\?|$)/.test(to)) return answer;

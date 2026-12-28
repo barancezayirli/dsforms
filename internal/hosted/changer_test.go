@@ -143,7 +143,8 @@ func (b *buyer) lands(who string, g got) got {
 		return g
 	}
 	page := b.opens(who, g.to)
-	page.to = g.to
+	page.to, page.told = g.to, g.told
+	astcheck.Seen(b.t, 0, "a press", page.wentWrong("GET"))
 	return page
 }
 

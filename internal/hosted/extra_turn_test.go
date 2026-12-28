@@ -283,7 +283,7 @@ func TestAStopThatStripeRefusesIsSaid(t *testing.T) { // PAY-AC16, design E7
 	atTheTill(t, func(t *testing.T, b *buyer) {
 		b.buysMail("small")
 		b.till.no.Store(true)
-		b.stopsMail()
+		_ = b.stopsMail()
 		b.till.no.Store(false)
 		b.says1("design E7", b.opens(ada, thePlan), no)
 		if g := b.opens(ada, thePlan); g.says(no) {
