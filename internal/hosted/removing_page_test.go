@@ -53,8 +53,12 @@ func (s *shop) closes(r *running) *closer {
 	return c
 }
 
+// accountsOf are the one that a running program has, as in main.go.
 func (s *shop) accountsOf(r *running) *hosted.Accounts {
-	return hosted.New(hosted.Options{Store: r.base, Work: r.work, Templates: hosted.Frames(s.t.(*testing.T)), SecretKey: "zz-secret", BaseURL: "https://forms.example/", Contact: s.asked, Now: s.now})
+	r.signs.Do(func() {
+		r.pages = unswept(r.work, hosted.Options{Store: r.base, Templates: hosted.Frames(s.t.(*testing.T)), SecretKey: "zz-secret", BaseURL: "https://forms.example/", Contact: s.asked, Now: s.now})
+	})
+	return r.pages
 }
 
 // isBy signs somebody in, in a browser of their own.

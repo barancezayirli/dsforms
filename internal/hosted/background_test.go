@@ -497,6 +497,8 @@ type running struct {
 	may   sync.Map           // the Limits of each that is open
 	owing func()             // done before a page notes that something stays owed, see meets
 	wraps bool               // what a page sends by says more of an error around it
+	signs sync.Once
+	pages *hosted.Accounts // the one that the program has, see accountsOf
 	end   sync.Once
 }
 
@@ -585,7 +587,7 @@ func (f *folder) starts(s setup) *running {
 	}
 	var accounts *hosted.Accounts
 	if f.tells {
-		accounts = hosted.New(hosted.Options{Store: r.base, Mailer: owners{f.outside}, Work: r.work, BaseURL: "https://forms.example/", Contact: f.asked, Now: s.clock})
+		accounts = unswept(r.work, hosted.Options{Store: r.base, Mailer: owners{f.outside}, BaseURL: "https://forms.example/", Contact: f.asked, Now: s.clock})
 	}
 	if f.exports != nil {
 		o := *f.exports
@@ -602,6 +604,15 @@ func (f *folder) starts(s setup) *running {
 		}})
 	f.t.Cleanup(r.stops)
 	return r
+}
+
+// unswept are accounts that do all that they are asked, and sweep nothing away by themselves each hour:
+// no test here looks for that, and in one that lets months go by it was most of what the test did.
+func unswept(whole *underway.Work, o hosted.Options) *hosted.Accounts {
+	o.Work = whole.Part()
+	made := hosted.New(o)
+	o.Work.Stop() // what they are asked for afterwards is done and counted, as during a stop
+	return made
 }
 
 // stopped is the work of what does nothing by itself.
