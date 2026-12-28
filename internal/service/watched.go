@@ -23,8 +23,9 @@ func (m *Main) Watch(organization string, c PaidChange) error {
 	if err != nil {
 		return fmt.Errorf("note a purchase to look for: %w", err)
 	}
-	if _, err := m.db.Exec("INSERT OR REPLACE INTO watched_purchases (organization_id, wish, chosen, chosen_at, superseded, due) "+
-		"SELECT id, ?, ?, ?, 0, 0 FROM organizations WHERE id = ? AND leaving_at IS NULL", c.Key, string(text), inNanos(m.now()), organization); err != nil {
+	res, err := m.db.Exec("INSERT OR REPLACE INTO watched_purchases (organization_id, wish, chosen, chosen_at, superseded, due) "+
+		"SELECT id, ?, ?, ?, 0, 0 FROM organizations WHERE id = ? AND leaving_at IS NULL", c.Key, string(text), inNanos(m.now()), organization)
+	if err := dbconn.Reached(res, err, noOrganization(organization)); err != nil {
 		return fmt.Errorf("note a purchase to look for: %w", err)
 	}
 	return nil
