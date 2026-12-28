@@ -43,7 +43,7 @@ var namesNoWay = map[string]string{
 	"internal/takeout/takeout.go about":                   "in the file that is taken along, which is read without the service",
 	"internal/store/schema.go schema":                     "a note in the source of the database",
 	"internal/hosted/turn.go owedEmail":                   "to whoever runs the service, of a note that Stripe does not take",
-	"internal/hosted/change_pages.go showChange":          "a line of the log",
+	"internal/hosted/change_show.go showChange":           "a line of the log",
 	"internal/hosted/failed_pages.go noCardAny":           "of the card that pays for a plan, and no limit",
 	"internal/service/organizations.go HasFreeOne":        "what an error in the log is about",
 	"internal/service/notice_addresses.go ErrNoMoreLinks": "of an address that has got too many links, which no plan changes",

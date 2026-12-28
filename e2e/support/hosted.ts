@@ -283,7 +283,7 @@ export const ofChanging: OnlyThere = {
   posts: ['/admin/plan/choose/{plan}/card'],
   templates: ['plan_change.html', 'plan_down.html'],
   partsOf: { 'plan.html': { says: ['Keep my plan'] }, 'base.html': { says: ['Your bank wants you to confirm the payment.', 'Confirm the payment'] }, 'plan_choose.html': { says: ['Go down'] } },
-  sentences: (file) => /\/change\w*\.go$/.test(file),
+  sentences: (file) => /\/(change\w*|press|keep)\.go$/.test(file),
 };
 
 /** Of an extra beside a plan, and of pages without email: extras.spec.ts comes to each. */

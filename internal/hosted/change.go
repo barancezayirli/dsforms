@@ -19,7 +19,8 @@ import (
 
 // What is paid, what is noted for the next 1st, and finishing what an owner chose. A change is
 // written down before Stripe is asked, and every look finishes what is left of it: after a stop
-// or a lost answer the same is done, once. The pages are in change_pages.go.
+// or a lost answer the same is done, once. The pages are in change_show.go,
+// change_press.go and keep.go.
 
 // bought is an extra that is paid for, at the price that is paid.
 type bought struct {
