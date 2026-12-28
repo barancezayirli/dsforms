@@ -19,14 +19,18 @@ func (m *Mailer) Do(ctx context.Context, run store.Run, of steps.Message) steps.
 	return steps.Result(m.under(ctx, func(one *Mailer) error { return one.SendNotification(form, of.Submission) }))
 }
 
-// SendNotificationContext is SendNotification, which the end of ctx ends.
-func (m *Mailer) SendNotificationContext(ctx context.Context, form store.Form, sub store.Submission) error {
-	return m.under(ctx, func(one *Mailer) error { return one.SendNotification(form, sub) })
+// Sending is SendNotification, which the end of ctx ends.
+func (m *Mailer) Sending(ctx context.Context) func(store.Form, store.Submission) error {
+	return func(form store.Form, sub store.Submission) error {
+		return m.under(ctx, func(one *Mailer) error { return one.SendNotification(form, sub) })
+	}
 }
 
-// SendNotificationOutsideContext is SendNotificationOutside, which the end of ctx ends.
-func (m *Mailer) SendNotificationOutsideContext(ctx context.Context, form store.Form, sub store.Submission, organization string) error {
-	return m.under(ctx, func(one *Mailer) error { return one.SendNotificationOutside(form, sub, organization) })
+// SendingOutside is SendNotificationOutside, which the end of ctx ends.
+func (m *Mailer) SendingOutside(ctx context.Context) func(store.Form, store.Submission, string) error {
+	return func(form store.Form, sub store.Submission, organization string) error {
+		return m.under(ctx, func(one *Mailer) error { return one.SendNotificationOutside(form, sub, organization) })
+	}
 }
 
 // under sends with a mailer that ctx ends too, beside whatever ends all of its sends.

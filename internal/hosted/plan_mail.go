@@ -229,17 +229,35 @@ type planned struct {
 
 // withContext is what of the Emails of the program ends a send with a context.
 type withContext interface {
-	handler.ContextNotifier
-	SendNotificationOutsideContext(ctx context.Context, form store.Form, sub store.Submission, organization string) error
+	Sending(ctx context.Context) func(store.Form, store.Submission) error
+	SendingOutside(ctx context.Context) func(store.Form, store.Submission, string) error
+}
+
+// Within is p for one send of a message, which the end of ctx ends where the sender of the
+// program can be ended (handler.ContextNotifier).
+func (p planned) Within(ctx context.Context) handler.Notifier {
+	if ends, can := p.emails.(withContext); can {
+		p.emails = endsWith{p.emails, ends, ctx} // of this send alone: p is a copy
+	}
+	return p
+}
+
+// endsWith is the Emails of the program whose sends of a message end with ctx.
+type endsWith struct {
+	Emails
+	ends withContext
+	ctx  context.Context
+}
+
+func (e endsWith) SendNotification(form store.Form, sub store.Submission) error {
+	return e.ends.Sending(e.ctx)(form, sub)
+}
+
+func (e endsWith) SendNotificationOutside(form store.Form, sub store.Submission, organization string) error {
+	return e.ends.SendingOutside(e.ctx)(form, sub, organization)
 }
 
 func (p planned) SendNotification(form store.Form, sub store.Submission) error {
-	return p.SendNotificationContext(context.Background(), form, sub)
-}
-
-// SendNotificationContext is SendNotification, which the end of ctx ends where the sender of
-// the program can be ended.
-func (p planned) SendNotificationContext(ctx context.Context, form store.Form, sub store.Submission) error {
 	emails, err := p.b.mayMail(p.organization)
 	if err != nil {
 		return err
@@ -248,25 +266,14 @@ func (p planned) SendNotificationContext(ctx context.Context, form store.Form, s
 	if err != nil {
 		return err
 	}
-	ends, canEnd := p.emails.(withContext)
-	send := func() error {
-		if canEnd {
-			return ends.SendNotificationContext(ctx, form, sub)
-		}
-		return p.emails.SendNotification(form, sub)
-	}
+	send := func() error { return p.emails.SendNotification(form, sub) }
 	if outside {
 		organization, err := p.b.o.Main.Organization(p.organization)
 		p.b.say("the name for an email of a message", p.organization, err)
 		if err != nil {
 			return handler.ErrHeldBack
 		}
-		send = func() error {
-			if canEnd {
-				return ends.SendNotificationOutsideContext(ctx, form, sub, quoted(organization.Name))
-			}
-			return p.emails.SendNotificationOutside(form, sub, quoted(organization.Name))
-		}
+		send = func() error { return p.emails.SendNotificationOutside(form, sub, quoted(organization.Name)) }
 	}
 	after, err := p.count(emails)
 	if err != nil {
