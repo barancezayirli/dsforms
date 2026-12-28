@@ -1,0 +1,165 @@
+package main
+
+import (
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
+)
+
+// What a press says that did nothing: once, on the page that it leads to, in the notice of every press.
+
+const (
+	refusedAgain = "The bank said no again. Nothing was charged."
+	notOpenNow   = "The payment page does not open right now. Try again in a few minutes."
+	nothingElse  = "A payment is missing. Until it is paid, nothing else can be chosen."
+)
+
+// saidOnce fails unless a page says something in one notice, and neither the page opened again nor another says it.
+func saidOnce(t *testing.T, item string, v *visitor, a answer, words string) {
+	t.Helper()
+	notice(t, a, words)
+	if n := strings.Count(plainly(a).words, words); n != 1 {
+		t.Errorf("%s %s says %q %d times, want once", item, a.path, words, n)
+	}
+	for _, again := range []string{a.path, v.root + "/admin/plan"} {
+		plainly(v.lands(v.get(again))).saysNone(t, item+" opened after it", words)
+	}
+}
+
+// TestTheSameCardIsRefusedAgain: whatever the reason of the bank, the page says once that it said no again, at each
+// press of a page that was opened anew. The day in its first sentence is that of the first time.
+func TestTheSameCardIsRefusedAgain(t *testing.T) { // PAY-AC28, PAY-R14, plan.failed.pay, Q1
+	t.Parallel()
+	for name, card := range map[string]stripetest.Card{"no reason given": stripetest.Refused, "too little money": stripetest.Poor, "a card that has run out": stripetest.Expired,
+		"a failure on the way": stripetest.Broken, "a reason that has no word yet": stripetest.Strange} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c, ada := aFailedOne(t, card, "small")
+			c.fix(ada).saysNone(t, "Q1 before any press", refusedAgain)
+			for _, day := range []int{3, 4} {
+				c.goesTo(utc(time.February, day, 12, 0))
+				before := c.tries()
+				a := plainly(must(t, ada.lands(ada.press(c.fix(ada), sameCard, nil)), http.StatusOK))
+				if a.path != ada.root+"/admin"+fixAt {
+					t.Errorf("Q1 refused again, they end on %s", a.path)
+				}
+				saidOnce(t, "Q1 refused again", ada, a, refusedAgain)
+				mainOf(a).saysAll(t, "Q1 refused again", "The bank said no to Visa ending in "+string(card)+" on February 1.")
+				if got := c.tries() - before; got != 1 {
+					t.Errorf("Q1 the bank was asked %d times, want once", got)
+				}
+			}
+			c.anotherForYears().at(fixAt).saysNone(t, "Q1 the other owner, who pressed nothing", refusedAgain)
+		})
+	}
+}
+
+// TestAPressThatArrivesTwiceSaysItOnce: two clicks, of which the browser shows what the last one leads to.
+func TestAPressThatArrivesTwiceSaysItOnce(t *testing.T) { // PAY-AC28, PAY-R14, plan.failed.pay, Q1
+	t.Parallel()
+	c, ada := aFailedOne(t, stripetest.Refused, "small")
+	path, form := ada.fills(c.fix(ada), sameCard, nil)
+	press := func() answer { return ada.post(path, form) }
+	before := c.tries()
+	all := atOnce(press, press)
+	saidOnce(t, "Q1 pressed twice", ada, plainly(must(t, ada.lands(all[1]), http.StatusOK)), refusedAgain)
+	if got := c.tries() - before; got != 1 {
+		t.Errorf("Q1 the bank was asked %d times, want once", got)
+	}
+}
+
+// TestWhatIsNoRefusalIsNotSaidToBeOne: the bank wants a confirmation, says yes, or nobody knows what it said.
+func TestWhatIsNoRefusalIsNotSaidToBeOne(t *testing.T) { // PAY-AC28, PAY-R16, design E33, Q1
+	t.Parallel()
+	t.Run("a confirmation is wanted", func(t *testing.T) {
+		t.Parallel()
+		c, ada := aFailedOne(t, stripetest.Asks, "small")
+		if a := ada.press(c.fix(ada), "Confirm the payment", nil); !strings.HasPrefix(a.to, "https://invoice.example/") {
+			t.Errorf("design E33 it is answered %d, to %q", a.status, a.to)
+		}
+		a := plainly(ada.at(fixAt)) // back without having confirmed it
+		a.saysNone(t, "Q1 a confirmation is wanted", "said no", "Nothing was charged")
+		a.saysAll(t, "design E33", "Your bank wants you to confirm the payment of February 1.")
+	})
+	t.Run("the bank says yes", func(t *testing.T) {
+		t.Parallel()
+		c, ada := aFailedOne(t, stripetest.Refused, "small")
+		c.stripe.Picks(c.toTheCard(ada), stripetest.Good)
+		a := plainly(ada.lands(ada.press(c.fix(ada), sameCard, nil)))
+		notice(t, a, itWasReceived)
+		a.saysNone(t, "Q1 paid", "said no", "Nothing was charged")
+	})
+	for how, trouble := range awayFor {
+		for _, of := range []string{"* *", "POST /v1/invoices/*/pay"} {
+			t.Run("Stripe "+how+" for "+of, func(t *testing.T) {
+				t.Parallel()
+				c, ada := aFailedOne(t, stripetest.Refused, "small")
+				open := c.fix(ada)
+				defer c.stripe.Breaks(of, trouble)()
+				a := plainly(must(t, ada.lands(ada.press(open, sameCard, nil)), http.StatusOK))
+				notice(t, a, "We could not reach our payment provider right now. Try again in a few minutes.")
+				a.saysNone(t, "PAY-R16", refusedAgain, "Nothing was charged")
+			})
+		}
+	}
+}
+
+// TestThePageOfTheCardDoesNotOpenFromAnother: from the page of a plan and of an extra it is said as from the page of
+// the payment.
+func TestThePageOfTheCardDoesNotOpenFromAnother(t *testing.T) { // PAY-AC24, PAY-R16, design E7, Q1
+	t.Parallel()
+	for from, at := range map[string]func(c *counter) string{
+		"a plan":   func(c *counter) string { return c.payFor("big") },
+		"an extra": func(c *counter) string { return c.extraAt("mail") },
+	} {
+		for how, trouble := range awayFor {
+			t.Run(from+", Stripe "+how, func(t *testing.T) {
+				t.Parallel()
+				c := aPayer(t, midMarch(), "small")
+				ada := c.owner()
+				mended := c.stripe.Breaks("POST /v1/billing_portal/sessions", trouble)
+				a := plainly(must(t, ada.lands(c.notToStripe("design E7", ada.post(ada.root+"/admin"+at(c)+"/card", nil))), http.StatusOK))
+				if a.path != ada.root+"/admin"+at(c) {
+					t.Errorf("design E7 they end on %s, want on the page that they pressed on", a.path)
+				}
+				saidOnce(t, "Q1 to another card", ada, a, notOpenNow)
+				mended()
+				if a := ada.post(ada.root+"/admin"+at(c)+"/card", nil); !strings.HasPrefix(a.to, "https://card.example/p/") {
+					t.Errorf("PAY-AC24 with Stripe back it leads to %q", a.to)
+				}
+				plainly(ada.at("/plan")).saysNone(t, "Q1 with Stripe back", notOpenNow)
+			})
+		}
+	}
+}
+
+// TestNoExtraIsStoppedWhileAPaymentIsMissing: the button and the yes, on pages of before, say why, as a press for
+// another plan does.
+func TestNoExtraIsStoppedWhileAPaymentIsMissing(t *testing.T) { // PAY-AC16, PAY-R12, design E11, Q1
+	t.Parallel()
+	c := aCounter(t, utc(time.January, 22, 12, 0))
+	c.beginsToPay(stripetest.Good, "small", "mail")
+	ada := c.forYears(c.ada)
+	presses := map[string]func() answer{}
+	for what, page := range map[string]func() (string, url.Values){
+		"the button": func() (string, url.Values) {
+			return ada.fills(plainly(ada.at("/plan")).rowOf(t, "Email"), stopsIt, nil)
+		},
+		"the yes": func() (string, url.Values) { return c.saysYes(ada, c.asksToStop(ada, "Email")) },
+	} {
+		path, form := page()
+		presses[what] = func() answer { return ada.post(path, form) }
+	}
+	c.paysNextWith(stripetest.Refused)
+	c.turnsTo(utc(time.February, 1, 12, 0))
+	was := c.saidThere()
+	for what, press := range presses {
+		a := plainly(must(t, ada.lands(c.notToStripe("design E11 "+what, press())), http.StatusOK))
+		c.is("design E11 after "+what+" Stripe has", c.saidThere(), was)
+		saidOnce(t, "Q1 "+what, ada, a, nothingElse)
+	}
+}
