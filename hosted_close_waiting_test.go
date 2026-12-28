@@ -27,14 +27,15 @@ func TestWhatWasGivenUpIsClosedByTheNextLook(t *testing.T) { // PAY-AC25, design
 	}
 	mainOf(plainly(c.owner().at("/plan"))).saysNone(t, "design E33 while it can't be closed", "Confirm the payment")
 	closes()
-	for range 3 {
-		c.passes(8 * time.Hour)
+	for range 3 { // well within the day after which Stripe drops it by itself
+		c.passes(time.Hour)
 		c.takesOver()
 		c.behind.LookAtStripe(t.Context())
 		c.behind.Round(t.Context())
 		c.settled()
 	}
 	refused()
+	c.is("design E30 what was noted before holds:", c.saidThere(), "Big, Email")
 	if err := c.stripe.Pays(page, stripetest.Good); err == nil || c.subscription()["pending_update"] != nil || len(c.owed()) > 0 {
 		t.Errorf("design E30 the bigger plan that was given up can still be paid: %v", err)
 	}
