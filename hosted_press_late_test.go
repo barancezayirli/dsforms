@@ -194,7 +194,7 @@ func TestAPressThatWaitedIsAskedForAnew(t *testing.T) { // PAY-AC11, PAY-AC37, P
 					begins := func() { _ = c.behind.Look(context.WithoutCancel(t.Context()), c.acme) }
 					if one.paid == nil { // then nothing is looked at, and another press has the turn
 						to, sends := one.presses(c, ada)
-						begins = func() { ada.post(to, sends) }
+						begins = func() { _ = ada.post(to, sends) }
 					}
 					// What the plan changed is noted, and the next look at Stripe does what is noted: also the
 					// one that a press has before it asks who is there. It is done by now, or it would look

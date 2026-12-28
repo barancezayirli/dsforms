@@ -34,7 +34,7 @@ func TestASenderWithNothingToSendLeavesTheMainDatabaseAlone(t *testing.T) { // O
 			t.Fatal("the first look asked the main database nothing, so this tests nothing")
 		}
 		f.is("ORG-AC30 with nothing to send, noted are", f.noted(), "")
-		asked(1) // finds that there is no note
+		_ = asked(1) // finds that there is no note
 		if n := asked(5); n != 0 {
 			t.Errorf("ORG-AC30 five looks with nothing to send asked the main database %d times, want none", n)
 		}

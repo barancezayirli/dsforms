@@ -513,7 +513,7 @@ func (c *counter) sends(v *visitor, short string) {
 	page := plainly(v.get(v.root + "/admin" + c.payFor(short)))
 	for _, one := range buttonsOf(page) {
 		if strings.HasPrefix(one, upgradeFor) {
-			v.post(v.fills(page, one, nil))
+			_ = v.post(v.fills(page, one, nil))
 			return
 		}
 	}
@@ -525,7 +525,7 @@ func (c *counter) sendsDown(v *visitor, short string) {
 	page := plainly(v.get(v.root + "/admin" + c.payFor(short)))
 	for _, one := range buttonsOf(page) {
 		if strings.HasPrefix(one, goDown) {
-			v.post(v.fills(page, one, nil))
+			_ = v.post(v.fills(page, one, nil))
 			return
 		}
 	}

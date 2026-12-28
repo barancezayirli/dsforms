@@ -19,6 +19,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/astcheck"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/hosted"
@@ -200,7 +201,20 @@ func (b *buyer) sendsAt(n int, who, method, path string, body io.Reader) (g got)
 	g = got{code: w.Code, to: w.Header().Get("Location"), body: w.Body.String()}
 	g.to = strings.TrimPrefix(g.to, "/o/"+id+"/admin")
 	g.words = hosted.Reads(g.body)
+	astcheck.Seen(b.t, 0, method+" "+path, g.wentWrong(method))
 	return g
+}
+
+// wentWrong says in what an answer is not the one that somebody who takes a step waits for, or "".
+// Each press here leads on: one that is answered with a page did nothing.
+func (g got) wentWrong(method string) string {
+	switch {
+	case g.code >= 400:
+		return fmt.Sprintf("is answered %d", g.code)
+	case method == "POST" && g.code == http.StatusOK:
+		return "is the page again: " + g.words
+	}
+	return ""
 }
 
 func (b *buyer) opens(who, path string) got { b.t.Helper(); return b.asksAt(0, who, "GET", path, nil) }

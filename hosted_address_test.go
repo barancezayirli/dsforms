@@ -103,7 +103,7 @@ func TestALinkForAnotherEmailInAnotherBrowser(t *testing.T) { // ORG-AC34, ORG-A
 			t.Fatalf("ORG-AC34 with %s the password is not asked for: %.300s", who, page.reads())
 		}
 		for _, password := range []typing{{"Password": theirs}, {"Password": ""}, nil} {
-			v.lands(v.press(page, "Use the new address", password))
+			v.lands(v.press(page, "Use the new address", password)).saysAll(t, "ORG-AC34 with "+who, "This is not the password.")
 		}
 		if h.people() != accounts {
 			t.Fatalf("ORG-AC34 with %s a wrong password changed an account", who)

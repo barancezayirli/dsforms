@@ -184,7 +184,7 @@ func TestInTroubleNoPageSpeaksToWhoeverRunsTheService(t *testing.T) { // ORG-R1,
 		for _, path := range paths {
 			for _, from := range []int{1, 3} {
 				var a answer
-				q.During(func(at int) bool { return at >= from }, func() { a = ada.get(ada.root + "/admin" + path) })
+				_ = q.During(func(at int) bool { return at >= from }, func() { a = ada.get(ada.root + "/admin" + path) })
 				if strings.Contains(a.words, notAll) {
 					missing++
 				}
@@ -210,7 +210,7 @@ func TestInTroubleNoPageSpeaksToWhoeverRunsTheService(t *testing.T) { // ORG-R1,
 		for _, from := range []int{1, 3} {
 			ada.hold("formward_session", session)
 			var a answer
-			q.During(func(at int) bool { return at >= from }, func() { a = ada.get(path); h.settled() })
+			_ = q.During(func(at int) bool { return at >= from }, func() { a = ada.get(path); h.settled() })
 			if a.status >= 500 {
 				wrong++
 			}

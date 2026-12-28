@@ -435,9 +435,9 @@ func TestThePasswordIsChangedOnThePageOfTheAccount(t *testing.T) { // ORG-AC5
 		return laptop.lands(laptop.press(page, "Save password", typing{"Current password": old, "New password": one, "The same password again": two}))
 	}
 	before := h.people()
-	change(theirs, hers, hers)
+	change(theirs, hers, hers).saysAll(t, "ORG-AC5", "This is not your current password.")
 	change(theirPassphrase, "elevenchars", "elevenchars").saysAll(t, "ORG-AC5", "Too short. Use at least 12 characters.")
-	change(theirPassphrase, hers, theirs)
+	change(theirPassphrase, hers, theirs).saysAll(t, "ORG-AC5", "The two passwords are not the same.")
 	if h.people() != before {
 		t.Error("ORG-AC5 a change that was refused changed an account")
 	}

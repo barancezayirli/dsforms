@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/barancezayirli/formward/internal/astcheck"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
@@ -167,7 +168,19 @@ func sendAs(t *testing.T, cookie *http.Cookie, r http.Handler, method, path stri
 	req.AddCookie(cookie)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
+	astcheck.Seen(t, 0, method+" "+path, wentWrong(w.Code, w.Header().Get("Location")))
 	return w
+}
+
+// wentWrong says in what an answer is not the one that somebody who takes a step waits for, or "".
+func wentWrong(code int, to string) string {
+	switch {
+	case code >= 400:
+		return fmt.Sprintf("is answered %d", code)
+	case strings.HasPrefix(to, "/admin/login"):
+		return "is asked to sign in"
+	}
+	return ""
 }
 
 func TestDashboardReturns200(t *testing.T) {
