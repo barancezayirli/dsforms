@@ -34,13 +34,13 @@ var templateParts = []string{
 var madeOfAnother = map[string]string{"bank-waits": "notice"}
 
 // classParts are the ones that hold other content, and the layout: one class each.
-var classParts = []string{"card", "list", "side-panel", "stack", "cluster", "split"}
+var classParts = []string{"card", "list", "side-panel", "when", "stack", "cluster", "split"}
 
 // partClasses is what a class of the stylesheet's Parts section may start with:
 // the parts of design §3a, by the class each has, and nothing else.
 var partClasses = []string{
 	"page-head", "card", "list", "person", "btn", "field", "tag", "notice", "empty", "number", "message", "question",
-	"code", "side-panel", "bar", "tabs", "pager", "bare",
+	"code", "side-panel", "bar", "tabs", "pager", "bare", "when",
 }
 
 // look is what the guard reads: the stylesheet, the scripts and the templates,
