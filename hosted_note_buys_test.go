@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net/http"
+	"path"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -30,7 +33,8 @@ func addsTheHall(c *counter, v *visitor) answer {
 // buysOver is what can be bought beside each note. Beside a plan that ends no extra can. What was to stop stops all the
 // same, and an extra goes on with the smaller plan.
 var buysOver = map[string]map[string]aPurchase{
-	"the end": {"a bigger plan": {up("huge"), "Email, Huge", 99700}},
+	"the end":    {"a bigger plan": {up("huge"), "Email, Huge", 99700}},
+	overASmaller: {"a bigger plan": {up("huge"), "Email, Huge", 99700}},
 	"a smaller plan": {"a bigger plan": {up("huge"), "Email, Huge", 99700},
 		"an extra": {addsTheHall, "Big, Email, Hall; then Email, Hall, Small", 61800}},
 	"a stopped extra": {"a bigger plan": {up("huge"), "Email, Huge; then Huge", 99000},
@@ -60,7 +64,12 @@ func hasNoted(t *testing.T, note string, card stripetest.Card) *counter {
 	c := aPayerWithMail(t, midMarch(), "big", "mail")
 	c.sellsHuge()
 	c.alsoSells("hall", "Hall", int(sideCosts["hall"]), "formward=extra place=3 forms=5")
-	c.notes(eachNote[note].notes...)
+	if note == overASmaller {
+		c.notes("small", "mail")
+	}
+	if eachNote[note].notes != nil {
+		c.notes(eachNote[note].notes...)
+	}
 	if card != stripetest.Good {
 		c.picks(card)
 	}
@@ -399,5 +408,181 @@ func TestASmallerPlanIsRefusedWhileABiggerOneWaits(t *testing.T) { // PAY-AC13, 
 				c.nothingIsPaidBack()
 			})
 		}
+	}
+}
+
+// crossesOnce is a way to Stripe on which something happens beside the first request like this one.
+type crossesOnce struct {
+	http.RoundTripper
+	at     string // as path.Match takes it, of a request that changes something
+	before func() // right before it gets there, nil for nothing
+	after  func() // right after it was answered, nil for nothing
+	mu     sync.Mutex
+	met    bool
+}
+
+func (w *crossesOnce) RoundTrip(r *http.Request) (*http.Response, error) {
+	w.mu.Lock()
+	is, _ := path.Match(w.at, r.URL.Path)
+	is = is && r.Method == http.MethodPost && !w.met
+	w.met = w.met || is
+	w.mu.Unlock()
+	if is && w.before != nil {
+		w.before()
+	}
+	a, err := w.RoundTripper.RoundTrip(r)
+	if is && w.after != nil {
+		w.after()
+	}
+	return a, err
+}
+
+const aClosing = "/v1/invoices/*/void"
+
+// refusedWhileOneWaits are the smaller choices, beside each note, that Stripe refuses while a bigger plan waits for the
+// bank, each by the request that is refused.
+var refusedWhileOneWaits = []struct {
+	name, note string
+	does       pressIt
+	asks       string
+}{
+	{"cancelled", "nothing", pressing(cancelAt), "/v1/subscriptions/*"},
+	{"cancelled, a smaller plan was noted", "a smaller plan", pressing(cancelAt), "/v1/subscription_schedules/*"},
+	{"cancelled, an extra was to stop", "a stopped extra", pressing(cancelAt), "/v1/subscription_schedules/*"},
+	{"a smaller plan", "nothing", down("small"), "/v1/subscription_schedules/*"},
+	{"a smaller plan, it was to end", "the end", down("small"), "/v1/subscription_schedules/*"},
+	{"a smaller plan, an extra was to stop", "a stopped extra", down("small"), "/v1/subscription_schedules/*"},
+}
+
+// waitsForTheBank is a bigger plan, over that note, that the bank asks for on this page.
+func waitsForTheBank(t *testing.T, note string) (c *counter, page string) {
+	t.Helper()
+	c = hasNoted(t, note, stripetest.Asks)
+	c.alsoSells("giant", "Giant", 120000, "formward=plan place=6 forms=95 users=95 submissions=9950 held_days=29 emails=950 agents=yes")
+	page = up("huge")(c, c.owner()).to
+	if !strings.HasPrefix(page, theBanksPage) {
+		t.Fatalf("design E33 it leads to %q, want Stripe's page of the invoice", page)
+	}
+	c.settled()
+	return c, page
+}
+
+// bought fails unless this bigger plan is what they have, now and in April, and no page says otherwise.
+func (c *counter) bought(note, plan string, costs int64) {
+	c.t.Helper()
+	then, april := "Email, "+plan, costs+700
+	if note == "a stopped extra" {
+		then, april = then+"; then "+plan, costs
+	}
+	for _, one := range []struct {
+		when  string
+		after time.Duration
+	}{{"paid", 0}, {"an hour later", time.Hour}, {"a day later", 25 * time.Hour}} {
+		if one.after > 0 {
+			c.passes(one.after)
+			c.takesOver()
+			c.behind.Round(c.t.Context())
+			c.settled()
+		}
+		c.is("PAY-AC13 "+one.when+", Stripe has", c.saidThere(), then)
+		for _, who := range []*visitor{c.owner(), c.anotherOwner()} {
+			c.agrees("PAY-AC13 "+one.when, who).saysNone(c.t, "design E7 "+one.when, couldNotBe, beingAsked, "Confirm the payment")
+			if a := c.bill(who); a.buttonOf(cancelPlan) == nil {
+				c.t.Errorf("PAY-AC25 %s the page of payment has no %q: %.500s", one.when, cancelPlan, a.words)
+			}
+		}
+	}
+	c.picksUnseen(stripetest.Good) // so that the month is paid
+	c.took(theFirst(13, 0), april)
+	c.agrees("PAY-AC14 on the 1st", c.owner())
+	c.nothingIsPaidBack()
+}
+
+// TestABiggerPlanIsPaidWhileARefusedChoiceClosesIt: what was paid last counts. The plan is the bigger one, in April too, the
+// older note is gone, and nobody reads that it could not be done.
+func TestABiggerPlanIsPaidWhileARefusedChoiceClosesIt(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC25, PAY-R8, design E7, E30, E33, Q7
+	t.Parallel()
+	for _, one := range refusedWhileOneWaits {
+		t.Run(one.name+", the closing gets no answer", func(t *testing.T) {
+			t.Parallel()
+			c, page := waitsForTheBank(t, one.note)
+			back, reached := c.stripe.Breaks("POST "+one.asks, stripetest.Names), c.stripe.Breaks("POST "+aClosing, stripetest.Away)
+			_ = c.reads(one.does, c.owner())
+			c.must(c.stripe.Pays(page, stripetest.Good))
+			back()
+			reached()
+			c.passes(time.Minute)
+			c.takesOver()
+			c.settled()
+			c.bought(one.note, "Huge", 99000)
+		})
+		t.Run(one.name+", paid right before the closing", func(t *testing.T) {
+			t.Parallel()
+			c, page := waitsForTheBank(t, one.note)
+			w := &crossesOnce{RoundTripper: c.stripe.Transport(), at: aClosing, before: func() { c.must(c.stripe.Pays(page, stripetest.Good)) }}
+			c.asksThrough(w)
+			back := c.stripe.Breaks("POST "+one.asks, stripetest.Names)
+			a := mainOf(c.reads(one.does, c.owner()))
+			if !w.met {
+				t.Fatal("nothing was closed, so this tests nothing")
+			}
+			a.saysNone(t, "design E7 the press", couldNotBe)
+			c.settled()
+			back()
+			c.passes(time.Minute)
+			c.takesOver()
+			c.settled()
+			c.bought(one.note, "Huge", 99000)
+		})
+	}
+}
+
+// TestTheClosingOfARefusedChoiceLeavesANewerOne: a bigger plan that began to wait after the choice can still be paid.
+func TestTheClosingOfARefusedChoiceLeavesANewerOne(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-R8, design E4, E30, E33, Q7
+	t.Parallel()
+	// holds has the newer one paid after some rounds.
+	holds := func(c *counter, note, page string) {
+		c.t.Helper()
+		if !strings.HasPrefix(page, theBanksPage) {
+			c.t.Fatalf("design E33 the newer one leads to %q, want Stripe's page of the invoice", page)
+		}
+		for _, after := range []time.Duration{time.Minute, 5 * time.Minute, time.Hour} { // it isn't finished, so nothing settles
+			c.passes(after)
+			c.takesOver()
+		}
+		if err := c.stripe.Pays(page, stripetest.Good); err != nil {
+			c.t.Fatalf("design E33 the newer bigger plan can't be paid any more: %v", err)
+		}
+		c.takesOver()
+		c.settled()
+		c.bought(note, "Giant", 120000)
+	}
+	for _, one := range refusedWhileOneWaits {
+		t.Run(one.name+", chosen by another owner before it is closed again", func(t *testing.T) {
+			t.Parallel()
+			c, _ := waitsForTheBank(t, one.note)
+			back, reached := c.stripe.Breaks("POST "+one.asks, stripetest.Names), c.stripe.Breaks("POST "+aClosing, stripetest.Away)
+			_ = c.reads(one.does, c.owner())
+			back()
+			reached()
+			newer := up("giant")(c, c.anotherOwner()).to
+			holds(c, one.note, newer)
+		})
+		t.Run(one.name+", between the refusal and the closing", func(t *testing.T) {
+			t.Parallel()
+			c, _ := waitsForTheBank(t, one.note)
+			var newer string
+			at, subscription := c.there()
+			w := &crossesOnce{RoundTripper: c.stripe.Transport(), at: one.asks, after: func() {
+				made, err := at.Change(context.WithoutCancel(t.Context()), "zz-newer", subscription, c.priced("giant", "mail"), c.now())
+				c.must(err)
+				newer = made.Page
+			}}
+			c.asksThrough(w)
+			c.stripe.Meets("POST "+one.asks, stripetest.Names)
+			_ = c.reads(one.does, c.owner())
+			c.settled()
+			holds(c, one.note, newer)
+		})
 	}
 }
