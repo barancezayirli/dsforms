@@ -6,7 +6,7 @@ Done when: a message sent through a ready-made form on another site lands in the
 ## Background
 First the list of steps and its runs, because everything else is a kind of step. Beside it what does not need them: Twenty tried for real, the fields, leaving a list, the plan's switches. Then the pages, then what builds on two of them. Existing installs keep doing exactly what they do.
 
-It starts when phase 3 is merged: both change the forms' settings, the plan page and the rounds of the hosted service.
+It starts beside the end of phase 3 (owner, 2026-12-28), from feature/phase-3, which is merged in again whenever it moves: both change the forms' settings, the plan page and the rounds of the hosted service. Phase 3 is finished and merged first.
 
 ## Waves
 - W1: T32 ∥ T33 ∥ T38 ∥ T40 ∥ T43      (T32 owns the messages' tables and everything that sends a message; T33 internal/twenty and internal/reach; T38 the forms' columns, submit_fields and the sections of the settings; T40 the waitlists, their confirmations and the heads of an email; T43 internal/plan, pay and service)
