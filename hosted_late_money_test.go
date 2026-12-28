@@ -17,6 +17,7 @@ import (
 type aFate struct {
 	ofTheMonth bool // the payment of March for Small, and not the one of the newer plan
 	underWay   bool // the first day's is right before or after Stripe is asked for the way back
+	credit     bool // and there, for the credit of the late one, which a dearer late one has none of
 	after      bool
 	days       map[int]func(b *aBuyer, charge map[string]any)
 }
@@ -32,14 +33,15 @@ func bankSays(how string) func(*aBuyer, map[string]any) {
 }
 
 var eachFate = map[string]aFate{
-	"paid back by hand":                           {days: map[int]func(*aBuyer, map[string]any){0: isPaidBackByHand}},
-	"paid back by hand a week later":              {days: map[int]func(*aBuyer, map[string]any){7: isPaidBackByHand}},
-	"disputed, and undecided for 14 days":         {days: map[int]func(*aBuyer, map[string]any){0: goesToTheirBank}},
-	"disputed, and lost":                          {days: map[int]func(*aBuyer, map[string]any){0: goesToTheirBank, 3: bankSays("lost")}},
-	"disputed, and won before the 14 days":        {days: map[int]func(*aBuyer, map[string]any){0: goesToTheirBank, 5: bankSays("won")}},
-	"paid back by hand right before the way back": {underWay: true, days: map[int]func(*aBuyer, map[string]any){0: isPaidBackByHand}},
-	"paid back by hand right after the way back":  {underWay: true, after: true, days: map[int]func(*aBuyer, map[string]any){0: isPaidBackByHand}},
-	"the month's is disputed, and lost":           {ofTheMonth: true, days: map[int]func(*aBuyer, map[string]any){0: goesToTheirBank, 3: bankSays("lost")}},
+	"paid back by hand":                                  {days: map[int]func(*aBuyer, map[string]any){0: isPaidBackByHand}},
+	"paid back by hand a week later":                     {days: map[int]func(*aBuyer, map[string]any){7: isPaidBackByHand}},
+	"disputed, and undecided for 14 days":                {days: map[int]func(*aBuyer, map[string]any){0: goesToTheirBank}},
+	"disputed, and lost":                                 {days: map[int]func(*aBuyer, map[string]any){0: goesToTheirBank, 3: bankSays("lost")}},
+	"disputed, and won before the 14 days":               {days: map[int]func(*aBuyer, map[string]any){0: goesToTheirBank, 5: bankSays("won")}},
+	"paid back by hand right before the way back":        {underWay: true, days: map[int]func(*aBuyer, map[string]any){0: isPaidBackByHand}},
+	"paid back by hand right after the way back":         {underWay: true, after: true, days: map[int]func(*aBuyer, map[string]any){0: isPaidBackByHand}},
+	"paid back by hand right before the credit is taken": {underWay: true, credit: true, days: map[int]func(*aBuyer, map[string]any){0: isPaidBackByHand}},
+	"the month's is disputed, and lost":                  {ofTheMonth: true, days: map[int]func(*aBuyer, map[string]any){0: goesToTheirBank, 3: bankSays("lost")}},
 }
 
 // daysOfIt are the days from March 16 on which something happens or is over, and the ones after them. The last is April 4.
@@ -51,8 +53,7 @@ type aStanding struct {
 	paid, balance      int64 // what the bank took, less what went back, and what is on the balance
 }
 
-// differsFrom says how it differs from the same day without the late purchase. The way back is paid by the days, so a sum
-// may be less by what the hour between the two costs, and more by a few cents.
+// differsFrom says how it differs from the same day without the late purchase. The sums are the same to the cent.
 func (is aStanding) differsFrom(want aStanding) string {
 	var no []string
 	for _, one := range [][3]string{{"Stripe has", is.there, want.there}, {"here it has", is.here, want.here}, {"the owner reads", is.reads, want.reads}} {
@@ -61,7 +62,7 @@ func (is aStanding) differsFrom(want aStanding) string {
 		}
 	}
 	for what, sums := range map[string][2]int64{"they have paid": {is.paid, want.paid}, "the balance is": {is.balance, want.balance}} {
-		if less := sums[1] - sums[0]; less > anHour || less < -10 {
+		if sums[0] != sums[1] {
 			no = append(no, fmt.Sprintf("%s %d, and without the late one %d", what, sums[0], sums[1]))
 		}
 	}
@@ -103,6 +104,8 @@ func (f aFate) goesTo(t *testing.T, n aNewer, from *counter, late bool) (all []a
 		w := &crossesOnce{RoundTripper: b.stripe.Transport(), at: "/v1/subscriptions/*"}
 		if n.cheaper {
 			w.at = "/v1/refunds"
+		} else if f.credit {
+			w.at = "/v1/customers/*/balance_transactions"
 		}
 		if f.after {
 			w.after = now
@@ -141,6 +144,9 @@ func (f aFate) goesTo(t *testing.T, n aNewer, from *counter, late bool) (all []a
 			b.passes(time.Minute)
 		}
 		all = append(all, b.standing())
+		if len(all) > 1 {
+			b.isAsBefore(fmt.Sprintf("on day %d", day), 0)
+		}
 	}
 	return all
 }
@@ -153,6 +159,9 @@ func TestAfterTheWayBackAPaymentEndsAsWithoutTheLateOne(t *testing.T) { // PAY-A
 			n := all[what]
 			from := n.begins(t)
 			for _, fate := range slices.Sorted(maps.Keys(eachFate)) {
+				if n.cheaper && eachFate[fate].credit {
+					continue
+				}
 				t.Run(which+"/"+what+"/"+fate, func(t *testing.T) {
 					t.Parallel()
 					want, got := eachFate[fate].goesTo(t, n, from, false), eachFate[fate].goesTo(t, n, from, true)
@@ -171,7 +180,8 @@ func TestAfterTheWayBackAPaymentEndsAsWithoutTheLateOne(t *testing.T) { // PAY-A
 	}
 }
 
-// TestNobodyGoesBackToWhatWasPaidBack, or is disputed, before the older one is taken: what was asked for first is there then.
+// TestNobodyGoesBackToWhatWasPaidBack, or is disputed, before the older one is taken. Where that was seen before, the older
+// one is paid by the card and was pressed last of what is paid, so it holds.
 func TestNobodyGoesBackToWhatWasPaidBack(t *testing.T) { // PAY-AC13, PAY-AC29, PAY-D10, PAY-R8, design E28, E32, Q7
 	t.Parallel()
 	for _, what := range []string{"alone", "an extra beside"} {
@@ -203,10 +213,13 @@ func TestNobodyGoesBackToWhatWasPaidBack(t *testing.T) { // PAY-AC13, PAY-AC29, 
 							}
 						}
 						when := "on " + b.now().Format("January 2")
+						if seen && fate != "disputed, and undecided for 14 days" {
+							b.is("PAY-AC13 "+when+" Stripe has", b.saidThere(), map[string]string{"alone": "Big", "an extra beside": "Big, Email"}[what])
+						}
 						b.agrees("PAY-AC13 "+when, b.owner())
 						// Until the bank has decided, or the 14 days are over, it is neither theirs nor ours.
 						over := fate != "disputed, and undecided for 14 days" || b.now().After(utc(time.March, 31, 12, 0))
-						if has := b.onTheBalance(); over && has < -anHour {
+						if has := b.onTheBalance(); over && has < 0 {
 							t.Fatalf("PAY-R8 %s the balance is %d, of a payment that went back already", when, has)
 						}
 						b.passes(24 * time.Hour)
