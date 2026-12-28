@@ -443,3 +443,59 @@ func TestAnAddressThatTodaysTwentyRefusesIsNoFailure(t *testing.T) { // ACT-R8, 
 		d.keeps(p.Note, "Your email", typed)
 	})
 }
+
+// TestWhoIsDeletedWhileTheyAreSavedStaysDeleted: a colleague deletes the new contact before we
+// look at them again. That try is no save, nothing is made for them, and the next one is done.
+func TestWhoIsDeletedWhileTheyAreSavedStaysDeleted(t *testing.T) { // ACT-R8, ACT-AC18, design E18
+	both(t, func(t *testing.T, d *driver) {
+		deleted := false
+		d.Before = func(r twentytest.Request) http.HandlerFunc {
+			if living := d.Live(people); !deleted && len(living) == 1 && r.Method+" "+r.Path == "GET /rest/people/"+living[0].ID() {
+				deleted = true
+				d.Delete(people, living[0].ID())
+			}
+			return nil
+		}
+		_, err := d.save(grace("m1"))
+		d.ends("who is deleted meanwhile", err, "away")
+		if !deleted {
+			t.Fatal("ACT-AC17 nobody looked at the contact again, so this tests nothing")
+		}
+		d.saves(grace("m1"))
+		for _, kind := range []string{people, companies, notes, links} {
+			d.count("who is deleted meanwhile", kind, 0)
+		}
+	})
+}
+
+// TestAFieldThatHoldsAnythingIsNotEmpty: a colleague may have made it another kind of field since
+// it was chosen, and what stands there is theirs.
+func TestAFieldThatHoldsAnythingIsNotEmpty(t *testing.T) { // ACT-AC17, ACT-R8, design D11
+	each(t, map[string]struct {
+		holds string
+		fills bool
+	}{
+		"null": {`null`, true}, "no text": {`""`, true}, "blanks": {`"  "`, true},
+		"a text": {`"Countess"`, false}, "a number": {`5`, false}, "zero": {`0`, false}, "no": {`false`, false},
+		"a list": {`["a"]`, false}, "parts": {`{"a":1}`, false},
+	}, func(t *testing.T, d *driver, row struct {
+		holds string
+		fills bool
+	}) {
+		id := d.Add(people, record{"name": record{"firstName": "Grace", "lastName": "Hopper"}, "emails": record{"primaryEmail": "grace@example.com"}})
+		is := `{"id":"` + id + `","name":{"firstName":"Grace","lastName":"Hopper"},"emails":{"primaryEmail":"grace@example.com"},"companyId":null,"jobTitle":` + row.holds + `}`
+		d.Before = func(r twentytest.Request) http.HandlerFunc {
+			switch r.Method + " " + r.Path {
+			case "GET /rest/people":
+				return twentytest.Page(200, text, `{"data":{"people":[`+is+`]},"pageInfo":{"hasNextPage":false}}`)
+			case "GET /rest/people/" + id:
+				return twentytest.Page(200, text, `{"data":{"person":`+is+`}}`)
+			}
+			return nil
+		}
+		d.saves(grace("m1"))
+		if filled := d.the(people).Text("jobTitle") == "Admiral"; filled != row.fills {
+			t.Errorf("ACT-AC17 a field that holds %s is filled: %t, want %t", row.holds, filled, row.fills)
+		}
+	})
+}

@@ -58,6 +58,8 @@ var strangers = map[string]http.HandlerFunc{
 	"null":                            twentytest.Page(200, text, `null`),
 	"a list":                          twentytest.Page(200, text, `[]`),
 	"another kind of data":            twentytest.Page(200, text, `{"data":"zz"}`),
+	"somebody without an id":          twentytest.Page(200, text, `{"data":{"people":[{"name":{"firstName":"Zz"}}]},"pageInfo":{"hasNextPage":false}}`),
+	"one that is made without an id":  twentytest.Page(201, text, `{"data":{"createPerson":{"name":{"firstName":"Zz"}}}}`),
 	"a body shorter than it says": func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", text)
 		w.Header().Set("Content-Length", "1000")
@@ -169,12 +171,27 @@ func TestTwentyHasTenSecondsToAnswer(t *testing.T) { // ACT-AC18
 	})
 }
 
-// TestAnAnswerThatNeverComesOrNeverEndsIsGivenUp: silence, a letter every second, and more and
-// more of it.
+// TestAnAnswerThatNeverComesOrNeverEndsIsGivenUp: silence, a letter every second, and one text
+// that goes on and on, in a yes and in a no.
 func TestAnAnswerThatNeverComesOrNeverEndsIsGivenUp(t *testing.T) { // ACT-AC18
 	inTime(t, func(t *testing.T, d *driver) {
 		const tooMuch = 256 << 20
 		var read atomic.Int64
+		onAndOn := func(status int, begin string) http.HandlerFunc {
+			return func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", text)
+				w.WriteHeader(status)
+				fmt.Fprint(w, begin)
+				read.Store(0)
+				for piece := []byte(strings.Repeat("x", 1<<20)); read.Load() < tooMuch; {
+					n, err := w.Write(piece)
+					if read.Add(int64(n)); err != nil {
+						return
+					}
+				}
+				t.Errorf("ACT-AC18 it read all %d bytes of an answer %d that never ends", read.Load(), status)
+			}
+		}
 		for what, says := range map[string]http.HandlerFunc{
 			"silence": twentytest.Never,
 			"a letter every second": func(w http.ResponseWriter, r *http.Request) {
@@ -185,15 +202,8 @@ func TestAnAnswerThatNeverComesOrNeverEndsIsGivenUp(t *testing.T) { // ACT-AC18
 					time.Sleep(time.Second)
 				}
 			},
-			"more and more": func(w http.ResponseWriter, _ *http.Request) {
-				w.Header().Set("Content-Type", text)
-				for piece := []byte(`{"data":"` + strings.Repeat("x", 1<<20)); read.Load() < tooMuch; {
-					n, err := w.Write(piece)
-					if read.Add(int64(n)); err != nil {
-						return
-					}
-				}
-			},
+			"a yes that goes on and on": onAndOn(200, `{"zz":"`),
+			"a no that goes on and on":  onAndOn(500, `{"zz":"`),
 		} {
 			d.at(1, func() http.HandlerFunc { return says })
 			begun := time.Now()
@@ -202,9 +212,10 @@ func TestAnAnswerThatNeverComesOrNeverEndsIsGivenUp(t *testing.T) { // ACT-AC18
 			if took := time.Since(begun); took > 10*time.Second {
 				t.Errorf("ACT-AC18 %s: it waits %s, want 10 seconds at most", what, took)
 			}
-		}
-		if read.Load() >= tooMuch {
-			t.Errorf("ACT-AC18 it read all %d bytes of an answer that never ends", read.Load())
+			const late = "it did not answer in time"
+			if slow := !strings.Contains(what, "on and on"); err != nil && strings.Contains(err.Error(), late) != slow {
+				t.Errorf("ACT-AC18 %s: it says %q, want %q in it: %t", what, err, late, slow)
+			}
 		}
 	})
 }

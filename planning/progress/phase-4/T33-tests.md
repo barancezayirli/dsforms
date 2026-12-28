@@ -33,6 +33,8 @@ the guard is really moved, so they are green, and were seen red with the guard, 
 - A5: `pages_test.go`. `Saved.NoCompany` is added for "the run says so"; a save asks 20 times at most, all counted.
 - A7, A8, A10: `bounds_test.go`. A8 counts all memory asked for: 100 MB at most, where to read 8 MB alone is 40 and the build took 200 to 475.
 - A9: `told_test.go`. A key with a blank or a line break inside, or none at all, is lost.
+- After b5e1a71e, still red: a name that we read stands twice in an answer (`bounds_test.go`, two tests). Green: the company in the note
+  (`pages_test.go`), each sentence of a webhook's failure (`webhook/sentences_test.go`).
 
 ## Left
 - At the merge with T32: a webhook's run fails at once for `reach.ErrRefused`. That is its Doer's, and has no test here.

@@ -2,6 +2,7 @@ package twenty_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -112,6 +113,7 @@ func TestAnErrorTellsNothingOfOurNetwork(t *testing.T) { // ACT-AC49, ACT-AC18
 // or one record was asked for. Read into maps they cost some fifty times their bytes. What a
 // call asks of memory is counted in all, kept or not, so that it doesn't matter when it is
 // freed: to read the bytes alone is some 40 MB.
+// A name that stands there again and again is no way around the bound, and no answer of Twenty's.
 // It is not parallel, since the count is one for the whole program.
 func TestAnAnswerThatLiesCostsLittle(t *testing.T) { // ACT-AC18
 	const size, most = 8<<20 - 1<<10, 100 << 20
@@ -124,6 +126,7 @@ func TestAnAnswerThatLiesCostsLittle(t *testing.T) { // ACT-AC18
 		}
 	}
 	const last = `],"pageInfo":{"hasNextPage":false}}`
+	const again = "again and again: "
 	list := func(kind string) http.HandlerFunc {
 		return full(`{"data":{"`+kind+`":[`, `{"a":1}`, `]},"totalCount":1`+last[1:])
 	}
@@ -131,11 +134,26 @@ func TestAnAnswerThatLiesCostsLittle(t *testing.T) { // ACT-AC18
 	check := func(d *driver) error { _, err := d.client().Check(d.ctx); return err }
 	fields := func(d *driver) error { _, err := d.client().Fields(d.ctx); return err }
 	field := `{"name":"a"}`
+	many := func(one string, n int) string { return "[" + strings.Repeat(one+",", n-1) + one + "]" }
+	page := `"people":` + many(`{"id":"1"}`, 200)
+	const inUse, node = `{"name":"a","isActive":true}`, `{"node":{"nameSingular":"person","fieldsList":[]}}`
+	list200, edges := many(inUse, 200), `"edges":`+many(node, 200)
 	for what, tt := range map[string]struct {
 		path string // of the first request that is lied to
 		lie  http.HandlerFunc
 		asks func(*driver) error
 	}{
+		again + "people":       {"GET /rest/people", full(`{"data":{`, page, `},"pageInfo":{"hasNextPage":false}}`), save},
+		again + "data":         {"GET /rest/people", full(`{`, `"data":{`+page+`}`, last[1:]), save},
+		again + "an id":        {"GET /rest/people", full(`{"data":{"people":[{`, `"id":"1"`, `}`+last[:1]+`}`+last[1:]), save},
+		again + "a name":       {"GET /rest/people", full(`{"data":{"people":[{"id":"1",`, `"name":{"firstName":"a"}`, `}`+last[:1]+`}`+last[1:]), save},
+		again + "a part":       {"GET /rest/people", full(`{"data":{"people":[{"id":"1","name":{`, `"firstName":"a"`, `}}`+last[:1]+`}`+last[1:]), save},
+		again + "a look":       {"GET /rest/people", full(`{"data":{`, `"people":[{"id":"1"}]`, `}`+last[1:]), check},
+		again + "a page":       {"GET /rest/people", full(`{"data":{"people":[]}`+`,`, `"pageInfo":{"endCursor":"a"}`, `}`), save},
+		again + "objects":      {"POST /metadata", full(`{"data":{`, `"objects":{`+edges+`}`, `}}`), fields},
+		again + "edges":        {"POST /metadata", full(`{"data":{"objects":{`, edges, `}}}`), fields},
+		again + "node":         {"POST /metadata", full(`{"data":{"objects":{"edges":[{`, node[1:len(node)-1], `}]}}}`), fields},
+		again + "fieldsList":   {"POST /metadata", full(`{"data":{"objects":{"edges":[{"node":{"nameSingular":"person",`, `"fieldsList":`+list200, `}}]}}}`), fields},
 		"people":               {"GET /rest/people", list(people), save},
 		"companies":            {"GET /rest/companies", list(companies), save},
 		"the look of a check":  {"GET /rest/people", list(people), check},
@@ -158,6 +176,9 @@ func TestAnAnswerThatLiesCostsLittle(t *testing.T) { // ACT-AC18
 		err := tt.asks(d)
 		runtime.ReadMemStats(&after)
 		d.tellsNothing(err)
+		if what != "one person" { // who is there, with more beside them than we asked
+			d.ends(what, err, "away")
+		}
 		if !lied {
 			t.Errorf("ACT-AC18 %s: nobody asked, so this tests nothing", what)
 		}
@@ -167,6 +188,137 @@ func TestAnAnswerThatLiesCostsLittle(t *testing.T) { // ACT-AC18
 			t.Logf("%s: %d MB", what, took>>20)
 		}
 	}
+}
+
+// TestNoMoreIsTakenThanWasAskedFor: whoever gives more than that is not Twenty.
+func TestNoMoreIsTakenThanWasAskedFor(t *testing.T) { // ACT-AC18, design E61
+	save := func(d *driver) error { _, err := d.client().Save(d.ctx, grace("m1")); return err }
+	check := func(d *driver) error { _, err := d.client().Check(d.ctx); return err }
+	fields := func(d *driver) error { _, err := d.client().Fields(d.ctx); return err }
+	list := func(n int) string {
+		return `{"data":{"people":[` + strings.Repeat(`{"id":"1"},`, n-1) + `{"id":"1"}]},"pageInfo":{"hasNextPage":false}}`
+	}
+	objects := func(n int) string {
+		return `{"data":{"objects":{"edges":[` + strings.Repeat(`{"node":{"nameSingular":"zz","fieldsList":[]}},`, n-1) + `{"node":{"nameSingular":"person","fieldsList":[]}}]}}}`
+	}
+	type row struct {
+		request, answer string
+		asks            func(*driver) error
+		want            string
+	}
+	each(t, map[string]row{
+		"200 people of 200":  {"GET /rest/people", list(200), save, "saved"},
+		"201 people of 200":  {"GET /rest/people", list(201), save, "away"},
+		"one person of one":  {"GET /rest/people", list(1), check, "saved"},
+		"two people of one":  {"GET /rest/people", list(2), check, "away"},
+		"200 objects of 200": {"POST /metadata", objects(200), fields, "saved"},
+		"201 objects of 200": {"POST /metadata", objects(201), fields, "away"},
+	}, func(t *testing.T, d *driver, row row) {
+		done := false
+		d.Before = func(r twentytest.Request) http.HandlerFunc {
+			if done || r.Method+" "+r.Path != row.request {
+				return nil
+			}
+			done = true
+			return twentytest.Page(200, text, row.answer)
+		}
+		err := row.asks(d)
+		d.tellsNothing(err)
+		d.ends("what it was given", err, row.want)
+	})
+}
+
+// twice is an answer in which the first member of a name stands twice, with the same value.
+func twice(t *testing.T, answer, name string) string {
+	t.Helper()
+	key := `"` + name + `":`
+	at := strings.Index(answer, key)
+	if at < 0 {
+		t.Fatalf("there is no %s in %s", name, answer)
+	}
+	var value json.RawMessage
+	if err := json.NewDecoder(strings.NewReader(answer[at+len(key):])).Decode(&value); err != nil {
+		t.Fatal(err)
+	}
+	return answer[:at] + key + string(value) + "," + answer[at:]
+}
+
+// TestAnAnswerThatSaysANameTwiceIsNotTwentys, for each name that we read: whoever takes the last
+// one, or the first, or both together, believes something else than the next reader. Each answer
+// is a good one when it says the name once.
+func TestAnAnswerThatSaysANameTwiceIsNotTwentys(t *testing.T) { // ACT-AC18, design E61
+	person := func(d *driver) string {
+		return `{"id":"` + d.the(people).ID() + `","name":{"firstName":"Grace","lastName":"Hopper"},"emails":{"primaryEmail":"grace@example.com"},` +
+			`"jobTitle":"Admiral","phones":{"primaryPhoneNumber":"612345678"},"companyId":null}`
+	}
+	there := func(d *driver) {
+		d.Add(people, record{"name": record{"firstName": "Grace", "lastName": "Hopper"}, "emails": record{"primaryEmail": "grace@example.com"}, "jobTitle": "Admiral", "phones": record{"primaryPhoneNumber": "+31 6 1234 5678"}})
+	}
+	save := func(d *driver) error {
+		p := grace("m1")
+		p.More = append(p.More, more(phones, "Phone", "+31 6 1234 5678"))
+		_, err := d.client().Save(d.ctx, p)
+		return err
+	}
+	type call struct {
+		ready   func(*driver)
+		request string // the first of these is answered
+		says    func(*driver) string
+		asks    func(*driver) error
+		names   []string
+	}
+	ofPerson := []string{"id", "name", "firstName", "lastName", "emails", "primaryEmail", "jobTitle", "phones", "primaryPhoneNumber", "companyId"}
+	all := map[string]struct {
+		call
+		name string
+	}{}
+	for what, c := range map[string]call{
+		"a look": {there, "GET /rest/people", func(d *driver) string {
+			return `{"data":{"people":[` + person(d) + `]},"pageInfo":{"endCursor":"a","hasNextPage":false}}`
+		}, save, append([]string{"data", "people", "pageInfo", "endCursor", "hasNextPage"}, ofPerson...)},
+		"one that is made": {func(*driver) {}, "POST /rest/people", func(d *driver) string { return `{"data":{"createPerson":` + person(d) + `}}` }, save, append([]string{"data", "createPerson"}, ofPerson...)},
+		"the fields": {func(*driver) {}, "POST /metadata", func(*driver) string {
+			return `{"data":{"objects":{"edges":[{"node":{"nameSingular":"person","fieldsList":[{"name":"jobTitle","label":"Job Title","type":"TEXT","isActive":true,"isSystem":false}]}}]}}}`
+		}, func(d *driver) error { _, err := d.client().Fields(d.ctx); return err },
+			[]string{"data", "objects", "edges", "node", "nameSingular", "fieldsList", "name", "label", "type", "isActive", "isSystem"}},
+		"its version": {func(*driver) {}, "GET /client-config", func(*driver) string { return `{"appVersion":"v2.75.3"}` },
+			func(d *driver) error { _, err := d.client().Check(d.ctx); return err }, []string{"appVersion"}},
+	} {
+		for _, name := range append([]string{""}, c.names...) {
+			all[what+", "+name] = struct {
+				call
+				name string
+			}{c, name}
+		}
+	}
+	each(t, all, func(t *testing.T, d *driver, row struct {
+		call
+		name string
+	}) {
+		row.ready(d)
+		done := false
+		d.After = func(r twentytest.Request) http.HandlerFunc {
+			if done || r.Method+" "+r.Path != row.request {
+				return nil
+			}
+			done = true
+			answer, want := row.says(d), 200
+			if row.name != "" {
+				answer = twice(t, answer, row.name)
+			}
+			if r.Path == "/rest/people" && r.Writes() {
+				want = 201
+			}
+			return twentytest.Page(want, text, answer)
+		}
+		err := row.asks(d)
+		d.tellsNothing(err)
+		if row.name == "" {
+			d.ends("said once", err, "saved")
+			return
+		}
+		d.ends(row.name+" said twice", err, "away")
+	})
 }
 
 // TestASaveHasTwoMinutesInAll, though each answer comes in time, and the next try goes on where it
