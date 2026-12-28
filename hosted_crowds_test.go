@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -250,6 +251,99 @@ func (c *crowd) isHeldOpen(t *testing.T, mails *slowMails, meanwhile func()) {
 	meanwhile()
 	mails.letGo()
 	wait()
+}
+
+// placesBehind is how many databases the work behind has open beside those of the visitors, by
+// design E12.
+const placesBehind = 13
+
+// TestEmailsThatAreDueBesideVisitorsWhoHoldEveryPlace: each organization has emails that nobody
+// sent yet, as after a night in which the mail server was away, and now it takes its time. No more
+// are open than the visitors and the work behind may have together, and each email goes once.
+func TestEmailsThatAreDueBesideVisitorsWhoHoldEveryPlace(t *testing.T) { // ORG-AC30, E12, ACT-AC12, ACT-R2
+	t.Parallel()
+	c := little.crowdOf(t, func(int) string { return due })
+	c.main(t, func(db *sql.DB) error {
+		_, err := db.Exec("INSERT INTO steps_due (organization_id, due, note) SELECT id, '2026-01-01 00:00:00', 1 FROM organizations")
+		return err
+	})
+	g := newGate(t)
+	box := postbox.Open(t, &postbox.Box{Answer: func(postbox.Mail) string { g.wait(); return "" }})
+	c.mailing(box)
+	c.starts(t)
+	peak := c.watched(t)
+	c.asked(t, g, 1, "mail server")
+
+	client := &http.Client{Timeout: hangs, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	defer client.CloseIdleConnections()
+	var refused atomic.Int32
+	var asked, all sync.WaitGroup
+	asked.Add(len(c.all))
+	for n, it := range c.all {
+		words := fmt.Sprintf("said slowly %d.", n)
+		c.sent[words] = it
+		all.Go(func() {
+			first := sync.OnceFunc(asked.Done)
+			defer first()
+			for end := time.Now().Add(support.Hangs); ; first() {
+				a := c.asks(client, "POST", "/f/"+it.mark+"-f1", url.Values{"message": {words}}, map[string]string{"Accept": "application/json"})
+				if a.status == http.StatusOK {
+					c.notes(func() { c.thanked[words] = true })
+					return
+				}
+				if refused.Add(1); a.status != http.StatusServiceUnavailable || time.Now().After(end) {
+					c.wrong("a message to %s is answered %d %q, %v", it.mark, a.status, a.body, a.err)
+					return
+				}
+			}
+		})
+	}
+	asked.Wait()
+	if refused.Load() == 0 {
+		t.Error("every visitor found a place at once, so this tests nothing")
+	}
+	g.letGo()
+	all.Wait()
+	want := map[string]int{"About the boxes": acceptedEach, "About the lids": lastMonthEach, "said slowly": 1}
+	c.within(t, "every email to have come", func() (bool, int, string) {
+		n := len(box.Got())
+		return n >= len(c.all)*(acceptedEach+lastMonthEach+1), n, fmt.Sprint(n)
+	})
+	most := peak()
+	most.isWithin(t, load{files: (c.most+placesBehind)*7 + besides}, "with emails that are due")
+	if most.open > c.most+placesBehind {
+		t.Errorf("E12 %d databases were open at one moment, want at most the %d of the visitors and the %d of the work behind", most.open, c.most, placesBehind)
+	}
+	c.comesDown(t, "after the emails")
+	c.stops(t, c.site, syscall.SIGTERM)
+	c.ends(t)
+	c.notes(func() { few(t, "ORG-AC30 beside the emails", c.trouble) })
+	got := map[string]int{}
+	for _, m := range box.Got() {
+		for words := range want {
+			if strings.Contains(m.Raw, words) {
+				got[m.To[0]+" "+words]++
+			}
+		}
+	}
+	var bad []string
+	for _, it := range c.all {
+		for words, n := range want {
+			if is := got[it.mark+"@tells.example "+words]; is != n {
+				bad = append(bad, fmt.Sprintf("%s got %d emails about %q, want %d", it.mark, is, words, n))
+			}
+		}
+	}
+	few(t, "ACT-R2 after the end", bad)
+	c.main(t, func(db *sql.DB) error {
+		var left int
+		err := db.QueryRow("SELECT count(*) FROM steps_due").Scan(&left)
+		if left != 0 {
+			t.Errorf("E12 %d organizations are still noted, and nothing waits there", left)
+		}
+		return err
+	})
+	c.keptItsWord(t, false)
 }
 
 // TestAFewOrganizationsThroughAStopAndAKill and the slow one: the program is stopped while

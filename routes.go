@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"html/template"
 	"log"
 	"net/http"
@@ -47,6 +48,8 @@ type serverDeps struct {
 	// hosted service an email that is written is noted in the main database first.
 	waitlists handler.WaitlistStore
 	work      *underway.Work // nil in a test that stops nothing
+	// sending ends what is being sent, as the program must end. nil never does.
+	sending context.Context
 	// root stands before /admin in the address of every page: empty on a
 	// self-hosted install, and what urlsafe.Root made of an organization on hosted.
 	root string
@@ -101,6 +104,10 @@ type organizationPages struct {
 // accountPages is what answers the page of one's own account on the hosted service. The
 // front door, which never passes its gate to them, leaves them nil.
 type accountPages struct{ page, password, email, ask, delete http.HandlerFunc }
+
+// stepsEvery is how long between two looks of an install for steps that are due, so that a try
+// is made within a minute of its time.
+const stepsEvery = 20 * time.Second
 
 // sendersKnown is how many pairs of a form and an IP are remembered, for an install and
 // for each organization.
@@ -282,6 +289,20 @@ func routes(d serverDeps) *chi.Mux {
 		tokensHandler.Of = d.member
 	}
 	backupHandler := &handler.BackupHandler{Base: base, Store: d.store, Counts: d.store}
+
+	// What follows a submit, for both ways a message comes into an inbox.
+	runner := handler.NewRunner(d.mailer, d.webhook, d.store, d.limits, d.work, hosted)
+	runner.Until = d.sending
+	submitHandler.Runner, quarantineHandler.Runner = runner, runner
+	// On the hosted service the rounds behind see to what is left (hosted.Background), and on
+	// an install this one does, at once after a start and then again and again.
+	if !hosted && d.work != nil {
+		d.work.Whenever("", stepsEvery, nil, func() {
+			if err := runner.Due(time.Now()); err != nil {
+				log.Printf("steps that are due: %v", err)
+			}
+		})
+	}
 
 	visitors := handler.VisitorPages{Templates: base.Templates, AssetVer: base.AssetVer}
 	submitHandler.Pages = visitors

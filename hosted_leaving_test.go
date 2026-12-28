@@ -205,7 +205,7 @@ func TestLeavingWhenSomethingCanNotBeRead(t *testing.T) { // ORG-AC14, E15
 			}
 			h.in(h.acme, func(s *store.Store) {
 				for id, to := range map[string]string{"form-hers": h.mia.Username, "form-hers-too": "Mia <MIA@people.example>"} {
-					if _, err := s.DB().Exec("UPDATE forms SET email_to = ? WHERE id = ?", to, id); err != nil {
+					if _, err := s.DB().Exec(support.EmailTo("id = '"+id+"'", to)); err != nil {
 						t.Fatal(err)
 					}
 				}

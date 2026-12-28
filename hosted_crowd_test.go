@@ -82,6 +82,7 @@ const (
 	acceptedEach, heldEach, joinedEach = 5, 3, 2
 	lastMonthEach                      = 1 // accepted in the month before, whose count only a round copies
 	plain, over, owed                  = "plain", "over", "owed"
+	due                                = "due"   // plain, but nobody was told of its messages yet
 	small                              = "small" // the plan of those over their limit
 	lateWords                          = "It waited until the night"
 )
@@ -134,7 +135,7 @@ func (z size) crowdOf(t *testing.T, kind func(n int) string) *crowd {
 		refused: map[string]bool{}, back: map[string]bool{}}
 	c.last = append(c.hosting(), "MCP_ENABLED=true", "MCP_ALLOW_INSECURE=true")
 	files := map[string][]byte{}
-	for _, one := range []string{plain, over, owed} {
+	for _, one := range []string{plain, over, owed, due} {
 		files[one] = aDatabaseToCopy(t, one)
 	}
 	hasRoomFor(t, c.dir, 4*z.many*len(files[plain]))
@@ -283,8 +284,11 @@ func aDatabaseToCopy(t *testing.T, kind string) []byte {
 		for n := range joinedEach {
 			note(s.TakeEntry(store.WaitlistEntry{ID: fmt.Sprint(theMark, "-e", n), WaitlistID: theMark + "-w", Email: fmt.Sprintf("p%d@example.com", n), RawData: "{}"}, room))
 		}
-		if kind != plain {
+		if kind == over || kind == owed {
 			note(s.TakeSubmission(message("-f1", "-late", lateWords), none))
+		}
+		if kind != due { // they are there for long
+			note(s.DB().Exec("UPDATE runs SET state = 'done'"))
 		}
 		return errors.Join(made...)
 	}); err != nil {
@@ -823,7 +827,7 @@ func (c *crowd) notKept(t *testing.T, afterARound bool) []string {
 				})
 				// One that is given back when the month is full waits. Nothing is deleted here.
 				want := acceptedEach + lastMonthEach + heldEach + joinedEach + len(h.words)
-				if it.kind != plain {
+				if it.kind == over || it.kind == owed {
 					want++ // the one that waited until the night
 				}
 				if has := h.in + h.held + h.wait; has != want {

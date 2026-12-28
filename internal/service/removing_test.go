@@ -209,6 +209,7 @@ func (w *world) fills(id string, by access.User) (grant string) {
 	w.must(third(w.AskExport(id, by.ID)))
 	w.must(w.KeepCheckout(id, service.Checkout{Key: "key-" + mark, By: by.ID, Plan: big, Prices: []string{"price_1"}, Since: noon}))
 	w.must(w.MailDue(id, noon))
+	w.must(w.StepsDue(id, noon))
 	w.must(w.NoteLimit(service.LimitEmail{Organization: id, Month: "2027-02", Kind: service.OverLimit, Limit: 9}, []string{by.ID}, false))
 	w.must(w.KeepPaidChange(id, service.PaidChange{Key: "key-" + mark, Kind: service.ChangeKeep, Turn: noon}))
 	w.must(w.NotePayment(id, noon, []string{by.ID}))
@@ -359,6 +360,10 @@ func notThere() map[string]func(f *filled) error {
 			all, err := f.MailToSend()
 			return none(len(slices.DeleteFunc(all, func(d service.DueMail) bool { return d.Organization != f.id })), err)
 		},
+		"StepsToDo": func(f *filled) error {
+			all, err := f.StepsToDo()
+			return none(len(slices.DeleteFunc(all, func(d service.DueNote) bool { return d.Organization != f.id })), err)
+		},
 		"LimitsDue": func(f *filled) error {
 			all, err := f.LimitsDue(f.id, 9)
 			return none(len(all), err)
@@ -442,7 +447,7 @@ func TestFromTheFirstStepOnNobodyFindsIt(t *testing.T) { // PAY-AC37, ORG-R6, de
 // that does, or they are about all of them.
 var byItsID = []string{"GoneAddresses", "AcceptedTerms", "Waits", "LookAtLink", "EmailsUsed", "Members", "TokensFor", "Invites", "Leavers",
 	"AddressesOf", "NoticeAddress", "Plans", "FirstPlan", "Standing", "OnSale", "NewsToLookAt", "Over", "InForce", "Usage", "Forms",
-	"People", "Agreed", "Addresses", "LastRound", "AfterOthers", "MailNote", "HasFreeOne", "Exports", "BeingDeleted",
+	"People", "Agreed", "Addresses", "LastRound", "AfterOthers", "MailNote", "StepsNote", "HasFreeOne", "Exports", "BeingDeleted",
 	"Warned", "Seconds", "DeletedAt", "Sold", "GetUserByUsername", "CheckPassword",
 	"Warnings", "NamedInNews", "Checkout", "FreeOneOwned", "WithEachPlan", "Missing", "PaidChange", "ThenInForce", "Extras", "WarningsFrom", "PlanHas", "StoppedExtras", "ChangeTried", "Turned"}
 

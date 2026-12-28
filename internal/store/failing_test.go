@@ -96,6 +96,10 @@ func (w *world) someOwed(t *testing.T) {
 		"UPDATE submissions SET sending_until = '9999-01-01 00:00:00' WHERE id = 's2'",
 		"UPDATE waitlist_entries SET confirm_owed = 1 WHERE id = 'chen'",
 		"UPDATE waitlist_entries SET sending_until = '9999-01-01 00:00:00' WHERE id = 'bea'",
+		"INSERT INTO steps (id, form_id, place, kind, target) VALUES ('zz-one', 'f1', 8, 'email', 'ada@example.com'), ('zz-two', 'f1', 9, 'slack', 'https://hooks.example/a')",
+		"INSERT INTO runs (id, submission_id, step_id, kind, place) VALUES ('zz-waits', 's0', 'zz-one', 'email', 8)",
+		"INSERT INTO runs (id, submission_id, step_id, kind, place, tries, claimed_until) VALUES ('zz-begun', 's1', 'zz-one', 'email', 8, 1, '9999-01-01 00:00:00')",
+		"INSERT INTO runs (id, submission_id, step_id, kind, place, state, why, tries) VALUES ('zz-failed', 's1', 'zz-two', 'slack', 9, 'failed', 'tries', 5)",
 	} {
 		if _, err := w.DB().Exec(one); err != nil {
 			t.Fatal(err)
@@ -159,8 +163,11 @@ func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 		"LetInSince":              func(w *world) (any, error) { return w.LetInSince(time.Time{}) },
 		"OldestWaiting":           func(w *world) (any, error) { return w.OldestWaiting("f1") },
 		"GoesIn":                  func(w *world) (any, error) { return w.GoesIn("h1", roomy()) },
-		"OwedMessages":            func(w *world) (any, error) { ids, _, err := w.OwedMessages(0); return ids, err },
 		"Claimed":                 func(w *world) (any, error) { return w.Claimed(time.Now()) },
+		"Steps":                   func(w *world) (any, error) { return w.Steps("f1") },
+		"Runs":                    func(w *world) (any, error) { return w.Runs("s1") },
+		"DueRuns":                 func(w *world) (any, error) { runs, _, err := w.DueRuns(time.Now(), 0); return runs, err },
+		"NextRun":                 func(w *world) (any, error) { at, _, err := w.NextRun(); return at, err },
 		"OwedEntries":             func(w *world) (any, error) { ids, _, err := w.OwedEntries(0); return ids, err },
 	}
 }
@@ -187,7 +194,6 @@ func methods() map[string]dbfail.Method[*world] {
 		"DeleteForm":         func(w *world) error { return w.DeleteForm("f1") },
 		"ClearShownHeld":     func(w *world) error { return third(w.ClearShownHeld(w.mark)) },
 		"ClearHeld":          func(w *world) error { return second(w.ClearHeld(HeldFilter{Forms: all}, 3)) },
-		"MarkNotified":       func(w *world) error { return w.MarkNotified("h1") },
 		"DeleteHeld":         func(w *world) error { return second(w.DeleteHeld([]string{"h0", "h1"}, all)) },
 		"PurgeHeldOlderThan": func(w *world) error { return second(w.PurgeHeldOlderThan(time.Now())) },
 		"MarkRead":           func(w *world) error { return w.MarkRead("s1") },
@@ -212,21 +218,32 @@ func methods() map[string]dbfail.Method[*world] {
 		"TakeEntry": func(w *world) error {
 			return second(w.TakeEntry(WaitlistEntry{ID: "new", WaitlistID: "w1", Email: "new@example.com"}, roomy()))
 		},
-		"HoldByHand":      func(w *world) error { return second(w.HoldByHand("s1", "ada", roomy())) },
-		"ReleaseHeld":     func(w *world) error { return second(w.ReleaseHeld([]string{"h0", "h1", "h2"}, roomy())) },
-		"ReleaseWaiting":  func(w *world) error { return second(w.ReleaseWaiting(roomy())) },
-		"TellCameIn":      func(w *world) error { return second(w.TellCameIn("f1", "", "someone", always, time.Now())) },
-		"DropWaiting":     func(w *world) error { return second(w.DropWaiting(time.Now().AddDate(0, 2, 0))) },
-		"DropHeld":        func(w *world) error { return second(w.DropHeld(time.Now().AddDate(0, 0, 15))) },
-		"MarkChatTold":    func(w *world) error { return w.MarkChatTold("s1") },
-		"ClaimMessage":    func(w *world) error { return third(w.ClaimMessage("s1", ByEmail, time.Now(), 2)) },
-		"ClaimEntry":      func(w *world) error { return third(w.ClaimEntry("chen", time.Now(), 2)) },
-		"SendFailed":      func(w *world) error { return second(w.SendFailed("s2", ByEmail)) },
-		"Unclaim":         func(w *world) error { return w.Unclaim("s2", ByEmail) },
-		"UnclaimEntry":    func(w *world) error { return w.UnclaimEntry("bea") },
-		"EntrySent":       func(w *world) error { return w.EntrySent("chen") },
-		"EntryFailed":     func(w *world) error { return second(w.EntryFailed("chen")) },
-		"OweEmail":        func(w *world) error { return w.OweEmail("s0") },
+		"HoldByHand":     func(w *world) error { return second(w.HoldByHand("s1", "ada", roomy())) },
+		"ReleaseHeld":    func(w *world) error { return second(w.ReleaseHeld([]string{"h0", "h1", "h2"}, roomy())) },
+		"ReleaseWaiting": func(w *world) error { return second(w.ReleaseWaiting(roomy())) },
+		"TellCameIn":     func(w *world) error { return second(w.TellCameIn("f1", "", "someone", always, time.Now())) },
+		"DropWaiting":    func(w *world) error { return second(w.DropWaiting(time.Now().AddDate(0, 2, 0))) },
+		"DropHeld":       func(w *world) error { return second(w.DropHeld(time.Now().AddDate(0, 0, 15))) },
+		"ClaimEntry":     func(w *world) error { return third(w.ClaimEntry("chen", time.Now(), 2)) },
+		"UnclaimEntry":   func(w *world) error { return w.UnclaimEntry("bea") },
+		"EntrySent":      func(w *world) error { return w.EntrySent("chen") },
+		"EntryFailed":    func(w *world) error { return second(w.EntryFailed("chen")) },
+		"AddStep": func(w *world) error {
+			return second(w.AddStep(Step{FormID: "f1", Kind: StepEmail, On: true, Target: "new@example.com"}))
+		},
+		"SaveStep": func(w *world) error {
+			return w.SaveStep(Step{ID: "zz-one", Kind: StepEmail, Target: "other@example.com"})
+		},
+		"MoveStep":   func(w *world) error { return w.MoveStep("zz-two", 1) },
+		"RemoveStep": func(w *world) error { return w.RemoveStep("zz-one") },
+		"ClaimRun":   func(w *world) error { _, _, _, err := w.ClaimRun("zz-waits", time.Now()); return err },
+		"RunDone":    func(w *world) error { return w.RunDone("zz-begun", "Sent", time.Now()) },
+		"RunFailed": func(w *world) error {
+			return w.RunFailed("zz-begun", "", "No answer", time.Now(), time.Now().Add(time.Minute))
+		},
+		"RunLeftOut":      func(w *world) error { return w.RunLeftOut("zz-begun", WhyPlan, "", time.Now()) },
+		"RunPutBack":      func(w *world) error { return w.RunPutBack("zz-begun", time.Time{}) },
+		"AgainRun":        func(w *world) error { return second(w.AgainRun("zz-failed", time.Now())) },
 		"OweConfirmation": func(w *world) error { return w.OweConfirmation("bea") },
 	}
 	out := map[string]dbfail.Method[*world]{

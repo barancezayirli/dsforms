@@ -44,6 +44,7 @@ var atTheFirstStep = []string{
 	// subscription.
 	"DELETE FROM changes WHERE organization_id = ?",
 	"DELETE FROM mail_due WHERE organization_id = ?",
+	"DELETE FROM steps_due WHERE organization_id = ?",
 	"DELETE FROM exceptions WHERE organization_id = ?",
 	"DELETE FROM to_look_at WHERE organization_id = ?",
 }

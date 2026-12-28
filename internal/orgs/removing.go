@@ -62,6 +62,14 @@ func (a *Orgs) Remove(id string) error {
 	return r.err
 }
 
+// Removing says whether the organization is being removed: what is under way in it is waited
+// for, and nothing more should be begun.
+func (a *Orgs) Removing(id string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.removing[id] != nil
+}
+
 // closeForGood returns once the database of an organization that is being removed is not open
 // and nobody is in it. Nobody new comes in meanwhile (take).
 func (a *Orgs) closeForGood(id string) {

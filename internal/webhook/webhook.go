@@ -2,6 +2,7 @@ package webhook
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -82,16 +83,21 @@ func (s *Sender) Send(form store.Form, sub store.Submission) error {
 // address that answered by sending us on with 302 or 303, so that nobody can
 // tell for sure that the message was taken.
 func (s *Sender) Try(form store.Form, sub store.Submission) (sentOn bool, err error) {
-	sentOn, err = s.try(form, sub)
+	sentOn, err = s.tryOnce(context.Background(), form, sub, "")
 	if err != nil && s.guarded {
-		// Whoever chose the address would learn from the reason what stands there.
-		log.Printf("webhook of form %s: %v (submission %s)", form.ID, err, sub.ID)
-		return false, errUntold
+		return false, s.log(form, sub, err)
 	}
 	return sentOn, err
 }
 
-func (s *Sender) try(form store.Form, sub store.Submission) (sentOn bool, err error) {
+// log writes why a guarded sender failed, and gives what may be told of it: whoever chose the
+// address would learn from the reason what stands there.
+func (s *Sender) log(form store.Form, sub store.Submission, err error) error {
+	log.Printf("webhook of form %s: %v (submission %s)", form.ID, err, sub.ID)
+	return errUntold
+}
+
+func (s *Sender) tryOnce(ctx context.Context, form store.Form, sub store.Submission, run string) (sentOn bool, err error) {
 	if form.WebhookURL == "" {
 		return false, nil
 	}
@@ -113,7 +119,18 @@ func (s *Sender) try(form store.Form, sub store.Submission) (sentOn bool, err er
 	// A copy, so that what is followed can differ from one form to the next.
 	client := *s.Client
 	client.CheckRedirect = follow(as != "generic", &sentOn)
-	resp, err := client.Post(form.WebhookURL, "application/json", bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, form.WebhookURL, bytes.NewReader(payload))
+	if err != nil {
+		return false, fmt.Errorf("send webhook: %s", reason(err))
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if run != "" {
+		req.Header.Set("Formward-Run", run)
+	}
+	resp, err := client.Do(req)
+	if errors.Is(err, reach.ErrRefused) {
+		return false, fmt.Errorf("send webhook: %w", reach.ErrRefused) // and nothing about what stands there
+	}
 	if err != nil {
 		return false, fmt.Errorf("send webhook: %s", reason(err))
 	}
@@ -121,14 +138,22 @@ func (s *Sender) try(form store.Form, sub store.Submission) (sentOn bool, err er
 
 	switch {
 	case resp.StatusCode == http.StatusMovedPermanently, resp.StatusCode == http.StatusFound, resp.StatusCode == http.StatusSeeOther:
-		return false, errors.New("send webhook: the address has moved; put the new one here")
+		return false, &statusError{resp.StatusCode, "send webhook: the address has moved; put the new one here"}
 	case resp.StatusCode >= 300:
 		// Not what it answered: an answer may repeat the address, written in
 		// any way.
-		return false, fmt.Errorf("send webhook: status %d", resp.StatusCode)
+		return false, &statusError{resp.StatusCode, fmt.Sprintf("send webhook: status %d", resp.StatusCode)}
 	}
 	return sentOn, nil
 }
+
+// statusError is an answer that did not take the message.
+type statusError struct {
+	code int
+	text string
+}
+
+func (e *statusError) Error() string { return e.text }
 
 // --- Generic payload ---
 

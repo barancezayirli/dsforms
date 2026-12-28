@@ -19,9 +19,25 @@ CREATE TABLE IF NOT EXISTS forms (
     -- Per-form spam sensitivity. 0 means inherit the instance default, not a
     -- literal threshold of zero, which would hold every submission.
     spam_threshold INTEGER NOT NULL DEFAULT 0,
+    -- 1 once the three settings above were made steps. Only that reads them; whoever saves
+    -- steps still writes them, for the version before (docs/upgrading.md).
+    steps_made     INTEGER NOT NULL DEFAULT 0,
     -- What waited and was let in, and who was told of it (came_in.go). Empty on an install.
     came_in        TEXT NOT NULL DEFAULT ''
 );
+
+-- What happens after a submit, from top to bottom (steps.go). kind has no CHECK, because
+-- a later version has more of them.
+CREATE TABLE IF NOT EXISTS steps (
+    id      TEXT PRIMARY KEY,
+    form_id TEXT NOT NULL REFERENCES forms(id) ON DELETE CASCADE,
+    place   INTEGER NOT NULL,
+    kind    TEXT NOT NULL,
+    is_on   INTEGER NOT NULL DEFAULT 1,
+    target  TEXT NOT NULL DEFAULT '',
+    fields  TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_steps_form_id ON steps(form_id, place);
 
 CREATE TABLE IF NOT EXISTS submissions (
     id             TEXT PRIMARY KEY,
@@ -58,6 +74,25 @@ CREATE TABLE IF NOT EXISTS submissions (
     chat_tries     INTEGER NOT NULL DEFAULT 0,
     chat_until     DATETIME NOT NULL DEFAULT ''
 );
+
+-- One step of one message (runs.go). It stays when its step is removed, so step_id refers
+-- to nothing.
+CREATE TABLE IF NOT EXISTS runs (
+    id            TEXT PRIMARY KEY,
+    submission_id TEXT NOT NULL REFERENCES submissions(id) ON DELETE CASCADE,
+    step_id       TEXT NOT NULL,
+    kind          TEXT NOT NULL,
+    place         INTEGER NOT NULL,
+    state         TEXT NOT NULL DEFAULT 'waits' CHECK(state IN ('waits','done','failed','left_out')),
+    why           TEXT NOT NULL DEFAULT '',
+    tries         INTEGER NOT NULL DEFAULT 0,
+    not_before    DATETIME NOT NULL DEFAULT '',
+    claimed_until DATETIME NOT NULL DEFAULT '',
+    said          TEXT NOT NULL DEFAULT '',
+    ended_at      DATETIME NOT NULL DEFAULT '',
+    UNIQUE(submission_id, step_id)
+);
+CREATE INDEX IF NOT EXISTS idx_runs_waiting ON runs(not_before) WHERE state = 'waits';
 
 CREATE INDEX IF NOT EXISTS idx_submissions_form_id ON submissions(form_id);
 CREATE INDEX IF NOT EXISTS idx_submissions_read ON submissions(read);
@@ -204,6 +239,7 @@ func runAlterMigrations(db *sql.DB) error {
 		"ALTER TABLE waitlist_entries ADD COLUMN sending_until DATETIME NOT NULL DEFAULT ''",
 		"ALTER TABLE forms ADD COLUMN came_in TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE waitlists ADD COLUMN came_in TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE forms ADD COLUMN steps_made INTEGER NOT NULL DEFAULT 0",
 	}
 	// Indexes over columns the ALTERs above may have just introduced. They
 	// cannot live in the schema constant: that runs before this function, so on
@@ -214,6 +250,7 @@ func runAlterMigrations(db *sql.DB) error {
 		// The oldest that wait, month by month (waiting_next.go).
 		"CREATE INDEX IF NOT EXISTS idx_submissions_waiting ON submissions(substr(waits_until, 1, 7), created_at) WHERE is_held = 2",
 		"CREATE INDEX IF NOT EXISTS idx_waitlist_entries_waiting ON waitlist_entries(substr(waits_until, 1, 7), created_at) WHERE waits_until <> ''",
+		"CREATE INDEX IF NOT EXISTS idx_waitlist_entries_owed ON waitlist_entries(confirm_owed) WHERE confirm_owed = 1",
 	}
 	return dbconn.Alter(db, alters, indexes)
 }
