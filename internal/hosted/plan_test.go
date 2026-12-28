@@ -205,8 +205,8 @@ func TestThePlansPageSaysWhatIsUsed(t *testing.T) { // ORG-AC17, ORG-R10, plan.u
 		t.Errorf("ORG-AC17 when the counts start again is said %d times, want once", n)
 	}
 	first := strings.Index(p.words, "Counts start again")
-	if first < strings.Index(p.words, thisMonth) || first > strings.Index(p.words, "Forms") {
-		t.Errorf("ORG-AC17 that the counts start again does not stand with the submissions, the only row it is so of: %s", p.words)
+	if first < strings.Index(p.words, "What you use") || first > strings.Index(p.words, thisMonth) {
+		t.Errorf("ORG-AC17 that the counts start again does not stand under the heading, before the first bar: %s", p.words)
 	}
 	p.hasNot(t, "ORG-AC17", `(?i)\binvites?\b`, `\bextra`, `waiting`, `left this month`, `\buntil\b`)
 	if !strings.Contains(p.body, `mailto:hello@forms.example?subject=Acme"`) {

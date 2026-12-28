@@ -221,7 +221,7 @@ func populatedPageDataAt(root string) map[string]any {
 		"plan.html": PlanData{PageData: shell, Name: "Acme", Plan: "Small", Has: "Small", Agreed: "You have 8 forms instead of 5.",
 			Near:  "1 submission left this month.",
 			Boxes: []map[string]any{{"Kind": "info", "Title": "2 messages are waiting", "Text": "t"}},
-			Rows:  []PlanRow{{Label: "Forms", Says: "6 of 5", Known: true, Percent: 100, Over: true, Note: "n"}, {Label: "Users", Says: "—"}},
+			Rows:  []PlanRow{{Label: "Forms", Says: "6 of 5", Known: true, Percent: 100, Over: true}, {Label: "Users", Says: "—"}},
 			Lines: []PlanLine{{Text: "8 forms", In: true, Agreed: true}, {Text: "Agents"}},
 			Mail:  "mailto:hello@forms.example", Whom: []Piece{{Text: "Ask "}, {Text: "ada@example.com", Strong: true}}},
 		"dashboard.html": dashboardData{PageData: shell, TotalForms: 1, TotalUnread: 3, TotalAll: 9,
