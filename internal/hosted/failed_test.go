@@ -197,6 +197,46 @@ func TestEachOwnerIsToldOnceOfAFailedMonth(t *testing.T) { // PAY-AC26, PAY-R12,
 	s.toldOwners("PAY-AC26 three days later", append(told, told...)...)
 }
 
+// TestAFailedPaymentIsToldOfWithNoEmailLeft: with all emails of the month used, and with a plan that has
+// none. Each owner has it once, and it is not counted.
+func TestAFailedPaymentIsToldOfWithNoEmailLeft(t *testing.T) { // PAY-AC22, PAY-AC26, PAY-R17
+	t.Parallel()
+	for title, card := range map[string]stripetest.Card{didNotGo: stripetest.Refused, "Confirm your payment": stripetest.Asks, "Your payment is disputed": stripetest.Disputed} {
+		for product, used := range map[string]int{"small": 40, "none": 0} {
+			t.Run(fmt.Sprintf("%s, with %d of %d used", title, used, used), func(t *testing.T) {
+				t.Parallel()
+				s := newShop(t, 1)
+				s.sells("none", "None", 900, "formward=plan place=4 forms=13 users=12 submissions=170 held_days=19 emails=0 agents=yes")
+				s.at(firstTry.AddDate(0, 0, -9))
+				r := s.opens()
+				r.catchesUp()
+				s.people()
+				customer, _ := s.buys(0, product)
+				s.paysWith(customer, card)
+				s.hears(r)
+				r.minute()
+				s.at(firstTry.Add(-30 * time.Minute)) // in the month that is counted
+				s.usedUp(0, used)
+				s.by(func(m *service.Main) error {
+					if _, ok, err := m.TakeEmail(s.ids[0]); err != nil || ok {
+						return errors.Join(err, fmt.Errorf("one more email may go: %v, so this tests nothing", ok))
+					}
+					return nil
+				})
+				s.at(firstTry.Add(5 * time.Minute))
+				s.hears(r)
+				r.minute()
+				s.goesOnTo(r, firstTry.Add(day))
+				told := slices.DeleteFunc(s.toOwners(), func(line string) bool { return !strings.HasSuffix(line, title) })
+				if want := toEach(title, "zz-ada", "zz-ben"); !slices.Equal(slices.Sorted(slices.Values(told)), slices.Sorted(slices.Values(want))) {
+					t.Errorf("PAY-AC22 the owners were told %q, want %q; all there is: %q", told, want, s.all())
+				}
+				s.countsEmails("PAY-AC22 after the emails about the payment", 0, used)
+			})
+		}
+	}
+}
+
 // TestTheEmailsAreOfTheOwnersOfThatDay: whoever became one since reads it on the pages, and has
 // no email, as with a limit. Whoever was made one again has had it.
 func TestTheEmailsAreOfTheOwnersOfThatDay(t *testing.T) { // PAY-AC26, design §2
