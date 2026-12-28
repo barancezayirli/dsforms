@@ -166,6 +166,20 @@ func (n *Net) Name(name string, answers ...string) {
 	n.names[plain(name)], n.asked[plain(name)] = all, 0
 }
 
+// Cards are the addresses of a computer as net.InterfaceAddrs gives them: each with the
+// length of the network it is in.
+func Cards(addresses ...string) []net.Addr {
+	var all []net.Addr
+	for _, a := range addresses {
+		ip, network, err := net.ParseCIDR(a)
+		if err != nil {
+			panic(err)
+		}
+		all = append(all, &net.IPNet{IP: ip, Mask: network.Mask})
+	}
+	return all
+}
+
 // Land has every connection end at this address, whatever address was asked for.
 func (n *Net) Land(address string) {
 	n.mu.Lock()

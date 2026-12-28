@@ -2,16 +2,14 @@ package webhook
 
 import (
 	"bytes"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
-	"net"
 	"net/http"
-	"syscall"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/reach"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -21,23 +19,20 @@ type Sender struct {
 	guarded bool // see NewGuardedSender
 }
 
-// limit is how long one webhook has, from the lookup of its name to the answer.
-const limit = 5 * time.Second
-
-// NewSender creates a Sender with a 5-second timeout.
+// NewSender creates an install's Sender, whose webhook may lead into the home network. It has
+// 5 seconds for a message.
 func NewSender() *Sender {
-	return &Sender{
-		Client: &http.Client{Timeout: limit, Transport: transport()},
-	}
+	return &Sender{Client: reach.Client(reach.Guard{Open: true})}
 }
 
-// transport is a copy of the default one that keeps no connection: on a kept one,
-// net/http writes what the other side sends unasked to the log, in its words.
-func transport() *http.Transport {
-	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.DisableKeepAlives = true
-	return t
+// NewGuardedSender creates a Sender that connects only to what g lets through. It gives
+// one sentence for whatever went wrong, and writes to the log what it was.
+func NewGuardedSender(g reach.Guard) *Sender {
+	return &Sender{Client: reach.Client(g), guarded: true}
 }
+
+// errUntold is all that the guarded sender says of a failure.
+var errUntold = errors.New("the message could not be delivered to this address")
 
 var errCircles = errors.New("it was passed on to another address too many times")
 
@@ -67,30 +62,13 @@ func follow(chat bool, sentOn *bool) func(*http.Request, []*http.Request) error 
 	}
 }
 
-// reason says why a request failed in words of our own. A chat address works
-// like a password, and the errors of net/http repeat it, its server and where it
-// leads to, so none of their words are passed on.
+// reason says why a request failed in words of our own, those of every call to an address
+// that somebody typed.
 func reason(err error) string {
-	var dns *net.DNSError
-	var cert *tls.CertificateVerificationError
-	var timed interface{ Timeout() bool }
-	switch {
-	case errors.Is(err, errRefused):
-		return errRefused.Error()
-	case errors.Is(err, errUnread):
-		return errUnread.Error()
-	case errors.Is(err, errCircles):
+	if errors.Is(err, errCircles) {
 		return errCircles.Error()
-	case errors.As(err, &timed) && timed.Timeout():
-		return "it did not answer in time"
-	case errors.Is(err, syscall.ECONNREFUSED):
-		return "connection refused"
-	case errors.As(err, &dns):
-		return "the server's name was not found"
-	case errors.As(err, &cert):
-		return "its certificate is not trusted"
 	}
-	return "the address could not be reached"
+	return reach.Reason(err)
 }
 
 // Send dispatches a webhook for the given form and submission.
