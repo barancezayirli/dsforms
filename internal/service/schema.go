@@ -301,7 +301,6 @@ CREATE TABLE IF NOT EXISTS watched_purchases (
     wish            TEXT NOT NULL CHECK (wish <> ''),
     chosen          TEXT NOT NULL, -- the change as it was chosen
     chosen_at       INTEGER NOT NULL,
-    superseded      INTEGER NOT NULL DEFAULT 0, -- something else was chosen since
     due             INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (organization_id, wish)
 );

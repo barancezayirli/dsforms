@@ -151,6 +151,10 @@ func keeping(t terms, has, before []pay.Price) []pay.Price {
 	return want
 }
 
+// newer is the one way in which it is told which of two is newer: by when each was chosen,
+// however late it reached Stripe.
+func newer(asked, than time.Time) bool { return asked.After(than) }
+
 // sameNote says whether two notes for the 1st say the same: nil is none, and empty is an end.
 func sameNote(a, b []pay.Price) bool { return (a == nil) == (b == nil) && samePrices(a, b) }
 

@@ -61,8 +61,9 @@ var credentialTables = []string{
 // serviceTables are the further tables of the main database of the hosted service that a
 // copy of it is stripped of: each holds, or stands for, something that lets somebody in or
 // does something for them. Every table of that database is in a list of the tests, so a new
-// one that is in neither is noticed.
-var serviceTables = []string{"email_links", "invites", "oauth_looks", "notice_addresses", "stripe_news", "checkouts", "changes"}
+// one that is in neither is noticed. A purchase that is looked for is in none: it is looked for an
+// hour at most, and out of a copy what Stripe has is asked anew.
+var serviceTables = []string{"email_links", "invites", "oauth_looks", "notice_addresses", "stripe_news", "checkouts", "changes", "watched_purchases"}
 
 // keptRows are those of serviceTables whose rows stay, without the link that works: the
 // yes of an address is kept, and no copy can say one.

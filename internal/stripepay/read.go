@@ -355,13 +355,12 @@ func (c *Client) subscription(ctx context.Context, id string) (_ pay.Subscriptio
 	for _, one := range out.Prices {
 		have[one.ID] = one
 	}
-	// Stripe says when a schedule was made, not when it was edited: an old one that was edited by
-	// hand counts from its first day.
 	if k := s.Schedule; k != nil && k.Status == stripe.SubscriptionScheduleStatusActive {
-		out.NotedSince = moment(k.Created)
+		out.NotedAsked = askedAt(k.Metadata, metaAsked, moment(k.Created))
 	}
-	if at := moment(s.CanceledAt); s.CancelAt != 0 && at.After(out.NotedSince) {
-		out.NotedSince = at
+	// An end without a schedule that notes one is on the subscription itself.
+	if k := s.Schedule; s.CancelAt != 0 && (k == nil || k.EndBehavior != stripe.SubscriptionScheduleEndBehaviorCancel) {
+		out.NotedAsked = askedAt(s.Metadata, metaEnded, moment(s.CanceledAt))
 	}
 	next, at := noted(s)
 	for _, id := range next {
@@ -548,6 +547,11 @@ func (c *Client) payment(ctx context.Context, have known, i *stripe.Invoice) (pa
 		Sum: pay.Money{Amount: i.AmountPaid, Currency: string(i.Currency)}, PaidBack: pay.Money{Currency: string(i.Currency)}}
 	if p.Change {
 		p.Wish = mark(i)
+		var metadata map[string]string
+		if i.Parent != nil && i.Parent.SubscriptionDetails != nil {
+			metadata = i.Parent.SubscriptionDetails.Metadata
+		}
+		p.Asked = askedAt(metadata, metaAsked, moment(i.Created))
 	}
 	if i.StatusTransitions != nil {
 		p.At = moment(i.StatusTransitions.PaidAt)

@@ -367,7 +367,7 @@ var ofNobody = map[string]string{
 	"terms_accepted":        "version accepted_at",
 	"to_look_at":            "organization_id since change",
 	"usage":                 "organization_id month accepted held",
-	"watched_purchases":     "organization_id wish chosen chosen_at superseded due",
+	"watched_purchases":     "organization_id wish chosen chosen_at due",
 	"users":                 "password is_default_password created_at waits",
 }
 

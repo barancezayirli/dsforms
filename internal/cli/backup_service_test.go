@@ -142,7 +142,7 @@ func (o *offices) friend(name string) access.User {
 // the two: does anything in it let somebody in, or do something for them?
 var (
 	inACopy = strings.Fields("users terms_accepted plans organizations members leavers former_emails addresses exceptions usage rounds to_look_at mail_due limit_emails notice_addresses extras subscription_extras emails_used exports stripe_mistakes subscriptions deleted_organizations second_subscriptions stripe_warnings changes missing_payments payment_emails stopped_extras")
-	inNone  = strings.Fields("sessions api_tokens oauth_clients oauth_auth_codes oauth_grants oauth_refresh_tokens oauth_looks email_links invites stripe_news checkouts")
+	inNone  = strings.Fields("sessions api_tokens oauth_clients oauth_auth_codes oauth_grants oauth_refresh_tokens oauth_looks email_links invites stripe_news checkouts watched_purchases")
 )
 
 // TestNothingInACopyLetsAnybodyIn: no session, token, connected app, link of an email or invite
@@ -220,6 +220,8 @@ func TestNothingInACopyLetsAnybodyIn(t *testing.T) { // ORG-AC31, ORG-R19
 	o.must(o.KeepPaidChange(o.box, service.PaidChange{Key: "zz-change", Kind: service.ChangeLess, Plan: "zz-plan", After: []pay.Price{}, Turn: then}))
 	// So does an extra that an owner stopped: it does not go on by a restore.
 	o.must(o.KeepStoppedExtras(o.box, []string{"prod_zz"}))
+	// A purchase that is looked for is not: after a restore Stripe is asked what there is.
+	o.must(o.Watch(o.box, service.PaidChange{Key: "zz-wish", Kind: service.ChangeMore, Turn: then}))
 	o.must(o.NoteDeleted("org-gone"))
 	// And so is what is still to be paid back, and what whoever runs the service knows.
 	o.must(o.NoteSecond(service.Second{Subscription: "sub_zz", Customer: "cus_zz", Organization: o.box}))

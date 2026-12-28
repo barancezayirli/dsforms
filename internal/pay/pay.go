@@ -189,9 +189,9 @@ type Subscription struct {
 	EndedAt      time.Time // zero while it is there
 	Next         []Price   // what counts from NextAt on, nil where nothing else is noted
 	NextAt       time.Time
-	// NotedSince is when the newest of what is noted was begun, as far as Stripe says: zero for
-	// nothing.
-	NotedSince time.Time
+	// NotedAsked is when what is noted was chosen, as AskedAt gave it with the request that noted
+	// it, and else when Stripe says it was begun: zero for nothing.
+	NotedAsked time.Time
 	Waiting    *Waiting // a change that the bank wants confirmed
 	Open       *Invoice // one that is to be paid, and is none of Waiting
 	Card       Card
@@ -245,6 +245,9 @@ type Payment struct {
 	WentBack time.Time
 	// Wish is of a change: the wish that Change was asked with.
 	Wish string
+	// Asked is of a change: when it was chosen, as AskedAt gave it, and else when its invoice was
+	// made.
+	Asked time.Time
 	// Disputed says that the bank has taken the money back until it is decided, and DisputedAt
 	// since when. One that is won is as if nothing had been.
 	Disputed   bool

@@ -329,7 +329,6 @@ func writing() map[string]dbfail.Method[*filled] {
 		"Watch": func(f *filled) error {
 			return f.Watch(f.id, service.PaidChange{Key: "key-2", Kind: service.ChangeMore, Turn: noon})
 		},
-		"ChosenSince":    func(f *filled) error { return f.ChosenSince(f.id, "key-2") },
 		"LookedFor":      func(f *filled) error { return f.LookedFor(f.id, "key-1", noon) },
 		"WatchOver":      func(f *filled) error { return f.WatchOver(f.id, "key-1") },
 		"PaidChangeOver": func(f *filled) error { return f.PaidChangeOver(f.id, "key-1") },

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/pay"
@@ -24,6 +25,11 @@ const (
 	// metaChange is the key of a change, whole. Stripe has it on the subscription once the
 	// change went through, and each invoice keeps it as it was then.
 	metaChange = "change"
+	// metaAsked is when what a request buys or notes was chosen (pay.AskedAt), on the
+	// subscription for a purchase and on the schedule for a note. metaEnded is the same of an
+	// end that is noted on the subscription itself.
+	metaAsked = "asked"
+	metaEnded = "ended"
 
 	// A payment page lasts a day at most where no end is given, and half an hour at least
 	// where one is. A minute is for a clock that isn't quite Stripe's.
@@ -33,6 +39,23 @@ const (
 
 // keyed gives a request the key it is asked with.
 func keyed(p *stripe.Params, key string) { p.IdempotencyKey = stripe.String(key) }
+
+// asked is when the choice was made that ctx is of, in the words of the metadata.
+func (c *Client) asked(ctx context.Context) string {
+	at := pay.Asked(ctx)
+	if at.IsZero() {
+		at = c.now()
+	}
+	return strconv.FormatInt(at.UnixNano(), 10)
+}
+
+// askedAt reads what asked wrote, and gives otherwise where it isn't there.
+func askedAt(metadata map[string]string, key string, otherwise time.Time) time.Time {
+	if n, err := strconv.ParseInt(metadata[key], 10, 64); err == nil {
+		return time.Unix(0, n).UTC()
+	}
+	return otherwise
+}
 
 // priceIDs are the ids of the prices that count now.
 func priceIDs(s *stripe.Subscription) (out []string) {
@@ -332,6 +355,7 @@ func (c *Client) Change(ctx context.Context, wish, subscription string, prices [
 				params.Items = append(params.Items, item)
 			}
 			params.AddMetadata(metaChange, wish)
+			params.AddMetadata(metaAsked, c.asked(ctx))
 			keyed(&params.Params, key)
 			err = inTurn(ctx, func() error {
 				made, err = c.sc.V1Subscriptions.Update(ctx, s.ID, params)

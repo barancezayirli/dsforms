@@ -66,13 +66,6 @@ func (c *Client) replace(ctx context.Context, s *stripe.Subscription, want next,
 			return err
 		}
 	}
-	// Stripe says when a schedule was made and not when it was changed. So one from before the last
-	// purchase is made anew: what is noted from then on counts as noted after it (NotedSince).
-	if k, i := s.Schedule, s.LatestInvoice; k != nil && want.prices != nil && i != nil && i.Status == stripe.InvoiceStatusPaid && mark(i) != "" && k.Created <= i.Created {
-		if err := c.release(ctx, s); err != nil {
-			return err
-		}
-	}
 	k := s.Schedule
 	endsThen := s.CancelAt != 0 && s.CancelAt == until.Unix()
 	note, _ := noted(s)
@@ -89,7 +82,13 @@ func (c *Client) replace(ctx context.Context, s *stripe.Subscription, want next,
 	case k == nil:
 		// An end that somebody noted by hand for a later month doesn't end this one.
 		if want.end || s.CancelAt != 0 {
-			_, err := c.sc.V1Subscriptions.Update(ctx, s.ID, &stripe.SubscriptionUpdateParams{CancelAtPeriodEnd: stripe.Bool(want.end)})
+			params := &stripe.SubscriptionUpdateParams{CancelAtPeriodEnd: stripe.Bool(want.end)}
+			ended := ""
+			if want.end {
+				ended = c.asked(ctx)
+			}
+			params.AddMetadata(metaEnded, ended)
+			_, err := c.sc.V1Subscriptions.Update(ctx, s.ID, params)
 			if err != nil {
 				return err
 			}
@@ -136,6 +135,7 @@ func (c *Client) replace(ctx context.Context, s *stripe.Subscription, want next,
 		}
 		params.Phases = append(params.Phases, then)
 	}
+	params.AddMetadata(metaAsked, c.asked(ctx))
 	if key != "" {
 		keyed(&params.Params, key+"/phases")
 	}

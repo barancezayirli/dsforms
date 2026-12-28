@@ -324,7 +324,7 @@ func (b *Background) boughtBesideACopy(organization string, kept pay.Standing, s
 	}
 	turn := kept.PaidUntil.Truncate(time.Second)
 	then := service.PaidChange{Held: kept.Prices, Before: append([]pay.Price{}, kept.Next...), Turn: turn, Until: turn}
-	paid, is := boughtSince(sub, then)
+	paid, is := boughtSince(sub, then, time.Time{})
 	if !is || !b.now().Before(turn) {
 		return nil
 	}

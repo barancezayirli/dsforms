@@ -208,7 +208,12 @@ func (o *Organization) buy(ctx context.Context, w http.ResponseWriter, r *http.R
 		o.notWritten(w, r, err)
 		return
 	}
-	result, unsure := o.till().Change(ctx, change.Key, t.standing.Subscription, pay.IDs(change.Prices), at)
+	chosen, _, _, err := o.Main.ChangeTried(o.ID, change.Key)
+	if err != nil {
+		o.notWritten(w, r, err)
+		return
+	}
+	result, unsure := o.till().Change(pay.AskedAt(ctx, chosen), change.Key, t.standing.Subscription, pay.IDs(change.Prices), at)
 	if unsure != nil {
 		log.Printf("organization %s: something bigger: %v", o.ID, unsure)
 	}
