@@ -19,10 +19,12 @@ import (
 
 // onThePages is an owner who chose something on April 3. The bank had disputed the change of March 27
 // that came before it, and takes that money back on April 6, while Stripe takes no change. While a
-// payment is disputed the pages take an end alone, so what else was chosen is noted at Stripe.
+// payment is disputed the pages take an end alone, so what else was chosen is noted at Stripe, as a page
+// leaves it there. Whoever has nothing disputed chooses it on our page.
 type onThePages struct {
 	came, to string                  // what they came with, and what March 27 made of it
 	chooses  func(b *buyer, x ready) // on April 3
+	onPage   func(b *buyer)          // the same with nothing disputed, nil where that is no other press
 	may      string                  // what May is for then
 	presses  map[string]pressed      // on April 6
 }
@@ -68,11 +70,11 @@ var mendings = map[string]onThePages{
 		"to stop Email": by(theyStopMail, theEnd), "to cancel": by(theyCancel, theEnd), "to keep the plan": by(theyKeep, "small mail"),
 		"Big": fromAnOldPage("big", theEnd),
 	}},
-	"that Email stops": {came: "small mail", to: "big mail", chooses: func(b *buyer, x ready) { b.t.Helper(); x.notes(without(b, "mail")) }, may: "small", presses: map[string]pressed{
+	"that Email stops": {came: "small mail", to: "big mail", chooses: func(b *buyer, x ready) { b.t.Helper(); x.notes(without(b, "mail")) }, onPage: theyStopMail, may: "small", presses: map[string]pressed{
 		"to stop Email": by(theyStopMail, "small"), "to keep Email": by(theyKeepMail, "small mail"), "to cancel": by(theyCancel, theEnd),
 		"Big": fromAnOldPage("big", "small"),
 	}},
-	"a smaller plan": {came: "big", to: "big mail", chooses: func(b *buyer, x ready) { b.t.Helper(); x.notes(append(without(b, "big"), "small")) }, may: "small", presses: map[string]pressed{
+	"a smaller plan": {came: "big", to: "big mail", chooses: func(b *buyer, x ready) { b.t.Helper(); x.notes(append(without(b, "big"), "small")) }, onPage: func(b *buyer) { b.t.Helper(); b.chooses(ada, "small") }, may: "small", presses: map[string]pressed{
 		"to keep the plan": by(theyKeep, "big"), "to cancel": by(theyCancel, theEnd), "Small": fromAnOldPage("small", "small"),
 	}},
 }
@@ -118,7 +120,11 @@ func (w onThePages) plays(t *testing.T, fails string, press *pressed, then func(
 			b.lastsUntilDone()
 		}
 		b.itIs(aprilThe(3, 12, 0))
-		w.chooses(b, x)
+		if goesBack || w.onPage == nil {
+			w.chooses(b, x)
+		} else {
+			w.onPage(b)
+		}
 		b.hearsAll()
 		b.lastsUntilDone()
 		b.itIs(aprilThe(6, 12, 0))
@@ -269,11 +275,23 @@ func (w aWish) lastsOver(where string, killedAfter int, off bool) func(t *testin
 	}
 }
 
-// cameOnTime fails unless what was chosen has held from May 1 on, and May and June are paid for that. Of
-// May less may be kept where Stripe had put the change back and its lines were still there as the month
-// turned: that makes it cheaper, which is borne and never charged later.
+// cameOnTime fails unless what was chosen has held from May 1 on, and May and June are paid for that. Where
+// Stripe had put the change back and its lines were still there as the month turned, they are borne and
+// never charged later: they are worth what the change cost for April, which went back on the card already.
+// May is less by that, and June by what is more than May, and no month after it. Of a
+// plan that ended it stays on the balance. With Email stopped these
+// are the sums: 3300 less 1100 is 2200, May and June should cost 1100 each, so that neither takes anything,
+// and the 700 that Stripe has on May's bill for Email go to the balance, as they would on a right bill.
 func (x ready) cameOnTime(r *running, what string, w aWish) {
 	x.t.Helper()
+	month := costOf(w.may)
+	borne := x.leftOnMay()
+	if whole := costOf(w.to) - costOf(w.came); borne != 0 && borne != whole {
+		x.t.Errorf("T27 K2 %s %d is borne, want nothing or %d: what the change cost for April, and never more", what, borne, whole)
+	}
+	may := max(0, month-borne)
+	june := max(0, month-max(0, borne-month))
+	july := max(0, month-max(0, borne-2*month))
 	for _, to := range []time.Time{mayBegins.AddDate(0, 0, 2).Add(12 * time.Hour), mayBegins.AddDate(0, 0, 9).Add(12 * time.Hour), mayBegins.AddDate(0, 1, 1).Add(12 * time.Hour)} {
 		if to.After(x.now()) {
 			x.leapsTo(r, to)
@@ -291,13 +309,46 @@ func (x ready) cameOnTime(r *running, what string, w aWish) {
 		if got, _ := x.paidFor(aprilBegins, mayBegins); got != costOf(w.came) {
 			x.t.Errorf("PAY-R13 %s %d is kept for April, want %d", on, got, costOf(w.came))
 		}
-		if got, _ := x.paidFor(mayBegins, mayBegins.AddDate(0, 1, 0)); got > costOf(w.may) {
-			x.t.Errorf("PAY-AC14 %s %d is kept for May, want %d at most", on, got, costOf(w.may))
+		if got, _ := x.paidFor(mayBegins, juneBegins); got != may {
+			x.t.Errorf("PAY-AC14 %s %d is kept for May, want %d of %d, with %d borne", on, got, may, month, borne)
 		}
 	}
-	if got, _ := x.paidFor(mayBegins.AddDate(0, 1, 0), mayBegins.AddDate(0, 2, 0)); got != costOf(w.may) {
-		x.t.Errorf("PAY-AC14 %s %d is kept for June, want %d", what, got, costOf(w.may))
+	julyBegins := juneBegins.AddDate(0, 1, 0)
+	if got, _ := x.paidFor(juneBegins, julyBegins); got != june {
+		x.t.Errorf("PAY-AC14 %s %d is kept for June, want %d of %d, with %d borne", what, got, june, month, borne)
 	}
+	if borne == 0 {
+		return
+	}
+	x.leapsTo(r, julyBegins.AddDate(0, 0, 1).Add(12*time.Hour))
+	r.minute()
+	if got, _ := x.paidFor(julyBegins, julyBegins.AddDate(0, 1, 0)); got != july {
+		x.t.Errorf("PAY-AC14 %s %d is kept for July, want %d of %d, with %d borne", what, got, july, month, borne)
+	}
+	rest := max(0, borne-3*month) // of a plan that ended there is no bill that could take it
+	if left := fmt.Sprint(x.stripe.Does("GET", "customers/"+x.customer)["balance"]); left != fmt.Sprint(-rest) {
+		x.t.Errorf("PAY-AC14 %s in July the balance is %s, want %d", what, left, -rest)
+	}
+}
+
+// leftOnMay is what the lines of a change that was put back take off the bill of May: those for days before
+// it begins.
+func (x ready) leftOnMay() (cents int) {
+	x.t.Helper()
+	rows, _ := x.stripe.Does("GET", "invoices", "customer", x.customer, "limit", "100")["data"].([]any)
+	for _, one := range rows {
+		bill := one.(map[string]any)
+		if at := time.Unix(int64(bill["created"].(float64)), 0); at.Before(mayBegins) || !at.Before(mayBegins.AddDate(0, 0, 1)) {
+			continue
+		}
+		for _, l := range bill["lines"].(map[string]any)["data"].([]any) {
+			line := l.(map[string]any)
+			if from := line["period"].(map[string]any)["start"].(float64); time.Unix(int64(from), 0).Before(mayBegins) {
+				cents -= int(line["amount"].(float64))
+			}
+		}
+	}
+	return cents
 }
 
 // overThe1st are the ways in which Stripe fails for so long: after it has put the change back and dropped

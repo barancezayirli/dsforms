@@ -32,9 +32,11 @@ Built on phase-3/T27-build, with T27-mend, feature/phase-3 and T26-build merged 
 - Every way to a page of Stripe asks again who is there.
 
 ## Red on this branch (K)
-- `turn_waits_test.go:180`, a choice noted by a schedule (8 runs): the made-up Stripe tells of no schedule
-  change, so the run with nothing gone back never sees it. All pass where it tells one.
-- `turn_waits_test.go:321,329,353`, "Email stopped": the lines `PutBack` left (-2200) are worth more than May
-  should cost (1100), so June takes nothing: borne. May's 700 of Email goes back, as with a right invoice.
+- `turn_waits_test.go:180` was the test's: the control had its choice noted at Stripe, past our page. It
+  presses our page now, which knows its own choice.
+- "Email stopped" was the test's: the lines `PutBack` left are 2200, May and June are 1100 each. Every cell
+  has its exact sums now, July and the balance too.
+- Red, one decision: killed between the two lines that `PutBack` deletes, and off until May, 3300 are lost.
+  `TestAWishKeepsItsDateThoughNothingRunsUntilMay`, "cancelled" and "Email stopped", after request 29.
 - Seen under a load above 70, pass alone: `TestKilledAtEachStepOfAMonthThatFails`, `TestAPlaceLost...`,
   `TestAWrongPasswordIsCounted...`, `TestTheQuestionSaysWhatIsLeftInOneSentence`.
