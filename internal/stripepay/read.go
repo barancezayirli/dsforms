@@ -245,6 +245,7 @@ func (c *Client) charged(ctx context.Context, i *stripe.Invoice) (ids, left []st
 	if err != nil {
 		return nil, nil, 0, time.Time{}, time.Time{}, err
 	}
+	held := lastCredits{}
 	for _, line := range lines {
 		if month && carried(line) {
 			continue
@@ -254,7 +255,7 @@ func (c *Client) charged(ctx context.Context, i *stripe.Invoice) (ids, left []st
 			price = line.Pricing.PriceDetails.Price.ID
 		}
 		if line.Amount < 0 && price != "" {
-			left = append(left, price)
+			held.add(line, price)
 		}
 		if line.Amount <= 0 {
 			continue
@@ -281,7 +282,47 @@ func (c *Client) charged(ctx context.Context, i *stripe.Invoice) (ids, left []st
 	for _, off := range i.TotalDiscountAmounts {
 		sum -= off.Amount
 	}
-	return ids, left, max(sum, 0), from, until, nil
+	return ids, held.prices(), max(sum, 0), from, until, nil
+}
+
+// lastCredits are, of the lines that credit something, the last of each item of a subscription:
+// what was there right before. A change that reaches Stripe with a moment of before the one that
+// is there credits each that was there since that moment, the earlier ones for the days up to
+// the next (tried at the test account on 2026-12-28): the last is that whose days begin last,
+// and of two that begin together the one listed later.
+type lastCredits []struct {
+	item, price string
+	from        int64
+}
+
+func (held *lastCredits) add(line *stripe.InvoiceLineItem, price string) {
+	// A line that names no item goes by its price, so that none takes the place of another.
+	item, from := price, int64(0)
+	if of := line.Parent; of != nil && of.SubscriptionItemDetails != nil && of.SubscriptionItemDetails.SubscriptionItem != "" {
+		item = of.SubscriptionItemDetails.SubscriptionItem
+	}
+	if line.Period != nil {
+		from = line.Period.Start
+	}
+	for n, one := range *held {
+		if one.item == item {
+			if from >= one.from {
+				(*held)[n].price, (*held)[n].from = price, from
+			}
+			return
+		}
+	}
+	*held = append(*held, struct {
+		item, price string
+		from        int64
+	}{item, price, from})
+}
+
+func (held lastCredits) prices() (out []string) {
+	for _, one := range held {
+		out = append(out, one.price)
+	}
+	return out
 }
 
 // ourCarried is what lines of our own putting back added to this month: prorations from the
