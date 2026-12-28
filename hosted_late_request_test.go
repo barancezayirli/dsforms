@@ -124,15 +124,17 @@ func (b *aBuyer) staysNewer(had []int64) {
 	}
 	b.took(theFirst(13, 0), b.buys.april)
 	b.agrees("PAY-AC13 on the 1st", b.owner())
-	// What is left on the balance is what the hour between the two costs at most: nobody pays for Huge twice, and nobody
-	// has a month of it for nothing.
+	// What is left on the balance is what the hour between the two costs at most, and the few cents more that the way back
+	// from the day of the older one costs (tried on 2026-12-28): nobody pays for Huge twice, and nobody has a month of it
+	// for nothing.
+	const anHour = (99000-1100)/(31*24) + 1
 	took := b.byCard()
 	took = took[:len(took)-len(had)]
 	if b.buys.april == 0 {
 		if len(took) > 0 {
 			b.t.Errorf("PAY-R8 nothing is left to pay for, and the bank took %v in April", took)
 		}
-	} else if len(took) != 1 || took[0] < b.buys.april-200 || took[0] > b.buys.april+10 {
+	} else if len(took) != 1 || took[0] < b.buys.april-anHour || took[0] > b.buys.april+10 {
 		b.t.Errorf("PAY-R8 the bank took %v in April, want %d but for the cents of an hour", took, b.buys.april)
 	}
 	b.nothingIsPaidBack()
