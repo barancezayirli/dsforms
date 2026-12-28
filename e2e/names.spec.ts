@@ -192,7 +192,7 @@ async function look(page: Page, name: string, part?: Locator, { asks = true } = 
     // Cut or not, all of it is there for who hears it, and for who points at it.
     const has = await yes.evaluate((b) => ({
       name: b.getAttribute('aria-label') ?? b.textContent!,
-      title: b.title,
+      title: (b as HTMLElement).title,
       cut: [b, ...b.querySelectorAll('*')].some((el) => getComputedStyle(el).textOverflow === 'ellipsis' && el.scrollWidth > el.clientWidth + 1),
     }));
     const plain = (text: string) => withoutMarks(text).replace(/\s+/g, ' ').trim();
