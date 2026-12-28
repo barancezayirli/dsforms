@@ -436,6 +436,7 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/hosted/background.go tellWaiting":     beside,
 		"internal/hosted/plan_mail.go tellLater":        beside,
 		"internal/hosted/background.go lookAtChange":    "by the id of the organization, and of a panic its type (failures)",
+		"internal/hosted/put_off.go dropPutOff":         "by the id of the organization, and of a panic its type (failures)",
 		"internal/hosted/export.go make":                "by the id of the organization, and of a panic its type",
 		"internal/hosted/plan_mail.go SendNotification": "what the data could not do, by the id of the organization; why it was not sent is given back, and goes to deliveries",
 		"internal/hosted/plan_mail.go SendLetter":       "what the data could not do, by the id of the organization; why it was not sent is given back",

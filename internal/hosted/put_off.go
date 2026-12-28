@@ -45,7 +45,9 @@ func (b *Background) dropPutOff(ctx context.Context, now time.Time, found compar
 			err = b.dropWaiting(ctx, now, id, sum)
 		}
 		if err != nil && ctx.Err() == nil {
-			log.Printf("night: organization %s: %v", id, err)
+			var f failures // a panic here too is said by its type
+			f.add("", err)
+			log.Printf("night: organization %s: %v", id, f.err())
 		}
 	}
 	b.countHeld(now, !found.listed, found.notes)
