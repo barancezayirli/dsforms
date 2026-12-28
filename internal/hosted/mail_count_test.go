@@ -277,13 +277,13 @@ func TestWhereNobodyMayBeToldNoEmailIsCounted(t *testing.T) { // PAY-R17, design
 	t.Parallel()
 	byTheClock(t, 1, func(t *testing.T, f *folder) {
 		f.hasEmails(0, 50)
-		f.sql(0, "UPDATE forms SET email_to = 'zz-stranger@elsewhere.example'")
+		f.sql(0, support.EmailTo("", "zz-stranger@elsewhere.example"))
 		r := f.starts(setup{})
 		r.writesIn(0, "zz-new")
 		support.Passes(time.Minute)
 		f.countsEmails("PAY-R17 of a message to a stranger", 0, 0)
 
-		f.sql(0, "UPDATE forms SET email_to = ''")
+		f.sql(0, support.NoEmail)
 		r.writesIn(0, "zz-newer")
 		support.Passes(time.Minute)
 		f.countsEmails("PAY-R17 of a message to nobody", 0, 0)
@@ -346,7 +346,7 @@ func TestAnEmailCountsInTheMonthInWhichItGoesOut(t *testing.T) { // PAY-AC18, PA
 func TestWhicheverQuestionFailsAnEmailGoesOnce(t *testing.T) { // PAY-AC18, design E16
 	t.Parallel()
 	of := newFolder(t, 1)
-	of.sql(0, "UPDATE forms SET webhook_url = ''") // the email alone
+	of.sql(0, support.NoChat) // the email alone
 	of.hasEmails(0, 5)
 	const atOnce = 8 // questions, side by side
 	var refused atomic.Int32
@@ -390,7 +390,7 @@ func TestKilledBetweenCountingAndSending(t *testing.T) { // PAY-AC18, PAY-AC19, 
 	t.Parallel()
 	const has, people = 3, 4
 	f := newFolder(t, 1)
-	f.sql(0, "UPDATE forms SET webhook_url = ''") // one notice at a time, so that it is known which
+	f.sql(0, support.NoChat) // one notice at a time, so that it is known which
 	f.hasEmails(0, has)
 	f.writes(0, people)
 	f.due(f.now(), 0)

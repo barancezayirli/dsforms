@@ -524,7 +524,7 @@ func TestTheFormsWriteToThemNoMore(t *testing.T) { // PAY-AC39, ORG-D15
 	h.tells(h.box, "At Boxworks", h.mia.Username)
 	h.in(h.acme, func(s *store.Store) {
 		for id, to := range map[string]string{"form-of-before": before, "f1": "Mia <MIA@people.example>"} { // f1 has a chat too
-			if _, err := s.DB().Exec("UPDATE forms SET email_to = ? WHERE id = ?", to, id); err != nil {
+			if _, err := s.DB().Exec(support.EmailTo("id = '"+id+"'", to)); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -571,7 +571,7 @@ func (h *hosted) tellsAt(id, name, address string) {
 	h.t.Helper()
 	h.tells(id, name, "")
 	h.in(id, func(s *store.Store) {
-		if _, err := s.DB().Exec("UPDATE forms SET email_to = ? WHERE name = ?", address, name); err != nil {
+		if _, err := s.DB().Exec(support.EmailTo("name = '"+name+"'", address)); err != nil {
 			h.t.Fatal(err)
 		}
 	})
@@ -800,7 +800,7 @@ func isWholeOrGone(t *testing.T, part, parts int) {
 			}
 			h.in(h.acme, func(s *store.Store) {
 				for id, to := range map[string]string{"form-hers": h.mia.Username, "form-hers-too": "Mia <MIA@people.example>"} {
-					if _, err := s.DB().Exec("UPDATE forms SET email_to = ? WHERE id = ?", to, id); err != nil {
+					if _, err := s.DB().Exec(support.EmailTo("id = '"+id+"'", to)); err != nil {
 						t.Fatal(err)
 					}
 				}

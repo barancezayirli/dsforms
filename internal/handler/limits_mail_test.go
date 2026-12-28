@@ -71,7 +71,7 @@ func TestTheSettingsSayThatEmailsAreNotInThePlan(t *testing.T) { // ORG-AC25, OR
 			t.Fatal(err)
 		}
 	}
-	run("UPDATE forms SET email_to = 'sales@example.com' WHERE id = 'f1'")
+	run(support.EmailTo("id = 'f1'", "sales@example.com"))
 	run("UPDATE waitlists SET confirm_subject = 'You are in', confirm_body = 'Thank you.' WHERE id = 'w1'")
 	p := &aPlan{now: time.Now(), forms: 5}
 	for _, role := range []roles.Role{roles.Owner, roles.Admin} {
@@ -326,7 +326,7 @@ func TestAHeldMessagePromisesNoEmailThatIsNotInThePlan(t *testing.T) { // ORG-AC
 	t.Parallel()
 	in, _ := newFilled(t) // h1 is held in f2, which has no chat
 	in.quarantine.Notifier, in.quarantine.Webhook = toNobody{}, &noopWebhookSender{}
-	if _, err := in.s.DB().Exec("UPDATE forms SET email_to = 'sales@example.com' WHERE id = 'f2'"); err != nil {
+	if _, err := in.s.DB().Exec(support.EmailTo("id = 'f2'", "sales@example.com")); err != nil {
 		t.Fatal(err)
 	}
 	p := &aPlan{now: time.Now(), forms: 5}
@@ -343,7 +343,7 @@ func TestAHeldMessagePromisesNoEmailThatIsNotInThePlan(t *testing.T) { // ORG-AC
 	if a := in.get("/admin/quarantine?sel=h1"); strings.Contains(a.words, sends) {
 		t.Errorf("ORG-AC25 without emails in the plan the open message says that it %s", sends)
 	}
-	if _, err := in.s.DB().Exec("UPDATE forms SET webhook_url = 'https://hooks.example/b', webhook_format = 'slack' WHERE id = 'f2'"); err != nil {
+	if _, err := in.s.DB().Exec(support.ChatTo("id = 'f2'", "slack", "https://hooks.example/b")); err != nil {
 		t.Fatal(err)
 	}
 	if a := in.get("/admin/quarantine?sel=h1"); !strings.Contains(a.words, sends) {
@@ -361,7 +361,7 @@ func (a answering) SendLetter(string, string, letter.Letter) error      { return
 func (in *inside) sends(m answering) {
 	in.t.Helper()
 	for _, change := range []string{
-		"UPDATE forms SET email_to = 'sales@example.com', webhook_url = 'https://hooks.example/a', webhook_format = 'slack' WHERE id = 'f1'",
+		support.EmailTo("id = 'f1'", "sales@example.com"), support.ChatTo("id = 'f1'", "slack", "https://hooks.example/a"),
 		"UPDATE waitlists SET confirm_subject = 'You are in', confirm_body = 'Thank you.' WHERE id = 'w1'",
 	} {
 		if _, err := in.s.DB().Exec(change); err != nil {

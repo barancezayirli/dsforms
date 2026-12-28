@@ -183,15 +183,15 @@ func mayHaveArrived(t *testing.T, err error) {
 	}
 }
 
-// TestAnInstallTriesAsOftenAsItIsAsked: nothing there is sent by itself, so whoever gives a
-// message back once more asks for its notices, however often they failed.
+// TestAnInstallTriesAsOftenAsItIsAsked: whoever gives a message back once more asks for its
+// notices, until they were tried as often as a step is (ACT-AC6, ACT-AC12).
 func TestAnInstallTriesAsOftenAsItIsAsked(t *testing.T) { // ORG-AC29, GRD-AC23
 	t.Parallel()
 	f, want := oneWaits(t, install)
 	f.answers(func(string) error { return errors.New("not now") })
 	r := f.starts(setup{})
 	r.sendsBy(install)
-	for range triedAtMost + 1 {
+	for range triedAtMost - 2 { // the one before and the one after are the others
 		r.marks(0, "m1")
 		r.sendsBy(install)
 	}
@@ -400,7 +400,7 @@ func TestTheLogNamesWhoseNoticesAreInTrouble(t *testing.T) { // E14, ORG-AC20
 			f.allows(0, 5)
 			f.allows(1, 5)
 		}
-		f.sql(0, "CREATE TRIGGER zz_no BEFORE UPDATE OF sending_until ON submissions WHEN NEW.id = 'm1' AND NEW.sending_until <> '' BEGIN SELECT RAISE(ABORT, 'zz-no'); END")
+		f.sql(0, "CREATE TRIGGER zz_no BEFORE UPDATE OF claimed_until ON runs WHEN NEW.submission_id = 'm1' AND NEW.kind = 'email' AND NEW.claimed_until <> '' BEGIN SELECT RAISE(ABORT, 'zz-no'); END")
 		r := f.starts(setup{})
 		said := ownprocess.Logged(func() { r.sendsBy(who); r.sendsBy(who) })
 		times := map[string]int{look: 1, round: 2}[who] // a look says the same but once
@@ -461,7 +461,7 @@ func TestTheLogOfANoticeThatFailsForAPage(t *testing.T) { // E14, GRD-AC23
 			f, _ := oneWaits(t, who)
 			f.answers(func(string) error { return tc.answer })
 			if tc.full {
-				f.sql(0, "CREATE TRIGGER zz_no BEFORE UPDATE OF notified ON submissions WHEN NEW.notified = 1 AND OLD.sending_until <> '' BEGIN SELECT RAISE(ABORT, 'zz-no'); END")
+				f.sql(0, "CREATE TRIGGER zz_no BEFORE UPDATE OF state ON runs WHEN NEW.state = 'done' AND NEW.kind = 'email' BEGIN SELECT RAISE(ABORT, 'zz-no'); END")
 			}
 			r := f.starts(setup{})
 			said := ownprocess.Logged(func() { r.sendsBy(who) })

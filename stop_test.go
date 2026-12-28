@@ -121,7 +121,7 @@ func TestAStopFinishesWhatBelongsToStoredMessages(t *testing.T) { // F7, decided
 			t.Errorf("F7 the %s got %q, want its message", who, got)
 		}
 	}
-	if got := p.rows(t, "SELECT id FROM submissions WHERE form_id = 'kept' AND is_held = 0 AND notified = 1 ORDER BY id"); !slices.Equal(got, held) {
+	if got := p.rows(t, "SELECT s.id FROM submissions s JOIN runs r ON r.submission_id = s.id WHERE s.form_id = 'kept' AND s.is_held = 0 AND r.kind = 'email' AND r.state = 'done' ORDER BY s.id"); !slices.Equal(got, held) {
 		t.Errorf("F7 of the messages given back %q are recorded as sent, want %q", got, held)
 	}
 }
@@ -135,7 +135,7 @@ func TestARequestUnderWayIsAnsweredDuringAStop(t *testing.T) { // F7, decided 1
 	box, mails := slowToGreet(t)
 	hook := newService(t)
 	p.last = append(mailingBy(box), "MCP_ENABLED=true", "MCP_ALLOW_INSECURE=true")
-	p.sql(t, "UPDATE forms SET email_to = 'me@example.com'", "INSERT INTO forms (id, name, webhook_url, webhook_format) VALUES ('hook', 'Hook', '"+hook.url+"', 'generic')",
+	p.sql(t, support.EmailTo("", "me@example.com"), "INSERT INTO forms (id, name, webhook_url, webhook_format) VALUES ('hook', 'Hook', '"+hook.url+"', 'generic')",
 		"INSERT INTO waitlists (id, name, confirm_subject, confirm_body) VALUES ('launch', 'Launch', 'You are in', 'Hi')", "INSERT INTO forms (id, name) VALUES ('big', 'Big')")
 	token := p.aToken(t)
 	site := p.start(t)
@@ -508,7 +508,7 @@ func TestASecondSignalEndsAStopAtOnce(t *testing.T) { // F7, decided 1
 			p := installed(t, patient)
 			box, mails := slowToGreet(t)
 			p.last = mailingBy(box)
-			p.sql(t, "UPDATE forms SET email_to = 'me@example.com'")
+			p.sql(t, support.EmailTo("", "me@example.com"))
 			site := p.start(t)
 			if a := sends(site, "/f/ada", 1, url.Values{"message": {"before both"}}); a.status != http.StatusOK {
 				t.Fatalf("a message: %+v", a)

@@ -15,6 +15,7 @@ import (
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // A page promises an email only where one goes out (T19 of phase 3, PAY-AC18, PAY-AC19): not
@@ -68,11 +69,11 @@ func TestNotSpamPromisesTheEmailsThatGoOut(t *testing.T) { // PAY-AC18, PAY-R18,
 			} {
 				in, _ := newFilled(t) // h1 to h3 are held in f2
 				in.quarantine.Notifier, in.quarantine.Webhook = toNobody{}, &noopWebhookSender{}
-				form := "UPDATE forms SET email_to = 'sales@example.com' WHERE id = 'f2'"
+				form := support.EmailTo("id = 'f2'", "sales@example.com")
 				if tc.chat {
-					form = "UPDATE forms SET email_to = 'sales@example.com', webhook_url = 'https://hooks.example/b', webhook_format = 'slack' WHERE id = 'f2'"
+					form += "; " + support.ChatTo("id = 'f2'", "slack", "https://hooks.example/b")
 				}
-				for _, change := range []string{form, "UPDATE submissions SET chat_notice = 1 WHERE is_held = 1", "DELETE FROM tally"} {
+				for _, change := range []string{form, "DELETE FROM tally"} {
 					if _, err := in.s.DB().Exec(change); err != nil {
 						t.Fatal(err)
 					}

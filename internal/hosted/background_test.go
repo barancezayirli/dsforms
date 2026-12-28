@@ -228,7 +228,8 @@ func (f *folder) must(err error) {
 const (
 	theirMessages = 9 // of a month, for each organization here
 	theirDays     = 4 // a held message is kept
-	triedAtMost   = 3 // times is whatever goes out by itself, and then it is given up (ORG-AC20, ORG-AC24)
+	triedAtMost   = 5 // times is a step of a message, and then it is given up (ACT-AC12)
+	mailedAtMost  = 3 // times is any other email that goes out by itself (ORG-AC20, ORG-AC24)
 )
 
 func newOutside() *outside {
@@ -390,7 +391,8 @@ func signUp(n int, id string, came time.Time) store.WaitlistEntry {
 }
 
 // comes has things come to an organization at a moment, when it has room for so many of the
-// month: a message, or a sign-up where the id begins with an s.
+// month: a message, or a sign-up where the id begins with an s. Of a message that found room
+// everybody was told then.
 func (f *folder) comes(n, room int, at time.Time, ids ...string) {
 	f.t.Helper()
 	f.fills(n, func(s *store.Store) error {
@@ -402,12 +404,18 @@ func (f *folder) comes(n, room int, at time.Time, ids ...string) {
 			} else {
 				_, err = s.TakeSubmission(message(n, id, at), a)
 			}
-			if err != nil {
+			if err := errors.Join(err, wasTold(s, id)); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+}
+
+// wasTold says of a message that each of its steps is done.
+func wasTold(s *store.Store, id string) error {
+	_, err := s.DB().Exec("UPDATE runs SET state = 'done' WHERE submission_id = ?", id)
+	return err
 }
 
 // many makes so many more of one message or sign-up, m1 or s1, with their ids counted on:

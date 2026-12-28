@@ -522,7 +522,7 @@ func TestTheRoundGivesWay(t *testing.T) { // ORG-AC30, ORG-AC20, ORG-AC23
 	t.Parallel()
 	const many, short = 115, 100
 	f := newFolder(t, 2)
-	f.sql(0, "UPDATE forms SET email_to = '', webhook_url = ''", "UPDATE waitlists SET confirm_subject = ''") // nobody to tell
+	f.sql(0, "DELETE FROM steps", "UPDATE waitlists SET confirm_subject = ''") // nobody to tell
 	f.comes(0, 0, night.Add(-day), "m1", "s1")
 	f.many(0, many, "m1")
 	f.many(0, 10, "s1")

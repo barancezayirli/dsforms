@@ -17,6 +17,7 @@ import (
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // "See plans" at every limit (T23 of phase 3, PAY-R23): an owner is led to the plans from each
@@ -523,7 +524,7 @@ func TestASecondFreeOrganizationLeadsToThePlansOfTheFirst(t *testing.T) { // PAY
 func lettersOf(t *testing.T, h *hosted, box *postbox.Box) (all map[string]postbox.Email) {
 	t.Helper()
 	h.in(h.acme, func(s *store.Store) {
-		if _, err := s.DB().Exec("UPDATE forms SET email_to = ? WHERE id = 'zz-acme-f'", h.ada.Username); err != nil {
+		if _, err := s.DB().Exec(support.EmailTo("id = 'zz-acme-f'", h.ada.Username)); err != nil {
 			t.Fatal(err)
 		}
 	})

@@ -34,7 +34,7 @@ func TestAPlanMadeSmallerWhileManyAreLetIn(t *testing.T) { // ORG-AC20, ORG-AC19
 		t.Run(who, func(t *testing.T) {
 			t.Parallel()
 			f := newFolder(t, 1)
-			f.sql(0, "UPDATE forms SET email_to = '', webhook_url = ''") // nobody to tell
+			f.sql(0, "DELETE FROM steps") // nobody to tell
 			f.comes(0, 0, night.Add(-time.Hour), "m1")
 			f.many(0, waits-1, "m1")
 			f.allows(0, waits)
@@ -184,7 +184,7 @@ func TestRoomThatComesDuringTheRoundSavesWhatIsOver(t *testing.T) { // ORG-AC20,
 	t.Parallel()
 	const right = 10 // steps before it: the plan is read, what has room is let in, and it deletes
 	f := newFolder(t, 1)
-	f.sql(0, "UPDATE forms SET email_to = '', webhook_url = ''", "UPDATE waitlists SET confirm_subject = ''")
+	f.sql(0, "DELETE FROM steps", "UPDATE waitlists SET confirm_subject = ''")
 	f.comes(0, 0, night.AddDate(0, -1, -1), "m1", "s1")
 	f.allows(0, 0)
 	raised := func(at int) (there string, gone int) {

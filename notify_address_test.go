@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // The notify address of a form (T30 of phase 3): none, or one that an email can go to. The service
@@ -106,7 +107,7 @@ func (o onAForm) has(t *testing.T, id, to string) {
 		if err := s.CreateForm(store.Form{ID: id, Name: "Old " + id}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.DB().Exec("UPDATE forms SET email_to = ? WHERE id = ?", to, id); err != nil {
+		if _, err := s.DB().Exec(support.EmailTo("id = '"+id+"'", to)); err != nil {
 			t.Fatal(err)
 		}
 	})

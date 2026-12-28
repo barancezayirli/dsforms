@@ -279,7 +279,7 @@ func TestAllOfALongListIsTold(t *testing.T) { // ORG-AC20
 			f.many(0, many-1, "s1")
 			free, until := strings.Trim(fmt.Sprint(ends), "[]"), dbconn.Timestamp(f.now().Add(store.SendingFor))
 			free = strings.ReplaceAll(free, " ", ", ")
-			f.sql(0, "UPDATE submissions SET sending_until = '"+until+"', chat_until = '"+until+"' WHERE rowid NOT IN ("+free+")",
+			f.sql(0, "CREATE TRIGGER zz_claimed AFTER INSERT ON runs WHEN (SELECT rowid FROM submissions WHERE id = NEW.submission_id) NOT IN ("+free+") BEGIN UPDATE runs SET claimed_until = '"+until+"' WHERE id = NEW.id; END",
 				"UPDATE waitlist_entries SET sending_until = '"+until+"' WHERE rowid NOT IN ("+free+")")
 			f.allows(0, 2*many)
 			r := f.starts(setup{still: true})
