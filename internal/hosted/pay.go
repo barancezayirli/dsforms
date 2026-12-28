@@ -438,9 +438,16 @@ func (o *Organization) wayTo(ctx context.Context, r *http.Request, c choice) (ur
 		page, err = o.till().Checkout(ctx, kept.Key, o.order(customer, prices))
 		return err
 	})
+	if errors.Is(err, pay.ErrRequest) || errors.Is(err, pay.ErrBeside) {
+		err = errors.Join(err, o.Behind.givenUp(ctx, o.ID, kept))
+	}
 	switch {
 	case errors.Is(err, pay.ErrRequest):
-		return "", key, wasOpen, o.whatIsSold(ctx, c, err)
+		err = o.whatIsSold(ctx, c, err)
+		if !errors.Is(err, errChanged) {
+			o.Behind.pageRefused(c)
+		}
+		return "", key, wasOpen, err
 	case err != nil:
 		return "", key, wasOpen, err
 	}
@@ -448,6 +455,52 @@ func (o *Organization) wayTo(ctx context.Context, r *http.Request, c choice) (ur
 		return "", key, wasOpen, err
 	}
 	return page.URL, key, wasOpen, nil
+}
+
+// givenUp forgets a way that Stripe refused: nothing was made under its key, and Stripe would
+// answer that key with the same for a day. The next press goes under a new one. A page that was
+// opened by it before is ended first.
+func (b *Background) givenUp(ctx context.Context, organization string, kept service.Checkout) error {
+	if err := b.endPage(ctx, kept, pay.Order{}); err != nil {
+		return err
+	}
+	return b.o.Main.CheckoutOver(organization, kept.Key)
+}
+
+// pageRefused tells whoever runs the service that Stripe opens no payment page for what was
+// chosen, once for each of its products. It can't be read from a product why: a tax code that
+// Managed Payments doesn't take is one reason.
+func (b *Background) pageRefused(c choice) {
+	var products []string
+	if c.plan.Price != "" {
+		products = append(products, c.plan.Product)
+	}
+	for _, one := range c.offered {
+		if slices.Contains(c.ticked, one.ID) {
+			products = append(products, one.Product)
+		}
+	}
+	kinds := make([]string, len(products))
+	for n, product := range products {
+		kinds[n] = refusedPageKind + product
+	}
+	b.o.Work.Go("", func() {
+		b.warnOfNew(kinds, func(untold []int) email {
+			var named []string
+			for _, n := range untold {
+				named = append(named, products[n])
+			}
+			return refusedPageEmail(named)
+		})
+	})
+}
+
+const refusedPageKind = "page refused/"
+
+func refusedPageEmail(products []string) email {
+	return written("Stripe opens no payment page", "Stripe opens no payment page",
+		"Stripe refuses to open a payment page for what somebody chose, and asking again doesn't help. Look at the tax code of the products in Stripe: it has to be one that Managed Payments takes.",
+		"", "", "The products are these: "+sender.OneLine(strings.Join(products, ", "), sender.BreaksOrTurns))
 }
 
 // asCustomer asks Stripe as this customer. Where that one was deleted there, a new one is made,

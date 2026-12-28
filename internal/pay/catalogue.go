@@ -196,6 +196,10 @@ func (r *read) onSale(kind, currency string, free bool) (o Offer) {
 	}
 	price := r.Prices[0]
 	o.Price, o.Sum = price.ID, price.Sum
+	// Stripe opens no payment page for a product that costs something and has none.
+	if price.Sum.Amount > 0 && r.TaxCode == "" {
+		r.wrong("tax code", "", "it is not set: choose one for the product in Stripe, one that Managed Payments takes")
+	}
 	least, known := Smallest(price.Sum.Currency)
 	why := ""
 	switch {

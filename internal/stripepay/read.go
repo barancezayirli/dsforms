@@ -92,7 +92,11 @@ func (c *Client) Catalogue(ctx context.Context) ([]pay.Product, error) {
 	var out []pay.Product
 	for _, one := range products {
 		if _, ours := one.Metadata[metaOurs]; ours {
-			out = append(out, pay.Product{ID: one.ID, Name: one.Name, OnSale: one.Active, Settings: one.Metadata, Prices: of[one.ID]})
+			read := pay.Product{ID: one.ID, Name: one.Name, OnSale: one.Active, Settings: one.Metadata, Prices: of[one.ID]}
+			if one.TaxCode != nil {
+				read.TaxCode = one.TaxCode.ID
+			}
+			out = append(out, read)
 		}
 	}
 	return out, nil
