@@ -304,7 +304,7 @@ func TestARefusalThatIsHeardOfLater(t *testing.T) { // PAY-AC28, PAY-R16, plan.f
 	page, back := c.toAnotherCard(ada)
 	c.stripe.Picks(page, stripetest.Poor)
 	mended := c.stripe.Breaks("POST /v1/invoices/*/pay", stripetest.Lost)
-	c.comes(ada, back)
+	c.comes(ada, back).saysAll(t, "Q1 the answer is lost", "We could not reach our payment provider right now.")
 	mended()
 	for _, day := range []int{6, 7} {
 		c.goesTo(utc(time.February, day, 18, 0))

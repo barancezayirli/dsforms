@@ -255,7 +255,7 @@ func (b *buyer) isBoughtOnce(what string, p atStripe) {
 	b.follows(ada, p.back)
 	b.hearsAll()
 	b.lastsUntilDone()
-	b.presses(ada, "small")
+	b.says1(what+" pressed once more", b.lands(ada, b.presses(ada, "small")), "already has a paid plan")
 	b.onlyOpen(what+" and paid", "")
 	is := b.standing(0)
 	b.is(what+" it is", b.status(is.Subscription), "active")
