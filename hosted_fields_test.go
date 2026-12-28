@@ -63,7 +63,7 @@ func TestOnlyAnAcceptedMessageTakesAPlaceOfTheMonth(t *testing.T) { // ACT-AC25,
 	h.counts("after both", h.acme, service.Tally{Accepted: 1})
 
 	// What it waits as is not judged again: nothing of it is chosen now, and a field is needed that it lacks.
-	h.in(h.acme, func(s *store.Store) { choose(t, s, "f1", "size", needed("other", fields.Email)) })
+	h.in(h.acme, func(s *store.Store) { choose(t, s, "f1", "zz-trap", needed("other", fields.Email)) })
 	h.allows(plan.Change{Messages: number(100)})
 	h.behind.Round(context.Background())
 	sentOf(t, h, func(word string) int { return emailed(box, word) }, said, []string{"first", "second"})
@@ -265,7 +265,7 @@ func theCopyOf(t *testing.T, given, organization string) string {
 }
 
 // TestTheLogOfARefusedFieldHasNoAddress: an owner may name a field as they like, also by an
-// address, and each message that lacks it writes a line. That one says which form it was.
+// address, and each message that lacks it writes a line. That one says which form it was, and how many fields were wrong.
 func TestTheLogOfARefusedFieldHasNoAddress(t *testing.T) { // ACT-AC25, ORG-AC34, decided for T13
 	t.Parallel()
 	if !ownprocess.Is(t) { // it reads the log
@@ -281,8 +281,8 @@ func TestTheLogOfARefusedFieldHasNoAddress(t *testing.T) { // ACT-AC25, ORG-AC34
 	a := writes(t, h, 1, "/f/f1", asJSON, url.Values{"email": {vi}, "size": {vi}}.Encode())
 	saysTheFields(t, "ACT-AC25 a visitor is told", asJSON, a, aWrong{"sales@lind.example", "", isMissing}, aWrong{"For <Desk+Leads@people.example>", "", isMissing}, aWrong{"size", "", isNoNumber})
 	log := said.String()
-	if !strings.Contains(log, "f1") || !strings.Contains(log, "size") {
-		t.Errorf("ACT-AC25 the log does not say which form refused a message, or for which field: %q", log)
+	if got := refusedOf(t, log, "sales", "desk", "size"); !maps.Equal(got, map[string]int{"f1: 3": 1}) {
+		t.Errorf("ACT-AC25 by form and wrong fields the log has these refused messages: %v, want one of f1 for 3: %q", got, log)
 	}
 	for _, one := range []string{"sales@lind.example", desk, vi} {
 		if strings.Contains(strings.ToLower(log), one) {
