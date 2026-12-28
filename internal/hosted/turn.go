@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/handler"
-	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
@@ -83,11 +82,10 @@ func (b *Background) tellOfATurn(key, about string, runner, owner email, members
 }
 
 func lateRunnerEmail(organization, name, wanted string, missed time.Time, charged pay.Money) email {
-	e := written("A change was noted a month late", "A change was noted a month late",
+	return listed("A change was noted a month late",
 		"Stripe could not be reached before the month turned there. What an organization had chosen is noted for the next 1st, and nothing is paid back by itself.",
-		"", "", "The organization, what was wanted, and what was charged:")
-	e.Body = []letter.Span{{Text: organization + "\n" + sender.OneLine(name, sender.BreaksOrTurns) + "\n" + wanted + " from " + handler.Day(missed) + "\n" + charged.Shown()}}
-	return e
+		"The organization, what was wanted, and what was charged:",
+		[]string{organization, sender.OneLine(name, sender.BreaksOrTurns), wanted + " from " + handler.Day(missed), charged.Shown()}, "")
 }
 
 // owe keeps what couldn't be noted, to be tried again, and tells whoever runs the service once.
@@ -103,19 +101,15 @@ func (b *Background) owe(organization string, change service.PaidChange, want []
 }
 
 func owedEmail(organization string) email {
-	e := written("What was noted could not be put back", "What was noted could not be put back",
+	return listed("What was noted could not be put back",
 		"An organization had a smaller plan, an end or a stop of an extra noted. A bigger plan that it chose came to nothing, and Stripe does not take the note again.",
-		"", "", "It is tried again until it is noted or the owner chooses something else. The organization:")
-	e.Body = []letter.Span{{Text: organization}}
-	return e
+		"The organization:", []string{organization}, "It is tried again until it is noted or the owner chooses something else.")
 }
 
 func stillNotedEmail(organization string) email {
-	const title = "What was noted could not be replaced"
-	e := written(title, title, "An organization paid for something bigger, and Stripe does not take away what was noted for the next 1st before that.",
-		"", "", "It is tried again up to the 1st. The organization:")
-	e.Body = []letter.Span{{Text: organization}}
-	return e
+	return listed("What was noted could not be replaced",
+		"An organization paid for something bigger, and Stripe does not take away what was noted for the next 1st before that.",
+		"The organization:", []string{organization}, "It is tried again up to the 1st.")
 }
 
 // denied keeps what Stripe refused until an owner has read that.
@@ -136,11 +130,8 @@ func (b *Background) deny(organization string, change service.PaidChange) error 
 }
 
 func deniedEmail(organization string) email {
-	const title = "A change could not be made"
-	e := written(title, title, "Stripe refused what an organization had chosen. The page of its plan says so to the owner.",
-		"", "", "The organization:")
-	e.Body = []letter.Span{{Text: organization}}
-	return e
+	return listed("A change could not be made", "Stripe refused what an organization had chosen. The page of its plan says so to the owner.",
+		"The organization:", []string{organization}, "")
 }
 
 // keeping is what is noted for whoever keeps the plan: that plan, and the extras but those whose
@@ -176,9 +167,7 @@ func (b *Background) outdated(change service.PaidChange, sub pay.Subscription) b
 }
 
 func lostRunnerEmail(organization, name string, missed time.Time, gone string) email {
-	e := written("A plan was not kept in time", "A plan was not kept in time",
+	return listed("A plan was not kept in time",
 		"Stripe could not be reached before the month turned there. What had been noted before has begun, though an owner had chosen to go on. Nothing is paid back by itself."+gone,
-		"", "", "The organization, and the day:")
-	e.Body = []letter.Span{{Text: organization + "\n" + sender.OneLine(name, sender.BreaksOrTurns) + "\n" + handler.Day(missed)}}
-	return e
+		"The organization, and the day:", []string{organization, sender.OneLine(name, sender.BreaksOrTurns), handler.Day(missed)}, "")
 }

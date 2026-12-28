@@ -1120,6 +1120,7 @@ func (c *Client) Invoices(ctx context.Context, customer string) ([]pay.Invoice, 
 	err = c.returned(ctx, customer, func(charge *stripe.Charge, is dispute, i *stripe.Invoice) error {
 		if n := slices.IndexFunc(out, func(one pay.Invoice) bool { return one.ID == i.ID }); n >= 0 {
 			out[n].PaidBack.Amount += gone(charge, is)
+			out[n].Disputed = out[n].Disputed || is.open
 		}
 		return nil
 	})

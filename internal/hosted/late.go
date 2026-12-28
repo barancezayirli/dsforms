@@ -7,7 +7,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/service"
 )
@@ -54,10 +53,8 @@ func latePurchase(plans []service.Plan, sub pay.Subscription) (pay.Payment, bool
 
 func newerStaysEmail(organization string) email {
 	const title = "A newer plan was not given back"
-	e := written(title, title, "A plan that was asked for before another one reached Stripe after it, and took its place. Stripe does not let it be undone, so it is left.",
-		"", "", "Look at the subscription and the customer's balance at Stripe. The organization:")
-	e.Body = []letter.Span{{Text: organization}}
-	return e
+	return listed(title, "A plan that was asked for before another one reached Stripe after it, and took its place. Stripe does not let it be undone, so it is left.",
+		"The organization:", []string{organization}, "Look at the subscription and the customer's balance at Stripe.")
 }
 
 // linesLeft is the name under which whoever runs the service is told of lines that stay at this
@@ -68,10 +65,14 @@ func linesLeft(organization string, sub pay.Subscription) string {
 
 func linesStayEmail(organization string, would pay.Money) email {
 	const title = "Lines wait for the next invoice"
-	e := written(title, title, "A plan was put back, and Stripe refuses that its lines for the next invoice are deleted. It is asked again. Where they stay, the next invoice charges "+would.String()+" for them.",
-		"", "", "Delete them at Stripe by hand. The organization:")
-	e.Body = []letter.Span{{Text: organization}}
-	return e
+	// Lines can come to less than nothing: they lower the invoice then.
+	stay := "the next invoice charges " + would.String() + " for them."
+	if would.Amount < 0 {
+		would.Amount = -would.Amount
+		stay = "the next invoice is lower by " + would.String() + "."
+	}
+	return listed(title, "A plan was put back, and Stripe refuses that its lines for the next invoice are deleted. It is asked again. Where they stay, "+stay,
+		"The organization:", []string{organization}, "Delete them at Stripe by hand.")
 }
 
 // linesStay is err of putting these prices back, told apart where the prices are there all the

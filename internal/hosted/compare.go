@@ -8,10 +8,8 @@ import (
 	"hash/crc32"
 	"maps"
 	"slices"
-	"strings"
 	"time"
 
-	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/service"
@@ -557,9 +555,6 @@ func goneEmail() email {
 // leftEmail names the organizations by our ids of them, which were read back from Stripe,
 // where somebody may have typed anything.
 func leftEmail(organizations []string) email {
-	e := written("Subscriptions of organizations that are not there", "Subscriptions of organizations that are not there",
-		"Stripe has subscriptions that go on for organizations that this service doesn't have, and that no owner deleted here. None was ended, and nothing was paid back. Was the service started on an empty or an older data folder?",
-		"", "", "Start it on the right data folder. A subscription that has no organization any more can be cancelled in Stripe. The organizations are these:")
 	var lines []string
 	for _, one := range organizations[:min(len(organizations), mostNamed)] {
 		lines = append(lines, sender.OneLine(one, sender.BreaksOrTurns))
@@ -567,8 +562,9 @@ func leftEmail(organizations []string) email {
 	if more := len(organizations) - len(lines); more > 0 {
 		lines = append(lines, fmt.Sprintf("and %d more", more))
 	}
-	e.Body = []letter.Span{{Text: strings.Join(lines, "\n")}}
-	return e
+	return listed("Subscriptions of organizations that are not there",
+		"Stripe has subscriptions that go on for organizations that this service doesn't have, and that no owner deleted here. None was ended, and nothing was paid back. Was the service started on an empty or an older data folder?",
+		"The organizations are these:", lines, "Start it on the right data folder. A subscription that has no organization any more can be cancelled in Stripe.")
 }
 
 // After an answer that there are too many questions the comparison waits as long as Stripe

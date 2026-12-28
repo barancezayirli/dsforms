@@ -232,6 +232,10 @@ func (o *Organization) showChange(ctx context.Context, w http.ResponseWriter, r 
 	if says.refused {
 		c.Said = bankSaidNo(t)
 	}
+	// Without a card nothing can be paid: that is said before the bank is asked.
+	if c.NoCard = !c.Confirm && t.standing.Card.Kind == ""; c.NoCard {
+		c.Said = noCardAny
+	}
 	if !c.Confirm {
 		prices := []string{chosen.Price}
 		for _, one := range t.extras {
@@ -254,8 +258,10 @@ func (o *Organization) showChange(ctx context.Context, w http.ResponseWriter, r 
 			return !says.refused // which this page doesn't say
 		}
 		c.Today = handler.TodaySays(preview.Today.Shown(), preview.MaybeLater)
-		c.Pay = "Upgrade and pay " + preview.Today.Shown()
-		c.Offer = o.sealOffer(t, chosen.ID, priceOf(chosen), uuid.NewString(), preview.At)
+		if !c.NoCard {
+			c.Pay = "Upgrade and pay " + preview.Today.Shown()
+			c.Offer = o.sealOffer(t, chosen.ID, priceOf(chosen), uuid.NewString(), preview.At)
+		}
 	}
 	o.Render(w, "plan_change.html", c)
 	return true
