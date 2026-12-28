@@ -80,6 +80,11 @@ func (r request) change(sub obj, under string) (rows, lines []obj, no *refusal) 
 			}
 		}
 		if row["id"] == "" {
+			// A second one with the same price is refused, with neither code nor param, and whatever has it already is
+			// left as it is (tried on 2026-12-28). Whether a preview says so was not tried.
+			if n := slices.IndexFunc(rows, func(o obj) bool { return o["price"].(obj)["id"] == price["id"] }); n >= 0 && under == "" {
+				return nil, nil, bad("A new item with Price `%s` can't be added to this Subscription because an existing Subscription Item `%s` is already using that Price.", price["id"], rows[n]["id"])
+			}
 			added := s.item(sub, row["price"])
 			rows = append(rows, added)
 			if quiet {
