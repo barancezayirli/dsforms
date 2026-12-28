@@ -88,6 +88,7 @@ Red on phase-3/grid-tests, which is phase-3/grid-build with T27 up to its sectio
 | M6 | `./internal/hosted TestAPaymentInTheSecondOfADeletionGoesBack` | A payment in the same second as the deletion goes back |
 | M7 | `./internal/service`, the lists and `deleted_test.go` | `DeletedAt` gives the time, and `WasDeleted` goes |
 | M8 | `./internal/hosted TestWhatTheOldPlanOwesOutlivesANewChoice` | What an old subscription owes goes back though something is chosen for the new one, and nothing is asked by hand where nothing is owed |
+| M10 | `./internal/hosted TestOneSecondSubscriptionHoldsUpNoOther` | A second subscription that can't be ended, or whose bill can't be closed, holds up neither the other one nor the one that stands, on a look and in a deletion. A bill that fails only for now is closed later, and one that is refused for good is told of once |
 | With T27 | `./internal/service TestWhatIsWishedBesideAMonthThatIsPutBack`, `. TestThePagesFollowWhatIsWishedBesideAMonthThatIsPutBack` | While a month is put back, `Later` from `NextFrom` on is the wish. Without a date, or of another subscription, what Stripe has counts |
 
 A bigger plan can't be chosen while Stripe takes no refund for the old one: its page asks to try again. Nothing is lost by it, so no test asks for more. A bigger plan whose request never came to Stripe leaves nothing that waits, and is no case of M3.

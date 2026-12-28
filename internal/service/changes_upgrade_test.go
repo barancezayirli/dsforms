@@ -1,12 +1,17 @@
 package service_test
 
 import (
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/service"
 )
 
-const changesAsTheyWere = `CREATE TABLE IF NOT EXISTS changes (
+// The table of what is being changed as it was, with one row for an organization (T31, M8). older has it
+// from before a month could be put back, without what is wished beside that.
+const (
+	changesOfOne = `CREATE TABLE changes (
     organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
     key             TEXT NOT NULL CHECK (key <> ''),
     kind            TEXT NOT NULL,
@@ -18,32 +23,72 @@ const changesAsTheyWere = `CREATE TABLE IF NOT EXISTS changes (
     page            TEXT NOT NULL,
     until           INTEGER NOT NULL,
     copied_at       INTEGER NOT NULL DEFAULT 0,
-    held            TEXT NOT NULL DEFAULT 'null',
+    held            TEXT NOT NULL DEFAULT 'null'`
+	andLater = `,
     later           TEXT NOT NULL DEFAULT 'null',
     next_from       INTEGER NOT NULL DEFAULT 0,
-    subscription    TEXT NOT NULL DEFAULT ''
-)`
+    subscription    TEXT NOT NULL DEFAULT ''`
+)
 
-// A database from before each subscription had a change of its own keeps the one it has.
-func TestAChangeFromBeforeIsKeptWhereEachSubscriptionHasItsOwn(t *testing.T) {
+// TestAChangeFromBeforeIsKeptWhereEachSubscriptionHasItsOwn: a database that has one change for an
+// organization keeps each with all that it says. From then on each subscription has its own, also after
+// one more start.
+func TestAChangeFromBeforeIsKeptWhereEachSubscriptionHasItsOwn(t *testing.T) { // PAY-AC14, PAY-R13, T31 M8
 	t.Parallel()
-	w, id := soldWorld(t)
-	_, err := w.DB().Exec("DROP TABLE changes")
-	w.must(err)
-	_, err = w.DB().Exec(changesAsTheyWere)
-	w.must(err)
-	_, err = w.DB().Exec("INSERT INTO changes (organization_id, key, kind, plan, prices, before, after, turn, page, until) "+
-		"VALUES (?, 'k1', ?, 'Big', 'null', 'null', 'null', 1, '', 0)", id, service.ChangeBack)
-	w.must(err)
+	at := func(day int) time.Time { return time.Date(2027, 4, day, 10, 0, 0, 0, time.UTC) }
+	for name, older := range map[string]bool{"with what is wished": false, "from before that": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w, id := soldWorld(t)
+			other := w.organization("Other", w.account("omar"))
+			sql := func(statement string, args ...any) {
+				t.Helper()
+				_, err := w.DB().Exec(statement, args...)
+				w.must(err)
+			}
+			// Everything that a row can say, each with a value of its own.
+			full := func(key, subscription string) service.PaidChange {
+				c := service.PaidChange{Key: key, Kind: service.ChangeBack, Plan: "prod_" + key, Prices: prices("small"), Before: prices("big"), After: prices("mail"),
+					Turn: at(1), Page: "https://pay.example/" + key, Until: at(2), Held: prices("small", "mail"), CopiedAt: at(3)}
+				if !older {
+					c.Later, c.NextFrom, c.Subscription = prices("big", "mail"), at(4), subscription
+				}
+				return c
+			}
+			mine, theirs := full("k1", "sub_1"), full("k2", "")
+			w.must(w.KeepPaidChange(id, mine))
+			w.must(w.KeepPaidChange(other, theirs))
+			columns, table := "organization_id, key, kind, plan, prices, before, after, turn, page, until, copied_at, held", changesOfOne
+			if !older {
+				columns, table = columns+", later, next_from, subscription", table+andLater
+			}
+			sql("CREATE TABLE kept AS SELECT " + columns + " FROM changes")
+			sql("DROP TABLE changes")
+			sql(table + ")")
+			sql("INSERT INTO changes (" + columns + ") SELECT " + columns + " FROM kept")
+			sql("DROP TABLE kept")
 
-	again := w.opened()
-	got, err := again.PaidChange(id)
-	w.must(err)
-	same(t, "the row there was", got.Key+" "+got.Plan+" "+got.Subscription, "k1 Big ")
+			read := func(when string, m *service.Main, id string, want service.PaidChange) {
+				t.Helper()
+				got, err := m.PaidChange(id)
+				w.must(err)
+				same(t, "PAY-R13 "+when, fmt.Sprintf("%+v", got), fmt.Sprintf("%+v", want))
+			}
+			again := w.opened()
+			read("the one there was", again, id, mine)
+			read("that of another organization", again, other, theirs)
 
-	w.must(again.KeepPaidChange(id, service.PaidChange{Key: "k2", Kind: service.ChangeBack, Subscription: "sub_1", Turn: w.now}))
-	w.must(again.KeepPaidChange(id, service.PaidChange{Key: "k3", Kind: service.ChangeBack, Subscription: "sub_2", Turn: w.now}))
-	got, err = w.opened().PaidChange(id) // and once more, which makes nothing anew
-	w.must(err)
-	same(t, "what is left beside one of them", len(got.Left), 1)
+			// The one that stands comes first, and what is left of the other stays beside it.
+			w.standsAs(id, w.paid("big"))
+			stands, left := mine, full("k3", "")
+			stands.Subscription, left.Subscription = "sub_1", "sub_0"
+			w.must(again.KeepPaidChange(id, left))
+			w.must(again.KeepPaidChange(id, stands))
+			stands.Left = []service.PaidChange{left}
+			read("one of each", again, id, stands)
+			again = w.opened()
+			read("one of each, after one more start", again, id, stands)
+			read("that of another organization then", again, other, theirs)
+		})
+	}
 }
