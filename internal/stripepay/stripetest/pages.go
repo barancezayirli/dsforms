@@ -369,6 +369,7 @@ func (s *Stripe) Picks(at string, with Card) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	o, customer := s.cardPage(at)
+	was := customer["invoice_settings"]
 	card := s.chooses(customer, with)
 	if o["_short"] != true {
 		for _, sub := range s.all("subscription", func(sub obj) bool { return sub["customer"] == customer["id"] && sub["status"] != "canceled" }) {
@@ -376,7 +377,7 @@ func (s *Stripe) Picks(at string, with Card) {
 			s.tell("customer.subscription.updated", sub)
 		}
 	}
-	s.tell("customer.updated", customer)
+	s.tellFrom("customer.updated", customer, obj{"invoice_settings": was})
 }
 
 // Chooses is a customer who has a new card for whatever has none of its own. Each of their plans keeps
@@ -385,12 +386,14 @@ func (s *Stripe) Chooses(customer string, with Card) {
 	s.t.Helper()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	was := s.objects[customer]["invoice_settings"]
 	s.chooses(s.objects[customer], with)
-	s.tell("customer.updated", s.objects[customer])
+	s.tellFrom("customer.updated", s.objects[customer], obj{"invoice_settings": was})
 }
 
 func (s *Stripe) chooses(customer obj, with Card) obj {
 	card := s.keeps(text(customer["id"]), with)
+	s.tell("payment_method.attached", card)
 	customer["invoice_settings"] = obj{"default_payment_method": card["id"]}
 	return card
 }
@@ -419,13 +422,13 @@ func (s *Stripe) detaches(customer string) {
 }
 
 // Removes takes the cards of a customer away, and off what is paid with them, with the news of
-// both, as it was over a turn on 2026-12-25. Of one that no plan names the card itself is told alone,
-// which is made up.
+// both, as it was over a turn on 2026-12-25, and with the customer's own where they had chosen one
+// (tried on 2026-12-28).
 func (s *Stripe) Removes(customer string) {
 	s.t.Helper()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	alone := s.theirs(customer)
+	alone, was := s.theirs(customer), s.objects[customer]["invoice_settings"]
 	s.detaches(customer)
 	for _, sub := range s.all("subscription", func(sub obj) bool { return sub["customer"] == customer && sub["status"] != "canceled" }) {
 		if card := s.unnames(sub); card != nil && alone != nil && card["id"] == alone["id"] {
@@ -434,6 +437,14 @@ func (s *Stripe) Removes(customer string) {
 	}
 	if alone != nil {
 		s.tell("payment_method.detached", alone)
+	}
+	s.tellsChoice(customer, was)
+}
+
+// tellsChoice tells that the card a customer had chosen is not that any more, where they had one.
+func (s *Stripe) tellsChoice(customer string, was any) {
+	if before, _ := was.(obj); before["default_payment_method"] != nil && s.theirs(customer) == nil {
+		s.tellFrom("customer.updated", s.objects[customer], obj{"invoice_settings": was})
 	}
 }
 
@@ -461,8 +472,11 @@ func (s *Stripe) RemovesOwn(subscription string) {
 	s.t.Helper()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.detachesOwn(s.objects[subscription])
-	s.unnames(s.objects[subscription])
+	sub := s.objects[subscription]
+	was := s.objects[text(sub["customer"])]["invoice_settings"]
+	s.detachesOwn(sub)
+	s.unnames(sub)
+	s.tellsChoice(text(sub["customer"]), was)
 }
 
 // unnames takes a card that was removed off a subscription, with the news of both. nil for none.

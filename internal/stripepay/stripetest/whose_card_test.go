@@ -1,7 +1,9 @@
 package stripetest
 
 import (
+	"encoding/json"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 )
@@ -87,12 +89,32 @@ func TestTheCustomersCardPaysWhereThePlanHasNone(t *testing.T) { // PAY-AC24, PA
 	pays("")
 	charged("with another one", "7726 succeeded")
 
-	told := len(s.News())
-	s.Removes(customer)
-	names("once that is taken away too", "<nil>, <nil>")
-	if news := s.News()[told:]; len(news) != 1 || news[0].Kind != "payment_method.detached" {
-		t.Errorf("of it Stripe tells %d things, want that the card is gone", len(news))
+	tells := func(what string, does func(), want ...string) {
+		t.Helper()
+		from := len(s.News())
+		does()
+		var kinds []string
+		for _, one := range s.News()[from:] {
+			kinds = append(kinds, one.Kind)
+			var says struct {
+				Data struct {
+					Before map[string]map[string]any `json:"previous_attributes"`
+				}
+			}
+			if err := json.Unmarshal(one.Body, &says); err != nil {
+				t.Fatal(err)
+			}
+			if had, is := says.Data.Before["invoice_settings"]; is != (one.Kind == "customer.updated") || is && had["default_payment_method"] == nil {
+				t.Errorf("%s: %s says that before it was %v, want the customer's card of before in customer.updated alone", what, one.Kind, says.Data.Before)
+			}
+		}
+		if !slices.Equal(kinds, want) {
+			t.Errorf("%s: Stripe tells %q, want %q", what, kinds, want)
+		}
 	}
+	tells("another one is chosen", func() { s.Chooses(customer, Good) }, "payment_method.attached", "customer.updated")
+	tells("it is taken away", func() { s.Removes(customer) }, "payment_method.detached", "customer.updated")
+	names("once that is taken away too", "<nil>, <nil>")
 	turnsTo(time.May)
 	pays("missing")
 }

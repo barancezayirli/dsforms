@@ -2,6 +2,7 @@ package stripepay_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/pay"
@@ -132,6 +133,38 @@ func TestAnOpenPaymentIsPaidWithTheCustomersCard(t *testing.T) { // PAY-AC28, PA
 	}
 	if last := s.all("charges")[0]; last["payment_method"] != is.Method {
 		t.Errorf("PAY-R14 it is charged to %v, want to the method %q", last["payment_method"], is.Method)
+	}
+}
+
+// TestNewsOfACardNamesTheCustomer, also of one that somebody made by hand without saying whose it is:
+// their subscription may say it, so whether that is ours is known by who has it. Nothing else of such a
+// customer is news.
+func TestNewsOfACardNamesTheCustomer(t *testing.T) { // PAY-AC24, PAY-AC30, PAY-AC31, design E1, E23
+	t.Parallel()
+	s := opened(t)
+	customer := s.Does("POST", "customers", "email", "by-hand@example.com")["id"].(string)
+	s.Chooses(customer, stripetest.Slow)
+	s.Removes(customer)
+	seen := 0
+	for _, one := range s.News() {
+		got, err := s.hears(one.Body, stripetest.Proof(one.Body, stripetest.Secret, s.Now()))
+		if err != nil {
+			t.Fatalf("%s is refused: %v", one.Kind, err)
+		}
+		if !strings.Contains(string(one.Body), customer) {
+			continue
+		}
+		want := pay.News{ID: got.ID, Kind: one.Kind, At: got.At}
+		if one.Kind == "customer.updated" {
+			want.About, want.Customer = pay.ACustomer, customer
+			seen++
+		}
+		if got != want {
+			t.Errorf("%s of a customer without an organization is %+v, want %+v", one.Kind, got, want)
+		}
+	}
+	if seen != 2 {
+		t.Errorf("their card was chosen and removed, and that is told %d times, want twice", seen)
 	}
 }
 
