@@ -278,9 +278,12 @@ type aNote struct {
 	april int64    // what the 1st takes, 0 for nothing
 }
 
+const overASmaller = "the end over a smaller plan"
+
 var eachNote = map[string]aNote{
 	"nothing":          {nil, "Big, Email", 4000},
 	"the end":          {[]string{}, "Big, Email; then nothing", 0},
+	overASmaller:       {[]string{}, "Big, Email; then nothing", 0}, // Stripe keeps that end on the schedule of the smaller plan
 	"a smaller plan":   {[]string{"small", "mail"}, "Big, Email; then Email, Small", 1800},
 	"a stopped extra":  {[]string{"big"}, "Big, Email; then Big", 3300},
 	"both of the last": {[]string{"small"}, "Big, Email; then Small", 1100}, // which a second one of them leads to

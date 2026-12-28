@@ -1,6 +1,7 @@
 package hosted_test
 
 import (
+	"fmt"
 	"net/url"
 	"strings"
 	"testing"
@@ -9,8 +10,8 @@ import (
 
 // A bigger plan, or an extra, that Stripe takes longer for than we wait (the end of phase 3, M7). Whoever
 // pressed waits ten seconds, and Stripe does it a while later all the same. Until a minute has gone by since
-// the press nothing says that it was never asked, so what was noted before isn't noted again. What is
-// expected comes from planning/specs/payments.md (PAY-R8, PAY-AC13, PAY-AC16), the design's E7 and E30, and what
+// the press nothing says that it was never asked, and what was noted before stays noted: it goes once the
+// bigger one is paid, and not before (Q7). What is expected comes from planning/specs/payments.md (PAY-R8, PAY-AC13, PAY-AC16), the design's E7 and E30, and what
 // the coordinator decided for the end of phase 3.
 
 // takesLong are presses that take something more than what is there, with something noted for the 1st. An extra
@@ -78,9 +79,7 @@ func TestWhatStripeTakesLongForIsNotTakenForNeverAsked(t *testing.T) { // PAY-R8
 						t.Fatalf("design E7 the press took %v, want ten seconds, or this tests nothing", took)
 					}
 					notAgain := func() {
-						if has := b.stripeHas(); strings.Contains(has, "; then ") {
-							t.Errorf("phase 3 M7 %v after the press Stripe has %q, want nothing noted yet", b.now().Sub(pressed), has)
-						}
+						b.is(fmt.Sprintf("Q7 %v after the press Stripe has", b.now().Sub(pressed)), b.stripeHas(), one.instead)
 						b.reads("phase 3 M7 while it is on its way", b.opens(ada, thePlan), beingConfirmed)
 					}
 					if lands == 0 {
