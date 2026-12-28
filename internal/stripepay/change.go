@@ -310,7 +310,10 @@ func (c *Client) Change(ctx context.Context, wish, subscription string, prices [
 				return err
 			}
 		}
-		if err := c.unnote(ctx, s); err != nil {
+		// What is noted stays on while this is asked: Stripe takes the change over an end and over
+		// a smaller plan (tried at the test account on 2026-12-28), and it is replaced once this is
+		// paid. Only an older change that waits for the bank is dropped first.
+		if err := c.drop(ctx, s); err != nil {
 			return err
 		}
 		if len(change) == 0 {

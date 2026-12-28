@@ -99,6 +99,9 @@ func (o *Organization) terms() (t terms, err error) {
 		t.stripes = append([]pay.Price{}, t.standing.Next...)
 	}
 	t.note = wished(t.change, t.stripes)
+	if isIn(t.change, t.standing.Prices) { // bought: no page says what it has done away with
+		t.note = t.change.After
+	}
 	// One that was stopped is over from midnight of its last day, also while Stripe is away.
 	if pending(t.change) && !t.at.Before(pay.MonthBegins(t.change.Turn)) {
 		t.extras = slices.DeleteFunc(t.extras, t.ends)
@@ -412,6 +415,8 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 	}
 	// What was bought is there also where what was noted beside it has begun since.
 	bought := samePrices(sub.Prices, change.Prices) || change.After != nil && samePrices(sub.Prices, change.After)
+	// Where what was noted came before it could be taken away, only the payment still says so.
+	bought = bought || turned && change.Kind == service.ChangeMore && paidFor(sub, change)
 	if change.Kind == service.ChangeMore && !bought {
 		if sub.Waiting != nil && samePrices(sub.Waiting.Prices, change.Prices) {
 			if until := endsBy(sub.Waiting.Until, change.Until); b.now().Before(until) {
@@ -430,6 +435,9 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 				return false, err
 			}
 		}
+		// Nothing is taken away at Stripe to buy something, so what was noted before is there still.
+		// It is noted again only where it isn't: after a change that the former build asked for,
+		// which took it away first, or one out of a backup.
 		want, back = change.Before, true // refused, run out, or never asked
 		never = change.Page == "" && sub.Waiting == nil
 	}
@@ -465,23 +473,19 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 			return b.tellAndForget(missed, organization, sub)
 		}
 	}
-	// Something else than what waits for the bank is wanted: that is dropped first.
-	if sub.Waiting != nil {
-		if err := b.o.Till.KeepAsIs(ctx, change.Key, sub.ID); err != nil {
-			return false, err
-		}
-		has, wrote = nil, true
-	}
+	// Something else than what waits for the bank is wanted: whatever notes it drops that too,
+	// after the note is there, so also where the note stays as it is.
+	waits := sub.Waiting != nil
 	switch {
 	case want == nil:
-		if has != nil {
+		if waits || has != nil {
 			wrote, err = true, b.o.Till.KeepAsIs(ctx, change.Key, sub.ID)
 		}
 	case len(want) == 0:
-		if has == nil || len(has) > 0 {
+		if waits || has == nil || len(has) > 0 {
 			wrote, err = true, b.o.Till.CancelAtEnd(ctx, change.Key, sub.ID)
 		}
-	case has == nil || !samePrices(has, want):
+	case waits || has == nil || !samePrices(has, want):
 		wrote, err = true, b.o.Till.ChangeLater(ctx, change.Key, sub.ID, pay.IDs(want))
 	}
 	// What Stripe won't do is not asked for again, but what was noted before a bigger plan is.
@@ -492,6 +496,27 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 	if refused {
 		log.Printf("organization %s: the change that was chosen: %v", organization, err)
 	}
+	// What was bought stands. A note that should have gone with it and is still there is tried
+	// again up to the turn, and whoever runs the service is told once.
+	if change.Kind == service.ChangeMore && bought && !turned && (refused || wrote) {
+		gone := !refused
+		if gone {
+			now, err := b.o.Till.Subscription(ctx, sub.ID)
+			if err != nil {
+				return wrote, err
+			}
+			gone = sameNote(notedAt(now), want)
+		}
+		if !gone {
+			b.once("formward.unreplaced/"+organization+"/"+change.Key, func() bool {
+				return b.toRunner("the email about what was noted and stays", stillNotedEmail(organization))
+			})
+			if refused {
+				return wrote, errForGood
+			}
+			return wrote, nil
+		}
+	}
 	// What Stripe doesn't sell isn't waited for. The owner reads that it couldn't be done: at
 	// once where they pressed just now, and else when one comes. Only a note that would have
 	// something new hold sells: what only takes away is told as any refusal is.
@@ -499,10 +524,14 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 		b.notSold(ctx, slices.Concat(sub.Prices, sub.Next), want)
 		// What Stripe had noted stands: a refusal takes nothing away. What was chosen before
 		// and Stripe hasn't got yet is still to be noted.
-		if before := change.Before; before != nil && !sameNote(notedAt(sub), before) {
-			if len(before) == 0 {
+		// Noting it, also as it is already, drops a bigger plan that still waits for the bank.
+		if before := change.Before; waits || before != nil && !sameNote(notedAt(sub), before) {
+			switch {
+			case before == nil:
+				err = b.o.Till.KeepAsIs(ctx, change.Key, sub.ID)
+			case len(before) == 0:
 				err = b.o.Till.CancelAtEnd(ctx, change.Key, sub.ID)
-			} else {
+			default:
 				err = b.o.Till.ChangeLater(ctx, change.Key+"/before", sub.ID, pay.IDs(before))
 			}
 			// Where that is refused too, what was chosen comes to nothing with it: nothing is
@@ -532,7 +561,7 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 			return wrote, errForGood
 		}
 	}
-	if refused && change.Kind != service.ChangeRefused {
+	if refused && change.Kind != service.ChangeRefused && !(change.Kind == service.ChangeMore && bought) {
 		return wrote, b.deny(organization, change)
 	}
 	if change.Kind == service.ChangeRefused && !turned { // until an owner has read it
@@ -595,6 +624,26 @@ func less(t terms, has, wish []pay.Price) []pay.Price {
 		}
 	}
 	return out
+}
+
+// isIn says that the bigger plan or the extra of a change is what is there.
+func isIn(c service.PaidChange, has []pay.Price) bool {
+	return c.Kind == service.ChangeMore && samePrices(has, c.Prices)
+}
+
+// paidFor says that all that a bigger plan or an extra brought was paid for the days up to the
+// turn of its choice, and not paid back.
+func paidFor(sub pay.Subscription, c service.PaidChange) bool {
+	var brought []string
+	for _, id := range pay.IDs(c.Prices) {
+		if !slices.Contains(pay.IDs(c.Held), id) {
+			brought = append(brought, id)
+		}
+	}
+	return len(brought) > 0 && slices.ContainsFunc(sub.Payments, func(p pay.Payment) bool {
+		return p.Change && p.PaidBack.Amount == 0 && p.Until.Truncate(time.Second).Equal(c.Turn) &&
+			!slices.ContainsFunc(brought, func(id string) bool { return !slices.Contains(pay.IDs(p.Prices), id) })
+	})
 }
 
 // notedAt is what Stripe has noted: nil for nothing, empty for an end. An end that was noted by

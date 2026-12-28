@@ -103,6 +103,14 @@ func owedEmail(organization string) email {
 	return e
 }
 
+func stillNotedEmail(organization string) email {
+	const title = "What was noted could not be replaced"
+	e := written(title, title, "An organization paid for something bigger, and Stripe does not take away what was noted for the next 1st before that.",
+		"", "", "It is tried again up to the 1st. The organization:")
+	e.Body = []letter.Span{{Text: organization}}
+	return e
+}
+
 // denied keeps what Stripe refused until an owner has read that.
 func (b *Background) denied(organization string, change service.PaidChange) error {
 	change.Kind, change.Page, change.CopiedAt = service.ChangeDenied, "", time.Time{}
