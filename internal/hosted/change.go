@@ -488,10 +488,6 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 	case waits || has == nil || !samePrices(has, want):
 		wrote, err = true, b.o.Till.ChangeLater(ctx, change.Key, sub.ID, pay.IDs(want))
 	}
-	// What was bought stands, whatever becomes of the note beside it: a later look finishes that.
-	if err != nil && change.Kind == service.ChangeMore && bought {
-		return wrote, err
-	}
 	// What Stripe won't do is not asked for again, but what was noted before a bigger plan is.
 	refused := errors.Is(err, pay.ErrRequest) || errors.Is(err, pay.ErrNotActive) || errors.Is(err, pay.ErrChanged) || errors.Is(err, pay.ErrMissing)
 	if err != nil && !refused {
@@ -500,6 +496,27 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 	if refused {
 		log.Printf("organization %s: the change that was chosen: %v", organization, err)
 	}
+	// What was bought stands. A note that should have gone with it and is still there is tried
+	// again up to the turn, and whoever runs the service is told once.
+	if change.Kind == service.ChangeMore && bought && !turned && (refused || wrote) {
+		gone := !refused
+		if gone {
+			now, err := b.o.Till.Subscription(ctx, sub.ID)
+			if err != nil {
+				return wrote, err
+			}
+			gone = sameNote(notedAt(now), want)
+		}
+		if !gone {
+			b.once("formward.unreplaced/"+organization+"/"+change.Key, func() bool {
+				return b.toRunner("the email about what was noted and stays", stillNotedEmail(organization))
+			})
+			if refused {
+				return wrote, errForGood
+			}
+			return wrote, nil
+		}
+	}
 	// What Stripe doesn't sell isn't waited for. The owner reads that it couldn't be done: at
 	// once where they pressed just now, and else when one comes. Only a note that would have
 	// something new hold sells: what only takes away is told as any refusal is.
@@ -507,10 +524,14 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 		b.notSold(ctx, slices.Concat(sub.Prices, sub.Next), want)
 		// What Stripe had noted stands: a refusal takes nothing away. What was chosen before
 		// and Stripe hasn't got yet is still to be noted.
-		if before := change.Before; before != nil && !sameNote(notedAt(sub), before) {
-			if len(before) == 0 {
+		// Noting it, also as it is already, drops a bigger plan that still waits for the bank.
+		if before := change.Before; waits || before != nil && !sameNote(notedAt(sub), before) {
+			switch {
+			case before == nil:
+				err = b.o.Till.KeepAsIs(ctx, change.Key, sub.ID)
+			case len(before) == 0:
 				err = b.o.Till.CancelAtEnd(ctx, change.Key, sub.ID)
-			} else {
+			default:
 				err = b.o.Till.ChangeLater(ctx, change.Key+"/before", sub.ID, pay.IDs(before))
 			}
 			// Where that is refused too, what was chosen comes to nothing with it: nothing is
@@ -540,7 +561,7 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 			return wrote, errForGood
 		}
 	}
-	if refused && change.Kind != service.ChangeRefused {
+	if refused && change.Kind != service.ChangeRefused && !(change.Kind == service.ChangeMore && bought) {
 		return wrote, b.deny(organization, change)
 	}
 	if change.Kind == service.ChangeRefused && !turned { // until an owner has read it
