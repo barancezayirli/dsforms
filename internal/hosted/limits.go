@@ -22,9 +22,9 @@ type Limits struct {
 	notes *underway.Work // of what notes a step in the main database
 	now   func() time.Time
 	// What holds the note of a step for a message that is coming, and what takes it away
-	// (Background.notesSteps). nil is neither.
-	coming func() (over func())
-	ran    func()
+	// (Background.notesSteps). nil is none of it.
+	coming, writing func() (over func())
+	ran             func()
 
 	copies underway.Latest[struct{}] // the months whose tally is waiting to be read
 	// reading is held from reading a tally until it is handed on, so that a later reading
@@ -74,7 +74,7 @@ func (l *Limits) allows(at time.Time, may plan.InForce) store.Allowance {
 func (l *Limits) StepsDue(at time.Time) {
 	// The write is counted too: it may end after the message it is for, and nobody else
 	// would then take the note away.
-	written := l.counts()
+	written := held(l.writing)
 	noted := make(chan struct{})
 	l.notes.Go("", func() {
 		defer close(noted)
@@ -93,7 +93,7 @@ func (l *Limits) StepsDue(at time.Time) {
 // Coming is StepsDue for a message that is about to be let in (handler.NotesTries): until
 // over is called, nobody takes the note away.
 func (l *Limits) Coming(at time.Time) (over func()) {
-	stored := l.counts()
+	stored := held(l.coming)
 	l.StepsDue(at)
 	return func() {
 		stored()
@@ -108,12 +108,12 @@ func (l *Limits) Ran() {
 	}
 }
 
-// counts holds the note of steps until over is called.
-func (l *Limits) counts() (over func()) {
-	if l.coming == nil {
+// held holds the note of steps by what by counts, until over is called.
+func held(by func() (over func())) (over func()) {
+	if by == nil {
 		return func() {}
 	}
-	return l.coming()
+	return by()
 }
 
 // noteWithin is how long whoever has a note made waits for it.

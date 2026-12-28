@@ -167,8 +167,10 @@ type dueNote struct {
 	coming int // those that are noted and may not be written yet
 	// none says, of the emails, that the main database has no note: only Queue makes one, so
 	// until the next of its calls there is nothing to ask. Of the steps it says that the last
-	// look found nothing that waits.
+	// look found nothing that waits, with nothing coming.
 	none bool
+	// writing counts the notes of steps that are being written.
+	writing int
 	// counted is how many steps have been counted as coming, ever.
 	counted int
 }
@@ -583,6 +585,7 @@ func (b *Background) takeBack(o *orgs.Org) error {
 // letIn lets in what has room, a piece at a time, has counted copy the months it counted in,
 // and says how many went in. Each piece goes by what is in force right before it.
 func (b *Background) letIn(ctx context.Context, limits *Limits, counted func(month string) error) (n int, err error) {
+	b.notesSteps(limits) // whatever lets in notes it, as a page does
 	months := map[string]bool{}
 	at := limits.now() // of all the pieces, which are one release
 	for ctx.Err() == nil {
@@ -590,7 +593,17 @@ func (b *Background) letIn(ctx context.Context, limits *Limits, counted func(mon
 		if err != nil {
 			return n, err
 		}
-		got, err := limits.store.ReleaseWaiting(limits.allows(at, may))
+		// The note of steps is held as a page holds it around a message: nobody tells of what
+		// is let in after a stop unless it is noted. Where nothing has room there is nothing
+		// to note.
+		got, err := func() (store.LetIn, error) {
+			a := limits.allows(at, may)
+			if room, err := limits.store.HasRoomFor(a); err != nil || !room {
+				return store.LetIn{}, err
+			}
+			defer limits.Coming(limits.now().Add(time.Minute))()
+			return limits.store.ReleaseWaiting(a)
+		}()
 		if err != nil {
 			return n, err
 		}
@@ -643,23 +656,32 @@ func (b *Background) tell(ctx context.Context, id string, tried int, count *hand
 	return errors.Join(err, b.tellWaiting(ctx, id, left, count), broken)
 }
 
-// notesSteps has l hold the note of steps of o for what is coming: a message, and the writing
-// of a note. It has l take the note away once nothing waits there.
-func (b *Background) notesSteps(l *Limits, o *orgs.Org) {
-	l.coming = func() (over func()) {
-		of := b.noteOf(b.stepNotes, o.ID)
-		defer of.letGo()
-		of.coming++
-		of.counted++
-		of.none = false
-		return func() {
-			of := b.noteOf(b.stepNotes, o.ID)
-			defer of.letGo()
-			of.coming--
-			b.takeStepsNote(o.ID, of)
+// notesSteps has l hold the note of steps of its organization for what is coming, a message,
+// and for what is being written, the note itself. It has l take the note away once nothing
+// waits there.
+func (b *Background) notesSteps(l *Limits) {
+	id, data := l.id, l.store
+	// Counted by the whole service: a note of a try that waits for another's write holds no
+	// organization open.
+	l.notes = b.o.Work
+	holds := func(of func(*dueNote) *int) func() (over func()) {
+		return func() (over func()) {
+			note := b.noteOf(b.stepNotes, id)
+			defer note.letGo()
+			*of(note)++
+			note.counted++
+			note.none = false
+			return func() {
+				note := b.noteOf(b.stepNotes, id)
+				defer note.letGo()
+				*of(note)--
+				b.takeStepsNote(id, note)
+			}
 		}
 	}
-	l.ran = func() { b.stepsOver(o.ID, o.Store) }
+	l.coming = holds(func(n *dueNote) *int { return &n.coming })
+	l.writing = holds(func(n *dueNote) *int { return &n.writing })
+	l.ran = func() { b.stepsOver(id, data) }
 }
 
 // stepsOver looks whether anything of the messages of an organization waits, and takes the
@@ -678,7 +700,8 @@ func (b *Background) stepsOver(organization string, s *store.Store) {
 	of = b.noteOf(b.stepNotes, organization)
 	defer of.letGo()
 	if of.counted == counted {
-		of.none = !waits
+		// One that is coming may be stored after this look.
+		of.none = !waits && of.coming == 0
 		b.takeStepsNote(organization, of)
 	}
 }
@@ -687,7 +710,7 @@ func (b *Background) stepsOver(organization string, s *store.Store) {
 // is coming. of is held, so a message that comes from then on makes another note, which stays.
 // The taking is done beside the caller, who may wait for no other's write.
 func (b *Background) takeStepsNote(organization string, of *dueNote) {
-	if !of.none || of.coming > 0 {
+	if !of.none || of.coming > 0 || of.writing > 0 {
 		return
 	}
 	note, found, err := b.o.Main.StepsNote(organization)
@@ -714,7 +737,7 @@ func (b *Background) runner(ctx context.Context, o *orgs.Org, mail Outbox, note 
 		notifier = mail
 	}
 	var mu sync.Mutex // steps of one message can be under way beside each other
-	b.notesSteps(limits, o)
+	b.notesSteps(limits)
 	r := handler.NewRunner(notifier, b.o.Webhook, o.Store, limits, o.Work, true)
 	r.Now, r.Until, r.Quiet, r.OneByOne = b.now, b.o.Until, true, true
 	r.Halted = func() bool { return ctx.Err() != nil }
