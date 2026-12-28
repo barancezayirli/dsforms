@@ -101,7 +101,7 @@ Add these hidden fields to change what happens:
 | Field | Purpose |
 |-------|---------|
 | `_redirect` | Where to send the visitor after submitting — see below |
-| `_honeypot` | Hidden spam trap — bots fill it, humans don't |
+| `_honeypot` | Hidden spam trap — bots fill it, humans don't. A form's settings can give it another name, under Fields |
 
 ```html
 <input type="text" name="_honeypot" style="display:none" tabindex="-1" autocomplete="off">

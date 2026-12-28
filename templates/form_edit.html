@@ -82,7 +82,7 @@
           {{$name := print "name-" .Key}}{{$why := $.At $name}}
           <div class="line-name">
             <label class="unseen" for="{{$name}}">Field</label>
-            <input id="{{$name}}" name="{{$name}}" value="{{.Name}}" dir="auto" {{if or ($.First $name) (eq .Focus "name")}}autofocus{{end}} {{if $why}}aria-invalid="true" aria-describedby="{{$name}}-error"{{end}}>
+            <input id="{{$name}}" name="{{$name}}" value="{{.Name}}" dir="auto" maxlength="{{$.Fields.Most}}" {{if or ($.First $name) (eq .Focus "name")}}autofocus{{end}} {{if $why}}aria-invalid="true" aria-describedby="{{$name}}-error"{{end}}>
             {{with $why}}<span class="field-error" id="{{$name}}-error"><svg class="i" aria-hidden="true"><use href="#ph-warning-circle"/></svg>{{.}}</span>{{end}}
           </div>
           <div class="line-kind">
@@ -108,7 +108,7 @@
   </div>
   <div class="card">
     <span class="card-title">Trap for bots</span>
-    {{template "field" (dict "Name" "trap" "Label" "Name of the trap field" "Value" .Trap "Autofocus" ($.First "trap") "Hint" "People never see it. A bot that fills it is caught. Change the name if bots learn it." "Error" ($.At "trap"))}}
+    {{template "field" (dict "Name" "trap" "Label" "Name of the trap field" "Value" .Trap "Max" .Most "Autofocus" ($.First "trap") "Hint" "People never see it. A bot that fills it is caught. Change the name if bots learn it. Never use the name of a field that your form has." "Error" ($.At "trap"))}}
     <div class="cluster">
       <button class="btn btn-primary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-check"/></svg>Save changes</button>
     </div>
@@ -122,7 +122,7 @@
 <form class="stack narrow" method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/spam" data-unsaved="{{if .Changed}}changed{{end}}">
   <div class="card">
     <span class="card-title">How strict</span>
-    <p class="card-body">Messages at or over this score wait in <a class="link" href="{{$.Root}}/admin/quarantine">quarantine</a> for 30 days. Nothing is thrown away.</p>
+    <p class="card-body">Messages at or over this score wait in <a class="link" href="{{$.Root}}/admin/quarantine">quarantine</a>{{with .HeldFor}} for {{.}}{{end}}. Nothing is thrown away.</p>
     <div class="field-choice field-choice-grid" role="group" aria-label="How strict">
       {{range .Strictness}}
       <label class="field-choice-opt"><input type="radio" name="spam_threshold" value="{{.Value}}" {{if .Picked}}checked{{end}}><span>{{.Label}}</span></label>
@@ -192,7 +192,7 @@
     <span class="card-title">Delete this form</span>
     <p class="card-body">{{.Goes}}</p>
     <div class="cluster">
-      <a class="btn btn-secondary" href="{{$.Root}}/admin/forms/{{.Form.ID}}/export">
+      <a class="btn btn-secondary" href="{{$.Root}}/admin/forms/{{.Form.ID}}/export" download>
         <svg class="i" aria-hidden="true"><use href="#ph-file-csv"/></svg>Export messages
       </a>
       <form method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/delete"

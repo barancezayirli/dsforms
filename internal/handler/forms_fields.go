@@ -28,6 +28,9 @@ type fieldsData struct {
 	AddFocus bool
 }
 
+// Most is how many characters a name can have.
+func (fieldsData) Most() int { return fields.MostOfAName }
+
 // fieldRow is one field on that page.
 type fieldRow struct {
 	Key, Name string

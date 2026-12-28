@@ -1,5 +1,4 @@
-// A list that is put in order by its handles, what was typed and not saved, and the tab
-// that is open brought into sight.
+// A list that is put in order by its handles, and what was typed and not saved.
 // One of the files of the script; base.html loads them in their order, and
 // their functions call each other.
 'use strict';
@@ -31,6 +30,7 @@
     });
     if (before !== moving.nextElementSibling) {
       list.insertBefore(moving, before);
+      changedAgain();
       var form = closest(list, '[data-unsaved]');
       if (form) form.setAttribute('data-unsaved', 'changed');
     }
@@ -47,8 +47,11 @@
      The browser asks before it is lost. A form marked data-unsaved says "changed"
      when the server already shows what is not saved; else each field is compared
      with what it came with. Sending that form, or one that was asked about, asks
-     nothing. */
+     nothing, until something is changed again: a send can be stopped. */
   var sending = false;
+  function changedAgain() { sending = false; }
+  document.addEventListener('input', changedAgain);
+  document.addEventListener('change', changedAgain);
 
   function typedIn(field) {
     if (field.tagName === 'BUTTON') return false;

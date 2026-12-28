@@ -53,9 +53,12 @@ type AdminStore interface {
 // AdminHandler handles admin dashboard and forms management pages.
 type AdminHandler struct {
 	Base
-	Store   AdminStore
-	Limits  Limits
-	Webhook WebhookSender
+	Store  AdminStore
+	Limits Limits
+	// RetentionDays is how long held messages are kept where no plan says, as of
+	// QuarantineHandler.
+	RetentionDays int
+	Webhook       WebhookSender
 	// DefaultThreshold is the score that holds a message of a form with none of its own.
 	DefaultThreshold int
 	// MayTest says, where test messages are limited, why this one is not sent, or "". nil

@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// A list that is put in order (the part "sorted-tools"): each row has a key of its own,
+// A list that is put in order ("lines lines-sorted", static/sorted.js): each row has a key of its own,
 // which is sent with it, and its buttons send what is to be done as "do": add, up-<key>,
 // down-<key> or remove-<key>. That is all a person needs who has no script.
 

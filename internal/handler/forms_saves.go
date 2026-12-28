@@ -13,13 +13,23 @@ import (
 // The save of each section of a form's settings but that of the fields (forms_fields.go).
 // Each reads its own fields alone and writes its own columns alone.
 
+// oldPage is what is said to a page of the settings from before the sections.
+const oldPage = "This page was open since before an update. Nothing was saved. Look at each section and save it there."
+
 // EditForm saves the name of a form and the address that its new messages are sent to.
+// The settings of before the sections posted all of them here: of such a post nothing is
+// saved, since all but these two would be lost without a word.
 func (h *AdminHandler) EditForm(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	typed := store.Form{ID: id, Name: r.FormValue("name"), EmailTo: r.FormValue("email_to")}
 	lay := func(f *store.Form) { f.Name, f.EmailTo = typed.Name, typed.EmailTo }
 	refuse := func(wrong mistakes, failed string) {
 		h.refuse(w, r, basicsSection, id, lay, wrong, failed, nil)
+	}
+	// FormValue above has read the post.
+	if r.PostForm.Has("redirect") || r.PostForm.Has("webhook_url") || r.PostForm.Has("spam_threshold") {
+		h.refuse(w, r, basicsSection, id, lay, nil, "", func(data *formEditData) { data.NotSaved = oldPage })
+		return
 	}
 	f, wrong, err := checkBasics(typed, !h.Hosted, func() (string, error) {
 		saved, err := h.Store.GetForm(id)

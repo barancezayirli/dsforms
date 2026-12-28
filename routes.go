@@ -257,7 +257,8 @@ func routes(d serverDeps) *chi.Mux {
 		Consents:         d.consents,
 	}
 	adminHandler := &handler.AdminHandler{Base: base, Store: d.store, Limits: d.limits, Webhook: d.webhook, DefaultThreshold: d.cfg.SpamThreshold,
-		MayTest: d.mayTest, Consents: d.consents}
+		MayTest: d.mayTest, Consents: d.consents,
+		RetentionDays: int(quarantineRetention / (24 * time.Hour))}
 	usersHandler := &handler.UsersHandler{Base: base, Store: d.store}
 	var account accountPages
 	if d.account != nil {

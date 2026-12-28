@@ -32,7 +32,6 @@ Commits: aed72de8 (`internal/fields`), f5f8f677 (store, takeout), eca2db58 (subm
   `TestARefusedMessageNames…` are red: they ask for names in the line.
 - A message that waits counts against the trap, so `hosted_fields_test.go:66` (trap `size`, `size=400` waits) is
   refused: it shows once the 422 list lets the test get that far.
-- `fields.MostOfAName` is 200; the `maxlength` of the page is still to do (`TestANameHasAtMost200Characters`).
 - `TestEveryFileOfTheStoreAndTheHandlersKeepsItsStrictReview`: `form_sections.go` is not in `sensitive=`.
 - Not ours: `TestWhatStripeTakesLongFor…`, `TestWhatIsNotedComesOverABiggerPlan`, `TestWhatWasThereBeforeCanNotBePutBack`,
   `TestSlow_ARoundThroughAThousandOnASlowDisk`.
