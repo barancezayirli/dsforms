@@ -361,11 +361,11 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 	}
 	// What Stripe says was bought by this wish is bought, whatever else has happened since and
 	// wherever the row comes from.
-	paidAt, made := time.Time{}, false
+	made := false
 	if change.Kind == service.ChangeMore {
 		for _, p := range sub.Payments {
 			if p.Change && p.Wish == change.Key && p.PaidBack.Amount == 0 {
-				paidAt, made = p.At, true
+				made = true
 			}
 		}
 	}
@@ -431,9 +431,9 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 	// What was bought is there also where what was noted beside it has begun since.
 	bought := samePrices(sub.Prices, change.Prices) || change.After != nil && samePrices(sub.Prices, change.After)
 	bought = bought || made
-	// What was noted after it was bought is newer and stays: by hand at Stripe, since a choice
-	// here takes the place of this row. What was noted before it, as this row has it, goes.
-	if made && !turned && has != nil && !sameNote(has, change.Before) && !sameNote(has, want) && sub.NotedSince.After(paidAt) {
+	// Nothing but what the row knows is ever taken away for a purchase: anything else that is
+	// noted stays, by hand at Stripe or out of a copy.
+	if change.Kind == service.ChangeMore && bought && !turned && has != nil && !sameNote(has, change.Before) && !sameNote(has, want) {
 		return over()
 	}
 	if change.Kind == service.ChangeMore && !bought {

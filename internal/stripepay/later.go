@@ -181,7 +181,20 @@ func (c *Client) ChangeLater(ctx context.Context, key, subscription string, pric
 		return c.note(ctx, s, want, key, &selling)
 	})
 	if err != nil {
-		return sale(selling, failed(ctx, "noting the change", err))
+		held, out := sale(selling, failed(ctx, "noting the change", err), func() (bool, error) {
+			s, err := c.retrieve(ctx, subscription)
+			if err != nil {
+				return false, err
+			}
+			if note, _ := noted(s); note != nil {
+				return pay.SameIDs(note, prices), nil
+			}
+			return pay.SameIDs(priceIDs(s), prices), nil
+		})
+		if held {
+			return nil
+		}
+		return out
 	}
 	return nil
 }

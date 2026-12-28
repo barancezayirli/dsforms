@@ -15,8 +15,7 @@ const lookAgain = 5 * time.Minute
 
 // findWatched looks for the purchases of which nobody said whether they were made. The owner was
 // told after a minute that nothing was done; one that turns out to be made within the hour is
-// finished like any other, unless something was chosen since, which is newer and stays. One of
-// the same that was bought twice goes back.
+// finished like any other, unless something was chosen since, which is newer and stays.
 func (b *Background) findWatched(ctx context.Context, organization string) error {
 	all, err := b.o.Main.Watched(organization)
 	if err != nil || len(all) == 0 {
@@ -46,41 +45,27 @@ func (b *Background) findOne(ctx context.Context, organization string, w service
 	if err != nil {
 		return err
 	}
-	paid := slices.IndexFunc(sub.Payments, func(p pay.Payment) bool { return p.Change && p.Wish == wish && p.PaidBack.Amount == 0 })
+	// Bought is what has its mark on an invoice, or what holds: Stripe writes no invoice for one that
+	// was bought before under another wish.
+	made := samePrices(sub.Prices, w.Change.Prices) ||
+		slices.ContainsFunc(sub.Payments, func(p pay.Payment) bool { return p.Change && p.Wish == wish && p.PaidBack.Amount == 0 })
 	switch {
-	case waits && paid >= 0:
+	case waits && made:
 		return over()
 	case waits:
 		return b.o.Main.LookedFor(organization, wish, b.now().Add(lookAgain))
-	case paid < 0 && sub.Waiting != nil && sub.Waiting.Wish == wish:
+	case !made && sub.Waiting != nil && sub.Waiting.Wish == wish:
 		// The bank asks about what the owner was told was not done: nothing is to be payable.
 		if err := b.o.Till.DropWaiting(ctx, sub.ID, wish); err != nil {
 			return err
 		}
 		return over()
-	case paid < 0 && b.now().Sub(w.ChosenAt) >= pay.StillWanted:
+	case !made && b.now().Sub(w.ChosenAt) >= pay.StillWanted:
 		return over()
-	case paid < 0:
+	case !made:
 		return b.o.Main.LookedFor(organization, wish, b.now().Add(lookAgain))
 	}
-	mine := sub.Payments[paid]
-	var brought []string
-	for _, id := range pay.IDs(w.Change.Prices) {
-		if !slices.Contains(pay.IDs(w.Change.Held), id) {
-			brought = append(brought, id)
-		}
-	}
-	twice := len(brought) > 0 && slices.ContainsFunc(sub.Payments, func(p pay.Payment) bool {
-		return p.Change && p.Wish != "" && p.Wish != wish && p.PaidBack.Amount == 0 && p.Until.Truncate(time.Second).Equal(mine.Until.Truncate(time.Second)) &&
-			!slices.ContainsFunc(brought, func(id string) bool { return !slices.Contains(pay.IDs(p.Prices), id) })
-	})
-	switch {
-	case twice:
-		defer b.tellNoted()
-		if _, err := b.giveBackBeyond(ctx, organization, sub.ID, mine, nil, false); err != nil {
-			return err
-		}
-	case !w.Superseded:
+	if !w.Superseded {
 		if err := b.o.Main.KeepPaidChange(organization, w.Change); err != nil {
 			return err
 		}

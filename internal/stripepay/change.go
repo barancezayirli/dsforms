@@ -376,7 +376,13 @@ func (c *Client) Change(ctx context.Context, wish, subscription string, prices [
 		return errUnsure
 	})
 	if err != nil {
-		out := sale(selling, failed(ctx, "changing the subscription", err))
+		held, out := sale(selling, failed(ctx, "changing the subscription", err), func() (bool, error) {
+			s, err := c.retrieve(ctx, subscription)
+			return err == nil && pay.SameIDs(priceIDs(s), prices), err
+		})
+		if held {
+			return pay.Result{Outcome: pay.Done}, nil
+		}
 		if open {
 			out = fmt.Errorf("%w: %w", pay.ErrUnconfirmed, out)
 		}
