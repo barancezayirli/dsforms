@@ -198,6 +198,7 @@ func NewBackground(o BackgroundOptions) *Background {
 	b.till.turn, b.till.news, b.till.warning = make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
 	b.till.nobody = make(chan struct{}, 1)
 	b.till.looks, b.till.lostSince = map[string]*orgTurn{}, map[string]time.Time{}
+	b.till.asking, b.till.pages = map[string]*orgTurn{}, ratelimit.Running(pageBurst, pagesEachMinute, o.Now, o.Work)
 	b.uncounted = map[string]*unsent{}
 	b.paying = paying{turns: map[string]*orgTurn{}, named: map[string]map[string]time.Time{}, awaited: map[string]bool{}}
 	// Without a mail server a night does none of the work of it.

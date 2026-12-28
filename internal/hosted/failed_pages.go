@@ -385,7 +385,7 @@ func (o *Organization) FixCard(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		o.unanswered("the page of the card", err)
-		o.back(w, r, fixPage(o.Root), "error", "The payment page does not open right now. Try again in a few minutes.")
+		o.back(w, r, fixPage(o.Root), "error", pageShut)
 		return
 	}
 	http.Redirect(w, r, url, http.StatusSeeOther)

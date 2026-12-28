@@ -54,6 +54,10 @@ func without(err error) noAnswer {
 }
 
 func (g guard) RoundTrip(r *http.Request) (*http.Response, error) {
+	// What has ended before it began isn't sent, whatever stands below.
+	if err := r.Context().Err(); err != nil {
+		return nil, without(err)
+	}
 	res, err := g.next.RoundTrip(r)
 	if err != nil {
 		return nil, without(err)
@@ -79,6 +83,19 @@ func (g guard) RoundTrip(r *http.Request) (*http.Response, error) {
 	return res, nil
 }
 
+// retryAfter is what an answer's Retry-After says in seconds, 0 where it says nothing that can
+// be read.
+func retryAfter(r *stripe.APIResponse) time.Duration {
+	if r == nil {
+		return 0
+	}
+	seconds, err := strconv.ParseUint(r.Header.Get("Retry-After"), 10, 16)
+	if err != nil {
+		return 0
+	}
+	return time.Duration(seconds) * time.Second
+}
+
 // failed is what a call ends with where Stripe didn't do it. Of what Stripe says only the
 // number of the answer is kept, or for a request that is wrong, or that names what Stripe
 // hasn't got, the names of the field and of the code: its message can hold a part of the key.
@@ -96,7 +113,7 @@ func failed(ctx context.Context, what string, err error) error {
 			return fmt.Errorf("stripepay: %s: %w (field %s, code %s)", what, kind, named(said.Param), named(string(said.Code)))
 		}
 		if said.HTTPStatusCode == http.StatusTooManyRequests {
-			return fmt.Errorf("stripepay: %s: %w: %w (answer %d)", what, pay.ErrAway, pay.ErrBusy, said.HTTPStatusCode)
+			return fmt.Errorf("stripepay: %s: %w: %w (answer %d)", what, pay.ErrAway, pay.Busy(retryAfter(said.LastResponse)), said.HTTPStatusCode)
 		}
 		return fmt.Errorf("stripepay: %s: %w (answer %d)", what, pay.ErrAway, said.HTTPStatusCode)
 	}

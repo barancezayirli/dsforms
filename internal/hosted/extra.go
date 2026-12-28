@@ -238,9 +238,6 @@ func (o *Organization) extraData(w http.ResponseWriter, r *http.Request, x servi
 func named(d *handler.ExtraData, x service.Extra) {
 	offer := offerOf(x)
 	d.Extra = offer.Name + ", " + offer.Each
-	if offer.Emails {
-		d.Extra += " a month"
-	}
 	d.Every = x.Sum.Shown()
 }
 

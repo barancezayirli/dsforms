@@ -66,8 +66,9 @@ type Exports struct {
 	turns *broadcaster.Turns
 
 	mu   sync.Mutex
-	hand map[string]bool // those that are to be made or being made here, by id
-	lost map[string]bool // those that failed where that could not be noted
+	hand map[string]bool   // those that are to be made or being made here, by id
+	lost map[string]bool   // those that failed where that could not be noted
+	back map[string]func() // gives the try of one back, where it fails here
 
 	// rows is had while rows are read and it is asked whose hand has each, and while one comes
 	// into a hand or leaves it: none that is being made is seen in nobody's by chance.
@@ -85,7 +86,7 @@ func NewExports(o ExportOptions) *Exports {
 	if o.Room == nil {
 		o.Room = freeRoom
 	}
-	return &Exports{o: o, turns: broadcaster.NewTurns(exportsAtOnce), hand: map[string]bool{}, lost: map[string]bool{},
+	return &Exports{o: o, turns: broadcaster.NewTurns(exportsAtOnce), hand: map[string]bool{}, lost: map[string]bool{}, back: map[string]func(){},
 		needs: map[string]int64{}}
 }
 
@@ -109,10 +110,31 @@ func (e *Exports) folder() string { return filepath.Join(e.o.Dir, "exports") }
 
 func (e *Exports) path(id, ending string) string { return filepath.Join(e.folder(), id+ending) }
 
+// errTooManyExports is of a file that was not begun: its words are for the page.
+var errTooManyExports = errors.New(tooManyExports)
+
+// Press is Ask for an owner who asks for it: too many in a short time are refused
+// (errTooManyExports), since each sends an email.
+func (e *Exports) Press(organization, userID string) error {
+	// Counted before anything begins, so that of two presses at once each counts.
+	a := e.o.Accounts
+	back, ok := oneOfEach(share{a.exportsOf, organization}, share{a.exportsBy, userID})
+	if !ok {
+		return errTooManyExports
+	}
+	return e.ask(organization, userID, back)
+}
+
 // Ask has the file of an organization made, where none is being made.
 func (e *Exports) Ask(organization, userID string) error {
+	return e.ask(organization, userID, func() {})
+}
+
+// ask is Ask, with what gives its try back where no file comes of it.
+func (e *Exports) ask(organization, userID string, back func()) error {
 	// One that failed where that could not be noted still counts as being made.
 	if err := e.noteLost(organization); err != nil {
+		back()
 		return err
 	}
 	asked, err := func() (bool, error) {
@@ -120,16 +142,35 @@ func (e *Exports) Ask(organization, userID string) error {
 		defer e.rows.Unlock()
 		x, asked, err := e.o.Main.AskExport(organization, userID)
 		if err == nil && asked {
+			e.mu.Lock()
+			e.back[x.ID] = back
+			e.mu.Unlock()
 			e.begin(x)
 		}
 		return asked, err
 	}()
-	if err != nil || asked {
+	if asked {
+		return err
+	}
+	back() // nothing was begun
+	if err != nil {
 		return err
 	}
 	// The one that is there may be in nobody's hand.
 	_, err = e.of(organization)
 	return err
+}
+
+// counted forgets the try of one that is over, and gives it back where it failed: no email went
+// out for it.
+func (e *Exports) counted(id string, failed bool) {
+	e.mu.Lock()
+	back := e.back[id]
+	delete(e.back, id)
+	e.mu.Unlock()
+	if failed && back != nil {
+		back()
+	}
 }
 
 // of are the rows of an organization. One that is being made and is in nobody's hand is taken
@@ -282,6 +323,7 @@ func (e *Exports) make(x service.Export) *service.Export {
 	err := safe.Error(func() error { return e.produce(ctx, &x) })
 	switch {
 	case err == nil:
+		e.counted(x.ID, false)
 		return &x
 	case errors.Is(err, errNotToBeMade):
 		return nil
@@ -313,6 +355,7 @@ func (e *Exports) make(x service.Export) *service.Export {
 
 // stopped notes that one failed, and where that can't be, keeps it in mind.
 func (e *Exports) stopped(x service.Export) {
+	e.counted(x.ID, true)
 	if err := e.o.Main.ExportStopped(x.ID); err != nil {
 		log.Printf("export: organization %s: %s", x.Organization, withoutPaths(err))
 		e.note(e.lost, x.ID, true)

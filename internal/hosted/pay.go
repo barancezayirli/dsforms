@@ -75,11 +75,16 @@ func (o *Organization) till() Till {
 }
 
 // forStripe is for the questions of one answer: it goes on where the browser leaves, and ends
-// after so long or at a stop.
+// after so long or at a stop. Where the loads of pages have asked too much (page_asks.go) it has
+// ended before it begins, and the page is as with Stripe away.
 func (o *Organization) forStripe(r *http.Request, long time.Duration) (context.Context, func()) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), long)
 	ctx, done := o.Behind.endedByStop(ctx)
-	return ctx, func() { done(); cancel() }
+	release, ok := o.Behind.pageTurn(ctx, r, o.ID)
+	if !ok {
+		cancel()
+	}
+	return ctx, func() { release(); done(); cancel() }
 }
 
 // choice is what somebody wants to pay for.
@@ -226,8 +231,8 @@ func offerOf(x service.Extra) handler.ExtraOffer {
 	if x.Emails > 0 {
 		offer.Icon = "envelope-simple"
 	}
-	if offer.Emails {
-		offer.Each = sender.Count(x.Emails)
+	if offer.Emails { // alone they are counted by the month, which the other words don't say
+		offer.Each = sender.Count(x.Emails) + " a month"
 	}
 	return offer
 }

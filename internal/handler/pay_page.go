@@ -23,7 +23,7 @@ type ExtraOffer struct {
 	Icon                   string // of the sprite: an envelope where it gives emails
 	ID, Name, Gives, Price string
 	Emails                 bool   // it gives emails and nothing else, which has a sentence of its own
-	Each                   string // what stands beside its name: "5,000"
+	Each                   string // what stands beside its name: "5,000 a month", "5 forms"
 	// How it stands for the organization, in its row: Theirs says that they pay for it, On
 	// that it goes on, and Until is the last day of one that ends.
 	Theirs, On bool
