@@ -7,3 +7,4 @@
 - 2026-12-28 07:45 T33 source note fca227a0: every call was tried on 2.75.3 and 1.17.0, and the throwaway copies are gone. The design changes in E15, E16, E18, E20, E22, E23 and E63 (lead); its tests are next
 - 2026-12-28 08:25 T33 tests 2ba16034 (62 red, both versions; each passes against a throwaway build). An unreadable address and no name: nobody to save (lead). Build started
 - 2026-12-28 08:38 T33 built e37e1b40; review started
+- 2026-12-28 08:42 T32 is built in part (f3cf4849): the store, the runner, the doers and the handler are green; hosted, cli and takeout go on with a second builder
