@@ -182,21 +182,15 @@ func (c command) checkPlans(dir string) int {
 		return c.fail("Error: Stripe couldn't be read, so nothing is said about what is set up there: %v", err)
 	}
 	list, mistakes := pay.ReadCatalogue(products)
-	if len(mistakes) > 0 {
-		for _, one := range mistakes {
-			fmt.Fprintf(c.errOut, "Error in Stripe: %s\n", shown(one.String()))
-		}
-		return c.fail("Nothing of the list is taken over until all of this is mended.")
-	}
 	turned, err := service.TurnedIn(dir, list)
 	if err != nil {
 		return c.fail("Error: what was sold before couldn't be read: %v", err)
 	}
-	if len(turned) > 0 {
-		for _, one := range turned {
+	if mistakes = append(mistakes, turned...); len(mistakes) > 0 {
+		for _, one := range mistakes {
 			fmt.Fprintf(c.errOut, "Error in Stripe: %s\n", shown(one.String()))
 		}
-		return c.fail("The rest of the list is taken over, and what is named here stays as it was.")
+		return c.fail("Nothing of the list is taken over until all of this is mended.")
 	}
 	const line = "%-6v %-6v %-9v %-9v %-7v %-6v %-6v %-14v %s\n"
 	fmt.Fprintf(c.out, line, "FORMS", "USERS", "MESSAGES", "HELD-DAYS", "EMAILS", "AGENTS", "FIRST", "A MONTH", "NAME")

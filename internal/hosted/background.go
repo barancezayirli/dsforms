@@ -288,7 +288,6 @@ func (b *Background) Round(ctx context.Context) {
 		b.finishDeletions(ctx)
 		b.newsAtStripe(ctx)
 		found = b.compare(ctx)
-		b.say("old notes of Stripe", "", b.o.Main.DropOldNotes(b.now().Add(-notesKept), byHandOwed))
 	})
 	var putOff []string // whose waiting is deleted only once it is known how they stand
 	began := b.now()

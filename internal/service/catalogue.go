@@ -115,7 +115,8 @@ func keptAs(tx *sql.Tx, table, product string) (string, error) {
 }
 
 // Turned are the products of the list that were sold here as the other kind, as mistakes in
-// Stripe: a plan that is an extra there by now, or the other way round.
+// Stripe: a plan that is an extra there by now, or the other way round. A list with one is not
+// taken over.
 func (m *Main) Turned(c pay.Catalogue) ([]pay.Mistake, error) { return turned(m.db, c) }
 
 // TurnedIn is Turned for a command: it reads the main database in dir and changes nothing. There
@@ -140,40 +141,33 @@ func TurnedIn(dir string, c pay.Catalogue) (out []pay.Mistake, err error) {
 func turned(db interface {
 	QueryRow(query string, args ...any) *sql.Row
 }, c pay.Catalogue) (out []pay.Mistake, err error) {
-	sold := func(table string, o pay.Offer, name, was, is string) error {
-		id, err := rowOf(db, table, o.Product)
-		if err == nil && id != "" {
-			out = append(out, pay.Mistake{Product: o.Product, Name: name, Why: "was sold as " + was + ", and can't be turned into " + is +
-				". What was sold stays as it was: make a new product for " + is})
+	// table is that of the other kind.
+	sold := func(table string, o pay.Offer, name, is, was string) error {
+		var there bool
+		err := db.QueryRow("SELECT EXISTS (SELECT 1 FROM "+table+" WHERE product = ?)", o.Product).Scan(&there)
+		if err != nil {
+			return fmt.Errorf("what was sold as another kind: %w", err)
 		}
-		return err
+		if there {
+			out = append(out, pay.Mistake{Product: o.Product, Name: name, Setting: "formward", Value: is,
+				Why: "it was sold as the other kind, " + was + ", which can't be changed: set it back, and make a new product for the " + is})
+		}
+		return nil
 	}
 	for _, p := range c.Plans {
-		if err := sold("extras", p.Offer, p.Name, "an extra", "a plan"); err != nil {
-			return nil, fmt.Errorf("what was sold as another kind: %w", err)
+		if err := sold("extras", p.Offer, p.Name, "plan", "an extra"); err != nil {
+			return nil, err
 		}
 	}
 	for _, x := range c.Extras {
-		if err := sold("plans", x.Offer, x.Name, "a plan", "an extra"); err != nil {
-			return nil, fmt.Errorf("what was sold as another kind: %w", err)
+		if err := sold("plans", x.Offer, x.Name, "extra", "a plan"); err != nil {
+			return nil, err
 		}
 	}
 	return out, nil
 }
 
-// rowOf is the id that a product has in table, "plans" or "extras", "" where it has none.
-func rowOf(db interface {
-	QueryRow(query string, args ...any) *sql.Row
-}, table, product string) (id string, err error) {
-	err = db.QueryRow("SELECT id FROM "+table+" WHERE product = ?", product).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	return id, err
-}
-
-// TakeCatalogue has what is sold in Stripe hold here, in one write: all of it or nothing. A
-// product that was sold as the other kind (Turned) is left as it was. The
+// TakeCatalogue has what is sold in Stripe hold here, in one write: all of it or nothing. The
 // limits change at once for whoever has a plan or an extra, and only those whose limits are
 // others now are to be looked at. What the list doesn't have is no longer sold, and stays with
 // whoever has it. A list that can't be, with no first plan or with a number that nobody can
@@ -186,12 +180,6 @@ func (m *Main) TakeCatalogue(c pay.Catalogue) error {
 		var plans, extras []string
 		var first string
 		for _, p := range c.Plans {
-			if was, err := rowOf(tx, "extras", p.Product); err != nil {
-				return err
-			} else if was != "" {
-				extras = append(extras, was)
-				continue
-			}
 			id, err := takePlan(tx, p)
 			if err != nil {
 				return fmt.Errorf("plan %q: %w", p.Product, err)
@@ -202,12 +190,6 @@ func (m *Main) TakeCatalogue(c pay.Catalogue) error {
 			}
 		}
 		for _, x := range c.Extras {
-			if was, err := rowOf(tx, "plans", x.Product); err != nil {
-				return err
-			} else if was != "" {
-				plans = append(plans, was)
-				continue
-			}
 			id, err := takeExtra(tx, x)
 			if err != nil {
 				return fmt.Errorf("extra %q: %w", x.Product, err)
@@ -215,8 +197,7 @@ func (m *Main) TakeCatalogue(c pay.Catalogue) error {
 			extras = append(extras, id)
 		}
 		// The one that was first gives it up before the other has it: there are never two.
-		// The first plan stays where the one that the list names is left as it was.
-		if _, err := tx.Exec("UPDATE plans SET first = 0 WHERE ?1 <> '' AND first = 1 AND id <> ?1", first); err != nil {
+		if _, err := tx.Exec("UPDATE plans SET first = 0 WHERE first = 1 AND id <> ?", first); err != nil {
 			return err
 		}
 		if _, err := tx.Exec("UPDATE plans SET first = 1 WHERE id = ? AND first = 0", first); err != nil {

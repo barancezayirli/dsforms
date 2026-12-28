@@ -1,7 +1,6 @@
 package service
 
 import (
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -147,22 +146,12 @@ func (m *Main) WarningsFrom(prefix string) ([]string, error) {
 // one for each organization that is unknown.
 const mostWarnings = 10000
 
-// DropOldNotes forgets what was noted before then of warnings that were told and of emails of
-// payments that are done with. A warning whose note begins with owed is still to be told.
-func (m *Main) DropOldNotes(before time.Time, owed string) error {
-	err := m.write(func(tx *sql.Tx) error {
-		if _, err := tx.Exec("DELETE FROM stripe_warnings WHERE told_at < ? AND substr(trouble, 1, length(?)) <> ?",
-			dbconn.Timestamp(before), owed, owed); err != nil {
-			return err
-		}
-		_, err := tx.Exec("DELETE FROM payment_emails WHERE since < ? AND settled = 1", inNanos(before))
-		return err
-	})
-	if err != nil {
-		return fmt.Errorf("drop old notes: %w", err)
-	}
-	return nil
-}
+// OwedByHand begins the note of an email that whoever runs the service is still to have. Such a
+// note stays until the email is sent, however old.
+const OwedByHand = "owed by hand/"
+
+// notesKept is how long a note of a warning, or of who was told of a payment, is kept.
+const notesKept = 400 * 24 * time.Hour
 
 // NoteWarned says that they were told, and WarningOver that the trouble is over.
 func (m *Main) NoteWarned(trouble string) error {

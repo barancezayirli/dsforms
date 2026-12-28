@@ -234,11 +234,12 @@ func (b *Background) takeOver(ctx context.Context, anyway bool) error {
 		return err
 	}
 	list, mistakes := pay.ReadCatalogue(products)
-	if len(mistakes) == 0 {
+	turned, err := b.o.Main.Turned(list)
+	if err != nil {
+		return err
+	}
+	if mistakes = append(mistakes, turned...); len(mistakes) == 0 {
 		if err := b.o.Main.TakeCatalogue(list); err != nil {
-			return err
-		}
-		if mistakes, err = b.o.Main.Turned(list); err != nil {
 			return err
 		}
 	}
