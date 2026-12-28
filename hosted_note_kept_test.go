@@ -82,6 +82,8 @@ type aWay struct {
 	bought bool   // it was asked
 	cut    bool   // from the purchase on Stripe changes nothing any more: no such request gets there
 	lands  func() // has Stripe take it, where it does so later
+	next   func() // right before the purchase after the first one gets there, once. nil for nothing
+	lost   bool   // that one is done, and its answer is lost
 }
 
 func (w *aWay) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -100,7 +102,19 @@ func (w *aWay) RoundTrip(r *http.Request) (*http.Response, error) {
 		one.Body = io.NopCloser(bytes.NewReader(body))
 		return one
 	}
-	if ok, _ := path.Match(thePurchase, r.URL.Path); w.bought || !ok || !bytes.Contains(body, []byte("items")) {
+	ok, _ := path.Match(thePurchase, r.URL.Path)
+	ok = ok && bytes.Contains(body, []byte("items"))
+	if ok && w.bought && w.next != nil {
+		w.next()
+		w.next = nil
+		a, err := w.RoundTripper.RoundTrip(again(r.Context()))
+		if w.lost && err == nil {
+			a.Body.Close()
+			return nil, errDead
+		}
+		return a, err
+	}
+	if w.bought || !ok {
 		if w.bought && w.cut {
 			return nil, errDead
 		}
@@ -518,6 +532,30 @@ var sinceThen = map[string]struct {
 	"the same once again": {up("huge"), nil, nil},
 }
 
+// paysOnceFrom gives what fails unless from here on one payment was taken, of the half of the month that is left or up to
+// two minutes less, and nothing went back.
+func (b *aBuyer) paysOnceFrom() (once func(most float64)) {
+	b.t.Helper()
+	charges := func() []any { return b.inStripe("GET", "charges", "limit", "100")["data"].([]any) }
+	before := map[any]bool{}
+	for _, one := range charges() {
+		before[one.(map[string]any)["id"]] = true
+	}
+	return func(most float64) {
+		b.t.Helper()
+		var taken []any
+		back := 0.0
+		for _, one := range charges() {
+			if c := one.(map[string]any); !before[c["id"]] && c["paid"] == true {
+				taken, back = append(taken, c["amount"]), back+c["amount_refunded"].(float64)
+			}
+		}
+		if len(taken) != 1 || taken[0].(float64) > most || taken[0].(float64) < most-10 || back != 0 {
+			b.t.Errorf("PAY-R14 for March %v is taken and %v paid back, want %v once and nothing", taken, back, most)
+		}
+	}
+}
+
 // foundLate has nothing come of a purchase for a while, and then it is made. Stripe tells nothing of it, or does.
 func foundLate(t *testing.T, from *counter, note, how, since string, after time.Duration, told bool) {
 	t.Helper()
@@ -562,11 +600,7 @@ func foundLate(t *testing.T, from *counter, note, how, since string, after time.
 		t.Errorf("design E7 after the first minute they read %q %d times, want once", couldNotBe, said)
 	}
 	b.is("design E30 after the first minute Stripe has", b.saidThere(), b.noted.stays)
-	charges := func() []any { return b.inStripe("GET", "charges", "limit", "100")["data"].([]any) }
-	before := map[any]bool{}
-	for _, one := range charges() {
-		before[one.(map[string]any)["id"]] = true
-	}
+	paidOnce := b.paysOnceFrom()
 	if one.does != nil {
 		_ = one.does(b.counter, ada)
 	}
@@ -598,19 +632,7 @@ func foundLate(t *testing.T, from *counter, note, how, since string, after time.
 		b.passes(25 * time.Hour)
 		b.goesOn()
 	}
-	kept, back := 0.0, 0
-	for _, one := range charges() {
-		if c := one.(map[string]any); !before[c["id"]] && c["paid"] == true {
-			kept += c["amount"].(float64) - c["amount_refunded"].(float64)
-			if c["amount_refunded"] != 0.0 {
-				back++
-			}
-		}
-	}
-	// Half of the month is left when it is first pressed, and a minute less when it is pressed again.
-	if most := (99000.0 - 3300) / 2; kept > most || kept < most-5 || back > 1 {
-		t.Errorf("PAY-R14 for March %v is kept, and %d payments went back, want %v and one at most", kept, back, most)
-	}
+	paidOnce((99000 - 3300) / 2)
 	b.took(theFirst(13, 0), april)
 	b.agrees("PAY-AC14 on the 1st", b.owner())
 }
@@ -640,5 +662,87 @@ func TestAPurchaseIsFoundWithinTheHour(t *testing.T) { // PAY-AC13, PAY-AC14, PA
 	}
 	if ran != 48 {
 		t.Errorf("%d cells ran, want 48", ran)
+	}
+}
+
+// aSecond is what is bought once more, by whoever finds that nothing came of it, or beside another owner.
+var aSecond = map[string]struct {
+	over  map[string]aPurchase // by the note
+	short string               // of what is on sale
+	name  string
+	march float64
+	says  string // what is read once it is there
+}{
+	"an extra": {map[string]aPurchase{"nothing": {addsTheHall, "Big, Email, Hall", 64000}, "a smaller plan": buysOver["a smaller plan"]["an extra"]},
+		"hall", "Hall", 60000 / 2, "Hall is on"},
+	"a bigger plan": {map[string]aPurchase{"nothing": {up("huge"), "Email, Huge", 99700}, "a smaller plan": buysOver["a smaller plan"]["a bigger plan"]},
+		"huge", "Huge", (99000 - 3300) / 2, "is on the Huge plan now"},
+}
+
+// TestTheSameIsTakenRightBeforeASecondOne, between our look and our request (tried on 2026-12-28). Stripe refuses a second
+// extra then, in the words of nothing that isn't sold, and takes a second plan without an invoice. Either way it is theirs,
+// and is paid once: they read that, nobody has to mend anything in Stripe, and it is on sale to others as before.
+func TestTheSameIsTakenRightBeforeASecondOne(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC16, PAY-R14, PAY-R16, design E4, E7, Q7
+	t.Parallel()
+	for what, one := range aSecond {
+		for note, buys := range one.over {
+			from := hasNoted(t, note, stripetest.Good)
+			from.stopped()
+			for _, whose := range []string{"the first one, which got no answer", "that of another owner"} {
+				for _, lost := range []bool{false, true} {
+					t.Run(fmt.Sprintf("%s over %s/%s/the answer is lost %v", what, note, whose, lost), func(t *testing.T) {
+						t.Parallel()
+						b := buyer(from.again(t), eachNote[note], buys)
+						w := &aWay{RoundTripper: b.stripe.Transport(), ends: eachEnding["cut off, and taken then"], lost: lost}
+						b.asksThrough(w)
+						ada := b.owner()
+						paidOnce := b.paysOnceFrom()
+						if whose == "that of another owner" {
+							at, subscription := b.there()
+							now := map[string][]string{"hall": {"big", "mail", "hall"}, "huge": {"huge", "mail"}}[one.short]
+							w.bought, w.next = true, func() {
+								_, err := at.Change(context.WithoutCancel(t.Context()), "zz-another", subscription, b.priced(now...), b.now())
+								b.must(err)
+							}
+						} else {
+							_ = buys.does(b.counter, ada)
+							b.passes(65 * time.Second)
+							b.behind.LookAtStripe(t.Context())
+							_ = b.reads("after the first minute")
+							w.mu.Lock()
+							w.next = w.lands
+							w.mu.Unlock()
+						}
+						press := mainOf(plainly(must(t, ada.lands(b.notToStripe("design E4", buys.does(b.counter, ada))), http.StatusOK)))
+						if w.next != nil {
+							t.Fatal("it wasn't asked for once more, so this tests nothing")
+						}
+						press.saysNone(t, "design E4 the second press", couldNotBe)
+						if !lost {
+							press.saysAll(t, "design E4 the second press", one.says)
+						}
+						said := b.reads("soon")
+						b.goesOn()
+						if said += b.reads("an hour later"); said > 0 {
+							t.Errorf("design E7 it is theirs, and they read %q %d times", couldNotBe, said)
+						}
+						b.is("PAY-AC13 an hour later Stripe has", b.saidThere(), buys.then)
+						paidOnce(one.march)
+						for _, one := range lettersTo(b.letters, contact) {
+							t.Errorf("PAY-R16 nothing is to be mended, and whoever runs the service has %q", one.Open(t).Subject)
+						}
+						ben := b.as(b.ben, b.box) // who never had a paid plan
+						at := b.payFor("small")
+						if one.short == "huge" {
+							at = thePlans
+						}
+						mainOf(plainly(must(t, ben.at(at), http.StatusOK))).saysAll(t, "PAY-AC4 on sale to others is", one.name)
+						b.passes(25 * time.Hour)
+						b.goesOn()
+						b.ends(b.saidThere())
+					})
+				}
+			}
+		}
 	}
 }

@@ -55,7 +55,10 @@ type aBuyer struct {
 
 func buyer(c *counter, noted aNote, buys aPurchase) *aBuyer {
 	now, _, _ := strings.Cut(buys.then, "; then ")
-	_, note, _ := strings.Cut(noted.stays, "; then ")
+	_, note, is := strings.Cut(noted.stays, "; then ")
+	if !is {
+		return &aBuyer{c, noted, buys, buys.then}
+	}
 	return &aBuyer{c, noted, buys, now + "; then " + note}
 }
 
