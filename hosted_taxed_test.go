@@ -549,6 +549,40 @@ func TestABiggerPlanStaysOverASchedule(t *testing.T) { // PAY-AC13, PAY-AC14, PA
 	}
 }
 
+// TestWhatIsPaidStaysOverTheScheduleOfARefusal: a smaller plan was refused, and Stripe lets go of the schedule that was
+// made for it no more, which has this month and the next with the prices of before. A bigger plan is bought over it, and
+// only the phase of this month goes with that (tried on 2026-12-28): so what comes after it is replaced too, or the
+// former plan is back on the 1st.
+func TestWhatIsPaidStaysOverTheScheduleOfARefusal(t *testing.T) { // PAY-AC13, PAY-R8, design E7, E30, Q7
+	t.Parallel()
+	const huge = 99000
+	c := aPayer(t, midMarch(), "big")
+	c.sellsHuge()
+	c.inStripe("POST", "products/"+c.product["small"], "tax_code", stripetest.Untaxed)
+	c.stripe.Breaks("POST /v1/subscription_schedules/*/release", stripetest.Refuses)
+	c.reads(down("small"), c.owner()).saysAll(t, "design E7 refused", couldNotBe)
+	c.settled()
+	c.notesNothing("refused,", "Big")
+	left := c.subscription()["schedule"]
+	if left == nil {
+		t.Fatal("Stripe has no schedule left, so this tests nothing")
+	}
+	if n := len(c.inStripe("GET", "subscription_schedules/"+fmt.Sprint(left))["phases"].([]any)); n != 2 {
+		t.Fatalf("the schedule that is left has %d phases, so this tests something else", n)
+	}
+	had := len(c.billed())
+	c.reads(up("huge"), c.owner()).saysNone(t, "design E7 bought", couldNotBe, beingAsked)
+	c.settled()
+	c.is("PAY-AC13 then Stripe has", c.saidThere(), "Huge")
+	if n := len(c.billed()) - had; n != 1 {
+		t.Errorf("PAY-AC13 the bigger plan was paid %d times, want once", n)
+	}
+	c.agrees("PAY-AC13 then", c.owner())
+	c.took(theFirst(13, 0), huge)
+	c.is("PAY-AC14 on the 1st Stripe has", c.saidThere(), "Huge")
+	c.agrees("PAY-AC14 on the 1st", c.owner())
+}
+
 // TestAnOrganizationIsDeletedOverASchedule, one that notes nothing or one that holds the end: it is cancelled first, its
 // subscription ends with it, and the 1st takes nothing.
 func TestAnOrganizationIsDeletedOverASchedule(t *testing.T) { // PAY-AC36, PAY-AC37, PAY-R21, Q7

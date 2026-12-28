@@ -22,18 +22,6 @@ func (c *Client) release(ctx context.Context, s *stripe.Subscription) error {
 	return nil
 }
 
-// goesOn takes back an end that was noted.
-func (c *Client) goesOn(ctx context.Context, s *stripe.Subscription) error {
-	if s.CancelAt == 0 {
-		return nil
-	}
-	if _, err := c.sc.V1Subscriptions.Update(ctx, s.ID, &stripe.SubscriptionUpdateParams{CancelAtPeriodEnd: stripe.Bool(false)}); err != nil {
-		return err
-	}
-	s.CancelAt = 0
-	return nil
-}
-
 // drop takes away a change that waits for the bank, so that its page can't be paid: its
 // invoice is closed. Stripe does that by itself only where the next choice is paid at once.
 func (c *Client) drop(ctx context.Context, s *stripe.Subscription) error {
@@ -48,39 +36,6 @@ func (c *Client) drop(ctx context.Context, s *stripe.Subscription) error {
 	}
 	s.PendingUpdate = nil
 	return nil
-}
-
-// unnote takes back whatever was chosen and hasn't begun. The schedule goes before the end:
-// Stripe changes no end while it is on.
-func (c *Client) unnote(ctx context.Context, s *stripe.Subscription) error {
-	if err := c.drop(ctx, s); err != nil {
-		return err
-	}
-	if notesNothing(s) {
-		c.letGo(ctx, s, s.Schedule)
-	} else if err := c.release(ctx, s); err != nil {
-		return err
-	}
-	return c.goesOn(ctx, s)
-}
-
-// notesNothing says that a schedule is on whose every phase has the prices of now, and which
-// ends with "release".
-func notesNothing(s *stripe.Subscription) bool {
-	k := s.Schedule
-	if k == nil || k.EndBehavior == stripe.SubscriptionScheduleEndBehaviorCancel || len(k.Phases) == 0 {
-		return false
-	}
-	has := priceIDs(s)
-	return !slices.ContainsFunc(k.Phases, func(p *stripe.SubscriptionSchedulePhase) bool {
-		var ids []string
-		for _, one := range p.Items {
-			if one.Price != nil {
-				ids = append(ids, one.Price.ID)
-			}
-		}
-		return !pay.SameIDs(ids, has)
-	})
 }
 
 // next is what is noted for the next 1st: these prices, the end, or, where it is neither,
@@ -339,7 +294,9 @@ func (c *Client) PutBack(ctx context.Context, key, subscription string, prices [
 	if err != nil {
 		return failed(ctx, "putting a change back", err)
 	}
-	return nil
+	// A schedule that was left on has only this month's phase moved along: a later one would bring
+	// back on the 1st what was just put back.
+	return c.KeepAsIs(ctx, key, subscription)
 }
 
 // dropProrations deletes what a change left for the next invoice. A line that somebody wrote by

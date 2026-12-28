@@ -258,31 +258,34 @@ func TestARefusalThatComesLater(t *testing.T) { // PAY-AC14, PAY-R16, design E7
 	})
 }
 
-// TestWhatWasNotedCanNotBePutBack after a bigger plan that the bank refused: it is tried each
-// night, whoever runs the service has one email, and it is there once Stripe takes it.
-func TestWhatWasNotedCanNotBePutBack(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-R16, design E30
+// stillNoted is what whoever runs the service reads of a note that should have gone with a purchase.
+const stillNoted = "What was noted could not be replaced"
+
+// TestWhatWasNotedCanNotBeTakenAway after a bigger plan was paid: it is tried each night, whoever runs the service has one
+// email, no page says that the plan ends, and it is gone once Stripe takes that.
+func TestWhatWasNotedCanNotBeTakenAway(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-R16, design E30
 	t.Parallel()
-	for how, says := range map[string]error{"it refuses": pay.ErrRequest, "it says that it is noted": nil} {
+	for how, says := range map[string]error{"it refuses": pay.ErrRequest, "it says that it is gone": nil} {
 		t.Run(how, func(t *testing.T) {
 			t.Parallel()
 			whoPaysOtherwise(t, "small", func(t *testing.T, b *buyer, o *otherwise) {
 				b.hasNoted("nothing")
-				b.paysWith(b.standing(0).Customer, stripetest.Refused)
 				_, form, _ := b.offered(ada, "big")
 				o.is(says, says == nil)
-				b.reads("PAY-AC24", b.sends(ada, "big", form), "The bank said no to Visa ending in 0341.")
-				b.is("design E30 Stripe has", b.stripeHas(), "small")
-				b.reads("design E30 what was noted counts", b.opens(ada, thePlan), "From April 1 it is the Start plan.")
+				b.reads("PAY-AC13", b.sends(ada, "big", form), "not: "+notDone)
+				b.lastsUntilDone()
+				b.is("design E30 Stripe has", b.stripeHas(), "big; then nothing")
+				b.reads("design E30 what was bought counts", b.opens(ada, thePlan), "is on the Big plan.", "not: From April 1", "not: ntil March 31")
 				asked := o.times()
 				b.theNight()
 				b.theNight()
 				if o.times() == asked {
 					t.Error("design E30 it isn't tried again")
 				}
-				b.hasOneLetter("PAY-R16", runner, "What was noted could not be put back", b.ids[0])
+				b.hasOneLetter("PAY-R16", runner, stillNoted, b.ids[0])
 				o.is(nil, false)
 				b.theNight()
-				b.is("design E30 Stripe has by then", b.stripeHas(), "small; then nothing")
+				b.is("design E30 Stripe has by then", b.stripeHas(), "big")
 				b.is("design E30 left to be done is", b.changing().Kind, "")
 			})
 		})

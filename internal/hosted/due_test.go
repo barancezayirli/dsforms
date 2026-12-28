@@ -294,18 +294,18 @@ func TestMoneyThatIsOwedIsTriedLessAndLess(t *testing.T) { // PAY-R14, PAY-R16, 
 	})
 }
 
-// TestWhatStripeRefusesForGoodIsTriedOnceANight: what was noted before a bigger plan can't be noted again.
+// TestWhatStripeRefusesForGoodIsTriedOnceANight: a bigger plan was paid, and the end that was noted before can't be taken
+// away.
 func TestWhatStripeRefusesForGoodIsTriedOnceANight(t *testing.T) { // PAY-R16, design E3, E30, phase 3 M3
 	t.Parallel()
 	whoPaysOtherwise(t, "small", func(t *testing.T, b *buyer, o *otherwise) {
 		b.hasNoted("nothing")
-		b.paysWith(b.standing(0).Customer, stripetest.Refused)
 		_, form, _ := b.offered(ada, "big")
 		o.is(pay.ErrRequest, false)
-		_ = b.sends(ada, "big", form) // refused: what waits then is looked at
+		b.reads("PAY-AC13", b.sends(ada, "big", form), "not: "+notDone)
 		b.lastsUntilDone()
-		if kind := b.changing().Kind; kind != service.ChangeOwed && kind != service.ChangeRefused {
-			t.Fatalf("what waits is %q, or this tests nothing", kind)
+		if b.changing().Kind == "" || o.times() == 0 {
+			t.Fatalf("nothing waits after %d tries, so this tests nothing", o.times())
 		}
 		b.goesTo(marchThe(21, 4, 0))
 		b.r.round()
@@ -319,8 +319,8 @@ func TestWhatStripeRefusesForGoodIsTriedOnceANight(t *testing.T) { // PAY-R16, d
 		}
 		o.is(nil, false)
 		b.turnsFor(day, 5*time.Minute, o.times)
-		b.is("design E30 after the next night Stripe has", b.stripeHas(), "small; then nothing")
-		b.hasOneLetter("PAY-R16", runner, "What was noted could not be put back", b.ids[0])
+		b.is("design E30 after the next night Stripe has", b.stripeHas(), "big")
+		b.hasOneLetter("PAY-R16", runner, stillNoted, b.ids[0])
 	})
 }
 

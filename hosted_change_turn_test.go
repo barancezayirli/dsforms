@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -218,14 +219,13 @@ func TestNothingElseIsChosenInTheFirstHours(t *testing.T) { // PAY-AC14, PAY-R9,
 
 // aMiss is a choice that could not be noted at Stripe before the month turned there.
 type aMiss struct {
-	paid, notes []string // nil for nothing noted
-	card        stripetest.Card
-	does        func(c *counter, v *visitor) (mended func())
-	has         string // what Stripe has once it is noted
-	april, may  int64  // what these months cost
-	then        string // what it has in May
-	owners      []string
-	runner      string
+	paid       []string
+	does       func(c *counter, v *visitor) (mended func())
+	has        string // what Stripe has once it is noted
+	april, may int64  // what these months cost
+	then       string // what it has in May
+	owners     []string
+	runner     string
 }
 
 func choicesThatMiss() map[string]aMiss {
@@ -237,31 +237,12 @@ func choicesThatMiss() map[string]aMiss {
 			return mended
 		}
 	}
-	more := func(c *counter, v *visitor) func() {
-		o := c.offers(v, "huge")
-		mended := c.stripe.Breaks("POST /v1/subscription_schedules", stripetest.Away)
-		v.lands(v.post(o.path, o.form))
-		return mended
-	}
 	was := []string{"Acme zz-acme was to", "April 1.", tooLate + ", so April was charged as before.", "May 1", "Write to " + contact + " and we will put this right."}
-	mail := append([]string{"Email"}, was[1:]...)
 	return map[string]aMiss{
-		"a smaller plan": {[]string{"big"}, nil, stripetest.Good, down("small"), "Big; then Small", 3300, 1100, "Small",
+		"a smaller plan": {[]string{"big"}, down("small"), "Big; then Small", 3300, 1100, "Small",
 			[]string{"Acme zz-acme was to go down to Small on April 1. " + tooLate + ", so April was charged as before. It goes down on May 1 now. Write to " + contact + " and we will put this right."}, "Small"},
-		"the first plan":         {[]string{"big"}, nil, stripetest.Good, down("start"), "Big; then nothing", 3300, 0, "", was, ""},
-		"the plan, not an extra": {[]string{"big", "mail"}, nil, stripetest.Good, down("start"), "Big, Email; then Email", 4000, 700, "Email", was, ""},
-		"a smaller plan, before a bigger one that the bank refused": {[]string{"big"}, []string{"small"}, stripetest.Refused, more, "Big; then Small", 3300, 1100, "Small",
-			[]string{"Acme zz-acme was to go down to Small on April 1. " + tooLate, "It goes down on May 1 now."}, "Small"},
-		"an extra, before a bigger plan that the bank refused": {[]string{"small", "mail"}, []string{"small"}, stripetest.Refused, more, "Email, Small; then Small", 1800, 1100, "Small", mail, "Email"},
-		"an extra, beside a bigger plan that is paid":          {[]string{"small", "mail"}, []string{"small"}, stripetest.Good, more, "Email, Huge; then Huge", 99700, 99000, "Huge", mail, "Email"},
-		"the end, before a bigger plan that waits for the bank": {[]string{"small"}, []string{}, stripetest.Asks, func(c *counter, v *visitor) func() {
-			o := c.offers(v, "huge")
-			if to := v.post(o.path, o.form).to; !strings.HasPrefix(to, "https://invoice.example/i/") {
-				c.t.Fatalf("design E33 it leads to %q", to)
-			}
-			c.picks(stripetest.Good)
-			return c.stripe.Breaks("* *", stripetest.Away)
-		}, "Small; then nothing", 1100, 0, "", was, ""},
+		"the first plan":         {[]string{"big"}, down("start"), "Big; then nothing", 3300, 0, "", was, ""},
+		"the plan, not an extra": {[]string{"big", "mail"}, down("start"), "Big, Email; then Email", 4000, 700, "Email", was, ""},
 	}
 }
 
@@ -269,18 +250,8 @@ func choicesThatMiss() map[string]aMiss {
 func (one aMiss) comesTooLate(t *testing.T) (c *counter, ada *visitor) {
 	t.Helper()
 	c = aPayerWithMail(t, theLastEvening(), one.paid...)
-	c.sellsHuge()
-	if one.notes != nil {
-		c.notes(one.notes...)
-	}
-	if one.card != stripetest.Good {
-		c.picks(one.card)
-	}
 	ada = c.owner()
 	mended := one.does(c, ada)
-	if one.card == stripetest.Refused {
-		c.picksUnseen(stripetest.Good) // so that the month is paid
-	}
 	for _, now := range []time.Time{theFirst(0, 1), theFirst(9, 0), theFirst(12, 0)} {
 		c.itIs(now)
 		c.behind.LookAtStripe(t.Context())
@@ -295,24 +266,7 @@ func (one aMiss) comesTooLate(t *testing.T) (c *counter, ada *visitor) {
 // and each owner are told once, and nothing is paid back by itself.
 func TestAChoiceThatComesTooLateIsNotedForTheNext1st(t *testing.T) { // PAY-AC14, PAY-R8, PAY-R16, design E7, E22
 	t.Parallel()
-	comeTooLate(t, 3, func(what string) bool { return !strings.Contains(what, "bigger") })
-}
-
-// TestWhatWasNotedBeforeABiggerPlanComesTooLate: it was taken away for that one, which the bank
-// refused, or which waits for it, or is there.
-func TestWhatWasNotedBeforeABiggerPlanComesTooLate(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-R16, design E7, E30, E33
-	t.Parallel()
-	comeTooLate(t, 4, func(what string) bool { return strings.Contains(what, "bigger") })
-}
-
-func comeTooLate(t *testing.T, many int, which func(what string) bool) {
-	t.Helper()
-	ran := 0
 	for what, one := range choicesThatMiss() {
-		if !which(what) {
-			continue
-		}
-		ran++
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
 			c, ada := one.comesTooLate(t)
@@ -350,8 +304,86 @@ func comeTooLate(t *testing.T, many int, which func(what string) bool) {
 			c.isToldOnce("PAY-AC14 in May", one.runner, one.april, one.owners...)
 		})
 	}
-	if ran != many {
-		t.Errorf("%d choices came too late, want %d", ran, many)
+}
+
+// TestWhatIsNotedComesOverABiggerPlan that was chosen on the last evening, after which Stripe can't be reached until noon
+// of the 1st: it stayed noted there. Where the bank refused the bigger one, or waits for it, nothing is lost. Where it was
+// paid, it ended with the month, nothing more is charged for it, and each owner is told once.
+func TestWhatIsNotedComesOverABiggerPlan(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-R8, PAY-R16, design E7, E22, E30, E33, Q7
+	t.Parallel()
+	const everything = "* *"
+	for what, one := range map[string]struct {
+		paid, notes []string
+		card        stripetest.Card
+		away        string // what can't be reached, from when the bigger one is chosen where it isn't everything
+		has, plan   string // what Stripe has from the 1st on, and the plan of it
+		april       int64
+	}{
+		"a smaller plan, and the bank refused": {[]string{"big"}, []string{"small"}, stripetest.Refused, everything, "Small", "Small", 1100},
+		"an extra stops, and the bank refused": {[]string{"small", "mail"}, []string{"small"}, stripetest.Refused, everything, "Small", "Small", 1100},
+		"the end, and the bank waits":          {[]string{"small"}, []string{}, stripetest.Asks, everything, "", "Start", 0},
+		"an extra stops, and it is paid":       {[]string{"small", "mail"}, []string{"small"}, stripetest.Good, "POST /v1/subscription_schedules/*", "Small", "Small", 1100},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			c := aPayerWithMail(t, theLastEvening(), one.paid...)
+			c.sellsHuge()
+			c.notes(one.notes...)
+			if one.card != stripetest.Good {
+				c.picks(one.card)
+			}
+			ada := c.owner()
+			o := c.offers(ada, "huge")
+			mended := func() {}
+			if one.away != everything {
+				mended = c.stripe.Breaks(one.away, stripetest.Away)
+			}
+			switch a := ada.post(o.path, o.form); one.card {
+			case stripetest.Asks:
+				if !strings.HasPrefix(a.to, theBanksPage) {
+					t.Fatalf("design E33 it leads to %q", a.to)
+				}
+			case stripetest.Refused:
+				mainOf(plainly(must(t, ada.lands(a), http.StatusOK))).saysAll(t, "design E8", bankSaidNo)
+			default:
+				ada.lands(a).saysNone(t, "design E7 it is paid", couldNotBe)
+			}
+			c.picksUnseen(stripetest.Good) // so that the month is paid
+			had := len(c.billed())
+			if one.away == everything {
+				mended = c.stripe.Breaks(one.away, stripetest.Away)
+			}
+			for _, now := range []time.Time{theFirst(0, 1), theFirst(9, 0), theFirst(12, 0)} {
+				c.itIs(now)
+				c.behind.LookAtStripe(t.Context())
+			}
+			mended()
+			c.itIs(theFirst(13, 0))
+			c.takesOver()
+			c.settled()
+			for _, when := range []string{"with Stripe back", "a day later"} {
+				c.is("PAY-AC14 "+when+" it has", c.saidThere(), one.has)
+				c.agrees("PAY-AC14 "+when, c.owner()).saysNone(t, "PAY-AC14 "+when, beingAsked)
+				want := []int64{one.april}
+				if one.april == 0 {
+					want = nil
+				}
+				if got := c.billed()[had:]; !slices.Equal(got, want) || len(c.owed()) > 0 {
+					t.Errorf("PAY-R8 %s for April paid is %v, and open are %v, want %v and none", when, got, c.owed(), want)
+				}
+				c.nothingIsPaidBack()
+				if one.card == stripetest.Good {
+					c.ownersKnow("PAY-AC14 "+when, one.plan)
+				} else {
+					c.nobodyIsTold("PAY-AC14 " + when + " it was there in time")
+				}
+				c.startsAgain(c.asBefore)
+				c.passes(24 * time.Hour)
+				c.takesOver()
+				c.behind.Round(t.Context())
+				c.settled()
+			}
+		})
 	}
 }
 
@@ -625,6 +657,7 @@ func killedOverTheTurn(t *testing.T, one overTheTurn) {
 	}, func(c *counter) { one.do(c, c.owner()) }, func(c *counter) {
 		left, err := c.main.PaidChange(c.acme)
 		c.must(err)
+		lapses := c.saidThere() == "Email, Huge; then Small" // it was bought, and what was noted before is still there
 		if one.card != stripetest.Good {
 			c.picksUnseen(stripetest.Good) // so that the month is paid
 		}
@@ -659,7 +692,7 @@ func killedOverTheTurn(t *testing.T, one overTheTurn) {
 		if now == "" {
 			n--
 		}
-		if strings.Contains(now, "Huge") {
+		if lapses || strings.Contains(now, "Huge") {
 			n++
 		}
 		if all := c.billed(); len(all) != n {
@@ -667,6 +700,10 @@ func killedOverTheTurn(t *testing.T, one overTheTurn) {
 		}
 		c.nothingIsPaidBack()
 		switch {
+		case lapses:
+			c.takesOver()
+			c.settled()
+			c.ownersKnow("PAY-AC32 it was bought", "Small")
 		case begun && left.Key != "":
 			c.takesOver()
 			c.settled()

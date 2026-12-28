@@ -248,8 +248,6 @@ func (r request) changeItems(sub obj) *refusal {
 	switch {
 	case r.get("proration_behavior") != "always_invoice" || how != "error_if_incomplete" && how != "pending_if_incomplete":
 		s.t.Errorf("stripetest: a change was only tried that is paid at once, or put back without a payment, not with %v", r.form)
-	case sub["schedule"] != nil && !notesNothing(s.objects[text(sub["schedule"])]):
-		s.t.Errorf("stripetest: something is noted for the end of the month: release it first, or it comes back on the 1st")
 	case sub["status"] != "active":
 		s.t.Errorf("stripetest: a change of a subscription that is %s was not tried", sub["status"])
 	case cost <= 0 && !(how == "error_if_incomplete" && ofNothing(lines) && monthly(rows) > monthly(items(sub))):
@@ -446,7 +444,7 @@ func changeSchedule(r request) (any, *refusal) {
 	if !alone && (len(phases) != 2 || phases[1]["proration_behavior"] != "none" || r.get("end_behavior") != "release") || phases[0]["start_date"] != first["start_date"] || phases[0]["end_date"] != month {
 		s.t.Errorf("stripetest: a schedule was only tried with this month as it is, and then its end, or released after it or after one month more, with nothing to pay between them. Asked was %v", r.form)
 	}
-	if alone && sub["status"] != "active" {
+	if alone && sub["status"] != "active" && sub["status"] != "past_due" { // which stays so, with its invoice (tried on 2026-12-28)
 		s.t.Errorf("stripetest: to have this month alone in a schedule was not tried for a subscription that is %s", sub["status"])
 	}
 	r.changesNow(sub, phases[0]["items"].([]obj))

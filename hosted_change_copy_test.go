@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
 )
@@ -68,8 +67,8 @@ func TestAChangeOutOfACopyCounts(t *testing.T) { // PAY-AC13, PAY-AC14, ORG-AC31
 		back   time.Duration                                // how long after the copy it is put back
 		want   string
 	}{
-		"taken away for the bank, after an hour":       {waits, nothing, time.Hour, "Small; then nothing"},
-		"taken away for the bank, after two days":      {waits, nothing, 48 * time.Hour, "Small"},
+		"noted while the bank waits, after an hour":    {waits, nothing, time.Hour, "Small; then nothing"},
+		"noted while the bank waits, after two days":   {waits, nothing, 48 * time.Hour, "Small; then nothing"},
 		"never asked of Stripe, after 23 hours":        {cancels, nothing, 23 * time.Hour, "Small; then nothing"},
 		"never asked of Stripe, after 25 hours":        {cancels, nothing, 25 * time.Hour, "Small"},
 		"another bigger plan was paid since":           {waits, func(c *counter, v *visitor) { c.picks(stripetest.Good); c.upgrades(v, "big") }, time.Hour, "Big"},
@@ -124,8 +123,8 @@ func (c *counter) stripeNotes(shorts ...string) {
 }
 
 // TestTheNoOfTheBankIsReadBesideANewerChoice: one owner opens the page that says the no for the first
-// time, and at each moment of it the other one chooses something. The newer choice is never undone:
-// not by what was noted before the bigger plan either, which could not be noted again yet.
+// time, since Stripe couldn't be reached right after it, and at each moment of it the other one chooses something. The
+// newer choice is never undone: not by what was noted before the bigger plan either.
 func TestTheNoOfTheBankIsReadBesideANewerChoice(t *testing.T) { // PAY-AC13, PAY-AC14, design E4, E8, E30
 	t.Parallel()
 	// refused is a payer whose bank said no, with a way to do something at the nth look at the clock.
@@ -136,7 +135,7 @@ func TestTheNoOfTheBankIsReadBesideANewerChoice(t *testing.T) { // PAY-AC13, PAY
 		c.picks(stripetest.Refused)
 		var mu sync.Mutex
 		counts, n := false, 0
-		w := &tillThat{notes: pay.ErrAway} // the note that the bigger plan took away can't be put back yet
+		w := &tillThat{leaves: true} // nobody hears of the no at once
 		c.startsAgain(func(d *hostedDeps) {
 			c.asBefore(d)
 			w.Till, d.till = d.till, w
@@ -151,7 +150,7 @@ func TestTheNoOfTheBankIsReadBesideANewerChoice(t *testing.T) { // PAY-AC13, PAY
 				mu.Unlock()
 				if is {
 					done := make(chan struct{})
-					go func() { defer close(done); w.is(func() { w.notes = nil }); meanwhile(c) }()
+					go func() { defer close(done); w.is(func() { w.leaves, w.away = false, false }); meanwhile(c) }()
 					select {
 					case <-done:
 					case <-time.After(2 * time.Second): // the page is in the organization's turn, and the choice comes after it
