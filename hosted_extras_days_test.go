@@ -404,7 +404,7 @@ func TestAnExtraIsPaidAndTheMonthTurnsBeforeItIsKnown(t *testing.T) { // PAY-AC1
 		april       int64
 	}{
 		"nothing was noted":        {[]string{"small"}, nil, "Email, Small", 1100 + 700},
-		"a smaller plan was noted": {[]string{"big"}, []string{"small"}, "Big, Email; then Email, Small", 3300 + 700},
+		"a smaller plan was noted": {[]string{"big"}, []string{"small"}, "Small", 1100}, // which stays so over the extra
 	} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
@@ -442,6 +442,10 @@ func TestAnExtraIsPaidAndTheMonthTurnsBeforeItIsKnown(t *testing.T) { // PAY-AC1
 			}
 			if want := o.today + one.april; sum != want {
 				t.Errorf("PAY-R8 for the last days and April paid is %v, want %d in all", more, want)
+			}
+			if one.notes != nil {
+				c.settled()
+				c.ownersRead("PAY-R16", "Email could not be kept", tooLate, "it stopped as was noted before", "nothing is charged for it", "add it again")
 			}
 		})
 	}
