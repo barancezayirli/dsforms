@@ -335,20 +335,39 @@ func noted(s *stripe.Subscription) (ids []string, at time.Time) {
 func (c *Client) Subscription(ctx context.Context, id string) (pay.Subscription, error) {
 	ctx, done := within(ctx)
 	defer done()
+	out, waited, err := c.subscription(ctx, id)
+	// One that was paid between the two readings would be there with what it bought missing.
+	if err == nil && waited != "" && slices.ContainsFunc(out.Payments, func(p pay.Payment) bool { return p.Invoice == waited }) {
+		out, _, err = c.subscription(ctx, id)
+	}
+	return out, err
+}
+
+// subscription reads one and then what was paid for it. waited is the invoice that what was to
+// change in it waited for, "" where nothing did.
+func (c *Client) subscription(ctx context.Context, id string) (_ pay.Subscription, waited string, _ error) {
 	s, err := c.retrieve(ctx, id)
 	if err != nil {
-		return pay.Subscription{}, err
+		return pay.Subscription{}, "", err
 	}
 	out := summary(s)
 	have := known{}
 	for _, one := range out.Prices {
 		have[one.ID] = one
 	}
+	// Stripe says when a schedule was made, not when it was edited: an old one that was edited by
+	// hand counts from its first day.
+	if k := s.Schedule; k != nil && k.Status == stripe.SubscriptionScheduleStatusActive {
+		out.NotedSince = moment(k.Created)
+	}
+	if at := moment(s.CanceledAt); s.CancelAt != 0 && at.After(out.NotedSince) {
+		out.NotedSince = at
+	}
 	next, at := noted(s)
 	for _, id := range next {
 		p, err := c.price(ctx, have, id)
 		if err != nil {
-			return pay.Subscription{}, err
+			return pay.Subscription{}, "", err
 		}
 		out.Next, out.NextAt = append(out.Next, p), at
 	}
@@ -362,7 +381,7 @@ func (c *Client) Subscription(ctx context.Context, id string) (pay.Subscription,
 	}
 	last, err := c.latest(ctx, s.ID)
 	if err != nil {
-		return pay.Subscription{}, err
+		return pay.Subscription{}, "", err
 	}
 	for _, one := range last {
 		if one.Status != stripe.InvoiceStatusOpen || s.PendingUpdate != nil && s.LatestInvoice != nil && one.ID == s.LatestInvoice.ID {
@@ -374,13 +393,16 @@ func (c *Client) Subscription(ctx context.Context, id string) (pay.Subscription,
 	// How often it was tried says nothing of that: a payment without a card is counted too.
 	if out.State == pay.Late && out.Open != nil {
 		if err := c.tried(ctx, out.Open); err != nil {
-			return pay.Subscription{}, err
+			return pay.Subscription{}, "", err
 		}
 	}
 	if out.Payments, err = c.paid(ctx, have, out.Customer, s.ID, s.Status == stripe.SubscriptionStatusCanceled, last); err != nil {
-		return pay.Subscription{}, err
+		return pay.Subscription{}, "", err
 	}
-	return out, nil
+	if s.PendingUpdate != nil && s.LatestInvoice != nil {
+		waited = s.LatestInvoice.ID
+	}
+	return out, waited, nil
 }
 
 // latest are the last invoices of a subscription, the newest first.

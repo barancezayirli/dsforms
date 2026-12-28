@@ -66,6 +66,13 @@ func (c *Client) replace(ctx context.Context, s *stripe.Subscription, want next,
 			return err
 		}
 	}
+	// Stripe says when a schedule was made and not when it was changed. So one from before the last
+	// purchase is made anew: what is noted from then on counts as noted after it (NotedSince).
+	if k, i := s.Schedule, s.LatestInvoice; k != nil && want.prices != nil && i != nil && i.Status == stripe.InvoiceStatusPaid && mark(i) != "" && k.Created <= i.Created {
+		if err := c.release(ctx, s); err != nil {
+			return err
+		}
+	}
 	k := s.Schedule
 	endsThen := s.CancelAt != 0 && s.CancelAt == until.Unix()
 	note, _ := noted(s)

@@ -185,7 +185,8 @@ func (o *Organization) later(ctx context.Context, w http.ResponseWriter, r *http
 			o.Broke(w, err)
 			return
 		}
-		if looked == nil && !now.done(change.After) {
+		// Where something was bought as this was pressed, nothing is "as it was before".
+		if looked == nil && !now.done(change.After) && samePrices(now.standing.Prices, t.standing.Prices) {
 			flash.Set(w, o.SecretKey, o.Root, "error", couldNotBe)
 			o.read(change.Key)
 		}

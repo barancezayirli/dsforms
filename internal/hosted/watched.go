@@ -28,6 +28,16 @@ func (b *Background) findWatched(ctx context.Context, organization string) error
 	return errors.Join(failed...)
 }
 
+// supersededPurchase says whether something was chosen since the purchase of this wish was asked
+// for, which then is newer than it, also where Stripe takes it later.
+func (b *Background) supersededPurchase(organization, wish string) (bool, error) {
+	all, err := b.o.Main.Watched(organization)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(all, func(w service.Watched) bool { return w.Superseded && w.Change.Key == wish }), nil
+}
+
 func (b *Background) findOne(ctx context.Context, organization string, w service.Watched) error {
 	wish := w.Change.Key
 	over := func() error { return b.o.Main.WatchOver(organization, wish) }

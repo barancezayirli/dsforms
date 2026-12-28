@@ -281,6 +281,9 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) (
 	} else {
 		chosen, _ = counts(endedByChoice(found, change), kept.Subscription, asked)
 	}
+	if err := b.boughtBesideACopy(organization, kept, chosen, change); err != nil {
+		return chosen, nil, err
+	}
 	// Written before the other one is ended: else the organization could be left with neither.
 	switch err := b.settleDue(organization, chosen, change, asked); {
 	case errors.Is(err, service.ErrNotFound):
@@ -310,6 +313,31 @@ func (b *Background) ask(ctx context.Context, organization string, reason why) (
 // done of it.
 func (b *Background) settleDue(organization string, sub pay.Subscription, change service.PaidChange, at time.Time) error {
 	return b.o.Main.Settle(organization, waited(pay.StandsDue(sub, at), change))
+}
+
+// boughtBesideACopy takes up a purchase of which nothing is kept here while something is noted:
+// what is here comes out of a copy from before it. It is taken up as a choice before it, so that
+// the note that the copy knows, and no other, gives way to it (finishOne).
+func (b *Background) boughtBesideACopy(organization string, kept pay.Standing, sub pay.Subscription, change service.PaidChange) error {
+	if kept.Subscription != sub.ID || kept.NextAt.IsZero() || current(change, sub.ID).Key != "" {
+		return nil
+	}
+	turn := kept.PaidUntil.Truncate(time.Second)
+	then := service.PaidChange{Held: kept.Prices, Before: append([]pay.Price{}, kept.Next...), Turn: turn, Until: turn}
+	paid, is := boughtSince(sub, then)
+	if !is || !b.now().Before(turn) {
+		return nil
+	}
+	// One that is watched is not out of a copy: it is looked for by itself (findWatched).
+	watched, err := b.o.Main.Watched(organization)
+	if err != nil || slices.ContainsFunc(watched, func(w service.Watched) bool { return w.Change.Key == paid.Key }) {
+		return err
+	}
+	if paid.After, err = b.carried(paid.Prices, then.Before, then.Held); err != nil {
+		return err
+	}
+	paid.Subscription = sub.ID
+	return b.o.Main.KeepPaidChange(organization, paid)
 }
 
 // endedByChoice are these, where there are several, with the end that was chosen for one of them
