@@ -657,7 +657,7 @@ func (b *Background) putBackTurned(ctx context.Context, organization string, cha
 	}
 	should := monthShould(change, sub.PaidUntil)
 	if len(should) == 0 && sub.State != pay.Ended {
-		if err := b.endUnpaid(ctx, sub.ID); err != nil {
+		if err := b.endSubscription(ctx, unpaidKey(sub.ID), organization, sub.ID); err != nil {
 			return change, sub, err
 		}
 	}

@@ -12,7 +12,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/sender"
@@ -285,14 +284,7 @@ func (b *Background) tellMistakes() {
 	if len(b.till.untold) == 0 || b.o.Accounts == nil {
 		return
 	}
-	done := b.o.Work.Begin("email")
-	defer done()
-	err := b.o.Accounts.mail(b.o.Accounts.Contact, mistakesEmail(b.till.untold), "whoever runs the service")
-	if handler.Unsure(err) { // it may have arrived, so it is not sent again
-		err = nil
-	}
-	b.say("the email about what is wrong in Stripe", "", err)
-	if err != nil {
+	if !b.toRunner("the email about what is wrong in Stripe", mistakesEmail(b.till.untold)) {
 		return
 	}
 	if err := b.o.Main.MistakesTold(b.till.untold); err != nil {

@@ -54,17 +54,6 @@ func (o *Organization) justBeginning(ctx context.Context, standing pay.Standing)
 	return !sub.EndsAt.IsZero() || !sub.NextAt.IsZero()
 }
 
-// dearer says whether the first prices cost more a month than the second.
-func dearer(these, those []pay.Price) bool {
-	sum := func(all []pay.Price) (n int64) {
-		for _, one := range all {
-			n += one.Sum.Amount
-		}
-		return n
-	}
-	return sum(these) > sum(those)
-}
-
 // pending says that something that was chosen is still to be asked of Stripe.
 func pending(c service.PaidChange) bool {
 	switch c.Kind {

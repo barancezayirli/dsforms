@@ -302,15 +302,3 @@ func samePrices(a, b []Price) bool {
 	lacks := func(in []Price) func(Price) bool { return func(one Price) bool { return !holds(in, one) } }
 	return !slices.ContainsFunc(a, lacks(b)) && !slices.ContainsFunc(b, lacks(a))
 }
-
-// disputedSince is since when the oldest dispute that is still open has had money with the
-// bank, zero where there is none.
-func disputedSince(payments []Payment) time.Time {
-	var since time.Time
-	for _, p := range payments {
-		if p.Disputed && !WentBack(p) && (since.IsZero() || p.DisputedAt.Before(since)) {
-			since = p.DisputedAt
-		}
-	}
-	return since
-}
