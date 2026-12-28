@@ -191,15 +191,24 @@ func TestAWishForTheNextMonthOutlivesTheMending(t *testing.T) { // PAY-R13, PAY-
 // TestSlow_StoppedWhileAWishWaitsForTheNextMonth, at each request of the mending: both are done, once.
 func TestSlow_StoppedWhileAWishWaitsForTheNextMonth(t *testing.T) { // PAY-AC14, PAY-AC32, PAY-R13, T27 J1
 	t.Parallel()
+	stoppedWhileItWaits(t, false)
+}
+
+// TestSlow_StoppedWhileAWishWaitsForWhatIsOffSale is the other half, a part of its own on GitHub.
+func TestSlow_StoppedWhileAWishWaitsForWhatIsOffSale(t *testing.T) { // PAY-AC14, PAY-AC32, PAY-R13, T27 J1
+	t.Parallel()
+	stoppedWhileItWaits(t, true)
+}
+
+func stoppedWhileItWaits(t *testing.T, offSale bool) {
+	t.Helper()
 	for name, w := range wishes {
-		for _, offSale := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s, off sale %v", name, offSale), func(t *testing.T) {
-				t.Parallel()
-				atEachStop(t, w.chosenBefore(true, offSale), func(_ *testing.T, stopped string, r *running, x ready) {
-					x.isMended(r, "T27 J1 "+stopped, w.came, w.may, costOf(w.came))
-				})
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			atEachStop(t, w.chosenBefore(true, offSale), func(_ *testing.T, stopped string, r *running, x ready) {
+				x.isMended(r, "T27 J1 "+stopped, w.came, w.may, costOf(w.came))
 			})
-		}
+		})
 	}
 }
 
