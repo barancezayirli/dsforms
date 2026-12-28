@@ -1146,6 +1146,75 @@ func TestAnOlderRequestLandsAfterANewerPurchase(t *testing.T) { // PAY-AC13, PAY
 	}
 }
 
+// TestAnOlderRequestIsUndoneAsAWhole: the newer price is put back from the first day of the month without its lines, and what
+// the older one left on the balance is taken from there. Then nothing is owed either way, and the newer one can be paid back
+// like any other.
+func TestAnOlderRequestIsUndoneAsAWhole(t *testing.T) { // PAY-AC13, PAY-AC29, PAY-R8, phase 3 Q7, tried on 2026-12-28
+	t.Parallel()
+	for _, paidBack := range []bool{false, true} {
+		s := New(t)
+		begins := theFirst(time.March)
+		s.Advance(begins)
+		_, small := s.Sells("Lake", 1100, nil)
+		_, big := s.Sells("Lake big", 3900, nil)
+		_, huge := s.Sells("Lake huge", 99000, nil)
+		customer, sub := s.Bought("org-a", Good, small)
+		item := s.Does("GET", "subscriptions/"+sub)["items"].(map[string]any)["data"].([]any)[0].(map[string]any)["id"].(string)
+		older := begins.Add(10 * 24 * time.Hour)
+		buys := func(price string, from time.Time) {
+			t.Helper()
+			if said := s.Does("POST", "subscriptions/"+sub, "items[0][id]", item, "items[0][price]", price, "proration_behavior", "always_invoice",
+				"payment_behavior", "error_if_incomplete", "proration_date", fmt.Sprint(from.Unix())); said["error"] != nil {
+				t.Fatalf("it is refused: %v", said["error"])
+			}
+		}
+		putsBack := func(price string, want ...float64) {
+			t.Helper()
+			s.Does("POST", "subscriptions/"+sub, "items[0][id]", item, "items[0][price]", price, "proration_behavior", "create_prorations", "proration_date", fmt.Sprint(begins.Unix()))
+			var loose []float64
+			for _, one := range s.Does("GET", "invoiceitems", "customer", customer, "pending", "true")["data"].([]any) {
+				loose = append(loose, one.(map[string]any)["amount"].(float64))
+				s.Does("DELETE", "invoiceitems/"+one.(map[string]any)["id"].(string))
+			}
+			slices.Sort(loose)
+			if !slices.Equal(loose, want) {
+				t.Errorf("these lines wait: %v, want %v", loose, want)
+			}
+		}
+		has := func(when string, want float64) {
+			t.Helper()
+			if got := s.Does("GET", "customers/"+customer)["balance"]; got != want {
+				t.Errorf("%s the balance is %v, want %v", when, got, want)
+			}
+		}
+		s.Advance(older.Add(2 * time.Minute))
+		buys(huge, older.Add(2*time.Minute))
+		charge := s.Does("GET", "charges", "customer", customer)["data"].([]any)[0].(map[string]any)
+		if charge["amount"] != 66315.0 {
+			t.Fatalf("the newer one costs %v, want 66315", charge["amount"])
+		}
+		buys(big, older)
+		has("after the older one", -64418)
+		s.Advance(older.Add(5 * time.Minute))
+		putsBack(huge, -2642, -355, 99000)
+		has("with the price put back", -64418)
+		s.Does("POST", "customers/"+customer+"/balance_transactions", "amount", "64418", "currency", "usd")
+		has("with the credit taken", 0)
+		april := 99000.0
+		if paidBack {
+			s.Does("POST", "refunds", "payment_intent", charge["payment_intent"].(string))
+			putsBack(small, -99000, 1100)
+			has("paid back", 0)
+			april = 1100
+		}
+		s.Advance(theFirst(time.April).Add(2 * time.Hour))
+		if got := s.Does("GET", "charges", "customer", customer)["data"].([]any)[0].(map[string]any)["amount"]; got != april {
+			t.Errorf("April takes %v, want %v", got, april)
+		}
+		has("in April", 0)
+	}
+}
+
 // TestADearerOlderRequestLandsAfterACheaperPurchase: the card is charged for it. Given back whole, and with the former price
 // put back from the first day of the month, three lines are left, one of them for the price before both. Without them
 // nothing is owed either way.
