@@ -336,6 +336,114 @@ func TestAPressIsNeverHeldUpByThePages(t *testing.T) { // PAY-R9, PAY-R16, PAY-A
 	}
 }
 
+// TestTheWayBackFromPayingBeyondItsTurnsIsAsWithStripeAway: a payment is being confirmed, and nobody is told
+// that nothing was paid. Both pages look again, and have what is so a little later. They had a plan before,
+// whose invoices the pages show.
+func TestTheWayBackFromPayingBeyondItsTurnsIsAsWithStripeAway(t *testing.T) { // PAY-AC8, PAY-AC9, PAY-R16, phase 3 end P2
+	t.Parallel()
+	const nothingPaid = "Nothing was paid, and nothing changed."
+	for what, one := range map[string]struct {
+		pays bool
+		says func(g got) bool // as with Stripe away
+		then string
+	}{
+		"the plan, after paying":   {true, func(g got) bool { return g.says(beingConfirmed) }, "is on the Big plan"},
+		"the plans, after leaving": {false, func(g got) bool { return g.says("Choose a plan") && !g.says(nothingPaid) }, nothingPaid},
+	} {
+		// back is somebody who comes back while the pages are at their limit, or Stripe is away.
+		back := func(t *testing.T, crowd func(b *buyer) (letGo func()), after func(b *buyer, g got, path string)) {
+			whoPays(t, "small", func(t *testing.T, b *buyer) {
+				b.hasNoted("nothing")
+				b.itIs(aprilThe(2, 12, 0))
+				p := b.ofStripe("PAY-AC7", b.goesOn(ada, "big"))
+				link, path := p.left, thePlans+"?"+p.left[strings.Index(p.left, "?")+1:]
+				if one.pays {
+					b.paysOn(p)
+					link, path = p.back, thePlan
+				}
+				b.goes(time.Minute)
+				letGo := crowd(b)
+				g := b.follows(ada, link)
+				letGo()
+				after(b, g, path)
+			})
+		}
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			var away got
+			back(t, func(b *buyer) func() { return b.stripe.Breaks(all, stripetest.Away) }, func(_ *buyer, g got, _ string) { away = g })
+			if away.code != http.StatusOK || !one.says(away) {
+				t.Fatalf("with Stripe away it is answered %d, to %q: %s", away.code, away.to, away.words)
+			}
+			for how, crowd := range crowds {
+				t.Run(how, func(t *testing.T) {
+					t.Parallel()
+					back(t, crowd, func(b *buyer, g got, path string) {
+						if g.code != http.StatusOK || g.words != away.words {
+							t.Errorf("PAY-R16 beyond it the page is answered %d, to %q: %q\nand with Stripe away: %q", g.code, g.to, g.words, away.words)
+						}
+						if !looksAgain.MatchString(g.body) {
+							t.Errorf("PAY-R16 beyond it the page doesn't look again: %s", g.words)
+						}
+						b.goes(10 * time.Second)
+						if g := b.opens(ada, path); !g.says(one.then) || looksAgain.MatchString(g.body) {
+							t.Errorf("PAY-R16 ten seconds later the page is answered %d without %q, or waits on: %s", g.code, one.then, g.words)
+						}
+					})
+				})
+			}
+		})
+	}
+}
+
+// TestTheCardAndTheReceiptsAreNotHeldUpByThePages: each way to Stripe's page of the card leads there, and the
+// receipts go to whoever pressed.
+func TestTheCardAndTheReceiptsAreNotHeldUpByThePages(t *testing.T) { // PAY-AC24, PAY-AC28, PAY-R11, PAY-R16, phase 3 end P2
+	t.Parallel()
+	toCard := func(path func(b *buyer) string) func(b *buyer) {
+		return func(b *buyer) {
+			if g := b.posts(mia, path(b)); g.code != http.StatusSeeOther || !strings.HasPrefix(g.to, "https://card.example/p/") {
+				b.t.Errorf("PAY-AC24 the press is answered %d, to %q, want to Stripe's page of the card", g.code, g.to)
+			}
+		}
+	}
+	paying := func(t *testing.T, do func(t *testing.T, b *buyer)) { whoPays(t, "small", do) }
+	owing := func(t *testing.T, do func(t *testing.T, b *buyer)) {
+		owingAt(t, stripetest.Refused, func(t *testing.T, b *buyer, _ string) { do(t, b) })
+	}
+	for what, one := range map[string]struct {
+		who     func(t *testing.T, do func(t *testing.T, b *buyer))
+		presses func(b *buyer)
+	}{
+		"the card, on the page of payment": {paying, toCard(func(*buyer) string { return theCard })},
+		"the card, for a bigger plan":      {paying, toCard(func(b *buyer) string { return b.payFor("big") + "/card" })},
+		"the card, for an extra":           {paying, toCard(func(b *buyer) string { return b.extraPage() + "/card" })},
+		"the card, for what is missing":    {owing, toCard(func(*buyer) string { return toFix + "/card" })},
+		"the receipts": {paying, func(b *buyer) {
+			goTo := func() string { return b.stripe.Does("GET", "customers/"+b.standing(0).Customer)["email"].(string) }
+			if was := goTo(); was == b.people[mia].Username {
+				b.t.Fatalf("they go to %s before, so this tests nothing", was)
+			}
+			if g := b.posts(mia, receipts); g.code != http.StatusSeeOther || g.to != thePayments {
+				b.t.Errorf("PAY-R11 the press is answered %d, to %q", g.code, g.to)
+			}
+			b.is("PAY-R11 the receipts go to", goTo(), b.people[mia].Username)
+		}},
+	} {
+		for how, crowd := range crowds {
+			t.Run(what+", "+how, func(t *testing.T) {
+				t.Parallel()
+				one.who(t, func(t *testing.T, b *buyer) {
+					b.goes(time.Minute)
+					letGo := crowd(b)
+					b.inNoTime("the press", func() { one.presses(b) })
+					letGo()
+				})
+			})
+		}
+	}
+}
+
 // TestTheFirstPaymentIsNotHeldUpByThePages: they had a plan before, whose invoices the pages show.
 func TestTheFirstPaymentIsNotHeldUpByThePages(t *testing.T) { // PAY-AC7, PAY-R9, PAY-R16, phase 3 end P2
 	t.Parallel()

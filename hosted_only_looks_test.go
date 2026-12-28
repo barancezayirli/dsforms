@@ -112,6 +112,14 @@ var theWaits = map[string]aWait{
 		begins: func(c *counter, v *visitor) (string, func()) { return c.opensOften(v, c.offers(v, "big").path) }},
 	"its turn to ask Stripe, on the page of an extra": {page: "plan_extra.html", paid: []string{"small"}, says: "Add and pay", whole: true,
 		begins: func(c *counter, v *visitor) (string, func()) { return c.opensOften(v, c.offersExtra(v, "mail").path) }},
+	"its turn to ask Stripe, on the page of the plans": {page: "plan_choose.html", says: "Nothing was paid, and nothing changed.", whole: true,
+		begins: func(c *counter, v *visitor) (string, func()) {
+			left := strings.TrimPrefix(c.ofStripe("PAY-AC9", c.goesOn(v, "small")).Left, c.site)
+			for range 60 {
+				v.get(left)
+			}
+			return left, func() {}
+		}},
 }
 
 // opensOften opens the page of payment more often at one moment than the pages of one organization may ask
