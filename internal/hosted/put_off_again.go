@@ -24,9 +24,9 @@ const (
 	lastHour            = time.Hour
 )
 
-// newsTries is how often the news that led to a failure still has it looked at, before the gaps
+// youngUntil is how often the news that led to a failure still has it looked at, before the gaps
 // of the row alone decide.
-const newsTries = 2
+const youngUntil = 2
 
 // young marks the failure of something that has been tried so seldom: its news is kept.
 type young struct{ error }
@@ -35,7 +35,7 @@ func (y young) Unwrap() error { return y.error }
 
 // seldom is err as young where it was tried so often before.
 func seldom(tried int, err error) error {
-	if err != nil && tried < newsTries {
+	if err != nil && tried < youngUntil {
 		return young{err}
 	}
 	return err
@@ -58,9 +58,10 @@ func (b *Background) putOffChange(organization string, change service.PaidChange
 	if change.Page != "" && change.Until.After(now) || change.Kind == service.ChangeHeld && change.Turn.After(now) {
 		return 0, nil
 	}
-	chosen, tried, _, err := b.o.Main.ChangeTried(organization, change.Key)
-	if err != nil {
-		return 0, err
+	chosen, tried, put, err := b.o.Main.ChangeTried(organization, change.Key)
+	// A press and the look after it try at one moment: until a change is due, that is one try.
+	if err != nil || put.After(now) {
+		return tried, err
 	}
 	due := b.dueAgain(tried, forGood)
 	moments := []time.Time{change.Until}

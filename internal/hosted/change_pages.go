@@ -407,7 +407,7 @@ func (o *Organization) change(w http.ResponseWriter, r *http.Request) {
 }
 
 // errOnItsWay is a press while a bigger plan may still be on its way to Stripe.
-var errOnItsWay = errors.New("a bigger plan may still be on its way to Stripe")
+var errOnItsWay = errors.New("the last press is not answered yet")
 
 // notWritten answers a press of which nothing was written down.
 func (o *Organization) notWritten(w http.ResponseWriter, r *http.Request, err error) {
