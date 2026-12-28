@@ -15,6 +15,7 @@ import (
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/dbconn"
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/roles"
@@ -385,7 +386,12 @@ func checkForm(f store.Form, install bool, old func() (string, error)) (store.Fo
 	to, none, err := checkAddress(f.EmailTo, install, old)
 	f.EmailTo = to
 	if none {
-		wrong = append(wrong, mistake{"email_to", "Type one email address."})
+		// Several were typed where there is a list of them, or more than one "@".
+		says := string(fields.NotEmail)
+		if strings.Count(f.EmailTo, "@") > 1 || strings.ContainsAny(f.EmailTo, ",;") {
+			says = "Type one email address."
+		}
+		wrong = append(wrong, mistake{"email_to", says})
 	}
 	// A stored redirect is also the allowlist for _redirect on this form, so a
 	// typo here fails twice and silently: the redirect stops working, and every

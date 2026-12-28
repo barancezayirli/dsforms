@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/screen"
@@ -103,6 +104,7 @@ func logUnsent(work *underway.Work, kind string, err error, format string, args 
 // message that public traffic can change, without authentication.
 type SubmitStore interface {
 	GetForm(id string) (store.Form, error)
+	Accepting(form string) (fields.Rules, string, error)
 	ListFilterRules() ([]screen.Rule, error)
 	TakeHeldSubmission(sub store.Submission, score, threshold int, signals []store.SpamSignal, a store.Allowance) (store.Outcome, error)
 	OweEmail(id string) error
@@ -153,9 +155,9 @@ func (h *SubmitHandler) effectiveThreshold(form store.Form) int {
 // account has been suspended", from their own forms product. That is a
 // phishing primitive, not a feature.
 var internalFields = map[string]bool{
-	"_honeypot": true,
-	"_redirect": true,
-	"_subject":  true,
+	store.UsualTrap: true, // never a field, also where the trap has another name
+	"_redirect":     true,
+	"_subject":      true,
 }
 
 // Handle processes a form submission.
@@ -164,11 +166,12 @@ var internalFields = map[string]bool{
 //  2. Read the fields, sent either way (see readPost)
 //  3. Resolve the redirect once, before anything else can exit (see
 //     redirectTarget)
-//  4. Filter internal fields, build data map
+//  4. Filter internal fields and the trap, and keep what the form accepts → else 422 where a
+//     chosen field is not as it has to be (see accept). Only that goes on
 //  5. Validate: an "email" field, if it isn't empty, must be a well-formed
 //     address, and there is at most one → else 400. An empty one is then left out
 //  6. Validate: data map must have ≥1 key → else 400
-//  7. Honeypot: if _honeypot is filled in → succeed without judging or saving
+//  7. Honeypot: if the form's trap is filled in → succeed without judging or saving
 //  8. Filter rules: allow → accept and skip scoring; block → hold on arrival
 //  9. Otherwise score, plus repeat-IP; at or above the effective threshold → hold
 //  10. Held submissions are stored with their breakdown and notify nobody
@@ -207,21 +210,18 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	ip := ExtractIP(r)
 	redirectURL := redirectTarget(r, "submit: form "+formID, form.Redirect, h.BaseURL, ip)
 
-	// Build data map, filtering internal fields.
-	data := make(map[string]string)
-	for key, values := range r.PostForm {
-		if internalFields[key] || len(values) == 0 {
-			continue
-		}
-		data[key] = values[0]
+	got, ok := h.accept(w, r, formID, files)
+	if !ok {
+		return
 	}
+	data, files := got.data, got.files
 
 	// Both rejections below are logged for the same reason the honeypot drop is:
 	// a site posting via fetch and checking only for a network error shows the
 	// visitor a success message while the submission is gone. Without a log line
 	// "I submitted and never heard back" has nothing to correlate against.
 	// Field values are not logged, only the reason.
-	if !h.Screener.SenderOK(data, files) || !h.Screener.DropEmptyAddress(data, r.PostForm) {
+	if !h.Screener.SenderOK(data, files) || !h.Screener.DropEmptyAddress(data, got.posted) {
 		log.Printf("submit: rejected submission for form %s from %s (invalid or ambiguous email field)", formID, logline.Address(ExtractIP(r)))
 		h.Pages.refuse(w, r, aMessage, badAddress)
 		return
@@ -239,7 +239,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	// review. It stays a drop because the honeypot catches the highest-volume
 	// bot traffic and quarantining it would bury the queue it exists to keep
 	// reviewable.
-	if trapped(r, "submit: dropped submission for form "+formID) {
+	if trapped(r, got.trap, "submit: dropped submission for form "+formID) {
 		respondSuccess(w, r, redirectURL)
 		return
 	}
@@ -365,12 +365,12 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	respondSuccess(w, r, redirectURL)
 }
 
-// trapped says that the field people don't see is filled in. It is asked after
+// trapped says that the field people don't see, named trap, is filled in. It is asked after
 // every check of a post, so that the field changes no answer, and before anything
 // is judged, counted or stored. It leaves a trace, under ctx: password managers
 // are known to fill such a field, and then somebody never hears back.
-func trapped(r *http.Request, ctx string) bool {
-	if r.FormValue("_honeypot") == "" {
+func trapped(r *http.Request, trap, ctx string) bool {
+	if r.FormValue(trap) == "" {
 		return false
 	}
 	log.Printf("%s from %s (honeypot)", ctx, logline.Address(ExtractIP(r)))
