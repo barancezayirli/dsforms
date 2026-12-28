@@ -16,7 +16,7 @@ It starts beside the end of phase 3 (owner, 2026-12-28), from feature/phase-3, w
 - W5: T46
 
 ### T32 · Steps: every one is written down and tried again
-Status: todo
+Status: in progress
 Covers: ACT-R1, ACT-R2, ACT-R4, ACT-R7, ACT-AC5, ACT-AC6, ACT-AC7, ACT-AC8, ACT-AC12, ACT-AC14
 Depends on: none
 Touches: internal/store, internal/steps (new), internal/handler (submit, owed, quarantine, limits), internal/hosted (background), internal/service, internal/webhook, internal/mail, main.go, routes.go, internal/takeout, AGENTS.md §3
@@ -62,7 +62,7 @@ Produces: tables `steps`, `runs`; `store.Step`, `store.Run`, `store.Steps(form)`
 - [ ] ACT-AC14
 
 ### T33 · Twenty: every call we need, tried and recorded
-Status: todo
+Status: in progress
 Covers: ACT-R8, ACT-AC17, ACT-AC18, ACT-AC49
 Depends on: none
 Touches: internal/reach (new), internal/webhook, internal/twenty (new), internal/twenty/twentytest (new), internal/hosted, AGENTS.md §3
