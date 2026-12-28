@@ -21,6 +21,10 @@ type Limits struct {
 	work  *underway.Work
 	notes *underway.Work // of what notes a step in the main database
 	now   func() time.Time
+	// What holds the note of a step for a message that is coming, and what takes it away
+	// (Background.notesSteps). nil is neither.
+	coming func() (over func())
+	ran    func()
 
 	copies underway.Latest[struct{}] // the months whose tally is waiting to be read
 	// reading is held from reading a tally until it is handed on, so that a later reading
@@ -79,6 +83,27 @@ func (l *Limits) StepsDue(at time.Time) {
 	select {
 	case <-noted:
 	case <-time.After(noteWithin):
+	}
+}
+
+// Coming is StepsDue for a message that is about to be let in (handler.NotesTries): until
+// over is called, nobody takes the note away.
+func (l *Limits) Coming(at time.Time) (over func()) {
+	stored := func() {}
+	if l.coming != nil {
+		stored = l.coming()
+	}
+	l.StepsDue(at)
+	return func() {
+		stored()
+		l.Ran()
+	}
+}
+
+// Ran takes the note of steps away where nothing waits any more (handler.NotesTries).
+func (l *Limits) Ran() {
+	if l.ran != nil {
+		l.ran()
 	}
 }
 

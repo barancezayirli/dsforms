@@ -118,6 +118,9 @@ type Runner struct {
 
 	// Later is told when a run is to be tried again. nil is nobody.
 	Later func(at time.Time)
+	// Ran is told when what was done of a message has ended, while that still counts as under
+	// way. A stop that ends the steps tells nobody. nil is nobody.
+	Ran func()
 	// Only is the one kind that is done, the rest left to others. "" is every kind.
 	Only store.StepKind
 	// Trouble is told what fails in the data, and nil has the log say it.
@@ -355,6 +358,15 @@ func (r *Runner) begin(id string, runs []store.Run, by from, noted Noted, wait *
 
 // follow does a message until nobody asked for it again.
 func (r *Runner) follow(id string, j job, noted Noted) {
+	if r.Ran != nil {
+		// What its caller counted is given up with the last step, and Ran still reads.
+		defer r.Work.Begin("")()
+		defer func() {
+			if !r.ended() {
+				r.Ran()
+			}
+		}()
+	}
 	for {
 		r.chain(j, noted)
 		r.mu.Lock()

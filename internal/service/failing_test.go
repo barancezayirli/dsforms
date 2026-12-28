@@ -222,6 +222,7 @@ func reading() map[string]dbfail.Method[*filled] {
 		"MailToSend":          func(f *filled) error { return second(f.MailToSend()) },
 		"StepsToDo":           func(f *filled) error { return second(f.StepsToDo()) },
 		"MailNote":            func(f *filled) error { return third(f.MailNote(f.id)) },
+		"StepsNote":           func(f *filled) error { return third(f.StepsNote(f.id)) },
 		"LimitsDue":           func(f *filled) error { return second(f.LimitsDue(f.id, 2)) },
 		"HasFreeOne":          func(f *filled) error { return second(f.HasFreeOne(f.ada.ID)) },
 		"OnlyOwnerOf":         func(f *filled) error { return second(f.OnlyOwnerOf(f.ada.ID)) },

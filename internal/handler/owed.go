@@ -136,24 +136,33 @@ func Confirm(m ConfirmationMailer, wl store.Waitlist, email, name string, positi
 func NewRunner(n Notifier, wh WebhookSender, data runs.Data, limits Limits, work *underway.Work, hosted bool) *runs.Runner {
 	r := &runs.Runner{Do: doers(n, wh), Data: data, Work: work, Now: limits.Now, Hosted: hosted}
 	if notes, is := limits.(NotesTries); is {
-		r.Later = notes.StepsDue
+		r.Later, r.Ran = notes.StepsDue, notes.Ran
 	}
 	return r
 }
 
-// NotesTries is a Limits that keeps note that a try of a step is due, for a data file that
-// nobody may open by then.
-type NotesTries interface{ StepsDue(at time.Time) }
+// NotesTries is a Limits that keeps note that a step of a message is due, for a data file
+// that nobody may open by then.
+type NotesTries interface {
+	// StepsDue notes that a run is to be tried again then.
+	StepsDue(at time.Time)
+	// Coming notes it before a message is let in, and keeps the note until over is called:
+	// once the message is stored, or is not.
+	Coming(at time.Time) (over func())
+	// Ran takes the note away where nothing waits any more.
+	Ran()
+}
 
 // firstTry is how long after a message is let in the note says that something of it is to be
 // done, in case nobody lived to do it.
 const firstTry = time.Minute
 
-// noteTries has that noted before a message is let in.
-func noteTries(limits Limits) {
+// noteTries has that noted before a message is let in. The caller defers over.
+func noteTries(limits Limits) (over func()) {
 	if notes, is := limits.(NotesTries); is {
-		notes.StepsDue(limits.Now().Add(firstTry))
+		return notes.Coming(limits.Now().Add(firstTry))
 	}
+	return func() {}
 }
 
 // runners holds the runner of a handler that was given none, made at its first use.

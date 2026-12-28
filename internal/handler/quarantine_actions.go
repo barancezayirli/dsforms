@@ -90,7 +90,7 @@ func (h *QuarantineHandler) release(ids []string, forms map[string]store.Form) (
 	if len(ids) == 0 {
 		return out, 0, nil
 	}
-	noteTries(h.Limits)
+	defer noteTries(h.Limits)()
 	allowed := h.Limits.Allowance()
 	if allowed.Unread() {
 		return out, 0, errUnreadPlan

@@ -143,8 +143,9 @@ type Background struct {
 	// welcomes counts the confirmations that each address has got, and welcomesOfOne those
 	// that it has got from one organization.
 	welcomes, welcomesOfOne *ratelimit.Limiter
-	// notes is what is known of the note of each organization's emails to waitlists.
-	notes map[string]*mailNote
+	// notes is what is known of the note of each organization's emails to waitlists, and
+	// stepNotes of that of its steps.
+	notes, stepNotes map[string]*dueNote
 	// till is what is known of Stripe (till.go).
 	till atTill
 	// deleting are the organizations whose deletion is being finished (removing.go).
@@ -153,36 +154,36 @@ type Background struct {
 	paying paying
 }
 
-// mailNote is what a Background knows of the note that the main database has of an
-// organization's emails.
-type mailNote struct {
-	// held is had while the note is read and while a call of Queue is counted, so that
-	// the two are seen as one: no note is taken whose email is still on its way into the
-	// queue, and none is said to be missing while one is being made. Both are of one
-	// organization, so none waits for another. It is a channel of one, and not a
-	// sync.Mutex: whoever holds it reads the database, which can sleep, and a test's clock
-	// goes on only past those who wait on a channel.
-	held     chan struct{}
-	queueing int // calls of Queue that are under way
-	// none says that the main database has no note. Only Queue makes one, so until
-	// the next of its calls there is nothing to ask.
+// dueNote is what a Background knows of a note that the main database has of an organization:
+// that of its emails to waitlists, or that of the steps of its messages.
+type dueNote struct {
+	// held is had while the note is read and while one that is coming is counted, so that
+	// the two are seen as one: no note is taken whose email or message is still on its way,
+	// and none is said to be missing while one is being made. Both are of one organization,
+	// so none waits for another. It is a channel of one, and not a sync.Mutex: whoever
+	// holds it reads the database, which can sleep, and a test's clock goes on only past
+	// those who wait on a channel.
+	held   chan struct{}
+	coming int // those that are noted and may not be written yet
+	// none says that the main database has no note of the emails. Only Queue makes one, so
+	// until the next of its calls there is nothing to ask.
 	none bool
 }
 
-// noteOf is the mailNote of an organization, held: whoever asks for it lets go of it.
-func (b *Background) noteOf(organization string) *mailNote {
+// noteOf is the dueNote of an organization in notes, held: whoever asks for it lets go of it.
+func (b *Background) noteOf(notes map[string]*dueNote, organization string) *dueNote {
 	b.mu.Lock()
-	of := b.notes[organization]
+	of := notes[organization]
 	if of == nil {
-		of = &mailNote{held: make(chan struct{}, 1)}
-		b.notes[organization] = of
+		of = &dueNote{held: make(chan struct{}, 1)}
+		notes[organization] = of
 	}
 	b.mu.Unlock()
 	of.held <- struct{}{}
 	return of
 }
 
-func (n *mailNote) letGo() { <-n.held }
+func (n *dueNote) letGo() { <-n.held }
 
 // NewBackground begins nothing yet.
 func NewBackground(o BackgroundOptions) *Background {
@@ -198,7 +199,7 @@ func NewBackground(o BackgroundOptions) *Background {
 	b := &Background{now: func() time.Time { return o.Now().UTC() }, turns: broadcaster.NewTurns(o.AtOnce),
 		leaving: make(chan struct{}, 1), told: make(chan struct{}, 1),
 		freed: make(chan struct{}, 1), senders: map[string]*broadcaster.Worker{}, sending: map[string]bool{}, failed: map[string]string{},
-		looking: map[string]bool{}, stepping: map[string]bool{}, deleting: map[string]bool{}, notes: map[string]*mailNote{}, awaited: map[string]chan struct{}{},
+		looking: map[string]bool{}, stepping: map[string]bool{}, deleting: map[string]bool{}, notes: map[string]*dueNote{}, stepNotes: map[string]*dueNote{}, awaited: map[string]chan struct{}{},
 		notices:       broadcaster.NewTurns(min(o.AtOnce, max(1, o.Orgs.Limit()/2))),
 		welcomes:      slowly(welcomesToOne, 24*time.Hour/welcomesToOne, o.Now, o.Work),
 		welcomesOfOne: slowly(welcomesOfOne, 24*time.Hour/welcomesOfOne, o.Now, o.Work),
@@ -639,6 +640,56 @@ func (b *Background) tell(ctx context.Context, id string, tried int, count *hand
 	return errors.Join(err, b.tellWaiting(ctx, id, left, count), broken)
 }
 
+// notesSteps has l hold the note of steps of o for each message that is coming, and take it
+// away once nothing waits there.
+func (b *Background) notesSteps(l *Limits, o *orgs.Org) {
+	l.coming = func() (over func()) {
+		count := func(by int) {
+			of := b.noteOf(b.stepNotes, o.ID)
+			defer of.letGo()
+			of.coming += by
+		}
+		count(1)
+		return func() { count(-1) }
+	}
+	l.ran = func() { b.stepsOver(o.ID, o.Store) }
+}
+
+// stepsOver takes the note of steps of an organization away where nothing waits there, so
+// that nobody opens it for nothing. It opens none: the caller has it open. The note is read
+// first, and not taken while a message is coming: one that comes from then on makes another
+// note, which stays. The taking is done beside the caller, who may wait for no other's write.
+func (b *Background) stepsOver(organization string, s *store.Store) {
+	note, may := b.readStepsNote(organization)
+	if !may {
+		return
+	}
+	switch _, waits, err := s.NextRun(); {
+	case err != nil:
+		log.Printf("organization %s: %v", organization, err)
+	case !waits:
+		b.o.Work.Go("", func() {
+			if err := b.o.Main.StepsNext(note, time.Time{}); err != nil {
+				log.Printf("organization %s: %v", organization, err)
+			}
+		})
+	}
+}
+
+func (b *Background) readStepsNote(organization string) (note service.DueNote, mayTake bool) {
+	of := b.noteOf(b.stepNotes, organization)
+	defer of.letGo()
+	if of.coming > 0 {
+		return note, false
+	}
+	note, found, err := b.o.Main.StepsNote(organization)
+	if err != nil {
+		log.Printf("organization %s: %v", organization, err)
+		return note, false
+	}
+	return note, found
+}
+
 // runner is what does the steps of one message of an organization behind. Once ctx has ended
 // it begins no other. note hears what fails in its data.
 func (b *Background) runner(ctx context.Context, o *orgs.Org, mail Outbox, note func(error)) *steps.Runner {
@@ -650,6 +701,7 @@ func (b *Background) runner(ctx context.Context, o *orgs.Org, mail Outbox, note 
 		notifier = mail
 	}
 	var mu sync.Mutex // steps of one message can be under way beside each other
+	b.notesSteps(limits, o)
 	r := handler.NewRunner(notifier, b.o.Webhook, o.Store, limits, o.Work, true)
 	r.Now, r.Until, r.Quiet, r.OneByOne = b.now, b.o.Until, true, true
 	r.Halted = func() bool { return ctx.Err() != nil }
@@ -782,6 +834,9 @@ func (b *Background) stepsOf(ctx context.Context, due service.DueNote) error {
 	if err == nil {
 		err = in(func(o *orgs.Org) error {
 			at, waits, err := o.Store.NextRun()
+			if err == nil && !waits {
+				b.stepsOver(o.ID, o.Store)
+			}
 			// One that is due at once is for the next round, not for never.
 			if waits && at.Before(b.now()) {
 				at = b.now()
@@ -790,7 +845,8 @@ func (b *Background) stepsOf(ctx context.Context, due service.DueNote) error {
 			return err
 		})
 	}
-	if err != nil || !asked || ctx.Err() != nil {
+	// Where nothing waits the note is gone, or is kept for a message that is coming.
+	if err != nil || !asked || ctx.Err() != nil || next.IsZero() {
 		return errors.Join(err, broken)
 	}
 	return errors.Join(broken, b.o.Main.StepsNext(due, next))
@@ -1201,7 +1257,7 @@ func (b *Background) StartSender(o *orgs.Org, w *broadcaster.Worker) {
 	b.senders[id] = w
 	b.mu.Unlock()
 	// A newly started one asks once, whatever was known before.
-	of := b.noteOf(id)
+	of := b.noteOf(b.notes, id)
 	of.none = false
 	of.letGo()
 	o.Work.AtStop("", func() {
@@ -1265,7 +1321,7 @@ func (n noting) NextPendingDeliveries(limit int) ([]store.Delivery, error) {
 // readNote is the note of an organization, where there is one that may be taken. The main
 // database is not asked where it is known to have none.
 func (b *Background) readNote(organization string) (note service.DueMail, mayTake bool) {
-	of := b.noteOf(organization)
+	of := b.noteOf(b.notes, organization)
 	defer of.letGo()
 	if of.none {
 		return note, false
@@ -1275,8 +1331,8 @@ func (b *Background) readNote(organization string) (note service.DueMail, mayTak
 		log.Printf("organization %s: %v", organization, err)
 		return note, false
 	}
-	of.none = !found && of.queueing == 0
-	return note, found && of.queueing == 0
+	of.none = !found && of.coming == 0
+	return note, found && of.coming == 0
 }
 
 // nothingLeft takes the note of an organization that has sent all it had, where there is
@@ -1310,9 +1366,9 @@ func (b *Background) release(organization string) {
 // open. Without the note nothing is put there. The error is why it is not queued.
 func (b *Background) Queue(organization string, queue func() error) error {
 	count := func(under int) {
-		of := b.noteOf(organization)
+		of := b.noteOf(b.notes, organization)
 		defer of.letGo()
-		of.queueing += under
+		of.coming += under
 		of.none = false
 	}
 	count(1)

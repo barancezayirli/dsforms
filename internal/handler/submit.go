@@ -312,7 +312,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		CreatedAt:     time.Now().UTC().Truncate(time.Second),
 		RuleID:        ruleID,
 	}
-	noteTries(h.Limits)
+	defer noteTries(h.Limits)()
 	// Kept for this request from before it can be seen, and given up where it waits for room.
 	defer h.runner().Arriving(sub.ID)()
 	where, err := h.Store.TakeSubmission(sub, h.Limits.Allowance())

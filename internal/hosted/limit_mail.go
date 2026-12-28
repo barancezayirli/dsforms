@@ -28,6 +28,7 @@ func (b *Background) Limits(o *orgs.Org) *Limits {
 	// Counted by the whole service: a note of a try that waits for another's write holds no
 	// organization open.
 	l.notes = b.o.Work
+	b.notesSteps(l, o)
 	if b.o.Accounts != nil {
 		l.counted = func() { b.lookAtLimits(o) }
 	}
