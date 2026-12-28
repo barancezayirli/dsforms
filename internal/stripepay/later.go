@@ -56,7 +56,10 @@ func (c *Client) unnote(ctx context.Context, s *stripe.Subscription) error {
 	if err := c.drop(ctx, s); err != nil {
 		return err
 	}
-	if err := c.release(ctx, s); err != nil {
+	// One that notes nothing stops nothing: Stripe takes a bigger plan and an extra over it.
+	if k := s.Schedule; k != nil && len(k.Phases) == 1 && k.EndBehavior != stripe.SubscriptionScheduleEndBehaviorCancel {
+		c.letGo(ctx, s, k)
+	} else if err := c.release(ctx, s); err != nil {
 		return err
 	}
 	return c.goesOn(ctx, s)
@@ -83,22 +86,25 @@ func (c *Client) note(ctx context.Context, s *stripe.Subscription, want next, ke
 
 func (c *Client) replace(ctx context.Context, s *stripe.Subscription, want next, key string, selling *error) (err error) {
 	until := paidUntil(s)
-	if k := s.Schedule; k != nil && k.EndBehavior != stripe.SubscriptionScheduleEndBehaviorCancel &&
+	if k := s.Schedule; k != nil && k.EndBehavior != stripe.SubscriptionScheduleEndBehaviorCancel && len(k.Phases) != 1 &&
 		!slices.ContainsFunc(k.Phases, func(p *stripe.SubscriptionSchedulePhase) bool { return !moment(p.StartDate).Before(until) }) {
-		// Its change has begun, or it has none: it takes no other, and letting it go loses
-		// nothing.
+		// Its change has begun, and it takes no other: letting it go loses nothing.
 		if err := c.release(ctx, s); err != nil {
 			return err
 		}
 	}
 	k := s.Schedule
 	endsThen := s.CancelAt != 0 && s.CancelAt == until.Unix()
+	note, _ := noted(s)
 	switch {
 	case want.prices != nil:
-		if now, _ := noted(s); now != nil && pay.SameIDs(now, want.prices) {
+		if note != nil && pay.SameIDs(note, want.prices) {
 			return nil
 		}
 	case want.end && endsThen && (k == nil || k.EndBehavior == stripe.SubscriptionScheduleEndBehaviorCancel):
+		return nil
+	case !want.end && k != nil && note == nil && s.CancelAt == 0: // nothing is noted: at most it is tidied
+		c.letGo(ctx, s, k)
 		return nil
 	case k == nil:
 		// An end that somebody noted by hand for a later month doesn't end this one.
@@ -160,18 +166,24 @@ func (c *Client) replace(ctx context.Context, s *stripe.Subscription, want next,
 	if want.prices != nil {
 		*selling = err
 	}
-	// A schedule that notes nothing is not left behind, by a refusal or once it is taken. One
+	// A schedule that notes nothing is tidied away, after a refusal or once it is taken. One
 	// that was made over an end stays after a refusal: it holds the end, and the next try uses it.
 	var said *stripe.Error
-	note, _ := noted(s)
-	idle := note == nil && k.EndBehavior != stripe.SubscriptionScheduleEndBehaviorCancel && errors.As(err, &said) && refusal(said)
+	left, _ := noted(s)
+	idle := left == nil && k.EndBehavior != stripe.SubscriptionScheduleEndBehaviorCancel && errors.As(err, &said) && refusal(said)
 	if idle || err == nil && want.prices == nil && !want.end {
-		if _, let := c.sc.V1SubscriptionSchedules.Release(ctx, k.ID, nil); let != nil {
-			return let
-		}
-		s.Schedule = nil
+		c.letGo(ctx, s, k)
 	}
 	return err
+}
+
+// letGo releases a schedule that notes nothing. Where Stripe refuses that, or doesn't answer,
+// nothing has failed: such a one, with this month alone, lets go by itself at the turn (tried at
+// the test account on 2026-12-28), and until then it counts as nothing noted.
+func (c *Client) letGo(ctx context.Context, s *stripe.Subscription, k *stripe.SubscriptionSchedule) {
+	if _, err := c.sc.V1SubscriptionSchedules.Release(ctx, k.ID, nil); err == nil {
+		s.Schedule = nil
+	}
 }
 
 // ChangeLater notes these prices for the next 1st, in the place of what was noted before.
@@ -232,7 +244,8 @@ func (c *Client) KeepAsIs(ctx context.Context, _, subscription string) error {
 	}
 	if err := c.note(ctx, s, next{}, "", nil); err != nil {
 		return c.unless(ctx, "keeping it as it is", subscription, err, func(s *stripe.Subscription) bool {
-			return s.Schedule == nil && s.CancelAt == 0 && s.PendingUpdate == nil
+			note, _ := noted(s)
+			return note == nil && s.CancelAt == 0 && s.PendingUpdate == nil
 		})
 	}
 	return nil

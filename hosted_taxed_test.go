@@ -410,3 +410,146 @@ func TestANoteIsReplacedInOneStep(t *testing.T) { // PAY-AC14, PAY-AC16, PAY-AC2
 		}
 	}
 }
+
+// hasAScheduleLeft is an organization that keeps what it has, after something else was noted for the 1st, and Stripe
+// refuses to let go of the schedule: that has this month alone from then on, and notes nothing. mended has it refuse no
+// more.
+func hasAScheduleLeft(t *testing.T, paid, notes []string, keeps pressIt) (c *counter, mended func()) {
+	t.Helper()
+	c = aPayer(t, midMarch(), paid...)
+	c.sellsHuge()
+	has := c.saidThere()
+	c.notes(notes...)
+	mended = c.stripe.Breaks("POST /v1/subscription_schedules/*/release", stripetest.Refuses)
+	c.reads(keeps, c.owner()).saysNone(t, "design E7 kept", couldNotBe, beingAsked)
+	c.notesNothing("kept,", has)
+	c.passes(time.Hour)
+	c.behind.Round(t.Context())
+	c.settled()
+	c.notesNothing("an hour later", has)
+	left := c.subscription()["schedule"]
+	if left == nil {
+		t.Fatal("Stripe has no schedule left, so this tests nothing")
+	}
+	if is := c.inStripe("GET", "subscription_schedules/"+fmt.Sprint(left)); len(is["phases"].([]any)) != 1 || is["end_behavior"] != "release" {
+		t.Fatalf("the schedule that is left has %v and then %v, so this tests something else", is["phases"], is["end_behavior"])
+	}
+	return c, mended
+}
+
+// notesNothing fails unless Stripe has this alone, and the page of the plan says that it goes on.
+func (c *counter) notesNothing(when, has string) {
+	c.t.Helper()
+	c.is("design E30 "+when+" Stripe has", c.saidThere(), has)
+	c.agrees("design E30 "+when, c.owner()).saysNone(c.t, "design E30 "+when, couldNotBe, beingAsked, "From April 1", "From May 1", "ntil March 31", "ntil April 30")
+}
+
+// took fails unless the 1st takes this alone, 0 for nothing.
+func (c *counter) took(day time.Time, want int64) {
+	c.t.Helper()
+	had, sums := len(c.billed()), []int64{want}
+	if want == 0 {
+		sums = nil
+	}
+	if c.turnsTo(day); !slices.Equal(c.billed()[had:], sums) || len(c.owed()) > 0 {
+		c.t.Errorf("PAY-R8 by %s paid is %v, and open are %v, want %v and none", day.Format("January 2"), c.billed()[had:], c.owed(), sums)
+	}
+}
+
+// TestAScheduleThatNotesNothingIsInNobodysWay: whatever is chosen next can be done, in the same month and in the one
+// after it. Where Stripe goes on refusing to let it go, what begins at once is done all the same, since the schedule puts
+// nothing back (tried on 2026-12-28), and of everything else an owner reads what is so: nobody is charged for a plan that
+// they read was cancelled.
+func TestAScheduleThatNotesNothingIsInNobodysWay(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC16, PAY-AC25, PAY-R8, design E7, E30, Q7
+	t.Parallel()
+	const huge = 99000
+	big, both, small := []string{"big"}, []string{"big", "mail"}, []string{"small"}
+	for what, one := range map[string]struct {
+		paid, notes []string
+		keeps, does pressIt
+		had, then   string // what Stripe has before it and after it
+		atOnce      bool   // it begins at once, or there is nothing to do
+		month, next int64  // what the 1st takes without it and after it, 0 for nothing
+	}{
+		"a bigger plan":                  {big, small, pressing(keepAt), up("huge"), "Big", "Huge", true, 3300, huge},
+		"a bigger plan beside an extra":  {both, []string{"small", "mail"}, pressing(keepAt), up("huge"), "Big, Email", "Email, Huge", true, 4000, huge + 700},
+		"a smaller plan":                 {big, small, pressing(keepAt), down("small"), "Big", "Big; then Small", false, 3300, 1100},
+		"an extra":                       {big, small, pressing(keepAt), addsTheEmail, "Big", "Big, Email", true, 3300, 4000},
+		"to stop an extra":               {both, []string{"small", "mail"}, pressing(keepAt), stopsTheEmail, "Big, Email", "Big, Email; then Big", false, 4000, 3300},
+		"the end":                        {big, small, pressing(keepAt), pressing(cancelAt), "Big", "Big; then nothing", false, 3300, 0},
+		"the end, an extra was to stop":  {both, big, keepsTheEmail, pressing(cancelAt), "Big, Email", "Big, Email; then nothing", false, 4000, 0},
+		"to keep it, on an old page":     {big, small, pressing(keepAt), pressing(keepAt), "Big", "Big", true, 3300, 3300},
+		"to keep an extra, on one of it": {both, big, keepsTheEmail, keepsTheEmail, "Big, Email", "Big, Email", true, 4000, 4000},
+	} {
+		for when, is := range map[string]struct{ turns, refuses bool }{
+			"in the same month": {}, "after the turn": {turns: true}, "and it is still refused": {refuses: true},
+		} {
+			t.Run(what+", "+when, func(t *testing.T) {
+				t.Parallel()
+				c, mended := hasAScheduleLeft(t, one.paid, one.notes, one.keeps)
+				if !is.refuses {
+					mended()
+				}
+				first := theFirst(13, 0)
+				if is.turns {
+					c.took(first, one.month)
+					c.notesNothing("after the turn", one.had)
+					first = first.AddDate(0, 1, 0)
+				}
+
+				a := mainOf(c.reads(one.does, c.owner()))
+				c.settled()
+				then, month := one.then, one.next
+				if is.refuses && !one.atOnce && strings.Contains(a.words, couldNotBe) {
+					then, month = one.had, one.month
+				} else {
+					a.saysNone(t, "design E7 then", couldNotBe, beingAsked)
+				}
+				c.is("PAY-AC14 then Stripe has", c.saidThere(), then)
+				c.agrees("design E30 then", c.owner())
+				c.took(first, month)
+				if _, after, _ := strings.Cut(then, "; then "); after == "nothing" {
+					c.is("PAY-AC25 on the 1st Stripe has", c.saidThere(), "")
+				} else {
+					c.is("PAY-AC14 on the 1st Stripe has", c.saidThere(), cmp.Or(after, then))
+				}
+				c.agrees("PAY-AC14 on the 1st", c.owner())
+			})
+		}
+	}
+}
+
+// TestAnOrganizationIsDeletedOverASchedule, one that notes nothing or one that holds the end: it is cancelled first, its
+// subscription ends with it, and the 1st takes nothing.
+func TestAnOrganizationIsDeletedOverASchedule(t *testing.T) { // PAY-AC36, PAY-AC37, PAY-R21, Q7
+	t.Parallel()
+	for what, makes := range map[string]func(t *testing.T) *counter{
+		"that notes nothing": func(t *testing.T) *counter {
+			c, mended := hasAScheduleLeft(t, []string{"big"}, []string{"small"}, pressing(keepAt))
+			mended()
+			return c
+		},
+		"that notes a smaller plan": func(t *testing.T) *counter {
+			c := aPayer(t, midMarch(), "big")
+			c.notes("small")
+			return c
+		},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			c := makes(t)
+			ada, paid := c.owner(), fmt.Sprint(c.subscription()["id"])
+			ada.asksToRemove().saysAll(t, "PAY-AC36 before it is cancelled", payFirst)
+			c.reads(pressing(cancelAt), ada).saysNone(t, "PAY-AC25 cancelled", couldNotBe, beingAsked)
+			c.settled()
+			c.is("PAY-AC25 cancelled, Stripe has", c.saidThere(), "Big; then nothing")
+			ada.removesIt(acmeName).saysAll(t, "PAY-AC37 deleted", acmeName+" is deleted")
+			c.settled()
+			c.isLeft(t, "deleted", c.acme, false)
+			if is := c.inStripe("GET", "subscriptions/"+paid)["status"]; is != "canceled" {
+				t.Errorf("PAY-AC37 its subscription is %v, want it ended", is)
+			}
+			c.took(theFirst(13, 0), 0)
+		})
+	}
+}
