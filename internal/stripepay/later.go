@@ -71,11 +71,11 @@ func (c *Client) replace(ctx context.Context, s *stripe.Subscription, want next,
 	note, _ := noted(s)
 	switch {
 	case want.prices != nil:
-		if note != nil && pay.SameIDs(note, want.prices) && !chosenSince(ctx, s) {
+		if note != nil && pay.SameIDs(note, want.prices) && !c.chosenSince(ctx, s) {
 			return nil
 		}
 	case want.end && endsThen && (k == nil || k.EndBehavior == stripe.SubscriptionScheduleEndBehaviorCancel):
-		if !chosenSince(ctx, s) {
+		if !c.chosenSince(ctx, s) {
 			return nil
 		}
 		if k == nil {
@@ -171,9 +171,9 @@ func (c *Client) endThen(ctx context.Context, s *stripe.Subscription, end bool) 
 
 // chosenSince says whether what ctx asks for was chosen after what is noted: then what is noted
 // already is written once more, so that it counts from that moment.
-func chosenSince(ctx context.Context, s *stripe.Subscription) bool {
+func (c *Client) chosenSince(ctx context.Context, s *stripe.Subscription) bool {
 	at := pay.Asked(ctx)
-	noted, _ := notedAsked(s)
+	noted, _ := notedAsked(s, c.now())
 	return !at.IsZero() && at.After(noted)
 }
 

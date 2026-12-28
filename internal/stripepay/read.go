@@ -355,7 +355,7 @@ func (c *Client) subscription(ctx context.Context, id string) (_ pay.Subscriptio
 	for _, one := range out.Prices {
 		have[one.ID] = one
 	}
-	out.NotedAsked, out.NotedHere = notedAsked(s)
+	out.NotedAsked, out.NotedHere = notedAsked(s, c.now())
 	next, at := noted(s)
 	for _, id := range next {
 		p, err := c.price(ctx, have, id)
@@ -410,13 +410,13 @@ func (c *Client) subscription(ctx context.Context, id string) (_ pay.Subscriptio
 // said so. An end without a schedule that notes one is on the subscription itself. A note that was
 // made by hand says nothing, and counts from the day of its schedule: an old one that was edited since,
 // from its first day.
-func notedAsked(s *stripe.Subscription) (at time.Time, here bool) {
+func notedAsked(s *stripe.Subscription, now time.Time) (at time.Time, here bool) {
 	k := s.Schedule
 	if k != nil && k.Status == stripe.SubscriptionScheduleStatusActive {
-		at, here = askedAt(k.Metadata, metaAsked, moment(k.Created)), k.Metadata[metaAsked] != ""
+		at, here = askedAt(k.Metadata, metaAsked, now, moment(k.Created)), k.Metadata[metaAsked] != ""
 	}
 	if s.CancelAt != 0 && (k == nil || k.EndBehavior != stripe.SubscriptionScheduleEndBehaviorCancel) {
-		at, here = askedAt(s.Metadata, metaEnded, moment(s.CanceledAt)), s.Metadata[metaEnded] != ""
+		at, here = askedAt(s.Metadata, metaEnded, now, moment(s.CanceledAt)), s.Metadata[metaEnded] != ""
 	}
 	return at, here
 }
@@ -568,7 +568,7 @@ func (c *Client) payment(ctx context.Context, have known, i *stripe.Invoice) (pa
 		if i.Parent != nil && i.Parent.SubscriptionDetails != nil {
 			metadata = i.Parent.SubscriptionDetails.Metadata
 		}
-		p.Asked = askedAt(metadata, metaAsked, moment(i.Created))
+		p.Asked = askedAt(metadata, metaAsked, c.now(), moment(i.Created))
 	}
 	if i.StatusTransitions != nil {
 		p.At = moment(i.StatusTransitions.PaidAt)
