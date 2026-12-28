@@ -283,7 +283,7 @@ func TestAStopThatStripeRefusesIsSaid(t *testing.T) { // PAY-AC16, design E7
 	atTheTill(t, func(t *testing.T, b *buyer) {
 		b.buysMail("small")
 		b.till.no.Store(true)
-		b.stopsMail()
+		_ = b.stopsMail()
 		b.till.no.Store(false)
 		b.says1("design E7", b.opens(ada, thePlan), no)
 		if g := b.opens(ada, thePlan); g.says(no) {
@@ -340,7 +340,9 @@ func TestAnExtraWhileAMonthIsNotPaid(t *testing.T) { // PAY-AC16, PAY-R12
 		if g.says("Add and pay") || !g.says("Payment and invoices") && !g.says("payment") {
 			t.Errorf("PAY-R12 with a month that is not paid the page of an extra says: %s", g.words)
 		}
-		b.presses1(b.extraPage(), nil)
+		if pressed := b.presses1(b.extraPage(), nil); pressed.says("Add and pay") || !pressed.says("Payment and invoices") && !pressed.says("payment") {
+			t.Errorf("PAY-R12 pressed all the same it is answered %d, to %q: %s", pressed.code, pressed.to, pressed.words)
+		}
 		b.stands("PAY-R12 nothing is added", "small")
 	})
 }

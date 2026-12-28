@@ -128,7 +128,10 @@ func TestAListThatCantBeCountedKeepsItsPages(t *testing.T) { // T15-AC2
 	q := dbfail.Watch(t, in.s.DB())
 	for _, uncounted := range []bool{false, true} {
 		var first, second answered
-		refused := func(n int) bool { return uncounted && n == 2 } // the form is the first query, its total the second
+		var refused func(n int) bool
+		if uncounted {
+			refused = func(n int) bool { return n == 2 } // the form is the first query, its total the second
+		}
 		q.During(refused, func() { first = in.get("/admin/forms/f") })
 		q.During(refused, func() { second = in.get("/admin/forms/f?page=2") })
 		if listed(first) != 25 || listed(second) != 2 {

@@ -160,9 +160,9 @@ func TestAFormThatNeverWasOpensNothing(t *testing.T) { // ORG-AC19, E12
 			if a := newVisitor(t, h).sends(path, chrome, urlencoded, "message=hello"); a.status != http.StatusNotFound {
 				t.Errorf("ORG-AC19 %s answers %d", path, a.status)
 			}
-			newVisitor(t, h).get(path)
+			_ = newVisitor(t, h).get(path)
 		}
-		newVisitor(t, h).get("/f/zz-box-f") // the address of one that is there says nothing of it
+		_ = newVisitor(t, h).get("/f/zz-box-f") // the address of one that is there says nothing of it
 	}); n != 0 {
 		t.Errorf("E12 for forms that never were %d databases were opened", n)
 	}

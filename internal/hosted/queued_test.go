@@ -117,7 +117,7 @@ func TestWhoeverQueuesWaitsForTheNoteOnATestsClock(t *testing.T) { // ORG-AC30, 
 			w := &broadcaster.Worker{Store: o.Store, Work: stopped()}
 			r.StartSender(o, w)
 			q, slow := dbfail.Watch(t, r.base.DB()), true
-			q.During(func(int) bool {
+			_ = q.During(func(int) bool {
 				if slow {
 					slow = false
 					time.Sleep(time.Second)

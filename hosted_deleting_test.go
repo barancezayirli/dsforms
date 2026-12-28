@@ -894,7 +894,7 @@ func TestAfterTheNightNothingNamesThem(t *testing.T) { // PAY-AC39
 	h.connected(h.mia, h.box)
 	h.browser().asksForReset(h.mia.Username)
 	mailTo(t, box, h.mia.Username, 1)
-	h.browser().signsIn(h.mia.Username, theirs) // a try that is counted
+	h.browser().signsIn(h.mia.Username, theirs).saysAll(t, "PAY-AC39 a try that is counted", wrongOne)
 	h.invited(box, v, ivy, "member")
 	v.deletes(theirPassphrase).saysAll(t, "PAY-AC39", isDeleted)
 	h.settled()

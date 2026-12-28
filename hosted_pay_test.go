@@ -620,7 +620,8 @@ func TestWhoPaysAlreadyGetsNoSecondPaymentPage(t *testing.T) { // PAY-AC15, PAY-
 	path, form := c.ticks(ada, c.opensPay(ada, "big"), goOn)
 	c.buys(ada, "small")
 	for _, short := range []string{"small", "big"} {
-		c.notToStripe("PAY-AC15 with a plan that is paid", ada.post(strings.Replace(path, c.product["big"], c.product[short], 1), form))
+		a := c.notToStripe("PAY-AC15 with a plan that is paid", ada.post(strings.Replace(path, c.product["big"], c.product[short], 1), form))
+		plainly(ada.lands(a)).saysAll(t, "PAY-AC15 with a plan that is paid", "already has a paid plan")
 	}
 	if n := len(c.open()); n != 0 {
 		t.Errorf("PAY-AC15 beside a plan that is paid %d payment pages are open", n)

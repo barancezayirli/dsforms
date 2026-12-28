@@ -77,7 +77,7 @@ func TestAPlanIsChangedWithStripeAwayOrRefusing(t *testing.T) { // PAY-AC10, PAY
 		b.stands("PAY-AC10 in the end", "big, then small")
 
 		b.till.no.Store(true)
-		b.keepsPlan()
+		_ = b.keepsPlan() // what it says is read on the page after it
 		b.till.no.Store(false)
 		b.says1("design E7", b.opens(ada, thePlan), "That could not be done.")
 		b.settles()
@@ -176,7 +176,16 @@ func TestWhatDoesNotFitInASmallerPlan(t *testing.T) { // PAY-AC14, design E10
 	t.Parallel()
 	atTheTill(t, func(t *testing.T, b *buyer) {
 		b.paidFor("small")
-		b.by(func(m *service.Main) error { // ada, mia and omar are three, and the first plan has two
+		b.leaves(mia)
+		b.leaves(omar)
+		_, before, _ := b.offered(ada, "start") // which fits with ada alone
+		b.by(func(m *service.Main) error {      // ada, mia and omar are three, and the first plan has two
+			for who, role := range map[string]service.Role{mia: service.Owner, omar: service.Admin} {
+				raw, _, err := m.CreateInvite(service.Invite{Organization: b.ids[0], Email: who, Role: role, By: b.people[ada].ID, Until: b.now().Add(time.Hour)})
+				b.must(err)
+				_, err = m.Join(raw, b.people[who].ID)
+				b.must(err)
+			}
 			_, _, err := m.CreateInvite(service.Invite{Organization: b.ids[0], Email: "zz-ivy@people.example", Role: service.Member, By: b.people[ada].ID, Until: b.now().Add(24 * time.Hour)})
 			return err
 		})
@@ -185,7 +194,7 @@ func TestWhatDoesNotFitInASmallerPlan(t *testing.T) { // PAY-AC14, design E10
 		if offered.MatchString(g.body) {
 			t.Error("design E10 it can be chosen all the same")
 		}
-		b.presses1(b.payFor("start"), nil)
+		b.says1("design E10 sent by the page from before", b.sends(ada, "start", before), "This does not fit in the Start plan yet.")
 		b.stands("design E10", "small")
 	})
 }
@@ -231,7 +240,7 @@ func TestAPlanInTheFirstHoursOfAMonth(t *testing.T) { // PAY-AC14, design E22
 		b.goesTo(inApril(1, 5))
 		b.is("design E22 at 05:00 it has", b.gets(0), onSmall)
 		b.says1("design E22 at 05:00", b.opens(ada, b.payFor("big")), "Your new month")
-		b.keepsPlan()
+		_ = b.keepsPlan()
 		b.says1("design E22 too late", b.opens(ada, thePlan), "Your new month has begun.")
 		b.stands("design E22 too late", "big, then small")
 	})

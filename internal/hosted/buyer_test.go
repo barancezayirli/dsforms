@@ -19,7 +19,9 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/barancezayirli/formward/internal/access"
+	"github.com/barancezayirli/formward/internal/astcheck"
 	"github.com/barancezayirli/formward/internal/auth"
+	"github.com/barancezayirli/formward/internal/flash"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/hosted"
 	"github.com/barancezayirli/formward/internal/orgs"
@@ -133,6 +135,7 @@ type got struct {
 	code        int
 	to          string // below /o/<id>/admin, or the whole address where that is elsewhere
 	body, words string
+	told        string // the notice for the next page, where it says that something was not done
 }
 
 func (g got) says(words string) bool { return strings.Contains(g.words, words) }
@@ -190,17 +193,36 @@ func (b *buyer) sendsAt(n int, who, method, path string, body io.Reader) (g got)
 		r.ServeHTTP(w, req)
 		return nil
 	}))
+	told := ""
 	for _, c := range w.Result().Cookies() {
+		if text, ok := flash.Unseal(b.frames.SecretKey, c.Value); ok && c.Name == flash.CookieName && strings.HasPrefix(text, "error:") {
+			told = strings.TrimPrefix(text, "error:")
+		}
 		if c.MaxAge < 0 {
 			delete(b.jars[who], c.Name)
 		} else {
 			b.jars[who][c.Name] = c.Value
 		}
 	}
-	g = got{code: w.Code, to: w.Header().Get("Location"), body: w.Body.String()}
+	g = got{code: w.Code, to: w.Header().Get("Location"), body: w.Body.String(), told: told}
 	g.to = strings.TrimPrefix(g.to, "/o/"+id+"/admin")
 	g.words = hosted.Reads(g.body)
+	astcheck.Seen(b.t, 0, method+" "+path, g.wentWrong(method))
 	return g
+}
+
+// wentWrong says in what an answer is not the one that somebody who takes a step waits for, or "".
+// Each press here leads on: one that is answered with a page did nothing.
+func (g got) wentWrong(method string) string {
+	switch {
+	case g.code >= 400:
+		return fmt.Sprintf("is answered %d", g.code)
+	case g.told != "":
+		return "is told " + g.told
+	case method == "POST" && g.code == http.StatusOK:
+		return "is the page again: " + g.words
+	}
+	return ""
 }
 
 func (b *buyer) opens(who, path string) got { b.t.Helper(); return b.asksAt(0, who, "GET", path, nil) }

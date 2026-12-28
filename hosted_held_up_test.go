@@ -30,7 +30,7 @@ import (
 func signsInMeanwhile(h *hosted, what string, ofAcme *dbfail.Queries, do func()) (times int) {
 	h.t.Helper()
 	var n atomic.Int64
-	ofAcme.During(func(at int) bool {
+	_ = ofAcme.During(func(at int) bool {
 		n.Add(1)
 		if _, err := h.main.CreateSession(h.ben, time.Hour); err != nil {
 			h.t.Errorf("ORG-AC30 %s: while question %d waits for Acme's database, Ben of Boxworks can't sign in: %v", what, at, err)

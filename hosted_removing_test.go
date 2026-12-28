@@ -535,7 +535,7 @@ func TestTheLogSaysNothingOfWhatIsDeleted(t *testing.T) { // PAY-AC37
 	ada := h.as(h.ada, h.acme)
 	page := ada.asksToRemove()
 	said := ownprocess.Logged(func() {
-		ada.lands(ada.post(ada.typesName(page, "Not "+acmeName)))
+		ada.lands(ada.post(ada.typesName(page, "Not "+acmeName))).saysAll(t, "PAY-AC36", notItsName)
 		ada.lands(ada.post(ada.typesName(page, acmeName))).saysAll(t, "PAY-AC37", " is deleted")
 		h.settled()
 	})
