@@ -160,6 +160,69 @@ func TestAChangeThatACreditPaidGoesBackWhole(t *testing.T) { // PAY-R13, PAY-AC2
 	}
 }
 
+// TestWhatACreditPaidOfADisputedChange goes back onto the balance once all of the card's part went back: the
+// bank has it for good, or somebody gave it back by hand, also after a dispute that was won too late for the
+// change. A part by hand gives nothing of it back, with a dispute or without.
+func TestWhatACreditPaidOfADisputedChange(t *testing.T) { // PAY-R13, PAY-D10, design E28, E32, O5, P1
+	t.Parallel()
+	const card, credit = 1100, 400
+	since, asked := at("2027-03-03 12:00:00"), at("2027-03-25 12:00:00")
+	won := func(late bool) func(pay.Payment) pay.Payment {
+		return func(p pay.Payment) pay.Payment {
+			if p.WonTaken, p.WonBack = since, at("2027-03-17 11:59:00"); late {
+				p.WonBack = at("2027-03-17 12:00:00")
+			}
+			return p
+		}
+	}
+	for what, tc := range map[string]struct {
+		of   func(pay.Payment) pay.Payment
+		gone bool // the two weeks ran out, so that the change is gone whatever went back
+	}{
+		"never disputed": {func(p pay.Payment) pay.Payment { return p }, false},
+		"won in time":    {won(false), false},
+		"won too late":   {won(true), true},
+	} {
+		for _, byHand := range []int64{0, 1, card - 1, card} {
+			for _, byCredit := range []int64{0, credit} {
+				for _, toBalance := range []int64{0, byCredit - 1, byCredit} {
+					if toBalance < 0 {
+						continue
+					}
+					p := tc.of(back(changed(3, card, []pay.Price{small}, big), byHand))
+					p.ByCredit, p.ToBalance = byCredit, toBalance
+					s := until(0, []pay.Price{big}, ofMonth(0, small), p)
+					name := fmt.Sprintf("%s, %d by hand, %d of %d on the balance", what, byHand, toBalance, byCredit)
+					var inAll int64
+					var still bool
+					for _, m := range pay.Months(s, asked) {
+						got, is := pay.Beyond(m.Payment, m.Should)
+						if m.Invoice == p.Invoice {
+							inAll, still = got.Amount, is
+						} else if got.Amount != 0 || is {
+							t.Errorf("PAY-R13 %s: %v of March itself goes back", name, got)
+						}
+					}
+					want, more := int64(0), false
+					if byHand == card && byCredit > 0 {
+						want, more = card+credit, toBalance < byCredit
+					}
+					if inAll != want || still != more {
+						t.Errorf("P1 %s: %d of the change is to be back in all, and some still to go: %v, want %d and %v", name, inAll, still, want, more)
+					}
+					has := "big"
+					if tc.gone || byHand == card {
+						has = "small"
+					}
+					if got := called(pay.Due(s, asked)); got != has {
+						t.Errorf("O5 %s: there should be %q, want %q", name, got, has)
+					}
+				}
+			}
+		}
+	}
+}
+
 // TestWhatIsBeyondIsAShareOfWhatWasAskedFor, with the tax on top of it, to the cent. What went back
 // already counts, by whichever way, and of money that is the bank's or that went back anyway nothing goes.
 func TestWhatIsBeyondIsAShareOfWhatWasAskedFor(t *testing.T) { // PAY-R13, PAY-R16, design E28, E32, T27 I1, I4
