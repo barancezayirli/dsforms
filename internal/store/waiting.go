@@ -45,6 +45,15 @@ type Allowance struct {
 	messages, held, heldDays int
 	dated                    bool // a held one gets a last day of its own, heldDays on
 	unlimited                bool
+	// around is what Around set, nil for nothing. A pointer, so that two can be compared.
+	around *func() (over func())
+}
+
+// Around has ReleaseWaiting call begins where there is somebody to let in, before that is
+// written, and what begins gives once it is, or is not.
+func (a Allowance) Around(begins func() (over func())) Allowance {
+	a.around = &begins
+	return a
 }
 
 // Unread says that what is allowed could not be read: this is the zero Allowance.
@@ -557,6 +566,9 @@ func (s *Store) ReleaseWaiting(a Allowance) (LetIn, error) {
 			err = fmt.Errorf("release waiting: %w", err)
 		}
 		return out, err
+	}
+	if a.around != nil {
+		defer (*a.around)()()
 	}
 	err := s.write("release waiting", func(tx *sql.Tx) error {
 		next, err := a.next(tx)
