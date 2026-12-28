@@ -62,11 +62,11 @@ func (b *Background) whatIsMissing(ctx context.Context, organization string, cho
 	// A subscription with nothing missing of its own: what was paid back of it is undone, also
 	// while something is left to do about an earlier one.
 	if kept.Subscription == "" {
-		return false, b.undoPaidBack(ctx, organization, chosen)
+		return b.undoPaidBack(ctx, organization, chosen)
 	}
 	if kept.Subscription != chosen.ID {
-		undone := b.undoPaidBack(ctx, organization, chosen)
-		defer func() { err = errors.Join(err, undone) }()
+		noted, undone := b.undoPaidBack(ctx, organization, chosen)
+		defer func() { acted, err = acted || noted, errors.Join(err, undone) }()
 	}
 	sub := chosen
 	if sub.ID != kept.Subscription {
@@ -304,18 +304,18 @@ const undone = "undone/"
 // beyond what it should have been goes back, and what Stripe still has of that change is noted
 // to be put back (finish). By our own standing they have at once what there is without it. What
 // was noted for the 1st stays the wish it was, without that change.
-func (b *Background) undoPaidBack(ctx context.Context, organization string, sub pay.Subscription) error {
+func (b *Background) undoPaidBack(ctx context.Context, organization string, sub pay.Subscription) (noted bool, err error) {
 	if sub.ID == "" {
-		return nil // there is nothing of theirs
+		return false, nil // there is nothing of theirs
 	}
 	kept, err := b.o.Main.PaidChange(organization)
 	if err != nil {
-		return err
+		return false, err
 	}
 	change := current(kept, sub.ID)
 	// One that is being put back knows what was noted then, and gives back by that (putBack).
 	if change.Kind == service.ChangeBack {
-		return nil
+		return false, nil
 	}
 	want := pay.Due(sub, b.now())
 	ended := sub.State == pay.Ended || len(want) == 0
@@ -328,22 +328,22 @@ func (b *Background) undoPaidBack(ctx context.Context, organization string, sub 
 		return nil
 	}
 	if err := back(sub); err != nil || sub.State == pay.Ended {
-		return err
+		return false, err
 	}
 	// Nothing is left of it, so it has ended. A month that Stripe has made and not charged yet is
 	// never charged then, and what a credit paid of it is there only now.
 	if len(want) == 0 {
 		if err := b.endPaidBack(ctx, organization, sub.ID); err != nil {
-			return err
+			return false, err
 		}
 		is, err := b.o.Till.Subscription(ctx, sub.ID)
 		if err != nil {
-			return err
+			return false, err
 		}
-		return back(is)
+		return false, back(is)
 	}
 	if sub.State != pay.Active || samePrices(want, sub.Prices) {
-		return nil
+		return false, nil
 	}
 	after := pay.WishWithout(wished(change, notedAt(sub)), sub.Prices, want, sub.Payments)
 	then := func(after, now []pay.Price) []pay.Price {
@@ -364,7 +364,7 @@ func (b *Background) undoPaidBack(ctx context.Context, organization string, sub 
 	case change.Kind == service.ChangeRefused || change.Kind == service.ChangeUnread || change.Kind == service.ChangeDenied:
 	case change.Kind == service.ChangeHeld && !samePrices(then(change.After, change.Prices), then(after, want)):
 	default:
-		return nil
+		return false, nil
 	}
 	// Where the running month was charged for the wrong thing, the change is kept until it is known
 	// to be charged (putBackTurned). What is wished for the next 1st is kept with its date.
@@ -372,16 +372,14 @@ func (b *Background) undoPaidBack(ctx context.Context, organization string, sub 
 	if !since.IsZero() {
 		turn = since
 	}
-	noted := service.PaidChange{
+	next := service.PaidChange{
 		Key:  undone + sub.ID + "/" + strconv.FormatInt(sub.PaidUntil.Unix(), 10) + "/" + strings.Join(sorted(priceIDs(want)), "+"),
 		Kind: service.ChangeBack, Prices: want, Later: after, NextFrom: sub.PaidUntil.Truncate(time.Second), Held: sub.Prices,
 		Turn: turn.Truncate(time.Second), Subscription: sub.ID,
 	}
-	if err := b.o.Main.KeepPaidChange(organization, noted); err != nil {
-		return err
-	}
-	// Said at once: Stripe may be away from here until past the day that the wish is for.
-	return b.o.Main.Settle(organization, waited(pay.StandsDue(sub, b.now()), noted))
+	// The look asks again and writes down how they stand with it: Stripe may be away from here
+	// until past the day that the wish is for.
+	return true, b.o.Main.KeepPaidChange(organization, next)
 }
 
 // refusedBeyond, with the id of an invoice, is of one whose sum beyond Stripe refuses to give back.
