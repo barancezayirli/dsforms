@@ -16,9 +16,9 @@ func EndsUnpaid(since time.Time) time.Time { return since.Add(14 * 24 * time.Hou
 // nothing is never gone.
 func WentBack(p Payment) bool { return p.Lapsed || p.Undone || allBack(p) }
 
-// Gone says of a change that nothing of it is to be taken for bought: it was undone, or some or
-// all of its money is back.
-func Gone(p Payment) bool { return p.Undone || p.PaidBack.Amount > 0 }
+// Gone says of a change that nothing of it is to be taken for bought: it was undone, or all of
+// its money is back. A part paid back changes nothing.
+func Gone(p Payment) bool { return p.Undone || allBack(p) }
 
 // allBack says that the money itself has gone back, all of it.
 func allBack(p Payment) bool { return p.Sum.Amount > 0 && p.PaidBack.Amount >= p.Sum.Amount }
