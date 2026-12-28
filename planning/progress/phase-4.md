@@ -4,3 +4,4 @@
 - 2026-12-28 06:55 T32 claimed by phase-4/t32-steps; its tests are being written
 - 2026-12-28 06:55 T33 claimed by phase-4/t33-twenty; first every call is tried against a throwaway Twenty, today's and 1.17
 - 2026-12-28 07:28 T32 tests 81fe79e4 (49 red; 39 older test files changed, each with its reason); their defaults are taken, also that a notice is given up after five tries however often "Not spam" is pressed (lead, design E4). Build started
+- 2026-12-28 07:45 T33 source note fca227a0: every call was tried on 2.75.3 and 1.17.0, and the throwaway copies are gone. The design changes in E15, E16, E18, E20, E22, E23 and E63 (lead); its tests are next

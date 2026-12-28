@@ -67,7 +67,7 @@ Covers: ACT-R8, ACT-AC17, ACT-AC18, ACT-AC49
 Depends on: none
 Touches: internal/reach (new), internal/webhook, internal/twenty (new), internal/twenty/twentytest (new), internal/hosted, AGENTS.md §3
 Builder: adapter-builder · strict review
-Sources: research/phase-4-twenty.md
+Sources: research/phase-4-twenty.md, progress/phase-4/T33-source.md (2026-12-28: what both versions answered; where they differ, this one holds)
 
 #### Why
 What we know of Twenty is read from its code. Before a page is built on it, each call is made against a throwaway Twenty on this computer with made-up people, today's version and the oldest we support, and what it answered becomes the one our tests run against. Design: §3, E14 to E23, E61 to E63.
@@ -83,16 +83,18 @@ Produces: `reach.Guard`, `Guard.Judge(address) error`, `reach.Client(Guard)`; `t
 #### Cases
 - ACT-R8: every call below, made to today's Twenty and to 1.17 with made-up people → what each answered is written down, and the Twenty of our tests answers just that; what neither does as described comes back before a page is built (design §5)
 - ACT-R8: two messages of one new person at the same moment, or a colleague adds the person between our look and our save → one contact and a note for each message; "exists already" makes us look again, and nothing that stands there is written over (design E18; default for the second look)
-- ACT-R8: somebody who was deleted in Twenty writes again → from 2.59 on a new contact; an older Twenty refuses a second one, so the old one is put back by the address alone, and then only its empty fields are filled (design E20; default for "by the address alone")
+- ACT-R8: somebody who was deleted in Twenty writes again → today's Twenty makes a new contact, and never an empty one beside it; 1.17 refuses a second one, so the old one is put back by the address alone, with its name as it was, and then only its empty fields are filled. A contact that our first try made and a colleague deleted before the second stays deleted, and the run is done (design E18, E20; default, tried)
 - ACT-R8: no address, or one that can't be read → a contact with an id made from the message, the same one at a second try; the unreadable text stands in the note. Neither a name nor an address → left out, "Nobody to save" (design E19, D12; default for the last two)
-- ACT-R8: Twenty refuses one value that a visitor typed, such as "call me" as a phone → the person is saved without it, it stands in the note with its field's name, and the run says so (default; shared with T36)
+- ACT-R8: Twenty refuses one value that a visitor typed, or two, such as "call me" as a phone → the person is saved without them, they stand in the note with their fields' names, and the run says so. 1.17 takes "call me" as an address and cuts "+31612345678 or call" to the number: neither is sent as such (default; shared with T36; tried)
+- ACT-AC18: today's Twenty and 1.17 answer the same thing in different ways: a missing right with 403 or 400, an ended key with "Token has expired." or "Token invalid.", a record that is gone with 400 or 500, too fast with or without a time → the same outcome here (lead, 2026-12-28; tried)
+- ACT-AC18: a second link of one note to one person, which 1.17 allows → the link has an id of its own from the message, so there is one after any number of tries (tried)
 - ACT-AC17: a colleague left "Ada" as first name and no last name, and the form says "Grace Hopper" → the name stays "Ada"; a name is filled only when both parts are empty. A value of blanks counts as empty, on both sides (D11, default)
 - ACT-AC17: the address is only the second address of somebody in Twenty → a contact of its own, as Twenty itself does it (default)
 - ACT-AC17: a company typed as "%", "_", "Acme, Inc", "Acme)" or with a quotation mark → only a company of exactly that name is linked, capitals and blanks at the ends aside, the oldest of several; "%" never links somebody else's company (design E22; default for the exact name)
-- ACT-AC17: the person has a company in Twenty, and the form names another → theirs stays, and the other is neither looked for nor made (design E22)
+- ACT-AC17: the person has a company in Twenty, and the form names another → theirs stays, and the other is neither looked for nor made. Theirs was deleted in Twenty → they have none, and the form's is linked (design E22; lead, 2026-12-28)
 - ACT-AC18: the answer is lost, or the service stops, right after the contact, the company, the company's link, the note, and the note's link; each on both versions → after the next try there is one of each, and all are linked (AC18, design E6)
 - ACT-AC18: a colleague deleted or changed the note, or the company, between two tries → it is not brought back or changed, and the run is done (default)
-- ACT-AC18: a text with links, headings, a zero character and signs that turn the direction, as long as a form takes → the note shows it as typed, without the signs that Twenty can't store, so that no message fails for ever (design E23; default for the signs)
+- ACT-AC18: a text with links, headings, lists, blank lines, HTML, a zero character and signs that turn the direction, as long as a form takes → the note keeps it exactly as typed on both versions, without the zero character alone, which Twenty can't store, so that no message fails for ever (design E23; tried)
 - ACT-AC18: Twenty says the key ended, is unknown or was withdrawn; that it lacks a right; that we are too fast, with a time, without one, or with a senseless one → lost; failed with the right's name; not before that time, by our own waits, or after an hour at most. Too fast uses up no try (design E15, E16, E17; default for the hour and the tries)
 - ACT-AC18: what answers is not Twenty: a proxy's page with 401, 403 or 502, a redirect, an endless or unreadable answer, or none within 10 seconds → "Twenty did not answer", tried later; never lost and never saved. The key goes to no other address, and stands in no error and no log (default)
 - ACT-AC49: a webhook, Slack, Discord or Twenty address inside our network: as a number in any way of writing, of the old or new kind, as a name, or behind a redirect → on hosted refused when it is saved and at every call; an install calls it (design E14)
