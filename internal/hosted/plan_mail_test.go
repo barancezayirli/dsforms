@@ -74,8 +74,17 @@ func around(err error) error {
 // message, "/w/w0" a sign-up, and "/picked" gives held messages back.
 func (r *running) meets(n int, path string, form url.Values) {
 	r.t.Helper()
+	r.meetsWith(n, path, form, func(o *orgs.Org) handler.Limits {
+		return roomFor{hosted.NewLimits(r.base, o.ID, o.Store, o.Work, r.now), r.now}
+	})
+}
+
+// meetsWith is meets with these limits: r.Limits are those that the service gives its pages,
+// which take a note of steps away too.
+func (r *running) meetsWith(n int, path string, form url.Values, by func(*orgs.Org) handler.Limits) {
+	r.t.Helper()
 	r.must(r.orgs.Use(context.Background(), r.ids[n], func(o *orgs.Org) error {
-		limits := roomFor{hosted.NewLimits(r.base, o.ID, o.Store, o.Work, r.now), r.now}
+		limits := by(o)
 		mail, data := r.Mail(o.ID, emails{r.outside}), slowToOwe{o.Store, func() {}}
 		if r.wraps {
 			mail = saysMore{mail}

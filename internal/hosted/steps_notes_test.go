@@ -2,20 +2,23 @@ package hosted_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
+	"go/ast"
 	"net/url"
+	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
-	"github.com/go-chi/chi/v5"
-
+	"github.com/barancezayirli/formward/internal/astcheck"
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/orgs"
-	"github.com/barancezayirli/formward/internal/screen"
+	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
@@ -31,7 +34,7 @@ func TestNoRoundOpensWhoseStepsAreDone(t *testing.T) { // ORG-AC30, E12, ACT-AC1
 		r.arrives(n, fmt.Sprint("zz-word ", n))
 	}
 	r.settled()
-	f.is("ACT-AC12 notes of steps that are due", f.list(-1, "SELECT count(*) FROM steps_due"), "0")
+	f.is("ACT-AC12 notes of steps that are due", f.notes(), "0")
 	opened := r.opened()
 	f.later(night.Add(2 * time.Minute))
 	r.dues()
@@ -40,22 +43,266 @@ func TestNoRoundOpensWhoseStepsAreDone(t *testing.T) { // ORG-AC30, E12, ACT-AC1
 }
 
 // arrives is a message to organization n by its page, with the limits that the service gives its
-// pages: writesIn has limits of its own, which take no note away.
+// pages.
 func (r *running) arrives(n int, words string) {
 	r.t.Helper()
-	r.must(r.orgs.Use(context.Background(), r.ids[n], func(o *orgs.Org) error {
-		all := chi.NewRouter()
-		all.Post("/f/{formID}", (&handler.SubmitHandler{Store: o.Store, Notifier: r.Mail(o.ID, emails{r.outside}), Webhook: chats{r.outside},
-			Work: o.Work, Limits: r.Limits(o), Screener: screen.New(100), BaseURL: "https://forms.example"}).Handle)
-		req := httptest.NewRequest(http.MethodPost, fmt.Sprint("/f/f", n), strings.NewReader(url.Values{"message": {words}}.Encode()))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		w := httptest.NewRecorder()
-		all.ServeHTTP(w, req)
-		if w.Code != http.StatusFound {
-			return fmt.Errorf("the message is answered %d: %.200s", w.Code, w.Body)
+	r.meetsWith(n, fmt.Sprint("/f/f", n), url.Values{"message": {words}}, r.asServed)
+}
+
+func (r *running) asServed(o *orgs.Org) handler.Limits { return r.Limits(o) }
+
+// notes is how many organizations are noted to have a step to do.
+func (f *folder) notes() string {
+	f.t.Helper()
+	return f.list(-1, "SELECT count(*) FROM steps_due")
+}
+
+// waysIn is every place of the program that has steps of a message wait, by the function that
+// asks the store for it, and how a message comes to organization 0 there: a held one is h1, and
+// two wait for room.
+var waysIn = map[string][]wayIn{
+	"internal/handler SubmitHandler.Handle": {{"it arrives", func(r *running) { r.arrives(0, "zz-word") }}},
+	"internal/handler QuarantineHandler.release": {{"Not spam", func(r *running) {
+		r.meetsWith(0, "/picked", url.Values{"do": {"restore"}, "ids": {"h1"}}, r.asServed)
+	}}},
+	"internal/hosted Background.letIn": {
+		{"the night lets it in", func(r *running) { r.Round(context.Background()) }},
+		{"a bigger plan lets it in", func(r *running) { r.LookAtChanges(context.Background()) }},
+	},
+}
+
+type wayIn struct {
+	name string
+	do   func(r *running)
+}
+
+// TestEveryWayInIsHere: whoever has steps wait has to note them, or nobody opens the
+// organization for them after a stop. A new way in is one more row of waysIn.
+func TestEveryWayInIsHere(t *testing.T) { // T32, ACT-AC14, E58
+	t.Parallel()
+	const root = "../.."
+	has := regexp.MustCompile(`INSERT INTO runs\b|UPDATE runs SET state = 'waits'`)
+	asks := map[string]bool{} // the methods of the store
+	for name, does := range astcheck.Within(t, filepath.Join(root, "internal/store")) {
+		if on, method, is := strings.Cut(name, "."); is && on == "Store" && ast.IsExported(method) && slices.ContainsFunc(does.Texts, has.MatchString) {
+			asks[method] = true
 		}
+	}
+	for _, method := range []string{"TakeSubmission", "ReleaseHeld", "ReleaseWaiting", "AgainRun"} {
+		if !asks[method] {
+			t.Errorf("%s is not seen to have a step wait, so this no longer sees how that is done: %v", method, asks)
+		}
+	}
+	found := map[string]bool{}
+	for _, dir := range astcheck.Folders(t, root) {
+		in, err := filepath.Rel(root, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if in == "internal/store" {
+			continue
+		}
+		_, files := astcheck.Package(t, dir)
+		for _, file := range files {
+			for _, d := range file.Decls {
+				fn, is := d.(*ast.FuncDecl)
+				if !is || fn.Body == nil {
+					continue
+				}
+				ast.Inspect(fn.Body, func(n ast.Node) bool {
+					if sel, is := n.(*ast.SelectorExpr); is && asks[sel.Sel.Name] {
+						found[in+" "+astcheck.FuncName(fn)] = true
+					}
+					return true
+				})
+			}
+		}
+	}
+	// A copy that somebody hands in is brought up to date, and what waits in one is ended as it is
+	// put back (ACT-R4).
+	delete(found, "internal/backup ready")
+	for name := range found {
+		if waysIn[name] == nil {
+			t.Errorf("%s has steps of a message wait, and no row of waysIn says that it notes them", name)
+		}
+	}
+	for name := range waysIn {
+		if !found[name] {
+			t.Errorf("%s has no steps wait any more", name)
+		}
+	}
+}
+
+// waitsInEachWay is organization 0 with what each of waysIn lets in.
+func waitsInEachWay(t *testing.T) *folder {
+	t.Helper()
+	f := newFolder(t, 1)
+	f.sql(0, "UPDATE waitlists SET confirm_subject = ''")
+	f.holds(0, night.Add(-day), store.Allow(night.Add(-day), 9, 9, theirDays), "h1")
+	f.comes(0, 0, night.Add(-day), "m1", "m2")
+	f.allows(0, 9)
+	return f
+}
+
+// inbox is the messages of organization 0 that were let in.
+func (f *folder) inbox() []string {
+	f.t.Helper()
+	all := f.list(0, "SELECT id FROM submissions WHERE is_held = 0 ORDER BY id")
+	if all == "" {
 		return nil
-	}))
+	}
+	return strings.Split(all, ", ")
+}
+
+// TestWhatWaitsIsNotedWheneverTheProgramIsKilled: for each way in, at each of its steps. After the
+// start the organization is opened by its note alone: there is no night, nobody opens it, and
+// nothing of its plan changed. Once all is done it is opened no more.
+func TestWhatWaitsIsNotedWheneverTheProgramIsKilled(t *testing.T) { // ACT-AC14, ACT-AC12, ORG-AC30, E5, E58
+	t.Parallel()
+	for _, ways := range waysIn {
+		for _, way := range ways {
+			t.Run(way.name, func(t *testing.T) {
+				t.Parallel()
+				killedAtEach(t, waitsInEachWay(t), way.do, func(t *testing.T, f *left) {
+					if waits := f.list(0, "SELECT count(*) FROM runs WHERE state = 'waits'"); waits != "0" && f.notes() != "1" {
+						t.Errorf("E58 %s steps wait, and nobody is noted to have one", waits)
+					}
+					f.later(night.Add(store.ClaimedFor + time.Minute))
+					r := f.starts(setup{})
+					r.SendMail(context.Background())
+					r.settled()
+					f.onceEach(both(0, f.inbox()...)...)
+					f.is("ACT-AC14 steps that wait 11 minutes later", f.list(0, "SELECT count(*) FROM runs WHERE state = 'waits'"), "0")
+					f.is("ORG-AC30 notes once all is done", f.notes(), "0")
+				})
+			})
+		}
+	}
+}
+
+// TestWhatAStopLeftGoesRightAfterTheStart, for each way in: the mail server and the chat take
+// their time for the first, and the program is asked to stop. What is under way is finished.
+func TestWhatAStopLeftGoesRightAfterTheStart(t *testing.T) { // ACT-AC14, E5, E58
+	t.Parallel()
+	for _, ways := range waysIn {
+		for _, way := range ways {
+			t.Run(way.name, func(t *testing.T) {
+				t.Parallel()
+				f := waitsInEachWay(t)
+				at, goOn := make(chan struct{}, 9), make(chan struct{})
+				goesOn := sync.OnceFunc(func() { close(goOn) })
+				t.Cleanup(goesOn)
+				f.answers(func(string) error { at <- struct{}{}; <-goOn; return nil })
+				r := f.starts(setup{})
+				over := begins(func() { way.do(r) })
+				support.Within(t, support.Hangs, at, "the first notice")
+				r.work.Stop()
+				goesOn()
+				support.Within(t, support.Hangs, over, "the end of what lets it in")
+				r.stops()
+				f.answers(nil)
+				f.later(night.Add(2 * time.Minute))
+				r = f.starts(setup{})
+				r.SendMail(context.Background())
+				r.settled()
+				if in := f.inbox(); len(in) == 0 {
+					t.Error("nothing was let in, so this tests nothing")
+				} else {
+					f.hasTold("ACT-AC14 right after the start", both(0, in...)...)
+				}
+			})
+		}
+	}
+}
+
+// TestANoteIsThereAsLongAsAnythingWaitsOrComes: two messages are noted, stored or refused, and
+// done with, and a step of another message ends in between, in every order there is.
+func TestANoteIsThereAsLongAsAnythingWaitsOrComes(t *testing.T) { // ACT-AC14, ORG-AC30, E12, E58
+	t.Parallel()
+	const notes, stores, over, ends = 0, 1, 2, 3 // each message has the first three, in this order
+	type move struct{ message, does int }
+	var orders [][]move
+	var next func(so []move, at [2]int, ended bool)
+	next = func(so []move, at [2]int, ended bool) {
+		if len(so) == 7 {
+			orders = append(orders, slices.Clone(so))
+			return
+		}
+		for m, does := range at {
+			if does < ends {
+				after := at
+				if m == 0 {
+					after[0]++
+				} else {
+					after[1]++
+				}
+				next(append(so, move{m, does}), after, ended)
+			}
+		}
+		if !ended {
+			next(append(so, move{0, ends}), at, true)
+		}
+	}
+	next(nil, [2]int{}, false)
+	if len(orders) != 140 { // 7 places for the end, and 20 ways to mix the two
+		t.Fatalf("there are %d orders, want 140", len(orders))
+	}
+	for name, refuses := range map[string][]bool{"both are stored": {false, false}, "one is refused": {false, true}, "both are refused": {true, true}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFolder(t, 1)
+			f.allows(0, 9999)
+			r := f.starts(setup{})
+			r.must(r.orgs.Use(context.Background(), r.ids[0], func(o *orgs.Org) error {
+				limits := r.Limits(o)
+				for n, order := range orders {
+					var said []string
+					finish := make([]func(), 2)
+					coming, stored := 0, 0
+					for _, m := range order {
+						switch m.does {
+						case notes:
+							finish[m.message] = limits.Coming(f.now().Add(time.Minute))
+							coming++
+							said = append(said, fmt.Sprint(m.message, " is noted"))
+						case stores:
+							if refuses[m.message] {
+								continue
+							}
+							if _, err := o.Store.TakeSubmission(message(0, fmt.Sprint("m", n, "-", m.message), f.now()), store.Allow(f.now(), 9999, 9, theirDays)); err != nil {
+								return err
+							}
+							stored++
+							said = append(said, fmt.Sprint(m.message, " is stored"))
+						case over:
+							finish[m.message]()
+							coming--
+							said = append(said, fmt.Sprint(m.message, " is over"))
+						case ends:
+							limits.Ran()
+							said = append(said, "a step of another ends")
+						}
+						r.settled()
+						want := "0"
+						if coming+stored > 0 {
+							want = "1"
+						}
+						if is := f.notes(); is != want {
+							t.Errorf("ACT-AC14 after %q there are %s notes, want %s", said, is, want)
+							break
+						}
+					}
+					if err := errors.Join(wasTold(o.Store, fmt.Sprint("m", n, "-0")), wasTold(o.Store, fmt.Sprint("m", n, "-1"))); err != nil {
+						return err
+					}
+					limits.Ran()
+					r.settled()
+					f.is("ORG-AC30 notes once all is done", f.notes(), "0")
+				}
+				return nil
+			}))
+		})
+	}
 }
 
 // TestANoteStaysForAMessageThatIsNotYetWritten: a round finds nothing waiting, and the message
@@ -67,18 +314,17 @@ func TestANoteStaysForAMessageThatIsNotYetWritten(t *testing.T) { // ACT-AC14
 	letGo := dbfail.HoldTurn(t, f.file(0))
 	written := make(chan struct{})
 	go func() { defer close(written); r.arrives(0, "zz-word") }()
-	notes := func() string { return f.list(-1, "SELECT count(*) FROM steps_due") }
-	support.Comes(t, "the message to be noted", func() (any, bool) { is := notes(); return is, is == "1" })
+	support.Comes(t, "the message to be noted", func() (any, bool) { is := f.notes(); return is, is == "1" })
 	f.later(night.Add(2 * time.Minute))
 	r.SendMail(t.Context())
 	over, cancel := context.WithCancel(t.Context())
 	cancel()
 	support.Comes(t, "the round to end", func() (any, bool) { left := r.work.Wait(over); return left, len(left) == 0 })
-	f.is("ACT-AC14 notes while the message is on its way", notes(), "1")
+	f.is("ACT-AC14 notes while the message is on its way", f.notes(), "1")
 	letGo()
 	<-written
 	r.settled()
-	f.is("ACT-AC14 notes once it is stored and told of", notes(), "0")
+	f.is("ACT-AC14 notes once it is stored and told of", f.notes(), "0")
 }
 
 // TestANoteWrittenAfterItsMessageIsDoneIsTakenAway: another has the turn to write to the main
@@ -97,5 +343,5 @@ func TestANoteWrittenAfterItsMessageIsDoneIsTakenAway(t *testing.T) { // ORG-AC3
 	}))
 	letGo()
 	r.settled()
-	f.is("ORG-AC30 notes once the note is written", f.list(-1, "SELECT count(*) FROM steps_due"), "0")
+	f.is("ORG-AC30 notes once the note is written", f.notes(), "0")
 }

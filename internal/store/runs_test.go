@@ -496,3 +496,65 @@ func TestAStepIsOfItsFormAlone(t *testing.T) { // ACT-R1, ACT-R4
 	b.must(b.DB().QueryRow("SELECT (SELECT count(*) FROM steps WHERE form_id = 'f1') + (SELECT count(*) FROM runs)").Scan(&left))
 	b.want("E11 left of a form that is gone", left, 0)
 }
+
+// TestAskedWhatIsDueItReadsNoMessage: there can be thousands, and a message is as long as a
+// visitor made it. One that can't be read keeps no other from being done.
+func TestAskedWhatIsDueItReadsNoMessage(t *testing.T) { // ACT-AC14, ORG-AC20, E15
+	t.Parallel()
+	b, path := inFile(t)
+	b.has("f1", mailTo)
+	for _, id := range []string{"m1", "m2", "m3"} {
+		b.later()
+		b.comes(id, 9)
+	}
+	if _, err := b.DB().Exec("UPDATE submissions SET created_at = 'zz', data = 'zz' WHERE id = 'm2'"); err != nil {
+		t.Fatal(err)
+	}
+	w, asks := b.working(path)
+	w.want("E15 due with one that can't be read", w.due(), "m1 email, m2 email, m3 email")
+	if len(asks.asked) == 0 {
+		t.Fatal("it asked nothing, so this tests nothing")
+	}
+	for _, q := range asks.asked {
+		if strings.Contains(q.text, "submissions") {
+			t.Errorf("ORG-AC20 asked what is due it reads the messages: %s", q.text)
+		}
+	}
+	for _, id := range []string{"m1", "m3"} {
+		b.claims(id, StepEmail)
+	}
+}
+
+// TestWhatIsOverIsNotOwedToAVersionOfBefore: whoever goes back to the version they had opens the
+// same data, and that one tells what the two columns of a message say is still to be told.
+func TestWhatIsOverIsNotOwedToAVersionOfBefore(t *testing.T) { // T32, ACT-AC8, ORG-AC20, docs/upgrading.md
+	t.Parallel()
+	owed := func(b *box) string {
+		sub, err := b.GetSubmission("m1")
+		b.must(err)
+		return fmt.Sprintf("email %v, chat %v", !sub.Notified, sub.ChatOwed)
+	}
+	for name, ends := range map[string]func(b *box, id string) error{
+		"it was sent":       func(b *box, id string) error { return b.RunDone(id, "Sent", b.now) },
+		"it is given up":    func(b *box, id string) error { return b.RunFailed(id, WhyTries, "No answer", b.now, time.Time{}) },
+		"it was left out":   func(b *box, id string) error { return b.RunLeftOut(id, WhyPlan, "Not in your plan", b.now) },
+		"it is tried again": nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			b := inMemoryBox(t)
+			b.has("f1", mailTo, chatTo)
+			b.spam("m1", 9)
+			b.release(9, "m1")
+			b.want("ORG-AC20 to be told of one that was given back", owed(b), "email true, chat true")
+			if ends == nil {
+				ends = func(b *box, id string) error { return b.RunFailed(id, "", "No answer", b.now, b.now.Add(time.Minute)) }
+			}
+			b.must(ends(b, b.claims("m1", StepEmail).ID))
+			still := name == "it is tried again"
+			b.want("ORG-AC20 once that is so of the email", owed(b), fmt.Sprintf("email %v, chat true", still))
+			b.must(ends(b, b.claims("m1", StepSlack).ID))
+			b.want("ORG-AC20 once that is so of both", owed(b), fmt.Sprintf("email %v, chat %v", still, still))
+		})
+	}
+}

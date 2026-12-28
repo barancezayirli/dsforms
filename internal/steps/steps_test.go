@@ -36,7 +36,8 @@ type bench struct {
 
 	*steps.Runner // of the program that runs now
 	ahead         atomic.Int64
-	kill          func() // ends that program as a power cut does
+	writing       atomic.Int64 // until when another program has the turn to write
+	kill          func()       // ends that program as a power cut does
 	stop          context.CancelFunc
 }
 
@@ -73,11 +74,18 @@ func (d doer) Do(ctx context.Context, run store.Run, m steps.Message) steps.Outc
 	return says(ctx, c)
 }
 
-// mortal is the data for a program that may be killed: from then on it writes nothing.
+// mortal is the data for a program that may be killed: from then on it writes nothing. While
+// another has the turn to write, each write waits as long as the program has one wait, and fails.
 type mortal struct {
 	*store.Store
-	dead *atomic.Bool
+	dead    *atomic.Bool
+	writing *atomic.Int64
 }
+
+// aWait is how long a write waits for its turn.
+const aWait = 30 * time.Second
+
+var errBusy = errors.New("the database is busy with another write")
 
 var errKilled = errors.New("the program is no more")
 
@@ -89,6 +97,12 @@ func (m mortal) ClaimRun(id string, now time.Time) (store.Run, store.Submission,
 }
 
 func (m mortal) alive(do func() error) error {
+	if left := time.Until(time.Unix(0, m.writing.Load())); left > 0 {
+		time.Sleep(min(left, aWait))
+		if left > aWait {
+			return errBusy
+		}
+	}
 	if m.dead.Load() {
 		return errKilled
 	}
@@ -145,7 +159,7 @@ func (b *bench) starts() {
 	for _, kind := range []string{"email", "slack", "discord", "webhook"} {
 		do[kind] = doer{b, kind}
 	}
-	b.Runner = &steps.Runner{Do: do, Data: mortal{b.Store, dead}, Work: new(underway.Work), Now: b.now, Until: until}
+	b.Runner = &steps.Runner{Do: do, Data: mortal{b.Store, dead, &b.writing}, Work: new(underway.Work), Now: b.now, Until: until}
 	b.kill, b.stop = func() { dead.Store(true); stop() }, stop
 }
 
@@ -659,5 +673,130 @@ func TestAMessageThatIsGoneIsNoTrouble(t *testing.T) { // ACT-AC6, E11
 		forms, err := b.ListForms(access.AllForms())
 		b.must(err)
 		b.is("E11 its form is there", len(forms), 1)
+	})
+}
+
+// TestHowLongATryHas: a mail server may take its time for each step of the talk, which is minutes
+// in all, and less than the ten minutes of the claim. All others have a minute.
+func TestHowLongATryHas(t *testing.T) { // ACT-AC5, ACT-AC12, ACT-R2, E4, E5
+	t.Parallel()
+	t.Run("that never ends", func(t *testing.T) {
+		t.Parallel()
+		atTheBench(t, func(t *testing.T, b *bench) {
+			b.has("f1", mailTo, chatTo, "discord https://chat.example/b", hookTo)
+			b.comes("f1", "m1")
+			var mu sync.Mutex
+			had := map[string]time.Duration{}
+			b.answers(func(ctx context.Context, c call) steps.Outcome {
+				began := time.Now()
+				out := hangs(ctx)
+				mu.Lock()
+				defer mu.Unlock()
+				if c.nth == 1 {
+					had[c.kind] = time.Since(began)
+				}
+				return out
+			})
+			b.Message("m1")
+			support.Passes(10 * time.Minute)
+			mu.Lock()
+			defer mu.Unlock()
+			b.is("ACT-AC5 how long the first try of each had", had,
+				map[string]time.Duration{"email": 8 * time.Minute, "slack": time.Minute, "discord": time.Minute, "webhook": time.Minute})
+		})
+	})
+	t.Run("that is slow", func(t *testing.T) {
+		t.Parallel()
+		atTheBench(t, func(t *testing.T, b *bench) {
+			b.has("f1", mailTo)
+			b.comes("f1", "m1")
+			b.answers(func(ctx context.Context, _ call) steps.Outcome {
+				for _, takes := range []time.Duration{20 * time.Second, 20 * time.Second, 25 * time.Second} {
+					select {
+					case <-time.After(takes):
+					case <-ctx.Done():
+						return hangs(ctx)
+					}
+				}
+				return done
+			})
+			b.Message("m1")
+			b.passes(10 * time.Minute)
+			b.is("ACT-AC12 of a mail server that takes 65 seconds", b.told()+" / "+b.ran("m1"), "0s email / email done 1")
+		})
+	})
+}
+
+// TestWhatCameOfAStepIsWrittenOnceThereIsATurn: another program writes for longer than a write
+// waits, right after the step was done. It is not done again for that.
+func TestWhatCameOfAStepIsWrittenOnceThereIsATurn(t *testing.T) { // ACT-AC14, ACT-R2, E5
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		out steps.Outcome
+		ran string
+	}{
+		"it was sent":            {done, "email done 1"},
+		"it may have been sent":  {steps.Outcome{Is: steps.Done, Said: "Not confirmed", Unsure: true, Err: errors.New("no answer")}, "email done 1"},
+		"no try will change it":  {steps.Outcome{Is: steps.Refused, Said: "It is gone"}, "email failed refused 1"},
+		"it is not done here":    {steps.Outcome{Is: steps.LeftOut, Why: store.WhyPlan, Said: "The plan has none"}, "email left_out plan 1"},
+		"it is to be done again": {away(call{}), "email waits 1"},
+	} {
+		for _, held := range []time.Duration{time.Minute, 9 * time.Minute} {
+			t.Run(fmt.Sprintf("%s, for %v", name, held), func(t *testing.T) {
+				t.Parallel()
+				atTheBench(t, func(t *testing.T, b *bench) {
+					b.has("f1", mailTo)
+					b.comes("f1", "m1")
+					b.answers(func(context.Context, call) steps.Outcome {
+						b.writing.Store(time.Now().Add(held).UnixNano())
+						return tc.out
+					})
+					var counted atomic.Int32
+					wait, err := b.DueNoted(b.now(), func(steps.Outcome, bool) { counted.Add(1) })
+					b.must(err)
+					go wait()
+					support.Passes(10 * time.Minute) // which is as long as it has the run
+					b.is("ACT-AC14 once there is a turn", b.told()+" / "+b.ran("m1"), "0s email / "+tc.ran)
+					all, err := b.Runs("m1")
+					b.must(err)
+					b.is("ACT-AC14 what is said of it", all[0].Said, tc.out.Said)
+					b.is("ACT-AC14 it is counted", counted.Load(), 1)
+					if tc.out.Is != steps.Failed {
+						b.passes(time.Hour)
+						b.is("ACT-AC14 an hour later", b.told()+" / "+b.ran("m1"), "0s email / "+tc.ran)
+					}
+				})
+			})
+		}
+	}
+}
+
+// TestAStopDoesNotWaitForATurnToWrite: the claim stays, and the step is done once more after the
+// start, as after a kill.
+func TestAStopDoesNotWaitForATurnToWrite(t *testing.T) { // ACT-AC14, E5
+	t.Parallel()
+	atTheBench(t, func(t *testing.T, b *bench) {
+		b.has("f1", mailTo)
+		b.comes("f1", "m1")
+		b.answers(func(_ context.Context, c call) steps.Outcome {
+			if c.nth == 1 {
+				b.writing.Store(time.Now().Add(9 * time.Minute).UnixNano())
+			}
+			return done
+		})
+		b.Message("m1")
+		support.Passes(2 * time.Minute)
+		b.Work.Stop()
+		b.stop()
+		support.Passes(aWait + time.Second) // for the write that waits already
+		now, cancel := context.WithCancel(context.Background())
+		cancel()
+		if left := b.Work.Wait(now); len(left) > 0 {
+			t.Errorf("ACT-AC14 half a minute after the end of a stop there is under way: %v", left)
+		}
+		support.Passes(7 * time.Minute)
+		b.starts()
+		b.passes(5 * time.Minute)
+		b.is("ACT-AC14 after the start", b.ran("m1"), "email done 2")
 	})
 }
