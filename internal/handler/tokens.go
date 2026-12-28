@@ -15,6 +15,7 @@ import (
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/mcpserver"
 	"github.com/barancezayirli/formward/internal/roles"
+	"github.com/barancezayirli/formward/internal/safe"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -632,7 +633,7 @@ func (h *TokensHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	removed, err := h.Store.DeleteAPIToken(user.ID, id)
 	switch {
 	case err != nil:
-		log.Printf("tokens: delete %s for %s: %v", id, user.ID, err)
+		log.Printf("tokens: delete %s for %s: %v", safe.ID(id), user.ID, err)
 		h.tell(w, "error", not)
 	case !removed:
 		// Not an error. A double-submitted form, or a token another session
@@ -663,7 +664,7 @@ func (h *TokensHandler) RevokeGrant(w http.ResponseWriter, r *http.Request) {
 	removed, err := h.Store.RevokeOAuthGrant(user.ID, id)
 	switch {
 	case err != nil:
-		log.Printf("tokens: disconnecting grant %s for %s: %v", id, user.ID, err)
+		log.Printf("tokens: disconnecting grant %s for %s: %v", safe.ID(id), user.ID, err)
 		h.tell(w, "error", not)
 	case !removed:
 		h.tell(w, "success", "That app is already disconnected.")
