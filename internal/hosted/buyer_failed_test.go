@@ -145,7 +145,9 @@ func TestPressingAsksTheBankOnce(t *testing.T) { // PAY-AC28, PAY-R14, design E1
 				}
 			}
 			b.is("PAY-R14 pressed twice on one page the cards were", b.cards(customer), "4242, 0341 no, 0341 no")
-			b.fix(mia, "no such name") // of an old page, or of nobody's
+			if g := b.fix(mia, "no such name"); g.told != "The bank said no again. Nothing was charged." { // of an old page, or of nobody's
+				t.Errorf("design E11 the same card refused again, she is told %q", g.told)
+			}
 			b.is("PAY-R14 pressed anew the cards were", b.cards(customer), "4242, 0341 no, 0341 no, 0341 no")
 			if g := b.opens(ada, toFix); g.says(thanks) || !g.says("The bank said no to Visa ending in 0341") {
 				t.Errorf("PAY-AC28 refused again the page reads %s", g.words)
