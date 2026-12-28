@@ -140,7 +140,7 @@ func first(cents, _ int) int { return cents }
 func (b *buyer) buysAnew(customer string, products ...string) (cents int, at time.Time) {
 	b.t.Helper()
 	b.goes(time.Minute)
-	at = b.now()
+	at = b.now().Truncate(time.Second) // as Stripe has it, which knows no part of one
 	b.buysAgain(0, customer, products...)
 	all := b.sums(customer)
 	return all[len(all)-1], at
