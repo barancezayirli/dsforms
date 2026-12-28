@@ -19,6 +19,7 @@ not kept in the repository: `/private/tmp/claude-501/s/304821669649/scratchpad/T
 | no key, empty Bearer | 403 `{"statusCode":403,"messages":["Missing authentication token"],"error":"FORBIDDEN_EXCEPTION"}` | same |
 | not a key / cut off | 401 `messages:["Token invalid."]`, `error:"UNAUTHENTICATED"` | 401 `["No payload"]`, same error |
 | another server's key, bad signature, unknown kid | 401 `["Token invalid."]` | same |
+| signature of the wrong length: a few characters lost or added at the key's end | **400** `{"statusCode":400,"messages":["Unknown token error."],"error":"INVALID_INPUT"}`; on `/graphql` 200, `code:"BAD_USER_INPUT"` | 401 `["Token invalid."]`, as for all 12 spoiled keys tried (`t_unknown.py`) |
 | ended | 401 `["Token has expired."]` | 401 **`["Token invalid."]`** |
 | withdrawn | 403 `["This API Key is revoked"]`, `error:"FORBIDDEN_EXCEPTION"` | same |
 | lacks a right | **403** `{"statusCode":403,"error":"Error","messages":["Entity performing the request does not have permission"],"code":"PERMISSION_DENIED"}` | the same body with **status 400** |
@@ -45,6 +46,9 @@ POST 201 `{"data":{"createPerson":{…}}}`, PATCH 200 `{"data":{"updatePerson":{
 - Find: `GET /rest/people?filter=emails.primaryEmail[eq]:"<address>"`, percent-encoded (a bare `+` finds nothing). Stored in small letters, **the
   filter is not lowercased**. Deleted ones are left out; `,deletedAt[is]:NOT_NULL` finds only them. By id: deleted or unknown is 404 `["Record not
   found"]` [RAN].
+- **`[ilike]` finds an address too** (both): each of `" ' ( ) [ ] , % _ \ :` replaced by `_` found every stored one (`a)b`, `a%b`, `a_b`, also
+  `ada+x`), whatever the capitals, no part matches, deleted left out; `,deletedAt[is]:NOT_NULL` then finds only deleted. It finds lookalikes (`aXb`):
+  compare the whole address [RAN, `t_ilike.py`].
 - Create with `id` (any non-nil UUID, v5 too; nil: 400 `INVALID_QUERY_INPUT`). PATCH writes only what is sent, also inside `name` and `emails`
   (`additionalEmails` stays). `phones.primaryPhoneNumber:"+31 6…"` is split into number, calling code, country [RAN].
 - Exists already: 400 `error:"BadRequestException"`, message new `A duplicate entry was detected: unique constraint person.person_pkey was violated`
@@ -130,12 +134,11 @@ Two bad values: only the first is answered. A lone surrogate becomes U+FFFD.
   `retryAfterMs`.
 - old: 429 `{"statusCode":429,"error":"HttpException","messages":["Limit reached (100 tokens per 60000 ms)"]}`, no headers. `/graphql` is not counted.
   The field list is not counted (new tried on REST metadata, old on `/metadata`) [RAN].
-
 ## 2. Expected values for tests
 | Given | Expect | Source |
 |---|---|---|
 | `code:"PERMISSION_DENIED"` with 403 or 400, or `RLS_VALIDATION_FAILED` | a missing right, not lost | keys table |
-| 401 with any of the three messages; 403 `This API Key is revoked` | lost | keys table |
+| 401 with any of the three messages; 403 `This API Key is revoked`; 400 `Unknown token error.` | the key is wrong or lost, not a refused value | keys table |
 | 403 `Missing authentication token` | we sent no key | keys table |
 | 500 `Data validation error.` | a refused value: never retried for ever | values |
 | zero character in any text | removed before sending | values |
@@ -147,7 +150,6 @@ Two bad values: only the first is answered. A lone surrogate becomes U+FFFD.
 | duplicate on note or link with our id | done | notes |
 | cut after person, company, company link, note, note link, then retried (ids v5 of the message) | one of each, linked; **RAN on both, all five** | `t_cut.py` |
 | a field with `isActive:false` mapped | treated as gone | fields |
-
 ## 3. Gotchas
 - "Duplicate" does not mean alive: a retried company or note of ours may be deleted, and linking a deleted company succeeds. After a duplicate, `GET`
   it by id (404 = deleted) and link nothing.
@@ -155,7 +157,6 @@ Two bad values: only the first is answered. A lone surrogate becomes U+FFFD.
   second record, and a note still links to the deleted id.
 - A name made only of replaced signs matches every company of that length or more: bound the pages. Strip line breaks from filter values. New
   workspaces come with sample records.
-
 ## 4. Differences
 Research (`planning/research/phase-4-twenty.md`) lines that are **wrong**:
 
@@ -187,7 +188,6 @@ For the Cases and the design (the owner's or lead's to decide):
 - **E20 / E18:** "put back by the address alone" is for old only; send nothing but `emails.primaryEmail`.
 - **ACT-AC18, note links:** old allows a second link, so the link needs our own id.
 - **E63:** "removed" must include deactivated, read from the field list, since Twenty takes the write.
-
 ## 5. Not read or not verified
 - [⚠] Not run: Twenty Cloud; versions between 1.17.0 and 2.75.3 (so where each change came is unknown), 1.17.x patches, older than 1.17; a server
   behind a proxy; Twenty down; a body over 11 MB.
