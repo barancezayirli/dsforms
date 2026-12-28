@@ -71,21 +71,23 @@ func (c *Client) replace(ctx context.Context, s *stripe.Subscription, want next,
 	note, _ := noted(s)
 	switch {
 	case want.prices != nil:
-		if note != nil && pay.SameIDs(note, want.prices) {
+		if note != nil && pay.SameIDs(note, want.prices) && !chosenSince(ctx, s) {
 			return nil
 		}
 	case want.end && endsThen && (k == nil || k.EndBehavior == stripe.SubscriptionScheduleEndBehaviorCancel):
-		return nil
+		if !chosenSince(ctx, s) {
+			return nil
+		}
+		if k == nil {
+			return c.endThen(ctx, s, true)
+		}
 	case !want.end && k != nil && note == nil && s.CancelAt == 0: // nothing is noted: at most it is tidied
 		c.letGo(ctx, s, k)
 		return nil
 	case k == nil:
 		// An end that somebody noted by hand for a later month doesn't end this one.
 		if want.end || s.CancelAt != 0 {
-			_, err := c.sc.V1Subscriptions.Update(ctx, s.ID, &stripe.SubscriptionUpdateParams{CancelAtPeriodEnd: stripe.Bool(want.end)})
-			if err != nil {
-				return err
-			}
+			return c.endThen(ctx, s, want.end)
 		}
 		return nil
 	}
@@ -129,6 +131,7 @@ func (c *Client) replace(ctx context.Context, s *stripe.Subscription, want next,
 		}
 		params.Phases = append(params.Phases, then)
 	}
+	params.AddMetadata(metaAsked, c.asked(ctx))
 	if key != "" {
 		keyed(&params.Params, key+"/phases")
 	}
@@ -151,6 +154,27 @@ func (c *Client) replace(ctx context.Context, s *stripe.Subscription, want next,
 		c.letGo(ctx, s, k)
 	}
 	return err
+}
+
+// endThen has the subscription end with the paid month, or no longer, and notes in the same
+// request when that was chosen.
+func (c *Client) endThen(ctx context.Context, s *stripe.Subscription, end bool) error {
+	params := &stripe.SubscriptionUpdateParams{CancelAtPeriodEnd: stripe.Bool(end)}
+	ended := ""
+	if end {
+		ended = c.asked(ctx)
+	}
+	params.AddMetadata(metaEnded, ended)
+	_, err := c.sc.V1Subscriptions.Update(ctx, s.ID, params)
+	return err
+}
+
+// chosenSince says whether what ctx asks for was chosen after what is noted: then what is noted
+// already is written once more, so that it counts from that moment.
+func chosenSince(ctx context.Context, s *stripe.Subscription) bool {
+	at := pay.Asked(ctx)
+	noted, _ := notedAsked(s)
+	return !at.IsZero() && at.After(noted)
 }
 
 // letGo releases a schedule that notes nothing: one with this month alone, or one whose phases
@@ -181,7 +205,20 @@ func (c *Client) ChangeLater(ctx context.Context, key, subscription string, pric
 		return c.note(ctx, s, want, key, &selling)
 	})
 	if err != nil {
-		return sale(selling, failed(ctx, "noting the change", err))
+		held, out := sale(selling, failed(ctx, "noting the change", err), func() (bool, error) {
+			s, err := c.retrieve(ctx, subscription)
+			if err != nil {
+				return false, err
+			}
+			if note, _ := noted(s); note != nil {
+				return pay.SameIDs(note, prices), nil
+			}
+			return pay.SameIDs(priceIDs(s), prices), nil
+		})
+		if held {
+			return nil
+		}
+		return out
 	}
 	return nil
 }
@@ -224,6 +261,24 @@ func (c *Client) KeepAsIs(ctx context.Context, _, subscription string) error {
 			note, _ := noted(s)
 			return note == nil && s.CancelAt == 0 && s.PendingUpdate == nil
 		})
+	}
+	return nil
+}
+
+// DropWaiting closes the change of this wish where it waits for the bank, and leaves what is
+// noted as it is. One that began to wait since is not closed.
+func (c *Client) DropWaiting(ctx context.Context, subscription, wish string) error {
+	ctx, done := within(ctx)
+	defer done()
+	s, err := c.retrieve(ctx, subscription)
+	if err != nil {
+		return err
+	}
+	if s.LatestInvoice == nil || mark(s.LatestInvoice) != wish {
+		return nil
+	}
+	if err := c.drop(ctx, s); err != nil {
+		return failed(ctx, "closing a change that waits", err)
 	}
 	return nil
 }
@@ -299,22 +354,33 @@ func (c *Client) PutBack(ctx context.Context, key, subscription string, prices [
 	return c.KeepAsIs(ctx, key, subscription)
 }
 
-// dropProrations deletes what a change left for the next invoice. A line that somebody wrote by
-// hand is no proration and stays.
-func (c *Client) dropProrations(ctx context.Context, s *stripe.Subscription) error {
+// loose are the lines that putting a change back left for the next invoice: prorations of this
+// subscription from the start of the days that are paid, which is the moment that PutBack asks
+// with. A line that somebody wrote by hand, or of another moment, is none of them.
+func (c *Client) loose(ctx context.Context, s *stripe.Subscription) ([]*stripe.InvoiceItem, error) {
 	if s.Customer == nil {
-		return errUnsure
+		return nil, errUnsure
 	}
 	params := &stripe.InvoiceItemListParams{Customer: stripe.String(s.Customer.ID), Pending: stripe.Bool(true)}
 	params.Limit = stripe.Int64(pageSize)
 	all, err := whole(ctx, c.sc.V1InvoiceItems.List(ctx, params))
 	if err != nil {
+		return nil, err
+	}
+	from := periodStart(s).Unix()
+	return slices.DeleteFunc(all, func(one *stripe.InvoiceItem) bool {
+		return !one.Proration || one.Parent == nil || one.Parent.SubscriptionDetails == nil || one.Parent.SubscriptionDetails.Subscription != s.ID ||
+			one.Period == nil || one.Period.Start != from
+	}), nil
+}
+
+// dropProrations deletes them.
+func (c *Client) dropProrations(ctx context.Context, s *stripe.Subscription) error {
+	all, err := c.loose(ctx, s)
+	if err != nil {
 		return err
 	}
 	for _, one := range all {
-		if !one.Proration || one.Parent == nil || one.Parent.SubscriptionDetails == nil || one.Parent.SubscriptionDetails.Subscription != s.ID {
-			continue
-		}
 		if _, err := c.sc.V1InvoiceItems.Delete(ctx, one.ID, nil); err != nil {
 			if err := missing(ctx, "deleting a line that waits", err); !errors.Is(err, pay.ErrMissing) {
 				return err

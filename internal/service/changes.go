@@ -67,6 +67,9 @@ type PaidChange struct {
 	NextFrom time.Time
 	// Subscription is the one that was chosen for, "" where the row is of whichever stands.
 	Subscription string
+	// Asked is when it was chosen, for KeepPaidChange alone: without one it is that of the row of
+	// the same key, and else now. ChangeAsked reads it.
+	Asked time.Time
 	// Left is what is kept of the choices of other subscriptions. It is read, and never kept.
 	Left []PaidChange
 }
@@ -136,15 +139,19 @@ func (m *Main) KeepPaidChange(organization string, c PaidChange) error {
 	err := m.write(func(tx *sql.Tx) error {
 		// One that is written again stays as old as it is, and one of the same kind keeps its gap.
 		var kind string
-		var chosen, tried, due int64
-		switch err := tx.QueryRow("SELECT kind, chosen_at, tried, due FROM changes WHERE organization_id = ? AND key = ? LIMIT 1", organization, c.Key).
-			Scan(&kind, &chosen, &tried, &due); {
+		var chosen, tried, due, asked int64
+		switch err := tx.QueryRow("SELECT kind, chosen_at, tried, due, "+askedAt+" FROM changes WHERE organization_id = ? AND key = ? LIMIT 1", organization, c.Key).
+			Scan(&kind, &chosen, &tried, &due, &asked); {
 		case errors.Is(err, sql.ErrNoRows):
 			chosen = inNanos(m.now())
+			asked = chosen
 		case err != nil:
 			return err
 		case kind != c.Kind:
 			tried, due = 0, 0
+		}
+		if !c.Asked.IsZero() {
+			asked = inNanos(c.Asked)
 		}
 		others := "DELETE FROM changes WHERE organization_id = ? AND subscription = ''"
 		args := []any{organization}
@@ -155,9 +162,9 @@ func (m *Main) KeepPaidChange(organization string, c PaidChange) error {
 		if _, err := tx.Exec(others, args...); err != nil {
 			return err
 		}
-		res, err := tx.Exec("INSERT OR REPLACE INTO changes (organization_id, key, kind, plan, prices, before, after, turn, page, until, held, copied_at, later, next_from, subscription, chosen_at, tried, due) "+
-			"SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM organizations WHERE id = ? AND leaving_at IS NULL",
-			c.Key, c.Kind, c.Plan, kept[0], kept[1], kept[2], inNanos(c.Turn), c.Page, inNanos(c.Until), kept[3], inNanos(c.CopiedAt), kept[4], inNanos(c.NextFrom), c.Subscription, chosen, tried, due, organization)
+		res, err := tx.Exec("INSERT OR REPLACE INTO changes (organization_id, key, kind, plan, prices, before, after, turn, page, until, held, copied_at, later, next_from, subscription, chosen_at, tried, due, asked_at) "+
+			"SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM organizations WHERE id = ? AND leaving_at IS NULL",
+			c.Key, c.Kind, c.Plan, kept[0], kept[1], kept[2], inNanos(c.Turn), c.Page, inNanos(c.Until), kept[3], inNanos(c.CopiedAt), kept[4], inNanos(c.NextFrom), c.Subscription, chosen, tried, due, asked, organization)
 		return dbconn.Reached(res, err, noOrganization(organization))
 	})
 	if err != nil {
@@ -192,6 +199,20 @@ func (m *Main) PaidChangeOver(organization, key string) error {
 		return fmt.Errorf("forget what was being changed: %w", err)
 	}
 	return nil
+}
+
+// askedAt is when a row was chosen: a row without that was chosen when it was first kept.
+const askedAt = "CASE asked_at WHEN 0 THEN chosen_at ELSE asked_at END"
+
+// ChangeAsked is when the one with this key was chosen: it stays once Stripe has answered. Zero
+// where there is none such.
+func (m *Main) ChangeAsked(organization, key string) (time.Time, error) {
+	var at int64
+	err := m.db.QueryRow("SELECT "+askedAt+" FROM changes WHERE organization_id = ? AND key = ? LIMIT 1", organization, key).Scan(&at)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, fmt.Errorf("read when a change was chosen: %w", err)
+	}
+	return fromNanos(at), nil
 }
 
 // ChangeTried is when the one with this key was first kept, how often it couldn't be finished
@@ -229,8 +250,10 @@ func (m *Main) ChangeAnswered(organization, key string) error {
 // wait for the bank, and those where its time for that is over.
 func (m *Main) ChangesDue(now time.Time) ([]string, error) {
 	ids, err := dbconn.All(m.db, dbconn.Text,
-		"SELECT DISTINCT organization_id FROM changes WHERE (page = '' OR until < ?) AND kind NOT IN (?, ?) AND (kind <> ? OR turn <= ?) AND due <= ? ORDER BY organization_id LIMIT ?",
-		inNanos(now), ChangeUnread, ChangeDenied, ChangeHeld, inNanos(now), inNanos(now), mostNews)
+		"SELECT organization_id FROM changes WHERE (page = '' OR until < ?) AND kind NOT IN (?, ?) AND (kind <> ? OR turn <= ?) AND due <= ? "+
+			"UNION SELECT w.organization_id FROM watched_purchases w JOIN organizations o ON o.id = w.organization_id AND o.leaving_at IS NULL "+
+			"WHERE w.due <= ? ORDER BY organization_id LIMIT ?",
+		inNanos(now), ChangeUnread, ChangeDenied, ChangeHeld, inNanos(now), inNanos(now), inNanos(now), mostNews)
 	if err != nil {
 		return nil, fmt.Errorf("list what is being changed: %w", err)
 	}

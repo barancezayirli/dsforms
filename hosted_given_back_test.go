@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -30,9 +31,9 @@ func (c *counter) previews() (n int) {
 	return n
 }
 
-// aChangeGoesBack is Acme with Small, on which Ada has the page of Huge open. Then Big is bought,
-// and after a minute that went back whole, which the service hears of.
-func aChangeGoesBack(t *testing.T, before func(c *counter)) (c *counter, ada *visitor, open namedSum) {
+// aChangeToGoBack is Acme with Small, on which Ada has the page of Huge open. Then Big is bought,
+// and a minute has passed.
+func aChangeToGoBack(t *testing.T) (c *counter, ada *visitor, open namedSum) {
 	t.Helper()
 	c = aPayer(t, utc(time.March, 5, 12, 0), "small")
 	c.sellsHuge()
@@ -44,12 +45,75 @@ func aChangeGoesBack(t *testing.T, before func(c *counter)) (c *counter, ada *vi
 	c.takesOver()
 	c.settled()
 	c.passes(time.Minute)
+	return c, ada, open
+}
+
+// aChangeGoesBack is that, and it went back whole, which the service hears of.
+func aChangeGoesBack(t *testing.T, before func(c *counter)) (c *counter, ada *visitor, open namedSum) {
+	t.Helper()
+	c, ada, open = aChangeToGoBack(t)
 	c.paysBack(c.lastInvoice(), 0)
 	before(c)
 	c.takesOver()
 	c.settled()
 	c.is("design E28 it has", c.has(c.acme), onSmall)
 	return c, ada, open
+}
+
+// TestWhatIsPutBackIsFinishedBeforeThe1st: Stripe has a schedule that it doesn't let go, with Big for this month and the
+// next. Small is put back, and only this month's phase goes with that (tried on 2026-12-28): the 1st would charge Big. The
+// last request, which does away with the other phase, is refused, or gets no answer, or the program is killed at any step
+// of it: the next look or the night finishes it, and April takes Small alone.
+func TestWhatIsPutBackIsFinishedBeforeThe1st(t *testing.T) { // PAY-AC29, PAY-AC32, PAY-R8, PAY-R13, design E3, E28, Q7
+	t.Parallel()
+	const replaces = "POST /v1/subscription_schedules/*"
+	leaves := func(t *testing.T) *counter {
+		t.Helper()
+		c, _, _ := aChangeToGoBack(t)
+		k := c.inStripe("POST", "subscription_schedules", "from_subscription", fmt.Sprint(c.subscription()["id"]))
+		if n := len(k["phases"].([]any)); n != 2 {
+			t.Fatalf("the schedule has %d phases, so this tests nothing", n)
+		}
+		c.stripe.Breaks(replaces+"/release", stripetest.Refuses)
+		return c
+	}
+	goesBack := func(c *counter) {
+		c.t.Helper()
+		c.paysBack(c.lastInvoice(), 0)
+		c.takesOver()
+		c.settled()
+	}
+	finished := func(c *counter) {
+		c.t.Helper()
+		c.takesOver()
+		c.passes(time.Hour)
+		c.takesOver()
+		c.passes(24 * time.Hour)
+		c.behind.Round(c.t.Context())
+		c.takesOver()
+		c.settled()
+		c.is("design E28 after the night Stripe has", c.saidThere(), "Small")
+		c.agrees("design E28 after the night", c.owner()).saysNone(c.t, "design E28 after the night", beingAsked, couldNotBe)
+		c.took(theFirst(13, 0), 1100)
+		c.is("PAY-R8 in April Stripe has", c.saidThere(), "Small")
+		c.agrees("PAY-R8 in April", c.owner())
+	}
+	for how, trouble := range map[string]stripetest.Trouble{"it is refused": stripetest.Refuses, "it is refused, with the field": stripetest.Names, "there is no answer": stripetest.Away} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			c := leaves(t)
+			mended := c.stripe.Breaks(replaces, trouble)
+			goesBack(c)
+			c.is("design E28 without the last request Stripe has", c.saidThere(), "Small; then Big")
+			c.is("design E28 here it has", c.has(c.acme), onSmall)
+			mended()
+			finished(c)
+		})
+	}
+	t.Run("killed", func(t *testing.T) {
+		t.Parallel()
+		killedAtEach(t, leaves, goesBack, finished)
+	})
 }
 
 // TestNoSumIsNamedWhileAChangeIsPutBack: Stripe is away in the middle of it. Whatever it would

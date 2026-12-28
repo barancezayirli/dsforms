@@ -84,6 +84,7 @@ const (
 	Garbled                // it is done, and half of the answer comes
 	Refuses                // 400, as for a request that is wrong, however often it comes, and nothing is done
 	Forbids                // 403, as for a key that may not ask this, and nothing is done
+	Names                  // Refuses, and the answer names the field that is wrong, as it doesn't of what isn't sold
 )
 
 // Asked is one request that came.
@@ -556,6 +557,10 @@ func (s *Stripe) answer(r *http.Request) (*http.Response, error) {
 		}
 	case Refuses:
 		return respond(bad("This can't be done as it was asked.").json(false)), nil
+	case Names:
+		no := bad("This can't be done as it was asked.")
+		no.param = "phases[1][items][0][price]"
+		return respond(no.json(false)), nil
 	case Busy:
 		return respond(refuse(429, "invalid_request_error", "rate_limit", "Too many requests hit the API too quickly.").json(false)), nil
 	case Forbids:

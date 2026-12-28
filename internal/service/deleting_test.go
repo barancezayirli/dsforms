@@ -340,7 +340,7 @@ var ofNobody = map[string]string{
 	"exceptions":            "organization_id forms users messages held_days agents why last_day emails",
 	"exports":               "id organization_id asked_at state begun name size until mail",
 	"extras":                "id name forms users messages emails product price cents currency place on_sale",
-	"changes":               "organization_id key kind plan prices before after turn page until held copied_at later next_from subscription chosen_at tried due",
+	"changes":               "organization_id key kind plan prices before after turn page until held copied_at later next_from subscription chosen_at tried due asked_at",
 	"former_emails":         "organization_id",
 	"invites":               "id organization_id role link_hash sent_at until",
 	"leavers":               "organization_id",
@@ -367,6 +367,7 @@ var ofNobody = map[string]string{
 	"terms_accepted":        "version accepted_at",
 	"to_look_at":            "organization_id since change",
 	"usage":                 "organization_id month accepted held",
+	"watched_purchases":     "organization_id wish chosen chosen_at due",
 	"users":                 "password is_default_password created_at waits",
 }
 

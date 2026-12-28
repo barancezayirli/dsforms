@@ -184,7 +184,7 @@ func waiting(s *stripe.Subscription) *pay.Waiting {
 		out.Prices = append(out.Prices, price(one))
 	}
 	if s.LatestInvoice != nil {
-		out.Page = s.LatestInvoice.HostedInvoiceURL
+		out.Page, out.Wish = s.LatestInvoice.HostedInvoiceURL, mark(s.LatestInvoice)
 	}
 	return out
 }
@@ -335,20 +335,32 @@ func noted(s *stripe.Subscription) (ids []string, at time.Time) {
 func (c *Client) Subscription(ctx context.Context, id string) (pay.Subscription, error) {
 	ctx, done := within(ctx)
 	defer done()
+	out, waited, err := c.subscription(ctx, id)
+	// One that was paid between the two readings would be there with what it bought missing.
+	if err == nil && waited != "" && slices.ContainsFunc(out.Payments, func(p pay.Payment) bool { return p.Invoice == waited }) {
+		out, _, err = c.subscription(ctx, id)
+	}
+	return out, err
+}
+
+// subscription reads one and then what was paid for it. waited is the invoice that what was to
+// change in it waited for, "" where nothing did.
+func (c *Client) subscription(ctx context.Context, id string) (_ pay.Subscription, waited string, _ error) {
 	s, err := c.retrieve(ctx, id)
 	if err != nil {
-		return pay.Subscription{}, err
+		return pay.Subscription{}, "", err
 	}
 	out := summary(s)
 	have := known{}
 	for _, one := range out.Prices {
 		have[one.ID] = one
 	}
+	out.NotedAsked, out.NotedHere = notedAsked(s)
 	next, at := noted(s)
 	for _, id := range next {
 		p, err := c.price(ctx, have, id)
 		if err != nil {
-			return pay.Subscription{}, err
+			return pay.Subscription{}, "", err
 		}
 		out.Next, out.NextAt = append(out.Next, p), at
 	}
@@ -362,7 +374,7 @@ func (c *Client) Subscription(ctx context.Context, id string) (pay.Subscription,
 	}
 	last, err := c.latest(ctx, s.ID)
 	if err != nil {
-		return pay.Subscription{}, err
+		return pay.Subscription{}, "", err
 	}
 	for _, one := range last {
 		if one.Status != stripe.InvoiceStatusOpen || s.PendingUpdate != nil && s.LatestInvoice != nil && one.ID == s.LatestInvoice.ID {
@@ -374,13 +386,39 @@ func (c *Client) Subscription(ctx context.Context, id string) (pay.Subscription,
 	// How often it was tried says nothing of that: a payment without a card is counted too.
 	if out.State == pay.Late && out.Open != nil {
 		if err := c.tried(ctx, out.Open); err != nil {
-			return pay.Subscription{}, err
+			return pay.Subscription{}, "", err
 		}
 	}
 	if out.Payments, err = c.paid(ctx, have, out.Customer, s.ID, s.Status == stripe.SubscriptionStatusCanceled, last); err != nil {
-		return pay.Subscription{}, err
+		return pay.Subscription{}, "", err
 	}
-	return out, nil
+	// Only where a change went back can lines of putting it back be left.
+	if s.Status == stripe.SubscriptionStatusActive && slices.ContainsFunc(out.Payments, func(p pay.Payment) bool { return p.Change && p.PaidBack.Amount > 0 }) {
+		lines, err := c.loose(ctx, s)
+		if err != nil {
+			return pay.Subscription{}, "", failed(ctx, "reading the lines that wait", err)
+		}
+		out.Loose = len(lines) > 0
+	}
+	if s.PendingUpdate != nil && s.LatestInvoice != nil {
+		waited = s.LatestInvoice.ID
+	}
+	return out, waited, nil
+}
+
+// notedAsked is when what is noted was chosen, zero for nothing, and whether a request of ours
+// said so. An end without a schedule that notes one is on the subscription itself. A note that was
+// made by hand says nothing, and counts from the day of its schedule: an old one that was edited since,
+// from its first day.
+func notedAsked(s *stripe.Subscription) (at time.Time, here bool) {
+	k := s.Schedule
+	if k != nil && k.Status == stripe.SubscriptionScheduleStatusActive {
+		at, here = askedAt(k.Metadata, metaAsked, moment(k.Created)), k.Metadata[metaAsked] != ""
+	}
+	if s.CancelAt != 0 && (k == nil || k.EndBehavior != stripe.SubscriptionScheduleEndBehaviorCancel) {
+		at, here = askedAt(s.Metadata, metaEnded, moment(s.CanceledAt)), s.Metadata[metaEnded] != ""
+	}
+	return at, here
 }
 
 // latest are the last invoices of a subscription, the newest first.
@@ -524,6 +562,14 @@ func (c *Client) stranded(ctx context.Context, i *stripe.Invoice) (bool, error) 
 func (c *Client) payment(ctx context.Context, have known, i *stripe.Invoice) (pay.Payment, error) {
 	p := pay.Payment{Invoice: i.ID, Change: i.BillingReason == stripe.InvoiceBillingReasonSubscriptionUpdate,
 		Sum: pay.Money{Amount: i.AmountPaid, Currency: string(i.Currency)}, PaidBack: pay.Money{Currency: string(i.Currency)}}
+	if p.Change {
+		p.Wish = mark(i)
+		var metadata map[string]string
+		if i.Parent != nil && i.Parent.SubscriptionDetails != nil {
+			metadata = i.Parent.SubscriptionDetails.Metadata
+		}
+		p.Asked = askedAt(metadata, metaAsked, moment(i.Created))
+	}
 	if i.StatusTransitions != nil {
 		p.At = moment(i.StatusTransitions.PaidAt)
 	}
@@ -973,4 +1019,12 @@ func (c *Client) Payer(ctx context.Context, payment string) (string, error) {
 // noSuch is what is not asked about, because Stripe has nothing under such a name.
 func noSuch(what string) error {
 	return fmt.Errorf("stripepay: no such %s: %w", what, pay.ErrMissing)
+}
+
+// mark is the wish of the change that an invoice is of, "" for one that has none.
+func mark(i *stripe.Invoice) string {
+	if i.Parent == nil || i.Parent.SubscriptionDetails == nil {
+		return ""
+	}
+	return i.Parent.SubscriptionDetails.Metadata[metaChange]
 }

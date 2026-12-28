@@ -63,6 +63,13 @@ func pending(c service.PaidChange) bool {
 	return c.Key != ""
 }
 
+// toConfirm says that the owner is told of a choice that it is being confirmed. Of one that only
+// writes again what Stripe has noted already, so that it counts from now, there is nothing to tell.
+func (t terms) toConfirm() bool {
+	renews := t.change.Kind == service.ChangeLess && t.change.After != nil && sameNote(t.stripes, t.change.After)
+	return pending(t.change) && !renews
+}
+
 // tellOfATurn sends what there is to know of a turn that was missed: to whoever runs the service
 // and to each owner, each once under the key. done is false while an email is still to go out.
 func (b *Background) tellOfATurn(key, about string, runner, owner email, members []service.Membership) (done bool) {
@@ -150,6 +157,10 @@ func keeping(t terms, has, before []pay.Price) []pay.Price {
 	}
 	return want
 }
+
+// newer is the one way in which it is told which of two is newer: by when each was chosen,
+// however late it reached Stripe.
+func newer(asked, than time.Time) bool { return asked.After(than) }
 
 // sameNote says whether two notes for the 1st say the same: nil is none, and empty is an end.
 func sameNote(a, b []pay.Price) bool { return (a == nil) == (b == nil) && samePrices(a, b) }

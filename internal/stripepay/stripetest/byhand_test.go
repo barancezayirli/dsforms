@@ -198,10 +198,7 @@ func TestAMonthThatIsGivenUp(t *testing.T) { // PAY-R12, design E9, phase 3 M4
 			s.Advance(theFirst(time.March))
 			_, price := s.Sells("Harbour", 1100, nil)
 			customer, sub := s.Bought("org-a", Good, price)
-			setting := s.Does("POST", "billing_portal/configurations", "features[payment_method_update][enabled]", "true")["id"].(string)
-			picks := func(card Card) {
-				s.Picks(s.Does("POST", "billing_portal/sessions", "customer", customer, "configuration", setting)["url"].(string), card)
-			}
+			picks := func(card Card) { s.picks(customer, card) }
 			picks(Refused)
 			s.Advance(theFirst(time.April).Add(2 * time.Hour))
 			late := s.Does("GET", "subscriptions/"+sub)
@@ -610,10 +607,7 @@ func TestANoteIsReplacedWhileAMonthIsUnpaid(t *testing.T) { // PAY-AC14, PAY-R12
 				prices, then = append(prices, more), has
 			}
 			customer, sub := s.Bought("org-a", Good, prices...)
-			setting := s.Does("POST", "billing_portal/configurations", "features[payment_method_update][enabled]", "true")["id"].(string)
-			picks := func(card Card) {
-				s.Picks(s.Does("POST", "billing_portal/sessions", "customer", customer, "configuration", setting)["url"].(string), card)
-			}
+			picks := func(card Card) { s.picks(customer, card) }
 			picks(Refused)
 			s.Advance(theFirst(time.April).Add(2 * time.Hour))
 			open := func() any {
@@ -788,6 +782,45 @@ func TestAPriceUnderAScheduleOfThisMonthAlone(t *testing.T) { // PAY-AC13, PAY-A
 	}
 }
 
+// TestAChangeIsPutBackOverTwoPhases: only that of the month that runs goes with it, so the other one says what the 1st takes.
+func TestAChangeIsPutBackOverTwoPhases(t *testing.T) { // PAY-AC29, design E28, phase 3 Q7, tried on 2026-12-28
+	t.Parallel()
+	for then, want := range map[string]string{"big": "[3900 3900]", "small": "[1100 3900]"} {
+		t.Run(then+" from the 1st on", func(t *testing.T) {
+			t.Parallel()
+			s := New(t)
+			s.Advance(theFirst(time.March))
+			price := map[string]string{}
+			_, price["big"] = s.Sells("Lake", 3900, nil)
+			_, price["small"] = s.Sells("Harbour", 1100, nil)
+			customer, sub := s.Bought("org-a", Good, price["big"])
+			k := s.Does("POST", "subscription_schedules", "from_subscription", sub)
+			id := k["id"].(string)
+			s.Does("POST", "subscription_schedules/"+id, phasesTo(k, price[then])...)
+			item := s.Does("GET", "subscriptions/"+sub)["items"].(map[string]any)["data"].([]any)[0].(map[string]any)["id"].(string)
+			s.Does("POST", "subscriptions/"+sub, "items[0][id]", item, "items[0][price]", price["small"], "proration_behavior", "create_prorations", "proration_date", fmt.Sprint(theFirst(time.March).Unix()))
+			for _, one := range s.Does("GET", "invoiceitems", "customer", customer, "pending", "true")["data"].([]any) {
+				s.Does("DELETE", "invoiceitems/"+one.(map[string]any)["id"].(string))
+			}
+			var phases []any
+			for _, one := range s.Does("GET", "subscription_schedules/"+id)["phases"].([]any) {
+				phases = append(phases, one.(map[string]any)["items"].([]any)[0].(map[string]any)["price"])
+			}
+			if got := fmt.Sprint(phases); got != fmt.Sprint([]string{price["small"], price[then]}) {
+				t.Errorf("put back, the phases have %s, want %s and then %s", got, price["small"], price[then])
+			}
+			s.Advance(theFirst(time.April).Add(2 * time.Hour))
+			var paid []any
+			for _, i := range ofIt(s, "invoices", sub) {
+				paid = append(paid, i.(map[string]any)["amount_paid"])
+			}
+			if fmt.Sprint(paid) != want {
+				t.Errorf("in April paid are %v, want %s", paid, want)
+			}
+		})
+	}
+}
+
 // TestSomethingBiggerIsBoughtOverANote: it begins at once and the note stays, also where the bank has to be asked first or
 // says no, and nobody pays. Once it is paid the note can go by itself, in one step.
 func TestSomethingBiggerIsBoughtOverANote(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC16, design E30, E33, phase 3 Q7, tried on 2026-12-28
@@ -882,10 +915,7 @@ func TestSomethingBiggerIsBoughtOverANote(t *testing.T) { // PAY-AC13, PAY-AC14,
 						}
 					}
 					is("at first", "[has]", false, noted.ends, noted.phases)
-					setting := s.Does("POST", "billing_portal/configurations", "features[payment_method_update][enabled]", "true")["id"].(string)
-					picks := func(card Card) {
-						s.Picks(s.Does("POST", "billing_portal/sessions", "customer", customer, "configuration", setting)["url"].(string), card)
-					}
+					picks := func(card Card) { s.picks(customer, card) }
 					picks(one.card)
 					form := []string{"items[0][price]", price["more"], "proration_behavior", "always_invoice", "payment_behavior", "pending_if_incomplete"}
 					if what == plan {
@@ -954,6 +984,169 @@ func TestSomethingBiggerIsBoughtOverANote(t *testing.T) { // PAY-AC13, PAY-AC14,
 					}
 				})
 			}
+		}
+	}
+}
+
+// TestTheSameIsBoughtTwice, by two requests with two keys. A plan is taken twice and paid once, since the item has that price
+// by then. An extra is refused the second time, in the way in which what isn't sold is: with neither code nor param.
+func TestTheSameIsBoughtTwice(t *testing.T) { // PAY-AC13, PAY-AC16, PAY-R14, design E4, phase 3 Q7, tried on 2026-12-28
+	t.Parallel()
+	for what, one := range map[string]struct {
+		today, april float64
+		refused      bool
+	}{"a bigger plan": {2800, 3900, false}, "an extra": {500, 1600, true}} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			s := New(t)
+			s.Advance(theFirst(time.March))
+			_, has := s.Sells("Lake", 1100, nil)
+			_, big := s.Sells("Lake big", 3900, nil)
+			_, more := s.Sells("Lake more", 500, nil)
+			_, sub := s.Bought("org-a", Good, has)
+			form := []string{"items[0][price]", more, "proration_behavior", "always_invoice", "payment_behavior", "pending_if_incomplete",
+				"proration_date", fmt.Sprint(theFirst(time.March).Unix())}
+			if !one.refused {
+				form[1] = big
+				form = append(form, "items[0][id]", s.Does("GET", "subscriptions/"+sub)["items"].(map[string]any)["data"].([]any)[0].(map[string]any)["id"].(string))
+			}
+			first := s.Does("POST", "subscriptions/"+sub, form...)
+			if first["error"] != nil {
+				t.Fatalf("the first is refused: %v", first["error"])
+			}
+			switch said, _ := s.Does("POST", "subscriptions/"+sub, form...)["error"].(map[string]any); {
+			case !one.refused && said != nil:
+				t.Errorf("the second is refused: %v", said)
+			case one.refused:
+				words := fmt.Sprint(said["message"])
+				if said["type"] != "invalid_request_error" || said["code"] != nil || said["param"] != nil ||
+					!strings.Contains(words, "can't be added to this Subscription because an existing Subscription Item") || !strings.Contains(words, "is already using that Price") {
+					t.Errorf("the second is answered %v, want a refusal with neither code nor param that says why", said)
+				}
+			}
+			paid := func() (all []any) {
+				for _, one := range ofIt(s, "invoices", sub) {
+					all = append(all, one.(map[string]any)["amount_paid"])
+				}
+				return all
+			}
+			if got, want := fmt.Sprint(paid()), fmt.Sprint([]any{one.today, 1100.0}); got != want {
+				t.Errorf("paid are %v, want %v", got, want)
+			}
+			s.Advance(theFirst(time.April).Add(2 * time.Hour))
+			if got, want := fmt.Sprint(paid()), fmt.Sprint([]any{one.april, one.today, 1100.0}); got != want {
+				t.Errorf("in April paid are %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+// TestWhatIsWrittenOnASchedule changes with its phases or its end, in one step. A refusal leaves the former words with the
+// former phases, and a purchase leaves them as they are: its own words are on its invoice and on the subscription.
+func TestWhatIsWrittenOnASchedule(t *testing.T) { // PAY-AC13, PAY-AC14, design E30, phase 3 Q7, tried on 2026-12-28
+	t.Parallel()
+	s := New(t)
+	s.Advance(theFirst(time.March))
+	_, has := s.Sells("Lake", 1100, nil)
+	_, big := s.Sells("Lake big", 3900, nil)
+	_, small := s.Sells("Lake small", 700, nil)
+	_, sub := s.Bought("org-a", Good, has)
+	id := s.Does("POST", "subscription_schedules", "from_subscription", sub)["id"].(string)
+	const mark = "metadata[mark]"
+	is := func(when, words, ends string, phases int) {
+		t.Helper()
+		k := s.Does("GET", "subscription_schedules/"+id)
+		if got := fmt.Sprint(k["metadata"]); got != fmt.Sprint(map[string]any{"mark": words}) || k["end_behavior"] != ends || len(k["phases"].([]any)) != phases {
+			t.Errorf("%s the schedule has %s, %v and %d phases, want the mark %q, %q and %d", when, got, k["end_behavior"], len(k["phases"].([]any)), words, ends, phases)
+		}
+	}
+	change := func(more ...string) map[string]any {
+		return s.Does("POST", "subscription_schedules/"+id, append(phasesTo(s.Does("GET", "subscription_schedules/"+id), small), more...)...)
+	}
+	change(mark, "one")
+	is("noted", "one", "release", 2)
+	form := thisMonth(s.Does("GET", "subscription_schedules/"+id))
+	form[1] = "cancel"
+	s.Does("POST", "subscription_schedules/"+id, append(form, mark, "two")...)
+	is("with the end in its place", "two", "cancel", 1)
+	change(mark, "three")
+	is("noted again", "three", "release", 2)
+
+	refused := phasesTo(s.Does("GET", "subscription_schedules/"+id), "price_that_is_not_there")
+	if no, _ := s.Does("POST", "subscription_schedules/"+id, append(refused, mark, "four")...)["error"].(map[string]any); no["code"] != "resource_missing" {
+		t.Fatalf("a price that isn't there is answered %v, want resource_missing", no)
+	}
+	is("refused", "three", "release", 2)
+
+	item := s.Does("GET", "subscriptions/"+sub)["items"].(map[string]any)["data"].([]any)[0].(map[string]any)["id"].(string)
+	s.Does("POST", "subscriptions/"+sub, "items[0][id]", item, "items[0][price]", big, "proration_behavior", "always_invoice", "payment_behavior", "pending_if_incomplete", mark, "five")
+	is("bought over it", "three", "release", 2)
+	if got := s.Does("GET", "subscriptions/"+sub)["metadata"].(map[string]any)["mark"]; got != "five" {
+		t.Errorf("the subscription has the mark %v, want that of the purchase", got)
+	}
+	last := ofIt(s, "invoices", sub)[0].(map[string]any)
+	if got := last["parent"].(map[string]any)["subscription_details"].(map[string]any)["metadata"].(map[string]any)["mark"]; got != "five" {
+		t.Errorf("the invoice has the mark %v, want that of the purchase", got)
+	}
+}
+
+// picks has this customer pay with another card from now on, on the page of Stripe for it.
+func (s *Stripe) picks(customer string, card Card) {
+	s.t.Helper()
+	setting := s.Does("POST", "billing_portal/configurations", "features[payment_method_update][enabled]", "true")["id"].(string)
+	s.Picks(s.Does("POST", "billing_portal/sessions", "customer", customer, "configuration", setting)["url"].(string), card)
+}
+
+// TestARefusedPurchaseLeavesWhatIsNoted, with the words on it: where the card is refused, and where the bank wants to be
+// asked. Nothing waits after it, nothing is billed, and the subscription has none of the words of the purchase.
+func TestARefusedPurchaseLeavesWhatIsNoted(t *testing.T) { // PAY-AC13, PAY-AC14, design E3, E30, phase 3 Q7, tried on 2026-12-28
+	t.Parallel()
+	const mark = "metadata[mark]"
+	for note, notes := range map[string]func(s *Stripe, sub, small string){
+		"a smaller plan": func(s *Stripe, sub, small string) {
+			k := s.Does("POST", "subscription_schedules", "from_subscription", sub)
+			s.Does("POST", "subscription_schedules/"+k["id"].(string), append(phasesTo(k, small), mark, "noted")...)
+		},
+		"an end by a schedule": func(s *Stripe, sub, _ string) {
+			k := s.Does("POST", "subscription_schedules", "from_subscription", sub)
+			form := thisMonth(k)
+			form[1] = "cancel"
+			s.Does("POST", "subscription_schedules/"+k["id"].(string), append(form, mark, "noted")...)
+		},
+		"an end": func(s *Stripe, sub, _ string) { s.Does("POST", "subscriptions/"+sub, "cancel_at_period_end", "true") },
+	} {
+		for card, code := range map[Card]string{Refused: "card_declined", Asks: "subscription_payment_intent_requires_action"} {
+			t.Run(note+", "+code, func(t *testing.T) {
+				t.Parallel()
+				s := New(t)
+				s.Advance(theFirst(time.March))
+				_, has := s.Sells("Lake", 1100, nil)
+				_, big := s.Sells("Lake big", 3900, nil)
+				_, small := s.Sells("Lake small", 700, nil)
+				customer, sub := s.Bought("org-a", Good, has)
+				s.Does("POST", "subscriptions/"+sub, mark, "before")
+				notes(s, sub, small)
+				s.picks(customer, card)
+				is := func() string {
+					t.Helper()
+					now := s.Does("GET", "subscriptions/"+sub, "expand[]", "schedule")
+					left := s.Does("GET", "invoiceitems", "customer", customer, "pending", "true")["data"]
+					return fmt.Sprint(now["items"], now["schedule"], now["cancel_at_period_end"], now["cancel_at"], now["metadata"], now["pending_update"], now["latest_invoice"], left, len(ofIt(s, "invoices", sub)))
+				}
+				before := is()
+				if !strings.Contains(before, "mark:before") || !strings.Contains(before, "<nil>") {
+					t.Fatalf("before it there is %s", before)
+				}
+				item := s.Does("GET", "subscriptions/"+sub)["items"].(map[string]any)["data"].([]any)[0].(map[string]any)["id"].(string)
+				status, said, err := try(t.Context(), s, "POST", "/v1/subscriptions/"+sub, "", "items[0][id]", item, "items[0][price]", big,
+					"proration_behavior", "always_invoice", "payment_behavior", "error_if_incomplete", mark, "bought")
+				if err != nil || status != 402 || !strings.Contains(said, `"`+code+`"`) {
+					t.Errorf("it is answered %d %s, %v, want 402 %s", status, said, err, code)
+				}
+				if after := is(); after != before {
+					t.Errorf("a refused purchase leaves\n%s\nwant what was there\n%s", after, before)
+				}
+			})
 		}
 	}
 }

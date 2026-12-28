@@ -80,6 +80,11 @@ func (r request) change(sub obj, under string) (rows, lines []obj, no *refusal) 
 			}
 		}
 		if row["id"] == "" {
+			// A second one with the same price is refused, with neither code nor param, and whatever has it already is
+			// left as it is (tried on 2026-12-28). Whether a preview says so was not tried.
+			if n := slices.IndexFunc(rows, func(o obj) bool { return o["price"].(obj)["id"] == price["id"] }); n >= 0 && under == "" {
+				return nil, nil, bad("A new item with Price `%s` can't be added to this Subscription because an existing Subscription Item `%s` is already using that Price.", price["id"], rows[n]["id"])
+			}
 			added := s.item(sub, row["price"])
 			rows = append(rows, added)
 			if quiet {
@@ -229,8 +234,8 @@ func (r request) changeItems(sub obj) *refusal {
 		return no
 	}
 	if kind := r.get("proration_behavior"); how == "" && (kind == "none" || kind == "create_prorations") {
-		if k := s.objects[text(sub["schedule"])]; kind != "none" && (k != nil && !notesNothing(k) || sub["pending_update"] != nil) {
-			s.t.Errorf("stripetest: to put something back was only tried where nothing is noted and nothing waits for the bank")
+		if k := s.objects[text(sub["schedule"])]; kind != "none" && (k != nil && k["end_behavior"] != "release" || sub["pending_update"] != nil) {
+			s.t.Errorf("stripetest: to put something back was only tried where no end is noted and nothing waits for the bank")
 		}
 		s.setItems(sub, rows)
 		s.waits(sub, lines)
@@ -449,6 +454,9 @@ func changeSchedule(r request) (any, *refusal) {
 	}
 	r.changesNow(sub, phases[0]["items"].([]obj))
 	k["phases"], k["end_behavior"] = phases, r.get("end_behavior")
+	if len(r.settings("metadata")) > 0 { // in the same step, and what is refused leaves the former ones (tried on 2026-12-28)
+		r.marks(k)
+	}
 	if later { // released after the phases, it ends no more (tried on 2026-12-27)
 		k["current_phase"] = obj{"start_date": phases[0]["start_date"], "end_date": month}
 	}

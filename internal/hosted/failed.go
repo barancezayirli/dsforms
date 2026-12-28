@@ -367,6 +367,9 @@ func (b *Background) undoPaidBack(ctx context.Context, organization string, sub 
 		return err
 	}
 	change := current(kept, sub.ID)
+	if mending(change) && !change.CopiedAt.IsZero() {
+		change = service.PaidChange{} // out of a copy: nothing of it counts (finishOne)
+	}
 	// One that is being put back knows what was noted then, and gives back by that (putBack).
 	if change.Kind == service.ChangeBack {
 		return nil
@@ -396,10 +399,22 @@ func (b *Background) undoPaidBack(ctx context.Context, organization string, sub 
 		}
 		return back(is)
 	}
-	if sub.State != pay.Active || samePrices(want, sub.Prices) {
+	// It is put back once Stripe has it as before, and no line of putting it back is left.
+	if sub.State != pay.Active || samePrices(want, sub.Prices) && !sub.Loose {
 		return nil
 	}
-	after := pay.WishWithout(wished(change, notedAt(sub)), sub.Prices, want, sub.Payments)
+	// Where the money of what this row bought is back before anything was done for it, it was
+	// never bought: what was noted before it holds, or what has been noted since.
+	went := change.Kind == service.ChangeMore && slices.ContainsFunc(sub.Payments, func(p pay.Payment) bool {
+		return p.Change && p.Wish == change.Key && p.PaidBack.Amount != 0
+	})
+	wish := wished(change, notedAt(sub))
+	if went {
+		if wish = notedAt(sub); wish == nil {
+			wish = change.Before
+		}
+	}
+	after := pay.WishWithout(wish, sub.Prices, want, sub.Payments)
 	then := func(after, now []pay.Price) []pay.Price {
 		if after == nil {
 			return now
@@ -412,7 +427,7 @@ func (b *Background) undoPaidBack(ctx context.Context, organization string, sub 
 	// charged for the wrong thing, what an owner chose for the next 1st is noted first as well: else
 	// that they keep their plan would be lost, since Stripe's note would still say the end.
 	switch {
-	case change.Key == "":
+	case change.Key == "" || went:
 	case since.IsZero() && (change.Kind == service.ChangeLess || change.Kind == service.ChangeKeep):
 	case change.Kind == service.ChangeOwed:
 	case change.Kind == service.ChangeRefused || change.Kind == service.ChangeUnread || change.Kind == service.ChangeDenied:

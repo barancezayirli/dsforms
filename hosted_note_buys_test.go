@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net/http"
+	"path"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -30,7 +33,8 @@ func addsTheHall(c *counter, v *visitor) answer {
 // buysOver is what can be bought beside each note. Beside a plan that ends no extra can. What was to stop stops all the
 // same, and an extra goes on with the smaller plan.
 var buysOver = map[string]map[string]aPurchase{
-	"the end": {"a bigger plan": {up("huge"), "Email, Huge", 99700}},
+	"the end":    {"a bigger plan": {up("huge"), "Email, Huge", 99700}},
+	overASmaller: {"a bigger plan": {up("huge"), "Email, Huge", 99700}},
 	"a smaller plan": {"a bigger plan": {up("huge"), "Email, Huge", 99700},
 		"an extra": {addsTheHall, "Big, Email, Hall; then Email, Hall, Small", 61800}},
 	"a stopped extra": {"a bigger plan": {up("huge"), "Email, Huge; then Huge", 99000},
@@ -51,7 +55,10 @@ type aBuyer struct {
 
 func buyer(c *counter, noted aNote, buys aPurchase) *aBuyer {
 	now, _, _ := strings.Cut(buys.then, "; then ")
-	_, note, _ := strings.Cut(noted.stays, "; then ")
+	_, note, is := strings.Cut(noted.stays, "; then ")
+	if !is {
+		return &aBuyer{c, noted, buys, buys.then}
+	}
 	return &aBuyer{c, noted, buys, now + "; then " + note}
 }
 
@@ -60,7 +67,12 @@ func hasNoted(t *testing.T, note string, card stripetest.Card) *counter {
 	c := aPayerWithMail(t, midMarch(), "big", "mail")
 	c.sellsHuge()
 	c.alsoSells("hall", "Hall", int(sideCosts["hall"]), "formward=extra place=3 forms=5")
-	c.notes(eachNote[note].notes...)
+	if note == overASmaller {
+		c.notes("small", "mail")
+	}
+	if eachNote[note].notes != nil {
+		c.notes(eachNote[note].notes...)
+	}
 	if card != stripetest.Good {
 		c.picks(card)
 	}
@@ -198,9 +210,9 @@ func (c *counter) ownersRead(what string, words ...string) {
 
 // buysWhere has it bought where something goes wrong at the nth request that changes something, 0 for none, and gives
 // what was asked.
-func buysWhere(t *testing.T, note string, buys aPurchase, card stripetest.Card, nth int, refuses bool) (asked []string) {
+func buysWhere(t *testing.T, c *counter, note string, buys aPurchase, card stripetest.Card, nth int, refuses bool) (asked []string) {
 	t.Helper()
-	b := buyer(hasNoted(t, note, card), eachNote[note], buys)
+	b := buyer(c.again(t), eachNote[note], buys)
 	l := &crossed{nth: nth, refuses: refuses, after: func(asked string) { b.stands("after " + asked) }}
 	b.goesThrough(l)
 	ada := b.owner()
@@ -212,7 +224,11 @@ func buysWhere(t *testing.T, note string, buys aPurchase, card stripetest.Card, 
 	if !toTheBank {
 		a = mainOf(plainly(must(t, ada.lands(a), http.StatusOK)))
 	}
-	b.settled()
+	if nth == 0 {
+		b.settled()
+	} else { // what isn't finished is asked for beside the page, for a minute of real time: a next start ends that
+		b.goesThrough(l)
+	}
 	asked = l.all()
 	has := b.stands("then")
 	says := strings.Contains(a.words, couldNotBe)
@@ -256,47 +272,56 @@ func buysWhere(t *testing.T, note string, buys aPurchase, card stripetest.Card, 
 func TestANoteStaysUntilSomethingBiggerIsBought(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC16, PAY-AC25, PAY-AC32, PAY-R8, PAY-R14, design E7, E30, E33, Q7
 	t.Parallel()
 	for note, all := range buysOver {
-		for what, buys := range all {
-			for how, card := range map[string]stripetest.Card{"paid": stripetest.Good, "the bank says no": stripetest.Refused, "the bank asks": stripetest.Asks} {
-				t.Run(what+" over "+note+", "+how, func(t *testing.T) {
-					t.Parallel()
+		for how, card := range map[string]stripetest.Card{"paid": stripetest.Good, "the bank says no": stripetest.Refused, "the bank asks": stripetest.Asks} {
+			t.Run(note+", "+how, func(t *testing.T) {
+				t.Parallel()
+				c := hasNoted(t, note, card)
+				c.stopped()
+				for what, buys := range all {
 					var asked []string
-					t.Run("nothing goes wrong", func(t *testing.T) { asked = buysWhere(t, note, buys, card, 0, true) })
+					t.Run(what+", nothing goes wrong", func(t *testing.T) { asked = buysWhere(t, c, note, buys, card, 0, true) })
 					if len(asked) == 0 {
 						t.Fatal("Stripe was asked to change nothing, so this tests nothing")
 					}
 					for n := range asked {
 						for wrong, refuses := range map[string]bool{"refused from request %d on": true, "answer %d is lost": false} {
-							t.Run(fmt.Sprintf(wrong, n+1), func(t *testing.T) {
+							t.Run(fmt.Sprintf(what+", "+wrong, n+1), func(t *testing.T) {
 								t.Parallel()
-								buysWhere(t, note, buys, card, n+1, refuses)
+								buysWhere(t, c, note, buys, card, n+1, refuses)
 							})
 						}
 					}
-					for when, off := range map[string]bool{"killed": false, "killed, and off until after the 1st": true} {
-						t.Run(when, func(t *testing.T) {
-							t.Parallel()
-							killedAtEach(t, func(t *testing.T) *counter { return hasNoted(t, note, card) },
-								func(c *counter) { _ = buys.does(c, c.owner()) },
-								func(c *counter) {
-									b := buyer(c, eachNote[note], buys)
-									has := b.stands("at the kill")
-									if off {
-										b.isOffOverThe1st(has)
-										return
-									}
-									b.goesOn()
-									b.passes(25 * time.Hour)
-									b.goesOn()
-									b.ends(has)
-								})
-						})
+					from := "" // no next start asks to buy, so before that the card changes nothing: each kill below holds it to that
+					if card != stripetest.Good {
+						from = thePurchase
 					}
-				})
-			}
+					t.Run(what+", killed", func(t *testing.T) {
+						t.Parallel()
+						killedFrom(t, from, c.again, func(c *counter) { _ = buys.does(c, c.owner()) }, func(c *counter) {
+							before := len(c.stripe.Asked())
+							off := buyer(c.again(c.t), eachNote[note], buys) // until after the 1st
+							off.isOffOverThe1st(off.stands("at the kill, and off"))
+							b := buyer(c, eachNote[note], buys)
+							has := b.stands("at the kill")
+							b.goesOn()
+							b.passes(25 * time.Hour)
+							b.goesOn()
+							b.ends(has)
+							for _, one := range slices.Concat(c.stripe.Asked()[before:], off.stripe.Asked()[before:]) {
+								if is, _ := path.Match(thePurchase, one.Path); is && one.Method == http.MethodPost && one.Form.Has("items[0][price]") {
+									c.t.Errorf("a next start asks to buy: then it is to be killed before the purchase with each card too")
+								}
+							}
+						})
+					})
+				}
+			})
 		}
 	}
 }
+
+// thePurchase is the request that buys, as path.Match takes it.
+const thePurchase = "/v1/subscriptions/*"
 
 // TestSomethingBiggerIsConfirmedOverANote: until it is, the note stays, and then it goes. The schedule still has the former
 // price for the month that runs then (tried on 2026-12-28): whoever copies that takes away what was bought. Where the program is off from
@@ -329,5 +354,321 @@ func TestSomethingBiggerIsConfirmedOverANote(t *testing.T) { // PAY-AC13, PAY-AC
 				})
 			}
 		}
+	}
+}
+
+// TestTheSameIsNotedWhileTheBankWaits: whoever chooses what is noted already, while a bigger plan waits for the bank, has
+// chosen against that one. It can't be paid any more, and the note stands.
+func TestTheSameIsNotedWhileTheBankWaits(t *testing.T) { // PAY-AC13, PAY-AC14, design E30, E33, Q7
+	t.Parallel()
+	for note, again := range map[string]pressIt{"the end": pressing(cancelAt), "a smaller plan": down("small")} {
+		t.Run(note, func(t *testing.T) {
+			t.Parallel()
+			c := hasNoted(t, note, stripetest.Asks)
+			page := up("huge")(c, c.owner()).to
+			if !strings.HasPrefix(page, theBanksPage) {
+				t.Fatalf("design E33 it leads to %q, want Stripe's page of the invoice", page)
+			}
+			c.settled()
+			c.reads(again, c.owner()).saysNone(t, "design E7 chosen again", couldNotBe)
+			c.settled()
+			if err := c.stripe.Pays(page, ""); err == nil {
+				t.Error("design E33 the bigger plan can still be paid")
+			}
+			c.takesOver()
+			c.settled()
+			c.is("design E30 Stripe has", c.saidThere(), eachNote[note].stays)
+			c.agrees("design E30", c.owner())
+			c.picksUnseen(stripetest.Good)
+			c.took(theFirst(13, 0), eachNote[note].april)
+		})
+	}
+}
+
+// TestANoteThatWasTakenAwayForTheBankComesBack: a service of before took the note away to ask the bank, and this one goes on
+// from there. Nobody confirms, so the note is there again. Where Stripe refuses that, whoever runs the service is told once.
+func TestANoteThatWasTakenAwayForTheBankComesBack(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-R8, PAY-R16, design E30, E33, Q7
+	t.Parallel()
+	for how, refuses := range map[string]bool{"Stripe takes it": false, "Stripe refuses it at first": true} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			c := hasNoted(t, "the end", stripetest.Asks)
+			if to := up("huge")(c, c.owner()).to; !strings.HasPrefix(to, theBanksPage) {
+				t.Fatalf("design E33 it leads to %q, want Stripe's page of the invoice", to)
+			}
+			c.settled()
+			c.inStripe("POST", "subscriptions/"+fmt.Sprint(c.subscription()["id"]), "cancel_at_period_end", "false")
+			c.is("taken away, Stripe has", c.saidThere(), "Big, Email")
+			mended := func() {}
+			if refuses {
+				mended = c.stripe.Breaks("POST /v1/subscriptions/*", stripetest.Refuses)
+			}
+			for range 2 {
+				c.passes(25 * time.Hour)
+				c.takesOver()
+				c.behind.Round(t.Context())
+				c.settled()
+			}
+			if refuses {
+				c.is("design E30 refused, Stripe has", c.saidThere(), "Big, Email")
+				if all := lettersTo(c.letters, contact); len(all) != 1 || !strings.Contains(all[0].Open(t).Subject, "could not be put back") {
+					t.Errorf("PAY-R16 whoever runs the service has %d emails, want one that says that it could not be put back", len(all))
+				}
+			}
+			mended()
+			c.passes(24 * time.Hour)
+			c.behind.Round(t.Context())
+			c.settled()
+			c.is("design E30 not confirmed, Stripe has", c.saidThere(), eachNote["the end"].stays)
+			c.agrees("design E30 not confirmed", c.owner()).saysNone(t, "design E2 not confirmed", beingAsked)
+			c.picksUnseen(stripetest.Good)
+			c.took(theFirst(13, 0), 0)
+		})
+	}
+}
+
+// TestASmallerPlanIsRefusedWhileABiggerOneWaits for the bank, whatever the reason: what was noted before both holds. The
+// bigger one was given up for it, so its page takes no money any more, and the owner reads that nothing was done.
+func TestASmallerPlanIsRefusedWhileABiggerOneWaits(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC25, PAY-R8, design E7, E30, E33, Q7
+	t.Parallel()
+	const notSold = "it isn't sold"
+	for name, one := range map[string]struct {
+		note string
+		does pressIt
+	}{
+		"nothing was noted":          {"nothing", down("small")},
+		"it was to end":              {"the end", down("small")},
+		"an extra was to stop":       {"a stopped extra", down("small")},
+		"cancelled, a smaller noted": {"a smaller plan", pressing(cancelAt)},
+	} {
+		for _, why := range []string{notSold, "for another reason"} {
+			if why == notSold && one.note == "a smaller plan" { // an end sells nothing
+				continue
+			}
+			t.Run(name+", "+why, func(t *testing.T) {
+				t.Parallel()
+				c := aPayerWithMail(t, midMarch(), "big", "mail")
+				c.sellsHuge()
+				noted := eachNote[one.note]
+				if noted.notes != nil {
+					c.notes(noted.notes...)
+				}
+				c.picks(stripetest.Asks)
+				ada := c.owner()
+				page := up("huge")(c, ada).to
+				if !strings.HasPrefix(page, theBanksPage) {
+					t.Fatalf("design E33 it leads to %q, want Stripe's page of the invoice", page)
+				}
+				c.settled()
+				c.picksUnseen(stripetest.Good)
+				mended := func() {}
+				if why == notSold {
+					c.inStripe("POST", "products/"+c.product["small"], "tax_code", stripetest.Untaxed)
+				} else {
+					mended = c.stripe.Breaks("POST /v1/subscription_schedules/*", stripetest.Names)
+				}
+
+				a := mainOf(c.reads(one.does, ada))
+				a.saysAll(t, "design E7 refused", couldNotBe)
+				a.saysNone(t, "design E7 refused", beingAsked)
+				c.settled()
+				for _, when := range []string{"refused", "an hour later"} {
+					c.is("design E30 "+when+", Stripe has", c.saidThere(), noted.stays)
+					if err := c.stripe.Pays(page, stripetest.Good); err == nil {
+						t.Fatalf("design E30 %s the bigger plan that was given up can still be paid", when)
+					}
+					if owed := c.owed(); len(owed) > 0 || c.subscription()["pending_update"] != nil {
+						t.Errorf("design E30 %s open are %v, and that the bigger plan waits is %v", when, owed, c.subscription()["pending_update"] != nil)
+					}
+					for _, who := range []*visitor{ada, c.anotherOwner()} {
+						c.agrees("design E30 "+when, who).saysNone(t, "design E7 it was said, "+when, couldNotBe, beingAsked, "Confirm the payment")
+					}
+					c.passes(time.Hour)
+					c.takesOver()
+					c.behind.Round(t.Context())
+					c.settled()
+				}
+				mended()
+				c.took(theFirst(13, 0), noted.april)
+				c.agrees("PAY-AC14 on the 1st", ada)
+				c.nothingIsPaidBack()
+			})
+		}
+	}
+}
+
+// crossesOnce is a way to Stripe on which something happens beside the first request like this one.
+type crossesOnce struct {
+	http.RoundTripper
+	at     string // as path.Match takes it, of a request that changes something
+	before func() // right before it gets there, nil for nothing
+	after  func() // right after it was answered, nil for nothing
+	mu     sync.Mutex
+	met    bool
+}
+
+func (w *crossesOnce) RoundTrip(r *http.Request) (*http.Response, error) {
+	w.mu.Lock()
+	is, _ := path.Match(w.at, r.URL.Path)
+	is = is && r.Method == http.MethodPost && !w.met
+	w.met = w.met || is
+	w.mu.Unlock()
+	if is && w.before != nil {
+		w.before()
+	}
+	a, err := w.RoundTripper.RoundTrip(r)
+	if is && w.after != nil {
+		w.after()
+	}
+	return a, err
+}
+
+const aClosing = "/v1/invoices/*/void"
+
+// refusedWhileOneWaits are the smaller choices, beside each note, that Stripe refuses while a bigger plan waits for the
+// bank, each by the request that is refused.
+var refusedWhileOneWaits = []struct {
+	name, note string
+	does       pressIt
+	asks       string
+}{
+	{"cancelled", "nothing", pressing(cancelAt), "/v1/subscriptions/*"},
+	{"cancelled, a smaller plan was noted", "a smaller plan", pressing(cancelAt), "/v1/subscription_schedules/*"},
+	{"cancelled, an extra was to stop", "a stopped extra", pressing(cancelAt), "/v1/subscription_schedules/*"},
+	{"a smaller plan", "nothing", down("small"), "/v1/subscription_schedules/*"},
+	{"a smaller plan, it was to end", "the end", down("small"), "/v1/subscription_schedules/*"},
+	{"a smaller plan, an extra was to stop", "a stopped extra", down("small"), "/v1/subscription_schedules/*"},
+}
+
+// waitsForTheBank is a bigger plan, over that note, that the bank asks for on this page.
+func waitsForTheBank(t *testing.T, note string) (c *counter, page string) {
+	t.Helper()
+	c = hasNoted(t, note, stripetest.Asks)
+	c.alsoSells("giant", "Giant", 120000, "formward=plan place=6 forms=95 users=95 submissions=9950 held_days=29 emails=950 agents=yes")
+	page = up("huge")(c, c.owner()).to
+	if !strings.HasPrefix(page, theBanksPage) {
+		t.Fatalf("design E33 it leads to %q, want Stripe's page of the invoice", page)
+	}
+	c.settled()
+	return c, page
+}
+
+// bought fails unless this bigger plan is what they have, now and in April, and no page says otherwise.
+func (c *counter) bought(note, plan string, costs int64) {
+	c.t.Helper()
+	then, april := "Email, "+plan, costs+700
+	if note == "a stopped extra" {
+		then, april = then+"; then "+plan, costs
+	}
+	for _, one := range []struct {
+		when  string
+		after time.Duration
+	}{{"paid", 0}, {"an hour later", time.Hour}, {"a day later", 25 * time.Hour}} {
+		if one.after > 0 {
+			c.passes(one.after)
+			c.takesOver()
+			c.behind.Round(c.t.Context())
+			c.settled()
+		}
+		c.is("PAY-AC13 "+one.when+", Stripe has", c.saidThere(), then)
+		for _, who := range []*visitor{c.owner(), c.anotherOwner()} {
+			c.agrees("PAY-AC13 "+one.when, who).saysNone(c.t, "design E7 "+one.when, couldNotBe, beingAsked, "Confirm the payment")
+			if a := c.bill(who); a.buttonOf(cancelPlan) == nil {
+				c.t.Errorf("PAY-AC25 %s the page of payment has no %q: %.500s", one.when, cancelPlan, a.words)
+			}
+		}
+	}
+	c.picksUnseen(stripetest.Good) // so that the month is paid
+	c.took(theFirst(13, 0), april)
+	c.agrees("PAY-AC14 on the 1st", c.owner())
+	c.nothingIsPaidBack()
+}
+
+// TestABiggerPlanIsPaidWhileARefusedChoiceClosesIt: what was paid last counts. The plan is the bigger one, in April too, the
+// older note is gone, and nobody reads that it could not be done.
+func TestABiggerPlanIsPaidWhileARefusedChoiceClosesIt(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC25, PAY-R8, design E7, E30, E33, Q7
+	t.Parallel()
+	for _, one := range refusedWhileOneWaits {
+		t.Run(one.name+", the closing gets no answer", func(t *testing.T) {
+			t.Parallel()
+			c, page := waitsForTheBank(t, one.note)
+			back, reached := c.stripe.Breaks("POST "+one.asks, stripetest.Names), c.stripe.Breaks("POST "+aClosing, stripetest.Away)
+			_ = c.reads(one.does, c.owner())
+			c.must(c.stripe.Pays(page, stripetest.Good))
+			back()
+			reached()
+			c.passes(time.Minute)
+			c.takesOver()
+			c.settled()
+			c.bought(one.note, "Huge", 99000)
+		})
+		t.Run(one.name+", paid right before the closing", func(t *testing.T) {
+			t.Parallel()
+			c, page := waitsForTheBank(t, one.note)
+			w := &crossesOnce{RoundTripper: c.stripe.Transport(), at: aClosing, before: func() { c.must(c.stripe.Pays(page, stripetest.Good)) }}
+			c.asksThrough(w)
+			back := c.stripe.Breaks("POST "+one.asks, stripetest.Names)
+			a := mainOf(c.reads(one.does, c.owner()))
+			if !w.met {
+				t.Fatal("nothing was closed, so this tests nothing")
+			}
+			a.saysNone(t, "design E7 the press", couldNotBe)
+			c.settled()
+			back()
+			c.passes(time.Minute)
+			c.takesOver()
+			c.settled()
+			c.bought(one.note, "Huge", 99000)
+		})
+	}
+}
+
+// TestTheClosingOfARefusedChoiceLeavesANewerOne: a bigger plan that began to wait after the choice can still be paid.
+func TestTheClosingOfARefusedChoiceLeavesANewerOne(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-R8, design E4, E30, E33, Q7
+	t.Parallel()
+	// holds has the newer one paid after some rounds.
+	holds := func(c *counter, note, page string) {
+		c.t.Helper()
+		if !strings.HasPrefix(page, theBanksPage) {
+			c.t.Fatalf("design E33 the newer one leads to %q, want Stripe's page of the invoice", page)
+		}
+		for _, after := range []time.Duration{time.Minute, 5 * time.Minute, time.Hour} { // it isn't finished, so nothing settles
+			c.passes(after)
+			c.takesOver()
+		}
+		if err := c.stripe.Pays(page, stripetest.Good); err != nil {
+			c.t.Fatalf("design E33 the newer bigger plan can't be paid any more: %v", err)
+		}
+		c.takesOver()
+		c.settled()
+		c.bought(note, "Giant", 120000)
+	}
+	for _, one := range refusedWhileOneWaits {
+		t.Run(one.name+", chosen by another owner before it is closed again", func(t *testing.T) {
+			t.Parallel()
+			c, _ := waitsForTheBank(t, one.note)
+			back, reached := c.stripe.Breaks("POST "+one.asks, stripetest.Names), c.stripe.Breaks("POST "+aClosing, stripetest.Away)
+			_ = c.reads(one.does, c.owner())
+			back()
+			reached()
+			newer := up("giant")(c, c.anotherOwner()).to
+			holds(c, one.note, newer)
+		})
+		t.Run(one.name+", between the refusal and the closing", func(t *testing.T) {
+			t.Parallel()
+			c, _ := waitsForTheBank(t, one.note)
+			var newer string
+			at, subscription := c.there()
+			w := &crossesOnce{RoundTripper: c.stripe.Transport(), at: one.asks, after: func() {
+				made, err := at.Change(context.WithoutCancel(t.Context()), "zz-newer", subscription, c.priced("giant", "mail"), c.now())
+				c.must(err)
+				newer = made.Page
+			}}
+			c.asksThrough(w)
+			c.stripe.Meets("POST "+one.asks, stripetest.Names)
+			_ = c.reads(one.does, c.owner())
+			c.settled()
+			holds(c, one.note, newer)
+		})
 	}
 }

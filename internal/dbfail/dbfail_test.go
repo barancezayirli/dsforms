@@ -93,6 +93,40 @@ func TestWhatIsTheTestsOwnKeepsItsConnections(t *testing.T) {
 	}
 }
 
+// TestWhatIsWatchedWithinTheTestsOwnIsRefused: there each query opens a connection again, and around it they
+// are kept as before.
+func TestWhatIsWatchedWithinTheTestsOwnIsRefused(t *testing.T) {
+	t.Parallel()
+	db, do := asks(t)
+	q := Watch(t, db)
+	refusesAll := func(when string) {
+		t.Helper()
+		if n := q.During(func(int) bool { return true }, func() {
+			if answered := do(); slices.Contains(answered, true) {
+				t.Errorf("%s of three queries that are refused these were answered: %v", when, answered)
+			}
+		}); n != 3 {
+			t.Errorf("%s %d queries are counted, want 3", when, n)
+		}
+	}
+	q.Unwatched(func() {
+		for range 2 {
+			do()
+			q.Watched(func() { refusesAll("within it") })
+			do()
+			before := db.Stats().MaxIdleClosed
+			if n := q.During(func(int) bool { return true }, func() {
+				if answered := do(); slices.Contains(answered, false) {
+					t.Errorf("around it these were answered: %v, want all", answered)
+				}
+			}); n != 0 || db.Stats().MaxIdleClosed != before {
+				t.Errorf("around it %d queries are counted and %d connections closed, want none", n, db.Stats().MaxIdleClosed-before)
+			}
+		}
+	})
+	refusesAll("after all")
+}
+
 // TestADatabaseIsWatchedWhileTheProgramAsksIt: the round of a sender, say, goes on beside the test
 // and looks at the pool as it likes. Whatever is set in the pool without its knowing is a data
 // race, which the race detector tells of here.
