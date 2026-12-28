@@ -158,3 +158,29 @@ func ofTheForm(t *testing.T, db *sql.DB, id string) map[string]string {
 	out["form_fields"] = value(t, db, "SELECT coalesce(group_concat(place || ' ' || name || ' ' || kind || ' ' || required, '; '), '') FROM (SELECT * FROM form_fields WHERE form_id = ? ORDER BY place)", id)
 	return out
 }
+
+// refusedOf reads the lines that the log has of refused messages: how many there are for each
+// form and number of wrong fields. A line that has one of the names, or that says no number, fails.
+func refusedOf(t *testing.T, log string, names ...string) map[string]int {
+	t.Helper()
+	found := map[string]int{}
+	for line := range strings.Lines(log) {
+		if !strings.Contains(line, "refused submission") {
+			continue
+		}
+		for _, name := range names { // an owner may name a field by an address
+			if strings.Contains(strings.ToLower(line), strings.ToLower(name)) {
+				t.Errorf("ACT-AC25 the log names the field %q: %q", name, line)
+			}
+		}
+		if m := aRefusal.FindStringSubmatch(line); m == nil {
+			t.Errorf("ACT-AC25 the log does not say which form refused a message, and for how many fields: %q", line)
+		} else {
+			found[m[1]+": "+m[2]]++
+		}
+	}
+	return found
+}
+
+// aRefusal is such a line: the id of the form, where the message came from, and how many.
+var aRefusal = regexp.MustCompile(`refused submission for form (\S+) from \S+ \D*\b(\d+)\b\D*$`)

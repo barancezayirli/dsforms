@@ -258,7 +258,7 @@ func TestARefusedMessageNamesEachFieldAndLeavesNothingBehind(t *testing.T) { // 
 		return out
 	}
 	name, size, subject, email := aWrong{"your_name", "Your name", isMissing}, aWrong{"size", "Size", isNoNumber}, aWrong{"Subject", "Subject", isMissing}, aWrong{"email", "Email", isNoAddress}
-	before, logged := everything(t, in.s), 0
+	before, logged := everything(t, in.s), map[string]int{}
 	reader := another(t, in.s)
 	version := func() (v int) {
 		if err := reader.QueryRowContext(t.Context(), "PRAGMA data_version").Scan(&v); err != nil {
@@ -304,7 +304,7 @@ func TestARefusedMessageNamesEachFieldAndLeavesNothingBehind(t *testing.T) { // 
 							t.Errorf("%s: with the field that people don't see %s the answer is another: %s", where, trap, differs)
 						}
 					}
-					logged++
+					logged[fmt.Sprintf("%s: %d", form, len(tc.wrong))] += 5 // each of these posts
 				}
 			}
 		}
@@ -313,8 +313,11 @@ func TestARefusedMessageNamesEachFieldAndLeavesNothingBehind(t *testing.T) { // 
 		t.Errorf("ACT-AC25 refused messages left something behind:\n%s\nbefore:\n%s", after, before)
 	}
 	log := said.String()
-	if strings.Contains(log, "zz-") || strings.Count(log, "f2") < 10 || !strings.Contains(log, "your_name") {
-		t.Errorf("ACT-AC25 the log does not say which field of which form was wrong, or it says what was sent:\n%.2000s", log)
+	if strings.Contains(log, "zz-") {
+		t.Errorf("ACT-AC25 the log says what was sent:\n%.2000s", log)
+	}
+	if got := refusedOf(t, log, "your_name", "email", "size", "subject", "cv", "photo"); !maps.Equal(got, logged) {
+		t.Errorf("ACT-AC25 by form and wrong fields the log has these refused messages: %v, want %v", got, logged)
 	}
 
 	// All of them came from one computer, and none counts to how often it writes: with those the
@@ -730,8 +733,9 @@ func TestAnEmailOfBlanksIsAnEmptyOne(t *testing.T) { // ACT-AC25, GRD-D27
 	}
 }
 
-// TestTheLogHoldsNoWholeLongName: each message that is refused writes one line, whoever sends it.
-func TestTheLogHoldsNoWholeLongName(t *testing.T) { // ACT-AC25
+// TestTheLineOfARefusedMessageIsShort: each message that is refused writes one, whoever sends it,
+// and a name can have 200 characters.
+func TestTheLineOfARefusedMessageIsShort(t *testing.T) { // ACT-AC25
 	t.Parallel()
 	if !ownprocess.Is(t) { // it reads the log
 		return
@@ -743,11 +747,7 @@ func TestTheLogHoldsNoWholeLongName(t *testing.T) { // ACT-AC25
 	choose(t, s, "f1", "website", needed(long, fields.Text), needed("size", fields.Number))
 	said.Reset()
 	saysTheFields(t, "ACT-AC25 a program is told the whole name", asJSON, newVisitor(t, r).sends("/f/f1", asJSON, urlencoded, "size=many"), aWrong{long, "", isMissing}, aWrong{"size", "", isNoNumber})
-	log := said.String()
-	if strings.Contains(log, long) {
-		t.Errorf("ACT-AC25 the log has a name of 200 characters whole: %q", log)
-	}
-	if !strings.Contains(log, "f1") || !strings.Contains(log, "topic") || !strings.Contains(log, "size") {
-		t.Errorf("ACT-AC25 the log does not say which form refused a message, and for which fields: %q", log)
+	if got := refusedOf(t, said.String(), "topic", "öö", "size"); !maps.Equal(got, map[string]int{"f1: 2": 1}) {
+		t.Errorf("ACT-AC25 by form and wrong fields the log has these refused messages: %v, want one of f1 for 2: %q", got, said.String())
 	}
 }
