@@ -11,7 +11,7 @@ import (
 	"github.com/barancezayirli/formward/internal/service"
 )
 
-// latePurchase is the newest purchase of a plan of sub, not undone and not paid back, that came
+// latePurchase is the newest purchase of a plan of sub that is not undone yet and came
 // late: one that was asked for after it had reached Stripe before it. Whatever has become of
 // that newer one since, the late one is undone, for it replaced a plan that it never was meant
 // for. Stripe says it all by itself, so it is found also out of a copy that knows of neither.
@@ -23,7 +23,9 @@ func latePurchase(plans []service.Plan, sub pay.Subscription) (pay.Payment, bool
 		})
 	}
 	for i, late := range sub.Payments { // the newest paid first
-		if !ofPlan(late) || pay.Gone(late) || late.Disputed || late.Lapsed {
+		// Done with: undone, back on the balance, or paid back with nothing of the balance in it.
+		done := late.Undone || late.ToBalance > 0 || pay.Gone(late) && late.ByCredit == 0
+		if !ofPlan(late) || done || late.Disputed || late.Lapsed {
 			continue
 		}
 		if slices.ContainsFunc(sub.Payments[i+1:], func(p pay.Payment) bool {
@@ -47,21 +49,6 @@ func newerStaysEmail(organization string) email {
 // purchase.
 const lateKey = undone + "late/"
 
-// newerLeft is the name under which whoever runs the service is told of a late purchase that
-// can't be undone. Nothing more is asked for it then.
-func newerLeft(organization, invoice string) string {
-	return "formward.newer/" + organization + "/" + invoice
-}
-
-func (b *Background) leavesNewer(organization, invoice string) error {
-	if !b.once(newerLeft(organization, invoice), func() bool {
-		return b.toRunner("the email about a newer plan that is left", newerStaysEmail(organization))
-	}) {
-		return errors.New("whoever runs the service is still to be told of a newer plan that is left")
-	}
-	return nil
-}
-
 // backToNewer undoes a purchase that came late, and gives how the subscription stands then. An
 // extra beside a plan isn't concerned: both hold.
 //
@@ -69,7 +56,11 @@ func (b *Background) leavesNewer(organization, invoice string) error {
 // paid back like any other, which undoPaidBack puts back. Where it took none, the prices go back
 // to what they were (putBack), and after that what it did to the balance is taken back there. So
 // it is as if it had never landed, and what becomes of the money of the newer one says what
-// becomes of the plan. Where Stripe refuses, whoever runs the service is told once.
+// becomes of the plan.
+//
+// Where Stripe refuses to change the prices, they are noted for the 1st as after any change that
+// can't be put back (putBack), and what the late one left as a credit is taken all the same.
+// Where it refuses the money, whoever runs the service is told once.
 func (b *Background) backToNewer(ctx context.Context, organization string, sub pay.Subscription) (pay.Subscription, error) {
 	if sub.State != pay.Active || sub.Waiting != nil { // while the bank waits, a later look does it
 		return sub, nil
@@ -82,7 +73,9 @@ func (b *Background) backToNewer(ctx context.Context, organization string, sub p
 	if !is || !b.now().Before(late.Until) {
 		return sub, nil
 	}
-	if told, err := b.o.Main.Warned(newerLeft(organization, late.Invoice)); err != nil || told {
+	// Under this name whoever runs the service is told, and nothing more is asked then.
+	newerLeft := "formward.newer/" + organization + "/" + late.Invoice
+	if told, err := b.o.Main.Warned(newerLeft); err != nil || told {
 		return sub, err
 	}
 	// What is kept of the late one is over: it is not to bring back what the newer one took away.
@@ -96,13 +89,20 @@ func (b *Background) backToNewer(ctx context.Context, organization string, sub p
 	there := has >= 0 && before >= 0 && slices.Contains(pay.IDs(late.Prices), sub.Prices[has].ID)
 	switch {
 	case late.Sum.Amount > 0:
-		_, err = b.o.Till.PayBack(ctx, "newer/"+late.Invoice, late.Invoice)
+		// What the balance paid of it goes back there, which also marks it as undone.
+		if _, err = b.o.Till.PayBack(ctx, "newer/"+late.Invoice, late.Invoice); err == nil && late.ByCredit > 0 {
+			err = b.o.Till.TakeBack(ctx, "undone/"+late.Invoice, late.Invoice)
+		}
 	case there || sub.Loose:
 		kept, err := b.o.Main.PaidChange(organization)
 		if err != nil {
 			return sub, err
 		}
 		change := current(kept, sub.ID)
+		if change.Key == lateKey+late.Invoice && change.Kind == service.ChangeHeld {
+			err = b.o.Till.TakeBack(ctx, "undone/"+late.Invoice, late.Invoice)
+			break
+		}
 		if mending(change) { // under way
 			return sub, nil
 		}
@@ -117,7 +117,12 @@ func (b *Background) backToNewer(ctx context.Context, organization string, sub p
 		err = b.o.Till.TakeBack(ctx, "undone/"+late.Invoice, late.Invoice)
 	}
 	if refused(err) {
-		return sub, b.leavesNewer(organization, late.Invoice)
+		if !b.once(newerLeft, func() bool {
+			return b.toRunner("the email about a newer plan that is left", newerStaysEmail(organization))
+		}) {
+			return sub, errors.New("whoever runs the service is still to be told of a newer plan that is left")
+		}
+		return sub, nil
 	}
 	if err != nil {
 		return sub, err

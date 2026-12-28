@@ -870,17 +870,11 @@ func (b *Background) putBack(ctx context.Context, organization string, change se
 		return done()
 	}
 	err := b.o.Till.PutBack(ctx, change.Key, sub.ID, pay.IDs(change.Prices))
-	// A late purchase that can't be undone stays: only what was noted is noted again, and nothing
-	// of the former plan.
-	if invoice, late := strings.CutPrefix(change.Key, lateKey); late && refused(err) {
-		log.Printf("organization %s: a late purchase is left: %v", organization, err)
-		if err := b.leavesNewer(organization, invoice); err != nil {
-			return change, sub, err
-		}
-	} else if refused(err) {
+	if refused(err) {
 		log.Printf("organization %s: the former plan is noted for the 1st: %v", organization, err)
 		return change, sub, b.hold(ctx, organization, forThe1st(change), sub)
-	} else if err != nil {
+	}
+	if err != nil {
 		return change, sub, err
 	}
 	if change = forThe1st(change); change.After == nil {
