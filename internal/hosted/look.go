@@ -485,6 +485,15 @@ func (b *Background) second(ctx context.Context, organization string, one pay.Su
 // endSecond ends the subscription of a note, closes what it owes, and gives back. The note is
 // done only after that, so that a bill that can't be closed for now is closed by a later look.
 func (b *Background) endSecond(ctx context.Context, note service.Second, customers []string) error {
+	switch s, err := b.o.Till.Subscription(ctx, note.Subscription); {
+	case errors.Is(err, pay.ErrMissing):
+	case err != nil:
+		return err
+	default:
+		if left, err := b.notToEnd(note, s); err != nil || left {
+			return err
+		}
+	}
 	if err := b.endSubscription(ctx, "second/"+note.Subscription, note.Organization, note.Subscription); err != nil {
 		return err
 	}
@@ -498,10 +507,75 @@ func (b *Background) endSecond(ctx context.Context, note service.Second, custome
 	return b.payBack(ctx, note, ended, customers)
 }
 
-// movedAway says that a noted subscription names another organization at Stripe by now: it is
-// not to be ended any more, and its note goes.
-func movedAway(note service.Second, s pay.Subscription) bool {
-	return s.Organization != "" && s.Organization != note.Organization
+// another says whether a subscription that a note of ours is about names another organization
+// by now, one that is here. Nothing of it is to be touched then, neither ended nor given back, and
+// our notes of it go. Whatever ends or gives back by a note asks here first. of is the
+// organization the note is for, "" where it is nobody's.
+func (b *Background) another(of string, s pay.Subscription) (bool, error) {
+	if s.Organization == "" || s.Organization == of {
+		return false, nil
+	}
+	switch _, err := b.o.Main.Organization(s.Organization); {
+	case errors.Is(err, service.ErrNotFound):
+		return false, nil
+	case err != nil:
+		return false, err
+	}
+	if err := b.o.Main.NoSecond(s.ID); err != nil {
+		return false, err
+	}
+	if of == "" {
+		return true, nil
+	}
+	missing, err := b.o.Main.Missing(of)
+	if err == nil && missing.Subscription == s.ID {
+		err = b.o.Main.MissingOver(of)
+	}
+	if err != nil {
+		return false, err
+	}
+	change, err := b.o.Main.PaidChange(of)
+	if err != nil {
+		return false, err
+	}
+	for _, one := range append([]service.PaidChange{change}, change.Left...) {
+		if one.Subscription == s.ID {
+			if err := b.o.Main.PaidChangeOver(of, one.Key); err != nil {
+				return false, err
+			}
+		}
+	}
+	return true, nil
+}
+
+// anothers is another for one that isn't read yet. One that Stripe doesn't have is nobody's.
+func (b *Background) anothers(ctx context.Context, of, subscription string) (bool, error) {
+	s, err := b.o.Till.Subscription(ctx, subscription)
+	if errors.Is(err, pay.ErrMissing) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return b.another(of, s)
+}
+
+// notToEnd says that the second subscription of a note is to be left as it is: it is another
+// organization's by now, or it goes on and names none, so that nobody knows whose it is. Whoever
+// runs the service is told of that one once, and then its note goes too.
+func (b *Background) notToEnd(note service.Second, s pay.Subscription) (bool, error) {
+	if moved, err := b.another(note.Organization, s); err != nil || moved {
+		return moved, err
+	}
+	if s.Organization != "" || s.State == pay.Ended {
+		return false, nil
+	}
+	if !b.once("formward.byhand/"+s.ID, func() bool {
+		return b.toRunner("the email about a subscription that was made by hand", byHandEmail(note.Organization, true))
+	}) {
+		return true, nil
+	}
+	return true, b.o.Main.NoSecond(s.ID)
 }
 
 // seconds is what is noted of the second subscriptions of one organization.
@@ -533,10 +607,11 @@ func (b *Background) owed(ctx context.Context, organization string) error {
 			switch {
 			case errors.Is(err, pay.ErrMissing):
 				err = b.paidBack(note)
-			case err == nil && movedAway(note, one):
-				err = b.o.Main.NoSecond(note.Subscription)
-			case err == nil && one.State == pay.Ended:
-				err = b.endSecond(ctx, note, nil)
+			case err == nil:
+				var left bool
+				if left, err = b.notToEnd(note, one); err == nil && !left && one.State == pay.Ended {
+					err = b.endSecond(ctx, note, nil)
+				}
 			}
 			failed = append(failed, err)
 		}
@@ -643,7 +718,7 @@ func (b *Background) payBack(ctx context.Context, note service.Second, ended pay
 		note.Back.Amount, note.Back.Currency = note.Back.Amount+back.Amount, owed.Currency
 	}
 	if refusedOne {
-		if err := b.leaveToRunner(note.Organization, note.Subscription, "What was paid twice with a second subscription was not all given back."); err != nil {
+		if err := b.leaveToRunner(note.Organization, note.Subscription, theMoney, "What was paid twice with a second subscription was not all given back."); err != nil {
 			return err
 		}
 		// Nothing is left to ask for, and the email that says what came back isn't sent beside.

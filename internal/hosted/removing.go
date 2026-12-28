@@ -237,15 +237,21 @@ func (b *Background) endAtStripe(ctx context.Context, one service.Deleted) (othe
 // or night goes on with it. noted says that something is to be told of by a note.
 func (b *Background) endDeleted(ctx context.Context, one service.Deleted, id string, kept service.Missing) (noted bool, err error) {
 	organization, since := one.ID, time.Time{}
+	sub, err := b.o.Till.Subscription(ctx, id)
+	missing := errors.Is(err, pay.ErrMissing)
+	if err != nil && !missing {
+		return false, err
+	}
+	if !missing {
+		if moved, err := b.another(organization, sub); err != nil || moved {
+			return false, err
+		}
+	}
 	if kept.Ending && kept.Subscription == id {
 		since = kept.Since
 	} else {
-		sub, err := b.o.Till.Subscription(ctx, id)
-		if errors.Is(err, pay.ErrMissing) {
+		if missing {
 			return false, nil
-		}
-		if err != nil {
-			return false, err
 		}
 		if month, is := pay.MonthGone(sub, b.now()); is {
 			since = month.At
@@ -338,7 +344,7 @@ func (b *Background) afterDeletion(ctx context.Context, organization, id string)
 	}
 	given, err := b.giveBackSince(ctx, of, id, ended.Payments, takenAfter(at), false)
 	if err == nil && given.left {
-		err = b.leaveToRunner(of, id, lateLeftOver)
+		err = b.leaveToRunner(of, id, theMoney, lateLeftOver)
 	}
 	return given, err
 }
@@ -359,16 +365,9 @@ func (b *Background) endSeconds(ctx context.Context, one service.Deleted) (ids [
 	var failed []error
 	for _, note := range noted {
 		ids = append(ids, note.Subscription) // also where it fails: it is this one's to end
-		if !note.PaidBack {
-			s, err := b.o.Till.Subscription(ctx, note.Subscription)
-			if err != nil && !errors.Is(err, pay.ErrMissing) {
-				failed = append(failed, err)
-				continue
-			}
-			if err == nil && movedAway(note, s) {
-				failed = append(failed, b.o.Main.NoSecond(note.Subscription))
-				continue
-			}
+		if moved, err := b.anothers(ctx, one.ID, note.Subscription); err != nil || moved {
+			failed = append(failed, err)
+			continue
 		}
 		// Ended first, so that nothing is taken for it after what was taken has gone back. And what
 		// was taken after the deletion goes back before its email, which is the one that tells.
@@ -471,7 +470,7 @@ func (b *Background) endSubscription(ctx context.Context, key, organization, sub
 		case s.Open == nil:
 			return nil
 		case refused(err):
-			return b.leaveToRunner(organization, subscription, billLeftOpen)
+			return b.leaveToRunner(organization, subscription, theBill, billLeftOpen)
 		}
 	}
 	return fmt.Errorf("end a subscription: %w", err)

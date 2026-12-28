@@ -94,7 +94,12 @@ func (b *Background) endForNobody(ctx context.Context) {
 		}
 		back, told := note.Back, note.Told
 		if !note.PaidBack {
-			err := b.endSubscription(ctx, "left/"+note.Subscription, "", note.Subscription)
+			moved, err := b.anothers(ctx, "", note.Subscription)
+			b.say("Stripe: subscription "+note.Subscription+" pays for no organization", "", err)
+			if err != nil || moved {
+				continue
+			}
+			err = b.endSubscription(ctx, "left/"+note.Subscription, "", note.Subscription)
 			if err == nil {
 				var given gaveBack
 				if given, err = b.afterDeletion(ctx, "", note.Subscription); err == nil {
