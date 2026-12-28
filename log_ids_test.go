@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"fmt"
+	"hash/fnv"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -56,6 +57,7 @@ type logged struct {
 	under   func()          // waits for what is under way
 	met     map[string]bool // each line is told of once
 	asked   int
+	nth, of int // it has this share of all that is asked, counted from 0, of so many. Of 0 are all
 }
 
 // realOnes makes one of everything, each with an id as the program makes them, and gives those by their kinds.
@@ -154,27 +156,49 @@ func loggedInstall(t *testing.T, name string) *logged {
 		before: []*dbfail.Kept{kept}, watched: []*dbfail.Queries{q}}
 }
 
-// eachLogged does something with each kind of program, by itself: the log is one for all that run together.
-func eachLogged(t *testing.T, do func(t *testing.T, w *logged)) {
+// inFour is how many shares there are of what a kind of program is asked, for a walk that takes minutes on GitHub: one after
+// another it asks thousands of times, which has one processor busy however many there are.
+var inFour = map[string]int{"the service": 4}
+
+// eachLogged does something with each kind of program, by itself: the log is one for all that run together. Those that
+// shares names are walked by so many side by side, each with a share of what is asked.
+func eachLogged(t *testing.T, shares map[string]int, do func(t *testing.T, w *logged)) {
 	for name, program := range theLogged {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			if !ownprocess.Is(t) { // it reads the log
-				return
+		of := max(shares[name], 1)
+		for nth := range of {
+			called := name
+			if of > 1 {
+				called = fmt.Sprintf("%s, share %d of %d", name, nth+1, of)
 			}
-			said := ownprocess.LogOf(t)
-			w := program(t)
-			w.reads(said)
-			// Its databases keep their connections but for the one that is swept: to open one for each query takes
-			// most of the time.
-			asks := func() { do(t, w) }
-			for _, one := range w.watched {
-				inner := asks
-				asks = func() { one.Unwatched(inner) }
-			}
-			asks()
-		})
+			t.Run(called, func(t *testing.T) {
+				t.Parallel()
+				if !ownprocess.Is(t) { // it reads the log
+					return
+				}
+				said := ownprocess.LogOf(t)
+				dbfail.OneCache()
+				w := program(t)
+				w.nth, w.of = nth, of
+				w.reads(said)
+				// Its databases keep their connections but for the one that is swept: to open one for each query takes
+				// most of the time.
+				asks := func() { do(t, w) }
+				for _, one := range w.watched {
+					inner := asks
+					asks = func() { one.Unwatched(inner) }
+				}
+				asks()
+			})
+		}
 	}
+}
+
+// isAnothers says whether it is for another share to ask that. It goes by the words alone, so that each is in one of them
+// whatever comes before it.
+func (w *logged) isAnothers(what string) bool {
+	of := fnv.New32a()
+	_, _ = of.Write([]byte(what))
+	return w.of > 1 && int(of.Sum32())%w.of != w.nth
 }
 
 // reads has a program read the log, and gives it what nobody has for each kind that it has.
@@ -214,6 +238,13 @@ func (w *logged) callsWith(name string) []call {
 
 // once asks for something, and puts the data back. looks is told what the log says of it.
 func (w *logged) once(what string, ask func(), looks func(what string, lines []string)) {
+	if !w.isAnothers(what) {
+		w.now(what, ask, looks)
+	}
+}
+
+// now is once, whoever's it is.
+func (w *logged) now(what string, ask func(), looks func(what string, lines []string)) {
 	w.said.Reset()
 	ask()
 	w.under()
@@ -231,21 +262,24 @@ func (w *logged) once(what string, ask func(), looks func(what string, lines []s
 // inTrouble is once, and again with each query of each database refused.
 func (w *logged) inTrouble(what string, ask func(), looks func(what string, lines []string)) {
 	w.t.Helper()
+	if w.isAnothers(what) {
+		return
+	}
 	for n, q := range w.watched {
-		sweep := func() {
-			for at, refused := 1, true; refused; at++ { // dbfail's own sweep ends the test where nothing is asked, as of some it is
-				w.once(what, func() { refused = q.During(func(n int) bool { return n == at }, ask) >= at }, func(what string, lines []string) {
-					if refused {
-						what += fmt.Sprintf(", with query %d of database %d refused", at, n+1)
+		q.Watched(func() {
+			refused := map[string]bool{}
+			for met := true; met; {
+				w.now(what, func() { met = q.WithoutAnother(refused, ask) }, func(what string, lines []string) {
+					if met {
+						what += fmt.Sprintf(", with query %d of database %d refused", len(refused), n+1)
 					}
 					looks(what, lines)
 				})
-				if at > 80 {
+				if len(refused) > 80 {
 					w.t.Fatalf("%s asks without end", what)
 				}
 			}
-		}
-		q.Watched(sweep)
+		})
 	}
 }
 
@@ -283,7 +317,7 @@ func aloneIn(at int, whose string) func(int, string) (string, string) {
 func TestALineOfTheLogNamesWhatWasFound(t *testing.T) { // ORG-AC34, decided at the end of phase 3
 	t.Parallel()
 	names := namesRead(t)
-	eachLogged(t, func(t *testing.T, w *logged) {
+	eachLogged(t, inFour, func(t *testing.T, w *logged) {
 		w.eachCall(func(name, method string, c call) { w.walksLogged(name, method, c, names) })
 		if w.root != "" {
 			below := "/o/" + strings.ReplaceAll(url.QueryEscape(nobodys), "%40", "@")
@@ -308,7 +342,7 @@ func TestALineOfTheLogNamesWhatWasFound(t *testing.T) { // ORG-AC34, decided at 
 			}
 			w.inTrouble("a tool that is none", func() { w.usesATool(w.agent, nobodys, "{}") }, w.namesNone)
 		}
-		if w.asked < least {
+		if w.asked < least/w.of {
 			t.Errorf("only %d requests were made", w.asked)
 		}
 	})
@@ -446,7 +480,7 @@ var namedInLines = map[string][]string{
 // TestALineOfTheLogNamesARealID, or nobody can tell from the log what a trouble was about.
 func TestALineOfTheLogNamesARealID(t *testing.T) { // ORG-AC34, decided at the end of phase 3
 	t.Parallel()
-	eachLogged(t, func(t *testing.T, w *logged) {
+	eachLogged(t, nil, func(t *testing.T, w *logged) {
 		if w.agent == "" {
 			return // what it has beside the others is asked for above
 		}
