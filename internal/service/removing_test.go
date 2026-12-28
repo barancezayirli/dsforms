@@ -211,6 +211,7 @@ func (w *world) fills(id string, by access.User) (grant string) {
 	w.must(w.MailDue(id, noon))
 	w.must(w.NoteLimit(service.LimitEmail{Organization: id, Month: "2027-02", Kind: service.OverLimit, Limit: 9}, []string{by.ID}, false))
 	w.must(w.KeepPaidChange(id, service.PaidChange{Key: "key-" + mark, Kind: service.ChangeKeep, Turn: noon}))
+	w.must(w.Watch(id, service.PaidChange{Key: "key-" + mark, Kind: service.ChangeMore, Turn: noon}))
 	w.must(w.NotePayment(id, noon, []string{by.ID}))
 	w.must(second(w.DB().Exec("INSERT OR REPLACE INTO missing_payments (organization_id, subscription, since, invoice, disputed, confirm, tried, refused_kind, refused_brand, refused_last4) "+
 		"VALUES (?, ?, 1, ?, 0, 0, '', '', '', '')", id, "sub_of_"+mark, "in_"+mark)))
@@ -394,7 +395,7 @@ func notThere() map[string]func(f *filled) error {
 // error, whichever, and changes nothing.
 var refusing = []string{"SetRole", "RemoveMember", "CreateInvite", "TakeBackInvite", "DeclineInvite", "NewNoticeLink", "AddAddress",
 	"AskExport", "SetException", "EndToken", "EndApp", "BeginPutBack", "For, a token", "For, a code", "For, an app",
-	"KeepCheckout", "KeepPaidChange"}
+	"KeepCheckout", "KeepPaidChange", "Watch"}
 
 // TestFromTheFirstStepOnNobodyFindsIt, however long the others take: neither a page nor a
 // token, an app, a visitor, an invite or a link in an email leads to it.
@@ -444,7 +445,7 @@ var byItsID = []string{"GoneAddresses", "AcceptedTerms", "Waits", "LookAtLink", 
 	"AddressesOf", "NoticeAddress", "Plans", "FirstPlan", "Standing", "OnSale", "NewsToLookAt", "Over", "InForce", "Usage", "Forms",
 	"People", "Agreed", "Addresses", "LastRound", "AfterOthers", "MailNote", "HasFreeOne", "Exports", "BeingDeleted",
 	"Warned", "Seconds", "DeletedAt", "Sold", "GetUserByUsername", "CheckPassword",
-	"Warnings", "NamedInNews", "Checkout", "FreeOneOwned", "WithEachPlan", "Missing", "PaidChange", "ThenInForce", "Extras", "WarningsFrom", "PlanHas", "StoppedExtras", "ChangeTried", "Turned"}
+	"Warnings", "NamedInNews", "Checkout", "FreeOneOwned", "WithEachPlan", "Missing", "PaidChange", "ThenInForce", "Extras", "WarningsFrom", "PlanHas", "StoppedExtras", "ChangeTried", "Turned", "Watched"}
 
 // TestAnotherFreeOneCanBeMadeAtOnce, by whoever made the one that is being deleted, whoever
 // deleted it.

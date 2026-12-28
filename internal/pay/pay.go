@@ -189,12 +189,9 @@ type Subscription struct {
 	EndedAt      time.Time // zero while it is there
 	Next         []Price   // what counts from NextAt on, nil where nothing else is noted
 	NextAt       time.Time
-	// NotedSince is when the newest of what is noted was begun, as far as Stripe says: zero for
-	// nothing.
-	NotedSince time.Time
-	Waiting    *Waiting // a change that the bank wants confirmed
-	Open       *Invoice // one that is to be paid, and is none of Waiting
-	Card       Card
+	Waiting      *Waiting // a change that the bank wants confirmed
+	Open         *Invoice // one that is to be paid, and is none of Waiting
+	Card         Card
 	// Method is Stripe's id of that way of paying, by which another is told from it: two cards can
 	// look the same. It is on no page and in no log.
 	Method string

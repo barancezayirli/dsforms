@@ -344,12 +344,6 @@ func (c *Client) Subscription(ctx context.Context, id string) (pay.Subscription,
 	for _, one := range out.Prices {
 		have[one.ID] = one
 	}
-	if k := s.Schedule; k != nil && k.Status == stripe.SubscriptionScheduleStatusActive {
-		out.NotedSince = moment(k.Created)
-	}
-	if at := moment(s.CanceledAt); s.CancelAt != 0 && at.After(out.NotedSince) {
-		out.NotedSince = at
-	}
 	next, at := noted(s)
 	for _, id := range next {
 		p, err := c.price(ctx, have, id)
