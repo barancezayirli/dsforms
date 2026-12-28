@@ -90,6 +90,8 @@ const (
 	emailTime = 8 * time.Minute
 	// longestWait is between two tries to write what came of a run.
 	longestWait = 30 * time.Second
+	// aTurn is longer than a write takes to fail that did not wait for its turn.
+	aTurn = time.Second
 	// atOnce is how many tries of one step are under way, so that the many of one form take
 	// no more than that of whoever answers them.
 	atOnce = 8
@@ -609,13 +611,15 @@ func (r *Runner) write(run store.Run, form string, out Outcome, by from, noted N
 }
 
 // keep writes down what came of a claimed run, and tries again while the claim on it lasts,
-// as another may have the turn to write for long: a run that says nothing is done again. The
-// waits grow. It gives up at the end of a stop, which leaves the claim, and where no more is to
-// be done of the data.
+// as another may have the turn to write for long: a run that says nothing is done again. It
+// tries again only what failed after a wait, as a write does that did not get its turn: what
+// fails at once is not mended by asking. The waits grow. It gives up at the end of a stop,
+// which leaves the claim, and where no more is to be done of the data.
 func (r *Runner) keep(run store.Run, write func() error) {
+	began := time.Now()
 	err := write()
 	r.note(run, err)
-	for wait := time.Second; err != nil; wait = min(2*wait, longestWait) {
+	for wait := time.Second; err != nil && time.Since(began) >= aTurn; wait = min(2*wait, longestWait) {
 		if !r.now().Add(wait).Before(run.ClaimedUntil) || r.Halted != nil && r.Halted() {
 			return
 		}
@@ -624,9 +628,8 @@ func (r *Runner) keep(run store.Run, write func() error) {
 		case <-r.until().Done():
 			return
 		}
-		if err = write(); err == nil {
-			return
-		}
+		began = time.Now()
+		err = write()
 	}
 }
 

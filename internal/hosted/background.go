@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/broadcaster"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/orgs"
@@ -594,15 +595,15 @@ func (b *Background) letIn(ctx context.Context, limits *Limits, counted func(mon
 			return n, err
 		}
 		// The note of steps is held as a page holds it around a message: nobody tells of what
-		// is let in after a stop unless it is noted. Where nothing has room there is nothing
-		// to note.
+		// is let in after a stop unless it is noted. Where nothing waits there is nothing to
+		// note.
 		got, err := func() (store.LetIn, error) {
-			a := limits.allows(at, may)
-			if room, err := limits.store.HasRoomFor(a); err != nil || !room {
+			waiting, err := limits.store.Waiting(access.AllForms())
+			if err != nil || len(waiting) == 0 {
 				return store.LetIn{}, err
 			}
 			defer limits.Coming(limits.now().Add(time.Minute))()
-			return limits.store.ReleaseWaiting(a)
+			return limits.store.ReleaseWaiting(limits.allows(at, may))
 		}()
 		if err != nil {
 			return n, err

@@ -545,15 +545,6 @@ type LetIn struct {
 	Months   []string // in which they are counted, each once
 }
 
-// HasRoomFor says whether ReleaseWaiting would let anything in. It takes no turn to write.
-func (s *Store) HasRoomFor(a Allowance) (bool, error) {
-	next, err := a.next(s.conn())
-	if err != nil {
-		return false, fmt.Errorf("room for what waits: %w", err)
-	}
-	return len(next) > 0, nil
-}
-
 // ReleaseWaiting lets in what waits, the oldest first, messages and sign-ups together, a
 // Piece at most: fewer is all that there is room for. Each counts in the month in which it
 // began to wait: so a new month alone frees none, and more room frees as many as there is
