@@ -202,6 +202,43 @@ func TestNoExtraIsStoppedWhileAPaymentIsMissing(t *testing.T) { // PAY-AC16, PAY
 	}
 }
 
+// TestNoExtraIsKeptWhileAPaymentIsMissing: "Keep it" on a page of before says why, whatever became of the extra. Once
+// the plan has ended no payment is missing, and none is said to be.
+func TestNoExtraIsKeptWhileAPaymentIsMissing(t *testing.T) { // PAY-AC16, PAY-R12, design E11, Q1
+	t.Parallel()
+	nothing := func(*counter, *visitor) {}
+	for what, one := range map[string]struct {
+		before, late func(c *counter, ada *visitor)
+	}{
+		"it has ended with its month": {nothing, nothing},
+		"it was kept already":         {func(c *counter, ada *visitor) { c.keepsExtra(ada, "Email") }, nothing},
+		"it still ends":               {func(c *counter, ada *visitor) { c.keepsExtra(ada, "Email") }, func(c *counter, _ *visitor) { c.notes("small") }},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			c := aCounter(t, utc(time.January, 22, 12, 0))
+			c.beginsToPay(stripetest.Good, "small", "mail")
+			ada := c.forYears(c.ada)
+			c.stops(ada, "Email")
+			path, form := ada.fills(plainly(ada.at("/plan")).rowOf(t, "Email"), keepsIt, nil)
+			one.before(c, ada)
+			c.paysNextWith(stripetest.Refused)
+			c.turnsTo(utc(time.February, 1, 12, 0))
+			one.late(c, ada)
+			was := c.saidThere()
+			press := func(when string) answer {
+				return plainly(must(t, ada.lands(c.notToStripe("design E11 "+when, ada.post(path, form))), http.StatusOK))
+			}
+			a := press("while it is missing")
+			c.is("design E11 Stripe has", c.saidThere(), was)
+			saidOnce(t, "Q1 to keep it", ada, a, nothingElse)
+
+			c.turnsTo(utc(time.February, 20, 12, 0))
+			press("after the plan has ended").saysNone(t, "PAY-AC28 to keep it after the plan has ended", nothingElse)
+		})
+	}
+}
+
 // TestAPaymentHasTheIconOfACard: in the notice of one that failed, and on the way to another card.
 func TestAPaymentHasTheIconOfACard(t *testing.T) { // PAY-AC26, PAY-AC24, plan.failed.notice, plan.billing.extra, Q3
 	t.Parallel()
