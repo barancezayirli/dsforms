@@ -641,7 +641,7 @@ func (h *TokensHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		// about a token that is already gone sends an operator looking for it.
 		h.tell(w, "success", "That token is already gone.")
 	default:
-		log.Printf("tokens: revoked %s for user %s", id, user.Username)
+		log.Printf("tokens: revoked %s for user %s", id, h.loggedUser(user))
 		h.tell(w, "success", done)
 	}
 	http.Redirect(w, r, h.Root+"/admin/tokens", http.StatusSeeOther)
@@ -669,7 +669,7 @@ func (h *TokensHandler) RevokeGrant(w http.ResponseWriter, r *http.Request) {
 	case !removed:
 		h.tell(w, "success", "That app is already disconnected.")
 	default:
-		log.Printf("tokens: disconnected grant %s for user %s", id, user.Username)
+		log.Printf("tokens: disconnected grant %s for user %s", id, h.loggedUser(user))
 		h.tell(w, "success", done)
 	}
 	http.Redirect(w, r, h.Root+"/admin/tokens", http.StatusSeeOther)
