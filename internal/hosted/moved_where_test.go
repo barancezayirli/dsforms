@@ -1,0 +1,258 @@
+package hosted_test
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
+)
+
+// To whom somebody at Stripe gave a subscription decides what comes of it, and of the organization that had
+// it (T31, S1 and S3), and each month that was charged too much is told of by itself (S2). What is expected
+// comes from PAY-R14, PAY-R16, PAY-AC3, PAY-AC32 and PAY-AC37, the design's E6, E18, E22 and E23, and what
+// was found of T31. The driver is in moved_away_test.go and turn_test.go.
+
+// givesIt gives a subscription to another organization at Stripe.
+func (s *shop) givesIt(subscription, organization string) {
+	s.t.Helper()
+	if got := s.stripe.Does("POST", "subscriptions/"+subscription, "metadata[organization]", organization); got["error"] != nil {
+		s.t.Fatalf("Stripe refuses to give it to another one: %v", got["error"])
+	}
+}
+
+// TestToWhomASecondSubscriptionWasMoved: it is noted to be ended for an organization that lives, and is
+// moved before that is done. A living one has it. For one that is deleted, or is being deleted, it is ended
+// within a night, and what was taken since the deletion goes back. Of one that nobody here knows nothing is
+// ended. Whoever runs the service is told once, and the first subscription stays.
+func TestToWhomASecondSubscriptionWasMoved(t *testing.T) { // PAY-R14, PAY-R16, PAY-AC3, PAY-AC32, PAY-AC37, design E6, E18, E23, T31 S1
+	t.Parallel()
+	const nobody = "zz-nobody-here"
+	for to, tc := range map[string]struct {
+		before      func(x ready) // to organization 1, before the second one is bought
+		id          string        // where it isn't organization 1
+		is, money   string
+		told        int
+		emailNames  string // "" is the subscription
+		livesWithIt bool
+	}{
+		"a living one": {is: "active", money: "1 taken, 0 back", livesWithIt: true},
+		"a deleted one": {before: func(x ready) {
+			x.must(x.r.deletes(1))
+			x.r.settled()
+			x.isLeaving(1, false)
+		}, is: "canceled", money: "1 taken, 1 back", told: 1},
+		"one that is being deleted": {before: func(x ready) {
+			_, own := x.buys(1, "small")
+			x.cancelsIt(own)
+			x.heard(x.r)
+			x.at(x.now().Add(time.Minute))                   // so that its month was paid before the deletion
+			waits := x.stripe.Breaks(noEnd, stripetest.Away) // the end of its own, so it is there still
+			x.must(x.r.deletes(1))
+			x.r.settled()
+			x.isLeaving(1, true)
+			waits() // and below the same is away again, before anything is asked
+		}, is: "canceled", money: "1 taken, 1 back", told: 1},
+		"one that nobody here knows": {id: nobody, is: "active", money: "1 taken, 0 back", told: 1, emailNames: nobody},
+	} {
+		for _, news := range []bool{true, false} { // or the night finds it
+			t.Run(fmt.Sprintf("%s, by news %v", to, news), func(t *testing.T) {
+				t.Parallel()
+				x := twoOf(t, stripetest.Good, "small")
+				first := x.subscription
+				if tc.before != nil {
+					tc.before(x)
+					x.at(x.now().Add(time.Minute))
+				}
+				mended := x.stripe.Breaks(noEnd, stripetest.Away)
+				x.customer, x.subscription = x.buys(0, "big")
+				x.heard(x.r)
+				x.isNoted("")
+				of := tc.id
+				if of == "" {
+					of = x.ids[1]
+				}
+				x.givesIt(x.subscription, of)
+				if news {
+					x.heard(x.r)
+				} else {
+					x.unheard()
+				}
+				mended()
+				x.r.catchesUp()
+				for _, when := range []string{"within a night", "nights later", "after another start"} {
+					x.sleeps(x.r)
+					x.r.minute()
+					x.is("T31 S1 "+when+" it is", x.status(x.subscription), tc.is)
+					x.is("T31 S1 "+when+" of what was paid for it there are", x.money(x.customer), tc.money)
+					x.is("T31 S1 "+when+" the first one is", x.status(first), "active")
+					x.is("T31 S1 "+when+" the first organization has", x.gets(0), onSmall)
+					if tc.livesWithIt {
+						x.is("T31 S1 "+when+" the other one has", x.gets(1), onBig)
+					}
+					if when == "within a night" {
+						continue // the email may take one more
+					}
+					said, names := x.hasWritten("T31 S1 "+when, tc.told), tc.emailNames
+					if names == "" {
+						names = x.subscription
+					}
+					if tc.told > 0 && !strings.Contains(said, names) {
+						t.Errorf("T31 S1 %s the email doesn't name %s:\n%s", when, names, said)
+					}
+					if tc.id == "" { // of one that nobody knows nothing says what becomes of the note
+						x.isNoted(when)
+					}
+					x.r.stops()
+					x.r = x.opens()
+				}
+			})
+		}
+	}
+}
+
+// isLeaving fails unless organization n is being deleted, or is gone.
+func (x ready) isLeaving(n int, leaving bool) {
+	x.t.Helper()
+	var rows int
+	if err := x.r.base.DB().QueryRow("SELECT count(*) FROM organizations WHERE id = ? AND leaving_at IS NOT NULL", x.ids[n]).Scan(&rows); err != nil || rows > 0 != leaving {
+		x.t.Fatalf("that it is being deleted is %v (%v), want %v, or this tests nothing", rows > 0, err, leaving)
+	}
+}
+
+// TestAnOrganizationWhoseSubscriptionWasMovedHasTheFirstPlan: a living one has it now. The next look finds
+// none of its own. Nothing is ended or given back, and whoever runs the service is told once.
+func TestAnOrganizationWhoseSubscriptionWasMovedHasTheFirstPlan(t *testing.T) { // PAY-R14, PAY-R16, PAY-AC3, PAY-AC30, design E23, T31 S3
+	t.Parallel()
+	for _, news := range []bool{true, false} { // or the night finds it
+		t.Run(fmt.Sprintf("by news %v", news), func(t *testing.T) {
+			t.Parallel()
+			x := twoOf(t, stripetest.Good, "small", "mail")
+			x.givesIt(x.subscription, x.ids[1])
+			if news {
+				x.heard(x.r)
+			} else {
+				x.unheard()
+			}
+			for _, when := range []string{"within a night", "nights later", "after another start"} {
+				x.sleeps(x.r)
+				x.r.minute()
+				x.isWithoutIt("T31 S3 " + when)
+				if when == "within a night" {
+					continue
+				}
+				said := x.hasWritten("T31 S3 "+when, 1)
+				if !strings.Contains(said, x.ids[0]) {
+					t.Errorf("T31 S3 %s the email doesn't name the organization that had it:\n%s", when, said)
+				}
+				if saysItEnded.MatchString(said) || saysItWentBack.MatchString(said) && !saysNoneDid.MatchString(said) {
+					t.Errorf("T31 S3 %s it goes on, and whoever runs the service reads that it ended or that money went back:\n%s", when, said)
+				}
+				x.r.stops()
+				x.r = x.opens()
+			}
+		})
+	}
+}
+
+// isWithoutIt fails unless organization 0 has the first plan, and organization 1 what goes on at Stripe.
+func (x ready) isWithoutIt(what string) {
+	x.t.Helper()
+	x.is(what+" the one that had it has", x.gets(0), onStart)
+	x.is(what+" the other one has", x.gets(1), hadAll)
+	x.is(what+" at Stripe it is", x.status(x.subscription), "active")
+	x.is(what+" the money is", x.money(x.customer), "1 taken, 0 back")
+}
+
+// TestAMoveThatStripeCanNotTellOfTakesNothing: the plan stays while the subscription can't be read, and
+// goes in the night after Stripe says whose it is.
+func TestAMoveThatStripeCanNotTellOfTakesNothing(t *testing.T) { // PAY-R14, PAY-R16, PAY-AC30, design E22, T31 S3
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		asked string
+		how   stripetest.Trouble
+	}{
+		"Stripe is away":                 {all, stripetest.Away},
+		"it can't be read for now":       {"GET /v1/subscriptions/*", stripetest.Away},
+		"Stripe refuses to have it read": {"GET /v1/subscriptions/*", stripetest.Refuses},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			x := twoOf(t, stripetest.Good, "small", "mail")
+			had := x.standing(0)
+			x.givesIt(x.subscription, x.ids[1])
+			mended := x.stripe.Breaks(tc.asked, tc.how)
+			x.hears(x.r)
+			x.r.catchesUp()
+			for range 3 {
+				x.sleeps(x.r)
+				x.r.minute()
+				x.is("T31 S3 while it can't be read it has", x.gets(0), hadAll)
+			}
+			if is := x.standing(0); is.Subscription != had.Subscription || is.State != had.State {
+				t.Errorf("T31 S3 nobody could say how it stands, and noted is %+v, want %+v", is, had)
+			}
+			mended()
+			for range 2 {
+				x.sleeps(x.r)
+				x.r.minute()
+			}
+			x.isWithoutIt("T31 S3 once it can be read")
+		})
+	}
+}
+
+var (
+	saysThePlanEnded = regexp.MustCompile(`(?i)plan (was|is|has) ended`)
+	saysTooMuch      = regexp.MustCompile(`(?i)charged[^.]*too (much|high)|too (much|high)[^.]*charged`)
+)
+
+// TestEachMonthThatWasChargedTooMuchIsToldOf where Stripe refuses to give the rest back: April and May were
+// charged for Big instead of Small. Whoever runs the service has both to do by hand. The plan goes on, and
+// nobody reads that it has ended.
+func TestEachMonthThatWasChargedTooMuchIsToldOf(t *testing.T) { // PAY-R16, PAY-AC3, PAY-AC29, design E28, T31 S2
+	t.Parallel()
+	x := paying(t, march.Add(day), stripetest.Good, "small")
+	x.changesTo(x.subscription, "big")
+	x.heard(x.r)
+	x.at(lateInMarch)
+	x.paysBack(x.customer, 0, 0)
+	x.stripe.Breaks("POST /v1/subscriptions/*", stripetest.Away) // so Big stays there
+	x.stripe.Breaks(backTo, stripetest.Refuses)
+	x.heard(x.r)
+	byHand := func() (all []string) {
+		for _, one := range x.written() {
+			if saysByHand.MatchString(one) {
+				all = append(all, one)
+			}
+		}
+		return all
+	}
+	for n, month := range []struct {
+		name     string
+		from, at time.Time
+	}{{"April", aprilBegins, aprilThe(10, 12, 0)}, {"May", mayBegins, mayBegins.AddDate(0, 0, 9)}} {
+		x.leapsTo(x.r, month.from.Add(12*time.Hour))
+		x.r.minute()
+		x.leapsTo(x.r, month.at)
+		x.sleeps(x.r)
+		if got, _ := x.paidFor(month.from, month.from.AddDate(0, 1, 0)); got != 3300 {
+			t.Fatalf("for %s %d is paid, want 3300 of which nothing went back, or this tests nothing", month.name, got)
+		}
+		x.r.stops()
+		x.r = x.opens()
+		x.sleeps(x.r)
+		all := byHand()
+		if len(all) != n+1 {
+			t.Errorf("T31 S2 in %s whoever runs the service has %d emails about what is to be done by hand, want %d:\n%s", month.name, len(all), n+1, strings.Join(x.written(), "\n---\n"))
+		}
+		for _, one := range all {
+			if saysThePlanEnded.MatchString(one) || !saysTooMuch.MatchString(one) || !saysItWentBack.MatchString(one) {
+				t.Errorf("T31 S2 the plan goes on and %s was charged too much, which couldn't be given back. It reads:\n%s", month.name, one)
+			}
+		}
+	}
+	x.is("T31 S2 it is", x.status(x.subscription), "active")
+}
