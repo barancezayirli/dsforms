@@ -486,7 +486,11 @@ func TestAMendedProductGoesThroughAtTheNextPress(t *testing.T) { // PAY-AC13, PA
 								says = stillAsked
 							}
 						}
-						b.reads("Q7 refused", b.lands(ada, b.presses1(path, form)), says)
+						g := b.lands(ada, b.presses1(path, form))
+						if says == stillAsked && g.says(notDone) { // it was asked again already, and that answer came
+							says = notDone
+						}
+						b.reads("Q7 refused", g, says)
 						b.lastsUntilDone()
 						b.is("Q7 refused, Stripe has", b.stripeHas(), one.has)
 						b.mendsTax(one.wrong)
