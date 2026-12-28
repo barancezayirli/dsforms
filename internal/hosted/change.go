@@ -582,9 +582,9 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 			return wrote, err
 		}
 	}
-	// What was paid last counts: the bigger plan may have been paid in another tab, or as this
-	// choice was refused. Then it is a purchase like any other, and not a choice that failed.
-	if refused && !turned && (change.Kind == service.ChangeLess || change.Kind == service.ChangeKeep) {
+	// What was paid last counts: the bigger plan may have been paid in another tab, as this choice
+	// was refused or noted. Then it is a purchase like any other, and not a choice that failed.
+	if (refused || wrote && waits) && !turned && (change.Kind == service.ChangeLess || change.Kind == service.ChangeKeep) {
 		now, err := b.o.Till.Subscription(ctx, sub.ID)
 		if err != nil {
 			return wrote, err
@@ -599,6 +599,9 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 			paid.Subscription = change.Subscription
 			if paid.After, err = b.carried(paid.Prices, change.Before, change.Held); err != nil {
 				return wrote, err
+			}
+			if !refused { // what was just noted is what the row knows, and gives way to it
+				paid.Before = want
 			}
 			if err := b.o.Main.KeepPaidChange(organization, paid); err != nil {
 				return wrote, err
