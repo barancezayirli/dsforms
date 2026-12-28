@@ -49,7 +49,7 @@ func eachPutBack(t *testing.T, do func(t *testing.T, b *box, back func(copied st
 func TestWhoLeftSinceTheCopyStaysOut(t *testing.T) { // ACT-R21, E54
 	t.Parallel()
 	eachPutBack(t, func(t *testing.T, b *box, back func(string)) {
-		b.has(ada, Hannah, ben, cem, "dan@x.example")
+		b.onTheList(ada, Hannah, ben, cem, "dan@x.example")
 		bens := b.keyOf(ben) // his email went out before the copy
 		b.leaves("dan@x.example")
 		copied := b.copied()
@@ -84,7 +84,7 @@ func TestWhoLeftSinceTheCopyStaysOut(t *testing.T) { // ACT-R21, E54
 func TestWhoLeftAndWasRemovedSinceTheCopyGetsNothing(t *testing.T) { // ACT-R21, E54, E55
 	t.Parallel()
 	eachPutBack(t, func(t *testing.T, b *box, back func(string)) {
-		b.has(ada, Hannah, ben)
+		b.onTheList(ada, Hannah, ben)
 		copied := b.copied()
 		b.leaves(Hannah)
 		people, err := b.ListEntriesPaged("w1", 9, 0)
@@ -120,7 +120,7 @@ func TestACopyIntoOtherData(t *testing.T) { // ACT-R21, E54
 		t.Run(how, func(t *testing.T) {
 			t.Parallel()
 			b, _ := inFile(t)
-			b.has(ada, Hannah, ben)
+			b.onTheList(ada, Hannah, ben)
 			adas, hannahs := b.keyOf(ada), b.leaves(Hannah)
 			copied := b.copied()
 			b.leaves(ben)
@@ -143,7 +143,7 @@ func TestACopyIntoOtherData(t *testing.T) { // ACT-R21, E54
 func TestACopyThatIsRefusedChangesNoLeaving(t *testing.T) { // ACT-R21
 	t.Parallel()
 	b, _ := inFile(t)
-	b.has(ada, ben)
+	b.onTheList(ada, ben)
 	copied := b.copied()
 	key := b.leaves(ada)
 	r, no := Restoring{Store: b.Store}, errors.New("no")

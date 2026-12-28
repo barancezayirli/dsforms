@@ -35,8 +35,8 @@ func (b *box) typedBy(email string, by JoinedBy) WaitlistEntry {
 		IP: visitor, CreatedAt: b.now, RawData: fmt.Sprintf(`{"name":"typed at %s"}`, b.now.Format("15:04")), By: by}
 }
 
-// has puts these on w1, in this order.
-func (b *box) has(emails ...string) {
+// onTheList puts these on w1, in this order.
+func (b *box) onTheList(emails ...string) {
 	b.t.Helper()
 	for i, email := range emails {
 		if j := b.signsUp(email); j != (Joined{Position: i + 1}) {
@@ -173,7 +173,7 @@ func TestWhoLeavesStaysInTheListAndGetsNothingMore(t *testing.T) { // ACT-AC42, 
 func TestLeavingTwiceIsLeavingOnce(t *testing.T) { // ACT-AC44, ACT-AC43
 	t.Parallel()
 	b := inMemoryBox(t)
-	b.has(ada, ben)
+	b.onTheList(ada, ben)
 	key := b.leaves(ada)
 	first := b.now
 	b.must(b.Leave("w1", key, b.later()))
@@ -188,7 +188,7 @@ func TestLeavingTwiceIsLeavingOnce(t *testing.T) { // ACT-AC44, ACT-AC43
 
 	// Two at the same moment, each from a program of its own.
 	c, path := inFile(t)
-	c.has(ada, ben)
+	c.onTheList(ada, ben)
 	key, at := c.keyOf(ada), c.later()
 	leave := func(s *Store) error { return s.Leave("w1", key, at) }
 	atOnce(c, path, leave, leave, leave, leave)
@@ -198,7 +198,7 @@ func TestLeavingTwiceIsLeavingOnce(t *testing.T) { // ACT-AC44, ACT-AC43
 func TestALinkIsMadeOnceAndForOnePerson(t *testing.T) { // ACT-R20, design §2
 	t.Parallel()
 	b, path := inFile(t)
-	b.has(ada, ben)
+	b.onTheList(ada, ben)
 	_, err := b.TakeEntry(WaitlistEntry{ID: "elsewhere", WaitlistID: "w2", Email: ada}, NoLimit())
 	b.must(err)
 
@@ -277,7 +277,7 @@ func wrongKeys(b *box, key string) map[string][2]string {
 func TestAWrongLinkLeavesNothing(t *testing.T) { // ACT-AC43, E40
 	t.Parallel()
 	b := inMemoryBox(t)
-	b.has(ada, ben, cem)
+	b.onTheList(ada, ben, cem)
 	_, err := b.TakeEntry(WaitlistEntry{ID: "elsewhere", WaitlistID: "w2", Email: ada}, NoLimit())
 	b.must(err)
 	key := b.keyOf(ada)
@@ -316,7 +316,7 @@ func TestAWrongLinkLeavesNothing(t *testing.T) { // ACT-AC43, E40
 // number 3.
 func bothSpellings(b *box) {
 	b.t.Helper()
-	b.has(Hannah, ben)
+	b.onTheList(Hannah, ben)
 	b.must2("INSERT INTO waitlist_entries (id, waitlist_id, email, data) VALUES ('second', 'w1', '" + inSmalls + "', '{}')")
 	b.want("the old list", b.onIt(), "1 "+Hannah+", 2 "+ben+", 3 "+inSmalls)
 }
@@ -356,7 +356,7 @@ func TestTwoSpellingsLeaveTogetherAndTheOlderComesBack(t *testing.T) { // ACT-R2
 	}
 	// Nothing but A to Z is folded.
 	b := inMemoryBox(t)
-	b.has("jürgen@x.example", "JÜRGEN@x.example")
+	b.onTheList("jürgen@x.example", "JÜRGEN@x.example")
 	b.leaves("jürgen@x.example")
 	b.want("ACT-R21 with a letter that is another one", b.getIt(), "JÜRGEN@x.example")
 }
@@ -445,7 +445,7 @@ func TestAConfirmationThatIsOwedGoesToNobodyWhoLeft(t *testing.T) { // ACT-AC45,
 	}
 	for _, claimed := range []bool{false, true} {
 		b := inMemoryBox(t)
-		b.has(ada)
+		b.onTheList(ada)
 		id := value(t, b.Store, "SELECT id FROM waitlist_entries")
 		b.must(b.OweConfirmation(id))
 		key := b.keyOf(ada)
@@ -498,7 +498,7 @@ func TestSigningUpAgainIsBackInTheOldPlace(t *testing.T) { // ACT-AC46, E39
 
 	// Two at the same moment: one of them is the one who is back, so one confirmation goes out.
 	c, path := inFile(t)
-	c.has(ada, ben)
+	c.onTheList(ada, ben)
 	c.leaves(ada)
 	c.later()
 	told := make([]Joined, 6)
@@ -525,7 +525,7 @@ func TestSigningUpAgainIsBackInTheOldPlace(t *testing.T) { // ACT-AC46, E39
 func TestJoiningAgainReachesNoSendingUnderWay(t *testing.T) { // ACT-AC46
 	t.Parallel()
 	b := inMemoryBox(t)
-	b.has(ada, ben)
+	b.onTheList(ada, ben)
 	_, err := b.BroadcastToWaitlist(Broadcast{ID: "going", WaitlistID: "w1"}, nil)
 	b.must(err)
 	key := b.leaves(ada)
@@ -552,7 +552,7 @@ func everyWord(b *box) string {
 func TestWhoLeftAndIsRemovedIsAddedByNoStep(t *testing.T) { // ACT-R21, E55, E24
 	t.Parallel()
 	b := inMemoryBox(t)
-	b.has(ada, Hannah, ben)
+	b.onTheList(ada, Hannah, ben)
 	key := b.leaves(Hannah)
 	removes := func(position int) {
 		t.Helper()
@@ -621,7 +621,7 @@ func TestBothSpellingsAreRemovedOneByOne(t *testing.T) { // ACT-R21, E55
 func TestAStepNeverBringsBackWhoLeft(t *testing.T) { // ACT-R21, E24, for T37
 	t.Parallel()
 	b, path := inFile(t)
-	b.has(ada, ben)
+	b.onTheList(ada, ben)
 	key := b.leaves(ada)
 	before := b.onIt()
 	for _, spelled := range []string{ada, "ADA@X.EXAMPLE"} {
