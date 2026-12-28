@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/barancezayirli/formward/internal/pay"
 	"github.com/barancezayirli/formward/internal/stripepay"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // The commands where plans are sold in Stripe (T20 of phase 3): "plan check" says at once what
@@ -278,5 +280,46 @@ func TestPlanCheckNamesAProductOfAnotherKind(t *testing.T) { // PAY-AC3, PAY-R1,
 			t.Setenv("HOSTED_DIR", filepath.Join(t.TempDir(), "new"))
 			works(t, "plan", "check")
 		})
+	}
+}
+
+// TestPlanCheckOnAFolderFromBeforePlansWereSold: nothing was sold there, so it says what it says without a
+// database, and leaves the folder as it was for the start that makes it new.
+func TestPlanCheckOnAFolderFromBeforePlansWereSold(t *testing.T) { // PAY-AC3, phase 3 N3
+	phase2, err := os.ReadFile(filepath.Join("..", "service", "testdata", "phase-2.sql")) // what phase 2 left
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := t.TempDir()
+	db, err := support.Open(filepath.Join(folder, "service.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	for _, one := range []string{"PRAGMA foreign_keys = OFF", string(phase2)} {
+		if _, err := db.Exec(one); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DB_PATH", "")
+	t.Setenv("SECRET_KEY", "")
+	s, id := sells(t)
+	t.Setenv("HOSTED_DIR", filepath.Join(t.TempDir(), "new"))
+	want := works(t, "plan", "check")
+	t.Setenv("HOSTED_DIR", folder)
+	before, asked := dirstate.Of(t, folder), len(s.Asked())
+	if out, errOut, code := run("plan", "check"); code != 0 || out != want {
+		t.Errorf("PAY-AC3 on a folder from before it ends with %d and says %q, %q, want %q", code, out, errOut, want)
+	}
+	asksOnly(t, s, asked)
+	s.Does("POST", "products/"+id["small"], "metadata[forms]", "1,000")
+	if out, errOut, code := run("plan", "check"); code != 1 || !strings.Contains(errOut, "Error in Stripe: ") || !strings.Contains(errOut, "1,000") {
+		t.Errorf("PAY-AC3 with a mistake it ends with %d and says %q, %q, want 1 and the mistake", code, out, errOut)
+	}
+	if after := dirstate.Of(t, folder); after != before {
+		t.Errorf("PAY-AC3 a check has changed the folder:\n%s\nwas\n%s", after, before)
 	}
 }
