@@ -1,0 +1,158 @@
+
+[1] the program is stopped after Stripe made the customer, before the answer arrived (kill -9): stopped=True; the browser had: 'chromewebdata'
+
+[2] the program is stopped before the request for the payment page reaches Stripe (kill -9): stopped=True; the browser had: 'chromewebdata'
+
+[3] the program is stopped after Stripe made the payment page, before the answer arrived (kill -9): stopped=True; the browser had: 'chromewebdata'
+
+Started again, pressed again, led to: checkout.stripe.com
+customers at Stripe for this organization: 1
+payment pages: [('open', 'unpaid')]
+
+[4] the program is stopped while the payment page is open; the card is then paid at Stripe
+browser after paying: chrome-error://chromewebdata/
+at Stripe: subscriptions at Stripe: 1
+  status=active cancel_at_period_end=False cancel_at=None schedule=no items=[(1100, '2027-01-01 10:00:00')]
+invoices (the newest first): [('subscription_create', 144, 'paid')]
+payment pages: [('complete', 'paid')]
+balance: 0
+
+[5] the program is stopped on the way back, before it could ask Stripe for the subscription (kill -9): stopped=True; the browser had: 'came back'
+
+[6] the program is stopped after Stripe answered about the invoices, before anything was written (kill -9): stopped=True; the browser had: 'came back'
+
+Started again, the owner opens the address they come back to:
+Plan
+⁨Foxtrot⁩ is on the Guide second (made up) plan.
+Next payment on January 1, 2027.
+What you use
+Submissions this month
+0 of 170
+Counts start again on January 1.
+Forms
+0 of 13
+Users
+1 of 12, you
+Emails this month
+0 of 40
+Extras
+Added to any plan.
+subscriptions at Stripe: 1
+  status=active cancel_at_period_end=False cancel_at=None schedule=no items=[(1100, '2027-01-01 10:00:00')]
+invoices (the newest first): [('subscription_create', 144, 'paid')]
+payment pages: [('complete', 'paid')]
+balance: 0
+customers at Stripe: 1
+
+[7] fay: the program is stopped before the change of plan reaches Stripe (kill -9): stopped=True
+at Stripe then: subscriptions at Stripe: 1
+  status=active cancel_at_period_end=False cancel_at=None schedule=no items=[(1100, '2027-01-01 10:00:00')]
+invoices (the newest first): [('subscription_create', 144, 'paid')]
+payment pages: [('complete', 'paid')]
+balance: 0
+started again; after 185 s the plan is still the old one at Stripe and nothing was taken (the change had never reached Stripe, and it is not made later)
+Plan
+⁨Foxtrot⁩ is on the Guide second (made up) plan.
+Next payment on January 1, 2027.
+What you use
+Submissions this month
+0 of 170
+Counts start again on January 1.
+Forms
+0 of 13
+Users
+1 of 12, you
+Emails this month
+0 of 40
+Extras
+Added to any plan. Add or stop one at any time.
+Guide extra (made up)
+Emails about new me
+subscriptions at Stripe: 1
+  status=active cancel_at_period_end=False cancel_at=None schedule=no items=[(1100, '2027-01-01 10:00:00')]
+invoices (the newest first): [('subscription_create', 144, 'paid')]
+payment pages: [('complete', 'paid')]
+balance: 0
+
+[8] eve: the program is stopped after Stripe made the change and took the money, before the answer arrived (kill -9): stopped=True
+at Stripe then: subscriptions at Stripe: 1
+  status=active cancel_at_period_end=False cancel_at=None schedule=no items=[(3900, '2027-01-01 10:00:00')]
+invoices (the newest first): [('subscription_update', 365, 'paid'), ('subscription_create', 144, 'paid')]
+payment pages: [('complete', 'paid')]
+balance: 0
+started again; as chosen at Stripe after 0 s
+Plan
+⁨Echo⁩ is on the Guide third (made up) plan.
+Next payment on January 1, 2027.
+What you use
+Submissions this month
+1 of 900
+Counts start again on January 1.
+Forms
+1 of 31
+Users
+1 of 30, you
+Emails this month
+0 of 80
+Extras
+Added to any plan. Add or stop one at any time.
+Guide extra (made up)
+Emails about new messag
+subscriptions at Stripe: 1
+  status=active cancel_at_period_end=False cancel_at=None schedule=no items=[(3900, '2027-01-01 10:00:00')]
+invoices (the newest first): [('subscription_update', 365, 'paid'), ('subscription_create', 144, 'paid')]
+payment pages: [('complete', 'paid')]
+balance: 0
+
+[10] eve: the program is stopped after the smaller plan was noted, before the answer arrived (kill -9): stopped=True
+at Stripe then: subscriptions at Stripe: 1
+  status=active cancel_at_period_end=False cancel_at=None schedule=yes items=[(3900, '2027-01-01 10:00:00')]
+invoices (the newest first): [('subscription_update', 365, 'paid'), ('subscription_create', 144, 'paid')]
+payment pages: [('complete', 'paid')]
+balance: 0
+started again; as chosen at Stripe after 0 s
+Plan
+⁨Echo⁩ is on the Guide third (made up) plan.
+Next payment on January 1, 2027.
+Until December 31 you keep the Guide third (made up) plan. From January 1 it is the Guide second (made up) plan.
+Keep my plan
+What you use
+Submissions this month
+1 of 900
+Counts start again on January 1.
+Forms
+1 of 31
+Users
+1 of 30, you
+subscriptions at Stripe: 1
+  status=active cancel_at_period_end=False cancel_at=None schedule=yes items=[(3900, '2027-01-01 10:00:00')]
+invoices (the newest first): [('subscription_update', 365, 'paid'), ('subscription_create', 144, 'paid')]
+payment pages: [('complete', 'paid')]
+balance: 0
+
+[9] dee: the program is stopped between the two requests that note a smaller plan (after the first) (kill -9): stopped=True
+at Stripe then: subscriptions at Stripe: 1
+  status=active cancel_at_period_end=False cancel_at=None schedule=yes items=[(3900, '2027-01-01 10:00:00'), (700, '2027-01-01 10:00:00')]
+invoices (the newest first): [('subscription_update', 366, 'paid'), ('subscription_update', 366, 'void'), ('subscription_create', 144, 'paid')]
+payment pages: [('complete', 'paid')]
+balance: 0
+started again; as chosen at Stripe after 0 s
+Plan
+⁨Dockside⁩ is on the Guide third (made up) plan.
+Next payment on January 1, 2027.
+Until December 31 you keep the Guide third (made up) plan. From January 1 it is the Guide second (made up) plan.
+Keep my plan
+What you use
+Submissions this month
+0 of 900
+Counts start again on January 1.
+Forms
+0 of 31
+Users
+1 of 30,
+subscriptions at Stripe: 1
+  status=active cancel_at_period_end=False cancel_at=None schedule=yes items=[(3900, '2027-01-01 10:00:00'), (700, '2027-01-01 10:00:00')]
+invoices (the newest first): [('subscription_update', 366, 'paid'), ('subscription_update', 366, 'void'), ('subscription_create', 144, 'paid')]
+payment pages: [('complete', 'paid')]
+balance: 0
+Phases of the schedule at Stripe afterwards: [('2026-12-28 08:41:29', [3900, 700]), ('2027-01-01 10:00:00', [1100, 700])]; end behaviour release

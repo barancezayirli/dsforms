@@ -1,0 +1,5 @@
+admin pat, /admin: no notice
+admin pat, /admin/forms: no notice
+admin pat, /admin/plan: no notice
+admin pat, /admin/plan/fix -> 403
+admin pat, /admin/plan/payment -> 403

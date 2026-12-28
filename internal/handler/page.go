@@ -15,6 +15,7 @@ import (
 	"github.com/barancezayirli/formward/internal/auth"
 	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/flash"
+	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
@@ -588,7 +589,7 @@ func (b *Base) loggedUser(u access.User) string {
 	if b.Hosted {
 		return u.ID
 	}
-	return u.Username
+	return logline.Name(u.Username)
 }
 
 // Addresses says which forms and waitlists of a page answer under their public address. On

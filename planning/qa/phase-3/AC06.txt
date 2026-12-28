@@ -1,0 +1,62 @@
+plan.pay.first as text:
+/o/cdca7fa4-4b5f-4cfb-b02c-cc72b9ed98c7/admin/plan/choose/prod_…
+Upgrade to the Guide second (made up) plan
+Plan
+Guide second (made up)
+Every month
+$11.00, tax included
+Today
+$1.44, for the days left this month
+Next payment
+January 1, 2027
+Guide extra (made up), 430 a month
+Emails about new messages, and emails to your waitlists. $7.00 a month, $0.92 today.
+You type your card on the page of Stripe, our payment service, which may show the sum in your own currency. The receipt comes from Link, a part of Stripe, which sells Formward for us.
+Go on to payment
+Cancel
+
+plan.pay.change as text:
+/o/cdca7fa4-4b5f-4cfb-b02c-cc72b9ed98c7/admin/plan/choose/prod_…
+Upgrade to the Guide third (made up) plan
+Plan
+Guide third (made up)
+Every month
+$39.00, tax included
+Today
+$3.67, for the days left this month
+Next payment
+January 1, 2027
+Card
+Visa ending in 4242
+Upgrade and pay $3.67
+Cancel
+
+plan.choose.unfit as text:
+/o/cdca7fa4-4b5f-4cfb-b02c-cc72b9ed98c7/admin/plan/choose/prod_…
+Go down to the Guide first (made up) plan
+This does not fit in the Guide first (made up) plan yet.
+4 forms, Guide first (made up) has 3
+Delete 1 form. Export their messages first if you need them.
+Open forms
+4 users, Guide first (made up) has 2
+Remove 2 people.
+Open members
+Go down on January 1
+Keep my plan
+
+plan.pay.down as text:
+/o/cdca7fa4-4b5f-4cfb-b02c-cc72b9ed98c7/admin/plan/choose/prod_…
+Go down to the Guide second (made up) plan
+Now
+Guide third (made up), until December 31
+From January 1
+Guide second (made up), $11.00 every month, tax included
+Fewer submissions
+170 submissions a month instead of 900.
+Spam is held for less long
+Held for 19 days instead of 29.
+Fewer emails
+40 emails a month instead of 80.
+Nothing is paid today, and nothing is deleted.
+Go down on January 1
+Keep my plan

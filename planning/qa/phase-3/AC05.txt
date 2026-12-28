@@ -1,0 +1,73 @@
+Hosted, started without STRIPE_KEY and STRIPE_WEBHOOK_SECRET on an empty folder; first plan set by command (made up: forms=1 users=1 messages=2). Three messages posted, so the plan is over.
+address, answer, any of See plans / payment address / Stripe / a price found in the page:
+/admin 200 
+/admin/forms 200 
+/admin/forms/new 200 
+/admin/members 200 
+/admin/members/invite 200 
+/admin/organization 200 
+/admin/organization/data 200 
+/admin/plan 200 
+/admin/tokens 200 
+/admin/waitlists 200 
+/admin/quarantine 200 
+/admin/account 200 
+/admin/plan/choose 404
+/admin/plan/payment 404
+/admin/plan/fix 404
+/admin/plan/extras/x 404
+/admin/plan/choose/start 404
+POST /stripe/news 404
+--- /admin/forms/new
+New form
+You use 1 of 1 form
+The forms you have keep working.
+Ask us for more
+--- /admin/members/invite
+Invite someone
+They get an email with a link that works for 7 days.
+You use 1 of 1 user
+No place is free for another one. The people you have keep their place.
+Ask us for more
+--- /admin/plan
+Plan
+⁨Gadgets⁩ is on the Start plan.
+1 message waits
+⁨Gadgets⁩ used its 2 submissions of December. The message moves to the inbox when there is more room. It is deleted on January 28.
+Ask us for more
+What you use
+Submissions this month
+2 of 2
+Counts start again on January 1.
+Forms
+1 of 1
+Users
+1 of 1, you
+Start
+1 form
+: included
+1 user
+: included
+2 submissions a month
+: included
+0 emails a month
+: not included
+Agents
+: not included
+Ask us for more
+
+Log lines naming Stripe or a plan: []
+Emails to gil: ['Verify your email', '1 message is waiting for you']
+Formward
+
+1 message is waiting for you
+
+“⁨Gadgets⁩” reached 2 submissions this month. We keep each new one for a month, and the first goes on January 28.
+
+Ask us for more: mailto:runner@example.com?subject=Gadgets
+
+Formward, a home for your website's forms.
+
+
+The specs of phase 2 that use the hosted service (accounts, agents, every-service-page, hosted, limits, no-script, notify,
+organizations, pages, plan, roles, service-ways), run on this commit: 256 passed (10.3 minutes).

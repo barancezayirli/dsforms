@@ -1,0 +1,11 @@
+AC36: Kilo pays for the Team plan and Email
+/o/a74e8e5d-7812-4017-a217-f6918533e1f2/admin/organization/delete
+
+Cancel the plan first
+Kilo has a paid plan until January 31. Cancel it, then you can delete the organization at any time.
+Open payment
+Close
+Kilo
+You are the owner.
+General
+Data

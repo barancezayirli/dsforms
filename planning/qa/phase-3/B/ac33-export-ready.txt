@@ -1,0 +1,15 @@
+/o/4aff16b6-a237-4466-a920-166789f7b866/admin/organization/data
+
+Acme
+You are an owner.
+General
+Data
+Export everything
+Every form, message, waitlist and rule, as files a spreadsheet can open.
+acme-2027-01-12.zip
+4.5 KB, until January 19
+Prepare a new one
+Download
+Delete the organization
+Its forms, messages, waitlists and members go with it.
+Delete organization

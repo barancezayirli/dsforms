@@ -1,0 +1,121 @@
+Clock of the service and of Stripe: 2027-01-12T12:00:02.194Z. Acme pays for Large. Invoices: subscription_create 616773 paid
+After "Go down":
+Plan
+⁨Acme⁩ is on the Large plan.
+Next payment on February 1, 2027.
+Until January 31 you keep the Large plan. From February 1 it is the Middle plan.
+Keep my plan
+What you use
+Submissions this month
+0 of 100,000
+Counts start again on February 1.
+Forms
+1 of 100
+Users
+1 of 50, you
+Emails this month
+0 of 5,000
+Extras
+Added to any plan. Add or stop one at any time.
+Email
+Emails about new messages, and emails to your waitlists. 5,000 emails for $2,400.00 a month.
+Add
+Large
+100 forms
+: included
+50 users
+: included
+100,000
+Invoices: subscription_create 616773 paid
+
+2027-01-31T23:50:00.374Z (ten minutes before the month turns):
+Plan
+⁨Acme⁩ is on the Large plan.
+Next payment on February 1, 2027.
+Until January 31 you keep the Large plan. From February 1 it is the Middle plan.
+Keep my plan
+What you use
+Submissions this month
+0 of 100,000
+Counts start again on February 1.
+Forms
+1 of 100
+Users
+1 of 50, you
+Emails this month
+0 of 5,000
+Extras
+Added to any plan. Add or stop one at any time.
+Email
+Emails about new messages, and emails to your waitlists. 5,000 emails for $2,400.00 a month.
+Add
+Large
+100 forms
+: included
+50 users
+: included
+100,000
+
+2027-02-01T00:05:00.407Z:
+Plan
+⁨Acme⁩ is on the Middle plan.
+Next payment on February 1, 2027.
+What you use
+Submissions this month
+0 of 10,000
+Counts start again on March 1.
+Forms
+1 of 20
+Users
+1 of 10, you
+Extras
+Added to any plan. Add or stop one at any time.
+Email
+Emails about new messages, and emails to your waitlists. 5,000 emails for $2,400.00 a month.
+Add
+Middle
+20 forms
+: included
+10 users
+: included
+10,000 submissions a month
+: included
+0 emails a month
+: not included
+Agents
+: included
+Change plan
+Payment and invoices
+Invoices: subscription_create 616773 paid
+
+2027-02-01T11:00:00.484Z (Stripe has charged the new month):
+Plan
+⁨Acme⁩ is on the Middle plan.
+Next payment on March 1, 2027.
+What you use
+Submissions this month
+0 of 10,000
+Counts start again on March 1.
+Forms
+1 of 20
+Users
+1 of 10, you
+Extras
+Added to any plan. Add or stop one at any time.
+Email
+Emails about new messages, and emails to your waitlists. 5,000 emails for $2,400.00 a month.
+Add
+Middle
+20 forms
+: included
+10 users
+: included
+10,000 submissions a month
+: included
+0 emails a month
+: not included
+Agents
+: included
+Change plan
+Payment and invoices
+Invoices, newest first: subscription_cycle 480000 paid,subscription_create 616773 paid; balance of the customer: 0

@@ -1,0 +1,67 @@
+On Stripe's page the link back was pressed, nothing typed.
+/o/cdca7fa4-4b5f-4cfb-b02c-cc72b9ed98c7/admin/plan/choose?left=1
+Choose a plan
+Change it at any time.
+Nothing was paid, and nothing changed.
+Guide first (made up)
+your plan
+$0
+a month
+3 forms
+: included
+2 users
+: included
+70 submissions a month
+: included
+0 emails a month
+: not included
+Agents
+: not included
+Your plan
+Guide second (made up)
+$11.00
+a month
+13 forms
+: included
+12 users
+: included
+170 submissions a month
+: included
+40 emails a month
+: included
+Agents
+: included
+Upgrade
+Guide third (made up)
+$39.00
+a month
+31 forms
+: included
+30 users
+: included
+900 submissions a month
+: included
+80 emails a month
+: included
+Agents
+: included
+Upgrade
+QA-A plan (made up)
+$23.00
+a month
+7 forms
+: included
+6 users
+: included
+111 submissions a month
+: included
+25 emails a month
+: included
+Agents
+: not included
+Upgrade
+Extras
+Added to any plan.
+Guide extra (made up)
+Emails about new messages, and emails to your waitlists. 430 emails for $7.00 a month.
+Add

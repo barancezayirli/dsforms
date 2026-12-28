@@ -1,0 +1,109 @@
+--- as adm@example.com
+GET /admin/plan/choose -> 403 This page is for owners
+GET /admin/plan/choose/prod_… -> 403 This page is for owners
+GET /admin/plan/choose/prod_… -> 403 This page is for owners
+GET /admin/plan/extras/prod_… -> 403 This page is for owners
+GET /admin/plan/payment -> 403 This page is for owners
+GET /admin/plan/invoices/{invoice} -> 403 This page is for owners
+GET /admin/plan/fix -> 403 This page is for owners
+POST /admin/plan/choose/prod_… -> 0 redirect 
+POST /admin/plan/choose/prod_…/card -> 0 redirect 
+POST /admin/plan/keep -> 0 redirect 
+POST /admin/plan/extras/prod_… -> 0 redirect 
+POST /admin/plan/extras/prod_…/card -> 0 redirect 
+POST /admin/plan/extras/prod_…/stop -> 0 redirect 
+POST /admin/plan/extras/prod_…/keep -> 0 redirect 
+POST /admin/plan/card -> 0 redirect 
+POST /admin/plan/receipts -> 0 redirect 
+POST /admin/plan/cancel -> 0 redirect 
+POST /admin/plan/fix -> 0 redirect 
+POST /admin/plan/fix/card -> 0 redirect 
+GET /admin/nothing-here -> 404 Page not found
+GET /admin/plan/nothing-here -> 403 This page is for owners
+--- as mem@example.com
+GET /admin/plan/choose -> 403 This page is for owners
+GET /admin/plan/choose/prod_… -> 403 This page is for owners
+GET /admin/plan/choose/prod_… -> 403 This page is for owners
+GET /admin/plan/extras/prod_… -> 403 This page is for owners
+GET /admin/plan/payment -> 403 This page is for owners
+GET /admin/plan/invoices/{invoice} -> 403 This page is for owners
+GET /admin/plan/fix -> 403 This page is for owners
+POST /admin/plan/choose/prod_… -> 0 redirect 
+POST /admin/plan/choose/prod_…/card -> 0 redirect 
+POST /admin/plan/keep -> 0 redirect 
+POST /admin/plan/extras/prod_… -> 0 redirect 
+POST /admin/plan/extras/prod_…/card -> 0 redirect 
+POST /admin/plan/extras/prod_…/stop -> 0 redirect 
+POST /admin/plan/extras/prod_…/keep -> 0 redirect 
+POST /admin/plan/card -> 0 redirect 
+POST /admin/plan/receipts -> 0 redirect 
+POST /admin/plan/cancel -> 0 redirect 
+POST /admin/plan/fix -> 0 redirect 
+POST /admin/plan/fix/card -> 0 redirect 
+GET /admin/nothing-here -> 404 Page not found
+GET /admin/plan/nothing-here -> 403 This page is for owners
+--- as ben@example.com (owner of another organization)
+GET /admin/plan/choose -> 404 Page not found
+GET /admin/plan/choose/prod_… -> 404 Page not found
+GET /admin/plan/choose/prod_… -> 404 Page not found
+GET /admin/plan/extras/prod_… -> 404 Page not found
+GET /admin/plan/payment -> 404 Page not found
+GET /admin/plan/invoices/{invoice} -> 404 Page not found
+GET /admin/plan/fix -> 404 Page not found
+POST /admin/plan/choose/prod_… -> 404 Page not found
+POST /admin/plan/choose/prod_…/card -> 404 Page not found
+POST /admin/plan/keep -> 404 Page not found
+POST /admin/plan/extras/prod_… -> 404 Page not found
+POST /admin/plan/extras/prod_…/card -> 404 Page not found
+POST /admin/plan/extras/prod_…/stop -> 404 Page not found
+POST /admin/plan/extras/prod_…/keep -> 404 Page not found
+POST /admin/plan/card -> 404 Page not found
+POST /admin/plan/receipts -> 404 Page not found
+POST /admin/plan/cancel -> 404 Page not found
+POST /admin/plan/fix -> 404 Page not found
+POST /admin/plan/fix/card -> 404 Page not found
+GET /admin/nothing-here -> 404 Page not found
+GET /admin/plan/nothing-here -> 404 Page not found
+
+Stripe, the subscription row, payment pages and noted changes the same before and after: True
+
+/admin/plan as adm:
+Plan
+⁨Acme⁩ is on the Guide third (made up) plan.
+What you use
+Submissions this month
+72 of 900
+Counts start again on January 1.
+Forms
+4 of 31
+Users
+4 of 30
+Emails this month
+2 of 80
+Guide third (made up)
+31 forms
+: included
+30 users
+: included
+900 submissions a month
+: included
+80 emails a month
+: included
+Agents
+: included
+ada@example.com and two@example.com, the owners, can change the plan.
+
+/admin/plan as mem:
+This page is for owners and admins
+You are a member of ⁨Acme⁩: you read messages and mark them. ada@example.com, two@example.com and adm@example.com can change your role.
+Back to Home
+
+Where the refused posts lead:
+adm POST /admin/plan/choose/prod_… -> 303 /o/{Acme}/admin -> then 200 Good morning, adm@ | class="notice notice-info" data-once="yes" role="status" tabindex="-1" autofocus> Nothing was changed. You are an admin of ⁨Acme⁩ now, and only owners do that. <h1 dir="auto" title="Good morning, adm@
+adm POST /admin/plan/cancel -> 303 /o/{Acme}/admin -> then 200 Good morning, adm@ | class="notice notice-info" data-once="yes" role="status" tabindex="-1" autofocus> Nothing was changed. You are an admin of ⁨Acme⁩ now, and only owners do that. <h1 dir="auto" title="Good morning, adm@
+adm POST /admin/plan/receipts -> 303 /o/{Acme}/admin -> then 200 Good morning, adm@ | class="notice notice-info" data-once="yes" role="status" tabindex="-1" autofocus> Nothing was changed. You are an admin of ⁨Acme⁩ now, and only owners do that. <h1 dir="auto" title="Good morning, adm@
+adm POST /admin/nothing-here -> 404  -> then 404 Page not found |
+mem POST /admin/plan/choose/prod_… -> 303 /o/{Acme}/admin -> then 200 Good morning, mem@ | class="notice notice-info" data-once="yes" role="status" tabindex="-1" autofocus> Nothing was changed. You are a member of ⁨Acme⁩ now, and only owners do that. <h1 dir="auto" title="Good morning, mem@
+mem POST /admin/plan/cancel -> 303 /o/{Acme}/admin -> then 200 Good morning, mem@ | class="notice notice-info" data-once="yes" role="status" tabindex="-1" autofocus> Nothing was changed. You are a member of ⁨Acme⁩ now, and only owners do that. <h1 dir="auto" title="Good morning, mem@
+mem POST /admin/plan/receipts -> 303 /o/{Acme}/admin -> then 200 Good morning, mem@ | class="notice notice-info" data-once="yes" role="status" tabindex="-1" autofocus> Nothing was changed. You are a member of ⁨Acme⁩ now, and only owners do that. <h1 dir="auto" title="Good morning, mem@
+mem POST /admin/nothing-here -> 404  -> then 404 Page not found |

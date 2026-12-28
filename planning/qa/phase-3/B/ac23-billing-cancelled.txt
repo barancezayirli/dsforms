@@ -1,0 +1,25 @@
+AC23/AC25: after Cancel
+/o/c8b4255a-fab4-48b7-84b6-db200439ff39/admin/plan/payment
+
+Payment and invoices
+Team plan until January 31, 2027.
+Your plan ends on January 31. After that ⁨Cargo⁩ is on Small, and nothing is deleted.
+Keep the plan
+Invoices
+Date	Amount	
+State
+	
+File
+January 12, 2027	$4.50	paid	
+PDF
+January 12, 2027	$7.07	paid	
+PDF
+Payment
+Card
+Visa ending in 4242
+Next payment
+None
+Receipts to
+eve@example.com
+Change on the payment page
+To pay with another card, choose it there for the plan and save.
