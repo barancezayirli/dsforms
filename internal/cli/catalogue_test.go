@@ -113,6 +113,40 @@ func TestPlanCheckNamesEveryMistake(t *testing.T) { // PAY-AC3, design E13
 	asksOnly(t, s, asked)
 }
 
+// TestPlanCheckNamesWhatHasNoTaxCode: Stripe opens no payment page for it. A plan that costs nothing needs none.
+func TestPlanCheckNamesWhatHasNoTaxCode(t *testing.T) { // PAY-AC3, design E13, Q7
+	newHosted(t)
+	s, id := sells(t)
+	if had, is := s.Does("GET", "products/"+id["start"])["tax_code"]; had != nil || !is {
+		t.Fatalf("the plan that costs nothing has the tax code %v, so this tests nothing of it", had)
+	}
+	works(t, "plan", "check")
+	s.NeverTaxed(id["small"])
+	s.NeverTaxed(id["mail"])
+	asked := len(s.Asked())
+	out, errOut, code := run("plan", "check")
+	if code != 1 {
+		t.Errorf("Q7 with two that have no tax code it ends with %d, want 1", code)
+	}
+	for name, want := range map[string]int{"Small": 1, "Email": 1, "Start": 0, "Big": 0} {
+		got := 0
+		for line := range strings.Lines(errOut) {
+			if strings.Contains(line, name) && strings.Contains(line, "tax code") {
+				got++
+			}
+		}
+		if got != want {
+			t.Errorf("Q7 %d lines name %s and its tax code, want %d:\n%s", got, name, want, out+errOut)
+		}
+	}
+	noSecret(t, "plan check", out+errOut)
+	asksOnly(t, s, asked)
+	for _, short := range []string{"small", "mail"} {
+		s.Does("POST", "products/"+id[short], "tax_code", stripetest.Taxed)
+	}
+	works(t, "plan", "check")
+}
+
 // TestPlanCheckWithoutAnAnswer: that Stripe doesn't answer is said as that, and as no mistake of
 // whoever set it up.
 func TestPlanCheckWithoutAnAnswer(t *testing.T) { // PAY-AC3, PAY-R16

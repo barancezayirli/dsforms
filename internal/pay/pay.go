@@ -120,6 +120,7 @@ type Product struct {
 	Settings map[string]string
 	TaxCode  string  // Stripe's id of it, "" for none
 	Prices   []Price // those that are on sale
+	TaxCode  string  // what it is to Stripe's tax, "" where nobody said so
 }
 
 // Price is what a product costs for each Count of Every ("month").

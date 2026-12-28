@@ -183,6 +183,25 @@ async function iconOutOfPlace(page: Page) {
   return wrong;
 }
 
+/** The pages under Plan, by their addresses: those of the plan, and what asks before something of it ends. */
+const underPlan = (page: Page) => /\/admin\/plan(\/|$)/.test(new URL(page.url()).pathname);
+
+/**
+ * How the top bar of a page under Plan differs from the drawings, which all have "System" and "Plan" there (batch-2 and
+ * batch-8, `D` in planning/design/sketch/gen/b2.py): it says where one is, and the heading what the page is. The tab of
+ * the browser is named by the heading. (Q5 of the QA of phase 3.)
+ */
+async function notWhereItIs(page: Page) {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const text = async (what: string) => withoutMarks((await page.locator(what).first().textContent({ timeout: 5_000 }))!).replace(/\s+/g, ' ').trim();
+  const [heading, tab] = [await text('main h1'), withoutMarks(await page.title())];
+  const bar = [await text('.header .crumb'), await text('.header .crumb-title')].join(' / ');
+  return [
+    ...(bar === 'System / Plan' ? [] : [`the top bar of "${heading}" says "${bar}", and is drawn as "System / Plan"`]),
+    ...(tab === `${heading} — Formward` ? [] : [`the tab of "${heading}" is named "${tab}"`]),
+  ];
+}
+
 /** Opens a state on a service of its own, looks at it, and says what it had. */
 async function visit(browser: Browser, state: ServiceState, allowStatus: (status: number) => void) {
   const mail = await keptMail();
@@ -207,6 +226,7 @@ async function visit(browser: Browser, state: ServiceState, allowStatus: (status
     });
     found.push(...(unfilled ?? []).map((one) => `for a password manager: ${one}`));
     if (state.template === 'account_state.html' || state.template === 'invite.html') found.push(...(await iconOutOfPlace(page)));
+    if (underPlan(page)) found.push(...(await notWhereItIs(page)));
   } catch (e) {
     found = [`it was not looked at to the end: ${(e as Error).message}`];
   }

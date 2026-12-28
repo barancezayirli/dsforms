@@ -30,6 +30,9 @@ func monthly(product string, cents int64) pay.Price {
 // product is one that is on sale, with settings as "forms=3 users=2".
 func product(id, name string, cents int64, settings string) pay.Product {
 	p := pay.Product{ID: id, Name: name, OnSale: true, Settings: map[string]string{}, Prices: []pay.Price{monthly(id, cents)}}
+	if cents > 0 { // nobody ever pays for one that costs nothing
+		p.TaxCode = "txcd_madeup"
+	}
 	for _, one := range strings.Fields(settings) {
 		name, value, _ := strings.Cut(one, "=")
 		p.Settings[name] = value
@@ -285,6 +288,35 @@ func TestAWrongPriceNamesThePlan(t *testing.T) { // PAY-AC3, design §2
 	s.read(t) // the smallest there is
 }
 
+// TestWhatIsPaidForNeedsATaxCode: without one Stripe sells it to nobody, so it is a mistake like the others, which
+// says what to set. A plan that costs nothing needs none, and what is sold no more is no mistake.
+func TestWhatIsPaidForNeedsATaxCode(t *testing.T) { // PAY-AC3, PAY-R2, design E13, Q7
+	t.Parallel()
+	for _, id := range []string{"small", "mail"} {
+		for what, code := range map[string]string{"none": "", "a blank": " "} {
+			s := newShop()
+			s[id].TaxCode = code
+			got := refused(t, "Q7 "+id+" with "+what, s.list())
+			if len(got) != 1 || got[0].Product != id || got[0].Name != s[id].Name || got[0].Setting != "tax code" || got[0].Why == "" {
+				t.Errorf("Q7 %s with %s is %+v, want one mistake that names it and its tax code", id, what, got)
+				continue
+			}
+			if said := got[0].String(); !strings.Contains(said, s[id].Name) || !strings.Contains(said, "tax code") {
+				t.Errorf("Q7 %s with %s says %q", id, what, said)
+			}
+		}
+		s := newShop()
+		s[id].TaxCode, s[id].OnSale = "", false
+		s.read(t)
+	}
+	s := newShop()
+	if s["start"].TaxCode = ""; !s.read(t).Plans[0].First {
+		t.Error("Q7 without a tax code the plan that costs nothing isn't the first")
+	}
+	s["start"].TaxCode = "txcd_madeup"
+	s.read(t)
+}
+
 // TestAllInACurrencyThatNobodyKnows: they agree with each other, and it is a mistake all the same.
 func TestAllInACurrencyThatNobodyKnows(t *testing.T) { // PAY-AC3
 	t.Parallel()
@@ -336,8 +368,9 @@ func TestEveryMistakeIsFoundAtOnce(t *testing.T) { // PAY-AC3, PAY-R2
 	delete(s["big"].Settings, "users")
 	s["big"].Prices[0].TaxIncluded = false
 	s["mail"].Settings["emails"] = "1.5"
+	s["big"].TaxCode = ""
 	all := s.list()
-	want := []string{"big price", "big users", "mail emails", "small agents", "small forms", "small froms"}
+	want := []string{"big price", "big tax code", "big users", "mail emails", "small agents", "small forms", "small froms"}
 	var first []pay.Mistake
 	for range 100 {
 		rand.Shuffle(len(all), func(i, j int) { all[i], all[j] = all[j], all[i] })
