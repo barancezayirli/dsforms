@@ -212,7 +212,10 @@ func TestAnInstallGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, ORG-R
 	after := columnsOf(t, path)
 	gained := slices.DeleteFunc(slices.Clone(after), func(c string) bool { return slices.Contains(before, c) })
 	want := []string{
-		"forms.came_in", "submissions.chat_notice", "submissions.chat_tries", "submissions.chat_until", "submissions.held_until", "submissions.send_tries", "submissions.sending_until",
+		"forms.came_in", "forms.steps_made",
+		"runs.claimed_until", "runs.ended_at", "runs.id", "runs.kind", "runs.not_before", "runs.place", "runs.said", "runs.state", "runs.step_id", "runs.submission_id", "runs.tries", "runs.why",
+		"steps.fields", "steps.form_id", "steps.id", "steps.is_on", "steps.kind", "steps.place", "steps.target",
+		"submissions.chat_notice", "submissions.chat_tries", "submissions.chat_until", "submissions.held_until", "submissions.send_tries", "submissions.sending_until",
 		"submissions.unread_text", "submissions.waits_until", "tally.accepted", "tally.held", "tally.month",
 		"waitlist_entries.confirm_owed", "waitlist_entries.send_tries", "waitlist_entries.sending_until", "waitlist_entries.waits_until",
 		"waitlists.came_in",

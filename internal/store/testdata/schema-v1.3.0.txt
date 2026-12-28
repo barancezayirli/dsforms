@@ -174,7 +174,7 @@ CREATE TABLE forms (
     webhook_url    TEXT NOT NULL DEFAULT '',
     webhook_format TEXT NOT NULL DEFAULT '',
     created_at     DATETIME NOT NULL DEFAULT (datetime('now'))
-, spam_threshold INTEGER NOT NULL DEFAULT 0, came_in TEXT NOT NULL DEFAULT '')
+, spam_threshold INTEGER NOT NULL DEFAULT 0, came_in TEXT NOT NULL DEFAULT '', steps_made INTEGER NOT NULL DEFAULT 0)
 
 table oauth_auth_codes ON oauth_auth_codes
 CREATE TABLE oauth_auth_codes (
@@ -324,3 +324,45 @@ CREATE TRIGGER submissions_fts_au AFTER UPDATE ON submissions BEGIN
     INSERT INTO submissions_fts(rowid, data) VALUES (new.rowid, new.data);
 END
 
+index idx_runs_waiting ON runs
+CREATE INDEX idx_runs_waiting ON runs(not_before) WHERE state = 'waits'
+
+index idx_steps_form_id ON steps
+CREATE INDEX idx_steps_form_id ON steps(form_id, place)
+
+index sqlite_autoindex_runs_1 ON runs
+(made by SQLite)
+
+index sqlite_autoindex_runs_2 ON runs
+(made by SQLite)
+
+index sqlite_autoindex_steps_1 ON steps
+(made by SQLite)
+
+table runs ON runs
+CREATE TABLE runs (
+    id            TEXT PRIMARY KEY,
+    submission_id TEXT NOT NULL REFERENCES submissions(id) ON DELETE CASCADE,
+    step_id       TEXT NOT NULL,
+    kind          TEXT NOT NULL,
+    place         INTEGER NOT NULL,
+    state         TEXT NOT NULL DEFAULT 'waits' CHECK(state IN ('waits','done','failed','left_out')),
+    why           TEXT NOT NULL DEFAULT '',
+    tries         INTEGER NOT NULL DEFAULT 0,
+    not_before    DATETIME NOT NULL DEFAULT '',
+    claimed_until DATETIME NOT NULL DEFAULT '',
+    said          TEXT NOT NULL DEFAULT '',
+    ended_at      DATETIME NOT NULL DEFAULT '',
+    UNIQUE(submission_id, step_id)
+)
+
+table steps ON steps
+CREATE TABLE steps (
+    id      TEXT PRIMARY KEY,
+    form_id TEXT NOT NULL REFERENCES forms(id) ON DELETE CASCADE,
+    place   INTEGER NOT NULL,
+    kind    TEXT NOT NULL,
+    is_on   INTEGER NOT NULL DEFAULT 1,
+    target  TEXT NOT NULL DEFAULT '',
+    fields  TEXT NOT NULL DEFAULT '{}'
+)
