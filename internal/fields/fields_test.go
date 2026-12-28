@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/barancezayirli/formward/internal/astcheck"
 	"github.com/barancezayirli/formward/internal/sender"
 )
 
@@ -268,5 +269,39 @@ func TestALabelReadsAsWords(t *testing.T) { // ACT-D13, ACT-AC25
 		if got := Label(name); sender.Blank(got) {
 			t.Errorf("ACT-D13 the field %q is called %q", name, got)
 		}
+	}
+}
+
+// TestTheFilesAreThoseOfTheKeptFields, by the owner's names: the check of who wrote reads them.
+func TestTheFilesAreThoseOfTheKeptFields(t *testing.T) { // ACT-AC24
+	t.Parallel()
+	post := sent("note", "x", " CV ", "cv.pdf (file not kept)", "email", "me@b.example (file not kept)")
+	post.Files = map[string]string{" CV ": "cv.pdf", "email": "me@b.example"}
+	if got := only(Field{"Cv", Text, false}).Files(post); !maps.Equal(got, values{"Cv": "cv.pdf"}) {
+		t.Errorf("ACT-AC24 the files of the chosen fields are %q", got)
+	}
+	if got := (Rules{Any: true}).Files(post); !maps.Equal(got, post.Files) {
+		t.Errorf("ACT-R12 where any field is accepted the files are %q", got)
+	}
+}
+
+func TestTheListOfKindsIsWhole(t *testing.T) { // ACT-R12
+	t.Parallel()
+	declared := slices.Sorted(maps.Values(astcheck.Constants(t, ".", "Kind")))
+	var listed []string
+	for _, k := range Kinds {
+		listed = append(listed, string(k))
+	}
+	slices.Sort(listed)
+	if !slices.Equal(declared, listed) {
+		t.Errorf("ACT-R12 Kinds has %q, and the package declares %q", listed, declared)
+	}
+}
+
+// TestAKindThatThereIsNoneOfTakesNothing.
+func TestAKindThatThereIsNoneOfTakesNothing(t *testing.T) { // ACT-R12, design E46
+	t.Parallel()
+	if _, wrong := only(Field{"it", "zz", false}).Judge(sent("it", "x")); len(wrong) != 1 {
+		t.Errorf("ACT-R12 a field of no kind is refused for %q", wrong)
 	}
 }
