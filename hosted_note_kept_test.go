@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // What becomes of a purchase over a note, however its request ended and whatever comes before the note is gone (Q7 of
@@ -240,26 +241,36 @@ func overEach() (all [][2]string) {
 	return all
 }
 
-// keptTable is every purchase over each note, each ending of its request and all that can come between. The thin one has
+// aKept is one cell of that table: a purchase over a note, how its request ends and what comes then.
+type aKept struct{ note, what, how, comes string }
+
+func (k aKept) called() string { return k.what + " over " + k.note + "/" + k.how + "/" + k.comes }
+
+// keptCells are every purchase over each note, each ending of its request and all that can come between. The thin ones have
 // each ending with each of what comes between once, and the purchases in turn.
-func keptTable(t *testing.T, thin bool) (ran int) {
-	t.Helper()
-	all, from := overEach(), eachNoted(t)
+func keptCells(thin bool) (cells []aKept) {
+	all := overEach()
 	for i, how := range slices.Sorted(maps.Keys(eachEnding)) {
 		for j, comes := range slices.Sorted(maps.Keys(between)) {
 			for k, over := range all {
-				if thin != (k == (i+j)%len(all)) {
-					continue
+				if thin == (k == (i+j)%len(all)) {
+					cells = append(cells, aKept{over[0], over[1], how, comes})
 				}
-				ran++
-				t.Run(over[1]+" over "+over[0]+"/"+how+"/"+comes, func(t *testing.T) {
-					t.Parallel()
-					staysBought(t, from[over[0]], over[0], buysOver[over[0]][over[1]], eachEnding[how], comes)
-				})
 			}
 		}
 	}
-	return ran
+	return cells
+}
+
+func keptTable(t *testing.T, cells []aKept) {
+	t.Helper()
+	from := eachNoted(t)
+	for _, one := range cells {
+		t.Run(one.called(), func(t *testing.T) {
+			t.Parallel()
+			staysBought(t, from[one.note], one.note, buysOver[one.note][one.what], eachEnding[one.how], one.comes)
+		})
+	}
 }
 
 // staysBought is one of them: taken is what they have in April, and no page says that it could not be done, or that the plan
@@ -308,9 +319,11 @@ func staysBought(t *testing.T, from *counter, note string, buys aPurchase, ends 
 // TestWhatStripeTookIsKeptHoweverItEnded is an eighth of the table, and the two that the review of Q7 found.
 func TestWhatStripeTookIsKeptHoweverItEnded(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC16, PAY-AC32, PAY-R8, ORG-AC31, design E7, E24, E30, Q7
 	t.Parallel()
-	if ran := keptTable(t, true); ran != 98 {
-		t.Errorf("%d cells ran, want 98", ran)
+	thin := keptCells(true)
+	if len(thin) != 98 {
+		t.Errorf("%d cells run, want 98", len(thin))
 	}
+	keptTable(t, thin)
 	for _, note := range []string{"the end", "a smaller plan"} {
 		from := hasNoted(t, note, stripetest.Good)
 		from.stopped()
@@ -323,12 +336,21 @@ func TestWhatStripeTookIsKeptHoweverItEnded(t *testing.T) { // PAY-AC13, PAY-AC1
 	}
 }
 
-// TestSlow_WhatStripeTookIsKeptHoweverItEnded is the rest of it.
-func TestSlow_WhatStripeTookIsKeptHoweverItEnded(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC16, PAY-AC32, PAY-R8, ORG-AC31, design E7, E24, E30, Q7
+// The rest of it, in even shares: each has a part of its own on GitHub, see TestEachShareOfATableHasItsTest.
+
+func TestSlow_WhatStripeTookIsKeptHoweverItEnded_1(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC16, PAY-AC32, PAY-R8, ORG-AC31, design E7, E24, E30, Q7
 	t.Parallel()
-	if ran := keptTable(t, false); ran != 686 {
-		t.Errorf("%d cells ran, want 686", ran)
-	}
+	keptTable(t, support.Share(keptCells(false), 1, 3))
+}
+
+func TestSlow_WhatStripeTookIsKeptHoweverItEnded_2(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC16, PAY-AC32, PAY-R8, ORG-AC31, design E7, E24, E30, Q7
+	t.Parallel()
+	keptTable(t, support.Share(keptCells(false), 2, 3))
+}
+
+func TestSlow_WhatStripeTookIsKeptHoweverItEnded_3(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC16, PAY-AC32, PAY-R8, ORG-AC31, design E7, E24, E30, Q7
+	t.Parallel()
+	keptTable(t, support.Share(keptCells(false), 3, 3))
 }
 
 // aLaterNote is what is noted for the 1st after the purchase, by an owner here or by somebody at Stripe.
@@ -379,27 +401,37 @@ func (b *aBuyer) byHand(shorts ...string) {
 	b.must(at.ChangeLater(b.t.Context(), "zz-hand", subscription, b.priced(shorts...)))
 }
 
-// notedAfter is every note, purchase, later note and what comes then. The thin one has the notes in turn.
-func notedAfter(t *testing.T, thin bool) (ran int) {
-	t.Helper()
-	notes, from := slices.Sorted(maps.Keys(buysOver)), eachNoted(t)
+// aNoted is one cell of the table of what is noted after a purchase.
+type aNoted struct{ note, how, later, comes string }
+
+func (n aNoted) called() string { return n.note + ", " + n.how + "/" + n.later + "/" + n.comes }
+
+// notedCells is every note, purchase, later note and what comes then. The thin one has the notes in turn.
+func notedCells(thin bool) (cells []aNoted) {
+	notes := slices.Sorted(maps.Keys(buysOver))
 	for i, later := range slices.Sorted(maps.Keys(laterNotes)) {
 		for j, how := range []string{"answered", "cut off, and taken then", notYetReplaced} {
 			for k, comes := range []string{"nothing", "a restart", "a copy of before", "a copy of the moment", "a copy of after"} {
 				for l, note := range notes {
-					if thin != (l == (i+j+k)%len(notes)) || how == notYetReplaced && !laterNotes[later].canBeBeside(note) {
-						continue
+					if thin == (l == (i+j+k)%len(notes)) && (how != notYetReplaced || laterNotes[later].canBeBeside(note)) {
+						cells = append(cells, aNoted{note, how, later, comes})
 					}
-					ran++
-					t.Run(note+", "+how+"/"+later+"/"+comes, func(t *testing.T) {
-						t.Parallel()
-						staysAfter(t, from[note], note, how, laterNotes[later], comes)
-					})
 				}
 			}
 		}
 	}
-	return ran
+	return cells
+}
+
+func notedTable(t *testing.T, cells []aNoted) {
+	t.Helper()
+	from := eachNoted(t)
+	for _, one := range cells {
+		t.Run(one.called(), func(t *testing.T) {
+			t.Parallel()
+			staysAfter(t, from[one.note], one.note, one.how, laterNotes[one.later], one.comes)
+		})
+	}
 }
 
 // notYetReplaced is a purchase that was answered, and then the service can't reach Stripe to take away what was noted.
@@ -451,17 +483,23 @@ func staysAfter(t *testing.T, from *counter, note, how string, later aLaterNote,
 // it, and also for a copy of the service from before it. This is a fifth of the table.
 func TestWhatIsNotedAfterAPurchaseStays(t *testing.T) { // PAY-AC14, PAY-AC25, PAY-R8, ORG-AC31, design E24, E30, Q7
 	t.Parallel()
-	if ran := notedAfter(t, true); ran != 75 {
-		t.Errorf("%d cells ran, want 75", ran)
+	thin := notedCells(true)
+	if len(thin) != 75 {
+		t.Errorf("%d cells run, want 75", len(thin))
 	}
+	notedTable(t, thin)
 }
 
-// TestSlow_WhatIsNotedAfterAPurchaseStays is the rest of it.
-func TestSlow_WhatIsNotedAfterAPurchaseStays(t *testing.T) { // PAY-AC14, PAY-AC25, PAY-R8, ORG-AC31, design E24, E30, Q7
+// The rest of it, in even shares.
+
+func TestSlow_WhatIsNotedAfterAPurchaseStays_1(t *testing.T) { // PAY-AC14, PAY-AC25, PAY-R8, ORG-AC31, design E24, E30, Q7
 	t.Parallel()
-	if ran := notedAfter(t, false); ran != 300 {
-		t.Errorf("%d cells ran, want 300", ran)
-	}
+	notedTable(t, support.Share(notedCells(false), 1, 2))
+}
+
+func TestSlow_WhatIsNotedAfterAPurchaseStays_2(t *testing.T) { // PAY-AC14, PAY-AC25, PAY-R8, ORG-AC31, design E24, E30, Q7
+	t.Parallel()
+	notedTable(t, support.Share(notedCells(false), 2, 2))
 }
 
 // Not found within a minute, and made after all (decided for Q7 on 2026-12-28): for the owner an ending that is no definite
