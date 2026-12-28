@@ -34,17 +34,24 @@ func (s stream) object(member func(name string) error) error {
 	return s.members(member)
 }
 
-// members reads the rest of an object that has begun.
+// mostNames is more than the names that any object of Twenty's has.
+const mostNames = 4096
+
+// members reads the rest of an object that has begun. An object that says a name twice is none
+// of Twenty's: whoever takes the last, the first or both together believes something else than
+// the next reader, and each repetition would begin a count of records anew.
 func (s stream) members(member func(name string) error) error {
+	seen := map[string]bool{}
 	for s.More() {
 		token, err := s.Token()
 		if err != nil {
 			return err
 		}
 		name, ok := token.(string)
-		if !ok {
+		if !ok || seen[name] || len(seen) == mostNames {
 			return errShape
 		}
+		seen[name] = true
 		if err := member(name); err != nil {
 			return err
 		}

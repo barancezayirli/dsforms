@@ -3,6 +3,7 @@ package twenty
 // The records of Twenty: looked for, read, made and changed.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -35,8 +36,8 @@ func (r record) text(path ...string) string {
 
 func (r record) id() string { return r.text("id") }
 
-// parts are the parts that are read of a field that has parts.
-type parts struct{ FirstName, LastName, PrimaryEmail, PrimaryPhoneNumber textInto }
+// partsRead are the parts that are read of a field that has parts.
+var partsRead = []string{"firstName", "lastName", "primaryEmail", "primaryPhoneNumber"}
 
 // UnmarshalJSON keeps of a value what is asked of it, and makes nothing of the rest.
 func (h *held) UnmarshalJSON(value []byte) error {
@@ -45,12 +46,17 @@ func (h *held) UnmarshalJSON(value []byte) error {
 	case '"':
 		return json.Unmarshal(value, &h.text)
 	case '{':
-		var first, last, email, phone string
-		of := parts{textInto{&first}, textInto{&last}, textInto{&email}, textInto{&phone}}
-		if err := json.Unmarshal(value, &of); err != nil {
+		h.parts = map[string]string{}
+		s := stream{json.NewDecoder(bytes.NewReader(value))}
+		return s.object(func(part string) error {
+			if !slices.Contains(partsRead, part) {
+				return s.skip()
+			}
+			var text string
+			err := s.text(&text)
+			h.parts[part] = text
 			return err
-		}
-		h.parts = map[string]string{"firstName": first, "lastName": last, "primaryEmail": email, "primaryPhoneNumber": phone}
+		})
 	default:
 		h.other = true
 	}
