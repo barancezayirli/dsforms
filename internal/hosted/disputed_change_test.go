@@ -401,7 +401,7 @@ func TestTheMonthIsDisputedBesideAChange(t *testing.T) { // PAY-D10, design E32,
 
 // TestTheEmailOfADisputedChangeSaysWhatGoes, with the day, and nothing of the first plan where they don't
 // go to it.
-func TestTheEmailOfADisputedChangeSaysWhatGoes(t *testing.T) { // PAY-D10, PAY-AC41, PAY-AC26, design E32, N3
+func TestTheEmailOfADisputedChangeSaysWhatGoes(t *testing.T) { // PAY-D10, PAY-AC41, PAY-AC26, design E32, N3, O4
 	t.Parallel()
 	for name, d := range disputes {
 		t.Run(name, func(t *testing.T) {
@@ -415,7 +415,7 @@ func TestTheEmailOfADisputedChangeSaysWhatGoes(t *testing.T) { // PAY-D10, PAY-A
 			}
 			l := all[0]
 			x.is("PAY-AC41 the email is called", l.subject, "Your payment is disputed")
-			x.is("PAY-AC41 it says", bare(l.Intro), "Your payment is disputed, and the bank has taken the money back until that is decided. On April 19 "+d.email)
+			x.is("PAY-AC41 it says", bare(l.Intro), "The payment of April 5 is disputed, and the bank has taken the money back until that is decided. On April 19 "+d.email)
 			if l.Button == nil || l.Button.Text != "See your payment" {
 				t.Errorf("PAY-AC41 the button is %+v", l.Button)
 			}

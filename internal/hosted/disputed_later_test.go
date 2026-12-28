@@ -2,6 +2,7 @@ package hosted_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -158,7 +159,8 @@ func (x ready) isInMay(what string, products []string) {
 // page and in the last email. With no day nothing is.
 type aSaid struct {
 	on                    time.Time
-	ends                  string
+	ends                  string // the day on which it goes, two weeks after the bank took the money
+	paid, took            string // the day of the payment, and the one on which the bank took it back
 	notice, onPage, email string
 	letters               int // of a dispute, that Ada has by then
 	has                   []string
@@ -187,47 +189,60 @@ var stories = map[string]aStory{
 		does: []aDeed{{at: aprilThe(5, 12, 0), buys: []string{"small", "mail"}}, {at: aprilThe(10, 12, 0), buys: []string{"big", "mail"}},
 			{at: aprilThe(12, 12, 0), disputed: []string{"big mail"}}, {at: aprilThe(20, 12, 0), disputed: []string{"small mail"}}},
 		says: []aSaid{
-			{aprilThe(12, 13, 0), "April 26", backToSmall + ".", pageToSmall + ". Nothing", pageToSmall + noneGone, 1, []string{"big", "mail"}},
-			{aprilThe(20, 13, 0), "April 26", backToSmall + ".", pageToSmall + ". Nothing", pageToSmall + noneGone, 1, []string{"big", "mail"}},
-			{aprilThe(26, 13, 0), "May 4", "then Email stops.", "Email stops, and the Small plan stays. Nothing", "Email stops for zz-name 0. The Small plan stays" + noneGone, 2, []string{"small", "mail"}},
+			{aprilThe(12, 13, 0), "April 26", "April 10", "April 12", backToSmall + ".", pageToSmall + ". Nothing", pageToSmall + noneGone, 1, []string{"big", "mail"}},
+			{aprilThe(20, 13, 0), "April 26", "April 10", "April 12", backToSmall + ".", pageToSmall + ". Nothing", pageToSmall + noneGone, 1, []string{"big", "mail"}},
+			{aprilThe(26, 13, 0), "May 4", "April 5", "April 20", "then Email stops.", "Email stops, and the Small plan stays. Nothing", "Email stops for zz-name 0. The Small plan stays" + noneGone, 2, []string{"small", "mail"}},
 			{on: mayBegins.AddDate(0, 0, 3).Add(13 * time.Hour), letters: 2, has: []string{"small"}},
 		}},
 	"both on one day": {
 		does: []aDeed{{at: aprilThe(5, 12, 0), buys: []string{"small", "mail"}}, {at: aprilThe(10, 12, 0), buys: []string{"big", "mail"}},
 			{at: aprilThe(12, 10, 0), disputed: []string{"small mail", "big mail"}}},
 		says: []aSaid{
-			{aprilThe(12, 17, 0), "April 26", backToSmall + " and Email stops.", pageToSmall + " and Email stops. Nothing", pageToSmall + " and Email stops" + noneGone, 1, []string{"big", "mail"}},
+			{aprilThe(12, 17, 0), "April 26", "April 5", "April 12", backToSmall + " and Email stops.", pageToSmall + " and Email stops. Nothing", pageToSmall + " and Email stops" + noneGone, 1, []string{"big", "mail"}},
 			{on: aprilThe(26, 17, 0), letters: 1, has: []string{"small"}},
 		}},
 	"Big and then Huge": { // with Huge there nothing goes on the day of Big
 		does: []aDeed{{at: aprilThe(5, 12, 0), buys: []string{"big"}}, {at: aprilThe(10, 12, 0), buys: []string{"huge"}},
 			{at: aprilThe(12, 12, 0), disputed: []string{"big"}}, {at: aprilThe(14, 12, 0), disputed: []string{"huge"}}},
 		says: []aSaid{
-			{aprilThe(14, 13, 0), "April 28", backToSmall + ".", pageToSmall + ". Nothing", pageToSmall + noneGone, 1, []string{"huge"}},
-			{aprilThe(26, 13, 0), "April 28", backToSmall + ".", pageToSmall + ". Nothing", pageToSmall + noneGone, 1, []string{"huge"}},
+			{aprilThe(14, 13, 0), "April 28", "April 10", "April 14", backToSmall + ".", pageToSmall + ". Nothing", pageToSmall + noneGone, 1, []string{"huge"}},
+			{aprilThe(26, 13, 0), "April 28", "April 10", "April 14", backToSmall + ".", pageToSmall + ". Nothing", pageToSmall + noneGone, 1, []string{"huge"}},
 			{on: aprilThe(28, 13, 0), letters: 1, has: []string{"small"}},
 		}},
 	"Huge and then Big": {
 		does: []aDeed{{at: aprilThe(5, 12, 0), buys: []string{"big"}}, {at: aprilThe(10, 12, 0), buys: []string{"huge"}},
 			{at: aprilThe(12, 12, 0), disputed: []string{"huge"}}, {at: aprilThe(14, 12, 0), disputed: []string{"big"}}},
 		says: []aSaid{
-			{aprilThe(14, 13, 0), "April 26", "then you go back to the Big plan.", "zz-name 0 goes back to the Big plan. Nothing", "zz-name 0 goes back to the Big plan" + noneGone, 1, []string{"huge"}},
-			{aprilThe(26, 13, 0), "April 28", backToSmall + ".", pageToSmall + ". Nothing", pageToSmall + noneGone, 2, []string{"big"}},
+			{aprilThe(14, 13, 0), "April 26", "April 10", "April 12", "then you go back to the Big plan.", "zz-name 0 goes back to the Big plan. Nothing", "zz-name 0 goes back to the Big plan" + noneGone, 1, []string{"huge"}},
+			{aprilThe(26, 13, 0), "April 28", "April 5", "April 14", backToSmall + ".", pageToSmall + ". Nothing", pageToSmall + noneGone, 2, []string{"big"}},
 			{on: aprilThe(28, 13, 0), letters: 2, has: []string{"small"}},
+		}},
+	"a change, two days after it was paid": {
+		does: []aDeed{{at: aprilThe(10, 12, 0), buys: []string{"big"}}, {at: aprilThe(12, 12, 0), disputed: []string{"big"}}},
+		says: []aSaid{
+			{aprilThe(12, 13, 0), "April 26", "April 10", "April 12", backToSmall + ".", pageToSmall + ". Nothing", pageToSmall + noneGone, 1, []string{"big"}},
+			{on: aprilThe(26, 13, 0), letters: 1, has: []string{"small"}},
+		}},
+	"a month, three days after it was paid": {
+		does: []aDeed{{at: aprilThe(4, 12, 0), disputed: []string{"the month"}}},
+		says: []aSaid{
+			{aprilThe(4, 13, 0), "April 18", "April 1", "April 4", "", "zz-name 0 goes to the Start plan and email stops. Nothing", "zz-name 0 goes to the Start plan" + noneGone, 1, []string{"small"}},
+			{on: aprilThe(18, 13, 0), letters: 1},
 		}},
 	"a month, once the change has gone": {
 		does: []aDeed{{at: inMarch, buys: []string{"big"}}, {at: inMarch.Add(time.Minute), disputed: []string{"big"}},
 			{at: aprilThe(9, 18, 0), disputed: []string{"the month"}}},
 		says: []aSaid{
-			{inMarch.Add(time.Hour), "April 9", backToSmall + ".", pageToSmall + ". Nothing", pageToSmall + noneGone, 1, []string{"big"}},
+			{inMarch.Add(time.Hour), "April 9", "March 26", "March 26", backToSmall + ".", pageToSmall + ". Nothing", pageToSmall + noneGone, 1, []string{"big"}},
 			{on: aprilThe(9, 13, 0), letters: 1, has: []string{"small"}},
-			{aprilThe(9, 19, 0), "April 23", "", "zz-name 0 goes to the Start plan and email stops. Nothing", "zz-name 0 goes to the Start plan" + noneGone, 2, []string{"small"}},
+			{aprilThe(9, 19, 0), "April 23", "April 1", "April 9", "", "zz-name 0 goes to the Start plan and email stops. Nothing", "zz-name 0 goes to the Start plan" + noneGone, 2, []string{"small"}},
 		}},
 }
 
 // TestTwoDisputesSayWhatGoesFirst: the earliest day on which something goes is named, with all that goes
-// on it and the plan that is there after it. Once it is over the next one is, with an email of its own.
-func TestTwoDisputesSayWhatGoesFirst(t *testing.T) { // PAY-D10, PAY-R13, PAY-AC26, PAY-AC41, design E32, O2, O1
+// on it and the plan that is there after it. Once it is over the next one is, with an email of its own. The
+// day of the payment is said, also where the bank took the money days later, from when the two weeks run.
+func TestTwoDisputesSayWhatGoesFirst(t *testing.T) { // PAY-D10, PAY-R13, PAY-AC26, PAY-AC41, design E32, O1, O2, O4
 	t.Parallel()
 	for name, story := range stories {
 		t.Run(name, func(t *testing.T) {
@@ -270,7 +285,7 @@ func TestTwoDisputesSayWhatGoesFirst(t *testing.T) { // PAY-D10, PAY-R13, PAY-AC
 func (b *buyer) says(want aSaid) {
 	b.t.Helper()
 	on := "O2 on " + want.on.Format("January 2 15:04")
-	if want.has[0] != "huge" { // which gets has no name for
+	if !slices.Contains(want.has, "huge") { // which gets has no name for
 		b.is(on+" it has", b.gets(0), has(want.has))
 	}
 	plan := b.opens(ada, thePlan)
@@ -284,16 +299,17 @@ func (b *buyer) says(want aSaid) {
 		}
 		return
 	}
-	notice := " is disputed. All works until " + want.ends + "."
+	notice := "The payment of " + want.paid + " is disputed. All works until " + want.ends + "."
 	if want.notice != "" {
-		notice = " is disputed. All works until " + want.ends + ", " + want.notice
+		notice = "The payment of " + want.paid + " is disputed. All works until " + want.ends + ", " + want.notice
 	}
 	if words := bare(plan.all()); !strings.Contains(words, notice) {
 		b.t.Errorf("%s no notice says %q: %.400s", on, notice, words)
 	}
-	b.reads(on, b.opens(ada, toFix), want.ends+" "+want.onPage+" is deleted.")
-	if len(letters) == 0 || !strings.Contains(letters[len(letters)-1], "On "+want.ends+" "+want.email) {
-		b.t.Errorf("%s the last email doesn't say %q: %q", on, "On "+want.ends+" "+want.email, letters)
+	says := "The payment of " + want.paid + " is disputed, and the bank has taken the money back until that is decided."
+	b.reads(on, b.opens(ada, toFix), says, want.took+" The payment was disputed.", want.ends+" "+want.onPage+" is deleted.")
+	if email := says + " On " + want.ends + " " + want.email; len(letters) == 0 || !strings.Contains(letters[len(letters)-1], email) {
+		b.t.Errorf("%s the last email doesn't say %q: %q", on, email, letters)
 	}
 }
 
@@ -368,7 +384,7 @@ func TestARefusedMonthIsSaidBeforeADisputedChange(t *testing.T) { // PAY-D10, PA
 					return
 				}
 				ends := since.Add(14 * day).Format("January 2")
-				if all := bare(b.opens(ada, thePlan).all()); !strings.Contains(all, " is disputed. All works until "+ends+", then Email stops.") || strings.Contains(all, "did not go through") {
+				if all := bare(b.opens(ada, thePlan).all()); !strings.Contains(all, "The payment of March 26 is disputed. All works until "+ends+", then Email stops.") || strings.Contains(all, "did not go through") {
 					t.Errorf("O3 with April paid no notice says that Email stops on %s: %.400s", ends, all)
 				}
 				b.reads("O3 with April paid", b.opens(ada, toFix), "Your payment is disputed", ends+" Email stops, and the Small plan stays. Nothing is deleted.", "not: Fix your payment")
