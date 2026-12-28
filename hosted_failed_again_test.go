@@ -292,6 +292,22 @@ func TestBackFromTheCardWithNothingRefused(t *testing.T) { // PAY-AC26, PAY-AC28
 	}
 }
 
+// TestARefusalThatIsHeardOfLater: the answer about the new card was lost, and the service hears of it from Stripe.
+func TestARefusalThatIsHeardOfLater(t *testing.T) { // PAY-AC28, PAY-R16, plan.failed.pay, Q1
+	t.Parallel()
+	c, ada := aFailedOne(t, stripetest.Refused, "small")
+	c.goesTo(utc(time.February, 5, 12, 0))
+	page, back := c.toAnotherCard(ada)
+	c.stripe.Picks(page, stripetest.Poor)
+	mended := c.stripe.Breaks("POST /v1/invoices/*/pay", stripetest.Lost)
+	c.comes(ada, back)
+	mended()
+	for _, day := range []int{5, 6} { // it is the day of the refusal on the next one too
+		c.goesTo(utc(time.February, day, 18, 0))
+		c.fix(ada).saysAll(t, "Q1 heard of later", "The bank said no to Visa ending in "+string(stripetest.Poor)+" on February 5.")
+	}
+}
+
 // TestAPressThatArrivesTwiceSaysItOnce: two clicks, of which the browser shows what the last one leads to.
 func TestAPressThatArrivesTwiceSaysItOnce(t *testing.T) { // PAY-AC28, PAY-R14, plan.failed.pay, Q1
 	t.Parallel()
