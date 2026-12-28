@@ -291,6 +291,7 @@ CREATE TABLE IF NOT EXISTS changes (
     chosen_at       INTEGER NOT NULL DEFAULT 0, -- when this one was first kept
     tried           INTEGER NOT NULL DEFAULT 0, -- how often it couldn't be finished
     due             INTEGER NOT NULL DEFAULT 0, -- when it is asked of Stripe again
+    asked_at        INTEGER NOT NULL DEFAULT 0, -- when it was chosen, which stays once it is answered
     PRIMARY KEY (organization_id, subscription)
 );
 
@@ -623,6 +624,7 @@ func migrate(tx *sql.Tx) error {
 		"ALTER TABLE changes ADD COLUMN chosen_at INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE changes ADD COLUMN tried INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE changes ADD COLUMN due INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE changes ADD COLUMN asked_at INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE second_subscriptions ADD COLUMN tried INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE second_subscriptions ADD COLUMN due INTEGER NOT NULL DEFAULT 0",
 	}, nil); err != nil {

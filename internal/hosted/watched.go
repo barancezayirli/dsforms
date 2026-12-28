@@ -68,11 +68,11 @@ func (b *Background) findOne(ctx context.Context, organization string, w service
 	// A choice that waits and is newer than this purchase keeps its place. One that is done with
 	// by now is what Stripe has noted, which stays where it is newer (finishOne).
 	if row.Key != "" {
-		chosen, _, _, err := b.o.Main.ChangeTried(organization, row.Key)
+		asked, err := b.o.Main.ChangeAsked(organization, row.Key)
 		if err != nil {
 			return err
 		}
-		if newer(chosen, w.ChosenAt) {
+		if newer(asked, w.Change.Asked) {
 			return over()
 		}
 	}

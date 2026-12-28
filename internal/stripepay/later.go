@@ -173,7 +173,8 @@ func (c *Client) endThen(ctx context.Context, s *stripe.Subscription, end bool) 
 // already is written once more, so that it counts from that moment.
 func chosenSince(ctx context.Context, s *stripe.Subscription) bool {
 	at := pay.Asked(ctx)
-	return !at.IsZero() && at.After(notedAsked(s))
+	noted, _ := notedAsked(s)
+	return !at.IsZero() && at.After(noted)
 }
 
 // letGo releases a schedule that notes nothing: one with this month alone, or one whose phases
@@ -353,22 +354,33 @@ func (c *Client) PutBack(ctx context.Context, key, subscription string, prices [
 	return c.KeepAsIs(ctx, key, subscription)
 }
 
-// dropProrations deletes what a change left for the next invoice. A line that somebody wrote by
-// hand is no proration and stays.
-func (c *Client) dropProrations(ctx context.Context, s *stripe.Subscription) error {
+// loose are the lines that putting a change back left for the next invoice: prorations of this
+// subscription from the start of the days that are paid, which is the moment that PutBack asks
+// with. A line that somebody wrote by hand, or of another moment, is none of them.
+func (c *Client) loose(ctx context.Context, s *stripe.Subscription) ([]*stripe.InvoiceItem, error) {
 	if s.Customer == nil {
-		return errUnsure
+		return nil, errUnsure
 	}
 	params := &stripe.InvoiceItemListParams{Customer: stripe.String(s.Customer.ID), Pending: stripe.Bool(true)}
 	params.Limit = stripe.Int64(pageSize)
 	all, err := whole(ctx, c.sc.V1InvoiceItems.List(ctx, params))
 	if err != nil {
+		return nil, err
+	}
+	from := periodStart(s).Unix()
+	return slices.DeleteFunc(all, func(one *stripe.InvoiceItem) bool {
+		return !one.Proration || one.Parent == nil || one.Parent.SubscriptionDetails == nil || one.Parent.SubscriptionDetails.Subscription != s.ID ||
+			one.Period == nil || one.Period.Start != from
+	}), nil
+}
+
+// dropProrations deletes them.
+func (c *Client) dropProrations(ctx context.Context, s *stripe.Subscription) error {
+	all, err := c.loose(ctx, s)
+	if err != nil {
 		return err
 	}
 	for _, one := range all {
-		if !one.Proration || one.Parent == nil || one.Parent.SubscriptionDetails == nil || one.Parent.SubscriptionDetails.Subscription != s.ID {
-			continue
-		}
 		if _, err := c.sc.V1InvoiceItems.Delete(ctx, one.ID, nil); err != nil {
 			if err := missing(ctx, "deleting a line that waits", err); !errors.Is(err, pay.ErrMissing) {
 				return err

@@ -189,12 +189,16 @@ type Subscription struct {
 	EndedAt      time.Time // zero while it is there
 	Next         []Price   // what counts from NextAt on, nil where nothing else is noted
 	NextAt       time.Time
+	// Loose says that lines of putting a change back are still there for the next invoice.
+	Loose bool
 	// NotedAsked is when what is noted was chosen, as AskedAt gave it with the request that noted
 	// it, and else when Stripe says it was begun: zero for nothing.
 	NotedAsked time.Time
-	Waiting    *Waiting // a change that the bank wants confirmed
-	Open       *Invoice // one that is to be paid, and is none of Waiting
-	Card       Card
+	// NotedHere says that what is noted was noted by a request of ours, which said when.
+	NotedHere bool
+	Waiting   *Waiting // a change that the bank wants confirmed
+	Open      *Invoice // one that is to be paid, and is none of Waiting
+	Card      Card
 	// Method is Stripe's id of that way of paying, by which another is told from it: two cards can
 	// look the same. It is on no page and in no log.
 	Method string

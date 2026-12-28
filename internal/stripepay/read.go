@@ -355,7 +355,7 @@ func (c *Client) subscription(ctx context.Context, id string) (_ pay.Subscriptio
 	for _, one := range out.Prices {
 		have[one.ID] = one
 	}
-	out.NotedAsked = notedAsked(s)
+	out.NotedAsked, out.NotedHere = notedAsked(s)
 	next, at := noted(s)
 	for _, id := range next {
 		p, err := c.price(ctx, have, id)
@@ -392,23 +392,31 @@ func (c *Client) subscription(ctx context.Context, id string) (_ pay.Subscriptio
 	if out.Payments, err = c.paid(ctx, have, out.Customer, s.ID, s.Status == stripe.SubscriptionStatusCanceled, last); err != nil {
 		return pay.Subscription{}, "", err
 	}
+	// Only where a change went back can lines of putting it back be left.
+	if s.Status == stripe.SubscriptionStatusActive && slices.ContainsFunc(out.Payments, func(p pay.Payment) bool { return p.Change && p.PaidBack.Amount > 0 }) {
+		lines, err := c.loose(ctx, s)
+		if err != nil {
+			return pay.Subscription{}, "", failed(ctx, "reading the lines that wait", err)
+		}
+		out.Loose = len(lines) > 0
+	}
 	if s.PendingUpdate != nil && s.LatestInvoice != nil {
 		waited = s.LatestInvoice.ID
 	}
 	return out, waited, nil
 }
 
-// notedAsked is when what is noted was chosen: zero for nothing. An end without a schedule that
-// notes one is on the subscription itself.
-func notedAsked(s *stripe.Subscription) (at time.Time) {
+// notedAsked is when what is noted was chosen, zero for nothing, and whether a request of ours
+// said so. An end without a schedule that notes one is on the subscription itself.
+func notedAsked(s *stripe.Subscription) (at time.Time, here bool) {
 	k := s.Schedule
 	if k != nil && k.Status == stripe.SubscriptionScheduleStatusActive {
-		at = askedAt(k.Metadata, metaAsked, moment(k.Created))
+		at, here = askedAt(k.Metadata, metaAsked, moment(k.Created)), k.Metadata[metaAsked] != ""
 	}
 	if s.CancelAt != 0 && (k == nil || k.EndBehavior != stripe.SubscriptionScheduleEndBehaviorCancel) {
-		at = askedAt(s.Metadata, metaEnded, moment(s.CanceledAt))
+		at, here = askedAt(s.Metadata, metaEnded, moment(s.CanceledAt)), s.Metadata[metaEnded] != ""
 	}
-	return at
+	return at, here
 }
 
 // latest are the last invoices of a subscription, the newest first.

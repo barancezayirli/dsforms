@@ -195,6 +195,7 @@ func reading() map[string]dbfail.Method[*filled] {
 		"OnSale":              func(f *filled) error { return third(f.OnSale()) },
 		"PaidChange":          func(f *filled) error { return second(f.PaidChange(f.id)) },
 		"ChangeTried":         func(f *filled) error { _, _, _, err := f.ChangeTried(f.id, "made-up"); return err },
+		"ChangeAsked":         func(f *filled) error { return second(f.ChangeAsked(f.id, "made-up")) },
 		"Turned":              func(f *filled) error { return second(f.Turned(catalogue())) },
 		"ChangesDue":          func(f *filled) error { return second(f.ChangesDue(noon)) },
 		"Extras":              func(f *filled) error { return second(f.Extras()) },

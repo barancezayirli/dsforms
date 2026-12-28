@@ -357,7 +357,11 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 		return false, err
 	}
 	// When it was chosen, which what is noted for it says to Stripe.
-	chosen, _, _, err := b.o.Main.ChangeTried(organization, change.Key)
+	chosen, err := b.o.Main.ChangeAsked(organization, change.Key)
+	if err != nil {
+		return false, err
+	}
+	plans, err := b.o.Main.Plans()
 	if err != nil {
 		return false, err
 	}
@@ -390,7 +394,9 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 			}
 		}
 	}
-	if !made && b.outdated(change, sub) {
+	// What puts something back is not out of date: it is over once Stripe has it as before, and
+	// nothing of it is left to go (putBack).
+	if !made && !mending(change) && b.outdated(change, sub) {
 		log.Printf("organization %s: a change of the plan out of a copy is dropped, since something newer may hold", organization)
 		return over()
 	}
@@ -433,9 +439,13 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 	ctx = pay.AskedAt(ctx, asked)
 	has := notedAt(sub)
 	want := change.After
-	plans, err := b.o.Main.Plans()
-	if err != nil {
-		return false, err
+	// A stop of an extra is of the extra alone: a bigger plan that was bought holds beside it.
+	if change.Kind == service.ChangeLess && !mending(change) {
+		if _, is := boughtSince(sub, change, time.Time{}); is {
+			if moved, ok := (terms{plans: plans}).onPlan(want, change.Held, sub.Prices); ok {
+				want = moved
+			}
+		}
 	}
 	if change.Kind == service.ChangeKeep && !turned { // of what Stripe has, never of an older copy here
 		stopped, err := b.o.Main.StoppedExtras(organization)
@@ -458,7 +468,12 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 	// noted stays, by hand at Stripe or out of a copy, and so does the same noted since it was paid.
 	if change.Kind == service.ChangeMore && bought && !turned && has != nil && !sameNote(has, want) &&
 		(!sameNote(has, change.Before) || newer(sub.NotedAsked, asked)) {
-		return over()
+		// What is newer stays. Where all it does is stop an extra, it stays on the bigger plan.
+		moved, ok := (terms{plans: plans}).onPlan(has, change.Held, sub.Prices)
+		if !ok || !newer(sub.NotedAsked, asked) {
+			return over()
+		}
+		want, ctx = moved, pay.AskedAt(ctx, sub.NotedAsked)
 	}
 	if change.Kind == service.ChangeMore && !bought {
 		if sub.Waiting != nil && samePrices(sub.Waiting.Prices, change.Prices) {
@@ -732,7 +747,7 @@ func boughtSince(sub pay.Subscription, c service.PaidChange, chosen time.Time) (
 	for _, p := range sub.Payments {
 		if p.Change && p.Wish != "" && p.PaidBack.Amount == 0 && newer(p.Asked, chosen) && p.Until.Truncate(time.Second).Equal(c.Turn) &&
 			slices.ContainsFunc(pay.IDs(p.Prices), func(id string) bool { return !slices.Contains(held, id) && slices.Contains(pay.IDs(sub.Prices), id) }) {
-			return service.PaidChange{Key: p.Wish, Kind: service.ChangeMore, Prices: sub.Prices, Before: c.Before, Held: c.Held, Turn: c.Turn, Until: c.Until}, true
+			return service.PaidChange{Key: p.Wish, Asked: p.Asked, Kind: service.ChangeMore, Prices: sub.Prices, Before: c.Before, Held: c.Held, Turn: c.Turn, Until: c.Until}, true
 		}
 	}
 	return service.PaidChange{}, false
@@ -764,6 +779,21 @@ func (b *Background) carried(prices, before, held []pay.Price) ([]pay.Price, err
 		return stays, nil
 	}
 	return keeping(t, prices, stays), nil
+}
+
+// onPlan is this note on the plan of now, where the plan that it keeps is the one that was held
+// before something bigger was bought: what it does is stop extras, which holds beside that.
+func (t terms) onPlan(note, held, now []pay.Price) ([]pay.Price, bool) {
+	planIn := func(all []pay.Price) int {
+		return slices.IndexFunc(all, func(p pay.Price) bool { _, is := t.planFor(p); return is })
+	}
+	was, keeps, is := planIn(held), planIn(note), planIn(now)
+	if was < 0 || keeps < 0 || is < 0 || note[keeps].Product != held[was].Product || now[is].Product == held[was].Product {
+		return nil, false
+	}
+	out := slices.Clone(note)
+	out[keeps] = now[is]
+	return out, true
 }
 
 // notedAt is what Stripe has noted: nil for nothing, empty for an end. An end that was noted by

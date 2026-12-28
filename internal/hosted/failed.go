@@ -396,7 +396,8 @@ func (b *Background) undoPaidBack(ctx context.Context, organization string, sub 
 		}
 		return back(is)
 	}
-	if sub.State != pay.Active || samePrices(want, sub.Prices) {
+	// It is put back once Stripe has it as before, and no line of putting it back is left.
+	if sub.State != pay.Active || samePrices(want, sub.Prices) && !sub.Loose {
 		return nil
 	}
 	after := pay.WishWithout(wished(change, notedAt(sub)), sub.Prices, want, sub.Payments)

@@ -210,16 +210,17 @@ func (o *Organization) buy(ctx context.Context, w http.ResponseWriter, r *http.R
 	}
 	// Noted before it is asked: where nothing says what became of it, it is looked for by its wish.
 	change.Subscription = t.standing.Subscription
-	if err := o.Main.Watch(o.ID, change); err != nil {
-		o.notWritten(w, r, err)
-		return
-	}
-	chosen, _, _, err := o.Main.ChangeTried(o.ID, change.Key)
+	asked, err := o.Main.ChangeAsked(o.ID, change.Key)
 	if err != nil {
 		o.notWritten(w, r, err)
 		return
 	}
-	result, unsure := o.till().Change(pay.AskedAt(ctx, chosen), change.Key, t.standing.Subscription, pay.IDs(change.Prices), at)
+	change.Asked = asked
+	if err := o.Main.Watch(o.ID, change); err != nil {
+		o.notWritten(w, r, err)
+		return
+	}
+	result, unsure := o.till().Change(pay.AskedAt(ctx, change.Asked), change.Key, t.standing.Subscription, pay.IDs(change.Prices), at)
 	if unsure != nil {
 		log.Printf("organization %s: something bigger: %v", o.ID, unsure)
 	}

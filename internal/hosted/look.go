@@ -319,11 +319,18 @@ func (b *Background) settleDue(organization string, sub pay.Subscription, change
 // what is here comes out of a copy from before it. It is taken up as a choice before it, so that
 // the note that the copy knows, and no other, gives way to it (finishOne).
 func (b *Background) boughtBesideACopy(organization string, kept pay.Standing, sub pay.Subscription, change service.PaidChange) error {
-	if kept.Subscription != sub.ID || kept.NextAt.IsZero() || current(change, sub.ID).Key != "" {
+	// The note is Stripe's where a request of ours made it, and else the one that the copy knows.
+	before := notedAt(sub)
+	if !sub.NotedHere {
+		if before = nil; !kept.NextAt.IsZero() {
+			before = append([]pay.Price{}, kept.Next...)
+		}
+	}
+	if kept.Subscription != sub.ID || before == nil || current(change, sub.ID).Key != "" {
 		return nil
 	}
 	turn := kept.PaidUntil.Truncate(time.Second)
-	then := service.PaidChange{Held: kept.Prices, Before: append([]pay.Price{}, kept.Next...), Turn: turn, Until: turn}
+	then := service.PaidChange{Held: kept.Prices, Before: before, Turn: turn, Until: turn}
 	paid, is := boughtSince(sub, then, time.Time{})
 	if !is || !b.now().Before(turn) {
 		return nil
