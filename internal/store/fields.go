@@ -5,13 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/fields"
+	"github.com/barancezayirli/formward/internal/sender"
 )
 
-// UsualTrap is the name of the field that people don't see, until somebody renames it.
-const UsualTrap = "_honeypot"
+// UsualTrap is fields.UsualTrap, which a new form has.
+const UsualTrap = fields.UsualTrap
 
 // FieldRules is which fields a form accepts, all of one moment. What can't be read, or is not
 // whole, is an error, and never as if any field were accepted. Returns ErrNotFound if no form with
@@ -73,13 +75,44 @@ func accepting(q dbconn.Querier, form string) (rules fields.Rules, trap string, 
 	return rules, trap, nil
 }
 
-// SaveFields has a form accept what rules say, and names its trap, in one write. With Any the list
-// is kept beside it for later. Returns ErrNotFound if no form with the given ID exists.
+// SaveFields has a form accept what rules say, and names its trap: the one way to save them,
+// judged and written in one write. Names are stored without blanks around them. Where
+// fields.Check refuses, nothing is saved and the error is a fields.Mistakes. With Any the list is
+// kept beside it for later, unless it has mistakes: then the stored one stays. Returns
+// ErrNotFound if no form with the given ID exists.
 func (s *Store) SaveFields(form string, rules fields.Rules, trap string) error {
+	trap = sender.TrimBlank(trap)
+	rules.List = slices.Clone(rules.List)
+	for i := range rules.List {
+		rules.List[i].Name = sender.TrimBlank(rules.List[i].Name)
+	}
 	return s.write("save fields", func(tx *sql.Tx) error {
-		res, err := tx.Exec("UPDATE forms SET chosen_fields = ?, trap = ? WHERE id = ?", !rules.Any, trap, form)
-		if err := dbconn.Reached(res, err, ErrNotFound); err != nil {
+		var was string
+		if err := tx.QueryRow("SELECT trap FROM forms WHERE id = ?", form).Scan(&was); errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		} else if err != nil {
 			return err
+		}
+		// Only a new name is held against the messages: under the one that it has nothing is kept.
+		filled := false
+		if trap != was && trap != UsualTrap {
+			var err error
+			if filled, err = filledIn(tx, form, trap); err != nil {
+				return err
+			}
+		}
+		mistakes := fields.Check(rules, trap, filled)
+		if mistakes.Refused() {
+			if mistakes.Any {
+				mistakes.Rows, mistakes.List = nil, ""
+			}
+			return mistakes
+		}
+		if _, err := tx.Exec("UPDATE forms SET chosen_fields = ?, trap = ? WHERE id = ?", !rules.Any, trap, form); err != nil {
+			return err
+		}
+		if mistakes.KeepStored() {
+			return nil
 		}
 		if _, err := tx.Exec("DELETE FROM form_fields WHERE form_id = ?", form); err != nil {
 			return err
@@ -92,4 +125,52 @@ func (s *Store) SaveFields(form string, rules fields.Rules, trap string) error {
 		}
 		return nil
 	})
+}
+
+// FieldFilledIn says that an accepted message of a form has a field of this name filled in, by
+// the key that fields.Rules.Judge goes by.
+func (s *Store) FieldFilledIn(form, name string) (bool, error) {
+	filled, err := filledIn(s.conn(), form, name)
+	if err != nil {
+		return false, fmt.Errorf("field filled in: %w", err)
+	}
+	return filled, nil
+}
+
+// blanks are the characters of sender.IsBlank, for SQLite, which knows the space alone.
+var blanks = func() string {
+	var b strings.Builder
+	for r := range rune(0x10000) {
+		if sender.IsBlank(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}()
+
+// filledIn reads the names once each, and no message into the program.
+func filledIn(q dbconn.Querier, form, name string) (found bool, err error) {
+	err = dbconn.Each(q, dbconn.Text, func(key string) error {
+		found = found || fields.Same(key, name)
+		return nil
+	}, "SELECT DISTINCT j.key FROM submissions s, json_each(s.data) j WHERE s.form_id = ? AND s.is_held = ? AND trim(j.value, ?) <> ''",
+		form, stateInbox, blanks)
+	return found, err
+}
+
+// LackedByLast are the required fields that the last accepted message of a form does not have at
+// all, by the owner's names: the form on the website may not have them.
+func (s *Store) LackedByLast(form string) ([]string, error) {
+	rules, err := s.FieldRules(form)
+	if err != nil {
+		return nil, fmt.Errorf("lacked by the last message: %w", err)
+	}
+	last, err := s.ListSubmissionsPaged(form, 1, 0)
+	if err != nil {
+		return nil, fmt.Errorf("lacked by the last message: %w", err)
+	}
+	if len(last) == 0 {
+		return nil, nil
+	}
+	return rules.Lacking(last[0].Data), nil
 }

@@ -5,15 +5,19 @@ Commits: aed72de8 (`internal/fields`), f5f8f677 (store, takeout), eca2db58 (subm
 
 ## What the pages can build on
 - `fields.Rules{Any, List}`, `fields.Field{Name, Kind, Required}`, `fields.Kinds`, `fields.Most`, `fields.Label(name)`, `Rules.Judge`, `Rules.Files`.
-- `store.FieldRules(form)` (errors where not whole), `store.SaveFields(form, rules, trap)`, `Form.Trap`, `Form.OnlyChosen`, `store.UsualTrap`.
+- `store.FieldRules(form)` (errors where not whole), `store.SaveFields(form, rules, trap)`, `Form.Trap`, `Form.OnlyChosen`, `fields.Own`, `store.UsualTrap`.
 - A write for each section (`internal/store/sections.go`): `SaveBasics`, `SaveStrictness`, `SaveAfterSubmit`. `UpdateForm` still serves
   today's one page (`internal/handler/forms.go`): when the sections are there, take it out with its test entries.
 - `checkForm` says "This is not an email address." or, of several, "Type one email address.".
 
-## Not built, though a save needs it (ACT-AC23, ACT-R13, design E43, E48)
-- No check of what is chosen: `SaveFields` stores what it is given. Names twice, empty, with a line break, our own, the trap's,
-  a 51st, an empty list; a trap named like a field. A pure function in `internal/fields`; the words are in `T38-tests.md`.
-- No query for "which fields have accepted messages filled in" (the trap's name), nor for what the last message had (E49).
+## The save (ACT-AC23, ACT-R13)
+- `store.SaveFields(form, rules, trap)` is the one way: judged and written in one write. A refusal is a `fields.Mistakes`
+  (`errors.As`): `Rows` one for each row of `rules.List` in order, `List` ("Choose at least one field."), `Trap`; in "any" only `Trap`.
+  A kind that is none is refused at its row. Names and the trap lose the blanks around them. "Built of other signs" is another
+  field, as to `Judge`.
+- The trap is held against the messages only when its name changes (0.5 to 0.8 s for 100,000 messages of 4 fields, on a
+  computer with a load of 40 to 55, with the turn to write held).
+- After saving, the warning of E49: `store.LackedByLast(form)` gives the required names that the last accepted message lacked.
 
 ## Red
 - One part of ACT-AC25, on purpose: the list of the fields on the 422 page (`TestARefusedMessageNames…`, `TestANameIsKept…`,

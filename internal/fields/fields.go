@@ -138,6 +138,9 @@ func spellings(values url.Values) map[string][]string {
 	return out
 }
 
+// lineBreaks are what ends a line.
+const lineBreaks = "\n\r\v\f\u0085\u2028\u2029"
+
 var aNumber = regexp.MustCompile(`^[+-]?[0-9]+([.,][0-9]+)?$`)
 
 // judge is why a value can't stand in a field, or "". file says that it stands for a file.
@@ -163,7 +166,7 @@ func judge(f Field, value string, file bool) Why {
 		}
 		return ""
 	case Text:
-		if strings.ContainsAny(sender.TrimBlank(value), "\n\r\v\f\u0085\u2028\u2029") {
+		if strings.ContainsAny(sender.TrimBlank(value), lineBreaks) {
 			return NotOneLine
 		}
 		return ""
