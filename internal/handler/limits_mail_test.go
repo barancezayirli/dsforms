@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -407,10 +408,21 @@ func TestOnlyAnEmailThatWasHeldBackIsOwed(t *testing.T) { // ORG-AC25, ORG-R16, 
 			t.Parallel()
 			in, _ := newFilled(t)
 			in.sends(answering{one.says})
+			// The messages with a step that waits, and the sign-ups that are owed.
+			chats := 0 // runs of a chat that wait
 			owed := func() (messages, entries []string) {
-				messages, _, err := in.s.OwedMessages(0)
+				chats = 0
+				runs, _, err := in.s.DueRuns(time.Now(), 0)
 				if err != nil {
 					t.Fatal(err)
+				}
+				for _, one := range runs {
+					if one.Kind != store.StepEmail {
+						chats++
+					}
+					if !slices.Contains(messages, one.SubmissionID) {
+						messages = append(messages, one.SubmissionID)
+					}
 				}
 				entries, _, err = in.s.OwedEntries(0)
 				if err != nil {
@@ -419,15 +431,14 @@ func TestOnlyAnEmailThatWasHeldBackIsOwed(t *testing.T) { // ORG-AC25, ORG-R16, 
 				return messages, entries
 			}
 			messages, entries := owed()
+			before := chats
 			in.writesOnce()
 			m, e := owed()
+			if chats != before {
+				t.Errorf("ORG-AC25 %s: the chat, which was told, is owed too", what)
+			}
 			if len(m)-len(messages) != one.owed || len(e)-len(entries) != one.owed {
 				t.Errorf("ORG-AC25 %s: %d messages and %d sign-ups more are to be told of, want %d of each", what, len(m)-len(messages), len(e)-len(entries), one.owed)
-			}
-			for _, id := range m[len(messages):] {
-				if _, mine, err := in.s.ClaimMessage(id, store.ByChat, time.Now(), 9); err != nil || mine {
-					t.Errorf("ORG-AC25 %s: the chat, which was told, is owed it too: %v (%v)", what, mine, err)
-				}
 			}
 		})
 	}

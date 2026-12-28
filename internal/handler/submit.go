@@ -13,6 +13,7 @@ import (
 	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/screen"
+	runs "github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/internal/urlsafe"
@@ -34,50 +35,11 @@ func emails(n Notifier, form store.Form) bool { return form.EmailTo != "" && n !
 
 func chats(wh WebhookSender, form store.Form) bool { return form.WebhookURL != "" && wh != nil }
 
-// delivers says whether deliver sends anything for a form.
-func delivers(n Notifier, wh WebhookSender, form store.Form) bool {
-	return emails(n, form) || chats(wh, form)
-}
-
-// Outbound is one thing that goes out about a message.
-type Outbound struct {
-	Kind string // as underway counts it
-	Send func()
-}
-
-// The kinds of what goes out about a message.
+// The kinds of what goes out about a message, as underway counts them.
 const (
 	emailKind   = "email"
 	webhookKind = "webhook"
 )
-
-// deliveries are what a form has go out about a message that was just accepted: its
-// email and its webhook. Nothing here may block the response: a caller has them sent in
-// the background. owe keeps the email owed where it can't be said whether it may go out.
-func deliveries(work *underway.Work, ctx string, n Notifier, wh WebhookSender, form store.Form, sub store.Submission, owe func(id string) error) (out []Outbound) {
-	for _, w := range ways(n, wh, form) {
-		if w.wanted {
-			send := func() {
-				switch err := w.send(form, sub); {
-				case err == nil, errors.Is(err, ErrLeftOut):
-				case errors.Is(err, ErrHeldBack):
-					if err := HeldBack(err, Waiting{ID: sub.ID, Came: sub.CreatedAt}, func() error { return owe(sub.ID) }); err != nil {
-						log.Printf("%s: %v", ctx, err)
-					}
-				default:
-					logUnsent(work, w.kind, err, "%s: %s failed for submission %s: %s", ctx, w.called, sub.ID, work.Cleaned(err))
-				}
-			}
-			// Where the log has none of what a panic said, it has at least which message it was.
-			if work.Hides() {
-				plain := send
-				send = func() { work.Do("the "+w.called+" of submission "+sub.ID, plain) }
-			}
-			out = append(out, Outbound{w.kind, send})
-		}
-	}
-	return out
-}
 
 // cutOff says that a send was ended by a stop.
 func cutOff(err error) bool { return errors.Is(err, context.Canceled) }
@@ -102,10 +64,9 @@ func logUnsent(work *underway.Work, kind string, err error, format string, args 
 // With that row a matched rule's hit counter goes up: the one thing besides the
 // message that public traffic can change, without authentication.
 type SubmitStore interface {
-	GetForm(id string) (store.Form, error)
 	ListFilterRules() ([]screen.Rule, error)
 	TakeHeldSubmission(sub store.Submission, score, threshold int, signals []store.SpamSignal, a store.Allowance) (store.Outcome, error)
-	OweEmail(id string) error
+	runs.Data
 	TakeSubmission(sub store.Submission, a store.Allowance) (store.Outcome, error)
 }
 
@@ -123,6 +84,10 @@ type SubmitHandler struct {
 	// DefaultThreshold is the instance-wide spam threshold from config. A form
 	// may override it; zero falls back to screen.DefaultThreshold.
 	DefaultThreshold int
+
+	// Runner does the steps of a message. nil is one that goes by Notifier and Webhook.
+	Runner *runs.Runner
+	own    runners
 }
 
 // effectiveThreshold resolves the score at which this form holds a submission:
@@ -347,6 +312,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		CreatedAt:     time.Now().UTC().Truncate(time.Second),
 		RuleID:        ruleID,
 	}
+	noteTries(h.Limits)
 	where, err := h.Store.TakeSubmission(sub, h.Limits.Allowance())
 	if err != nil {
 		log.Printf("submit: failed to save submission: %v", err)
@@ -355,14 +321,15 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	}
 	h.Limits.Counted()
 
-	// One that waits sends nothing: not sent is not lost, it is sent when it is let in.
-	if where == store.InInbox {
-		for _, out := range deliveries(h.Work, "submit: form "+formID, h.Notifier, h.Webhook, form, sub, h.Store.OweEmail) {
-			h.Work.Go(out.Kind, out.Send)
-		}
-	}
-
 	respondSuccess(w, r, redirectURL)
+
+	// After the answer, which waits for no step. One that waits for room has none yet: it
+	// gets them when it is let in.
+	if where == store.InInbox {
+		h.own.of(h.Runner, func() *runs.Runner {
+			return NewRunner(h.Notifier, h.Webhook, h.Store, h.Limits, h.Work, h.Work.Hides())
+		}).Message(sub.ID)
+	}
 }
 
 // trapped says that the field people don't see is filled in. It is asked after

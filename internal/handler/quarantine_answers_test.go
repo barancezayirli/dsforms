@@ -177,6 +177,9 @@ func TestWhatWasHeldBackIsSentWhenAMessageIsGivenBack(t *testing.T) { // T15-AC2
 	if _, err := in.s.TakeSubmission(store.Submission{ID: "told", FormID: "f1", RawData: `{"message":"hello"}`}, store.NoLimit()); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := in.s.DB().Exec("UPDATE runs SET state = 'done' WHERE submission_id = 'told'"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := in.s.HoldByHand("told", "an agent", store.NoLimit()); err != nil {
 		t.Fatal(err)
 	}

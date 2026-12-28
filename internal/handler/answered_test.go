@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/store"
@@ -70,14 +69,13 @@ func TestAnEmailThatThePlanStopsIsNoFailureInTheLog(t *testing.T) { // ORG-AC25,
 		in.sends(answering{tc.says})
 		said := ownprocess.Logged(func() {
 			in.writesOnce()
-			sub := store.Submission{ID: "h1"}
-			telling := NewTelling(time.Now, Telling{Work: in.submit.Work, Log: "quarantine", Notifier: answering{tc.says}, Notes: in.s, Hosted: true})
-			if _, err := in.s.DB().Exec("UPDATE submissions SET is_held = 0, notified = 0 WHERE id = 'h1'"); err != nil {
+			if _, err := in.s.AddStep(store.Step{FormID: "f2", Kind: store.StepEmail, On: true, Target: "sales@example.com"}); err != nil {
 				t.Fatal(err)
 			}
-			for _, out := range telling.Owed(store.Form{ID: "f2", EmailTo: "sales@example.com"}, sub) {
-				out.Send()
+			if _, err := in.s.ReleaseHeld([]string{"h1"}, store.NoLimit()); err != nil {
+				t.Fatal(err)
 			}
+			NewRunner(answering{tc.says}, nil, in.s, NoLimits{}, in.submit.Work, true).Run("h1")
 		})
 		if n := strings.Count(said, "failed"); n != tc.want {
 			t.Errorf("ORG-AC25 of three emails answered %v the log says %d times that one failed, want %d:\n%s", tc.says, n, tc.want, said)

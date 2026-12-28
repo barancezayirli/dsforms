@@ -13,8 +13,8 @@ import (
 	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/sender"
+	runs "github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
-	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -83,48 +83,59 @@ var errUnreadPlan = errors.New("what the plan allows can't be read")
 const planUnread = "What your plan allows could not be read, so nothing was moved. Try again."
 
 // release gives back these held messages in one write, the oldest first, as far as the
-// month has room, and returns what was withheld while they sat in the queue; the caller
-// has it sent.
-// promised is how many of send a page may say are on their way: none where an email among
+// month has room; the caller has what was withheld while they sat in the queue sent.
+// promised is how many of that a page may say are on their way: none where an email among
 // them will not go and no chat is told.
-func (h *QuarantineHandler) release(ids []string, forms map[string]store.Form) (out store.Released, send []Outbound, promised int, err error) {
+func (h *QuarantineHandler) release(ids []string, forms map[string]store.Form) (out store.Released, promised int, err error) {
 	if len(ids) == 0 {
-		return out, nil, 0, nil
+		return out, 0, nil
 	}
+	noteTries(h.Limits)
 	allowed := h.Limits.Allowance()
 	if allowed.Unread() {
-		return out, nil, 0, errUnreadPlan
+		return out, 0, errUnreadPlan
 	}
 	if out, err = h.Store.ReleaseHeld(ids, allowed); err != nil {
 		log.Printf("quarantine: restore: %v", err)
-		return out, nil, 0, err
+		return out, 0, err
 	}
 	h.Limits.Counted()
-	telling := NewTelling(h.Limits.Now, Telling{Work: h.Work, Log: "quarantine: restore", Notifier: h.Notifier,
-		Webhook: h.Webhook, Notes: h.Store, Hosted: h.Hosted, Tries: store.SendTries})
-	chat := false
+	chat, ways := false, 0
 	var emails []owedEmail
 	for _, sub := range out.In {
 		form, ok := forms[sub.FormID]
 		if !ok {
 			continue
 		}
-		// What the hold withheld, noted as it goes. An install has nothing that
-		// sends again what failed; the hosted service has its night.
-		owed := telling.Owed(form, sub)
-		for _, one := range owed {
-			if one.Kind == emailKind {
-				emails = append(emails, owedEmail{form.EmailTo, sub.CreatedAt})
-			} else {
-				chat = true
-			}
+		email, told := owes(h.Notifier, h.Webhook, form, sub)
+		if email {
+			emails = append(emails, owedEmail{form.EmailTo, sub.CreatedAt})
+			ways++
 		}
-		send = append(send, owed...)
+		if told {
+			chat = true
+			ways++
+		}
 	}
 	if chat || h.emailsPromised(emails...) {
-		promised = len(send)
+		promised = ways
 	}
-	return out, send, promised, nil
+	return out, promised, nil
+}
+
+// runSteps has what these messages wait for done. Nobody waits for it.
+func (h *QuarantineHandler) runSteps(in []store.Submission) {
+	if len(in) == 0 {
+		return
+	}
+	runner := h.own.of(h.Runner, func() *runs.Runner {
+		return NewRunner(h.Notifier, h.Webhook, h.Store, h.Limits, h.Work, h.Hosted)
+	})
+	ids := make([]string, len(in))
+	for i, sub := range in {
+		ids[i] = sub.ID
+	}
+	runner.Messages(ids)
 }
 
 // owedEmail is an email that a message given back has still to be told by: where it goes, and
@@ -146,29 +157,16 @@ func (h *QuarantineHandler) emailsPromised(all ...owedEmail) bool {
 	return h.emailsLeft(len(all))
 }
 
-// sendLater sends what was given back: the emails one after another, and beside
-// them the webhooks, so that neither waits for the other. Nobody waits for them.
-func sendLater(work *underway.Work, sends []Outbound) {
-	byKind := map[string][]func(){}
-	for _, out := range sends {
-		byKind[out.Kind] = append(byKind[out.Kind], out.Send)
-	}
-	for kind, inTurn := range byKind {
-		work.InTurn(kind, inTurn...)
-	}
-}
-
 // Restore gives one held message back.
 func (h *QuarantineHandler) Restore(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	forms := map[string]store.Form{}
 	result := h.heldWith(id, forms)
 	var out store.Released
-	var send []Outbound
 	var promised int
 	var err error
 	if result == releasable {
-		out, send, promised, err = h.release([]string{id}, forms)
+		out, promised, err = h.release([]string{id}, forms)
 		// Nothing was held by then: another request restored or deleted it between
 		// the read and the write. Which of the two, it says when asked again.
 		if err == nil && len(out.In)+out.Waiting == 0 {
@@ -207,7 +205,7 @@ func (h *QuarantineHandler) Restore(w http.ResponseWriter, r *http.Request) {
 		if promised > 0 {
 			msg += " The notification is on its way."
 		}
-		sendLater(h.Work, send)
+		h.runSteps(out.In)
 		h.tell(w, "success", msg)
 	}
 	h.backToList(w, r, fromPage)
@@ -247,7 +245,7 @@ func (h *QuarantineHandler) restoreAll(w http.ResponseWriter, ids []string) {
 		case releasedBefore, releaseGone:
 		}
 	}
-	out, sends, promised, err := h.release(ready, forms)
+	out, promised, err := h.release(ready, forms)
 	switch {
 	case errors.Is(err, errUnreadPlan):
 		h.tell(w, "error", planUnread)
@@ -255,7 +253,7 @@ func (h *QuarantineHandler) restoreAll(w http.ResponseWriter, ids []string) {
 	case err != nil:
 		failed += len(ready)
 	}
-	sendLater(h.Work, sends)
+	h.runSteps(out.In)
 
 	var said []string
 	done := len(out.In)
