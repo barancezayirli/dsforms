@@ -114,7 +114,7 @@ export const templates: Record<string, string> = {
 };
 
 /** What a state has to work with. `d` is what `fill` made, or in an app of its own what `seed` did. */
-export interface At extends Allows {
+export interface At extends Pick<Allows, 'allowStatus'> {
   page: Page;
   app: App;
   d: Full;
@@ -211,7 +211,7 @@ const gotIt = (who: Record<string, string>[], failed: string[], words: string | 
   await emailsEnded(page, join(app.folder, 'app.db'), `/admin/forms/${d.form.id}/freebie/recipients`, failed, words);
 };
 /** As they are drawn, with a name and an address as long as they may be, and one who left none. */
-const people = [
+const people: Record<string, string>[] = [
   { name: 'Jane Doe', email: 'jane@example.com' }, { name: 'Priya Nair', email: 'priya@example.com' }, { name: 'Marc' },
   { name: 'Wolfeschlegelsteinhausenbergerdorff'.repeat(2).slice(0, 60), email: `${'elif'.repeat(15)}@${'boxworks'.repeat(7)}.example.com` },
 ];

@@ -28,14 +28,16 @@ var templateParts = []string{
 	"page-head", "notice", "empty", "field", "person", "number", "code", "pager", "question", "bare-start", "bare-end",
 	"message-fields", "reasons", "field-tick", "styles", "plan-has", "extra-rows", "step", "step-kind", "connection", "stops",
 	"made-with", "settings-tabs",
+	"pay-shut", "card-note", "cost-unknown", "change-waits", // what two or three pages of payment say, once each (P11)
 }
 
 // madeOfAnother are pieces that two pages have and that are no part: each is the words of this part
 // with a button under it, and has no look beside theirs.
 var madeOfAnother = map[string]string{"bank-waits": "notice"}
 
-// drawnAs are parts that have the look of this other one and none of their own, so no class has their name.
-var drawnAs = map[string]string{"settings-tabs": "field-choice"}
+// drawnAs are parts that have the look of this other one and none of their own, so no class has their name. Those of
+// the pages of payment are words of one notice each, and card-note is a line of quiet text (P11).
+var drawnAs = map[string]string{"settings-tabs": "field-choice", "pay-shut": "notice", "cost-unknown": "notice", "change-waits": "notice", "card-note": "muted"}
 
 // classParts are the ones that hold other content, and the layout: one class each.
 var classParts = []string{"card", "list", "side-panel", "when", "lines", "stack", "cluster", "split"}

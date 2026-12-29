@@ -21,11 +21,11 @@ var beforeLimits = map[string]int{
 	"/admin":                9,
 	"/admin/account":        3,
 	"/admin/backups":        4,
-	"/admin/backups/export": 3,
+	"/admin/backups/export": 4, // one more since: how large the data is, before room for a copy is taken (ACT-AC39)
 	"/admin/forms":          7,
 	"/admin/forms/new":      3,
-	"/admin/forms/{formID}/submissions/{subID}": 10, // three more since: what each step did, which steps are still on (ACT-AC11), and whether its freebie had an address (ACT-AC35)
-	"/admin/forms/{id}":                         9,
+	"/admin/forms/{formID}/submissions/{subID}": 11, // four more since: what each step did, which steps are still on (ACT-AC11), whether its freebie had an address (ACT-AC35), and whether the link of a freebie goes with a message, which the question before a delete says (ACT-AC34, E11)
+	"/admin/forms/{id}":                         10, // one more since: whether the link of a freebie goes with a message, which the question before a delete says (ACT-AC34, E11), in one question for the whole list
 	"/admin/forms/{id}/edit":                    6,
 	"/admin/forms/{id}/connect":                 8, // T38: what an edit asked, the fields, and the last message
 	"/admin/forms/{id}/fields":                  8, // the same
@@ -40,10 +40,10 @@ var beforeLimits = map[string]int{
 	"/admin/forms/{id}/freebie/email":           7, // T42: the form and what it gives
 	"/admin/forms/{id}/freebie/recipients":      7, // T42: the form, what it gives, and who got it
 	"/admin/forms/{id}/export":                  4,
-	"/admin/forms/{id}?page":                    9,
-	"/admin/quarantine":                         34,
-	"/admin/quarantine?page":                    34,
-	"/admin/quarantine?sel":                     34,
+	"/admin/forms/{id}?page":                    10, // the same
+	"/admin/quarantine":                         36, // two more since: the same of the listed ones, and whether there is one among all that are held, for "Empty quarantine"
+	"/admin/quarantine?page":                    36,
+	"/admin/quarantine?sel":                     36,
 	"/admin/rules":                              4,
 	"/admin/search":                             3,
 	"/admin/settings/branding":                  4, // T44: the two of the sign-in, how the switch stands, and the count beside Quarantine

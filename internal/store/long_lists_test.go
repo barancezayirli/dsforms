@@ -26,6 +26,7 @@ func manyMore(ids ...string) []string {
 var byIDs = map[string]func(w *world, ids []string) (any, error){
 	"DeleteSubmissions": func(w *world, ids []string) (any, error) { return w.DeleteSubmissions("f1", ids) },
 	"DeleteHeld":        func(w *world, ids []string) (any, error) { return w.DeleteHeld(ids, access.AllForms()) },
+	"LinksAtWork":       func(w *world, ids []string) (any, error) { return w.Store.LinksAtWork(ids, noon) },
 	"ReleaseHeld": func(w *world, ids []string) (any, error) {
 		out, err := w.ReleaseHeld(ids, roomy())
 		in := []string{fmt.Sprint(out.Took)}

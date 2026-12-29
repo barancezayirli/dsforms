@@ -275,9 +275,6 @@ func (g *giving) sendsAgain(item, who string) answer {
 	return a
 }
 
-// gotByEmail says that a line has the tag of an email that was sent, and notSent that it has none.
-func (l aLine) gotByEmail() bool { return l.again == nil && strings.HasSuffix(l.how, "email") }
-
 var notSentWords = regexp.MustCompile(`(?i)\bemail (?:failed|not sent)\b`)
 
 func (l aLine) isNotSent(t *testing.T, item string, why *regexp.Regexp) {

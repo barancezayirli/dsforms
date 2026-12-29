@@ -237,7 +237,9 @@ func reads(all access.FormScope) map[string]func(w *world) (any, error) {
 			lines, _, err := w.GiftLines("f1", 0, 10, time.Now())
 			return lines, err
 		},
-		"HasByAnother": func(w *world) (any, error) { return w.HasByAnother("s0", time.Now()) },
+		"LinksAtWork":     func(w *world) (any, error) { return w.LinksAtWork([]string{"s0"}, time.Now()) },
+		"HeldLinksAtWork": func(w *world) (any, error) { return w.HeldLinksAtWork(time.Now()) },
+		"HasByAnother":    func(w *world) (any, error) { return w.HasByAnother("s0", time.Now()) },
 		"FreebieFile": func(w *world) (any, error) {
 			var out bytes.Buffer
 			err := w.FreebieFile(w.given, &out)

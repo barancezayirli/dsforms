@@ -558,6 +558,7 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/hosted/reset.go usedAgain":              data,
 		"internal/handler/waitlist_people.go ExportCSV":   "that the download could not be written, by the id of the waitlist",
 		"internal/handler/submissions.go ExportCSV":       "that the download could not be written, by the id of the form",
+		"internal/handler/submit_chosen.go refuseFields":  "no line of a log: the answer to who sent the fields, of the labels that the owner gave them",
 		"internal/handler/submit.go Handle":               "what could not be read of a request or written to the data, by the id of the form",
 		"internal/handler/oauth.go Register":              "the id of an app, and the name that it gives itself",
 		"hosted.go apps":                                  "as Register, to which it hands how an app is kept",
