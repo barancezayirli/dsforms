@@ -484,10 +484,11 @@ func TestTheReasonOfAnExceptionIsReadByTheCommandsAlone(t *testing.T) { // ORG-A
 	// And why a field of a form is refused, which its visitor is told. That file reads nothing of the service.
 	const ofAField = "internal/handler/submit_chosen.go"
 	// Why a run of a step was left out, or failed, has the same name too.
-	ofARun := []string{"internal/handler/owed.go", "internal/steps/steps.go", "internal/store/runs.go"}
-	met, metField := false, false
-	for _, file := range whereFound(t, reads) {
-		met, metField = met || file == ofAMistake, metField || file == ofAField
+	ofARun := []string{"internal/handler/happened.go", "internal/handler/owed.go", "internal/steps/steps.go", "internal/steps/told.go", "internal/store/runs.go"}
+	met := false
+	found := whereFound(t, reads)
+	for _, file := range found {
+		met = met || file == ofAMistake
 		if file != ofAMistake && file != ofAField && !slices.Contains(ofARun, file) && !strings.HasPrefix(file, "internal/service/") && !strings.HasPrefix(file, "internal/cli/") {
 			t.Errorf("ORG-AC17 %s: %s", file, reads.Name)
 		}
@@ -495,16 +496,18 @@ func TestTheReasonOfAnExceptionIsReadByTheCommandsAlone(t *testing.T) { // ORG-A
 	if !met {
 		t.Errorf("ORG-AC17 %s has no such name any more, so take it out here", ofAMistake)
 	}
-	if !metField {
-		t.Errorf("ORG-AC17 %s has no such name any more, so take it out here", ofAField)
-	}
-	source, err := os.ReadFile(ofAField)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, of := range []string{"internal/service", "internal/hosted", "internal/plan"} { // where an exception could come from
-		if strings.Contains(string(source), ownModule+of) {
-			t.Errorf("ORG-AC17 %s knows %s, so its reasons may be those of an exception", ofAField, of)
+	for _, file := range append(ofARun, ofAField) {
+		if !slices.Contains(found, file) {
+			t.Errorf("ORG-AC17 %s has no such name any more, so take it out here", file)
+		}
+		source, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, of := range []string{"internal/service", "internal/hosted", "internal/plan"} { // where an exception could come from
+			if strings.Contains(string(source), ownModule+of) {
+				t.Errorf("ORG-AC17 %s knows %s, so its reasons may be those of an exception", file, of)
+			}
 		}
 	}
 }

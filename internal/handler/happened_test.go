@@ -43,14 +43,16 @@ func TestWhoMayOnlyReadSeesWhatHappenedWithoutAButton(t *testing.T) { // ACT-AC1
 	}
 }
 
-// changedMeanwhile is a store in which something becomes of a message right before a press is noted.
+// changedMeanwhile is a store in which something becomes of a message right before a press is noted, and
+// something right after, before anybody reads what became of it.
 type changedMeanwhile struct {
 	AdminStore
-	becomes func()
+	becomes, then func()
 }
 
 func (c changedMeanwhile) AgainRun(id string, now time.Time) (bool, error) {
 	c.becomes()
+	defer c.then()
 	return c.AdminStore.AgainRun(id, now)
 }
 
@@ -63,13 +65,16 @@ func TestTryAgainIsAnsweredByWhatIsSoAsItIsNoted(t *testing.T) { // ACT-AC13, E7
 		becomes string // what is done to the database, or "" for being marked as spam
 		kind    string // of the notice, "" for a page that is not there
 		told    string
+		then    string // what is done to it right after the press, if anything
 	}{
-		"switched off":      {"UPDATE steps SET is_on = 0", "error", "This step is switched off. Nothing was sent."},
-		"removed":           {"DELETE FROM steps", "error", "This step was removed. Nothing was sent."},
-		"done by another":   {"UPDATE runs SET state = 'done', why = '', said = 'Sent'", "success", "It was sent before."},
-		"asked by another":  {"UPDATE runs SET state = 'waits', why = '', said = '', ended_at = ''", "success", "It is being sent already."},
-		"marked as spam":    {"", "", ""},
-		"deleted meanwhile": {"DELETE FROM submissions", "", ""},
+		"switched off":      {"UPDATE steps SET is_on = 0", "error", "This step is switched off. Nothing was sent.", ""},
+		"removed":           {"DELETE FROM steps", "error", "This step was removed. Nothing was sent.", ""},
+		"done by another":   {"UPDATE runs SET state = 'done', why = '', said = 'Sent'", "success", "It was sent before.", ""},
+		"asked by another":  {"UPDATE runs SET state = 'waits', why = '', said = '', ended_at = ''", "success", "It is being sent already.", ""},
+		"marked as spam":    {"", "", "", ""},
+		"deleted meanwhile": {"DELETE FROM submissions", "", "", ""},
+		"tried by another, and failed": {"UPDATE runs SET state = 'waits', why = '', said = '', ended_at = '', tries = 5", "error", "It was tried just now and failed.",
+			"UPDATE runs SET state = 'failed', why = 'tries', said = 'It was not taken', ended_at = '2026-12-22 05:06:07'"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -100,6 +105,11 @@ func TestTryAgainIsAnsweredByWhatIsSoAsItIsNoted(t *testing.T) { // ACT-AC13, E7
 					t.Error(err)
 				}
 				before = is()
+			}, func() {
+				if tc.then != "" {
+					does(tc.then)
+					before = is()
+				}
 			}}
 			in.forms.Runner = &runs.Runner{Data: in.s, Work: in.submit.Work} // which does no step
 			in.r.With(func(next http.Handler) http.Handler {

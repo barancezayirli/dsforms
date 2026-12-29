@@ -408,6 +408,13 @@ func TestEveryRouteSaysWhoMayUseIt(t *testing.T) { // ORG-AC12
 				}
 			}
 		}
+		// Every role there is may read and mark, so the table can't tell those two apart: whoever may
+		// nothing but read changes nothing, apart from which organizations are theirs.
+		for name, asks := range all {
+			if asks.action == roles.Read && !strings.HasPrefix(name, "GET ") && name != "POST /admin/organization/leave" && name != "POST /admin/organizations/new" {
+				t.Errorf("ORG-AC12 %s: %s asks only for %q, and changes something", tc.what, name, asks.action)
+			}
+		}
 		if tc.what != "an organization" {
 			continue
 		}

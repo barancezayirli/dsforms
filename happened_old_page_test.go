@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"net/http"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -81,24 +80,24 @@ var (
 	}
 )
 
-// answers is what whoever presses is told, one of these, and whether something is sent.
-func answersTo(run, step string) (says []string, sent bool) {
+// answersTo is what whoever presses is told, and whether something is sent.
+func answersTo(run, step string) (says string, sent bool) {
 	gone := map[string]string{"is off": itIsOff, "was removed": itWasRemoved}[step]
 	switch {
 	case run == "was done":
-		return []string{itWasSent}, false
+		return itWasSent, false
 	case run == "is tried":
-		return []string{itIsSent}, false
+		return itIsSent, false
 	case run == "waits for a later try" && gone != "": // it will be left out when its time comes
-		return []string{itIsSent, gone}, false
+		return gone, false
 	case run == "waits for a later try":
-		return []string{itIsSent}, false
+		return itIsSent, false
 	case gone != "":
-		return []string{gone}, false
+		return gone, false
 	case run == "was left out": // while the step was off. It has no button any more
-		return []string{nothingSent}, false
+		return nothingSent, false
 	}
-	return []string{itIsTried}, true
+	return itIsTried, true
 }
 
 // TestAnOldTryAgainSaysWhatIsSoNow: one that is tried says so and is sent once, to whom the step names now.
@@ -194,8 +193,11 @@ func (p anOldPage) pressedLate(t *testing.T, form string, away bool, run, step s
 		}
 	} else {
 		told := notices(page)
-		if !slices.ContainsFunc(says, func(one string) bool { return strings.Contains(told, one) }) {
-			t.Errorf("ACT-AC13 it is told %q, want one of %q", told, says)
+		if !strings.Contains(told, says) {
+			t.Errorf("ACT-AC13 it is told %q, want %q", told, says)
+		}
+		if step != "is off" && strings.Contains(told, itIsOff) || step != "was removed" && strings.Contains(told, itWasRemoved) {
+			t.Errorf("ACT-AC13 it is told %q, and the step %s", told, step)
 		}
 		if refused := strings.Contains(told, nothingSent); (pressed.wentWrong() != "") != refused {
 			t.Errorf("ACT-AC13 %q is told as something that went wrong: %v, want that only where nothing was sent", told, !refused)
