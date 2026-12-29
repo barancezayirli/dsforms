@@ -194,11 +194,10 @@
       var file = input.files[0];
       // A zone that was put away, as something is kept, comes back once a file is chosen.
       if (file) zone.hidden = false;
-      if (label) label.textContent = file ? file.name : was[0];
-      if (size) size.textContent = file ? Math.ceil(file.size / 1024) + ' KB' : was[1];
+      var over = '';
       if (error) {
         // Rounded up, so that it never says that the limit itself is too much.
-        var over = file && file.size > most && zone.getClientRects().length
+        over = file && file.size > most && zone.getClientRects().length
           ? zone.getAttribute('data-dropzone-over').replace('{name}', file.name).replace('{size}', Math.ceil(file.size * 10 / 1048576) / 10)
           : '';
         mark('aria-invalid', over ? 'true' : invalid);
@@ -207,6 +206,9 @@
         error.hidden = !over;
         $('span', error).textContent = over;
       }
+      // One that is refused is named there, and the zone stays as it was.
+      if (label) label.textContent = file && !over ? file.name : was[0];
+      if (size) size.textContent = file && !over ? Math.ceil(file.size / 1024) + ' KB' : was[1];
       if (!submit) return;
       submit.disabled = !file;
       // With a file there it is the thing to do here, and says what it does.

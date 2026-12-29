@@ -18,7 +18,7 @@
 .conn small, .gift small { display: block; font-size: 13px; color: var(--quiet); line-height: 1.45; }
 .conn .end { margin-inline-start: auto; }
 .gift .btn { margin-inline-start: auto; }
-.bare .card.gift { gap: 13px; padding: 18px 20px; text-align: start; }
+.bare .card.gift { flex-direction: row; gap: 13px; padding: 18px 20px; text-align: start; }
 .bare .card.gift > .btn { margin-top: 0; }
 @media (max-width: 640px) {
   .gift .btn { width: 100%; margin-top: 6px; }
