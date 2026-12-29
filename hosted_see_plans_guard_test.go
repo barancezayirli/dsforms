@@ -2,6 +2,7 @@ package main
 
 import (
 	"go/ast"
+	"go/parser"
 	"io/fs"
 	"regexp"
 	"slices"
@@ -108,16 +109,29 @@ func TestEveryPlaceThatNamesALimitSaysWhatToDo(t *testing.T) { // PAY-R23, PAY-A
 }
 
 // meetsALimit is what the program asks to learn that a limit is met: whether there is room, what
-// refused one more, and the words that are made for that.
+// refused one more, whether the plan has a feature (ACT-R23), and the words that are made for that.
 func meetsALimit(n ast.Node) bool {
 	switch n := n.(type) {
 	case *ast.Ident:
 		return slices.Contains([]string{"FullError", "HiddenWhy", "AgentsNotInPlan"}, n.Name)
 	case *ast.CallExpr:
 		of, ok := n.Fun.(*ast.SelectorExpr)
-		return ok && slices.Contains([]string{"Full", "Near", "Agents"}, of.Sel.Name)
+		return ok && (slices.Contains([]string{"Full", "Near", "Agents", "NotInPlan"}, of.Sel.Name) || of.Sel.Name == "Has" && asksForAFeature(n))
 	}
 	return false
+}
+
+// asksForAFeature says that a call of Has is given one of plan's: may.Has(plan.Twenty).
+func asksForAFeature(n *ast.CallExpr) bool {
+	if len(n.Args) != 1 {
+		return false
+	}
+	of, ok := n.Args[0].(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	from, ok := of.X.(*ast.Ident)
+	return ok && from.Name == "plan"
 }
 
 // learnsOfALimit are the functions that ask so and name no limit by words of their own, each with
@@ -145,8 +159,20 @@ var learnsOfALimit = map[string]string{
 
 // TestWhoeverLearnsOfALimitIsKnown: one that says it in words nobody thought of is found by what
 // it asks.
-func TestWhoeverLearnsOfALimitIsKnown(t *testing.T) { // PAY-R23, PAY-AC40
+func TestWhoeverLearnsOfALimitIsKnown(t *testing.T) { // PAY-R23, PAY-AC40, ACT-R23
 	t.Parallel()
+	for text, is := range map[string]bool{
+		"room.Full()": true, "plan.Agents()": true, "b.NotInPlan(r, f)": true, "may.Has(plan.OwnName)": true,
+		"may.Has(f)": false, "names.Has(other.Twenty)": false, "may.Has()": false,
+	} {
+		n, err := parser.ParseExpr(text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if meetsALimit(n) != is {
+			t.Errorf("that %s asks whether a limit is met is %v", text, !is)
+		}
+	}
 	proven := map[string]bool{}
 	for _, one := range limitPlaces() {
 		for _, name := range one.from {

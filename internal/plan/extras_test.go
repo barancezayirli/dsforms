@@ -27,10 +27,11 @@ func TestEmailsAreOneNumber(t *testing.T) { // PAY-R17, design §2
 		}
 	}
 	slices.Sort(numbers)
+	slices.Sort(switches)
 	if want := []string{"Emails", "Forms", "HeldDays", "Messages", "Users"}; !slices.Equal(numbers, want) {
 		t.Errorf("PAY-R17 the numbers of a plan are %v, want %v", numbers, want)
 	}
-	if want := []string{"Agents"}; !slices.Equal(switches, want) {
+	if want := []string{"Agents", "Freebie", "OwnName", "Twenty"}; !slices.Equal(switches, want) {
 		t.Errorf("PAY-R17 what a plan has or has not is %v, want %v", switches, want)
 	}
 }

@@ -18,7 +18,7 @@ import (
 // The numbers here are made up: no plan of the service is in this repository (ORG-D5).
 var (
 	small = plan.Plan{Name: "Small", Forms: 2, Users: 4, Messages: 6, HeldDays: 8, Agents: true}
-	large = plan.Plan{Name: "Big", Forms: 30, Users: 40, Messages: 70, HeldDays: 21, Emails: 90, Agents: true}
+	large = plan.Plan{Name: "Big", Forms: 30, Users: 40, Messages: 70, HeldDays: 21, Emails: 90, Agents: true, Twenty: true, Freebie: true, OwnName: true}
 )
 
 func set[T any](v T) *T { return &v }
@@ -253,6 +253,9 @@ func TestAnExceptionChangesOnlyWhatItNames(t *testing.T) { // ORG-AC17, ORG-R10
 		{"more days", plan.Change{HeldDays: set(9)}, func(p *plan.Plan) { p.HeldDays = 9 }},
 		{"emails", plan.Change{Emails: set(9)}, func(p *plan.Plan) { p.Emails = 9 }},
 		{"no agents", plan.Change{Agents: set(false)}, func(p *plan.Plan) { p.Agents = false }},
+		{"Twenty", plan.Change{Twenty: set(true)}, func(p *plan.Plan) { p.Twenty = true }},
+		{"the freebie", plan.Change{Freebie: set(true)}, func(p *plan.Plan) { p.Freebie = true }},
+		{"their own name", plan.Change{OwnName: set(true)}, func(p *plan.Plan) { p.OwnName = true }},
 		{"fewer forms", plan.Change{Forms: set(1)}, func(p *plan.Plan) { p.Forms = 1 }},
 		{"no messages at all", plan.Change{Messages: set(0)}, func(p *plan.Plan) { p.Messages = 0 }},
 		{"a number and a switch", plan.Change{Users: set(5), Agents: set(false)}, func(p *plan.Plan) { p.Users, p.Agents = 5, false }},

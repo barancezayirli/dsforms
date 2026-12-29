@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/pay"
+	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/stripepay"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
@@ -600,6 +601,39 @@ func TestTheGuideNamesEverySettingOfAPlan(t *testing.T) { // PAY-AC3, design §2
 	steps := regexp.MustCompile(`(?is)(?:^|\n)[^\n]*chang\w* a price\b.*?\b(?:add|make|create)\b.*?\bnew\b.*?\barchive\b`)
 	if said := steps.FindString(guide); said == "" || len(said) > 600 {
 		t.Error("PAY-AC3 the guide in docs/hosted.md doesn't say how to change a price: add the new one, then archive the old one")
+	}
+}
+
+// TestTheGuideSaysToUpdateBeforeTheNewSettings: a version from before the three settings refuses a
+// list with one of them, so they are set after the update. The commands of the guide have them too.
+func TestTheGuideSaysToUpdateBeforeTheNewSettings(t *testing.T) { // ACT-R23, design §3, E72
+	t.Parallel()
+	raw, err := os.ReadFile("docs/hosted.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	guide := string(raw)
+	first := regexp.MustCompile(`(?i)\bupdate\b[^.]*\bservice\b[^.]*\bfirst\b|\bfirst\b[^.]*\bupdate\b[^.]*\bservice\b`)
+	said := slices.ContainsFunc(strings.Split(guide, "\n\n"), func(piece string) bool {
+		piece = strings.Join(strings.Fields(piece), " ")
+		return first.MatchString(piece) && strings.Contains(piece, "`twenty`") && strings.Contains(piece, "`freebie`") && strings.Contains(piece, "`own_name`")
+	})
+	if !said {
+		t.Error("ACT-R23 the guide in docs/hosted.md has no paragraph that names `twenty`, `freebie` and `own_name` and says to update the service first")
+	}
+	_, begins, _ := strings.Cut(guide, "\n## The first start\n")
+	_, begins, _ = strings.Cut(begins, "formward plan set start ")
+	begins, _, _ = strings.Cut(begins, "```")
+	_, commands, _ := strings.Cut(guide, "\n## Plans and exceptions\n")
+	commands, _, _ = strings.Cut(commands, "\n## ")
+	for _, f := range plan.AllFeatures {
+		typed := strings.ReplaceAll(string(f), "_", "-")
+		if !strings.Contains(begins, typed+"=") {
+			t.Errorf("ACT-R23 the first plan of the guide is made without %s, and a new plan needs every setting: %q", typed, begins)
+		}
+		if !strings.Contains(commands, "| `"+typed+"`") {
+			t.Errorf("ACT-R23 the settings of the commands in the guide have no line for %s", typed)
+		}
 	}
 }
 

@@ -2,11 +2,13 @@ package handler
 
 import (
 	"html"
-	"net/http/httptest"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/plan"
+	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -42,7 +44,7 @@ func boxesOfLimits(t *testing.T, a Asking) map[string]map[string]any {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := httptest.NewRequest("GET", "/o/one/admin", nil)
+	r := ofA(roles.Admin, nil)
 	if a.Changes {
 		r = ofAnOwner(nil)
 	}
@@ -54,7 +56,7 @@ func boxesOfLimits(t *testing.T, a Asking) map[string]map[string]any {
 		}
 		return box
 	}
-	return map[string]map[string]any{
+	all := map[string]map[string]any{
 		"forms":                a.Reached(full(plan.Forms)),
 		"users":                a.Reached(full(plan.Users)),
 		"messages":             a.Reached(full(plan.Messages)),
@@ -67,17 +69,40 @@ func boxesOfLimits(t *testing.T, a Asking) map[string]map[string]any {
 		}),
 		"agents": agents,
 	}
+	for _, f := range notAgents() {
+		box, in, err := (&Base{Hosted: true, Plan: &sellsMore{aPlan{now: now}, a.More}}).NotInPlan(r, f)
+		if in || err != nil || box == nil {
+			t.Fatalf("ACT-R23 of a plan without %s there is the box %v, that it is in it %v, and %v", f, box, in, err)
+		}
+		all[string(f)] = box
+	}
+	return all
+}
+
+// notAgents are the features that the part not-in-plan is for. Agents have a box of their own, from
+// before it, which a member sees too.
+func notAgents() []plan.Feature {
+	return slices.DeleteFunc(slices.Clone(plan.AllFeatures), func(f plan.Feature) bool { return f == plan.Agents })
 }
 
 // morePlans have more of one thing, or of all but that one.
 func morePlans(of string, alone bool) Plans {
 	has := func(what string) bool { return (what == of) == alone }
-	return Plans{At: itsPlans, Forms: has("forms"), Users: has("users"), Messages: has("messages"), Emails: has("emails"), Agents: has("agents")}
+	p := Plans{At: itsPlans, Forms: has("forms"), Users: has("users"), Messages: has("messages"), Emails: has("emails")}
+	for _, f := range plan.AllFeatures {
+		name := strings.ReplaceAll(string(f), "_", "")
+		field := reflect.ValueOf(&p).Elem().FieldByNameFunc(func(one string) bool { return strings.EqualFold(one, name) })
+		if !field.IsValid() {
+			panic("ACT-R23 handler.Plans can't say whether a plan on sale has " + string(f))
+		}
+		field.SetBool(has(string(f)))
+	}
+	return p
 }
 
 // TestEachLimitLeadsAnOwnerToThePlans that have more of it, and to us where they have more of
 // everything else.
-func TestEachLimitLeadsAnOwnerToThePlans(t *testing.T) { // PAY-AC40, PAY-R23, limit.reached.shapes, limit.waiting
+func TestEachLimitLeadsAnOwnerToThePlans(t *testing.T) { // PAY-AC40, PAY-R23, ACT-R23, limit.reached.shapes, limit.waiting
 	t.Parallel()
 	looked := 0
 	for name := range boxesOfLimits(t, owner("Boxworks")) {
@@ -102,8 +127,8 @@ func TestEachLimitLeadsAnOwnerToThePlans(t *testing.T) { // PAY-AC40, PAY-R23, l
 			}
 		}
 	}
-	if looked != 18 {
-		t.Errorf("%d boxes were looked at, want 18", looked)
+	if want := 2 * (9 + len(notAgents())); looked != want {
+		t.Errorf("%d boxes were looked at, want %d", looked, want)
 	}
 }
 
@@ -156,7 +181,7 @@ func TestMoreEmailsAreAdded(t *testing.T) { // PAY-AC21, PAY-AC40, PAY-R19, form
 }
 
 // TestWhoeverCanNotChangeThePlanReadsWhoCan: each box names the owners, and leads nowhere.
-func TestWhoeverCanNotChangeThePlanReadsWhoCan(t *testing.T) { // PAY-AC40, PAY-R23, limit.reached.member, plan.usage.admin
+func TestWhoeverCanNotChangeThePlanReadsWhoCan(t *testing.T) { // PAY-AC40, PAY-R23, ACT-R23, limit.reached.member, plan.usage.admin
 	t.Parallel()
 	for name := range boxesOfLimits(t, notOwner("ada@example.com")) {
 		of, _, _ := strings.Cut(name, ",")

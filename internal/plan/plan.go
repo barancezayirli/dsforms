@@ -22,13 +22,33 @@ type Plan struct {
 	HeldDays               int // how long a held message is kept
 	Emails                 int // for one month, about messages and to waitlists, each to one address
 	Agents                 bool
+	// Twenty is sending people to Twenty, Freebie giving one, and OwnName showing no name but
+	// the organization's own.
+	Twenty, Freebie, OwnName bool
 }
+
+// Feature names one thing that a plan has or has not: as Stripe's setting of a product is called.
+type Feature string
+
+const (
+	Agents  Feature = "agents"
+	Twenty  Feature = "twenty"
+	Freebie Feature = "freebie"
+	OwnName Feature = "own_name"
+)
+
+// AllFeatures is every Feature there is.
+var AllFeatures = []Feature{Agents, Twenty, Freebie, OwnName}
+
+// Has says whether the plan has a feature. One that it does not know it has not.
+func (p InForce) Has(f Feature) bool { panic("todo") }
 
 // Change is some of the settings of a plan. Nil is left as it is.
 type Change struct {
 	Forms, Users, Messages, HeldDays *int
 	Emails                           *int
 	Agents                           *bool
+	Twenty, Freebie, OwnName         *bool
 }
 
 // MostHeldDays is the longest a held message may be kept: ten years.
@@ -269,6 +289,9 @@ func (r Room) Fits(n int) int {
 
 // NoLimits answers in a self-hosted install, where there is no plan to ask.
 type NoLimits struct{}
+
+// Has is yes for every feature.
+func (NoLimits) Has(f Feature) bool { panic("todo") }
 
 // Room has no limit, whatever is used.
 func (NoLimits) Room(l Limit, u Usage) Room {

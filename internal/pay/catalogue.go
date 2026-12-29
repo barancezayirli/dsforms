@@ -33,6 +33,7 @@ type Plan struct {
 	// Submissions and Emails are for one month, HeldDays is how long a held message is kept.
 	Forms, Users, Submissions, HeldDays, Emails int
 	Agents                                      bool
+	Twenty, Freebie, OwnName                    bool
 }
 
 // Extra is what is sold beside a plan, with what it adds.
@@ -255,6 +256,10 @@ func order(a, b Offer) int {
 	}
 	return cmp.Or(cmp.Compare(a.Place, b.Place), cmp.Compare(a.Sum.Amount, b.Sum.Amount), cmp.Compare(a.Product, b.Product))
 }
+
+// NotSet names each setting that a plan on sale may have and leaves out, which is read as no. It
+// is no mistake: the products from before the setting have none.
+func NotSet(all []Product) []Mistake { panic("todo") }
 
 // ReadCatalogue makes the list of what is sold of every product with a setting "formward", or
 // says everything that is wrong with it. With one mistake there is no list at all: nobody can

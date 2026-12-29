@@ -38,9 +38,20 @@ func (w *world) inForce(id string) plan.Plan {
 	return p.Plan
 }
 
-func planned(name string, forms, users, messages, days, emails int, agents bool) plan.Plan {
-	return plan.Plan{Name: name, Forms: forms, Users: users, Messages: messages, HeldDays: days, Emails: emails, Agents: agents}
+// planned is a plan with these numbers, and with each feature or none.
+func planned(name string, forms, users, messages, days, emails int, has bool) plan.Plan {
+	return plan.Plan{Name: name, Forms: forms, Users: users, Messages: messages, HeldDays: days, Emails: emails,
+		Agents: has, Twenty: has, Freebie: has, OwnName: has}
 }
+
+// but is a plan with something of it otherwise.
+func but(p plan.Plan, change func(p *plan.Plan)) plan.Plan {
+	change(&p)
+	return p
+}
+
+// from3 is a plan as phase 3 and those before it knew it: with none of the features since then.
+func from3(p *plan.Plan) { p.Twenty, p.Freebie, p.OwnName = false, false, false }
 
 // TestAPlanHoldsFromTheNextQuestionOn, changed by a command beside the running service. What
 // isn't said stays.
@@ -65,6 +76,9 @@ func TestAPlanHoldsFromTheNextQuestionOn(t *testing.T) { // ORG-AC16, ORG-R10
 		"held days":   {service.PlanChange{Change: plan.Change{HeldDays: ptr(7)}}, func(p *plan.Plan) { p.HeldDays = 7 }},
 		"emails":      {service.PlanChange{Change: plan.Change{Emails: ptr(1 << 40)}}, func(p *plan.Plan) { p.Emails = 1 << 40 }},
 		"agents":      {service.PlanChange{Change: plan.Change{Agents: ptr(false)}}, func(p *plan.Plan) { p.Agents = false }},
+		"twenty":      {service.PlanChange{Change: plan.Change{Twenty: ptr(false)}}, func(p *plan.Plan) { p.Twenty = false }},
+		"freebie":     {service.PlanChange{Change: plan.Change{Freebie: ptr(false)}}, func(p *plan.Plan) { p.Freebie = false }},
+		"own name":    {service.PlanChange{Change: plan.Change{OwnName: ptr(false)}}, func(p *plan.Plan) { p.OwnName = false }},
 		"its name":    {service.PlanChange{Name: ptr("Starter")}, func(p *plan.Plan) { p.Name = "Starter" }},
 		"two of them": {service.PlanChange{Change: plan.Change{Forms: ptr(8), Users: ptr(6)}}, func(p *plan.Plan) { p.Forms, p.Users = 8, 6 }},
 	} {
@@ -103,6 +117,9 @@ func TestAPlanThatIsRefusedChangesNothing(t *testing.T) { // ORG-AC16
 		"new, no held days":  {"new", service.PlanChange{Name: name, Change: without(func(c *plan.Change) { c.HeldDays = nil })}, "held days"},
 		"new, no emails":     {"new", service.PlanChange{Name: name, Change: without(func(c *plan.Change) { c.Emails = nil })}, "emails"},
 		"new, no agents":     {"new", service.PlanChange{Name: name, Change: without(func(c *plan.Change) { c.Agents = nil }), First: true}, "agents"},
+		"new, no twenty":     {"new", service.PlanChange{Name: name, Change: without(func(c *plan.Change) { c.Twenty = nil })}, "twenty"},
+		"new, no freebie":    {"new", service.PlanChange{Name: name, Change: without(func(c *plan.Change) { c.Freebie = nil })}, "freebie"},
+		"new, no own name":   {"new", service.PlanChange{Name: name, Change: without(func(c *plan.Change) { c.OwnName = nil })}, "own name"},
 		"new, below zero":    {"new", service.PlanChange{Name: name, Change: without(func(c *plan.Change) { c.Messages = ptr(-1) })}, "messages"},
 		"an id with a blank": {"a b", service.PlanChange{Name: name, Change: all}, "a b"},
 		"no id":              {"", service.PlanChange{Name: name, Change: all}, ""},
@@ -157,7 +174,7 @@ func TestAnExceptionIsForOneOrganizationUntilItsLastDay(t *testing.T) { // ORG-A
 	forms(3, "without one")
 	w.except(one, plan.Change{Forms: ptr(9), Agents: ptr(false)}, last, "their campaign")
 	forms(9, "with one")
-	same(t, "ORG-AC17 all of it", w.inForce(one), planned("The small one", 9, 4, 5, 14, 6, false))
+	same(t, "ORG-AC17 all of it", w.inForce(one), but(planned("The small one", 9, 4, 5, 14, 6, true), func(p *plan.Plan) { p.Agents = false }))
 	_, err := w.SetPlan(small, service.PlanChange{Change: plan.Change{Users: ptr(6)}})
 	w.must(err)
 	same(t, "ORG-AC17 the rest is the plan's", w.inForce(one).Users, 6)
