@@ -72,7 +72,7 @@ func TestAnOrganizationAsksSoManyAddressesADay(t *testing.T) { // ORG-AC36, desi
 	for range 5 {
 		asSaid(t, "ORG-AC36", "the button once none is left", notices(w.asksAgain(ada, form, sendLink)), tooMany)
 	}
-	made := plainly(ada.lands(ada.press(ada.at("/forms/new"), "Create form", typing{"Name": "Made late", "Notify address": stranger})))
+	made := plainly(ada.lands(ada.press(ada.at("/forms/new"), "Create form", typing{"Name": "Made late", "Send an email to": stranger})))
 	asSaid(t, "ORG-AC36", "a new form once none is left", notices(made), "Form created.", tooMany)
 	if !strings.Contains(w.toldBy(w.acme), "Made late="+stranger) {
 		t.Errorf("ORG-AC36 the form that was made once none is left is not there: %s", w.toldBy(w.acme))

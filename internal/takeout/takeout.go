@@ -248,7 +248,7 @@ func (f *file) forms() error {
 		}
 	}
 	i := 0
-	if err := f.sheet("forms.csv", []string{"id", "name", "created_at", "messages_file", "held_file", "notifies", "redirect", "webhook", "webhook_format", "spam_threshold", "accepts", "trap"},
+	if err := f.sheet("forms.csv", []string{"id", "name", "created_at", "messages_file", "held_file", "notifies", "redirect", "webhook", "webhook_format", "spam_threshold", "accepts", "trap", "ready_title", "ready_button", "ready_thanks", "ready_colours"},
 		rowsOf(forms, func(form store.Form) []string {
 			// Whoever has the address of a chat writes there: the file says only that there is one.
 			webhook := ""
@@ -262,7 +262,8 @@ func (f *file) forms() error {
 			}
 			i++
 			return []string{form.ID, form.Name, stamp(form.CreatedAt), "messages/" + name, "held/" + name, form.EmailTo, form.Redirect,
-				webhook, form.WebhookFormat, strconv.Itoa(form.SpamThreshold), accepts, form.Trap}
+				webhook, form.WebhookFormat, strconv.Itoa(form.SpamThreshold), accepts, form.Trap,
+				form.ReadyTitle, form.ReadyButton, form.ReadyThanks, form.ReadyColours}
 		})); err != nil {
 		return err
 	}

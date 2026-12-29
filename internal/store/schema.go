@@ -25,7 +25,12 @@ CREATE TABLE IF NOT EXISTS forms (
     -- What waited and was let in, and who was told of it (came_in.go). Empty on an install.
     came_in        TEXT NOT NULL DEFAULT '',
     chosen_fields  INTEGER NOT NULL DEFAULT 0,
-    trap           TEXT NOT NULL DEFAULT '_honeypot'
+    trap           TEXT NOT NULL DEFAULT '_honeypot',
+    -- The words and colours of the ready-made form. Empty is the usual ones.
+    ready_title    TEXT NOT NULL DEFAULT '',
+    ready_button   TEXT NOT NULL DEFAULT '',
+    ready_thanks   TEXT NOT NULL DEFAULT '',
+    ready_colours  TEXT NOT NULL DEFAULT ''
 );
 
 -- The fields chosen for a form, in the owner's order. Kept also while any field is accepted:
@@ -98,7 +103,9 @@ CREATE TABLE IF NOT EXISTS submissions (
     sending_until  DATETIME NOT NULL DEFAULT '',
     -- The same two for the chat.
     chat_tries     INTEGER NOT NULL DEFAULT 0,
-    chat_until     DATETIME NOT NULL DEFAULT ''
+    chat_until     DATETIME NOT NULL DEFAULT '',
+    -- The digest of the key of a filled-in ready-made form, "" for any other message.
+    sent_key       TEXT NOT NULL DEFAULT ''
 );
 
 -- One step of one message (runs.go). It stays when its step is removed, so step_id refers
@@ -120,6 +127,14 @@ CREATE TABLE IF NOT EXISTS runs (
 );
 CREATE INDEX IF NOT EXISTS idx_runs_waiting ON runs(not_before) WHERE state = 'waits';
 CREATE INDEX IF NOT EXISTS idx_runs_step ON runs(step_id, state, ended_at);
+
+-- runs_taken_off notes that the person a run's step put on a waitlist was taken off it by
+-- whoever owns the list. It is written in the write that takes them off.
+CREATE TABLE IF NOT EXISTS runs_taken_off (
+    run_id      TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    waitlist_id TEXT NOT NULL,
+    PRIMARY KEY (run_id, waitlist_id)
+);
 
 CREATE INDEX IF NOT EXISTS idx_submissions_form_id ON submissions(form_id);
 CREATE INDEX IF NOT EXISTS idx_submissions_read ON submissions(read);
@@ -283,6 +298,11 @@ func runAlterMigrations(db *sql.DB) error {
 		"ALTER TABLE forms ADD COLUMN steps_made INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE forms ADD COLUMN chosen_fields INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE forms ADD COLUMN trap TEXT NOT NULL DEFAULT '_honeypot'",
+		"ALTER TABLE forms ADD COLUMN ready_title TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE forms ADD COLUMN ready_button TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE forms ADD COLUMN ready_thanks TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE forms ADD COLUMN ready_colours TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE submissions ADD COLUMN sent_key TEXT NOT NULL DEFAULT ''",
 	}
 	// Indexes over columns the ALTERs above may have just introduced. They
 	// cannot live in the schema constant: that runs before this function, so on

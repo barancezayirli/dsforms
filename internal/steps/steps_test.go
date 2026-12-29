@@ -165,7 +165,7 @@ func (b *bench) starts() {
 	dead := new(atomic.Bool)
 	until, stop := context.WithCancel(context.Background())
 	do := map[string]steps.Doer{}
-	for _, kind := range []string{"email", "slack", "discord", "webhook"} {
+	for _, kind := range []string{"email", "slack", "discord", "webhook", "waitlist"} {
 		do[kind] = doer{b, kind}
 	}
 	b.Runner = &steps.Runner{Do: do, Data: mortal{b.Store, dead, &b.writing, b}, Work: new(underway.Work), Now: b.now, Until: until}
@@ -311,6 +311,55 @@ func TestOneAfterAnotherAndNoneWaitsForOneThatHangs(t *testing.T) { // ACT-AC5, 
 				b.is("ACT-AC5 each counts as one try", b.ran("m1"), tc.ran)
 			})
 		})
+	}
+}
+
+// TestInOneLookNoNoticeWaitsForAnotherMessage: several are due together, and the mail server hangs at the
+// first until the test lets go. Only those that put somebody on a waitlist go one after another
+// (step_waitlist_stays_off_test.go), as the numbers on it are given in that order.
+func TestInOneLookNoNoticeWaitsForAnotherMessage(t *testing.T) { // ACT-R2, ACT-R1, E4, E5
+	t.Parallel()
+	others := []string{"m2", "m3", "m4"}
+	for first, step := range map[string]string{"a notice": mailTo, "a confirmation": "waitlist w1"} {
+		for since, tries := range map[string]int{"a stop": 1, "a mail server that was away": 2} {
+			t.Run(first+" hangs, after "+since, func(t *testing.T) {
+				t.Parallel()
+				atTheBench(t, func(t *testing.T, b *bench) {
+					b.has("f1", step)
+					b.has("f2", mailTo)
+					b.comes("f1", "m1")
+					b.comes("f2", others...)
+					if tries == 2 {
+						b.answers(func(_ context.Context, c call) steps.Outcome { return away(c) })
+						for _, id := range append([]string{"m1"}, others...) {
+							b.Message(id)
+						}
+						support.Passes(2 * time.Minute)
+					}
+					letsGo := make(chan struct{})
+					b.answers(func(ctx context.Context, c call) steps.Outcome {
+						if c.message == "m1" {
+							select {
+							case <-letsGo:
+							case <-ctx.Done():
+								return hangs(ctx)
+							}
+						}
+						return done
+					})
+					b.must(b.Due(b.now()))
+					support.Passes(5 * time.Second)
+					kind, _, _ := strings.Cut(step, " ")
+					b.is("the first, at which the mail server hangs,", b.ran("m1"), fmt.Sprint(kind, " waits ", tries))
+					for _, id := range others {
+						b.is("ACT-R2 meanwhile the notice of "+id, b.ran(id), fmt.Sprint("email done ", tries))
+					}
+					close(letsGo)
+					support.Passes(5 * time.Second)
+					b.is("ACT-R1 once it answers, the first", b.ran("m1"), fmt.Sprint(kind, " done ", tries))
+				})
+			})
+		}
 	}
 }
 
@@ -526,7 +575,7 @@ func TestAStopInOrderIsNoTry(t *testing.T) { // ACT-AC14, E5
 func TestWhatThePlanSaysOfAStep(t *testing.T) { // ACT-R7, E12, E13
 	t.Parallel()
 	const chat = ", slack done 1"
-	for _, why := range []store.Why{store.WhyPlan, store.WhyUsedUp, store.WhyNotAgreed} {
+	for _, why := range []store.Why{store.WhyPlan, store.WhyUsedUp, store.WhyNotAgreed, store.WhySaidNo} {
 		t.Run(string(why), func(t *testing.T) {
 			t.Parallel()
 			atTheBench(t, func(t *testing.T, b *bench) {

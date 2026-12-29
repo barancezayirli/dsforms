@@ -48,11 +48,18 @@ func init() {
 	http.DefaultTransport.(*http.Transport).TLSClientConfig = &tls.Config{RootCAs: trusted}
 }
 
-// withTwenty is the service, and a Twenty in the only network that it can reach. Its plan has it.
-func withTwenty(t *testing.T, more ...func(*hostedDeps)) (*hosted, *twentytest.Twenty) {
+// twentyForTheService is a Twenty that is reached as the service reaches it.
+func twentyForTheService(t *testing.T) *twentytest.Twenty {
 	t.Helper()
 	tw := twentytest.New(t)
 	tw.Net.ServeWith(certOfTwenty, "93.184.215.14:443", func(w http.ResponseWriter, r *http.Request) { tw.Handler().ServeHTTP(w, r) })
+	return tw
+}
+
+// withTwenty is the service, and a Twenty in the only network that it can reach. Its plan has it.
+func withTwenty(t *testing.T, more ...func(*hostedDeps)) (*hosted, *twentytest.Twenty) {
+	t.Helper()
+	tw := twentyForTheService(t)
 	h := theService(t, func(d *hostedDeps) {
 		withContact(d)
 		d.guard = tw.Guard()

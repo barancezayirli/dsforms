@@ -30,6 +30,7 @@ const (
 	WhyPlan       Why = "plan"        // the plan has none of it
 	WhyUsedUp     Why = "used_up"     // the emails of the month are used up
 	WhyNotAgreed  Why = "not_agreed"  // the address has not said yes
+	WhySaidNo     Why = "said_no"     // the address ended these emails itself
 	WhyNoServer   Why = "no_server"   // an install without a mail server
 	WhyTries      Why = "tries"       // each try failed
 	WhyPutOff     Why = "put_off"     // the other program asked for a pause; see RunFailed

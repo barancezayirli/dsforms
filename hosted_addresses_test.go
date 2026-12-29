@@ -500,7 +500,7 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/hosted/notify.go Ask":                 "by the id of the organization; Accounts.mail takes the addresses out, TestNoLineNamesWhoALinkWasFor",
 		"internal/hosted/limit_mail.go tellOnce":        "by ids; Accounts.mail takes the addresses out, TestTheLogNamesAnOwnerByID and TestTheLogOfAFailedPaymentNamesNobody",
 		"internal/hosted/limit_mail.go sendNoted":       "as tellOnce, which hands it what the data could not do",
-		"internal/hosted/export.go tell":                "by the id of the organization; Accounts.mail takes the addresses out, TestTheLogNamesNobodyWhoIsToldOfAFile",
+		"internal/hosted/export.go toTell":              "by the id of the organization; Accounts.mail takes the addresses out, TestTheLogNamesNobodyWhoIsToldOfAFile",
 		"internal/hosted/warnings.go send":              "why an email was not sent; Accounts.mail takes the addresses out, TestTheLogOfAnEmailToTheRunnerHasNoAddress",
 		"internal/hosted/seconds.go tellSecond":         toldOf,
 		"internal/hosted/nobody.go endForNobody":        toldOf,

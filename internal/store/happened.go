@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
 )
@@ -28,30 +29,36 @@ func (s *Store) RunsOf(submissionID string) ([]RunNow, error) {
 	if err != nil {
 		return nil, err
 	}
-	type step struct {
-		id string
-		on bool
+	// What its step is now, and whether the run's person was taken off a waitlist since.
+	type now struct {
+		id             string
+		there, on, off bool
 	}
-	steps, err := dbconn.All(s.conn(), func(row dbconn.RowScanner) (one step, err error) {
-		return one, row.Scan(&one.id, &one.on)
-	}, "SELECT id, is_on FROM steps WHERE id IN (SELECT step_id FROM runs WHERE submission_id = ?)", submissionID)
+	found, err := dbconn.All(s.conn(), func(row dbconn.RowScanner) (one now, err error) {
+		return one, row.Scan(&one.id, &one.there, &one.on, &one.off)
+	}, "SELECT r.id, s.id IS NOT NULL, COALESCE(s.is_on, 0), "+runIsTakenOff+
+		" FROM runs r LEFT JOIN steps s ON s.id = r.step_id WHERE r.submission_id = ?", submissionID)
 	if err != nil {
 		return nil, fmt.Errorf("the steps of its runs: %w", err)
 	}
-	on := map[string]bool{}
-	for _, one := range steps {
-		on[one.id] = one.on
+	of := map[string]now{}
+	for _, one := range found {
+		of[one.id] = one
 	}
 	all := make([]RunNow, 0, len(runs))
 	for _, one := range runs {
-		now := RunNow{Run: one}
-		switch is, there := on[one.StepID]; {
-		case !there:
-			now.Step = StepIsGone
-		case !is:
-			now.Step = StepIsOff
+		n := RunNow{Run: one}
+		switch is := of[one.ID]; {
+		case !is.there:
+			n.Step = StepIsGone
+		case !is.on:
+			n.Step = StepIsOff
 		}
-		all = append(all, now)
+		// Whatever became of it since, it ends as this, but where it had been done.
+		if of[one.ID].off && n.State != RunIsDone {
+			n.State, n.Why, n.Said, n.ClaimedUntil = RunIsOut, WhyTakenOff, "", time.Time{}
+		}
+		all = append(all, n)
 	}
 	return all, nil
 }

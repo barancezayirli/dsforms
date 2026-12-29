@@ -7,6 +7,7 @@ import (
 	"log"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/letter"
@@ -230,7 +231,7 @@ type planned struct {
 // withContext is what of the Emails of the program ends a send with a context.
 type withContext interface {
 	Sending(ctx context.Context) func(store.Form, store.Submission) error
-	SendingOutside(ctx context.Context) func(store.Form, store.Submission, string) error
+	SendingOutside(ctx context.Context) func(store.Form, store.Submission, string, string) error
 }
 
 // Within is p for one send of a message, which the end of ctx ends where the sender of the
@@ -253,8 +254,8 @@ func (e endsWith) SendNotification(form store.Form, sub store.Submission) error 
 	return e.ends.Sending(e.ctx)(form, sub)
 }
 
-func (e endsWith) SendNotificationOutside(form store.Form, sub store.Submission, organization string) error {
-	return e.ends.SendingOutside(e.ctx)(form, sub, organization)
+func (e endsWith) SendNotificationOutside(form store.Form, sub store.Submission, organization, ends string) error {
+	return e.ends.SendingOutside(e.ctx)(form, sub, organization, ends)
 }
 
 func (p planned) SendNotification(form store.Form, sub store.Submission) error {
@@ -262,21 +263,34 @@ func (p planned) SendNotification(form store.Form, sub store.Submission) error {
 	if err != nil {
 		return err
 	}
-	outside, err := p.b.mayGet(p.organization, form.EmailTo, sub.CreatedAt)
+	outside, err := p.b.mayGet(p.organization, form.EmailTo, sub.CreatedAt, "may an address get the messages")
 	if err != nil {
 		return err
 	}
 	send := func() error { return p.emails.SendNotification(form, sub) }
-	if outside {
+	if outside != "" {
 		organization, err := p.b.o.Main.Organization(p.organization)
 		p.b.say("the name for an email of a message", p.organization, err)
 		if err != nil {
 			return handler.ErrHeldBack
 		}
-		send = func() error { return p.emails.SendNotificationOutside(form, sub, quoted(organization.Name)) }
+		// Without its link none goes, so the key is made first.
+		key, err := p.b.o.Main.NoticeEndKey(p.organization, outside)
+		p.b.say("the link that ends the emails of an address", p.organization, err)
+		if err != nil {
+			return handler.ErrHeldBack
+		}
+		ends := strings.TrimRight(p.b.o.Site, "/") + noticeEndPath + key
+		send = func() error { return p.emails.SendNotificationOutside(form, sub, quoted(organization.Name), ends) }
 	}
 	after, err := p.count(emails)
 	if err != nil {
+		return err
+	}
+	// Counting waits its turn to write, and meanwhile a no may have been answered, or a member
+	// taken out: what an address may get is read last, and what was counted is given back.
+	if _, err := p.b.mayGet(p.organization, form.EmailTo, sub.CreatedAt, "may an address still get the messages"); err != nil {
+		after(err)
 		return err
 	}
 	err = send()

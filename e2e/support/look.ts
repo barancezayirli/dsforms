@@ -13,6 +13,8 @@ const chosen = {
   light: { page: 'rgb(242, 244, 244)', words: 'rgb(16, 42, 59)', button: 'rgb(18, 55, 79)' },
   dark: { page: 'rgb(11, 23, 31)', words: 'rgb(232, 241, 246)', button: 'rgb(140, 205, 246)' },
 };
+/** That of a ready-made form (planning/design/batch-3, public.form): the page of a site, not of the app. */
+const ofAForm = { light: { ...chosen.light, page: 'rgb(255, 255, 255)' }, dark: { ...chosen.dark, page: 'rgb(18, 35, 46)' } };
 
 /** The same of the open page. A page without a main button that can be pressed is given the one it should have. */
 const drawn = (page: Page, button: string) =>
@@ -48,7 +50,7 @@ export const tables = (page: Page, part: string) =>
  * What the state is, as in support/pages.ts; `except` is what lies under something open, as a selector: there is no
  * place to press.
  */
-export async function look(page: Page, state: Pick<State, 'widths' | 'frame' | 'again'> & { except?: string }, open: () => Promise<unknown>): Promise<string[]> {
+export async function look(page: Page, state: Pick<State, 'widths' | 'frame' | 'again' | 'look'> & { except?: string }, open: () => Promise<unknown>): Promise<string[]> {
   const wrong: string[] = [];
   let opened = false;
   for (const { width } of [wide, tablet, phone, narrow]) {
@@ -81,9 +83,10 @@ export async function look(page: Page, state: Pick<State, 'widths' | 'frame' | '
     if (width !== wide.width && width !== phone.width) continue;
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme });
-      const [now, want] = [await drawn(page, chosen[colorScheme].button), chosen[colorScheme]];
+      const want = !state.look ? chosen[colorScheme] : ofAForm[state.look === 'visitor' ? colorScheme : state.look];
+      const now = await drawn(page, want.button);
       if (JSON.stringify(now) !== JSON.stringify(want)) note(`${colorScheme}, GRD-D1, not the chosen look`, [JSON.stringify(now)]);
-      if (part === 'main') note(`${colorScheme}, GRD-D1`, [await themeOf(page)].filter((theme) => theme !== colorScheme));
+      if (part === 'main' && !state.look) note(`${colorScheme}, GRD-D1`, [await themeOf(page)].filter((theme) => theme !== colorScheme));
       note(`${colorScheme}, GRD-AC33, too pale`, await tooPale(page, part));
     }
     await holds('GRD-R12, not accessible', expectAccessible(page, { contrast: false, except: state.except }));

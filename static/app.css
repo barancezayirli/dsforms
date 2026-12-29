@@ -43,7 +43,7 @@
   --sidebar-w: 236px; --rail-w: 72px;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-look="light"]) {
     color-scheme: dark;
     --paper: #0b171f; --well: #14262f; --sheet: #12232e; --wash: #1b323f; --wash-2: #182c38;
     --line: #223a48; --edge: #29434f; --field: #668594;
@@ -53,6 +53,18 @@
     --chart-good: #4aa3de; --chart-held: #d3e9f6; --bar: #4aa3de; --meter: #1f5a80;
     --notice: #153f5a; --notice-ink: #cfe9fb; --veil: rgba(3, 10, 14, .6); --shade: 0, 0, 0;
   }
+}
+/* A ready-made form that its owner set to dark is so for everybody: the tokens above, said again
+   (TestTheDarkTokensAreOne). */
+:root[data-look="dark"] {
+  color-scheme: dark;
+  --paper: #0b171f; --well: #14262f; --sheet: #12232e; --wash: #1b323f; --wash-2: #182c38;
+  --line: #223a48; --edge: #29434f; --field: #668594;
+  --ink: #e8f1f6; --ink-2: #c6d6df; --quiet: #a3b8c3; --quieter: #9ab0bc;
+  --blue: #74c4f7; --blue-ink: #a9dbfb; --blue-wash: #153f5a; --blue-row: #16354a; --dot: #56b0ea;
+  --button: #8ccdf6; --button-hover: #a9dbfb; --button-press: #6cb9ea; --on-button: #0a2434;
+  --chart-good: #4aa3de; --chart-held: #d3e9f6; --bar: #4aa3de; --meter: #1f5a80;
+  --notice: #153f5a; --notice-ink: #cfe9fb; --veil: rgba(3, 10, 14, .6); --shade: 0, 0, 0;
 }
 
 /* == Layout == */
