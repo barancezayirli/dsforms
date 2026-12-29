@@ -193,8 +193,11 @@ func TestATwentyThatHangsKeepsNoOtherFromTheirs(t *testing.T) { // ACT-AC20, ACT
 			s.waits(n, inTwenty, manyIDs("t", 5)...)
 		}
 		s.saves(organizations-1, answers)
-		s.waits(organizations-1, inTwenty, "m1")
 		r := s.starts(setup{atOnce: places, turns: &twenty.Turns{Guard: s.Guard()}})
+		s.goes(r)
+		s.hangsStill()
+		// It comes once the others have what places they get, or it could be before them.
+		s.waits(organizations-1, inTwenty, "m1")
 		s.goes(r)
 		s.hangsStill()
 		s.isSaved("ACT-AC20 while the Twenty of the others hangs", 1, 1)

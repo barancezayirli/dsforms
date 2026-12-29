@@ -17,11 +17,13 @@ import (
 var askedTooOften = regexp.MustCompile(`(?i)slow down|too (?:many|often|fast)`)
 
 // TestAMessageIsNotPutOffForEver: one that Twenty puts off for a whole day has failed, says why and can
-// be tried again. The day is its own, from when it was put off first, also over a start of the program.
+// be tried again. The day is its own, from when it was put off first, also over a start of the program, and
+// whoever tries it again gives it another.
 func TestAMessageIsNotPutOffForEver(t *testing.T) { // ACT-R10, ACT-AC20, E17
 	t.Parallel()
 	onAClockThatStands(t, func(t *testing.T) {
 		tw := twentytest.New(t)
+		tw.Wait = "3600"
 		path := t.TempDir() + "/own.db"
 		starts := func() (*crm, func()) {
 			work, d := new(underway.Work), serverDeps{}
@@ -47,7 +49,13 @@ func TestAMessageIsNotPutOffForEver(t *testing.T) { // ACT-R10, ACT-AC20, E17
 		stops()
 		c, stops = starts()
 		at(20)
+		time.Sleep(30 * time.Minute)
+		c.Forget()
 		second := c.comes("f1", "name=Grace Hopper", "email=grace@example.com", "message=Hello.")
+		c.isTried(second)
+		if n := len(c.Requests()); n != 0 {
+			t.Fatalf("Twenty was asked %d times for the second message, want it to come in a pause, whose wait counts as well", n)
+		}
 		at(23)
 		waits(first)
 		at(27)
@@ -61,12 +69,16 @@ func TestAMessageIsNotPutOffForEver(t *testing.T) { // ACT-R10, ACT-AC20, E17
 		c.v = admin(t, c.r)
 		c.failed("ACT-R10", second)
 
+		c.triesAgain(second) // which begins another day
+		at(57)
+		waits(second)
 		tw.Left(-1)
-		time.Sleep(2 * time.Hour)
+		at(59)
 		c.v = admin(t, c.r)
+		c.saved("ACT-R10", second)
 		c.triesAgain(first)
 		c.saved("ACT-R10", first)
-		c.hasPeople("ACT-R10", "Ada Lovelace <ada@example.com>")
+		c.hasPeople("ACT-R10", "Grace Hopper <grace@example.com>", "Ada Lovelace <ada@example.com>")
 	})
 }
 

@@ -126,6 +126,12 @@ func TestThePageOfWhatGoesWhereHasABound(t *testing.T) { // ACT-R9, ACT-AC3
 		"a form whose fields have long names in Japanese": {func(c *crm) {
 			c.accepts("f1", append([]string{"name", "email"}, manyNames(strings.Repeat("日", 138)+"%d", fields.Most-2)...)...)
 		}, []string{"name", "email"}, everyPlace},
+		"a form and a Twenty with long names in Japanese": {func(c *crm) {
+			c.accepts("f1", append([]string{"name", "email"}, manyNames(strings.Repeat("日", 138)+"%d", fields.Most-2)...)...)
+			for _, name := range manyNames("zzField%d", 100) {
+				c.AddField(twentytest.Field{Name: name, Label: strings.Repeat("日", 180) + name, Type: "TEXT"})
+			}
+		}, []string{"name", "email"}, everyPlace},
 		"a form whose fields have names of quotation marks": {func(c *crm) {
 			c.accepts("f1", append([]string{"name", "email"}, manyNames(strings.Repeat(`"`, 190)+"%d", fields.Most-2)...)...)
 		}, []string{"name", "email"}, everyPlace},
