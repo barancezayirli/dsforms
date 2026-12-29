@@ -273,3 +273,50 @@ func TestTryingAllAgainIsNotedWheneverTheProgramIsKilled(t *testing.T) { // ACT-
 		}
 	})
 }
+
+// TestWhoWaitsForOurOwnLineIsNotGivenUp, however long that takes: two organizations share a connection, and
+// for thirty hours a message of the one is under way whenever that of the other is looked at. Twenty never
+// said that it was asked too often, so the day after which that is given up does not count here.
+func TestWhoWaitsForOurOwnLineIsNotGivenUp(t *testing.T) { // ACT-AC20, ACT-R8, ACT-R10, design E17
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const has, wants = 0, 1
+		s := newSlowTwenty(t, 2)
+		key := s.KeyWithout()
+		s.hangs[key] = true
+		s.saves(has, key)
+		s.saves(wants, key)
+		s.waits(wants, inTwenty, "m1")
+		r := s.starts(setup{turns: &twenty.Turns{Guard: s.Guard()}})
+		looks := func(n int) {
+			t.Helper()
+			s.must(r.base.StepsDue(s.ids[n], s.now()))
+			go r.SendMail(context.Background())
+			support.Passes(time.Second)
+		}
+		stands := func() string { return s.list(wants, "SELECT state || ' ' || tries FROM runs WHERE kind = 'twenty'") }
+		ends := func() { s.sql(has, "UPDATE runs SET state = 'done'") } // what hung is not tried again
+		for hour := range int64(31) {
+			ends()
+			s.waits(has, inTwenty, fmt.Sprint("t", hour))
+			s.sql(-1, "DELETE FROM steps_due") // or the first look is of both, and either has the line
+			looks(has)
+			looks(wants)
+			if asked, over := s.asked.Load(), s.over.Load(); asked != hour+1 || over != hour {
+				t.Fatalf("in hour %d Twenty was asked %d times and %d wait no longer, want that the one has the line and the other asks nothing", hour, asked, over)
+			}
+			if got := stands(); got != "waits 0" {
+				t.Fatalf("ACT-AC20 after %d hours in which it waited for our own line alone the step is %q, want that it waits and had no try", hour, got)
+			}
+			support.Passes(time.Hour - 2*time.Second)
+		}
+		ends()
+		s.hangs[key] = false
+		looks(wants)
+		if got := stands(); got != "done 1" {
+			t.Errorf("ACT-AC20 once the line is free the step is %q, want done with one try", got)
+		}
+		s.isSaved("ACT-AC20 once the line is free", 1, 1)
+		r.stops()
+	})
+}
