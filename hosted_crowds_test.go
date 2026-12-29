@@ -65,7 +65,6 @@ func areAskedAtOnce(t *testing.T, z size) {
 	var over atomic.Bool
 	var others func()
 	c.isHeldOpen(t, mails, func() { others = c.rush(t, aSeed(), func(int) bool { return !over.Load() }) })
-	c.comesDown(t, fmt.Sprintf("while %d visitors go on after the emails", z.atOnce))
 	over.Store(true)
 	others()
 	c.saysNoTrouble(t, "after the emails")
@@ -126,15 +125,21 @@ func (s *slowMails) haveCome(t *testing.T, c *crowd) {
 	})
 }
 
-// eachCameOnce fails unless each of so many messages was told of in one email.
-func (s *slowMails) eachCameOnce(t *testing.T, want int) {
-	t.Helper()
+// taken is how many emails about each message that was held up the mail server has taken.
+func (s *slowMails) taken() map[string]int {
 	got := map[string]int{}
 	for _, m := range s.Got() {
 		if words := saidSlowly.FindString(m.Raw); words != "" {
 			got[words]++
 		}
 	}
+	return got
+}
+
+// eachCameOnce fails unless each of so many messages was told of in one email.
+func (s *slowMails) eachCameOnce(t *testing.T, want int) {
+	t.Helper()
+	got := s.taken()
 	var bad []string
 	for words, n := range got {
 		if n != 1 {
@@ -149,7 +154,8 @@ func (s *slowMails) eachCameOnce(t *testing.T, want int) {
 // isHeldOpen has a message come to a tenth more organizations than may ever be open, whose
 // emails are held up. The most that may be get in and are thanked at once, and the others are told to
 // come again. They do: once the mail server goes on each of them is thanked too. meanwhile is
-// called right before that.
+// called right before that. What the program uses is watched until every one of these emails is
+// out and no more are open than may be.
 func (c *crowd) isHeldOpen(t *testing.T, mails *slowMails, meanwhile func()) {
 	t.Helper()
 	type slow struct {
@@ -236,6 +242,7 @@ func (c *crowd) isHeldOpen(t *testing.T, mails *slowMails, meanwhile func()) {
 			t.Errorf("E12 with as many open as may be, another is answered %d %.200q (Retry-After %q), %v; want that they try again", a.status, a.body, a.again, a.err)
 		}
 	}
+	after := c.watched(t) // before the other ends, so that no moment is without one
 	most := peak()
 	if most.isWithin(t, c.atMost, "with as many held open as may be"); most.open > c.most {
 		t.Errorf("E12 %d databases were open at one moment, want at most %d", most.open, c.most)
@@ -251,6 +258,18 @@ func (c *crowd) isHeldOpen(t *testing.T, mails *slowMails, meanwhile func()) {
 	meanwhile()
 	mails.letGo()
 	wait()
+	c.within(t, "the emails that were held up to be out", func() (bool, int, string) {
+		n := len(mails.taken())
+		return n >= len(all), n, fmt.Sprintf("%d of %d", n, len(all))
+	})
+	c.comesDown(t, fmt.Sprintf("while %d visitors go on after the emails", c.atOnce))
+	may := c.atMost
+	may.files += placesBehind * 7 // who tries again what was put off has places beside the visitors'
+	const then = "from when the mail server goes on until it has come down again"
+	most = after()
+	if most.isWithin(t, may, then); most.open > c.most+placesBehind {
+		t.Errorf("E12 %s %d databases were open at one moment, want at most the %d of the visitors and the %d of the work behind", then, most.open, c.most, placesBehind)
+	}
 }
 
 // placesBehind is how many databases the work behind has open beside those of the visitors, by

@@ -168,6 +168,49 @@ func TestParseReadsAnAddressAsSQLiteDoes(t *testing.T) {
 	})
 }
 
+// TestAnOptionMoreIsForTheSameDatabase is GRD-R5: whatever names a database names the same one
+// with an option more, which comes after those it has.
+func TestAnOptionMoreIsForTheSameDatabase(t *testing.T) {
+	t.Parallel()
+	const more = "_pragma=cache_size(10)"
+	for _, tc := range []struct {
+		setting, name, had string
+		memory             bool
+	}{
+		{setting: "/a/x.db", name: "/a/x.db"},
+		{setting: "x.db", name: "x.db"},
+		{setting: "/a/what?mode=memory", name: "/a/what?mode=memory"}, // a name, and no option
+		{setting: "/a/b#c.db", name: "/a/b#c.db"},
+		{setting: "/a/b%20c.db", name: "/a/b%20c.db"},
+		{setting: "/a/my shop.db", name: "/a/my shop.db"},
+		{setting: "//a/x.db", name: "/a/x.db"}, // the same file, and "a" is no computer
+		{setting: ":memory:", name: ":memory:", memory: true},
+		{setting: "file:/a/x.db", name: "/a/x.db"},
+		{setting: "file:/a/x.db?", name: "/a/x.db"},
+		{setting: "file:/a/x.db?cache=private&mode=rw", name: "/a/x.db", had: "cache=private&mode=rw"},
+		{setting: "file:/a/b%20c%3F%23%2520.db?cache=private", name: "/a/b c?#%20.db", had: "cache=private"},
+		{setting: "file:/a/my shop.db?note=a%26b", name: "/a/my shop.db", had: "note=a%26b"},
+		{setting: "file:////a/x.db?cache=private", name: "/a/x.db", had: "cache=private"},
+		{setting: "file://localhost/a/x.db", name: "/a/x.db"},
+		{setting: "file://localhost/a/x.db?cache=private", name: "/a/x.db", had: "cache=private"},
+		{setting: "file:/a/x.db#part", name: "/a/x.db"},
+		{setting: "file:/a/x.db?cache=private#part", name: "/a/x.db", had: "cache=private"},
+		{setting: "file::memory:", name: ":memory:", memory: true},
+		{setting: "file::memory:?cache=private", name: ":memory:", had: "cache=private", memory: true},
+		{setting: "file:/a/x.db?mode=memory", name: "/a/x.db", had: "mode=memory", memory: true},
+	} {
+		want := more
+		if tc.had != "" {
+			want = tc.had + "&" + more
+		}
+		address := With(tc.setting, more)
+		if name, query, memory := Parse(address); name != tc.name || query != want || memory != tc.memory {
+			t.Errorf("GRD-R5 %q with an option more is %q: the name %q, the options %q, in memory %v; want %q, %q, %v",
+				tc.setting, address, name, query, memory, tc.name, want, tc.memory)
+		}
+	}
+}
+
 // TestCleanIsTheSameFile is GRD-R5: the shortest name is of the file SQLite opens
 // for the long one, and it is short.
 func TestCleanIsTheSameFile(t *testing.T) {
