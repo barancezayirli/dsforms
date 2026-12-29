@@ -39,7 +39,7 @@ const (
 )
 
 // Do implements steps.Doer.
-func (d WaitlistDoer) Do(_ context.Context, run store.Run, m runs.Message) runs.Outcome {
+func (d WaitlistDoer) Do(ctx context.Context, run store.Run, m runs.Message) runs.Outcome {
 	list, err := d.Store.GetWaitlist(run.Target)
 	if err != nil {
 		return d.failedAt(run.Target, err)
@@ -100,12 +100,12 @@ func (d WaitlistDoer) Do(_ context.Context, run store.Run, m runs.Message) runs.
 	if err != nil {
 		return d.failedAt(list.ID, err) // no confirmation goes without its link
 	}
-	return d.handOver(list, entry, joined.Position, key, said, m)
+	return d.handOver(ctx, list, entry, joined.Position, key, said, m)
 }
 
 // handOver has the confirmation sent, and gives what came of the step.
-func (d WaitlistDoer) handOver(list store.Waitlist, entry store.WaitlistEntry, position int, key, said string, m runs.Message) runs.Outcome {
-	err := Confirm(d.Mail, list, entry.Email, sender.NameTyped(entry.Data), position,
+func (d WaitlistDoer) handOver(ctx context.Context, list store.Waitlist, entry store.WaitlistEntry, position int, key, said string, m runs.Message) runs.Outcome {
+	err := Confirm(lettersWithin(ctx, d.Mail), list, entry.Email, sender.NameTyped(entry.Data), position,
 		letter.LeaveAt(d.Site, list.ID, key))
 	var until *HeldBackFor
 	switch {

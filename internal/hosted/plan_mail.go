@@ -236,6 +236,14 @@ type withContext interface {
 	SendingOutside(ctx context.Context) func(store.Form, store.Submission, string, string) error
 }
 
+// SendLetter ends with ctx where the program's sender can end a letter (handler.LetterEnder).
+func (e endsWith) SendLetter(to, subject string, l letter.Letter) error {
+	if ends, can := e.Emails.(handler.LetterEnder); can {
+		return ends.SendingLetter(e.ctx)(to, subject, l)
+	}
+	return e.Emails.SendLetter(to, subject, l)
+}
+
 // Within is p for one send of a message, which the end of ctx ends where the sender of the
 // program can be ended (handler.ContextNotifier).
 func (p planned) Within(ctx context.Context) handler.Notifier {

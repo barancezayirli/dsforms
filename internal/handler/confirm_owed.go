@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log"
@@ -76,10 +77,14 @@ func (c *Confirmations) Send(id string, now func() time.Time, tried int, count *
 		// Without its link it is not sent: it goes later.
 		return errors.Join(err, c.Store.UnclaimEntry(entry.ID))
 	}
+	// The try ends as that of a step does, at a stop (Until) or when the time of an email is up.
+	ctx, done := context.WithTimeout(cmp.Or(c.Until, context.Background()), runs.EmailTime)
+	defer done()
 	err = safe.Error(func() error {
-		return Confirm(c.Mail, list, entry.Email, sender.NameTyped(entry.Data), entry.Position,
+		return Confirm(lettersWithin(ctx, c.Mail), list, entry.Email, sender.NameTyped(entry.Data), entry.Position,
 			letter.LeaveAt(c.Site, list.ID, key))
 	})
+	err = runs.TimeUp(ctx, err)
 	var broke *safe.Panic
 	if errors.As(err, &broke) {
 		log.Printf("panic in the confirmation of sign-up %s: %s\n%s", entry.ID, broke.Words(true), broke.Stack)

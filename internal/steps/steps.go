@@ -88,6 +88,15 @@ type Doer interface {
 	Do(ctx context.Context, run store.Run, m Message) Outcome
 }
 
+// TimeUp is what came of a try that had ctx: one whose own time was up is one that failed,
+// however its send says that it ended, and not one that a stop cut off.
+func TimeUp(ctx context.Context, err error) error {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) && errors.Is(err, context.Canceled) {
+		return fmt.Errorf("its time was up: %v", err)
+	}
+	return err
+}
+
 // Data is what a Runner needs of the data.
 type Data interface {
 	GetForm(id string) (store.Form, error)
@@ -104,10 +113,10 @@ type Data interface {
 const (
 	// Beside is how long the next step of a message waits for the one before.
 	Beside = 10 * time.Second
-	// ownTime is how long one try has, and emailTime that of an email, whose server may take
+	// ownTime is how long one try has, and EmailTime that of an email, whose server may take
 	// its time for each step of the talk. Both are less than the claim on it.
 	ownTime   = time.Minute
-	emailTime = 8 * time.Minute
+	EmailTime = 8 * time.Minute
 	// longestPutOff is how long the other program may put a run off (design E17).
 	longestPutOff = 24 * time.Hour
 	// longestWait is between two tries to write what came of a run.
@@ -677,15 +686,12 @@ func (r *Runner) do(run store.Run, sub store.Submission, by from) Outcome {
 	err = safe.Error(func() error {
 		has := ownTime
 		if sendsEmail(run.Kind) {
-			has = emailTime
+			has = EmailTime
 		}
 		ctx, cancel := context.WithTimeout(r.until(), has)
 		defer cancel()
 		out = doer.Do(ctx, run, Message{Form: form, Submission: sub})
-		// A try whose own time was up is one that failed, however its send says that it ended.
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) && errors.Is(out.Err, context.Canceled) {
-			out.Err = fmt.Errorf("its time was up: %v", out.Err)
-		}
+		out.Err = TimeUp(ctx, out.Err)
 		return nil
 	})
 	var broke *safe.Panic
