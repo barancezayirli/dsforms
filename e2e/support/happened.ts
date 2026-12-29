@@ -12,8 +12,8 @@ export const happened = (page: Page) => page.getByRole('main').locator('section,
 /** One line for each step, in the order of the list. */
 export const steps = (page: Page) => happened(page).getByRole('listitem');
 
-/** What "Try again" of a line is: there is none where it did not fail. */
-export const again = (page: Page, line: number) => steps(page).nth(line).getByRole('button', { name: 'Try again', exact: true });
+/** What "Try again" of a line is, which has the name of its step for whoever hears it: there is none where it did not fail. */
+export const again = (page: Page, line: number) => steps(page).nth(line).getByRole('button', { name: /^Try again: \S/ });
 
 /** Presses it, and waits until that is answered: whoever opens another page before would take the press back. */
 export async function pressesAgain(page: Page, line: number, how: 'click' | 'dblclick' = 'click'): Promise<void> {

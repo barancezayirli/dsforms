@@ -406,7 +406,7 @@ func TestAStepIsChangedWhileARunWaits(t *testing.T) { // ACT-R4, E8
 	}{
 		"nothing changed":     {saves(StepSlack, true, "https://hooks.example/a"), "slack https://hooks.example/a", "slack waits 1"},
 		"another address":     {saves(StepSlack, true, "https://hooks.example/b"), "slack https://hooks.example/b", "slack waits 1"},
-		"Slack made Discord":  {saves(StepDiscord, true, "https://discord.example/a"), "discord https://discord.example/a", "slack waits 1"},
+		"Slack made Discord":  {saves(StepDiscord, true, "https://discord.example/a"), "discord https://discord.example/a", "discord waits 1"},
 		"moved":               {func(b *box, id string) error { return b.MoveStep(id, 1) }, "slack https://hooks.example/a", "slack waits 1"},
 		"switched off":        {saves(StepSlack, false, "https://hooks.example/a"), "", "slack left_out off 0"},
 		"removed":             {func(b *box, id string) error { return b.RemoveStep(id) }, "", "slack left_out removed 0"},
@@ -429,8 +429,8 @@ func TestAStepIsChangedWhileARunWaits(t *testing.T) { // ACT-R4, E8
 			b.want("ACT-R4 it is done with", sent, tc.sent)
 			all, err = b.Runs("m1")
 			b.must(err)
-			// What the list of runs calls it once it is a Discord's is not said here.
-			b.want("ACT-R4 how it stands", strings.Replace(b.ran("m1"), "discord", "slack", 1), tc.ran)
+			// Whoever has it writes down what it is now (review H2 of T35), so that the page says where it went.
+			b.want("ACT-R4 how it stands", b.ran("m1"), tc.ran)
 			if tc.sent == "" {
 				b.want("ACT-R4 to be done later", b.due(), "")
 			}
@@ -466,6 +466,54 @@ func TestAgainIsOneTry(t *testing.T) { // ACT-R7, E7, E59
 	}
 	b.want("ACT-R7 to be done now", b.due(), "m1 slack")
 	b.want("ACT-R7 the others", strings.Join([]string{string(b.runOf("m1", StepEmail).State), string(b.runOf("m1", StepWebhook).State)}, " "), "done failed")
+}
+
+// TestAgainIsRefusedInTheOneWrite (review H1 of T35): of a step that is off or gone and of a message that is held
+// nothing is noted, so the reason and the time of the last try stay, also where that changed since it was read.
+func TestAgainIsRefusedInTheOneWrite(t *testing.T) { // ACT-R7, ACT-AC13, E8, E10
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		change func(b *box, step string) error
+		mine   bool
+	}{
+		"nothing changed": {func(*box, string) error { return nil }, true},
+		"another address": {func(b *box, id string) error {
+			return b.SaveStep(Step{ID: id, Kind: StepSlack, On: true, Target: "https://hooks.example/b"})
+		}, true},
+		"switched off": {func(b *box, id string) error {
+			return b.SaveStep(Step{ID: id, Kind: StepSlack, Target: "https://hooks.example/a"})
+		}, false},
+		"removed":             {func(b *box, id string) error { return b.RemoveStep(id) }, false},
+		"the message is spam": {func(b *box, _ string) error { return second(b.HoldByHand("m1", "admin", b.limits(9, 9))) }, false},
+		"the message is gone": {func(b *box, _ string) error { return b.DeleteSubmission("m1") }, false},
+		"off, and on it again": {func(b *box, id string) error {
+			b.must(b.SaveStep(Step{ID: id, Kind: StepSlack, Target: "x"}))
+			return b.SaveStep(Step{ID: id, Kind: StepSlack, On: true, Target: "https://hooks.example/a"})
+		}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			b := inMemoryBox(t)
+			steps := b.has("f1", mailTo, chatTo)
+			b.comes("m1", 9)
+			id := b.runOf("m1", StepSlack).ID
+			b.must(b.RunFailed(b.claims("m1", StepSlack).ID, WhyRefused, "It is gone", b.now, time.Time{}))
+			b.must(tc.change(b, steps[1]))
+			is := func() string {
+				all, err := b.Runs("m1")
+				b.must(err)
+				return fmt.Sprintf("%+v", all)
+			}
+			before := is()
+			b.now = b.now.Add(time.Hour)
+			mine, err := b.AgainRun(id, b.now)
+			b.must(err)
+			b.want("ACT-R7 it is tried again", mine, tc.mine)
+			if now := is(); !tc.mine && now != before {
+				t.Errorf("ACT-R7 refused, the runs were %s and are %s", before, now)
+			}
+		})
+	}
 }
 
 // TestAStepIsOfItsFormAlone: what is done to one form's list changes no other's, and a step or a

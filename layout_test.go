@@ -926,3 +926,53 @@ func TestThePageCheckFindsEveryPlaceThatRunsATemplate(t *testing.T) { // GRD-AC2
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+// TestTheRulesSayWhatEachPackageImports (review H6 of T35 of phase 4): the list in AGENTS.md §3 is what
+// somebody reads before an import is added, and it was wrong whenever nobody ran the command beside it.
+func TestTheRulesSayWhatEachPackageImports(t *testing.T) { // AGENTS.md §3
+	t.Parallel()
+	rules, err := os.ReadFile("AGENTS.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, list, found := strings.Cut(string(rules), "\nVerified with `go list")
+	list, _, ended := strings.Cut(list, "\n**Rules that follow:**")
+	if !found || !ended {
+		t.Fatal("AGENTS.md has no list of what each package imports where this looks for it")
+	}
+	is := map[string][]string{}
+	for _, one := range allImports(t, ".") {
+		dir, isOurs := strings.CutPrefix(path.Dir(one.file), "internal/")
+		pkg, ours := strings.CutPrefix(one.pkg, ownModule+"internal/")
+		if !isOurs || !ours || strings.HasSuffix(one.file, "_test.go") || slices.Contains(forTests, "internal/"+dir) {
+			continue
+		}
+		// What is inside of a package is a part of it.
+		dir, _, _ = strings.Cut(dir, "/")
+		if pkg, _, _ = strings.Cut(pkg, "/"); pkg != dir {
+			is[dir] = append(is[dir], pkg)
+		}
+	}
+	said := 0
+	for _, item := range strings.Split(list, "\n- ")[1:] {
+		item, _, _ = strings.Cut(item, "\n\n")
+		for _, one := range strings.Split(strings.Join(strings.Fields(item), " "), " · ") {
+			from, to, ok := strings.Cut(one, " → ")
+			if !ok {
+				continue // one that imports nothing of ours, in a sentence
+			}
+			pkg, _, _ := strings.Cut(strings.TrimPrefix(from, "`"), "`")
+			to = regexp.MustCompile(`[.(]`).Split(to, 2)[0] // what it is for stands after it
+			want := strings.Split(strings.TrimSpace(to), ", ")
+			got := slices.Compact(slices.Sorted(slices.Values(is[pkg])))
+			slices.Sort(want)
+			if !slices.Equal(got, want) {
+				t.Errorf("AGENTS.md §3 says that %s imports %q, and it imports %q", pkg, want, got)
+			}
+			said++
+		}
+	}
+	if said < 20 {
+		t.Errorf("AGENTS.md §3 says of %d packages what they import, so this looks for the wrong thing", said)
+	}
+}

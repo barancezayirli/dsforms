@@ -192,6 +192,9 @@ func TestTryAgainGoesByThePlan(t *testing.T) { // ACT-AC13, E12, E13
 		if is := f.ofAcme("SELECT state FROM runs WHERE kind = 'email'"); is != "waits" || one.done || one.again != nil || failedWords.MatchString(one.words) {
 			t.Errorf("E13 while the plan can't be read the step is %s and reads %q (a button: %v), want that it waits", is, one.words, one.again != nil)
 		}
+		if !strings.Contains(one.words, "Waits to be tried") || strings.Contains(one.words, "Trying now") {
+			t.Errorf("E13 while the plan can't be read nobody is at it, and it reads %q", one.words)
+		}
 		if _, err := f.main.DB().Exec(mends); err != nil {
 			t.Fatal(err)
 		}

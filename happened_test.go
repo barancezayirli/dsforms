@@ -65,7 +65,7 @@ func TestAnOpenMessageSaysWhatEachStepDid(t *testing.T) { // ACT-AC11, ACT-R6, A
 			{what: "the email that went out", says: `^Email sent\b`, when: "Dec 21, 04:19", done: true},
 			{what: "the notice to Slack that failed", says: `(?i)slack.*404`, when: "Dec 21, 04:20", again: true},
 			{what: "the notice to Discord that waits for its first try", says: `(?i)discord`},
-			{what: "the webhook that waits for its third try", says: `(?i)webhook.*503`, when: atHour(next)},
+			{what: "the webhook that waits for its third try", says: `(?i)webhook.*503`, when: "Next try at " + atHour(next)},
 			{what: "the email that was left out", says: `(?i)email.*mail server`, when: "Dec 21, 04:22"},
 		} {
 			one := h.lines[i]
@@ -81,6 +81,12 @@ func TestAnOpenMessageSaysWhatEachStepDid(t *testing.T) { // ACT-AC11, ACT-R6, A
 		}
 		if waits := h.lines[2].words; failedWords.MatchString(waits) || regexp.MustCompile(`\d\d:\d\d`).MatchString(waits) {
 			t.Errorf("ACT-AC11 %s: nothing was tried of the third yet, and it reads %q", where, waits)
+		}
+		// Whoever hears the page and sees no line is told which step it is (review H6).
+		for _, el := range h.elements {
+			if name := el.attr("aria-label"); el.name == "button" && name != "Try again: Slack" {
+				t.Errorf("ACT-AC13 %s: the button of the notice to Slack is called %q, want %q", where, name, "Try again: Slack")
+			}
 		}
 		for _, never := range []string{"people.example", "zz-", f.URL, "127.0.0.1"} {
 			if strings.Contains(h.body, never) {

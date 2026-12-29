@@ -101,6 +101,19 @@ func TestAnAgentReadsWhatEachStepDid(t *testing.T) { // ACT-R6, ACT-R5, E8, E14
 			t.Errorf("ACT-R5 an agent is told %q: %s", never, said)
 		}
 	}
+	// One that was cut off at its last try (review H5).
+	var run string
+	if err := h.store.DB().QueryRow("SELECT id FROM runs WHERE submission_id = 'm1' AND kind = 'webhook'").Scan(&run); err != nil {
+		t.Fatal(err)
+	}
+	h.sql(t, "UPDATE runs SET tries = 5, said = '', not_before = '', claimed_until = '2026-12-21 04:30:00' WHERE id = '"+run+"'")
+	if _, _, mine, err := h.store.ClaimRun(run, time.Now()); mine || err != nil {
+		t.Fatalf("a run whose last try was cut off is to be had: %v, %v", mine, err)
+	}
+	after := decode[withSteps](t, call(t, session, "get_submission", map[string]any{"submission_id": "m1"}))
+	if cut := (*after.Steps)[3]; cut.Result != "failed" || cut.Reason != "It was cut off, so it may have arrived" {
+		t.Errorf("ACT-R6 of a step that was cut off an agent is told %+v, want that it may have arrived", cut)
+	}
 	// Nothing is known of one from before the update: a list with nothing in it.
 	if none := decode[withSteps](t, call(t, session, "get_submission", map[string]any{"submission_id": "m0"})); none.Steps == nil || len(*none.Steps) != 0 {
 		t.Errorf("ACT-R6 of a message without steps an agent is told %+v, want an empty list", none.Steps)
