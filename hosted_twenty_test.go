@@ -489,22 +489,23 @@ func TestWhatIsMissedIsAskedOfOneOrganizationAlone(t *testing.T) { // ACT-R5, AC
 	})
 }
 
-// TestNothingOfARefusalIsSaidAnywhere: whoever is at an address chose each word of its answer. In
-// whatever way it is asked, none of them comes into a line of the log, onto a page or to an agent.
-func TestNothingOfARefusalIsSaidAnywhere(t *testing.T) { // ACT-R5, ACT-AC18, ACT-AC49
+// TestNothingOfARefusalIsSaidAnywhere: whoever is at an address chose each word of its answer, and it
+// can repeat what it was sent and name others. In whatever way it is asked, none of that comes into a
+// line of the log, onto a page or to an agent.
+func TestNothingOfARefusalIsSaidAnywhere(t *testing.T) { // ACT-R5, ACT-AC18, ACT-AC49, ORG-AC34
 	t.Parallel()
 	if !ownprocess.Is(t) { // it reads the log
 		return
 	}
-	const forged = "zz-forged"
+	const forged, wrote, another = "zz-forged", "ada@example.com", "grace@example.com"
 	h, tw := withTwenty(t, withAgents)
 	var refuses atomic.Bool
 	tw.Before = func(r twentytest.Request) http.HandlerFunc {
 		if !refuses.Load() {
 			return nil
 		}
-		says, err := json.Marshal(map[string]any{"statusCode": 418, "messages": []string{forged + " " + r.Key}, "error": forged,
-			"code": "BAD\n2027/01/01 00:00:00 " + forged + ": " + r.Key + " <b>" + strings.Repeat("ZZ", 100_000)})
+		says, err := json.Marshal(map[string]any{"statusCode": 418, "messages": []string{forged + " " + r.Key + " " + wrote + " " + another}, "error": forged + " " + another,
+			"code": "BAD\n2027/01/01 00:00:00 " + forged + ": " + r.Key + " " + wrote + " " + another + " <b>" + strings.Repeat("ZZ", 100_000)})
 		if err != nil {
 			t.Error(err)
 		}
@@ -519,12 +520,12 @@ func TestNothingOfARefusalIsSaidAnywhere(t *testing.T) { // ACT-R5, ACT-AC18, AC
 		refuses.Store(true)
 		looks := func(where, text string) {
 			t.Helper()
-			showsNoPart(t, "ACT-R5", where, text, forged, c.Key, "ZZZZ")
+			showsNoPart(t, "ACT-R5", where, text, forged, c.Key, "ZZZZ", another)
 		}
 		looks("the page that connects", plainly(connect(c.Key)).body)
 		looks("the page of the step", c.opensPeople("f1").body)
 		looks("the page after a test", plainly(c.v.lands(c.v.post(c.maps(step, sendATest)))).body)
-		id := c.tried("f1", "name=Ada Lovelace", "email=ada@example.com", "message=Hello.")
+		id := c.tried("f1", "name=Ada Lovelace", "email="+wrote, "message=Hello.")
 		if one := c.line(id); one.done {
 			t.Fatalf("the step of the message is done, so this tests nothing: %q", one.words)
 		}
@@ -533,10 +534,13 @@ func TestNothingOfARefusalIsSaidAnywhere(t *testing.T) { // ACT-R5, ACT-AC18, AC
 		h.everyTool(token, id, "f1", func(name, said string) { looks("the answer of "+name, said) })
 		h.settled()
 		said := log.String()
-		if !strings.Contains(strings.ToLower(said), "twenty") {
-			t.Errorf("the log says nothing of Twenty, so this looks at nothing: %.600q", said)
+		for _, asked := range []string{"twenty: connect: ", "twenty: fields: ", "twenty: test: "} {
+			if !strings.Contains(said, asked+"Twenty refused the request") {
+				t.Errorf("the log has no refusal after %q, so this looks at nothing: %.600q", asked, said)
+			}
 		}
 		looks("the log", said)
+		showsNoPart(t, "ORG-AC34", "the log", strings.ToLower(said), wrote)
 	})
 }
 
