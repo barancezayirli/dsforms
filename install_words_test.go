@@ -378,13 +378,19 @@ func TestAnUpgradeGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, GRD-R
 }
 
 // TestNothingThatAFormDoesSpeaksOfTheService: each page of an install whose form does everything, with each
-// step done and with each refused, the visitor's page, and every email that came of it.
+// step done and with each refused, what a visitor sees, and every email that came of it: with our name before
+// visitors and without it.
 func TestNothingThatAFormDoesSpeaksOfTheService(t *testing.T) { // ACT-AC50, ORG-AC29, PAY-AC42
 	t.Parallel()
-	for name, mails := range map[string]bool{"all goes well": true, "nothing does, and no mail server": false} {
+	for name, tc := range map[string]struct{ mails, named bool }{
+		"all goes well": {true, false}, "nothing does, and no mail server": {false, false},
+		"all goes well, with our name": {true, true}, "nothing does, and no mail server, with our name": {false, true},
+	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+			mails := tc.mails
 			o, c := wholeWay(t, mails, priceList)
+			c.v.showsName("ACT-AC50", tc.named)
 			if !mails {
 				for _, who := range []string{"slack", "discord", "webhook", "twenty"} {
 					o.answers(who, http.StatusNotFound)
@@ -401,7 +407,7 @@ func TestNothingThatAFormDoesSpeaksOfTheService(t *testing.T) { // ACT-AC50, ORG
 					t.Errorf("ACT-AC50 %s says %s", what, strings.Join(found, "\n\t"))
 				}
 			}
-			all := everyPage(c, id)
+			all := append(everyPage(c, id), theBranding)
 			areAllPages(t, c.r, all)
 			for _, path := range all {
 				a := must(t, c.v.get(path), http.StatusOK)
@@ -410,7 +416,11 @@ func TestNothingThatAFormDoesSpeaksOfTheService(t *testing.T) { // ACT-AC50, ORG
 					t.Errorf("ACT-AC50 %s leads to a plan", path)
 				}
 			}
-			check("the visitor's page", must(t, v.get(page.path), http.StatusOK).words)
+			for _, path := range []string{page.path, "/f/f1/thanks", "/f/f1/form"} {
+				a := must(t, v.get(path), http.StatusOK)
+				check(path, a.words)
+				saysItOnce(t, "ACT-AC50", a, tc.named)
+			}
 			got := o.box.Got()
 			for _, m := range got {
 				e := m.Open(t)
