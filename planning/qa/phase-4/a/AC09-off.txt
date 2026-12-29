@@ -1,0 +1,3 @@
+Discord switched off, next message. Receiver got:
+{"at":"2026-12-29T13:54:32.518Z","method":"POST","url":"/ok/hook1","mode":"ok","
+{"at":"2026-12-29T13:54:32.519Z","method":"POST","url":"/ok/slack","mode":"ok","

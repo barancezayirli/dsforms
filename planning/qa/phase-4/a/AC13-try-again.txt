@@ -1,0 +1,2 @@
+AC13. Three failed steps of one message, 'Try again' on the second (then the same button from a stale tab: 'It was sent before.'). What the receiver got after the press:
+{"at":"2026-12-29T13:59:50.863Z","method":"POST","url":"/toggle/secretpath-BBB222","mode":"ok",

@@ -1,0 +1,3 @@
+AC50. Install: 38 kinds of pages read by following every link; all emails in the mail box; the public leave page; the agent's tools and their answers. Words searched: plan, billing, upgrade, subscription, organization, pricing.
+Pages: 0 matches. Emails (emails 15 subjects ['We are open', 'Your price list', '[DSForms] New submission: Old quote form', '[Formward] New submission: Old quote form', '[Formward] New submission: Quote request'] hits []). Agent answers: 0 matches.
+Kinds of step this install ran, each seen arriving: email, Twenty, Slack, Discord, waitlist, webhook, page.

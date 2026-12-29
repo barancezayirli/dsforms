@@ -1,0 +1,9 @@
+AC16: one message of a new person. In Twenty afterwards:
+people 1
+   {'firstName': 'Ada', 'lastName': 'Lovelace'} ada@engines.example.com company= dd22958a-9381-55fe-a7cf-1cc0835be427 job= 
+companies 1
+   dd22958a-9381-55fe-a7cf-1cc0835be427 Engines Example
+notes 1
+   Contact us {"blocknote": "[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Line one\",\"styles\":{}}]},{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Line two <b>bold</b> https://example.com\",\"styles\":{}}]}]", "markdown": null}
+noteTargets 1
+  note ff6f90a3 person fa476fbe
