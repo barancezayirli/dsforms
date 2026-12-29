@@ -1,7 +1,9 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"maps"
 	"net/http"
@@ -185,8 +187,7 @@ func (o *beyond) reached(address string) map[string][]string {
 	o.mu.Lock()
 	for who, all := range o.came {
 		for _, body := range all {
-			// Discord has a backslash before each sign that it would read.
-			if text := strings.ReplaceAll(body, `\\`, ""); strings.Contains(text, address) {
+			if text := o.read(who, body); strings.Contains(text, address) {
 				out[who] = append(out[who], text)
 			}
 		}
@@ -219,6 +220,42 @@ func (o *beyond) reached(address string) map[string][]string {
 		}
 	}
 	return out
+}
+
+// read is every text in what one of them was sent, as it shows it: Slack has signs of HTML written out, and
+// Discord a backslash before each that it would read.
+func (o *beyond) read(who, body string) string {
+	o.t.Helper()
+	var sent any
+	if err := json.Unmarshal([]byte(body), &sent); err != nil {
+		o.t.Errorf("what %s was sent is no JSON: %v in %.300q", who, err, body)
+	}
+	var texts []string
+	var walk func(any)
+	walk = func(one any) {
+		switch one := one.(type) {
+		case string:
+			texts = append(texts, one)
+		case []any:
+			for _, each := range one {
+				walk(each)
+			}
+		case map[string]any:
+			for _, name := range slices.Sorted(maps.Keys(one)) {
+				texts = append(texts, name)
+				walk(one[name])
+			}
+		}
+	}
+	walk(sent)
+	text := strings.Join(texts, "\n")
+	switch who {
+	case "slack":
+		return html.UnescapeString(text)
+	case "discord":
+		return strings.ReplaceAll(text, `\`, "")
+	}
+	return text
 }
 
 // has fails unless what somebody wrote came out once by each of these ways, and by no other.
