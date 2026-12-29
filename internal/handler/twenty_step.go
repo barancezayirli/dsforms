@@ -9,7 +9,9 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
+	"github.com/barancezayirli/formward/internal/fields"
 	"github.com/barancezayirli/formward/internal/logline"
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/sqlfile"
@@ -23,8 +25,14 @@ const (
 	// ownPlace is before the name of a field of one's own in a choice, which tells it from the
 	// places that every Twenty has.
 	ownPlace = "field:"
-	// The most rows that a page is read for, and how many of the latest messages name fields.
-	mostRows, messagesRead = 500, 50
+	// messagesRead is how many of the latest messages name fields.
+	messagesRead = 50
+	// A page repeats its choices in every row, and others than the owner choose how many there
+	// are and how long they are: the messages of visitors, and whoever is at the address.
+	// mostPlaces is how many fields of one's own are offered at most, and the two sizes are
+	// what the names of visitors' messages and those of Twenty may take of a row, in bytes.
+	mostPlaces             = 100
+	namesOfARow, ownOfARow = 6000, 12000
 )
 
 // usualFields are offered where a form has not chosen which fields it accepts.
@@ -162,6 +170,7 @@ func (h *AdminHandler) formFields(form string) (all []string, chosen bool, err e
 		return nil, false, err
 	}
 	all = slices.Clone(usualFields)
+	size := len(strings.Join(all, ""))
 	for _, one := range latest {
 		names := make([]string, 0, len(one.Data))
 		for name := range one.Data {
@@ -169,8 +178,9 @@ func (h *AdminHandler) formFields(form string) (all []string, chosen bool, err e
 		}
 		slices.Sort(names)
 		for _, name := range names {
-			if name != "" && !slices.Contains(all, name) {
-				all = append(all, name)
+			if name != "" && !slices.Contains(all, name) && len(all) < fields.Most &&
+				utf8.RuneCountInString(name) <= fields.MostOfAName && size+len(name) <= namesOfARow {
+				all, size = append(all, name), size+len(name)
 			}
 		}
 	}
@@ -213,7 +223,16 @@ func places(a asked, stored []store.Mapped) []Option {
 			all = append(all, Option{Value: value, Label: label})
 		}
 	}
+	// The mapped ones are offered wherever Twenty lists them.
+	n, size := 0, 0
 	for _, f := range a.own {
+		mapped := slices.ContainsFunc(stored, func(m store.Mapped) bool { return m.Type != "" && m.To == f.Name })
+		if !mapped {
+			if n == mostPlaces || size+len(f.Name)+len(f.Label) > ownOfARow {
+				continue
+			}
+			n, size = n+1, size+len(f.Name)+len(f.Label)
+		}
 		add(ownPlace+f.Name, f.Label)
 	}
 	for _, row := range stored {
@@ -235,6 +254,13 @@ func rowsOf(offered []string, stored []store.Mapped, newStep bool) (rows []picke
 	for _, row := range stored {
 		if !slices.Contains(froms, row.From) {
 			froms = append(froms, row.From)
+		}
+	}
+	// No more rows than a form can have fields: of those that are offered and not mapped, the
+	// last give way.
+	for i := len(offered) - 1; i >= 0 && len(froms) > fields.Most; i-- {
+		if !slices.ContainsFunc(stored, func(m store.Mapped) bool { return m.From == froms[i] }) {
+			froms = slices.Delete(froms, i, i+1)
 		}
 	}
 	for _, from := range froms {
@@ -353,7 +379,7 @@ func (h *AdminHandler) twentyStepShown(w http.ResponseWriter, r *http.Request, f
 // sentRows reads the rows as they were sent.
 func sentRows(r *http.Request) (rows []picked) {
 	from, to := r.PostForm["from"], r.PostForm["to"]
-	for i, one := range from[:min(len(from), mostRows)] {
+	for i, one := range from {
 		row := picked{from: one}
 		if i < len(to) {
 			row.to = to[i]
@@ -412,10 +438,17 @@ func (h *AdminHandler) twentyStepSent(w http.ResponseWriter, r *http.Request, fo
 		return
 	}
 	before := stored.Fields.Rows()
-	_, froms := rowsOf(offered, before, false)
+	shown, froms := rowsOf(offered, before, stored.ID == "")
 	to := places(a, before)
-	rows := sentRows(r)
+	// A page has no more rows than it was shown with: more are refused before any is drawn.
+	rows, tooMany := sentRows(r), false
+	if len(rows) > len(shown) {
+		rows, tooMany = shown, true
+	}
 	all, says, twice := mapped(rows, froms, to, a, before)
+	if tooMany {
+		all, says, twice = nil, fieldsChanged, ""
+	}
 	data.Gone = goneOf(before, offered, chosen, a)
 	data.shows(rows, froms, to, twice)
 	data.Differs = says != "" || store.MapTo(all) != stored.Fields

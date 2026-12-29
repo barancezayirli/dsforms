@@ -225,7 +225,15 @@ func (h *AdminHandler) ConnectTwenty(w http.ResponseWriter, r *http.Request) {
 	case badKey != "":
 		data.mistakes = mistakes{{"key", badKey}}
 	default:
-		if field, words := h.checkTwenty(r.Context(), address, key); words != "" {
+		field, words := "key", ""
+		// Each look at an address counts as a test, where those are limited.
+		if h.MayTest != nil {
+			words = h.MayTest()
+		}
+		if words == "" {
+			field, words = h.checkTwenty(r.Context(), address, key)
+		}
+		if words != "" {
 			if data.Again {
 				field = "key"
 			}

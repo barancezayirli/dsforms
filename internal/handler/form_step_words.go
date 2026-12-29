@@ -89,6 +89,7 @@ const (
 	lostNotice       = ". New people are not saved until you connect again. Nothing is lost: try the messages again after it."
 	chosenTwice      = "%s is chosen twice. Only Name and Note can take two fields."     // not drawn
 	noNameOrEmail    = "Choose a field for Name or Email."                               // not drawn
+	fieldsChanged    = "The form has other fields by now. Nothing was saved."            // not drawn
 	notOffered       = "Choose a place from the list."                                   // not drawn
 	twentyTwice      = "Already in the list. A form saves people in Twenty once."        // not drawn
 	fieldGoneForm    = "The form no longer has “%s”."                                    // not drawn

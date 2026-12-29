@@ -68,6 +68,8 @@ on in the one you moved away, and what it stores there is missing in the new one
 ## Backups
 
 From the admin UI: **Backups** downloads a full snapshot, or restores from one.
+A snapshot is the whole database, so it holds the keys that the app holds, that of a
+connected Twenty among them. Keep it as you keep a password.
 
 From the command line:
 

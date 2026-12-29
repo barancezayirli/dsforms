@@ -78,7 +78,8 @@ func (d *Doer) Do(ctx context.Context, run store.Run, m steps.Message) steps.Out
 	if !ok {
 		return out
 	}
-	line := d.Turns.line(conn.Address, conn.Key)
+	line := d.Turns.take(named(conn.Address, conn.Key))
+	defer d.Turns.done(line)
 	select {
 	case line.one <- struct{}{}:
 	default:
@@ -147,7 +148,7 @@ func (d *Doer) save(ctx context.Context, line *line, conn store.Connection, run 
 	if err != nil {
 		return steps.Outcome{Is: steps.NotYet, Err: err}
 	}
-	client := d.Turns.client(line, conn.Address, conn.Key, d.now, d.Stopping)
+	client := d.Turns.client(conn.Address, conn.Key, d.now, d.Stopping)
 	who := person(m, rows)
 	if len(who.More) > 0 {
 		// A field that is gone is found before anything is written (design E63).
@@ -195,7 +196,7 @@ func (d *Doer) came(line *line, conn store.Connection, err error) steps.Outcome 
 		if least := d.now().Add(backOff); until.Before(least) {
 			until = least
 		}
-		line.hold(until)
+		line.hold(until, d.now())
 		return waits(until)
 	case errors.Is(err, ErrLost):
 		lost, noted := d.Of.LoseConnection(store.StepTwenty, conn.Key, KeyLost, d.now())

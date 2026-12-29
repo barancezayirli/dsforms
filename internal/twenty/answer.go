@@ -12,10 +12,12 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/barancezayirli/formward/internal/reach"
 )
@@ -225,9 +227,16 @@ func (c *Client) no(status int, wait string, body []byte, what, see string) erro
 	case status >= http.StatusInternalServerError:
 		return away{}
 	}
-	// Not its words: they may repeat what was typed.
+	// Not its words: they may repeat what was typed. A code is said only where it has the shape
+	// of one.
+	if !aCode.MatchString(said.Code) {
+		said.Code = ""
+	}
 	return fmt.Errorf("Twenty refused the request: status %d %s", status, said.Code)
 }
+
+// aCode is what a code of Twenty's looks like.
+var aCode = regexp.MustCompile(`^[A-Z_]{1,64}$`)
 
 // longestWait is the latest that Twenty may put off the next try.
 const longestWait = time.Hour
@@ -317,6 +326,9 @@ func (c *Client) version(ctx context.Context) (version string, err error) {
 // The most that a list of fields may have, of objects and of fields of one.
 const mostObjects, mostFields = 200, 2000
 
+// longestName is how many signs a field's name has at most, and as many of its label are kept.
+const longestName = 200
+
 // fields asks /metadata, which needs no right and gives every field, on both versions.
 func (c *Client) fields(ctx context.Context) ([]Field, error) {
 	question := map[string]string{"query": "{objects(paging:{first:200}){edges{node{nameSingular fieldsList{name label type isActive isSystem}}}}}"}
@@ -385,7 +397,10 @@ func (s stream) node() (of string, all []Field, err error) {
 						}
 						return s.skip()
 					})
-					if active && !system {
+					if active && !system && utf8.RuneCountInString(f.Name) <= longestName {
+						if utf8.RuneCountInString(f.Label) > longestName {
+							f.Label = string([]rune(f.Label)[:longestName])
+						}
 						all = append(all, f)
 					}
 					return err
