@@ -15,13 +15,23 @@ export const steps = (page: Page) => happened(page).getByRole('listitem');
 /** What "Try again" of a line is, which has the name of its step for whoever hears it: there is none where it did not fail. */
 export const again = (page: Page, line: number) => steps(page).nth(line).getByRole('button', { name: /^Try again: \S/ });
 
-/** Presses it, and waits until that is answered: whoever opens another page before would take the press back. */
+/**
+ * Does what presses it, and waits until the page that comes of it is there: whoever opens another before takes the press
+ * back, or has two pages on their way at once, and the browser may then show neither. The page of the button is loaded
+ * already, so its state says nothing of the next one: that has a load of its own.
+ */
+export async function answered(page: Page, press: () => Promise<void>): Promise<void> {
+  const answer = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/runs/'));
+  const shown = page.waitForEvent('load');
+  await press();
+  await answer;
+  await shown;
+}
+
+/** Presses the button of a line, and waits for what comes of it. */
 export async function pressesAgain(page: Page, line: number, how: 'click' | 'dblclick' = 'click'): Promise<void> {
   await expect(again(page, line), 'the step has its button').toBeVisible();
-  const answered = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/runs/'));
-  await again(page, line)[how]();
-  await answered;
-  await page.waitForLoadState();
+  await answered(page, () => again(page, line)[how]());
 }
 
 /** The words of a line whose step is tried at this moment, or waits for its turn. */

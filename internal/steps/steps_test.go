@@ -903,3 +903,50 @@ func TestWhatFailedIsWrittenOnceWhereTheWriteFailsAtOnce(t *testing.T) { // ACT-
 		b.is("E5 once the claim is over", b.ran("m1"), "email done 2")
 	})
 }
+
+// readsSlowly is data in which each look at the runs of a message takes five seconds.
+type readsSlowly struct {
+	steps.Data
+	reading *atomic.Int32
+}
+
+func (d readsSlowly) Runs(id string) ([]store.Run, error) {
+	d.reading.Add(1)
+	defer d.reading.Add(-1)
+	time.Sleep(5 * time.Second)
+	return d.Data.Runs(id)
+}
+
+// TestAStopWaitsForWhoeverStillReads: a message that is asked for while its step is under way is looked at
+// once more afterwards. That counts as under way too, or a stop would close the data beneath it.
+func TestAStopWaitsForWhoeverStillReads(t *testing.T) { // F7, ACT-AC14, E5
+	t.Parallel()
+	atTheBench(t, func(t *testing.T, b *bench) {
+		b.has("f1", mailTo)
+		b.comes("f1", "m1")
+		b.answers(func(context.Context, call) steps.Outcome { time.Sleep(30 * time.Second); return done })
+		reads := readsSlowly{b.Data, new(atomic.Int32)}
+		b.Data = reads
+		b.Message("m1") // the step is under way for 30 seconds from now, or from five seconds on
+		support.Passes(15 * time.Second)
+		b.Message("m1")
+		looked := false
+		for range 60 {
+			support.Passes(time.Second)
+			if b.told() == "" || b.ran("m1") != "email done 1" || reads.reading.Load() == 0 {
+				continue
+			}
+			looked = true
+			b.Work.Stop()
+			now, cancel := context.WithCancel(context.Background())
+			cancel()
+			if left := b.Work.Wait(now); len(left) == 0 {
+				t.Error("F7 its data is still read, and a stop finds nothing under way")
+			}
+			break
+		}
+		if !looked {
+			t.Error("nobody looked at the message again after its step, so this tests nothing")
+		}
+	})
+}
