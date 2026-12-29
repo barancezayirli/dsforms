@@ -108,6 +108,12 @@ func missedTwenty(t *testing.T, s *store.Store, form string) {
 	}
 }
 
+// connectsNothing is what the page that connects sends with nothing typed, for the walks that send
+// what every page offers: once Twenty is connected, as missedTwenty has it, there is nothing to type.
+func connectsNothing(root string) offer {
+	return offer{method: "POST", path: root + "/admin/twenty", on: root + "/admin/twenty", fields: url.Values{}}
+}
+
 // ---- its page ----
 
 func (c *crm) page() answer {
