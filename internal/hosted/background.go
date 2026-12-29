@@ -488,6 +488,12 @@ func (b *Background) night(ctx context.Context, o *orgs.Org, deletes, later bool
 		if err := errors.Join(b.bringBack(o), b.takeBack(o)); err != nil {
 			return fmt.Errorf("addresses: %w", err)
 		}
+		// Without its note nobody is let in; the rest of the night needs none.
+		if a != nil && a.err != nil {
+			f.add("let in what waits", a.err)
+			later = true // what waits may have room: none of it is deleted
+			return nil
+		}
 		// Where the plan can't be read nothing is let in and nothing is deleted.
 		n, err := b.letIn(ctx, limits, func(month string) error { return limits.readInto(read, month) }, a)
 		sum.letIn += n
@@ -728,6 +734,33 @@ func (b *Background) holdNote(organization string, of func(*dueNote) *int) (over
 	}
 }
 
+// onItsWay says that something of the steps is coming or being written: what was read of the
+// data may be from before it, so the note is neither taken away nor moved later. Earlier is
+// fine. of is held.
+func (of *dueNote) onItsWay() bool { return of.coming > 0 || of.writing > 0 }
+
+// stepsSeen is how often something of the steps of an organization has begun or ended to be
+// coming, for whoever looks at its data next.
+func (b *Background) stepsSeen(organization string) int {
+	of := b.noteOf(b.stepNotes, organization)
+	defer of.letGo()
+	return of.counted
+}
+
+// noteNext has the note that a look read say when the next step is due, as next says, and takes
+// it away for the zero time. seen is stepsSeen of before the look: where something was on its
+// way since, or is, it is moved only earlier (onItsWay).
+func (b *Background) noteNext(due service.DueNote, next time.Time, seen int) error {
+	of := b.noteOf(b.stepNotes, due.Organization)
+	stays := of.onItsWay() || of.counted != seen
+	of.letGo()
+	// One that is written after this has a number of its own, and keeps the earlier moment.
+	if stays && (next.IsZero() || next.After(due.Due)) {
+		return nil
+	}
+	return b.o.Main.StepsNext(due, next)
+}
+
 // stepsOver looks whether anything of the messages of an organization waits, and takes the
 // note of its steps away where nothing does, so that nobody opens it for nothing. It opens
 // none: the caller has it open. Where something was counted while it looked, the look is
@@ -754,7 +787,7 @@ func (b *Background) stepsOver(organization string, s *store.Store) {
 // is coming. of is held, so a message that comes from then on makes another note, which stays.
 // The taking is done beside the caller, who may wait for no other's write.
 func (b *Background) takeStepsNote(organization string, of *dueNote) {
-	if !of.none || of.coming > 0 || of.writing > 0 {
+	if !of.none || of.onItsWay() {
 		return
 	}
 	note, found, err := b.o.Main.StepsNote(organization)
@@ -905,7 +938,7 @@ func (b *Background) beginSteps(ctx context.Context, due []service.DueNote) {
 func (b *Background) stepsOf(ctx context.Context, due service.DueNote) error {
 	var broken error
 	var next time.Time
-	asked := false
+	asked, seen := false, 0
 	in := func(do func(*orgs.Org) error) error { return b.inTurn(ctx, due.Organization, do) }
 	mail := func() Outbox {
 		return b.noting(due.Organization, func(one handler.Waiting) { b.tellCounted(due.Organization, one) })
@@ -919,6 +952,7 @@ func (b *Background) stepsOf(ctx context.Context, due service.DueNote) error {
 	}
 	if err == nil {
 		err = in(func(o *orgs.Org) error {
+			seen = b.stepsSeen(due.Organization)
 			at, waits, err := o.Store.NextRun()
 			if err == nil && !waits {
 				b.stepsOver(o.ID, o.Store)
@@ -935,7 +969,7 @@ func (b *Background) stepsOf(ctx context.Context, due service.DueNote) error {
 	if err != nil || !asked || ctx.Err() != nil || next.IsZero() {
 		return errors.Join(err, broken)
 	}
-	return errors.Join(broken, b.o.Main.StepsNext(due, next))
+	return errors.Join(broken, b.noteNext(due, next, seen))
 }
 
 // noting is Mail for a look, which hears itself of what found no place to be counted.

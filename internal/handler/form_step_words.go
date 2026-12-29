@@ -23,9 +23,10 @@ const (
 	basicsFull = "This form has 10 actions. Remove one to add an address."                    // not drawn
 	unsavedYet = "Not saved yet. Press Save action to keep it."                               // not drawn
 
-	addressChanged = "This address was changed in the meantime. %sNothing was saved. Press Save changes again to use what you typed." // not drawn
-	addressNow     = "It is %s now. "                                                                                                 // not drawn
-	addressGone    = "It is empty now. "                                                                                              // not drawn
+	addressChanged = "This address was changed in the meantime. "                         // not drawn; only of a page that said what it showed
+	addressAgain   = "Nothing was saved. Press Save changes again to use what you typed." // not drawn
+	addressNow     = "It is %s now. "                                                     // not drawn
+	addressGone    = "It is empty now. "                                                  // not drawn
 
 	noAddressTyped = "Type the address."                                                            // not drawn
 	noEmailTyped   = "Type an email address."                                                       // not drawn

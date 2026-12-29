@@ -861,15 +861,17 @@ func TestThePageSaysOneThingOfALinkThatWasRefused(t *testing.T) { // ORG-AC36, A
 	form := w.form(w.acme, "quotes")
 	deaf.Store(true)
 	ada.lands(ada.press(ada.adds(form, kindNamed(store.StepEmail)), saveAction, typing{"To": stranger}))
+	w.settled() // until it is refused the link is out, and the button has the name for that
 	for _, press := range []struct {
-		what string
-		on   func() answer
+		what  string
+		on    func() answer
+		saves bool
 	}{
-		{"the button of the step", func() answer { return ada.press(ada.opensStep(form, 1), sendLink, nil) }},
-		{"the button of Basics", func() answer { return ada.press(ada.at("/forms/"+form+"/edit"), sendLink, nil) }},
+		{"the button of the step", func() answer { return ada.press(ada.opensStep(form, 1), sendLink, nil) }, false},
+		{"the button of Basics", func() answer { return ada.press(ada.at("/forms/"+form+"/edit"), sendLink, nil) }, false},
 		{"another address in Basics", func() answer {
 			return ada.press(ada.at("/forms/"+form+"/edit"), "Save changes", typing{"Send an email to": "zz-other@lind.example"})
-		}},
+		}, true},
 	} {
 		sent := press.on()
 		w.settled() // the server has refused it by now
@@ -877,9 +879,54 @@ func TestThePageSaysOneThingOfALinkThatWasRefused(t *testing.T) { // ORG-AC36, A
 		if !strings.Contains(says, "The link could not be sent.") || strings.Contains(unquoted(says), "We sent a link") {
 			t.Errorf("ORG-AC36 after %s, whose link was refused, the page says %.700q; want that it could not be sent, and nothing else of it", press.what, says)
 		}
+		if press.saves && !strings.Contains(says, "Saved.") {
+			t.Errorf("ORG-AC36 after %s the page does not say that it is saved: %.700q", press.what, says)
+		}
 	}
 	if n := len(newLetters(w.mails)); n != 0 {
 		t.Fatalf("the mail server took %d emails, so this tests nothing", n)
+	}
+}
+
+// TestALinkIsAskedForOnlyWhereTheAddressWasSaved: a page saves nothing of its address where that is not
+// changed, or was changed elsewhere, and so nobody is asked, and the page says nothing of a link.
+func TestALinkIsAskedForOnlyWhereTheAddressWasSaved(t *testing.T) { // ORG-AC36, ACT-AC4, review N3
+	t.Parallel()
+	const gone, theirs, typed = "zz-gone@lind.example", "zz-theirs@lind.example", "zz-typed@lind.example"
+	named, another := typing{"Name": "zz-new"}, typing{"Send an email to": typed}
+	for what, tc := range map[string]struct {
+		change func(s *store.Store, id string) error
+		sent   typing
+	}{
+		"the name alone, and it was removed":      {(*store.Store).RemoveStep, named},
+		"the name alone, and it was switched off": {(*store.Store).SwitchOffStep, named},
+		"the name alone, and it was changed":      {func(s *store.Store, id string) error { return s.RetargetStep(id, theirs) }, named},
+		"another, and it was removed":             {(*store.Store).RemoveStep, another},
+		"another, and it was changed":             {func(s *store.Store, id string) error { return s.RetargetStep(id, theirs) }, another},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			w := newWritesTo(t)
+			ada := w.as(w.ada, w.acme)
+			form, id := w.form(w.acme, "quotes"), ""
+			w.in(w.acme, func(s *store.Store) { id = ofSteps(t, s, form, "email "+gone)[0] })
+			basics, step := ada.at("/forms/"+form+"/edit"), ada.opensStep(form, 1)
+			w.in(w.acme, func(s *store.Store) {
+				if err := tc.change(s, id); err != nil {
+					t.Fatal(err)
+				}
+			})
+			asked := func(where string, after answer) {
+				t.Helper()
+				if n := w.links(); n != 0 || strings.Contains(unquoted(notices(after)), claims) {
+					t.Errorf("ORG-AC36 %s: %d links went, to %s, %s and %s: %d, %d, %d; and the page says %q", where, n, gone, theirs, typed, w.to(gone), w.to(theirs), w.to(typed), notices(after))
+				}
+			}
+			asked("Basics is saved", plainly(ada.lands(ada.press(basics, "Save changes", tc.sent))))
+			if strings.HasSuffix(what, "removed") {
+				asked("the step that is gone is saved", plainly(ada.lands(ada.press(step, saveAction, typing{"To": typed}))))
+			}
+		})
 	}
 }
 

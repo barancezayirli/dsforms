@@ -162,6 +162,7 @@ type life struct {
 	last  string
 	ended bool
 	each  func() // what a test looks at before each step, whose number is at
+	over  func() // ends whatever it waits for, as its clock may stand still: who is no more waits for nothing
 }
 
 func (l *life) step(what string) bool {
@@ -179,6 +180,7 @@ func (l *life) step(what string) bool {
 	}
 	if l.at == l.ends {
 		l.ended = true
+		l.over()
 		return false
 	}
 	if what != "" {
@@ -585,7 +587,12 @@ func (f *folder) starts(s setup) *running {
 	f.t.Helper()
 	r := &running{folder: f, work: new(underway.Work), ready: map[string]int{}, own: map[string]*sql.DB{}}
 	if s.ends != 0 {
-		r.life = &life{ends: max(s.ends, 0)}
+		if s.until == nil {
+			s.until = context.Background()
+		}
+		until, over := context.WithCancel(s.until)
+		f.t.Cleanup(over)
+		s.until, r.life = until, &life{ends: max(s.ends, 0), over: over}
 		for n := -1; n < len(f.ids); n++ {
 			// One stays open, or closing the last would write the log back each time.
 			aside, err := support.Open(f.file(n))
