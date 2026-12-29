@@ -26,3 +26,15 @@ func TestWhatNamesOneBoxAndWhatIsCountedAsOne(t *testing.T) { // ACT-AC36, ACT-R
 		t.Error("nothing typed is a box")
 	}
 }
+
+func TestOneMailboxIsCountedOnceHoweverItIsSpelled(t *testing.T) { // ACT-AC36, ACT-R17
+	t.Parallel()
+	for _, typed := range []string{"victim@gmail.com", "v.i.ctim@gmail.com", "Vic.Tim@GoogleMail.com", "vic.tim+a.b@gmail.com.", "victim@googlemail.com"} {
+		if box := sender.Mailbox(typed); box != "victim@gmail.com" || sender.CountedBox(typed) != box {
+			t.Errorf("%q is the box %q", typed, box)
+		}
+	}
+	if box := sender.Mailbox("vic.tim@example.com"); box != "vic.tim@example.com" {
+		t.Errorf("a dot elsewhere is part of the name: %q", box)
+	}
+}

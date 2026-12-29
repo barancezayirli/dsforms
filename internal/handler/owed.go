@@ -351,7 +351,7 @@ func (f fewADay) SendLetter(to, subject string, l letter.Letter) error {
 }
 
 // OutOfDay is why an email is left out once its address has had those of the day.
-var OutOfDay = LeftOut{Reason: store.WhyDay, Said: "The address has had its emails of today"}
+var OutOfDay = LeftOut{Reason: store.WhyDay, Said: "No more emails to this address today"}
 
 type freebieDoer struct {
 	mail   ConfirmationMailer
@@ -394,7 +394,7 @@ func (d freebieDoer) Do(_ context.Context, _ store.Run, m runs.Message) runs.Out
 	}
 	subject, l := letter.ForFreebie(brand, m.Form.Name, freebie.Subject, freebie.Text,
 		letter.Link{Text: button, URL: letter.GiftAt(d.site, m.Form.ID, key)},
-		letter.Person{Name: gift.Name, Email: to})
+		letter.Person{Name: gift.Name, Email: sender.Untagged(to)})
 	err = d.mail.SendLetter(to, subject, l)
 	if errors.Is(err, ErrHeldBack) {
 		return heldBack(err, m)

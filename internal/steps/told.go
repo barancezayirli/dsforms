@@ -131,7 +131,7 @@ func leftOut(why store.Why, hosted bool) string {
 	case store.WhySpam:
 		return "It was spam"
 	case store.WhyDay:
-		return "The address has had its emails of today"
+		return "No more emails to this address today"
 	case store.WhyHasIt:
 		return "They have it already"
 	case store.WhyGone:
