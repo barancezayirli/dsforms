@@ -62,7 +62,7 @@ func startsOn(t *testing.T, path string, k *thanks) (r http.Handler, s *store.St
 	t.Cleanup(work.Stop)
 	sending, cut := context.WithCancel(context.Background())
 	t.Cleanup(cut)
-	r, s = routerWith(t, serverDeps{confirms: k, work: work, sending: sending, cfg: config.Config{DBPath: path, RateBurst: 100000, RatePerMinute: 100000}})
+	r, s = withItsRounds(t, serverDeps{confirms: k, work: work, sending: sending, cfg: config.Config{DBPath: path, RateBurst: 100000, RatePerMinute: 100000}})
 	return r, s, func() {
 		t.Helper()
 		work.Stop()
@@ -346,6 +346,41 @@ func TestAFirstConfirmationThatIsNotTakenIsOwed(t *testing.T) { // F1; ACT-R20, 
 					})
 				})
 			}
+		}
+	}
+}
+
+// TestWhoIsBackHasTheTriesOfOneSignUp: how often the confirmation of an earlier sign-up failed takes no try
+// from this one, and gives it none. That is so where the mail server doesn't take the first one, and where
+// it is owed before anything was handed over.
+func TestWhoIsBackHasTheTriesOfOneSignUp(t *testing.T) { // F1; ACT-R20, ACT-AC12, ACT-AC46
+	t.Parallel()
+	for earlier := range store.SendTries + 1 {
+		for _, noLink := range []bool{false, true} {
+			t.Run(fmt.Sprintf("after %d that failed, and its link can't be stored at first: %v", earlier, noLink), func(t *testing.T) {
+				t.Parallel()
+				onAClockThatStands(t, func(t *testing.T) {
+					k := &thanks{says: func(string, int) error { return saysOf["451"].err }}
+					more := []string{fmt.Sprintf("UPDATE waitlist_entries SET confirm_owed = 0, left_at = '2020-01-02 03:04:05', send_tries = %d WHERE id = 'ada'", earlier), "DELETE FROM waitlist_entries WHERE id = 'ben'"}
+					if noLink {
+						more = append(more, noKeyIsStored)
+					}
+					r, s, _ := startsOn(t, owing(t, more...), k)
+					if a := writes(t, r, 1, "/w/w1", asJSON, url.Values{"email": {adaO}}.Encode()); a.status != http.StatusOK {
+						t.Fatalf("the sign-up is answered %d", a.status)
+					}
+					time.Sleep(time.Second)
+					if noLink {
+						k.went(t, "F1 while no link can be stored", nil)
+						does(t, s, "DROP TRIGGER zz")
+					}
+					time.Sleep(someHours)
+					k.went(t, "F1 of who is back", map[string]int{adaO: store.SendTries})
+					if n := value(t, s.DB(), owedNow); n != "0" {
+						t.Errorf("F1 hours later %s confirmations are still owed", n)
+					}
+				})
+			})
 		}
 	}
 }

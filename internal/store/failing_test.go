@@ -293,6 +293,7 @@ func methods() map[string]dbfail.Method[*world] {
 		"RunPutBack":          func(w *world) error { return w.RunPutBack("zz-begun", time.Time{}) },
 		"AgainRun":            func(w *world) error { return second(w.AgainRun("zz-failed", time.Now())) },
 		"OweConfirmation":     func(w *world) error { return w.OweConfirmation("bea") },
+		"OweTried":            func(w *world) error { return w.OweTried("bea") },
 		"SettleConfirmations": func(w *world) error { return w.SettleConfirmations() },
 	}
 	out := map[string]dbfail.Method[*world]{
