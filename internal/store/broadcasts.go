@@ -230,12 +230,13 @@ func (s *Store) ListFailedDeliveries(broadcastID string, limit int) ([]Delivery,
 	return out, nil
 }
 
-// NextPendingDeliveries returns up to limit pending deliveries (oldest first).
+// NextPendingDeliveries are those to be sent next: the ones with the fewest tries, then the
+// oldest. So one that was refused goes behind all others, however few are taken at a time.
 func (s *Store) NextPendingDeliveries(limit int) ([]Delivery, error) {
 	out, err := dbconn.All(s.conn(), func(row dbconn.RowScanner) (d Delivery, err error) {
 		return d, row.Scan(&d.ID, &d.BroadcastID, &d.Email, &d.Status, &d.Error, &d.Attempts, &d.UpdatedAt)
 	},
-		"SELECT id, broadcast_id, email, status, error, attempts, updated_at FROM deliveries WHERE status = '"+DeliveryStatusPending+"' ORDER BY rowid LIMIT ?",
+		"SELECT id, broadcast_id, email, status, error, attempts, updated_at FROM deliveries WHERE status = '"+DeliveryStatusPending+"' ORDER BY attempts, rowid LIMIT ?",
 		limit,
 	)
 	if err != nil {
