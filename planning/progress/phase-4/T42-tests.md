@@ -19,6 +19,7 @@ New tests are red at an assertion or the one stub, and pass on a rough build in 
 - "Send again" is one try with a new key, and no try follows by itself. The first key goes on working. Pressed by two it is one email.
 - Subject and text may not be empty, and say so at their field. A subject that comes to nothing is the form's name. The button is "Download <name>" or "Open <name>", always to our address.
 - A few emails a day for an address (3 of an organization, 10 of all, with the confirmations of waitlists; "+" counts as the same). A restore sends nothing by itself.
+- An install: 3 in any 24 hours for an address that a stranger typed, one count over freebies, first and later sign-ups, owed confirmations and the waitlist step of a submit (`stranger_day_test.go`; the step's row runs once T35 is merged). What the owner sends is not counted. `ratelimit.Daily` does it; a start forgets the count, as on hosted (default). `freebie_mail.go Do` is the name in the build of today.
 - A name that says more than a name is left out: a link, a line break, a "/", many digits, over 60 characters.
 
 - "See the email" (`freebie_seen_test.go`): `GET /admin/forms/{id}/freebie/email`, the email itself, for who may change the form; 404 where nothing is given. It has the words that a visitor of its made-up name and address (at `example.com`) gets, and its button leads to the page of thanks without a key. It is there also with no mail server or no email in the plan.
