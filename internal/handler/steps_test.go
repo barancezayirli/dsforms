@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/savedform"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
@@ -74,7 +75,7 @@ func TestTheVisitorIsAnsweredBeforeAnyStepBegins(t *testing.T) { // ACT-AC5, ACT
 				time.Sleep(time.Until(now)) // SQLite has the clock of outside
 				h, s, _ := quarantineHandler(t)
 				defer s.Close()
-				if err := updateForm(s, store.Form{ID: "f1", Name: "Contact", EmailTo: "me@example.com", WebhookURL: "https://hooks.example/a", WebhookFormat: "slack"}); err != nil {
+				if err := savedform.Save(s, store.Form{ID: "f1", Name: "Contact", EmailTo: "me@example.com", WebhookURL: "https://hooks.example/a", WebhookFormat: "slack"}); err != nil {
 					t.Fatal(err)
 				}
 				var all []string
@@ -135,7 +136,7 @@ func TestNobodyLearnsThatAMessageWasHeld(t *testing.T) { // ACT-R1, E2
 					defer s.Close()
 					one := one
 					one.ID, one.Name = "f1", "Contact"
-					if err := updateForm(s, one); err != nil {
+					if err := savedform.Save(s, one); err != nil {
 						t.Fatal(err)
 					}
 					h.Limits = tc.limits

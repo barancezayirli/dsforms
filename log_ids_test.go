@@ -69,6 +69,7 @@ func realOnes(t *testing.T, s *store.Store) map[string]string {
 	}
 	aForm(t, s, own["form"], "Real")
 	aForm(t, s, own["form2"], "Real too")
+	own["step"] = ofSteps(t, s, own["form2"], "webhook "+chatAddress, "page /thanks")[0]
 	for _, kind := range []string{"message", "message2"} {
 		accepted(t, s, own["form"], own[kind], time.Hour, map[string]string{"message": "A question"})
 	}
@@ -471,9 +472,12 @@ var namedInLines = map[string][]string{
 	"POST /admin/forms/{id}/edit":                                       {"form"},
 	"POST /admin/forms/{id}/fields":                                     {"form"},
 	"POST /admin/forms/{id}/spam":                                       {"form"},
-	"POST /admin/forms/{id}/after":                                      {"form"},
+	"POST /admin/forms/{id}/after/new/{kind}":                           {"form"},
+	"POST /admin/forms/{id}/after/{step}":                               {"step"},
+	"POST /admin/forms/{id}/after/{step}/on":                            {"step"},
+	"POST /admin/forms/{id}/after/{step}/move":                          {"step"},
+	"POST /admin/forms/{id}/after/{step}/remove":                        {"step"},
 	"POST /admin/forms/{id}/delete":                                     {"form"},
-	"POST /admin/forms/{id}/test-webhook":                               {"form"},
 	"POST /admin/quarantine/picked":                                     {"held"},
 	"POST /admin/forms/{formID}/submissions/{subID}/runs/{runID}/again": {"form", "message"},
 	"POST /admin/quarantine/{id}/restore":                               {"held", "message"}, // a message is there already

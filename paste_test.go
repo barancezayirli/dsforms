@@ -17,6 +17,7 @@ import (
 // pasted is one kind of settings that show code to paste.
 type pasted struct {
 	settings string // where the landing page is saved
+	field    string // its name there
 	code     string // where the code is, which may be the same page
 	make     func(s *store.Store, landing string) error
 	// sent is what is typed: every field, and a landing page that is refused.
@@ -25,20 +26,29 @@ type pasted struct {
 
 var pastes = map[string]pasted{
 	"form": {
-		"/admin/forms/f1/after", "/admin/forms/f1/connect",
+		"/admin/forms/f1/after/new/page", "target", "/admin/forms/f1/connect",
 		func(s *store.Store, landing string) error {
 			return s.CreateForm(store.Form{ID: "f1", Name: "Contact", Redirect: landing})
 		},
-		url.Values{"redirect": {"shop.example/typed"}, "webhook_url": {"https://hooks.example/x?a=1&b=2"}, "webhook_format": {"discord"}},
+		url.Values{"show": {"own"}, "target": {"shop.example/typed"}},
 	},
 	"waitlist": {
-		"/admin/waitlists/f1/edit", "/admin/waitlists/f1/edit",
+		"/admin/waitlists/f1/edit", "redirect", "/admin/waitlists/f1/edit",
 		func(s *store.Store, landing string) error {
 			return s.CreateWaitlist(store.Waitlist{ID: "f1", Name: "Launch", Redirect: landing})
 		},
 		url.Values{"name": {`Typed "now" & <b>`}, "redirect": {"shop.example/typed"},
 			"confirm_subject": {`You "are" in & <b>`}, "confirm_body": {"Hello {{name}},\nyou are {{position}} & <b>"}},
 	},
+}
+
+// saved is the page where the landing page that is there is changed: that of a form has the address
+// of its step.
+func (p pasted) saved(v *visitor) string {
+	if p.sent.Has("show") {
+		return v.opensStep("f1", 1).path
+	}
+	return p.settings
 }
 
 // paste is the code to paste, as "Copy" gives it.
@@ -83,13 +93,25 @@ func TestTheCodeToPasteIsRightForAnyLandingPage(t *testing.T) { // GRD-AC26
 			`https://shop.example/thanks?a=1&amp;b=2&quot;`,
 			`https://shop.example/thanks?q="><img src=x onerror='alert(1)'>&lt;`,
 		} {
-			sent := url.Values{"redirect": {landing}}
+			sent := url.Values{p.field: {landing}}
 			if p.sent.Has("name") {
 				sent.Set("name", "Contact")
 			}
-			a := must(t, v.post(p.settings, sent), 302) // it can be saved
-			a = must(t, v.get(a.to), 200)
-			sameFields(t, "GRD-AC26 saved", filled(t, a, p.settings), sent)
+			at := p.settings
+			if p.sent.Has("show") {
+				sent.Set("show", "own")
+				if all := listOf(v.theList("f1")); len(all) > 0 {
+					at = all[0].at
+				}
+			}
+			a := v.post(at, sent)
+			if a.status != 302 && a.status != 303 { // it can be saved
+				t.Fatalf("GRD-AC26 %s: %q can't be saved: %d %.300q", kind, landing, a.status, a.words)
+			}
+			if p.sent.Has("show") {
+				at = v.opensStep("f1", 1).path
+			}
+			sameFields(t, "GRD-AC26 saved", filled(t, must(t, v.get(at), 200), at), sent)
 			a = must(t, v.get(p.code), 200)
 			got, landings := names(a)
 			if !slices.Equal(landings, []string{landing}) {
@@ -221,8 +243,13 @@ func TestWhenWhatIsSavedCantBeReadTheCodeIsNotShown(t *testing.T) { // GRD-AC26,
 		}
 		v := admin(t, r)
 		shown := map[bool]bool{}
+		if p.code != p.settings { // what is said there is in form_steps_typed_test.go
+			if a := v.post(p.saved(v), p.sent); a.status != 200 {
+				t.Errorf("GRD-AC26 a %s with a mistake: %d, want the page with what was typed", kind, a.status)
+			}
+		}
 		q := watchQueries(t, s)
-		q.eachRefused(v, func() answer { return v.post(p.settings, p.sent) }, func(where string, a answer) {
+		mistaken := func(where string, a answer) {
 			if a.status != 200 || a.to != "" || !strings.Contains(a.body, "</html>") || strings.Contains(a.words, "Something went wrong") {
 				t.Errorf("GRD-AC26 a %s with a mistake, %s: %d, to %q: %.200q, want the page with what was typed", kind, where, a.status, a.to, a.words)
 				return
@@ -240,7 +267,10 @@ func TestWhenWhatIsSavedCantBeReadTheCodeIsNotShown(t *testing.T) { // GRD-AC26,
 			if p.code == p.settings {
 				shown[codeOrWhy(t, where, a, landing)] = true
 			}
-		})
+		}
+		if p.code == p.settings {
+			q.eachRefused(v, func() answer { return v.post(p.settings, p.sent) }, mistaken)
+		}
 		p.codeByItself(t, v, q, landing, shown)
 		if !shown[true] || !shown[false] {
 			t.Errorf("GRD-AC26 a %s: the code was there: %v, and it was not: %v; want both, by the query that is refused", kind, shown[true], shown[false])
@@ -262,7 +292,8 @@ func TestAfterAFailedSaveThePageKeepsWhatWasTypedAndTheSavedCode(t *testing.T) {
 		noSaves(t, s)
 		v := admin(t, r)
 		sent := maps.Clone(p.sent)
-		sent.Set("redirect", "https://new.example/typed")
+		sent.Set(p.field, "https://new.example/typed")
+		at := p.saved(v)
 		shown := map[bool]bool{}
 		check := func(where string, a answer) {
 			t.Helper()
@@ -270,8 +301,8 @@ func TestAfterAFailedSaveThePageKeepsWhatWasTypedAndTheSavedCode(t *testing.T) {
 				t.Errorf("GRD-AC26 a %s, %s: %d, %.200q, want 500 and the page with %q", kind, where, a.status, a.words, notSaved)
 				return
 			}
-			sameFields(t, "GRD-AC26 "+where, filled(t, a, p.settings), sent)
-			if strings.Contains(beside(a, "redirect"), "new.example") {
+			sameFields(t, "GRD-AC26 "+where, filled(t, a, at), sent)
+			if strings.Contains(beside(a, p.field), "new.example") {
 				t.Errorf("GRD-AC26 %s: an address that was not saved stands beside its field", where)
 			}
 			if p.code != p.settings {
@@ -283,9 +314,11 @@ func TestAfterAFailedSaveThePageKeepsWhatWasTypedAndTheSavedCode(t *testing.T) {
 			}
 			shown[there] = true
 		}
-		check("with everything read", v.post(p.settings, sent))
+		check("with everything read", v.post(at, sent))
 		q := watchQueries(t, s)
-		q.eachRefused(v, func() answer { return v.post(p.settings, sent) }, check)
+		if p.code == p.settings { // the page of a step, with any query refused, is in form_steps_typed_test.go
+			q.eachRefused(v, func() answer { return v.post(at, sent) }, check)
+		}
 		p.codeByItself(t, v, q, landing, shown)
 		if !shown[true] || !shown[false] {
 			t.Errorf("GRD-AC26 a %s: the code was there: %v, and it was not: %v; want both, by the query that is refused", kind, shown[true], shown[false])

@@ -14,8 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-chi/chi/v5"
-
 	"github.com/barancezayirli/formward/internal/oauth"
 	"github.com/barancezayirli/formward/internal/oldname"
 	"github.com/barancezayirli/formward/internal/store"
@@ -139,32 +137,6 @@ func TestAPageShowsAFormsNameAsTyped(t *testing.T) {
 	}
 	if !strings.Contains(page.String(), oldname.TypedFormName) {
 		t.Errorf("GRD-R1 the page does not show the form as %q", oldname.TypedFormName)
-	}
-}
-
-// TestTheTestNotificationSaysFormward is GRD-R1 for the message the "send a
-// test" button sends to a chat.
-func TestTheTestNotificationSaysFormward(t *testing.T) {
-	t.Parallel()
-	s, err := store.New(":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { s.Close() })
-	if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact", WebhookURL: "https://hooks.example.com/x", WebhookFormat: "slack"}); err != nil {
-		t.Fatal(err)
-	}
-	chat := newMockWebhookSender()
-	r := chi.NewRouter()
-	r.Post("/admin/forms/{id}/test-webhook", (&AdminHandler{Limits: NoLimits{}, Store: s, Webhook: chat}).TestWebhook)
-	r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/admin/forms/f1/test-webhook", nil))
-
-	sent, ok := chat.lastCall()
-	if !ok {
-		t.Fatal("no notification was sent")
-	}
-	if got, want := sent.Sub.Data["message"], "This is a test from Formward"; got != want {
-		t.Errorf("GRD-R1 the test message is %q, want %q", got, want)
 	}
 }
 

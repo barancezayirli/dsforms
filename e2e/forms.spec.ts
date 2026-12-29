@@ -1,6 +1,4 @@
 import { randomBytes } from 'node:crypto';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import type { Page } from '@playwright/test';
 import { expectNoSidewaysScroll, phone, tablet, wide } from './support/expect.ts';
 import { newForm } from './support/made.ts';
@@ -10,31 +8,24 @@ import { expect, inOwnApp, test } from './support/test.ts';
 
 // Overview, the forms and a form's settings (T7): what only a browser shows. What they say is in overview_test.go and
 // forms_test.go, that nothing of a page is gone in look.spec.ts, and the question before a form is deleted in
-// question.spec.ts.
+// question.spec.ts. What happens after a submit is in steps.spec.ts.
 
-test.describe('with mistakes in it', () => {
-  for (const [name, path, button, named] of [
-    ['a new form', () => '/admin/forms/new', 'Create form', true],
-    ['After a submit', (id: string) => `/admin/forms/${id}/after`, 'Save changes', false],
-  ] as const) {
-    test(`GRD-AC26: ${name}, with mistakes in it: all are said at once, and the first has the focus`, async ({ page, seeded }) => {
-      await signIn(page);
-      await page.goto(path(seeded.form.id));
-      if (named) await page.getByLabel('Name').fill('Contact');
-      await page.getByLabel('Redirect after submit').fill('shop.example/thanks');
-      await page.getByLabel('Webhook URL').fill('ftp://hooks.example/x');
-      await page.getByRole('button', { name: button }).click();
-      await expect(page.getByText('Redirect must be a full http(s) URL')).toBeVisible();
-      await expect(page.getByText('Webhook URL must use http or https.')).toBeVisible();
-      await expect(page.getByLabel('Redirect after submit')).toHaveValue('shop.example/thanks');
-      await expect(page.getByLabel('Redirect after submit'), 'the first mistake').toBeFocused();
-      if (!named) return;
-      await page.getByLabel('Name').fill('   ');
-      await page.getByRole('button', { name: button }).click();
-      await expect(page.getByText('Form name is required.')).toBeVisible();
-      await expect(page.getByLabel('Name'), 'the first mistake').toBeFocused();
-    });
-  }
+test('GRD-AC26: a new form, with mistakes in it: all are said at once, and the first has the focus', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/admin/forms/new');
+  const create = page.getByRole('button', { name: 'Create form' });
+  await page.getByLabel('Name').fill('Contact');
+  await page.getByLabel('Redirect after submit').fill('shop.example/thanks');
+  await page.getByLabel('Webhook URL').fill('ftp://hooks.example/x');
+  await create.click();
+  await expect(page.getByText('Redirect must be a full http(s) URL')).toBeVisible();
+  await expect(page.getByText('Webhook URL must use http or https.')).toBeVisible();
+  await expect(page.getByLabel('Redirect after submit')).toHaveValue('shop.example/thanks');
+  await expect(page.getByLabel('Redirect after submit'), 'the first mistake').toBeFocused();
+  await page.getByLabel('Name').fill('   ');
+  await create.click();
+  await expect(page.getByText('Form name is required.')).toBeVisible();
+  await expect(page.getByLabel('Name'), 'the first mistake').toBeFocused();
 });
 
 test.describe('on a phone', () => {
@@ -96,42 +87,6 @@ test.describe('with JavaScript off', () => {
     }
   });
 });
-
-for (const javaScriptEnabled of [false, true]) {
-  test.describe(`with JavaScript ${javaScriptEnabled ? 'on' : 'off'}, in an app of its own`, () => {
-    test.use({ ...inOwnApp, javaScriptEnabled });
-    test("GRD-R13: a chat address is tried from a form's settings", async ({ page }) => {
-      const got: string[] = [];
-      let status = 200;
-      const chat = createServer((req, res) => {
-        let body = '';
-        req.on('data', (part) => (body += part));
-        req.on('end', () => {
-          got.push(body);
-          res.writeHead(status).end();
-        });
-      });
-      await new Promise<void>((ready) => chat.listen(0, '127.0.0.1', ready));
-      try {
-        await signIn(page);
-        const id = await newForm(page, { name: 'Contact', webhook_url: `http://127.0.0.1:${(chat.address() as AddressInfo).port}/`, webhook_format: 'slack' });
-        await page.goto(`/admin/forms/${id}/after`);
-        await page.getByRole('button', { name: 'Test webhook' }).click();
-        await expect(page.getByText('Delivered.', { exact: true })).toBeVisible();
-        expect(got, 'what the chat service was sent').toHaveLength(1);
-        expect(got[0]).toContain('This is a test from Formward');
-        status = 500;
-        await page.goto(`/admin/forms/${id}/after`);
-        await page.getByRole('button', { name: 'Test webhook' }).click();
-        await expect(page.getByText(/Failed: .*500/)).toBeVisible();
-        expect(got).toHaveLength(2);
-      } finally {
-        chat.closeAllConnections();
-        await new Promise((closed) => chat.close(closed));
-      }
-    });
-  });
-}
 
 test.describe('in an app of its own', () => {
   test.use(inOwnApp);
@@ -392,95 +347,3 @@ test('GRD-AC26, form.connect.html: in a wide card the button that copies stands 
   expect.soft(at.x, 'at the right of its box').toBeGreaterThanOrEqual(box.x + box.width - 1);
   expect.soft(Math.abs(at.y - box.y), 'at the top of its box').toBeLessThanOrEqual(8);
 });
-
-test.describe('a chat address with JavaScript', () => {
-  test.use(inOwnApp);
-  const saved = 'https://hooks.example/kept'; // Never asked: nothing is sent in these two.
-
-  test('GRD-AC26: it can be tried only while the field shows the saved one', async ({ page }) => {
-    await signIn(page);
-    const id = await newForm(page, { name: 'Contact', webhook_url: saved, webhook_format: 'slack' });
-    await page.goto(`/admin/forms/${id}/after`);
-    const button = page.getByRole('button', { name: 'Test webhook' });
-    const field = page.getByLabel('Webhook URL');
-    /** Gone, or there and not to be pressed, with the reason. */
-    const off = async (when: string) => {
-      await expect.poll(async () => !(await button.isVisible()) || (await button.isDisabled()), `off ${when}`).toBe(true);
-      if (await button.isVisible()) await expect(page.getByText(/\bsaved? .*\b(address|first|try)\b/i), `it says why, ${when}`).toBeVisible();
-    };
-    await expect(button).toBeEnabled();
-    await expect(page.getByText('This tries the saved address.')).toBeVisible();
-    await field.press('End');
-    await field.press('x');
-    await off('after one letter');
-    await field.fill('');
-    await off('with nothing in it');
-    await field.fill(saved);
-    await expect(button, 'the saved address again').toBeEnabled();
-    await expect(page.getByText('This tries the saved address.')).toBeVisible();
-  });
-
-  test('GRD-AC26: it can not be tried when the browser puts another address back', async ({ page }) => {
-    await signIn(page);
-    const id = await newForm(page, { name: 'Contact', webhook_url: saved, webhook_format: 'slack' });
-    const button = page.getByRole('button', { name: 'Test webhook' });
-    const field = page.getByLabel('Webhook URL');
-    await page.goto(`/admin/forms/${id}/after`);
-    await field.fill('https://hooks.example/other');
-    await expect(button).toBeHidden();
-    await page.goto('/admin/forms');
-    await page.goBack();
-    await expect(field, 'the browser puts back what was typed').toHaveValue('https://hooks.example/other');
-    await expect(button, 'after Back').toBeHidden();
-    await field.fill(saved);
-    await expect(button, 'the saved address again').toBeVisible();
-    await page.goto('/admin/forms');
-    await page.goBack();
-    await expect(field).toHaveValue(saved);
-    await expect(button, 'after Back, with the saved address').toBeVisible();
-
-    // A reload, or a page the browser had kept: the field is filled in without an "input".
-    await field.evaluate((el: HTMLInputElement) => {
-      el.value = 'https://hooks.example/other';
-      dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
-    });
-    await expect(button, 'when the page is shown again').toBeHidden();
-  });
-
-  test('GRD-AC26: tried after the sign-in has ended, it goes to the sign-in page and does not say "Failed"', async ({ page, context }) => {
-    await signIn(page);
-    const id = await newForm(page, { name: 'Contact', webhook_url: saved, webhook_format: 'slack' });
-    await page.goto(`/admin/forms/${id}/after`);
-    await context.clearCookies();
-    await page.getByRole('button', { name: 'Test webhook' }).click();
-    await expect(page.getByLabel('Password'), 'the sign-in page').toBeVisible();
-    expect(new URL(page.url()).pathname).toBe('/admin/login');
-    await expect(page.getByText('Failed')).toHaveCount(0);
-  });
-});
-
-for (const javaScriptEnabled of [false, true]) {
-  test.describe(`plain JSON, with JavaScript ${javaScriptEnabled ? 'on' : 'off'}`, () => {
-    test.use({ ...inOwnApp, javaScriptEnabled });
-    test('GRD-AC26: an address that answers by sending us on is delivered, and to be checked', async ({ page }) => {
-      const got: string[] = [];
-      const target = createServer((req, res) => {
-        got.push(`${req.method} ${req.url}`);
-        req.resume();
-        req.on('end', () => (req.url === '/take' ? res.writeHead(302, { location: '/done' }) : res.writeHead(200)).end());
-      });
-      await new Promise<void>((ready) => target.listen(0, '127.0.0.1', ready));
-      try {
-        await signIn(page);
-        const id = await newForm(page, { name: 'Contact', webhook_url: `http://127.0.0.1:${(target.address() as AddressInfo).port}/take`, webhook_format: 'generic' });
-        await page.goto(`/admin/forms/${id}/after`);
-        await page.getByRole('button', { name: 'Test webhook' }).click();
-        await expect(page.getByText('Delivered. The address answered by sending us on, so check that the message arrived.', { exact: true })).toBeVisible();
-        expect(got).toEqual(['POST /take', 'GET /done']);
-      } finally {
-        target.closeAllConnections();
-        await new Promise((closed) => target.close(closed));
-      }
-    });
-  });
-}

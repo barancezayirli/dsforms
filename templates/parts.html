@@ -317,6 +317,42 @@
 </dialog>{{end}}
 {{end}}
 
+{{/* step: one row of the list of what happens after a submit. Icon of the sprite, Title and Says.
+     Start is the row that everything starts from. Any other has Href, where its words lead, Off, and
+     Row (handler.stepRow) with what can be done with it, for which Root and Form (its id). */}}
+{{define "step"}}
+<li class="step{{if .Start}} start{{end}}{{if .Off}} off{{end}}"{{if .Start}} data-sorted-fixed{{end}}>
+  <span class="step-i" aria-hidden="true"><svg class="i"><use href="#ph-{{.Icon}}"/></svg></span>
+  {{if .Href}}<a class="step-t" href="{{.Href}}"><strong>{{.Title}}</strong>{{with .Says}}<small dir="auto">{{breakable .}}</small>{{end}}</a>
+  {{- else}}<span class="step-t"><strong>{{.Title}}</strong>{{with .Says}}<small>{{.}}</small>{{end}}</span>{{end}}
+  {{with .Row}}
+  <span class="step-acts">
+    {{if .Failing}}<span class="tag"><svg class="i" aria-hidden="true"><use href="#ph-warning"/></svg>failing</span>{{end}}
+    {{if not .On}}<span class="tag">off</span>{{end}}
+    <form class="step-moves" method="POST" action="{{$.Root}}/admin/forms/{{$.Form}}/after/{{.ID}}/move">
+      <input type="hidden" name="to" value="" data-sorted-place>
+      <button class="btn btn-quiet btn-icon" type="submit" name="do" value="up" aria-label="{{.Up}}" title="Move up"><svg class="i" aria-hidden="true"><use href="#ph-caret-up"/></svg></button>
+      <button class="btn btn-quiet btn-icon" type="submit" name="do" value="down" aria-label="{{.Down}}" title="Move down"><svg class="i" aria-hidden="true"><use href="#ph-caret-down"/></svg></button>
+    </form>
+    <form method="POST" action="{{$.Root}}/admin/forms/{{$.Form}}/after/{{.ID}}/on">
+      <input type="hidden" name="on" value="{{if .On}}false{{else}}true{{end}}">
+      <button class="step-switch" type="submit" role="switch" aria-checked="{{.On}}" aria-label="{{.Switch}}"><span class="field-switch-track" aria-hidden="true"></span></button>
+    </form>
+  </span>
+  <div class="line-handle" data-sorted-handle data-js hidden aria-hidden="true"><svg class="i"><use href="#ph-dots-six-vertical"/></svg></div>
+  {{end}}
+</li>
+{{end}}
+
+{{/* step-kind: one kind of step as it is picked. Icon, Title and Hint; Href, or with none it is
+     not offered, and Why says why. */}}
+{{define "step-kind"}}
+{{if .Href}}<a class="step-kind" href="{{.Href}}">{{else}}<div class="step-kind step-kind-off">{{end}}
+  <span class="step-i" aria-hidden="true"><svg class="i"><use href="#ph-{{.Icon}}"/></svg></span>
+  <span><strong>{{.Title}}</strong><small>{{.Hint}}</small>{{with .Why}}<small>{{.}}</small>{{end}}</span>
+{{if .Href}}</a>{{else}}</div>{{end}}
+{{end}}
+
 {{/* extra-rows: the extras of an organization, each with what can be done with it. */}}
 {{define "extra-rows"}}
 <ul class="has extra-rows">

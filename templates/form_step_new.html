@@ -1,0 +1,16 @@
+{{template "base" .}}
+
+{{define "header-actions"}}
+<a class="btn btn-secondary" href="{{$.Root}}/admin/forms/{{.Form.ID}}/after">
+  <svg class="i" aria-hidden="true"><use href="#ph-caret-left"/></svg>All actions
+</a>
+{{end}}
+
+{{define "content"}}
+{{template "page-head" (dict "Title" "Add an action" "Text" "What should happen after a submit?")}}
+{{with .Full}}{{template "notice" (dict "Kind" "warning" "Text" .)}}{{end}}
+<div class="grid">
+  {{range .Kinds}}{{template "step-kind" (dict "Icon" .Icon "Title" .Title "Hint" .Hint "Href" .Href "Why" .Why)}}
+  {{end}}
+</div>
+{{end}}

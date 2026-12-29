@@ -491,18 +491,20 @@ func TestTheReasonOfAnExceptionIsReadByTheCommandsAlone(t *testing.T) { // ORG-A
 	ofAField := []string{"internal/handler/submit_chosen.go", "internal/handler/submit_refused.go"}
 	// Why a run of a step was left out, or failed, has the same name too.
 	ofARun := []string{"internal/handler/happened.go", "internal/handler/owed.go", "internal/steps/steps.go", "internal/steps/told.go", "internal/store/runs.go"}
+	// And why a kind of step can't be added, which its card says.
+	ofAKind := []string{"internal/handler/form_step_edit.go"}
 	met := false
 	found := whereFound(t, reads)
 	for _, file := range found {
 		met = met || file == ofAMistake
-		if file != ofAMistake && !slices.Contains(ofAField, file) && !slices.Contains(ofARun, file) && !strings.HasPrefix(file, "internal/service/") && !strings.HasPrefix(file, "internal/cli/") {
+		if file != ofAMistake && !slices.Contains(ofAKind, file) && !slices.Contains(ofAField, file) && !slices.Contains(ofARun, file) && !strings.HasPrefix(file, "internal/service/") && !strings.HasPrefix(file, "internal/cli/") {
 			t.Errorf("ORG-AC17 %s: %s", file, reads.Name)
 		}
 	}
 	if !met {
 		t.Errorf("ORG-AC17 %s has no such name any more, so take it out here", ofAMistake)
 	}
-	for _, file := range slices.Concat(ofARun, ofAField) {
+	for _, file := range slices.Concat(ofARun, ofAField, ofAKind) {
 		if !slices.Contains(found, file) {
 			t.Errorf("ORG-AC17 %s has no such name any more, so take it out here", file)
 		}
@@ -510,11 +512,24 @@ func TestTheReasonOfAnExceptionIsReadByTheCommandsAlone(t *testing.T) { // ORG-A
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, of := range []string{"internal/service", "internal/hosted", "internal/plan"} { // where an exception could come from
+		for _, of := range []string{"internal/service", "internal/hosted"} { // where the reason of an exception could come from
 			if strings.Contains(string(source), ownModule+of) {
 				t.Errorf("ORG-AC17 %s knows %s, so its reasons may be those of an exception", file, of)
 			}
 		}
+	}
+	// internal/plan has the numbers of an exception and not its reason, so whoever knows it alone can't give one.
+	_, files := astcheck.Package(t, "internal/plan")
+	if len(files) == 0 {
+		t.Error("ORG-AC17 internal/plan has no files, so this looks at nothing")
+	}
+	for name, f := range files {
+		ast.Inspect(f, func(n ast.Node) bool {
+			if is, ok := n.(*ast.Ident); ok && is.Name == "Why" {
+				t.Errorf("ORG-AC17 %s has a reason, which may be that of an exception", name)
+			}
+			return true
+		})
 	}
 }
 

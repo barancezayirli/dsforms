@@ -12,6 +12,7 @@ import (
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/testdata/savedform"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
@@ -211,7 +212,7 @@ func (w *writesTo) namesOn(form, address string) {
 		f, err := s.GetForm(form)
 		if err == nil {
 			f.EmailTo = address
-			err = updateForm(s, f)
+			err = savedform.Save(s, f)
 		}
 		if err != nil {
 			w.t.Fatal(err)

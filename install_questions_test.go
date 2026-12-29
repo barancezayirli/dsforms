@@ -30,7 +30,10 @@ var beforeLimits = map[string]int{
 	"/admin/forms/{id}/connect":                 8, // T38: what an edit asked, the fields, and the last message
 	"/admin/forms/{id}/fields":                  8, // the same
 	"/admin/forms/{id}/spam":                    6,
-	"/admin/forms/{id}/after":                   6,
+	"/admin/forms/{id}/after":                   8, // T34: the form, its steps, and how their runs ended
+	"/admin/forms/{id}/after/new":               7, // the steps, to know what can be added
+	"/admin/forms/{id}/after/new/{kind}":        7,
+	"/admin/forms/{id}/after/{step}":            7,
 	"/admin/forms/{id}/export":                  4,
 	"/admin/forms/{id}?page":                    9,
 	"/admin/quarantine":                         34,

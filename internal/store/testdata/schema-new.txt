@@ -22,6 +22,9 @@ CREATE INDEX idx_oauth_grants_user_id ON oauth_grants(user_id)
 index idx_oauth_refresh_tokens_grant ON oauth_refresh_tokens
 CREATE INDEX idx_oauth_refresh_tokens_grant ON oauth_refresh_tokens(grant_id)
 
+index idx_runs_step ON runs
+CREATE INDEX idx_runs_step ON runs(step_id, state, ended_at)
+
 index idx_runs_waiting ON runs
 CREATE INDEX idx_runs_waiting ON runs(not_before) WHERE state = 'waits'
 
