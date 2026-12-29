@@ -2,10 +2,8 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -36,23 +34,40 @@ const (
 func TestAnOrganizationSendsSoManyTestMessages(t *testing.T) { // ORG-AC30, ORG-AC28, E16
 	t.Parallel()
 	// Room for one: whoever comes to Boxworks has Acme closed, which begins no count anew.
-	h, _, said := goesOut(t, 100, func(d *hostedDeps) { d.limits.Open = 1 })
+	h, box, said := goesOut(t, 100, func(d *hostedDeps) { d.limits.Open = 1 })
 	for id, form := range map[string]string{h.acme: "f2", h.box: "f3"} {
 		h.addsForm(id, store.Form{ID: form, Name: "Another", WebhookURL: "http://hook.example/y", WebhookFormat: "slack"})
 	}
 	h.becomes(h.mia, h.acme, roles.Admin)
 	people, forms := []*visitor{h.as(h.ada, h.acme), h.as(h.mia, h.acme)}, []string{"f1", "f2"}
-	arrived := func() int { return strings.Count(said(), "This is a test from Formward") }
-	tries := func(v *visitor, form, accept string) answer {
+	arrived := func() (n int) {
+		h.settled()
+		for _, m := range newLetters(box) {
+			if strings.Contains(m.Open(t).Text, testWords) {
+				n++
+			}
+		}
+		return n + strings.Count(said(), testWords)
+	}
+	// Each test is of another kind than the one before, and of a new step or of one that is there.
+	kinds, asked := theKinds[:4], 0
+	tries := func(v *visitor, form string) (page answer, kind anAction, typed string) {
 		t.Helper()
-		req := httptest.NewRequest("POST", site+v.root+"/admin/forms/"+form+"/test-webhook", nil)
-		req.Header.Set("Accept", accept)
-		return v.send(req)
+		kind = kinds[asked%len(kinds)]
+		typed = fmt.Sprint("http://hook.example/zz", asked)
+		if kind.kind == store.StepEmail {
+			if typed = h.ada.Username; v.root == rootOf(h.box) {
+				typed = h.ben.Username
+			}
+		}
+		asked++
+		return plainly(v.lands(v.press(v.adds(form, kind), sendATest, typing{kind.field: typed}))), kind, typed
 	}
 	goes := func(when string, v *visitor, form string) {
 		t.Helper()
-		if words := v.lands(tries(v, form, chrome)).words; !strings.Contains(words, "Delivered.") {
-			t.Errorf("ORG-AC30 %s a test message is not sent: %.300q", when, words)
+		before := arrived()
+		if page, kind, _ := tries(v, form); arrived() != before+1 || strings.Contains(notices(page), notArrived) || strings.Contains(page.words, tooManyTests) {
+			t.Errorf("ORG-AC30 %s a test of the kind %s is not sent: %.300q", when, kind.kind, notices(page))
 		}
 	}
 	ben := h.as(h.ben, h.box)
@@ -73,18 +88,13 @@ func TestAnOrganizationSendsSoManyTestMessages(t *testing.T) { // ORG-AC30, ORG-
 	refused := func(when string) {
 		t.Helper()
 		before := arrived()
-		for n, v := range people {
-			a := tries(v, forms[n], chrome)
-			if page := v.lands(a); a.status != http.StatusSeeOther || !strings.Contains(page.words, tooManyTests) || strings.Contains(page.words, "Delivered") {
-				t.Errorf("ORG-AC30 %s one more is answered %d, and the page says %.300q; want %q", when, a.status, page.words, tooManyTests)
+		for n := range 2 * len(kinds) { // of each kind, by each of them
+			page, kind, typed := tries(people[n/len(kinds)], forms[n%2])
+			if !strings.Contains(page.words, tooManyTests) || strings.Contains(notices(page), cameThrough) {
+				t.Errorf("ORG-AC30 %s one more, of the kind %s, is answered %d, and the page says %.300q; want %q", when, kind.kind, page.status, notices(page), tooManyTests)
 			}
-			var is struct {
-				Success bool
-				Error   string
-			}
-			a = tries(v, forms[n], asJSON)
-			if err := json.Unmarshal([]byte(a.body), &is); err != nil || a.status != http.StatusTooManyRequests || is.Success || is.Error != tooManyTests {
-				t.Errorf("ORG-AC30 %s one more by a script is answered %d %.200q (%v), want 429 and %q", when, a.status, a.body, err, tooManyTests)
+			if got, wrong := stands(t, page, kind.field); got != typed || wrong {
+				t.Errorf("ORG-AC30 %s one more, of the kind %s: in the field stands %q, marked as wrong: %v; want %q", when, kind.kind, got, wrong, typed)
 			}
 		}
 		if n := arrived() - before; n != 0 {
@@ -398,7 +408,7 @@ func TestAnInstallSendsEachTestAndEachConfirmation(t *testing.T) { // ORG-AC29
 			t.Fatal(err)
 		}
 		thanked(t, "a sign-up", writes(t, install, n, "/w/"+list, chrome, "email="+fern))
-		if words := ada.lands(ada.post("/admin/forms/f1/test-webhook", nil)).words; strings.Contains(words, "Too many") {
+		if words := ada.triesStep("f1", 1).words; strings.Contains(words, "Too many") {
 			t.Errorf("ORG-AC29 test message %d of an install is refused: %.200q", n+1, words)
 		}
 	}

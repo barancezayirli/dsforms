@@ -17,6 +17,7 @@ import (
 // pasted is one kind of settings that show code to paste.
 type pasted struct {
 	settings string // where the landing page is saved
+	field    string // its name there
 	code     string // where the code is, which may be the same page
 	make     func(s *store.Store, landing string) error
 	// sent is what is typed: every field, and a landing page that is refused.
@@ -25,14 +26,14 @@ type pasted struct {
 
 var pastes = map[string]pasted{
 	"form": {
-		"/admin/forms/f1/after", "/admin/forms/f1/connect",
+		"/admin/forms/f1/after/new/page", "target", "/admin/forms/f1/connect",
 		func(s *store.Store, landing string) error {
 			return s.CreateForm(store.Form{ID: "f1", Name: "Contact", Redirect: landing})
 		},
-		url.Values{"redirect": {"shop.example/typed"}, "webhook_url": {"https://hooks.example/x?a=1&b=2"}, "webhook_format": {"discord"}},
+		url.Values{"show": {"own"}, "target": {"shop.example/typed"}},
 	},
 	"waitlist": {
-		"/admin/waitlists/f1/edit", "/admin/waitlists/f1/edit",
+		"/admin/waitlists/f1/edit", "redirect", "/admin/waitlists/f1/edit",
 		func(s *store.Store, landing string) error {
 			return s.CreateWaitlist(store.Waitlist{ID: "f1", Name: "Launch", Redirect: landing})
 		},
@@ -83,13 +84,25 @@ func TestTheCodeToPasteIsRightForAnyLandingPage(t *testing.T) { // GRD-AC26
 			`https://shop.example/thanks?a=1&amp;b=2&quot;`,
 			`https://shop.example/thanks?q="><img src=x onerror='alert(1)'>&lt;`,
 		} {
-			sent := url.Values{"redirect": {landing}}
+			sent := url.Values{p.field: {landing}}
 			if p.sent.Has("name") {
 				sent.Set("name", "Contact")
 			}
-			a := must(t, v.post(p.settings, sent), 302) // it can be saved
-			a = must(t, v.get(a.to), 200)
-			sameFields(t, "GRD-AC26 saved", filled(t, a, p.settings), sent)
+			at := p.settings
+			if p.sent.Has("show") {
+				sent.Set("show", "own")
+				if all := listOf(v.theList("f1")); len(all) > 0 {
+					at = all[0].at
+				}
+			}
+			a := v.post(at, sent)
+			if a.status != 302 && a.status != 303 { // it can be saved
+				t.Fatalf("GRD-AC26 %s: %q can't be saved: %d %.300q", kind, landing, a.status, a.words)
+			}
+			if p.sent.Has("show") {
+				at = v.opensStep("f1", 1).path
+			}
+			sameFields(t, "GRD-AC26 saved", filled(t, must(t, v.get(at), 200), at), sent)
 			a = must(t, v.get(p.code), 200)
 			got, landings := names(a)
 			if !slices.Equal(landings, []string{landing}) {

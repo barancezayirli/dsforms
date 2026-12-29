@@ -114,7 +114,6 @@ func setupAdmin(t *testing.T) (*store.Store, *chi.Mux) {
 		r.Get("/admin/forms/{id}/export", ah.ExportCSV)
 		r.Get("/admin/forms/{formID}/submissions/{subID}", ah.SubmissionDetail)
 		r.Post("/admin/submissions/{id}/delete", ah.DeleteSubmission)
-		r.Post("/admin/forms/{id}/test-webhook", ah.TestWebhook)
 	})
 	r.Get("/success", ah.Success)
 

@@ -27,73 +27,6 @@ func noSaves(t *testing.T, s *store.Store) {
 	}
 }
 
-const triesSaved = "This tries the saved address."
-
-// canTry says whether the page has a button that tries the chat address, and
-// fails unless the sentence beside it is there exactly when the button is.
-func canTry(t *testing.T, where string, a answer) bool {
-	t.Helper()
-	button := slices.ContainsFunc(a.elements, func(el element) bool {
-		return el.name == "form" && strings.HasSuffix(el.attr("action"), "/test-webhook")
-	})
-	if n := strings.Count(a.words, triesSaved); (n == 1) != button || n > 1 {
-		t.Errorf("GRD-AC26 %s: a button that tries the address: %v, and %q is there %d times", where, button, triesSaved, n)
-	}
-	return button
-}
-
-func TestTheChatAddressIsTriedOnlyWhileItIsTheSavedOne(t *testing.T) { // GRD-AC26, GRD-R13
-	t.Parallel()
-	const settings, kept, other = "/admin/forms/f1/after", "https://hooks.example/kept", "https://hooks.example/other"
-	for _, tt := range []struct {
-		name, saved, typed string
-		mistake, fails     bool
-	}{
-		{"another address, with a mistake elsewhere", kept, other, true, false},
-		{"an address that can't be saved", kept, "ftp://hooks.example/x", false, false},
-		{"no address, with a mistake elsewhere", kept, "", true, false},
-		{"a first address, with a mistake elsewhere", "", other, true, false},
-		{"another address, and saving fails", kept, other, false, true},
-		{"a first address, and saving fails", "", other, false, true},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			r, s := testRouter(t)
-			if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact", WebhookURL: tt.saved, WebhookFormat: "slack"}); err != nil {
-				t.Fatal(err)
-			}
-			v := admin(t, r)
-			if has := canTry(t, "opened", must(t, v.get(settings), 200)); has != (tt.saved != "") {
-				t.Errorf("GRD-AC26 the saved address is %q, and there is a button that tries it: %v", tt.saved, has)
-			}
-			if tt.fails {
-				noSaves(t, s)
-			}
-			sent := url.Values{"webhook_url": {tt.typed}, "webhook_format": {"slack"}}
-			if tt.mistake {
-				sent.Set("redirect", "shop.example/thanks")
-			}
-			a := v.post(settings, sent)
-			sameFields(t, "GRD-AC26 still on the page", filled(t, a, settings), sent)
-			if canTry(t, tt.name, a) {
-				t.Errorf("GRD-AC26 the page shows %q, and its button tries %q", tt.typed, tt.saved)
-			}
-		})
-	}
-	t.Run("another address, saved", func(t *testing.T) {
-		t.Parallel()
-		r, s := testRouter(t)
-		if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact", WebhookURL: kept, WebhookFormat: "slack"}); err != nil {
-			t.Fatal(err)
-		}
-		v := admin(t, r)
-		a := must(t, v.post(settings, url.Values{"webhook_url": {other}, "webhook_format": {"slack"}}), 302)
-		if !canTry(t, "saved", must(t, v.get(a.to), 200)) {
-			t.Error("GRD-AC26 a new address is saved, and no button tries it")
-		}
-	})
-}
-
 func TestAMistakeIsStillSaidWhenTheDatabaseFails(t *testing.T) { // GRD-AC26, GRD-D22
 	t.Parallel()
 	r, s := testRouter(t)
@@ -101,24 +34,19 @@ func TestAMistakeIsStillSaidWhenTheDatabaseFails(t *testing.T) { // GRD-AC26, GR
 		t.Fatal(err)
 	}
 	before := onlyForm(t, s)
-	sent := typed()
-	sent.Set("spam_threshold", "4")
-	sent.Set("redirect", "javascript:alert(1)")
-	const at = "/admin/forms/f1/after"
-	sent = inSections("f1", sent)[at]
+	const at = "/admin/forms/f1/edit"
+	sent := inSections("f1", typed())[at]
+	sent.Set("name", "\u3000")
 	v := admin(t, r)
 	watchQueries(t, s).eachRefused(v, func() answer { return v.post(at, sent) }, func(where string, a answer) {
 		if a.status != 200 || a.to != "" || !strings.Contains(a.body, "</html>") || strings.Contains(a.words, "Something went wrong") {
 			t.Errorf("GRD-AC26 %s: %d, to %q: %.200q, want the page with what was typed", where, a.status, a.to, a.words)
 			return
 		}
-		saysWhy(t, "GRD-AC26 "+where, a, map[string]string{"redirect": "Redirect must be a full http(s) URL or a path starting with /."})
-		sameFields(t, "GRD-AC26 "+where, filled(t, a, at), sent)
+		saysWhy(t, "GRD-AC26 "+where, a, map[string]string{"name": "Form name is required."})
+		sameFields(t, "GRD-AC26 "+where, filled(t, a, at), kept(sent))
 		if !strings.Contains(a.words, notAll) {
 			t.Errorf("GRD-D22 %s: no warning", where)
-		}
-		if strings.Contains(beside(a, "redirect"), "javascript:alert") {
-			t.Errorf("GRD-AC26 %s: a refused address stands beside its field", where)
 		}
 	})
 	if after := onlyForm(t, s); after != before {
@@ -130,11 +58,11 @@ func TestAfterASaveThatDidNotWorkOnlyTheFieldsShowWhatWasTyped(t *testing.T) { /
 	t.Parallel()
 	const name, landing = "Spring open day", "https://old.example/thanks"
 	for _, tt := range []struct {
-		what, typedLanding string
+		what, typedAddress string
 		status             int
 	}{
-		{"rejected", "javascript:zztyped", 200},
-		{"failed", "https://zztyped.example/thanks", 500},
+		{"rejected", "zztyped", 200},
+		{"failed", "zztyped@example.com", 500},
 	} {
 		t.Run(tt.what, func(t *testing.T) {
 			t.Parallel()
@@ -145,12 +73,9 @@ func TestAfterASaveThatDidNotWorkOnlyTheFieldsShowWhatWasTyped(t *testing.T) { /
 			if tt.what == "failed" {
 				noSaves(t, s)
 			}
-			sent := url.Values{"name": {"zztyped name"}, "email_to": {"zztyped@example.com"}, "redirect": {tt.typedLanding}, "webhook_url": {"https://zztyped.example/hook"}, "webhook_format": {"slack"}}
+			sent := url.Values{"name": {"zztyped name"}, "email_to": {tt.typedAddress}}
 			v := admin(t, r)
 			for at, sent := range inSections("f1", sent) {
-				if tt.what == "rejected" && !sent.Has("redirect") {
-					continue // nothing is wrong there
-				}
 				a := must(t, v.post(at, sent), tt.status)
 				sameFields(t, "GRD-AC26 still on the page", filled(t, a, at), sent)
 				for _, line := range strings.Split(beside(a, slices.Collect(maps.Keys(sent))...), "\n") {
@@ -167,22 +92,6 @@ func TestAfterASaveThatDidNotWorkOnlyTheFieldsShowWhatWasTyped(t *testing.T) { /
 				t.Errorf("GRD-AC26 %s: the example code is not the saved form's: %q", tt.what, code)
 			}
 		})
-	}
-}
-
-func TestAFailedSaveKeepsThePickedFormatWithoutAnAddress(t *testing.T) { // GRD-AC26 (lead, 2026-12-21)
-	t.Parallel()
-	for _, format := range []string{"generic", "slack", "discord"} {
-		r, s := testRouter(t)
-		if err := s.CreateForm(store.Form{ID: "f1", Name: "Contact"}); err != nil {
-			t.Fatal(err)
-		}
-		noSaves(t, s)
-		sent := url.Values{"name": {"  Contact  "}, "email_to": {"new@example.com"}, "redirect": {"/thanks"}, "webhook_url": {""}, "webhook_format": {format}, "spam_threshold": {"4"}}
-		v := admin(t, r)
-		for at, sent := range inSections("f1", sent) {
-			sameFields(t, "GRD-AC26 still on the page", filled(t, must(t, v.post(at, sent), 500), at), sent)
-		}
 	}
 }
 

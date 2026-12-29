@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -17,28 +16,6 @@ import (
 // AC4, AC9, design E8, E9, E43, E66, E68). The driver is in form_steps_driver_test.go; what is typed
 // on the page of a step in form_steps_typed_test.go, the tests of one in form_steps_tried_test.go,
 // the hosted service in hosted_form_steps_test.go, and what only a browser shows in e2e/steps.spec.ts.
-
-// TestEachKindOfAStepHasOnePage: one that the store knows and no page does could be neither seen
-// nor changed.
-func TestEachKindOfAStepHasOnePage(t *testing.T) { // ACT-R3, T34 one list of kinds
-	t.Parallel()
-	for _, kind := range store.StepKinds {
-		page, there := handler.StepPage(kind)
-		at := slices.IndexFunc(theKinds, func(k anAction) bool { return k.kind == kind })
-		if !there || at < 0 {
-			t.Errorf("ACT-R3 the kind %q has a page: %v, and is tested here: %v", kind, there, at >= 0)
-			continue
-		}
-		if want := (handler.KindPage{Kind: kind, Title: theKinds[at].pick, Hint: theKinds[at].hint, Tested: theKinds[at].tried}); page != want {
-			t.Errorf("ACT-R3 the page of %q is %+v, want %+v", kind, page, want)
-		}
-	}
-	for _, kind := range []store.StepKind{"", "generic", "sheet", "Email"} {
-		if page, there := handler.StepPage(kind); there {
-			t.Errorf("ACT-R3 %q, which is no kind, has the page %+v", kind, page)
-		}
-	}
-}
 
 // TestTheListShowsWhatHappens from top to bottom, with none and with several, one of them off.
 func TestTheListShowsWhatHappens(t *testing.T) { // ACT-AC1, ACT-R3, form.actions.none, several, off

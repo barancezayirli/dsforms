@@ -57,6 +57,9 @@ func saysWhatIsWrong(t *testing.T, where string, a answer, field, typed, says st
 		t.Errorf("ACT-AC3 %s: %d fields are marked as wrong, want one", where, n)
 	}
 	notSaid(t, "ACT-AC3", where, notices(a), "Saved.", cameThrough)
+	if name := a.buttonOf(saveAction).fields[field]; len(typed) > 12 && strings.Contains(beside(a, name), typed) {
+		t.Errorf("GRD-AC26 %s: what was typed stands beside the field", where)
+	}
 }
 
 // browserTakes is a text without what a browser takes out of a field of one line.

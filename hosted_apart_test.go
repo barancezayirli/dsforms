@@ -83,26 +83,34 @@ var callsOf = map[string][]call{
 	"GET /admin/account/delete":    {{no: noID}},
 	"POST /admin/account/delete":   {{no: noID}},
 
-	"GET /admin/forms":                {{no: noID}},
-	"GET /admin/forms/new":            {{no: noID}},
-	"POST /admin/forms/new":           {{fields: fieldsWith("name", "zz-new"), no: noID}},
-	"GET /admin/forms/{id}":           {{path: "/admin/forms/<form>?page=1"}},
-	"GET /admin/forms/{id}/edit":      {{path: "/admin/forms/<form>/edit"}},
-	"POST /admin/forms/{id}/edit":     {{path: "/admin/forms/<form>/edit", fields: fieldsWith("name", "zz-new")}},
-	"GET /admin/forms/{id}/connect":   {{path: "/admin/forms/<form>/connect"}},
-	"GET /admin/forms/{id}/fields":    {{path: "/admin/forms/<form>/fields"}},
-	"POST /admin/forms/{id}/fields":   {{path: "/admin/forms/<form>/fields", fields: fieldsWith("accept", "list", "row", "1", "name-1", "zz-field", "kind-1", "text", "trap", "zz-trap")}},
-	"GET /admin/forms/{id}/spam":      {{path: "/admin/forms/<form>/spam"}},
-	"POST /admin/forms/{id}/spam":     {{path: "/admin/forms/<form>/spam", fields: fieldsWith("spam_threshold", "4")}},
-	"GET /admin/forms/{id}/after":     {{path: "/admin/forms/<form>/after"}},
-	"POST /admin/forms/{id}/after":    {{path: "/admin/forms/<form>/after", fields: fieldsWith("redirect", "https://zz-new.example")}},
-	"GET /admin/forms/{id}/export":    {{path: "/admin/forms/<form>/export"}},
-	"POST /admin/forms/{id}/delete":   {{path: "/admin/forms/<form>/delete"}},
-	"POST /admin/forms/{id}/read-all": {{path: "/admin/forms/<form>/read-all"}},
+	"GET /admin/forms":                       {{no: noID}},
+	"GET /admin/forms/new":                   {{no: noID}},
+	"POST /admin/forms/new":                  {{fields: fieldsWith("name", "zz-new"), no: noID}},
+	"GET /admin/forms/{id}":                  {{path: "/admin/forms/<form>?page=1"}},
+	"GET /admin/forms/{id}/edit":             {{path: "/admin/forms/<form>/edit"}},
+	"POST /admin/forms/{id}/edit":            {{path: "/admin/forms/<form>/edit", fields: fieldsWith("name", "zz-new")}},
+	"GET /admin/forms/{id}/connect":          {{path: "/admin/forms/<form>/connect"}},
+	"GET /admin/forms/{id}/fields":           {{path: "/admin/forms/<form>/fields"}},
+	"POST /admin/forms/{id}/fields":          {{path: "/admin/forms/<form>/fields", fields: fieldsWith("accept", "list", "row", "1", "name-1", "zz-field", "kind-1", "text", "trap", "zz-trap")}},
+	"GET /admin/forms/{id}/spam":             {{path: "/admin/forms/<form>/spam"}},
+	"POST /admin/forms/{id}/spam":            {{path: "/admin/forms/<form>/spam", fields: fieldsWith("spam_threshold", "4")}},
+	"GET /admin/forms/{id}/after":            {{path: "/admin/forms/<form>/after"}},
+	"GET /admin/forms/{id}/after/new":        {{path: "/admin/forms/<form>/after/new"}},
+	"GET /admin/forms/{id}/after/new/{kind}": {{path: "/admin/forms/<form>/after/new/webhook"}},
+	"POST /admin/forms/{id}/after/new/{kind}": {{path: "/admin/forms/<form>/after/new/webhook", fields: fieldsWith("target", "https://zz-new.example/x")},
+		{path: "/admin/forms/<form>/after/new/webhook", fields: fieldsWith("target", chatAddress, "do", "test"), still: "it sends one, and keeps nothing"}},
+	"GET /admin/forms/{id}/after/{step}": {{path: "/admin/forms/<form2>/after/<step>"}},
+	"POST /admin/forms/{id}/after/{step}": {{path: "/admin/forms/<form2>/after/<step>", fields: fieldsWith("target", "https://zz-new.example/x")},
+		{path: "/admin/forms/<form2>/after/<step>", fields: fieldsWith("target", chatAddress, "do", "test"), still: "it sends one, and keeps nothing"}},
+	"POST /admin/forms/{id}/after/{step}/on":     {{path: "/admin/forms/<form2>/after/<step>/on", fields: fieldsWith("on", "false")}},
+	"POST /admin/forms/{id}/after/{step}/move":   {{path: "/admin/forms/<form2>/after/<step>/move", fields: fieldsWith("do", "down")}},
+	"POST /admin/forms/{id}/after/{step}/remove": {{path: "/admin/forms/<form2>/after/<step>/remove"}},
+	"GET /admin/forms/{id}/export":               {{path: "/admin/forms/<form>/export"}},
+	"POST /admin/forms/{id}/delete":              {{path: "/admin/forms/<form>/delete"}},
+	"POST /admin/forms/{id}/read-all":            {{path: "/admin/forms/<form>/read-all"}},
 	"POST /admin/forms/{id}/submissions/bulk-delete": {{path: "/admin/forms/<form>/submissions/bulk-delete",
 		fields: fieldsWith("ids", "<message>", "ids", "<message2>"), some: true}},
-	"POST /admin/forms/{id}/test-webhook": {{path: "/admin/forms/<form>/test-webhook", still: "it sends one, and keeps nothing"}},
-	"POST /admin/forms/{id}/send-link":    {{path: "/admin/forms/<form>/send-link"}},
+	"POST /admin/forms/{id}/send-link": {{path: "/admin/forms/<form>/send-link"}},
 	"GET /admin/forms/{formID}/submissions/{subID}": {{path: "/admin/forms/<form>/submissions/<message>"},
 		{path: "/admin/forms/<form>/submissions/<held>"}},
 	"POST /admin/submissions/{id}/delete": {{path: "/admin/submissions/<message>/delete"}, {path: "/admin/submissions/<held>/delete"}},
@@ -230,7 +238,7 @@ var theShares = []struct {
 	name string
 	of   *regexp.Regexp
 }{
-	{"forms", regexp.MustCompile(`^/admin/forms(/new|/\{id\}(/edit|/connect|/fields|/spam|/after|/delete|/export|/test-webhook|/send-link)?)?$`)},
+	{"forms", regexp.MustCompile(`^/admin/forms(/new|/\{id\}(/edit|/connect|/fields|/spam|/after(/.*)?|/delete|/export|/send-link)?)?$`)},
 	{"messages", regexp.MustCompile(`^/admin/(forms|submissions|search)\b`)},
 	{"picked ones to delete", regexp.MustCompile(`^/admin/quarantine/(delete$|picked delete )`)},
 	{"picked ones with one of the inbox", regexp.MustCompile(`^/admin/quarantine/picked \w+ <message>`)},
@@ -353,6 +361,11 @@ func twoApart(t *testing.T, both bool, more ...func(w *twins)) *twins {
 			h.joinsAs(h.jon, h.acme, h.ada, service.Admin)
 		}
 		h.addsForm(id, store.Form{ID: mark + "-g", Name: "Contact", WebhookURL: chatAddress, WebhookFormat: "slack"})
+		step := ""
+		h.in(id, func(s *store.Store) { // the first of two, so that it can go down
+			step = value(t, s.DB(), "SELECT id FROM steps WHERE form_id = ?", mark+"-g")
+			ofSteps(t, s, mark+"-g", "page /thanks")
+		})
 		_, invite, err := h.main.CreateInvite(service.Invite{Organization: id, Email: mark + "@people.example", Role: service.Member, By: h.mia.ID, Until: h.now().Add(time.Hour)})
 		if err != nil {
 			t.Fatal(err)
@@ -367,7 +380,7 @@ func twoApart(t *testing.T, both bool, more ...func(w *twins)) *twins {
 		h.tokenNamed(colleague, id, "Colleague "+mark)
 		one := func(query string, args ...any) string { return value(t, h.main.DB(), query, args...) }
 		w.ids[whose] = map[string]string{
-			"form": mark + "-f", "form2": mark + "-g", "message": mark + "-1", "message2": mark + "-2", "held": mark + "-h1", "held2": mark + "-h2", "held3": mark + "-h3",
+			"form": mark + "-f", "form2": mark + "-g", "step": step, "message": mark + "-1", "message2": mark + "-2", "held": mark + "-h1", "held2": mark + "-h2", "held3": mark + "-h3",
 			"rule": h.rules[mark], "waitlist": mark + "-w", "entry": mark + "-w-1", "letter": h.letters[mark], "person": colleague.ID, "invite": invite.ID, "organization": id, "word": mark,
 			"token":      one("SELECT id FROM api_tokens WHERE name = ?", "Asker "+mark),
 			"theirtoken": one("SELECT id FROM api_tokens WHERE name = ?", "Colleague "+mark),

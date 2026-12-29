@@ -2,11 +2,11 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"go/ast"
 	"go/token"
+	"io"
 	"maps"
 	"net"
 	"net/http"
@@ -56,7 +56,7 @@ var webhookWays = map[string]map[string]func(h *hosted, v *visitor, n int, form 
 		},
 	},
 	"AdminHandler": {"the test": func(_ *hosted, v *visitor, _ int, form string) answer {
-		return v.post(v.root+"/admin/forms/"+form+"/test-webhook", nil)
+		return v.lands(v.press(v.opensStep(form, 1), sendATest, nil))
 	}},
 	"BackgroundOptions": {"let in at night": func(h *hosted, _ *visitor, _ int, form string) answer {
 		h.in(h.acme, func(s *store.Store) {
@@ -89,16 +89,12 @@ func TestEveryWebhookOfTheServiceIsGuarded(t *testing.T) { // ORG-AC28, ORG-R17,
 	v := h.as(h.ada, h.acme)
 	logged := ownprocess.LogOf(t)
 
-	type told struct {
-		Success bool
-		Error   string
-	}
 	each, visitor := 0, 0 // ways, and who sends
 	for _, ways := range webhookWays {
 		each += len(ways)
 	}
-	// sendsAll goes every way to one address, and gives what the test of it is told.
-	sendsAll := func(form, address, format string) (test told) {
+	// sendsAll goes every way to one address, and gives what the page says of the test.
+	sendsAll := func(form, address, format string) (says string) {
 		t.Helper()
 		h.addsForm(h.acme, store.Form{ID: form, Name: "Contact", WebhookURL: address, WebhookFormat: format})
 		h.later(time.Minute) // an organization sends so many test messages in a minute
@@ -108,9 +104,11 @@ func TestEveryWebhookOfTheServiceIsGuarded(t *testing.T) { // ORG-AC28, ORG-R17,
 				a := goes(h, v, visitor, form)
 				switch way {
 				case "the test":
-					if err := json.Unmarshal([]byte(a.body), &test); err != nil {
-						t.Fatalf("ORG-AC28 the test of a webhook answers %.200q: %v", a.body, err)
+					says = plainly(a).reads()
+					if notices(a) == "" && reasonAt(a) == "" {
+						t.Errorf("ORG-AC28 %s, %s: the page after the test says nothing of it", address, format)
 					}
+					says = notices(a) + reasonAt(a)
 				case "a message":
 					if a.status != http.StatusFound || !strings.HasSuffix(a.to, "/success") {
 						t.Errorf("ORG-AC28 %s, %s: the visitor is answered %d, to %q, want thanks", address, format, a.status, a.to)
@@ -124,23 +122,29 @@ func TestEveryWebhookOfTheServiceIsGuarded(t *testing.T) { // ORG-AC28, ORG-R17,
 		if got := h.has(h.acme, "submissions", "zz-sent-to-"+form+"."); got != 1 {
 			t.Errorf("ORG-AC28 %s, %s: the message is stored %d times, want once", address, format, got)
 		}
-		return test
+		return says
 	}
 
-	sentences := map[string]bool{}
+	// An address that is inside by itself is refused at its field, and one that leads there when it is
+	// called. Each has one sentence.
+	atTheField, called := map[string]bool{}, map[string]bool{}
 	for i, address := range []string{"http://127.0.0.1/", "http://" + private + "/", "http://inside.example/", "http://" + own + "/f/f1", "http://[::ffff:127.0.0.1]/"} {
 		for _, format := range []string{"generic", "slack", "discord"} {
 			form := fmt.Sprintf("in-%d-%s", i, format)
 			test := sendsAll(form, address, format)
-			if test.Success || test.Error == "" {
-				t.Errorf("ORG-AC28 %s, %s: the test says success %v, %q", address, format, test.Success, test.Error)
+			if strings.Contains(test, cameThrough) || test == "" {
+				t.Errorf("ORG-AC28 %s, %s: the test says %q", address, format, test)
 			}
-			sentences[test.Error] = true
+			sentences := atTheField
+			if strings.Contains(address, "inside.example") {
+				sentences = called
+			}
+			sentences[test] = true
 			// They go out after the answer, and the sender gives each its line.
 			line := "webhook of form " + form + ": "
-			if err := support.Until(fmt.Sprint(each, " refusals of ", form), func() (bool, string, error) {
+			if err := support.Until(fmt.Sprint(each-1, " refusals of ", form), func() (bool, string, error) {
 				refused, reached := strings.Count(logged.String(), line), n.Reached()
-				return refused >= each || len(reached) > 0, fmt.Sprintf("%d, and connections to %q", refused, reached), nil
+				return refused >= each-1 || len(reached) > 0, fmt.Sprintf("%d, and connections to %q", refused, reached), nil
 			}); err != nil {
 				t.Fatalf("ORG-AC28 %s, %s: %v", address, format, err)
 			}
@@ -156,14 +160,14 @@ func TestEveryWebhookOfTheServiceIsGuarded(t *testing.T) { // ORG-AC28, ORG-R17,
 	}
 
 	// A closed port of a public address is told in the same words.
-	sentences[sendsAll("closed", "http://hook.example:81/", "generic").Error] = true
-	if len(sentences) != 1 {
-		t.Errorf("ORG-AC28 the test of a webhook has more than one sentence: %q", slices.Collect(maps.Keys(sentences)))
+	called[sendsAll("closed", "http://hook.example:81/", "generic")] = true
+	if len(called) != 1 || len(atTheField) != 1 {
+		t.Errorf("ORG-AC28 the test of a webhook has more than one sentence: %q, and at its field %q", slices.Collect(maps.Keys(called)), slices.Collect(maps.Keys(atTheField)))
 	}
 
 	for _, format := range []string{"generic", "slack", "discord"} {
-		if test := sendsAll("out-"+format, "http://hook.example/", format); !test.Success {
-			t.Errorf("ORG-AC28 a public address, %s: the test says %q", format, test.Error)
+		if test := sendsAll("out-"+format, "http://hook.example/", format); !strings.Contains(test, cameThrough) {
+			t.Errorf("ORG-AC28 a public address, %s: the test says %q", format, test)
 		}
 	}
 	want := 3 * each
@@ -521,18 +525,15 @@ func TestTheServiceThatIsStartedSendsNothingInside(t *testing.T) { // ORG-AC28
 		if a := sends(site, "/f/"+format, i, url.Values{"message": {"Hello zz-" + format}}); a.status != http.StatusOK {
 			t.Errorf("ORG-AC28 %s: the visitor is answered %d, %v", format, a.status, a.err)
 		}
-		resp, err := owner.client.Post(site+rootOf(o.acme)+"/admin/forms/"+format+"/test-webhook", "application/x-www-form-urlencoded", nil)
+		kind := strings.Replace(format, "generic", "webhook", 1)
+		resp, err := owner.client.PostForm(site+rootOf(o.acme)+"/admin/forms/"+format+"/after/new/"+kind, url.Values{"target": {home}, "do": {"test"}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		var told struct {
-			Success bool
-			Error   string
-		}
-		err = json.NewDecoder(resp.Body).Decode(&told)
+		page, err := io.ReadAll(resp.Body)
 		resp.Body.Close()
-		if err != nil || told.Success || told.Error == "" {
-			t.Errorf("ORG-AC28 %s: the test says success %v, %q, %v", format, told.Success, told.Error, err)
+		if err != nil || resp.StatusCode != http.StatusOK || !strings.Contains(string(page), `aria-invalid="true"`) || strings.Contains(string(page), cameThrough) {
+			t.Errorf("ORG-AC28 %s: the test is answered %d, %v, and not at the field: %.300q", format, resp.StatusCode, err, page)
 		}
 	}
 	p.stops(t, site, syscall.SIGTERM)
@@ -540,8 +541,8 @@ func TestTheServiceThatIsStartedSendsNothingInside(t *testing.T) { // ORG-AC28
 	if n := came.Load(); n != 0 {
 		t.Errorf("ORG-AC28 %d connections came to a server on this computer, want none", n)
 	}
-	if said := p.logged(); strings.Count(said, "not a public") != 6 {
-		t.Errorf("ORG-AC28 the log does not say 6 times that the address is not a public one:\n%s", said)
+	if said := p.logged(); strings.Count(said, "not a public") < 3 { // of each message; what is refused at a field may say nothing
+		t.Errorf("ORG-AC28 the log does not say 3 times that the address is not a public one:\n%s", said)
 	}
 	if messages := messagesIn(t, p.data("orgs", o.acme+".db")); !slices.ContainsFunc(messages, func(m string) bool { return strings.Contains(m, "zz-slack") }) {
 		t.Errorf("ORG-AC28 the messages that are stored are %q", messages)

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/store"
@@ -410,11 +411,14 @@ func TestSettingsThatCantBeSavedKeepWhatWasTyped(t *testing.T) { // GRD-AC26
 			sent := typed()
 			sent.Set("spam_threshold", "4")
 			sent.Set(tt.field, tt.value)
-			at := "/admin/forms/f1/edit"
+			at := ""
 			for section, has := range inSections("f1", sent) {
 				if has.Has(tt.field) {
 					at, sent = section, has
 				}
+			}
+			if at == "" {
+				return // it is typed on the page of a step: form_steps_typed_test.go
 			}
 			a := admin(t, r).post(at, sent)
 			if a.to != "" {
@@ -469,6 +473,16 @@ func TestSettingsSavedUnchangedStayTheSame(t *testing.T) { // GRD-AC26 (owner, 2
 					t.Errorf("GRD-AC26 %s opened and saved, the form is\n%+v\nwas\n%+v", one.name, after, before)
 				}
 			}
+			steps := flow(t, s, "f1")
+			for n, one := range listOf(v.theList("f1")) { // and each of its steps
+				page := v.opensStep("f1", n+1)
+				if done := v.lands(v.press(page, saveAction, nil)); !strings.Contains(notices(done), "Saved.") || flow(t, s, "f1") != steps {
+					t.Errorf("GRD-AC26 %q opened and saved, the steps are %q, were %q", one.title, flow(t, s, "f1"), steps)
+				}
+			}
+			if n := len(listOf(v.theList("f1"))); (n == 0) != (steps == "") {
+				t.Errorf("GRD-AC26 the list shows %d steps of %q", n, steps)
+			}
 		})
 	}
 }
@@ -493,8 +507,7 @@ func TestSavedSettingsAreSaidOnce(t *testing.T) { // GRD-AC26, form.settings, sa
 			t.Errorf("GRD-AC26 %s still says \"Saved.\" when it is opened again", a.to)
 		}
 	}
-	want := store.Form{ID: "f1", Name: sent.Get("name"), EmailTo: sent.Get("email_to"), Redirect: sent.Get("redirect"),
-		WebhookURL: sent.Get("webhook_url"), WebhookFormat: "discord", SpamThreshold: 4, Trap: "_honeypot"}
+	want := store.Form{ID: "f1", Name: sent.Get("name"), EmailTo: sent.Get("email_to"), SpamThreshold: 4, Trap: "_honeypot"}
 	f := onlyForm(t, s)
 	want.CreatedAt = f.CreatedAt
 	if f != want {
@@ -622,11 +635,13 @@ func TestAFormThatIsGoneSaysSo(t *testing.T) { // GRD-AC26
 	for _, id := range []string{made.quiet, "never-was", "%3Cb%3Ex%3C%2Fb%3E"} {
 		at := "/admin/forms/" + id
 		for what, a := range map[string]answer{
-			"opened":                 v.get(at + "/edit"),
-			"saved":                  v.post(at+"/edit", typed()),
-			"saved, with a mistake":  v.post(at+"/edit", noName),
-			"deleted":                v.post(at+"/delete", nil),
-			"its chat address tried": v.send(asBrowser("POST", at+"/test-webhook")),
+			"opened":                v.get(at + "/edit"),
+			"saved":                 v.post(at+"/edit", typed()),
+			"saved, with a mistake": v.post(at+"/edit", noName),
+			"deleted":               v.post(at+"/delete", nil),
+			"its steps":             v.get(at + "/after"),
+			"a step added":          v.post(at+"/after/new/webhook", url.Values{"target": {"https://hooks.example/x"}}),
+			"a new step tried":      v.post(at+"/after/new/webhook", url.Values{"target": {"https://hooks.example/x"}, "do": {"test"}}),
 		} {
 			inTheLook(t, id+" "+what, a, 404, "Page not found")
 		}
@@ -661,14 +676,14 @@ func (c *chat) Send(_ store.Form, sub store.Submission) error {
 	return c.err
 }
 
-func TestAChatAddressIsTriedWithoutAScript(t *testing.T) { // GRD-R13, GRD-AC26
+func TestAChatAddressIsTriedWithoutAScript(t *testing.T) { // GRD-R13, GRD-AC26, ACT-R3
 	t.Parallel()
 	for name, tt := range map[string]struct {
 		err  error
-		says string
+		says []string
 	}{
-		"it works":  {nil, "Delivered."},
-		"it is off": {errors.New("webhook returned status 410 <gone>"), "Failed: webhook returned status 410 <gone>"},
+		"it works":  {nil, []string{cameThrough}},
+		"it is off": {errors.New("webhook returned status 410 <gone>"), []string{notArrived, "410"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -678,22 +693,20 @@ func TestAChatAddressIsTriedWithoutAScript(t *testing.T) { // GRD-R13, GRD-AC26
 				t.Fatal(err)
 			}
 			v := admin(t, r)
-			page := must(t, v.get("/admin/forms/f1/after"), 200)
-			const try = "/admin/forms/f1/test-webhook"
-			filled(t, page, try) // the page has a form for it, which needs no script
-
-			a := v.send(asBrowser("POST", try))
-			if a.to != "" {
-				a = must(t, v.get(a.to), 200)
-			}
-			if !strings.Contains(a.words, tt.says) || !strings.Contains(a.body, "</html>") {
-				t.Errorf("GRD-R13 the page does not say %q: %d %.300q", tt.says, a.status, a.words)
+			a := v.triesStep("f1", 1)
+			for _, says := range tt.says {
+				if !strings.Contains(notices(a), says) || !strings.Contains(a.body, "</html>") {
+					t.Errorf("GRD-R13 the page does not say %q: %d %.300q", says, a.status, notices(a))
+				}
 			}
 			if len(service.sent) != 1 {
-				t.Errorf("GRD-R13 %d messages were sent to try it, want 1", len(service.sent))
+				t.Fatalf("GRD-R13 %d messages were sent to try it, want 1", len(service.sent))
 			}
-			if again := must(t, v.get("/admin/forms/f1/after"), 200); strings.Contains(again.words, tt.says) || len(service.sent) != 1 {
-				t.Errorf("GRD-R13 opened again, the settings still say how it went, or it was sent again (%d)", len(service.sent))
+			if at := service.sent[0].CreatedAt; time.Since(at) > time.Minute || time.Until(at) > time.Second {
+				t.Errorf("GRD-AC26 the test message says it came at %v, want the time of the test", at)
+			}
+			if again := v.opensStep("f1", 1); notices(again) != "" || len(service.sent) != 1 {
+				t.Errorf("GRD-R13 opened again, the step still says how it went, or it was sent again (%d)", len(service.sent))
 			}
 			if n, err := s.CountAllSubmissions(access.AllForms()); err != nil || n != 0 {
 				t.Errorf("GRD-R13 trying it left %d messages in the inbox (%v)", n, err)
