@@ -95,11 +95,12 @@ func requireSignIn(s auth.SessionStore, root string, base handler.Base) func(htt
 // below it.
 // first are what every request passes before anything is read of it.
 func newRouter(healthy healthCheck, templates map[string]*template.Template, root string, first ...func(http.Handler) http.Handler) *chi.Mux {
-	return newRouterFor(nil, healthy, templates, root, first...)
+	return newRouterFor(nil, healthy, templates, root, false, first...)
 }
 
-// newRouterFor is newRouter for the program's work, which says how a panic is logged.
-func newRouterFor(work *underway.Work, healthy healthCheck, templates map[string]*template.Template, root string, first ...func(http.Handler) http.Handler) *chi.Mux {
+// newRouterFor is newRouter for the program's work, which says how a panic is logged, and for
+// the hosted service (handler.Addressed).
+func newRouterFor(work *underway.Work, healthy healthCheck, templates map[string]*template.Template, root string, service bool, first ...func(http.Handler) http.Handler) *chi.Mux {
 	r := chi.NewRouter()
 
 	assetVer := assetVersion()
@@ -110,6 +111,7 @@ func newRouterFor(work *underway.Work, healthy healthCheck, templates map[string
 	// Recovery middleware — must be first so it wraps all other middleware
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w = handler.Addressed(w, r.URL.EscapedPath(), service) // whatever answers from here on knows whose address it is
 			defer func() {
 				rec := recover()
 				if rec == nil {
@@ -196,7 +198,8 @@ func newRouterFor(work *underway.Work, healthy healthCheck, templates map[string
 	})
 
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
-		render(w, r, "404.html", http.StatusNotFound, "Page not found")
+		// An address nobody knows is a visitor's, wherever it stands.
+		render(handler.AtVisitors(w), r, "404.html", http.StatusNotFound, "Page not found")
 	})
 
 	return r

@@ -158,20 +158,6 @@ func (p VisitorPages) page(w http.ResponseWriter, status int, icon, title, text 
 	p.show(w, visitorPage{Status: status, Icon: icon, Title: title, Text: text})
 }
 
-// unmade answers a visitor whose page can't be made. Not with 500.html, whose tab has our name
-// whatever the switch says: the same words on the page for visitors, which like it no website
-// may frame.
-func (p VisitorPages) unmade(w http.ResponseWriter, err error) {
-	log.Printf("visitor page: %v", err)
-	const title, text = "Something went wrong", "Try again in a moment."
-	err = WritePage(w, p.Templates["form_gone.html"], "form_gone.html", http.StatusInternalServerError,
-		map[string]any{"AssetVer": p.AssetVer, "Icon": "warning", "Title": title, "Text": text})
-	if err != nil {
-		log.Printf("visitor page: %v", err)
-		http.Error(w, title, http.StatusInternalServerError)
-	}
-}
-
 // show sends it, or its words as plain text when it can't be made.
 func (p VisitorPages) show(w http.ResponseWriter, v visitorPage) {
 	err := writeVisitorPage(w, p.Templates, "form_gone.html", v.Status,

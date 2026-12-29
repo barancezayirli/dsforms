@@ -264,6 +264,7 @@ func (h *LeaveHandler) show(w http.ResponseWriter, id string, status int, page L
 		page.From = from
 	}
 	if err := WritePage(w, h.Pages.Templates["leave.html"], "leave.html", status, page); err != nil {
-		h.Pages.unmade(w, err)
+		log.Printf("visitor page: %v", err)
+		ErrorPage(w, h.Pages.Templates, "500.html", http.StatusInternalServerError, "Something went wrong", h.Pages.AssetVer, "")
 	}
 }

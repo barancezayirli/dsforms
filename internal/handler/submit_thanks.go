@@ -88,7 +88,8 @@ func (p VisitorPages) thanks(w http.ResponseWriter, status int, page thanksPage)
 	page.AssetVer, page.MadeWith = p.AssetVer, p.named()
 	w.Header().Set("Cache-Control", "no-store")
 	if err := writeVisitorPage(w, p.Templates, "thanks.html", status, page); err != nil {
-		p.unmade(w, err)
+		log.Printf("visitor page: %v", err)
+		ErrorPage(w, p.Templates, "500.html", http.StatusInternalServerError, "Something went wrong", p.AssetVer, "")
 	}
 }
 
