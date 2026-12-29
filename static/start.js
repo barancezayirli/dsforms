@@ -223,6 +223,8 @@
     zone.classList.add('dropzone-live');
     chosen();
     input.addEventListener('change', chosen);
+    // After Back the browser has the choice as it was left, only once the page shows.
+    window.addEventListener('pageshow', chosen);
     // What else is chosen on the form can put the zone away, and bring it back.
     // Held back here, with the reason already at the zone: the browser's own refusal would
     // move to the field and open a bubble over it.
