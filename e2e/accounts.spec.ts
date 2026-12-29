@@ -1,11 +1,12 @@
 import type { Page } from '@playwright/test';
 import { appThatAsks } from './support/asks.ts';
-import { expect, navigations, notAsked, ofAccounts, passphrase, test as ofTheService } from './support/hosted.ts';
+import { expect, navigations, ofAccounts, passphrase, test as ofTheService } from './support/hosted.ts';
 import { keptMail, silentMail, type KeptMail } from './support/mailserver.ts';
 import { button, field, heading, main, notices } from './support/parts.ts';
 import { acceptsTheTerms, asksForAnotherEmail, chosen, invites, linkTo, sendsTheSignUp, sentAsItIs, signsUp, untilTooMany } from './support/people.ts';
-import { canBeWrong, wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
+import { wordsOn } from './support/program.ts';
 import { tabInto, tabTo } from './support/read.ts';
+import { notComeTo } from './support/seen.ts';
 import { signsIn } from './support/signin.ts';
 import { looksRight } from './support/state.ts';
 
@@ -265,6 +266,7 @@ const unseen: Record<string, string> = {
   // Why the email of a message was left out, as it is noted with its step.
   ...Object.fromEntries(['The address has not said yes', 'The address said no to these emails', 'The plan has no emails', 'The emails of the month are used up']
     .map((words) => [words, 'the note of a step, and no page has its words: TestWhyAnEmailIsLeftOut brings each about'])),
+  'The plan has no freebie': 'as the ones before: TestAFreebieThatThePlanDoesNotHaveIsSaid',
 };
 
 // An install shows none of this, so its lists leave it out (pages.spec.ts, no-script.spec.ts): this comes to all of it.
@@ -492,20 +494,7 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
   expect(buttons.filter((b) => b.narrower), 'buttons that are not as wide as the text of their card').toEqual([]);
   expect(new Set(buttons.map((b) => b.below)).size, `one gap above the button of every state: ${JSON.stringify(buttons)}`).toBe(1);
 
-  const [opened, sent] = ['GET', 'POST'].map((method) => asked.filter((a) => a.method === method).map((a) => a.path));
-  expect(notAsked(ofAccounts.pages, opened!), 'pages that nobody opened').toEqual([]);
-  expect(notAsked(ofAccounts.posts, sent!), 'forms that nobody sent').toEqual([]);
-
-  const saysAll = (file: string, words: string[], wrong: string[]) => {
-    expect(words.filter((w) => !(seen[file] ?? '').includes(w)), `words of templates/${file} that were not seen`).toEqual([]);
-    expect(wrong.filter((name) => !(seen[file] ?? '').includes(`${name}-error`)), `fields of templates/${file} that were never wrong`).toEqual([]);
-  };
-  for (const file of ofAccounts.templates.filter((f) => f !== 'icons_hosted.html')) saysAll(file, wordsOf(file), canBeWrong(file));
-  for (const [file, { says, wrong = [] }] of Object.entries(ofAccounts.partsOf)) saysAll(file, says, wrong);
-  const everything = Object.values(seen).join(' ');
-  const sentences = wordsOfTheService(ofAccounts.sentences);
-  expect(sentences.filter((words) => !everything.includes(words) && !(words in unseen)), 'sentences of internal/hosted that were not seen').toEqual([]);
-  expect(Object.keys(unseen).filter((words) => !sentences.includes(words)), 'on the list of what is not seen, and said nowhere').toEqual([]);
+  expect(notComeTo(ofAccounts, { asked, seen, unseen })).toEqual([]);
 });
 
 ofTheService.describe('with a mail server that says nothing', () => {

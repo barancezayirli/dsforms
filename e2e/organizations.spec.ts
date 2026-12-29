@@ -2,15 +2,16 @@ import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { pixels, tooPale } from './support/drawn.ts';
-import { expect, navigations, notAsked, ofOrganizations, passphrase, test as ofTheService, type Holds, type Hosted } from './support/hosted.ts';
+import { expect, navigations, ofOrganizations, passphrase, test as ofTheService, type Holds, type Hosted } from './support/hosted.ts';
 import { expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, narrow, phone, pushedSideways, stickOut, tablet, wide } from './support/expect.ts';
 import { keptMail, type KeptMail } from './support/mailserver.ts';
 import { menuButton } from './support/menu.ts';
 import { withoutMarks } from './support/naming.ts';
 import { button, field, heading, main, rowOf, rows, says, switcher } from './support/parts.ts';
 import { acceptsTheTerms, chosen, invites, linkTo, saysYes, sentAsItIs } from './support/people.ts';
-import { wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
+import { wordsOn } from './support/program.ts';
 import { focused, tabInto } from './support/read.ts';
+import { notComeTo } from './support/seen.ts';
 import { tooOften } from './support/service-pages.ts';
 import { signsIn } from './support/signin.ts';
 
@@ -832,7 +833,7 @@ const unseen: Record<string, string> = Object.fromEntries(Object.entries({
     'address could not be taken off', 'yet. Change it on each form.',
   ],
   'an invite of days ago, for which the clock would have to be another': ['days ago'],
-  'an invite to an address that a member has had since': ['You are in', 'already', 'Go to Home'],
+  'an invite to an address that a member has had since': ['You are in', 'Go to Home'],
   'said where something is paid, for which Stripe has to answer: TestAPaidPlanIsCancelledFirst': ['Open payment'],
   'no sentence, but the tab of an error page': ['Page not found'],
 }).flatMap(([why, all]) => all.map((words) => [words, why])));
@@ -954,8 +955,9 @@ test.describe('the whole way through', () => {
     await page.goto(await linkTo(mail, hosted, 'eve@example.com', 3));
     await look(page, 'First, choose a password.');
     await sentAsItIs(page);
-    await field(page, 'Password').fill(chosen);
+    await field(page, 'Password').fill('short');
     await button(page, 'Create account and join').click();
+    await look(page, 'Too short. Use at least 12 characters.');
     await look(page, 'Accept the terms to go on.');
     await field(page, 'Password').fill(chosen);
     await acceptsTheTerms(page);
@@ -1069,19 +1071,7 @@ test.describe('the whole way through', () => {
     await main(owner).getByRole('link', { name: 'Delete organization', exact: true }).click();
     await look(owner, 'Delete everything');
 
-    const paths = (method: string) => [...asked, ...others].filter((a) => a.method === method).map((a) => a.path);
-    expect(notAsked(ofOrganizations.pages, paths('GET')), 'pages that nobody opened').toEqual([]);
-    expect(notAsked(ofOrganizations.posts, paths('POST')), 'forms that nobody sent').toEqual([]);
-    expect(ofOrganizations.templates.length, 'the templates of these pages are on the list in support/hosted.ts').toBeGreaterThan(0);
-    const words = [
-      ...ofOrganizations.templates.map((file) => [`templates/${file}`, wordsOf(file)] as const),
-      ...Object.entries(ofOrganizations.partsOf).map(([file, { says }]) => [`templates/${file}`, says] as const),
-      ['internal/hosted', wordsOfTheService(ofOrganizations.sentences)] as const,
-    ];
-    for (const [file, all] of words) expect.soft(all.filter((words) => !seen.includes(words) && !(words in unseen)), `words of ${file} that were not seen`).toEqual([]);
-    const known = words.flatMap(([, all]) => all);
-    expect.soft(Object.keys(unseen).filter((words) => !known.includes(words)), 'on the list of what is not seen, and said nowhere').toEqual([]);
-    expect.soft(Object.keys(unseen).filter((words) => !/^(already|You are in)$/.test(words) && seen.includes(words)), 'on the list of what is not seen, and seen').toEqual([]);
+    expect(notComeTo(ofOrganizations, { asked: [...asked, ...others], seen, unseen })).toEqual([]);
   });
 });
 

@@ -5,6 +5,7 @@ import { look } from './support/look.ts';
 import { keptMail } from './support/mailserver.ts';
 import { withoutMarks } from './support/naming.ts';
 import { canBeWrong, ofWhoeverRunsIt, questionsOfTheService, speaksOf, titlesOfTheService, wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
+import { notSeen, unseenOf } from './support/seen.ts';
 import { ofTheService, world, type ServiceState } from './support/service-pages.ts';
 import { startStripe, type AtStripe } from './support/stripe.ts';
 import { expect, test } from './support/test.ts';
@@ -84,9 +85,8 @@ test.describe('ORG-AC33: every page of the hosted service, with names and emails
       expect.soft(wrong).toEqual([]);
 
       const { words, wrong: fields } = hasOf(file);
-      expect.soft(words.filter((one) => !seen.includes(one) && !(one in unseen)), `words of templates/${file} that no state on the list shows: add the state to support/service-pages.ts`).toEqual([]);
+      expect.soft(notSeen([{ of: `templates/${file}`, words, seen }], unseenOf(unseen, words)), 'a word that no state on the list shows: add the state to support/service-pages.ts').toEqual([]);
       expect.soft(fields.filter((name) => !seen.includes(`${name}-error`)), 'fields that can be wrong, and are in no state on the list').toEqual([]);
-      expect.soft(Object.keys(unseen).filter((one) => words.includes(one) && seen.includes(one)), 'on the list of what is not seen, and seen').toEqual([]);
       expect.soft(notAsked(Object.keys(answers).filter((route) => answers[route]![0] === file), opened), 'addresses that no state on the list comes to').toEqual([]);
       if (file === 'account_state.html') seenTitles(seen, 'account_state.html');
       if (file === 'account_state.html') expect.soft(ofDeleting.after.filter((one) => !seen.includes(one)), 'words of the page after an account is deleted').toEqual([]);
@@ -114,6 +114,8 @@ test.describe('ORG-AC33: every page of the hosted service, with names and emails
     expect(Object.keys(answers).sort(), 'where each leads').toEqual([...onlyOnTheService.pages].sort());
     const there = [...onlyOnTheService.templates.filter((file) => file !== 'icons_hosted.html'), ...Object.keys(onlyOnTheService.partsOf), ...emptyForAMember.map((e) => e.template)];
     expect([...new Set(there)].filter((file) => !templates.includes(file)), 'templates without a state on the list').toEqual([]);
+    const said = templates.flatMap((file) => hasOf(file).words);
+    expect(Object.keys(unseen).filter((one) => !said.includes(one)), 'on the list of what is not seen, and said nowhere').toEqual([]);
     const names = ofTheService.map((s) => s.name);
     expect(names, 'each state has a name of its own').toEqual([...new Set(names)]);
   });

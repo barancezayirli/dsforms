@@ -5,6 +5,7 @@ import { openState } from './support/open.ts';
 import { everything, pages, templates, type State } from './support/pages.ts';
 import { canBeWrong, ofTheServiceAlone, registered, speaksOf, templateFiles, wordsOf, wordsOn } from './support/program.ts';
 import { seed } from './support/seed.ts';
+import { notSeen, unseenOf } from './support/seen.ts';
 import { expect, test, type Allows, type Apps, type Own } from './support/test.ts';
 
 // That support/pages.ts has every page, and each in every state it can be in (GRD-R11). every-page.spec.ts goes over it.
@@ -46,12 +47,17 @@ const unseen: Record<string, string> = {
   "Its address can't be shown right now.": 'as the one before, where the main database can\'t be asked; TestAnAddressThatCanNotBeLookedUpIsNotGuessed',
 };
 
+/** What a template says on an install: its words, but for those that only the hosted service has. */
+const saysHere = (file: string) => wordsOf(file).filter((one) => !onlyOnTheService.partsOf[file]?.says.includes(one) && !emptyForAMember.some((e) => e.template === file && e.says.includes(one)));
+
 test('GRD-R11: every template is on the list, or is a part of others', () => {
   const listed = new Set([...Object.values(templates), ...everything.map((s) => s.template), ...Object.keys(shared), ...onlyOnTheService.templates]);
   expect(templateFiles.filter((file) => !listed.has(file)), 'a template that no page of the list shows').toEqual([]);
   const names = everything.map((s) => s.name);
   expect(names, 'each state has a name of its own').toEqual([...new Set(names)]);
   expect(Object.values(shared).flat().filter((name) => !names.includes(name))).toEqual([]);
+  const said = templateFiles.filter((file) => !onlyOnTheService.templates.includes(file)).flatMap(saysHere);
+  expect(Object.keys(unseen).filter((one) => !said.includes(one)), 'on the list of what is not seen, and said nowhere').toEqual([]);
 });
 
 /** How many states one test opens: some start an app of their own, and each test has the same time. */
@@ -89,10 +95,9 @@ test.describe('GRD-R11: every state a template can be in is on the list', () => 
         await reads(parts.length - 1, { browser, emptyApp, app, seeded, full, startOwn, allowStatus });
         expect(Object.keys(read), `this one judges what the tests before it read, so run them all: -g ${file}`).toHaveLength(parts.length);
         const seen = read.join('');
-        const there = onlyOnTheService.partsOf[file];
-        const missing = wordsOf(file).filter((words) => !seen.includes(words) && !(words in unseen) && !there?.says.includes(words) && !emptyForAMember.some((e) => e.template === file && e.says.includes(words)));
+        const [there, words] = [onlyOnTheService.partsOf[file], saysHere(file)];
         expect.soft(speaksOf(ofTheServiceAlone, seen), 'ORG-AC29, PAY-AC42: an install names no organization, member, plan, upgrade or invite, and no price, payment or Stripe').toEqual([]);
-        expect(missing, `words of templates/${file} that no state on the list shows: add the state to support/pages.ts`).toEqual([]);
+        expect(notSeen([{ of: `templates/${file}`, words, seen }], unseenOf(unseen, words)), 'a word that no state on the list shows: add the state to support/pages.ts').toEqual([]);
         const wrong = canBeWrong(file).filter((name) => !seen.includes(`${name}-error`) && !there?.wrong?.includes(name));
         expect(wrong, 'fields that can be wrong, and are in no state on the list').toEqual([]);
       });

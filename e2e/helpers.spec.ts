@@ -2,9 +2,11 @@ import { contrast, tooPale } from './support/drawn.ts';
 import { brokenWords, expectAccessible, expectFitForAFinger, expectNoSidewaysScroll } from './support/expect.ts';
 import { byKeyboard, notInOrderOfThePage } from './support/keyboard.ts';
 import { noApp } from './support/harness.ts';
-import { addressesIn, ofTheServiceAlone, ofWhoeverRunsIt, quotedOn, speaksOf } from './support/program.ts';
+import { ofExtras, ofPaying, ofThePlan } from './support/hosted.ts';
+import { addressesIn, ofTheServiceAlone, ofWhoeverRunsIt, quotedOn, speaksOf, wordsOf, wordsOfTheService } from './support/program.ts';
 import { notSaid, unknownFields } from './support/said.ts';
 import { seed } from './support/seed.ts';
+import { notComeTo, notSeen } from './support/seen.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
 
@@ -311,4 +313,65 @@ test.describe('quotedOn', () => {
   ] as const) {
     test(`GRD-R11: ${what}: only the word of a lookup and the layout of a date are left out`, () => expect(quotedOn(line)).toEqual(words));
   }
+});
+
+test.describe('notSeen', () => {
+  const page = { of: 'a page', words: ['Your plan', 'It has ended.'], seen: 'Your plan goes on.' };
+  for (const [what, unseen, found] of [
+    ['a word that was not seen, and is not on the list', {}, ['a page: "It has ended." was not seen']],
+    ['one that is on the list', { 'It has ended.': 'why' }, []],
+    ['one on the list that was seen', { 'It has ended.': 'why', 'Your plan': 'why' }, ['on the list of what is not seen: "Your plan" was seen']],
+    ['one on the list that nobody has any more', { 'It has ended.': 'why', 'It is over.': 'why' }, ['on the list of what is not seen: "It is over." is said nowhere']],
+    ['one on the list that was seen and that nobody has', { 'It has ended.': 'why', 'goes on': 'why' }, ['on the list of what is not seen: "goes on" is said nowhere']],
+  ] as const) {
+    test(`GRD-R11: ${what}: ${found.length ? 'named' : 'nothing is wrong'}`, () => expect(notSeen([page], unseen)).toEqual(found));
+  }
+
+  test('GRD-R11: what one page has and another was read on is not seen, and can be on the list', () => {
+    const both = [page, { of: 'another page', words: ['It has ended.'], seen: 'It has ended.' }];
+    expect(notSeen(both, {})).toEqual(['a page: "It has ended." was not seen']);
+    expect(notSeen(both, { 'It has ended.': 'why' })).toEqual([]);
+  });
+});
+
+test.describe('notComeTo', () => {
+  // All that this part has, as a spec would have come to it.
+  const asked = [...ofPaying.pages.map((path) => ({ method: 'GET', path })), ...ofPaying.posts.map((path) => ({ method: 'POST', path }))];
+  const says = [...ofPaying.templates.flatMap(wordsOf), ...Object.values(ofPaying.partsOf).flatMap((part) => part.says), ...wordsOfTheService(ofPaying.sentences)];
+  const all = { asked, seen: says.join(' ') };
+
+  test('GRD-R11: a spec that came to all of its part has nothing left', () => expect(notComeTo(ofPaying, all)).toEqual([]));
+
+  test('GRD-R11: a page that nobody opened, a form that nobody sent and a word that nobody read are named', () => {
+    const [page, form] = [ofPaying.pages[0]!, ofPaying.posts[0]!];
+    expect(notComeTo(ofPaying, { ...all, asked: asked.filter((one) => one.path !== page) })).toEqual([`${page}: nobody opened it`]);
+    expect(notComeTo(ofPaying, { ...all, asked: asked.filter((one) => one.method !== 'POST') })).toEqual([`${form}: nobody sent a form there`]);
+    expect(notComeTo(ofPaying, { ...all, seen: all.seen.replaceAll('See plans', '') })).toEqual(['templates/plan.html: "See plans" was not seen']);
+  });
+
+  test('GRD-R11: a field that can be wrong and never was is named', () => {
+    const part = { ...ofPaying, partsOf: { 'plan.html': { says: ['See plans'], wrong: ['name'] } } };
+    expect(notComeTo(part, all)).toEqual(['templates/plan.html: the field "name" was never wrong']);
+    expect(notComeTo(part, { ...all, seen: `${all.seen} name-error` })).toEqual([]);
+  });
+
+  test('GRD-R11: what is read by its template counts for that one, and a sentence of the code wherever it was read', () => {
+    const [chosen, paid] = ofPaying.templates as [string, string];
+    const apart = { [chosen]: wordsOf(chosen).join(' '), [paid]: wordsOf(paid).join(' '), 'plan.html': ofPaying.partsOf['plan.html']!.says.join(' '), other: wordsOfTheService(ofPaying.sentences).join(' ') };
+    expect(notComeTo(ofPaying, { asked, seen: apart })).toEqual([]);
+    const elsewhere = { ...apart, 'plan.html': '', other: all.seen };
+    expect(notComeTo(ofPaying, { asked, seen: elsewhere })).toEqual(ofPaying.partsOf['plan.html']!.says.map((one) => `templates/plan.html: "${one}" was not seen`));
+  });
+
+  test('GRD-R11: what a part with a spec of its own says in a template of this one is left to that spec', () => {
+    const [extras] = ofExtras.partsOf['plan.html']!.says;
+    const besides = (parts: (typeof ofExtras)[]) => notComeTo(ofThePlan, { asked: [], seen: '', besides: parts }).filter((one) => one === `templates/plan.html: "${extras}" was not seen`);
+    expect(besides([])).toHaveLength(1);
+    expect(besides([ofExtras])).toEqual([]);
+  });
+
+  test('GRD-R11: a template in which the search finds no word is named', () => {
+    expect(notComeTo({ ...ofPaying, templates: [...ofPaying.templates, 'icons.html'] }, all)).toEqual(['templates/icons.html: 0 words were found in it']);
+    expect(notComeTo({ ...ofPaying, templates: [...ofPaying.templates, 'icons_hosted.html'] }, all)).toEqual([]);
+  });
 });
