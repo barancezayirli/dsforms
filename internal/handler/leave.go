@@ -259,7 +259,8 @@ func (h *LeaveHandler) show(w http.ResponseWriter, id string, status int, page L
 		page.From = from
 	}
 	if err := WritePage(w, h.Pages.Templates["leave.html"], "leave.html", status, page); err != nil {
+		// Not 500.html, which leads to the admin.
 		log.Printf("visitor page: %v", err)
-		ErrorPage(w, h.Pages.Templates, "500.html", http.StatusInternalServerError, "Something went wrong", h.Pages.AssetVer, "")
+		h.say(w, http.StatusInternalServerError, "Something went wrong", "Try again in a moment.")
 	}
 }
