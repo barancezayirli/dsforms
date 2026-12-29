@@ -261,8 +261,10 @@ func TestAConfirmationOfAStepGoesLaterWithNobodyThere(t *testing.T) { // ACT-AC2
 	f.settled()
 	f.hasOn("ACT-AC21 after the second", "w1", "3 "+lena+" Lena", "4 next@example.org Lena")
 	f.reads("ACT-AC21 after the second", id, 1, 1, numberOn(3))
-	if n := len(lettersTo(box, lena)); n != 1 {
-		t.Errorf("ACT-AC21 she has %d confirmations, want one", n)
+	if all := lettersTo(box, lena); len(all) != 1 {
+		t.Errorf("ACT-AC21 she has %d confirmations, want one", len(all))
+	} else {
+		all[0].Open(t).WayOut(t, f.site) // also of one that went with nobody at a page
 	}
 }
 

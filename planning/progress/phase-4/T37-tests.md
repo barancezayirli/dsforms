@@ -58,5 +58,18 @@ stands: the later try, "Try again" and the next start after a stop or a kill put
 line. A new message adds whom the owner removed, and not who left. After a kill the run has no word of the first try, so the removal has to be noted
 in the write that removes, or the entry has to be known as the run's in some other lasting way.
 
+## Judged, and the reds of the review (phase-4/t37-judge)
+15 wrong builds of the step were each caught. What was added is red on 3f7062b1, and green on a throwaway fix:
+- `step_waitlist_stays_off_test.go`: whom the owner took off stays off (each state of the step, each way off, each way back; and before each query of a
+  later try); those given back together are on the list in their order, their confirmations one after another.
+- `hosted_step_waitlist_test.go`: the same on the service, with the night. `internal/hosted/step_waitlist_test.go`: the night counts as sent what went out.
+- `step_waitlist_test.go`: the line is called "On the waitlist".
+
+Green, and to stay so: `step_doers_guard_test.go` (both guards: one finds a part that is not given, the other lets each kind run at once and later in
+both places, and finds one that is given as nil), a step that was given another list between two tries, and the removal just while the first try is at it.
+- (default) A list that is deleted and made again under its id keeps out who was on it, for the runs of then. Its line is open but for "done".
+- There is no way to take several people off at once, and no tool of an agent that takes one off: the table has the button and the deleted list.
+- (default) "Try again" may still stand at a step whose person was taken off: pressed, it ends as "Removed from the list".
+
 ## What was run
 By name: the tests above, and the lists they belong to. Not run: whole packages, the whole root, the rest of the browser specs.
