@@ -16,7 +16,7 @@ import (
 func TestAnInstallAndTheServiceDoEveryKindOfAStep(t *testing.T) { // T37, ACT-R11
 	t.Parallel()
 	does := handler.NewStepRunner(whomItTells{}, itsChat{},
-		handler.Doing{Waitlists: new(store.Store), Confirms: new(thanks)}, nil, handler.NoLimits{}, new(underway.Work), false).Do
+		handler.Doing{Waitlists: handler.WaitlistDoer{Store: new(store.Store)}}, nil, handler.NoLimits{}, new(underway.Work), false).Do
 	for _, kind := range theKinds {
 		if kind.kind != store.StepPage && does[string(kind.kind)] == nil {
 			t.Errorf("nobody does a step of the kind %s", kind.kind)
@@ -24,23 +24,28 @@ func TestAnInstallAndTheServiceDoEveryKindOfAStep(t *testing.T) { // T37, ACT-R1
 	}
 	files := everyFile(t)
 	for _, path := range []string{"routes.go", "internal/hosted/background.go"} {
-		given := map[string]bool{}
+		given := map[string]bool{} // "Doing.Waitlists": the field of a literal of that type
 		ast.Inspect(files[path], func(n ast.Node) bool {
 			if lit, ok := n.(*ast.CompositeLit); ok {
-				if of, ok := lit.Type.(*ast.SelectorExpr); ok && of.Sel.Name == "Doing" {
+				if of, ok := lit.Type.(*ast.SelectorExpr); ok {
 					for _, e := range lit.Elts {
 						if kv, ok := e.(*ast.KeyValueExpr); ok {
-							given[kv.Key.(*ast.Ident).Name] = true
+							given[of.Sel.Name+"."+kv.Key.(*ast.Ident).Name] = true
 						}
 					}
 				}
 			}
 			return true
 		})
-		all := reflect.TypeFor[handler.Doing]()
-		for i := range all.NumField() {
-			if name := all.Field(i).Name; !given[name] {
-				t.Errorf("%s makes its runner without %s of handler.Doing", path, name)
+		taken := []reflect.Type{reflect.TypeFor[handler.Doing]()}
+		for i := 0; i < len(taken); i++ {
+			for _, field := range reflect.VisibleFields(taken[i]) {
+				if !given[taken[i].Name()+"."+field.Name] {
+					t.Errorf("%s makes its runner without %s of handler.%s", path, field.Name, taken[i].Name())
+				}
+				if field.Type.Kind() == reflect.Struct {
+					taken = append(taken, field.Type) // a doer: all that it takes too
+				}
 			}
 		}
 	}

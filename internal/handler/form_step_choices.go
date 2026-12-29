@@ -21,7 +21,8 @@ type stepChoosing struct {
 	// Gone is said on the page of a step whose own one is not there any more, GoneRow in its
 	// row of the list.
 	Gone, GoneRow string
-	// None is said where there is nothing to choose, beside the link Make to MakeAt.
+	// None is said where there is nothing to choose, beside the link Make to MakeAt, which is
+	// what of its address stands behind "/admin/".
 	None, Make, MakeAt string
 }
 
@@ -30,20 +31,23 @@ type stepChoice struct{ ID, Name string }
 
 // waitlistChoices is that of "Add to a waitlist". What is not drawn: all but its page.
 var waitlistChoices = stepChoosing{
-	of: func(h *AdminHandler) ([]stepChoice, error) {
-		lists, err := h.Store.ListWaitlists()
-		if err != nil {
-			return nil, fmt.Errorf("waitlists: %w", err)
-		}
-		all := make([]stepChoice, len(lists))
-		for i, one := range lists {
-			all[i] = stepChoice{one.ID, one.Name}
-		}
-		return all, nil
-	},
+	of:   (*AdminHandler).waitlists,
 	Pick: "Choose a waitlist", Missing: "Choose a waitlist.",
 	Gone: waitlistIsGone, GoneRow: "This waitlist is gone",
-	None: "There is no waitlist yet.", Make: "Make a waitlist", MakeAt: "/admin/waitlists/new",
+	None: "There is no waitlist yet.", Make: "Make a waitlist", MakeAt: "waitlists/new",
+}
+
+// waitlists are those a step can put people on.
+func (h *AdminHandler) waitlists() ([]stepChoice, error) {
+	lists, err := h.Store.ListWaitlists()
+	if err != nil {
+		return nil, fmt.Errorf("waitlists: %w", err)
+	}
+	all := make([]stepChoice, len(lists))
+	for i, one := range lists {
+		all[i] = stepChoice{one.ID, one.Name}
+	}
+	return all, nil
 }
 
 func has(all []stepChoice, id string) bool {

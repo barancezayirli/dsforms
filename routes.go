@@ -330,8 +330,8 @@ func routes(d serverDeps) *chi.Mux {
 		turns = &twenty.Turns{Guard: d.guard}
 	}
 	runner := handler.NewStepRunner(d.mailer, d.webhook, handler.Doing{
-		Waitlists: d.store, Confirms: waitlistSubmitHandler.Mailer, Site: d.cfg.BaseURL,
-		Twenty: d.store, Turns: turns}, d.store, d.limits, d.work, hosted)
+		Waitlists: handler.WaitlistDoer{Store: d.store, Mail: waitlistSubmitHandler.Mailer, Site: d.cfg.BaseURL},
+		Twenty:    handler.TwentyDoer{Of: d.store, Turns: turns}}, d.store, d.limits, d.work, hosted)
 	runner.Until = d.sending
 	submitHandler.Runner, quarantineHandler.Runner, adminHandler.Runner = runner, runner, runner
 	// On the hosted service the rounds behind see to what is left (hosted.Background), and on

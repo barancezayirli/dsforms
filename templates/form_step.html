@@ -29,7 +29,7 @@
       {{end}}
       {{if and .Gone (not (.At "target"))}}{{template "notice" (dict "Kind" "warning" "Icon" "warning" "Text" .Choosing.Gone)}}{{end}}
       {{if and .Choosing (not .Choices)}}
-      <p>{{.Choosing.None}} <a class="link" href="{{$.Root}}{{.Choosing.MakeAt}}"><u>{{.Choosing.Make}}</u></a></p>
+      <p>{{.Choosing.None}} <a class="link" href="{{$.Root}}/admin/{{.Choosing.MakeAt}}"><u>{{.Choosing.Make}}</u></a></p>
       {{else}}
       {{template "field" (dict "Name" "target" "Label" .Label "Type" .Type "Options" .Options "Value" .Target "Placeholder" .Placeholder "Hint" .Hint "Autofocus" (.First "target") "Error" (.At "target"))}}
       {{end}}

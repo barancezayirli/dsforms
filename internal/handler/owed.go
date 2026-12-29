@@ -136,19 +136,19 @@ func Confirm(m ConfirmationMailer, wl store.Waitlist, email, name string, positi
 // What happens after a submit is done by internal/steps. This is what it is given to do it with:
 // whoever sends emails and notices here.
 
-// Doing is what the kinds of steps need that do more than tell of a message. A nil one of them
-// is a kind that is not done here, or a part of one: without Confirms a waitlist takes people and
-// writes to nobody.
+// Doing is who does the kinds of steps that do more than tell of a message. One without its data
+// is a kind that is not done here.
 type Doing struct {
-	// Waitlists is the data file as the step "Add to a waitlist" reads and writes it.
-	Waitlists WaitlistStepStore
-	Confirms  ConfirmationMailer
-	Site      string // where the link to leave a waitlist leads
-	// Twenty is the data file as the step "Save the person in Twenty" reads and writes it,
-	// and Turns how that step calls Twenty. Without the one nothing is connected, and without
-	// the other nothing is reached.
-	Twenty twenty.Connections
-	Turns  *twenty.Turns
+	Waitlists WaitlistDoer
+	Twenty    TwentyDoer
+}
+
+// TwentyDoer is what the step "Save the person in Twenty" is done with: the data file as it reads
+// and writes it, and how it calls Twenty. Without the one nothing is connected, and without the
+// other nothing is reached.
+type TwentyDoer struct {
+	Of    twenty.Connections
+	Turns *twenty.Turns
 }
 
 // Featured is a Limits that says whether a plan has a feature, and known is false where that
@@ -158,8 +158,8 @@ type Featured interface {
 }
 
 // twentyDoer does the steps to Twenty, as the plan of limits lets it.
-func twentyDoer(with Doing, limits Limits, work *underway.Work) *twenty.Doer {
-	does := &twenty.Doer{Of: with.Twenty, Turns: with.Turns, Now: limits.Now, Stopping: work.Stopping()}
+func twentyDoer(with TwentyDoer, limits Limits, work *underway.Work) *twenty.Doer {
+	does := &twenty.Doer{Of: with.Of, Turns: with.Turns, Now: limits.Now, Stopping: work.Stopping()}
 	if does.Turns == nil {
 		does.Turns = new(twenty.Turns)
 	}
@@ -179,7 +179,7 @@ func NewRunner(n Notifier, wh WebhookSender, data runs.Data, limits Limits, work
 // this, so that no kind is done on an install and not on the service.
 func NewStepRunner(n Notifier, wh WebhookSender, with Doing, data runs.Data, limits Limits, work *underway.Work, hosted bool) *runs.Runner {
 	r := &runs.Runner{Do: doers(n, wh, with), Data: data, Work: work, Now: limits.Now, Hosted: hosted}
-	r.Do[string(store.StepTwenty)] = twentyDoer(with, limits, work)
+	r.Do[string(store.StepTwenty)] = twentyDoer(with.Twenty, limits, work)
 	if notes, is := limits.(NotesTries); is {
 		r.Later, r.Ran = notes.StepsDue, notes.Ran
 	}
@@ -236,8 +236,8 @@ func (r *runners) of(given *runs.Runner, make func() *runs.Runner) *runs.Runner 
 // with the target of the run.
 func doers(n Notifier, wh WebhookSender, with Doing) map[string]runs.Doer {
 	all := map[string]runs.Doer{}
-	if with.Waitlists != nil {
-		all[string(store.StepWaitlist)] = WaitlistDoer{Store: with.Waitlists, Mail: with.Confirms, Site: with.Site}
+	if with.Waitlists.Store != nil {
+		all[string(store.StepWaitlist)] = with.Waitlists
 	}
 	if n != nil {
 		if own, does := n.(runs.Doer); does {
