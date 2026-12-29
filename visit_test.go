@@ -814,9 +814,31 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 				t.Errorf("%s: the log does not say why: %q", where, logged.String())
 			}
 			if p.File != "500.html" { // nothing shows that one when nothing is broken
-				framed(t, fmt.Sprintf("%s, %s %s", p.File, method, one.path), ask(), may)
+				shown := ask()
+				framed(t, fmt.Sprintf("%s, %s %s", p.File, method, one.path), shown, may)
+				eachIDOnce(t, fmt.Sprintf("%s, %s %s", p.File, method, one.path), shown)
 			}
 		}
+	}
+}
+
+// eachIDOnce fails when two things on a page have the same id: a label, an icon or a link then leads to the
+// first of them, whichever was meant.
+func eachIDOnce(t *testing.T, where string, a answer) {
+	t.Helper()
+	had := map[string]string{}
+	for _, el := range a.elements {
+		id := el.attr("id")
+		if id == "" {
+			continue
+		}
+		if first, twice := had[id]; twice {
+			t.Errorf("D9 %s: the id %q is there twice, of a %s and a %s", where, id, first, el.name)
+		}
+		had[id] = el.name
+	}
+	if a.status == http.StatusOK && len(a.elements) == 0 {
+		t.Errorf("D9 %s: nothing was read, so this looks at no id", where)
 	}
 }
 
