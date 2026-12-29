@@ -263,7 +263,7 @@ func (p planned) SendNotification(form store.Form, sub store.Submission) error {
 	if err != nil {
 		return err
 	}
-	outside, err := p.b.mayGet(p.organization, form.EmailTo, sub.CreatedAt)
+	outside, err := p.b.mayGet(p.organization, form.EmailTo, sub.CreatedAt, "may an address get the messages")
 	if err != nil {
 		return err
 	}
@@ -287,13 +287,11 @@ func (p planned) SendNotification(form store.Form, sub store.Submission) error {
 	if err != nil {
 		return err
 	}
-	// Counting waits its turn to write, and a no may have been answered meanwhile: the yes of
-	// an address outside is read last, and what was counted is given back where it is gone.
-	if outside != "" {
-		if _, err = p.b.mayGet(p.organization, form.EmailTo, sub.CreatedAt); err != nil {
-			after(err)
-			return err
-		}
+	// Counting waits its turn to write, and meanwhile a no may have been answered, or a member
+	// taken out: what an address may get is read last, and what was counted is given back.
+	if _, err := p.b.mayGet(p.organization, form.EmailTo, sub.CreatedAt, "may an address still get the messages"); err != nil {
+		after(err)
+		return err
 	}
 	err = send()
 	after(err)

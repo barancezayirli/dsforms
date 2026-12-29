@@ -62,7 +62,9 @@ func (m *Main) BeginPutBack(organization string) (*PutBack, error) {
 		UNION SELECT email FROM former_emails WHERE organization_id = ?1
 			AND user_id IN (SELECT user_id FROM members WHERE organization_id = ?1)
 		UNION SELECT email FROM notice_addresses WHERE organization_id = ?1
-			AND (said_yes IS NOT NULL OR said_no IS NOT NULL OR link_hash IS NOT NULL)`,
+			-- but not the row that stays of who left, which has no answer any more
+			AND (said_yes IS NOT NULL OR said_no IS NOT NULL OR email NOT IN (SELECT email FROM former_emails
+				WHERE organization_id = ?1 AND user_id NOT IN (SELECT user_id FROM members WHERE organization_id = ?1)))`,
 		organization)
 	if err != nil {
 		p.Close()

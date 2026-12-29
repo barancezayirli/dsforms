@@ -25,14 +25,15 @@ const newMessagesTab = "New messages"
 // does, handler.ErrLeftOut for one that says no yes or said it later, and handler.ErrHeldBack
 // where it can't be read, which the log says once; what names no one address is left to the
 // sender, which refuses it. outside is the address, as it is kept, where whoever gets it is
-// nobody in the organization, and "" for a member.
-func (b *Background) mayGet(organization, address string, came time.Time) (outside string, err error) {
+// nobody in the organization, and "" for a member. asked is what the log says was asked: each
+// look of one send has its own, or one that works would have the other's failure said anew.
+func (b *Background) mayGet(organization, address string, came time.Time, asked string) (outside string, err error) {
 	key, ok := service.Written(address)
 	if !ok {
 		return "", nil
 	}
 	stands, err := b.o.Main.NoticeAddress(organization, key)
-	b.say("may an address get the messages", organization, err)
+	b.say(asked, organization, err)
 	switch {
 	case err != nil:
 		return "", handler.ErrHeldBack
