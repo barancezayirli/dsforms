@@ -277,6 +277,55 @@ func TestAListThatWaitsIsSentInAUsualPlace(t *testing.T) { // ORG-AC20, ORG-AC30
 	}
 }
 
+// TestAListIsToldOfThePlaceAlsoWhileItIsTried: other work has the organization of a list opened, which
+// takes a while, and something else that takes long has the one place. The list is tried meanwhile, and is
+// sent as soon as the place is free, whether that is before its turn is refused or after, at no new look
+// at what is due.
+func TestAListIsToldOfThePlaceAlsoWhileItIsTried(t *testing.T) { // ORG-AC20, ORG-AC30, E12
+	t.Parallel()
+	const visitor, list, long, people = 0, 1, 2, 2
+	for what, inOrder := range map[string]func(free, isOpen func()){
+		"it is free before the list is refused": func(free, isOpen func()) { free(); isOpen() },
+		"it is free after the list was refused": func(free, isOpen func()) { isOpen(); free() },
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			byTheClock(t, 3, func(t *testing.T, f *folder) {
+				f.writes(list, people)
+				f.due(f.now(), list)
+				goesOn := make(chan struct{})
+				r := f.starts(setup{clock: time.Now, open: 1, behind: 5, polls: day, opens: func(id string) {
+					if id == f.ids[list] {
+						<-goesOn
+					}
+				}})
+				defer r.stays(r.orgs.Use, visitor)()
+				free := r.stays(r.orgs.UseToStay, long)
+				defer r.stays(r.orgs.UseBehind, list)()
+				tried := make(chan struct{})
+				go func() {
+					defer close(tried)
+					r.SendMail(context.Background()) // the only look there is
+				}()
+				support.Passes(time.Second)
+				select {
+				case <-tried:
+					t.Fatal("the list was tried before its organization is open, so this tests nothing")
+				default:
+				}
+				inOrder(func() {
+					free()
+					support.Passes(time.Second)
+				}, func() {
+					close(goesOn)
+					support.Passes(time.Second)
+				})
+				f.is("ORG-AC30 a second after the place is free the list had", f.toldNews(), allNews(people, list))
+			})
+		})
+	}
+}
+
 // TestListsThatTakeTurnsOverManyStops: the program is stopped again and again while they are sent.
 // Each person has the email once, each email is counted, and the page has the numbers of what was
 // sent and says "sending" until the last.
