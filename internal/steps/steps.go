@@ -216,7 +216,7 @@ func (r *Runner) Message(id string) {
 		log.Printf("steps of submission %s: %v", id, err)
 		return
 	}
-	r.begin(id, runs, fromSubmit, nil, nil)
+	r.begin(id, runs, fromSubmit, nil, nil, nil)
 }
 
 // Due begins every run that is to be done at a moment, and returns at once. The error is of
@@ -250,10 +250,12 @@ func (r *Runner) DueNoted(now time.Time, noted Noted) (wait func(), err error) {
 		}
 		from = last
 	}
+	// In the order in which they came, as those that are let in together (Messages).
+	var before <-chan struct{}
 	for _, id := range order {
 		runs := messages[id]
 		slices.SortStableFunc(runs, func(a, b store.Run) int { return cmp.Compare(a.Place, b.Place) })
-		r.begin(id, runs, fromLook, noted, &all)
+		before = r.begin(id, runs, fromLook, noted, &all, before)
 	}
 	return all.Wait, nil
 }
@@ -298,7 +300,7 @@ type job struct {
 	done []func()
 	by   from
 	// after is closed when the emails that go before these have ended, and mailed is called
-	// when these have (Messages). nil is nothing to wait for, and nobody to tell.
+	// when these have (inLine). nil is nothing to wait for, and nobody to tell.
 	after  <-chan struct{}
 	mailed func()
 }
@@ -330,13 +332,20 @@ func (r *Runner) Messages(ids []string) {
 			if !r.mine(id, fromRestore) {
 				continue
 			}
-			mailed := make(chan struct{})
 			j := r.counted(runs)
-			j.by, j.after, j.mailed = fromRestore, before, func() { close(mailed) }
-			before = mailed
+			j.by = fromRestore
+			before = j.inLine(before)
 			r.Work.Carry(func() { r.follow(id, j, nil) })
 		}
 	})
+}
+
+// inLine has the emails and confirmations of a job go after those that are before it, and
+// returns what the job behind it waits for.
+func (j *job) inLine(before <-chan struct{}) <-chan struct{} {
+	mailed := make(chan struct{})
+	j.after, j.mailed = before, func() { close(mailed) }
+	return mailed
 }
 
 // mine says whether the caller is to do a message. One that is kept for whoever lets it in
@@ -360,14 +369,16 @@ func (r *Runner) mine(id string, by from) bool {
 	return true
 }
 
-// begin does the runs of one message one after another, beside whoever asks.
-func (r *Runner) begin(id string, runs []store.Run, by from, noted Noted, wait *sync.WaitGroup) {
+// begin does the runs of one message one after another, beside whoever asks. Its emails go
+// after those of before, and it returns what the next message's wait for.
+func (r *Runner) begin(id string, runs []store.Run, by from, noted Noted, wait *sync.WaitGroup, before <-chan struct{}) <-chan struct{} {
 	if !r.mine(id, by) {
-		return
+		return before
 	}
 	// Counted before this returns, so that no stop misses one.
 	j := r.counted(runs)
 	j.by = by
+	next := j.inLine(before)
 	if wait != nil {
 		wait.Add(1)
 	}
@@ -378,6 +389,7 @@ func (r *Runner) begin(id string, runs []store.Run, by from, noted Noted, wait *
 		}
 		r.follow(id, j, noted)
 	})
+	return next
 }
 
 // hold counts the look to come at a message that was asked for again, so that a stop waits for

@@ -60,6 +60,8 @@ func takenOffBefore(tx *sql.Tx, e WaitlistEntry) (off bool, err error) {
 }
 
 // runIsTakenOff is true of a run, "r", whose person was taken off the list that its step is
-// for, or was for where the step is gone.
+// for, or was for where the step is gone. It says so only while that list exists: of one that
+// was deleted the step says that it is gone. TakeEntry asks the note whatever is there.
 const runIsTakenOff = "EXISTS (SELECT 1 FROM runs_taken_off t WHERE t.run_id = r.id " +
+	"AND EXISTS (SELECT 1 FROM waitlists w WHERE w.id = t.waitlist_id) " +
 	"AND NOT EXISTS (SELECT 1 FROM steps p WHERE p.id = r.step_id AND p.target <> t.waitlist_id))"
