@@ -4,9 +4,17 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Dialog, Page } from '@playwright/test';
 import { expectNoSidewaysScroll, phone, wide } from './support/expect.ts';
+<<<<<<< HEAD
 import { test as onTheService } from './support/hosted.ts';
 import { addStep, newForm, newWaitlist, stepsOf, write } from './support/made.ts';
 import { button, field, main, notices, says, steps, tabsTo } from './support/parts.ts';
+=======
+import { startHosted, test as onTheService, two } from './support/hosted.ts';
+import { addStep, newForm, stepsOf } from './support/made.ts';
+import { keptMail } from './support/mailserver.ts';
+import { button, field, heading, main, notices, says, steps, tabsTo } from './support/parts.ts';
+import { linkTo } from './support/people.ts';
+>>>>>>> origin/phase-4/base-w14
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
 
@@ -362,4 +370,42 @@ for (const javaScriptEnabled of [true, false]) {
       expect(await page.content(), 'nothing of the address, in the source either').not.toMatch(/9f3k|hooks\.example/);
     });
   }
+}
+
+for (const javaScriptEnabled of [true, false]) {
+  test(`ACT-R3, ORG-AC36, GRD-AC35: on the service, with JavaScript ${javaScriptEnabled ? 'on' : 'off'}: the link of an address is sent again from the page of its action, and its yes ends the asking`, async ({ browser }) => {
+    const stranger = 'sales@lind.example';
+    const mail = await keptMail();
+    const hosted = await startHosted(two, { mail });
+    try {
+      const signedIn = await browser.newContext({ baseURL: hosted.url, javaScriptEnabled });
+      await signedIn.addCookies([{ name: 'formward_session', value: hosted.session('ada@example.com'), url: hosted.url, httpOnly: true, sameSite: 'Lax' }]);
+      const page = await signedIn.newPage();
+      await page.goto(hosted.at('Acme', '/admin/forms/acme-form/after/new/email'));
+      await field(page, 'To').fill(stranger);
+      await button(page, 'Save action').click();
+      await says(page, 'Saved.');
+      const first = await linkTo(mail, hosted, stranger);
+
+      await steps(page).filter({ hasText: stranger }).getByRole('link').click();
+      const here = path(page);
+      await button(page, 'Send the link again').click();
+      await says(page, `We sent a link to ${stranger}.`);
+      expect(path(page), 'the page of the action again').toBe(here);
+      const again = await linkTo(mail, hosted, stranger, 2);
+      expect(again, 'another link than the first').not.toBe(first);
+
+      const theirs = await (await browser.newContext({ baseURL: hosted.url, javaScriptEnabled })).newPage();
+      await theirs.goto(again);
+      await theirs.getByRole('button', { name: 'Yes, send them here', exact: true }).click();
+      await heading(theirs, /^You get the new messages of/);
+      await page.goto(here);
+      await expect(field(page, 'To')).toHaveValue(stranger);
+      await expect(button(page, /^Send the link/), 'with no link out it would read "Send the link"').toHaveCount(0);
+      await expect(main(page)).not.toContainText('gets no emails yet');
+    } finally {
+      await hosted.stop();
+      await mail.stop();
+    }
+  });
 }

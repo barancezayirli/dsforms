@@ -1,17 +1,21 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/webhook"
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // "Send a test" on the page of a step (T34 of phase 4; ACT-R3, ACT-AC3, design E14 and E64,
@@ -196,5 +200,71 @@ func TestATestThatNoPageOffersSavesNothing(t *testing.T) { // ACT-R3, E64
 		if got := flow(t, s, "new") + "; " + flow(t, s, "there"); got != "; page /thanks" || strings.Contains(notices(a), "Saved.") {
 			t.Errorf("ACT-R3 a test sent to %s saves %q, and the page says %q", at, got, notices(a))
 		}
+	}
+}
+
+// TestATestEmailEndsWithWhoeverAskedForIt, by the sender that the program really has, on an install and
+// on the service: the mail server has the email and says nothing, and the one who pressed is gone. What
+// ends it then is what ends it after half a minute (TestATestEmailHoldsNobodyUp). Whoever signs up to a
+// waitlist is answered before any email goes.
+func TestATestEmailEndsWithWhoeverAskedForIt(t *testing.T) { // ACT-R3, E60, review R4
+	t.Parallel()
+	for where, opens := range map[string]func(t *testing.T, box *postbox.Box) (v *visitor, to string){
+		"an install": func(t *testing.T, box *postbox.Box) (*visitor, string) {
+			r, s, _, _ := mailRouter(t, box)
+			aForm(t, s, "f1", "Quote request")
+			if err := s.CreateWaitlist(store.Waitlist{ID: "w1", Name: "Launch", ConfirmSubject: "Hello", ConfirmBody: "You are in."}); err != nil {
+				t.Fatal(err)
+			}
+			return admin(t, r), "one@people.example"
+		},
+		"the service": func(t *testing.T, box *postbox.Box) (*visitor, string) {
+			h, _ := withMail(t, box)
+			h.addsForm(h.acme, store.Form{ID: "f1", Name: "Quote request"})
+			h.addsWaitlist(h.acme, store.Waitlist{ID: "w1", Name: "Launch", ConfirmSubject: "Hello", ConfirmBody: "You are in."})
+			return h.as(h.ada, h.acme), h.ada.Username
+		},
+	} {
+		t.Run(where, func(t *testing.T) {
+			t.Parallel()
+			has, free := make(chan struct{}, 9), make(chan struct{})
+			v, to := opens(t, &postbox.Box{Answer: func(postbox.Mail) string {
+				has <- struct{}{}
+				<-free
+				return ""
+			}})
+			waits := func(what string, on <-chan struct{}) bool {
+				select {
+				case <-on:
+					return true
+				case <-time.After(support.Hangs):
+					t.Errorf("ACT-R3 %s", what)
+					return false
+				}
+			}
+			ctx, leave := context.WithCancel(t.Context())
+			defer leave()
+			path, form := v.fills(v.adds("f1", kindNamed(store.StepEmail)), sendATest, typing{"To": to})
+			req := httptest.NewRequest(http.MethodPost, site+path, strings.NewReader(form.Encode())).WithContext(ctx)
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			ended := make(chan struct{})
+			var a answer
+			go func() { defer close(ended); a = v.send(req) }()
+			if waits("no test email comes to the mail server", has) {
+				leave()
+				if waits("whoever tried it is gone, and the test email goes on", ended) && strings.Contains(notices(plainly(a)), cameThrough) {
+					t.Errorf("E60 a test that nobody answered is said to have arrived: %q", notices(a))
+				}
+			}
+			joined := make(chan struct{})
+			go func() {
+				defer close(joined)
+				newVisitor(t, v.r).post("/w/w1", url.Values{"email": {"zz@visitors.example"}})
+			}()
+			waits("whoever signs up waits for the mail server", joined)
+			close(free)
+			<-joined
+			<-ended
+		})
 	}
 }

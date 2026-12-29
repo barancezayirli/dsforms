@@ -389,7 +389,10 @@ func writing() map[string]dbfail.Method[*filled] {
 		"MailDue":       func(f *filled) error { return f.MailDue(f.id, noon.Add(-time.Hour)) },
 		"MailSent":      func(f *filled) error { return f.MailSent(f.mail) },
 		"StepsDue":      func(f *filled) error { return f.StepsDue(f.id, noon.Add(-time.Hour)) },
-		"StepsNext":     func(f *filled) error { return f.StepsNext(f.steps, noon.Add(time.Hour)) },
+		"StepsDueOfMany": func(f *filled) error {
+			return f.StepsDueOfMany([]string{f.id}, noon.Add(-time.Hour))[f.id]
+		},
+		"StepsNext": func(f *filled) error { return f.StepsNext(f.steps, noon.Add(time.Hour)) },
 		"NoteLimit": func(f *filled) error {
 			return f.NoteLimit(service.LimitEmail{Organization: f.id, Month: "2027-03", Kind: service.OverLimit, Limit: 9}, []string{f.ada.ID}, false)
 		},
