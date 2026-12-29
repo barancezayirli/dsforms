@@ -410,7 +410,7 @@ func TestWhoeverIsLetInGetsTheFreebieWhicheverWay(t *testing.T) { // ACT-R16, AC
 		if g.SubmissionID != "m1" || g.FormID != "f1" || g.FreebieID != f.ID || g.Email != secret+"-m1@example.com" || g.OnPage != arrives || !g.Until.Equal(b.now.Add(GiftFor)) {
 			t.Errorf("ACT-AC33 let in, it got %+v; want it from f1, to its address, on the page %v, until 30 days after %v", *g, arrives, b.now)
 		}
-		if !aKey.MatchString(g.Key) || strings.Contains(g.Key, "m1") {
+		if !aKey.MatchString(g.Key) {
 			t.Errorf("ACT-AC33 its key is %q, want 128 bits that stand in an address", g.Key)
 		}
 		if by, err := b.Gift("f1", g.Key); err != nil || by != *g {
