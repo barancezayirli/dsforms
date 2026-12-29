@@ -437,10 +437,8 @@ func (r *restoring) makeLost(staged string) (err error) {
 	}
 	building := filepath.Join(filepath.Dir(path), fmt.Sprintf("%s%d-%s.db", unfinished, os.Getpid(), r.organization))
 	defer func() {
-		for _, ending := range sqlfile.Files() {
-			if removeErr := os.Remove(building + ending); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
-				log.Printf("organization %s: what was begun could not be removed: %v", r.organization, removeErr)
-			}
+		if removeErr := sqlfile.Remove(building); removeErr != nil {
+			log.Printf("organization %s: what was begun could not be removed: %v", r.organization, removeErr)
 		}
 	}()
 	var w *write
@@ -625,16 +623,15 @@ func (w *write) keep() (err error) {
 	}
 	name := replacedName + w.organization + "-" + now().Format(stamp)
 	unfinishedCopy := filepath.Join(w.backups, fmt.Sprintf("%s%d-%s.db", unfinished, os.Getpid(), name))
-	defer func() {
-		if err != nil {
-			if removeErr := os.Remove(unfinishedCopy); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
-				err = errors.Join(err, removeErr)
-			}
-		}
-	}()
+	// One that fails leaves nothing behind. What goes wrong after it is for here.
 	if err := backup.CopyTo(w.store.DB(), unfinishedCopy, backup.Disk{Free: freeRoom}); err != nil {
 		return err
 	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, sqlfile.Remove(unfinishedCopy))
+		}
+	}()
 	if err := store.SetLabel(unfinishedCopy, store.Label{Organization: w.organization, Made: now()}); err != nil {
 		return err
 	}

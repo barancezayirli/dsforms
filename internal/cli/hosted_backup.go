@@ -17,6 +17,7 @@ import (
 	"github.com/barancezayirli/formward/internal/backup"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/service"
+	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
 )
@@ -231,7 +232,7 @@ func copyOrganizations(m *service.Main, dir, folder string) (unread map[string]e
 			return nil, err
 		}
 		unread[one.ID] = err
-		if err := os.Remove(to); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := sqlfile.Remove(to); err != nil {
 			return nil, err
 		}
 	}

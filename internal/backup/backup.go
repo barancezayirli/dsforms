@@ -96,10 +96,15 @@ func MarkCopied(path string, at time.Time) error {
 
 func copyTo(db *sql.DB, path string, on []Disk, also ...string) error {
 	// VACUUM INTO takes an empty file, which keeps its rights.
-	if err := dbconn.CreatePrivate(path); err != nil {
+	// A name that is taken is refused here: what follows removes what is at the name.
+	if err := dbconn.CreatePrivateNew(path); err != nil {
 		return err
 	}
-	return snapshot(db, path, on, also...)
+	// A copy that fails leaves nothing: on a full disk SQLite leaves its journal too.
+	if err := snapshot(db, path, on, also...); err != nil {
+		return errors.Join(err, sqlfile.Remove(path))
+	}
+	return nil
 }
 
 // snapshot writes the content of db into path, without what lets somebody in.
