@@ -385,8 +385,11 @@ func (o *Organization) stops(t terms, chosen service.Plan, turn time.Time) ([]ha
 		}
 		out = append(out, s)
 	}
-	if now.Agents && !then.Agents {
-		out = append(out, handler.Stops{Icon: "robot", Head: "Agents stop", Says: "Agents can no longer connect."})
+	for _, f := range plan.AllFeatures {
+		if now.Has(f) && !then.Has(f) {
+			words := features[f]
+			out = append(out, handler.Stops{Icon: words.icon, Head: words.stops, Says: words.says})
+		}
 	}
 	return out, nil
 }

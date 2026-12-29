@@ -1,6 +1,10 @@
 package handler
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/barancezayirli/formward/internal/plan"
+)
 
 // What is said where the plan of an organization of the hosted service has no agents, on a
 // page and to an agent. An install has no plan.
@@ -41,17 +45,16 @@ type limitBox map[string]any
 
 // agentsBox is the box for whoever may, or may not, change the plan, and nil where the plan
 // has agents. A nil plan is an install's, which has them.
-func agentsBox(plan AgentsPlan, changesThePlan bool) (limitBox, error) {
-	if plan == nil {
+func agentsBox(of AgentsPlan, changesThePlan bool) (limitBox, error) {
+	if of == nil {
 		return nil, nil
 	}
-	in, more, err := plan.Agents()
+	in, more, err := of.Agents()
 	if err != nil || in {
 		return nil, err
 	}
-	const does = "With agents in your plan you can let an agent read, sort and set up your forms."
 	asking := Asking{More: more, Changes: changesThePlan}
-	return asking.Box(more.Plans.Agents, "robot", "Agents are not in your plan", does), nil
+	return asking.box(plan.Agents), nil
 }
 
 // NamedInWords is named for a sentence that is made in Go.

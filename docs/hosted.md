@@ -50,7 +50,7 @@ the plan, without a restart. The numbers here are made up:
 
 ```bash
 formward plan set start name=Start forms=5 users=3 messages=500 held-days=14 \
-  emails=200 agents=yes first=yes
+  emails=200 agents=yes twenty=yes freebie=yes own-name=no first=yes
 ```
 
 Run every command with the same settings as the service, inside the container for
@@ -74,6 +74,9 @@ formward org exception <organization> none
 | `held-days` | How long a held message is kept |
 | `emails` | How many emails go out in a month, about new messages and to the people on a waitlist, each to one address |
 | `agents` | Access tokens and connected apps (yes or no) |
+| `twenty` | Sending people to Twenty (yes or no) |
+| `freebie` | Giving a freebie (yes or no) |
+| `own-name` | Showing no name but the organization's own (yes or no) |
 
 - `plan set` changes only what it names. A new plan needs every setting but `first`.
 - It says how many organizations are over the plan now. Nothing of theirs is deleted:
@@ -137,11 +140,16 @@ For a plan:
 | `held_days` | how long a held message is kept, up to 3650 |
 | `emails` | how many emails in a month |
 | `agents` | `yes` or `no` |
+| `twenty`, `freebie`, `own_name` | `yes` or `no`; one that is left out is read as `no` |
 
-A plan needs each of these but `first`. An extra has `formward` set to `extra`, a
+A plan needs each of these but `first`, `twenty`, `freebie` and `own_name`. An extra has `formward` set to `extra`, a
 `place`, and one or more of `forms`, `users`, `submissions` and `emails`: what it adds.
 It costs more than nothing, and at least Stripe's smallest sum, as every plan beside
 the first does.
+
+On a service that is older than `twenty`, `freebie` and `own_name`, update the
+service first, then set them in Stripe: the version before refuses a list with a
+setting it doesn't know. `formward plan check` names the plans that leave one out.
 
 For example, a first plan at 0 with `formward=plan`, `first=yes`, `place=1`,
 `forms=3`, `users=2`, `submissions=70`, `held_days=9`, `emails=0`, `agents=no`; a plan

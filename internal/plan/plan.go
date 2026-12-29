@@ -41,7 +41,19 @@ const (
 var AllFeatures = []Feature{Agents, Twenty, Freebie, OwnName}
 
 // Has says whether the plan has a feature. One that it does not know it has not.
-func (p InForce) Has(f Feature) bool { panic("todo") }
+func (p InForce) Has(f Feature) bool {
+	switch f {
+	case Agents:
+		return p.Agents
+	case Twenty:
+		return p.Twenty
+	case Freebie:
+		return p.Freebie
+	case OwnName:
+		return p.OwnName
+	}
+	return false
+}
 
 // Change is some of the settings of a plan. Nil is left as it is.
 type Change struct {
@@ -86,6 +98,9 @@ func (c Change) settings() []setting {
 		number("held days", c.HeldDays),
 		number("emails", c.Emails),
 		{name: "agents", said: c.Agents != nil},
+		{name: "twenty", said: c.Twenty != nil},
+		{name: "freebie", said: c.Freebie != nil},
+		{name: "own name", said: c.OwnName != nil},
 	}
 }
 
@@ -97,6 +112,9 @@ func (c Change) Over(p Plan) Plan {
 	take(&p.HeldDays, c.HeldDays)
 	take(&p.Emails, c.Emails)
 	take(&p.Agents, c.Agents)
+	take(&p.Twenty, c.Twenty)
+	take(&p.Freebie, c.Freebie)
+	take(&p.OwnName, c.OwnName)
 	return p
 }
 
@@ -291,7 +309,7 @@ func (r Room) Fits(n int) int {
 type NoLimits struct{}
 
 // Has is yes for every feature.
-func (NoLimits) Has(f Feature) bool { panic("todo") }
+func (NoLimits) Has(f Feature) bool { return true }
 
 // Room has no limit, whatever is used.
 func (NoLimits) Room(l Limit, u Usage) Room {

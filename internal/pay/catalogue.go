@@ -80,6 +80,9 @@ const (
 	settingHeldDays = "held_days"
 	settingEmails   = "emails"
 	settingAgents   = "agents"
+	settingTwenty   = "twenty"
+	settingFreebie  = "freebie"
+	settingOwnName  = "own_name"
 )
 
 // SettingTaxCode is what a mistake calls a product's tax code, which is none of its metadata.
@@ -91,7 +94,7 @@ const (
 )
 
 var (
-	planSettings  = []string{settingKind, settingFirst, settingPlace, settingForms, settingUsers, settingMessages, settingHeldDays, settingEmails, settingAgents}
+	planSettings  = []string{settingKind, settingFirst, settingPlace, settingForms, settingUsers, settingMessages, settingHeldDays, settingEmails, settingAgents, settingTwenty, settingFreebie, settingOwnName}
 	extraSettings = []string{settingKind, settingPlace, settingForms, settingUsers, settingMessages, settingEmails}
 )
 
@@ -164,6 +167,10 @@ func (r *read) plan() (p Plan) {
 	p.HeldDays = r.number(settingHeldDays, true, plan.MostHeldDays)
 	p.Emails = r.number(settingEmails, true, noLimit)
 	p.Agents = r.yes(settingAgents, true)
+	// The products from before these three have none, and are read as no (NotSet).
+	p.Twenty = r.yes(settingTwenty, false)
+	p.Freebie = r.yes(settingFreebie, false)
+	p.OwnName = r.yes(settingOwnName, false)
 	p.Name, p.Product = r.Name, r.ID
 	return p
 }
@@ -259,7 +266,19 @@ func order(a, b Offer) int {
 
 // NotSet names each setting that a plan on sale may have and leaves out, which is read as no. It
 // is no mistake: the products from before the setting have none.
-func NotSet(all []Product) []Mistake { panic("todo") }
+func NotSet(all []Product) (out []Mistake) {
+	for _, product := range all {
+		if !product.OnSale || strings.TrimSpace(product.Settings[settingKind]) != kindPlan {
+			continue
+		}
+		for _, setting := range []string{settingTwenty, settingFreebie, settingOwnName} {
+			if _, said := product.Settings[setting]; !said {
+				out = append(out, Mistake{Product: product.ID, Name: product.Name, Setting: setting, Why: "it is not set, and is read as no"})
+			}
+		}
+	}
+	return out
+}
 
 // ReadCatalogue makes the list of what is sold of every product with a setting "formward", or
 // says everything that is wrong with it. With one mistake there is no list at all: nobody can

@@ -24,6 +24,7 @@ var aLimit = regexp.MustCompile(`(?i)\b(?:in|within|over|for|than) (?:your|the|i
 // inTheirPlace are the places that name a limit and are proven beside the list of the pages, each
 // with the test that does.
 var inTheirPlace = map[string]string{
+	"internal/handler/limits_features.go notInPlan":     "TestEachLimitLeadsAnOwnerToThePlans",
 	"internal/hosted/organizations.go freeOne":          "TestASecondFreeOrganizationLeadsToThePlansOfTheFirst",
 	"internal/hosted/limit_mail.go nearEmail":           "TestTheEmailsOfALimitLeadToThePlans",
 	"internal/hosted/limit_mail.go nearEmailsEmail":     "TestTheEmailsOfALimitLeadToThePlans",
@@ -137,6 +138,7 @@ func asksForAFeature(n *ast.CallExpr) bool {
 // learnsOfALimit are the functions that ask so and name no limit by words of their own, each with
 // what they do with the answer.
 var learnsOfALimit = map[string]string{
+	"internal/hosted/agents.go Agents":           "gives whom to ask with the answer, to agentsBox and planOfAgents: TestAnAgentIsToldWhoCanChangeThePlan",
 	"mcp.go planOfAgents":                        "refuses with AgentsNotInPlan: TestAnAgentIsToldWhoCanChangeThePlan",
 	"internal/mcpserver/tools.go withHidden":     "tells HiddenWhy: TestAnAgentIsToldWhoCanChangeThePlan",
 	"internal/handler/limits_mail.go later":      "asks before an email goes out: on namesNoWay",
