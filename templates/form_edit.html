@@ -184,14 +184,7 @@
         </div>
         <div class="give-file stack">
           {{with .File}}
-          <div class="connection">
-            <span class="step-i" aria-hidden="true"><svg class="i"><use href="#ph-file"/></svg></span>
-            <span><strong dir="auto">{{breakable .Name}}</strong><small>{{.Says}}</small></span>
-            <span class="connection-end cluster">
-              <a class="btn btn-quiet" href="{{$.Freebie.ReplaceHref}}">Replace</a>
-              <button class="btn btn-quiet" type="submit" form="freebie-remove">Remove</button>
-            </span>
-          </div>
+          {{template "connection" (dict "Icon" "file" "Title" (breakable .Name) "Says" .Says "Href" $.Freebie.ReplaceHref "Remove" "freebie-remove")}}
           {{end}}
           <div class="dropzone" {{if .File}}hidden {{end}}data-dropzone data-dropzone-max="{{.Max}}" data-dropzone-over="{name} is {size} MB. Choose a file up to 10 MB, or give a link.">
             <svg class="i" aria-hidden="true"><use href="#ph-upload-simple"/></svg>
