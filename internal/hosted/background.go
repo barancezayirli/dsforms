@@ -31,8 +31,9 @@ type Outbox interface {
 // Emails is what such an email is put together and handed over by.
 type Emails interface {
 	Outbox
-	// SendNotificationOutside is SendNotification to whoever is nobody in the organization.
-	SendNotificationOutside(form store.Form, sub store.Submission, organization string) error
+	// SendNotificationOutside is SendNotification to whoever is nobody in the organization, with
+	// the whole address of the link that ends these emails.
+	SendNotificationOutside(form store.Form, sub store.Submission, organization, ends string) error
 }
 
 // Nightly is something that is done of every organization once a night.
@@ -56,7 +57,7 @@ type BackgroundOptions struct {
 	Until context.Context
 	// Accounts sends the emails of the service itself, those about a limit too. Nil sends none.
 	Accounts *Accounts
-	Site     string // the service's own address, for the link to leave a waitlist
+	Site     string // the service's own address, for the links to leave a waitlist and to end emails
 	// Till is where plans and extras are paid, and nil where Stripe isn't set up.
 	Till Till
 	// ComparingFor is how long a night's comparison with Stripe may go on. 0 is a short time.
@@ -809,12 +810,14 @@ func (b *Background) runner(ctx context.Context, o *orgs.Org, mail Outbox, note 
 	// organization open.
 	limits := NewLimits(b.o.Main, o.ID, o.Store, b.o.Work, b.o.Now)
 	var notifier handler.Notifier
+	var confirms handler.ConfirmationMailer
 	if mail != nil {
-		notifier = mail
+		notifier, confirms = mail, mail
 	}
 	var mu sync.Mutex // steps of one message can be under way beside each other
 	b.notesSteps(limits)
-	r := handler.NewRunner(notifier, b.o.Webhook, o.Store, limits, o.Work, true)
+	r := handler.NewStepRunner(notifier, b.o.Webhook, handler.Doing{
+		Waitlists: handler.WaitlistDoer{Store: o.Store, Mail: confirms, Site: b.o.Site}}, o.Store, limits, o.Work, true)
 	r.Now, r.Until, r.Quiet, r.OneByOne = b.now, b.o.Until, true, true
 	r.Halted = func() bool { return ctx.Err() != nil || limits.Halted() }
 	r.Trouble = func(err error) {
@@ -862,7 +865,7 @@ func counting(count *handler.Count) steps.Noted {
 		switch {
 		case out.Is == steps.Done && out.Unsure:
 			count.Unsure.Add(1)
-		case out.Is == steps.Done:
+		case out.Is == steps.Done && !out.Nothing:
 			count.Sent.Add(1)
 		case out.Is == steps.Failed || out.Is == steps.Refused:
 			count.Failed.Add(1)

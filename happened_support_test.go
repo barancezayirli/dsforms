@@ -233,11 +233,17 @@ func (f *followed) writes(fields url.Values) (id string) {
 		f.t.Fatal("the message was not taken")
 	}
 	id = value(f.t, f.s.DB(), "SELECT id FROM submissions ORDER BY rowid DESC LIMIT 1")
+	f.tries(id)
+	return id
+}
+
+// tries waits until each step of a message was tried.
+func (f *followed) tries(id string) {
+	f.t.Helper()
 	support.Comes(f.t, "each step of the message to be tried", func() (any, bool) {
 		left := value(f.t, f.s.DB(), "SELECT count(*) FROM runs WHERE submission_id = ? AND state = 'waits' AND (tries = 0 OR claimed_until <> '')", id)
 		return left + " not yet", left == "0"
 	})
-	return id
 }
 
 // at is the address of a message of the form, and opens gives what its page says happened next.

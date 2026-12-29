@@ -75,7 +75,7 @@ func TestAMistakeIsSaidAtItsField(t *testing.T) { // ACT-AC3, ACT-R3, form.actio
 	v, s, server, at := aChat(t)
 	aForm(t, s, "new", "Quote request")
 	aForm(t, s, "there", "Quote request")
-	kinds := theKinds[1:4]
+	kinds := toAddresses()
 	for _, kind := range kinds {
 		ofSteps(t, s, "there", string(kind.kind)+" "+at+"/"+string(kind.kind))
 	}

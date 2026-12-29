@@ -201,12 +201,14 @@ type Joined struct {
 	Waits    bool
 	Back     bool // they had left, and this put them back in their old place
 	Left     bool // they left the list, so a step doesn't add them: nothing was changed
+	TakenOff bool // the owner took off whom this step had put on it: nothing was changed
 }
 
 // TakeEntry puts a sign-up on a waitlist, unless its address is there already. Addresses
 // that differ only in A to Z and a to z are one person's, and the one that was typed first
 // is kept. It gives the position of that person, the oldest where the list has both
 // spellings. It counts like a message, and over the limit it has its position and waits.
+// Who a step adds takes nothing of the allowance: their message was let in and counted.
 func (s *Store) TakeEntry(e WaitlistEntry, a Allowance) (Joined, error) {
 	if e.Email == "" {
 		return Joined{}, fmt.Errorf("take entry: email must not be empty")
@@ -226,6 +228,21 @@ func (s *Store) TakeEntry(e WaitlistEntry, a Allowance) (Joined, error) {
 		err := tx.QueryRow(`SELECT rowid, NOT (`+onList+`), left_at <> '' FROM waitlist_entries
 			WHERE waitlist_id = ? AND email = ? COLLATE NOCASE ORDER BY rowid LIMIT 1`,
 			e.WaitlistID, e.Email).Scan(&row, &j.Waits, &left)
+		// Asked here, in the write that would add them, so that no removal comes between.
+		if e.By == AStep && (err == nil && !left || errors.Is(err, sql.ErrNoRows)) {
+			gone, noGone := false, error(nil)
+			if errors.Is(err, sql.ErrNoRows) {
+				gone, noGone = removedLeft(tx, e.WaitlistID, e.Email)
+			}
+			off, noOff := takenOffBefore(tx, e)
+			if bad := errors.Join(noGone, noOff); bad != nil {
+				return bad
+			}
+			if gone || off {
+				j = Joined{Left: gone, TakenOff: !gone}
+				return nil
+			}
+		}
 		switch {
 		case err == nil && left && e.By == AStep:
 			j = Joined{Left: true}
@@ -239,16 +256,12 @@ func (s *Store) TakeEntry(e WaitlistEntry, a Allowance) (Joined, error) {
 		case err == nil:
 			j.Already = true
 		case errors.Is(err, sql.ErrNoRows):
-			if e.By == AStep {
-				if gone, err := removedLeft(tx, e.WaitlistID, e.Email); err != nil || gone {
-					j.Left = gone
+			now := orNow(a.now)
+			in := e.By == AStep
+			if !in {
+				if in, err = a.admit(tx, plan.Month(now), Tally{Accepted: 1}); err != nil {
 					return err
 				}
-			}
-			now := orNow(a.now)
-			in, err := a.admit(tx, plan.Month(now), Tally{Accepted: 1})
-			if err != nil {
-				return err
 			}
 			waitsUntil := ""
 			if !in {

@@ -72,8 +72,8 @@ export const today: Record<string, { words: Words[]; controls: string[]; heading
   // Three fields until T34 of phase 4, a list since (form.actions and form.action).
   'form after a submit': { words: ['/f/', 'What happens after a submit', 'From top to bottom. If one fails, the next ones still run.', 'A message passes the spam check', 'Nothing else yet. The message waits in the inbox.'],
     controls: ['Basics', 'Connect', 'Fields', 'Spam', 'After a submit', 'Freebie', 'Ready-made form', 'Add an action'] },
-  'a new action, its kinds': { words: ['Add an action', 'What should happen after a submit?', 'to you or a colleague', 'as JSON, to any address', 'where the visitor lands'],
-    controls: ['Send an email', 'Post to Slack', 'Post to Discord', 'Send to a webhook', 'Show a page'] },
+  'a new action, its kinds': { words: ['Add an action', 'What should happen after a submit?', 'to you or a colleague', 'one of yours', 'as JSON, to any address', 'where the visitor lands'],
+    controls: ['Send an email', 'Post to Slack', 'Post to Discord', 'Add to a waitlist', 'Send to a webhook', 'Show a page'] },
   'a new action, a webhook': { words: ['Send to a webhook', 'We send each message there as JSON.'], controls: ['All actions', 'Address', 'Save action', 'Send a test'] },
   'an action': { words: ['Show a page', "Simple, and it fits your visitor's light or dark setting."], controls: ['All actions', 'Our thank-you page', 'A page of your own', 'Address', 'Save action', 'See our page'] },
   'form freebie': { words: ['/f/', 'Give something back', 'A price list, a guide or a discount page, for whoever fills in the form.'], controls: ['Basics', 'Connect', 'Fields', 'Spam', 'After a submit', 'Freebie', 'Add a freebie'] }, // T41, form.freebie.none

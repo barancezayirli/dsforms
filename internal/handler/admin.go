@@ -27,6 +27,7 @@ type AdminStore interface {
 
 	Waiting(forms access.FormScope) ([]store.WaitingDay, error)
 	OldestWaiting(formID string) (time.Time, error)
+	ListWaitlists() ([]store.WaitlistSummary, error)
 	Tally(month string) (store.Tally, error)
 	CountAllSubmissions(forms access.FormScope) (int, error)
 	CountSubmissions(formID string) (int, error)

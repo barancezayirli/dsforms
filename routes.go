@@ -326,10 +326,6 @@ func routes(d serverDeps) *chi.Mux {
 	}
 	backupHandler := &handler.BackupHandler{Room: d.room, Rooms: rooms, Base: base, Store: d.store, Counts: d.store}
 
-	// What follows a submit, for both ways a message comes into an inbox.
-	runner := handler.NewRunner(d.mailer, d.webhook, d.store, d.limits, d.work, hosted)
-	runner.Until = d.sending
-	submitHandler.Runner, quarantineHandler.Runner, adminHandler.Runner = runner, runner, runner
 	visitors := handler.VisitorPages{Templates: base.Templates, AssetVer: base.AssetVer}
 	submitHandler.Pages = visitors
 	waitlistSubmitHandler := &handler.WaitlistSubmitHandler{
@@ -348,6 +344,11 @@ func routes(d serverDeps) *chi.Mux {
 	case d.sendMailer != nil:
 		waitlistSubmitHandler.Mailer = d.sendMailer
 	}
+	// What follows a submit, for both ways a message comes into an inbox.
+	runner := handler.NewStepRunner(d.mailer, d.webhook, handler.Doing{
+		Waitlists: handler.WaitlistDoer{Store: d.store, Mail: waitlistSubmitHandler.Mailer, Site: d.cfg.BaseURL}}, d.store, d.limits, d.work, hosted)
+	runner.Until = d.sending
+	submitHandler.Runner, quarantineHandler.Runner, adminHandler.Runner = runner, runner, runner
 	// On the hosted service the rounds behind see to what is left (hosted.Background), and on
 	// an install this one does, at once after a start and then again and again.
 	if !hosted && d.work != nil && !d.noRounds {

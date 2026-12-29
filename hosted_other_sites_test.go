@@ -88,6 +88,10 @@ var ownPosts = map[string]func(h *hosted, box *postbox.Box) (v *visitor, page an
 		v, link := h.aLink(box, service.VerifyEmail)
 		return v, v.get(link), "Confirm", nil
 	},
+	"/notify/end/{key}": func(h *hosted, _ *postbox.Box) (*visitor, answer, string, typing) {
+		v := h.browser()
+		return v, v.get(h.hasEndLink(h.acme, stranger)), endThem, nil
+	},
 	"/reset/{secret}": func(h *hosted, box *postbox.Box) (*visitor, answer, string, typing) {
 		v, link := h.aLink(box, service.ResetPassword)
 		return v, v.get(link), "Save password", typing{"New password": hers, "The same password again": hers}

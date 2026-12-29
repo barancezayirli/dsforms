@@ -11,6 +11,7 @@ import (
 	"os"
 
 	"github.com/barancezayirli/formward/internal/config"
+	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
 )
 
@@ -74,6 +75,9 @@ func OpenData(file config.DataFile) (*store.Store, error) {
 // resolve is a variable only for the tests, which take the file away between
 // looking for it and opening it, as a restore does.
 var resolve = config.ResolveDBPath
+
+// freeRoom is a variable only for the tests, which have a disk that is full.
+var freeRoom = sqlfile.FreeRoom
 
 // open opens the data file the server uses. ok is false when it was refused or
 // could not be opened, which has been said.

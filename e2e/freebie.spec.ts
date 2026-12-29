@@ -91,6 +91,34 @@ for (const javaScriptEnabled of [true, false]) {
       expect(given.content.equals(whole), 'the same bytes').toBe(true);
     });
 
+    test('ACT-AC32, form.freebie.link: after a file that is too large a link is given instead, and it is saved with its words', async ({ page }) => {
+      await signIn(page);
+      // Without a script the file goes with it: as much of it as the service reads.
+      for (const mega of javaScriptEnabled ? [12, 41, 50] : [12]) {
+        const id = await newForm(page, { name: 'Contact' });
+        await adds(page, id);
+        await files(page).setInputFiles(pdf('Bigger.pdf', Buffer.alloc(mega * 1024 * 1024, 'a line of the catalogue\n')));
+        if (javaScriptEnabled) await says(page, `Bigger.pdf is ${mega} MB. Choose a file up to 10 MB, or give a link.`);
+        await main(page).getByText('A link', { exact: true }).click();
+        if (javaScriptEnabled) {
+          await expect(files(page), `${mega} MB: the file does not go with a link`).toBeDisabled();
+          await main(page).getByText('A file', { exact: true }).click();
+          await expect(files(page), `${mega} MB: back at the file`).toBeEnabled();
+          expect(await files(page).evaluate((el: HTMLInputElement) => el.files?.[0]?.name), 'the file is still chosen').toBe('Bigger.pdf');
+          await says(page, `Bigger.pdf is ${mega} MB. Choose a file up to 10 MB, or give a link.`);
+          await main(page).getByText('A link', { exact: true }).click();
+        }
+        await field(page, 'Link').fill('https://boxworks.example/guide');
+        await field(page, 'Subject').fill('Your guide');
+        await field(page, 'Text').fill('Here it is.');
+        await button(page, 'Save changes').click();
+        await says(page, 'Saved.');
+        await expect(field(page, 'Link'), `${mega} MB`).toHaveValue('https://boxworks.example/guide');
+        await expect(field(page, 'Subject'), `${mega} MB`).toHaveValue('Your guide');
+        await expect(field(page, 'Text'), `${mega} MB`).toHaveValue('Here it is.');
+      }
+    });
+
     test('ACT-AC32, form.freebie.link: only what is chosen is asked for, a file or a link, and what was typed is there again', async ({ page }) => {
       await signIn(page);
       const id = await newForm(page, { name: 'Contact' });
@@ -155,6 +183,17 @@ test.describe('in an app of its own', () => {
     await says(page, 'Saved.');
     await page.goto(await getsOne(page, id));
     expect((await downloads(page)).content.toString()).toBe('a list');
+  });
+
+  test('ACT-AC32, form.freebie.big: the name of a file is shown as it is, whatever signs are in it', async ({ page }) => {
+    await signIn(page);
+    const id = await newForm(page, { name: 'Contact' });
+    await adds(page, id);
+    const name = "A $& B $$ C $` D $' {size}.pdf";
+    await files(page).setInputFiles(pdf(name, Buffer.from('a list')));
+    await expect(main(page).locator('[data-dropzone-name]')).toHaveText(name);
+    await files(page).setInputFiles(pdf(name, Buffer.alloc(12 * 1024 * 1024)));
+    await expect(main(page).getByRole('alert').filter({ visible: true })).toHaveText(`${name} is 12 MB. Choose a file up to 10 MB, or give a link.`);
   });
 
   test('ACT-AC52: a file that was chosen, and a text, are asked about before they are lost, and not once they are saved', async ({ page }) => {

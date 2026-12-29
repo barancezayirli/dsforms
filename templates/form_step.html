@@ -27,7 +27,12 @@
         </label>
       </div>
       {{end}}
-      {{template "field" (dict "Name" "target" "Label" .Label "Type" .Type "Value" .Target "Placeholder" .Placeholder "Hint" .Hint "Autofocus" (.First "target") "Error" (.At "target"))}}
+      {{if and .Gone (not (.At "target"))}}{{template "notice" (dict "Kind" "warning" "Icon" "warning" "Text" .Choosing.Gone)}}{{end}}
+      {{if and .Choosing (not .Choices)}}
+      <p>{{.Choosing.None}} <a class="link" href="{{$.Root}}/admin/{{.Choosing.MakeAt}}"><u>{{.Choosing.Make}}</u></a></p>
+      {{else}}
+      {{template "field" (dict "Name" "target" "Label" .Label "Type" .Type "Options" .Options "Value" .Target "Placeholder" .Placeholder "Hint" .Hint "Autofocus" (.First "target") "Error" (.At "target"))}}
+      {{end}}
       {{- with .AsksYes}}{{template "notice" .}}{{if .PostText}}
   <button class="notice-link" type="submit" form="send-link">{{.PostText}}</button>
 </div>{{end}}
@@ -35,7 +40,7 @@
     </div>
     {{with .NotYet}}<p class="muted">{{.}}</p>{{end}}
     <div class="cluster">
-      <button class="btn btn-primary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-check"/></svg>Save action</button>
+      {{if or (not .Choosing) .Choices}}<button class="btn btn-primary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-check"/></svg>Save action</button>{{end}}
       {{if .Kind.Tested}}<button class="btn btn-secondary" type="submit" name="do" value="test"><svg class="i" aria-hidden="true"><use href="#ph-paper-plane-tilt"/></svg>Send a test</button>{{end}}
       {{if eq (print .Kind.Kind) "page"}}<a class="btn btn-secondary" href="{{.OurPage}}" target="_blank" rel="noopener"><svg class="i" aria-hidden="true"><use href="#ph-eye"/></svg>See our page</a>{{end}}
       {{if .StepID}}<button class="btn btn-quiet" type="submit" form="remove-step">Remove</button>{{end}}

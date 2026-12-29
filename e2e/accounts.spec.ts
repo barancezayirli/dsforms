@@ -3,7 +3,7 @@ import { appThatAsks } from './support/asks.ts';
 import { expect, navigations, notAsked, ofAccounts, passphrase, test as ofTheService } from './support/hosted.ts';
 import { keptMail, silentMail, type KeptMail } from './support/mailserver.ts';
 import { button, field, heading, main, notices } from './support/parts.ts';
-import { asksForAnotherEmail, chosen, linkTo, sendsTheSignUp, sentAsItIs, signsUp, untilTooMany } from './support/people.ts';
+import { acceptsTheTerms, asksForAnotherEmail, chosen, invites, linkTo, sendsTheSignUp, sentAsItIs, signsUp, untilTooMany } from './support/people.ts';
 import { canBeWrong, wordsOf, wordsOfTheService, wordsOn } from './support/program.ts';
 import { tabInto, tabTo } from './support/read.ts';
 import { signsIn } from './support/signin.ts';
@@ -263,7 +263,7 @@ const unseen: Record<string, string> = {
   ...Object.fromEntries(['was to stop on', 'It changes on', 'The plan that was chosen last could not be put back: it is on the', 'stopped as was noted before, and nothing is charged for it.']
     .map((words) => [words, 'the email about two choices that came too late: TestTwoChoicesThatCameTooLateAreToldInOneEmail reads all of it'])),
   // Why the email of a message was left out, as it is noted with its step.
-  ...Object.fromEntries(['The address has not said yes', 'The plan has no emails', 'The emails of the month are used up']
+  ...Object.fromEntries(['The address has not said yes', 'The address said no to these emails', 'The plan has no emails', 'The emails of the month are used up']
     .map((words) => [words, 'the note of a step, and no page has its words: TestWhyAnEmailIsLeftOut brings each about'])),
 };
 
@@ -432,6 +432,29 @@ test('GRD-R11, ORG-AC34: every page, form and sentence that only the service has
   await state(theirs);
   await theirs.goto(asks);
   await heading(theirs, 'This link is too old');
+  await state(theirs);
+  // And the link in the foot of its emails: the question, the no, a link that is cut, and one of somebody who joined since.
+  await theirs.request.post('/f/acme-form', { form: { message: 'After the yes' }, headers: { 'X-Forwarded-For': '203.0.113.9', Accept: 'text/html' }, maxRedirects: 0 });
+  const ends = await linkTo(mail, hosted, outsider, 2);
+  await theirs.goto(ends);
+  await state(theirs);
+  await button(theirs, 'End these emails').click();
+  await heading(theirs, 'You get no more emails');
+  await state(theirs);
+  allowStatus(404);
+  await theirs.goto(ends.slice(0, -1));
+  await heading(theirs, 'This link does not work');
+  await state(theirs);
+  await invites(page, hosted, 'Acme', outsider);
+  const joins = await (await browser.newContext({ baseURL: hosted.url })).newPage();
+  await joins.goto(await linkTo(mail, hosted, outsider, 3));
+  await field(joins, 'Password').fill(chosen);
+  await acceptsTheTerms(joins);
+  await button(joins, 'Create account and join').click();
+  await joins.waitForURL(/\/admin/);
+  await joins.context().close();
+  await theirs.goto(ends);
+  await heading(theirs, /^You belong to/);
   await state(theirs);
 
   await mail.stop();

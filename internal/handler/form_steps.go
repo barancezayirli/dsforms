@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"cmp"
 	"log"
 	"net/url"
 	"strings"
@@ -23,6 +24,7 @@ var stepPages = []KindPage{
 	{store.StepEmail, "Send an email", "to you or a colleague", true},
 	{store.StepSlack, "Post to Slack", "in a channel", true},
 	{store.StepDiscord, "Post to Discord", "in a channel", true},
+	{store.StepWaitlist, "Add to a waitlist", "one of yours", false},
 	{store.StepWebhook, "Send to a webhook", "as JSON, to any address", true},
 	{store.StepPage, "Show a page", "where the visitor lands", false},
 }
@@ -105,8 +107,15 @@ func (h *AdminHandler) stepList(data *formEditData) {
 		log.Printf("form settings: failed steps of %s: %v", logline.ID(id), err)
 		data.Degraded = true
 	}
+	names := h.chosenNames(all, data)
 	for i, one := range all {
 		row := stepRow{Step: one, Index: i + 1, Title: rowTitle(one.Kind), Says: saysOf(one), Icon: stepLooks[one.Kind].icon}
+		if kind := stepLooks[one.Kind].choices; kind != nil {
+			row.Says = ""
+			if of := names[one.Kind]; of != nil {
+				row.Says = cmp.Or(of[one.Target], kind.GoneRow)
+			}
+		}
 		row.Up, row.Down, row.Switch = moveName("up", row.Title, row.Index), moveName("down", row.Title, row.Index), switchName(row.Title, row.Index)
 		if n := failing[one.ID]; n > 0 {
 			row.Failing = true
