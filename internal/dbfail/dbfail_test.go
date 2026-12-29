@@ -9,8 +9,10 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
@@ -45,6 +47,58 @@ func asks(t *testing.T) (db *sql.DB, do func() []bool) {
 		}
 		return answered
 	}
+}
+
+// TestTheReadingsOfOneMomentAreCounted, for a test that says how many there may be: neither what is asked
+// one after another, nor a write, nor what is read within a transaction, nor the test's own.
+func TestTheReadingsOfOneMomentAreCounted(t *testing.T) { // E12
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		db, do := asks(t)
+		q := Watch(t, db)
+		atOnce := func(times int, one func()) {
+			var all sync.WaitGroup
+			for range times {
+				all.Go(one)
+			}
+			all.Wait()
+		}
+		within := func() {
+			tx, err := db.Begin()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			var n int
+			if err := errors.Join(tx.QueryRow("SELECT COUNT(*) FROM a").Scan(&n), tx.Rollback()); err != nil {
+				t.Error(err)
+			}
+		}
+		writes := func() {
+			if _, err := db.Exec("INSERT INTO a VALUES (1)"); err != nil {
+				t.Error(err)
+			}
+		}
+		for _, tt := range []struct {
+			what  string
+			do    func()
+			most  int
+			takes time.Duration
+		}{
+			{"three after another", func() { do() }, 1, 3 * time.Second},
+			{"four times three beside each other", func() { atOnce(4, func() { do() }) }, 4, 3 * time.Second},
+			{"one after those", func() { do() }, 1, 3 * time.Second},
+			{"a write", writes, 0, 0},
+			{"two within transactions", func() { atOnce(2, within) }, 0, 0},
+			{"the test's own", func() { q.Unwatched(func() { do() }) }, 0, 0},
+		} {
+			most, from := q.Slowly(time.Second), time.Now()
+			tt.do()
+			if got, took := most(), time.Since(from); got != tt.most || took != tt.takes {
+				t.Errorf("E12 of %s it counts %d at one moment, in %v; want %d in %v", tt.what, got, took, tt.most, tt.takes)
+			}
+		}
+	})
 }
 
 // However many parts there are, together they refuse what Each does, and nothing twice.
