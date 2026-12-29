@@ -434,6 +434,7 @@ func TestEveryLinkOnEveryPageLeadsSomewhere(t *testing.T) {
 	r, s := oauthRouter(t, site, true)
 	v := admin(t, r)
 	fill(t, v, s)
+	missedTwenty(t, s, value(t, s.DB(), "SELECT form_id FROM submissions WHERE is_held = 0 LIMIT 1"))
 
 	opened := map[string]bool{} // the routes that were
 	pages := eachPage(t, v, func(path, from string, a answer) {
@@ -622,6 +623,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 	form, _, _ := strings.Cut(message, "/submissions/")
 	step := find(form+"/after", form+`/after/`+id)
 	held := find("/admin/quarantine", `/admin/quarantine\?sel=`+id)
+	missedTwenty(t, s, strings.TrimPrefix(form, "/admin/forms/"))
 	list := find("/admin/waitlists", `/admin/waitlists/`+id)
 	email := find(list+"/broadcast", list+`/broadcasts/`+id)
 	onList := strings.TrimPrefix(list, "/admin/waitlists/")
@@ -680,6 +682,8 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"form_detail.html":       {page(form)},
 		"form_step.html":         {page(step), sent(form+"/after/new/email", url.Values{"target": {""}})},
 		"form_step_new.html":     {page(form + "/after/new")},
+		"form_step_twenty.html":  {page(value(t, s.DB(), "SELECT '/admin/forms/' || form_id || '/after/' || id FROM steps WHERE kind = 'twenty'"))},
+		"twenty.html":            {page("/admin/twenty")},
 		"submission_detail.html": {page(message), piece(message)},
 		"search.html":            {page("/admin/search?q=order")},
 		"quarantine.html":        {page("/admin/quarantine"), piece(held)},

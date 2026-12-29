@@ -47,12 +47,12 @@ file-csv file-html fingerprint flag funnel
 gauge gear-six github-logo hard-drives
 link list list-numbers lock-key
 magnifying-glass megaphone
-package paper-plane-tilt plus plus-circle prohibit
+package paper-plane-tilt plugs plugs-connected plus plus-circle prohibit
 question
 selection-slash shield-check shield-warning sidebar-simple sign-out slack-logo
 sliders-horizontal star
 terminal-window text-aa trash tray tray-arrow-down
-upload-simple user-check user-circle user-focus user-minus users-three
+upload-simple user-check user-circle user-focus user-minus user-plus users-three
 warning warning-circle webhooks-logo x
 "
 

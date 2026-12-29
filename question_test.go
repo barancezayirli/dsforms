@@ -35,6 +35,8 @@ var needNoQuestion = map[string]string{
 	"/admin/forms/*/after/*/send-link":          "sends an email again, with a new link",
 	"/admin/forms/*/after/*/move do=up":         "moves a step, which can be moved back",
 	"/admin/forms/*/after/*/move do=down":       "moves a step, which can be moved back",
+	"/admin/twenty":                             "connects Twenty, which can be disconnected",
+	"/admin/twenty/again":                       "tries once more what had failed, and loses nothing",
 	"/admin/forms/*/submissions/*/runs/*/again": "tries once more what had failed, and loses nothing",
 	"/admin/forms/*/read-all":                   "marks messages as read, and loses none",
 	"/admin/waitlists/new":                      "adds a waitlist, which can be deleted",

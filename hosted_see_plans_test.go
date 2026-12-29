@@ -31,7 +31,7 @@ import (
 const (
 	seePlans  = "See plans"
 	whoCan    = "ada@people.example, the owner, can change the plan."
-	fullLimit = "forms=1 users=2 submissions=1 held_days=14 agents=no"
+	fullLimit = "forms=1 users=2 submissions=1 held_days=14 agents=no twenty=no"
 )
 
 // showsPlans fails unless a box leads an owner to the plans of an organization by its root, and
@@ -88,7 +88,7 @@ func atEveryLimit(t *testing.T, is whose, emails int) *hosted {
 	if is == noStripe {
 		h = theService(t, func(d *hostedDeps) { withAppsAndContact(d); d.sendsTo(box) })
 		h.clock.Store(aMarchDay.UnixNano())
-		h.allows(plan.Change{Forms: number(1), Users: number(2), Messages: number(1), HeldDays: number(14), Emails: number(emails), Agents: ptrTo(false)})
+		h.allows(plan.Change{Forms: number(1), Users: number(2), Messages: number(1), HeldDays: number(14), Emails: number(emails), Agents: ptrTo(false), Twenty: ptrTo(false)})
 	} else {
 		c := aCounter(t, aMarchDay, withApps, func(d *hostedDeps) { d.sendsTo(box) })
 		small := []string{"start"}
@@ -101,6 +101,11 @@ func atEveryLimit(t *testing.T, is whose, emails int) *hosted {
 				form = append(form, "metadata["+name+"]", value)
 			}
 			c.inStripe("POST", "products/"+c.product[short], form...)
+		}
+		if is == aBiggerOne { // which has Twenty
+			for _, short := range []string{"small", "big"} {
+				c.inStripe("POST", "products/"+c.product[short], "metadata[twenty]", "yes")
+			}
 		}
 		c.takesOver()
 		if is == theBiggest {
@@ -190,6 +195,9 @@ func limitPlaces() []aPlace {
 			h.usedLast(h.mia, h.acme)
 			return v.askedBy(h.app("Assistant"))
 		}, nil, -1, nil},
+
+		{"the page of Twenty", noTwenty, onPage("/twenty"), onlyMembers, -1, nil},
+		{"a new step to Twenty", noTwenty, onPage("/forms/zz-acme-f/after/new/twenty"), onlyMembers, -1, nil},
 	}
 }
 
