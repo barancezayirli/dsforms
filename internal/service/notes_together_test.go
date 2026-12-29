@@ -32,9 +32,12 @@ import (
 // come while another write has the turn are written together, and each still hears of its own alone
 // (T32 of phase 4). What is asked here is asked of the package's own functions.
 
+// brokeWith is what a note that breaks says, which can be what somebody typed.
+const brokeWith = "zz a note that breaks"
+
 func init() {
 	sqlite.MustRegisterScalarFunction("zz_breaks", 0, func(*sqlite.FunctionContext, []driver.Value) (driver.Value, error) {
-		panic("zz a note that breaks")
+		panic(brokeWith)
 	})
 }
 
@@ -548,17 +551,28 @@ func TestNobodyWaitsForeverForANote(t *testing.T) { // T32, ACT-AC14, E11
 	}
 }
 
+// brokeByType is the line of the log for something that broke with a string.
+var brokeByType = regexp.MustCompile(`(?m)panic in .+: string$`)
+
 // TestANoteThatBreaksKeepsNobodyWaiting: whoever stands beside it is told what became of theirs, and the
-// next is written.
+// next is written. The log says that it broke, by the type of what it said; its words are nowhere.
 func TestANoteThatBreaksKeepsNobodyWaiting(t *testing.T) { // T32, ACT-AC14, E11
 	t.Parallel()
 	for _, at := range []int{0, 2, 4} {
 		t.Run(fmt.Sprint(at), func(t *testing.T) {
 			t.Parallel()
-			if !ownprocess.Is(t) { // a panic that nobody catches ends the process
+			if !ownprocess.Is(t) { // a panic that nobody catches ends the process, and it reads the log
 				return
 			}
-			oneOfFive(t, at, "zz_breaks()")
+			log := ownprocess.LogOf(t)
+			for i, err := range oneOfFive(t, at, "zz_breaks()") {
+				if strings.Contains(fmt.Sprint(err), brokeWith) {
+					t.Errorf("T32 the one who came as number %d hears the words of the note that broke: %v", i+1, err)
+				}
+			}
+			if said := log.String(); strings.Contains(said, brokeWith) || !brokeByType.MatchString(said) {
+				t.Errorf("T32 of a note that broke the log says this; want that it did, with its type and none of its words:\n%s", said)
+			}
 		})
 	}
 }
@@ -576,8 +590,9 @@ func TestANoteThatUndoesTheWholeWriteLeavesWhatWasTold(t *testing.T) { // T32, A
 }
 
 // oneOfFive has five notes come together, of which SQLite answers the one at a place so. Kept are exactly
-// those of whom it was told, and the next notes of the others are written.
-func oneOfFive(t *testing.T, at int, with string) {
+// those of whom it was told, and the next notes of the others are written. heard is what each of the five
+// was answered.
+func oneOfFive(t *testing.T, at int, with string) (heard []error) {
 	t.Helper()
 	w, ids := ofMany(t, 5)
 	c := w.counted()
@@ -590,7 +605,8 @@ func oneOfFive(t *testing.T, at int, with string) {
 	letGo()
 	var told []string
 	for i, one := range callers {
-		if one.answer(t) == nil {
+		heard = append(heard, one.answer(t))
+		if heard[i] == nil {
 			told = append(told, ids[i])
 		}
 	}
@@ -609,6 +625,7 @@ func oneOfFive(t *testing.T, at int, with string) {
 	if left := w.Work.Wait(ctx); len(left) != 0 {
 		t.Errorf("T32 a stop finds %v under way", left)
 	}
+	return heard
 }
 
 // TestANoteThatComesDuringTheSecondTryIsNotRefusedWithIt: it waited for no turn yet, so it is left to the
