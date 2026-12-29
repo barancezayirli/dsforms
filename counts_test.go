@@ -54,7 +54,7 @@ func TestEveryPageWritesALargeCountWithAComma(t *testing.T) { // U3
 	t.Run("what is there", func(t *testing.T) {
 		t.Parallel()
 		r, s := filled(t)
-		sentTo(t, s, "some", "We picked a date", 1500, 1150, 1230)
+		sentTo(t, s, "some", "We picked a date", 1500, 1150, 1230) // and those 1,230 are on the list too
 		if _, err := s.DB().Exec(`WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < 1003)
 			INSERT INTO filter_rules (id, kind, type, value, hits) SELECT 'r' || n, 'block', 'domain', 'shop' || n || '.example', 4812 FROM i`); err != nil {
 			t.Fatal(err)
@@ -71,10 +71,10 @@ func TestEveryPageWritesALargeCountWithAComma(t *testing.T) { // U3
 			{"/admin/forms/f1/edit", nil}, // only its question has a count
 			{"/admin/quarantine", []string{"1,310 held", "of 1,310"}},
 			{"/admin/rules", []string{"1,003 rules", "shop7.example domain 4,812"}},
-			{"/admin/waitlists", []string{"1 waitlist · 1,105 signups"}},
-			{"/admin/waitlists/w1?page=45", []string{"1,105 in all", "p1105@example.com #1,105"}},
-			{"/admin/waitlists/w1/edit", []string{"Its 1,105 signups"}},
-			{writeTo, []string{"Send to 1,105 people", "1,500 of 3,880 sent", "1,150 failed"}},
+			{"/admin/waitlists", []string{"1 waitlist · 2,335 signups"}},
+			{"/admin/waitlists/w1?page=45", []string{"2,335 in all", "p1105@example.com #1,105"}},
+			{"/admin/waitlists/w1/edit", []string{"Its 2,335 signups"}},
+			{writeTo, []string{"Send to 2,335 people", "1,500 of 3,880 sent", "1,150 failed"}},
 			{"/admin/waitlists/w1/broadcasts/some", []string{"Sent 1,500 of 3,880", "Waiting 1,230", "Failed 1,150", "and 1,050 more"}},
 			{"/admin/backups", []string{"2 forms, 2,514 messages, 1 waitlist", "Unread 1,204"}},
 			{"/admin/forms/f1/submissions/f1-1204", []string{"1,204 of 1,204"}}, // the last: it is read by this
