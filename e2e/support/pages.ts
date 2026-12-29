@@ -154,7 +154,6 @@ const send = (fields: Record<string, string>, button: string, words: string | Re
 };
 /** Every field of a form that can be wrong, and is. A browser would send this address, whose mailbox has a sign too many. */
 const wrongAddress = `${'a'.repeat(65)}@shop.example`;
-const wrongLinks = { 'Redirect after submit': 'shop.example/thanks', 'Webhook URL': 'ftp://hooks.example/x' };
 const formMistakes = { Name: '   ', 'Send an email to': wrongAddress };
 /** Has a form accept only fields of its owner's choice, sets its ready-made form up, and opens that as a visitor. */
 const readyMade = (words: Words, after?: (at: At) => Promise<unknown>) => async (at: At) => {
@@ -207,8 +206,9 @@ const submits = (path: string, fields: Record<string, string>, status: number) =
   await page.waitForURL(`**${path}`);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 };
+type Leaving = Pick<At, 'page' | 'app'> & { d: Pick<Seeded, 'waitlist'> };
 /** Opens the link by which the one person of the waitlist leaves it, with the key that an email would have made. */
-const leaves = async ({ page, app, d }: At, everyone = false) => {
+const leaves = async ({ page, app, d }: Leaving, everyone = false) => {
   const db = new DatabaseSync(join(app.folder, 'app.db'), { timeout: 5_000 });
   const { changes } = db.prepare('UPDATE waitlist_entries SET leave_key = ? WHERE waitlist_id = ? AND email = ?').run('zz-key-of-one-person-00', d.waitlist.id, d.waitlist.email);
   db.close();
@@ -219,17 +219,21 @@ const leaves = async ({ page, app, d }: At, everyone = false) => {
   await says(page, `You get no more emails about ${d.waitlist.name}.`);
 };
 /** The same, and presses the button. */
-const hasLeft = async (at: At, everyone = false) => {
+export const hasLeft = async (at: Leaving, everyone = false) => {
   await leaves(at, everyone);
   await main(at.page).getByRole('button', { name: 'Leave the list' }).click();
   await says(at.page, `${at.d.waitlist.email} gets no more emails about ${at.d.waitlist.name}.`);
 };
 /** Takes a table away from under the app, as a data file does that is damaged. */
-const breaks = (table: string, status = 200) => async ({ page, app, allowStatus }: At) => {
-  if (status >= 400) allowStatus(status);
+export const takeAway = (app: App, table: string) => {
   const db = new DatabaseSync(join(app.folder, 'app.db'), { timeout: 5_000 });
   db.exec(`PRAGMA foreign_keys = OFF; PRAGMA legacy_alter_table = ON; ALTER TABLE ${table} RENAME TO ${table}_away`);
   db.close();
+};
+/** The same, and what the open page answers then. */
+const breaks = (table: string, status = 200) => async ({ page, app, allowStatus }: At) => {
+  if (status >= 400) allowStatus(status);
+  takeAway(app, table);
   expect((await page.reload())?.status()).toBe(status);
 };
 
