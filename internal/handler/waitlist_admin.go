@@ -301,6 +301,14 @@ func (h *WaitlistHandler) subscribed(id string) figure {
 	return figure(n)
 }
 
+// whoLeft is how many of the total have left, or unknownFigure where either number is.
+func whoLeft(total, subscribed figure) figure {
+	if total == unknownFigure || subscribed == unknownFigure {
+		return unknownFigure
+	}
+	return max(total-subscribed, 0)
+}
+
 // Edit handles POST to update a waitlist.
 func (h *WaitlistHandler) Edit(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")

@@ -51,6 +51,50 @@ type LeavePage struct {
 	From     string // the organization, on the hosted service; "" on an install
 }
 
+// Asks says that the page has the button that leaves, and Left the one that joins again.
+func (p LeavePage) Asks() bool { return p.State == LeaveAsks }
+func (p LeavePage) Left() bool { return p.State == LeaveDone }
+
+// Icon, Heading and Words are what the card of the page says.
+func (p LeavePage) Icon() string {
+	switch p.State {
+	case LeaveAsks:
+		return "envelope-simple"
+	case LeaveNoOne:
+		return "question"
+	}
+	return "check-circle"
+}
+
+func (p LeavePage) Heading() string {
+	switch p.State {
+	case LeaveAsks:
+		return "Leave this list?"
+	case LeaveDone:
+		return "You have left the list"
+	case LeaveBack:
+		return "You are back on the list"
+	}
+	return "This link does not work"
+}
+
+func (p LeavePage) Words() []Piece {
+	switch p.State {
+	case LeaveAsks:
+		from := "."
+		if p.From != "" {
+			from = " from " + p.From + "."
+		}
+		return []Piece{{Text: "You get no more emails about "}, {Text: p.List, Strong: true}, {Text: from}}
+	case LeaveDone:
+		return []Piece{{Text: p.Email, Strong: true}, {Text: " gets no more emails about " + p.List + "."}}
+	case LeaveBack:
+		// Nothing is drawn for this one: the list is named, and no sentence is made up.
+		return []Piece{{Text: p.List, Strong: true}}
+	}
+	return []Piece{{Text: "Open it again from the newest email. If it still fails, answer that email and ask to be taken off."}}
+}
+
 // LeaveHandler answers GET, HEAD and POST at /w/{waitlistID}/leave/{key}.
 type LeaveHandler struct {
 	Store LeaveStore

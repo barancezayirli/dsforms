@@ -27,3 +27,14 @@ carry-over, exports, the link and RFC 8058 heads, the worker and confirmations, 
 - `store.Linked`, `EntryOf`, `CountSubscribed` are beside the Interfaces.
 - An older version knows nothing of `left_at`: it writes to who left (in the guide).
 - Finding a key scans its list (the store tests fix the indexes); links of nobody are limited.
+## Screens (built)
+- `templates/leave.html` (states from `LeavePage`'s methods), the list's cards, the people, the page to write.
+  Pictures beside the drawings: `planning/qa/phase-4/T40/`.
+- Not drawn: "You are back on the list" (the heading and the list's name, no sentence), "Everyone on this list
+  has unsubscribed." in place of the button, the unseen column heading "Status".
+- As drawn and worth a look: the page to leave shows the Formward brand, on an install too.
+## For the test author (the screens)
+- `question_test.go`: `needNoQuestion` needs `" do=leave"` and `" do=join"` (the page is the question).
+- `name_test.go`: data for `leave.html`. `e2e/support/pages.ts`: its states. `inAFrame`: `"leave.html": false`.
+- `email_test.go` `mailRouter`: the worker has no `Site`, so a broadcast's link has no host (main.go sets it).
+

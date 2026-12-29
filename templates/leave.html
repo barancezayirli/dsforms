@@ -1,0 +1,15 @@
+<!-- The page of the link by which somebody leaves a waitlist (public.unsubscribe). It goes in no
+     frame, and its forms post to its own address, which has the key. -->
+{{template "bare-start" (dict "Title" "Unsubscribe" "AssetVer" .AssetVer "Brand" true "NoIcon" true)}}
+<div class="card">
+  {{template "empty" (dict "Icon" .Icon "Title" .Heading "Words" .Words)}}
+  {{- if .Asks}}
+  <form class="stack" method="POST">
+    <button class="btn btn-primary btn-block" type="submit" name="do" value="leave">Leave the list</button>
+  </form>
+  {{- end}}
+</div>
+{{- if .Left}}
+<form class="bare-foot" method="POST">Left by mistake? <button class="btn btn-quiet link" type="submit" name="do" value="join">Join again</button></form>
+{{- end}}
+{{template "bare-end"}}
