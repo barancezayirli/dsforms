@@ -17,7 +17,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/barancezayirli/formward/internal/reach"
 )
@@ -326,9 +325,6 @@ func (c *Client) version(ctx context.Context) (version string, err error) {
 // The most that a list of fields may have, of objects and of fields of one.
 const mostObjects, mostFields = 200, 2000
 
-// longestName is how many signs a field's name has at most, and as many of its label are kept.
-const longestName = 200
-
 // fields asks /metadata, which needs no right and gives every field, on both versions.
 func (c *Client) fields(ctx context.Context) ([]Field, error) {
 	question := map[string]string{"query": "{objects(paging:{first:200}){edges{node{nameSingular fieldsList{name label type isActive isSystem}}}}}"}
@@ -397,10 +393,7 @@ func (s stream) node() (of string, all []Field, err error) {
 						}
 						return s.skip()
 					})
-					if active && !system && utf8.RuneCountInString(f.Name) <= longestName {
-						if utf8.RuneCountInString(f.Label) > longestName {
-							f.Label = string([]rune(f.Label)[:longestName])
-						}
+					if active && !system {
 						all = append(all, f)
 					}
 					return err
