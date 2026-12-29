@@ -338,6 +338,9 @@ func TestTwoSpellingsLeaveTogetherAndTheOlderComesBack(t *testing.T) { // ACT-R2
 				b := inMemoryBox(t)
 				bothSpellings(b)
 				keys := [2]string{b.keyOf(Hannah), b.keyOf(inSmalls)}
+				if keys[0] == keys[1] { // or it ends with whichever row the owner removes
+					t.Error("ACT-R21 the two spellings have one link between them")
+				}
 				b.leaves(link)
 				b.want("ACT-R21 one link is used, and an email goes to", b.getIt(), ben)
 				for _, spelled := range []string{Hannah, inSmalls, strings.ToUpper(Hannah)} {
@@ -599,6 +602,8 @@ func TestWhoLeftAndIsRemovedIsAddedByNoStep(t *testing.T) { // ACT-R21, E55, E24
 	b.leaves(ben)
 	removes(1)
 	b.want("ACT-R21 removed after leaving", b.hasLeft(ben), true)
+	removes(1)
+	b.want("ACT-R21 signed up again, and removed without having left since", b.hasLeft(Hannah), false)
 	b.must(b.DeleteWaitlist("w1"))
 	b.must(b.CreateWaitlist(Waitlist{ID: "w1", Name: "Another"}))
 	b.want("ACT-R21 left a list that is gone", b.hasLeft(ben), false)
@@ -618,6 +623,17 @@ func TestBothSpellingsAreRemovedOneByOne(t *testing.T) { // ACT-R21, E55
 	b.want("ACT-R21 they come back in the old place", b.signsUp(inSmalls), Joined{Position: 1, Back: true})
 	b.want("ACT-R21 they have left", b.hasLeft(inSmalls), false)
 	b.want("ACT-R21 an email goes to", b.getIt(), Hannah+" "+ben)
+
+	// Back by the link, they are nobody who left, also once the owner removes them.
+	b = inMemoryBox(t)
+	bothSpellings(b)
+	key := b.leaves(inSmalls)
+	b.must(b.DeleteEntry("w1", "of "+Hannah+" at "+value(t, b.Store, "SELECT time(created_at) FROM waitlist_entries WHERE email = '"+Hannah+"'")))
+	b.must(b.JoinAgain("w1", key))
+	b.want("ACT-R21 back by the link, an email goes to", b.getIt(), ben+" "+inSmalls)
+	b.must(b.DeleteEntry("w1", "second"))
+	b.want("ACT-R21 removed after they came back", b.hasLeft(Hannah), false)
+	b.want("ACT-R21 a step adds them anew", b.signsUpWith(Hannah, NoLimit(), AStep), Joined{Position: 2})
 }
 
 func TestAStepNeverBringsBackWhoLeft(t *testing.T) { // ACT-R21, E24, for T37

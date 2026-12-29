@@ -212,8 +212,56 @@ func TestComingBackIsNoneOfThePlan(t *testing.T) { // ACT-AC46, E39
 	h.isOut("ACT-AC46 without a confirmation", who, false)
 }
 
-// TestWhoComesBackLosesNoConfirmation: where the plan can't be read as it is to go, it goes later.
+// TestWhoComesBackLosesNoConfirmation: where the plan, or something of the organization's own, can't
+// be read as it is to go, it goes later.
 func TestWhoComesBackLosesNoConfirmation(t *testing.T) { // ACT-AC46
+	t.Parallel()
+	for of, own := range map[string]bool{"the main database": false, "the organization's own": true} {
+		t.Run(of, func(t *testing.T) {
+			t.Parallel()
+			h, box, _ := goesOut(t, 1000)
+			h.letterIsOver()
+			var who []string
+			for n := range 60 {
+				who = append(who, fmt.Sprintf("n%d@example.org", n))
+			}
+			h.spring(who...)
+			for _, email := range who {
+				h.leaves("ACT-AC46", email)
+			}
+			q, n, back := dbfail.Watch(t, h.main.DB()), 0, []string{}
+			sweep := q.EachOf
+			if own {
+				h.in(h.acme, func(s *store.Store) { q = dbfail.Watch(t, s.DB()) })
+				sweep = q.EachAloneOf // with all after it refused, nothing could be kept for later
+			}
+			q.WithWhatIsLeft() // the email goes out beside the answer
+			sweep(t, 0, 1, func() {
+				if n == len(who) {
+					t.Fatal("more is asked of the database than there are people here")
+				}
+				if a := writes(t, h, n, "/w/w1", asJSON, "email="+who[n]); a.status == http.StatusOK {
+					back = append(back, who[n])
+				}
+				n++
+				h.settled()
+			}, func(string) {})
+			h.behind.Round(context.Background())
+			h.behind.SendMail(context.Background())
+			h.settled()
+			for _, email := range back {
+				h.isOut("ACT-AC46", email, false)
+				if n := len(lettersTo(box, email)); n != 1 {
+					t.Errorf("ACT-AC46 %s came back and has %d confirmations, want one", email, n)
+				}
+			}
+		})
+	}
+}
+
+// TestAConfirmationThatIsOwedGoesWithItsLink: whatever of the organization's own database can't be
+// read or written as it is to go, none is lost, and none goes without its link.
+func TestAConfirmationThatIsOwedGoesWithItsLink(t *testing.T) { // ACT-R20
 	t.Parallel()
 	h, box, _ := goesOut(t, 1000)
 	h.letterIsOver()
@@ -222,28 +270,37 @@ func TestWhoComesBackLosesNoConfirmation(t *testing.T) { // ACT-AC46
 		who = append(who, fmt.Sprintf("n%d@example.org", n))
 	}
 	h.spring(who...)
-	for _, email := range who {
-		h.leaves("ACT-AC46", email)
-	}
-	q, n, back := dbfail.Watch(t, h.main.DB()), 0, []string{}
-	q.WithWhatIsLeft() // the email goes out beside the answer
-	q.Each(t, func() {
-		if n == len(who) {
-			t.Fatal("more is asked of the main database than there are people here")
+	var q *dbfail.Queries
+	h.in(h.acme, func(s *store.Store) { q = dbfail.Watch(t, s.DB()) })
+	q.WithWhatIsLeft() // a round is behind any request
+	owed := 0
+	q.EachAloneOf(t, 0, 1, func() {
+		if owed == len(who) {
+			t.Fatal("more is asked of the database than there are people here")
 		}
-		if a := writes(t, h, n, "/w/w1", asJSON, "email="+who[n]); a.status == http.StatusOK {
-			back = append(back, who[n])
-		}
-		n++
+		q.Unwatched(func() {
+			h.in(h.acme, func(s *store.Store) {
+				if _, err := s.DB().Exec("UPDATE waitlist_entries SET confirm_owed = 1 WHERE waitlist_id = 'w1' AND email = ?", who[owed]); err != nil {
+					t.Fatal(err)
+				}
+			})
+		})
+		owed++
+		h.behind.Round(context.Background())
 		h.settled()
+		h.later(time.Hour) // a claim that nobody gave back is over
 	}, func(string) {})
 	h.behind.Round(context.Background())
-	h.behind.SendMail(context.Background())
 	h.settled()
-	for _, email := range back {
-		h.isOut("ACT-AC46", email, false)
-		if n := len(lettersTo(box, email)); n != 1 {
-			t.Errorf("ACT-AC46 %s came back and has %d confirmations, want one", email, n)
+	for _, email := range who[:owed] {
+		got := lettersTo(box, email)
+		if len(got) == 0 {
+			t.Errorf("ACT-R20 the confirmation of %s is lost", email)
+		}
+		for _, m := range got {
+			if link := m.Open(t).WayOut(t, h.site); link != h.site+h.leaveLink(email) {
+				t.Errorf("ACT-R20 the confirmation of %s leads to %q, want their own link", email, link)
+			}
 		}
 	}
 }
@@ -315,7 +372,9 @@ func TestASendingThatWaitsForThePlanLeavesOutWhoLeft(t *testing.T) { // ACT-AC45
 	h.allows(plan.Change{Emails: number(has + 10)})
 	h.behind.LookAtChanges(context.Background())
 	h.behind.SendMail(context.Background())
-	mailTo(t, box, rest[1], 1)
+	if is, hers := wayOut(t, "ACT-R20 a sending of the service", mailTo(t, box, rest[1], 1)), h.leaveLink(rest[1]); is != hers {
+		t.Errorf("ACT-R20 the email of %s leads to %q, want %q", rest[1], is, hers)
+	}
 	status("done 2 2")
 	h.settled()
 	if n := len(lettersTo(box, rest[0])); n != 0 {

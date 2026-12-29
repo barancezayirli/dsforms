@@ -22,6 +22,9 @@ CREATE INDEX idx_oauth_grants_user_id ON oauth_grants(user_id)
 index idx_oauth_refresh_tokens_grant ON oauth_refresh_tokens
 CREATE INDEX idx_oauth_refresh_tokens_grant ON oauth_refresh_tokens(grant_id)
 
+index idx_runs_waiting ON runs
+CREATE INDEX idx_runs_waiting ON runs(not_before) WHERE state = 'waits'
+
 index idx_sessions_expires_at ON sessions
 CREATE INDEX idx_sessions_expires_at ON sessions(expires_at)
 
@@ -30,6 +33,9 @@ CREATE INDEX idx_sessions_user_id ON sessions(user_id)
 
 index idx_spam_signals_submission_id ON spam_signals
 CREATE INDEX idx_spam_signals_submission_id ON spam_signals(submission_id)
+
+index idx_steps_form_id ON steps
+CREATE INDEX idx_steps_form_id ON steps(form_id, place)
 
 index idx_submissions_created_at ON submissions
 CREATE INDEX idx_submissions_created_at ON submissions(created_at)
@@ -94,7 +100,16 @@ index sqlite_autoindex_oauth_grants_1 ON oauth_grants
 index sqlite_autoindex_oauth_refresh_tokens_1 ON oauth_refresh_tokens
 (made by SQLite)
 
+index sqlite_autoindex_runs_1 ON runs
+(made by SQLite)
+
+index sqlite_autoindex_runs_2 ON runs
+(made by SQLite)
+
 index sqlite_autoindex_sessions_1 ON sessions
+(made by SQLite)
+
+index sqlite_autoindex_steps_1 ON steps
 (made by SQLite)
 
 index sqlite_autoindex_submissions_1 ON submissions
@@ -113,6 +128,9 @@ index sqlite_autoindex_waitlist_entries_1 ON waitlist_entries
 (made by SQLite)
 
 index sqlite_autoindex_waitlist_entries_2 ON waitlist_entries
+(made by SQLite)
+
+index sqlite_autoindex_waitlist_left_1 ON waitlist_left
 (made by SQLite)
 
 index sqlite_autoindex_waitlists_1 ON waitlists
@@ -227,6 +245,23 @@ CREATE TABLE oauth_refresh_tokens (
     used_at    DATETIME NOT NULL DEFAULT ''
 )
 
+table runs ON runs
+CREATE TABLE runs (
+    id            TEXT PRIMARY KEY,
+    submission_id TEXT NOT NULL REFERENCES submissions(id) ON DELETE CASCADE,
+    step_id       TEXT NOT NULL,
+    kind          TEXT NOT NULL,
+    place         INTEGER NOT NULL,
+    state         TEXT NOT NULL DEFAULT 'waits' CHECK(state IN ('waits','done','failed','left_out')),
+    why           TEXT NOT NULL DEFAULT '',
+    tries         INTEGER NOT NULL DEFAULT 0,
+    not_before    DATETIME NOT NULL DEFAULT '',
+    claimed_until DATETIME NOT NULL DEFAULT '',
+    said          TEXT NOT NULL DEFAULT '',
+    ended_at      DATETIME NOT NULL DEFAULT '',
+    UNIQUE(submission_id, step_id)
+)
+
 table sessions ON sessions
 CREATE TABLE sessions (
     token_hash TEXT PRIMARY KEY,
@@ -247,6 +282,17 @@ CREATE TABLE spam_signals (
 
 table sqlite_sequence ON sqlite_sequence
 CREATE TABLE sqlite_sequence(name,seq)
+
+table steps ON steps
+CREATE TABLE steps (
+    id      TEXT PRIMARY KEY,
+    form_id TEXT NOT NULL REFERENCES forms(id) ON DELETE CASCADE,
+    place   INTEGER NOT NULL,
+    kind    TEXT NOT NULL,
+    is_on   INTEGER NOT NULL DEFAULT 1,
+    target  TEXT NOT NULL DEFAULT '',
+    fields  TEXT NOT NULL DEFAULT '{}'
+)
 
 table submissions ON submissions
 CREATE TABLE submissions (
@@ -308,8 +354,16 @@ CREATE TABLE waitlist_entries (
     email       TEXT NOT NULL,
     data        TEXT NOT NULL DEFAULT '{}',
     ip          TEXT NOT NULL DEFAULT '',
-    created_at  DATETIME NOT NULL DEFAULT (datetime('now')), waits_until DATETIME NOT NULL DEFAULT '', confirm_owed INTEGER NOT NULL DEFAULT 0, send_tries INTEGER NOT NULL DEFAULT 0, sending_until DATETIME NOT NULL DEFAULT '',
+    created_at  DATETIME NOT NULL DEFAULT (datetime('now')), waits_until DATETIME NOT NULL DEFAULT '', confirm_owed INTEGER NOT NULL DEFAULT 0, send_tries INTEGER NOT NULL DEFAULT 0, sending_until DATETIME NOT NULL DEFAULT '', left_at DATETIME NOT NULL DEFAULT '', leave_key TEXT NOT NULL DEFAULT '',
     UNIQUE(waitlist_id, email)
+)
+
+table waitlist_left ON waitlist_left
+CREATE TABLE waitlist_left (
+    waitlist_id TEXT NOT NULL REFERENCES waitlists(id) ON DELETE CASCADE,
+    person      TEXT NOT NULL,
+    left_at     DATETIME NOT NULL DEFAULT '',
+    PRIMARY KEY (waitlist_id, person)
 )
 
 table waitlists ON waitlists
@@ -338,45 +392,3 @@ CREATE TRIGGER submissions_fts_au AFTER UPDATE ON submissions BEGIN
     INSERT INTO submissions_fts(rowid, data) VALUES (new.rowid, new.data);
 END
 
-index idx_runs_waiting ON runs
-CREATE INDEX idx_runs_waiting ON runs(not_before) WHERE state = 'waits'
-
-index idx_steps_form_id ON steps
-CREATE INDEX idx_steps_form_id ON steps(form_id, place)
-
-index sqlite_autoindex_runs_1 ON runs
-(made by SQLite)
-
-index sqlite_autoindex_runs_2 ON runs
-(made by SQLite)
-
-index sqlite_autoindex_steps_1 ON steps
-(made by SQLite)
-
-table runs ON runs
-CREATE TABLE runs (
-    id            TEXT PRIMARY KEY,
-    submission_id TEXT NOT NULL REFERENCES submissions(id) ON DELETE CASCADE,
-    step_id       TEXT NOT NULL,
-    kind          TEXT NOT NULL,
-    place         INTEGER NOT NULL,
-    state         TEXT NOT NULL DEFAULT 'waits' CHECK(state IN ('waits','done','failed','left_out')),
-    why           TEXT NOT NULL DEFAULT '',
-    tries         INTEGER NOT NULL DEFAULT 0,
-    not_before    DATETIME NOT NULL DEFAULT '',
-    claimed_until DATETIME NOT NULL DEFAULT '',
-    said          TEXT NOT NULL DEFAULT '',
-    ended_at      DATETIME NOT NULL DEFAULT '',
-    UNIQUE(submission_id, step_id)
-)
-
-table steps ON steps
-CREATE TABLE steps (
-    id      TEXT PRIMARY KEY,
-    form_id TEXT NOT NULL REFERENCES forms(id) ON DELETE CASCADE,
-    place   INTEGER NOT NULL,
-    kind    TEXT NOT NULL,
-    is_on   INTEGER NOT NULL DEFAULT 1,
-    target  TEXT NOT NULL DEFAULT '',
-    fields  TEXT NOT NULL DEFAULT '{}'
-)

@@ -527,6 +527,7 @@ func TestACopyOfAnOlderVersionIsPutBack(t *testing.T) { // ORG-AC31, ORG-AC23
 	o := newOffices(t)
 	given := o.copies()
 	path := inside(t, given, o.box+".db")
+	left := o.kept(path)
 	// SQLite drops no column at the end of a table where a comment stands before it.
 	away := []string{"PRAGMA writable_schema = ON"}
 	for _, table := range []string{"submissions", "waitlist_entries"} {
@@ -537,11 +538,17 @@ func TestACopyOfAnOlderVersionIsPutBack(t *testing.T) { // ORG-AC31, ORG-AC23
 	for _, c := range []string{"chat_until", "chat_tries", "sending_until", "send_tries", "chat_notice"} {
 		away = append(away, "ALTER TABLE submissions DROP COLUMN "+c)
 	}
-	for _, c := range []string{"sending_until", "send_tries", "confirm_owed"} {
+	for _, c := range []string{"leave_key", "left_at", "sending_until", "send_tries", "confirm_owed"} {
 		away = append(away, "ALTER TABLE waitlist_entries DROP COLUMN "+c)
 	}
-	o.does(path, away...)
+	o.does(path, append(away, "DROP TABLE waitlist_left")...)
 	was := o.kept(path)
+	// Who left is not in it, and is known from what is there now (ACT-R21, E54).
+	was["waitlist_left"] = left["waitlist_left"]
+	for _, r := range was["waitlist_entries"] {
+		i := slices.IndexFunc(left["waitlist_entries"], func(l record) bool { return l["id"] == r["id"] })
+		r["left_at"], r["leave_key"] = left["waitlist_entries"][i]["left_at"], left["waitlist_entries"][i]["leave_key"]
+	}
 	for _, r := range was["submissions"] {
 		r["chat_notice"] = "0" // what a message has that nothing was noted of
 	}
