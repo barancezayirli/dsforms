@@ -37,23 +37,8 @@ func isHeader(text string) bool {
 // server, writes the versions of an email or a line of its head, or asks for
 // both versions of a letter instead of having it sent.
 var makesAnEmail = astcheck.Detector{
-	Name: "puts an email together",
-	Match: func(f *ast.File) bool {
-		for _, path := range []string{"net/smtp", "mime/quotedprintable"} {
-			if len(astcheck.ImportedAs(f, path)) > 0 {
-				return true
-			}
-		}
-		if calls(f, "mime/multipart", "NewWriter") || calls(f, "mime", "QEncoding", "BEncoding") ||
-			calls(f, "github.com/barancezayirli/formward/internal/letter", "Render") {
-			return true
-		}
-		return slices.ContainsFunc(astcheck.Strings(f), func(text string) bool {
-			low := strings.ToLower(text)
-			return strings.Contains(text, ":") && isHeader(text) ||
-				strings.Contains(low, "multipart/alternative") || strings.Contains(low, "mime-version")
-		})
-	},
+	Name:  "puts an email together",
+	Match: func(f *ast.File) bool { return writesAnEmail(f) || renders(f, f) > 0 },
 	Positive: map[string]string{
 		"it speaks to a mail server":  `package x; import "net/smtp"; var _ = smtp.SendMail`,
 		"under another name":          `package x; import post "net/smtp"; var _ = post.SendMail`,
@@ -72,18 +57,93 @@ var makesAnEmail = astcheck.Detector{
 	},
 }
 
-// calls reports whether f uses one of these names of a package.
-func calls(f *ast.File, path string, names ...string) (found bool) {
+// writesAnEmail is all of that but for the versions of a letter.
+func writesAnEmail(f *ast.File) bool {
+	for _, path := range []string{"net/smtp", "mime/quotedprintable"} {
+		if len(astcheck.ImportedAs(f, path)) > 0 {
+			return true
+		}
+	}
+	if uses(f, f, "mime/multipart", "NewWriter") > 0 || uses(f, f, "mime", "QEncoding", "BEncoding") > 0 {
+		return true
+	}
+	return slices.ContainsFunc(astcheck.Strings(f), func(text string) bool {
+		low := strings.ToLower(text)
+		return strings.Contains(text, ":") && isHeader(text) ||
+			strings.Contains(low, "multipart/alternative") || strings.Contains(low, "mime-version")
+	})
+}
+
+// renders is how often a part of f asks for both versions of a letter.
+func renders(f *ast.File, in ast.Node) int {
+	return uses(f, in, "github.com/barancezayirli/formward/internal/letter", "Render")
+}
+
+// uses is how often a part of f names one of these of a package.
+func uses(f *ast.File, in ast.Node, path string, names ...string) (n int) {
 	as := astcheck.ImportedAs(f, path)
-	ast.Inspect(f, func(n ast.Node) bool {
-		if sel, ok := n.(*ast.SelectorExpr); ok && slices.Contains(names, sel.Sel.Name) {
+	ast.Inspect(in, func(at ast.Node) bool {
+		if sel, ok := at.(*ast.SelectorExpr); ok && slices.Contains(names, sel.Sel.Name) {
 			if pkg, ok := sel.X.(*ast.Ident); ok && as[pkg.Name] {
-				found = true
+				n++
 			}
 		}
 		return true
 	})
-	return found
+	return n
+}
+
+// showsAnEmail are the functions that ask for the versions of a letter once, to show it on a page, each
+// with why. Nothing else of an email is made in their files, and they send nothing.
+var showsAnEmail = map[string]string{
+	"../../internal/handler/form_people.go FreebieEmail": "\"See the email\": what the owner sees has to be what goes out, so it is made by the same function",
+}
+
+// onlyShows says what is wrong with a file whose function name is on that list, "" for nothing.
+func onlyShows(f *ast.File, name string) string {
+	at := slices.IndexFunc(f.Decls, func(d ast.Decl) bool {
+		fn, ok := d.(*ast.FuncDecl)
+		return ok && fn.Name.Name == name
+	})
+	if at < 0 || renders(f, f.Decls[at]) == 0 {
+		return "shows no email any more: take it off showsAnEmail"
+	}
+	sends := false
+	ast.Inspect(f.Decls[at], func(n ast.Node) bool {
+		id, ok := n.(*ast.Ident)
+		sends = sends || ok && strings.HasPrefix(strings.ToLower(id.Name), "send")
+		return true
+	})
+	switch {
+	case sends:
+		return "sends what it is to show. Give a letter.Letter to SendLetter elsewhere."
+	case renders(f, f) > 1 || writesAnEmail(f):
+		return "stands in a file that puts an email together beside it. Give a letter.Letter to SendLetter."
+	}
+	return ""
+}
+
+// GRD-R14, T10-AC1, ACT-AC34: what the one exception allows, and no more.
+func TestAFunctionThatShowsAnEmailDoesNothingElseWithIt(t *testing.T) {
+	t.Parallel()
+	const show, more = `func (h *H) Show() { _, page, _ := letter.Render(l); h.write(page) }`, `package x; import "github.com/barancezayirli/formward/internal/letter"; `
+	for name, tc := range map[string]struct{ src, says string }{
+		"it shows it":                {more + show, ""},
+		"another sends a letter":     {more + show + `; func (h *H) other() { h.Mailer.SendLetter(to, l) }`, ""},
+		"it asks for it twice":       {more + `func (h *H) Show() { letter.Render(l); letter.Render(l) }`, "beside it"},
+		"another asks for it too":    {more + show + `; func other() { letter.Render(l) }`, "beside it"},
+		"it writes a line of a head": {more + `func (h *H) Show() { letter.Render(l); h.write("Subject: " + s) }`, "beside it"},
+		"another writes a head":      {more + show + `; const head = "MIME-Version: 1.0\r\n"`, "beside it"},
+		"it speaks to a mail server": {`package x; import ("net/smtp"; "github.com/barancezayirli/formward/internal/letter"); func Show() { letter.Render(l); smtp.SendMail(a) }`, "sends"},
+		"it sends it":                {more + `func (h *H) Show() { letter.Render(l); h.Mailer.SendLetter(to, l) }`, "sends"},
+		"it hands it to a sender":    {more + `func (h *H) Show() { _, page, _ := letter.Render(l); sendPage(to, page) }`, "sends"},
+		"another shows it now":       {more + `func (h *H) Show() {}; func other() { letter.Render(l) }`, "any more"},
+		"it is gone":                 {more + `func other() {}`, "any more"},
+	} {
+		if says := onlyShows(astcheck.File(t, tc.src), "Show"); (tc.says == "") != (says == "") || !strings.Contains(says, tc.says) {
+			t.Errorf("T10-AC1 where %s it is said %q, want %q", name, says, tc.says)
+		}
+	}
 }
 
 // GRD-R14, T10-AC1: an email that is put together somewhere else has none of
@@ -98,16 +158,31 @@ func TestAnEmailIsPutTogetherHereAlone(t *testing.T) {
 			t.Fatalf("%s was not looked at, only %q", must, folders)
 		}
 	}
+	excepted := map[string]string{} // by file, its function
+	for place := range showsAnEmail {
+		path, name, _ := strings.Cut(place, " ")
+		excepted[path] = name
+	}
 	for _, dir := range folders {
 		if dir == "../../internal/mail" || dir == "../../internal/postbox" {
 			continue // postbox is a mail server, for tests alone
 		}
 		_, files := astcheck.Package(t, dir)
 		for path, f := range files {
+			if name, is := excepted[path]; is {
+				delete(excepted, path)
+				if wrong := onlyShows(f, name); wrong != "" {
+					t.Errorf("T10-AC1 %s: %s %s", path, name, wrong)
+				}
+				continue
+			}
 			if makesAnEmail.Match(f) {
 				t.Errorf("T10-AC1 %s puts an email together. Give a letter.Letter to SendLetter.", path)
 			}
 		}
+	}
+	for path, name := range excepted {
+		t.Errorf("T10-AC1 there is no %s any more: take its %s off showsAnEmail", path, name)
 	}
 }
 
