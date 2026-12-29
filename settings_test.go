@@ -43,7 +43,7 @@ func TestAMistakeIsStillSaidWhenTheDatabaseFails(t *testing.T) { // GRD-AC26, GR
 			t.Errorf("GRD-AC26 %s: %d, to %q: %.200q, want the page with what was typed", where, a.status, a.to, a.words)
 			return
 		}
-		saysWhy(t, "GRD-AC26 "+where, a, map[string]string{"name": "Form name is required."})
+		saysWhy(t, "GRD-AC26 "+where, a, map[string]string{"name": noNameOfAForm})
 		sameFields(t, "GRD-AC26 "+where, filled(t, a, at), kept(sent))
 		if !strings.Contains(a.words, notAll) {
 			t.Errorf("GRD-D22 %s: no warning", where)

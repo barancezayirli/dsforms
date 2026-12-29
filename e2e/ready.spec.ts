@@ -306,7 +306,9 @@ test.describe('ACT-AC28: what passes between the frame and the site', () => {
     expect(first.length, 'the frames say their height').toBeGreaterThanOrEqual(2);
 
     // What it says when it is sent, and a page of its owner follows. That page does not come, and the thank-you stays.
-    await fillIn(formIn(page));
+    // A number that no height, port or id has in it by chance.
+    const words = { ...typed, 'How many (optional)': '7304040404' };
+    await fillIn(formIn(page), words);
     await press(formIn(page)).click();
     await thanked(formIn(page));
     await expect.poll(async () => JSON.stringify(await came(page, ownApp)), 'the next address is told').toContain(`${site.url}/stays`);
@@ -315,9 +317,9 @@ test.describe('ACT-AC28: what passes between the frame and the site', () => {
     expect(page.url(), 'moving on failed').toBe(`${site.url}/`);
     const all = await came(page, ownApp);
     for (const { data } of all) {
-      const words = JSON.stringify(data);
-      for (const secret of [...Object.values(typedAs), 'boxes', 'Kenji', '_honeypot', 'Ask for a quote']) expect(words, 'never what was typed').not.toContain(secret);
-      expect(words.length, words).toBeLessThan(400);
+      const said = JSON.stringify(data);
+      for (const secret of [...Object.values(words), 'boxes', 'Kenji', '_honeypot', 'Ask for a quote']) expect(said, 'never what was typed').not.toContain(secret);
+      expect(said.length, said).toBeLessThan(400);
     }
 
     const other = page.frames().find((f) => f.url().endsWith('/other'))!;

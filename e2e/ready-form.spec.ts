@@ -335,21 +335,58 @@ test('ACT-AC30: back at a page that the browser held, the button can be pressed'
   }
 });
 
-test('ACT-AC30: a field that was taken in while the form was open stands above it, and so does that it was closed', async ({ page, ownApp, allowStatus }) => {
-  allowStatus(422);
+// Whoever fills it in can finish: the field that the owner took in meanwhile comes into the form, and nothing goes out of it.
+for (const { what, taken, first, wrong, right, keeps } of [
+  { what: 'a line of text', taken: [['phone_number', 'text', true]], first: 'Phone number', right: { 'Phone number': '+81 3 1234' }, keeps: { phone_number: '+81 3 1234' } },
+  { what: 'one with a name that breaks a page', taken: [['"><b>', 'text', true]], first: '"><b>', right: { '"><b>': 'a sign' }, keeps: { '"><b>': 'a sign' } },
+  { what: 'a longer text', taken: [['remarks', 'long', true]], first: 'Remarks', right: { Remarks: 'One.\nTwo.' }, keeps: { remarks: 'One.\nTwo.' } },
+  { what: 'an address', taken: [['work_email', 'email', true]], first: 'Work email', wrong: ['kenji@', isNoAddress], right: { 'Work email': 'work@example.com' }, keeps: { work_email: 'work@example.com' } },
+  { what: 'a number, and one that is not needed', taken: [['fax', 'text', false], ['budget', 'number', true]], first: 'Budget', wrong: ['much', isNoNumber], right: { Budget: '2,5' }, keeps: { budget: '2,5' } },
+  { what: 'two of them', taken: [['phone_number', 'text', true], ['city', 'text', true]], first: 'Phone number', right: { 'Phone number': '1', City: 'Kyoto' }, keeps: { phone_number: '1', city: 'Kyoto' } },
+] as { what: string; taken: Row[]; first: string; wrong?: [string, string]; right: Record<string, string>; keeps: Record<string, string> }[]) {
+  test(`ACT-AC30: a needed field that was taken in while the form was open comes into it: ${what}`, async ({ page, ownApp, allowStatus }) => {
+    allowStatus(422);
+    await signIn(page);
+    const id = await readyForm(page);
+    await page.goto(`/f/${id}/form`);
+    await fillIn(page);
+    await choose(page, id, [...drawnFields, ...taken]);
+    await press(page).click();
+    for (const label of Object.keys(right)) {
+      const field = labelled(page, label);
+      await expect(field, `${label} is in the form`).toBeVisible();
+      await expect(field, 'empty').toHaveValue('');
+      await expect(field, 'and says what it wants').toHaveAccessibleDescription(isMissing);
+      expect((await field.boundingBox())!.y, 'over the button').toBeLessThan((await page.getByRole('button', { name: /^(Send|Try again)$/ }).boundingBox())!.y);
+    }
+    await expect(labelled(page, first), 'the first of them').toBeFocused();
+    await stillTyped(page);
+    await expect(page.locator('main b')).toHaveCount(0);
+    expect(kept(ownApp, id), 'nothing is taken without it').toEqual([]);
+    const again = page.getByRole('button', { name: /^(Send|Try again)$/ });
+    if (wrong) { // it is a field like the others
+      await labelled(page, first).fill(wrong[0]);
+      await again.click();
+      await expect(labelled(page, first)).toHaveAccessibleDescription(wrong[1]);
+      await expect(labelled(page, first)).toBeFocused();
+      await expect(labelled(page, first)).toHaveValue(wrong[0]);
+      await stillTyped(page);
+    }
+    await fillIn(page, right);
+    await again.click();
+    await thanked(page);
+    expect(kept(ownApp, id)).toEqual([{ ...typedAs, ...keeps }]);
+  });
+}
+
+test('ACT-AC30: a form that was closed while it was open says so above what was typed', async ({ page, ownApp, allowStatus }) => {
   allowStatus(404);
   await signIn(page);
   const id = await readyForm(page);
   await page.goto(`/f/${id}/form`);
   await fillIn(page);
-  await choose(page, id, [...drawnFields, ['phone_number', 'text', true]]);
-  await press(page).click();
-  const why = page.getByText(new RegExp(`Phone number\\W{1,4}${isMissing}`)).filter({ visible: true }).first();
-  await expect(why).toBeVisible();
-  expect((await why.boundingBox())!.y, 'above the form').toBeLessThan((await labelled(page, 'Name').boundingBox())!.y);
-  await stillTyped(page);
   expect((await page.request.post(`/admin/forms/${id}/delete`, { maxRedirects: 0 })).status()).toBe(302);
-  await page.getByRole('button', { name: /^(Send|Try again)$/ }).click();
+  await press(page).click();
   const closed = page.getByText('This form is closed').filter({ visible: true }).first();
   await expect(closed).toBeVisible();
   expect((await closed.boundingBox())!.y, 'above what was typed').toBeLessThan((await labelled(page, 'Name').boundingBox())!.y);
@@ -374,6 +411,60 @@ test('ACT-R15: no name of a field breaks the page: each is told its error, sent 
   expect(Object.entries(kept(ownApp, id)[0]!).sort()).toEqual(odd.map(([name], n) => [name, `typed ${n}`]).sort());
   await expect(page.locator('b')).toHaveCount(0);
 });
+
+// A form gives its fields in place of what it has of its own, so whatever a script asks it for by name can be one of them.
+const itsOwn = ['attributes', 'action', 'method', 'elements', 'submit', 'reset', 'requestSubmit', 'noValidate', 'checkValidity', 'querySelector', 'querySelectorAll', 'closest', 'getAttribute',
+  'setAttribute', 'removeAttribute', 'children', 'parentNode', 'ownerDocument', 'addEventListener', 'dispatchEvent', 'dataset', 'hidden', 'id', 'name', 'length', 'constructor', '__proto__', 'hasOwnProperty', 'toString', 'valueOf'];
+for (const trap of ['_honeypot', 'attributes', 'action', 'querySelector']) {
+  test(`ACT-R15, ACT-AC30: a form with fields named as what a form has of its own, and the trap ${trap}, tells what is missing, is sent, and is stored whole`, async ({ page, ownApp }) => {
+    await signIn(page);
+    const names = itsOwn.filter((name) => name !== trap);
+    const id = await readyForm(page, drawn, names.map((name) => [name, 'text', true]));
+    await choose(page, id, names.map((name) => [name, 'text', true]), trap);
+    await page.goto(`/f/${id}/form`);
+    // With the keyboard, and read by the page itself: Playwright too asks the form by such names, for a role or before a click.
+    const said = () => page.evaluate(() => [...document.querySelectorAll('main .field input')].map((el) => document.getElementById(el.getAttribute('aria-describedby') ?? '')?.textContent!.trim() ?? 'nothing'));
+    expect(await said()).toEqual(names.map(() => 'nothing'));
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await expect.poll(said, 'each says that it is missing').toEqual(names.map(() => isMissing));
+    expect(await page.evaluate(() => document.activeElement!.getAttribute('name')), 'the first has the focus').toBe(names[0]);
+    for (const [n, name] of names.entries()) {
+      if (n) await page.keyboard.press('Tab');
+      await page.keyboard.type(`typed as ${name}`);
+    }
+    await page.keyboard.press('Enter');
+    await expect(page.getByText(drawn.thanks!, { exact: true })).toBeVisible();
+    expect(kept(ownApp, id).map((one) => Object.entries(one).sort())).toEqual([names.map((name) => [name, `typed as ${name}`]).sort()]);
+  });
+}
+
+for (const [what, breaks] of Object.entries({
+  'the sending': () => { window.fetch = () => { throw new TypeError('zz-broken'); }; },
+  'the reading of what was typed': () => { window.FormData = class { constructor() { throw new TypeError('zz-broken'); } } as unknown as typeof FormData; },
+  'the limit of 30 seconds': () => { window.AbortController = class { constructor() { throw new TypeError('zz-broken'); } } as unknown as typeof AbortController; },
+})) {
+  test(`ACT-AC30: ${what} breaks in the page itself: it was not sent, and the button is there again`, async ({ page, ownApp, allowTrouble }) => {
+    allowTrouble(/zz-broken/);
+    await signIn(page);
+    const id = await readyForm(page);
+    await page.goto(`/f/${id}/form`);
+    await fillIn(page);
+    await page.evaluate(() => { Object.assign(window, { whole: { fetch: window.fetch, FormData: window.FormData, AbortController: window.AbortController } }); });
+    await page.evaluate(breaks);
+    for (let n = 0; n < 2; n++) {
+      await page.getByRole('button', { name: /^(Send|Try again)$/ }).click();
+      await expect(page.getByText(failed).filter({ visible: true }).first()).toBeVisible();
+      await expect(press(page, 'Try again')).toBeEnabled();
+      await stillTyped(page);
+    }
+    expect(kept(ownApp, id)).toEqual([]);
+    await page.evaluate(() => { Object.assign(window, (window as unknown as { whole: object }).whole); });
+    await press(page, 'Try again').click();
+    await thanked(page);
+    expect(kept(ownApp, id)).toEqual([typedAs]);
+  });
+}
 
 test.describe('on a phone', () => {
   test.use({ viewport: phone, hasTouch: true, isMobile: true });
