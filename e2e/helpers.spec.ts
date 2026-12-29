@@ -357,7 +357,7 @@ test.describe('notComeTo', () => {
 
   test('GRD-R11: what is read by its template counts for that one, and a sentence of the code wherever it was read', () => {
     const [chosen, paid] = ofPaying.templates as [string, string];
-    const apart = { [chosen]: wordsOf(chosen).join(' '), [paid]: wordsOf(paid).join(' '), 'plan.html': ofPaying.partsOf['plan.html']!.says.join(' '), other: wordsOfTheService(ofPaying.sentences).join(' ') };
+    const apart = { [chosen]: wordsOf(chosen).join(' '), [paid]: wordsOf(paid).join(' '), ...Object.fromEntries(Object.entries(ofPaying.partsOf).map(([file, { says }]) => [file, says.join(' ')])), other: wordsOfTheService(ofPaying.sentences).join(' ') };
     expect(notComeTo(ofPaying, { asked, seen: apart })).toEqual([]);
     const elsewhere = { ...apart, 'plan.html': '', other: all.seen };
     expect(notComeTo(ofPaying, { asked, seen: elsewhere })).toEqual(ofPaying.partsOf['plan.html']!.says.map((one) => `templates/plan.html: "${one}" was not seen`));

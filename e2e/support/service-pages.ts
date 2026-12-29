@@ -127,6 +127,15 @@ const toAnother = async (here: Here, which: 'Upgrade' | 'Go down', { card, extra
   await main(here.page).getByRole('link', { name: which }).first().click();
   await heading(here.page, which === 'Upgrade' ? /^Upgrade to the / : /^Go down to the /);
 };
+/** Looks at a bigger plan while Stripe is away. */
+const whileStripeIsAway = async (here: Here) => {
+  for (const status of [502, 503]) here.allowStatus(status);
+  await toAnother(here, 'Upgrade');
+  await here.stripe.breaks('* *', 'away');
+  await here.page.reload();
+  await notice(here.page, 'Try again in a few minutes.');
+  // It stays away: the page asks again by itself, and would be loaded anew while it is looked at.
+};
 const upgrades = (page: Page) => main(page).getByRole('button', { name: /^Upgrade and pay / });
 const goesUp = async ({ page }: Here) => upgrades(page).click();
 const goesDown = async ({ page }: Here) => main(page).getByRole('button', { name: /^Go down on / }).click();
@@ -955,7 +964,8 @@ export const ofTheService: ServiceState[] = [
     await notice(here.page, 'Nothing was paid, and nothing changed.');
   } },
   { name: 'before the payment page', template: 'plan_pay.html', who: owner, sells: sold, drawn: 'plan.pay.first', act: toThePlan },
-  { name: 'before the payment page, with a name of 60 letters', template: 'plan_pay.html', who: owner, sells: { Start: sold.Start, [second]: sold.Middle, [first]: sold.Email }, drawn: words('plan.pay.first'), act: toThePlan },
+  // What two pages say of the card stands in parts.html, so one of these is of that.
+  { name: 'before the payment page, with a name of 60 letters', template: 'parts.html', who: owner, sells: { Start: sold.Start, [second]: sold.Middle, [first]: sold.Email }, drawn: words('plan.pay.first'), act: toThePlan },
   { name: 'the payment page does not open', template: 'plan_pay.html', who: owner, sells: sold, drawn: 'plan.pay.closed', act: async (here) => {
     for (const status of [502, 503]) here.allowStatus(status);
     await toThePlan(here);
@@ -995,14 +1005,8 @@ export const ofTheService: ServiceState[] = [
     await notice(here.page, 'There is no card for this plan any more.');
     await expect(button(here.page, 'Use another card')).toBeVisible();
   } },
-  { name: 'a bigger plan, and Stripe is away', template: 'plan_change.html', who: owner, sells: sold, drawn: words('plan.pay.closed'), act: async (here) => {
-    for (const status of [502, 503]) here.allowStatus(status);
-    await toAnother(here, 'Upgrade');
-    await here.stripe.breaks('* *', 'away');
-    await here.page.reload();
-    await notice(here.page, 'Try again in a few minutes.');
-    // It stays away: the page asks again by itself, and would be loaded anew while it is looked at.
-  } },
+  { name: 'a bigger plan, and Stripe is away', template: 'plan_change.html', who: owner, sells: sold, drawn: words('plan.pay.closed'), act: whileStripeIsAway },
+  { name: 'a sum that can not be asked for, as two pages say it', template: 'parts.html', who: owner, sells: sold, drawn: words('plan.pay.closed'), act: whileStripeIsAway },
   { name: 'a bigger plan, that waits for the 1st since a payment went back', template: 'plan_change.html', who: owner, sells: sold, drawn: { not: '"plan.pay.change" with the sentence of the 1st in the place of the sum and the button' },
     act: (here) => whileHeld(here, `/admin/plan/choose/${here.stripe.product('Large')}`) },
   { name: 'a smaller plan', template: 'plan_down.html', who: owner, sells: sold, drawn: 'plan.pay.down', act: (here) => toAnother(here, 'Go down') },
