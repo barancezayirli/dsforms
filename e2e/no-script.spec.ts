@@ -27,7 +27,7 @@ const ofTheReadyForm = ['embed.js', 'form.js'];
 const code = (file: string) => readFileSync(`${root}${file}`, 'utf8').replace(/\/\*[^]*?\*\/|^\s*\/\/.*$/gm, '');
 const words = (text: string, by: RegExp) => [...text.matchAll(by)].map((m) => m[1]!);
 /** Where a script asks for a hook in a way that the search for its name does not see. */
-const unseen = (text: string) => words(text, /(\bdataset\b|['"`]data-['"`$])/g);
+const unseen = (text: string) => words(text, /(\bdataset\b|['"`[]data-['"`$])/g);
 
 test('GRD-AC35: all that a script does to a page is on the list, with how it is done without the script', () => {
   const scripts = readdirSync(`${root}static/`).filter((f) => f.endsWith('.js') && !ofTheReadyForm.includes(f)).map((f) => code(`static/${f}`)).join('\n');

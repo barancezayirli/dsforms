@@ -464,6 +464,7 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		cleaned = "by ids; Accounts.mail takes the addresses out of the answer, which TestTheServiceLogsNoAddressOfAnAccount has"
 		data    = "what the data could not do: that names a table and a column, and nothing that is in them"
 		stripe  = "what Stripe did not do: of its answer the field and the code alone (stripepay/guard.go)"
+		twentys = "what Twenty did not do, in words of our own: of its answer the status and the code alone (twenty/answer.go), TestNothingOfARefusalIsSaidAnywhere"
 		toldOf  = "what the data could not do; why the email was not sent is said in warnings.go send"
 		beside  = "by ids, and of a panic its type; what a mail server answered is said where it was sent"
 	)
@@ -524,6 +525,14 @@ func TestEveryLineThatCanHoldAnAddressIsKnown(t *testing.T) { // ORG-AC34, decid
 		"internal/hosted/failed_pages.go FixCard": stripe,
 		"internal/hosted/failed_pages.go Press":   stripe,
 		"internal/hosted/pay.go toPaymentPage":    stripe,
+
+		"internal/handler/twenty_page.go checkTwenty":   twentys,
+		"internal/handler/twenty_step.go askTwenty":     twentys,
+		"internal/handler/twenty_step.go testTwenty":    twentys + "; or " + data,
+		"internal/handler/twenty_step.go stepView":      data + ", by the id of the form; what Twenty did not do is said in askTwenty",
+		"internal/handler/twenty_page.go TwentyPage":    data,
+		"internal/handler/twenty_page.go ConnectTwenty": data + "; what Twenty did not do is said in checkTwenty",
+		"internal/twenty/steps.go save":                 data + "; what Twenty answered stays with the run",
 
 		"internal/handler/auth.go LoginSubmit":            data + ", neither the name nor the password",
 		"internal/handler/users.go CreateUser":            data,
