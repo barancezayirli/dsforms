@@ -39,6 +39,10 @@ func TestAnAddressGetsAFewOfTheseEmailsADayOnAnInstall(t *testing.T) { // ACT-R1
 	if err := send("elif@example.com"); !errors.Is(err, ErrLeftOut) {
 		t.Errorf("ACT-R17 the third of the day answers %v, want it left out", err)
 	}
+	var out LeftOut
+	if err := send("elif@example.com"); !errors.As(err, &out) || out.Said != "No more emails to this address today" {
+		t.Errorf("ACT-R17 it says %q, want that no more go to this address today", out.Said)
+	}
 	if err := send("ada@example.com"); err != nil {
 		t.Errorf("ACT-R17 another address answers %v", err)
 	}
