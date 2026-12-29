@@ -169,6 +169,56 @@ test.describe('in an app of its own', () => {
     expect(code.trim().endsWith('</form>'), code).toBe(true);
   });
 
+  // Every copy button is the one of the shared part (templates/parts.html). The time is the test's: a second press comes while
+  // the first still says so.
+  test('GRD-AC26, form.connect.copied: "Copy" has the check while it says "Copied", and is as before after it, pressed once or again meanwhile', async ({ page, context, ownApp }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: ownApp.url });
+    await signIn(page);
+    const id = await newForm(page, { name: 'Contact' });
+    await page.clock.install();
+    await page.goto(`/admin/forms/${id}/connect`);
+    await page.clock.pauseAt(Date.now() + 60_000); // from here on it moves only by runFor
+    const button = (name: string | RegExp) => page.getByRole('button', { name, exact: true });
+    const icon = (name: string | RegExp) => button(name).locator('use');
+    const asBefore = async (when: string) => {
+      await expect(button('Copy'), when).toHaveText('Copy');
+      await expect(icon('Copy'), when).toHaveAttribute('href', '#ph-copy');
+      await expect(button('Copied'), when).toHaveCount(0);
+    };
+    await asBefore('at first');
+    for (const again of [0, 1, 3]) {
+      await button('Copy').click();
+      for (let n = 0; n <= again; n++) {
+        await expect(button('Copied'), `pressed ${n + 1} times`).toHaveText('Copied');
+        await expect(icon('Copied'), `pressed ${n + 1} times`).toHaveAttribute('href', '#ph-check');
+        await page.clock.runFor(400);
+        if (n < again) await button('Copied').click();
+      }
+      await page.clock.runFor(10_000);
+      await asBefore(`after ${again + 1} times`);
+    }
+  });
+
+  test('GRD-AC26: where a browser lets no page copy, "Press Ctrl+C" keeps the copy icon, pressed once or again meanwhile', async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'clipboard', { value: undefined })); // as on plain http
+    await signIn(page);
+    const id = await newForm(page, { name: 'Contact' });
+    await page.clock.install();
+    await page.goto(`/admin/forms/${id}/connect`);
+    await page.clock.pauseAt(Date.now() + 60_000); // from here on it moves only by runFor
+    const pressKeys = page.getByRole('button', { name: /^Press (Ctrl\+C|⌘C)$/ });
+    const copy = page.getByRole('button', { name: 'Copy', exact: true });
+    for (const again of [false, true]) {
+      await copy.click();
+      await expect(pressKeys.locator('use')).toHaveAttribute('href', '#ph-copy');
+      await page.clock.runFor(400);
+      if (again) await pressKeys.click();
+      await page.clock.runFor(10_000);
+      await expect(copy, again ? 'after a second press' : 'after one').toHaveText('Copy');
+      await expect(copy.locator('use')).toHaveAttribute('href', '#ph-copy');
+    }
+  });
+
   test('GRD-AC26: the copied code of a form and of a waitlist sends people to any saved landing page', async ({ page, context, ownApp }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: ownApp.url });
     await signIn(page);
