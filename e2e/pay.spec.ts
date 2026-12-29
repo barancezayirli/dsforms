@@ -1,4 +1,5 @@
 import type { BrowserContextOptions, Page } from '@playwright/test';
+import { comes } from './support/comes.ts';
 import { expect, navigations, ofPaying, test as ofTheService, type Holds } from './support/hosted.ts';
 import { beside, button, fitsAcross, heading, main, notices, says, tabsTo } from './support/parts.ts';
 import { wordsOn } from './support/program.ts';
@@ -85,10 +86,7 @@ for (const javaScriptEnabled of [true, false]) {
       await expect(main(page)).toContainText('is on the Middle plan now.', { timeout: 45_000 });
     } else {
       // Read as it is there, however long that takes: the page after the one that says it says it no more.
-      await expect(async () => {
-        await page.reload();
-        expect(await main(page).innerText()).toContain('is on the Middle plan now.');
-      }).toPass({ timeout: 45_000 });
+      await comes(page, 'is on the Middle plan now.', { within: 45_000 });
     }
     await expect(main(page)).not.toContainText(waits);
   });

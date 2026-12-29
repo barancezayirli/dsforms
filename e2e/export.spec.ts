@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Page } from '@playwright/test';
+import { comes } from './support/comes.ts';
 import { expect, test as ofTheService, type Holds } from './support/hosted.ts';
 import { look } from './support/look.ts';
 import { keptMail, type KeptMail } from './support/mailserver.ts';
@@ -36,11 +37,6 @@ const test = ofTheService.extend<{ mail: KeptMail; as(email: string): Promise<Pa
 const data = '/admin/organization/data';
 const what = 'Every form, message, waitlist and rule, as files a spreadsheet can open.';
 const theFile = /acme-\d{4}-\d{2}-\d{2}\.zip/;
-/** Opens the page again until it is as it should be: it can be left while the file is made. */
-const comes = (page: Page, is: () => Promise<unknown>) => expect(async () => {
-  await page.reload();
-  await is();
-}).toPass({ timeout: 30_000 });
 const download = (page: Page) => main(page).getByRole('link', { name: 'Download', exact: true });
 const shows = (page: Page) => expect(download(page)).toBeVisible({ timeout: 1_000 });
 
@@ -55,7 +51,7 @@ for (const javaScriptEnabled of [true, false]) {
       await says(page, 'You are the owner.');
       await says(page, what);
       await button(page, 'Prepare the export').click();
-      await comes(page, () => shows(page));
+      await comes(page, download(page), { within: 30_000 });
       await says(page, theFile);
       await says(page, /\d (B|KB), until [A-Z][a-z]+ \d{1,2}/);
       const [file] = await Promise.all([page.waitForEvent('download'), download(page).click()]);
@@ -84,14 +80,14 @@ test('PAY-AC33, org.export: ready to ask, failed, there and being made, in every
   writeFileSync(folder, '');
   await open();
   await button(page, 'Prepare the export').click();
-  await comes(page, () => expect(button(page, 'Try again')).toBeVisible({ timeout: 1_000 }));
+  await comes(page, button(page, 'Try again'), { within: 30_000 });
   await says(page, 'The export stopped halfway. Nothing is lost. Try again, and write to us if it fails twice.');
   expect(await look(page, {}, open), 'failed').toEqual([]);
 
   rmSync(folder);
   await open();
   await button(page, 'Try again').click();
-  await comes(page, () => shows(page));
+  await comes(page, download(page), { within: 30_000 });
   await says(page, theFile);
   expect(readdirSync(folder)).toHaveLength(1);
   expect(await look(page, {}, open), 'there').toEqual([]);

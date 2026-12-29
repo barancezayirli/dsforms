@@ -55,6 +55,7 @@ for (const { width, javaScriptEnabled } of [{ width: wide, javaScriptEnabled: tr
       await expect(main(theirs)).not.toContainText(stranger);
       await whole(theirs, 1);
       await owner.goto(settings);
+      await expect(main(owner).getByLabel('Send an email to', { exact: true })).toHaveValue(stranger);
       await expect(main(owner), 'opening the page changes nothing').not.toContainText('said no');
 
       await button(theirs, 'End these emails').focus();

@@ -1,6 +1,7 @@
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
+import { comes } from './support/comes.ts';
 import { pixels, tooPale } from './support/drawn.ts';
 import { expect, navigations, ofOrganizations, passphrase, test as ofTheService, type Holds, type Hosted } from './support/hosted.ts';
 import { expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, narrow, phone, pushedSideways, stickOut, tablet, wide } from './support/expect.ts';
@@ -974,10 +975,7 @@ test.describe('the whole way through', () => {
     await owner.goto(members);
     await look(owner, 'Work on this together');
     await invites(owner, hosted, 'Acme', 'nobody@refused.example');
-    await expect(async () => {
-      await owner.goto(members);
-      await expect(main(owner).getByText('could not be sent.')).toBeVisible({ timeout: 500 });
-    }).toPass({ timeout: 15_000 });
+    await comes(owner, 'could not be sent.', { at: members });
     await look(owner, 'The email to');
     await button(owner, 'Take back').click();
     await look(owner, 'was taken back.');
@@ -1032,10 +1030,7 @@ test.describe('the whole way through', () => {
     for (const words of ['Export everything', 'as files a spreadsheet can open.', 'Prepare the export']) await look(owner, words);
     const presses = async (name: string, leadsTo: string) => {
       await button(owner, name).click();
-      await expect(async () => {
-        await owner.goto(data);
-        await expect(main(owner).getByText(leadsTo).first()).toBeVisible({ timeout: 1_000 });
-      }).toPass({ timeout: 30_000 });
+      await comes(owner, leadsTo, { at: data, within: 30_000 });
       await look(owner, leadsTo);
     };
     await presses('Prepare the export', 'Prepare a new one');
@@ -1051,6 +1046,7 @@ test.describe('the whole way through', () => {
     rmSync(folder);
     await admin.goto(data);
     await button(admin, 'Try again').click();
+    await look(admin, 'Preparing.');
     await owner.goto(data);
     await look(owner, `Preparing. We email ${mia} when it is ready. You can leave this page.`);
     hosted.becomes(mia, 'Acme', 'admin');

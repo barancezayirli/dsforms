@@ -4,7 +4,9 @@ import { createServer, type ServerResponse } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import type { Page } from '@playwright/test';
 import { listen } from './app.ts';
+import { comes } from './comes.ts';
 import { expect } from './test.ts';
+import { until } from './until.ts';
 
 /** The part of the page, or of the panel, that says what happened next. */
 export const happened = (page: Page) => page.getByRole('main').locator('section, div').filter({ has: page.getByRole('heading', { name: 'What happened next', exact: true }) }).last();
@@ -90,16 +92,22 @@ export async function saysAllFive(page: Page): Promise<void> {
   expect(await page.content(), 'where the steps went').not.toMatch(/zz-secret|hooks\.example/);
 }
 
+/** Waits until the program has tried each of these once, by `left`, which counts those that it has not. */
+export async function triedOnce(what: string, left: () => number, deadlineMs: number): Promise<void> {
+  let n = -1;
+  await until(() => `the first try of each of ${what}: ${n} are left`, () => (n = left()) === 0 || undefined, deadlineMs);
+}
+
 /**
  * How the emails of a form's freebie ended, for the page of who got it: each is over, and the ones to these addresses failed.
  * Only a day of tries ends an email by itself. The first try of each is over before, so that none writes over this.
  */
 export async function emailsEnded(page: Page, file: string, list: string, failed: string[], says: string | RegExp): Promise<void> {
-  await expect.poll(() => {
+  await triedOnce('the emails of the freebie', () => {
     let under = -1;
     beside(file, (db) => void (under = Number(db.prepare("SELECT count(*) AS n FROM runs WHERE kind = 'freebie' AND (claimed_until <> '' OR state = 'waits' AND tries = 0)").get()!.n)));
     return under;
-  }, 'emails whose first try is not over').toBe(0);
+  }, 20_000);
   beside(file, (db) => {
     db.exec("UPDATE runs SET state = 'done', why = '', tries = 1, ended_at = datetime('now') WHERE kind = 'freebie' AND submission_id IN (SELECT submission_id FROM gifts WHERE email <> '')");
     for (const email of failed) db.prepare("UPDATE runs SET state = 'failed', why = 'refused' WHERE kind = 'freebie' AND submission_id IN (SELECT submission_id FROM gifts WHERE email = ?)").run(email);
@@ -112,10 +120,7 @@ export async function emailsEnded(page: Page, file: string, list: string, failed
 export async function sendsAgain(page: Page, says: RegExp): Promise<void> {
   await page.getByRole('main').getByRole('button', { name: /^Send again/ }).click();
   await expect(page.getByRole('heading', { name: 'Who got it' })).toBeVisible();
-  await expect.poll(async () => {
-    await page.reload();
-    return page.getByRole('main').innerText();
-  }, 'what came of sending it again').toMatch(says);
+  await comes(page, says, { what: 'what came of sending it again' });
 }
 
 export interface Hook {

@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Dialog, Page } from '@playwright/test';
+import { comes } from './support/comes.ts';
 import { expectNoSidewaysScroll, phone, wide } from './support/expect.ts';
 import { startHosted, test as onTheService, two } from './support/hosted.ts';
 import { addStep, newForm, newWaitlist, stepsOf, write } from './support/made.ts';
@@ -129,9 +130,9 @@ for (const javaScriptEnabled of [true, false]) {
         await expect(field(page, 'Waitlist')).toHaveValue(second);
 
         await write(page, id, [{ name: 'Lena Marsh', email: 'lena@example.com', message: 'Is there a place left?' }]);
-        await page.goto(`/admin/waitlists/${second}`);
-        await says(page, 'lena@example.com');
+        await comes(page, 'lena@example.com', { at: `/admin/waitlists/${second}`, what: 'she is on the list that was chosen' });
         await page.goto(`/admin/waitlists/${first}`);
+        await heading(page, 'Workshop places');
         await expect(main(page)).not.toContainText('lena@example.com');
       });
 

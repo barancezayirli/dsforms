@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Locator, Page } from '@playwright/test';
 import { appThatAsks } from './asks.ts';
+import { comes } from './comes.ts';
 import { emailsEnded, fiveSteps, saysAllFive, sendsAgain } from './happened.ts';
 import { emptyForAMember, expect, nothingYet, passphrase, type Holds, type Hosted } from './hosted.ts';
 import { getsOne, gives } from './made.ts';
@@ -169,10 +170,7 @@ const toAnUnpaidMonth = async (here: Here) => {
   const now = here.stripe.now();
   await here.stripe.turnsTo(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 12)));
   // The mark of the way back from the card has the page ask Stripe how it stands.
-  await expect.poll(async () => {
-    await here.page.goto(`${at('/admin/plan/payment')(here.hosted)}?from=card`);
-    return term(here.page, 'Open').count();
-  }, { timeout: 45_000 }).toBe(1);
+  await comes(here.page, term(here.page, 'Open'), { at: `${at('/admin/plan/payment')(here.hosted)}?from=card`, within: 45_000 });
 };
 /** The plan is ended at Stripe while its page of the card is open. Whoever comes back from there sees it at once. */
 const endsThere = async ({ stripe, page }: Here) => {
@@ -380,10 +378,7 @@ const isMade = async (page: Page, hosted: Hosted, press: string) => {
 /** Presses for an export and waits until there is what the press leads to. The page can be left meanwhile. */
 const prepares = async (page: Page, press: string, leadsTo: Locator) => {
   await button(page, press).click();
-  await expect(async () => {
-    await page.reload();
-    await expect(leadsTo).toBeVisible({ timeout: 1_000 });
-  }).toPass({ timeout: 30_000 });
+  await comes(page, leadsTo, { within: 30_000 });
 };
 const exported = (page: Page) => prepares(page, 'Prepare the export', main(page).getByRole('link', { name: 'Download', exact: true }));
 /** Has a first file made, on the page of the data, and then new ones until it is said that there were too many. */
@@ -394,10 +389,7 @@ export const tooOften = async (page: Page) => {
     await again.click();
     await page.waitForLoadState();
     if (await tooMany.isVisible()) break;
-    await expect(async () => {
-      await page.goto(there);
-      await expect(again).toBeVisible({ timeout: 1_000 });
-    }).toPass({ timeout: 30_000 });
+    await comes(page, again, { at: there, within: 30_000 });
   }
   await expect(tooMany).toBeVisible();
 };
@@ -750,10 +742,7 @@ export const ofTheService: ServiceState[] = [
     const [one] = (await here.stripe.does('GET', 'subscriptions', 'limit', '10')).data;
     await here.stripe.does('POST', `subscriptions/${one.id}`, 'cancel_at_period_end', 'true');
     await here.stripe.tells(here.hosted);
-    await expect(async () => {
-      await here.page.goto(removalOfAll(here.hosted));
-      await says(here.page, 'The rest of the month you paid for is not paid back.');
-    }).toPass({ timeout: 90_000 });
+    await comes(here.page, 'The rest of the month you paid for is not paid back.', { at: removalOfAll(here.hosted), within: 90_000 });
   } },
   { name: 'the organization is deleted', template: 'account_state.html', who: admin, path: (h) => h.at(second, '/admin/organization/delete'), drawn: 'org.delete.done', act: async ({ page }) => {
     await goes(page, second);
@@ -814,10 +803,7 @@ export const ofTheService: ServiceState[] = [
   } },
   { name: 'the members, the email of an invite was not sent', template: 'members.html', who: owner, path: at('/admin/members'), drawn: { not: 'an error over "org.members.several"' }, act: async ({ page, hosted }) => {
     await invites(page, hosted, first, `${newcomer.split('@')[0]}@refused.example`);
-    await expect(async () => {
-      await page.goto(hosted.at(first, '/admin/members'));
-      await expect(main(page).getByText('could not be sent.')).toBeVisible({ timeout: 500 });
-    }).toPass({ timeout: 15_000 });
+    await comes(page, 'could not be sent.', { at: hosted.at(first, '/admin/members') });
   } },
   { name: 'the members, another role is picked', template: 'members.html', who: owner, path: at('/admin/members'), drawn: { not: '"org.members.several" with "Save" beside the choice' }, act: async ({ page }) => {
     await rowOf(page, member).getByRole('combobox').selectOption({ label: 'Admin' });

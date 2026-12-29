@@ -2,6 +2,7 @@
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import type { App } from './app.ts';
+import { comes } from './comes.ts';
 import { aHook, beside, emailsEnded, fiveSteps, pressesAgain, sendsAgain, steps as whatHappened } from './happened.ts';
 import { letIn } from './letin.ts';
 import { addStep, getsOne, gives, newForm, write } from './made.ts';
@@ -181,20 +182,16 @@ export const actions: Record<string, Action[]> = {
       await savesPeople(page, d.form.id);
       await twenty.endsKey(twenty.key);
       await write(page, d.form.id, [{ name: 'Ada Lovelace', email: 'ada@example.com', message: 'A question' }]);
-      await expect(async () => {
-        await page.goto('/admin/twenty');
-        await expect(button(page, 'Connect again')).toBeVisible({ timeout: 500 });
-      }).toPass({ timeout: 15_000 });
+      await comes(page, button(page, 'Connect again'), { at: '/admin/twenty' });
       await field(page, 'API key').fill(await twenty.newKey());
       await button(page, 'Connect again').click();
       await says(page, 'Connected to Twenty.');
-      await page.goto('/admin/twenty');
-      await button(page, /^Try .*1.* again$/).click();
+      const missed = button(page, /^Try .*1.* again$/);
+      await comes(page, missed, { at: '/admin/twenty', what: 'the one that it missed can be tried again' });
+      await missed.click();
       await expect.poll(() => twenty.people(), 'she is saved').toEqual(['Ada Lovelace <ada@example.com>']);
-      await expect(async () => {
-        await page.goto('/admin/twenty');
-        await expect(button(page, /^Try .* again$/)).toHaveCount(0, { timeout: 500 });
-      }, 'and nothing is left to try').toPass({ timeout: 15_000 });
+      const nothingLeft = main(page).filter({ has: page.getByText(/^Connected on /), hasNot: page.getByRole('button', { name: /^Try .* again$/ }) });
+      await comes(page, nothingLeft, { at: '/admin/twenty', what: 'and nothing is left to try' });
     }) },
     { name: 'disconnect Twenty', post: '/admin/twenty/disconnect', run: async ({ page, sure, scripts }) => aTwenty(async (twenty) => {
       await connects(page, twenty);
@@ -332,10 +329,7 @@ export const actions: Record<string, Action[]> = {
         const path = `${inbox(d)}/submissions/${d.message.id}`;
         await page.goto(path);
         await pressesAgain(page, 1);
-        await expect.poll(async () => {
-          await page.goto(path);
-          return whatHappened(page).nth(1).getByLabel('Done', { exact: true }).count();
-        }, 'opened again it says that it was done').toBe(1);
+        await comes(page, whatHappened(page).nth(1).getByLabel('Done', { exact: true }), { at: path, what: 'opened again it says that it was done' });
         expect(hook.times(), 'it was tried once').toBe(1);
       } finally {
         await hook.stop();
