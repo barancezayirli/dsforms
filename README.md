@@ -35,8 +35,11 @@ delete. No per-submission fee, no vendor, no Redis, no Postgres.
   and synthetic tokens all feed a score you can tune per form.
 - **Filter rules** — block an address, domain, IP or CIDR; allowlist the
   customer the filter keeps catching. Allow always beats block.
-- **Email and webhooks** — SMTP notifications, plus Slack, Discord or generic
-  JSON on every submission.
+- **After a submit** — for each form, choose what happens: an email, Slack,
+  Discord, a webhook, a contact in [Twenty](docs/twenty.md), a place on a
+  waitlist, or a page of your own. A failed one is tried again.
+- **Freebies** — give a file or a link back, on the thank-you page and by email.
+- **A ready-made form** — paste one line on your site, or build your own form.
 - **Waitlists** — unique signups by email, positions, confirmation emails, and
   a restart-safe broadcast when you launch.
 - **Admin UI** with search, bulk actions, CSV export and a reading drawer.
@@ -85,6 +88,10 @@ Create a form in the admin, then paste the snippet it gives you:
 
 That is the whole integration.
 
+**Ready-made form.** Do not want to write HTML? Open a form, click
+**Ready-made form**, and paste the line it gives you where the form should be.
+The fields come from **Fields**.
+
 **With files, or from a script.** A form may also be sent as
 `multipart/form-data`, as one with a file field or a script's `FormData` is. Its
 text fields are read. A file is not kept: the message shows its name with
@@ -126,9 +133,19 @@ curl -X POST https://your-server.com/f/FORM_ID \
 # {"success": true}
 ```
 
+**Chosen fields.** By default every field your form sends is kept. Under
+**Fields** you can choose **Only the fields I choose**. Other fields are then
+dropped, and a message without a required one, or with a wrong email address or
+number in one, is refused. A visitor sees a page that names the fields. A program
+that asks for JSON gets 422 with
+`{"error": "some fields are not right", "fields": {"email": "This is needed."}}`.
+
+**Our name.** "Made with Formward" on your visitors' pages and emails is off
+until you switch it on, under **Settings**, **Branding**.
+
 **When a message is not taken**, the visitor gets a short page that says so and
 what to do; that page may stand in a frame of your website. A program that asks for JSON gets the status, with `{"error": "…"}`
-for 404, 429, 500 and 503, and a line of plain text for 400.
+for 404, 422, 429, 500 and 503, and a line of plain text for 400.
 
 ## Documentation
 
@@ -138,7 +155,10 @@ for 404, 429, 500 and 503, and a line of plain text for 400.
 | **[Deployment](docs/deployment.md)** | Docker, reverse proxy, TLS, health checks |
 | **[Upgrading](docs/upgrading.md)** | From DSForms to Formward, and the way back |
 | **[Operations](docs/operations.md)** | Users, backups, and what happens when a restore fails |
+| **[After a submit](docs/after-a-submit.md)** | What a form does with a message, and what happens when it fails |
 | **[Waitlists](docs/waitlists.md)** | Signups, positions, confirmations, broadcasts |
+| **[Freebies](docs/freebies.md)** | Giving a file or a link back |
+| **[Twenty](docs/twenty.md)** | Saving who writes as contacts |
 | **[Development](docs/development.md)** | Building, testing, project layout |
 | **[MCP](docs/mcp.md)** | Connecting an MCP client, tokens, scopes, the tools |
 

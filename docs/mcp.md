@@ -265,8 +265,8 @@ score *below* its threshold, which is the truth: no check fired, a person
 decided — and a signal is recorded naming both the account and the token that
 did it, so with several clients on one account you can tell which one acted.
 
-Restoring is deliberately **not** an MCP tool. A restore owes the notification
-email and webhook that the hold withheld, and that logic lives in the admin; a
+Restoring is deliberately **not** an MCP tool. A restore owes every action
+after a submit that the hold withheld, and that logic lives in the admin; a
 second copy here is how the two drift apart. Use the quarantine screen.
 
 **`add_block_rule` cannot create an allow rule.** Allow rules skip the block

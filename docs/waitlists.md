@@ -6,9 +6,10 @@ collects unique signups by email, gives each person a position, and can email
 
 ## Setting one up
 
-**Waitlists → + New waitlist**. Give it a name and a redirect URL. Optionally
-fill in a confirmation subject and body — leave them blank and no email is sent
-to subscribers.
+**Waitlists → New waitlist**. Give it a **Name**. **Page after joining** can stay
+empty: visitors then see our own page. Under **Confirmation email** you can write
+a **Subject** and a **Text** — leave the subject empty and nothing is sent to
+subscribers. Click **Create waitlist**.
 
 ## Embedding it
 
@@ -31,8 +32,8 @@ can't read the answer, so it can't tell whether the sign-up was taken.
 
 ## What comes back
 
-**Plain form post** redirects to your redirect URL with `?position=N` appended,
-so you can show "You're #42 on the list".
+**Plain form post** redirects to your **Page after joining** with `?position=N`
+appended, so you can show "You're #42 on the list".
 
 **AJAX** (`Accept: application/json`):
 
@@ -70,10 +71,11 @@ form gives it, such as `name` or `full_name`.
 Signing up needs no proof that the address is one's own, so these emails change
 a person's name. Your list and its export have it as typed.
 
-- Characters nobody sees are removed, and the name is one line of at most 100
-  characters.
-- A name is left out when it holds "://", "www.", "@", or a dot with a word before
-  it and a lower-case letter or a digit after it, such as "example.com" or "3.5".
+- Characters nobody sees are removed.
+- A name is left out as a whole when it is longer than 60 characters, has more
+  than four digits, has a slash or a line break, or looks like a link: "://",
+  "www.", "@", or a dot with a word before it and a lower-case letter or a digit
+  after it, such as "example.com" or "3.5".
 - Any other dot with a letter, digit, accent or symbol right after it gets a
   space: "Dr.Who" reads "Dr. Who". Before punctuation it stays: "(Jr.)".
 
@@ -84,9 +86,26 @@ A sign-up is refused when an email to the address as listed would go somewhere
 else or nowhere. A program is answered with "invalid email"; a visitor gets a
 page that asks to check the address.
 
+## From a form
+
+A form can add whoever writes to it: under [After a submit](after-a-submit.md),
+add **Add to a waitlist** and choose the list. The person gets a position, and
+the list's confirmation email. The message needs an email address. Someone who
+is on the list already keeps their place and gets no second email.
+
+## Leaving a list
+
+Every email to a waitlist ends with **Leave the list**. The link opens a page
+that asks "Leave this list?". After leaving, the person gets no more emails
+about that list. **Join again** on that page brings them back, at the same place.
+A link that no longer works says so.
+
+A mail program can show its own button to leave. That needs your Formward to
+be on `https`.
+
 ## Broadcasting
 
-Open a waitlist and click **Send broadcast**. It looks like the confirmation and
+Open a waitlist and click **Write to everyone**. It looks like the confirmation and
 takes the same template variables, filled in for each person. The queue is restart-safe: if the
 server dies mid-send it resumes where it stopped rather than starting over or
 double-sending. A delivery the mail server did not confirm is marked failed,
