@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/barancezayirli/formward/internal/mail"
@@ -197,12 +198,33 @@ type naming struct {
 	r    http.Handler
 	v    *visitor
 	came int // how many visitors have
+
+	mail struct {
+		sync.Mutex
+		says func(postbox.Mail) string // what the mail server answers, nil for that it takes each
+	}
+}
+
+// mailSays has the mail server answer each email so from now on.
+func (n *naming) mailSays(says func(postbox.Mail) string) {
+	n.mail.Lock()
+	defer n.mail.Unlock()
+	n.mail.says = says
 }
 
 // namingAt is one on the data at path, which is made where there is none.
 func namingAt(t *testing.T, path string) *naming {
 	t.Helper()
-	n := &naming{T: t, path: path, box: postbox.Open(t)}
+	n := &naming{T: t, path: path}
+	n.box = postbox.Open(t, &postbox.Box{Answer: func(m postbox.Mail) string {
+		n.mail.Lock()
+		says := n.mail.says
+		n.mail.Unlock()
+		if says == nil {
+			return ""
+		}
+		return says(m)
+	}})
 	n.s = installAt(t, oneCache(path))
 	t.Cleanup(func() { closeAll(t, n.s) })
 	n.starts()

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"go/ast"
 	"io/fs"
@@ -11,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/astcheck"
 	"github.com/barancezayirli/formward/internal/config"
@@ -40,6 +42,8 @@ type aWorld struct {
 	came   int
 	list   string
 	top    func(form string) string // whose email a freebie's is
+	refuse func(yes bool)           // the mail server says "later" to each email
+	goesOn func()                   // what is due again is done
 }
 
 func (w *aWorld) next() string {
@@ -100,15 +104,33 @@ func worldOfAnInstall(t *testing.T) *aWorld {
 		v, a := fillsIn(t, n.r, 300+w.came, form, chrome, typedBy("Elif", address).Encode())
 		return v, a.to
 	}
+	w.refuse = func(yes bool) {
+		n.mailSays(nil)
+		if yes {
+			n.mailSays(func(postbox.Mail) string { return "451 try again later" })
+		}
+	}
+	w.goesOn = func() {
+		n.sql("UPDATE runs SET not_before = '' WHERE state = 'waits'")
+		n.starts() // which looks at once for what is due
+		w.r, w.owner = n.r, n.v
+	}
+	w.sendsAt(n)
+	return w
+}
+
+// sendsAt has the emails to everyone sent as an install does it, beside its pages.
+func (w *aWorld) sendsAt(n *naming) {
 	m := &mail.Mailer{Host: n.box.Host, Port: n.box.Port, From: "Boxworks <hello@boxworks.example>", BaseURL: site}
 	worker := newWorker(config.Config{BaseURL: site, BroadcastMaxAttempts: 1}, n.s, new(underway.Work), m)
 	w.writes = func(subject string) {
-		if _, err := n.s.BroadcastToWaitlist(store.Broadcast{ID: "b-" + subject, WaitlistID: "w1", Subject: subject, Body: "Hello"}, nil); err != nil {
-			t.Fatal(err)
+		list := cmp.Or(w.list, "many")
+		if _, err := n.s.BroadcastToWaitlist(store.Broadcast{ID: "b-" + subject, WaitlistID: list, Subject: subject, Body: "Hello"}, nil); err != nil {
+			w.t.Error(err)
+			return
 		}
-		sendsAll(t, worker.RunOnce)
+		sendsAll(w.t, worker.RunOnce)
 	}
-	return w
 }
 
 // sendsAll has the worker go on until it has sent what there is.
@@ -117,13 +139,14 @@ func sendsAll(t *testing.T, once func() (int, error)) {
 	for range 100 {
 		n, err := once()
 		if err != nil {
-			t.Fatal(err)
+			t.Error(err)
+			return
 		}
 		if n == 0 {
 			return
 		}
 	}
-	t.Fatal("the worker still finds something to send after 100 rounds")
+	t.Error("the worker still finds something to send after 100 rounds")
 }
 
 // worldOnHosted is Acme, whose plan has everything that these need.
@@ -136,6 +159,8 @@ func worldOnHosted(t *testing.T) (w *aWorld, g *gifts) {
 	w.adds = func(form string) { g.addsForm(g.acme, store.Form{ID: form, Name: "Quote request"}) }
 	w.top = func(string) string { return acmeName }
 	w.fills = func(form, address string) (*visitor, string) { return g.asksOn(form, "Elif", address) }
+	w.refuse = func(yes bool) { g.says(map[bool]string{true: "451 try again later"}[yes]) }
+	w.goesOn = func() { g.goesOn(time.Hour) }
 	w.writes = func(subject string) {
 		must(t, sendsLetter(t, w.owner, w.owner.at("/waitlists/w1/broadcast"), url.Values{"subject": {subject}, "body": {"Hello"}}), http.StatusFound)
 	}
