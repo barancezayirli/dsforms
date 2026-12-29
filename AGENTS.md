@@ -100,8 +100,9 @@ first.
 
 - **Every task:** failing tests first, the build, one review, the tests of what
   changed, and the browser tests of a changed page.
-- **Every merge into the phase's branch:** the full suite, once, on GitHub.
-- **Every phase:** the gap analysis, one full review, every test with `-race`,
+- **Every push of the phase's branch:** the full suite without the long tests, once,
+  on GitHub, for all tasks that were merged since the last one.
+- **Every phase:** the long tests, the gap analysis, one full review, every test with `-race`,
   the browser tests in Chromium, the QA round, the report.
 - **Before the release:** six reviews and a security review, three browsers,
   coverage minimums (90% for sensitive packages, 80% elsewhere), and an upgrade
