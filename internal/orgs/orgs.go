@@ -151,6 +151,8 @@ type held struct {
 	behind, stays bool
 	works, runs   int    // runs is how many of works came by UseToStay
 	usual         func() // Org.WhenUsual
+	// listed says that a list has the place here.
+	listed bool
 	// had says that what goes on long has begun a piece, and leaving that it is to be closed
 	// (stay.go).
 	had, leaving bool
@@ -380,14 +382,9 @@ func (a *Orgs) leavesBehind(h *held) {
 	}
 	h.behind = false
 	a.behind--
-	h.had, h.leaving = false, false
+	h.leaving = false
 	if h.stays {
-		h.stays = false
-		a.staying--
-		a.free()
-		if a.stayFree != nil {
-			a.after = append(a.after, a.stayFree)
-		}
+		a.givesBack(h)
 	} else {
 		a.turnIsNew() // one that waited is stepped over from now on
 	}
