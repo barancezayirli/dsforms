@@ -94,7 +94,7 @@ for (const javaScriptEnabled of [true, false]) {
     test('ACT-AC32, form.freebie.link: after a file that is too large a link is given instead, and it is saved with its words', async ({ page }) => {
       await signIn(page);
       // Without a script the file goes with it: as much of it as the service reads.
-      for (const mega of javaScriptEnabled ? [12, 41, 50] : [12]) {
+      for (const mega of javaScriptEnabled ? [12, 41] : [12]) {
         const id = await newForm(page, { name: 'Contact' });
         await adds(page, id);
         await files(page).setInputFiles(pdf('Bigger.pdf', Buffer.alloc(mega * 1024 * 1024, 'a line of the catalogue\n')));

@@ -6,11 +6,13 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
@@ -22,6 +24,7 @@ import (
 
 const (
 	downloadsOfOnePlace = 6
+	downloadsOfOneOrg   = 16
 	downloadsOfAll      = 64
 	anHourForAll        = time.Hour
 )
@@ -109,6 +112,31 @@ func aServiceThatGives(t *testing.T, content []byte) (h *hosted, path string) {
 	return h, path + "/file"
 }
 
+// fiveThatGive are the service and where a form of each of five organizations gives a file: one more
+// than have all the downloads that there may be at once. The first two are those of
+// aServiceThatGives.
+func fiveThatGive(t *testing.T, content []byte) (h *hosted, paths []string) {
+	t.Helper()
+	h, first := aServiceThatGives(t, content)
+	paths = append(paths, first)
+	kim, err := h.main.CreateAccount("kim@people.example", theirPassphrase, "2027-01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gives := func(id, form string) {
+		h.gives(id, form, "list.pdf", content)
+		_, path, _ := isGiven(t, h, len(paths)+1, form, elif)
+		paths = append(paths, path+"/file")
+	}
+	gives(h.box, "f9")
+	for n, who := range []access.User{h.mia, h.jon, kim} { // each may have one
+		id, form := h.organizationOf(who, fmt.Sprint("Number ", n+3)), fmt.Sprint("of-", n+3)
+		h.addsForm(id, store.Form{ID: form, Name: "Contact"})
+		gives(id, form)
+	}
+	return h, paths
+}
+
 // eachGives runs a test on the service and on an install, each of which gives this file at path.
 func eachGives(t *testing.T, content []byte, test func(t *testing.T, routes http.Handler, path string)) {
 	t.Helper()
@@ -142,12 +170,12 @@ func TestWhileDownloadsHangOthersCanSendAForm(t *testing.T) { // ACT-AC33, ORG-A
 	aFolderOfTwo(t, t.TempDir())
 	shippedTemplates(t)
 	onAClockThatStands(t, func(t *testing.T) {
-		h, path := aServiceThatGives(t, someBytes(300<<10))
+		h, paths := fiveThatGive(t, someBytes(300<<10))
 		h.visitorsUseAll(downloadsOfAll)
 		routes, over := overAt(h)
 		connect := overPipes(t, routes)
 		for n := range downloadsOfAll {
-			asksForFile(t, connect(), path, fmt.Sprintf("198.51.100.%d", n/downloadsOfOnePlace+1)).isUnderWay(fmt.Sprintf("download %d", n+1))
+			asksForFile(t, connect(), paths[n/downloadsOfOneOrg], fmt.Sprintf("198.51.100.%d", n/downloadsOfOnePlace+1)).isUnderWay(fmt.Sprintf("download %d", n+1))
 		}
 		defer support.Passes(20 * time.Second) // until whoever is cut off has seen it
 		// Longer than whoever has no place of their own is waited for, and shorter than a download is.
@@ -238,33 +266,90 @@ func TestOnePlaceHasSixDownloadsAtOnce(t *testing.T) { // ACT-AC33
 	}
 }
 
-// TestTheServiceHasSixtyFourDownloadsAtOnce, of all organizations and places together.
-func TestTheServiceHasSixtyFourDownloadsAtOnce(t *testing.T) { // ACT-AC33
+// aPlaceFor is where the download of a number is asked for from, so that no place has too many.
+func aPlaceFor(n int) string { return fmt.Sprintf("198.51.100.%d", n/downloadsOfOnePlace+1) }
+
+// TestThereAreSixtyFourDownloadsAtOnce, of all organizations and places of the service together, and
+// of an install, where one form may have them all.
+func TestThereAreSixtyFourDownloadsAtOnce(t *testing.T) { // ACT-AC33
 	t.Parallel()
+	content := someBytes(300 << 10)
+	aFolderOfTwo(t, t.TempDir())
+	shippedTemplates(t)
+	for where, made := range map[string]func(t *testing.T) (http.Handler, []string){
+		"the service": func(t *testing.T) (http.Handler, []string) { return fiveThatGive(t, content) },
+		"an install": func(t *testing.T) (http.Handler, []string) {
+			r, s := testRouter(t)
+			aForm(t, s, "f1", "Contact")
+			givesFile(t, s, "f1", "list.pdf", content)
+			_, path, _ := isGiven(t, r, 1, "f1", elif)
+			return r, slices.Repeat([]string{path + "/file"}, 5)
+		},
+	} {
+		t.Run(where, func(t *testing.T) {
+			t.Parallel()
+			onAClockThatStands(t, func(t *testing.T) {
+				routes, paths := made(t)
+				connect := overPipes(t, routes)
+				var all []*downloading
+				for n := range downloadsOfAll {
+					one := asksForFile(t, connect(), paths[n/downloadsOfOneOrg], aPlaceFor(n))
+					one.isUnderWay(fmt.Sprintf("download %d", n+1))
+					all = append(all, one)
+				}
+				fifth := paths[4]
+				asksForFile(t, connect(), fifth, "198.51.100.200").isTooMany("a download beyond 64 at once")
+				if a, err := all[downloadsOfAll-1].rest(); err != nil || a.status != http.StatusOK {
+					t.Errorf("ACT-AC33 the last of 64 downloads ends with %v", err)
+				}
+				support.Passes(time.Second) // until the program has seen that it is over
+				asksForFile(t, connect(), fifth, "198.51.100.200").isUnderWay("a download once one of 64 is over")
+				asksForFile(t, connect(), fifth, "198.51.100.201").isTooMany("the next one after it")
+			})
+		})
+	}
+}
+
+// TestAnOrganizationHasSixteenDownloadsAtOnce, of all its forms and from however many places: those
+// of the others go on. Whoever is refused takes nothing from anybody, and once a reader hangs up
+// there is a place again.
+func TestAnOrganizationHasSixteenDownloadsAtOnce(t *testing.T) { // ACT-AC33, ORG-AC30, E3
+	t.Parallel()
+	content := someBytes(300 << 10)
 	aFolderOfTwo(t, t.TempDir())
 	shippedTemplates(t)
 	onAClockThatStands(t, func(t *testing.T) {
-		h, path := aServiceThatGives(t, someBytes(300<<10))
-		h.gives(h.box, "f9", "guide.pdf", someBytes(200<<10))
-		_, other, _ := isGiven(t, h, 2, "f9", elif)
-		both := []string{path, other + "/file"}
+		h, path := aServiceThatGives(t, content)
+		h.addsForm(h.acme, store.Form{ID: "f2", Name: "Quotes"})
+		h.gives(h.acme, "f2", "quotes.pdf", content)
+		h.gives(h.box, "f9", "guide.pdf", content)
+		_, second, _ := isGiven(t, h, 2, "f2", elif)
+		_, other, _ := isGiven(t, h, 3, "f9", elif)
+		both := []string{path, second + "/file"}
 		connect := overPipes(t, h)
-		from := func(n int) string { return fmt.Sprintf("198.51.100.%d", n/downloadsOfOnePlace+1) }
-		var all []*downloading
+		var its []*downloading
+		for n := range downloadsOfOneOrg {
+			one := asksForFile(t, connect(), both[n%2], aPlaceFor(n))
+			one.isUnderWay(fmt.Sprintf("download %d of one organization", n+1))
+			its = append(its, one)
+		}
+		const refused = "203.0.113.200"
+		// So many that the service had none left, if each that is refused kept its place.
 		for n := range downloadsOfAll {
-			one := asksForFile(t, connect(), both[n%2], from(n))
-			one.isUnderWay(fmt.Sprintf("download %d", n+1))
-			all = append(all, one)
+			asksForFile(t, connect(), both[n%2], refused).isTooMany("a download beyond 16 of one organization")
 		}
-		for _, path := range both {
-			asksForFile(t, connect(), path, "198.51.100.200").isTooMany("a download beyond 64 at once")
+		one := asksForFile(t, connect(), other+"/file", refused)
+		one.isUnderWay("a download of another organization")
+		if a, err := one.rest(); err != nil || a.body != string(content) {
+			t.Errorf("ACT-AC33 beside 16 downloads of one organization the file of another has %d bytes, %v; want all %d", len(a.body), err, len(content))
 		}
-		if a, err := all[downloadsOfAll-1].rest(); err != nil || a.status != http.StatusOK {
-			t.Errorf("ACT-AC33 the last of 64 downloads ends with %v", err)
+		if a, err := asksForFile(t, connect(), strings.TrimSuffix(path, "/file"), refused).rest(); err != nil || a.status != http.StatusOK || !strings.Contains(a.words, "list.pdf") {
+			t.Errorf("ACT-AC33 beside 16 downloads the page of thanks is answered %d %q, %v", a.status, a.words, err)
 		}
-		support.Passes(time.Second) // until the program has seen that it is over
-		asksForFile(t, connect(), path, "198.51.100.200").isUnderWay("a download once one of 64 is over")
-		asksForFile(t, connect(), path, "198.51.100.201").isTooMany("the next one after it")
+		its[0].conn.Close() // its reader hangs up
+		support.Passes(time.Second)
+		asksForFile(t, connect(), both[1], refused).isUnderWay("a download once one of 16 is over")
+		asksForFile(t, connect(), both[0], refused).isTooMany("the next one after it")
 	})
 }
 

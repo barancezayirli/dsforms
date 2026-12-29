@@ -424,6 +424,39 @@ func TestOrganizationsCountTheRoomOfOneDiskOnce(t *testing.T) { // ACT-AC32, PAY
 	isSaved(t, "an upload once that file is there", ben.uploadsWhole(its, "guide.pdf", holds))
 }
 
+// TestAnUploadHasItsRoomBesideTheFileOfEverything: the upload of one organization is under way, and
+// on the same disk the file of everything of another fails that has no room beside it. It is
+// made once the upload is over.
+func TestAnUploadHasItsRoomBesideTheFileOfEverything(t *testing.T) { // PAY-AC33, ACT-AC32, E20
+	t.Parallel()
+	var free atomic.Uint64
+	s := inSteps()
+	h, _ := exports(t, s, func(d *hostedDeps) { d.room = func(string) (uint64, error) { return free.Load(), nil } })
+	h.hasFreebies(true)
+	h.addsForm(h.box, store.Form{ID: "f9", Name: "Contact"})
+	ada, ben := h.as(h.ada, h.acme), h.as(h.ben, h.box)
+	its, holds := ben.root+ofForm("f9"), someBytes(aFile)
+	least := leastRoom(t, &free, func() answer { return ben.uploadsWhole(its, "guide.pdf", holds) })
+	free.Store(max(least, h.sizeOf(h.acme)+spare+toTheNearest)) // enough for either
+
+	one := ben.uploads(its, "guide.pdf", holds)
+	ada.asksForFile(prepare)
+	ada.comesTo("the file of everything to be written, or to fail", func(a answer) bool { return len(s.came) > 0 || strings.Contains(a.reads(), halfway) })
+	if n := s.begun.Load(); n != 0 {
+		t.Errorf("E20 a file is uploaded, and the file of everything is written with room for one of the two")
+		s.end <- nil
+	}
+	isSaved(t, "the upload", one.ends(nil))
+	if s.begun.Load() > 0 {
+		return
+	}
+	h.settled()
+	ada.asksForFile(onceMore)
+	s.half(t)
+	s.end <- nil
+	ada.comesTo("the file to be there", isThere)
+}
+
 // ---- how an upload ends ----
 
 // aBug is the rest of a body whose reading is a bug.
