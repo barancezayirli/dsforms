@@ -252,12 +252,16 @@ var callsOf = map[string][]call{
 		{path: "/oauth/authorize", fields: fieldsWith("{consent}", "", "organization", "<own organization>", "reach", "listed", "form_ids", "<form>")}},
 }
 
-// callsOfRoute are the ways to call a route by its name, of one that takes any method too.
+// callsOfRoute are the ways to call a route by its name, of one that takes any method too, and of a HEAD those of
+// its GET.
 func callsOfRoute(name string) []call {
 	if calls, ok := callsOf[name]; ok {
 		return calls
 	}
-	_, path, _ := strings.Cut(name, " ")
+	method, path, _ := strings.Cut(name, " ")
+	if calls, ok := callsOf["GET "+path]; ok && method == http.MethodHead { // which answers as GET does
+		return calls
+	}
 	return callsOf["* "+path]
 }
 
