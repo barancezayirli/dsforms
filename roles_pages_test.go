@@ -466,6 +466,7 @@ func installFor(t *testing.T, everyone roles.Who) (*visitor, *chi.Mux, *dbfail.K
 	t.Helper()
 	v, r, s, token := installOf(t, everyone)
 	alreadyGives(t, s, "zz-acme-f")
+	lostItsEmail(t, s, "zz-acme-f", "zz-acme-gift")
 	return v, r, dbfail.Keep(t, s.DB()), token
 }
 

@@ -64,7 +64,7 @@ type logged struct {
 func realOnes(t *testing.T, s *store.Store) map[string]string {
 	t.Helper()
 	own := map[string]string{"word": "zz-acme"}
-	for n, kind := range []string{"form", "form2", "message", "message2", "held", "held2", "held3", "waitlist", "letter", "entry", "run"} {
+	for n, kind := range []string{"form", "form2", "message", "message2", "held", "held2", "held3", "waitlist", "letter", "entry", "run", "gift"} {
 		own[kind] = fmt.Sprintf("0a0a0a0a-0a0a-4a0a-8a0a-0000000000%02d", n)
 	}
 	aForm(t, s, own["form"], "Real")
@@ -77,6 +77,8 @@ func realOnes(t *testing.T, s *store.Store) map[string]string {
 		held(t, s, own["form"], own[kind], time.Hour, map[string]string{"message": "An offer"})
 	}
 	hasFailed(t, s, own["message"], own["run"])
+	alreadyGives(t, s, own["form2"])
+	lostItsEmail(t, s, own["form2"], own["gift"])
 	aWaitlist(t, s, own["waitlist"], "Real", 1)
 	_, err := s.DB().Exec("UPDATE waitlist_entries SET id = ? WHERE waitlist_id = ?", own["entry"], own["waitlist"])
 	if err == nil {
@@ -490,8 +492,10 @@ var namedInLines = map[string][]string{
 	"POST /admin/waitlists/{id}/entries/{entryID}/delete":               {"waitlist", "entry"},
 	"GET /oauth/authorize":                                              {"client"},
 	"POST /oauth/token":                                                 {"client"},
-	"POST /admin/forms/{id}/freebie":                                    {"form"},
-	"POST /admin/forms/{id}/freebie/remove":                             {"form"},
+	"POST /admin/forms/{id}/freebie":                                    {"form2"},
+	"GET /admin/forms/{id}/freebie/recipients":                          {"form2"},
+	"POST /admin/forms/{id}/freebie/recipients/{message}/again":         {"gift"},
+	"POST /admin/forms/{id}/freebie/remove":                             {"form2"},
 }
 
 // TestALineOfTheLogNamesARealID, or nobody can tell from the log what a trouble was about.

@@ -24,7 +24,7 @@ var beforeLimits = map[string]int{
 	"/admin/backups/export": 3,
 	"/admin/forms":          7,
 	"/admin/forms/new":      3,
-	"/admin/forms/{formID}/submissions/{subID}": 9, // two more since: what each step did, and which steps are still on (ACT-AC11)
+	"/admin/forms/{formID}/submissions/{subID}": 10, // three more since: what each step did, which steps are still on (ACT-AC11), and whether its freebie had an address (ACT-AC35)
 	"/admin/forms/{id}":                         9,
 	"/admin/forms/{id}/edit":                    6,
 	"/admin/forms/{id}/connect":                 8, // T38: what an edit asked, the fields, and the last message
@@ -36,6 +36,7 @@ var beforeLimits = map[string]int{
 	"/admin/forms/{id}/after/{step}":            7,
 	"/admin/forms/{id}/freebie":                 7, // T41: what an edit asks, and the freebie
 	"/admin/forms/{id}/freebie?add":             7,
+	"/admin/forms/{id}/freebie/recipients":      7, // T42: the form, what it gives, and who got it
 	"/admin/forms/{id}/export":                  4,
 	"/admin/forms/{id}?page":                    9,
 	"/admin/quarantine":                         34,
@@ -124,6 +125,8 @@ func TestAPageOfAnInstallAsksNoMoreThanItDid(t *testing.T) { // ORG-AC29
 		return true
 	}, func(string, string, answer) {})
 	one["/admin"] = "/admin"
+	// Only the freebie of a form that gives one leads there, and the first form gives none.
+	one["/admin/forms/{id}/freebie/recipients"] = "/admin/forms/f3/freebie/recipients"
 
 	q := watchQueries(t, s)
 	for kind, path := range one {

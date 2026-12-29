@@ -182,6 +182,8 @@ func fillWell(t *testing.T, plain http.Handler, s *store.Store) (rule, token, gr
 		}
 	}
 	many(t, s, "f1", 60)
+	alreadyGives(t, s, "f3")
+	lostItsEmail(t, s, "f3", "f3-gift")
 	manyHeld(t, s, "f2", 60)
 	aWaitlist(t, s, "w1", "Launch", 60)
 	aWaitlist(t, s, "w2", "Later", 1)
@@ -238,7 +240,7 @@ func walkPart(address string) string {
 			return oddlyHeld
 		}
 		return quarantine
-	case strings.Contains(path, "/submissions/"):
+	case strings.Contains(path, "/forms/f1/submissions/"):
 		return inbox + cmp.Or(asked.Get("from"), "1")
 	}
 	return everyOther
@@ -360,8 +362,9 @@ func TestEveryActionLeadsBackIntoItsOrganization(t *testing.T) { // ORG-AC10
 		{"/admin/forms/{id}/after/{step}/move", "/admin/forms/f1/after/" + steps[0] + "/move", url.Values{"do": {"down"}}, "/admin/forms/f1/after"},
 		{"/admin/forms/{id}/after/{step}/on", "/admin/forms/f1/after/" + steps[0] + "/on", url.Values{"on": {"false"}}, "/admin/forms/f1/after"},
 		{"/admin/forms/{id}/after/{step}/remove", "/admin/forms/f1/after/" + steps[0] + "/remove", nil, "/admin/forms/f1/after"},
-		{"/admin/forms/{id}/freebie", "/admin/forms/f1/freebie", url.Values{"give": {"link"}, "link": {"https://boxworks.example/guide"}}, "/admin/forms/f1/freebie"},
+		{"/admin/forms/{id}/freebie", "/admin/forms/f1/freebie", url.Values{"give": {"link"}, "link": {"https://boxworks.example/guide"}, "subject": {"Yours"}, "text": {"Here"}}, "/admin/forms/f1/freebie"},
 		{"/admin/forms/{id}/freebie/remove", "/admin/forms/f1/freebie/remove", nil, "/admin/forms/f1/freebie"},
+		{"/admin/forms/{id}/freebie/recipients/{message}/again", "/admin/forms/f3/freebie/recipients/f3-gift/again", nil, "/admin/forms/f3/freebie/recipients"},
 		{"/admin/forms/{id}/submissions/bulk-delete", "/admin/forms/f1/submissions/bulk-delete?page=2", url.Values{"ids": {"f1-30", "f1-31"}}, `/admin/forms/f1\?page=2`},
 		{"/admin/submissions/{id}/delete", "/admin/submissions/f1-32/delete?page=2&size=50", nil, `/admin/forms/f1\?page=2&size=50`},
 		{"/admin/forms/{formID}/submissions/{subID}/runs/{runID}/again", "/admin/forms/f1/submissions/f1-33/runs/r1/again?from=2&size=50", nil, `/admin/forms/f1/submissions/f1-33\?from=2&size=50`},

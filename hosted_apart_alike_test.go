@@ -53,6 +53,8 @@ func (w *twins) alikeInAll(extra map[string]int) (sides []side) {
 			}
 			accepted(t, s, one.mark+"-g", one.mark+"-same", time.Hour, words("The same"))
 			held(t, s, one.mark+"-g", one.mark+"-same-h", time.Hour, words("The same"))
+			alreadyGives(t, s, one.mark+"-f")
+			lostItsEmail(t, s, one.mark+"-f", one.mark+"-gift")
 			_, err := s.AddFilterRule(screen.KindBlock, screen.TypeKeyword, "the same rule", "noted by "+one.mark)
 			if err == nil {
 				_, err = s.DB().Exec("INSERT INTO waitlist_entries (id, waitlist_id, email, data, ip) VALUES (?, ?, 'sam@visitors.example', ?, '')",

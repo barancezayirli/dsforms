@@ -81,6 +81,7 @@ var needNoQuestion = map[string]string{
 	"/admin/members/invites/*/back":             "takes an invite back, which can be sent again",
 	" do=leave":                                 "the page is the question: leave the waitlist, or close it",
 	" do=join":                                  "takes back the leaving, and the same link leaves again",
+	"/admin/forms/*/freebie/recipients/*/again": "sends one email again to the person beside it, who got none",
 	"/admin/forms/*/freebie":                    "saves what was typed or chosen, which can be again; to remove it asks",
 }
 

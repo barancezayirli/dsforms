@@ -102,16 +102,18 @@ var callsOf = map[string][]call{
 	"GET /admin/forms/{id}/after/{step}": {{path: "/admin/forms/<form2>/after/<step>"}},
 	"POST /admin/forms/{id}/after/{step}": {{path: "/admin/forms/<form2>/after/<step>", fields: fieldsWith("target", "https://zz-new.example/x")},
 		{path: "/admin/forms/<form2>/after/<step>", fields: fieldsWith("target", chatAddress, "do", "test"), still: "it sends one, and keeps nothing"}},
-	"POST /admin/forms/{id}/after/{step}/on":        {{path: "/admin/forms/<form2>/after/<step>/on", fields: fieldsWith("on", "false")}},
-	"POST /admin/forms/{id}/after/{step}/move":      {{path: "/admin/forms/<form2>/after/<step>/move", fields: fieldsWith("do", "down")}},
-	"POST /admin/forms/{id}/after/{step}/remove":    {{path: "/admin/forms/<form2>/after/<step>/remove"}},
-	"POST /admin/forms/{id}/after/{step}/send-link": {{path: "/admin/forms/<form2>/after/<step>/send-link", idle: "it is a webhook, which nobody is asked about"}},
-	"GET /admin/forms/{id}/export":                  {{path: "/admin/forms/<form>/export"}},
-	"POST /admin/forms/{id}/delete":                 {{path: "/admin/forms/<form>/delete"}},
-	"POST /admin/forms/{id}/read-all":               {{path: "/admin/forms/<form>/read-all"}},
-	"GET /admin/forms/{id}/freebie":                 {{path: "/admin/forms/<form2>/freebie"}},
-	"POST /admin/forms/{id}/freebie":                {{path: "/admin/forms/<form2>/freebie", fields: fieldsWith("give", "link", "link", "https://zz-new.example")}},
-	"POST /admin/forms/{id}/freebie/remove":         {{path: "/admin/forms/<form2>/freebie/remove"}},
+	"POST /admin/forms/{id}/after/{step}/on":                    {{path: "/admin/forms/<form2>/after/<step>/on", fields: fieldsWith("on", "false")}},
+	"POST /admin/forms/{id}/after/{step}/move":                  {{path: "/admin/forms/<form2>/after/<step>/move", fields: fieldsWith("do", "down")}},
+	"POST /admin/forms/{id}/after/{step}/remove":                {{path: "/admin/forms/<form2>/after/<step>/remove"}},
+	"POST /admin/forms/{id}/after/{step}/send-link":             {{path: "/admin/forms/<form2>/after/<step>/send-link", idle: "it is a webhook, which nobody is asked about"}},
+	"GET /admin/forms/{id}/export":                              {{path: "/admin/forms/<form>/export"}},
+	"POST /admin/forms/{id}/delete":                             {{path: "/admin/forms/<form>/delete"}},
+	"POST /admin/forms/{id}/read-all":                           {{path: "/admin/forms/<form>/read-all"}},
+	"GET /admin/forms/{id}/freebie":                             {{path: "/admin/forms/<form2>/freebie"}},
+	"POST /admin/forms/{id}/freebie":                            {{path: "/admin/forms/<form2>/freebie", fields: fieldsWith("give", "link", "link", "https://zz-new.example", "subject", "Yours", "text", "Here")}},
+	"POST /admin/forms/{id}/freebie/remove":                     {{path: "/admin/forms/<form2>/freebie/remove"}},
+	"GET /admin/forms/{id}/freebie/recipients":                  {{path: "/admin/forms/<form2>/freebie/recipients"}},
+	"POST /admin/forms/{id}/freebie/recipients/{message}/again": {{path: "/admin/forms/<form2>/freebie/recipients/<gift>/again"}},
 	"POST /admin/forms/{id}/submissions/bulk-delete": {{path: "/admin/forms/<form>/submissions/bulk-delete",
 		fields: fieldsWith("ids", "<message>", "ids", "<message2>"), some: true}},
 	"POST /admin/forms/{id}/send-link": {{path: "/admin/forms/<form>/send-link"}},
@@ -252,7 +254,7 @@ var theShares = []struct {
 	name string
 	of   *regexp.Regexp
 }{
-	{"forms", regexp.MustCompile(`^/admin/forms(/new|/\{id\}(/edit|/connect|/fields|/spam|/after(/.*)?|/freebie(/remove)?|/delete|/export|/send-link)?)?$`)},
+	{"forms", regexp.MustCompile(`^/admin/forms(/new|/\{id\}(/edit|/connect|/fields|/spam|/after(/.*)?|/freebie(/remove|/recipients(/.*)?)?|/delete|/export|/send-link)?)?$`)},
 	{"messages", regexp.MustCompile(`^/admin/(forms|submissions|search)\b`)},
 	{"picked ones to delete", regexp.MustCompile(`^/admin/quarantine/(delete$|picked delete )`)},
 	{"picked ones with one of the inbox", regexp.MustCompile(`^/admin/quarantine/picked \w+ <message>`)},
@@ -402,7 +404,7 @@ func twoApart(t *testing.T, both bool, more ...func(w *twins)) *twins {
 			t.Fatal(err)
 		}
 		w.ids[whose] = map[string]string{
-			"form": mark + "-f", "form2": mark + "-g", "step": step, "message": mark + "-1", "message2": mark + "-2", "held": mark + "-h1", "held2": mark + "-h2", "held3": mark + "-h3", "run": mark + "-r1",
+			"form": mark + "-f", "form2": mark + "-g", "step": step, "message": mark + "-1", "message2": mark + "-2", "held": mark + "-h1", "held2": mark + "-h2", "held3": mark + "-h3", "run": mark + "-r1", "gift": mark + "-gift",
 			"rule": h.rules[mark], "waitlist": mark + "-w", "entry": mark + "-w-1", "leave": leave, "letter": h.letters[mark], "person": colleague.ID, "invite": invite.ID, "organization": id, "word": mark,
 			"token":      one("SELECT id FROM api_tokens WHERE name = ?", "Asker "+mark),
 			"theirtoken": one("SELECT id FROM api_tokens WHERE name = ?", "Colleague "+mark),
@@ -761,8 +763,8 @@ func (w *twins) without(o outcome, ids []string) (out outcome) {
 		})
 	})
 	// In a row nothing stands between two values. In order once more without what is random.
-	rows := slices.Collect(strings.Lines(madeInARow.ReplaceAllStringFunc(out.rows, func(made string) string {
-		if when, err := time.Parse(aRowsTime, made); err == nil && time.Since(when).Abs() > 10*time.Minute {
+	rows := slices.Collect(strings.Lines(madeInARow.ReplaceAllStringFunc(aGiftKey.ReplaceAllString(out.rows, "${1}KEY${2}"), func(made string) string {
+		if when, err := time.Parse(aRowsTime, made); err == nil && time.Since(when).Abs() > 10*time.Minute && time.Until(when.Add(-store.GiftFor)).Abs() > 10*time.Minute {
 			return made
 		}
 		return "MADE"
@@ -779,6 +781,9 @@ var aTime = regexp.MustCompile(`\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ`)
 const aRowsTime = "2006-01-02 15:04:05 -0700 MST"
 
 var madeInARow = regexp.MustCompile(`\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \+0000 UTC|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{64}|-?\d{15,}|198\.18\.1\d\d\.1\d\d`)
+
+// aGiftKey is the key of a freebie in a row about who got one, before the next id or the time until which it works.
+var aGiftKey = regexp.MustCompile(`(?m)^([+-] gift.*?)[A-Za-z0-9_-]{22,43}?(zz-|[01]?20\d\d-)`)
 
 // takesOut takes these ids out of a text, however it writes them, after the pairs of others.
 func takesOut(ids []string, others ...string) *strings.Replacer {
@@ -884,7 +889,10 @@ func TestNoRouteTellsWhetherAnothersIsThere(t *testing.T) { // ORG-AC9, ORG-R6, 
 				t.Parallel()
 				w := twoApart(t, both, func(w *twins) { // the forms without messages give something
 					for whose, id := range map[string]string{"own": w.acme, "other's": w.box} {
-						w.in(id, func(s *store.Store) { alreadyGives(t, s, w.ids[whose]["form2"]) })
+						w.in(id, func(s *store.Store) {
+							alreadyGives(t, s, w.ids[whose]["form2"])
+							lostItsEmail(t, s, w.ids[whose]["form2"], w.ids[whose]["gift"])
+						})
 					}
 				})
 				for _, name := range w.everyRoute() {
