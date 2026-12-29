@@ -41,6 +41,7 @@ const lineTime = "Jan 2, 15:04"
 
 var kindIcons = map[store.StepKind]string{
 	store.StepEmail: "envelope-simple", store.StepSlack: "slack-logo", store.StepDiscord: "discord-logo", store.StepWaitlist: "users-three", store.StepWebhook: "webhooks-logo",
+	store.StepTwenty: "user-plus",
 }
 
 // happened is what the page of a message says of its steps.

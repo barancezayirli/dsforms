@@ -184,10 +184,10 @@
         </div>
         <div class="give-file stack">
           {{with .File}}
-          <div class="conn">
+          <div class="connection">
             <span class="step-i" aria-hidden="true"><svg class="i"><use href="#ph-file"/></svg></span>
             <span><strong dir="auto">{{breakable .Name}}</strong><small>{{.Says}}</small></span>
-            <span class="end cluster">
+            <span class="connection-end cluster">
               <a class="btn btn-quiet" href="{{$.Freebie.ReplaceHref}}">Replace</a>
               <button class="btn btn-quiet" type="submit" form="freebie-remove">Remove</button>
             </span>

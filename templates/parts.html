@@ -345,6 +345,22 @@
 </li>
 {{end}}
 
+{{/* connection: what a step works with. Icon of the sprite, Title and Says, and Until, the day
+     to which its key holds. Href leads to where it is changed; or Post is where it is taken
+     away, which Asks first. */}}
+{{define "connection"}}
+<div class="connection">
+  <span class="step-i" aria-hidden="true"><svg class="i"><use href="#ph-{{.Icon}}"/></svg></span>
+  <span><strong>{{.Title}}</strong><small>{{.Says}}</small>{{with .Until}}<small>The key holds until {{.}}</small>{{end}}</span>
+  {{with .Href}}<a class="btn btn-quiet connection-end" href="{{.}}">Change</a>{{end}}
+  {{if .Post}}<form class="connection-end" method="POST" action="{{.Post}}"
+        data-confirm-title="{{.Asks.Title}}" data-confirm="{{.Asks.Text}}" data-confirm-yes="{{.Asks.Yes}}">
+    <input type="hidden" name="ask" value="yes" data-ask>
+    <button class="btn btn-quiet" type="submit">Disconnect</button>
+  </form>{{end}}
+</div>
+{{end}}
+
 {{/* step-kind: one kind of step as it is picked. Icon, Title and Hint; Href, or with none it is
      not offered, and Why says why. */}}
 {{define "step-kind"}}

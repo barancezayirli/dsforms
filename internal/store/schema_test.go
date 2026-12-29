@@ -213,6 +213,7 @@ func TestAnInstallGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, ORG-R
 	after := columnsOf(t, path)
 	gained := slices.DeleteFunc(slices.Clone(after), func(c string) bool { return slices.Contains(before, c) })
 	want := []string{
+		"connections.address", "connections.api_key", "connections.key_until", "connections.kind", "connections.lost_at", "connections.lost_why", "connections.since",
 		"form_fields.form_id", "form_fields.kind", "form_fields.name", "form_fields.place", "form_fields.required",
 		"forms.came_in", "forms.chosen_fields", "forms.ready_button", "forms.ready_colours", "forms.ready_thanks", "forms.ready_title", "forms.steps_made", "forms.trap",
 		"freebie_files.bytes", "freebie_files.file", "freebie_files.freebie_id", "freebie_files.piece",

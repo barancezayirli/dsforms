@@ -25,6 +25,7 @@ import (
 	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/twenty"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
@@ -580,6 +581,7 @@ type setup struct {
 	till    hosted.Till      // Stripe, nil where it isn't set up
 	opens   func(id string)  // called as a database is opened, which goes on when it returns
 	until   context.Context  // the end of a stop, nil is never
+	turns   *twenty.Turns    // how Twenty is called, nil calls nobody
 }
 
 // starts is a start of the program. Nothing goes on by itself until the test says Start.
@@ -662,7 +664,7 @@ func (f *folder) starts(s setup) *running {
 		o.Main, o.Orgs, o.Work, o.Dir, o.Accounts = r.base, r.orgs, r.work, f.dir, accounts
 		r.files = hosted.NewExports(o)
 	}
-	r.Background = hosted.NewBackground(hosted.BackgroundOptions{Until: s.until, Main: r.base, Orgs: r.orgs, Work: r.work, Now: s.clock, Exports: r.files, Nightly: s.nightly, AtOnce: s.atOnce, Uncounted: s.keeps,
+	r.Background = hosted.NewBackground(hosted.BackgroundOptions{Until: s.until, Main: r.base, Orgs: r.orgs, Work: r.work, Now: s.clock, Exports: r.files, Nightly: s.nightly, AtOnce: s.atOnce, Uncounted: s.keeps, Turns: s.turns,
 		Webhook: chats{f.outside}, Accounts: accounts, Till: s.till,
 		Emails: func(string) hosted.Emails {
 			if s.noMail {

@@ -6,10 +6,12 @@ import { aHook, beside, fiveSteps, pressesAgain, steps as whatHappened } from '.
 import { letIn } from './letin.ts';
 import { addStep, getsOne, gives, newForm, write } from './made.ts';
 import { openMenu, place } from './menu.ts';
+import { hasLeft } from './pages.ts';
 import { bar, button, field, fieldNames, heldPanel, main, rowOf, says, senders, standInOrder, steps } from './parts.ts';
 import { seed, type Seeded } from './seed.ts';
 import { signIn } from './signin.ts';
 import { expect } from './test.ts';
+import { aTwenty, connects, savesPeople } from './twenty.ts';
 
 /** What an action has to work with: an app of its own, filled by `seed`, and a signed in browser. */
 export interface Doing {
@@ -168,6 +170,39 @@ export const actions: Record<string, Action[]> = {
       await says(page, 'Nothing else yet. The message waits in the inbox.');
       await expect(steps(page)).toHaveCount(0);
     } },
+    { name: 'connect Twenty, and have a form save who writes there', post: '/admin/twenty', run: async ({ page, d }) => aTwenty(async (twenty) => {
+      await connects(page, twenty);
+      await savesPeople(page, d.form.id);
+      await page.goto('/admin/twenty');
+      await says(page, 'Contact');
+    }) },
+    { name: 'try all again that Twenty missed', post: '/admin/twenty/again', run: async ({ page, d }) => aTwenty(async (twenty) => {
+      await connects(page, twenty);
+      await savesPeople(page, d.form.id);
+      await twenty.endsKey(twenty.key);
+      await write(page, d.form.id, [{ name: 'Ada Lovelace', email: 'ada@example.com', message: 'A question' }]);
+      await expect(async () => {
+        await page.goto('/admin/twenty');
+        await expect(button(page, 'Connect again')).toBeVisible({ timeout: 500 });
+      }).toPass({ timeout: 15_000 });
+      await field(page, 'API key').fill(await twenty.newKey());
+      await button(page, 'Connect again').click();
+      await says(page, 'Connected to Twenty.');
+      await page.goto('/admin/twenty');
+      await button(page, /^Try .*1.* again$/).click();
+      await expect.poll(() => twenty.people(), 'she is saved').toEqual(['Ada Lovelace <ada@example.com>']);
+      await expect(async () => {
+        await page.goto('/admin/twenty');
+        await expect(button(page, /^Try .* again$/)).toHaveCount(0, { timeout: 500 });
+      }, 'and nothing is left to try').toPass({ timeout: 15_000 });
+    }) },
+    { name: 'disconnect Twenty', post: '/admin/twenty/disconnect', run: async ({ page, sure, scripts }) => aTwenty(async (twenty) => {
+      await connects(page, twenty);
+      await page.goto('/admin/twenty');
+      await sure(button(page, 'Disconnect'));
+      if (!scripts) await main(page).getByRole('button').click(); // yes, on the page that asks
+      await expect(button(page, 'Connect')).toBeVisible();
+    }) },
     { name: 'choose the fields of a form', post: '/admin/forms/{id}/fields', run: async ({ page, d }) => {
       await page.goto(`${inbox(d)}/fields`);
       const names = fieldNames(page);
@@ -406,6 +441,17 @@ export const actions: Record<string, Action[]> = {
       await page.goto(waitlist(d));
       await expect(rowOf(page, 'ada@example.com')).toContainText('#2');
     } },
+    { name: 'leave a waitlist by the link of an email, and join again', post: '/w/{waitlistID}/leave/{key}', run: async ({ page, app, d }) => {
+      await hasLeft({ page, app, d });
+      const link = page.url();
+      await page.goto(waitlist(d));
+      await expect(rowOf(page, d.waitlist.email)).toContainText('unsubscribed');
+      await page.goto(link);
+      await button(page, 'Join again').click();
+      await says(page, 'You are back on the list');
+      await page.goto(waitlist(d));
+      await expect(rowOf(page, d.waitlist.email)).not.toContainText('unsubscribed');
+    } },
     { name: 'take the people of a waitlist along', run: async ({ page, d }) => {
       await page.goto(waitlist(d));
       expect(await downloads(page, 'Export CSV')).toContain(d.waitlist.email);
@@ -535,6 +581,8 @@ export const actions: Record<string, Action[]> = {
 export const notFromAPage: Record<string, string> = {
   '/oauth/token': 'an app asks for its token there',
   '/oauth/register': 'an app says there what it is called',
+  '/.well-known/oauth-protected-resource': 'an app reads there who lets it in, and whatever it sends is answered the same', '/.well-known/oauth-protected-resource/mcp': 'as the one before',
+  '/mcp': 'an agent asks there',
   '/stripe/news': 'Stripe says there what has changed, to the hosted service alone',
 };
 
@@ -543,7 +591,7 @@ export const notFromAPage: Record<string, string> = {
  * nobody misses it. A new one is not here, so no-script.spec.ts fails until it says how.
  */
 export const hooks: Record<string, string> = {
-  'sorted-rows': 'choose the fields of a form, and put the actions in another order', 'sorted-handle': 'the buttons "Move up" and "Move down" of the same row: choose the fields of a form, and put the actions in another order',
+  'sorted-handle': 'the buttons "Move up" and "Move down" of the same row: choose the fields of a form, and put the actions in another order',
   'sorted-saves': 'put the actions in another order: a drop is sent at once, as a press of "Move up" or "Move down" is',
   'sorted-place': 'put the actions in another order: the place of a drop, which a script fills in; the two buttons say up or down in its place',
   'sorted-fixed': 'the row that everything starts from has no buttons, so nothing moves it without a script either',
@@ -570,4 +618,21 @@ export const hooks: Record<string, string> = {
   once: 'tells the script which words are no news of a page that waits; without it nothing is compared, and whoever waits loads the page anew',
   js: 'shows what only a script does', 'no-js': 'hides what a script does by itself',
   live: 'what a script puts anew after an answer', name: 'what a script says of an answer', row: 'what a script marks after an answer', 'question-ok': 'a button of the question',
+};
+
+/**
+ * The same of the ready-made form, whose two scripts run on somebody else's website and in a frame there, and which has
+ * no actions above: what a visitor has without them, each tried in ready-form.spec.ts, "without a script", unless another
+ * file is named. All its words are attributes, so those of its page count too.
+ */
+export const readyHooks: Record<string, string> = {
+  form: 'on the website the line shows nothing, and no frame: "Open it" gives a page to link to (ready.spec.ts, "without scripts")',
+  formward: 'marks the frame, so that there are never two for one line; without the script there is none (ready.spec.ts)',
+  ready: 'the page as it came, with its title, its fields and its button', 'ready-asks': 'as the one before; what follows is another page, so nothing is hidden',
+  'ready-thanks': 'the thank-you page that any form has; the words of its owner are not shown there',
+  'ready-failed': 'a page says what went wrong, and to go back to the form', refused: 'as the one before',
+  why: 'the page that refuses names each field with its error', needed: 'the browser itself asks for a field that is needed, and sends nothing', address: 'the browser itself refuses it, and sends nothing',
+  long: 'the page "That was too long"', many: 'the page "Too many tries"', busy: 'the page "Busy right now"', other: 'the page "Something went wrong"', closed: 'the page "This form is no longer here"',
+  empty: 'a form that takes any fields has three that are needed, so the browser asks for them', offline: 'the browser says so on a page of its own; one step back all that was typed is there',
+  again: 'one step back, and the button that sends', sending: 'the browser shows that it loads a page', 'ready-status': 'reads "Sending…" out; a browser tells by itself of a page that loads',
 };

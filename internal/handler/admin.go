@@ -10,6 +10,7 @@ import (
 	"github.com/barancezayirli/formward/internal/fields"
 	runs "github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/twenty"
 	"github.com/barancezayirli/formward/internal/underway"
 )
 
@@ -69,6 +70,17 @@ type AdminStore interface {
 	FreebieFile(f store.Freebie, into io.Writer) error
 	FieldRules(form string) (fields.Rules, error)
 	SaveFields(form string, rules fields.Rules, trap string) error
+	// What the pages of Twenty have beside these. Its key is read to call Twenty, and is shown by
+	// none of them.
+	Connection(kind store.StepKind) (store.Connection, bool, error)
+	Connect(c store.Connection) error
+	Disconnect(kind store.StepKind) error
+	LoseConnection(kind store.StepKind, key, why string, now time.Time) (lost bool, err error)
+	ConnectionHolds(kind store.StepKind, key string) error
+	Missed(kind store.StepKind) (int, error)
+	TryMissed(kind store.StepKind) (int, error)
+	FormsWithStep(kind store.StepKind) ([]string, error)
+	RemapStep(id string, fields store.Mapping) error
 }
 
 // AdminHandler handles admin dashboard and forms management pages.
@@ -104,6 +116,8 @@ type AdminHandler struct {
 	Unhurried func(http.ResponseWriter)
 	// SetAside puts the file of a freebie beside the database, as store.PutAsideFreebie does.
 	SetAside func(file io.Reader) (*store.Aside, error)
+	// Turns is how the pages of Twenty call it: the one object by which all calls are counted.
+	Turns *twenty.Turns
 }
 
 // FlashData holds a flash message for display in templates via .Flash.Type and .Flash.Message.

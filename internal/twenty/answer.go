@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -105,6 +106,11 @@ func (c *Client) send(ctx context.Context, method string, path []string, query u
 	if keyed && (key == "" || strings.ContainsFunc(key, func(r rune) bool { return r <= ' ' || r >= 0x7f })) {
 		return nil, ErrLost
 	}
+	if c.before != nil {
+		if err := c.before(ctx); err != nil {
+			return nil, err
+		}
+	}
 	at, err := url.Parse(c.address)
 	if err != nil {
 		return nil, away{}
@@ -145,6 +151,16 @@ func (c *Client) answered(ctx context.Context, method string, path []string, que
 		return err
 	}
 	defer res.Body.Close()
+	err = c.answer(res, what, see, read)
+	var slow SlowDown
+	if c.slowed != nil && errors.As(err, &slow) {
+		c.slowed(slow)
+	}
+	return err
+}
+
+// answer is what an answer ends as: nil where read took what it brings.
+func (c *Client) answer(res *http.Response, what, see string, read func(stream) error) error {
 	from := &broken{from: res.Body}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		said, err := io.ReadAll(io.LimitReader(from, mostRefusal))
@@ -153,7 +169,7 @@ func (c *Client) answered(ctx context.Context, method string, path []string, que
 		}
 		return c.no(res.StatusCode, res.Header.Get("Retry-After"), said, what, see)
 	}
-	err = read(stream{json.NewDecoder(io.LimitReader(from, mostAnswer))})
+	err := read(stream{json.NewDecoder(io.LimitReader(from, mostAnswer))})
 	var no refusedByAnswer
 	switch {
 	case err == nil:
@@ -220,9 +236,16 @@ func (c *Client) no(status int, wait string, body []byte, what, see string) erro
 	case status >= http.StatusInternalServerError:
 		return away{}
 	}
-	// Not its words: they may repeat what was typed.
+	// Not its words: they may repeat what was typed. A code is said only where it has the shape
+	// of one.
+	if !aCode.MatchString(said.Code) {
+		said.Code = ""
+	}
 	return fmt.Errorf("Twenty refused the request: status %d %s", status, said.Code)
 }
+
+// aCode is what a code of Twenty's looks like.
+var aCode = regexp.MustCompile(`^[A-Z_]{1,64}$`)
 
 // longestWait is the latest that Twenty may put off the next try.
 const longestWait = time.Hour
