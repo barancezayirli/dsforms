@@ -18,7 +18,8 @@ const folder = (file: string) => file.split('/').at(-2) ?? '';
 
 /**
  * The addresses that are registered for a method: written there, by a constant of the same package or of another one, or
- * one after another in a loop. One that is named by anything else is given as unknown, so that no list has it.
+ * one after another in a loop. A constant may have more behind it (`path+"{key}"`). One that is named by anything else is
+ * given as unknown, so that no list has it.
  */
 export function registered(method: 'Get' | 'Post'): string[] {
   const go = files('.go').map((file) => ({ of: folder(file), t: text(file) }));
@@ -30,6 +31,7 @@ export function registered(method: 'Get' | 'Post'): string[] {
       ...[...t.matchAll(new RegExp(`\\.${method}\\("(/[^"]*)"`, 'g'))].map((m) => m[1]!),
       // A flash and a client of HTTP have a method of this name too, and register nothing.
       ...[...t.matchAll(new RegExp(`(?<!\\b(?:flash|client|http))\\.${method}\\(([a-zA-Z][\\w.]*),`, 'g'))].map((m) => m[1]!).filter((name) => !loops.some(([, , each]) => each === name)).map(named),
+      ...[...t.matchAll(new RegExp(`(?<!\\b(?:flash|client|http))\\.${method}\\(([a-zA-Z][\\w.]*) ?\\+ ?"([^"]*)",`, 'g'))].map((m) => named(m[1]!) + m[2]!),
       ...loops.flatMap(([, , , list]) => [...list!.matchAll(/"([^"]*)"|([a-zA-Z][\w.]*)/g)].map((m) => m[1] ?? named(m[2]!))),
     ];
   });
