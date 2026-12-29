@@ -31,7 +31,12 @@ func mayBeFramed(w http.ResponseWriter) { w.Header().Del("X-Frame-Options") }
 type VisitorPages struct {
 	Templates map[string]*template.Template
 	AssetVer  string
+	// Named says whether the pages of one owner's forms have our name (MadeWith.Shown). nil is
+	// where nobody knows whose a page is, and then none has it.
+	Named func() bool
 }
+
+func (p VisitorPages) named() bool { return p.Named != nil && p.Named() }
 
 // What the page calls what they sent.
 const (

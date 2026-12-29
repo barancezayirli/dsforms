@@ -172,6 +172,10 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 
 	next := h.nextFor(r, form)
 	elsewhere := redirectURL != urlsafe.DefaultRedirect
+	// Without a page of their own they land on the form's, which knows whose it is.
+	if !elsewhere {
+		redirectURL = thanksPath(formID, "")
+	}
 	got, ok := h.accept(w, r, form, files)
 	if !ok {
 		return

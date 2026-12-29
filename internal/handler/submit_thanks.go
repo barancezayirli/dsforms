@@ -53,6 +53,7 @@ type thanksPage struct {
 	AssetVer, Icon, Title, Text string
 	Words                       []Piece
 	Gift                        *giftShown
+	MadeWith                    bool // our name stands below
 }
 
 // giftShown is the freebie on that page.
@@ -84,7 +85,7 @@ func thanksPath(form, key string) string {
 
 // thanks sends the page. It may stand in a frame of a website, and is kept by nobody.
 func (p VisitorPages) thanks(w http.ResponseWriter, status int, page thanksPage) {
-	page.AssetVer = p.AssetVer
+	page.AssetVer, page.MadeWith = p.AssetVer, p.named()
 	w.Header().Set("Cache-Control", "no-store")
 	if err := writeVisitorPage(w, p.Templates, "thanks.html", status, page); err != nil {
 		log.Printf("visitor page: %v", err)

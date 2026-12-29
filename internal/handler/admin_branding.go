@@ -81,15 +81,34 @@ func Signed(m ConfirmationMailer, sign func(*letter.Letter)) ConfirmationMailer 
 	if isNil(m) {
 		return nil
 	}
-	if one, is := m.(signed); is {
+	switch one := m.(type) {
+	case signed:
+		m = one.to
+	case signedPlan:
 		m = one.to
 	}
-	return signed{m, sign}
+	s := signed{m, sign}
+	if plan, is := m.(planSays); is {
+		return signedPlan{s, plan}
+	}
+	return s
 }
 
 type signed struct {
 	to   ConfirmationMailer
 	sign func(*letter.Letter)
+}
+
+// planSays is what a mailer of a plan says beside what it sends, which a freebie goes by.
+type planSays interface {
+	FreebieGate
+	BrandNamer
+}
+
+// signedPlan is a signed mailer of a plan.
+type signedPlan struct {
+	signed
+	planSays
 }
 
 func (s signed) SendLetter(to, subject string, l letter.Letter) error {

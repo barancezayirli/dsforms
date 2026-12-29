@@ -829,7 +829,7 @@ func (b *Background) runner(ctx context.Context, o *orgs.Org, mail Outbox, note 
 	var notifier handler.Notifier
 	var confirms handler.ConfirmationMailer
 	if mail != nil {
-		notifier, confirms = mail, mail
+		notifier, confirms = mail, handler.Signed(mail, b.MadeWith(o).Sign)
 	}
 	var mu sync.Mutex // steps of one message can be under way beside each other
 	b.notesSteps(limits)

@@ -33,6 +33,7 @@
 {{else}}
   {{template "empty" (dict "Title" "This form can't be shown right now" "Text" "Try again in a moment.")}}
 {{end}}
+{{if .MadeWith}}{{template "made-with"}}{{end}}
 </div>
 <script src="/static/form.js?v={{.AssetVer}}"></script>
 {{template "bare-end" .Icons}}

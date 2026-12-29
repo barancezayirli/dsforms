@@ -72,7 +72,7 @@ func (d stepFormData) StepPath() string {
 }
 
 // OurPage is where visitors land without one of their own.
-func (d stepFormData) OurPage() string { return ourPage }
+func (d stepFormData) OurPage() string { return thanksPath(d.Form.ID, "") }
 
 // RemoveText is what is asked, as on the page that asks.
 func (d stepFormData) RemoveText() string {
@@ -83,9 +83,6 @@ func (d stepFormData) RemoveText() string {
 func (d stepFormData) ListAddress() string {
 	return d.Root + "/admin/forms/" + d.Form.ID + afterSection
 }
-
-// ourPage is the page that thanks a visitor.
-const ourPage = "/success"
 
 // stepsForm reads the form and its steps, and answers where it can't. The log names the step
 // that the address is about, where it is about one.

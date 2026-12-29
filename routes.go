@@ -343,7 +343,12 @@ func routes(d serverDeps) *chi.Mux {
 	}
 	backupHandler := &handler.BackupHandler{Room: d.room, Rooms: rooms, Base: base, Store: d.store, Counts: d.store}
 
-	visitors := handler.VisitorPages{Templates: base.Templates, AssetVer: base.AssetVer}
+	// What visitors see and are sent names us as the switch stands then.
+	named := d.named
+	if named.Kept == nil {
+		named.Kept = d.store
+	}
+	visitors := handler.VisitorPages{Templates: base.Templates, AssetVer: base.AssetVer, Named: named.Shown}
 	submitHandler.Pages = visitors
 	waitlistSubmitHandler := &handler.WaitlistSubmitHandler{
 		Store:   d.store,
@@ -351,11 +356,6 @@ func routes(d serverDeps) *chi.Mux {
 		BaseURL: d.cfg.BaseURL,
 		Pages:   visitors,
 		Work:    d.work,
-	}
-	// What goes to whoever signed up names us as the switch stands when it is sent.
-	named := d.named
-	if named.Kept == nil {
-		named.Kept = d.store
 	}
 	switch {
 	case d.confirms != nil:
@@ -376,7 +376,7 @@ func routes(d serverDeps) *chi.Mux {
 	runner.Until = d.sending
 	submitHandler.Runner, quarantineHandler.Runner, adminHandler.Runner = runner, runner, runner
 	handler.SendsFreebies(runner, waitlistSubmitHandler.Mailer, d.store, d.cfg.BaseURL, hosted)
-	adminHandler.Letters = waitlistSubmitHandler.Mailer
+	adminHandler.Letters, adminHandler.Sign = waitlistSubmitHandler.Mailer, named.Sign
 	// On the hosted service the rounds behind see to what is left (hosted.Background), and on
 	// an install this one does, at once after a start and then again and again.
 	if !hosted && d.work != nil && !d.noRounds {
