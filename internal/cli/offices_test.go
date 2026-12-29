@@ -152,6 +152,9 @@ func (h *hosted) puts(path, table string, rows ...record) {
 		values := make([]any, len(columns))
 		for i, c := range columns {
 			values[i] = r[c]
+			if table == "freebie_files" && c == "bytes" { // the one column that is no text
+				values[i] = []byte(r[c])
+			}
 		}
 		if _, err := db.Exec(fmt.Sprintf("INSERT INTO %s (%s) VALUES (?%s)", table, strings.Join(columns, ", "), strings.Repeat(", ?", len(columns)-1)), values...); err != nil {
 			h.t.Fatalf("%s: %v", table, err)
