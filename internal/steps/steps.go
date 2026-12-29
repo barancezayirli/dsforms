@@ -250,11 +250,17 @@ func (r *Runner) DueNoted(now time.Time, noted Noted) (wait func(), err error) {
 		}
 		from = last
 	}
-	// In the order in which they came, as those that are let in together (Messages).
+	// Those that put somebody on a waitlist go in the order in which they came, as those that are
+	// let in together (Messages). The others stay beside each other, so that a mail server that
+	// hangs at one holds up none of them.
 	var before <-chan struct{}
 	for _, id := range order {
 		runs := messages[id]
 		slices.SortStableFunc(runs, func(a, b store.Run) int { return cmp.Compare(a.Place, b.Place) })
+		if !slices.ContainsFunc(runs, inOrderOfArrival) {
+			r.begin(id, runs, fromLook, noted, &all, nil)
+			continue
+		}
 		before = r.begin(id, runs, fromLook, noted, &all, before)
 	}
 	return all.Wait, nil
@@ -293,6 +299,10 @@ func kindOf(k store.StepKind) string {
 // sendsEmail says whether a step of a kind hands an email to the mail server, which may take
 // its time.
 func sendsEmail(k store.StepKind) bool { return k == store.StepEmail || k == store.StepWaitlist }
+
+// inOrderOfArrival says whether the message of a run has to be done in its turn by a look: a
+// waitlist gives its numbers in the order in which people come.
+func inOrderOfArrival(one store.Run) bool { return one.Kind == store.StepWaitlist }
 
 // job is the runs of one message that are about to be done, each counted as under way.
 type job struct {
