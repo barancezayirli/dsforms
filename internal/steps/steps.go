@@ -324,11 +324,11 @@ func (r *Runner) now() time.Time {
 	return r.Now()
 }
 
-// kindOf is what the log of a stop calls a step.
 // needsMailServer says that a step of a kind is not done at all where there is no mail server.
 // A waitlist step still puts the person on the list there.
 func needsMailServer(k store.StepKind) bool { return k == store.StepEmail || k == store.StepFreebie }
 
+// kindOf is what the log of a stop calls a step.
 func kindOf(k store.StepKind) string {
 	if sendsEmail(k) {
 		return "email"

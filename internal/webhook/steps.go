@@ -50,8 +50,7 @@ func (s *Sender) Do(ctx context.Context, run store.Run, m steps.Message) steps.O
 	default:
 		out.Said = err.Error()
 	}
-	// One that a stop cut off keeps saying so, for whoever has to tell it from a failure.
-	if s.guarded && !errors.Is(err, context.Canceled) {
+	if s.guarded {
 		out.Said = errUntold.Error()
 		out.Err = s.log(form, m.Submission, err)
 	}
