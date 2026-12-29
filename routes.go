@@ -20,6 +20,7 @@ import (
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/twenty"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/go-chi/chi/v5"
 )
@@ -47,6 +48,8 @@ type serverDeps struct {
 	worker   handler.BroadcastNotifier
 	// guard says what Twenty's client may call: anything on an install (reach.Guard.Open).
 	guard reach.Guard
+	// turns is how all call Twenty, one object for the program: on the service the front door's.
+	turns *twenty.Turns
 	// waitlists is what the pages of the waitlists use, where that is not store: on the
 	// hosted service an email that is written is noted in the main database first.
 	waitlists handler.WaitlistStore
@@ -306,6 +309,11 @@ func routes(d serverDeps) *chi.Mux {
 	// What follows a submit, for both ways a message comes into an inbox.
 	runner := handler.NewRunner(d.mailer, d.webhook, d.store, d.limits, d.work, hosted)
 	runner.Until = d.sending
+	turns := d.turns
+	if turns == nil { // an install, whose routes are made once
+		turns = &twenty.Turns{Guard: d.guard}
+	}
+	handler.SavesToTwenty(runner, turns, d.store, d.limits)
 	submitHandler.Runner, quarantineHandler.Runner, adminHandler.Runner = runner, runner, runner
 	visitors := handler.VisitorPages{Templates: base.Templates, AssetVer: base.AssetVer}
 	submitHandler.Pages = visitors

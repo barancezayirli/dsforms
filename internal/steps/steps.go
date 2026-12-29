@@ -35,9 +35,10 @@ type Outcome struct {
 	Said      string    // one short sentence
 	NotBefore time.Time // of Failed and NotYet, where the other side named a time
 
-	Unsure bool   // of Done: it may have arrived, which nobody can find out
-	Err    error  // why it did not work, for the log alone: it has no secret
-	After  func() // called once what came of it is written down
+	Untried bool   // of Refused: nobody was asked, so it used up no try
+	Unsure  bool   // of Done: it may have arrived, which nobody can find out
+	Err     error  // why it did not work, for the log alone: it has no secret
+	After   func() // called once what came of it is written down
 }
 
 // The sentences that a try is noted with and that Reason says in other words, or not at all.
@@ -280,8 +281,11 @@ func (r *Runner) now() time.Time {
 
 // kindOf is what the log of a stop calls a step.
 func kindOf(k store.StepKind) string {
-	if k == store.StepEmail {
+	switch k {
+	case store.StepEmail:
 		return "email"
+	case store.StepTwenty:
+		return "twenty"
 	}
 	return "webhook"
 }
@@ -611,7 +615,15 @@ func (r *Runner) write(run store.Run, form string, out Outcome, by from, noted N
 		said = func() error { return r.Data.RunDone(run.ID, out.Said, now) }
 	case Refused:
 		gaveUp = true
-		said = func() error { return r.Data.RunFailed(run.ID, store.WhyRefused, out.Said, now, time.Time{}) }
+		said = func() error {
+			// One that asked nobody gives back the try of its claim.
+			if out.Untried {
+				if err := r.Data.RunPutBack(run.ID, time.Time{}); err != nil {
+					return err
+				}
+			}
+			return r.Data.RunFailed(run.ID, store.WhyRefused, out.Said, now, time.Time{})
+		}
 	case LeftOut:
 		said = func() error { return r.Data.RunLeftOut(run.ID, out.Why, out.Said, now) }
 	case NotYet:

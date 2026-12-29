@@ -42,6 +42,7 @@ type Client struct {
 	open    bool          // an install's
 	now     func() time.Time
 	http    *http.Client
+	before  func(context.Context) error // waits for the turn of a call (Turns); nil is at once
 }
 
 // New is a client for the Twenty at address, "https://crm.example.com", which calls nothing
@@ -90,7 +91,8 @@ type Field struct {
 }
 
 // phoneType is the Type of a field that takes a phone number; any other is taken as a text.
-const phoneType = "PHONES"
+// The types of a field that takes what a visitor typed.
+const textType, phoneType = "TEXT", "PHONES"
 
 // Fields are the fields of a person that are in use.
 func (c *Client) Fields(ctx context.Context) ([]Field, error) {

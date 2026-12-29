@@ -19,6 +19,7 @@ import (
 	"github.com/barancezayirli/formward/internal/config"
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/mail"
+	"github.com/barancezayirli/formward/internal/reach"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	runs "github.com/barancezayirli/formward/internal/steps"
@@ -236,12 +237,14 @@ func main() {
 		mailer:     mailer,
 		sendMailer: sendMailer,
 		webhook:    webhookSender,
-		worker:     worker,
-		sending:    sending,
-		work:       work,
-		root:       root,
-		everyone:   roles.Everything(),
-		limits:     handler.NoLimits{},
+		// Twenty of an install may be on its own network (design E14).
+		guard:    reach.Guard{Open: true},
+		worker:   worker,
+		sending:  sending,
+		work:     work,
+		root:     root,
+		everyone: roles.Everything(),
+		limits:   handler.NoLimits{},
 	})
 
 	listenAndServe(cfg.ListenAddr, r, work, stopping, cutSending)

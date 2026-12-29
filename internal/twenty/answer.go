@@ -105,6 +105,11 @@ func (c *Client) send(ctx context.Context, method string, path []string, query u
 	if keyed && (key == "" || strings.ContainsFunc(key, func(r rune) bool { return r <= ' ' || r >= 0x7f })) {
 		return nil, ErrLost
 	}
+	if c.before != nil {
+		if err := c.before(ctx); err != nil {
+			return nil, err
+		}
+	}
 	at, err := url.Parse(c.address)
 	if err != nil {
 		return nil, away{}
