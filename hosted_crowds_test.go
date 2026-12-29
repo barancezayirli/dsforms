@@ -514,15 +514,24 @@ func (c *crowd) besideARound(t *testing.T, other *crowd) {
 }
 
 // noLonger fails when visitors waited clearly longer than those of the same moment who had
-// nothing else beside them.
+// nothing else beside them. There are two kinds of them: whoever finds the organization open is
+// answered at once, and whoever does not waits, up to seconds, until another is closed for it.
+// So the middle one of all says nothing, as where about half find theirs open it is chance of
+// which kind it is. The quickest tenth is of the first kind alone and shows what holds up
+// everybody a little. The mean and the 95 of 100 show what holds up the others; as each comes
+// again once answered, the mean also says how many are served in a time.
 func noLonger(t *testing.T, waits, than []time.Duration) {
 	t.Helper()
 	const more = 250 * time.Millisecond
-	for _, part := range []int{50, 95} {
-		if here, there := waits[len(waits)*part/100], than[len(than)*part/100]; here > 2*there+more {
-			t.Errorf("ORG-AC30 beside a round %d of 100 visitors were answered within %v, and without one within %v", part, here, there)
+	clearly := func(what string, here, there time.Duration) {
+		t.Helper()
+		if here > 2*there+more {
+			t.Errorf("ORG-AC30 beside a round %s %v, and without one %v", what, here, there)
 		}
 	}
+	clearly("the quickest tenth of the visitors was answered within", longestOf(waits, 10), longestOf(than, 10))
+	clearly("a visitor waited in the mean", mean(waits), mean(than))
+	clearly("95 of 100 visitors were answered within", longestOf(waits, 95), longestOf(than, 95))
 }
 
 // TestARoundWhileVisitorsWriteOnASlowDisk and the slow one: closing a database is what takes
