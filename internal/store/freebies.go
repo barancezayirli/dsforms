@@ -252,7 +252,7 @@ func (s *Store) RemoveFreebie(form string) error {
 		err = ErrNotFound
 	}
 	if err != nil {
-		return fmt.Errorf("remove the freebie of %s: %w", form, err)
+		return fmt.Errorf("remove a freebie: %w", err) // the form of it is what the address has
 	}
 	return nil
 }

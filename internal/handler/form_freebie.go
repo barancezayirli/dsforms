@@ -28,10 +28,7 @@ const freebieSection = "/freebie"
 const (
 	// mostSent is how much of one post is read: a file that is too large is read on for a
 	// while, so that its browser hears the answer and the size can be said.
-	mostSent = 40 << 20
-	// mostSkipped is how much of a post is read where its file is passed over, for the words
-	// behind it.
-	mostSkipped     = 500 << 20
+	mostSent        = 40 << 20
 	mostOfAnAddress = 2000
 	mostOfAWord     = 64 << 10
 	mostOfAName     = 200
@@ -49,7 +46,7 @@ const sniffed = 512
 const (
 	uploadBrokeOff = "The upload broke off, so it was not saved. Send it again."
 	// tooLargeToPass is of a file that was chosen before a link, and is too much to read past.
-	tooLargeToPass = "The file you had chosen is too large to be sent along, so nothing was saved. Take it away, then give the link."
+	tooLargeToPass = "The file you had chosen is too large to be sent along, so it was not saved. Take it away, then give the link."
 	uploadTooLong  = "The upload took too long, so it was not saved. Send it again."
 	freebieNotKept = "It was not saved, and nothing is wrong with the file. Try again."
 	notALink       = "That isn't a full web address. Start it with https:// or http://."
@@ -304,8 +301,7 @@ func (h *AdminHandler) readFreebie(w http.ResponseWriter, r *http.Request, post 
 		}
 		return
 	}
-	body := &atMost{ReadCloser: r.Body, left: mostSent}
-	r.Body = body
+	r.Body = &atMost{ReadCloser: r.Body, left: mostSent}
 	parts, err := r.MultipartReader()
 	if err != nil {
 		post.broke = uploadBrokeOff
@@ -333,7 +329,6 @@ func (h *AdminHandler) readFreebie(w http.ResponseWriter, r *http.Request, post 
 			// One that is passed over is read for what stands behind it.
 			if post.give == "link" || post.putOff != "" {
 				post.skipped = true
-				body.left += mostSkipped - mostSent
 			}
 			if h.Unhurried != nil {
 				h.Unhurried(w)
