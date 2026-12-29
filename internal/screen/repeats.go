@@ -69,11 +69,11 @@ func (o ofOne) SeenTry(formID, ip, try string) (bool, bool) {
 	return s.tracker.SeenTry(formID, ip, try)
 }
 
-// Settle is repeat.Tracker's, for one organization. One that was forgotten has nothing to settle.
-func (o ofOne) Settle(formID, ip, try string, again, repeated, counted bool) {
+// Taken is repeat.Tracker's, for one organization. One that was forgotten has nothing to tell.
+func (o ofOne) Taken(formID, ip, try string, again, repeated, counted bool) {
 	o.all.mu.Lock()
 	defer o.all.mu.Unlock()
 	if s := o.all.of[o.organization]; s != nil {
-		s.tracker.Settle(formID, ip, try, again, repeated, counted)
+		s.tracker.Taken(formID, ip, try, again, repeated, counted)
 	}
 }

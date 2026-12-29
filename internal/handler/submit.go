@@ -274,7 +274,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 			h.Pages.failed(w, r, aMessage, err)
 			return
 		}
-		h.Screener.Settle(in, v, taken == store.Again)
+		h.Screener.Taken(in, v, taken == store.Again)
 		h.Limits.Counted()
 		respondTaken(w, r, redirectURL, next)
 		return
@@ -318,7 +318,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		h.Pages.failed(w, r, aMessage, err)
 		return
 	}
-	h.Screener.Settle(in, v, where == store.Again)
+	h.Screener.Taken(in, v, where == store.Again)
 	h.Limits.Counted()
 
 	respondTaken(w, r, redirectURL, next)

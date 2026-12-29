@@ -244,7 +244,7 @@ type Input struct {
 
 // Verdict is everything the decision produced.
 type Verdict struct {
-	// What the repeat check did with this one, for Settle.
+	// What the repeat check did with this one, for Taken.
 	repeated, counted bool
 
 	Hold    bool
@@ -285,7 +285,7 @@ type Verdict struct {
 type Screener struct {
 	repeats interface {
 		SeenTry(formID, ip, try string) (repeated, counted bool)
-		Settle(formID, ip, try string, again, repeated, counted bool)
+		Taken(formID, ip, try string, again, repeated, counted bool)
 	}
 }
 
@@ -319,11 +319,11 @@ func (s *Screener) DropEmptyAddress(fields map[string]string, posted map[string]
 	return addr.DropEmptySender(fields, posted)
 }
 
-// Settle tells what became of a try that Decide judged, once its message is taken: again is
-// that it was there already. An input that names no try has nothing to settle.
-func (s *Screener) Settle(in Input, v Verdict, again bool) {
+// Taken tells what became of a try that Decide judged, once its message is taken: again is
+// that it was there already. An input that names no try has nothing to tell.
+func (s *Screener) Taken(in Input, v Verdict, again bool) {
 	if in.Try != "" {
-		s.repeats.Settle(in.FormID, in.IP, in.Try, again, v.repeated, v.counted)
+		s.repeats.Taken(in.FormID, in.IP, in.Try, again, v.repeated, v.counted)
 	}
 }
 

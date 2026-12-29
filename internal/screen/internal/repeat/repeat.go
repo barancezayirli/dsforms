@@ -69,10 +69,10 @@ func (t *Tracker) SeenTry(formID, ip, try string) (repeated, counted bool) {
 	return repeated, true
 }
 
-// Settle tells what the store did with a try that SeenTry answered: it keeps the message
+// Taken tells what the store did with a try that SeenTry answered: it keeps the message
 // now, or again says that it had it already. What was counted for a message that was there
 // is taken back. A try that another one stored meanwhile is left as it was counted.
-func (t *Tracker) Settle(formID, ip, try string, again, repeated, counted bool) {
+func (t *Tracker) Taken(formID, ip, try string, again, repeated, counted bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
