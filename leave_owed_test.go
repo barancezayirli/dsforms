@@ -70,7 +70,7 @@ func (k *thanks) count(to string) int {
 // thanking is an install at a data file, with the lists w1, w2 and so on, which confirm.
 func thanking(t *testing.T, path string, lists int, k *thanks) (http.Handler, *store.Store) {
 	t.Helper()
-	r, s := routerWith(t, serverDeps{confirms: k, cfg: config.Config{DBPath: path, RateBurst: 100000, RatePerMinute: 100000}})
+	r, s := withItsRounds(t, serverDeps{confirms: k, cfg: config.Config{DBPath: path, RateBurst: 100000, RatePerMinute: 100000}})
 	for n := range lists {
 		if err := s.CreateWaitlist(store.Waitlist{ID: fmt.Sprint("w", n+1), Name: "Workshop places", ConfirmSubject: "You are in", ConfirmBody: "Thank you."}); err != nil {
 			t.Fatal(err)
