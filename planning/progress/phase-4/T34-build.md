@@ -1,38 +1,31 @@
 # T34 build
 
-Commits: 013de350 (the steps), then the guard-test fixes and this note.
+Commits: 013de350, 0e883923 (built); 3d338b7c (the fix round: L1, R1 to R8, J1 to J3); ac434cb8 (base-w5 merged).
 
-## Passes
-- The T34 tests of the root package, internal/handler and internal/store; vet; fmt-check.
-- Browser: steps, forms, settings, question; every-page "form after a submit" (4); every-service-page (41, run alone).
+## Red on the merged tree
+Expected: hosted_addresses `internal/handler/form_step_edit.go tryMail` needs its row (the judge adds it).
+Others have: part "stops" (AGENTS.md, look_test), `.list-people th[class]`, confirm_owed.go in hosted_addresses, OweTried.
+Red on origin/phase-4/base-w5 alone, and on no list given to this build:
+- TestOnAnInstallEverybodyDoesEverything: no page leads to .../runs/{runID}/again.
+- TestALineOfTheLogNamesWhatWasFound: nothing is of the kind "<leave>" (hosted_apart_test.go).
+A clash of the two branches' tests (no test was changed):
+- e2e/happened.spec.ts:88 `tabsTo(page, 'Try again')` fails: e2e/support/parts.ts (T34) reads aria-label first,
+  and the button's is "Try again: Webhook". `/^Try again/` would hold.
+A list without an entry:
+- e2e/support/pages.ts: a state for parts.html that shows "failing".
 
-## Red until a list in a test has an entry (no test was changed)
-Each was tried with the entries in a throwaway copy, and passed; the originals were put back.
-- look_test.go:28 `templateParts`: "step", "step-kind".
-- internal/store/failing_test.go (writes, near :256): Failing, RetargetStep, ShiftStep, SwitchOnStep, SwitchOffStep.
-- internal/handler/name_test.go `standalonePageData`: form_step.html, form_step_new.html.
-- hosted_addresses_test.go:397: take out "internal/handler/forms.go TestWebhook"; add
-  "internal/handler/form_step_edit.go tryMail" (a mail error can hold the address).
-- e2e/support/pages.ts, form_edit.html: a state saying "The actions can't be read right now. Try again."
-
-## Red and not from this task
-- hosted_addresses: internal/hosted/background.go beginSteps (the known one).
-
-## Seen once, not explained
-every-service-page run together with the other specs: signup, login, reset and account_state said the shared
-app's `runs` had changed. All 41 pass when the spec runs alone.
+## Seen once
+TestAProgramThatDoesNotSayWhoMayDoWhatAllowsNothing failed once under load: the worker sent three seeded runs
+while the test looked. It passed alone and in the runs after.
 
 ## Decisions
 - Undrawn words are all in internal/handler/form_step_words.go.
-- "Our thank-you page" is a page step with an empty target; every saved step offers Remove.
-- A test of an address refuses at the field only what is inside by itself. Where a name leads, the call judges,
-  and its sentence says no more than "could not be reached" (hosted.go `judgeBy`).
-- store.SaveAfterSubmit is kept: tests use it.
-- No `connection` part: nothing here uses one; T36 can add it.
-- A step row's styles are under `.steps-flow` (static/settings.css): pages.css already has `.step`.
-- Sorting is static/sorted.js; the up and down buttons work without a script.
-- Phone rows wrap: the drawings have the switch alone, and the move buttons and handle are extras.
+- Basics posts `shown`; the store compares in the write (`SaveBasicsSeen`). A save without it is as before.
+- The step's button says what Basics would say: "Send the link", or "Send the link again" once one is out.
+- The part `step` is the whole row (templates/parts.html), so the home page's numbered steps are `.walk-step`.
+- A test of an address refuses at the field only what is inside by itself (hosted.go `judgeBy`).
+- No `connection` part: nothing here uses one.
 
 ## Not run
-The whole root package, internal/hosted beyond its step and failed-run tests, -race, the other browser specs,
-long tests. No test was written by this build.
+The whole root package and internal/hosted, -race, long tests; every-service-page since the merge (41 passed
+before it); browser specs other than steps, every-page, pages, question, after, happened, settings, forms.
