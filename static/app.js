@@ -110,7 +110,7 @@
     }
     var done = function () {
       btn.setAttribute('aria-label', 'Copied');
-      sayOnButton(btn, 'Copied', 1500, function () { btn.setAttribute('aria-label', 'Copy'); });
+      sayOnButton(btn, 'Copied', 1500, function () { btn.removeAttribute('aria-label'); });
     };
     // navigator.clipboard is undefined on any non-secure origin except
     // localhost, and this project explicitly supports plain-http deployments.

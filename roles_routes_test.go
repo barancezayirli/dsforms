@@ -51,7 +51,7 @@ var theTable = []struct {
 		"GET /admin/forms/{id}/after", "GET /admin/forms/{id}/after/new", "GET /admin/forms/{id}/after/new/{kind}", "POST /admin/forms/{id}/after/new/{kind}",
 		"GET /admin/forms/{id}/after/{step}", "POST /admin/forms/{id}/after/{step}", "POST /admin/forms/{id}/after/{step}/on",
 		"POST /admin/forms/{id}/after/{step}/move", "POST /admin/forms/{id}/after/{step}/remove", "POST /admin/forms/{id}/after/{step}/send-link",
-		"POST /admin/forms/{id}/delete", "POST /admin/forms/{id}/send-link"}},
+		"GET /admin/forms/{id}/ready", "POST /admin/forms/{id}/ready", "POST /admin/forms/{id}/delete", "POST /admin/forms/{id}/send-link"}},
 	{"waitlists", false, []string{"GET /admin/waitlists/new", "POST /admin/waitlists/new", "GET /admin/waitlists/{id}/edit", "POST /admin/waitlists/{id}/edit", "POST /admin/waitlists/{id}/delete"}},
 	{"rules", false, []string{"GET /admin/rules", "POST /admin/rules", "POST /admin/rules/{id}/delete"}},
 	{"sending to a waitlist", false, []string{"GET /admin/waitlists/{id}/broadcast", "POST /admin/waitlists/{id}/broadcast", "GET /admin/waitlists/{id}/broadcasts/{bid}"}},

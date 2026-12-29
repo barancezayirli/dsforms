@@ -107,7 +107,7 @@ test.describe('the page numbers under a list', () => {
     await signIn(page);
     /** What the app makes of a form sent to it: its address. */
     const made = async (path: string, fields: Record<string, string>) =>
-      (await page.request.post(path, { form: fields, maxRedirects: 0 })).headers()['location'].replace(/\/edit$/, '');
+      (await page.request.post(path, { form: fields, maxRedirects: 0 })).headers()['location'].replace(/\/[a-z]+$/, '');
     const form = await made('/admin/forms/new', { name: 'Contact' });
     const list = await made('/admin/waitlists/new', { name: 'Launch' });
     for (let i = 0; i < 27; i++) { // one page more than any of the three shows

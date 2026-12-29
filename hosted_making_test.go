@@ -31,12 +31,13 @@ func makes(v *visitor, kind, name string) answer {
 	return v.post(v.root+"/admin/"+kind+"s/new", url.Values{"name": {name}})
 }
 
-var madeAt = regexp.MustCompile(`/admin/(?:form|waitlist)s/([^/]+)/edit$`)
+// madeAt is where whoever made one lands: a form opens on what puts it on a website (form.new).
+var madeAt = regexp.MustCompile(`/admin/(?:forms/([^/]+)/(?:connect|ready)|waitlists/([^/]+)/edit)$`)
 
 // madeID is the id of what was made, or "" when nothing was.
 func madeID(a answer) string {
 	if at := madeAt.FindStringSubmatch(a.to); at != nil && a.status == http.StatusFound {
-		return at[1]
+		return at[1] + at[2]
 	}
 	return ""
 }

@@ -167,6 +167,48 @@
 </div>
 {{end}}
 
+{{else if eq .Section "/ready"}}
+{{if .Addresses.Has .Kept.ID}}
+<div class="row row-lists">
+  <div class="col-main stack">
+    <form method="POST" action="{{$.Root}}/admin/forms/{{.Form.ID}}/ready" data-unsaved="{{if .Changed}}changed{{end}}">
+      <div class="card">
+        <span class="card-title">Your form</span>
+        <p class="card-body">The fields come from <a class="link" href="{{$.Root}}/admin/forms/{{.Form.ID}}/fields">Fields</a>.</p>
+        {{template "field" (dict "Name" "title" "Label" "Title" "Value" .Form.ReadyTitle "Autofocus" (.First "title") "Error" (.At "title"))}}
+        {{template "field" (dict "Name" "button" "Label" "Button" "Value" .Form.ReadyButton "Placeholder" "Send" "Autofocus" (.First "button") "Error" (.At "button"))}}
+        {{template "field" (dict "Name" "thanks" "Label" "Thank-you text" "Value" .Form.ReadyThanks "Placeholder" "Thanks, that came through" "Autofocus" (.First "thanks") "Error" (.At "thanks"))}}
+        <div class="field-picks" role="radiogroup" aria-labelledby="colours-label">
+          <span id="colours-label">Colours</span>
+          <div class="field-choice">
+            {{range .Ready.Colours}}<label class="field-choice-opt"><input type="radio" name="colours" value="{{.Value}}" {{if .Picked}}checked{{end}}><span>{{.Label}}</span></label>{{end}}
+          </div>
+        </div>
+        <div class="cluster">
+          <button class="btn btn-primary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-check"/></svg>Save changes</button>
+        </div>
+      </div>
+    </form>
+    <div class="card">
+      <span class="card-title">Put it on your site</span>
+      <p class="card-body">Paste this where the form should be.</p>
+      {{template "code" (dict "ID" "embed-line" "Text" .Ready.Line "Copy" "Copy the code" "Wrap" true)}}
+    </div>
+  </div>
+  <div class="col-side stack">
+    <div class="card">
+      <div class="card-head">
+        <span class="card-title">Preview</span>
+        <a class="btn btn-quiet" href="{{.Ready.Preview}}"><svg class="i" aria-hidden="true"><use href="#ph-arrow-up-right"/></svg>Open it</a>
+      </div>
+      <iframe class="card-frame" title="Preview" src="{{.Ready.Preview}}"></iframe>
+    </div>
+  </div>
+</div>
+{{else}}
+{{template "notice" (dict "Kind" "warning" "Text" (.Addresses.Missing "form"))}}
+{{end}}
+
 {{else}}
 {{with .MailBox}}{{if .Above}}{{template "notice" .}}{{end}}{{end}}
 <div class="stack narrow">

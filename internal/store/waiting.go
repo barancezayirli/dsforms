@@ -75,16 +75,6 @@ func (s *Store) write(what string, do func(tx *sql.Tx) error) error {
 	})
 }
 
-// Outcome is where a message went.
-type Outcome string
-
-const (
-	InInbox    Outcome = "in the inbox"
-	Waits      Outcome = "waits"
-	Held       Outcome = "held"
-	HeldHidden Outcome = "held, and can't be read"
-)
-
 // Tally is how many messages and sign-ups of a month were let in, and how many held ones
 // came within the allowance for them.
 type Tally struct{ Accepted, Held int }
@@ -104,6 +94,10 @@ func (s *Store) TakeSubmission(sub Submission, a Allowance) (Outcome, error) {
 	createdAt := orNow(sub.CreatedAt)
 	var out Outcome
 	err := s.write("take submission", func(tx *sql.Tx) error {
+		if before, err := tookBefore(tx, sub, sub.RawData, orNow(a.now)); before || err != nil {
+			out = Again
+			return err
+		}
 		now := orNow(a.now)
 		in, err := a.admit(tx, plan.Month(now), Tally{Accepted: 1})
 		if err != nil {
@@ -118,10 +112,10 @@ func (s *Store) TakeSubmission(sub Submission, a Allowance) (Outcome, error) {
 			state, notified, waitsUntil, ruleID = stateWaits, 0, dbconn.Timestamp(monthAfter(now)), ""
 		}
 		if _, err := tx.Exec(
-			"INSERT INTO submissions (id, form_id, data, ip, created_at, spam_score, held_threshold, is_held, notified, waits_until) "+
-				"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			"INSERT INTO submissions (id, form_id, data, ip, created_at, spam_score, held_threshold, is_held, notified, waits_until, sent_key) "+
+				"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 			sub.ID, sub.FormID, sub.RawData, sub.IP, dbconn.Timestamp(createdAt),
-			sub.SpamScore, sub.HeldThreshold, state, notified, waitsUntil,
+			sub.SpamScore, sub.HeldThreshold, state, notified, waitsUntil, sub.SentKey,
 		); err != nil {
 			return err
 		}
@@ -155,6 +149,10 @@ func (s *Store) TakeHeldSubmission(sub Submission, score, threshold int, signals
 
 	var out Outcome
 	err := s.write("take held submission", func(tx *sql.Tx) error {
+		if before, err := tookBefore(tx, sub, raw, orNow(a.now)); before || err != nil {
+			out = Again
+			return err
+		}
 		readable, err := a.admit(tx, plan.Month(orNow(a.now)), Tally{Held: 1})
 		if err != nil {
 			return err
@@ -168,10 +166,10 @@ func (s *Store) TakeHeldSubmission(sub Submission, score, threshold int, signals
 		}
 		// notified = 0, so that a release knows the notification was withheld.
 		if _, err := tx.Exec(`
-			INSERT INTO submissions (id, form_id, data, ip, created_at, is_held, spam_score, held_threshold, held_at, notified, held_until, unread_text)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+			INSERT INTO submissions (id, form_id, data, ip, created_at, is_held, spam_score, held_threshold, held_at, notified, held_until, unread_text, sent_key)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
 			sub.ID, sub.FormID, raw, sub.IP, dbconn.Timestamp(createdAt), stateHeld, score, threshold,
-			dbconn.Timestamp(createdAt), a.heldUntil(createdAt), unread,
+			dbconn.Timestamp(createdAt), a.heldUntil(createdAt), unread, sub.SentKey,
 		); err != nil {
 			return err
 		}

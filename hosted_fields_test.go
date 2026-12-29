@@ -221,7 +221,8 @@ func TestAnOrganizationPutBackHasTheFieldsOfItsCopy(t *testing.T) { // ACT-R12, 
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, back := range []string{"DROP TABLE form_fields", "ALTER TABLE forms DROP COLUMN chosen_fields", "ALTER TABLE forms DROP COLUMN trap"} {
+			for _, back := range []string{"DROP TABLE form_fields", "ALTER TABLE forms DROP COLUMN chosen_fields", "ALTER TABLE forms DROP COLUMN trap",
+				"ALTER TABLE forms DROP COLUMN ready_title", "ALTER TABLE forms DROP COLUMN ready_button", "ALTER TABLE forms DROP COLUMN ready_thanks", "ALTER TABLE forms DROP COLUMN ready_colours"} {
 				if _, err := db.Exec(back); err != nil {
 					t.Fatal(err)
 				}
@@ -239,6 +240,7 @@ func TestAnOrganizationPutBackHasTheFieldsOfItsCopy(t *testing.T) { // ACT-R12, 
 				t.Errorf("ACT-R12 from %s the form accepts %+v with the trap %q (%v), want %+v with %q", tc.what, got, trap, err, tc.want, tc.trap)
 			}
 		})
+		readyForm(t, newVisitor(t, h), "f1") // which an older version had none of
 		n++
 		thanked(t, "ACT-R12 after "+tc.what, writes(t, h, n, "/f/f1", chrome, "topic=zz-now.&more=x"))
 		h.in(h.acme, func(s *store.Store) {

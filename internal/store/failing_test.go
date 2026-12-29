@@ -221,12 +221,15 @@ func methods() map[string]dbfail.Method[*world] {
 		"AddFilterRule": func(w *world) error {
 			return second(w.AddFilterRule(screen.KindAllow, screen.TypeEmail, "b@example.com", ""))
 		},
-		"DeleteFilterRule":   func(w *world) error { return second(w.DeleteFilterRule(w.rule)) },
-		"CreateForm":         func(w *world) error { return w.CreateForm(Form{ID: "f3", Name: "New"}) },
-		"SaveFields":         func(w *world) error { return w.SaveFields("f1", chosenAnew, "zz-trap") },
-		"SaveBasics":         func(w *world) error { return w.SaveBasics("f1", "Renamed", "bea@example.com") },
-		"SaveBasicsSeen":     func(w *world) error { return w.SaveBasicsSeen("f1", "Renamed", "bea@example.com", "ada@example.com") },
-		"SaveStrictness":     func(w *world) error { return w.SaveStrictness("f1", 4) },
+		"DeleteFilterRule": func(w *world) error { return second(w.DeleteFilterRule(w.rule)) },
+		"CreateForm":       func(w *world) error { return w.CreateForm(Form{ID: "f3", Name: "New"}) },
+		"SaveFields":       func(w *world) error { return w.SaveFields("f1", chosenAnew, "zz-trap") },
+		"SaveBasics":       func(w *world) error { return w.SaveBasics("f1", "Renamed", "bea@example.com") },
+		"SaveBasicsSeen":   func(w *world) error { return w.SaveBasicsSeen("f1", "Renamed", "bea@example.com", "ada@example.com") },
+		"SaveStrictness":   func(w *world) error { return w.SaveStrictness("f1", 4) },
+		"SaveReady": func(w *world) error {
+			return w.SaveReady("f1", "Ask us", "Ask", "Thank you", "dark")
+		},
 		"StopTelling":        func(w *world) error { return second(w.StopTelling("ada@example.com")) },
 		"DeleteForm":         func(w *world) error { return w.DeleteForm("f1") },
 		"ClearShownHeld":     func(w *world) error { return third(w.ClearShownHeld(w.mark)) },

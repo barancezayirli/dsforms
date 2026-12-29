@@ -6,6 +6,7 @@ import type { App } from './app.ts';
 import { everywhere, type Full } from './full.ts';
 import { fiveSteps, happened, saysAllFive } from './happened.ts';
 import { addStep, choose, newForm, stepsOf, write, type Row } from './made.ts';
+import { drawn, drawnFields, fillIn, isMissing, isNoAddress, press, setUp, thanked, typed, type Words } from './ready.ts';
 import { menuButton, openMenu, place } from './menu.ts';
 import { field, fieldNames, fills, main, rows, says, steps } from './parts.ts';
 import type { Seeded } from './seed.ts';
@@ -68,6 +69,7 @@ export const pages: PageEntry[] = [
   { name: 'a new action, its kinds', route: '/admin/forms/{id}/after/new', path: (d) => `/admin/forms/${d.form.id}/after/new`, ...seeded },
   { name: 'a new action, a webhook', route: '/admin/forms/{id}/after/new/{kind}', path: (d) => `/admin/forms/${d.form.id}/after/new/webhook`, ...seeded },
   { name: 'an action', route: '/admin/forms/{id}/after/{step}', path: (d) => `/admin/forms/${d.emptyForm.id}/after/${d.step.id}`, ...seeded },
+  { name: 'form ready-made', route: '/admin/forms/{id}/ready', path: (d) => `/admin/forms/${d.form.id}/ready`, shows: (d) => d.form.name, ...seeded },
   { name: 'message', route: '/admin/forms/{formID}/submissions/{subID}', path: (d) => `/admin/forms/${d.form.id}/submissions/${d.message.id}`, shows: (d) => d.message.text, ...seeded },
   { name: 'search', route: '/admin/search', path: (d) => `/admin/search?q=${encodeURIComponent(d.message.text)}`, shows: (d) => d.form.name, ...seeded },
   { name: 'search, nothing found', route: '/admin/search', path: '/admin/search?q=zzqxnothing', ...seeded },
@@ -94,6 +96,7 @@ export const templates: Record<string, string> = {
   '/admin': 'home.html', '/admin/search': 'search.html', '/admin/quarantine': 'quarantine.html', '/admin/rules': 'rules.html',
   '/admin/forms': 'dashboard.html', '/admin/forms/new': 'form_new.html', '/admin/forms/{id}': 'form_detail.html', '/admin/forms/{id}/edit': 'form_edit.html',
   '/admin/forms/{id}/connect': 'form_edit.html', '/admin/forms/{id}/fields': 'form_edit.html', '/admin/forms/{id}/spam': 'form_edit.html', '/admin/forms/{id}/after': 'form_edit.html',
+  '/admin/forms/{id}/ready': 'form_edit.html',
   '/admin/forms/{id}/after/new': 'form_step_new.html', '/admin/forms/{id}/after/new/{kind}': 'form_step.html', '/admin/forms/{id}/after/{step}': 'form_step.html',
   '/admin/forms/{formID}/submissions/{subID}': 'submission_detail.html',
   '/admin/waitlists': 'waitlists.html', '/admin/waitlists/new': 'waitlist_new.html', '/admin/waitlists/{id}': 'waitlist_detail.html', '/admin/waitlists/{id}/edit': 'waitlist_edit.html',
@@ -133,6 +136,8 @@ export interface State {
   widths?: number[];
   /** The menu and the head of the page are looked at too, and not only what is inside them. */
   frame?: true;
+  /** The colours of a ready-made form, which are its owner's choice and not those of the app. */
+  look?: 'light' | 'dark' | 'visitor';
   /** Another width ends what `act` did, so it is done again there. */
   again?: true;
 }
@@ -150,7 +155,15 @@ const send = (fields: Record<string, string>, button: string, words: string | Re
 /** Every field of a form that can be wrong, and is. A browser would send this address, whose mailbox has a sign too many. */
 const wrongAddress = `${'a'.repeat(65)}@shop.example`;
 const wrongLinks = { 'Redirect after submit': 'shop.example/thanks', 'Webhook URL': 'ftp://hooks.example/x' };
-const formMistakes = { Name: '   ', 'Notify address': wrongAddress, ...wrongLinks };
+const formMistakes = { Name: '   ', 'Send an email to': wrongAddress };
+/** Has a form accept only fields of its owner's choice, sets its ready-made form up, and opens that as a visitor. */
+const readyMade = (words: Words, after?: (at: At) => Promise<unknown>) => async (at: At) => {
+  await choose(at.page, at.d.form.id, drawnFields);
+  await setUp(at.page, at.d.form.id, words);
+  await at.page.context().clearCookies();
+  await at.page.goto(`/f/${at.d.form.id}/form`);
+  await after?.(at);
+};
 /** Has a form accept only fields of its owner's choice, with names of any length, and opens where they are chosen. */
 const accepts = (rows: Row[], trap = '_honeypot') => async ({ page, d }: Pick<At, 'page' | 'd'>) => {
   await choose(page, d.form.id, rows, trap);
@@ -259,6 +272,31 @@ export const states: State[] = [
     await submits(`/f/${at.d.form.id}`, { quantity: 'many' }, 422)(at);
   } },
   { name: 'a waitlist that does not take an address', template: 'form_gone.html', path: '/success', data: 'full', signedOut: true, act: async (at) => submits(`/w/${at.d.crowd.id}`, { email: 'nobody' }, 400)(at) },
+  { name: 'a ready-made form, as it is made', template: 'public_form.html', path: (d) => `/f/${d.form.id}/form`, data: 'seeded', signedOut: true, look: 'light' },
+  { name: 'a ready-made form, dark', template: 'public_form.html', path: '/admin/forms', data: 'own', look: 'dark', act: readyMade({ ...drawn, colours: 'dark' }) },
+  { name: 'a ready-made form, with errors', template: 'public_form.html', path: '/admin/forms', data: 'own', look: 'visitor', act: readyMade({ ...drawn, colours: 'visitor' }, async ({ page, allowStatus }) => {
+    allowStatus(422);
+    await fillIn(page, { ...typed, Name: '', Email: 'kenji@' });
+    await press(page).click();
+    await expect(page.getByText(isMissing, { exact: true })).toBeVisible();
+    await expect(page.getByText(isNoAddress, { exact: true })).toBeVisible();
+  }) },
+  { name: 'a ready-made form that was not sent', template: 'public_form.html', path: '/admin/forms', data: 'own', look: 'visitor', act: readyMade({ ...drawn, colours: 'visitor' }, async ({ page, app, allowStatus }) => {
+    allowStatus(500);
+    const db = new DatabaseSync(join(app.folder, 'app.db'), { timeout: 5_000 });
+    db.exec("CREATE TRIGGER takes_nothing BEFORE INSERT ON submissions BEGIN SELECT RAISE(ABORT, 'full'); END");
+    db.close();
+    await fillIn(page);
+    await press(page).click();
+    await expect(page.getByText('It was not sent.')).toBeVisible();
+  }) },
+  { name: 'a ready-made form, sent', template: 'public_form.html', path: '/admin/forms', data: 'own', look: 'visitor', act: readyMade({ ...drawn, colours: 'visitor' }, async ({ page }) => {
+    await fillIn(page);
+    await press(page).click();
+    await thanked(page);
+  }) },
+  { name: 'a ready-made form that is closed', template: 'public_form.html', path: '/f/gone/form', data: 'full', signedOut: true, status: 404, look: 'visitor' },
+  { name: 'a ready-made form that can not be read', template: 'public_form.html', path: (d) => `/f/${d.form.id}/form`, data: 'own', look: 'visitor', act: breaks('form_fields', 500) },
   { name: 'the address of a form, opened', template: 'form_gone.html', path: '/f/gone', data: 'full', signedOut: true, status: 405 },
   { name: 'leave a waitlist', template: 'leave.html', path: '/success', data: 'own', signedOut: true, act: (at) => leaves(at) },
   { name: 'leave a waitlist, done', template: 'leave.html', path: '/success', data: 'own', signedOut: true, act: (at) => hasLeft(at) },
@@ -295,7 +333,15 @@ export const states: State[] = [
     await says(page, 'No forms yet.');
   } },
   { name: 'forms, a busy one', template: 'dashboard.html', path: '/admin/forms', data: 'full' },
-  { name: 'new form, with mistakes', template: 'form_new.html', path: '/admin/forms/new', data: 'full', act: send(formMistakes, 'Create form', 'Form name is required.') },
+  { name: 'new form, with mistakes', template: 'form_new.html', path: '/admin/forms/new', data: 'full', act: send(formMistakes, 'Create form', 'Type a name, so you can tell your forms apart.') },
+  { name: 'new form, sent from a page of before an update', template: 'form_new.html', path: '/admin/forms/new', data: 'full', act: async (at) => {
+    // That page had two fields more, and what stands in them is not dropped without a word.
+    await main(at.page).locator('form').evaluate((form) => {
+      for (const [name, value] of [['redirect', 'shop.example/thanks'], ['webhook_url', 'ftp://hooks.example/x']]) form.append(Object.assign(document.createElement('input'), { type: 'hidden', name, value }));
+    });
+    await send({ Name: 'Contact' }, 'Create form', 'Webhook URL must use http or https.')(at);
+    await says(at.page, 'Redirect must be a full http(s) URL');
+  } },
   { name: 'form settings, no messages', template: 'form_edit.html', path: (d) => `/admin/forms/${d.emptyForm.id}/edit`, data: 'seeded' },
   { name: 'form connect, with a landing page', template: 'form_edit.html', path: (d) => `${inbox(d)}/connect`, data: 'full' },
   { name: 'form settings, one message', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async ({ page, d }) => {
@@ -303,7 +349,8 @@ export const states: State[] = [
     await page.goto(`/admin/forms/${d.emptyForm.id}/edit`);
     await says(page, 'Its 1 message goes with it, and the address stops working.');
   } },
-  { name: 'form settings, with mistakes', template: 'form_edit.html', path: (d) => `${inbox(d)}/edit`, data: 'full', act: send({ Name: '   ', 'Send an email to': wrongAddress }, 'Save changes', 'Form name is required.') },
+  { name: 'form ready-made, with mistakes', template: 'form_edit.html', path: (d) => `${inbox(d)}/ready`, data: 'full', act: send({ Title: 'x'.repeat(201), Button: 'y'.repeat(201), 'Thank-you text': 'z'.repeat(201) }, 'Save changes', 'At most 200 characters.') },
+  { name: 'form settings, with mistakes', template: 'form_edit.html', path: (d) => `${inbox(d)}/edit`, data: 'full', act: send({ Name: '   ', 'Send an email to': wrongAddress }, 'Save changes', 'Type a name, so you can tell your forms apart.') },
   { name: 'form after a submit, several', template: 'form_edit.html', path: (d) => `${inbox(d)}/after`, data: 'full', act: ({ page }) => expect(steps(page), 'an email, a chat and a page').toHaveCount(3) },
   { name: 'form after a submit, ten with one off and one failing', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
     const id = await tenActions(at);

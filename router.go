@@ -219,7 +219,7 @@ const leaveAddress = "/w/{waitlistID}/leave/{key}"
 
 // mountVisitors mounts what a website and its visitors ask for, in either program: a form
 // and a sign-up, the page that says thanks, and the files of the pages.
-func mountVisitors(r chi.Router, visitors handler.VisitorPages, form, signUp posted, leave http.HandlerFunc, files http.Handler, success handler.AdminHandler) {
+func mountVisitors(r chi.Router, visitors handler.VisitorPages, form, signUp posted, leave http.HandlerFunc, ready posted, files http.Handler, success handler.AdminHandler) {
 	// Every method but POST, which is named after it and so takes its place.
 	handler.Open(r, forVisitors).Handle("/f/{formID}", http.HandlerFunc(visitors.NotAPost))
 	handler.Open(r, forVisitors).Handle("/w/{waitlistID}", http.HandlerFunc(visitors.NotAPost))
@@ -229,11 +229,18 @@ func mountVisitors(r chi.Router, visitors handler.VisitorPages, form, signUp pos
 	// Embedded CSS, JS and the Inter woff2. Public and unauthenticated: the
 	// login page needs the stylesheet before anyone has a session.
 	handler.Open(r, publicFile).Handle("/static/*", files)
+	// The ready-made form, and the script that puts it into a page of any website.
+	handler.Open(r.With(ready.through...), forVisitors).Get("/f/{formID}/form", ready.do)
+	handler.Open(r, publicFile).Get("/embed.js", embedScript)
 	handler.Open(r, forVisitors).Get("/success", success.Success)
 }
 
 // maxBody is how long the body of a request may be, but where its address has its own.
 const maxBody = 64 * 1024
+
+// Who may look at ready-made forms how often: a page of a website with several of them, seen
+// again and again, stays well within it.
+const lookBurst, looksPerMinute = 120, 60
 
 func rateLimitMiddleware(l *ratelimit.Limiter) func(http.Handler) http.Handler {
 	return limited(l, handler.TooManyForAProgram)
