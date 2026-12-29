@@ -153,7 +153,7 @@ test.describe('in an app of its own', () => {
     }
   });
 
-  test('E11: the question before the ticked ones are deleted says how many download links stop, and none where none does', async ({ page, ownApp }) => {
+  test('E11: the question before the ticked ones are deleted says that download links stop, and nothing where none does', async ({ page, ownApp }) => {
     await signIn(page);
     const form = await newForm(page, { name: 'Contact' });
     await write(page, form, [{ name: 'Before', email: 'before@example.com', message: 'I came before there was anything' }]);
@@ -166,7 +166,7 @@ test.describe('in an app of its own', () => {
     };
     const over = `until = datetime('now', '-1 hours') WHERE submission_id = (SELECT id FROM submissions WHERE data LIKE '%mary@%')`;
     db(`UPDATE gifts SET ${over}`, `UPDATE gift_keys SET ${over}`);
-    const [one, several] = [' Their download link stops working, too.', ' Their download links stop working, too.'];
+    const stops = ' Any download link they got stops working, too.';
     for (const [path, what] of [[`/admin/forms/${form}`, 'submission'], ['/admin/quarantine', 'held submission']] as const) {
       if (path === '/admin/quarantine') db(`UPDATE submissions SET is_held = 1, held_at = datetime('now')`); // marked by hand
       await page.goto(path);
@@ -183,14 +183,14 @@ test.describe('in an app of its own', () => {
       await label('Mary').click();
       await asks('and one whose link is over', 2, '');
       await label('Ada').click();
-      await asks('and one whose link works', 3, one);
+      await asks('and one whose link works', 3, stops);
       await bar(page).locator('label').click();
-      await asks('all of them', 4, several);
+      await asks('all of them', 4, stops);
       await label('Before').click();
       await label('Mary').click();
-      await asks('two whose links work', 2, several);
+      await asks('two whose links work', 2, stops);
       await label('Grace').click();
-      await asks('one whose link works', 1, one);
+      await asks('one whose link works', 1, stops);
       await label('Ada').click();
       await label('Before').click();
       await asks('again one that got nothing', 1, '');

@@ -256,6 +256,9 @@ func FreeRoom(dir string) (uint64, error) {
 // Rooms is what the files that are being written on a disk still take, so that two don't both
 // count the same free bytes. The zero Rooms is ready.
 type Rooms struct {
+	// Disk is which disk a folder is on; nil asks the system.
+	Disk func(dir string) (disk uint64, err error)
+
 	mu    sync.Mutex
 	needs map[string]int64 // what each takes in all, by the file that is being written
 }

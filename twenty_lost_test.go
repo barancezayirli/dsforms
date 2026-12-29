@@ -375,6 +375,68 @@ func TestConnectAgainAfterSomebodyDisconnectedAsksForTheAddress(t *testing.T) { 
 	}
 }
 
+// TestThePageAfterAMistakeIsTheSamePageWithTheMistake: that the key is lost is still true, and
+// Disconnect asks in its box as before.
+func TestThePageAfterAMistakeIsTheSamePageWithTheMistake(t *testing.T) { // P4-end N2, ACT-R10, connect.twenty.lost
+	t.Parallel()
+	const refused = `CREATE TRIGGER zz_refused BEFORE %s ON connections BEGIN SELECT RAISE(ABORT, 'zz'); END`
+	for what, tc := range map[string]struct {
+		key    func(c *crm) string
+		before func(c *crm) // what has happened since the page was opened
+		status int
+		lost   bool
+	}{
+		"a key of nobody":               {key: func(*crm) string { return "zz-of-nobody" }, status: http.StatusOK, lost: true},
+		"no key":                        {key: func(*crm) string { return "" }, status: http.StatusOK, lost: true},
+		"what is no key":                {key: func(*crm) string { return "zz two words" }, status: http.StatusOK, lost: true},
+		"a key that may not see people": {key: func(c *crm) string { return c.KeyWithout("see people") }, status: http.StatusOK, lost: true},
+		"a key that can't be saved": {key: func(c *crm) string { return c.KeyWithout() }, status: http.StatusInternalServerError, lost: true,
+			before: func(c *crm) {
+				for _, write := range []string{"INSERT", "UPDATE"} {
+					if _, err := c.s.DB().Exec(strings.Replace(fmt.Sprintf(refused, write), "zz_refused", "zz_refused_"+write, 1)); err != nil {
+						c.t.Fatal(err)
+					}
+				}
+			}},
+		// Then it is not lost any more, and nothing says that it is.
+		"a key of nobody, after a colleague's that holds": {key: func(*crm) string { return "zz-of-nobody" }, status: http.StatusOK,
+			before: func(c *crm) { c.types(c.page(), "", c.KeyWithout()) }},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			onAClockThatStands(t, func(t *testing.T) {
+				c := newCRM(t).aConnected()
+				c.EndKey(c.Key)
+				c.failed("ACT-AC19", c.tried("f1", "name=Ada Lovelace", "email=ada@example.com", "message=Hello."), noLongerTaken)
+				open := c.page()
+				if tc.before != nil {
+					tc.before(c)
+				}
+				page := plainly(must(t, c.v.press(open, connectItAgain, typing{keyOfTwenty: tc.key(c)}), tc.status))
+
+				const says = noLongerTaken + ". New people are not saved until you connect again."
+				open.saysAll(t, "connect.twenty.lost", says)
+				if n := strings.Count(page.words, says); n != 1 && tc.lost || n != 0 && !tc.lost {
+					t.Errorf("N2 the page says %d times that the key is lost (it is: %v): %.600q", n, tc.lost, mainOf(page).words)
+				}
+				if reasonAt(page) == "" && tc.status == http.StatusOK {
+					t.Errorf("N2 the page does not say what is wrong: %.600q", mainOf(page).words)
+				}
+				title, text := questionBefore(open, "/admin/twenty/disconnect")
+				if title == "" || !strings.Contains(text, "Quote request") {
+					t.Fatalf("connect.twenty.lost before it, Disconnect asks %q, %q; want a question that names the form", title, text)
+				}
+				if gotTitle, gotText := questionBefore(page, "/admin/twenty/disconnect"); gotTitle != title || gotText != text {
+					t.Errorf("N2 Disconnect asks %q, %q in its box; want %q, %q as on the page before", gotTitle, gotText, title, text)
+				}
+				if was, is := buttonsOf(mainOf(open)), buttonsOf(mainOf(page)); !slices.Equal(was, is) {
+					t.Errorf("N2 the page has the buttons %q, want %q as before", is, was)
+				}
+			})
+		})
+	}
+}
+
 // anotherWorkspace is a second Twenty, with a workspace of its own, in the network of the first.
 func anotherWorkspace(t *testing.T, first *twentytest.Twenty) (second *twentytest.Twenty, address string) {
 	t.Helper()

@@ -37,7 +37,7 @@ type QuarantineStore interface {
 	GoesIn(id string, a store.Allowance) (bool, error)
 	HeldSince(days int, forms access.FormScope) (held, total int, err error)
 	HeldSubmissions(forms access.FormScope, limit, offset int) ([]store.Submission, error)
-	HeldLinksAtWork(now time.Time) (int, error)
+	HeldLinksAtWork(now time.Time) (bool, error)
 	LinksAtWork(ids []string, now time.Time) (map[string]bool, error)
 	ListFilterRules() ([]screen.Rule, error)
 	ListForms(forms access.FormScope) ([]store.FormSummary, error)
@@ -472,7 +472,10 @@ func (h *QuarantineHandler) Page(w http.ResponseWriter, r *http.Request) {
 	links, linksErr := h.Store.LinksAtWork(ids, h.Limits.Now())
 	heldLinks, heldErr := 0, error(nil)
 	if total > 0 {
-		heldLinks, heldErr = h.Store.HeldLinksAtWork(h.Limits.Now())
+		var is bool
+		if is, heldErr = h.Store.HeldLinksAtWork(h.Limits.Now()); is {
+			heldLinks = 1
+		}
 	}
 	data.Links, data.HeldLinks = links, heldLinks
 	data.Degraded = logged("quarantine: the links of the listed", linksErr) || data.Degraded

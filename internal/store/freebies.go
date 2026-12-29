@@ -59,16 +59,14 @@ func (s *Store) LinksAtWork(ids []string, now time.Time) (map[string]bool, error
 	return links, nil
 }
 
-// HeldLinksAtWork is how many held messages have such a key.
-func (s *Store) HeldLinksAtWork(now time.Time) (n int, err error) {
+// HeldLinksAtWork says whether a held message has such a key.
+func (s *Store) HeldLinksAtWork(now time.Time) (is bool, err error) {
 	if err := s.linksAtWork(now, func(_ string, held int) {
-		if held == stateHeld {
-			n++
-		}
+		is = is || held == stateHeld
 	}, ""); err != nil {
-		return 0, fmt.Errorf("links of held messages: %w", err)
+		return false, fmt.Errorf("links of held messages: %w", err)
 	}
-	return n, nil
+	return is, nil
 }
 
 // linksAtWork reads the gifts that have a key which is not over, narrowed by the SQL of and, and

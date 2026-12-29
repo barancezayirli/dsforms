@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -432,8 +433,8 @@ type heardOut struct {
 }
 
 // sendsOn sends a body in so many pieces of 64 KB, one a second, whatever is answered meanwhile, as a browser does: it
-// hears the answer once its body is out. After stopsAt pieces it sends no more, and waits.
-func sendsOn(t *testing.T, conn net.Conn, path string, says []string, pieces, stopsAt int, at func(piece int)) (got heardOut) {
+// hears the answer once its body is out. After stopsAt pieces it sends no more, and waits. The body begins with first.
+func sendsOn(t *testing.T, conn net.Conn, path string, says []string, pieces, stopsAt int, at func(piece int), first ...string) (got heardOut) {
 	t.Helper()
 	defer conn.Close()
 	const large = 64 << 10
@@ -452,9 +453,11 @@ func sendsOn(t *testing.T, conn net.Conn, path string, says []string, pieces, st
 	}()
 	piece := strings.Repeat("x", large)
 	taken := 0
-	_, err := io.WriteString(conn, strings.Join(head, "\r\n")+"\r\n\r\n")
+	begin := strings.Join(first, "")
+	_, err := io.WriteString(conn, strings.Join(head, "\r\n")+"\r\n\r\n"+begin)
 	for err == nil && taken < min(pieces, stopsAt) {
-		if _, err = io.WriteString(conn, piece); err == nil {
+		if _, err = io.WriteString(conn, piece[len(begin):]); err == nil {
+			begin = ""
 			taken++
 			at(taken)
 			time.Sleep(time.Second)
@@ -532,6 +535,56 @@ func TestWhoeverRestoresWithoutRoomIsHeardOut(t *testing.T) { // ACT-AC39, plann
 		is := <-slowPost{path: putBackAt, kind: "text/plain", says: []string{owner.cookies()}, body: []string{"x"}, stops: true}.sends(conn)
 		if is.status != http.StatusFound || is.err != nil || is.ended > aMinute {
 			t.Errorf("F7 a restore that is none is answered %d, %v, and its connection ends after %v; want 302, and a minute at most", is.status, is.err, is.ended)
+		}
+	})
+}
+
+// fillsUp is a body that says once, after so many bytes, what the system says of a full disk, and then goes on. No disk
+// is full for a test; what is read of a copy is written in one go, so that comes to who restores as it would from there.
+type fillsUp struct {
+	io.ReadCloser
+	left int
+	said bool
+}
+
+func (b *fillsUp) Read(p []byte) (int, error) {
+	if b.left <= 0 && !b.said {
+		b.said = true
+		return 0, syscall.ENOSPC
+	}
+	n, err := b.ReadCloser.Read(p)
+	b.left -= n
+	return n, err
+}
+
+// TestWhoeverRestoresWhileTheDiskFillsIsHeardOut, as whoever is refused before it began: the browser is still sending.
+func TestWhoeverRestoresWhileTheDiskFillsIsHeardOut(t *testing.T) { // P4-end N7, ACT-AC39
+	t.Parallel()
+	onAClockThatStands(t, func(t *testing.T) {
+		r, s := testRouter(t)
+		folder := filepath.Dir(value(t, s.DB(), "SELECT file FROM pragma_database_list WHERE name = 'main'"))
+		owner := admin(t, r)
+		before := under(t, folder)
+		connect := overPipes(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			req.Body = &fillsUp{ReadCloser: req.Body, left: 5 * 64 << 10}
+			r.ServeHTTP(w, req)
+		}))
+		const aPart = "--zz\r\nContent-Disposition: form-data; name=\"file\"; filename=\"copy.db\"\r\n\r\n"
+		got := sendsOn(t, connect(), putBackAt, []string{owner.cookies()}, 40, 40, func(piece int) {
+			for _, path := range under(t, folder) {
+				if of, err := os.Stat(path); err == nil && !slices.Contains(before, path) && of.Size() > 6*64<<10 {
+					t.Errorf("N7 with %d pieces sent %s beside the database has %d bytes: what comes after is kept", piece, filepath.Base(path), of.Size())
+				}
+			}
+		}, aPart)
+		if got.status != http.StatusFound || got.to != "/admin/backups" || got.cookie == "" || got.answered < 4*time.Second || got.answered > 5*time.Second+refusedWithin {
+			t.Errorf("N7 a restore whose disk fills after 5 s is answered %d to %q after %v, and what to say goes with it: %v; want the page of the backups at once", got.status, got.to, got.answered, got.cookie != "")
+		}
+		if got.taken != 40 {
+			t.Errorf("N7 of a copy that takes 40 s to send %d of 40 pieces are taken, so a browser never sees the answer", got.taken)
+		}
+		if now := under(t, folder); !slices.Equal(now, before) {
+			t.Errorf("N7 after it there is %q beside the database, and before %q", now, before)
 		}
 	})
 }

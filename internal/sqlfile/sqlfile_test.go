@@ -2,6 +2,7 @@ package sqlfile
 
 import (
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -259,5 +260,72 @@ func TestWhoDoesNotSayHowLongItIsTakesWhatIsLeft(t *testing.T) {
 	release()
 	if _, most, short, err := rooms.TakeRest(func(string) (uint64, error) { return uint64(RoomToSpare + 1000), nil }, filepath.Join(t.TempDir(), "c")); err != nil || short != 0 || most != 1000 {
 		t.Errorf("after it, %d, short %d, %v", most, short, err)
+	}
+}
+
+// TestWhatIsWrittenOnOneDiskTakesNoRoomOnAnother: a copy that comes in beside the data refuses none in the temporary
+// folder, where that is on a disk of its own. Two folders of one disk share its room.
+func TestWhatIsWrittenOnOneDiskTakesNoRoomOnAnother(t *testing.T) { // P4-end N6, ACT-AC39
+	t.Parallel()
+	const giga = 1 << 30
+	base := t.TempDir()
+	in := func(dir string) string {
+		dir = filepath.Join(base, dir)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	data, uploads, temp := in("data"), in("uploads"), in("temp") // the first two are on one disk
+	free := func(dir string) (uint64, error) {
+		if dir == temp {
+			return RoomToSpare + 5*giga, nil
+		}
+		return RoomToSpare + 100*giga, nil
+	}
+	of := map[string]uint64{data: 7, uploads: 7, temp: 8}
+	for name, tc := range map[string]struct {
+		disk  func(dir string) (uint64, error)
+		apart bool // the temporary folder has its room to itself
+	}{
+		"two disks": {func(dir string) (uint64, error) { return of[dir], nil }, true},
+		"one disk":  {func(string) (uint64, error) { return 7, nil }, false},
+		"the disk of the system, which has all three": {nil, false},
+		// Then it is as if there were one: what is counted for nothing refuses, and what is missed fills it.
+		"nobody can say which": {func(string) (uint64, error) { return 0, errors.New("zz-not-known") }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rooms := Rooms{Disk: tc.disk}
+			release, short, err := rooms.Take(free, filepath.Join(data, "upload"), 60*giga)
+			if err != nil || short != 0 {
+				t.Fatalf("N6 the first is refused: %d are missing, %v", short, err)
+			}
+			if _, short, err := rooms.Take(free, filepath.Join(uploads, "another"), 60*giga); err != nil || short != 20*giga {
+				t.Errorf("N6 for a second on the disk of the first %d are missing, %v; want %d", short, err, int64(20*giga))
+			}
+			done, short, err := rooms.Take(free, filepath.Join(temp, "copy"), 3*giga)
+			if err != nil || (short == 0) != tc.apart {
+				t.Fatalf("N6 for one in the temporary folder %d are missing, %v; want that it is taken: %v", short, err, tc.apart)
+			}
+			if !tc.apart {
+				return
+			}
+			if _, short, err := rooms.Take(free, filepath.Join(temp, "copy 2"), 3*giga); err != nil || short != giga {
+				t.Errorf("N6 for a second there %d are missing, %v; want %d", short, err, int64(giga))
+			}
+			if end, most, short, err := rooms.TakeRest(free, filepath.Join(temp, "rest")); err != nil || short != 0 || most != 2*giga {
+				t.Errorf("N6 for one there that does not say how long it is there are %d, with %d missing, %v; want %d", most, short, err, int64(2*giga))
+			} else {
+				end()
+			}
+			release()
+			if _, short, err := rooms.Take(free, filepath.Join(temp, "copy 3"), 3*giga); err != nil || short != giga {
+				t.Errorf("N6 what ends on the one disk gives room on the other: %d are missing, %v; want %d", short, err, int64(giga))
+			}
+			done()
+			if _, short, err := rooms.Take(free, filepath.Join(temp, "copy 4"), 5*giga); err != nil || short != 0 {
+				t.Errorf("N6 with all of it over %d are missing, %v", short, err)
+			}
+		})
 	}
 }

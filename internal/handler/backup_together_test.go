@@ -2,14 +2,19 @@ package handler
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"testing/iotest"
 
+	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/backup"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
@@ -164,4 +169,72 @@ func TestARestoreCountsWhatAnotherStillTakes(t *testing.T) { // ACT-AC39, F3, de
 			t.Errorf("ACT-AC39 F3 with room for both the first is told %q", said)
 		}
 	})
+}
+
+// noRoomLeft is a store whose disk is full once a copy is written into it. says is how that is said.
+type noRoomLeft struct {
+	*store.Store
+	says error
+}
+
+func (s noRoomLeft) CopyFrom(string) error { return fmt.Errorf("copy into the database: %w", s.says) }
+
+// TestADiskThatFillsWhileACopyIsPutBackIsSaidAsOneThatIsFull: whoever restores is told of the room, and not to look
+// for the reason in their file or in a log. No disk is full for a test, so while the copy comes in what the system
+// says of one stands in the body, which is read and written in one go.
+func TestADiskThatFillsWhileACopyIsPutBackIsSaidAsOneThatIsFull(t *testing.T) { // P4-end N7, ACT-AC39
+	t.Parallel()
+	const want = "error There is not enough room on the disk to restore this copy: it takes three times its size, and 100 MB more for the " +
+		"messages that come meanwhile. Free some disk space, then try again. Your database is unchanged."
+	for what, says := range map[string]error{
+		"the disk is full":          &os.PathError{Op: "write", Path: "zz-upload", Err: syscall.ENOSPC},
+		"the account has no more":   &os.PathError{Op: "write", Path: "zz-upload", Err: syscall.EDQUOT},
+		"SQLite says that it is so": nil, // made below, by SQLite
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			s, r, path, h := setupBackup(t)
+			d := &aDisk{t: t, s: s, r: r, folder: filepath.Dir(path)}
+			made := filepath.Join(t.TempDir(), "backup.db")
+			other, err := store.New(made)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := errors.Join(other.CreateForm(store.Form{ID: "imported", Name: "Imported"}), other.Close(), s.CreateForm(store.Form{ID: "before", Name: "Before"})); err != nil {
+				t.Fatal(err)
+			}
+			body, kind := createMultipartFile(t, "file", "backup.db", made)
+			d.copied, d.kind = body.Bytes(), kind
+			unchanged := func() {
+				t.Helper()
+				if forms, err := s.ListForms(access.AllForms()); err != nil || len(forms) != 1 || forms[0].ID != "before" {
+					t.Errorf("N7 after it there is %v, %v; want what was there", forms, err)
+				}
+				if left, err := filepath.Glob(filepath.Join(d.folder, backup.StagedUploadPattern)); err != nil || len(left) > 0 {
+					t.Errorf("N7 it leaves %q, %v", left, err)
+				}
+			}
+			if says == nil {
+				for _, does := range []string{"CREATE TABLE zz_full (id INTEGER PRIMARY KEY AUTOINCREMENT)", "INSERT INTO zz_full VALUES (9223372036854775807)"} {
+					if _, err := s.DB().Exec(does); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if _, says = s.DB().Exec("INSERT INTO zz_full (id) VALUES (NULL)"); says == nil {
+					t.Fatal("the table takes one more, so this tests nothing")
+				}
+			}
+
+			half := io.MultiReader(bytes.NewReader(d.copied[:len(d.copied)/2]), iotest.ErrReader(says))
+			if said := d.sends(loginCookie(t, s), half, len(d.copied)); said != want {
+				t.Errorf("N7 while the copy comes in it is told %q, want %q", said, want)
+			}
+			unchanged()
+			h.Store = noRoomLeft{s, says}
+			if said := d.sends(loginCookie(t, s), bytes.NewReader(d.copied), len(d.copied)); said != want {
+				t.Errorf("N7 while the database is written it is told %q, want %q", said, want)
+			}
+			unchanged()
+		})
+	}
 }

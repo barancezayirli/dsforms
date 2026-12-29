@@ -12,10 +12,8 @@ import (
 // E11). The question before a message is deleted says so where that link still works. What the ticked ones ask,
 // which only a browser puts together, is in e2e/after.spec.ts.
 
-const (
-	theirLink  = " Their download link stops working, too."
-	theirLinks = " Their download links stop working, too."
-)
+// theirLink is true for one and for many, and where nobody ever got the key that was made for them.
+const theirLink = " Any download link they got stops working, too."
 
 // itsQuestion is what stands on a page before the form is sent that leads to an address.
 func itsQuestion(t *testing.T, a answer, action string) string {
@@ -131,8 +129,8 @@ func (g *giving) removes() {
 	}
 }
 
-// TestEmptyingTheQuarantineCountsTheLinksThatStop, and not the messages.
-func TestEmptyingTheQuarantineCountsTheLinksThatStop(t *testing.T) { // ACT-AC34, design E11
+// TestEmptyingTheQuarantineSaysThatLinksStop, as long as that of one of the held ones works.
+func TestEmptyingTheQuarantineSaysThatLinksStop(t *testing.T) { // ACT-AC34, design E11, P4-end N5
 	t.Parallel()
 	g := newGiving(t)
 	var all []string
@@ -142,7 +140,7 @@ func TestEmptyingTheQuarantineCountsTheLinksThatStop(t *testing.T) { // ACT-AC34
 	for _, id := range all {
 		g.isSpam(id)
 	}
-	for _, tc := range []struct{ over, more string }{{"", theirLinks}, {all[0], theirLinks}, {all[1], theirLink}, {all[2], ""}} {
+	for _, tc := range []struct{ over, more string }{{"", theirLink}, {all[0], theirLink}, {all[1], theirLink}, {all[2], ""}} {
 		g.sql("UPDATE gifts SET until = datetime('now', '-1 hours') WHERE submission_id = '"+tc.over+"'",
 			"UPDATE gift_keys SET until = datetime('now', '-1 hours') WHERE submission_id = '"+tc.over+"'")
 		page := must(t, g.v.get("/admin/quarantine"), http.StatusOK)
