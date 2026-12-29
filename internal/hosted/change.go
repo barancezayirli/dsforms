@@ -375,6 +375,10 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 			if paid.After, err = b.carried(paid.Prices, change.Before, change.Held); err != nil {
 				return false, err
 			}
+			// Noted over what could not be closed, and paid after that.
+			if change.Prices != nil && !mending(change) {
+				givesWay(&paid, sub, chosen)
+			}
 			if err := b.o.Main.KeepPaidChange(organization, paid); err != nil {
 				return false, err
 			}
@@ -387,7 +391,10 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 	if change.Kind == service.ChangeMore {
 		for _, p := range sub.Payments {
 			if p.Change && p.Wish == change.Key && !pay.Gone(p) {
-				asked, made, paidAt = p.Asked, true, p.At
+				made, paidAt = true, p.At
+				if newer(p.Asked, asked) || newer(sub.NotedAsked, asked) {
+					asked = p.Asked
+				}
 			}
 		}
 	}
@@ -560,6 +567,8 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 	}
 	// Something else than what waits for the bank is wanted. That is closed before anything is
 	// noted: a note sends the prices of this month, and would take away what was paid meanwhile.
+	// Where it can't be closed and the month turns soon, noting it is what drops it.
+	unclosed := false
 	if w := sub.Waiting; w != nil {
 		chosenHere := (change.Kind == service.ChangeLess || change.Kind == service.ChangeKeep) && !mending(change)
 		// Written first: the closing may get no answer, and the plan may be paid before the next look.
@@ -570,40 +579,44 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 			}
 		}
 		now, paid, err := b.closeWaiting(ctx, sub)
-		if err != nil {
+		switch {
+		case err != nil && !b.turnsSoon(sub):
 			return wrote, err
-		}
-		if paid { // what was paid last counts: it is all looked at again, as things stand now
+		case err != nil:
+			log.Printf("organization %s: what waits for the bank is not closed, and what was chosen is noted: %v", organization, err)
+			unclosed = true
+		case paid: // what was paid last counts: it is all looked at again, as things stand now
 			// This ends: it is done only where what waited turned out to be paid for, and nothing of
 			// that waits again.
 			_, err := b.finishOne(ctx, organization, kept, change, taken)
 			return true, err
-		}
-		// One that began to wait since is newer than this choice and takes its place: noting
-		// this would go over it.
-		if next := now.Waiting; chosenHere && next != nil && next.Wish != "" && next.Wish != w.Wish {
-			after, err := b.carried(next.Prices, change.Before, change.Held)
-			if err != nil {
-				return true, err
+		default:
+			// One that began to wait since is newer than this choice and takes its place: noting
+			// this would go over it.
+			if next := now.Waiting; chosenHere && next != nil && next.Wish != "" && next.Wish != w.Wish {
+				after, err := b.carried(next.Prices, change.Before, change.Held)
+				if err != nil {
+					return true, err
+				}
+				return true, b.o.Main.KeepPaidChange(organization, service.PaidChange{Key: next.Wish, Kind: service.ChangeMore, Prices: next.Prices,
+					After: after, Before: change.Before, Held: change.Held, Turn: change.Turn, Until: next.Until, Page: next.Page, Subscription: change.Subscription})
 			}
-			return true, b.o.Main.KeepPaidChange(organization, service.PaidChange{Key: next.Wish, Kind: service.ChangeMore, Prices: next.Prices,
-				After: after, Before: change.Before, Held: change.Held, Turn: change.Turn, Until: next.Until, Page: next.Page, Subscription: change.Subscription})
+			sub, wrote = now, true
 		}
-		sub, wrote = now, true
 	}
 	// What is noted already and was chosen again since is noted once more, so that it counts
 	// from then: a purchase that was asked for before it and is taken late doesn't undo it.
 	again := change.Kind != service.ChangeMore && !mending(change) && has != nil && newer(asked, sub.NotedAsked)
 	switch {
 	case want == nil:
-		if has != nil {
+		if unclosed || has != nil {
 			wrote, err = true, b.o.Till.KeepAsIs(ctx, change.Key, sub.ID)
 		}
 	case len(want) == 0:
-		if again || has == nil || len(has) > 0 {
+		if unclosed || again || has == nil || len(has) > 0 {
 			wrote, err = true, b.o.Till.CancelAtEnd(ctx, change.Key, sub.ID)
 		}
-	case again || has == nil || !pay.SamePrices(has, want):
+	case unclosed || again || has == nil || !pay.SamePrices(has, want):
 		wrote, err = true, b.o.Till.ChangeLater(ctx, change.Key, sub.ID, pay.IDs(want))
 	}
 	// What Stripe won't do is not asked for again, but what was noted before a bigger plan is.
@@ -613,6 +626,38 @@ func (b *Background) finishOne(ctx context.Context, organization string, kept pa
 	}
 	if refused {
 		log.Printf("organization %s: the change that was chosen: %v", organization, err)
+	}
+	// What was paid last counts: something may have been bought as this choice was refused, or
+	// noted over what could not be closed. Then it is a purchase, and not a choice that failed.
+	if (refused || wrote && unclosed) && !turned && (change.Kind == service.ChangeLess || change.Kind == service.ChangeKeep) {
+		now, err := b.o.Till.Subscription(ctx, sub.ID)
+		if err != nil {
+			return wrote, err
+		}
+		// What was refused never took effect, so any purchase since the choice counts; but what puts
+		// something back gives way only to one that was chosen after it.
+		since := time.Time{}
+		if mending(change) {
+			since = chosen
+		}
+		if paid, is := boughtSince(now, change, since); is {
+			paid.Subscription = change.Subscription
+			if paid.After, err = b.carried(paid.Prices, change.Before, change.Held); err != nil {
+				return wrote, err
+			}
+			switch {
+			case !mending(change):
+				givesWay(&paid, now, chosen)
+			case !refused: // what was just noted is what the row knows, and gives way to it
+				paid.Before = want
+			}
+			if err := b.o.Main.KeepPaidChange(organization, paid); err != nil {
+				return wrote, err
+			}
+			// This ends: a purchase does not come back here. The standing is asked for again.
+			_, err = b.finishOne(ctx, organization, kept, paid, taken)
+			return true, err
+		}
 	}
 	// What was bought stands. A note that should have gone with it and is still there is tried
 	// again up to the turn, and whoever runs the service is told once.
@@ -712,6 +757,19 @@ func (b *Background) closeWaiting(ctx context.Context, sub pay.Subscription) (no
 	paid = pay.SamePrices(now.Prices, w.Prices) || w.Wish != "" &&
 		slices.ContainsFunc(now.Payments, func(p pay.Payment) bool { return p.Change && p.Wish == w.Wish && !pay.Gone(p) })
 	return now, paid, nil
+}
+
+// givesWay has what is noted give way to this purchase, where this choice noted it, or tried to:
+// it is no newer than the choice. The purchase then counts from the choice's moment.
+func givesWay(paid *service.PaidChange, sub pay.Subscription, chosen time.Time) {
+	if !newer(sub.NotedAsked, chosen) {
+		paid.Asked, paid.Before = chosen, notedAt(sub)
+	}
+}
+
+// turnsSoon says that the month turns at Stripe within unclosedHours.
+func (b *Background) turnsSoon(sub pay.Subscription) bool {
+	return sub.PaidUntil.Sub(b.now()) < unclosedHours
 }
 
 // tellAndForget sends what is left to tell of a change that came too late, and forgets it.
