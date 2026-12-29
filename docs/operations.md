@@ -178,8 +178,10 @@ goes out at the start.
 
 **Who left a waitlist stays out.** A restore carries over, from the data that is
 there, who left a waitlist by the link in their emails since the backup, and the
-links in the emails sent since. A backup that is put into a new install has
-nothing to carry over: whoever left the waitlist after it was made is on it again.
+links in the emails sent since. Who left a waitlist before the backup was made
+and joined again since is out after putting that backup back. A backup that is
+put into a new install has nothing to carry over: whoever left the waitlist after
+it was made is on it again.
 
 **An older version does not know who left.** If you go back to one, its emails to
 a waitlist also go to them.

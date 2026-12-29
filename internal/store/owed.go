@@ -68,6 +68,16 @@ func (s *Store) EntryFailed(id string) (givenUp int, err error) {
 	return givenUp, nil
 }
 
+// SettleConfirmations ends what was claimed when an install ended, at its next start: the
+// mail server may have had such an email, so it is not sent again. Only one program sends
+// them there.
+func (s *Store) SettleConfirmations() error {
+	if _, err := s.conn().Exec("UPDATE waitlist_entries SET confirm_owed = 0, sending_until = '' WHERE " + entryOwed + " AND sending_until <> ''"); err != nil {
+		return fmt.Errorf("settle confirmations: %w", err)
+	}
+	return nil
+}
+
 // ClaimEntry claims a sign-up that is still owed its confirmation, and that failed no more than
 // tried times, and reads it with its position as the list has it. It says false when there is
 // no such one, or somebody else has it.

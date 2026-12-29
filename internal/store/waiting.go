@@ -310,6 +310,7 @@ func (s *Store) TakeEntry(e WaitlistEntry, a Allowance) (Joined, error) {
 			if err := comeBack(tx, e.WaitlistID, e.Email); err != nil {
 				return fmt.Errorf("come back: %w", err)
 			}
+			j.Back = true
 		case err == nil:
 			j.Already = true
 		case errors.Is(err, sql.ErrNoRows):

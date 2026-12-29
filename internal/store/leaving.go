@@ -82,7 +82,7 @@ func linked(q dbconn.ExecQuerier, waitlistID, key string) (email string, left ti
 		return "", time.Time{}, ErrNotFound
 	}
 	var at string
-	err = q.QueryRow("SELECT email, CAST(left_at AS TEXT) FROM waitlist_entries WHERE waitlist_id = ? AND leave_key = ? AND "+onList,
+	err = q.QueryRow("SELECT email, CAST(left_at AS TEXT) FROM waitlist_entries WHERE waitlist_id = ? AND leave_key = ? AND leave_key <> '' AND "+onList,
 		waitlistID, key).Scan(&email, &at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", time.Time{}, ErrNotFound
@@ -90,12 +90,23 @@ func linked(q dbconn.ExecQuerier, waitlistID, key string) (email string, left ti
 	return email, dbconn.TimeValue(at), err
 }
 
+// onHere is true where the person of an address is on a waitlist: ?1 is the list, ?2 the
+// address in any spelling.
+const onHere = "EXISTS (SELECT 1 FROM waitlist_entries WHERE waitlist_id = ?1 AND email = ?2 COLLATE NOCASE AND left_at = '')"
+
 // Linked is whoever has this link: their address, and when they left, which is zero for who
 // is on the list. It changes nothing. ErrNotFound says that nobody on this waitlist has it.
 func (s *Store) Linked(waitlistID, key string) (WaitlistEntry, error) {
 	email, left, err := linked(s.conn(), waitlistID, key)
 	if errors.Is(err, ErrNotFound) {
 		return WaitlistEntry{}, ErrNotFound
+	}
+	// A person who is on the list in another spelling has not left.
+	if err == nil && !left.IsZero() {
+		var on bool
+		if err = s.conn().QueryRow("SELECT "+onHere, waitlistID, email).Scan(&on); on {
+			left = time.Time{}
+		}
 	}
 	if err != nil {
 		return WaitlistEntry{}, fmt.Errorf("whose link: %w", err)
@@ -178,7 +189,7 @@ func removedLeft(q dbconn.ExecQuerier, waitlistID, email string) (there bool, er
 func (s *Store) Left(waitlistID, email string) (bool, error) {
 	var on, off bool
 	err := s.conn().QueryRow("SELECT "+
-		"EXISTS (SELECT 1 FROM waitlist_entries WHERE waitlist_id = ?1 AND email = ?2 COLLATE NOCASE AND left_at = ''), "+
+		onHere+", "+
 		"EXISTS (SELECT 1 FROM waitlist_entries WHERE waitlist_id = ?1 AND email = ?2 COLLATE NOCASE AND left_at <> '') OR "+
 		"EXISTS (SELECT 1 FROM waitlist_left WHERE waitlist_id = ?1 AND person = ?3)",
 		waitlistID, email, person(waitlistID, email)).Scan(&on, &off)
@@ -190,12 +201,20 @@ func (s *Store) Left(waitlistID, email string) (bool, error) {
 
 // carryLeaving gives the copy that is attached as "other" what the data here, "main", knows of
 // leaving and the copy can't: who left since it was made, and the links in the emails that went
-// out since (design E54). Of the lists that are in both.
+// out since (design E54). Of the lists that are in both. A person is one however their address
+// is written: who left here and is on the list here in no spelling is out in every spelling of
+// the copy. Nothing that the copy is owed is sent: it does not know what went out since.
 func carryLeaving(tx *sql.Tx) error {
-	const same = " FROM main.waitlist_entries m WHERE m.waitlist_id = other.waitlist_entries.waitlist_id AND m.email = other.waitlist_entries.email"
+	const (
+		of = " FROM main.waitlist_entries m WHERE m.waitlist_id = other.waitlist_entries.waitlist_id AND m.email = other.waitlist_entries.email"
+		on = "NOT EXISTS (SELECT 1 FROM main.waitlist_entries o WHERE o.waitlist_id = m.waitlist_id AND o.email = m.email COLLATE NOCASE AND o.left_at = '')"
+	)
 	for _, query := range []string{
-		"UPDATE other.waitlist_entries SET leave_key = m.leave_key" + same + " AND m.leave_key <> ''",
-		"UPDATE other.waitlist_entries SET left_at = m.left_at, confirm_owed = 0, sending_until = ''" + same + " AND m.left_at <> ''",
+		"UPDATE other.waitlist_entries SET confirm_owed = 0, sending_until = ''",
+		"UPDATE other.waitlist_entries SET leave_key = m.leave_key" + of + " AND m.leave_key <> ''",
+		// Where the copy writes them otherwise, and has no link of its own.
+		"UPDATE other.waitlist_entries SET leave_key = m.leave_key" + of + " COLLATE NOCASE AND m.leave_key <> '' AND other.waitlist_entries.leave_key = ''",
+		"UPDATE other.waitlist_entries SET left_at = m.left_at" + of + " COLLATE NOCASE AND m.left_at <> '' AND other.waitlist_entries.left_at = '' AND " + on,
 		"INSERT OR IGNORE INTO other.waitlist_left (waitlist_id, person, left_at) " +
 			"SELECT waitlist_id, person, left_at FROM main.waitlist_left WHERE waitlist_id IN (SELECT id FROM other.waitlists)",
 	} {
@@ -208,8 +227,8 @@ func carryLeaving(tx *sql.Tx) error {
 	gone, err := dbconn.All(tx, func(row dbconn.RowScanner) (l leaver, err error) {
 		return l, row.Scan(&l.list, &l.email, &l.at)
 	}, `SELECT waitlist_id, email, CAST(left_at AS TEXT) FROM main.waitlist_entries m
-		WHERE left_at <> '' AND waitlist_id IN (SELECT id FROM other.waitlists)
-		AND NOT EXISTS (SELECT 1 FROM other.waitlist_entries o WHERE o.waitlist_id = m.waitlist_id AND o.email = m.email)`)
+		WHERE left_at <> '' AND waitlist_id IN (SELECT id FROM other.waitlists) AND `+on+`
+		AND NOT EXISTS (SELECT 1 FROM other.waitlist_entries o WHERE o.waitlist_id = m.waitlist_id AND o.email = m.email COLLATE NOCASE)`)
 	if err != nil {
 		return err
 	}
@@ -222,8 +241,8 @@ func carryLeaving(tx *sql.Tx) error {
 	return markRemoved(tx)
 }
 
-// markRemoved has who left, and was removed here since the copy was made, be somebody who left
-// in the copy too, where they are still on its list.
+// markRemoved has who left and was removed, here or before the copy was made, be somebody who
+// left in the copy too, where they are still on its list and are not on the list here.
 func markRemoved(tx *sql.Tx) error {
 	type one struct {
 		row         int64
@@ -232,15 +251,16 @@ func markRemoved(tx *sql.Tx) error {
 	on, err := dbconn.All(tx, func(row dbconn.RowScanner) (o one, err error) {
 		return o, row.Scan(&o.row, &o.list, &o.email)
 	}, `SELECT rowid, waitlist_id, email FROM other.waitlist_entries
-		WHERE left_at = '' AND waitlist_id IN (SELECT waitlist_id FROM main.waitlist_left)`)
+		WHERE left_at = '' AND waitlist_id IN (SELECT waitlist_id FROM other.waitlist_left)`)
 	if err != nil {
 		return err
 	}
 	for _, o := range on {
-		if _, err := tx.Exec("UPDATE other.waitlist_entries SET confirm_owed = 0, sending_until = '', left_at = "+
-			"(SELECT left_at FROM main.waitlist_left WHERE waitlist_id = ?1 AND person = ?2) WHERE rowid = ?3 AND "+
-			"EXISTS (SELECT 1 FROM main.waitlist_left WHERE waitlist_id = ?1 AND person = ?2)",
-			o.list, person(o.list, o.email), o.row); err != nil {
+		if _, err := tx.Exec("UPDATE other.waitlist_entries SET left_at = "+
+			"(SELECT left_at FROM other.waitlist_left WHERE waitlist_id = ?1 AND person = ?2) WHERE rowid = ?3 AND "+
+			"EXISTS (SELECT 1 FROM other.waitlist_left WHERE waitlist_id = ?1 AND person = ?2) AND "+
+			"NOT EXISTS (SELECT 1 FROM main.waitlist_entries WHERE waitlist_id = ?1 AND email = ?4 COLLATE NOCASE AND left_at = '')",
+			o.list, person(o.list, o.email), o.row, o.email); err != nil {
 			return err
 		}
 	}

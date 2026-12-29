@@ -49,7 +49,7 @@ type WaitlistSubmitHandler struct {
 	Work    *underway.Work // counts what goes out
 	// Confirmed counts the confirmations each address got, so that nobody who signs it up
 	// again and again floods it. Nil where whoever sends counts them.
-	Confirmed *ratelimit.Limiter
+	Confirmed *ratelimit.Daily
 }
 
 // Handle processes a waitlist signup.
@@ -147,7 +147,7 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	// One who waits gets the confirmation when they are let in.
 	if !joined.Already && !joined.Waits && wl.ConfirmSubject != "" && h.Mailer != nil {
 		came := time.Now()
-		h.Work.Go("email", func() { h.sendConfirmation(wl, entry.ID, email, came) })
+		h.Work.Go("email", func() { h.sendConfirmation(wl, entry.ID, email, came, joined.Back) })
 	}
 
 	respondJoined(w, r, redirectURL, joined.Position, joined.Already)
@@ -171,7 +171,7 @@ func respondJoined(w http.ResponseWriter, r *http.Request, redirectURL string, p
 // sendConfirmation sends the confirmation email, recovering from any panic. It says what was
 // typed the first time: who left and signs up again is in their old place, and whoever typed
 // this may be a stranger.
-func (h *WaitlistSubmitHandler) sendConfirmation(wl store.Waitlist, id, email string, came time.Time) {
+func (h *WaitlistSubmitHandler) sendConfirmation(wl store.Waitlist, id, email string, came time.Time, back bool) {
 	// Where the log has nobody's address, the sign-up is named by its id.
 	whom := email
 	if h.Work.Hides() {
@@ -198,12 +198,19 @@ func (h *WaitlistSubmitHandler) sendConfirmation(wl store.Waitlist, id, email st
 			later(err)
 			return
 		}
-		if h.Confirmed != nil && !h.Confirmed.Allow(strings.ToLower(entry.Email)) {
-			return
+		if back && h.Confirmed != nil {
+			if _, ok := h.Confirmed.Try(strings.ToLower(entry.Email)); !ok {
+				log.Printf("waitlist submit: no confirmation for sign-up %s: its address has had its emails of the day", id)
+				return
+			}
 		}
 		switch err := Confirm(h.Mailer, wl, entry.Email, sender.NameTyped(entry.Data), entry.Position, letter.LeaveAt(h.BaseURL, wl.ID, key)); {
 		case err == nil, errors.Is(err, ErrLeftOut):
 		case errors.Is(err, ErrHeldBack):
+			later(err)
+		// One that a stop cut off before it was handed over goes at the next start.
+		case cutOff(err) && !Unsure(err):
+			h.Work.GiveUp("email")
 			later(err)
 		default:
 			logUnsent(h.Work, "email", err, "waitlist submit: confirmation email to %s failed: %s", whom, h.Work.Cleaned(err))

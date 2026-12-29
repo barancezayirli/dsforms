@@ -83,14 +83,14 @@ func (p LeavePage) Words() []Piece {
 	case LeaveAsks:
 		from := "."
 		if p.From != "" {
-			from = " from " + p.From + "."
+			from = " from " + Isolate(p.From) + "."
 		}
-		return []Piece{{Text: "You get no more emails about "}, {Text: p.List, Strong: true}, {Text: from}}
+		return []Piece{{Text: "You get no more emails about "}, {Text: Isolate(p.List), Strong: true}, {Text: from}}
 	case LeaveDone:
-		return []Piece{{Text: p.Email, Strong: true}, {Text: " gets no more emails about " + p.List + "."}}
+		return []Piece{{Text: p.Email, Strong: true}, {Text: " gets no more emails about " + Isolate(p.List) + "."}}
 	case LeaveBack:
 		// Nothing is drawn for this one: the list is named, and no sentence is made up.
-		return []Piece{{Text: p.List, Strong: true}}
+		return []Piece{{Text: Isolate(p.List), Strong: true}}
 	}
 	return []Piece{{Text: "Open it again from the newest email. If it still fails, answer that email and ask to be taken off."}}
 }

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"html/template"
 	"log"
@@ -299,16 +298,6 @@ func routes(d serverDeps) *chi.Mux {
 	runner := handler.NewRunner(d.mailer, d.webhook, d.store, d.limits, d.work, hosted)
 	runner.Until = d.sending
 	submitHandler.Runner, quarantineHandler.Runner = runner, runner
-	// On the hosted service the rounds behind see to what is left (hosted.Background), and on
-	// an install this one does, at once after a start and then again and again.
-	if !hosted && d.work != nil {
-		d.work.Whenever("", stepsEvery, nil, func() {
-			if err := runner.Due(time.Now()); err != nil {
-				log.Printf("steps that are due: %v", err)
-			}
-		})
-	}
-
 	visitors := handler.VisitorPages{Templates: base.Templates, AssetVer: base.AssetVer}
 	submitHandler.Pages = visitors
 	waitlistSubmitHandler := &handler.WaitlistSubmitHandler{
@@ -319,17 +308,30 @@ func routes(d serverDeps) *chi.Mux {
 		Work:    d.work,
 	}
 	if !hosted {
-		// Three a day to one address, as whoever sends counts them on the hosted service.
-		waitlistSubmitHandler.Confirmed = ratelimit.NewSlowLimiter(3, 8*time.Hour, time.Now)
-		if d.work != nil {
-			waitlistSubmitHandler.Confirmed.StartCleanup(d.work, time.Hour, 24*time.Hour)
-		}
+		waitlistSubmitHandler.Confirmed = ratelimit.NewDaily(3, time.Now, d.work)
 	}
 	switch {
 	case d.confirms != nil:
 		waitlistSubmitHandler.Mailer = d.confirms
 	case d.sendMailer != nil:
 		waitlistSubmitHandler.Mailer = d.sendMailer
+	}
+	// On the hosted service the rounds behind see to what is left (hosted.Background), and on
+	// an install this one does, at once after a start and then again and again.
+	if !hosted && d.work != nil {
+		d.work.Whenever("", stepsEvery, nil, func() {
+			if err := runner.Due(time.Now()); err != nil {
+				log.Printf("steps that are due: %v", err)
+			}
+		})
+		// The confirmations of sign-ups that are owed, apart from the steps: a slow mail server
+		// holds up neither. What was being handed over when the program ended may have
+		// arrived, and is not sent again.
+		if err := d.store.SettleConfirmations(); err != nil {
+			log.Printf("confirmations that were being sent: %v", err)
+		}
+		owed := handler.Confirmations{Store: d.store, Mail: waitlistSubmitHandler.Mailer, Work: d.work, Site: d.cfg.BaseURL}
+		d.work.Whenever("", stepsEvery, nil, func() { owed.All(d.work.Stopped) })
 	}
 
 	var waitlists handler.WaitlistStore = d.store
@@ -366,9 +368,14 @@ func routes(d serverDeps) *chi.Mux {
 	success := *adminHandler
 	success.Base = public
 	limit := func(refuse http.HandlerFunc) chi.Middlewares { return chi.Middlewares{limited(limiter, refuse)} }
+	// Links of nobody are counted apart, so that they use up none of what sign-ups have.
+	unknownLinks := d.unknown
+	if unknownLinks == nil {
+		unknownLinks = ratelimit.Running(d.cfg.RateBurst, d.cfg.RatePerMinute, time.Now, d.work)
+	}
 	mountVisitors(r, visitors, posted{limit(submitHandler.TooMany), submitHandler.Handle},
 		posted{limit(waitlistSubmitHandler.TooMany), waitlistSubmitHandler.Handle},
-		(&handler.LeaveHandler{Store: d.store, Pages: visitors, Unknown: cmp.Or(d.unknown, limiter), From: d.from}).ServeHTTP,
+		(&handler.LeaveHandler{Store: d.store, Pages: visitors, Unknown: unknownLinks, From: d.from}).ServeHTTP,
 		staticHandler(d.member != nil), success)
 	mountMCP(r, d, public)
 

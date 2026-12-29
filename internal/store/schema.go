@@ -265,6 +265,8 @@ func runAlterMigrations(db *sql.DB) error {
 		"CREATE INDEX IF NOT EXISTS idx_submissions_waiting ON submissions(substr(waits_until, 1, 7), created_at) WHERE is_held = 2",
 		"CREATE INDEX IF NOT EXISTS idx_waitlist_entries_waiting ON waitlist_entries(substr(waits_until, 1, 7), created_at) WHERE waits_until <> ''",
 		"CREATE INDEX IF NOT EXISTS idx_waitlist_entries_owed ON waitlist_entries(confirm_owed) WHERE confirm_owed = 1",
+		// A look at a link reads its row alone, whatever the list holds.
+		"CREATE INDEX IF NOT EXISTS idx_waitlist_entries_leave_key ON waitlist_entries(waitlist_id, leave_key) WHERE leave_key <> ''",
 	}
 	return dbconn.Alter(db, alters, indexes)
 }
