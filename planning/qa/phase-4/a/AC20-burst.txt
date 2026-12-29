@@ -1,0 +1,4 @@
+AC20. 40 messages at once into a form with a Twenty step; the program was stopped and started again in the middle.
+280 calls to Twenty over 317.976 s; most in any 60 s: 60
+statuses: [200, 201]
+People in Twenty afterwards: 45 (5 from before, 40 new), notes of the 40: 40

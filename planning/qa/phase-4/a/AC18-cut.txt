@@ -1,0 +1,44 @@
+AC18. The answer of Twenty was lost after: the contact, the company, the note, the note's link (one per try; the clock of the browser tests moved the time between tries). The POSTs, with status and whether the answer was lost:
+POST /rest/people 201 answer lost
+POST /rest/companies 201 answer lost
+POST /rest/notes 201 answer lost
+POST /rest/notes 400 
+POST /rest/noteTargets 201 answer lost
+POST /rest/notes 400 
+POST /rest/noteTargets 400 
+
+Before:
+people 2
+   {'firstName': 'Grace', 'lastName': ''} grace@nav.example.com company= 7ee99bdd-bcac-542c-a2aa-61b207adec08 job= Set by a colleague
+   {'firstName': 'Ada', 'lastName': 'Lovelace'} ada@engines.example.com company= dd22958a-9381-55fe-a7cf-1cc0835be427 job= 
+companies 2
+   7ee99bdd-bcac-542c-a2aa-61b207adec08 Cobol Example
+   dd22958a-9381-55fe-a7cf-1cc0835be427 Engines Example
+notes 3
+   Contact us {"blocknote": "[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Message of Grace\",\"styles\":{}}]}]", "markdown": null}
+   Contact us {"blocknote": "[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Second message of Ada\",\"styles\":{}}]}]", "markdown": null}
+   Contact us {"blocknote": "[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Line one\",\"styles\":{}}]},{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Line two <b>bold</b> https://example.com\",\"styles\":{}}]}]", "markdown": null}
+noteTargets 3
+  note ecd452d0 person 00000000
+  note f95e2d5a person fa476fbe
+  note ff6f90a3 person fa476fbe
+
+After the fifth try:
+people 3
+   {'firstName': 'Cutty', 'lastName': 'Example'} cut@cut.example.com company= 2dc16be4-827f-50c6-84b9-7f94c020cc32 job= 
+   {'firstName': 'Grace', 'lastName': ''} grace@nav.example.com company= 7ee99bdd-bcac-542c-a2aa-61b207adec08 job= Set by a colleague
+   {'firstName': 'Ada', 'lastName': 'Lovelace'} ada@engines.example.com company= dd22958a-9381-55fe-a7cf-1cc0835be427 job= 
+companies 3
+   2dc16be4-827f-50c6-84b9-7f94c020cc32 Cut Example
+   7ee99bdd-bcac-542c-a2aa-61b207adec08 Cobol Example
+   dd22958a-9381-55fe-a7cf-1cc0835be427 Engines Example
+notes 4
+   Contact us {"blocknote": "[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Cut off message\",\"styles\":{}}]}]", "markdown": null}
+   Contact us {"blocknote": "[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Message of Grace\",\"styles\":{}}]}]", "markdown": null}
+   Contact us {"blocknote": "[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Second message of Ada\",\"styles\":{}}]}]", "markdown": null}
+   Contact us {"blocknote": "[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Line one\",\"styles\":{}}]},{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Line two <b>bold</b> https://example.com\",\"styles\":{}}]}]", "markdown": null}
+noteTargets 4
+  note 67be102d person 278fa7e0
+  note ecd452d0 person 00000000
+  note f95e2d5a person fa476fbe
+  note ff6f90a3 person fa476fbe

@@ -1,0 +1,29 @@
+AC5. Time of the answer to the visitor, the same post five times each.
+Form with a webhook that never answers as first step, then a webhook and Slack:
+HTTP 302 in 0.001319s thanks page
+HTTP 302 in 0.001231s thanks page
+HTTP 302 in 0.001291s thanks page
+HTTP 302 in 0.001149s thanks page
+HTTP 302 in 0.001129s thanks page
+Form with no steps:
+HTTP 302 in 0.001178s thanks page
+HTTP 302 in 0.001205s thanks page
+HTTP 302 in 0.001492s thanks page
+HTTP 302 in 0.001127s thanks page
+HTTP 302 in 0.001094s thanks page
+What the receiver got (arrival time, address):
+2026-12-29T14:00:46.407Z /hang/first Slow 1
+2026-12-29T14:00:46.420Z /hang/first Slow 2
+2026-12-29T14:00:46.434Z /hang/first Slow 3
+2026-12-29T14:00:46.448Z /hang/first Slow 4
+2026-12-29T14:00:46.462Z /hang/first Slow 5
+2026-12-29T14:00:51.408Z /ok/second Slow 1
+2026-12-29T14:00:51.409Z /ok/third 
+2026-12-29T14:00:51.421Z /ok/second Slow 2
+2026-12-29T14:00:51.422Z /ok/third 
+2026-12-29T14:00:51.434Z /ok/second Slow 3
+2026-12-29T14:00:51.436Z /ok/third 
+2026-12-29T14:00:51.448Z /ok/second Slow 4
+2026-12-29T14:00:51.449Z /ok/third 
+2026-12-29T14:00:51.462Z /ok/second Slow 5
+2026-12-29T14:00:51.464Z /ok/third 

@@ -1,0 +1,15 @@
+AC10, hosted. Addresses containing 'secretpath-' on webhook, Slack and Discord steps, a made-up Twenty key.
+Member: the steps, settings, Connect and Twenty pages answer 403; form, message and CSV export hold none of it (AC10-member-export.csv, AC10-member-message.png).
+Member's agent (grep for the addresses and the key: 0 lines):
+== list_forms {} {"forms": [{"created_at": "2026-12-29T14:09:43Z", "held": 0, "id": "68107ecb-fd15-489e-a1fe-810cc553fb2b", "name": "Acme enquiries", "received": 4, "submit_path": "/f/68107ecb-fd15-489e-a1fe-810cc553fb2b", "unread": 0, "webhook_format": "generic", "webhook_set": true}]}
+== get_submission {'submission_id': '1f9ed738-1296-4511-bc8b-b17e64377ad1'} {"signals": [], "steps": [{"at": "2026-12-29T14:11:32Z", "kind": "email", "result": "done"}, {"kind": "twenty", "next_try": "2026-12-29T14:12:32Z", "reason": "Twenty did not answer: the server's name was not found", "result": "waits"}, {"at": "2026-12-29T14:11:32Z", "kind": "waitlist", "reason": "Number 4 on the list", "result": "done"}, {"kind": "webhook", "next_try": "2026-12-29T14:12:32Z", "reason": "The message could not be delivered to this address", "result": "waits"}, {"kind": "slack", "next_try": "2026-12-29T14:12:32Z", "reason": "The message could not be delivered to this address", "result": "waits"}, {"kind": "discord", "next_try": "2026-12-29T14:12:32Z", "reason": "The message could not be delivered to this address", "result": "waits"}, {"at": "2026-12-29T14:11:32Z", "kind": "freebie", "result": "done"}], "submission": {"created_at": "2026-12-29T14:11:32Z", "fields": {"Gr\u00f6\u00dfe[]": "XL", "company": "Acme Example", "email": "ac10@ten.example.com", "message": "Hello there", "name": "Ten Person"}, "form_id": "68107ecb-fd15-489e-a1fe-810cc553fb2b", "form_name": "Acme enquiries", "held": false,
+Owner's 'Export everything': grep for the addresses and the key in every file: 0. connections.csv and steps.csv:
+﻿kind,address,key,connected_at
+twenty,set,set,2026-12-29T14:09:56Z
+﻿form_id,form,place,kind,on,address,waitlist,fields
+68107ecb-fd15-489e-a1fe-810cc553fb2b,Acme enquiries,1,email,true,set,,
+68107ecb-fd15-489e-a1fe-810cc553fb2b,Acme enquiries,2,twenty,true,,,name to Name; email to Email; company to Company; message to Note
+68107ecb-fd15-489e-a1fe-810cc553fb2b,Acme enquiries,3,waitlist,true,,Acme launch,
+68107ecb-fd15-489e-a1fe-810cc553fb2b,Acme enquiries,4,webhook,true,set,,
+68107ecb-fd15-489e-a1fe-810cc553fb2b,Acme enquiries,5,slack,true,set,,
+68107ecb-fd15-489e-a1fe-810cc553fb2b,Acme enquiries,6,discord,true,set,,

@@ -1,0 +1,6 @@
+Second message, after the list was put in the order email, Discord, webhook, Slack, waitlist, page. What the receiver got, in order of arrival:
+2026-12-29T13:52:52.707Z /ok/discord
+2026-12-29T13:52:52.708Z /ok/hook1
+2026-12-29T13:52:52.709Z /ok/slack
+
+First message, order email, webhook, Slack, Discord, page, waitlist: /ok/hook1 13:52:32.798, /ok/slack 32.800, /ok/discord 32.801

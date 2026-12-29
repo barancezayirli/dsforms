@@ -1,0 +1,34 @@
+AC8. An install made by release 1.3.0 with a form that has an email address, a webhook and a page (https://example.com/old-thanks); then this version started on the same data.
+
+=== before (1.3.0) ===
+
+HTTP 302 in 0.000922s https://example.com/old-thanks
+{"success":true}
+
+HTTP 200 in 0.000696s 
+14:06:54.728 /ok/oldhook ok Before Json 
+14:06:54.728 /ok/oldhook ok Before Update 
+/ok/oldhook ['fields', 'form_id', 'form_name', 'submitted_at'] {'content-length', 'content-type', 'user-agent', 'accept-encoding'}
+/ok/oldhook ['fields', 'form_id', 'form_name', 'submitted_at'] {'content-length', 'content-type', 'user-agent', 'accept-encoding'}
+MAIL to oldowner@example.com | [DSForms] New submission: Old quote form | 'Form:      Old quote form | Submitted: Tue, 29 Dec 2026 14:06:54 +0000 | IP:        198.51.73.62 |  | --- Fields --- | Größe[]: XL | name:    Before Json | email:   before2@old.example.
+MAIL to oldowner@example.com | [DSForms] New submission: Old quote form | 'Form:      Old quote form | Submitted: Tue, 29 Dec 2026 14:06:54 +0000 | IP:        198.51.164.213 |  | --- Fields --- | name:    Before Update | email:   before@old.example.com | compa
+
+=== after ===
+
+HTTP 302 in 0.001775s https://example.com/old-thanks
+{"success":true}
+
+HTTP 200 in 0.001261s 
+14:07:08.655 /ok/oldhook ok After Update 
+14:07:08.661 /ok/oldhook ok After Json 
+/ok/oldhook ['fields', 'form_id', 'form_name', 'submitted_at'] {'content-length', 'connection', 'accept-encoding', 'formward-run', 'content-type', 'user-agent'}
+/ok/oldhook ['fields', 'form_id', 'form_name', 'submitted_at'] {'content-length', 'connection', 'accept-encoding', 'formward-run', 'content-type', 'user-agent'}
+MAIL to oldowner@example.com | [Formward] New submission: Old quote form | 'Formward |  | After Json wrote to you |  | in Old quote form |  | email: after2@old.example.com | company: Acme Example | Größe[]: XL |  | Hello there |  | Read and answer: http://loca
+MAIL to oldowner@example.com | [Formward] New submission: Old quote form | 'Formward |  | After Update wrote to you |  | in Old quote form |  | email: after@old.example.com | company: Acme Example | Größe[]: XL |  | Hello there |  | Read and answer: http://loc
+
+_redirect to another page of the same site, then of another site: before:
+302 https://example.com/other-page
+302 https://example.com/old-thanks
+after:
+302 https://example.com/other-page
+302 https://example.com/old-thanks
