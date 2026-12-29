@@ -21,7 +21,8 @@ All in a data file: an install's one, and each organization's own. The main data
 | `forms` (more columns) | `chosen_fields`, `trap` (default `_honeypot`), the ready-made form's title, button, thank-you text and colours, `steps_made` |
 | `freebies` | one for each form: a link with a name for it, or a file's name and size; the email's subject and text; since when |
 | `freebie_files` | the bytes of the file in pieces, apart: no list reads them, and a slow download holds neither the whole file in memory nor the database |
-| `gifts` | who got a freebie: form, message, name, address, a random key (128 bits), shown on the page or not, until when the key works. The email's own state is its run, of the kind `freebie`: written with the gift in the same write that lets the message in, not in the list of steps and not one of the ten |
+| `gifts` | who got a freebie: form, message, name, address, `person` (the address in the one spelling of its mailbox, by which one person counts once), a random key (128 bits), shown on the page or not, until when the key works. The email's own state is its run, of the kind `freebie`: written with the gift in the same write that lets the message in, not in the list of steps and not one of the ten |
+| `gift_keys` | the keys in the emails of a gift, each with its own 30 days from the sending; "Send again" makes a new one, and the ones before go on working. They are in a backup, never in the file with everything |
 | `waitlist_entries` (more columns) | `left_at`, `leave_key` (random, 128 bits, made with the first email to that person) |
 | `left_people` | list and a hash of the address of somebody who left and was then removed by the owner, so that no step adds them again |
 | `runs_taken_off` | a run and the id of a waitlist: the owner took off the person that this run's step had put there, so that a later try doesn't add them again. Goes with its run |
