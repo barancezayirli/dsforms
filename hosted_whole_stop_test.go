@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -25,12 +24,14 @@ import (
 
 func TestTheServiceIsStoppedAtRandom(t *testing.T) { // ACT-AC48, ACT-AC14, E1, E5, E6
 	t.Parallel()
-	serviceStopsAtRandom(t, cmp.Or(numberOf(t, "STOPS"), 1), theTimesOfStops{stops: 3, visitors: 2, held: 1})
+	eachNumber(t, 1, 4, func(t *testing.T, number uint64) {
+		serviceStopsAtRandom(t, number, theTimesOfStops{stops: 3, visitors: 2, held: 1})
+	})
 }
 
 func TestSlow_TheServiceIsStoppedAtRandom(t *testing.T) { // ACT-AC48, ACT-AC14, E1, E5, E6
 	t.Parallel()
-	eachNumber(t, func(t *testing.T, number uint64) {
+	eachNumber(t, 5, 12, func(t *testing.T, number uint64) {
 		serviceStopsAtRandom(t, number, theTimesOfStops{stops: 8, visitors: 5, held: 2})
 	})
 }

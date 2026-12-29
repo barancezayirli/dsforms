@@ -1,18 +1,17 @@
 package main
 
 import (
-	"cmp"
 	"fmt"
 	"math/rand/v2"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
 	"testing"
 	"time"
 
-	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/twenty/twentytest"
 	"github.com/barancezayirli/formward/internal/underway"
@@ -23,28 +22,31 @@ import (
 // on afterwards (T46; design §5). When it stops, and what goes wrong beside it, is by chance. The chance has a
 // number, which a failure names: STOPS=<number> repeats it.
 //
-// What the design allows: whatever was taken by somebody and not yet written down as the program was killed is
-// done once more ten minutes later (E5). So each step may have been done once more for each time that it was
-// under way at a kill, and no more often. Twenty has nothing twice (E6), and a waitlist nobody.
+// What the design allows: whatever was taken by somebody and not yet written down as the program ended is done
+// once more ten minutes later (E5). So each step may have been done once more for each time that it was cut off,
+// and no more often. Twenty has nothing twice (E6), and a waitlist nobody. In the end all is well, so nothing is
+// lost either: only what a mail server refuses for good, or was tried five times, may have failed.
 
 // theTimesOfStops is how much of it one test does.
 type theTimesOfStops struct{ stops, visitors, held int }
 
 func TestAnInstallIsStoppedAtRandom(t *testing.T) { // ACT-AC50, ACT-AC14, E5, E6
 	t.Parallel()
-	stopsAtRandom(t, cmp.Or(numberOf(t, "STOPS"), 1), theTimesOfStops{stops: 3, visitors: 3, held: 1})
+	eachNumber(t, 1, 4, func(t *testing.T, number uint64) {
+		stopsAtRandom(t, number, theTimesOfStops{stops: 3, visitors: 3, held: 1})
+	})
 }
 
 func TestSlow_AnInstallIsStoppedAtRandom(t *testing.T) { // ACT-AC50, ACT-AC14, E5, E6
 	t.Parallel()
-	eachNumber(t, func(t *testing.T, number uint64) {
+	eachNumber(t, 5, 12, func(t *testing.T, number uint64) {
 		stopsAtRandom(t, number, theTimesOfStops{stops: 8, visitors: 6, held: 2})
 	})
 }
 
-// eachNumber is twelve of them, or the one that is to be repeated.
-func eachNumber(t *testing.T, stops func(t *testing.T, number uint64)) {
-	first, many := uint64(2), uint64(12)
+// eachNumber does it with so many numbers, or with STOPS alone.
+func eachNumber(t *testing.T, first, many uint64, stops func(t *testing.T, number uint64)) {
+	t.Helper()
 	if one := numberOf(t, "STOPS"); one > 0 {
 		first, many = one, 1
 	}
@@ -131,7 +133,7 @@ type stopping struct {
 	chance *rand.Rand
 	owner  *session
 	visits []*aVisit
-	cut    map[string]int // how often a run was under way at a kill
+	cut    map[string]int // how often a run was cut off
 	saved  string         // how many are to be done in Twenty before the next stop
 }
 
@@ -212,8 +214,9 @@ func (x *stopping) somebody() *aVisit {
 	return v
 }
 
-// round starts the program, has messages come in all at once, and stops it somewhere in between: by force as
-// something is about to be taken or was just taken, or as it is asked to.
+// round starts the program, has messages come in all at once, and stops it somewhere in between, as
+// something is about to be taken or was just taken: by force, or as it is asked to. Then either all goes on
+// as before, or nobody answers any more, so that the time of the stop is up.
 func (x *stopping) round(times theTimesOfStops) {
 	x.t.Helper()
 	x.tenMinutesLater()
@@ -227,7 +230,8 @@ func (x *stopping) round(times theTimesOfStops) {
 		}
 		x.o.answers(who, status)
 	}
-	at, byForce := 1+x.chance.IntN(8*(times.visitors+times.held)), x.chance.IntN(4) > 0
+	at, how := 1+x.chance.IntN(8*(times.visitors+times.held)), x.chance.IntN(5)
+	byForce, silent := how > 1, how > 0
 	taken := x.chance.IntN(2) == 0
 
 	site := x.start(x.t)
@@ -246,26 +250,44 @@ func (x *stopping) round(times theTimesOfStops) {
 	}
 
 	var mu sync.Mutex
-	n, signal, ended := 0, x.signal, x.ended
-	x.o.nears(func(_ string, isTaken bool) (gone bool) {
+	n, over, signal, ended := 0, false, x.signal, x.ended
+	begun := map[string]bool{} // what was under way since it was asked to stop
+	hasEnded := func() {
+		if _, err := ended(longest); err != nil {
+			x.t.Errorf("it was to end: %v", err)
+		}
+	}
+	isOver := func(isTaken bool) bool {
 		mu.Lock()
 		defer mu.Unlock()
 		if isTaken == taken {
 			n++
 		}
-		if n != at || isTaken != taken {
-			return n > at && byForce
-		}
-		if !byForce {
+		now := !over && isTaken == taken && n == at
+		over = over || now
+		switch {
+		case now && byForce:
+			_ = signal(syscall.SIGKILL)
+			hasEnded()
+		case now:
 			_ = signal(syscall.SIGTERM) // it may have ended
-			x.cutsOff()
+		}
+		if over && !byForce {
+			for _, id := range x.claimed() {
+				begun[id] = true
+			}
+		}
+		return over
+	}
+	x.o.nears(func(_ string, isTaken bool) (gone bool) {
+		switch {
+		case !isOver(isTaken):
 			return false
+		case !byForce && silent && isTaken == taken:
+			hasEnded() // and gets no answer before
+			return true
 		}
-		_ = signal(syscall.SIGKILL)
-		if _, err := ended(longest); err != nil {
-			x.t.Errorf("it was killed: %v", err)
-		}
-		return true
+		return byForce
 	})
 	var all sync.WaitGroup
 	for i, v := range visits {
@@ -273,16 +295,33 @@ func (x *stopping) round(times theTimesOfStops) {
 	}
 	all.Wait()
 	x.goesOn(ended)
+	mu.Lock()
+	asked := over && !byForce
+	mu.Unlock()
+	if asked {
+		hasEnded()
+	}
 	x.stop()
 	x.o.nears(nil)
-	x.cutsOff()
+	x.cutsOff(begun)
 }
 
-// cutsOff notes what is under way as the program is stopped, or was as it was killed.
-func (x *stopping) cutsOff() {
+// claimed is what is under way, or was as the program was killed.
+func (x *stopping) claimed() []string {
 	x.t.Helper()
-	for _, id := range x.rows(x.t, "SELECT id FROM runs WHERE state = 'waits' AND claimed_until <> ''") {
-		x.cut[id]++
+	return x.rows(x.t, "SELECT id FROM runs WHERE state = 'waits' AND claimed_until <> ''")
+}
+
+// cutsOff notes what the end of the program cut off: it still waits, and was under way by then.
+func (x *stopping) cutsOff(begun map[string]bool) {
+	x.t.Helper()
+	for _, id := range x.claimed() {
+		begun[id] = true
+	}
+	for _, id := range x.rows(x.t, "SELECT id FROM runs WHERE state = 'waits'") {
+		if begun[id] {
+			x.cut[id]++
+		}
 	}
 }
 
@@ -339,7 +378,8 @@ func (x *stopping) goesOn(ended func(time.Duration) (int, error)) {
 // tenMinutesLater, or whenever something is to be tried again, for a program that is not running.
 func (x *stopping) tenMinutesLater() {
 	x.t.Helper()
-	x.sql(x.t, "UPDATE runs SET claimed_until = '', not_before = '' WHERE state = 'waits'",
+	x.sql(x.t, "UPDATE runs SET not_before = '' WHERE state = 'waits'",
+		"UPDATE runs SET claimed_until = datetime('now', '-1 second') WHERE state = 'waits' AND claimed_until <> ''",
 		"UPDATE waitlist_entries SET sending_until = datetime('now', '-1 second') || substr(sending_until, 20) WHERE sending_until <> ''")
 	if x.before != nil {
 		x.before()
@@ -358,7 +398,7 @@ func (x *stopping) goesOnToTheEnd() {
 			return
 		}
 		x.stop()
-		x.cutsOff()
+		x.cutsOff(map[string]bool{})
 	}
 	x.t.Fatalf("ACT-AC50 with all well there still wait %q", x.rows(x.t, "SELECT kind, tries, said FROM runs WHERE state = 'waits' UNION ALL SELECT 'a message', '', id FROM submissions WHERE is_held = 2"))
 }
@@ -366,33 +406,29 @@ func (x *stopping) goesOnToTheEnd() {
 // isAllDone looks at everything that anybody has, while the program runs.
 func (x *stopping) isAllDone() {
 	x.t.Helper()
-	confirmed, mailed := map[string]int{}, map[string]int{} // by address, whom an email reached
-	perhaps := map[string]int{}                             // and was handed over, and never confirmed
-	told := map[string]int{}                                // by text, the owner
-	sorts := func(all []postbox.Mail, confirms, freebies map[string]int) {
-		for _, m := range all {
-			switch e := m.Open(x.t); {
-			case m.To[0] == theOwner:
-				for _, v := range x.visits {
-					if strings.Contains(e.Text, v.text) {
-						told[v.text]++
-					}
+	// By address, and to the owner by text. One that was handed over and never confirmed counts as sent.
+	confirmed, mailed, told := map[string]int{}, map[string]int{}, map[string]int{}
+	for _, m := range slices.Concat(x.o.box.Got(), x.o.box.Held()) {
+		switch e := m.Open(x.t); {
+		case m.To[0] == theOwner:
+			for _, v := range x.visits {
+				if strings.Contains(e.Text, v.text) {
+					told[v.text]++
 				}
-			case strings.Contains(e.Text, "/thanks/"):
-				freebies[m.To[0]]++
-			default:
-				confirms[m.To[0]]++
 			}
+		case strings.Contains(e.Text, "/thanks/"):
+			mailed[m.To[0]]++
+		default:
+			confirmed[m.To[0]]++
 		}
 	}
-	sorts(x.o.box.Got(), confirmed, mailed)
-	sorts(x.o.box.Held(), perhaps, perhaps)
 	notes := map[string]int{}
 	for _, note := range x.o.Live(twentytest.Notes) {
 		notes[x.o.NoteText(note)]++
 	}
 
-	more, moreConfirmed, gave := map[string]int{}, map[string]int{}, map[string]bool{}
+	more, moreConfirmed := map[string]int{}, map[string]int{}
+	gaveUp, wrote := map[string]bool{}, map[string]bool{} // by address: something was tried five times, a message is in
 	for _, v := range x.visits {
 		got := x.rows(x.t, "SELECT id, is_held FROM submissions WHERE json_extract(data, '$.message') = '"+v.text+"'")
 		switch {
@@ -403,9 +439,10 @@ func (x *stopping) isAllDone() {
 			x.t.Errorf("ACT-AC50 the message %s is there %d times", v.text, len(got))
 		}
 		in := len(got) == 1 && strings.HasSuffix(got[0], " 0")
+		wrote[v.who] = wrote[v.who] || in
 		runs := map[string]string{}
 		if in {
-			for _, row := range x.rows(x.t, "SELECT kind, id, state, why || said FROM runs WHERE submission_id = '"+strings.Fields(got[0])[0]+"'") {
+			for _, row := range x.rows(x.t, "SELECT kind, id, tries, state, why || said FROM runs WHERE submission_id = '"+strings.Fields(got[0])[0]+"'") {
 				kind, rest, _ := strings.Cut(row, " ")
 				runs[kind] = rest
 			}
@@ -423,21 +460,21 @@ func (x *stopping) isAllDone() {
 		}
 		for _, way := range theWholeWay {
 			id, rest, _ := strings.Cut(runs[way], " ")
-			state, why, _ := strings.Cut(rest, " ")
-			done := state == "done"
-			if in && !done && (state != "failed" && state != "left_out" || strings.TrimSpace(why) == "") {
-				x.t.Errorf("ACT-AC50 of the message %s the step %s is %q, and nothing says why", v.text, way, rest)
+			tries, stands, _ := strings.Cut(rest, " ")
+			state, why, _ := strings.Cut(stands, " ")
+			done, toThem := state == "done", way == "freebie" || way == "waitlist"
+			spent := state == "failed" && tries >= fmt.Sprint(store.RunTries)
+			gaveUp[v.who] = gaveUp[v.who] || toThem && spent
+			may := spent || toThem && state == "failed" && isNobody(v.who) || way == "freebie" && state == "left_out" // it has the address: whether one went is asked below
+			if in && !done && (!may || strings.TrimSpace(why) == "") {
+				x.t.Errorf("ACT-AC50 of the message %s the step %s is %q after %s tries, want it done, as all is well", v.text, way, stands, tries)
 			}
 			switch way {
 			case "freebie":
 				more[v.who] += x.cut[id]
-				gave[v.who] = gave[v.who] || done
 				continue
 			case "waitlist":
 				moreConfirmed[v.who] += x.cut[id]
-				if on := x.rows(x.t, "SELECT count(*) FROM waitlist_entries WHERE email = '"+v.who+"'")[0]; done && on != "1" || !in && on != "0" && !x.wrote(v) {
-					x.t.Errorf("ACT-AC50 %s is on the waitlist %s times (the step is %q)", v.who, on, rest)
-				}
 				continue
 			}
 			most := 0
@@ -448,23 +485,31 @@ func (x *stopping) isAllDone() {
 				}
 			}
 			if n := came[way]; n > most || done && n == 0 {
-				x.t.Errorf("ACT-AC50 the message %s went out %d times by %q, want once, or %d times at most as it was cut off (the step is %q)", v.text, n, way, most, rest)
+				x.t.Errorf("ACT-AC50 the message %s went out %d times by %q, want once, or %d times at most as it was cut off (the step is %q)", v.text, n, way, most, stands)
 			}
 		}
 	}
 	for _, v := range x.visits {
-		if n := mailed[v.who]; n > 1+more[v.who] || gave[v.who] && n+perhaps[v.who] == 0 {
-			x.t.Errorf("ACT-AC50 %s has %d emails with the freebie, want one, or %d at most as one was cut off (sent as the steps say: %v)", v.who, n, 1+more[v.who], gave[v.who])
+		least := 0
+		if wrote[v.who] && !isNobody(v.who) && !gaveUp[v.who] {
+			least = 1
 		}
-		if n := confirmed[v.who]; n > 1+moreConfirmed[v.who] {
+		if n := mailed[v.who]; n < least || n > 1+more[v.who] {
+			x.t.Errorf("ACT-AC50 %s has %d emails with the freebie, want one, or %d at most as one was cut off", v.who, n, 1+more[v.who])
+		}
+		if n := confirmed[v.who]; n < least || n > 1+moreConfirmed[v.who] {
 			x.t.Errorf("ACT-AC50 %s has %d confirmations of the waitlist, want one, or %d at most as one was cut off", v.who, n, 1+moreConfirmed[v.who])
+		}
+		want := map[bool]string{false: "0", true: "1"}[wrote[v.who]]
+		if on := x.rows(x.t, "SELECT count(*) FROM waitlist_entries WHERE email = '"+v.who+"'")[0]; on != want {
+			x.t.Errorf("ACT-AC50 %s is on the waitlist %s times, want %s", v.who, on, want)
 		}
 		if v.page == "" {
 			continue
 		}
 		page := (&session{x.owner.site, http.DefaultClient}).page(x.t, v.page)
 		_, words := readHTML(page)
-		if says := strings.Contains(words, alsoSent); says && mailed[v.who]+perhaps[v.who] == 0 {
+		if says := strings.Contains(words, alsoSent); says && mailed[v.who] == 0 {
 			x.t.Errorf("ACT-AC50 the page of %s speaks of an email, and none went", v.who)
 		}
 	}
@@ -479,12 +524,5 @@ func (x *stopping) isAllDone() {
 	}
 }
 
-// wrote says whether the person of a visit has another message that was let in.
-func (x *stopping) wrote(v *aVisit) bool {
-	for _, other := range x.visits {
-		if other != v && other.who == v.who {
-			return true
-		}
-	}
-	return false
-}
+// isNobody says whether the mail server knows nobody of this address (newBeyond).
+func isNobody(address string) bool { return strings.HasPrefix(address, "nobody") }
