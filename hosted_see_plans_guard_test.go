@@ -56,7 +56,7 @@ var namesNoWay = map[string]string{
 	"internal/hosted/failed_pages.go noCardAny":           "of the card that pays for a plan, and no limit",
 	"internal/service/organizations.go HasFreeOne":        "what an error in the log is about",
 	"internal/service/notice_addresses.go ErrNoMoreLinks": "of an address that has got too many links, which no plan changes",
-	"internal/handler/owed.go OutOfDay":                    "of an address that has had its emails of the day, which no plan changes",
+	"internal/handler/owed.go OutOfDay":                   "of an address that has had its emails of the day, which no plan changes",
 }
 
 // TestEveryPlaceThatNamesALimitSaysWhatToDo: each function and value whose words name a limit is
