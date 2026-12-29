@@ -514,24 +514,32 @@ func (c *crowd) besideARound(t *testing.T, other *crowd) {
 }
 
 // noLonger fails when visitors waited clearly longer than those of the same moment who had
-// nothing else beside them. There are two kinds of them: whoever finds the organization open is
-// answered at once, and whoever does not waits, up to seconds, until another is closed for it.
-// So the middle one of all says nothing, as where about half find theirs open it is chance of
-// which kind it is. The quickest tenth is of the first kind alone and shows what holds up
-// everybody a little. The mean and the 95 of 100 show what holds up the others; as each comes
-// again once answered, the mean also says how many are served in a time.
+// nothing else beside them.
+//
+// About half of them find the organization open, with a round and without. The others wait until
+// another is closed for it. Without a round one is closed after the other, so nearly everybody
+// stands in that line, and the few who are in are answered at once. A round opens organizations
+// beside the usual number, and then many are closed together: more visitors are in at a time, and
+// more are answered. So the slower part of them waits less than without a round, and the quicker
+// half longer, by some tenths of a second in the middle: mostly those who write, for the turn to
+// write to the main database. That is so too with a round that only opens each and writes nothing.
+//
+// So the middle one is no measure of what a round holds up. The quickest tenth shows what holds
+// up everybody. The mean says how many are answered in a time, as each comes again at once: it
+// may not be twice as long, only that little longer. The 95 of 100 show who waits long.
 func noLonger(t *testing.T, waits, than []time.Duration) {
 	t.Helper()
 	const more = 250 * time.Millisecond
-	clearly := func(what string, here, there time.Duration) {
+	clearly := func(what string, here, there, most time.Duration) {
 		t.Helper()
-		if here > 2*there+more {
-			t.Errorf("ORG-AC30 beside a round %s %v, and without one %v", what, here, there)
+		if here > most {
+			t.Errorf("ORG-AC30 beside a round %s %v, and without one %v: want at most %v", what, here, there, most)
 		}
 	}
-	clearly("the quickest tenth of the visitors was answered within", longestOf(waits, 10), longestOf(than, 10))
-	clearly("a visitor waited in the mean", mean(waits), mean(than))
-	clearly("95 of 100 visitors were answered within", longestOf(waits, 95), longestOf(than, 95))
+	tenth, middling, late := longestOf(than, 10), mean(than), longestOf(than, 95)
+	clearly("the quickest tenth of the visitors was answered within", longestOf(waits, 10), tenth, 2*tenth+more)
+	clearly("a visitor waited in the mean", mean(waits), middling, middling+more)
+	clearly("95 of 100 visitors were answered within", longestOf(waits, 95), late, 2*late+more)
 }
 
 // TestARoundWhileVisitorsWriteOnASlowDisk and the slow one: closing a database is what takes
