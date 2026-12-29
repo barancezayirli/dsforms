@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/broadcaster"
@@ -126,6 +128,13 @@ type Background struct {
 	// leaving has the forms of deleted accounts seen to one account at a time (Left).
 	leaving chan struct{}
 
+	// turnedAway are the organizations whose list was left for a later look, under mu: it is
+	// their turn that is looked for as soon as the place for what goes on long is free.
+	turnedAway map[string]bool
+	// freedSoFar counts how often the place came free, or its turn became another's: a list
+	// that was turned away while it was being tried missed that, and is tried again.
+	freedSoFar atomic.Int64
+
 	// limitMail has one sending of the emails of limits wait for its turn for each
 	// organization.
 	limitMail underway.Latest[struct{}]
@@ -216,7 +225,7 @@ func NewBackground(o BackgroundOptions) *Background {
 	}
 	b := &Background{now: func() time.Time { return o.Now().UTC() }, turns: broadcaster.NewTurns(o.AtOnce),
 		leaving: make(chan struct{}, 1), told: make(chan struct{}, 1),
-		freed: make(chan struct{}, 1), senders: map[string]*broadcaster.Worker{}, sending: map[string]bool{}, failed: map[string]string{},
+		freed: make(chan struct{}, 1), senders: map[string]*broadcaster.Worker{}, turnedAway: map[string]bool{}, sending: map[string]bool{}, failed: map[string]string{},
 		looking: map[string]bool{}, stepping: map[string]bool{}, deleting: map[string]bool{}, notes: map[string]*dueNote{}, stepNotes: map[string]*dueNote{}, awaited: map[string]chan struct{}{},
 		notices:       broadcaster.NewTurns(min(o.AtOnce, max(1, o.Orgs.Limit()/2))),
 		slow:          map[string]bool{},
@@ -224,6 +233,11 @@ func NewBackground(o BackgroundOptions) *Background {
 		welcomes:      ratelimit.NewDaily(welcomesToOne, o.Now, o.Work),
 		welcomesOfOne: ratelimit.NewDaily(welcomesOfOne, o.Now, o.Work),
 		counting:      broadcaster.NewTurns(o.Orgs.Limit() / 2)}
+	// A list that stands aside is come to as soon as the place is free.
+	o.Orgs.WhenPlaceToStayIsFree(func() {
+		b.freedSoFar.Add(1)
+		o.Work.Go("", func() { b.sendTurnedAway(context.Background()) })
+	})
 	b.till.turn, b.till.news, b.till.warning = make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
 	b.till.nobody = make(chan struct{}, 1)
 	b.till.looks, b.till.lostSince = map[string]*orgTurn{}, map[string]time.Time{}
@@ -875,10 +889,10 @@ func (b *Background) slowSteps(ctx context.Context, id string, failed bool) erro
 	}()
 	var broken error
 	// They go on long, so of the places of the work behind they have one between them, with
-	// whatever else stays (orgs.UseToStay): where it is another's, they wait for a later round.
+	// whatever else stays (orgs.UseToStay): where it is another's, they wait in the line for their turn.
 	open := func(ctx context.Context, id string, do func(*orgs.Org) error) error {
 		return b.o.Orgs.UseToStay(ctx, id, func(o *orgs.Org) error {
-			if !o.Stays() {
+			if !o.WaitToStay(ctx) {
 				return nil
 			}
 			return do(o)
@@ -1372,44 +1386,118 @@ func (b *Background) SendMail(ctx context.Context) {
 	defer done()
 	ctx = untilStop{ctx, b.o.Work}
 	b.stepsToDo(ctx)
+	b.sendDue(ctx, func(string) bool { return true })
+}
+
+// sendTurnedAway is SendMail for the lists that were left for a later look, and no other: one
+// whose sender had its chance and did nothing with it waits for SendMail.
+func (b *Background) sendTurnedAway(ctx context.Context) {
+	done, ok := b.o.Work.Round("")
+	if !ok {
+		return
+	}
+	defer done()
+	b.mu.Lock()
+	of := maps.Clone(b.turnedAway)
+	b.mu.Unlock()
+	if len(of) > 0 {
+		b.sendDue(untilStop{ctx, b.o.Work}, func(id string) bool { return of[id] })
+	}
+}
+
+// later keeps that the list of an organization was left for a later look.
+func (b *Background) later(organization string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.turnedAway[organization] = true
+	delete(b.sending, organization)
+}
+
+// noLongerDue takes out of the line for a place those that were turned away and have no
+// email to send by now.
+func (b *Background) noLongerDue(due []service.DueMail) {
+	is := map[string]bool{}
+	for _, note := range due {
+		is[note.Organization] = true
+	}
+	b.mu.Lock()
+	var gone []string
+	for id := range b.turnedAway {
+		if !is[id] {
+			gone = append(gone, id)
+			delete(b.turnedAway, id)
+		}
+	}
+	b.mu.Unlock()
+	for _, id := range gone {
+		b.o.Orgs.LeaveLine(id)
+	}
+}
+
+func (b *Background) sendDue(ctx context.Context, of func(string) bool) {
 	due, err := b.o.Main.MailToSend()
 	if err != nil {
 		log.Printf("emails that are due: %v", err)
 		return
 	}
+	b.noLongerDue(due)
 	for _, note := range due {
 		id := note.Organization
 		if ctx.Err() != nil {
 			return
 		}
+		if !of(id) {
+			continue
+		}
 		// One that may not send now is not opened: it would keep others from their place.
 		room, err := roomOf(b.o.Main, id, plan.Emails)
 		b.say("may an email go out", id, err)
 		if err != nil || room.Full() {
+			b.o.Orgs.LeaveLine(id) // it will not ask for the place
 			continue
 		}
-		b.mu.Lock()
-		has, full := b.sending[id], len(b.sending) >= b.mostSending()
-		if !has && !full {
-			b.sending[id] = true
-		}
-		b.mu.Unlock()
-		if full {
-			return // the next is opened when one of these has sent all it has
-		}
-		if has {
-			continue
-		}
-		err = b.o.Orgs.UseToStay(ctx, id, func(o *orgs.Org) error {
-			b.haveLook(o)
-			return nil
-		})
-		b.say("emails that are due", id, err)
-		if err != nil {
+		// A place that came free while the list was being tried was not said to it: then it
+		// is tried once more.
+		for again := true; again; {
+			freed := b.freedSoFar.Load()
 			b.mu.Lock()
-			delete(b.sending, id)
+			has, full := b.sending[id], len(b.sending) >= b.mostSending()
+			if !has && !full {
+				b.sending[id] = true
+				delete(b.turnedAway, id)
+			}
+			b.mu.Unlock()
+			if full {
+				return // the next is opened when one of these has sent all it has
+			}
+			if has {
+				break
+			}
+			b.try(ctx, id)
+			b.mu.Lock()
+			again = b.turnedAway[id] && b.freedSoFar.Load() != freed
 			b.mu.Unlock()
 		}
+	}
+}
+
+// try has the sender of an organization look. It waits for no place: the round has
+// everybody's due steps to come back to, and a list that finds none has its turn kept for a
+// later look.
+func (b *Background) try(ctx context.Context, id string) {
+	err := b.o.Orgs.TryToStay(ctx, id, func(o *orgs.Org) error {
+		b.haveLook(o)
+		return nil
+	})
+	if errors.Is(err, orgs.ErrNoPlace) {
+		b.later(id)
+		return
+	}
+	b.say("emails that are due", id, err)
+	if err != nil {
+		b.mu.Lock()
+		delete(b.sending, id)
+		b.mu.Unlock()
 	}
 }
 
@@ -1527,10 +1615,18 @@ func (n noting) NextPendingDeliveries(limit int) ([]store.Delivery, error) {
 	// where it may not stay there is nothing to send, and the note stays for SendMail. Whoever
 	// waits for a place among those sending is not told: SendMail would come right back.
 	if !n.org.Stays() {
-		n.b.mu.Lock()
-		delete(n.b.sending, id)
-		n.b.mu.Unlock()
+		n.b.later(id)
 		return nil, nil
+	}
+	// In the one place of the work behind, a list has a piece and then lets whoever else
+	// wants the place have it. The note stays, and SendMail comes to it again.
+	one, aside := n.org.Piece()
+	if aside {
+		n.b.later(id)
+		return nil, nil
+	}
+	if one {
+		limit = 1
 	}
 	note, noted := n.b.readNote(id)
 	all, err := n.Store.NextPendingDeliveries(limit)
@@ -1546,6 +1642,7 @@ func (n noting) NextPendingDeliveries(limit int) ([]store.Delivery, error) {
 		n.b.mu.Unlock()
 	default:
 		n.b.nothingLeft(id, note, noted)
+		n.org.Leave()
 	}
 	return all, err
 }
@@ -1584,7 +1681,9 @@ func (b *Background) release(organization string) {
 	b.mu.Lock()
 	had := b.sending[organization]
 	delete(b.sending, organization)
+	delete(b.turnedAway, organization)
 	b.mu.Unlock()
+	b.o.Orgs.LeaveLine(organization)
 	if had {
 		select {
 		case b.freed <- struct{}{}:

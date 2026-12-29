@@ -298,6 +298,7 @@ CREATE TABLE IF NOT EXISTS deliveries (
 );
 CREATE INDEX IF NOT EXISTS idx_deliveries_status ON deliveries(status);
 CREATE INDEX IF NOT EXISTS idx_deliveries_broadcast_id ON deliveries(broadcast_id);
+CREATE INDEX IF NOT EXISTS idx_deliveries_next ON deliveries(status, attempts);
 
 CREATE TABLE IF NOT EXISTS tally (
     month    TEXT PRIMARY KEY,

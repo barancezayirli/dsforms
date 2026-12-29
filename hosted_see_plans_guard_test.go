@@ -167,7 +167,7 @@ var learnsOfALimit = map[string]string{
 	"internal/hosted/plan.go fill":               "how full a row of the page of the plan is, beside that page's own way to more",
 	"internal/hosted/extra.go usedEmails":        "how full the emails of the month are on the page of the plan, beside that page's own way to more",
 	"internal/hosted/plan_mail.go oneEmail":      "has the owners told by an email of limit_mail.go",
-	"internal/hosted/background.go SendMail":     "leaves out who may send none now",
+	"internal/hosted/background.go sendDue":      "leaves out who may send none now",
 	"internal/hosted/limit_mail.go noteMessages": "notes the emails of limit_mail.go",
 	"internal/hosted/limit_mail.go noteEmails":   "notes the emails of limit_mail.go",
 	"internal/hosted/limit_mail.go limitEmail":   "chooses between the emails that TestTheEmailsOfALimitLeadToThePlans reads",
