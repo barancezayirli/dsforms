@@ -752,7 +752,6 @@ func (w *twins) leaves(what string, out *outcome, aside *regexp.Regexp) {
 func withOpenCookies(a answer) answer {
 	a.header, a.cookies = a.header.Clone(), slices.Clone(a.cookies)
 	a.header.Del("Set-Cookie")
-	slices.Sort(a.header["Allow"]) // which the router takes from a map
 	for i, c := range a.cookies {
 		one := *c
 		if text, ok := flash.Unseal(strings.Repeat("a", 32), c.Value); ok {
