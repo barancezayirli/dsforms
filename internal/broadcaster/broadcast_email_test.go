@@ -114,7 +114,7 @@ func TestEachPersonReadsTheirOwnNameAndPlace(t *testing.T) {
 	}
 }
 
-// GRD-R21, GRD-AC38, GRD-D17, T10-N1, T10-S5
+// GRD-R21, GRD-AC38, GRD-D17, T10-N1, T10-S5, ACT-AC37
 func TestWhatAPersonTypedIsTextInABroadcast(t *testing.T) {
 	t.Parallel()
 	people := []struct {
@@ -124,11 +124,14 @@ func TestWhatAPersonTypedIsTextInABroadcast(t *testing.T) {
 		{joined{"plain@example.com", "Hannah"}, " Hannah"},
 		{joined{"none@example.com", ""}, ""},
 		{joined{"blank@example.com", "{{email}}"}, " {{email}}"},
-		{joined{"code@example.com", "<b>Hannah</b><img src=x>"}, " <b>Hannah</b><img src=x>"},
-		{joined{"lines@example.com", "Eve\r\nBcc: ada"}, " Eve Bcc: ada"},
-		{joined{"long@example.com", strings.Repeat("ğ", 101)}, " " + strings.Repeat("ğ", 100) + "…"},
+		{joined{"code@example.com", "<b>Hannah<img src=x>"}, " <b>Hannah<img src=x>"},
+		{joined{"long@example.com", strings.Repeat("ğ", 60)}, " " + strings.Repeat("ğ", 60)},
 		{joined{"encoded@example.com", "=?utf-8?q?x?="}, " =?utf-8?q?x?="}, // T10-4
-		// T10-N1: a name with a web address in it is left out
+		// ACT-AC37, design E31: one that says more than a name is left out whole
+		{joined{"closed@example.com", "<b>Hannah</b>"}, ""}, // the slash
+		{joined{"lines@example.com", "Eve\r\nBcc: ada"}, ""},
+		{joined{"longer@example.com", strings.Repeat("ğ", 61)}, ""},
+		// T10-N1: so is one with a web address in it
 		{joined{"link@example.com", `<a href="https://evil.example">x</a>`}, ""},
 		{joined{"address@example.com", "https://evil.example"}, ""},
 		{joined{"host@example.com", "Ada, claim it at evil.example"}, ""},
