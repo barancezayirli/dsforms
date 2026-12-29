@@ -186,6 +186,7 @@ func reading() map[string]dbfail.Method[*filled] {
 		"Leavers":             func(f *filled) error { return second(f.Leavers(f.id)) },
 		"AddressesOf":         func(f *filled) error { return second(f.AddressesOf(f.id, f.mia.ID)) },
 		"NoticeAddress":       func(f *filled) error { return second(f.NoticeAddress(f.id, "asked@x.example")) },
+		"NoticeAddresses":     func(f *filled) error { return second(f.NoticeAddresses(f.id, []string{"asked@x.example"})) },
 		"LookAtNoticeEnd":     func(f *filled) error { return second(f.LookAtNoticeEnd(f.endsNotice)) },
 		"LookAtNoticeLink":    func(f *filled) error { return second(f.LookAtNoticeLink(f.notice)) },
 		"LookAtInvite":        func(f *filled) error { return second(f.LookAtInvite(f.toShare)) },

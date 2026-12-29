@@ -5,6 +5,7 @@ import { expectFitForAFinger, expectNoSidewaysScroll, phone } from './support/ex
 import { choose, gives, type Row } from './support/made.ts';
 import { drawn, drawnFields, fillIn, isMissing, isNoAddress, isNoNumber, kept, labelled, press, readyForm, setUp, stillTyped, thanked, typed, typedAs } from './support/ready.ts';
 import { takeAway } from './support/pages.ts';
+import { hears } from './support/said.ts';
 import { signIn } from './support/signin.ts';
 import { openSite } from './support/site.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
@@ -131,16 +132,9 @@ test('ACT-AC31: "Sending…", a failure and the thank-you are read out', async (
   allowStatus(503);
   await signIn(page);
   const id = await readyForm(page);
+  const heard = await hears(page);
   await page.goto(`/f/${id}/form`);
-  // What a screen reader is told: words that come into a part of the page that is said to change, or that get the focus.
-  await page.evaluate(() => {
-    const told: string[] = ((window as unknown as { told: string[] }).told = []);
-    const tell = (el: Element | null | undefined) => el?.textContent && told.push(el.textContent.replace(/\s+/g, ' ').trim());
-    new MutationObserver((all) => all.forEach(({ target }) => tell((target instanceof Element ? target : target.parentElement)?.closest('[role=status], [role=alert], [aria-live]:not([aria-live=off])'))))
-      .observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
-    document.addEventListener('focusin', (e) => tell(e.target as Element));
-  });
-  const told = () => page.evaluate(() => (window as unknown as { told: string[] }).told.join(' | '));
+  const told = async () => (await heard()).map(({ words }) => words).join(' | ');
   await fillIn(page);
   let answer = () => {};
   const held = new Promise<void>((ready) => (answer = ready));

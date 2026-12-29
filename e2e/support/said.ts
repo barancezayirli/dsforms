@@ -1,5 +1,41 @@
 // What a page tells whoever hears it, and whoever does not see its colours; and what a password manager reads of it.
-import type { Locator } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+
+/** Words that whoever hears the page is told: by a part that is said to change, politely or at once, or as the focus comes there. */
+export interface Told { how: 'politely' | 'at once' | 'by the focus'; words: string }
+
+/**
+ * Notes from the next page on what a screen reader is told, in its order: words that are written into a part of the page
+ * that is said to change, the same ones once more too, or that show there now, and those that get the focus. What is
+ * written there in one go is told once.
+ */
+export async function hears(page: Page): Promise<() => Promise<Told[]>> {
+  await page.addInitScript(() => {
+    if (window !== window.top) return;
+    const told: { how: string; words: string }[] = ((window as unknown as { told: unknown[] }).told = []) as never;
+    const live = '[role=status], [role=alert], [aria-live]:not([aria-live=off])';
+    const words = (el: Element) => ((el as HTMLElement).innerText ?? '').replace(/\s+/g, ' ').trim();
+    const before = new WeakMap<Element, string>();
+    new MutationObserver((all) => {
+      const parts = new Map<Element, boolean>(); // and whether something was written there
+      for (const { target, type, addedNodes } of all) {
+        const part = (target instanceof Element ? target : target.parentElement)?.closest(live);
+        if (part) parts.set(part, parts.get(part) || type === 'characterData' || addedNodes.length > 0);
+      }
+      for (const [part, written] of parts) {
+        const now = words(part);
+        const how = part.matches('[role=alert], [aria-live=assertive]') ? 'at once' : 'politely';
+        if (now && (written || now !== before.get(part))) told.push({ how, words: now });
+        before.set(part, now);
+      }
+    }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
+    document.addEventListener('focusin', (e) => {
+      const now = words(e.target as Element);
+      if (now) told.push({ how: 'by the focus', words: now });
+    });
+  });
+  return () => page.evaluate(() => (window as unknown as { told: Told[] }).told);
+}
 
 /**
  * What a part of the page shows and does not tell a screen reader, or tells by a colour alone: an error at a field that

@@ -2,6 +2,7 @@ import type { Dialog, Page } from '@playwright/test';
 import { expectNoSidewaysScroll, phone, wide } from './support/expect.ts';
 import { choose, newForm, type Row } from './support/made.ts';
 import { button, field, fieldNames, main, says, standInOrder, tabsTo } from './support/parts.ts';
+import { hears } from './support/said.ts';
 import { seed } from './support/seed.ts';
 import { signIn } from './support/signin.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
@@ -94,12 +95,13 @@ test.describe('in an app of its own', () => {
     });
   }
 
+  const notTheirs = 'Name it "email" if it is the address to reply to. Only then can they get a freebie or join a waitlist.';
+
   test('ACT-AC23, Q1: while the fields are chosen, one that holds an address and is not named "email" says so at once, and stops when one is', async ({ page }) => {
-    const notTheirs = 'Name it "email" if it is the address to reply to. Only then can they get a freebie or join a waitlist.';
     const at = (n: number) => main(page).locator('.line').filter({ has: page.getByRole('textbox', { name: 'Field', exact: true }) }).nth(n);
     const kind = (n: number) => main(page).getByRole('combobox', { name: 'Kind' }).nth(n);
     const said = async (when: string, first: boolean) => {
-      await expect(main(page).getByText(notTheirs).filter({ visible: true }), when).toHaveCount(first ? 1 : 0);
+      await expect(main(page).locator('.line').getByText(notTheirs).filter({ visible: true }), when).toHaveCount(first ? 1 : 0);
       if (first) await expect(at(0), `${when}, at its field`).toContainText(notTheirs);
     };
     await signIn(page);
@@ -132,6 +134,50 @@ test.describe('in an app of its own', () => {
     await said('once it is saved', true);
     await kind(0).selectOption({ label: 'Text' });
     await said('a text again', false);
+  });
+
+  test('ACT-AC23, Q1: that an address is not named "email" is told politely, once each time it comes to show, and not on load', async ({ page }) => {
+    const heard = await hears(page);
+    const told = async () => (await heard()).filter(({ words }) => words.includes('Name it "email"'));
+    const once = { how: 'politely', words: notTheirs };
+    const kind = (n: number) => main(page).getByRole('combobox', { name: 'Kind' }).nth(n);
+    const shown = (n: number) => expect(main(page).locator('.line').getByText(notTheirs).filter({ visible: true })).toHaveCount(n);
+    // Letter by letter, as somebody types.
+    const types = async (n: number, name: string) => {
+      await fieldNames(page).nth(n).fill('');
+      await fieldNames(page).nth(n).pressSequentially(name);
+    };
+    await signIn(page);
+    const id = await newForm(page, { name: 'Contact' });
+    await choose(page, id, [['work', 'email', true], ['message', 'long', false]]);
+    await page.goto(`/admin/forms/${id}/fields`);
+    await shown(1);
+    await types(0, 'work address');
+    await types(1, 'what they want');
+    expect(await told(), 'it stood there as the page came').toEqual([]);
+
+    await kind(0).selectOption({ label: 'Text' });
+    await shown(0);
+    await kind(0).selectOption({ label: 'Email' });
+    await expect.poll(told, 'once it is an address').toEqual([once]);
+    await types(0, 'reply address');
+    await types(1, 'what they need');
+    await kind(1).selectOption({ label: 'Text' });
+    await shown(1);
+    await fieldNames(page).nth(0).fill('email');
+    await shown(0);
+    await fieldNames(page).nth(0).press('End');
+    await fieldNames(page).nth(0).pressSequentially('s of theirs'); // it shows from the first of these letters on
+    await shown(1);
+    // Were one of the letters before told late, it would stand here as well.
+    await expect.poll(told, 'once more as it comes back').toEqual([once, once]);
+
+    await fieldNames(page).nth(0).fill('email');
+    await kind(1).selectOption({ label: 'Email' });
+    await shown(0);
+    await fieldNames(page).nth(0).pressSequentially('s');
+    await shown(2);
+    await expect.poll(told, 'once for two that come together').toEqual([once, once, once]);
   });
 
   test('ACT-AC52: what was typed in a section is asked about before it is lost, and not once it is saved', async ({ page }) => {

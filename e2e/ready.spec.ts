@@ -358,6 +358,57 @@ test.describe('ACT-AC28: what passes between the frame and the site', () => {
     expect([page.url(), await page.title()], 'where the site is after that').toEqual([`${site.url}/`, 'shop']);
   });
 
+  test('S1: the preview in the settings is made as high as its frame says, and nothing that it says leads the settings away', async ({ page, ownApp, siteOf }) => {
+    await listens(page);
+    await signIn(page);
+    const site = await siteOf({ '/taken': '<p>taken</p>' });
+    const id = await readyForm(page);
+    const at = `${ownApp.url}/admin/forms/${id}/ready`;
+    await page.goto(at);
+    await fits(page, 'as it comes');
+    const left: string[] = [];
+    page.on('request', (r) => r.isNavigationRequest() && r.frame() === page.mainFrame() && left.push(r.url()));
+    const frame = page.frames().find((f) => f.url().includes(`/f/${id}/form`))!;
+    const real = (await came(page, ownApp)).map((m) => m.data);
+    expect(real.length, 'it says its height').toBeGreaterThan(0);
+
+    await sends(page, frame, [`${site.url}/taken`, `${ownApp.url}/admin/forms`, '/admin/forms', 'javascript:document.title="taken"'].flatMap((to) => [
+      { formward: 'next', to }, { formward: 'next', to, height: 700 },
+    ]));
+    await sends(page, frame, real.map((data) => like(data, (v) => (typeof v === 'number' ? 777 : v))));
+    expect(await height(page), 'it is still heard').toBe(777);
+    await sends(page, frame, real.flatMap((data) => [1_000_000_000, -5, 0.5, null, '900px'].map((n) => like(data, (v) => (typeof v === 'number' ? n : v)))));
+    expect(await height(page), 'after heights that are none').toBe(777);
+    expect([left, page.url()], 'where the settings are').toEqual([[], at]);
+  });
+
+  // The policy of the settings lets no page of another origin into the frame. Without it, what is left is who is heard.
+  test.describe('without the policy of the page', () => {
+    test.use({ bypassCSP: true });
+    test('S1: of a page of somebody else in the frame of the preview nothing is heard, nor of any other window', async ({ page, ownApp, siteOf }) => {
+      await signIn(page);
+      const site = await siteOf({ '/other': '<p>something else</p>', '/taken': '<p>taken</p>' });
+      const id = await readyForm(page);
+      const at = `${ownApp.url}/admin/forms/${id}/ready`;
+      await page.goto(at);
+      await fits(page, 'as it comes');
+      const now = await height(page);
+      const forged = [{ formward: 'height', height: 999 }, { formward: 'next', to: `${site.url}/taken` }];
+      const nothing = async (who: string) => expect([await height(page), page.url()], `after what ${who} sent`).toEqual([now, at]);
+      await sends(page, page.mainFrame(), forged);
+      await nothing('the settings themselves');
+      await page.evaluate((src) => document.body.append(Object.assign(document.createElement('iframe'), { src })), `${ownApp.url}/f/${id}/form`);
+      await expect.poll(() => page.frames().filter((f) => f.url().includes(`/f/${id}/form`)).length).toBe(2);
+      await expect(press(formIn(page, 1))).toBeVisible();
+      await sends(page, page.frames().filter((f) => f.url().includes(`/f/${id}/form`))[1]!, forged);
+      await nothing('the same form in another frame');
+      await frames(page).first().evaluate((el: HTMLIFrameElement, src) => { el.src = src; }, `${site.url}/other`);
+      await expect(formIn(page).getByText('something else')).toBeVisible();
+      await sends(page, page.frames().find((f) => f.url().endsWith('/other'))!, forged);
+      await nothing('a page of somebody else in its frame');
+    });
+  });
+
   test('the frame obeys no message at all', async ({ page, ownApp, siteOf }) => {
     await listens(page);
     await signIn(page);
