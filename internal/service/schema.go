@@ -129,6 +129,8 @@ CREATE TABLE IF NOT EXISTS notice_addresses (
     until           DATETIME,
     sent_hash       TEXT,
     said_yes        DATETIME,
+    said_no         DATETIME,
+    end_key         TEXT,
     PRIMARY KEY (organization_id, email)
 );
 CREATE INDEX IF NOT EXISTS idx_notice_addresses_link ON notice_addresses(link_hash);
@@ -479,6 +481,8 @@ var indexes = []string{
 	"CREATE UNIQUE INDEX idx_plans_product ON plans(product) WHERE product <> ''",
 	"CREATE UNIQUE INDEX idx_extras_product ON extras(product) WHERE product <> ''",
 	"CREATE UNIQUE INDEX idx_exports_making ON exports(organization_id) WHERE state = 'making'",
+	// The key of the link that ends the emails of an address is that address's alone.
+	"CREATE UNIQUE INDEX idx_notice_addresses_end ON notice_addresses(end_key) WHERE end_key IS NOT NULL",
 }
 
 // triggers are the rules. A start makes anew each that a database has with another text, so
@@ -540,8 +544,12 @@ BEGIN
     INSERT OR IGNORE INTO former_emails (organization_id, user_id, email)
         SELECT OLD.organization_id, id, username FROM users WHERE id = OLD.user_id
         AND EXISTS (SELECT 1 FROM organizations WHERE id = OLD.organization_id);
-    -- A yes that one of their addresses said here ends with them.
-    DELETE FROM notice_addresses WHERE organization_id = OLD.organization_id AND email IN
+    -- A yes that one of their addresses said here ends with them, and so does a link that
+    -- asks for one. A no stays: it is the address's own.
+    DELETE FROM notice_addresses WHERE organization_id = OLD.organization_id AND said_no IS NULL AND email IN
+        (SELECT email FROM former_emails WHERE organization_id = OLD.organization_id AND user_id = OLD.user_id);
+    UPDATE notice_addresses SET link_hash = NULL, until = NULL, sent_hash = NULL
+        WHERE organization_id = OLD.organization_id AND email IN
         (SELECT email FROM former_emails WHERE organization_id = OLD.organization_id AND user_id = OLD.user_id);
     INSERT OR IGNORE INTO leavers (organization_id, email)
         SELECT organization_id, email FROM former_emails
@@ -650,6 +658,8 @@ func migrate(tx *sql.Tx) error {
 		"ALTER TABLE exceptions ADD COLUMN twenty INTEGER",
 		"ALTER TABLE exceptions ADD COLUMN freebie INTEGER",
 		"ALTER TABLE exceptions ADD COLUMN own_name INTEGER",
+		"ALTER TABLE notice_addresses ADD COLUMN said_no DATETIME",
+		"ALTER TABLE notice_addresses ADD COLUMN end_key TEXT",
 	}, nil); err != nil {
 		return err
 	}
