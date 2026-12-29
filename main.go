@@ -308,6 +308,7 @@ func startWorker(cfg config.Config, s broadcaster.Store, work *underway.Work, ma
 // marks them failed.
 func newWorker(cfg config.Config, s broadcaster.Store, work *underway.Work, mailer *mail.Mailer) *broadcaster.Worker {
 	worker := &broadcaster.Worker{
+		Site:        cfg.BaseURL,
 		Store:       s,
 		Work:        work,
 		BatchSize:   50,

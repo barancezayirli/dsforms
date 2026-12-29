@@ -100,8 +100,9 @@ first.
 
 - **Every task:** failing tests first, the build, one review, the tests of what
   changed, and the browser tests of a changed page.
-- **Every merge into the phase's branch:** the full suite, once, on GitHub.
-- **Every phase:** the gap analysis, one full review, every test with `-race`,
+- **Every push of the phase's branch:** the full suite without the long tests, once,
+  on GitHub, for all tasks that were merged since the last one.
+- **Every phase:** the long tests, the gap analysis, one full review, every test with `-race`,
   the browser tests in Chromium, the QA round, the report.
 - **Before the release:** six reviews and a security review, three browsers,
   coverage minimums (90% for sensitive packages, 80% elsewhere), and an upgrade
@@ -218,7 +219,7 @@ Nothing else crosses that edge, and `mcpserver` imports no handler.
 
 Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 
-- `handler` → access, auth, backup, dbconn, fields, flash, letter, logline, mcpserver, oauth, plan, ratelimit, redact, roles, screen, sender, sheet, sqlfile, steps, store, underway, urlsafe
+- `handler` → access, auth, backup, dbconn, fields, flash, letter, logline, mcpserver, oauth, plan, ratelimit, redact, roles, safe, screen, sender, sheet, sqlfile, steps, store, underway, urlsafe
 - `cli` → access, backup, config, mcpserver, orgs, pay, plan, sender, service, sqlfile, store, stripepay, underway
 - `orgs` (opens, keeps and closes the databases of organizations; no page, no HTTP) → store, underway, urlsafe
 - `takeout` (the file with everything of an organization) → fields, screen, service, sheet, store
@@ -232,7 +233,7 @@ Verified with `go list -f '{{join .Imports "\n"}}'`, not from memory:
 - `store` → access, dbconn, fields, logline, plan, screen, sender, sqlfile · `access` → dbconn, sender, underway · `dbconn` → sqlfile
 - `fields` (what a form accepts, judged from values alone) → sender
 - `screen` → sender · `config` → screen, sender, sqlfile, urlsafe · `broadcaster` → letter, store, underway
-- `mcpserver` → access, plan, redact, roles, screen, store
+- `mcpserver` → access, plan, redact, roles, screen, steps, store
 - `auth` → access, store · `webhook` → reach, sender, steps, store · `mail` → letter, sender, steps, store · `ratelimit` → underway · `underway` → safe, sender
 - `backup` → dbconn, sqlfile
 - `letter` → sender
@@ -681,7 +682,7 @@ one gives the "Something went wrong" page. Icons come from the `{{template "icon
 
 **Shared parts.** A screen is built from the parts in `templates/parts.html`
 (`page-head`, `notice`, `empty`, `field`, `person`, `number`, `code`, `pager`,
-`message-fields`, `reasons`, `field-tick`, `plan-has`, `extra-rows`, `question`, `styles`, `bare-start`/`bare-end`; `dict` passes them their values), the part
+`message-fields`, `reasons`, `field-tick`, `plan-has`, `extra-rows`, `stops`, `question`, `styles`, `bare-start`/`bare-end`; `dict` passes them their values), the part
 classes (`card`, `list`, `btn`, `tag`, `message`, `side-panel`, `bar`, `tabs`, `when`,
 `lines`)
 and the layout classes `stack`, `cluster` and `split`. When two things could be

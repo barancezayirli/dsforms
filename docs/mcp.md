@@ -172,6 +172,10 @@ again before it touches the database.
 | `write` | `mark_read`, `mark_all_read`, `mark_spam`, `add_block_rule` |
 | `delete` | `delete_submission`, `delete_quarantined`, `empty_quarantine` |
 
+`get_submission` also says what happened next: for each step, its kind, its result
+(`done`, `failed`, `waits` or `left_out`), when, and why it was not done. It never
+says where a step goes.
+
 `delete` is separate from `write` on purpose: it is the one class of action
 nothing can undo, and a token that files spam should not also be able to erase
 the evidence. Give a client `read` unless it needs more.

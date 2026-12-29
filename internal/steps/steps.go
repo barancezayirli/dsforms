@@ -40,6 +40,13 @@ type Outcome struct {
 	After  func() // called once what came of it is written down
 }
 
+// The sentences that a try is noted with and that Reason says in other words, or not at all.
+const (
+	SaidSent        = "Sent"
+	SaidSentOn      = "Sent. The address passed it on, so it may not have been taken"
+	SaidMailRefused = "The mail server refused it"
+)
+
 // Result is what came of something that was handed over, by what the send said: nil is that it
 // was taken, an error with Unconfirmed that it may have been, and a mail server's answer from
 // 500 on that no try will change it.
@@ -48,11 +55,11 @@ func Result(err error) Outcome {
 	var answer *textproto.Error
 	switch {
 	case err == nil:
-		return Outcome{Is: Done, Said: "Sent"}
+		return Outcome{Is: Done, Said: SaidSent}
 	case errors.As(err, &unsure):
 		return Outcome{Is: Done, Said: "Handed over, but not confirmed", Unsure: true, Err: err}
 	case errors.As(err, &answer) && answer.Code >= 500:
-		return Outcome{Is: Refused, Said: "The mail server refused it", Err: err}
+		return Outcome{Is: Refused, Said: SaidMailRefused, Err: err}
 	}
 	return Outcome{Is: Failed, Said: "It was not taken", Err: err}
 }
@@ -100,6 +107,10 @@ const (
 // after is how long after a failed try the next one is, by the number that failed. With
 // store.RunTries there is none.
 var after = [store.RunTries - 1]time.Duration{time.Minute, 10 * time.Minute, time.Hour, 6 * time.Hour}
+
+// After is how long after a failed try the next one is, by the number that failed, which is
+// one at least and fewer than store.RunTries.
+func After(failed int) time.Duration { return after[failed-1] }
 
 // Runner does the runs of one data file.
 type Runner struct {
@@ -610,28 +621,12 @@ func (r *Runner) write(run store.Run, form string, out Outcome, by from, noted N
 	}
 }
 
-// keep writes down what came of a claimed run, and tries again while the claim on it lasts,
-// as another may have the turn to write for long: a run that says nothing is done again. Of
-// what was done that would be twice, so it is written however the write fails. Anything else
-// is tried again only where it failed after a wait, as a write does that did not get its
-// turn: what fails at once is not mended by asking. The waits grow. It gives up at the end of a stop,
+// keep writes down what came of a claimed run (Keep). It gives up at the end of a stop,
 // which leaves the claim, and where no more is to be done of the data.
 func (r *Runner) keep(run store.Run, done bool, write func() error) {
-	began := time.Now()
-	err := write()
-	r.note(run, err)
-	for wait := time.Second; err != nil && (done || time.Since(began) >= aTurn); wait = min(2*wait, longestWait) {
-		if !r.now().Add(wait).Before(run.ClaimedUntil) || r.Halted != nil && r.Halted() {
-			return
-		}
-		select {
-		case <-time.After(wait):
-		case <-r.until().Done():
-			return
-		}
-		began = time.Now()
-		err = write()
-	}
+	c := Claim{Until: run.ClaimedUntil, Now: r.now, Halted: r.Halted, End: r.until().Done(),
+		Failed: func(err error) { r.note(run, err) }}
+	_ = c.Keep(done, write) // the first failure is noted, and the claim sees to the rest
 }
 
 func (r *Runner) later(at time.Time) {
@@ -641,9 +636,7 @@ func (r *Runner) later(at time.Time) {
 }
 
 func (r *Runner) note(run store.Run, err error) {
-	if err != nil {
-		r.trouble(fmt.Errorf("note what was told: the %s of submission %s: %w", kindOf(run.Kind), run.SubmissionID, err))
-	}
+	r.trouble(fmt.Errorf("note what was told: the %s of submission %s: %w", kindOf(run.Kind), run.SubmissionID, err))
 }
 
 func (r *Runner) trouble(err error) {

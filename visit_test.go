@@ -305,7 +305,7 @@ func askForAccess(t *testing.T, v *visitor) string {
 }
 
 // later is what no page may show yet (GRD-R15).
-var later = regexp.MustCompile(`(?i)\b(?:tags?|what happened next|plans?|organi[sz]ations?|agent skills?|forgot your password|create an account|made with)\b`)
+var later = regexp.MustCompile(`(?i)\b(?:tags?|plans?|organi[sz]ations?|agent skills?|forgot your password|create an account|made with)\b`)
 
 // menuPlaces are the places of the menu, in its order (GRD-AC39).
 var menuPlaces = []string{"Home /admin", "Forms /admin/forms", "Waitlists /admin/waitlists", "Quarantine /admin/quarantine",
@@ -620,6 +620,12 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 	held := find("/admin/quarantine", `/admin/quarantine\?sel=`+id)
 	list := find("/admin/waitlists", `/admin/waitlists/`+id)
 	email := find(list+"/broadcast", list+`/broadcasts/`+id)
+	onList := strings.TrimPrefix(list, "/admin/waitlists/")
+	people, err := s.ListEntries(onList)
+	if err != nil || len(people) == 0 {
+		t.Fatalf("on the waitlist are %d people, %v", len(people), err)
+	}
+	leaves := leaveLink(t, s, onList, people[0].Email)
 
 	// The pages that only the hosted service has are asked of one, by somebody there.
 	// One of them has a Stripe, as the pages of paying need.
@@ -690,6 +696,7 @@ func TestEveryPageThatBreaksSaysSomethingWentWrong(t *testing.T) {
 		"success.html":           {page("/success")},
 		"public_form.html":       {page("/f/" + strings.TrimPrefix(form, "/admin/forms/") + "/form"), page("/f/gone/form")},
 		"form_gone.html":         {sent("/f/gone", url.Values{"message": {"hello"}}), sent("/w/gone", url.Values{"email": {"ada@example.com"}})},
+		"leave.html":             {page(leaves)},
 		"signup.html":            {page(service + "/signup")},
 		"forgot.html":            {page(service + "/forgot")},
 		"reset.html":             {page(service + reset)},

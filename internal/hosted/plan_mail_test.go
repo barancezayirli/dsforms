@@ -99,6 +99,9 @@ func (r *running) meetsWith(n int, path string, form url.Values, by func(*orgs.O
 			Screener: screen.New(100), BaseURL: "https://forms.example"}).Handle)
 		all.Post("/w/{waitlistID}", (&handler.WaitlistSubmitHandler{Store: data, Mailer: mail, Work: o.Work, Limits: limits, BaseURL: "https://forms.example"}).Handle)
 		all.Post("/picked", held.Picked)
+		read := &handler.AdminHandler{Store: data, Runner: handler.NewRunner(mail, chats{r.outside}, data, limits, o.Work, true)}
+		read.Limits, read.Hosted = limits, true
+		all.Post("/admin/forms/{formID}/submissions/{subID}/runs/{runID}/again", read.TryAgain)
 		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		w := httptest.NewRecorder()

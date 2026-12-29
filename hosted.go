@@ -386,7 +386,7 @@ func newDoor(d hostedDeps) *door {
 	h.behind = ofservice.NewBackground(ofservice.BackgroundOptions{Main: d.main, Orgs: h.orgs, Work: d.work, Now: d.now,
 		// As long as a night may take: the others of the night are done long before.
 		ComparingFor: time.Hour,
-		Webhook:      h.webhook, Accounts: h.accounts, Exports: h.exports, Till: d.till, Until: d.sending,
+		Webhook:      h.webhook, Accounts: h.accounts, Site: d.cfg.BaseURL, Exports: h.exports, Till: d.till, Until: d.sending,
 		// Who left is off the forms at once, and at night where that failed or was cut off.
 		Nightly: []ofservice.Nightly{{Name: "who left", Do: func(_ context.Context, o *orgs.Org) error {
 			return ofservice.SettleLeavers(d.main, o.ID, o.Store)
@@ -403,7 +403,7 @@ func newDoor(d hostedDeps) *door {
 	var success handler.AdminHandler
 	success.Base = base
 	mountVisitors(r, h.visitors, posted{do: h.visitor("formID", false)}, posted{do: h.visitor("waitlistID", true)},
-		staticHandler(true), success)
+		h.leaving(&handler.LeaveHandler{Pages: h.visitors}), staticHandler(true), success)
 	accounts.Routes(r, handler.ReadableForm(d.templates, base.AssetVer, root, readsItsOwnBody(root)))
 	if d.till != nil {
 		handler.Open(r, "Stripe, which proves each of its news").Post("/stripe/news", h.stripeTells) // written out: the browser tests read the addresses
@@ -471,7 +471,12 @@ func (h *hosting) ready(o *orgs.Org) error {
 				again: page.InviteAgain, takeBack: page.InviteBack, plan: page.Plan,
 				data: page.Data, prepare: page.Prepare, file: page.File, question: page.Question, delete: page.Delete}
 		},
-		limits:   h.behind.Limits(o),
+		limits:  h.behind.Limits(o),
+		unknown: h.unknown,
+		from: func() (string, error) {
+			of, err := h.main.Organization(o.ID)
+			return of.Name, err
+		},
 		consents: h.accounts.Consents(h.behind, o.ID),
 		mayTest: func() string {
 			if h.tests.Allow(o.ID) {
@@ -585,22 +590,35 @@ func (h *hosting) stripeTells(w http.ResponseWriter, r *http.Request) {
 
 // visitor hands a post to the organization whose form or waitlist it is for.
 func (h *hosting) visitor(param string, waitlist bool) http.HandlerFunc {
+	return h.whose(param,
+		func(w http.ResponseWriter, r *http.Request) { h.visitors.Gone(w, r, waitlist) },
+		func(w http.ResponseWriter, r *http.Request) { h.visitors.Unavailable(w, r, waitlist) },
+		func(w http.ResponseWriter, r *http.Request) { h.visitors.TooManyPosts(w, r, waitlist) })
+}
+
+// leaving is visitor for the link to leave a waitlist, answered as its own handler answers.
+func (h *hosting) leaving(page *handler.LeaveHandler) http.HandlerFunc {
+	return h.whose("waitlistID", page.Nobody, page.Unavailable, page.TooMany)
+}
+
+// whose hands what a visitor asks on to the organization that the address in param is of.
+func (h *hosting) whose(param string, gone, unavailable, tooMany http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := h.main.OrganizationAt(chi.URLParam(r, param))
 		switch {
 		case errors.Is(err, service.ErrNotFound):
 			if !h.unknown.Allow(handler.CountedAs(r)) {
-				h.visitors.TooManyPosts(w, r, waitlist)
+				tooMany(w, r)
 				return
 			}
-			h.visitors.Gone(w, r, waitlist)
+			gone(w, r)
 		case err != nil:
 			log.Printf("front door: %v", err)
-			h.visitors.Unavailable(w, r, waitlist)
+			unavailable(w, r)
 		default:
 			done, ok := h.unfinished.Take(handler.CountedAs(r))
 			if !ok {
-				h.visitors.TooManyPosts(w, r, waitlist)
+				tooMany(w, r)
 				return
 			}
 			body := follow(r)
@@ -611,7 +629,7 @@ func (h *hosting) visitor(param string, waitlist bool) http.HandlerFunc {
 			} else {
 				defer done() // it is unfinished until the organization has read it
 			}
-			h.serve(w, r, id, body, func() { h.visitors.Gone(w, r, waitlist) }, func() { h.visitors.Unavailable(w, r, waitlist) })
+			h.serve(w, r, id, body, func() { gone(w, r) }, func() { unavailable(w, r) })
 		}
 	}
 }

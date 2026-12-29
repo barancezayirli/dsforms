@@ -43,7 +43,7 @@ var beforeLimits = map[string]int{
 	"/admin/waitlists":                          4,
 	"/admin/waitlists/new":                      3,
 	"/admin/waitlists/{id}":                     7,
-	"/admin/waitlists/{id}/broadcast":           6,
+	"/admin/waitlists/{id}/broadcast":           7, // one more since: how many left the list (ACT-AC42)
 	"/admin/waitlists/{id}/edit":                6,
 	"/admin/waitlists/{id}/export":              4,
 	"/admin?range":                              9,

@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { Page } from '@playwright/test';
 import type { App } from './app.ts';
 import { everywhere, type Full } from './full.ts';
+import { fiveSteps, happened, saysAllFive } from './happened.ts';
 import { choose, write, type Row } from './made.ts';
 import { drawn, drawnFields, fillIn, isMissing, isNoAddress, press, setUp, thanked, typed, type Words } from './ready.ts';
 import { menuButton, openMenu, place } from './menu.ts';
@@ -180,6 +181,23 @@ const submits = (path: string, fields: Record<string, string>, status: number) =
   await page.waitForURL(`**${path}`);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 };
+/** Opens the link by which the one person of the waitlist leaves it, with the key that an email would have made. */
+const leaves = async ({ page, app, d }: At, everyone = false) => {
+  const db = new DatabaseSync(join(app.folder, 'app.db'), { timeout: 5_000 });
+  const { changes } = db.prepare('UPDATE waitlist_entries SET leave_key = ? WHERE waitlist_id = ? AND email = ?').run('zz-key-of-one-person-00', d.waitlist.id, d.waitlist.email);
+  db.close();
+  expect(changes, 'the person is on the waitlist').toBe(1);
+  // Somebody else is there too, unless everyone is to leave.
+  if (!everyone) await page.request.post(`/w/${d.waitlist.id}`, { form: { email: 'stays@example.com', name: 'Stays' }, headers: { 'x-forwarded-for': '2001:db8:2::1' }, maxRedirects: 0 });
+  await page.goto(`/w/${d.waitlist.id}/leave/zz-key-of-one-person-00`);
+  await says(page, `You get no more emails about ${d.waitlist.name}.`);
+};
+/** The same, and presses the button. */
+const hasLeft = async (at: At, everyone = false) => {
+  await leaves(at, everyone);
+  await main(at.page).getByRole('button', { name: 'Leave the list' }).click();
+  await says(at.page, `${at.d.waitlist.email} gets no more emails about ${at.d.waitlist.name}.`);
+};
 /** Takes a table away from under the app, as a data file does that is damaged. */
 const breaks = (table: string, status = 200) => async ({ page, app, allowStatus }: At) => {
   if (status >= 400) allowStatus(status);
@@ -254,6 +272,14 @@ export const states: State[] = [
   { name: 'a ready-made form that is closed', template: 'public_form.html', path: '/f/gone/form', data: 'full', signedOut: true, status: 404, look: 'visitor' },
   { name: 'a ready-made form that can not be read', template: 'public_form.html', path: (d) => `/f/${d.form.id}/form`, data: 'own', look: 'visitor', act: breaks('form_fields', 500) },
   { name: 'the address of a form, opened', template: 'form_gone.html', path: '/f/gone', data: 'full', signedOut: true, status: 405 },
+  { name: 'leave a waitlist', template: 'leave.html', path: '/success', data: 'own', signedOut: true, act: (at) => leaves(at) },
+  { name: 'leave a waitlist, done', template: 'leave.html', path: '/success', data: 'own', signedOut: true, act: (at) => hasLeft(at) },
+  { name: 'leave a waitlist, and back on it', template: 'leave.html', path: '/success', data: 'own', signedOut: true, act: async (at) => {
+    await hasLeft(at);
+    await main(at.page).getByRole('button', { name: 'Join again' }).click();
+    await says(at.page, 'You are back on the list');
+  } },
+  { name: 'leave a waitlist, by a link that is not valid', template: 'leave.html', path: '/w/gone/leave/nobody', data: 'full', signedOut: true, status: 404 },
   { name: 'something went wrong', template: '500.html', path: '/admin/rules', data: 'own', act: breaks('filter_rules', 500) },
 
   // The frame.
@@ -363,6 +389,15 @@ export const states: State[] = [
     await breaks('spam_signals')(at);
     await says(at.page, 'The reason this was held could not be read.');
   } },
+  { name: 'message, what each of its steps did', template: 'submission_detail.html', path: (d) => `/admin/forms/${d.form.id}/submissions/${d.message.id}`, data: 'own', act: async ({ page, app, d }) => {
+    fiveSteps(join(app.folder, 'app.db'), d.form.id, d.message.id);
+    await page.reload();
+    await saysAllFive(page);
+  } },
+  { name: 'message, what its steps did can not be read', template: 'submission_detail.html', path: (d) => `/admin/forms/${d.form.id}/submissions/${d.message.id}`, data: 'own', act: async (at) => {
+    await breaks('runs')(at);
+    await expect(happened(at.page)).toContainText(/(could not|can't|can’t) be read/i);
+  } },
   { name: 'message, from nobody', template: 'submission_detail.html', path: letter('nobody'), data: 'full' },
   { name: 'search, more than it shows', template: 'search.html', path: `/admin/search?q=${everywhere}`, data: 'full' },
   { name: 'search, 200 letters', template: 'search.html', path: `/admin/search?q=${'m'.repeat(200)}`, data: 'full' },
@@ -389,6 +424,21 @@ export const states: State[] = [
   // The waitlists.
   { name: 'waitlists, a busy one', template: 'waitlists.html', path: '/admin/waitlists', data: 'full' },
   { name: 'waitlist, a page in the middle', template: 'waitlist_detail.html', path: (d) => `/admin/waitlists/${d.crowd.id}?page=2`, data: 'full' },
+  { name: 'waitlist, somebody left', template: 'waitlist_detail.html', path: '/admin/waitlists', data: 'own', act: async (at) => {
+    await hasLeft(at);
+    await at.page.goto(`/admin/waitlists/${at.d.waitlist.id}`);
+    await expect(rows(at.page).getByText('unsubscribed', { exact: true })).toHaveCount(1);
+  } },
+  { name: 'new email, somebody left', template: 'broadcast_new.html', path: '/admin/waitlists', data: 'own', act: async (at) => {
+    await hasLeft(at);
+    await at.page.goto(`/admin/waitlists/${at.d.waitlist.id}/broadcast`);
+    await says(at.page, '1 person unsubscribed and gets nothing.');
+  } },
+  { name: 'new email, everyone left', template: 'broadcast_new.html', path: '/admin/waitlists', data: 'own', act: async (at) => {
+    await hasLeft(at, true);
+    await at.page.goto(`/admin/waitlists/${at.d.waitlist.id}/broadcast`);
+    await says(at.page, 'Everyone on this list has unsubscribed.');
+  } },
   { name: 'new waitlist, with mistakes', template: 'waitlist_new.html', path: '/admin/waitlists/new', data: 'full', act: send({ Name: '   ', 'Page after joining': 'shop.example/joined' }, 'Create waitlist', 'Type a name.') },
   { name: 'waitlist settings, with mistakes', template: 'waitlist_edit.html', path: (d) => `/admin/waitlists/${d.crowd.id}/edit`, data: 'full', act: send({ Name: '   ', 'Page after joining': 'shop.example/joined' }, 'Save changes', 'Type a name.') },
   { name: 'new email, with mistakes, after others', template: 'broadcast_new.html', path: (d) => `/admin/waitlists/${d.crowd.id}/broadcast`, data: 'full', act: send({ Subject: '   ', Text: '   ' }, 'Send to 54 people', 'Type a text.') },

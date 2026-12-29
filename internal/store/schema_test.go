@@ -190,7 +190,8 @@ func columnsOf(t *testing.T, path string) (all []string) {
 	return all
 }
 
-// TestAnInstallGainsOnlyWhatTheDesignNames: the columns that a limit needs, and one table.
+// TestAnInstallGainsOnlyWhatTheDesignNames: what a limit, the steps of a form and leaving a
+// waitlist need.
 func TestAnInstallGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, ORG-R18
 	t.Parallel()
 	content, err := os.ReadFile("../../testdata/upgrade/v1.3.0.db")
@@ -218,7 +219,8 @@ func TestAnInstallGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, ORG-R
 		"steps.fields", "steps.form_id", "steps.id", "steps.is_on", "steps.kind", "steps.place", "steps.target",
 		"submissions.chat_notice", "submissions.chat_tries", "submissions.chat_until", "submissions.held_until", "submissions.send_tries", "submissions.sending_until", "submissions.sent_key",
 		"submissions.unread_text", "submissions.waits_until", "tally.accepted", "tally.held", "tally.month",
-		"waitlist_entries.confirm_owed", "waitlist_entries.send_tries", "waitlist_entries.sending_until", "waitlist_entries.waits_until",
+		"waitlist_entries.confirm_owed", "waitlist_entries.leave_key", "waitlist_entries.left_at", "waitlist_entries.send_tries", "waitlist_entries.sending_until", "waitlist_entries.waits_until",
+		"waitlist_left.left_at", "waitlist_left.person", "waitlist_left.waitlist_id",
 		"waitlists.came_in",
 	}
 	if !slices.Equal(gained, want) || len(after) != len(before)+len(want) {

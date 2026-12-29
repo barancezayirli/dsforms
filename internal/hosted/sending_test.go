@@ -459,7 +459,13 @@ func TestTheLogOfANoticeThatFailsForAPage(t *testing.T) { // E14, GRD-AC23
 			"it can't be noted": {full: true, says: []string{"note what was told"}},
 		} {
 			f, _ := oneWaits(t, who)
-			f.answers(func(string) error { return tc.answer })
+			over := f.now().Add(store.ClaimedFor)
+			f.answers(func(string) error {
+				if tc.full { // it is written once more, a second later, and then the claim is over
+					f.later(over.Add(-2 * time.Second))
+				}
+				return tc.answer
+			})
 			if tc.full {
 				f.sql(0, "CREATE TRIGGER zz_no BEFORE UPDATE OF state ON runs WHEN NEW.state = 'done' AND NEW.kind = 'email' BEGIN SELECT RAISE(ABORT, 'zz-no'); END")
 			}
