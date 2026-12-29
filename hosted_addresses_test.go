@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -306,9 +307,13 @@ func TestALookForStepsThatAreDueLogsNoAddress(t *testing.T) { // ORG-AC34, ACT-A
 					said += b.said.String()
 				}, func(string) {})
 				// The last look had nothing refused: all of it was tried, and answered as above.
-				if broke := strings.Contains(said, "panic in the email of submission") && strings.Contains(said, "panic in the confirmation of sign-up"); way == itBreaks && !broke {
-					t.Error("nothing broke, so this tests nothing")
-				} else if way != itBreaks && (called.Load() == 0 || tried.Load() < 2) {
+				if way == itBreaks {
+					for _, one := range []string{"panic in the email of submission", "panic in the confirmation of sign-up"} {
+						if !strings.Contains(said, one) {
+							t.Errorf("no line begins with %q: it did not break, or that ended more than the one email; the log has %q", one, regexp.MustCompile(`panic in [^\n]*`).FindAllString(said, -1))
+						}
+					}
+				} else if called.Load() == 0 || tried.Load() < 2 {
 					t.Errorf("the last look tried %d emails and %d webhooks, want both emails and the webhook", tried.Load(), called.Load())
 				}
 				if !strings.Contains(said, "steps that are due: organization "+b.acme) || !strings.Contains(said, dbfail.Word) {
