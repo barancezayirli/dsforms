@@ -80,8 +80,9 @@ export function wordsOf(file: string): string[] {
   return wordy([...given, ...texts]);
 }
 
-/** The names of the fields of a template that can be wrong. Such a field is described by `<name>-error`. */
-export const canBeWrong = (file: string) => [...new Set([...template(file).matchAll(/\.At "(\w+)"/g)].map((m) => m[1]!))];
+/** The names of the fields of a template that can be wrong. Such a field is described by `<name>-error`.
+ * `eq .At` asks where a row of tabs is, and of no mistake. */
+export const canBeWrong = (file: string) => [...new Set([...template(file).matchAll(/(?<!\beq )\.At "(\w+)"/g)].map((m) => m[1]!))];
 
 /** A line that speaks to no page: a comment, a header by its name, or the log, to which `say` of a Background writes too. */
 const saysNothing = /^\s*\/\/|\blog\.Print|\bb\.say\(|\.Header(\(\))?\./;

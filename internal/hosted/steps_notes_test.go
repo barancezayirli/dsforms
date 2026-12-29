@@ -72,9 +72,10 @@ var waysIn = map[string][]wayIn{
 	},
 	// It asks alone, and lets nobody in (TestAskingWhetherSomebodyHasRoomLetsNobodyIn). Of whom it says so
 	// letIn does, as above, once their notes are written (TestTheRoundNotesTheStepsOfManyAtOnce).
-	"internal/hosted Background.toLetIn":        {},
-	"internal/handler AdminHandler.again":       {}, // which lets nothing in: TestTryAgainIsNotedWheneverTheProgramIsKilled
-	"internal/handler AdminHandler.TryAllAgain": {}, // which lets nothing in: TestTryingAllAgainIsNotedWheneverTheProgramIsKilled
+	"internal/hosted Background.toLetIn":         {},
+	"internal/handler AdminHandler.again":        {}, // which lets nothing in: TestTryAgainIsNotedWheneverTheProgramIsKilled
+	"internal/handler AdminHandler.TryAllAgain":  {}, // which lets nothing in: TestTryingAllAgainIsNotedWheneverTheProgramIsKilled
+	"internal/handler AdminHandler.FreebieAgain": {}, // which lets nothing in: TestSendingAFreebieAgainIsNotedWheneverTheProgramIsKilled
 }
 
 type wayIn struct {
@@ -577,9 +578,28 @@ func TestTryAgainIsNotedWheneverTheProgramIsKilled(t *testing.T) { // ACT-AC13, 
 	t.Parallel()
 	f := newFolder(t, 1)
 	f.comes(0, 9, night.Add(-day), "m1")
+	pressedAgain(t, f, "email", func(run string) string { return "/admin/forms/f0/submissions/m1/runs/" + run + "/again" }, byEmail(0, "m1"))
+}
+
+// TestSendingAFreebieAgainIsNotedWheneverTheProgramIsKilled is the same for "Send again" of "Who got it".
+func TestSendingAFreebieAgainIsNotedWheneverTheProgramIsKilled(t *testing.T) { // ACT-AC38, ACT-AC14, E5, E58
+	t.Parallel()
+	f := newFolder(t, 1)
+	f.fills(0, func(s *store.Store) error {
+		return s.SaveFreebie(store.Freebie{FormID: "f0", Link: "https://boxworks.example/guide", Name: "The guide", Subject: "Your guide", Text: "Here it is."}, nil)
+	})
+	f.comes(0, 9, night.Add(-day), "m1")
+	pressedAgain(t, f, "freebie", func(string) string { return "/admin/forms/f0/freebie/recipients/m1/again" }, []string{"email zz-visitor@example.org Your guide"})
+}
+
+// pressedAgain has the one step of this kind of organization 0 be given up, and pressed once more by a
+// program that is killed at each of its steps. at is where the press goes, and once is what that one try
+// tells.
+func pressedAgain(t *testing.T, f *folder, kind string, at func(run string) string, once []string) {
+	t.Helper()
 	f.allows(0, 9)
-	f.sql(0, "UPDATE runs SET state = 'failed', why = 'tries', tries = 5, said = 'It was not taken', ended_at = '2026-12-21 04:20:00' WHERE kind = 'email'")
-	const ofIt = " FROM runs WHERE kind = 'email'"
+	ofIt := " FROM runs WHERE kind = '" + kind + "'"
+	f.sql(0, "UPDATE runs SET state = 'failed', why = 'tries', tries = 5, said = 'It was not taken', ended_at = '2026-12-21 04:20:00' WHERE kind = '"+kind+"'")
 	run := f.list(0, "SELECT id"+ofIt)
 	var pressed, notBegun atomic.Int64
 	t.Cleanup(func() {
@@ -588,7 +608,7 @@ func TestTryAgainIsNotedWheneverTheProgramIsKilled(t *testing.T) { // ACT-AC13, 
 		}
 	})
 	killedAtEach(t, f, func(r *running) {
-		r.meetsWith(0, "/admin/forms/f0/submissions/m1/runs/"+run+"/again", nil, r.asServed)
+		r.meetsWith(0, at(run), nil, r.asServed)
 	}, func(t *testing.T, f *left) {
 		was := f.list(0, "SELECT state || CASE claimed_until WHEN '' THEN '' ELSE ', begun' END"+ofIt)
 		if strings.HasPrefix(was, "waits") {
@@ -610,7 +630,7 @@ func TestTryAgainIsNotedWheneverTheProgramIsKilled(t *testing.T) { // ACT-AC13, 
 			}
 		case "waits":
 			notBegun.Add(1)
-			if is != "done" || !slices.Equal(told, byEmail(0, "m1")) {
+			if is != "done" || !slices.Equal(told, once) {
 				t.Errorf("E5 killed before the try was begun the step is %s and these were told: %v; want that one try", is, told)
 			}
 		default: // whether that one try arrived nobody may know, and no other is made by itself

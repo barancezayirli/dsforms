@@ -103,6 +103,7 @@ func (r *running) meetsWith(n int, path string, form url.Values, by func(*orgs.O
 		read.Limits, read.Hosted = limits, true
 		all.Post("/admin/forms/{formID}/submissions/{subID}/runs/{runID}/again", read.TryAgain)
 		all.Post("/admin/twenty/again", read.TryAllAgain)
+		all.Post("/admin/forms/{id}/freebie/recipients/{message}/again", read.FreebieAgain)
 		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		w := httptest.NewRecorder()
