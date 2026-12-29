@@ -1,10 +1,14 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
+	"runtime/pprof"
 	"testing"
+
+	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
 
 // A copy from before somebody left is put back (T40 of phase 4, E54): they stay out, and the links
@@ -99,6 +103,63 @@ func TestWhoLeftAndWasRemovedSinceTheCopyGetsNothing(t *testing.T) { // ACT-R21,
 			b.want("ACT-R21 a step adds "+who, b.signsUpWith(who, NoLimit(), AStep), Joined{Left: true})
 		}
 	})
+}
+
+// inLine has each of these begin while another write is under way, the next once the one before stands
+// in line behind it, and then lets all of them go on in that order. So a write that comes second is made
+// as soon as the first lets anybody else write. It gives their errors.
+func (b *box) inLine(all ...func() error) []error {
+	b.t.Helper()
+	tx, err := b.DB().Begin()
+	b.must(err)
+	defer func() { _ = tx.Rollback() }()
+	errs, over := make([]error, len(all)), make([]chan struct{}, len(all))
+	for n, do := range all {
+		name := fmt.Sprint(b.t.Name(), " number ", n)
+		over[n] = make(chan struct{})
+		go pprof.Do(context.Background(), pprof.Labels("write", name), func(context.Context) {
+			defer close(over[n])
+			errs[n] = do()
+		})
+		support.Comes(b.t, fmt.Sprintf("write %d to stand in line", n), func() (any, bool) {
+			return nil, support.StandsIn(name, ".(*turns).join")
+		})
+	}
+	b.must(tx.Rollback())
+	for n := range all {
+		support.Within(b.t, support.Hangs, over[n], fmt.Sprintf("write %d", n))
+	}
+	return errs
+}
+
+// TestWhoLeavesWhileACopyIsPutBackIsOut: they press the link while the copy waits for its turn to write,
+// and are told that they left. So is somebody who comes back then, that they are on the list again.
+func TestWhoLeavesWhileACopyIsPutBackIsOut(t *testing.T) { // ACT-R21, ACT-R20, E54
+	t.Parallel()
+	for how, put := range putsBack {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			b, _ := inFile(t)
+			b.onTheList(ada, Hannah, ben, cem)
+			bens := b.keyOf(ben) // his email went out before the copy
+			copied := b.copied()
+			hannahs := b.keyOf(Hannah) // and hers since
+			cems := b.leaves(cem)
+			now := b.later()
+			for n, err := range b.inLine(
+				func() error { return put(b, copied) },
+				func() error { return b.Leave("w1", bens, now) },
+				func() error { return b.Leave("w1", hannahs, now) },
+				func() error { return b.JoinAgain("w1", cems) },
+			) {
+				if err != nil {
+					t.Errorf("ACT-R21 write %d of them: %v", n, err)
+				}
+			}
+			b.want("ACT-R21 the list", b.onIt(), "1 "+ada+", 2 "+Hannah+" left, 3 "+ben+" left, 4 "+cem)
+			b.want("ACT-R21 an email goes to", b.getIt(), ada+" "+cem)
+		})
+	}
 }
 
 func TestTwoSpellingsStayOutAfterACopyIsPutBack(t *testing.T) { // ACT-R21, E54, E38

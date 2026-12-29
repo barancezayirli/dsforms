@@ -281,6 +281,43 @@ func value(t testing.TB, s *Store, query string, args ...any) string {
 	return v
 }
 
+// TestAStepLetsInWhoWaitsForRoom: the message that it goes with was counted, so its person takes no other
+// place of the month, and nobody else who waits comes in with them. Whoever types their address on the
+// website again goes on waiting.
+func TestAStepLetsInWhoWaitsForRoom(t *testing.T) { // ACT-AC22, E12, E25
+	t.Parallel()
+	b := inMemoryBox(t)
+	b.joins("p1", 1)
+	b.joins("p2", 1)
+	b.joins("p3", 1)
+	first, third := b.person("p1", "w1").Email, b.person("p3", "w1").Email
+	is := func() string {
+		counts, err := b.Tally(b.now.UTC().Format("2006-01"))
+		b.must(err)
+		return fmt.Sprintf("%s; %d wait; %s", b.onIt(), b.waiting(), short(counts))
+	}
+	b.want("all there is", is(), "1 "+first+"; 2 wait; 1/0")
+	again := func(id string, by JoinedBy, limits Allowance) Joined {
+		b.later()
+		e := b.person("p3", "w1")
+		e.ID, e.Email, e.By = id, strings.ToUpper(e.Email), by
+		j, err := b.TakeEntry(e, limits)
+		b.must(err)
+		return j
+	}
+	b.want("ORG-AC19 by the website", again("site", ThePerson, b.limits(1, 100)), Joined{Position: 3, Already: true, Waits: true})
+	j := again("step", AStep, Allowance{})
+	if j.Waits || j.Position != 3 || j.Left || j.TakenOff {
+		t.Errorf("ACT-AC22 by a step it is %+v, want number 3, who waits no more", j)
+	}
+	b.want("ACT-AC22 all there is", is(), "1 "+first+", 3 "+third+"; 1 wait; 1/0")
+	for range 2 {
+		b.must(second(b.DropWaiting(b.now.AddDate(0, 2, 0))))
+		b.want("ACT-AC22 after the last day of those who wait", is(), "1 "+first+", 2 "+third+"; 0 wait; 1/0")
+		b.want("ACT-AC22 and with room for all there comes in", b.letIn(99), "|")
+	}
+}
+
 // TestTheZeroAllowanceLosesNothing: whoever forgets to ask has everything wait, for a whole
 // month, and held ones kept as an install keeps them.
 func TestTheZeroAllowanceLosesNothing(t *testing.T) { // ORG-R13
