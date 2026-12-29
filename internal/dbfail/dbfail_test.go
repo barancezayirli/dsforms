@@ -87,6 +87,7 @@ func TestTheReadingsOfOneMomentAreCounted(t *testing.T) { // E12
 		}{
 			{"three after another", func() { do() }, 1, 3 * time.Second},
 			{"four times three beside each other", func() { atOnce(4, func() { do() }) }, 4, 3 * time.Second},
+			{"four beside each other, and then one alone", func() { atOnce(4, func() { do() }); do() }, 4, 6 * time.Second}, // the most there were, not the last
 			{"one after those", func() { do() }, 1, 3 * time.Second},
 			{"a write", writes, 0, 0},
 			{"two within transactions", func() { atOnce(2, within) }, 0, 0},
