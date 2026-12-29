@@ -44,7 +44,7 @@ func (h *AdminHandler) EditForm(w http.ResponseWriter, r *http.Request) {
 			// Such a page does not say which address it showed: one that differs is pointed out,
 			// before another press saves it over the one that is stored.
 			if !data.Unread && data.Kept().EmailTo != sender.WithoutDot(strings.TrimSpace(typed.EmailTo)) {
-				data.mistakes = addressMeanwhile(data)
+				data.mistakes = addressIs(data, "")
 			}
 		})
 		return
@@ -78,7 +78,7 @@ func (h *AdminHandler) EditForm(w http.ResponseWriter, r *http.Request) {
 			return
 		case errors.Is(err, store.ErrAddressChanged):
 			// Now the page shows the address as it is, so that another press saves knowingly.
-			h.refuse(w, r, basicsSection, id, lay, nil, "", func(data *formEditData) { data.mistakes = addressMeanwhile(data) })
+			h.refuse(w, r, basicsSection, id, lay, nil, "", func(data *formEditData) { data.mistakes = addressIs(data, addressChanged) })
 			return
 		}
 		// A link is asked for only where the address was really saved: a save of the name alone
@@ -94,9 +94,9 @@ func (h *AdminHandler) EditForm(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// addressMeanwhile says of the address that it is another by now than the page showed, and
-// which: nothing of that where it can't be read.
-func addressMeanwhile(data *formEditData) mistakes {
+// addressIs says which address is stored, where that can be read, and that nothing was saved.
+// since goes before it: that the address was changed, where the page said what it showed.
+func addressIs(data *formEditData, since string) mistakes {
 	now := ""
 	switch stored := data.Kept().EmailTo; {
 	case data.Unread:
@@ -105,7 +105,7 @@ func addressMeanwhile(data *formEditData) mistakes {
 	default:
 		now = fmt.Sprintf(addressNow, isolate(stored))
 	}
-	return mistakes{{"email_to", fmt.Sprintf(addressChanged, now)}}
+	return mistakes{{"email_to", since + now + addressAgain}}
 }
 
 // SaveSpam saves how strict a form is.
