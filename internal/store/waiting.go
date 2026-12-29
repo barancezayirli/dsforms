@@ -47,6 +47,14 @@ type Allowance struct {
 	unlimited                bool
 	// around is what Around set, nil for nothing. A pointer, so that two can be compared.
 	around *func() (over func())
+	asking *bool // Asking
+}
+
+// Asking has ReleaseWaiting only say in found whether somebody waits who has room: it lets
+// nobody in, and nothing is written.
+func (a Allowance) Asking(found *bool) Allowance {
+	a.asking = found
+	return a
 }
 
 // Around has ReleaseWaiting call begins where there is somebody to let in, before that is
@@ -590,6 +598,10 @@ func (s *Store) ReleaseWaiting(a Allowance) (LetIn, error) {
 			err = fmt.Errorf("release waiting: %w", err)
 		}
 		return out, err
+	}
+	if a.asking != nil {
+		*a.asking = true
+		return out, nil
 	}
 	if a.around != nil {
 		defer (*a.around)()()
