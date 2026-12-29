@@ -62,9 +62,9 @@ export function addressesIn(files: { of: string; t: string }[], method: 'Get' | 
   });
 }
 
-/** The addresses that the program registers for a method. In the file left out is handler.Routes itself, which is given each. */
+/** The addresses that the program registers for a method. The line left out is of handler.Routes itself, which is given each. */
 export const registered = (method: 'Get' | 'Post') =>
-  addressesIn(files('.go').filter((file) => file !== 'internal/handler/admin_roles.go').map((file) => ({ of: folder(file), t: text(file) })), method);
+  addressesIn(files('.go').map((file) => ({ of: folder(file), t: text(file).replace('to.on.Handle(pattern, to.asking(h))', '') })), method);
 
 export const templateFiles = files('.html').filter((f) => f.startsWith('templates/')).map((f) => f.slice('templates/'.length));
 const template = (file: string) => text(`templates/${file}`);
