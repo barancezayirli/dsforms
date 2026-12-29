@@ -262,6 +262,9 @@ const unseen: Record<string, string> = {
     .map((words) => [words, 'the email about an extra that was kept too late: TestAnExtraThatIsKeptTooLateStaysOver reads all of it'])),
   ...Object.fromEntries(['was to stop on', 'It changes on', 'The plan that was chosen last could not be put back: it is on the', 'stopped as was noted before, and nothing is charged for it.']
     .map((words) => [words, 'the email about two choices that came too late: TestTwoChoicesThatCameTooLateAreToldInOneEmail reads all of it'])),
+  // Why the email of a message was left out, as it is noted with its step.
+  ...Object.fromEntries(['The address has not said yes', 'The plan has no emails', 'The emails of the month are used up']
+    .map((words) => [words, 'the note of a step, and no page has its words: TestWhyAnEmailIsLeftOut brings each about'])),
 };
 
 // An install shows none of this, so its lists leave it out (pages.spec.ts, no-script.spec.ts): this comes to all of it.
