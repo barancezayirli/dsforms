@@ -54,6 +54,7 @@ func TemplateFuncs() template.FuncMap {
 		"isolate":          isolate,
 		"breakable":        breakable,
 		"payShut":          PayShut,
+		"linkStops":        LinkStops,
 		"unmarked":         unmarked,
 		"breakBeforeAt":    breakBeforeAt,
 		// A listing row asks only whether to show a badge, so it gets the
@@ -145,4 +146,16 @@ func PayShut(nothingPaid bool) string {
 		said += " Nothing was paid."
 	}
 	return said + " Try again in a few minutes."
+}
+
+// LinkStops is what the question before a delete adds, where so many of those who wrote still
+// have a link to a freebie that works: it goes with the message.
+func LinkStops(links int) string {
+	switch links {
+	case 0:
+		return ""
+	case 1:
+		return " Their download link stops working, too."
+	}
+	return " Their download links stop working, too."
 }

@@ -80,6 +80,7 @@ type submissionDetailData struct {
 	PageData
 	Form       store.Form
 	Submission store.Submission
+	Links      map[string]bool // has the message's ID while its link to a freebie works
 	// Who sent it, whole.
 	From, Email string
 
@@ -188,7 +189,10 @@ func (h *AdminHandler) SubmissionDetail(w http.ResponseWriter, r *http.Request) 
 		log.Printf("submission detail: neighbours for %s: %v", subID, neighboursErr)
 	}
 
+	links, linksErr := h.Store.LinksAtWork([]string{subID}, h.Limits.Now())
+
 	data := submissionDetailData{
+		Links:      links,
 		PageData:   h.Shell(w, r, form.Name, "forms"),
 		Form:       form,
 		Submission: sub,
@@ -215,6 +219,7 @@ func (h *AdminHandler) SubmissionDetail(w http.ResponseWriter, r *http.Request) 
 	data.Place, data.LinkPlace, data.At = at.Query("page"), at.Query(fromPage), at
 	data.Happened = h.happened(r, subID)
 	data.Degraded = data.Degraded || signalsErr != nil || neighboursErr != nil || markReadFailed || data.Happened.Unread
+	data.Degraded = logged("submission detail: the link of "+subID, linksErr) || data.Degraded
 
 	// app.js asks for the same URL with X-Fragment when it opens the drawer over
 	// the list. Without JS — or when the link is opened directly, or shared —

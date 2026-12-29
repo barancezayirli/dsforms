@@ -147,7 +147,7 @@ func (h *ThanksHandler) open(form, key string) (is opened, g store.Gift, f store
 		return takenBack, g, f, nil
 	case err != nil:
 		return 0, g, f, err
-	case f.ID != g.FreebieID || f.Link == "" && freebie.Program(f.Name, nil):
+	case !f.Gives(g):
 		return takenBack, g, f, nil
 	}
 	return given, g, f, nil

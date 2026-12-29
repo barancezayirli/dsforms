@@ -29,6 +29,7 @@ type formDetailData struct {
 	Addresses     Addresses
 	Form          store.Form
 	Submissions   []store.Submission
+	Links         map[string]bool // of those listed, whose link to a freebie still works
 	TotalCount    int
 	TotalUnknown  bool
 	UnreadCount   int
@@ -234,6 +235,12 @@ func (h *AdminHandler) FormDetail(w http.ResponseWriter, r *http.Request) {
 		Pager:         pager,
 		WaitingDays:   h.waitingRows(days),
 	}
+	ids := make([]string, len(subs))
+	for i, sub := range subs {
+		ids[i] = sub.ID
+	}
+	links, err := h.Store.LinksAtWork(ids, h.Limits.Now())
+	data.Links, data.Degraded = links, logged("admin: the links of "+formID, err) || data.Degraded
 	// Both ask the address only where there is something to say of the emails.
 	mails := func(may plan.InForce, oldest func() time.Time) bool {
 		// Whoever may not see the form's address reads none, so it is read here.

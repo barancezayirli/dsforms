@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
@@ -32,6 +34,64 @@ type Freebie struct {
 	// file is the number of the file that was read with the rest: the bytes are those of it, or
 	// none.
 	file string
+}
+
+// Gives says whether the key of a gift still gives this, the freebie that the form has now: not
+// one that came after a removed one, and no program, which nobody is given.
+func (f Freebie) Gives(g Gift) bool {
+	return f.ID == g.FreebieID && (f.Link != "" || !freebie.Program(f.Name, nil))
+}
+
+// LinksAtWork is which of the messages of ids have a key that still gives their visitor the
+// freebie: what is asked before a message is deleted says so.
+func (s *Store) LinksAtWork(ids []string, now time.Time) (map[string]bool, error) {
+	asked, err := json.Marshal(ids)
+	if err != nil {
+		return nil, fmt.Errorf("links at work: %w", err)
+	}
+	links, err := s.linksAtWork(now, " AND g.submission_id IN (SELECT value FROM json_each(?))", string(asked))
+	if err != nil {
+		return nil, fmt.Errorf("links at work: %w", err)
+	}
+	return links, nil
+}
+
+// HeldLinksAtWork is how many held messages have such a key.
+func (s *Store) HeldLinksAtWork(now time.Time) (n int, err error) {
+	links, err := s.linksAtWork(now, "")
+	if err != nil {
+		return 0, fmt.Errorf("links of held messages: %w", err)
+	}
+	asked, err := json.Marshal(slices.Collect(maps.Keys(links)))
+	if err != nil {
+		return 0, fmt.Errorf("links of held messages: %w", err)
+	}
+	if err := s.conn().QueryRow("SELECT COUNT(*) FROM submissions WHERE is_held = ? AND id IN (SELECT value FROM json_each(?))",
+		stateHeld, string(asked)).Scan(&n); err != nil {
+		return 0, fmt.Errorf("links of held messages: %w", err)
+	}
+	return n, nil
+}
+
+// linksAtWork reads the gifts that have a key which is not over, narrowed by the SQL of and.
+func (s *Store) linksAtWork(now time.Time, and string, with ...any) (map[string]bool, error) {
+	at := dbconn.Timestamp(now)
+	links := map[string]bool{}
+	type one struct {
+		gift Gift
+		now  Freebie
+	}
+	err := dbconn.Each(s.conn(), func(row dbconn.RowScanner) (o one, err error) {
+		return o, row.Scan(&o.gift.SubmissionID, &o.gift.FreebieID, &o.now.ID, (*text)(&o.now.Name), (*text)(&o.now.Link))
+	}, func(o one) error {
+		if o.now.Gives(o.gift) {
+			links[o.gift.SubmissionID] = true
+		}
+		return nil
+	}, "SELECT g.submission_id, g.freebie_id, f.id, f.name, coalesce(f.link, '') FROM gifts g JOIN freebies f ON f.form_id = g.form_id "+
+		"WHERE (g.until > ? OR EXISTS (SELECT 1 FROM gift_keys k WHERE k.submission_id = g.submission_id AND k.until > ?))"+and,
+		append([]any{at, at}, with...)...)
+	return links, err
 }
 
 // Gift is who got a freebie, one for each message that was let in.

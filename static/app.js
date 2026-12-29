@@ -176,9 +176,12 @@
       // The question says how many, in the words the button came with.
       var many = b.getAttribute('data-confirm-many');
       if (many) {
-        b.setAttribute('data-confirm', checked.length === 1
+        // And where the link of one of them stops working with it.
+        var linked = checked.filter(function (box) { return box.hasAttribute('data-linked'); }).length;
+        b.setAttribute('data-confirm', (checked.length === 1
           ? b.getAttribute('data-confirm-one')
-          : many.replace('{n}', checked.length));
+          : many.replace('{n}', checked.length))
+          + (linked ? b.getAttribute(linked === 1 ? 'data-confirm-link' : 'data-confirm-links') : ''));
       }
     });
   }
