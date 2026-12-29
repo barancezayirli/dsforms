@@ -120,6 +120,63 @@ func TestAVisitorGetsInWhereTheWorkBehindGivesUp(t *testing.T) { // ORG-AC30, E1
 	})
 }
 
+// TestWhoeverWaitsInTheLineHearsOfAStop: a run waits for its turn in an organization that other work has
+// open. As the service stops, or the organization is removed, it is told at once that it may not stay. If it
+// were not, it would have its turn once the place is free, in a database that is being closed.
+func TestWhoeverWaitsInTheLineHearsOfAStop(t *testing.T) { // ORG-AC30, E12
+	t.Parallel()
+	for what, comes := range map[string]func(w *world){
+		"a stop":    func(w *world) { w.work.Stop() },
+		"a removal": func(w *world) { go func() { _ = w.Remove("c") }() },
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				w := newWorld(t, func(o *orgs.Options) {
+					o.Now = time.Now
+					o.Limits.Open, o.Limits.Most, o.Limits.Behind = 1, 1, 3
+				}, "a", "b", "c")
+				visitor := w.stays(w.Use, "a")
+				happens(t, "a visitor to have the usual place", visitor.in)
+				first := w.stays(w.UseToStay, "b")
+				happens(t, "the first to have the place", first.in)
+				other := w.stays(w.UseBehind, "c")
+				happens(t, "the other work to get in", other.in)
+				told := make(chan bool, 1)
+				run := begin(func() error {
+					return w.UseToStay(context.Background(), "c", func(o *orgs.Org) error {
+						told <- o.WaitToStay(context.Background())
+						return nil
+					})
+				})
+				time.Sleep(time.Second)
+				select {
+				case may := <-told:
+					t.Fatalf("the run is told %v before anything comes, so this tests nothing", may)
+				default:
+				}
+				comes(w)
+				time.Sleep(time.Second)
+				select {
+				case may := <-told:
+					if may {
+						t.Error("E12 the run may stay, and the place is another's")
+					}
+				default:
+					t.Error("E12 a second later the run still waits for its turn")
+				}
+				first.ends(t)
+				other.ends(t)
+				if err := ends(t, "the run", run); err != nil {
+					t.Error(err)
+				}
+				visitor.ends(t)
+				w.must(w.Close())
+			})
+		})
+	}
+}
+
 // TestWhoHasNothingLeftIsNotInTheLine: a list of emails had its last piece and leaves the place. Its sender
 // looks once more while it is being closed, and somebody waits. Nobody comes for the list again, so the
 // place is theirs.

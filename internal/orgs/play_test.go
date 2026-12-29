@@ -33,7 +33,8 @@ const (
 	mostRuns  = 4                // the service has no more at one moment
 	mostOther = 2
 
-	// stuck is on the computer's own clock, and only ends a play that would never end.
+	// stuck is on the computer's own clock, and only ends a play that would never end: one that did not
+	// come to its next look in all that time. A slow one goes on, however long all of it takes.
 	stuck = time.Minute
 )
 
@@ -48,8 +49,9 @@ var alsoPlayed = []uint64{14, 18, 26, 28, 30, 59, 60, 80, 98, 117}
 //   - the organizations can be asked, so nobody left them locked, and nothing broke;
 //   - one organization at most has the place;
 //   - it is not empty for over a second while somebody waits for it;
-//   - while one waits, each other list and each other run has one turn at most;
-//   - whoever gives up is told at once, and nobody else waits without an end;
+//   - while one waits, each other list and each other run has one turn at most, and a list that has the
+//     place sends one more email there only where nobody waits;
+//   - whoever gives up is told at once, and nobody else waits without an end or is sent away;
 //   - all of it ends at a stop.
 //
 // A play that fails says its seed and its steps. FORMWARD_PLAY=<seed> plays that one alone. The
@@ -75,8 +77,9 @@ func TestThePlaceIsHadInTurnsWhateverHappens(t *testing.T) { // ORG-AC30, E12
 			t.Run(fmt.Sprint(seed), func(t *testing.T) {
 				t.Parallel()
 				p := &play{seed: seed, rng: rand.New(rand.NewPCG(seed, 40)), at: map[string]*seen{}}
-				late := time.AfterFunc(stuck, func() { p.breaks("it goes no further: the organizations are locked, or something never ends") })
-				defer late.Stop()
+				over := make(chan struct{})
+				defer close(over)
+				go p.watched(over)
 				synctest.Test(t, p.goes)
 			})
 		}
@@ -105,6 +108,7 @@ type play struct {
 	stopped  bool
 
 	freed atomic.Int64 // how often it was said that the place is free
+	looks atomic.Int64 // how often it was looked at
 }
 
 // seen is one organization. Those whose name begins with v are of visitors alone: with enough of
@@ -120,6 +124,7 @@ type seen struct {
 	usedAt            time.Time // when somebody of the work behind was last in it
 	tries, inside     int       // of the work behind: who asks to stay, and who is in it
 	removing          bool
+	removals          int
 	list              *list
 	run               *run
 	withdrawn         bool // its list was taken back, which the next look at the lists finds out
@@ -133,6 +138,8 @@ type waiter struct {
 	since time.Time
 	turns map[string]*turns // of each other organization, since then
 	now   bool              // it has its turn now
+	// removals is how many its organization had when it asked.
+	removals int
 }
 
 // turns is how many an organization had, and which of its list and its run may have had them:
@@ -148,6 +155,7 @@ type list struct {
 	waiter
 	left   int
 	piece  time.Duration
+	sentIn int  // the opening in which it last had a piece in the place
 	full   bool // the month is used up
 	taken  bool // it is being tried, or sends
 	aside  bool // it was turned away
@@ -173,6 +181,8 @@ type guest struct {
 	left   bool
 	giveUp context.CancelFunc
 	gaveUp time.Time
+	// removals is how many its organization had when it came.
+	removals int
 }
 
 func (g *guest) String() string { return g.what + " of " + g.of.id }
@@ -203,6 +213,23 @@ func (p *play) breaks(fault string) {
 	p.mu.Lock() // for good: what it says is the last
 	fmt.Println(p.told(fault))
 	os.Exit(1)
+}
+
+// watched ends the play once it goes no further. It is no part of it, and has the computer's own clock.
+func (p *play) watched(over <-chan struct{}) {
+	last, since := int64(-1), time.Now()
+	for {
+		select {
+		case <-over:
+			return
+		case <-time.After(time.Second):
+		}
+		if now := p.looks.Load(); now != last {
+			last, since = now, time.Now()
+		} else if time.Since(since) > stuck {
+			p.breaks("it goes no further: the organizations are locked, or something never ends")
+		}
+	}
 }
 
 // begins has something go on beside the steps.
@@ -409,6 +436,7 @@ func (p *play) comes(of *seen, work bool) {
 	ctx, g.giveUp = context.WithCancel(context.Background())
 	p.mu.Lock()
 	p.guests = append(p.guests, g)
+	g.removals = of.removals
 	if !work {
 		of.mayBeUsual = true
 	}
@@ -436,8 +464,20 @@ func (p *play) comes(of *seen, work bool) {
 		p.guests = slices.DeleteFunc(p.guests, func(one *guest) bool { return one == g })
 		if err != nil {
 			p.says("%s is told: %v", g, err)
+			// As many visitors as there are places may be there already.
+			if g.gaveUp.IsZero() && (work || !errors.Is(err, orgs.ErrBusy)) {
+				p.sentAway(g, of, g.removals)
+			}
 		}
 	})
+}
+
+// sentAway is that somebody is told no who has not given up: only a removal or a stop is a reason.
+// mu is held.
+func (p *play) sentAway(who fmt.Stringer, of *seen, removals int) {
+	if !p.stopped && !of.removing && of.removals == removals {
+		p.fails("%s is sent away, and has not given up", who)
+	}
 }
 
 // out is that one of the work behind leaves an organization. mu is held.
@@ -485,6 +525,7 @@ func (p *play) lets(g *guest) {
 func (p *play) removes(of *seen) {
 	p.mu.Lock()
 	of.removing = true
+	of.removals++
 	if of.list != nil {
 		of.list.waits = false
 	}
@@ -557,6 +598,20 @@ func (p *play) has(w *waiter) {
 	}
 }
 
+// nobodyWaits is that a list has one more piece in the place that it has already. Whoever waits for
+// that place then waits for the whole list. One that a visitor may have in a usual place needs no turn,
+// and one that asked only now may not stand in the line yet. mu is held.
+func (p *play) nobodyWaits(l *list) {
+	for _, one := range p.at {
+		for _, other := range one.waiters() {
+			gaveUp := one.run != nil && other == &one.run.waiter && !one.run.gaveUp.IsZero()
+			if one != l.of && other.waits && !gaveUp && !one.mayBeUsual && time.Since(other.since) > atOnce {
+				p.fails("%s goes on in the place, and %s waits for it since %v", l, other, other.since.Sub(p.began))
+			}
+		}
+	}
+}
+
 func (s *seen) waiters() (all []*waiter) {
 	if s.list != nil {
 		all = append(all, &s.list.waiter)
@@ -615,6 +670,9 @@ func (p *play) runs(of *seen, messages int, piece time.Duration) {
 			r.waits = false
 			if err != nil || !did {
 				p.says("%s ends: %v", r, err)
+				if r.gaveUp.IsZero() {
+					p.sentAway(r, of, r.removals)
+				}
 			}
 			p.mu.Unlock()
 			if err != nil || !did {
@@ -634,6 +692,7 @@ func (p *play) asks(w *waiter) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	w.of.tries++
+	w.removals = w.of.removals
 	if w.of.opening {
 		w.of.mayHold = true
 	}
@@ -708,6 +767,10 @@ func (p *play) tries(of *seen) {
 		of.tries--
 		if err != nil {
 			l.taken = false
+			if !errors.Is(err, orgs.ErrNoPlace) {
+				p.says("%s is told: %v", l, err)
+				p.sentAway(l, of, l.removals)
+			}
 		}
 		if errors.Is(err, orgs.ErrNoPlace) && of.list == l {
 			l.aside = true
@@ -781,6 +844,12 @@ func (p *play) sends(o *orgs.Org, l *list, looked chan struct{}) {
 			of.mayBeUsual = slices.ContainsFunc(p.guests, func(g *guest) bool { return g.of == of && !g.work && !g.over })
 		}
 		p.has(&l.waiter)
+		if one {
+			if l.sentIn == of.openings {
+				p.nobodyWaits(l)
+			}
+			l.sentIn = of.openings
+		}
 		had = true
 		done = l.left == 0 || l.full
 		p.mu.Unlock()
@@ -804,6 +873,7 @@ func (p *play) passes(d time.Duration) {
 	const look = 500 * time.Millisecond
 	for ; d > 0 && !p.wrong(); d -= look {
 		support.Passes(min(d, look))
+		p.looks.Add(1)
 		p.Count() // where they are locked it never returns
 		p.holds()
 	}
