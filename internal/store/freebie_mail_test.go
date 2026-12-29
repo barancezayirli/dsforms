@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -624,5 +625,29 @@ func TestALineSaysWhatBecameOfItAndWhereItIsSentAgain(t *testing.T) { // ACT-AC3
 	}
 	if buttons == 0 || buttons == len(lines) {
 		t.Errorf("%d of %d lines have a button, so this tests nothing", buttons, len(lines))
+	}
+}
+
+// TestAFreebieNotInThePlanIsNotedAndNotSentLater: the message says so, nothing is given, and it stays
+// so when the message is held and let in again under a plan that has the freebie.
+func TestAFreebieNotInThePlanIsNotedAndNotSentLater(t *testing.T) { // ACT-AC48, E12
+	t.Parallel()
+	b, _ := inFile(t)
+	b.gives("f1", "list.pdf", []byte("a list"))
+	b.must(second(b.TakeSubmission(Submission{ID: "m", FormID: "f1", RawData: `{"email":"elif@example.com"}`, CreatedAt: b.now}, b.limits(9, 9).WithoutFreebie())))
+	said := func() (got string) {
+		b.must(b.DB().QueryRow("SELECT state || ' ' || why || ' ' || (ended_at <> '') FROM runs WHERE submission_id = 'm' AND step_id = ?", StepFreebie).Scan(&got))
+		return got
+	}
+	if got := said(); got != "left_out plan 1" {
+		t.Errorf("E12 the run of the freebie is %q", got)
+	}
+	b.must(second(b.HoldByHand("m", "ada", b.limits(9, 9))))
+	b.release(9, "m")
+	if _, err := b.GiftOf("m"); !errors.Is(err, ErrNotFound) || said() != "left_out plan 1" {
+		t.Errorf("E12 let in again under a plan that has it: the gift %v, the run %q, want neither changed", err, said())
+	}
+	if lines := b.lines(); len(lines) != 0 {
+		t.Errorf("E12 \"Who got it\" has %+v", lines)
 	}
 }
