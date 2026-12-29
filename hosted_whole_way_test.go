@@ -23,6 +23,7 @@ import (
 
 	"github.com/barancezayirli/formward/internal/access"
 	"github.com/barancezayirli/formward/internal/plan"
+	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
@@ -520,12 +521,14 @@ func TestOneSideIsAwayWhileAllElseIsDone(t *testing.T) { // ACT-AC48, ACT-R6, AC
 				_, err := s.TakeEntry(store.WaitlistEntry{ID: "zz-stays", WaitlistID: o.list, Email: "stays@visitors.example", RawData: "{}", CreatedAt: w.now()}, store.NoLimit())
 				w.must(err)
 			})
-			for _, m := range lettersTo(w.o.box, who) {
-				if e := m.Open(t); !strings.Contains(e.Text, "/thanks/") {
-					leavesByMail(t, "ACT-AC44", w, wayOut(t, "ACT-R20", e))
-				}
+			var link string
+			w.in(o.id, func(s *store.Store) { link = leaveLink(t, s, o.list, who) })
+			all := lettersTo(w.o.box, who)
+			if !slices.ContainsFunc(all, func(m postbox.Mail) bool { return strings.Contains(m.Open(t).Text, w.site+link) }) {
+				t.Errorf("ACT-R20 none of the %d emails to the person has their way out", len(all))
 			}
-			had := len(lettersTo(w.o.box, who))
+			leavesByMail(t, "ACT-AC44", w, link)
+			had := len(all)
 			must(t, sendsLetter(t, ada, ada.at("/waitlists/"+o.list+"/broadcast"), url.Values{"subject": {"zz-doors"}, "body": {"They are open."}}), http.StatusFound)
 			w.behind.SendMail(context.Background())
 			mailTo(t, w.o.box, "stays@visitors.example", 1)
