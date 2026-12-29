@@ -21,8 +21,8 @@ those beyond the program at a moment.
 agent. Twenty has one. E12 wants what is left out said. The store is told that there is no freebie, so it
 notes no run (`allows` in `internal/hosted/limits.go`).
 
-**Stopped at random, on the service too** (`hosted_whole_stop_test.go`): `TestTheServiceIsStoppedAtRandom`, about
-2 s beside the build, and `TestSlow_TheServiceIsStoppedAtRandom` (12 numbers). The visitors, the stops and the
+**Stopped at random, on the service too** (`hosted_whole_stop_test.go`): `TestTheServiceIsStoppedAtRandom` (4 numbers,
+about 4 s beside the build), and `TestSlow_TheServiceIsStoppedAtRandom` (12 numbers). The visitors, the stops and the
 checks are those of `whole_stop_test.go`. Added is the way in that only the service has: messages wait over the
 limit, on arrival or given back from the quarantine, and are let in between two kills by a bigger plan or by the
 night. The first start is always a night with room for some of them.
@@ -64,7 +64,7 @@ has the name, and each caller says so.
 | 3: no mail server | `TestWithoutAMailServerAllButTheEmailsIsDone` | green |
 | 4: an install is updated | `TestAnUpdatedInstallTellsAndAnswersAsBefore`, from 1.1.0 and 1.3.0 | green |
 | 5: the update is killed, an old backup is put back | `TestAnUpdateThatIsKilledIsDoneOnce`, `TestAnOldBackupPutBackHasEachSettingOnce` | green |
-| 6: stopped at random | `TestAnInstallIsStoppedAtRandom`, `TestSlow_AnInstallIsStoppedAtRandom` (12 numbers) | green |
+| 6: stopped at random | `TestAnInstallIsStoppedAtRandom` (4 numbers), `TestSlow_AnInstallIsStoppedAtRandom` (12 numbers) | green |
 | 6: what waited over a stop | `TestWhatWaitedOverAStopDoesNotWaitForTwenty` | **red** |
 | 7: hostile text | `TestWhateverIsTypedStaysTextAllTheWay` | green |
 
@@ -80,8 +80,12 @@ want no other step to wait for it. The order of the waitlist's numbers has to st
 
 **The stop at random.** `STOPS=<number>` repeats it; a failure prints it. The number settles the messages, who
 refuses, and at which request the program is killed or stopped; the order between messages running at once is
-the computer's. By E5 a step may be done once more for each time that it was under way at a kill, the
-freebie's email too. An install has no limit, so nothing is ever freed there: that way in is the hosted side's.
+the computer's. It ends by force, or as it is asked to: with everybody answering, or nobody any more. By E5 a
+step may be done once more for each time that it was cut off, the freebie's email too. With all well in the end
+only what is refused for good or was tried five times may have failed; each address has its confirmation and its
+freebie. Wrong builds, all red: a step given up after a kill, a claim that nobody takes up again, a stop that
+counts as done (seldom: 6 of 40 numbers), a confirmation or a freebie that is not sent after a kill, either sent
+twice, a message stored just after the answer. An install has no limit, so nothing is ever freed there: that way in is the hosted side's.
 
 **For the ui-checker (case 8)**, on a phone, in dark, by keyboard alone, with long foreign names:
 - "After a submit": empty, all kinds of steps, one failing; the choice of kinds; the page of each kind.
