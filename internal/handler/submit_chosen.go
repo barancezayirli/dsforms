@@ -92,14 +92,15 @@ func (p VisitorPages) refuseFields(w http.ResponseWriter, r *http.Request, wrong
 	for _, one := range wrong {
 		why[one.Name] = one.Why
 	}
+	said := map[string]any{"error": fieldsWrong.error, "fields": why}
 	if fromReadyForm(r) {
-		// It may lack a field that was chosen since it was opened, and names it above. In a header, which
-		// no line holds.
-		labels := url.Values{}
+		// It may lack a field that was chosen since it was opened, and names it above. In the
+		// answer itself: a header has no room for them.
+		labels := map[string]string{}
 		for _, one := range wrong {
-			labels.Set(one.Name, fields.Label(one.Name))
+			labels[one.Name] = fields.Label(one.Name)
 		}
-		w.Header().Set(labelsHeader, labels.Encode())
+		said["labels"] = labels
 	}
-	writeJSON(w, fieldsWrong.status, map[string]any{"error": fieldsWrong.error, "fields": why})
+	writeJSON(w, fieldsWrong.status, said)
 }
