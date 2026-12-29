@@ -37,10 +37,11 @@ Docker waits; a second signal ends it at once. On a very busy computer those 10
 may cut a stop short, so give it more (`stop_grace_period: 20s`, as
 `docker-compose.yml` does, or `docker stop -t 20`). What it could not finish is
 counted in one log line (`stopped before these were done: 2 emails, 1 webhook`):
-a message's email or webhook named there is not sent again, and a waitlist email
-goes on after the next start. A waitlist email that was with the mail server
-when the program ended, however it ended, is not sent again: the page lists it as
-one that may have arrived.
+what a message still had to do under [After a submit](after-a-submit.md) is done
+after the next start, and what the stop cut off may arrive twice. An email to
+everyone on a waitlist goes on after the next start. One that was with the mail
+server when the program ended, however it ended, is not sent again: the page
+lists it as one that may have arrived.
 
 ## The daily summary
 
@@ -145,6 +146,11 @@ the way in. The upload may have any size for which the disk has room: three
 times its size and 100 MB more have to be free beside the database, so that
 messages still find room. It must be a SQLite database rather than an archive —
 there is no decompression on that path.
+
+**Making a backup needs room too**, on the page and with the command: three times
+the size of the database, in the temporary folder of the server (`TMPDIR`, or
+`/tmp`). Files that you give away as [freebies](freebies.md) are in the database,
+so they count. The room is free again once the backup is made.
 
 One thing to know about where such a file came from: **`cp` is not a way to copy
 a running SQLite database.** It takes the main file without the `-wal` beside

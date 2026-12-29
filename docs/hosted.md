@@ -399,8 +399,10 @@ email, and 0 for one that had neither. Set your own number with `plan set`.
 ## Everything of an organization as one file
 
 An owner can prepare it under Organization, Data: a zip of files that a spreadsheet
-opens, with the forms, messages, held messages, waitlists, sign-ups, filter rules,
-members and what was sent to waitlists. Of what waits, and of held messages over the
+opens, with the forms and their chosen fields, the actions after a submit and what
+each did with each message, messages, held messages, freebies and who got them,
+waitlists, sign-ups, filter rules, members, what was sent to waitlists, and which
+connections there are (never their address or key). Of what waits, and of held messages over the
 plan, it has the numbers alone. Webhook addresses, passwords, tokens and connected apps
 are not in it.
 
