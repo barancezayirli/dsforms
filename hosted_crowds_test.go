@@ -516,13 +516,14 @@ func (c *crowd) besideARound(t *testing.T, other *crowd) {
 // noLonger fails when visitors waited clearly longer than those of the same moment who had
 // nothing else beside them.
 //
-// About half of them find the organization open, with a round and without. The others wait until
-// another is closed for it. Without a round one is closed after the other, so nearly everybody
-// stands in that line, and the few who are in are answered at once. A round opens organizations
-// beside the usual number, and then many are closed together: more visitors are in at a time, and
-// more are answered. So the slower part of them waits less than without a round, and the quicker
-// half longer, by some tenths of a second in the middle: mostly those who write, for the turn to
-// write to the main database. That is so too with a round that only opens each and writes nothing.
+// On a slow disk with twice as many organizations as may be open, about half of them find theirs
+// open, with a round and without. The others wait until another is closed for it. Without a round
+// one is closed after the other, so nearly everybody stands in that line, and the few who are in
+// are answered at once. A round opens organizations beside the usual number, and then many are
+// closed together: more visitors are in at a time, and more are answered. So the slower part of
+// them waits less than without a round, and the quicker half longer, by some tenths of a second
+// in the middle: mostly those who write, for the turn to write to the main database. That is so
+// too with a round that only opens each and writes nothing. It is not so of every round.
 //
 // So the middle one is no measure of what a round holds up. The quickest tenth shows what holds
 // up everybody. The mean says how many are answered in a time, as each comes again at once: it
