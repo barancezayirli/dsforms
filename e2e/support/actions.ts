@@ -2,7 +2,7 @@
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import type { App } from './app.ts';
-import { aHook, beside, fiveSteps, pressesAgain, steps } from './happened.ts';
+import { aHook, beside, fiveSteps, pressesAgain, steps as whatHappened } from './happened.ts';
 import { letIn } from './letin.ts';
 import { addStep, getsOne, gives, newForm, write } from './made.ts';
 import { openMenu, place } from './menu.ts';
@@ -69,9 +69,32 @@ export const actions: Record<string, Action[]> = {
       await page.goto('/admin/forms/new');
       await field(page, 'Name').fill('Made here');
       await button(page, 'Create form').click();
-      await page.waitForURL(/\/admin\/forms\/[^/]+\/edit$/);
+      await page.waitForURL(/\/admin\/forms\/[^/]+\/connect$/);
       await says(page, 'Form created.');
-      await expect(field(page, 'Name')).toHaveValue('Made here');
+      await expect(main(page)).toContainText('Made here');
+    } },
+    { name: 'make a form that is ready-made', post: '/admin/forms/new', run: async ({ page }) => {
+      await page.goto('/admin/forms/new');
+      await field(page, 'Name').fill('Made here');
+      await main(page).getByText('Give me a ready-made form', { exact: true }).click();
+      await button(page, 'Create form').click();
+      await page.waitForURL(/\/admin\/forms\/[^/]+\/ready$/);
+      await says(page, 'Form created.');
+    } },
+    { name: 'say what is in the ready-made form', post: '/admin/forms/{id}/ready', run: async ({ page, d }) => {
+      await page.goto(`${inbox(d)}/ready`);
+      await field(page, 'Title').fill('Ask for a quote');
+      await main(page).getByText('Dark', { exact: true }).click();
+      await button(page, 'Save changes').click();
+      await says(page, 'Saved.');
+      await expect(field(page, 'Title')).toHaveValue('Ask for a quote');
+      await expect(main(page).getByRole('radio', { name: 'Dark', exact: true })).toBeChecked();
+      await expect(page.frameLocator('iframe').getByRole('heading', { name: 'Ask for a quote' })).toBeVisible();
+    } },
+    { name: 'open the ready-made form alone', run: async ({ page, d }) => {
+      await page.goto(`${inbox(d)}/ready`);
+      await page.goto((await main(page).getByRole('link', { name: 'Open it' }).getAttribute('href'))!);
+      await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
     } },
     { name: "change a form's name", post: '/admin/forms/{id}/edit', run: async ({ page, d }) => {
       await page.goto(`${inbox(d)}/edit`);
@@ -244,7 +267,7 @@ export const actions: Record<string, Action[]> = {
         await pressesAgain(page, 1);
         await expect.poll(async () => {
           await page.goto(path);
-          return steps(page).nth(1).getByLabel('Done', { exact: true }).count();
+          return whatHappened(page).nth(1).getByLabel('Done', { exact: true }).count();
         }, 'opened again it says that it was done').toBe(1);
         expect(hook.times(), 'it was tried once').toBe(1);
       } finally {
@@ -511,7 +534,10 @@ export const notFromAPage: Record<string, string> = {
  * nobody misses it. A new one is not here, so no-script.spec.ts fails until it says how.
  */
 export const hooks: Record<string, string> = {
-  'sorted-rows': 'choose the fields of a form', 'sorted-handle': 'choose the fields of a form',
+  'sorted-rows': 'choose the fields of a form, and put the actions in another order', 'sorted-handle': 'the buttons "Move up" and "Move down" of the same row: choose the fields of a form, and put the actions in another order',
+  'sorted-saves': 'put the actions in another order: a drop is sent at once, as a press of "Move up" or "Move down" is',
+  'sorted-place': 'put the actions in another order: the place of a drop, which a script fills in; the two buttons say up or down in its place',
+  'sorted-fixed': 'the row that everything starts from has no buttons, so nothing moves it without a script either',
   unsaved: 'the browser asks before what was typed is lost; without a script nothing can ask (fields.spec.ts)',
   autosubmit: 'choose 50 rows a page',
   bulk: 'delete two messages together', 'bulk-item': 'delete two messages together', 'bulk-action': 'delete two messages together',

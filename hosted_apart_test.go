@@ -112,6 +112,8 @@ var callsOf = map[string][]call{
 	"GET /admin/forms/{id}/freebie":                 {{path: "/admin/forms/<form2>/freebie"}},
 	"POST /admin/forms/{id}/freebie":                {{path: "/admin/forms/<form2>/freebie", fields: fieldsWith("give", "link", "link", "https://zz-new.example")}},
 	"POST /admin/forms/{id}/freebie/remove":         {{path: "/admin/forms/<form2>/freebie/remove"}},
+	"GET /admin/forms/{id}/ready":                   {{path: "/admin/forms/<form>/ready"}},
+	"POST /admin/forms/{id}/ready":                  {{path: "/admin/forms/<form>/ready", fields: fieldsWith("title", "zz-new", "button", "zz-new", "thanks", "zz-new", "colours", "dark")}},
 	"POST /admin/forms/{id}/submissions/bulk-delete": {{path: "/admin/forms/<form>/submissions/bulk-delete",
 		fields: fieldsWith("ids", "<message>", "ids", "<message2>"), some: true}},
 	"POST /admin/forms/{id}/send-link": {{path: "/admin/forms/<form>/send-link"}},
@@ -192,6 +194,8 @@ var callsOf = map[string][]call{
 	"GET /success":                      {{no: ofVisitors}},
 	"GET /healthz":                      {{no: noID}},
 	"* /mcp":                            {{no: "the tools of an agent are asked one by one (hosted_apart_agents_test.go)"}},
+	"GET /f/{formID}/form":              {{path: "/f/<own form>/form", no: ofVisitors}},
+	"GET /embed.js":                     {{no: "a file that everybody may have"}},
 	"GET /f/{formID}/thanks":            {{path: "/f/<own form>/thanks", no: ofVisitors}},
 	"GET /f/{formID}/thanks/{key}":      {{path: "/f/<own form>/thanks/zz", no: oneIsSecret}},
 	"GET /f/{formID}/thanks/{key}/file": {{path: "/f/<own form>/thanks/zz/file", no: oneIsSecret}},
@@ -252,7 +256,7 @@ var theShares = []struct {
 	name string
 	of   *regexp.Regexp
 }{
-	{"forms", regexp.MustCompile(`^/admin/forms(/new|/\{id\}(/edit|/connect|/fields|/spam|/after(/.*)?|/freebie(/remove)?|/delete|/export|/send-link)?)?$`)},
+	{"forms", regexp.MustCompile(`^/admin/forms(/new|/\{id\}(/edit|/connect|/fields|/spam|/after(/.*)?|/freebie(/remove)?|/ready|/delete|/export|/send-link)?)?$`)},
 	{"messages", regexp.MustCompile(`^/admin/(forms|submissions|search)\b`)},
 	{"picked ones to delete", regexp.MustCompile(`^/admin/quarantine/(delete$|picked delete )`)},
 	{"picked ones with one of the inbox", regexp.MustCompile(`^/admin/quarantine/picked \w+ <message>`)},
@@ -752,7 +756,12 @@ var madeNow = regexp.MustCompile(`made=[\w-]+|code=[\w-]+|fwd_\w+|\b\d{10}\.[0-9
 // The other organization stands in the menu of whoever owns it too, whatever they ask for.
 func (w *twins) without(o outcome, ids []string) (out outcome) {
 	take := takesOut(ids, "Boxworks zz-box", "NAME", w.box, "ORGANIZATION", w.ids["never"]["organization"], "ORGANIZATION")
+	path, _, _ := strings.Cut(o.path, "?")
+	filledInOnce := strings.HasPrefix(path, "/f/") && strings.HasSuffix(path, "/form")
 	out = o.with(func(text string) string {
+		if filledInOnce { // the key of a ready-made form is a new one each time, and the one value its page has
+			text = keyOfAForm.ReplaceAllString(text, "KEY")
+		}
 		return aTime.ReplaceAllStringFunc(madeNow.ReplaceAllString(take.Replace(text), "MADE"), func(at string) string {
 			if when, err := time.Parse(time.RFC3339, at); err == nil && time.Since(when).Abs() < 10*time.Minute {
 				return "NOW"
@@ -771,6 +780,8 @@ func (w *twins) without(o outcome, ids []string) (out outcome) {
 	out.rows = strings.Join(rows, "")
 	return out
 }
+
+var keyOfAForm = regexp.MustCompile(`value="[\w-]{16,}"`)
 
 var aTime = regexp.MustCompile(`\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ`)
 

@@ -75,8 +75,8 @@ func fillsIn(t *testing.T, r http.Handler, n int, form, accept, typed string) (*
 // aThanks is the address of a page of thanks, with the key of a freebie or without.
 var aThanks = regexp.MustCompile(`^/f/([^/]+)/thanks(?:/([A-Za-z0-9_-]{22,64}))?$`)
 
-// keyOf is the key in the address where a visitor lands, "" for none.
-func keyOf(t *testing.T, where, to string) string {
+// freebieKeyOf is the key in the address where a visitor lands, "" for none.
+func freebieKeyOf(t *testing.T, where, to string) string {
 	t.Helper()
 	m := aThanks.FindStringSubmatch(strings.TrimPrefix(to, site))
 	if m == nil {
@@ -89,7 +89,7 @@ func keyOf(t *testing.T, where, to string) string {
 func isGiven(t *testing.T, r http.Handler, n int, form, typed string) (v *visitor, path string, page answer) {
 	t.Helper()
 	v, a := fillsIn(t, r, n, form, chrome, typed)
-	if a.status != http.StatusFound || keyOf(t, "ACT-AC33 a message that is let in", a.to) == "" {
+	if a.status != http.StatusFound || freebieKeyOf(t, "ACT-AC33 a message that is let in", a.to) == "" {
 		t.Fatalf("ACT-AC33 a message that is let in: %d to %q, want the page with the freebie", a.status, a.to)
 	}
 	return v, a.to, v.get(a.to)

@@ -2,8 +2,10 @@ package main
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/sqlfile"
@@ -18,10 +20,33 @@ type queries struct{ *dbfail.Queries }
 // that watches the queries.
 func oneCache(path string) string { return sqlfile.Address(path, "cache=shared") }
 
-// watchQueries starts to watch the database of s, after the test has filled it.
+// watchQueries starts to watch the database of s, after the test has filled it. Counted and refused is
+// what the request itself asks: the steps of a message, say, go on beside the answer, and were the last
+// query of a request now and then. A test of those says so with WithWhatIsLeft.
 func watchQueries(t *testing.T, s *store.Store) *queries {
 	t.Helper()
-	return &queries{dbfail.Watch(t, s.DB())}
+	q := &queries{dbfail.Watch(t, s.DB())}
+	q.OfTheRequestAlone()
+	return q
+}
+
+// TestTheStepsOfAMessageAreNoQueryOfWhoeverLetItIn, however soon they are done: here the answer is looked
+// at only once they are.
+func TestTheStepsOfAMessageAreNoQueryOfWhoeverLetItIn(t *testing.T) { // GRD-AC23, ACT-R4
+	t.Parallel()
+	f := newFollowed(t, emailTo("me@people.example"))
+	q := watchQueries(t, f.s)
+	held(t, f.s, "f1", "m1", time.Hour, map[string]string{"message": "Tea boxes"})
+	asked := q.During(nil, func() {
+		must(t, f.v.post("/admin/quarantine/m1/restore", nil), http.StatusSeeOther)
+		if got := f.ends("m1", 1); got != "done 1" {
+			t.Errorf("the email is %s, want done", got)
+		}
+	})
+	beside := slices.DeleteFunc(q.Who(), func(one string) bool { return !strings.Contains(one, "beside the request") })
+	if asked == 0 || whereIs(t, f.s, "m1") != "inbox, unread" || len(beside) > 0 {
+		t.Errorf("the message is %s, and with the request is counted what goes on beside it: %q", whereIs(t, f.s, "m1"), beside)
+	}
 }
 
 // eachRefused asks for one thing again and again, as v: each time another of its

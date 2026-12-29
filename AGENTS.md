@@ -671,7 +671,10 @@ restoring a held submission sends the email *and* the webhook.
 **Templates.** `base.html` is parsed once and cloned per page; each page defines
 `{{define "content"}}`. A bare page (sign-in, thank-you, 404, 500, approving an
 app) is a document of its own between `{{template "bare-start" …}}` and
-`{{template "bare-end"}}`. A new page joins **two** lists: `handler.Pages`
+`{{template "bare-end"}}`. The ready-made form (`public_form.html`) is one that stands
+in a frame on other sites: it alone loads `static/form.css` and `static/form.js`,
+carries only the icons it shows, and `static/embed.js`, served at `/embed.js`, is the
+script that other sites load. A new page joins **two** lists: `handler.Pages`
 (`internal/handler/pages.go`, read by `pages.go` and by the tests) and the test
 data in `internal/handler` (`populatedPageData`, or `standalonePageData` for a
 bare page). `TestRealTemplatesCoverEveryPage` walks the directory and catches a
@@ -697,7 +700,8 @@ keyboard and without a script, and the script adds dragging.
 address and its own save, which writes its own columns alone.
 
 `static/app.css` has four sections, in this order: **Tokens** (the only place a
-colour is written; light and dark follow `prefers-color-scheme`), **Layout**,
+colour is written; light and dark follow `prefers-color-scheme`, and a ready-made
+form set to one of them by its owner keeps it, so the dark tokens stand twice), **Layout**,
 **Parts** (each rule starts with a part class) and **Pages** (only what a page
 not yet on the parts still needs; it shrinks as pages move, and no rule stays
 that nothing uses). `look_test.go` checks all of this, and holds the list of

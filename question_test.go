@@ -82,6 +82,8 @@ var needNoQuestion = map[string]string{
 	" do=leave":                                 "the page is the question: leave the waitlist, or close it",
 	" do=join":                                  "takes back the leaving, and the same link leaves again",
 	"/admin/forms/*/freebie":                    "saves what was typed or chosen, which can be again; to remove it asks",
+	"/admin/forms/*/ready":                      "saves what was typed, which can be typed again",
+	"/f/*":                                      "a visitor sends what they typed, as with any form of a website",
 }
 
 // unasked says which forms that change something could be sent without a

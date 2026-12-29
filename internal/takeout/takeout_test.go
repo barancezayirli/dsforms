@@ -35,7 +35,7 @@ var noon = time.Date(2031, time.March, 10, 12, 0, 0, 0, time.UTC)
 // The columns that each file has whatever is in it. A file of messages or of people has one for
 // each field after them.
 var columns = map[string][]string{
-	"forms.csv":     {"id", "name", "created_at", "messages_file", "held_file", "notifies", "redirect", "webhook", "webhook_format", "spam_threshold", "accepts", "trap"},
+	"forms.csv":     {"id", "name", "created_at", "messages_file", "held_file", "notifies", "redirect", "webhook", "webhook_format", "spam_threshold", "accepts", "trap", "ready_title", "ready_button", "ready_thanks", "ready_colours"},
 	"fields.csv":    {"form_id", "form", "place", "name", "kind", "required"},
 	"freebies.csv":  {"form_id", "form", "name", "link", "file", "size", "subject", "body", "since"},
 	"gifts.csv":     {"form_id", "form", "message_id", "name", "email"},

@@ -26,8 +26,7 @@ type aSection struct {
 	columns    []string // that a save changes
 }
 
-// theSections are those of this version, in the order of the tabs. The ready-made form
-// comes with its own task.
+// theSections are those of this version, in the order of the tabs.
 var theSections = []aSection{
 	{"Basics", "/edit", url.Values{"name": {"zz-new"}, "email_to": {"new@example.com"}}, []string{"email_to", "name"}},
 	{"Connect", "/connect", nil, nil},
@@ -35,6 +34,7 @@ var theSections = []aSection{
 	{"Spam", "/spam", url.Values{"spam_threshold": {"4"}}, []string{"spam_threshold"}},
 	{"After a submit", "/after", nil, nil}, // a list, each step of which has a page (form_steps_test.go)
 	{"Freebie", "/freebie", url.Values{"give": {"link"}, "link": {"https://new.example/guide"}, "link_name": {"zz-guide"}, "subject": {"zz-yours"}, "text": {"zz-here"}}, []string{"freebies"}},
+	{"Ready-made form", "/ready", readyWords("zz-title", "zz-button", "zz-thanks", colourDark), []string{"ready_button", "ready_colours", "ready_thanks", "ready_title"}},
 }
 
 // inSections is what was typed about a form, by the address of the section that saves it.
@@ -80,18 +80,20 @@ func TestTheSettingsOfAFormAreInSections(t *testing.T) { // ACT-AC52, ACT-R12
 	many(t, s, "f1", 3)
 	v := admin(t, r)
 	says := map[string][]string{ // as drawn
-		"Basics":         {"Name", "Send an email to", "Leave it empty to only keep messages here.", "Delete this form", "Its 3 messages go with it, and the address stops working.", "Export messages", "Delete form"},
-		"Connect":        {"Address", "Put it in the action of any HTML form.", "https://example.com/f/f1", "Or start from this form", "It works", "Last message", "In all"},
-		"Fields":         {"Which fields", "Accept any field", "Every field your form sends is kept.", "Only the fields I choose", "Other fields are dropped. A message without a required one is refused.", "Add a field", "Trap for bots", "Name of the trap field", "People never see it. A bot that fills it is caught. Change the name if bots learn it. Never use the name of a field that your form has."},
-		"Spam":           {"How strict", "Messages at or over this score wait in quarantine for 30 days. Nothing is thrown away.", "As for every form", "Lenient · 9", "Balanced · 6", "Strict · 4", "One suspicious link gets through.", "One suspicious link is held. One spam word is not.", "One spam word is enough to be held."},
-		"After a submit": {"What happens after a submit", "From top to bottom. If one fails, the next ones still run.", "A message passes the spam check", "Send me an email", "old@example.com", "Post to Slack", "Show a page", "https://old.example/thanks", "Add an action"},
-		"Freebie":        {"The freebie", "A file", "A link", "Price list 2027.pdf", "Replace", "Remove", "The email", "You can use {{name}} and {{email}}.", "What they see", "See the page"},
+		"Basics":          {"Name", "Send an email to", "Leave it empty to only keep messages here.", "Delete this form", "Its 3 messages go with it, and the address stops working.", "Export messages", "Delete form"},
+		"Connect":         {"Address", "Put it in the action of any HTML form.", "https://example.com/f/f1", "Or start from this form", "It works", "Last message", "In all"},
+		"Fields":          {"Which fields", "Accept any field", "Every field your form sends is kept.", "Only the fields I choose", "Other fields are dropped. A message without a required one is refused.", "Add a field", "Trap for bots", "Name of the trap field", "People never see it. A bot that fills it is caught. Change the name if bots learn it. Never use the name of a field that your form has."},
+		"Spam":            {"How strict", "Messages at or over this score wait in quarantine for 30 days. Nothing is thrown away.", "As for every form", "Lenient · 9", "Balanced · 6", "Strict · 4", "One suspicious link gets through.", "One suspicious link is held. One spam word is not.", "One spam word is enough to be held."},
+		"After a submit":  {"What happens after a submit", "From top to bottom. If one fails, the next ones still run.", "A message passes the spam check", "Send me an email", "old@example.com", "Post to Slack", "Show a page", "https://old.example/thanks", "Add an action"},
+		"Freebie":         {"The freebie", "A file", "A link", "Price list 2027.pdf", "Replace", "Remove", "The email", "You can use {{name}} and {{email}}.", "What they see", "See the page"},
+		"Ready-made form": {"Your form", "Put it on your site", "Paste this where the form should be.", "Preview"}, // more in ready_settings_test.go
 	}
 	for _, one := range theSections {
 		at := "/admin/forms/f1" + one.path
 		a := must(t, v.get(at), http.StatusOK)
 		for i, other := range theSections {
-			if !slices.Equal(hrefs(a, other.name), tabs[i:i+1]) {
+			// The ready-made form names Fields in its text too, as drawn.
+			if !slices.Equal(slices.Compact(hrefs(a, other.name)), tabs[i:i+1]) {
 				t.Errorf("ACT-AC52 %s leads to %s at %q, want %q", at, other.name, hrefs(a, other.name), tabs[i])
 			}
 		}
@@ -232,7 +234,8 @@ func TestTwoSectionsSavedAtOnceBothStand(t *testing.T) { // ACT-AC52, ACT-R12, A
 	colleague := colleagueOf(t, s)
 	theirsAre := map[string]string{"name": "zz-theirs", "email_to": "theirs@example.com", "trap": "zz-theirs", "chosen_fields": "0", "form_fields": "1 theirs number 0",
 		"spam_threshold": "6", "redirect": "/theirs", "webhook_url": "https://theirs.example/x", "webhook_format": "generic",
-		"freebies": "https://theirs.example/guide zz-theirs zz-theirs zz-theirs"}
+		"freebies":    "https://theirs.example/guide zz-theirs zz-theirs zz-theirs",
+		"ready_title": "zz-theirs", "ready_button": "zz-theirs", "ready_thanks": "zz-theirs", "ready_colours": colourLight}
 	saves := map[string]func() error{ // by another person, in each section
 		"Basics": func() error { return colleague.SaveBasics("f1", "zz-theirs", "theirs@example.com") },
 		"Fields": func() error {
@@ -244,6 +247,10 @@ func TestTwoSectionsSavedAtOnceBothStand(t *testing.T) { // ACT-AC52, ACT-R12, A
 		},
 		"Freebie": func() error {
 			return colleague.SaveFreebie(store.Freebie{FormID: "f1", Link: "https://theirs.example/guide", Name: "zz-theirs", Subject: "zz-theirs", Text: "zz-theirs"}, nil)
+		},
+		"Ready-made form": func() error {
+			_, err := colleague.DB().Exec("UPDATE forms SET ready_title = 'zz-theirs', ready_button = 'zz-theirs', ready_thanks = 'zz-theirs', ready_colours = ? WHERE id = 'f1'", colourLight)
+			return err
 		},
 	}
 	var again []string

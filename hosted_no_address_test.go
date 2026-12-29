@@ -66,7 +66,7 @@ func lostAddresses(t *testing.T) *hosted {
 // givesAway is what of a lost address, or of a way to use it, is in a page.
 func givesAway(body string) (found []string) {
 	for _, one := range []string{"/f/zz-acme-f", "/w/zz-acme-w", "/f/zz-bare-f", "/w/zz-bare-w",
-		"data-copy", "endpoint-url", "form-snippet", "wl-snippet", "Paste", "Get the snippet", "Get the form", "Put the form on your site",
+		"data-copy", "endpoint-url", "embed.js", "<iframe", "form-snippet", "wl-snippet", "Paste", "Get the snippet", "Get the form", "Put the form on your site",
 		"address stops working", "stops accepting", cannotBeShown} {
 		if strings.Contains(body, one) {
 			found = append(found, one)
@@ -83,11 +83,11 @@ func TestAFormWithoutItsAddressSaysSo(t *testing.T) { // ORG-AC31, ORG-AC10
 	for name, who := range map[string]access.User{"its owner": h.ada, "a member": h.mia} {
 		v := h.as(who, h.acme)
 		for page, says := range map[string]string{
-			"/admin/forms/zz-acme-f": formWithout, "/admin/forms/zz-bare-f": formWithout, "/admin/forms/zz-acme-f/connect": formWithout,
+			"/admin/forms/zz-acme-f": formWithout, "/admin/forms/zz-bare-f": formWithout, "/admin/forms/zz-acme-f/connect": formWithout, "/admin/forms/zz-acme-f/ready": formWithout,
 			"/admin/waitlists/zz-acme-w": waitlistWithout, "/admin/waitlists/zz-bare-w": waitlistWithout, "/admin/waitlists/zz-acme-w/edit": waitlistWithout,
 		} {
 			a := v.get(v.root + page)
-			if who == h.mia && a.status != http.StatusOK && (strings.HasSuffix(page, "/edit") || strings.HasSuffix(page, "/connect")) {
+			if who == h.mia && a.status != http.StatusOK && (strings.HasSuffix(page, "/edit") || strings.HasSuffix(page, "/connect") || strings.HasSuffix(page, "/ready")) {
 				continue // her role may not change it
 			}
 			must(t, a, http.StatusOK)
@@ -212,7 +212,7 @@ func TestWhatAFormWithoutItsAddressHasStays(t *testing.T) { // ORG-AC31, ORG-AC1
 func TestAnAddressThatCanNotBeLookedUpIsNotGuessed(t *testing.T) { // ORG-AC31, E3
 	t.Parallel()
 	for _, path := range []string{
-		"/admin/forms/zz-own-f", "/admin/forms/zz-acme-f", "/admin/forms/zz-own-f/connect", "/admin/forms/zz-acme-f/connect",
+		"/admin/forms/zz-own-f", "/admin/forms/zz-acme-f", "/admin/forms/zz-own-f/connect", "/admin/forms/zz-acme-f/connect", "/admin/forms/zz-own-f/ready", "/admin/forms/zz-acme-f/ready",
 		"/admin/waitlists/zz-own-w", "/admin/waitlists/zz-acme-w", "/admin/waitlists/zz-own-w/edit", "/admin/waitlists/zz-acme-w/edit",
 		"/admin/waitlists", "list_forms",
 	} {

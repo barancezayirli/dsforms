@@ -214,13 +214,13 @@ func TestAnInstallGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, ORG-R
 	gained := slices.DeleteFunc(slices.Clone(after), func(c string) bool { return slices.Contains(before, c) })
 	want := []string{
 		"form_fields.form_id", "form_fields.kind", "form_fields.name", "form_fields.place", "form_fields.required",
-		"forms.came_in", "forms.chosen_fields", "forms.steps_made", "forms.trap",
+		"forms.came_in", "forms.chosen_fields", "forms.ready_button", "forms.ready_colours", "forms.ready_thanks", "forms.ready_title", "forms.steps_made", "forms.trap",
 		"freebie_files.bytes", "freebie_files.file", "freebie_files.freebie_id", "freebie_files.piece",
 		"freebies.body", "freebies.file", "freebies.form_id", "freebies.id", "freebies.link", "freebies.name", "freebies.since", "freebies.size", "freebies.subject",
 		"gifts.email", "gifts.form_id", "gifts.freebie_id", "gifts.key", "gifts.name", "gifts.on_page", "gifts.submission_id", "gifts.until",
 		"runs.claimed_until", "runs.ended_at", "runs.id", "runs.kind", "runs.not_before", "runs.place", "runs.said", "runs.state", "runs.step_id", "runs.submission_id", "runs.tries", "runs.why",
 		"steps.fields", "steps.form_id", "steps.id", "steps.is_on", "steps.kind", "steps.place", "steps.target",
-		"submissions.chat_notice", "submissions.chat_tries", "submissions.chat_until", "submissions.held_until", "submissions.send_tries", "submissions.sending_until",
+		"submissions.chat_notice", "submissions.chat_tries", "submissions.chat_until", "submissions.held_until", "submissions.send_tries", "submissions.sending_until", "submissions.sent_key",
 		"submissions.unread_text", "submissions.waits_until", "tally.accepted", "tally.held", "tally.month",
 		"waitlist_entries.confirm_owed", "waitlist_entries.leave_key", "waitlist_entries.left_at", "waitlist_entries.send_tries", "waitlist_entries.sending_until", "waitlist_entries.waits_until",
 		"waitlist_left.left_at", "waitlist_left.person", "waitlist_left.waitlist_id",

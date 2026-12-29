@@ -21,10 +21,15 @@ import (
 // tellPayments sends the emails of a payment of an organization, of those that failed no more
 // than tried times.
 func (b *Background) tellPayments(ctx context.Context, id string, tried int) error {
-	due, err := b.o.Main.PaymentsDue(id, tried)
+	due, err := readInTurn(b, func() ([]service.PaymentEmail, error) { return b.o.Main.PaymentsDue(id, tried) })
 	if err != nil {
 		return err
 	}
+	return b.sendPayments(ctx, id, tried, due)
+}
+
+// sendPayments sends those of due, as tellPayments does.
+func (b *Background) sendPayments(ctx context.Context, id string, tried int, due []service.PaymentEmail) error {
 	return tellEach(ctx, b, id, due, func(o *orgs.Org, one service.PaymentEmail) error {
 		return b.tellOnce(o, "a payment", one.Organization, one.User, onceEmail{
 			claim:   func() (bool, error) { return b.o.Main.ClaimPayment(one, b.now().Add(store.SendingFor), tried) },

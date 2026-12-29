@@ -259,10 +259,10 @@ func TestAFormMadeWithOnlyANameWorksWithItsExampleCode(t *testing.T) { // GRD-AC
 	if want := (store.Form{ID: f.ID, Name: "Contact", CreatedAt: f.CreatedAt, Trap: "_honeypot"}); f != want {
 		t.Errorf("GRD-AC26 the new form is %+v, want %+v", f, want)
 	}
-	if want := "/admin/forms/" + f.ID + "/edit"; made.to != want {
-		t.Fatalf("GRD-AC26 after creating it the browser goes to %q, want its settings, %q", made.to, want)
+	if want := "/admin/forms/" + f.ID + "/connect"; made.to != want {
+		t.Fatalf("GRD-AC26, ACT-AC51 after creating it the browser goes to %q, want its address and code, %q", made.to, want)
 	}
-	page := must(t, v.get("/admin/forms/"+f.ID+"/connect"), 200)
+	page := must(t, v.get(made.to), 200)
 	if !strings.Contains(page.words, "https://example.com/f/"+f.ID) {
 		t.Errorf("GRD-AC26 the settings do not show the address of the form")
 	}
@@ -319,11 +319,14 @@ func TestTheExampleCodeCarriesTheLandingPage(t *testing.T) { // GRD-AC26
 	}
 }
 
+// noNameOfAForm is as drawn (form.new.errors).
+const noNameOfAForm = "Type a name, so you can tell your forms apart."
+
 // wrongForms are what can't be saved, each with the reason the page gives.
 var wrongForms = []struct{ name, field, value, says string }{
-	{"no name", "name", "", "Form name is required."},
-	{"a name of spaces", "name", "   ", "Form name is required."},
-	{"a name of other white space", "name", "\t\u00a0\u3000\r\n", "Form name is required."},
+	{"no name", "name", "", noNameOfAForm},
+	{"a name of spaces", "name", "   ", noNameOfAForm},
+	{"a name of other white space", "name", "\t\u00a0\u3000\r\n", noNameOfAForm},
 	{"a landing page that is no web address", "redirect", "shop.example/thanks", "Redirect must be a full http(s) URL or a path starting with /."},
 	{"a landing page that is a script", "redirect", "javascript:alert(1)", "Redirect must be a full http(s) URL or a path starting with /."},
 	{"a chat address that is no web address", "webhook_url", "ftp://hooks.example/x", "Webhook URL must use http or https."},
@@ -336,6 +339,12 @@ var wrongForms = []struct{ name, field, value, says string }{
 func typed() url.Values {
 	return url.Values{"name": {`Contact "us" <b>now</b> & later`}, "email_to": {"new@example.com"}, "redirect": {"https://shop.example/thanks?a=1&b=2"},
 		"webhook_url": {"https://hooks.example/services/T0?x=1&y=2"}, "webhook_format": {"discord"}}
+}
+
+// typedNew is what of it a new form is made with: the rest can wait.
+func typedNew() url.Values {
+	all := typed()
+	return url.Values{"name": all["name"], "email_to": all["email_to"]}
 }
 
 // kept is what of it has to be on the page again: all but a name of white
@@ -385,13 +394,21 @@ func TestAFormThatCantBeMadeKeepsWhatWasTyped(t *testing.T) { // GRD-AC26
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			r, s := testRouter(t)
-			sent := typed()
+			sent := typedNew()
+			today := sent.Has(tt.field) // or it comes from a page that was open since before the update
 			sent.Set(tt.field, tt.value)
 			a := admin(t, r).post("/admin/forms/new", sent)
 			if a.to != "" {
 				t.Fatalf("GRD-AC26 it sends the browser to %q", a.to)
 			}
-			saysWhy(t, "GRD-AC26 "+tt.name, a, map[string]string{tt.field: tt.says})
+			if today {
+				saysWhy(t, "GRD-AC26 "+tt.name, a, map[string]string{tt.field: tt.says})
+			} else {
+				if n := strings.Count(a.words, tt.says); n != 1 {
+					t.Errorf("GRD-AC26 %s, of an old page: it says why %d times, want once: %q", tt.name, n, mainOf(a).words)
+				}
+				sent.Del(tt.field)
+			}
 			sameFields(t, "GRD-AC26 still on the page", filled(t, a, "/admin/forms/new"), kept(sent))
 			if forms, err := s.ListForms(access.AllForms()); err != nil || len(forms) != 0 {
 				t.Errorf("GRD-AC26 %d forms were made, want none (%v)", len(forms), err)
@@ -459,6 +476,10 @@ func TestSettingsSavedUnchangedStayTheSame(t *testing.T) { // GRD-AC26 (owner, 2
 			f.ID = "f1"
 			if err := s.CreateForm(f); err != nil {
 				t.Fatal(err)
+			}
+			// One whose colours nobody picked is light, and is kept as light with the first save of them.
+			if _, err := s.DB().Exec("UPDATE forms SET ready_colours = ?", colourLight); err != nil {
+				t.Errorf("ACT-R14 the colours of a ready-made form: %v", err)
 			}
 			givesLink(t, s, "f1", "https://boxworks.example/guide?a=1&b=%22", odd)
 			before, gives := onlyForm(t, s), givenBy(t, s, "f1")
@@ -601,7 +622,7 @@ func TestAFormThatCantBeReadOrRemovedSaysSo(t *testing.T) { // GRD-AC26
 		}
 		inTheLook(t, where, a, 500, "Something went wrong")
 	})
-	q.eachRefused(v, func() answer { return v.post("/admin/forms/new", typed()) }, func(where string, a answer) {
+	q.eachRefused(v, func() answer { return v.post("/admin/forms/new", typedNew()) }, func(where string, a answer) {
 		if forms, _ := count(); forms != hadForms {
 			t.Fatalf("GRD-AC26 %s: the form was made, and the answer is %d", where, a.status)
 		}
@@ -611,7 +632,7 @@ func TestAFormThatCantBeReadOrRemovedSaysSo(t *testing.T) { // GRD-AC26
 				t.Errorf("GRD-AC26 %s: %d, to %q, %.200q", where, a.status, a.to, a.body)
 				return
 			}
-			sameFields(t, "GRD-AC26 "+where, filled(t, a, "/admin/forms/new"), typed())
+			sameFields(t, "GRD-AC26 "+where, filled(t, a, "/admin/forms/new"), typedNew())
 			if a.status != 500 {
 				t.Errorf("GRD-AC26 %s: nothing was made, and the status is %d, want 500", where, a.status)
 			}

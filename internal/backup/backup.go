@@ -297,13 +297,15 @@ func rewrite(path string, first func(*sql.DB) error, also ...string) (err error)
 }
 
 // rejected wraps a refusal that came before the live database was touched, and
-// adds ErrNotAttempted where the failure was not the upload's: SQLite says so, or
-// it was of a database the program made for itself.
+// adds ErrNotAttempted where the failure was not the upload's: SQLite says so, it
+// was of a database the program made for itself, or the file system failed, as
+// where the staged upload is gone: nothing that is in a file does that.
 //
 // One function for every step that still reads the staged file, so the two
 // cannot drift into disagreeing about the same error.
 func rejected(err error) error {
-	if machineFault(err) || errors.Is(err, sqlfile.ErrOwnDatabase) {
+	var file *fs.PathError
+	if machineFault(err) || errors.Is(err, sqlfile.ErrOwnDatabase) || errors.As(err, &file) {
 		return fmt.Errorf("%w: %w: %w", ErrRejected, ErrNotAttempted, err)
 	}
 	return fmt.Errorf("%w: %w", ErrRejected, err)

@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -161,6 +162,11 @@ func stillAtStripe(db *service.Main, runs func(id string) (bool, error)) (bool, 
 // serveHosted is main for the hosted service: with HOSTED_DIR set, there is no data file
 // of an install, and nothing of one.
 func serveHosted(cfg config.Config) {
+	// It holds hundreds of databases open, and what it no longer uses is collected sooner than
+	// Go does by itself. Whoever set GOGC decided for themselves (design E12).
+	if os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(50)
+	}
 	db, err := service.Open(cfg.Hosted.Dir)
 	if err != nil {
 		log.Fatalf("failed to open database: %v", err)
@@ -407,7 +413,9 @@ func newDoor(d hostedDeps) *door {
 	var success handler.AdminHandler
 	success.Base = base
 	mountVisitors(r, h.visitors, posted{do: h.visitor("formID", false)}, posted{do: h.visitor("waitlistID", true)},
-		h.leaving(&handler.LeaveHandler{Pages: h.visitors}), staticHandler(true), success)
+		h.leaving(&handler.LeaveHandler{Pages: h.visitors}),
+		posted{do: h.whose("formID", h.visitors.ReadyClosed, h.visitors.ReadyUnavailable, h.visitors.ReadyTooMany)},
+		staticHandler(true), success)
 	accounts.Routes(r, handler.ReadableForm(d.templates, base.AssetVer, root, readsItsOwnBody(root)))
 	if d.till != nil {
 		handler.Open(r, "Stripe, which proves each of its news").Post("/stripe/news", h.stripeTells) // written out: the browser tests read the addresses

@@ -296,7 +296,7 @@ func TestAnAddressOfNobodyHereIsAskedFirst(t *testing.T) { // ORG-AC36, ORG-R20,
 	}
 	linkIn(t, e)
 
-	made := plainly(ada.lands(ada.press(ada.at("/forms/new"), "Create form", typing{"Name": "Made now", "Notify address": "new@lind.example"})))
+	made := plainly(ada.lands(ada.press(ada.at("/forms/new"), "Create form", typing{"Name": "Made now", "Send an email to": "new@lind.example"})))
 	asSaid(t, "ORG-R20", "a new form with a stranger's address", notices(made), "We sent a link to new@lind.example.")
 	if n := w.to("new@lind.example"); n != 1 {
 		t.Errorf("ORG-R20 %d emails went to the address of a new form, want the one with the link", n)

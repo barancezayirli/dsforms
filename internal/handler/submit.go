@@ -2,11 +2,14 @@ package handler
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -161,6 +164,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	ip := ExtractIP(r)
 	redirectURL := redirectTarget(r, "submit: form "+formID, form.Redirect, h.BaseURL, ip)
 
+	next := h.nextFor(r, form)
 	got, ok := h.accept(w, r, form, files)
 	if !ok {
 		return
@@ -191,7 +195,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	// bot traffic and quarantining it would bury the queue it exists to keep
 	// reviewable.
 	if trapped(r, got.trap, "submit: dropped submission for form "+formID) {
-		respondSuccess(w, r, redirectURL)
+		respondTaken(w, r, redirectURL, next)
 		return
 	}
 
@@ -202,14 +206,17 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Printf("submit: form %s: reading filter rules: %v", formID, err)
 	}
-	v := h.Screener.Decide(screen.Input{
+	key := sentKey(r)
+	in := screen.Input{
+		Try:       tryOf(key, data),
 		FormID:    formID,
 		Fields:    data,
 		Files:     files,
 		IP:        ip,
 		Rules:     rules,
 		Threshold: h.effectiveThreshold(form),
-	})
+	}
+	v := h.Screener.Decide(in)
 	// The threshold comes back from the verdict, not from the local: Decide
 	// clamps, and persisting the unclamped value would record a bar the
 	// submission was never judged against.
@@ -239,6 +246,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 			formID, logline.Address(ip), score, threshold, len(signals))
 
 		sub := store.Submission{
+			SentKey:   key,
 			ID:        uuid.New().String(),
 			FormID:    formID,
 			Data:      data,
@@ -252,7 +260,8 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 				Check: sig.Check, Field: sig.Field, Match: sig.Match, Weight: sig.Weight,
 			})
 		}
-		if _, err := h.Store.TakeHeldSubmission(sub, score, threshold, storeSignals, h.Limits.Allowance()); err != nil {
+		taken, err := h.Store.TakeHeldSubmission(sub, score, threshold, storeSignals, h.Limits.Allowance())
+		if err != nil {
 			// Never report success for a submission we failed to store. Logging
 			// and returning 302 would destroy it — reintroducing precisely the
 			// silent loss this quarantine exists to end, one branch away from
@@ -265,8 +274,9 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 			h.Pages.failed(w, r, aMessage, err)
 			return
 		}
+		h.Screener.Taken(in, v, taken == store.Again)
 		h.Limits.Counted()
-		respondSuccess(w, r, redirectURL)
+		respondTaken(w, r, redirectURL, next)
 		return
 	}
 
@@ -283,6 +293,7 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	// Truncated to the second because that is the resolution the row stores, so
 	// the email and the admin UI report the identical timestamp.
 	sub := store.Submission{
+		SentKey: key,
 		ID:      uuid.New().String(),
 		FormID:  formID,
 		RawData: string(rawData),
@@ -307,9 +318,10 @@ func (h *SubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		h.Pages.failed(w, r, aMessage, err)
 		return
 	}
+	h.Screener.Taken(in, v, where == store.Again)
 	h.Limits.Counted()
 
-	respondSuccess(w, r, redirectURL)
+	respondTaken(w, r, redirectURL, next)
 
 	// After the answer, which waits for no step. One that waits for room has none yet: it
 	// gets them when it is let in.
@@ -370,6 +382,59 @@ func redirectTarget(r *http.Request, ctx, configured, baseURL, ip string) string
 			"Redirect to that origin to allow it", ctx, urlsafe.Origin(requested), logline.Address(ip))
 	}
 	return target
+}
+
+// sentKey is the digest of the key of a filled-in ready-made form, "" where a post has none.
+func sentKey(r *http.Request) string {
+	key := strings.TrimSpace(r.PostForm.Get(fields.SentKey))
+	if key == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:])
+}
+
+// tryOf names a try of a filled-in form with these words, "" for a post without a key.
+func tryOf(key string, data map[string]string) string {
+	if key == "" {
+		return ""
+	}
+	words, err := json.Marshal(data)
+	if err != nil {
+		// It counts as a message of its own, and the taking of it says what is wrong.
+		log.Printf("submit: naming a try: %v", err)
+		return ""
+	}
+	sum := sha256.Sum256(words)
+	return key + hex.EncodeToString(sum[:])
+}
+
+// nextFor is where the ready-made form sends the page that it stands on, once the message is
+// taken: the page of the owner's own, as a whole address, or "" for the thank-you of the form.
+func (h *SubmitHandler) nextFor(r *http.Request, form store.Form) string {
+	if form.Redirect == "" || !fromReadyForm(r) {
+		return ""
+	}
+	// Read as a browser reads it that was sent to the form's address. Neither address goes into a line: what
+	// can't be read of one may be somebody's.
+	from, err := url.Parse(h.BaseURL + "/f/" + url.PathEscape(form.ID))
+	var to *url.URL
+	if err == nil {
+		to, err = from.Parse(form.Redirect)
+	}
+	if err != nil {
+		log.Printf("submit: form %s: the next page can't be read", form.ID)
+		return ""
+	}
+	return to.String()
+}
+
+// respondTaken is respondSuccess, which tells the ready-made form where to lead.
+func respondTaken(w http.ResponseWriter, r *http.Request, redirectURL, next string) {
+	if next != "" {
+		w.Header().Set(nextHeader, next)
+	}
+	respondSuccess(w, r, redirectURL)
 }
 
 type countedByPlace struct{}

@@ -875,6 +875,33 @@ func TestAnOldEditPageNamesTheAddressThatIsStored(t *testing.T) { // ACT-AC4, AC
 	}
 }
 
+// TestOnlyAPageThatSaysWhatItShowedIsToldOfAChange: of a page of 1.3.0 nobody knows whether the address
+// was changed since, or only typed anew, so it is told which one is stored, and no more. The page that
+// it is given next says what it showed.
+func TestOnlyAPageThatSaysWhatItShowedIsToldOfAChange(t *testing.T) { // ACT-AC4, ACT-AC52, E68
+	t.Parallel()
+	const since, nothing = "This address was changed in the meantime.", " Nothing was saved. Press Save changes again to use what you typed."
+	for is, list := range map[string][]string{"one@people.example": {oneAt, aSlack}, "": {aSlack}} {
+		eachTab(t, list, func(t *testing.T, b *tabOfBasics) {
+			old := b.v.post(b.v.root+"/admin/forms/"+b.form+"/edit", url.Values{"name": {"zz-new"}, "email_to": {mineAt}, "redirect": {""}, "webhook_url": {""}, "webhook_format": {"generic"}, "spam_threshold": {"0"}})
+			if says, want := reasonAt(old), isNow(is)+nothing; says != want || strings.Contains(old.words, "in the meantime") {
+				t.Errorf("ACT-AC4 stored is %q, and an old page sends another: it is told %q, want %q and nothing of a change", is, says, want)
+			}
+			b.changes(func(s *store.Store, form string, _ []string) error {
+				return s.SaveBasics(form, "Quote request", "theirs@people.example")
+			})
+			_, before := b.is()
+			next := b.saves(old, nil)
+			if says, want := reasonAt(next), since+" "+isNow("theirs@people.example")+nothing; says != want {
+				t.Errorf("ACT-AC4 changed while the next page was open, that one is told %q, want %q", says, want)
+			}
+			if name, steps := b.is(); name != "Quote request" || steps != before {
+				t.Errorf("ACT-AC4 the form is %q, and the steps are %q, want %q: nothing was to be saved", name, steps, before)
+			}
+		})
+	}
+}
+
 // TestAnOldBasicsStillSavesItsAddress where the step that it shows is the first address all the same.
 // A save that does not say what was shown is taken as before.
 func TestAnOldBasicsStillSavesItsAddress(t *testing.T) { // ACT-AC1, ACT-AC4, E68

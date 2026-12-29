@@ -1285,7 +1285,7 @@ export const ofTheService: ServiceState[] = [
   // Which addresses are taken is a rule of the service's own: an install takes this one, whose domain is one word (T30).
   ...([['new form', 'form_new.html', '/admin/forms/new', 'Create form', 'form.new.errors'], ['form settings', 'form_edit.html', `/admin/forms/${form.id}/edit`, 'Save changes', 'form.settings.errors']] as const).map(([name, template, path, press, drawn]): ServiceState => ({
     name: `${name}, an address that is none`, template, who: owner, path: at(path), drawn: { not: `"${drawn}" with the error at the address alone` }, act: async ({ page }) => {
-      await sends(page, { Name: 'Quotes', [press === 'Create form' ? 'Notify address' : 'Send an email to']: 'sales@lind' }, press);
+      await sends(page, { Name: 'Quotes', 'Send an email to': 'sales@lind' }, press);
       await isWrong(page, 1);
       await says(page, 'This is not an email address.');
     },

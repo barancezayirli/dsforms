@@ -36,6 +36,7 @@ var beforeLimits = map[string]int{
 	"/admin/forms/{id}/after/{step}":            7,
 	"/admin/forms/{id}/freebie":                 7, // T41: what an edit asks, and the freebie
 	"/admin/forms/{id}/freebie?add":             7,
+	"/admin/forms/{id}/ready":                   6, // T39: as the others
 	"/admin/forms/{id}/export":                  4,
 	"/admin/forms/{id}?page":                    9,
 	"/admin/quarantine":                         34,

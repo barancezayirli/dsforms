@@ -56,6 +56,9 @@ func standalonePageDataAt(root string) map[string][]any {
 		},
 		"404.html": {nil, wrong}, "500.html": {nil, wrong}, "success.html": {nil},
 		"form_gone.html": {map[string]any{"AssetVer": "a", "Title": "This form is no longer here", "Text": "Your message was not sent."}},
+		"public_form.html": {readyPage{AssetVer: "a", State: "form", ID: "f1", Button: "Send", Thanks: "Thanks", KeyName: "_sent", Key: "k", Trap: "_honeypot",
+			Fields: []readyField{{ID: "f0", Name: "name", Label: "Name", Type: "text", Required: true}}},
+			readyPage{AssetVer: "a", State: "closed"}, readyPage{AssetVer: "a", State: "unshown"}},
 		"leave.html": {LeavePage{AssetVer: "a", State: LeaveAsks, List: "Launch", From: "Acme"}, LeavePage{AssetVer: "a", State: LeaveDone, List: "Launch", Email: "a@x.example"},
 			LeavePage{AssetVer: "a", State: LeaveBack, List: "Launch"}, LeavePage{AssetVer: "a", State: LeaveNoOne}},
 	}
@@ -109,7 +112,7 @@ func TestNoPageShowsTheOldName(t *testing.T) {
 			}
 			// A visitor's pages do not name the product (GRD-AC29, GRD-D9, GRD-R17;
 			// TestTheThankYouPageIsTheVisitorsOwn, visitor_pages_test.go).
-			if name == "success.html" || name == "form_gone.html" {
+			if name == "success.html" || name == "form_gone.html" || name == "public_form.html" {
 				continue
 			}
 			if title := pageTitle.FindStringSubmatch(page); title == nil || !strings.HasSuffix(title[1], "Formward") {

@@ -3,7 +3,6 @@ package store
 import (
 	"fmt"
 
-	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 )
 
@@ -23,12 +22,9 @@ func (s *Store) CopyFrom(path string) error {
 		return fmt.Errorf("%w: ending the steps that wait in it: %w", sqlfile.ErrNotMadeReady, err)
 	}
 	// Who left since the copy was made stays out (leaving.go).
-	// That reads the database in service and writes the copy. Only what the copy's own tables
-	// refuse lies with the copy: anything else is as if it had not been tried.
+	// What carryLeaving meets in writing the copy it marks as what else makes the copy ready;
+	// the rest is of the database in service (internal/backup).
 	if err := s.conn().Attached(sqlfile.Address(path, "mode=rw"), carryLeaving); err != nil {
-		if dbconn.Constraint(err) {
-			return fmt.Errorf("%w: carrying over who left: %w", sqlfile.ErrNotMadeReady, err)
-		}
 		return fmt.Errorf("carrying over who left: %w", err)
 	}
 	if err := s.conn().CopyOver(path); err != nil {
