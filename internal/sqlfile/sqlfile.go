@@ -31,7 +31,8 @@ func Address(name, query string) string {
 }
 
 // With is the address of the database that setting names, a file's name or a file: address,
-// with option after the options it has.
+// with option after the options it has. Of two settings of one pragma the later place does not
+// decide: the driver runs the pragmas sorted as text, and the last it runs holds.
 func With(setting, option string) string {
 	name, query, _ := Parse(setting)
 	if query != "" {
