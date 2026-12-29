@@ -320,7 +320,7 @@ func routes(d serverDeps) *chi.Mux {
 	}
 	// What follows a submit, for both ways a message comes into an inbox.
 	runner := handler.NewStepRunner(d.mailer, d.webhook, handler.Doing{
-		Waitlists: d.store, Confirms: waitlistSubmitHandler.Mailer, Site: d.cfg.BaseURL}, d.store, d.limits, d.work, hosted)
+		Waitlists: handler.WaitlistDoer{Store: d.store, Mail: waitlistSubmitHandler.Mailer, Site: d.cfg.BaseURL}}, d.store, d.limits, d.work, hosted)
 	runner.Until = d.sending
 	submitHandler.Runner, quarantineHandler.Runner, adminHandler.Runner = runner, runner, runner
 	// On the hosted service the rounds behind see to what is left (hosted.Background), and on

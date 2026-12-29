@@ -816,7 +816,7 @@ func (b *Background) runner(ctx context.Context, o *orgs.Org, mail Outbox, note 
 	var mu sync.Mutex // steps of one message can be under way beside each other
 	b.notesSteps(limits)
 	r := handler.NewStepRunner(notifier, b.o.Webhook, handler.Doing{
-		Waitlists: o.Store, Confirms: confirms, Site: b.o.Site}, o.Store, limits, o.Work, true)
+		Waitlists: handler.WaitlistDoer{Store: o.Store, Mail: confirms, Site: b.o.Site}}, o.Store, limits, o.Work, true)
 	r.Now, r.Until, r.Quiet, r.OneByOne = b.now, b.o.Until, true, true
 	r.Halted = func() bool { return ctx.Err() != nil || limits.Halted() }
 	r.Trouble = func(err error) {

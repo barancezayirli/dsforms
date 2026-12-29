@@ -134,14 +134,10 @@ func Confirm(m ConfirmationMailer, wl store.Waitlist, email, name string, positi
 // What happens after a submit is done by internal/steps. This is what it is given to do it with:
 // whoever sends emails and notices here.
 
-// Doing is what the kinds of steps need that do more than tell of a message. A nil one of them
-// is a kind that is not done here, or a part of one: without Confirms a waitlist takes people and
-// writes to nobody.
+// Doing is who does the kinds of steps that do more than tell of a message. One without its data
+// is a kind that is not done here.
 type Doing struct {
-	// Waitlists is the data file as the step "Add to a waitlist" reads and writes it.
-	Waitlists WaitlistStepStore
-	Confirms  ConfirmationMailer
-	Site      string // where the link to leave a waitlist leads
+	Waitlists WaitlistDoer
 }
 
 // NewRunner is NewStepRunner for whoever only tells of a message.
@@ -210,8 +206,8 @@ func (r *runners) of(given *runs.Runner, make func() *runs.Runner) *runs.Runner 
 // with the target of the run.
 func doers(n Notifier, wh WebhookSender, with Doing) map[string]runs.Doer {
 	all := map[string]runs.Doer{}
-	if with.Waitlists != nil {
-		all[string(store.StepWaitlist)] = WaitlistDoer{Store: with.Waitlists, Mail: with.Confirms, Site: with.Site}
+	if with.Waitlists.Store != nil {
+		all[string(store.StepWaitlist)] = with.Waitlists
 	}
 	if n != nil {
 		if own, does := n.(runs.Doer); does {
