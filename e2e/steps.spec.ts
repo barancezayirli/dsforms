@@ -1,5 +1,7 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type { Dialog, Page } from '@playwright/test';
 import { expectNoSidewaysScroll, phone, wide } from './support/expect.ts';
 import { test as onTheService } from './support/hosted.ts';
@@ -210,17 +212,16 @@ test.describe('with a script', () => {
         await inOrder(page, ['three@example.com', 'one@example.com', 'two@example.com']);
       });
 
-      test('ACT-R3, GRD-AC26: a place that could not be saved is not shown as if it were', async ({ page, allowStatus }) => {
+      test('ACT-R3, GRD-AC26: a place that could not be saved is not shown as if it were', async ({ page, ownApp, allowStatus }) => {
         const { id, was } = await three(page);
         allowStatus(500);
-        let refused = 0;
-        await page.route('**/admin/forms/**', (route) => {
-          if (route.request().method() !== 'POST') return route.fallback();
-          refused++;
-          return route.fulfill({ status: 500, contentType: 'text/html', body: '<!DOCTYPE html><title>No</title><h1>Something went wrong</h1>' });
-        });
+        const db = new DatabaseSync(join(ownApp.folder, 'app.db'), { timeout: 5_000 });
+        db.exec("CREATE TRIGGER no_moves BEFORE UPDATE OF place ON steps BEGIN SELECT RAISE(ABORT, 'zz-disk'); END");
+        db.close();
+        let sent = 0;
+        page.on('request', (r) => { if (r.method() === 'POST') sent++; });
         await dragsLastUp(page);
-        await expect.poll(() => refused, 'the new place is sent').toBeGreaterThan(0);
+        await expect.poll(() => sent, 'the new place is sent').toBeGreaterThan(0);
         // It says so, or shows the list as it is.
         const honest = async () => (await page.getByText(/went wrong|not saved|try again/i).filter({ visible: true }).count()) > 0 || /one@[\s\S]*two@[\s\S]*three@/.test((await steps(page).allInnerTexts()).join('\n'));
         await expect.poll(honest, 'the page says that it was not saved, or shows the saved order').toBe(true);

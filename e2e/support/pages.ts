@@ -6,7 +6,7 @@ import type { App } from './app.ts';
 import { everywhere, type Full } from './full.ts';
 import { addStep, choose, newForm, stepsOf, write, type Row } from './made.ts';
 import { menuButton, openMenu, place } from './menu.ts';
-import { field, fieldNames, fills, main, rows, says } from './parts.ts';
+import { field, fieldNames, fills, main, rows, says, steps } from './parts.ts';
 import type { Seeded } from './seed.ts';
 import { signsIn } from './signin.ts';
 import { expect, type Allows } from './test.ts';
@@ -278,7 +278,7 @@ export const states: State[] = [
     await says(page, 'Its 1 message goes with it, and the address stops working.');
   } },
   { name: 'form settings, with mistakes', template: 'form_edit.html', path: (d) => `${inbox(d)}/edit`, data: 'full', act: send({ Name: '   ', 'Send an email to': wrongAddress }, 'Save changes', 'Form name is required.') },
-  { name: 'form after a submit, several', template: 'form_edit.html', path: (d) => `${inbox(d)}/after`, data: 'full' },
+  { name: 'form after a submit, several', template: 'form_edit.html', path: (d) => `${inbox(d)}/after`, data: 'full', act: ({ page }) => expect(steps(page), 'an email, a chat and a page').toHaveCount(3) },
   { name: 'form after a submit, ten with one off and one failing', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
     const id = await tenActions(at);
     const [first, , third] = await stepsOf(at.page, id);
