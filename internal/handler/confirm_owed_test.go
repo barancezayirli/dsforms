@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/ownprocess"
@@ -115,5 +116,59 @@ func TestAStartDoesNotSettleAFirstConfirmationThatWasRefusedForNow(t *testing.T)
 	}
 	if is != 1 || tries != 1 {
 		t.Errorf("F1 it is owed: %d, after %d tries, want it owed (1) after 1", is, tries)
+	}
+}
+
+// TestNothingIsKeptOfAConfirmationThatIsOver: one that was not taken at first is kept in memory, so that it
+// is not tried again at once. However it ends then, nothing of it stays there until the program starts anew.
+func TestNothingIsKeptOfAConfirmationThatIsOver(t *testing.T) { // ACT-AC12, E30
+	t.Parallel()
+	run := func(s *store.Store, statement string) error { _, err := s.DB().Exec(statement); return err }
+	for how, ends := range map[string]func(s *store.Store, sent *mockMailer) error{
+		"it goes out":              func(_ *store.Store, sent *mockMailer) error { sent.sendErr = nil; return nil },
+		"it is refused for good":   func(_ *store.Store, sent *mockMailer) error { sent.sendErr = &textproto.Error{Code: 550}; return nil },
+		"it is given up":           func(*store.Store, *mockMailer) error { return nil },
+		"they left":                func(s *store.Store, _ *mockMailer) error { return s.Leave("w1", "zz-key", time.Now()) },
+		"they were taken off":      func(s *store.Store, _ *mockMailer) error { return s.DeleteEntry("w1", "e1") },
+		"the list says no more":    func(s *store.Store, _ *mockMailer) error { return run(s, "UPDATE waitlists SET confirm_subject = ''") },
+		"the waitlist was deleted": func(s *store.Store, _ *mockMailer) error { return s.DeleteWaitlist("w1") },
+	} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				s, err := store.OpenWork(":memory:")
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer s.Close()
+				must := func(err error) {
+					t.Helper()
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				list := workshop
+				list.ID = "w1"
+				must(s.CreateWaitlist(list))
+				_, err = s.TakeEntry(store.WaitlistEntry{ID: "e1", WaitlistID: "w1", Email: "hannah@example.com", RawData: "{}"}, store.NoLimit())
+				must(err)
+				must(run(s, "UPDATE waitlist_entries SET confirm_owed = 1, leave_key = 'zz-key'"))
+				sent := newFailingMockMailer(errors.New("connection refused"))
+				owed := &Confirmations{Store: s, Mail: sent, Work: new(underway.Work), Site: ourSite, Rounds: true}
+				round := func() { owed.All(func() bool { return false }) }
+				round()
+				if len(owed.left) != 1 {
+					t.Fatalf("after the first try %d are kept, so this tests nothing", len(owed.left))
+				}
+				must(ends(s, sent))
+				for range store.SendTries + 1 {
+					time.Sleep(time.Hour)
+					round()
+				}
+				if len(owed.left) != 0 {
+					t.Errorf("ACT-AC12 once %s %d are kept in memory, want none", how, len(owed.left))
+				}
+			})
+		})
 	}
 }

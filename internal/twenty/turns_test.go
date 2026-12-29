@@ -1,6 +1,7 @@
 package twenty_test
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"reflect"
@@ -127,15 +128,23 @@ func (o oneStep) Steps(string) ([]store.Step, error) {
 		{From: "name", To: store.ToName}, {From: "email", To: store.ToEmail}, {From: "company", To: store.ToCompany}, {From: "message", To: store.ToNote}})}}, nil
 }
 
+// aDoer does the runs of that step.
+func (d *driver) aDoer(turns *twenty.Turns) *twenty.Doer {
+	return &twenty.Doer{Of: oneStep{store.Connection{Kind: store.StepTwenty, Address: twentytest.Address, Key: d.Key}}, Turns: turns, Now: d.now}
+}
+
+// aRun is the run of a message.
+func aRun(ctx context.Context, doer *twenty.Doer, message string) steps.Outcome {
+	return doer.Do(ctx, store.Run{ID: "r-" + message, StepID: "s1", Kind: store.StepTwenty, Tries: 1}, steps.Message{Form: store.Form{ID: "f1", Name: "Contact"},
+		Submission: store.Submission{ID: message, Data: map[string]string{"name": "Grace Hopper", "email": "grace@example.com", "company": "Acme", "message": "Hello."}}})
+}
+
 // TestWhoeverStillWaitsIsNotForgotten, while others come and go with keys of their own: the pace of
 // whoever calls on and on, the time that Twenty named, and the run that is under way all hold.
 func TestWhoeverStillWaitsIsNotForgotten(t *testing.T) { // ACT-AC20, ACT-R8, design E17
 	runs := func(d *driver, turns *twenty.Turns) func(message string) steps.Outcome {
-		doer := &twenty.Doer{Of: oneStep{store.Connection{Kind: store.StepTwenty, Address: twentytest.Address, Key: d.Key}}, Turns: turns, Now: d.now}
-		return func(message string) steps.Outcome {
-			return doer.Do(d.ctx, store.Run{ID: "r-" + message, StepID: "s1", Kind: store.StepTwenty, Tries: 1}, steps.Message{Form: store.Form{ID: "f1", Name: "Contact"},
-				Submission: store.Submission{ID: message, Data: map[string]string{"name": "Grace Hopper", "email": "grace@example.com", "company": "Acme", "message": "Hello."}}})
-		}
+		doer := d.aDoer(turns)
+		return func(message string) steps.Outcome { return aRun(d.ctx, doer, message) }
 	}
 	t.Run("the pace", func(t *testing.T) {
 		inTime(t, func(t *testing.T, d *driver) {
@@ -212,5 +221,75 @@ func TestWhoeverStillWaitsIsNotForgotten(t *testing.T) { // ACT-AC20, ACT-R8, de
 				t.Errorf("ACT-R8 after the first run the other is %+v, want it done", out)
 			}
 		})
+	})
+}
+
+// TestARunWhoseTimeIsUpBetweenTwoCallsWasATry: what it asked took nearly all of the time that it had, as a
+// look through very many contacts does. With no try counted it would begin anew for ever, and hold the
+// one place of its connection each time. One that never came to ask is no try, nor is one that a stop ends.
+func TestARunWhoseTimeIsUpBetweenTwoCallsWasATry(t *testing.T) { // ACT-AC12, ACT-AC20, ACT-R8, design E17
+	const itsTime = 9 * time.Second // what the wait for its line and other calls left of its minute
+	inTime(t, func(t *testing.T, d *driver) {
+		turns, ours := &twenty.Turns{Guard: d.guard}, true
+		// All that may go out at once does, so that the next call has to wait for more than a second.
+		useUp := func() {
+			ours = false
+			defer func() { ours = true }()
+			for {
+				ctx, done := context.WithTimeout(d.ctx, time.Millisecond)
+				_, err := turns.Client(twentytest.Address, d.Key, d.now).Check(ctx)
+				done()
+				if err != nil {
+					return
+				}
+			}
+		}
+		slow := true
+		d.Before = func(twentytest.Request) http.HandlerFunc {
+			if ours && slow {
+				slow = false
+				time.Sleep(itsTime - time.Second/2)
+				useUp()
+			}
+			return nil
+		}
+		doer := d.aDoer(turns)
+		within := func(has time.Duration, message string) steps.Outcome {
+			ctx, done := context.WithTimeout(d.ctx, has)
+			defer done()
+			return aRun(ctx, doer, message)
+		}
+		out := within(itsTime, "m1")
+		if slow {
+			t.Fatal("it asked nothing, so this tests something else")
+		}
+		if out.Is != steps.Failed || out.Err == nil {
+			t.Errorf("ACT-AC12 a run whose time was up after its first call is %+v, want a try that failed", out)
+		}
+		if strings.TrimSpace(out.Said) == "" || strings.Contains(out.Said, "context") || strings.Contains(out.Said, "deadline") || strings.Contains(out.Said, "turn to call") {
+			t.Errorf("ACT-R7 it says %q, want why in plain words", out.Said)
+		}
+
+		time.Sleep(time.Hour)
+		useUp()
+		d.Forget()
+		if out := within(time.Second/2, "m2"); out.Is != steps.NotYet || len(d.Requests()) != 0 {
+			t.Errorf("ACT-AC20 a run whose time was up before its first call is %+v and asked %d times, want that it waits", out, len(d.Requests()))
+		}
+
+		time.Sleep(time.Hour)
+		slow = true
+		stop := make(chan struct{})
+		doer.Stopping = stop
+		go func() { time.Sleep(itsTime - time.Second/4); close(stop) }()
+		if out := within(2*itsTime, "m3"); slow || out.Is != steps.NotYet {
+			t.Errorf("ACT-AC14 a run that a stop ends between two calls is %+v, want that it is no try", out)
+		}
+
+		time.Sleep(time.Hour)
+		doer.Stopping = nil
+		if out := within(itsTime, "m1"); out.Is != steps.Done {
+			t.Errorf("ACT-R8 the next try is %+v, want it done", out)
+		}
 	})
 }

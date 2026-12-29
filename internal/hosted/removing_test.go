@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -19,6 +20,7 @@ import (
 	"github.com/barancezayirli/formward/internal/hosted"
 	"github.com/barancezayirli/formward/internal/orgs"
 	"github.com/barancezayirli/formward/internal/ownprocess"
+	"github.com/barancezayirli/formward/internal/plan"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/stripepay/stripetest"
@@ -945,4 +947,65 @@ func TestKilledAsItEndsAPaymentForNobody(t *testing.T) { // design E23, PAY-AC32
 			t.Errorf("design E23 whoever runs the service was told %d times, want %d:\n%s", n, told, strings.Join(s.written(), "\n---\n"))
 		}
 	})
+}
+
+// remembersOf is where the work behind keeps something of an organization in memory: the maps of its own
+// whose key has its id, so that a new one is among them by itself.
+func (r *running) remembersOf(id string) (all []string) {
+	var look func(name string, v reflect.Value)
+	look = func(name string, v reflect.Value) {
+		switch v.Kind() {
+		case reflect.Struct:
+			for i := range v.NumField() {
+				look(strings.TrimPrefix(name+"."+v.Type().Field(i).Name, "."), v.Field(i))
+			}
+		case reflect.Map:
+			for _, key := range v.MapKeys() {
+				if key.Kind() == reflect.String && strings.Contains(key.String(), id) {
+					all = append(all, name)
+				}
+			}
+		}
+	}
+	look("", reflect.ValueOf(r.Background).Elem())
+	slices.Sort(all)
+	return slices.Compact(all)
+}
+
+// TestNothingIsRememberedOfADeletedOrganization: a program runs for months, and what it keeps of whom there
+// is no more would stay until it starts anew. Of the one beside it nothing is forgotten.
+func TestNothingIsRememberedOfADeletedOrganization(t *testing.T) { // PAY-AC37, ORG-AC30
+	t.Parallel()
+	f := newFolder(t, 2)
+	r := f.starts(setup{})
+	for n := range 2 {
+		r.arrives(n, "zz-word")
+		r.must(r.Queue(f.ids[n], func() error { f.writes(n, 1); return nil }))
+	}
+	r.dues()
+	for n := range 2 { // which the log says once, and keeps in mind
+		f.comes(n, 0, night.Add(-day), "m1")
+		f.sql(n, "DROP TABLE runs")
+		f.excepts(n, plan.Change{Messages: number(99)})
+	}
+	r.dues()
+	beside := r.remembersOf(f.ids[1])
+	for _, name := range []string{"failed", "notes", "stepNotes"} {
+		if !slices.Contains(r.remembersOf(f.ids[0]), name) || !slices.Contains(beside, name) {
+			t.Fatalf("nothing of them is in %s, so this tests nothing: %q", name, beside)
+		}
+	}
+	r.must(r.deletes(0))
+	r.settled()
+	r.nobodyFinds("once it is deleted", 0)
+	if still := r.remembersOf(f.ids[0]); len(still) > 0 {
+		t.Errorf("PAY-AC37 of a deleted organization something is kept in %q, want nothing", still)
+	}
+	if now := r.remembersOf(f.ids[1]); !slices.Equal(now, beside) {
+		t.Errorf("ORG-AC30 of the one beside it something is kept in %q, was %q", now, beside)
+	}
+	r.dues() // a look that comes later brings nothing of it back
+	if still := r.remembersOf(f.ids[0]); len(still) > 0 {
+		t.Errorf("PAY-AC37 after the next look something of it is kept in %q, want nothing", still)
+	}
 }
