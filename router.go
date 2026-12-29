@@ -214,14 +214,18 @@ type posted struct {
 	do      http.HandlerFunc
 }
 
+// leaveAddress is where the link in an email to a waitlist leads.
+const leaveAddress = "/w/{waitlistID}/leave/{key}"
+
 // mountVisitors mounts what a website and its visitors ask for, in either program: a form
 // and a sign-up, the page that says thanks, and the files of the pages.
-func mountVisitors(r chi.Router, visitors handler.VisitorPages, form, signUp posted, files http.Handler, success handler.AdminHandler) {
+func mountVisitors(r chi.Router, visitors handler.VisitorPages, form, signUp posted, leave http.HandlerFunc, files http.Handler, success handler.AdminHandler) {
 	// Every method but POST, which is named after it and so takes its place.
 	handler.Open(r, forVisitors).Handle("/f/{formID}", http.HandlerFunc(visitors.NotAPost))
 	handler.Open(r, forVisitors).Handle("/w/{waitlistID}", http.HandlerFunc(visitors.NotAPost))
 	handler.Open(r.With(form.through...), forVisitors).Post("/f/{formID}", form.do)
 	handler.Open(r.With(signUp.through...), forVisitors).Post("/w/{waitlistID}", signUp.do)
+	handler.Open(r, forVisitors).Handle(leaveAddress, leave)
 	// Embedded CSS, JS and the Inter woff2. Public and unauthenticated: the
 	// login page needs the stylesheet before anyone has a session.
 	handler.Open(r, publicFile).Handle("/static/*", files)

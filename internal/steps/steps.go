@@ -108,6 +108,10 @@ const (
 // store.RunTries there is none.
 var after = [store.RunTries - 1]time.Duration{time.Minute, 10 * time.Minute, time.Hour, 6 * time.Hour}
 
+// After is how long after a failed try the next one is, by the number that failed, which is
+// one at least and fewer than store.RunTries.
+func After(failed int) time.Duration { return after[failed-1] }
+
 // Runner does the runs of one data file.
 type Runner struct {
 	Do   map[string]Doer // by store.StepKind
@@ -617,28 +621,12 @@ func (r *Runner) write(run store.Run, form string, out Outcome, by from, noted N
 	}
 }
 
-// keep writes down what came of a claimed run, and tries again while the claim on it lasts,
-// as another may have the turn to write for long: a run that says nothing is done again. Of
-// what was done that would be twice, so it is written however the write fails. Anything else
-// is tried again only where it failed after a wait, as a write does that did not get its
-// turn: what fails at once is not mended by asking. The waits grow. It gives up at the end of a stop,
+// keep writes down what came of a claimed run (Keep). It gives up at the end of a stop,
 // which leaves the claim, and where no more is to be done of the data.
 func (r *Runner) keep(run store.Run, done bool, write func() error) {
-	began := time.Now()
-	err := write()
-	r.note(run, err)
-	for wait := time.Second; err != nil && (done || time.Since(began) >= aTurn); wait = min(2*wait, longestWait) {
-		if !r.now().Add(wait).Before(run.ClaimedUntil) || r.Halted != nil && r.Halted() {
-			return
-		}
-		select {
-		case <-time.After(wait):
-		case <-r.until().Done():
-			return
-		}
-		began = time.Now()
-		err = write()
-	}
+	c := Claim{Until: run.ClaimedUntil, Now: r.now, Halted: r.Halted, End: r.until().Done(),
+		Failed: func(err error) { r.note(run, err) }}
+	_ = c.Keep(done, write) // the first failure is noted, and the claim sees to the rest
 }
 
 func (r *Runner) later(at time.Time) {
@@ -648,9 +636,7 @@ func (r *Runner) later(at time.Time) {
 }
 
 func (r *Runner) note(run store.Run, err error) {
-	if err != nil {
-		r.trouble(fmt.Errorf("note what was told: the %s of submission %s: %w", kindOf(run.Kind), run.SubmissionID, err))
-	}
+	r.trouble(fmt.Errorf("note what was told: the %s of submission %s: %w", kindOf(run.Kind), run.SubmissionID, err))
 }
 
 func (r *Runner) trouble(err error) {

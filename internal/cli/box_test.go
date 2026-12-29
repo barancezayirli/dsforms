@@ -66,8 +66,11 @@ var boxHas = []struct {
 		{"id": "s-in", "waitlist_id": "w-stays", "email": "zz-in@example.org", "data": `{"name":"zz-ann"}`, "ip": "203.0.113.8", "created_at": "2027-03-01 03:04:05"},
 		{"id": "s-owed", "waitlist_id": "w-stays", "email": "zz-owed@example.org", "created_at": "2027-03-02 03:04:05", "confirm_owed": "1", "send_tries": "1",
 			"sending_until": "2027-03-15 03:35:00"},
+		{"id": "s-left", "waitlist_id": "w-stays", "email": "zz-left@example.org", "created_at": "2027-03-03 03:04:05", "left_at": "2027-03-05 03:04:05", "leave_key": "zz-key-of-who-left-000"},
 		{"id": "s-waits", "waitlist_id": "w-back", "email": "zz-waits@example.org", "created_at": "2027-03-11 03:04:05", "waits_until": "2027-04-11 03:04:05"},
 	}},
+	// Of somebody else, who left and was removed.
+	{"waitlist_left", []record{{"waitlist_id": "w-stays", "person": "zz-hash", "left_at": "2027-03-06 03:04:05"}}},
 	{"broadcasts", []record{
 		{"id": "b-going", "waitlist_id": "w-stays", "subject": "zz-news", "body": "zz-soon", "status": "sending", "created_at": "2027-03-14 03:04:05"},
 		{"id": "b-done", "waitlist_id": "w-back", "subject": "zz-old", "body": "zz-old", "status": "done", "created_at": "2027-02-14 03:04:05"},
@@ -164,7 +167,8 @@ var comesBack = map[string]string{
 	"spam_signals":     "id submission_id rule field match_text weight",
 	"filter_rules":     "id kind type value note hits created_at",
 	"waitlists":        "id name redirect confirm_subject confirm_body created_at",
-	"waitlist_entries": "id waitlist_id email data ip created_at waits_until",
+	"waitlist_entries": "id waitlist_id email data ip created_at waits_until left_at leave_key",
+	"waitlist_left":    "waitlist_id person left_at", // of which there is one
 	"broadcasts":       "id waitlist_id subject body created_at",
 	"deliveries":       "id broadcast_id email attempts",
 }

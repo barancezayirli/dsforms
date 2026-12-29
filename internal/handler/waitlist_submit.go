@@ -13,7 +13,9 @@ import (
 
 	"github.com/barancezayirli/formward/internal/letter"
 	"github.com/barancezayirli/formward/internal/logline"
+	"github.com/barancezayirli/formward/internal/ratelimit"
 	"github.com/barancezayirli/formward/internal/sender"
+	runs "github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/go-chi/chi/v5"
@@ -34,6 +36,9 @@ type WaitlistSubmitStore interface {
 	NextPosition(waitlistID string) (int, error)
 	TakeEntry(e store.WaitlistEntry, a store.Allowance) (store.Joined, error)
 	OweConfirmation(id string) error
+	OwedStore
+	EntryOf(waitlistID, email string) (store.WaitlistEntry, error)
+	LeaveKey(waitlistID, email string) (string, error)
 }
 
 // WaitlistSubmitHandler handles public waitlist signups via POST /w/{waitlistID}.
@@ -44,6 +49,11 @@ type WaitlistSubmitHandler struct {
 	BaseURL string
 	Pages   VisitorPages
 	Work    *underway.Work // counts what goes out
+	// Confirmed counts the confirmations each address got, so that nobody who signs it up
+	// again and again floods it. Nil where whoever sends counts them.
+	Confirmed *ratelimit.Daily
+	// Owed is what sends the owed confirmations of an install; nil where the service does.
+	Owed *Confirmations
 }
 
 // Handle processes a waitlist signup.
@@ -141,7 +151,7 @@ func (h *WaitlistSubmitHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	// One who waits gets the confirmation when they are let in.
 	if !joined.Already && !joined.Waits && wl.ConfirmSubject != "" && h.Mailer != nil {
 		came := time.Now()
-		h.Work.Go("email", func() { h.sendConfirmation(wl, entry.ID, email, sender.NameTyped(data), joined.Position, came) })
+		h.Work.Go("email", func() { h.sendConfirmation(wl, entry.ID, email, came, joined.Back) })
 	}
 
 	respondJoined(w, r, redirectURL, joined.Position, joined.Already)
@@ -162,22 +172,76 @@ func respondJoined(w http.ResponseWriter, r *http.Request, redirectURL string, p
 	http.Redirect(w, r, appendPosition(redirectURL, position), http.StatusFound)
 }
 
-// sendConfirmation sends the confirmation email, recovering from any panic.
-func (h *WaitlistSubmitHandler) sendConfirmation(wl store.Waitlist, id, email, name string, position int, came time.Time) {
+// sendConfirmation sends the confirmation email, recovering from any panic. It says what was
+// typed the first time: who left and signs up again is in their old place, and whoever typed
+// this may be a stranger.
+func (h *WaitlistSubmitHandler) sendConfirmation(wl store.Waitlist, id, email string, came time.Time, back bool) {
 	// Where the log has nobody's address, the sign-up is named by its id.
 	whom := email
 	if h.Work.Hides() {
 		whom = "sign-up " + id
 	}
 	h.Work.Do("waitlist submit: confirmation for "+whom, func() {
-		switch err := Confirm(h.Mailer, wl, email, name, position); {
-		case err == nil, errors.Is(err, ErrLeftOut):
-		case errors.Is(err, ErrHeldBack):
+		// One that can't go now stays owed, where something sends those later.
+		typed := id
+		later := func(err error) {
+			// Who comes back has the row they had, and that is the one it is owed to: where
+			// it could not be read, it is asked for once more.
+			if back && id == typed {
+				one, err := h.Store.EntryOf(wl.ID, email)
+				if errors.Is(err, store.ErrNotFound) {
+					return // they left since
+				}
+				if err != nil {
+					log.Printf("waitlist submit: a confirmation of waitlist %s is owed to nobody, as whose it is can't be read: %v", wl.ID, err)
+					return
+				}
+				id = one.ID
+			}
 			if err := HeldBack(err, Waiting{Entry: true, ID: id, Came: came}, func() error { return h.Store.OweConfirmation(id) }); err != nil {
 				log.Printf("waitlist submit: %v", err)
 			}
+		}
+		entry, err := h.Store.EntryOf(wl.ID, email)
+		var key string
+		if err == nil {
+			id = entry.ID
+			key, err = h.Store.LeaveKey(wl.ID, entry.Email)
+		}
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			return // they left since
+		case err != nil:
+			log.Printf("waitlist submit: the confirmation of sign-up %s: %v", id, err)
+			later(err)
+			return
+		}
+		if back && h.Confirmed != nil {
+			if _, ok := h.Confirmed.Try(strings.ToLower(entry.Email)); !ok {
+				log.Printf("waitlist submit: no confirmation for sign-up %s: its address has had its emails of the day", id)
+				return
+			}
+		}
+		switch err := Confirm(h.Mailer, wl, entry.Email, sender.NameTyped(entry.Data), entry.Position, letter.LeaveAt(h.BaseURL, wl.ID, key)); {
+		case err == nil, errors.Is(err, ErrLeftOut):
+		case errors.Is(err, ErrHeldBack):
+			later(err)
+		// One that a stop cut off before it was handed over goes at the next start.
+		case cutOff(err) && !Unsure(err):
+			h.Work.GiveUp("email")
+			later(err)
 		default:
 			logUnsent(h.Work, "email", err, "waitlist submit: confirmation email to %s failed: %s", whom, h.Work.Cleaned(err))
+			// What may be taken later is owed: not a clear no, nor what may have arrived.
+			if runs.Result(err).Is == runs.Failed {
+				owed := h.Owed
+				if owed == nil {
+					owed = &Confirmations{Store: h.Store, Work: h.Work}
+				}
+				if err := owed.NotTaken(id); err != nil {
+					log.Printf("waitlist submit: the confirmation of sign-up %s: %s", id, h.Work.Cleaned(err))
+				}
+			}
 		}
 	})
 }

@@ -161,7 +161,7 @@ func (w *Whole) SignUps(waitlistID string, do func(WaitlistEntry) error) error {
 			continue
 		}
 		if err := dbconn.Each(w.tx, scanEntry, do,
-			"SELECT id, waitlist_id, email, data, ip, created_at, ? FROM waitlist_entries WHERE id = ?", i+1, e.id); err != nil {
+			"SELECT id, waitlist_id, email, data, ip, created_at, CAST(left_at AS TEXT), ? FROM waitlist_entries WHERE id = ?", i+1, e.id); err != nil {
 			return err
 		}
 	}
@@ -171,7 +171,7 @@ func (w *Whole) SignUps(waitlistID string, do func(WaitlistEntry) error) error {
 // SignUpsAsTheyCome is SignUps in no order and without their positions.
 func (w *Whole) SignUpsAsTheyCome(waitlistID string, do func(WaitlistEntry) error) error {
 	return dbconn.Each(w.tx, scanEntry, do,
-		"SELECT id, waitlist_id, email, data, ip, created_at, 0 FROM waitlist_entries WHERE waitlist_id = ? AND "+onList, waitlistID)
+		"SELECT id, waitlist_id, email, data, ip, created_at, CAST(left_at AS TEXT), 0 FROM waitlist_entries WHERE waitlist_id = ? AND "+onList, waitlistID)
 }
 
 // Sent does do with each email that was sent to a waitlist, the first first.

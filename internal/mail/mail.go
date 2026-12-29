@@ -3,6 +3,8 @@ package mail
 import (
 	"context"
 	"fmt"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/letter"
@@ -56,10 +58,32 @@ func (m *Mailer) sendNewMessage(form store.Form, sub store.Submission, saidYesTo
 // SendLetter sends one email, styled and as plain text, to one person.
 func (m *Mailer) SendLetter(to, subject string, l letter.Letter) error {
 	if err := m.send(to, subject, l, time.Now()); err != nil {
+		if l.Leave != "" {
+			err = keyless{err, l.Leave}
+		}
 		return fmt.Errorf("send mail: %w", err)
 	}
 	return nil
 }
+
+// keyless is what a send failed with, in words that have no key of a link to leave: a mail
+// server may quote the link, and whoever has it takes its person off the list.
+type keyless struct {
+	error
+	leave string
+}
+
+var leaveLinks = regexp.MustCompile(`/leave/[^\s<>"']*`)
+
+func (k keyless) Error() string {
+	said := leaveLinks.ReplaceAllString(k.error.Error(), "/leave/...")
+	if key := k.leave[strings.LastIndex(k.leave, "/")+1:]; key != "" {
+		said = strings.ReplaceAll(said, key, "...")
+	}
+	return said
+}
+
+func (k keyless) Unwrap() error { return k.error }
 
 // send puts an email together and hands it to the mail server.
 func (m *Mailer) send(to, subject string, l letter.Letter, date time.Time) error {

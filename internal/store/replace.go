@@ -18,7 +18,7 @@ import (
 
 // restored are the tables that come from the copy, each after those it points to. What was
 // counted stays counted: tally is not among them (TestEveryColumnOfACopyIsKnown).
-var restored = []string{"forms", "form_fields", "steps", "submissions", "runs", "spam_signals", "filter_rules", "waitlists", "waitlist_entries", "broadcasts", "deliveries"}
+var restored = []string{"forms", "form_fields", "steps", "submissions", "runs", "spam_signals", "filter_rules", "waitlists", "waitlist_entries", "waitlist_left", "broadcasts", "deliveries"}
 
 // ErrNewer says that a copy has something that this version does not know.
 var ErrNewer = errors.New("it is of a newer version")
@@ -253,6 +253,9 @@ func (r Restoring) Replace(path string, before func() error, meanwhile func(here
 		comes, err := named(tx, "other")
 		if err != nil {
 			return err
+		}
+		if err := carryLeaving(tx); err != nil {
+			return fmt.Errorf("carry over who left: %w", err)
 		}
 		for i := len(restored) - 1; i >= 0; i-- {
 			if _, err := tx.Exec("DELETE FROM main." + restored[i]); err != nil {

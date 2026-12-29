@@ -3,7 +3,6 @@ package handler
 import (
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 	"testing"
 
@@ -12,6 +11,9 @@ import (
 	"github.com/barancezayirli/formward/internal/store"
 	"github.com/go-chi/chi/v5"
 )
+
+// ourSite is where the program is, which an email to a waitlist names in its way out alone.
+const ourSite = "https://forms.example.com"
 
 // confirmed is the email a visitor gets who joins this waitlist with these
 // fields, after two others have joined.
@@ -28,8 +30,8 @@ func confirmed(t *testing.T, wl store.Waitlist, fields url.Values) postbox.Email
 	h := &WaitlistSubmitHandler{
 		Limits:  NoLimits{},
 		Store:   s,
-		Mailer:  &mail.Mailer{Host: box.Host, Port: box.Port, From: "Boxworks <hello@boxworks.example>", BaseURL: "https://forms.example.com"},
-		BaseURL: "https://forms.example.com",
+		Mailer:  &mail.Mailer{Host: box.Host, Port: box.Port, From: "Boxworks <hello@boxworks.example>", BaseURL: ourSite},
+		BaseURL: ourSite,
 	}
 	r := chi.NewRouter()
 	r.Post("/w/{waitlistID}", h.Handle)
@@ -57,8 +59,8 @@ func TestTheConfirmationOfASignup(t *testing.T) {
 	}
 	e.Says(t, "Workshop places", "You are number 3", "Hi Hannah,", "you are number 3 on the list. We write to hannah@example.com when places open.", "Ada, Boxworks",
 		"You get this because you joined Workshop places")
-	e.LoadsNothing(t)
-	e.NeverSays(t, "Formward", "Leave the list", "Made with", "{{", "forms.example.com") // GRD-D9
+	e.LoadsNothing(t, e.WayOut(t, ourSite)) // GRD-D9: that alone names the service
+	e.NeverSays(t, "Formward", "Made with", "{{")
 	for version, text := range map[string]string{"plain": e.Text, "styled": e.Page.Text()} {
 		if !strings.HasPrefix(strings.TrimSpace(text), "Workshop places\n") {
 			t.Errorf("GRD-D10 the %s version does not begin with the waitlist's name:\n%s", version, text)
@@ -106,10 +108,8 @@ func TestWhatAVisitorTypesIsTextInTheConfirmation(t *testing.T) {
 		if got, want := e.Page.Shape(), harmless.Page.Shape(); got != want {
 			t.Errorf("GRD-AC38 %q changed the elements to\n%s\nwant\n%s", typed, got, want)
 		}
-		if got := e.Page.Links(); !slices.Equal(got, []string{"https://boxworks.example/places"}) {
-			t.Errorf("GRD-D17 with %q the links are %q, want the owner's alone", typed, got)
-		}
-		e.LoadsNothing(t, "https://boxworks.example/places")
+		// GRD-D17: the links are the owner's and the way out, whatever was typed.
+		e.LoadsNothing(t, "https://boxworks.example/places", e.WayOut(t, ourSite, "https://boxworks.example/places"))
 		postbox.SameHeaders(t, e, harmless)
 	}
 }
@@ -158,7 +158,7 @@ func TestTheWaitlistsNameIsText(t *testing.T) {
 		wl.Name = name
 		e := confirmed(t, wl, url.Values{"name": {"Hannah"}})
 		e.Says(t, name, "You are number 3", "You get this because you joined "+name)
-		e.LoadsNothing(t)
+		e.LoadsNothing(t, e.WayOut(t, ourSite))
 	}
 }
 
