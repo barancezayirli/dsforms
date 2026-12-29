@@ -16,8 +16,6 @@ import (
 // stripesTurn is when the month turns at Stripe, ten hours after it does here.
 func stripesTurn() time.Time { return theFirst(10, 0) }
 
-var noClosing = map[string]stripetest.Trouble{"no answer": stripetest.Away, "refused": stripetest.Names}
-
 // aLateChoice is a choice at a moment near the turn, while a bigger plan waits that was chosen before it.
 type aLateChoice struct {
 	besideOne
@@ -82,72 +80,82 @@ func (c *counter) looksUntil(then time.Time) {
 	c.settled()
 }
 
-// TestAClosingThatFailsUpToTheTurnCostsNoMonthThatNobodyWanted: the 1st takes what was chosen, or the bigger plan where
-// that was paid meanwhile.
-func TestAClosingThatFailsUpToTheTurnCostsNoMonthThatNobodyWanted(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC25, PAY-AC32, PAY-R8, design E22, E30, E33
+// The closing fails up to the turn, for either reason. Each is a test of its own, and their names begin apart, so that
+// GitHub runs them in two parts (.github/workflows/test.yml).
+
+func TestAChoiceBesideAClosingWithoutAnAnswerCostsNoMonthThatNobodyWanted(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC25, PAY-AC32, PAY-R8, design E22, E30, E33
 	t.Parallel()
+	costsNoMonthThatNobodyWanted(t, "no answer", stripetest.Away)
+}
+
+func TestAPlanWhoseClosingIsRefusedCostsNoMonthThatNobodyWanted(t *testing.T) { // PAY-AC13, PAY-AC14, PAY-AC25, PAY-AC32, PAY-R8, design E22, E30, E33
+	t.Parallel()
+	costsNoMonthThatNobodyWanted(t, "refused", stripetest.Names)
+}
+
+// costsNoMonthThatNobodyWanted: the 1st takes what was chosen, or the bigger plan where that was paid meanwhile.
+func costsNoMonthThatNobodyWanted(t *testing.T, how string, trouble stripetest.Trouble) {
+	t.Helper()
 	for name, one := range lateChoices() {
-		for how, trouble := range noClosing {
-			for pays, at := range map[string]time.Time{"nobody pays": {}, "paid five minutes later": one.at.Add(5 * time.Minute),
-				"paid two hours later": one.at.Add(2 * time.Hour), "paid right before the turn": stripesTurn().Add(-8 * time.Minute)} {
-				if !at.IsZero() && !at.Before(stripesTurn()) {
-					continue
-				}
-				t.Run(fmt.Sprintf("%s, %s, %s", name, how, pays), func(t *testing.T) {
-					t.Parallel()
-					c, page := one.waits(t)
-					mended := c.stripe.Breaks("POST "+aClosing, trouble)
-					c.itIs(one.at)
-					had, want := len(c.billed()), one.after.april
-					one.does(c)
-					c.asksThrough(c.stripe.Transport()) // which ends the minute in which the press is waited for
-					early := stripesTurn().Sub(one.at) > 24*time.Hour
-					if early {
-						c.is("design E33 more than a day before the turn Stripe has", c.saidThere(), eachNote[one.note].stays)
-					} else if one.pressed {
-						c.is("design E30 within a day of the turn the press itself notes it, and Stripe has", c.saidThere(), one.after.stays)
-					}
-					tried := c.closings()
-					if !at.IsZero() {
-						c.looksUntil(at)
-						c.nobodyReadsThatItCouldNotBeDone("before it is paid")
-						err := c.stripe.Pays(page, stripetest.Good)
-						if err == nil {
-							want = one.theBiggerOne().april
-							had++
-						} else if early && at.Before(stripesTurn().Add(-24*time.Hour)) {
-							t.Fatalf("nothing is noted yet, and the bigger plan can't be paid: %v", err)
-						}
-					}
-					c.looksUntil(stripesTurn().Add(-time.Minute))
-					if at.IsZero() && c.closings() == tried {
-						t.Error("PAY-AC13 the closing failed, and it isn't tried again up to the turn")
-					}
-					c.nobodyReadsThatItCouldNotBeDone("before the turn")
-					if got := len(c.billed()); got != had || len(c.owed()) > 0 && !at.IsZero() {
-						t.Errorf("PAY-AC13 before the turn there are %d paid invoices, and open are %v, want %d and none", got, c.owed(), had)
-					}
-					if len(c.subscriptions()) > 0 {
-						c.picksUnseen(stripetest.Good) // so that the month is paid
-					}
-					c.took(one.turn, want)
-					mended()
-					had = len(c.billed())
-					c.passes(26 * time.Hour)
-					c.takesOver()
-					c.behind.Round(t.Context())
-					c.settled()
-					if more := c.billed()[had:]; len(more) > 0 || len(c.owed()) > 0 {
-						t.Errorf("PAY-R8 a day after the turn they paid %v more, and open are %v", more, c.owed())
-					}
-					c.agrees("PAY-AC14 in the new month", c.owner()).saysNone(t, "PAY-AC14 in the new month", tooLate)
-					for _, who := range []string{c.ada.Username, c.mia.Username} {
-						if got := lettersTo(c.letters, who); len(got) > 0 {
-							t.Errorf("PAY-AC14 it was noted in time, and %s has %d emails", who, len(got))
-						}
-					}
-				})
+		for pays, at := range map[string]time.Time{"nobody pays": {}, "paid five minutes later": one.at.Add(5 * time.Minute),
+			"paid two hours later": one.at.Add(2 * time.Hour), "paid right before the turn": stripesTurn().Add(-8 * time.Minute)} {
+			if !at.IsZero() && !at.Before(stripesTurn()) {
+				continue
 			}
+			t.Run(fmt.Sprintf("%s, %s, %s", name, how, pays), func(t *testing.T) {
+				t.Parallel()
+				c, page := one.waits(t)
+				mended := c.stripe.Breaks("POST "+aClosing, trouble)
+				c.itIs(one.at)
+				had, want := len(c.billed()), one.after.april
+				one.does(c)
+				c.asksThrough(c.stripe.Transport()) // which ends the minute in which the press is waited for
+				early := stripesTurn().Sub(one.at) > 24*time.Hour
+				if early {
+					c.is("design E33 more than a day before the turn Stripe has", c.saidThere(), eachNote[one.note].stays)
+				} else if one.pressed {
+					c.is("design E30 within a day of the turn the press itself notes it, and Stripe has", c.saidThere(), one.after.stays)
+				}
+				tried := c.closings()
+				if !at.IsZero() {
+					c.looksUntil(at)
+					c.nobodyReadsThatItCouldNotBeDone("before it is paid")
+					err := c.stripe.Pays(page, stripetest.Good)
+					if err == nil {
+						want = one.theBiggerOne().april
+						had++
+					} else if early && at.Before(stripesTurn().Add(-24*time.Hour)) {
+						t.Fatalf("nothing is noted yet, and the bigger plan can't be paid: %v", err)
+					}
+				}
+				c.looksUntil(stripesTurn().Add(-time.Minute))
+				if at.IsZero() && c.closings() == tried {
+					t.Error("PAY-AC13 the closing failed, and it isn't tried again up to the turn")
+				}
+				c.nobodyReadsThatItCouldNotBeDone("before the turn")
+				if got := len(c.billed()); got != had || len(c.owed()) > 0 && !at.IsZero() {
+					t.Errorf("PAY-AC13 before the turn there are %d paid invoices, and open are %v, want %d and none", got, c.owed(), had)
+				}
+				if len(c.subscriptions()) > 0 {
+					c.picksUnseen(stripetest.Good) // so that the month is paid
+				}
+				c.took(one.turn, want)
+				mended()
+				had = len(c.billed())
+				c.passes(26 * time.Hour)
+				c.takesOver()
+				c.behind.Round(t.Context())
+				c.settled()
+				if more := c.billed()[had:]; len(more) > 0 || len(c.owed()) > 0 {
+					t.Errorf("PAY-R8 a day after the turn they paid %v more, and open are %v", more, c.owed())
+				}
+				c.agrees("PAY-AC14 in the new month", c.owner()).saysNone(t, "PAY-AC14 in the new month", tooLate)
+				for _, who := range []string{c.ada.Username, c.mia.Username} {
+					if got := lettersTo(c.letters, who); len(got) > 0 {
+						t.Errorf("PAY-AC14 it was noted in time, and %s has %d emails", who, len(got))
+					}
+				}
+			})
 		}
 	}
 }
