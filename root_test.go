@@ -300,6 +300,7 @@ func TestEveryAddressOnEveryPageKeepsTheOrganization(t *testing.T) { // ORG-AC10
 			t.Parallel()
 			front, plain, s := organizations(t, nil)
 			fillWell(t, plain, s)
+			missedTwenty(t, s, "f1")
 			var w walk
 			v := adminAt(t, front, acme)
 			mine := func(path string) bool {
@@ -344,6 +345,7 @@ func TestEveryActionLeadsBackIntoItsOrganization(t *testing.T) { // ORG-AC10
 	v := adminAt(t, front, acme)
 	steps := ofSteps(t, s, "f1", "webhook https://hooks.example/zz1", "email last@example.com")
 	hasFailed(t, s, "f1-33", "r1")
+	missedTwenty(t, s, "f1")
 
 	type action struct {
 		route, path string // of the app: what stands after the root
@@ -368,6 +370,8 @@ func TestEveryActionLeadsBackIntoItsOrganization(t *testing.T) { // ORG-AC10
 		{"/admin/forms/{formID}/submissions/{subID}/runs/{runID}/again", "/admin/forms/f1/submissions/f1-33/runs/r1/again?from=2&size=50", nil, `/admin/forms/f1/submissions/f1-33\?from=2&size=50`},
 		{"/admin/forms/{id}/read-all", "/admin/forms/f1/read-all", nil, "/admin/forms/f1"},
 		{"/admin/forms/{id}/delete", "/admin/forms/f3/delete", nil, "/admin/forms"},
+		{"/admin/twenty/again", "", nil, "/admin/twenty"},
+		{"/admin/twenty/disconnect", "", nil, "/admin/twenty"},
 		{"/admin/quarantine/{id}/restore", "/admin/quarantine/f2-1/restore", url.Values{"from": {"2"}, "focus": {"f2-30"}}, `/admin/quarantine\?.*`},
 		{"/admin/quarantine/{id}/report", "/admin/quarantine/f2-2/report", url.Values{"from": {"2"}}, `/admin/quarantine\?.*`},
 		{"/admin/quarantine/delete", "/admin/quarantine/delete?page=2", url.Values{"ids": {"f2-3"}}, `/admin/quarantine\?.*`},
@@ -390,7 +394,7 @@ func TestEveryActionLeadsBackIntoItsOrganization(t *testing.T) { // ORG-AC10
 		{"/admin/backups/import", "", nil, "/admin/backups"}, // no file
 		{"/admin/account/password", "", url.Values{"current_password": {"admin"}, "new_password": {"a long password"}, "confirm_password": {"a long password"}}, `/admin/(?:account|login\?password=changed)`},
 	}
-	pressed := map[string]bool{"/admin/login": true, "/admin/logout": true, "/admin/quarantine/empty": true} // below
+	pressed := map[string]bool{"/admin/login": true, "/admin/logout": true, "/admin/quarantine/empty": true, "/admin/twenty": true} // below
 	press := func(a action) answer {
 		t.Helper()
 		path := a.path
@@ -438,6 +442,12 @@ func TestEveryActionLeadsBackIntoItsOrganization(t *testing.T) { // ORG-AC10
 		t.Errorf("ORG-AC10 the quarantine of the organization has no button that goes to %s", empties)
 	} else {
 		press(action{"/admin/quarantine/empty", "/admin/quarantine/empty", filled(t, page, empties), "/admin/quarantine"})
+	}
+	// With no key typed the page says so itself.
+	typed := v.post(acme+"/admin/twenty", nil)
+	staysIn(t, "POST "+acme+"/admin/twenty", acme, typed)
+	if page := v.lands(typed); page.status != http.StatusOK || !strings.HasPrefix(page.path, acme+"/admin/twenty") {
+		t.Errorf("ORG-AC10 connecting without a key leads to %s, which answers %d", page.path, page.status)
 	}
 	if out := v.post(acme+"/admin/logout", nil); out.status != 302 || out.to != acme+"/admin/login" {
 		t.Errorf("ORG-AC10 signing out answers %d, to %q", out.status, out.to)

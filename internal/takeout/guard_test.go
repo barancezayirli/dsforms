@@ -56,6 +56,10 @@ var inTheFile = map[string]struct{ sheet, column, stored, says string }{
 	"gifts.form_id":       {"gifts.csv", "form_id", "", "zz-form"},
 	"gifts.name":          {"gifts.csv", "name", "zz Ada", "zz Ada"},
 	"gifts.email":         {"gifts.csv", "email", "zz@got.example", "zz@got.example"},
+	"connections.kind":    {"connections.csv", "kind", "", "twenty"},
+	"connections.address": {"connections.csv", "address", "https://zz-crm.example", "set"}, // that there is one, and never which
+	"connections.api_key": {"connections.csv", "key", "zz-crm-key", "set"},
+	"connections.since":   {"connections.csv", "connected_at", "2031-01-11 03:04:05", "2031-01-11T03:04:05Z"},
 
 	"submissions.id":             {"messages", "id", "", "zz-message"},
 	"submissions.form_id":        {"messages", "form", "", "zz name"},
@@ -114,12 +118,14 @@ const (
 	onItsWay  = "how far the program is with a notice that is to be sent"
 	forWaits  = "of what waits the file has the number alone"
 	ofRemoved = "the owner removed them from the list, and what stays is a hash that names nobody"
+	ofTheKey  = "how it stands with a key that the file does not have"
 	ofAStep   = "the first of each kind is in forms.csv, as the settings it was made of were (ACT-AC8)"
 	itsBytes  = "the file itself is in the folder freebies"
 )
 
 var notInTheFile = map[string]string{
 	"forms.came_in": onItsWay, "waitlists.came_in": onItsWay,
+	"connections.key_until": ofTheKey, "connections.lost_at": ofTheKey, "connections.lost_why": ofTheKey,
 	"forms.steps_made": "whether the program made steps of the settings",
 	"steps.id":         ofAStep, "steps.form_id": ofAStep, "steps.place": ofAStep, "steps.kind": ofAStep, "steps.is_on": ofAStep, "steps.target": ofAStep, "steps.fields": ofAStep,
 	"runs.id": onItsWay, "runs.submission_id": onItsWay, "runs.step_id": onItsWay, "runs.kind": onItsWay, "runs.place": onItsWay, "runs.state": onItsWay, "runs.why": onItsWay,
@@ -222,6 +228,7 @@ func TestEachColumnStandsWhereTheListSays(t *testing.T) { // PAY-AC34
 	o.holds(o.own, "zz-form", "zz-held", time.Hour, map[string]string{"zz-field": "x"}, store.NoLimit())
 	_, err := o.own.AddFilterRule(screen.KindBlock, screen.TypeKeyword, "casino", "")
 	o.must(err)
+	o.must(o.own.Connect(store.Connection{Kind: store.StepTwenty, Address: "https://zz-crm.example", Key: "zz-crm-key", Since: time.Now()}))
 	o.must(o.own.CreateWaitlist(store.Waitlist{ID: "zz-list", Name: "Launch"}))
 	o.joins(o.own, "zz-list", "zz-entry", "one@visitors.example", time.Hour, nil)
 	_, err = o.own.BroadcastToWaitlist(store.Broadcast{ID: "zz-letter", WaitlistID: "zz-list", Subject: "x", Body: "x"}, nil)
@@ -253,4 +260,5 @@ func TestEachColumnStandsWhereTheListSays(t *testing.T) { // PAY-AC34
 		}
 	}
 	f.hasNone("PAY-AC34", "zz-left-out")
+	f.hasNone("ACT-AC15", "zz-crm") // neither the address nor the key
 }

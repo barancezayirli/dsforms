@@ -35,6 +35,9 @@ func isAtField(a answer, name string) bool {
 
 const brokeOff = `(?i)\b(broke|broken) off\b|\btook too long\b`
 
+// didNotArrive is said where the file was so long that what stands behind it was not read.
+const didNotArrive = "The file was too large to be sent along, so nothing was saved, and what you typed did not arrive."
+
 // TestALinkIsSavedWithAFileThatIsStillChosen: somebody chose a file, and then gives a link. The
 // file counts for nothing. Where it is so long that not all that comes after it is read, the page
 // has what did come and says nothing of an upload that broke off.
@@ -72,8 +75,8 @@ func TestALinkIsSavedWithAFileThatIsStillChosen(t *testing.T) { // ACT-AC32, des
 				if said := regexp.MustCompile(brokeOff).FindString(a.words); said != "" {
 					t.Errorf("ACT-AC32 the page says %q of a file that nobody wants: %q", said, mainOf(a).words)
 				}
-				if !regexp.MustCompile(keptNothing).MatchString(a.words) && !strings.Contains(a.words, "big.pdf") {
-					t.Errorf("ACT-AC32 the page does not say that it is not saved, nor what of: %q", mainOf(a).words)
+				if want := didNotArrive + " Give the link again."; !strings.Contains(a.words, want) {
+					t.Errorf("ACT-AC32 N1 the page does not say %q: %q", want, mainOf(a).words)
 				}
 				form := filled(t, a, itsFreebie)
 				if form.Get("give") != "link" {
@@ -127,6 +130,10 @@ func TestWhatDidNotArriveStandsAsItIsKept(t *testing.T) { // ACT-AC32, design E3
 		"longer than is read": {func(t *testing.T) io.Reader {
 			return asOnThePage(t, "file", "new.pdf", 45*mega, "", "", "My words", "My text")
 		}, "", ""},
+		"longer than is read, behind the words": {func(t *testing.T) io.Reader {
+			head, tail := around(chosen("file", "new.pdf", ""), text("give", "file"), text("link", ""), text("link_name", ""), text("subject", "My words"), text("text", "My text"))
+			return everyByte(t, head, 45*mega, tail)
+		}, "My words", "My text"},
 		"too large, and all of it came": {func(t *testing.T) io.Reader {
 			return asOnThePage(t, "file", "new.pdf", 11*mega, "", "", "My words", "My text")
 		}, "My words", "My text"},
@@ -160,6 +167,10 @@ func TestWhatDidNotArriveStandsAsItIsKept(t *testing.T) { // ACT-AC32, design E3
 					if typed != "" {
 						want.Set(name, typed)
 					}
+				}
+				// Said of what did not arrive, and of nothing that did or that broke off.
+				if says, want := strings.Contains(a.words, didNotArrive+" Choose a file up to 10 MB."), what == "longer than is read"; says != want || !want && strings.Contains(a.words, didNotArrive) {
+					t.Errorf("ACT-AC32 N1 the page says that the file was too large to be sent along: %v, want %v: %q", !want, want, mainOf(a).words)
 				}
 				form := filled(t, a, itsFreebie)
 				if form.Get("give") != "file" {

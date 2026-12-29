@@ -42,6 +42,8 @@ var boxHas = []struct {
 		{"freebie_id": "g-file", "file": "g-file-2", "piece": "1", "bytes": "%PDF\x00\xff"},
 		{"freebie_id": "g-file", "file": "g-file-2", "piece": "2", "bytes": "\r\n"},
 	}},
+	{"connections", []record{{"kind": "twenty", "address": "https://zz-crm.example", "api_key": "zz-key", "key_until": "2028-01-02 03:04:05",
+		"since": "2027-01-02 03:04:05", "lost_at": "2027-03-01 03:04:05", "lost_why": "zz-ended"}}},
 	// Beside those that the forms were given, one that is off.
 	{"steps", []record{{"id": "st-off", "form_id": "f-stays", "place": "9", "kind": "webhook", "is_on": "0",
 		"target": "https://hook.example/zz-off", "fields": `{"zz":1}`}}},
@@ -182,6 +184,7 @@ var comesBack = map[string]string{
 	"freebie_files":    "freebie_id file piece bytes",
 	"gifts":            "submission_id form_id freebie_id name email key on_page until", // keys from before still work (ACT-AC39)
 	"steps":            "id form_id place kind is_on target fields",
+	"connections":      "kind address api_key key_until since lost_at lost_why",
 	"runs":             "id submission_id step_id kind place tries",
 	"runs_taken_off":   "run_id waitlist_id",
 	"submissions":      "id form_id data ip read created_at is_held spam_score held_threshold held_at waits_until held_until unread_text sent_key",

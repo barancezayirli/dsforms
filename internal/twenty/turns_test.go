@@ -1,0 +1,216 @@
+package twenty_test
+
+import (
+	"fmt"
+	"net/http"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/barancezayirli/formward/internal/steps"
+	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/twenty"
+	"github.com/barancezayirli/formward/internal/twenty/twentytest"
+)
+
+// What the program keeps of those who call Twenty (T36; after-a-submit.md AC18 and AC20, design
+// E17): as much as their turns need, and nothing of whoever calls no more. That the turns are kept
+// for many messages at once is in twenty_many_test.go.
+
+// holdings is what is in memory from a value on: how many entries its maps and lists have, and
+// every text.
+type holdings struct {
+	entries int
+	texts   []string
+}
+
+func holdingsOf(t *testing.T, of any) (h holdings) {
+	t.Helper()
+	seen := map[uintptr]bool{}
+	var look func(v reflect.Value)
+	look = func(v reflect.Value) {
+		switch v.Kind() {
+		case reflect.String:
+			h.texts = append(h.texts, v.String())
+		case reflect.Pointer:
+			if !v.IsNil() && !seen[v.Pointer()] {
+				seen[v.Pointer()] = true
+				look(v.Elem())
+			}
+		case reflect.Interface:
+			if !v.IsNil() {
+				look(v.Elem())
+			}
+		case reflect.Struct:
+			if v.Type().PkgPath() == "time" {
+				return
+			}
+			for i := range v.NumField() {
+				look(v.Field(i))
+			}
+		case reflect.Map:
+			h.entries += v.Len()
+			for all := v.MapRange(); all.Next(); {
+				look(all.Key())
+				look(all.Value())
+			}
+		case reflect.Slice, reflect.Array:
+			if v.Type().Elem().Kind() == reflect.Uint8 {
+				text := make([]byte, v.Len())
+				for i := range text {
+					text[i] = byte(v.Index(i).Uint())
+				}
+				h.texts = append(h.texts, string(text))
+				return
+			}
+			if v.Kind() == reflect.Slice {
+				h.entries += v.Len()
+			}
+			for i := range v.Len() {
+				look(v.Index(i))
+			}
+		case reflect.UnsafePointer:
+			t.Fatalf("something is kept where this test can't look: %s", v.Type())
+		}
+	}
+	look(reflect.ValueOf(of))
+	return h
+}
+
+// others is one more who calls with a key of their own that is none.
+func (d *driver) others(turns *twenty.Turns, n int) {
+	d.t.Helper()
+	_, err := turns.Client(twentytest.Address, fmt.Sprintf("zz-wrong.key-%d.typed", n), d.now).Check(d.ctx)
+	d.ends("a check with a wrong key", err, "lost")
+}
+
+// TestNothingIsKeptOfWhoCallsNoMore: each key that is tried has its own turns, and whoever tries many
+// leaves nothing behind. No key stands in memory as it was typed, also not of who calls right now.
+func TestNothingIsKeptOfWhoCallsNoMore(t *testing.T) { // ACT-AC18, ACT-AC20, design E17
+	inTime(t, func(t *testing.T, d *driver) {
+		const many = 300
+		turns := &twenty.Turns{Guard: d.guard}
+		noKey := func(when string) (entries int) {
+			t.Helper()
+			has := holdingsOf(t, turns)
+			if i := slices.IndexFunc(has.texts, func(s string) bool { return strings.Contains(s, "zz-wrong") || strings.Contains(s, d.Key) }); i >= 0 {
+				t.Errorf("ACT-AC18 %s a key is kept as it was typed: %q", when, has.texts[i])
+			}
+			return has.entries
+		}
+		for n := range many {
+			d.others(turns, n)
+		}
+		noKey("after many wrong keys")
+		time.Sleep(10 * time.Minute)
+		if _, err := turns.Client(twentytest.Address, d.Key, d.now).Check(d.ctx); err != nil {
+			t.Fatal(err)
+		}
+		if n := noKey("after one that holds"); n > 2 {
+			t.Errorf("ACT-AC20 ten minutes after %d wrong keys, with one that calls, %d are kept; want that one alone", many, n)
+		}
+	})
+}
+
+// oneStep is a data file with a connection and one step to Twenty.
+type oneStep struct{ at store.Connection }
+
+func (o oneStep) Connection(store.StepKind) (store.Connection, bool, error) { return o.at, true, nil }
+func (o oneStep) LoseConnection(store.StepKind, string, string, time.Time) (bool, error) {
+	return true, nil
+}
+func (o oneStep) ConnectionHolds(store.StepKind, string) error { return nil }
+func (o oneStep) Steps(string) ([]store.Step, error) {
+	return []store.Step{{ID: "s1", Kind: store.StepTwenty, On: true, Fields: store.MapTo([]store.Mapped{
+		{From: "name", To: store.ToName}, {From: "email", To: store.ToEmail}, {From: "company", To: store.ToCompany}, {From: "message", To: store.ToNote}})}}, nil
+}
+
+// TestWhoeverStillWaitsIsNotForgotten, while others come and go with keys of their own: the pace of
+// whoever calls on and on, the time that Twenty named, and the run that is under way all hold.
+func TestWhoeverStillWaitsIsNotForgotten(t *testing.T) { // ACT-AC20, ACT-R8, design E17
+	runs := func(d *driver, turns *twenty.Turns) func(message string) steps.Outcome {
+		doer := &twenty.Doer{Of: oneStep{store.Connection{Kind: store.StepTwenty, Address: twentytest.Address, Key: d.Key}}, Turns: turns, Now: d.now}
+		return func(message string) steps.Outcome {
+			return doer.Do(d.ctx, store.Run{ID: "r-" + message, StepID: "s1", Kind: store.StepTwenty, Tries: 1}, steps.Message{Form: store.Form{ID: "f1", Name: "Contact"},
+				Submission: store.Submission{ID: message, Data: map[string]string{"name": "Grace Hopper", "email": "grace@example.com", "company": "Acme", "message": "Hello."}}})
+		}
+	}
+	t.Run("the pace", func(t *testing.T) {
+		inTime(t, func(t *testing.T, d *driver) {
+			turns := &twenty.Turns{Guard: d.guard}
+			var came []time.Time
+			d.Before = func(r twentytest.Request) http.HandlerFunc {
+				if r.Key == d.Key {
+					came = append(came, time.Now())
+				}
+				return nil
+			}
+			for n := range 60 {
+				if _, err := turns.Client(twentytest.Address, d.Key, d.now).Check(d.ctx); err != nil {
+					t.Fatal(err)
+				}
+				d.others(turns, n)
+			}
+			for i, from := range came {
+				if i+60 < len(came) && came[i+60].Sub(from) < time.Minute {
+					t.Fatalf("ACT-AC20 more than 60 calls with one key came in the minute from %s", from.Format(time.TimeOnly))
+				}
+			}
+			if len(came) < 200 {
+				t.Errorf("only %d calls came, so this tests little", len(came))
+			}
+		})
+	})
+	t.Run("the time that Twenty named", func(t *testing.T) {
+		inTime(t, func(t *testing.T, d *driver) {
+			turns := &twenty.Turns{Guard: d.guard}
+			run := runs(d, turns)
+			d.Wait = "3600"
+			d.Left(0)
+			if out := run("m1"); out.Is != steps.NotYet || out.NotBefore.Sub(time.Now()) < 59*time.Minute {
+				t.Fatalf("ACT-AC20 told to come back in an hour the run is %+v", out)
+			}
+			d.Left(-1)
+			for n := range 11 { // 55 minutes
+				time.Sleep(5 * time.Minute)
+				d.others(turns, n)
+				d.Forget()
+				if out := run("m2"); out.Is != steps.NotYet || len(d.Requests()) != 0 {
+					t.Fatalf("ACT-AC20 %d minutes after Twenty said an hour another run is %+v, and it was asked %d times; want that it waits", 5*(n+1), out, len(d.Requests()))
+				}
+			}
+			time.Sleep(6 * time.Minute)
+			if out := run("m1"); out.Is != steps.Done {
+				t.Errorf("ACT-AC20 after the hour the run is %+v, want it done", out)
+			}
+		})
+	})
+	t.Run("the run that is under way", func(t *testing.T) {
+		inTime(t, func(t *testing.T, d *driver) {
+			turns := &twenty.Turns{Guard: d.guard}
+			run := runs(d, turns)
+			d.Before = func(r twentytest.Request) http.HandlerFunc {
+				if r.Key == d.Key {
+					time.Sleep(9 * time.Second)
+				}
+				return nil
+			}
+			first := make(chan steps.Outcome, 1)
+			begun := time.Now()
+			go func() { first <- run("m1") }()
+			time.Sleep(8 * time.Second)
+			d.others(turns, 1)
+			if out := run("m2"); out.Is != steps.NotYet {
+				t.Errorf("ACT-R8 while one run is under way another with the same key is %+v, want that it waits", out)
+			}
+			if out := <-first; out.Is != steps.Done || time.Since(begun) < 39*time.Second {
+				t.Fatalf("the first run is %+v after %s, so this tests something else", out, time.Since(begun))
+			}
+			if out := run("m2"); out.Is != steps.Done {
+				t.Errorf("ACT-R8 after the first run the other is %+v, want it done", out)
+			}
+		})
+	})
+}

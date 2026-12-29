@@ -68,6 +68,10 @@ on in the one you moved away, and what it stores there is missing in the new one
 ## Backups
 
 From the admin UI: **Backups** downloads a full snapshot, or restores from one.
+A snapshot is the whole database, so it holds the keys that the app holds, that of a
+connected Twenty among them. Keep it as you keep a password.
+A snapshot from before you disconnected brings that key back, so delete the key in
+Twenty as well.
 
 From the command line:
 
@@ -80,6 +84,9 @@ The snapshot is a standard SQLite file taken with `VACUUM INTO`, so it is safe
 to take while the server is running and it is compacted — expect it to be
 smaller than the figure the Backups page reports, which is the on-disk footprint
 including the write-ahead log.
+
+A snapshot has the keys that your forms work with: the webhook addresses, and
+the API key of Twenty when you connected it. Keep it as you keep those.
 
 Other accounts of the same machine can read the files that `backup create`
 writes. To keep them private, run the command with `umask 077`, or close the

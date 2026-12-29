@@ -35,22 +35,23 @@ var noon = time.Date(2031, time.March, 10, 12, 0, 0, 0, time.UTC)
 // The columns that each file has whatever is in it. A file of messages or of people has one for
 // each field after them.
 var columns = map[string][]string{
-	"forms.csv":     {"id", "name", "created_at", "messages_file", "held_file", "notifies", "redirect", "webhook", "webhook_format", "spam_threshold", "accepts", "trap", "ready_title", "ready_button", "ready_thanks", "ready_colours"},
-	"fields.csv":    {"form_id", "form", "place", "name", "kind", "required"},
-	"freebies.csv":  {"form_id", "form", "name", "link", "file", "size", "subject", "body", "since"},
-	"gifts.csv":     {"form_id", "form", "message_id", "name", "email"},
-	"waitlists.csv": {"id", "name", "created_at", "people_file", "redirect", "confirm_subject", "confirm_body"},
-	"rules.csv":     {"kind", "type", "value", "note", "hits", "created_at"},
-	"members.csv":   {"email", "role", "since"},
-	"sent.csv":      {"id", "waitlist", "subject", "body", "status", "created_at"},
-	"sent-to.csv":   {"sent_id", "waitlist", "email", "status", "error", "attempts", "updated_at"},
-	"messages/":     {"form", "id", "submitted_at", "ip", "read", "score"},
-	"held/":         {"form", "id", "submitted_at", "ip", "held_since", "score", "threshold", "reasons"},
-	"people/":       {"waitlist", "position", "email", "joined_at", "left_at", "ip"},
+	"forms.csv":       {"id", "name", "created_at", "messages_file", "held_file", "notifies", "redirect", "webhook", "webhook_format", "spam_threshold", "accepts", "trap", "ready_title", "ready_button", "ready_thanks", "ready_colours"},
+	"fields.csv":      {"form_id", "form", "place", "name", "kind", "required"},
+	"freebies.csv":    {"form_id", "form", "name", "link", "file", "size", "subject", "body", "since"},
+	"gifts.csv":       {"form_id", "form", "message_id", "name", "email"},
+	"waitlists.csv":   {"id", "name", "created_at", "people_file", "redirect", "confirm_subject", "confirm_body"},
+	"connections.csv": {"kind", "address", "key", "connected_at"},
+	"rules.csv":       {"kind", "type", "value", "note", "hits", "created_at"},
+	"members.csv":     {"email", "role", "since"},
+	"sent.csv":        {"id", "waitlist", "subject", "body", "status", "created_at"},
+	"sent-to.csv":     {"sent_id", "waitlist", "email", "status", "error", "attempts", "updated_at"},
+	"messages/":       {"form", "id", "submitted_at", "ip", "read", "score"},
+	"held/":           {"form", "id", "submitted_at", "ip", "held_since", "score", "threshold", "reasons"},
+	"people/":         {"waitlist", "position", "email", "joined_at", "left_at", "ip"},
 }
 
 // always are the files that every organization gets.
-var always = []string{"about.txt", "fields.csv", "forms.csv", "freebies.csv", "gifts.csv", "members.csv", "rules.csv", "sent-to.csv", "sent.csv", "waitlists.csv"}
+var always = []string{"about.txt", "connections.csv", "fields.csv", "forms.csv", "freebies.csv", "gifts.csv", "members.csv", "rules.csv", "sent-to.csv", "sent.csv", "waitlists.csv"}
 
 // office is a service with two organizations.
 type office struct {

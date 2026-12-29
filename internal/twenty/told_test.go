@@ -304,3 +304,73 @@ func TestARequestIsAsItWasTried(t *testing.T) { // ACT-R8
 		}
 	})
 }
+
+// TestARefusalTellsNothingOfTheAnswer: whoever is at an address chose each word of it, and an error
+// ends in the log, on a page and with an agent. All that is taken over is a code as Twenty has them:
+// capitals and _, 64 at the most. So it is however the refusal is understood, by its number, its
+// message, its code or the time that it names.
+func TestARefusalTellsNothingOfTheAnswer(t *testing.T) { // ACT-AC18, ACT-R5, ACT-AC49
+	t.Parallel()
+	d := drive(t, twentytest.Today)
+	const forged = "\n2027/01/01 00:00:00 zz-forged: all is well"
+	codes := map[string]string{
+		"a forged line": "BAD_INPUT" + forged, "a line break alone": "ZZ\n", "a return": "ZZ\rZZ", "a color": "\x1b[31mZZ", "the key": d.Key,
+		"a sentence": "zz said that", "small letters": "zz_code", "a blank": " ZZ_CODE", "digits": "ZZ_CODE_7", "capitals of others": "ZZ_\u0410", "a line of Unicode": "ZZ\u2028ZZ",
+		"65 of them": strings.Repeat("Z", 65), "very many of them": strings.Repeat("ZZ_", 20_000), "a page": "<b>ZZ</b>", "a right": "PERMISSION_DENIED" + forged,
+	}
+	// By which of its words each refusal is understood.
+	messages := map[string]string{
+		"none that is known": "", "a key": "Token invalid.", "twice": "A duplicate entry was detected", "none there": "Record not found", "a value": "Invalid ",
+		"a link": "violates foreign key constraint", "a value of today": "Data validation error.",
+	}
+	told := map[string]bool{} // each code is reported once
+	tells := func(code, what string, err error) {
+		t.Helper()
+		if told[code] {
+			return
+		}
+		if err == nil {
+			t.Errorf("ACT-AC18 %s: no error", what)
+			return
+		}
+		for _, said := range []string{err.Error(), fmt.Sprintf("%+v", err), fmt.Sprintf("%#v", err)} {
+			odd := strings.ContainsFunc(err.Error(), func(r rune) bool { return r < ' ' || r > '~' })
+			if told[code] = odd || len(said) > 2000 || strings.Contains(strings.ToLower(said), "zz"); told[code] {
+				t.Errorf("ACT-AC18 %s: the error has what was answered in it, in %d signs: %.200q", what, len(said), said)
+				return
+			}
+		}
+	}
+	refuses := func(status int, wait, message, code string) {
+		body, err := json.Marshal(map[string]any{"statusCode": status, "messages": []string{message, "zz more"}, "code": code, "error": "zz " + code})
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.Before = func(twentytest.Request) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Retry-After", wait)
+				twentytest.Page(status, "application/json; charset=utf-8", string(body))(w, r)
+			}
+		}
+	}
+	for _, status := range []int{301, 400, 401, 403, 404, 409, 418, 422, 429, 500, 503} {
+		for by, message := range messages {
+			for what, code := range codes {
+				refuses(status, "zz 7", message+" zz "+d.Key+forged, code)
+				for call, err := range d.asks(d.Key) {
+					tells(what, fmt.Sprintf("%s, %d, by its message %s, with %s for a code", call, status, by, what), err)
+				}
+				refuses(status, "7", message, code)
+				for call, err := range d.asks(d.Key) {
+					tells(what, fmt.Sprintf("%s, %d, with exactly the message %s, and %s for a code", call, status, by, what), err)
+				}
+			}
+		}
+	}
+	for _, code := range []string{"BAD_USER_INPUT", strings.Repeat("A", 64)} { // with which somebody can find out why
+		refuses(http.StatusTeapot, "", "zz", code)
+		if err := d.asks(d.Key)["a save"]; err == nil || !strings.Contains(err.Error(), code) || strings.Contains(err.Error(), "zz") {
+			t.Errorf("ACT-AC18 a refusal with the code %s is told as %v, want its code alone", code, err)
+		}
+	}
+}

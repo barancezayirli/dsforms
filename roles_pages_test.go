@@ -493,6 +493,7 @@ func installOf(t *testing.T, everyone roles.Who) (*visitor, *chi.Mux, *store.Sto
 		held(t, s, "zz-acme-f", "zz-acme-h"+n, time.Hour, map[string]string{"name": "Joe", "message": "Offer"})
 	}
 	hasFailed(t, s, "zz-acme-1", "zz-acme-r1") // which has the button that tries it again
+	missedTwenty(t, s, "zz-acme-f")            // whose page tries all again, and disconnects
 	aWaitlist(t, s, "zz-acme-w", "Launch", 2)
 	jonas, err := s.GetUserByUsername("jonas")
 	if err == nil {
@@ -526,6 +527,7 @@ func TestOnAnInstallEverybodyDoesEverything(t *testing.T) { // ORG-AC29, ORG-R18
 		}
 	}
 	offers := offersOf(t, v, r, func(path string, a answer) { wordless(path, a.words) })
+	offers["POST /admin/twenty"] = connectsNothing(v.root)
 	n := 0
 	for name, asks := range asksOf(t, r, "") {
 		if !strings.Contains(name, " /admin") || asks.none != "" || strings.HasSuffix(name, "/backups/import") {

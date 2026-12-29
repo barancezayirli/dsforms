@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"github.com/barancezayirli/formward/internal/letter"
+	"github.com/barancezayirli/formward/internal/plan"
 	runs "github.com/barancezayirli/formward/internal/steps"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/twenty"
 	"github.com/barancezayirli/formward/internal/underway"
 )
 
@@ -138,6 +140,33 @@ func Confirm(m ConfirmationMailer, wl store.Waitlist, email, name string, positi
 // is a kind that is not done here.
 type Doing struct {
 	Waitlists WaitlistDoer
+	Twenty    TwentyDoer
+}
+
+// TwentyDoer is what the step "Save the person in Twenty" is done with: the data file as it reads
+// and writes it, and how it calls Twenty. Without the one nothing is connected, and without the
+// other nothing is reached.
+type TwentyDoer struct {
+	Of    twenty.Connections
+	Turns *twenty.Turns
+}
+
+// Featured is a Limits that says whether a plan has a feature, and known is false where that
+// can't be read. A Limits that is none has every one, as an install does.
+type Featured interface {
+	Feature(f plan.Feature) (has, known bool)
+}
+
+// twentyDoer does the steps to Twenty, as the plan of limits lets it.
+func twentyDoer(with TwentyDoer, limits Limits, work *underway.Work) *twenty.Doer {
+	does := &twenty.Doer{Of: with.Of, Turns: with.Turns, Now: limits.Now, Stopping: work.Stopping()}
+	if does.Turns == nil {
+		does.Turns = new(twenty.Turns)
+	}
+	if of, is := limits.(Featured); is {
+		does.Plan = func() (bool, bool) { return of.Feature(plan.Twenty) }
+	}
+	return does
 }
 
 // NewRunner is NewStepRunner for whoever only tells of a message.
@@ -150,6 +179,7 @@ func NewRunner(n Notifier, wh WebhookSender, data runs.Data, limits Limits, work
 // this, so that no kind is done on an install and not on the service.
 func NewStepRunner(n Notifier, wh WebhookSender, with Doing, data runs.Data, limits Limits, work *underway.Work, hosted bool) *runs.Runner {
 	r := &runs.Runner{Do: doers(n, wh, with), Data: data, Work: work, Now: limits.Now, Hosted: hosted}
+	r.Do[string(store.StepTwenty)] = twentyDoer(with.Twenty, limits, work)
 	if notes, is := limits.(NotesTries); is {
 		r.Later, r.Ran = notes.StepsDue, notes.Ran
 	}

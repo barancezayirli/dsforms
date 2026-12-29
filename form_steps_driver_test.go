@@ -54,15 +54,23 @@ type anAction struct {
 	tried bool   // it has a test
 }
 
-// theKinds are those of this version, in the order in which they are drawn. Twenty comes with its
-// own task. A waitlist is chosen, by its id: a test that chooses one makes it (hasPlaces).
+// theKinds are those of this version, in the order in which they are drawn. A waitlist is chosen,
+// by its id: a test that chooses one makes it (hasPlaces). One whose page has no field to type
+// into or to choose from has none here.
 var theKinds = []anAction{
 	{store.StepEmail, "Send an email", "to you or a colleague", "To", "sales@example.com", true},
+	{store.StepTwenty, "Save in Twenty", "the person, as a contact", "", "", true},
 	{store.StepSlack, "Post to Slack", "in a channel", "Webhook address", "https://hooks.slack.example/services/T0/zzslack1", true},
 	{store.StepDiscord, "Post to Discord", "in a channel", "Webhook address", "https://discord.example/api/webhooks/1/zzdisco2", true},
 	{store.StepWaitlist, "Add to a waitlist", "one of yours", "Waitlist", "zz-places", false},
 	{store.StepWebhook, "Send to a webhook", "as JSON, to any address", "Address", "https://crm.example/in?key=zzcrm3&a=1", true},
 	{store.StepPage, "Show a page", "where the visitor lands", "Address", "https://shop.example/thanks?a=1&b=2", false},
+}
+
+// typedKinds are those of theKinds whose target is typed: the others have pages of their own
+// (twenty_fields_test.go).
+func typedKinds() []anAction {
+	return slices.DeleteFunc(slices.Clone(theKinds), func(k anAction) bool { return k.field == "" })
 }
 
 func kindNamed(kind store.StepKind) anAction {
@@ -72,7 +80,7 @@ func kindNamed(kind store.StepKind) anAction {
 // goOut are the kinds that send a message away and have a test, and toAddresses those of them that
 // send it to the address of a chat or a webhook.
 func goOut() []anAction {
-	return slices.DeleteFunc(slices.Clone(theKinds), func(k anAction) bool { return !k.tried })
+	return slices.DeleteFunc(typedKinds(), func(k anAction) bool { return !k.tried })
 }
 
 func toAddresses() []anAction {

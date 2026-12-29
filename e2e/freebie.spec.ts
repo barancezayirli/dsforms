@@ -196,6 +196,33 @@ test.describe('in an app of its own', () => {
     await expect(main(page).getByRole('alert').filter({ visible: true })).toHaveText(`${name} is 12 MB. Choose a file up to 10 MB, or give a link.`);
   });
 
+  test('ACT-AC32, form.freebie.link: back at the page, the file goes by what is chosen there', async ({ page }) => {
+    await signIn(page);
+    page.on('dialog', (dialog) => dialog.accept()); // what was changed is left
+    for (const [was, now] of [['A link', 'A file'], ['A file', 'A link']] as const) {
+      const id = await newForm(page, { name: 'Contact' });
+      await gives(page, id, was === 'A link' ? { link: 'https://boxworks.example/guide', called: 'The guide' } : { name: 'list.pdf', content: Buffer.from('a list') });
+      await page.goto(section(id));
+      await main(page).getByText(now, { exact: true }).click();
+      await page.goto('/admin/account');
+      await page.goBack();
+      // The browser has the choice as it was left.
+      await expect(main(page).getByRole('radio', { name: now }), `${was} is given, ${now} was chosen`).toBeChecked();
+      if (now === 'A link') {
+        await expect(files(page), 'no file goes with a link').toBeDisabled();
+        continue;
+      }
+      await expect(files(page), 'a file can be chosen').toBeEnabled();
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), files(page).click()]);
+      await chooser.setFiles(pdf('new.pdf', Buffer.from('a new list')));
+      await says(page, 'new.pdf');
+      await button(page, 'Save changes').click();
+      await says(page, 'Saved.');
+      await page.goto(await getsOne(page, id));
+      expect((await downloads(page)).content.toString()).toBe('a new list');
+    }
+  });
+
   test('ACT-AC52: a file that was chosen, and a text, are asked about before they are lost, and not once they are saved', async ({ page }) => {
     await signIn(page);
     const id = await newForm(page, { name: 'Contact' });

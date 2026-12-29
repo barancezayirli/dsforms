@@ -17,10 +17,12 @@ import (
 	"github.com/barancezayirli/formward/internal/handler"
 	"github.com/barancezayirli/formward/internal/mail"
 	"github.com/barancezayirli/formward/internal/ratelimit"
+	"github.com/barancezayirli/formward/internal/reach"
 	"github.com/barancezayirli/formward/internal/roles"
 	"github.com/barancezayirli/formward/internal/screen"
 	"github.com/barancezayirli/formward/internal/sqlfile"
 	"github.com/barancezayirli/formward/internal/store"
+	"github.com/barancezayirli/formward/internal/twenty"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/go-chi/chi/v5"
 )
@@ -46,6 +48,10 @@ type serverDeps struct {
 	confirms handler.ConfirmationMailer
 	webhook  handler.WebhookSender
 	worker   handler.BroadcastNotifier
+	// guard says what Twenty's client may call: anything on an install (reach.Guard.Open).
+	guard reach.Guard
+	// turns is how all call Twenty, one object for the program: on the service the front door's.
+	turns *twenty.Turns
 	// waitlists is what the pages of the waitlists use, where that is not store: on the
 	// hosted service an email that is written is noted in the main database first.
 	waitlists handler.WaitlistStore
@@ -285,7 +291,12 @@ func routes(d serverDeps) *chi.Mux {
 		DefaultThreshold: d.cfg.SpamThreshold,
 		Consents:         d.consents,
 	}
-	adminHandler := &handler.AdminHandler{Base: base, Store: d.store, Limits: d.limits, Webhook: d.webhook, DefaultThreshold: d.cfg.SpamThreshold,
+	// One object counts all calls to Twenty, those of the pages and those of the steps.
+	turns := d.turns
+	if turns == nil { // an install, whose routes are made once
+		turns = &twenty.Turns{Guard: d.guard}
+	}
+	adminHandler := &handler.AdminHandler{Turns: turns, Base: base, Store: d.store, Limits: d.limits, Webhook: d.webhook, DefaultThreshold: d.cfg.SpamThreshold,
 		MayTest: d.mayTest, Consents: d.consents, Mailer: d.mailer, Judge: d.judge, Work: d.work,
 		RetentionDays: int(quarantineRetention / (24 * time.Hour)),
 		Unhurried:     uploadTime,
@@ -347,7 +358,8 @@ func routes(d serverDeps) *chi.Mux {
 	}
 	// What follows a submit, for both ways a message comes into an inbox.
 	runner := handler.NewStepRunner(d.mailer, d.webhook, handler.Doing{
-		Waitlists: handler.WaitlistDoer{Store: d.store, Mail: waitlistSubmitHandler.Mailer, Site: d.cfg.BaseURL}}, d.store, d.limits, d.work, hosted)
+		Waitlists: handler.WaitlistDoer{Store: d.store, Mail: waitlistSubmitHandler.Mailer, Site: d.cfg.BaseURL},
+		Twenty:    handler.TwentyDoer{Of: d.store, Turns: turns}}, d.store, d.limits, d.work, hosted)
 	runner.Until = d.sending
 	submitHandler.Runner, quarantineHandler.Runner, adminHandler.Runner = runner, runner, runner
 	// On the hosted service the rounds behind see to what is left (hosted.Background), and on
@@ -557,6 +569,10 @@ func appRoutes(r chi.Router, g signInGate, p pageHandlers, hosted bool) {
 		may(roles.Forms).Get("/admin/forms/{id}/ready", adminHandler.ReadyPage)
 		may(roles.Forms).Post("/admin/forms/{id}/ready", adminHandler.SaveReady)
 		may(roles.Forms).Post("/admin/forms/{id}/delete", adminHandler.DeleteForm)
+		may(roles.Forms).Get("/admin/twenty", adminHandler.TwentyPage)
+		may(roles.Forms).Post("/admin/twenty", adminHandler.ConnectTwenty)
+		may(roles.Forms).Post("/admin/twenty/again", adminHandler.TryAllAgain)
+		may(roles.Forms).Post("/admin/twenty/disconnect", adminHandler.DisconnectTwenty)
 		may(roles.Read).Get("/admin/forms/{id}", adminHandler.FormDetail)
 		may(roles.Mark).Post("/admin/forms/{id}/read-all", adminHandler.MarkAllRead)
 		may(roles.Delete).Post("/admin/forms/{id}/submissions/bulk-delete", adminHandler.BulkDeleteSubmissions)
