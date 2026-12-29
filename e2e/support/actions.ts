@@ -190,7 +190,7 @@ export const actions: Record<string, Action[]> = {
       await comes(page, missed, { at: '/admin/twenty', what: 'the one that it missed can be tried again' });
       await missed.click();
       await expect.poll(() => twenty.people(), 'she is saved').toEqual(['Ada Lovelace <ada@example.com>']);
-      const nothingLeft = main(page).filter({ has: page.getByRole('button', { name: 'Disconnect', exact: true }), hasNot: page.getByRole('button', { name: /^Try .* again$/ }) });
+      const nothingLeft = main(page).filter({ has: page.getByText(/^Connected on /), hasNot: page.getByRole('button', { name: /^Try .* again$/ }) });
       await comes(page, nothingLeft, { at: '/admin/twenty', what: 'and nothing is left to try' });
     }) },
     { name: 'disconnect Twenty', post: '/admin/twenty/disconnect', run: async ({ page, sure, scripts }) => aTwenty(async (twenty) => {
