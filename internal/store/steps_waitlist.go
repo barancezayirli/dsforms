@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
 )
@@ -27,26 +26,40 @@ func (s *Store) FormsOfWaitlist(waitlistID string) ([]string, error) {
 	return names, nil
 }
 
-// joinedBy is the run whose step put a person on a waitlist, by the id of their line, which
-// is the id of the run and then that of the list.
-func joinedBy(entryID, waitlistID string) (runID string, ok bool) {
-	runID, ok = strings.CutSuffix(entryID, "."+waitlistID)
-	return runID, ok && runID != ""
-}
-
 // EntryByRun is the id of the line that the step of a run makes on a waitlist, so that a later
-// try knows it again, and so does the removal of it.
+// try knows it again, and so does whoever takes it off.
 func EntryByRun(runID, waitlistID string) string { return runID + "." + waitlistID }
 
-// takenOff ends the run that put somebody on a waitlist, where it is not done: the owner
-// removes them, and no later try puts them back.
-func takenOff(tx *sql.Tx, entryID, waitlistID string, now time.Time) error {
-	runID, ok := joinedBy(entryID, waitlistID)
-	if !ok {
-		return nil
+// noteTakenOff notes, of the lines of a waitlist that where picks and that a step made, that
+// the person of each run was taken off. It is part of the write that takes the lines away, and
+// every write that does so calls it, whatever state the run is in.
+func noteTakenOff(tx *sql.Tx, where string, args ...any) error {
+	_, err := tx.Exec("INSERT OR IGNORE INTO runs_taken_off (run_id, waitlist_id) "+
+		"SELECT r.id, e.waitlist_id FROM waitlist_entries e JOIN runs r "+
+		"ON r.id = substr(e.id, 1, length(e.id) - length(e.waitlist_id) - 1) AND e.id = r.id || '.' || e.waitlist_id "+
+		"WHERE "+where, args...)
+	if err != nil {
+		return fmt.Errorf("that a step's person was taken off: %w", err)
 	}
-	_, err := tx.Exec("UPDATE runs SET state = ?, why = ?, said = '', ended_at = ?, claimed_until = '' "+
-		"WHERE id = ? AND kind = ? AND state IN (?, ?)",
-		RunIsOut, WhyTakenOff, dbconn.Timestamp(now), runID, StepWaitlist, RunWaits, RunFails)
-	return err
+	return nil
 }
+
+// takenOffBefore says whether the person was taken off, that the step of a run made this line
+// for.
+func takenOffBefore(tx *sql.Tx, e WaitlistEntry) (off bool, err error) {
+	runID, ok := strings.CutSuffix(e.ID, "."+e.WaitlistID)
+	if !ok {
+		return false, nil
+	}
+	err = tx.QueryRow("SELECT EXISTS (SELECT 1 FROM runs_taken_off WHERE run_id = ? AND waitlist_id = ?)",
+		runID, e.WaitlistID).Scan(&off)
+	if err != nil {
+		return false, fmt.Errorf("whether they were taken off: %w", err)
+	}
+	return off, nil
+}
+
+// runIsTakenOff is true of a run, "r", whose person was taken off the list that its step is
+// for, or was for where the step is gone.
+const runIsTakenOff = "EXISTS (SELECT 1 FROM runs_taken_off t WHERE t.run_id = r.id " +
+	"AND NOT EXISTS (SELECT 1 FROM steps p WHERE p.id = r.step_id AND p.target <> t.waitlist_id))"

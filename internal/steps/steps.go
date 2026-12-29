@@ -35,9 +35,11 @@ type Outcome struct {
 	Said      string    // one short sentence
 	NotBefore time.Time // of Failed and NotYet, where the other side named a time
 
-	Unsure bool   // of Done: it may have arrived, which nobody can find out
-	Err    error  // why it did not work, for the log alone: it has no secret
-	After  func() // called once what came of it is written down
+	Unsure bool // of Done: it may have arrived, which nobody can find out
+	// Nothing is of Done: the step did its work and sent no email or notice.
+	Nothing bool
+	Err     error  // why it did not work, for the log alone: it has no secret
+	After   func() // called once what came of it is written down
 }
 
 // The sentences that a try is noted with and that Reason says in other words, or not at all.
@@ -447,7 +449,7 @@ func (r *Runner) chain(j job, noted Noted) {
 			continue
 		}
 		over := make(chan struct{})
-		if run.Kind == store.StepEmail {
+		if sendsEmail(run.Kind) {
 			emails.Add(1)
 		}
 		all.Go(func() {
@@ -459,7 +461,7 @@ func (r *Runner) chain(j job, noted Noted) {
 				defer r.mu.Unlock()
 				r.hold(run.SubmissionID)
 			}()
-			if run.Kind == store.StepEmail {
+			if sendsEmail(run.Kind) {
 				defer emails.Done()
 				r.inTurn(j.after)
 			}

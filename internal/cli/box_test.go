@@ -56,6 +56,7 @@ var boxHas = []struct {
 			"tries": "5", "said": "zz-refused", "ended_at": "2027-03-03 03:06:05"},
 		{"id": "n-held", "submission_id": "m-held", "step_id": "st-one", "kind": "email", "place": "1"},
 	}},
+	{"runs_taken_off", []record{{"run_id": "n-done", "waitlist_id": "w-zz"}}},
 	{"spam_signals", []record{{"id": "41", "submission_id": "m-held", "rule": "keyword", "field": "message", "match_text": "zz-casino", "weight": "9"}}},
 	{"filter_rules", []record{{"id": "r1", "kind": "block", "type": "keyword", "value": "zz-casino", "note": "zz-note", "hits": "3", "created_at": "2027-01-06 03:04:05"}}},
 	{"waitlists", []record{
@@ -163,6 +164,7 @@ var comesBack = map[string]string{
 	"form_fields":      "form_id place name kind required",
 	"steps":            "id form_id place kind is_on target fields",
 	"runs":             "id submission_id step_id kind place tries",
+	"runs_taken_off":   "run_id waitlist_id",
 	"submissions":      "id form_id data ip read created_at is_held spam_score held_threshold held_at waits_until held_until unread_text",
 	"spam_signals":     "id submission_id rule field match_text weight",
 	"filter_rules":     "id kind type value note hits created_at",

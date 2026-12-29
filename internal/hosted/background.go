@@ -864,7 +864,7 @@ func counting(count *handler.Count) steps.Noted {
 		switch {
 		case out.Is == steps.Done && out.Unsure:
 			count.Unsure.Add(1)
-		case out.Is == steps.Done:
+		case out.Is == steps.Done && !out.Nothing:
 			count.Sent.Add(1)
 		case out.Is == steps.Failed || out.Is == steps.Refused:
 			count.Failed.Add(1)

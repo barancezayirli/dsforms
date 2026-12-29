@@ -106,6 +106,7 @@ var notInTheFile = map[string]string{
 	"steps.id":         ofAStep, "steps.form_id": ofAStep, "steps.place": ofAStep, "steps.kind": ofAStep, "steps.is_on": ofAStep, "steps.target": ofAStep, "steps.fields": ofAStep,
 	"runs.id": onItsWay, "runs.submission_id": onItsWay, "runs.step_id": onItsWay, "runs.kind": onItsWay, "runs.place": onItsWay, "runs.state": onItsWay, "runs.why": onItsWay,
 	"runs.tries": onItsWay, "runs.not_before": onItsWay, "runs.claimed_until": onItsWay, "runs.said": onItsWay, "runs.ended_at": onItsWay,
+	"runs_taken_off.run_id": onItsWay, "runs_taken_off.waitlist_id": onItsWay, // that a step is not to put them back (T37)
 	"submissions.is_held":     "which of the files a message stands in",
 	"submissions.unread_text": "of a held one over the plan the file has the number alone",
 	"submissions.waits_until": forWaits, "waitlist_entries.waits_until": forWaits,

@@ -42,7 +42,7 @@ var titles = map[store.StepKind][5]string{
 	store.StepEmail:    {"Email sent", "Email not sent", "Email is on its way", "Email is on its way", "Email not sent yet"},
 	store.StepSlack:    {"Posted to Slack", "Not posted to Slack", "On its way to Slack", "On its way to Slack", "Not posted to Slack yet"},
 	store.StepDiscord:  {"Posted to Discord", "Not posted to Discord", "On its way to Discord", "On its way to Discord", "Not posted to Discord yet"},
-	store.StepWaitlist: {"Added to the waitlist", "Waitlist step not done", "On its way to the waitlist", "On its way to the waitlist", "Waitlist step not done yet"},
+	store.StepWaitlist: {"On the waitlist", "Waitlist step not done", "On its way to the waitlist", "On its way to the waitlist", "Waitlist step not done yet"},
 	store.StepWebhook:  {"Sent to your webhook", "Not sent to your webhook", "On its way to your webhook", "On its way to your webhook", "Not sent to your webhook yet"},
 }
 
