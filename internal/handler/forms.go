@@ -71,6 +71,8 @@ type option struct {
 
 // formNewData holds the data passed to form_new.html.
 type formNewData struct {
+	// Start is the way to the form that is chosen.
+	Start string
 	PageData
 	mistakes
 	Form    store.Form
@@ -218,10 +220,25 @@ func (h *AdminHandler) formNew(w http.ResponseWriter, r *http.Request, f store.F
 		Form:     f,
 		Formats:  formats(f.WebhookFormat),
 		mistakes: wrong,
+		Start:    chosenStart(r.PostFormValue("start")),
 	}
 	box, degraded := h.noEmailOr(r, noNoticeEmails, noticesAdded)
 	data.MailBox, data.Degraded = box, data.Degraded || degraded
 	return data
+}
+
+// The two ways to a form that a new one is chosen with.
+const (
+	startOwnHTML = "html"
+	startReady   = "ready"
+)
+
+// chosenStart is the way that was chosen: one's own HTML where nothing or something unknown was.
+func chosenStart(picked string) string {
+	if picked == startReady {
+		return startReady
+	}
+	return startOwnHTML
 }
 
 // webhookFormats are the formats of a chat address, as the settings name them.
@@ -308,7 +325,7 @@ func checkForm(f store.Form, install bool, old func() (string, error)) (store.Fo
 func checkBasics(f store.Form, install bool, old func() (string, error)) (store.Form, mistakes, error) {
 	var wrong mistakes
 	if sender.Blank(f.Name) {
-		wrong = append(wrong, mistake{"name", "Form name is required."})
+		wrong = append(wrong, mistake{"name", "Type a name, so you can tell your forms apart."})
 	}
 	to, none, err := checkAddress(f.EmailTo, install, old)
 	f.EmailTo = to
@@ -374,7 +391,11 @@ func (h *AdminHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.tellSaved(w, r, "Form created.", f.EmailTo)
-	http.Redirect(w, r, h.Root+"/admin/forms/"+f.ID+"/edit", http.StatusFound)
+	section := connectSection
+	if chosenStart(r.PostFormValue("start")) == startReady {
+		section = readySection
+	}
+	http.Redirect(w, r, h.Root+"/admin/forms/"+f.ID+section, http.StatusFound)
 }
 
 // DeleteForm handles POST to delete a form and its submissions.

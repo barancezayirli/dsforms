@@ -116,7 +116,7 @@ func (e emails) SendNotification(form store.Form, sub store.Submission) error {
 	return e.take("email", form.EmailTo+" "+sub.ID)
 }
 
-func (e emails) SendNotificationOutside(form store.Form, sub store.Submission, _ string) error {
+func (e emails) SendNotificationOutside(form store.Form, sub store.Submission, _, _ string) error {
 	return e.SendNotification(form, sub)
 }
 

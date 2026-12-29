@@ -71,6 +71,12 @@ var columnsSince = map[string]string{
 	// A form of before accepts any field, and its trap is the one in every copy of the code.
 	"forms.chosen_fields": "chosen_fields = 0",
 	"forms.trap":          "trap = '_honeypot'",
+	// It has no ready-made form yet, and no message was sent in one.
+	"forms.ready_title":    "ready_title = ''",
+	"forms.ready_button":   "ready_button = ''",
+	"forms.ready_thanks":   "ready_thanks = ''",
+	"forms.ready_colours":  "ready_colours = ''",
+	"submissions.sent_key": "sent_key = ''",
 	// Nobody had left, or had a link to.
 	"waitlist_entries.left_at":   "left_at = ''",
 	"waitlist_entries.leave_key": "leave_key = ''",

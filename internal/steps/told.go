@@ -42,7 +42,7 @@ var titles = map[store.StepKind][5]string{
 	store.StepEmail:    {"Email sent", "Email not sent", "Email is on its way", "Email is on its way", "Email not sent yet"},
 	store.StepSlack:    {"Posted to Slack", "Not posted to Slack", "On its way to Slack", "On its way to Slack", "Not posted to Slack yet"},
 	store.StepDiscord:  {"Posted to Discord", "Not posted to Discord", "On its way to Discord", "On its way to Discord", "Not posted to Discord yet"},
-	store.StepWaitlist: {"Added to the waitlist", "Waitlist step not done", "On its way to the waitlist", "On its way to the waitlist", "Waitlist step not done yet"},
+	store.StepWaitlist: {"On the waitlist", "Waitlist step not done", "On its way to the waitlist", "On its way to the waitlist", "Waitlist step not done yet"},
 	store.StepWebhook:  {"Sent to your webhook", "Not sent to your webhook", "On its way to your webhook", "On its way to your webhook", "Not sent to your webhook yet"},
 	store.StepTwenty:   {"Saved in Twenty", "Not saved in Twenty", "On its way to Twenty", "On its way to Twenty", "Not saved in Twenty yet"},
 }
@@ -127,6 +127,8 @@ func leftOut(why store.Why, hosted bool) string {
 		return "This month's emails are used up"
 	case store.WhyNotAgreed:
 		return "The address has not been confirmed yet"
+	case store.WhySaidNo:
+		return "The address said no to these emails"
 	case store.WhySpam:
 		return "It was spam"
 	case store.WhyNoAddress:

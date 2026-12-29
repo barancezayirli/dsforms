@@ -21,6 +21,12 @@ var (
 // (TestTheServiceHasASheetOfItsOwn).
 const ofTheService = "static/hosted.css"
 
+// ofTheReadyForm is the sheet of the ready-made form alone, which stands on other sites (T39): it has none of the app's.
+const ofTheReadyForm = "static/form.css"
+
+// forOtherSites is the script that other sites load, and no page of the app.
+const forOtherSites = "static/embed.js"
+
 // loaded is which files a page loads, in its order, and the versions it names.
 func loaded(page string, tag *regexp.Regexp) (files, versions []string) {
 	for _, one := range tag.FindAllString(page, -1) {
@@ -47,7 +53,7 @@ func stylesheets(t *testing.T) (files []string) {
 			t.Fatal(err)
 		}
 		files, _ = loaded(string(text), loadsSheet)
-		if files = slices.DeleteFunc(files, isOfTheService); len(files) > 0 {
+		if files = slices.DeleteFunc(files, ofItsOwnPages); len(files) > 0 {
 			return files
 		}
 	}
@@ -55,16 +61,18 @@ func stylesheets(t *testing.T) (files []string) {
 	return nil
 }
 
-func isOfTheService(file string) bool { return file == ofTheService }
+func ofItsOwnPages(file string) bool { return file == ofTheService || file == ofTheReadyForm }
 
-// allCSS is the whole stylesheet, that of the service at its end, with a line before each
+// allCSS is the whole stylesheet, those of their own pages at its end, with a line before each
 // file that names it.
 func allCSS(t *testing.T) string {
 	t.Helper()
 	var all strings.Builder
 	files := stylesheets(t)
-	if _, err := fs.Stat(staticFS, ofTheService); err == nil {
-		files = append(files, ofTheService)
+	for _, one := range []string{ofTheService, ofTheReadyForm} {
+		if _, err := fs.Stat(staticFS, one); err == nil {
+			files = append(files, one)
+		}
 	}
 	for _, name := range files {
 		text, err := staticFS.ReadFile(name)
@@ -85,7 +93,10 @@ func TestEveryPageLoadsTheWholeLookInOneVersion(t *testing.T) { // GRD-R10, deci
 		}
 		return names
 	}
-	sheets, scripts := slices.DeleteFunc(in("static/*.css"), isOfTheService), in("static/*.js")
+	sheets, scripts := slices.DeleteFunc(in("static/*.css"), ofItsOwnPages), in("static/*.js")
+	form, _ := templateFS.ReadFile("templates/public_form.html")
+	ofTheFormAlone, _ := loaded(string(form), loadsScript)
+	scripts = slices.DeleteFunc(scripts, func(file string) bool { return file == forOtherSites || slices.Contains(ofTheFormAlone, file) })
 	r, _ := oauthRouter(t, site, true)
 	stranger, v := newVisitor(t, r), admin(t, r)
 	version := ""
@@ -131,7 +142,7 @@ func TestNoPieceOfAPageIsWrittenTwice(t *testing.T) { // decided for T13: a part
 		if err != nil {
 			t.Fatal(err)
 		}
-		if files, _ := loaded(string(text), loadsSheet); len(slices.DeleteFunc(files, isOfTheService)) > 0 {
+		if files, _ := loaded(string(text), loadsSheet); len(slices.DeleteFunc(files, ofItsOwnPages)) > 0 {
 			loads = append(loads, name)
 		}
 		var lines []string

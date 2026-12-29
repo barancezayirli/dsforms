@@ -76,7 +76,7 @@ export async function seed(app: App, { text: typed, host, redirect } = plainly):
 
   async function newForm(name: string, landing = '') {
     const { to } = await post('/admin/forms/new', { name, redirect: landing });
-    return { id: found(to, /^\/admin\/forms\/([^/]+)\/edit$/, 'the new form'), name };
+    return { id: found(to, /^\/admin\/forms\/([^/]+)\/[a-z]+$/, 'the new form'), name };
   }
   const form = await newForm(typed(`Contact ${tag}`));
   const emptyForm = await newForm(typed(`Quiet ${tag}`), '/thanks');

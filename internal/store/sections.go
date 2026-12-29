@@ -72,6 +72,13 @@ func (s *Store) SaveStrictness(form string, threshold int) error {
 	return s.saveSection("save strictness", "UPDATE forms SET spam_threshold = ? WHERE id = ?", threshold, form)
 }
 
+// SaveReady sets the words and the colours of a form's ready-made form. "" for the colours keeps them.
+func (s *Store) SaveReady(form, title, button, thanks, colours string) error {
+	return s.saveSection("save ready-made form",
+		"UPDATE forms SET ready_title = ?, ready_button = ?, ready_thanks = ?, ready_colours = coalesce(NULLIF(?, ''), ready_colours) WHERE id = ?",
+		title, button, thanks, colours, form)
+}
+
 func (s *Store) saveSection(what, statement string, args ...any) error {
 	res, err := s.conn().Exec(statement, args...)
 	if err := dbconn.Reached(res, err, ErrNotFound); err != nil {

@@ -261,8 +261,10 @@ func TestAConfirmationOfAStepGoesLaterWithNobodyThere(t *testing.T) { // ACT-AC2
 	f.settled()
 	f.hasOn("ACT-AC21 after the second", "w1", "3 "+lena+" Lena", "4 next@example.org Lena")
 	f.reads("ACT-AC21 after the second", id, 1, 1, numberOn(3))
-	if n := len(lettersTo(box, lena)); n != 1 {
-		t.Errorf("ACT-AC21 she has %d confirmations, want one", n)
+	if all := lettersTo(box, lena); len(all) != 1 {
+		t.Errorf("ACT-AC21 she has %d confirmations, want one", len(all))
+	} else {
+		all[0].Open(t).WayOut(t, f.site) // also of one that went with nobody at a page
 	}
 }
 
@@ -293,5 +295,82 @@ func TestAStepReachesNoWaitlistOfAnother(t *testing.T) { // ACT-R11, ORG-AC9
 		if page := ada.at(path); strings.Contains(page.body, "zz-theirs") {
 			t.Errorf("ORG-AC9 %s names the other organization's list", page.path)
 		}
+	}
+}
+
+// TestWhomAnOwnerRemovedStaysOffOnTheService: they are taken off by the button between two tries of the
+// step, or after it was left out, and it comes back by itself, in the night, or by "Not spam". A new
+// message adds them. Every state of a step is in step_waitlist_stays_off_test.go.
+func TestWhomAnOwnerRemovedStaysOffOnTheService(t *testing.T) { // ACT-AC21, ACT-AC22, E4, E10
+	t.Parallel()
+	night := func(f *joinsAcme) { f.later(25 * time.Hour); f.behind.Round(context.Background()) }
+	marks := func(f *joinsAcme, id string) {
+		f.in(f.acme, func(s *store.Store) { isMarkedAsSpam(f.t, s, id) })
+	}
+	gives := func(f *joinsAcme, id string) {
+		ada := f.as(f.ada, f.acme)
+		must(f.t, ada.post(ada.root+"/admin/quarantine/"+id+"/restore", nil), http.StatusSeeOther)
+	}
+	for how, tc := range map[string]struct {
+		before, after func(f *joinsAcme, id string)
+	}{
+		"its next try": {after: func(f *joinsAcme, _ string) {
+			f.later(2 * time.Minute)
+			f.behind.SendMail(context.Background())
+		}},
+		"the night":    {after: func(f *joinsAcme, _ string) { night(f) }},
+		"\"Not spam\"": {before: marks, after: gives},
+		"\"Not spam\" of one that was marked since": {after: func(f *joinsAcme, id string) { marks(f, id); gives(f, id) }},
+		"a crash, and then the night": {before: func(f *joinsAcme, id string) {
+			f.in(f.acme, func(s *store.Store) {
+				until := f.now().UTC().Add(store.ClaimedFor).Format("2006-01-02 15:04:05")
+				if _, err := s.DB().Exec("UPDATE runs SET said = '', not_before = '', claimed_until = ? WHERE submission_id = ?", until, id); err != nil {
+					f.t.Fatal(err)
+				}
+			})
+		}, after: func(f *joinsAcme, _ string) { night(f) }},
+	} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			var busy atomic.Bool
+			box := postbox.Open(t, &postbox.Box{Answer: func(postbox.Mail) string {
+				if busy.Load() {
+					return "451 zz-later"
+				}
+				return ""
+			}})
+			f := newJoinsAcme(t, 100, func(d *hostedDeps) { d.sendsTo(box) })
+			busy.Store(true)
+			id := f.asks(lena)
+			f.hasOn("ACT-AC21 after the first try", "w1", "3 "+lena+" Lena")
+			busy.Store(false)
+			if tc.before != nil {
+				tc.before(f, id)
+			}
+			ada := f.as(f.ada, f.acme)
+			hers := f.ofAcme("SELECT id FROM waitlist_entries WHERE email = ?", lena)
+			must(t, ada.post(ada.root+"/admin/waitlists/w1/entries/"+hers+"/delete", nil), http.StatusFound)
+			tc.after(f, id)
+			f.settled()
+			for range 2 { // whatever is left to be done
+				f.later(time.Hour)
+				f.behind.SendMail(context.Background())
+				f.settled()
+			}
+
+			f.hasOn("ACT-AC22", "w1")
+			if n := len(lettersTo(box, lena)); n != 0 {
+				t.Errorf("ACT-AC22 whom the owner removed gets %d confirmations, want none", n)
+			}
+			line := happenedOn(mainOf(must(t, ada.get(ada.root+"/admin/forms/j1/submissions/"+id), http.StatusOK))).lineOf(t, "ACT-AC22", 1, 1)
+			if line.done || !strings.Contains(line.words, ownerRemoved) {
+				t.Errorf("ACT-AC22 the line reads %q (done: %v), want %q", line.words, line.done, ownerRemoved)
+			}
+			f.asks(lena)
+			f.hasOn("ACT-AC22 after a new message", "w1", "3 "+lena+" Lena")
+			if n := len(lettersTo(box, lena)); n != 1 {
+				t.Errorf("ACT-AC22 after a new message she has %d confirmations, want one", n)
+			}
+		})
 	}
 }

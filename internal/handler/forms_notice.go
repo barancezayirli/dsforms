@@ -16,6 +16,7 @@ import (
 type Consent struct {
 	Address string // as it is written to
 	Needed  bool   // no message goes there before a yes
+	SaidNo  bool   // the address ended the emails itself, and nobody there said yes since
 	LinkOut bool   // a link is out that works
 	Failed  bool   // the last link could not be sent
 	Nowhere bool   // no email can be sent to what is written there
@@ -63,7 +64,11 @@ func (h *AdminHandler) yesBox(formID, address string) (box map[string]any, degra
 	if c.Nowhere {
 		return map[string]any{"Kind": "info", "Icon": "envelope-open", "Words": []Piece{{Text: nowhere}}}, false
 	}
-	words := []Piece{{Text: c.Address + " gets no emails yet.", Strong: true}}
+	stands := " gets no emails yet."
+	if c.SaidNo && !c.LinkOut {
+		stands = " said no to these emails." // not drawn
+	}
+	words := []Piece{{Text: c.Address + stands, Strong: true}}
 	button, failed := "Send the link", false
 	switch {
 	case c.LinkOut:

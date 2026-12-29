@@ -13,18 +13,14 @@ import { expect, inOwnApp, test } from './support/test.ts';
 test('GRD-AC26: a new form, with mistakes in it: all are said at once, and the first has the focus', async ({ page }) => {
   await signIn(page);
   await page.goto('/admin/forms/new');
-  const create = page.getByRole('button', { name: 'Create form' });
-  await page.getByLabel('Name').fill('Contact');
-  await page.getByLabel('Redirect after submit').fill('shop.example/thanks');
-  await page.getByLabel('Webhook URL').fill('ftp://hooks.example/x');
-  await create.click();
-  await expect(page.getByText('Redirect must be a full http(s) URL')).toBeVisible();
-  await expect(page.getByText('Webhook URL must use http or https.')).toBeVisible();
-  await expect(page.getByLabel('Redirect after submit')).toHaveValue('shop.example/thanks');
-  await expect(page.getByLabel('Redirect after submit'), 'the first mistake').toBeFocused();
+  // A browser would send this address, whose mailbox has a sign too many.
+  const address = `${'a'.repeat(65)}@shop.example`;
   await page.getByLabel('Name').fill('   ');
-  await create.click();
-  await expect(page.getByText('Form name is required.')).toBeVisible();
+  await page.getByLabel('Send an email to').fill(address);
+  await page.getByRole('button', { name: 'Create form' }).click();
+  await expect(page.getByText('Type a name, so you can tell your forms apart.')).toBeVisible();
+  await expect(page.getByText('This is not an email address.')).toBeVisible();
+  await expect(page.getByLabel('Send an email to')).toHaveValue(address);
   await expect(page.getByLabel('Name'), 'the first mistake').toBeFocused();
 });
 
@@ -179,7 +175,7 @@ test.describe('in an app of its own', () => {
     const redirect = `https://shop.example/thanks?q="a"&copy=<b>&amp;c='d'`;
     for (const kind of ['forms', 'waitlists']) {
       const made = await page.request.post(`/admin/${kind}/new`, { form: { name: 'Contact', redirect }, maxRedirects: 0 });
-      await page.goto(kind === 'forms' ? made.headers()['location'].replace(/edit$/, 'connect') : made.headers()['location']);
+      await page.goto(kind === 'forms' ? made.headers()['location'].replace(/[a-z]+$/, 'connect') : made.headers()['location']);
       await page.evaluate(() => navigator.clipboard.writeText(''));
       await page.getByRole('button', { name: kind === 'forms' ? 'Copy the form' : 'Copy snippet', exact: true }).click();
       await expect.poll(() => page.evaluate(() => navigator.clipboard.readText()), kind).not.toBe('');
