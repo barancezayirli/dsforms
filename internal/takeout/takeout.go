@@ -318,11 +318,7 @@ func (f *file) freebies() error {
 		})); err != nil {
 		return err
 	}
-	if err := f.sheet("gifts.csv", []string{"form_id", "form", "message_id", "name", "email"}, func(row func([]string) error) error {
-		return f.from.Gifts(func(g store.Gift) error {
-			return row([]string{g.FormID, names[g.FormID], g.SubmissionID, g.Name, g.Email})
-		})
-	}); err != nil {
+	if err := f.gifts(names); err != nil {
 		return err
 	}
 	for _, g := range all {
@@ -338,6 +334,15 @@ func (f *file) freebies() error {
 		}
 	}
 	return nil
+}
+
+// gifts writes who got a freebie. formName is the name of each form, by its id.
+func (f *file) gifts(formName map[string]string) error {
+	return f.sheet("gifts.csv", []string{"form_id", "form", "message_id", "name", "email"}, func(row func([]string) error) error {
+		return f.from.Gifts(func(g store.Gift) error {
+			return row([]string{g.FormID, formName[g.FormID], g.SubmissionID, g.Name, g.Email})
+		})
+	})
 }
 
 // stopping writes until ctx ends.
