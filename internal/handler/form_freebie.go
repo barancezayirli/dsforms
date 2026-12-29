@@ -407,6 +407,10 @@ func (p *freebiePost) cut(r *http.Request, err error) {
 // fill has what is kept stand for what did not arrive: a browser sends the words of the email
 // after the file, and what broke off has none of them.
 func (p *freebiePost) fill(given store.Freebie) {
+	// A file that came without the choice, as from a script, is meant to be given.
+	if !p.came["give"] && p.sent != "" {
+		p.word("give", "file")
+	}
 	if given.ID == "" {
 		return
 	}
