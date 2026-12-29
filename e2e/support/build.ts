@@ -1,5 +1,5 @@
-// Builds the program once for a run, what fills a folder of the hosted service, and the Stripe that all of the run ask,
-// into a new folder of its own, and removes it after. The program has no switch for where Stripe is, and gets none: a file
+// Builds the program once for a run, what fills a folder of the hosted service, the Stripe that all of the run ask, and
+// the Twenty of which a test starts one (support/twenty.ts), into a new folder of its own, and removes it after. The program has no switch for where Stripe is, and gets none: a file
 // that is in that folder alone is laid over its source for this one build, and asks the Stripe of the tests.
 // The program and what fills a folder have a clock that a test can set (support/clock.ts). Without one they have the real one.
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
@@ -58,6 +58,7 @@ export default async function build(): Promise<() => void> {
     };
     withClock({}, '-o', hostedFolder, './e2e/support/hostedfolder');
     go(['build', '-o', join(folder, 'stripe'), './e2e/support/stripe']);
+    go(['build', '-o', join(folder, 'twenty'), './e2e/support/twenty']);
     const { address, process: started } = await starts(join(folder, 'stripe'));
     stripe = started;
     process.env.E2E_STRIPE = address;
@@ -70,5 +71,6 @@ export default async function build(): Promise<() => void> {
   // The workers start after this and inherit them.
   process.env.E2E_BINARY = binary;
   process.env.E2E_HOSTED_FOLDER = hostedFolder;
+  process.env.E2E_TWENTY = join(folder, 'twenty');
   return remove;
 }

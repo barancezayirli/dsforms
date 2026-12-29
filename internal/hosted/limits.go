@@ -55,6 +55,13 @@ func (l *Limits) inForce() (may plan.InForce, ok bool) {
 	return may, true
 }
 
+// Feature says whether the plan has one, and known is false where that can't be read
+// (handler.Featured).
+func (l *Limits) Feature(f plan.Feature) (has, known bool) {
+	may, ok := l.inForce()
+	return ok && may.Has(f), ok
+}
+
 // Allowance is what holds now: as many held messages can be read in a month as the plan
 // has messages. Where the plan can't be read it is the zero one.
 func (l *Limits) Allowance() store.Allowance {

@@ -44,11 +44,12 @@ var titles = map[store.StepKind][5]string{
 	store.StepDiscord:  {"Posted to Discord", "Not posted to Discord", "On its way to Discord", "On its way to Discord", "Not posted to Discord yet"},
 	store.StepWaitlist: {"On the waitlist", "Waitlist step not done", "On its way to the waitlist", "On its way to the waitlist", "Waitlist step not done yet"},
 	store.StepWebhook:  {"Sent to your webhook", "Not sent to your webhook", "On its way to your webhook", "On its way to your webhook", "Not sent to your webhook yet"},
+	store.StepTwenty:   {"Saved in Twenty", "Not saved in Twenty", "On its way to Twenty", "On its way to Twenty", "Not saved in Twenty yet"},
 }
 
 // Name is what a step of a kind is called.
 func Name(kind store.StepKind) string {
-	if name := map[store.StepKind]string{store.StepEmail: "Email", store.StepSlack: "Slack", store.StepDiscord: "Discord", store.StepWaitlist: "Waitlist", store.StepWebhook: "Webhook"}[kind]; name != "" {
+	if name := map[store.StepKind]string{store.StepEmail: "Email", store.StepSlack: "Slack", store.StepDiscord: "Discord", store.StepWaitlist: "Waitlist", store.StepWebhook: "Webhook", store.StepTwenty: "Twenty"}[kind]; name != "" {
 		return name
 	}
 	return "Step"

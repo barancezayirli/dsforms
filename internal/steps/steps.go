@@ -35,7 +35,11 @@ type Outcome struct {
 	Said      string    // one short sentence
 	NotBefore time.Time // of Failed and NotYet, where the other side named a time
 
-	Unsure bool // of Done: it may have arrived, which nobody can find out
+	Untried bool // of Refused: nobody was asked, so it used up no try
+	Unsure  bool // of Done: it may have arrived, which nobody can find out
+	// PutOff, of NotYet, says that the other program asked for a pause. That goes on for
+	// longestPutOff at most, from the first time: Said is why the run has failed then.
+	PutOff bool
 	// Nothing is of Done: the step did its work and sent no email or notice.
 	Nothing bool
 	Err     error  // why it did not work, for the log alone: it has no secret
@@ -97,6 +101,8 @@ const (
 	// its time for each step of the talk. Both are less than the claim on it.
 	ownTime   = time.Minute
 	emailTime = 8 * time.Minute
+	// longestPutOff is how long the other program may put a run off (design E17).
+	longestPutOff = 24 * time.Hour
 	// longestWait is between two tries to write what came of a run.
 	longestWait = 30 * time.Second
 	// aTurn is longer than a write takes to fail that did not wait for its turn.
@@ -113,6 +119,15 @@ var after = [store.RunTries - 1]time.Duration{time.Minute, 10 * time.Minute, tim
 // After is how long after a failed try the next one is, by the number that failed, which is
 // one at least and fewer than store.RunTries.
 func After(failed int) time.Duration { return after[failed-1] }
+
+// Slow says whether a step of a kind asks another program over many calls, which can take
+// long. On the service such runs have places of their own, so that no email and no notice waits
+// for one.
+func Slow(k store.StepKind) bool { return k == store.StepTwenty }
+
+// Waiter is a Doer whose runs can wait for a turn of its own. Hurried is it as one that waits
+// for none, and has the run put back.
+type Waiter interface{ Hurried() Doer }
 
 // Runner does the runs of one data file.
 type Runner struct {
@@ -140,8 +155,8 @@ type Runner struct {
 	// Ran is told after each try, while that still counts as under way. A stop that ends the
 	// steps tells nobody. nil is nobody.
 	Ran func()
-	// Only is the one kind that is done, the rest left to others. "" is every kind.
-	Only store.StepKind
+	// Takes says which kinds are done here, the rest left to others. nil is every kind.
+	Takes func(store.StepKind) bool
 	// Trouble is told what fails in the data, and nil has the log say it.
 	Trouble func(err error)
 
@@ -150,6 +165,16 @@ type Runner struct {
 	arriving map[string]bool // by message: it is being let in (Arriving)
 	running  map[string]chan struct{}
 	looks    map[string]func() // by message: the look to come is counted, and this says it ended
+}
+
+// Hurry has no run of r wait for a turn of its own, for whoever holds what others wait for. It
+// is called before the first run.
+func (r *Runner) Hurry() {
+	for kind, does := range r.Do {
+		if one, can := does.(Waiter); can {
+			r.Do[kind] = one.Hurried()
+		}
+	}
 }
 
 // Noted is told what came of one run, and whether it is given up with that.
@@ -293,6 +318,9 @@ func kindOf(k store.StepKind) string {
 	if sendsEmail(k) {
 		return "email"
 	}
+	if k == store.StepTwenty {
+		return "twenty"
+	}
 	return "webhook"
 }
 
@@ -316,8 +344,8 @@ type job struct {
 }
 
 func (r *Runner) counted(runs []store.Run) job {
-	if r.Only != "" {
-		runs = slices.DeleteFunc(runs, func(one store.Run) bool { return one.Kind != r.Only })
+	if r.Takes != nil {
+		runs = slices.DeleteFunc(runs, func(one store.Run) bool { return !r.Takes(one.Kind) })
 	}
 	j := job{runs: runs}
 	for _, one := range runs {
@@ -631,6 +659,10 @@ func (r *Runner) do(run store.Run, sub store.Submission, by from) Outcome {
 // write notes what came of a claimed run.
 func (r *Runner) write(run store.Run, form string, out Outcome, by from, noted Noted) {
 	now := r.now()
+	// One that the other program has put off for a whole day has failed (design E17).
+	if out.PutOff && !run.PutOff.IsZero() && now.Sub(run.PutOff) >= longestPutOff {
+		out = Outcome{Is: Refused, Said: out.Said}
+	}
 	gaveUp := false
 	var later time.Time
 	var said func() error
@@ -639,7 +671,15 @@ func (r *Runner) write(run store.Run, form string, out Outcome, by from, noted N
 		said = func() error { return r.Data.RunDone(run.ID, out.Said, now) }
 	case Refused:
 		gaveUp = true
-		said = func() error { return r.Data.RunFailed(run.ID, store.WhyRefused, out.Said, now, time.Time{}) }
+		said = func() error {
+			// One that asked nobody gives back the try of its claim.
+			if out.Untried {
+				if err := r.Data.RunPutBack(run.ID, time.Time{}); err != nil {
+					return err
+				}
+			}
+			return r.Data.RunFailed(run.ID, store.WhyRefused, out.Said, now, time.Time{})
+		}
 	case LeftOut:
 		said = func() error { return r.Data.RunLeftOut(run.ID, out.Why, out.Said, now) }
 	case NotYet:
@@ -648,6 +688,9 @@ func (r *Runner) write(run store.Run, form string, out Outcome, by from, noted N
 			at = now.Add(store.FarAhead)
 		}
 		said = func() error { return r.Data.RunPutBack(run.ID, at) }
+		if out.PutOff {
+			said = func() error { return r.Data.RunFailed(run.ID, store.WhyPutOff, "", now, cmp.Or(at, now)) }
+		}
 		later = cmp.Or(at, now)
 	default:
 		var again time.Time

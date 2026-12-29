@@ -1,0 +1,60 @@
+{{template "base" .}}
+
+{{define "header-actions"}}
+<a class="btn btn-secondary" href="{{.AllActions}}">
+  <svg class="i" aria-hidden="true"><use href="#ph-caret-left"/></svg>All actions
+</a>
+{{end}}
+
+{{define "content"}}
+{{with .Notice}}{{template "notice" .}}{{end}}
+{{with .Lost}}{{template "notice" (dict "Kind" "info" "Icon" "warning" "Text" .)}}{{end}}
+{{with .Box}}{{template "notice" .}}{{end}}
+{{template "page-head" (dict "Title" "Twenty")}}
+
+<div class="stack narrow">
+  {{if .Connect}}
+  <form class="card" method="POST" action="{{$.Root}}/admin/twenty">
+    <input type="hidden" name="form" value="{{.Back}}">
+    {{if .Again}}
+    <span class="card-title">Connect again</span>
+    {{template "field" (dict "Name" "key" "Label" "API key" "Type" "password" "Placeholder" "Paste a new one" "Autocomplete" "new-password" "Autofocus" (.First "key") "Error" (.At "key"))}}
+    {{else}}
+    <span class="card-title">Connect Twenty</span>
+    <p class="card-body">Each person who writes becomes a contact, and is updated the next time.</p>
+    {{template "field" (dict "Name" "address" "Label" "Address of your Twenty" "Value" .Address "Hint" "Change it if you run Twenty yourself." "Autofocus" (.First "address") "Error" (.At "address"))}}
+    {{template "field" (dict "Name" "key" "Label" "API key" "Type" "password" "Placeholder" "Paste it here" "Autocomplete" "new-password" "Hint" "In Twenty: Settings, then Developers. Older ones call it APIs & Webhooks." "Autofocus" (.First "key") "Error" (.At "key"))}}
+    {{end}}
+    <div class="cluster">
+      <button class="btn btn-primary" type="submit"><svg class="i" aria-hidden="true"><use href="#ph-plugs"/></svg>{{if .Again}}Connect again{{else}}Connect{{end}}</button>
+      {{if .Again}}<button class="btn btn-quiet" type="submit" form="disconnect">Disconnect</button>{{end}}
+    </div>
+  </form>
+  {{if .Again}}
+  <form id="disconnect" method="POST" action="{{$.Root}}/admin/twenty/disconnect"
+        data-confirm-title="{{.Asks.Title}}" data-confirm="{{.Asks.Text}}" data-confirm-yes="{{.Asks.Yes}}">
+    <input type="hidden" name="ask" value="yes" data-ask>
+  </form>
+  {{end}}
+  {{end}}
+
+  {{if .Connected}}
+  <div class="card">
+    <span class="card-title">Connection</span>
+    {{template "connection" (dict "Icon" "plugs-connected" "Title" "Twenty" "Says" (print "Connected on " .Since) "Until" .Until "Post" (print $.Root "/admin/twenty/disconnect") "Asks" .Asks)}}
+  </div>
+  {{with .UsedBy}}
+  <div class="card">
+    <span class="card-title">Forms</span>
+    <p class="muted" dir="auto">Used by: {{.}}</p>
+  </div>
+  {{end}}
+  {{if .Try}}
+  <form class="card" method="POST" action="{{$.Root}}/admin/twenty/again">
+    <p class="card-body">{{.Missed}}</p>
+    <div class="cluster"><button class="btn btn-primary" type="submit">{{.Try}}</button></div>
+  </form>
+  {{end}}
+  {{end}}
+</div>
+{{end}}

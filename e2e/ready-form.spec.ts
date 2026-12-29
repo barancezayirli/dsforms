@@ -1,8 +1,10 @@
 import type { Page, Route } from '@playwright/test';
 import { AxeBuilder } from '@axe-core/playwright';
+import type { App } from './support/app.ts';
 import { expectFitForAFinger, expectNoSidewaysScroll, phone } from './support/expect.ts';
 import { choose, type Row } from './support/made.ts';
 import { drawn, drawnFields, fillIn, isMissing, isNoAddress, isNoNumber, kept, labelled, press, readyForm, setUp, stillTyped, thanked, typed, typedAs } from './support/ready.ts';
+import { takeAway } from './support/pages.ts';
 import { signIn } from './support/signin.ts';
 import { openSite } from './support/site.ts';
 import { expect, inOwnApp, test } from './support/test.ts';
@@ -505,6 +507,84 @@ test.describe('without a script', () => {
     await press(page).click();
     await expect(page.getByText('came through')).toBeVisible();
     expect(kept(ownApp, id)).toEqual([{ quantity: '4', message: 'I need boxes.' }]);
+  });
+
+  // The browser holds these back by itself, and says why in words of its own.
+  for (const [what, fields, values, wrong] of [
+    ['a needed field is empty', drawnFields, { ...typed, Name: '' }, 'Name'],
+    ['an address is none', drawnFields, { ...typed, Email: 'kenji' }, 'Email'],
+    ['nothing is filled in, where any field is accepted', null, {}, 'Name'],
+  ] as const) {
+    test(`ACT-AC28, GRD-AC35: ${what}: nothing is sent, and all that was typed is still there`, async ({ page, ownApp }) => {
+      await signIn(page);
+      const id = await readyForm(page, drawn, fields && [...fields]);
+      await page.goto(`/f/${id}/form`);
+      await fillIn(page, values);
+      await press(page).click();
+      await expect(labelled(page, wrong), 'the browser goes to what is wrong').toBeFocused();
+      expect(await labelled(page, wrong).evaluate((input: HTMLInputElement) => input.matches(':invalid'))).toBe(true);
+      expect(new URL(page.url()).pathname).toBe(`/f/${id}/form`);
+      await stillTyped(page, values);
+      expect(kept(ownApp, id)).toEqual([]);
+    });
+  }
+
+  // The words are those that any form is refused with (internal/handler/turned_away_test.go).
+  for (const [what, status, title, goes] of [
+    ['too long', 400, 'That was too long', async (page) => labelled(page, 'Message').fill('a long one '.repeat(7_000))],
+    ['closed meanwhile', 404, 'This form is no longer here', async (page, app, id) => void await page.request.post(`/admin/forms/${id}/delete`, { maxRedirects: 0 })],
+    ['not stored', 500, 'Something went wrong', async (_, app) => takeAway(app, 'submissions')],
+    ['to be tried in a moment, as its fields can not be read', 503, 'Busy right now', async (_, app) => takeAway(app, 'form_fields')],
+  ] as [string, number, string, (page: Page, app: App, id: string) => Promise<void>][]) {
+    test(`ACT-AC28, GRD-AC35: ${what}: a page says so, and to go back to the form`, async ({ page, ownApp, allowStatus }) => {
+      allowStatus(status);
+      await signIn(page);
+      const id = await readyForm(page);
+      await page.goto(`/f/${id}/form`);
+      await fillIn(page);
+      await goes(page, ownApp, id);
+      await press(page).click();
+      await expect(page.getByRole('heading', { name: title })).toBeVisible();
+      await expect(page.locator('body')).toContainText('Your message was not sent.');
+      await expect(page.locator('body')).toContainText(/go back/i);
+    });
+  }
+
+  test.describe('from one place too often', () => {
+    test.use({ ownEnv: { RATE_BURST: '1', RATE_PER_MINUTE: '1' } });
+    test('ACT-AC28, GRD-AC35: a page says so, and one step back all is there to be sent again', async ({ page, ownApp, allowStatus }) => {
+      allowStatus(429);
+      await signIn(page);
+      const id = await readyForm(page);
+      for (const heading of ['Thanks, that came through', 'Too many tries']) {
+        await page.goto(`/f/${id}/form`);
+        await fillIn(page);
+        await press(page).click();
+        await expect(page.getByRole('heading', { name: heading })).toBeVisible();
+      }
+      await page.goBack();
+      await stillTyped(page);
+      await expect(press(page)).toBeEnabled();
+      expect(kept(ownApp, id)).toEqual([typedAs]);
+    });
+  });
+
+  test('ACT-AC28, GRD-AC35: offline, one step back all that was typed is there, and it can be sent', async ({ page, ownApp, allowTrouble }) => {
+    allowTrouble(/ERR_INTERNET_DISCONNECTED/);
+    await signIn(page);
+    const id = await readyForm(page);
+    await page.goto(`/f/${id}/form`);
+    await fillIn(page);
+    await page.context().setOffline(true);
+    await press(page).click();
+    await expect(press(page), 'the browser shows a page of its own').toHaveCount(0);
+    await page.context().setOffline(false);
+    await page.goBack();
+    await stillTyped(page);
+    await press(page).click();
+    await expect(page.getByText('came through')).toBeVisible();
+    await expect(page.getByText(drawn.thanks!), 'the words of the owner are not on this page').toHaveCount(0);
+    expect(kept(ownApp, id)).toEqual([typedAs]);
   });
 });
 
