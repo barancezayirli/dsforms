@@ -3,66 +3,114 @@ package orgs
 import (
 	"context"
 	"errors"
-	"slices"
 	"time"
 )
 
 // The one place of the work behind for what goes on long (UseToStay) is had in turns: whoever
-// wants it stands in a line, and whoever has it gives it up after a piece of its work where
-// somebody does. The line is kept in memory alone: after a start the next look makes it anew.
+// wants it stands in a line (line.go), and whoever has it gives it up after a piece of its work
+// where somebody does.
 
 // ErrNoPlace is the answer of TryToStay where the place is another's.
 var ErrNoPlace = errors.New("the place for what goes on long is another's")
 
 const (
-	// wishStands is how long one stays in the line who does not ask again: whoever looks for
-	// what is due does so within a minute, and one with nothing left to do never asks.
-	wishStands = 2 * time.Minute
 	// closeWithin is how long one that was left is watched, to be closed as soon as what it
 	// did has ended. After that the closing from time to time does it.
 	closeWithin = time.Minute
 	closeLook   = 10 * time.Millisecond
 	// wishAgain is how often whoever waits in the line says so anew: less than wishStands.
-	// It is woken when anything changes, and this is for one that went without a word.
+	// It is woken when anything changes.
 	wishAgain = 30 * time.Second
 )
 
-// wish is one organization in the line.
-type wish struct {
-	id    string
-	asked time.Time // when it last asked
-}
-
-// TryToStay is UseToStay for whoever must not wait for the place: where it is another's, it
-// is ErrNoPlace at once, and the organization has its turn kept.
+// TryToStay is UseToStay for a list of emails, which must not wait for the place: where it is
+// another's, it is ErrNoPlace at once, and the list has its turn kept.
 func (a *Orgs) TryToStay(ctx context.Context, id string, do func(*Org) error) error {
 	return a.use(ctx, id, aTrying, do)
 }
 
-// WaitToStay waits in the line until what goes on long may be begun in it: until it is its
-// turn, or it is in a usual place. It is false where ctx has ended or a stop has begun first,
-// and then it has left the line.
-func (o *Org) WaitToStay(ctx context.Context) bool {
-	a, h := o.of, o.in
-	for {
+// comesToStay counts one more who goes on long in h: it has the place where it is its turn,
+// and stands in the line else. mu is held.
+func (a *Orgs) comesToStay(id string, h *held, by who) {
+	if by == aStaying {
+		h.runs++
+	}
+	if !h.behind {
+		return // a usual place, where nobody needs a turn
+	}
+	if a.grant(id, h); h.stays {
+		a.takeBack(by.kind(), id)
+	} else {
+		a.line.ask(wisher{by.kind(), id})
+	}
+}
+
+// callIsOver takes back, as a call to use ends, what it wished for: the wish of the runs
+// where none of them is at it, and that of a list whose call failed, but for the one that
+// found no place, which keeps its turn.
+func (a *Orgs) callIsOver(id string, by who, err *error) {
+	switch {
+	case by == aStaying:
 		a.mu.Lock()
-		if a.closed || a.removing[o.ID] != nil || ctx.Err() != nil || o.Work.Stopped() {
-			a.wishesNoMore(o.ID)
-			a.mu.Unlock()
-			return false
+		defer a.mu.Unlock()
+		if h := a.held[id]; h == nil || h.runs == 0 {
+			a.takeBack(aRun, id)
 		}
-		if h.behind && !h.stays && a.mayStay(o.ID) {
-			h.stays = true
-			a.staying++
+	case by == aTrying && *err != nil && !errors.Is(*err, ErrNoPlace):
+		a.LeaveLine(id)
+	}
+}
+
+func (by who) kind() kind {
+	if by == aStaying {
+		return aRun
+	}
+	return aList
+}
+
+// unlock gives mu back, and then calls what was noted while it was held: nothing that can
+// fail or wait is called with it.
+func (a *Orgs) unlock() {
+	after := a.after
+	a.after = nil
+	a.mu.Unlock()
+	for _, do := range after {
+		do()
+	}
+}
+
+// takeBack takes the wish of one out of the line, and has whoever waits look again. mu is held.
+func (a *Orgs) takeBack(of kind, id string) {
+	if a.line.takeBack(wisher{of, id}) {
+		a.free()
+	}
+}
+
+// needsNone takes back every wish of an organization that needs no turn any more: it has a
+// usual place, or is being removed. mu is held.
+func (a *Orgs) needsNone(id string) {
+	a.takeBack(aList, id)
+	a.takeBack(aRun, id)
+}
+
+// grant gives h the place where it is its turn and the place is free. mu is held.
+func (a *Orgs) grant(id string, h *held) {
+	if !h.stays && a.staying == 0 && a.line.turnOf(id) {
+		h.stays = true
+		a.staying++
+	}
+}
+
+// WaitToStay waits in the line until what goes on long may be begun in it: until it is its
+// turn, or it is in a usual place. It is false where ctx has ended, a stop has begun or the
+// organization is being removed. It is for a run, inside UseToStay, which takes the wish back
+// as it ends.
+func (o *Org) WaitToStay(ctx context.Context) bool {
+	for {
+		may, over, changed := o.askToStay(ctx)
+		if may || over {
+			return may
 		}
-		if !h.behind || h.stays {
-			a.wishesNoMore(o.ID)
-			a.mu.Unlock()
-			return true
-		}
-		a.wishesToStay(o.ID)
-		changed := a.changed
-		a.mu.Unlock()
 		select {
 		case <-changed:
 		case <-ctx.Done():
@@ -72,81 +120,59 @@ func (o *Org) WaitToStay(ctx context.Context) bool {
 	}
 }
 
-// LeaveLine takes an organization out of the line for the place: it will not ask for it, and
-// whoever stands behind it need not wait for that.
+func (o *Org) askToStay(ctx context.Context) (may, over bool, changed <-chan struct{}) {
+	a, h := o.of, o.in
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.closed || a.removing[o.ID] != nil || ctx.Err() != nil || o.Work.Stopped() {
+		return false, true, nil
+	}
+	if h.behind {
+		a.grant(o.ID, h)
+	}
+	if !h.behind || h.stays {
+		a.takeBack(aRun, o.ID)
+		return true, false, nil
+	}
+	a.line.ask(wisher{aRun, o.ID})
+	return false, false, a.changed
+}
+
+// LeaveLine takes back the wish of an organization's list: it will not ask for the place.
 func (a *Orgs) LeaveLine(id string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.wishesNoMore(id)
+	a.takeBack(aList, id)
 }
 
-// WhenPlaceToStayIsFree has do called each time the place is given back. do is called with
-// the organizations locked: it must neither wait nor ask them anything.
+// WhenPlaceToStayIsFree has do called each time the place is given back. do must not wait.
 func (a *Orgs) WhenPlaceToStayIsFree(do func()) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.stayFree = do
 }
 
-// line drops from the line those that asked no more. mu is held.
-func (a *Orgs) line() []wish {
-	now := a.o.Now()
-	a.wishes = slices.DeleteFunc(a.wishes, func(w wish) bool { return now.Sub(w.asked) > wishStands })
-	return a.wishes
-}
-
-// wishesToStay has id in the line, at the end where it was not in it. mu is held.
-func (a *Orgs) wishesToStay(id string) {
-	now := a.o.Now()
-	for i, w := range a.line() {
-		if w.id == id {
-			a.wishes[i].asked = now
-			return
-		}
-	}
-	a.wishes = append(a.wishes, wish{id, now})
-}
-
-// wishesNoMore takes id out of the line, and has whoever waits look again. mu is held.
-func (a *Orgs) wishesNoMore(id string) {
-	before := len(a.wishes)
-	a.wishes = slices.DeleteFunc(a.wishes, func(w wish) bool { return w.id == id })
-	if len(a.wishes) < before {
-		a.free()
-	}
-}
-
-// mayStay says whether id may take the place now: it is free, and nobody is before it. mu is
-// held.
-func (a *Orgs) mayStay(id string) bool {
-	line := a.line()
-	return a.staying == 0 && (len(line) == 0 || line[0].id == id)
-}
-
-// Piece is asked by what goes on long before each piece of its work. one says that it is in
-// the place that others may want, so the piece is to be a small one. aside says that it has
-// had its piece and somebody else wants the place: it begins nothing more, the organization
-// is closed as soon as it can be, which frees the place, and it stands at the end of the line.
+// Piece is asked by a list before each piece of its work. one says that it is in the place
+// that others may want, so the piece is to be a small one. aside says that it has had its
+// piece and somebody else wants the place: it begins nothing more, the organization is closed
+// as soon as it can be, which frees the place, and the list stands at the end of the line.
 // In a usual place both are false.
 func (o *Org) Piece() (one, aside bool) {
-	a := o.of
+	a, h := o.of, o.in
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	h := o.in
-	if !h.behind || !h.stays {
+	switch {
+	case !h.behind || !h.stays:
 		return false, false
-	}
-	others := slices.ContainsFunc(a.line(), func(w wish) bool { return w.id != o.ID })
-	if !h.leaving && (!h.had || !others) {
+	case h.leaving:
+		return false, true
+	case !h.had || !a.line.othersThan(o.ID):
 		h.had = true
 		return true, false
 	}
-	// The wish is made once, as it stands aside: one that is leaving already has nothing more
-	// to ask for, or has its wish.
-	if !h.leaving {
-		a.wishesToStay(o.ID)
-		a.leave(o.ID, h)
-	}
+	a.takeBack(aList, o.ID)
+	a.line.ask(wisher{aList, o.ID})
+	a.leave(o.ID, h)
 	return false, true
 }
 
@@ -176,20 +202,27 @@ func (a *Orgs) leave(id string, h *held) {
 				return
 			case <-time.After(closeLook):
 			}
-			a.mu.Lock()
-			now := a.held[id] == h && h.closing == nil
-			shut := now && h.behind && h.users == 0 && h.org != nil && h.org.Work.Idle()
-			if shut {
-				h.closing = make(chan struct{})
-			}
-			a.mu.Unlock()
-			switch {
-			case shut:
+			if shut, over := a.closeIfIdle(id, h); shut {
 				a.shut(id, h)
 				return
-			case !now:
+			} else if over {
 				return
 			}
 		}
 	})
+}
+
+// closeIfIdle marks h as being closed where nothing goes on in it. over says that it is no
+// longer what is held for id.
+func (a *Orgs) closeIfIdle(id string, h *held) (shut, over bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.held[id] != h || h.closing != nil {
+		return false, true
+	}
+	if h.behind && h.users == 0 && h.org != nil && h.org.Work.Idle() {
+		h.closing = make(chan struct{})
+		return true, false
+	}
+	return false, false
 }
