@@ -176,15 +176,77 @@ type aVisitorsPlace struct {
 	look func(w *aWorld) (page *answer, email *postbox.Email)
 	// never says why it has no name, whatever the switch says. nil is that it goes by the switch.
 	never func(w *aWorld) string
+	// mark is a page with our mark above it and our name in the tab, and not the line "Made with Formward".
+	mark bool
 }
 
 func aPageOf(a answer) (*answer, *postbox.Email)          { return &a, nil }
 func anEmailOf(e postbox.Email) (*answer, *postbox.Email) { return nil, &e }
 
+// linkToLeave is the link in the emails of somebody new on the list.
+func (w *aWorld) linkToLeave() (link string) {
+	w.t.Helper()
+	who := w.signsUp()
+	w.in(func(s *store.Store) { link = leaveLink(w.t, s, w.list, who) })
+	return link
+}
+
+// pagesToLeave are the pages of such a link, each with how somebody new comes to it.
+var pagesToLeave = []struct {
+	name string
+	of   func(w *aWorld, link string) answer
+}{
+	{"the page to leave a list", func(w *aWorld, link string) answer { return asksToLeave(w, newVisitor(w.t, w.r), link) }},
+	{"the page of who has left", func(w *aWorld, link string) answer { return hasLeftBy(w, newVisitor(w.t, w.r), link) }},
+	{"the page of who has left, opened again", func(w *aWorld, link string) answer {
+		hasLeftBy(w, newVisitor(w.t, w.r), link)
+		page := w.looks(link, http.StatusOK)
+		page.says(w.t, hasLeft)
+		return page
+	}},
+	{"the page of who is back on the list", func(w *aWorld, link string) answer {
+		v := newVisitor(w.t, w.r)
+		page := must(w.t, v.lands(v.press(hasLeftBy(w, v, link), joinAgain, nil)), http.StatusOK)
+		page.says(w.t, isBack)
+		return page
+	}},
+}
+
+func asksToLeave(w *aWorld, v *visitor, link string) answer {
+	w.t.Helper()
+	page := must(w.t, v.get(link), http.StatusOK)
+	page.says(w.t, leaveAsks)
+	return page
+}
+
+func hasLeftBy(w *aWorld, v *visitor, link string) answer {
+	w.t.Helper()
+	page := must(w.t, v.lands(v.press(asksToLeave(w, v, link), leaveIt, nil)), http.StatusOK)
+	page.says(w.t, hasLeft)
+	return page
+}
+
 // visitorsPlaces is every place in front of a visitor.
 func visitorsPlaces() []aVisitorsPlace {
+	const theLeave, leaveTemplate = "/w/{waitlistID}/leave/{key}", "templates/leave.html"
+	var toLeave []aVisitorsPlace
+	for _, one := range pagesToLeave {
+		toLeave = append(toLeave, aVisitorsPlace{name: one.name, from: []string{theLeave, leaveTemplate}, mark: true, look: func(w *aWorld) (*answer, *postbox.Email) {
+			return aPageOf(one.of(w, w.linkToLeave()))
+		}})
+	}
 	thanksTemplate := "templates/thanks.html"
-	return []aVisitorsPlace{
+	return append(toLeave, []aVisitorsPlace{
+		{name: "a link to leave that is no more", mark: true, look: func(w *aWorld) (*answer, *postbox.Email) {
+			page := w.looks(w.linkToLeave()+"x", http.StatusNotFound)
+			page.says(w.t, noLink)
+			return aPageOf(page)
+		}, never: func(w *aWorld) string {
+			if w.hosted {
+				return "it says the same as a link of a list that never was, and nobody knows whose that is (ACT-AC43, E40)"
+			}
+			return ""
+		}},
 		{name: "the page of thanks", from: []string{"/f/{formID}/thanks", thanksTemplate}, look: func(w *aWorld) (*answer, *postbox.Email) {
 			_, page := w.lands(w.newForm(false))
 			page.says(w.t, came, closeIt)
@@ -276,7 +338,7 @@ func visitorsPlaces() []aVisitorsPlace {
 			w.came++
 			return aPageOf(must(w.t, writes(w.t, w.r, 900+w.came, "/w/never-was", chrome, "email=a@example.com"), http.StatusNotFound))
 		}, never: func(*aWorld) string { return "it is none of R19's places, and names nobody" }},
-	}
+	}...)
 }
 
 // says is saysAll for a page of a visitor, whose words no name stands between.
@@ -298,6 +360,8 @@ func goesBy(t *testing.T, w *aWorld, when string, on bool) {
 			on = false
 		}
 		switch page, email := place.look(w); {
+		case place.mark:
+			hasOurMark(t, item, *page, on)
 		case page != nil:
 			saysItOnce(t, item, *page, on)
 		default:
@@ -496,18 +560,29 @@ var ownPeoples = map[string]string{
 // otherAddresses are those for visitors that are no page with a name, each with why.
 var otherAddresses = map[string]string{
 	"/f/{formID}/thanks/{key}/file": "the file itself",
-	"/w/{waitlistID}/leave/{key}":   "drawn with the mark of the service (public.unsubscribe), and none of R19's three places",
 	"/embed.js":                     "a script, which shows nothing itself",
 }
 
-// otherTemplates are the pages without our icon that are none of these places.
-var otherTemplates = map[string]string{
-	"templates/leave.html": "drawn with the mark of the service (public.unsubscribe), and none of R19's three places",
+// ownPeoplesPages are the pages without the menu that are for our own people, who see the name whatever
+// the switch says. Every other page without the menu is one for visitors.
+var ownPeoplesPages = map[string]string{
+	"templates/login.html":             "whoever signs in",
+	"templates/oauth_consent.html":     "whoever is signed in, and connects a client",
+	"templates/404.html":               "an address that nobody gave out: a visitor's link has its own page",
+	"templates/500.html":               "the pages behind the sign-in; a visitor's says it without the name (TestAPageForVisitorsThatBreaksHasNoName)",
+	"templates/signup.html":            "whoever opens an account of the service",
+	"templates/forgot.html":            "whoever has an account of the service",
+	"templates/reset.html":             "whoever has an account of the service",
+	"templates/account_state.html":     "whoever has an account of the service",
+	"templates/organization_name.html": "whoever has an account of the service",
+	"templates/invite.html":            "whoever is invited to an organization",
 }
 
 var (
-	noIcon   = regexp.MustCompile(`\{\{-?\s*template\s+"bare-start"\s[^}]*"NoIcon"\s+true`)
-	asksPart = regexp.MustCompile(`\{\{-?\s*template\s+"made-with"[\s}]`)
+	beginsAPage = regexp.MustCompile(`(?i)\{\{-?\s*template\s+"bare-start"|<html\b`) // it begins a page, below no menu
+	noIcon      = regexp.MustCompile(`\{\{-?\s*template\s+"bare-start"\s[^}]*"NoIcon"\s+true`)
+	itsMark     = regexp.MustCompile(`"Brand"`)
+	asksPart    = regexp.MustCompile(`\{\{-?\s*template\s+"made-with"[\s}]`)
 )
 
 // forVisitorsIn are the addresses for visitors that a file registers, by what stands there.
@@ -569,8 +644,9 @@ func makesAnEmail(f *ast.File) (all []string) {
 }
 
 // TestEveryPlaceForVisitorsAsksTheOnePart: an address, a page or an email for visitors that is added stands
-// among visitorsPlaces, where it is looked at with the name and without. Each page has the name from the
-// part "made-with" alone.
+// among visitorsPlaces, where it is looked at with the name and without. A page without the menu is one for
+// visitors unless it stands among ownPeoplesPages. Each has the name from the part "made-with" alone, or is
+// drawn with our mark.
 func TestEveryPlaceForVisitorsAsksTheOnePart(t *testing.T) { // ACT-AC41
 	t.Parallel()
 	// The guard sees what is added.
@@ -588,12 +664,18 @@ func TestEveryPlaceForVisitorsAsksTheOnePart(t *testing.T) { // ACT-AC41
 		!asksPart.MatchString(`{{template "made-with" .}}`) || asksPart.MatchString(`{{template "made-without" .}}`) {
 		t.Fatal("a page for visitors, or one that asks the part, is not known")
 	}
+	for source, is := range map[string]bool{`{{template "bare-start" (dict "Title" "New — Formward" "Brand" true)}}`: true, `{{- template "bare-start" .}}`: true, `<!doctype html><HTML lang="en">`: true, `{{define "content"}}<p>Formward</p>{{end}}`: false} {
+		if beginsAPage.MatchString(source) != is {
+			t.Fatalf("%s is a page without the menu: %v, want %v", source, !is, is)
+		}
+	}
 
-	proven, named := map[string]bool{}, map[string]bool{} // named are those that can have the name
+	proven, named, marked := map[string]bool{}, map[string]bool{}, map[string]bool{} // named are those that can have the line, and marked the mark
 	for _, place := range visitorsPlaces() {
 		for _, one := range place.from {
 			proven[one] = true
-			named[one] = place.never == nil
+			named[one] = place.never == nil && !place.mark
+			marked[one] = marked[one] || place.mark
 		}
 	}
 	found := map[string]bool{}
@@ -629,21 +711,29 @@ func TestEveryPlaceForVisitorsAsksTheOnePart(t *testing.T) { // ACT-AC41
 			t.Fatal(err)
 		}
 		text := aComment.ReplaceAllString(string(source), "")
-		if !noIcon.MatchString(text) {
+		shared := name == "templates/base.html" || name == "templates/parts.html" // which others are made of
+		if shared || ownPeoplesPages[name] != "" || !beginsAPage.MatchString(text) {
+			found[name] = !shared && beginsAPage.MatchString(text)
 			if asksPart.MatchString(text) && !strings.Contains(text, `define "made-with"`) {
 				t.Errorf("ACT-AC41 %s has the name of a visitor's page, and is none", name)
 			}
 			continue
 		}
-		is("a page", name, otherTemplates)
+		is("a page", name, nil)
+		if !noIcon.MatchString(text) {
+			t.Errorf("ACT-AC41 %s, a page for visitors, has our icon in the tab", name)
+		}
 		if named[name] != asksPart.MatchString(text) {
 			t.Errorf("ACT-AC41 %s asks the part \"made-with\": %v, want %v", name, !named[name], named[name])
 		}
-		if otherTemplates[name] == "" && anyName.MatchString(regexp.MustCompile(`(?s)\{\{/\*.*?\*/\}\}`).ReplaceAllString(text, "")) {
+		if !marked[name] && itsMark.MatchString(text) {
+			t.Errorf("ACT-AC41 %s has our mark, and no place of visitorsPlaces looks for it", name)
+		}
+		if !marked[name] && anyName.MatchString(regexp.MustCompile(`(?s)\{\{/\*.*?\*/\}\}`).ReplaceAllString(text, "")) {
 			t.Errorf("ACT-AC41 %s has the name written in it, beside the one part", name)
 		}
 	}
-	for _, all := range []map[string]string{otherAddresses, otherTemplates, ownPeoples} {
+	for _, all := range []map[string]string{otherAddresses, ownPeoplesPages, ownPeoples} {
 		for one, why := range all {
 			if !found[one] && one != "/embed.js" { // which comes with the ready-made form
 				t.Errorf("%s is there no more: take it off the list (%s)", one, why)

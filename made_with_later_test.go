@@ -1,6 +1,8 @@
 package main
 
 import (
+	"html/template"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -205,6 +207,28 @@ func TestWhereTheSwitchCanNotBeReadNothingIsLost(t *testing.T) { // ACT-R19
 	})
 }
 
+// TestAPageForVisitorsThatBreaksHasNoName: what a visitor gets where a page can't be made, with the name
+// switched off.
+func TestAPageForVisitorsThatBreaksHasNoName(t *testing.T) { // ACT-AC41
+	t.Parallel()
+	for _, file := range []string{"thanks.html", "leave.html", "public_form.html"} {
+		r, s := testRouterWith(t, func(d *serverDeps) {
+			d.templates = maps.Clone(d.templates)
+			d.templates[file] = template.Must(template.New(file).Parse(`{{index .ZzNone 9}}`))
+		})
+		aForm(t, s, "f1", "Contact")
+		aWaitlist(t, s, "w1", "Launch", 1)
+		at := map[string]string{"thanks.html": "/f/f1/thanks", "leave.html": leaveLink(t, s, "w1", "p1@example.com"), "public_form.html": "/f/f1/form"}[file]
+		page := newVisitor(t, r).get(at)
+		if page.status < 500 || page.body == "" {
+			t.Fatalf("ACT-AC41 where %s can't be made the visitor is answered %d: %.200s", file, page.status, page.body)
+		}
+		if anyName.MatchString(page.body) || itsIcon.MatchString(page.body) {
+			t.Errorf("ACT-AC41 where %s can't be made the visitor sees the name: %q", file, regexp.MustCompile(`<title>[^<]*`).FindString(page.body))
+		}
+	}
+}
+
 // TestWhereThePlanCanNotBeReadThePagesHaveNoName: what a visitor has open works on, and the switch
 // is not moved.
 func TestWhereThePlanCanNotBeReadThePagesHaveNoName(t *testing.T) { // ACT-R19, E13
@@ -214,6 +238,12 @@ func TestWhereThePlanCanNotBeReadThePagesHaveNoName(t *testing.T) { // ACT-R19, 
 	plain, _ := w.lands(form)
 	gift, _ := w.lands(w.newForm(true))
 	press := switchOn(t, "ACT-R19", w.owner.brandingOf()) // which says off
+	links := map[string]string{}                          // by when they are looked at, and the page: each is of somebody else
+	for _, when := range []string{"before", "while the plan can't be read", "once it can be read"} {
+		for _, one := range pagesToLeave {
+			links[when+one.name] = w.linkToLeave()
+		}
+	}
 	plans := func(statement string) {
 		t.Helper()
 		if _, err := g.main.DB().Exec(statement); err != nil {
@@ -224,6 +254,9 @@ func TestWhereThePlanCanNotBeReadThePagesHaveNoName(t *testing.T) { // ACT-R19, 
 		t.Helper()
 		for where, at := range map[string]string{"the page of thanks": plain, "the page with a freebie": gift, "the ready-made form": "/f/" + form + "/form"} {
 			saysItOnce(t, "ACT-R19 "+when+", "+where, w.looks(at, http.StatusOK), on)
+		}
+		for _, one := range pagesToLeave {
+			hasOurMark(t, "ACT-R19 "+when+", "+one.name, one.of(w, links[when+one.name]), on)
 		}
 	}
 	look("before", true)
