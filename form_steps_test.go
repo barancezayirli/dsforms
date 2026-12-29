@@ -99,7 +99,7 @@ func TestTheListShowsWhatHappens(t *testing.T) { // ACT-AC1, ACT-R3, form.action
 }
 
 // TestEachKindIsPickedAndAdded, without a script. What is typed stands on the page of the step, whole.
-func TestEachKindIsPickedAndAdded(t *testing.T) { // ACT-R3, ACT-AC1, form.action.pick and each kind's
+func TestEachKindIsPickedAndAdded(t *testing.T) { // ACT-R3, ACT-AC1, ACT-AC3, form.action.pick and each kind's
 	t.Parallel()
 	r, s := testRouter(t)
 	v := admin(t, r)
@@ -158,8 +158,14 @@ func TestEachKindIsPickedAndAdded(t *testing.T) { // ACT-R3, ACT-AC1, form.actio
 			t.Errorf("ACT-R3 the page of %q can't remove it: %q", kind.pick, buttonsOf(open))
 		}
 	}
-	for hint, kind := range map[string]store.StepKind{eachAsJSON: store.StepWebhook, "In Discord: channel settings, then Integrations.": store.StepDiscord,
-		"Other pages of the same site are allowed too, with _redirect in your form.": store.StepPage, "Simple, and it fits your visitor's light or dark setting.": store.StepPage} {
+	for hint, kind := range map[string]store.StepKind{
+		eachAsJSON: store.StepWebhook,
+		"In Discord: channel settings, then Integrations.": store.StepDiscord,
+		// Where its address comes from (AC3): the app, the switch, the channel, and then the copy.
+		"In Slack: make an app at api.slack.com/apps, turn on Incoming Webhooks, add one to a channel, and copy its address.": store.StepSlack,
+		"Other pages of the same site are allowed too, with _redirect in your form.":                                          store.StepPage,
+		"Simple, and it fits your visitor's light or dark setting.":                                                           store.StepPage,
+	} {
 		at := slices.IndexFunc(typedKinds(), func(k anAction) bool { return k.kind == kind })
 		v.opensStep("f1", at+1).saysAll(t, "form.action."+string(kind), hint)
 	}
