@@ -1,0 +1,30 @@
+install, never touched: button says 
+off ready form: name absent
+off form thank-you: name absent
+off old /success: name absent
+off leave page: name absent
+off ready form after sending: name absent
+off freebie thank-you: name absent
+off email to brand-off@example.com "You are on the list, B off": name absent
+off email to gift-off@example.com "Your price list, Gift off": name absent
+off email to join-off@example.com "You are on the list,": name absent
+switched on
+on ready form: name SHOWN
+on form thank-you: name SHOWN
+on old /success: name absent
+on leave page: name SHOWN
+on ready form after sending: name SHOWN
+on freebie thank-you: name SHOWN
+on email to brand-on@example.com "You are on the list, B on": name SHOWN Made with Formward
+on email to gift-on@example.com "Your price list, Gift on": name SHOWN Made with Formward
+on email to join-on@example.com "You are on the list,": name SHOWN Made with Formward
+switched off again, button says 
+offagain ready form: name absent
+offagain form thank-you: name absent
+offagain old /success: name absent
+offagain leave page: name absent
+offagain ready form after sending: name absent
+offagain freebie thank-you: name absent
+offagain email to brand-offagain@example.com "You are on the list, B offagain": name absent
+offagain email to gift-offagain@example.com "Your price list, Gift offagain": name absent
+offagain email to join-offagain@example.com "You are on the list,": name absent

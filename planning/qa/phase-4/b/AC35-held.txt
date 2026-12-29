@@ -1,0 +1,19 @@
+visitor page: https://127.0.0.1:8355/f/e5b4d1b9-abcd-4b74-ad64-2b0cf6c3b907/thanks | Thanks, that came through | You can close this page.
+emails to hilde while held: 0
+quarantine has Hilde: true
+The default password is still in use. Change it now 1 submission is back in its form, unread. Quarantine 1 held Auto-deleted after 30 days · threshold 6 Empty quarantine Held (30d) 1 4% of traffic Awaiting review 1 oldest 2m Retention 30d then delete
+emails to hilde after Not spam: 1
+Your price list, Hilde Held
+Guide Club
+
+Your price list, Hilde Held
+
+Hi Hilde Held,
+
+Here is the price list you asked for.
+
+Download price-list.pdf: https://127.0.0.1:8355/f/e5b4d1b9-abcd-4b74-ad64-2b0cf6c3b907/thanks/<key>
+
+You get this because you filled in Guide Club
+
+its button leads to: Thanks, that came through | Here is your freebie. | price-list.pdf | 1 KB | Download

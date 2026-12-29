@@ -1,0 +1,4 @@
+pia@example.com left (status 200 ) when sending three had reached only: ["q2@example.com"]
+sending three reached in the end: ["mira@example.com","q1@example.com","q2@example.com"]
+The default password is still in use. Change it now Launch news three sent Sent 3 of 3 Waiting 0 to go Failed 0 after 3 tries What you wrote Hi {{name}}, news.
+sending four, the next one, reached: ["mira@example.com","q1@example.com","q2@example.com"]

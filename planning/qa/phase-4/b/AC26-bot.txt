@@ -1,0 +1,11 @@
+Bot posts after the trap was renamed to website_url (curl, Origin of another site)
+--- website_url=http://bot.example
+HTTP/1.1 302 Found
+location: /f/be090599-ed89-4c8a-be9f-baf7aa2faa87/thanks
+--- _honeypot=old-name-filled
+HTTP/1.1 302 Found
+location: /f/be090599-ed89-4c8a-be9f-baf7aa2faa87/thanks
+--- stored rows of the form afterwards
+0|{"Full name":"Rolf Muster","Work email":"rolf@example.com","how_many":"12,5","notes":"line one\r\nline two"}
+0|{"Full name":"Max Multi","Work email":"max@example.com","how_many":"-2"}
+1|{"Full name":"Oldtrap","Work email":"bot@example.com","how_many":"1"}

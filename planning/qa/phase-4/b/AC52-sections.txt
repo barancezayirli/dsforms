@@ -1,0 +1,20 @@
+Every input of all sections of one form, read before and after each save
+
+save Basics (name, email) (Saved.): changed in: edit, after
+   edit: name=Sections Test;email_to= | Send an email to
+   -> name=Sections Renamed;email_to=owner@example.com | Send an email to
+   after:  | Nothing else yet. The message waits in the inbox.
+   ->  | 
+save Fields (chosen list, trap) (Saved.): changed in: fields
+   fields: accept=any;accept=-;trap=_honeypot | 
+   -> accept=-;accept=list;name-1=email;kind-1=email;required-1=-;trap=nickname | 
+save Spam (Saved.): changed in: spam
+   spam: spam_threshold=0;spam_threshold=-;spam_threshold=-;spam_threshold=- | 
+   -> spam_threshold=-;spam_threshold=-;spam_threshold=-;spam_threshold=4 | 
+save Ready-made form (Saved.): changed in: ready
+   ready: title=;button=;thanks=;colours=light;colours=-;colours=- | 
+   -> title=Ask us;button=;thanks=;colours=-;colours=dark;colours=- | 
+save Basics again (name only) (Saved.): changed in: edit
+   edit: name=Sections Renamed;email_to=owner@example.com | Send an email to
+   -> name=Sections Final;email_to=owner@example.com | Send an email to
+save Fields with nothing changed (Saved.): changed in: nothing

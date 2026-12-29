@@ -1,0 +1,45 @@
+Hosted service; the address outside@example.com is nobody in the organization
+after saving: A message passes the spam check | Held ones wait. Their actions run if you press "Not spam". | Send me an email | outside@example.com | Add an action
+email asking: New messages of “⁨Acme Made Up⁩” 
+Formward
+
+New messages of “⁨Acme Made Up⁩”
+
+“⁨Acme Made Up⁩” wants to send every new message of its forms to outside@example.com. Open this link to say yes. It works for 7 days.
+
+See and confirm: https://127.0.0.1:8375/notify/<secret>
+
+You don't know “⁨Acme Made Up⁩”? Then do nothing, and no messages come.
+
+Formward, a home for your website's forms.
+
+outside address said yes: Formward | You get the new messages of ⁨Acme Made Up⁩ | They come to outside@example.com from now on.
+step before stopping: A message passes the spam check | Held ones wait. Their actions run if you press "Not spam". | Send me an email | outside@example.com | Add an action
+visitor sends: 200
+notice email: [Formward] New submission: Outside Desk 
+Formward
+
+Vera Visitor wrote to you
+
+in Outside Desk
+
+email: vera@example.com
+
+first message
+
+Received on Dec 29, 2026 at 14:00 UTC from 198.51.73.60.
+
+You get this because you said yes to the messages of “⁨Acme Made Up⁩”.
+End these emails: https://127.0.0.1:8375/notify/end/<key>
+
+heads: []
+opened the link: Formward | End these emails? | This ends the emails about new messages of all forms of ⁨Acme Made Up⁩. | End these emails
+step after only opening: A message passes the spam check | Held ones wait. Their actions run if you press "Not spam". | Send me an email | outside@example.com | Add an action
+pressed: Formward | You get no more emails | outside@example.com gets no more emails about the new messages of the forms of ⁨Acme Made Up⁩.
+step afterwards: A message passes the spam check | Held ones wait. Their actions run if you press "Not spam". | Send me an email | outside@example.com | Add an action
+visitor sends: 200
+emails to outside address after the second message: 0 new
+second message says: What happened next | Email sent | Dec 29, 14:00 | 
+the step's own page: Send an email | To | outside@example.com said no to these emails. | Send the link | Save action | Send a test | Remove
+link again: Formward | You get no more emails | outside@example.com gets no more emails about the new messages of the forms of ⁨Acme Made Up⁩.
+wrong link: Formward | This link does not work | Open it again from the newest email.
