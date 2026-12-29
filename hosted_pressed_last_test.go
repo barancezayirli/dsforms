@@ -381,7 +381,7 @@ func TestAPurchaseThatWentBackStaysGone(t *testing.T) { // PAY-AC29, PAY-AC32, P
 						b.asksThrough(w)
 						copies := map[string]string{}
 						copies["a copy of before"], _ = b.copiedAsItIs()
-						w.then = func() { copies["a copy of the moment"], _ = b.copiedAsItIs() }
+						w.ended(func() { copies["a copy of the moment"], _ = b.copiedAsItIs() })
 						_ = up("big")(b.counter, b.owner())
 						if how != "answered" {
 							b.asksThrough(w)
@@ -516,7 +516,7 @@ func TestAPurchaseThatWentBackTakesNoNote(t *testing.T) { // PAY-AC14, PAY-AC32,
 				b.asksThrough(w)
 				copies := map[string]string{}
 				copies["a copy of before"], _ = b.copiedAsItIs()
-				w.then = func() { copies["a copy of the moment"], _ = b.copiedAsItIs() }
+				w.ended(func() { copies["a copy of the moment"], _ = b.copiedAsItIs() })
 				_ = b.buys.does(b.counter, b.owner())
 				b.asksThrough(w)
 				b.passes(2 * time.Minute)

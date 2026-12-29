@@ -366,11 +366,12 @@ func (q *Queries) OfTheRequestAlone() {
 // test of what becomes of that, or of a request that waits for some of it, such as for its
 // organization's database to be opened. Which query is the n-th is a matter of chance then, so
 // what the test asks has to hold for any, and it can't ask for a certain one to be refused. The
-// rounds that go by the clock are counted and refused then too, also by During.
+// rounds that go by the clock are counted and refused then too, also by During. It takes back
+// an OfTheRequestAlone.
 func (q *Queries) WithWhatIsLeft() {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	q.left = true
+	q.left, q.alone = true, false
 }
 
 // sweeps leaves out what goes on beside the request until done is called, unless a test

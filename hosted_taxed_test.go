@@ -183,8 +183,8 @@ func TestKilledWhereSomethingIsRefused(t *testing.T) { // PAY-AC32, PAY-AC14, PA
 // crossed is a way to Stripe on which something goes wrong at one request that changes something: its answer is lost once
 // it was done, or it is refused, and all that come after it too.
 type crossed struct {
+	mu sync.Mutex // of all that is here: one that is asked after a payment asks beside the test
 	http.RoundTripper
-	mu      sync.Mutex
 	lives   bool // from here on they are counted
 	nth     int  // which it is, 0 for none
 	refuses bool
@@ -217,7 +217,9 @@ func (l *crossed) RoundTrip(r *http.Request) (*http.Response, error) {
 // goesThrough has a next start of the program go by such a way, which counts from here on.
 func (c *counter) goesThrough(l *crossed) {
 	c.t.Helper()
+	l.mu.Lock() // the program before this one may still ask by it
 	l.RoundTripper = c.stripe.Transport()
+	l.mu.Unlock()
 	c.startsAgain(func(d *hostedDeps) {
 		c.asBefore(d)
 		d.paidThrough(c.t, l)

@@ -76,9 +76,9 @@ func saysNo(r *http.Request, status int) *http.Response {
 type aWay struct {
 	http.RoundTripper
 	ends anEnding
-	then func() // in the moment in which it has ended, before whoever asked goes on. nil for nothing
 
 	mu     sync.Mutex
+	then   func() // in the moment in which it has ended, before whoever asked goes on. nil for nothing
 	bought bool   // it was asked
 	cut    bool   // from the purchase on Stripe changes nothing any more: no such request gets there
 	lands  func() // has Stripe take it, where it does so later
@@ -158,6 +158,13 @@ func (w *aWay) asked() (is, waits bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.bought, w.next != nil
+}
+
+// ended has this done in the moment in which the first purchase has ended.
+func (w *aWay) ended(then func()) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.then = then
 }
 
 // comesNext has this come right before the next purchase after the first.
@@ -315,7 +322,7 @@ func staysBought(t *testing.T, from *counter, note string, buys aPurchase, ends 
 	b.asksThrough(w)
 	before, _ := b.copiedAsItIs()
 	var moment string
-	w.then = func() { moment = b.copied() }
+	w.ended(func() { moment = b.copied() })
 	ada := b.owner()
 	press := plainly(ada.lands(b.notToStripe("design E7", buys.does(b.counter, ada))))
 	said := strings.Count(press.words, couldNotBe)
@@ -483,7 +490,7 @@ func staysAfter(t *testing.T, from *counter, note, how string, later aLaterNote,
 	b.asksThrough(w)
 	copies := map[string]string{}
 	copies["a copy of before"], _ = b.copiedAsItIs()
-	w.then = func() { copies["a copy of the moment"], _ = b.copiedAsItIs() }
+	w.ended(func() { copies["a copy of the moment"], _ = b.copiedAsItIs() })
 	_ = b.buys.does(b.counter, b.owner())
 	b.landed(w)
 	b.passes(2 * time.Minute)
