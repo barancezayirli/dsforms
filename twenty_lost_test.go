@@ -134,7 +134,7 @@ func TestALateNoToTheOldKeyEndsNothing(t *testing.T) { // ACT-AC19, E62
 		old.Store("")
 		asked, goesOn := make(chan struct{}, 1), make(chan struct{})
 		tw.Before = func(r twentytest.Request) http.HandlerFunc {
-			if r.Key != old.Load() {
+			if r.Key == "" || r.Key != old.Load() {
 				return nil
 			}
 			select {
@@ -142,7 +142,10 @@ func TestALateNoToTheOldKeyEndsNothing(t *testing.T) { // ACT-AC19, E62
 			default:
 			}
 			return func(w http.ResponseWriter, r *http.Request) {
-				<-goesOn
+				select {
+				case <-goesOn:
+				case <-r.Context().Done():
+				}
 				twentytest.Page(http.StatusUnauthorized, "application/json; charset=utf-8", `{"statusCode":401,"messages":["Token has expired."],"error":"UNAUTHENTICATED"}`)(w, r)
 			}
 		}
@@ -151,7 +154,11 @@ func TestALateNoToTheOldKeyEndsNothing(t *testing.T) { // ACT-AC19, E62
 		page := c.page()
 		old.Store(c.Key)
 		id := c.comes("f1", "name=Ada Lovelace", "email=ada@example.com", "message=Hello.")
-		<-asked
+		select {
+		case <-asked:
+		case <-time.After(time.Minute):
+			t.Fatalf("ACT-AC19 nothing was asked with the first key: %q", c.stood(id))
+		}
 		next := c.KeyWithout()
 		// It is connected with the new one from wherever that can be typed.
 		if page.buttonOf(connectIt) == nil {

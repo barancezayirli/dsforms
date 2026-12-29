@@ -88,6 +88,26 @@ func (c *crm) aKeyThatHolds(until time.Time) string {
 	return key
 }
 
+// missedTwenty gives a form that has messages the step to Twenty, and one message whose step failed,
+// for the walks that open every page. It is connected with an address of this computer at which
+// nobody is, so that no page reaches anybody. What goes where is not chosen.
+func missedTwenty(t *testing.T, s *store.Store, form string) {
+	t.Helper()
+	step := ofSteps(t, s, form, "twenty ")[0]
+	for _, one := range []struct {
+		does string
+		with []any
+	}{
+		{"INSERT INTO connections (kind, address, api_key, since) VALUES ('twenty', 'https://127.0.0.1:9', 'zz-made-up.key.of-a-walk', '2026-12-20 10:00:00')", nil},
+		{`INSERT INTO runs (id, submission_id, step_id, kind, place, state, why, tries, said, ended_at)
+			VALUES ('zz-missed', (SELECT id FROM submissions WHERE form_id = ? AND is_held = 0 LIMIT 1), ?, 'twenty', 9, 'failed', 'refused', 1, 'It was not taken', '2026-12-21 04:20:00')`, []any{form, step}},
+	} {
+		if _, err := s.DB().Exec(one.does, one.with...); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // ---- its page ----
 
 func (c *crm) page() answer {
@@ -382,7 +402,7 @@ func (c *crm) tried(form string, fields ...string) (id string) {
 func (c *crm) isTried(id string) {
 	c.t.Helper()
 	support.Comes(c.t, "the step of the message to be tried", func() (any, bool) {
-		left := value(c.t, c.s.DB(), "SELECT count(*) FROM runs WHERE submission_id = ? AND state = 'waits' AND (tries = 0 OR claimed_until <> '')", id)
+		left := value(c.t, c.s.DB(), "SELECT count(*) FROM runs WHERE submission_id = ? AND state = 'waits' AND (not_before = '' OR claimed_until <> '')", id)
 		return left + " not yet", left == "0"
 	})
 }

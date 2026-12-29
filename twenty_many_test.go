@@ -97,6 +97,7 @@ func TestAHundredMessagesInAMinuteAreAllSaved(t *testing.T) { // ACT-AC20, ACT-R
 			return c, func() { work.Stop(); c.s.Close() }
 		}
 		c, stops := starts()
+		defer func() { stops() }()
 		c.aConnected()
 		ofSteps(t, c.s, "f1", "webhook http://hook.example.com/in")
 		from := time.Now()
@@ -115,6 +116,7 @@ func TestAHundredMessagesInAMinuteAreAllSaved(t *testing.T) { // ACT-AC20, ACT-R
 			t.Errorf("ACT-AC20 a minute after the last message the webhook was told of %d, want all %d: it does not wait for Twenty", len(told), hundred)
 		}
 		mu.Unlock()
+		w.keeps(t, "ACT-AC20")
 		if n := value(t, c.s.DB(), "SELECT count(*) FROM runs WHERE kind = 'twenty' AND state = 'waits'"); n == "0" {
 			t.Fatal("nothing waits for its turn, so this tests nothing")
 		}
@@ -127,7 +129,6 @@ func TestAHundredMessagesInAMinuteAreAllSaved(t *testing.T) { // ACT-AC20, ACT-R
 		tw.Left(-1)
 		wrote := c.wrote
 		c, stops = starts()
-		defer stops()
 		c.wrote = wrote
 
 		c.inTime(3*time.Hour, "all to be saved", func() (string, bool) {
@@ -314,6 +315,15 @@ func TestATwentyThatHangsHoldsUpNoOtherStep(t *testing.T) { // ACT-AC10, E3
 			case <-time.After(5 * time.Minute):
 				t.Fatalf("E3 while Twenty hangs the webhook was told of %d messages, want three", n)
 			}
+		}
+		// Once it answers again they are saved, with nothing left under way.
+		hangs.Store(false)
+		c.inTime(2*time.Hour, "the three to be saved", func() (string, bool) {
+			left := value(t, c.s.DB(), "SELECT count(*) FROM runs WHERE state <> 'done'")
+			return left + " are not", left == "0"
+		})
+		if n := len(c.people()); n != 3 {
+			t.Errorf("ACT-AC18 after it Twenty has %q, want the three", c.people())
 		}
 	})
 }

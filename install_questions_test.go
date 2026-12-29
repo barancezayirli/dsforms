@@ -33,7 +33,7 @@ var beforeLimits = map[string]int{
 	"/admin/forms/{id}/after":                   8, // T34: the form, its steps, and how their runs ended
 	"/admin/forms/{id}/after/new":               7, // the steps, to know what can be added
 	"/admin/forms/{id}/after/new/{kind}":        7,
-	"/admin/forms/{id}/after/{step}":            7,
+	"/admin/forms/{id}/after/{step}":            9, // two more since for Twenty: the connection, and what the form's messages have (T36)
 	"/admin/forms/{id}/export":                  4,
 	"/admin/forms/{id}?page":                    9,
 	"/admin/quarantine":                         34,
@@ -43,6 +43,7 @@ var beforeLimits = map[string]int{
 	"/admin/search":                             3,
 	"/admin/tokens":                             6,
 	"/admin/tokens/new":                         4,
+	"/admin/twenty":                             8, // T36: the connection, the forms with a step to it, and what was missed
 	"/admin/users":                              4,
 	"/admin/users/new":                          3,
 	"/admin/waitlists":                          4,
@@ -111,6 +112,7 @@ func TestAPageOfAnInstallAsksNoMoreThanItDid(t *testing.T) { // ORG-AC29
 	t.Parallel()
 	r, s := testRouterWith(t, func(d *serverDeps) { d.cfg.MCPEnabled, d.cfg.MCPOAuth = true, true })
 	fillWell(t, r, s)
+	missedTwenty(t, s, "f1")
 	v := admin(t, r)
 	one := map[string]string{} // an address of each kind
 	eachPageOf(t, v, func(path string) bool {

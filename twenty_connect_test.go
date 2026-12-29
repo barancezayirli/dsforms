@@ -286,6 +286,9 @@ func TestTheKeyIsNowhere(t *testing.T) { // ACT-R5, ACT-AC15
 			opened := 0
 			eachPage(t, c.v, func(path, from string, a answer) {
 				opened++
+				if path == "/admin/backups/export" {
+					return // the whole data of an install, for whoever runs it (design §6)
+				}
 				showsNoPart(t, "ACT-R5", where+", "+path, a.path+a.to+a.body, c.Key)
 			})
 			if opened < 20 {

@@ -54,11 +54,11 @@ func TestOnTheServiceTwentyIsReachedOverHTTPSAlone(t *testing.T) { // ACT-AC15, 
 // waysToTwenty are all that can be asked of the page of Twenty, as an owner's page has them.
 func (c *crm) waysToTwenty() map[string]func(v *visitor) answer {
 	c.t.Helper()
-	at := c.v.root + "/admin/twenty"
+	at, step := c.v.root+"/admin/twenty", c.v.stepAt(c.v.theList("f1"), 1).at
 	ways := map[string]func(v *visitor) answer{
 		"opened":          func(v *visitor) answer { return v.get(at) },
-		"a new step":      func(v *visitor) answer { return v.get(c.v.root + "/admin/forms/f1/after/new/twenty") },
-		"its step opened": func(v *visitor) answer { return v.get(c.v.stepAt(c.v.theList("f1"), 1).at) },
+		"a new step":      func(v *visitor) answer { return v.get(v.root + "/admin/forms/f1/after/new/twenty") },
+		"its step opened": func(v *visitor) answer { return v.get(step) },
 	}
 	page := c.page()
 	posts := func(what string, page answer, button string, typed typing) {
@@ -247,7 +247,9 @@ func TestTwentyIsNotAddedWithoutThePlan(t *testing.T) { // ACT-AC48, ACT-R23
 	h.twentyOf(h.acme, "f1", h.ada, tw, func(c *crm) {
 		connect := c.page()
 		h.plansTwenty(false)
-		c.types(connect, twentyOverHTTPS, c.Key)
+		if a := c.types(connect, twentyOverHTTPS, c.Key); !strings.Contains(a.reads(), noTwenty) {
+			t.Errorf("ACT-AC48 connected on a page from before it says %.600s", mainOf(a).reads())
+		}
 		c.is("ACT-AC48", "connected on a page from before", "none")
 		h.plansTwenty(true)
 		c.connects(c.Key)

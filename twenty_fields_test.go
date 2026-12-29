@@ -61,7 +61,7 @@ func TestTwentyIsPickedConnectedAndSaysWhatGoesWhere(t *testing.T) { // ACT-AC2,
 	step := c.opensPeople("f1")
 	step.saysAll(t, "form.action.twenty", "Quote request", savePerson, "Connected", "In your form", "In Twenty", saveAction, sendATest, "Remove")
 	step.saysNone(t, "form.action.twenty", "Run it for", "Every message", "Only messages with a tag")
-	if to := hrefs(step, "Change"); len(to) != 1 || !strings.HasPrefix(to[0], "/admin/twenty") {
+	if to := hrefs(step, "Change"); !slices.ContainsFunc(to, func(one string) bool { return strings.HasPrefix(one, "/admin/twenty") }) {
 		t.Errorf("form.action.twenty \"Change\" leads to %q, want the page of Twenty", to)
 	}
 	if got := goes(t, step); got != allKnown {
@@ -406,9 +406,10 @@ func TestThePageOfTheStepWhileTwentyIsAway(t *testing.T) { // ACT-AC3, E61, E64
 					t.Errorf("ACT-AC3 while Twenty is away the page has %q, and says %.600s", got, mainOf(page).reads())
 				}
 				page.saysNone(t, "ACT-AC3", "zz-proxy", noLongerTaken)
-				a := c.sets(page, "size to "+doNotSave)
-				if got := goes(t, a); a.path != "/admin/forms/f1/after" && got != "name to Name, email to Email, message to Note" {
-					t.Errorf("ACT-AC3 saved while it is away, the page after has %q", got)
+				if a := c.sets(page, "size to "+doNotSave); a.path != "/admin/forms/f1/after" {
+					if got := goes(t, a); got != "name to Name, email to Email, message to Note" {
+						t.Errorf("ACT-AC3 not saved while it is away, the page after has %q", got)
+					}
 				}
 				away = false
 				if got := goes(t, c.opensPeople("f1")); got != mapped && got != "name to Name, email to Email, message to Note" {

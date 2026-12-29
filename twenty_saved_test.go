@@ -108,16 +108,17 @@ func TestAValueThatTwentyRefusesStandsInTheNote(t *testing.T) { // ACT-R9, E63
 	}{
 		"both taken":       {"+31 6 1234 5678", "ada@example.com", nil, ""},
 		"a phone":          {"after six", "ada@example.com", []string{"telephone", "after six"}, "telephone"},
-		"an address":       {"+31 6 1234 5678", "ada at example", []string{"email", "ada at example"}, "email"},
+		"an address":       {"+31 6 1234 5678", "ada at example", []string{"reach me at", "ada at example"}, "reach me at"},
 		"an empty phone":   {"", "ada@example.com", nil, ""},
 		"only the phone's": {"+31 6 1234 5678", "", nil, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			c := newCRM(t)
-			c.accepts("f1", "name", "email", "telephone", "message")
-			c.aConnected("telephone to Phones")
-			id := c.tried("f1", "name=Ada Lovelace", "email="+tt.address, "telephone="+tt.phone, "message=Hello.")
+			// Not called "email", which the form itself refuses where it is none.
+			c.accepts("f1", "name", "reach me at", "telephone", "message")
+			c.aConnected("telephone to Phones", "reach me at to Email")
+			id := c.tried("f1", "name=Ada Lovelace", "reach me at="+tt.address, "telephone="+tt.phone, "message=Hello.")
 			c.saved("ACT-R9", id)
 			all := c.Live(twentytest.People)
 			if len(all) != 1 || len(c.Live(twentytest.Notes)) != 1 {
