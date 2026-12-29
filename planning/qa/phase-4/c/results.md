@@ -45,3 +45,20 @@ Not done: without JavaScript and reduced motion (not asked here), and the plan s
 | 6 back-on-the-list | A heading and the list's name, no sentence; bare beside "You have left the list". |
 | 11 delete-freebie-message-question | No title, unlike "Remove the freebie?" and "Delete ...?". |
 | 1, 2, 5, 7, 8, 10, 12, 14 to 18 | Nothing odd seen. |
+
+## What became of it (the lead, the same day)
+
+Mended, and their pictures taken anew: the preview shows the whole form (AC27), "Copy the code" stands beside the code, the box for a text is as high as drawn and grows (AC32, AC42;
+the confirmation's too), a waitlist that is gone and an address that said no are marked as failing in the list, and a run that Twenty asked to wait says so. New: a field of the kind Email that is
+not named "email" says that it isn't the address to reply to. Every page is asked now whether a text box or a frame hides part of what is in it.
+
+Different on purpose, so these pass:
+
+- AC3, errors: a hint stays above its error, as in every field since phase 1. It still says what is wanted.
+- AC11: "Email sent" without "to you". The address is often a colleague's.
+- AC15: the bar over each page of a form's step has the form's name.
+- AC23: "Never use the name of a field that your form has." Such a trap would drop real messages.
+- AC40: the one sentence that every "not in your plan" has, which is also true where nothing can be bought.
+- "You are back on the list" and the question before a message is deleted: as the same parts elsewhere.
+
+With that all 12 criteria pass.
