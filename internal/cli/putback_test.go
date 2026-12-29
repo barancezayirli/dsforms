@@ -534,7 +534,7 @@ func TestACopyOfAnOlderVersionIsPutBack(t *testing.T) { // ORG-AC31, ORG-AC23
 		makes := regexp.MustCompile(`--[^\n]*`).ReplaceAllString(o.says(path, "SELECT sql FROM sqlite_master WHERE name = ?", table), "")
 		away = append(away, fmt.Sprintf("UPDATE sqlite_master SET sql = '%s' WHERE name = '%s'", strings.ReplaceAll(makes, "'", "''"), table))
 	}
-	away = append(away, "PRAGMA writable_schema = RESET", "DROP INDEX idx_submissions_waiting", "DROP INDEX idx_waitlist_entries_waiting", "DROP INDEX IF EXISTS idx_waitlist_entries_owed")
+	away = append(away, "PRAGMA writable_schema = RESET", "DROP INDEX idx_submissions_waiting", "DROP INDEX idx_waitlist_entries_waiting", "DROP INDEX IF EXISTS idx_waitlist_entries_owed", "DROP INDEX idx_waitlist_entries_leave_key")
 	for _, c := range []string{"chat_until", "chat_tries", "sending_until", "send_tries", "chat_notice"} {
 		away = append(away, "ALTER TABLE submissions DROP COLUMN "+c)
 	}
