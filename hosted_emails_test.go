@@ -221,11 +221,12 @@ func TestEveryWayToSendAnEmailAsksTheOnePlace(t *testing.T) { // PAY-R17, ORG-R1
 		"internal/handler/digest.go":          "an install's digest: it has no plan",
 		"internal/handler/admin_branding.go":  "signs an email to a visitor and hands it on: the sender it was given asks",
 	}
+	names := []string{"SendLetter", "SendNotification", "SendNotificationOutside", "Sending", "SendingOutside", "SendingLetter"}
 	sends := astcheck.Detector{
 		Name: "an email that is handed over",
 		Match: anyNode(func(n ast.Node) bool {
 			of, ok := n.(*ast.SelectorExpr)
-			return ok && slices.Contains([]string{"SendLetter", "SendNotification", "SendNotificationOutside"}, of.Sel.Name)
+			return ok && slices.Contains(names, of.Sel.Name)
 		}),
 		Positive: map[string]string{
 			"a letter":                 inside("m.SendLetter(to, subject, l)"),
@@ -233,13 +234,25 @@ func TestEveryWayToSendAnEmailAsksTheOnePlace(t *testing.T) { // PAY-R17, ORG-R1
 			"to somebody outside":      inside("return p.emails.SendNotificationOutside(form, sub, name)"),
 			"one that is handed on":    inside("send := m.SendNotification"),
 			"in a function of its own": inside("work.Go(func() { _ = m.SendLetter(to, subject, l) })"),
+			"a message, with an end":   inside("return ending(ends.Sending(ctx))"),
+			"outside, with an end":     inside("return e.ends.SendingOutside(e.ctx)(form, sub, name, ends)"),
+			"a letter, with an end":    inside("return endingLetter(of.SendingLetter(ctx))"),
 		},
 		Negative: map[string]string{
 			"a sender":            "package p\nfunc (m *Mailer) SendLetter(to string) error { return nil }",
 			"what one has to do":  "package p\ntype Mailer interface { SendLetter(to string) error }",
 			"a word to a chat":    inside("w.Send(form, sub)"),
 			"the queue of emails": inside("b.SendMail(ctx)"),
+			"who sends now":       inside("b.sending[id] = true"),
+			"one that has an end": "package p\nfunc (m *Mailer) SendingLetter(ctx context.Context) func(to string) error { return nil }",
 		},
+	}
+	// Every way that the mail server's sender has is looked for: one that is added later is named above.
+	const byARun = "Do" // a run of a step, which internal/steps does: its doers are in step_doers_guard_test.go
+	for _, way := range waysOfTheSender() {
+		if way != byARun && !slices.Contains(names, way) {
+			t.Errorf("PAY-R17 the sender has the way %s, and nobody looks for who goes it: add it to the names above", way)
+		}
 	}
 	found := whereFound(t, sends)
 	for _, file := range found {
