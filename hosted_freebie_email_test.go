@@ -144,20 +144,30 @@ func TestTheEmailOfAnOrganizationNamesItAndTheForm(t *testing.T) { // ACT-AC34, 
 	}
 }
 
-// TestWhoeverIsLetInAfterDaysHasThirtyDaysFromThen: a held message and one that waited over the plan's
-// limit, also where the service stops right after.
+// TestWhoeverIsLetInAfterDaysHasThirtyDaysFromThen: a held message, one that waited over the plan's limit,
+// and one that was let in, was spam for nine days and is let in again, also where the service stops right after.
 func TestWhoeverIsLetInAfterDaysHasThirtyDaysFromThen(t *testing.T) { // ACT-AC35, E1, E29
 	t.Parallel()
+	letIn := []string{"elif@example.com", "priya@example.com", "marc@example.com"}
 	for _, stops := range []bool{false, true} {
 		t.Run(fmt.Sprintf("stops right after: %v", stops), func(t *testing.T) {
 			t.Parallel()
 			g := givesByEmail(t)
 			fillsIn(t, g, 1, "f1", chrome, spam+"&name=Priya&email=priya@example.com")
+			g.says("451 try again later")
+			g.asksOn("f1", "Marc", "marc@example.com")
+			g.in(g.acme, func(s *store.Store) {
+				id := value(t, s.DB(), "SELECT id FROM submissions WHERE data LIKE '%marc@%'")
+				if _, err := s.HoldByHand(id, "admin", store.NoLimit()); err != nil {
+					t.Fatal(err)
+				}
+			})
+			g.says("")
 			g.allows(plan.Change{Messages: number(0)})
 			fillsIn(t, g, 2, "f1", chrome, typedBy("Elif", "elif@example.com").Encode())
 			g.settled()
 			g.goesOn(9 * 24 * time.Hour)
-			for _, who := range []string{"elif@example.com", "priya@example.com"} {
+			for _, who := range letIn {
 				g.got("ACT-AC35 nine days later, not let in", who, 0)
 			}
 			if stops {
@@ -165,36 +175,38 @@ func TestWhoeverIsLetInAfterDaysHasThirtyDaysFromThen(t *testing.T) { // ACT-AC3
 			}
 			g.allows(plan.Change{Messages: number(500)})
 			g.goesOn(0)
-			var id string
-			g.in(g.acme, func(s *store.Store) {
-				id = value(t, s.DB(), "SELECT id FROM submissions WHERE is_held = 1 AND data LIKE '%priya%'")
-			})
-			owner := g.as(g.ada, g.acme)
-			if a := owner.post(owner.root+"/admin/quarantine/"+id+"/restore", nil); a.status != http.StatusSeeOther {
-				t.Fatalf("\"Not spam\" is answered %d", a.status)
+			for _, who := range letIn[1:] {
+				var id string
+				g.in(g.acme, func(s *store.Store) {
+					id = value(t, s.DB(), "SELECT id FROM submissions WHERE is_held = 1 AND data LIKE '%"+who+"%'")
+				})
+				owner := g.as(g.ada, g.acme)
+				if a := owner.post(owner.root+"/admin/quarantine/"+id+"/restore", nil); a.status != http.StatusSeeOther {
+					t.Fatalf("\"Not spam\" of %s is answered %d", who, a.status)
+				}
 			}
 			g.settled()
 			if stops {
-				for _, who := range []string{"elif@example.com", "priya@example.com"} {
+				for _, who := range letIn {
 					g.got("ACT-AC35 before the stop", who, 0)
 				}
 				g.startsAgain(func(d *hostedDeps) { withApps(d); d.sendsTo(g.box) })
 				g.says("")
-				g.goesOn(5 * time.Minute)
+				g.goesOn(time.Hour) // the third try of who was let in before comes later than the second of the others
 			}
-			for _, who := range []string{"elif@example.com", "priya@example.com"} {
+			for _, who := range letIn {
 				e := g.got("ACT-AC35 let in", who, 1)[0]
 				givesTheFile(t, g, "ACT-AC35 let in", e, "list.pdf", priceList)
 			}
 			g.goesOn(29*24*time.Hour + 20*time.Hour)
-			for _, who := range []string{"elif@example.com", "priya@example.com"} {
+			for _, who := range letIn {
 				e := g.got("ACT-AC35 after 29 days", who, 1)[0]
 				if page := opensGift(t, g, "ACT-AC35", e); !strings.Contains(page.words, "list.pdf") {
 					t.Errorf("ACT-AC35 of %s, 29 days after the letting in, the page says %q, want the freebie", who, page.words)
 				}
 			}
 			g.later(24 * time.Hour)
-			for _, who := range []string{"elif@example.com", "priya@example.com"} {
+			for _, who := range letIn {
 				e := g.got("ACT-AC35 after 30 days", who, 1)[0]
 				if page := opensGift(t, g, "ACT-AC35", e); strings.Contains(page.words, "list.pdf") || !regexp.MustCompile(askedAgain).MatchString(page.words) {
 					t.Errorf("ACT-AC35 of %s, more than 30 days after the letting in, the page says %q, want that the form is to be filled in again", who, page.words)
@@ -424,13 +436,17 @@ func TestSendAgainOfAnOrganizationSaysWhyNothingIsSent(t *testing.T) { // ACT-AC
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			g := givesByEmail(t)
+			used, err := g.main.EmailsUsed(g.acme)
+			if err != nil {
+				t.Fatal(err)
+			}
 			g.says("550 no such mailbox")
 			g.asksOn("f1", "Elif", "elif@example.com")
+			g.emailsUsed("ACT-R17 by an email that was refused", used)
 			g.says("")
 			tc.then(g)
 			had := len(lettersTo(g.box, "elif@example.com"))
-			used, err := g.main.EmailsUsed(g.acme)
-			if err != nil {
+			if used, err = g.main.EmailsUsed(g.acme); err != nil {
 				t.Fatal(err)
 			}
 			for range 2 {
