@@ -42,6 +42,7 @@ func (a *Orgs) comesToStay(id string, h *held, by who) {
 	// A list sends nothing in one that is on its way to being closed (Piece), so it keeps its
 	// wish there.
 	if a.grant(id, h); h.stays && !(h.leaving && by == aTrying) {
+		h.listed = h.listed || by == aTrying
 		a.takeBack(by.kind(), id)
 	} else {
 		a.line.ask(wisher{by.kind(), id})
@@ -56,8 +57,14 @@ func (a *Orgs) callIsOver(id string, by who, err *error) {
 	case by == aStaying:
 		a.mu.Lock()
 		defer a.unlock()
-		if h := a.held[id]; h == nil || h.runs == 0 {
-			a.takeBack(aRun, id)
+		h := a.held[id]
+		if h != nil && h.runs > 0 {
+			return
+		}
+		a.takeBack(aRun, id)
+		// Others may hold it open for long, such as an export: the place is not theirs.
+		if h != nil && h.stays && h.users > 0 && (!h.listed || h.leaving) {
+			a.givesBack(h)
 		}
 	case by == aTrying && *err != nil && !errors.Is(*err, ErrNoPlace):
 		a.LeaveLine(id)
@@ -88,6 +95,16 @@ func (a *Orgs) takeBack(of kind, id string) {
 	if a.line.takeBack(wisher{of, id}) {
 		a.free()
 		a.turnIsNew()
+	}
+}
+
+// givesBack frees the place that h has, and has whoever waits told. mu is held.
+func (a *Orgs) givesBack(h *held) {
+	h.stays, h.had, h.listed = false, false, false
+	a.staying--
+	a.free()
+	if a.stayFree != nil {
+		a.after = append(a.after, a.stayFree)
 	}
 }
 
@@ -184,7 +201,7 @@ func (o *Org) Piece() (one, aside bool) {
 	case h.leaving:
 		return false, true
 	case !h.had || !a.line.othersThan(o.ID, a.usual):
-		h.had = true
+		h.had, h.listed = true, true
 		return true, false
 	}
 	a.takeBack(aList, o.ID)
