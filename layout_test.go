@@ -316,7 +316,7 @@ func TestTheHostedServiceStandsApart(t *testing.T) { // ORG-AC29
 			t.Errorf("this lets %s import it", not)
 		}
 	}
-	known := []string{"internal/access", "internal/dbconn", "internal/pay", "internal/plan", "internal/roles", "internal/sender", "internal/sqlfile", "internal/underway", "internal/urlsafe"}
+	known := []string{"internal/access", "internal/dbconn", "internal/pay", "internal/plan", "internal/roles", "internal/safe", "internal/sender", "internal/sqlfile", "internal/underway", "internal/urlsafe"}
 	for _, dep := range ourImports(t, ".", "internal/service") {
 		if !slices.Contains(known, dep) {
 			t.Errorf("ORG-AC29 internal/service imports %s, and may import only %q: it knows of no message", dep, known)
