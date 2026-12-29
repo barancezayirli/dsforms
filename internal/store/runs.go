@@ -450,9 +450,3 @@ func endWaitingRuns(path string) (err error) {
 	}
 	return nil
 }
-
-// awaitsAFreebiesSender says that r is the email of a freebie that was left out, as nobody
-// sends it yet.
-func (r Run) awaitsAFreebiesSender() bool {
-	return r.StepID == string(StepFreebie) && r.State == RunIsOut && r.Why == WhyNobodyDoes
-}
