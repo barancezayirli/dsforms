@@ -60,8 +60,14 @@ var boxHas = []struct {
 	}},
 	// Of one the key still works, and the freebie of the other was removed.
 	{"gifts", []record{
-		{"submission_id": "m-in", "form_id": "f-stays", "freebie_id": "g-file", "name": "zz-ann", "email": "zz-ann@example.org", "key": "zz-key-1", "on_page": "1", "until": "2027-04-02 03:04:05"},
-		{"submission_id": "m-back", "form_id": "f-back", "freebie_id": "g-gone", "email": "zz-ben@example.org", "key": "zz-key-2", "until": "2027-03-01 03:04:05"},
+		{"submission_id": "m-in", "form_id": "f-stays", "freebie_id": "g-file", "name": "zz-ann", "email": "zz-Ann+x@example.org", "person": "zz-ann@example.org", "key": "zz-key-1", "on_page": "1", "until": "2027-04-02 03:04:05"},
+		{"submission_id": "m-back", "form_id": "f-back", "freebie_id": "g-gone", "email": "zz-ben@example.org", "person": "zz-ben@example.org", "key": "zz-key-2", "until": "2027-03-01 03:04:05"},
+	}},
+	// Of the emails: two to one message, since it was sent again, and one that works no more.
+	{"gift_keys", []record{
+		{"key": "zz-key-3", "submission_id": "m-in", "until": "2027-04-02 03:04:05"},
+		{"key": "zz-key-4", "submission_id": "m-in", "until": "2027-04-09 03:04:05"},
+		{"key": "zz-key-5", "submission_id": "m-back", "until": "2027-03-01 03:04:05"},
 	}},
 	// One of each state, and one that waits for what is held.
 	{"runs", []record{
@@ -72,6 +78,7 @@ var boxHas = []struct {
 		{"id": "n-failed", "submission_id": "m-in", "step_id": "st-two", "kind": "slack", "place": "2", "state": "failed", "why": "tries",
 			"tries": "5", "said": "zz-refused", "ended_at": "2027-03-03 03:06:05"},
 		{"id": "n-held", "submission_id": "m-held", "step_id": "st-one", "kind": "email", "place": "1"},
+		{"id": "n-gift", "submission_id": "m-in", "step_id": "freebie", "kind": "freebie", "place": "10", "tries": "1", "claimed_until": "2027-03-15 03:35:00"},
 	}},
 	{"runs_taken_off", []record{{"run_id": "n-done", "waitlist_id": "w-zz"}}},
 	{"spam_signals", []record{{"id": "41", "submission_id": "m-held", "rule": "keyword", "field": "message", "match_text": "zz-casino", "weight": "9"}}},
@@ -182,7 +189,8 @@ var comesBack = map[string]string{
 	"form_fields":      "form_id place name kind required",
 	"freebies":         "form_id id link name size file subject body since",
 	"freebie_files":    "freebie_id file piece bytes",
-	"gifts":            "submission_id form_id freebie_id name email key on_page until", // keys from before still work (ACT-AC39)
+	"gifts":            "submission_id form_id freebie_id name email person key on_page until", // keys from before still work (ACT-AC39)
+	"gift_keys":        "key submission_id until",                                              // as those do
 	"steps":            "id form_id place kind is_on target fields",
 	"connections":      "kind address api_key key_until since lost_at lost_why",
 	"runs":             "id submission_id step_id kind place tries",
@@ -274,7 +282,7 @@ func isBack(was, is kept, months []record) string {
 		find := func(k kept) map[string]record {
 			by := map[string]record{}
 			for _, r := range k[table] {
-				by[cmp.Or(r["id"], r["submission_id"], r["freebie_id"]+r["form_id"]+", "+r["piece"]+r["place"])] = r
+				by[cmp.Or(r["id"], r["submission_id"]+r["key"], r["freebie_id"]+r["form_id"]+", "+r["piece"]+r["place"])] = r
 			}
 			return by
 		}

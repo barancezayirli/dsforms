@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -346,22 +347,28 @@ func TestSpamTakesTheEmailAwayAndNotSpamSendsIt(t *testing.T) { // ACT-AC35, E10
 func TestAMessageWithoutAnAddressSaysSo(t *testing.T) { // ACT-AC35
 	t.Parallel()
 	g := newGiving(t)
-	for typed, fields := range map[string]url.Values{
-		"no field":        {"message": {"hello"}},
-		"an empty one":    {"message": {"hello"}, "name": {"Elif"}, "email": {""}},
-		"blanks alone":    {"message": {"hello"}, "name": {"Elif"}, "email": {"  \t"}},
-		"let in later on": nil,
+	for typed, of := range map[string]struct {
+		fields url.Values
+		later  map[string]string // those of one that is held, and let in then
+	}{
+		"no field":                      {fields: url.Values{"message": {"hello"}}},
+		"an empty one":                  {fields: url.Values{"message": {"hello"}, "name": {"Elif"}, "email": {""}}},
+		"blanks alone":                  {fields: url.Values{"message": {"hello"}, "name": {"Elif"}, "email": {"  \t"}}},
+		"no field, let in later on":     {later: map[string]string{"message": "hello"}},
+		"what is none, let in later on": {later: map[string]string{"message": "hello", "email": "elif at example"}},
+		"two of them, let in later on":  {later: map[string]string{"message": "hello", "email": "elif@example.com, eve@example.com"}},
 	} {
 		var id string
-		if fields == nil {
-			id = "later"
-			held(t, g.s, "f1", id, time.Hour, map[string]string{"message": "hello"})
+		if of.later != nil {
+			id = "later-" + strconv.Itoa(len(of.later["email"]))
+			held(t, g.s, "f1", id, time.Hour, of.later)
 			if a := g.v.post("/admin/quarantine/"+id+"/restore", nil); a.status != http.StatusSeeOther {
 				t.Fatalf("\"Not spam\" is answered %d", a.status)
 			}
 		} else {
-			id = g.sends(fields)
+			id = g.sends(of.fields)
 		}
+		g.settled()
 		if says := g.says(id); !regexp.MustCompile(`(?i)\bno address\b`).MatchString(says) {
 			t.Errorf("ACT-AC35 with %s the message says of the freebie %q, want that it has no address", typed, says)
 		}
