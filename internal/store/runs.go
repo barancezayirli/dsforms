@@ -217,7 +217,7 @@ func (s *Store) ClaimRun(id string, now time.Time) (run Run, sub Submission, min
 			return endRun(tx, id, RunIsOut, WhyOff, "The step is switched off", now)
 		}
 		if r.StepID == string(StepFreebie) {
-			has, err := hasIt(tx, r.SubmissionID, id, now)
+			has, err := hasIt(tx, r.SubmissionID, id, false, now)
 			if err != nil {
 				return err
 			}

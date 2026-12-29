@@ -16,16 +16,18 @@ import (
 // hasIt says whether the box of a message's gift already has this freebie of the form by another
 // message: an email of it went and its key still works, one is being sent, or one waits that was
 // written before the run mine, or at all where mine is "", and whose message is in the inbox. Asked
-// in the write that claims a run, so that of two programs one finds what the other did.
-func hasIt(q dbconn.ExecQuerier, submissionID, mine string, now time.Time) (has bool, err error) {
+// in the write that claims a run, so that of two programs one finds what the other did. With today
+// it asks the same of the freebie that the form gives now, whichever the message asked for.
+func hasIt(q dbconn.ExecQuerier, submissionID, mine string, today bool, now time.Time) (has bool, err error) {
 	err = q.QueryRow("SELECT EXISTS (SELECT 1 FROM gifts m JOIN gifts g ON g.form_id = m.form_id AND g.person = m.person "+
-		"AND g.freebie_id = m.freebie_id AND g.submission_id <> m.submission_id "+
+		"AND g.freebie_id = CASE WHEN ? THEN (SELECT id FROM freebies f WHERE f.form_id = m.form_id) ELSE m.freebie_id END "+
+		"AND g.submission_id <> m.submission_id "+
 		"JOIN runs r ON r.submission_id = g.submission_id AND r.step_id = ? "+
 		"WHERE m.submission_id = ? AND m.person <> '' AND ("+
 		"r.state = 'waits' AND (r.claimed_until > ? OR (? = '' OR r.rowid < (SELECT rowid FROM runs WHERE id = ?)) "+
 		"AND EXISTS (SELECT 1 FROM submissions s WHERE s.id = g.submission_id AND s.is_held = ?)) OR "+
 		"r.state = 'done' AND EXISTS (SELECT 1 FROM gift_keys k WHERE k.submission_id = g.submission_id AND k.until > ?)))",
-		StepFreebie, submissionID, dbconn.Timestamp(now), mine, mine, stateInbox, dbconn.Timestamp(now)).Scan(&has)
+		today, StepFreebie, submissionID, dbconn.Timestamp(now), mine, mine, stateInbox, dbconn.Timestamp(now)).Scan(&has)
 	return has, err
 }
 
@@ -90,8 +92,8 @@ func renewGift(tx *sql.Tx, submissionID string, now time.Time) error {
 
 // toSendAgain is the run that "Send again" would send for a message of a form, or "" where it
 // would send nothing: the message is not in the inbox of that form, it has no address, its email
-// waits or went, or its box has the freebie by another message. The button and the press both ask
-// it.
+// waits or went, or its box has by another message the freebie it asked for or the one that is
+// given now. The button and the press both ask it.
 func toSendAgain(q dbconn.ExecQuerier, formID, submissionID string, now time.Time) (string, error) {
 	var inbox bool
 	if err := q.QueryRow("SELECT EXISTS (SELECT 1 FROM submissions WHERE id = ? AND is_held = ?)", submissionID, stateInbox).Scan(&inbox); err != nil || !inbox {
@@ -107,9 +109,10 @@ func toSendAgain(q dbconn.ExecQuerier, formID, submissionID string, now time.Tim
 	if err != nil {
 		return "", err
 	}
-	has, err := hasIt(q, submissionID, "", now)
-	if err != nil || has {
-		return "", err
+	for _, today := range []bool{false, true} {
+		if has, err := hasIt(q, submissionID, "", today, now); err != nil || has {
+			return "", err
+		}
 	}
 	return run, nil
 }
@@ -139,14 +142,15 @@ func (s *Store) SendFreebieAgain(formID, submissionID string, now time.Time) (ru
 }
 
 // GiftLine is one line of "Who got it": one box, however its address was typed, with what it was
-// called when it was let in last.
+// called when it was let in last. It answers two questions apart: what became of the freebie for
+// this person (OnPage and Run), and whether "Send again" would send now (Again).
 type GiftLine struct {
 	Name, Email string
 	At          time.Time // when it was let in last
 	OnPage      bool      // the visitor was led to the page with it
-	// Run is the run that says what became of the email: where "Send again" sends, the one it
-	// sends, or else that of one that went, or else the latest, one left out since the box had it
-	// after any other. It has no ID where there is none.
+	// Run says what became of the email, the best that happened: it went, or else it waits, or else
+	// why not; among equals, of the freebie that is given now before an older one. It has no ID
+	// where there is none.
 	Run   Run
 	Again string // the message "Send again" sends for, "" where it has no button
 }
@@ -159,6 +163,7 @@ func (s *Store) GiftLines(formID string, offset, limit int, now time.Time) (list
 		"JOIN submissions m ON m.id = g.submission_id AND m.is_held = ? WHERE g.form_id = ?), " +
 		"page AS (SELECT box, max(until) AS latest FROM mine GROUP BY box ORDER BY latest DESC, box LIMIT ? OFFSET ?) "
 	rows, err := s.conn().Query(mine+"SELECT p.box, i.name, i.email, i.on_page, i.until, i.submission_id, i.freebie_id, "+
+		"EXISTS (SELECT 1 FROM freebies f WHERE f.id = i.freebie_id), "+
 		"coalesce(r.id, ''), coalesce(r.state, ''), coalesce(r.why, ''), coalesce(r.said, ''), coalesce(r.tries, 0), "+
 		"coalesce(r.claimed_until, ''), coalesce(r.not_before, '') "+
 		"FROM page p JOIN mine i ON i.box = p.box LEFT JOIN runs r ON r.submission_id = i.submission_id AND r.step_id = ? "+
@@ -169,21 +174,33 @@ func (s *Store) GiftLines(formID string, offset, limit int, now time.Time) (list
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
 	box := ""
-	// Of each line, a run of each freebie that did not do: whether one can be sent is asked of it.
+	// Of each line, a run of each freebie that did not do, that of the one given now first: whether
+	// one can be sent is asked of it.
 	type unsent struct {
 		freebie string
+		given   bool
 		run     Run
 	}
 	var left [][]unsent
-	// rank orders the runs of a box by how much they say of what became of its email.
-	rank := func(state RunState, why Why) int {
+	var best []int // of each line, the rank of its run
+	// rank says how much a run tells of what became of the freebie for its person: that an email
+	// went is more than any that did not, and then the freebie that is given now more than an older
+	// one. A message that no email could be written to says least, whenever it came.
+	rank := func(state RunState, why Why, given bool) (n int) {
 		switch {
+		case why == WhyNoAddress:
+			return 0
 		case state == RunIsDone:
-			return 3
-		case why == WhyHasIt:
-			return 1
+			n = 20
+		case state == RunWaits:
+			n = 3
+		case why != WhyHasIt:
+			n = 2
 		}
-		return 2
+		if given {
+			n += 10
+		}
+		return n
 	}
 	for rows.Next() {
 		var next string
@@ -192,7 +209,8 @@ func (s *Store) GiftLines(formID string, offset, limit int, now time.Time) (list
 		var run Run
 		var why Why
 		var freebie string
-		if err := rows.Scan(&next, (*text)(&one.Name), (*text)(&one.Email), &one.OnPage, (*when)(&until), (*text)(&run.SubmissionID), (*text)(&freebie),
+		var given bool // its freebie is the one that is given now
+		if err := rows.Scan(&next, (*text)(&one.Name), (*text)(&one.Email), &one.OnPage, (*when)(&until), (*text)(&run.SubmissionID), (*text)(&freebie), &given,
 			(*text)(&run.ID), (*text)(&run.State), (*text)(&why), (*text)(&run.Said), &run.Tries,
 			(*when)(&run.ClaimedUntil), (*when)(&run.NotBefore)); err != nil {
 			return nil, false, fmt.Errorf("a line of who got it: %w", err)
@@ -200,26 +218,27 @@ func (s *Store) GiftLines(formID string, offset, limit int, now time.Time) (list
 		if next != box {
 			box = next
 			one.At = until.Add(-GiftFor)
-			list, left = append(list, one), append(left, nil)
+			list, left, best = append(list, one), append(left, nil), append(best, 0)
 		}
-		line := &list[len(list)-1]
+		last := len(list) - 1
+		line := &list[last]
 		line.OnPage = line.OnPage || one.OnPage
 		if run.ID == "" {
 			continue
 		}
 		run.Why = why
 		// The first that is the latest of its rank.
-		if line.Run.ID == "" || rank(run.State, why) > rank(line.Run.State, line.Run.Why) {
-			line.Run = run
+		if n := rank(run.State, why, given); line.Run.ID == "" || n > best[last] {
+			line.Run, best[last] = run, n
 		}
-		if run.State == RunFails || run.State == RunIsOut {
-			of := &left[len(left)-1]
-			switch at := slices.IndexFunc(*of, func(u unsent) bool { return u.freebie == freebie }); {
-			case at < 0:
-				*of = append(*of, unsent{freebie, run})
-			case rank(run.State, why) > rank((*of)[at].run.State, (*of)[at].run.Why):
-				(*of)[at].run = run
+		if (run.State == RunFails || run.State == RunIsOut) && why != WhyNoAddress &&
+			!slices.ContainsFunc(left[last], func(u unsent) bool { return u.freebie == freebie }) {
+			// One of each freebie is asked: the question has the same answer for the others.
+			at := len(left[last])
+			if given {
+				at = 0
 			}
+			left[last] = slices.Insert(left[last], at, unsent{freebie, given, run})
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -239,8 +258,8 @@ func (s *Store) GiftLines(formID string, offset, limit int, now time.Time) (list
 			if id == "" {
 				continue
 			}
-			line.Run, line.Again = u.run, u.run.SubmissionID
-			// One left out since the box had it, which it has no more: only that it was not sent holds.
+			line.Again = u.run.SubmissionID
+			// Left out since the box had it, which it has no more: only that it was not sent holds.
 			if line.Run.Why == WhyHasIt {
 				line.Run.Why, line.Run.Said = "", ""
 			}

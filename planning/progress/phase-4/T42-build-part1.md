@@ -9,7 +9,7 @@
 - The doer (`handler/owed.go`): what is given when it goes, one address only, plan, month, day, stop and five tries as every step.
 - A day's emails count by `sender.CountedBox`: all domains beyond ASCII (also `xn--`) are one for what stands before the "@", without its dots.
 - An install: `handler.FewADay` wraps the one mailer of strangers (confirmations, the submit's step when merged, freebie): three in 24 hours by `CountedBox`. The separate count of who comes back is gone.
-- Store: `GiftLines` for "Who got it", `SendFreebieAgain` for the button, neither with a caller yet. Both ask `toSendAgain`, so a line has its button exactly where the press sends, and `Run` is then the run it sends. Such a line that was left out as they had it has no reason (D2).
+- Store: `GiftLines` for "Who got it", `SendFreebieAgain` for the button, neither with a caller yet. A line answers two questions apart. `OnPage` and `Run` are the best that happened: an email that went, then one that waits, then why not; among equals, today's freebie before an older one. `Again` is the message the press sends for ("" for none), asked by `toSendAgain`, which the press asks too: nobody who has today's freebie is sent an older one. A line that has a button never says they have it (D2).
 
 ## For part 2
 - The pages: recipients, "Send again", "See the email", subject and text on the freebie's page, pictures of what is not drawn.

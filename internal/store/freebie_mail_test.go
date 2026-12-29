@@ -98,7 +98,7 @@ func TestSendAgainIsOneTryOfWhatDidNotGo(t *testing.T) { // ACT-AC38, E33
 	first, err := b.EmailKey("m1")
 	b.must(err)
 	b.must(b.RunFailed(run, WhyRefused, "", b.now, time.Time{}))
-	if lines := b.lines(); len(lines) != 1 || lines[0].Again == "" || lines[0].Run.State != RunFails {
+	if lines := b.lines(); len(lines) != 1 || lines[0].Again != "m1" || lines[0].Run.State != RunFails {
 		t.Fatalf("ACT-AC38 the line of what failed is %+v, want one with its button", lines)
 	}
 	b.now = b.now.Add(GiftFor + time.Hour)
@@ -367,82 +367,230 @@ func TestWhoWasSentItAndIsSpamSinceIsSentNoSecond(t *testing.T) { // ACT-AC35, A
 	}
 }
 
-// TestTheButtonIsThereExactlyWhereItSends: a person asked twice, and whatever became of the first message
-// and of the second, the line has its button where "Send again" of one of them sends, and nowhere else. The
-// button is for one that sends, and beside it nobody is said to have it already.
-func TestTheButtonIsThereExactlyWhereItSends(t *testing.T) { // ACT-AC36, ACT-AC38
+// became is what can have become of the email of one message, as it is written to its run and its key.
+type became struct {
+	name, run string
+	key       string // when its key ends, from now
+	state     RunState
+	why       Why
+	has       bool // the person has the freebie by it, or is about to
+	unsent    bool // it can be sent again
+}
+
+func whatBecame(now time.Time) []became {
+	sending := "state = 'waits', tries = 1, claimed_until = datetime('" + now.Format(time.DateTime) + "', '+5 minutes')"
+	return []became{
+		{name: "waits", run: "state = 'waits'", state: RunWaits, has: true},
+		{name: "is being sent", run: sending, key: "+30 days", state: RunWaits, has: true},
+		{name: "was sent", run: "state = 'done'", key: "+30 days", state: RunIsDone, has: true},
+		{name: "was sent, and its key is over", run: "state = 'done'", key: "-1 day", state: RunIsDone},
+		{name: "failed", run: "state = 'failed', why = 'tries'", key: "+30 days", state: RunFails, why: WhyTries, unsent: true},
+		{name: "was left out for the day", run: "state = 'left_out', why = 'day'", state: RunIsOut, why: WhyDay, unsent: true},
+		{name: "was left out as they had it", run: "state = 'left_out', why = 'has_it'", state: RunIsOut, why: WhyHasIt, unsent: true},
+		{name: "has no address", run: "state = 'left_out', why = 'no_address'", state: RunIsOut, why: WhyNoAddress},
+	}
+}
+
+// aMessage is one that a person sent, and where it is now.
+type aMessage struct {
+	became
+	id    string
+	older bool // it asked for the freebie before the one that is given now
+	is    string
+}
+
+// says is how much a message tells of what became of the freebie for its person: that an email arrived is
+// more than any that did not, and then today's freebie is more than an older one. Of those that did not go,
+// one that could not be tried says least.
+func (m aMessage) says() (n int) {
+	switch {
+	case m.state == RunIsDone:
+		n = 20
+	case m.state == RunWaits:
+		n = 3
+	case m.why != WhyHasIt && m.why != WhyNoAddress:
+		n = 2
+	}
+	if !m.older && m.why != WhyNoAddress { // whatever is typed later makes a line no worse
+		n += 10
+	}
+	return n
+}
+
+// isHad is whether the person has the freebie by this message, wherever it is.
+func (m aMessage) isHad() bool {
+	switch m.is {
+	case "deleted":
+		return false
+	case "spam": // what waits of it does not go
+		return m.has && m.name != "waits"
+	}
+	return m.has
+}
+
+// TestALineSaysWhatBecameOfItAndWhereItIsSentAgain: a person asked twice, for the freebie of now or for the one
+// before it, and any two things became of that. Their line answers two questions, each by itself: what became
+// of it for this person, which is the best that did, and to which message "Send again" would send now.
+func TestALineSaysWhatBecameOfItAndWhereItIsSentAgain(t *testing.T) { // ACT-AC36, ACT-AC38
 	t.Parallel()
 	b, _ := inFile(t)
-	b.gives("f1", "list.pdf", []byte("a list"))
-	became := []struct{ name, run, key string }{ // the key ends then
-		{"waits", "state = 'waits'", ""},
-		{"is being sent", "state = 'waits', tries = 1, claimed_until = datetime('" + b.now.Format(time.DateTime) + "', '+5 minutes')", "+30 days"},
-		{"was sent", "state = 'done'", "+30 days"},
-		{"was sent, and its key is over", "state = 'done'", "-1 day"},
-		{"failed", "state = 'failed', why = 'tries'", "+30 days"},
-		{"was left out for the day", "state = 'left_out', why = 'day'", ""},
-		{"was left out as they had it", "state = 'left_out', why = 'has_it'", ""},
-	}
-	type person struct {
-		name     string
-		messages []string // those that are in the inbox
-	}
-	people := map[string]person{}
-	comes := func(id, address string, how struct{ name, run, key string }) {
-		b.must(second(b.TakeSubmission(Submission{ID: id, FormID: "f1", RawData: `{"email":"` + address + `"}`, CreatedAt: b.now}, b.limits(9999, 9999))))
-		b.must(second(b.DB().Exec("UPDATE runs SET " + how.run + " WHERE submission_id = '" + id + "'")))
-		if how.key != "" {
-			b.must(second(b.DB().Exec("INSERT INTO gift_keys (key, submission_id, until) VALUES (?, ?, datetime(?, ?))", "key-"+id, id, b.now.Format(time.DateTime), how.key)))
+	people := map[string][]aMessage{}
+	comes := func(who string, m aMessage) {
+		address := who + "@example.com"
+		if m.why == WhyNoAddress { // of the same person, and longer than an address may be
+			address = who + "+" + strings.Repeat("x", 70) + "@example.com"
 		}
+		m.id = fmt.Sprintf("%s-%d", who, len(people[who])+1)
+		b.must(second(b.TakeSubmission(Submission{ID: m.id, FormID: "f1", RawData: `{"name":"` + who + `","email":"` + address + `"}`, CreatedAt: b.now}, b.limits(9999, 9999))))
+		b.must(second(b.DB().Exec("UPDATE runs SET "+m.run+" WHERE submission_id = ?", m.id)))
+		if m.key != "" {
+			b.must(second(b.DB().Exec("INSERT INTO gift_keys (key, submission_id, until) VALUES (?, ?, datetime(?, ?))", "key-"+m.id, m.id, b.now.Format(time.DateTime), m.key)))
+		}
+		people[who] = append(people[who], m)
 	}
-	for i, one := range became {
-		for j, two := range became {
-			for _, first := range []string{"in the inbox", "spam", "deleted", "never there"} {
-				if first == "never there" && i > 0 {
-					continue
+	all, places := whatBecame(b.now), []string{"in the inbox", "spam", "deleted"}
+	// each does something for every person who asked for these freebies.
+	each := func(firstOlder, secondOlder bool, do func(who string, first, second aMessage)) {
+		for i, one := range all {
+			for j, two := range all {
+				for k, is := range places {
+					do(fmt.Sprintf("p%d%d%d%v%v", i, j, k, firstOlder, secondOlder),
+						aMessage{became: one, older: firstOlder, is: is}, aMessage{became: two, older: secondOlder, is: places[0]})
 				}
-				address := fmt.Sprintf("p%d-%d-%s@example.com", i, j, strings.ReplaceAll(first, " ", ""))
-				who := person{name: "the first, " + first + ", " + one.name + "; the second " + two.name}
-				if first != "never there" {
-					comes("one-"+address, address, one)
-				}
-				comes("two-"+address, address, two)
-				who.messages = []string{"two-" + address}
-				switch first {
-				case "in the inbox":
-					who.messages = append(who.messages, "one-"+address)
-				case "spam":
-					b.must(second(b.DB().Exec("UPDATE submissions SET is_held = 1 WHERE id = ?", "one-"+address)))
-				case "deleted":
-					b.must(second(b.DB().Exec("DELETE FROM submissions WHERE id = ?", "one-"+address)))
-				}
-				people[address] = who
 			}
 		}
 	}
-	lines, more, err := b.GiftLines("f1", 0, len(people)+1, b.now)
-	b.must(err)
-	if len(lines) != len(people) || more {
-		t.Fatalf("ACT-AC38 there are %d lines, want one for each of %d", len(lines), len(people))
+	first := func(who string, m, _ aMessage) { comes(who, m) }
+	later := func(who string, _, m aMessage) { comes(who, m) }
+	alone := func(older bool) {
+		for i, one := range all {
+			comes(fmt.Sprintf("alone%d%v", i, older), aMessage{became: one, older: older, is: places[0]})
+		}
 	}
+	b.gives("f1", "old.pdf", []byte("old"))
+	alone(true)
+	each(true, true, first)
+	each(true, false, first)
+	b.now = b.now.Add(time.Second)
+	each(true, true, later)
+	b.must(b.RemoveFreebie("f1"))
+	b.gives("f1", "new.pdf", []byte("new"))
+	alone(false)
+	each(false, false, first)
+	b.now = b.now.Add(time.Second)
+	each(true, false, later)
+	each(false, false, later)
+	for _, messages := range people {
+		for _, m := range messages {
+			switch m.is {
+			case "spam":
+				b.must(second(b.DB().Exec("UPDATE submissions SET is_held = 1 WHERE id = ?", m.id)))
+			case "deleted":
+				b.must(second(b.DB().Exec("DELETE FROM submissions WHERE id = ?", m.id)))
+			}
+		}
+	}
+
+	linesAt := func(now time.Time) []GiftLine {
+		lines, more, err := b.GiftLines("f1", 0, len(people)+1, now)
+		b.must(err)
+		if len(lines) != len(people) || more {
+			t.Fatalf("ACT-AC38 there are %d lines, want one for each of %d", len(lines), len(people))
+		}
+		return lines
+	}
+	lines, afterwards := linesAt(b.now), map[string]Run{}
+	for _, line := range linesAt(b.now.Add(GiftFor + time.Hour)) {
+		afterwards[line.Name] = line.Run
+	}
+	wrong := map[string][]string{} // by what is wrong, since one mistake shows at many people
 	buttons := 0
 	for _, line := range lines {
-		who := people[line.Email]
-		if line.Again != "" {
+		messages := people[line.Name]
+		var told []string
+		for _, m := range messages {
+			freebie := "today's"
+			if m.older {
+				freebie = "the older"
+			}
+			told = append(told, fmt.Sprintf("%s, %s, %s", freebie, m.is, m.name))
+		}
+		isWrong := func(what string) { wrong[what] = append(wrong[what], strings.Join(told, " | ")) }
+
+		// What became of it.
+		most, hasNow := -1, false
+		var shown *aMessage
+		for i, m := range messages {
+			hasNow = hasNow || !m.older && m.isHad()
+			if m.is == places[0] {
+				most = max(most, m.says())
+				if m.id == line.Run.SubmissionID {
+					shown = &messages[i]
+				}
+			}
+		}
+		switch {
+		case shown == nil:
+			isWrong("the line is of no message in the inbox")
+		case shown.says() != most || line.Run.State != shown.state:
+			isWrong("the line does not say the best that became of it")
+		case line.Run.Why != shown.why && (shown.why != WhyHasIt || line.Again == ""):
+			isWrong("the line has another reason than its message")
+		}
+		if line.Again != "" && line.Run.Why == WhyHasIt {
+			isWrong("beside the button it says that they have it")
+		}
+		if line.Run.State == RunIsDone && afterwards[line.Name].State != RunIsDone {
+			isWrong("who got it is said not to have, once the key is over")
+		}
+
+		// Where it is sent again. An older freebie is sent to nobody: whoever has none of now keeps the button,
+		// and is told so when it is pressed.
+		may, must := map[string]bool{}, false
+		for i, m := range messages {
+			hasThis := m.older && hasNow
+			ofNow := !m.older
+			for j, other := range messages {
+				hasThis = hasThis || i != j && other.older == m.older && other.isHad()
+				ofNow = ofNow || !other.older && other.is == places[0]
+			}
+			if m.is != places[0] || !m.unsent || hasThis {
+				if b.again(m.id) {
+					isWrong("\"Send again\" sends to a message that is not to be sent")
+				}
+				continue
+			}
+			may[m.id] = true
+			must = must || !m.older || !ofNow
+		}
+		switch {
+		case line.Again == "" && must:
+			isWrong("there is no button, and one could be sent")
+		case line.Again == "":
+			for id := range may {
+				if b.again(id) {
+					isWrong("there is no button, and \"Send again\" sends")
+				}
+			}
+		case !may[line.Again]:
+			isWrong("there is a button for a message that is not to be sent")
+		case !b.again(line.Again):
+			isWrong("there is a button, and it sends nothing")
+		default:
 			buttons++
-			if line.Run.Why == WhyHasIt {
-				t.Errorf("ACT-AC38 %s: beside the button it says that they have it", who.name)
-			}
-			if !b.again(line.Again) {
-				t.Errorf("ACT-AC38 %s: there is a button, and it sends nothing", who.name)
-			}
-			continue
-		}
-		for _, id := range who.messages {
-			if b.again(id) {
-				t.Errorf("ACT-AC38 %s: there is no button, and %q of the %s sends", who.name, "Send again", id[:3])
+			for _, m := range messages {
+				if m.id == line.Again && m.older && slices.ContainsFunc(messages, func(o aMessage) bool { return !o.older && may[o.id] }) {
+					isWrong("the button is for the older freebie, and today's could be sent")
+				}
+				if b.again(m.id) {
+					isWrong("\"Send again\" sends to one person twice")
+				}
 			}
 		}
+	}
+	for what, who := range wrong {
+		slices.Sort(who)
+		t.Errorf("ACT-AC38 %s, for %d of %d people:\n%s", what, len(who), len(people), strings.Join(who[:min(len(who), 6)], "\n"))
 	}
 	if buttons == 0 || buttons == len(lines) {
 		t.Errorf("%d of %d lines have a button, so this tests nothing", buttons, len(lines))
