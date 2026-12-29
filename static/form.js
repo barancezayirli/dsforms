@@ -149,14 +149,17 @@
   }
 
   // A freebie of the form stands under the thank-you, as its page of thanks has it. The answer
-  // names that page, which for whoever gets nothing has no freebie.
+  // names that page, which for whoever gets nothing has no freebie. It comes after the focus is
+  // there, so whoever hears the page is told of it, by its name.
   function give(address) {
     if (typeof address !== 'string' || !/^https?:\/\//i.test(address)) return;
     fetch(new URL(address).pathname, { credentials: 'omit' }).then(function (answer) {
       return answer.ok ? answer.text() : '';
     }).then(function (page) {
       var given = new DOMParser().parseFromString(page, 'text/html').querySelector('[data-gift]');
-      if (given) thanks.appendChild(document.importNode(given, true));
+      if (!given) return;
+      thanks.appendChild(document.importNode(given, true));
+      status.textContent = given.querySelector('strong').textContent;
     }).catch(function (e) {
       // The message is taken all the same, and the email has the freebie.
       console.warn('Formward: the freebie could not be read', e);
