@@ -305,9 +305,14 @@ func TestWhatIsWrittenOnOneDiskTakesNoRoomOnAnother(t *testing.T) { // P4-end N6
 		"another device of the same size, as an overlay on a volume":                 {on(Volume{8, 2 * tera, 5 * giga}), false},
 		"another device of the same size and free room":                              {on(Volume{8, 2 * tera, 100 * giga}), false},
 		"another device and size with the same free room, as two datasets of a pool": {on(Volume{8, tera, 100 * giga}), false},
-		"one device, of which two sizes are told":                                    {on(Volume{7, tera, 5 * giga}), false},
-		"the disk of the system, which has all three":                                {nil, false},
-		"nobody can say which":                                                       {func(string) (Volume, error) { return Volume{}, errors.New("zz-not-known") }, false},
+		// The two are read one after the other, on a disk that may be written to meanwhile.
+		"the free room is a little less at the second reading":   {on(Volume{8, tera, mine.Free - RoomToSpare + 1}), false},
+		"the free room is a little more at the second reading":   {on(Volume{8, tera, mine.Free + RoomToSpare - 1}), false},
+		"the free room is 100 MB less, and all else differs too": {on(Volume{8, tera, mine.Free - RoomToSpare}), true},
+		"the free room is 100 MB more, and all else differs too": {on(Volume{8, tera, mine.Free + RoomToSpare}), true},
+		"one device, of which two sizes are told":                {on(Volume{7, tera, 5 * giga}), false},
+		"the disk of the system, which has all three":            {nil, false},
+		"nobody can say which":                                   {func(string) (Volume, error) { return Volume{}, errors.New("zz-not-known") }, false},
 		"nobody can say it of the temporary folder": {func(dir string) (Volume, error) {
 			if dir == temp {
 				return Volume{8, tera, 5 * giga}, errors.New("zz-not-known")

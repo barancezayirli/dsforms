@@ -616,7 +616,7 @@ func TestAFullOrganizationUsesUpNoInvite(t *testing.T) { // ORG-AC11, ORG-D17
 		o.then(o.at("/members/invite"), url.Values{"email": {fmt.Sprintf("a%d@people.example", i%2)}, "role": {"member"}}, 200, "You use 2 of 2 users", "The people you have keep their place.")
 	}
 	for i := range aDay {
-		if said := o.a.MayInvite(o.id, o.ada.ID, fmt.Sprintf("a%d@people.example", i)); said != "" {
+		if _, said := o.a.takeInvite(o.id, o.ada.ID, fmt.Sprintf("a%d@people.example", i)); said != "" {
 			t.Fatalf("ORG-AC11 number %d of the day is refused with %q", i+1, said)
 		}
 	}
