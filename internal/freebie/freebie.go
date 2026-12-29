@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/barancezayirli/formward/internal/sender"
 	"github.com/barancezayirli/formward/internal/urlsafe"
@@ -78,13 +79,34 @@ var programs = []string{
 	".appimage", ".application", ".appref-ms", ".appxbundle", ".chm", ".gadget", ".jnlp", ".msixbundle",
 	".mst", ".scf", ".url", ".ws", ".xll",
 	".img", ".iso", ".vhd", ".vhdx",
+	".csh", ".desktop", ".diagcab", ".fish", ".inf", ".ksh", ".library-ms", ".mpkg", ".msu", ".phar",
+	".ps1xml", ".psd1", ".pyw", ".pyz", ".sct", ".settingcontent-ms", ".terminal", ".vb", ".workflow", ".wsc",
 }
 
-// How a program begins: of Windows, of Linux, of a Mac, and a script that says what runs it.
+// How a program begins: of Linux, of a Mac.
 var beginnings = [][]byte{
-	[]byte("MZ\x90\x00"), []byte("MZP\x00"), []byte("\x7fELF"), []byte("#!"),
+	[]byte("\x7fELF"),
 	[]byte("\xfe\xed\xfa\xce"), []byte("\xfe\xed\xfa\xcf"), []byte("\xce\xfa\xed\xfe"), []byte("\xcf\xfa\xed\xfe"),
 	[]byte("\xca\xfe\xba\xbe"),
+}
+
+// ofAProgram says whether a file begins as a program or a script does: one of the above; "#!",
+// which says what runs it, also behind a byte order mark; or "MZ" of Windows with what no text
+// has behind it.
+func ofAProgram(first []byte) bool {
+	if bytes.HasPrefix(bytes.TrimPrefix(first, []byte("\ufeff")), []byte("#!")) {
+		return true
+	}
+	if rest, windows := bytes.CutPrefix(first, []byte("MZ")); windows {
+		for range 2 {
+			r, size := utf8.DecodeRune(rest)
+			if size == 1 && r == utf8.RuneError || size > 0 && unicode.IsControl(r) && !unicode.IsSpace(r) {
+				return true
+			}
+			rest = rest[size:]
+		}
+	}
+	return slices.ContainsFunc(beginnings, func(b []byte) bool { return bytes.HasPrefix(first, b) })
 }
 
 // Program says whether a file is a program or a script, by the name it was sent with, by the name
@@ -93,18 +115,25 @@ func Program(sent string, first []byte) bool {
 	runs := func(name string) bool {
 		return slices.Contains(programs, strings.ToLower(path.Ext(strings.TrimRight(name, " ."))))
 	}
-	return runs(seen(sent)) || runs(Name(sent)) || slices.ContainsFunc(beginnings, func(b []byte) bool {
-		return bytes.HasPrefix(first, b)
-	})
+	return runs(seen(sent)) || runs(Name(sent)) || ofAProgram(first)
 }
 
 // Link says whether this can be given as a link: a full http or https address without a password.
 func Link(typed string) bool {
-	if strings.ContainsFunc(typed, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+	// What nobody sees can have an address read as another one than it is.
+	if strings.ContainsFunc(typed, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) || sender.Unseen(r) }) {
 		return false
 	}
 	u, err := url.Parse(typed)
-	return err == nil && urlsafe.HTTPScheme(typed) && u.Hostname() != "" && u.User == nil
+	if err != nil || !urlsafe.HTTPScheme(typed) || u.Hostname() == "" || u.User != nil {
+		return false
+	}
+	if port := u.Port(); port != "" {
+		if _, err := strconv.ParseUint(port, 10, 16); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 const mega = 1 << 20

@@ -60,7 +60,10 @@ func (r Restoring) Usable(path string) error {
 		if more.Valid {
 			return fmt.Errorf("%w: it has %s", ErrNewer, more.String)
 		}
-		return soundValues(ours)
+		if err := soundValues(ours); err != nil {
+			return err
+		}
+		return soundFreebies(ours)
 	})
 }
 

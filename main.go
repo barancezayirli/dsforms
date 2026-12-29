@@ -130,6 +130,10 @@ func main() {
 
 	cfg := loadConfig()
 	if cfg.Hosted.Dir != "" {
+		// What a program that was killed had put aside beside an organization's database.
+		if _, err := backup.SweepStagedUploads(filepath.Join(cfg.Hosted.Dir, "orgs")); err != nil {
+			log.Printf("startup: %v", err)
+		}
 		serveHosted(cfg)
 		return
 	}

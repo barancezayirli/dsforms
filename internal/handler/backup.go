@@ -36,6 +36,8 @@ type BackupHandler struct {
 	Counts ContentsCounter
 	// Room is how many bytes are free in a folder; nil asks the system.
 	Room func(dir string) (free uint64, err error)
+	// rooms is what the restores that are under way still take.
+	rooms sqlfile.Rooms
 }
 
 // Export streams the database as a downloadable backup file.
@@ -78,12 +80,26 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 		h.tell(w, "error", message)
 		http.Redirect(w, r, h.Root+"/admin/backups", http.StatusFound)
 	}
+	// The upload is staged beside the live database, not in the system temp
+	// directory, which can be small or in memory: this is where there is room for
+	// all of the data, and where a start looks for what a killed restore left.
+	tmp, err := os.CreateTemp(filepath.Dir(h.DBPath), backup.StagedUploadPattern)
+	if err != nil {
+		log.Printf("backup import: create temp file beside %s: %v", h.DBPath, err)
+		back("Could not stage the upload next to the database. Your database is unchanged.")
+		return
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+	defer tmp.Close() // closed below, where its error counts
+
 	// Asked before anything is read.
-	most, short := h.mostCopy(r.ContentLength)
+	release, most, short := h.takeCopy(tmpPath, r.ContentLength)
 	if short > 0 {
 		back(noRoom(short))
 		return
 	}
+	defer release()
 	r.Body = &atMost{ReadCloser: r.Body, left: most}
 
 	file, err := filePart(r, "file")
@@ -100,18 +116,6 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 		back("Failed to read uploaded file.")
 		return
 	}
-
-	// The upload is staged beside the live database, not in the system temp
-	// directory, which can be small or in memory: this is where there is room for
-	// all of the data, and where a start looks for what a killed restore left.
-	tmp, err := os.CreateTemp(filepath.Dir(h.DBPath), backup.StagedUploadPattern)
-	if err != nil {
-		log.Printf("backup import: create temp file beside %s: %v", h.DBPath, err)
-		back("Could not stage the upload next to the database. Your database is unchanged.")
-		return
-	}
-	tmpPath := tmp.Name()
-	defer os.Remove(tmpPath)
 
 	_, err = io.Copy(tmp, file)
 	if err = errors.Join(err, tmp.Close()); err != nil {
@@ -165,28 +169,35 @@ func (h *BackupHandler) Import(w http.ResponseWriter, r *http.Request) {
 // copyTimes is how many times its own size a copy needs free while it is put back.
 const copyTimes = 3
 
-// mostCopy is how much may be read of an upload that says it is length bytes long, or -1 for
-// one that does not say. short is how many bytes are missing on the disk to take it at all.
-// Where the free room can't be read nothing is refused for it: the disk says so itself.
-func (h *BackupHandler) mostCopy(length int64) (most, short int64) {
+// takeCopy takes the room for an upload that is put aside in file and says it is length bytes
+// long, or -1 for one that does not say, which takes all there is. most is how much of it may be
+// read. short is how many bytes are missing on the disk to take it at all. Where the free room
+// can't be read nothing is refused for it: the disk says so itself.
+func (h *BackupHandler) takeCopy(file string, length int64) (release func(), most, short int64) {
+	none := func() {}
 	room := h.Room
 	if room == nil {
 		room = sqlfile.FreeRoom
 	}
-	free, err := room(filepath.Dir(h.DBPath))
-	if err != nil {
-		log.Printf("backup import: how much room there is: %v", err)
-		return math.MaxInt64, 0
+	needs := copyTimes * length
+	if length < 0 {
+		free, err := room(filepath.Dir(file))
+		if err != nil {
+			log.Printf("backup import: how much room there is: %v", err)
+			return none, math.MaxInt64, 0
+		}
+		// One byte at least is asked for, so that a disk with nothing to give is refused.
+		needs = max(h.rooms.Left(free), 1)
 	}
-	has := int64(min(free, math.MaxInt64))
-	most = max(has-sqlfile.RoomToSpare, 0) / copyTimes
+	release, short, err := h.rooms.Take(room, file, needs)
 	switch {
-	case length > most:
-		return 0, copyTimes*length + sqlfile.RoomToSpare - has
-	case length < 0 && has <= sqlfile.RoomToSpare:
-		return 0, sqlfile.RoomToSpare - has + 1
+	case err != nil:
+		log.Printf("backup import: %v", err)
+		return none, math.MaxInt64, 0
+	case short > 0:
+		return none, 0, short
 	}
-	return most, 0
+	return release, needs / copyTimes, 0
 }
 
 // noRoom says that the disk can't take a copy. short is how much is missing, 0 where the upload

@@ -9,11 +9,13 @@ import (
 	"io"
 	"log"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/freebie"
 	"github.com/barancezayirli/formward/internal/sender"
+	"github.com/barancezayirli/formward/internal/sqlfile"
 )
 
 // What a form gives to whoever fills it in, and who got it (T41 of phase 4).
@@ -82,15 +84,14 @@ func (s *Store) SaveFreebie(f Freebie, file io.Reader) error {
 		file = nil
 	}
 	if file != nil {
-		var err error
-		if put, f.Size, err = putAside(file); err != nil {
+		folder, err := s.folder()
+		if err != nil {
+			return fmt.Errorf("save freebie: %w", err)
+		}
+		if put, f.Size, err = putAside(folder, file); err != nil {
 			return fmt.Errorf("read the file of a freebie: %w", err)
 		}
-		defer func() {
-			if err := put.Close(); err != nil {
-				log.Printf("close the file of a freebie that was put aside: %v", err)
-			}
-		}()
+		defer drop(put)
 	}
 	return s.write("save freebie", func(tx *sql.Tx) error {
 		var there bool
@@ -155,17 +156,28 @@ func (s *Store) SaveFreebie(f Freebie, file io.Reader) error {
 	})
 }
 
-// putAside reads a file to its end into one on the disk that has no name any more, so that none
-// stays behind however the program ends. It gives it from its start, and how long it is.
-func putAside(file io.Reader) (put *os.File, size int64, err error) {
-	put, err = os.CreateTemp("", "freebie-*")
+// folder is the folder of the database, "" for one in memory.
+func (s *Store) folder() (string, error) {
+	var file string
+	if err := s.conn().QueryRow("SELECT file FROM pragma_database_list WHERE name = 'main'").Scan(&file); err != nil {
+		return "", fmt.Errorf("where the database is: %w", err)
+	}
+	if file == "" {
+		return "", nil
+	}
+	return filepath.Dir(file), nil
+}
+
+// putAside reads a file to its end into one beside the database, where there is room for what
+// the database takes: the temporary folder can be small or in memory. It gives it from its
+// start, and how long it is. drop takes it away; what a program that was killed left there is
+// swept at the next start (backup.SweepStagedUploads).
+func putAside(folder string, file io.Reader) (put *os.File, size int64, err error) {
+	put, err = os.CreateTemp(folder, sqlfile.UploadPattern)
 	if err != nil {
 		return nil, 0, err
 	}
-	err = os.Remove(put.Name())
-	if err == nil {
-		size, err = io.Copy(put, io.LimitReader(file, freebie.Most+1))
-	}
+	size, err = io.Copy(put, io.LimitReader(file, freebie.Most+1))
 	switch {
 	case err != nil:
 	case size == 0:
@@ -176,9 +188,17 @@ func putAside(file io.Reader) (put *os.File, size int64, err error) {
 		_, err = put.Seek(0, io.SeekStart)
 	}
 	if err != nil {
-		return nil, 0, errors.Join(err, put.Close())
+		drop(put)
+		return nil, 0, err
 	}
 	return put, size, nil
+}
+
+// drop closes and removes a file that was put aside.
+func drop(put *os.File) {
+	if err := errors.Join(put.Close(), os.Remove(put.Name())); err != nil {
+		log.Printf("a file of a freebie that was put aside: %v", err)
+	}
 }
 
 // RemoveFreebie has a form give nothing. Who got it stays. Returns ErrNotFound if it gives nothing.
@@ -201,7 +221,9 @@ func (s *Store) FreebieFile(f Freebie, into io.Writer) error {
 
 func copyFile(q dbconn.ExecQuerier, f Freebie, into io.Writer) error {
 	var number string
-	err := q.QueryRow("SELECT file FROM freebies WHERE id = ? AND link = ''", f.ID).Scan(&number)
+	// With the name and the size that whoever asks goes by: one that was replaced since they
+	// were read is not given under them.
+	err := q.QueryRow("SELECT file FROM freebies WHERE id = ? AND link = '' AND name = ? AND size = ?", f.ID, f.Name, f.Size).Scan(&number)
 	var written int64
 	for n := 1; err == nil && written < f.Size; n++ {
 		var piece []byte
@@ -247,6 +269,39 @@ func (s *Store) GiftOf(submission string) (Gift, error) {
 		return Gift{}, fmt.Errorf("the gift of a message: %w", err)
 	}
 	return g, nil
+}
+
+// soundFreebies refuses a database, attached to ours as theirs, with a freebie that this version
+// could not have saved: a file that is not whole or is too large, or a link that can't be given.
+// What a file is called is not asked: what counts as a program grows, and is judged when a file
+// is given out. No file is held in memory for it: SQLite tells a blob's length without it.
+func soundFreebies(ours *sql.DB) error {
+	var wrong bool
+	err := ours.QueryRow(`SELECT EXISTS (SELECT 1 FROM theirs.freebie_files WHERE typeof(bytes) <> 'blob' OR length(bytes) > ?)
+		OR EXISTS (SELECT 1 FROM theirs.freebies f LEFT JOIN
+				(SELECT freebie_id, file, count(*) AS rows, count(DISTINCT piece) AS numbers, min(piece) AS first,
+					max(piece) AS last, sum(length(bytes)) AS total FROM theirs.freebie_files GROUP BY freebie_id, file) p
+				ON p.freebie_id = f.id AND p.file = f.file
+			WHERE coalesce(f.link, '') = '' AND (typeof(f.size) <> 'integer' OR f.size NOT BETWEEN 1 AND ?
+				OR p.total IS NOT f.size OR p.first <> 1 OR p.last <> p.rows OR p.numbers <> p.rows))`,
+		filePiece, freebie.Most).Scan(&wrong)
+	if err != nil {
+		return fmt.Errorf("the files of its freebies: %w", err)
+	}
+	if wrong {
+		return fmt.Errorf("%w: in the file of a freebie", sqlfile.ErrWrongValue)
+	}
+	err = dbconn.Each(ours, func(row dbconn.RowScanner) (link string, err error) { return link, row.Scan(&link) },
+		func(link string) error {
+			if !freebie.Link(link) {
+				return fmt.Errorf("%w: in the link of a freebie", sqlfile.ErrWrongValue)
+			}
+			return nil
+		}, "SELECT link FROM theirs.freebies WHERE link <> ''")
+	if err != nil {
+		return fmt.Errorf("the links of its freebies: %w", err)
+	}
+	return nil
 }
 
 // WithoutFreebie is an Allowance of a plan that has no freebie: what is let in by it gets none.
