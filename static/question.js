@@ -13,6 +13,12 @@
   // What counts as nothing where something is needed: the program's own list
   // (IsBlank in internal/sender).
   var BLANK = /^[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]*$/;
+  function withoutBlankEnds(text) {
+    var from = 0, to = text.length;
+    while (from < to && BLANK.test(text.charAt(from))) from++;
+    while (to > from && BLANK.test(text.charAt(to - 1))) to--;
+    return text.slice(from, to);
+  }
   // The characters that change the direction of what comes after them.
   var TURNS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 

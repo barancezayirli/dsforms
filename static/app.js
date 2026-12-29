@@ -212,3 +212,21 @@
     if (/[0-9]/.test(v) || /[^A-Za-z0-9]/.test(v)) score++;
     return Math.min(score, 4);
   }
+
+  /* — an address that is not named as the address ————————————————————————
+     Each row of the fields has the words, hidden. They show where its kind is Email and no row
+     has the name that data-not-theirs gives, as the server draws them. */
+  document.addEventListener('input', function (e) {
+    var form = closest(e.target, 'form');
+    var notes = form ? $$('[data-not-theirs]', form) : [];
+    if (!notes.length) return;
+    var named = $$('.line-name input', form).some(function (box) {
+      return withoutBlankEnds(box.value).toLowerCase() === notes[0].getAttribute('data-not-theirs');
+    });
+    notes.forEach(function (note) {
+      var kind = $('select', note.parentNode);
+      note.hidden = named || kind.value !== 'email';
+      if (note.hidden) kind.removeAttribute('aria-describedby');
+      else kind.setAttribute('aria-describedby', note.id);
+    });
+  });

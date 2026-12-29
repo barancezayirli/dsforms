@@ -188,7 +188,7 @@
 .field [aria-invalid="true"] { border: 2px solid var(--ink); }
 .field-hint { display: block; font-size: 13px; color: var(--quiet); margin-top: 6px; line-height: 1.5; }
 .field-error { display: flex; align-items: flex-start; gap: 6px; font-size: 13.5px; font-weight: 600; margin-top: 6px; }
-.field-error[hidden] { display: none; }
+.field-error[hidden], .field-hint[hidden] { display: none; }
 .field-tick { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; font-size: 13px; position: relative; }
 .field-tick input, .field-choice-opt input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
 .field-tick[hidden] { display: none; }
@@ -242,6 +242,7 @@
 .lines-sorted .line-name { flex: 1.4 1 90px; min-width: 0; }
 .lines-sorted .line-kind { flex: 1 1 112px; min-width: 112px; }
 .lines-sorted .line > .end { min-height: 40px; }
+.lines-sorted .line > .field-hint { flex-basis: 100%; margin: -4px 0 0; }
 .line-moving { background: var(--wash-2); }
 .lines-chosen { display: flex; flex-direction: column; gap: 8px; }
 .card:has(input[name="accept"][value="any"]:checked) .lines-chosen { display: none; }

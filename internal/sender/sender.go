@@ -184,9 +184,12 @@ func Label(data map[string]string) string {
 	return Cut(Name(data), nameShown)
 }
 
-// Email is what was filled in as "email", or "".
+// AddressName is what a field is called, in any capitals, that holds the sender's address.
+const AddressName = "email"
+
+// Email is what was filled in as AddressName, or "".
 func Email(data map[string]string) string {
-	if k, ok := filledIn(data, "email"); ok {
+	if k, ok := filledIn(data, AddressName); ok {
 		return data[k]
 	}
 	return ""
@@ -213,7 +216,7 @@ func EmailUnder(data map[string]string) string {
 // read as a second recipient, a subject or a body.
 func ReplyTo(data map[string]string) string {
 	for _, k := range slices.Sorted(maps.Keys(data)) {
-		if !isKind(k, "email") {
+		if !isKind(k, AddressName) {
 			continue
 		}
 		if a, err := mail.ParseAddress(data[k]); err == nil {
@@ -250,7 +253,7 @@ func Preview(data map[string]string) string {
 		return Cut(text, previewShown)
 	}
 	name, named := filledIn(data, senderKinds...)
-	email, mailed := filledIn(data, "email")
+	email, mailed := filledIn(data, AddressName)
 	var parts []string
 	for _, f := range fields {
 		if named && f.Key == name || mailed && f.Key == email || Blank(f.Value) {
@@ -278,8 +281,11 @@ func NameTyped(data map[string]string) string {
 // EmailField is the field that holds the sender's address, when one was filled
 // in.
 func EmailField(data map[string]string) (key string, ok bool) {
-	return filledIn(data, "email")
+	return filledIn(data, AddressName)
 }
+
+// NamedAddress says whether a field of this name would be taken for the sender's address.
+func NamedAddress(name string) bool { return isKind(TrimBlank(name), AddressName) }
 
 // Excerpt is the start of a text as it was written, line breaks and all, and
 // whether something was left off. It ends at a whole word; a word longer than a
