@@ -42,12 +42,15 @@ var inTheirPlace = map[string]string{
 
 // namesNoWay are those that name a limit and say nothing of how to get more, each with why.
 var namesNoWay = map[string]string{
+	"templates/waitlist_detail.html":                      "of people who left the waitlist, whom no plan brings back, and no limit",
+	"internal/handler/leave.go Words":                     "to somebody who left a waitlist, and no limit",
 	"templates/plan_billing.html":                         "which card pays for a plan, and no limit",
 	"internal/handler/limits_mail.go later":               "the question before an email goes out, which can hold no link: the page of one that waits has the box",
 	"internal/handler/limits_mail.go unsureWhoGetsIt":     "the same question, where the number can't be read",
 	"internal/hosted/invites.go joined":                   "to somebody who isn't in the organization, and learns of none who owns it: they are sent to who invited them",
 	"internal/plan/plan.go Error":                         "for whoever wrote the code: a page says it in the box",
 	"internal/config/hosted.go loadHosted":                "to whoever starts the service",
+	"internal/steps/told.go leftOut":                      "what became of the step of one message then, whatever the plan is now: for an email the settings of its form have the box (\"the settings of a form\" of limitPlaces), and a step that comes later brings its own",
 	"internal/takeout/takeout.go about":                   "in the file that is taken along, which is read without the service",
 	"internal/store/schema.go schema":                     "a note in the source of the database",
 	"internal/hosted/turn.go owedEmail":                   "to whoever runs the service, of a note that Stripe does not take",

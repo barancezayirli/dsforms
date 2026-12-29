@@ -271,10 +271,12 @@ test('T15-AC1, T32: GitHub holds every package to its minimum by what all parts 
   const [here, there] = [folders(parts, 'counts'), folders(slow, 'counts-slow')];
   expect([here.length, there.length]).toEqual([39, 25]);
   const judge = job.steps.filter((s) => s.run);
-  // One of the two runs. Without the long tests the numbers are only shown, with no word on whether they are enough.
+  // One of the two runs, whatever became of the long tests: a part that GitHub stops at its limit of time is cancelled, which
+  // is no failure here, and with neither step this job would be green. Where they were left out, and nowhere else, the
+  // numbers are only shown, with no word on whether they are enough.
   expect(judge.map((s) => ({ when: s.if, lines: linesOf(s.run!) }))).toEqual([
     {
-      when: `needs.${long}.result == 'success'`,
+      when: `needs.${long}.result != 'skipped'`,
       lines: [`go tool covdata percent -i="${[...here, ...there].join(',')}" > "$RUNNER_TEMP/percent.txt"`, 'scripts/cover.sh "$RUNNER_TEMP/percent.txt"'],
     },
     {
