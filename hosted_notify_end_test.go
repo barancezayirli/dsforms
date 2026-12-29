@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/barancezayirli/formward/internal/dbfail"
 	"github.com/barancezayirli/formward/internal/postbox"
 	"github.com/barancezayirli/formward/internal/service"
 	"github.com/barancezayirli/formward/internal/store"
@@ -353,6 +355,96 @@ func TestAnAddressThatSaysYesAgain(t *testing.T) { // ACT-R22
 	w.ends(old)
 	w.gets("after the second no", "quotes", 0)
 	w.saysOfNo("after the second no", w.as(w.ada, w.acme), "quotes", true)
+}
+
+// TestTheListSaysWhichAddressSaidNo, in the words of the step's page and with the look of a step that
+// fails, for as long as that page says so. Another step, and the list of another organization that writes
+// to the same address, stay as they are.
+func TestTheListSaysWhichAddressSaidNo(t *testing.T) { // ACT-R22, ACT-AC1, ACT-AC47, Q2 of the QA round
+	t.Parallel()
+	w := newWritesTo(t)
+	ada, ben := w.as(w.ada, w.acme), w.as(w.ben, w.box)
+	w.agreed(ada, stranger, "one")
+	w.saves(ada, w.form(w.acme, "two"), inCapital)
+	const other = "ops@else.example"
+	w.in(w.acme, func(s *store.Store) { ofSteps(t, s, "one", "email "+other) })
+	w.saves(ben, w.form(w.box, "theirs"), stranger)
+	w.saysYes(w.link(stranger, w.to(stranger)))
+	w.message("one", "zz-first.")
+	link := w.newest(stranger)
+
+	stand := func(when string, v *visitor, form, address string, no bool) {
+		t.Helper()
+		page := v.theList(form)
+		row, says := v.stepAt(page, 1), address
+		if no {
+			says = address + " said no to these emails"
+		}
+		if got := strings.TrimSuffix(row.says, "."); !strings.EqualFold(got, says) || slices.Contains(row.tags, looksFailing) != no || !row.on {
+			t.Errorf("Q2 %s the list of %q says %q with the tags %q (on: %v), want %q (failing: %v)", when, form, row.says, row.tags, row.on, says, no)
+		}
+		if form != "one" {
+			return
+		}
+		if row := v.stepAt(page, 2); row.says != other || slices.Contains(row.tags, looksFailing) {
+			t.Errorf("Q2 %s the next step says %q with the tags %q, want %q as it was", when, row.says, row.tags, other)
+		}
+	}
+	all := func(when string, no bool) {
+		t.Helper()
+		stand(when, ada, "one", stranger, no)
+		stand(when, ada, "two", inCapital, no)
+		stand(when, ben, "theirs", stranger, false)
+	}
+	all("before the no", false)
+	w.ends(link)
+	all("after the no", true)
+
+	w.renames("notice_addresses", "away")
+	stand("while how it stands can't be read", ada, "one", stranger, false)
+	w.renames("away", "notice_addresses")
+
+	w.asksAgain(ada, "one", sendLink)
+	w.saysOfNo("while a link is out", ada, "one", false)
+	all("while a link is out", false)
+	w.saysYes(w.link(stranger, w.to(stranger)))
+	all("after the new yes", false)
+}
+
+// TestTheListAsksOnceForAllItsAddresses: how they stand is one question of the database, however many
+// steps send an email.
+func TestTheListAsksOnceForAllItsAddresses(t *testing.T) { // ORG-AC29, ACT-R22, Q2 of the QA round
+	t.Parallel()
+	w := newWritesTo(t)
+	ada := w.as(w.ada, w.acme)
+	for form, many := range map[string]int{"few": 1, "many": 9} {
+		w.form(w.acme, form)
+		w.in(w.acme, func(s *store.Store) {
+			for n := range many {
+				ofSteps(t, s, form, fmt.Sprintf("email sales%d@lind.example", n))
+			}
+		})
+	}
+	must(t, ada.theList("few"), http.StatusOK)
+	asks := map[string]map[string]int{"the main database": {}, "that of the organization": {}}
+	count := func(which string, db *sql.DB) {
+		q := dbfail.Watch(t, db)
+		q.OfTheRequestAlone()
+		for form, many := range map[string]int{"few": 1, "many": 9} {
+			asks[which][form] = q.During(nil, func() {
+				if n := len(listOf(must(t, ada.theList(form), http.StatusOK))); n != many {
+					t.Errorf("the list of %s has %d steps, want %d", form, n, many)
+				}
+			})
+		}
+	}
+	count("the main database", w.main.DB())
+	w.in(w.acme, func(s *store.Store) { count("that of the organization", s.DB()) })
+	for which, of := range asks {
+		if of["few"] == 0 || of["few"] != of["many"] {
+			t.Errorf("ORG-AC29 %s is asked %d times for a list with one address, and %d times with nine; want the same", which, of["few"], of["many"])
+		}
+	}
 }
 
 // TestANoStaysWhenTheFormIsGone or writes to somebody else by now: a form that gets the address

@@ -2,9 +2,10 @@
 // every-page.spec.ts does it to the pages of an install, and every-service-page.spec.ts to those of the hosted service.
 import type { Page } from '@playwright/test';
 import { inFront, tooPale } from './drawn.ts';
-import { brokenWords, cutInHeight, expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, headApart, narrow, phone, pushedSideways, stickOut, tablet, wide } from './expect.ts';
+import { brokenWords, cutInHeight, cutInside, expectAccessible, expectFitForAFinger, expectNoSidewaysScroll, headApart, narrow, phone, pushedSideways, stickOut, tablet, wide } from './expect.ts';
 import { byKeyboard, notInOrderOfThePage } from './keyboard.ts';
 import type { State } from './pages.ts';
+import { typed } from './ready.ts';
 import { themeOf } from './read.ts';
 import { notSaid, unknownFields } from './said.ts';
 
@@ -73,6 +74,8 @@ export async function look(page: Page, state: Pick<State, 'widths' | 'frame' | '
     note('ORG-AC33, the focus goes another way than the page', await notInOrderOfThePage(page.locator(part), state.except));
     note('GRD-AC31, cut or scrolled by itself', await pushedSideways(page.locator(part)));
     note('ORG-AC33, cut in its height', await cutInHeight(page.locator(part)));
+    // A visitor's box is drawn for a message, and all others for a letter.
+    note('ACT-AC27, ACT-AC32, scrolls inside itself', await cutInside(page.locator(part), state.look ? typed.Message : undefined));
     if (width <= phone.width) {
       note('GRD-AC31, words out of their place', await stickOut(page.locator(part)));
       note('GRD-AC32, a word broken inside', await brokenWords(page.locator(part)));

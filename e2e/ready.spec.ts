@@ -1,5 +1,7 @@
 import type { Frame, Page } from '@playwright/test';
-import { drawn, fillIn, isMissing, kept, labelled, press, readyForm, setUp, stillTyped, thanked, typed, typedAs } from './support/ready.ts';
+import { phone, wide } from './support/expect.ts';
+import { showsName, type Row } from './support/made.ts';
+import { drawn, drawnFields, fillIn, isMissing, kept, labelled, press, readyForm, setUp, stillTyped, thanked, typed, typedAs } from './support/ready.ts';
 import { signIn } from './support/signin.ts';
 import { openSite, type Site, type SitePage } from './support/site.ts';
 import { expect, inOwnApp as itsOwn, test as base } from './support/test.ts';
@@ -503,6 +505,49 @@ test.describe('ACT-AC27: the preview in the settings', () => {
     expect(kept(ownApp, id)).toEqual([typedAs]);
   });
 
+  /** A form of so many fields, the last of them for a long text. */
+  const fieldsOf = (n: number): Row[] => Array.from({ length: n }, (_, i): Row => [`field ${i + 1}`, i + 1 === n ? 'long' : 'text', false]);
+  const preview = (page: Page) => page.frameLocator('iframe[title=Preview]');
+
+  for (const named of [false, true]) {
+    test(`S1: it shows the whole form, ${named ? 'with our name' : 'without our name'}, of 1 to 20 fields, at every width and once it is sent`, async ({ page }) => {
+      await signIn(page);
+      await showsName(page, named);
+      for (const n of [1, 4, 20]) {
+        const id = await readyForm(page, drawn, n === 4 ? drawnFields : fieldsOf(n));
+        await page.setViewportSize(wide);
+        await page.goto(`/admin/forms/${id}/ready`);
+        await expect(preview(page).getByText('Made with Formward')).toHaveCount(named ? 1 : 0);
+        await fits(page, `${n} fields at ${wide.width}`);
+        await page.setViewportSize(phone);
+        await fits(page, `${n} fields at ${phone.width}`);
+      }
+      await labelled(preview(page), 'Field 1 (optional)').fill('Hello');
+      await press(preview(page)).click();
+      await thanked(preview(page));
+      await fits(page, 'once it is sent');
+    });
+  }
+
+  test.describe('without scripts', () => {
+    test.use({ javaScriptEnabled: false });
+    test('S1: it is high enough for the form of the pictures with our name, and a longer one can be scrolled to its end', async ({ page }) => {
+      await signIn(page);
+      await showsName(page, true);
+      const usual = await readyForm(page);
+      const long = await readyForm(page, drawn, fieldsOf(20));
+      for (const size of [wide, phone]) {
+        await page.setViewportSize(size);
+        await page.goto(`/admin/forms/${usual}/ready`);
+        await expect(preview(page).getByText('Made with Formward')).toBeVisible();
+        expect(await fit(page), `at ${size.width}`).toMatchObject({ over: 0, aside: 0 });
+        await page.goto(`/admin/forms/${long}/ready`);
+        await press(preview(page)).scrollIntoViewIfNeeded();
+        await expect(press(preview(page)), `at ${size.width}`).toBeInViewport({ ratio: 1 });
+      }
+    });
+  });
+
   test('it changes with the device where it is as the visitor has it', async ({ page }) => {
     await signIn(page);
     const id = await readyForm(page);
@@ -529,6 +574,19 @@ test.describe('ACT-AC27, form.embed.copied: "Copy the code"', () => {
     await page.goto(site.url);
     await frameOf(page, id);
     await expect(formIn(page).getByRole('heading', { name: 'Ask for a quote' })).toBeVisible();
+  });
+
+  test('S8: the button stands beside the code where there is room, and under it on a phone', async ({ page }) => {
+    await signIn(page);
+    const id = await readyForm(page);
+    await page.goto(`/admin/forms/${id}/ready`);
+    for (const [size, beside] of [[wide, true], [phone, false]] as const) {
+      await page.setViewportSize(size);
+      const [code, press] = [(await page.locator('#embed-line').boundingBox())!, (await page.getByRole('button', { name: 'Copy the code', exact: true }).boundingBox())!];
+      const where = `at ${size.width} the code is at ${JSON.stringify(code)} and the button at ${JSON.stringify(press)}`;
+      if (beside) expect([press.x >= code.x + code.width, press.y < code.y + code.height], where).toEqual([true, true]);
+      else expect(press.y >= code.y + code.height, where).toBe(true);
+    }
   });
 
   test('on plain http, where a browser lets no page copy, it is selected and says what to press', async ({ page, ownApp }) => {

@@ -22,6 +22,8 @@ const (
 	joinsHint   = "The person gets a position, and that list's confirmation email."
 	listIsGone  = "This waitlist is gone. Choose another"
 	theWaitlist = "Waitlist" // the label of the field
+	// looksFailing is the tag in the list of a step that does not work (form.actions.failing).
+	looksFailing = "failing"
 )
 
 var noListYet = regexp.MustCompile(`(?i)\bno waitlists? yet\b`)
@@ -224,6 +226,45 @@ func TestAStepSaysThatItsWaitlistIsGone(t *testing.T) { // ACT-R11, ACT-AC3, def
 	}
 	if page.buttonOf("Remove") == nil {
 		t.Error("ACT-R3 a step whose waitlist is gone can't be removed on its page")
+	}
+}
+
+// TestAStepWhoseWaitlistIsGoneLooksLikeOneThatFails in the list, on or beside others, until another is
+// chosen. What can't be read is not said to be gone.
+func TestAStepWhoseWaitlistIsGoneLooksLikeOneThatFails(t *testing.T) { // ACT-R11, ACT-AC1, S9 of the QA round
+	t.Parallel()
+	r, s := testRouter(t)
+	v := admin(t, r)
+	aForm(t, s, "f1", "Quote request")
+	aWaitlist(t, s, "w1", "Workshop places", 3)
+	aWaitlist(t, s, "w2", "Spring open day", 3)
+	ofSteps(t, s, "f1", "waitlist w1", "waitlist w2")
+	stand := func(when, first string, fails bool) {
+		t.Helper()
+		page := v.theList("f1")
+		for n, want := range []struct {
+			says  string
+			fails bool
+		}{{first, fails}, {"Spring open day", false}} {
+			if row := v.stepAt(page, n+1); row.says != want.says || slices.Contains(row.tags, looksFailing) != want.fails {
+				t.Errorf("S9 %s step %d says %q with the tags %q, want %q (failing: %v)", when, n+1, row.says, row.tags, want.says, want.fails)
+			}
+		}
+	}
+	stand("with both there", "Workshop places", false)
+	if err := s.DeleteWaitlist("w1"); err != nil {
+		t.Fatal(err)
+	}
+	stand("with one gone", "This waitlist is gone", true)
+	v.lands(v.press(v.opensStep("f1", 1), saveAction, typing{theWaitlist: "w2"}))
+	stand("with another chosen", "Spring open day", false)
+	if _, err := s.DB().Exec("ALTER TABLE waitlists RENAME TO away"); err != nil {
+		t.Fatal(err)
+	}
+	for n, row := range listOf(v.theList("f1")) {
+		if strings.Contains(row.says, "gone") || slices.Contains(row.tags, looksFailing) {
+			t.Errorf("S9 the waitlists can't be read, and step %d says %q with the tags %q", n+1, row.says, row.tags)
+		}
 	}
 }
 
