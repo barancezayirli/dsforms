@@ -147,6 +147,7 @@ type Runner struct {
 	busy     map[string]bool // by message: true is that it was asked for again
 	arriving map[string]bool // by message: it is being let in (Arriving)
 	running  map[string]chan struct{}
+	looks    map[string]func() // by message: the look to come is counted, and this says it ended
 }
 
 // Noted is told what came of one run, and whether it is given up with that.
@@ -373,27 +374,57 @@ func (r *Runner) begin(id string, runs []store.Run, by from, noted Noted, wait *
 	})
 }
 
+// hold counts the look to come at a message that was asked for again, so that a stop waits for
+// it. Once a stop has begun there is none. r.mu is held.
+func (r *Runner) hold(id string) {
+	if !r.busy[id] || r.looks[id] != nil {
+		return
+	}
+	done, ok := r.Work.Round("")
+	if !ok {
+		return
+	}
+	if r.looks == nil {
+		r.looks = map[string]func(){}
+	}
+	r.looks[id] = done
+}
+
 // follow does a message until nobody asked for it again.
 func (r *Runner) follow(id string, j job, noted Noted) {
 	for {
 		r.chain(j, noted)
 		r.mu.Lock()
-		again := r.busy[id]
-		if again && !r.ended() {
+		r.hold(id)
+		looked := r.looks[id]
+		delete(r.looks, id)
+		again := looked != nil && !r.ended()
+		if again {
 			r.busy[id] = false
 		} else {
 			delete(r.busy, id)
-			again = false
 		}
 		r.mu.Unlock()
 		if !again {
+			if looked != nil {
+				looked()
+			}
 			return
 		}
 		runs, err := r.waiting(id)
 		if err != nil {
 			log.Printf("steps of submission %s: %v", id, err)
 		}
+		// Nothing new starts once a stop has begun: the next start does what waits.
+		if r.Work.Stopped() {
+			r.mu.Lock()
+			delete(r.busy, id)
+			r.mu.Unlock()
+			looked()
+			return
+		}
 		j = r.counted(runs)
+		looked() // after the steps are counted, so that there is no moment without either
 	}
 }
 
@@ -418,6 +449,12 @@ func (r *Runner) chain(j job, noted Noted) {
 		all.Go(func() {
 			defer close(over)
 			defer j.done[i]()
+			// Before the step counts no more, so that a stop finds the one or the other.
+			defer func() {
+				r.mu.Lock()
+				defer r.mu.Unlock()
+				r.hold(run.SubmissionID)
+			}()
 			if run.Kind == store.StepEmail {
 				defer emails.Done()
 				r.inTurn(j.after)
