@@ -171,6 +171,32 @@ func TestARestoreCountsWhatAnotherStillTakes(t *testing.T) { // ACT-AC39, F3, de
 	})
 }
 
+// TestACopyIsNotMadeInTheRoomThatARestoreTakes: the temporary folder and the data are on one disk here, as on most
+// computers, and the restore was there first.
+func TestACopyIsNotMadeInTheRoomThatARestoreTakes(t *testing.T) { // ACT-AC39, P4-end P17
+	t.Parallel()
+	d := aDiskFor(t, 1)
+	d.size = sqlfile.RoomToSpare + copyTimes*int64(len(d.copied)) + 1 // enough for the restore, or for a copy
+	cookie := loginCookie(t, d.s)
+	copies := func() *httptest.ResponseRecorder {
+		return sendAs(t, cookie, d.r, "GET", "/admin/backups/export", nil, "")
+	}
+	ends := d.begins()
+	w := copies()
+	if w.Code != http.StatusFound {
+		t.Fatalf("ACT-AC39 beside a restore that takes the room a copy is made: %d", w.Code)
+	}
+	if kind, said := flashFrom(t, w); kind != "error" || !strings.HasPrefix(said, "There is not enough room in the temporary folder for a copy") {
+		t.Errorf("ACT-AC39 beside a restore that takes the room the page says, as %s, %q", kind, said)
+	}
+	if said := ends(nil, io.ErrUnexpectedEOF); !strings.HasPrefix(said, "error ") {
+		t.Fatalf("a restore that breaks off is told %q", said)
+	}
+	if w := copies(); w.Code != http.StatusOK {
+		t.Errorf("ACT-AC39 with the restore over a copy is still not made: %d", w.Code)
+	}
+}
+
 // noRoomLeft is a store whose disk is full once a copy is written into it. says is how that is said.
 type noRoomLeft struct {
 	*store.Store

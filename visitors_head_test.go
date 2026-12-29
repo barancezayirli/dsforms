@@ -193,6 +193,30 @@ func TestAskingAboutAFileTakesNoPlaceOfADownload(t *testing.T) { // ACT-AC33
 	}
 }
 
+// TestAskingAboutAFileReadsNoMoreOfALargeOne: whoever asks takes no place of a download, so it may cost no more than a
+// page does.
+func TestAskingAboutAFileReadsNoMoreOfALargeOne(t *testing.T) { // ACT-AC33, P4-end P7
+	t.Parallel()
+	asked := func(size int) (about, opened int) {
+		r, s := testRouter(t)
+		aForm(t, s, "f1", "Contact")
+		givesFile(t, s, "f1", "list.pdf", someBytes(size))
+		v, path, _ := isGiven(t, r, 1, "f1", elif)
+		q := watchQueries(t, s)
+		about = q.During(nil, func() {
+			if a := v.send(asBrowser(http.MethodHead, path+"/file")); a.status != http.StatusOK || a.header.Get("Content-Length") != fmt.Sprint(size) {
+				t.Errorf("ACT-AC33 a file of %d bytes, asked about: %d, %q bytes", size, a.status, a.header.Get("Content-Length"))
+			}
+		})
+		return about, q.During(nil, func() { must(t, v.get(path+"/file"), http.StatusOK) })
+	}
+	small, _ := asked(100)
+	large, opened := asked(3 << 20)
+	if large != small || opened <= large {
+		t.Errorf("ACT-AC33 asked about, a file of 3 MB asks the database %d questions, a small one %d, and a download of it %d; want as many as the small one, and more for the download", large, small, opened)
+	}
+}
+
 // TestAskingAboutAPageCountsAsLookingAtIt, or who tries addresses would try them so.
 func TestAskingAboutAPageCountsAsLookingAtIt(t *testing.T) { // ACT-AC28, E12
 	t.Parallel()
