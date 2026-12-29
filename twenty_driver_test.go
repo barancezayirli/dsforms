@@ -50,8 +50,9 @@ const (
 type crm struct {
 	*twentytest.Twenty
 	*followed
-	t     *testing.T
-	wrote int // how many visitors have written
+	t       *testing.T
+	address string // where it is reached
+	wrote   int    // how many visitors have written
 }
 
 // newCRM is one in which nobody looks for runs that wait: each is tried once, as its message comes.
@@ -67,7 +68,7 @@ func startCRM(t *testing.T, tw *twentytest.Twenty, starts func(*testing.T, serve
 	if value(t, s.DB(), "SELECT count(*) FROM forms") == "0" {
 		aForm(t, s, "f1", "Quote request")
 	}
-	return &crm{Twenty: tw, t: t, followed: &followed{t: t, s: s, r: r, v: admin(t, r)}}
+	return &crm{Twenty: tw, t: t, address: twentytest.Address, followed: &followed{t: t, s: s, r: r, v: admin(t, r)}}
 }
 
 // aKeyThatHolds is a key as Twenty makes them, which says until when it holds: three parts, of
@@ -107,8 +108,8 @@ func (c *crm) types(page answer, address, key string) answer {
 // connects connects this Twenty with a key, and fails unless it is connected after it.
 func (c *crm) connects(key string) answer {
 	c.t.Helper()
-	a := c.types(c.page(), twentytest.Address, key)
-	c.is("", "connected with the right key", twentytest.Address+" "+key)
+	a := c.types(c.page(), c.address, key)
+	c.is("", "connected with the right key", c.address+" "+key)
 	return a
 }
 
@@ -133,12 +134,12 @@ func (c *crm) is(item, where, want string) {
 
 func (c *crm) holds(item, where, key string) {
 	c.t.Helper()
-	c.is(item, where, twentytest.Address+" "+key)
+	c.is(item, where, c.address+" "+key)
 }
 
 func (c *crm) isLost(item, where, key string) {
 	c.t.Helper()
-	c.is(item, where, twentytest.Address+" "+key+" lost")
+	c.is(item, where, c.address+" "+key+" lost")
 }
 
 // disconnects presses Disconnect, and yes on the page that asks.
@@ -384,6 +385,21 @@ func (c *crm) isTried(id string) {
 		left := value(c.t, c.s.DB(), "SELECT count(*) FROM runs WHERE submission_id = ? AND state = 'waits' AND (tries = 0 OR claimed_until <> '')", id)
 		return left + " not yet", left == "0"
 	})
+}
+
+// inTime has the time go by until something holds, and fails when it does not within that time. It
+// is for a clock that stands alone.
+func (c *crm) inTime(within time.Duration, what string, holds func() (last string, ok bool)) {
+	c.t.Helper()
+	for from := time.Now(); ; time.Sleep(time.Second) {
+		last, ok := holds()
+		if ok {
+			return
+		}
+		if time.Since(from) > within {
+			c.t.Fatalf("%s did not come within %v: %s", what, within, last)
+		}
+	}
 }
 
 // line is what the page of a message says of its step to Twenty.

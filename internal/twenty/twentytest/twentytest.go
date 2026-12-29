@@ -201,6 +201,23 @@ func (tw *Twenty) AddField(f Field) {
 	tw.locked(func() { tw.fields = append(tw.fields, f) })
 }
 
+// RemoveField is somebody removing a field of people for good, and SwitchField somebody switching
+// one off or on again.
+func (tw *Twenty) RemoveField(name string) {
+	tw.locked(func() { tw.fields = slices.DeleteFunc(tw.fields, func(f Field) bool { return f.Name == name }) })
+}
+
+func (tw *Twenty) SwitchField(name string, on bool) {
+	tw.t.Helper()
+	tw.locked(func() {
+		i := slices.IndexFunc(tw.fields, func(f Field) bool { return f.Name == name })
+		if i < 0 {
+			tw.t.Fatalf("twentytest: people have no field %q", name)
+		}
+		tw.fields[i].Off = !on
+	})
+}
+
 // Refuse has Twenty refuse one phone number, as it does those that no country gives out.
 func (tw *Twenty) Refuse(phone string) { tw.locked(func() { tw.refused[phone] = true }) }
 
