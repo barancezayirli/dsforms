@@ -48,7 +48,7 @@ func compose(sentBy, to, subject string, l letter.Letter, date time.Time) ([]byt
 		{"Content-Type", mime.FormatMediaType("multipart/alternative", map[string]string{"boundary": versions.Boundary()})},
 	}
 	// The button of a mail program to leave a list (RFC 8058 §3.1), which needs https.
-	if oneClickable(l.Leave) {
+	if !l.Ends && oneClickable(l.Leave) {
 		head = append(head, [2]string{"List-Unsubscribe", "<" + l.Leave + ">"}, [2]string{"List-Unsubscribe-Post", "List-Unsubscribe=One-Click"})
 	}
 	for _, header := range head {
