@@ -115,6 +115,15 @@ var after = [store.RunTries - 1]time.Duration{time.Minute, 10 * time.Minute, tim
 // one at least and fewer than store.RunTries.
 func After(failed int) time.Duration { return after[failed-1] }
 
+// Slow says whether a step of a kind asks another program over many calls, which can take
+// long. On the service such runs have places of their own, so that no email and no notice waits
+// for one.
+func Slow(k store.StepKind) bool { return k == store.StepTwenty }
+
+// Waiter is a Doer whose runs can wait for a turn of its own. Hurried is it as one that waits
+// for none, and has the run put back.
+type Waiter interface{ Hurried() Doer }
+
 // Runner does the runs of one data file.
 type Runner struct {
 	Do   map[string]Doer // by store.StepKind
@@ -141,8 +150,8 @@ type Runner struct {
 	// Ran is told after each try, while that still counts as under way. A stop that ends the
 	// steps tells nobody. nil is nobody.
 	Ran func()
-	// Only is the one kind that is done, the rest left to others. "" is every kind.
-	Only store.StepKind
+	// Takes says which kinds are done here, the rest left to others. nil is every kind.
+	Takes func(store.StepKind) bool
 	// Trouble is told what fails in the data, and nil has the log say it.
 	Trouble func(err error)
 
@@ -151,6 +160,16 @@ type Runner struct {
 	arriving map[string]bool // by message: it is being let in (Arriving)
 	running  map[string]chan struct{}
 	looks    map[string]func() // by message: the look to come is counted, and this says it ended
+}
+
+// Hurry has no run of r wait for a turn of its own, for whoever holds what others wait for. It
+// is called before the first run.
+func (r *Runner) Hurry() {
+	for kind, does := range r.Do {
+		if one, can := does.(Waiter); can {
+			r.Do[kind] = one.Hurried()
+		}
+	}
 }
 
 // Noted is told what came of one run, and whether it is given up with that.
@@ -320,8 +339,8 @@ type job struct {
 }
 
 func (r *Runner) counted(runs []store.Run) job {
-	if r.Only != "" {
-		runs = slices.DeleteFunc(runs, func(one store.Run) bool { return one.Kind != r.Only })
+	if r.Takes != nil {
+		runs = slices.DeleteFunc(runs, func(one store.Run) bool { return !r.Takes(one.Kind) })
 	}
 	j := job{runs: runs}
 	for _, one := range runs {

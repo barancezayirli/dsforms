@@ -41,6 +41,15 @@ type Doer struct {
 	// Plan says whether the plan has Twenty, and known is false where that can't be read. nil is
 	// an install, which has it.
 	Plan func() (has, known bool)
+
+	hurried bool // a run whose line is taken waits in the data at once (Hurried)
+}
+
+// Hurried is d for whoever holds a place that others wait for (steps.Waiter).
+func (d *Doer) Hurried() steps.Doer {
+	one := *d
+	one.hurried = true
+	return &one
 }
 
 // patience is how long a run waits for the one before it of the same connection, which leaves
@@ -83,6 +92,9 @@ func (d *Doer) Do(ctx context.Context, run store.Run, m steps.Message) steps.Out
 	select {
 	case line.one <- struct{}{}:
 	default:
+		if d.hurried {
+			return waits(time.Time{})
+		}
 		select {
 		case line.one <- struct{}{}:
 		case <-time.After(patience):
