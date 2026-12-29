@@ -579,6 +579,14 @@ func TestSomeoneSendingTooFastIsNamed(t *testing.T) { // GRD-AC18, home.overview
 // DBPath it serves that data file, else an empty one.
 func routerWith(t *testing.T, d serverDeps) (*chi.Mux, *store.Store) {
 	t.Helper()
+	d.noRounds = true // see testRouterWith
+	return withItsRounds(t, d)
+}
+
+// withItsRounds is routerWith for an install that also sends what is due by itself, at its start and by
+// the clock, as the program does.
+func withItsRounds(t *testing.T, d serverDeps) (*chi.Mux, *store.Store) {
+	t.Helper()
 	data := d.cfg.DBPath
 	if data == "" {
 		d.cfg.DBPath = t.TempDir() + "/own.db"

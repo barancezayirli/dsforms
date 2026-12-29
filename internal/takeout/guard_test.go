@@ -87,6 +87,7 @@ var inTheFile = map[string]struct{ sheet, column, stored, says string }{
 	"waitlist_entries.data":        {"people", "zz-more", `{"zz-more":"zz other"}`, "zz other"},
 	"waitlist_entries.ip":          {"people", "ip", "203.0.113.78", "203.0.113.78"},
 	"waitlist_entries.created_at":  {"people", "joined_at", "2031-01-07 03:04:05", "2031-01-07T03:04:05Z"},
+	"waitlist_entries.left_at":     {"people", "left_at", "2031-01-10 03:04:05", "2031-01-10T03:04:05Z"},
 
 	"broadcasts.id":          {"sent.csv", "id", "", "zz-letter"},
 	"broadcasts.waitlist_id": {"sent.csv", "waitlist", "", "zz list name"},
@@ -105,10 +106,11 @@ var inTheFile = map[string]struct{ sheet, column, stored, says string }{
 
 // notInTheFile are the other columns, and why each is left out.
 const (
-	onItsWay = "how far the program is with a notice that is to be sent"
-	forWaits = "of what waits the file has the number alone"
-	itsBytes = "the file itself is in the folder freebies"
-	ofAStep  = "the first of each kind is in forms.csv, as the settings it was made of were (ACT-AC8)"
+	onItsWay  = "how far the program is with a notice that is to be sent"
+	forWaits  = "of what waits the file has the number alone"
+	ofRemoved = "the owner removed them from the list, and what stays is a hash that names nobody"
+	ofAStep   = "the first of each kind is in forms.csv, as the settings it was made of were (ACT-AC8)"
+	itsBytes  = "the file itself is in the folder freebies"
 )
 
 var notInTheFile = map[string]string{
@@ -126,6 +128,8 @@ var notInTheFile = map[string]string{
 	"submissions.notified":   onItsWay, "submissions.chat_notice": onItsWay, "submissions.send_tries": onItsWay, "submissions.sending_until": onItsWay,
 	"submissions.chat_tries": onItsWay, "submissions.chat_until": onItsWay,
 	"waitlist_entries.confirm_owed": onItsWay, "waitlist_entries.send_tries": onItsWay, "waitlist_entries.sending_until": onItsWay,
+	"waitlist_entries.leave_key": "whoever has it takes that person off the list",
+	"waitlist_left.waitlist_id":  ofRemoved, "waitlist_left.person": ofRemoved, "waitlist_left.left_at": ofRemoved,
 	"waitlist_entries.id": "nobody ever sees it", "deliveries.id": "nobody ever sees it", "filter_rules.id": "nobody ever sees it", "spam_signals.id": "nobody ever sees it",
 	"tally.month": "what the plan counted, on the plan's page", "tally.accepted": "as the month", "tally.held": "as the month",
 }

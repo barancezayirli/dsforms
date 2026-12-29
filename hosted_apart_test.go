@@ -108,8 +108,9 @@ var callsOf = map[string][]call{
 	"POST /admin/forms/{id}/send-link":    {{path: "/admin/forms/<form>/send-link"}},
 	"GET /admin/forms/{formID}/submissions/{subID}": {{path: "/admin/forms/<form>/submissions/<message>"},
 		{path: "/admin/forms/<form>/submissions/<held>"}},
-	"POST /admin/submissions/{id}/delete": {{path: "/admin/submissions/<message>/delete"}, {path: "/admin/submissions/<held>/delete"}},
-	"GET /admin/search":                   {{path: "/admin/search?q=<word>"}},
+	"POST /admin/forms/{formID}/submissions/{subID}/runs/{runID}/again": {{path: "/admin/forms/<form>/submissions/<message>/runs/<run>/again"}},
+	"POST /admin/submissions/{id}/delete":                               {{path: "/admin/submissions/<message>/delete"}, {path: "/admin/submissions/<held>/delete"}},
+	"GET /admin/search":                                                 {{path: "/admin/search?q=<word>"}},
 
 	"GET /admin/quarantine": {{path: "/admin/quarantine?sel=<held2>"}, {path: "/admin/quarantine?focus=<held2>"}},
 	"POST /admin/quarantine/{id}/restore": {{path: "/admin/quarantine/<held>/restore"},
@@ -170,15 +171,21 @@ var callsOf = map[string][]call{
 	"POST /admin/organization/delete":        {{fields: fieldsWith("name", "zz-new"), no: noID}}, // which is not its name
 	"GET /organization/deleted":              {{no: ofTheDoor}},
 
-	"* /f/{formID}":                     {{path: "/f/<own form>", fields: fieldsWith("message", "zz-new"), no: ofVisitors}},
-	"* /w/{waitlistID}":                 {{path: "/w/<own waitlist>", fields: fieldsWith("email", "zz-new@example.org"), no: ofVisitors}},
+	"* /f/{formID}":                    {{path: "/f/<own form>", fields: fieldsWith("message", "zz-new"), no: ofVisitors}},
+	"* /w/{waitlistID}":                {{path: "/w/<own waitlist>", fields: fieldsWith("email", "zz-new@example.org"), no: ofVisitors}},
+	"GET /w/{waitlistID}/leave/{key}":  {{path: "/w/<own waitlist>/leave/<leave>"}},
+	"HEAD /w/{waitlistID}/leave/{key}": {{path: "/w/<own waitlist>/leave/<leave>", still: "it looks, as GET does"}},
+	"POST /w/{waitlistID}/leave/{key}": {{path: "/w/<own waitlist>/leave/<leave>", fields: fieldsWith("List-Unsubscribe", "One-Click")},
+		{path: "/w/<own waitlist>/leave/<leave>", fields: fieldsWith("do", "leave")},
+		{path: "/w/<own waitlist>/leave/<leave>", fields: fieldsWith("do", "join"), still: "they are on the list"}},
+	"* /w/{waitlistID}/leave/{key}":     {{path: "/w/<own waitlist>/leave/<leave>", idle: "it is refused, whoever's link it is"}},
 	"* /static/*":                       {{path: "/static/app.css", no: "a file that everybody may have"}},
 	"GET /success":                      {{no: ofVisitors}},
+	"GET /healthz":                      {{no: noID}},
+	"* /mcp":                            {{no: "the tools of an agent are asked one by one (hosted_apart_agents_test.go)"}},
 	"GET /f/{formID}/thanks":            {{path: "/f/<own form>/thanks", no: ofVisitors}},
 	"GET /f/{formID}/thanks/{key}":      {{path: "/f/<own form>/thanks/zz", no: oneIsSecret}},
 	"GET /f/{formID}/thanks/{key}/file": {{path: "/f/<own form>/thanks/zz/file", no: oneIsSecret}},
-	"GET /healthz":                      {{no: noID}},
-	"* /mcp":                            {{no: "the tools of an agent are asked one by one (hosted_apart_agents_test.go)"}},
 
 	"GET /signup":            {{no: ofTheDoor}},
 	"POST /signup":           {{no: ofTheDoor}},
@@ -371,10 +378,18 @@ func twoApart(t *testing.T, both bool, more ...func(w *twins)) *twins {
 		connects(t, h.main.For(id), asker.ID)
 		h.tokenNamed(asker, id, "Asker "+mark)
 		h.tokenNamed(colleague, id, "Colleague "+mark)
+		h.in(id, func(s *store.Store) { hasFailed(t, s, mark+"-1", mark+"-r1") })
 		one := func(query string, args ...any) string { return value(t, h.main.DB(), query, args...) }
+		var leave string // the key of the link by which the first of the waitlist leaves it
+		h.in(id, func(s *store.Store) {
+			leave, err = s.LeaveKey(mark+"-w", value(t, s.DB(), "SELECT email FROM waitlist_entries WHERE id = ?", mark+"-w-1"))
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 		w.ids[whose] = map[string]string{
-			"form": mark + "-f", "form2": mark + "-g", "message": mark + "-1", "message2": mark + "-2", "held": mark + "-h1", "held2": mark + "-h2", "held3": mark + "-h3",
-			"rule": h.rules[mark], "waitlist": mark + "-w", "entry": mark + "-w-1", "letter": h.letters[mark], "person": colleague.ID, "invite": invite.ID, "organization": id, "word": mark,
+			"form": mark + "-f", "form2": mark + "-g", "message": mark + "-1", "message2": mark + "-2", "held": mark + "-h1", "held2": mark + "-h2", "held3": mark + "-h3", "run": mark + "-r1",
+			"rule": h.rules[mark], "waitlist": mark + "-w", "entry": mark + "-w-1", "leave": leave, "letter": h.letters[mark], "person": colleague.ID, "invite": invite.ID, "organization": id, "word": mark,
 			"token":      one("SELECT id FROM api_tokens WHERE name = ?", "Asker "+mark),
 			"theirtoken": one("SELECT id FROM api_tokens WHERE name = ?", "Colleague "+mark),
 			"app":        one("SELECT id FROM oauth_grants WHERE organization_id = ? AND user_id = ? ORDER BY id LIMIT 1", id, asker.ID),

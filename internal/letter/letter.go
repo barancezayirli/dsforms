@@ -28,6 +28,7 @@ type Letter struct {
 	After     string // the quiet lines under the button
 	Foot      string // below the card
 	FootLink  *Link  // after the foot
+	Leave     string // the whole address at which its reader leaves a waitlist, after all else; "" in any other email
 
 	Mark   bool // the Brand is the product's own name, and has its mark beside it
 	Quoted bool // the body is what somebody else wrote, and is set apart in a box
@@ -48,6 +49,15 @@ type Span struct {
 	Text string
 	Own  bool
 }
+
+// LeaveAt is the whole address at which the person with this key leaves a waitlist, on the
+// site at site.
+func LeaveAt(site, waitlistID, key string) string {
+	return strings.TrimRight(site, "/") + "/w/" + waitlistID + "/leave/" + key
+}
+
+// leaveIt is what the link is called.
+const leaveIt = "Leave the list"
 
 // Person is who a waitlist email goes to.
 type Person struct {

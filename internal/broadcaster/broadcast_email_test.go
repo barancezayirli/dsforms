@@ -14,6 +14,9 @@ import (
 	"github.com/barancezayirli/formward/internal/store"
 )
 
+// ourSite is where the program is, which an email to a waitlist names in its way out alone.
+const ourSite = "https://forms.example.com"
+
 // joined is one person on the waitlist.
 type joined struct{ email, name string }
 
@@ -45,7 +48,8 @@ func waitlist(t *testing.T, name string, people ...joined) (*store.Store, *postb
 	box := postbox.Open(t)
 	return s, box, &Worker{
 		Store:     s,
-		Mailer:    &mail.Mailer{Host: box.Host, Port: box.Port, From: "Boxworks <hello@boxworks.example>", BaseURL: "https://forms.example.com"},
+		Mailer:    &mail.Mailer{Host: box.Host, Port: box.Port, From: "Boxworks <hello@boxworks.example>", BaseURL: ourSite},
+		Site:      ourSite,
 		BatchSize: 20, MaxAttempts: 3, sleepFn: func() {},
 	}
 }
@@ -97,8 +101,8 @@ func TestEachPersonReadsTheirOwnNameAndPlace(t *testing.T) {
 		}
 		e.Says(t, "Workshop places", want.name+", places open on Monday", "Hi "+want.name+",", "you are number "+want.place+". We write to "+email+". Places open on Monday at 9.",
 			"Ada, Boxworks", "You get this because you joined Workshop places")
-		e.NeverSays(t, want.other, "{{", "Formward", "Leave the list", "Made with")
-		e.LoadsNothing(t)
+		e.NeverSays(t, want.other, "{{", "Formward", "Made with")
+		e.LoadsNothing(t, e.WayOut(t, ourSite)) // that alone names the service
 		for version, text := range map[string]string{"plain": e.Text, "styled": e.Page.Text()} {
 			if !strings.HasPrefix(strings.TrimSpace(text), "Workshop places\n") {
 				t.Errorf("GRD-D10 the %s version does not begin with the waitlist's name:\n%s", version, text)
@@ -155,10 +159,8 @@ func TestWhatAPersonTypedIsTextInABroadcast(t *testing.T) {
 		if got, want := e.Page.Shape(), harmless.Page.Shape(); got != want {
 			t.Errorf("GRD-AC38 the name %q changed the elements to\n%s\nwant\n%s", p.name, got, want)
 		}
-		if links := e.Page.Links(); !slices.Equal(links, []string{"https://boxworks.example/places"}) {
-			t.Errorf("GRD-D17 with the name %q the links are %q, want the owner's alone", p.name, links)
-		}
-		e.LoadsNothing(t, "https://boxworks.example/places")
+		// GRD-D17: the links are the owner's and the way out, whatever was typed.
+		e.LoadsNothing(t, "https://boxworks.example/places", e.WayOut(t, ourSite, "https://boxworks.example/places"))
 		postbox.SameHeaders(t, e, harmless)
 		postbox.Unbroken(t, "the subject", e.Subject)
 	}

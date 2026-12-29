@@ -22,7 +22,9 @@ type broadcastNewData struct {
 	PageData
 	Waitlist   store.Waitlist
 	EntryCount figure
-	Broadcasts []store.BroadcastSummary
+	// Unsubscribed is how many are on the list and left it, so that they get nothing.
+	Unsubscribed figure
+	Broadcasts   []store.BroadcastSummary
 	// BroadcastsUnread says that what was sent before can't be read.
 	BroadcastsUnread bool
 	Subject          string
@@ -70,6 +72,21 @@ func (d broadcastNewData) Whom() string {
 // Nobody says that there is nobody to send to.
 func (d broadcastNewData) Nobody() bool { return d.RecipientCountKnown && d.EntryCount == 0 }
 
+// AllLeft says that there are people on the list, and every one of them left.
+func (d broadcastNewData) AllLeft() bool { return d.Nobody() && d.Unsubscribed > 0 }
+
+// WhoGetsNothing says how many are left out, "" where nobody is, or everybody.
+func (d broadcastNewData) WhoGetsNothing() string {
+	if d.Unsubscribed <= 0 || d.AllLeft() {
+		return ""
+	}
+	gets := " unsubscribed and get nothing."
+	if d.Unsubscribed == 1 {
+		gets = " unsubscribed and gets nothing."
+	}
+	return Counted(int(d.Unsubscribed), "person", "people") + gets
+}
+
 // SubjectFocus says whether the focus belongs on the subject.
 func (d broadcastNewData) SubjectFocus() bool { return d.FirstOrNone("subject") }
 
@@ -79,10 +96,11 @@ func (h *WaitlistHandler) compose(w http.ResponseWriter, r *http.Request, wl sto
 	data := broadcastNewData{
 		PageData: h.Shell(w, r, "Write to everyone", "waitlists"),
 		Waitlist: wl, Subject: subject, Body: body,
-		EntryCount: h.people(wl.ID),
+		EntryCount: h.subscribed(wl.ID),
 		NoMail:     h.NoMail,
 	}
 	data.RecipientCountKnown = data.EntryCount != unknownFigure
+	data.Unsubscribed = whoLeft(h.people(wl.ID), data.EntryCount)
 	past, err := h.Store.ListBroadcasts(wl.ID)
 	if err != nil {
 		log.Printf("broadcast page: list broadcasts %s: %v", wl.ID, err)
@@ -98,7 +116,7 @@ func (h *WaitlistHandler) compose(w http.ResponseWriter, r *http.Request, wl sto
 		})
 		degraded = degraded || unsure
 	}
-	data.Degraded = data.Degraded || degraded || err != nil || !data.RecipientCountKnown
+	data.Degraded = data.Degraded || degraded || err != nil || data.Unsubscribed == unknownFigure
 	return data
 }
 
@@ -155,14 +173,18 @@ func (h *WaitlistHandler) CreateBroadcast(w http.ResponseWriter, r *http.Request
 	switch {
 	case errors.Is(err, store.ErrNobody):
 		data := h.compose(w, r, wl, subject, body)
-		data.Error = "This waitlist has no signups to send to."
+		if !data.AllLeft() {
+			data.Error = "This waitlist has no signups to send to."
+		}
 		h.Render(w, "broadcast_new.html", data)
 		return
 	case errors.Is(err, store.ErrCountChanged):
 		data := h.compose(w, r, wl, subject, body)
 		data.EntryCount, data.RecipientCountKnown = figure(n), true
 		data.Later = h.later(data.EntryCount)
-		data.Error = "Nothing was sent: the number of people has changed. It would go to " + Counted(n, "person", "people") + " now."
+		if !data.AllLeft() {
+			data.Error = "Nothing was sent: the number of people has changed. It would go to " + Counted(n, "person", "people") + " now."
+		}
 		h.Render(w, "broadcast_new.html", data)
 		return
 	case err != nil:

@@ -262,9 +262,9 @@ func TestNoGuideOfAnInstallSpeaksOfTheService(t *testing.T) { // ORG-AC29, ORG-R
 }
 
 // TestAnUpgradeGainsOnlyWhatTheDesignNames: the program is started on the data of 1.3.0, and
-// once again. The first start adds the columns, the table and the two indexes of design §2,
-// each empty, and the second adds nothing. What the old rows hold is in upgrade_data_test.go.
-func TestAnUpgradeGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, GRD-R3
+// once again. The first start adds the columns, the tables and the indexes of the designs,
+// each empty but for the links in the emails it sends, and the second adds nothing. What the old rows hold is in upgrade_data_test.go.
+func TestAnUpgradeGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, GRD-R3, ACT-R20
 	t.Parallel()
 	old, before, after := upgraded(t)
 	columns := func(file string) (all []string) {
@@ -299,7 +299,8 @@ func TestAnUpgradeGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, GRD-R
 		"submissions.chat_notice", "submissions.chat_tries", "submissions.chat_until", "submissions.held_until",
 		"submissions.send_tries", "submissions.sending_until", "submissions.unread_text", "submissions.waits_until",
 		"tally.accepted", "tally.held", "tally.month",
-		"waitlist_entries.confirm_owed", "waitlist_entries.send_tries", "waitlist_entries.sending_until", "waitlist_entries.waits_until",
+		"waitlist_entries.confirm_owed", "waitlist_entries.leave_key", "waitlist_entries.left_at", "waitlist_entries.send_tries", "waitlist_entries.sending_until", "waitlist_entries.waits_until",
+		"waitlist_left.left_at", "waitlist_left.person", "waitlist_left.waitlist_id", // design §2, left_people: who left and was removed
 		"waitlists.came_in",
 	}
 	gained := since(columns(before), columns(after))
@@ -321,17 +322,31 @@ func TestAnUpgradeGainsOnlyWhatTheDesignNames(t *testing.T) { // ORG-AC29, GRD-R
 			}
 			continue
 		}
+		if one == "waitlist_entries.leave_key" {
+			continue // below
+		}
 		if n := value(t, now, "SELECT count(*) FROM "+table+" WHERE coalesce("+column+", '') NOT IN ('', 0, '0')"); n != "0" {
 			t.Errorf("ORG-AC29 %s is filled in %s rows", one, n)
 		}
+	}
+	// The upgrade makes nobody a link to leave. It is made with the first email to somebody, and the
+	// first start goes on with those that were not sent yet.
+	const list = "SELECT coalesce(group_concat(who, ', '), '') FROM (SELECT %s AS who FROM %s ORDER BY who)"
+	waited := value(t, openRead(t, before), fmt.Sprintf(list, "DISTINCT b.waitlist_id || ' ' || d.email", "deliveries d JOIN broadcasts b ON b.id = d.broadcast_id WHERE d.status = 'pending'"))
+	if waited == "" {
+		t.Error("nobody waited for an email, so this tests less than it says")
+	}
+	if have := value(t, now, fmt.Sprintf(list, "waitlist_id || ' ' || email", "waitlist_entries WHERE leave_key <> ''")); have != waited {
+		t.Errorf("ACT-R20, design §2: a link to leave have %q, want those who were sent an email: %q", have, waited)
 	}
 	was := slices.DeleteFunc(since(others(before), others(after)), func(one string) bool { return strings.Contains(one, " sqlite_autoindex_") }) // a key's, which its table brings
 	if want := []string{
 		"index idx_runs_waiting on runs",
 		"index idx_steps_form_id on steps",
 		"index idx_submissions_waiting on submissions",
-		"index idx_waitlist_entries_email on waitlist_entries", // phase 1: one person, however the address is written
-		"index idx_waitlist_entries_owed on waitlist_entries",  // phase 4: the next that is due is asked often
+		"index idx_waitlist_entries_email on waitlist_entries",     // phase 1: one person, however the address is written
+		"index idx_waitlist_entries_leave_key on waitlist_entries", // phase 4: each look at a link asks by it
+		"index idx_waitlist_entries_owed on waitlist_entries",      // phase 4: the next that is due is asked often
 		"index idx_waitlist_entries_waiting on waitlist_entries",
 	}; !slices.Equal(was, want) {
 		t.Errorf("ORG-AC29 it gained %q beside the columns, want %q", was, want)

@@ -32,7 +32,7 @@ func TestARowThatCanNotBeReadIsAnError(t *testing.T) { // T15-AC2
 		"UPDATE filter_rules SET hits = 'zz'":                                       {"ListFilterRules"},
 		"UPDATE forms SET spam_threshold = 'zz', created_at = 'zz' WHERE id = 'f1'": {"GetForm", "ListForms", "Forms"},
 		"UPDATE steps SET target = x'00' WHERE form_id = 'f1' AND kind = 'email'":   {"GetForm", "ListForms", "Forms", "Steps"},
-		"UPDATE runs SET not_before = 'zz' WHERE submission_id = 's1'":              {"Runs"},
+		"UPDATE runs SET not_before = 'zz' WHERE submission_id = 's1'":              {"Runs", "RunsOf"},
 		"UPDATE freebies SET size = 'zz'":                                           {"Freebie"},
 		"UPDATE gifts SET until = 'zz'":                                             {"Gift", "GiftOf"},
 		"DELETE FROM freebie_files WHERE piece = 2":                                 {"FreebieFile"},
@@ -67,8 +67,8 @@ func TestWhatCanNotBeDecodedIsShownAsItIs(t *testing.T) { // T15-AC2
 		t.Errorf("T15-AC2 the held message has %q, %v; want its text", sub.Data, err)
 	}
 	entries, err := w.ListEntries("w1")
-	if err != nil || len(entries) != 3 {
-		t.Fatalf("T15-AC2 the waitlist has %d people, %v; want 3", len(entries), err)
+	if err != nil || len(entries) != 4 { // with dana, who left
+		t.Fatalf("T15-AC2 the waitlist has %d people, %v; want 4", len(entries), err)
 	}
 	for _, e := range entries {
 		if e.ID == "bea" && !maps.Equal(e.Data, want) {

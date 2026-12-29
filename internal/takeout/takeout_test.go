@@ -46,7 +46,7 @@ var columns = map[string][]string{
 	"sent-to.csv":   {"sent_id", "waitlist", "email", "status", "error", "attempts", "updated_at"},
 	"messages/":     {"form", "id", "submitted_at", "ip", "read", "score"},
 	"held/":         {"form", "id", "submitted_at", "ip", "held_since", "score", "threshold", "reasons"},
-	"people/":       {"waitlist", "position", "email", "joined_at", "ip"},
+	"people/":       {"waitlist", "position", "email", "joined_at", "left_at", "ip"},
 }
 
 // always are the files that every organization gets.

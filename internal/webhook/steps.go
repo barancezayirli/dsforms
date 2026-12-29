@@ -27,9 +27,9 @@ func (s *Sender) Do(ctx context.Context, run store.Run, m steps.Message) steps.O
 	out := steps.Outcome{Is: steps.Failed, Err: err}
 	switch {
 	case err == nil:
-		out.Is, out.Said = steps.Done, "Sent"
+		out.Is, out.Said = steps.Done, steps.SaidSent
 		if sentOn {
-			out.Said = "Sent. The address passed it on, so it may not have been taken"
+			out.Said = steps.SaidSentOn
 		}
 		return out
 	case errors.Is(err, reach.ErrRefused):

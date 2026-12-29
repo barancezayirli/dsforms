@@ -9,11 +9,15 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/barancezayirli/formward/internal/dbconn"
 	"github.com/barancezayirli/formward/internal/ownprocess"
 	"github.com/barancezayirli/formward/internal/sqlfile"
+	"github.com/barancezayirli/formward/internal/steps"
+	"github.com/barancezayirli/formward/internal/store"
 	"github.com/barancezayirli/formward/internal/underway"
 	"github.com/barancezayirli/formward/testdata/upgrade/support"
 )
@@ -359,6 +363,98 @@ func TestWhatGoesOnBesideARequestIsLeftOut(t *testing.T) {
 	var own []bool
 	if n := q.During(all, func() { request(); own = do() }); n != 3 || slices.Contains(beside, false) || slices.Contains(own, true) {
 		t.Errorf("%d queries are counted, beside it they are answered %v and its own %v; want 3, all and none", n, beside, own)
+	}
+}
+
+// TestARoundIsNoneOfWhatIsAsked: a round goes by the clock, so that whatever is measured meets one
+// now and then. What a request leaves to the background is still counted.
+func TestARoundIsNoneOfWhatIsAsked(t *testing.T) {
+	t.Parallel()
+	db, do := asks(t)
+	work := new(underway.Work)
+	var refused atomic.Int32
+	rounds := make(chan struct{}, 1000)
+	work.Whenever("", time.Millisecond, nil, func() {
+		if slices.Contains(do(), false) {
+			refused.Add(1)
+		}
+		select {
+		case rounds <- struct{}{}:
+		default:
+		}
+	})
+	defer func() { // before the database is closed
+		work.Stop()
+		if left := work.Wait(t.Context()); len(left) > 0 {
+			t.Errorf("under way are %v", left)
+		}
+	}()
+	meets := func() { // two that end: one of them began since
+		for len(rounds) > 0 {
+			<-rounds
+		}
+		for range 2 {
+			<-rounds
+		}
+	}
+	q := Watch(t, db)
+	all := func(int) bool { return true }
+	left := make(chan struct{})
+	n := q.During(all, func() {
+		meets()
+		do()
+		work.Go("", func() { defer close(left); do() })
+		<-left
+		meets()
+	})
+	if n != 6 || refused.Load() != 0 {
+		t.Errorf("%d queries are counted, and %d rounds refused; want the 6 of the request and what it left, and none", n, refused.Load())
+	}
+	if n := q.Each(t, func() { do(); meets() }, func(string) {}); n != 3 || refused.Load() != 0 {
+		t.Errorf("a sweep counts %d queries, and refuses %d rounds; want 3 and none", n, refused.Load())
+	}
+	q.WithWhatIsLeft()
+	if n := q.During(all, meets); n < 3 || refused.Load() == 0 {
+		t.Errorf("asked for, %d queries of rounds are counted, and %d rounds refused", n, refused.Load())
+	}
+}
+
+// aStep is the data of a message with one step, which asks as the step begins.
+type aStep struct {
+	steps.Data
+	claims func()
+}
+
+func (aStep) Runs(string) ([]store.Run, error) {
+	return []store.Run{{ID: "r", State: store.RunWaits, Kind: store.StepEmail}}, nil
+}
+
+func (a aStep) ClaimRun(string, time.Time) (run store.Run, sub store.Submission, mine bool, err error) {
+	a.claims()
+	return run, sub, false, nil
+}
+
+// TestTheStepsOfAMessageAreBesideTheRequest that let it in: a sweep of that refuses none of theirs.
+func TestTheStepsOfAMessageAreBesideTheRequest(t *testing.T) {
+	t.Parallel()
+	db, do := asks(t)
+	q := Watch(t, db)
+	var claimed, refused atomic.Int32
+	r := &steps.Runner{Work: new(underway.Work), Data: aStep{claims: func() {
+		claimed.Add(1)
+		if slices.Contains(do(), false) {
+			refused.Add(1)
+		}
+	}}}
+	n := q.Each(t, func() {
+		do()
+		r.Message("m")
+		if left := r.Work.Wait(t.Context()); len(left) > 0 {
+			t.Errorf("under way are %v", left)
+		}
+	}, func(string) {})
+	if n != 3 || claimed.Load() != 7 || refused.Load() != 0 {
+		t.Errorf("a sweep counts %d queries, and refuses those of %d of %d steps; want 3, and none of 7", n, refused.Load(), claimed.Load())
 	}
 }
 

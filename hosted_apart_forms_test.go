@@ -29,6 +29,8 @@ func ofTwoForms(w *twins) {
 			for _, kind := range []string{"message", "message2"} {
 				accepted(w.t, s, ids["form"], ids["word"]+"-"+kind, time.Hour, words(kind))
 			}
+			ids["run"] = ids["word"] + "-run"
+			hasFailed(w.t, s, ids["message"], ids["run"])
 			for _, kind := range []string{"held", "held2", "held3"} {
 				held(w.t, s, ids["form"], ids["word"]+"-"+kind, time.Hour, words(kind))
 			}
@@ -40,7 +42,7 @@ func ofTwoForms(w *twins) {
 	maps.Copy(w.ids, fresh)
 	never := maps.Clone(w.ids["never"])
 	never["word"] = "zz-nowhere"
-	for _, kind := range []string{"message", "message2", "held", "held2", "held3"} {
+	for _, kind := range []string{"message", "message2", "held", "held2", "held3", "run"} {
 		never[kind] = "zz-nowhere-" + kind
 	}
 	w.ids["never"], w.strange = never, []string{"zz-elsewhere"}

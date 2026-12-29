@@ -40,7 +40,8 @@ var theTable = []struct {
 }{
 	{"Read messages, held ones and waitlists", true, []string{"GET /admin", "GET /admin/forms", "GET /admin/forms/{id}", "GET /admin/forms/{formID}/submissions/{subID}",
 		"GET /admin/search", "GET /admin/quarantine", "GET /admin/waitlists", "GET /admin/waitlists/{id}"}},
-	{`mark; "Not spam"`, true, []string{"POST /admin/forms/{id}/read-all", "POST /admin/quarantine/{id}/restore", "POST /admin/quarantine/{id}/report", "POST /admin/quarantine/picked"}},
+	{`mark; "Not spam"`, true, []string{"POST /admin/forms/{id}/read-all", "POST /admin/quarantine/{id}/restore", "POST /admin/quarantine/{id}/report", "POST /admin/quarantine/picked",
+		"POST /admin/forms/{formID}/submissions/{subID}/runs/{runID}/again"}},
 	{"Delete", false, []string{"POST /admin/forms/{id}/submissions/bulk-delete", "POST /admin/submissions/{id}/delete", "POST /admin/quarantine/delete",
 		"POST /admin/quarantine/empty", "POST /admin/waitlists/{id}/entries/{entryID}/delete"}},
 	{"export", false, []string{"GET /admin/forms/{id}/export", "GET /admin/waitlists/{id}/export"}},
@@ -408,6 +409,13 @@ func TestEveryRouteSaysWhoMayUseIt(t *testing.T) { // ORG-AC12
 				}
 			}
 		}
+		// Every role there is may read and mark, so the table can't tell those two apart: whoever may
+		// nothing but read changes nothing, apart from which organizations are theirs.
+		for name, asks := range all {
+			if asks.action == roles.Read && !strings.HasPrefix(name, "GET ") && name != "POST /admin/organization/leave" && name != "POST /admin/organizations/new" {
+				t.Errorf("ORG-AC12 %s: %s asks only for %q, and changes something", tc.what, name, asks.action)
+			}
+		}
 		if tc.what != "an organization" {
 			continue
 		}
@@ -441,6 +449,7 @@ func TestEachRoleAtEveryAddress(t *testing.T) { // ORG-AC12, ORG-R7
 			h.becomes(h.mia, h.acme, roles.Owner)
 			invite := h.hasPeople()
 			h.hasItsFile(h.mia, h.acme)
+			h.in(h.acme, func(s *store.Store) { hasFailed(t, s, "zz-acme-1", "zz-acme-r1") })
 			offers := offersOf(t, mia, table, func(string, answer) {})
 			for name, id := range map[string]string{"/admin/members/{id}/role": h.jon.ID, "/admin/members/{id}/remove": h.jon.ID,
 				"/admin/members/invites/{id}/again": invite.ID, "/admin/members/invites/{id}/back": invite.ID} {

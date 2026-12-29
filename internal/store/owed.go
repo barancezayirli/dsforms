@@ -28,10 +28,12 @@ const (
 	SendingFor = 10 * time.Minute
 	// SendTries is after how many failed attempts a way is given up.
 	SendTries = sender.SendTries
+	// countedTry marks a claim that counted the one before it as a try.
+	countedTry = "a"
 )
 
 // entryOwed is true of a sign-up that is still owed its confirmation.
-const entryOwed = "confirm_owed = 1 AND " + onList
+const entryOwed = "confirm_owed = 1 AND left_at = '' AND " + onList
 
 // OwedEntries is a Piece of the sign-ups that are owed their confirmation, those after the row
 // after in the order they were stored, and the row of the last. It reads no sign-up.
@@ -68,15 +70,28 @@ func (s *Store) EntryFailed(id string) (givenUp int, err error) {
 	return givenUp, nil
 }
 
+// SettleConfirmations ends what was claimed when an install ended, at its next start: the
+// mail server may have had such an email, so it is not sent again. Only one program sends
+// them there.
+func (s *Store) SettleConfirmations() error {
+	if _, err := s.conn().Exec("UPDATE waitlist_entries SET confirm_owed = 0, sending_until = '' WHERE " + entryOwed + " AND sending_until <> ''"); err != nil {
+		return fmt.Errorf("settle confirmations: %w", err)
+	}
+	return nil
+}
+
 // ClaimEntry claims a sign-up that is still owed its confirmation, and that failed no more than
 // tried times, and reads it with its position as the list has it. It says false when there is
-// no such one, or somebody else has it.
+// no such one, or somebody else has it. A claim that ended with nothing written was a try all
+// the same: it is counted by whoever claims the sign-up next, who is told apart by the mark
+// after the time, so that giving that claim back takes it off again.
 func (s *Store) ClaimEntry(id string, now time.Time, tried int) (e WaitlistEntry, ok bool, err error) {
 	err = s.write("claim sign-up", func(tx *sql.Tx) error {
 		var waitlist string
-		err := tx.QueryRow("UPDATE waitlist_entries SET sending_until = ? WHERE id = ? AND "+entryOwed+
-			" AND send_tries <= ? AND sending_until < ? RETURNING waitlist_id",
-			dbconn.Timestamp(now.Add(SendingFor)), id, tried, dbconn.Timestamp(now)).Scan(&waitlist)
+		err := tx.QueryRow("UPDATE waitlist_entries SET send_tries = send_tries + (sending_until <> ''), "+
+			"sending_until = ? || CASE WHEN sending_until <> '' THEN ? ELSE '' END WHERE id = ? AND "+entryOwed+
+			" AND send_tries <= ? AND send_tries + (sending_until <> '') < ? AND sending_until < ? RETURNING waitlist_id",
+			dbconn.Timestamp(now.Add(SendingFor)), countedTry, id, tried, SendTries, dbconn.Timestamp(now)).Scan(&waitlist)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -95,8 +110,15 @@ func (s *Store) ClaimEntry(id string, now time.Time, tried int) (e WaitlistEntry
 
 // OweConfirmation has a sign-up that was stored as told of owed its confirmation after all:
 // whether one may go out could not be said when it was to be sent.
-func (s *Store) OweConfirmation(id string) error {
-	if _, err := s.conn().Exec("UPDATE waitlist_entries SET confirm_owed = 1 WHERE id = ? AND "+onList, id); err != nil {
+func (s *Store) OweConfirmation(id string) error { return s.oweEntry(id, 0) }
+
+// OweTried has a sign-up owed its confirmation after a first try that was not taken. It is
+// one write: a claim in between would have a start take it for one that may have arrived.
+func (s *Store) OweTried(id string) error { return s.oweEntry(id, 1) }
+
+// oweEntry claims nothing, and owes nothing to who has left.
+func (s *Store) oweEntry(id string, tries int) error {
+	if _, err := s.conn().Exec("UPDATE waitlist_entries SET confirm_owed = 1, send_tries = ? WHERE id = ? AND left_at = '' AND "+onList, tries, id); err != nil {
 		return fmt.Errorf("owe a confirmation: %w", err)
 	}
 	return nil
@@ -112,7 +134,7 @@ func (s *Store) EntrySent(id string) error {
 
 // UnclaimEntry gives a claim back: nothing was handed over, and so nothing was tried.
 func (s *Store) UnclaimEntry(id string) error {
-	if _, err := s.conn().Exec("UPDATE waitlist_entries SET sending_until = '' WHERE id = ? AND "+onList, id); err != nil {
+	if _, err := s.conn().Exec("UPDATE waitlist_entries SET send_tries = send_tries - (sending_until LIKE ?), sending_until = '' WHERE id = ? AND "+onList, "%"+countedTry, id); err != nil {
 		return fmt.Errorf("give a claim back: %w", err)
 	}
 	return nil

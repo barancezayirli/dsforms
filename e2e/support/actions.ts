@@ -1,6 +1,8 @@
 // The written list of what a person can do in the app (GRD-AC35), each once, and what comes of it.
+import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import type { App } from './app.ts';
+import { aHook, beside, fiveSteps, pressesAgain, steps } from './happened.ts';
 import { letIn } from './letin.ts';
 import { getsOne, gives, newForm, write } from './made.ts';
 import { openMenu, place } from './menu.ts';
@@ -189,6 +191,23 @@ export const actions: Record<string, Action[]> = {
       await sure(button(page, 'Delete submission'));
       await says(page, /^Submission deleted\./);
       await gone(page, `${inbox(d)}/submissions/${d.message.id}`);
+    } },
+    { name: 'try a step of a message again', post: '/admin/forms/{formID}/submissions/{subID}/runs/{runID}/again', run: async ({ page, app, d }) => {
+      const hook = await aHook();
+      try {
+        fiveSteps(join(app.folder, 'app.db'), d.form.id, d.message.id);
+        beside(join(app.folder, 'app.db'), (db) => void db.prepare("UPDATE steps SET target = ? WHERE kind = 'slack'").run(hook.url));
+        const path = `${inbox(d)}/submissions/${d.message.id}`;
+        await page.goto(path);
+        await pressesAgain(page, 1);
+        await expect.poll(async () => {
+          await page.goto(path);
+          return steps(page).nth(1).getByLabel('Done', { exact: true }).count();
+        }, 'opened again it says that it was done').toBe(1);
+        expect(hook.times(), 'it was tried once').toBe(1);
+      } finally {
+        await hook.stop();
+      }
     } },
     { name: 'delete two messages together', post: '/admin/forms/{id}/submissions/bulk-delete', run: async ({ page, d, sure }) => {
       await write(page, d.form.id, [{ name: 'Ada', message: 'One question' }, { name: 'Kenji', message: 'Another question' }]);

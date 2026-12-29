@@ -11,9 +11,15 @@
 .dropzone-live input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 /* The people of a waitlist: the columns stand still from page to page. */
 .list-people { table-layout: fixed; }
-.list-people .cell-who { width: 46%; }
-.list-people .cell-place { width: 18%; }
-.list-people .cell-when { width: 26%; }
+.list-people .cell-who { width: 40%; }
+.list-people .cell-place { width: 12%; }
+.list-people .cell-when { width: 22%; }
+.list-people .cell-left { width: 16%; }
 .list-people .cell-remove { width: 10%; }
+/* Narrower, there is no room for fixed shares: each column is as wide as its head and what is in it. */
+@media (min-width: 641px) and (max-width: 960px) {
+  .list-people { table-layout: auto; }
+  .list-people .cell-who, .list-people .cell-place, .list-people .cell-when, .list-people .cell-left, .list-people .cell-remove { width: auto; }
+}
 /* A date may take two lines in a narrow column, rather than stand over the button. */
 .list-people td.nowrap { white-space: normal; }
