@@ -36,6 +36,6 @@ keeps what it once had: a page of 64 KB goes back only when nothing at all is le
 - It is neither the test's order nor the first service. Connections to the organizations' databases
   were about 500 in both all along, and what is in use is the same before and after.
 - It is a matter of chance: in 80 seconds with a service alone, 700 or 1,500 organizations, it did
-  not come (102 connections to the main database at most). A mail server that answers at once lets
+  not come (with 1,500, 102 connections to the main database at most; with 700 they weren't counted). A mail server that answers at once lets
   the line go faster, which is what the second service has.
 - Linux uses the same allocator by its source. It was not tried there.
