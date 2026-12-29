@@ -513,6 +513,20 @@ export const states: State[] = [
     await main(at.page).getByRole('button', { name: 'Save changes' }).click();
     await expect(field(at.page, 'Link')).toHaveAttribute('aria-invalid', 'true');
   } },
+  { name: 'form freebie, a program, and words that are too long', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await givesOne(aFile, 'The freebie')(at);
+    await main(at.page).locator('input[type=file]').setInputFiles({ name: 'Setup.exe', mimeType: 'application/pdf', buffer: Buffer.from('x') });
+    await field(at.page, 'Subject').fill('w'.repeat(201));
+    await field(at.page, 'Text').fill('w'.repeat(10_001));
+    await main(at.page).getByRole('button', { name: 'Save changes' }).click();
+    await says(at.page, 'Setup.exe is a program or a script');
+  } },
+  { name: 'form freebie, a name of a link that is too long', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: async (at) => {
+    await givesOne(aLink, 'The freebie')(at);
+    await main(at.page).locator('input[name=link_name]').fill('w'.repeat(201));
+    await main(at.page).getByRole('button', { name: 'Save changes' }).click();
+    await says(at.page, 'That name is too long.');
+  } },
   { name: 'form freebie, without email', template: 'form_edit.html', path: '/admin/forms', data: 'own', act: givesOne(aFile, 'Email is not set up on this server') },
   { name: 'form freebie, by email alone', template: 'form_edit.html', path: '/admin/forms', data: 'own', env: withEmail, act: async (at) => {
     await landsElsewhere(at);
