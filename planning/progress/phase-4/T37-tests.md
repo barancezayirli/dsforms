@@ -51,8 +51,12 @@ test and no address needs a look there.
 `e2e/support/actions.ts` had two imports called `steps` after the merge of the base, so no spec that uses it could start. It has the fix that
 `feature/phase-4` has, word for word.
 
-## Open, does not block
-An owner removes the person between two tries of one run. My pick: the owner's removal stands, and the later try puts nobody back. Not tested.
+## Removed between two tries (decided after the first round)
+`step_waitlist_removed_test.go`: the owner removes the person after a step put them on the list and before the confirmation went out. The removal
+stands: the later try, "Try again" and the next start after a stop or a kill put nobody back and send nothing. The line says "Removed from the list"
+(default for the words), left out, without "Try again"; who left by the link, removed since or not, has "Left the list". A step that was done keeps its
+line. A new message adds whom the owner removed, and not who left. After a kill the run has no word of the first try, so the removal has to be noted
+in the write that removes, or the entry has to be known as the run's in some other lasting way.
 
 ## What was run
 By name: the tests above, and the lists they belong to. Not run: whole packages, the whole root, the rest of the browser specs.
